@@ -8,7 +8,9 @@ reaches this host (local access on), against a server that Python's ssl
 module runs on loopback with a certificate for "localhost" from a test root
 of the test's own.  The machine trusts that root for "localhost" alone.
 The guest opens the transport's port a poll at a time, sends one request,
-reads the reply and closes.
+reads the reply and closes.  The transport offers http/1.1 by ALPN: a TLS
+1.3 server must select it, while a TLS 1.2 server may leave ALPN out, and
+HTTPS then runs HTTP/1.1.
 
 KDOS asks slirp's DNS forwarder, which asks this host's resolver, and this
 host answers at the slirp gateway, so the guest's DNS-PARSE-RESPONSE,
@@ -94,7 +96,8 @@ def _identity():
 class _Server:
     """One TLS connection on this host's loopback, served by OpenSSL."""
 
-    def __init__(self, tmp: Path, *, minimum, maximum, ciphers=None):
+    def __init__(self, tmp: Path, *, minimum, maximum, ciphers=None,
+                 alpn: bool = True):
         self.root, leaf, leaf_key = _identity()
         chain = tmp / "chain.pem"
         chain.write_bytes(
@@ -110,9 +113,10 @@ class _Server:
         if ciphers is not None:
             self.context.set_ciphers(ciphers)
         self.context.set_ecdh_curve("X25519")
-        # The transport offers http/1.1 and requires the server to choose
-        # it, as an HTTPS server does.
-        self.context.set_alpn_protocols(["http/1.1"])
+        # The transport offers http/1.1, which an HTTPS server chooses; a
+        # server without ALPN chooses nothing.
+        if alpn:
+            self.context.set_alpn_protocols(["http/1.1"])
         self.context.load_cert_chain(chain, key)
         # Which handshake messages the server read and wrote, to tell a
         # stalled handshake's side.
@@ -358,3 +362,26 @@ def test_transport_opens_tls12_with_openssl(tmp_path, monkeypatch):
     assert server.alpn == "http/1.1"
     assert server.request == REQUEST
     assert passed
+
+
+def test_transport_opens_tls12_without_alpn(tmp_path, monkeypatch):
+    """A TLS 1.2 server that knows no ALPN answers none, and the transport
+    runs HTTP/1.1 over it."""
+    server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_2,
+                     maximum=ssl.TLSVersion.TLSv1_2,
+                     ciphers="ECDHE-RSA-AES128-GCM-SHA256", alpn=False)
+    passed = _open(tmp_path, monkeypatch, server)
+    assert server.error is None, (server.error, server.trace)
+    assert server.version == "TLSv1.2"
+    assert server.alpn is None
+    assert server.request == REQUEST
+    assert passed
+
+
+def test_transport_refuses_tls13_without_alpn(tmp_path, monkeypatch):
+    """TLS 1.3 keeps requiring the server's ALPN answer."""
+    server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_3,
+                     maximum=ssl.TLSVersion.TLSv1_3, alpn=False)
+    passed = _open(tmp_path, monkeypatch, server)
+    assert server.request == b""
+    assert not passed

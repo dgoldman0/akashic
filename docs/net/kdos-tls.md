@@ -6,7 +6,10 @@ the client side of the TLS handshake, TLS 1.3 or, with a server that offers
 nothing newer, TLS 1.2. Once peer authentication succeeds,
 it publishes the lower KDOS TLS socket into the common established adapter in
 [`kdos-tls-port.f`](kdos-tls-port.md). Inbound and outbound connections use
-that same post-authentication NIO implementation.
+that same post-authentication NIO implementation. The transport offers
+`http/1.1` by ALPN: a TLS 1.3 server must select it, while a TLS 1.2 server
+may leave ALPN out, and the connection then runs HTTP/1.1, as HTTPS does
+without ALPN.
 
 ```forth
 REQUIRE net/transports/kdos-tls.f
