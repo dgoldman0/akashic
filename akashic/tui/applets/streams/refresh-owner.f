@@ -130,10 +130,19 @@ _SRO-EFFECTIVE OCHK-URI-MAX + CONSTANT STREAMS-REFRESH-OWNER-SIZE
 \ VALID? is deliberately an ownership/lifecycle predicate.  An offline owner
 \ still owns its checkpoints and decoder and must remain releasable; provider
 \ and service readiness belong exclusively to AVAILABLE?.
+\
+\ It checks the live checkpoint's header only, since Streams asks it on
+\ every tick and before each read.  The live checkpoint only ever receives
+\ bytes that were validated whole: INIT's fresh checkpoint, a load, which
+\ the store validates, or a candidate copied in only after its save
+\ validated it, by _SREF-PERSIST and by boot recovery.  RELEASE wipes it
+\ and clears the pointer; nothing else writes it.  The words that build on
+\ it, OCHK-BEGIN, OCHK-APPLY, OCHK-TERMINAL and OCHK-RECOVER-INDETERMINATE,
+\ validate their copy of it whole on entry.
 : STREAMS-REFRESH-OWNER-VALID?  ( owner -- flag )
     DUP 0= IF DROP 0 EXIT THEN
     DUP SREF.MAGIC @ _SREF-MAGIC =
-    OVER SREF.LIVE @ DUP 0<> IF OCHK-VALID? ELSE DROP 0 THEN AND
+    OVER SREF.LIVE @ OCHK-HEADER-VALID? AND
     OVER SREF.CANDIDATE @ 0<> AND
     OVER SREF.DECODER @ DUP 0<> IF
         STREAMS-SYNDICATION-DECODER-VALID?
@@ -141,13 +150,18 @@ _SRO-EFFECTIVE OCHK-URI-MAX + CONSTANT STREAMS-REFRESH-OWNER-SIZE
     OVER SREF.STORE STREAMS-OBSERVATION-STORE-VALID? AND
     SWAP SREF.XIO-OP XIO-OP-VALID? AND ;
 
-: STREAMS-REFRESH-OWNER-AVAILABLE?  ( owner -- flag )
-    DUP STREAMS-REFRESH-OWNER-VALID? 0= IF DROP 0 EXIT THEN
+\ Whether a valid owner can refresh: neither blocked nor quarantined by a
+\ cleanup failure, with a bound XIO service and a sound provider.
+: _SREF-READY?  ( owner -- flag )
     DUP SREF.PHASE @ DUP SREF-PHASE-BLOCKED <>
         SWAP SREF-PHASE-CLEANUP <> AND
     OVER SREF.XIO-SERVICE @ DUP 0<> IF XIO-SERVICE-BOUND? ELSE DROP 0 THEN AND
     OVER SREF.PROVIDER @ DUP 0<> IF SCONF-VALID? ELSE DROP 0 THEN AND
     OVER SREF.PROVIDER @ SCONF-CLEANUP-ERROR@ 0= AND NIP ;
+
+: STREAMS-REFRESH-OWNER-AVAILABLE?  ( owner -- flag )
+    DUP STREAMS-REFRESH-OWNER-VALID? 0= IF DROP 0 EXIT THEN
+    _SREF-READY? ;
 
 VARIABLE _SREF-OWNER
 VARIABLE _SREF-STATUS
@@ -476,7 +490,8 @@ VARIABLE _SREF-START-CALL
     _SREF-START-OWNER-ID ! _SREF-START-SOURCE !
     _SREF-OWNER @ STREAMS-REFRESH-OWNER-VALID? 0= IF SREF-S-INVALID EXIT THEN
     _SREF-OWNER @ SREF.PHASE @ SREF-PHASE-BLOCKED = IF SREF-S-BLOCKED EXIT THEN
-    _SREF-OWNER @ STREAMS-REFRESH-OWNER-AVAILABLE? 0= IF
+    \ VALID? holds, so the rest of AVAILABLE? answers.
+    _SREF-OWNER @ _SREF-READY? 0= IF
         SREF-S-UNAVAILABLE EXIT
     THEN
     _SREF-START-OWNER-ID @ 0= _SREF-START-OWNER-GEN @ 0> 0= OR IF

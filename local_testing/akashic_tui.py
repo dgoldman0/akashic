@@ -13241,9 +13241,11 @@ DESKTOP_APT1_APPLETS = (
 )
 # Development checks beyond one applet: Desk with Pad on a terminal with
 # little room for retained text, Desk with File Explorer showing a real
-# photograph, and Desk with the Agent and Probe sharing the sandbox (below).
+# photograph, Desk with the Agent and Probe sharing the sandbox, and Desk
+# with Pad through Desk's own keyring screen and prompt (below).
 DESKTOP_APT1_CHECKS = (
     *DESKTOP_APT1_APPLETS, "small-terminal", "photo", "damaged", "sandbox",
+    "keyring",
 )
 DESKTOP_APT1_APPLET_PROFILES = tuple(
     f"desktop-apt1-{name}" for name in DESKTOP_APT1_CHECKS
@@ -13360,6 +13362,9 @@ PROFILES["desktop-apt1-agent"] = replace(
     ),
 )
 assert _DAYBOOK_AGENT_SOURCE_BOOT in PROFILES["desktop-apt1-agent"].autoexec
+
+# Desk with Pad, for the journey through Desk's keyring screen and prompt.
+PROFILES["desktop-apt1-keyring"] = replace(PROFILES["desktop-apt1-pad"])
 
 # A terminal with little room for retained text.  Pad's empty editor fits
 # it.  Its Open prompt, which leaves the whole screen to residual glyphs, and
@@ -18970,12 +18975,18 @@ CREATE _pkg-writer-small 4 ALLOT
     THEN
     _pkg-inst @ CINST-FREE 0 _pkg-inst ! ;
 
+\ Installs the project at PATH as a host does once the user allowed it.
+: _pkg-install  ( path-a path-u -- entry status )
+    2DUP _pkg-place @ ABUILD-ASK ABUILD-S-OK = _pkg-assert
+    -1 ABUILD-ANSWER
+    _pkg-place @ ABUILD-INSTALL ;
+
 : _pkg-bad-build  ( -- )
-    S" /bad.toml" _pkg-place @ ABUILD-INSTALL
+    S" /bad.toml" _pkg-install
     ABUILD-E-COMPILE = SWAP 0= AND _pkg-assert ;
 
 : _pkg-throw-build  ( -- )
-    S" /throw.toml" _pkg-place @ ABUILD-INSTALL _pkg-status ! _pkg-entry !
+    S" /throw.toml" _pkg-install _pkg-status ! _pkg-entry !
     _pkg-status @ ABUILD-E-COMPILE <>
     ABUILD-LAST-DETAIL EVAL-S-THROW <> OR
     ABUILD-EVAL-THROW -777 <> OR IF
@@ -19004,7 +19015,11 @@ CREATE _pkg-writer-small 4 ALLOT
 
     _pkg-test-builder-writer
 
-    S" /hello.toml" _pkg-place @ ABUILD-INSTALL _pkg-status ! _pkg-entry !
+    \ No install runs before the user allows it.
+    S" /hello.toml" _pkg-place @ ABUILD-INSTALL
+    ABUILD-E-UNCONFIRMED = SWAP 0= AND _pkg-assert
+    _pkg-cat @ ACAT-COUNT 0= _pkg-assert
+    S" /hello.toml" _pkg-install _pkg-status ! _pkg-entry !
     _pkg-status @ ABUILD-S-OK = _pkg-assert
     _pkg-entry @ 0<> _pkg-assert
     ABUILD-SOURCE-PATH S" /hello.f" COMPARE 0= _pkg-assert
@@ -27882,6 +27897,14 @@ def smoke(
             ):
                 return
             session.send_key("ctrl+shift+b")
+            # Desk asks before an install; its rows are Cancel, then Install.
+            if not wait_screen(
+                "Install an applet?",
+                "Desk did not ask before installing the trusted-local applet",
+            ):
+                return
+            session.send_key("down")
+            session.send_key("enter")
             if not wait_screen(
                 "Applet installed",
                 "Pad did not build and install the trusted-local applet",
@@ -33845,6 +33868,9 @@ _srtc-finish
         ("jsonfeed-update.json", SYNDICATION_JSON_FEED_UPDATE_FIXTURE),
         ("malformed.json", SYNDICATION_JSON_FEED_MALFORMED_FIXTURE),
     ),
+    # Twenty cases over a 128 KiB checkpoint: about 144 s on the emulator
+    # (927 million steps, measured 2026-11-24), past the 120 s default.
+    smoke_timeout=300.0,
 )
 
 
