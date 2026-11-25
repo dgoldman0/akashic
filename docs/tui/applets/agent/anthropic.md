@@ -34,7 +34,9 @@ REQUIRE tui/applets/agent/providers/anthropic/source.f
 ```
 
 To offer Anthropic beside other providers, add its source to a choice
-(`provider-choice.f`, described in [provider.md](provider.md)).
+(`provider-choice.f`, described in [provider.md](provider.md)); the
+`agent-providers-ui` harness profile runs the Agent with Anthropic and
+OpenAI that way.
 
 Two modules serve every provider that speaks to a remote model.
 `tool-wire.f` names a capability for the wire: the first 55 bytes of its
@@ -201,3 +203,29 @@ every public host does; the source installs no trust root.
 
 Every fixture is synthetic: no key is real, and no traffic was recorded
 from an account.
+
+## Live check
+
+The `anthropic-live` profile runs one tool turn and a follow-up against
+`api.anthropic.com` through the provider, its source and the Agent's
+runtime. It reaches Anthropic's servers and costs money, so only a person
+runs it, with a network card and an API key:
+
+```bash
+read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+python3 akashic/local_testing/akashic_tui.py smoke --profile anthropic-live \
+  --nic tap:mp64tap0 --max-steps 30000000000 --timeout 900
+```
+
+`read -rs` takes the key without echoing it or leaving it in the shell's
+history.
+
+The smoke command reads the key from `ANTHROPIC_API_KEY` when it runs. The
+guest names a buffer on its screen and waits; the command writes the key
+there, then its length, and the guest hands it to the runtime as the
+masked entry does and zeroes the buffer. The image, the screen and the log
+never hold the key. The first turn asks the model to call a capture tool
+once; the second asks what it recorded, which sends the first run back
+with its thinking. For each run the check prints its messages' size, its
+thinking blocks and its longest signature, then clears the key, checks
+that the credential is zeroed, and ends with `ANTHROPIC LIVE PASS`.

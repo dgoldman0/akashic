@@ -1462,6 +1462,26 @@ starts login, and verifies that the guest reaches the displayed-code state.
 Use `serve` for a watched login that must continue through browser completion,
 catalog discovery, and conversation.
 
+The Anthropic live check runs one tool turn and a follow-up against
+`api.anthropic.com` through the Agent's Anthropic provider, its source and the
+Agent's runtime (`docs/tui/applets/agent/anthropic.md`). It spends money on the
+account whose API key it uses, so it runs only when a person starts it. The
+smoke command reads the key from `ANTHROPIC_API_KEY` when it runs and writes it
+into the buffer the guest names on its screen; the image, the screen and the
+log never hold it, and the guest zeroes the credential before it passes:
+
+```bash
+read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+python3 akashic/local_testing/akashic_tui.py smoke --profile anthropic-live \
+  --nic tap:mp64tap0 --max-steps 30000000000 --timeout 900
+```
+
+`read -rs` takes the key without echoing it or leaving it in the shell's
+history.
+
+It prints each run's size, its thinking blocks and its longest signature, and
+ends with `ANTHROPIC LIVE PASS`. No run is on record yet.
+
 ## Shared Live Environment
 
 Start the machine owner:
@@ -1512,8 +1532,10 @@ In the agent desktop profiles, `Alt+1` focuses Pad, `Alt+2` File Explorer,
 Desk's global agent prompt. Desk's other shortcuts remain documented in
 `docs/tui/applets/desk/desk.md`.
 In Agent, F8 opens provider-neutral model/run settings and F9 opens account
-access. For the direct API provider, `Ctrl+K` opens masked credential entry and
-`Ctrl+Shift+K` clears the active credential. Codex device login shows an
+access. With a choice of providers, as in the `agent-providers-ui` profile, the
+settings' first field picks the provider. For the direct API providers,
+`Ctrl+K` opens masked credential entry and `Ctrl+Shift+K` clears the active
+credential. Codex device login shows an
 external verification URL and one-time code; it does not require a guest
 browser or an API key.
 Bare F1-F12 keys are forwarded to the guest. Viewer controls use `Ctrl+F5` to

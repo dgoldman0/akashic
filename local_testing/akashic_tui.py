@@ -10922,6 +10922,40 @@ AGENT-RUN
         stable_markers=("Agent", "Connection", "Credential"),
         linked=True,
     ),
+    # The Agent as a user meets it with a choice of providers: Anthropic,
+    # chosen first, and OpenAI, each by API key, picked in the run settings.
+    "agent-providers-ui": Profile(
+        roots=(
+            "tui/applets/agent/agent.f",
+            "tui/applets/agent/providers/anthropic/source.f",
+            "tui/applets/agent/providers/openai/source.f",
+        ),
+        resources=("tui/applets/agent/agent.uidl",),
+        autoexec=r"""\ autoexec.f - native Agent with a choice of providers
+ENTER-USERLAND
+." [akashic] loading Agent provider choice" CR
+REQUIRE tui/applets/agent/providers/anthropic/source.f
+REQUIRE tui/applets/agent/providers/openai/source.f
+REQUIRE tui/applets/agent/agent.f
+VARIABLE _boot-choice
+: _boot-provider  ( label-a label-u source status -- )
+    0<> ABORT" provider source allocation failed"
+    _boot-choice @ APCH-ADD 0<> ABORT" provider choice failed" ;
+: _boot-provider-choice  ( -- )
+    APCH-SOURCE-NEW 0<> ABORT" provider choice allocation failed"
+    _boot-choice !
+    S" Anthropic" ANTHROPIC-SOURCE-NEW _boot-provider
+    S" OpenAI" OPENAI-SOURCE-NEW _boot-provider
+    _boot-choice @ AGENT-SOURCE! ;
+_boot-provider-choice
+." [akashic] starting Agent provider choice" CR
+AGENT-RUN
+." [akashic] Agent provider choice exited" CR
+""",
+        ready_markers=("Agent", "Connection", "Credential"),
+        stable_markers=("Agent", "Connection", "Credential"),
+        linked=True,
+    ),
     "agent-device-ui": Profile(
         roots=(
             "tui/applets/agent/agent.f",
@@ -22141,6 +22175,242 @@ CODEX-BACKEND-HOST _clt-backend _clt-connect
         "CODEX TLS OPEN FAIL",
     ),
 )
+# The live Anthropic check: one tool turn and one follow-up against
+# api.anthropic.com, through the Agent's own provider, source and runtime.
+# The API key comes from the environment of the smoke command that runs it
+# (ANTHROPIC_KEY_VARIABLE), which writes it into the buffer the guest names
+# once the guest asks; the image, the screen and the log never hold it.
+PROFILES["anthropic-live"] = Profile(
+    roots=(
+        "tui/applets/agent/providers/anthropic/source.f",
+        "tui/applets/agent/runtime.f",
+        "tui/platform/mp64fs-vfs.f",
+        "net/web-roots.f",
+        "utils/string.f",
+    ),
+    resources=(),
+    autoexec=r"""\ autoexec.f - live Anthropic Messages check
+ENTER-USERLAND
+." [akashic] loading Anthropic live check" CR
+REQUIRE tui/applets/agent/providers/anthropic/source.f
+REQUIRE tui/applets/agent/runtime.f
+REQUIRE tui/platform/mp64fs-vfs.f
+REQUIRE net/web-roots.f
+REQUIRE utils/string.f
+
+VARIABLE _alc-fails
+VARIABLE _alc-checks
+VARIABLE _alc-source
+VARIABLE _alc-provider
+VARIABLE _alc-rt
+VARIABLE _alc-u
+
+\ A failure clears the key before it stops.
+: _alc-clear-key  ( -- )
+    _alc-source @ ?DUP IF ANTHROPIC-SOURCE-CREDENTIAL CRED-CLEAR THEN ;
+: _alc-fail  ( addr len -- )
+    _alc-clear-key ." ANTHROPIC LIVE FAIL " TYPE CR TX-FLUSH ABORT ;
+: _alc-assert  ( flag -- )
+    1 _alc-checks +!
+    0= IF 1 _alc-fails +! ." ANTHROPIC LIVE CHECK " _alc-checks @ . CR TX-FLUSH THEN ;
+
+\ The machine's global root set, read from the image's root through a place
+\ over the boot volume, as Desk reads it from its origin.
+: _alc-roots  ( -- )
+    S" boot" PLACES-VOLUME IF S" trust volume" _alc-fail THEN
+    >R S" files" S" /" PLACE-WRITABLE R> PLACES-DECLARE IF S" trust place" _alc-fail THEN
+    PLSET-NEW IF S" trust set" _alc-fail THEN >R
+    PLACE-WRITABLE SWAP R> PLSET-GRANT IF S" trust grant" _alc-fail THEN
+    WEB-ROOTS-REGISTER MTRUST-S-OK <> IF S" trust roots" _alc-fail THEN ;
+
+\ The tool: an effect-free capability that answers "captured: " and its
+\ input, which the model is asked to call once.
+CREATE _alc-component COMP-DESC ALLOT
+CREATE _alc-capability CAP-DESC ALLOT
+CREATE _alc-schema CS-SIZE ALLOT
+CREATE _alc-policy CPOLICY-SIZE ALLOT
+VARIABLE _alc-registry
+VARIABLE _alc-instance
+VARIABLE _alc-bus
+VARIABLE _alc-gateway
+VARIABLE _alc-hits
+CREATE _alc-result 300 ALLOT
+: _alc-handler  ( request instance -- status )
+    DROP 1 _alc-hits +!
+    DUP CBR.ARGS DUP CV-DATA@ SWAP CV-LEN@ 256 MIN _alc-u !
+    S" captured: " _alc-result SWAP CMOVE
+    _alc-result 10 + _alc-u @ CMOVE
+    _alc-result _alc-u @ 10 + ROT CBR.RESULT CV-STRING!
+    IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+: _alc-tools  ( -- )
+    _alc-schema CS-INIT CV-T-STRING _alc-schema CS-ALLOW! 256 _alc-schema CS-MAX-LEN!
+    _alc-component COMP-DESC-INIT
+    S" org.akashic.live.anthropic" _alc-component COMP.ID-U ! _alc-component COMP.ID-A !
+    S" 1.0.0" _alc-component COMP.VERSION-U ! _alc-component COMP.VERSION-A !
+    8 _alc-component COMP.STATE-SIZE !
+    _alc-capability CAP-DESC-INIT CAP-K-COMMAND _alc-capability CAP.KIND !
+    S" daybook.task.capture" _alc-capability CAP.ID-U ! _alc-capability CAP.ID-A !
+    S" Capture task" _alc-capability CAP.TITLE-U ! _alc-capability CAP.TITLE-A !
+    S" Capture a task in Daybook" _alc-capability CAP.DESC-U ! _alc-capability CAP.DESC-A !
+    _alc-schema _alc-capability CAP.IN-SCHEMA ! _alc-schema _alc-capability CAP.OUT-SCHEMA !
+    ['] _alc-handler _alc-capability CAP.HANDLER-XT !
+    _alc-capability _alc-component COMP.CAPS-A ! 1 _alc-component COMP.CAPS-N !
+    _alc-policy CPOLICY-INIT
+    CREG-NEW DROP _alc-registry ! _alc-component _alc-registry @ CREG-TYPE+ DROP
+    _alc-component CINST-NEW DROP _alc-instance !
+    _alc-instance @ _alc-registry @ CREG-INST+ DROP
+    _alc-registry @ _alc-policy CBUS-NEW DROP _alc-bus !
+    _alc-registry @ _alc-bus @ _alc-instance @ ATOOLG-NEW DROP _alc-gateway ! ;
+
+\ The provider as the Agent makes it, from its source, on its runtime.
+: _alc-stack  ( -- )
+    ANTHROPIC-SOURCE-NEW IF S" source" _alc-fail THEN _alc-source !
+    _alc-source @ APSOURCE-PROVIDER-NEW IF S" provider" _alc-fail THEN _alc-provider !
+    _alc-gateway @ _alc-provider @ APROV-BIND-TOOLS IF S" tools" _alc-fail THEN
+    _alc-provider @ ARUNTIME-NEW IF S" runtime" _alc-fail THEN _alc-rt !
+    _alc-gateway @ _alc-rt @ ARUNTIME-TOOL-GATEWAY! ;
+
+\ The key: the guest names a buffer and waits; the smoke command writes
+\ the key there, then its length.  The runtime takes it as the Agent's
+\ masked entry hands it over, and the buffer is cleared at once.
+CREATE _alc-key CRED-SECRET-CAPACITY ALLOT
+VARIABLE _alc-key-u
+: _alc-await-key  ( -- )
+    _alc-key CRED-SECRET-CAPACITY 0 FILL 0 _alc-key-u !
+    ." ANTHROPIC LIVE KEY AT " _alc-key . _alc-key-u . CRED-SECRET-CAPACITY . CR
+    TX-FLUSH
+    BEGIN _alc-key-u @ 0= WHILE REPEAT
+    _alc-key _alc-key-u @ _alc-rt @ ARUNTIME-AUTH-SET
+    _alc-key CRED-SECRET-CAPACITY 0 FILL 0 _alc-key-u !
+    AAUTH-S-OK <> IF S" key refused" _alc-fail THEN
+    ." ANTHROPIC LIVE KEY SET" CR TX-FLUSH ;
+
+: _alc-pump  ( -- )
+    8 _alc-rt @ ARUNTIME-PUMP DROP 8 _alc-bus @ CBUS-PUMP DROP
+    _alc-rt @ ARUNTIME.STATUS @ ARUN-S-APPROVAL = IF -1 _alc-rt @ ARUNTIME-RESOLVE DROP THEN ;
+
+\ The conversation's last message, which ends a turn: the reply, or the
+\ error a failed run reports.
+: _alc-last  ( -- message | 0 )
+    _alc-rt @ ARUNTIME.CONVERSATION @ DUP ACONV.COUNT @ ?DUP 0= IF DROP 0 EXIT THEN
+    1- SWAP ACONV-NTH ;
+: _alc-last.  ( -- )
+    _alc-last ?DUP IF AMSG-TEXT 72 MIN TYPE THEN ;
+
+: _alc-turn  ( addr len -- )
+    _alc-rt @ ARUNTIME-SEND ?DUP IF
+        _alc-clear-key ." ANTHROPIC LIVE FAIL send " . CR TX-FLUSH ABORT
+    THEN
+    BEGIN _alc-pump _alc-rt @ ARUNTIME-BUSY? 0= UNTIL
+    _alc-rt @ ARUNTIME.STATUS @ ARUN-S-IDLE <> IF
+        _alc-clear-key ." ANTHROPIC LIVE FAIL turn " _alc-last. CR TX-FLUSH ABORT
+    THEN
+    _alc-last DUP 0<> _alc-assert
+    ?DUP IF AMSG.ROLE @ AROLE-ASSISTANT = _alc-assert THEN
+    ." ANTHROPIC LIVE REPLY " _alc-last. CR TX-FLUSH ;
+
+\ A run's messages, as the provider keeps them, hold its thinking blocks:
+\ how many, and the longest signature, which the conversation's snapshot
+\ must hold.
+VARIABLE _alc-p
+VARIABLE _alc-e
+VARIABLE _alc-n
+VARIABLE _alc-max
+: _alc-signature?  ( -- flag )
+    _alc-e @ _alc-p @ - 13 < IF 0 EXIT THEN
+    _alc-p @ C@ 34 = _alc-p @ 1+ 9 S" signature" STR-STR= AND
+    _alc-p @ 10 + C@ 34 = AND _alc-p @ 11 + C@ [CHAR] : = AND
+    _alc-p @ 12 + C@ 34 = AND ;
+: _alc-string-u  ( -- u )
+    0 BEGIN _alc-p @ _alc-e @ < IF _alc-p @ C@ 34 <> ELSE 0 THEN WHILE
+        1+ 1 _alc-p +!
+    REPEAT ;
+: _alc-signatures  ( addr len -- )
+    OVER + _alc-e ! _alc-p ! 0 _alc-n ! 0 _alc-max !
+    BEGIN _alc-p @ _alc-e @ < WHILE
+        _alc-signature? IF
+            13 _alc-p +! 1 _alc-n +! _alc-string-u _alc-max @ MAX _alc-max !
+        ELSE 1 _alc-p +! THEN
+    REPEAT ;
+: _alc-runs  ( -- count )
+    0 _alc-rt @ ARUNTIME-MODEL-CONTEXT DUP ACTX.COUNT @ 0 ?DO
+        I OVER ACTX-NTH DUP ACTXI.KIND @ ACTX-K-PROVIDER = IF
+            ACTXI-DATA-TEXT DUP _alc-u ! _alc-signatures
+            ." ANTHROPIC LIVE RUN bytes " _alc-u @ . ." thinking " _alc-n @ .
+            ." longest signature " _alc-max @ . CR TX-FLUSH
+            SWAP 1+ SWAP
+        ELSE DROP THEN
+    LOOP DROP ;
+
+: _alc-zero?  ( addr len -- flag )
+    -1 -ROT 0 ?DO DUP I + C@ IF SWAP DROP 0 SWAP THEN LOOP DROP ;
+
+\ A turn that calls the tool, then one that sends it back with its
+\ thinking; then the key is cleared and zeroed.
+: _alc-run  ( -- )
+    _alc-roots
+    MTRUST-FREEZE MTRUST-S-OK <> IF S" trust freeze" _alc-fail THEN
+    _alc-tools _alc-stack _alc-await-key
+    S" Use the capture tool once to record the task buy milk, then say in one short sentence that it is recorded."
+    _alc-turn
+    0 _alc-hits @ < _alc-assert
+    _alc-runs 1 = _alc-assert
+    S" What task did you record? Answer in five words or fewer." _alc-turn
+    _alc-runs 2 = _alc-assert
+    _alc-rt @ ARUNTIME-AUTH-CLEAR AAUTH-S-OK = _alc-assert
+    _alc-source @ ANTHROPIC-SOURCE-CREDENTIAL _CRED-SECRET-A
+    CRED-SECRET-CAPACITY _alc-zero? _alc-assert
+    _alc-fails @ IF
+        ." ANTHROPIC LIVE FAIL checks " _alc-fails @ .
+    ELSE
+        ." ANTHROPIC LIVE PASS checks " _alc-checks @ .
+    THEN CR TX-FLUSH ;
+
+10 64 0 2 IP-SET
+10 64 0 1 GW-IP IP!
+255 255 255 0 NET-MASK IP!
+8 8 8 8 DNS-SERVER-IP IP!
+_alc-run
+""",
+    ready_markers=("ANTHROPIC LIVE PASS",),
+    stable_markers=("ANTHROPIC LIVE PASS",),
+    requires_network=True,
+    failure_markers=("ANTHROPIC LIVE FAIL", "ANTHROPIC LIVE CHECK"),
+    smoke_max_steps=30_000_000_000,
+    smoke_timeout=900.0,
+)
+ANTHROPIC_KEY_VARIABLE = "ANTHROPIC_API_KEY"
+_ANTHROPIC_KEY_REQUEST = re.compile(r"ANTHROPIC LIVE KEY AT (\d+) (\d+) (\d+)")
+
+
+def _anthropic_live_key() -> bytes | None:
+    """The API key in ANTHROPIC_KEY_VARIABLE, read when the check runs, or
+    None when it is unset or holds anything but printable ASCII without
+    spaces.  Nothing prints it."""
+
+    value = os.environ.get(ANTHROPIC_KEY_VARIABLE, "")
+    if not value or not value.isascii() or not value.isprintable() or " " in value:
+        return None
+    return value.encode("ascii")
+
+
+def _anthropic_live_hand_over(memory, screen_text: str, key: bytes) -> bool:
+    """Writes KEY where the guest's screen asks for it, through MEMORY's
+    load_bytes: the key's bytes into the buffer the guest names, then its
+    length into the cell it names, which the guest waits on.  False while
+    the guest has not asked; ValueError when the key exceeds the buffer."""
+
+    request = _ANTHROPIC_KEY_REQUEST.search(screen_text)
+    if request is None:
+        return False
+    buffer, length_cell, capacity = (int(part) for part in request.groups())
+    if len(key) > capacity:
+        raise ValueError(
+            f"the API key is longer than the guest's {capacity}-byte credential"
+        )
+    memory.load_bytes(buffer, key)
+    memory.load_bytes(length_cell, len(key).to_bytes(8, "little"))
+    return True
 PROFILES["codex-live-auth"] = Profile(
     roots=(
         "tui/applets/agent/providers/codex/auth.f",
@@ -26459,6 +26729,15 @@ def smoke(
     elif local_access:
         print(f"Smoke {profile_name}: FAIL\n  --local-access needs --nic slirp")
         return False
+    live_key = None
+    if profile_name == "anthropic-live":
+        live_key = _anthropic_live_key()
+        if live_key is None:
+            print(
+                f"Smoke {profile_name}: FAIL\n"
+                f"  set {ANTHROPIC_KEY_VARIABLE} to an API key from the Claude Console"
+            )
+            return False
     started = time.perf_counter()
     total_steps = 0
     stop_reason = "budget"
@@ -26527,6 +26806,16 @@ def smoke(
             stop_reason = report.reason
             screen = session.snapshot()
             screen_text = screen.text()
+            if live_key is not None:
+                try:
+                    if _anthropic_live_hand_over(
+                        session.system.cpu, screen_text, live_key
+                    ):
+                        live_key = None
+                except ValueError as exc:
+                    journey_errors.append(str(exc))
+                    stop_reason = "failed"
+                    break
             if any(marker in screen_text for marker in profile.failure_markers):
                 stop_reason = "failed"
                 break
