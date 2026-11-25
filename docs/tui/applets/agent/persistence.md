@@ -67,7 +67,9 @@ source, name, call-ID, and data strings, again padded to an eight-byte
 boundary. Context records preserve their kind, role, run ID, flags, and
 status, so provider messages, canonical tool calls, tool results, and opaque
 provider state survive a restart without reconstructing them from display
-text. Decoding validates the complete header, both counts, lengths, UTF-8,
+text. An Anthropic run's messages, its thinking blocks' signatures
+included, are such an item, kept byte for byte so a later request can send
+them back exactly ([anthropic.md](anthropic.md)). Decoding validates the complete header, both counts, lengths, UTF-8,
 record boundaries, item semantics, and checksum before allocating a
 conversation. The current limits are 64 transcript messages and 128 context
 items, subject to the shared snapshot-byte ceiling.
