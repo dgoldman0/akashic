@@ -10,7 +10,9 @@ of the test's own.  The machine trusts that root for "localhost" alone.
 The guest opens the transport's port a poll at a time, sends one request,
 reads the reply and closes.  The transport offers http/1.1 by ALPN: a TLS
 1.3 server must select it, while a TLS 1.2 server may leave ALPN out, and
-HTTPS then runs HTTP/1.1.
+HTTPS then runs HTTP/1.1.  A TLS 1.3 server limited to secp256r1 answers
+the transport's x25519 share with a HelloRetryRequest, and the transport
+sends the second ClientHello KDOS builds.
 
 KDOS asks slirp's DNS forwarder, which asks this host's resolver, and this
 host answers at the slirp gateway, so the guest's DNS-PARSE-RESPONSE,
@@ -97,7 +99,7 @@ class _Server:
     """One TLS connection on this host's loopback, served by OpenSSL."""
 
     def __init__(self, tmp: Path, *, minimum, maximum, ciphers=None,
-                 alpn: bool = True):
+                 alpn: bool = True, group: str = "X25519"):
         self.root, leaf, leaf_key = _identity()
         chain = tmp / "chain.pem"
         chain.write_bytes(
@@ -112,7 +114,7 @@ class _Server:
         self.context.maximum_version = maximum
         if ciphers is not None:
             self.context.set_ciphers(ciphers)
-        self.context.set_ecdh_curve("X25519")
+        self.context.set_ecdh_curve(group)
         # The transport offers http/1.1, which an HTTPS server chooses; a
         # server without ALPN chooses nothing.
         if alpn:
@@ -329,7 +331,7 @@ def _open(tmp_path, monkeypatch, server):
             stable_markers=("TLS TRANSPORT PASS",),
             failure_markers=("TLS TRANSPORT FAIL",),
             include_large_sample=False,
-            total_sectors=2048,
+            total_sectors=4096,
         ))
         image = harness.build_image(PROFILE, tmp_path / f"{PROFILE}.img")
         return harness.smoke(PROFILE, image, cols=100, rows=32,
@@ -385,3 +387,17 @@ def test_transport_refuses_tls13_without_alpn(tmp_path, monkeypatch):
     passed = _open(tmp_path, monkeypatch, server)
     assert server.request == b""
     assert not passed
+
+
+def test_transport_answers_a_hello_retry_request(tmp_path, monkeypatch):
+    """A TLS 1.3 server limited to secp256r1 asks for a second ClientHello,
+    and the open completes over it."""
+    server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_3,
+                     maximum=ssl.TLSVersion.TLSv1_3, group="prime256v1")
+    passed = _open(tmp_path, monkeypatch, server)
+    assert server.error is None, (server.error, server.trace)
+    assert server.version == "TLSv1.3"
+    # The HelloRetryRequest is a ServerHello by its type.
+    assert server.trace.count("write HANDSHAKE SERVER_HELLO") == 2, server.trace
+    assert server.request == REQUEST
+    assert passed

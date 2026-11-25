@@ -771,7 +771,13 @@ VARIABLE _KDTC-GEN
         KDOSTLS-E-CONNECT _KDCP-A @ KDOSTLS.LAST-ERROR !
         KDOSTLS-PREP-S-FAILED EXIT
     THEN
-    TLS-RBUF-RESET
+    \ The second ClientHello, after a HelloRetryRequest, follows records
+    \ already read; the first starts the record buffer afresh.
+    _KDCP-A @ KDOSTLS.CONTEXT @ TLS-CTX.HS-STATE @ TLSH-CH2-DUE = IF
+        _KDCP-A @ KDOSTLS.CONTEXT @ TLS-HELLO-RETRY-SENT
+    ELSE
+        TLS-RBUF-RESET
+    THEN
     KDOSTLS-PHASE-SERVER-RECORD _KDOSTLS-PHASE!
     KDOSTLS-PREP-S-PENDING ;
 
@@ -851,8 +857,12 @@ VARIABLE _KDRL-U
     \ either TLS version; before the ServerHello it takes handshake records
     \ in clear.
     \ The bytes of a record in clear lie in TLS-RECV-REC: take them before
-    \ the record is consumed.
+    \ the record is consumed.  After a HelloRetryRequest a compatibility
+    \ ChangeCipherSpec may come first, which moves nothing.
     _KDCP-A @ KDOSTLS.CONTEXT @ TLS-RECV-REC _KDRL-U @ TLS-CLIENT-RECORD
+    DUP TLS-CREC-SKIP = IF
+        DROP 2DROP _KDRL-U @ TLS-RBUF-CONSUME KDOSTLS-PREP-S-PENDING EXIT
+    THEN
     TLS-CREC-BYTES <> IF
         2DROP TLS-CONNECT-E-SERVER-RECORD _KDCP-A @ KDOSTLS.NATIVE-ERROR !
         KDOSTLS-E-CONNECT _KDCP-A @ KDOSTLS.LAST-ERROR !
@@ -877,6 +887,19 @@ VARIABLE _KDRL-U
     THEN
     _KDOSTLS-HS-S-INCOMPLETE = IF
         KDOSTLS-PHASE-SERVER-RECORD _KDOSTLS-PHASE!
+        KDOSTLS-PREP-S-PENDING EXIT
+    THEN
+    \ A HelloRetryRequest, alone in its record, asks for the second
+    \ ClientHello, which goes out as the first did.
+    _KDCP-A @ KDOSTLS.CONTEXT @ TLS-CTX.HS-STATE @ TLSH-CH2-DUE = IF
+        TLS-HS-RBUF-LEN @ IF
+            TLS-CONNECT-E-SERVER-PROCESS _KDCP-A @ KDOSTLS.NATIVE-ERROR !
+            KDOSTLS-E-CONNECT _KDCP-A @ KDOSTLS.LAST-ERROR !
+            KDOSTLS-PREP-S-FAILED EXIT
+        THEN
+        _KDCP-A @ KDOSTLS.CONTEXT @ TLS-HELLO-RETRY
+        _KDCP-A @ KDOSTLS.CLIENT-HELLO-U !  _KDCP-A @ KDOSTLS.CLIENT-HELLO-A !
+        KDOSTLS-PHASE-CLIENT-HELLO-SEND _KDOSTLS-PHASE!
         KDOSTLS-PREP-S-PENDING EXIT
     THEN
     _KDCP-A @ KDOSTLS.CONTEXT @ TLS-CTX.HS-STATE @ TLSH-12-SERVER-HELLO = IF
