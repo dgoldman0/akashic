@@ -345,3 +345,16 @@ def test_transport_opens_tls13_with_openssl(tmp_path, monkeypatch):
     assert server.alpn == "http/1.1"
     assert server.request == REQUEST
     assert passed
+
+
+def test_transport_opens_tls12_with_openssl(tmp_path, monkeypatch):
+    server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_2,
+                     maximum=ssl.TLSVersion.TLSv1_2,
+                     ciphers="ECDHE-RSA-AES128-GCM-SHA256")
+    passed = _open(tmp_path, monkeypatch, server)
+    assert server.error is None, (server.error, server.trace)
+    assert server.version == "TLSv1.2"
+    assert server.cipher == "ECDHE-RSA-AES128-GCM-SHA256"
+    assert server.alpn == "http/1.1"
+    assert server.request == REQUEST
+    assert passed

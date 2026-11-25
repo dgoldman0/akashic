@@ -2,7 +2,8 @@
 
 `akashic/net/transports/kdos-tls.f` is the outbound connector for Akashic's
 KDOS TLS byte stream. It owns DNS, address admission, ARP, TCP active open, and
-the client side of the TLS 1.3 handshake. Once peer authentication succeeds,
+the client side of the TLS handshake, TLS 1.3 or, with a server that offers
+nothing newer, TLS 1.2. Once peer authentication succeeds,
 it publishes the lower KDOS TLS socket into the common established adapter in
 [`kdos-tls-port.f`](kdos-tls-port.md). Inbound and outbound connections use
 that same post-authentication NIO implementation.
@@ -51,8 +52,12 @@ One `NIO-OPEN-POLL` advances at most one connector phase:
 1. allocate a generation-qualified client TLS context and construct ClientHello;
 2. resolve and admit DNS and ARP state;
 3. create and exactly attach the outbound TCP TCB;
-4. emit ClientHello and incrementally authenticate the server flight;
-5. construct and exactly admit client Finished;
+4. emit ClientHello and incrementally authenticate the server flight, reading
+   each record through the context's own TCB ownership with KDOS's
+   `TLS-OWNER-READ-RECORD-NB` and classifying it with `TLS-CLIENT-RECORD`;
+5. construct and exactly admit the client's flight: TLS 1.3's Finished, or
+   for TLS 1.2 ClientKeyExchange, ChangeCipherSpec and Finished, after which
+   the server's ChangeCipherSpec and Finished complete the handshake;
 6. publish the authenticated TLS context as a KDOS TLS socket; and
 7. stage and activate that socket in the shared NIO port.
 
