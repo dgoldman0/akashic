@@ -273,6 +273,7 @@ VARIABLE _OAIRN-S
         DUP OAIR-S.CONFIG @ OVER OAIR-S.CONTEXT @ OAIR-C.CONFIG <> IF
             DUP OAIR-S.CONFIG @ DUP OPENAI-CONFIG-SIZE 0 FILL FREE
         THEN
+        DUP OAIR-S.SSE SSE-RELEASE
         DUP _OAIR-SESSION-BUFFERS-FREE
         DUP OAIR-S.ARGS CV-FREE
         DUP OPENAI-SESSION-SIZE 0 FILL
@@ -427,8 +428,8 @@ VARIABLE _OAIRHB-STATUS
 : _OAIR-SSE-FAIL  ( status session -- status )
     >R
     CASE
-        SSE-S-LINE-OVERFLOW OF S" Responses stream line exceeded its bound" ENDOF
-        SSE-S-DATA-OVERFLOW OF S" Responses stream event exceeded its bound" ENDOF
+        SSE-S-LINE-OVERFLOW OF S" Responses stream line exceeded memory" ENDOF
+        SSE-S-DATA-OVERFLOW OF S" Responses stream event exceeded memory" ENDOF
         SSE-S-EVENT-OVERFLOW OF S" Responses stream event name exceeded its bound" ENDOF
         SSE-S-ID-OVERFLOW OF S" Responses stream event id exceeded its bound" ENDOF
         SSE-S-CALLBACK OF S" Responses stream event handling failed" ENDOF
@@ -534,7 +535,7 @@ VARIABLE _OAIRCI-IU
                 _OAIR-MARK-ERROR DROP 1 EXIT
             THEN
             _OAIRSE-E @ OAIEV-NAME _OAIRSE-C @ OAIR-C.GATEWAY @
-            OAI-GATEWAY-TOOL-FIND DUP 0= IF
+            ATOOLG-WIRE-FIND DUP 0= IF
                 DROP S" Model requested an unavailable tool" _OAIRSE-C @
                 _OAIR-MARK-ERROR DROP 1 EXIT
             THEN
@@ -908,7 +909,7 @@ VARIABLE _OAIRTR-S
 
 : _OAIR-BIND-TOOLS  ( gateway context -- status )
     >R DUP IF
-        DUP OAI-GATEWAY-TOOLS-VALID? 0= IF DROP R> DROP OAIR-S-TOOL EXIT THEN
+        DUP ATOOLG-WIRE-NAMES-VALID? 0= IF DROP R> DROP OAIR-S-TOOL EXIT THEN
     THEN
     R> OAIR-C.GATEWAY ! OAIR-S-OK ;
 

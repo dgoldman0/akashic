@@ -5,6 +5,7 @@
 PROVIDED akashic-agent-codex-config
 
 REQUIRE ../openai/config.f
+REQUIRE ../../instructions.f
 
 : CODEX-BACKEND-HOST  ( -- addr len ) S" chatgpt.com" ;
 : CODEX-RESPONSES-PATH  ( -- addr len ) S" /backend-api/codex/responses" ;
@@ -18,5 +19,4 @@ REQUIRE ../openai/config.f
     CODEX-BACKEND-HOST R@ OAIC-HOST! ?DUP IF R> DROP EXIT THEN
     CODEX-RESPONSES-PATH R@ OAIC-PATH! ?DUP IF R> DROP EXIT THEN
     S" gpt-5.5" R@ OAIC-MODEL! ?DUP IF R> DROP EXIT THEN
-    S" You are the integrated Akashic assistant. Work through the active applet capabilities, preserve user data, request review before persistent changes, and explain results in concise plain language."
-    R@ OAIC-INSTRUCTIONS! R> DROP ;
+    AGENT-INSTRUCTIONS$ R@ OAIC-INSTRUCTIONS! R> DROP ;

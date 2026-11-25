@@ -4674,7 +4674,7 @@ CREATE _oc-input 32768 ALLOT
 VARIABLE _oc-input-u
 CREATE _oc-json 32768 ALLOT
 VARIABLE _oc-json-u
-CREATE _oc-name OAI-TOOL-NAME-CAPACITY ALLOT
+CREATE _oc-name ATOOL-WIRE-NAME-CAPACITY ALLOT
 VARIABLE _oc-name-u
 VARIABLE _oc-large-input
 VARIABLE _oc-large-history
@@ -4830,7 +4830,7 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
     _oc-setup-turn
     _oc-gateway @ ATOOLG-TOOL-N 1 = _oc-assert
     0 _oc-gateway @ ATOOLG-TOOL-NTH _oc-capability = _oc-assert
-    _oc-gateway @ OAI-GATEWAY-TOOLS-VALID? _oc-assert
+    _oc-gateway @ ATOOLG-WIRE-NAMES-VALID? _oc-assert
     _oc-port NIO-INIT
     _oc-config _oc-auth APIKEY-AUTH.PORT _oc-port OPENAI-PROVIDER-NEW
     DUP OAIR-S-OK = _oc-assert DROP DUP _oc-provider !
@@ -4840,7 +4840,7 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
     _oc-gateway @ OVER ARUNTIME-TOOL-GATEWAY!
     ARUNTIME-FREE
     APROV-FREE 0 _oc-provider ! 0 _oc-runtime !
-    _oc-capability _oc-name OAI-TOOL-NAME-CAPACITY OAI-TOOL-NAME
+    _oc-capability _oc-name ATOOL-WIRE-NAME-CAPACITY ATOOL-WIRE-NAME
     DUP OAIREQ-S-OK = _oc-assert DROP
     DUP _oc-name-u !
     DUP 64 <= _oc-assert
@@ -5110,7 +5110,7 @@ CREATE _op-component COMP-DESC ALLOT
 CREATE _op-capability CAP-DESC ALLOT
 CREATE _op-schema CS-SIZE ALLOT
 CREATE _op-policy CPOLICY-SIZE ALLOT
-CREATE _op-tool-name OAI-TOOL-NAME-CAPACITY ALLOT
+CREATE _op-tool-name ATOOL-WIRE-NAME-CAPACITY ALLOT
 VARIABLE _op-tool-name-u
 VARIABLE _op-registry
 VARIABLE _op-instance
@@ -5433,7 +5433,7 @@ CREATE _op-header-turn AGENT-TURN-REQUEST-SIZE ALLOT
     _op-registry @ _op-policy CBUS-NEW DROP _op-bus !
     _op-registry @ _op-bus @ _op-instance @ ATOOLG-NEW DROP _op-gateway !
     ." [openai-provider] gateway" CR
-    _op-capability _op-tool-name OAI-TOOL-NAME-CAPACITY OAI-TOOL-NAME
+    _op-capability _op-tool-name ATOOL-WIRE-NAME-CAPACITY ATOOL-WIRE-NAME
     DROP _op-tool-name-u !
 
     _op-config _op-auth _op-port OPENAI-PROVIDER-NEW
@@ -5442,7 +5442,7 @@ CREATE _op-header-turn AGENT-TURN-REQUEST-SIZE ALLOT
     APROV-PF-REMOTE = _op-assert
     ." [openai-provider] provider" CR
     ." [openai-provider] tools " _op-gateway @ ATOOLG-TOOL-N . CR
-    _op-gateway @ OAI-GATEWAY-TOOLS-VALID? _op-assert
+    _op-gateway @ ATOOLG-WIRE-NAMES-VALID? _op-assert
     ." [openai-provider] tools-valid" CR
     _op-gateway @ _op-provider @ APROV-BIND-TOOLS OAIR-S-OK = _op-assert
     ." [openai-provider] bound" CR
@@ -6829,7 +6829,7 @@ VARIABLE _ns-split
     _ns-events @ 2 = _ns-assert
     _ns-sse SSE.STATE @ SSE-STATE-OPEN = _ns-assert ;
 
-CREATE _ns-overflow SSE-LINE-CAPACITY 1+ ALLOT
+CREATE _ns-long-line 70016 ALLOT
 CREATE _ns-large-line 2048 ALLOT
 VARIABLE _ns-large-events
 CREATE _ns-id-stream 64 ALLOT
@@ -6844,6 +6844,9 @@ VARIABLE _ns-id-u
 : _ns-large-event  ( parser context -- status )
     DROP DUP SSE-DATA NIP 1500 = _ns-assert
     DROP 1 _ns-large-events +! 0 ;
+: _ns-long-event  ( parser context -- status )
+    DROP SSE-DATA NIP 70000 = _ns-assert
+    1 _ns-large-events +! 0 ;
 
 : _ns-run-sse  ( -- )
     _ns-build-sse
@@ -6864,10 +6867,14 @@ VARIABLE _ns-id-u
     _ns-sse SSE.STATE @ SSE-STATE-EOF = _ns-assert
     S" x" _ns-sse SSE-FEED SSE-S-CLOSED = _ns-assert
 
-    _ns-overflow SSE-LINE-CAPACITY 1+ 65 FILL
-    _ns-sse-reset
-    _ns-overflow SSE-LINE-CAPACITY 1+ _ns-sse SSE-FEED
-    SSE-S-LINE-OVERFLOW = _ns-assert
+    \ A line longer than any fixed buffer: the parser grows to hold it.
+    _ns-sse SSE-RESET ['] _ns-long-event 0 _ns-sse SSE-ON-EVENT!
+    S" data: " _ns-long-line SWAP CMOVE
+    _ns-long-line 6 + 70000 66 FILL
+    10 _ns-long-line 70006 + C! 10 _ns-long-line 70007 + C!
+    0 _ns-large-events !
+    _ns-long-line 70008 _ns-sse SSE-FEED SSE-S-OK = _ns-assert
+    _ns-large-events @ 1 = _ns-assert
 
     _ns-sse SSE-RESET ['] _ns-large-event 0 _ns-sse SSE-ON-EVENT!
     _ns-large-line 2048 0 FILL

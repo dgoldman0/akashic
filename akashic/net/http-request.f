@@ -291,6 +291,41 @@ VARIABLE _HRAU-R
 : HREQ-AUTH-BEARER  ( token-a token-u request -- status )
     >R S" Bearer" 2SWAP R> HREQ-AUTHORIZATION ;
 
+VARIABLE _HRSH-NA
+VARIABLE _HRSH-NU
+VARIABLE _HRSH-SA
+VARIABLE _HRSH-SU
+VARIABLE _HRSH-R
+
+: _HRSH-CLEAR  ( -- )
+    0 _HRSH-NA ! 0 _HRSH-NU ! 0 _HRSH-SA ! 0 _HRSH-SU ! 0 _HRSH-R !
+    _HRA-CLEAR ;
+
+: _HRSH-BUILD  ( -- status )
+    _HRSH-NA @ _HRSH-NU @ _HREQ-TOKEN? 0=
+    _HRSH-SA @ _HRSH-SU @ _HREQ-BEARER? 0= OR IF
+        HREQ-S-INVALID _HRSH-R @ _HREQ-FAIL EXIT
+    THEN
+    _HRSH-R @ HREQ.STATE @ HREQ-STATE-BUILDING <> IF
+        HREQ-S-STATE _HRSH-R @ _HREQ-FAIL EXIT
+    THEN
+    _HRSH-NA @ _HRSH-NU @ _HRSH-R @ _HREQ-APPEND ?DUP IF EXIT THEN
+    S" : " _HRSH-R @ _HREQ-APPEND ?DUP IF EXIT THEN
+    _HRSH-SA @ _HRSH-SU @ _HRSH-R @ _HREQ-APPEND ?DUP IF EXIT THEN
+    _HREQ-CRLF 2 _HRSH-R @ _HREQ-APPEND ;
+
+\ A field whose value is a secret, such as an API key: one or more visible
+\ ASCII bytes with no whitespace or controls, as a bearer credential is.
+\ Like the Authorization field, it leaves no address of the secret behind.
+: HREQ-SECRET-HEADER  ( name-a name-u secret-a secret-u request -- status )
+    _HRSH-R ! _HRSH-SU ! _HRSH-SA ! _HRSH-NU ! _HRSH-NA !
+    ['] _HRSH-BUILD CATCH
+    DUP IF
+        >R _HRSH-CLEAR R> THROW
+    THEN
+    DROP
+    >R _HRSH-CLEAR R> ;
+
 : HREQ-CONTENT-LENGTH  ( length request -- status )
     >R DUP 0< IF DROP HREQ-S-INVALID R> _HREQ-FAIL EXIT THEN
     NUM>STR R> >R S" Content-Length" 2SWAP R> HREQ-HEADER ;

@@ -1,9 +1,16 @@
 \ =====================================================================
-\  sse.f - Bounded incremental Server-Sent Events parser
+\  sse.f - Incremental Server-Sent Events parser
 \ =====================================================================
 \  This module implements the event-stream grammar and dispatch rules. It
 \  owns no socket, HTTP request, provider, Agent, or TUI state. Feed callbacks
 \  receive borrowed slices that remain valid until the next parser call.
+\
+\  A line and an event's data grow to what they hold, so only memory bounds
+\  them: one event can carry a long value, such as a model's signed record
+\  of its reasoning.  The parser allocates those two buffers as it needs
+\  them and keeps them across SSE-RESET; SSE-RELEASE frees them, and an
+\  owner that embeds a parser in its own memory calls it before freeing
+\  that memory.  The event name and id keep their small fixed bounds.
 \ =====================================================================
 
 PROVIDED akashic-sse-parser
@@ -21,9 +28,7 @@ PROVIDED akashic-sse-parser
 6 CONSTANT SSE-S-CANCELLED
 7 CONSTANT SSE-S-CLOSED
 
-65542 CONSTANT SSE-LINE-CAPACITY
 128   CONSTANT SSE-EVENT-CAPACITY
-65536 CONSTANT SSE-DATA-CAPACITY
 256   CONSTANT SSE-ID-CAPACITY
 
  0 CONSTANT _SSE-STATE
@@ -37,11 +42,13 @@ PROVIDED akashic-sse-parser
 64 CONSTANT _SSE-RETRY
 72 CONSTANT _SSE-DISPATCH-XT       \ ( parser context -- status )
 80 CONSTANT _SSE-CONTEXT
-88 CONSTANT _SSE-EVENTS
-96 CONSTANT _SSE-LINE-BUF
-_SSE-LINE-BUF SSE-LINE-CAPACITY + CONSTANT _SSE-EVENT-BUF
-_SSE-EVENT-BUF SSE-EVENT-CAPACITY + CONSTANT _SSE-DATA-BUF
-_SSE-DATA-BUF SSE-DATA-CAPACITY + CONSTANT _SSE-ID-BUF
+ 88 CONSTANT _SSE-EVENTS
+ 96 CONSTANT _SSE-LINE-A
+104 CONSTANT _SSE-LINE-CAP
+112 CONSTANT _SSE-DATA-A
+120 CONSTANT _SSE-DATA-CAP
+128 CONSTANT _SSE-EVENT-BUF
+_SSE-EVENT-BUF SSE-EVENT-CAPACITY + CONSTANT _SSE-ID-BUF
 _SSE-ID-BUF SSE-ID-CAPACITY + CONSTANT SSE-PARSER-SIZE
 
 : SSE.STATE       ( parser -- a ) _SSE-STATE + ;
@@ -56,11 +63,19 @@ _SSE-ID-BUF SSE-ID-CAPACITY + CONSTANT SSE-PARSER-SIZE
 : SSE.DISPATCH-XT ( parser -- a ) _SSE-DISPATCH-XT + ;
 : SSE.CONTEXT     ( parser -- a ) _SSE-CONTEXT + ;
 : SSE.EVENTS      ( parser -- a ) _SSE-EVENTS + ;
-: SSE.LINE-BUF    ( parser -- a ) _SSE-LINE-BUF + ;
+: SSE.LINE-A      ( parser -- a ) _SSE-LINE-A + ;
+: SSE.LINE-CAP    ( parser -- a ) _SSE-LINE-CAP + ;
+: SSE.DATA-A      ( parser -- a ) _SSE-DATA-A + ;
+: SSE.DATA-CAP    ( parser -- a ) _SSE-DATA-CAP + ;
 : SSE.EVENT-BUF   ( parser -- a ) _SSE-EVENT-BUF + ;
-: SSE.DATA-BUF    ( parser -- a ) _SSE-DATA-BUF + ;
 : SSE.ID-BUF      ( parser -- a ) _SSE-ID-BUF + ;
 
+\ The line and data buffers' addresses, 0 before the first byte.
+: SSE.LINE-BUF    ( parser -- addr ) SSE.LINE-A @ ;
+: SSE.DATA-BUF    ( parser -- addr ) SSE.DATA-A @ ;
+
+\ Makes PARSER fresh.  It must hold no buffers: a parser new from
+\ memory, or one SSE-RELEASE has emptied.
 : SSE-INIT  ( parser -- )
     DUP SSE-PARSER-SIZE 0 FILL
     -1 SWAP SSE.RETRY ! ;
@@ -70,19 +85,64 @@ _SSE-ID-BUF SSE-ID-CAPACITY + CONSTANT SSE-PARSER-SIZE
     DUP IF EXIT THEN
     DROP DUP SSE-INIT 0 ;
 
+: _SSE-BUFFER-FREE  ( cell capacity-cell -- )
+    OVER @ ?DUP IF OVER @ 0 FILL OVER @ FREE THEN
+    0 SWAP ! 0 SWAP ! ;
+
+\ Frees the parser's line and data buffers, leaving it fresh but for
+\ its state.
+: SSE-RELEASE  ( parser -- )
+    DUP 0= IF DROP EXIT THEN
+    DUP SSE.LINE-A OVER SSE.LINE-CAP _SSE-BUFFER-FREE
+    DUP 0 SWAP SSE.LINE-U !
+    DUP SSE.DATA-A OVER SSE.DATA-CAP _SSE-BUFFER-FREE
+    0 SWAP SSE.DATA-U ! ;
+
 : SSE-FREE  ( parser -- )
-    ?DUP IF DUP SSE-PARSER-SIZE 0 FILL FREE THEN ;
+    ?DUP IF DUP SSE-RELEASE DUP SSE-PARSER-SIZE 0 FILL FREE THEN ;
 
 VARIABLE _SSERS-P
 VARIABLE _SSERS-XT
 VARIABLE _SSERS-CONTEXT
+VARIABLE _SSERS-LA
+VARIABLE _SSERS-LC
+VARIABLE _SSERS-DA
+VARIABLE _SSERS-DC
 
+\ Starts the stream over, keeping the callback, its context and the
+\ buffers already grown.
 : SSE-RESET  ( parser -- )
     DUP SSE.DISPATCH-XT @ _SSERS-XT !
     DUP SSE.CONTEXT @ _SSERS-CONTEXT !
+    DUP SSE.LINE-A @ _SSERS-LA ! DUP SSE.LINE-CAP @ _SSERS-LC !
+    DUP SSE.DATA-A @ _SSERS-DA ! DUP SSE.DATA-CAP @ _SSERS-DC !
     DUP _SSERS-P ! SSE-INIT
     _SSERS-XT @ _SSERS-P @ SSE.DISPATCH-XT !
-    _SSERS-CONTEXT @ _SSERS-P @ SSE.CONTEXT ! ;
+    _SSERS-CONTEXT @ _SSERS-P @ SSE.CONTEXT !
+    _SSERS-LA @ _SSERS-P @ SSE.LINE-A ! _SSERS-LC @ _SSERS-P @ SSE.LINE-CAP !
+    _SSERS-DA @ _SSERS-P @ SSE.DATA-A ! _SSERS-DC @ _SSERS-P @ SSE.DATA-CAP ! ;
+
+VARIABLE _SSEG-NEED
+VARIABLE _SSEG-USED
+VARIABLE _SSEG-CELL
+VARIABLE _SSEG-CAP
+VARIABLE _SSEG-NEW
+
+\ Gives the buffer at CELL, of the capacity at CAP-CELL, at least NEED
+\ bytes, keeping its first USED: it grows to twice its size or to NEED,
+\ whichever is more, and 256 bytes at least.  False when memory runs out,
+\ the buffer left as it was.
+: _SSE-GROW  ( need used cell cap-cell -- ok? )
+    _SSEG-CAP ! _SSEG-CELL ! _SSEG-USED ! _SSEG-NEED !
+    _SSEG-NEED @ _SSEG-CAP @ @ > 0= IF -1 EXIT THEN
+    _SSEG-CAP @ @ 2* 256 MAX _SSEG-NEED @ MAX _SSEG-NEED !
+    _SSEG-NEED @ ALLOCATE IF DROP 0 EXIT THEN _SSEG-NEW !
+    _SSEG-CELL @ @ ?DUP IF
+        _SSEG-NEW @ _SSEG-USED @ CMOVE
+        _SSEG-CELL @ @ _SSEG-CAP @ @ 0 FILL
+        _SSEG-CELL @ @ FREE
+    THEN
+    _SSEG-NEW @ _SSEG-CELL @ ! _SSEG-NEED @ _SSEG-CAP @ ! -1 ;
 
 : SSE-ON-EVENT!  ( xt context parser -- )
     >R R@ SSE.CONTEXT ! R> SSE.DISPATCH-XT ! ;
@@ -157,7 +217,8 @@ VARIABLE _SSEFL-COLON
 : _SSE-DATA+  ( addr len parser -- )
     _SSEFL-P ! _SSEFL-VU ! _SSEFL-VA !
     _SSEFL-P @ SSE.DATA-U @ _SSEFL-VU @ + 1+
-    SSE-DATA-CAPACITY > IF
+    _SSEFL-P @ SSE.DATA-U @
+    _SSEFL-P @ SSE.DATA-A _SSEFL-P @ SSE.DATA-CAP _SSE-GROW 0= IF
         SSE-S-DATA-OVERFLOW _SSEFL-P @ _SSE-FAIL EXIT
     THEN
     _SSEFL-VA @ _SSEFL-P @ SSE.DATA-BUF
@@ -264,7 +325,8 @@ VARIABLE _SSEB-C
 
 : _SSE-LINE-BYTE  ( c parser -- )
     _SSEB-P ! _SSEB-C !
-    _SSEB-P @ SSE.LINE-U @ SSE-LINE-CAPACITY >= IF
+    _SSEB-P @ SSE.LINE-U @ 1+ _SSEB-P @ SSE.LINE-U @
+    _SSEB-P @ SSE.LINE-A _SSEB-P @ SSE.LINE-CAP _SSE-GROW 0= IF
         SSE-S-LINE-OVERFLOW _SSEB-P @ _SSE-FAIL EXIT
     THEN
     _SSEB-C @ _SSEB-P @ SSE.LINE-BUF _SSEB-P @ SSE.LINE-U @ + C!

@@ -117,7 +117,13 @@ _ACI-DATA CV-SIZE + CONSTANT AGENT-CONTEXT-ITEM-SIZE
             0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.CALL-ID _ACTXI-EMPTY-STRING? 0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.DATA _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
-            R@ ACTXI-DATA-TEXT 2DUP JSON-VALID? IF JSON-OBJECT? ELSE 2DROP 0 THEN
+            \ Checked against its own length, as the encoders check theirs:
+            \ a provider's record can pass the 64 KiB JSON-VALID? allows.
+            R@ ACTXI-DATA-TEXT 2DUP DUP JSON-VALID-LIMIT? IF
+                JSON-OBJECT?
+            ELSE
+                2DROP 0
+            THEN
         ENDOF
         0 SWAP
     ENDCASE
