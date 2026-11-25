@@ -32183,28 +32183,34 @@ def smoke(
                 print(f"    {note}")
         if not ok and nic_backend is not None:
             stats = nic_backend.stats()
-            print(
-                "  TAP diagnostics: "
-                f"tx={stats['tx_frames']} frames/{stats['tx_bytes']} bytes; "
-                f"rx={stats['rx_frames']} frames/{stats['rx_bytes']} bytes; "
-                f"errors={stats['tx_errors']}"
-            )
-            for label in (
-                "first_tx_hex",
-                "first_rx_hex",
-                "last_tx_hex",
-                "last_rx_hex",
-            ):
-                if stats[label] is not None:
-                    print(f"    {label}: {stats[label]}")
-            if stats["error"] is not None:
-                print(f"    backend error: {stats['error']}")
-            print("    bounded frame trace:")
-            for index, frame in enumerate(stats["frame_trace"]):
+            if "tx_frames" not in stats:
+                # Slirp keeps counts only, since frames show what the user
+                # does.
+                print("  network diagnostics: " + ", ".join(
+                    f"{key}={value}" for key, value in stats.items()))
+            else:
                 print(
-                    f"      {index:02d} {frame['direction']} "
-                    f"len={frame['length']}: {frame['prefix_hex']}"
+                    "  TAP diagnostics: "
+                    f"tx={stats['tx_frames']} frames/{stats['tx_bytes']} bytes; "
+                    f"rx={stats['rx_frames']} frames/{stats['rx_bytes']} bytes; "
+                    f"errors={stats['tx_errors']}"
                 )
+                for label in (
+                    "first_tx_hex",
+                    "first_rx_hex",
+                    "last_tx_hex",
+                    "last_rx_hex",
+                ):
+                    if stats[label] is not None:
+                        print(f"    {label}: {stats[label]}")
+                if stats["error"] is not None:
+                    print(f"    backend error: {stats['error']}")
+                print("    bounded frame trace:")
+                for index, frame in enumerate(stats["frame_trace"]):
+                    print(
+                        f"      {index:02d} {frame['direction']} "
+                        f"len={frame['length']}: {frame['prefix_hex']}"
+                    )
         print(f"  captures: {capture_root}.[txt|raw.txt|cells.json|png]")
         if not ok:
             print("  recent guest output:")

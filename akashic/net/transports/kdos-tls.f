@@ -831,7 +831,9 @@ VARIABLE _KDRL-U
         KDOSTLS-PREP-S-FAILED EXIT
     THEN _KDTC-TCB !
     _KDCP-A @ _KDOSTLS-TCP-RECEIVE-ONE
-    _KDTC-TCB @ TLS-READ-RECORD-NB DUP 0= IF
+    \ The adapter's context owns the TCB from the connect on, so the record
+    \ comes through KDOS's exact-owner receive; TCP refuses a raw read.
+    _KDCP-A @ KDOSTLS.CONTEXT @ TLS-OWNER-READ-RECORD-NB DUP 0= IF
         DROP TLS-RBUF-ERROR @ IF
             TLS-CONNECT-E-SERVER-RECORD _KDCP-A @ KDOSTLS.NATIVE-ERROR !
             KDOSTLS-E-CONNECT _KDCP-A @ KDOSTLS.LAST-ERROR !
@@ -894,7 +896,9 @@ VARIABLE _KDHD-PLEN
         KDOSTLS-PREP-S-FAILED EXIT
     THEN _KDTC-TCB !
     _KDCP-A @ _KDOSTLS-TCP-RECEIVE-ONE
-    _KDTC-TCB @ TLS-READ-RECORD-NB DUP 0= IF
+    \ The adapter's context owns the TCB from the connect on, so the record
+    \ comes through KDOS's exact-owner receive; TCP refuses a raw read.
+    _KDCP-A @ KDOSTLS.CONTEXT @ TLS-OWNER-READ-RECORD-NB DUP 0= IF
         DROP TLS-RBUF-ERROR @ IF
             TLS-CONNECT-E-HANDSHAKE-RECORD
                 _KDCP-A @ KDOSTLS.NATIVE-ERROR !
