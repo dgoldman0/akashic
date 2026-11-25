@@ -5,6 +5,7 @@
 PROVIDED akashic-agent-runtime
 
 REQUIRE provider.f
+REQUIRE provider-choice.f
 REQUIRE conversation.f
 REQUIRE conversation-store.f
 REQUIRE tool-gateway.f
@@ -2045,3 +2046,23 @@ VARIABLE _ARRS-STATUS
     _ARRS-I @ SWAP ARSET-VERBOSITY! DUP ARSET-S-OK = IF
         1 _ARRS-R @ ARUNTIME.REVISION +!
     THEN ;
+
+\ The choice of providers the runtime's provider runs, or 0 when it runs
+\ one alone (provider-choice.f).
+: ARUNTIME-PROVIDER-CHOICE  ( runtime -- choice | 0 )
+    ARUNTIME.PROVIDER @ APROV-CHOICE ;
+
+\ Runs the INDEX-th provider of the runtime's choice from the next turn
+\ on, with a status of the run settings' kind, like the setting words
+\ above.  It is refused while a run or review is active.  The provider
+\ chosen before is disconnected, and the new one connects as a provider
+\ does at start, once its account and settings are ready.
+: ARUNTIME-PROVIDER!  ( index runtime -- status )
+    _ARRS-R ! _ARRS-I !
+    _ARRS-R @ ARUNTIME-BUSY? IF ARSET-S-BUSY EXIT THEN
+    _ARRS-R @ ARUNTIME-PROVIDER-CHOICE ?DUP 0= IF ARSET-S-UNSUPPORTED EXIT THEN
+    DUP APCH-SELECTED _ARRS-I @ = IF DROP ARSET-S-OK EXIT THEN
+    _ARRS-I @ SWAP APCH-SELECT IF ARSET-S-INVALID EXIT THEN
+    _ARRS-R @ _ARUNTIME-INITIAL-PROVIDER
+    1 _ARRS-R @ ARUNTIME.REVISION +!
+    ARSET-S-OK ;

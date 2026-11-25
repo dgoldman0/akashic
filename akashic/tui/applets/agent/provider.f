@@ -47,7 +47,8 @@ CONSTANT APROV-PF-CLASS-MASK
 120 CONSTANT _AP-RUN-SETTINGS     \ borrowed run-settings port
 128 CONSTANT _AP-FREE-XT         \ ( provider -- )
 136 CONSTANT _AP-INPUT-XT        \ ( prompt-a prompt-u reference-a reference-u context -- used capacity )
-144 CONSTANT AGENT-PROVIDER-SIZE
+144 CONSTANT _AP-CHOICE          \ borrowed provider-choice record, or 0
+152 CONSTANT AGENT-PROVIDER-SIZE
 
 : APROV.ID-A           ( provider -- a ) _AP-ID-A + ;
 : APROV.ID-U           ( provider -- a ) _AP-ID-U + ;
@@ -67,6 +68,7 @@ CONSTANT APROV-PF-CLASS-MASK
 : APROV.RUN-SETTINGS   ( provider -- a ) _AP-RUN-SETTINGS + ;
 : APROV.FREE-XT        ( provider -- a ) _AP-FREE-XT + ;
 : APROV.INPUT-XT       ( provider -- a ) _AP-INPUT-XT + ;
+: APROV.CHOICE         ( provider -- a ) _AP-CHOICE + ;
 
 : APROV-INIT  ( provider -- ) AGENT-PROVIDER-SIZE 0 FILL ;
 
@@ -108,6 +110,11 @@ CONSTANT APROV-PF-CLASS-MASK
 
 : APROV-RUN-SETTINGS  ( provider -- settings | 0 )
     APROV.RUN-SETTINGS @ ;
+
+\ The choice of providers this provider runs, when it is one that runs
+\ whichever of several the user picks (provider-choice.f), else 0.
+: APROV-CHOICE  ( provider -- choice | 0 )
+    DUP 0= IF EXIT THEN APROV.CHOICE @ ;
 
 \ The bytes a turn with PROMPT, REFERENCE (turn-request.f) and no history
 \ takes of the room the provider has for one turn's input, and that room:

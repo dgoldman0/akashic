@@ -33,6 +33,9 @@ REQUIRE tui/applets/agent/providers/anthropic/source.f
     DESK-AGENT-SOURCE! ;
 ```
 
+To offer Anthropic beside other providers, add its source to a choice
+(`provider-choice.f`, described in [provider.md](provider.md)).
+
 Two modules serve every provider that speaks to a remote model.
 `tool-wire.f` names a capability for the wire: the first 55 bytes of its
 id, with each byte other than a letter, digit, underscore or hyphen made an
@@ -192,6 +195,8 @@ every public host does; the source installs no trust root.
   401 and 502 replies, a reply cut off at its limit, a stream that ends
   early, many small deltas in one read and a chunked stream. The catalog
   and the source are checked apart.
+- `test_agent_provider_choice.py` runs the provider through a choice with
+  OpenAI's source, and the run settings' Provider field.
 - `test_sse_growth.py` checks the event-stream parser's growing buffers.
 
 Every fixture is synthetic: no key is real, and no traffic was recorded

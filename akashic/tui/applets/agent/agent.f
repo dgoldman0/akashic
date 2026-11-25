@@ -368,8 +368,10 @@ VARIABLE _AGL-START
     _AG-AUTH-PANEL @ ?DUP IF AAUTHP-SHOW THEN
     _AG-INVALIDATE ;
 
+\ The settings open for a provider with run settings, or for a choice of
+\ providers, whose first setting is the provider.
 : _AG-SHOW-SETTINGS  ( -- )
-    _AG-RUNTIME @ ARUNTIME-RUN-SETTINGS 0= IF
+    _AG-RUNTIME @ DUP ARUNTIME-RUN-SETTINGS 0= SWAP ARUNTIME-PROVIDER-CHOICE 0= AND IF
         S" This provider has no run settings" 1800 ASHELL-TOAST-WARNING EXIT
     THEN
     _AG-PROMPT-HIDE

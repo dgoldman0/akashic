@@ -52,7 +52,7 @@ remain provider-owned until its revision changes.
 `ARUNTIME-RUN-SETTINGS-REFRESH`, `ARUNTIME-MODEL!`,
 `ARUNTIME-EFFORT!`, `ARUNTIME-TIER!`, and `ARUNTIME-VERBOSITY!` reject
 changes during a run or review. Desk and Agent render these choices without
-depending on Codex, OpenAI, or any particular model slug.
+depending on Anthropic, Codex, OpenAI, or any particular model slug.
 
 ### Designations
 
@@ -116,10 +116,12 @@ exactly. A turn that does not fit is refused, never cut.
 
 A turn may carry one reference (`ATURN-REFERENCE`): a document's text,
 which the model reads as data. A provider sends it apart from the prompt
-and never as instructions. The OpenAI encoder sends it as a user item of
-its own ahead of the prompt: a note that the next text is a reference
-document to read as data, then the text, each an input text.
-`OAI-TURN-INPUT-U` counts it exactly. The scripted provider does not echo a
+and never as instructions, after the same note, `ATURN-REFERENCE-NOTE$`:
+the next text is a reference document to read as data. The OpenAI encoder
+sends the note and the text as a user item of their own ahead of the
+prompt, each an input text, and `OAI-TURN-INPUT-U` counts them exactly. The
+Anthropic encoder sends them as text blocks ahead of the prompt's in the
+turn's user message, and `ANT-TURN-RUN-U` counts them exactly. The scripted provider does not echo a
 reference: its reply says how many bytes it had and the first eight hex
 digits of its SHA3-256, and `SCRIPTED-LAST-REFERENCE` tells the same.
 
@@ -154,12 +156,45 @@ Desk follows this order and exposes its shared source as the service
 same three objects for renderer-free tests. Source selection is explicit through `DESK-AGENT-SOURCE!` or
 `AGENT-SOURCE!`; loading a provider module has no selection side effect.
 
-`providers/offline.f` and `providers/devtools/scripted.f` supply sources through
-the same contract. There is no parallel global factory path. The scripted
+`providers/offline.f`, `providers/devtools/scripted.f`, and the Anthropic,
+OpenAI and Codex sources supply sources through the same contract. There
+is no parallel global factory path. The scripted
 provider's replies depend only on the prompt. After echoing it, a prompt
 naming a "source" or a "task" asks for a tool, one naming an "approval"
 asks for an approval, and one naming "linger" keeps the run open, saying
 nothing more, until it is cancelled. Any other prompt completes.
+
+## A Choice of Providers
+
+`akashic/tui/applets/agent/provider-choice.f` makes a provider source out of
+other sources, each under the label the run settings show, so the user can
+pick the provider the Agent runs. `APCH-SOURCE-NEW` makes an empty choice,
+and `APCH-ADD ( label-a label-u source choice -- status )` gives it each
+source, which it owns from then on and frees with itself. Sources are added
+before the choice's provider is made.
+
+The choice's provider makes every source's provider at once and runs the
+chosen one, the first until another is chosen: each call of the provider
+port goes to it, and after each call the choice's own port record takes on
+its id, features, flags, account and run settings, and its state. A run's
+items therefore carry the id of the provider that ran it. Each provider
+keeps its own key, catalog and selection while another is chosen, and the
+tool gateway is bound to all of them.
+
+| Word | Stack | Description |
+|---|---|---|
+| `APROV-CHOICE` | `( provider -- choice \| 0 )` | The choice a provider runs for, from `APROV.CHOICE` |
+| `ARUNTIME-PROVIDER-CHOICE` | `( runtime -- choice \| 0 )` | The choice the runtime's provider runs for |
+| `ARUNTIME-PROVIDER!` | `( index runtime -- status )` | Choose the provider that runs the next turn |
+| `APCH-N` / `APCH-LABEL` / `APCH-SELECTED` | | The providers, their labels and the one chosen |
+
+`ARUNTIME-PROVIDER!` answers with the run settings' statuses, like the
+setting words above: it is refused while a run or review is active, and
+otherwise disconnects the provider chosen before and connects the new one
+as the runtime does at start, once its account and settings are ready. The
+run settings view shows a choice as its first field, Provider, above the
+chosen provider's own fields, and `APCH.REVISION` grows with each change so
+the view follows it. A provider of its own shows the view as before.
 
 ## Desk Access Profiles
 

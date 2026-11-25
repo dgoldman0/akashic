@@ -6,7 +6,9 @@
 \  speed and verbosity are canonical CHOICE fields; the heading, the chosen
 \  setting's description and the footer are ordinary paint.  Providers
 \  retain all catalog descriptors, while runtime wrappers enforce
-\  active-run safety.
+\  active-run safety.  When the runtime's provider is a choice of several
+\  (provider-choice.f), a Provider field comes first: the provider chosen
+\  runs the next turn, and the fields below it are its own.
 \ =====================================================================
 
 PROVIDED akashic-tui-agent-settings
@@ -24,14 +26,25 @@ REQUIRE ../runtime.f
 64  CONSTANT _ARSP-LAST-STATUS
 72  CONSTANT _ARSP-CLOSE-XT
 80  CONSTANT _ARSP-FIELDS          \ one field record a setting
-336 CONSTANT _ARSP-BUILDER         \ UFLD-BUILDER-SIZE bytes
-376 CONSTANT _ARSP-BUILT-WIDTH     \ the view width the bound models fit
-384 CONSTANT _ARSP-BUILT-REVISION  \ the settings revision they show
-392 CONSTANT _ARSP-BUILT-ROW       \ the setting they show selected
-400 CONSTANT _ARSP-READY           \ every field holds a current model
-408 CONSTANT AGENT-SETTINGS-PANEL-SIZE
+400 CONSTANT _ARSP-BUILDER         \ UFLD-BUILDER-SIZE bytes
+440 CONSTANT _ARSP-BUILT-WIDTH     \ the view width the bound models fit
+448 CONSTANT _ARSP-BUILT-REVISION  \ the settings revision they show
+456 CONSTANT _ARSP-BUILT-ROW       \ the setting they show selected
+464 CONSTANT _ARSP-READY           \ every field holds a current model
+472 CONSTANT _ARSP-BUILT-SHOWN     \ the settings port they show
+480 CONSTANT _ARSP-BUILT-CHOICE    \ the provider choice's revision they show
+488 CONSTANT _ARSP-BUILT-FIRST     \ the rows they show
+496 CONSTANT _ARSP-BUILT-LAST
+504 CONSTANT _ARSP-SHOWN           \ the settings port ARSP-SYNC last saw
+512 CONSTANT _ARSP-CHOICE-REV      \ the choice revision it last saw
+520 CONSTANT _ARSP-FIRST           \ the first row the view shows
+528 CONSTANT _ARSP-LAST            \ the row past the last it shows
+536 CONSTANT _ARSP-CONTENT         \ the revision of what the fields show
+544 CONSTANT AGENT-SETTINGS-PANEL-SIZE
 
-4 CONSTANT _ARSP-SETTINGS          \ model, reasoning, speed, verbosity
+\ The settings, by row: provider, model, reasoning, speed, verbosity.
+\ The provider row shows only for a choice of providers.
+5 CONSTANT _ARSP-SETTINGS
 
 \ A field record: its widget and region, two model banks, each an
 \ allocation and the bytes usable from its aligned base, the bank bound to
@@ -44,6 +57,9 @@ REQUIRE ../runtime.f
 : ARSP.REVISION    ( panel -- a ) _ARSP-REVISION + ;
 : ARSP.LAST-STATUS ( panel -- a ) _ARSP-LAST-STATUS + ;
 : ARSP.CLOSE-XT    ( panel -- a ) _ARSP-CLOSE-XT + ;
+: _ARSP.FIRST      ( panel -- a ) _ARSP-FIRST + ;
+: _ARSP.LAST       ( panel -- a ) _ARSP-LAST + ;
+: _ARSP-SPAN       ( panel -- last first ) DUP _ARSP.LAST @ SWAP _ARSP.FIRST @ ;
 
 : _ARSP-FIELD    ( index panel -- record )
     _ARSP-FIELDS + SWAP _ARSP-FIELD-SIZE * + ;
@@ -64,6 +80,18 @@ VARIABLE _ARSP-I
 VARIABLE _ARSP-N
 
 : _ARSP-TEXT  ( addr len row col -- ) DRW-TEXT ;
+
+\ The runtime's choice of providers, or 0, and the revisions of what the
+\ view shows.
+: _ARSP-CHOICE  ( -- choice | 0 ) _ARSP-P @ ARSP.RUNTIME @ ARUNTIME-PROVIDER-CHOICE ;
+: _ARSP-CHOICE-REVISION  ( -- n ) _ARSP-CHOICE ?DUP IF APCH.REVISION @ ELSE 0 THEN ;
+: _ARSP-SETTINGS-REVISION  ( -- n ) _ARSP-S @ ?DUP IF ARSET.REVISION @ ELSE 0 THEN ;
+
+\ The rows the view shows, from FIRST up to LAST: the provider's only
+\ for a choice, the others only once the catalog is ready.
+: _ARSP-ROWS  ( settings-ready? -- )
+    _ARSP-CHOICE IF 0 ELSE 1 THEN _ARSP-P @ _ARSP.FIRST !
+    IF _ARSP-SETTINGS ELSE 1 THEN _ARSP-P @ _ARSP.LAST ! ;
 
 : _ARSP-HEADER  ( -- )
     15 24 1 DRW-STYLE!
@@ -135,6 +163,11 @@ VARIABLE _ARSP-EMIT-XT
         I DUP _ARSP-M @ ARMODEL-TIER-NTH _ARSP-CHOICE-NAME _ARSP-EMIT
     LOOP ;
 
+: _ARSP-PROVIDER-CHOICES  ( -- )
+    _ARSP-CHOICE DUP APCH-N 0 ?DO
+        I DUP 2 PICK APCH-LABEL _ARSP-EMIT
+    LOOP DROP ;
+
 : _ARSP-VERB-CHOICES  ( -- )
     ARVERB-AUTO S" Auto" _ARSP-EMIT
     ARVERB-LOW S" Low" _ARSP-EMIT
@@ -167,6 +200,10 @@ VARIABLE _ARSP-ONLY-U
 : _ARSP-SETTING  ( index -- )
     CASE
         0 OF
+            S" Provider" _ARSP-LABEL-U ! _ARSP-LABEL-A !
+            _ARSP-CHOICE APCH-SELECTED ['] _ARSP-PROVIDER-CHOICES _ARSP-OPEN
+        ENDOF
+        1 OF
             S" Model" _ARSP-LABEL-U ! _ARSP-LABEL-A !
             _ARSP-M @ IF
                 _ARSP-S @ ARSET.SELECTED @ ['] _ARSP-MODEL-CHOICES _ARSP-OPEN
@@ -174,7 +211,7 @@ VARIABLE _ARSP-ONLY-U
                 -1 S" No model" _ARSP-FIXED
             THEN
         ENDOF
-        1 OF
+        2 OF
             S" Reasoning" _ARSP-LABEL-U ! _ARSP-LABEL-A !
             _ARSP-M @ 0= IF
                 -1 S" Unavailable" _ARSP-FIXED
@@ -185,7 +222,7 @@ VARIABLE _ARSP-ONLY-U
                 ['] _ARSP-EFFORT-CHOICES _ARSP-OPEN
             THEN THEN
         ENDOF
-        2 OF
+        3 OF
             S" Speed" _ARSP-LABEL-U ! _ARSP-LABEL-A !
             _ARSP-M @ IF
                 _ARSP-M @ 0 _ARSP-CHOICE-SELECTED
@@ -194,7 +231,7 @@ VARIABLE _ARSP-ONLY-U
                 -1 S" Standard" _ARSP-FIXED
             THEN
         ENDOF
-        3 OF
+        4 OF
             S" Verbosity" _ARSP-LABEL-U ! _ARSP-LABEL-A !
             _ARSP-VERBOSITY? IF
                 _ARSP-S @ ARSET.VERBOSITY @
@@ -221,8 +258,9 @@ VARIABLE _ARSP-VC
     _ARSP-VC @ 3 > _ARSP-FW @ _ARSP-VC @ - 1- 0> AND ;
 
 : _ARSP-POSITION  ( -- )
-    _ARSP-SETTINGS 0 DO
-        _ARSP-P @ WDG-REGION DUP RGN-ROW I 2 * 3 + + SWAP RGN-COL 1+
+    _ARSP-P @ _ARSP-SPAN ?DO
+        _ARSP-P @ WDG-REGION DUP RGN-ROW I _ARSP-P @ _ARSP.FIRST @ - 2 * 3 + +
+        SWAP RGN-COL 1+
         1 _ARSP-FW @
         I _ARSP-P @ _ARSP-FIELD _ARSPF.REGION @ RGN-BOUNDS!
     LOOP ;
@@ -256,8 +294,9 @@ VARIABLE _ARSP-STATUS
     SWAP _ARSP-P @ ARSP.ROW @ = IF UFLD-STATE-SELECTED OR THEN ;
 
 \ Build setting INDEX's model in the bank not bound and bind it.  The
-\ content revision follows the settings revision, so an adjustment queued
-\ against shown content is stale once the settings change.
+\ content revision grows whenever the settings or the provider chosen
+\ change, so an adjustment queued against shown content is stale once
+\ they do.
 : _ARSP-BUILD  ( index -- status )
     DUP _ARSP-P @ _ARSP-FIELD _ARSP-R !
     DUP _ARSP-SETTING
@@ -267,7 +306,7 @@ VARIABLE _ARSP-STATUS
     _ARSP-ROOM? 0= IF DROP UFLD-S-CAPACITY EXIT THEN
     _ARSP-BANK @ _ARSP-R @ _ARSPF-BASE _ARSP-NEED @
         _ARSP-P @ _ARSP-BUILDER + UFLD-BUILDER-INIT ?DUP IF NIP EXIT THEN
-    DUP 1+ UFLD-K-CHOICE _ARSP-S @ ARSET.REVISION @ 1+
+    DUP 1+ UFLD-K-CHOICE _ARSP-P @ _ARSP-CONTENT + @ 1+
         _ARSP-FW @ 1 5 PICK _ARSP-STATE
         _ARSP-WRITABLE @ IF 0 ELSE UFLD-F-READ-ONLY THEN
         _ARSP-P @ _ARSP-BUILDER + UFLD-BEGIN ?DUP IF NIP EXIT THEN
@@ -287,26 +326,46 @@ VARIABLE _ARSP-STATUS
     _ARSP-BANK @ _ARSP-R @ _ARSPF.BOUND !
     UFLD-S-OK ;
 
+\ The chosen row, made one the view shows when it is not.
+: _ARSP-ROW-SHOWN  ( -- )
+    _ARSP-P @ ARSP.ROW @ _ARSP-P @ _ARSP-SPAN SWAP WITHIN IF EXIT THEN
+    _ARSP-P @ _ARSP.FIRST @ _ARSP-P @ ARSP.ROW ! ;
+
+\ Whether the fields were built for the settings and the provider chosen
+\ now.
+: _ARSP-CONTENT-SAME?  ( -- flag )
+    _ARSP-P @ _ARSP-BUILT-REVISION + @ _ARSP-SETTINGS-REVISION =
+    _ARSP-P @ _ARSP-BUILT-SHOWN + @ _ARSP-S @ = AND
+    _ARSP-P @ _ARSP-BUILT-CHOICE + @ _ARSP-CHOICE-REVISION = AND ;
+
 \ The fields hold current models: built again when the settings, the
-\ view's width or the chosen setting have changed since they were built.
+\ provider chosen, the rows shown, the view's width or the chosen setting
+\ have changed since they were built.
 : _ARSP-FIELDS-ENSURE  ( -- ready? )
     _ARSP-W @ _ARSP-GEOMETRY? 0= IF 0 _ARSP-P @ _ARSP-READY + ! 0 EXIT THEN
+    _ARSP-ROW-SHOWN
     _ARSP-POSITION
-    _ARSP-P @ _ARSP-READY + @
+    _ARSP-CONTENT-SAME? DUP 0= IF 1 _ARSP-P @ _ARSP-CONTENT + +! THEN
+    _ARSP-P @ _ARSP-READY + @ AND
     _ARSP-P @ _ARSP-BUILT-WIDTH + @ _ARSP-W @ = AND
-    _ARSP-P @ _ARSP-BUILT-REVISION + @ _ARSP-S @ ARSET.REVISION @ = AND
+    _ARSP-P @ _ARSP-BUILT-FIRST + @ _ARSP-P @ _ARSP.FIRST @ = AND
+    _ARSP-P @ _ARSP-BUILT-LAST + @ _ARSP-P @ _ARSP.LAST @ = AND
     _ARSP-P @ _ARSP-BUILT-ROW + @ _ARSP-P @ ARSP.ROW @ = AND IF -1 EXIT THEN
     0 _ARSP-P @ _ARSP-READY + !
-    _ARSP-SETTINGS 0 DO
+    _ARSP-P @ _ARSP-SPAN ?DO
         I _ARSP-BUILD IF 0 UNLOOP EXIT THEN
     LOOP
     _ARSP-W @ _ARSP-P @ _ARSP-BUILT-WIDTH + !
-    _ARSP-S @ ARSET.REVISION @ _ARSP-P @ _ARSP-BUILT-REVISION + !
+    _ARSP-SETTINGS-REVISION _ARSP-P @ _ARSP-BUILT-REVISION + !
+    _ARSP-S @ _ARSP-P @ _ARSP-BUILT-SHOWN + !
+    _ARSP-CHOICE-REVISION _ARSP-P @ _ARSP-BUILT-CHOICE + !
+    _ARSP-P @ _ARSP.FIRST @ _ARSP-P @ _ARSP-BUILT-FIRST + !
+    _ARSP-P @ _ARSP.LAST @ _ARSP-P @ _ARSP-BUILT-LAST + !
     _ARSP-P @ ARSP.ROW @ _ARSP-P @ _ARSP-BUILT-ROW + !
     -1 _ARSP-P @ _ARSP-READY + ! -1 ;
 
 : _ARSP-DRAW-FIELDS  ( -- )
-    _ARSP-SETTINGS 0 DO
+    _ARSP-P @ _ARSP-SPAN ?DO
         I _ARSP-P @ _ARSP-FIELD _ARSPF.WIDGET @ _ARSP-P @ WDG-REGION WDG-DRAW-IN
     LOOP ;
 
@@ -314,19 +373,26 @@ VARIABLE _ARSP-STATUS
 \  Drawing
 \ =====================================================================
 
+\ The description sits below the fields shown.
+: _ARSP-BELOW  ( -- row ) _ARSP-P @ _ARSP-SPAN - 2 * 4 + ;
+
 : _ARSP-DESCRIPTION  ( -- )
     244 234 0 DRW-STYLE!
+    _ARSP-P @ ARSP.ROW @ 0= IF
+        S" The provider that runs the Agent; each keeps its own key and settings."
+        _ARSP-BELOW 3 _ARSP-TEXT EXIT
+    THEN
     _ARSP-M @ 0= IF EXIT THEN
     _ARSP-P @ ARSP.ROW @ CASE
-        0 OF _ARSP-M @ ARMODEL-DESC ENDOF
-        1 OF
+        1 OF _ARSP-M @ ARMODEL-DESC ENDOF
+        2 OF
             _ARSP-M @ -1 _ARSP-CHOICE-SELECTED DUP 0< IF
                 DROP 0 0
             ELSE
                 _ARSP-M @ ARMODEL-EFFORT-NTH ARCH-DESC
             THEN
         ENDOF
-        2 OF
+        3 OF
             _ARSP-M @ 0 _ARSP-CHOICE-SELECTED DUP 0< IF
                 DROP S" Standard response speed"
             ELSE
@@ -335,7 +401,7 @@ VARIABLE _ARSP-STATUS
         ENDOF
         >R 0 0 R>
     ENDCASE
-    12 3 _ARSP-TEXT ;
+    _ARSP-BELOW 3 _ARSP-TEXT ;
 
 : _ARSP-DRAW-READY  ( -- )
     _ARSP-FIELDS-ENSURE IF _ARSP-DRAW-FIELDS THEN
@@ -344,37 +410,48 @@ VARIABLE _ARSP-STATUS
 
 : _ARSP-NOT-READY  ( -- )  0 _ARSP-P @ _ARSP-READY + ! ;
 
+\ Before a provider's catalog is ready, only the provider's own field
+\ shows, for a choice, and the catalog's state below it.
+: _ARSP-STATE-TEXT  ( addr len -- ) _ARSP-BELOW 1- 3 _ARSP-TEXT ;
+
+: _ARSP-DRAW-CHOICE  ( -- )
+    _ARSP-CHOICE 0= IF _ARSP-NOT-READY EXIT THEN
+    _ARSP-FIELDS-ENSURE IF _ARSP-DRAW-FIELDS THEN ;
+
 : _ARSP-DRAW  ( panel -- )
     DUP _ARSP-P ! WDG-REGION DUP RGN-W _ARSP-W ! RGN-H _ARSP-H !
     253 234 0 DRW-STYLE!
     32 0 0 _ARSP-H @ _ARSP-W @ DRW-FILL-RECT
     _ARSP-HEADER
-    _ARSP-P @ ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS DUP _ARSP-S !
-    DUP 0= IF
-        DROP _ARSP-NOT-READY 244 234 0 DRW-STYLE!
-        S" This provider exposes no run settings." 3 3 _ARSP-TEXT
+    _ARSP-P @ ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS _ARSP-S !
+    _ARSP-S @ ?DUP IF ARSET.STATE @ ARSET-STATE-READY = ELSE 0 THEN
+    DUP _ARSP-ROWS IF
+        _ARSP-S @ ARSET-SELECTED-MODEL _ARSP-M !
+        _ARSP-DRAW-READY DRW-STYLE-RESET EXIT
+    THEN
+    0 _ARSP-M ! _ARSP-DRAW-CHOICE
+    _ARSP-S @ 0= IF
+        244 234 0 DRW-STYLE!
+        S" This provider exposes no run settings." _ARSP-STATE-TEXT
+        _ARSP-CHOICE IF _ARSP-DESCRIPTION THEN
         S" Close" _ARSP-FOOTER DRW-STYLE-RESET EXIT
     THEN
-    ARSET.STATE @ CASE
+    _ARSP-S @ ARSET.STATE @ CASE
         ARSET-STATE-EMPTY OF
-            _ARSP-NOT-READY 244 234 0 DRW-STYLE!
-            S" The model catalog has not been loaded." 3 3 _ARSP-TEXT
+            244 234 0 DRW-STYLE!
+            S" The model catalog has not been loaded." _ARSP-STATE-TEXT
             S" Refresh catalog   Close" _ARSP-FOOTER
         ENDOF
         ARSET-STATE-LOADING OF
-            _ARSP-NOT-READY 244 234 0 DRW-STYLE!
-            S" Loading available models..." 3 3 _ARSP-TEXT
+            244 234 0 DRW-STYLE!
+            S" Loading available models..." _ARSP-STATE-TEXT
             S" Cancel refresh   Close" _ARSP-FOOTER
         ENDOF
-        ARSET-STATE-READY OF
-            _ARSP-S @ ARSET-SELECTED-MODEL _ARSP-M !
-            _ARSP-DRAW-READY
-        ENDOF
         ARSET-STATE-ERROR OF
-            _ARSP-NOT-READY 203 234 1 DRW-STYLE!
-            S" Model catalog failed" 3 3 _ARSP-TEXT
+            203 234 1 DRW-STYLE!
+            S" Model catalog failed" _ARSP-STATE-TEXT
             253 234 0 DRW-STYLE!
-            _ARSP-S @ ARSET-ERROR 5 3 _ARSP-TEXT
+            _ARSP-S @ ARSET-ERROR _ARSP-BELOW 1+ 3 _ARSP-TEXT
             S" Retry refresh   Close" _ARSP-FOOTER
         ENDOF
     ENDCASE
@@ -390,10 +467,11 @@ VARIABLE _ARSP-H-EV
 \ A field's answer changes the runtime's setting it shows.
 : _ARSP-APPLY  ( value row -- )
     CASE
-        0 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-MODEL! ENDOF
-        1 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-EFFORT! ENDOF
-        2 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-TIER! ENDOF
-        3 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-VERBOSITY! ENDOF
+        0 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-PROVIDER! ENDOF
+        1 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-MODEL! ENDOF
+        2 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-EFFORT! ENDOF
+        3 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-TIER! ENDOF
+        4 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-VERBOSITY! ENDOF
         NIP ARSET-S-INVALID SWAP
     ENDCASE
     _ARSP-H-P @ ARSP.LAST-STATUS ! _ARSP-H-P @ WDG-DIRTY ;
@@ -417,9 +495,12 @@ VARIABLE _ARSP-H-EV
     DUP WDG-HIDE
     DUP ARSP.CLOSE-XT @ ?DUP IF EXECUTE ELSE DROP THEN ;
 
+\ Moves the chosen row by DELTA among the rows the view last drew,
+\ wrapping.
 : _ARSP-MOVE  ( delta -- )
-    _ARSP-H-P @ ARSP.ROW @ + _ARSP-SETTINGS + _ARSP-SETTINGS MOD
-    _ARSP-H-P @ ARSP.ROW ! _ARSP-H-P @ WDG-DIRTY ;
+    _ARSP-H-P @ _ARSP-SPAN - DUP 1 < IF 2DROP EXIT THEN >R
+    _ARSP-H-P @ ARSP.ROW @ _ARSP-H-P @ _ARSP.FIRST @ - + R@ + R> MOD
+    _ARSP-H-P @ _ARSP.FIRST @ + _ARSP-H-P @ ARSP.ROW ! _ARSP-H-P @ WDG-DIRTY ;
 
 \ The chosen setting's field takes the event while the fields are shown.
 : _ARSP-CHOSEN-HANDLE  ( -- )
@@ -430,7 +511,7 @@ VARIABLE _ARSP-H-EV
 \ A pointer event is the field's it lies on.
 : _ARSP-POINTER  ( -- consumed? )
     _ARSP-H-P @ _ARSP-READY? 0= IF 0 EXIT THEN
-    _ARSP-SETTINGS 0 DO
+    _ARSP-H-P @ _ARSP-SPAN ?DO
         _ARSP-H-EV @ I _ARSP-H-P @ _ARSP-FIELD _ARSPF.WIDGET @ WDG-HANDLE IF
             -1 UNLOOP EXIT
         THEN
@@ -487,8 +568,9 @@ VARIABLE _ARSP-N-R
     ['] _ARSP-DRAW ['] _ARSP-HANDLE WDG-INIT
     _ARSP-N-RUNTIME @ OVER ARSP.RUNTIME !
     DUP ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS ?DUP IF
-        ARSET.REVISION @ OVER ARSP.REVISION !
+        DUP ARSET.REVISION @ 2 PICK ARSP.REVISION ! OVER _ARSP-SHOWN + !
     THEN
+    1 OVER ARSP.ROW !
     DUP _ARSP-N-P !
     _ARSP-SETTINGS 0 DO
         I _ARSP-N-P @ _ARSP-FIELD _ARSP-N-R !
@@ -507,12 +589,17 @@ VARIABLE _ARSP-N-R
 
 : ARSP-ACTIVE?  ( panel -- flag ) WDG-VISIBLE? ;
 
+\ Whether what the view shows changed since it last drew: the settings
+\ port, its revision, or the provider chosen.
 : ARSP-SYNC  ( panel -- changed? )
-    DUP _ARSP-P ! ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS DUP 0= IF
-        DROP 0 EXIT
-    THEN
-    ARSET.REVISION @ DUP _ARSP-P @ ARSP.REVISION @ = IF DROP 0 EXIT THEN
-    _ARSP-P @ ARSP.REVISION ! _ARSP-P @ WDG-DIRTY -1 ;
+    DUP _ARSP-P ! ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS DUP _ARSP-S !
+    _ARSP-P @ _ARSP-SHOWN + @ =
+    _ARSP-SETTINGS-REVISION _ARSP-P @ ARSP.REVISION @ = AND
+    _ARSP-CHOICE-REVISION _ARSP-P @ _ARSP-CHOICE-REV + @ = AND IF 0 EXIT THEN
+    _ARSP-SETTINGS-REVISION _ARSP-P @ ARSP.REVISION !
+    _ARSP-S @ _ARSP-P @ _ARSP-SHOWN + !
+    _ARSP-CHOICE-REVISION _ARSP-P @ _ARSP-CHOICE-REV + !
+    _ARSP-P @ WDG-DIRTY -1 ;
 
 : ARSP-ON-CLOSE  ( xt panel -- ) ARSP.CLOSE-XT ! ;
 
