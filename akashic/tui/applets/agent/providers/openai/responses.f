@@ -125,7 +125,10 @@ _OAIR-C-EVENT AGENT-EVENT-SIZE + CONSTANT OPENAI-PROVIDER-CONTEXT-SIZE
 256 CONSTANT _OAIR-S-HISTORY-CAP
 264 CONSTANT _OAIR-S-INPUT-A      \ the turn's input
 272 CONSTANT _OAIR-S-INPUT-CAP
-280 CONSTANT _OAIR-S-REQUEST
+280 CONSTANT _OAIR-S-PENDING-A    \ the text the stream brought this poll
+288 CONSTANT _OAIR-S-PENDING-CAP
+296 CONSTANT _OAIR-S-PENDING-U
+304 CONSTANT _OAIR-S-REQUEST
 _OAIR-S-REQUEST HTTP-REQUEST-SIZE + CONSTANT _OAIR-S-HTTP
 _OAIR-S-HTTP HSTR-PARSER-SIZE + CONSTANT _OAIR-S-SSE
 _OAIR-S-SSE SSE-PARSER-SIZE + CONSTANT _OAIR-S-OPENAI-EVENT
@@ -177,6 +180,9 @@ _OAIR-S-TURN-STATE OAIR-TURN-STATE-CAPACITY + CONSTANT OPENAI-SESSION-SIZE
 : OAIR-S.BODY-CAP      ( session -- a ) _OAIR-S-BODY-CAP + ;
 : OAIR-S.HISTORY-CAP   ( session -- a ) _OAIR-S-HISTORY-CAP + ;
 : OAIR-S.INPUT-CAP     ( session -- a ) _OAIR-S-INPUT-CAP + ;
+: OAIR-S.PENDING-CAP   ( session -- a ) _OAIR-S-PENDING-CAP + ;
+: OAIR-S.PENDING-U     ( session -- a ) _OAIR-S-PENDING-U + ;
+: OAIR-S.PENDING       ( session -- addr ) _OAIR-S-PENDING-A + @ ;
 : OAIR-S.TOOL-OUTPUT   ( session -- buffer ) _OAIR-S-TOOL-OUTPUT + ;
 : OAIR-S.RECV          ( session -- buffer ) _OAIR-S-RECV + ;
 : OAIR-S.ERROR-BODY    ( session -- buffer ) _OAIR-S-ERROR-BODY + ;
@@ -229,7 +235,28 @@ VARIABLE _OAIRG-NEW
     R@ OAIR-S.WIRE-CAP @ R@ _OAIR-S-WIRE-A + _OAIR-BUFFER-FREE
     R@ OAIR-S.BODY-CAP @ R@ _OAIR-S-BODY-A + _OAIR-BUFFER-FREE
     R@ OAIR-S.HISTORY-CAP @ R@ _OAIR-S-HISTORY-A + _OAIR-BUFFER-FREE
+    R@ OAIR-S.PENDING-CAP @ R@ _OAIR-S-PENDING-A + _OAIR-BUFFER-FREE
     R@ OAIR-S.INPUT-CAP @ R> _OAIR-S-INPUT-A + _OAIR-BUFFER-FREE ;
+
+VARIABLE _OAIRP-S
+
+\ Keeps the text of a delta to be shown.  What one poll of the stream
+\ brings goes to the runtime as one event (_OAIR-FLUSH-TEXT): one read
+\ can hold more small deltas than the event queue holds.  The buffer
+\ grows to twice its size or to the need, 256 bytes at least.
+: _OAIR-PENDING+  ( addr len session -- status )
+    _OAIRP-S !
+    DUP _OAIRP-S @ OAIR-S.PENDING-U @ +
+    DUP _OAIRP-S @ OAIR-S.PENDING-CAP @ > IF
+        _OAIRP-S @ OAIR-S.PENDING-CAP @ 2* 256 MAX MAX
+        _OAIRP-S @ OAIR-S.PENDING-U @
+        _OAIRP-S @ _OAIR-S-PENDING-A + _OAIRP-S @ OAIR-S.PENDING-CAP
+        _OAIR-BUFFER-GROW ?DUP IF NIP NIP EXIT THEN
+    ELSE
+        DROP
+    THEN
+    _OAIRP-S @ OAIR-S.PENDING _OAIRP-S @ OAIR-S.PENDING-U @ + SWAP DUP >R CMOVE
+    R> _OAIRP-S @ OAIR-S.PENDING-U +! OAIR-S-OK ;
 
 VARIABLE _OAIRN-S
 
@@ -301,7 +328,7 @@ VARIABLE _OAIRE-Q
         DROP
     THEN ;
 
-: _OAIR-EMIT-STRING  ( kind name-a name-u data-a data-u context -- status )
+: _OAIR-POST-STRING  ( kind name-a name-u data-a data-u context -- status )
     _OAIRE-C ! _OAIRE-DU ! _OAIRE-DA ! _OAIRE-NU ! _OAIRE-NA !
     _OAIRE-KIND !
     _OAIRE-KIND @ _OAIRE-C @ _OAIR-EVENT-BEGIN
@@ -317,10 +344,26 @@ VARIABLE _OAIRE-Q
     THEN
     _OAIRE-C @ OAIR-C.QUEUE @ AEQ-POST ;
 
+\ Shows the text the stream brought since the last poll, as one event.
+: _OAIR-FLUSH-TEXT  ( session -- status )
+    DUP OAIR-S.PENDING-U @ 0= IF DROP OAIR-S-OK EXIT THEN
+    >R AEV-TEXT-DELTA 0 0 R@ OAIR-S.PENDING R@ OAIR-S.PENDING-U @
+    R@ OAIR-S.CONTEXT @ _OAIR-POST-STRING
+    0 R> OAIR-S.PENDING-U ! ;
+
+\ Every other event follows the text before it, so the text waiting to be
+\ shown goes first.
+: _OAIR-EMIT-STRING  ( kind name-a name-u data-a data-u context -- status )
+    DUP OAIR-C.SESSION @ ?DUP IF
+        _OAIR-FLUSH-TEXT ?DUP IF >R 2DROP 2DROP 2DROP R> EXIT THEN
+    THEN
+    _OAIR-POST-STRING ;
+
 VARIABLE _OAIRT-S
 VARIABLE _OAIRT-CAP
 
 : _OAIR-EMIT-TOOL  ( cap session -- status )
+    DUP _OAIR-FLUSH-TEXT ?DUP IF NIP NIP EXIT THEN
     _OAIRT-S ! _OAIRT-CAP !
     _OAIRT-S @ OAIR-S.CONTEXT @ _OAIRE-C !
     AEV-TOOL-CALL _OAIRE-C @ _OAIR-EVENT-BEGIN
@@ -517,8 +560,7 @@ VARIABLE _OAIRCI-IU
             _OAIR-MARK-ERROR DROP 1 EXIT
         THEN
         _OAIRSE-U @ _OAIRSE-S @ OAIR-S.OUTPUT-U +!
-        AEV-TEXT-DELTA 0 0 _OAIRSE-A @ _OAIRSE-U @
-        _OAIRSE-C @ _OAIR-EMIT-STRING IF 1 ELSE 0 THEN EXIT
+        _OAIRSE-A @ _OAIRSE-U @ _OAIRSE-S @ _OAIR-PENDING+ IF 1 ELSE 0 THEN EXIT
     THEN
     _OAIRSE-E @ OAIEV.KIND @ OAIEV-K-OUTPUT-DONE = IF
         _OAIRSE-E @ _OAIRSE-S @ _OAIR-EMIT-CONTEXT-ITEM IF
@@ -1089,6 +1131,12 @@ VARIABLE _OAIRPF-U
     _OAIRPOL-PUMP !
     _OAIRPOL-PUMP @ _OAIRPOL-C @ OAIR-C.LAST-STATUS !
     _OAIRPOL-C @ OAIR-C.STATE @ OAIR-STATE-ERROR = IF
+        _OAIRPOL-C @ _OAIR-DROP-SESSION ?DUP IF EXIT THEN
+        OAIR-STATE-IDLE _OAIRPOL-C @ OAIR-C.STATE !
+        OAIR-S-PROTOCOL EXIT
+    THEN
+    _OAIRPOL-S @ _OAIR-FLUSH-TEXT IF
+        S" Response text could not be shown" _OAIRPOL-C @ _OAIR-MARK-ERROR DROP
         _OAIRPOL-C @ _OAIR-DROP-SESSION ?DUP IF EXIT THEN
         OAIR-STATE-IDLE _OAIRPOL-C @ OAIR-C.STATE !
         OAIR-S-PROTOCOL EXIT

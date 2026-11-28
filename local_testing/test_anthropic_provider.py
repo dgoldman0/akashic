@@ -40,7 +40,10 @@ from native_forth import NativeForth
 
 KEY = "sk-ant-test-0000"
 
-PRELUDE = r"""
+# The transport double and the tool catalog, which any remote provider
+# can run over (test_openai_text_join.py runs OpenAI's), then this
+# provider, its key and the runtime, then the words that drive a turn.
+DOUBLE = r"""
 : N.  ( n -- ) NUM>STR TYPE ;
 
 \ The transport double.  Each open serves the next queued response; what
@@ -130,6 +133,9 @@ CREATE WIRE-NAME ATOOL-WIRE-NAME-CAPACITY ALLOT
     ." wire " CAPABILITY WIRE-NAME ATOOL-WIRE-NAME-CAPACITY ATOOL-WIRE-NAME DROP
     WIRE-NAME SWAP TYPE CR ;
 
+"""
+
+PROVIDER = r"""
 \ The provider, its API key and the runtime.
 CREATE CRED CREDENTIAL-SIZE ALLOT
 CREATE AUTH APIKEY-AUTH-SIZE ALLOT
@@ -144,6 +150,9 @@ VARIABLE PRV  VARIABLE RT
     PRV @ ARUNTIME-NEW DROP RT !
     GATEWAY @ RT @ ARUNTIME-TOOL-GATEWAY! ;
 STACK
+"""
+
+TURNS = r"""
 : PUMP  ( -- )
     8 RT @ ARUNTIME-PUMP DROP 8 BUS @ CBUS-PUMP DROP
     RT @ ARUNTIME.STATUS @ ARUN-S-APPROVAL = IF -1 RT @ ARUNTIME-RESOLVE DROP THEN ;
@@ -164,6 +173,8 @@ STACK
 : THANKS$  ( -- a u ) S" Thanks" ;
 : HELLO$  ( -- a u ) S" Hello" ;
 """
+
+PRELUDE = DOUBLE + PROVIDER + TURNS
 
 SUITE = NativeForth(
     ("tui/applets/agent/providers/anthropic/messages.f",
