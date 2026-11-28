@@ -1,7 +1,7 @@
 # Configurations
 
 A configuration says what a machine runs: the applets Desk opens and offers,
-the Agent's provider, the machine's memory and cores, its volumes, the
+the Agent's providers, the machine's memory and cores, its volumes, the
 viewer's size, its network, and values for Desk's system settings. It is one
 TOML file. The image tool reads it and builds the machine's volumes and the
 session manifest a server runs them from:
@@ -60,7 +60,7 @@ applet = "grid"
 applet = "agent"
 
 [agent]
-provider = "scripted"
+providers = ["anthropic", "openai"]
 
 [machine]
 memory-mib = 384
@@ -110,10 +110,17 @@ Practices declare what they open, the tool composes the list into Desk's boot
 script, as the harness does; that declaration will also give a Practice its
 own title.
 
-`[agent]` names the Agent's `provider`, which a configuration that opens or
-offers the Agent needs. The scripted provider, which answers without a
-network as the Desktop's journey needs, is the only one so far. A
-configuration without the Agent has no `[agent]` table.
+`[agent]` lists the Agent's `providers`, which a configuration that opens or
+offers the Agent needs, each named once: `anthropic`, Anthropic's Messages
+API; `openai`, OpenAI's Responses API; and `scripted`, which answers without
+a network, as the Desktop's journey needs. With one provider the Agent runs
+it alone. With several it offers them in the order listed, as the first
+field of its run settings, Provider, under the labels Anthropic, OpenAI and
+Scripted, and each keeps its own key, model and settings
+(`docs/tui/applets/agent/provider.md`). Anthropic and OpenAI take an API key
+the user gives in the Agent, held in memory only, and reach their APIs only
+on a machine whose `[network]` is enabled. A configuration without the Agent
+has no `[agent]` table.
 
 `[machine]` gives MegaPad's external memory, `memory-mib` (384 when left
 out), and its full cores, `cores`, one to four (one when left out).

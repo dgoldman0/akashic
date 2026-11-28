@@ -57,7 +57,7 @@ applet = "grid"
 applet = "agent"
 
 [agent]
-provider = "scripted"
+providers = ["anthropic", "openai"]
 
 [machine]
 memory-mib = 384
@@ -111,7 +111,7 @@ def test_the_desktop_reads_as_written(tmp_path):
     assert desktop.title == "Desktop"
     assert desktop.entries == ("pad", "file-explorer", "daybook", "grid", "agent")
     assert desktop.offers == ("streams",)
-    assert desktop.provider == "scripted"
+    assert desktop.providers == ("anthropic", "openai")
     assert (desktop.memory_mib, desktop.cores, desktop.user_mib) == (384, 1, 64)
     assert desktop.documents == AKASHIC_ROOT / "assets" / "samples" / "desktop"
     assert not desktop.keep_source and not desktop.network and not desktop.local_access
@@ -128,7 +128,7 @@ def test_the_desktop_reads_as_written(tmp_path):
 def test_left_out_values_take_their_defaults(tmp_path):
     pad = _read(tmp_path, MINIMAL)
     assert pad.entries == ("pad",) and pad.offers == ()
-    assert pad.provider is None and pad.documents is None
+    assert pad.providers == () and pad.documents is None
     assert (pad.memory_mib, pad.cores) == (config.DEFAULT_MEMORY_MIB, config.DEFAULT_CORES)
     assert dict(pad.viewer) == config.DEFAULT_VIEWER
     assert pad.desk == {}
@@ -183,12 +183,19 @@ def test_the_practice_names_known_applets_once(tmp_path):
     )
 
 
-def test_the_agent_needs_a_provider_there_is(tmp_path):
+def test_the_agent_needs_providers_there_are(tmp_path):
     with_agent = MINIMAL + '\n[[practice.entry]]\napplet = "agent"\n'
-    _refused(tmp_path, with_agent, r"the Agent needs \[agent\] provider")
-    _refused(tmp_path, with_agent + '[agent]\nprovider = "openai"\n', "is not one of scripted")
-    assert _read(tmp_path, with_agent + '[agent]\nprovider = "scripted"\n').provider == "scripted"
-    _refused(tmp_path, MINIMAL + '[agent]\nprovider = "scripted"\n', "practice does not name")
+    _refused(tmp_path, with_agent, r"the Agent needs \[agent\] providers")
+    _refused(tmp_path, with_agent + '[agent]\nproviders = []\n', r"needs \[agent\] providers")
+    _refused(tmp_path, with_agent + '[agent]\nproviders = "openai"\n', "must be an array")
+    _refused(tmp_path, with_agent + '[agent]\nproviders = ["openai", "codex"]\n',
+             r"agent.providers\[1\] 'codex' is not one of anthropic, openai, scripted")
+    _refused(tmp_path, with_agent + '[agent]\nproviders = ["openai", "openai"]\n',
+             "names twice: openai")
+    _refused(tmp_path, with_agent + '[agent]\nprovider = "scripted"\n', "unknown key agent.provider")
+    assert _read(tmp_path, with_agent + '[agent]\nproviders = ["scripted"]\n').providers == (
+        "scripted",)
+    _refused(tmp_path, MINIMAL + '[agent]\nproviders = ["scripted"]\n', "practice does not name")
 
 
 def test_local_access_needs_the_network(tmp_path):
@@ -239,12 +246,32 @@ def test_settings_are_rewritten_in_place(tmp_path):
 
 def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
     spec = config.image_spec(_read(tmp_path, CANONICAL))
-    assert spec.roots == desktop_roots(DESK_APPLETS, rich=True)
+    providers = ("anthropic", "openai")
+    assert spec.roots == desktop_roots(DESK_APPLETS, rich=True, providers=providers)
     assert spec.resources == desktop_resources(DESK_APPLETS)
-    assert spec.autoexec == desktop_autoexec(DESK_APPLETS, rich=True)
+    assert spec.autoexec == desktop_autoexec(DESK_APPLETS, rich=True, providers=providers)
     assert spec.settings_files == (DESK_SYSTEM_SETTINGS,)
     assert (spec.default_ext_mem_mib, spec.full_cores) == (384, 1)
     assert spec.session_entry == config.DESKTOP_SESSION_ENTRY
+
+
+def test_the_agent_offers_its_providers_as_a_choice(tmp_path):
+    """Several providers boot as a choice of their sources, in order, under
+    the labels the run settings show; one boots its own source; the
+    harness's Desktop keeps the scripted provider."""
+
+    roots = desktop_roots(DESK_APPLETS, rich=True, providers=("anthropic", "openai"))
+    assert roots[-2:] == ("tui/applets/agent/providers/anthropic/source.f",
+                          "tui/applets/agent/providers/openai/source.f")
+    boot = desktop_autoexec(DESK_APPLETS, rich=True, providers=("anthropic", "openai"))
+    assert "APCH-SOURCE-NEW" in boot and "R> DESK-AGENT-SOURCE! ;" in boot
+    assert boot.index('S" Anthropic" ANTHROPIC-SOURCE-NEW') < boot.index(
+        'S" OpenAI" OPENAI-SOURCE-NEW')
+    assert "SCRIPTED-SOURCE-NEW" not in boot
+    one = desktop_autoexec(DESK_APPLETS, rich=True, providers=("anthropic",))
+    assert "    ANTHROPIC-SOURCE-NEW 0<> ABORT" in one and "APCH-SOURCE-NEW" not in one
+    assert "SCRIPTED-SOURCE-NEW 0<> ABORT" in desktop_autoexec(DESK_APPLETS, rich=True)
+    assert desktop_roots(DESK_APPLETS)[-1] == "tui/applets/agent/providers/devtools/scripted.f"
 
 
 def test_the_command_line_checks_a_file(tmp_path, capsys):

@@ -1,7 +1,7 @@
 """Configurations: what a machine runs, in one TOML file.
 
 A configuration names the applets Desk opens in tiles and offers on its
-launcher, the Agent's provider, the machine's memory and full cores, the
+launcher, the Agent's providers, the machine's memory and full cores, the
 user and system volumes, the viewer's size, the network, and values for
 Desk's system settings.  read() checks a file and returns its
 Configuration, image_spec() gives the build description, and build() builds
@@ -22,6 +22,7 @@ from . import build as image_build
 from .build import COLD_SOURCE_CODEC_STORED, USER_VOLUME_DEFAULT_MIB, ImageSpec
 from .desk import (
     ADJACENT_DESK_APPLETS,
+    AGENT_PROVIDERS,
     DESK_APPLETS,
     DESK_SYSTEM_SETTINGS,
     desktop_autoexec,
@@ -49,9 +50,9 @@ APPLETS = {
     ("file-explorer" if applet.name == "fexp" else applet.name): applet
     for applet in (*DESK_APPLETS, *ADJACENT_DESK_APPLETS)
 }
-# The Agent's providers.  Until real providers arrive, the scripted one,
-# which the Desktop's journey relies on, is the only one.
-PROVIDERS = ("scripted",)
+# The Agent's providers a configuration can name (desk.py's
+# AGENT_PROVIDERS).
+PROVIDERS = tuple(AGENT_PROVIDERS)
 
 # Components a documents path may name, and the folder each resolves in.
 COMPONENT_ROOTS = {"akashic": AKASHIC_ROOT, "megapad": MEGAPAD_ROOT}
@@ -72,7 +73,7 @@ DESKTOP_SESSION_ENTRY = "_boot-desktop-session-entry"
 _TABLES: dict[str, dict[str, type]] = {
     "configuration": {"format": int, "title": str, "description": str},
     "practice": {"entry": list, "offer": list},
-    "agent": {"provider": str},
+    "agent": {"providers": list},
     "machine": {"memory-mib": int, "cores": int},
     "volumes": {"user": dict, "system": dict},
     "volumes.user": {"size-mib": int, "documents": str},
@@ -98,7 +99,7 @@ class Configuration:
     description: str
     entries: tuple[str, ...]  # the applets Desk opens in tiles, in order
     offers: tuple[str, ...]  # the applets Desk offers on its launcher
-    provider: str | None  # the Agent's, when Desk opens or offers it
+    providers: tuple[str, ...]  # the Agent's, in the order it offers them
     memory_mib: int  # MegaPad's external memory
     cores: int  # full cores
     user_mib: int
@@ -266,14 +267,18 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         raise ConfigurationError("practice opens no applet: add a [[practice.entry]]")
 
     agent = _table(data.get("agent", {}), "agent")
-    provider = agent.get("provider")
+    providers = tuple(agent.get("providers", ()))
     if "agent" in named:
-        if provider is None:
-            raise ConfigurationError("the Agent needs [agent] provider")
-        if provider not in PROVIDERS:
-            raise ConfigurationError(
-                f"agent.provider {provider!r} is not one of {', '.join(PROVIDERS)}"
-            )
+        if not providers:
+            raise ConfigurationError("the Agent needs [agent] providers")
+        for index, name in enumerate(providers):
+            if name not in PROVIDERS:
+                raise ConfigurationError(
+                    f"agent.providers[{index}] {name!r} is not one of {', '.join(PROVIDERS)}"
+                )
+        twice = sorted({name for name in providers if providers.count(name) > 1})
+        if twice:
+            raise ConfigurationError("agent.providers names twice: " + ", ".join(twice))
     elif "agent" in data:
         raise ConfigurationError("[agent] is for the Agent, which practice does not name")
 
@@ -309,7 +314,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         description=configuration.get("description", ""),
         entries=tuple(entries),
         offers=tuple(offers),
-        provider=provider,
+        providers=providers,
         memory_mib=memory_mib,
         cores=cores,
         user_mib=user_mib,
@@ -335,7 +340,7 @@ def summary(configuration: Configuration) -> dict[str, object]:
         "description": configuration.description,
         "entries": list(configuration.entries),
         "offers": list(configuration.offers),
-        "provider": configuration.provider,
+        "providers": list(configuration.providers),
         "memory_mib": configuration.memory_mib,
         "cores": configuration.cores,
         "user_mib": configuration.user_mib,
@@ -357,9 +362,9 @@ def image_spec(configuration: Configuration) -> ImageSpec:
         *(replace(APPLETS[name], tile=False) for name in configuration.offers),
     )
     return ImageSpec(
-        roots=desktop_roots(applets, rich=True),
+        roots=desktop_roots(applets, rich=True, providers=configuration.providers),
         resources=desktop_resources(applets),
-        autoexec=desktop_autoexec(applets, rich=True),
+        autoexec=desktop_autoexec(applets, rich=True, providers=configuration.providers),
         linked=True,
         cold_source_codec=COLD_SOURCE_CODEC_STORED,
         total_sectors=DESKTOP_TOTAL_SECTORS,

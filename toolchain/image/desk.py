@@ -134,7 +134,43 @@ ADJACENT_DESK_APPLETS = (
         stable=("Night",),
     ),
 )
-_DESK_AGENT_PROVIDER = "tui/applets/agent/providers/devtools/scripted.f"
+
+
+@dataclass(frozen=True)
+class AgentProvider:
+    """A provider the Agent can run: the module that makes its source, the
+    word that makes the source, and the label the run settings show when
+    the Agent offers several."""
+
+    module: str
+    source: str
+    label: str
+
+
+# The Agent's providers by the name a configuration gives them.  The
+# scripted one answers without a network, as the Desktop's journey needs;
+# the others reach their APIs with a key the user gives in the Agent.
+AGENT_PROVIDERS = {
+    "anthropic": AgentProvider(
+        "tui/applets/agent/providers/anthropic/source.f",
+        "ANTHROPIC-SOURCE-NEW",
+        "Anthropic",
+    ),
+    "openai": AgentProvider(
+        "tui/applets/agent/providers/openai/source.f",
+        "OPENAI-SOURCE-NEW",
+        "OpenAI",
+    ),
+    "scripted": AgentProvider(
+        "tui/applets/agent/providers/devtools/scripted.f",
+        "SCRIPTED-SOURCE-NEW",
+        "Scripted",
+    ),
+}
+# The harness profiles' Desktop runs the scripted provider, from this
+# module.
+DEFAULT_AGENT_PROVIDERS = ("scripted",)
+_DESK_AGENT_PROVIDER = AGENT_PROVIDERS["scripted"].module
 
 _DESK_PRACTICE_PROVISION = r"""\ Development-image installation step: provision only genuinely blank media.
 \ Existing but invalid slots are deliberately left for Desk recovery.
@@ -288,13 +324,18 @@ _boot-desktop-session-entry
 """
 
 
-def desktop_roots(applets, *, rich: bool = False) -> tuple[str, ...]:
+def desktop_roots(
+    applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
+) -> tuple[str, ...]:
+    """Desk, APPLETS and, with the Agent among them, each of PROVIDERS'
+    source modules."""
+
     desk = "tui/desk-apt1.f" if rich else "tui/applets/desk/desk.f"
     agent = any(applet.name == "agent" for applet in applets)
     return (
         desk,
         *(applet.module for applet in applets),
-        *((_DESK_AGENT_PROVIDER,) if agent else ()),
+        *((AGENT_PROVIDERS[name].module for name in providers) if agent else ()),
     )
 
 
@@ -312,20 +353,47 @@ def desktop_resources(applets) -> tuple[str, ...]:
     )
 
 
-# How the Desktop hands Desk the Agent's scripted provider, which focused
-# profiles replace with their own.
-_DESK_AGENT_SOURCE_BOOT = (
-    ": _boot-agent-source  ( -- )\n"
-    '    SCRIPTED-SOURCE-NEW 0<> ABORT" scripted source allocation failed"\n'
-    "    DESK-AGENT-SOURCE! ;"
-)
+def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
+    """How the Desktop hands Desk the Agent's source: one provider's own,
+    or for several a choice (provider-choice.f) of their sources, in the
+    order given, which the run settings' Provider field switches between."""
+
+    if len(providers) == 1:
+        name = providers[0]
+        return (
+            ": _boot-agent-source  ( -- )\n"
+            f'    {AGENT_PROVIDERS[name].source} 0<> ABORT" {name} source allocation failed"\n'
+            "    DESK-AGENT-SOURCE! ;"
+        )
+    adds = "".join(
+        f'    S" {AGENT_PROVIDERS[name].label}" {AGENT_PROVIDERS[name].source}'
+        " R@ _boot-agent-provider\n"
+        for name in providers
+    )
+    return (
+        ": _boot-agent-provider  ( label-a label-u source status choice -- )\n"
+        '    SWAP 0<> ABORT" Agent provider source allocation failed"\n'
+        '    APCH-ADD 0<> ABORT" Agent provider choice failed" ;\n'
+        ": _boot-agent-source  ( -- )\n"
+        '    APCH-SOURCE-NEW 0<> ABORT" Agent provider choice allocation failed" >R\n'
+        f"{adds}"
+        "    R> DESK-AGENT-SOURCE! ;"
+    )
 
 
-def desktop_autoexec(applets, *, rich: bool = False) -> str:
-    """Desk's autoexec: load Desk and APPLETS, provision a blank Practice,
-    seed the records an applet starts with in its home, start each tile
-    applet, register each built-in, then run Desk, either in the ANSI
-    terminal or as the optional rich terminal's session."""
+# The scripted provider's boot, which focused profiles replace with their
+# own.
+_DESK_AGENT_SOURCE_BOOT = agent_source_boot()
+
+
+def desktop_autoexec(
+    applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
+) -> str:
+    """Desk's autoexec: load Desk and APPLETS, hand the Agent PROVIDERS,
+    provision a blank Practice, seed the records an applet starts with in
+    its home, start each tile applet, register each built-in, then run
+    Desk, either in the ANSI terminal or as the optional rich terminal's
+    session."""
 
     agent = any(applet.name == "agent" for applet in applets)
     parts = [
@@ -336,9 +404,12 @@ def desktop_autoexec(applets, *, rich: bool = False) -> str:
             else '." [akashic] loading desktop" CR\n'
         ),
     ]
-    parts.extend(f"REQUIRE {root}\n" for root in desktop_roots(applets, rich=rich))
+    parts.extend(
+        f"REQUIRE {root}\n"
+        for root in desktop_roots(applets, rich=rich, providers=providers)
+    )
     if agent:
-        parts.append(_DESK_AGENT_SOURCE_BOOT + "\n_boot-agent-source\n")
+        parts.append(agent_source_boot(providers) + "\n_boot-agent-source\n")
     parts.append("\n" + _DESK_PRACTICE_PROVISION)
     if rich:
         parts.append('." [akashic boot] Practice ready" CR TX-FLUSH\n')
