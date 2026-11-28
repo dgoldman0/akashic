@@ -6,11 +6,16 @@ first and OpenAI second, which its run settings switch between.
 anthropic-live runs one tool turn and a follow-up against the real API; it
 is opt-in, needs a network card and an API key, and only a person runs it.
 Its key comes from the environment of the smoke command, which writes it
-into the buffer the guest names and into nothing else: these checks run no
-machine, and cover how the command finds the key and hands it over.
+into the buffer the guest names and into nothing else, and it runs over
+the user-mode network, slirp.  These checks run no machine: they cover how
+the command finds the key and hands it over, and that without a key it
+stops before it builds an image or makes a network card.
 """
 
 from __future__ import annotations
+
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -77,3 +82,36 @@ def test_the_live_check_writes_the_key_where_the_guest_asks(monkeypatch) -> None
     with pytest.raises(ValueError, match="longer than"):
         akashic_tui._anthropic_live_hand_over(
             Memory(), "ANTHROPIC LIVE KEY AT 1 2 8", key)
+
+
+def _never(*args, **kwargs):
+    raise AssertionError("reached a step that needs the key")
+
+
+def test_the_live_check_without_a_key_stops_before_it_builds(monkeypatch, capsys):
+    monkeypatch.delenv(akashic_tui.ANTHROPIC_KEY_VARIABLE, raising=False)
+    monkeypatch.setattr(akashic_tui, "build_image", _never)
+    monkeypatch.setattr(akashic_tui, "smoke", _never)
+    monkeypatch.setattr(sys, "argv", [
+        "akashic_tui.py", "smoke", "--profile", "anthropic-live", "--nic", "slirp"])
+    assert akashic_tui.main() == 1
+    out = capsys.readouterr().out
+    assert "Smoke anthropic-live: FAIL" in out and akashic_tui.ANTHROPIC_KEY_VARIABLE in out
+    assert akashic_tui._anthropic_live_refusal("openai-source") is None
+
+
+def test_the_live_smoke_without_a_key_makes_no_network_card(monkeypatch, capsys):
+    import nic_backends
+
+    monkeypatch.delenv(akashic_tui.ANTHROPIC_KEY_VARIABLE, raising=False)
+    monkeypatch.setattr(nic_backends, "backend_from_spec", _never)
+    assert akashic_tui.smoke("anthropic-live", Path("unbuilt.img"), cols=80, rows=24,
+                             max_steps=1, timeout=1.0, nic="slirp") is False
+    assert "set " + akashic_tui.ANTHROPIC_KEY_VARIABLE in capsys.readouterr().out
+
+
+def test_the_live_check_takes_the_user_mode_network():
+    from nic_backends import SlirpBackend, backend_from_spec
+
+    # Making the backend opens nothing; the session starts it.
+    assert isinstance(backend_from_spec("slirp"), SlirpBackend)

@@ -22394,6 +22394,19 @@ def _anthropic_live_key() -> bytes | None:
     return value.encode("ascii")
 
 
+def _anthropic_live_refusal(profile_name: str) -> str | None:
+    """Why a smoke of PROFILE_NAME cannot start: the live Anthropic check
+    without a key in ANTHROPIC_KEY_VARIABLE, refused before any image is
+    built, any network card is made or any server is reached; else None."""
+
+    if profile_name != "anthropic-live" or _anthropic_live_key() is not None:
+        return None
+    return (
+        f"Smoke {profile_name}: FAIL\n"
+        f"  set {ANTHROPIC_KEY_VARIABLE} to an API key from the Claude Console"
+    )
+
+
 def _anthropic_live_hand_over(memory, screen_text: str, key: bytes) -> bool:
     """Writes KEY where the guest's screen asks for it, through MEMORY's
     load_bytes: the key's bytes into the buffer the guest names, then its
@@ -26715,6 +26728,11 @@ def smoke(
             "  this opt-in live profile requires --nic SPEC"
         )
         return False
+    refusal = _anthropic_live_refusal(profile_name)
+    if refusal is not None:
+        print(refusal)
+        return False
+    live_key = _anthropic_live_key() if profile_name == "anthropic-live" else None
     nic_backend = None
     if nic is not None:
         from nic_backends import backend_from_spec
@@ -26729,15 +26747,6 @@ def smoke(
     elif local_access:
         print(f"Smoke {profile_name}: FAIL\n  --local-access needs --nic slirp")
         return False
-    live_key = None
-    if profile_name == "anthropic-live":
-        live_key = _anthropic_live_key()
-        if live_key is None:
-            print(
-                f"Smoke {profile_name}: FAIL\n"
-                f"  set {ANTHROPIC_KEY_VARIABLE} to an API key from the Claude Console"
-            )
-            return False
     started = time.perf_counter()
     total_steps = 0
     stop_reason = "budget"
@@ -35083,6 +35092,11 @@ def main() -> int:
                 f"{', '.join(given)} belong to the build or the server, which "
                 "--attach leaves to the program serving the session"
             )
+    if args.command == "smoke":
+        refusal = _anthropic_live_refusal(args.profile)
+        if refusal is not None:
+            print(refusal)
+            return 1
     system_volume, token_modules, user_volume = build_form(
         args.profile,
         linked=args.linked,

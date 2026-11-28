@@ -209,18 +209,21 @@ from an account.
 The `anthropic-live` profile runs one tool turn and a follow-up against
 `api.anthropic.com` through the provider, its source and the Agent's
 runtime. It reaches Anthropic's servers and costs money, so only a person
-runs it, with a network card and an API key:
+runs it, with the user-mode network, slirp, which needs no
+administrator rights or TAP device, and an API key:
 
 ```bash
 read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
 python3 akashic/local_testing/akashic_tui.py smoke --profile anthropic-live \
-  --nic tap:mp64tap0 --max-steps 30000000000 --timeout 900
+  --nic slirp --max-steps 30000000000 --timeout 900
 ```
 
 `read -rs` takes the key without echoing it or leaving it in the shell's
 history.
 
-The smoke command reads the key from `ANTHROPIC_API_KEY` when it runs. The
+The smoke command reads the key from `ANTHROPIC_API_KEY` when it runs, and
+without one it stops before it builds an image, makes the network card or
+reaches any server. The
 guest names a buffer on its screen and waits; the command writes the key
 there, then its length, and the guest hands it to the runtime as the
 masked entry does and zeroes the buffer. The image, the screen and the log

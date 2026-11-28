@@ -1465,15 +1465,17 @@ catalog discovery, and conversation.
 The Anthropic live check runs one tool turn and a follow-up against
 `api.anthropic.com` through the Agent's Anthropic provider, its source and the
 Agent's runtime (`docs/tui/applets/agent/anthropic.md`). It spends money on the
-account whose API key it uses, so it runs only when a person starts it. The
-smoke command reads the key from `ANTHROPIC_API_KEY` when it runs and writes it
+account whose API key it uses, so it runs only when a person starts it. It
+runs over the user-mode network, slirp, which needs no TAP device. The
+smoke command reads the key from `ANTHROPIC_API_KEY` when it runs, refuses
+before it builds anything when the variable is unset, and writes the key
 into the buffer the guest names on its screen; the image, the screen and the
 log never hold it, and the guest zeroes the credential before it passes:
 
 ```bash
 read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
 python3 akashic/local_testing/akashic_tui.py smoke --profile anthropic-live \
-  --nic tap:mp64tap0 --max-steps 30000000000 --timeout 900
+  --nic slirp --max-steps 30000000000 --timeout 900
 ```
 
 `read -rs` takes the key without echoing it or leaving it in the shell's
