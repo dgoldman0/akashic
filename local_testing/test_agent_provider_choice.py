@@ -27,7 +27,7 @@ from test_anthropic_provider import (
 )
 
 
-ANTHROPIC_ID = "org.akashic.agent.anthropic.messages"
+ANTHROPIC_ID = "org.akashic.agent.anthropic"
 OPENAI_ID = "org.akashic.agent.openai.responses"
 
 # The provider test's prelude builds its provider on the double; this one

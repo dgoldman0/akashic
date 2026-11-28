@@ -32,7 +32,7 @@ import pytest
 from native_forth import NativeForth
 
 
-PROVIDER = "org.akashic.agent.anthropic.messages"
+PROVIDER = "org.akashic.agent.anthropic"
 
 PRELUDE = r"""
 VARIABLE CX  VARIABLE OUT  VARIABLE OUT-CAP
@@ -41,7 +41,7 @@ CREATE CFG ANTHROPIC-CONFIG-SIZE ALLOT
 CREATE EV ANTHROPIC-EVENT-SIZE ALLOT
 : SETUP  ( -- ) ACTX-NEW DROP CX ! 262144 DUP OUT-CAP ! ALLOCATE DROP OUT ! ;
 SETUP
-: PROVIDER$  ( -- a u ) S" org.akashic.agent.anthropic.messages" ;
+: PROVIDER$  ( -- a u ) S" org.akashic.agent.anthropic" ;
 : OTHER$  ( -- a u ) S" org.akashic.agent.openai.responses" ;
 \ A turn, run RUN, whose history is the context so far.
 : TURN  ( prompt-a prompt-u run -- )

@@ -648,7 +648,7 @@ def test_the_catalog_and_the_source():
     lines = [line for line in output.strip().split("\n") if line]
     assert lines[:7] == [
         "org.akashic.agent.source.anthropic",
-        "org.akashic.agent.anthropic.messages",
+        "org.akashic.agent.anthropic",
         "api.anthropic.com",
         "api.anthropic.com",
         "-1",

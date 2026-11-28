@@ -44,7 +44,7 @@ REQUIRE ../../../../../net/http-request.f
 REQUIRE ../../../../../net/http-stream.f
 REQUIRE ../../../../../net/sse.f
 
-: ANTHROPIC-PROVIDER-ID$  ( -- addr len ) S" org.akashic.agent.anthropic.messages" ;
+: ANTHROPIC-PROVIDER-ID$  ( -- addr len ) S" org.akashic.agent.anthropic" ;
 
 0 CONSTANT ANTR-STATE-OFFLINE
 1 CONSTANT ANTR-STATE-IDLE
