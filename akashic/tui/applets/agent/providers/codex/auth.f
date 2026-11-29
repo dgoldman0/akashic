@@ -3,6 +3,15 @@
 \ =====================================================================
 \  Wire behavior is pinned to openai/codex commit
 \  5c19155cbd93bfa099016e7487259f61669823ff (2026-07-11).
+\
+\  A login's or a refresh's work area holds what its requests need, each
+\  sized to what it holds, so only memory bounds them: the request's head
+\  in a buffer that starts at 1 KiB and doubles until the head fits, its
+\  body in a buffer as long as the body can be, lent to the request, the
+\  response in a body buffer the exchange grows (HBUF-INIT-GROWING), the
+\  device authorization ID in a copy of its own length, and a token's
+\  claims in a buffer as long as the token.  Each is wiped when it goes.
+\  The tokens themselves live in the OAuth token set (token-set.f).
 \ =====================================================================
 
 PROVIDED akashic-agent-codex-auth
@@ -19,11 +28,7 @@ REQUIRE ../../../../../net/url.f
 3 CONSTANT CDA-SUB-TOKEN-EXCHANGE
 4 CONSTANT CDA-SUB-REFRESH
 
-512 CONSTANT CDA-DEVICE-ID-CAPACITY
-16384 CONSTANT CDA-REQUEST-BODY-CAPACITY
-32768 CONSTANT CDA-WIRE-CAPACITY
-32768 CONSTANT CDA-RESPONSE-CAPACITY
-8192 CONSTANT CDA-CLAIMS-CAPACITY
+1024 CONSTANT CDA-WIRE-FIRST     \ the head buffer's first size; it doubles
 900000 CONSTANT CDA-LOGIN-TIMEOUT-MS
 
 : CODEX-AUTH-HOST  ( -- addr len ) S" auth.openai.com" ;
@@ -51,14 +56,15 @@ _CDA-REQUEST-BODY-U 8 + CONSTANT _CDA-CLAIMS-U
 _CDA-CLAIMS-U 8 + CONSTANT _CDA-WORK
 _CDA-WORK 8 + CONSTANT CODEX-DEVICE-AUTH-SIZE
 
+\ The work area: the request and its exchange, then each buffer's address
+\ and its room, which the work area frees with itself.
 0 CONSTANT _CDAW-REQUEST
 _CDAW-REQUEST HTTP-REQUEST-SIZE + CONSTANT _CDAW-EXCHANGE
 _CDAW-EXCHANGE HTTP-BUFFERED-SIZE + CONSTANT _CDAW-DEVICE-ID
-_CDAW-DEVICE-ID CDA-DEVICE-ID-CAPACITY + CONSTANT _CDAW-REQUEST-BODY
-_CDAW-REQUEST-BODY CDA-REQUEST-BODY-CAPACITY + CONSTANT _CDAW-WIRE
-_CDAW-WIRE CDA-WIRE-CAPACITY + CONSTANT _CDAW-RESPONSE
-_CDAW-RESPONSE CDA-RESPONSE-CAPACITY + CONSTANT _CDAW-CLAIMS
-_CDAW-CLAIMS CDA-CLAIMS-CAPACITY + CONSTANT CODEX-DEVICE-WORK-SIZE
+_CDAW-DEVICE-ID 16 + CONSTANT _CDAW-BODY
+_CDAW-BODY 16 + CONSTANT _CDAW-WIRE
+_CDAW-WIRE 16 + CONSTANT _CDAW-CLAIMS
+_CDAW-CLAIMS 16 + CONSTANT CODEX-DEVICE-WORK-SIZE
 
 : CDA.AUTH           ( context -- auth ) _CDA-AUTH + ;
 : CDA.TOKENS         ( context -- tokens ) _CDA-TOKENS + ;
@@ -73,11 +79,30 @@ _CDAW-CLAIMS CDA-CLAIMS-CAPACITY + CONSTANT CODEX-DEVICE-WORK-SIZE
 : CDA.WORK           ( context -- a ) _CDA-WORK + ;
 : CDA.REQUEST        ( context -- request ) CDA.WORK @ _CDAW-REQUEST + ;
 : CDA.EXCHANGE       ( context -- exchange ) CDA.WORK @ _CDAW-EXCHANGE + ;
-: CDA.DEVICE-ID      ( context -- buffer ) CDA.WORK @ _CDAW-DEVICE-ID + ;
-: CDA.REQUEST-BODY   ( context -- buffer ) CDA.WORK @ _CDAW-REQUEST-BODY + ;
-: CDA.WIRE           ( context -- buffer ) CDA.WORK @ _CDAW-WIRE + ;
-: CDA.RESPONSE       ( context -- buffer ) CDA.WORK @ _CDAW-RESPONSE + ;
-: CDA.CLAIMS         ( context -- buffer ) CDA.WORK @ _CDAW-CLAIMS + ;
+: CDA.DEVICE-ID-CELL ( context -- cell ) CDA.WORK @ _CDAW-DEVICE-ID + ;
+: CDA.BODY-CELL      ( context -- cell ) CDA.WORK @ _CDAW-BODY + ;
+: CDA.WIRE-CELL      ( context -- cell ) CDA.WORK @ _CDAW-WIRE + ;
+: CDA.CLAIMS-CELL    ( context -- cell ) CDA.WORK @ _CDAW-CLAIMS + ;
+: CDA.DEVICE-ID      ( context -- buffer ) CDA.DEVICE-ID-CELL @ ;
+: CDA.REQUEST-BODY   ( context -- buffer ) CDA.BODY-CELL @ ;
+: CDA.CLAIMS         ( context -- buffer ) CDA.CLAIMS-CELL @ ;
+: CDA.RESPONSE       ( context -- buffer ) CDA.EXCHANGE HBUF.BODY-A @ ;
+
+\ Wipes and frees the buffer CELL describes, its address and its room,
+\ and leaves the cell empty.
+: _CDA-BUFFER-FREE  ( cell -- )
+    DUP @ ?DUP IF OVER CELL+ @ 0 FILL DUP @ FREE THEN
+    0 OVER ! 0 SWAP CELL+ ! ;
+
+\ Gives the cell CELL a buffer of NEED bytes at least, zeroed; the one it
+\ held, if smaller, is wiped and freed, and what it held is not kept.
+: _CDA-ROOM  ( need cell -- status )
+    OVER 1 MAX OVER CELL+ @ > 0= IF 2DROP AAUTH-S-OK EXIT THEN
+    DUP _CDA-BUFFER-FREE
+    SWAP 1 MAX DUP ALLOCATE IF DROP 2DROP AAUTH-S-CAPACITY EXIT THEN
+    ( cell need buffer )
+    2DUP SWAP 0 FILL
+    ROT TUCK ! CELL+ ! AAUTH-S-OK ;
 
 : CODEX-DEVICE-AUTH-PORT  ( context -- auth ) CDA.AUTH ;
 : CODEX-DEVICE-AUTH-TOKENS  ( context -- tokens ) CDA.TOKENS ;
@@ -94,10 +119,21 @@ VARIABLE _CDA-IOR
 : _CDA-WORK-FREE  ( context -- )
     DUP _CDA-C ! CDA.WORK @ ?DUP IF
         DUP _CDAW-EXCHANGE + HBUF-CANCEL DROP
+        DUP _CDAW-EXCHANGE + HBUF-BODY-FREE
         DUP _CDAW-REQUEST + HREQ-CLEAR
+        DUP _CDAW-DEVICE-ID + _CDA-BUFFER-FREE
+        DUP _CDAW-BODY + _CDA-BUFFER-FREE
+        DUP _CDAW-WIRE + _CDA-BUFFER-FREE
+        DUP _CDAW-CLAIMS + _CDA-BUFFER-FREE
         DUP CODEX-DEVICE-WORK-SIZE 0 FILL FREE
         0 _CDA-C @ CDA.WORK !
     THEN ;
+
+\ Gives the request a head buffer of NEED bytes, the one before wiped.
+: _CDA-WIRE!  ( need context -- status )
+    >R R@ CDA.WIRE-CELL _CDA-ROOM ?DUP IF R> DROP EXIT THEN
+    R@ CDA.WIRE-CELL DUP @ SWAP CELL+ @ R> CDA.REQUEST HREQ-INIT
+    IF AAUTH-S-CAPACITY ELSE AAUTH-S-OK THEN ;
 
 : _CDA-WORK-NEW  ( context -- status )
     DUP _CDA-C ! CDA.WORK @ IF AAUTH-S-OK EXIT THEN
@@ -106,10 +142,9 @@ VARIABLE _CDA-IOR
     THEN
     DROP DUP CODEX-DEVICE-WORK-SIZE 0 FILL
     DUP _CDA-C @ CDA.WORK ! DROP
-    _CDA-C @ CDA.WIRE CDA-WIRE-CAPACITY _CDA-C @ CDA.REQUEST HREQ-INIT
+    CDA-WIRE-FIRST _CDA-C @ _CDA-WIRE!
     IF _CDA-C @ _CDA-WORK-FREE AAUTH-S-CAPACITY EXIT THEN
-    _CDA-C @ CDA.RESPONSE CDA-RESPONSE-CAPACITY
-    _CDA-C @ CDA.EXCHANGE HBUF-INIT HBUF-S-OK <> IF
+    _CDA-C @ CDA.EXCHANGE HBUF-INIT-GROWING HBUF-S-OK <> IF
         _CDA-C @ _CDA-WORK-FREE AAUTH-S-INVALID EXIT
     THEN
     -1 _CDA-C @ CDA.EXCHANGE HBUF-PERSISTENT!
@@ -158,35 +193,61 @@ VARIABLE _CDA-BUILD-PATH-U
 VARIABLE _CDA-BUILD-TYPE-A
 VARIABLE _CDA-BUILD-TYPE-U
 
+\ A failure building the head: CAPACITY when its buffer was too small.
+: _CDA-HEAD-FAIL  ( status -- status )
+    _CDA-BUILD-C @ CDA.REQUEST HREQ.STATUS @ HREQ-S-CAPACITY = IF
+        DROP AAUTH-S-CAPACITY
+    THEN ;
+
+\ Builds the head around the body, which it lends the request.
+: _CDA-BUILD-HEAD  ( -- status )
+    _CDA-BUILD-C @ CDA.REQUEST HREQ-CLEAR
+    S" POST" _CDA-BUILD-PATH-A @ _CDA-BUILD-PATH-U @
+    _CDA-BUILD-C @ CDA.REQUEST HREQ-BEGIN
+    IF AAUTH-S-PROTOCOL _CDA-HEAD-FAIL EXIT THEN
+    CODEX-AUTH-HOST _CDA-BUILD-C @ CDA.REQUEST HREQ-HOST
+    IF AAUTH-S-PROTOCOL _CDA-HEAD-FAIL EXIT THEN
+    _CDA-BUILD-TYPE-A @ _CDA-BUILD-TYPE-U @
+    _CDA-BUILD-C @ CDA.REQUEST HREQ-CONTENT-TYPE
+    IF AAUTH-S-PROTOCOL _CDA-HEAD-FAIL EXIT THEN
+    S" application/json" _CDA-BUILD-C @ CDA.REQUEST HREQ-ACCEPT
+    IF AAUTH-S-PROTOCOL _CDA-HEAD-FAIL EXIT THEN
+    S" Akashic/1" _CDA-BUILD-C @ CDA.REQUEST HREQ-USER-AGENT
+    IF AAUTH-S-PROTOCOL _CDA-HEAD-FAIL EXIT THEN
+    _CDA-BUILD-C @ CDA.REQUEST-BODY
+    _CDA-BUILD-C @ CDA.REQUEST-BODY-U @
+    _CDA-BUILD-C @ CDA.REQUEST HREQ-BODY-REF
+    IF AAUTH-S-PROTOCOL _CDA-HEAD-FAIL EXIT THEN
+    AAUTH-S-OK ;
+
+\ Builds the request, the head buffer doubled until the head fits, and
+\ starts it.
 : _CDA-START-REQUEST  ( path-a path-u content-type-a content-type-u context -- status )
     _CDA-BUILD-C ! _CDA-BUILD-TYPE-U ! _CDA-BUILD-TYPE-A !
     _CDA-BUILD-PATH-U ! _CDA-BUILD-PATH-A !
-    _CDA-BUILD-C @ CDA.REQUEST HREQ-CLEAR
-    S" POST" _CDA-BUILD-PATH-A @ _CDA-BUILD-PATH-U @
-    _CDA-BUILD-C @ CDA.REQUEST HREQ-BEGIN IF AAUTH-S-PROTOCOL EXIT THEN
-    CODEX-AUTH-HOST _CDA-BUILD-C @ CDA.REQUEST HREQ-HOST
-    IF AAUTH-S-PROTOCOL EXIT THEN
-    _CDA-BUILD-TYPE-A @ _CDA-BUILD-TYPE-U @
-    _CDA-BUILD-C @ CDA.REQUEST HREQ-CONTENT-TYPE
-    IF AAUTH-S-PROTOCOL EXIT THEN
-    S" application/json" _CDA-BUILD-C @ CDA.REQUEST HREQ-ACCEPT
-    IF AAUTH-S-PROTOCOL EXIT THEN
-    S" Akashic/1" _CDA-BUILD-C @ CDA.REQUEST HREQ-USER-AGENT
-    IF AAUTH-S-PROTOCOL EXIT THEN
-    _CDA-BUILD-C @ CDA.REQUEST-BODY
-    _CDA-BUILD-C @ CDA.REQUEST-BODY-U @
-    _CDA-BUILD-C @ CDA.REQUEST HREQ-BODY
-    IF AAUTH-S-CAPACITY EXIT THEN
+    BEGIN _CDA-BUILD-HEAD DUP AAUTH-S-CAPACITY = WHILE
+        DROP _CDA-BUILD-C @ CDA.WIRE-CELL CELL+ @ 2* _CDA-BUILD-C @ _CDA-WIRE!
+        ?DUP IF EXIT THEN
+    REPEAT
+    ?DUP IF EXIT THEN
     _CDA-BUILD-C @ CDA.REQUEST _CDA-BUILD-C @ CDA.PORT @
     _CDA-BUILD-C @ CDA.EXCHANGE HBUF-START
     DUP HBUF-S-PENDING = IF DROP AAUTH-S-PENDING ELSE
         DROP AAUTH-S-TRANSPORT
     THEN ;
 
+\ Room in the body buffer for a body of BYTES at most; JSON escapes a
+\ byte into six at most, so each body asks for six bytes a byte of text.
+: _CDA-BODY-ROOM  ( bytes context -- status ) CDA.BODY-CELL _CDA-ROOM ;
+
+: _CDA-BODY-OUTPUT  ( context -- )
+    JSON-BUILD-RESET DUP CDA.REQUEST-BODY SWAP CDA.BODY-CELL CELL+ @
+    JSON-SET-OUTPUT ;
+
 : _CDA-BUILD-USER-CODE  ( context -- status )
     _CDA-C !
-    JSON-BUILD-RESET _CDA-C @ CDA.REQUEST-BODY CDA-REQUEST-BODY-CAPACITY
-    JSON-SET-OUTPUT
+    CODEX-AUTH-CLIENT-ID NIP 6 * 32 + _CDA-C @ _CDA-BODY-ROOM ?DUP IF EXIT THEN
+    _CDA-C @ _CDA-BODY-OUTPUT
     JSON-{ S" client_id" JSON-KEY: CODEX-AUTH-CLIENT-ID JSON-ESTR JSON-}
     JSON-OUTPUT-OK? 0= IF AAUTH-S-CAPACITY EXIT THEN
     JSON-OUTPUT-RESULT NIP _CDA-C @ CDA.REQUEST-BODY-U !
@@ -223,8 +284,10 @@ VARIABLE _CDA-POLL-C
 
 : _CDA-BUILD-TOKEN-POLL  ( context -- status )
     _CDA-C !
-    JSON-BUILD-RESET _CDA-C @ CDA.REQUEST-BODY CDA-REQUEST-BODY-CAPACITY
-    JSON-SET-OUTPUT
+    _CDA-C @ CDA.DEVICE-ID-U @
+    _CDA-C @ CDA.AUTH AAUTH.USER-CODE CV-LEN@ + 6 * 64 +
+    _CDA-C @ _CDA-BODY-ROOM ?DUP IF EXIT THEN
+    _CDA-C @ _CDA-BODY-OUTPUT
     JSON-{
     S" device_auth_id" JSON-KEY:
     _CDA-C @ CDA.DEVICE-ID _CDA-C @ CDA.DEVICE-ID-U @ JSON-ESTR
@@ -241,9 +304,11 @@ VARIABLE _CDA-FORM-U
 VARIABLE _CDA-FORM-W
 VARIABLE _CDA-FORM-C
 
+: _CDA-FORM-ROOM  ( -- bytes ) _CDA-FORM-C @ CDA.BODY-CELL CELL+ @ ;
+
 : _CDA-FORM-RAW  ( addr len -- status )
     _CDA-FORM-U ! _CDA-FORM-A !
-    _CDA-FORM-W @ _CDA-FORM-U @ + CDA-REQUEST-BODY-CAPACITY > IF
+    _CDA-FORM-W @ _CDA-FORM-U @ + _CDA-FORM-ROOM > IF
         AAUTH-S-CAPACITY EXIT
     THEN
     _CDA-FORM-A @ _CDA-FORM-C @ CDA.REQUEST-BODY _CDA-FORM-W @ +
@@ -252,7 +317,7 @@ VARIABLE _CDA-FORM-C
 
 : _CDA-FORM-VALUE  ( addr len -- status )
     _CDA-FORM-C @ CDA.REQUEST-BODY _CDA-FORM-W @ +
-    CDA-REQUEST-BODY-CAPACITY _CDA-FORM-W @ - URL-ENCODE-COMPONENT
+    _CDA-FORM-ROOM _CDA-FORM-W @ - URL-ENCODE-COMPONENT
     URL-OK? 0= IF DROP AAUTH-S-CAPACITY EXIT THEN
     _CDA-FORM-W +! AAUTH-S-OK ;
 
@@ -264,6 +329,11 @@ VARIABLE _CDA-X-VERIFIER-U
 : _CDA-START-TOKEN-EXCHANGE  ( authorization-a authorization-u verifier-a verifier-u context -- status )
     _CDA-FORM-C ! _CDA-X-VERIFIER-U ! _CDA-X-VERIFIER-A !
     _CDA-X-AUTH-U ! _CDA-X-AUTH-A ! 0 _CDA-FORM-W ! URL-CLEAR-ERR
+    \ The form's names, then its values, each byte of which encodes into
+    \ three at most.
+    _CDA-X-AUTH-U @ _CDA-X-VERIFIER-U @ +
+    CODEX-AUTH-REDIRECT-URI NIP + CODEX-AUTH-CLIENT-ID NIP + 3 * 128 +
+    _CDA-FORM-C @ _CDA-BODY-ROOM ?DUP IF EXIT THEN
     S" grant_type=authorization_code&code=" _CDA-FORM-RAW ?DUP IF EXIT THEN
     _CDA-X-AUTH-A @ _CDA-X-AUTH-U @ _CDA-FORM-VALUE ?DUP IF EXIT THEN
     S" &redirect_uri=" _CDA-FORM-RAW ?DUP IF EXIT THEN
@@ -289,18 +359,28 @@ VARIABLE _CDA-EXP-MS
 VARIABLE _CDA-AUTHORIZATION-A
 VARIABLE _CDA-AUTHORIZATION-U
 
+\ Decodes the payload of the JWT at TOKEN into the claims buffer, which
+\ grows to the token's length, past any payload of it: its length, and a
+\ JWT status.
+: _CDA-CLAIMS!  ( token-a token-u context -- length status )
+    >R DUP R@ CDA.CLAIMS-CELL _CDA-ROOM IF
+        2DROP R> DROP 0 O2JWT-S-CAPACITY EXIT
+    THEN
+    R@ CDA.CLAIMS R> CDA.CLAIMS-CELL CELL+ @ O2JWT-PAYLOAD ;
+
 : _CDA-ACCESS-EXPIRY  ( access-a access-u context -- epoch-ms )
     _CDA-C ! _CDA-ACCESS-U ! _CDA-ACCESS-A !
-    _CDA-ACCESS-A @ _CDA-ACCESS-U @ _CDA-C @ CDA.CLAIMS CDA-CLAIMS-CAPACITY
-    O2JWT-PAYLOAD DUP IF 2DROP EPOCH@ 3600000 + EXIT THEN
+    _CDA-ACCESS-A @ _CDA-ACCESS-U @ _CDA-C @ _CDA-CLAIMS!
+    DUP IF 2DROP EPOCH@ 3600000 + EXIT THEN
     DROP DUP _CDA-C @ CDA.CLAIMS-U !
     _CDA-C @ CDA.CLAIMS SWAP JSON-ENTER S" exp" JSON-KEY
     JSON-GET-NUMBER 1000 * ;
 
 : _CDA-CLAIMS-METADATA  ( id-a id-u context -- status )
     _CDA-C ! _CDA-ID-U ! _CDA-ID-A !
-    _CDA-ID-A @ _CDA-ID-U @ _CDA-C @ CDA.CLAIMS CDA-CLAIMS-CAPACITY
-    O2JWT-PAYLOAD DUP IF 2DROP AAUTH-S-PROTOCOL EXIT THEN
+    _CDA-ID-A @ _CDA-ID-U @ _CDA-C @ _CDA-CLAIMS!
+    DUP O2JWT-S-CAPACITY = IF 2DROP AAUTH-S-CAPACITY EXIT THEN
+    DUP IF 2DROP AAUTH-S-PROTOCOL EXIT THEN
     DROP _CDA-C @ CDA.CLAIMS-U !
     _CDA-C @ CDA.CLAIMS _CDA-C @ CDA.CLAIMS-U @
     S" email" _CDA-STRING-FIELD IF
@@ -384,15 +464,15 @@ VARIABLE _CDAR-STATUS
         AAUTH-S-PROTOCOL S" Device login is unavailable" _CDA-C @ _CDA-FAIL EXIT
     THEN
     _CDA-C @ CDA.RESPONSE _CDA-C @ CDA.EXCHANGE HBUF.BODY-U @
-    2DUP JSON-VALID? 0= IF 2DROP
+    2DUP DUP JSON-VALID-LIMIT? 0= IF 2DROP
         AAUTH-S-PROTOCOL S" Invalid device login response" _CDA-C @ _CDA-FAIL EXIT
     THEN
     2DUP _CDA-OBJ-U ! _CDA-OBJ-A ! 2DROP
     _CDA-OBJ-A @ _CDA-OBJ-U @ S" device_auth_id" _CDA-STRING-FIELD
     0= IF 2DROP AAUTH-S-PROTOCOL S" Missing device authorization ID"
         _CDA-C @ _CDA-FAIL EXIT THEN
-    DUP CDA-DEVICE-ID-CAPACITY > IF 2DROP AAUTH-S-CAPACITY
-        S" Device authorization ID is too long" _CDA-C @ _CDA-FAIL EXIT THEN
+    DUP _CDA-C @ CDA.DEVICE-ID-CELL _CDA-ROOM IF 2DROP AAUTH-S-CAPACITY
+        S" Insufficient memory for device login" _CDA-C @ _CDA-FAIL EXIT THEN
     DUP _CDA-C @ CDA.DEVICE-ID-U !
     _CDA-C @ CDA.DEVICE-ID SWAP CMOVE
     _CDA-OBJ-A @ _CDA-OBJ-U @ S" user_code" _CDA-STRING-FIELD
@@ -609,8 +689,9 @@ VARIABLE _CDA-REFRESH-C
 
 : _CDA-REFRESH-BODY  ( refresh-a refresh-u context -- status )
     _CDA-REFRESH-C ! _CDA-U ! _CDA-A !
-    JSON-BUILD-RESET _CDA-REFRESH-C @ CDA.REQUEST-BODY
-    CDA-REQUEST-BODY-CAPACITY JSON-SET-OUTPUT
+    _CDA-U @ CODEX-AUTH-CLIENT-ID NIP + 6 * 96 +
+    _CDA-REFRESH-C @ _CDA-BODY-ROOM ?DUP IF EXIT THEN
+    _CDA-REFRESH-C @ _CDA-BODY-OUTPUT
     JSON-{
     S" client_id" JSON-KEY: CODEX-AUTH-CLIENT-ID JSON-ESTR
     S" grant_type" S" refresh_token" JSON-KV-ESTR

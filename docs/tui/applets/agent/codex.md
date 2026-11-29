@@ -46,10 +46,19 @@ blocking the TUI, shows account and plan metadata, and supports cancellation
 and sign-out. The code is completed in any external browser; MegaPad does not
 need a browser or receive browser cookies.
 
-The auth owner handles PKCE exchange, bounded JWT claim extraction, expiry,
+The auth owner handles PKCE exchange, JWT claim extraction, expiry,
 refresh-token rotation, one-shot unauthorized recovery, cancellation, logout,
 and zeroization. Tokens remain memory-only until a generic sealed secret store
-and root-key lifecycle pass review.
+and root-key lifecycle pass review; they live in the OAuth token set, which
+keeps an access and an identity token of 8 KiB each and a refresh token of 4
+KiB.
+
+A login's or a refresh's work area sizes what its requests need to what they
+hold: the request's head in a buffer that starts at 1 KiB and doubles until
+the head fits, its body in a buffer as long as the body can be, lent to the
+request, the response in a body buffer the exchange grows, the device
+authorization ID in a copy of its own length, and a token's claims in a buffer
+as long as the token. Each is wiped when it goes.
 
 Device authorization polling reuses one authenticated HTTP/1.1 connection.
 The buffered client preserves the transport after a complete response unless
@@ -59,13 +68,20 @@ response without moving connection ownership out of the auth provider.
 
 ## Model Discovery
 
-After authentication, the source requests the bounded Codex catalog through a
+After authentication, the source requests the Codex catalog through a
 separate authenticated transport. The catalog implementation:
 
-- Accepts at most 16 visible models, 8 reasoning levels per model, and 4 service
-  tiers per model.
-- Parses a bounded 512 KiB response and copies only model IDs, labels,
-  descriptions, instructions, context limits, supported choices, and defaults.
+- Is bounded by memory alone: it takes every listed model, with every
+  reasoning level and service tier each one offers. The response arrives in a
+  body buffer the exchange grows to what it holds
+  ([`HBUF-INIT-GROWING`](../../../net/http-buffered.md)), and the request's
+  head in a buffer that starts at 1 KiB and doubles until the head fits.
+- Copies only model IDs, labels, descriptions, instructions, context limits,
+  supported choices, and defaults, unescaped, into one text arena as long as
+  the response, and frees the response once it is parsed. Each listed model
+  has a record of its own, with blocks of efforts and tiers sized to the
+  arrays the response gives; a refresh, a parse that fails, and the source's
+  disposal free them.
 - Filters non-list models and sorts listed models by provider priority.
 - Applies the selected model's instructions, reasoning summary, service tier,
   verbosity, and ordinary or Responses Lite request mode to shared Responses
@@ -129,14 +145,19 @@ provider-neutral transport error and the native TLS phase code for diagnosis.
 All normal profiles are native and offline:
 
 - `codex-auth` covers device authorization, exchange, claims, refresh,
-  cancellation, logout, zeroization, and stack balance.
-- `codex-catalog` covers request headers, bounded parse/filter/sort, all run
+  cancellation, logout, zeroization, and stack balance, with a device
+  authorization ID of 600 bytes and token responses of 40 KB, past the 512
+  bytes and 32 KiB the login once held.
+- `codex-catalog` covers request headers, parse/filter/sort, all run
   settings, ordinary and Lite projection, malformed recovery, and exact
   one-shot 401 retry. It also covers designations: each designated model's
   configuration, the selection's configuration left byte for byte as it was,
   and designations the catalog does not offer.
 - `codex-source` also checks that the Codex headers follow a session's own
   configuration.
+- `test_codex_catalog_bounds.py` runs natively: a catalog of 20 models, each
+  with 10 efforts and 6 tiers, longer texts and instructions, about 640 KB in
+  all, and a bearer token past the head buffer's first 1 KiB, taken whole.
 - `codex-source` covers complete source/provider/catalog ownership and cleanup,
   proves source construction has no trust side effect, and verifies both exact
   Codex scopes without parent/suffix expansion after composition.

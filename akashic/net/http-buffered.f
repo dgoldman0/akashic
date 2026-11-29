@@ -11,6 +11,13 @@
 \  bytes inflated each count against the buffer's capacity, and the body
 \  must be exactly one whole gzip member.  The caller still sends its own
 \  Accept-Encoding and admits the response's Content-Encoding.
+\
+\  An exchange made with HBUF-INIT-GROWING starts with no body buffer and
+\  grows one of its own to what an identity body holds, twice the size or
+\  the need and 4 KiB at least, moving the body into it and wiping the one
+\  it left, so only memory bounds the body.  HBUF-BODY-FREE wipes and
+\  frees it.  A gzip body inflates into the buffer the exchange already
+\  holds, since that buffer is the inflater's window.
 \ =====================================================================
 
 PROVIDED akashic-http-buffered
@@ -30,6 +37,8 @@ REQUIRE ../utils/inflate.f
 
 1 CONSTANT HBUF-F-PERSISTENT
 2 CONSTANT HBUF-F-GZIP
+4 CONSTANT HBUF-F-GROWS        \ the body buffer grows to an identity body
+8 CONSTANT _HBUF-F-OWNS        \ the body buffer is one the exchange grew into
 
 \ How the body came.
 0 CONSTANT HBUF-C-IDENTITY
@@ -118,9 +127,32 @@ VARIABLE _HBUFB-U
 : _HBUF-REFUSE  ( reason -- 1 )
     _HBUFB-X @ HBUF.BODY-STATUS ! 1 ;
 
+VARIABLE _HBUFG-X
+VARIABLE _HBUFG-NEED
+VARIABLE _HBUFG-NEW
+
+\ Whether the body buffer can hold NEED bytes: it can, or the exchange
+\ grows and takes one that can, with the body so far moved into it and
+\ the buffer it left wiped, and freed when the exchange's own.
+: _HBUF-ROOM  ( need exchange -- flag )
+    _HBUFG-X ! _HBUFG-NEED !
+    _HBUFG-NEED @ _HBUFG-X @ HBUF.BODY-CAP @ > 0= IF -1 EXIT THEN
+    _HBUFG-X @ HBUF.FLAGS @ HBUF-F-GROWS AND 0= IF 0 EXIT THEN
+    _HBUFG-X @ HBUF.BODY-CAP @ 2* _HBUFG-NEED @ MAX 4096 MAX _HBUFG-NEED !
+    _HBUFG-NEED @ ALLOCATE IF DROP 0 EXIT THEN _HBUFG-NEW !
+    _HBUFG-X @ HBUF.BODY-A @ ?DUP IF
+        DUP _HBUFG-NEW @ _HBUFG-X @ HBUF.BODY-U @ CMOVE
+        DUP _HBUFG-X @ HBUF.BODY-CAP @ 0 FILL
+        _HBUFG-X @ HBUF.FLAGS @ _HBUF-F-OWNS AND IF FREE ELSE DROP THEN
+    THEN
+    _HBUFG-NEW @ _HBUFG-X @ HBUF.BODY-A !
+    _HBUFG-NEED @ _HBUFG-X @ HBUF.BODY-CAP !
+    _HBUFG-X @ HBUF.FLAGS DUP @ _HBUF-F-OWNS OR SWAP !
+    -1 ;
+
 : _HBUF-COPY  ( -- status )
     _HBUFB-X @ HBUF.BODY-U @ _HBUFB-U @ +
-    _HBUFB-X @ HBUF.BODY-CAP @ > IF HBUF-B-CAPACITY _HBUF-REFUSE EXIT THEN
+    _HBUFB-X @ _HBUF-ROOM 0= IF HBUF-B-CAPACITY _HBUF-REFUSE EXIT THEN
     _HBUFB-A @ _HBUFB-X @ HBUF.BODY-A @
     _HBUFB-X @ HBUF.BODY-U @ + _HBUFB-U @ CMOVE
     _HBUFB-U @ _HBUFB-X @ HBUF.BODY-U +! 0 ;
@@ -160,9 +192,7 @@ VARIABLE _HBUFB-U
 
 VARIABLE _HBUFI-X
 
-: HBUF-INIT  ( body-a body-capacity exchange -- status )
-    DUP _HBUFI-X ! HTTP-BUFFERED-SIZE 0 FILL
-    OVER 0= OVER 0> 0= OR IF 2DROP HBUF-S-INVALID EXIT THEN
+: _HBUF-INIT  ( body-a body-capacity -- status )
     _HBUFI-X @ HBUF.BODY-CAP ! _HBUFI-X @ HBUF.BODY-A !
     _HBUFI-X @ HBUF.PARSER HSTR-INIT
     ['] _HBUF-HEADERS _HBUFI-X @ HBUF.PARSER HSTR-ON-HEADERS!
@@ -170,6 +200,27 @@ VARIABLE _HBUFI-X
     _HBUFI-X @ _HBUFI-X @ HBUF.PARSER HSTR-CONTEXT!
     HBUF-STATE-IDLE _HBUFI-X @ HBUF.STATE !
     HBUF-S-OK ;
+
+: HBUF-INIT  ( body-a body-capacity exchange -- status )
+    DUP _HBUFI-X ! HTTP-BUFFERED-SIZE 0 FILL
+    OVER 0= OVER 0> 0= OR IF 2DROP HBUF-S-INVALID EXIT THEN
+    _HBUF-INIT ;
+
+\ An exchange with no body buffer, which grows one of its own to what an
+\ identity body holds (HBUF-F-GROWS); HBUF-BODY-FREE gives it back.
+: HBUF-INIT-GROWING  ( exchange -- status )
+    DUP _HBUFI-X ! HTTP-BUFFERED-SIZE 0 FILL
+    HBUF-F-GROWS _HBUFI-X @ HBUF.FLAGS !
+    0 0 _HBUF-INIT ;
+
+\ Wipes and frees a body buffer the exchange grew into, which leaves it
+\ with none; a caller's buffer stays the caller's.
+: HBUF-BODY-FREE  ( exchange -- )
+    DUP HBUF.FLAGS @ _HBUF-F-OWNS AND 0= IF DROP EXIT THEN
+    DUP HBUF.BODY-A @ OVER HBUF.BODY-CAP @ 0 FILL
+    DUP HBUF.BODY-A @ FREE
+    0 OVER HBUF.BODY-A ! 0 OVER HBUF.BODY-CAP ! 0 OVER HBUF.BODY-U !
+    HBUF.FLAGS DUP @ _HBUF-F-OWNS INVERT AND SWAP ! ;
 
 : HBUF-PERSISTENT!  ( flag exchange -- )
     SWAP IF

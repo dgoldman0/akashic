@@ -1,5 +1,5 @@
 \ =====================================================================
-\  model-catalog.f - Bounded native Codex model discovery and selection
+\  model-catalog.f - Native Codex model discovery and selection
 \ =====================================================================
 \  Wire and field behavior is pinned to openai/codex commit
 \  5c19155cbd93bfa099016e7487259f61669823ff (2026-07-11).
@@ -7,6 +7,17 @@
 \  Selecting a model configures the provider's configuration for it.
 \  CDMC-DESIGNATE configures another configuration for the model a
 \  designation names, for one run, and leaves the selection alone.
+\
+\  Only memory bounds the catalog.  The models response arrives in a body
+\  buffer the exchange grows to what it holds (HBUF-INIT-GROWING), and
+\  the request's head in a buffer that doubles until the head fits.
+\  Parsing copies every string a listed model has, its instructions among
+\  them, unescaped into one text arena as long as the body, since
+\  unescaped text is never longer than its escapes; the body goes back to
+\  memory once it is parsed.  Each listed model has a record of its own,
+\  with blocks of efforts and tiers sized to the arrays the response
+\  gives, and the table of models doubles as they come.  A refresh, a
+\  parse that fails and the catalog's disposal free them.
 \ =====================================================================
 
 PROVIDED akashic-agent-codex-model-catalog
@@ -18,73 +29,29 @@ REQUIRE ../../../../../net/http-buffered.f
 REQUIRE ../../../../../utils/json.f
 REQUIRE ../../../../../utils/string.f
 
-16 CONSTANT CDMC-MAX-MODELS
-8  CONSTANT CDMC-MAX-EFFORTS
-4  CONSTANT CDMC-MAX-TIERS
-
-96  CONSTANT CDMC-SLUG-CAPACITY
-96  CONSTANT CDMC-LABEL-CAPACITY
-256 CONSTANT CDMC-DESC-CAPACITY
-32  CONSTANT CDMC-CHOICE-ID-CAPACITY
-64  CONSTANT CDMC-TIER-NAME-CAPACITY
-128 CONSTANT CDMC-CHOICE-DESC-CAPACITY
-16  CONSTANT CDMC-SUMMARY-CAPACITY
-16  CONSTANT CDMC-VERB-CAPACITY
-16384 CONSTANT CDMC-WIRE-CAPACITY
-524288 CONSTANT CDMC-BODY-CAPACITY
-
 0 CONSTANT CDMC-SUB-IDLE
 1 CONSTANT CDMC-SUB-HTTP
 2 CONSTANT CDMC-SUB-WAIT-AUTH
 
-CDMC-MAX-MODELS CDMC-MAX-EFFORTS * CONSTANT _CDMC-EFFORT-MAX
-CDMC-MAX-MODELS CDMC-MAX-TIERS * CONSTANT _CDMC-TIER-MAX
+1024 CONSTANT CDMC-WIRE-FIRST     \ the head buffer's first size; it doubles
 
+\ The table of models is the settings' ARSET.MODELS-A, as many as
+\ ARSET.MODELS-N, with room for CDMC.MODEL-CAP.
 0 CONSTANT _CDMC-SETTINGS
 _CDMC-SETTINGS AGENT-RUN-SETTINGS-SIZE + CONSTANT _CDMC-AUTH
 _CDMC-AUTH 8 + CONSTANT _CDMC-PORT
 _CDMC-PORT 8 + CONSTANT _CDMC-CONFIG
 _CDMC-CONFIG 8 + CONSTANT _CDMC-SUBSTATE
 _CDMC-SUBSTATE 8 + CONSTANT _CDMC-AUTH-RETRIED
-_CDMC-AUTH-RETRIED 8 + CONSTANT _CDMC-REQUEST
+_CDMC-AUTH-RETRIED 8 + CONSTANT _CDMC-WIRE     \ the head's buffer, and its room
+_CDMC-WIRE 8 + CONSTANT _CDMC-WIRE-CAP
+_CDMC-WIRE-CAP 8 + CONSTANT _CDMC-TEXT         \ the text arena, its room, its bytes
+_CDMC-TEXT 8 + CONSTANT _CDMC-TEXT-CAP
+_CDMC-TEXT-CAP 8 + CONSTANT _CDMC-TEXT-U
+_CDMC-TEXT-U 8 + CONSTANT _CDMC-MODEL-CAP
+_CDMC-MODEL-CAP 8 + CONSTANT _CDMC-REQUEST
 _CDMC-REQUEST HTTP-REQUEST-SIZE + CONSTANT _CDMC-EXCHANGE
-_CDMC-EXCHANGE HTTP-BUFFERED-SIZE + CONSTANT _CDMC-WIRE
-_CDMC-WIRE CDMC-WIRE-CAPACITY + CONSTANT _CDMC-BODY
-_CDMC-BODY CDMC-BODY-CAPACITY + CONSTANT _CDMC-MODELS
-_CDMC-MODELS CDMC-MAX-MODELS AGENT-RUN-MODEL-SIZE * +
-CONSTANT _CDMC-MODEL-PTRS
-_CDMC-MODEL-PTRS CDMC-MAX-MODELS 8 * + CONSTANT _CDMC-EFFORTS
-_CDMC-EFFORTS _CDMC-EFFORT-MAX AGENT-RUN-CHOICE-SIZE * +
-CONSTANT _CDMC-EFFORT-PTRS
-_CDMC-EFFORT-PTRS _CDMC-EFFORT-MAX 8 * + CONSTANT _CDMC-TIERS
-_CDMC-TIERS _CDMC-TIER-MAX AGENT-RUN-CHOICE-SIZE * +
-CONSTANT _CDMC-TIER-PTRS
-_CDMC-TIER-PTRS _CDMC-TIER-MAX 8 * + CONSTANT _CDMC-SLUGS
-_CDMC-SLUGS CDMC-MAX-MODELS CDMC-SLUG-CAPACITY * +
-CONSTANT _CDMC-LABELS
-_CDMC-LABELS CDMC-MAX-MODELS CDMC-LABEL-CAPACITY * +
-CONSTANT _CDMC-DESCS
-_CDMC-DESCS CDMC-MAX-MODELS CDMC-DESC-CAPACITY * +
-CONSTANT _CDMC-EFFORT-IDS
-_CDMC-EFFORT-IDS _CDMC-EFFORT-MAX CDMC-CHOICE-ID-CAPACITY * +
-CONSTANT _CDMC-EFFORT-DESCS
-_CDMC-EFFORT-DESCS _CDMC-EFFORT-MAX CDMC-CHOICE-DESC-CAPACITY * +
-CONSTANT _CDMC-TIER-IDS
-_CDMC-TIER-IDS _CDMC-TIER-MAX CDMC-CHOICE-ID-CAPACITY * +
-CONSTANT _CDMC-TIER-NAMES
-_CDMC-TIER-NAMES _CDMC-TIER-MAX CDMC-TIER-NAME-CAPACITY * +
-CONSTANT _CDMC-TIER-DESCS
-_CDMC-TIER-DESCS _CDMC-TIER-MAX CDMC-CHOICE-DESC-CAPACITY * +
-CONSTANT _CDMC-SUMMARIES
-_CDMC-SUMMARIES CDMC-MAX-MODELS CDMC-SUMMARY-CAPACITY * +
-CONSTANT _CDMC-SUMMARY-US
-_CDMC-SUMMARY-US CDMC-MAX-MODELS 8 * + CONSTANT _CDMC-VERBS
-_CDMC-VERBS CDMC-MAX-MODELS CDMC-VERB-CAPACITY * +
-CONSTANT _CDMC-VERB-US
-_CDMC-VERB-US CDMC-MAX-MODELS 8 * + CONSTANT _CDMC-SUMMARY-SUPPORT
-_CDMC-SUMMARY-SUPPORT CDMC-MAX-MODELS 8 * + CONSTANT _CDMC-INSTR-AS
-_CDMC-INSTR-AS CDMC-MAX-MODELS 8 * + CONSTANT _CDMC-INSTR-US
-_CDMC-INSTR-US CDMC-MAX-MODELS 8 * + CONSTANT CODEX-MODEL-CATALOG-SIZE
+_CDMC-EXCHANGE HTTP-BUFFERED-SIZE + CONSTANT CODEX-MODEL-CATALOG-SIZE
 
 : CDMC.SETTINGS  ( catalog -- settings ) _CDMC-SETTINGS + ;
 : CDMC.AUTH      ( catalog -- a ) _CDMC-AUTH + ;
@@ -92,108 +59,138 @@ _CDMC-INSTR-US CDMC-MAX-MODELS 8 * + CONSTANT CODEX-MODEL-CATALOG-SIZE
 : CDMC.CONFIG    ( catalog -- a ) _CDMC-CONFIG + ;
 : CDMC.SUBSTATE  ( catalog -- a ) _CDMC-SUBSTATE + ;
 : CDMC.AUTH-RETRIED ( catalog -- a ) _CDMC-AUTH-RETRIED + ;
+: CDMC.WIRE      ( catalog -- a ) _CDMC-WIRE + ;
+: CDMC.WIRE-CAP  ( catalog -- a ) _CDMC-WIRE-CAP + ;
+: CDMC.TEXT      ( catalog -- a ) _CDMC-TEXT + ;
+: CDMC.TEXT-CAP  ( catalog -- a ) _CDMC-TEXT-CAP + ;
+: CDMC.TEXT-U    ( catalog -- a ) _CDMC-TEXT-U + ;
+: CDMC.MODEL-CAP ( catalog -- a ) _CDMC-MODEL-CAP + ;
 : CDMC.REQUEST   ( catalog -- request ) _CDMC-REQUEST + ;
 : CDMC.EXCHANGE  ( catalog -- exchange ) _CDMC-EXCHANGE + ;
-: CDMC.WIRE      ( catalog -- buffer ) _CDMC-WIRE + ;
-: CDMC.BODY      ( catalog -- buffer ) _CDMC-BODY + ;
-: CDMC.MODELS    ( catalog -- a ) _CDMC-MODELS + ;
-: CDMC.MODEL-PTRS ( catalog -- a ) _CDMC-MODEL-PTRS + ;
-: CDMC.EFFORTS   ( catalog -- a ) _CDMC-EFFORTS + ;
-: CDMC.EFFORT-PTRS ( catalog -- a ) _CDMC-EFFORT-PTRS + ;
-: CDMC.TIERS     ( catalog -- a ) _CDMC-TIERS + ;
-: CDMC.TIER-PTRS ( catalog -- a ) _CDMC-TIER-PTRS + ;
-: CDMC.SLUGS     ( catalog -- a ) _CDMC-SLUGS + ;
-: CDMC.LABELS    ( catalog -- a ) _CDMC-LABELS + ;
-: CDMC.DESCS     ( catalog -- a ) _CDMC-DESCS + ;
-: CDMC.EFFORT-IDS ( catalog -- a ) _CDMC-EFFORT-IDS + ;
-: CDMC.EFFORT-DESCS ( catalog -- a ) _CDMC-EFFORT-DESCS + ;
-: CDMC.TIER-IDS  ( catalog -- a ) _CDMC-TIER-IDS + ;
-: CDMC.TIER-NAMES ( catalog -- a ) _CDMC-TIER-NAMES + ;
-: CDMC.TIER-DESCS ( catalog -- a ) _CDMC-TIER-DESCS + ;
-: CDMC.SUMMARIES ( catalog -- a ) _CDMC-SUMMARIES + ;
-: CDMC.SUMMARY-US ( catalog -- a ) _CDMC-SUMMARY-US + ;
-: CDMC.VERBS     ( catalog -- a ) _CDMC-VERBS + ;
-: CDMC.VERB-US   ( catalog -- a ) _CDMC-VERB-US + ;
-: CDMC.SUMMARY-SUPPORT ( catalog -- a ) _CDMC-SUMMARY-SUPPORT + ;
-: CDMC.INSTR-AS  ( catalog -- a ) _CDMC-INSTR-AS + ;
-: CDMC.INSTR-US  ( catalog -- a ) _CDMC-INSTR-US + ;
 
-: _CDMC-MODEL  ( slot catalog -- model )
-    CDMC.MODELS SWAP AGENT-RUN-MODEL-SIZE * + ;
+\ A listed model's record: its run-settings model first, so that the
+\ model's address is the record's, then what selecting it writes into a
+\ configuration besides its id.  Its efforts and its tiers are each a
+\ block of their pointers, which ARMODEL.EFFORTS-A and ARMODEL.TIERS-A
+\ name, then the choices; a model with none has no block.
+AGENT-RUN-MODEL-SIZE CONSTANT _CDMR-SUMMARY-A
+_CDMR-SUMMARY-A 8 + CONSTANT _CDMR-SUMMARY-U
+_CDMR-SUMMARY-U 8 + CONSTANT _CDMR-SUMMARY?     \ whether it takes a summary
+_CDMR-SUMMARY? 8 + CONSTANT _CDMR-VERB-A
+_CDMR-VERB-A 8 + CONSTANT _CDMR-VERB-U
+_CDMR-VERB-U 8 + CONSTANT _CDMR-INSTR-A
+_CDMR-INSTR-A 8 + CONSTANT _CDMR-INSTR-U
+_CDMR-INSTR-U 8 + CONSTANT CDMC-MODEL-RECORD-SIZE
+
+: _CDMR.SUMMARY-A  ( model -- a ) _CDMR-SUMMARY-A + ;
+: _CDMR.SUMMARY-U  ( model -- a ) _CDMR-SUMMARY-U + ;
+: _CDMR.SUMMARY?   ( model -- a ) _CDMR-SUMMARY? + ;
+: _CDMR.VERB-A     ( model -- a ) _CDMR-VERB-A + ;
+: _CDMR.VERB-U     ( model -- a ) _CDMR-VERB-U + ;
+: _CDMR.INSTR-A    ( model -- a ) _CDMR-INSTR-A + ;
+: _CDMR.INSTR-U    ( model -- a ) _CDMR-INSTR-U + ;
+
+: _CDMR-SUMMARY$  ( model -- a u ) DUP _CDMR.SUMMARY-A @ SWAP _CDMR.SUMMARY-U @ ;
+: _CDMR-VERB$     ( model -- a u ) DUP _CDMR.VERB-A @ SWAP _CDMR.VERB-U @ ;
+: _CDMR-INSTR$    ( model -- a u ) DUP _CDMR.INSTR-A @ SWAP _CDMR.INSTR-U @ ;
 
 : _CDMC-MODEL-PTR  ( index catalog -- a )
-    CDMC.MODEL-PTRS SWAP 8 * + ;
+    CDMC.SETTINGS ARSET.MODELS-A @ SWAP 8 * + ;
 
-: _CDMC-SLUG  ( slot catalog -- a )
-    CDMC.SLUGS SWAP CDMC-SLUG-CAPACITY * + ;
+\ The choice at INDEX of a block of N, after the block's N pointers.
+: _CDMC-CHOICE  ( index n block -- choice )
+    SWAP 8 * + SWAP AGENT-RUN-CHOICE-SIZE * + ;
 
-: _CDMC-LABEL  ( slot catalog -- a )
-    CDMC.LABELS SWAP CDMC-LABEL-CAPACITY * + ;
+\ A block for N choices, zeroed, its pointers set to them.
+: _CDMC-CHOICES-NEW  ( n -- block ior )
+    DUP DUP 8 * SWAP AGENT-RUN-CHOICE-SIZE * + DUP >R ALLOCATE
+    DUP IF R> DROP ROT DROP EXIT THEN
+    DROP DUP R> 0 FILL SWAP                       ( block n )
+    DUP 0 ?DO
+        I OVER 3 PICK _CDMC-CHOICE  2 PICK I 8 * + !
+    LOOP
+    DROP 0 ;
 
-: _CDMC-DESC  ( slot catalog -- a )
-    CDMC.DESCS SWAP CDMC-DESC-CAPACITY * + ;
+\ Gives back what a refresh found: each listed model's record with its
+\ blocks, the table, and the text arena, wiped.  No model is selected.
+: _CDMC-MODELS-FREE  ( catalog -- )
+    >R
+    R@ CDMC.SETTINGS ARSET.MODELS-A @ ?DUP IF
+        R@ CDMC.SETTINGS ARSET.MODELS-N @ 0 ?DO
+            DUP I 8 * + @
+            DUP ARMODEL.EFFORTS-A @ ?DUP IF FREE THEN
+            DUP ARMODEL.TIERS-A @ ?DUP IF FREE THEN
+            FREE
+        LOOP
+        FREE
+    THEN
+    0 R@ CDMC.SETTINGS ARSET.MODELS-A !
+    0 R@ CDMC.SETTINGS ARSET.MODELS-N !
+    0 R@ CDMC.MODEL-CAP !
+    -1 R@ CDMC.SETTINGS ARSET.SELECTED !
+    R@ CDMC.TEXT @ ?DUP IF DUP R@ CDMC.TEXT-CAP @ 0 FILL FREE THEN
+    0 R@ CDMC.TEXT ! 0 R@ CDMC.TEXT-CAP ! 0 R> CDMC.TEXT-U ! ;
 
-: _CDMC-SUMMARY  ( slot catalog -- a )
-    CDMC.SUMMARIES SWAP CDMC-SUMMARY-CAPACITY * + ;
+VARIABLE _CDMT-C
+VARIABLE _CDMT-NEW
+VARIABLE _CDMT-CAP
 
-: _CDMC-VERB  ( slot catalog -- a )
-    CDMC.VERBS SWAP CDMC-VERB-CAPACITY * + ;
+\ A new model record, zeroed, at the table's end, which doubles, 8 models
+\ at least, when it is full.
+: _CDMC-MODEL-NEW  ( catalog -- model status )
+    _CDMT-C !
+    _CDMT-C @ CDMC.SETTINGS ARSET.MODELS-N @ _CDMT-C @ CDMC.MODEL-CAP @ >= IF
+        _CDMT-C @ CDMC.MODEL-CAP @ 2* 8 MAX _CDMT-CAP !
+        _CDMT-CAP @ 8 * ALLOCATE IF DROP 0 ARSET-S-CAPACITY EXIT THEN _CDMT-NEW !
+        _CDMT-C @ CDMC.SETTINGS ARSET.MODELS-A @ ?DUP IF
+            DUP _CDMT-NEW @ _CDMT-C @ CDMC.SETTINGS ARSET.MODELS-N @ 8 * CMOVE
+            FREE
+        THEN
+        _CDMT-NEW @ _CDMT-C @ CDMC.SETTINGS ARSET.MODELS-A !
+        _CDMT-CAP @ _CDMT-C @ CDMC.MODEL-CAP !
+    THEN
+    CDMC-MODEL-RECORD-SIZE ALLOCATE IF DROP 0 ARSET-S-CAPACITY EXIT THEN
+    DUP CDMC-MODEL-RECORD-SIZE 0 FILL
+    DUP _CDMT-C @ CDMC.SETTINGS ARSET.MODELS-N @ _CDMT-C @ _CDMC-MODEL-PTR !
+    1 _CDMT-C @ CDMC.SETTINGS ARSET.MODELS-N +!
+    ARSET-S-OK ;
 
-: _CDMC-SUMMARY-U  ( slot catalog -- a )
-    CDMC.SUMMARY-US SWAP 8 * + ;
+VARIABLE _CDTX-C
+VARIABLE _CDTX-A
 
-: _CDMC-VERB-U  ( slot catalog -- a )
-    CDMC.VERB-US SWAP 8 * + ;
+\ Copies the JSON string at VALUE, unescaped, to the end of the catalog's
+\ text arena: its text there.  The arena is as long as the body and holds
+\ each string of it once at most, never longer than its escapes, so it
+\ always has room; escapes that are not JSON are PROTOCOL.
+: _CDMC-TEXT,  ( value-a value-u catalog -- a u status )
+    _CDTX-C ! JSON-GET-STRING
+    _CDTX-C @ CDMC.TEXT @ _CDTX-C @ CDMC.TEXT-U @ + DUP _CDTX-A !
+    _CDTX-C @ CDMC.TEXT-CAP @ _CDTX-C @ CDMC.TEXT-U @ -
+    JSON-CLEAR-ERR JSON-UNESCAPE
+    JSON-OK? 0= IF DROP 0 0 ARSET-S-PROTOCOL EXIT THEN
+    DUP _CDTX-C @ CDMC.TEXT-U +!
+    _CDTX-A @ SWAP ARSET-S-OK ;
 
-: _CDMC-SUMMARY?  ( slot catalog -- a )
-    CDMC.SUMMARY-SUPPORT SWAP 8 * + ;
+VARIABLE _CDAY-A
+VARIABLE _CDAY-U
+VARIABLE _CDAY-N
 
-: _CDMC-INSTR-A  ( slot catalog -- a )
-    CDMC.INSTR-AS SWAP 8 * + ;
+\ How many values the JSON array at ARRAY holds.
+: _CDMC-ARRAY-N  ( array-a array-u -- n status )
+    JSON-ENTER _CDAY-U ! _CDAY-A ! 0 _CDAY-N !
+    BEGIN
+        _CDAY-A @ _CDAY-U @ JSON-SKIP-WS _CDAY-U ! _CDAY-A !
+        _CDAY-U @ 0= IF 0 ARSET-S-PROTOCOL EXIT THEN
+        _CDAY-A @ C@ 93 <>
+    WHILE
+        1 _CDAY-N +!
+        _CDAY-A @ _CDAY-U @ JSON-NEXT DROP _CDAY-U ! _CDAY-A !
+    REPEAT
+    _CDAY-N @ ARSET-S-OK ;
 
-: _CDMC-INSTR-U  ( slot catalog -- a )
-    CDMC.INSTR-US SWAP 8 * + ;
-
-: _CDMC-EINDEX  ( effort slot -- flat )
-    CDMC-MAX-EFFORTS * + ;
-
-: _CDMC-TINDEX  ( tier slot -- flat )
-    CDMC-MAX-TIERS * + ;
-
-: _CDMC-EFFORT  ( effort slot catalog -- choice )
-    >R _CDMC-EINDEX AGENT-RUN-CHOICE-SIZE * R> CDMC.EFFORTS + ;
-
-: _CDMC-EFFORT-PTR-A  ( slot catalog -- a )
-    CDMC.EFFORT-PTRS SWAP CDMC-MAX-EFFORTS 8 * * + ;
-
-: _CDMC-EFFORT-ID  ( effort slot catalog -- a )
-    >R _CDMC-EINDEX CDMC-CHOICE-ID-CAPACITY *
-    R> CDMC.EFFORT-IDS + ;
-
-: _CDMC-EFFORT-DESC  ( effort slot catalog -- a )
-    >R _CDMC-EINDEX CDMC-CHOICE-DESC-CAPACITY *
-    R> CDMC.EFFORT-DESCS + ;
-
-: _CDMC-TIER  ( tier slot catalog -- choice )
-    >R _CDMC-TINDEX AGENT-RUN-CHOICE-SIZE * R> CDMC.TIERS + ;
-
-: _CDMC-TIER-PTR-A  ( slot catalog -- a )
-    CDMC.TIER-PTRS SWAP CDMC-MAX-TIERS 8 * * + ;
-
-: _CDMC-TIER-ID  ( tier slot catalog -- a )
-    >R _CDMC-TINDEX CDMC-CHOICE-ID-CAPACITY * R> CDMC.TIER-IDS + ;
-
-: _CDMC-TIER-NAME  ( tier slot catalog -- a )
-    >R _CDMC-TINDEX CDMC-TIER-NAME-CAPACITY * R> CDMC.TIER-NAMES + ;
-
-: _CDMC-TIER-DESC  ( tier slot catalog -- a )
-    >R _CDMC-TINDEX CDMC-CHOICE-DESC-CAPACITY * R> CDMC.TIER-DESCS + ;
-
-CREATE _CDMC-SCRATCH 256 ALLOT
-CREATE _CDMC-DEFAULT-EFFORT CDMC-CHOICE-ID-CAPACITY ALLOT
-CREATE _CDMC-DEFAULT-TIER CDMC-CHOICE-ID-CAPACITY ALLOT
-VARIABLE _CDMC-DEFAULT-EFFORT-U
-VARIABLE _CDMC-DEFAULT-TIER-U
+\ The default effort's or tier's id, as the model names it.
+VARIABLE _CDMC-DEFAULT-A
+VARIABLE _CDMC-DEFAULT-U
 
 \ A model is scanned once into this borrowed-value index.  Each entry stores
 \ the value cursor (address plus remaining document length), not a copied JSON
@@ -295,55 +292,20 @@ VARIABLE _CDMI-KEY-U
         THEN
     AGAIN ;
 
-VARIABLE _CDV-A
-VARIABLE _CDV-U
-VARIABLE _CDV-D
-VARIABLE _CDV-CAP
+VARIABLE _CDPARSE-C
 VARIABLE _CDV-REQ
 
-: _CDMC-VALUE-COPY  ( value-a value-u dest cap required? -- len found? status )
-    _CDV-REQ ! _CDV-CAP ! _CDV-D ! _CDV-U ! _CDV-A !
-    _CDV-A @ _CDV-U @ 2DUP JSON-NULL? IF
-        2DROP _CDV-REQ @ IF 0 0 ARSET-S-PROTOCOL ELSE 0 0 ARSET-S-OK THEN
-        EXIT
+\ The text of the JSON value at VALUE, in the catalog's arena, and whether
+\ it was there: null is none, which fails when REQUIRED?, and a value that
+\ is no string fails.
+: _CDMC-VALUE-TEXT  ( value-a value-u required? -- a u found? status )
+    _CDV-REQ !
+    2DUP JSON-NULL? IF
+        2DROP 0 0 0 _CDV-REQ @ IF ARSET-S-PROTOCOL ELSE ARSET-S-OK THEN EXIT
     THEN
-    2DUP JSON-STRING? 0= IF 2DROP 0 0 ARSET-S-PROTOCOL EXIT THEN
-    JSON-GET-STRING _CDV-U ! _CDV-A !
-    _CDV-D @ _CDV-CAP @ 0 FILL JSON-CLEAR-ERR
-    _CDV-A @ _CDV-U @ _CDV-D @ _CDV-CAP @ JSON-UNESCAPE
-    JSON-OK? 0= IF DROP 0 0 ARSET-S-CAPACITY EXIT THEN
+    2DUP JSON-STRING? 0= IF 2DROP 0 0 0 ARSET-S-PROTOCOL EXIT THEN
+    _CDPARSE-C @ _CDMC-TEXT, ?DUP IF >R 2DROP 0 0 0 R> EXIT THEN
     -1 ARSET-S-OK ;
-
-VARIABLE _CDIX-FIELD
-VARIABLE _CDIX-D
-VARIABLE _CDIX-CAP
-VARIABLE _CDIX-REQ
-
-: _CDMC-INDEX-COPY  ( field dest cap required? -- len found? status )
-    _CDIX-REQ ! _CDIX-CAP ! _CDIX-D ! _CDIX-FIELD !
-    _CDIX-FIELD @ _CDMI-FIELD? 0= IF
-        2DROP
-        _CDIX-REQ @ IF 0 0 ARSET-S-PROTOCOL ELSE 0 0 ARSET-S-OK THEN
-        EXIT
-    THEN
-    _CDIX-D @ _CDIX-CAP @ _CDIX-REQ @ _CDMC-VALUE-COPY ;
-
-VARIABLE _CDK-OA
-VARIABLE _CDK-OU
-VARIABLE _CDK-KA
-VARIABLE _CDK-KU
-VARIABLE _CDK-D
-VARIABLE _CDK-CAP
-VARIABLE _CDK-REQ
-
-: _CDMC-KEY-COPY  ( oa ou ka ku dest cap required? -- len found? status )
-    _CDK-REQ ! _CDK-CAP ! _CDK-D ! _CDK-KU ! _CDK-KA !
-    _CDK-OU ! _CDK-OA !
-    _CDK-OA @ _CDK-OU @ _CDK-KA @ _CDK-KU @ JSON-KEY? 0= IF
-        2DROP _CDK-REQ @ IF 0 0 ARSET-S-PROTOCOL ELSE 0 0 ARSET-S-OK THEN
-        EXIT
-    THEN
-    _CDK-D @ _CDK-CAP @ _CDK-REQ @ _CDMC-VALUE-COPY ;
 
 VARIABLE _CDF-STATUS
 VARIABLE _CDF-C
@@ -353,6 +315,7 @@ VARIABLE _CDF-U
 : _CDMC-FAIL  ( status message-a message-u catalog -- status )
     _CDF-C ! _CDF-U ! _CDF-A ! _CDF-STATUS !
     _CDF-C @ CDMC.REQUEST HREQ-CLEAR
+    _CDF-C @ CDMC.EXCHANGE HBUF-BODY-FREE
     _CDF-A @ _CDF-C @ CDMC.SETTINGS ARSET.ERROR-A !
     _CDF-U @ _CDF-C @ CDMC.SETTINGS ARSET.ERROR-U !
     ARSET-STATE-ERROR _CDF-C @ CDMC.SETTINGS ARSET.STATE !
@@ -360,49 +323,41 @@ VARIABLE _CDF-U
     1 _CDF-C @ CDMC.SETTINGS ARSET.REVISION +!
     _CDF-STATUS @ ;
 
-VARIABLE _CDPM-C
-VARIABLE _CDPM-SLOT
 VARIABLE _CDPM-M
 VARIABLE _CDPM-ITEM-OA
 VARIABLE _CDPM-ITEM-OU
-VARIABLE _CDPM-U
 VARIABLE _CDPM-STATUS
-VARIABLE _CDPM-FOUND
 VARIABLE _CDPM-N
 VARIABLE _CDPM-I
 VARIABLE _CDPM-CHOICE
 VARIABLE _CDPA-A
 VARIABLE _CDPA-U
 
-VARIABLE _CDMS-KA
-VARIABLE _CDMS-KU
-VARIABLE _CDMS-D
-VARIABLE _CDMS-CAP
 VARIABLE _CDMS-REQ
 
-: _CDMC-MODEL-STRING?  ( key-a key-u dest cap required? -- len found? status )
-    _CDMS-REQ ! _CDMS-CAP ! _CDMS-D ! _CDMS-KU ! _CDMS-KA !
-    _CDMS-KA @ _CDMS-KU @ _CDMI-KEY-ID DUP 0< IF
-        DROP 0 0 ARSET-S-PROTOCOL EXIT
+\ The text of the model's field KEY, whether the model has it, and a
+\ status: a model without it fails when REQUIRED?.
+: _CDMC-MODEL-STRING?  ( key-a key-u required? -- a u found? status )
+    _CDMS-REQ ! _CDMI-KEY-ID DUP 0< IF DROP 0 0 0 ARSET-S-PROTOCOL EXIT THEN
+    _CDMI-FIELD? 0= IF
+        2DROP 0 0 0 _CDMS-REQ @ IF ARSET-S-PROTOCOL ELSE ARSET-S-OK THEN EXIT
     THEN
-    _CDMS-D @ _CDMS-CAP @ _CDMS-REQ @ _CDMC-INDEX-COPY ;
+    _CDMS-REQ @ _CDMC-VALUE-TEXT ;
 
-: _CDMC-MODEL-STRING  ( key-a key-u dest cap required? -- len status )
+: _CDMC-MODEL-STRING  ( key-a key-u required? -- a u status )
     _CDMC-MODEL-STRING? >R DROP R> ;
 
-: _CDMC-ITEM-STRING  ( key-a key-u dest cap required? -- len status )
-    _CDMS-REQ ! _CDMS-CAP ! _CDMS-D ! _CDMS-KU ! _CDMS-KA !
-    _CDPM-ITEM-OA @ _CDPM-ITEM-OU @
-    _CDMS-KA @ _CDMS-KU @ _CDMS-D @ _CDMS-CAP @ _CDMS-REQ @
-    _CDMC-KEY-COPY >R DROP R> ;
+\ The text of the current item's field KEY, as _CDMC-MODEL-STRING says.
+: _CDMC-ITEM-STRING  ( key-a key-u required? -- a u status )
+    _CDMS-REQ ! >R >R _CDPM-ITEM-OA @ _CDPM-ITEM-OU @ R> R> JSON-KEY? 0= IF
+        2DROP 0 0 _CDMS-REQ @ IF ARSET-S-PROTOCOL ELSE ARSET-S-OK THEN EXIT
+    THEN
+    _CDMS-REQ @ _CDMC-VALUE-TEXT >R DROP R> ;
 
-VARIABLE _CDMB-KA
-VARIABLE _CDMB-KU
 VARIABLE _CDMB-DEFAULT
 
 : _CDMC-MODEL-BOOL  ( key-a key-u default -- value status )
-    _CDMB-DEFAULT ! _CDMB-KU ! _CDMB-KA !
-    _CDMB-KA @ _CDMB-KU @ _CDMI-KEY-ID DUP 0< IF
+    _CDMB-DEFAULT ! _CDMI-KEY-ID DUP 0< IF
         DROP 0 ARSET-S-PROTOCOL EXIT
     THEN
     _CDMI-FIELD?
@@ -411,13 +366,10 @@ VARIABLE _CDMB-DEFAULT
     2DUP JSON-BOOL? 0= IF 2DROP 0 ARSET-S-PROTOCOL EXIT THEN
     JSON-GET-BOOL ARSET-S-OK ;
 
-VARIABLE _CDMN-KA
-VARIABLE _CDMN-KU
 VARIABLE _CDMN-DEFAULT
 
 : _CDMC-MODEL-NUMBER  ( key-a key-u default -- value status )
-    _CDMN-DEFAULT ! _CDMN-KU ! _CDMN-KA !
-    _CDMN-KA @ _CDMN-KU @ _CDMI-KEY-ID DUP 0< IF
+    _CDMN-DEFAULT ! _CDMI-KEY-ID DUP 0< IF
         DROP 0 ARSET-S-PROTOCOL EXIT
     THEN
     _CDMI-FIELD?
@@ -426,164 +378,101 @@ VARIABLE _CDMN-DEFAULT
     2DUP JSON-NUMBER? 0= IF 2DROP 0 ARSET-S-PROTOCOL EXIT THEN
     JSON-GET-NUMBER ARSET-S-OK ;
 
+\ The model's choices from the array FIELD holds, in a block of as many
+\ as it has (_CDMC-CHOICES-NEW), its pointers stored at TABLE-CELL and its
+\ count at COUNT-CELL: N, or 0 with no block when the model has none.
+: _CDMC-CHOICES  ( field table-cell count-cell -- status )
+    0 OVER ! >R 0 OVER ! >R
+    _CDMI-FIELD? 0= IF 2DROP R> R> 2DROP ARSET-S-OK EXIT THEN
+    2DUP JSON-ARRAY? 0= IF 2DROP R> R> 2DROP ARSET-S-PROTOCOL EXIT THEN
+    2DUP _CDMC-ARRAY-N ?DUP IF >R 2DROP DROP R> R> R> 2DROP EXIT THEN
+    DUP 0= IF DROP 2DROP R> R> 2DROP ARSET-S-OK EXIT THEN
+    DUP _CDPM-N ! _CDMC-CHOICES-NEW IF DROP 2DROP R> R> 2DROP ARSET-S-CAPACITY EXIT THEN
+    R> ! _CDPM-N @ R> !
+    JSON-ENTER _CDPA-U ! _CDPA-A ! 0 _CDPM-I !
+    ARSET-S-OK ;
+
+\ The next item of the array being read: its object, and the choice the
+\ pointer at POINTER-CELL names, which the item fills.
+: _CDMC-NEXT-ITEM  ( pointer-cell -- status )
+    _CDPA-A @ _CDPA-U @ JSON-SKIP-WS _CDPA-U ! _CDPA-A !
+    _CDPA-A @ _CDPA-U @ JSON-VALUE-SPAN
+    2DUP JSON-OBJECT? 0= IF 2DROP DROP ARSET-S-PROTOCOL EXIT THEN
+    JSON-ENTER _CDPM-ITEM-OU ! _CDPM-ITEM-OA !
+    @ _CDPM-CHOICE ! ARSET-S-OK ;
+
+: _CDMC-ITEM-DONE  ( -- )
+    _CDPA-A @ _CDPA-U @ JSON-NEXT DROP _CDPA-U ! _CDPA-A !
+    1 _CDPM-I +! ;
+
+\ Flags the choice the model names as its default.
+: _CDMC-DEFAULT?!  ( -- )
+    _CDPM-CHOICE @ ARCH-ID _CDMC-DEFAULT-A @ _CDMC-DEFAULT-U @ STR-STR= IF
+        ARCH-F-DEFAULT _CDPM-CHOICE @ ARCH.FLAGS !
+    THEN ;
+
 : _CDMC-PARSE-EFFORTS  ( -- status )
-    0 _CDMC-DEFAULT-EFFORT-U !
-    S" default_reasoning_level" _CDMC-DEFAULT-EFFORT
-    CDMC-CHOICE-ID-CAPACITY 0 _CDMC-MODEL-STRING
-    DUP IF NIP EXIT THEN DROP _CDMC-DEFAULT-EFFORT-U !
-    _CDMI-EFFORTS _CDMI-FIELD?
-    0= IF 2DROP 0 _CDPM-M @ ARMODEL.EFFORTS-N ! ARSET-S-OK EXIT THEN
-    2DUP JSON-ARRAY? 0= IF 2DROP ARSET-S-PROTOCOL EXIT THEN
-    JSON-ENTER _CDPA-U ! _CDPA-A !
-    0 _CDPM-N !
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT-PTR-A
-    _CDPM-M @ ARMODEL.EFFORTS-A !
-    BEGIN
-        _CDPA-A @ _CDPA-U @ JSON-SKIP-WS _CDPA-U ! _CDPA-A !
-        _CDPA-U @ 0= IF ARSET-S-PROTOCOL EXIT THEN
-        _CDPA-A @ C@ 93 <>
-    WHILE
-        _CDPM-N @ CDMC-MAX-EFFORTS >= IF ARSET-S-CAPACITY EXIT THEN
-        _CDPA-A @ _CDPA-U @ JSON-VALUE-SPAN
-        2DUP JSON-OBJECT? 0= IF
-            2DROP ARSET-S-PROTOCOL EXIT
-        THEN
-        JSON-ENTER _CDPM-ITEM-OU ! _CDPM-ITEM-OA !
-        _CDPM-N @ DUP _CDPM-I !
-        _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT DUP _CDPM-CHOICE !
-        AGENT-RUN-CHOICE-SIZE 0 FILL
-        S" effort" _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT-ID
-        CDMC-CHOICE-ID-CAPACITY -1 _CDMC-ITEM-STRING
-        DUP IF
-            _CDPM-STATUS ! DROP _CDPM-STATUS @ EXIT
-        THEN
-        DROP _CDPM-U !
-        _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT-ID
-        _CDPM-CHOICE @ ARCH.ID-A ! _CDPM-U @ _CDPM-CHOICE @ ARCH.ID-U !
-        _CDPM-CHOICE @ ARCH-ID
+    S" default_reasoning_level" 0 _CDMC-MODEL-STRING
+    ?DUP IF NIP NIP EXIT THEN _CDMC-DEFAULT-U ! _CDMC-DEFAULT-A !
+    _CDMI-EFFORTS _CDPM-M @ ARMODEL.EFFORTS-A _CDPM-M @ ARMODEL.EFFORTS-N
+    _CDMC-CHOICES ?DUP IF EXIT THEN
+    BEGIN _CDPM-I @ _CDPM-M @ ARMODEL.EFFORTS-N @ < WHILE
+        _CDPM-I @ 8 * _CDPM-M @ ARMODEL.EFFORTS-A @ + _CDMC-NEXT-ITEM
+        ?DUP IF EXIT THEN
+        S" effort" -1 _CDMC-ITEM-STRING ?DUP IF NIP NIP EXIT THEN
+        2DUP _CDPM-CHOICE @ ARCH.ID-U ! _CDPM-CHOICE @ ARCH.ID-A !
         _CDPM-CHOICE @ ARCH.LABEL-U ! _CDPM-CHOICE @ ARCH.LABEL-A !
-        S" description" _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT-DESC
-        CDMC-CHOICE-DESC-CAPACITY 0 _CDMC-ITEM-STRING
-        DUP IF
-            _CDPM-STATUS ! DROP _CDPM-STATUS @ EXIT
-        THEN
-        DROP _CDPM-U !
-        _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT-DESC
-        _CDPM-CHOICE @ ARCH.DESC-A ! _CDPM-U @ _CDPM-CHOICE @ ARCH.DESC-U !
-        _CDPM-CHOICE @ ARCH-ID _CDMC-DEFAULT-EFFORT
-        _CDMC-DEFAULT-EFFORT-U @ STR-STR= IF
-            ARCH-F-DEFAULT _CDPM-CHOICE @ ARCH.FLAGS !
-        THEN
-        _CDPM-CHOICE @ _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT-PTR-A
-        _CDPM-I @ 8 * + !
-        _CDPA-A @ _CDPA-U @ JSON-NEXT DROP _CDPA-U ! _CDPA-A !
-        1 _CDPM-N +!
+        S" description" 0 _CDMC-ITEM-STRING ?DUP IF NIP NIP EXIT THEN
+        _CDPM-CHOICE @ ARCH.DESC-U ! _CDPM-CHOICE @ ARCH.DESC-A !
+        _CDMC-DEFAULT?! _CDMC-ITEM-DONE
     REPEAT
-    _CDPM-N @ _CDPM-M @ ARMODEL.EFFORTS-N !
-    _CDPM-N @ IF
-        0 _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT
-        _CDPM-CHOICE !
-        _CDPM-N @ 0 ?DO
-            I _CDPM-SLOT @ _CDPM-C @ _CDMC-EFFORT
+    _CDPM-M @ ARMODEL.EFFORTS-N @ IF
+        _CDPM-M @ ARMODEL.EFFORTS-N @ 0 ?DO
+            I _CDPM-M @ ARMODEL-EFFORT-NTH
             ARCH.FLAGS @ ARCH-F-DEFAULT AND IF ARSET-S-OK UNLOOP EXIT THEN
         LOOP
-        ARCH-F-DEFAULT _CDPM-CHOICE @ ARCH.FLAGS !
+        ARCH-F-DEFAULT 0 _CDPM-M @ ARMODEL-EFFORT-NTH ARCH.FLAGS !
     THEN
     ARSET-S-OK ;
 
 : _CDMC-PARSE-TIERS  ( -- status )
-    0 _CDMC-DEFAULT-TIER-U !
-    S" default_service_tier" _CDMC-DEFAULT-TIER
-    CDMC-CHOICE-ID-CAPACITY 0 _CDMC-MODEL-STRING
-    DUP IF NIP EXIT THEN DROP _CDMC-DEFAULT-TIER-U !
-    _CDMI-TIERS _CDMI-FIELD?
-    0= IF 2DROP 0 _CDPM-M @ ARMODEL.TIERS-N ! ARSET-S-OK EXIT THEN
-    2DUP JSON-ARRAY? 0= IF 2DROP ARSET-S-PROTOCOL EXIT THEN
-    JSON-ENTER _CDPA-U ! _CDPA-A !
-    0 _CDPM-N !
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-PTR-A
-    _CDPM-M @ ARMODEL.TIERS-A !
-    BEGIN
-        _CDPA-A @ _CDPA-U @ JSON-SKIP-WS _CDPA-U ! _CDPA-A !
-        _CDPA-U @ 0= IF ARSET-S-PROTOCOL EXIT THEN
-        _CDPA-A @ C@ 93 <>
-    WHILE
-        _CDPM-N @ CDMC-MAX-TIERS >= IF ARSET-S-CAPACITY EXIT THEN
-        _CDPA-A @ _CDPA-U @ JSON-VALUE-SPAN
-        2DUP JSON-OBJECT? 0= IF
-            2DROP ARSET-S-PROTOCOL EXIT
-        THEN
-        JSON-ENTER _CDPM-ITEM-OU ! _CDPM-ITEM-OA !
-        _CDPM-N @ DUP _CDPM-I !
-        _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER DUP _CDPM-CHOICE !
-        AGENT-RUN-CHOICE-SIZE 0 FILL
-        S" id" _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-ID
-        CDMC-CHOICE-ID-CAPACITY -1 _CDMC-ITEM-STRING
-        DUP IF
-            _CDPM-STATUS ! DROP _CDPM-STATUS @ EXIT
-        THEN
-        DROP _CDPM-U !
-        _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-ID
-        _CDPM-CHOICE @ ARCH.ID-A ! _CDPM-U @ _CDPM-CHOICE @ ARCH.ID-U !
-        S" name" _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-NAME
-        CDMC-TIER-NAME-CAPACITY -1 _CDMC-ITEM-STRING
-        DUP IF
-            _CDPM-STATUS ! DROP _CDPM-STATUS @ EXIT
-        THEN
-        DROP _CDPM-U !
-        _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-NAME
-        _CDPM-CHOICE @ ARCH.LABEL-A ! _CDPM-U @ _CDPM-CHOICE @ ARCH.LABEL-U !
-        S" description" _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-DESC
-        CDMC-CHOICE-DESC-CAPACITY 0 _CDMC-ITEM-STRING
-        DUP IF
-            _CDPM-STATUS ! DROP _CDPM-STATUS @ EXIT
-        THEN
-        DROP _CDPM-U !
-        _CDPM-I @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-DESC
-        _CDPM-CHOICE @ ARCH.DESC-A ! _CDPM-U @ _CDPM-CHOICE @ ARCH.DESC-U !
-        _CDPM-CHOICE @ ARCH-ID _CDMC-DEFAULT-TIER
-        _CDMC-DEFAULT-TIER-U @ STR-STR= IF
-            ARCH-F-DEFAULT _CDPM-CHOICE @ ARCH.FLAGS !
-        THEN
-        _CDPM-CHOICE @ _CDPM-SLOT @ _CDPM-C @ _CDMC-TIER-PTR-A
-        _CDPM-I @ 8 * + !
-        _CDPA-A @ _CDPA-U @ JSON-NEXT DROP _CDPA-U ! _CDPA-A !
-        1 _CDPM-N +!
+    S" default_service_tier" 0 _CDMC-MODEL-STRING
+    ?DUP IF NIP NIP EXIT THEN _CDMC-DEFAULT-U ! _CDMC-DEFAULT-A !
+    _CDMI-TIERS _CDPM-M @ ARMODEL.TIERS-A _CDPM-M @ ARMODEL.TIERS-N
+    _CDMC-CHOICES ?DUP IF EXIT THEN
+    BEGIN _CDPM-I @ _CDPM-M @ ARMODEL.TIERS-N @ < WHILE
+        _CDPM-I @ 8 * _CDPM-M @ ARMODEL.TIERS-A @ + _CDMC-NEXT-ITEM
+        ?DUP IF EXIT THEN
+        S" id" -1 _CDMC-ITEM-STRING ?DUP IF NIP NIP EXIT THEN
+        _CDPM-CHOICE @ ARCH.ID-U ! _CDPM-CHOICE @ ARCH.ID-A !
+        S" name" -1 _CDMC-ITEM-STRING ?DUP IF NIP NIP EXIT THEN
+        _CDPM-CHOICE @ ARCH.LABEL-U ! _CDPM-CHOICE @ ARCH.LABEL-A !
+        S" description" 0 _CDMC-ITEM-STRING ?DUP IF NIP NIP EXIT THEN
+        _CDPM-CHOICE @ ARCH.DESC-U ! _CDPM-CHOICE @ ARCH.DESC-A !
+        _CDMC-DEFAULT?! _CDMC-ITEM-DONE
     REPEAT
-    _CDPM-N @ _CDPM-M @ ARMODEL.TIERS-N !
     ARSET-S-OK ;
 
 : _CDMC-LIST-MODEL?  ( model-a model-u -- flag status )
     2DUP JSON-OBJECT? 0= IF 2DROP 0 ARSET-S-PROTOCOL EXIT THEN
     2DROP
-    S" visibility" _CDMC-SCRATCH 16 -1 _CDMC-MODEL-STRING
-    DUP IF NIP 0 SWAP EXIT THEN
-    DROP _CDMC-SCRATCH SWAP S" list" STR-STR= ARSET-S-OK ;
+    S" visibility" -1 _CDMC-MODEL-STRING
+    DUP IF NIP NIP 0 SWAP EXIT THEN
+    DROP S" list" STR-STR= ARSET-S-OK ;
 
-: _CDMC-PARSE-MODEL  ( model-a model-u slot catalog -- status )
-    _CDPM-C ! _CDPM-SLOT !
+\ Fills MODEL, a new record, from the model at MODEL-A, whose fields
+\ _CDMC-INDEX-MODEL indexed.
+: _CDMC-PARSE-MODEL  ( model-a model-u model -- status )
+    _CDPM-M !
     2DUP JSON-OBJECT? 0= IF 2DROP ARSET-S-PROTOCOL EXIT THEN
     2DROP
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-MODEL DUP _CDPM-M !
-    AGENT-RUN-MODEL-SIZE 0 FILL
 
-    S" slug" _CDPM-SLOT @ _CDPM-C @ _CDMC-SLUG
-    CDMC-SLUG-CAPACITY -1 _CDMC-MODEL-STRING
-    DUP IF NIP EXIT THEN DROP _CDPM-U !
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-SLUG
-    _CDPM-M @ ARMODEL.ID-A ! _CDPM-U @ _CDPM-M @ ARMODEL.ID-U !
-
-    S" display_name" _CDPM-SLOT @ _CDPM-C @ _CDMC-LABEL
-    CDMC-LABEL-CAPACITY -1 _CDMC-MODEL-STRING
-    DUP IF NIP EXIT THEN DROP _CDPM-U !
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-LABEL
-    _CDPM-M @ ARMODEL.LABEL-A ! _CDPM-U @ _CDPM-M @ ARMODEL.LABEL-U !
-
-    S" description" _CDPM-SLOT @ _CDPM-C @ _CDMC-DESC
-    CDMC-DESC-CAPACITY 0 _CDMC-MODEL-STRING
-    DUP IF NIP EXIT THEN DROP _CDPM-U !
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-DESC
-    _CDPM-M @ ARMODEL.DESC-A ! _CDPM-U @ _CDPM-M @ ARMODEL.DESC-U !
+    S" slug" -1 _CDMC-MODEL-STRING ?DUP IF NIP NIP EXIT THEN
+    _CDPM-M @ ARMODEL.ID-U ! _CDPM-M @ ARMODEL.ID-A !
+    S" display_name" -1 _CDMC-MODEL-STRING ?DUP IF NIP NIP EXIT THEN
+    _CDPM-M @ ARMODEL.LABEL-U ! _CDPM-M @ ARMODEL.LABEL-A !
+    S" description" 0 _CDMC-MODEL-STRING ?DUP IF NIP NIP EXIT THEN
+    _CDPM-M @ ARMODEL.DESC-U ! _CDPM-M @ ARMODEL.DESC-A !
 
     S" priority" 999 _CDMC-MODEL-NUMBER
     DUP IF NIP EXIT THEN DROP _CDPM-M @ ARMODEL.PRIORITY !
@@ -599,43 +488,21 @@ VARIABLE _CDMN-DEFAULT
         ARMODEL-F-VERBOSITY _CDPM-M @ ARMODEL.FLAGS +!
     THEN
 
-    _CDMI-BASE-INSTRUCTIONS _CDMI-FIELD? 0= IF
-        2DROP ARSET-S-PROTOCOL EXIT
-    THEN
-    2DUP JSON-STRING? 0= IF 2DROP ARSET-S-PROTOCOL EXIT THEN
-    JSON-GET-STRING
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-INSTR-U !
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-INSTR-A !
+    S" base_instructions" -1 _CDMC-MODEL-STRING ?DUP IF NIP NIP EXIT THEN
+    _CDPM-M @ _CDMR.INSTR-U ! _CDPM-M @ _CDMR.INSTR-A !
 
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-SUMMARY
-    CDMC-SUMMARY-CAPACITY 0 FILL
-    S" auto" _CDPM-SLOT @ _CDPM-C @ _CDMC-SUMMARY SWAP CMOVE
-    4 _CDPM-SLOT @ _CDPM-C @ _CDMC-SUMMARY-U !
     S" supports_reasoning_summary_parameter" -1 _CDMC-MODEL-BOOL
-    DUP IF NIP EXIT THEN DROP
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-SUMMARY? !
-    S" default_reasoning_summary"
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-SUMMARY
-    CDMC-SUMMARY-CAPACITY 0 _CDMC-MODEL-STRING?
-    _CDPM-STATUS ! _CDPM-FOUND !
-    _CDPM-STATUS @ IF DROP _CDPM-STATUS @ EXIT THEN
-    _CDPM-FOUND @ IF
-        _CDPM-SLOT @ _CDPM-C @ _CDMC-SUMMARY-U !
-    ELSE
-        DROP
-    THEN
+    DUP IF NIP EXIT THEN DROP _CDPM-M @ _CDMR.SUMMARY? !
+    S" default_reasoning_summary" 0 _CDMC-MODEL-STRING?
+    ?DUP IF NIP NIP NIP EXIT THEN
+    0= IF 2DROP S" auto" THEN
+    _CDPM-M @ _CDMR.SUMMARY-U ! _CDPM-M @ _CDMR.SUMMARY-A !
 
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-VERB CDMC-VERB-CAPACITY 0 FILL
-    0 _CDPM-SLOT @ _CDPM-C @ _CDMC-VERB-U !
-    S" default_verbosity" _CDPM-SLOT @ _CDPM-C @ _CDMC-VERB
-    CDMC-VERB-CAPACITY 0 _CDMC-MODEL-STRING
-    DUP IF NIP EXIT THEN DROP
-    _CDPM-SLOT @ _CDPM-C @ _CDMC-VERB-U !
+    S" default_verbosity" 0 _CDMC-MODEL-STRING ?DUP IF NIP NIP EXIT THEN
+    _CDPM-M @ _CDMR.VERB-U ! _CDPM-M @ _CDMR.VERB-A !
 
     _CDMC-PARSE-EFFORTS ?DUP IF EXIT THEN
-    _CDMC-PARSE-TIERS ?DUP IF EXIT THEN
-    _CDPM-SLOT @ _CDPM-M @ ARMODEL.CONTEXT !
-    ARSET-S-OK ;
+    _CDMC-PARSE-TIERS ;
 
 VARIABLE _CDSORT-C
 VARIABLE _CDSORT-I
@@ -670,7 +537,6 @@ VARIABLE _CDSEL-C
 VARIABLE _CDSEL-I
 VARIABLE _CDSEL-M
 VARIABLE _CDSEL-CHOICE
-VARIABLE _CDSEL-SLOT
 VARIABLE _CDSEL-CONFIG
 
 : _CDMC-EFFORT-INDEX!  ( index catalog -- status )
@@ -743,34 +609,17 @@ VARIABLE _CDSEL-CONFIG
     DUP ARVERB-LOW = IF DROP S" low" EXIT THEN
     ARVERB-MEDIUM = IF S" medium" ELSE S" high" THEN ;
 
-VARIABLE _CDIN-B
-VARIABLE _CDIN-U
-
-\ The model's instructions, unescaped from the catalog's ESCAPED bytes into
-\ a copy of their own the configuration keeps (config-text.f).  Unescaped
-\ text is never longer than its escapes, so a buffer of their length holds
-\ it, and only escapes that are not JSON fail.
-: _CDMC-INSTRUCTIONS!  ( escaped-u -- status )
-    DUP 0= IF DROP 0 0 _CDSEL-CONFIG @ OAIC.INSTRUCTIONS CTEXT-BORROW! ARSET-S-OK EXIT THEN
-    DUP ALLOCATE IF 2DROP ARSET-S-CAPACITY EXIT THEN _CDIN-B ! _CDIN-U !
-    JSON-CLEAR-ERR
-    _CDSEL-SLOT @ _CDSEL-C @ _CDMC-INSTR-A @ _CDIN-U @
-    _CDIN-B @ _CDIN-U @ JSON-UNESCAPE
-    JSON-OK? 0= IF DROP _CDIN-B @ FREE ARSET-S-PROTOCOL EXIT THEN
-    DUP _CDIN-B @ SWAP UTF8-VALID? 0= IF
-        DROP _CDIN-B @ FREE ARSET-S-PROTOCOL EXIT
-    THEN
-    _CDIN-B @ SWAP _CDSEL-CONFIG @ OAIC.INSTRUCTIONS CTEXT-TAKE! ARSET-S-OK ;
-
 \ Writes the model at _CDSEL-M's own settings into _CDSEL-CONFIG: its
-\ id, instructions, Responses-lite form, reasoning summary and default
-\ verbosity.
+\ id, its instructions, copied from the catalog's text into the
+\ configuration's own (config-text.f), its Responses-lite form, its
+\ reasoning summary and its default verbosity.  Instructions that are
+\ not UTF-8 are PROTOCOL.
 : _CDMC-MODEL-CONFIG!  ( -- status )
-    _CDSEL-M @ ARMODEL.CONTEXT @ _CDSEL-SLOT !
     _CDSEL-M @ ARMODEL-ID _CDSEL-CONFIG @ OAIC-MODEL!
     IF ARSET-S-CAPACITY EXIT THEN
-    _CDSEL-SLOT @ _CDSEL-C @ _CDMC-INSTR-U @ _CDMC-INSTRUCTIONS!
-    ?DUP IF EXIT THEN
+    _CDSEL-M @ _CDMR-INSTR$ _CDSEL-CONFIG @ OAIC-INSTRUCTIONS!
+    DUP OAIC-S-INVALID = IF DROP ARSET-S-PROTOCOL EXIT THEN
+    IF ARSET-S-CAPACITY EXIT THEN
     _CDSEL-M @ ARMODEL.FLAGS @ ARMODEL-F-RESPONSES-LITE AND IF
         _CDSEL-CONFIG @ OAIC.FLAGS DUP @
         OAIC-F-RESPONSES-LITE OR SWAP !
@@ -778,15 +627,13 @@ VARIABLE _CDIN-U
         _CDSEL-CONFIG @ OAIC.FLAGS DUP @
         OAIC-F-RESPONSES-LITE INVERT AND SWAP !
     THEN
-    _CDSEL-SLOT @ _CDSEL-C @ _CDMC-SUMMARY? @ IF
-        _CDSEL-SLOT @ _CDSEL-C @ _CDMC-SUMMARY
-        _CDSEL-SLOT @ _CDSEL-C @ _CDMC-SUMMARY-U @
+    _CDSEL-M @ _CDMR.SUMMARY? @ IF
+        _CDSEL-M @ _CDMR-SUMMARY$
         2DUP S" none" STR-STR= IF 2DROP 0 0 THEN
     ELSE 0 0 THEN
     _CDSEL-CONFIG @ OAIC-SUMMARY! IF ARSET-S-CAPACITY EXIT THEN
     _CDSEL-M @ ARMODEL.FLAGS @ ARMODEL-F-VERBOSITY AND IF
-        _CDSEL-SLOT @ _CDSEL-C @ _CDMC-VERB
-        _CDSEL-SLOT @ _CDSEL-C @ _CDMC-VERB-U @
+        _CDSEL-M @ _CDMR-VERB$
     ELSE 0 0 THEN
     _CDSEL-CONFIG @ OAIC-VERBOSITY! IF ARSET-S-CAPACITY EXIT THEN
     ARSET-S-OK ;
@@ -821,9 +668,7 @@ VARIABLE _CDIN-U
         ARSET-S-UNSUPPORTED EXIT
     THEN
     _CDSEL-I @ ARVERB-AUTO = IF
-        _CDSEL-M @ ARMODEL.CONTEXT @ _CDSEL-SLOT !
-        _CDSEL-SLOT @ _CDSEL-C @ _CDMC-VERB
-        _CDSEL-SLOT @ _CDSEL-C @ _CDMC-VERB-U @
+        _CDSEL-M @ _CDMR-VERB$
     ELSE
         _CDSEL-I @ ARVERB-LOW ARVERB-HIGH 1+ WITHIN 0= IF
             ARSET-S-INVALID EXIT
@@ -834,7 +679,6 @@ VARIABLE _CDIN-U
     _CDSEL-I @ _CDSEL-C @ CDMC.SETTINGS ARSET.VERBOSITY !
     1 _CDSEL-C @ CDMC.SETTINGS ARSET.REVISION +! ARSET-S-OK ;
 
-VARIABLE _CDPARSE-C
 VARIABLE _CDPARSE-A
 VARIABLE _CDPARSE-U
 VARIABLE _CDPARSE-STATUS
@@ -854,10 +698,7 @@ VARIABLE _CDPARSE-END-U
         OVER C@ 44 = IF 1 /STRING JSON-SKIP-WS THEN
     THEN ;
 
-: _CDMC-PARSE  ( body-a body-u catalog -- status )
-    _CDPARSE-C ! _CDPARSE-U ! _CDPARSE-A !
-    _CDPARSE-A @ _CDPARSE-U @ CDMC-BODY-CAPACITY JSON-VALID-LIMIT?
-    0= IF ARSET-S-PROTOCOL EXIT THEN
+: _CDMC-PARSE-MODELS  ( -- status )
     _CDPARSE-A @ _CDPARSE-U @ 2DUP JSON-OBJECT? 0= IF
         2DROP ARSET-S-PROTOCOL EXIT
     THEN
@@ -865,7 +706,6 @@ VARIABLE _CDPARSE-END-U
     0= IF 2DROP ARSET-S-PROTOCOL EXIT THEN
     2DUP JSON-ARRAY? 0= IF 2DROP ARSET-S-PROTOCOL EXIT THEN
     JSON-ENTER _CDPARSE-CUR-U ! _CDPARSE-CUR-A !
-    0 _CDPARSE-C @ CDMC.SETTINGS ARSET.MODELS-N !
     BEGIN
         _CDPARSE-CUR-A @ _CDPARSE-CUR-U @ JSON-SKIP-WS
         _CDPARSE-CUR-U ! _CDPARSE-CUR-A !
@@ -881,19 +721,9 @@ VARIABLE _CDPARSE-END-U
         _CDPARSE-STATUS ! _CDPARSE-VISIBLE !
         _CDPARSE-STATUS @ IF _CDPARSE-STATUS @ EXIT THEN
         _CDPARSE-VISIBLE @ IF
-            _CDPARSE-C @ CDMC.SETTINGS ARSET.MODELS-N @
-            DUP CDMC-MAX-MODELS >= IF
-                DROP ARSET-S-CAPACITY EXIT
-            THEN
-            _CDPARSE-MA @ _CDPARSE-MU @ ROT _CDPARSE-C @
-            _CDMC-PARSE-MODEL DUP IF
-                _CDPARSE-STATUS ! _CDPARSE-STATUS @ EXIT
-            THEN
-            DROP
-            _CDPARSE-C @ CDMC.SETTINGS ARSET.MODELS-N @ DUP
-            _CDPARSE-C @ _CDMC-MODEL
-            SWAP _CDPARSE-C @ _CDMC-MODEL-PTR !
-            1 _CDPARSE-C @ CDMC.SETTINGS ARSET.MODELS-N +!
+            _CDPARSE-C @ _CDMC-MODEL-NEW ?DUP IF NIP EXIT THEN
+            _CDPARSE-MA @ _CDPARSE-MU @ ROT _CDMC-PARSE-MODEL
+            ?DUP IF EXIT THEN
         THEN
         _CDPARSE-END-A @ _CDPARSE-END-U @ _CDMC-AFTER-OBJECT
         _CDPARSE-CUR-U ! _CDPARSE-CUR-A !
@@ -913,31 +743,70 @@ VARIABLE _CDPARSE-END-U
     LOOP
     _CDPARSE-SELECT @ _CDPARSE-C @ _CDMC-MODEL-INDEX! ;
 
+\ Parses BODY, the models response, into the catalog: what an earlier
+\ refresh found is freed first, and what this one finds, if it fails.
+\ The body is JSON at its own length; the text arena is as long.
+: _CDMC-PARSE  ( body-a body-u catalog -- status )
+    _CDPARSE-C ! _CDPARSE-U ! _CDPARSE-A !
+    _CDPARSE-C @ _CDMC-MODELS-FREE
+    _CDPARSE-A @ _CDPARSE-U @ DUP JSON-VALID-LIMIT?
+    0= IF ARSET-S-PROTOCOL EXIT THEN
+    _CDPARSE-U @ ALLOCATE IF DROP ARSET-S-CAPACITY EXIT THEN
+    _CDPARSE-C @ CDMC.TEXT !
+    _CDPARSE-U @ _CDPARSE-C @ CDMC.TEXT-CAP !
+    _CDMC-PARSE-MODELS DUP IF _CDPARSE-C @ _CDMC-MODELS-FREE THEN ;
+
 VARIABLE _CDCW-C
 
 : _CDMC-AUTH-CB  ( secret-a secret-u catalog -- status )
     >R R@ CDMC.REQUEST HREQ-AUTH-BEARER R> DROP ;
 
-: _CDMC-BUILD-WIRE  ( catalog -- status )
-    DUP _CDCW-C ! CDMC.REQUEST HREQ-CLEAR
+: _CDMC-HEAD-FAIL  ( status -- status )
+    _CDCW-C @ CDMC.REQUEST HREQ.STATUS @ HREQ-S-CAPACITY = IF
+        DROP ARSET-S-CAPACITY
+    THEN ;
+
+\ Builds the request's head: CAPACITY when its buffer was too small.
+: _CDMC-BUILD-HEAD  ( -- status )
+    _CDCW-C @ CDMC.REQUEST HREQ-CLEAR
     S" GET" CODEX-MODELS-PATH _CDCW-C @ CDMC.REQUEST HREQ-BEGIN
-    IF ARSET-S-PROTOCOL EXIT THEN
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
     CODEX-BACKEND-HOST _CDCW-C @ CDMC.REQUEST HREQ-HOST
-    IF ARSET-S-PROTOCOL EXIT THEN
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
     S" application/json" _CDCW-C @ CDMC.REQUEST HREQ-ACCEPT
-    IF ARSET-S-PROTOCOL EXIT THEN
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
     S" Akashic/1" _CDCW-C @ CDMC.REQUEST HREQ-USER-AGENT
-    IF ARSET-S-PROTOCOL EXIT THEN
-    _CDCW-C @ CDMC.REQUEST HREQ-CONNECTION-CLOSE IF ARSET-S-PROTOCOL EXIT THEN
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
+    _CDCW-C @ CDMC.REQUEST HREQ-CONNECTION-CLOSE
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
     ['] _CDMC-AUTH-CB _CDCW-C @ _CDCW-C @ CDMC.AUTH @ AAUTH-WITH-ACCESS
-    AAUTH-S-OK <> IF ARSET-S-AUTH EXIT THEN
+    AAUTH-S-OK <> IF ARSET-S-AUTH _CDMC-HEAD-FAIL EXIT THEN
     _CDCW-C @ CDMC.AUTH @ AAUTH.ACCOUNT-ID DUP CV-TYPE@ CV-T-STRING <> IF
         DROP ARSET-S-AUTH EXIT
     THEN
     DUP CV-DATA@ SWAP CV-LEN@ DUP 0= IF 2DROP ARSET-S-AUTH EXIT THEN
     S" ChatGPT-Account-ID" 2SWAP _CDCW-C @ CDMC.REQUEST HREQ-HEADER
-    IF ARSET-S-PROTOCOL EXIT THEN
-    _CDCW-C @ CDMC.REQUEST HREQ-SEAL IF ARSET-S-PROTOCOL EXIT THEN
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
+    _CDCW-C @ CDMC.REQUEST HREQ-SEAL
+    IF ARSET-S-PROTOCOL _CDMC-HEAD-FAIL EXIT THEN
+    ARSET-S-OK ;
+
+\ Doubles the head buffer, wiping the one it leaves.
+: _CDMC-WIRE-GROW  ( -- status )
+    _CDCW-C @ CDMC.WIRE-CAP @ 2* DUP ALLOCATE IF 2DROP ARSET-S-CAPACITY EXIT THEN
+    _CDCW-C @ CDMC.WIRE @ ?DUP IF DUP _CDCW-C @ CDMC.WIRE-CAP @ 0 FILL FREE THEN
+    DUP _CDCW-C @ CDMC.WIRE ! OVER _CDCW-C @ CDMC.WIRE-CAP !
+    SWAP _CDCW-C @ CDMC.REQUEST HREQ-INIT
+    IF ARSET-S-CAPACITY ELSE ARSET-S-OK THEN ;
+
+\ Builds the request, the head buffer doubled until the head fits, and
+\ starts it.
+: _CDMC-BUILD-WIRE  ( catalog -- status )
+    _CDCW-C !
+    BEGIN _CDMC-BUILD-HEAD DUP ARSET-S-CAPACITY = WHILE
+        DROP _CDMC-WIRE-GROW ?DUP IF EXIT THEN
+    REPEAT
+    ?DUP IF EXIT THEN
     _CDCW-C @ CDMC.REQUEST _CDCW-C @ CDMC.PORT @
     _CDCW-C @ CDMC.EXCHANGE HBUF-START HBUF-S-PENDING <> IF
         ARSET-S-TRANSPORT EXIT
@@ -949,8 +818,7 @@ VARIABLE _CDCW-C
     _CDCW-C @ CDMC.CONFIG @ 0= IF ARSET-S-INVALID EXIT THEN
     _CDCW-C @ CDMC.AUTH @ AAUTH-READY? 0= IF ARSET-S-AUTH EXIT THEN
     0 _CDCW-C @ CDMC.AUTH-RETRIED !
-    0 _CDCW-C @ CDMC.SETTINGS ARSET.MODELS-N !
-    -1 _CDCW-C @ CDMC.SETTINGS ARSET.SELECTED !
+    _CDCW-C @ _CDMC-MODELS-FREE
     ARSET-STATE-LOADING _CDCW-C @ CDMC.SETTINGS ARSET.STATE !
     0 _CDCW-C @ CDMC.SETTINGS ARSET.ERROR-A !
     0 _CDCW-C @ CDMC.SETTINGS ARSET.ERROR-U !
@@ -1007,6 +875,8 @@ VARIABLE _CDCW-C
     THEN
     _CDCW-C @ CDMC.EXCHANGE HBUF.BODY-A @
     _CDCW-C @ CDMC.EXCHANGE HBUF.BODY-U @ _CDCW-C @ _CDMC-PARSE
+    \ What the catalog keeps is in its arena now.
+    _CDCW-C @ CDMC.EXCHANGE HBUF-BODY-FREE
     ?DUP IF
         S" Model catalog response is invalid" _CDCW-C @ _CDMC-FAIL EXIT
     THEN
@@ -1021,9 +891,15 @@ VARIABLE _CDCW-C
     ARSET-STATE-EMPTY _CDCW-C @ CDMC.SETTINGS ARSET.STATE !
     1 _CDCW-C @ CDMC.SETTINGS ARSET.REVISION +! ARSET-S-CANCELLED ;
 
+\ Gives back everything the catalog holds: its exchange's body, its
+\ request and head buffer, and what its last refresh found.
 : _CDMC-DISPOSE  ( catalog -- )
     DUP CDMC.EXCHANGE HBUF-RESET
-    CDMC.REQUEST HREQ-CLEAR ;
+    DUP CDMC.EXCHANGE HBUF-BODY-FREE
+    DUP CDMC.REQUEST HREQ-CLEAR
+    DUP CDMC.WIRE @ ?DUP IF DUP 2 PICK CDMC.WIRE-CAP @ 0 FILL FREE THEN
+    0 OVER CDMC.WIRE ! 0 OVER CDMC.WIRE-CAP !
+    _CDMC-MODELS-FREE ;
 
 : CDMC-CONFIG!  ( config catalog -- )
     CDMC.CONFIG ! ;
@@ -1054,7 +930,6 @@ VARIABLE _CDMCN-C
     _CDMCN-C @ CODEX-MODEL-CATALOG-SIZE 0 FILL
     _CDMCN-C @ CDMC.SETTINGS ARSET-INIT
     _CDMCN-C @ _CDMCN-C @ CDMC.SETTINGS ARSET.CONTEXT !
-    _CDMCN-C @ CDMC.MODEL-PTRS _CDMCN-C @ CDMC.SETTINGS ARSET.MODELS-A !
     ['] _CDMC-REFRESH _CDMCN-C @ CDMC.SETTINGS ARSET.REFRESH-XT !
     ['] _CDMC-POLL _CDMCN-C @ CDMC.SETTINGS ARSET.POLL-XT !
     ['] _CDMC-CANCEL _CDMCN-C @ CDMC.SETTINGS ARSET.CANCEL-XT !
@@ -1065,8 +940,10 @@ VARIABLE _CDMCN-C
     ['] _CDMC-DISPOSE _CDMCN-C @ CDMC.SETTINGS ARSET.DISPOSE-XT !
     _CDMCN-AUTH @ _CDMCN-C @ CDMC.AUTH !
     _CDMCN-PORT @ _CDMCN-C @ CDMC.PORT !
-    _CDMCN-C @ CDMC.WIRE CDMC-WIRE-CAPACITY
+    \ The head buffer starts small and doubles; the body grows (HBUF).
+    CDMC-WIRE-FIRST ALLOCATE IF DROP ARSET-S-CAPACITY EXIT THEN
+    _CDMCN-C @ CDMC.WIRE ! CDMC-WIRE-FIRST _CDMCN-C @ CDMC.WIRE-CAP !
+    _CDMCN-C @ CDMC.WIRE @ CDMC-WIRE-FIRST
     _CDMCN-C @ CDMC.REQUEST HREQ-INIT IF ARSET-S-CAPACITY EXIT THEN
-    _CDMCN-C @ CDMC.BODY CDMC-BODY-CAPACITY
-    _CDMCN-C @ CDMC.EXCHANGE HBUF-INIT IF ARSET-S-CAPACITY EXIT THEN
+    _CDMCN-C @ CDMC.EXCHANGE HBUF-INIT-GROWING IF ARSET-S-CAPACITY EXIT THEN
     ARSET-S-OK ;

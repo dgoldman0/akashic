@@ -6086,13 +6086,20 @@ VARIABLE _ca-depth
     _ca-depth @ = _ca-assert ;
 
 CREATE _ca-port NET-IO-PORT-SIZE ALLOT
-CREATE _ca-response 49152 ALLOT
+\ The fixture's response, body and JSON buffers are taken at run time:
+\ the token response carries 40,000 bytes of padding, past the 32 KiB the
+\ login's response buffer once held, and the device authorization ID is
+\ 600 bytes, past the 512 it once held.
+VARIABLE _ca-response-a  : _ca-response  ( -- a ) _ca-response-a @ ;
 VARIABLE _ca-response-u
 VARIABLE _ca-response-pos
-CREATE _ca-body 32768 ALLOT
+VARIABLE _ca-body-a  : _ca-body  ( -- a ) _ca-body-a @ ;
 VARIABLE _ca-body-u
-CREATE _ca-json 16384 ALLOT
+VARIABLE _ca-json-a  : _ca-json  ( -- a ) _ca-json-a @ ;
 VARIABLE _ca-json-u
+VARIABLE _ca-pad-a
+40000 CONSTANT _CA-PAD-U
+CREATE _ca-device-id 600 ALLOT  _ca-device-id 600 100 FILL
 CREATE _ca-request 32768 ALLOT
 VARIABLE _ca-request-u
 VARIABLE _ca-force-close
@@ -6126,7 +6133,7 @@ VARIABLE _ca-jwt-w
     _ca-response _ca-response-u @ + C! 1 _ca-response-u +! ;
 : _ca-crlf,  ( -- ) 13 _ca-rc, 10 _ca-rc, ;
 : _ca-json-begin  ( -- )
-    JSON-BUILD-RESET _ca-json 16384 JSON-SET-OUTPUT ;
+    JSON-BUILD-RESET _ca-json 65536 JSON-SET-OUTPUT ;
 : _ca-json-end  ( -- ) JSON-OUTPUT-RESULT NIP _ca-json-u ! ;
 
 : _ca-jwt  ( payload-a payload-u destination capacity -- length )
@@ -6170,7 +6177,7 @@ VARIABLE _ca-jwt-w
 
 : _ca-user-code-response  ( -- )
     _ca-json-begin JSON-{
-    S" device_auth_id" S" device-fixture" JSON-KV-ESTR
+    S" device_auth_id" JSON-KEY: _ca-device-id 600 JSON-ESTR
     S" user_code" S" TEST-CODE" JSON-KV-ESTR
     S" interval" S" 1" JSON-KV-ESTR
     JSON-} _ca-json-end
@@ -6192,6 +6199,7 @@ VARIABLE _ca-jwt-w
     S" id_token" JSON-KEY: _ca-id-token _ca-id-token-u @ JSON-ESTR
     S" access_token" JSON-KEY: _ca-access-token _ca-access-token-u @ JSON-ESTR
     S" refresh_token" S" refresh-fixture" JSON-KV-ESTR
+    S" padding" JSON-KEY: _ca-pad-a @ _CA-PAD-U JSON-ESTR
     JSON-} _ca-json-end
     0 _ca-body-u ! _ca-json _ca-json-u @ _ca-b, -1 _ca-http-wrap ;
 
@@ -6255,6 +6263,10 @@ VARIABLE _ca-access-seen
 : _ca-run  ( -- )
     0 _ca-fails ! 0 _ca-checks ! DEPTH _ca-depth !
     0 _ca-opens ! 0 _ca-closes ! 0 _ca-requests ! 0 _ca-force-close !
+    131072 ALLOCATE 0= _ca-assert _ca-response-a !
+    65536 ALLOCATE 0= _ca-assert _ca-body-a !
+    65536 ALLOCATE 0= _ca-assert _ca-json-a !
+    _CA-PAD-U ALLOCATE 0= _ca-assert DUP _ca-pad-a ! _CA-PAD-U 112 FILL
     _ca-build-tokens
     _ca-port NIO-INIT
     ['] _ca-open _ca-port NIO.OPEN-XT !
@@ -6277,9 +6289,12 @@ VARIABLE _ca-access-seen
     _ca-auth @ CDA.AUTH AAUTH-POLL DROP
     _ca-pump-poll-once
     _ca-auth @ CDA.AUTH AAUTH.STATE @ AAUTH-STATE-PENDING = _ca-assert
+    \ The poll carried the whole device authorization ID.
+    _ca-request _ca-request-u @ _ca-device-id 600 STR-STR-CONTAINS _ca-assert
     0 _ca-auth @ CDA.NEXT-POLL-MS !
     _ca-pump-to-ready
     _ca-auth @ CDA.AUTH AAUTH-READY? _ca-assert
+    _ca-body-u @ 32768 > _ca-assert
     _ca-auth @ CDA.AUTH AAUTH.ACCOUNT-ID DUP CV-DATA@ SWAP CV-LEN@
     S" account-fixture" STR-STR= _ca-assert
     _ca-auth @ CDA.AUTH AAUTH.ACCOUNT-LABEL DUP CV-DATA@ SWAP CV-LEN@
@@ -6333,6 +6348,7 @@ VARIABLE _ca-access-seen
     _ca-auth @ CDA.AUTH AAUTH.STATE @ AAUTH-STATE-SIGNED-OUT = _ca-assert
     _ca-auth @ CDA.AUTH AAUTH-DESTROY
     _ca-auth @ FREE
+    _ca-response-a @ FREE _ca-body-a @ FREE _ca-json-a @ FREE _ca-pad-a @ FREE
     _ca-stack
     _ca-fails @ 0= IF
         ." CODEX AUTH PASS " _ca-checks @ .
@@ -6624,7 +6640,7 @@ JSON-MAX-DOCUMENT 1024 + CONSTANT _CC-LARGE-U
     _cc-large @ R@ + _CC-LARGE-U R@ - 1- 32 FILL
     125 _cc-large @ _CC-LARGE-U 1- + C! R> DROP
     _cc-large @ _CC-LARGE-U JSON-VALID? 0= _cc-assert
-    _cc-large @ _CC-LARGE-U CDMC-BODY-CAPACITY JSON-VALID-LIMIT? _cc-assert
+    _cc-large @ _CC-LARGE-U DUP JSON-VALID-LIMIT? _cc-assert
     _cc-large @ _CC-LARGE-U _cc-catalog @ _CDMC-PARSE
     ARSET-S-OK = _cc-assert
     _cc-settings ARSET-MODEL-N 2 = _cc-assert

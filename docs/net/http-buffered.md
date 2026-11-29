@@ -8,12 +8,26 @@ with its caller.
 
 ```forth
 body-a body-capacity exchange HBUF-INIT
+exchange HBUF-INIT-GROWING
 flag exchange HBUF-GZIP!
 request port exchange HBUF-START
 exchange HBUF-POLL
 exchange HBUF-CANCEL
 exchange HBUF-RESET
+exchange HBUF-BODY-FREE
 ```
+
+## Growing bodies
+
+`HBUF-INIT-GROWING` makes an exchange with no response buffer of the
+caller's. It grows one of its own to what an identity body holds: twice the
+size or the need, 4 KiB at least, with the body so far moved into it and the
+buffer it left wiped and freed, so only memory bounds the body. The buffer
+lasts across messages, keeping the largest size it reached, until
+`HBUF-BODY-FREE` wipes and frees it; call it before `HBUF-INIT` again. A gzip
+body does not grow the buffer, which is the inflater's window: it inflates
+into the buffer the exchange already holds, so a growing exchange serves
+identity bodies.
 
 ## Gzip bodies
 
