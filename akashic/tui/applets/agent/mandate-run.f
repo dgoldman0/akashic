@@ -281,7 +281,7 @@ VARIABLE _AMDB-LIMIT
 
 \ The bytes the run may still disclose: its budget less what it has used
 \ or reserved, 0 at the least.
-: AMRUN-DISCLOSE-REMAINING  ( run -- bytes )
+: AMRUN-DISCLOSE-LEFT  ( run -- bytes )
     DUP AMRUN.MANDATE MAND.DISCLOSURE-BUDGET @
     SWAP AMRUN.DISCLOSURE-USED @ - 0 MAX ;
 

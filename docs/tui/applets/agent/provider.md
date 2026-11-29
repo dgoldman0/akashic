@@ -289,7 +289,7 @@ allocator-backed path is reached.
 
 The gateway reserves the operation's result allowance before a request can
 run: the facet entry's own bound, or what the run's disclosure budget has
-left (`AMRUN-DISCLOSE-REMAINING`) when that is less; a run with less left
+left (`AMRUN-DISCLOSE-LEFT`) when that is less; a run with less left
 than a JSON `null` is refused. Completion measures the exact compact IVJSON
 delivered to provider context, retains that actual charge, and refunds the
 unused reservation; terminal failure and pre-dispatch rollback refund the

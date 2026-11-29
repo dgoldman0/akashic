@@ -684,7 +684,7 @@ VARIABLE _ATGC-CALL-U
         \ The run cannot disclose more than its budget has left.  A broader
         \ facet remains callable: reserve what is left and suppress any
         \ larger handler result to null.
-        _ATGC-MRUN @ AMRUN-DISCLOSE-REMAINING MIN
+        _ATGC-MRUN @ AMRUN-DISCLOSE-LEFT MIN
         DUP ATOOLG-RESULT-FALLBACK-BYTES < IF
             DROP AMRUN-S-BUDGET _ATOOLG-CALL-CLEANUP-ERROR EXIT
         THEN

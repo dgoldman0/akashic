@@ -509,7 +509,7 @@ VARIABLE _ADSM-R    \ the response the summary goes into
     DUP _ADISP.REQUEST @ SDSP-R.KEY SWAP _ADISP-FIRST? 0= ;
 
 \ Whether AMRUN may still disclose U bytes.
-: _ADISP-ROOM?  ( u amrun -- flag ) AMRUN-DISCLOSE-REMAINING > 0= ;
+: _ADISP-ROOM?  ( u amrun -- flag ) AMRUN-DISCLOSE-LEFT > 0= ;
 
 \ Whether PROVIDER needs a sign-in it does not have.
 : _ADISP-SIGNED-OUT?  ( provider -- flag )
