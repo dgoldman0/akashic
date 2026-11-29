@@ -239,7 +239,6 @@ VARIABLE _DBQ-FLAGS
 \ Startup applets: set via DESK-QUEUE-LAUNCH before DESK-RUN.
 \ DESK-INIT-CB launches them after the screen & region are ready.
 8 CONSTANT _DESK-PEND-MAX
-512 CONSTANT _DESK-AGENT-PROMPT-CAP
 CREATE _DESK-PEND-BUF  _DESK-PEND-MAX CELLS ALLOT
 VARIABLE _DESK-PEND-N
 0 _DESK-PEND-N !
@@ -389,7 +388,6 @@ _DESK-CURRENT-STATE CFACET-SIZE CMP-FIELD: _DESK-AGENT-FACET
 _DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AGENT-MANDATE
 _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT
 _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT-RGN
-_DESK-CURRENT-STATE _DESK-AGENT-PROMPT-CAP CMP-FIELD: _DESK-AGENT-PROMPT-BUF
 \ The machine's passphrase keyring, in Desk's own home, or 0 when Desk has
 \ none, and the status its opening gave; what the keyring's screen chose,
 \ for Desk to carry out once the screen has closed; the derivation Desk
@@ -403,7 +401,7 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-OP
 _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-TOLD
 _DESK-CURRENT-STATE CMP-CELL: _DESK-PROMPT-MODE
 _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-FIRST-U
-_DESK-CURRENT-STATE _DESK-AGENT-PROMPT-CAP CMP-FIELD: _DESK-KEYRING-FIRST
+_DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-FIRST
 
 \ Completed-shell banks.  The text arena owns labels/titles/action IDs;
 \ observers never borrow slots.  A bank starts small and is replaced by one
@@ -1584,9 +1582,11 @@ VARIABLE _DSBI-STATUS
 
 : _DESK-KEYRING-PROMPT?  ( -- flag )  _DESK-PROMPT-MODE @ _DESK-PM-ASK <> ;
 
+\ The first entry of a new passphrase is kept in a copy of its own size,
+\ wiped and freed here.
 : _DESK-KEYRING-FIRST-WIPE  ( -- )
-    _DESK-KEYRING-FIRST _DESK-AGENT-PROMPT-CAP 0 FILL
-    0 _DESK-KEYRING-FIRST-U ! ;
+    _DESK-KEYRING-FIRST @ ?DUP IF DUP _DESK-KEYRING-FIRST-U @ 0 FILL FREE THEN
+    0 _DESK-KEYRING-FIRST ! 0 _DESK-KEYRING-FIRST-U ! ;
 
 \ Returns PROMPT to asking the Agent, unmasked, with no passphrase left
 \ in it or in Desk.
@@ -1648,13 +1648,20 @@ VARIABLE _DSBI-STATUS
         ASHELL-TOAST-WARNING
         _DESK-PROMPT-MODE @ _DESK-KEYRING-ASK EXIT
     THEN
-    DUP _DESK-KEYRING-FIRST-U !  _DESK-KEYRING-FIRST SWAP MOVE
+    _DESK-KEYRING-FIRST-WIPE
+    DUP ALLOCATE IF
+        DROP 2DROP S" No memory is left for the passphrase" 2000
+        ASHELL-TOAST-WARNING
+        _DESK-PROMPT-MODE @ _DESK-KEYRING-ASK EXIT
+    THEN
+    _DESK-KEYRING-FIRST !
+    DUP _DESK-KEYRING-FIRST-U !  _DESK-KEYRING-FIRST @ SWAP MOVE
     _DESK-PROMPT-MODE @ 1+ _DESK-KEYRING-ASK ;
 
 \ The second entry, the same as the first, starts the setup, the change
 \ or the start over; a different one asks for both again.
 : _DESK-KEYRING-AGAIN-SUBMIT  ( prompt -- )
-    DUP PRM-GET-TEXT _DESK-KEYRING-FIRST _DESK-KEYRING-FIRST-U @ COMPARE IF
+    DUP PRM-GET-TEXT _DESK-KEYRING-FIRST @ _DESK-KEYRING-FIRST-U @ COMPARE IF
         _DESK-PROMPT-MODE @ 1- >R  _DESK-KEYRING-PROMPT-END
         S" The two passphrases differ" 2000 ASHELL-TOAST-WARNING
         R> _DESK-KEYRING-ASK EXIT
@@ -2113,8 +2120,8 @@ VARIABLE _DMC-CANDIDATE
     THEN
 
     SCR-H 1- 0 1 SCR-W RGN-NEW DUP _DESK-AGENT-PROMPT-RGN !
-    _DESK-AGENT-PROMPT-BUF _DESK-AGENT-PROMPT-CAP PRM-NEW
-    DUP _DESK-AGENT-PROMPT !
+    \ Its text grows to what is typed or pasted into it.
+    0 0 PRM-NEW DUP _DESK-AGENT-PROMPT ! DUP PRM-GROWS!
     ['] _DESK-AGENT-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
     ['] _DESK-AGENT-PROMPT-CANCEL OVER PRM-ON-CANCEL
     _DTH-TBAR-FG @ _DTH-TBAR-BG @ ROT PRM-COLORS! ;

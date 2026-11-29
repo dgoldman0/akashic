@@ -389,7 +389,7 @@ KINDS["input"] = Kind(
     same=(
         "INP-GET-TEXT", "INP-ON-SUBMIT", "INP-CURSOR-POS", "INP-MASK@",
         "INP-PLACEHOLDER@", "INP-SHOWN-STATE", "INP-BUFFER@",
-        "INP-DESCRIPTOR-DISJOINT?",
+        "INP-DESCRIPTOR-DISJOINT?", "INP-GROWS!",
     ),
     other=("INP-NEW", "INP-FREE"),
     minimum=14,
@@ -414,6 +414,8 @@ _IN-A _WR-W !  S" shown" _IN-A INP-SET-TEXT  _IN-A WDG-DRAW
 : _IQ7  _WR-W @ INP-BUFFER@ 2DROP ;               ' _IQ7 _WR-STILL
 : _IQ8  _WR-OUT 4096 _WR-W @ INP-DESCRIPTOR-DISJOINT? DROP ;
 ' _IQ8 _WR-STILL
+\ Growing changes nothing shown until the text needs the room.
+: _IQ9  _WR-W @ INP-GROWS! ;                      ' _IQ9 _WR-STILL
 ''',
 )
 
@@ -427,7 +429,7 @@ KINDS["prompt"] = Kind(
     same=(
         "PRM-ACTIVE?", "PRM-GET-TEXT", "PRM-ON-SUBMIT", "PRM-ON-CANCEL",
         "PRM-GENUINE?", "PRM-INSTANCE@", "PRM-FIELD-ROOT",
-        "PRM-FIELD-CAPTURE",
+        "PRM-FIELD-CAPTURE", "PRM-GROWS!",
     ),
     other=("PRM-NEW", "PRM-FREE"),
     minimum=18,
@@ -461,6 +463,7 @@ _PR-A _WR-W !
 : _PQ6  _WR-W @ PRM-INSTANCE@ DROP ;             ' _PQ6 _WR-STILL
 : _PQ7  _WR-W @ PRM-FIELD-ROOT 2DROP 2DROP ;     ' _PQ7 _WR-STILL
 : _PQ8  _WR-OUT 4096 _WR-W @ PRM-FIELD-CAPTURE 2DROP ;   ' _PQ8 _WR-STILL
+: _PQ9  _WR-W @ PRM-GROWS! ;                     ' _PQ9 _WR-STILL
 ''',
 )
 

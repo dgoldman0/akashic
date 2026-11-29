@@ -117,3 +117,36 @@ def test_drawing_a_prompt_again_moves_no_revision() -> None:
     )
 
     assert values[::-1] == [-1, -1, 0, 0]
+
+
+GROWING = [
+    "80 24 SCR-NEW DUP SCR-USE SCR-CLEAR",
+    "CREATE _GEV 24 ALLOT VARIABLE _GP VARIABLE _FP CREATE _FBUF 64 ALLOT",
+    "23 0 1 40 RGN-NEW 0 0 PRM-NEW DUP PRM-GROWS! _GP !",
+    "22 0 1 40 RGN-NEW _FBUF 64 PRM-NEW _FP !",
+    ": _KEY  ( cp prompt -- )  KEY-T-CHAR _GEV ! SWAP _GEV 8 + ! 0 _GEV 16 + ! _GEV SWAP WDG-HANDLE DROP ;",
+    # Types N letters, a to z over and over, into PROMPT.
+    ": _TYPE  ( n prompt -- )  SWAP 0 ?DO I 26 MOD 97 + OVER _KEY LOOP DROP ;",
+    ": _LETTERS?  ( prompt -- flag )  PRM-GET-TEXT -1 SWAP 0 ?DO OVER I + C@ I 26 MOD 97 + = AND LOOP NIP ;",
+    "CREATE _LONG 5000 ALLOT  _LONG 5000 120 FILL",
+    ': _ASK S" Ask:" ; _ASK 0 0 _GP @ PRM-SHOW _ASK 0 0 _FP @ PRM-SHOW',
+]
+
+
+def test_a_growing_prompt_takes_text_past_any_buffer() -> None:
+    values = _numbers(
+        GROWING
+        + [
+            # 3,000 letters typed into a prompt that began with no buffer.
+            "3000 _GP @ _TYPE _GP @ PRM-GET-TEXT NIP _GP @ _LETTERS?",
+            "_GP @ _PRM-O-INPUT + @ INP-BUFFER@ NIP 3000 >=",
+            # Text set at once is kept whole.
+            "_LONG 5000 _GP @ _PRM-O-INPUT + @ INP-SET-TEXT _GP @ PRM-GET-TEXT NIP",
+            # A prompt with a buffer of its own and no growth still stops there.
+            "100 _FP @ _TYPE _FP @ PRM-GET-TEXT NIP",
+            "_LONG 5000 _FP @ _PRM-O-INPUT + @ INP-SET-TEXT _FP @ PRM-GET-TEXT NIP",
+        ]
+        + _report(6),
+        roots=ROOTS,
+    )
+    assert values[::-1] == [3000, -1, -1, 5000, 64, 64]

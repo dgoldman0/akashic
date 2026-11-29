@@ -20,6 +20,7 @@ the signature `( prompt -- )`.
 | `PRM-COLORS!` | `( fg bg prompt -- )` | Set xterm-256 colors |
 | `PRM-MASK!` | `( codepoint prompt -- )` | Set input masking; zero disables it |
 | `PRM-WIPE` | `( prompt -- )` | Zero the full caller-owned input buffer |
+| `PRM-GROWS!` | `( prompt -- )` | Grow the input's buffer to its text (`INP-GROWS!`); the Agent's and Desk's prompts begin with none |
 | `PRM-SET-BOUNDS` | `( row col h w prompt -- )` | Follow a relaid-out status element |
 | `PRM-FREE` | `( prompt -- )` | Free prompt-owned allocations |
 | `PRM-INSTANCE@` | `( prompt -- instance\|0 )` | The prompt's lifetime identity |

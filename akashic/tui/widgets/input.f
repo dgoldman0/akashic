@@ -24,7 +24,10 @@
 \
 \  The edit buffer is caller-provided — the widget does not allocate
 \  storage for the text.  The caller decides where the memory lives
-\  (stack, dictionary, XMEM).
+\  (stack, dictionary, XMEM).  A widget INP-GROWS! marks grows its buffer
+\  instead of refusing what does not fit: it takes a buffer of its own,
+\  twice the size or the need, moves the text and wipes the buffer it
+\  left, so only memory bounds its text.  It frees that buffer with itself.
 \
 \  Input Descriptor (header + 11 cells = 128 bytes):
 \    +0..+32  widget header   type=WDG-T-INPUT
@@ -39,6 +42,7 @@
 \    +104     mask-cp         Draw this codepoint instead of input (0 = plain)
 \    +112     anchor          Selection anchor byte offset (-1 = none)
 \    +120     pressed         True while a primary press made here is held
+\    +128     grows           INP-F-GROWS, and INP-F-OWNS once the buffer is its own
 \
 \  Prefix: INP- (public), _INP- (internal)
 \  Provider: akashic-tui-input
@@ -72,8 +76,35 @@ REQUIRE ../../utils/memory-span.f
 104 CONSTANT _INP-O-MASK-CP      \ replacement codepoint (0 = unmasked)
 112 CONSTANT _INP-O-ANCHOR       \ selection anchor byte offset (-1 = none)
 120 CONSTANT _INP-O-PRESSED      \ primary press made here is held
+128 CONSTANT _INP-O-GROWS        \ INP-F- flags: the buffer grows, and is its own
 
-128 CONSTANT _INP-DESC-SIZE       \ total descriptor size
+136 CONSTANT _INP-DESC-SIZE       \ total descriptor size
+
+1 CONSTANT INP-F-GROWS
+2 CONSTANT INP-F-OWNS
+
+VARIABLE _INP-RM-W
+VARIABLE _INP-RM-NEED
+VARIABLE _INP-RM-NEW
+
+\ Whether the buffer can hold NEED bytes: it can, or the widget grows and
+\ takes one that can, twice the size or NEED, 64 bytes at least, with the
+\ text moved into it and the buffer it left wiped, and freed when its own.
+: _INP-ROOM  ( need widget -- flag )
+    _INP-RM-W ! _INP-RM-NEED !
+    _INP-RM-NEED @ _INP-RM-W @ _INP-O-BUF-CAP + @ > 0= IF -1 EXIT THEN
+    _INP-RM-W @ _INP-O-GROWS + @ INP-F-GROWS AND 0= IF 0 EXIT THEN
+    _INP-RM-W @ _INP-O-BUF-CAP + @ 2* _INP-RM-NEED @ MAX 64 MAX _INP-RM-NEED !
+    _INP-RM-NEED @ ALLOCATE IF DROP 0 EXIT THEN _INP-RM-NEW !
+    _INP-RM-W @ _INP-O-BUF-A + @ ?DUP IF
+        DUP _INP-RM-NEW @ _INP-RM-W @ _INP-O-BUF-LEN + @ CMOVE
+        DUP _INP-RM-W @ _INP-O-BUF-CAP + @ 0 FILL
+        _INP-RM-W @ _INP-O-GROWS + @ INP-F-OWNS AND IF FREE ELSE DROP THEN
+    THEN
+    _INP-RM-NEW @ _INP-RM-W @ _INP-O-BUF-A + !
+    _INP-RM-NEED @ _INP-RM-W @ _INP-O-BUF-CAP + !
+    INP-F-OWNS _INP-RM-W @ _INP-O-GROWS + DUP @ ROT OR SWAP !
+    -1 ;
 
 \ =====================================================================
 \ 2. Characters and cells
@@ -301,11 +332,10 @@ CREATE _INP-INS-BUF 4 ALLOT               \ temp encode buffer (max 4 bytes)
     SWAP                                    \ ( widget cp )
     _INP-INS-BUF UTF8-ENCODE               \ ( widget buf' )
     _INP-INS-BUF - _INP-INS-TMP !          \ byte count of encoded cp
-    \ Check capacity
+    \ Room for it, the buffer grown when the widget grows it
     DUP _INP-O-BUF-LEN + @
     _INP-INS-TMP @ +                        \ new length
-    OVER _INP-O-BUF-CAP + @
-    > IF DROP EXIT THEN                     \ would overflow — reject
+    OVER _INP-ROOM 0= IF DROP EXIT THEN     \ no room — reject
     \ Shift bytes right from cursor to make room
     DUP >R                                  \ R: widget
     R@ _INP-O-BUF-A + @
@@ -668,16 +698,20 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
     0              OVER _INP-O-SUBMIT-XT + !
     0              OVER _INP-O-MASK-CP   + !   \ unmasked
     -1             OVER _INP-O-ANCHOR    + !   \ no selection
-    0              OVER _INP-O-PRESSED   + ! ;
+    0              OVER _INP-O-PRESSED   + !
+    0              OVER _INP-O-GROWS     + ! ;
 
 \ =====================================================================
 \ 8. Public API
 \ =====================================================================
 
 \ INP-SET-TEXT ( text-a text-u widget -- )
-\   Set content programmatically.  Clamps to capacity.
+\   Set content programmatically.  A widget that grows takes room for the
+\   whole text; otherwise, or without memory, it clamps to capacity.
 : INP-SET-TEXT  ( text-a text-u widget -- )
     >R                                      \ R: widget
+    0 R@ _INP-O-BUF-LEN + !                 \ the old text moves no more
+    DUP R@ _INP-ROOM DROP
     R@ _INP-O-BUF-CAP + @ MIN              \ clamp len
     DUP R@ _INP-O-BUF-LEN + !             \ store len
     R@ _INP-O-BUF-A + @                   \ dst
@@ -759,14 +793,25 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
     R> DROP
     3 ROLL _INP-O-SCROLL + @ 0 MAX ;
 
+\ INP-GROWS! ( widget -- )
+\   The widget grows its buffer to what its text needs.
+: INP-GROWS!  ( widget -- )
+    _INP-O-GROWS + DUP @ INP-F-GROWS OR SWAP ! ;
+
 \ INP-FREE ( widget -- )
-\   Free the widget; the buffer INP-NEW was given stays its caller's.
+\   Free the widget; the buffer INP-NEW was given stays its caller's, and
+\   one the widget grew into is wiped and freed with it.
 : INP-FREE  ( widget -- )
+    DUP _INP-O-GROWS + @ INP-F-OWNS AND IF
+        DUP _INP-O-BUF-A + @ OVER _INP-O-BUF-CAP + @ 0 FILL
+        DUP _INP-O-BUF-A + @ FREE
+    THEN
     FREE ;
 
 \ INP-BUFFER@ ( widget -- buf cap )
 \   The buffer INP-NEW was given, so that the caller that owns it can free
-\   it.
+\   it; once a growing widget has taken a buffer of its own, that one,
+\   which only INP-FREE frees.
 : INP-BUFFER@  ( widget -- buf cap )
     DUP _INP-O-BUF-A + @ SWAP _INP-O-BUF-CAP + @ ;
 

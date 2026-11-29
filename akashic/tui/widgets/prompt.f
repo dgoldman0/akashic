@@ -24,6 +24,7 @@
 \    PRM-MASK!        ( codepoint prompt -- )  0 disables masking
 \    PRM-PLACEHOLDER! ( text-a text-u prompt -- )  0 0 for none
 \    PRM-WIPE         ( prompt -- )          Zero caller-owned input
+\    PRM-GROWS!       ( prompt -- )          Grow the input to its text
 \    PRM-SET-BOUNDS   ( row col h w prompt -- )
 \    PRM-FREE         ( prompt -- )
 \    PRM-INSTANCE@    ( prompt -- instance|0 )
@@ -220,6 +221,9 @@ VARIABLE _PRM-S-LU
 
 : PRM-WIPE  ( prompt -- )
     DUP _PRM-O-INPUT + @ INP-WIPE  _PRM-FOLLOW ;
+
+\ The prompt's input grows its buffer to what its text needs (INP-GROWS!).
+: PRM-GROWS!  ( prompt -- ) _PRM-O-INPUT + @ INP-GROWS! ;
 
 : PRM-SET-BOUNDS  ( row col h w prompt -- )
     >R

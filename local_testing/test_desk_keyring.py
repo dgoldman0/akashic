@@ -42,7 +42,7 @@ T-SET PLSET-HOME CONSTANT T-PLACE
 \ A fresh Desk with its prompt, as Desk makes it, and a keyring over FILE.
 : T-START  ( file-a file-u -- )
     T-DESK
-    T-RGN _DESK-AGENT-PROMPT-BUF _DESK-AGENT-PROMPT-CAP PRM-NEW
+    T-RGN 0 0 PRM-NEW DUP PRM-GROWS!
     ['] _DESK-AGENT-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
     ['] _DESK-AGENT-PROMPT-CANCEL OVER PRM-ON-CANCEL
     _DESK-AGENT-PROMPT !
@@ -61,10 +61,11 @@ CREATE T-EV 32 ALLOT
 : T-ACTIVE.  ( -- ) _DESK-AGENT-PROMPT @ PRM-ACTIVE? . ;
 : T-MASK.  ( -- ) _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-MASK@ . ;
 : T-TEXT.  ( -- ) _DESK-AGENT-PROMPT @ PRM-GET-TEXT NIP . ;
-\ Whether no passphrase is left in the prompt's buffer or in Desk.
+\ Whether no passphrase is left in the prompt's buffer or in Desk, whose
+\ copy of a first entry is gone.
 : T-WIPED.  ( -- )
-    _DESK-AGENT-PROMPT-BUF _DESK-AGENT-PROMPT-CAP T-ZERO?
-    _DESK-KEYRING-FIRST _DESK-AGENT-PROMPT-CAP T-ZERO? AND
+    _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-BUFFER@ T-ZERO?
+    _DESK-KEYRING-FIRST @ 0= AND
     _DESK-KEYRING-FIRST-U @ 0= AND . ;
 : T-NOTICE.  ( -- ) _ASHELL-TOAST-MSG 2@ TYPE ;
 : T-STATE.  ( -- ) _DESK-KEYRING @ KEYRING-STATE@ . ;

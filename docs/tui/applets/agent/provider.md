@@ -265,7 +265,8 @@ row requires one visible local review. Destructive and external effects are not
 present in any built-in profile.
 
 Observation results are capped per facet entry (text results currently at 4096 raw
-bytes), prompts at 512 bytes, and prior history at 12 messages and 4096 bytes.
+bytes), and prior history at 12 messages and 4096 bytes; the prompt grows to
+what is typed or pasted.
 Each run also receives a ten-minute wall-time budget, a profile-specific tool
 count, and an aggregate disclosure budget. Token and memory fields are zero
 because those meters are not yet implemented; the UI and documentation must

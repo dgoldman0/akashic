@@ -116,7 +116,8 @@ def test_passphrases_go_through_desks_masked_prompt() -> None:
     end = _definition(source, "_DESK-KEYRING-PROMPT-END")
     _in_order(end, "PRM-WIPE", "0 SWAP PRM-MASK!", "_DESK-PM-ASK _DESK-PROMPT-MODE !",
               "_DESK-KEYRING-FIRST-WIPE")
-    assert "_DESK-AGENT-PROMPT-CAP 0 FILL" in _definition(source, "_DESK-KEYRING-FIRST-WIPE")
+    assert "_DESK-KEYRING-FIRST-U @ 0 FILL FREE" in _definition(
+        source, "_DESK-KEYRING-FIRST-WIPE")
 
     # Each entry leaves the prompt as soon as the keyring has taken it.
     unlock = _definition(source, "_DESK-KEYRING-UNLOCK-SUBMIT")
@@ -128,6 +129,6 @@ def test_passphrases_go_through_desks_masked_prompt() -> None:
     assert "KEYRING-ITERATIONS-DEFAULT" in again
     first = _definition(source, "_DESK-KEYRING-NEW-SUBMIT")
     _in_order(first, "_DESK-UTF8-CHARS _DESK-KEYRING-MIN-CHARS <",
-              "_DESK-KEYRING-FIRST SWAP MOVE", "_DESK-PROMPT-MODE @ 1+ _DESK-KEYRING-ASK")
+              "_DESK-KEYRING-FIRST @ SWAP MOVE", "_DESK-PROMPT-MODE @ 1+ _DESK-KEYRING-ASK")
     # Escape stops Desk asking until something asks the keyring again.
     assert "KEYRING-WANT-CLEAR" in _definition(source, "_DESK-KEYRING-PROMPT-CANCEL")
