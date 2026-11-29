@@ -75,12 +75,10 @@ REQUIRE ../../../../../net/sse.f
 9 CONSTANT ANTR-S-MODEL     \ the turn names a model the provider cannot run
 
 \ Only memory bounds a turn's history, its run's messages, the response
-\ being assembled, the request body and an HTTP error's body; each grows
-\ to what it holds.
-\ Capability JSON goes to the model as a tool result's text: 32 KiB here
-\ admits the proven 4 KiB raw result ceiling, as for the Responses engine.
+\ being assembled, the request body, an HTTP error's body and a tool's
+\ output, the capability JSON that goes to the model as a result's text;
+\ each grows to what it holds.
 1024  CONSTANT ANTR-WIRE-FIRST     \ the head buffer's first size; it doubles
-32768 CONSTANT ANTR-TOOL-OUTPUT-CAPACITY
 4096  CONSTANT ANTR-RECV-CAPACITY
 128   CONSTANT ANTR-CALL-ID-CAPACITY
 
@@ -249,8 +247,8 @@ _ANTR-S-REQUEST HTTP-REQUEST-SIZE + CONSTANT _ANTR-S-HTTP
 _ANTR-S-HTTP HSTR-PARSER-SIZE + CONSTANT _ANTR-S-SSE
 _ANTR-S-SSE SSE-PARSER-SIZE + CONSTANT _ANTR-S-EVENT
 _ANTR-S-EVENT ANTHROPIC-EVENT-SIZE + CONSTANT _ANTR-S-ARGS
-_ANTR-S-ARGS CV-SIZE + CONSTANT _ANTR-S-TOOL-OUTPUT
-_ANTR-S-TOOL-OUTPUT ANTR-TOOL-OUTPUT-CAPACITY + CONSTANT _ANTR-S-RECV
+_ANTR-S-ARGS CV-SIZE + CONSTANT _ANTR-S-TOOL-OUTPUT   \ its address and room
+_ANTR-S-TOOL-OUTPUT 16 + CONSTANT _ANTR-S-RECV
 _ANTR-S-RECV ANTR-RECV-CAPACITY + CONSTANT _ANTR-S-CALL-ID
 _ANTR-S-CALL-ID ANTR-CALL-ID-CAPACITY + CONSTANT ANTHROPIC-SESSION-SIZE
 
@@ -295,7 +293,21 @@ _ANTR-S-CALL-ID ANTR-CALL-ID-CAPACITY + CONSTANT ANTHROPIC-SESSION-SIZE
 : ANTR-S.SSE           ( session -- parser ) _ANTR-S-SSE + ;
 : ANTR-S.EVENT         ( session -- event ) _ANTR-S-EVENT + ;
 : ANTR-S.ARGS          ( session -- value ) _ANTR-S-ARGS + ;
-: ANTR-S.TOOL-OUTPUT   ( session -- buffer ) _ANTR-S-TOOL-OUTPUT + ;
+: ANTR-S.TOOL-OUTPUT   ( session -- buffer ) _ANTR-S-TOOL-OUTPUT + @ ;
+: ANTR-S.TOOL-OUT      ( session -- cell ) _ANTR-S-TOOL-OUTPUT + ;
+
+\ Gives back the tool output's buffer, wiped.
+: _ANTR-TOOL-OUT-FREE  ( session -- )
+    ANTR-S.TOOL-OUT DUP @ ?DUP IF OVER CELL+ @ 0 FILL DUP @ FREE THEN
+    0 OVER ! 0 SWAP CELL+ ! ;
+
+\ Room for NEED bytes of tool output, what it held not kept.
+: _ANTR-TOOL-ROOM  ( need session -- status )
+    ANTR-S.TOOL-OUT >R
+    DUP R@ CELL+ @ > 0= IF DROP R> DROP ANTR-S-OK EXIT THEN
+    DUP ALLOCATE IF 2DROP R> DROP ANTR-S-NOMEM EXIT THEN
+    R@ @ ?DUP IF DUP R@ CELL+ @ 0 FILL FREE THEN
+    R@ ! R> CELL+ ! ANTR-S-OK ;
 : ANTR-S.RECV          ( session -- buffer ) _ANTR-S-RECV + ;
 : ANTR-S.ERROR-BODY    ( session -- gbuf ) _ANTR-S-ERROR-BODY + ;
 : ANTR-S.CALL-ID       ( session -- buffer ) _ANTR-S-CALL-ID + ;
@@ -325,6 +337,7 @@ DEFER _ANTR-CLOSE-RESULT
     DUP ANTR-S.TMP ANTG-FREE
     DUP ANTR-S.PENDING ANTG-FREE
     DUP ANTR-S.ERROR-BODY ANTG-FREE
+    DUP _ANTR-TOOL-OUT-FREE
     ANTR-S.REFUSAL ANTG-FREE ;
 
 \ Doubles the head buffer, and starts the request over in it.
@@ -1281,8 +1294,9 @@ VARIABLE _ANTRTR-S
 \ The text of a result that bears none: its status, as JSON.
 : _ANTR-TOOL-STATUS-JSON  ( status session -- status )
     _ANTRTR-S ! _ANTRTR-STATUS !
+    64 _ANTRTR-S @ _ANTR-TOOL-ROOM ?DUP IF EXIT THEN
     JSON-BUILD-RESET
-    _ANTRTR-S @ ANTR-S.TOOL-OUTPUT ANTR-TOOL-OUTPUT-CAPACITY JSON-SET-OUTPUT
+    _ANTRTR-S @ ANTR-S.TOOL-OUTPUT 64 JSON-SET-OUTPUT
     JSON-{
     S" ok" 0 JSON-KV-BOOL
     S" status" _ANTRTR-STATUS @ JSON-KV-NUM
@@ -1303,10 +1317,9 @@ VARIABLE _ANTRTR-S
     _ANTRTR-S @ ANTR-S.CAP @ CAP-ID
     _ANTRTR-NA @ _ANTRTR-NU @ STR-STR= 0= IF ANTR-S-INVALID EXIT THEN
     _ANTRTR-STATUS @ CBUS-RESULT-BEARING? IF
-        _ANTRTR-V @ _ANTRTR-S @ ANTR-S.TOOL-OUTPUT
-        ANTR-TOOL-OUTPUT-CAPACITY CAPJSON-ENCODE-OUTPUT
-        DUP IF 2DROP ANTR-S-CAPACITY EXIT THEN
-        DROP _ANTRTR-S @ ANTR-S.TOOL-OUTPUT-U !
+        _ANTRTR-V @ _ANTRTR-S @ ANTR-S.TOOL-OUT IVJSON-ENCODE-GROWN
+        ?DUP IF NIP IVJSON-E-NOMEM = IF ANTR-S-NOMEM ELSE ANTR-S-CAPACITY THEN EXIT THEN
+        _ANTRTR-S @ ANTR-S.TOOL-OUTPUT-U !
     ELSE
         _ANTRTR-STATUS @ _ANTRTR-S @ _ANTR-TOOL-STATUS-JSON ?DUP IF EXIT THEN
     THEN

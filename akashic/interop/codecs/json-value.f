@@ -666,6 +666,31 @@ VARIABLE _IVJE-CAP
 : IVJSON-ENCODE  ( value buffer capacity -- length ior )
     ['] _IVJSON-ENCODE-PLAIN-IVJSON-GUARDED JSON-WITH-BUILDER ;
 
+VARIABLE _IVJG-V
+VARIABLE _IVJG-C
+VARIABLE _IVJG-NEED
+VARIABLE _IVJG-NEW
+
+\ IVJSON-ENCODE-GROWN ( value buffer-cell -- length ior )
+\   Encodes VALUE into the buffer BUFFER-CELL describes, its address and
+\   then its room, growing the buffer to twice its room, 4096 bytes at
+\   least, until the value fits, so only memory bounds the value; the
+\   encoder's IVJSON-E-CAPACITY means only that its output ran out.  A
+\   buffer it leaves behind is wiped and freed; the caller owns the one it
+\   holds, and wipes and frees it.  IVJSON-E-NOMEM leaves the cell as it was.
+: IVJSON-ENCODE-GROWN  ( value buffer-cell -- length ior )
+    _IVJG-C ! _IVJG-V !
+    BEGIN
+        _IVJG-V @ _IVJG-C @ @ _IVJG-C @ CELL+ @ IVJSON-ENCODE
+        DUP IVJSON-E-CAPACITY =
+    WHILE
+        2DROP
+        _IVJG-C @ CELL+ @ 2* 4096 MAX _IVJG-NEED !
+        _IVJG-NEED @ ALLOCATE IF DROP 0 IVJSON-E-NOMEM EXIT THEN _IVJG-NEW !
+        _IVJG-C @ @ ?DUP IF DUP _IVJG-C @ CELL+ @ 0 FILL FREE THEN
+        _IVJG-NEW @ _IVJG-C @ !  _IVJG-NEED @ _IVJG-C @ CELL+ !
+    REPEAT ;
+
 \ Exact review/seal representation.  Every recursive node carries a type
 \ label, so values such as STRING and RESOURCE can never share canonical
 \ bytes merely because their payload text is equal.

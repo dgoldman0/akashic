@@ -279,6 +279,12 @@ VARIABLE _AMDB-LIMIT
     R@ AMRUN.DISCLOSURE-USED @ MIN NEGATE
     R> AMRUN.DISCLOSURE-USED +! ;
 
+\ The bytes the run may still disclose: its budget less what it has used
+\ or reserved, 0 at the least.
+: AMRUN-DISCLOSE-REMAINING  ( run -- bytes )
+    DUP AMRUN.MANDATE MAND.DISCLOSURE-BUDGET @
+    SWAP AMRUN.DISCLOSURE-USED @ - 0 MAX ;
+
 : _AMRUN-DISCLOSE-RESERVE  ( bytes entry run -- status )
     _AMD-RUN ! _AMD-ENTRY ! _AMD-N !
     _AMD-N @ 0< IF AMRUN-S-INVALID EXIT THEN

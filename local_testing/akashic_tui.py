@@ -688,8 +688,6 @@ CREATE _cx-event AGENT-EVENT-SIZE ALLOT
     _cx-stack ;
 
 : _cx-model-context-exact-boundaries  ( -- )
-    ACTX-CALL-JSON-CAPACITY CBR-ARGS-CANONICAL-MAX = _cx-assert
-    ACTX-RESULT-JSON-CAPACITY 32768 = _cx-assert
     ACTX-NEW DUP ACTX-S-OK = _cx-assert DROP
         DUP _cx-boundary-context ! DROP
     _cx-large 65535 [CHAR] A FILL
@@ -707,10 +705,12 @@ CREATE _cx-event AGENT-EVENT-SIZE ALLOT
     _cx-value CV-FREE
     _cx-large 65535 _cx-value CV-STRING! 0= _cx-assert
     41 S" org.akashic.boundary" S" boundary.call"
-        S" call-one-over" _cx-value _cx-boundary-context @
+        S" call-past" _cx-value _cx-boundary-context @
         ACTX-APPEND-TOOL-CALL-VALUE
-    DUP ACTX-S-CODEC = _cx-assert DROP 0= _cx-assert
-    _cx-boundary-context @ ACTX.COUNT @ _cx-before @ = _cx-assert
+    DUP ACTX-S-OK = _cx-assert DROP DUP 0<> _cx-assert
+    DUP ACTXI-DATA-TEXT NIP 65537 = _cx-assert DROP
+    _cx-boundary-context @ ACTX.COUNT @ DUP 2 = _cx-assert
+        _cx-before !
 
     _cx-value CV-FREE
     _cx-large 32766 _cx-value CV-STRING! 0= _cx-assert
@@ -719,16 +719,17 @@ CREATE _cx-event AGENT-EVENT-SIZE ALLOT
         ACTX-APPEND-TOOL-RESULT-VALUE
     DUP ACTX-S-OK = _cx-assert DROP DUP 0<> _cx-assert
     DUP ACTXI-DATA-TEXT NIP 32768 = _cx-assert DROP
-    _cx-boundary-context @ ACTX.COUNT @ DUP 2 = _cx-assert
+    _cx-boundary-context @ ACTX.COUNT @ DUP 3 = _cx-assert
         _cx-before !
 
     _cx-value CV-FREE
     _cx-large 32767 _cx-value CV-STRING! 0= _cx-assert
     41 S" org.akashic.boundary" S" boundary.result"
-        S" result-one-over" _cx-value CBUS-S-OK _cx-boundary-context @
+        S" result-past" _cx-value CBUS-S-OK _cx-boundary-context @
         ACTX-APPEND-TOOL-RESULT-VALUE
-    DUP ACTX-S-CODEC = _cx-assert DROP 0= _cx-assert
-    _cx-boundary-context @ ACTX.COUNT @ _cx-before @ = _cx-assert
+    DUP ACTX-S-OK = _cx-assert DROP DUP 0<> _cx-assert
+    DUP ACTXI-DATA-TEXT NIP 32769 = _cx-assert DROP
+    _cx-boundary-context @ ACTX.COUNT @ _cx-before @ 1+ = _cx-assert
     _cx-boundary-context @ ACTX-FREE 0 _cx-boundary-context !
     _cx-value CV-FREE
     _cx-stack ;
@@ -749,19 +750,19 @@ CREATE _cx-event AGENT-EVENT-SIZE ALLOT
     _cx-boundary-context @ ACTX.COUNT @ DUP 1 = _cx-assert
         _cx-before !
 
-    \ The same value is intentionally too large for provider-visible
-    \ results: broadening review/call input must not broaden output.
+    \ The same value goes to the model as a result: only memory bounds
+    \ a result.
     41 S" org.akashic.library.applet" S" library.collection.create"
         S" call-library-max" _cx-value CBUS-S-OK _cx-boundary-context @
         ACTX-APPEND-TOOL-RESULT-VALUE
-    DUP ACTX-S-CODEC = _cx-assert DROP 0= _cx-assert
-    _cx-boundary-context @ ACTX.COUNT @ _cx-before @ = _cx-assert
+    DUP ACTX-S-OK = _cx-assert DROP DUP 0<> _cx-assert
+    DUP ACTXI-DATA-TEXT NIP 42890 = _cx-assert DROP
+    _cx-boundary-context @ ACTX.COUNT @ _cx-before @ 1+ = _cx-assert
     _cx-boundary-context @ ACTX-FREE 0 _cx-boundary-context !
     _cx-value CV-FREE
     _cx-stack ;
 
 : _cx-scripted-result-boundaries  ( -- )
-    SCRIPTED-TOOL-OUTPUT-CAPACITY 32768 = _cx-assert
     SCRIPTED-PROVIDER-NEW DUP 0= _cx-assert DROP
         DUP _cx-provider ! DROP
     AEQ-NEW DUP 0= _cx-assert DROP DUP _cx-queue ! DROP
@@ -771,15 +772,20 @@ CREATE _cx-event AGENT-EVENT-SIZE ALLOT
     _SP-WAITING _cx-scripted-context @ _SPC.STATE !
     _cx-large 32767 [CHAR] B FILL
 
-    \ One-byte-over fails atomically and releases transient storage.
+    \ A result past the old 32 KiB is copied whole before transient storage
+    \ is erased, and so is a smaller one.
     _cx-value CV-FREE
     _cx-large 32767 _cx-value CV-STRING! 0= _cx-assert
     73 S" boundary.result" _cx-value CBUS-S-OK
-        _cx-queue @ _cx-provider @ APROV-TOOL-RESULT 1 = _cx-assert
-    _cx-queue @ AEQ.COUNT @ 0= _cx-assert
+        _cx-queue @ _cx-provider @ APROV-TOOL-RESULT 0= _cx-assert
     _SPT-BUF @ 0= _cx-assert
-
-    \ Exact 32 KiB is copied before transient storage is erased.
+    _cx-event AEV-INIT
+    _cx-event _cx-queue @ AEQ-POP _cx-assert
+    _cx-event AEV.KIND @ AEV-TOOL-RESULT = _cx-assert
+    _cx-event AEV.DATA CV-LEN@ 32769 = _cx-assert
+    _cx-event AEV-FREE
+    BEGIN _cx-event _cx-queue @ AEQ-POP WHILE _cx-event AEV-FREE REPEAT
+    _SP-WAITING _cx-scripted-context @ _SPC.STATE !
     _cx-value CV-FREE
     _cx-large 32766 _cx-value CV-STRING! 0= _cx-assert
     73 S" boundary.result" _cx-value CBUS-S-NO-EFFECT
@@ -4811,9 +4817,9 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
     34 _oc-large-array-a @ _oc-large-array-cap @ 2 - + C!
     93 _oc-large-array-a @ _oc-large-array-cap @ 1- + C! ;
 
-\ A continuation with a 100,000-byte input, as much history, and a full
-\ tool result: the encoder says the exact length it needs, and a buffer of
-\ that length holds it.
+\ A continuation with a 100,000-byte input, as much history, and a tool
+\ result as long: the encoder says the exact length it needs, and a buffer
+\ of that length holds it.
 100000 CONSTANT _oc-large-n
 
 : _oc-continue-large  ( buffer capacity -- length status )
@@ -4821,7 +4827,7 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
     _oc-large-input @ _oc-large-n
     _oc-large-history @ _oc-large-n
     S" call-capacity"
-    _oc-large-output @ OAIR-TOOL-OUTPUT-CAPACITY
+    _oc-large-output @ _oc-large-n
     _oc-config _oc-gateway @ R> R> OAI-RESPONSES-CONTINUE-JSON ;
 
 : _oc-test-composed-capacity  ( -- )
@@ -4829,11 +4835,11 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
         ABORT" OpenAI large input allocation failed" _oc-large-input !
     _oc-large-n ALLOCATE
         ABORT" OpenAI large history allocation failed" _oc-large-history !
-    OAIR-TOOL-OUTPUT-CAPACITY ALLOCATE
-        ABORT" OpenAI tool-output capacity allocation failed" _oc-large-output !
+    _oc-large-n ALLOCATE
+        ABORT" OpenAI large tool-output allocation failed" _oc-large-output !
     65 _oc-large-n _oc-large-input @ _oc-large-array!
     66 _oc-large-n _oc-large-history @ _oc-large-array!
-    _oc-large-output @ OAIR-TOOL-OUTPUT-CAPACITY 92 FILL
+    _oc-large-output @ _oc-large-n 92 FILL
     0 0 _oc-continue-large
     DUP OAIREQ-S-CAPACITY = _oc-assert DROP _oc-out-u !
     _oc-out-u @ 200000 > _oc-assert
@@ -19265,6 +19271,7 @@ CREATE _ahs-race-expected RID-SIZE ALLOT
     LOOP DROP -1 ;
 : _ahs-result-measure-throw  ( value -- bytes ior )
     DROP -4242 THROW ;
+VARIABLE _ahs-scratch
 : _ahs-rid!  ( value rid -- ) DUP RID-CLEAR ! ;
 : _ahs-pump  ( count -- ) 0 ?DO 8 _ahs-runtime @ ARUNTIME-PUMP DROP LOOP ;
 
@@ -19769,7 +19776,7 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     _ahs-container CV-INIT
     0 _ahs-container CV-LIST! 0= _ahs-assert
     _ahs-container _ATOOLG-RESULT-BYTES 2 = _ahs-assert
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY _ahs-zero? _ahs-assert
+    _ATGR-JSON @ 0= _ahs-assert _ATGR-JSON CELL+ @ 0= _ahs-assert
     _ahs-container CV-FREE
     1 _ahs-container CV-MAP! 0= _ahs-assert
     S" k" 0 _ahs-container CV-MAP-SLOT! DUP 0= _ahs-assert DROP
@@ -19781,24 +19788,26 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     0 _ahs-container CV.AUX !
     _ahs-container _ATOOLG-RESULT-BYTES
         9223372036854775807 = _ahs-assert
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY _ahs-zero? _ahs-assert
+    _ATGR-JSON @ 0= _ahs-assert
     _ahs-container CV-FREE
 
-    \ Codec failures also erase all prior bytes, not only the written prefix.
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY 83 FILL
+    \ A codec failure frees the scratch too, and so does a THROW: a scratch
+    \ the measurement holds is wiped over its whole room, not only the
+    \ prefix written, and freed before the THROW goes on.  Past the
+    \ allocator's own first cells, the freed bytes read zero.
     _ahs-container CV-INIT 7 _ahs-container CV-F32!
     _ahs-container _ATOOLG-RESULT-JSON-SIZE
     DUP 0<> _ahs-assert 2DROP
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY _ahs-zero? _ahs-assert
+    _ATGR-JSON @ 0= _ahs-assert
     _ahs-container CV-FREE
-
-    \ The same full-capacity wipe runs before propagating a THROW.
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY 84 FILL
+    256 ALLOCATE 0= _ahs-assert DUP _ahs-scratch ! DUP 256 84 FILL
+    _ATGR-JSON ! 256 _ATGR-JSON CELL+ !
     _ahs-container CV-INIT
     _ahs-container ['] _ahs-result-measure-throw
         ['] _ATOOLG-RESULT-JSON-SIZE-AROUND CATCH
     -4242 = _ahs-assert 2DROP
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY _ahs-zero? _ahs-assert
+    _ATGR-JSON @ 0= _ahs-assert
+    _ahs-scratch @ 32 + 160 _ahs-zero? _ahs-assert
     _ahs-container CV-FREE
 
     \ COMPLETE and defensive unknown states take CANCEL's default arm.
@@ -20621,15 +20630,15 @@ VARIABLE _ac-preset
     AAP-PRESET-PRACTICE-ASSIST _ac-allowed-count 23 = _ac-assert
     AAP-PRESET-PRACTICE-LIBRARY-BURROW _ac-allowed-count 24 = _ac-assert
     S" org.akashic.sandbox" S" org.akashic.sandbox/test"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-ASSIST DACAND-P-LIBRARY-BURROW OR
         _ac-candidate-exact? _ac-assert
     \ Installing a module is a reviewed commit.
     S" org.akashic.sandbox" S" org.akashic.sandbox/install"
-        CAP-E-PERSIST DACAND-REVIEW-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-PERSIST DACAND-REVIEW-FLAGS DACAND-RESULT-ANY
         DACAND-P-ASSIST _ac-candidate-exact? _ac-assert
     S" org.akashic.sandbox" S" org.akashic.sandbox/invoke"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-ASSIST _ac-candidate-exact? _ac-assert
     S" org.akashic.sandbox" S" org.akashic.sandbox/list"
         _ac-candidate-find 0= _ac-assert
@@ -21024,7 +21033,7 @@ VARIABLE _dah-hrun
 : _dah-observe-set?  ( facet -- flag )
     _dah-eft !
     S" daybook.agenda.markdown" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" daybook.source" CAP-E-OBSERVE
@@ -21034,46 +21043,46 @@ VARIABLE _dah-hrun
         DACAND-OBSERVE-FLAGS IRES-VFS-URI-MAX _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" pad.document.text" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" fexplorer.resource.selected" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS IRES-VFS-URI-MAX _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" fexplorer.preview.text" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.cell.selected" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS 40 _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.workbook.csv" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.source" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS IRES-VFS-URI-MAX _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" streams.source.query" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" streams.source.read" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact? ;
 
 : _dah-sandbox?  ( facet -- flag )
     >R
     S" org.akashic.sandbox/test" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX R@ _dah-entry-exact?
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY R@ _dah-entry-exact?
     S" org.akashic.sandbox/test" S" org.akashic.sandbox"
         R@ _dah-entry-trusted-target? AND
     S" org.akashic.sandbox/install" CAP-E-PERSIST
-        DACAND-REVIEW-FLAGS DACAND-TEXT-RESULT-MAX R@ _dah-entry-exact? AND
+        DACAND-REVIEW-FLAGS DACAND-RESULT-ANY R@ _dah-entry-exact? AND
     S" org.akashic.sandbox/install" S" org.akashic.sandbox"
         R@ _dah-entry-trusted-target? AND
     S" org.akashic.sandbox/invoke" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX R@ _dah-entry-exact? AND
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY R@ _dah-entry-exact? AND
     S" org.akashic.sandbox/invoke" S" org.akashic.sandbox"
         R> _dah-entry-trusted-target? AND ;
 

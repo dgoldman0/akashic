@@ -45,7 +45,6 @@ _ATG-RESULT-RESERVED 8 + CONSTANT AGENT-TOOL-GATEWAY-SIZE
 2 CONSTANT ATOOLG-AF-RESULT-SUPPRESSED
 CBR-ARGS-CANONICAL-MAX CONSTANT ATOOLG-ARGS-CANONICAL-MAX
 ATOOLG-ARGS-CANONICAL-MAX CONSTANT ATOOLG-ARGS-REVIEW-MAX
-32768 CONSTANT ATOOLG-RESULT-JSON-CAPACITY
 4 CONSTANT ATOOLG-RESULT-FALLBACK-BYTES       \ compact JSON `null`
 
 \ Gateway state and the module scratch used to mutate it share one recursive
@@ -458,26 +457,33 @@ VARIABLE _ATGF-CAP
     AGRANT-ISSUE ;
 
 0x7FFFFFFFFFFFFFFF CONSTANT _ATOOLG-DISCLOSURE-MAX
-CREATE _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY ALLOT
+\ The measuring scratch: its address and its room.  It grows to the result
+\ being measured, so only memory bounds a result, and goes back to memory,
+\ wiped, once each measurement ends.
+CREATE _ATGR-JSON 0 , 0 ,
+: _ATGR-JSON-FREE  ( -- )
+    _ATGR-JSON @ ?DUP IF DUP _ATGR-JSON CELL+ @ 0 FILL FREE THEN
+    0 _ATGR-JSON ! 0 _ATGR-JSON CELL+ ! ;
 
 \ Measure the exact compact JSON representation delivered to model context.
 \ The scalar compatibility helper below saturates on a codec failure; the
 \ completion gate instead substitutes a bounded null while preserving a
 \ handler success that may already include committed owner-side effects.
 : _ATOOLG-RESULT-JSON-SIZE-RAW  ( value -- bytes ior )
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY IVJSON-ENCODE ;
+    _ATGR-JSON IVJSON-ENCODE-GROWN ;
 
 GUARD _atoolg-result-guard
 
 \ Encoding is used only for measurement.  The scratch can contain exact tool
-\ output, including credentials or private document text, so erase the whole
-\ capacity before releasing the guard on both ordinary and exceptional exits.
+\ output, including credentials or private document text, so erase its whole
+\ room and free it before releasing the guard on both ordinary and
+\ exceptional exits.
 : _ATOOLG-RESULT-JSON-SIZE-AROUND  ( value xt -- bytes ior )
     \ Keeping the cleanup frame independent of the encoder also makes the
     \ exceptional path directly testable instead of relying on a codec bug to
     \ throw after writing sensitive bytes.
     CATCH
-    _ATGR-JSON ATOOLG-RESULT-JSON-CAPACITY 0 FILL
+    _ATGR-JSON-FREE
     ?DUP IF THROW THEN ;
 
 : _ATOOLG-RESULT-JSON-SIZE-CLEAN  ( value -- bytes ior )
@@ -675,10 +681,14 @@ VARIABLE _ATGC-CALL-U
             DROP
             CBUS-S-INVALID _ATOOLG-CALL-CLEANUP-ERROR EXIT
         THEN
-        \ The provider projection cannot deliver more than its own bounded
-        \ JSON buffer.  A broader facet remains callable: reserve the maximum
-        \ deliverable value and suppress any larger handler result to null.
-        ATOOLG-RESULT-JSON-CAPACITY MIN _ATGC-MAX-RESULT !
+        \ The run cannot disclose more than its budget has left.  A broader
+        \ facet remains callable: reserve what is left and suppress any
+        \ larger handler result to null.
+        _ATGC-MRUN @ AMRUN-DISCLOSE-REMAINING MIN
+        DUP ATOOLG-RESULT-FALLBACK-BYTES < IF
+            DROP AMRUN-S-BUDGET _ATOOLG-CALL-CLEANUP-ERROR EXIT
+        THEN
+        _ATGC-MAX-RESULT !
         _ATGC-MAX-RESULT @ _ATGC-ENTRY @ _ATGC-MRUN @
             AMRUN-DISCLOSE-RESERVE ?DUP IF
             _ATOOLG-CALL-CLEANUP-ERROR EXIT

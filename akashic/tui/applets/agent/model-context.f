@@ -100,7 +100,9 @@ _ACI-DATA CV-SIZE + CONSTANT AGENT-CONTEXT-ITEM-SIZE
             R@ ACTXI.NAME _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.CALL-ID _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.DATA _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
-            R@ ACTXI-DATA-TEXT JSON-VALID?
+            \ Checked against its own length, not the 64 KiB JSON-VALID?
+            \ allows: only memory bounds a call or a result.
+            R@ ACTXI-DATA-TEXT DUP JSON-VALID-LIMIT?
         ENDOF
         ACTX-K-TOOL-RESULT OF
             R@ ACTXI.ROLE @ AROLE-TOOL <> IF R> DROP 0 EXIT THEN
@@ -108,7 +110,7 @@ _ACI-DATA CV-SIZE + CONSTANT AGENT-CONTEXT-ITEM-SIZE
             R@ ACTXI.NAME _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.CALL-ID _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.DATA _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
-            R@ ACTXI-DATA-TEXT JSON-VALID?
+            R@ ACTXI-DATA-TEXT DUP JSON-VALID-LIMIT?
         ENDOF
         ACTX-K-PROVIDER OF
             R@ ACTXI.ROLE @ 0<> IF R> DROP 0 EXIT THEN
@@ -120,7 +122,7 @@ _ACI-DATA CV-SIZE + CONSTANT AGENT-CONTEXT-ITEM-SIZE
             0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.CALL-ID _ACTXI-EMPTY-STRING? 0= IF R> DROP 0 EXIT THEN
             R@ ACTXI.DATA _ACTXI-STRING? 0= IF R> DROP 0 EXIT THEN
-            \ Checked against its own length, as the encoders check theirs:
+            \ Checked against its own length, as a call and a result are:
             \ a provider's record can pass the 64 KiB JSON-VALID? allows.
             R@ ACTXI-DATA-TEXT 2DUP DUP JSON-VALID-LIMIT? IF
                 JSON-OBJECT?
@@ -289,11 +291,10 @@ VARIABLE _ACTXP-C
     _ACTXP-SA @ _ACTXP-SU @ _ACTXP-NA @ _ACTXP-NU @
     0 0 _ACTXP-DA @ _ACTXP-DU @ _ACTXP-C @ ACTX-APPEND-RAW ;
 
-\ Calls retain the complete canonical request-bus operand.  Results keep their
-\ independent model-visible ceiling; raising review capacity must not broaden
-\ the amount of owner output that providers can retain.
-CBR-ARGS-CANONICAL-MAX CONSTANT ACTX-CALL-JSON-CAPACITY
-32768 CONSTANT ACTX-RESULT-JSON-CAPACITY
+\ A tool call and its result are kept as the JSON of their values, whole:
+\ only memory bounds them.  The request bus still holds a call's arguments
+\ to its canonical bound, and a scoped run's disclosure budget bounds what
+\ its results disclose (tool-gateway.f).
 VARIABLE _ACTXV-KIND
 VARIABLE _ACTXV-ROLE
 VARIABLE _ACTXV-RUN
@@ -306,49 +307,49 @@ VARIABLE _ACTXV-CU
 VARIABLE _ACTXV-V
 VARIABLE _ACTXV-STATUS
 VARIABLE _ACTXV-C
-VARIABLE _ACTXV-BUF
-VARIABLE _ACTXV-CAP
+\ The value's JSON is written into a buffer grown to hold it; a result that
+\ bears none is written as its status.
+CREATE _ACTXV-BUF 0 , 0 ,
+CREATE _ACTXV-STATUS-JSON 64 ALLOT
+VARIABLE _ACTXV-A
 VARIABLE _ACTXV-U
 VARIABLE _ACTXV-ERR
 
+: _ACTXV-BUFFER-FREE  ( -- )
+    _ACTXV-BUF @ ?DUP IF DUP _ACTXV-BUF CELL+ @ 0 FILL FREE THEN
+    0 _ACTXV-BUF ! 0 _ACTXV-BUF CELL+ ! ;
+
 : _ACTX-APPEND-TOOL-VALUE  ( kind role -- item status )
-    _ACTXV-ROLE ! _ACTXV-KIND ! 0 _ACTXV-BUF !
-    _ACTXV-CAP @ ALLOCATE DUP IF
-        2DROP 0 ACTX-S-NOMEM EXIT
-    THEN
-    DROP DUP _ACTXV-BUF ! DROP
+    _ACTXV-ROLE ! _ACTXV-KIND !
     _ACTXV-STATUS @ CBUS-RESULT-BEARING? 0= IF
-        JSON-BUILD-RESET _ACTXV-BUF @ _ACTXV-CAP @ JSON-SET-OUTPUT
+        JSON-BUILD-RESET _ACTXV-STATUS-JSON 64 JSON-SET-OUTPUT
         JSON-{ S" ok" 0 JSON-KV-BOOL
         S" status" _ACTXV-STATUS @ JSON-KV-NUM JSON-}
-        JSON-OUTPUT-OK? IF
-            JSON-OUTPUT-RESULT NIP 0
-        ELSE
-            0 IVJSON-E-CAPACITY
-        THEN
+        JSON-OUTPUT-RESULT _ACTXV-U ! _ACTXV-A ! 0
     ELSE
-        _ACTXV-V @ _ACTXV-BUF @ _ACTXV-CAP @ IVJSON-ENCODE
+        _ACTXV-V @ _ACTXV-BUF IVJSON-ENCODE-GROWN
+        SWAP _ACTXV-U ! _ACTXV-BUF @ _ACTXV-A !
     THEN
-    _ACTXV-ERR ! _ACTXV-U !
+    _ACTXV-ERR !
     _ACTXV-ERR @ IF
-        _ACTXV-BUF @ FREE 0 ACTX-S-CODEC EXIT
+        _ACTXV-BUFFER-FREE 0 _ACTXV-ERR @ IVJSON-E-NOMEM = IF
+            ACTX-S-NOMEM ELSE ACTX-S-CODEC THEN EXIT
     THEN
     _ACTXV-KIND @ _ACTXV-ROLE @ _ACTXV-RUN @ 0 _ACTXV-STATUS @
     _ACTXV-SA @ _ACTXV-SU @ _ACTXV-NA @ _ACTXV-NU @
-    _ACTXV-CA @ _ACTXV-CU @ _ACTXV-BUF @ _ACTXV-U @ _ACTXV-C @
+    _ACTXV-CA @ _ACTXV-CU @ _ACTXV-A @ _ACTXV-U @ _ACTXV-C @
     ACTX-APPEND-RAW
-    _ACTXV-BUF @ FREE ;
+    _ACTXV-BUFFER-FREE ;
 
 : ACTX-APPEND-TOOL-CALL-VALUE  ( run source-a source-u name-a name-u call-a call-u value context -- item status )
     _ACTXV-C ! _ACTXV-V ! _ACTXV-CU ! _ACTXV-CA !
     _ACTXV-NU ! _ACTXV-NA ! _ACTXV-SU ! _ACTXV-SA ! _ACTXV-RUN !
-    0 _ACTXV-STATUS ! ACTX-CALL-JSON-CAPACITY _ACTXV-CAP !
+    CBUS-S-OK _ACTXV-STATUS !
     ACTX-K-TOOL-CALL AROLE-ASSISTANT _ACTX-APPEND-TOOL-VALUE ;
 
 : ACTX-APPEND-TOOL-RESULT-VALUE  ( run source-a source-u name-a name-u call-a call-u value status context -- item status )
     _ACTXV-C ! _ACTXV-STATUS ! _ACTXV-V ! _ACTXV-CU ! _ACTXV-CA !
     _ACTXV-NU ! _ACTXV-NA ! _ACTXV-SU ! _ACTXV-SA ! _ACTXV-RUN !
-    ACTX-RESULT-JSON-CAPACITY _ACTXV-CAP !
     ACTX-K-TOOL-RESULT AROLE-TOOL _ACTX-APPEND-TOOL-VALUE ;
 
 : ACTX-DROP-LAST  ( context -- )

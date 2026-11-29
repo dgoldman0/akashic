@@ -31,9 +31,8 @@ REQUIRE ../../../../../math/sha3.f
 1 CONSTANT _SP-STREAMING
 2 CONSTANT _SP-WAITING
 
-\ Provider output is independent of the larger request/review envelope and
-\ matches the production provider result boundary.
-32768 CONSTANT SCRIPTED-TOOL-OUTPUT-CAPACITY
+\ A tool's output is written into a buffer grown to hold it, as the
+\ production providers write theirs.
 
  0 CONSTANT _SP-STATE
  8 CONSTANT _SP-STEP
@@ -322,7 +321,7 @@ VARIABLE _SPR-RUN
 
 VARIABLE _SPT-STATUS
 VARIABLE _SPT-V
-VARIABLE _SPT-BUF
+CREATE _SPT-BUF 0 , 0 ,
 VARIABLE _SPT-U
 VARIABLE _SPT-IOR
 
@@ -344,17 +343,12 @@ VARIABLE _SPT-IOR
 
 : _SCRIPTED-TOOL-BUFFER-FREE  ( -- )
     _SPT-BUF @ ?DUP IF
-        DUP SCRIPTED-TOOL-OUTPUT-CAPACITY 0 FILL FREE
-        0 _SPT-BUF !
+        DUP _SPT-BUF CELL+ @ 0 FILL FREE
+        0 _SPT-BUF ! 0 _SPT-BUF CELL+ !
     THEN ;
 
 : _SCRIPTED-TOOL-VALUE  ( -- ior )
-    0 _SPT-BUF !
-    SCRIPTED-TOOL-OUTPUT-CAPACITY ALLOCATE DUP IF
-        2DROP 1 EXIT
-    THEN
-    DROP _SPT-BUF !
-    _SPT-V @ _SPT-BUF @ SCRIPTED-TOOL-OUTPUT-CAPACITY IVJSON-ENCODE
+    _SPT-V @ _SPT-BUF IVJSON-ENCODE-GROWN
     _SPT-IOR ! _SPT-U !
     _SPT-IOR @ IF
         _SCRIPTED-TOOL-BUFFER-FREE 1 EXIT

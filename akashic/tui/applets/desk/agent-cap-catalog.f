@@ -30,9 +30,9 @@ CFENTRY-F-DISCLOSE-RESULT OR CONSTANT DACAND-OBSERVE-FLAGS
 CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR CFENTRY-F-REVIEW-COMMIT OR
 CFENTRY-F-DISCLOSE-RESULT OR CONSTANT DACAND-REVIEW-FLAGS
 
-\ Existing bounded text projections use this exact compact-JSON allowance.
-\ It is a result bound, not a canonical argument or durable value limit.
-4096 CONSTANT DACAND-TEXT-RESULT-MAX
+\ Observations set no bound of their own on a result: a run discloses what
+\ its disclosure budget lets it, and memory bounds the rest.
+0x7FFFFFFFFFFFFFFF CONSTANT DACAND-RESULT-ANY
 4 CONSTANT DACAND-RESULT-FALLBACK-MIN
 
  0 CONSTANT _DAC-COMPONENT-A
@@ -171,7 +171,7 @@ VARIABLE _DACI-C
         DESK-AGENT-CANDIDATE-N DACAND-SIZE * 0 FILL
 
     S" org.akashic.daybook" S" daybook.agenda.markdown"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         0 _DACAND!
     S" org.akashic.daybook" S" daybook.source"
@@ -183,7 +183,7 @@ VARIABLE _DACI-C
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         2 _DACAND!
     S" org.akashic.pad" S" pad.document.text"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         3 _DACAND!
     S" org.akashic.fexplorer" S" fexplorer.resource.selected"
@@ -191,7 +191,7 @@ VARIABLE _DACI-C
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         4 _DACAND!
     S" org.akashic.fexplorer" S" fexplorer.preview.text"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         5 _DACAND!
     S" org.akashic.grid" S" grid.cell.selected"
@@ -199,7 +199,7 @@ VARIABLE _DACI-C
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         6 _DACAND!
     S" org.akashic.grid" S" grid.workbook.csv"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         7 _DACAND!
     S" org.akashic.grid" S" grid.source"
@@ -207,11 +207,11 @@ VARIABLE _DACI-C
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         8 _DACAND!
     S" org.akashic.streams" S" streams.source.query"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         9 _DACAND!
     S" org.akashic.streams" S" streams.source.read"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         10 _DACAND!
 
@@ -257,15 +257,15 @@ VARIABLE _DACI-C
 
     \ Pure computation with no effects, for the presets that do work.
     S" org.akashic.sandbox" S" org.akashic.sandbox/test"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-ASSIST DACAND-P-LIBRARY-BURROW OR 23 _DACAND!
     \ Modules the Agent keeps, each install reviewed, and runs again.
     \ Library Burrow's facet has no room left for them.
     S" org.akashic.sandbox" S" org.akashic.sandbox/install"
-        CAP-E-PERSIST DACAND-REVIEW-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-PERSIST DACAND-REVIEW-FLAGS DACAND-RESULT-ANY
         DACAND-P-ASSIST 24 _DACAND!
     S" org.akashic.sandbox" S" org.akashic.sandbox/invoke"
-        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-TEXT-RESULT-MAX
+        CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-ASSIST 25 _DACAND!
 
     DESK-AGENT-CANDIDATES-VALID? 0= IF -4911 THROW THEN ;

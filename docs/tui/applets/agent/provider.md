@@ -158,8 +158,9 @@ digits of its SHA3-256, and `SCRIPTED-LAST-REFERENCE` tells the same.
 The native OpenAI transport sizes a turn's input, its request body and its
 tool history to what they hold, and sends the body without copying it, so
 only memory bounds a turn's input and `APROV-INPUT` reports a room of -1. A
-tool result keeps the gateway's 32 KiB ceiling. A reply's text, like the
-conversation that keeps it and its snapshot, is bounded by memory alone.
+tool's result, a reply's text, the conversation that keeps them and its
+snapshot are bounded by memory alone; the model's own context window, and
+the provider's stop when a request passes it, are the real limit.
 
 ## Provider Source
 
@@ -267,9 +268,10 @@ Desk context rather than exposed as ambient Agent tools. Every non-observation
 row requires one visible local review. Destructive and external effects are not
 present in any built-in profile.
 
-Observation results are capped per facet entry (text results currently at 4096 raw
-bytes), and prior history at 12 messages and 4096 bytes; the prompt grows to
-what is typed or pasted.
+Observation entries set no bound of their own on a result
+(`DACAND-RESULT-ANY`), so a scoped run discloses results up to what its
+disclosure budget has left. Prior history stays at 12 messages and 4096
+bytes, and the prompt grows to what is typed or pasted.
 Each run also receives a ten-minute wall-time budget, a profile-specific tool
 count, and an aggregate disclosure budget. Token and memory fields are zero
 because those meters are not yet implemented; the UI and documentation must
@@ -285,13 +287,17 @@ of the same budget. Heap-owning `AMRUN` and gateway construction, and gateway
 call construction, are core-0 operations; worker entry is rejected before an
 allocator-backed path is reached.
 
-The gateway reserves the operation's bounded result allowance before a request
-can run. Completion measures the exact compact IVJSON delivered to provider
-context, retains that actual charge, and refunds the unused reservation;
-terminal failure and pre-dispatch rollback refund the outstanding reservation.
-An unencodable or over-limit handler result is replaced with bounded JSON
-`null` after a successful effect rather than inviting a duplicate retry. The
-entire measurement buffer is erased on success, codec failure, and exception.
+The gateway reserves the operation's result allowance before a request can
+run: the facet entry's own bound, or what the run's disclosure budget has
+left (`AMRUN-DISCLOSE-REMAINING`) when that is less; a run with less left
+than a JSON `null` is refused. Completion measures the exact compact IVJSON
+delivered to provider context, retains that actual charge, and refunds the
+unused reservation; terminal failure and pre-dispatch rollback refund the
+outstanding reservation. An unencodable or over-limit handler result is
+replaced with bounded JSON `null` after a successful effect rather than
+inviting a duplicate retry. The measurement buffer grows to the result
+being measured (`IVJSON-ENCODE-GROWN`), and is erased whole and freed on
+success, codec failure, and exception.
 Both `CBUS-S-OK` and `CBUS-S-NO-EFFECT` are result-bearing completions. The
 gateway measures and charges either result, the model context and provider keep
 the actual typed receipt, and the transcript marks the reviewed operation
@@ -324,16 +330,16 @@ the consumed grant cannot be replayed. Canonical encoding and seal operations
 are guarded, while allocated audit bytes remain caller-owned rather than a
 borrowed global buffer.
 
-Review capacity is the existing 65,536-byte canonical-argument contract, not a
-second 4 KiB product limit. The gateway and Agent review JSON capacities derive
-from that one bound; the UI's 262,144-byte visible scratch is the exact 4x
-worst-case escaping allowance. Model context uses a separate 65,536-byte tool
-call arena while retaining the independent 32,768-byte tool-result ceiling.
-Focused exact-full and one-byte-short checks guard canonical encoding, gateway
-review, and both model-context arenas; the Scripted provider separately accepts
-an exact 32 KiB result and atomically rejects a value requiring one byte more.
-The review renderer fills its exact 262,144-byte worst-case visible arena while
-an adjacent digest sentinel proves that expansion stays in bounds.
+Review capacity is the existing 65,536-byte canonical-argument contract of
+the request bus. The gateway and Agent review JSON capacities derive from
+that one bound; the UI's 262,144-byte visible scratch is the exact 4x
+worst-case escaping allowance. Model context writes a tool call's and a
+tool result's JSON into buffers grown to hold them, as the providers and
+the Scripted provider write a result's output, so only memory bounds a
+result. Focused exact-full and one-byte-short checks guard canonical
+encoding and gateway review. The review renderer fills its exact
+262,144-byte worst-case visible arena while an adjacent digest sentinel
+proves that expansion stays in bounds.
 
 ## Conversation Store
 

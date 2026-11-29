@@ -18,7 +18,9 @@ ARUNTIME-RUN-START sends no tools while the chat's gateway is set; its
 authority is compiled as Desk's broker compiles it (test_agent_dispatch.py).
 A turn whose catalog gives two capabilities one wire name does not start,
 and one of 101 capabilities, past the 64 the gateway's catalog once held,
-is offered whole.  Every fixture is synthetic, and no key is real.
+is offered whole.  A result of 100,000 bytes, past the 4 KiB and 32 KiB
+that once bounded a result, reaches the model whole.  Every fixture is
+synthetic, and no key is real.
 """
 
 from __future__ import annotations
@@ -119,6 +121,27 @@ CREATE MANY-A COMP-DESC ALLOT  CREATE MANY-B COMP-DESC ALLOT
     LOOP
     MANY-A 0 MANY-COMP MANY-B HALF MANY-COMP
     ." tools " GATEWAY @ ATOOLG-REFRESH N. GATEWAY @ ATOOLG-TOOL-N N. CR ;
+
+\ A capability whose result is BIG-U bytes of text, past the 4 KiB and
+\ 32 KiB that once bounded a result on its way to the model; its output
+\ schema takes a string of any length.
+100000 CONSTANT BIG-U
+VARIABLE BIG-TEXT  BIG-U ALLOCATE THROW BIG-TEXT !  BIG-TEXT @ BIG-U 114 FILL
+CREATE BIG COMP-DESC ALLOT  CREATE BIG-CAP CAP-DESC ALLOT  CREATE BIG-OUT CS-SIZE ALLOT
+: BIG-HANDLER  ( request instance -- status )
+    DROP 1 HITS +!
+    BIG-TEXT @ BIG-U ROT CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+: BIG-TOOL  ( -- )
+    CAPABILITY BIG-CAP CAP-DESC CMOVE
+    S" test.big.read" BIG-CAP CAP.ID-U ! BIG-CAP CAP.ID-A !
+    ['] BIG-HANDLER BIG-CAP CAP.HANDLER-XT !
+    BIG-OUT CS-INIT CV-T-STRING BIG-OUT CS-ALLOW! BIG-OUT BIG-CAP CAP.OUT-SCHEMA !
+    COMPONENT BIG COMP-DESC CMOVE
+    S" org.akashic.test.big" BIG COMP.ID-U ! BIG COMP.ID-A !
+    BIG-CAP BIG COMP.CAPS-A ! 1 BIG COMP.CAPS-N !
+    BIG REGISTRY @ CREG-TYPE+ THROW BIG CINST-NEW THROW REGISTRY @ CREG-INST+ THROW
+    ." wire " BIG-CAP WIRE-NAME ATOOL-WIRE-NAME-CAPACITY ATOOL-WIRE-NAME DROP
+    WIRE-NAME SWAP TYPE CR ;
 """
 
 SUITE = NativeForth(
@@ -312,3 +335,20 @@ def test_a_catalog_past_sixty_four_capabilities_is_offered_whole(forth, provider
     assert send(forth, "HELLO$") == 0
     names = offered(provider, bodies(forth)[0])
     assert len(names) == 101 and len(set(names)) == 101
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_result_past_the_old_buffers_reaches_the_model_whole(forth, provider):
+    use(forth, provider)
+    name = run(forth, ["BIG-TOOL"]).split("wire ")[1].split()[0]
+    queue(forth, call(provider, name), reply(provider))
+    assert send(forth, "CAPTURE$") == 0
+    assert status(forth) == 0
+    body = bodies(forth)[1]
+    if provider == "anthropic":
+        output = body["messages"][2]["content"][0]["content"]
+    else:
+        output = next(item for item in body["input"]
+                      if item.get("type") == "function_call_output")["output"]
+    assert output == '"' + "r" * 100_000 + '"'
+    assert hits(forth) == 1
