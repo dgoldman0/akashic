@@ -372,8 +372,9 @@ VARIABLE _rp-alias-config
 
     \ CONFIG itself may be staged in otherwise-unused runtime tail bytes;
     \ construction must reject it without changing the borrowed object.
+    \ The component registry is a header of counts and table pointers,
+    \ smaller than a CONFIG, with no unused tail to stage one in.
     _rp-context @ CTX-SIZE _rp-config-runtime-overlap-case
-    _rp-creg @ CREG-SIZE _rp-config-runtime-overlap-case
     _rp-rreg @ RREG-SIZE _rp-config-runtime-overlap-case
 
     \ Either owned array overlapping any borrowed runtime object is invalid

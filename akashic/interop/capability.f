@@ -33,7 +33,6 @@ CAP-E-DESTRUCTIVE OR CAP-E-EXTERNAL OR CONSTANT CAP-EFFECTS-MASK
 CAP-F-IDEMPOTENT CAP-F-REVERSIBLE OR CAP-F-NEEDS-TARGET OR
 CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
 64 CONSTANT CAP-ID-MAX
-64 CONSTANT COMP-CAPS-MAX
 
 \ Capability descriptor, 16 cells / 128 bytes.  CONCURRENCY classifies
 \ execution placement only; it grants no authority and does not imply that
@@ -119,11 +118,12 @@ CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
     REPEAT
     2DROP -1 ;
 
+\ A component's capabilities are its own array, as many as it declares:
+\ the array must lie whole in memory, and each entry must be valid.
 : COMP-CAPS-VALID?  ( comp-desc -- flag )
     DUP COMP-DESC-VALID? 0= IF DROP 0 EXIT THEN
     DUP COMP.CAPS-N @ DUP 0< IF 2DROP 0 EXIT THEN
     DUP 0= IF 2DROP -1 EXIT THEN
-    DUP COMP-CAPS-MAX > IF 2DROP 0 EXIT THEN
     SWAP COMP.CAPS-A @ SWAP
     OVER 0> 0= IF 2DROP 0 EXIT THEN
     \ Reject pointer arithmetic that wraps before walking the array.

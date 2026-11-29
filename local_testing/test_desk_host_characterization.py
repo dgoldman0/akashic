@@ -140,7 +140,12 @@ VARIABLE _dh-injected-throw
 
 : _dh-call-app-try  ( -- ) _dh-app _dh-try ;
 : _dh-registry-fault  ( -- )
-    CREG-MAX-INSTANCES _DESK-REGISTRY @ CREG.INST-N !
+    \ The instance table is full, and memory holds the component instance
+    \ but not the bigger table its registration needs.
+    _DESK-REGISTRY @ CREG.INST-CAP @ _DESK-REGISTRY @ CREG.INST-N !
+    0 XMEM-FL !
+    COMP-INST ALLOCATE DUP 0= _dh-assert DROP DUP _dh-probe ! FREE
+    XMEM-LIMIT @ XMEM-HERE !
     _dh-call-app-try ;
 : _dh-xmem-fault  ( -- )
     0 XMEM-FL !
@@ -188,12 +193,16 @@ VARIABLE _dh-fi-shutdowns
     _DESK-NEXT-ID @ _dh-next @ = _dh-assert _dh-memory-clean
     _dh-retry
 
-    \ Registry saturation currently propagates CREG-E-FULL unchanged.
+    \ A registry whose instance table cannot grow refuses the instance with
+    \ CREG-E-NOMEM, which Desk propagates unchanged.  Restoring both
+    \ allocator roots discards the probe, as below.
     _dh-base-fill _dh-snapshot
+    XMEM-FL @ _dh-save-xfl ! XMEM-HERE @ _dh-save-xhere !
     ['] _dh-registry-fault CATCH _dh-injected-throw !
+    _dh-save-xhere @ XMEM-HERE ! _dh-save-xfl @ XMEM-FL !
     _dh-regn @ _DESK-REGISTRY @ CREG.INST-N !
     _dh-injected-throw @ ?DUP IF THROW THEN
-    _dh-id @ -1 = _dh-assert _dh-ior @ CREG-E-FULL = _dh-assert
+    _dh-id @ -1 = _dh-assert _dh-ior @ CREG-E-NOMEM = _dh-assert
     _DESK-NEXT-ID @ _dh-next @ = _dh-assert _dh-memory-clean
     _dh-retry
 
