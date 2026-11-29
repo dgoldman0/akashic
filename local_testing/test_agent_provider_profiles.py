@@ -7,9 +7,11 @@ anthropic-live runs one tool turn and a follow-up against the real API; it
 is opt-in, needs a network card and an API key, and only a person runs it.
 Its key comes from the environment of the smoke command, which writes it
 into the buffer the guest names and into nothing else, and it runs over
-the user-mode network, slirp.  These checks run no machine: they cover how
+the user-mode network, slirp.  These checks run no emulator: they cover how
 the command finds the key and hands it over, and that without a key it
-stops before it builds an image or makes a network card.
+stops before it builds an image or makes a network card.  The live check's
+own words also run natively, short of anything that needs the key or the
+network, so a mistake in them shows here rather than in a paid run.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import pytest
 
 import akashic_tui
 from akashic_tui import PROFILES, dependency_closure
+from native_forth import NativeForth
 
 
 def test_the_provider_choice_profile_composes_both_sources() -> None:
@@ -49,6 +52,47 @@ def test_the_live_check_is_opt_in_and_holds_no_key() -> None:
     assert "_alc-key _alc-key-u @ _alc-rt @ ARUNTIME-AUTH-SET" in profile.autoexec
     assert "sk-ant" not in profile.autoexec
     assert akashic_tui.ANTHROPIC_KEY_VARIABLE not in profile.autoexec
+
+
+def _live_definitions() -> list[str]:
+    """The live check's definitions: its program short of the lines that
+    enter userland, load what the suite has loaded, set up the network and
+    run the check."""
+    lines = PROFILES["anthropic-live"].autoexec.splitlines()
+    end = lines.index("10 64 0 2 IP-SET")
+    return [line for line in lines[:end]
+            if not line.startswith(("ENTER-USERLAND", "REQUIRE ", '." [akashic]'))]
+
+
+# The boot volume's driver opens its disk as it loads, and the native machine
+# has none; the check's own words name only the places layer, which loads
+# ahead of the driver, so the driver's body is left out here.
+LIVE = NativeForth(PROFILES["anthropic-live"].roots, system_modules=("networking.f",),
+                   replace={"tui/platform/mp64fs-vfs.f": ()})
+
+
+def test_the_live_check_judges_a_tool_turn_by_its_reply() -> None:
+    """A turn that used a tool ends with the tool's result: the runtime opens
+    the reply as the turn starts, so the call and result follow it.  The
+    check reads the reply, the last assistant message, and keeps the last
+    message for the error a failed run reports."""
+    out = LIVE.shared().run(_live_definitions() + [
+        "_alc-tools _alc-stack",
+        "_alc-rt @ ARUNTIME.CONVERSATION @ CONSTANT _t-conv",
+        ': _t+  ( role a u -- ) >R >R AMSG-S-COMPLETE 1 R> R> _t-conv ACONV-APPEND',
+        '    IF ." APPEND FAIL" CR THEN DROP ;',
+        'AROLE-USER S" Use the capture tool once" _t+',
+        'AROLE-ASSISTANT S" It is recorded." _t+',
+        'AROLE-TOOL S" daybook_task_capture" _t+',
+        'AROLE-TOOL S" captured: buy milk" _t+',
+        '." REPLY <" _alc-reply. ." >" CR',
+        '." LAST <" _alc-last. ." >" CR',
+        "_alc-transport.",
+    ], 4_000_000_000).decode("utf-8").replace("\r", "")
+    assert "??" not in out and "FAIL" not in out, out[-3000:]
+    assert "REPLY <It is recorded.>" in out
+    assert "LAST <captured: buy milk>" in out
+    assert "ANTHROPIC LIVE TRANSPORT error " in out
 
 
 @pytest.mark.parametrize("value", ["", "sk ant", "sk-ant-é", "sk-ant-\n"])

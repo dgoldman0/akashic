@@ -22324,13 +22324,26 @@ VARIABLE _alc-key-u
     8 _alc-rt @ ARUNTIME-PUMP DROP 8 _alc-bus @ CBUS-PUMP DROP
     _alc-rt @ ARUNTIME.STATUS @ ARUN-S-APPROVAL = IF -1 _alc-rt @ ARUNTIME-RESOLVE DROP THEN ;
 
-\ The conversation's last message, which ends a turn: the reply, or the
-\ error a failed run reports.
+\ The conversation's last message: the error a failed run reports.
 : _alc-last  ( -- message | 0 )
     _alc-rt @ ARUNTIME.CONVERSATION @ DUP ACONV.COUNT @ ?DUP 0= IF DROP 0 EXIT THEN
     1- SWAP ACONV-NTH ;
 : _alc-last.  ( -- )
     _alc-last ?DUP IF AMSG-TEXT 72 MIN TYPE THEN ;
+
+\ A turn's reply: its last assistant message.  The runtime opens the reply
+\ as the turn starts, so a turn's tool calls and results follow it, and it
+\ holds all the text the model wrote.
+VARIABLE _alc-c
+: _alc-reply  ( -- message | 0 )
+    _alc-rt @ ARUNTIME.CONVERSATION @ _alc-c !
+    _alc-c @ ACONV.COUNT @
+    BEGIN DUP WHILE
+        1- DUP _alc-c @ ACONV-NTH
+        DUP AMSG.ROLE @ AROLE-ASSISTANT = IF NIP EXIT THEN DROP
+    REPEAT ;
+: _alc-reply.  ( -- )
+    _alc-reply ?DUP IF AMSG-TEXT 72 MIN TYPE THEN ;
 
 \ The transport as a failed turn left it: its last error, the native TLS
 \ error, its phase and state, and its port's open and close states.
@@ -22350,9 +22363,12 @@ VARIABLE _alc-key-u
         _alc-clear-key _alc-transport.
         ." ANTHROPIC LIVE FAIL turn " _alc-last. CR TX-FLUSH ABORT
     THEN
-    _alc-last DUP 0<> _alc-assert
-    ?DUP IF AMSG.ROLE @ AROLE-ASSISTANT = _alc-assert THEN
-    ." ANTHROPIC LIVE REPLY " _alc-last. CR TX-FLUSH ;
+    _alc-reply DUP 0<> _alc-assert
+    ?DUP IF
+        DUP AMSG.STATE @ AMSG-S-COMPLETE = _alc-assert
+        AMSG-TEXT NIP 0> _alc-assert
+    THEN
+    ." ANTHROPIC LIVE REPLY " _alc-reply. CR TX-FLUSH ;
 
 \ A run's messages, as the provider keeps them, hold its thinking blocks:
 \ how many, and the longest signature, which the conversation's snapshot
