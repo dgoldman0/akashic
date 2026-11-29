@@ -38,13 +38,15 @@ To offer Anthropic beside other providers, add its source to a choice
 `agent-providers-ui` harness profile runs the Agent with Anthropic and
 OpenAI that way.
 
-Two modules serve every provider that speaks to a remote model.
+Three modules serve every provider that speaks to a remote model.
 `tool-wire.f` names a capability for the wire: the first 55 bytes of its
 id, with each byte other than a letter, digit, underscore or hyphen made an
 underscore, then an underscore and eight hexadecimal digits of the id's
 FNV-1a hash. The name stays within the 64 bytes both APIs allow, and a
 call's name finds its capability again. `instructions.f` holds the Agent's
 system instructions, which the Anthropic and Codex providers send.
+`config-text.f` keeps a configuration's text whose length no format sets,
+such as a path, a model or instructions, in a field sized to its value.
 
 ## Requests
 
@@ -171,6 +173,15 @@ fallback into the provider's configuration. Claude Haiku 5.5 has no
 server-side fallback, so its requests carry no `fallbacks` field. A
 designated turn runs on a copy configured the same way (`ANTMC-DESIGNATE`),
 and the selection stays as it was.
+
+The configuration keeps its host in the 253 bytes a DNS name may have and
+its effort in a field sized to the API's words. Its path, model and system
+prompt are text fields sized to their values (`config-text.f`): a field
+borrows a literal and owns a copy of anything else, so only memory bounds
+them. `ANTC-COPY` gives a copy text of its own and `ANTC-FREE` frees it;
+the provider, its sessions and the source copy and free their
+configurations that way, and a copy that memory cannot hold fails with
+`ANTR-S-NOMEM`.
 
 ## Credentials
 

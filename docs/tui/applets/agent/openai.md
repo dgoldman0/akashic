@@ -56,6 +56,16 @@ designator that refuses the turn; one that runs out of room is
 `OAIR-S-CAPACITY`. `OAIR-SESSION-CONFIG` gives the configuration a session
 uses.
 
+The configuration keeps its host in the 253 bytes a DNS name may have, and
+its effort, summary, tier and verbosity in fields sized to the API's words.
+Its path, model and instructions are text fields sized to their values
+(`config-text.f`): a field borrows a literal and owns a copy of anything
+else, so only memory bounds them, and the Codex catalog's instructions for
+a model arrive whole. `OAIC-COPY` gives a copy text of its own and
+`OAIC-FREE` frees it; the provider, its sessions and the OpenAI and Codex
+sources copy and free their configurations that way, and a copy that memory
+cannot hold fails with `OAIR-S-NOMEM`.
+
 A session sizes a turn's input (its history and prompt as JSON), the
 request body, the tool history it gathers and an HTTP error's body to what
 they hold, so only memory bounds them. The event decoder checks each event

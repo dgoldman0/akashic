@@ -665,7 +665,7 @@ def test_the_catalog_and_the_source():
         "ST ARSET-CANCEL N. ST ARSET-REFRESH N. ST ARSET.STATE @ N. CR",
         "PRV @ ANTHROPIC-PROVIDER-CONFIG CONFIG.",
         # A designation configures a copy; the selection stays as it was.
-        "PRV @ ANTHROPIC-PROVIDER-CONFIG COPY ANTHROPIC-CONFIG-SIZE CMOVE",
+        "PRV @ ANTHROPIC-PROVIDER-CONFIG COPY ANTC-COPY DROP",
         "0 ST ARSET-MODEL! DROP",
         "SONNET$ HIGH$ DES DESIGNATE.",
         "COPY CONFIG. PRV @ ANTHROPIC-PROVIDER-CONFIG CONFIG.",
@@ -675,9 +675,9 @@ def test_the_catalog_and_the_source():
         # Server-side fallback follows the model: Claude Haiku 5.5 has none.
         "2 ST ARSET-MODEL! N. PRV @ ANTHROPIC-PROVIDER-CONFIG FALLBACK?."
         " 0 ST ARSET-MODEL! N. PRV @ ANTHROPIC-PROVIDER-CONFIG FALLBACK?. CR",
-        "PRV @ ANTHROPIC-PROVIDER-CONFIG COPY ANTHROPIC-CONFIG-SIZE CMOVE",
+        "COPY ANTC-FREE PRV @ ANTHROPIC-PROVIDER-CONFIG COPY ANTC-COPY DROP",
         "HAIKU$ HIGH$ DES DESIGNATE. COPY FALLBACK?. CR",
-        "FREED.",
+        "COPY ANTC-FREE FREED.",
     ])
     lines = [line for line in output.strip().split("\n") if line]
     assert lines[:7] == [

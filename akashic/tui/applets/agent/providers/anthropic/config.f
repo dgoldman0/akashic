@@ -3,6 +3,10 @@
 \ =====================================================================
 \  Configuration owns only non-secret endpoint, model and request text.
 \  The API key is supplied independently through the provider-auth port.
+\  The host keeps the 253 bytes a DNS name may have, and an effort is one
+\  of the API's words; the path, the model and the system prompt are text
+\  fields (config-text.f), sized to their values.  ANTC-COPY copies a
+\  configuration with copies of its own, and ANTC-FREE frees them.
 \
 \  Requests speak API version 2026-10-21.  Two optional request features
 \  are flags: FALLBACKS asks the API to retry a request its safety
@@ -18,61 +22,54 @@ PROVIDED akashic-ant-config
 
 REQUIRE ../../../../../text/utf8.f
 REQUIRE ../../instructions.f
+REQUIRE ../../config-text.f
 
 0 CONSTANT ANTC-S-OK
 1 CONSTANT ANTC-S-INVALID
 2 CONSTANT ANTC-S-CAPACITY
+3 CONSTANT ANTC-S-NOMEM
 
 1 CONSTANT ANTC-F-TOOLS
 2 CONSTANT ANTC-F-FALLBACKS
 4 CONSTANT ANTC-F-DROP-MISMATCH
 
-64    CONSTANT ANTC-HOST-CAPACITY
-128   CONSTANT ANTC-PATH-CAPACITY
-96    CONSTANT ANTC-MODEL-CAPACITY
+253   CONSTANT ANTC-HOST-CAPACITY      \ a DNS name's longest
 16    CONSTANT ANTC-EFFORT-CAPACITY
-32768 CONSTANT ANTC-SYSTEM-CAPACITY
 
 : ANTC-API-VERSION$  ( -- addr len ) S" 2026-10-21" ;
 : ANTC-BETA-FALLBACKS$  ( -- addr len ) S" server-side-fallback-2026-07-01" ;
 : ANTC-BETA-BINDING$  ( -- addr len ) S" thinking-binding-controls-2026-08-01" ;
 
  0 CONSTANT _ANTC-HOST-U
- 8 CONSTANT _ANTC-PATH-U
-16 CONSTANT _ANTC-MODEL-U
-24 CONSTANT _ANTC-SYSTEM-U
-32 CONSTANT _ANTC-EFFORT-U
-40 CONSTANT _ANTC-PORT
-48 CONSTANT _ANTC-TLS
-56 CONSTANT _ANTC-FLAGS
-64 CONSTANT _ANTC-MAX-TOKENS
-72 CONSTANT _ANTC-HOST-BUF
-_ANTC-HOST-BUF ANTC-HOST-CAPACITY + CONSTANT _ANTC-PATH-BUF
-_ANTC-PATH-BUF ANTC-PATH-CAPACITY + CONSTANT _ANTC-MODEL-BUF
-_ANTC-MODEL-BUF ANTC-MODEL-CAPACITY + CONSTANT _ANTC-EFFORT-BUF
-_ANTC-EFFORT-BUF ANTC-EFFORT-CAPACITY + CONSTANT _ANTC-SYSTEM-BUF
-_ANTC-SYSTEM-BUF ANTC-SYSTEM-CAPACITY + CONSTANT ANTHROPIC-CONFIG-SIZE
+ 8 CONSTANT _ANTC-EFFORT-U
+16 CONSTANT _ANTC-PORT
+24 CONSTANT _ANTC-TLS
+32 CONSTANT _ANTC-FLAGS
+40 CONSTANT _ANTC-MAX-TOKENS
+48 CONSTANT _ANTC-PATH
+_ANTC-PATH CTEXT-SIZE + CONSTANT _ANTC-MODEL
+_ANTC-MODEL CTEXT-SIZE + CONSTANT _ANTC-SYSTEM
+_ANTC-SYSTEM CTEXT-SIZE + CONSTANT _ANTC-HOST-BUF
+_ANTC-HOST-BUF ANTC-HOST-CAPACITY 7 + -8 AND + CONSTANT _ANTC-EFFORT-BUF
+_ANTC-EFFORT-BUF ANTC-EFFORT-CAPACITY + CONSTANT ANTHROPIC-CONFIG-SIZE
 
 : ANTC.HOST-U      ( config -- a ) _ANTC-HOST-U + ;
-: ANTC.PATH-U      ( config -- a ) _ANTC-PATH-U + ;
-: ANTC.MODEL-U     ( config -- a ) _ANTC-MODEL-U + ;
-: ANTC.SYSTEM-U    ( config -- a ) _ANTC-SYSTEM-U + ;
 : ANTC.EFFORT-U    ( config -- a ) _ANTC-EFFORT-U + ;
+: ANTC.PATH        ( config -- field ) _ANTC-PATH + ;
+: ANTC.MODEL       ( config -- field ) _ANTC-MODEL + ;
+: ANTC.SYSTEM      ( config -- field ) _ANTC-SYSTEM + ;
 : ANTC.PORT        ( config -- a ) _ANTC-PORT + ;
 : ANTC.TLS         ( config -- a ) _ANTC-TLS + ;
 : ANTC.FLAGS       ( config -- a ) _ANTC-FLAGS + ;
 : ANTC.MAX-TOKENS  ( config -- a ) _ANTC-MAX-TOKENS + ;
 : ANTC.HOST-BUF    ( config -- a ) _ANTC-HOST-BUF + ;
-: ANTC.PATH-BUF    ( config -- a ) _ANTC-PATH-BUF + ;
-: ANTC.MODEL-BUF   ( config -- a ) _ANTC-MODEL-BUF + ;
 : ANTC.EFFORT-BUF  ( config -- a ) _ANTC-EFFORT-BUF + ;
-: ANTC.SYSTEM-BUF  ( config -- a ) _ANTC-SYSTEM-BUF + ;
 
 : ANTC-HOST    ( config -- addr len ) DUP ANTC.HOST-BUF SWAP ANTC.HOST-U @ ;
-: ANTC-PATH    ( config -- addr len ) DUP ANTC.PATH-BUF SWAP ANTC.PATH-U @ ;
-: ANTC-MODEL   ( config -- addr len ) DUP ANTC.MODEL-BUF SWAP ANTC.MODEL-U @ ;
+: ANTC-PATH    ( config -- addr len ) ANTC.PATH CTEXT ;
+: ANTC-MODEL   ( config -- addr len ) ANTC.MODEL CTEXT ;
 : ANTC-EFFORT  ( config -- addr len ) DUP ANTC.EFFORT-BUF SWAP ANTC.EFFORT-U @ ;
-: ANTC-SYSTEM  ( config -- addr len ) DUP ANTC.SYSTEM-BUF SWAP ANTC.SYSTEM-U @ ;
+: ANTC-SYSTEM  ( config -- addr len ) ANTC.SYSTEM CTEXT ;
 
 : ANTC-FLAG?  ( flag config -- set? ) ANTC.FLAGS @ AND 0<> ;
 
@@ -90,7 +87,7 @@ _ANTC-SYSTEM-BUF ANTC-SYSTEM-CAPACITY + CONSTANT ANTHROPIC-CONFIG-SIZE
     DROP -1 ;
 
 : _ANTC-PATH?  ( addr len -- flag )
-    DUP 0= OVER ANTC-PATH-CAPACITY > OR IF 2DROP 0 EXIT THEN
+    DUP 0= IF 2DROP 0 EXIT THEN
     OVER C@ 47 <> IF 2DROP 0 EXIT THEN
     0 ?DO
         DUP I + C@ DUP 33 < SWAP 126 > OR IF DROP 0 UNLOOP EXIT THEN
@@ -134,15 +131,20 @@ VARIABLE _ANTCV-U
     _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.HOST-BUF
     ANTC-HOST-CAPACITY _ANTCV-C @ ANTC.HOST-U _ANTC-STRING! ;
 
+\ Copies valid UTF-8 text into the text field FIELD.
+: _ANTC-TEXT!  ( addr len field -- status )
+    >R
+    OVER 0= OVER 0> AND IF 2DROP R> DROP ANTC-S-INVALID EXIT THEN
+    DUP IF 2DUP UTF8-VALID? 0= IF 2DROP R> DROP ANTC-S-INVALID EXIT THEN THEN
+    R> CTEXT! IF ANTC-S-NOMEM ELSE ANTC-S-OK THEN ;
+
 : ANTC-PATH!  ( addr len config -- status )
     _ANTCV! _ANTCV-A @ _ANTCV-U @ _ANTC-PATH? 0= IF ANTC-S-INVALID EXIT THEN
-    _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.PATH-BUF
-    ANTC-PATH-CAPACITY _ANTCV-C @ ANTC.PATH-U _ANTC-STRING! ;
+    _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.PATH _ANTC-TEXT! ;
 
 : ANTC-MODEL!  ( addr len config -- status )
     _ANTCV! _ANTCV-U @ 0= IF ANTC-S-INVALID EXIT THEN
-    _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.MODEL-BUF
-    ANTC-MODEL-CAPACITY _ANTCV-C @ ANTC.MODEL-U _ANTC-STRING! ;
+    _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.MODEL _ANTC-TEXT! ;
 
 \ An empty effort sends none, and the model runs at its own default.
 : ANTC-EFFORT!  ( addr len config -- status )
@@ -151,8 +153,18 @@ VARIABLE _ANTCV-U
     ANTC-EFFORT-CAPACITY _ANTCV-C @ ANTC.EFFORT-U _ANTC-STRING! ;
 
 : ANTC-SYSTEM!  ( addr len config -- status )
-    _ANTCV! _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.SYSTEM-BUF
-    ANTC-SYSTEM-CAPACITY _ANTCV-C @ ANTC.SYSTEM-U _ANTC-STRING! ;
+    _ANTCV! _ANTCV-A @ _ANTCV-U @ _ANTCV-C @ ANTC.SYSTEM _ANTC-TEXT! ;
+
+\ Gives back the configuration's own text.
+: ANTC-FREE  ( config -- )
+    DUP ANTC.PATH CTEXT-FREE DUP ANTC.MODEL CTEXT-FREE ANTC.SYSTEM CTEXT-FREE ;
+
+\ DESTINATION becomes a copy of SOURCE, its text copies of its own.
+\ ANTC-S-NOMEM leaves it with no text of its own, for ANTC-FREE.
+: ANTC-COPY  ( source destination -- status )
+    TUCK ANTHROPIC-CONFIG-SIZE CMOVE
+    DUP ANTC.PATH CTEXT-DUP OVER ANTC.MODEL CTEXT-DUP OR
+    SWAP ANTC.SYSTEM CTEXT-DUP OR IF ANTC-S-NOMEM ELSE ANTC-S-OK THEN ;
 
 VARIABLE _ANTCI-C
 
@@ -162,10 +174,10 @@ VARIABLE _ANTCI-C
 : ANTC-INIT  ( config -- )
     DUP _ANTCI-C ! ANTHROPIC-CONFIG-SIZE 0 FILL
     S" api.anthropic.com" _ANTCI-C @ ANTC-HOST! DROP
-    S" /v1/messages" _ANTCI-C @ ANTC-PATH! DROP
-    S" claude-opus-5-5" _ANTCI-C @ ANTC-MODEL! DROP
+    S" /v1/messages" _ANTCI-C @ ANTC.PATH CTEXT-BORROW!
+    S" claude-opus-5-5" _ANTCI-C @ ANTC.MODEL CTEXT-BORROW!
     S" medium" _ANTCI-C @ ANTC-EFFORT! DROP
-    AGENT-INSTRUCTIONS$ _ANTCI-C @ ANTC-SYSTEM! DROP
+    AGENT-INSTRUCTIONS$ _ANTCI-C @ ANTC.SYSTEM CTEXT-BORROW!
     443 _ANTCI-C @ ANTC.PORT !
     -1 _ANTCI-C @ ANTC.TLS !
     ANTC-F-TOOLS ANTC-F-FALLBACKS OR ANTC-F-DROP-MISMATCH OR

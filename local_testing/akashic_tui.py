@@ -6721,7 +6721,7 @@ JSON-MAX-DOCUMENT 1024 + CONSTANT _CC-LARGE-U
     _cc-config OPENAI-CONFIG-SIZE _cc-saved @ OPENAI-CONFIG-SIZE COMPARE
     0= _cc-assert
     _cc-saved @ FREE 0 _cc-saved !
-    _cc-dconfig @ FREE 0 _cc-dconfig ! ;
+    _cc-dconfig @ DUP OAIC-FREE FREE 0 _cc-dconfig ! ;
 
 : _cc-test-auth-retry  ( -- )
     1 _cc-mode ! _cc-reset-io _cc-auth-ready
