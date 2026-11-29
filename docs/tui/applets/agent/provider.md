@@ -118,7 +118,10 @@ gateway, so a turn without one sends no tools and no tool choice, and a
 call its model makes anyway names no tool on offer. A turn whose catalog
 gives two capabilities one wire name (`tool-wire.f`), or cannot be read,
 does not start: the provider answers `ANTR-S-TOOL` or `OAIR-S-TOOL`.
-`test_agent_turn_tools.py` covers both remote providers.
+The gateway's catalog is a table that doubles as it fills, so it holds
+every capability the registry offers the caller; only memory bounds it.
+`test_agent_turn_tools.py` covers both remote providers, a catalog of 101
+capabilities included.
 
 ### Input room
 

@@ -16,8 +16,9 @@ tool on offer: each provider answers it with an error result of its own,
 which the model reads, and the run goes on.  A run started with
 ARUNTIME-RUN-START sends no tools while the chat's gateway is set; its
 authority is compiled as Desk's broker compiles it (test_agent_dispatch.py).
-A turn whose catalog gives two capabilities one wire name does not start.
-Every fixture is synthetic, and no key is real.
+A turn whose catalog gives two capabilities one wire name does not start,
+and one of 101 capabilities, past the 64 the gateway's catalog once held,
+is offered whole.  Every fixture is synthetic, and no key is real.
 """
 
 from __future__ import annotations
@@ -91,6 +92,33 @@ VARIABLE TWIN-INST
     TWIN REGISTRY @ CREG-TYPE+ ." type " N. CR
     TWIN CINST-NEW DROP TWIN-INST ! TWIN-INST @ REGISTRY @ CREG-INST+ ." inst " N. CR
     ." valid " GATEWAY @ ATOOLG-WIRE-NAMES-VALID? N. CR ;
+
+\ Two components of fifty capabilities each, copies of the catalog's with
+\ ids of their own, past the 64 the gateway's catalog once held.
+50 CONSTANT HALF
+VARIABLE MANY-CAPS  VARIABLE MANY-IDS  VARIABLE MANY-U
+CREATE MANY-A COMP-DESC ALLOT  CREATE MANY-B COMP-DESC ALLOT
+: MANY-CAP  ( i -- cap ) CAP-DESC * MANY-CAPS @ + ;
+: MANY-ID  ( i -- a ) 32 * MANY-IDS @ + ;
+: MANY-PREFIX$  ( -- a u ) S" org.akashic.test.many." ;
+: MANY-COMP  ( desc first -- )
+    >R COMPONENT OVER COMP-DESC CMOVE
+    R@ MANY-CAP OVER COMP.CAPS-A ! HALF OVER COMP.CAPS-N !
+    R> IF S" org.akashic.test.many-b" ELSE S" org.akashic.test.many-a" THEN
+    ROT DUP >R COMP.ID-U ! R@ COMP.ID-A !
+    R@ REGISTRY @ CREG-TYPE+ THROW
+    R> CINST-NEW THROW REGISTRY @ CREG-INST+ THROW ;
+: MANY  ( -- )
+    HALF 2* CAP-DESC * ALLOCATE THROW MANY-CAPS !
+    HALF 2* 32 * ALLOCATE THROW MANY-IDS !
+    HALF 2* 0 DO
+        CAPABILITY I MANY-CAP CAP-DESC CMOVE
+        MANY-PREFIX$ I MANY-ID SWAP CMOVE
+        I NUM>STR DUP MANY-U ! I MANY-ID MANY-PREFIX$ NIP + SWAP CMOVE
+        I MANY-ID I MANY-CAP CAP.ID-A ! MANY-PREFIX$ NIP MANY-U @ + I MANY-CAP CAP.ID-U !
+    LOOP
+    MANY-A 0 MANY-COMP MANY-B HALF MANY-COMP
+    ." tools " GATEWAY @ ATOOLG-REFRESH N. GATEWAY @ ATOOLG-TOOL-N N. CR ;
 """
 
 SUITE = NativeForth(
@@ -274,3 +302,13 @@ def test_a_catalog_with_a_shared_wire_name_does_not_start(forth, provider):
     queue(forth, reply(provider, "Hello."))
     assert send(forth, "HELLO$") == 0
     assert offered(provider, bodies(forth)[0]) == []
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_catalog_past_sixty_four_capabilities_is_offered_whole(forth, provider):
+    use(forth, provider)
+    assert run(forth, ["MANY"]).split("\n")[0] == "tools 0101"
+    queue(forth, reply(provider, "Hello."))
+    assert send(forth, "HELLO$") == 0
+    names = offered(provider, bodies(forth)[0])
+    assert len(names) == 101 and len(set(names)) == 101
