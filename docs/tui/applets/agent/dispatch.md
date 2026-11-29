@@ -175,8 +175,9 @@ contract's `SDSP-S-` statuses, as Desk's broker expects of its handler.
 - `ADISP-STATUS` answers `RUNNING`, `WAITING`, `ENDED` or `UNKNOWN`. A
   response names the run's RID, its permission at its revision, and its
   Practice. Its summary gives the outcome, the reason and how many bytes of
-  reply the run kept, never anything the run said. A summary larger than
-  the response's capacity answers `SMALL`.
+  reply the run kept, never anything the run said, and goes straight into
+  the response, at whatever length it has. A summary larger than the
+  response's capacity records its length and answers `SMALL`.
 - `ADISP-CANCEL` takes a waiting run out of line, or stops the current
   run. A reason that cannot explain a cancelled run counts as the user's.
 
@@ -264,10 +265,12 @@ checks:
 - no chat history and no tools for a scheduled turn;
 - the runtime's own words, used directly.
 
-Disabling any one of 96 guarded behaviors of the dispatcher, or of 40 in
-the runtime's part, makes a check fail, except five:
-- the summary's check that it fits its buffer, which the catalog's texts
-  never fill;
+When it was measured, disabling any one of 96 guarded behaviors of the
+dispatcher, or of 40 in the runtime's part, made a check fail, except
+five. One of them, the summary's check that it fit a fixed 128-byte
+buffer, which the catalog's texts never filled, has since gone with the
+buffer: the summary goes straight into the response, whose room the
+`SMALL` check covers. The other four are:
 - the dispatcher's alignment check, which its store repeats;
 - the end a review stop begins itself, which the provider's own cancel
   event also brings;

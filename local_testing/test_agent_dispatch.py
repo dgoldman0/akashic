@@ -525,16 +525,18 @@ def test_closing_ends_the_run_in_flight(forth):
 def test_answers_and_their_refusals(forth):
     rows = run(forth, [
         "FRESH KEY1 32 9 FILL KEY1 STAND . CR",
-        # A summary larger than the response asks for room.
+        # A summary larger than the response asks for room, and says how
+        # much: the whole summary's length, which room for it then holds.
         "1 1 R-OCC KEEP1 GO DROP 8 STEPS 4 RS SDSP-RESPONSE-INIT KEY1 RS DS ADISP-STATUS . "
-        "RS SDSP-P.SUMMARY-U @ 0> . CR",
+        "RS SDSP-P.SUMMARY-U @ DUP 4 > . RS0 KEY1 RS DS ADISP-STATUS . "
+        "RS SDSP-P.SUMMARY-U @ = . CR",
         # A request that is no hand-over, and a dispatcher that is none.
         "1 2 R-OCC 0 RQ SDSP-R.KIND ! GO . RUNS . AM-LIVE? . AM-FREE "
         "RQ 0 0 RS 8 ADISP-START . KEY1 RS 8 ADISP-STATUS . KEY1 0 8 ADISP-CANCEL . "
         "8 ADISP-IDLE? . 8 ADISP-BUSY? . CR",
     ])
     assert ints(rows[0]) == [S_UNKNOWN]
-    assert ints(rows[1]) == [S_SMALL, -1]
+    assert ints(rows[1]) == [S_SMALL, -1, S_ENDED, -1]
     assert ints(rows[2]) == [S_INVALID, 1, -1, S_UNAVAILABLE, S_UNAVAILABLE,
                              S_UNAVAILABLE, 0, 0]
 

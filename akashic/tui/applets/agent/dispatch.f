@@ -74,11 +74,6 @@ REQUIRE ../../../utils/string.f
 1 CONSTANT _ADISP-P-RUNNING
 2 CONSTANT _ADISP-P-ENDING     \ over; its end not yet recorded
 
-\ A summary is an outcome, a reason and a count of reply bytes, with
-\ their separators; the catalog's longest texts and a 19-digit count fit
-\ well within this.
-128 CONSTANT _ADISP-SUMMARY-CAP
-
 0x5053494441474141 CONSTANT _ADISP-MAGIC   \ "AAGADISP"
 
   0 CONSTANT _ADISP-MAGIC-OFF
@@ -98,15 +93,13 @@ REQUIRE ../../../utils/string.f
 144 CONSTANT _ADISP-REQUEST
 152 CONSTANT _ADISP-AMRUN
 160 CONSTANT _ADISP-RESPONSE
-168 CONSTANT _ADISP-SUMMARY-U
-176 CONSTANT _ADISP-DIGEST      \ 32 bytes: the digest of a request the key's run has
+168 CONSTANT _ADISP-DIGEST      \ 32 bytes: the digest of a request the key's run has
 \ While a model list is measured or written: the bytes so far or the
 \ address, and which.
-208 CONSTANT _ADISP-AT
-216 CONSTANT _ADISP-WRITE
-224 CONSTANT _ADISP-DESIGNATION
-_ADISP-DESIGNATION AGENT-RUN-DESIGNATION-SIZE + CONSTANT _ADISP-SUMMARY
-_ADISP-SUMMARY _ADISP-SUMMARY-CAP + 7 + -8 AND CONSTANT _ADISP-STORE
+200 CONSTANT _ADISP-AT
+208 CONSTANT _ADISP-WRITE
+216 CONSTANT _ADISP-DESIGNATION
+_ADISP-DESIGNATION AGENT-RUN-DESIGNATION-SIZE + 7 + -8 AND CONSTANT _ADISP-STORE
 _ADISP-STORE ADST-SIZE + CONSTANT _ADISP-SOURCE   \ the START's resource client, or 0
 _ADISP-SOURCE 8 + CONSTANT _ADISP-READER          \ the document read while starting
 _ADISP-READER ACREAD-SIZE + CONSTANT ADISP-SIZE
@@ -127,12 +120,10 @@ _ADISP-READER ACREAD-SIZE + CONSTANT ADISP-SIZE
 : _ADISP.REQUEST      ( dispatch -- a ) _ADISP-REQUEST + ;
 : _ADISP.AMRUN        ( dispatch -- a ) _ADISP-AMRUN + ;
 : _ADISP.RESPONSE     ( dispatch -- a ) _ADISP-RESPONSE + ;
-: _ADISP.SUMMARY-U    ( dispatch -- a ) _ADISP-SUMMARY-U + ;
 : _ADISP.DIGEST       ( dispatch -- a ) _ADISP-DIGEST + ;
 : _ADISP.AT           ( dispatch -- a ) _ADISP-AT + ;
 : _ADISP.WRITE        ( dispatch -- a ) _ADISP-WRITE + ;
 : _ADISP.DESIGNATION  ( dispatch -- designation ) _ADISP-DESIGNATION + ;
-: _ADISP.SUMMARY      ( dispatch -- a ) _ADISP-SUMMARY + ;
 : ADISP-STORE         ( dispatch -- store ) _ADISP-STORE + ;
 : _ADISP.SOURCE       ( dispatch -- a ) _ADISP-SOURCE + ;
 : _ADISP.READER       ( dispatch -- reader ) _ADISP-READER + ;
@@ -190,41 +181,46 @@ _ADISP-READER ACREAD-SIZE + CONSTANT ADISP-SIZE
 \  Answers
 \ =====================================================================
 
-: _ADISP-SAY  ( address length dispatch -- )
-    >R R@ _ADISP.SUMMARY-U @ OVER + _ADISP-SUMMARY-CAP > IF
-        2DROP R> DROP EXIT
+VARIABLE _ADSM-R    \ the response the summary goes into
+
+\ Appends a part of the summary to RESPONSE's, as far as its room goes.
+\ Every part counts, so a summary past the room is measured whole.
+: _ADISP-SAY  ( address length -- )
+    _ADSM-R @ SDSP-P.SUMMARY-U @ OVER + _ADSM-R @ SDSP-P.CAPACITY @ > IF
+        NIP _ADSM-R @ SDSP-P.SUMMARY-U +! EXIT
     THEN
-    R@ _ADISP.SUMMARY R@ _ADISP.SUMMARY-U @ +         ( address length to )
-    OVER R> _ADISP.SUMMARY-U +!
+    _ADSM-R @ SDSP-P.SUMMARY _ADSM-R @ SDSP-P.SUMMARY-U @ +   ( address length to )
+    OVER _ADSM-R @ SDSP-P.SUMMARY-U +!
     SWAP MOVE ;
 
-\ The summary of an end, into RESPONSE: the outcome, its reason, and how
-\ many bytes of reply the run kept.  Never anything the run said.
-: _ADISP-SUMMARY!  ( outcome reason reply-u response dispatch -- status )
-    >R
-    0 R@ _ADISP.SUMMARY-U !
-    3 PICK SACT-OUTCOME$ R@ _ADISP-SAY
-    2 PICK SACT-REASON$ DUP IF
-        S" : " R@ _ADISP-SAY R@ _ADISP-SAY
-    ELSE
-        2DROP
+\ The summary of an end, written straight into RESPONSE: the outcome, its
+\ reason, and how many bytes of reply the run kept.  Never anything the
+\ run said.  A summary past the response's room records its length and
+\ answers SMALL, as SDSP-SUMMARY! does, so the caller can ask again with
+\ room for it.
+: _ADISP-SUMMARY!  ( outcome reason reply-u response -- status )
+    _ADSM-R !
+    0 _ADSM-R @ SDSP-P.SUMMARY-U !
+    2 PICK SACT-OUTCOME$ _ADISP-SAY
+    OVER SACT-REASON$ DUP IF S" : " _ADISP-SAY _ADISP-SAY ELSE 2DROP THEN
+    DUP IF
+        S" ; " _ADISP-SAY
+        DUP NUM>STR _ADISP-SAY
+        S"  bytes of reply" _ADISP-SAY
     THEN
-    OVER IF
-        S" ; " R@ _ADISP-SAY
-        OVER NUM>STR R@ _ADISP-SAY
-        S"  bytes of reply" R@ _ADISP-SAY
-    THEN
-    NIP NIP NIP
-    R@ _ADISP.SUMMARY R> _ADISP.SUMMARY-U @ ROT SDSP-SUMMARY! ;
+    DROP 2DROP
+    _ADSM-R @ SDSP-P.SUMMARY-U @ _ADSM-R @ SDSP-P.CAPACITY @ > IF
+        SDSP-S-SMALL ELSE SDSP-S-OK
+    THEN ;
 
 \ Answers OUTCOME for REASON, after REPLY-U bytes of reply, into
 \ RESPONSE, which already names the run: ENDED, or SMALL when the summary
 \ does not fit.
 : _ADISP-END!  ( outcome reason reply-u response dispatch -- status )
-    >R
+    DROP
     3 PICK OVER SDSP-P.OUTCOME !
     2 PICK OVER SDSP-P.REASON !
-    R> _ADISP-SUMMARY! ?DUP IF EXIT THEN
+    _ADISP-SUMMARY! ?DUP IF EXIT THEN
     SDSP-S-ENDED ;
 
 \ Names RUN, a recorded run, in RESPONSE: its RID, its permission at its
