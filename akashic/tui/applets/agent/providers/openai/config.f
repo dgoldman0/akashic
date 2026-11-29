@@ -37,9 +37,7 @@ REQUIRE ../../../../../text/utf8.f
  64 CONSTANT _OAIC-PORT
  72 CONSTANT _OAIC-TLS
  80 CONSTANT _OAIC-FLAGS
- 88 CONSTANT _OAIC-MAX-OUTPUT
- 96 CONSTANT _OAIC-RESERVED
-104 CONSTANT _OAIC-HOST-BUF
+ 88 CONSTANT _OAIC-HOST-BUF
 _OAIC-HOST-BUF OAIC-HOST-CAPACITY + CONSTANT _OAIC-PATH-BUF
 _OAIC-PATH-BUF OAIC-PATH-CAPACITY + CONSTANT _OAIC-MODEL-BUF
 _OAIC-MODEL-BUF OAIC-MODEL-CAPACITY + CONSTANT _OAIC-EFFORT-BUF
@@ -62,7 +60,6 @@ CONSTANT OPENAI-CONFIG-SIZE
 : OAIC.PORT           ( config -- a ) _OAIC-PORT + ;
 : OAIC.TLS            ( config -- a ) _OAIC-TLS + ;
 : OAIC.FLAGS          ( config -- a ) _OAIC-FLAGS + ;
-: OAIC.MAX-OUTPUT     ( config -- a ) _OAIC-MAX-OUTPUT + ;
 : OAIC.HOST-BUF       ( config -- a ) _OAIC-HOST-BUF + ;
 : OAIC.PATH-BUF       ( config -- a ) _OAIC-PATH-BUF + ;
 : OAIC.MODEL-BUF      ( config -- a ) _OAIC-MODEL-BUF + ;
@@ -196,7 +193,4 @@ VARIABLE _OAICI-C
     S" gpt-5.5" _OAICI-C @ OAIC-MODEL! DROP
     443 _OAICI-C @ OAIC.PORT !
     -1 _OAICI-C @ OAIC.TLS !
-    OAIC-F-TOOLS _OAICI-C @ OAIC.FLAGS !
-    \ Keep one valid response composable with the bounded transcript and its
-    \ model-context copy inside the 256 KiB conversation snapshot envelope.
-    49152 _OAICI-C @ OAIC.MAX-OUTPUT ! ;
+    OAIC-F-TOOLS _OAICI-C @ OAIC.FLAGS ! ;

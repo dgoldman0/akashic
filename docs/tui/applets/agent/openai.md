@@ -34,8 +34,8 @@ compile-time word.
 
 ## Behavior
 
-The provider builds bounded Responses requests with configurable host, path,
-model, instructions, and output limits. It defaults to `store: false`, streams
+The provider builds Responses requests with configurable host, path, model
+and instructions. It defaults to `store: false`, streams
 SSE events, projects native capability schemas into function tools, runs tool
 calls through Desk's Tool Gateway and approval policy, returns tool output, and
 continues without relying on server-side conversation storage. The tools are

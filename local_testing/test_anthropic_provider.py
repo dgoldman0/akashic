@@ -13,7 +13,8 @@ the second request sends the first response's thinking block back byte for
 byte, with its tool call and the result; the run's messages enter the model
 context as one item; and the next turn sends that run back exactly before
 its own prompt.  The conversation snapshot (storage/thread-codec.f) keeps
-the item byte for byte, a signature far past 64 KiB included.  Other turns
+the item byte for byte, a signature far past 64 KiB included, in a
+snapshot more than twice the 256 KiB the codec once allowed.  Other turns
 cover several tool calls in one response, one of them to a tool that does
 not exist; a fallback mid-response, which drops the declining model's
 thinking; a refusal; an overloaded error in the stream; an HTTP 401 with
@@ -426,18 +427,24 @@ def test_a_turn_with_a_tool_call_sends_its_thinking_back(forth):
 
 def test_the_snapshot_keeps_the_run_byte_for_byte(forth):
     # A signature far past the 64 KiB a JSON document may hold by default,
-    # in one event far past the 64 KiB the SSE parser once held.
-    long_signature = "Eq" + "A" * 120_000
+    # in one event far past the 64 KiB the SSE parser once held, in a
+    # snapshot far past the 262,144 bytes the codec once allowed: the
+    # snapshot is sized to what it holds, decodes, and encodes again to the
+    # same bytes.
+    long_signature = "Eq" + "A" * 600_000
     tool_turn(forth, signature_one=long_signature)
     assert status(forth) == IDLE
     before = [row for row in context(forth) if row[0] == PROVIDER_KIND][-1][3]
     assert long_signature in before
     output = run(forth, [
-        "VARIABLE SNAP 262144 ALLOCATE DROP SNAP !",
-        "VARIABLE SNAP-U VARIABLE BACK",
-        ": ROUND  1 RT @ ARUNTIME.CONVERSATION @ SNAP @ 262144 ATHREAD-ENCODE",
-        "    ." + '" encoded "' + " N. DUP SNAP-U ! N. CR",
-        "    SNAP @ SNAP-U @ ATHREAD-DECODE ." + '" decoded "' + " N. DROP BACK ! CR ;",
+        "VARIABLE E-C VARIABLE E-U VARIABLE E-B VARIABLE BACK",
+        ": SNAPSHOT  ( conversation -- addr len )",
+        "    E-C ! E-C @ ATHREAD-ENCODE-SIZE ." + '" sized "' + " N. E-U !",
+        "    E-U @ ALLOCATE ." + '" buffer "' + " N. E-B !",
+        "    1 E-C @ E-B @ E-U @ ATHREAD-ENCODE ." + '" encoded "' + " N. CR E-B @ SWAP ;",
+        ": AT.  ( addr len -- ) ." + '" at "' + " SWAP N. ." + '" :"' + " N. CR ;",
+        ": ROUND  RT @ ARUNTIME.CONVERSATION @ SNAPSHOT 2DUP AT.",
+        "    ATHREAD-DECODE ." + '" decoded "' + " N. DROP BACK ! CR BACK @ SNAPSHOT AT. ;",
         "ROUND",
         ": BACK-ITEM.  BACK @ ACONV.MODEL-CONTEXT @ DUP ACTX.COUNT @ 0 ?DO",
         "    I OVER ACTX-NTH DUP ACTXI.KIND @ 4 = IF",
@@ -445,9 +452,14 @@ def test_the_snapshot_keeps_the_run_byte_for_byte(forth):
         "    ELSE DROP THEN LOOP DROP ;",
         "BACK-ITEM.",
     ])
-    assert "encoded 0" in output and "decoded 0" in output, output[-500:]
+    assert output.count("sized 0") == 2 and output.count("buffer 0") == 2, output[-500:]
+    assert output.count("encoded 0") == 2 and "decoded 0" in output, output[-500:]
     after = re.search(r"back <<(.*)>>", output).group(1)
     assert after == before
+    first, again = (forth.runtime.memory.read_bytes(int(address), int(length))
+                    for address, length in re.findall(r"at (\d+):(\d+)", output))
+    assert len(first) > 2 * 262_144
+    assert again == first
 
 
 def test_several_calls_in_one_response(forth):

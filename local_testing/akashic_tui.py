@@ -4857,7 +4857,6 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
     _oc-config OAIC-HOST S" api.openai.com" STR-STR= _oc-assert
     _oc-config OAIC-PATH S" /v1/responses" STR-STR= _oc-assert
     _oc-config OAIC-MODEL S" gpt-5.5" STR-STR= _oc-assert
-    _oc-config OAIC.MAX-OUTPUT @ 49152 = _oc-assert
     S" You assist the active Akashic applet."
     _oc-config OAIC-INSTRUCTIONS! OAIC-S-OK = _oc-assert
     S" bad host" _oc-config OAIC-HOST! OAIC-S-INVALID = _oc-assert
@@ -10828,7 +10827,7 @@ REQUIRE tui/applets/agent/agent.f
 
 CREATE _aui-state _AG-STATE-SIZE ALLOT
 CREATE _aui-runtime AGENT-RUNTIME-SIZE ALLOT
-CREATE _aui-conversation AGENT-CONVERSATION-SIZE ALLOT
+VARIABLE _aui-conversation
 VARIABLE _aui-message
 VARIABLE _aui-depth
 
@@ -10863,16 +10862,13 @@ CREATE _aui-evs 31 ALLOT
 : _aui-review-dialog-contract  ( -- )
     _aui-state _AG-STATE-SIZE 0 FILL
     _aui-runtime AGENT-RUNTIME-SIZE 0 FILL
-    _aui-conversation AGENT-CONVERSATION-SIZE 0 FILL
+    ACONV-NEW 0= _aui-assert _aui-conversation !
     _aui-state _AG-CURRENT-STATE !
     _aui-runtime _AG-RUNTIME !
-    _aui-conversation _aui-runtime ARUNTIME.CONVERSATION !
+    _aui-conversation @ _aui-runtime ARUNTIME.CONVERSATION !
     1 _aui-runtime ARUNTIME.REVISION !
-    1 _aui-conversation ACONV.COUNT !
-    0 _aui-conversation ACONV-NTH DUP _aui-message ! AMSG-INIT
-    AROLE-ASSISTANT _aui-message @ AMSG.ROLE !
-    AMSG-S-APPROVAL _aui-message @ AMSG.STATE !
-    _aui-long-text _aui-message @ AMSG.TEXT-U ! _aui-message @ AMSG.TEXT-A !
+    AROLE-ASSISTANT AMSG-S-APPROVAL 0 _aui-long-text _aui-conversation @
+    ACONV-APPEND 0= _aui-assert _aui-message !
     _aui-message @ _aui-runtime ARUNTIME.APPROVAL-MSG !
     ARUN-S-APPROVAL _aui-runtime ARUNTIME.STATUS !
     40 12 SCR-NEW DUP _aui-screen ! SCR-USE
@@ -10911,6 +10907,8 @@ CREATE _aui-evs 31 ALLOT
     _AG-REVIEW-REQUEST-ID @ 0= _aui-assert
     DLG-SHOWN 0= _aui-assert
     _aui-screen @ SCR-FREE
+    _AG-DISPLAY-FREE
+    0 _aui-runtime ARUNTIME.CONVERSATION ! _aui-conversation @ ACONV-FREE
     0 _AG-CURRENT-STATE ! ;
 
 ' _aui-bounds IS DLG-BOUNDS-HOOK
@@ -19705,28 +19703,38 @@ CREATE _ahs-race-expected RID-SIZE ALLOT
     _ahs-container CV-FREE
     _ahs-stack ;
 
+: _ahs-room  ( -- n )
+    _ahs-runtime @ ARUNTIME.CONVERSATION @ _AC-TABLE-CAP + @ ;
+\ Takes every block of memory there is, each linked to the one before,
+\ and gives them all back.  Freed blocks stay apart, so this runs last.
+VARIABLE _ahs-hog  0 _ahs-hog !
+: _ahs-take  ( size -- )
+    BEGIN DUP ALLOCATE 0= WHILE _ahs-hog @ OVER ! _ahs-hog ! REPEAT 2DROP ;
+: _ahs-starve  ( -- )
+    1048576 _ahs-take 65536 _ahs-take 4096 _ahs-take 256 _ahs-take 16 _ahs-take ;
+: _ahs-feed  ( -- ) BEGIN _ahs-hog @ ?DUP WHILE DUP @ _ahs-hog ! FREE REPEAT ;
+
+\ Only memory bounds the conversation.  With its table full and no memory
+\ to grow it, a send changes nothing; and a run whose tool call the table
+\ cannot take fails without making the call.
 : _ahs-capacity  ( -- )
     _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @
         _ahs-original-count !
     _ahs-runtime @ ARUNTIME.NEXT-RUN @ _ahs-original-next !
-    BEGIN _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @ 63 < WHILE
+    BEGIN _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @ _ahs-room < WHILE
         _ahs-padding+
     REPEAT
-    S" no partial send" _ahs-runtime @ ARUNTIME-SEND 3 = _ahs-assert
-    _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @ 63 = _ahs-assert
+    _ahs-starve S" no partial send" _ahs-runtime @ ARUNTIME-SEND _ahs-feed
+    3 = _ahs-assert
+    _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @ _ahs-room = _ahs-assert
     _ahs-runtime @ ARUNTIME.NEXT-RUN @ _ahs-original-next @ = _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _ahs-assert
-    _ahs-original-count @ _ahs-trim
-    _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @
-        _ahs-original-count !
+    _ahs-room 2 - _ahs-trim
     _ahs-runtime @ ARUNTIME-MODEL-CONTEXT ACTX.COUNT @
         _ahs-original-context !
-    BEGIN _ahs-runtime @ ARUNTIME.CONVERSATION @ ACONV.COUNT @ 60 < WHILE
-        _ahs-padding+
-    REPEAT
     0 _ahs-tool-value !
     S" task reviewed capacity" _ahs-runtime @ ARUNTIME-SEND 0= _ahs-assert
-    4 _ahs-pump
+    _ahs-starve 4 _ahs-pump _ahs-feed
     _ahs-runtime @ ARUNTIME.STATUS @ ARUN-S-ERROR = _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _ahs-assert
     _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _ahs-assert
@@ -20017,9 +20025,9 @@ CREATE _ahs-race-expected RID-SIZE ALLOT
     _ahs-post-approval-mismatch _ahs-stack
     _ahs-unsupported-seals _ahs-stack
     _ahs-review-ceiling _ahs-stack
-    _ahs-capacity _ahs-stack
     _ahs-idle-poll-failure _ahs-stack
     _ahs-boundary-stack-contracts _ahs-stack
+    _ahs-capacity _ahs-stack
     _ahs-cleanup _ahs-stack
     _ahs-fails @ 0= IF
         ." AGENT SECURITY PASS " _ahs-checks @ .

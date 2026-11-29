@@ -221,7 +221,7 @@ _ANTR-C-EVENT AGENT-EVENT-SIZE + CONSTANT ANTHROPIC-PROVIDER-CONTEXT-SIZE
  88 CONSTANT _ANTR-S-SEND-RETRIED
  96 CONSTANT _ANTR-S-CONFIG         \ the configuration its requests use
 104 CONSTANT _ANTR-S-MAX-TOKENS
-112 CONSTANT _ANTR-S-OUTPUT-U       \ reply text bytes shown this run
+112 CONSTANT _ANTR-S-GATEWAY        \ the turn's tool gateway, or 0
 120 CONSTANT _ANTR-S-BLOCK-OPEN     \ the open block's index, or -1
 128 CONSTANT _ANTR-S-BLOCK-TYPE
 136 CONSTANT _ANTR-S-CALLS-N        \ the response's tool_use blocks
@@ -232,8 +232,7 @@ _ANTR-C-EVENT AGENT-EVENT-SIZE + CONSTANT ANTHROPIC-PROVIDER-CONTEXT-SIZE
 176 CONSTANT _ANTR-S-ERROR-BODY-U
 184 CONSTANT _ANTR-S-CALL-U
 192 CONSTANT _ANTR-S-TOOL-OUTPUT-U
-200 CONSTANT _ANTR-S-GATEWAY        \ the turn's tool gateway, or 0
-208 CONSTANT _ANTR-S-WIRE           \ the request's head
+200 CONSTANT _ANTR-S-WIRE           \ the request's head
 _ANTR-S-WIRE ANTG-SIZE + CONSTANT _ANTR-S-BODY      \ its body, lent to it
 _ANTR-S-BODY ANTG-SIZE + CONSTANT _ANTR-S-INPUT     \ the turn's history
 _ANTR-S-INPUT ANTG-SIZE + CONSTANT _ANTR-S-RUN      \ the run's messages
@@ -270,7 +269,6 @@ _ANTR-S-CALL-ID ANTR-CALL-ID-CAPACITY + CONSTANT ANTHROPIC-SESSION-SIZE
 : ANTR-S.SEND-RETRIED  ( session -- a ) _ANTR-S-SEND-RETRIED + ;
 : ANTR-S.CONFIG        ( session -- a ) _ANTR-S-CONFIG + ;
 : ANTR-S.MAX-TOKENS    ( session -- a ) _ANTR-S-MAX-TOKENS + ;
-: ANTR-S.OUTPUT-U      ( session -- a ) _ANTR-S-OUTPUT-U + ;
 : ANTR-S.BLOCK-OPEN    ( session -- a ) _ANTR-S-BLOCK-OPEN + ;
 : ANTR-S.BLOCK-TYPE    ( session -- a ) _ANTR-S-BLOCK-TYPE + ;
 : ANTR-S.CALLS-N       ( session -- a ) _ANTR-S-CALLS-N + ;
@@ -699,7 +697,7 @@ VARIABLE _ANTK-E
 \ The text of a text delta, unescaped and kept to be shown.  What one poll
 \ of the stream brings goes to the runtime as one event (_ANTR-FLUSH-TEXT):
 \ one read can hold dozens of small deltas, more than the event queue
-\ holds.  The run's shown text stays within its configured bound.
+\ holds.
 : _ANTK-SHOW  ( body-a body-u -- status )
     _ANTK-S @ _ANTR-ENSURE-RUN-STARTED IF 2DROP 1 EXIT THEN
     DUP _ANTK-S @ ANTR-S.PENDING ANTG-RESERVE IF 2DROP _ANTK-NOMEM EXIT THEN
@@ -707,11 +705,6 @@ VARIABLE _ANTK-E
     OVER JSON-UNESCAPE-CHECKED IF
         DROP S" Anthropic sent text that is not valid JSON" _ANTK-FAIL EXIT
     THEN
-    DUP _ANTK-S @ ANTR-S.OUTPUT-U @ +
-    _ANTK-S @ ANTR-S.CONFIG @ ANTC.MAX-TEXT @ > IF
-        DROP S" Claude's reply exceeded its bound" _ANTK-FAIL EXIT
-    THEN
-    DUP _ANTK-S @ ANTR-S.OUTPUT-U +!
     _ANTK-S @ ANTR-S.PENDING ANTG.U +! 0 ;
 
 : _ANTK-WRONG-DELTA  ( -- status )

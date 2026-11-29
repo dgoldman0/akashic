@@ -90,7 +90,10 @@ _AG-CURRENT-STATE CMP-CELL: _AG-REVIEW-BOTTOM-SEEN
 _AG-CURRENT-STATE CMP-CELL: _AG-REVIEW-DIALOG
 _AG-CURRENT-STATE CMP-CELL: _AG-REVIEW-APPROVE
 _AG-CURRENT-STATE _AG-HEADER-CAP CMP-FIELD: _AG-HEADER-BUF
-_AG-CURRENT-STATE ACONV-MAX-MESSAGES _AGDT-SIZE * CMP-FIELD: _AG-DISPLAY
+\ The transcript's display entries, one a message, and how many the table
+\ has room for; it grows with the conversation shown.
+_AG-CURRENT-STATE CMP-CELL: _AG-DISPLAY
+_AG-CURRENT-STATE CMP-CELL: _AG-DISPLAY-N
 \ What the body shows: chat, the scheduled runs, or one run's transcript.
 _AG-CURRENT-STATE CMP-CELL: _AG-VIEW
 _AG-CURRENT-STATE ASRV-SIZE CMP-FIELD: _AG-RUNS
@@ -551,14 +554,33 @@ VARIABLE _AGHD-N
 \ shown from a copy, kept while the runtime's revision stays the same,
 \ since every change to the conversation moves that revision.  A cleared
 \ entry holds revision 0, which no runtime has: they start at 1.
-: _AG-DT  ( index -- entry )  _AGDT-SIZE * _AG-DISPLAY + ;
+VARIABLE _AGDG-N
+VARIABLE _AGDG-NEW
+
+\ The INDEX-th entry, the table grown to hold it: to twice its room, or
+\ past INDEX when that is more.  0 when memory cannot grow it.
+: _AG-DT  ( index -- entry | 0 )
+    DUP _AG-DISPLAY-N @ < IF _AGDT-SIZE * _AG-DISPLAY @ + EXIT THEN
+    DUP 1+ _AG-DISPLAY-N @ 2* 16 MAX MAX _AGDG-N !
+    _AGDG-N @ _AGDT-SIZE * ALLOCATE IF 2DROP 0 EXIT THEN _AGDG-NEW !
+    _AGDG-NEW @ _AGDG-N @ _AGDT-SIZE * 0 FILL
+    _AG-DISPLAY @ ?DUP IF
+        DUP _AGDG-NEW @ _AG-DISPLAY-N @ _AGDT-SIZE * CMOVE FREE
+    THEN
+    _AGDG-NEW @ _AG-DISPLAY ! _AGDG-N @ _AG-DISPLAY-N !
+    _AGDT-SIZE * _AG-DISPLAY @ + ;
 
 : _AG-DT-RELEASE  ( entry -- )
     DUP _AGDT-COPY + @ ?DUP IF FREE THEN
     _AGDT-SIZE 0 FILL ;
 
 : _AG-DISPLAY-RELEASE  ( -- )
-    ACONV-MAX-MESSAGES 0 DO I _AG-DT _AG-DT-RELEASE LOOP ;
+    _AG-DISPLAY-N @ 0 ?DO I _AGDT-SIZE * _AG-DISPLAY @ + _AG-DT-RELEASE LOOP ;
+
+\ Releases every entry and the table.
+: _AG-DISPLAY-FREE  ( -- )
+    _AG-DISPLAY-RELEASE
+    _AG-DISPLAY @ ?DUP IF FREE THEN 0 _AG-DISPLAY ! 0 _AG-DISPLAY-N ! ;
 
 VARIABLE _AGDT-E
 VARIABLE _AGDT-SA
@@ -582,8 +604,9 @@ VARIABLE _AGDT-D
         THEN
     LOOP ;
 
+\ Without memory for its entry, a message's text is shown where it lies.
 : _AG-DISPLAY-TEXT  ( message index -- addr len )
-    _AG-DT _AGDT-E !
+    _AG-DT DUP 0= IF DROP AMSG-TEXT EXIT THEN _AGDT-E !
     _AGDT-E @ _AGDT-REV + @ _AG-RUNTIME @ ARUNTIME.REVISION @ = IF
         DROP _AGDT-E @ _AGDT-A + @ _AGDT-E @ _AGDT-U + @ EXIT
     THEN
@@ -1360,7 +1383,7 @@ VARIABLE _AG-REVIEW-APPROVED
     0 _AG-OWNS-RUNTIME !
     -1 _AG-COMPACT-STATUS !
     _AG-REVIEW-TRACKING-CLEAR 0 _AG-REVIEW-DIALOG ! -1 _AG-REVIEW-APPROVE !
-    _AG-DISPLAY ACONV-MAX-MESSAGES _AGDT-SIZE * 0 FILL
+    0 _AG-DISPLAY ! 0 _AG-DISPLAY-N !
     0 _AG-LAST-REVISION ! 0 _AG-LIST-CONV ! _AG-PRM-ASK _AG-PROMPT-MODE !
     _AG-V-CHAT _AG-VIEW ! 0 _AG-RUNS-SELECTED !
     S" org.akashic.agent.dispatch" _AG-CURRENT-INSTANCE @ CINST-SERVICE
@@ -1542,7 +1565,7 @@ VARIABLE _AG-REVIEW-APPROVED
     _AG-RUNS-RGN @ ?DUP IF RGN-FREE THEN
     _AG-RUNS ASRV-FREE
     _AG-PANEL-RGN @ ?DUP IF RGN-FREE THEN
-    _AG-DISPLAY-RELEASE
+    _AG-DISPLAY-FREE
     _AG-OWNS-RUNTIME @ IF
         _AG-RUNTIME @ ARUNTIME-FREE
         _AG-PROVIDER @ APROV-FREE

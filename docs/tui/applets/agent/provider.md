@@ -142,11 +142,8 @@ digits of its SHA3-256, and `SCRIPTED-LAST-REFERENCE` tells the same.
 The native OpenAI transport sizes a turn's input, its request body and its
 tool history to what they hold, and sends the body without copying it, so
 only memory bounds a turn's input and `APROV-INPUT` reports a room of -1. A
-tool result keeps the gateway's 32 KiB ceiling. The transport's default
-maximum assembled response text is 49,152 bytes. That lower output
-boundary leaves room for the visible response, its model-context copy, and thread
-metadata to coexist under the 262,144-byte conversation snapshot ceiling; the
-transport limit is not presented as an aggregate history budget.
+tool result keeps the gateway's 32 KiB ceiling. A reply's text, like the
+conversation that keeps it and its snapshot, is bounded by memory alone.
 
 ## Provider Source
 

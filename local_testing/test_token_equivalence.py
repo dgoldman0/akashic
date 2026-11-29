@@ -174,8 +174,9 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # Listed words whose two values follow the two volumes' contents and may
 # happen to agree, so they need not explain a byte: the group descriptor
 # check ends on the group it checked last, whose descriptor can be the same
-# in both volumes.
-MAY_AGREE = frozenset({"_EXT4-GDC-*"})
+# in both volumes, and the block checked last can be one whose bytes the
+# two volumes share.
+MAY_AGREE = frozenset({"_EXT4-GDC-*", "_EXT4-CRC-STATE"})
 
 # Words whose data is set from a clock when their module loads.
 CLOCK: tuple[tuple[str, tuple[str, ...], str], ...] = (

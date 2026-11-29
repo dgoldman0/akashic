@@ -1,8 +1,11 @@
 \ =====================================================================
 \  thread-codec.f - Checksummed native conversation snapshot format
 \ =====================================================================
-\  Version 1 is a bounded little-endian MegaPad format. It contains no VFS,
-\  Desk, TUI, provider, or credential behavior.
+\  Version 1 is a little-endian MegaPad format. It contains no VFS, Desk,
+\  TUI, provider, or credential behavior.  Only memory bounds a snapshot:
+\  the encoder writes into the buffer its caller sized with
+\  ATHREAD-ENCODE-SIZE, and the decoder reads the bytes it is given, whose
+\  header must name their exact length.
 \ =====================================================================
 
 PROVIDED akashic-agent-thread-codec
@@ -22,7 +25,6 @@ REQUIRE ../../../../utils/string.f
 80 CONSTANT ATHREAD-HEADER-SIZE
 48 CONSTANT ATHREAD-RECORD-SIZE
 72 CONSTANT ATHREAD-CONTEXT-RECORD-SIZE
-262144 CONSTANT ATHREAD-MAX-SNAPSHOT
 
 CREATE _ATHREAD-MAGIC
 65 C, 75 C, 84 C, 72 C, 82 C, 48 C, 48 C, 49 C,
@@ -63,12 +65,6 @@ VARIABLE _ATHS-TOTAL
 VARIABLE _ATHS-U
 VARIABLE _ATHS-ITEM
 
-: _ATHREAD-SIZE+  ( bytes -- status )
-    _ATHS-TOTAL @ + DUP ATHREAD-MAX-SNAPSHOT > IF
-        DROP ATHREAD-S-CAPACITY EXIT
-    THEN
-    _ATHS-TOTAL ! ATHREAD-S-OK ;
-
 : _ATHREAD-MESSAGE-SIZE+  ( message -- status )
     DUP AMSG.TEXT-U @ DUP _ATHS-U !
     0< IF DROP ATHREAD-S-INVALID EXIT THEN
@@ -78,7 +74,8 @@ VARIABLE _ATHS-ITEM
     ELSE
         DROP
     THEN
-    ATHREAD-RECORD-SIZE _ATHS-U @ _ATHREAD-ALIGN8 + _ATHREAD-SIZE+ ;
+    ATHREAD-RECORD-SIZE _ATHS-U @ _ATHREAD-ALIGN8 + _ATHS-TOTAL +!
+    ATHREAD-S-OK ;
 
 : _ATHREAD-CONTEXT-SIZE+  ( item -- status )
     DUP _ATHS-ITEM ! ACTXI-VALID? 0= IF ATHREAD-S-INVALID EXIT THEN
@@ -87,20 +84,15 @@ VARIABLE _ATHS-ITEM
     _ATHS-ITEM @ ACTXI-NAME-TEXT NIP +
     _ATHS-ITEM @ ACTXI-CALL-ID-TEXT NIP +
     _ATHS-ITEM @ ACTXI-DATA-TEXT NIP +
-    _ATHREAD-ALIGN8 _ATHREAD-SIZE+ ;
+    _ATHREAD-ALIGN8 _ATHS-TOTAL +! ATHREAD-S-OK ;
 
 : ATHREAD-ENCODE-SIZE  ( conversation -- length status )
     DUP 0= IF DROP 0 ATHREAD-S-INVALID EXIT THEN
-    DUP _ATHS-CONV ! ACONV.COUNT @
-    DUP 0< SWAP ACONV-MAX-MESSAGES > OR IF
-        0 ATHREAD-S-INVALID EXIT
-    THEN
+    DUP _ATHS-CONV ! ACONV.COUNT @ 0< IF 0 ATHREAD-S-INVALID EXIT THEN
     _ATHS-CONV @ ACONV.MODEL-CONTEXT @ DUP 0= IF
         DROP 0 ATHREAD-S-INVALID EXIT
     THEN
-    ACTX.COUNT @ DUP 0< SWAP ACTX-MAX-ITEMS > OR IF
-        0 ATHREAD-S-INVALID EXIT
-    THEN
+    ACTX.COUNT @ 0< IF 0 ATHREAD-S-INVALID EXIT THEN
     ATHREAD-HEADER-SIZE _ATHS-TOTAL !
     _ATHS-CONV @ ACONV.COUNT @ 0 ?DO
         I _ATHS-CONV @ ACONV-NTH _ATHREAD-MESSAGE-SIZE+
@@ -206,13 +198,8 @@ VARIABLE _ATHE-STR-POS
     _ATHE-GEN @ 1 < _ATHE-CONV @ 0= OR _ATHE-BUF @ 0= OR IF
         0 ATHREAD-S-INVALID EXIT
     THEN
-    _ATHE-CAP @ ATHREAD-HEADER-SIZE <
-    _ATHE-CAP @ ATHREAD-MAX-SNAPSHOT > OR IF
-        0 ATHREAD-S-CAPACITY EXIT
-    THEN
-    _ATHE-CONV @ ACONV.COUNT @ DUP 0< SWAP ACONV-MAX-MESSAGES > OR IF
-        0 ATHREAD-S-INVALID EXIT
-    THEN
+    _ATHE-CAP @ ATHREAD-HEADER-SIZE < IF 0 ATHREAD-S-CAPACITY EXIT THEN
+    _ATHE-CONV @ ACONV.COUNT @ 0< IF 0 ATHREAD-S-INVALID EXIT THEN
     _ATHE-BUF @ ATHREAD-HEADER-SIZE 0 FILL
     0 _ATHE-POS !
     _ATHE-CONV @ ACONV.COUNT @ 0 ?DO
@@ -332,8 +319,7 @@ VARIABLE _ATHD-CP
     -1 ;
 
 : _ATHREAD-VALID?  ( -- status )
-    _ATHD-LEN @ ATHREAD-HEADER-SIZE <
-    _ATHD-LEN @ ATHREAD-MAX-SNAPSHOT > OR IF ATHREAD-S-INVALID EXIT THEN
+    _ATHD-LEN @ ATHREAD-HEADER-SIZE < IF ATHREAD-S-INVALID EXIT THEN
     _ATHD-BUF @ 8 _ATHREAD-MAGIC 8 STR-STR= 0= IF
         ATHREAD-S-INVALID EXIT
     THEN
@@ -349,10 +335,11 @@ VARIABLE _ATHD-CP
     _ATHD-BUF @ _ATH-H-PAYLOAD-U + @ DUP _ATHD-PAYLOAD-U !
     DUP 0< IF DROP ATHREAD-S-INVALID EXIT THEN
     ATHREAD-HEADER-SIZE + _ATHD-LEN @ <> IF ATHREAD-S-INVALID EXIT THEN
+    \ Each count is checked against the payload as its records are walked.
     _ATHD-BUF @ _ATH-H-MESSAGE-N + @ DUP _ATHD-COUNT !
-    DUP 0< SWAP ACONV-MAX-MESSAGES > OR IF ATHREAD-S-INVALID EXIT THEN
+    0< IF ATHREAD-S-INVALID EXIT THEN
     _ATHD-BUF @ _ATH-H-CONTEXT-N + @ DUP _ATHD-CONTEXT-N !
-    DUP 0< SWAP ACTX-MAX-ITEMS > OR IF ATHREAD-S-INVALID EXIT THEN
+    0< IF ATHREAD-S-INVALID EXIT THEN
     _ATHD-BUF @ ATHREAD-HEADER-SIZE + _ATHD-PAYLOAD-U @ CRC32
     _ATHD-BUF @ _ATH-H-CRC32 + @ <> IF ATHREAD-S-CHECKSUM EXIT THEN
     0 _ATHD-POS !
@@ -372,12 +359,15 @@ VARIABLE _ATHD-CP
     _ATHD-POS @ _ATHD-PAYLOAD-U @ <> IF ATHREAD-S-INVALID EXIT THEN
     ATHREAD-S-OK ;
 
+\ Says the run was interrupted.  Without memory for that message, the
+\ revision still moves, since recovery changed the messages' states.
 : _ATHREAD-APPEND-RECOVERY  ( conversation -- )
-    DUP ACONV.COUNT @ ACONV-MAX-MESSAGES >= IF DROP EXIT THEN
     DROP
     AROLE-SYSTEM AMSG-S-ERROR 0
     S" Previous agent run was interrupted before completion."
-    _ATHD-CONV @ ACONV-APPEND DUP IF 2DROP EXIT THEN
+    _ATHD-CONV @ ACONV-APPEND DUP IF
+        2DROP 1 _ATHD-CONV @ ACONV.REVISION +! EXIT
+    THEN
     DROP DUP AMSG-F-AUDIT AMSG-F-RECOVERED OR SWAP AMSG.FLAGS ! DROP ;
 
 : _ATHREAD-DECODE-RECORD  ( record -- status )
@@ -462,11 +452,5 @@ VARIABLE _ATHD-CP
     _ATHD-RECOVERED-RUN @ ?DUP IF
         _ATHD-CONV @ ACONV.MODEL-CONTEXT @ ACTX-DROP-RUN
     THEN
-    _ATHD-RECOVERED @ IF
-        _ATHD-CONV @ ACONV.COUNT @ ACONV-MAX-MESSAGES >= IF
-            1 _ATHD-CONV @ ACONV.REVISION +!
-        ELSE
-            _ATHD-CONV @ _ATHREAD-APPEND-RECOVERY
-        THEN
-    THEN
+    _ATHD-RECOVERED @ IF _ATHD-CONV @ _ATHREAD-APPEND-RECOVERY THEN
     _ATHD-CONV @ _ATHD-BUF @ _ATH-H-GENERATION + @ ATHREAD-S-OK ;

@@ -1,6 +1,11 @@
 \ =====================================================================
 \  conversation.f - Owned conversation transcript and streamed messages
 \ =====================================================================
+\  A conversation keeps its messages in a table of pointers, each to a
+\  message record of its own, so a message keeps its place while the table
+\  grows.  The table doubles as it fills: only memory bounds how many
+\  messages a conversation holds.
+\ =====================================================================
 
 PROVIDED akashic-agent-conversation
 
@@ -48,16 +53,15 @@ REQUIRE model-context.f
     DUP AMSG.TEXT-A @ ?DUP IF FREE THEN
     AMSG-INIT ;
 
-64 CONSTANT ACONV-MAX-MESSAGES
  0 CONSTANT _AC-ID
  8 CONSTANT _AC-COUNT
 16 CONSTANT _AC-REVISION
 24 CONSTANT _AC-ACTIVE-RUN
 32 CONSTANT _AC-FLAGS
 40 CONSTANT _AC-MODEL-CONTEXT
-48 CONSTANT _AC-MESSAGES
-_AC-MESSAGES ACONV-MAX-MESSAGES AGENT-MESSAGE-SIZE * +
-CONSTANT AGENT-CONVERSATION-SIZE
+48 CONSTANT _AC-TABLE        \ the messages' pointers, or 0
+56 CONSTANT _AC-TABLE-CAP    \ how many the table has room for
+64 CONSTANT AGENT-CONVERSATION-SIZE
 
 : ACONV.ID          ( conversation -- a ) _AC-ID + ;
 : ACONV.COUNT       ( conversation -- a ) _AC-COUNT + ;
@@ -65,7 +69,6 @@ CONSTANT AGENT-CONVERSATION-SIZE
 : ACONV.ACTIVE-RUN  ( conversation -- a ) _AC-ACTIVE-RUN + ;
 : ACONV.FLAGS       ( conversation -- a ) _AC-FLAGS + ;
 : ACONV.MODEL-CONTEXT ( conversation -- a ) _AC-MODEL-CONTEXT + ;
-: ACONV.MESSAGES    ( conversation -- a ) _AC-MESSAGES + ;
 
 VARIABLE _ACN-C
 VARIABLE _ACN-X
@@ -84,17 +87,41 @@ VARIABLE _ACN-X
 
 : ACONV-NTH  ( index conversation -- message | 0 )
     >R DUP 0< OVER R@ ACONV.COUNT @ >= OR IF DROP R> DROP 0 EXIT THEN
-    AGENT-MESSAGE-SIZE * R> ACONV.MESSAGES + ;
+    CELLS R> _AC-TABLE + @ + @ ;
 
-: ACONV-ROOM?  ( needed conversation -- flag )
-    ACONV.COUNT @ + ACONV-MAX-MESSAGES <= ;
+VARIABLE _ACG-C
+VARIABLE _ACG-CAP
+VARIABLE _ACG-NEW
+
+\ Room in the table for NEEDED more messages: it grows to twice its room,
+\ or to what NEEDED asks when that is more.  0, or -1 when memory cannot
+\ grow it, which leaves it as it was.
+: _ACONV-GROW  ( needed conversation -- ior )
+    _ACG-C ! _ACG-C @ ACONV.COUNT @ +
+    DUP _ACG-C @ _AC-TABLE-CAP + @ > 0= IF DROP 0 EXIT THEN
+    _ACG-C @ _AC-TABLE-CAP + @ 2* 8 MAX MAX _ACG-CAP !
+    _ACG-CAP @ CELLS ALLOCATE IF DROP -1 EXIT THEN _ACG-NEW !
+    _ACG-NEW @ _ACG-CAP @ CELLS 0 FILL
+    _ACG-C @ _AC-TABLE + @ ?DUP IF
+        DUP _ACG-NEW @ _ACG-C @ ACONV.COUNT @ CELLS CMOVE FREE
+    THEN
+    _ACG-NEW @ _ACG-C @ _AC-TABLE + !
+    _ACG-CAP @ _ACG-C @ _AC-TABLE-CAP + ! 0 ;
+
+\ Whether the conversation can take NEEDED more messages, its table grown
+\ to hold them: false only when memory cannot grow it.
+: ACONV-ROOM?  ( needed conversation -- flag ) _ACONV-GROW 0= ;
+
+\ Frees a message's text and its record.
+: _AMSG-DESTROY  ( message -- ) DUP AMSG-FREE FREE ;
 
 VARIABLE _ACF-C
 
 : ACONV-FREE  ( conversation -- )
     DUP 0= IF DROP EXIT THEN
     DUP _ACF-C !
-    _ACF-C @ ACONV.COUNT @ 0 ?DO I _ACF-C @ ACONV-NTH AMSG-FREE LOOP
+    _ACF-C @ ACONV.COUNT @ 0 ?DO I _ACF-C @ ACONV-NTH _AMSG-DESTROY LOOP
+    _ACF-C @ _AC-TABLE + @ ?DUP IF FREE THEN
     _ACF-C @ ACONV.MODEL-CONTEXT @ ACTX-FREE
     FREE ;
 
@@ -126,23 +153,24 @@ VARIABLE _ACA-M
 
 : ACONV-APPEND  ( role state run-id addr len conversation -- message ior )
     _ACA-C ! _ACA-U ! _ACA-A ! _ACA-RUN ! _ACA-STATE ! _ACA-ROLE !
-    _ACA-C @ ACONV.COUNT @ ACONV-MAX-MESSAGES >= IF 0 1 EXIT THEN
-    _ACA-C @ ACONV.COUNT @ AGENT-MESSAGE-SIZE *
-    _ACA-C @ ACONV.MESSAGES + DUP _ACA-M ! AMSG-INIT
+    1 _ACA-C @ _ACONV-GROW IF 0 1 EXIT THEN
+    AGENT-MESSAGE-SIZE ALLOCATE IF DROP 0 1 EXIT THEN
+    DUP _ACA-M ! AMSG-INIT
     _ACA-ROLE @ _ACA-M @ AMSG.ROLE !
     _ACA-STATE @ _ACA-M @ AMSG.STATE !
     _ACA-RUN @ _ACA-M @ AMSG.RUN-ID !
     MS@ _ACA-M @ AMSG.TIME-MS !
     _ACA-A @ _ACA-U @ _ACA-M @ AMSG-TEXT! ?DUP IF
-        _ACA-M @ AMSG-FREE 0 SWAP EXIT
+        _ACA-M @ _AMSG-DESTROY 0 SWAP EXIT
     THEN
+    _ACA-M @ _ACA-C @ ACONV.COUNT @ CELLS _ACA-C @ _AC-TABLE + @ + !
     1 _ACA-C @ ACONV.COUNT +!
     1 _ACA-C @ ACONV.REVISION +!
     _ACA-M @ 0 ;
 
 : ACONV-DROP-LAST  ( conversation -- )
     DUP ACONV.COUNT @ DUP 0= IF 2DROP EXIT THEN
-    1- OVER ACONV-NTH AMSG-FREE
+    1- OVER ACONV-NTH _AMSG-DESTROY
     -1 OVER ACONV.COUNT +!
     1 SWAP ACONV.REVISION +! ;
 
@@ -171,7 +199,7 @@ VARIABLE _AMD-OLD-U
 
 : ACONV-CLEAR  ( conversation -- )
     _ACF-C !
-    _ACF-C @ ACONV.COUNT @ 0 ?DO I _ACF-C @ ACONV-NTH AMSG-FREE LOOP
+    _ACF-C @ ACONV.COUNT @ 0 ?DO I _ACF-C @ ACONV-NTH _AMSG-DESTROY LOOP
     _ACF-C @ ACONV.MODEL-CONTEXT @ ACTX-CLEAR
     0 _ACF-C @ ACONV.COUNT ! 0 _ACF-C @ ACONV.ACTIVE-RUN !
     1 _ACF-C @ ACONV.REVISION +! ;

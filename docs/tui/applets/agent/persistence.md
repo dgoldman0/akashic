@@ -50,7 +50,11 @@ conversation but refuses to overwrite the damaged evidence automatically.
 
 ## Snapshot Format
 
-Format version 1 is little-endian and bounded to 262,144 bytes. An 80-byte
+Format version 1 is little-endian, and only memory bounds a snapshot: a
+save measures the conversation (`ATHREAD-ENCODE-SIZE`), takes a buffer of
+exactly that length and encodes into it, and a load reads a slot file whole
+into a buffer of the file's size. A save that cannot get its buffer fails
+with `ACSTORE-S-NOMEM` and leaves both slots as they were. An 80-byte
 header contains:
 
 - Magic `AKTHR001` and format version.
@@ -71,8 +75,9 @@ text. An Anthropic run's messages, its thinking blocks' signatures
 included, are such an item, kept byte for byte so a later request can send
 them back exactly ([anthropic.md](anthropic.md)). Decoding validates the complete header, both counts, lengths, UTF-8,
 record boundaries, item semantics, and checksum before allocating a
-conversation. The current limits are 64 transcript messages and 128 context
-items, subject to the shared snapshot-byte ceiling.
+conversation. A conversation keeps its messages, and a model context its
+items, in tables that grow as they fill, each entry a record of its own, so
+only memory bounds how many either holds.
 
 ## Transaction And Recovery Model
 
@@ -197,10 +202,11 @@ This checkpoint provides one durable active conversation and model-context
 ledger, corruption fallback, interrupted-state recovery, exact reviewed-action
 audit records, and durable clear. Scheduled runs never write into it: each
 keeps its own transcript in the Agent's
-[run store](dispatch-store.md). Snapshot capacity remains a hard boundary:
-the runtime reports the store failure, the Agent applet labels history as
-unavailable, and clearing the conversation is the explicit recovery path; it
-does not silently discard older records to make a save fit.
+[run store](dispatch-store.md). A save that runs out of memory is a store
+failure like any other: the runtime reports it, the Agent applet labels
+history as unavailable, and clearing the conversation is the explicit
+recovery path; it does not silently discard older records to make a save
+fit.
 It does not yet provide a thread catalog, titles, archive/search, provider
 continuation IDs, context attachments, encrypted history, approval principals,
 or exactly-once tool-execution journals. Those belong to the larger durable

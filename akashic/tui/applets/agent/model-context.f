@@ -4,6 +4,9 @@
 \  This ledger is distinct from the visible transcript. Messages retain
 \  model-visible text, tool records retain canonical JSON and call identity,
 \  and provider records retain opaque state only for the provider that owns it.
+\  A context keeps its items in a table of pointers, each to an item record
+\  of its own, so an item keeps its place while the table grows; only
+\  memory bounds how many items a context holds.
 \ =====================================================================
 
 PROVIDED akashic-agent-model-context
@@ -129,18 +132,16 @@ _ACI-DATA CV-SIZE + CONSTANT AGENT-CONTEXT-ITEM-SIZE
     ENDCASE
     R> DROP ;
 
-128 CONSTANT ACTX-MAX-ITEMS
  0 CONSTANT _ACTX-COUNT
  8 CONSTANT _ACTX-REVISION
 16 CONSTANT _ACTX-FLAGS
-24 CONSTANT _ACTX-ITEMS
-_ACTX-ITEMS ACTX-MAX-ITEMS AGENT-CONTEXT-ITEM-SIZE * +
-CONSTANT AGENT-MODEL-CONTEXT-SIZE
+24 CONSTANT _ACTX-TABLE      \ the items' pointers, or 0
+32 CONSTANT _ACTX-TABLE-CAP  \ how many the table has room for
+40 CONSTANT AGENT-MODEL-CONTEXT-SIZE
 
 : ACTX.COUNT    ( context -- a ) _ACTX-COUNT + ;
 : ACTX.REVISION ( context -- a ) _ACTX-REVISION + ;
 : ACTX.FLAGS    ( context -- a ) _ACTX-FLAGS + ;
-: ACTX.ITEMS    ( context -- a ) _ACTX-ITEMS + ;
 
 : ACTX-NEW  ( -- context status )
     AGENT-MODEL-CONTEXT-SIZE ALLOCATE
@@ -150,15 +151,45 @@ CONSTANT AGENT-MODEL-CONTEXT-SIZE
 
 : ACTX-NTH  ( index context -- item | 0 )
     >R DUP 0< OVER R@ ACTX.COUNT @ >= OR IF DROP R> DROP 0 EXIT THEN
-    AGENT-CONTEXT-ITEM-SIZE * R> ACTX.ITEMS + ;
+    CELLS R> _ACTX-TABLE + @ + @ ;
+
+\ The cell of the table that holds the INDEX-th item.
+: _ACTX-SLOT  ( index context -- a ) _ACTX-TABLE + @ SWAP CELLS + ;
+
+VARIABLE _ACTXG-C
+VARIABLE _ACTXG-CAP
+VARIABLE _ACTXG-NEW
+
+\ Room in the table for NEEDED more items: it grows to twice its room, or
+\ to what NEEDED asks when that is more.  0, or -1 when memory cannot grow
+\ it, which leaves it as it was.
+: _ACTX-GROW  ( needed context -- ior )
+    _ACTXG-C ! _ACTXG-C @ ACTX.COUNT @ +
+    DUP _ACTXG-C @ _ACTX-TABLE-CAP + @ > 0= IF DROP 0 EXIT THEN
+    _ACTXG-C @ _ACTX-TABLE-CAP + @ 2* 8 MAX MAX _ACTXG-CAP !
+    _ACTXG-CAP @ CELLS ALLOCATE IF DROP -1 EXIT THEN _ACTXG-NEW !
+    _ACTXG-NEW @ _ACTXG-CAP @ CELLS 0 FILL
+    _ACTXG-C @ _ACTX-TABLE + @ ?DUP IF
+        DUP _ACTXG-NEW @ _ACTXG-C @ ACTX.COUNT @ CELLS CMOVE FREE
+    THEN
+    _ACTXG-NEW @ _ACTXG-C @ _ACTX-TABLE + !
+    _ACTXG-CAP @ _ACTXG-C @ _ACTX-TABLE-CAP + ! 0 ;
+
+\ Whether the context can take NEEDED more items, its table grown to hold
+\ them: false only when memory cannot grow it.
+: ACTX-ROOM?  ( needed context -- flag ) _ACTX-GROW 0= ;
+
+\ Frees an item's strings and its record.
+: _ACTXI-DESTROY  ( item -- ) DUP ACTXI-FREE FREE ;
 
 VARIABLE _ACTXF-C
 
 : ACTX-FREE  ( context -- )
     DUP 0= IF DROP EXIT THEN
-    DUP _ACTXF-C !
-    _ACTXF-C @ ACTX.COUNT @ 0 ?DO I _ACTXF-C @ ACTX-NTH ACTXI-FREE LOOP
-    FREE ;
+    _ACTXF-C !
+    _ACTXF-C @ ACTX.COUNT @ 0 ?DO I _ACTXF-C @ ACTX-NTH _ACTXI-DESTROY LOOP
+    _ACTXF-C @ _ACTX-TABLE + @ ?DUP IF FREE THEN
+    _ACTXF-C @ FREE ;
 
 VARIABLE _ACTXA-KIND
 VARIABLE _ACTXA-ROLE
@@ -177,16 +208,16 @@ VARIABLE _ACTXA-C
 VARIABLE _ACTXA-I
 
 : _ACTXA-FAIL  ( status -- item status )
-    _ACTXA-I @ ACTXI-FREE 0 SWAP ;
+    _ACTXA-I @ _ACTXI-DESTROY 0 SWAP ;
 
 : ACTX-APPEND-RAW  ( kind role run flags status source-a source-u name-a name-u call-a call-u data-a data-u context -- item status )
     _ACTXA-C ! _ACTXA-DU ! _ACTXA-DA ! _ACTXA-CU ! _ACTXA-CA !
     _ACTXA-NU ! _ACTXA-NA ! _ACTXA-SU ! _ACTXA-SA ! _ACTXA-STATUS !
     _ACTXA-FLAGS ! _ACTXA-RUN ! _ACTXA-ROLE ! _ACTXA-KIND !
     _ACTXA-C @ 0= IF 0 ACTX-S-INVALID EXIT THEN
-    _ACTXA-C @ ACTX.COUNT @ ACTX-MAX-ITEMS >= IF 0 ACTX-S-CAPACITY EXIT THEN
-    _ACTXA-C @ ACTX.COUNT @ AGENT-CONTEXT-ITEM-SIZE *
-    _ACTXA-C @ ACTX.ITEMS + DUP _ACTXA-I ! ACTXI-INIT
+    1 _ACTXA-C @ _ACTX-GROW IF 0 ACTX-S-NOMEM EXIT THEN
+    AGENT-CONTEXT-ITEM-SIZE ALLOCATE IF DROP 0 ACTX-S-NOMEM EXIT THEN
+    DUP _ACTXA-I ! ACTXI-INIT
     _ACTXA-KIND @ _ACTXA-I @ ACTXI.KIND !
     _ACTXA-ROLE @ _ACTXA-I @ ACTXI.ROLE !
     _ACTXA-RUN @ _ACTXA-I @ ACTXI.RUN-ID !
@@ -201,6 +232,7 @@ VARIABLE _ACTXA-I
     _ACTXA-DA @ _ACTXA-DU @ _ACTXA-I @ ACTXI.DATA CV-STRING!
     IF ACTX-S-NOMEM _ACTXA-FAIL EXIT THEN
     _ACTXA-I @ ACTXI-VALID? 0= IF ACTX-S-INVALID _ACTXA-FAIL EXIT THEN
+    _ACTXA-I @ _ACTXA-C @ ACTX.COUNT @ _ACTXA-C @ _ACTX-SLOT !
     1 _ACTXA-C @ ACTX.COUNT +!
     1 _ACTXA-C @ ACTX.REVISION +!
     _ACTXA-I @ ACTX-S-OK ;
@@ -321,7 +353,7 @@ VARIABLE _ACTXV-ERR
 
 : ACTX-DROP-LAST  ( context -- )
     DUP ACTX.COUNT @ DUP 0= IF 2DROP EXIT THEN
-    1- OVER ACTX-NTH ACTXI-FREE
+    1- OVER ACTX-NTH _ACTXI-DESTROY
     -1 OVER ACTX.COUNT +! 1 SWAP ACTX.REVISION +! ;
 
 VARIABLE _ACTXD-C
@@ -329,20 +361,15 @@ VARIABLE _ACTXD-RUN
 VARIABLE _ACTXD-W
 VARIABLE _ACTXD-ITEM
 
-: _ACTXI-MOVE  ( source destination -- )
-    DUP ACTXI-FREE >R DUP R@ AGENT-CONTEXT-ITEM-SIZE CMOVE
-    AGENT-CONTEXT-ITEM-SIZE 0 FILL R> DROP ;
-
+\ Drops every item of run RUN-ID; the others keep their order.
 : ACTX-DROP-RUN  ( run-id context -- )
     _ACTXD-C ! _ACTXD-RUN ! 0 _ACTXD-W !
     _ACTXD-C @ ACTX.COUNT @ 0 ?DO
         I _ACTXD-C @ ACTX-NTH DUP _ACTXD-ITEM !
         ACTXI.RUN-ID @ _ACTXD-RUN @ = IF
-            _ACTXD-ITEM @ ACTXI-FREE
+            _ACTXD-ITEM @ _ACTXI-DESTROY
         ELSE
-            I _ACTXD-W @ <> IF
-                _ACTXD-ITEM @ _ACTXD-W @ _ACTXD-C @ ACTX-NTH _ACTXI-MOVE
-            THEN
+            _ACTXD-ITEM @ _ACTXD-W @ _ACTXD-C @ _ACTX-SLOT !
             1 _ACTXD-W +!
         THEN
     LOOP
@@ -353,7 +380,7 @@ VARIABLE _ACTXD-ITEM
 
 : ACTX-CLEAR  ( context -- )
     _ACTXF-C !
-    _ACTXF-C @ ACTX.COUNT @ 0 ?DO I _ACTXF-C @ ACTX-NTH ACTXI-FREE LOOP
+    _ACTXF-C @ ACTX.COUNT @ 0 ?DO I _ACTXF-C @ ACTX-NTH _ACTXI-DESTROY LOOP
     0 _ACTXF-C @ ACTX.COUNT ! 1 _ACTXF-C @ ACTX.REVISION +! ;
 
 VARIABLE _ACTXL-RUN

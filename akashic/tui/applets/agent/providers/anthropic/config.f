@@ -46,8 +46,7 @@ REQUIRE ../../instructions.f
 48 CONSTANT _ANTC-TLS
 56 CONSTANT _ANTC-FLAGS
 64 CONSTANT _ANTC-MAX-TOKENS
-72 CONSTANT _ANTC-MAX-TEXT
-80 CONSTANT _ANTC-HOST-BUF
+72 CONSTANT _ANTC-HOST-BUF
 _ANTC-HOST-BUF ANTC-HOST-CAPACITY + CONSTANT _ANTC-PATH-BUF
 _ANTC-PATH-BUF ANTC-PATH-CAPACITY + CONSTANT _ANTC-MODEL-BUF
 _ANTC-MODEL-BUF ANTC-MODEL-CAPACITY + CONSTANT _ANTC-EFFORT-BUF
@@ -63,7 +62,6 @@ _ANTC-SYSTEM-BUF ANTC-SYSTEM-CAPACITY + CONSTANT ANTHROPIC-CONFIG-SIZE
 : ANTC.TLS         ( config -- a ) _ANTC-TLS + ;
 : ANTC.FLAGS       ( config -- a ) _ANTC-FLAGS + ;
 : ANTC.MAX-TOKENS  ( config -- a ) _ANTC-MAX-TOKENS + ;
-: ANTC.MAX-TEXT    ( config -- a ) _ANTC-MAX-TEXT + ;
 : ANTC.HOST-BUF    ( config -- a ) _ANTC-HOST-BUF + ;
 : ANTC.PATH-BUF    ( config -- a ) _ANTC-PATH-BUF + ;
 : ANTC.MODEL-BUF   ( config -- a ) _ANTC-MODEL-BUF + ;
@@ -160,9 +158,7 @@ VARIABLE _ANTCI-C
 
 \ Claude Opus 5.5 at medium effort, the API's own default for it, set
 \ explicitly so the request never relies on a default that can change.
-\ max_tokens leaves room for the model's thinking as well as its reply;
-\ MAX-TEXT bounds the reply's text bytes, so one reply stays composable
-\ with the bounded transcript inside the conversation snapshot.
+\ max_tokens leaves room for the model's thinking as well as its reply.
 : ANTC-INIT  ( config -- )
     DUP _ANTCI-C ! ANTHROPIC-CONFIG-SIZE 0 FILL
     S" api.anthropic.com" _ANTCI-C @ ANTC-HOST! DROP
@@ -174,5 +170,4 @@ VARIABLE _ANTCI-C
     -1 _ANTCI-C @ ANTC.TLS !
     ANTC-F-TOOLS ANTC-F-FALLBACKS OR ANTC-F-DROP-MISMATCH OR
     _ANTCI-C @ ANTC.FLAGS !
-    64000 _ANTCI-C @ ANTC.MAX-TOKENS !
-    49152 _ANTCI-C @ ANTC.MAX-TEXT ! ;
+    64000 _ANTCI-C @ ANTC.MAX-TOKENS ! ;

@@ -111,10 +111,10 @@ Signatures can be long, so nothing on the way holds a fixed size: the
 event-stream parser (`net/sse.f`) grows its line and data buffers to an
 event's length and frees them with the session, the event codec reads
 values in place, and the model context checks a provider item's JSON at
-its own length rather than under the 64 KiB gate of `JSON-VALID?`. One
-bound remains: the conversation snapshot holds at most 262,144 bytes
-([persistence.md](persistence.md)), and every run's messages, signatures
-included, count toward it.
+its own length rather than under the 64 KiB gate of `JSON-VALID?`. The
+conversation snapshot is sized to what it holds as well
+([persistence.md](persistence.md)), so only memory bounds a run's messages,
+signatures included, and a reply's text.
 
 ## Replies
 
