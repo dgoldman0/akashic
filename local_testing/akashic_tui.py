@@ -7782,7 +7782,8 @@ VARIABLE _ct-depth
     THEN
     _ct-depth @ = _ct-assert ;
 
-CREATE _ct-json 2048 ALLOT
+\ Room for an array one entry past the value format's bound, each "0,".
+CREATE _ct-json CV-MAX-CONTAINER-LEN 1+ 2* 2 + ALLOT
 VARIABLE _ct-json-u
 CREATE _ct-out 4096 ALLOT
 VARIABLE _ct-out-u
@@ -7869,7 +7870,7 @@ VARIABLE _ct-wide-map-field
 
 : _ct-over-capacity  ( -- )
     _ct-reset 91 _ct-c
-    65 0 DO I IF _ct-comma THEN 48 _ct-c LOOP
+    CV-MAX-CONTAINER-LEN 1+ 0 DO I IF _ct-comma THEN 48 _ct-c LOOP
     93 _ct-c ;
 
 : _ct-over-depth  ( -- )
