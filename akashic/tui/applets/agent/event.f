@@ -1,5 +1,5 @@
 \ =====================================================================
-\  event.f - Provider-neutral agent events and bounded event queue
+\  event.f - Provider-neutral agent events and their queue
 \ =====================================================================
 
 PROVIDED akashic-agent-event
@@ -50,19 +50,27 @@ REQUIRE ../../../interop/value.f
     AGENT-EVENT-SIZE 0 FILL
     R> DROP ;
 
-32 CONSTANT AEQ-CAPACITY
+\ The queue keeps its events in a ring that doubles as it fills, so only
+\ memory bounds how many wait.  A post it cannot make room for is refused
+\ with AEQ-S-NOMEM and counted in AEQ.DROPPED, which the runtime reads: the
+\ run whose events were refused fails, and says why.
+0 CONSTANT AEQ-S-OK
+1 CONSTANT AEQ-S-NOMEM
+
  0 CONSTANT _AEQ-HEAD
  8 CONSTANT _AEQ-TAIL
 16 CONSTANT _AEQ-COUNT
 24 CONSTANT _AEQ-DROPPED
-32 CONSTANT _AEQ-RING
-_AEQ-RING AEQ-CAPACITY AGENT-EVENT-SIZE * + CONSTANT AEQ-SIZE
+32 CONSTANT _AEQ-RING          \ the ring's events, or 0
+40 CONSTANT _AEQ-CAP           \ how many the ring has room for
+48 CONSTANT AEQ-SIZE
 
 : AEQ.HEAD     ( queue -- a ) _AEQ-HEAD + ;
 : AEQ.TAIL     ( queue -- a ) _AEQ-TAIL + ;
 : AEQ.COUNT    ( queue -- a ) _AEQ-COUNT + ;
 : AEQ.DROPPED  ( queue -- a ) _AEQ-DROPPED + ;
 : AEQ.RING     ( queue -- a ) _AEQ-RING + ;
+: AEQ.CAP      ( queue -- a ) _AEQ-CAP + ;
 
 : AEQ-NEW  ( -- queue ior )
     AEQ-SIZE ALLOCATE
@@ -70,30 +78,55 @@ _AEQ-RING AEQ-CAPACITY AGENT-EVENT-SIZE * + CONSTANT AEQ-SIZE
     DROP DUP AEQ-SIZE 0 FILL 0 ;
 
 : AEQ-NTH  ( index queue -- event )
-    AEQ.RING SWAP AGENT-EVENT-SIZE * + ;
+    AEQ.RING @ SWAP AGENT-EVENT-SIZE * + ;
 
 VARIABLE _AEQF-Q
 
 : AEQ-FREE  ( queue -- )
     DUP 0= IF DROP EXIT THEN
     DUP _AEQF-Q !
-    AEQ-CAPACITY 0 ?DO I _AEQF-Q @ AEQ-NTH AEV-FREE LOOP
+    _AEQF-Q @ AEQ.CAP @ 0 ?DO I _AEQF-Q @ AEQ-NTH AEV-FREE LOOP
+    _AEQF-Q @ AEQ.RING @ ?DUP IF FREE THEN
     FREE ;
+
+VARIABLE _AEQG-Q
+VARIABLE _AEQG-CAP
+VARIABLE _AEQG-NEW
+
+\ A ring of twice the room, 16 events at least, holding the waiting events
+\ in order from its start; AEQ-S-NOMEM leaves the queue as it was.
+: _AEQ-GROW  ( queue -- status )
+    _AEQG-Q ! _AEQG-Q @ AEQ.CAP @ 2* 16 MAX _AEQG-CAP !
+    _AEQG-CAP @ AGENT-EVENT-SIZE * ALLOCATE IF DROP AEQ-S-NOMEM EXIT THEN
+    _AEQG-NEW !
+    _AEQG-NEW @ _AEQG-CAP @ AGENT-EVENT-SIZE * 0 FILL
+    _AEQG-Q @ AEQ.COUNT @ 0 ?DO
+        _AEQG-Q @ AEQ.TAIL @ I + _AEQG-Q @ AEQ.CAP @ MOD _AEQG-Q @ AEQ-NTH
+        _AEQG-NEW @ I AGENT-EVENT-SIZE * + AGENT-EVENT-SIZE CMOVE
+    LOOP
+    _AEQG-Q @ AEQ.RING @ ?DUP IF FREE THEN
+    _AEQG-NEW @ _AEQG-Q @ AEQ.RING !
+    _AEQG-CAP @ _AEQG-Q @ AEQ.CAP !
+    0 _AEQG-Q @ AEQ.TAIL !
+    _AEQG-Q @ AEQ.COUNT @ _AEQG-Q @ AEQ.HEAD !
+    AEQ-S-OK ;
 
 VARIABLE _AEQP-EVENT
 VARIABLE _AEQP-QUEUE
 
-: AEQ-POST  ( event queue -- ior )
+: AEQ-POST  ( event queue -- status )
     _AEQP-QUEUE ! _AEQP-EVENT !
-    _AEQP-QUEUE @ AEQ.COUNT @ AEQ-CAPACITY >= IF
-        1 _AEQP-QUEUE @ AEQ.DROPPED +! 1 EXIT
+    _AEQP-QUEUE @ AEQ.COUNT @ _AEQP-QUEUE @ AEQ.CAP @ >= IF
+        _AEQP-QUEUE @ _AEQ-GROW IF
+            1 _AEQP-QUEUE @ AEQ.DROPPED +! AEQ-S-NOMEM EXIT
+        THEN
     THEN
     _AEQP-EVENT @
     _AEQP-QUEUE @ AEQ.HEAD @ _AEQP-QUEUE @ AEQ-NTH AEV-MOVE
-    _AEQP-QUEUE @ AEQ.HEAD @ 1+ AEQ-CAPACITY MOD
+    _AEQP-QUEUE @ AEQ.HEAD @ 1+ _AEQP-QUEUE @ AEQ.CAP @ MOD
     _AEQP-QUEUE @ AEQ.HEAD !
     1 _AEQP-QUEUE @ AEQ.COUNT +!
-    0 ;
+    AEQ-S-OK ;
 
 VARIABLE _AEQO-DEST
 VARIABLE _AEQO-QUEUE
@@ -103,7 +136,7 @@ VARIABLE _AEQO-QUEUE
     _AEQO-QUEUE @ AEQ.COUNT @ 0= IF 0 EXIT THEN
     _AEQO-QUEUE @ AEQ.TAIL @ _AEQO-QUEUE @ AEQ-NTH
     _AEQO-DEST @ AEV-MOVE
-    _AEQO-QUEUE @ AEQ.TAIL @ 1+ AEQ-CAPACITY MOD
+    _AEQO-QUEUE @ AEQ.TAIL @ 1+ _AEQO-QUEUE @ AEQ.CAP @ MOD
     _AEQO-QUEUE @ AEQ.TAIL !
     -1 _AEQO-QUEUE @ AEQ.COUNT +!
     -1 ;

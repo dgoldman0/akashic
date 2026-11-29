@@ -96,6 +96,16 @@ native test or a smoke fail, except one. `ARMODEL-SELECTED-EFFORT` checks
 for no model before it reads one. Without that check it reads low memory,
 which is zero in the simulator, so the answer comes out the same.
 
+### Events
+
+A provider posts its events into the runtime's queue (`event.f`), which the
+runtime reads on its pump. The queue's ring doubles as it fills, so only
+memory bounds how many events wait. A post the queue cannot make room for
+is refused with `AEQ-S-NOMEM` and counted in `AEQ.DROPPED`; the runtime
+reads the count, and the run whose events were refused fails with "The
+provider's events were lost: memory ran out." `test_agent_event_queue.py`
+covers the queue and the runtime's reading of it.
+
 ### Tools
 
 `ATURN.TOOL-GATEWAY` holds the tool gateway whose catalog a turn's model is

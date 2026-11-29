@@ -1453,6 +1453,17 @@ VARIABLE _AREX-RUN
     1 _AREX-R @ ARUNTIME-RUN-CONV ACONV.REVISION +!
     -1 ;
 
+\ Events a provider could not post, the queue out of memory, fail the run
+\ they belong to, which says why.
+: _AR-EVENTS-LOST  ( runtime -- changed? )
+    DUP ARUNTIME.EVENTS @ AEQ.DROPPED @ 0= IF DROP 0 EXIT THEN
+    0 OVER ARUNTIME.EVENTS @ AEQ.DROPPED !
+    DUP ARUNTIME.ACTIVE-RUN @ 0= IF DROP -1 EXIT THEN
+    >R AROLE-SYSTEM AMSG-S-ERROR R@ ARUNTIME.ACTIVE-RUN @
+    S" The provider's events were lost: memory ran out."
+    R@ ARUNTIME-RUN-CONV ACONV-APPEND 2DROP
+    R> _AR-FAIL-RUN -1 ;
+
 : ARUNTIME-PUMP  ( max-events runtime -- count )
     _ARP-R ! _ARP-MAX ! 0 _ARP-N !
     0 _ARP-POLL-RUN !
@@ -1489,6 +1500,7 @@ VARIABLE _AREX-RUN
             1 _ARP-N +!
         LOOP
     THEN
+    _ARP-R @ _AR-EVENTS-LOST IF 1 _ARP-N +! THEN
     _ARP-N @ IF _ARP-R @ ARUNTIME-PERSIST DROP THEN
     _ARP-N @ ;
 

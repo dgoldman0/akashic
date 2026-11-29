@@ -123,7 +123,7 @@ signatures included, and a reply's text.
 `input_json_delta`), `content_block_stop`, `message_delta` with its stop
 reason, `message_stop`, `ping` and `error`. Text deltas reach the runtime
 as they arrive, joined into one text event per poll, so a read holding
-many deltas cannot overrun the runtime's event queue.
+many deltas posts one event to the runtime's queue rather than dozens.
 
 The stop reason decides what follows:
 
