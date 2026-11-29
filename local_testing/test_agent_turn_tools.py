@@ -19,8 +19,9 @@ authority is compiled as Desk's broker compiles it (test_agent_dispatch.py).
 A turn whose catalog gives two capabilities one wire name does not start,
 and one of 101 capabilities, past the 64 the gateway's catalog once held,
 is offered whole.  A result of 100,000 bytes, past the 4 KiB and 32 KiB
-that once bounded a result, reaches the model whole.  Every fixture is
-synthetic, and no key is real.
+that once bounded a result, reaches the model whole, and so does a list of
+4,096 numbers, the most a list holds, past the 64 children the JSON codec
+once took.  Every fixture is synthetic, and no key is real.
 """
 
 from __future__ import annotations
@@ -141,6 +142,30 @@ CREATE BIG COMP-DESC ALLOT  CREATE BIG-CAP CAP-DESC ALLOT  CREATE BIG-OUT CS-SIZ
     BIG-CAP BIG COMP.CAPS-A ! 1 BIG COMP.CAPS-N !
     BIG REGISTRY @ CREG-TYPE+ THROW BIG CINST-NEW THROW REGISTRY @ CREG-INST+ THROW
     ." wire " BIG-CAP WIRE-NAME ATOOL-WIRE-NAME-CAPACITY ATOOL-WIRE-NAME DROP
+    WIRE-NAME SWAP TYPE CR ;
+
+\ A capability whose result is a list of NUMS-N numbers, the most a list
+\ holds (CV-MAX-CONTAINER-LEN), past the 64 children the JSON codec once
+\ took and turned to null.
+CV-MAX-CONTAINER-LEN CONSTANT NUMS-N
+CREATE NUMS COMP-DESC ALLOT  CREATE NUMS-CAP CAP-DESC ALLOT
+CREATE NUMS-OUT CS-SIZE ALLOT  CREATE NUMS-ITEM CS-SIZE ALLOT
+: NUMS-HANDLER  ( request instance -- status )
+    DROP 1 HITS +!
+    CBR.RESULT DUP NUMS-N SWAP CV-LIST! IF DROP CBUS-S-FAILED EXIT THEN
+    NUMS-N 0 ?DO I OVER I SWAP CV-LIST-NTH CV-INT! LOOP DROP CBUS-S-OK ;
+: NUMS-TOOL  ( -- )
+    CAPABILITY NUMS-CAP CAP-DESC CMOVE
+    S" test.nums.read" NUMS-CAP CAP.ID-U ! NUMS-CAP CAP.ID-A !
+    ['] NUMS-HANDLER NUMS-CAP CAP.HANDLER-XT !
+    NUMS-ITEM CS-INIT CV-T-INT NUMS-ITEM CS-ALLOW!
+    NUMS-OUT CS-INIT CV-T-LIST NUMS-OUT CS-ALLOW! NUMS-N NUMS-OUT CS-MAX-LEN!
+    NUMS-ITEM NUMS-OUT CS.ITEM !  NUMS-OUT NUMS-CAP CAP.OUT-SCHEMA !
+    COMPONENT NUMS COMP-DESC CMOVE
+    S" org.akashic.test.nums" NUMS COMP.ID-U ! NUMS COMP.ID-A !
+    NUMS-CAP NUMS COMP.CAPS-A ! 1 NUMS COMP.CAPS-N !
+    NUMS REGISTRY @ CREG-TYPE+ THROW NUMS CINST-NEW THROW REGISTRY @ CREG-INST+ THROW
+    ." wire " NUMS-CAP WIRE-NAME ATOOL-WIRE-NAME-CAPACITY ATOOL-WIRE-NAME DROP
     WIRE-NAME SWAP TYPE CR ;
 """
 
@@ -352,3 +377,24 @@ def test_a_result_past_the_old_buffers_reaches_the_model_whole(forth, provider):
                       if item.get("type") == "function_call_output")["output"]
     assert output == '"' + "r" * 100_000 + '"'
     assert hits(forth) == 1
+
+
+def tool_output(provider: str, body: dict) -> str:
+    """The text of the one tool result the continuation BODY sends."""
+
+    if provider == "anthropic":
+        return body["messages"][2]["content"][0]["content"]
+    return next(item for item in body["input"]
+                if item.get("type") == "function_call_output")["output"]
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_list_of_the_formats_bound_reaches_the_model(forth, provider):
+    use(forth, provider)
+    name = run(forth, ["NUMS-TOOL"]).split("wire ")[1].split()[0]
+    queue(forth, call(provider, name), reply(provider))
+    assert send(forth, "CAPTURE$") == 0
+    assert status(forth) == 0
+    assert json.loads(tool_output(provider, bodies(forth)[1])) == list(range(4096))
+    assert hits(forth) == 1
+

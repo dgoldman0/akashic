@@ -34,7 +34,7 @@ B_INVALID, B_TYPE, B_DEPTH, B_CAPACITY, B_OPEN = 1, 2, 3, 4, 5
 CELL_MIN, CELL_MAX = -(2 ** 63), 2 ** 63 - 1
 MAX_DEPTH = 16
 MAX_FIELDS = 256
-JSON_MAX_CHILDREN = 64
+JSON_MAX_CHILDREN = 4096   # the value format's CV-MAX-CONTAINER-LEN
 
 NULL, BOOL, INT, F32, STRING, BYTES, LIST, MAP, RESOURCE = range(9)
 NAMES = {"null": NULL, "boolean": BOOL, "integer": INT, "string": STRING,
@@ -361,7 +361,7 @@ GOOD = [
     '{"type":"array","maxItems":0}',
     '{"type":["array","object"],"maxItems":0,"maxProperties":0}',
     '{"type":"object","maxProperties":0}',
-    '{"type":"array","items":{"type":"null"},"maxItems":64}',
+    '{"type":"array","items":{"type":"null"},"maxItems":4096}',
     '{"type":"object","properties":{"z":{"type":"integer"},'
     '"a":{"type":"null"},"m":{"type":"boolean"}},'
     '"required":["m","z"],"additionalProperties":false}',
@@ -433,7 +433,7 @@ BAD = [
     nest(MAX_DEPTH - 1),
     '{"type":"array"}',
     '{"type":"array","maxItems":1}',
-    '{"type":"array","items":{"type":"null"},"maxItems":65}',
+    '{"type":"array","items":{"type":"null"},"maxItems":4097}',
     '{"type":"object"}',
     '{"type":"object","maxProperties":1}',
 ]

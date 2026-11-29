@@ -8115,9 +8115,9 @@ VARIABLE _ct-wide-map-field
     _ct-open-list-schema _ct-out 4096 CSJSON-ENCODE
     IVJSON-E-UNSUPPORTED = _ct-assert DROP
     _ct-resource-schema _ct-open-list-schema CS.ITEM !
-    IVJSON-MAX-CHILDREN 1+ _ct-open-list-schema CS-MAX-LEN!
+    CV-MAX-CONTAINER-LEN 1+ _ct-open-list-schema CS-MAX-LEN!
     _ct-open-list-schema IVJSON-SCHEMA-COMPATIBLE? 0= _ct-assert
-    IVJSON-MAX-CHILDREN _ct-open-list-schema CS-MAX-LEN!
+    CV-MAX-CONTAINER-LEN _ct-open-list-schema CS-MAX-LEN!
     _ct-open-list-schema IVJSON-SCHEMA-COMPATIBLE? _ct-assert
     _ct-open-list-schema _ct-out 4096 CSJSON-ENCODE
     DUP 0= _ct-assert DROP DUP _ct-out-u ! 0> _ct-assert

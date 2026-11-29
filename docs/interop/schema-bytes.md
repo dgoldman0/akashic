@@ -88,9 +88,10 @@ into canonical bytes. Each schema is an object:
 | `description` | a string, ignored |
 
 Any other key is refused. Fields are written in key order. The reader takes
-only what JSON can carry (`IVJSON-SCHEMA-COMPATIBLE?`): a list of at most 64
-items, empty when its items are unconstrained, and an open map only when it
-is empty. So whatever the reader accepts is closed. Because JSON also counts each value's depth, the deepest schema it
+only what JSON can carry (`IVJSON-SCHEMA-COMPATIBLE?`): a list of at most
+4,096 items, the value format's own container bound (`CV-MAX-CONTAINER-LEN`),
+empty when its items are unconstrained, and an open map only when it is
+empty. So whatever the reader accepts is closed. Because JSON also counts each value's depth, the deepest schema it
 can express is 14 levels below the root, while the byte form allows 15.
 
 The bytes are never longer than the JSON text plus the 8-byte magic, so a

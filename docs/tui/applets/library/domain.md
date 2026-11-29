@@ -207,8 +207,9 @@ membership work. Exact read additionally verifies member identity, requested
 document revision, active managed-text state, descriptor size/digest, and UTF-8
 content before publishing any bytes. Its 65,536-byte materialization window is
 the existing interaction bound; larger values retain the range/stream service
-path. The capability's 64-member create request is likewise an IVJSON child
-bound, not a fixed durable collection size.
+path. The capability's create request takes at most 64 members, a bound of
+its own request (`LIBRARY-CAPABILITY-MEMBER-MAX`), not a fixed durable
+collection size.
 
 ## Failure and maintenance policy
 

@@ -21,8 +21,11 @@ REQUIRE ../../concurrency/guard.f
 6 CONSTANT IVJSON-E-NOMEM
 7 CONSTANT IVJSON-E-UNSUPPORTED
 
-16 CONSTANT IVJSON-MAX-DEPTH
-64 CONSTANT IVJSON-MAX-CHILDREN
+\ The codec keeps to the value format's own bounds, through their own
+\ definitions: a container of at most CV-MAX-CONTAINER-LEN children
+\ (value.f), nested at most CS-MAX-DEPTH levels, as its schema is
+\ (schema.f).  Nothing here is sized by a container's entry count; the
+\ per-level frames are as many as the levels.
 
 \ CV has native float and opaque-byte variants, but this codec deliberately
 \ has no canonical JSON representation for either one yet.  Keep the exact
@@ -40,7 +43,7 @@ CONSTANT IVJSON-SUPPORTED-TYPE-MASK
 \ limit.  The predicate does not estimate an encoded byte length or promise
 \ that a particular destination buffer is large enough.
 : _IVJSON-SCHEMA-COMPATIBLE-R?  ( schema depth -- flag )
-    DUP IVJSON-MAX-DEPTH >= IF 2DROP 0 EXIT THEN
+    DUP CS-MAX-DEPTH >= IF 2DROP 0 EXIT THEN
     \ Keep depth below the schema on the data stack.  A map walk is a DO
     \ loop, so R@ there is the loop counter rather than caller scratch.
     SWAP
@@ -51,7 +54,7 @@ CONSTANT IVJSON-SUPPORTED-TYPE-MASK
         DUP CS.FLAGS @ CS-F-MAX-LEN AND 0= IF
             2DROP 0 EXIT
         THEN
-        DUP CS.MAX-LEN @ IVJSON-MAX-CHILDREN > IF
+        DUP CS.MAX-LEN @ CV-MAX-CONTAINER-LEN > IF
             2DROP 0 EXIT
         THEN
         DUP CS.ITEM @ ?DUP IF
@@ -67,11 +70,11 @@ CONSTANT IVJSON-SUPPORTED-TYPE-MASK
             THEN
             DUP CS.MAX-LEN @ IF 2DROP 0 EXIT THEN
         THEN
-        DUP CS.FIELD-N @ IVJSON-MAX-CHILDREN > IF
+        DUP CS.FIELD-N @ CV-MAX-CONTAINER-LEN > IF
             DUP CS.FLAGS @ CS-F-MAX-LEN AND 0= IF
                 2DROP 0 EXIT
             THEN
-            DUP CS.MAX-LEN @ IVJSON-MAX-CHILDREN > IF
+            DUP CS.MAX-LEN @ CV-MAX-CONTAINER-LEN > IF
                 2DROP 0 EXIT
             THEN
         THEN
@@ -91,14 +94,16 @@ CONSTANT IVJSON-SUPPORTED-TYPE-MASK
 
 \ Per-depth decode frames keep recursive calls from overwriting parent
 \ cursors. Each array stores one cell for every supported nesting level.
-CREATE _IVJDF-A      IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-U      IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-V      IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-CUR-A  IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-CUR-U  IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-KEY-A  IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-KEY-U  IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJDF-COUNT  IVJSON-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-A      CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-U      CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-V      CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-CUR-A  CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-CUR-U  CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-KEY-A  CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-KEY-U  CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-COUNT  CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-INDEX  CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJDF-MASK   CS-MAX-DEPTH 8 * ALLOT
 VARIABLE _IVJD-DEPTH
 
 : _IVJD-SLOT  ( base -- address )
@@ -124,6 +129,63 @@ VARIABLE _IVJD-DEPTH
 
 : _IVJD-COUNT+  ( -- )
     _IVJDF-COUNT _IVJD-SLOT 1 SWAP +! ;
+
+: _IVJD-INDEX@  ( -- x ) _IVJDF-INDEX _IVJD-SLOT @ ;
+: _IVJD-MASK@   ( -- x ) _IVJDF-MASK _IVJD-SLOT @ ;
+: _IVJD-INDEX!  ( x -- ) _IVJDF-INDEX _IVJD-SLOT ! ;
+: _IVJD-MASK!   ( x -- ) _IVJDF-MASK _IVJD-SLOT ! ;
+
+\ =====================================================================
+\  Duplicate keys
+\ =====================================================================
+\ A map's keys are checked against each other through an index of open
+\ addressing: a power-of-two count of slots, at least twice the map's
+\ entries, each holding one plus the number of an entry whose key hashed
+\ there, or 0.  The index is sized to the map, so the check takes time
+\ and memory in proportion to its entries, and keys are compared only
+\ where their hashes meet.  A map of fewer than two entries needs none.
+
+VARIABLE _IVJH-A
+
+\ FNV-1a over a key's bytes, kept to 32 bits.
+: _IVJ-KEY-HASH  ( a u -- h )
+    SWAP _IVJH-A ! 2166136261 SWAP 0 ?DO
+        _IVJH-A @ I + C@ XOR 16777619 * 4294967295 AND
+    LOOP ;
+
+\ An index for a map of N entries, every slot empty, and the mask of a
+\ slot's number: 0 0 for a map of fewer than two, IVJSON-E-NOMEM when
+\ memory cannot hold it.
+: _IVJ-INDEX-NEW  ( n -- index mask ior )
+    DUP 2 < IF DROP 0 0 0 EXIT THEN
+    2* 1 BEGIN 2DUP > WHILE 2* REPEAT NIP
+    DUP 8 * DUP ALLOCATE IF 2DROP DROP 0 0 IVJSON-E-NOMEM EXIT THEN
+    DUP ROT 0 FILL SWAP 1- 0 ;
+
+VARIABLE _IVJX-I
+VARIABLE _IVJX-MAP
+VARIABLE _IVJX-INDEX
+VARIABLE _IVJX-MASK
+VARIABLE _IVJX-SLOT
+VARIABLE _IVJX-KEY
+
+\ Adds entry I of MAP to INDEX: true, and not added, when an earlier
+\ entry has the same key.
+: _IVJ-INDEX-ADD  ( i map index mask -- duplicate? )
+    _IVJX-MASK ! _IVJX-INDEX ! _IVJX-MAP ! _IVJX-I !
+    _IVJX-INDEX @ 0= IF 0 EXIT THEN
+    _IVJX-I @ _IVJX-MAP @ CV-MAP-NTH CV-MAP-KEY _IVJX-KEY !
+    _IVJX-KEY @ CV-DATA@ _IVJX-KEY @ CV-LEN@ _IVJ-KEY-HASH
+    _IVJX-MASK @ AND _IVJX-SLOT !
+    BEGIN _IVJX-INDEX @ _IVJX-SLOT @ 8 * + @ ?DUP WHILE
+        1- _IVJX-MAP @ CV-MAP-NTH CV-MAP-KEY DUP CV-DATA@ SWAP CV-LEN@
+        _IVJX-KEY @ CV-DATA@ _IVJX-KEY @ CV-LEN@ STR-STR= IF -1 EXIT THEN
+        _IVJX-SLOT @ 1+ _IVJX-MASK @ AND _IVJX-SLOT !
+    REPEAT
+    _IVJX-I @ 1+ _IVJX-INDEX @ _IVJX-SLOT @ 8 * + !
+    0 ;
+
+: _IVJD-INDEX-FREE  ( -- ) _IVJD-INDEX@ ?DUP IF FREE THEN 0 _IVJD-INDEX! ;
 
 VARIABLE _IVJN-A
 VARIABLE _IVJN-U
@@ -213,7 +275,7 @@ VARIABLE _IVJS-N
             2DROP
             JSON-NEXT DROP _IVJD-CUR-U! _IVJD-CUR-A!
             _IVJD-COUNT+
-            _IVJD-COUNT@ IVJSON-MAX-CHILDREN > IF
+            _IVJD-COUNT@ CV-MAX-CONTAINER-LEN > IF
                 0 IVJSON-E-CAPACITY EXIT
             THEN
             -1
@@ -223,31 +285,11 @@ VARIABLE _IVJS-N
     0= UNTIL
     _IVJD-COUNT@ 0 ;
 
-VARIABLE _IVJK-I
-VARIABLE _IVJK-MAP
-VARIABLE _IVJK-KEY
-
-: _IVJD-DUPLICATE-KEY?  ( index map -- flag )
-    _IVJK-MAP ! _IVJK-I !
-    _IVJK-I @ _IVJK-MAP @ CV-MAP-NTH CV-MAP-KEY _IVJK-KEY !
-    _IVJK-I @ 0 ?DO
-        I _IVJK-MAP @ CV-MAP-NTH CV-MAP-KEY
-        DUP CV-TYPE@ CV-T-STRING = IF
-            DUP CV-DATA@ SWAP CV-LEN@
-            _IVJK-KEY @ DUP CV-DATA@ SWAP CV-LEN@ STR-STR= IF
-                -1 UNLOOP EXIT
-            THEN
-        ELSE
-            DROP
-        THEN
-    LOOP
-    0 ;
-
 DEFER _IVJD-VALUE
 
 : _IVJD-ARRAY  ( -- ior )
     _IVJD-A@ _IVJD-U@ JSON-ENTER
-    2DUP JSON-COUNT DUP IVJSON-MAX-CHILDREN > IF
+    2DUP JSON-COUNT DUP CV-MAX-CONTAINER-LEN > IF
         DROP 2DROP IVJSON-E-CAPACITY EXIT
     THEN
     DUP _IVJD-COUNT!
@@ -267,26 +309,28 @@ DEFER _IVJD-VALUE
     _IVJD-OBJECT-COUNT DUP IF NIP EXIT THEN DROP
     DUP _IVJD-COUNT!
     _IVJD-V@ CV-MAP! IF IVJSON-E-NOMEM EXIT THEN
+    _IVJD-COUNT@ _IVJ-INDEX-NEW ?DUP IF NIP NIP EXIT THEN
+    _IVJD-MASK! _IVJD-INDEX!
     _IVJD-A@ _IVJD-U@ JSON-ENTER
     _IVJD-CUR-U! _IVJD-CUR-A!
     _IVJD-COUNT@ 0 ?DO
         _IVJD-CUR-A@ _IVJD-CUR-U@ JSON-EACH-KEY 0= IF
-            2DROP 2DROP IVJSON-E-INVALID UNLOOP EXIT
+            2DROP 2DROP _IVJD-INDEX-FREE IVJSON-E-INVALID UNLOOP EXIT
         THEN
         _IVJD-KEY-U! _IVJD-KEY-A! _IVJD-CUR-U! _IVJD-CUR-A!
         _IVJD-KEY-A@ _IVJD-KEY-U@
         I _IVJD-V@ CV-MAP-NTH CV-MAP-KEY
-        _IVJD-STRING-BODY ?DUP IF UNLOOP EXIT THEN
-        I _IVJD-V@ _IVJD-DUPLICATE-KEY? IF
-            IVJSON-E-INVALID UNLOOP EXIT
+        _IVJD-STRING-BODY ?DUP IF _IVJD-INDEX-FREE UNLOOP EXIT THEN
+        I _IVJD-V@ _IVJD-INDEX@ _IVJD-MASK@ _IVJ-INDEX-ADD IF
+            _IVJD-INDEX-FREE IVJSON-E-INVALID UNLOOP EXIT
         THEN
         _IVJD-CUR-A@ _IVJD-CUR-U@
         I _IVJD-V@ CV-MAP-NTH CV-MAP-VALUE
-        _IVJD-VALUE ?DUP IF UNLOOP EXIT THEN
+        _IVJD-VALUE ?DUP IF _IVJD-INDEX-FREE UNLOOP EXIT THEN
         _IVJD-CUR-A@ _IVJD-CUR-U@ JSON-NEXT DROP
         _IVJD-CUR-U! _IVJD-CUR-A!
     LOOP
-    0 ;
+    _IVJD-INDEX-FREE 0 ;
 
 : _IVJD-VALUE-IMPL  ( -- ior )
     _IVJD-A@ _IVJD-U@ JSON-TYPE? CASE
@@ -315,7 +359,7 @@ DEFER _IVJD-VALUE
 
 : _IVJD-VALUE-R  ( json-a json-u value -- ior )
     1 _IVJD-DEPTH +!
-    _IVJD-DEPTH @ IVJSON-MAX-DEPTH >= IF
+    _IVJD-DEPTH @ CS-MAX-DEPTH >= IF
         DROP 2DROP -1 _IVJD-DEPTH +! IVJSON-E-DEPTH EXIT
     THEN
     _IVJD-V! _IVJD-U! _IVJD-A!
@@ -354,8 +398,8 @@ _IVJD-TEMP CV-INIT
 \ Schema coercion is deliberately narrow. A JSON string can become a
 \ resource URI when the schema requires that native type; no other type is
 \ silently reinterpreted.
-CREATE _IVJCF-V IVJSON-MAX-DEPTH 8 * ALLOT
-CREATE _IVJCF-S IVJSON-MAX-DEPTH 8 * ALLOT
+CREATE _IVJCF-V CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJCF-S CS-MAX-DEPTH 8 * ALLOT
 VARIABLE _IVJC-DEPTH
 
 : _IVJC-SLOT  ( base -- address ) _IVJC-DEPTH @ 8 * + ;
@@ -394,7 +438,7 @@ DEFER _IVJC-VALUE
 
 : _IVJC-VALUE-R  ( value schema -- ior )
     1 _IVJC-DEPTH +!
-    _IVJC-DEPTH @ IVJSON-MAX-DEPTH >= IF
+    _IVJC-DEPTH @ CS-MAX-DEPTH >= IF
         2DROP -1 _IVJC-DEPTH +! IVJSON-E-DEPTH EXIT
     THEN
     _IVJC-S! _IVJC-V!
@@ -482,7 +526,9 @@ GUARD _ivjson-decode-guard
 \  Encoding
 \ =====================================================================
 
-CREATE _IVJEF-V IVJSON-MAX-DEPTH 8 * ALLOT
+CREATE _IVJEF-V CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJEF-INDEX CS-MAX-DEPTH 8 * ALLOT
+CREATE _IVJEF-MASK CS-MAX-DEPTH 8 * ALLOT
 VARIABLE _IVJE-DEPTH
 VARIABLE _IVJE-ERROR
 VARIABLE _IVJE-TYPED
@@ -499,28 +545,15 @@ GUARD _ivjson-encode-guard
 
 : _IVJE-V@  ( -- value ) _IVJE-SLOT @ ;
 : _IVJE-V!  ( value -- ) _IVJE-SLOT ! ;
+: _IVJE-INDEX  ( -- a ) _IVJEF-INDEX _IVJE-DEPTH @ 8 * + ;
+: _IVJE-MASK  ( -- a ) _IVJEF-MASK _IVJE-DEPTH @ 8 * + ;
+: _IVJE-INDEX-FREE  ( -- ) _IVJE-INDEX @ ?DUP IF FREE THEN 0 _IVJE-INDEX ! ;
 
 DEFER _IVJE-VALUE
 
-VARIABLE _IVJE-DUP-KEY
-
-: _IVJE-DUPLICATE-KEY?  ( index -- flag )
-    DUP _IVJE-V@ CV-MAP-NTH CV-MAP-KEY _IVJE-DUP-KEY !
-    0 ?DO
-        I _IVJE-V@ CV-MAP-NTH CV-MAP-KEY
-        DUP CV-TYPE@ CV-T-STRING = IF
-            DUP CV-DATA@ SWAP CV-LEN@
-            _IVJE-DUP-KEY @ DUP CV-DATA@ SWAP CV-LEN@
-            STR-STR= IF -1 UNLOOP EXIT THEN
-        ELSE
-            DROP
-        THEN
-    LOOP
-    0 ;
-
 : _IVJE-CONTAINER-VALID?  ( expected-aux -- flag )
     _IVJE-V@ CV.AUX @ <> IF 0 EXIT THEN
-    _IVJE-V@ CV-LEN@ DUP 0< OVER IVJSON-MAX-CHILDREN > OR IF
+    _IVJE-V@ CV-LEN@ DUP 0< OVER CV-MAX-CONTAINER-LEN > OR IF
         DROP 0 EXIT
     THEN
     DUP 0> IF _IVJE-V@ CV-DATA@ 0= IF DROP 0 EXIT THEN THEN
@@ -551,6 +584,10 @@ VARIABLE _IVJE-DUP-KEY
         IVJSON-E-RANGE _IVJE-ERROR ! EXIT
     THEN
     JSON-{
+    _IVJE-V@ CV-LEN@ _IVJ-INDEX-NEW ?DUP IF
+        NIP NIP _IVJE-ERROR ! JSON-} EXIT
+    THEN
+    _IVJE-MASK ! _IVJE-INDEX !
     _IVJE-V@ CV-LEN@ 0 ?DO
         I _IVJE-V@ CV-MAP-NTH DUP CV-MAP-KEY
         DUP CV-TYPE@ CV-T-STRING <> IF
@@ -570,7 +607,7 @@ VARIABLE _IVJE-DUP-KEY
             2DROP 2DROP IVJSON-E-TYPE _IVJE-ERROR ! LEAVE
         THEN
         2DROP
-        I _IVJE-DUPLICATE-KEY? IF
+        I _IVJE-V@ _IVJE-INDEX @ _IVJE-MASK @ _IVJ-INDEX-ADD IF
             2DROP IVJSON-E-INVALID _IVJE-ERROR ! LEAVE
         THEN
         DUP CV-DATA@ SWAP CV-LEN@ JSON-EKEY:
@@ -580,6 +617,7 @@ VARIABLE _IVJE-DUP-KEY
             LEAVE
         THEN
     LOOP
+    _IVJE-INDEX-FREE
     JSON-} ;
 
 : _IVJE-TYPE-TAG  ( type -- )
@@ -621,7 +659,7 @@ VARIABLE _IVJE-DUP-KEY
 : _IVJE-VALUE-R  ( value -- )
     _IVJE-ERROR @ IF DROP EXIT THEN
     1 _IVJE-DEPTH +!
-    _IVJE-DEPTH @ IVJSON-MAX-DEPTH >= IF
+    _IVJE-DEPTH @ CS-MAX-DEPTH >= IF
         DROP IVJSON-E-DEPTH _IVJE-ERROR ! -1 _IVJE-DEPTH +! EXIT
     THEN
     _IVJE-V!

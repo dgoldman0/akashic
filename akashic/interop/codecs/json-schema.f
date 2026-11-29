@@ -48,7 +48,7 @@ VARIABLE _CSJ-COUNT
     LOOP
     DROP -1 ;
 
-CREATE _CSJEF-S IVJSON-MAX-DEPTH 8 * ALLOT
+CREATE _CSJEF-S CS-MAX-DEPTH 8 * ALLOT
 VARIABLE _CSJE-DEPTH
 VARIABLE _CSJE-ERROR
 VARIABLE _CSJE-STRUCTURAL
@@ -163,7 +163,7 @@ DEFER _CSJE-SCHEMA
 : _CSJE-SCHEMA-R  ( schema -- )
     _CSJE-ERROR @ IF DROP EXIT THEN
     1 _CSJE-DEPTH +!
-    _CSJE-DEPTH @ IVJSON-MAX-DEPTH >= IF
+    _CSJE-DEPTH @ CS-MAX-DEPTH >= IF
         DROP IVJSON-E-DEPTH _CSJE-ERROR ! -1 _CSJE-DEPTH +! EXIT
     THEN
     _CSJE-S!
@@ -204,7 +204,7 @@ DEFER _CSJE-SCHEMA
 \ source schema actually satisfies that stronger contract.
 \ ( schema depth -- flag )
 : _CSJSON-STRICT-R?
-    DUP IVJSON-MAX-DEPTH >= IF 2DROP 0 EXIT THEN
+    DUP CS-MAX-DEPTH >= IF 2DROP 0 EXIT THEN
     >R
     DUP 0= IF DROP R> DROP -1 EXIT THEN
     DUP CS.TYPE-MASK @ CV-T-LIST CS-TYPE-BIT AND IF
@@ -338,7 +338,7 @@ VARIABLE _CSJE-CAP
 \  "additionalProperties": false, closes a map; without them a map is
 \  open.  A "description" string is ignored, and any other key is refused.
 \  Like the writer, the reader takes only what JSON can carry: a list of at
-\  most IVJSON-MAX-CHILDREN items, empty when its items are unconstrained,
+\  most CV-MAX-CONTAINER-LEN items, empty when its items are unconstrained,
 \  and an open map only when it is empty.  The bytes are never longer than
 \  the JSON text plus CSB-MAGIC-SIZE.
 
@@ -570,7 +570,7 @@ DEFER _CSJR-SCHEMA  ( value depth -- )
 \ (IVJSON-SCHEMA-COMPATIBLE?).
 : _CSJR-CARRIED?  ( items properties -- flag )
     _CSJR-MASKV @ CV-T-LIST CS-TYPE-BIT AND IF
-        _CSJR-LEN @ DUP 0< SWAP IVJSON-MAX-CHILDREN > OR IF
+        _CSJR-LEN @ DUP 0< SWAP CV-MAX-CONTAINER-LEN > OR IF
             2DROP 0 EXIT
         THEN
         OVER 0= _CSJR-LEN @ 0<> AND IF 2DROP 0 EXIT THEN
