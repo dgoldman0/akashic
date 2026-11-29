@@ -6,10 +6,11 @@ reads them on its pump.  The queue's ring doubles as it fills, so a
 thousand events posted unread all wait, and come out in order.  With the
 machine's memory taken, a post that needs a bigger ring is refused with
 AEQ-S-NOMEM and counted; the poster keeps its event, and once memory is
-back the next post goes in.  The runtime reads that count: the run whose
-events were refused fails, and its conversation says why.  The runtime here
-runs the scripted provider (providers/devtools/scripted.f), whose turn
-that names "linger" stays open.
+back the next post goes in.  A post with no queue, as from a provider that
+never connected, is refused with AEQ-S-INVALID.  The runtime reads the
+count: the run whose events were refused fails, and its conversation says
+why.  The runtime here runs the scripted provider
+(providers/devtools/scripted.f), whose turn that names "linger" stays open.
 """
 
 from __future__ import annotations
@@ -104,6 +105,11 @@ def test_a_post_without_memory_is_refused_and_counted(forth):
     # With the memory back, the next post goes in.
     output = run(forth, ["1 POSTS"])
     assert "posted 1" in output, output
+
+
+def test_a_post_with_no_queue_is_refused(forth):
+    # A provider that never connected has no queue, and posts nothing.
+    assert "invalid 2" in run(forth, [": NOQ.  ( -- ) EV 0 AEQ-POST .\" invalid \" N. CR ;", "NOQ."])
 
 
 def test_a_run_whose_events_were_refused_fails_and_says_why(forth):

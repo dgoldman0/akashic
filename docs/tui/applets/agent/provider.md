@@ -103,8 +103,11 @@ runtime reads on its pump. The queue's ring doubles as it fills, so only
 memory bounds how many events wait. A post the queue cannot make room for
 is refused with `AEQ-S-NOMEM` and counted in `AEQ.DROPPED`; the runtime
 reads the count, and the run whose events were refused fails with "The
-provider's events were lost: memory ran out." `test_agent_event_queue.py`
-covers the queue and the runtime's reading of it.
+provider's events were lost: memory ran out." A provider holds the queue
+from connect to disconnect and clears it when it disconnects, since the
+runtime may free it then; a post with no queue is refused with
+`AEQ-S-INVALID`. `test_agent_event_queue.py` covers the queue and the
+runtime's reading of it.
 
 ### Tools
 

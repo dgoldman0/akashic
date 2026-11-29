@@ -842,7 +842,9 @@ VARIABLE _OAIRC-Q
     OAIR-STATE-OFFLINE _OAIRC-C @ OAIR-C.STATE !
     APROV-S-OFFLINE _OAIRC-C @ OAIR-C.PROVIDER @ APROV.STATE !
     AEV-DISCONNECTED 0 0 S" Provider disconnected"
-    _OAIRC-C @ _OAIR-EMIT-STRING DROP ;
+    _OAIRC-C @ _OAIR-EMIT-STRING DROP
+    \ The queue is the runtime's, which may free it now.
+    0 _OAIRC-C @ OAIR-C.QUEUE ! ;
 
 \ Gives SESSION its own configuration for the model DESIGNATION names: a
 \ copy of the provider's that its designator configures, an ARSET-

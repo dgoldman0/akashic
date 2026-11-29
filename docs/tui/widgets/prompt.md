@@ -19,7 +19,7 @@ the signature `( prompt -- )`.
 | `PRM-ON-CANCEL` | `( xt prompt -- )` | Set the Escape callback |
 | `PRM-COLORS!` | `( fg bg prompt -- )` | Set xterm-256 colors |
 | `PRM-MASK!` | `( codepoint prompt -- )` | Set input masking; zero disables it |
-| `PRM-WIPE` | `( prompt -- )` | Zero the full caller-owned input buffer |
+| `PRM-WIPE` | `( prompt -- )` | Zero the whole input buffer, and free one the input grew into (`INP-WIPE`) |
 | `PRM-GROWS!` | `( prompt -- )` | Grow the input's buffer to its text (`INP-GROWS!`); the Agent's and Desk's prompts begin with none |
 | `PRM-SET-BOUNDS` | `( row col h w prompt -- )` | Follow a relaid-out status element |
 | `PRM-FREE` | `( prompt -- )` | Free prompt-owned allocations |

@@ -105,7 +105,7 @@ def test_passphrases_go_through_desks_masked_prompt() -> None:
     _in_order(submit, "_DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-SUBMIT EXIT THEN",
               "ARUNTIME-SEND")
     cancel = _definition(source, "_DESK-AGENT-PROMPT-CANCEL")
-    assert cancel.index("_DESK-KEYRING-PROMPT-CANCEL") < cancel.index("DROP ASHELL-DIRTY!")
+    assert cancel.index("_DESK-KEYRING-PROMPT-CANCEL") < cancel.index("PRM-WIPE ASHELL-DIRTY!")
     ask = _definition(source, "_DESK-AGENT-PROMPT-SUBMIT")
     assert "PRM-MASK" not in ask
     show_agent = _definition(source, "_DESK-SHOW-AGENT-PROMPT")

@@ -98,8 +98,9 @@ CREATE _dh-press 24 ALLOT
     UFLD-LABEL@ S" Ask:" STR-STR= _dh-assert
     _dh-field 4096 _DESK-AGENT-PROMPT @ PRM-FIELD-CAPTURE UFLD-S-OK = _dh-assert
     _dh-field SWAP _dh-model @ SHM-PROMPT@ COMPARE 0= _dh-assert
-    \ Closed, it leaves the model.
-    _DESK-AGENT-PROMPT @ PRM-HIDE
+    \ Closed, as Escape closes it, it leaves the model and holds no memory.
+    _DESK-AGENT-PROMPT @ DUP PRM-HIDE _DESK-AGENT-PROMPT-CANCEL
+    _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-BUFFER@ 0= _dh-assert 0= _dh-assert
     _dh-desk @ DESK-PAINT-CB
     _dh-model @ SHM.PROMPT-U @ 0= _dh-assert
 
@@ -140,7 +141,7 @@ CREATE _dh-press 24 ALLOT
     _dh-model @ SHM.STATUS-U @ 0= _dh-assert
     _dh-model @ SHM.PROMPT-OFF @ _dh-model @ SHM.PROMPT-U @ + 7 + -8 AND
         _dh-model @ SHM.NOTICE-OFF @ = _dh-assert
-    _DESK-AGENT-PROMPT @ PRM-HIDE
+    _DESK-AGENT-PROMPT @ DUP PRM-HIDE _DESK-AGENT-PROMPT-CANCEL
     \ The paints here have no flush, which would start the notice's time
     \ once its output had gone out; start it as that flush would.
     _ASHELL-TOAST-ARM

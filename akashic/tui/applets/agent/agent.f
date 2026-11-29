@@ -453,7 +453,8 @@ VARIABLE _AG-AUTH-STATUS
         _AG-E-BODY @ ?DUP IF UTUI-FOCUS! THEN
         _AG-INVALIDATE EXIT
     THEN
-    PRM-GET-TEXT DUP 0= IF
+    \ The runtime copies what it sends; the closed prompt keeps no memory.
+    DUP PRM-GET-TEXT DUP 0= IF
         2DROP S" Message is empty" 1400 ASHELL-TOAST-WARNING
     ELSE
         _AG-RUNTIME @ ARUNTIME-SEND DUP IF
@@ -462,6 +463,7 @@ VARIABLE _AG-AUTH-STATUS
             DROP
         THEN
     THEN
+    PRM-WIPE
     _AG-E-BODY @ ?DUP IF UTUI-FOCUS! THEN
     _AG-LIST @ ?DUP IF LST-SCROLL-END THEN _AG-INVALIDATE ;
 

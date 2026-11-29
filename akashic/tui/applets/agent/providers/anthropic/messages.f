@@ -1175,7 +1175,9 @@ VARIABLE _ANTRC-Q
     ANTR-STATE-OFFLINE _ANTRC-C @ ANTR-C.STATE !
     APROV-S-OFFLINE _ANTRC-C @ ANTR-C.PROVIDER @ APROV.STATE !
     AEV-DISCONNECTED 0 0 S" Provider disconnected"
-    _ANTRC-C @ _ANTR-EMIT-STRING DROP ;
+    _ANTRC-C @ _ANTR-EMIT-STRING DROP
+    \ The queue is the runtime's, which may free it now.
+    0 _ANTRC-C @ ANTR-C.QUEUE ! ;
 
 \ Gives SESSION its own configuration for the model DESIGNATION names: a
 \ copy of the provider's that its designator configures, an ARSET-

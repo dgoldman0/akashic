@@ -56,6 +56,7 @@ REQUIRE ../../../interop/value.f
 \ run whose events were refused fails, and says why.
 0 CONSTANT AEQ-S-OK
 1 CONSTANT AEQ-S-NOMEM
+2 CONSTANT AEQ-S-INVALID    \ no queue to post to
 
  0 CONSTANT _AEQ-HEAD
  8 CONSTANT _AEQ-TAIL
@@ -116,6 +117,7 @@ VARIABLE _AEQP-QUEUE
 
 : AEQ-POST  ( event queue -- status )
     _AEQP-QUEUE ! _AEQP-EVENT !
+    _AEQP-QUEUE @ 0= IF AEQ-S-INVALID EXIT THEN
     _AEQP-QUEUE @ AEQ.COUNT @ _AEQP-QUEUE @ AEQ.CAP @ >= IF
         _AEQP-QUEUE @ _AEQ-GROW IF
             1 _AEQP-QUEUE @ AEQ.DROPPED +! AEQ-S-NOMEM EXIT

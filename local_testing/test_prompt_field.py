@@ -142,11 +142,16 @@ def test_a_growing_prompt_takes_text_past_any_buffer() -> None:
             "_GP @ _PRM-O-INPUT + @ INP-BUFFER@ NIP 3000 >=",
             # Text set at once is kept whole.
             "_LONG 5000 _GP @ _PRM-O-INPUT + @ INP-SET-TEXT _GP @ PRM-GET-TEXT NIP",
+            # Wiped, it frees the buffer it grew into, and grows again.
+            "_GP @ PRM-WIPE _GP @ _PRM-O-INPUT + @ INP-BUFFER@ 0= SWAP 0= AND",
+            "5 _GP @ _TYPE _GP @ PRM-GET-TEXT NIP _GP @ _LETTERS?",
             # A prompt with a buffer of its own and no growth still stops there.
             "100 _FP @ _TYPE _FP @ PRM-GET-TEXT NIP",
             "_LONG 5000 _FP @ _PRM-O-INPUT + @ INP-SET-TEXT _FP @ PRM-GET-TEXT NIP",
+            # Wiped, the caller's buffer stays where it was.
+            "_FP @ PRM-WIPE _FP @ _PRM-O-INPUT + @ INP-BUFFER@ 64 = SWAP _FBUF = AND",
         ]
-        + _report(6),
+        + _report(10),
         roots=ROOTS,
     )
-    assert values[::-1] == [3000, -1, -1, 5000, 64, 64]
+    assert values[::-1] == [3000, -1, -1, 5000, -1, 5, -1, 64, 64, -1]

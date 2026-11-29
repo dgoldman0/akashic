@@ -23,7 +23,7 @@
 \    PRM-COLORS!      ( fg bg prompt -- )
 \    PRM-MASK!        ( codepoint prompt -- )  0 disables masking
 \    PRM-PLACEHOLDER! ( text-a text-u prompt -- )  0 0 for none
-\    PRM-WIPE         ( prompt -- )          Zero caller-owned input
+\    PRM-WIPE         ( prompt -- )          Zero the input; free a grown one
 \    PRM-GROWS!       ( prompt -- )          Grow the input to its text
 \    PRM-SET-BOUNDS   ( row col h w prompt -- )
 \    PRM-FREE         ( prompt -- )

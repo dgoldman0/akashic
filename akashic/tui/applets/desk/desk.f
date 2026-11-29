@@ -1715,19 +1715,25 @@ VARIABLE _DSBI-STATUS
     _DESK-KEYRING @ ?DUP IF DUP KEYRING-FINI FREE THEN
     0 _DESK-KEYRING !  0 _DESK-KEYRING-OP !  0 _DESK-KEYRING-CHOSEN ! ;
 
+\ The runtime copies what it sends, so the prompt is wiped once it has,
+\ and a closed prompt holds no memory.  An empty request sends nothing;
+\ one the conversation has no memory for says so.
 : _DESK-AGENT-PROMPT-SUBMIT  ( prompt -- )
     _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-SUBMIT EXIT THEN
-    PRM-GET-TEXT _DESK-AGENT-RUNTIME @ ARUNTIME-SEND
-    DUP 0= IF
-        DROP S" Agent request started" 1000 ASHELL-TOAST
-    ELSE
-        DROP S" Agent is busy" 1600 ASHELL-TOAST-WARNING
-    THEN
+    DUP PRM-GET-TEXT _DESK-AGENT-RUNTIME @ ARUNTIME-SEND
+    SWAP PRM-WIPE
+    CASE
+        0 OF S" Agent request started" 1000 ASHELL-TOAST ENDOF
+        1 OF ENDOF
+        3 OF S" Memory ran out for the Agent's conversation; clear it before sending"
+            2600 ASHELL-TOAST-WARNING ENDOF
+        S" Agent is busy" 1600 ASHELL-TOAST-WARNING
+    ENDCASE
     ASHELL-DIRTY! ;
 
 : _DESK-AGENT-PROMPT-CANCEL  ( prompt -- )
     _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-CANCEL EXIT THEN
-    DROP ASHELL-DIRTY! ;
+    PRM-WIPE ASHELL-DIRTY! ;
 
 VARIABLE _DSFA-SLOT
 

@@ -18,7 +18,8 @@ Insertion is rejected when the buffer is full, unless `INP-GROWS!` marks the
 widget as one that grows: it then takes a buffer of its own, twice the size
 or the need and 64 bytes at least, moves the text into it and wipes the
 buffer it left, so only memory bounds its text. A growing widget may start
-with no buffer (`0 0`), and frees the buffer it took with itself.
+with no buffer (`0 0`). It frees the buffer it took when wiped, so a wiped
+field holds no memory until it takes text again, and with itself.
 
 ## Characters and Cells
 
@@ -69,7 +70,7 @@ with U+FFFD for anything but printable ASCII.
 | `INP-NEW` | `( rgn buf-a buf-cap -- widget )` | Allocate + init; empty, cursor at 0 |
 | `INP-GROWS!` | `( widget -- )` | Grow the buffer to what the text needs |
 | `INP-FREE` | `( widget -- )` | Free the descriptor, and a buffer the widget grew into (not the one it was given) |
-| `INP-BUFFER@` | `( widget -- buf cap )` | The buffer `INP-NEW` was given, so that the caller that owns it can free it, or the one a growing widget took, which only `INP-FREE` frees |
+| `INP-BUFFER@` | `( widget -- buf cap )` | The buffer `INP-NEW` was given, so that the caller that owns it can free it, or the one a growing widget took, which only `INP-WIPE` and `INP-FREE` free |
 | `INP-DESCRIPTOR-DISJOINT?` | `( address bytes widget -- flag )` | Whether a span lies clear of the input's own descriptor; an empty span always does |
 
 ### Content
@@ -79,7 +80,7 @@ with U+FFFD for anything but printable ASCII.
 | `INP-SET-TEXT` | `( text-a text-u widget -- )` | Set text; a growing widget takes room for all of it, others clamp to capacity; cursor at end; no selection |
 | `INP-GET-TEXT` | `( widget -- addr len )` | Get buffer address and current length |
 | `INP-CLEAR` | `( widget -- )` | Clear buffer, reset cursor, scroll, and selection |
-| `INP-WIPE` | `( widget -- )` | Zero the full caller-owned buffer, then clear |
+| `INP-WIPE` | `( widget -- )` | Zero the whole buffer, free one the widget grew into, then clear |
 | `INP-MASK!` | `( codepoint widget -- )` | Set a render-only replacement; zero disables masking |
 | `INP-SET-PLACEHOLDER` | `( text-a text-u widget -- )` | Set placeholder text; marks dirty |
 

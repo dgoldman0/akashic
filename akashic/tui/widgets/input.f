@@ -27,7 +27,8 @@
 \  (stack, dictionary, XMEM).  A widget INP-GROWS! marks grows its buffer
 \  instead of refusing what does not fit: it takes a buffer of its own,
 \  twice the size or the need, moves the text and wipes the buffer it
-\  left, so only memory bounds its text.  It frees that buffer with itself.
+\  left, so only memory bounds its text.  It frees that buffer when wiped
+\  and with itself.
 \
 \  Input Descriptor (header + 11 cells = 128 bytes):
 \    +0..+32  widget header   type=WDG-T-INPUT
@@ -747,9 +748,16 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
     WDG-DIRTY ;
 
 \ INP-WIPE ( widget -- )
-\   Zero the caller-owned edit buffer and reset all edit state.
+\   Zero the edit buffer and reset all edit state.  A buffer the widget
+\   grew into is freed as well, so a wiped field holds no memory until it
+\   takes text again; a caller's buffer stays the caller's.
 : INP-WIPE  ( widget -- )
     DUP _INP-O-BUF-A + @ OVER _INP-O-BUF-CAP + @ 0 FILL
+    DUP _INP-O-GROWS + @ INP-F-OWNS AND IF
+        DUP _INP-O-BUF-A + @ FREE
+        0 OVER _INP-O-BUF-A + !  0 OVER _INP-O-BUF-CAP + !
+        DUP _INP-O-GROWS + DUP @ INP-F-OWNS INVERT AND SWAP !
+    THEN
     INP-CLEAR ;
 
 \ INP-MASK! ( codepoint widget -- )
@@ -811,7 +819,7 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
 \ INP-BUFFER@ ( widget -- buf cap )
 \   The buffer INP-NEW was given, so that the caller that owns it can free
 \   it; once a growing widget has taken a buffer of its own, that one,
-\   which only INP-FREE frees.
+\   which only INP-WIPE and INP-FREE free.
 : INP-BUFFER@  ( widget -- buf cap )
     DUP _INP-O-BUF-A + @ SWAP _INP-O-BUF-CAP + @ ;
 
