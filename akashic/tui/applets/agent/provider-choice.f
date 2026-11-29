@@ -13,9 +13,9 @@
 \  APCH-SELECT changes the choice only while no run is active, which the
 \  runtime checks (ARUNTIME-PROVIDER!): it disconnects the provider that
 \  was chosen, and the runtime connects the new one as it would at start.
-\  The tool gateway is bound to every provider, so a change needs no new
-\  binding.  The choice owns its sources and their providers, and frees
-\  them with itself.
+\  Each turn brings its own tool gateway (turn-request.f), so a change
+\  leaves the tools as they were.  The choice owns its sources and their
+\  providers, and frees them with itself.
 \ =====================================================================
 
 PROVIDED akashic-agent-choice
@@ -41,8 +41,7 @@ _APCH-ENTRIES-N 8 + CONSTANT _APCH-ENTRIES-CAP
 _APCH-ENTRIES-CAP 8 + CONSTANT _APCH-PROVIDER    \ the choice's provider
 _APCH-PROVIDER 8 + CONSTANT _APCH-SELECTED
 _APCH-SELECTED 8 + CONSTANT _APCH-QUEUE          \ what it is connected to
-_APCH-QUEUE 8 + CONSTANT _APCH-GATEWAY
-_APCH-GATEWAY 8 + CONSTANT _APCH-REVISION
+_APCH-QUEUE 8 + CONSTANT _APCH-REVISION
 _APCH-REVISION 8 + CONSTANT APCH-SIZE
 
 : APCH.ENTRIES-A   ( choice -- a ) _APCH-ENTRIES-A + ;
@@ -51,7 +50,6 @@ _APCH-REVISION 8 + CONSTANT APCH-SIZE
 : APCH.PROVIDER    ( choice -- a ) _APCH-PROVIDER + ;
 : APCH.SELECTED    ( choice -- a ) _APCH-SELECTED + ;
 : APCH.QUEUE       ( choice -- a ) _APCH-QUEUE + ;
-: APCH.GATEWAY     ( choice -- a ) _APCH-GATEWAY + ;
 \ Grows with each change of choice, so views that show it can follow.
 : APCH.REVISION    ( choice -- a ) _APCH-REVISION + ;
 
@@ -157,20 +155,6 @@ VARIABLE _APCHA-NEW
 : _APCH-INPUT  ( prompt-a prompt-u reference-a reference-u choice -- used capacity )
     APCH-CHOSEN APROV-INPUT ;
 
-VARIABLE _APCHB-C
-VARIABLE _APCHB-G
-VARIABLE _APCHB-STATUS
-
-\ Binds GATEWAY to every provider of the choice: any can be chosen.
-: _APCH-BIND-TOOLS  ( gateway choice -- ior )
-    _APCHB-C ! _APCHB-G ! 0 _APCHB-STATUS !
-    _APCHB-C @ APCH-N 0 ?DO
-        _APCHB-G @ I _APCHB-C @ _APCH-ENTRY _APCHE-PROVIDER + @
-        APROV-BIND-TOOLS ?DUP IF _APCHB-STATUS @ 0= IF _APCHB-STATUS ! ELSE DROP THEN THEN
-    LOOP
-    _APCHB-STATUS @ IF _APCHB-STATUS @ EXIT THEN
-    _APCHB-G @ _APCHB-C @ APCH.GATEWAY ! 0 ;
-
 VARIABLE _APCHF-C
 
 \ Frees the choice's provider and every provider it runs.
@@ -212,7 +196,6 @@ VARIABLE _APCHN-P
     ['] _APCH-POLL _APCHN-P @ APROV.POLL-XT !
     ['] _APCH-RESOLVE _APCHN-P @ APROV.RESOLVE-XT !
     ['] _APCH-TOOL-RESULT _APCHN-P @ APROV.TOOL-RESULT-XT !
-    ['] _APCH-BIND-TOOLS _APCHN-P @ APROV.BIND-TOOLS-XT !
     ['] _APCH-INPUT _APCHN-P @ APROV.INPUT-XT !
     ['] _APCH-PROVIDER-FREE _APCHN-P @ APROV.FREE-XT !
     _APCHN-C @ _APCH-SYNC

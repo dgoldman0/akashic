@@ -96,6 +96,20 @@ native test or a smoke fail, except one. `ARMODEL-SELECTED-EFFORT` checks
 for no model before it reads one. Without that check it reads low memory,
 which is zero in the simulator, so the answer comes out the same.
 
+### Tools
+
+`ATURN.TOOL-GATEWAY` holds the tool gateway whose catalog a turn's model is
+offered, or 0 for none. The runtime sets it to its own gateway
+(`ARUNTIME-TOOL-GATEWAY!`) for a chat turn and to 0 for a run in a
+conversation of its own, such as a scheduled run. A remote provider sends
+that catalog with every request of the run, the continuations after tool
+results included, and finds the capability a call names in the same
+gateway, so a turn without one sends no tools and no tool choice, and a
+call its model makes anyway names no tool on offer. A turn whose catalog
+gives two capabilities one wire name (`tool-wire.f`), or cannot be read,
+does not start: the provider answers `ANTR-S-TOOL` or `OAIR-S-TOOL`.
+`test_agent_turn_tools.py` covers both remote providers.
+
 ### Input room
 
 `APROV-INPUT ( prompt-a prompt-u reference-a reference-u provider -- used
@@ -178,8 +192,8 @@ chosen one, the first until another is chosen: each call of the provider
 port goes to it, and after each call the choice's own port record takes on
 its id, features, flags, account and run settings, and its state. A run's
 items therefore carry the id of the provider that ran it. Each provider
-keeps its own key, catalog and selection while another is chosen, and the
-tool gateway is bound to all of them.
+keeps its own key, catalog and selection while another is chosen, and each
+turn brings its own tools (see Tools), whichever provider runs it.
 
 | Word | Stack | Description |
 |---|---|---|

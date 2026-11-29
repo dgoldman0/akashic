@@ -17,12 +17,16 @@
 \  messages enter the model context as one provider item, which later
 \  turns send back unchanged (request-codec.f).
 \
-\  A response that stops for tool use may hold several tool_use blocks.
-\  The provider hands the runtime one call at a time, makes the result of
-\  any call it cannot run an error result of its own, and sends every
-\  result in one user message once the last is in.  A refusal, an error
-\  event, a reply cut off by its limit, or a response the stream does not
-\  finish fails the run, and the runtime drops the run from the context.
+\  Every request of a run offers the tools of the turn's gateway
+\  (ATURN.TOOL-GATEWAY), continuations after tool results included, and
+\  each call's capability is found in that gateway; a turn without one is
+\  offered no tools.  A response that stops for tool use may hold several
+\  tool_use blocks.  The provider hands the runtime one call at a time,
+\  makes the result of any call it cannot run an error result of its own,
+\  and sends every result in one user message once the last is in.  A
+\  refusal, an error event, a reply cut off by its limit, or a response
+\  the stream does not finish fails the run, and the runtime drops the run
+\  from the context.
 \
 \  With server-side fallback (config.f), a response can hold fallback
 \  blocks, each where one model gave way to another.  Before the last of
@@ -180,21 +184,19 @@ VARIABLE _ANTGK-G
 
   0 CONSTANT _ANTR-C-PROVIDER
   8 CONSTANT _ANTR-C-PORT
- 16 CONSTANT _ANTR-C-GATEWAY
- 24 CONSTANT _ANTR-C-STATE
- 32 CONSTANT _ANTR-C-SESSION
- 40 CONSTANT _ANTR-C-QUEUE
- 48 CONSTANT _ANTR-C-LAST-STATUS
- 56 CONSTANT _ANTR-C-CLOSE-ACTION
- 64 CONSTANT _ANTR-C-DESIGNATE-XT   \ ( designation config context -- status )
- 72 CONSTANT _ANTR-C-DESIGNATE-CONTEXT
- 80 CONSTANT _ANTR-C-CONFIG
+ 16 CONSTANT _ANTR-C-STATE
+ 24 CONSTANT _ANTR-C-SESSION
+ 32 CONSTANT _ANTR-C-QUEUE
+ 40 CONSTANT _ANTR-C-LAST-STATUS
+ 48 CONSTANT _ANTR-C-CLOSE-ACTION
+ 56 CONSTANT _ANTR-C-DESIGNATE-XT   \ ( designation config context -- status )
+ 64 CONSTANT _ANTR-C-DESIGNATE-CONTEXT
+ 72 CONSTANT _ANTR-C-CONFIG
 _ANTR-C-CONFIG ANTHROPIC-CONFIG-SIZE + CONSTANT _ANTR-C-EVENT
 _ANTR-C-EVENT AGENT-EVENT-SIZE + CONSTANT ANTHROPIC-PROVIDER-CONTEXT-SIZE
 
 : ANTR-C.PROVIDER     ( context -- a ) _ANTR-C-PROVIDER + ;
 : ANTR-C.PORT         ( context -- a ) _ANTR-C-PORT + ;
-: ANTR-C.GATEWAY      ( context -- a ) _ANTR-C-GATEWAY + ;
 : ANTR-C.STATE        ( context -- a ) _ANTR-C-STATE + ;
 : ANTR-C.SESSION      ( context -- a ) _ANTR-C-SESSION + ;
 : ANTR-C.QUEUE        ( context -- a ) _ANTR-C-QUEUE + ;
@@ -230,7 +232,8 @@ _ANTR-C-EVENT AGENT-EVENT-SIZE + CONSTANT ANTHROPIC-PROVIDER-CONTEXT-SIZE
 176 CONSTANT _ANTR-S-ERROR-BODY-U
 184 CONSTANT _ANTR-S-CALL-U
 192 CONSTANT _ANTR-S-TOOL-OUTPUT-U
-200 CONSTANT _ANTR-S-WIRE           \ the request's head
+200 CONSTANT _ANTR-S-GATEWAY        \ the turn's tool gateway, or 0
+208 CONSTANT _ANTR-S-WIRE           \ the request's head
 _ANTR-S-WIRE ANTG-SIZE + CONSTANT _ANTR-S-BODY      \ its body, lent to it
 _ANTR-S-BODY ANTG-SIZE + CONSTANT _ANTR-S-INPUT     \ the turn's history
 _ANTR-S-INPUT ANTG-SIZE + CONSTANT _ANTR-S-RUN      \ the run's messages
@@ -278,6 +281,7 @@ _ANTR-S-CALL-ID ANTR-CALL-ID-CAPACITY + CONSTANT ANTHROPIC-SESSION-SIZE
 : ANTR-S.ERROR-BODY-U  ( session -- a ) _ANTR-S-ERROR-BODY-U + ;
 : ANTR-S.CALL-U        ( session -- a ) _ANTR-S-CALL-U + ;
 : ANTR-S.TOOL-OUTPUT-U ( session -- a ) _ANTR-S-TOOL-OUTPUT-U + ;
+: ANTR-S.GATEWAY       ( session -- a ) _ANTR-S-GATEWAY + ;
 : ANTR-S.WIRE          ( session -- gbuf ) _ANTR-S-WIRE + ;
 : ANTR-S.BODY          ( session -- gbuf ) _ANTR-S-BODY + ;
 : ANTR-S.INPUT         ( session -- gbuf ) _ANTR-S-INPUT + ;
@@ -955,7 +959,7 @@ VARIABLE _ANTRP-BETAS-U
 : _ANTR-ENCODE-BODY  ( -- length status )
     _ANTRP-S @ ANTR-S.INPUT ANTG _ANTRP-S @ ANTR-S.RUN ANTG
     _ANTRP-S @ ANTR-S.MAX-TOKENS @ _ANTRP-S @ ANTR-S.CONFIG @
-    _ANTRP-C @ ANTR-C.GATEWAY @
+    _ANTRP-S @ ANTR-S.GATEWAY @
     _ANTRP-S @ ANTR-S.BODY ANTG.A @ _ANTRP-S @ ANTR-S.BODY ANTG.CAP @
     ANT-MESSAGES-REQUEST-JSON ;
 
@@ -1123,7 +1127,7 @@ VARIABLE _ANTCP-CAP
     2DUP _ANT-ID? 0= IF 2DROP 0 ANTR-S-PROTOCOL EXIT THEN
     DUP _ANTCP-S @ ANTR-S.CALL-U ! _ANTCP-S @ ANTR-S.CALL-ID SWAP CMOVE
     _ANTCP-A @ _ANTCP-U @ S" name" ANTEV-STRING-FIELD IF 2DROP 0 ANTR-S-PROTOCOL EXIT THEN
-    _ANTCP-S @ ANTR-S.CONTEXT @ ANTR-C.GATEWAY @ ATOOLG-WIRE-FIND DUP _ANTCP-CAP ! 0= IF
+    _ANTCP-S @ ANTR-S.GATEWAY @ ATOOLG-WIRE-FIND DUP _ANTCP-CAP ! 0= IF
         S" No tool of that name is available." -1 _ANTCP-S @ _ANT-RESULT+ 0 SWAP EXIT
     THEN
     _ANTCP-S @ ANTR-S.ARGS DUP CV-FREE CV-INIT
@@ -1245,10 +1249,14 @@ VARIABLE _ANTRS-STATUS
     _ANTRS-C ! _ANTRS-Q ! _ANTRS-T !
     _ANTRS-C @ ANTR-C.STATE @ ANTR-STATE-IDLE <> IF ANTR-S-BUSY EXIT THEN
     _ANTRS-T @ ATURN-VALID? 0= IF ANTR-S-INVALID EXIT THEN
+    _ANTRS-T @ ATURN.TOOL-GATEWAY @ ?DUP IF
+        ATOOLG-WIRE-NAMES-VALID? 0= IF ANTR-S-TOOL EXIT THEN
+    THEN
     _ANTRS-C @ _ANTRS-Q @ _ANTRS-T @ ATURN.RUN-ID @ _ANTR-SESSION-NEW
     DUP IF NIP EXIT THEN DROP DUP _ANTRS-S !
     _ANTRS-C @ ANTR-C.SESSION !
     _ANTRS-T @ ATURN.THREAD-ID @ _ANTRS-S @ ANTR-S.THREAD-ID !
+    _ANTRS-T @ ATURN.TOOL-GATEWAY @ _ANTRS-S @ ANTR-S.GATEWAY !
     _ANTRS-T @ ATURN.DESIGNATION @ ?DUP IF
         _ANTRS-S @ _ANTR-DESIGNATE ?DUP IF _ANTR-START-FAIL EXIT THEN
     THEN
@@ -1320,12 +1328,6 @@ VARIABLE _ANTRTR-S
     AEV-TOOL-RESULT 0 0
     _ANTRTR-S @ ANTR-S.TOOL-OUTPUT _ANTRTR-S @ ANTR-S.TOOL-OUTPUT-U @
     _ANTRTR-C @ _ANTR-EMIT-STRING ;
-
-: _ANTR-BIND-TOOLS  ( gateway context -- status )
-    >R DUP IF
-        DUP ATOOLG-WIRE-NAMES-VALID? 0= IF DROP R> DROP ANTR-S-TOOL EXIT THEN
-    THEN
-    R> ANTR-C.GATEWAY ! ANTR-S-OK ;
 
 \ =====================================================================
 \  Polling
@@ -1613,7 +1615,6 @@ VARIABLE _ANTRNEW-C
     ['] _ANTR-CANCEL _ANTRNEW-P @ APROV.CANCEL-XT !
     ['] _ANTR-POLL _ANTRNEW-P @ APROV.POLL-XT !
     ['] _ANTR-TOOL-RESULT _ANTRNEW-P @ APROV.TOOL-RESULT-XT !
-    ['] _ANTR-BIND-TOOLS _ANTRNEW-P @ APROV.BIND-TOOLS-XT !
     ['] ANTHROPIC-PROVIDER-FREE _ANTRNEW-P @ APROV.FREE-XT !
     ['] _ANTR-INPUT _ANTRNEW-P @ APROV.INPUT-XT !
     _ANTRNEW-P @ ANTR-S-OK ;

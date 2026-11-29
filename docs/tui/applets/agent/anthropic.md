@@ -66,8 +66,9 @@ and clears the head once it is sent. The body holds, in order:
   for models that have server-side fallback;
 - `cache_control: {"type": "ephemeral"}`, which caches the conversation's
   prefix from one request to the next;
-- the tools, each a name, a description and the capability's input schema,
-  with `tool_choice: {"type": "auto"}`;
+- the tools of the turn's gateway, each a name, a description and the
+  capability's input schema, with `tool_choice: {"type": "auto"}`; a turn
+  without a gateway sends neither;
 - `messages`.
 
 `max_tokens` is 64,000, or the turn's own output limit when that is
@@ -136,7 +137,7 @@ The stop reason decides what follows:
 
 A response that stops for tool use can hold several `tool_use` blocks. The
 provider hands the runtime one call at a time, through the tool gateway and
-its approval policy. A call naming no tool the Agent offers, or with input
+its approval policy. A call naming no tool the turn offers, or with input
 that fails the tool's schema, gets an error result of the provider's own.
 Once the last result is in, every result goes back in one user message,
 each with `is_error` when its call failed, and the run continues.

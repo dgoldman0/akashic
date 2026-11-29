@@ -35,10 +35,10 @@ IDLE, RUNNING, APPROVAL, OFFLINE = 0, 1, 2, 3
 HELD = 5
 ACCEPTED, ENDED = 1, 2
 
-PRELUDE = RAM_VFS + rf"""
-{NOW} CONSTANT T-NOW
-\ Sets the wall clock: the eight RTC bytes, low byte first.
-: EPOCH-SET  ( ms -- ) 8 0 DO DUP 255 AND 0xFFFFFF0000000B08 I + C! 8 RSHIFT LOOP DROP ;
+# Desk's Practice and root Context, and AUTHORITY, which compiles a run's
+# authority as Desk's broker compiles it; test_agent_turn_tools.py starts
+# runs under it too.
+AUTHORITY = r"""
 \ Desk's Practice, bytes 4, and its root Context at epoch 777.
 CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 VARIABLE ROOT  VARIABLE CHILD
@@ -77,7 +77,13 @@ VARIABLE A-TIME  VARIABLE A-DISC  VARIABLE AM
 : AM-LIVE?  ( -- flag ) AM @ AMRUN-STRUCTURAL-VALID? ;
 \ Gives the caller's run back, as Desk's broker does when a start fails.
 : AM-FREE  ( -- ) AM @ ?DUP IF AMRUN-FREE THEN 0 AM ! ;
+"""
 
+PRELUDE = RAM_VFS + rf"""
+{NOW} CONSTANT T-NOW
+\ Sets the wall clock: the eight RTC bytes, low byte first.
+: EPOCH-SET  ( ms -- ) 8 0 DO DUP 255 AND 0xFFFFFF0000000B08 I + C! 8 RSHIFT LOOP DROP ;
+""" + AUTHORITY + r"""
 \ The provider, signed in, its catalog ready with gpt-fast selected, and
 \ a runtime connected to it.
 VARIABLE SRC  VARIABLE PRV  VARIABLE RT

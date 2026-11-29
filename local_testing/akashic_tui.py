@@ -4869,7 +4869,6 @@ CREATE _oc-turn AGENT-TURN-REQUEST-SIZE ALLOT
     _oc-port NIO-INIT
     _oc-config _oc-auth APIKEY-AUTH.PORT _oc-port OPENAI-PROVIDER-NEW
     DUP OAIR-S-OK = _oc-assert DROP DUP _oc-provider !
-    _oc-gateway @ OVER APROV-BIND-TOOLS OAIR-S-OK = _oc-assert
     DUP ARUNTIME-NEW
     DUP 0= _oc-assert DROP DUP _oc-runtime !
     _oc-gateway @ OVER ARUNTIME-TOOL-GATEWAY!
@@ -5479,8 +5478,6 @@ CREATE _op-header-turn AGENT-TURN-REQUEST-SIZE ALLOT
     ." [openai-provider] tools " _op-gateway @ ATOOLG-TOOL-N . CR
     _op-gateway @ ATOOLG-WIRE-NAMES-VALID? _op-assert
     ." [openai-provider] tools-valid" CR
-    _op-gateway @ _op-provider @ APROV-BIND-TOOLS OAIR-S-OK = _op-assert
-    ." [openai-provider] bound" CR
     _op-provider @ ARUNTIME-NEW DROP _op-runtime !
     _op-runtime @ ARUNTIME-REMOTE-VERIFIED? 0= _op-assert
     ." [openai-provider] runtime-new" CR
@@ -8789,7 +8786,6 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     _at-registry @ _at-bus @ _at-instance @ ATOOLG-NEW
     DUP 0= _at-assert DROP _at-gateway !
     _at-gateway @ _at-runtime @ ARUNTIME-TOOL-GATEWAY!
-    _at-gateway @ _at-provider @ APROV-BIND-TOOLS 0= _at-assert
     _at-stack-clean
 
     S" task gateway test" _at-runtime @ ARUNTIME-SEND 0= _at-assert
@@ -19982,7 +19978,6 @@ CREATE _ahs-race-expected RID-SIZE ALLOT
     _ahs-reg @ _ahs-bus @ _ahs-inst @ ATOOLG-NEW
         DUP 0= _ahs-assert DROP _ahs-gateway !
     _ahs-gateway @ _ahs-runtime @ ARUNTIME-TOOL-GATEWAY!
-    _ahs-gateway @ _ahs-provider @ APROV-BIND-TOOLS 0= _ahs-assert
     _ahs-scope-setup 2 _ahs-pump
     _ahs-runtime @ ARUNTIME.STATUS @ ARUN-S-IDLE = _ahs-assert ;
 
@@ -22301,7 +22296,6 @@ CREATE _alc-result 300 ALLOT
 : _alc-stack  ( -- )
     ANTHROPIC-SOURCE-NEW IF S" source" _alc-fail THEN _alc-source !
     _alc-source @ APSOURCE-PROVIDER-NEW IF S" provider" _alc-fail THEN _alc-provider !
-    _alc-gateway @ _alc-provider @ APROV-BIND-TOOLS IF S" tools" _alc-fail THEN
     _alc-provider @ ARUNTIME-NEW IF S" runtime" _alc-fail THEN _alc-rt !
     _alc-gateway @ _alc-rt @ ARUNTIME-TOOL-GATEWAY! ;
 

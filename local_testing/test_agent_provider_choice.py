@@ -11,12 +11,14 @@ replaced by the scripted double of test_anthropic_provider.py.  They check
 that the choice's port carries the chosen provider's identity, account and
 settings; that each provider keeps its own key across a switch; that a
 switch waits for the active run; that a whole tool turn runs through the
-choice and replays after switching away and back; and that the settings
-view shows the Provider field above the chosen provider's own, and
-switches the provider from it.  No key is real.
+choice, the turn's tools in each request, and replays after switching away
+and back; and that the settings view shows the Provider field above the
+chosen provider's own, and switches the provider from it.  No key is real.
 """
 
 from __future__ import annotations
+
+import json
 
 import pytest
 
@@ -48,7 +50,6 @@ VARIABLE ASRC  VARIABLE CH  VARIABLE CP  VARIABLE REV
     S" OpenAI" OPENAI-SOURCE-NEW DROP CH @ APCH-ADD DROP
     CH @ APSOURCE-PROVIDER-NEW DROP CP !
     ASRC @ ANTHROPIC-SOURCE-TRANSPORT KDOSTLS.PORT DOUBLE!
-    GATEWAY @ CP @ APROV-BIND-TOOLS DROP
     CP @ ARUNTIME-NEW DROP RT !
     GATEWAY @ RT @ ARUNTIME-TOOL-GATEWAY! ;
 CHOICE-STACK
@@ -94,6 +95,12 @@ def run(forth, lines: list[str], max_steps: int = 4_000_000_000) -> list[str]:
     output = forth.run(lines, max_steps).decode("utf-8").replace("\r", "")
     assert "??" not in output, output[-3000:]
     return [line for line in output.split("\n") if line.strip()]
+
+
+def offered(body: bytes) -> list[str]:
+    """The names of the tools a request's BODY offers."""
+
+    return [tool["name"] for tool in json.loads(body).get("tools", [])]
 
 
 def screen(forth, *lines: str) -> list[str]:
@@ -148,10 +155,12 @@ def test_the_choice_runs_the_provider_chosen(forth):
 
 def test_a_turn_runs_through_the_choice_and_replays_after_a_switch(forth):
     run(forth, ["TX-RESET", "KEY$ RT @ ARUNTIME-AUTH-SET DROP"])
-    tool_turn(forth)
+    name = tool_turn(forth)
     assert status(forth) == 0
     sent = requests(forth)
     assert len(sent) == 2
+    # The turn's tools reach the provider chosen, in each request.
+    assert [offered(body) for _, body in sent] == [[name], [name]]
     assert f"x-api-key: {KEY}".encode() in sent[0][0]
     assert b'"signature":"SIG-ONE-abc"' in sent[1][1]
     assert run(forth, ["SOURCES."]) == [f"source {ANTHROPIC_ID}"]
@@ -162,6 +171,7 @@ def test_a_turn_runs_through_the_choice_and_replays_after_a_switch(forth):
     assert send(forth, "THANKS$") == 0
     assert status(forth) == 0
     third = requests(forth)[2][1]
+    assert offered(third) == [name]
     assert b'"signature":"SIG-ONE-abc"' in third
     assert b'"signature":"SIG-TWO-def"' in third
     assert third.index(b"SIG-TWO-def") < third.index(b'"text":"Thanks"')

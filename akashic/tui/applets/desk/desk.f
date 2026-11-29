@@ -2035,8 +2035,6 @@ VARIABLE _DMC-CANDIDATE
     ['] DAP-RUNTIME-POLICY ['] DAP-RUNTIME-VALID? 0
         _DESK-AGENT-RUNTIME @ ARUNTIME-ACCESS-POLICY!
     ABORT" desk: agent access policy binding failed"
-    _DESK-TOOL-GATEWAY @ _DESK-AGENT-PROVIDER @ APROV-BIND-TOOLS
-    ABORT" desk: provider tool binding failed"
     _DESK-PENDING-AGENT-ACCESS @ _DESK-AGENT-RUNTIME @
         ARUNTIME-ACCESS-PRESET!
     ABORT" desk: unavailable or invalid agent access preset" ;

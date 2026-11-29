@@ -38,7 +38,10 @@ The provider builds bounded Responses requests with configurable host, path,
 model, instructions, and output limits. It defaults to `store: false`, streams
 SSE events, projects native capability schemas into function tools, runs tool
 calls through Desk's Tool Gateway and approval policy, returns tool output, and
-continues without relying on server-side conversation storage.
+continues without relying on server-side conversation storage. The tools are
+those of the turn's gateway, in every request of the run; a turn without a
+gateway sends none, and a call its model makes anyway fails the run as one
+to an unavailable tool.
 
 Each session builds its requests from a configuration. An ordinary turn's
 session uses the provider's configuration, which follows the selected model.

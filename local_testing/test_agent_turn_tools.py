@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Each remote provider offers its model exactly the turn's tools.
+
+The runtime puts a turn's tool gateway on the turn (ATURN.TOOL-GATEWAY):
+its own for a chat turn, and none for a run in a conversation of its own,
+such as a scheduled run, which agent/dispatch.f starts with
+ARUNTIME-RUN-START.  These tests run Anthropic's Messages provider and
+OpenAI's Responses provider over the scripted transport double of
+test_anthropic_provider.py, each on a runtime of its own with that test's
+catalog of one capability, and read the requests they send.
+
+A chat turn with the gateway sends the catalog with its first request and
+with the continuation after the tool's result.  A turn without one sends
+no tools and no tool choice, and a call its model makes anyway names no
+tool on offer: Anthropic's provider answers it with an error result of its
+own, and OpenAI's fails the run.  A run started with ARUNTIME-RUN-START
+sends no tools while the chat's gateway is set; its authority is compiled
+as Desk's broker compiles it (test_agent_dispatch.py).  A turn whose
+catalog gives two capabilities one wire name does not start.  Every
+fixture is synthetic, and no key is real.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from native_forth import NativeForth
+from test_agent_dispatch import AUTHORITY
+from test_anthropic_provider import (
+    DOUBLE, TURNS, conversation, http, message_start, queue, requests, run,
+    send, status, stop, text, tool_use, wire_name,
+)
+
+
+PRELUDE = DOUBLE + r"""
+\ Both providers on the double, with one key, each on a runtime of its
+\ own that holds the catalog's gateway.  RT is the runtime the turn words
+\ drive.
+CREATE CRED CREDENTIAL-SIZE ALLOT
+CREATE AUTH APIKEY-AUTH-SIZE ALLOT
+CREATE A-CFG ANTHROPIC-CONFIG-SIZE ALLOT
+CREATE O-CFG OPENAI-CONFIG-SIZE ALLOT
+VARIABLE PRV  VARIABLE RT  VARIABLE A-RT  VARIABLE O-RT
+: STACKS  ( -- )
+    CRED CRED-INIT S" sk-test-0000" CRED CRED-SET DROP
+    CRED AUTH APIKEY-AUTH-INIT DROP
+    A-CFG ANTC-INIT A-CFG AUTH APIKEY-AUTH.PORT PORT ANTHROPIC-PROVIDER-NEW DROP
+    ARUNTIME-NEW DROP A-RT !
+    O-CFG OAIC-INIT O-CFG AUTH APIKEY-AUTH.PORT PORT OPENAI-PROVIDER-NEW DROP
+    ARUNTIME-NEW DROP O-RT !
+    GATEWAY @ A-RT @ ARUNTIME-TOOL-GATEWAY!
+    GATEWAY @ O-RT @ ARUNTIME-TOOL-GATEWAY! ;
+STACKS
+: ANTHROPIC  ( -- ) A-RT @ RT ! ;
+: OPENAI  ( -- ) O-RT @ RT ! ;
+\ The chat turn's tools: the catalog's gateway, or none.
+: TOOLS-ON  ( -- ) GATEWAY @ RT @ ARUNTIME-TOOL-GATEWAY! ;
+: TOOLS-OFF  ( -- ) 0 RT @ ARUNTIME-TOOL-GATEWAY! ;
+""" + TURNS + AUTHORITY + r"""
+300000 A-TIME !  4096 A-DISC !
+VARIABLE CV2
+: NEWS$  ( -- a u ) S" Summarize the news." ;
+\ Starts a run of NEWS$ in a conversation of its own, under authority as
+\ Desk's broker compiles it, and lets it finish; then takes its end and
+\ frees its conversation.
+: ALONE  ( -- )
+    AUTHORITY ACONV-NEW DROP CV2 !
+    NEWS$ 0 0 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START ." start " N. CR 0 AM !
+    SETTLE
+    ." ended " RT @ ARUNTIME-RUN-ENDED? N. CR
+    RT @ ARUNTIME-RUN-TAKE ." took " N. ." :" N. CR ACONV-FREE ;
+
+\ A second component with two capabilities whose ids differ only past
+\ the 55 bytes a wire name keeps, and whose FNV-1a hashes are the same
+\ (TWIN_IDS), so the two share one wire name.
+: TWIN-A$  ( -- a u ) S" org.akashic.test.twin.ttttttttttttttttttttttttttttttttt.963065" ;
+: TWIN-B$  ( -- a u ) S" org.akashic.test.twin.ttttttttttttttttttttttttttttttttt.1041300" ;
+CREATE TWIN COMP-DESC ALLOT
+CREATE TWIN-CAPS CAP-DESC 2 * ALLOT
+VARIABLE TWIN-INST
+: TWIN-CAP  ( index -- cap ) CAP-DESC * TWIN-CAPS + ;
+: TWINS  ( -- )
+    CAPABILITY 0 TWIN-CAP CAP-DESC CMOVE  CAPABILITY 1 TWIN-CAP CAP-DESC CMOVE
+    TWIN-A$ 0 TWIN-CAP CAP.ID-U ! 0 TWIN-CAP CAP.ID-A !
+    TWIN-B$ 1 TWIN-CAP CAP.ID-U ! 1 TWIN-CAP CAP.ID-A !
+    COMPONENT TWIN COMP-DESC CMOVE
+    S" org.akashic.test.twin" TWIN COMP.ID-U ! TWIN COMP.ID-A !
+    0 TWIN-CAP TWIN COMP.CAPS-A ! 2 TWIN COMP.CAPS-N !
+    TWIN REGISTRY @ CREG-TYPE+ ." type " N. CR
+    TWIN CINST-NEW DROP TWIN-INST ! TWIN-INST @ REGISTRY @ CREG-INST+ ." inst " N. CR
+    ." valid " GATEWAY @ ATOOLG-WIRE-NAMES-VALID? N. CR ;
+"""
+
+SUITE = NativeForth(
+    ("tui/applets/agent/providers/anthropic/messages.f",
+     "tui/applets/agent/providers/openai/responses.f",
+     "tui/applets/agent/runtime.f",
+     "security/credential.f",
+     "tui/applets/agent/auth/api-key.f"),
+    prelude=tuple(PRELUDE.strip().splitlines()),
+)
+
+PROVIDERS = ("anthropic", "openai")
+TWIN_IDS = (b"org.akashic.test.twin." + b"t" * 33 + b".963065",
+            b"org.akashic.test.twin." + b"t" * 33 + b".1041300")
+
+
+def fnv1a32(data: bytes) -> int:
+    value = 2166136261
+    for byte in data:
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return value
+
+
+@pytest.fixture()
+def forth():
+    return SUITE.shared()
+
+
+def use(forth, provider: str) -> None:
+    run(forth, [provider.upper()])
+
+
+# OpenAI's Responses stream: a reply's text, and a function call.
+
+def oai_event(payload: dict) -> str:
+    return f"event: {payload['type']}\ndata: {json.dumps(payload)}\n\n"
+
+
+def oai_response(*items: str) -> bytes:
+    body = oai_event({"type": "response.created", "response": {"id": "resp_1"}})
+    body += "".join(items)
+    body += oai_event({"type": "response.completed", "response": {"id": "resp_1"}})
+    data = body.encode()
+    head = (f"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+            f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n")
+    return head.encode() + data
+
+
+def oai_text(piece: str) -> str:
+    return oai_event({"type": "response.output_text.delta", "response_id": "resp_1",
+                      "output_index": 0, "delta": piece})
+
+
+def oai_call(name: str) -> str:
+    return oai_event({"type": "response.output_item.done", "response_id": "resp_1",
+                      "output_index": 0, "item": {
+                          "type": "function_call", "id": "fc_1", "call_id": "call_1",
+                          "name": name, "arguments": '{"value":"buy milk"}'}})
+
+
+def reply(provider: str, words: str = "Done.") -> bytes:
+    if provider == "anthropic":
+        return http(message_start() + text(0, words) + stop("end_turn"))
+    return oai_response(oai_text(words))
+
+
+def call(provider: str, name: str) -> bytes:
+    if provider == "anthropic":
+        return http(message_start() + tool_use(0, "toolu_01", name, '{"value":"buy milk"}')
+                    + stop("tool_use"))
+    return oai_response(oai_call(name))
+
+
+def bodies(forth) -> list[dict]:
+    return [json.loads(body) for _, body in requests(forth)]
+
+
+def offered(provider: str, body: dict) -> list[str]:
+    """The names of the tools BODY offers; asserts that a body offering
+    none carries no tool choice and no other tool setting."""
+
+    if "tools" not in body:
+        assert "tool_choice" not in body and "parallel_tool_calls" not in body, body
+        return []
+    if provider == "anthropic":
+        assert body["tool_choice"] == {"type": "auto"}
+    else:
+        assert "tool_choice" not in body
+        assert body["parallel_tool_calls"] is False
+    return [tool["name"] for tool in body["tools"]]
+
+
+def hits(forth) -> int:
+    return int(run(forth, ["HITS @ N. CR"]).split()[-1])
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_chat_turn_offers_the_gateways_tools_in_every_request(forth, provider):
+    use(forth, provider)
+    name = wire_name(forth)
+    queue(forth, call(provider, name), reply(provider))
+    assert send(forth, "CAPTURE$") == 0
+    assert status(forth) == 0
+    first, second = bodies(forth)
+    assert offered(provider, first) == [name]
+    # The continuation after the tool's result offers them again.
+    assert offered(provider, second) == [name]
+    assert hits(forth) == 1
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_turn_without_a_gateway_offers_no_tools(forth, provider):
+    use(forth, provider)
+    run(forth, ["TOOLS-OFF"])
+    queue(forth, reply(provider, "Hello."))
+    assert send(forth, "HELLO$") == 0
+    assert status(forth) == 0
+    (body,) = bodies(forth)
+    assert offered(provider, body) == []
+    # The next turn with the gateway offers them again.
+    run(forth, ["TOOLS-ON"])
+    queue(forth, reply(provider, "Hello again."))
+    assert send(forth, "HELLO$") == 0
+    assert offered(provider, bodies(forth)[1]) == [wire_name(forth)]
+
+
+def test_a_call_without_a_gateway_names_no_tool_for_anthropic(forth):
+    use(forth, "anthropic")
+    run(forth, ["TOOLS-OFF"])
+    queue(forth, call("anthropic", wire_name(forth)), reply("anthropic"))
+    assert send(forth, "CAPTURE$") == 0
+    assert status(forth) == 0
+    first, second = bodies(forth)
+    assert offered("anthropic", first) == [] and offered("anthropic", second) == []
+    assert second["messages"][2]["content"] == [{
+        "type": "tool_result", "tool_use_id": "toolu_01",
+        "content": "No tool of that name is available.", "is_error": True}]
+    assert hits(forth) == 0
+
+
+def test_a_call_without_a_gateway_fails_the_run_for_openai(forth):
+    use(forth, "openai")
+    run(forth, ["TOOLS-OFF"])
+    queue(forth, call("openai", wire_name(forth)))
+    assert send(forth, "CAPTURE$") == 0
+    assert status(forth) == 4
+    assert "Model requested an unavailable tool" in [row[2] for row in conversation(forth)]
+    (body,) = bodies(forth)
+    assert offered("openai", body) == []
+    assert hits(forth) == 0
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_run_in_its_own_conversation_offers_no_tools(forth, provider):
+    use(forth, provider)
+    queue(forth, reply(provider, "The news."))
+    lines = run(forth, ["ALONE"]).split("\n")
+    assert "start 0" in lines and "ended -1" in lines and "took 0:0" in lines, lines
+    (body,) = bodies(forth)
+    assert offered(provider, body) == []
+    # The chat's gateway stayed, and its next turn offers it.
+    queue(forth, reply(provider, "Hello."))
+    assert send(forth, "HELLO$") == 0
+    assert offered(provider, bodies(forth)[1]) == [wire_name(forth)]
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_catalog_with_a_shared_wire_name_does_not_start(forth, provider):
+    first, second = TWIN_IDS
+    assert first[:55] == second[:55] and fnv1a32(first) == fnv1a32(second)
+    assert run(forth, ["TWIN-A$ TYPE CR", "TWIN-B$ TYPE CR"]).split() == [
+        first.decode(), second.decode()]
+    use(forth, provider)
+    assert run(forth, ["TWINS"]).split("\n")[:3] == ["type 0", "inst 0", "valid 0"]
+    assert send(forth, "CAPTURE$") == 7        # ANTR-S-TOOL, OAIR-S-TOOL
+    assert run(forth, ["TX-OPENS @ N. CR"]).split()[-1] == "0"
+    # Without the gateway the turn runs.
+    run(forth, ["TOOLS-OFF", "ARUN-S-IDLE RT @ ARUNTIME.STATUS !"])
+    queue(forth, reply(provider, "Hello."))
+    assert send(forth, "HELLO$") == 0
+    assert offered(provider, bodies(forth)[0]) == []

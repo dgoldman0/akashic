@@ -121,9 +121,11 @@ through the same word.
 | Desk cancelled it | cancelled: by you, Desk shut down, or permission revoked |
 | The provider failed, or ended the run itself | failed: provider error |
 
-A scheduled run is offered no tools and reads no chat history. If its
-model asks for a tool or an approval anyway, the request is shown in its
-transcript and never made: the run stops for review.
+A scheduled run is offered no tools and reads no chat history: its turn
+carries no tool gateway, so a remote provider sends its model no tool
+catalog (provider.md, Tools). If a provider reports a tool call or an
+approval request anyway, the request is shown in its transcript and never
+made: the run stops for review.
 
 A reply keeps no more than the run's output limit, cut where a character
 ends. A reply past the limit runs out of room, however the run ended.

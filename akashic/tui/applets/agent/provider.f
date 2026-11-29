@@ -42,13 +42,12 @@ CONSTANT APROV-PF-CLASS-MASK
 80 CONSTANT _AP-TOOL-RESULT-XT   \ ( run-id name-a name-u value status queue context -- ior )
 88 CONSTANT _AP-STATE
 96 CONSTANT _AP-FLAGS
-104 CONSTANT _AP-BIND-TOOLS-XT   \ ( gateway context -- ior )
-112 CONSTANT _AP-AUTH            \ borrowed provider-auth port
-120 CONSTANT _AP-RUN-SETTINGS     \ borrowed run-settings port
-128 CONSTANT _AP-FREE-XT         \ ( provider -- )
-136 CONSTANT _AP-INPUT-XT        \ ( prompt-a prompt-u reference-a reference-u context -- used capacity )
-144 CONSTANT _AP-CHOICE          \ borrowed provider-choice record, or 0
-152 CONSTANT AGENT-PROVIDER-SIZE
+104 CONSTANT _AP-AUTH            \ borrowed provider-auth port
+112 CONSTANT _AP-RUN-SETTINGS     \ borrowed run-settings port
+120 CONSTANT _AP-FREE-XT         \ ( provider -- )
+128 CONSTANT _AP-INPUT-XT        \ ( prompt-a prompt-u reference-a reference-u context -- used capacity )
+136 CONSTANT _AP-CHOICE          \ borrowed provider-choice record, or 0
+144 CONSTANT AGENT-PROVIDER-SIZE
 
 : APROV.ID-A           ( provider -- a ) _AP-ID-A + ;
 : APROV.ID-U           ( provider -- a ) _AP-ID-U + ;
@@ -63,7 +62,6 @@ CONSTANT APROV-PF-CLASS-MASK
 : APROV.TOOL-RESULT-XT ( provider -- a ) _AP-TOOL-RESULT-XT + ;
 : APROV.STATE          ( provider -- a ) _AP-STATE + ;
 : APROV.FLAGS          ( provider -- a ) _AP-FLAGS + ;
-: APROV.BIND-TOOLS-XT  ( provider -- a ) _AP-BIND-TOOLS-XT + ;
 : APROV.AUTH           ( provider -- a ) _AP-AUTH + ;
 : APROV.RUN-SETTINGS   ( provider -- a ) _AP-RUN-SETTINGS + ;
 : APROV.FREE-XT        ( provider -- a ) _AP-FREE-XT + ;
@@ -100,10 +98,6 @@ CONSTANT APROV-PF-CLASS-MASK
     DUP APROV.TOOL-RESULT-XT @ ?DUP 0= IF
         DROP 2DROP 2DROP 2DROP -1 EXIT
     THEN
-    >R APROV.CONTEXT @ R> EXECUTE ;
-
-: APROV-BIND-TOOLS  ( gateway provider -- ior )
-    DUP APROV.BIND-TOOLS-XT @ ?DUP 0= IF 2DROP 0 EXIT THEN
     >R APROV.CONTEXT @ R> EXECUTE ;
 
 : APROV-AUTH  ( provider -- auth | 0 ) APROV.AUTH @ ;
