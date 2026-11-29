@@ -10,7 +10,10 @@
 \  and before any remote ARP or TCP work begins.  The default policy admits
 \  only conservative public IPv4 destinations.  A different policy must be
 \  installed explicitly while closed, for example by a reviewed local-network
-\  composition.
+\  composition.  A connection the established port closes or cancels, with
+\  no socket left, leaves the adapter closed again: its next open or
+\  configuration takes the record back to RESET and keeps the adapter's
+\  host, port, policy and hooks.
 \  This module owns no HTTP, credential, application, user-interface, emulator,
 \  or host-bridge behavior.
 \ =====================================================================
@@ -1563,8 +1566,54 @@ VARIABLE _KDPP-BUSY
     _KDOSTLS-PREP-POLL-BODY
     0 _KDPP-BUSY ! ;
 
+: _KDOSTLS-NIO-CANCEL  ( adapter -- )
+    COREID 0<> IF DROP KDOSTLS-E-PLATFORM NEGATE THROW THEN
+    KDOSTLS-PREP-CANCEL KDOSTLS-PREP-S-CANCELLED <> IF
+        KDOSTLS-E-CLEANUP NEGATE THROW
+    THEN ;
+
+VARIABLE _KDRI-A
+
+: _KDOSTLS-REINIT-SAFE?  ( adapter -- flag )
+    _KDRI-A !
+    _KDRI-A @ KDOSTLSP.CLEANUP-ERROR @ 0=
+    _KDRI-A @ KDOSTLSP.SOCKET-SD @ 0= AND
+    _KDRI-A @ KDOSTLS.CONTEXT @ 0= AND
+    _KDRI-A @ KDOSTLS.CTX-GENERATION @ 0= AND
+    _KDRI-A @ KDOSTLS.TCB-GENERATION @ 0= AND
+    _KDRI-A @ KDOSTLS.STAGING-SOCKET @ 0= AND
+    _KDRI-A @ KDOSTLS.STAGING-ORIGINAL-STATE @ 0= AND
+    _KDRI-A @ KDOSTLS.STAGING-PUBLISHED @ 0= AND
+    _KDRI-A @ KDOSNET-OWNER? 0= AND
+    _KDRI-A @ KDOSTLSP.STATE @ DUP KDOSTLSP-STATE-RESET =
+    OVER KDOSTLSP-STATE-CLOSED = OR
+    SWAP KDOSTLSP-STATE-CANCELLED = OR AND ;
+
+\ A connection the established port retired, closed or cancelled with no
+\ socket or lower authority left, leaves the adapter closed, as a record
+\ that never opened is.
+: _KDOSTLS-RETIRED?  ( adapter -- flag )
+    DUP KDOSTLSP.STATE @ DUP KDOSTLSP-STATE-CLOSED =
+    SWAP KDOSTLSP-STATE-CANCELLED = OR
+    SWAP _KDOSTLS-REINIT-SAFE? AND ;
+
+\ Whether the adapter holds no connection, so that it may be configured
+\ and opened: never opened, or its last connection retired.
+: KDOSTLS-CLOSED?  ( adapter -- flag )
+    DUP KDOSTLS.STATE @ KDOSTLS-STATE-CLOSED =
+    SWAP _KDOSTLS-RETIRED? OR ;
+
+\ Takes a retired record back to RESET for the next connection, keeping
+\ the adapter's host, port, address policy and hooks.  Of the opening
+\ callbacks, the established binding replaced only cancellation, which
+\ the next opening needs as its own again.
+: _KDOSTLS-RECYCLE  ( adapter -- )
+    DUP _KDOSTLS-RETIRED? 0= IF DROP EXIT THEN
+    KDOSTLSP-STATE-RESET OVER KDOSTLSP.STATE !
+    ['] _KDOSTLS-NIO-CANCEL SWAP KDOSTLS.PORT NIO.CANCEL-XT ! ;
+
 : _KDOSTLS-NIO-OPEN-START  ( adapter -- nio-status )
-    KDOSTLS-PREP-START
+    DUP _KDOSTLS-RECYCLE KDOSTLS-PREP-START
     DUP KDOSTLS-PREP-S-PENDING = IF DROP NIO-S-PENDING EXIT THEN
     DUP KDOSTLS-PREP-S-READY = IF DROP NIO-S-OK EXIT THEN
     DUP KDOSTLS-PREP-S-CANCELLED = IF DROP NIO-S-CANCELLED EXIT THEN
@@ -1576,12 +1625,6 @@ VARIABLE _KDPP-BUSY
     DUP KDOSTLS-PREP-S-READY = IF DROP NIO-S-OK EXIT THEN
     DUP KDOSTLS-PREP-S-CANCELLED = IF DROP NIO-S-CANCELLED EXIT THEN
     DROP NIO-S-FAILED ;
-
-: _KDOSTLS-NIO-CANCEL  ( adapter -- )
-    COREID 0<> IF DROP KDOSTLS-E-PLATFORM NEGATE THROW THEN
-    KDOSTLS-PREP-CANCEL KDOSTLS-PREP-S-CANCELLED <> IF
-        KDOSTLS-E-CLEANUP NEGATE THROW
-    THEN ;
 
 VARIABLE _KDTO-A
 
@@ -1602,23 +1645,6 @@ VARIABLE _KDTO-A
 
 : _KDOSTLS-INITIALIZED?  ( adapter -- flag )
     _KDOSTLS.MAGIC @ _KDOSTLS-MAGIC-VALUE = ;
-
-VARIABLE _KDRI-A
-
-: _KDOSTLS-REINIT-SAFE?  ( adapter -- flag )
-    _KDRI-A !
-    _KDRI-A @ KDOSTLSP.CLEANUP-ERROR @ 0=
-    _KDRI-A @ KDOSTLSP.SOCKET-SD @ 0= AND
-    _KDRI-A @ KDOSTLS.CONTEXT @ 0= AND
-    _KDRI-A @ KDOSTLS.CTX-GENERATION @ 0= AND
-    _KDRI-A @ KDOSTLS.TCB-GENERATION @ 0= AND
-    _KDRI-A @ KDOSTLS.STAGING-SOCKET @ 0= AND
-    _KDRI-A @ KDOSTLS.STAGING-ORIGINAL-STATE @ 0= AND
-    _KDRI-A @ KDOSTLS.STAGING-PUBLISHED @ 0= AND
-    _KDRI-A @ KDOSNET-OWNER? 0= AND
-    _KDRI-A @ KDOSTLSP.STATE @ DUP KDOSTLSP-STATE-RESET =
-    OVER KDOSTLSP-STATE-CLOSED = OR
-    SWAP KDOSTLSP-STATE-CANCELLED = OR AND ;
 
 : _KDOSTLS-BIND-OPENING  ( adapter -- )
     DUP OVER KDOSTLS.PORT NIO.CONTEXT !
@@ -1663,6 +1689,7 @@ VARIABLE _KDTAP-A
     _KDTAP-A ! _KDTAP-XT ! _KDTAP-CONTEXT !
     _KDTAP-A @ 0= _KDTAP-XT @ 0= OR IF KDOSTLS-E-INVALID EXIT THEN
     _KDTAP-A @ _KDOSTLS-INITIALIZED? 0= IF KDOSTLS-E-INVALID EXIT THEN
+    _KDTAP-A @ _KDOSTLS-RECYCLE
     _KDTAP-A @ KDOSTLSP.STATE @ KDOSTLSP-STATE-RESET <> IF
         KDOSTLS-E-BUSY EXIT
     THEN
@@ -1678,6 +1705,7 @@ VARIABLE _KDTAP-A
         KDOSTLS-E-INVALID EXIT
     THEN
     _KDTCFG-T @ _KDOSTLS-INITIALIZED? 0= IF KDOSTLS-E-INVALID EXIT THEN
+    _KDTCFG-T @ _KDOSTLS-RECYCLE
     _KDTCFG-T @ KDOSTLSP.STATE @ KDOSTLSP-STATE-RESET <> IF
         KDOSTLS-E-BUSY EXIT
     THEN

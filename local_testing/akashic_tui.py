@@ -4081,6 +4081,40 @@ VARIABLE _ko-b-sd
     _ko-b-sd @ SOCK.STATE @ SOCKST-FREE = _ko-assert
     KDOSNET-OWNER@ 0= _ko-assert ;
 
+\ Opens the adapter's port, polling a bounded number of times.
+VARIABLE _ko-open-a
+: _ko-open  ( adapter -- nio-status )
+    DUP _ko-open-a ! KDOSTLS.PORT NIO-OPEN-START
+    8 0 DO
+        DUP NIO-S-PENDING <> IF LEAVE THEN
+        DROP _ko-open-a @ KDOSTLS.PORT NIO-OPEN-POLL
+    LOOP ;
+
+\ A connection the established port retired leaves the adapter closed:
+\ the next open takes the record back to RESET and opens over the same
+\ configuration, with the opening's own cancellation in place again.
+: _ko-test-reopen  ( -- )
+    _ko-fixture _ko-a _ko-bind
+    _ko-a _ko-open NIO-S-OK = _ko-assert
+    _ko-a KDOSTLS.PORT NIO-CANCEL NIO-S-CANCELLED = _ko-assert
+    _ko-a KDOSTLSP.STATE @ KDOSTLSP-STATE-CANCELLED = _ko-assert
+    _ko-a KDOSTLSP.SOCKET-SD @ 0= _ko-assert
+    _ko-a KDOSTLS-CLOSED? _ko-assert
+    _ko-a _ko-open NIO-S-OK = _ko-assert
+    _ko-a KDOSTLS.STATE @ KDOSTLS-STATE-OPEN = _ko-assert
+    _ko-a KDOSTLS-CLOSED? 0= _ko-assert
+    _ko-a KDOSTLS.HOST-U @ 14 = _ko-assert
+    _ko-a KDOSTLS.REMOTE-PORT @ 443 = _ko-assert
+    _ko-a KDOSTLS.PORT NIO-CANCEL NIO-S-CANCELLED = _ko-assert
+    \ A retired record takes a new configuration too.
+    S" api.anthropic.com" 443 _ko-a KDOSTLS-CONFIGURE KDOSTLS-E-OK = _ko-assert
+    _ko-a KDOSTLSP.STATE @ KDOSTLSP-STATE-RESET = _ko-assert
+    \ A cancel while the next connection opens is the opening's own.
+    _ko-a KDOSTLS.PORT NIO-OPEN-START NIO-S-PENDING = _ko-assert
+    _ko-a KDOSTLS.PORT NIO-CANCEL NIO-S-CANCELLED = _ko-assert
+    _ko-a KDOSTLS-CLOSED? _ko-assert
+    KDOSNET-OWNER@ 0= _ko-assert ;
+
 : _ko-test-publication-throws  ( -- )
     \ The mocked public handshake entry deliberately leaks one nested owner
     \ depth before THROW.  The adapter must unwind both nested and outer depth.
@@ -4135,6 +4169,7 @@ VARIABLE _ko-b-sd
     _ko-test-config
     _ko-test-start-terminals
     _ko-test-open-shared
+    _ko-test-reopen
     _ko-test-publication-throws
     _ko-test-default-prefix
     _ko-stack
@@ -22297,13 +22332,23 @@ VARIABLE _alc-key-u
 : _alc-last.  ( -- )
     _alc-last ?DUP IF AMSG-TEXT 72 MIN TYPE THEN ;
 
+\ The transport as a failed turn left it: its last error, the native TLS
+\ error, its phase and state, and its port's open and close states.
+: _alc-transport.  ( -- )
+    _alc-source @ ?DUP 0= IF EXIT THEN ANTHROPIC-SOURCE-TRANSPORT
+    ." ANTHROPIC LIVE TRANSPORT error " DUP KDOSTLS.LAST-ERROR @ .
+    ." native " DUP KDOSTLS.NATIVE-ERROR @ . ." phase " DUP KDOSTLS.PHASE @ .
+    ." state " DUP KDOSTLS.STATE @ . KDOSTLS.PORT
+    ." open " DUP NIO.OPEN-STATE @ . ." close " NIO.CLOSE-STATE @ . CR ;
+
 : _alc-turn  ( addr len -- )
     _alc-rt @ ARUNTIME-SEND ?DUP IF
         _alc-clear-key ." ANTHROPIC LIVE FAIL send " . CR TX-FLUSH ABORT
     THEN
     BEGIN _alc-pump _alc-rt @ ARUNTIME-BUSY? 0= UNTIL
     _alc-rt @ ARUNTIME.STATUS @ ARUN-S-IDLE <> IF
-        _alc-clear-key ." ANTHROPIC LIVE FAIL turn " _alc-last. CR TX-FLUSH ABORT
+        _alc-clear-key _alc-transport.
+        ." ANTHROPIC LIVE FAIL turn " _alc-last. CR TX-FLUSH ABORT
     THEN
     _alc-last DUP 0<> _alc-assert
     ?DUP IF AMSG.ROLE @ AROLE-ASSISTANT = _alc-assert THEN

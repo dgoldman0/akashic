@@ -8,7 +8,8 @@ reaches this host (local access on), against a server that Python's ssl
 module runs on loopback with a certificate for "localhost" from a test root
 of the test's own.  The machine trusts that root for "localhost" alone.
 The guest opens the transport's port a poll at a time, sends one request,
-reads the reply and closes.  The transport offers http/1.1 by ALPN: a TLS
+reads the reply and closes; one check closes a poll at a time and opens
+the port again for a second request, as the Agent's providers do.  The transport offers http/1.1 by ALPN: a TLS
 1.3 server must select it, while a TLS 1.2 server may leave ALPN out, and
 HTTPS then runs HTTP/1.1.  A TLS 1.3 server limited to secp256r1 answers
 the transport's x25519 share with a HelloRetryRequest, and the transport
@@ -96,10 +97,12 @@ def _identity():
 
 
 class _Server:
-    """One TLS connection on this host's loopback, served by OpenSSL."""
+    """TLS connections on this host's loopback, served by OpenSSL one after
+    another, CONNECTIONS of them."""
 
     def __init__(self, tmp: Path, *, minimum, maximum, ciphers=None,
-                 alpn: bool = True, group: str = "X25519"):
+                 alpn: bool = True, group: str = "X25519",
+                 connections: int = 1):
         self.root, leaf, leaf_key = _identity()
         chain = tmp / "chain.pem"
         chain.write_bytes(
@@ -124,6 +127,7 @@ class _Server:
         # stalled handshake's side.
         self.trace: list[str] = []
         self.context._msg_callback = self._trace
+        self.connections = connections
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(1)
@@ -132,7 +136,8 @@ class _Server:
         self.version = None
         self.cipher = None
         self.alpn = None
-        self.request = b""
+        # Each connection's request, in the order they came.
+        self.requests: list[bytes] = []
         self.error = None
         self.thread = threading.Thread(target=self._serve, daemon=True)
         self.thread.start()
@@ -143,26 +148,36 @@ class _Server:
             f"{direction} {getattr(content_type, 'name', content_type)} "
             f"{getattr(msg_type, 'name', msg_type)}")
 
+    @property
+    def request(self) -> bytes:
+        """The first connection's request, empty before one arrives."""
+        return self.requests[0] if self.requests else b""
+
     def _serve(self) -> None:
         try:
-            connection, _ = self.listener.accept()
-            connection.settimeout(120)
-            with self.context.wrap_socket(connection, server_side=True) as tls:
-                self.version = tls.version()
-                self.cipher = tls.cipher()[0]
-                self.alpn = tls.selected_alpn_protocol()
-                while len(self.request) < len(REQUEST):
-                    data = tls.recv(256)
-                    if not data:
-                        break
-                    self.request += data
-                tls.sendall(REPLY)
-                try:
-                    tls.unwrap()
-                except (OSError, ssl.SSLError):
-                    pass
+            for _ in range(self.connections):
+                self._serve_one()
         except (OSError, ssl.SSLError) as error:
             self.error = repr(error)
+
+    def _serve_one(self) -> None:
+        connection, _ = self.listener.accept()
+        connection.settimeout(120)
+        with self.context.wrap_socket(connection, server_side=True) as tls:
+            self.version = tls.version()
+            self.cipher = tls.cipher()[0]
+            self.alpn = tls.selected_alpn_protocol()
+            self.requests.append(b"")
+            while len(self.requests[-1]) < len(REQUEST):
+                data = tls.recv(256)
+                if not data:
+                    break
+                self.requests[-1] += data
+            tls.sendall(REPLY)
+            try:
+                tls.unwrap()
+            except (OSError, ssl.SSLError):
+                pass
 
     def close(self) -> None:
         self.thread.join(timeout=30)
@@ -179,7 +194,7 @@ def _bytes(name: str, data: bytes) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _autoexec(root_der: bytes, port: int) -> str:
+def _autoexec(root_der: bytes, port: int, rounds: int) -> str:
     return (
         "\\ autoexec.f - the KDOS TLS transport against this host's OpenSSL\n"
         "ENTER-USERLAND\n"
@@ -200,6 +215,7 @@ def _autoexec(root_der: bytes, port: int) -> str:
         + f"{len(REQUEST)} CONSTANT _tt-request-u\n"
         + _bytes("_tt-expected", REPLY)
         + f"{len(REPLY)} CONSTANT _tt-expected-u\n"
+        + f"{rounds} CONSTANT _tt-rounds\n"
         + r"""CREATE _tt-reply 256 ALLOT
 VARIABLE _tt-reply-u
 CREATE _tt-gw 4 ALLOT
@@ -295,20 +311,36 @@ VARIABLE _tt-sent
     LOOP
     _tt-sent @ _tt-request-u <> IF _tt-sent @ S" short send" _tt-fail THEN ;
 
+\ One request and its reply over a port the exchange opens.
+: _tt-exchange  ( round -- )
+    _tt-open
+    ." TLS TRANSPORT OPEN " . CR TX-FLUSH
+    _tt-send
+    _tt-read
+    _tt-reply _tt-reply-u @ _tt-expected _tt-expected-u COMPARE IF
+        ." reply bytes=" _tt-reply-u @ . ."  eof=" _tt-eof @ . CR
+        _tt-reply-u @ S" reply" _tt-fail
+    THEN ;
+
+\ A close a poll at a time, as the Agent's providers close the port after
+\ each reply before they open it again for the turn's next request.
+: _tt-close-polled  ( -- )
+    _tt-adapter KDOSTLS.PORT NIO-CLOSE-START
+    BEGIN DUP NIO-S-PENDING = WHILE
+        DROP TCP-POLL NET-IDLE _tt-adapter KDOSTLS.PORT NIO-CLOSE-POLL
+    REPEAT
+    DUP NIO-S-OK <> IF S" close" _tt-fail THEN DROP ;
+
+\ Every round but the last closes a poll at a time and opens the port
+\ again; the last closes as a blocking caller does.
 : _tt-run  ( -- )
     _tt-adapter KDOSTLS-INIT
     S" localhost" """ + str(port) + r""" _tt-adapter KDOSTLS-CONFIGURE
     DUP KDOSTLS-E-OK <> IF S" configure" _tt-fail THEN DROP
     0 ['] _tt-gateway? _tt-adapter KDOSTLS-ADDRESS-POLICY!
     DUP KDOSTLS-E-OK <> IF S" policy" _tt-fail THEN DROP
-    _tt-open
-    ." TLS TRANSPORT OPEN" CR TX-FLUSH
-    _tt-send
-    _tt-read
-    _tt-reply _tt-reply-u @ _tt-expected _tt-expected-u COMPARE IF
-        ." reply bytes=" _tt-reply-u @ . ."  eof=" _tt-eof @ . CR
-        _tt-reply-u @ S" reply" _tt-fail
-    THEN
+    _tt-rounds 1 ?DO I _tt-exchange _tt-close-polled LOOP
+    _tt-rounds _tt-exchange
     _tt-adapter KDOSTLS.PORT NIO-CLOSE
     ." TLS TRANSPORT PASS" CR TX-FLUSH ;
 
@@ -316,8 +348,9 @@ _tt-run
 """)
 
 
-def _open(tmp_path, monkeypatch, server):
-    """Run the guest against SERVER and answer whether it passed."""
+def _open(tmp_path, monkeypatch, server, rounds: int = 1):
+    """Run the guest against SERVER, ROUNDS requests each over a port it
+    opens, and answer whether it passed."""
 
     pytest.importorskip("_mp64_slirp")
     try:
@@ -326,7 +359,7 @@ def _open(tmp_path, monkeypatch, server):
         monkeypatch.setitem(harness.PROFILES, PROFILE, harness.Profile(
             roots=("net/transports/kdos-tls.f", "net/tls-trust-registry.f"),
             resources=(),
-            autoexec=_autoexec(root_der, server.port),
+            autoexec=_autoexec(root_der, server.port, rounds),
             ready_markers=("TLS TRANSPORT PASS",),
             stable_markers=("TLS TRANSPORT PASS",),
             failure_markers=("TLS TRANSPORT FAIL",),
@@ -400,4 +433,16 @@ def test_transport_answers_a_hello_retry_request(tmp_path, monkeypatch):
     # The HelloRetryRequest is a ServerHello by its type.
     assert server.trace.count("write HANDSHAKE SERVER_HELLO") == 2, server.trace
     assert server.request == REQUEST
+    assert passed
+
+
+def test_transport_opens_again_after_a_close(tmp_path, monkeypatch):
+    """A port closed a poll at a time after its reply opens again, and the
+    second connection carries its own request, as a turn of the Agent's
+    providers does when it sends a tool's result back."""
+    server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_2,
+                     maximum=ssl.TLSVersion.TLSv1_3, connections=2)
+    passed = _open(tmp_path, monkeypatch, server, rounds=2)
+    assert server.error is None, (server.error, server.trace)
+    assert server.requests == [REQUEST, REQUEST]
     assert passed

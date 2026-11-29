@@ -125,6 +125,18 @@ After activation, the common port owns graceful TLS close, deadline fallback,
 abort, quarantine, and recovery. The outbound connector has no separate
 established close state machine.
 
+A connection the common port retires, closed or cancelled with no socket,
+context or `KDOSNET` ownership left, leaves the adapter closed, and the same
+port opens again. The next `NIO-OPEN-START`, `KDOSTLS-CONFIGURE` or
+`KDOSTLS-ADDRESS-POLICY!` takes the record back to `RESET`, keeping the
+configured host, port, address policy and hooks, and restores the opening's
+own cancellation callback. `KDOSTLS-CLOSED? ( adapter -- flag )` answers
+whether an adapter holds no connection: never opened, or its last one
+retired. Callers test that instead of comparing `KDOSTLS.STATE` with
+`KDOSTLS-STATE-CLOSED`, since a retired record keeps the port's `CLOSED` or
+`CANCELLED` state until its next use. A quarantined record, or one whose
+cleanup failed, is not closed and does not open again.
+
 ## Resolved-address admission
 
 Every native open copies the selected IPv4 address into descriptor-owned
