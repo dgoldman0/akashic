@@ -48,6 +48,11 @@ three things, and the test fails on any other:
     The same, for the one word in ``CLOCK``, whose data is set from a clock
     when its module loads.
 
+Bytes in the data field of a word listed for the pair are that word's state
+or clock before anything else, even when the cell holds an address, as
+``XMEM-FLOOR`` does once the load allocates past the floor, or when its
+bytes read as one together with the code before them.
+
 The lists are closed in both directions: a listed word that explains no
 byte in the pair it is listed for fails too, so an entry that is no longer
 needed cannot stay.
@@ -171,12 +176,13 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("_VMZR-START", BOTH, "the first sector of the run the MP64FS binding cleared last"),
 )
 
-# Listed words whose two values follow the two volumes' contents and may
-# happen to agree, so they need not explain a byte: the group descriptor
-# check ends on the group it checked last, whose descriptor can be the same
-# in both volumes, and the block checked last can be one whose bytes the
-# two volumes share.
-MAY_AGREE = frozenset({"_EXT4-GDC-*", "_EXT4-CRC-STATE"})
+# Listed words whose two values follow the files read and may happen to
+# agree, so they need not explain a byte: the group descriptor check ends on
+# the group it checked last, whose descriptor can be the same in both
+# volumes; the block checked last can be one whose bytes the two volumes
+# share; and FREAD's place is the whole sectors of the file it read last,
+# which two last files of nearly one size share.
+MAY_AGREE = frozenset({"_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS"})
 
 # Words whose data is set from a clock when their module loads.
 CLOCK: tuple[tuple[str, tuple[str, ...], str], ...] = (
@@ -450,7 +456,18 @@ def compare(
             limit = starts[at + 1] if owner is not None and at + 1 < len(starts) else base + size
             name = names.get(owner, "?")
             kind = None
-            if stop - start <= 8:
+            # A listed word's data is judged by its listing first, whatever
+            # its bytes would read as.
+            if owner is not None:
+                data = data_field(owner)
+                if data is not None and data <= address and base + stop <= limit:
+                    for table, table_kind in ((state, "state"), (clock, "clock")):
+                        entry = _listed(name, table)
+                        if entry is not None and layout in entry[1]:
+                            kind = table_kind
+                            used.add(entry[0])
+                            break
+            if kind is None and stop - start <= 8:
                 for low in range(max(stop - 8, 0), start + 1):
                     if low + 8 > size:
                         break
@@ -461,15 +478,6 @@ def compare(
                     ):
                         kind = "address"
                         break
-            if kind is None and owner is not None:
-                data = data_field(owner)
-                if data is not None and data <= address and base + stop <= limit:
-                    for table, table_kind in ((state, "state"), (clock, "clock")):
-                        entry = _listed(name, table)
-                        if entry is not None and layout in entry[1]:
-                            kind = table_kind
-                            used.add(entry[0])
-                            break
             changed = sum(1 for x, y in zip(da[start:stop], db[start:stop]) if x != y)
             if kind is None:
                 where = "its data" if owner is not None and data_field(owner) is not None \
@@ -610,6 +618,17 @@ def test_a_cell_is_an_address_only_where_both_values_were_allocated() -> None:
                                {**_SAME, "T": outside.to_bytes(8, "little") + bytes(8)})
         failures = compare(source, tokens, LINKED, state=(), clock=()).failures
         assert len(failures) == 1 and "differ in T" in failures[0], hex(outside)
+
+
+def test_a_listed_words_data_is_its_state_even_when_it_holds_an_address() -> None:
+    # Both values are addresses the loads allocated, yet V is listed, so
+    # its bytes are its state and the listing is used.
+    inside_a = (0x150000).to_bytes(8, "little")
+    inside_b = (0x8100040).to_bytes(8, "little")
+    source, tokens = _pair({**_SAME, "V": inside_a}, {**_SAME, "V": inside_b})
+    result = compare(source, tokens, LINKED, state=_LISTED, clock=())
+    assert result.failures == []
+    assert result.words["state"] == {"V": 3}
 
 
 def test_state_is_accepted_only_in_a_listed_words_data_and_for_its_pair() -> None:
