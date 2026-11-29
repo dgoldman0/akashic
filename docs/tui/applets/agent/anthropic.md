@@ -144,7 +144,8 @@ each with `is_error` when its call failed, and the run continues.
 
 An `error` event, such as `overloaded_error`, fails the run with the API's
 type and message. An HTTP error shows the message of the API's error
-object, or the status when the body holds none. A request whose sending
+object, kept whole however long the body, or the status when the body
+holds none. A request whose sending
 fails is sent once more on a fresh connection.
 
 With server-side fallback, a response can hold `fallback` blocks, each where

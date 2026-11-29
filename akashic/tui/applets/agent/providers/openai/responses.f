@@ -54,14 +54,15 @@ REQUIRE ../../../../../net/sse.f
 8 CONSTANT OAIR-S-BUSY
 9 CONSTANT OAIR-S-MODEL     \ the turn names a model the provider cannot run
 
-\ A turn's input, its request body and its tool history are sized to what
-\ they hold, and the request's head grows until it fits; only memory bounds
-\ them.  Capability JSON is escaped again as the Responses API's output
-\ string: 32 KiB here admits the proven 4 KiB raw result ceiling.
+\ A turn's input, its request body, its tool history and an HTTP error's
+\ body are sized to what they hold, and the request's head grows until it
+\ fits; only memory bounds them.  Capability JSON is escaped again as the
+\ Responses API's output string: 32 KiB here admits the proven 4 KiB raw
+\ result ceiling.  The turn state is a header value, which keeps the 8 KiB
+\ HTTP servers commonly take for a header line.
 1024  CONSTANT OAIR-WIRE-FIRST     \ the head buffer's first size; it doubles
 32768 CONSTANT OAIR-TOOL-OUTPUT-CAPACITY
 4096  CONSTANT OAIR-RECV-CAPACITY
-4096  CONSTANT OAIR-ERROR-BODY-CAPACITY
 8192  CONSTANT OAIR-TURN-STATE-CAPACITY
 
   0 CONSTANT _OAIR-C-PROVIDER
@@ -131,15 +132,16 @@ _OAIR-C-EVENT AGENT-EVENT-SIZE + CONSTANT OPENAI-PROVIDER-CONTEXT-SIZE
 280 CONSTANT _OAIR-S-PENDING-A    \ the text the stream brought this poll
 288 CONSTANT _OAIR-S-PENDING-CAP
 296 CONSTANT _OAIR-S-PENDING-U
-304 CONSTANT _OAIR-S-REQUEST
+304 CONSTANT _OAIR-S-ERROR-BODY-A \ an HTTP error's body
+312 CONSTANT _OAIR-S-ERROR-BODY-CAP
+320 CONSTANT _OAIR-S-REQUEST
 _OAIR-S-REQUEST HTTP-REQUEST-SIZE + CONSTANT _OAIR-S-HTTP
 _OAIR-S-HTTP HSTR-PARSER-SIZE + CONSTANT _OAIR-S-SSE
 _OAIR-S-SSE SSE-PARSER-SIZE + CONSTANT _OAIR-S-OPENAI-EVENT
 _OAIR-S-OPENAI-EVENT OPENAI-EVENT-SIZE + CONSTANT _OAIR-S-ARGS
 _OAIR-S-ARGS CV-SIZE + CONSTANT _OAIR-S-TOOL-OUTPUT
 _OAIR-S-TOOL-OUTPUT OAIR-TOOL-OUTPUT-CAPACITY + CONSTANT _OAIR-S-RECV
-_OAIR-S-RECV OAIR-RECV-CAPACITY + CONSTANT _OAIR-S-ERROR-BODY
-_OAIR-S-ERROR-BODY OAIR-ERROR-BODY-CAPACITY + CONSTANT _OAIR-S-CALL-ID
+_OAIR-S-RECV OAIR-RECV-CAPACITY + CONSTANT _OAIR-S-CALL-ID
 _OAIR-S-CALL-ID OAIEV-CALL-ID-CAPACITY + CONSTANT _OAIR-S-TURN-STATE
 _OAIR-S-TURN-STATE OAIR-TURN-STATE-CAPACITY + CONSTANT OPENAI-SESSION-SIZE
 
@@ -188,7 +190,8 @@ _OAIR-S-TURN-STATE OAIR-TURN-STATE-CAPACITY + CONSTANT OPENAI-SESSION-SIZE
 : OAIR-S.PENDING       ( session -- addr ) _OAIR-S-PENDING-A + @ ;
 : OAIR-S.TOOL-OUTPUT   ( session -- buffer ) _OAIR-S-TOOL-OUTPUT + ;
 : OAIR-S.RECV          ( session -- buffer ) _OAIR-S-RECV + ;
-: OAIR-S.ERROR-BODY    ( session -- buffer ) _OAIR-S-ERROR-BODY + ;
+: OAIR-S.ERROR-BODY    ( session -- buffer ) _OAIR-S-ERROR-BODY-A + @ ;
+: OAIR-S.ERROR-BODY-CAP ( session -- a ) _OAIR-S-ERROR-BODY-CAP + ;
 : OAIR-S.CALL-ID       ( session -- buffer ) _OAIR-S-CALL-ID + ;
 : OAIR-S.TURN-STATE    ( session -- buffer ) _OAIR-S-TURN-STATE + ;
 
@@ -239,7 +242,22 @@ VARIABLE _OAIRG-NEW
     R@ OAIR-S.BODY-CAP @ R@ _OAIR-S-BODY-A + _OAIR-BUFFER-FREE
     R@ OAIR-S.HISTORY-CAP @ R@ _OAIR-S-HISTORY-A + _OAIR-BUFFER-FREE
     R@ OAIR-S.PENDING-CAP @ R@ _OAIR-S-PENDING-A + _OAIR-BUFFER-FREE
+    R@ OAIR-S.ERROR-BODY-CAP @ R@ _OAIR-S-ERROR-BODY-A + _OAIR-BUFFER-FREE
     R@ OAIR-S.INPUT-CAP @ R> _OAIR-S-INPUT-A + _OAIR-BUFFER-FREE ;
+
+\ Keeps LEN more bytes of an HTTP error's body, the buffer grown to twice
+\ its size or to the need, 256 bytes at least.
+: _OAIR-ERROR-BODY+  ( addr len session -- status )
+    >R
+    R@ OAIR-S.ERROR-BODY-U @ OVER + DUP R@ OAIR-S.ERROR-BODY-CAP @ > IF
+        R@ OAIR-S.ERROR-BODY-CAP @ 2* MAX 256 MAX
+        R@ OAIR-S.ERROR-BODY-U @ R@ _OAIR-S-ERROR-BODY-A + R@ OAIR-S.ERROR-BODY-CAP
+        _OAIR-BUFFER-GROW ?DUP IF NIP NIP R> DROP EXIT THEN
+    ELSE
+        DROP
+    THEN
+    R@ OAIR-S.ERROR-BODY R@ OAIR-S.ERROR-BODY-U @ + SWAP DUP >R CMOVE
+    R> R> OAIR-S.ERROR-BODY-U +! OAIR-S-OK ;
 
 VARIABLE _OAIRP-S
 
@@ -304,6 +322,7 @@ VARIABLE _OAIRN-S
             DUP OAIR-S.CONFIG @ DUP OPENAI-CONFIG-SIZE 0 FILL FREE
         THEN
         DUP OAIR-S.SSE SSE-RELEASE
+        DUP OAIR-S.OPENAI-EVENT OAIEV-FREE
         DUP _OAIR-SESSION-BUFFERS-FREE
         DUP OAIR-S.ARGS CV-FREE
         DUP OPENAI-SESSION-SIZE 0 FILL
@@ -495,12 +514,7 @@ VARIABLE _OAIRHB-STATUS
         OAIR-STATE-ERROR = IF 1 EXIT THEN
         _OAIRHB-STATUS @ _OAIRHB-S @ _OAIR-SSE-FAIL EXIT
     THEN
-    _OAIRHB-S @ OAIR-S.ERROR-BODY-U @ _OAIRHB-U @ +
-    OAIR-ERROR-BODY-CAPACITY > IF 1 EXIT THEN
-    _OAIRHB-A @ _OAIRHB-S @ OAIR-S.ERROR-BODY
-    _OAIRHB-S @ OAIR-S.ERROR-BODY-U @ + _OAIRHB-U @ CMOVE
-    _OAIRHB-U @ _OAIRHB-S @ OAIR-S.ERROR-BODY-U +!
-    0 ;
+    _OAIRHB-A @ _OAIRHB-U @ _OAIRHB-S @ _OAIR-ERROR-BODY+ IF 1 ELSE 0 THEN ;
 
 ' _OAIR-HTTP-BODY-R IS _OAIR-HTTP-BODY
 

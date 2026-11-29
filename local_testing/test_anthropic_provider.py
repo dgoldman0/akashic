@@ -18,7 +18,8 @@ snapshot more than twice the 256 KiB the codec once allowed.  Other turns
 cover several tool calls in one response, one of them to a tool that does
 not exist; a fallback mid-response, which drops the declining model's
 thinking; a refusal; an overloaded error in the stream; an HTTP 401 with
-the API's error object; a reply cut off at its token limit; a stream that
+the API's error object, and an HTTP 400 whose object's message passes the
+4 KiB the provider once kept of a body; a reply cut off at its token limit; a stream that
 ends early; a stream sent in chunks, as the API sends it; and the request's
 head, with its API key, version and betas.
 
@@ -556,6 +557,17 @@ def test_an_http_error_shows_the_apis_message(forth):
     assert send(forth, "HELLO$") == 0
     assert "Anthropic HTTP request failed with status 502" in [
         row[2] for row in conversation(forth)]
+
+
+def test_a_long_http_error_body_shows_the_whole_message(forth):
+    # A body far past the 4 KiB the provider once kept of it.
+    words = "prompt is too long: " + "z" * 6_000
+    body = compact({"type": "error", "error": {"type": "invalid_request_error",
+                                               "message": words},
+                    "request_id": "req_01"})
+    queue(forth, http(body, status="400 Bad Request", content_type="application/json"))
+    assert send(forth, "HELLO$") == 0
+    assert_failed(forth, f"Anthropic invalid_request_error: {words}")
 
 
 def test_a_reply_cut_off_at_its_limit_fails(forth):

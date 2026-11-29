@@ -56,8 +56,13 @@ designator that refuses the turn; one that runs out of room is
 uses.
 
 A session sizes a turn's input (its history and prompt as JSON), the
-request body and the tool history it gathers to what they hold, so only
-memory bounds them. Each encoder writes into the buffer it is given and,
+request body, the tool history it gathers and an HTTP error's body to what
+they hold, so only memory bounds them. The event decoder checks each event
+as JSON at its own length and copies its text, arguments, output item and
+error message into buffers it grows to what they hold, so a reply, a
+reasoning item or a message of any length arrives whole; identifiers keep
+the sizes the API gives them, and the turn state, a header value, the 8 KiB
+HTTP servers commonly take for a header line. Each encoder writes into the buffer it is given and,
 when that is too small, returns the length it needs with
 `OAIREQ-S-CAPACITY`; `0 0` asks for the length alone. The session then takes
 a buffer of exactly that length and writes again. The body is lent to the
