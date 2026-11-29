@@ -64,9 +64,11 @@ The fixed descriptor and field capacities are:
 | `O2SESSION-RECORD-HEADER-SIZE` | 128 bytes |
 | `O2SESSION-RECORD-SIZE` | 31104 bytes |
 
-Access, refresh, and ID token capacities are respectively
-`O2TOK-ACCESS-CAPACITY`, `O2TOK-REFRESH-CAPACITY`, and
-`O2TOK-ID-CAPACITY` from `oauth2/token-set.f`. The configured vault secret
+The sealed record's canonical layout gives the access, refresh, and ID tokens
+fields of `O2SESSION-ACCESS-CAPACITY` (8192 bytes),
+`O2SESSION-REFRESH-CAPACITY` (4096 bytes), and `O2SESSION-ID-CAPACITY` (8192
+bytes). The token set the session hydrates (`oauth2/token-set.f`) holds a
+token of any length that memory can hold. The configured vault secret
 capacity must be at least `O2SESSION-RECORD-SIZE`.
 
 Use the published size words rather than embedding object sizes in callers.

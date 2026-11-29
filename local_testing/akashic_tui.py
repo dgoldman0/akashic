@@ -6105,9 +6105,11 @@ VARIABLE _ca-request-u
 VARIABLE _ca-force-close
 CREATE _ca-id-token 8192 ALLOT
 VARIABLE _ca-id-token-u
-CREATE _ca-access-token 8192 ALLOT
+\ The access token is about 12 KB, past the 8 KiB the token store once
+\ held: its payload carries 9,000 bytes of padding.
+CREATE _ca-access-token 16384 ALLOT
 VARIABLE _ca-access-token-u
-CREATE _ca-payload 4096 ALLOT
+CREATE _ca-payload 12288 ALLOT
 VARIABLE _ca-payload-u
 CREATE _ca-b64 8192 ALLOT
 VARIABLE _ca-b64-u
@@ -6146,12 +6148,13 @@ VARIABLE _ca-jwt-w
     _ca-jwt-w @ ;
 
 : _ca-build-tokens  ( -- )
-    JSON-BUILD-RESET _ca-payload 4096 JSON-SET-OUTPUT
-    JSON-{ S" exp" 4102444800 JSON-KV-NUM JSON-}
+    JSON-BUILD-RESET _ca-payload 12288 JSON-SET-OUTPUT
+    JSON-{ S" exp" 4102444800 JSON-KV-NUM
+        S" pad" JSON-KEY: _ca-pad-a @ 9000 JSON-ESTR JSON-}
     JSON-OUTPUT-RESULT NIP _ca-payload-u !
-    _ca-payload _ca-payload-u @ _ca-access-token 8192 _ca-jwt
+    _ca-payload _ca-payload-u @ _ca-access-token 16384 _ca-jwt
     _ca-access-token-u !
-    JSON-BUILD-RESET _ca-payload 4096 JSON-SET-OUTPUT
+    JSON-BUILD-RESET _ca-payload 12288 JSON-SET-OUTPUT
     JSON-{
     S" email" S" user@example.com" JSON-KV-ESTR
     S" https://api.openai.com/auth" JSON-KEY: JSON-{
@@ -6295,6 +6298,7 @@ VARIABLE _ca-access-seen
     _ca-pump-to-ready
     _ca-auth @ CDA.AUTH AAUTH-READY? _ca-assert
     _ca-body-u @ 32768 > _ca-assert
+    _ca-access-token-u @ 8192 > _ca-assert
     _ca-auth @ CDA.AUTH AAUTH.ACCOUNT-ID DUP CV-DATA@ SWAP CV-LEN@
     S" account-fixture" STR-STR= _ca-assert
     _ca-auth @ CDA.AUTH AAUTH.ACCOUNT-LABEL DUP CV-DATA@ SWAP CV-LEN@

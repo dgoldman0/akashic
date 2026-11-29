@@ -1,9 +1,11 @@
 # akashic-oauth2-tokens — Opaque OAuth token ownership
 
-`security/oauth2/token-set.f` owns bounded OAuth access, refresh, and optional
-identity-token bytes in caller-supplied storage. Tokens remain opaque byte
-strings: the module performs no JWT parsing, claim inspection, provider
-policy, transport, persistence, or AT Protocol work.
+`security/oauth2/token-set.f` owns OAuth access, refresh, and optional
+identity-token bytes for a caller-supplied object. Each token lives in a
+buffer of its own of exactly the token's length, so only memory bounds a
+token. Tokens remain opaque byte strings: the module performs no JWT
+parsing, claim inspection, provider policy, transport, persistence, or AT
+Protocol work.
 
 ```forth
 REQUIRE security/oauth2/token-set.f
@@ -26,15 +28,16 @@ buffer O2TOK-INIT?  ( -- status )
 Initialization validates the complete object span, wipes it, initializes its
 embedded spin guard, and starts a nonzero generation. Reinitialization is
 only valid while the caller has exclusive ownership; it is not a concurrent
-reset operation. An active refresh lease makes reinitialization `BUSY`; clear
-the token object first so its descriptor is invalidated.
+reset operation. Reinitializing an object that holds tokens zeroes and frees
+their buffers first. An active refresh lease makes reinitialization `BUSY`;
+clear the token object first so its descriptor is invalidated.
 
-`O2TOK-CLEAR? ( tokens -- status )` acquires the object guard, zeroizes all
-live and staged token capacity, clears any refresh lease, and advances the
-generation. `O2TOK-CLEAR ( tokens -- )` is the established no-result
-convenience surface. Clear returns `BUSY` through `O2TOK-CLEAR?` while a
-callback is borrowing bytes. An active refresh lease does not prevent an
-explicit clear, so logout can invalidate an in-flight result.
+`O2TOK-CLEAR? ( tokens -- status )` acquires the object guard, zeroes and
+frees every live and staged token buffer, clears any refresh lease, and
+advances the generation. `O2TOK-CLEAR ( tokens -- )` is the established
+no-result convenience surface. Clear returns `BUSY` through `O2TOK-CLEAR?`
+while a callback is borrowing bytes. An active refresh lease does not prevent
+an explicit clear, so logout can invalidate an in-flight result.
 
 `O2TOK-PRESENCE ( tokens -- present? status )` reports whether a nonempty access
 token is stored. `O2TOK-S-OK` makes the flag authoritative; guard contention
@@ -45,13 +48,13 @@ independently optional.
 
 ## Initial publication
 
-The public capacities remain:
-
-| Token | Capacity |
-|---|---:|
-| `O2TOK-ACCESS-CAPACITY` | 8192 bytes |
-| `O2TOK-REFRESH-CAPACITY` | 4096 bytes |
-| `O2TOK-ID-CAPACITY` | 8192 bytes |
+No token has a fixed capacity. `SET` and `COMMIT` stage copies of their
+tokens in buffers they allocate, so they run on core 0, where KDOS
+allocates; on another core they answer `O2TOK-S-PLATFORM` and change
+nothing. A token that memory cannot hold answers `O2TOK-S-CAPACITY`, its
+staged copies zeroed and freed, and the live tokens stay as they were. A
+token set that holds tokens must be cleared before its storage is
+abandoned, since the buffers are the module's to zero and free.
 
 ```forth
 O2TOK-SET
@@ -74,19 +77,21 @@ single-use rotation.
 
 Every complete source span and the complete token object are qualified before
 the guard is acquired. Any nonempty source overlapping any part of the token
-object is rejected. Source/source overlap is harmless and accepted because
-sources are read-only. The caller must keep every admitted source byte stable,
-readable, and immutable until the operation returns; the object guard cannot
-synchronize memory owned by another component. The module never owns or wipes
-source storage, so callers should erase superseded source copies—especially
-the initial refresh credential—after successful publication.
+object is rejected. A source may be a live token's own bytes: staging copies
+it before publication frees the live buffer. Source/source overlap is harmless
+and accepted because sources are read-only. The caller must keep every
+admitted source byte stable, readable, and immutable until the operation
+returns; the object guard cannot synchronize memory owned by another
+component. The module never owns or wipes source storage, so callers should
+erase superseded source copies—especially the initial refresh
+credential—after successful publication.
 
-Replacement bytes are copied into the object's guarded staging area before
-any current token is wiped. Publication then zeroizes every live capacity,
-copies the staged values, updates metadata and generation, and zeroizes the
-entire staging area. Failed geometry and lease checks do not alter tokens.
-Unexpected admitted-memory faults propagate after guard release and staging
-cleanup.
+Replacement bytes are copied into staging buffers of their own length, each
+named by the guarded object, before any current token is wiped. Publication
+then zeroes and frees every live buffer, adopts the staged buffers as the live
+ones, updates metadata and generation, and leaves the stage empty. Failed
+geometry and lease checks do not alter tokens. Unexpected admitted-memory
+faults propagate after guard release and staging cleanup.
 
 While a refresh lease is active, `SET` returns `BUSY`; rotation must use
 `O2TOK-REFRESH-COMMIT`.
@@ -147,7 +152,8 @@ A descriptor must not be shared by concurrent refresh operations.
 `BEGIN` atomically binds a free descriptor to the exact token-object address,
 current generation, and a nonzero per-object nonce. A descriptor active for
 another transaction and a second begin both return `BUSY`; a set without a
-refresh token returns `ABSENT`. Descriptor/object overlap returns `ALIAS`.
+refresh token returns `ABSENT`. A descriptor overlapping the object or a
+live token's buffer returns `ALIAS`.
 
 `WITH-REFRESH-LEASE` validates that exact lease and permits exactly one
 callback invocation. It marks the lease consumed before invoking the
@@ -178,7 +184,7 @@ or modified by callers.
 |---|---|
 | `O2TOK-S-OK` | Operation completed. |
 | `O2TOK-S-INVALID` | Invalid object, callback, lease descriptor, or object state. |
-| `O2TOK-S-CAPACITY` | A source length exceeds its public token capacity. |
+| `O2TOK-S-CAPACITY` | Memory cannot hold a staged copy of a token. |
 | `O2TOK-S-ABSENT` | A required token or token set is absent. |
 | `O2TOK-S-BUSY` | The guard, borrow state, active lease, or one-shot use prevents the operation. |
 | `O2TOK-S-CALLBACK` | A token callback threw. |
@@ -186,7 +192,7 @@ or modified by callers.
 | `O2TOK-S-STALE` | The supplied refresh lease is not the active generation-bound lease. |
 | `O2TOK-S-RANGE` | A complete caller span has invalid or unmapped geometry. |
 | `O2TOK-S-PROTECTED` | A caller span intersects protected platform storage. |
-| `O2TOK-S-PLATFORM` | Caller-span qualification returned an unexpected platform result. |
+| `O2TOK-S-PLATFORM` | Caller-span qualification returned an unexpected platform result, or `SET` or `COMMIT` ran on a core other than core 0. |
 
 `O2TOK-STATUS-VALID? ( status -- flag )` validates this vocabulary. Borrow
 callbacks may return application-specific nonzero statuses on normal return;

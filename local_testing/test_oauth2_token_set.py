@@ -86,9 +86,6 @@ def _assert_source_contracts() -> None:
         assert forbidden not in lowered
 
     for word in (
-        "O2TOK-ACCESS-CAPACITY",
-        "O2TOK-REFRESH-CAPACITY",
-        "O2TOK-ID-CAPACITY",
         "OAUTH2-TOKEN-SET-SIZE",
         "OAUTH2-REFRESH-LEASE-SIZE",
         "O2TOK-INIT?",
@@ -113,13 +110,21 @@ def _assert_source_contracts() -> None:
     ):
         assert word in source
 
-    assert re.search(
-        r"(?m)^8192 CONSTANT O2TOK-ACCESS-CAPACITY$", source
-    )
-    assert re.search(
-        r"(?m)^4096 CONSTANT O2TOK-REFRESH-CAPACITY$", source
-    )
-    assert re.search(r"(?m)^8192 CONSTANT O2TOK-ID-CAPACITY$", source)
+    # Only memory bounds a token: each lives in a buffer of its own length.
+    for retired in ("O2TOK-ACCESS-CAPACITY", "O2TOK-REFRESH-CAPACITY",
+                    "O2TOK-ID-CAPACITY"):
+        assert retired not in source
+    stage_one = _word_body(source, "_O2TOK-STAGE-ONE")
+    assert "ALLOCATE" in stage_one and "O2TOK-S-CAPACITY" in stage_one
+    wipe = _word_body(source, "_O2TOK-BUFFER-WIPE")
+    assert wipe.index("0 FILL") < wipe.index("FREE")
+    for live in ("_O2TOK-WIPE-LIVE", "_O2TOK-WIPE-STAGE"):
+        assert _word_body(source, live).count("_O2TOK-BUFFER-WIPE") == 3
+    init = _word_body(source, "O2TOK-INIT?")
+    assert init.index("_O2TOK-WIPE-LIVE") < init.index("OAUTH2-TOKEN-SET-SIZE 0 FILL")
+    for mutation in ("O2TOK-SET", "O2TOK-REFRESH-COMMIT"):
+        assert "_O2TOK-ALLOCATOR?" in _word_body(source, mutation)
+    assert "COREID 0=" in _word_body(source, "_O2TOK-ALLOCATOR?")
     assert re.search(
         r"(?m)^32[ \t]+CONSTANT OAUTH2-REFRESH-LEASE-SIZE$", source
     )
@@ -162,10 +167,7 @@ def _assert_source_contracts() -> None:
     assert "2 PICK 0<" in commit_geometry
     assert "_O2TOK-LEASE-DESC-STATUS" in commit_geometry
     assert commit_geometry.count("_O2TOK-LEASE-SOURCE-OVERLAP?") == 3
-    assert (
-        "6 PICK 6 PICK O2TOK-ACCESS-CAPACITY -1 4 PICK"
-        in commit_geometry
-    )
+    assert "6 PICK 6 PICK -1 3 PICK" in commit_geometry
 
     set_body = _word_body(source, "_O2TOK-SET-BODY")
     commit_body = _word_body(source, "_O2TOK-COMMIT-BODY")
@@ -178,12 +180,11 @@ def _assert_source_contracts() -> None:
     assert "_O2TOK-MODE-COMMIT" in commit_body
 
     publish = _word_body(source, "_O2TOK-PUBLISH-STAGE")
-    assert publish.index("_O2TOK-WIPE-LIVE") < publish.index(
-        "_O2TOK.STAGE-ACCESS R@ O2TOK.ACCESS"
-    )
-    assert publish.index("_O2TOK.STAGE-REFRESH R@ _O2TOK.REFRESH") < (
-        publish.index("_O2TOK-WIPE-STAGE")
-    )
+    assert publish.index("_O2TOK-WIPE-LIVE") < publish.index("_O2TOK-ADOPT")
+    assert publish.count("_O2TOK-ADOPT") == 3
+    assert publish.rindex("_O2TOK-ADOPT") < publish.index("_O2TOK-WIPE-STAGE")
+    for body in (set_body, commit_body):
+        assert "_O2TOK-STAGE-ALL ?DUP IF _O2TOK-MUTATE-FAIL EXIT THEN" in body
     assert "O2TOK.GENERATION _O2TOK-NEXT-NONZERO" in publish
     assert "_O2TOK-CLEAR-LEASE" in publish
 
@@ -237,6 +238,7 @@ def _assert_source_contracts() -> None:
         "_otst-test-lease-commit",
         "_otst-test-cross-object-lease",
         "_otst-test-clear-invalidates-lease",
+        "_otst-test-long-tokens",
     ):
         assert test_word in fixture
     assert "O2TOK-S-CALLBACK" in fixture

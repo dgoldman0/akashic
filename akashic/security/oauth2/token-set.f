@@ -1,14 +1,22 @@
 \ =====================================================================
 \  token-set.f - Caller-owned opaque OAuth 2 token ownership
 \ =====================================================================
-\  A token set owns bounded access, refresh, and optional identity-token
-\  bytes.  Tokens are opaque: this module does not decode JWTs or impose
-\  provider policy.
+\  A token set owns access, refresh, and optional identity-token bytes,
+\  each in a buffer of its own of exactly the token's length, so only
+\  memory bounds a token.  Every buffer a token leaves is zeroed before it
+\  is freed: on replacement, on CLEAR, on INIT over a live object, and
+\  when a staged replacement fails.  Tokens are opaque: this module does
+\  not decode JWTs or impose provider policy.
 \
-\  Every published object contains its own spin guard and replacement
-\  staging area.  Independent objects can therefore operate concurrently
-\  without module-owned mutable state.  Mutations qualify every complete
-\  caller span and reject source/object aliases before acquiring the guard.
+\  Every published object contains its own spin guard and its live and
+\  staged buffer pointers.  Independent objects can therefore operate
+\  concurrently without module-owned mutable state.  A mutation stages
+\  copies of its tokens in buffers it allocates, so SET and COMMIT run on
+\  core 0, where KDOS allocates; elsewhere they answer PLATFORM.  A
+\  source may be a live token's own bytes, which staging copies before
+\  publication frees them.  Mutations qualify every complete caller span
+\  and reject source/object aliases before acquiring the guard; a lease
+\  descriptor may lie neither in the object nor in a live token.
 \
 \  Refresh launch is a generation-bound, caller-owned lease transaction:
 \    O2TOK-REFRESH-LEASE-INIT
@@ -47,9 +55,6 @@ REQUIRE ../../concurrency/guard.f
 : O2TOK-STATUS-VALID?  ( status -- flag )
     DUP O2TOK-S-OK >= SWAP O2TOK-S-PLATFORM <= AND ;
 
-8192 CONSTANT O2TOK-ACCESS-CAPACITY
-4096 CONSTANT O2TOK-REFRESH-CAPACITY
-8192 CONSTANT O2TOK-ID-CAPACITY
 32   CONSTANT OAUTH2-REFRESH-LEASE-SIZE
 
 \ =====================================================================
@@ -90,13 +95,15 @@ REQUIRE ../../concurrency/guard.f
 224 CONSTANT _O2T-STAGE-EXPIRES
 232 CONSTANT _O2T-LEASE-DESC
 
+\ Each token's buffer, or 0: the live ones, then the staged ones.  A
+\ buffer is exactly as long as its token, the length beside it above.
 256 CONSTANT _O2T-ACCESS
-_O2T-ACCESS O2TOK-ACCESS-CAPACITY + CONSTANT _O2T-REFRESH
-_O2T-REFRESH O2TOK-REFRESH-CAPACITY + CONSTANT _O2T-ID
-_O2T-ID O2TOK-ID-CAPACITY + CONSTANT _O2T-STAGE-ACCESS
-_O2T-STAGE-ACCESS O2TOK-ACCESS-CAPACITY + CONSTANT _O2T-STAGE-REFRESH
-_O2T-STAGE-REFRESH O2TOK-REFRESH-CAPACITY + CONSTANT _O2T-STAGE-ID
-_O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
+264 CONSTANT _O2T-REFRESH
+272 CONSTANT _O2T-ID
+280 CONSTANT _O2T-STAGE-ACCESS
+288 CONSTANT _O2T-STAGE-REFRESH
+296 CONSTANT _O2T-STAGE-ID
+304 CONSTANT OAUTH2-TOKEN-SET-SIZE
 
 1 CONSTANT _O2TOK-MODE-SET
 2 CONSTANT _O2TOK-MODE-COMMIT
@@ -138,12 +145,12 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
 : _O2TOK.STAGE-EXPIRES     ( tokens -- a ) _O2T-STAGE-EXPIRES + ;
 : _O2TOK.LEASE-DESC        ( tokens -- a ) _O2T-LEASE-DESC + ;
 
-: O2TOK.ACCESS             ( tokens -- a ) _O2T-ACCESS + ;
-: _O2TOK.REFRESH           ( tokens -- a ) _O2T-REFRESH + ;
-: O2TOK.ID                 ( tokens -- a ) _O2T-ID + ;
-: _O2TOK.STAGE-ACCESS      ( tokens -- a ) _O2T-STAGE-ACCESS + ;
-: _O2TOK.STAGE-REFRESH     ( tokens -- a ) _O2T-STAGE-REFRESH + ;
-: _O2TOK.STAGE-ID          ( tokens -- a ) _O2T-STAGE-ID + ;
+: O2TOK.ACCESS             ( tokens -- addr ) _O2T-ACCESS + @ ;
+: _O2TOK.REFRESH           ( tokens -- addr ) _O2T-REFRESH + @ ;
+: O2TOK.ID                 ( tokens -- addr ) _O2T-ID + @ ;
+: _O2TOK.STAGE-ACCESS      ( tokens -- addr ) _O2T-STAGE-ACCESS + @ ;
+: _O2TOK.STAGE-REFRESH     ( tokens -- addr ) _O2T-STAGE-REFRESH + @ ;
+: _O2TOK.STAGE-ID          ( tokens -- addr ) _O2T-STAGE-ID + @ ;
 
 : _O2LEASE.MAGIC           ( lease -- a ) _O2L-MAGIC + ;
 : _O2LEASE.OWNER           ( lease -- a ) _O2L-OWNER + ;
@@ -206,6 +213,16 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     DROP
     _O2TOK-INITIALIZED? IF O2TOK-S-OK ELSE O2TOK-S-INVALID THEN ;
 
+: _O2TOK-LIVE-OVERLAP?  ( address length tokens -- flag )
+    >R
+    2DUP R@ O2TOK.ACCESS R@ O2TOK.ACCESS-U @ MSPAN-OVERLAP? IF
+        2DROP R> DROP -1 EXIT
+    THEN
+    2DUP R@ _O2TOK.REFRESH R@ _O2TOK.REFRESH-U @ MSPAN-OVERLAP? IF
+        2DROP R> DROP -1 EXIT
+    THEN
+    R@ O2TOK.ID R> O2TOK.ID-U @ MSPAN-OVERLAP? ;
+
 : _O2TOK-LEASE-DESC-STATUS  ( lease tokens -- status )
     >R
     DUP OAUTH2-REFRESH-LEASE-SIZE _O2TOK-ADMIT-SPAN
@@ -216,25 +233,30 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     R@ OAUTH2-TOKEN-SET-SIZE MSPAN-OVERLAP? IF
         DROP R> DROP O2TOK-S-ALIAS EXIT
     THEN
+    R@ _O2TOK-INITIALIZED? IF
+        DUP OAUTH2-REFRESH-LEASE-SIZE R@ _O2TOK-LIVE-OVERLAP? IF
+            DROP R> DROP O2TOK-S-ALIAS EXIT
+        THEN
+    THEN
     DUP _O2LEASE-INITIALIZED? 0= IF
         DROP R> DROP O2TOK-S-INVALID EXIT
     THEN
     DROP R> DROP O2TOK-S-OK ;
 
-: _O2TOK-BOUNDED-LENGTH?  ( length capacity -- flag )
-    OVER 0< IF 2DROP 0 EXIT THEN
-    U> 0= ;
+: _O2TOK-BUFFER-VALID?  ( buffer length -- flag )
+    DUP 0< IF 2DROP 0 EXIT THEN
+    IF 0<> ELSE 0= THEN ;
 
 : _O2TOK-LEASE-FLAG?  ( value -- flag )
     DUP 0= SWAP -1 = OR ;
 
 : _O2TOK-STATE-VALID?  ( tokens -- flag )
-    DUP O2TOK.ACCESS-U @ O2TOK-ACCESS-CAPACITY
-        _O2TOK-BOUNDED-LENGTH? 0= IF DROP 0 EXIT THEN
-    DUP _O2TOK.REFRESH-U @ O2TOK-REFRESH-CAPACITY
-        _O2TOK-BOUNDED-LENGTH? 0= IF DROP 0 EXIT THEN
-    DUP O2TOK.ID-U @ O2TOK-ID-CAPACITY
-        _O2TOK-BOUNDED-LENGTH? 0= IF DROP 0 EXIT THEN
+    DUP O2TOK.ACCESS OVER O2TOK.ACCESS-U @
+        _O2TOK-BUFFER-VALID? 0= IF DROP 0 EXIT THEN
+    DUP _O2TOK.REFRESH OVER _O2TOK.REFRESH-U @
+        _O2TOK-BUFFER-VALID? 0= IF DROP 0 EXIT THEN
+    DUP O2TOK.ID OVER O2TOK.ID-U @
+        _O2TOK-BUFFER-VALID? 0= IF DROP 0 EXIT THEN
     DUP O2TOK.GENERATION @ 0= IF DROP 0 EXIT THEN
     DUP O2TOK.BORROWED @ _O2TOK-LEASE-FLAG? 0= IF DROP 0 EXIT THEN
     DUP _O2TOK.LEASE-USED @ _O2TOK-LEASE-FLAG? 0= IF DROP 0 EXIT THEN
@@ -261,6 +283,31 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     THEN
     DROP O2TOK-S-OK ;
 
+\ =====================================================================
+\  Zeroization and coherent state helpers
+\ =====================================================================
+
+\ Zeroes the buffer the cell CELL names over the length at U-CELL, frees
+\ it, and leaves both empty.
+: _O2TOK-BUFFER-WIPE  ( cell u-cell -- )
+    OVER @ ?DUP IF OVER @ 0 FILL THEN
+    OVER @ ?DUP IF FREE THEN
+    0 SWAP ! 0 SWAP ! ;
+
+: _O2TOK-WIPE-LIVE  ( tokens -- )
+    DUP _O2T-ACCESS + OVER O2TOK.ACCESS-U _O2TOK-BUFFER-WIPE
+    DUP _O2T-REFRESH + OVER _O2TOK.REFRESH-U _O2TOK-BUFFER-WIPE
+    DUP _O2T-ID + OVER O2TOK.ID-U _O2TOK-BUFFER-WIPE
+    0 SWAP O2TOK.EXPIRES-MS ! ;
+
+: _O2TOK-WIPE-STAGE  ( tokens -- )
+    DUP _O2T-STAGE-ACCESS + OVER _O2TOK.STAGE-ACCESS-U _O2TOK-BUFFER-WIPE
+    DUP _O2T-STAGE-REFRESH + OVER _O2TOK.STAGE-REFRESH-U _O2TOK-BUFFER-WIPE
+    DUP _O2T-STAGE-ID + OVER _O2TOK.STAGE-ID-U _O2TOK-BUFFER-WIPE
+    0 SWAP _O2TOK.STAGE-EXPIRES ! ;
+
+\ An object already initialized gives back its tokens' buffers, zeroed,
+\ before it is cleared; storage never initialized has none to give.
 : O2TOK-INIT?  ( tokens -- status )
     DUP OAUTH2-TOKEN-SET-SIZE _O2TOK-ADMIT-SPAN
     DUP IF NIP EXIT THEN
@@ -269,6 +316,8 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
         DUP _O2TOK.LEASE-ID @ IF
             DROP O2TOK-S-BUSY EXIT
         THEN
+        DUP _O2TOK-WIPE-LIVE
+        DUP _O2TOK-WIPE-STAGE
     THEN
     DUP OAUTH2-TOKEN-SET-SIZE 0 FILL
     _O2TOK-MAGIC-VALUE OVER _O2TOK.MAGIC !
@@ -280,28 +329,6 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
 \ required.
 : O2TOK-INIT  ( tokens -- )
     O2TOK-INIT? DROP ;
-
-\ =====================================================================
-\  Zeroization and coherent state helpers
-\ =====================================================================
-
-: _O2TOK-WIPE-LIVE  ( tokens -- )
-    DUP O2TOK.ACCESS O2TOK-ACCESS-CAPACITY 0 FILL
-    DUP _O2TOK.REFRESH O2TOK-REFRESH-CAPACITY 0 FILL
-    DUP O2TOK.ID O2TOK-ID-CAPACITY 0 FILL
-    0 OVER O2TOK.ACCESS-U !
-    0 OVER _O2TOK.REFRESH-U !
-    0 OVER O2TOK.ID-U !
-    0 SWAP O2TOK.EXPIRES-MS ! ;
-
-: _O2TOK-WIPE-STAGE  ( tokens -- )
-    DUP _O2TOK.STAGE-ACCESS O2TOK-ACCESS-CAPACITY 0 FILL
-    DUP _O2TOK.STAGE-REFRESH O2TOK-REFRESH-CAPACITY 0 FILL
-    DUP _O2TOK.STAGE-ID O2TOK-ID-CAPACITY 0 FILL
-    0 OVER _O2TOK.STAGE-ACCESS-U !
-    0 OVER _O2TOK.STAGE-REFRESH-U !
-    0 OVER _O2TOK.STAGE-ID-U !
-    0 SWAP _O2TOK.STAGE-EXPIRES ! ;
 
 : _O2TOK-CLEAR-OP  ( tokens -- )
     _O2T-OP-ID-A + 72 0 FILL ;
@@ -386,18 +413,14 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     8 PICK 8 PICK 8 PICK 8 PICK 8 PICK
     8 PICK 8 PICK 8 PICK 8 PICK ;
 
-\ Validate the complete source span, its capacity, its required presence,
-\ and its alias against the complete mutable token object.
+\ Validate the complete source span, its required presence, and its
+\ alias against the token object.  Only memory bounds its length.
 : _O2TOK-SOURCE-STATUS
-  ( address length capacity required? tokens -- status )
-    >R >R >R
+  ( address length required? tokens -- status )
+    >R >R
     2DUP _O2TOK-ADMIT-SPAN ?DUP IF
-        R> DROP R> DROP R> DROP
+        R> DROP R> DROP
         >R 2DROP R> EXIT
-    THEN
-    R>
-    1 PICK SWAP U> IF
-        2DROP R> DROP R> DROP O2TOK-S-CAPACITY EXIT
     THEN
     R> IF
         DUP 0= IF
@@ -419,15 +442,15 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     1 PICK 0< IF
         _O2TOK-DROP8 O2TOK-S-INVALID EXIT
     THEN
-    7 PICK 7 PICK O2TOK-ID-CAPACITY 0 4 PICK
+    7 PICK 7 PICK 0 3 PICK
         _O2TOK-SOURCE-STATUS ?DUP IF
         >R _O2TOK-DROP8 R> EXIT
     THEN
-    5 PICK 5 PICK O2TOK-ACCESS-CAPACITY -1 4 PICK
+    5 PICK 5 PICK -1 3 PICK
         _O2TOK-SOURCE-STATUS ?DUP IF
         >R _O2TOK-DROP8 R> EXIT
     THEN
-    3 PICK 3 PICK O2TOK-REFRESH-CAPACITY 0 4 PICK
+    3 PICK 3 PICK 0 3 PICK
         _O2TOK-SOURCE-STATUS ?DUP IF
         >R _O2TOK-DROP8 R> EXIT
     THEN
@@ -449,21 +472,21 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     2 PICK 0< IF
         _O2TOK-DROP9 O2TOK-S-INVALID EXIT
     THEN
-    8 PICK 8 PICK O2TOK-ID-CAPACITY 0 4 PICK
+    8 PICK 8 PICK 0 3 PICK
         _O2TOK-SOURCE-STATUS ?DUP IF
         >R _O2TOK-DROP9 R> EXIT
     THEN
     8 PICK 8 PICK 3 PICK _O2TOK-LEASE-SOURCE-OVERLAP? IF
         _O2TOK-DROP9 O2TOK-S-ALIAS EXIT
     THEN
-    6 PICK 6 PICK O2TOK-ACCESS-CAPACITY -1 4 PICK
+    6 PICK 6 PICK -1 3 PICK
         _O2TOK-SOURCE-STATUS ?DUP IF
         >R _O2TOK-DROP9 R> EXIT
     THEN
     6 PICK 6 PICK 3 PICK _O2TOK-LEASE-SOURCE-OVERLAP? IF
         _O2TOK-DROP9 O2TOK-S-ALIAS EXIT
     THEN
-    4 PICK 4 PICK O2TOK-REFRESH-CAPACITY 0 4 PICK
+    4 PICK 4 PICK 0 3 PICK
         _O2TOK-SOURCE-STATUS ?DUP IF
         >R _O2TOK-DROP9 R> EXIT
     THEN
@@ -503,50 +526,47 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     R@ _O2TOK.OP-ID-A !
     R> ;
 
-: _O2TOK-STAGE-ID  ( tokens -- )
+\ Stages one token: a copy of SOURCE in a buffer of its own of exactly
+\ its length, its address in STAGE-CELL and its length in STAGE-U-CELL.
+\ An empty source stages nothing.  CAPACITY when memory cannot hold it.
+: _O2TOK-STAGE-ONE  ( source-a source-u stage-cell stage-u-cell -- status )
+    2 PICK 0= IF 2DROP 2DROP O2TOK-S-OK EXIT THEN
+    2 PICK ALLOCATE IF DROP 2DROP 2DROP O2TOK-S-CAPACITY EXIT THEN
+    DUP 3 PICK !  ROT DROP
+    3 ROLL SWAP 3 PICK MOVE
+    ! O2TOK-S-OK ;
+
+\ Each token is staged from the operation's new bytes, or in a commit
+\ that gives none, from the live ones it keeps.
+: _O2TOK-STAGE-ID  ( tokens -- status )
     >R
     R@ _O2TOK.OP-ID-U @ IF
-        R@ _O2TOK.OP-ID-A @ R@ _O2TOK.STAGE-ID
-        R@ _O2TOK.OP-ID-U @ MOVE
-        R@ _O2TOK.OP-ID-U @ R@ _O2TOK.STAGE-ID-U !
+        R@ _O2TOK.OP-ID-A @ R@ _O2TOK.OP-ID-U @
     ELSE
-        R@ _O2TOK.OP-MODE @ _O2TOK-MODE-SET <> IF
-            R@ O2TOK.ID R@ _O2TOK.STAGE-ID
-            R@ O2TOK.ID-U @ MOVE
-            R@ O2TOK.ID-U @ R@ _O2TOK.STAGE-ID-U !
-        THEN
+        R@ _O2TOK.OP-MODE @ _O2TOK-MODE-SET = IF R> DROP O2TOK-S-OK EXIT THEN
+        R@ O2TOK.ID R@ O2TOK.ID-U @
     THEN
-    R> DROP ;
+    R@ _O2T-STAGE-ID + R> _O2TOK.STAGE-ID-U _O2TOK-STAGE-ONE ;
 
-: _O2TOK-STAGE-ACCESS  ( tokens -- )
+: _O2TOK-STAGE-ACCESS  ( tokens -- status )
     >R
     R@ _O2TOK.OP-ACCESS-U @ IF
-        R@ _O2TOK.OP-ACCESS-A @ R@ _O2TOK.STAGE-ACCESS
-        R@ _O2TOK.OP-ACCESS-U @ MOVE
-        R@ _O2TOK.OP-ACCESS-U @ R@ _O2TOK.STAGE-ACCESS-U !
+        R@ _O2TOK.OP-ACCESS-A @ R@ _O2TOK.OP-ACCESS-U @
     ELSE
-        R@ _O2TOK.OP-MODE @ _O2TOK-MODE-SET <> IF
-            R@ O2TOK.ACCESS R@ _O2TOK.STAGE-ACCESS
-            R@ O2TOK.ACCESS-U @ MOVE
-            R@ O2TOK.ACCESS-U @ R@ _O2TOK.STAGE-ACCESS-U !
-        THEN
+        R@ _O2TOK.OP-MODE @ _O2TOK-MODE-SET = IF R> DROP O2TOK-S-OK EXIT THEN
+        R@ O2TOK.ACCESS R@ O2TOK.ACCESS-U @
     THEN
-    R> DROP ;
+    R@ _O2T-STAGE-ACCESS + R> _O2TOK.STAGE-ACCESS-U _O2TOK-STAGE-ONE ;
 
-: _O2TOK-STAGE-REFRESH  ( tokens -- )
+: _O2TOK-STAGE-REFRESH  ( tokens -- status )
     >R
     R@ _O2TOK.OP-REFRESH-U @ IF
-        R@ _O2TOK.OP-REFRESH-A @ R@ _O2TOK.STAGE-REFRESH
-        R@ _O2TOK.OP-REFRESH-U @ MOVE
-        R@ _O2TOK.OP-REFRESH-U @ R@ _O2TOK.STAGE-REFRESH-U !
+        R@ _O2TOK.OP-REFRESH-A @ R@ _O2TOK.OP-REFRESH-U @
     ELSE
-        R@ _O2TOK.OP-MODE @ _O2TOK-MODE-SET <> IF
-            R@ _O2TOK.REFRESH R@ _O2TOK.STAGE-REFRESH
-            R@ _O2TOK.REFRESH-U @ MOVE
-            R@ _O2TOK.REFRESH-U @ R@ _O2TOK.STAGE-REFRESH-U !
-        THEN
+        R@ _O2TOK.OP-MODE @ _O2TOK-MODE-SET = IF R> DROP O2TOK-S-OK EXIT THEN
+        R@ _O2TOK.REFRESH R@ _O2TOK.REFRESH-U @
     THEN
-    R> DROP ;
+    R@ _O2T-STAGE-REFRESH + R> _O2TOK.STAGE-REFRESH-U _O2TOK-STAGE-ONE ;
 
 : _O2TOK-STAGE-EXPIRY  ( tokens -- )
     DUP _O2TOK.OP-MODE @ _O2TOK-MODE-SET = IF
@@ -558,27 +578,28 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     THEN
     SWAP _O2TOK.STAGE-EXPIRES ! ;
 
-: _O2TOK-STAGE-ALL  ( tokens -- )
+: _O2TOK-STAGE-ALL  ( tokens -- status )
     DUP _O2TOK-WIPE-STAGE
-    DUP _O2TOK-STAGE-ID
-    DUP _O2TOK-STAGE-ACCESS
-    DUP _O2TOK-STAGE-REFRESH
-    _O2TOK-STAGE-EXPIRY ;
+    DUP _O2TOK-STAGE-ID ?DUP IF NIP EXIT THEN
+    DUP _O2TOK-STAGE-ACCESS ?DUP IF NIP EXIT THEN
+    DUP _O2TOK-STAGE-REFRESH ?DUP IF NIP EXIT THEN
+    _O2TOK-STAGE-EXPIRY O2TOK-S-OK ;
+
+\ The staged buffer at STAGE-CELL becomes the live one at LIVE-CELL, its
+\ length with it, and the stage is left empty.
+: _O2TOK-ADOPT  ( stage-cell stage-u-cell live-cell live-u-cell -- )
+    2 PICK @ SWAP !  2 PICK @ SWAP !  0 SWAP !  0 SWAP ! ;
 
 : _O2TOK-PUBLISH-STAGE  ( tokens -- )
     >R
     R@ _O2TOK-WIPE-LIVE
 
-    R@ _O2TOK.STAGE-ACCESS R@ O2TOK.ACCESS
-    R@ _O2TOK.STAGE-ACCESS-U @ MOVE
-    R@ _O2TOK.STAGE-REFRESH R@ _O2TOK.REFRESH
-    R@ _O2TOK.STAGE-REFRESH-U @ MOVE
-    R@ _O2TOK.STAGE-ID R@ O2TOK.ID
-    R@ _O2TOK.STAGE-ID-U @ MOVE
-
-    R@ _O2TOK.STAGE-ACCESS-U @ R@ O2TOK.ACCESS-U !
-    R@ _O2TOK.STAGE-REFRESH-U @ R@ _O2TOK.REFRESH-U !
-    R@ _O2TOK.STAGE-ID-U @ R@ O2TOK.ID-U !
+    R@ _O2T-STAGE-ACCESS + R@ _O2TOK.STAGE-ACCESS-U
+        R@ _O2T-ACCESS + R@ O2TOK.ACCESS-U _O2TOK-ADOPT
+    R@ _O2T-STAGE-REFRESH + R@ _O2TOK.STAGE-REFRESH-U
+        R@ _O2T-REFRESH + R@ _O2TOK.REFRESH-U _O2TOK-ADOPT
+    R@ _O2T-STAGE-ID + R@ _O2TOK.STAGE-ID-U
+        R@ _O2T-ID + R@ O2TOK.ID-U _O2TOK-ADOPT
     R@ _O2TOK.STAGE-EXPIRES @ R@ O2TOK.EXPIRES-MS !
     R@ O2TOK.GENERATION _O2TOK-NEXT-NONZERO DROP
 
@@ -621,7 +642,7 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     THEN
     _O2TOK-LOAD-OP8
     _O2TOK-MODE-SET OVER _O2TOK.OP-MODE !
-    DUP _O2TOK-STAGE-ALL
+    DUP _O2TOK-STAGE-ALL ?DUP IF _O2TOK-MUTATE-FAIL EXIT THEN
     DUP _O2TOK.STAGE-ACCESS-U @ 0= IF
         O2TOK-S-ABSENT _O2TOK-MUTATE-FAIL EXIT
     THEN
@@ -645,7 +666,7 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
     THEN
     _O2TOK-LOAD-OP9
     _O2TOK-MODE-COMMIT OVER _O2TOK.OP-MODE !
-    DUP _O2TOK-STAGE-ALL
+    DUP _O2TOK-STAGE-ALL ?DUP IF _O2TOK-MUTATE-FAIL EXIT THEN
     DUP _O2TOK.STAGE-ACCESS-U @ 0= IF
         O2TOK-S-ABSENT _O2TOK-MUTATE-FAIL EXIT
     THEN
@@ -692,9 +713,13 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
 \  Initial token publication
 \ =====================================================================
 
+\ Staging allocates, which KDOS does on core 0.
+: _O2TOK-ALLOCATOR?  ( -- flag ) COREID 0= ;
+
 : O2TOK-SET
   \ ( id-a id-u access-a access-u refresh-a refresh-u expires-ms tokens
   \   -- status )
+    _O2TOK-ALLOCATOR? 0= IF _O2TOK-DROP8 O2TOK-S-PLATFORM EXIT THEN
     _O2TOK-8DUP _O2TOK-SET-GEOMETRY ?DUP IF
         >R _O2TOK-DROP8 R> EXIT
     THEN
@@ -880,6 +905,7 @@ _O2T-STAGE-ID O2TOK-ID-CAPACITY + CONSTANT OAUTH2-TOKEN-SET-SIZE
 : O2TOK-REFRESH-COMMIT
   \ ( id-a id-u access-a access-u refresh-a refresh-u expires-ms lease tokens
   \   -- status )
+    _O2TOK-ALLOCATOR? 0= IF _O2TOK-DROP9 O2TOK-S-PLATFORM EXIT THEN
     _O2TOK-9DUP _O2TOK-COMMIT-GEOMETRY ?DUP IF
         >R _O2TOK-DROP9 R> EXIT
     THEN

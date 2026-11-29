@@ -85,12 +85,23 @@ CREATE _otst-observed 64 ALLOT
 : _otst-reentrant-clear  ( token-a token-u tokens -- status )
     >R 2DROP R> O2TOK-CLEAR? ;
 
+\ A borrow of a long token: its length, and whether its first and last
+\ bytes are BYTE, without a copy.
+: _otst-long-capture  ( token-a token-u byte -- status )
+    >R DUP _otst-observed-u !
+    OVER C@ R@ = ROT ROT + 1- C@ R> = AND
+    IF O2TOK-S-OK ELSE O2TOK-S-INVALID THEN ;
+
+\ No buffer is staged, and none is left half staged.
+: _otst-stage-empty?  ( tokens -- flag )
+    DUP _O2TOK.STAGE-ACCESS 0= OVER _O2TOK.STAGE-REFRESH 0= AND
+    OVER _O2TOK.STAGE-ID 0= AND OVER _O2TOK.STAGE-ACCESS-U @ 0= AND
+    OVER _O2TOK.STAGE-REFRESH-U @ 0= AND SWAP _O2TOK.STAGE-ID-U @ 0= AND ;
+
 : _otst-test-vocabulary  ( -- )
-    O2TOK-ACCESS-CAPACITY 8192 = _otst-assert
-    O2TOK-REFRESH-CAPACITY 4096 = _otst-assert
-    O2TOK-ID-CAPACITY 8192 = _otst-assert
     OAUTH2-REFRESH-LEASE-SIZE 32 = _otst-assert
-    OAUTH2-TOKEN-SET-SIZE 40960 > _otst-assert
+    \ The object holds its tokens' pointers, not the tokens.
+    OAUTH2-TOKEN-SET-SIZE 1024 < _otst-assert
     O2TOK-S-OK O2TOK-STATUS-VALID? _otst-assert
     O2TOK-S-PLATFORM O2TOK-STATUS-VALID? _otst-assert
     O2TOK-S-PLATFORM 1+ O2TOK-STATUS-VALID? 0= _otst-assert
@@ -108,8 +119,7 @@ CREATE _otst-observed 64 ALLOT
     _otst-tokens OAUTH2-TOKEN-SET-SIZE 0x5A FILL
     _otst-tokens O2TOK-INIT? O2TOK-S-OK = _otst-assert
     _otst-tokens O2TOK.GENERATION @ 1 = _otst-assert
-    _otst-tokens _O2TOK.STAGE-ACCESS
-        O2TOK-ACCESS-CAPACITY _otst-zero? _otst-assert
+    _otst-tokens _otst-stage-empty? _otst-assert
 
     _otst-set O2TOK-S-OK = _otst-assert
     _otst-tokens O2TOK-PRESENCE
@@ -124,15 +134,11 @@ CREATE _otst-observed 64 ALLOT
         _otst-bytes= _otst-assert
     _otst-tokens _O2TOK.REFRESH _otst-refresh 11
         _otst-bytes= _otst-assert
-    _otst-tokens _O2TOK.STAGE-ACCESS
-        O2TOK-ACCESS-CAPACITY _otst-zero? _otst-assert
-    _otst-tokens _O2TOK.STAGE-REFRESH
-        O2TOK-REFRESH-CAPACITY _otst-zero? _otst-assert
-    _otst-tokens _O2TOK.STAGE-ID
-        O2TOK-ID-CAPACITY _otst-zero? _otst-assert
+    _otst-tokens _otst-stage-empty? _otst-assert
 
+    \ A source inside the object itself is an alias.
     _otst-tokens O2TOK.GENERATION @ _otst-generation !
-    _otst-tokens O2TOK.ACCESS 1
+    _otst-tokens 64 + 1
     _otst-access 12 _otst-refresh 11
     112 _otst-tokens O2TOK-SET
         O2TOK-S-ALIAS = _otst-assert
@@ -243,8 +249,7 @@ CREATE _otst-observed 64 ALLOT
         _otst-bytes= _otst-assert
     _otst-tokens _O2TOK.REFRESH _otst-new-refresh 9
         _otst-bytes= _otst-assert
-    _otst-tokens _O2TOK.STAGE-ACCESS
-        O2TOK-ACCESS-CAPACITY _otst-zero? _otst-assert
+    _otst-tokens _otst-stage-empty? _otst-assert
     _otst-lease _O2LEASE.OWNER @ 0= _otst-assert
     _otst-old-lease _otst-tokens O2TOK-REFRESH-ABORT
         O2TOK-S-STALE = _otst-assert
@@ -284,15 +289,86 @@ CREATE _otst-observed 64 ALLOT
     _otst-tokens O2TOK-PRESENCE
         O2TOK-S-OK = _otst-assert
         0= _otst-assert
-    _otst-tokens O2TOK.ACCESS O2TOK-ACCESS-CAPACITY
-        _otst-zero? _otst-assert
-    _otst-tokens _O2TOK.REFRESH O2TOK-REFRESH-CAPACITY
-        _otst-zero? _otst-assert
-    _otst-tokens O2TOK.ID O2TOK-ID-CAPACITY
-        _otst-zero? _otst-assert
+    _otst-tokens O2TOK.ACCESS 0= _otst-assert
+    _otst-tokens _O2TOK.REFRESH 0= _otst-assert
+    _otst-tokens O2TOK.ID 0= _otst-assert
+    _otst-tokens O2TOK.ACCESS-U @ 0= _otst-assert
+    _otst-tokens _O2TOK.REFRESH-U @ 0= _otst-assert
+    _otst-tokens O2TOK.ID-U @ 0= _otst-assert
     _otst-lease _O2LEASE.OWNER @ 0= _otst-assert
     _otst-old-lease _otst-tokens O2TOK-REFRESH-ABORT
         O2TOK-S-STALE = _otst-assert
+    _otst-stack ;
+
+\ Tokens far past the 8 KiB and 4 KiB the store once held, each in a
+\ buffer of exactly its length.  A buffer a token leaves is zeroed before
+\ it is freed: past the allocator's first cells, which hold its free-list
+\ link, its bytes read zero.
+40000 CONSTANT _OTST-LONG-ACCESS-U
+20000 CONSTANT _OTST-LONG-REFRESH-U
+30000 CONSTANT _OTST-LONG-ID-U
+VARIABLE _otst-long-a
+VARIABLE _otst-long-r
+VARIABLE _otst-long-i
+VARIABLE _otst-left-a
+VARIABLE _otst-left-r
+VARIABLE _otst-left-i
+
+: _otst-left-zero?  ( buffer length -- flag ) 16 - SWAP 16 + SWAP _otst-zero? ;
+
+: _otst-test-long-tokens  ( -- )
+    _OTST-LONG-ACCESS-U ALLOCATE 0= _otst-assert
+        DUP _otst-long-a ! _OTST-LONG-ACCESS-U 0xE5 FILL
+    _OTST-LONG-REFRESH-U ALLOCATE 0= _otst-assert
+        DUP _otst-long-r ! _OTST-LONG-REFRESH-U 0xE6 FILL
+    _OTST-LONG-ID-U ALLOCATE 0= _otst-assert
+        DUP _otst-long-i ! _OTST-LONG-ID-U 0xE7 FILL
+    _otst-tokens O2TOK-INIT? O2TOK-S-OK = _otst-assert
+    _otst-long-i @ _OTST-LONG-ID-U _otst-long-a @ _OTST-LONG-ACCESS-U
+    _otst-long-r @ _OTST-LONG-REFRESH-U 444 _otst-tokens O2TOK-SET
+        O2TOK-S-OK = _otst-assert
+    _otst-tokens O2TOK.ACCESS-U @ _OTST-LONG-ACCESS-U = _otst-assert
+    _otst-tokens _O2TOK.REFRESH-U @ _OTST-LONG-REFRESH-U = _otst-assert
+    _otst-tokens O2TOK.ID-U @ _OTST-LONG-ID-U = _otst-assert
+    _otst-tokens O2TOK.ACCESS _otst-long-a @ _OTST-LONG-ACCESS-U
+        _otst-bytes= _otst-assert
+    _otst-tokens _O2TOK.REFRESH _otst-long-r @ _OTST-LONG-REFRESH-U
+        _otst-bytes= _otst-assert
+    _otst-tokens O2TOK.ID _otst-long-i @ _OTST-LONG-ID-U
+        _otst-bytes= _otst-assert
+    \ The store keeps copies of its own.
+    _otst-tokens O2TOK.ACCESS _otst-long-a @ <> _otst-assert
+    _otst-tokens _otst-stage-empty? _otst-assert
+    ['] _otst-long-capture 0xE5 _otst-tokens O2TOK-WITH-ACCESS
+        O2TOK-S-OK = _otst-assert
+    _otst-observed-u @ _OTST-LONG-ACCESS-U = _otst-assert
+
+    \ A commit that replaces the access token keeps the other two.
+    _otst-begin
+    ['] _otst-long-capture 0xE6 _otst-lease _otst-tokens
+        O2TOK-WITH-REFRESH-LEASE O2TOK-S-OK = _otst-assert
+    _otst-observed-u @ _OTST-LONG-REFRESH-U = _otst-assert
+    _otst-tokens O2TOK.ACCESS _otst-left-a !
+    0 0 _otst-new-access 5 0 0
+    555 _otst-lease _otst-tokens O2TOK-REFRESH-COMMIT
+        O2TOK-S-OK = _otst-assert
+    _otst-tokens O2TOK.ACCESS-U @ 5 = _otst-assert
+    _otst-tokens _O2TOK.REFRESH _otst-long-r @ _OTST-LONG-REFRESH-U
+        _otst-bytes= _otst-assert
+    _otst-tokens O2TOK.ID _otst-long-i @ _OTST-LONG-ID-U
+        _otst-bytes= _otst-assert
+    _otst-left-a @ _OTST-LONG-ACCESS-U _otst-left-zero? _otst-assert
+
+    \ CLEAR zeroes and frees every buffer.
+    _otst-tokens _O2TOK.REFRESH _otst-left-r !
+    _otst-tokens O2TOK.ID _otst-left-i !
+    _otst-tokens O2TOK-CLEAR? O2TOK-S-OK = _otst-assert
+    _otst-tokens O2TOK.ACCESS 0= _otst-assert
+    _otst-tokens _O2TOK.REFRESH 0= _otst-assert
+    _otst-tokens O2TOK.ID 0= _otst-assert
+    _otst-left-r @ _OTST-LONG-REFRESH-U _otst-left-zero? _otst-assert
+    _otst-left-i @ _OTST-LONG-ID-U _otst-left-zero? _otst-assert
+    _otst-long-a @ FREE _otst-long-r @ FREE _otst-long-i @ FREE
     _otst-stack ;
 
 : _OTST-RUN  ( -- )
@@ -309,6 +385,7 @@ CREATE _otst-observed 64 ALLOT
     _otst-test-lease-commit
     _otst-test-cross-object-lease
     _otst-test-clear-invalidates-lease
+    _otst-test-long-tokens
     _otst-stack
     _otst-fails @ 0= IF
         ." OAUTH2 TOKEN SET PASS " _otst-checks @ . CR
