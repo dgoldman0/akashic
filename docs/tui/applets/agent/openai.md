@@ -40,8 +40,9 @@ SSE events, projects native capability schemas into function tools, runs tool
 calls through Desk's Tool Gateway and approval policy, returns tool output, and
 continues without relying on server-side conversation storage. The tools are
 those of the turn's gateway, in every request of the run; a turn without a
-gateway sends none, and a call its model makes anyway fails the run as one
-to an unavailable tool.
+gateway sends none. A call naming no tool the turn offers gets an error
+result of the provider's own, "No tool of that name is available.", which
+the model reads as the call's output when the run continues.
 
 Each session builds its requests from a configuration. An ordinary turn's
 session uses the provider's configuration, which follows the selected model.

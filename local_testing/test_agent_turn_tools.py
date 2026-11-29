@@ -12,12 +12,12 @@ catalog of one capability, and read the requests they send.
 A chat turn with the gateway sends the catalog with its first request and
 with the continuation after the tool's result.  A turn without one sends
 no tools and no tool choice, and a call its model makes anyway names no
-tool on offer: Anthropic's provider answers it with an error result of its
-own, and OpenAI's fails the run.  A run started with ARUNTIME-RUN-START
-sends no tools while the chat's gateway is set; its authority is compiled
-as Desk's broker compiles it (test_agent_dispatch.py).  A turn whose
-catalog gives two capabilities one wire name does not start.  Every
-fixture is synthetic, and no key is real.
+tool on offer: each provider answers it with an error result of its own,
+which the model reads, and the run goes on.  A run started with
+ARUNTIME-RUN-START sends no tools while the chat's gateway is set; its
+authority is compiled as Desk's broker compiles it (test_agent_dispatch.py).
+A turn whose catalog gives two capabilities one wire name does not start.
+Every fixture is synthetic, and no key is real.
 """
 
 from __future__ import annotations
@@ -217,30 +217,32 @@ def test_a_turn_without_a_gateway_offers_no_tools(forth, provider):
     assert offered(provider, bodies(forth)[1]) == [wire_name(forth)]
 
 
-def test_a_call_without_a_gateway_names_no_tool_for_anthropic(forth):
-    use(forth, "anthropic")
+def error_result(provider: str, body: dict) -> dict:
+    """The error result the continuation BODY sends for the call."""
+
+    if provider == "anthropic":
+        (result,) = body["messages"][2]["content"]
+        return {"id": result["tool_use_id"], "output": result["content"],
+                "error": result.get("is_error", False)}
+    (result,) = [item for item in body["input"]
+                 if item.get("type") == "function_call_output"]
+    return {"id": result["call_id"], "output": result["output"], "error": True}
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_call_without_a_gateway_names_no_tool_and_the_run_goes_on(forth, provider):
+    use(forth, provider)
     run(forth, ["TOOLS-OFF"])
-    queue(forth, call("anthropic", wire_name(forth)), reply("anthropic"))
+    queue(forth, call(provider, wire_name(forth)), reply(provider))
     assert send(forth, "CAPTURE$") == 0
     assert status(forth) == 0
     first, second = bodies(forth)
-    assert offered("anthropic", first) == [] and offered("anthropic", second) == []
-    assert second["messages"][2]["content"] == [{
-        "type": "tool_result", "tool_use_id": "toolu_01",
-        "content": "No tool of that name is available.", "is_error": True}]
+    assert offered(provider, first) == [] and offered(provider, second) == []
+    assert error_result(provider, second) == {
+        "id": "toolu_01" if provider == "anthropic" else "call_1",
+        "output": "No tool of that name is available.", "error": True}
     assert hits(forth) == 0
-
-
-def test_a_call_without_a_gateway_fails_the_run_for_openai(forth):
-    use(forth, "openai")
-    run(forth, ["TOOLS-OFF"])
-    queue(forth, call("openai", wire_name(forth)))
-    assert send(forth, "CAPTURE$") == 0
-    assert status(forth) == 4
-    assert "Model requested an unavailable tool" in [row[2] for row in conversation(forth)]
-    (body,) = bodies(forth)
-    assert offered("openai", body) == []
-    assert hits(forth) == 0
+    assert [row for row in conversation(forth) if row[0] == 2][-1][2].endswith("Done.")
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

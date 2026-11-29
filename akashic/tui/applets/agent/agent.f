@@ -429,7 +429,7 @@ VARIABLE _AG-AUTH-STATUS
     CASE
         1 OF S" Request scope or input was rejected" 2200 ASHELL-SEVERITY-ERROR ENDOF
         2 OF S" Another run or review is active" 2000 ASHELL-SEVERITY-WARNING ENDOF
-        3 OF S" Conversation context is full; clear it before sending" 2600
+        3 OF S" Memory ran out for this conversation; clear it before sending" 2600
             ASHELL-SEVERITY-WARNING ENDOF
         4 OF S" Model settings are not ready" 2000 ASHELL-SEVERITY-WARNING ENDOF
         ARUNTIME-E-HELD OF S" A scheduled run goes first; send again after it" 2600

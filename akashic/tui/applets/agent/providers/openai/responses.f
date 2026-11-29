@@ -542,6 +542,18 @@ VARIABLE _OAIRCI-IU
     _OAIRCI-IA @ _OAIRCI-IU @
     _OAIRCI-S @ OAIR-S.CONTEXT @ _OAIR-EMIT-STRING ;
 
+\ A call naming no tool the turn offers gets an error result of the
+\ provider's own, sent when the response ends; the model reads it as the
+\ call's output, and the run continues.
+: _OAIR-NO-TOOL  ( openai-event session -- status )
+    >R
+    OAIEV-CALL-ID DUP R@ OAIR-S.CALL-U ! R@ OAIR-S.CALL-ID SWAP CMOVE
+    S" No tool of that name is available." DUP R@ OAIR-S.TOOL-OUTPUT-U !
+    R@ OAIR-S.TOOL-OUTPUT SWAP CMOVE
+    0 R@ OAIR-S.CAP !
+    -1 R@ OAIR-S.TOOL-PENDING !
+    -1 R> OAIR-S.RESULT-READY ! 0 ;
+
 : _OAIR-SSE-EVENT-R  ( parser session -- status )
     _OAIRSE-S ! _OAIRSE-P !
     _OAIRSE-S @ OAIR-S.CONTEXT @ _OAIRSE-C !
@@ -586,8 +598,7 @@ VARIABLE _OAIRCI-IU
             THEN
             _OAIRSE-E @ OAIEV-NAME _OAIRSE-S @ OAIR-S.GATEWAY @
             ATOOLG-WIRE-FIND DUP 0= IF
-                DROP S" Model requested an unavailable tool" _OAIRSE-C @
-                _OAIR-MARK-ERROR DROP 1 EXIT
+                DROP _OAIRSE-E @ _OAIRSE-S @ _OAIR-NO-TOOL EXIT
             THEN
             _OAIRSE-CAP !
             _OAIRSE-S @ OAIR-S.ARGS DUP CV-FREE CV-INIT
