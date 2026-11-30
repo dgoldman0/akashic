@@ -736,6 +736,7 @@ GUARD _gb-guard
 ' GB-DEL-CP      CONSTANT _gb-delcp-xt
 ' GB-BS-CP       CONSTANT _gb-bscp-xt
 ' GB-SET         CONSTANT _gb-set-xt
+' GB-ROOM        CONSTANT _gb-room-xt
 ' GB-CLEAR       CONSTANT _gb-clear-xt
 ' GB-FLATTEN     CONSTANT _gb-flat-xt
 ' GB-COPY        CONSTANT _gb-copy-xt
@@ -753,6 +754,7 @@ GUARD _gb-guard
 : GB-DEL-CP      _gb-delcp-xt  _gb-guard WITH-GUARD ;
 : GB-BS-CP       _gb-bscp-xt   _gb-guard WITH-GUARD ;
 : GB-SET         _gb-set-xt    _gb-guard WITH-GUARD ;
+: GB-ROOM        _gb-room-xt   _gb-guard WITH-GUARD ;
 : GB-CLEAR       _gb-clear-xt  _gb-guard WITH-GUARD ;
 : GB-FLATTEN     _gb-flat-xt   _gb-guard WITH-GUARD ;
 : GB-COPY        _gb-copy-xt   _gb-guard WITH-GUARD ;

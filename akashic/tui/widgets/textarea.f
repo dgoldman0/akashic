@@ -2438,6 +2438,7 @@ GUARD _txta-guard
 ' TXTA-PALETTE!  CONSTANT _txta-palette-xt
 ' TXTA-ON-FOLLOW! CONSTANT _txta-onfollow-xt
 ' TXTA-ON-CARET!  CONSTANT _txta-oncaret-xt
+' TXTA-ON-REFUSE  CONSTANT _txta-onrefuse-xt
 ' TXTA-GUTTER!    CONSTANT _txta-gutter-xt
 ' TXTA-ADJUST-SCROLL CONSTANT _txta-adjustscroll-xt
 ' TXTA-DRAW-ROWS  CONSTANT _txta-drawrows-xt
@@ -2483,6 +2484,7 @@ GUARD _txta-guard
 : TXTA-PALETTE!  _txta-palette-xt _txta-guard WITH-GUARD ;
 : TXTA-ON-FOLLOW! _txta-onfollow-xt _txta-guard WITH-GUARD ;
 : TXTA-ON-CARET!  _txta-oncaret-xt  _txta-guard WITH-GUARD ;
+: TXTA-ON-REFUSE  _txta-onrefuse-xt _txta-guard WITH-GUARD ;
 : TXTA-GUTTER!    _txta-gutter-xt  _txta-guard WITH-GUARD ;
 : TXTA-ADJUST-SCROLL _txta-adjustscroll-xt _txta-guard WITH-GUARD ;
 : TXTA-DRAW-ROWS  _txta-drawrows-xt _txta-guard WITH-GUARD ;
