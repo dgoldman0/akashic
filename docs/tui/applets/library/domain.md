@@ -63,10 +63,15 @@ encodings are rejected. It admits any number of distinct tags and derived-from
 lineage facts, at most one origin, and retains a compact count/digest summary
 with the current entry.
 
-Managed history exposes current content plus three predecessors. Metadata and
-lifecycle changes advance domain revision without inventing content revisions.
-A pruned revision is `GONE`; it never falls forward to latest. Restore
-publishes retained bytes as a new current revision.
+Managed history keeps every content revision: a save or restore adds one and
+removes none, so the volume's free space is what limits it. The entry records
+its oldest kept revision, and validation accepts any from the first up to the
+current one. Metadata and lifecycle changes advance domain revision without
+inventing content revisions. An exact read of a revision that holds no kept
+content is `GONE`; it never falls forward to latest. Restore publishes
+retained bytes as a new current revision, and the revision it came from stays
+kept. A tombstone removes the whole history, however long, in physical steps
+that each delete one scratch span of rows.
 
 Archive preserves identity, content, receipt, provenance, history, and
 collection membership while excluding the document from active views.
@@ -94,7 +99,7 @@ The remaining limits are explicit work and interaction bounds:
 | title | 128 UTF-8 bytes |
 | one tag value | 24 UTF-8 bytes |
 | collection title | 64 UTF-8 bytes |
-| retained content | current plus three predecessors |
+| retained content | every revision, while the volume has room |
 | query page | at most 32 rows |
 | content materialization | bounded range; larger values stream |
 | collection membership | ordered keyset, reconciled in bounded batches |

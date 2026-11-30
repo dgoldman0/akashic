@@ -748,14 +748,6 @@
       "scale_axis": "content-bytes"
     },
     {
-      "id": "library.retained-revisions",
-      "module": "tui/applets/library/model.f",
-      "symbol": "LIB-RETAINED-REVISION-MAX",
-      "value": 4,
-      "scope": "per-record-inline",
-      "scale_axis": "revision-cardinality"
-    },
-    {
       "id": "library.query-page",
       "module": "tui/applets/library/model.f",
       "symbol": "LIB-QUERY-PAGE-MAX",

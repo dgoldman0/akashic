@@ -372,10 +372,11 @@ VARIABLE _lpo-exact-locator
     DUP IF EXIT THEN DROP
     0 ['] LIBRARY-SERVICE-TOMBSTONE _lpo-replace-finish ;
 
-: _lpo-seed-pruning  ( -- )
+: _lpo-seed-history  ( -- )
     \ Build the retained-history fixture while its document is the only
     \ indexed value.  The RAM VFS is deliberately bounded, so this keeps
     \ projection coverage from depending on unrelated copy-on-write pressure.
+    \ Six content revisions stay kept, so the first is still the oldest.
     S" prune-2" _lpo-prune-content SWAP CMOVE
     5 0 ?DO
         [CHAR] 2 I + _lpo-prune-content 6 + C!
@@ -383,7 +384,7 @@ VARIABLE _lpo-exact-locator
             LIBRARY-SERVICE-S-OK _lpo-status
     LOOP
     _lpo-entry LIBE.DOMAIN-REVISION @ 6 = _lpo-assert
-    _lpo-entry LIBE.OLDEST-CONTENT-REVISION @ 3 = _lpo-assert
+    _lpo-entry LIBE.OLDEST-CONTENT-REVISION @ 1 = _lpo-assert
     _lpo-stack ;
 
 : _lpo-seed-lifecycle  ( -- )
@@ -535,7 +536,7 @@ VARIABLE _lpo-exact-locator
     _lpo-service-init
     _lpo-stack
     3 _lpo-create-document
-    _lpo-seed-pruning
+    _lpo-seed-history
     _lpo-compact-seed-storage
     _lpo-create-documents-first
     _lpo-seed-lifecycle
@@ -1114,13 +1115,22 @@ VARIABLE _lpo-exact-locator
     _lpo-loc-b RACQ-S-NOT-FOUND _lpo-rejected
 
     \ Domain revision two on document zero was metadata-only and never a
-    \ content-frame alias.  Document three's original frame is truly pruned.
+    \ content-frame alias.
     S" managed-0" _lpo-digest-a SHA3-256-HASH
     0 _lpo-rid 2 _lpo-digest-a _lpo-loc-b _lpo-exact-loc! DROP
     _lpo-loc-b RACQ-S-GONE _lpo-rejected
+
+    \ Document three keeps every content frame, so its original frame still
+    \ acquires as an exact historical revision.
     S" managed-3" _lpo-digest-a SHA3-256-HASH
     3 _lpo-rid 1 _lpo-digest-a _lpo-loc-b _lpo-exact-loc! DROP
-    _lpo-loc-b RACQ-S-PRUNED _lpo-rejected
+    _lpo-bind-fail LBIND-INIT
+    _lpo-result-fail RACQ-RESULT-INIT
+    _lpo-loc-b _lpo-bind-fail _lpo-result-fail _lpo-attach
+        RACQ-S-OK = _lpo-assert
+    _lpo-bind-fail _lpo-result-fail RACQ-DETACH RACQ-S-OK = _lpo-assert
+    _lpo-root LIBRARY-PROJECTION-ROOT-LIVE@ 0= _lpo-assert
+    _lpo-root LIBRARY-PROJECTION-ROOT-LEASES@ 0= _lpo-assert
 
     2 _lpo-rid _lpo-loc-b _lpo-identity-loc! DROP
     _lpo-loc-b RACQ-S-TOMBSTONED _lpo-rejected

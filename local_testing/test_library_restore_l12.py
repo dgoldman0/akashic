@@ -58,6 +58,10 @@ def main() -> int:
         raise AssertionError(f"retained restore surface is incomplete: {missing}")
 
     harness.PROFILES[PROFILE] = harness.Profile(
+        # The fixture's RAM volume takes a 64 MiB arena.  KDOS gives half
+        # the machine's extended memory to the dictionary, so a 128 MiB
+        # machine leaves about 62 MiB for everything else.
+        default_ext_mem_mib=256,
         roots=(
             "persistence/store.f",
             "tui/applets/library/persistence-adapter.f",

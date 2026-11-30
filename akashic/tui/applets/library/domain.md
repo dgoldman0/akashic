@@ -78,12 +78,13 @@ title at most 64. Content and metadata lengths are checked signed values rather
 than fixed corpus allocations. A caller may materialize a bounded 64 KiB
 content window or use range/stream delivery for a larger blob.
 
-The logical managed-document history contains current content plus its three
-predecessors. Content, metadata, and lifecycle revisions are separate facts:
-metadata or archive changes advance the domain revision without inventing a
-content revision. A pruned content revision is `GONE`, never redirected to
-current. Restore reads retained immutable bytes and publishes them as a new
-current revision.
+The logical managed-document history contains every content revision, while
+the volume has room: no save or restore removes one. Content, metadata, and
+lifecycle revisions are separate facts: metadata or archive changes advance the
+domain revision without inventing a content revision. An exact read of a
+revision that holds no kept content is `GONE`, never redirected to current.
+Restore reads retained immutable bytes and publishes them as a new current
+revision; the revision it read stays kept.
 
 Archive preserves identity, receipt, provenance, content, and collection
 membership. Tombstone is terminal. It removes current content and sensitive

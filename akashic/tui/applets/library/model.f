@@ -30,7 +30,6 @@ REQUIRE ../../../utils/memory-span.f
 \ window used by callers that choose to materialize a slice.
 65536 CONSTANT LIB-CONTENT-WINDOW-MAX
 -1 1 RSHIFT CONSTANT LIB-CONTENT-LENGTH-MAX
-4     CONSTANT LIB-RETAINED-REVISION-MAX
 32    CONSTANT LIB-QUERY-PAGE-MAX
 8     CONSTANT LIB-PROJECTION-MAX
 
@@ -865,7 +864,10 @@ REQUIRE ../../../utils/memory-span.f
     DUP LIBE.KIND @ LIB-KIND-CAPTURE =
     SWAP LIBE.ORIGIN-N @ 1 = AND ;
 
-: _LIBM-ENTRY-REVISION-WINDOW?  ( entry -- flag )
+\ The kept content revisions run from the entry's oldest kept revision to
+\ its current one, and any oldest from the first up to the current one is
+\ valid.  A capture has exactly one revision.
+: _LIBM-ENTRY-REVISIONS?  ( entry -- flag )
     DUP LIBE.CURRENT-CONTENT-REVISION @ DUP 0> 0= IF
         2DROP 0 EXIT
     THEN
@@ -874,19 +876,16 @@ REQUIRE ../../../utils/memory-span.f
         DUP 1 <> IF 2DROP 0 EXIT THEN
         DROP LIBE.OLDEST-CONTENT-REVISION @ 1 = EXIT
     THEN
-    DUP LIB-RETAINED-REVISION-MAX 1- > IF
-        LIB-RETAINED-REVISION-MAX 1- -
-    ELSE
-        DROP 1
-    THEN
-    SWAP LIBE.OLDEST-CONTENT-REVISION @ = ;
+    SWAP LIBE.OLDEST-CONTENT-REVISION @
+    DUP 0> 0= IF 2DROP 0 EXIT THEN
+    >= ;
 
 : _LIBM-ENTRY-LIVE?  ( entry -- flag )
     DUP LIBE.KIND @ OVER LIBE.MEDIA @
         _LIBM-KIND-MEDIA? 0= IF DROP 0 EXIT THEN
     DUP LIBE.MEDIA @
         OVER LIBE.RECEIPT LIBR.INITIAL-MEDIA @ <> IF DROP 0 EXIT THEN
-    DUP _LIBM-ENTRY-REVISION-WINDOW? 0= IF DROP 0 EXIT THEN
+    DUP _LIBM-ENTRY-REVISIONS? 0= IF DROP 0 EXIT THEN
     DUP LIBE.CONTENT-U @
         DUP 0< SWAP LIB-CONTENT-LENGTH-MAX > OR IF
         DROP 0 EXIT

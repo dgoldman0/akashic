@@ -76,6 +76,9 @@ CREATE _LR12-large-digest
 0x55 C, 0xA0 C, 0xA5 C, 0x4E C, 0xC8 C, 0x05 C, 0x55 C, 0xD0 C,
 1 CONSTANT _LR12-target-domain
 2 CONSTANT _LR12-next-retained-domain
+\ The archive moves the document from domain revision 4 to 5 and changes
+\ only its lifecycle, so revision 5 holds no retained content.
+5 CONSTANT _LR12-metadata-domain
 0xFFFFFF0000000006 CONSTANT _LR12-uart-flush
 
 : _LR12-flush  ( -- )
@@ -124,7 +127,7 @@ CREATE _LR12-large-digest
     VFS-RAM-OPS _LR12-ops VFS-OPS-SIZE MOVE
     VFS-RAM-BINDING _LR12-binding VFS-BINDING-DESC-SIZE MOVE
     _LR12-ops _LR12-binding VB.OPS !
-    33554432 A-XMEM ARENA-NEW DUP 0= _LR12-assert DROP _LR12-arena !
+    67108864 A-XMEM ARENA-NEW DUP 0= _LR12-assert DROP _LR12-arena !
     _LR12-arena @ _LR12-binding 0 VFS-NEW _LR12-ior ! _LR12-vfs !
     _LR12-ior @ 0= _LR12-assert
     _LR12-vfs @ 0<> _LR12-assert
@@ -171,7 +174,8 @@ CREATE _LR12-large-digest
 
 : _LR12-create  ( -- )
     _LR12-draft!
-    _LR12-entry _LR12-content 0 0 0 _LR12-entry-out
+    _LR12-entry _LR12-content 0 0
+    _LR12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LR12-entry-out
         _LR12-adapter _LR12-work LIBPA-DOCUMENT-CREATE-EXACT
         LIBPA-S-OK _LR12-status
     _LR12-entry-out _LR12-entry LIB-ENTRY-SIZE MOVE
@@ -195,6 +199,74 @@ CREATE _LR12-large-digest
         LIBPA-DOCUMENT-CONTENT-REPLACE-EXACT
         LIBPA-S-OK _LR12-status
     _LR12-entry-out _LR12-entry LIB-ENTRY-SIZE MOVE ;
+
+\ A short document of its own, created and tombstoned before the restored
+\ document exists, so removing its body's search postings costs little.
+: _LR12-small-draft!  ( -- )
+    _LR12-draft LIBRARY-DOCUMENT-INITIAL-DRAFT-INIT
+    _LR12-draft LSDID.ID RID-CLEAR
+    0x42 _LR12-draft LSDID.ID !
+    _LR12-draft LSDID.OPERATION-KEY RID-CLEAR
+    0x52 _LR12-draft LSDID.OPERATION-KEY !
+    LIB-KIND-MANAGED-DOCUMENT _LR12-draft LSDID.KIND !
+    LIB-MEDIA-TEXT-PLAIN _LR12-draft LSDID.MEDIA !
+    _LR12-work LIBPA-INDEX-MUTATION-SEQUENCE@ 1+
+        _LR12-draft LSDID.MUTATION-SEQUENCE !
+    S" small one"
+    DUP _LR12-draft LSDID.CONTENT-U !
+    DROP _LR12-draft LSDID.CONTENT-A !
+    S" Tombstoned history"
+    DUP _LR12-draft LSDID.TITLE-U !
+    _LR12-draft LSDID.TITLE SWAP MOVE
+    0 0 _LR12-draft LIBRARY-DOCUMENT-INITIAL-DRAFT-FACTS!
+        _LIBDV-S-OK _LR12-status
+    _LR12-draft LIBRARY-DOCUMENT-INITIAL-DRAFT-VALID? _LR12-assert
+    _LR12-draft _LR12-entry _LR12-content
+        LIBRARY-SERVICE-PREPARE-MANAGED-CREATE
+        _LIBDV-S-OK _LR12-status ;
+
+: _LR12-history-gone  ( domain -- )
+    _LR12-entry LIBE.ID SWAP _LR12-current
+        _LR12-adapter _LR12-work LIBPA-HISTORY-READ
+        LIBPA-S-NOT-FOUND _LR12-status ;
+
+: _LR12-tombstone-history  ( -- )
+    \ The short document keeps five content revisions, at domain revisions
+    \ 1-5, more than the old window of four, and its tombstone removes
+    \ every one of them.
+    _LR12-small-draft!
+    _LR12-entry _LR12-content 0 0
+    _LR12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LR12-entry-out
+        _LR12-adapter _LR12-work LIBPA-DOCUMENT-CREATE-EXACT
+        LIBPA-S-OK _LR12-status
+    _LR12-entry-out _LR12-entry LIB-ENTRY-SIZE MOVE
+    S" small two" _LR12-replace
+    S" small three" _LR12-replace
+    S" small four" _LR12-replace
+    S" small five" _LR12-replace
+    _LR12-entry LIBE.CURRENT-CONTENT-REVISION @ 5 = _LR12-assert
+    _LR12-entry LIBE.OLDEST-CONTENT-REVISION @ 1 = _LR12-assert
+    _LR12-entry LIBE.ID 1 _LR12-current
+        _LR12-adapter _LR12-work LIBPA-HISTORY-READ
+        LIBPA-S-OK _LR12-status
+    _LR12-entry
+    _LR12-work LIBPA-INDEX-MUTATION-SEQUENCE@ 1+
+    _LR12-entry-next LIBRARY-SERVICE-PREPARE-TOMBSTONE-NEXT
+        _LIBDV-S-OK _LR12-status
+    _LR12-entry-next
+    _LR12-work LIBPA-INDEX-LOGICAL-GENERATION@
+    _LR12-entry LIBE.DOMAIN-REVISION @
+    _LR12-entry-out _LR12-adapter _LR12-work
+        LIBPA-DOCUMENT-TOMBSTONE-EXACT
+        LIBPA-S-OK _LR12-status
+    _LR12-entry-out LIBE.LIFECYCLE @
+        LIB-LIFECYCLE-TOMBSTONED = _LR12-assert
+    1 _LR12-history-gone
+    2 _LR12-history-gone
+    3 _LR12-history-gone
+    4 _LR12-history-gone
+    5 _LR12-history-gone
+    _LR12-stack ;
 
 : _LR12-four-content-revisions  ( -- )
     S" seed two" _LR12-replace
@@ -292,7 +364,8 @@ CREATE _LR12-large-digest
         _LR12-entry LIBE.DOMAIN-REVISION @ 1+ = _LR12-assert
     _LR12-entry-next LIBE.CURRENT-CONTENT-REVISION @ 5 =
         _LR12-assert
-    _LR12-entry-next LIBE.OLDEST-CONTENT-REVISION @ 2 =
+    \ Every earlier revision stays kept, so the oldest is still the first.
+    _LR12-entry-next LIBE.OLDEST-CONTENT-REVISION @ 1 =
         _LR12-assert
     _LR12-entry-next LIBE.CONTENT-U @ _LR12-large-u =
         _LR12-assert
@@ -450,9 +523,12 @@ CREATE _LR12-large-digest
     _LR12-restored _LIBPAC.DIGEST LIB-DIGEST-SIZE
         _LR12-bytes= _LR12-assert
 
+    \ The revision restored from stays kept beside the new current one.
     _LR12-entry LIBE.ID _LR12-target-domain _LR12-current
         _LR12-adapter _LR12-work LIBPA-HISTORY-READ
-        LIBPA-S-NOT-FOUND _LR12-status
+        LIBPA-S-OK _LR12-status
+    _LR12-current LIBPA-CONTENT-SIZE@ _LR12-large-u =
+        _LR12-assert
     _LR12-adapter _LR12-work _LR12-candidate-count
         LIBPA-S-OK _LR12-status
     1 = _LR12-assert
@@ -539,10 +615,11 @@ CREATE _LR12-large-digest
         _LIBPIX-DESCRIPTOR-AGREES? _LR12-assert
     _LR12-stack ;
 
-: _LR12-pruned-target  ( -- )
-    \ Construct a valid next entry from the oldest still-retained descriptor,
-    \ then ask the exact owner for the independently pruned target.  Pure
-    \ preparation intentionally rejects an equal-current descriptor.
+: _LR12-missing-retained  ( -- )
+    \ Construct a valid next entry from a retained descriptor, then ask the
+    \ exact owner to restore from the archive's revision, which changed only
+    \ metadata and holds no content.  The owner reports it missing and
+    \ changes nothing.  Pure preparation rejects an equal-current descriptor.
     _LR12-entry LIBE.ID _LR12-next-retained-domain _LR12-current
         _LR12-adapter _LR12-work LIBPA-HISTORY-READ
         LIBPA-S-OK _LR12-status
@@ -554,10 +631,16 @@ CREATE _LR12-large-digest
     _LR12-entry-bad
         LIBRARY-SERVICE-PREPARE-RETAINED-RESTORE
         _LIBDV-S-OK _LR12-status
-    _LR12-entry-bad
+    _LR12-output-sentinel!
+    _LR12-store PSTORE-GENERATION@ _LR12-generation !
+    _LR12-entry-bad _LR12-metadata-domain
     _LR12-work LIBPA-INDEX-LOGICAL-GENERATION@
     _LR12-entry LIBE.DOMAIN-REVISION @
-    LIBPA-S-NOT-FOUND _LR12-rejected-restore
+    _LR12-entry-out _LR12-adapter _LR12-work
+        LIBPA-DOCUMENT-RESTORE-RETAINED-EXACT
+        LIBPA-S-NOT-FOUND _LR12-status
+    _LR12-output-unchanged? _LR12-assert
+    _LR12-generation-same? _LR12-assert
     _LR12-stack ;
 
 : _LR12-range-sink
@@ -623,6 +706,7 @@ CREATE _LR12-large-digest
     0 _LR12-fails !
     DEPTH _LR12-depth !
     _LR12-setup
+    _LR12-tombstone-history
     _LR12-create
     _LR12-four-content-revisions
     _LR12-install-large-target
@@ -632,7 +716,7 @@ CREATE _LR12-large-digest
     _LR12-restore
     _LR12-retry
     _LR12-corrupt-read-atomic
-    _LR12-pruned-target
+    _LR12-missing-retained
     _LR12-cold
     _LR12-stack
     _LR12-fails @ IF
