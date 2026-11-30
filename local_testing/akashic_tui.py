@@ -12436,7 +12436,7 @@ CREATE _dt-binding VFS-BINDING-DESC-SIZE ALLOT
 
     \ An open prompt is finished or cancelled before a close asks.
     0 0 1 80 RGN-NEW DUP _dt-close-rgn ! DUP _DB-PROMPT-RGN !
-    _DB-PROMPT-BUF _DB-PROMPT-CAP PRM-NEW
+    0 0 PRM-NEW DUP PRM-GROWS!
     DUP _dt-close-prompt ! _DB-PROMPT !
     _DB-PRM-TASK S" New task:" _DB-SHOW-PROMPT
     _DB-PROMPT @ PRM-ACTIVE? _dt-assert

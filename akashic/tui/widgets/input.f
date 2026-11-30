@@ -28,7 +28,9 @@
 \  instead of refusing what does not fit: it takes a buffer of its own,
 \  twice the size or the need, moves the text and wipes the buffer it
 \  left, so only memory bounds its text.  It frees that buffer when wiped
-\  and with itself.
+\  and with itself.  Text an input refuses, because its fixed buffer is
+\  full or memory cannot hold the text of an input that grows, is told to
+\  the word INP-REFUSE-XT holds, so a shell can say so.
 \
 \  Input Descriptor (header + 11 cells = 128 bytes):
 \    +0..+32  widget header   type=WDG-T-INPUT
@@ -87,6 +89,20 @@ REQUIRE ../../utils/memory-span.f
 VARIABLE _INP-RM-W
 VARIABLE _INP-RM-NEED
 VARIABLE _INP-RM-NEW
+
+\ Why an input refused text, as INP-REFUSE-XT is told it.
+1 CONSTANT INP-R-FULL      \ the fixed buffer it was given is full
+2 CONSTANT INP-R-MEMORY    \ memory cannot hold the text of one that grows
+
+\ The word told when any input refuses text: ( widget reason -- ), or 0.
+\ The input's text stays as it was.
+VARIABLE INP-REFUSE-XT  ( holds: xt( widget reason -- ) )
+0 INP-REFUSE-XT !
+
+: _INP-REFUSE  ( widget -- )
+    INP-REFUSE-XT @ ?DUP 0= IF DROP EXIT THEN
+    >R DUP _INP-O-GROWS + @ INP-F-GROWS AND
+    IF INP-R-MEMORY ELSE INP-R-FULL THEN R> EXECUTE ;
 
 \ Whether the buffer can hold NEED bytes: it can, or the widget grows and
 \ takes one that can, twice the size or NEED, 64 bytes at least, with the
@@ -323,20 +339,28 @@ VARIABLE _INP-CHARS      \ its characters, for _INP-K-UNITS
 \ =====================================================================
 
 \ _INP-INSERT ( cp widget -- )
-\   Insert codepoint at cursor position, replacing any selection.
-\   Rejects insertion if buffer would overflow capacity.
+\   Insert codepoint at cursor position, replacing any selection.  The
+\   room for the result is taken first, so an insertion the buffer or
+\   memory refuses changes nothing and is told (_INP-REFUSE).
 VARIABLE _INP-INS-TMP
 CREATE _INP-INS-BUF 4 ALLOT               \ temp encode buffer (max 4 bytes)
 
+\ _INP-SEL-BYTES ( widget -- u )   The bytes a selection holds, or 0.
+: _INP-SEL-BYTES  ( widget -- u )
+    DUP _INP-SEL? 0= IF DROP 0 EXIT THEN _INP-SEL-RANGE SWAP - ;
+
 : _INP-INSERT  ( cp widget -- )
-    DUP _INP-DEL-SEL DROP
     SWAP                                    \ ( widget cp )
     _INP-INS-BUF UTF8-ENCODE               \ ( widget buf' )
     _INP-INS-BUF - _INP-INS-TMP !          \ byte count of encoded cp
-    \ Room for it, the buffer grown when the widget grows it
-    DUP _INP-O-BUF-LEN + @
+    \ Room for the text without the selection and with the codepoint,
+    \ the buffer grown when the widget grows it
+    DUP _INP-O-BUF-LEN + @ OVER _INP-SEL-BYTES -
     _INP-INS-TMP @ +                        \ new length
-    OVER _INP-ROOM 0= IF DROP EXIT THEN     \ no room — reject
+    OVER _INP-ROOM 0= IF                    \ no room — refuse, and say so
+        _INP-REFUSE EXIT
+    THEN
+    DUP _INP-DEL-SEL DROP
     \ Shift bytes right from cursor to make room
     DUP >R                                  \ R: widget
     R@ _INP-O-BUF-A + @
@@ -708,11 +732,12 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
 
 \ INP-SET-TEXT ( text-a text-u widget -- )
 \   Set content programmatically.  A widget that grows takes room for the
-\   whole text; otherwise, or without memory, it clamps to capacity.
+\   whole text; otherwise, or without memory, it clamps to capacity, and
+\   the clamp is told as a refusal (INP-REFUSE-XT).
 : INP-SET-TEXT  ( text-a text-u widget -- )
     >R                                      \ R: widget
     0 R@ _INP-O-BUF-LEN + !                 \ the old text moves no more
-    DUP R@ _INP-ROOM DROP
+    DUP R@ _INP-ROOM 0= IF R@ _INP-REFUSE THEN
     R@ _INP-O-BUF-CAP + @ MIN              \ clamp len
     DUP R@ _INP-O-BUF-LEN + !             \ store len
     R@ _INP-O-BUF-A + @                   \ dst

@@ -21,6 +21,13 @@ buffer it left, so only memory bounds its text. A growing widget may start
 with no buffer (`0 0`). It frees the buffer it took when wiped, so a wiped
 field holds no memory until it takes text again, and with itself.
 
+An insertion takes the room for its result, the selection it replaces
+gone, before anything changes, so one the buffer or memory refuses leaves
+the text as it was. Every refusal is told to the word `INP-REFUSE-XT`
+holds, `( widget reason -- )`, with `INP-R-FULL` when a fixed buffer is
+full and `INP-R-MEMORY` when memory cannot hold the text of an input that
+grows; Desk sets it so that the person typing hears of it.
+
 ## Characters and Cells
 
 The field's text is one bidi paragraph of automatic direction, laid out by
@@ -77,7 +84,7 @@ with U+FFFD for anything but printable ASCII.
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `INP-SET-TEXT` | `( text-a text-u widget -- )` | Set text; a growing widget takes room for all of it, others clamp to capacity; cursor at end; no selection |
+| `INP-SET-TEXT` | `( text-a text-u widget -- )` | Set text; a growing widget takes room for all of it, others clamp to capacity, and a clamp is told to `INP-REFUSE-XT`; cursor at end; no selection |
 | `INP-GET-TEXT` | `( widget -- addr len )` | Get buffer address and current length |
 | `INP-CLEAR` | `( widget -- )` | Clear buffer, reset cursor, scroll, and selection |
 | `INP-WIPE` | `( widget -- )` | Zero the whole buffer, free one the widget grew into, then clear |
@@ -110,6 +117,7 @@ shows moves that revision.
 | Word | Stack | Description |
 |------|-------|-------------|
 | `INP-ON-SUBMIT` | `( xt widget -- )` | Set submit callback (Enter key); `( widget -- )` |
+| `INP-REFUSE-XT` | `( -- a )` | Variable: the word told when any input refuses text, `( widget reason -- )`, or 0 |
 
 ### Key Handling (via `WDG-HANDLE`)
 
