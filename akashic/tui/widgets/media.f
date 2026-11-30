@@ -683,9 +683,8 @@ DEFER _MEDIA-HANDLE-D
 VARIABLE _MDW-W
 VARIABLE _MDW-COLS
 VARIABLE _MDW-ROWS
-64 CONSTANT _MDW-LINE-CAP
-CREATE _MDW-LINE _MDW-LINE-CAP ALLOT
-VARIABLE _MDW-LINE-U
+VARIABLE _MDW-AT
+VARIABLE _MDW-BARE
 
 : _MDW-NOTE-TEXT  ( note -- a u )
     CASE
@@ -696,21 +695,30 @@ VARIABLE _MDW-LINE-U
         >R 0 0 R>
     ENDCASE ;
 
-\ Append to the facts line; it holds a kind name and a size, which always
-\ fit, so nothing is ever cut in practice.
-: _MDW-ADD  ( a u -- )
-    _MDW-LINE-CAP _MDW-LINE-U @ - MIN
-    DUP >R _MDW-LINE _MDW-LINE-U @ + SWAP CMOVE R> _MDW-LINE-U +! ;
+\ Draw one part of a line at _MDW-AT, and move past it.
+: _MDW-PART  ( a u row -- )
+    >R 2DUP CW-SWIDTH -ROT R> _MDW-AT @ DRW-TEXT _MDW-AT +! ;
+
+\ The size as SIZE-FMT gives it, in SIZE-FMT's own buffer: taken again
+\ where it is drawn, so nothing drawn before can have changed it.
+: _MDW-SIZE  ( -- a u )  _MDW-W @ MEDIA-SIZE@ SIZE-FMT ;
 
 \ "kind, size": the size as SIZE-FMT gives it, with " bytes" after a bare
-\ count.
-: _MDW-KIND-SIZE  ( -- a u )
-    0 _MDW-LINE-U !
-    _MDW-W @ MEDIA-KIND@ MEDIA-KIND-NAME _MDW-ADD
-    S" , " _MDW-ADD
-    _MDW-W @ MEDIA-SIZE@ DUP SIZE-FMT _MDW-ADD
-    1024 < IF S"  bytes" _MDW-ADD THEN
-    _MDW-LINE _MDW-LINE-U @ ;
+\ count.  Its parts are drawn one after another, centred together as one
+\ text, so no buffer holds the line; the region clips what does not fit.
+: _MDW-KIND-SIZE  ( row -- row+1 )
+    >R
+    _MDW-W @ MEDIA-SIZE@ 1024 < _MDW-BARE !
+    _MDW-W @ MEDIA-KIND@ MEDIA-KIND-NAME CW-SWIDTH 2 +
+    _MDW-SIZE CW-SWIDTH +
+    _MDW-BARE @ IF 6 + THEN
+    _MDW-COLS @ SWAP - 0 MAX 2 / _MDW-AT !
+    32 R@ 0 _MDW-COLS @ DRW-HLINE
+    _MDW-W @ MEDIA-KIND@ MEDIA-KIND-NAME R@ _MDW-PART
+    S" , " R@ _MDW-PART
+    _MDW-SIZE R@ _MDW-PART
+    _MDW-BARE @ IF S"  bytes" R@ _MDW-PART THEN
+    R> 1+ ;
 
 : _MDW-CENTER  ( a u row -- row+1 )
     DUP >R 0 _MDW-COLS @ DRW-TEXT-CENTER R> 1+ ;
@@ -720,7 +728,7 @@ VARIABLE _MDW-LINE-U
 : _MDW-FACTS  ( -- )
     _MDW-ROWS @ 2/ 1- DUP 0< IF DROP 0 THEN               ( row )
     _MDW-W @ MEDIA-NAME@ ROT _MDW-CENTER
-    _MDW-W @ MEDIA-KIND@ 0< 0= IF _MDW-KIND-SIZE ROT _MDW-CENTER THEN
+    _MDW-W @ MEDIA-KIND@ 0< 0= IF _MDW-KIND-SIZE THEN
     _MDW-W @ MEDIA-NOTE@ _MDW-NOTE-TEXT ROT _MDW-CENTER DROP ;
 
 : _MEDIA-DO-DRAW  ( widget -- )
