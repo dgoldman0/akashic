@@ -1104,6 +1104,72 @@ def test_subscriptions():
 
 
 # ---------------------------------------------------------------------------
+#  Tests — journal and schema paths sized by the arena and memory
+# ---------------------------------------------------------------------------
+
+# Loops and printed labels run inside definitions.  _JADD adds N entries
+# whose new values count from 0.
+_JOURNAL_HELPERS = [
+    ': _JADD  ( n -- ) 0 ?DO 1 0 0 0 0 2 I ST-JOURNAL-ADD LOOP ;',
+    ': _JSHOW  ( -- ) ST-JOURNAL-COUNT ." CNT=" . 0 ST-JOURNAL-NTH 64 + @ ." NEWEST=" . '
+    'ST-JOURNAL-COUNT 1- ST-JOURNAL-NTH 64 + @ ." OLDEST=" . ;',
+]
+
+
+def test_journal_keeps_entries_while_the_arena_has_room():
+    """The journal grows past its first 128 entries into the arena; with
+    no room left the newest entry takes the oldest one's place; a string
+    the arena cannot otherwise hold takes room back from its oldest
+    entries; and a resize keeps the newest entries in order."""
+
+    check("journal-grows", _JOURNAL_HELPERS + [
+        'T-INIT',
+        ': _T1  300 _JADD _JSHOW ST-DOC SD.JRNL-MAX @ ." MAX=" . ;',
+        '_T1',
+    ], check_fn=lambda out: all(m in out for m in (
+        "CNT=300 ", "NEWEST=299 ", "OLDEST=0 ", "MAX=512 ")))
+
+    # 97,152 bytes of strings hold a journal of 1,024 entries, not 2,048.
+    check("journal-full-arena-keeps-newest", _JOURNAL_HELPERS + [
+        'T-INIT',
+        ': _T1  3000 _JADD _JSHOW ST-OK? ." OK=" . ;',
+        '_T1',
+    ], check_fn=lambda out: all(m in out for m in (
+        "CNT=1024 ", "NEWEST=2999 ", "OLDEST=1976 ", "OK=-1 ")))
+
+    # The 23,424 bytes left fall 16,579 short of a 40,000-byte string, so
+    # 231 of the journal's entries give their room to it.
+    check("journal-yields-to-strings", _JOURNAL_HELPERS + [
+        'T-INIT',
+        '40000 ALLOCATE DROP CONSTANT _BIG',
+        ': _T1  3000 _JADD _BIG 40000 [CHAR] z FILL _BIG 40000 S" big" ST-SET-PATH-STR'
+        ' ST-OK? ." OK=" . _JSHOW S" big" ST-GET-PATH ST-GET-STR NIP ." LEN=" . ;',
+        '_T1',
+    ], check_fn=lambda out: all(m in out for m in (
+        "OK=-1 ", "CNT=793 ", "NEWEST=2999 ", "OLDEST=2207 ", "LEN=40000 ")))
+
+    check("journal-resize-keeps-order", _JOURNAL_HELPERS + [
+        'T-INIT',
+        ': _T1  3 _JADD 500 ST-JRNL-SIZE! _JSHOW 1 ST-JOURNAL-NTH 64 + @ ." MID=" . ;',
+        '_T1',
+    ], check_fn=lambda out: all(m in out for m in (
+        "CNT=3 ", "NEWEST=2 ", "OLDEST=0 ", "MID=1 ")))
+
+
+def test_schema_path_longer_than_its_first_buffer():
+    """A schema path past the first 256 bytes finds its constraint."""
+
+    check("schema-long-path", [
+        'T-INIT',
+        ': _K  ( -- ) 300 0 DO [CHAR] k TC LOOP ;',
+        ': _T0  TR _K 5 TA ST-SET-PATH-INT ;',
+        ': _T1  TR S" _schema." 0 ?DO DUP I + C@ TC LOOP DROP _K S" .max" 0 ?DO DUP I + C@ TC LOOP DROP 3 TA ST-SET-PATH-INT ;',
+        ': _T2  TR _K TA ST-VALIDATE ." VALID=" . ST-ERR @ ." ERR=" . ;',
+        '_T0 _T1 _T2',
+    ], check_fn=lambda out: "VALID=0 " in out and "ERR=8 " in out)
+
+
+# ---------------------------------------------------------------------------
 #  Main
 # ---------------------------------------------------------------------------
 

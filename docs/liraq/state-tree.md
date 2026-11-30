@@ -52,7 +52,7 @@ REQUIRE state-tree.f
 | **Multiple trees** | Switch between trees with `ST-USE` / `ST-DOC`, identical to the DOM pattern. |
 | **Dot-separated paths** | Access any node with a single path string: `ship.systems.warp.status`. |
 | **8 value types** | Free, String, Integer, Boolean, Null, Float, Array, Object.  Float values are stored as packed IEEE-754 FP32 (software, via `akashic-fp32`). |
-| **Change journal** | Configurable circular buffer (default 128 entries, resizable via `ST-JRNL-SIZE!`) records every mutation with sequence numbers and source tags. |
+| **Change journal** | A circular buffer in the arena records every mutation with sequence numbers and source tags.  It starts with 128 entries and grows while the arena has room; when it has none, the newest entry takes the oldest one's place.  `ST-JRNL-SIZE!` sets its size. |
 | **Schema validation** | Optional type/range/length/readonly constraints stored under the `_schema` path prefix; checked via `ST-VALIDATE`. |
 | **Snapshot/restore** | Capture and restore full arena state for undo/rollback. |
 | **Subscriptions** | Path-hashed callback table fires on mutation notification. |
@@ -91,12 +91,17 @@ from the arena:
 │  Free-list threaded through +0   │
 ├──────────────────────────────────┤
 │  Journal slab                    │
-│  (128 entries × 72 bytes)        │
+│  (first 128 entries × 72 bytes)  │
 ├──────────────────────────────────┤
 │  String Pool (remaining space)   │
 │  Bump-only, grows upward         │
 └──────────────────────────────────┘
 ```
+
+A journal that fills its slab takes a slab of twice the entries from the
+top of the string pool, which shrinks by it; one already there grows down
+into the pool in place.  A string the pool cannot hold takes room back
+from a journal at the top, its empty entries first, then its oldest.
 
 ### Sizing example
 
@@ -106,7 +111,7 @@ For a 64 KiB arena with 256 max nodes:
 |---|---|
 | Descriptor | 128 bytes |
 | Node pool | 256 × 96 = 24,576 bytes |
-| Journal | 128 × 72 = 9,216 bytes |
+| Journal | 128 × 72 = 9,216 bytes, at first |
 | String pool | ~31,848 bytes (remainder) |
 
 ---
@@ -409,8 +414,11 @@ S" _secret" ST-GET-PATH SN.FLAGS @ 1 AND .  \ 1
 
 ## Journal
 
-The state tree includes a 128-entry circular journal for tracking
-mutations.  Each entry is 72 bytes (9 cells):
+The state tree keeps a circular journal of its mutations, in its arena.
+It starts with 128 entries and doubles, its entries kept in order, while
+the arena has room (see [Memory Architecture](#memory-architecture)); a
+full journal with no room to grow overwrites its oldest entry.  Each entry
+is 72 bytes (9 cells):
 
 | Offset | Field | Description |
 |---|---|---|
@@ -439,7 +447,7 @@ mutations.  Each entry is 72 bytes (9 cells):
 |---|---|---|
 | `ST-JOURNAL-ADD` | `( op path-a path-l old-type old-val new-type new-val -- )` | Record a journal entry |
 | `ST-JOURNAL-SEQ` | `( -- n )` | Current sequence number |
-| `ST-JOURNAL-COUNT` | `( -- n )` | Number of entries (max 128) |
+| `ST-JOURNAL-COUNT` | `( -- n )` | Number of entries |
 | `ST-JOURNAL-NTH` | `( n -- addr\|0 )` | Get nth most recent entry (0 = newest).  Returns 0 if out of range. |
 
 ### Example
@@ -525,8 +533,9 @@ S" v" 2 ST-ARRAY-NTH ST-GET-INT .   \ 30
 
 ## Journal Resize
 
-The journal defaults to 128 entries.  `ST-JRNL-SIZE!` resizes it,
-preserving existing entries up to the new capacity.
+The journal starts with 128 entries and grows on its own.  `ST-JRNL-SIZE!`
+gives it a size, keeping its newest entries, in order, up to the new
+capacity.
 
 ```forth
 : ST-JRNL-SIZE!  ( new-max -- )
@@ -534,10 +543,10 @@ preserving existing entries up to the new capacity.
 
 Takes the new journal slab from the top of the document's string region,
 which `ST-DOC-NEW` gives the rest of the arena, so the region shrinks by
-the slab and the old slab stays in the arena.  It then copies existing
-entries (most-recent-first, up to `min(count, new-max)`) and updates the
-descriptor.  A `new-max` less than 1 is a no-op; one the string region has
-no room for aborts.
+the slab and the old slab stays in the arena.  It then copies the newest
+`min(count, new-max)` entries, oldest first, and updates the descriptor.
+A `new-max` less than 1 is a no-op; one the string region has no room for
+aborts.
 
 ### Example
 
@@ -582,6 +591,10 @@ S" integer" S" _schema.user.age.type" ST-SET-PATH-STR
 Returns true (non-zero) if the node at `path` satisfies all
 constraints defined under `_schema.<path>.*`.  Returns false and sets
 `ST-E-SCHEMA` (8) on failure.  Returns true if no constraints exist.
+A constraint's path is built in a 256-byte buffer or, when it is longer,
+in the free part of the string pool, which it does not take; a path
+neither holds makes the validation return false and set
+`ST-E-POOL-FULL` (5).
 
 ### Error code
 
@@ -625,6 +638,13 @@ string pointer.
 
 > **Limitation:** Only one snapshot at a time (single static buffer).
 > Arena must be ≤ 64 KB.
+>
+> **Known gap:** the snapshot ends at the string pointer, so a journal
+> that has moved to the top of the string region, by growing or through
+> `ST-JRNL-SIZE!`, is not in it.  A restore puts the journal's descriptor
+> back as it was, but not those entries: after it the journal can show
+> entries made since the snapshot, or in another order.  A journal still
+> in its first slab is restored with the rest.
 
 ### Example
 
@@ -831,7 +851,7 @@ code.
 | `_ST-JRNL-ENTRY-ADDR` | `( idx -- addr )` | Address of journal entry by index |
 | `_ST-COPY-VALUE` | `( src-node dst-node -- )` | Copy scalar value between nodes (type-dispatched) |
 | `_ST-INSERT-AT` | `( new-node ref-node parent -- )` | Link new node before ref in doubly-linked child chain |
-| `_ST-SCHEMA-PATH` | `( path-a path-l suffix-a suffix-l -- addr len )` | Build `_schema.<path>.<suffix>` in scratch buffer |
+| `_ST-SCHEMA-PATH` | `( path-a path-l suffix-a suffix-l -- addr len ok? )` | Build `_schema.<path>.<suffix>` in a 256-byte buffer, or in the string pool's free part when it is longer; false when neither holds it |
 | `_ST-FNV1A` | `( addr len -- hash )` | FNV-1a hash of a byte string |
 | `_ST-NOTIFY` | `( path-a path-l -- )` | Fire matching subscription callbacks |
 

@@ -78,7 +78,7 @@ PROVIDED akashic-state-tree
 \  Defaults
 \ =====================================================================
 
-128 CONSTANT _ST-JRNL-MAX
+128 CONSTANT _ST-JRNL-FIRST    \ the entries a new document's journal starts with
 72 CONSTANT _ST-JRNL-ENTRY
 
 \ =====================================================================
@@ -198,9 +198,9 @@ VARIABLE _SDN-DOC
     0          _SDN-DOC @ SD.NODE-FREE !
     0          _SDN-DOC @ SD.NODE-USED !
     \ Allot journal slab
-    _SDN-AR @  _ST-JRNL-MAX _ST-JRNL-ENTRY * ARENA-ALLOT
+    _SDN-AR @  _ST-JRNL-FIRST _ST-JRNL-ENTRY * ARENA-ALLOT
     _SDN-DOC @ SD.JRNL-BASE !
-    _ST-JRNL-MAX  _SDN-DOC @ SD.JRNL-MAX !
+    _ST-JRNL-FIRST  _SDN-DOC @ SD.JRNL-MAX !
     0  _SDN-DOC @ SD.JRNL-POS !
     0  _SDN-DOC @ SD.JRNL-SEQ !
     0  _SDN-DOC @ SD.JRNL-CNT !
@@ -232,6 +232,57 @@ VARIABLE _SDN-DOC
 : ST-NODE-COUNT ( -- n )     ST-DOC SD.NODE-USED @ ;
 
 \ =====================================================================
+\  Journal slab
+\ =====================================================================
+\ The journal keeps a ring of _ST-JRNL-ENTRY-byte entries in a slab of
+\ the document's arena, so its entries are bounded by the arena the
+\ document was given, not by a count.  A new document's slab follows its
+\ nodes.  A full journal takes a slab of twice the entries from the top
+\ of the string region, its entries kept in order; one that already lies
+\ there grows down into the region in place.  When the region has no
+\ room, the newest entry takes the oldest one's place.  A string the
+\ region cannot hold takes room back from a journal at the top: its empty
+\ entries first, then its oldest.
+
+: _ST-JRNL-ENTRY-ADDR  ( idx -- addr )
+    _ST-JRNL-ENTRY * ST-DOC SD.JRNL-BASE @ + ;
+
+: _ST-JRNL-TOP?  ( -- flag )
+    ST-DOC SD.JRNL-BASE @ ST-DOC SD.STR-END @ = ;
+
+CREATE _STJ-TMP _ST-JRNL-ENTRY ALLOT
+
+: _ST-JRNL-SWAP  ( i j -- )
+    _ST-JRNL-ENTRY-ADDR SWAP _ST-JRNL-ENTRY-ADDR
+    DUP _STJ-TMP _ST-JRNL-ENTRY MOVE
+    2DUP _ST-JRNL-ENTRY MOVE
+    DROP _STJ-TMP SWAP _ST-JRNL-ENTRY MOVE ;
+
+: _ST-JRNL-REVERSE  ( lo hi -- )
+    BEGIN 1- 2DUP < WHILE 2DUP _ST-JRNL-SWAP SWAP 1+ SWAP REPEAT 2DROP ;
+
+\ Put the entries at the slab's end, oldest first, so that the next one
+\ goes at its start: the slab turns left by the ring's write position.
+: _ST-JRNL-TO-END  ( -- )
+    ST-DOC SD.JRNL-POS @ ?DUP 0= IF EXIT THEN
+    0 OVER _ST-JRNL-REVERSE
+    ST-DOC SD.JRNL-MAX @ _ST-JRNL-REVERSE
+    0 ST-DOC SD.JRNL-MAX @ _ST-JRNL-REVERSE
+    0 ST-DOC SD.JRNL-POS ! ;
+
+\ Give the string region at least NEED more bytes from a journal at the
+\ top, the slab shrinking from its low end.
+: _ST-JRNL-YIELD  ( need -- )
+    _ST-JRNL-TOP? 0= IF DROP EXIT THEN
+    _ST-JRNL-ENTRY 1- + _ST-JRNL-ENTRY /
+    ST-DOC SD.JRNL-MAX @ MIN DUP 0= IF DROP EXIT THEN
+    _ST-JRNL-TO-END
+    DUP _ST-JRNL-ENTRY *
+    DUP ST-DOC SD.JRNL-BASE +! ST-DOC SD.STR-END +!
+    NEGATE ST-DOC SD.JRNL-MAX +!
+    ST-DOC SD.JRNL-CNT @ ST-DOC SD.JRNL-MAX @ MIN ST-DOC SD.JRNL-CNT ! ;
+
+\ =====================================================================
 \  String pool — bump allocator from arena string region
 \ =====================================================================
 
@@ -241,7 +292,10 @@ VARIABLE _STC-D
     DUP _STC-L !
     ST-DOC SD.STR-PTR @  OVER +
     ST-DOC SD.STR-END @  > IF
-        2DROP ST-E-POOL-FULL ST-FAIL 0 0 EXIT
+        ST-DOC SD.STR-PTR @ OVER + ST-DOC SD.STR-END @ - _ST-JRNL-YIELD
+        ST-DOC SD.STR-PTR @ OVER + ST-DOC SD.STR-END @ > IF
+            2DROP ST-E-POOL-FULL ST-FAIL 0 0 EXIT
+        THEN
     THEN
     ST-DOC SD.STR-PTR @  _STC-D !
     DROP
@@ -593,8 +647,41 @@ VARIABLE _STEP-CUR
 \  Journal
 \ =====================================================================
 
-: _ST-JRNL-ENTRY-ADDR  ( idx -- addr )
-    _ST-JRNL-ENTRY * ST-DOC SD.JRNL-BASE @ + ;
+: ST-JOURNAL-SEQ    ( -- n )  ST-DOC SD.JRNL-SEQ @ ;
+: ST-JOURNAL-COUNT  ( -- n )  ST-DOC SD.JRNL-CNT @ ;
+
+: ST-JOURNAL-NTH  ( n -- addr | 0 )
+    DUP ST-DOC SD.JRNL-CNT @ >= IF DROP 0 EXIT THEN
+    ST-DOC SD.JRNL-POS @ 1- SWAP -
+    DUP 0< IF ST-DOC SD.JRNL-MAX @ + THEN
+    _ST-JRNL-ENTRY-ADDR ;
+
+\ Copy the entries, oldest first, to end MAX entries after DST.
+: _ST-JRNL-COPY-TO  ( dst max -- )
+    ST-DOC SD.JRNL-CNT @ - _ST-JRNL-ENTRY * +
+    ST-DOC SD.JRNL-CNT @ 0 ?DO
+        ST-DOC SD.JRNL-CNT @ 1- I - ST-JOURNAL-NTH OVER _ST-JRNL-ENTRY MOVE
+        _ST-JRNL-ENTRY +
+    LOOP DROP ;
+
+\ Room for one more entry: twice the entries, from the top of the string
+\ region.  False when the region has no room for them.
+VARIABLE _STJG-MAX
+: _ST-JRNL-GROW  ( -- ok? )
+    ST-DOC SD.JRNL-MAX @ 2* _ST-JRNL-FIRST MAX _STJG-MAX !
+    _ST-JRNL-TOP? IF
+        _STJG-MAX @ ST-DOC SD.JRNL-MAX @ - _ST-JRNL-ENTRY *
+        DUP ST-DOC SD.STR-END @ ST-DOC SD.STR-PTR @ - > IF DROP 0 EXIT THEN
+        _ST-JRNL-TO-END
+        NEGATE DUP ST-DOC SD.JRNL-BASE +! ST-DOC SD.STR-END +!
+    ELSE
+        _STJG-MAX @ _ST-JRNL-ENTRY *
+        DUP ST-DOC SD.STR-END @ ST-DOC SD.STR-PTR @ - > IF DROP 0 EXIT THEN
+        ST-DOC SD.STR-END @ SWAP - DUP _STJG-MAX @ _ST-JRNL-COPY-TO
+        DUP ST-DOC SD.JRNL-BASE ! ST-DOC SD.STR-END !
+        0 ST-DOC SD.JRNL-POS !
+    THEN
+    _STJG-MAX @ ST-DOC SD.JRNL-MAX ! -1 ;
 
 VARIABLE _STJ-OP
 VARIABLE _STJ-PA
@@ -603,9 +690,15 @@ VARIABLE _STJ-OT
 VARIABLE _STJ-OV
 VARIABLE _STJ-NT
 VARIABLE _STJ-NV
+
+\ A full journal grows when the arena has room; when it has none the
+\ newest entry takes the oldest one's place.  A journal that gave all its
+\ room to strings, with none to take, keeps nothing and says so.
 : ST-JOURNAL-ADD  ( op path-a path-l old-type old-val new-type new-val -- )
     _STJ-NV ! _STJ-NT ! _STJ-OV ! _STJ-OT !
     _STJ-PL ! _STJ-PA ! _STJ-OP !
+    ST-DOC SD.JRNL-CNT @ ST-DOC SD.JRNL-MAX @ >= IF _ST-JRNL-GROW DROP THEN
+    ST-DOC SD.JRNL-MAX @ 0= IF ST-E-POOL-FULL ST-FAIL EXIT THEN
     ST-DOC SD.JRNL-POS @ _ST-JRNL-ENTRY-ADDR
     ST-DOC SD.JRNL-SEQ @     OVER !
     ST-DOC SD.JRNL-SRC @     OVER 8 + !
@@ -622,15 +715,6 @@ VARIABLE _STJ-NV
     ST-DOC SD.JRNL-CNT @  ST-DOC SD.JRNL-MAX @  < IF
         1 ST-DOC SD.JRNL-CNT +!
     THEN ;
-
-: ST-JOURNAL-SEQ    ( -- n )  ST-DOC SD.JRNL-SEQ @ ;
-: ST-JOURNAL-COUNT  ( -- n )  ST-DOC SD.JRNL-CNT @ ;
-
-: ST-JOURNAL-NTH  ( n -- addr | 0 )
-    DUP ST-DOC SD.JRNL-CNT @ >= IF DROP 0 EXIT THEN
-    ST-DOC SD.JRNL-POS @ 1- SWAP -
-    DUP 0< IF ST-DOC SD.JRNL-MAX @ + THEN
-    _ST-JRNL-ENTRY-ADDR ;
 
 \ =====================================================================
 \  Gap 1.1 — ST-MERGE  (shallow object merge)
@@ -786,41 +870,24 @@ VARIABLE _STLB-P   \ parent
 \  Gap 1.3 — Journal resize
 \ =====================================================================
 
-VARIABLE _STJR-OLD
 VARIABLE _STJR-NEW
-VARIABLE _STJR-I
-VARIABLE _STJR-SRC
-VARIABLE _STJR-DST
 
 \ ST-DOC-NEW gives the document's strings the rest of its arena, so the
 \ new slab comes from the top of the string region, which shrinks by the
-\ slab; the old slab stays in the arena.  A journal the string region has
-\ no room for aborts, as an arena allotment does.
+\ slab; the old slab stays in the arena.  The newest entries that fit
+\ keep their order.  A journal the string region has no room for aborts,
+\ as an arena allotment does.
 : ST-JRNL-SIZE!  ( new-max -- )
     DUP 1 < IF DROP EXIT THEN
     _STJR-NEW !
-    ST-DOC SD.JRNL-MAX @ _STJR-OLD !
     ST-DOC SD.STR-END @ ST-DOC SD.STR-PTR @ - _ST-JRNL-ENTRY /
     _STJR-NEW @ < ABORT" ST-JRNL-SIZE!: no room for the journal"
+    ST-DOC SD.JRNL-CNT @ _STJR-NEW @ MIN ST-DOC SD.JRNL-CNT !
     ST-DOC SD.STR-END @ _STJR-NEW @ _ST-JRNL-ENTRY * -
-    DUP ST-DOC SD.STR-END !
-    _STJR-DST !
-    \ copy existing entries (up to min of old-cnt, new-max)
-    ST-DOC SD.JRNL-CNT @  _STJR-NEW @ MIN
-    _STJR-I !
-    _STJR-I @ 0 ?DO
-        I ST-JOURNAL-NTH DUP 0<> IF
-            _STJR-DST @ I _ST-JRNL-ENTRY * +
-            _ST-JRNL-ENTRY CMOVE
-        ELSE
-            DROP
-        THEN
-    LOOP
-    \ update descriptor
-    _STJR-DST @  ST-DOC SD.JRNL-BASE !
-    _STJR-NEW @  ST-DOC SD.JRNL-MAX !
-    _STJR-I @    ST-DOC SD.JRNL-CNT !
-    _STJR-I @    ST-DOC SD.JRNL-POS !  ;
+    DUP _STJR-NEW @ _ST-JRNL-COPY-TO
+    DUP ST-DOC SD.JRNL-BASE ! ST-DOC SD.STR-END !
+    _STJR-NEW @ ST-DOC SD.JRNL-MAX !
+    0 ST-DOC SD.JRNL-POS ! ;
 
 \ =====================================================================
 \  Gap 1.4 — Schema validation
@@ -837,40 +904,57 @@ VARIABLE _STJR-DST
 
 8 CONSTANT ST-E-SCHEMA     \ schema validation error
 
-CREATE _STV-BUF 256 ALLOT    \ path construction buffer
+\ A schema path is built in 256 bytes here or, when it is longer, in the
+\ free part of the document's string region, which it does not take, so
+\ the arena the document was given bounds it.  A path neither holds makes
+\ the validation fail with ST-E-POOL-FULL.
+CREATE _STV-BUF0 256 ALLOT
+VARIABLE _STV-AT
 VARIABLE _STV-LEN
+VARIABLE _STV-PA
+VARIABLE _STV-PL
+VARIABLE _STV-SA
+VARIABLE _STV-SL
+VARIABLE _STV-FULL
 
-: _STV-RESET  0 _STV-LEN ! ;
+\ _ST-SCHEMA-PATH ( path-a path-l suffix-a suffix-l -- addr len ok? )
+\   "_schema.<path>.<suffix>"; false, with 0 0, when there is no room.
+: _ST-SCHEMA-PATH  ( path-a path-l suffix-a suffix-l -- addr len ok? )
+    _STV-SL ! _STV-SA ! _STV-PL ! _STV-PA !
+    _STV-PL @ _STV-SL @ + 9 + _STV-LEN !
+    _STV-LEN @ 256 > IF
+        _STV-LEN @ ST-DOC SD.STR-END @ ST-DOC SD.STR-PTR @ - > IF
+            0 0 0 EXIT
+        THEN
+        ST-DOC SD.STR-PTR @
+    ELSE
+        _STV-BUF0
+    THEN _STV-AT !
+    S" _schema." _STV-AT @ SWAP MOVE
+    _STV-PA @ _STV-AT @ 8 + _STV-PL @ MOVE
+    [CHAR] . _STV-AT @ 8 + _STV-PL @ + C!
+    _STV-SA @ _STV-AT @ 9 + _STV-PL @ + _STV-SL @ MOVE
+    _STV-AT @ _STV-LEN @ -1 ;
 
-: _STV-APPEND  ( addr len -- )
-    DUP _STV-LEN @ + 255 > IF 2DROP EXIT THEN
-    TUCK _STV-BUF _STV-LEN @ + SWAP CMOVE
-    _STV-LEN +! ;
-
-: _STV-PATH  ( -- addr len )  _STV-BUF _STV-LEN @ ;
-
-: _ST-SCHEMA-PATH  ( path-a path-l suffix-a suffix-l -- addr len )
-    2>R 2>R
-    _STV-RESET
-    S" _schema." _STV-APPEND
-    2R> _STV-APPEND
-    S" ." _STV-APPEND
-    2R> _STV-APPEND
-    _STV-PATH ;
+\ The schema node for the path's constraint, or 0; none when there was no
+\ room for its path.
+: _ST-SCHEMA-NODE  ( path-a path-l suffix-a suffix-l -- node|0 )
+    _ST-SCHEMA-PATH 0= IF 2DROP -1 _STV-FULL ! 0 EXIT THEN
+    ST-NAVIGATE ;
 
 VARIABLE _STV-NODE
 VARIABLE _STV-ERR
 
 : ST-VALIDATE  ( path-a path-l -- flag )
     ST-CLEAR-ERR
-    0 _STV-ERR !
+    0 _STV-ERR ! 0 _STV-FULL !
     2DUP ST-NAVIGATE DUP 0= IF
         DROP 2DROP ST-E-NOT-FOUND ST-FAIL 0 EXIT
     THEN
     _STV-NODE !
     \ Check type constraint
-    2DUP S" type" _ST-SCHEMA-PATH
-    ST-NAVIGATE DUP 0<> IF
+    2DUP S" type" _ST-SCHEMA-NODE
+    DUP 0<> IF
         \ schema node has type string, compare with actual
         DUP SN.TYPE @ ST-T-STRING = IF
             ST-GET-STR                   ( path-a path-l schema-str-a schema-str-l )
@@ -889,46 +973,47 @@ VARIABLE _STV-ERR
     ELSE DROP THEN
     \ Check min constraint (integer/float): an error when the value lies
     \ below the minimum.
-    2DUP S" min" _ST-SCHEMA-PATH
-    ST-NAVIGATE DUP 0<> IF
+    2DUP S" min" _ST-SCHEMA-NODE
+    DUP 0<> IF
         _STV-NODE @ SN.TYPE @ ST-T-INTEGER = IF
             ST-GET-INT _STV-NODE @ ST-GET-INT      ( min value )
             > IF 1 _STV-ERR ! THEN
         ELSE DROP THEN
     ELSE DROP THEN
     \ Check max constraint: an error when the value lies above the maximum.
-    2DUP S" max" _ST-SCHEMA-PATH
-    ST-NAVIGATE DUP 0<> IF
+    2DUP S" max" _ST-SCHEMA-NODE
+    DUP 0<> IF
         _STV-NODE @ SN.TYPE @ ST-T-INTEGER = IF
             ST-GET-INT _STV-NODE @ ST-GET-INT      ( max value )
             < IF 1 _STV-ERR ! THEN
         ELSE DROP THEN
     ELSE DROP THEN
     \ Check min-length (string)
-    2DUP S" min-length" _ST-SCHEMA-PATH
-    ST-NAVIGATE DUP 0<> IF
+    2DUP S" min-length" _ST-SCHEMA-NODE
+    DUP 0<> IF
         _STV-NODE @ SN.TYPE @ ST-T-STRING = IF
             ST-GET-INT _STV-NODE @ SN.VAL2 @
             > IF 1 _STV-ERR ! THEN
         ELSE DROP THEN
     ELSE DROP THEN
     \ Check max-length (string)
-    2DUP S" max-length" _ST-SCHEMA-PATH
-    ST-NAVIGATE DUP 0<> IF
+    2DUP S" max-length" _ST-SCHEMA-NODE
+    DUP 0<> IF
         _STV-NODE @ SN.TYPE @ ST-T-STRING = IF
             ST-GET-INT _STV-NODE @ SN.VAL2 @
             < IF 1 _STV-ERR ! THEN
         ELSE DROP THEN
     ELSE DROP THEN
     \ Check read-only flag
-    2DUP S" read-only" _ST-SCHEMA-PATH
-    ST-NAVIGATE DUP 0<> IF
+    2DUP S" read-only" _ST-SCHEMA-NODE
+    DUP 0<> IF
         ST-GET-INT 0<> IF
             _STV-NODE @ SN.FLAGS @ ST-F-READONLY OR
             _STV-NODE @ SN.FLAGS !
         THEN
     ELSE DROP THEN
     2DROP
+    _STV-FULL @ IF ST-E-POOL-FULL ST-FAIL 0 EXIT THEN
     _STV-ERR @ 0= IF 1 ELSE ST-E-SCHEMA ST-FAIL 0 THEN ;
 
 \ =====================================================================
