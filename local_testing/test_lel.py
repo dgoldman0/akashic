@@ -1196,6 +1196,50 @@ def test_computed_linkage():
     ], '15')
 
 
+# Expressions longer than a source line are put together in _TB.  Loops and
+# printed labels run inside definitions.
+_GROWTH_HELPERS = [
+    'VARIABLE _QC',
+    ': _QS  ( a u c -- n ) _QC ! 0 -ROT 0 ?DO DUP I + C@ _QC @ = IF SWAP 1+ SWAP THEN LOOP DROP ;',
+    ': _ADD  ( a u -- ) 0 ?DO DUP I + C@ TC LOOP DROP ;',
+    ': _FILL  ( n c -- ) TR SWAP 0 ?DO DUP TC LOOP DROP ;',
+    ": _C60  TR S\" concat(\" _ADD 59 0 DO S\" 'b',\" _ADD LOOP S\" 'b')\" _ADD ;",
+]
+
+
+def test_values_strings_and_paths_grow_past_their_first_buffers():
+    """An evaluation's values, strings and paths take what memory allows:
+    60 arguments past the value stack's first 48 entries, a 6,000-byte
+    string past the scratch's first 4,096 bytes, and a 300-byte path past
+    the path buffer's first 256."""
+
+    check("concat-60-values", _GROWTH_HELPERS + [
+        ': _T1  _C60 TA LEL-EVAL ROT DROP 2DUP [CHAR] b _QS ." B=" . ." LEN=" . DROP LEL-NOMEM? ." NOMEM=" . ;',
+        ': _T2  _C60 TA LEL-EVAL ROT DROP ." AGAIN=" . DROP ;',
+        '_T1 _T2',
+    ], check_fn=lambda out: all(
+        marker in out for marker in ("B=60 ", "LEN=60 ", "NOMEM=0 ", "AGAIN=60 ")))
+
+    check("concat-6000-bytes", _GROWTH_HELPERS + [
+        'T-INIT',
+        ': _T0  3000 [CHAR] q _FILL TA S" s" ST-SET-PATH-STR ;',
+        ': _E1  S" concat(s, s)" LEL-EVAL ROT DROP ;',
+        ': _T1  _E1 2DUP [CHAR] q _QS ." Q=" . ." LEN=" . DROP LEL-NOMEM? ." NOMEM=" . ;',
+        ': _T2  _E1 [CHAR] q _QS ." AGAIN=" . _LEL-SB-N @ 6000 >= ." BASE=" . _LEL-SCHAIN @ ." CHAIN=" . ;',
+        '_T0 _T1 _T2',
+    ], check_fn=lambda out: all(
+        marker in out for marker in (
+            "Q=6000 ", "LEN=6000 ", "NOMEM=0 ", "AGAIN=6000 ",
+            "BASE=-1 ", "CHAIN=0 ")))
+
+    check("path-300-bytes", _GROWTH_HELPERS + [
+        'T-INIT',
+        ': _T0  300 [CHAR] k _FILL 42 TA ST-SET-PATH-INT ;',
+        ': _T1  TA LEL-EVAL DROP NIP ." VAL=" . LEL-NOMEM? ." NOMEM=" . ;',
+        '_T0 _T1',
+    ], check_fn=lambda out: "VAL=42 " in out and "NOMEM=0 " in out)
+
+
 # ---------------------------------------------------------------------------
 #  Main
 # ---------------------------------------------------------------------------

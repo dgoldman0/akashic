@@ -18,7 +18,10 @@
 \  Totality: every expression produces a value, never errors.
 \    Division by zero -> 0, missing path -> null, type mismatch -> 0/''/false.
 \
-\  Limits: 2048 chars max expr, 32 nesting levels, 16 args per call.
+\  Memory: the value stack, the path being built and the strings an
+\  evaluation makes start in fixed buffers and grow on the heap as an
+\  expression needs them.  An evaluation memory cannot hold gives null,
+\  and LEL-NOMEM? ( -- flag ) answers true until the next one.
 \
 
 REQUIRE ../utils/string.f
@@ -76,15 +79,35 @@ VARIABLE _LEL-TVAL2    \ token value cell 2
 
 VARIABLE _LEL-ERR      \ 0 = OK, nonzero = error
 
-\ =====================================================================
-\  Value stack — 48 entries, 3 cells each (type, val1, val2)
-\ =====================================================================
+\ Set when an evaluation runs out of memory; it then gives null.
+VARIABLE _LEL-NOMEM
+0 _LEL-NOMEM !
 
-CREATE _LEL-VS  144 CELLS ALLOT
+\ =====================================================================
+\  Value stack — 3 cells an entry (type, val1, val2)
+\ =====================================================================
+\ The stack starts in 48 entries here; when an expression needs more it
+\ doubles on the heap, its values copied, while memory allows.  _LEL-VS
+\ is where it lies now.
+
+CREATE _LEL-VS0  144 CELLS ALLOT
+VARIABLE _LEL-VS-A    0 _LEL-VS-A !     \ the heap block, or 0 for _LEL-VS0
+VARIABLE _LEL-VS-N    0 _LEL-VS-N !     \ the entries it holds
 VARIABLE _LEL-VSP
 
+: _LEL-VS  ( -- addr )  _LEL-VS-A @ ?DUP 0= IF _LEL-VS0 THEN ;
+: _LEL-VS-ROOM  ( -- n )  _LEL-VS-N @ ?DUP 0= IF 48 THEN ;
+
+: _LEL-VGROW  ( -- ok? )
+    _LEL-VS-ROOM 2* DUP 3 * CELLS ALLOCATE IF 2DROP 0 EXIT THEN
+    _LEL-VS OVER _LEL-VSP @ 3 * CELLS MOVE
+    _LEL-VS-A @ ?DUP IF FREE THEN
+    _LEL-VS-A ! _LEL-VS-N ! -1 ;
+
 : _LEL-VPUSH ( type v1 v2 -- )
-    _LEL-VSP @ 48 >= IF DROP 2DROP EXIT THEN
+    _LEL-VSP @ _LEL-VS-ROOM >= IF
+        _LEL-VGROW 0= IF DROP 2DROP -1 _LEL-NOMEM ! EXIT THEN
+    THEN
     _LEL-VSP @ 3 * CELLS _LEL-VS +
     >R                    \ R: base-addr
     R@ 16 + !             \ store v2 at offset 16
@@ -107,23 +130,37 @@ VARIABLE _LEL-VSP
     DUP @ OVER 8 + @ ROT 16 + @ ;
 
 \ =====================================================================
-\  Path buffer — 256 bytes for assembling dot-separated paths
+\  Path buffer — for assembling dot-separated paths
 \ =====================================================================
+\ A path is built in 256 bytes here, and moves to the heap, doubling,
+\ when one needs more.  Nothing keeps its address while it grows.
 
-CREATE _LEL-PBUF  256 ALLOT
+CREATE _LEL-PBUF0  256 ALLOT
+VARIABLE _LEL-PB-A    0 _LEL-PB-A !     \ the heap block, or 0 for _LEL-PBUF0
+VARIABLE _LEL-PB-N    0 _LEL-PB-N !     \ the bytes it holds
 VARIABLE _LEL-PPOS
+
+: _LEL-PBUF  ( -- addr )  _LEL-PB-A @ ?DUP 0= IF _LEL-PBUF0 THEN ;
+: _LEL-PB-ROOM  ( -- n )  _LEL-PB-N @ ?DUP 0= IF 256 THEN ;
 
 : _LEL-PRST  0 _LEL-PPOS ! ;
 
+: _LEL-PROOM  ( u -- ok? )
+    _LEL-PPOS @ + DUP _LEL-PB-ROOM > 0= IF DROP -1 EXIT THEN
+    _LEL-PB-ROOM 2* MAX DUP ALLOCATE IF 2DROP -1 _LEL-NOMEM ! 0 EXIT THEN
+    _LEL-PBUF OVER _LEL-PPOS @ MOVE
+    _LEL-PB-A @ ?DUP IF FREE THEN
+    _LEL-PB-A ! _LEL-PB-N ! -1 ;
+
 : _LEL-PAPP ( addr len -- )
-    _LEL-PPOS @ OVER + 256 > IF 2DROP EXIT THEN
+    DUP _LEL-PROOM 0= IF 2DROP EXIT THEN
     _LEL-PBUF _LEL-PPOS @ +   \ ( addr len dest )
     SWAP                       \ ( addr dest len )
     DUP >R CMOVE
     R> _LEL-PPOS +! ;
 
 : _LEL-PAPP-CH ( ch -- )
-    _LEL-PPOS @ 255 >= IF DROP EXIT THEN
+    1 _LEL-PROOM 0= IF DROP EXIT THEN
     _LEL-PBUF _LEL-PPOS @ + C!
     1 _LEL-PPOS +! ;
 
@@ -131,24 +168,72 @@ VARIABLE _LEL-PPOS
     _LEL-PBUF _LEL-PPOS @ ;
 
 \ =====================================================================
-\  Scratch string buffer — 4096 bytes, bump allocator
+\  Scratch strings
 \ =====================================================================
+\ The strings an evaluation makes stay where they are until the next
+\ evaluation, so the scratch never moves one.  They go into a base block,
+\ 4096 bytes here at first; a string that outgrows the block it is being
+\ built in moves, as far as it is built, to a new block on the heap of
+\ twice that block's size or what the string needs.  The next evaluation
+\ frees those blocks and takes, when memory allows, a base that holds them
+\ all.  A string is built between _LEL-SBEGIN and _LEL-SEND.
 
-CREATE _LEL-SBUF  4096 ALLOT
+CREATE _LEL-SBUF0  4096 ALLOT
+VARIABLE _LEL-SB-A    0 _LEL-SB-A !     \ the heap base, or 0 for _LEL-SBUF0
+VARIABLE _LEL-SB-N    0 _LEL-SB-N !     \ the bytes it holds
+VARIABLE _LEL-SEG     0 _LEL-SEG !      \ the block taken last, or 0 for the base
+VARIABLE _LEL-SEG-N   0 _LEL-SEG-N !
+VARIABLE _LEL-SCHAIN  0 _LEL-SCHAIN !   \ blocks taken: link, bytes, then data
 VARIABLE _LEL-SPOS
+VARIABLE _LEL-TSTART                  \ where the string being built starts
 
-: _LEL-SRST  0 _LEL-SPOS ! ;
+: _LEL-SBASE  ( -- addr )  _LEL-SB-A @ ?DUP 0= IF _LEL-SBUF0 THEN ;
+: _LEL-SBASE-ROOM  ( -- n )  _LEL-SB-N @ ?DUP 0= IF 4096 THEN ;
+: _LEL-SCUR  ( -- addr )  _LEL-SEG @ ?DUP 0= IF _LEL-SBASE THEN ;
+: _LEL-SCUR-ROOM  ( -- n )
+    _LEL-SEG @ IF _LEL-SEG-N @ ELSE _LEL-SBASE-ROOM THEN ;
+
+: _LEL-SCHAIN-FREE  ( -- )
+    _LEL-SCHAIN @ BEGIN ?DUP WHILE DUP @ SWAP FREE REPEAT
+    0 _LEL-SCHAIN ! ;
+
+: _LEL-SRST  ( -- )
+    _LEL-SCHAIN @ IF
+        _LEL-SBASE-ROOM
+        _LEL-SCHAIN @ BEGIN ?DUP WHILE DUP 8 + @ ROT + SWAP @ REPEAT
+        _LEL-SCHAIN-FREE
+        DUP ALLOCATE IF 2DROP ELSE
+            _LEL-SB-A @ ?DUP IF FREE THEN
+            _LEL-SB-A ! _LEL-SB-N !
+        THEN
+    THEN
+    0 _LEL-SEG ! 0 _LEL-SEG-N ! 0 _LEL-SPOS ! 0 _LEL-TSTART ! ;
+
+: _LEL-SBEGIN  ( -- )  _LEL-SPOS @ _LEL-TSTART ! ;
+: _LEL-SEND  ( -- addr len )
+    _LEL-SCUR _LEL-TSTART @ + _LEL-SPOS @ _LEL-TSTART @ - ;
+
+\ Room for U more bytes of the string being built.
+: _LEL-SROOM  ( u -- ok? )
+    _LEL-SPOS @ OVER + _LEL-SCUR-ROOM > 0= IF DROP -1 EXIT THEN
+    _LEL-SPOS @ _LEL-TSTART @ - +
+    _LEL-SCUR-ROOM 2* MAX
+    DUP 16 + ALLOCATE IF 2DROP -1 _LEL-NOMEM ! 0 EXIT THEN
+    _LEL-SCHAIN @ OVER ! 2DUP 8 + ! DUP _LEL-SCHAIN !
+    16 + _LEL-SCUR _LEL-TSTART @ + OVER _LEL-SPOS @ _LEL-TSTART @ - MOVE
+    _LEL-SEG ! _LEL-SEG-N !
+    _LEL-SPOS @ _LEL-TSTART @ - _LEL-SPOS ! 0 _LEL-TSTART ! -1 ;
 
 : _LEL-SAPP ( addr len -- )
-    _LEL-SPOS @ OVER + 4096 > IF 2DROP EXIT THEN
-    _LEL-SBUF _LEL-SPOS @ +   \ ( addr len dest )
+    DUP _LEL-SROOM 0= IF 2DROP EXIT THEN
+    _LEL-SCUR _LEL-SPOS @ +   \ ( addr len dest )
     SWAP                       \ ( addr dest len )
     DUP >R CMOVE
     R> _LEL-SPOS +! ;
 
 : _LEL-SAPP-CH ( ch -- )
-    _LEL-SPOS @ 4095 >= IF DROP EXIT THEN
-    _LEL-SBUF _LEL-SPOS @ + C!
+    1 _LEL-SROOM 0= IF DROP EXIT THEN
+    _LEL-SCUR _LEL-SPOS @ + C!
     1 _LEL-SPOS +! ;
 
 \ =====================================================================
@@ -174,7 +259,6 @@ VARIABLE _LEL-NNEG     \ negative flag
 \  Temp variables for misc use
 \ =====================================================================
 
-VARIABLE _LEL-TSTART   \ scratch pos at start of string result
 VARIABLE _LEL-TMP      \ general temp
 VARIABLE _LEL-FN-A     \ function name address
 VARIABLE _LEL-FN-L     \ function name length
@@ -234,11 +318,11 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
 
 : _LEL-SCAN-STR ( -- )
     _LEL-ADV                              \ consume opening '
-    _LEL-SPOS @                           \ ( start-offset )
+    _LEL-SBEGIN
     BEGIN
         _LEL-PEEK
         DUP -1 = IF                       \ unterminated
-            2DROP 12 _LEL-TOK ! EXIT
+            DROP 12 _LEL-TOK ! EXIT
         THEN
         DUP 39 = IF                       \ quote char
             DROP _LEL-ADV
@@ -246,8 +330,7 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
                 39 _LEL-SAPP-CH
                 _LEL-ADV
             ELSE                           \ end of string
-                DUP _LEL-SBUF + _LEL-TVAL1 !
-                _LEL-SPOS @ SWAP - _LEL-TVAL2 !
+                _LEL-SEND _LEL-TVAL2 ! _LEL-TVAL1 !
                 2 _LEL-TOK !
                 EXIT
             THEN
@@ -831,8 +914,8 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
 \ =====================================================================
 
 : _LEL-FN-CONCAT ( argc -- )
-    DUP 0= IF DROP ST-T-STRING _LEL-SBUF 0 _LEL-VPUSH EXIT THEN
-    _LEL-SPOS @  >R           \ save scratch start; R: start
+    DUP 0= IF DROP ST-T-STRING _LEL-SBUF0 0 _LEL-VPUSH EXIT THEN
+    _LEL-SBEGIN
     _LEL-VSP @ OVER -         \ ( argc base-idx )
     OVER 0 ?DO
         DUP I + _LEL-VIDX
@@ -841,7 +924,7 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
     LOOP
     DROP                       \ drop base-idx
     _LEL-VPOP-N               \ pop all args
-    _LEL-SBUF R@ + _LEL-SPOS @ R> -
+    _LEL-SEND
     ST-T-STRING -ROT _LEL-VPUSH ;
 
 : _LEL-FN-LENGTH ( -- )
@@ -858,16 +941,14 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
 : _LEL-FN-UPPER ( -- )
     _LEL-VPOP _LEL-COERCE-STR
     DUP 0= IF ST-T-STRING -ROT _LEL-VPUSH EXIT THEN
-    _LEL-SPOS @ >R  _LEL-SAPP
-    _LEL-SBUF R@ + _LEL-SPOS @ R> -
+    _LEL-SBEGIN _LEL-SAPP _LEL-SEND
     2DUP STR-TOUPPER
     ST-T-STRING -ROT _LEL-VPUSH ;
 
 : _LEL-FN-LOWER ( -- )
     _LEL-VPOP _LEL-COERCE-STR
     DUP 0= IF ST-T-STRING -ROT _LEL-VPUSH EXIT THEN
-    _LEL-SPOS @ >R  _LEL-SAPP
-    _LEL-SBUF R@ + _LEL-SPOS @ R> -
+    _LEL-SBEGIN _LEL-SAPP _LEL-SEND
     2DUP STR-TOLOWER
     ST-T-STRING -ROT _LEL-VPUSH ;
 
@@ -909,9 +990,9 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
 
 : _LEL-FN-TO-STRING ( -- )
     _LEL-VSP @ 1- 3 * CELLS _LEL-VS + @ ST-T-STRING = IF EXIT THEN
-    _LEL-SPOS @ >R
+    _LEL-SBEGIN
     _LEL-VPOP _LEL-COERCE-STR _LEL-SAPP
-    _LEL-SBUF R@ + _LEL-SPOS @ R> -
+    _LEL-SEND
     ST-T-STRING -ROT _LEL-VPUSH ;
 
 : _LEL-FN-TO-NUMBER ( -- )
@@ -1116,7 +1197,7 @@ VARIABLE _XT-DISPATCH-EXT   0 _XT-DISPATCH-EXT !
 
 : LEL-EVAL ( expr-a expr-l -- type v1 v2 )
     _LEL-SRST  _LEL-PRST
-    0 _LEL-ERR !
+    0 _LEL-ERR ! 0 _LEL-NOMEM !
     0 _LEL-VSP !
     _LEL-SLEN ! _LEL-SRC !
     0 _LEL-POS !
@@ -1125,11 +1206,16 @@ VARIABLE _XT-DISPATCH-EXT   0 _XT-DISPATCH-EXT !
         ST-T-NULL 0 0 EXIT
     THEN
     _LEL-EXPR
-    _LEL-ERR @ IF
+    _LEL-ERR @ _LEL-NOMEM @ OR IF
         0 _LEL-VSP !
         ST-T-NULL 0 0 EXIT
     THEN
     _LEL-VPOP ;
+
+\ LEL-NOMEM? ( -- flag )
+\   True when the last evaluation ran out of memory for its values, a
+\   string or a path, and so gave null.
+: LEL-NOMEM?  ( -- flag )  _LEL-NOMEM @ ;
 
 : LEL-SET-CONTEXT ( item-node index -- )
     _LEL-INDEX ! _LEL-ITEM ! ;
@@ -1161,7 +1247,7 @@ VARIABLE _LEL-RI                               \ scan index
     _LEL-SCH-L @ 0= IF
         ST-T-STRING _LEL-SRC-A @ _LEL-SRC-L @ _LEL-VPUSH EXIT
     THEN
-    _LEL-SPOS @ >R
+    _LEL-SBEGIN
     0 _LEL-RI !
     BEGIN
         _LEL-RI @ _LEL-SRC-L @ < WHILE
@@ -1182,7 +1268,7 @@ VARIABLE _LEL-RI                               \ scan index
             1 _LEL-RI +!
         THEN
     REPEAT
-    ST-T-STRING _LEL-SBUF R@ + _LEL-SPOS @ R> - _LEL-VPUSH ;
+    ST-T-STRING _LEL-SEND _LEL-VPUSH ;
 
 \ ----- split(str, delim) — produces state-tree array under _scratch -----
 VARIABLE _LEL-SPD-A   VARIABLE _LEL-SPD-L    \ delimiter string
@@ -1258,7 +1344,7 @@ VARIABLE _LEL-JN                               \ child count
     _LEL-JN @ 0= IF
         ST-T-STRING S" " _LEL-VPUSH EXIT
     THEN
-    _LEL-SPOS @ >R
+    _LEL-SBEGIN
     _LEL-JARR @ SN.FCHILD @
     0 _LEL-JI !
     BEGIN
@@ -1273,7 +1359,7 @@ VARIABLE _LEL-JN                               \ child count
         SN.NEXT @
     REPEAT
     DROP
-    ST-T-STRING _LEL-SBUF R@ + _LEL-SPOS @ R> - _LEL-VPUSH ;
+    ST-T-STRING _LEL-SEND _LEL-VPUSH ;
 
 \ ----- format(number, pattern) — simplified number->string -----
 \ Pattern is ignored for now — just converts number to string.
@@ -1289,8 +1375,8 @@ VARIABLE _LEL-JN                               \ child count
     ELSE
         2DROP DROP S" 0"
     THEN THEN
-    _LEL-SPOS @ >R _LEL-SAPP
-    ST-T-STRING _LEL-SBUF R@ + _LEL-SPOS @ R> - _LEL-VPUSH ;
+    _LEL-SBEGIN _LEL-SAPP
+    ST-T-STRING _LEL-SEND _LEL-VPUSH ;
 
 \ =====================================================================
 \  Phase 2.2 — Array functions

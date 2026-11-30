@@ -23,7 +23,15 @@ LEL-EVAL ( expr-a expr-l -- type v1 v2 )
 Evaluate an expression string. Returns a triple: type tag (ST-T-* constant),
 value cell 1, and value cell 2. For strings: type=1, v1=addr, v2=len.
 For integers: type=2, v1=value, v2=0. For booleans: type=3, v1=0|1, v2=0.
-For floats: type=5, v1=packed-fp32, v2=0.
+For floats: type=5, v1=packed-fp32, v2=0. A string result stays where it is
+until the next evaluation. An evaluation that runs out of memory gives null.
+
+### LEL-NOMEM?
+```forth
+LEL-NOMEM? ( -- flag )
+```
+True when the last evaluation ran out of memory for its values, a string it
+made or a path it built, and so gave null.
 
 ### LEL-SET-CONTEXT
 ```forth
@@ -212,12 +220,20 @@ These functions evaluate arguments lazily (short-circuit):
 - Boolean → `"true"` or `"false"`
 - Null → `""` (empty)
 
-## Limits
-- Max expression length: limited by source buffer
-- Value stack: 48 entries
-- Path buffer: 256 bytes
-- Scratch string buffer: 4096 bytes
-- Max function args: limited by value stack depth
+## Memory
+An evaluation's values, the strings it makes and the paths it builds take
+what memory allows; none is cut.
+- Value stack: 48 entries in LEL's own storage; past them it doubles on the
+  heap, its values copied.
+- Path buffer: 256 bytes in LEL's own storage; a longer path moves to the
+  heap, doubling.
+- Scratch strings: a 4096-byte base block. A string that outgrows its block
+  moves, as built so far, to a new heap block of twice that block's size or
+  what it needs; strings already made stay where they are. The next
+  evaluation frees those blocks and takes a base that holds them all, when
+  memory allows, so an expression that needs more scratch needs one block
+  after its first evaluation.
+- Function arguments: as many as the value stack holds.
 
 ## Computed Value Linkage
 
