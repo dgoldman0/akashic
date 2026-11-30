@@ -78,7 +78,8 @@ CREATE _LC1-tombstone-request LIBRARY-DOCUMENT-REPLACE-REQUEST-SIZE ALLOT
 
 LIB-CONTENT-WINDOW-MAX 1+ CONSTANT _LC1-large-u
 _LC1-large-u XBUF _LC1-large
-43758 XBUF _LC1-canonical
+CBR-ARGS-CANONICAL-MAX XBUF _LC1-canonical
+CREATE _LC1-member-rid RID-SIZE ALLOT
 \ SHA3-256 of 65,537 "A" bytes with offsets 32767..32769 replaced by "XYZ".
 \ This is the same deterministic retained-content fixture used by lib-rest-l12.
 CREATE _LC1-large-digest
@@ -372,8 +373,10 @@ VARIABLE _LC1-canonical-expected
         _LC1-canonical-expected @ = _LC1-assert
     _LC1-request @ CBR-ARGS-SEAL-MATCH? _LC1-assert ;
 
-: _LC1-document-canonical-boundary  ( -- )
-    _LC1-large 4096 1 FILL
+\ A document-create request whose LENGTH content bytes each need a
+\ six-byte JSON escape, with every other field at its schema bound.
+: _LC1-document-canonical-args  ( length -- )
+    _LC1-large OVER 1 FILL
     _LC1-args-free
     4 _LC1-request @ CBR.ARGS CV-MAP! _LC1-ok
     S" expected_logical_generation" 0 _LC1-args-slot
@@ -383,17 +386,27 @@ VARIABLE _LC1-canonical-expected
     S" media_type" 2 _LC1-args-slot
         _LC1-large 13 ROT CV-STRING! _LC1-ok
     S" content" 3 _LC1-args-slot
-        _LC1-large 4096 ROT CV-STRING! _LC1-ok
+        >R _LC1-large SWAP R> CV-STRING! _LC1-ok
     _LC1-request @ CBR.ARGS
         LIBRARY-CAP-DOCUMENT-CREATE CAP.IN-SCHEMA @ CS-VALIDATE-DEEP
-        0= _LC1-assert
-    \ Every payload byte needs a six-byte JSON escape.  The exact typed
-    \ envelope is therefore 25,562 bytes, not merely the 4 KiB content.
-    25562 _LC1-canonical-boundary
+        0= _LC1-assert ;
+
+\ Content has no bound of the capability's own; the request bus's
+\ canonical arguments are the bound a request meets.  With every byte a
+\ six-byte escape, 10,000 bytes, past the old 4,096, make an exact
+\ 60,986-byte envelope that seals, and 11,000 bytes make one past the
+\ 65,536-byte canonical bound, which the seal refuses.
+: _LC1-document-canonical-boundary  ( -- )
+    10000 _LC1-document-canonical-args
+    60986 _LC1-canonical-boundary
+    11000 _LC1-document-canonical-args
+    _LC1-request @ CBR-ARGS-SEAL! CBUS-S-INVALID = _LC1-assert
     _LC1-args-free ;
 
-: _LC1-collection-canonical-boundary  ( -- )
-    _LC1-large 110 1 FILL
+\ A collection-create request of COUNT members, each a 110-byte resource
+\ string of BYTE, with its title at the schema bound.
+: _LC1-collection-canonical-args  ( count byte -- )
+    _LC1-large 110 ROT FILL
     _LC1-args-free
     3 _LC1-request @ CBR.ARGS CV-MAP! _LC1-ok
     S" expected_logical_generation" 0 _LC1-args-slot
@@ -401,22 +414,47 @@ VARIABLE _LC1-canonical-expected
     S" title" 1 _LC1-args-slot
         _LC1-large 64 ROT CV-STRING! _LC1-ok
     S" members" 2 _LC1-args-slot DUP _LC1-node !
-    LIBRARY-CAPABILITY-MEMBER-MAX SWAP CV-LIST! _LC1-ok
-    LIBRARY-CAPABILITY-MEMBER-MAX 0 DO
+    OVER SWAP CV-LIST! _LC1-ok
+    0 ?DO
         _LC1-large 110 I _LC1-node @ CV-LIST-NTH CV-RESOURCE! _LC1-ok
     LOOP
     _LC1-request @ CBR.ARGS
         LIBRARY-CAP-COLLECTION-CREATE CAP.IN-SCHEMA @ CS-VALIDATE-DEEP
-        0= _LC1-assert
-    \ The 64 schema-bounded resource strings yield a 43,758-byte typed
-    \ envelope at their worst legal escaping expansion.
-    43758 _LC1-canonical-boundary
+        0= _LC1-assert ;
+
+\ Members have no bound of the capability's own either: 100 members, past
+\ the old 64, are schema-valid and seal, and the same 100 members at
+\ their worst escaping no longer fit the bus's canonical arguments.
+: _LC1-collection-canonical-boundary  ( -- )
+    100 [CHAR] a _LC1-collection-canonical-args
+    _LC1-request @ CBR-ARGS-SEAL! CBUS-S-OK = _LC1-assert
+    _LC1-request @ CBR-ARGS-SEAL-MATCH? _LC1-assert
+    100 1 _LC1-collection-canonical-args
+    _LC1-request @ CBR-ARGS-SEAL! CBUS-S-INVALID = _LC1-assert
+    _LC1-args-free ;
+
+\ A request's members are taken in a buffer of its own length, in order,
+\ and the workspace gives the buffer back when it resets.
+: _LC1-collection-members-buffer  ( -- )
+    0 100 _LC1-collection-map _LC1-node !
+    100 0 DO
+        I 1+ _LC1-member-rid _LC1-id!
+        _LC1-member-rid I _LC1-node @ CV-LIST-NTH _LC1-resource!
+    LOOP
+    _LC1-request @ _LAPP-CAPABILITY-WORK LCAPW.REQUEST !
+    S" members" _LCAP-ARG _LCAP-COLLECTION-MEMBERS@ _LC1-assert
+    _LAPP-CAPABILITY-WORK LCAPW.LIMIT @ 100 = _LC1-assert
+    _LAPP-CAPABILITY-WORK LCAPW.MEMBERS DUP 0<> _LC1-assert
+    99 RID-SIZE * + @ 100 = _LC1-assert
+    _LAPP-CAPABILITY-WORK LIBRARY-CAPABILITY-WORK-RESET _LC1-ok
+    _LAPP-CAPABILITY-WORK LCAPW.MEMBERS 0= _LC1-assert
     _LC1-args-free ;
 
 : _LC1-create-canonical-boundaries  ( -- )
     CBR-ARGS-CANONICAL-MAX 65536 = _LC1-assert
     _LC1-document-canonical-boundary
     _LC1-collection-canonical-boundary
+    _LC1-collection-members-buffer
     _LC1-stack ;
 
 ." LIBRARY CAPABILITY L1 ARGUMENTS READY" CR _LC1-flush
@@ -1106,10 +1144,14 @@ VARIABLE _LC1-canonical-expected
     _LC1-query-pagination
     _LC1-stack ;
 
-: _LC1-create-content-max  ( -- )
-    _LC1-large LIBRARY-CAPABILITY-CREATE-CONTENT-MAX [CHAR] A FILL
+\ A document past the old 4,096-byte bound is created through the
+\ capability whole.
+5000 CONSTANT _LC1-create-content-u
+
+: _LC1-create-long-content  ( -- )
+    _LC1-large _LC1-create-content-u [CHAR] A FILL
     _LAPP-SERVICE-WORK LIBRARY-SERVICE-LOGICAL-GENERATION@
-        _LC1-large LIBRARY-CAPABILITY-CREATE-CONTENT-MAX
+        _LC1-large _LC1-create-content-u
         _LC1-document-args
     0x31 _LC1-invocation!
     LIBRARY-CAP-DOCUMENT-CREATE _LC1-call CBUS-S-OK _LC1-status
@@ -1241,8 +1283,8 @@ VARIABLE _LC1-canonical-expected
     _LAPP-ENSURE-PROVISIONED LIBRARY-SERVICE-S-OK _LC1-status
     ." LIBRARY CAPABILITY CREATE BOUNDARY L1 PHASE CANONICAL" CR _LC1-flush
     _LC1-create-canonical-boundaries
-    ." LIBRARY CAPABILITY CREATE BOUNDARY L1 PHASE EXACT MAX" CR _LC1-flush
-    _LC1-create-content-max
+    ." LIBRARY CAPABILITY CREATE BOUNDARY L1 PHASE LONG CONTENT" CR _LC1-flush
+    _LC1-create-long-content
     _LC1-shell-finish ;
 
 \ ---------------------------------------------------------------------

@@ -207,9 +207,11 @@ membership work. Exact read additionally verifies member identity, requested
 document revision, active managed-text state, descriptor size/digest, and UTF-8
 content before publishing any bytes. Its 65,536-byte materialization window is
 the existing interaction bound; larger values retain the range/stream service
-path. The capability's create request takes at most 64 members, a bound of
-its own request (`LIBRARY-CAPABILITY-MEMBER-MAX`), not a fixed durable
-collection size.
+path. The capability's create request takes its members in a buffer of the
+request's own length, as many as the value format's lists hold
+(`CV-MAX-CONTAINER-LEN`); the request bus's 65,536-byte canonical argument
+bound is the one a request reaches first, and a request past it is refused
+when its arguments are sealed.
 
 ## Failure and maintenance policy
 

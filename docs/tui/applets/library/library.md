@@ -71,12 +71,14 @@ Library owner before publishing a result. They are suitable for a separately
 attenuated read-only projection; they are not automatically exposed to an
 ordinary Agent facet.
 
-Capability create accepts the complete existing 4 KiB managed-text authoring
-window. Capability read materializes up to the existing 65,536-byte Library
-content window and returns precise output-capacity failure above it. Larger
-Library values remain available through the service's bounded range/stream
-interfaces; neither capability bound limits durable corpus population or
-removes those service operations.
+Capability create accepts managed text of any length the value format and
+the request bus's 65,536-byte canonical arguments carry; a request past that
+bound is refused when its arguments are sealed. Capability read materializes
+up to the existing 65,536-byte Library content window, the bound the
+library-read-v1 profile publishes, and returns precise output-capacity
+failure above it. Larger Library values remain available through the
+service's bounded range/stream interfaces; neither capability bound limits
+durable corpus population or removes those service operations.
 
 ## Commands
 

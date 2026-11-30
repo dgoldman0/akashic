@@ -63,8 +63,9 @@ def main() -> int:
         image,
         cols=120,
         rows=34,
-        # This profile isolates the exact 4 KiB public create so the larger
-        # read/materialization workload retains its independent step budget.
+        # This profile isolates the public create past the old 4 KiB bound
+        # so the larger read/materialization workload retains its
+        # independent step budget.
         max_steps=6_000_000_000,
         timeout=210.0,
     )

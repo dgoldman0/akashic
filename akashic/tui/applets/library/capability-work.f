@@ -10,6 +10,12 @@
 \  releases that graph and wipes every borrowed request pointer, decoded
 \  identifier, content byte, and query row.  FINI must run before the XMEM
 \  block containing this workspace is returned.
+\
+\  A collection request's members lie in a heap buffer of the request's
+\  own length, so the value format's list bound and the request bus's
+\  canonical argument bound are the only bounds on them; RESET and FINI
+\  wipe and free it.  The query page and the read window keep the
+\  library-read-v1 profile's bounds.
 \ =====================================================================
 
 PROVIDED akashic-lib-cap-work
@@ -18,9 +24,7 @@ REQUIRE service.f
 REQUIRE collection-values.f
 REQUIRE ../../../interop/construction.f
 
-64 CONSTANT LIBRARY-CAPABILITY-MEMBER-MAX
 32 CONSTANT LIBRARY-CAPABILITY-QUERY-MAX
-4096 CONSTANT LIBRARY-CAPABILITY-CREATE-CONTENT-MAX
 LIB-CONTENT-WINDOW-MAX CONSTANT LIBRARY-CAPABILITY-READ-CONTENT-MAX
 
 0x4C49424341505731 CONSTANT _LCAPW-MAGIC-VALUE  \ "LIBCAPW1"
@@ -79,9 +83,9 @@ _LCAPW-SCOPED-READ LIBRARY-SCOPED-READ-REQUEST-SIZE +
     CONSTANT _LCAPW-READ-ENTRY
 _LCAPW-READ-ENTRY LIB-ENTRY-SIZE + CONSTANT _LCAPW-READ-DESCRIPTOR
 _LCAPW-READ-DESCRIPTOR LIBRARY-SERVICE-CONTENT-DESCRIPTOR-SIZE +
-    CONSTANT _LCAPW-MEMBERS
-_LCAPW-MEMBERS LIBRARY-CAPABILITY-MEMBER-MAX RID-SIZE * +
-    CONSTANT _LCAPW-HEX0
+    CONSTANT _LCAPW-MEMBERS-A
+_LCAPW-MEMBERS-A 8 +   CONSTANT _LCAPW-MEMBERS-U
+_LCAPW-MEMBERS-U 8 +   CONSTANT _LCAPW-HEX0
 _LCAPW-HEX0 SHA3-256-HEX-LEN + CONSTANT _LCAPW-HEX1
 _LCAPW-HEX1 SHA3-256-HEX-LEN + CONSTANT _LCAPW-CONTENT
 _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
@@ -126,7 +130,7 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
 : LCAPW.SCOPED-READ    ( work -- request ) _LCAPW-SCOPED-READ + ;
 : LCAPW.READ-ENTRY     ( work -- entry ) _LCAPW-READ-ENTRY + ;
 : LCAPW.READ-DESCRIPTOR ( work -- descriptor ) _LCAPW-READ-DESCRIPTOR + ;
-: LCAPW.MEMBERS        ( work -- member-rids ) _LCAPW-MEMBERS + ;
+: LCAPW.MEMBERS        ( work -- member-rids|0 ) _LCAPW-MEMBERS-A + @ ;
 : LCAPW.HEX0           ( work -- a ) _LCAPW-HEX0 + ;
 : LCAPW.HEX1           ( work -- a ) _LCAPW-HEX1 + ;
 : LCAPW.CONTENT        ( work -- a ) _LCAPW-CONTENT + ;
@@ -160,6 +164,21 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
     DUP LCAPW.READ-ENTRY LIB-ENTRY-INIT
     DROP ;
 
+\ Wipes and frees the buffer whose address and length lie at CELL.
+: _LCAPW-GIVE  ( cell -- )
+    DUP @ ?DUP IF DUP 2 PICK CELL+ @ 0 FILL FREE THEN
+    0 OVER ! 0 SWAP CELL+ ! ;
+
+\ Room for N members' RIDs, zeroed, in place of any the workspace holds;
+\ false when memory cannot hold them.
+: LIBRARY-CAPABILITY-WORK-MEMBERS  ( n work -- flag )
+    _LCAPW-MEMBERS-A + DUP _LCAPW-GIVE
+    OVER 0= IF 2DROP -1 EXIT THEN
+    SWAP RID-SIZE *
+    DUP ALLOCATE IF 2DROP DROP 0 EXIT THEN
+    DUP 2 PICK 0 FILL
+    ROT TUCK ! CELL+ ! -1 ;
+
 : LIBRARY-CAPABILITY-WORK-INIT  ( work -- status )
     DUP 0= IF DROP CBUILD-S-INVALID EXIT THEN
     DUP LIBRARY-CAPABILITY-WORK-SIZE
@@ -180,6 +199,7 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
         DROP CBUILD-S-INVALID EXIT
     THEN
     DUP LCAPW.BUILDER CVB-ABORT DUP IF NIP EXIT THEN DROP
+    DUP _LCAPW-MEMBERS-A + _LCAPW-GIVE
     DUP _LCAPW-TRANSIENT +
     LIBRARY-CAPABILITY-WORK-SIZE _LCAPW-TRANSIENT - 0 FILL
     DUP _LCAPW-VALUES-INIT
@@ -190,5 +210,6 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
         DROP CBUILD-S-INVALID EXIT
     THEN
     DUP LCAPW.BUILDER CVB-ABORT DUP IF NIP EXIT THEN DROP
+    DUP _LCAPW-MEMBERS-A + _LCAPW-GIVE
     DUP LIBRARY-CAPABILITY-WORK-SIZE 0 FILL
     DROP CBUILD-S-OK ;
