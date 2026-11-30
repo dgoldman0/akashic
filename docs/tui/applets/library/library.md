@@ -26,10 +26,10 @@ stable RID and exact domain revision into a service request. Pages carry
 semantic creation/revision keys rather than persistence cursors, so unrelated
 mutations do not invalidate navigation.
 
-Preview is deliberately bounded: the controller reads a prefix into its
-activation working set while retaining the complete content size. The service
-can deliver larger content by bounded range or stream; this applet is not a
-deep editor.
+Preview shows the whole content: the controller has the service deliver it
+into a block of its size, wiped and freed when the selection changes or
+Library closes, and content memory cannot hold is refused as "Working
+capacity reached". This applet is not a deep editor.
 
 ## Creation, reopen, and blocked state
 

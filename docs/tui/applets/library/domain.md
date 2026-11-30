@@ -254,7 +254,7 @@ row” or “the active Pad tab.”
 ## Current applet surface
 
 The executable applet browses and searches active/archived/all documents,
-previews a bounded content prefix, creates and renames managed documents,
+previews a document's whole content, creates and renames managed documents,
 archives/unarchives, browses and filters collections, inspects retained
 history, and pages in both directions. It reconstructs the first page and
 preview from existing authority on a later activation. Corrupt and future
