@@ -34858,6 +34858,11 @@ REQUIRE local_testing/library-projection.f
     # profile sets a general-XMEM reserve, so 128 MiB leaves the general
     # allocator too little for it; 256 MiB leaves about 65 MB to spare.
     default_ext_mem_mib=256,
+    # The contracts run far past the default smoke budget: 70 billion
+    # steps and an hour, the budget the Library's domain notes give this
+    # qualification.
+    smoke_max_steps=70_000_000_000,
+    smoke_timeout=3600.0,
     initial_files=(
         (
             "local_testing/library-projection.f",
@@ -34895,6 +34900,11 @@ REQUIRE local_testing/library-app-func.f
     # whose compaction writes a second page bank as large as the first,
     # about 1.7 MB each.  4 MiB no longer holds all three.
     total_sectors=16384,
+    # The contracts run far past the default smoke budget: 55 billion
+    # steps and an hour, the budget the Library's domain notes give this
+    # qualification.
+    smoke_max_steps=55_000_000_000,
+    smoke_timeout=3600.0,
     initial_files=(
         (
             "local_testing/library-app-func.f",

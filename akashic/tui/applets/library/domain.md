@@ -238,15 +238,15 @@ editing, and sibling applet routing remain deferred UI/integration work; their
 service implementation is not removed.
 
 Current focused qualification is driven by the `test_library_*_l12.py`
-wrappers, `library_managed_two_boot.py`, and these linked profiles:
+wrappers, `library_managed_two_boot.py`, and these linked profiles. Each
+profile carries its own budget, 70 billion steps for the projection
+owner and 55 billion for the applet, with an hour of wall time each:
 
 ```bash
 python3 local_testing/akashic_tui.py smoke \
-  --profile library-projection-owner-contracts \
-  --max-steps 70000000000 --timeout 3600
+  --profile library-projection-owner-contracts
 python3 local_testing/akashic_tui.py smoke \
-  --profile library-applet-functional-contracts \
-  --max-steps 55000000000 --timeout 3600
+  --profile library-applet-functional-contracts
 ```
 
 Neither qualification path requires ext4 support.
