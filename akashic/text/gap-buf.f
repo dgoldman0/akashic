@@ -10,22 +10,23 @@
 \  edits for fast line-number <-> byte-offset mapping.  GB-SET performs
 \  a full rebuild because it replaces the complete document.
 \
-\  The descriptor and byte buffer are arena-allocated.  The caller
-\  supplies that arena and buffer growth is reclaimed with it.  The
-\  line index has a different lifetime: it is a packed u32 array
-\  allocated independently so growth can release the superseded block.
-\  GB-FREE releases that index; the arena still owns the descriptor and
-\  byte buffer.
+\  The descriptor, the byte buffer and the line index (a packed u32
+\  array) lie on the heap, so only memory bounds a buffer.  Growth
+\  doubles the room, or takes what an edit needs when that is more,
+\  copies the text and wipes and frees the superseded block, so typing
+\  allocates only when the room doubles.  An insert or replacement that
+\  memory cannot give room for is refused: it changes nothing, and
+\  GB-REFUSED? answers true until the next edit that succeeds.  GB-FREE
+\  wipes and frees all three.
 \
-\  Descriptor layout (8 cells = 64 bytes):
-\    +0   buf    Byte buffer  (arena-allocated)
+\  Descriptor layout (7 cells = 56 bytes):
+\    +0   buf    Byte buffer
 \    +8   cap    Total capacity in bytes
 \    +16  gs     Gap start = logical cursor position
 \    +24  ge     Gap end (exclusive)
-\    +32  lidx   Line-start offset array (packed u32, ALLOCATE-owned)
+\    +32  lidx   Line-start offset array (packed u32)
 \    +40  lcap   Line-index capacity (entries)
 \    +48  lcnt   Line count (always >= 1)
-\    +56  arena  Arena handle (for growth allocation)
 \
 \  Buffer physical layout:
 \    [content A][.....gap.....][content B]
@@ -37,8 +38,10 @@
 \    pos >= gs -> buf[pos + (ge - gs)]
 \
 \  Public API:
-\    GB-NEW        ( cap arena -- gb )
-\    GB-FREE       ( gb -- )        release the independently-owned index
+\    GB-NEW        ( cap -- gb ior ) heap buffer of CAP bytes' room
+\    GB-FREE       ( gb -- )        wipe and free text, index and descriptor
+\    GB-REFUSED?   ( -- flag )      the last insert or replacement was refused
+\    GB-ROOM       ( addr u gb -- flag ) room for a GB-SET of that text
 \    GB-LEN        ( gb -- u )       content length
 \    GB-CURSOR     ( gb -- n )       cursor position = gs
 \    GB-BYTE@      ( pos gb -- c )   logical byte access
@@ -88,8 +91,7 @@ VARIABLE _GB-OWNED-LIMIT
 32 CONSTANT _GB-O-LIDX
 40 CONSTANT _GB-O-LCAP
 48 CONSTANT _GB-O-LCNT
-56 CONSTANT _GB-O-ARENA
-64 CONSTANT _GB-DESC-SZ
+56 CONSTANT _GB-DESC-SZ
 
 \ =====================================================================
 \  S2 -- Module Temporaries
@@ -101,6 +103,11 @@ VARIABLE _GB-LNEW        \ replacement line-index allocation
 VARIABLE _GB-LNEW-CAP    \ replacement line-index entry capacity
 
 4 CONSTANT _GB-LIDX-SZ   \ packed u32 byte offsets
+
+\ Whether the last insert or replacement was refused for want of memory.
+VARIABLE _GB-REFUSED
+0 _GB-REFUSED !
+: GB-REFUSED?  ( -- flag ) _GB-REFUSED @ ;
 
 \ =====================================================================
 \  S3 -- Basic Queries
@@ -169,63 +176,67 @@ VARIABLE _GB-LNEW-CAP    \ replacement line-index entry capacity
 
 256 CONSTANT _GB-LIDX-INIT    \ initial line-index capacity
 
-: GB-NEW  ( cap arena -- gb )
-    _GB-D !                            \ _GB-D = arena
-    _GB-D @ _GB-DESC-SZ ARENA-ALLOT   ( cap gb )
-    _GB-T !                            \ _GB-T = gb
-    _GB-D @ _GB-T @ _GB-O-ARENA + !   \ store arena in descriptor
-    _GB-D @ OVER ARENA-ALLOT           ( cap buf )
+\ GB-NEW ( cap -- gb ior )
+\   An empty buffer with room for CAP bytes, 1 at least, on the heap; 0 -1
+\   when memory cannot hold it, with nothing kept.
+: GB-NEW  ( cap -- gb ior )
+    1 MAX
+    _GB-DESC-SZ ALLOCATE IF 2DROP 0 -1 EXIT THEN _GB-T !
+    _GB-T @ _GB-DESC-SZ 0 FILL
+    DUP ALLOCATE IF 2DROP _GB-T @ FREE 0 -1 EXIT THEN
     _GB-T @ _GB-O-BUF + !             ( cap )
+    _GB-LIDX-INIT _GB-LIDX-SZ * ALLOCATE IF
+        2DROP _GB-T @ _GB-O-BUF + @ FREE _GB-T @ FREE 0 -1 EXIT
+    THEN
+    _GB-T @ _GB-O-LIDX + !            ( cap )
     DUP _GB-T @ _GB-O-CAP + !         \ cap
     0 _GB-T @ _GB-O-GS + !            \ gs = 0
     _GB-T @ _GB-O-GE + !              \ ge = cap (all gap)
-    _GB-LIDX-INIT _GB-LIDX-SZ * ALLOCATE
-    DUP IF 2DROP ABORT" GB-NEW: line index alloc failed" THEN DROP
-    _GB-T @ _GB-O-LIDX + !
     _GB-LIDX-INIT _GB-T @ _GB-O-LCAP + !
     1 _GB-T @ _GB-O-LCNT + !
     0 0 _GB-LIDX!                       \ line 0 at offset 0
-    _GB-T @ ;
+    _GB-T @ 0 ;
 
+\ GB-FREE ( gb -- )   Wipe and free the text, the index and the descriptor.
 : GB-FREE  ( gb -- )
+    ?DUP 0= IF EXIT THEN
+    DUP _GB-O-BUF + @ ?DUP IF DUP 2 PICK _GB-O-CAP + @ 0 FILL FREE THEN
     DUP _GB-O-LIDX + @ ?DUP IF FREE THEN
-    0 OVER _GB-O-LIDX + !
-    0 OVER _GB-O-LCAP + !
-    0 SWAP _GB-O-LCNT + ! ;
+    DUP _GB-DESC-SZ 0 FILL FREE ;
 
 \ =====================================================================
 \  S7 -- Growth
 \ =====================================================================
 
-\ _GB-LIDX-RESIZE ( new-lcap -- )
+\ _GB-LIDX-RESIZE ( new-lcap -- flag )
 \   Replace the packed line index transactionally: allocation must succeed
-\   before the live pointer changes or the old block is released.
-: _GB-LIDX-RESIZE  ( new-lcap -- )
-    DUP _GB-T @ _GB-O-LCAP + @ <= IF DROP EXIT THEN
+\   before the live pointer changes or the old block is released.  False,
+\   with the index as it was, when memory cannot hold the new one.
+: _GB-LIDX-RESIZE  ( new-lcap -- flag )
+    DUP _GB-T @ _GB-O-LCAP + @ <= IF DROP -1 EXIT THEN
     _GB-LNEW-CAP !
-    _GB-LNEW-CAP @ _GB-LIDX-SZ * ALLOCATE
-    DUP IF 2DROP ABORT" gap buffer: line index alloc failed" THEN DROP
+    _GB-LNEW-CAP @ _GB-LIDX-SZ * ALLOCATE IF DROP 0 EXIT THEN
     _GB-LNEW !
     _GB-T @ _GB-O-LIDX + @ _GB-LNEW @
     _GB-T @ _GB-O-LCAP + @ _GB-LIDX-SZ * CMOVE
     _GB-T @ _GB-O-LIDX + @ FREE
     _GB-LNEW @ _GB-T @ _GB-O-LIDX + !
-    _GB-LNEW-CAP @ _GB-T @ _GB-O-LCAP + ! ;
+    _GB-LNEW-CAP @ _GB-T @ _GB-O-LCAP + ! -1 ;
 
-\ _GB-LIDX-GROW ( -- )   double the line-index array.  Uses _GB-T.
-: _GB-LIDX-GROW  ( -- )
+\ _GB-LIDX-GROW ( -- flag )   double the line-index array.  Uses _GB-T.
+: _GB-LIDX-GROW  ( -- flag )
     _GB-T @ _GB-O-LCAP + @ 2 * _GB-LIDX-RESIZE ;
 
-\ _GB-GROW ( needed -- )   ensure gap >= needed bytes.  Uses _GB-T.
-\   Allocates new buffer from arena, copies both segments, abandons old.
-: _GB-GROW  ( needed -- )
-    _GB-T @ _GB-GAP  OVER >= IF DROP EXIT THEN
+\ _GB-GROW ( needed -- flag )   ensure gap >= needed bytes.  Uses _GB-T.
+\   Allocates a larger buffer, copies both segments, and wipes and frees
+\   the old one; false, with the buffer as it was, when memory cannot.
+: _GB-GROW  ( needed -- flag )
+    _GB-T @ _GB-GAP  OVER >= IF DROP -1 EXIT THEN
     \ new-cap = max( 2*cap, cap + needed )
     _GB-T @ _GB-O-CAP + @ 2 *                    ( needed nc1 )
     _GB-T @ _GB-O-CAP + @ 2 PICK +               ( needed nc1 nc2 )
     MAX NIP                                       ( new-cap )
-    \ Allocate new buffer from arena (old buf abandoned)
-    _GB-T @ _GB-O-ARENA + @ OVER ARENA-ALLOT     ( new-cap new-buf )
+    DUP ALLOCATE IF 2DROP 0 EXIT THEN             ( new-cap new-buf )
     _GB-D !                                       ( new-cap )  \ _GB-D = new-buf
     \ Copy pre-gap: old[0..gs) -> new[0..gs)
     _GB-T @ _GB-O-BUF + @  _GB-D @
@@ -237,22 +248,28 @@ VARIABLE _GB-LNEW-CAP    \ replacement line-index entry capacity
     _GB-D @  _GB-T @ _GB-O-GE + @  +  R@ +
     _GB-T @ _GB-O-CAP + @  _GB-T @ _GB-O-GE + @  -
     DUP 0> IF CMOVE ELSE DROP 2DROP THEN          ( new-cap  R: delta )
+    _GB-T @ _GB-O-BUF + @ _GB-T @ _GB-O-CAP + @ 0 FILL
+    _GB-T @ _GB-O-BUF + @ FREE
     \ Update descriptor
     _GB-D @ _GB-T @ _GB-O-BUF + !                ( new-cap  R: delta )
     R> _GB-T @ _GB-O-GE + +!                     ( new-cap )
-    _GB-T @ _GB-O-CAP + ! ;
+    _GB-T @ _GB-O-CAP + ! -1 ;
 
 \ =====================================================================
 \  S8 -- Line Index Maintenance
 \ =====================================================================
 
-\ _GB-LIDX-ENSURE ( count -- )
+\ _GB-LIDX-ENSURE ( count -- flag )
 \   Ensure the packed array can hold count entries.  A bulk operation may
 \   jump directly to its exact requirement; ordinary edits retain geometric
 \   growth so sequential typing does not resize for every new line.
-: _GB-LIDX-ENSURE  ( count -- )
-    DUP _GB-T @ _GB-O-LCAP + @ <= IF DROP EXIT THEN
+: _GB-LIDX-ENSURE  ( count -- flag )
+    DUP _GB-T @ _GB-O-LCAP + @ <= IF DROP -1 EXIT THEN
     _GB-T @ _GB-O-LCAP + @ 2 * MAX _GB-LIDX-RESIZE ;
+
+\ The LF count of the U bytes at A.
+: _GB-NL-COUNT  ( a u -- n )
+    0 -ROT 0 ?DO DUP I + C@ 10 = IF SWAP 1+ SWAP THEN LOOP DROP ;
 
 VARIABLE _GB-LCOUNT
 
@@ -269,16 +286,17 @@ VARIABLE _GB-LCOUNT
     LOOP
     _GB-LCOUNT @ ;
 
-\ _GB-REBUILD-LINES ( -- )   Full rebuild.  Uses _GB-T.
+\ _GB-REBUILD-LINES ( -- )   Full rebuild.  Uses _GB-T.  Its caller has
+\   already taken the index's room for every line.
 : _GB-REBUILD-LINES  ( -- )
-    _GB-CONTENT-LINES _GB-LIDX-ENSURE
+    _GB-CONTENT-LINES _GB-LIDX-ENSURE DROP
     1 _GB-T @ _GB-O-LCNT + !
     0 0 _GB-LIDX!                          \ line 0 at offset 0
     \ --- pre-gap: physical [0..gs), logical = physical ---
     _GB-T @ _GB-O-GS + @ 0 ?DO
         _GB-T @ _GB-O-BUF + @ I + C@ 10 = IF
             _GB-T @ _GB-O-LCNT + @
-            _GB-T @ _GB-O-LCAP + @ >= IF _GB-LIDX-GROW THEN
+            _GB-T @ _GB-O-LCAP + @ >= IF _GB-LIDX-GROW DROP THEN
             I 1+ _GB-T @ _GB-O-LCNT + @ _GB-LIDX!
             1 _GB-T @ _GB-O-LCNT + +!
         THEN
@@ -287,7 +305,7 @@ VARIABLE _GB-LCOUNT
     _GB-T @ _GB-O-CAP + @  _GB-T @ _GB-O-GE + @  ?DO
         _GB-T @ _GB-O-BUF + @ I + C@ 10 = IF
             _GB-T @ _GB-O-LCNT + @
-            _GB-T @ _GB-O-LCAP + @ >= IF _GB-LIDX-GROW THEN
+            _GB-T @ _GB-O-LCAP + @ >= IF _GB-LIDX-GROW DROP THEN
             I _GB-T @ _GB-O-GE + @ -
             _GB-T @ _GB-O-GS + @ + 1+
             _GB-T @ _GB-O-LCNT + @ _GB-LIDX!
@@ -349,7 +367,7 @@ VARIABLE _GB-LI-DEL-A
     _GB-LI-POS @ _GB-LIDX-FIRST-AFTER _GB-LI-FIRST !
     _GB-T @ _GB-O-LCNT + @ _GB-LI-OLD-CNT !
     _GB-LI-OLD-CNT @ _GB-LI-NL @ + DUP _GB-LI-NEW-CNT !
-    _GB-LIDX-ENSURE
+    _GB-LIDX-ENSURE DROP                  \ GB-INS took the room first
 
     \ Open room for the new line starts.  CMOVE> is overlap-safe when
     \ moving the tail toward higher addresses.
@@ -443,13 +461,20 @@ VARIABLE _GB-LI-DEL-A
 CREATE _GB-CP-BUF 4 ALLOT      \ scratch for single-codepoint encode
 
 \ GB-INS ( addr u gb -- )
-\   Insert u bytes at cursor.  Gap grows if needed.
+\   Insert u bytes at cursor.  The index and the gap take their room
+\   first, so an insert memory cannot hold changes nothing and leaves
+\   GB-REFUSED? true.  The bytes must not lie in the buffer itself.
 : GB-INS  ( addr u gb -- )
     _GB-T !
+    0 _GB-REFUSED !
     DUP 0= IF 2DROP EXIT THEN
     _GB-LI-LEN ! _GB-LI-SRC !
+    _GB-LI-SRC @ _GB-LI-LEN @ _GB-NL-COUNT
+    _GB-T @ _GB-O-LCNT + @ + _GB-LIDX-ENSURE 0= IF
+        -1 _GB-REFUSED ! EXIT
+    THEN
+    _GB-LI-LEN @ _GB-GROW 0= IF -1 _GB-REFUSED ! EXIT THEN
     _GB-T @ _GB-O-GS + @ _GB-LI-POS !
-    _GB-LI-LEN @ _GB-GROW               \ ensure space
     \ Copy into gap at buf+gs
     _GB-LI-SRC @
     _GB-T @ _GB-O-BUF + @
@@ -548,17 +573,23 @@ CREATE _GB-CP-BUF 4 ALLOT      \ scratch for single-codepoint encode
     1 OVER _GB-O-LCNT + !
     _GB-O-LIDX + @ 0 SWAP L! ;            \ line 0 at 0
 
-\ GB-SET ( addr u gb -- )
-\   Replace all content.  Grows buffer if needed.
-: GB-SET  ( addr u gb -- )
+\ GB-ROOM ( addr u gb -- flag )
+\   Take the room a GB-SET of the U bytes at ADDR needs, keeping the
+\   present text, so that GB-SET cannot be refused; false, with the
+\   buffer as it was, when memory cannot give it.
+: GB-ROOM  ( addr u gb -- flag )
     _GB-T !
-    \ Grow buffer if content exceeds capacity
-    DUP _GB-T @ _GB-O-CAP + @ > IF
-        DUP 256 +                           ( addr u new-cap )
-        _GB-T @ _GB-O-ARENA + @ OVER ARENA-ALLOT
-        _GB-T @ _GB-O-BUF + !              ( addr u new-cap )
-        _GB-T @ _GB-O-CAP + !              ( addr u )
+    2DUP _GB-NL-COUNT 1+ _GB-LIDX-ENSURE 0= IF 2DROP 0 EXIT THEN
+    NIP _GB-T @ GB-LEN - _GB-GROW ;
+
+\ GB-SET ( addr u gb -- )
+\   Replace all content.  GB-ROOM takes the room first; a replacement
+\   memory cannot hold changes nothing and leaves GB-REFUSED? true.
+: GB-SET  ( addr u gb -- )
+    >R 2DUP R@ GB-ROOM 0= IF
+        2DROP R> DROP -1 _GB-REFUSED ! EXIT
     THEN
+    R> _GB-T !  0 _GB-REFUSED !
     \ Copy content to buf[0..]
     SWAP  _GB-T @ _GB-O-BUF + @            ( u addr buf )
     ROT DUP >R  CMOVE                      ( R: u )

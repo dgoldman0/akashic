@@ -24,6 +24,18 @@ the text to grow gives the widget a larger buffer holding the same text with
 `TXTA-BUFFER!` before the edit, as Daybook's prompt editor does; the caret,
 selection and scroll stay.
 
+A gap buffer grows with its text, so only memory bounds it. An edit whose
+text the gap buffer, or whose record the bound undo state, cannot hold for
+want of memory is refused whole: the text, the caret and the selection stay
+as they were, the change callback is not told, `TXTA-REFUSED?` answers true
+until an edit succeeds, and the refusal callback set with `TXTA-ON-REFUSE`
+is told. An insert whose record the history refuses is taken out again,
+which needs no memory. Typing or pasting over a selection deletes it first:
+a deletion memory refuses leaves everything as it was and inserts nothing,
+and a deletion that went through stands, recorded in the history, when
+memory then refuses the insert. `TXTA-SET-TEXT` refuses a whole text the
+same way as an edit.
+
 ## Characters and Cells
 
 Text follows the shared text rules (`docs/rich-terminal/APT-1-TEXT.md`,
@@ -104,6 +116,8 @@ on a link places the caret, so the link's text can still be edited.
 | +208 | typed first | u | The first viewport row that typing changed |
 | +216 | typed end | u | The row after its last, equal to the first for none |
 | +224 | caret word | xt | Told when an event moves the caret or the selection, or 0 |
+| +232 | refusal word | xt | Told when memory refuses an edit or a whole text, or 0 |
+| +240 | refused | flag | The last edit or whole text was refused for want of memory |
 
 ## API Reference
 
@@ -118,7 +132,7 @@ on a link places the caret, so the link's text can still be edited.
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `TXTA-SET-TEXT` | `( text-a text-u widget -- )` | Set text; clamps to capacity; cursor at end |
+| `TXTA-SET-TEXT` | `( text-a text-u widget -- )` | Set text, cursor at end; a flat buffer clamps it to capacity, and a text a gap buffer cannot hold for want of memory is refused with `TXTA-REFUSED?` true |
 | `TXTA-GET-TEXT` | `( widget -- addr len )` | Allocate a contiguous text snapshot; caller must `FREE` `addr` |
 | `TXTA-LENGTH` | `( widget -- u )` | Bytes of text held, in either mode |
 | `TXTA-BUFFER@` | `( widget -- buf cap )` | The flat buffer `TXTA-NEW` or `TXTA-BUFFER!` gave the widget, so that the caller that owns it can free it |
@@ -148,7 +162,7 @@ view; each that changes one moves the widget's revision (`WDG-REVISION`).
 | `TXTA-SELECT` | `( start end widget -- )` | Select from `start` to `end`, kept within the text, with the caret at `end` |
 | `TXTA-SELECT-ALL` | `( widget -- )` | Select the whole text |
 | `TXTA-SELECTION?` | `( widget -- flag )` | A selection is active |
-| `TXTA-GET-SEL` | `( widget -- addr len \| 0 0 )` | The selected text; in GB mode a copy of at most 1,024 bytes |
+| `TXTA-GET-SEL` | `( widget -- addr len \| 0 0 )` | The selected text; in GB mode a copy of the whole selection, valid until the next call, and 0 0 when memory cannot hold it |
 | `TXTA-DEL-SEL` | `( widget -- flag )` | Delete the selected text; true when there was one |
 | `TXTA-SCROLL-Y@` | `( widget -- line )` | The first text line in view |
 | `TXTA-SCROLL-X@` | `( widget -- n )` | The horizontal scroll in cells |
@@ -195,6 +209,8 @@ typed character's row through `WDG-DRAW-CHANGED?`.
 | `TXTA-PALETTE!` | `( palette widget -- )` | Set the CELL palette, or 0 for the default |
 | `TXTA-ON-FOLLOW!` | `( xt widget -- )` | Set the follow word `( line-a line-u pos widget -- )`, or 0 |
 | `TXTA-ON-CARET!` | `( xt widget -- )` | Set the caret word `( widget -- )`, or 0 |
+| `TXTA-ON-REFUSE` | `( xt widget -- )` | Set the refusal word `( widget -- )`, told when memory refuses an edit, or 0 |
+| `TXTA-REFUSED?` | `( widget -- flag )` | The last edit or whole text was refused for want of memory |
 
 The caret word runs after an event the text area takes moves its caret or
 its selection, so an owner's status line showing the caret's place can

@@ -34,6 +34,7 @@ REQUIRE text/undo.f
 | **Dual stack** | Separate undo and redo stacks with matching semantics. |
 | **Edit coalescing** | Sequential typing / deleting merges into one record. |
 | **Move semantics** | Undo/redo moves entries between stacks — no allocation. |
+| **Refusal, not abort** | A record memory cannot hold is refused and both stacks stay as they were, so the caller can refuse the edit itself. |
 | **Bounded** | Max 512 entries per stack; oldest evicted when full. |
 | **Prefix convention** | Public: `UNDO-`. Internal: `_UD-` (state), `_UE-` (entry). |
 
@@ -79,11 +80,12 @@ REQUIRE text/undo.f
 ### UNDO-NEW
 
 ```
-( -- ud )
+( -- ud ior )
 ```
 
 Allocate a new undo state.  Both stacks start empty; coalescing
-starts enabled.
+starts enabled.  When memory cannot hold it, `UNDO-NEW` answers `0 -1`
+and keeps nothing.
 
 ### UNDO-FREE
 
@@ -95,7 +97,7 @@ Free all entries on both stacks, the stack arrays, and the
 descriptor.
 
 ```forth
-UNDO-NEW  ( ud )
+UNDO-NEW ABORT" undo allocation failed"  ( ud )
 \ ... record edits, undo, redo ...
 UNDO-FREE
 ```
@@ -107,19 +109,24 @@ UNDO-FREE
 ### UNDO-PUSH
 
 ```
-( type pos addr u ud -- )
+( type pos addr u ud -- flag )
 ```
 
 Record an edit.  Clears the redo stack (any new edit after undo
 discards the redo history).  Attempts to coalesce with the top undo
-entry.  If coalescing fails, creates a new entry.
+entry; an entry whose copy memory cannot grow is left as it was.  If
+coalescing fails, creates a new entry.  Answers true when the edit is
+recorded and false, with both stacks as they were, when memory cannot
+hold the record.  A record that coalesces within its copy's room takes
+no memory, so typing allocates only when a record starts or its room
+doubles.
 
 ```forth
 \ After inserting "Hi" at position 0:
-UNDO-T-INS  0  S" Hi"  my-ud  UNDO-PUSH
+UNDO-T-INS  0  S" Hi"  my-ud  UNDO-PUSH  ( flag )
 
 \ After deleting 3 bytes at position 5:
-UNDO-T-DEL  5  deleted-addr 3  my-ud  UNDO-PUSH
+UNDO-T-DEL  5  deleted-addr 3  my-ud  UNDO-PUSH  ( flag )
 ```
 
 ---
@@ -135,7 +142,10 @@ UNDO-T-DEL  5  deleted-addr 3  my-ud  UNDO-PUSH
 Undo the most recent edit.  Reverses the operation on the gap
 buffer: an insert is undone by deleting; a delete is undone by
 re-inserting the saved bytes.  Moves the entry to the redo stack.
-Returns `−1` if an edit was undone, `0` if nothing to undo.
+Returns `−1` if an edit was undone, `0` if nothing to undo.  When the
+gap buffer refuses the re-insert for want of memory, `UNDO-UNDO` returns
+`0` with the entry still on the undo stack and the buffer and its cursor
+as they were; `UNDO-CAN-UNDO?` tells the two answers apart.
 
 ### UNDO-REDO
 
@@ -144,7 +154,9 @@ Returns `−1` if an edit was undone, `0` if nothing to undo.
 ```
 
 Re-apply the most recently undone edit.  Moves the entry back to the
-undo stack.  Returns `−1` if applied, `0` if nothing to redo.
+undo stack.  Returns `−1` if applied, `0` if nothing to redo or if the
+gap buffer refused the re-insert, which keeps the entry on the redo
+stack and the buffer and its cursor as they were.
 
 Both operations break coalescing — the next `UNDO-PUSH` will start a
 new entry.
@@ -210,9 +222,9 @@ Free all entries from both stacks.
 |------|-------|-------------|
 | `UNDO-T-INS` | `( -- 0 )` | Edit type: insert |
 | `UNDO-T-DEL` | `( -- 1 )` | Edit type: delete |
-| `UNDO-NEW` | `( -- ud )` | Create undo state |
+| `UNDO-NEW` | `( -- ud ior )` | Create undo state |
 | `UNDO-FREE` | `( ud -- )` | Free undo state |
-| `UNDO-PUSH` | `( type pos addr u ud -- )` | Record edit |
+| `UNDO-PUSH` | `( type pos addr u ud -- flag )` | Record edit, or refuse it for want of memory |
 | `UNDO-UNDO` | `( gb ud -- flag )` | Undo last edit |
 | `UNDO-REDO` | `( gb ud -- flag )` | Redo last undo |
 | `UNDO-CLEAR` | `( ud -- )` | Clear both stacks |
@@ -235,7 +247,7 @@ Free all entries from both stacks.
 Module-level `VARIABLE`s:
 
 - `_UD-T` — current undo-state handle
-- `_UDO-E`, `_UDO-GB` — entry / gap buffer during undo/redo execution
+- `_UDO-E`, `_UDO-GB`, `_UDO-AT` — entry, gap buffer and the cursor to restore during undo/redo execution
 - `_UC-TYPE`, `_UC-POS`, `_UC-ADDR`, `_UC-LEN`, `_UC-E` — coalescing temporaries
 - `_UE-A` through `_UE-D` — entry construction temporaries
 

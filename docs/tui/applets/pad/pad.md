@@ -55,8 +55,12 @@ it, see [`local_testing/README.md`](../../../../local_testing/README.md).
 
 - Up to 16 open buffers with a dynamic tab strip and per-buffer cursor,
   selection, scroll, dirty, undo, and redo state.
-- Arena-backed gap-buffer text with independently reclaimable packed line
-  indexes and a compact four-column line-number gutter.
+- Gap-buffer text on the heap, bounded only by memory: each open buffer
+  takes 4 KiB at first and doubles as its text grows, with a packed line
+  index that grows the same way, and gives its text back, wiped, when it
+  closes. A file, a shared document or an edit memory cannot hold is
+  refused with a warning and the buffer left as it was. A compact
+  four-column line-number gutter.
 - A cell-accurate software caret that remains visible when Pad is hosted by
   Desk or observed through the shared-session viewer.
 - VFS-backed new, open, save, Save As, and Save All operations.

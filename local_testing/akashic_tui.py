@@ -11239,8 +11239,8 @@ VARIABLE _pc-volume VARIABLE _pc-set VARIABLE _pc-place
     _pc-set @ ;
 VARIABLE _pc-a VARIABLE _pc-u VARIABLE _pc-pa VARIABLE _pc-pu
 VARIABLE _pc-fd VARIABLE _pc-calls VARIABLE _pc-orig VARIABLE _pc-loaded
-VARIABLE _pc-fdfree VARIABLE _pc-heap VARIABLE _pc-xmem VARIABLE _pc-arena-used
-VARIABLE _pc-xfree VARIABLE _pc-lines
+VARIABLE _pc-fdfree VARIABLE _pc-heap VARIABLE _pc-xmem VARIABLE _pc-count
+VARIABLE _pc-xfree VARIABLE _pc-lines VARIABLE _pc-hogs
 VARIABLE _pc-close-calls
 
 : _pc-xmem-avail  ( -- u )
@@ -11249,6 +11249,22 @@ VARIABLE _pc-close-calls
         DUP @ _pc-xfree +! 8 + @
     REPEAT DROP
     XMEM-FREE _pc-xfree @ + ;
+
+\ Takes every block memory has, as a chain through each block's first
+\ cell; _pc-unhog gives them back.
+: _pc-hog  ( -- )
+    0 _pc-hogs !
+    16777216 BEGIN DUP 16 >= WHILE
+        DUP ALLOCATE IF DROP 2/ ELSE _pc-hogs @ OVER ! _pc-hogs ! THEN
+    REPEAT DROP ;
+: _pc-unhog  ( -- )
+    BEGIN _pc-hogs @ ?DUP WHILE DUP @ _pc-hogs ! FREE REPEAT ;
+\ Takes every block but one of U bytes, which stays free.
+: _pc-hog-but  ( u -- )
+    ALLOCATE IF -4 THROW THEN _pc-hog FREE ;
+
+\ A document past the 64 KiB a buffer once held: one newline a byte.
+70000 CONSTANT _pc-doc-u
 
 : _pc-put  ( data-a data-u path-a path-u -- )
     _pc-pu ! _pc-pa ! _pc-u ! _pc-a !
@@ -11306,8 +11322,6 @@ VARIABLE _pc-close-calls
     _pc-vfs @ _pc-places _PAD-PLACES!
     ['] VFS-CLOSE _PAD-LOAD-CLOSE-XT !
     _PAD-INIT-BUF-TABLE
-    _PAD-ARENA-SIZE A-XMEM ARENA-NEW
-    DUP 0= _pc-assert DROP _PAD-ARENA !
     80 20 SCR-NEW DUP _pc-screen ! SCR-USE
     0 0 10 40 RGN-NEW DUP _pc-rgn !
     _PAD-DUMMY-BUF _PAD-DUMMY-CAP TXTA-NEW _PAD-TXTA !
@@ -11398,13 +11412,21 @@ VARIABLE _pc-close-calls
     S" keep" _PAD-TXTA @ TXTA-SET-TEXT
     0 _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-FNAME-L + !
 
+    \ A file past the 64 KiB a buffer once held opens whole.  With 32 KiB
+    \ of memory left, the same open is refused with Pad's memory status
+    \ and the original buffer stays active as it was.
     65537 ALLOCATE IF -2 THROW THEN DUP >R 65537 88 FILL
     R@ 65537 S" /huge.txt" _pc-put R> FREE
-    _PAD-ACTIVE @ _pc-orig ! 0 _pc-calls !
-    ['] _pc-zero-read _pc-ops VFS-OP-READ CELLS + !
-    S" /huge.txt" _PAD-OPEN-PATH -4 = _pc-assert
-    ['] _VFS-RAM-READ _pc-ops VFS-OP-READ CELLS + !
-    _pc-calls @ 0= _pc-assert
+    _PAD-ACTIVE @ _pc-orig !
+    32768 _pc-hog-but S" /huge.txt" _PAD-OPEN-PATH _pc-unhog -4 = _pc-assert
+    _PAD-ACTIVE @ _pc-orig @ = _pc-assert
+    S" keep" _pc-text= _pc-assert
+    S" /huge.txt" _PAD-OPEN-PATH 0= _pc-assert
+    _PAD-ACTIVE @ DUP _pc-orig @ <> _pc-assert
+    _PAD-BUF-ENTRY _PBE-GB + @ DUP GB-LEN 65537 = _pc-assert
+    65536 SWAP GB-BYTE@ 88 = _pc-assert
+    _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + @ 0= _pc-assert
+    _PAD-ACTIVE @ _PAD-BUF-CLOSE
     _PAD-ACTIVE @ _pc-orig @ = _pc-assert
     S" keep" _pc-text= _pc-assert
     _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + @ 0<> _pc-assert
@@ -11442,7 +11464,6 @@ VARIABLE _pc-close-calls
     _pc-vfs @ V.FDFREE @ _pc-fdfree !
     HEAP-FREE-BYTES _pc-heap !
     _pc-xmem-avail _pc-xmem !
-    _PAD-ARENA @ ARENA-USED _pc-arena-used !
     0 _pc-calls !
     ['] _pc-throw-read _pc-ops VFS-OP-READ CELLS + !
     S" /throw.txt" _PAD-OPEN-PATH -7 = _pc-assert
@@ -11452,7 +11473,6 @@ VARIABLE _pc-close-calls
     _pc-vfs @ V.FDFREE @ _pc-fdfree @ = _pc-assert
     HEAP-FREE-BYTES _pc-heap @ = _pc-assert
     _pc-xmem-avail _pc-xmem @ = _pc-assert
-    _PAD-ARENA @ ARENA-USED _pc-arena-used @ = _pc-assert
     _PAD-ACTIVE @ _pc-orig @ = _pc-assert
     S" keep" _pc-text= _pc-assert
 
@@ -11462,7 +11482,6 @@ VARIABLE _pc-close-calls
     S" after" S" /after.txt" _pc-put
     _pc-vfs @ V.FDFREE @ _pc-fdfree !
     HEAP-FREE-BYTES _pc-heap ! _pc-xmem-avail _pc-xmem !
-    _PAD-ARENA @ ARENA-USED _pc-arena-used !
     0 _pc-close-calls !
     ['] _pc-close-after _PAD-LOAD-CLOSE-XT !
     S" /after.txt" _PAD-OPEN-PATH -7 = _pc-assert
@@ -11474,7 +11493,6 @@ VARIABLE _pc-close-calls
     _pc-vfs @ V.FDFREE @ _pc-fdfree @ = _pc-assert
     HEAP-FREE-BYTES _pc-heap @ = _pc-assert
     _pc-xmem-avail _pc-xmem @ = _pc-assert
-    _PAD-ARENA @ ARENA-USED _pc-arena-used @ = _pc-assert
     _PAD-ACTIVE @ _pc-orig @ = _pc-assert
     S" keep" _pc-text= _pc-assert
 
@@ -11504,35 +11522,33 @@ VARIABLE _pc-close-calls
     S" new" S" /save.txt" _pc-file= _pc-assert
     _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + @ 0= _pc-assert
 
-    \ Every advertised tab must hold an exact-limit, newline-dense file.
-    \ Packed line indexes grow directly to the required 65,537 entries;
-    \ they no longer consume or abandon blocks in Pad's shared text arena.
-    _PAD-BUF-CAP ALLOCATE IF -4 THROW THEN DUP _pc-lines !
-    _PAD-BUF-CAP 10 FILL
+    \ Every tab holds a newline-dense document past the 64 KiB a buffer
+    \ once held.  Each gap buffer and its packed line index grow on the
+    \ heap straight to the room the document needs.
+    _pc-doc-u ALLOCATE IF -4 THROW THEN DUP _pc-lines !
+    _pc-doc-u 10 FILL
     _PAD-MAX-BUFS 0 DO
         I IF _PAD-BUF-OPEN I = _pc-assert ELSE 0 _PAD-BUF-SWITCH THEN
-        _pc-lines @ _PAD-BUF-CAP _PAD-TXTA @ TXTA-SET-TEXT
+        _pc-lines @ _pc-doc-u _PAD-TXTA @ TXTA-SET-TEXT
+        _PAD-TXTA @ TXTA-REFUSED? 0= _pc-assert
         I _PAD-BUF-ENTRY _PBE-GB + @
-        DUP GB-LEN _PAD-BUF-CAP = _pc-assert
-        DUP GB-LINES _PAD-BUF-CAP 1+ = _pc-assert
-        DUP _GB-O-LCAP + @ _PAD-BUF-CAP 1+ = _pc-assert
-        _PAD-BUF-CAP OVER GB-LINE-OFF _PAD-BUF-CAP = _pc-assert
+        DUP GB-LEN _pc-doc-u = _pc-assert
+        DUP GB-LINES _pc-doc-u 1+ = _pc-assert
+        DUP _GB-O-LCAP + @ _pc-doc-u 1+ = _pc-assert
+        _pc-doc-u OVER GB-LINE-OFF _pc-doc-u = _pc-assert
         DROP
     LOOP
     _pc-lines @ FREE 0 _pc-lines !
     _PAD-BUF-CNT @ _PAD-MAX-BUFS = _pc-assert
-    _PAD-BUF-OPEN -1 = _pc-assert
-    _PAD-ARENA @ ARENA-USED
-    _PAD-MAX-BUFS _PAD-BUF-CAP _GB-DESC-SZ + * = _pc-assert
+    _PAD-BUF-OPEN -2 = _pc-assert
 
-    \ Roll back the same inactive slot repeatedly after it has held the
-    \ worst-case document.  Both allocators, the VFS descriptor pool and the
-    \ arena high-water mark must remain unchanged.
+    \ Roll back the same inactive slot repeatedly after it has held a
+    \ document past the old bound.  Both allocators and the VFS descriptor
+    \ pool must remain unchanged.
     _PAD-MAX-BUFS 1- _PAD-BUF-CLOSE
     _pc-vfs @ V.FDFREE @ _pc-fdfree !
     HEAP-FREE-BYTES _pc-heap !
     _pc-xmem-avail _pc-xmem !
-    _PAD-ARENA @ ARENA-USED _pc-arena-used !
     0 _pc-calls !
     ['] _pc-throw-read _pc-ops VFS-OP-READ CELLS + !
     32 0 DO S" /throw.txt" _PAD-OPEN-PATH -7 = _pc-assert LOOP
@@ -11542,13 +11558,22 @@ VARIABLE _pc-close-calls
     _pc-vfs @ V.FDFREE @ _pc-fdfree @ = _pc-assert
     HEAP-FREE-BYTES _pc-heap @ = _pc-assert
     _pc-xmem-avail _pc-xmem @ = _pc-assert
-    _PAD-ARENA @ ARENA-USED _pc-arena-used @ = _pc-assert
     _PAD-BUF-CNT @ _PAD-MAX-BUFS 1- = _pc-assert
     _PAD-ACTIVE @ 0= _pc-assert
 
     \ Leave the normal one-tab state for the remaining descriptor checks.
     _PAD-MAX-BUFS 1- 1 DO I _PAD-BUF-CLOSE LOOP
     _PAD-BUF-CNT @ 1 = _pc-assert
+
+    \ A buffer memory cannot hold is refused with Pad's memory status and
+    \ leaves the slots as they were.
+    _pc-xmem-avail _pc-xmem !
+    _pc-hog _PAD-BUF-OPEN _pc-unhog -4 = _pc-assert
+    _PAD-BUF-CNT @ 1 = _pc-assert _PAD-ACTIVE @ 0= _pc-assert
+    1 _PAD-BUF-ENTRY _PBE-FLAGS + @ 0= _pc-assert
+    1 _PAD-BUF-ENTRY _PBE-GB + @ 0= _pc-assert
+    _pc-xmem-avail _pc-xmem @ = _pc-assert
+    _PAD-BUF-OPEN 1 = _pc-assert 1 _PAD-BUF-CLOSE
 
     _pc-desc PAD-ENTRY
     _pc-desc APP.REQUEST-CLOSE-XT @ ['] PAD-REQUEST-CLOSE-CB = _pc-assert
@@ -11731,8 +11756,6 @@ VARIABLE _pr-volume VARIABLE _pr-set VARIABLE _pr-place
     _pr-pad @ _PAD-ACTIVATE
     _pr-set @ _PAD-PLACES!
     _PAD-INIT-BUF-TABLE
-    _PAD-ARENA-SIZE A-XMEM ARENA-NEW
-    DUP 0= _pr-assert DROP _PAD-ARENA !
     80 20 SCR-NEW DUP _pr-screen ! SCR-USE
     0 0 10 40 RGN-NEW DUP _pr-rgn !
     _PAD-DUMMY-BUF _PAD-DUMMY-CAP TXTA-NEW _PAD-TXTA !
@@ -11747,7 +11770,6 @@ VARIABLE _pr-volume VARIABLE _pr-set VARIABLE _pr-place
         I _PAD-BUF-ENTRY _PBE-GB + @ ?DUP IF GB-FREE THEN
         I _PAD-BUF-ENTRY _PBE-UNDO + @ ?DUP IF UNDO-FREE THEN
     LOOP
-    _PAD-ARENA @ ?DUP IF ARENA-DESTROY THEN
     _PAD-TXTA @ ?DUP IF TXTA-FREE THEN
     _pr-rgn @ RGN-FREE _pr-screen @ SCR-FREE ;
 

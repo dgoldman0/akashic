@@ -85,8 +85,9 @@ REQUIRE ../../../interop/resource-session.f
 \  S2 -- Constants
 \ =====================================================================
 
-65536 CONSTANT _PAD-BUF-CAP       \ gap-buffer capacity per buffer
-2097152 CONSTANT _PAD-ARENA-SIZE   \ 2 MiB XMEM arena for editor buffers
+\ A buffer's first room; its gap buffer grows on the heap with its text,
+\ so only memory bounds a document.
+4096 CONSTANT _PAD-BUF-ROOM
 \ A document's path in its place, as long as the resource form carries.
 IRES-VFS-PATH-MAX CONSTANT _PAD-FNAME-CAP  \ path capacity per slot
 _PAD-FNAME-CAP 1+ CONSTANT _PAD-TAB-LABEL-CAP \ filename + dirty marker
@@ -224,7 +225,6 @@ _PAD-CURRENT-STATE CMP-CELL: _PAD-BUILD-ASKED
 _PAD-CURRENT-STATE CMP-CELL: _PAD-BUILD-PLACE
 _PAD-CURRENT-STATE CMP-CELL: _PAD-BUILD-PATH-U
 _PAD-CURRENT-STATE MFT-PATH-MAX CMP-FIELD: _PAD-BUILD-PATH
-_PAD-CURRENT-STATE CMP-CELL: _PAD-ARENA
 
 \ ---- Textarea allocation buffer (GB is always bound, so minimal) ----
 _PAD-CURRENT-STATE _PAD-DUMMY-CAP CMP-FIELD: _PAD-DUMMY-BUF
@@ -670,6 +670,10 @@ VARIABLE _PDT-RGN
 \  S9 -- Change Callback
 \ =====================================================================
 
+\ The text area refused an edit for want of memory.
+: _PAD-ON-REFUSE  ( widget -- )
+    DROP S" Not enough memory for that edit" 2500 ASHELL-TOAST-WARNING ;
+
 : _PAD-ON-CHANGE  ( widget -- )
     DROP
     _PAD-ACTIVE @ 0< IF EXIT THEN
@@ -724,25 +728,22 @@ VARIABLE _PDT-RGN
     R> _PBE-UNDO + @ _PAD-TXTA @ TXTA-BIND-UNDO
     _PAD-SYNC-STYLE ;
 
-\ Open a new buffer.  Returns the buffer index or -1 on failure.
-: _PAD-BUF-OPEN  ( -- index | -1 )
-    _PAD-ALLOC-SLOT DUP 0< IF EXIT THEN
+\ Open a new buffer.  Returns the buffer index, or Pad's open status:
+\ -2 when every slot is in use, -4 when memory cannot hold the buffer.
+: _PAD-BUF-OPEN  ( -- index | ior )
+    _PAD-ALLOC-SLOT DUP 0< IF DROP -2 EXIT THEN
     >R
-    \ The descriptor and byte storage live in a bump arena, so retain one
-    \ gap buffer per slot and reset it on reuse.  Its independently-owned
-    \ packed line index is likewise retained until shutdown.  Failed opens
-    \ and ordinary tab churn are therefore bounded by the fixed slot count.
-    R@ _PAD-BUF-ENTRY _PBE-GB + @ ?DUP IF
-        GB-CLEAR
-    ELSE
-        _PAD-BUF-CAP _PAD-ARENA @ GB-NEW
-        R@ _PAD-BUF-ENTRY _PBE-GB + !
-    THEN
+    \ A slot keeps its undo state, cleared, for reuse.  Each open buffer has a gap
+    \ buffer of its own on the heap, which its close gives back; a buffer
+    \ memory cannot hold leaves the slot free.
     R@ _PAD-BUF-ENTRY _PBE-UNDO + @ ?DUP IF
         UNDO-CLEAR
     ELSE
-        UNDO-NEW R@ _PAD-BUF-ENTRY _PBE-UNDO + !
+        UNDO-NEW IF DROP R> DROP -4 EXIT THEN
+        R@ _PAD-BUF-ENTRY _PBE-UNDO + !
     THEN
+    _PAD-BUF-ROOM GB-NEW IF DROP R> DROP -4 EXIT THEN
+    R@ _PAD-BUF-ENTRY _PBE-GB + !
     -1                     R@ _PAD-BUF-ENTRY _PBE-FLAGS + !
     0                      R@ _PAD-BUF-ENTRY _PBE-FNAME-L + !
     0                      R@ _PAD-BUF-ENTRY _PBE-DIRTY + !
@@ -787,10 +788,10 @@ VARIABLE _PDT-RGN
     DUP _PAD-ACTIVE @ = IF
         _PAD-UNBIND
     THEN
-    \ Reset content and history, but retain the per-slot allocations.
-    \ GB-FREE releases the line index and is reserved for final shutdown;
-    \ the descriptor and byte storage remain arena-owned.
-    R@ _PBE-GB + @ ?DUP IF GB-CLEAR THEN
+    \ Give the text back, wiped, and reset the history; the slot's undo
+    \ state is kept for reuse.
+    R@ _PBE-GB + @ ?DUP IF GB-FREE THEN
+    0 R@ _PBE-GB + !
     R@ _PBE-UNDO + @ ?DUP IF UNDO-CLEAR THEN
     0 R@ _PBE-FLAGS + !
     0 R@ _PBE-FNAME-L + !
@@ -966,11 +967,13 @@ VARIABLE _PCA-TYPED
 \   _PAD-IO-PLACE (PLACE-VREPL!).  A document that is to be written needs
 \   a writable place.  Nonzero when the document cannot be used: -1 when
 \   its folder is not there, _PAD-E-READ-ONLY-PLACE when it would be
-\   written in a read-only place, -3 otherwise.
+\   written in a read-only place, -4 when memory cannot hold what the
+\   binding needs, -3 otherwise.
 : _PAD-DERIVE  ( path-a path-u write? -- status )
     >R _PAD-IO-PLACE @ R> _PAD-REPL PLACE-VREPL! ?DUP 0= IF 0 EXIT THEN
     VFS-IOR-REASON
     DUP VFS-R-READONLY = IF DROP _PAD-E-READ-ONLY-PLACE EXIT THEN
+    DUP VFS-R-NOMEM = IF DROP -4 EXIT THEN
     DUP VFS-R-NOENT = SWAP VFS-R-NOTDIR = OR IF -1 ELSE -3 THEN ;
 
 \ _PAD-DERIVE-OPEN ( path-a path-u -- status )
@@ -1098,7 +1101,7 @@ VARIABLE _PSRQ-CAP
     DUP CV-TYPE@ CV-T-STRING <> IF
         DROP _PAD-E-SHARED-FAILED EXIT
     THEN
-    DUP CV-LEN@ DUP 0< OVER _PAD-BUF-CAP > OR IF
+    DUP CV-LEN@ DUP 0< IF
         2DROP _PAD-E-SHARED-FAILED EXIT
     THEN
     _PAD-SHARED-SNAPSHOT-U !
@@ -1174,10 +1177,16 @@ VARIABLE _PSHO-NEW
     _PAD-ACTIVE @ _PSHO-ORIG !
     0 _PSHO-NEW !
     _PSHO-IDX @ 0< IF
-        _PAD-BUF-OPEN DUP 0< IF DROP -2 EXIT THEN _PSHO-IDX !
+        _PAD-BUF-OPEN DUP 0< IF EXIT THEN _PSHO-IDX !
         -1 _PSHO-NEW !
     ELSE
         _PSHO-IDX @ _PAD-BUF-SWITCH
+    THEN
+    \ The buffer takes the snapshot's room before the commit, so a
+    \ document memory cannot hold is refused while nothing has moved.
+    _PAD-SHARED-SNAPSHOT-A @ _PAD-SHARED-SNAPSHOT-U @
+        _PSHO-IDX @ _PAD-BUF-ENTRY _PBE-GB + @ GB-ROOM 0= IF
+        _PAD-SHARED-OPEN-ROLLBACK -4 EXIT
     THEN
     _PAD-SHARED-COMMIT _PAD-RSES-IOR DUP IF
         _PAD-SHARED-OPEN-ROLLBACK EXIT
@@ -1323,11 +1332,9 @@ VARIABLE _PSHO-NEW
     THEN
     _PIO-FD !
     _PAD-ACTIVE @ 0< IF -2 EXIT THEN
-    _PIO-FD @ VFS-SIZE DUP 0< OVER _PAD-BUF-CAP > OR IF
-        DROP -4 EXIT
-    THEN _PIO-SIZE !
+    _PIO-FD @ VFS-SIZE DUP 0< IF DROP -5 EXIT THEN _PIO-SIZE !
     _PIO-SIZE @ 1 MAX ALLOCATE IF
-        DROP -3 EXIT
+        DROP -4 EXIT
     THEN
     _PIO-BUF !
     _PIO-BUF @ _PIO-SIZE @ _PIO-FD @ VFS-READ-EXACT IF
@@ -1336,6 +1343,7 @@ VARIABLE _PSHO-NEW
     _PIO-FD @ FD.INODE @ _PIO-ACT !
     _PAD-LOAD-CLOSE-FD
     _PIO-BUF @ _PIO-SIZE @ _PAD-TXTA @ TXTA-SET-TEXT
+    _PAD-TXTA @ TXTA-REFUSED? IF -4 EXIT THEN
     _PAD-NAME-ACTIVE!
     _PIO-ACT @ _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-INODE + !
     0 _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + !
@@ -1397,9 +1405,7 @@ VARIABLE _POP-ORIG
         THEN
     THEN
     _PIO-NAME-A @ _PIO-NAME-U @ _PAD-HELD-ELSEWHERE? IF _PAD-E-HELD EXIT THEN
-    _PIO-NAME-A @ _PIO-NAME-U @ _PAD-DERIVE-OPEN
-    DUP -1 = IF EXIT THEN
-    IF -3 EXIT THEN
+    _PIO-NAME-A @ _PIO-NAME-U @ _PAD-DERIVE-OPEN ?DUP IF EXIT THEN
     _PIO-NAME-A @ _PIO-NAME-U @ _PAD-FIND-BUFFER DUP 0>= IF
         _PAD-BUF-SWITCH 0 EXIT
     THEN
@@ -1414,7 +1420,7 @@ VARIABLE _POP-ORIG
     \ open/read/close and can distinguish an absent target from a contained
     \ THROW without duplicating selector and descriptor lifetime.
     _PAD-ACTIVE @ _POP-ORIG !
-    _PAD-BUF-OPEN DUP 0< IF DROP -2 EXIT THEN
+    _PAD-BUF-OPEN DUP 0< IF EXIT THEN
     _POP-IDX !
     _PIO-NAME-A @ _PIO-NAME-U @ _PAD-LOAD-FILE DUP IF
         _POP-IDX @ _PAD-BUF-CLOSE
@@ -1445,7 +1451,8 @@ VARIABLE _POP-ORIG
         DROP S" Invalid or unsupported path" 2200 ASHELL-TOAST-WARNING EXIT
     THEN
     DUP -4 = IF
-        DROP S" File exceeds the 64 KiB Pad limit" 2500 ASHELL-TOAST-WARNING EXIT
+        DROP S" Not enough memory for this document" 2500
+        ASHELL-TOAST-WARNING EXIT
     THEN
     DUP -5 = IF
         DROP S" File read failed; document was not changed"
@@ -1543,9 +1550,7 @@ VARIABLE _POP-ORIG
 
 : _PAD-DO-NEW  ( elem -- )
     DROP
-    _PAD-BUF-OPEN DUP 0< IF
-        DROP S" Max buffers reached" 2000 ASHELL-TOAST-WARNING EXIT
-    THEN DROP
+    _PAD-BUF-OPEN DUP 0< IF _PAD-REPORT-OPEN-RESULT EXIT THEN DROP
     _PAD-TXTA @ ?DUP IF TXTA-CLEAR THEN
     _PAD-UPDATE-STATUS ;
 
@@ -1914,20 +1919,27 @@ VARIABLE _PBUILD-DIAG-U
 \  S14 -- Actions: Clipboard
 \ =====================================================================
 
+\ _PAD-CLIP-SEL ( txta -- flag )
+\   Copy the selection to the clipboard.  False when there is none, or
+\   when memory cannot hold the copy, which a warning reports; a cut then
+\   deletes nothing.
+: _PAD-CLIP-SEL  ( txta -- flag )
+    DUP TXTA-SELECTION? 0= IF DROP 0 EXIT THEN
+    TXTA-GET-SEL DUP 0= IF 2DROP -1 ELSE CLIP-COPY THEN IF
+        S" Not enough memory to copy the selection" 2500
+        ASHELL-TOAST-WARNING 0 EXIT
+    THEN -1 ;
+
 : _PAD-DO-COPY  ( elem -- )
     DROP
     _PAD-TXTA @ DUP 0= IF DROP EXIT THEN
-    TXTA-GET-SEL
-    DUP 0= IF 2DROP EXIT THEN
-    CLIP-COPY DROP
+    _PAD-CLIP-SEL 0= IF EXIT THEN
     S" Copied" 1000 ASHELL-TOAST ;
 
 : _PAD-DO-CUT  ( elem -- )
     DROP
     _PAD-TXTA @ DUP 0= IF DROP EXIT THEN
-    DUP TXTA-GET-SEL
-    DUP 0= IF 2DROP DROP EXIT THEN
-    CLIP-COPY DROP
+    DUP _PAD-CLIP-SEL 0= IF DROP EXIT THEN
     TXTA-DEL-SEL DROP ;
 
 : _PAD-DO-PASTE  ( elem -- )
@@ -2521,12 +2533,6 @@ VARIABLE _PSW-BYTE
     0 _PAD-SEARCH-POS !
     0 _PAD-OUTPUT-LOG-U !
     _PAD-DIAG-RESET
-    0 _PAD-ARENA !
-
-    \ ---- Create XMEM arena for editor buffers ----
-    _PAD-ARENA-SIZE A-XMEM ARENA-NEW
-    ABORT" pad: arena alloc failed"
-    _PAD-ARENA !
 
     \ ---- Places ----
     _PAD-CURRENT-INSTANCE @ CINST-PLACES
@@ -2598,6 +2604,7 @@ VARIABLE _PSW-BYTE
 
         \ Edits and caret moves keep the status bar current
         ['] _PAD-ON-CHANGE _PAD-TXTA @ TXTA-ON-CHANGE
+        ['] _PAD-ON-REFUSE _PAD-TXTA @ TXTA-ON-REFUSE
         ['] _PAD-ON-CARET _PAD-TXTA @ TXTA-ON-CARET!
 
         \ Highlighting colours, and links followed with Ctrl and a click
@@ -2608,7 +2615,7 @@ VARIABLE _PSW-BYTE
     THEN
 
     \ ---- Open initial untitled buffer ----
-    _PAD-BUF-OPEN DROP
+    _PAD-BUF-OPEN 0< ABORT" pad: no memory for the first buffer"
 
     \ ---- Register all named actions ----
     S" quit"            ['] _PAD-DO-QUIT           UTUI-DO!
@@ -2726,19 +2733,14 @@ VARIABLE _PSW-BYTE
     \ and capability descriptors are activation-local borrowed services.
     _PAD-SHARED-FINI
 
-    \ Free retained slot resources, including allocations belonging to
-    \ currently closed slots.  GB-FREE releases packed line indexes; byte
-    \ buffers and descriptors are released by ARENA-DESTROY below.
+    \ Free each open slot's text, wiped, and every slot's undo history,
+    \ which a closed slot keeps for reuse.
     _PAD-MAX-BUFS 0 DO
         I _PAD-BUF-ENTRY _PBE-GB + @ ?DUP IF GB-FREE THEN
         I _PAD-BUF-ENTRY _PBE-UNDO + @ ?DUP IF UNDO-FREE THEN
         0 I _PAD-BUF-ENTRY _PBE-GB + !
         0 I _PAD-BUF-ENTRY _PBE-UNDO + !
     LOOP
-
-    \ Destroy the editor arena (frees all GB memory in one shot)
-    _PAD-ARENA @ ?DUP IF ARENA-DESTROY THEN
-    0 _PAD-ARENA !
 
     \ Free the text area and the tab strip, each with the region Pad gave
     \ it, and every content-region descriptor TAB-ADD allocated.

@@ -239,7 +239,6 @@ def _position_program() -> list[str]:
         "VARIABLE _TP-FAILS",
         "VARIABLE _TP-CHECKS",
         "VARIABLE _TP-DEPTH",
-        "VARIABLE _TP-ARENA",
         "VARIABLE _TP-GB",
         "VARIABLE _TP-XFREE",
         "VARIABLE _TP-X0",
@@ -250,15 +249,13 @@ def _position_program() -> list[str]:
         "VARIABLE _TP-LIDX",
         "VARIABLE _TP-LCAP",
         "VARIABLE _TP-LCNT",
-        "VARIABLE _TP-ARENAP",
         "CREATE _TP-SRC 64 ALLOT",
         ": _TP-ASSERT  1 _TP-CHECKS +! 0= IF 1 _TP-FAILS +! 70 EMIT 35 EMIT _TP-CHECKS @ . CR THEN ;",
         ": _TP-XMEM-AVAIL  0 _TP-XFREE ! XMEM-FL @ BEGIN DUP WHILE DUP @ _TP-XFREE +! 8 + @ REPEAT DROP XMEM-FREE _TP-XFREE @ + ;",
         ": _TP-PASS-MARK  71 EMIT 66 EMIT 80 EMIT 79 EMIT 83 EMIT 80 EMIT 65 EMIT 83 EMIT 83 EMIT ;",
         ": _TP-FAIL-MARK  71 EMIT 66 EMIT 80 EMIT 79 EMIT 83 EMIT 70 EMIT 65 EMIT 73 EMIT 76 EMIT ;",
         "0 _TP-FAILS ! 0 _TP-CHECKS ! DEPTH _TP-DEPTH !",
-        "262144 A-XMEM ARENA-NEW DUP 0= _TP-ASSERT DROP _TP-ARENA !",
-        "32 _TP-ARENA @ GB-NEW _TP-GB !",
+        "32 GB-NEW 0= _TP-ASSERT _TP-GB !",
     ]
     lines.extend(
         f"{value} _TP-SRC {index} + C!"
@@ -276,7 +273,6 @@ def _position_program() -> list[str]:
             "_TP-GB @ _GB-O-LIDX + @ _TP-LIDX !",
             "_TP-GB @ _GB-O-LCAP + @ _TP-LCAP !",
             "_TP-GB @ _GB-O-LCNT + @ _TP-LCNT !",
-            "_TP-GB @ _GB-O-ARENA + @ _TP-ARENAP !",
         ]
     )
     lines.extend(
@@ -296,11 +292,9 @@ def _position_program() -> list[str]:
             "_TP-GB @ _GB-O-LIDX + @ _TP-LIDX @ = _TP-ASSERT",
             "_TP-GB @ _GB-O-LCAP + @ _TP-LCAP @ = _TP-ASSERT",
             "_TP-GB @ _GB-O-LCNT + @ _TP-LCNT @ = _TP-ASSERT",
-            "_TP-GB @ _GB-O-ARENA + @ _TP-ARENAP @ = _TP-ASSERT",
             "_TP-XMEM-AVAIL _TP-X0 @ = _TP-ASSERT",
             "DEPTH _TP-DEPTH @ = _TP-ASSERT",
             "_TP-GB @ GB-FREE",
-            "_TP-ARENA @ ARENA-DESTROY",
             "_TP-FAILS @ 0= IF _TP-PASS-MARK ELSE _TP-FAIL-MARK THEN SPACE _TP-CHECKS @ . SPACE _TP-FAILS @ . CR",
         ]
     )
@@ -312,7 +306,6 @@ def _correctness_program() -> list[str]:
         "VARIABLE _TG-FAILS",
         "VARIABLE _TG-CHECKS",
         "VARIABLE _TG-DEPTH",
-        "VARIABLE _TG-ARENA",
         "VARIABLE _TG-GB",
         "VARIABLE _TG-UNDO",
         "VARIABLE _TG-DEL-A",
@@ -326,8 +319,7 @@ def _correctness_program() -> list[str]:
         ": _TG-XMEM-AVAIL  0 _TG-XFREE ! XMEM-FL @ BEGIN DUP WHILE DUP @ _TG-XFREE +! 8 + @ REPEAT DROP XMEM-FREE _TG-XFREE @ + ;",
         "0 _TG-FAILS ! 0 _TG-CHECKS ! DEPTH _TG-DEPTH !",
         "_TG-XMEM-AVAIL _TG-X0 !",
-        "524288 A-XMEM ARENA-NEW DUP 0= _TG-ASSERT DROP _TG-ARENA !",
-        "16 _TG-ARENA @ GB-NEW _TG-GB !",
+        "16 GB-NEW 0= _TG-ASSERT _TG-GB !",
     ]
 
     model = bytearray(b"aa\nbb\ncc")
@@ -418,14 +410,14 @@ def _correctness_program() -> list[str]:
     lines += _set_source(model)
     lines += [
         f"_TG-SRC {len(model)} _TG-GB @ GB-SET",
-        "UNDO-NEW _TG-UNDO !",
+        "UNDO-NEW 0= _TG-ASSERT _TG-UNDO !",
     ]
     insertion = b"X\nY"
     pos = 2
     lines += _set_source(insertion)
     lines += [
         f"{pos} _TG-GB @ GB-MOVE!",
-        f"UNDO-T-INS {pos} _TG-SRC {len(insertion)} _TG-UNDO @ UNDO-PUSH",
+        f"UNDO-T-INS {pos} _TG-SRC {len(insertion)} _TG-UNDO @ UNDO-PUSH _TG-ASSERT",
         f"_TG-SRC {len(insertion)} _TG-GB @ GB-INS",
     ]
     model[pos:pos] = insertion
@@ -444,7 +436,7 @@ def _correctness_program() -> list[str]:
 
     # Compare the incremental single-byte path with the retained bulk rebuild.
     lines += [
-        "_TG-ARENA @ 60000 ARENA-ALLOT DUP 60000 65 FILL",
+        "60000 ALLOCATE 0= _TG-ASSERT DUP 60000 65 FILL",
         "DUP 60000 _TG-GB @ GB-SET",
         "30000 _TG-GB @ GB-MOVE!",
         "90 _TG-SRC C!",
@@ -454,7 +446,7 @@ def _correctness_program() -> list[str]:
         "_TG-GB @ _GB-T ! CYCLES _TG-T0 ! _GB-REBUILD-LINES",
         'CYCLES _TG-T0 @ - ." GB-FULL-CYCLES " . CR',
         "_TG-GB @ GB-FREE",
-        "_TG-ARENA @ ARENA-DESTROY",
+        "FREE",
         "_TG-XMEM-AVAIL _TG-X0 @ = _TG-ASSERT",
         '_TG-FAILS @ 0= IF ." GB TEST PASS " ELSE ." GB TEST FAIL " THEN '
         "_TG-CHECKS @ . _TG-FAILS @ . CR",
@@ -493,7 +485,7 @@ def test_position_query_structure():
         "_UTF8-SEQLEN",
     ):
         assert token in body
-    for forbidden in ("GB-MOVE!", "GB-FLATTEN", "ALLOCATE", "ARENA-ALLOT"):
+    for forbidden in ("GB-MOVE!", "GB-FLATTEN", "ALLOCATE"):
         assert forbidden not in body
     assert "_gb-poslc-xt" in guarded_export
     assert re.search(
@@ -517,7 +509,7 @@ def test_position_line_scalar_column():
     output = _run_forth(_position_program(), max_steps=80_000_000)
     summary = re.search(r"GBPOSPASS\s+(\d+)\s+0", output)
     assert summary, output[-4000:]
-    assert int(summary.group(1)) == 26
+    assert int(summary.group(1)) == 25
 
 
 if __name__ == "__main__":

@@ -34,8 +34,9 @@ REQUIRE text/gap-buf.f
 | Principle | Implementation |
 |-----------|---------------|
 | **Gap buffer** | `[pre-content][gap][post-content]` — insert/delete at cursor = gap boundary manipulation. |
-| **Auto-growing** | Arena-owned byte buffer doubles on overflow and is reclaimed with its arena. |
-| **Integrated line index** | Independently allocated packed-u32 offsets; growth releases the superseded block instead of consuming arena space. |
+| **Bounded by memory** | Descriptor, byte buffer and line index lie on the heap.  Growth doubles the room, or takes what an edit needs when that is more, and wipes and frees the superseded block, so typing allocates only when the room doubles. |
+| **Refusal, not abort** | An insert or replacement memory cannot hold changes nothing and leaves `GB-REFUSED?` true; `GB-ROOM` takes a replacement's room ahead of it. |
+| **Integrated line index** | Packed-u32 offsets, grown with the same rule before any edit that needs more lines. |
 | **UTF-8 aware** | `GB-INS-CP`, `GB-DEL-CP`, `GB-BS-CP` handle multi-byte codepoints. |
 | **Prefix convention** | Public: `GB-`. Internal: `_GB-`. |
 
@@ -43,18 +44,17 @@ REQUIRE text/gap-buf.f
 
 ## Descriptor Layout
 
-64 bytes (8 cells):
+56 bytes (7 cells):
 
 | Offset | Field | Description |
 |--------|-------|-------------|
-| +0 | `buf` | Byte buffer (arena-owned) |
+| +0 | `buf` | Byte buffer |
 | +8 | `cap` | Total buffer capacity |
 | +16 | `gs` | Gap start = logical cursor position |
 | +24 | `ge` | Gap end (exclusive) |
-| +32 | `lidx` | Line-start offset array (`ALLOCATE`-owned packed u32 entries) |
+| +32 | `lidx` | Line-start offset array (packed u32 entries) |
 | +40 | `lcap` | Line index capacity (entries) |
 | +48 | `lcnt` | Line count (always ≥ 1) |
-| +56 | `arena` | Arena that owns the descriptor and byte buffers |
 
 Physical layout:
 
@@ -72,12 +72,14 @@ Content length = `cap - (ge - gs)`.
 ### GB-NEW
 
 ```
-( cap arena -- gb )
+( cap -- gb ior )
 ```
 
-Allocate a new gap buffer with initial capacity `cap` bytes from
-`arena`.  The buffer starts empty (gap spans the entire capacity).
-The independently-owned line index starts with one line at offset 0.
+Allocate a new gap buffer on the heap with a first room of `cap` bytes,
+1 at least.  The buffer starts empty (gap spans the entire capacity) and
+its line index holds one line at offset 0.  When memory cannot hold the
+descriptor, the buffer or the index, `GB-NEW` answers `0 -1` and keeps
+nothing.
 
 ### GB-FREE
 
@@ -85,17 +87,25 @@ The independently-owned line index starts with one line at offset 0.
 ( gb -- )
 ```
 
-Release the independently-owned line index.  The caller must still
-destroy or reset the supplying arena to reclaim the descriptor and byte
-buffers.  Call `GB-FREE` before invalidating that arena.
+Wipe and free the byte buffer, then free the line index and the
+descriptor.  A zero handle is ignored.
 
 ```forth
-65536 A-XMEM ARENA-NEW ABORT" arena allocation failed" CONSTANT text-arena
-4096 text-arena GB-NEW CONSTANT text-gb
+4096 GB-NEW ABORT" gap buffer allocation failed" CONSTANT text-gb
 \ ... use it ...
 text-gb GB-FREE
-text-arena ARENA-DESTROY
 ```
+
+### GB-REFUSED?
+
+```
+( -- flag )
+```
+
+True when the last `GB-INS` or `GB-SET` was refused because memory could
+not give the room it needed.  A refused edit changes nothing: content,
+cursor and line index stay as they were.  Each insert or replacement sets
+the flag afresh.
 
 ---
 
@@ -128,9 +138,12 @@ Move the cursor to logical position `pos`.  Clamped to
 ( addr u gb -- )
 ```
 
-Insert `u` bytes at the cursor.  The gap grows automatically if
-needed (buffer doubles in size).  Advances the cursor past the
-inserted text and updates the affected portion of the line index.
+Insert `u` bytes at the cursor.  The line index and the gap take their
+room first; the buffer doubles, or takes what the insert needs when that
+is more.  Advances the cursor past the inserted text and updates the
+affected portion of the line index.  An insert memory cannot hold is
+refused with nothing changed and `GB-REFUSED?` true.  The bytes must not
+lie in the buffer itself, whose old block a growth wipes and frees.
 
 ### GB-INS-CP
 
@@ -142,7 +155,7 @@ Insert a single Unicode codepoint, UTF-8 encoded.  Uses
 `UTF8-ENCODE` into a 4-byte scratch buffer then calls `GB-INS`.
 
 ```forth
-4096 text-arena GB-NEW  ( gb )
+4096 GB-NEW DROP  ( gb )
 S" Hello" OVER GB-INS
 [CHAR] ! OVER GB-INS-CP
 \ Content: "Hello!"
@@ -199,8 +212,22 @@ to find the codepoint start.
 ( addr u gb -- )
 ```
 
-Replace all content.  Grows the buffer if `u` exceeds capacity.
-Rebuilds the line index.
+Replace all content, taking its room through `GB-ROOM` first, and
+rebuild the line index.  A replacement memory cannot hold is refused with
+the old content kept and `GB-REFUSED?` true.
+
+### GB-ROOM
+
+```
+( addr u gb -- flag )
+```
+
+Take the room a `GB-SET` of the `u` bytes at `addr` needs, keeping the
+present content, so that the `GB-SET` that follows cannot be refused.
+False, with the buffer as it was, when memory cannot give the room.  A
+caller that must change other state between taking the room and replacing
+the text, as Pad does before it commits a shared document, takes the room
+first and replaces the text after.
 
 ### GB-CLEAR
 
@@ -325,8 +352,10 @@ my-gb GB-CURSOR-COL    \ → 12 (13th codepoint)
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `GB-NEW` | `( cap arena -- gb )` | Create a gap buffer with arena-owned byte storage |
-| `GB-FREE` | `( gb -- )` | Release the independently-owned packed line index |
+| `GB-NEW` | `( cap -- gb ior )` | Create a heap gap buffer with `cap` bytes' first room |
+| `GB-FREE` | `( gb -- )` | Wipe and free the text, the line index and the descriptor |
+| `GB-REFUSED?` | `( -- flag )` | The last insert or replacement was refused for want of memory |
+| `GB-ROOM` | `( addr u gb -- flag )` | Take the room a replacement by that text needs |
 | `GB-LEN` | `( gb -- u )` | Content length |
 | `GB-CURSOR` | `( gb -- n )` | Cursor position |
 | `GB-BYTE@` | `( pos gb -- c )` | Logical byte access |
@@ -357,7 +386,7 @@ my-gb GB-CURSOR-COL    \ → 12 (13th codepoint)
 
 - `text/utf8.f` — `UTF8-ENCODE`, `UTF8-DECODE`, `_UTF8-SEQLEN`, `_UTF8-CONT?`
 - `utils/memory-span.f` — checked, non-wrapping interval and overlap predicates
-- KDOS memory primitives — `ARENA-ALLOT`, `ALLOCATE`, `FREE`, `L@`, `L!`
+- KDOS memory primitives — `ALLOCATE`, `FREE`, `L@`, `L!`
 
 ## Consumers
 

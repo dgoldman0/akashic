@@ -1040,8 +1040,8 @@ and about 1 KB of record.
   grow with what they hold (`interop/request-bus.f`,
   `runtime/resource-registry.f`).
 - The receive buffer, 8,192 bytes (`tui/desk-apt1.f:39-40`).
-- Applications' own limits in the ratchet, such as Pad's buffers, Daybook's
-  entries and Grid's sheet.
+- Applications' own limits in the ratchet, such as Daybook's entries and
+  Grid's sheet. Pad's buffers grow with their text (`tui/applets/pad/pad.f`).
 
 ## Decisions
 

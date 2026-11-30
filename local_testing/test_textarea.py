@@ -191,7 +191,6 @@ def _textarea_program() -> list[str]:
     lines = [
         "VARIABLE _TT-FAILS",
         "VARIABLE _TT-CHECKS",
-        "VARIABLE _TT-ARENA",
         "VARIABLE _TT-GB",
         "VARIABLE _TT-SCR",
         "VARIABLE _TT-RGN",
@@ -200,8 +199,7 @@ def _textarea_program() -> list[str]:
         "CREATE _TT-EV 24 ALLOT",
         ': _TT-ASSERT  1 _TT-CHECKS +! 0= IF 1 _TT-FAILS +! ." FAIL# " _TT-CHECKS @ . CR THEN ;',
         "0 _TT-FAILS ! 0 _TT-CHECKS !",
-        "262144 A-XMEM ARENA-NEW DUP 0= _TT-ASSERT DROP _TT-ARENA !",
-        "32 _TT-ARENA @ GB-NEW _TT-GB !",
+        "32 GB-NEW 0= _TT-ASSERT _TT-GB !",
         "20 6 SCR-NEW DUP _TT-SCR ! SCR-USE",
         "1 2 3 8 RGN-NEW _TT-RGN !",
         "_TT-RGN @ _TT-FLAT 1 TXTA-NEW _TT-W !",
@@ -249,7 +247,6 @@ def _textarea_buffer_program() -> list[str]:
         "VARIABLE _TF-CHECKS",
         "VARIABLE _TF-RGN",
         "VARIABLE _TF-W",
-        "VARIABLE _TF-ARENA",
         "CREATE _TF-SMALL 8 ALLOT",
         "CREATE _TF-LARGE 32 ALLOT",
         "CREATE _TF-EV 24 ALLOT",
@@ -271,8 +268,7 @@ def _textarea_buffer_program() -> list[str]:
         "CHAR i _TF-KEY _TF-ASSERT",
         "_TF-W @ TXTA-LENGTH 9 = _TF-ASSERT",
         "_TF-LARGE 8 + C@ CHAR i = _TF-ASSERT",
-        "65536 A-XMEM ARENA-NEW DROP _TF-ARENA !",
-        "32 _TF-ARENA @ GB-NEW _TF-W @ TXTA-BIND-GB",
+        "32 GB-NEW 0= _TF-ASSERT _TF-W @ TXTA-BIND-GB",
         'S" gap" _TF-W @ TXTA-SET-TEXT _TF-W @ TXTA-LENGTH 3 = _TF-ASSERT',
         "_TF-LARGE 32 _TF-W @ TXTA-BUFFER! 0= _TF-ASSERT",
         '_TF-FAILS @ 0= IF ." TEXTAREA BUFFER PASS " ELSE ." TEXTAREA BUFFER FAIL " THEN _TF-CHECKS @ . _TF-FAILS @ . CR',
@@ -285,7 +281,6 @@ def _textarea_pointer_program() -> list[str]:
     return [
         "VARIABLE _TP-FAILS",
         "VARIABLE _TP-CHECKS",
-        "VARIABLE _TP-ARENA",
         "VARIABLE _TP-GB",
         "VARIABLE _TP-RGN",
         "VARIABLE _TP-W",
@@ -302,8 +297,7 @@ def _textarea_pointer_program() -> list[str]:
         ": _TP-SEL-LEN  ( -- u )  _TP-W @ TXTA-GET-SEL NIP ;",
         ": _TP-SCROLL  ( -- u )  _TP-W @ TXTA-SCROLL-INFO DROP NIP ;",
         "0 _TP-FAILS ! 0 _TP-CHECKS !",
-        "262144 A-XMEM ARENA-NEW DUP 0= _TP-ASSERT DROP _TP-ARENA !",
-        "64 _TP-ARENA @ GB-NEW _TP-GB !",
+        "64 GB-NEW 0= _TP-ASSERT _TP-GB !",
         "20 6 SCR-NEW SCR-USE",
         # Region at screen row 1, column 2, three rows by ten columns, with a
         # two-column gutter: text starts at absolute column 4.
@@ -378,7 +372,6 @@ def _textarea_semantic_program() -> list[str]:
         "VARIABLE _TS-FAILS",
         "VARIABLE _TS-CHECKS",
         "VARIABLE _TS-DEPTH",
-        "VARIABLE _TS-ARENA",
         "VARIABLE _TS-GB",
         "VARIABLE _TS-SCR",
         "VARIABLE _TS-RGN",
@@ -405,8 +398,7 @@ def _textarea_semantic_program() -> list[str]:
         ": _TS-SAME? ( a b u -- flag ) 0 ?DO 2DUP I + C@ SWAP I + C@ <> IF 2DROP 0 UNLOOP EXIT THEN LOOP 2DROP -1 ;",
         "0 _TS-FAILS ! 0 _TS-CHECKS !",
         "10 _TS-NL C!",
-        "262144 A-XMEM ARENA-NEW DUP 0= _TS-ASSERT DROP _TS-ARENA !",
-        "4096 _TS-ARENA @ GB-NEW _TS-GB !",
+        "4096 GB-NEW 0= _TS-ASSERT _TS-GB !",
         "20 10 SCR-NEW DUP _TS-SCR ! SCR-USE",
         "1 2 3 8 RGN-NEW _TS-RGN !",
         "_TS-RGN @ _TS-FLAT 4096 TXTA-NEW _TS-W !",
@@ -575,7 +567,6 @@ def _textarea_binary_program() -> list[str]:
     lines = [
         "VARIABLE _TB-FAILS",
         "VARIABLE _TB-CHECKS",
-        "VARIABLE _TB-ARENA",
         "VARIABLE _TB-GB",
         "VARIABLE _TB-W",
         "VARIABLE _TB-U",
@@ -614,8 +605,7 @@ def _textarea_binary_program() -> list[str]:
         "    _TB-OUT USCOL-TEXT-ANCHOR-KEY@ 2 = _TB-ASSERT",
         "    _TB-OUT USCOL-TEXT-ANCHOR-OFFSET@ 1 = _TB-ASSERT ;",
         "0 _TB-FAILS ! 0 _TB-CHECKS !",
-        "262144 A-XMEM ARENA-NEW DUP 0= _TB-ASSERT DROP _TB-ARENA !",
-        "256 _TB-ARENA @ GB-NEW _TB-GB !",
+        "256 GB-NEW 0= _TB-ASSERT _TB-GB !",
         "20 10 SCR-NEW SCR-USE",
         "1 2 3 12 RGN-NEW _TB-FLAT 256 TXTA-NEW _TB-W !",
         "_TB-W @ WDG-FOCUS-SET",
@@ -741,7 +731,7 @@ def test_flat_textarea_moves_to_a_larger_buffer():
     output = _run_forth(_textarea_buffer_program())
     summary = re.search(r"TEXTAREA BUFFER PASS\s+(\d+)\s+0", output)
     assert summary, output[-4000:]
-    assert int(summary.group(1)) == 10
+    assert int(summary.group(1)) == 11
 
 
 def test_textarea_captures_canonical_text_area_from_flat_and_gap_state():
@@ -959,7 +949,6 @@ def _textarea_text_script() -> _TextScript:
     script = _TextScript()
     row, col, height, width = _TX_REGION
     script.run(
-        "VARIABLE _TX-ARENA",
         "VARIABLE _TX-GB",
         "VARIABLE _TX-RGN",
         "VARIABLE _TX-W",
@@ -1002,8 +991,7 @@ def _textarea_text_script() -> _TextScript:
         ': _TX-N  ( n -- )  ." ~N " . ." ~E " ;',
         ": _TX-CAPTURE  ( -- status )",
         "  101 _TX-OUT 4096 _TX-BLD _TX-W @ TXTA-TEXT-AREA-CAPTURE SWAP _TX-U ! ;",
-        "262144 A-XMEM ARENA-NEW DROP _TX-ARENA !",
-        "512 _TX-ARENA @ GB-NEW _TX-GB !",
+        "512 GB-NEW DROP _TX-GB !",
         "40 10 SCR-NEW SCR-USE",
         f"{row} {col} {height} {width} RGN-NEW _TX-RGN !",
         "_TX-RGN @ _TX-FLAT 1 TXTA-NEW _TX-W !",

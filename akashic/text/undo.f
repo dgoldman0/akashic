@@ -15,10 +15,14 @@
 \
 \  Entries are moved (not copied) between stacks on undo/redo.
 \
+\  Records and their copies of text lie on the heap.  A record memory
+\  cannot hold is refused: UNDO-PUSH answers false and both stacks stay
+\  as they were, so the caller can refuse the edit itself.
+\
 \  Public API:
-\    UNDO-NEW       ( -- ud )
+\    UNDO-NEW       ( -- ud ior )
 \    UNDO-FREE      ( ud -- )
-\    UNDO-PUSH      ( type pos addr u ud -- )
+\    UNDO-PUSH      ( type pos addr u ud -- flag )
 \    UNDO-UNDO      ( gb ud -- flag )
 \    UNDO-REDO      ( gb ud -- flag )
 \    UNDO-CLEAR     ( ud -- )
@@ -73,19 +77,19 @@ VARIABLE _UD-T             \ current undo-state handle
 
 VARIABLE _UE-A   VARIABLE _UE-B   VARIABLE _UE-C   VARIABLE _UE-D
 
-\ _UE-NEW ( type pos addr u -- entry )
-\   Allocate a new undo entry with a copy of the data bytes.
-: _UE-NEW  ( type pos addr u -- entry )
+\ _UE-NEW ( type pos addr u -- entry | 0 )
+\   Allocate a new undo entry with a copy of the data bytes; 0, with
+\   nothing kept, when memory cannot hold it.
+: _UE-NEW  ( type pos addr u -- entry | 0 )
     _UE-D !  _UE-C !  _UE-B !  _UE-A !
-    _UE-SZ ALLOCATE 0<> ABORT" _UE-NEW"
+    _UE-SZ ALLOCATE IF DROP 0 EXIT THEN
     >R
+    _UE-D @ 64 MAX ALLOCATE IF DROP R> FREE 0 EXIT THEN
+    R@ _UE-O-DATA + !
     _UE-A @ R@ _UE-O-TYPE + !
     _UE-B @ R@ _UE-O-POS  + !
     _UE-D @ R@ _UE-O-LEN  + !
-    _UE-D @ 64 MAX
-    DUP R@ _UE-O-DCAP + !
-    ALLOCATE 0<> ABORT" _UE-NEW:d"
-    R@ _UE-O-DATA + !
+    _UE-D @ 64 MAX R@ _UE-O-DCAP + !
     _UE-C @  R@ _UE-O-DATA + @  _UE-D @  CMOVE
     R> ;
 
@@ -94,19 +98,21 @@ VARIABLE _UE-A   VARIABLE _UE-B   VARIABLE _UE-C   VARIABLE _UE-D
     DUP _UE-O-DATA + @ ?DUP IF FREE THEN
     FREE ;
 
-\ _UE-ENSURE ( additional entry -- )
-\   Grow the entry's data buffer so it can hold `additional` more bytes.
-: _UE-ENSURE  ( additional entry -- )
+\ _UE-ENSURE ( additional entry -- flag )
+\   Grow the entry's data buffer so it can hold `additional` more bytes;
+\   false, with the entry as it was, when memory cannot.
+: _UE-ENSURE  ( additional entry -- flag )
     >R
     R@ _UE-O-LEN + @ +                  ( total-needed )
     DUP R@ _UE-O-DCAP + @ <= IF
-        R> 2DROP EXIT
+        R> 2DROP -1 EXIT
     THEN
     2 *                                  ( new-dcap )
-    R@ _UE-O-DATA + @ OVER RESIZE
-    0<> ABORT" _UE-ENSURE"
+    R@ _UE-O-DATA + @ OVER RESIZE IF
+        2DROP R> DROP 0 EXIT
+    THEN
     R@ _UE-O-DATA + !
-    R> _UE-O-DCAP + ! ;
+    R> _UE-O-DCAP + ! -1 ;
 
 \ =====================================================================
 \  S4 -- Stack Operations (Undo Stack)
@@ -195,7 +201,8 @@ VARIABLE _UC-E      \ top undo entry being checked
 
 \ _UD-TRY-COALESCE ( type pos addr u -- coalesced? )
 \   Attempts to merge the new edit into the top undo entry.
-\   Consumes the four arguments regardless of result.
+\   Consumes the four arguments regardless of result.  An entry memory
+\   cannot grow is left as it was and the edit is not merged.
 : _UD-TRY-COALESCE  ( type pos addr u -- flag )
     _UC-LEN !  _UC-ADDR !  _UC-POS !  _UC-TYPE !
 
@@ -210,7 +217,7 @@ VARIABLE _UC-E      \ top undo entry being checked
         _UC-E @ _UE-O-POS + @  _UC-E @ _UE-O-LEN + @  +
         <> IF 0 EXIT THEN
         \ Append new bytes to entry data
-        _UC-LEN @  _UC-E @  _UE-ENSURE
+        _UC-LEN @  _UC-E @  _UE-ENSURE 0= IF 0 EXIT THEN
         _UC-ADDR @
         _UC-E @ _UE-O-DATA + @  _UC-E @ _UE-O-LEN + @  +
         _UC-LEN @  CMOVE
@@ -222,7 +229,7 @@ VARIABLE _UC-E      \ top undo entry being checked
     _UC-POS @  _UC-LEN @ +
     _UC-E @ _UE-O-POS + @  = IF
         \ Prepend: shift old data right, copy new at start
-        _UC-LEN @  _UC-E @  _UE-ENSURE
+        _UC-LEN @  _UC-E @  _UE-ENSURE 0= IF 0 EXIT THEN
         _UC-E @ _UE-O-DATA + @
         DUP  _UC-LEN @ +
         _UC-E @ _UE-O-LEN + @   CMOVE>
@@ -235,7 +242,7 @@ VARIABLE _UC-E      \ top undo entry being checked
     \ DELETE — check forward-delete pattern: new pos == old pos
     _UC-POS @  _UC-E @ _UE-O-POS + @  = IF
         \ Append new bytes
-        _UC-LEN @  _UC-E @  _UE-ENSURE
+        _UC-LEN @  _UC-E @  _UE-ENSURE 0= IF 0 EXIT THEN
         _UC-ADDR @
         _UC-E @ _UE-O-DATA + @  _UC-E @ _UE-O-LEN + @  +
         _UC-LEN @  CMOVE
@@ -249,19 +256,23 @@ VARIABLE _UC-E      \ top undo entry being checked
 \  S7 -- Constructor / Destructor
 \ =====================================================================
 
-: UNDO-NEW  ( -- ud )
-    _UD-DESC-SZ ALLOCATE 0<> ABORT" UNDO-NEW"
+\ UNDO-NEW ( -- ud ior )
+\   An empty history; 0 -1, with nothing kept, when memory cannot hold it.
+: UNDO-NEW  ( -- ud ior )
+    _UD-DESC-SZ ALLOCATE IF DROP 0 -1 EXIT THEN
     >R
-    _UD-STK-MAX CELLS ALLOCATE 0<> ABORT" UNDO-NEW:u"
+    _UD-STK-MAX CELLS ALLOCATE IF DROP R> FREE 0 -1 EXIT THEN
     R@ _UD-O-USTK + !
+    _UD-STK-MAX CELLS ALLOCATE IF
+        DROP R@ _UD-O-USTK + @ FREE R> FREE 0 -1 EXIT
+    THEN
+    R@ _UD-O-RSTK + !
     _UD-STK-MAX R@ _UD-O-UCAP + !
     0 R@ _UD-O-UCNT + !
-    _UD-STK-MAX CELLS ALLOCATE 0<> ABORT" UNDO-NEW:r"
-    R@ _UD-O-RSTK + !
     _UD-STK-MAX R@ _UD-O-RCAP + !
     0 R@ _UD-O-RCNT + !
     -1 R@ _UD-O-COAL + !
-    R> ;
+    R> 0 ;
 
 : UNDO-FREE  ( ud -- )
     DUP _UD-T !
@@ -284,29 +295,35 @@ VARIABLE _UC-E      \ top undo entry being checked
     _UD-T !
     _UD-UCLEAR  _UD-RCLEAR ;
 
-\ UNDO-PUSH ( type pos addr u ud -- )
-\   Record an edit.  Clears redo.  Attempts coalescing.
-: UNDO-PUSH  ( type pos addr u ud -- )
+\ UNDO-PUSH ( type pos addr u ud -- flag )
+\   Record an edit, merging it into the top entry when it continues it,
+\   and clear redo.  False, with both stacks as they were, when memory
+\   cannot hold the record.
+: UNDO-PUSH  ( type pos addr u ud -- flag )
     _UD-T !
-    _UD-RCLEAR
-    _UD-TRY-COALESCE IF EXIT THEN
+    _UD-TRY-COALESCE IF _UD-RCLEAR -1 EXIT THEN
     \ No coalesce — create new entry from saved variables
     _UC-TYPE @  _UC-POS @  _UC-ADDR @  _UC-LEN @
-    _UE-NEW  _UD-UPUSH
-    -1 _UD-T @ _UD-O-COAL + ! ;
+    _UE-NEW ?DUP 0= IF 0 EXIT THEN
+    _UD-RCLEAR _UD-UPUSH
+    -1 _UD-T @ _UD-O-COAL + ! -1 ;
 
 \ --- Undo / Redo Execution ---
 
 VARIABLE _UDO-E     \ entry being applied
 VARIABLE _UDO-GB    \ gap buffer being modified
+VARIABLE _UDO-AT    \ the buffer's cursor before the entry was applied
 
 \ UNDO-UNDO ( gb ud -- flag )
 \   Undo the most recent edit.  Moves the entry to the redo stack.
-\   Returns TRUE if an edit was undone, FALSE if nothing to undo.
+\   Returns TRUE if an edit was undone, FALSE if nothing to undo or if
+\   the buffer refused the re-insert for want of memory, which keeps the
+\   entry where it was and the buffer and its cursor as they were.
 : UNDO-UNDO  ( gb ud -- flag )
     _UD-T !  _UDO-GB !
     _UD-UPOP DUP 0= IF EXIT THEN
     _UDO-E !
+    _UDO-GB @ GB-CURSOR _UDO-AT !
     _UDO-E @ _UE-O-POS + @  _UDO-GB @ GB-MOVE!
     _UDO-E @ _UE-O-TYPE + @ UNDO-T-INS = IF
         \ Undo insert = delete forward
@@ -316,6 +333,9 @@ VARIABLE _UDO-GB    \ gap buffer being modified
         _UDO-E @ _UE-O-DATA + @
         _UDO-E @ _UE-O-LEN + @
         _UDO-GB @ GB-INS
+        GB-REFUSED? IF
+            _UDO-AT @ _UDO-GB @ GB-MOVE! _UDO-E @ _UD-UPUSH 0 EXIT
+        THEN
     THEN
     _UDO-E @ _UD-RPUSH
     0 _UD-T @ _UD-O-COAL + !          \ break coalescing
@@ -323,17 +343,23 @@ VARIABLE _UDO-GB    \ gap buffer being modified
 
 \ UNDO-REDO ( gb ud -- flag )
 \   Re-apply the most recently undone edit.  Moves the entry back
-\   to the undo stack.  Returns TRUE if applied, FALSE if nothing.
+\   to the undo stack.  Returns TRUE if applied, FALSE if nothing or if
+\   the buffer refused the re-insert, which keeps the entry where it was
+\   and the buffer and its cursor as they were.
 : UNDO-REDO  ( gb ud -- flag )
     _UD-T !  _UDO-GB !
     _UD-RPOP DUP 0= IF EXIT THEN
     _UDO-E !
+    _UDO-GB @ GB-CURSOR _UDO-AT !
     _UDO-E @ _UE-O-POS + @  _UDO-GB @ GB-MOVE!
     _UDO-E @ _UE-O-TYPE + @ UNDO-T-INS = IF
         \ Redo insert = re-insert
         _UDO-E @ _UE-O-DATA + @
         _UDO-E @ _UE-O-LEN + @
         _UDO-GB @ GB-INS
+        GB-REFUSED? IF
+            _UDO-AT @ _UDO-GB @ GB-MOVE! _UDO-E @ _UD-RPUSH 0 EXIT
+        THEN
     ELSE
         \ Redo delete = re-delete
         _UDO-E @ _UE-O-LEN + @  _UDO-GB @ GB-DEL  2DROP

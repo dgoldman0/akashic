@@ -84,8 +84,10 @@ VARIABLE _TXTA-OWNED-LIMIT
 208 CONSTANT _TXTA-O-TYPED-FIRST  \ first viewport row it changed
 216 CONSTANT _TXTA-O-TYPED-END    \ the row after its last, FIRST for none
 224 CONSTANT _TXTA-O-ON-CARET     \ told when an event moves the caret, or 0
+232 CONSTANT _TXTA-O-ON-REFUSE    \ told when the buffer refuses an edit, or 0
+240 CONSTANT _TXTA-O-REFUSED      \ the last edit was refused for want of memory
 
-232 CONSTANT _TXTA-DESC-SIZE
+248 CONSTANT _TXTA-DESC-SIZE
 
 \ =====================================================================
 \  2. Module variables (KDOS single-threaded pattern)
@@ -559,14 +561,31 @@ VARIABLE _TXTA-INS-SZ
         _TXTA-W @ SWAP EXECUTE
     THEN ;
 
+\ _TXTA-REFUSE ( -- )
+\   The gap buffer or its undo history refused an edit for want of memory
+\   and nothing changed: TXTA-REFUSED? says so until an edit succeeds, and
+\   the refusal callback is told.
+: _TXTA-REFUSE  ( -- )
+    -1 _TXTA-W @ _TXTA-O-REFUSED + !
+    _TXTA-W @ _TXTA-O-ON-REFUSE + @ ?DUP IF
+        _TXTA-W @ SWAP EXECUTE
+    THEN ;
+
+\ _TXTA-ACCEPT ( -- )   An edit succeeded; TXTA-REFUSED? answers false.
+: _TXTA-ACCEPT  ( -- )  0 _TXTA-W @ _TXTA-O-REFUSED + ! ;
+
+\ _TXTA-REFUSED ( -- flag )   Whether the edit just tried was refused.
+: _TXTA-REFUSED  ( -- flag )  _TXTA-W @ _TXTA-O-REFUSED + @ 0<> ;
+
 \ --- GB-mode deletion helpers (used by _TXTA-DEL-RANGE, _TXTA-DEL-SEL) ---
 
-\ _TXTA-GB-DEL-RANGE ( start len -- )
-\   Delete len bytes at byte offset start via gap-buf.
-\   Records undo if bound.
+\ _TXTA-GB-DEL-RANGE ( start len -- flag )
+\   Delete len bytes at byte offset start via gap-buf, and record undo if
+\   bound.  False, with nothing changed and the refusal reported, when
+\   the history cannot hold the deleted bytes for want of memory.
 VARIABLE _TXTA-GBD-ST   VARIABLE _TXTA-GBD-LN
-: _TXTA-GB-DEL-RANGE  ( start len -- )
-    DUP 0= IF 2DROP EXIT THEN
+: _TXTA-GB-DEL-RANGE  ( start len -- flag )
+    DUP 0= IF 2DROP -1 EXIT THEN
     _TXTA-GBD-LN ! _TXTA-GBD-ST !
     _TXTA-GBD-ST @ _TXTA-GB GB-MOVE!
     _TXTA-UD IF
@@ -574,19 +593,23 @@ VARIABLE _TXTA-GBD-ST   VARIABLE _TXTA-GBD-LN
         UNDO-T-DEL _TXTA-GBD-ST @
         _TXTA-GB _GB-O-BUF + @  _TXTA-GB _GB-O-GE + @ +  \ del-addr (about to be exposed)
         _TXTA-GBD-LN @
-        _TXTA-UD UNDO-PUSH
+        _TXTA-UD UNDO-PUSH 0= IF
+            _TXTA-CURSOR _TXTA-GB GB-MOVE! _TXTA-REFUSE 0 EXIT
+        THEN
     THEN
+    _TXTA-ACCEPT
     _TXTA-GBD-LN @ _TXTA-GB GB-DEL 2DROP
-    _TXTA-GB GB-CURSOR _TXTA-W @ _TXTA-O-CURSOR + ! ;
+    _TXTA-GB GB-CURSOR _TXTA-W @ _TXTA-O-CURSOR + ! -1 ;
 
-\ _TXTA-DEL-RANGE ( start len -- )
+\ _TXTA-DEL-RANGE ( start len -- flag )
 \   Delete len bytes starting at byte offset start.  Low-level:
 \   shifts tail left, updates buf-len.  Does NOT fire change or dirty.
-\   In GB mode: routes through gap-buf + undo.
+\   In GB mode: routes through gap-buf + undo, and answers false when
+\   the deletion was refused for want of memory.
 VARIABLE _TXTA-DR-START
 VARIABLE _TXTA-DR-LEN
-: _TXTA-DEL-RANGE  ( start len -- )
-    DUP 0= IF 2DROP EXIT THEN
+: _TXTA-DEL-RANGE  ( start len -- flag )
+    DUP 0= IF 2DROP -1 EXIT THEN
     _TXTA-GB? IF _TXTA-GB-DEL-RANGE EXIT THEN
     _TXTA-DR-LEN !  _TXTA-DR-START !
     _TXTA-BUF-A _TXTA-DR-START @ + _TXTA-DR-LEN @ +   \ src
@@ -594,17 +617,19 @@ VARIABLE _TXTA-DR-LEN
     _TXTA-BUF-LEN _TXTA-DR-START @ - _TXTA-DR-LEN @ - \ count
     DUP 0> IF CMOVE ELSE DROP 2DROP THEN
     _TXTA-W @ _TXTA-O-BUF-LEN + @
-    _TXTA-DR-LEN @ - _TXTA-W @ _TXTA-O-BUF-LEN + ! ;
+    _TXTA-DR-LEN @ - _TXTA-W @ _TXTA-O-BUF-LEN + ! _TXTA-ACCEPT -1 ;
 
-\ _TXTA-DEL-SEL ( -- deleted? )
+\ _TXTA-DEL-SEL ( -- selected? )
 \   If a selection is active, delete it, place cursor at start,
-\   clear selection, return TRUE.  Otherwise return FALSE.
+\   clear selection, return TRUE.  Otherwise return FALSE.  A deletion
+\   refused for want of memory keeps the text, the selection and the
+\   cursor, returns TRUE, and leaves _TXTA-REFUSED true.
 : _TXTA-DEL-SEL  ( -- flag )
     _TXTA-HAS-SEL? 0= IF 0 EXIT THEN
     _TXTA-SEL-RANGE                  ( start end )
     OVER -                           ( start len )
     _TXTA-UD IF _TXTA-UD UNDO-BREAK THEN
-    2DUP _TXTA-DEL-RANGE
+    2DUP _TXTA-DEL-RANGE 0= IF 2DROP -1 EXIT THEN
     DROP                             ( start )
     _TXTA-W @ _TXTA-O-CURSOR + !
     _TXTA-GB? IF _TXTA-CURSOR _TXTA-GB GB-MOVE! THEN
@@ -614,23 +639,34 @@ VARIABLE _TXTA-DR-LEN
 
 \ --- GB-mode insert helper ---
 
-\ _TXTA-GB-INS-STR ( addr len -- )
-\   Insert at cursor via gap-buf.  Records undo if bound.
-: _TXTA-GB-INS-STR  ( addr len -- )
-    DUP 0= IF 2DROP EXIT THEN
+\ _TXTA-GB-INS-STR ( addr len -- flag )
+\   Insert at cursor via gap-buf, and record undo if bound.  False, with
+\   nothing changed and the refusal reported, when the buffer or the
+\   history cannot take the bytes for want of memory; an insert whose
+\   record the history refuses is taken out again, which needs no memory.
+: _TXTA-GB-INS-STR  ( addr len -- flag )
+    DUP 0= IF 2DROP -1 EXIT THEN
+    _TXTA-CURSOR >R
+    2DUP _TXTA-GB GB-INS
+    GB-REFUSED? IF 2DROP R> DROP _TXTA-REFUSE 0 EXIT THEN
     _TXTA-UD IF
-        UNDO-T-INS _TXTA-CURSOR 2OVER _TXTA-UD UNDO-PUSH
+        UNDO-T-INS R@ 2OVER _TXTA-UD UNDO-PUSH 0= IF
+            NIP _TXTA-GB GB-BS 2DROP R> DROP _TXTA-REFUSE 0 EXIT
+        THEN
     THEN
-    _TXTA-GB GB-INS
-    _TXTA-GB GB-CURSOR _TXTA-W @ _TXTA-O-CURSOR + ! ;
+    2DROP R> DROP _TXTA-ACCEPT
+    _TXTA-GB GB-CURSOR _TXTA-W @ _TXTA-O-CURSOR + ! -1 ;
 
-\ _TXTA-INS-STR ( addr len -- )
+\ _TXTA-INS-STR ( addr len -- flag )
 \   Insert a string of bytes at cursor.  Used by paste.
 \   Assumes selection already handled.  Rejects if buffer would overflow.
-\   In GB mode: routes through gap-buf + undo (auto-grows).
-: _TXTA-INS-STR  ( addr len -- )
-    _TXTA-GB? IF _TXTA-GB-INS-STR -1 _TXTA-FIX-CARET EXIT THEN
-    DUP _TXTA-BUF-LEN + _TXTA-BUF-CAP > IF 2DROP EXIT THEN
+\   In GB mode: routes through gap-buf + undo (auto-grows), refusing what
+\   memory cannot hold.  False when nothing was inserted.
+: _TXTA-INS-STR  ( addr len -- flag )
+    _TXTA-GB? IF
+        _TXTA-GB-INS-STR DUP IF -1 _TXTA-FIX-CARET THEN EXIT
+    THEN
+    DUP _TXTA-BUF-LEN + _TXTA-BUF-CAP > IF 2DROP 0 EXIT THEN
     DUP >R                                  ( addr len  R: len )
     \ Shift tail right by len
     _TXTA-BUF-A _TXTA-CURSOR +              \ src
@@ -645,49 +681,30 @@ VARIABLE _TXTA-DR-LEN
     _TXTA-W @ _TXTA-O-BUF-LEN + !
     R> _TXTA-W @ _TXTA-O-CURSOR + @ +
     _TXTA-W @ _TXTA-O-CURSOR + !
-    -1 _TXTA-FIX-CARET ;
+    -1 _TXTA-FIX-CARET -1 ;
 
 \ _TXTA-INSERT ( cp -- )
 \   Insert a codepoint at cursor.  If a selection is active, deletes
 \   it first (replacing selection).  Rejects if buffer would overflow
-\   (flat mode only; GB mode auto-grows).
+\   (flat mode only; GB mode auto-grows, refusing what memory cannot
+\   hold).  A deletion that went through stands when the insert after it
+\   is refused.  Fires change when either step changed the text.
 : _TXTA-INSERT  ( cp -- )
-    _TXTA-DEL-SEL DROP
+    _TXTA-DEL-SEL DUP IF _TXTA-REFUSED IF 2DROP EXIT THEN THEN >R
     _TXTA-INS-BUF UTF8-ENCODE
     _TXTA-INS-BUF - _TXTA-INS-SZ !
-    _TXTA-GB? IF
-        _TXTA-INS-BUF _TXTA-INS-SZ @ _TXTA-GB-INS-STR
-        -1 _TXTA-FIX-CARET
-        _TXTA-FIRE-CHANGE _TXTA-W @ WDG-DIRTY EXIT
-    THEN
-    _TXTA-BUF-LEN _TXTA-INS-SZ @ +
-    _TXTA-BUF-CAP > IF EXIT THEN
-    \ Shift bytes right from cursor
-    _TXTA-BUF-A _TXTA-CURSOR +             \ src
-    DUP _TXTA-INS-SZ @ +                   \ dst
-    _TXTA-BUF-LEN _TXTA-CURSOR -           \ count
-    DUP 0 > IF CMOVE> ELSE DROP 2DROP THEN
-    \ Copy encoded bytes into gap
-    _TXTA-INS-BUF
-    _TXTA-BUF-A _TXTA-CURSOR +
-    _TXTA-INS-SZ @ CMOVE
-    \ Update len + cursor
-    _TXTA-INS-SZ @ _TXTA-W @ _TXTA-O-BUF-LEN + @ +
-    _TXTA-W @ _TXTA-O-BUF-LEN + !
-    _TXTA-INS-SZ @ _TXTA-W @ _TXTA-O-CURSOR + @ +
-    _TXTA-W @ _TXTA-O-CURSOR + !
-    -1 _TXTA-FIX-CARET
-    _TXTA-FIRE-CHANGE
-    _TXTA-W @ WDG-DIRTY ;
+    _TXTA-INS-BUF _TXTA-INS-SZ @ _TXTA-INS-STR
+    R> OR IF _TXTA-FIRE-CHANGE _TXTA-W @ WDG-DIRTY THEN ;
 
 \ _TXTA-DELETE ( -- )
 \   Delete the character at the caret, or the selection.
 : _TXTA-DELETE  ( -- )
     _TXTA-DEL-SEL IF
+        _TXTA-REFUSED IF EXIT THEN
         _TXTA-FIRE-CHANGE _TXTA-W @ WDG-DIRTY EXIT
     THEN
     _TXTA-CURSOR _TXTA-CONTENT-LEN >= IF EXIT THEN
-    _TXTA-CURSOR _TXTA-NEXT-CHAR OVER - _TXTA-DEL-RANGE
+    _TXTA-CURSOR _TXTA-NEXT-CHAR OVER - _TXTA-DEL-RANGE 0= IF EXIT THEN
     _TXTA-GB? IF _TXTA-GB GB-CURSOR _TXTA-W @ _TXTA-O-CURSOR + ! THEN
     0 _TXTA-FIX-CARET
     _TXTA-FIRE-CHANGE
@@ -697,10 +714,12 @@ VARIABLE _TXTA-DR-LEN
 \   Delete the character before the caret, or the selection.
 : _TXTA-BACKSPACE  ( -- )
     _TXTA-DEL-SEL IF
+        _TXTA-REFUSED IF EXIT THEN
         _TXTA-FIRE-CHANGE _TXTA-W @ WDG-DIRTY EXIT
     THEN
     _TXTA-CURSOR 0= IF EXIT THEN
     _TXTA-PREV-CHAR DUP _TXTA-CURSOR OVER - _TXTA-DEL-RANGE
+    0= IF DROP EXIT THEN
     _TXTA-W @ _TXTA-O-CURSOR + !
     _TXTA-GB? IF _TXTA-CURSOR _TXTA-GB GB-MOVE! THEN
     0 _TXTA-FIX-CARET
@@ -921,7 +940,21 @@ VARIABLE _TXTA-DRW-MS     \ marked scalar offsets [MS, ME) of the line
 VARIABLE _TXTA-DRW-ME
 VARIABLE _TXTA-DRW-EOC    \ the caret shows just past the line's content
 
-CREATE _TXTA-FLAT-BUF 1024 ALLOT   \ temp for GB selection extraction
+\ The copy TXTA-GET-SEL gives of a gap buffer's selection: these 1,024
+\ bytes, or a heap block that doubles past them and stays for the next
+\ copy, so only memory bounds a selection's copy.
+CREATE _TXTA-FLAT-BUF 1024 ALLOT
+VARIABLE _TXTA-SEL-A     _TXTA-FLAT-BUF _TXTA-SEL-A !
+VARIABLE _TXTA-SEL-CAP   1024 _TXTA-SEL-CAP !
+
+\ _TXTA-SEL-ROOM ( u -- flag )
+\   Room in the selection copy for U bytes; false, with the copy as it was,
+\   when memory cannot give it.
+: _TXTA-SEL-ROOM  ( u -- flag )
+    DUP _TXTA-SEL-CAP @ <= IF DROP -1 EXIT THEN
+    _TXTA-SEL-CAP @ 2* MAX DUP ALLOCATE IF 2DROP 0 EXIT THEN
+    _TXTA-SEL-A @ _TXTA-FLAT-BUF <> IF _TXTA-SEL-A @ FREE THEN
+    _TXTA-SEL-A !  _TXTA-SEL-CAP !  -1 ;
 
 \ _TXTA-DRW-GUTTER ( row -- )
 \   Draw the gutter for a given row using the app's gutter callback.
@@ -1147,26 +1180,32 @@ VARIABLE _TXTA-HND-MODS   \ cached modifier flags for current event
 : _TXTA-UNDO  ( -- )
     _TXTA-GB? 0= IF EXIT THEN
     _TXTA-UD 0= IF EXIT THEN
-    _TXTA-GB _TXTA-UD UNDO-UNDO IF
-        _TXTA-GB GB-CURSOR
-        _TXTA-SYNC-CURSOR!
-        _TXTA-SEL-CLEAR
-        _TXTA-FIRE-CHANGE
-        _TXTA-W @ WDG-DIRTY
-    THEN ;
+    _TXTA-UD UNDO-CAN-UNDO? 0= IF EXIT THEN
+    \ An edit the history holds but the buffer refuses to restore stays
+    \ where it was, and the refusal is reported.
+    _TXTA-GB _TXTA-UD UNDO-UNDO 0= IF _TXTA-REFUSE EXIT THEN
+    _TXTA-ACCEPT
+    _TXTA-GB GB-CURSOR
+    _TXTA-SYNC-CURSOR!
+    _TXTA-SEL-CLEAR
+    _TXTA-FIRE-CHANGE
+    _TXTA-W @ WDG-DIRTY ;
 
 \ _TXTA-REDO ( -- )
 \   Redo the last undone operation.
 : _TXTA-REDO  ( -- )
     _TXTA-GB? 0= IF EXIT THEN
     _TXTA-UD 0= IF EXIT THEN
-    _TXTA-GB _TXTA-UD UNDO-REDO IF
-        _TXTA-GB GB-CURSOR
-        _TXTA-SYNC-CURSOR!
-        _TXTA-SEL-CLEAR
-        _TXTA-FIRE-CHANGE
-        _TXTA-W @ WDG-DIRTY
-    THEN ;
+    _TXTA-UD UNDO-CAN-REDO? 0= IF EXIT THEN
+    \ An edit the history holds but the buffer refuses to restore stays
+    \ where it was, and the refusal is reported.
+    _TXTA-GB _TXTA-UD UNDO-REDO 0= IF _TXTA-REFUSE EXIT THEN
+    _TXTA-ACCEPT
+    _TXTA-GB GB-CURSOR
+    _TXTA-SYNC-CURSOR!
+    _TXTA-SEL-CLEAR
+    _TXTA-FIRE-CHANGE
+    _TXTA-W @ WDG-DIRTY ;
 
 \ =====================================================================
 \  8b. Pointer
@@ -1423,15 +1462,23 @@ VARIABLE _TXTA-PT-CODE
     0              OVER _TXTA-O-TYPED-FIRST + !
     0              OVER _TXTA-O-TYPED-END + !
     0              OVER _TXTA-O-ON-CARET + !
+    0              OVER _TXTA-O-ON-REFUSE + !
+    0              OVER _TXTA-O-REFUSED + !
     0 _TXTA-NEW-INSTANCE ! ;
 
 \ TXTA-SET-TEXT ( text-a text-u widget -- )
-\   In GB mode: calls GB-SET.  In flat mode: copies to flat buffer.
+\   In GB mode: calls GB-SET; a text the buffer refuses for want of memory
+\   leaves the widget as it was, with TXTA-REFUSED? true.  In flat mode:
+\   copies to flat buffer.
 : TXTA-SET-TEXT  ( text-a text-u widget -- )
     >R
     R@ _TXTA-O-GB + @ IF
         \ GB mode — delegate to GB-SET, which clears and inserts
         R@ _TXTA-O-GB + @ GB-SET
+        GB-REFUSED? IF
+            R@ _TXTA-W ! R> DROP _TXTA-REFUSE EXIT
+        THEN
+        0 R@ _TXTA-O-REFUSED + !
         R@ _TXTA-O-GB + @ GB-LEN
         R@ _TXTA-O-CURSOR + !
         0 R@ _TXTA-O-SCROLL-Y + !
@@ -1489,6 +1536,17 @@ VARIABLE _TXTA-PT-CODE
 \ TXTA-ON-CHANGE ( xt widget -- )
 : TXTA-ON-CHANGE  ( xt widget -- )
     _TXTA-O-ON-CHANGE + ! ;
+
+\ TXTA-ON-REFUSE ( xt widget -- )
+\   XT ( widget -- ) is told when the gap buffer refuses an edit or a
+\   whole text for want of memory, which leaves the text as it was.
+: TXTA-ON-REFUSE  ( xt widget -- )
+    _TXTA-O-ON-REFUSE + ! ;
+
+\ TXTA-REFUSED? ( widget -- flag )
+\   Whether the last edit or whole text was refused for want of memory.
+: TXTA-REFUSED?  ( widget -- flag )
+    _TXTA-O-REFUSED + @ 0<> ;
 
 \ TXTA-CLEAR ( widget -- )
 : TXTA-CLEAR  ( widget -- )
@@ -1557,7 +1615,8 @@ VARIABLE _TXTA-PT-CODE
 
 \ TXTA-GET-SEL ( widget -- addr len | 0 0 )
 \   Return the selected text range.  Returns 0 0 if no selection.
-\   In GB mode: copies to _TXTA-FLAT-BUF (max 1024 bytes).
+\   In GB mode: the whole selection, copied into the module's selection
+\   copy, valid until the next call; 0 0 when memory cannot hold it.
 \   In flat mode: returns pointer into flat buffer (no alloc).
 : TXTA-GET-SEL  ( widget -- addr len | 0 0 )
     _TXTA-W !
@@ -1565,34 +1624,33 @@ VARIABLE _TXTA-PT-CODE
     _TXTA-SEL-RANGE              ( start end )
     OVER -                       ( start len )
     _TXTA-GB? IF
-        1024 MIN                 ( start len' )
-        SWAP                     ( len start )
-        OVER 0 ?DO               ( len start )
-            DUP I + _TXTA-GB GB-BYTE@
-            _TXTA-FLAT-BUF I + C!
-        LOOP
-        DROP _TXTA-FLAT-BUF SWAP EXIT
+        DUP _TXTA-SEL-ROOM 0= IF 2DROP 0 0 EXIT THEN
+        >R _TXTA-SEL-A @ R@ _TXTA-GB GB-COPY DROP
+        _TXTA-SEL-A @ R> EXIT
     THEN
     SWAP _TXTA-BUF-A +           ( len addr )  \ addr = buf + start
     SWAP ;
 
 \ TXTA-DEL-SEL ( widget -- flag )
-\   Delete the selected text.  Returns TRUE if a selection existed.
+\   Delete the selected text.  Returns TRUE if a selection existed; a
+\   deletion refused for want of memory keeps it, with TXTA-REFUSED? true.
 : TXTA-DEL-SEL  ( widget -- flag )
     _TXTA-W !
     _TXTA-DEL-SEL DUP IF
+        _TXTA-REFUSED IF EXIT THEN
         _TXTA-FIRE-CHANGE
         _TXTA-W @ WDG-DIRTY
     THEN ;
 
 \ TXTA-INS-STR ( addr len widget -- )
-\   Insert a string at cursor.  Deletes any active selection first.
+\   Insert a string at cursor.  Deletes any active selection first.  A
+\   deletion memory refuses leaves the text as it was; one that went
+\   through stands when memory then refuses the insert.
 : TXTA-INS-STR  ( addr len widget -- )
     _TXTA-W !
-    _TXTA-DEL-SEL DROP
+    _TXTA-DEL-SEL DUP IF _TXTA-REFUSED IF DROP 2DROP EXIT THEN THEN >R
     _TXTA-INS-STR
-    _TXTA-FIRE-CHANGE
-    _TXTA-W @ WDG-DIRTY ;
+    R> OR IF _TXTA-FIRE-CHANGE _TXTA-W @ WDG-DIRTY THEN ;
 
 \ TXTA-SELECT-ALL ( widget -- )
 \   Select the entire buffer.
