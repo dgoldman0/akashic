@@ -141,7 +141,7 @@ def test_safe_mode_keeps_the_reason_it_was_given_first():
     ]), 3)
 
 
-def test_the_report_keeps_the_first_difference_and_cuts_long_names():
+def test_the_report_keeps_the_first_difference_and_long_names_whole():
     _passed(_run([
         "T-COLLECTIONS T-NOTES T-NOTE 4 99 RFSH-REPORT!",
         'RFSH-WHAT-A @ RFSH-WHAT-U @ S" collections" COMPARE 0= _FR-ASSERT',
@@ -153,11 +153,17 @@ def test_the_report_keeps_the_first_difference_and_cuts_long_names():
         "RFSH-ELEMENT @ 4 = _FR-ASSERT",
         'RFSH-TITLE RFSH-TITLE-U @ S" Notes" COMPARE 0= _FR-ASSERT',
     ]), 7)
+    # An 80-byte title is kept whole, on the heap; a report kept after the
+    # first is cleared gives the first's copies back and takes its own.
     _passed(_run([
         "T-FIELDS T-LONG 0 0 -1 0 RFSH-REPORT!",
-        "RFSH-TITLE-U @ 64 = _FR-ASSERT RFSH-ID-U @ 0= _FR-ASSERT",
-        "RFSH-ELEMENT @ -1 = _FR-ASSERT",
-    ]), 3)
+        "RFSH-TITLE-U @ 80 = _FR-ASSERT RFSH-ID-U @ 0= _FR-ASSERT",
+        "RFSH-TITLE RFSH-TITLE-U @ T-LONG COMPARE 0= _FR-ASSERT",
+        "RFSH-ELEMENT @ -1 = _FR-ASSERT RFSH-NAMES-SHORT @ 0= _FR-ASSERT",
+        "0 RFSH-WHAT-U ! T-MENUS T-OTHER T-X 1 2 RFSH-REPORT!",
+        'RFSH-TITLE RFSH-TITLE-U @ S" Other" COMPARE 0= _FR-ASSERT',
+        'RFSH-ID RFSH-ID-U @ S" x" COMPARE 0= _FR-ASSERT',
+    ]), 7)
 
 
 # ---------------------------------------------------------------------

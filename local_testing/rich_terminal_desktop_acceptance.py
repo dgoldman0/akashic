@@ -12221,21 +12221,21 @@ _FULL_REFRESH_VARIABLES = {
     "skipped": "RFSH-SKIPPED",
     "what_a": "RFSH-WHAT-A",
     "what_u": "RFSH-WHAT-U",
+    "title_a": "_RFSH-TITLE-A",
     "title_u": "RFSH-TITLE-U",
+    "id_a": "_RFSH-ID-A",
     "id_u": "RFSH-ID-U",
+    "names_short": "RFSH-NAMES-SHORT",
     "element": "RFSH-ELEMENT",
     "revision": "RFSH-REVISION",
 }
-_FULL_REFRESH_BUFFERS = ("RFSH-TITLE", "RFSH-ID")
-# A report's names are cut at 64 bytes by the guest.
-FULL_REFRESH_NAME_MAX = 64
 
 
 def full_refresh_record(client) -> dict:
     """What the occasional full refresh checked and the first change it
     found that nothing had reported."""
 
-    names = (*_FULL_REFRESH_VARIABLES.values(), *_FULL_REFRESH_BUFFERS)
+    names = tuple(_FULL_REFRESH_VARIABLES.values())
     try:
         words = client.request("forth", names=list(names)).get("words", {})
         values = {}
@@ -12246,27 +12246,23 @@ def full_refresh_record(client) -> dict:
             values[key] = _read_guest_cells(
                 client, address=int(word["data_address"]), count=1
             )[0]
-        buffers = {}
-        for name in _FULL_REFRESH_BUFFERS:
-            word = words.get(name)
-            if not isinstance(word, dict) or "data_address" not in word:
-                return {"unavailable": True, "error": f"{name} not found"}
-            buffers[name] = int(word["data_address"])
         record = {key: values[key] for key in
                   ("quiet_ms", "interval_ms", "checks", "missed", "skipped")}
         record["first"] = None
         if values["what_a"] and 0 < values["what_u"] <= DAMAGE_NAME_MAX:
-            title_u = min(values["title_u"], FULL_REFRESH_NAME_MAX)
-            id_u = min(values["id_u"], FULL_REFRESH_NAME_MAX)
+            # The guest keeps the title and the id whole, on its heap.
+            title_a, title_u = values["title_a"], values["title_u"]
+            id_a, id_u = values["id_a"], values["id_u"]
             element = values["element"]
             record["first"] = {
                 "family": _guest_text(client, values["what_a"], values["what_u"]),
                 "application": (
-                    _guest_text(client, buffers["RFSH-TITLE"], title_u) if title_u else None
+                    _guest_text(client, title_a, title_u) if title_a and title_u else None
                 ),
                 "element": None if element >= 1 << 63 else element,
-                "element_id": _guest_text(client, buffers["RFSH-ID"], id_u) if id_u else None,
+                "element_id": _guest_text(client, id_a, id_u) if id_a and id_u else None,
                 "revision": values["revision"],
+                "names_short": values["names_short"] != 0,
             }
     except Exception as exc:  # noqa: BLE001 - diagnostics must not fail a pass
         return {"unavailable": True, "error": f"{type(exc).__name__}: {exc}"}

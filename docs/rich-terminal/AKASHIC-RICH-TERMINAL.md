@@ -1817,6 +1817,9 @@ for a paint, so with none pending the snapshot and a live capture agree, and
 nothing is sent. When they differ, the refresh keeps a report of the first
 difference, naming the application, the family and the element with its
 revision, and turns safe mode on with a missed change as its reason. The
+report keeps the application's title and the element's id whole, in copies
+on the heap; a copy memory cannot hold is left out and the report says so
+(`RFSH-NAMES-SHORT`). The
 next frame is then built in full from live state and goes out whole, and the
 owner's notice says where the change was missed. The check compares what the
 documents hold; the producers' reuse of screen rows, which they build from

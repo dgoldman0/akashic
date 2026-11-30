@@ -40,9 +40,10 @@ class NoticeHarness(GrowthHarness):
             self.definitions[match[1]] = match[0]
         self.definitions.update({
             "_APTAS-SAFE-TEXT": "CREATE _APTAS-SAFE-TEXT 256 ALLOT",
-            # The full refresh's report, which names a missed change.
-            "RFSH-TITLE": "CREATE RFSH-TITLE 64 ALLOT",
-            "RFSH-ID": "CREATE RFSH-ID 64 ALLOT",
+            # The full refresh's report copies its names to the heap,
+            # which this harness, with no KDOS, gives from the dictionary.
+            "ALLOCATE": ": ALLOCATE ( u -- a ior ) HERE SWAP ALLOT 0 ;",
+            "FREE": ": FREE ( a -- ) DROP ;",
             "TEST-TOAST": "CREATE TEST-TOAST 256 ALLOT",
             "TEST-TOAST-U": "VARIABLE TEST-TOAST-U",
             "TEST-TOAST-MS": "VARIABLE TEST-TOAST-MS",

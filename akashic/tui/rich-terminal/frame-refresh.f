@@ -43,7 +43,9 @@
 \                      that could not compare
 \  The report: RFSH-WHAT-A/U, the family; RFSH-TITLE/-U, the application;
 \  RFSH-ID/-U, the element's id; RFSH-ELEMENT, its index or -1;
-\  RFSH-REVISION, its revision.
+\  RFSH-REVISION, its revision; RFSH-NAMES-SHORT, true when memory could
+\  not hold a copy of the title or the id, which the report then leaves
+\  out.
 \
 \  Prefix: RFSH- (public), _RFSH- (private)
 
@@ -76,25 +78,49 @@ VARIABLE _RFSH-QUIET-OWED
 \ The report
 \ ---------------------------------------------------------------------
 
-\ A report names; it holds no content, so a long name is cut here.  The
-\ family's name is a string the checking module compiled; the
-\ application's title and the element's id are copied, since an
-\ application can close and free them.
-64 CONSTANT _RFSH-NAME-CAP
-
+\ A report names; it holds no content.  The family's name is a string the
+\ checking module compiled; the application's title and the element's id
+\ are copied whole to the heap, since an application can close and free
+\ them.
 VARIABLE RFSH-WHAT-A
 VARIABLE RFSH-WHAT-U
-CREATE RFSH-TITLE _RFSH-NAME-CAP ALLOT
+VARIABLE _RFSH-TITLE-A
 VARIABLE RFSH-TITLE-U
-CREATE RFSH-ID _RFSH-NAME-CAP ALLOT
+VARIABLE _RFSH-ID-A
 VARIABLE RFSH-ID-U
+VARIABLE RFSH-NAMES-SHORT
 VARIABLE RFSH-ELEMENT
 VARIABLE RFSH-REVISION
-0 RFSH-WHAT-A ! 0 RFSH-WHAT-U ! 0 RFSH-TITLE-U ! 0 RFSH-ID-U !
+0 RFSH-WHAT-A ! 0 RFSH-WHAT-U ! 0 _RFSH-TITLE-A ! 0 RFSH-TITLE-U !
+0 _RFSH-ID-A ! 0 RFSH-ID-U ! 0 RFSH-NAMES-SHORT !
 -1 RFSH-ELEMENT ! 0 RFSH-REVISION !
 
-: _RFSH-NAME!  ( a u dest u-var -- )
-    >R SWAP _RFSH-NAME-CAP MIN DUP R> ! MOVE ;
+: RFSH-TITLE  ( -- addr )  _RFSH-TITLE-A @ ;
+: RFSH-ID     ( -- addr )  _RFSH-ID-A @ ;
+
+\ Give back the copies an earlier report kept.
+: _RFSH-NAMES-FREE  ( -- )
+    _RFSH-TITLE-A @ ?DUP IF FREE THEN
+    _RFSH-ID-A @ ?DUP IF FREE THEN
+    0 _RFSH-TITLE-A ! 0 RFSH-TITLE-U ! 0 _RFSH-ID-A ! 0 RFSH-ID-U ! ;
+
+\ _RFSH-NAME! ( a u a-var u-var -- )
+\   Copy the text whole to the heap, its address into A-VAR and its length
+\   into U-VAR; none, with RFSH-NAMES-SHORT set, when memory cannot hold
+\   it.
+VARIABLE _RFN-A
+VARIABLE _RFN-U
+: _RFSH-NAME!  ( a u a-var u-var -- )
+    2>R _RFN-U ! _RFN-A !
+    0 0
+    _RFN-U @ IF
+        _RFN-U @ ALLOCATE IF
+            DROP -1 RFSH-NAMES-SHORT !
+        ELSE
+            NIP NIP DUP _RFN-A @ SWAP _RFN-U @ MOVE _RFN-U @
+        THEN
+    THEN
+    R> ! R> ! ;
 
 \ RFSH-REPORT! ( what-a what-u title-a title-u id-a id-u element revision -- )
 \   A check found a difference: keep its report, unless one is kept
@@ -104,8 +130,9 @@ VARIABLE RFSH-REVISION
     ( what-a what-u title-a title-u id-a id-u element revision -- )
     RFSH-WHAT-U @ IF 2DROP 2DROP 2DROP 2DROP EXIT THEN
     RFSH-REVISION ! RFSH-ELEMENT !
-    RFSH-ID RFSH-ID-U _RFSH-NAME!
-    RFSH-TITLE RFSH-TITLE-U _RFSH-NAME!
+    _RFSH-NAMES-FREE 0 RFSH-NAMES-SHORT !
+    _RFSH-ID-A RFSH-ID-U _RFSH-NAME!
+    _RFSH-TITLE-A RFSH-TITLE-U _RFSH-NAME!
     RFSH-WHAT-U ! RFSH-WHAT-A ! ;
 
 \ ---------------------------------------------------------------------
