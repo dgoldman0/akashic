@@ -37,7 +37,7 @@ REQUIRE toml.f
 | Principle | Detail |
 |---|---|
 | **Zero-copy** | Reader words return pointers into the original TOML buffer — no intermediate copies. |
-| **No hidden allocations** | All buffers (unescape targets) are user-provided. The library uses only module-scoped VARIABLEs. |
+| **No hidden allocations** | All buffers (unescape targets) are user-provided, and the library otherwise uses module-scoped VARIABLEs. The one exception is the key buffer: a key longer than 256 bytes moves it to the heap, where it doubles as keys grow and stays for the next key. |
 | **Composable cursors** | Every navigation word takes `(addr len)` and returns `(addr' len')`, so words chain naturally. |
 | **Section-aware** | `TOML-FIND-TABLE` locates `[table]` headers; `TOML-KEY` searches only the current scope. |
 | **Configurable errors** | Abort-on-error or soft-fail with flag checking — your choice, changeable at runtime. |
@@ -91,7 +91,7 @@ After TOML-GET-STRING:
 | `TOML-E-WRONG-TYPE` | 2 | Value is not the expected type |
 | `TOML-E-UNTERMINATED` | 3 | Unterminated string |
 | `TOML-E-UNEXPECTED` | 4 | Unexpected character |
-| `TOML-E-OVERFLOW` | 5 | Numeric overflow |
+| `TOML-E-OVERFLOW` | 5 | Numeric overflow, or a key memory cannot hold |
 | `TOML-E-BAD-KEY` | 6 | Malformed key |
 | `TOML-E-BAD-INT` | 7 | Malformed integer |
 
@@ -369,7 +369,9 @@ TOML-KEY  ( addr len kaddr klen -- vaddr vlen )
 ```
 
 Find `key = value` in the current scope and return cursor at value.
-Searches only top-level keys — does not descend into sub-tables.
+Searches only top-level keys — does not descend into sub-tables. A key may
+be of any length; one memory cannot hold fails with `TOML-E-OVERFLOW`, and
+no key is ever cut or written past its buffer.
 
 ```forth
 S" host" TOML-KEY TOML-GET-STRING    \ extract host value

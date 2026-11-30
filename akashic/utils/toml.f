@@ -582,10 +582,45 @@ VARIABLE _TGI-ACC
 \  Layer 3 — Key Extraction
 \ =====================================================================
 
-CREATE _TEK-BUF 256 ALLOT
+\ An extracted key lies in a buffer of 256 bytes, or, once a longer key
+\ needs room, in a heap buffer that doubles as keys grow and is kept for
+\ the next key, so only memory bounds a key.  A key memory cannot hold is
+\ refused with TOML-E-OVERFLOW, and nothing is written past the buffer.
+CREATE _TEK-STATIC 256 ALLOT
+VARIABLE _TEK-BUF-A
+VARIABLE _TEK-CAP
+_TEK-STATIC _TEK-BUF-A !  256 _TEK-CAP !
+VARIABLE _TEK-FULL
 VARIABLE _TEK-POS
 VARIABLE _TEK-A
 VARIABLE _TEK-L
+
+: _TEK-BUF  ( -- a ) _TEK-BUF-A @ ;
+
+\ Room for one more key byte, or false when memory cannot give it.
+: _TEK-ROOM?  ( -- flag )
+    _TEK-POS @ _TEK-CAP @ < IF -1 EXIT THEN
+    _TEK-CAP @ 2* DUP ALLOCATE IF
+        2DROP TOML-E-OVERFLOW TOML-FAIL 0 EXIT
+    THEN
+    _TEK-BUF-A @ OVER _TEK-POS @ CMOVE
+    _TEK-BUF-A @ _TEK-STATIC <> IF _TEK-BUF-A @ FREE THEN
+    _TEK-BUF-A ! _TEK-CAP ! -1 ;
+
+\ Appends C to the key; after a refusal the key takes no more bytes.
+: _TEK-PUT  ( c -- )
+    _TEK-FULL @ IF DROP EXIT THEN
+    _TEK-ROOM? IF
+        _TEK-BUF _TEK-POS @ + C! 1 _TEK-POS +!
+    ELSE
+        DROP -1 _TEK-FULL !
+    THEN ;
+
+\ Moves past one byte of the source.
+: _TEK-STEP  ( -- ) _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L ! ;
+
+\ Appends the source's next byte to the key and moves past it.
+: _TEK-TAKE  ( -- ) _TEK-A @ C@ _TEK-PUT _TEK-STEP ;
 
 \ _TEK-COPY-BARE ( -- )  copy bare-key chars into _TEK-BUF
 : _TEK-COPY-BARE  ( -- )
@@ -594,41 +629,28 @@ VARIABLE _TEK-L
         DUP 65 >= OVER 90 <= AND
         OVER 97 >= 2 PICK 122 <= AND OR
         OVER 48 >= 2 PICK 57 <= AND OR
-        OVER 95 = OR SWAP 45 = OR IF
-            _TEK-A @ C@ _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-            _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-        ELSE EXIT THEN
+        OVER 95 = OR SWAP 45 = OR IF _TEK-TAKE ELSE EXIT THEN
     REPEAT ;
 
 \ _TEK-COPY-BASIC ( -- )  copy content of "..." key into buf
 : _TEK-COPY-BASIC  ( -- )
-    _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
+    _TEK-STEP
     BEGIN _TEK-L @ 0> WHILE
         _TEK-A @ C@ 92 = IF
-            _TEK-A @ C@ _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-            _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-            _TEK-L @ 0> IF
-                _TEK-A @ C@ _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-                _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-            THEN
+            _TEK-TAKE
+            _TEK-L @ 0> IF _TEK-TAKE THEN
         ELSE
-            _TEK-A @ C@ 34 = IF
-                _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !  EXIT
-            THEN
-            _TEK-A @ C@ _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-            _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
+            _TEK-A @ C@ 34 = IF _TEK-STEP EXIT THEN
+            _TEK-TAKE
         THEN
     REPEAT ;
 
 \ _TEK-COPY-LITERAL ( -- )  copy content of '...' key into buf
 : _TEK-COPY-LITERAL  ( -- )
-    _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
+    _TEK-STEP
     BEGIN _TEK-L @ 0> WHILE
-        _TEK-A @ C@ 39 = IF
-            _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !  EXIT
-        THEN
-        _TEK-A @ C@ _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-        _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
+        _TEK-A @ C@ 39 = IF _TEK-STEP EXIT THEN
+        _TEK-TAKE
     REPEAT ;
 
 \ _TEK-SKIP-WS-CHECK-DOT ( -- )  after a key segment, check for dot
@@ -636,12 +658,12 @@ VARIABLE _TEK-L
     \ Skip whitespace
     BEGIN _TEK-L @ 0> WHILE
         _TEK-A @ C@ DUP 32 = SWAP 9 = OR 0= IF EXIT THEN
-        _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
+        _TEK-STEP
     REPEAT ;
 
 \ _TOML-EXTRACT-KEY ( addr len -- key-a key-l tail-a tail-l )
 : _TOML-EXTRACT-KEY  ( addr len -- key-a key-l tail-a tail-l )
-    0 _TEK-POS !
+    0 _TEK-POS !  0 _TEK-FULL !
     TOML-SKIP-WS  _TEK-L ! _TEK-A !
     BEGIN _TEK-L @ 0> WHILE
         _TEK-A @ C@
@@ -649,9 +671,7 @@ VARIABLE _TEK-L
             DROP _TEK-COPY-BASIC
             _TEK-SKIP-WS-CHECK-DOT
             _TEK-L @ 0> IF _TEK-A @ C@ 46 = IF
-                46 _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-                _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-                _TEK-SKIP-WS-CHECK-DOT
+                _TEK-TAKE _TEK-SKIP-WS-CHECK-DOT
             THEN THEN
             _TEK-L @ 0> IF _TEK-A @ C@ 61 = IF
                 _TEK-BUF _TEK-POS @  _TEK-A @ _TEK-L @  EXIT
@@ -660,18 +680,13 @@ VARIABLE _TEK-L
             DROP _TEK-COPY-LITERAL
             _TEK-SKIP-WS-CHECK-DOT
             _TEK-L @ 0> IF _TEK-A @ C@ 46 = IF
-                46 _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-                _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-                _TEK-SKIP-WS-CHECK-DOT
+                _TEK-TAKE _TEK-SKIP-WS-CHECK-DOT
             THEN THEN
             _TEK-L @ 0> IF _TEK-A @ C@ 61 = IF
                 _TEK-BUF _TEK-POS @  _TEK-A @ _TEK-L @  EXIT
             THEN THEN
         ELSE DUP 46 = IF
-            DROP
-            46 _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-            _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-            _TEK-SKIP-WS-CHECK-DOT
+            DROP _TEK-TAKE _TEK-SKIP-WS-CHECK-DOT
         ELSE
             DUP 65 >= OVER 90 <= AND
             OVER 97 >= 2 PICK 122 <= AND OR
@@ -680,9 +695,7 @@ VARIABLE _TEK-L
                 _TEK-COPY-BARE
                 _TEK-SKIP-WS-CHECK-DOT
                 _TEK-L @ 0> IF _TEK-A @ C@ 46 = IF
-                    46 _TEK-BUF _TEK-POS @ + C!  1 _TEK-POS +!
-                    _TEK-A @ 1+ _TEK-A !  _TEK-L @ 1- _TEK-L !
-                    _TEK-SKIP-WS-CHECK-DOT
+                    _TEK-TAKE _TEK-SKIP-WS-CHECK-DOT
                 THEN THEN
                 _TEK-L @ 0> IF _TEK-A @ C@ 61 = IF
                     _TEK-BUF _TEK-POS @  _TEK-A @ _TEK-L @  EXIT
