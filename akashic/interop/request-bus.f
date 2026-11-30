@@ -30,6 +30,7 @@ REQUIRE ../concurrency/guard.f
 15 CONSTANT CBUS-S-AMBIGUOUS-HANDLER
 16 CONSTANT CBUS-S-NO-EFFECT
 17 CONSTANT CBUS-S-ACCEPTED
+18 CONSTANT CBUS-S-NOMEM
 
 -258 CONSTANT CBUS-E-DISPATCH-ACTIVE
 
@@ -320,9 +321,9 @@ GUARD _cbr-args-seal-guard
     THEN
     FREE ;
 
-32 CONSTANT CBUS-CAPACITY
-
-\ Bus descriptor + inline pointer ring.
+\ Bus descriptor.  Its queue is a ring of request addresses on the heap,
+\ which doubles as it fills, 8 requests at least, so only memory bounds
+\ how many requests wait.
   0 CONSTANT _CBUS-HEAD
   8 CONSTANT _CBUS-TAIL
  16 CONSTANT _CBUS-COUNT
@@ -334,7 +335,8 @@ GUARD _cbr-args-seal-guard
  64 CONSTANT _CBUS-SCOPE
  72 CONSTANT _CBUS-SCOPE-CONTEXT
  80 CONSTANT _CBUS-RING
-_CBUS-RING CBUS-CAPACITY 8 * + CONSTANT CBUS-SIZE
+ 88 CONSTANT _CBUS-ROOM
+ 96 CONSTANT CBUS-SIZE
 
 : CBUS.HEAD      ( bus -- a ) _CBUS-HEAD + ;
 : CBUS.TAIL      ( bus -- a ) _CBUS-TAIL + ;
@@ -344,6 +346,7 @@ _CBUS-RING CBUS-CAPACITY 8 * + CONSTANT CBUS-SIZE
 : CBUS.POLICY    ( bus -- a ) _CBUS-POLICY + ;
 : CBUS.DROPPED   ( bus -- a ) _CBUS-DROPPED + ;
 : CBUS.RING      ( bus -- a ) _CBUS-RING + ;
+: CBUS.ROOM      ( bus -- a ) _CBUS-ROOM + ;
 : CBUS.AUTHORITY ( bus -- a ) _CBUS-RESERVED + ;
 : CBUS.SCOPE     ( bus -- a ) _CBUS-SCOPE + ;
 : CBUS.SCOPE-CONTEXT ( bus -- a ) _CBUS-SCOPE-CONTEXT + ;
@@ -387,7 +390,11 @@ VARIABLE _CBUS-OWNER-OP-DEPTH
     R> OVER CBUS.POLICY !
     0 ;
 
-: _CBUS-FREE-QUIESCED  ( bus -- ) ?DUP IF FREE THEN ;
+: _CBUS-FREE-QUIESCED  ( bus -- )
+    ?DUP IF
+        DUP CBUS.RING @ ?DUP IF DUP 2 PICK CBUS.ROOM @ 8 * 0 FILL FREE THEN
+        FREE
+    THEN ;
 
 : CBUS-FREE  ( bus -- )
     _CBUS-OWNER-OP-ACTIVE? IF
@@ -395,12 +402,38 @@ VARIABLE _CBUS-OWNER-OP-DEPTH
     THEN
     ['] _CBUS-FREE-QUIESCED CBUS-WITH-DISPATCH-QUIESCED ;
 
+VARIABLE _CBG-BUS
+VARIABLE _CBG-NEW
+
+\ Room for one more request.  A full ring doubles, 8 requests at least,
+\ keeping its requests in order from the tail; CBUS-S-NOMEM leaves it as
+\ it was.
+: _CBUS-ROOM  ( bus -- status )
+    DUP CBUS.COUNT @ OVER CBUS.ROOM @ < IF DROP CBUS-S-OK EXIT THEN
+    _CBG-BUS !
+    _CBG-BUS @ CBUS.ROOM @ 2* 8 MAX
+    DUP 8 * ALLOCATE IF 2DROP CBUS-S-NOMEM EXIT THEN _CBG-NEW !
+    _CBG-NEW @ OVER 8 * 0 FILL
+    _CBG-BUS @ CBUS.COUNT @ 0 ?DO
+        _CBG-BUS @ CBUS.TAIL @ I + _CBG-BUS @ CBUS.ROOM @ MOD 8 *
+        _CBG-BUS @ CBUS.RING @ + @  _CBG-NEW @ I 8 * + !
+    LOOP
+    _CBG-BUS @ CBUS.RING @ ?DUP IF
+        DUP _CBG-BUS @ CBUS.ROOM @ 8 * 0 FILL FREE
+    THEN
+    _CBG-NEW @ _CBG-BUS @ CBUS.RING !
+    _CBG-BUS @ CBUS.ROOM !
+    0 _CBG-BUS @ CBUS.TAIL !
+    _CBG-BUS @ CBUS.COUNT @ _CBG-BUS @ CBUS.HEAD !
+    CBUS-S-OK ;
+
+\ CBUS.DROPPED counts the posts refused for want of memory.
 : _CBUS-POST-QUIESCED  ( request bus -- status )
     >R
     DUP 0= IF DROP R> DROP CBUS-S-INVALID EXIT THEN
-    R@ CBUS.COUNT @ CBUS-CAPACITY >= IF
+    R@ _CBUS-ROOM ?DUP IF
         1 R@ CBUS.DROPPED +!
-        DROP R> DROP CBUS-S-BUSY EXIT
+        NIP R> DROP EXIT
     THEN
     DUP CBR-LIFECYCLE-QUEUE 0= IF
         DROP R> DROP CBUS-S-BUSY EXIT
@@ -409,8 +442,8 @@ VARIABLE _CBUS-OWNER-OP-DEPTH
         R@ CBUS.NEXT-ID @ OVER CBR.ID !
         1 R@ CBUS.NEXT-ID +!
     THEN
-    R@ CBUS.HEAD @ 8 * R@ CBUS.RING + !
-    R@ CBUS.HEAD @ 1+ CBUS-CAPACITY MOD R@ CBUS.HEAD !
+    R@ CBUS.HEAD @ 8 * R@ CBUS.RING @ + !
+    R@ CBUS.HEAD @ 1+ R@ CBUS.ROOM @ MOD R@ CBUS.HEAD !
     1 R@ CBUS.COUNT +!
     R> DROP CBUS-S-OK ;
 
@@ -420,8 +453,8 @@ VARIABLE _CBUS-OWNER-OP-DEPTH
 : _CBUS-POP-QUIESCED  ( bus -- request | 0 )
     DUP CBUS.COUNT @ 0= IF DROP 0 EXIT THEN
     DUP >R
-    R@ CBUS.TAIL @ 8 * R@ CBUS.RING + DUP @ SWAP 0 SWAP !
-    R@ CBUS.TAIL @ 1+ CBUS-CAPACITY MOD R@ CBUS.TAIL !
+    R@ CBUS.TAIL @ 8 * R@ CBUS.RING @ + DUP @ SWAP 0 SWAP !
+    R@ CBUS.TAIL @ 1+ R@ CBUS.ROOM @ MOD R@ CBUS.TAIL !
     -1 R> CBUS.COUNT +!
     NIP ;
 
@@ -434,13 +467,13 @@ VARIABLE _CBUS-OWNER-OP-DEPTH
     \ order, so a public direct dispatch cannot observe an unowned gap.
     DUP CBUS.COUNT @ 0= IF DROP 0 EXIT THEN
     DUP >R
-    R@ CBUS.TAIL @ 8 * R@ CBUS.RING + DUP @
+    R@ CBUS.TAIL @ 8 * R@ CBUS.RING @ + DUP @
     DUP 0= IF 2DROP DROP R> DROP 0 EXIT THEN
     DUP _CBR-LIFECYCLE-CLAIM-QUEUED-GUARDED 0= IF
         2DROP DROP R> DROP 0 EXIT
     THEN
     SWAP 0 SWAP !
-    R@ CBUS.TAIL @ 1+ CBUS-CAPACITY MOD R@ CBUS.TAIL !
+    R@ CBUS.TAIL @ 1+ R@ CBUS.ROOM @ MOD R@ CBUS.TAIL !
     -1 R> CBUS.COUNT +!
     NIP ;
 

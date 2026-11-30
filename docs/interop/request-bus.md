@@ -30,6 +30,18 @@ the request result to `CBUS-S-FAILED` and frees the rejected value. Every other
 non-result-bearing handler or bus status also frees `CBR.RESULT`; effectful
 Agent failures follow the existing failed/indeterminate Practice-turn rules.
 
+## Queue
+
+`CBUS-POST` queues a request on the bus for `CBUS-PUMP`, which dispatches
+queued requests in the order they were posted. The queue is a ring of
+request addresses on the heap that doubles when it fills, 8 requests at
+least, keeping their order, so only memory bounds how many requests wait.
+When memory cannot hold a larger ring, the post answers `CBUS-S-NOMEM`,
+counts the refusal in `CBUS.DROPPED` and leaves the request as it was, so
+its requester may post it again. A request already queued, running or
+deferred answers `CBUS-S-BUSY`. `CBUS-FREE` wipes and frees the ring with
+the bus.
+
 ## Handler scope
 
 A host may run every handler of a bus inside a scope of its own:

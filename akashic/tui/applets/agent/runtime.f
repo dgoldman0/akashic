@@ -1636,7 +1636,9 @@ VARIABLE _ARQ-G
             ARUN-S-CANCELLED -1 _ARQ-R @ _AR-TERMINAL-BEGIN DROP
         THEN
     THEN
-    CBUS-CAPACITY 1+ 0 DO
+    \ Each pass dispatches one request ahead of the gateway's, so the
+    \ requests waiting now and one pass more reach the end.
+    _ARQ-G @ ?DUP IF ATOOLG.BUS @ CBUS.COUNT @ ELSE 0 THEN 1+ 0 DO
         _ARQ-R @ ARUNTIME.FLAGS @ ARUNTIME-F-TERMINATING AND 0= IF
             LEAVE
         THEN

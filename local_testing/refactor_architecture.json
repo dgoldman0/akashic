@@ -16,7 +16,7 @@
       "addressability_issue_count": 0,
       "marker_issue_count": 0,
       "graph_sha256": "babbf35a1ce582b62c9bde60b0d680809ae035eeb3900a2f963ab698d68908e9",
-      "state_sha256": "4498cbf9ad2220f8d11c2dd1bf84c55e9726e9df3b26b67007e4e64cdb46515f",
+      "state_sha256": "ac43c4a9e64411f62480409a6f6e5af0042e2762f92222a3c21c27a4af489855",
       "placement_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "unresolved_sha256": "de942c1ce2da83f37f4659f7c59e070e2a667c3be235ecdebba848893d432140",
       "cycles": [],
@@ -985,14 +985,6 @@
       "value": 64,
       "scope": "aggregate-registry",
       "scale_axis": "simultaneous-instances"
-    },
-    {
-      "id": "interop.request-bus",
-      "module": "interop/request-bus.f",
-      "symbol": "CBUS-CAPACITY",
-      "value": 32,
-      "scope": "queue",
-      "scale_axis": "work-scheduling"
     },
     {
       "id": "uidl.elements",

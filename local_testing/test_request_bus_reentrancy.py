@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused request-bus completion, deferral and reentrancy contracts."""
+"""Focused request-bus completion, deferral, reentrancy and queue contracts."""
 
 from __future__ import annotations
 
@@ -549,6 +549,80 @@ VARIABLE _rb-new-instance
     _rb-outer-bus @ CBUS.SCOPE @ 0= _rb-assert
     _rb-stack ;
 
+48 CONSTANT _RB-RING-N
+CREATE _rb-ring-reqs _RB-RING-N 8 * ALLOT
+CREATE _rb-ring-seen _RB-RING-N 8 * ALLOT
+VARIABLE _rb-ring-bus
+VARIABLE _rb-seq
+VARIABLE _rb-hogs
+
+: _rb-ring-req   ( index -- request ) 8 * _rb-ring-reqs + @ ;
+: _rb-ring-seen@ ( index -- n ) 8 * _rb-ring-seen + @ ;
+
+\ Stamps the request's cell with its place in the order of completion.
+: _rb-ring-done  ( request -- )
+    1 _rb-seq +! _rb-seq @ SWAP CBR.COMPLETE-DATA @ ! ;
+
+\ Posts requests FIRST up to LAST.
+: _rb-ring-post  ( first last -- )
+    SWAP ?DO
+        I _rb-ring-req _rb-ring-bus @ CBUS-POST CBUS-S-OK = _rb-assert
+    LOOP ;
+
+\ Takes every block memory has, as a chain through each block's first cell.
+: _rb-hog  ( -- )
+    0 _rb-hogs !
+    65536 BEGIN DUP 16 >= WHILE
+        DUP ALLOCATE IF DROP 2/ ELSE _rb-hogs @ OVER ! _rb-hogs ! THEN
+    REPEAT DROP ;
+
+: _rb-unhog  ( -- )
+    BEGIN _rb-hogs @ ?DUP WHILE DUP @ _rb-hogs ! FREE REPEAT ;
+
+: _rb-ring-new  ( -- )
+    _rb-registry @ 0 CBUS-NEW DUP 0= _rb-assert DROP _rb-ring-bus ! ;
+
+\ The queue holds as many requests as memory does, in the order they were
+\ posted, while its ring grows around its end.  A ring memory cannot grow
+\ refuses the post and leaves the request free to post again.
+: _rb-ring-case  ( -- )
+    _rb-ring-new 0 _rb-seq !
+    _RB-RING-N 0 ?DO
+        _rb-inner-ok-cap _rb-inner-instance @ _rb-request-new
+        ['] _rb-ring-done OVER CBR.COMPLETE-XT !
+        I 8 * _rb-ring-seen + DUP 0 SWAP ! OVER CBR.COMPLETE-DATA !
+        I 8 * _rb-ring-reqs + !
+    LOOP
+    0 5 _rb-ring-post
+    3 _rb-ring-bus @ CBUS-PUMP 3 = _rb-assert
+    5 40 _rb-ring-post
+    _rb-ring-bus @ CBUS.COUNT @ 37 = _rb-assert
+    _rb-ring-bus @ CBUS.ROOM @ 64 = _rb-assert
+    64 _rb-ring-bus @ CBUS-PUMP 37 = _rb-assert
+    _rb-ring-bus @ CBUS.COUNT @ 0= _rb-assert
+    40 0 ?DO I _rb-ring-seen@ I 1+ = _rb-assert LOOP
+    _rb-ring-bus @ CBUS-FREE
+
+    _rb-ring-new 0 _rb-seq !
+    40 48 _rb-ring-post
+    _rb-ring-bus @ CBUS.ROOM @ 8 = _rb-assert
+    _rb-hog
+    0 _rb-ring-req _rb-ring-bus @ CBUS-POST
+    _rb-unhog
+    CBUS-S-NOMEM = _rb-assert
+    0 _rb-ring-req CBR-LIFECYCLE-BUSY? 0= _rb-assert
+    _rb-ring-bus @ CBUS.COUNT @ 8 = _rb-assert
+    _rb-ring-bus @ CBUS.ROOM @ 8 = _rb-assert
+    _rb-ring-bus @ CBUS.DROPPED @ 1 = _rb-assert
+    0 _rb-ring-req _rb-ring-bus @ CBUS-POST CBUS-S-OK = _rb-assert
+    _rb-ring-bus @ CBUS.ROOM @ 16 = _rb-assert
+    16 _rb-ring-bus @ CBUS-PUMP 9 = _rb-assert
+    48 40 ?DO I _rb-ring-seen@ I 39 - = _rb-assert LOOP
+    0 _rb-ring-seen@ 9 = _rb-assert
+    _rb-ring-bus @ CBUS-FREE
+    _RB-RING-N 0 ?DO I _rb-ring-req CBR-FREE LOOP
+    _rb-stack ;
+
 : _rb-cleanup  ( -- )
     _rb-outer-ok @ CBR-FREE _rb-inner-ok @ CBR-FREE
     _rb-outer-stale @ CBR-FREE _rb-inner-stale @ CBR-FREE
@@ -585,6 +659,7 @@ VARIABLE _rb-new-instance
     _rb-deferred-pump-case
     _rb-deferred-cancel-case
     _rb-scope-case
+    _rb-ring-case
     _rb-cleanup
     _rb-fails @ 0= IF
         ." REQUEST BUS REENTRANCY PASS " _rb-checks @ .
