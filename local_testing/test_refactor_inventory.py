@@ -600,7 +600,6 @@ def test_capacity_ledger_is_live_and_distinguishes_scope() -> None:
         "whole-corpus-buffer",
         "whole-document-buffer",
         "working-set",
-        "queue",
         "instance-pool",
     }
     assert {capacity["scale_axis"] for capacity in capacities} >= {
@@ -609,7 +608,6 @@ def test_capacity_ledger_is_live_and_distinguishes_scope() -> None:
         "model-complexity",
         "content-bytes",
         "simultaneous-instances",
-        "work-scheduling",
     }
     compatibility_ids = {
         capacity["id"]

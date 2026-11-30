@@ -63,7 +63,10 @@ FIXTURES = {
     "UTUI-SERVICE": """: UTUI-SERVICE ( -- worked? )
         1 MEDIA-SERVICES +!
         MEDIA-WORK @ DUP IF -1 MEDIA-WORK +! THEN 0<> ;""",
-    "_ASHELL-POST-Q": "CREATE _ASHELL-POST-Q _ASHELL-POST-MAX CELLS ALLOT",
+    "_ASHELL-POST-Q0": "CREATE _ASHELL-POST-Q0 16 CELLS ALLOT",
+    # KDOS's heap is not loaded; a queue past 16 actions finds no memory.
+    "ALLOCATE": ": ALLOCATE ( u -- a ior ) DROP 0 -1 ;",
+    "FREE": ": FREE ( a -- ) DROP ;",
     "_ASHELL-TOAST-MSG": "CREATE _ASHELL-TOAST-MSG 2 CELLS ALLOT",
     # The notice's text goes in a fixed buffer instead of the heap.
     "_ASHELL-ROOM": """: _ASHELL-ROOM ( bytes cap-var buf-var -- ok? )
@@ -90,7 +93,7 @@ TEST_WORDS = b"""
 : TEST-ACTION ( -- ) 1 ACTIONS +! ;
 : TEST-TICK ( instance -- )
     DROP 1 TICKS +!
-    TICK-POSTS @ IF ['] TEST-ACTION ASHELL-POST THEN
+    TICK-POSTS @ IF ['] TEST-ACTION ASHELL-POST DROP THEN
     TICK-QUITS @ IF ASHELL-QUIT THEN ;
 : TEST-OWNER-PENDING ( context -- flag )
     OWNER-ASKED !  OWNER-PENDING @ ;

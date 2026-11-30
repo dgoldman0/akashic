@@ -140,7 +140,7 @@ limit the supported Desk child UCTX scope above.
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `ASHELL-POST` | `( xt -- )` | Enqueue xt for execution before next paint. FIFO, max 16 entries. Drops silently if full. |
+| `ASHELL-POST` | `( xt -- status )` | Enqueue xt for execution before next paint, after those queued before it. 0, or `ASHELL-POST-E-NOMEM` (-3211) with nothing queued when memory cannot hold the queue. |
 
 ### Descriptor Helpers
 
@@ -487,9 +487,13 @@ could show it.
 
 ### Deferred Action Queue
 
-`ASHELL-POST` enqueues an xt into a 16-slot FIFO.  All queued
-actions drain every loop iteration, after event dispatch and before
-tick/paint.  Use for work that shouldn't run inside a callback
+`ASHELL-POST` enqueues an xt into a FIFO.  The queue holds 16 actions in the
+shell's own storage; an action that finds it full doubles it on the heap,
+the queued actions copied in order, and memory alone bounds it.  When memory
+cannot hold the queue, the action is not queued and `ASHELL-POST` answers
+`ASHELL-POST-E-NOMEM`.  The shell's teardown empties the queue and gives its
+heap block back.  All queued actions drain every loop iteration, after event
+dispatch and before tick/paint.  Use for work that shouldn't run inside a callback
 (e.g., modifying the UIDL tree, opening dialogs).
 
 A posted action that calls `ASHELL-QUIT` stops the drain immediately.  Any
@@ -602,7 +606,7 @@ This works because the RUNNING flag is set *before* the init callback.
 | `_ASHELL-TICK-MS` | 50 | Tick interval (ms) |
 | `_ASHELL-LAST-TICK` | 0 | `MS@` of last tick |
 | `_ASHELL-EV` | — | 24-byte key event buffer |
-| `_ASHELL-POST-Q` | — | 16-slot deferred action FIFO |
+| `_ASHELL-POST-Q` | — | The deferred action FIFO: 16 slots of the shell's own, or the heap block it grew into |
 
 | `_ASHELL-TOAST-MSG` | 0 0 | The notice's owned text, addr + len (2 cells) |
 | `_ASHELL-TOAST-EXPIRY` | 0 | The notice's `MS@` deadline |

@@ -888,7 +888,7 @@ VARIABLE _C4-EVENT-INSTANCE
         _C4-DONE @ _C4-RUNTIME-IDLE? AND IF
             _C4-QUIT-POSTED @ 0= IF
                 -1 _C4-QUIT-POSTED !
-                ['] _C4-REQUEST-OUTER-QUIT ASHELL-POST
+                ['] _C4-REQUEST-OUTER-QUIT ASHELL-POST DROP
                 ." DESK LIBRARY BURROW F12 ARMED" CR TX-FLUSH
             THEN
         ELSE

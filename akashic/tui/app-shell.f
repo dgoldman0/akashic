@@ -45,7 +45,7 @@
 \    ASHELL-DIRTY!    ( -- )           Request repaint next frame
 \    ASHELL-REGION    ( -- rgn )       Root region
 \    ASHELL-TICK-MS!  ( ms -- )        Set tick interval (default 50)
-\    ASHELL-POST      ( xt -- )        Enqueue deferred action
+\    ASHELL-POST      ( xt -- status ) Enqueue deferred action
 \    ASHELL-NOTICE    ( addr u ms severity -- )  Show a notice
 \    ASHELL-TOAST     ( addr u ms -- ) Show a neutral notice
 \    ASHELL-TOAST-WARNING / ASHELL-TOAST-ERROR ( addr u ms -- )
@@ -487,12 +487,21 @@ VARIABLE _ASHELL-CUR-ACTIVE     \ -1 if a saved cell needs restoring
 2 CONSTANT ASHELL-BTN-RIGHT
 
 \ =====================================================================
-\  §3 — Deferred Action Queue (FIFO, max 16 entries)
+\  §3 — Deferred Action Queue (FIFO)
 \ =====================================================================
+\ The queue holds 16 actions here; an action that finds it full doubles
+\ it on the heap, the queued actions copied, while memory allows.  HEAD
+\ and TAIL count the actions queued and run; an action's slot is its
+\ count modulo the room.
 
-16 CONSTANT _ASHELL-POST-MAX
+CREATE _ASHELL-POST-Q0  16 CELLS ALLOT
 
-CREATE _ASHELL-POST-Q  _ASHELL-POST-MAX CELLS ALLOT
+\ The heap block the queue grew into, or 0 for _ASHELL-POST-Q0, and the
+\ actions it holds.
+VARIABLE _ASHELL-POST-A
+0 _ASHELL-POST-A !
+VARIABLE _ASHELL-POST-N
+0 _ASHELL-POST-N !
 
 VARIABLE _ASHELL-POST-HEAD
 0 _ASHELL-POST-HEAD !
@@ -500,12 +509,41 @@ VARIABLE _ASHELL-POST-HEAD
 VARIABLE _ASHELL-POST-TAIL
 0 _ASHELL-POST-TAIL !
 
-: ASHELL-POST  ( xt -- )
+-3211 CONSTANT ASHELL-POST-E-NOMEM
+
+: _ASHELL-POST-Q  ( -- addr )
+    _ASHELL-POST-A @ ?DUP 0= IF _ASHELL-POST-Q0 THEN ;
+: _ASHELL-POST-ROOM  ( -- n )
+    _ASHELL-POST-N @ ?DUP 0= IF 16 THEN ;
+: _ASHELL-POST-SLOT  ( count -- addr )
+    _ASHELL-POST-ROOM MOD CELLS _ASHELL-POST-Q + ;
+
+\ Twice the room, each queued action copied to its slot there.
+: _ASHELL-POST-GROW  ( -- ok? )
+    _ASHELL-POST-ROOM 2* DUP CELLS ALLOCATE IF 2DROP 0 EXIT THEN
+    _ASHELL-POST-HEAD @ _ASHELL-POST-TAIL @ ?DO
+        I _ASHELL-POST-SLOT @ OVER I 4 PICK MOD CELLS + !
+    LOOP
+    _ASHELL-POST-A @ ?DUP IF FREE THEN
+    _ASHELL-POST-A ! _ASHELL-POST-N ! -1 ;
+
+\ The queue is empty, in its own 16 slots again.
+: _ASHELL-POST-RESET  ( -- )
+    _ASHELL-POST-A @ ?DUP IF FREE THEN
+    0 _ASHELL-POST-A ! 0 _ASHELL-POST-N !
+    0 _ASHELL-POST-HEAD ! 0 _ASHELL-POST-TAIL ! ;
+
+\ ASHELL-POST ( xt -- status )
+\   Queue an action to run before the next paint, after those queued
+\   before it: 0, or ASHELL-POST-E-NOMEM, with nothing queued, when
+\   memory cannot hold the queue.
+: ASHELL-POST  ( xt -- status )
     _ASHELL-POST-HEAD @ _ASHELL-POST-TAIL @ -
-    _ASHELL-POST-MAX >= IF DROP EXIT THEN
-    _ASHELL-POST-HEAD @
-    _ASHELL-POST-MAX MOD CELLS _ASHELL-POST-Q + !
-    1 _ASHELL-POST-HEAD +! ;
+    _ASHELL-POST-ROOM >= IF
+        _ASHELL-POST-GROW 0= IF DROP ASHELL-POST-E-NOMEM EXIT THEN
+    THEN
+    _ASHELL-POST-HEAD @ _ASHELL-POST-SLOT !
+    1 _ASHELL-POST-HEAD +! 0 ;
 
 : _ASHELL-DRAIN-POSTED  ( -- drained? )
     FALSE
@@ -514,8 +552,7 @@ VARIABLE _ASHELL-POST-TAIL
         _ASHELL-RUNNING @ AND
     WHILE
         DROP
-        _ASHELL-POST-TAIL @
-        _ASHELL-POST-MAX MOD CELLS _ASHELL-POST-Q + @
+        _ASHELL-POST-TAIL @ _ASHELL-POST-SLOT @
         1 _ASHELL-POST-TAIL +!
         EXECUTE
         TRUE
@@ -1636,8 +1673,7 @@ VARIABLE _ASHELL-TD-IOR
     FALSE _ASHELL-APP-QUIESCED !
     FALSE _ASHELL-APP-SHUTDOWN-CLAIMED !
     0 _ASHELL-QUARANTINE-IOR !
-    0 _ASHELL-POST-HEAD !
-    0 _ASHELL-POST-TAIL !
+    _ASHELL-POST-RESET
     0 _ASHELL-CUR-VIS !
     _ASHELL-TOAST-FREE
     _ASHELL-TD-IOR @ ;

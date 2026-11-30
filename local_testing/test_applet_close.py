@@ -65,7 +65,7 @@ VARIABLE _lc-shutdowns
 VARIABLE _lc-mode
 
 : _lc-requit  ( -- ) ASHELL-QUIT ;
-: _lc-arm-requit  ( -- ) ['] _lc-requit ASHELL-POST ;
+: _lc-arm-requit  ( -- ) ['] _lc-requit ASHELL-POST DROP ;
 
 : _lc-init  ( instance -- )
     _lc-instance ! ASHELL-QUIT ;
@@ -150,7 +150,7 @@ VARIABLE _lf-shutdowns
 : _lf-init  ( instance -- )
     _lf-instance !
     _lf-mode @ 2 = IF -83 THROW THEN
-    _lf-mode @ 1 = IF ['] _lf-loop-fault ASHELL-POST EXIT THEN
+    _lf-mode @ 1 = IF ['] _lf-loop-fault ASHELL-POST DROP EXIT THEN
     ASHELL-QUIT ;
 : _lf-shutdown  ( instance -- )
     _lf-instance @ = _lc-assert
@@ -184,8 +184,8 @@ VARIABLE _lb-requests
 : _lb-second-action  ( -- ) 1 _lb-second +! ASHELL-QUIT ;
 : _lb-init  ( instance -- )
     DROP
-    ['] _lb-first ASHELL-POST
-    ['] _lb-second-action ASHELL-POST ;
+    ['] _lb-first ASHELL-POST DROP
+    ['] _lb-second-action ASHELL-POST DROP ;
 : _lb-request  ( reason instance -- decision )
     2DROP 1 _lb-requests +!
     _lb-requests @ 1 = IF

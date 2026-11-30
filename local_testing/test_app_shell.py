@@ -98,16 +98,20 @@ def test_initial_state():
     ], expected='0 0 0')
 
 def test_post_queue():
-    """ASHELL-POST should enqueue without crashing."""
+    """ASHELL-POST queues every action, past the 16 its first room holds,
+    and the drain runs them in the order they were queued."""
     check("post-queue", [
-        'VARIABLE _PQ-RESULT  0 _PQ-RESULT !',
-        ": _PQ-INC  1 _PQ-RESULT +! ;",
-        # Use ' (tick) in interpret mode, not ['] which is compile-time only
-        "' _PQ-INC ASHELL-POST",
-        "' _PQ-INC ASHELL-POST",
-        "' _PQ-INC ASHELL-POST",
-        '_PQ-RESULT @ .',
-    ], expected='0')  # actions enqueued but not yet drained
+        'CREATE _PQ-BUF 64 ALLOT  VARIABLE _PQ-U  0 _PQ-U !',
+        ": _PQ-X  [CHAR] x _PQ-BUF _PQ-U @ + C! 1 _PQ-U +! ;",
+        ": _PQ-Y  [CHAR] y _PQ-BUF _PQ-U @ + C! 1 _PQ-U +! ;",
+        ": _PQ-POST  0 20 0 DO ['] _PQ-X ASHELL-POST OR ['] _PQ-Y ASHELL-POST OR LOOP ;",
+        ': _PQ-RUN  _PQ-POST ." Q=" . _PQ-U @ ." RAN=" . _ASHELL-POST-ROOM ." ROOM=" .'
+        ' -1 _ASHELL-RUNNING ! _ASHELL-DRAIN-POSTED ." DRAINED=" . 0 _ASHELL-RUNNING !'
+        ' _PQ-U @ ." N=" . ." ORDER=" _PQ-BUF _PQ-U @ TYPE ;',
+        '_PQ-RUN',
+    ], check_fn=lambda out: all(marker in out for marker in (
+        "Q=0 ", "RAN=0 ", "ROOM=64 ", "DRAINED=-1 ", "N=40 ",
+        "ORDER=" + "xy" * 20)))
 
 
 # ═══════════════════════════════════════════════════════════════════

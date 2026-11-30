@@ -152,7 +152,7 @@ VARIABLE _lui-find-col
 
 : _lui-shell-init  ( instance -- )
     LIBRARY-APPLET-INIT-CB
-    ['] _lui-exercise ASHELL-POST ;
+    ['] _lui-exercise ASHELL-POST DROP ;
 
 : _lui-run  ( -- )
     0 _lui-fails ! 0 _lui-checks ! 0 _lui-ran !
