@@ -3690,20 +3690,24 @@ VARIABLE _RUHA-ID-DRAW
 
 \ The first difference: its family, or 0; its document's owner, a
 \ component instance's ID, and the host slot that shows it, or 0; and the
-\ element's index, or -1, with its revision and id.  UIDL ids are at most
-\ 64 bytes (liraq/uidl.f).
-64 CONSTANT _RUHA-RC-ID-CAP
+\ element's index, or -1, with its revision and id.  RUHA-RC-ID and
+\ RUHA-RC-ID-U give the id's own bytes in its document, whole, for as long
+\ as that document stands unchanged; a caller that keeps them copies them,
+\ as the frame refresh check's report does.
 VARIABLE RUHA-RC-FAMILY
 VARIABLE RUHA-RC-OWNER
 VARIABLE RUHA-RC-SLOT
 VARIABLE RUHA-RC-ELEMENT
 VARIABLE RUHA-RC-REVISION
-CREATE RUHA-RC-ID _RUHA-RC-ID-CAP ALLOT
+VARIABLE _RUHA-RC-ID-A
 VARIABLE RUHA-RC-ID-U
+
+: RUHA-RC-ID  ( -- addr )  _RUHA-RC-ID-A @ ;
 
 : _RUHA-RC-CLEAR  ( -- )
     0 RUHA-RC-FAMILY ! 0 RUHA-RC-OWNER ! 0 RUHA-RC-SLOT !
-    -1 RUHA-RC-ELEMENT ! 0 RUHA-RC-REVISION ! 0 RUHA-RC-ID-U ! ;
+    -1 RUHA-RC-ELEMENT ! 0 RUHA-RC-REVISION !
+    0 _RUHA-RC-ID-A ! 0 RUHA-RC-ID-U ! ;
 _RUHA-RC-CLEAR
 
 VARIABLE _RUHA-RC-OLD      \ the snapshot of the screen's last draw
@@ -3933,8 +3937,7 @@ VARIABLE _RUHA-RC-RECORD-A
     _RUHA-RC-RECORD-A @ _RUHA-R.UCTX @ ASHELL-CTX-SWITCH
     RUHA-RC-ELEMENT @ UIDL-ELEM-AT? 0= IF DROP EXIT THEN
     DUP UIDL-REVISION RUHA-RC-REVISION !
-    UIDL-ID _RUHA-RC-ID-CAP MIN DUP RUHA-RC-ID-U !
-    RUHA-RC-ID SWAP MOVE ;
+    UIDL-ID RUHA-RC-ID-U ! _RUHA-RC-ID-A ! ;
 
 \ Name the first difference: FAMILY, and ELEMENT or -1.
 : _RUHA-RC-NAME  ( family element -- )

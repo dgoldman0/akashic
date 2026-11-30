@@ -233,6 +233,8 @@ RUHA-RC-ELEMENT @ _RC-AT @ = _RA-ASSERT
 RUHA-RC-ID RUHA-RC-ID-U @ S" note" COMPARE 0= _RA-ASSERT
 _RA-CTX @ ASHELL-CTX-SWITCH
 S" note" UIDL-BY-ID UIDL-REVISION RUHA-RC-REVISION @ = _RA-ASSERT
+\ The record names the element's own id, whole, not a copy of a prefix.
+S" note" UIDL-BY-ID UIDL-ID DROP RUHA-RC-ID = _RA-ASSERT
 RUHA-RC-REVISION @ 0<> _RA-ASSERT
 _RC-SAME
 \ The ordinary capture of the next draw reuses the old text: the screen
