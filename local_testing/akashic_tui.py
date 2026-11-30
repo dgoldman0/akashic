@@ -19206,6 +19206,9 @@ CREATE _pkg-writer-small 4 ALLOT
     HERE _pkg-here ! LATEST _pkg-latest ! XMEM-FREE _pkg-xfree !
     19 0 DO _pkg-bad-build LOOP
     5 0 DO _pkg-throw-build LOOP
+    \ A failed build gives the evaluator back as it found it, so this
+    \ boot script's own line goes on after it.
+    EVAL-STATUS @ 0= _pkg-assert EVAL-THROW @ 0= _pkg-assert
     ABUILD-SOURCE-PATH S" /throw.f" COMPARE 0= _pkg-assert
     HERE _pkg-here @ = _pkg-assert LATEST _pkg-latest @ = _pkg-assert
     XMEM-FREE _pkg-xfree @ = _pkg-assert

@@ -39,9 +39,13 @@
 \
 \  A successful return owns no temporary buffers.  The returned catalog
 \  entry is stable until the next catalog mutation.  Failed compilation
-\  preserves evaluator diagnostics while rolling HERE/LATEST back through
-\  IMG-DISCARD.  Native source may still perform arbitrary ambient side
-\  effects while it is evaluated; trusted-local is the security boundary.
+\  rolls HERE/LATEST back through IMG-DISCARD and keeps the evaluator's
+\  diagnostics for ABUILD-EVAL-STATUS and its neighbours.  The checked
+\  evaluator's status is shared with every evaluation that encloses the
+\  build, so an install gives the evaluator back as it found it: a build
+\  that failed, and said so in its status, does not fail the caller's own
+\  line.  Native source may still perform arbitrary ambient side effects
+\  while it is evaluated; trusted-local is the security boundary.
 \ =====================================================================
 
 PROVIDED akashic-tui-app-builder
@@ -112,6 +116,17 @@ VARIABLE _ab-eval-depth
 VARIABLE _ab-eval-saved
 VARIABLE _ab-fd
 
+\ The evaluator's status, throw code, line and column as the caller had
+\ them, and as the last build left them.
+VARIABLE _ab-outer-status
+VARIABLE _ab-outer-throw
+VARIABLE _ab-outer-line
+VARIABLE _ab-outer-column
+VARIABLE _ab-eval-status
+VARIABLE _ab-eval-throw
+VARIABLE _ab-eval-line
+VARIABLE _ab-eval-column
+
 CREATE _ab-source-digest   SHA3-256-LEN ALLOT
 CREATE _ab-image-digest    SHA3-256-LEN ALLOT
 CREATE _ab-manifest-digest SHA3-256-LEN ALLOT
@@ -132,10 +147,10 @@ CREATE _ab-find-buf 24 ALLOT
 : ABUILD-CATALOG!  ( catalog -- ) _ab-catalog ! ;
 : ABUILD-LAST-STATUS  ( -- status ) _ab-status @ ;
 : ABUILD-LAST-DETAIL  ( -- detail ) _ab-detail @ ;
-: ABUILD-EVAL-STATUS  ( -- status ) EVAL-STATUS @ ;
-: ABUILD-EVAL-LINE    ( -- line ) EVAL-LINE @ ;
-: ABUILD-EVAL-COLUMN  ( -- column ) EVAL-COLUMN @ ;
-: ABUILD-EVAL-THROW   ( -- throw-code ) EVAL-THROW @ ;
+: ABUILD-EVAL-STATUS  ( -- status ) _ab-eval-status @ ;
+: ABUILD-EVAL-LINE    ( -- line ) _ab-eval-line @ ;
+: ABUILD-EVAL-COLUMN  ( -- column ) _ab-eval-column @ ;
+: ABUILD-EVAL-THROW   ( -- throw-code ) _ab-eval-throw @ ;
 : ABUILD-EVAL-TOKEN   ( -- addr len ) EVAL-TOKEN ;
 : ABUILD-SOURCE-PATH  ( -- addr len )
     _ab-source-path _ab-source-path-u @ ;
@@ -160,6 +175,17 @@ CREATE _ab-find-buf 24 ALLOT
 : _AB-RESET-EVALUATOR  ( -- )
     EVALUATOR-RESET
     _ab-eval-saved @ IF _ab-eval-depth @ EVAL-DEPTH ! THEN ;
+
+: _AB-EVAL-TAKE  ( -- )
+    EVAL-STATUS @ _ab-outer-status !  EVAL-THROW @ _ab-outer-throw !
+    EVAL-LINE @ _ab-outer-line !  EVAL-COLUMN @ _ab-outer-column ! ;
+
+\ Keep the build's diagnostics and give the caller its evaluator back.
+: _AB-EVAL-GIVE-BACK  ( -- )
+    EVAL-STATUS @ _ab-eval-status !  EVAL-THROW @ _ab-eval-throw !
+    EVAL-LINE @ _ab-eval-line !  EVAL-COLUMN @ _ab-eval-column !
+    _ab-outer-status @ EVAL-STATUS !  _ab-outer-throw @ EVAL-THROW !
+    _ab-outer-line @ EVAL-LINE !  _ab-outer-column @ EVAL-COLUMN ! ;
 
 \ ---------------------------------------------------------------------
 \ Bounded exact VFS read
@@ -363,8 +389,8 @@ VARIABLE _ab-entry-xt
     _ab-source-digest 32 _ab-source-hex FMT->HEX DROP
 
     EVAL-DEPTH @ _ab-eval-depth ! -1 _ab-eval-saved !
-    \ Reset the sticky nested-evaluator gate at the start of a new build;
-    \ the previous operation's diagnostics remained readable until now.
+    \ The build starts with the evaluator's sticky gate open; the
+    \ install gives the caller's status back when it ends.
     0 EVAL-STATUS ! 0 EVAL-THROW !
     IMG-MARK -1 _ab-marked !
     _ab-source-a @ _ab-source-u @ SOURCE-EVALUATE-CHECKED
@@ -548,6 +574,7 @@ ABUILD-Q-NONE _ab-q-state !
     ABUILD-WITHDRAW
     _ab-place ! _ab-path-u ! _ab-path-a !
     _AB-RESET-OP -1 _ab-busy !
+    _AB-EVAL-TAKE
     ['] _AB-INSTALL-BODY CATCH
     DUP IF
         _ab-detail ! ABUILD-E-THROW _ab-status !
@@ -555,5 +582,6 @@ ABUILD-Q-NONE _ab-q-state !
         DROP _ab-status !
     THEN
     _AB-CLEANUP
+    _AB-EVAL-GIVE-BACK
     _ab-status @ DUP IF 0 SWAP EXIT THEN
     DROP _ab-result @ ABUILD-S-OK ;
