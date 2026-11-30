@@ -36,6 +36,7 @@ SOURCE_PATHS = [
     AKASHIC_ROOT / "akashic" / "text" / "text-row.f",
     AKASHIC_ROOT / "akashic" / "text" / "cell-width.f",
     AKASHIC_ROOT / "akashic" / "text" / "gap-buf.f",
+    AKASHIC_ROOT / "akashic" / "utils" / "record-table.f",
     AKASHIC_ROOT / "akashic" / "text" / "undo.f",
     AKASHIC_ROOT / "akashic" / "tui" / "ansi.f",
     AKASHIC_ROOT / "akashic" / "utils" / "term.f",

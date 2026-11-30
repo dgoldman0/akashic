@@ -42,6 +42,7 @@
 \    GB-FREE       ( gb -- )        wipe and free text, index and descriptor
 \    GB-REFUSED?   ( -- flag )      the last insert or replacement was refused
 \    GB-ROOM       ( addr u gb -- flag ) room for a GB-SET of that text
+\    GB-INSERT-ROOM ( addr u gb -- flag ) room for a GB-INS of that text
 \    GB-LEN        ( gb -- u )       content length
 \    GB-CURSOR     ( gb -- n )       cursor position = gs
 \    GB-BYTE@      ( pos gb -- c )   logical byte access
@@ -460,20 +461,30 @@ VARIABLE _GB-LI-DEL-A
 
 CREATE _GB-CP-BUF 4 ALLOT      \ scratch for single-codepoint encode
 
+\ GB-INSERT-ROOM ( addr u gb -- flag )
+\   Take the room an insert of the U bytes at ADDR needs, in the line
+\   index and the gap, keeping the text; false, with the buffer as it
+\   was, when memory cannot give it.  GB-INS takes it first itself; a
+\   caller that changes the text between taking the room and inserting,
+\   as a text area replacing a selection does, takes it ahead.
+: GB-INSERT-ROOM  ( addr u gb -- flag )
+    _GB-T !
+    2DUP _GB-NL-COUNT _GB-T @ _GB-O-LCNT + @ + _GB-LIDX-ENSURE 0= IF
+        2DROP 0 EXIT
+    THEN
+    NIP _GB-GROW ;
+
 \ GB-INS ( addr u gb -- )
 \   Insert u bytes at cursor.  The index and the gap take their room
-\   first, so an insert memory cannot hold changes nothing and leaves
-\   GB-REFUSED? true.  The bytes must not lie in the buffer itself.
+\   first (GB-INSERT-ROOM), so an insert memory cannot hold changes
+\   nothing and leaves GB-REFUSED? true.  The bytes must not lie in the
+\   buffer itself.
 : GB-INS  ( addr u gb -- )
     _GB-T !
     0 _GB-REFUSED !
     DUP 0= IF 2DROP EXIT THEN
+    2DUP _GB-T @ GB-INSERT-ROOM 0= IF 2DROP -1 _GB-REFUSED ! EXIT THEN
     _GB-LI-LEN ! _GB-LI-SRC !
-    _GB-LI-SRC @ _GB-LI-LEN @ _GB-NL-COUNT
-    _GB-T @ _GB-O-LCNT + @ + _GB-LIDX-ENSURE 0= IF
-        -1 _GB-REFUSED ! EXIT
-    THEN
-    _GB-LI-LEN @ _GB-GROW 0= IF -1 _GB-REFUSED ! EXIT THEN
     _GB-T @ _GB-O-GS + @ _GB-LI-POS !
     \ Copy into gap at buf+gs
     _GB-LI-SRC @
@@ -737,6 +748,7 @@ GUARD _gb-guard
 ' GB-BS-CP       CONSTANT _gb-bscp-xt
 ' GB-SET         CONSTANT _gb-set-xt
 ' GB-ROOM        CONSTANT _gb-room-xt
+' GB-INSERT-ROOM CONSTANT _gb-insroom-xt
 ' GB-CLEAR       CONSTANT _gb-clear-xt
 ' GB-FLATTEN     CONSTANT _gb-flat-xt
 ' GB-COPY        CONSTANT _gb-copy-xt
@@ -755,6 +767,7 @@ GUARD _gb-guard
 : GB-BS-CP       _gb-bscp-xt   _gb-guard WITH-GUARD ;
 : GB-SET         _gb-set-xt    _gb-guard WITH-GUARD ;
 : GB-ROOM        _gb-room-xt   _gb-guard WITH-GUARD ;
+: GB-INSERT-ROOM _gb-insroom-xt _gb-guard WITH-GUARD ;
 : GB-CLEAR       _gb-clear-xt  _gb-guard WITH-GUARD ;
 : GB-FLATTEN     _gb-flat-xt   _gb-guard WITH-GUARD ;
 : GB-COPY        _gb-copy-xt   _gb-guard WITH-GUARD ;

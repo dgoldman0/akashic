@@ -6,13 +6,17 @@ arena ran out, and Pad gave each document 64 KiB of a 2 MiB arena.  Here a
 buffer grows on the heap past 64 KiB, by inserts and by a whole text; an
 insert, a replacement or a line index memory cannot hold is refused with
 nothing changed; GB-ROOM takes a replacement's room ahead of it; and a
-freed buffer gives back all it took.  The undo history refuses a record
-memory cannot hold and keeps its stacks, a refused undo leaves the text
-and the cursor as they were, and typing within a record's room takes no
-memory.  A text area refuses a keystroke whose text or record memory
-cannot hold, tells its refusal callback and not its change callback, and
-takes the same keystroke once memory returns.  A selection's copy, once cut
-at 1,024 bytes, comes back whole, or not at all when memory cannot hold it.
+freed buffer gives back all it took.  The undo history keeps more steps
+than the 512 it once held, makes room for a new record from the step that
+could be redone and then the oldest, refuses a record only when even an
+empty history leaves no room, and a refused undo leaves the text and the
+cursor as they were; typing within a record's room takes no memory.  A
+text area refuses a keystroke whose text or record memory cannot hold,
+tells its refusal callback and not its change callback, and takes the same
+keystroke once memory returns; it replaces a selection as one edit or not
+at all, and a flat text area reports what its buffer refuses.  A
+selection's copy, once cut at 1,024 bytes, comes back whole, or not at all
+when memory cannot hold it.
 """
 
 from __future__ import annotations
@@ -70,6 +74,19 @@ CREATE FLAT 1 ALLOT  CREATE EV 24 ALLOT
 : TYPE-RUN  ( n -- ) 0 ?DO I 97 + CHAR-KEY LOOP ;
 : AREA.  ( -- )
     W @ TXTA-LENGTH N. W @ TXTA-REFUSED? N. CHANGES @ N. REFUSALS @ N. ;
+: TEXT.  ( -- ) W @ TXTA-GET-TEXT OVER >R TYPE SPACE R> FREE ;
+\ N records of one byte each, at 0, 2, 4 ..., none merging into another.
+: STEPS  ( n -- )
+    0 ?DO UNDO-T-INS I 2* SRC 1 UD @ UNDO-PUSH DROP UD @ UNDO-BREAK LOOP ;
+\ The position of the history's step I.
+: STEP-AT  ( i -- pos ) UD @ _UD-T ! _UD-NTH _UE-O-POS + @ ;
+\ A text area over a gap buffer of ROOM bytes and a history.
+: AREA-NEW  ( room -- )
+    20 6 SCR-NEW SCR-USE 0 0 4 18 RGN-NEW FLAT 1 TXTA-NEW W !
+    GB-NEW DROP GB ! UNDO-NEW DROP UD !
+    GB @ W @ TXTA-BIND-GB UD @ W @ TXTA-BIND-UNDO W @ WDG-FOCUS-SET
+    ['] ON-CHANGE W @ TXTA-ON-CHANGE ['] ON-REFUSE W @ TXTA-ON-REFUSE
+    0 CHANGES ! 0 REFUSALS ! ;
 """
 
 SUITE = NativeForth(
@@ -144,15 +161,30 @@ def test_a_replacement_takes_its_room_ahead(forth):
     ]) == ["-1", "-1", "-1", "-1", "0", "-1", lines_of(5000)]
 
 
-def test_the_history_refuses_a_record_and_keeps_its_stacks(forth):
+def test_the_history_sheds_its_oldest_steps_for_memory(forth):
+    # More steps than the 512 a stack once held, each a record of its own.
     assert run(forth, [
-        "16 GB-NEW DROP GB ! UNDO-NEW N. UD ! SRC 16 TEXT",
+        "UNDO-NEW N. UD ! SRC 16 TEXT 600 STEPS",
+        "UD @ _UD-O-POS + @ N. UD @ _UD-O-HIST + RTAB.COUNT @ N. 0 STEP-AT N.",
+    ]) == ["0", "600", "600", "0"]
+    # With memory taken, a new step makes room by freeing the oldest.
+    assert run(forth, [
+        "HOG UNDO-T-INS 5000 SRC 1 UD @ UNDO-PUSH UNHOG N.",
+        "UD @ _UD-O-POS + @ N. 0 STEP-AT N. 599 STEP-AT N. UD @ UNDO-FREE",
+    ]) == ["-1", "600", "2", "5000"]
+    # After an undo, the step that could be redone goes first.
+    assert run(forth, [
+        "16 GB-NEW DROP GB ! UNDO-NEW DROP UD !",
         "UNDO-T-INS 0 SRC 4 UD @ UNDO-PUSH N. SRC 4 GB @ GB-INS",
-        "GB @ UD @ UNDO-UNDO N. GB @ GB-LEN N. UD @ UNDO-CAN-REDO? N.",
-        # After an undo a new edit starts a record, which memory cannot hold.
+        "GB @ UD @ UNDO-UNDO N. UD @ UNDO-CAN-REDO? N.",
         "HOG UNDO-T-INS 0 SRC 4 UD @ UNDO-PUSH UNHOG N.",
         "UD @ UNDO-CAN-UNDO? N. UD @ UNDO-CAN-REDO? N.",
-    ]) == ["0", "-1", "-1", "0", "-1", "0", "0", "-1"]
+    ]) == ["-1", "-1", "-1", "-1", "-1", "0"]
+    # A record even an empty history cannot make room for is refused.
+    assert run(forth, [
+        "UD @ UNDO-CLEAR HOG UNDO-T-INS 0 SRC 4 UD @ UNDO-PUSH UNHOG N.",
+        "UD @ UNDO-CAN-UNDO? N.",
+    ]) == ["0", "0"]
     # Typing that continues a record within its room takes no memory.
     assert run(forth, [
         "UNDO-T-INS 0 SRC 1 UD @ UNDO-PUSH N.",
@@ -177,28 +209,52 @@ def test_a_refused_undo_leaves_text_and_cursor(forth):
 
 
 def test_a_text_area_refuses_a_keystroke_memory_cannot_hold(forth):
-    assert run(forth, [
-        "20 6 SCR-NEW SCR-USE 0 0 4 18 RGN-NEW FLAT 1 TXTA-NEW W !",
-        "16 GB-NEW DROP GB ! UNDO-NEW DROP UD !",
-        "GB @ W @ TXTA-BIND-GB UD @ W @ TXTA-BIND-UNDO W @ WDG-FOCUS-SET",
-        "' ON-CHANGE W @ TXTA-ON-CHANGE ' ON-REFUSE W @ TXTA-ON-REFUSE",
-        "0 CHANGES ! 0 REFUSALS ! 16 TYPE-RUN AREA.",
-    ]) == ["16", "0", "16", "0"]
+    assert run(forth, ["16 AREA-NEW 16 TYPE-RUN AREA."]) == ["16", "0", "16", "0"]
     # The buffer is full: a letter needs it to grow.
     assert run(forth, [
         "HOG 113 CHAR-KEY UNHOG AREA. W @ TXTA-CURSOR@ N.",
         "113 CHAR-KEY AREA.",
     ]) == ["16", "-1", "16", "1", "16", "17", "0", "17", "1"]
-    # A newline starts a record of its own, which memory cannot hold; the
-    # text had room, and the newline is taken out again.
+    # A newline starts a record of its own.  With the history empty and
+    # memory taken, the record is refused and the newline taken out again.
     assert run(forth, [
-        "HOG KEY-ENTER SPECIAL UNHOG AREA. W @ TXTA-CURSOR@ N. GB @ GB-LINES N.",
-        # A backspace after typing starts a record too.
-        "HOG KEY-BACKSPACE SPECIAL UNHOG AREA.",
+        "UD @ UNDO-CLEAR HOG KEY-ENTER SPECIAL UNHOG AREA.",
+        "W @ TXTA-CURSOR@ N. GB @ GB-LINES N.",
+    ]) == ["17", "-1", "17", "2", "17", "1"]
+    # With a step in the history, the newline's record takes its room.
+    assert run(forth, [
+        "113 CHAR-KEY HOG KEY-ENTER SPECIAL UNHOG AREA. GB @ GB-LINES N.",
         "KEY-BACKSPACE SPECIAL AREA.",
-    ]) == ["17", "-1", "17", "2", "17", "1",
-           "17", "-1", "17", "3",
-           "16", "0", "18", "3"]
+    ]) == ["19", "0", "19", "2", "2", "18", "0", "20", "2"]
+
+
+def test_replacing_a_selection_is_one_edit(forth):
+    # A letter typed over a selection, undone in two steps.
+    assert run(forth, [
+        "4096 AREA-NEW S\" abcdef\" W @ TXTA-SET-TEXT 1 4 W @ TXTA-SELECT",
+        "120 CHAR-KEY TEXT. W @ TXTA-UNDO TEXT. W @ TXTA-UNDO TEXT.",
+    ]) == ["axef", "aef", "abcdef"]
+    # With memory taken and one older step to free, the deletion takes its
+    # room, the long insert's record finds none, and the deletion is taken
+    # back with the selection.
+    assert run(forth, [
+        "S\" abcdef\" W @ TXTA-SET-TEXT 90 CHAR-KEY 1 4 W @ TXTA-SELECT",
+        "200 BIG-TEXT 0 CHANGES ! 0 REFUSALS !",
+        "HOG BIG @ 200 W @ TXTA-INS-STR UNHOG AREA. TEXT.",
+        "W @ TXTA-SELECTION? N. W @ TXTA-CURSOR@ N. UD @ UNDO-CAN-UNDO? N.",
+        "BIG @ 200 W @ TXTA-INS-STR AREA. BIG-FREE",
+    ]) == ["7", "-1", "0", "1", "abcdefZ", "-1", "4", "0",
+           "204", "0", "1", "1"]
+
+
+def test_a_flat_text_area_reports_what_its_buffer_refuses(forth):
+    assert run(forth, [
+        "CREATE SMALL 8 ALLOT 20 6 SCR-NEW SCR-USE",
+        "0 0 4 18 RGN-NEW SMALL 8 TXTA-NEW W ! W @ WDG-FOCUS-SET",
+        "' ON-CHANGE W @ TXTA-ON-CHANGE ' ON-REFUSE W @ TXTA-ON-REFUSE",
+        "0 CHANGES ! 0 REFUSALS ! 9 TYPE-RUN AREA.",
+        "S\" 123456789\" W @ TXTA-SET-TEXT AREA. TEXT.",
+    ]) == ["8", "-1", "8", "1", "8", "-1", "8", "2", "abcdefgh"]
 
 
 def test_a_selection_copies_whole(forth):

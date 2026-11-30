@@ -139,11 +139,23 @@ Move the cursor to logical position `pos`.  Clamped to
 ```
 
 Insert `u` bytes at the cursor.  The line index and the gap take their
-room first; the buffer doubles, or takes what the insert needs when that
+room first (`GB-INSERT-ROOM`); the buffer doubles, or takes what the insert needs when that
 is more.  Advances the cursor past the inserted text and updates the
 affected portion of the line index.  An insert memory cannot hold is
 refused with nothing changed and `GB-REFUSED?` true.  The bytes must not
 lie in the buffer itself, whose old block a growth wipes and frees.
+
+### GB-INSERT-ROOM
+
+```
+( addr u gb -- flag )
+```
+
+Take the room an insert of the `u` bytes at `addr` needs, in the line index
+and the gap, keeping the text; false, with the buffer as it was, when memory
+cannot give it.  `GB-INS` takes it itself; a caller that changes the text
+between taking the room and inserting, as a text area replacing a selection
+does, takes it first.
 
 ### GB-INS-CP
 
@@ -356,6 +368,7 @@ my-gb GB-CURSOR-COL    \ → 12 (13th codepoint)
 | `GB-FREE` | `( gb -- )` | Wipe and free the text, the line index and the descriptor |
 | `GB-REFUSED?` | `( -- flag )` | The last insert or replacement was refused for want of memory |
 | `GB-ROOM` | `( addr u gb -- flag )` | Take the room a replacement by that text needs |
+| `GB-INSERT-ROOM` | `( addr u gb -- flag )` | Take the room an insert of that text needs |
 | `GB-LEN` | `( gb -- u )` | Content length |
 | `GB-CURSOR` | `( gb -- n )` | Cursor position |
 | `GB-BYTE@` | `( pos gb -- c )` | Logical byte access |

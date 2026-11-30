@@ -19,10 +19,11 @@ The widget can use a caller-provided flat byte buffer or a bound canonical gap
 buffer. In either mode `0x0A` is the line separator and the same ordinary draw,
 cursor, selection, scroll, and input state is authoritative.
 
-A flat buffer refuses an insert that would overflow it. A caller that wants
-the text to grow gives the widget a larger buffer holding the same text with
-`TXTA-BUFFER!` before the edit, as Daybook's prompt editor does; the caret,
-selection and scroll stay.
+A flat buffer refuses an insert or a whole text that would overflow it, and
+reports the refusal as memory refusals are reported below. A caller that
+wants the text to grow gives the widget a larger buffer holding the same text
+with `TXTA-BUFFER!`, before the edit or when told of the refusal, as Daybook's
+prompt editor does; the caret, selection and scroll stay.
 
 A gap buffer grows with its text, so only memory bounds it. An edit whose
 text the gap buffer, or whose record the bound undo state, cannot hold for
@@ -30,11 +31,11 @@ want of memory is refused whole: the text, the caret and the selection stay
 as they were, the change callback is not told, `TXTA-REFUSED?` answers true
 until an edit succeeds, and the refusal callback set with `TXTA-ON-REFUSE`
 is told. An insert whose record the history refuses is taken out again,
-which needs no memory. Typing or pasting over a selection deletes it first:
-a deletion memory refuses leaves everything as it was and inserts nothing,
-and a deletion that went through stands, recorded in the history, when
-memory then refuses the insert. `TXTA-SET-TEXT` refuses a whole text the
-same way as an edit.
+which needs no memory. Typing or pasting over a selection replaces it as
+one edit or not at all: the room for the insert is taken before the
+selection is deleted, and when the history then refuses the insert's
+record, the deletion is taken back (`UNDO-RETRACT`) and the selection
+restored. `TXTA-SET-TEXT` refuses a whole text the same way as an edit.
 
 ## Characters and Cells
 
@@ -132,8 +133,8 @@ on a link places the caret, so the link's text can still be edited.
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `TXTA-SET-TEXT` | `( text-a text-u widget -- )` | Set text, cursor at end; a flat buffer clamps it to capacity, and a text a gap buffer cannot hold for want of memory is refused with `TXTA-REFUSED?` true |
-| `TXTA-GET-TEXT` | `( widget -- addr len )` | Allocate a contiguous text snapshot; caller must `FREE` `addr` |
+| `TXTA-SET-TEXT` | `( text-a text-u widget -- )` | Set text, cursor at end; a text longer than a flat buffer, or one a gap buffer cannot hold for want of memory, is refused with `TXTA-REFUSED?` true |
+| `TXTA-GET-TEXT` | `( widget -- addr len )` | Allocate a contiguous text snapshot; caller must `FREE` `addr`; `0 0` when memory cannot hold it |
 | `TXTA-LENGTH` | `( widget -- u )` | Bytes of text held, in either mode |
 | `TXTA-BUFFER@` | `( widget -- buf cap )` | The flat buffer `TXTA-NEW` or `TXTA-BUFFER!` gave the widget, so that the caller that owns it can free it |
 | `TXTA-BUFFER!` | `( buf cap widget -- flag )` | Move a flat-mode widget to `cap` bytes at `buf` that already hold its text; false, changing nothing, in GB mode or when `cap` is less than the text |
@@ -209,8 +210,8 @@ typed character's row through `WDG-DRAW-CHANGED?`.
 | `TXTA-PALETTE!` | `( palette widget -- )` | Set the CELL palette, or 0 for the default |
 | `TXTA-ON-FOLLOW!` | `( xt widget -- )` | Set the follow word `( line-a line-u pos widget -- )`, or 0 |
 | `TXTA-ON-CARET!` | `( xt widget -- )` | Set the caret word `( widget -- )`, or 0 |
-| `TXTA-ON-REFUSE` | `( xt widget -- )` | Set the refusal word `( widget -- )`, told when memory refuses an edit, or 0 |
-| `TXTA-REFUSED?` | `( widget -- flag )` | The last edit or whole text was refused for want of memory |
+| `TXTA-ON-REFUSE` | `( xt widget -- )` | Set the refusal word `( widget -- )`, told when a fixed buffer or memory refuses an edit, or 0 |
+| `TXTA-REFUSED?` | `( widget -- flag )` | The last edit or whole text was refused: it did not fit a fixed buffer, or memory could not hold it |
 
 The caret word runs after an event the text area takes moves its caret or
 its selection, so an owner's status line showing the caret's place can
