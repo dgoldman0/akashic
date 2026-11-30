@@ -256,6 +256,18 @@ def test_a_path_longer_than_512_bytes_selects_and_pastes():
     ]) == "605 605 [toast Copied to clipboard ] [toast Pasted! ] -1"
 
 
+def test_the_status_bar_shows_a_long_place_label_whole():
+    """A place's label of 300 bytes, longer than the 255 the status bar
+    once kept, shows whole before the selection's path."""
+    assert pasted([
+        'CREATE LL 300 ALLOT  LL 300 113 FILL',
+        ': T  LL 300 P-ONE @ _PG.DECL @ PLACE-LABEL! THROW',
+        '     S" /d" P-ONE @ SEL  _FEXP-STATUS-PATH DUP .',
+        '     SWAP 300 + SWAP 300 - TYPE ;',
+        'T',
+    ]) == "302 /d"
+
+
 def test_the_table_selects_only_what_file_explorer_selects():
     """The table never shows a row selected that File Explorer has not.
     A listed folder that is itself the selection leaves no row selected,

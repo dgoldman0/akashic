@@ -74,11 +74,12 @@ Full-featured dual-pane file explorer for the Megapad-64 TUI.
 ### Agent-visible observation
 
 The `fexplorer.preview.text` resource capability returns `null` unless the
-current selection is a file. Otherwise it looks the selection's path up and
-returns at most 4096 bytes of valid UTF-8 file content. The lookup, open, read,
-and descriptor cleanup share one VFS transaction; malformed text, transfer
-failure, or an unexpected post-open exception fails without disclosing a
-partial value. Both capabilities report `CBUS-S-NOT-FOUND` when the selected
+current selection is a file. Otherwise it looks the selection's path up,
+reads the whole file into a block of its size, and returns its text when it
+is valid UTF-8; a file memory cannot hold is `CBUS-S-NOMEM`. The lookup, open,
+read, and descriptor cleanup share one VFS transaction; malformed text,
+transfer failure, or an unexpected post-open exception fails without
+disclosing a partial value. Both capabilities report `CBUS-S-NOT-FOUND` when the selected
 entry no longer exists.
 
 ## Key Bindings
@@ -188,7 +189,8 @@ while retaining the Explorer guard.
   directory the paste goes to, which may be on another volume. A read-only
   destination place refuses the paste, and so does a cut's read-only
   source place.
-- `fexplorer.toml` is read from the set's origin.
+- `fexplorer.toml` is read whole from the set's origin, into a block of its
+  size freed once its theme is read.
 - File Explorer never keeps a VFS entry between operations. Another applet
   may replace or remove an entry at any time; Daybook, for one, saves by
   renaming a new copy over its file, which frees the old entry for the next
@@ -222,9 +224,12 @@ while retaining the Explorer guard.
   service. A file that cannot be read, or text the memory refuses, shows its
   facts and the reason.
 - One 32 KiB scratch buffer serves a paste's copy, which writes 32 KiB at
-  a time and compares the copy with its source 16 KiB at a time, the
-  properties text, and the agent's text preview. A copy uses it only
-  inside each of its steps, so the others may use it while a paste runs.
+  a time and compares the copy with its source 16 KiB at a time, and the
+  properties text. A copy uses it only inside each of its steps, so the
+  properties may use it while a paste runs.
+- The status bar's right label, the selection's place label and path, is
+  built in a block that grows to fit them; memory too short for them says
+  so in their place.
 - Path built by walking `IN.PARENT @` chain up to root, then reversing segments
 - Copy and cut keep the selected file or folder in the clipboard as its
   place and its path there, as the selection is kept. They refuse a place's

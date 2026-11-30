@@ -20353,9 +20353,8 @@ VARIABLE _aac-volume VARIABLE _aac-set VARIABLE _aac-place
 : _aac-text-integrity  ( -- )
     \ Text with a three-byte codepoint where a 4,096-byte budget once cut.
     _aac-text _aac-text-u [CHAR] a FILL
-    0xE7 _aac-text _FEXP-CAP-TEXT-MAX 1- + C!
-    0x95 _aac-text _FEXP-CAP-TEXT-MAX + C!
-    0x8C _aac-text _FEXP-CAP-TEXT-MAX 1+ + C!
+    0xE7 _aac-text 4095 + C!  0x95 _aac-text 4096 + C!
+    0x8C _aac-text 4097 + C!
     \ Pad answers its document's whole text, however long, and refuses
     \ text that is not valid UTF-8 rather than passing it on.
     _aac-text _aac-text-u _aac-pad-answer CBUS-S-OK = _aac-assert
@@ -20366,26 +20365,29 @@ VARIABLE _aac-volume VARIABLE _aac-set VARIABLE _aac-place
     _aac-text _aac-text-u _aac-pad-answer CBUS-S-FAILED = _aac-assert
     [CHAR] a _aac-text 100 + C!
 
-    _aac-text _FEXP-CAP-TEXT-MAX 3 + S" /aac-boundary.txt" _aac-put DROP
+    \ File Explorer answers the selected file's whole text the same way.
+    _aac-text _aac-text-u S" /aac-boundary.txt" _aac-put DROP
     S" /aac-boundary.txt" _aac-select
     _aac-request @ _aac-inst @ _FEXP-CAP-PREVIEW-HANDLER
     CBUS-S-OK = _aac-assert
-    _FEXP-CAP-TEXT-MAX 1- _aac-preview-result
+    _aac-text-u _aac-preview-result
+    _aac-request @ CBR.RESULT CV-DATA@ _aac-text-u
+        _aac-text _aac-text-u COMPARE 0= _aac-assert
 
     0xFF _aac-text 100 + C!
-    _aac-text _FEXP-CAP-TEXT-MAX 1+ S" /aac-invalid.txt" _aac-put DROP
+    _aac-text _aac-text-u S" /aac-invalid.txt" _aac-put DROP
     S" /aac-invalid.txt" _aac-select
     _aac-request @ _aac-inst @ _FEXP-CAP-PREVIEW-HANDLER
     CBUS-S-FAILED = _aac-assert
     [CHAR] a _aac-text 100 + C!
 
-    \ An invalid byte exactly at the size edge is not a split codepoint and
-    \ therefore cannot be hidden by the bounded backoff.
-    0xFF _aac-text _FEXP-CAP-TEXT-MAX 1- + C!
-    _aac-text _FEXP-CAP-TEXT-MAX 3 + S" /aac-invalid-edge.txt" _aac-put DROP
+    \ An invalid byte at the file's very end is refused too.
+    0xFF _aac-text _aac-text-u 1- + C!
+    _aac-text _aac-text-u S" /aac-invalid-edge.txt" _aac-put DROP
     S" /aac-invalid-edge.txt" _aac-select
     _aac-request @ _aac-inst @ _FEXP-CAP-PREVIEW-HANDLER
-    CBUS-S-FAILED = _aac-assert ;
+    CBUS-S-FAILED = _aac-assert
+    [CHAR] a _aac-text _aac-text-u 1- + C! ;
 
 : _aac-path-integrity  ( -- )
     \ An entry whose path is longer than a path buffer cannot be selected.
@@ -20482,7 +20484,7 @@ VARIABLE _aac-old-entry
     FEXP-CAP-PREVIEW CAP.FLAGS @ _aac-observe-flags = _aac-assert
     FEXP-CAP-PREVIEW CAP.OUT-SCHEMA @ DUP 0<> _aac-assert
     DUP CS.TYPE-MASK @ _aac-text-types = _aac-assert
-    CS.MAX-LEN @ _FEXP-CAP-TEXT-MAX = _aac-assert
+    CS.MAX-LEN @ CV-MAX-STRING-LEN = _aac-assert
 
     524288 A-XMEM ARENA-NEW DUP 0= _aac-assert DROP
     VFS-RAM-OPS _aac-ops VFS-OPS-SIZE CMOVE

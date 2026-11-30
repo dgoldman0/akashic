@@ -81,7 +81,6 @@ REQUIRE ../../../interop/resource.f
 \ the longest full form, vfs://<place>/<path>.
 VFS-PATH-MAX CONSTANT _FEXP-PATH-CAP        \ path buffer capacity
 32768 CONSTANT _FEXP-SCRATCH-CAP  \ scratch: a paste's chunks, compared in halves
- 4096 CONSTANT _FEXP-CAP-TEXT-MAX \ Agent-visible UTF-8 preview bytes
 IRES-VFS-URI-MAX CONSTANT _FEXP-PROMPT-CAP  \ command-bar input capacity
 
 \ Sort modes
@@ -241,31 +240,30 @@ _FEXP-CURRENT-STATE CMP-CELL: _FTH-SCROLL-BG
     2DUP S" scroll-fg"    _FTH-SCROLL-FG   _FTH-TRY
          S" scroll-bg"    _FTH-SCROLL-BG   _FTH-TRY ;
 
-\ TOML config buffer (kept alive so zero-copy strings remain valid).
+\ The settings file's text while its theme is read, and its descriptor.
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-CFG-A
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-CFG-L
-
-\ Config file buffer (for reading TOML from VFS).
-4096 CONSTANT _FEXP-CFG-CAP
-_FEXP-CURRENT-STATE _FEXP-CFG-CAP CMP-FIELD: _FEXP-CFG-BUF
-
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-CFG-FD
 
 : _FEXP-LOAD-CONFIG  ( -- )
-    \ Read fexplorer.toml, a shipped file, from the set's origin
+    \ Read fexplorer.toml, a shipped file, from the set's origin whole into
+    \ a block of its size, which is freed once the theme is read from it.
     S" tui/applets/fexplorer/fexplorer.toml" VFS-FF-READ
         _FEXP-SET @ PLSET-ORIGIN PLACE-OPEN
     IF DROP EXIT THEN
     _FEXP-CFG-FD !
-    _FEXP-CFG-FD @ VFS-SIZE DUP 0= OVER _FEXP-CFG-CAP > OR IF
-        DROP _FEXP-CFG-FD @ VFS-CLOSE EXIT
+    _FEXP-CFG-FD @ VFS-SIZE DUP _FEXP-CFG-L !
+    0= IF _FEXP-CFG-FD @ VFS-CLOSE EXIT THEN
+    \ A launch memory cannot finish throws ANS -59 (ALLOCATE), which the
+    \ host's launch rolls back and Desk reports.
+    _FEXP-CFG-L @ ALLOCATE IF
+        DROP _FEXP-CFG-FD @ VFS-CLOSE -59 THROW
+    THEN _FEXP-CFG-A !
+    _FEXP-CFG-A @ _FEXP-CFG-L @ _FEXP-CFG-FD @ VFS-READ-EXACT 0= IF
+        _FEXP-CFG-A @ _FEXP-CFG-L @ _FEXP-LOAD-THEME
     THEN
-    DUP >R _FEXP-CFG-BUF SWAP _FEXP-CFG-FD @ VFS-READ-EXACT IF
-        R> DROP _FEXP-CFG-FD @ VFS-CLOSE EXIT
-    THEN
-    R> _FEXP-CFG-BUF SWAP 2DUP _FEXP-CFG-L ! _FEXP-CFG-A !
-    _FEXP-LOAD-THEME
-    _FEXP-CFG-FD @ VFS-CLOSE ;
+    _FEXP-CFG-FD @ VFS-CLOSE
+    _FEXP-CFG-A @ FREE  0 _FEXP-CFG-A !  0 _FEXP-CFG-L ! ;
 
 \ Apply resolved theme colours to a UIDL element's sidecar.
 : _FEXP-THEME-ELEM  ( fg bg elem -- )
@@ -290,9 +288,9 @@ _FEXP-CURRENT-STATE CMP-CELL: _FEXP-CNT
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-DIR-KEY    \ key of the listed directory
 _FEXP-CURRENT-STATE LST-COLUMN-SIZE 3 * CMP-FIELD: _FEXP-COLUMNS
 
-\ Scratch for copying files, the properties text and the agent's preview.
-\ A copy uses it only inside each of its steps, so the others may use it
-\ while a paste runs.
+\ Scratch for copying files and the properties text.  A copy uses it only
+\ inside each of its steps, so the properties may use it while a paste
+\ runs.
 _FEXP-CURRENT-STATE _FEXP-SCRATCH-CAP CMP-FIELD: _FEXP-SCRATCH
 _FEXP-CURRENT-STATE _FEXP-PATH-CAP CMP-FIELD: _FEXP-PATH-BUF
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-PATH-LEN
@@ -310,11 +308,11 @@ _FEXP-CURRENT-STATE _FEXP-PROGRESS-CAP CMP-FIELD: _FEXP-PROGRESS
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-PROGRESS-L
 
 \ Status bar text scratch: the item count, and the selection's place
-\ label and path.
+\ label and path, in a block of the heap that grows to fit them.
 _FEXP-CURRENT-STATE 128 CMP-FIELD: _FEXP-SLEFT
 _FEXP-CURRENT-STATE CMP-CELL: _FEXP-SLEFT-L
-255 CONSTANT _FEXP-SRIGHT-LABEL-CAP
-_FEXP-CURRENT-STATE _FEXP-SRIGHT-LABEL-CAP _FEXP-PATH-CAP + CMP-FIELD: _FEXP-SRIGHT
+_FEXP-CURRENT-STATE CMP-CELL: _FEXP-SRIGHT-A
+_FEXP-CURRENT-STATE CMP-CELL: _FEXP-SRIGHT-CAP
 
 CMP-LAYOUT-SIZE CONSTANT _FEXP-STATE-SIZE
 
@@ -633,20 +631,30 @@ DEFER _FEXP-ON-LINK  ( path-a path-u status ctx -- )
 \  §9 — Status bar update (via UIDL label attributes)
 \ =====================================================================
 
+\ Room for U bytes of the status text.  False when memory cannot give it.
+: _FEXP-SRIGHT-ROOM  ( u -- ok? )
+    DUP _FEXP-SRIGHT-CAP @ > 0= IF DROP -1 EXIT THEN
+    DUP ALLOCATE IF 2DROP 0 EXIT THEN
+    _FEXP-SRIGHT-A @ ?DUP IF FREE THEN
+    _FEXP-SRIGHT-A ! _FEXP-SRIGHT-CAP ! -1 ;
+
 \ _FEXP-STATUS-PATH ( -- a u )
 \   The selection as a person reads it: its path, after its place's label
 \   when the set has several places and the path alone would not say
-\   which.
+\   which.  Memory too short for the two says so instead.
 : _FEXP-STATUS-PATH  ( -- a u )
     _FEXP-SEL-LEN @ 0= IF S" /" EXIT THEN
     _FEXP-SET @ PLSET-FIRST ?DUP IF PLACE-NEXT 0= ELSE -1 THEN
     _FEXP-SEL-PLACE @ 0= OR IF
         _FEXP-SEL-PATH _FEXP-SEL-LEN @ EXIT
     THEN
-    _FEXP-SEL-PLACE @ PLACE-LABEL _FEXP-SRIGHT-LABEL-CAP MIN
-    TUCK _FEXP-SRIGHT SWAP CMOVE                          ( label-u )
-    _FEXP-SEL-PATH OVER _FEXP-SRIGHT + _FEXP-SEL-LEN @ CMOVE
-    _FEXP-SEL-LEN @ + _FEXP-SRIGHT SWAP ;
+    _FEXP-SEL-PLACE @ PLACE-LABEL                         ( label-a label-u )
+    DUP _FEXP-SEL-LEN @ + _FEXP-SRIGHT-ROOM 0= IF
+        2DROP S" (not enough memory to show the place)" EXIT
+    THEN
+    TUCK _FEXP-SRIGHT-A @ SWAP CMOVE                      ( label-u )
+    _FEXP-SEL-PATH OVER _FEXP-SRIGHT-A @ + _FEXP-SEL-LEN @ CMOVE
+    _FEXP-SEL-LEN @ + _FEXP-SRIGHT-A @ SWAP ;
 
 \ While a paste runs, the left label says how far it has come: what it is
 \ doing, its files done of its files, or for one file a percentage of its
@@ -1433,6 +1441,7 @@ VARIABLE _FPR-LEN
     0 _FEXP-PROMPT !
     0 _FEXP-PROMPT-RGN !
     _FEXP-PRM-NONE _FEXP-PROMPT-MODE !
+    0 _FEXP-SRIGHT-A !  0 _FEXP-SRIGHT-CAP !
 
     \ The places this instance was given.  The listing and the selection
     \ start at the folder of the documents place, where a person's
@@ -1570,6 +1579,7 @@ VARIABLE _FPR-LEN
     _FEXP-PROMPT @ ?DUP IF PRM-FREE THEN
     _FEXP-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
     _FEXP-ROWS-CLEAR
+    _FEXP-SRIGHT-A @ ?DUP IF FREE THEN  0 _FEXP-SRIGHT-A !  0 _FEXP-SRIGHT-CAP !
     \ (UIDL buffer is owned and freed by the host shell/desk)
     \ Zero handles
     0 _FEXP-EXPL !  0 _FEXP-LIST !
@@ -1641,52 +1651,10 @@ VARIABLE _FRH-U
 VARIABLE _FRH-PLACE
 VARIABLE _FRS-REQ
 VARIABLE _FRP-REQ
-VARIABLE _FRP-LEN
-VARIABLE _FRP-SIZE
 VARIABLE _FRP-STATUS
 VARIABLE _FRP-VOL-U
-VARIABLE _FRP-TEXT-A
-VARIABLE _FRP-TEXT-U
-VARIABLE _FRP-TEXT-TRUNC
-VARIABLE _FRP-TEXT-CHECK
-VARIABLE _FRP-TEXT-OUT
-VARIABLE _FRP-TEXT-EDGE-OK
-
-: _FEXP-CAP-TEXT-LEN?  ( addr len truncated? -- preview-len flag )
-    _FRP-TEXT-TRUNC ! _FRP-TEXT-U ! _FRP-TEXT-A !
-    _FRP-TEXT-TRUNC @ 0= IF
-        _FRP-TEXT-A @ _FRP-TEXT-U @ UTF8-VALID? IF
-            _FRP-TEXT-U @ -1
-        ELSE
-            0 0
-        THEN
-        EXIT
-    THEN
-    \ Prove the bytes at the output edge complete a valid codepoint using
-    \ the caller's three-byte lookahead.  This distinguishes a split valid
-    \ sequence from an arbitrary malformed suffix that backoff could hide.
-    0 _FRP-TEXT-EDGE-OK !
-    _FEXP-CAP-TEXT-MAX _FRP-TEXT-CHECK !
-    BEGIN
-        _FRP-TEXT-CHECK @ _FRP-TEXT-U @ <=
-        _FRP-TEXT-EDGE-OK @ 0= AND
-    WHILE
-        _FRP-TEXT-A @ _FRP-TEXT-CHECK @ UTF8-VALID? IF
-            -1 _FRP-TEXT-EDGE-OK !
-        ELSE
-            1 _FRP-TEXT-CHECK +!
-        THEN
-    REPEAT
-    _FRP-TEXT-EDGE-OK @ 0= IF 0 0 EXIT THEN
-
-    _FEXP-CAP-TEXT-MAX _FRP-TEXT-OUT !
-    4 0 DO
-        _FRP-TEXT-A @ _FRP-TEXT-OUT @ UTF8-VALID? IF
-            _FRP-TEXT-OUT @ -1 UNLOOP EXIT
-        THEN
-        -1 _FRP-TEXT-OUT +!
-    LOOP
-    0 0 ;
+VARIABLE _FRP-BUF      \ the file's text, read whole, or 0
+VARIABLE _FRP-ROOM     \ and the size of its block
 
 : _FEXP-CAP-REVEAL-HANDLER  ( request instance -- status )
     _FEXP-ACTIVATE
@@ -1737,16 +1705,16 @@ VARIABLE _FRP-TEXT-EDGE-OK
         DROP EXIT
     THEN
     DROP
-    _FEXP-SCRATCH _FEXP-CAP-TEXT-MAX 3 + ROT VFA-READ-PREFIX?
-    DUP IF 2DROP 2DROP EXIT THEN
-    DROP DROP _FRP-SIZE ! _FRP-LEN !
-    _FEXP-SCRATCH _FRP-LEN @
-    _FRP-SIZE @ _FEXP-CAP-TEXT-MAX > _FEXP-CAP-TEXT-LEN? 0= IF
-        DROP EXIT
-    THEN
-    _FRP-LEN !
-    _FEXP-SCRATCH _FRP-LEN @ _FRP-REQ @ CBR.RESULT CV-STRING!
-    IF EXIT THEN
+    \ The whole file, read into a block of its size; the handler frees it.
+    DUP VFA-FILE-SIZE? IF 2DROP EXIT THEN                ( fd size )
+    DUP CV-MAX-STRING-LEN > IF 2DROP EXIT THEN
+    DUP 1 MAX DUP _FRP-ROOM ! ALLOCATE IF
+        2DROP DROP CBUS-S-NOMEM _FRP-STATUS ! EXIT
+    THEN                                                 ( fd size buf )
+    DUP _FRP-BUF ! SWAP ROT VFA-READ-FILE? IF DROP EXIT THEN
+    _FRP-BUF @ SWAP 2DUP UTF8-VALID? 0= IF 2DROP EXIT THEN
+    _FRP-REQ @ CBR.RESULT CV-STRING!
+    ?DUP IF CV-E-NOMEM = IF CBUS-S-NOMEM _FRP-STATUS ! THEN EXIT THEN
     CBUS-S-OK _FRP-STATUS ! ;
 
 \ _FEXP-CAP-PREVIEW-RUN ( -- primary cleanup )
@@ -1764,10 +1732,14 @@ VARIABLE _FRP-TEXT-EDGE-OK
     _FEXP-PREVIEW-SCOPE VFA-SCOPE-INIT ?DUP IF 0 EXIT THEN
     ['] _FEXP-CAP-PREVIEW-BODY _FEXP-PREVIEW-SCOPE VFA-SCOPE-CALL ;
 
+\ The selected file's whole text, when it is valid UTF-8; a file memory
+\ cannot hold is NOMEM.  The answer keeps its own copy, and the block
+\ the file was read into is wiped, since a file may hold a secret.
 : _FEXP-CAP-PREVIEW-HANDLER  ( request instance -- status )
     _FEXP-ACTIVATE _FRP-REQ !
-    CBUS-S-FAILED _FRP-STATUS !
+    CBUS-S-FAILED _FRP-STATUS !  0 _FRP-BUF !
     ['] _FEXP-CAP-PREVIEW-RUN VFS-TRANSACTION
+    _FRP-BUF @ ?DUP IF DUP _FRP-ROOM @ 0 FILL FREE THEN  0 _FRP-BUF !
     OR IF CBUS-S-FAILED ELSE _FRP-STATUS @ THEN ;
 
 : _FEXP-CAP-SETUP  ( -- )
@@ -1781,7 +1753,7 @@ VARIABLE _FRP-TEXT-EDGE-OK
     _FEXP-PREVIEW-SCHEMA CS-INIT
     CV-T-NULL CS-TYPE-BIT CV-T-STRING CS-TYPE-BIT OR
     _FEXP-PREVIEW-SCHEMA CS-ALLOW-MASK!
-    _FEXP-CAP-TEXT-MAX _FEXP-PREVIEW-SCHEMA CS-MAX-LEN!
+    CV-MAX-STRING-LEN _FEXP-PREVIEW-SCHEMA CS-MAX-LEN!
 
     FEXP-CAP-REVEAL CAP-DESC-INIT
     CAP-K-COMMAND FEXP-CAP-REVEAL CAP.KIND !
@@ -1815,9 +1787,9 @@ VARIABLE _FRP-TEXT-EDGE-OK
     CAP-K-RESOURCE FEXP-CAP-PREVIEW CAP.KIND !
     S" fexplorer.preview.text"
     FEXP-CAP-PREVIEW CAP.ID-U ! FEXP-CAP-PREVIEW CAP.ID-A !
-    S" Selected file preview"
+    S" Selected file text"
     FEXP-CAP-PREVIEW CAP.TITLE-U ! FEXP-CAP-PREVIEW CAP.TITLE-A !
-    S" Read a bounded valid UTF-8 preview of the selected VFS file"
+    S" Read the whole text of the selected VFS file, as valid UTF-8"
     FEXP-CAP-PREVIEW CAP.DESC-U ! FEXP-CAP-PREVIEW CAP.DESC-A !
     _FEXP-PREVIEW-SCHEMA FEXP-CAP-PREVIEW CAP.OUT-SCHEMA !
     CAP-E-OBSERVE FEXP-CAP-PREVIEW CAP.EFFECTS !
