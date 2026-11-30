@@ -4,10 +4,11 @@
 The stack-effect checker of toolchain/language found _AAK-SET, the
 adapter's AAUTH-SECRET-SET ( secret-a secret-u auth -- status ), dropping
 the selector in its CASE default, so ENDCASE dropped the status it meant to
-return for a credential status other than OK and TOO-LONG, and the word
+return for a credential status other than OK and NOMEM, and the word
 then took a cell of its caller's.  The cases set a secret through the
 adapter's port: an empty one, which the credential refuses as invalid, one
-longer than the credential holds, and one it keeps.
+of 4,000 bytes, which a credential sized to its secret keeps, and a short
+one.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ SNAPSHOT = ForthSnapshot(
         "CREATE T-CRED CREDENTIAL-SIZE ALLOT  T-CRED CRED-INIT",
         "CREATE T-AAK APIKEY-AUTH-SIZE ALLOT",
         "T-CRED T-AAK APIKEY-AUTH-INIT DROP",
-        "CREATE T-LONG CRED-SECRET-CAPACITY 1+ ALLOT",
-        "T-LONG CRED-SECRET-CAPACITY 1+ 65 FILL",
+        "CREATE T-LONG 4000 ALLOT",
+        "T-LONG 4000 65 FILL",
         ': T-SET.  ( secret-a secret-u -- )  T-AAK APIKEY-AUTH.PORT',
         '    T{ AAUTH-SECRET-SET }T ." status=" . ;',
     ),
@@ -39,10 +40,10 @@ def test_secret_set_reports_each_status():
         ': T1  7 S" " T-SET. ." below=" . ;',
         "T1",
     ], "cells=-2 status=2 below=7")
-    check("too long", [
-        ': T1  7 T-LONG CRED-SECRET-CAPACITY 1+ T-SET. ." below=" . ;',
+    check("long", [
+        ': T1  7 T-LONG 4000 T-SET. ." below=" . ;',
         "T1",
-    ], "cells=-2 status=3 below=7")
+    ], "cells=-2 status=0 below=7")
     check("kept", [
         ': T1  7 S" sk-test" T-SET. ." below=" .',
         '      T-AAK APIKEY-AUTH.PORT AAUTH.STATE @ AAUTH-STATE-READY = ." ready=" . ;',

@@ -537,7 +537,8 @@ VARIABLE _ct-depth
 : _ct-stack  ( -- ) DEPTH _ct-depth @ = _ct-assert ;
 
 CREATE _ct-credential CREDENTIAL-SIZE ALLOT
-CREATE _ct-long CRED-SECRET-CAPACITY 1+ ALLOT
+\ A secret of 2,000 bytes, past the 512 a credential once held.
+CREATE _ct-long 2000 ALLOT
 VARIABLE _ct-callbacks
 
 : _ct-use  ( secret-a secret-u context -- status )
@@ -566,8 +567,7 @@ VARIABLE _ct-callbacks
 
     S" second" _ct-credential CRED-SET CRED-S-OK = _ct-assert
     _ct-credential CRED.LENGTH @ 6 = _ct-assert
-    _ct-credential _CRED-SECRET-A 6 + CRED-SECRET-CAPACITY 6 -
-    _ct-zero? _ct-assert
+    _ct-credential _CRED-SECRET-A 6 S" second" COMPARE 0= _ct-assert
     ['] _ct-use 77 _ct-credential CRED-WITH 9 = _ct-assert
     _ct-callbacks @ 1 = _ct-assert
     _ct-credential CRED.USES @ 1 = _ct-assert
@@ -575,19 +575,24 @@ VARIABLE _ct-callbacks
 
     ['] _ct-throw 0 _ct-credential CRED-WITH CRED-S-CALLBACK = _ct-assert
     _ct-credential CRED.USES @ 2 = _ct-assert
+    \ Its own secret is copied before the old buffer goes; the descriptor
+    \ is no source.
     _ct-credential _CRED-SECRET-A 6 _ct-credential CRED-SET
-    CRED-S-OVERLAP = _ct-assert
+    CRED-S-OK = _ct-assert
+    _ct-credential _CRED-SECRET-A 6 S" second" COMPARE 0= _ct-assert
+    _ct-credential 8 _ct-credential CRED-SET CRED-S-OVERLAP = _ct-assert
 
-    _ct-long CRED-SECRET-CAPACITY 1+ 65 FILL
-    _ct-long CRED-SECRET-CAPACITY 1+ _ct-credential CRED-SET
-    CRED-S-TOO-LONG = _ct-assert
+    _ct-long 2000 65 FILL
+    _ct-long 2000 _ct-credential CRED-SET CRED-S-OK = _ct-assert
+    _ct-credential CRED.LENGTH @ 2000 = _ct-assert
+    _ct-credential _CRED-SECRET-A 2000 _ct-long 2000 COMPARE 0= _ct-assert
     0 1 _ct-credential CRED-SET CRED-S-INVALID = _ct-assert
 
     _ct-credential CRED-CLEAR
     _ct-credential CRED-PRESENT? 0= _ct-assert
     _ct-credential CRED.LENGTH @ 0= _ct-assert
-    _ct-credential _CRED-SECRET-A CRED-SECRET-CAPACITY _ct-zero? _ct-assert
-    _ct-credential CRED.GENERATION @ 3 = _ct-assert
+    _ct-credential _CRED-SECRET-A 0= _ct-assert
+    _ct-credential CRED.GENERATION @ 5 = _ct-assert
 
     CRED-NEW DUP 0= _ct-assert DROP
     DUP CRED-PRESENT? 0= _ct-assert CRED-FREE
@@ -6045,8 +6050,7 @@ VARIABLE _om-closes
     _om-runtime @ ARUNTIME-AUTH-CLEAR AAUTH-S-OK = _om-assert
     _om-runtime @ ARUNTIME.STATUS @ ARUN-S-OFFLINE = _om-assert
     _om-runtime @ ARUNTIME-AUTH-PRESENT? 0= _om-assert
-    _om-source @ OPENAI-SOURCE-CREDENTIAL _CRED-SECRET-A
-    CRED-SECRET-CAPACITY _om-zero? _om-assert
+    _om-source @ OPENAI-SOURCE-CREDENTIAL _CRED-SECRET-A 0= _om-assert
 
     _om-runtime @ ARUNTIME-FREE
     _om-provider @ APROV-FREE
@@ -22340,15 +22344,18 @@ CREATE _alc-result 300 ALLOT
 \ The key: the guest names a buffer and waits; the smoke command writes
 \ the key there, then its length.  The runtime takes it as the Agent's
 \ masked entry hands it over, and the buffer is cleared at once.
-CREATE _alc-key CRED-SECRET-CAPACITY ALLOT
+\ The hand-over buffer has room for any key the Console issues; the
+\ credential takes a buffer of the key's own length.
+4096 CONSTANT _ALC-KEY-CAPACITY
+CREATE _alc-key _ALC-KEY-CAPACITY ALLOT
 VARIABLE _alc-key-u
 : _alc-await-key  ( -- )
-    _alc-key CRED-SECRET-CAPACITY 0 FILL 0 _alc-key-u !
-    ." ANTHROPIC LIVE KEY AT " _alc-key . _alc-key-u . CRED-SECRET-CAPACITY . CR
+    _alc-key _ALC-KEY-CAPACITY 0 FILL 0 _alc-key-u !
+    ." ANTHROPIC LIVE KEY AT " _alc-key . _alc-key-u . _ALC-KEY-CAPACITY . CR
     TX-FLUSH
     BEGIN _alc-key-u @ 0= WHILE REPEAT
     _alc-key _alc-key-u @ _alc-rt @ ARUNTIME-AUTH-SET
-    _alc-key CRED-SECRET-CAPACITY 0 FILL 0 _alc-key-u !
+    _alc-key _ALC-KEY-CAPACITY 0 FILL 0 _alc-key-u !
     AAUTH-S-OK <> IF S" key refused" _alc-fail THEN
     ." ANTHROPIC LIVE KEY SET" CR TX-FLUSH ;
 
@@ -22451,8 +22458,7 @@ VARIABLE _alc-max
     S" What task did you record? Answer in five words or fewer." _alc-turn
     _alc-runs 2 = _alc-assert
     _alc-rt @ ARUNTIME-AUTH-CLEAR AAUTH-S-OK = _alc-assert
-    _alc-source @ ANTHROPIC-SOURCE-CREDENTIAL _CRED-SECRET-A
-    CRED-SECRET-CAPACITY _alc-zero? _alc-assert
+    _alc-source @ ANTHROPIC-SOURCE-CREDENTIAL _CRED-SECRET-A 0= _alc-assert
     _alc-fails @ IF
         ." ANTHROPIC LIVE FAIL checks " _alc-fails @ .
     ELSE
