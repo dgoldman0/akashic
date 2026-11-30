@@ -12497,6 +12497,7 @@ VARIABLE _gt-checks
 VARIABLE _gt-depth
 VARIABLE _gt-canary
 CREATE _gt-state _GRID-STATE-SIZE ALLOT
+CREATE _gt-long 300 ALLOT
 
 : _gt-assert  ( flag -- )
     1 _gt-checks +!
@@ -12507,59 +12508,76 @@ CREATE _gt-state _GRID-STATE-SIZE ALLOT
     THEN
     _gt-depth @ = _gt-assert ;
 : _gt-status  ( row col -- status )
-    _GRID-CELL _GC-STATUS + @ ;
+    _GRID-CELL ?DUP IF _GC-STATUS + @ ELSE _GRID-ST-TEXT THEN ;
 : _gt-value  ( row col -- value )
-    _GRID-CELL _GC-VALUE + @ ;
+    _GRID-CELL ?DUP IF _GC-VALUE + @ ELSE 0 THEN ;
+: _gt-put  ( a u row col -- )
+    _GRID-SET-CELL _GRID-L-S-OK = _gt-assert ;
 
 : _gt-links-19  ( -- )
-    S" =A2"   0 0 _GRID-SET-CELL
-    S" =A3"   1 0 _GRID-SET-CELL
-    S" =A4"   2 0 _GRID-SET-CELL
-    S" =A5"   3 0 _GRID-SET-CELL
-    S" =A6"   4 0 _GRID-SET-CELL
-    S" =A7"   5 0 _GRID-SET-CELL
-    S" =A8"   6 0 _GRID-SET-CELL
-    S" =A9"   7 0 _GRID-SET-CELL
-    S" =A10"  8 0 _GRID-SET-CELL
-    S" =A11"  9 0 _GRID-SET-CELL
-    S" =A12" 10 0 _GRID-SET-CELL
-    S" =A13" 11 0 _GRID-SET-CELL
-    S" =A14" 12 0 _GRID-SET-CELL
-    S" =A15" 13 0 _GRID-SET-CELL
-    S" =A16" 14 0 _GRID-SET-CELL
-    S" =A17" 15 0 _GRID-SET-CELL
-    S" =A18" 16 0 _GRID-SET-CELL
-    S" =A19" 17 0 _GRID-SET-CELL
-    S" =A20" 18 0 _GRID-SET-CELL ;
+    S" =A2"   0 0 _gt-put
+    S" =A3"   1 0 _gt-put
+    S" =A4"   2 0 _gt-put
+    S" =A5"   3 0 _gt-put
+    S" =A6"   4 0 _gt-put
+    S" =A7"   5 0 _gt-put
+    S" =A8"   6 0 _gt-put
+    S" =A9"   7 0 _gt-put
+    S" =A10"  8 0 _gt-put
+    S" =A11"  9 0 _gt-put
+    S" =A12" 10 0 _gt-put
+    S" =A13" 11 0 _gt-put
+    S" =A14" 12 0 _gt-put
+    S" =A15" 13 0 _gt-put
+    S" =A16" 14 0 _gt-put
+    S" =A17" 15 0 _gt-put
+    S" =A18" 16 0 _gt-put
+    S" =A19" 17 0 _gt-put
+    S" =A20" 18 0 _gt-put ;
 
 : _gt-chain-20  ( -- )
     _GRID-CLEAR-MODEL _gt-links-19
-    S" 7" 19 0 _GRID-SET-CELL
+    S" 7" 19 0 _gt-put
     _GRID-RECALCULATE ;
 
 : _gt-chain-21  ( -- )
     _GRID-CLEAR-MODEL _gt-links-19
-    S" =A21" 19 0 _GRID-SET-CELL
-    S" 7" 20 0 _GRID-SET-CELL
+    S" =A21" 19 0 _gt-put
+    S" 7" 20 0 _gt-put
     _GRID-RECALCULATE ;
 
 : _gt-capacity-reject  ( -- )
     _GE-CELL-STACK _GRID-EVAL-DEPTH CELLS + @ _gt-canary !
     _GRID-EVAL-DEPTH _GE-DEPTH !
-    _GRID-CELLS @ _GE-PUSH 0= _gt-assert DROP
+    _gt-state _GE-PUSH 0= _gt-assert DROP
     _GE-DEPTH @ _GRID-EVAL-DEPTH = _gt-assert
     _GE-CELL-STACK _GRID-EVAL-DEPTH CELLS + @
     _gt-canary @ = _gt-assert
     0 _GE-DEPTH ! ;
 
+\ A sheet as large as its cells: columns past Z, rows far apart and at
+\ the last a sheet addresses, a sum over a range that holds few cells,
+\ and text longer than a cell once held.
+: _gt-sheet  ( -- )
+    _GRID-CLEAR-MODEL
+    S" 2" 0 1 _gt-put
+    S" 5" 0 26 _gt-put
+    S" 7" 999999 1 _gt-put
+    S" =SUM(B1:AA1000000)" 0 27 _gt-put
+    S" =AA1*2" 1 0 _gt-put
+    S" 9" 0 702 _gt-put
+    S" =aaa1+1" 2 0 _gt-put
+    S" 4" _GRID-ROW-LIMIT 1- 3 _gt-put
+    S" =D4294967294" 3 0 _gt-put
+    S" =D4294967295" 4 0 _gt-put
+    _gt-long 300 [CHAR] q FILL
+    _gt-long 300 5 0 _gt-put
+    _GRID-RECALCULATE ;
+
 : _gt-run  ( -- )
     0 _gt-fails ! 0 _gt-checks ! DEPTH _gt-depth !
     _gt-state _GRID-STATE-SIZE 0 FILL
     _gt-state _GRID-CURRENT-STATE !
-    _GRID-ROWS _GRID-COLS * _GRID-CELL-SZ * ALLOCATE
-    DUP 0= _gt-assert
-    0<> IF DROP 1 _gt-fails +! EXIT THEN
-    _GRID-CELLS !
 
     _gt-capacity-reject
     _gt-stack
@@ -12584,8 +12602,8 @@ CREATE _gt-state _GRID-STATE-SIZE ALLOT
     _gt-stack
 
     _GRID-CLEAR-MODEL
-    S" =A2" 0 0 _GRID-SET-CELL
-    S" =A1" 1 0 _GRID-SET-CELL
+    S" =A2" 0 0 _gt-put
+    S" =A1" 1 0 _gt-put
     _GRID-RECALCULATE
     0 0 _gt-status _GRID-ST-CYCLE = _gt-assert
     1 0 _gt-status _GRID-ST-CYCLE = _gt-assert
@@ -12595,18 +12613,38 @@ CREATE _gt-state _GRID-STATE-SIZE ALLOT
     _gt-stack
 
     _GRID-CLEAR-MODEL
-    S" =1/0" 0 0 _GRID-SET-CELL
+    S" =1/0" 0 0 _gt-put
     _GRID-RECALCULATE
     0 0 _gt-status _GRID-ST-ERROR = _gt-assert
 
-    S" =A2" 0 0 _GRID-SET-CELL
-    S" 7" 1 0 _GRID-SET-CELL
+    S" =A2" 0 0 _gt-put
+    S" 7" 1 0 _gt-put
     _GRID-RECALCULATE
     0 0 _gt-status _GRID-ST-FORMULA = _gt-assert
     0 0 _gt-value 7 = _gt-assert
     _gt-stack
 
-    _GRID-CELLS @ FREE 0 _GRID-CELLS !
+    _gt-sheet
+    0 27 _gt-status _GRID-ST-FORMULA = _gt-assert
+    0 27 _gt-value 14 = _gt-assert
+    1 0 _gt-value 10 = _gt-assert
+    2 0 _gt-value 10 = _gt-assert
+    3 0 _gt-value 4 = _gt-assert
+    4 0 _gt-status _GRID-ST-ERROR = _gt-assert
+    5 0 _GRID-CELL _GC-LEN + @ 300 = _gt-assert
+    _GRID-MAX-ROW @ _GRID-ROW-LIMIT 1- = _gt-assert
+    _GRID-MAX-COL @ 702 = _gt-assert
+    0 702 _GRID-CELL-NAME S" AAA1" COMPARE 0= _gt-assert
+    _GRID-ROW-LIMIT 1- 3 _GRID-CELL-NAME
+        S" D4294967294" COMPARE 0= _gt-assert
+    _GRID-SHEET RTAB-COUNT@ 11 = _gt-assert
+    5 0 _GRID-CLEAR-CELL
+    _GRID-SHEET RTAB-COUNT@ 10 = _gt-assert
+    5 0 _GRID-CELL 0= _gt-assert
+    _gt-stack
+
+    _GRID-CLEAR-MODEL
+    _GRID-SHEET RTAB-COUNT@ 0= _gt-assert
     _gt-stack
     _gt-fails @ 0= IF
         ." GRID EVAL PASS " _gt-checks @ .
@@ -12653,8 +12691,10 @@ CREATE _gcx-check 256 ALLOT
 CREATE _gcx-corrupt 7 ALLOT
 CREATE _gcx-quoted 6 ALLOT
 CREATE _gcx-saved 4 ALLOT
-CREATE _gcx-writer-small 4 ALLOT
 CREATE _gcx-desc APP-DESC ALLOT
+\ CSV text is put together here, then given to Grid's I/O buffer.
+CREATE _gcx-text 4096 ALLOT
+VARIABLE _gcx-n
 
 : _gcx-assert  ( flag -- )
     1 _gcx-checks +!
@@ -12665,10 +12705,9 @@ CREATE _gcx-desc APP-DESC ALLOT
     THEN
     _gcx-depth @ = _gcx-assert ;
 : _gcx-cell=  ( a u row col -- flag )
-    _gcx-c ! _gcx-r ! _gcx-u ! _gcx-a !
-    _gcx-r @ _gcx-c @ _GRID-CELL
-    DUP _GC-LEN + @ _gcx-u @ <> IF DROP 0 EXIT THEN
-    _GC-SOURCE + _gcx-u @ _gcx-a @ _gcx-u @ COMPARE 0= ;
+    _GRID-SOURCE@ COMPARE 0= ;
+: _gcx-put-cell  ( a u row col -- )
+    _GRID-SET-CELL _GRID-L-S-OK = _gcx-assert ;
 : _gcx-model-canonical?  ( -- flag )
     S" alpha" 0 0 _gcx-cell=
     S" be,ta" 0 1 _gcx-cell= AND
@@ -12693,56 +12732,73 @@ CREATE _gcx-desc APP-DESC ALLOT
     S" new" _gcx-saved SWAP CMOVE
     10 _gcx-saved 3 + C! ;
 
-: _gcx-canonical-io  ( -- )
-    _GIO-RESET
-    S" alpha," _GIO-APPEND
-    [CHAR] " _GIO-CHAR S" be,ta" _GIO-APPEND [CHAR] " _GIO-CHAR
-    13 _GIO-CHAR 10 _GIO-CHAR
-    [CHAR] " _GIO-CHAR S" q" _GIO-APPEND
-    [CHAR] " _GIO-CHAR [CHAR] " _GIO-CHAR
-    S" uote" _GIO-APPEND [CHAR] " _GIO-CHAR
-    [CHAR] , _GIO-CHAR S" =A1" _GIO-APPEND 10 _GIO-CHAR ;
+: _gcx-reset  ( -- ) 0 _gcx-n ! ;
+: _gcx-app  ( a u -- )
+    DUP >R _gcx-text _gcx-n @ + SWAP MOVE R> _gcx-n +! ;
+: _gcx-ch  ( c -- ) _gcx-text _gcx-n @ + C! 1 _gcx-n +! ;
 
-: _gcx-writer-small=  ( -- flag )
-    S" abcd" _gcx-writer-small 4 COMPARE 0= ;
+\ Give the text to Grid's I/O buffer, which takes its size, and read it.
+: _gcx-parse  ( -- status )
+    _gcx-n @ _GRID-IO-TAKE 0= _gcx-assert
+    _gcx-text _GRID-IO-BUF @ _gcx-n @ MOVE _gcx-n @ _GRID-IO-U !
+    _GRID-PARSE-CSV _GRID-IO-DROP ;
 
+: _gcx-canonical-text  ( -- )
+    _gcx-reset
+    S" alpha," _gcx-app
+    [CHAR] " _gcx-ch S" be,ta" _gcx-app [CHAR] " _gcx-ch
+    13 _gcx-ch 10 _gcx-ch
+    [CHAR] " _gcx-ch S" q" _gcx-app
+    [CHAR] " _gcx-ch [CHAR] " _gcx-ch
+    S" uote" _gcx-app [CHAR] " _gcx-ch
+    [CHAR] , _gcx-ch S" =A1" _gcx-app 10 _gcx-ch ;
+
+\ The CSV the canonical sheet writes: the same fields, a line feed after
+\ each row.
+: _gcx-canonical-csv  ( -- )
+    _gcx-reset
+    S" alpha," _gcx-app
+    [CHAR] " _gcx-ch S" be,ta" _gcx-app [CHAR] " _gcx-ch 10 _gcx-ch
+    [CHAR] " _gcx-ch S" q" _gcx-app
+    [CHAR] " _gcx-ch [CHAR] " _gcx-ch
+    S" uote" _gcx-app [CHAR] " _gcx-ch
+    [CHAR] , _gcx-ch S" =A1" _gcx-app 10 _gcx-ch ;
+
+: _gcx-io=  ( -- flag )
+    _GRID-IO-BUF @ _GRID-IO-U @ _gcx-text _gcx-n @ COMPARE 0= ;
+
+\ The writer takes a buffer of exactly the CSV's size, for any sheet.
 : _gcx-test-writer  ( -- )
-    _gcx-writer-small 4 _GRID-IO-WRITER CBW-INIT
-    CBW-S-OK = _gcx-assert
-    _GIO-RESET S" abcd" _GIO-APPEND
-    _GRID-IO-U @ 4 = _gcx-assert
-    _GRID-IO-WRITER CBW-STATUS@ CBW-S-OK = _gcx-assert
-    _gcx-writer-small= _gcx-assert
+    _GRID-CLEAR-MODEL
+    _GRID-SERIALIZE _GRID-L-S-OK = _gcx-assert
+    _GRID-IO-U @ 1 = _gcx-assert
+    _GRID-IO-ROOM @ 1 = _gcx-assert
+    _GRID-IO-BUF @ C@ 10 = _gcx-assert
+    _GRID-IO-DROP
+    _GRID-IO-BUF @ 0= _gcx-assert
 
-    [CHAR] e _GIO-CHAR
-    _GRID-IO-U @ 4 = _gcx-assert
-    _GRID-IO-WRITER CBW-STATUS@ CBW-S-CAPACITY = _gcx-assert
-    _gcx-writer-small= _gcx-assert
-    S" ignored" _GIO-APPEND
-    _GRID-IO-U @ 4 = _gcx-assert
-    _GRID-IO-WRITER CBW-STATUS@ CBW-S-CAPACITY = _gcx-assert
-    _gcx-writer-small= _gcx-assert
+    _gcx-canonical-text _gcx-parse _GRID-L-S-OK = _gcx-assert
+    _GRID-SERIALIZE _GRID-L-S-OK = _gcx-assert
+    _GRID-IO-U @ _GRID-IO-ROOM @ = _gcx-assert
+    _gcx-canonical-csv _gcx-io= _gcx-assert
+    _GRID-IO-DROP
 
-    _GRID-CLEAR-MODEL S" abcde" 0 0 _GRID-SET-CELL
-    _GRID-SERIALIZE _GRID-L-S-CAPACITY = _gcx-assert
-    _GRID-IO-U @ 0= _gcx-assert
-    _GRID-IO-WRITER CBW-STATUS@ CBW-S-CAPACITY = _gcx-assert
-    _gcx-writer-small= _gcx-assert
-
-    _GRID-IO-BUF @ _GRID-IO-CAP _GRID-IO-WRITER CBW-INIT
-    CBW-S-OK = _gcx-assert
-    0 _GRID-IO-U ! _GRID-CLEAR-MODEL _gcx-stack ;
+    _GRID-CLEAR-MODEL
+    _gcx-text 1000 [CHAR] z FILL
+    _gcx-text 1000 0 0 _gcx-put-cell
+    S" x" 2 3 _gcx-put-cell
+    _GRID-SERIALIZE _GRID-L-S-OK = _gcx-assert
+    \ Three rows of four fields: twelve commas and line feeds, and the
+    \ two cells' 1,001 bytes.
+    _GRID-IO-U @ 1013 = _gcx-assert
+    _GRID-IO-U @ _GRID-IO-ROOM @ = _gcx-assert
+    _GRID-IO-DROP
+    _GRID-CLEAR-MODEL _gcx-stack ;
 
 : _gcx-seed  ( -- )
     _GRID-CLEAR-MODEL
-    S" sentinel" 0 0 _GRID-SET-CELL
+    S" sentinel" 0 0 _gcx-put-cell
     _GRID-RECALCULATE -1 _GRID-DIRTY ! 0 _GRID-SOURCE-BLOCKED ! ;
-
-: _gcx-invalid  ( expected-status -- )
-    _GRID-PARSE-CSV = _gcx-assert
-    _gcx-model-canonical? _gcx-assert
-    _GRID-DIRTY @ _gcx-assert
-    _GRID-SOURCE-BLOCKED @ 0= _gcx-assert ;
 
 : _gcx-put  ( a u -- )
     _gcx-u ! _gcx-a !
@@ -12803,80 +12859,92 @@ CREATE _gcx-desc APP-DESC ALLOT
     S" sentinel" 0 0 _gcx-cell= _gcx-assert
     _GRID-DIRTY @ _gcx-assert _GRID-SOURCE-BLOCKED @ _gcx-assert ;
 
+\ A malformed source leaves the canonical sheet as it was.
+: _gcx-invalid  ( expected-status -- )
+    _gcx-parse = _gcx-assert
+    _gcx-model-canonical? _gcx-assert
+    _GRID-DIRTY @ _gcx-assert
+    _GRID-SOURCE-BLOCKED @ 0= _gcx-assert ;
+
+: _gcx-canonical  ( -- )
+    _gcx-canonical-text _gcx-parse _GRID-L-S-OK = _gcx-assert
+    _GRID-RECALCULATE
+    _gcx-model-canonical? _gcx-assert
+    -1 _GRID-DIRTY ! 0 _GRID-SOURCE-BLOCKED ! ;
+
 : _gcx-test-parser  ( -- )
-    _gcx-canonical-io
-    _GRID-PARSE-CSV _GRID-L-S-OK = _gcx-assert
-    _gcx-model-canonical? _gcx-assert
-    -1 _GRID-DIRTY ! 0 _GRID-SOURCE-BLOCKED !
+    _gcx-canonical
 
-    _GIO-RESET
-    41 0 DO [CHAR] a _GIO-CHAR LOOP
-    _GRID-IO-BUF @ _GRID-IO-U @ 0 0 _GRID-SET-CELL
-    _gcx-model-canonical? _gcx-assert
-    _GRID-L-S-FIELD _gcx-invalid
+    \ A cell or a field takes as many bytes as its text.
+    _gcx-text 41 [CHAR] a FILL
+    _gcx-text 41 0 0 _gcx-put-cell
+    _gcx-text 41 0 0 _gcx-cell= _gcx-assert
+    _gcx-reset 300 0 DO [CHAR] z _gcx-ch LOOP
+    _gcx-parse _GRID-L-S-OK = _gcx-assert
+    _GRID-RECALCULATE
+    0 0 _GRID-CELL _GC-LEN + @ 300 = _gcx-assert
+    _GRID-SHEET RTAB-COUNT@ 1 = _gcx-assert
 
-    _GIO-RESET
-    16 0 DO [CHAR] , _GIO-CHAR LOOP [CHAR] x _GIO-CHAR
-    _GRID-L-S-CAPACITY _gcx-invalid
-
-    _GIO-RESET
-    65 0 DO S" x" _GIO-APPEND 10 _GIO-CHAR LOOP
-    _GRID-L-S-CAPACITY _gcx-invalid
-
-    _GIO-RESET
-    _gcx-corrupt 7 _GIO-APPEND
-    _GRID-L-S-INVALID _gcx-invalid
-
-    _GIO-RESET
-    [CHAR] " _GIO-CHAR S" x" _GIO-APPEND
-    _GRID-L-S-INVALID _gcx-invalid
-
-    _GIO-RESET
-    S" a" _GIO-APPEND [CHAR] " _GIO-CHAR S" b" _GIO-APPEND
-    _GRID-L-S-INVALID _gcx-invalid
-
-    _GIO-RESET
-    S" a" _GIO-APPEND 13 _GIO-CHAR S" b" _GIO-APPEND
-    _GRID-L-S-INVALID _gcx-invalid
-
-    _GIO-RESET
-    [CHAR] " _GIO-CHAR S" x" _GIO-APPEND [CHAR] " _GIO-CHAR
-    BL _GIO-CHAR
-    _GRID-L-S-INVALID _gcx-invalid
-
-    _GIO-RESET
-    _GRID-ROWS 0 DO
-        _GRID-COLS 0 DO
-            S" x" _GIO-APPEND
-            I _GRID-COLS 1- < IF [CHAR] , _GIO-CHAR THEN
+    \ Rows and columns go as far as the source does: 17 columns and 65
+    \ rows, then a sheet of 70 rows by 20 columns.
+    _gcx-reset 16 0 DO [CHAR] , _gcx-ch LOOP [CHAR] x _gcx-ch
+    _gcx-parse _GRID-L-S-OK = _gcx-assert
+    _GRID-RECALCULATE
+    S" x" 0 16 _gcx-cell= _gcx-assert
+    _GRID-MAX-COL @ 16 = _gcx-assert
+    _gcx-reset 65 0 DO S" x" _gcx-app 10 _gcx-ch LOOP
+    _gcx-parse _GRID-L-S-OK = _gcx-assert
+    _GRID-RECALCULATE
+    _GRID-MAX-ROW @ 64 = _gcx-assert
+    _gcx-reset
+    70 0 DO
+        20 0 DO
+            S" x" _gcx-app
+            I 19 < IF [CHAR] , _gcx-ch THEN
         LOOP
-        10 _GIO-CHAR
+        10 _gcx-ch
     LOOP
-    _GRID-PARSE-CSV _GRID-L-S-OK = _gcx-assert
-    _GRID-MAX-ROW @ _GRID-ROWS 1- = _gcx-assert
-    _GRID-MAX-COL @ _GRID-COLS 1- = _gcx-assert
+    _gcx-parse _GRID-L-S-OK = _gcx-assert
+    _GRID-RECALCULATE
+    _GRID-MAX-ROW @ 69 = _gcx-assert
+    _GRID-MAX-COL @ 19 = _gcx-assert
+    _GRID-SHEET RTAB-COUNT@ 1400 = _gcx-assert
 
-    _GIO-RESET
-    _GRID-SOURCE-CAP 0 DO [CHAR] z _GIO-CHAR LOOP
-    _GRID-PARSE-CSV _GRID-L-S-OK = _gcx-assert
-    0 0 _GRID-CELL _GC-LEN + @ _GRID-SOURCE-CAP = _gcx-assert
+    _gcx-canonical
+    _gcx-reset _gcx-corrupt 7 _gcx-app
+    _GRID-L-S-INVALID _gcx-invalid
+
+    _gcx-reset [CHAR] " _gcx-ch S" x" _gcx-app
+    _GRID-L-S-INVALID _gcx-invalid
+
+    _gcx-reset S" a" _gcx-app [CHAR] " _gcx-ch S" b" _gcx-app
+    _GRID-L-S-INVALID _gcx-invalid
+
+    _gcx-reset S" a" _gcx-app 13 _gcx-ch S" b" _gcx-app
+    _GRID-L-S-INVALID _gcx-invalid
+
+    _gcx-reset
+    [CHAR] " _gcx-ch S" x" _gcx-app [CHAR] " _gcx-ch BL _gcx-ch
+    _GRID-L-S-INVALID _gcx-invalid
     _gcx-stack ;
 
+\ A source larger than any buffer Grid once had loads whole: one field
+\ of 98,305 bytes, 96 KiB and one.
+98305 CONSTANT _gcx-large
 : _gcx-test-load-save  ( -- )
     _gcx-seed
-    _GRID-IO-CAP 1+ ALLOCATE IF -2 THROW THEN
-    DUP >R _GRID-IO-CAP 1+ [CHAR] z FILL
-    R@ _GRID-IO-CAP 1+ _gcx-put R> FREE
-    90 _GRID-IO-BUF @ C! 0 _gcx-read-calls ! _gcx-short-reads-on
-    _GRID-LOAD _GRID-L-S-TOO-LARGE = _gcx-assert
-    _gcx-binding-restore
-    _gcx-read-calls @ 0= _gcx-assert
-    _GRID-IO-BUF @ C@ 90 = _gcx-assert
-    S" sentinel" 0 0 _gcx-cell= _gcx-assert
-    _GRID-DIRTY @ _gcx-assert _GRID-SOURCE-BLOCKED @ _gcx-assert
+    _gcx-large ALLOCATE IF -2 THROW THEN
+    DUP >R _gcx-large [CHAR] z FILL
+    R@ _gcx-large _gcx-put R> FREE
+    _GRID-LOAD _GRID-L-S-OK = _gcx-assert
+    _GRID-RECALCULATE
+    0 0 _GRID-CELL _GC-LEN + @ _gcx-large = _gcx-assert
+    _GRID-SHEET RTAB-COUNT@ 1 = _gcx-assert
+    _GRID-IO-BUF @ 0= _gcx-assert
+    _GRID-SOURCE-BLOCKED @ 0= _gcx-assert
 
-    _gcx-canonical-io
-    _GRID-IO-BUF @ _GRID-IO-U @ _gcx-put
+    _gcx-canonical-text
+    _gcx-text _gcx-n @ _gcx-put
     _gcx-seed 0 _gcx-read-calls ! _gcx-short-reads-on
     _GRID-LOAD _GRID-L-S-IO = _gcx-assert
     _gcx-binding-restore
@@ -12893,18 +12961,21 @@ CREATE _gcx-desc APP-DESC ALLOT
     _GRID-DIRTY @ _gcx-assert _GRID-SOURCE-BLOCKED @ _gcx-assert
     _GRID-SERIALIZE _GRID-L-S-OK = _gcx-assert
     _GRID-WRITE _GRID-L-S-RECOVERY = _gcx-assert
+    _GRID-IO-DROP
     _gcx-corrupt 7 _gcx-file= _gcx-assert
 
     S" old" _gcx-put
     _GRID-LOAD _GRID-L-S-OK = _gcx-assert
     _GRID-SOURCE-BLOCKED @ 0= _gcx-assert
-    S" new" 0 0 _GRID-SET-CELL -1 _GRID-DIRTY !
+    S" new" 0 0 _gcx-put-cell -1 _GRID-DIRTY !
     _gcx-sync-fails-on
     _GRID-SAVE 0<> _gcx-assert
+    _GRID-IO-BUF @ 0= _gcx-assert
     _gcx-binding-restore
     S" old" _gcx-file= _gcx-assert
     _GRID-DIRTY @ _gcx-assert _GRID-SOURCE-BLOCKED @ 0= _gcx-assert
     _GRID-SAVE 0= _gcx-assert
+    _GRID-IO-BUF @ 0= _gcx-assert
     _gcx-saved 4 _gcx-file= _gcx-assert
     _GRID-DIRTY @ 0= _gcx-assert _GRID-SOURCE-BLOCKED @ 0= _gcx-assert
     _GRID-REPLACE VREPL-STAGE$ _gcx-vfs @ VFS-RESOLVE 0= _gcx-assert
@@ -12935,11 +13006,8 @@ CREATE _gcx-desc APP-DESC ALLOT
     _GRID-COMP-SETUP
     GRID-COMP-DESC CINST-NEW DUP 0= _gcx-assert DROP _gcx-inst !
     _gcx-inst @ _GRID-ACTIVATE
-    _GRID-ROWS _GRID-COLS * _GRID-CELL-SZ * ALLOCATE
-    IF -2 THROW THEN _GRID-CELLS !
-    _GRID-IO-CAP ALLOCATE IF -2 THROW THEN _GRID-IO-BUF !
-    _GRID-IO-BUF @ _GRID-IO-CAP _GRID-IO-WRITER CBW-INIT
-    CBW-S-OK = _gcx-assert
+    _GRID-SHEET RTAB-SIZE 0 FILL
+    0 _GRID-IO-BUF ! 0 _GRID-IO-ROOM ! 0 _GRID-IO-U !
     _gcx-vfs @ _GRID-LOAD-SCOPE VFA-SCOPE-INIT 0= _gcx-assert
     _gcx-vfs @ _GRID-REPLACE VREPL-INIT VREPL-S-OK = _gcx-assert
     S" /grid.csv" _GRID-REPLACE VREPL-DERIVE-PATHS!
@@ -12958,8 +13026,7 @@ CREATE _gcx-desc APP-DESC ALLOT
     APP-CLOSE-R-WINDOW _gcx-inst @ GRID-REQUEST-CLOSE-CB
     APP-CLOSE-D-ALLOW = _gcx-assert
 
-    _GRID-CELLS @ FREE 0 _GRID-CELLS !
-    _GRID-IO-BUF @ FREE 0 _GRID-IO-BUF !
+    _GRID-CLEAR-MODEL _GRID-IO-DROP
     _gcx-inst @ CINST-FREE
     _gcx-vfs @ VFS-DESTROY
     _gcx-stack
@@ -21124,7 +21191,8 @@ VARIABLE _dah-hrun
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.cell.selected" CAP-E-OBSERVE
-        DACAND-OBSERVE-FLAGS 40 _dah-eft @ _dah-entry-exact?
+        DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
+        _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.workbook.csv" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
@@ -21168,7 +21236,8 @@ VARIABLE _dah-hrun
         DACAND-REVIEW-FLAGS IRES-VFS-URI-MAX _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.cell.set-selected" CAP-E-MUTATE
-        DACAND-REVIEW-FLAGS 40 _dah-eft @ _dah-entry-exact?
+        DACAND-REVIEW-FLAGS DACAND-RESULT-ANY
+        _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
     S" grid.workbook.save" CAP-E-PERSIST
         DACAND-REVIEW-FLAGS 8 _dah-eft @ _dah-entry-exact? ;

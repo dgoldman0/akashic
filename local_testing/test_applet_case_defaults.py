@@ -175,9 +175,9 @@ def test_grid_csv_scan_refuses_an_unknown_state():
     sheet_check("state 99", lines + [
         ": T1  [CHAR] a T-CSV C!  [CHAR] b T-CSV 1+ C!",
         "      T-CSV _GRID-IO-BUF !  2 _GRID-IO-U !",
-        '      7 0 T{ _GRID-SCAN-CSV }T _GRID-L-S-INVALID = ." invalid=" . ." below=" . ;',
+        '      7 T{ _GRID-SCAN-CSV }T _GRID-L-S-INVALID = ." invalid=" . ." below=" . ;',
         "T1",
-    ], "cells=0 invalid=-1 below=7")
+    ], "cells=1 invalid=-1 below=7")
 
 
 def test_grid_formulas_choose_their_operators():

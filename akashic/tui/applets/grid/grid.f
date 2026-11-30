@@ -1,9 +1,12 @@
 \ =====================================================================
 \  grid.f - Persistent worksheet with formulas and CSV interchange
 \ =====================================================================
-\  Grid presents a virtual 64 x 16 sheet. Cell source text is persisted
-\  in /grid.csv. Formulas begin with '=' and support integer literals,
-\  A1 references, parentheses, + - * /, and SUM(A1:B4).
+\  A sheet keeps the cells that hold text, each as long as its text, in
+\  as many rows and columns as they need; memory bounds them.  Columns are
+\  named by letters as spreadsheets name them: A to Z, then AA, AB and on.
+\  Cell source text is persisted in /grid.csv. Formulas begin with '='
+\  and support integer literals, A1 references, parentheses, + - * /, and
+\  SUM(A1:B4).
 \
 \  Entry: GRID-ENTRY ( desc -- )  for Desk
 \         GRID-RUN   ( -- )       standalone
@@ -28,6 +31,7 @@ REQUIRE ../../../utils/fs/vfs-replace.f
 REQUIRE ../../../utils/fs/place-replace.f
 REQUIRE ../../../utils/string.f
 REQUIRE ../../../utils/buffer-writer.f
+REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../text/utf8.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../interop/capability.f
@@ -35,43 +39,43 @@ REQUIRE ../../../interop/endpoint.f
 REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/place-resource.f
 
-64 CONSTANT _GRID-ROWS
-16 CONSTANT _GRID-COLS
-40 CONSTANT _GRID-SOURCE-CAP
-72 CONSTANT _GRID-CELL-SZ
-98304 CONSTANT _GRID-IO-CAP
 20 CONSTANT _GRID-EVAL-DEPTH
 _GRID-EVAL-DEPTH CONSTANT _GRID-PARSE-DEPTH
 
-\ One bounded visible-sheet value, built into the inactive caller bank.
-\ The domain bound includes every cell, row/column header, and corner.
-_GRID-ROWS _GRID-COLS * _GRID-ROWS + _GRID-COLS + 1+
-    CONSTANT _GRID-TGRID-MAX-ITEMS
-\ A source control byte is displayed as the three-byte U+FFFD scalar.
-_GRID-SOURCE-CAP 3 * CONSTANT _GRID-TGRID-TEXT-CAP
-_GRID-TGRID-TEXT-CAP USCOL-TEXT-ITEM-BYTES _GRID-ROWS _GRID-COLS * *
-8 USCOL-TEXT-ITEM-BYTES _GRID-ROWS _GRID-COLS + 1+ * +
-USCOL-TEXT-FIXED-SIZE + CONSTANT _GRID-TGRID-BANK-CAP
-_GRID-TGRID-MAX-ITEMS 8 * CONSTANT _GRID-TGRID-WORK-CAP
-2048 CONSTANT _GRID-TGRID-ROW-KEY
-4096 CONSTANT _GRID-TGRID-COLUMN-KEY
-8192 CONSTANT _GRID-TGRID-CORNER-KEY
+\ Where a sheet's positions stop: the canonical text grid it is shown
+\ through counts rows and cell columns in 32 bits (semantic-
+\ collections.f).  A row shows under the header row, so the last row's
+\ place and the sheet's height below the header must fit; a column shows
+\ at its place times the widest cell, after the widest row header, a
+\ ten-digit row number and a space.  Memory bounds a sheet long before.
+0xFFFFFFFE CONSTANT _GRID-ROW-LIMIT
+12 CONSTANT _GRID-CELL-W-MAX
+11 CONSTANT _GRID-HDR-W-MAX
+0xFFFFFFFF _GRID-HDR-W-MAX - _GRID-CELL-W-MAX / CONSTANT _GRID-COL-LIMIT
+
+\ Room for a cell's name, at most seven letters and ten digits, and for a
+\ header's text, at most a cell width or a row header width.
+24 CONSTANT _GRID-NAME-ROOM
+16 CONSTANT _GRID-HEADER-ROOM
 
 \ The formula bar is one read-only TEXT field across the panel's first
 \ row: the selected cell's name in its label and the cell's source, as a
-\ display shows it, in its value.  A cell's name is its column's letter
-\ and its row's number.
+\ display shows it, in its value.  A cell's name is its column's letters
+\ and its row's number.  The value starts at column 8, or two columns
+\ after a longer name.
 1 CONSTANT _GRID-FBAR-NAME-COL
 8 CONSTANT _GRID-FBAR-VALUE-COL
-_GRID-ROWS NUM>STR NIP 1+ CONSTANT _GRID-NAME-MAX
-UFLD-HEADER-SIZE _GRID-NAME-MAX 7 + -8 AND +
-    _GRID-TGRID-TEXT-CAP 7 + -8 AND + CONSTANT _GRID-FBAR-MODEL-CAP
 
- 0 CONSTANT _GC-LEN
+\ A cell that holds text is one record of the sheet's table, which keeps
+\ its records in row order, then column order, by their keys.  The text
+\ lies on the heap, as long as it is.  A cell with no text has no record.
+ 0 CONSTANT _GC-KEY       \ the row in the high 32 bits, the column below
  8 CONSTANT _GC-VALUE
 16 CONSTANT _GC-STATUS
 24 CONSTANT _GC-MARK
-32 CONSTANT _GC-SOURCE
+32 CONSTANT _GC-TEXT
+40 CONSTANT _GC-LEN
+48 CONSTANT _GRID-REC-SZ
 
 0  CONSTANT _GRID-ST-TEXT
 1  CONSTANT _GRID-ST-NUMBER
@@ -89,11 +93,10 @@ UFLD-HEADER-SIZE _GRID-NAME-MAX 7 + -8 AND +
 0 CONSTANT _GRID-L-S-OK
 1 CONSTANT _GRID-L-S-MISSING
 2 CONSTANT _GRID-L-S-IO
-3 CONSTANT _GRID-L-S-TOO-LARGE
 4 CONSTANT _GRID-L-S-INVALID
 5 CONSTANT _GRID-L-S-CAPACITY
-6 CONSTANT _GRID-L-S-FIELD
 7 CONSTANT _GRID-L-S-RECOVERY
+8 CONSTANT _GRID-L-S-NOMEM
 
 VARIABLE _GRID-CURRENT-STATE
 0 _GRID-CURRENT-STATE !
@@ -101,9 +104,10 @@ VARIABLE _GRID-CURRENT-INSTANCE
 0 _GRID-CURRENT-INSTANCE !
 CMP-LAYOUT-BEGIN
 
-_GRID-CURRENT-STATE CMP-CELL: _GRID-CELLS
+_GRID-CURRENT-STATE RTAB-SIZE CMP-FIELD: _GRID-SHEET
 _GRID-CURRENT-STATE CMP-CELL: _GRID-IO-BUF
 _GRID-CURRENT-STATE CMP-CELL: _GRID-IO-U
+_GRID-CURRENT-STATE CMP-CELL: _GRID-IO-ROOM
 _GRID-CURRENT-STATE CMP-CELL: _GRID-MAX-ROW
 _GRID-CURRENT-STATE CMP-CELL: _GRID-MAX-COL
 _GRID-CURRENT-STATE CMP-CELL: _GRID-SEL-ROW
@@ -119,53 +123,148 @@ _GRID-CURRENT-STATE VREPL-SIZE CMP-FIELD: _GRID-REPLACE
 _GRID-CURRENT-STATE CMP-CELL: _GRID-SOURCE-BLOCKED
 _GRID-CURRENT-STATE CBW-SIZE CMP-FIELD: _GRID-IO-WRITER
 
-: _GRID-CELL  ( row col -- cell )
-    SWAP _GRID-COLS * + _GRID-CELL-SZ * _GRID-CELLS @ + ;
+\ ---------------------------------------------------------------------
+\ The sheet's table
+\ ---------------------------------------------------------------------
+
+: _GRID-KEY  ( row col -- key )  SWAP 32 LSHIFT OR ;
+: _GRID-KEY-ROW  ( key -- row )  32 RSHIFT ;
+: _GRID-KEY-COL  ( key -- col )  0xFFFFFFFF AND ;
+
+\ Record INDEX of TABLE.
+: _GRID-NTH  ( index table -- record )  _GRID-REC-SZ RTAB-NTH ;
+
+\ _GRID-FIND-IN ( key table -- index found? )
+\   Where KEY is among TABLE's records, or where it belongs.  Keys compare
+\   unsigned, since a row's 32 bits reach a key's top bit.
+VARIABLE _GF-KEY
+VARIABLE _GF-TABLE
+
+: _GRID-FIND-IN  ( key table -- index found? )
+    _GF-TABLE ! _GF-KEY !
+    0 _GF-TABLE @ RTAB-COUNT@
+    BEGIN 2DUP < WHILE
+        2DUP + 1 RSHIFT
+        DUP _GF-TABLE @ _GRID-NTH @
+        DUP _GF-KEY @ = IF DROP NIP NIP -1 EXIT THEN
+        _GF-KEY @ U< IF 1+ ROT DROP SWAP ELSE NIP THEN
+    REPEAT
+    DROP 0 ;
+
+\ The record of the cell at ROW COL, or 0 when the cell holds no text.
+: _GRID-CELL  ( row col -- record|0 )
+    _GRID-KEY _GRID-SHEET _GRID-FIND-IN
+    IF _GRID-SHEET _GRID-NTH ELSE DROP 0 THEN ;
+
+: _GRID-REC-TEXT  ( record -- addr len )
+    DUP _GC-TEXT + @ SWAP _GC-LEN + @ ;
+
+\ The text of the cell at ROW COL, empty when it holds none.
+: _GRID-SOURCE@  ( row col -- addr len )
+    _GRID-CELL ?DUP IF _GRID-REC-TEXT ELSE 0 0 THEN ;
+
+\ Free each record's text, then the records.
+: _GRID-TABLE-FREE  ( table -- )
+    DUP RTAB-COUNT@ 0 ?DO
+        I OVER _GRID-NTH _GC-TEXT + @ FREE
+    LOOP
+    _GRID-REC-SZ RTAB-FREE ;
 
 : _GRID-CLEAR-MODEL  ( -- )
-    _GRID-CELLS @ _GRID-ROWS _GRID-COLS * _GRID-CELL-SZ * 0 FILL
+    _GRID-SHEET _GRID-TABLE-FREE
     0 _GRID-MAX-ROW ! 0 _GRID-MAX-COL ! ;
 
-VARIABLE _GS-ROW
-VARIABLE _GS-COL
+\ _GRID-PUT ( addr len row col table -- status )
+\   Give the cell at ROW COL of TABLE a copy of the text, or take its
+\   record away when the text is empty.  _GRID-L-S-NOMEM, with the table
+\   as it was, when memory cannot hold the copy or the record.
 VARIABLE _GS-A
 VARIABLE _GS-U
-VARIABLE _GS-N
-VARIABLE _GS-CELL
+VARIABLE _GS-KEY
+VARIABLE _GS-TABLE
+VARIABLE _GS-I
+VARIABLE _GS-NEW
 
-: _GRID-SET-CELL  ( addr len row col -- )
-    _GS-COL ! _GS-ROW ! _GS-U ! _GS-A !
-    _GS-ROW @ 0< _GS-ROW @ _GRID-ROWS >= OR IF EXIT THEN
-    _GS-COL @ 0< _GS-COL @ _GRID-COLS >= OR IF EXIT THEN
-    _GS-U @ _GRID-SOURCE-CAP > IF EXIT THEN
-    _GS-ROW @ _GS-COL @ _GRID-CELL _GS-CELL !
-    _GS-CELL @ _GC-SOURCE + _GRID-SOURCE-CAP 0 FILL
-    _GS-U @ _GS-N !
-    _GS-N @ _GS-CELL @ _GC-LEN + !
-    _GS-A @ _GS-CELL @ _GC-SOURCE + _GS-N @ CMOVE
-    0 _GS-CELL @ _GC-VALUE + !
-    _GRID-ST-TEXT _GS-CELL @ _GC-STATUS + !
-    0 _GS-CELL @ _GC-MARK + !
-    _GS-N @ 0> IF
-        _GS-ROW @ _GRID-MAX-ROW @ MAX _GRID-MAX-ROW !
-        _GS-COL @ _GRID-MAX-COL @ MAX _GRID-MAX-COL !
-    THEN ;
+: _GRID-PUT  ( addr len row col table -- status )
+    _GS-TABLE ! _GRID-KEY _GS-KEY ! _GS-U ! _GS-A !
+    _GS-KEY @ _GS-TABLE @ _GRID-FIND-IN SWAP _GS-I !
+    _GS-U @ 0= IF
+        IF
+            _GS-I @ _GS-TABLE @ _GRID-NTH _GC-TEXT + @ FREE
+            _GS-I @ _GS-TABLE @ _GRID-REC-SZ RTAB-DELETE
+        THEN
+        _GRID-L-S-OK EXIT
+    THEN
+    _GS-U @ ALLOCATE IF 2DROP _GRID-L-S-NOMEM EXIT THEN _GS-NEW !
+    _GS-A @ _GS-NEW @ _GS-U @ CMOVE
+    DUP IF
+        _GS-I @ _GS-TABLE @ _GRID-NTH _GC-TEXT + @ FREE
+    ELSE
+        1 _GS-TABLE @ _GRID-REC-SZ RTAB-ROOM IF
+            DROP _GS-NEW @ FREE _GRID-L-S-NOMEM EXIT
+        THEN
+        _GS-I @ _GS-TABLE @ _GRID-REC-SZ RTAB-INSERT
+        _GS-KEY @ SWAP _GC-KEY + !
+    THEN DROP
+    _GS-I @ _GS-TABLE @ _GRID-NTH >R
+    _GS-NEW @ R@ _GC-TEXT + !
+    _GS-U @ R@ _GC-LEN + !
+    0 R@ _GC-VALUE + !
+    _GRID-ST-TEXT R@ _GC-STATUS + !
+    0 R> _GC-MARK + !
+    _GRID-L-S-OK ;
 
+: _GRID-SET-CELL  ( addr len row col -- status )
+    _GRID-SHEET _GRID-PUT ;
+
+\ Taking a record away needs no memory.
 : _GRID-CLEAR-CELL  ( row col -- )
-    0 0 2SWAP _GRID-SET-CELL ;
+    0 0 2SWAP _GRID-SET-CELL DROP ;
+
+\ The last row and column that hold text, 0 0 when none does.
+: _GRID-RECALC-MAX  ( -- )
+    0 _GRID-MAX-ROW ! 0 _GRID-MAX-COL !
+    _GRID-SHEET RTAB-COUNT@ 0 ?DO
+        I _GRID-SHEET _GRID-NTH @
+        DUP _GRID-KEY-ROW _GRID-MAX-ROW @ MAX _GRID-MAX-ROW !
+        _GRID-KEY-COL _GRID-MAX-COL @ MAX _GRID-MAX-COL !
+    LOOP ;
+
+\ ---------------------------------------------------------------------
+\ The I/O buffer
+\ ---------------------------------------------------------------------
+
+\ A load or a save takes a buffer of the bytes it moves, and gives it
+\ back when it ends.
+: _GRID-IO-DROP  ( -- )
+    _GRID-IO-BUF @ ?DUP IF FREE THEN
+    0 _GRID-IO-BUF ! 0 _GRID-IO-ROOM ! 0 _GRID-IO-U ! ;
+
+\ _GRID-IO-TAKE ( bytes -- ior )
+\   A buffer of BYTES, none for 0; nonzero when memory cannot hold it.
+: _GRID-IO-TAKE  ( bytes -- ior )
+    _GRID-IO-DROP
+    DUP 0= IF EXIT THEN
+    DUP ALLOCATE IF 2DROP -1 EXIT THEN
+    _GRID-IO-BUF ! _GRID-IO-ROOM ! 0 ;
 
 \ ---------------------------------------------------------------------
 \ CSV reader
 \ ---------------------------------------------------------------------
 
-CREATE _GRID-CSV-FIELD _GRID-SOURCE-CAP ALLOT
+\ The reader decodes each field in place, over source it has read: a
+\ field's text never takes more bytes than its source, so the text it
+\ writes stays behind the byte it reads.  It builds the sheet in a table
+\ of its own, which the sheet takes only once the whole source is read.
+CREATE _GRID-NEW-SHEET RTAB-SIZE ALLOT
+_GRID-NEW-SHEET RTAB-SIZE 0 FILL
 VARIABLE _GCSV-POS
+VARIABLE _GCSV-W
+VARIABLE _GCSV-FIELD
 VARIABLE _GCSV-ROW
 VARIABLE _GCSV-COL
-VARIABLE _GCSV-FIELD-U
 VARIABLE _GCSV-CH
 VARIABLE _GCSV-STATE
-VARIABLE _GCSV-COMMIT
 VARIABLE _GCSV-ROW-STARTED
 VARIABLE _GCSV-STATUS
 
@@ -174,30 +273,28 @@ VARIABLE _GCSV-STATUS
 2 CONSTANT _GCSV-ST-QUOTED
 3 CONSTANT _GCSV-ST-AFTER-QUOTE
 
+\ The next field starts where the reader is.
 : _GCSV-FIELD-RESET  ( -- )
-    0 _GCSV-FIELD-U !
-    _GRID-CSV-FIELD _GRID-SOURCE-CAP 0 FILL ;
+    _GCSV-POS @ DUP _GCSV-W ! _GCSV-FIELD ! ;
 
-\ The parser is deliberately strict.  It never clips a decoded field and
-\ never mutates the worksheet during its validation pass.
+\ The parser is deliberately strict.  It never clips a decoded field.
 : _GCSV-FAIL  ( status -- flag )
     _GCSV-STATUS ! 0 ;
 
-: _GCSV-FIELD-CHAR  ( c -- flag )
-    _GCSV-FIELD-U @ _GRID-SOURCE-CAP >= IF
-        DROP _GRID-L-S-FIELD _GCSV-FAIL EXIT
-    THEN
-    _GRID-CSV-FIELD _GCSV-FIELD-U @ + C!
-    1 _GCSV-FIELD-U +! -1 ;
+: _GCSV-FIELD-CHAR  ( c -- )
+    _GRID-IO-BUF @ _GCSV-W @ + C!  1 _GCSV-W +! ;
 
+\ A field past the last row or column a sheet can address refuses the
+\ whole source.
 : _GCSV-FIELD-FINISH  ( -- flag )
-    _GCSV-ROW @ _GRID-ROWS >=
-    _GCSV-COL @ _GRID-COLS >= OR IF
+    _GCSV-ROW @ _GRID-ROW-LIMIT U< 0=
+    _GCSV-COL @ _GRID-COL-LIMIT U< 0= OR IF
         _GRID-L-S-CAPACITY _GCSV-FAIL EXIT
     THEN
-    _GCSV-COMMIT @ IF
-        _GRID-CSV-FIELD _GCSV-FIELD-U @ _GCSV-ROW @ _GCSV-COL @
-        _GRID-SET-CELL
+    _GCSV-W @ _GCSV-FIELD @ - ?DUP IF
+        _GRID-IO-BUF @ _GCSV-FIELD @ + SWAP
+        _GCSV-ROW @ _GCSV-COL @ _GRID-NEW-SHEET _GRID-PUT
+        ?DUP IF _GCSV-FAIL EXIT THEN
     THEN
     1 _GCSV-COL +! _GCSV-FIELD-RESET -1 ;
 
@@ -222,8 +319,7 @@ VARIABLE _GCSV-STATUS
     _GRID-IO-BUF @ _GCSV-POS @ + 1+ C@ 10 <> IF
         _GRID-L-S-INVALID _GCSV-FAIL DROP EXIT
     THEN
-    13 _GCSV-FIELD-CHAR 0= IF EXIT THEN
-    10 _GCSV-FIELD-CHAR 0= IF EXIT THEN
+    13 _GCSV-FIELD-CHAR 10 _GCSV-FIELD-CHAR
     2 _GCSV-POS +! ;
 
 : _GCSV-STEP-START  ( -- )
@@ -238,10 +334,9 @@ VARIABLE _GCSV-STATUS
         ENDOF
         10 OF _GCSV-ROW-FINISH IF 1 _GCSV-POS +! THEN ENDOF
         13 OF _GCSV-RECORD-CR ENDOF
-        _GCSV-CH @ _GCSV-FIELD-CHAR IF
-            -1 _GCSV-ROW-STARTED !
-            _GCSV-ST-UNQUOTED _GCSV-STATE ! 1 _GCSV-POS +!
-        THEN
+        _GCSV-CH @ _GCSV-FIELD-CHAR
+        -1 _GCSV-ROW-STARTED !
+        _GCSV-ST-UNQUOTED _GCSV-STATE ! 1 _GCSV-POS +!
     ENDCASE ;
 
 : _GCSV-STEP-UNQUOTED  ( -- )
@@ -254,21 +349,21 @@ VARIABLE _GCSV-STATUS
         ENDOF
         10 OF _GCSV-ROW-FINISH IF 1 _GCSV-POS +! THEN ENDOF
         13 OF _GCSV-RECORD-CR ENDOF
-        _GCSV-CH @ _GCSV-FIELD-CHAR IF 1 _GCSV-POS +! THEN
+        _GCSV-CH @ _GCSV-FIELD-CHAR 1 _GCSV-POS +!
     ENDCASE ;
 
 : _GCSV-STEP-QUOTED  ( -- )
     _GCSV-CH @ [CHAR] " = IF
         _GCSV-POS @ 1+ _GRID-IO-U @ < IF
             _GRID-IO-BUF @ _GCSV-POS @ + 1+ C@ [CHAR] " = IF
-                [CHAR] " _GCSV-FIELD-CHAR IF 2 _GCSV-POS +! THEN
+                [CHAR] " _GCSV-FIELD-CHAR 2 _GCSV-POS +!
                 EXIT
             THEN
         THEN
         _GCSV-ST-AFTER-QUOTE _GCSV-STATE ! 1 _GCSV-POS +! EXIT
     THEN
     _GCSV-CH @ 13 = IF _GCSV-QUOTED-CR EXIT THEN
-    _GCSV-CH @ _GCSV-FIELD-CHAR IF 1 _GCSV-POS +! THEN ;
+    _GCSV-CH @ _GCSV-FIELD-CHAR 1 _GCSV-POS +! ;
 
 : _GCSV-STEP-AFTER-QUOTE  ( -- )
     _GCSV-CH @ CASE
@@ -282,8 +377,9 @@ VARIABLE _GCSV-STATUS
         _GRID-L-S-INVALID _GCSV-FAIL DROP
     ENDCASE ;
 
-: _GRID-SCAN-CSV  ( commit? -- status )
-    _GCSV-COMMIT !
+\ _GRID-SCAN-CSV ( -- status )
+\   Read the I/O buffer's CSV into the new table.
+: _GRID-SCAN-CSV  ( -- status )
     0 _GCSV-POS ! 0 _GCSV-ROW ! 0 _GCSV-COL !
     0 _GCSV-ROW-STARTED ! 0 _GCSV-STATUS !
     _GCSV-ST-START _GCSV-STATE ! _GCSV-FIELD-RESET
@@ -309,13 +405,24 @@ VARIABLE _GCSV-STATUS
     THEN
     _GRID-L-S-OK ;
 
+\ _GRID-PARSE-CSV ( -- status )
+\   The sheet takes the CSV's cells, with its last row and column, and
+\   gives up its own.  A malformed source, or one memory cannot hold,
+\   leaves the sheet as it was.
 : _GRID-PARSE-CSV  ( -- status )
-    0 _GRID-SCAN-CSV DUP IF EXIT THEN DROP
+    _GRID-NEW-SHEET RTAB-SIZE 0 FILL
+    _GRID-SCAN-CSV DUP IF
+        _GRID-NEW-SHEET _GRID-TABLE-FREE EXIT
+    THEN DROP
     _GRID-CLEAR-MODEL
-    -1 _GRID-SCAN-CSV ;
+    _GRID-NEW-SHEET _GRID-SHEET RTAB-SIZE MOVE
+    _GRID-NEW-SHEET RTAB-SIZE 0 FILL
+    _GRID-RECALC-MAX
+    _GRID-L-S-OK ;
 
 VARIABLE _GRID-LOAD-STATUS
 
+\ The whole source, into a buffer of its size.
 : _GRID-READ-FILE-BODY  ( -- )
     _GRID-REPLACE VREPL-TARGET$ VFS-FF-READ _GRID-LOAD-SCOPE VFA-SCOPE-OPEN?
     DUP IF
@@ -327,16 +434,11 @@ VARIABLE _GRID-LOAD-STATUS
         _GRID-LOAD-STATUS ! DROP EXIT
     THEN
     DROP
-    _GRID-IO-BUF @ _GRID-IO-CAP ROT VFA-READ-FILE?
-    DUP IF
-        VFS-IOR-REASON VFS-R-OVERFLOW = IF
-            _GRID-L-S-TOO-LARGE
-        ELSE
-            _GRID-L-S-IO
-        THEN
-        _GRID-LOAD-STATUS ! DROP EXIT
-    THEN
-    DROP _GRID-IO-U !
+    DUP VFA-FILE-SIZE? IF 2DROP _GRID-L-S-IO _GRID-LOAD-STATUS ! EXIT THEN
+    _GRID-IO-TAKE IF DROP _GRID-L-S-NOMEM _GRID-LOAD-STATUS ! EXIT THEN
+    _GRID-IO-BUF @ _GRID-IO-ROOM @ ROT VFA-READ-FILE?
+    IF DROP _GRID-L-S-IO _GRID-LOAD-STATUS ! EXIT THEN
+    _GRID-IO-U !
     _GRID-L-S-OK _GRID-LOAD-STATUS ! ;
 
 : _GRID-READ-FILE  ( -- status )
@@ -352,14 +454,17 @@ VARIABLE _GRID-LOAD-STATUS
         _GRID-L-S-OK ELSE _GRID-L-S-RECOVERY
     THEN ;
 
+\ A source that could not be read blocks saving over it until a load
+\ succeeds; one memory could not hold is kept from the same loss.
 : _GRID-LOAD  ( -- status )
     _GRID-RECOVER DUP IF -1 _GRID-SOURCE-BLOCKED ! EXIT THEN DROP
     _GRID-READ-FILE DUP _GRID-L-S-MISSING = IF
-        DROP _GRID-CLEAR-MODEL 0 _GRID-SOURCE-BLOCKED !
+        DROP _GRID-IO-DROP _GRID-CLEAR-MODEL 0 _GRID-SOURCE-BLOCKED !
         _GRID-L-S-OK EXIT
     THEN
-    DUP IF -1 _GRID-SOURCE-BLOCKED ! EXIT THEN DROP
-    _GRID-PARSE-CSV DUP IF -1 ELSE 0 THEN _GRID-SOURCE-BLOCKED ! ;
+    DUP IF _GRID-IO-DROP -1 _GRID-SOURCE-BLOCKED ! EXIT THEN DROP
+    _GRID-PARSE-CSV _GRID-IO-DROP
+    DUP IF -1 ELSE 0 THEN _GRID-SOURCE-BLOCKED ! ;
 
 \ ---------------------------------------------------------------------
 \ Formula parser
@@ -425,22 +530,33 @@ VARIABLE _GP-COORD-COL
 VARIABLE _GP-COORD-ROW
 VARIABLE _GP-COORD-DIGITS
 
+: _GP-LETTER?  ( c -- flag )
+    _GP-UPPER DUP [CHAR] A >= SWAP [CHAR] Z <= AND ;
+
+\ _GP-PARSE-COORD ( -- row col flag )
+\   A cell's name: its column's letters, counted as spreadsheets count
+\   them (A is the first column, Z the 26th, AA the 27th), then its row's
+\   number.  A name past the last row or column a sheet addresses names
+\   no cell.
 : _GP-PARSE-COORD  ( -- row col flag )
     _GP-SKIP-WS
-    _GP-PEEK _GP-UPPER DUP [CHAR] A < OVER [CHAR] P > OR IF
-        DROP 0 0 0 EXIT
-    THEN
-    [CHAR] A - _GP-COORD-COL ! _GP-ADV
+    _GP-PEEK _GP-LETTER? 0= IF 0 0 0 EXIT THEN
+    0 _GP-COORD-COL !
+    BEGIN _GP-PEEK _GP-LETTER? WHILE
+        _GP-PEEK _GP-UPPER [CHAR] A - 1+
+            _GP-COORD-COL @ 26 * + _GP-COORD-COL !
+        _GP-ADV
+        _GP-COORD-COL @ _GRID-COL-LIMIT > IF 0 0 0 EXIT THEN
+    REPEAT
     0 _GP-COORD-ROW ! 0 _GP-COORD-DIGITS !
     BEGIN _GP-PEEK DUP _GP-DIGIT? WHILE
         [CHAR] 0 - _GP-COORD-ROW @ 10 * + _GP-COORD-ROW !
         1 _GP-COORD-DIGITS +! _GP-ADV
+        _GP-COORD-ROW @ _GRID-ROW-LIMIT > IF 0 0 0 EXIT THEN
     REPEAT DROP
     _GP-COORD-DIGITS @ 0= IF 0 0 0 EXIT THEN
-    _GP-COORD-ROW @ 1- DUP 0< OVER _GRID-ROWS >= OR IF
-        DROP 0 0 0 EXIT
-    THEN
-    _GP-COORD-COL @ -1 ;
+    _GP-COORD-ROW @ 0= IF 0 0 0 EXIT THEN
+    _GP-COORD-ROW @ 1- _GP-COORD-COL @ 1- -1 ;
 
 : _GP-SUM-START?  ( -- flag )
     _GP-LEN @ _GP-POS @ - 4 < IF 0 EXIT THEN
@@ -453,14 +569,32 @@ VARIABLE _GRID-EVAL-XT
 : _GRID-REF-EVAL  ( row col -- value ok )
     _GRID-EVAL-XT @ EXECUTE ;
 
+\ _GRID-SUM-RANGE ( rlo rhi clo chi -- sum )
+\   The sum of the range's cells that hold text, as the evaluator reads
+\   them; a cell with none counts 0.  The walk goes through the sheet's
+\   records from the range's first cell, and keeps its place on the
+\   stacks, since a cell it reads may hold a SUM of its own.
+: _GRID-SUM-ONE  ( key -- value ok )
+    DUP _GRID-KEY-ROW SWAP _GRID-KEY-COL _GRID-REF-EVAL ;
+
+: _GRID-SUM-RANGE  ( rlo rhi clo chi -- sum )
+    2>R
+    OVER 2R@ DROP _GRID-KEY _GRID-SHEET _GRID-FIND-IN DROP
+    ROT DROP 0 SWAP
+    BEGIN
+        DUP _GRID-SHEET RTAB-COUNT@ < 0= IF DROP NIP 2R> 2DROP EXIT THEN
+        DUP _GRID-SHEET _GRID-NTH @
+        DUP _GRID-KEY-ROW 4 PICK U> IF 2DROP NIP 2R> 2DROP EXIT THEN
+        DUP _GRID-KEY-COL 2R@ 1+ WITHIN IF
+            _GRID-SUM-ONE IF ROT + SWAP ELSE DROP 0 _GP-OK ! THEN
+        ELSE DROP THEN
+        1+
+    AGAIN ;
+
 VARIABLE _GPS-R1
 VARIABLE _GPS-C1
 VARIABLE _GPS-R2
 VARIABLE _GPS-C2
-VARIABLE _GPS-RLO
-VARIABLE _GPS-RHI
-VARIABLE _GPS-CLO
-VARIABLE _GPS-CHI
 
 : _GP-PARSE-SUM  ( -- value )
     4 _GP-POS +!
@@ -470,17 +604,9 @@ VARIABLE _GPS-CHI
     _GP-PARSE-COORD 0= IF 2DROP 0 _GP-OK ! 0 EXIT THEN
     _GPS-C2 ! _GPS-R2 !
     [CHAR] ) _GP-EXPECT DROP
-    _GPS-R1 @ _GPS-R2 @ MIN _GPS-RLO !
-    _GPS-R1 @ _GPS-R2 @ MAX _GPS-RHI !
-    _GPS-C1 @ _GPS-C2 @ MIN _GPS-CLO !
-    _GPS-C1 @ _GPS-C2 @ MAX _GPS-CHI !
-    0
-    _GPS-RHI @ 1+ _GPS-RLO @ ?DO
-        _GPS-CHI @ 1+ _GPS-CLO @ ?DO
-            J I _GRID-REF-EVAL
-            0= IF DROP 0 _GP-OK ! ELSE + THEN
-        LOOP
-    LOOP ;
+    _GPS-R1 @ _GPS-R2 @ MIN  _GPS-R1 @ _GPS-R2 @ MAX
+    _GPS-C1 @ _GPS-C2 @ MIN  _GPS-C1 @ _GPS-C2 @ MAX
+    _GRID-SUM-RANGE ;
 
 VARIABLE _GP-EXPR-XT
 : _GP-EXPR  ( -- value ) _GP-EXPR-XT @ EXECUTE ;
@@ -589,9 +715,7 @@ VARIABLE _GP-RESULT-OK
 \ ---------------------------------------------------------------------
 
 : _GRID-EVAL-CELL  ( row col -- value ok )
-    OVER 0< OVER 0< OR IF 2DROP 0 0 EXIT THEN
-    OVER _GRID-ROWS >= OVER _GRID-COLS >= OR IF 2DROP 0 0 EXIT THEN
-    _GRID-CELL
+    _GRID-CELL DUP 0= IF DROP 0 -1 EXIT THEN    \ a cell with no text is 0
     DUP _GC-MARK + @ 2 = IF
         DUP _GC-STATUS + @ DUP _GRID-ST-ERROR? IF
             _GE-NOTE-ERROR DROP 0 0 EXIT
@@ -610,28 +734,30 @@ VARIABLE _GP-RESULT-OK
     THEN
     DROP
     1 _GE-CELL@ _GC-MARK + !
-    _GE-CELL@ _GC-LEN + @ 0= IF 0 _GRID-ST-TEXT -1 _GE-FINISH EXIT THEN
-    _GE-CELL@ _GC-SOURCE + C@ [CHAR] = = IF
-        _GE-CELL@ _GC-SOURCE + 1+
+    _GE-CELL@ _GC-TEXT + @ C@ [CHAR] = = IF
+        _GE-CELL@ _GC-TEXT + @ 1+
         _GE-CELL@ _GC-LEN + @ 1- _GRID-EVAL-FORMULA
         0= IF DROP 0 _GE-ERROR@ 0 _GE-FINISH
         ELSE _GRID-ST-FORMULA -1 _GE-FINISH THEN
         EXIT
     THEN
-    _GE-CELL@ _GC-SOURCE + _GE-CELL@ _GC-LEN + @ STR>NUM
+    _GE-CELL@ _GRID-REC-TEXT STR>NUM
     IF _GRID-ST-NUMBER -1 _GE-FINISH
     ELSE DROP 0 _GRID-ST-TEXT -1 _GE-FINISH THEN ;
 
 ' _GRID-EVAL-CELL _GRID-EVAL-XT !
 
+\ Evaluating cells changes no record's place, so the walks by index hold.
 : _GRID-RECALCULATE  ( -- )
     0 _GE-DEPTH ! 0 _GP-DEPTH !
-    _GRID-ROWS _GRID-COLS * 0 ?DO
-        0 _GRID-CELLS @ I _GRID-CELL-SZ * + _GC-MARK + !
+    _GRID-SHEET RTAB-COUNT@ 0 ?DO
+        0 I _GRID-SHEET _GRID-NTH _GC-MARK + !
     LOOP
-    _GRID-MAX-ROW @ 1+ 0 ?DO
-        _GRID-MAX-COL @ 1+ 0 ?DO J I _GRID-EVAL-CELL 2DROP LOOP
-    LOOP ;
+    _GRID-SHEET RTAB-COUNT@ 0 ?DO
+        I _GRID-SHEET _GRID-NTH @
+        DUP _GRID-KEY-ROW SWAP _GRID-KEY-COL _GRID-EVAL-CELL 2DROP
+    LOOP
+    _GRID-RECALC-MAX ;
 
 \ ---------------------------------------------------------------------
 \ CSV writer
@@ -639,10 +765,6 @@ VARIABLE _GP-RESULT-OK
 
 : _GIO-SYNC-LENGTH  ( -- )
     _GRID-IO-WRITER CBW-LENGTH@ _GRID-IO-U ! ;
-
-: _GIO-RESET  ( -- )
-    _GRID-IO-WRITER CBW-RESET DROP
-    _GIO-SYNC-LENGTH ;
 
 : _GIO-APPEND  ( addr len -- )
     _GRID-IO-WRITER CBW-APPEND DROP
@@ -672,33 +794,49 @@ VARIABLE _GQ-U
     LOOP
     [CHAR] " _GIO-CHAR ;
 
-: _GRID-RECALC-MAX  ( -- )
-    0 _GRID-MAX-ROW ! 0 _GRID-MAX-COL !
-    _GRID-ROWS 0 ?DO
-        _GRID-COLS 0 ?DO
-            J I _GRID-CELL _GC-LEN + @ 0> IF
-                J _GRID-MAX-ROW @ MAX _GRID-MAX-ROW !
-                I _GRID-MAX-COL @ MAX _GRID-MAX-COL !
-            THEN
-        LOOP
+\ The bytes a text takes as a CSV field: quoted, with each quote
+\ doubled, when it holds a comma, a quote or a line break.
+: _GRID-CSV-FIELD-BYTES  ( addr len -- bytes )
+    2DUP _GRID-CSV-QUOTE? 0= IF NIP EXIT THEN
+    DUP 2 + -ROT
+    0 ?DO
+        DUP I + C@ [CHAR] " = IF SWAP 1+ SWAP THEN
+    LOOP DROP ;
+
+\ The bytes the sheet takes as CSV: each row up to the last that holds
+\ text, each with every column up to the last, so a comma between two
+\ fields and a line break after the last, and the cells' fields.
+: _GRID-CSV-BYTES  ( -- bytes )
+    _GRID-MAX-ROW @ 1+ _GRID-MAX-COL @ 1+ *
+    _GRID-SHEET RTAB-COUNT@ 0 ?DO
+        I _GRID-SHEET _GRID-NTH _GRID-REC-TEXT _GRID-CSV-FIELD-BYTES +
     LOOP ;
 
+\ _GRID-SERIALIZE ( -- status )
+\   The sheet as CSV, in an I/O buffer of its size; the records come in
+\   the order the fields go out.  _GRID-L-S-NOMEM when memory cannot
+\   hold the buffer.
 : _GRID-SERIALIZE  ( -- status )
-    _GIO-RESET _GRID-RECALC-MAX
+    _GRID-RECALC-MAX
+    _GRID-CSV-BYTES _GRID-IO-TAKE IF _GRID-L-S-NOMEM EXIT THEN
+    _GRID-IO-BUF @ _GRID-IO-ROOM @ _GRID-IO-WRITER CBW-INIT IF
+        _GRID-IO-DROP _GRID-L-S-INVALID EXIT
+    THEN
+    0
     _GRID-MAX-ROW @ 1+ 0 ?DO
         _GRID-MAX-COL @ 1+ 0 ?DO
-            J I _GRID-CELL DUP _GC-SOURCE + SWAP _GC-LEN + @
-            _GRID-CSV-FIELD!
+            DUP _GRID-SHEET RTAB-COUNT@ < IF
+                DUP _GRID-SHEET _GRID-NTH DUP @ J I _GRID-KEY = IF
+                    _GRID-REC-TEXT _GRID-CSV-FIELD! 1+
+                ELSE DROP THEN
+            THEN
             I _GRID-MAX-COL @ < IF [CHAR] , _GIO-CHAR THEN
         LOOP
         10 _GIO-CHAR
-    LOOP
-    _GRID-IO-WRITER CBW-STATUS@ DUP CBW-S-OK = IF
-        DROP _GRID-L-S-OK EXIT
-    THEN
-    CBW-S-CAPACITY = IF
-        _GRID-L-S-CAPACITY ELSE _GRID-L-S-INVALID
-    THEN ;
+    LOOP DROP
+    _GIO-SYNC-LENGTH
+    _GRID-IO-WRITER CBW-STATUS@ CBW-S-OK = IF _GRID-L-S-OK EXIT THEN
+    _GRID-IO-DROP _GRID-L-S-INVALID ;
 
 VARIABLE _GRID-SAVE-IOR
 
@@ -736,9 +874,16 @@ _GRID-CURRENT-STATE CMP-CELL: _GRID-TGRID-ACTIVE-U
 _GRID-CURRENT-STATE CMP-CELL: _GRID-TGRID-BOUND-W
 _GRID-CURRENT-STATE CMP-CELL: _GRID-TGRID-BOUND-H
 _GRID-CURRENT-STATE CMP-CELL: _GRID-TGRID-BOUND-CELL-W
-_GRID-CURRENT-STATE _GRID-TGRID-BANK-CAP CMP-FIELD: _GRID-TGRID-BANK-A
-_GRID-CURRENT-STATE _GRID-TGRID-BANK-CAP CMP-FIELD: _GRID-TGRID-BANK-B
-_GRID-CURRENT-STATE _GRID-TGRID-WORK-CAP CMP-FIELD: _GRID-TGRID-WORK
+\ The worksheet's models are built in two banks on the heap, each grown to
+\ the model it must hold: the widget shows one while the next is built in
+\ the other.  Binding checks a model with work that grows the same way.
+\ Each is a block: its address, then the bytes it holds.
+_GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-TGRID-BANK-A
+_GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-TGRID-BANK-B
+_GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-TGRID-WORK
+\ Set while the last model would not fit in memory, so that one notice
+\ says so.
+_GRID-CURRENT-STATE CMP-CELL: _GRID-TGRID-SHORT
 _GRID-CURRENT-STATE USCOL-BUILDER-SIZE CMP-FIELD: _GRID-TGRID-BUILDER
 _GRID-CURRENT-STATE USCOL-SUMMARY-SIZE CMP-FIELD: _GRID-TGRID-SUMMARY
 
@@ -748,8 +893,9 @@ _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-DIRTY
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-ACTIVE-A
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-REVISION
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-BOUND-W
-_GRID-CURRENT-STATE _GRID-FBAR-MODEL-CAP CMP-FIELD: _GRID-FBAR-BANK-A
-_GRID-CURRENT-STATE _GRID-FBAR-MODEL-CAP CMP-FIELD: _GRID-FBAR-BANK-B
+_GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-FBAR-BANK-A
+_GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-FBAR-BANK-B
+_GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-SHORT
 _GRID-CURRENT-STATE UFLD-BUILDER-SIZE CMP-FIELD: _GRID-FBAR-BUILDER
 
 _GRID-CURRENT-STATE CMP-CELL: _GRID-PROMPT
@@ -757,18 +903,30 @@ _GRID-CURRENT-STATE CMP-CELL: _GRID-PROMPT-RGN
 _GRID-CURRENT-STATE CMP-CELL: _GRID-PROMPT-MODE
 _GRID-CURRENT-STATE 4 CMP-FIELD: _GRID-CHAR-BUF
 
-_GRID-CURRENT-STATE 8 CMP-FIELD: _GRID-NAME-BUF
-VARIABLE _GN-ROW
-VARIABLE _GN-COL
-VARIABLE _GN-A
+_GRID-CURRENT-STATE _GRID-NAME-ROOM CMP-FIELD: _GRID-NAME-BUF
+VARIABLE _GN-L
 VARIABLE _GN-U
 
+\ _GRID-COL-LETTERS ( col -- addr len )
+\   A column's letters, counted as spreadsheets count them.  They go in
+\   from the end of the name's room, the last first, then move to its
+\   start.
+: _GRID-COL-LETTERS  ( col -- addr len )
+    _GRID-NAME-ROOM _GN-U !
+    1+ BEGIN DUP WHILE
+        1- 26 /MOD SWAP [CHAR] A +
+        -1 _GN-U +! _GRID-NAME-BUF _GN-U @ + C!
+    REPEAT DROP
+    _GRID-NAME-ROOM _GN-U @ - _GN-L !
+    _GRID-NAME-BUF _GN-U @ + _GRID-NAME-BUF _GN-L @ MOVE
+    _GRID-NAME-BUF _GN-L @ ;
+
+\ A cell's name: its column's letters, then its row's number.
 : _GRID-CELL-NAME  ( row col -- addr len )
-    _GN-COL ! _GN-ROW !
-    _GN-COL @ [CHAR] A + _GRID-NAME-BUF C!
-    _GN-ROW @ 1+ NUM>STR _GN-U ! _GN-A !
-    _GN-A @ _GRID-NAME-BUF 1+ _GN-U @ CMOVE
-    _GRID-NAME-BUF _GN-U @ 1+ ;
+    _GRID-COL-LETTERS 2DROP
+    1+ NUM>STR DUP >R
+    _GRID-NAME-BUF _GN-L @ + SWAP MOVE
+    _GRID-NAME-BUF _GN-L @ R> + ;
 
 _GRID-CURRENT-STATE 72 CMP-FIELD: _GRID-STATE-BUF
 _GRID-CURRENT-STATE CMP-CELL: _GRID-STATE-U
@@ -790,7 +948,8 @@ VARIABLE _GSA-N
         UTUI-SET-ATTR
     THEN
     _GSTATE-RESET S" Grid  |  " _GSTATE-APPEND
-    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL _GC-STATUS + @
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL
+    ?DUP IF _GC-STATUS + @ ELSE _GRID-ST-TEXT THEN
     CASE
         _GRID-ST-DEPTH OF S" Depth" _GSTATE-APPEND ENDOF
         _GRID-ST-CYCLE OF S" Cycle" _GSTATE-APPEND ENDOF
@@ -815,12 +974,18 @@ VARIABLE _GSA-N
     _GRID-PANEL WDG-DIRTY
     _GRID-UPDATE-STATUS ;
 
+\ _GRID-SAVE ( -- ior )
+\   Write the sheet over its source: 0, or a replace status, which is
+\   VREPL-S-NOMEM when memory cannot hold the sheet's CSV.  The save gives
+\   its buffer back whatever the outcome.
 : _GRID-SAVE  ( -- ior )
-    _GRID-SERIALIZE DUP IF
-        _GRID-SAVE-IOR !
+    _GRID-SERIALIZE ?DUP IF
+        _GRID-L-S-NOMEM = IF VREPL-S-NOMEM ELSE VREPL-S-INVALID THEN
     ELSE
-        DROP _GRID-WRITE _GRID-SAVE-IOR !
+        _GRID-WRITE
     THEN
+    _GRID-SAVE-IOR !
+    _GRID-IO-DROP
     _GRID-SAVE-IOR @ 0= IF 0 _GRID-DIRTY ! THEN
     _GRID-INVALIDATE
     _GRID-SAVE-IOR @ ;
@@ -849,8 +1014,7 @@ VARIABLE _GRID-SHOW-IU
 
 : _GRID-BEGIN-EDIT  ( -- )
     _GRID-PRM-EDIT S" Edit cell:"
-    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL
-    DUP _GC-SOURCE + SWAP _GC-LEN + @ _GRID-SHOW-PROMPT ;
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SOURCE@ _GRID-SHOW-PROMPT ;
 
 : _GRID-BEGIN-REPLACE  ( addr len -- )
     >R >R _GRID-PRM-EDIT S" Edit cell:" R> R> _GRID-SHOW-PROMPT ;
@@ -860,22 +1024,16 @@ VARIABLE _GRID-SHOW-IU
     _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL-NAME
     _GRID-SHOW-PROMPT ;
 
-VARIABLE _GNC-A
-VARIABLE _GNC-U
-VARIABLE _GNC-COL
-
+\ A name typed to go to a cell is read as a formula reads one, and names
+\ a cell only when nothing follows it.
 : _GRID-NAME>COORD  ( addr len -- row col flag )
-    STR-TRIM _GNC-U ! _GNC-A !
-    _GNC-U @ 2 < IF 0 0 0 EXIT THEN
-    _GNC-A @ C@ _GP-UPPER DUP [CHAR] A < OVER [CHAR] P > OR IF
-        DROP 0 0 0 EXIT
-    THEN
-    [CHAR] A - _GNC-COL !
-    _GNC-A @ 1+ _GNC-U @ 1- STR>NUM 0= IF DROP 0 0 0 EXIT THEN
-    1- DUP 0< OVER _GRID-ROWS >= OR IF DROP 0 0 0 EXIT THEN
-    _GNC-COL @ -1 ;
+    STR-TRIM _GP-LEN ! _GP-SRC ! 0 _GP-POS !
+    _GP-PARSE-COORD 0= IF 2DROP 0 0 0 EXIT THEN
+    _GP-POS @ _GP-LEN @ <> IF 2DROP 0 0 0 EXIT THEN
+    -1 ;
 
 _GRID-CURRENT-STATE CMP-CELL: _GRID-CELL-W
+_GRID-CURRENT-STATE CMP-CELL: _GRID-HDR-W
 _GRID-CURRENT-STATE CMP-CELL: _GRID-VIS-COLS
 _GRID-CURRENT-STATE CMP-CELL: _GRID-VIS-ROWS
 _GRID-CURRENT-STATE CMP-CELL: _GRID-PW
@@ -887,30 +1045,40 @@ CMP-LAYOUT-SIZE CONSTANT _GRID-STATE-SIZE
     DUP _GRID-CURRENT-INSTANCE !
     CINST-STATE _GRID-CURRENT-STATE ! ;
 
+\ The row header holds the largest row number shown and a space, in four
+\ cells at least; the columns shown fill the rest of the panel.
+: _GRID-COL-METRICS  ( -- )
+    _GRID-SCROLL-ROW @ _GRID-VIS-ROWS @ + NUM>STR NIP 1+ 4 MAX
+        _GRID-HDR-W !
+    _GRID-PW @ _GRID-HDR-W @ - _GRID-CELL-W @ / 1 MAX _GRID-COL-LIMIT MIN
+        _GRID-VIS-COLS ! ;
+
 : _GRID-METRICS  ( -- )
     _GRID-PANEL WDG-REGION DUP RGN-W _GRID-PW ! RGN-H _GRID-PH !
     _GRID-PW @ 60 < IF 10 ELSE 12 THEN _GRID-CELL-W !
-    _GRID-PW @ 4 - _GRID-CELL-W @ / 1 MAX _GRID-COLS MIN
-    _GRID-VIS-COLS !
-    _GRID-PH @ 2 - 1 MAX _GRID-ROWS MIN _GRID-VIS-ROWS ! ;
+    _GRID-PH @ 2 - 1 MAX _GRID-ROW-LIMIT MIN _GRID-VIS-ROWS !
+    _GRID-COL-METRICS ;
 
+\ The view follows the selection.  Its rows settle first: the row
+\ header's width, and so the columns that fit, follow the rows shown.
 : _GRID-ENSURE-VISIBLE  ( -- )
     \ An enlarged viewport must not retain an old origin beyond the sheet.
-    _GRID-SCROLL-COL @ _GRID-COLS _GRID-VIS-COLS @ - MIN
-        _GRID-SCROLL-COL !
-    _GRID-SCROLL-ROW @ _GRID-ROWS _GRID-VIS-ROWS @ - MIN
+    _GRID-SCROLL-ROW @ _GRID-ROW-LIMIT _GRID-VIS-ROWS @ - MIN
         _GRID-SCROLL-ROW !
-    _GRID-SEL-COL @ _GRID-SCROLL-COL @ < IF
-        _GRID-SEL-COL @ _GRID-SCROLL-COL !
-    THEN
-    _GRID-SEL-COL @ _GRID-SCROLL-COL @ _GRID-VIS-COLS @ + >= IF
-        _GRID-SEL-COL @ _GRID-VIS-COLS @ - 1+ 0 MAX _GRID-SCROLL-COL !
-    THEN
     _GRID-SEL-ROW @ _GRID-SCROLL-ROW @ < IF
         _GRID-SEL-ROW @ _GRID-SCROLL-ROW !
     THEN
     _GRID-SEL-ROW @ _GRID-SCROLL-ROW @ _GRID-VIS-ROWS @ + >= IF
         _GRID-SEL-ROW @ _GRID-VIS-ROWS @ - 1+ 0 MAX _GRID-SCROLL-ROW !
+    THEN
+    _GRID-COL-METRICS
+    _GRID-SCROLL-COL @ _GRID-COL-LIMIT _GRID-VIS-COLS @ - MIN
+        _GRID-SCROLL-COL !
+    _GRID-SEL-COL @ _GRID-SCROLL-COL @ < IF
+        _GRID-SEL-COL @ _GRID-SCROLL-COL !
+    THEN
+    _GRID-SEL-COL @ _GRID-SCROLL-COL @ _GRID-VIS-COLS @ + >= IF
+        _GRID-SEL-COL @ _GRID-VIS-COLS @ - 1+ 0 MAX _GRID-SCROLL-COL !
     THEN ;
 
 VARIABLE _GM-DR
@@ -918,18 +1086,49 @@ VARIABLE _GM-DC
 
 : _GRID-MOVE  ( delta-row delta-col -- )
     _GM-DC ! _GM-DR !
-    _GRID-SEL-ROW @ _GM-DR @ + 0 MAX _GRID-ROWS 1- MIN _GRID-SEL-ROW !
-    _GRID-SEL-COL @ _GM-DC @ + 0 MAX _GRID-COLS 1- MIN _GRID-SEL-COL !
+    _GRID-SEL-ROW @ _GM-DR @ + 0 MAX _GRID-ROW-LIMIT 1- MIN _GRID-SEL-ROW !
+    _GRID-SEL-COL @ _GM-DC @ + 0 MAX _GRID-COL-LIMIT 1- MIN _GRID-SEL-COL !
     _GRID-METRICS _GRID-ENSURE-VISIBLE _GRID-INVALIDATE ;
+
+\ ---------------------------------------------------------------------
+\ Heap blocks
+\ ---------------------------------------------------------------------
+
+\ A block is two cells: the address of storage on the heap, and the
+\ bytes it holds.
+\ _GRID-BLOCK-ROOM ( need block -- ok? )
+\   Make the block hold NEED bytes: when it holds fewer, give its storage
+\   back and take NEED bytes, or twice what it held when that is more.
+\   Its bytes do not carry over.  False, with no storage, when memory
+\   cannot hold it.
+: _GRID-BLOCK-ROOM  ( need block -- ok? )
+    2DUP 8 + @ > 0= IF 2DROP -1 EXIT THEN
+    DUP 8 + @ 2* ROT MAX
+    OVER @ ?DUP IF FREE THEN
+    0 2 PICK ! 0 2 PICK 8 + !
+    DUP ALLOCATE IF 2DROP DROP 0 EXIT THEN
+    2 PICK ! SWAP 8 + ! -1 ;
+
+: _GRID-BLOCK-FREE  ( block -- )
+    DUP @ ?DUP IF FREE THEN
+    0 OVER ! 0 SWAP 8 + ! ;
+
+\ A view memory cannot hold says so once, and again only after it has
+\ fit since.
+: _GRID-SHORT-NOTE  ( flag-cell -- )
+    DUP @ IF DROP EXIT THEN
+    -1 SWAP !
+    S" Not enough memory to show the sheet" 3000 ASHELL-TOAST-ERROR ;
 
 \ ---------------------------------------------------------------------
 \ Worksheet drawing
 \ ---------------------------------------------------------------------
 
-\ Logical columns use CELL-column units: four for row headers, then
-\ ten/twelve for each data column.  The widget region has the exact same
-\ extent as the viewport, so both CELL drawing and rich placement preserve
-\ the original partition without assuming equal-width logical columns.
+\ Logical columns use CELL-column units: the row header's width, then
+\ ten or twelve for each data column.  The widget region has the exact
+\ same extent as the viewport, so both CELL drawing and rich placement
+\ preserve the original partition without assuming equal-width logical
+\ columns.
 VARIABLE _GRID-TG-DEST
 VARIABLE _GRID-TG-U
 VARIABLE _GRID-TG-ROW
@@ -940,64 +1139,92 @@ VARIABLE _GRID-TG-TEXT-U
 VARIABLE _GRID-TG-ROLE
 VARIABLE _GRID-TG-W
 VARIABLE _GRID-TG-H
-CREATE _GRID-TG-HEADER 8 ALLOT
-CREATE _GRID-TG-DISPLAY _GRID-TGRID-TEXT-CAP ALLOT
+VARIABLE _GRID-TG-I
+CREATE _GRID-TG-HEADER _GRID-HEADER-ROOM ALLOT
+
+\ A model memory cannot hold leaves the worksheet showing its last one.
+100 CONSTANT _GRID-TGRID-S-NOMEM
+
+\ An item's key holds its place: the header row is row 0 and the row
+\ header column 0, so a cell's key holds its row and its column, each one
+\ on, and no key is 0.
+: _GRID-TGRID-KEY  ( logical-row logical-column -- key )
+    1+ SWAP 32 LSHIFT OR ;
 
 : _GRID-TGRID-CELL-KEY  ( row column -- key )
-    SWAP _GRID-COLS * + 1+ ;
+    1+ SWAP 1+ SWAP _GRID-TGRID-KEY ;
 
-: _GRID-TGRID-INACTIVE  ( -- address )
-    _GRID-TGRID-ACTIVE-A @ _GRID-TGRID-BANK-A = IF
+: _GRID-TGRID-INACTIVE  ( -- block )
+    _GRID-TGRID-ACTIVE-A @ _GRID-TGRID-BANK-A @ = IF
         _GRID-TGRID-BANK-B
     ELSE
         _GRID-TGRID-BANK-A
     THEN ;
 
 : _GRID-TGRID-LAYOUT  ( -- )
-    _GRID-VIS-COLS @ _GRID-CELL-W @ * 4 + _GRID-TG-W !
+    _GRID-VIS-COLS @ _GRID-CELL-W @ * _GRID-HDR-W @ + _GRID-TG-W !
     _GRID-VIS-ROWS @ 1+ _GRID-TG-H !
     _GRID-PANEL-RGN @ DUP RGN-ROW 1+ SWAP RGN-COL
         _GRID-TG-H @ _GRID-TG-W @ _GRID-TGRID-RGN @ RGN-BOUNDS! ;
 
+\ The sheet as the worksheet shows it: the rows and columns up to the
+\ last that hold text, or to the view's end when that is further.
+: _GRID-TGRID-EXTENT-ROWS  ( -- rows )
+    _GRID-SHEET RTAB-COUNT@ IF _GRID-MAX-ROW @ 1+ ELSE 0 THEN
+    _GRID-SCROLL-ROW @ _GRID-VIS-ROWS @ + MAX ;
+
+: _GRID-TGRID-EXTENT-COLS  ( -- columns )
+    _GRID-SHEET RTAB-COUNT@ IF _GRID-MAX-COL @ 1+ ELSE 0 THEN
+    _GRID-SCROLL-COL @ _GRID-VIS-COLS @ + MAX ;
+
+\ A column header's letters end at the middle of its cells.
+: _GRID-TGRID-COLUMN-TEXT  ( column -- addr len )
+    _GRID-COL-LETTERS
+    _GRID-TG-HEADER _GRID-HEADER-ROOM 32 FILL
+    _GRID-CELL-W @ 2 / 1+ OVER - 0 MAX
+    DUP >R _GRID-TG-HEADER + SWAP DUP >R MOVE
+    _GRID-TG-HEADER 2R> + ;
+
 : _GRID-TGRID-COLUMNS  ( -- status )
-    _GRID-TGRID-CORNER-KEY _GRID-SCROLL-ROW @
-        _GRID-SCROLL-COL @ _GRID-CELL-W @ * 1 4
+    0 0 _GRID-TGRID-KEY _GRID-SCROLL-ROW @
+        _GRID-SCROLL-COL @ _GRID-CELL-W @ * 1 _GRID-HDR-W @
         USCOL-ROLE-COLUMN-HEADER 0 0 0
         _GRID-TGRID-BUILDER USCOL-TEXT-ITEM
     DUP IF EXIT THEN DROP
     _GRID-VIS-COLS @ 0 ?DO
         _GRID-SCROLL-COL @ I + _GRID-TG-COL !
-        _GRID-TG-HEADER 8 32 FILL
-        _GRID-TG-COL @ [CHAR] A +
-            _GRID-TG-HEADER _GRID-CELL-W @ 2 / + C!
-        _GRID-TG-COL @ _GRID-TGRID-COLUMN-KEY +
+        0 _GRID-TG-COL @ 1+ _GRID-TGRID-KEY
             _GRID-SCROLL-ROW @
-            _GRID-TG-COL @ _GRID-CELL-W @ * 4 +
+            _GRID-TG-COL @ _GRID-CELL-W @ * _GRID-HDR-W @ +
             1 _GRID-CELL-W @ USCOL-ROLE-COLUMN-HEADER 0
-            _GRID-TG-HEADER _GRID-CELL-W @ 2 / 1+
+            _GRID-TG-COL @ _GRID-TGRID-COLUMN-TEXT
             _GRID-TGRID-BUILDER USCOL-TEXT-ITEM
         DUP IF UNLOOP EXIT THEN DROP
     LOOP USCOL-S-OK ;
 
+\ A row header's number ends a cell before the header's edge.
 : _GRID-TGRID-ROW-HEADER  ( -- status )
     _GRID-TG-ROW @ 1+ NUM>STR
         _GRID-TG-TEXT-U ! _GRID-TG-TEXT-A !
-    _GRID-TG-HEADER 8 32 FILL
-    _GRID-TG-TEXT-A @ _GRID-TG-HEADER 3 _GRID-TG-TEXT-U @ - +
+    _GRID-TG-HEADER _GRID-HEADER-ROOM 32 FILL
+    _GRID-TG-TEXT-A @
+        _GRID-TG-HEADER _GRID-HDR-W @ 1- _GRID-TG-TEXT-U @ - +
         _GRID-TG-TEXT-U @ MOVE
-    _GRID-TG-ROW @ _GRID-TGRID-ROW-KEY +
+    _GRID-TG-ROW @ 1+ 0 _GRID-TGRID-KEY
         _GRID-TG-ROW @ 1+
-        _GRID-SCROLL-COL @ _GRID-CELL-W @ * 1 4
-        USCOL-ROLE-ROW-HEADER 0 _GRID-TG-HEADER 3
+        _GRID-SCROLL-COL @ _GRID-CELL-W @ * 1 _GRID-HDR-W @
+        USCOL-ROLE-ROW-HEADER 0 _GRID-TG-HEADER _GRID-HDR-W @ 1-
         _GRID-TGRID-BUILDER USCOL-TEXT-ITEM ;
 
-: _GRID-TGRID-CELL-TEXT  ( -- )
-    _GRID-TG-ROW @ _GRID-TG-COL @ _GRID-CELL _GRID-TG-CELL !
+\ What a cell shows, from its record, or nothing when it has none.  The
+\ item copies the text as a single line shows it (USCOL-TEXT-ITEM).
+: _GRID-TGRID-CELL-TEXT  ( record|0 -- )
+    DUP _GRID-TG-CELL !
     USCOL-ROLE-CONTENT _GRID-TG-ROLE !
-    _GRID-TG-CELL @ _GC-SOURCE + _GRID-TG-TEXT-A !
-    _GRID-TG-CELL @ _GC-LEN + @ _GRID-TG-TEXT-U !
-    _GRID-TG-TEXT-U @ 0= IF EXIT THEN
-    _GRID-TG-CELL @ _GC-STATUS + @ DUP _GRID-ST-ERROR? IF
+    0 _GRID-TG-TEXT-A ! 0 _GRID-TG-TEXT-U !
+    ?DUP 0= IF EXIT THEN
+    DUP _GRID-REC-TEXT _GRID-TG-TEXT-U ! _GRID-TG-TEXT-A !
+    _GC-STATUS + @ DUP _GRID-ST-ERROR? IF
         DROP USCOL-ROLE-ERROR _GRID-TG-ROLE !
         S" #ERR" _GRID-TG-TEXT-U ! _GRID-TG-TEXT-A ! EXIT
     THEN
@@ -1008,25 +1235,29 @@ CREATE _GRID-TG-DISPLAY _GRID-TGRID-TEXT-CAP ALLOT
     THEN
     _GRID-ST-NUMBER = IF USCOL-ROLE-NUMBER _GRID-TG-ROLE ! THEN ;
 
-: _GRID-TGRID-DISPLAY-TEXT  ( -- )
-    \ CSV can contain quoted line breaks. Preserve the owned source while
-    \ projecting those controls exactly as a single-line display shows them.
-    _GRID-TG-TEXT-A @ _GRID-TG-TEXT-U @ UTF8-KEEP-TAB
-        _GRID-TG-DISPLAY UTF8-SAFE-COPY
-    _GRID-TG-TEXT-A @ _GRID-TG-TEXT-U @ UTF8-KEEP-TAB
-        UTF8-SAFE-BYTES _GRID-TG-TEXT-U !
-    _GRID-TG-DISPLAY _GRID-TG-TEXT-A ! ;
+\ The record of the cell being built, when the walk through the row's
+\ records has reached it.
+: _GRID-TGRID-NEXT-RECORD  ( -- record|0 )
+    _GRID-TG-I @ _GRID-SHEET RTAB-COUNT@ < 0= IF 0 EXIT THEN
+    _GRID-TG-I @ _GRID-SHEET _GRID-NTH
+    DUP @ _GRID-TG-ROW @ _GRID-TG-COL @ _GRID-KEY = IF
+        1 _GRID-TG-I +! EXIT
+    THEN DROP 0 ;
 
+\ Each row's cells come from the sheet's records in that row: one search
+\ finds the first at or after the row's first column shown.
 : _GRID-TGRID-CELLS  ( -- status )
     _GRID-VIS-ROWS @ 0 ?DO
         _GRID-SCROLL-ROW @ I + _GRID-TG-ROW !
         _GRID-TGRID-ROW-HEADER DUP IF UNLOOP EXIT THEN DROP
+        _GRID-TG-ROW @ _GRID-SCROLL-COL @ _GRID-KEY
+            _GRID-SHEET _GRID-FIND-IN DROP _GRID-TG-I !
         _GRID-VIS-COLS @ 0 ?DO
             _GRID-SCROLL-COL @ I + _GRID-TG-COL !
-            _GRID-TGRID-CELL-TEXT _GRID-TGRID-DISPLAY-TEXT
+            _GRID-TGRID-NEXT-RECORD _GRID-TGRID-CELL-TEXT
             _GRID-TG-ROW @ _GRID-TG-COL @ _GRID-TGRID-CELL-KEY
                 _GRID-TG-ROW @ 1+
-                _GRID-TG-COL @ _GRID-CELL-W @ * 4 +
+                _GRID-TG-COL @ _GRID-CELL-W @ * _GRID-HDR-W @ +
                 1 _GRID-CELL-W @ _GRID-TG-ROLE @ 0
                 _GRID-TG-TEXT-A @ _GRID-TG-TEXT-U @
                 _GRID-TGRID-BUILDER USCOL-TEXT-ITEM
@@ -1034,39 +1265,57 @@ CREATE _GRID-TG-DISPLAY _GRID-TGRID-TEXT-CAP ALLOT
         LOOP
     LOOP USCOL-S-OK ;
 
+\ Build the worksheet's model into storage of ROOM bytes at DESTINATION,
+\ or measure it with 0 0.
+: _GRID-TGRID-BUILD-INTO  ( destination room -- bytes status )
+    _GRID-TGRID-BUILDER USCOL-BUILDER-INIT ?DUP IF 0 SWAP EXIT THEN
+    USCOL-F-TEXT-GRID 1 0 0 _GRID-TG-H @ _GRID-TG-W @
+        USCOL-STATE-VISIBLE USCOL-STATE-ENABLED OR
+        _GRID-TGRID-BUILDER USCOL-TEXT-BEGIN ?DUP IF 0 SWAP EXIT THEN
+    USCOL-CONTENT-READ-ONLY _GRID-TGRID-EXTENT-ROWS 1+
+        _GRID-TGRID-EXTENT-COLS _GRID-CELL-W @ * _GRID-HDR-W @ +
+        _GRID-SCROLL-ROW @ _GRID-SCROLL-COL @ _GRID-CELL-W @ *
+        _GRID-TG-H @ _GRID-TG-W @
+        _GRID-TGRID-BUILDER USCOL-TEXT-SHAPE ?DUP IF 0 SWAP EXIT THEN
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-TGRID-CELL-KEY 0 0 0
+        _GRID-TGRID-BUILDER USCOL-TEXT-POSITIONS ?DUP IF 0 SWAP EXIT THEN
+    _GRID-TGRID-COLUMNS ?DUP IF 0 SWAP EXIT THEN
+    _GRID-TGRID-CELLS ?DUP IF 0 SWAP EXIT THEN
+    _GRID-TGRID-BUILDER USCOL-TEXT-END ?DUP IF 0 SWAP EXIT THEN
+    _GRID-TGRID-BUILDER USCOL-BUILDER-FINISH ;
+
+\ The model goes into the bank the widget does not show.  A bank too small
+\ for it, or not yet taken, is measured for and grown first.
 : _GRID-TGRID-REBUILD  ( -- status )
     _GRID-TGRID-WIDGET @ 0= IF USCOL-S-UNAVAILABLE EXIT THEN
     _GRID-TGRID-INACTIVE DUP _GRID-TG-DEST !
-        _GRID-TGRID-BANK-CAP _GRID-TGRID-BUILDER USCOL-BUILDER-INIT
-    DUP IF EXIT THEN DROP
-    USCOL-F-TEXT-GRID 1 0 0 _GRID-TG-H @ _GRID-TG-W @
-        USCOL-STATE-VISIBLE USCOL-STATE-ENABLED OR
-        _GRID-TGRID-BUILDER USCOL-TEXT-BEGIN
-    DUP IF EXIT THEN DROP
-    USCOL-CONTENT-READ-ONLY _GRID-ROWS 1+
-        _GRID-COLS _GRID-CELL-W @ * 4 +
-        _GRID-SCROLL-ROW @ _GRID-SCROLL-COL @ _GRID-CELL-W @ *
-        _GRID-TG-H @ _GRID-TG-W @
-        _GRID-TGRID-BUILDER USCOL-TEXT-SHAPE
-    DUP IF EXIT THEN DROP
-    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-TGRID-CELL-KEY 0 0 0
-        _GRID-TGRID-BUILDER USCOL-TEXT-POSITIONS
-    DUP IF EXIT THEN DROP
-    _GRID-TGRID-COLUMNS DUP IF EXIT THEN DROP
-    _GRID-TGRID-CELLS DUP IF EXIT THEN DROP
-    _GRID-TGRID-BUILDER USCOL-TEXT-END DUP IF EXIT THEN DROP
-    _GRID-TGRID-BUILDER USCOL-BUILDER-FINISH
-    DUP IF NIP EXIT THEN DROP _GRID-TG-U !
-    _GRID-TG-DEST @ _GRID-TG-U @
-        _GRID-TGRID-WORK _GRID-TGRID-WORK-CAP _GRID-TGRID-SUMMARY
+    8 + @ IF
+        _GRID-TG-DEST @ DUP @ SWAP 8 + @ _GRID-TGRID-BUILD-INTO
+    ELSE
+        0 USCOL-S-CAPACITY
+    THEN
+    DUP USCOL-S-CAPACITY = IF
+        2DROP 0 0 _GRID-TGRID-BUILD-INTO ?DUP IF NIP EXIT THEN
+        _GRID-TG-DEST @ _GRID-BLOCK-ROOM 0= IF
+            _GRID-TGRID-S-NOMEM EXIT
+        THEN
+        _GRID-TG-DEST @ DUP @ SWAP 8 + @ _GRID-TGRID-BUILD-INTO
+    THEN
+    ?DUP IF NIP EXIT THEN _GRID-TG-U !
+    _GRID-TG-DEST @ @ _GRID-TG-U @ USCOL-VALIDATION-WORK-BYTES
+        ?DUP IF NIP EXIT THEN
+    _GRID-TGRID-WORK _GRID-BLOCK-ROOM 0= IF _GRID-TGRID-S-NOMEM EXIT THEN
+    _GRID-TG-DEST @ @ _GRID-TG-U @
+        _GRID-TGRID-WORK @ _GRID-TGRID-WORK 8 + @ _GRID-TGRID-SUMMARY
         _GRID-TGRID-WIDGET @ TGRID-BIND
     DUP IF EXIT THEN DROP
-    _GRID-TG-DEST @ _GRID-TGRID-ACTIVE-A !
+    _GRID-TG-DEST @ @ _GRID-TGRID-ACTIVE-A !
     _GRID-TG-U @ _GRID-TGRID-ACTIVE-U !
     _GRID-TG-W @ _GRID-TGRID-BOUND-W !
     _GRID-TG-H @ _GRID-TGRID-BOUND-H !
     _GRID-CELL-W @ _GRID-TGRID-BOUND-CELL-W !
     0 _GRID-TGRID-DIRTY !
+    0 _GRID-TGRID-SHORT !
     USCOL-S-OK ;
 
 : _GRID-TGRID-ENSURE  ( -- )
@@ -1076,12 +1325,17 @@ CREATE _GRID-TG-DISPLAY _GRID-TGRID-TEXT-CAP ALLOT
     _GRID-TG-W @ _GRID-TGRID-BOUND-W @ <> OR
     _GRID-TG-H @ _GRID-TGRID-BOUND-H @ <> OR
     _GRID-CELL-W @ _GRID-TGRID-BOUND-CELL-W @ <> OR IF
-        _GRID-TGRID-REBUILD USCOL-S-OK <>
-            ABORT" grid: canonical worksheet rebuild"
+        _GRID-TGRID-REBUILD
+        DUP _GRID-TGRID-S-NOMEM = IF
+            DROP _GRID-TGRID-SHORT _GRID-SHORT-NOTE EXIT
+        THEN
+        USCOL-S-OK <> ABORT" grid: canonical worksheet rebuild"
     THEN ;
 
+\ A selected item is a cell: its key holds the row and column one on.
 : _GRID-TGRID-SELECTED  ( item-key widget -- )
-    DROP 1- _GRID-COLS /MOD _GRID-SEL-ROW ! _GRID-SEL-COL !
+    DROP DUP 32 RSHIFT 1- _GRID-SEL-ROW !
+    0xFFFFFFFF AND 2 - _GRID-SEL-COL !
     _GRID-INVALIDATE ;
 
 : _GRID-TGRID-SCROLLED  ( steps widget -- )
@@ -1091,30 +1345,42 @@ CREATE _GRID-TG-DISPLAY _GRID-TGRID-TEXT-CAP ALLOT
 \ Formula bar
 \ ---------------------------------------------------------------------
 
-: _GRID-FBAR-INACTIVE  ( -- address )
-    _GRID-FBAR-ACTIVE-A @ _GRID-FBAR-BANK-A = IF
+VARIABLE _GRID-FB-NAME-U
+VARIABLE _GRID-FB-DEST
+
+: _GRID-FBAR-INACTIVE  ( -- block )
+    _GRID-FBAR-ACTIVE-A @ _GRID-FBAR-BANK-A @ = IF
         _GRID-FBAR-BANK-B
     ELSE
         _GRID-FBAR-BANK-A
     THEN ;
 
-\ The source keeps the place it had beside the name, and the row's last
-\ cell stays clear.  With no room for one cell of it, there is no bar.
-: _GRID-FBAR-VALUE-W  ( -- cells ) _GRID-PW @ _GRID-FBAR-VALUE-COL - 1- ;
+\ The source starts at column 8, or two columns after a longer name, and
+\ the row's last cell stays clear.  With no room for one cell of it,
+\ there is no bar.
+: _GRID-FBAR-VALUE-AT  ( -- column )
+    _GRID-FBAR-NAME-COL _GRID-FB-NAME-U @ + 2 + _GRID-FBAR-VALUE-COL MAX ;
 
-: _GRID-FBAR-BUILD  ( destination -- bytes status )
-    _GRID-FBAR-MODEL-CAP _GRID-FBAR-BUILDER UFLD-BUILDER-INIT
-        ?DUP IF 0 SWAP EXIT THEN
+: _GRID-FBAR-VALUE-W  ( -- cells ) _GRID-PW @ _GRID-FBAR-VALUE-AT - 1- ;
+
+\ The model's bytes: its header, then the name and the source as a
+\ display shows it, each padded to eight bytes.
+: _GRID-FBAR-BYTES  ( -- bytes status )
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SOURCE@ USF-DISPLAY-BYTES
+    ?DUP IF EXIT THEN
+    7 + -8 AND _GRID-FB-NAME-U @ 7 + -8 AND + UFLD-HEADER-SIZE + 0 ;
+
+: _GRID-FBAR-BUILD  ( destination room -- bytes status )
+    _GRID-FBAR-BUILDER UFLD-BUILDER-INIT ?DUP IF 0 SWAP EXIT THEN
     1 UFLD-K-TEXT _GRID-FBAR-REVISION @ _GRID-PW @ 1
         UFLD-STATE-VISIBLE UFLD-STATE-ENABLED OR UFLD-F-READ-ONLY
         _GRID-FBAR-BUILDER UFLD-BEGIN ?DUP IF 0 SWAP EXIT THEN
-    0 _GRID-FBAR-NAME-COL 1 _GRID-NAME-MAX
-    0 _GRID-FBAR-VALUE-COL 1 _GRID-FBAR-VALUE-W
+    0 _GRID-FBAR-NAME-COL 1 _GRID-FB-NAME-U @
+    0 _GRID-FBAR-VALUE-AT 1 _GRID-FBAR-VALUE-W
         _GRID-FBAR-BUILDER UFLD-SLOTS ?DUP IF 0 SWAP EXIT THEN
     _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL-NAME
         _GRID-FBAR-BUILDER UFLD-LABEL ?DUP IF 0 SWAP EXIT THEN
-    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL
-        DUP _GC-SOURCE + SWAP _GC-LEN + @
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SOURCE@
         _GRID-FBAR-BUILDER UFLD-TEXT-DISPLAY ?DUP IF 0 SWAP EXIT THEN
     _GRID-FBAR-BUILDER UFLD-FINISH ;
 
@@ -1122,23 +1388,28 @@ CREATE _GRID-TG-DISPLAY _GRID-TGRID-TEXT-CAP ALLOT
     _GRID-FBAR-WIDGET @ ?DUP IF FLD-UNBIND THEN
     0 _GRID-FBAR-ACTIVE-A ! 0 _GRID-FBAR-BOUND-W ! ;
 
-VARIABLE _GRID-FB-DEST
-
 \ Each model is a new revision, built into the bank the widget does not
-\ show and bound before it becomes the active one.
+\ show, grown first when the model needs more, and bound before it
+\ becomes the active one.  A model memory cannot hold leaves no bar.
 : _GRID-FBAR-REBUILD  ( -- ready? )
     1 _GRID-FBAR-REVISION +!
-    _GRID-FBAR-INACTIVE DUP _GRID-FB-DEST ! _GRID-FBAR-BUILD
+    _GRID-FBAR-BYTES IF DROP _GRID-FBAR-UNBIND 0 EXIT THEN
+    _GRID-FBAR-INACTIVE DUP _GRID-FB-DEST ! _GRID-BLOCK-ROOM 0= IF
+        _GRID-FBAR-UNBIND _GRID-FBAR-SHORT _GRID-SHORT-NOTE 0 EXIT
+    THEN
+    _GRID-FB-DEST @ DUP @ SWAP 8 + @ _GRID-FBAR-BUILD
     IF DROP _GRID-FBAR-UNBIND 0 EXIT THEN
-    _GRID-FB-DEST @ SWAP _GRID-FBAR-WIDGET @ FLD-BIND
+    _GRID-FB-DEST @ @ SWAP _GRID-FBAR-WIDGET @ FLD-BIND
     IF _GRID-FBAR-UNBIND 0 EXIT THEN
-    _GRID-FB-DEST @ _GRID-FBAR-ACTIVE-A !
-    _GRID-PW @ _GRID-FBAR-BOUND-W ! 0 _GRID-FBAR-DIRTY ! -1 ;
+    _GRID-FB-DEST @ @ _GRID-FBAR-ACTIVE-A !
+    _GRID-PW @ _GRID-FBAR-BOUND-W ! 0 _GRID-FBAR-DIRTY !
+    0 _GRID-FBAR-SHORT ! -1 ;
 
 \ Place the bar across the panel's first row, and bind the selected cell
 \ again when the sheet or the panel's width has changed.
 : _GRID-FBAR-ENSURE  ( -- ready? )
     _GRID-FBAR-WIDGET @ 0= IF 0 EXIT THEN
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL-NAME NIP _GRID-FB-NAME-U !
     _GRID-FBAR-VALUE-W 0> 0= IF _GRID-FBAR-UNBIND 0 EXIT THEN
     _GRID-PANEL-RGN @ DUP RGN-ROW SWAP RGN-COL 1 _GRID-PW @
         _GRID-FBAR-RGN @ RGN-BOUNDS!
@@ -1233,11 +1504,11 @@ VARIABLE _GRID-SUB-MODE
     _GRID-PRM-NONE _GRID-PROMPT-MODE !
     _GRID-SUB-MODE @ CASE
         _GRID-PRM-EDIT OF
-            _GRID-SUB-U @ _GRID-SOURCE-CAP > IF
-                S" A Grid cell is limited to 40 bytes" 2200 ASHELL-TOAST-WARNING
+            _GRID-SUB-A @ _GRID-SUB-U @
+            _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SET-CELL IF
+                S" Not enough memory for this cell; it is unchanged"
+                3000 ASHELL-TOAST-ERROR
             ELSE
-                _GRID-SUB-A @ _GRID-SUB-U @
-                _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SET-CELL
                 _GRID-RECALCULATE _GRID-COMMIT
             THEN
         ENDOF
@@ -1262,16 +1533,20 @@ VARIABLE _GRID-SUB-MODE
 
 : _GRID-DO-SAVE  ( elem -- )
     DROP _GRID-SAVE ?DUP IF
-        VREPL-S-READ-ONLY = IF
-            S" Grid's place is read-only" 2200 ASHELL-TOAST-WARNING
+        DUP VREPL-S-READ-ONLY = IF
+            DROP S" Grid's place is read-only" 2200 ASHELL-TOAST-WARNING
+            EXIT
+        THEN
+        VREPL-S-NOMEM = IF
+            S" Not enough memory to save Grid" 2500 ASHELL-TOAST-ERROR
         ELSE
             S" Grid save failed" 1500 ASHELL-TOAST-ERROR
         THEN
     ELSE S" Grid saved" 1500 ASHELL-TOAST THEN ;
 
 : _GRID-LOAD-ERROR-TOAST  ( status -- )
-    DUP _GRID-L-S-TOO-LARGE = IF
-        DROP S" Grid source exceeds 96 KiB; current sheet kept"
+    DUP _GRID-L-S-NOMEM = IF
+        DROP S" Not enough memory to open the Grid source; current sheet kept"
         3000 ASHELL-TOAST-ERROR EXIT
     THEN
     DUP _GRID-L-S-RECOVERY = IF
@@ -1279,11 +1554,7 @@ VARIABLE _GRID-SUB-MODE
         3000 ASHELL-TOAST-ERROR EXIT
     THEN
     DUP _GRID-L-S-CAPACITY = IF
-        DROP S" Grid source exceeds 64 rows or 16 columns"
-        3000 ASHELL-TOAST-ERROR EXIT
-    THEN
-    DUP _GRID-L-S-FIELD = IF
-        DROP S" Grid source has a field over 40 bytes"
+        DROP S" Grid source has more rows or columns than a sheet can address"
         3000 ASHELL-TOAST-ERROR EXIT
     THEN
     DUP _GRID-L-S-INVALID = IF
@@ -1363,12 +1634,14 @@ VARIABLE _GRID-INIT-LOAD-STATUS
 
 : GRID-INIT-CB  ( instance -- )
     _GRID-ACTIVATE
-    _GRID-ROWS _GRID-COLS * _GRID-CELL-SZ * ALLOCATE
-    0<> ABORT" grid: cell allocation failed" _GRID-CELLS !
-    _GRID-IO-CAP ALLOCATE
-    0<> ABORT" grid: I/O allocation failed" _GRID-IO-BUF !
-    _GRID-IO-BUF @ _GRID-IO-CAP _GRID-IO-WRITER CBW-INIT
-    0<> ABORT" grid: I/O writer initialization failed"
+    \ The sheet starts with no cells, and its buffers and banks are taken
+    \ as they are needed.
+    _GRID-SHEET RTAB-SIZE 0 FILL
+    0 _GRID-IO-BUF ! 0 _GRID-IO-ROOM ! 0 _GRID-IO-U !
+    _GRID-TGRID-BANK-A 16 0 FILL _GRID-TGRID-BANK-B 16 0 FILL
+    _GRID-TGRID-WORK 16 0 FILL 0 _GRID-TGRID-SHORT !
+    _GRID-FBAR-BANK-A 16 0 FILL _GRID-FBAR-BANK-B 16 0 FILL
+    0 _GRID-FBAR-SHORT !
     0 _GRID-PROMPT ! 0 _GRID-PROMPT-RGN ! 0 _GRID-PANEL-RGN !
     0 _GRID-TGRID-WIDGET ! 0 _GRID-TGRID-RGN !
     0 _GRID-TGRID-ACTIVE-A ! 0 _GRID-TGRID-ACTIVE-U !
@@ -1379,7 +1652,7 @@ VARIABLE _GRID-INIT-LOAD-STATUS
     _GRID-PRM-NONE _GRID-PROMPT-MODE !
     0 _GRID-SEL-ROW ! 0 _GRID-SEL-COL !
     0 _GRID-SCROLL-ROW ! 0 _GRID-SCROLL-COL ! 0 _GRID-DIRTY !
-    0 _GRID-SOURCE-BLOCKED ! 0 _GRID-IO-U !
+    0 _GRID-SOURCE-BLOCKED !
     1 _GRID-VIS-COLS ! 1 _GRID-VIS-ROWS !
     \ Grid keeps /grid.csv in its home.
     S" /grid.csv" _GRID-CURRENT-INSTANCE @ CINST-HOME DUP PLACE-WRITABLE?
@@ -1475,9 +1748,12 @@ VARIABLE _GRID-INIT-LOAD-STATUS
     _GRID-FBAR-WIDGET @ ?DUP IF FLD-FREE THEN
     _GRID-FBAR-RGN @ ?DUP IF RGN-FREE THEN
     _GRID-PANEL-RGN @ ?DUP IF RGN-FREE THEN
-    _GRID-CELLS @ ?DUP IF FREE THEN
-    _GRID-IO-BUF @ ?DUP IF FREE THEN
-    0 _GRID-CELLS ! 0 _GRID-IO-BUF ! 0 _GRID-PROMPT !
+    \ The widgets that borrowed the banks are gone.
+    _GRID-TGRID-BANK-A _GRID-BLOCK-FREE _GRID-TGRID-BANK-B _GRID-BLOCK-FREE
+    _GRID-TGRID-WORK _GRID-BLOCK-FREE
+    _GRID-FBAR-BANK-A _GRID-BLOCK-FREE _GRID-FBAR-BANK-B _GRID-BLOCK-FREE
+    _GRID-CLEAR-MODEL _GRID-IO-DROP
+    0 _GRID-PROMPT !
     0 _GRID-TGRID-WIDGET ! 0 _GRID-TGRID-RGN !
     0 _GRID-TGRID-ACTIVE-A ! 0 _GRID-TGRID-ACTIVE-U !
     0 _GRID-FBAR-WIDGET ! 0 _GRID-FBAR-RGN ! 0 _GRID-FBAR-ACTIVE-A !
@@ -1496,29 +1772,35 @@ CREATE GRID-CAPS _GRID-CAP-COUNT CAP-DESC * ALLOT
 : GRID-CAP-SOURCE    ( -- cap ) GRID-CAPS CAP-DESC 3 * + ;
 : GRID-CAP-SAVE      ( -- cap ) GRID-CAPS CAP-DESC 4 * + ;
 
-VARIABLE _GCH-A
-VARIABLE _GCH-U
+\ A value memory could not hold is reported as memory.
+: _GRID-CV-STATUS  ( ior -- status )
+    ?DUP 0= IF CBUS-S-OK EXIT THEN
+    CV-E-NOMEM = IF CBUS-S-NOMEM ELSE CBUS-S-FAILED THEN ;
 
 : _GRID-CAP-SET-HANDLER  ( request instance -- status )
     _GRID-ACTIVATE
-    DUP CBR.ARGS DUP CV-DATA@ SWAP CV-LEN@ _GCH-U ! _GCH-A !
-    _GCH-U @ _GRID-SOURCE-CAP > IF DROP CBUS-S-FAILED EXIT THEN
-    _GCH-A @ _GCH-U @ _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SET-CELL
+    DUP CBR.ARGS DUP CV-DATA@ SWAP CV-LEN@
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SET-CELL IF
+        DROP CBUS-S-NOMEM EXIT
+    THEN
     _GRID-RECALCULATE _GRID-COMMIT
     DUP CBR.ARGS DUP CV-DATA@ SWAP CV-LEN@
-    ROT CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+    ROT CBR.RESULT CV-STRING! _GRID-CV-STATUS ;
 
 : _GRID-CAP-SELECTED-HANDLER  ( request instance -- status )
     _GRID-ACTIVATE
-    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL
-    DUP _GC-SOURCE + SWAP _GC-LEN + @ ROT CBR.RESULT CV-STRING!
-    IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+    _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-SOURCE@
+    ROT CBR.RESULT CV-STRING! _GRID-CV-STATUS ;
 
+\ The CSV goes out as a string of the interop value format, which holds
+\ up to CV-MAX-STRING-LEN bytes.
 : _GRID-CAP-CSV-HANDLER  ( request instance -- status )
     _GRID-ACTIVATE
-    _GRID-SERIALIZE IF DROP CBUS-S-FAILED EXIT THEN
+    _GRID-SERIALIZE ?DUP IF
+        NIP _GRID-L-S-NOMEM = IF CBUS-S-NOMEM ELSE CBUS-S-FAILED THEN EXIT
+    THEN
     _GRID-IO-BUF @ _GRID-IO-U @ ROT CBR.RESULT CV-STRING!
-    IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+    _GRID-IO-DROP _GRID-CV-STATUS ;
 
 : _GRID-CAP-SOURCE-HANDLER  ( request instance -- status )
     _GRID-ACTIVATE
@@ -1528,16 +1810,15 @@ VARIABLE _GCH-U
 
 : _GRID-CAP-SAVE-HANDLER  ( request instance -- status )
     _GRID-ACTIVATE
-    _GRID-SAVE 0= DUP ROT CBR.RESULT CV-BOOL!
-    IF CBUS-S-OK ELSE CBUS-S-FAILED THEN ;
+    _GRID-SAVE DUP 0= ROT CBR.RESULT CV-BOOL!
+    ?DUP 0= IF CBUS-S-OK EXIT THEN
+    VREPL-S-NOMEM = IF CBUS-S-NOMEM ELSE CBUS-S-FAILED THEN ;
 
 : _GRID-CAP-SETUP  ( -- )
     _GRID-CELL-TEXT-SCHEMA CS-INIT
     CV-T-STRING _GRID-CELL-TEXT-SCHEMA CS-ALLOW!
-    _GRID-SOURCE-CAP _GRID-CELL-TEXT-SCHEMA CS-MAX-LEN!
     _GRID-CSV-SCHEMA CS-INIT
     CV-T-STRING _GRID-CSV-SCHEMA CS-ALLOW!
-    _GRID-IO-CAP _GRID-CSV-SCHEMA CS-MAX-LEN!
     _GRID-RESOURCE-SCHEMA CS-INIT
     CV-T-RESOURCE _GRID-RESOURCE-SCHEMA CS-ALLOW!
     IRES-VFS-URI-MAX _GRID-RESOURCE-SCHEMA CS-MAX-LEN!
