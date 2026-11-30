@@ -4,17 +4,18 @@
 \ focus chain (ordered list of focusable widgets).  Tab/Shift-Tab
 \ cycles focus.
 \
-\ The focus chain is a fixed-size parallel array (max 32 entries).
-\ Each slot stores a widget address and a next-index, forming a
-\ circular singly-linked list.  This avoids adding fields to every
-\ widget descriptor.
+\ The focus chain is a table of slots, each a widget address and a
+\ next-index, forming a circular singly-linked list.  This avoids adding
+\ fields to every widget descriptor.  The table holds 32 slots here and
+\ doubles on the heap when a widget finds it full, so memory bounds the
+\ chain; a widget memory cannot make room for is refused.
 \
 \ Prefix: FOC- (public), _FOC- (internal)
 \ Provider: akashic-tui-focus
 \ Dependencies: keys.f, widget.f
 \
 \ Public API:
-\   FOC-ADD       ( widget -- )       Add widget to focus chain
+\   FOC-ADD       ( widget -- status ) Add widget to focus chain
 \   FOC-REMOVE    ( widget -- )       Remove widget from focus chain
 \   FOC-NEXT      ( -- )              Move focus to next widget
 \   FOC-PREV      ( -- )              Move focus to previous widget
@@ -33,12 +34,18 @@ REQUIRE widget.f
 \  §1 — Constants & Storage
 \ =====================================================================
 
-32 CONSTANT _FOC-MAX            \ Maximum entries in focus chain
+0 CONSTANT FOC-S-OK
+1 CONSTANT FOC-S-NOMEM          \ memory could not hold the widget's slot
 
-\ Parallel arrays — each slot holds a widget pointer and next-index.
-\ Index 0 is "null" (unused sentinel).  Valid slots: 1.._FOC-MAX.
-CREATE _FOC-WIDGETS  _FOC-MAX 1+ CELLS ALLOT   \ [0.._FOC-MAX] widget ptrs
-CREATE _FOC-NEXT-IDX _FOC-MAX 1+ CELLS ALLOT   \ [0.._FOC-MAX] next-index
+32 CONSTANT _FOC-FIRST          \ The slots the table starts with
+
+\ Each slot is two cells: a widget pointer and a next-index.  Index 0 is
+\ "null" (unused sentinel).  Valid slots: 1 to the table's room.
+CREATE _FOC-SLOTS0  _FOC-FIRST 1+ 2* CELLS ALLOT
+VARIABLE _FOC-A                 \ The heap block it grew into, or 0
+0 _FOC-A !
+VARIABLE _FOC-N                 \ The slots that block holds
+0 _FOC-N !
 
 VARIABLE _FOC-CUR               \ Index of currently focused slot (0=none)
 VARIABLE _FOC-CNT               \ Number of entries in chain
@@ -50,13 +57,16 @@ VARIABLE _FOC-TMP
 \  §2 — Internal Helpers
 \ =====================================================================
 
+: _FOC-BASE  ( -- addr )  _FOC-A @ ?DUP 0= IF _FOC-SLOTS0 THEN ;
+: _FOC-ROOM  ( -- n )  _FOC-N @ ?DUP 0= IF _FOC-FIRST THEN ;
+
 \ Access slot widget: ( idx -- addr )
 : _FOC-SLOT-W  ( idx -- addr )
-    CELLS _FOC-WIDGETS + ;
+    2* CELLS _FOC-BASE + ;
 
 \ Access slot next-index: ( idx -- addr )
 : _FOC-SLOT-N  ( idx -- addr )
-    CELLS _FOC-NEXT-IDX + ;
+    2* 1+ CELLS _FOC-BASE + ;
 
 \ Read widget at slot: ( idx -- widget )
 : _FOC-W@  ( idx -- widget )
@@ -74,16 +84,25 @@ VARIABLE _FOC-TMP
 : _FOC-N!  ( next-idx idx -- )
     _FOC-SLOT-N ! ;
 
-\ Find a free slot.  Returns index (1.._FOC-MAX) or 0 if full.
+\ Twice the slots, the chain's slots copied: false when memory cannot.
+: _FOC-GROW  ( -- ok? )
+    _FOC-ROOM 2* DUP 1+ 2* CELLS DUP ALLOCATE IF 2DROP DROP 0 EXIT THEN
+    2DUP SWAP 0 FILL NIP
+    _FOC-BASE OVER _FOC-ROOM 1+ 2* CELLS MOVE
+    _FOC-A @ ?DUP IF FREE THEN
+    _FOC-A ! _FOC-N ! -1 ;
+
+\ Find a free slot, growing the table when every slot is taken.
+\ Returns its index, or 0 when memory cannot make room.
 : _FOC-ALLOC  ( -- idx | 0 )
-    _FOC-MAX 1+ 1 DO
+    _FOC-ROOM 1+ 1 DO
         I _FOC-W@ 0= IF I UNLOOP EXIT THEN
     LOOP
-    0 ;
+    _FOC-ROOM _FOC-GROW IF 1+ ELSE DROP 0 THEN ;
 
 \ Find the slot index holding a given widget.  Returns idx or 0.
 : _FOC-FIND  ( widget -- idx | 0 )
-    _FOC-MAX 1+ 1 DO
+    _FOC-ROOM 1+ 1 DO
         DUP I _FOC-W@ = IF DROP I UNLOOP EXIT THEN
     LOOP
     DROP 0 ;
@@ -104,9 +123,11 @@ VARIABLE _FOC-TMP
 \  §3 — Initialization / Clear
 \ =====================================================================
 
+\ The chain is empty, in its own 32 slots again.
 : FOC-CLEAR  ( -- )
-    _FOC-WIDGETS _FOC-MAX 1+ CELLS 0 FILL
-    _FOC-NEXT-IDX _FOC-MAX 1+ CELLS 0 FILL
+    _FOC-A @ ?DUP IF FREE THEN
+    0 _FOC-A ! 0 _FOC-N !
+    _FOC-SLOTS0 _FOC-FIRST 1+ 2* CELLS 0 FILL
     0 _FOC-CUR !
     0 _FOC-CNT ! ;
 
@@ -116,12 +137,15 @@ FOC-CLEAR   \ Initialize on load
 \  §4 — FOC-ADD
 \ =====================================================================
 
-: FOC-ADD  ( widget -- )
+\ FOC-ADD ( widget -- status )
+\   FOC-S-OK when the widget is in the chain, added now or before;
+\   FOC-S-NOMEM, with the chain as it was, when memory cannot make room.
+: FOC-ADD  ( widget -- status )
     \ Check if already in chain
-    DUP _FOC-FIND 0<> IF DROP EXIT THEN
+    DUP _FOC-FIND 0<> IF DROP FOC-S-OK EXIT THEN
 
     \ Allocate a slot
-    _FOC-ALLOC DUP 0= IF DROP DROP EXIT THEN  \ full — silently ignore
+    _FOC-ALLOC DUP 0= IF 2DROP FOC-S-NOMEM EXIT THEN
     _FOC-TMP !                                  \ new-idx in _FOC-TMP
 
     \ Store widget in new slot
@@ -138,7 +162,7 @@ FOC-CLEAR   \ Initialize on load
         _FOC-TMP @ _FOC-CUR @ _FOC-N!         \ cur.next = new
     THEN
 
-    1 _FOC-CNT +! ;
+    1 _FOC-CNT +! FOC-S-OK ;
 
 \ =====================================================================
 \  §5 — FOC-REMOVE
@@ -242,7 +266,7 @@ FOC-CLEAR   \ Initialize on load
 
 : FOC-EACH  ( xt -- )
     \ Call xt once per chain entry: xt ( widget -- )
-    _FOC-MAX 1+ 1 DO
+    _FOC-ROOM 1+ 1 DO
         I _FOC-W@ DUP 0<> IF OVER EXECUTE ELSE DROP THEN
     LOOP DROP ;
 

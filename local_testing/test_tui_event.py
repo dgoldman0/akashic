@@ -279,7 +279,7 @@ def test_draw_dirty_widget():
         'FOC-CLEAR',
         '0 _DRAW-COUNT !',
     ] + _mk_named('_WA', 0, 0, 1, 10, 1) + [
-        '_WA @ FOC-ADD',
+        '_WA @ FOC-ADD DROP',
         # Widget starts VISIBLE|DIRTY from WDG-INIT
         '_TUI-EVT-DRAW-DIRTY',
         '." R=" _DRAW-COUNT @ . CR',
@@ -291,7 +291,7 @@ def test_draw_clean_skipped():
         'FOC-CLEAR',
         '0 _DRAW-COUNT !',
     ] + _mk_named('_WB', 0, 0, 1, 10, 2) + [
-        '_WB @ FOC-ADD',
+        '_WB @ FOC-ADD DROP',
         '_WB @ WDG-CLEAN',   # clear dirty flag
         '_TUI-EVT-DRAW-DIRTY',
         '." R=" _DRAW-COUNT @ . CR',
@@ -303,9 +303,9 @@ def test_redraw_marks_all_dirty():
         'FOC-CLEAR',
         '0 _DRAW-COUNT !',
     ] + _mk_named('_WC', 0, 0, 1, 10, 3) + [
-        '_WC @ FOC-ADD',
+        '_WC @ FOC-ADD DROP',
     ] + _mk_named('_WD', 1, 0, 1, 10, 4) + [
-        '_WD @ FOC-ADD',
+        '_WD @ FOC-ADD DROP',
         # Clean both widgets
         '_WC @ WDG-CLEAN',
         '_WD @ WDG-CLEAN',
@@ -326,7 +326,7 @@ def test_global_key_intercepts():
         'FOC-CLEAR',
         '0 _HIT-ID !',
     ] + _mk_named('_WE', 0, 0, 1, 10, 77) + [
-        '_WE @ FOC-ADD',
+        '_WE @ FOC-ADD DROP',
         # Global handler always consumes
         ': _GOBBLER ( ev -- f ) DROP -1 ;',
         "' _GOBBLER TUI-EVT-ON-KEY",
@@ -349,7 +349,7 @@ def test_global_key_passthrough():
         'FOC-CLEAR',
         '0 _HIT-ID !',
     ] + _mk_named('_WF', 0, 0, 1, 10, 88) + [
-        '_WF @ FOC-ADD',
+        '_WF @ FOC-ADD DROP',
         # Global handler passes through
         ': _PASSER ( ev -- f ) DROP 0 ;',
         "' _PASSER TUI-EVT-ON-KEY",
@@ -373,7 +373,7 @@ def test_no_global_handler():
         '0 _HIT-ID !',
         '0 _TUI-EVT-ON-KEY-XT !',
     ] + _mk_named('_WG', 0, 0, 1, 10, 55) + [
-        '_WG @ FOC-ADD',
+        '_WG @ FOC-ADD DROP',
         # Build event
         'KEY-T-CHAR _EV !',
         '67 _EV 8 + !',    # 'C'
@@ -468,7 +468,7 @@ def test_loop_draws_dirty():
         '0 _TUI-EVT-ON-RESIZE-XT !',
         '0 _DRAW-COUNT !',
     ] + _mk_named('_WH', 0, 0, 1, 10, 42) + [
-        '_WH @ FOC-ADD',
+        '_WH @ FOC-ADD DROP',
         "' TUI-EVT-QUIT TUI-EVT-POST",
         'TUI-EVT-LOOP',
         '." R=" _DRAW-COUNT @ 0> . CR',

@@ -271,7 +271,7 @@ def test_add_get():
     check("add-get", [
         'FOC-CLEAR',
         _mk(0, 0, 1, 10, 101),
-        'DUP FOC-ADD',
+        'DUP FOC-ADD DROP',
         'FOC-GET = IF ." SAME" ELSE ." DIFF" THEN CR',
     ], "SAME")
 
@@ -279,9 +279,9 @@ def test_count():
     """FOC-COUNT tracks additions."""
     check("count-add", [
         'FOC-CLEAR',
-        _mk(0, 0, 1, 10, 1),  'FOC-ADD',
-        _mk(1, 0, 1, 10, 2),  'FOC-ADD',
-        _mk(2, 0, 1, 10, 3),  'FOC-ADD',
+        _mk(0, 0, 1, 10, 1),  'FOC-ADD DROP',
+        _mk(1, 0, 1, 10, 2),  'FOC-ADD DROP',
+        _mk(2, 0, 1, 10, 3),  'FOC-ADD DROP',
         'FOC-COUNT . CR',
     ], "3")
 
@@ -290,11 +290,31 @@ def test_add_duplicate():
     check("add-dup", [
         'FOC-CLEAR',
         _mk(0, 0, 1, 10, 1),
-        'DUP FOC-ADD',
-        'DUP FOC-ADD',
+        'DUP FOC-ADD DROP',
+        'DUP FOC-ADD DROP',
         'FOC-COUNT . CR',
         'DROP',
     ], "1")
+
+def test_chain_grows_past_its_first_slots():
+    """Forty widgets join a chain whose first table holds 32 slots; each
+    takes focus in turn, FOC-EACH visits each once, and FOC-CLEAR gives
+    the table's heap block back."""
+    check("grow-40", [
+        'FOC-CLEAR',
+        'VARIABLE _G-ST  VARIABLE _G-FIRST  VARIABLE _G-N',
+        ': _G-ADD  0 _G-ST ! 40 0 DO I 0 1 10 I 1+ _MK-MOCK DUP I 0= IF _G-FIRST ! ELSE DROP THEN'
+        ' FOC-ADD _G-ST @ OR _G-ST ! LOOP ;',
+        ': _G-CYCLE  ( -- n ) 1 BEGIN FOC-NEXT FOC-GET _G-FIRST @ <> WHILE 1+ REPEAT ;',
+        ": _G-COUNT1  ( w -- ) DROP 1 _G-N +! ;",
+        ": _G-RUN1  _G-ADD _G-ST @ .\" ST=\" . FOC-COUNT .\" CNT=\" . _G-FIRST @ FOC-SET"
+        " _G-CYCLE .\" CYCLE=\" . ;",
+        ": _G-RUN2  0 _G-N ! ['] _G-COUNT1 FOC-EACH _G-N @ .\" EACH=\" . _FOC-A @ 0<> .\" HEAP=\" ."
+        " FOC-CLEAR FOC-COUNT .\" AFTER=\" . _FOC-A @ .\" FREED=\" . ;",
+        '_G-RUN1 _G-RUN2',
+    ], check_fn=lambda out: all(marker in out for marker in (
+        "ST=0 ", "CNT=40 ", "CYCLE=40 ", "EACH=40 ", "HEAP=-1 ",
+        "AFTER=0 ", "FREED=0 ")))
 
 def test_empty_get():
     """FOC-GET returns 0 on empty chain."""
@@ -313,11 +333,11 @@ def test_next_cycle():
     check("next-cycle", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
-        '_W2 @ FOC-ADD',
+        '_W2 @ FOC-ADD DROP',
     ] + _mk_named('_W3', 2, 0, 1, 10, 33) + [
-        '_W3 @ FOC-ADD',
+        '_W3 @ FOC-ADD DROP',
         # Current is _W1 (first added)
         # Insert-after-current => ring order: W1→W3→W2→W1
         'FOC-GET _W1 @ = . CR',           # -1
@@ -331,11 +351,11 @@ def test_prev_cycle():
     check("prev-cycle", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
-        '_W2 @ FOC-ADD',
+        '_W2 @ FOC-ADD DROP',
     ] + _mk_named('_W3', 2, 0, 1, 10, 33) + [
-        '_W3 @ FOC-ADD',
+        '_W3 @ FOC-ADD DROP',
         # Current is _W1; ring order W1→W3→W2, so prev goes W1→W2→W3
         'FOC-PREV FOC-GET _W2 @ = . CR',  # -1 (wraps back)
         'FOC-PREV FOC-GET _W3 @ = . CR',  # -1
@@ -346,7 +366,7 @@ def test_next_single():
     check("next-single", [
         'FOC-CLEAR',
         _mk(0, 0, 1, 10, 42),
-        'DUP FOC-ADD',
+        'DUP FOC-ADD DROP',
         'FOC-NEXT',
         'FOC-GET = IF ." SAME" ELSE ." DIFF" THEN CR',
     ], "SAME")
@@ -369,9 +389,9 @@ def test_set_explicit():
     check("set-explicit", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
-        '_W2 @ FOC-ADD',
+        '_W2 @ FOC-ADD DROP',
         '_W2 @ FOC-SET',
         'FOC-GET _W2 @ = IF ." SET-OK" ELSE ." SET-FAIL" THEN CR',
     ], "SET-OK")
@@ -381,7 +401,7 @@ def test_set_not_in_chain():
     check("set-not-in-chain", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
         # _W2 NOT added
         '_W2 @ FOC-SET',
@@ -393,9 +413,9 @@ def test_set_updates_flags():
     check("set-flags", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
-        '_W2 @ FOC-ADD',
+        '_W2 @ FOC-ADD DROP',
         '_W1 @ FOC-SET',
         # W1 should have FOCUSED flag
         '_W1 @ WDG-FOCUSED? IF ." W1-FOC" ELSE ." W1-NO" THEN CR',
@@ -415,11 +435,11 @@ def test_remove_middle():
     check("remove-middle", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
-        '_W2 @ FOC-ADD',
+        '_W2 @ FOC-ADD DROP',
     ] + _mk_named('_W3', 2, 0, 1, 10, 33) + [
-        '_W3 @ FOC-ADD',
+        '_W3 @ FOC-ADD DROP',
         '_W2 @ FOC-REMOVE',
         'FOC-COUNT . CR',
         'FOC-GET _W1 @ = IF ." FOCUS-OK" ELSE ." FOCUS-MOVED" THEN CR',
@@ -430,9 +450,9 @@ def test_remove_focused():
     check("remove-focused", [
         'FOC-CLEAR',
     ] + _mk_named('_W1', 0, 0, 1, 10, 11) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
     ] + _mk_named('_W2', 1, 0, 1, 10, 22) + [
-        '_W2 @ FOC-ADD',
+        '_W2 @ FOC-ADD DROP',
         # Focus is on _W1, remove it
         '_W1 @ FOC-REMOVE',
         'FOC-GET _W2 @ = IF ." MOVED" ELSE ." LOST" THEN CR',
@@ -443,7 +463,7 @@ def test_remove_last():
     """Removing the only widget clears chain."""
     check("remove-last", [
         'FOC-CLEAR',
-        _mk(0, 0, 1, 10, 1), 'DUP FOC-ADD FOC-REMOVE',
+        _mk(0, 0, 1, 10, 1), 'DUP FOC-ADD DROP FOC-REMOVE',
         'FOC-GET . CR',
         'FOC-COUNT . CR',
     ], check_fn=lambda o: "0" in o)
@@ -457,8 +477,8 @@ def test_clear():
     """FOC-CLEAR resets everything."""
     check("clear-all", [
         'FOC-CLEAR',
-        _mk(0, 0, 1, 10, 1), 'FOC-ADD',
-        _mk(1, 0, 1, 10, 2), 'FOC-ADD',
+        _mk(0, 0, 1, 10, 1), 'FOC-ADD DROP',
+        _mk(1, 0, 1, 10, 2), 'FOC-ADD DROP',
         'FOC-CLEAR',
         'FOC-GET . CR',
         'FOC-COUNT . CR',
@@ -475,7 +495,7 @@ def test_dispatch():
         'FOC-CLEAR',
         '0 _HIT-ID !',
     ] + _mk_named('_W1', 0, 0, 1, 10, 77) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
         '_EV FOC-DISPATCH',
         '_HIT-ID @ . CR',
     ], "77")
@@ -499,9 +519,9 @@ def test_each():
         'FOC-CLEAR',
         'VARIABLE _ECNT  0 _ECNT !',
         ': _INC-CNT ( wdg -- ) DROP 1 _ECNT +! ;',
-        _mk(0, 0, 1, 10, 1), 'FOC-ADD',
-        _mk(1, 0, 1, 10, 2), 'FOC-ADD',
-        _mk(2, 0, 1, 10, 3), 'FOC-ADD',
+        _mk(0, 0, 1, 10, 1), 'FOC-ADD DROP',
+        _mk(1, 0, 1, 10, 2), 'FOC-ADD DROP',
+        _mk(2, 0, 1, 10, 3), 'FOC-ADD DROP',
         "' _INC-CNT FOC-EACH",
         '_ECNT @ . CR',
     ], "3")
@@ -533,10 +553,10 @@ def _setup_grid():
     lines += _mk_named('_BL', 12, 0,  6, 20, 3)
     lines += _mk_named('_BR', 12, 40, 6, 20, 4)
     lines += [
-        '_TL @ FOC-ADD',
-        '_TR @ FOC-ADD',
-        '_BL @ FOC-ADD',
-        '_BR @ FOC-ADD',
+        '_TL @ FOC-ADD DROP',
+        '_TR @ FOC-ADD DROP',
+        '_BL @ FOC-ADD DROP',
+        '_BR @ FOC-ADD DROP',
         '_TL @ FOC-SET',  # Start at top-left
     ]
     return lines
@@ -606,7 +626,7 @@ def test_click_left():
         'FOC-CLEAR',
         '0 _HIT-ID !',
     ] + _mk_named('_W1', 5, 10, 3, 20, 55) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
         'F2D-CLICK-L',
         '_HIT-ID @ . CR',
     ], "55")
@@ -669,7 +689,7 @@ def test_dispatch_alt_del():
         'FOC-CLEAR',
         '0 _HIT-ID !',
     ] + _mk_named('_W1', 5, 10, 3, 20, 88) + [
-        '_W1 @ FOC-ADD',
+        '_W1 @ FOC-ADD DROP',
         'KEY-T-SPECIAL _EV !',
         'KEY-DEL _EV 8 + !',
         'KEY-MOD-ALT _EV 16 + !',
