@@ -73,6 +73,7 @@ REQUIRE ../../../liraq/uidl.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../runtime/practice-activation.f
 REQUIRE ../../../runtime/resource-registry.f
+REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../interop/endpoint.f
 REQUIRE ../../../interop/intent.f
 REQUIRE ../../../interop/job.f
@@ -309,7 +310,6 @@ _DESK-CURRENT-STATE CMP-CELL: _DTH-DESK-BG
 \  The hotbar shows the first twelve pinned rows of Desk's app catalog.
 
 12 CONSTANT _DESK-HOTBAR-PINS
-32 CONSTANT _DESK-MAX-INSTALLED
 
 \ Desk owns a deliberately small service namespace.  Entries borrow their
 \ immutable ID strings and late-bind each service through a getter so owner
@@ -363,8 +363,10 @@ _DESK-CURRENT-STATE _DSS-ENTRY-SIZE _DESK-SERVICE-CAPACITY *
     CMP-FIELD: _DESK-SERVICES
 _DESK-CURRENT-STATE CMP-CELL: _DESK-SERVICE-COUNT
 _DESK-CURRENT-STATE IENDPOINT-SIZE CMP-FIELD: _DESK-ENDPOINT
-_DESK-CURRENT-STATE CMP-CELL: _DESK-INSTALLED-N
-_DESK-CURRENT-STATE _DESK-MAX-INSTALLED CELLS CMP-FIELD: _DESK-INSTALLED
+\ The installed apps' descriptors, in a record table of addresses that
+\ doubles as apps are installed, so only memory bounds how many.
+_DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-INSTALLED
+: _DESK-INSTALLED-N  ( -- a ) _DESK-INSTALLED RTAB.COUNT ;
 _DESK-CURRENT-STATE CMP-CELL: _DESK-CATALOG
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAUNCHER-ID       \ open launcher's slot, or 0
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAUNCHER-STATUS   \ last open's status, or 0
@@ -593,7 +595,7 @@ VARIABLE _DIF-COMP
 : _DESK-INSTALLED-FIND  ( comp-desc -- app-desc | 0 )
     _DIF-COMP !
     _DESK-INSTALLED-N @ 0 ?DO
-        I CELLS _DESK-INSTALLED + @ DUP APP.COMP-DESC @
+        I _DESK-INSTALLED 8 RTAB-NTH @ DUP APP.COMP-DESC @
         _DIF-COMP @ = IF UNLOOP EXIT THEN
         DROP
     LOOP
@@ -607,11 +609,12 @@ VARIABLE _DII-COMP
     _DII-APP !
     _DII-APP @ APP.COMP-DESC @ _DII-COMP !
     _DII-COMP @ _DESK-INSTALLED-FIND IF 0 EXIT THEN
-    _DESK-INSTALLED-N @ _DESK-MAX-INSTALLED >= IF CREG-E-FULL EXIT THEN
+    \ Room first, so an app memory cannot hold leaves nothing registered.
+    _DESK-INSTALLED 8 RTAB-RESERVE IF CREG-E-NOMEM EXIT THEN
     _DII-COMP @ _DESK-REGISTRY @ CREG-TYPE-ENSURE ?DUP IF EXIT THEN
     _DII-COMP @ _DESK-INTENTS @ CINT-REGISTER-COMP ?DUP IF EXIT THEN
     _DII-APP @
-    _DESK-INSTALLED-N @ CELLS _DESK-INSTALLED + !
+    _DESK-INSTALLED-N @ _DESK-INSTALLED 8 RTAB-NTH !
     1 _DESK-INSTALLED-N +!
     0 ;
 
@@ -2074,7 +2077,11 @@ VARIABLE _DMC-CANDIDATE
     ABORT" desk: machine TLS trust unavailable"
     _DESK-XIO-INIT XIO-S-OK <>
     ABORT" desk: external I/O service unavailable"
-    0 _DESK-INSTALLED-N !
+    \ The installed apps' first room is taken here, as Desk's other tables
+    \ are, so an install while the room lasts takes no memory.
+    _DESK-INSTALLED RTAB-SIZE 0 FILL
+    _DESK-INSTALLED 8 RTAB-RESERVE
+    ABORT" desk: installed-app table allocation failed"
     CREG-NEW 0<> ABORT" desk: registry allocation failed" _DESK-REGISTRY !
     CPOLICY-SIZE ALLOCATE
     0<> ABORT" desk: policy allocation failed"
@@ -2205,6 +2212,7 @@ VARIABLE _DIFI-XIO-STATUS
     _DESK-AGENT-SOURCE @ ?DUP IF APSOURCE-FREE THEN
     _DESK-JOBS @ ?DUP IF CJOB-TABLE-FREE THEN
     _DESK-INTENTS @ ?DUP IF CINT-FREE THEN
+    _DESK-INSTALLED 8 RTAB-FREE
     _DESK-POLICY @ ?DUP IF FREE THEN
     _DESK-REGISTRY @ ?DUP IF CREG-FREE THEN
     0 ABUILD-CATALOG!

@@ -1,10 +1,18 @@
 # Durable applet catalog
 
 `akashic/tui/app-catalog.f` owns the installed-applet index at
-`/app-catalog.bin`.  It is bounded to 32 rows and uses a strict version-one
-binary codec: exact file length, CRC-32, canonical zero padding, valid UTF-8,
-one built-in/package kind bit, known flags only, and unique nonempty component
-IDs.  Decode rejects trailing data and publishes no partial candidate.
+`/app-catalog.bin`.  Only memory bounds how many rows it holds.  It uses a
+strict version-one binary codec: exact file length, CRC-32, canonical zero
+padding, valid UTF-8, one built-in/package kind bit, known flags only, and
+unique nonempty component IDs.  Decode rejects trailing data and publishes no
+partial candidate.  A file of N rows takes `ACAT-FILE-BYTES` of N bytes, a
+64-byte header and 464 bytes a row.
+
+The live and candidate tables lie on the heap with the same room, which
+doubles when a row needs it, 8 rows at least; the codec buffer takes the
+length of the file it reads or writes.  An entry's address therefore holds
+until the next row is added.  A row, a file or a table memory cannot hold is
+refused with `ACAT-S-NOMEM`, and the catalog stays as it was.
 
 Catalog mutations copy the live table into a candidate, encode it, and publish
 it through `VREPL-REPLACE`.  Live memory changes only after the replacement's

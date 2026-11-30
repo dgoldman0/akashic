@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Focused codec, persistence, upsert, and resolver tests for app-catalog.f."""
+"""Focused codec, persistence, upsert, and resolver tests for app-catalog.f.
+
+The catalog holds as many rows as memory does: 40 packages past the old 32
+are installed, saved with the catalog's file, and read back whole by a
+fresh catalog.
+"""
 
 from __future__ import annotations
 
@@ -63,7 +68,18 @@ def main() -> int:
             "CREATE _CTCOMP COMP-DESC ALLOT CREATE _CTAPP APP-DESC ALLOT",
             "CREATE _CPCOMP COMP-DESC ALLOT CREATE _CPAPP APP-DESC ALLOT",
             "CREATE _CNCOMP COMP-DESC ALLOT CREATE _CNAPP APP-DESC ALLOT",
-            "CREATE _CBUF ACAT-FILE-MAX 1+ ALLOT",
+            "CREATE _CBUF 20001 ALLOT",
+            "VARIABLE _CC5 VARIABLE _CC6",
+            "CREATE _CID 16 ALLOT CREATE _CMP 16 ALLOT",
+            # "org.test.pNN" and "/pkg/pNN.toml" for package N.
+            ': CT-ID ( n -- a u ) S" org.test.p00" _CID SWAP CMOVE '
+            "DUP 10 / 48 + _CID 10 + C! 10 MOD 48 + _CID 11 + C! _CID 12 ;",
+            ': CT-MANIFEST ( n -- a u ) S" /pkg/p00.toml" _CMP SWAP CMOVE '
+            "DUP 10 / 48 + _CMP 6 + C! 10 MOD 48 + _CMP 7 + C! _CMP 13 ;",
+            # Installs 40 packages, the statuses ORed together.
+            ": CT-MANY ( c -- status ) 0 SWAP 40 0 DO "
+            'I CT-ID S" Many" S" 1.0" I CT-MANIFEST 0 9 PICK '
+            "ACAT-UPSERT-PACKAGE ROT OR SWAP LOOP DROP ;",
             "CREATE _CT-OPS VFS-OPS-SIZE ALLOT",
             "CREATE _CT-BINDING VFS-BINDING-DESC-SIZE ALLOT",
             ": CT-BINDING-RESET VFS-RAM-OPS _CT-OPS VFS-OPS-SIZE CMOVE "
@@ -154,7 +170,7 @@ def main() -> int:
             "DUP ACE.DESC @ . ACE.STATE @ . "
             'S" org.test.package" _CC2 @ ACAT-FIND-ID '
             "DUP ACE.DESC @ . ACE.STATE @ . "
-            "_CBUF ACAT-FILE-MAX _CC2 @ ACAT-ENCODE _CS ! _CU ! "
+            "_CBUF 20000 _CC2 @ ACAT-ENCODE _CS ! _CU ! "
             "_CS @ . _CU @ . "
             "_CTP @ ACAT-NEW _CS ! _CC3 ! _CS @ . "
             "_CBUF _CU @ _CC3 @ ACAT-DECODE . _CC3 @ ACAT-COUNT . "
@@ -168,6 +184,16 @@ def main() -> int:
             "_CC4 @ ACAT-ACTIVATE . _CC4 @ ACAT-READONLY? . _CC4 @ ACAT-COUNT . "
             "_CNAPP _DESK-BUILTIN-DEFAULT-FLAGS _CC4 @ "
             "ACAT-BIND-BUILTIN . _CC4 @ ACAT-COUNT . "
+            # Forty packages past the old 32 are saved with the file and a
+            # fresh catalog reads all 42 rows back, the last one whole.
+            "_CTP @ ACAT-NEW _CS ! _CC5 ! _CS @ . "
+            "_CC5 @ ACAT-ACTIVATE . _CC5 @ ACAT-COUNT . "
+            "_CC5 @ CT-MANY . _CC5 @ ACAT-COUNT . _CC5 @ ACAT-FREE "
+            "_CTP @ ACAT-NEW _CS ! _CC6 ! _CS @ . "
+            "_CC6 @ ACAT-ACTIVATE . _CC6 @ ACAT-COUNT . "
+            "39 CT-ID _CC6 @ ACAT-FIND-ID DUP ACE-MANIFEST$ TYPE SPACE "
+            "ACE.STATE @ . "
+            "_CBUF 20000 _CC6 @ ACAT-ENCODE . . _CC6 @ ACAT-FREE "
             'S" CATEND" TYPE',
         ]
     )
@@ -206,7 +232,8 @@ def main() -> int:
         "14 Package two 3 Package two -1 0 3 0 -1 0 0 1 2 "
         "0 0 2 0 0 0 1 "
         "0 992 0 0 2 2 2 2 2 "
-        "0 0 -1 2 7 2"
+        "0 0 -1 2 7 2 "
+        "0 0 2 0 42 0 0 42 /pkg/p39.toml 1 0 19552"
     )
     if actual != expected:
         print("FAIL: catalog result mismatch")

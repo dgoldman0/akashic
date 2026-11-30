@@ -840,7 +840,7 @@ def test_desktop_apt1_leaf_composes_the_generic_hybrid_screen_producer() -> None
         "APT1-DESK-DIALOGS-NATIVE-CAPACITY",
         "APT1-DESK-TX-CAPACITY",
     ]
-    assert "_DESK-MAX-INSTALLED CONSTANT _A1D-UIDL-BINDINGS" in code
+    assert "32 CONSTANT _A1D-UIDL-BINDINGS" in code
     assert "_UTUI-MAX-ELEMS CONSTANT _A1D-UIDL-RECORDS" in code
     assert "_UCTX-STRS-SZ CONSTANT _A1D-UIDL-TEXT-U" in code
     assert (

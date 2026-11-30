@@ -75,7 +75,10 @@ REQUIRE desk-system-settings.f
 \ Resolve every caller-controlled calculation before the first XBUF.  The
 \ checked derivations below bound the largest native payload of each kind,
 \ which sizes the transport's frames, before allocating.
-_DESK-MAX-INSTALLED CONSTANT _A1D-UIDL-BINDINGS
+\ RUHA's document records Desk lends: one for each of 32 documents.  A
+\ document past them attaches as CELL until the records grow with the
+\ banks, as the UIDL capacity plan's slice 9 sets out.
+32 CONSTANT _A1D-UIDL-BINDINGS
 _UTUI-MAX-ELEMS CONSTANT _A1D-UIDL-RECORDS
 _UCTX-STRS-SZ CONSTANT _A1D-UIDL-TEXT-U
 _A1D-UIDL-BINDINGS _A1D-UIDL-RECORDS _A1D-CAPACITY*

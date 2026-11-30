@@ -202,3 +202,60 @@ def test_desks_per_pass_service_delivers_the_requests_queued(desk):
         '_T-INST DESK-SERVICE-CB .  _T-DONE @ 1 = .',
         '_T-INST DESK-SERVICE-CB 0= .  _T-DONE @ 1 = .',
     ], '-1 -1 -1 -1 -1 -1')
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  §8 — Installed apps grow with what is installed
+# ═══════════════════════════════════════════════════════════════════
+
+INSTALL_HELPERS = [
+    '40 CONSTANT _T-APP-N',
+    'CREATE _T-COMPS _T-APP-N COMP-DESC * ALLOT',
+    'CREATE _T-APPS _T-APP-N APP-DESC * ALLOT',
+    'CREATE _T-IDS _T-APP-N 16 * ALLOT  VARIABLE _T-HOGS',
+    ': _T-COMP  ( i -- comp ) COMP-DESC * _T-COMPS + ;',
+    ': _T-APP  ( i -- app ) APP-DESC * _T-APPS + ;',
+    # "org.test.appNN" for app N.
+    ': _T-ID  ( i -- a u ) DUP 16 * _T-IDS + >R S" org.test.app00" R@ SWAP CMOVE',
+    '    DUP 10 / 48 + R@ 12 + C!  10 MOD 48 + R@ 13 + C!  R> 14 ;',
+    ': _T-APP-INIT  ( i -- ) DUP _T-COMP COMP-DESC-INIT',
+    '    DUP _T-ID 2 PICK _T-COMP COMP.ID-U ! OVER _T-COMP COMP.ID-A !',
+    '    S" 1.0" 2 PICK _T-COMP COMP.VERSION-U ! OVER _T-COMP COMP.VERSION-A !',
+    '    DUP _T-APP APP-DESC-INIT  DUP _T-COMP SWAP _T-APP APP.COMP-DESC ! ;',
+    ': _T-APPS-INIT  ( -- ) _T-APP-N 0 DO I _T-APP-INIT LOOP ;',
+    ': _T-INSTALL  ( n -- ior ) 0 SWAP 0 ?DO I _T-APP DESK-INSTALL OR LOOP ;',
+    ': _T-ALL-FOUND?  ( -- flag )',
+    '    -1 _T-APP-N 0 DO I _T-COMP _DESK-INSTALLED-FIND I _T-APP = AND LOOP ;',
+    ': _T-HOG  ( -- ) 0 _T-HOGS ! 65536 BEGIN DUP 16 >= WHILE',
+    '    DUP ALLOCATE IF DROP 2/ ELSE _T-HOGS @ OVER ! _T-HOGS ! THEN REPEAT DROP ;',
+    ': _T-UNHOG  ( -- ) BEGIN _T-HOGS @ ?DUP WHILE DUP @ _T-HOGS ! FREE REPEAT ;',
+    ': _T-DESK-RUNTIME  ( -- ) T-DESK',
+    '    CREG-NEW THROW _DESK-REGISTRY !  CINT-NEW THROW _DESK-INTENTS ! ;',
+    ': _T-DESK-RUNTIME-FREE  ( -- ) _DESK-INSTALLED 8 RTAB-FREE',
+    '    _DESK-INTENTS @ CINT-FREE  _DESK-REGISTRY @ CREG-FREE ;',
+]
+
+
+def test_desk_installs_apps_past_the_old_32(desk):
+    """Desk installs as many apps as memory holds: 40, past the 32 it once
+    took, each found again, a repeat install changing nothing."""
+    check(desk, "installed-past-32", INSTALL_HELPERS + [
+        '_T-DESK-RUNTIME _T-APPS-INIT',
+        '_T-APP-N _T-INSTALL .  _DESK-INSTALLED-N @ .  _T-ALL-FOUND? .',
+        '0 _T-APP DESK-INSTALL .  _DESK-INSTALLED-N @ .',
+        '_DESK-INSTALLED RTAB.ROOM @ .',
+        '_T-DESK-RUNTIME-FREE',
+    ], '0 40 -1 0 40 64')
+
+
+def test_an_install_memory_cannot_hold_is_refused(desk):
+    """With memory exhausted, an install that needs a larger table answers
+    CREG-E-NOMEM and registers nothing; with memory back it succeeds."""
+    check(desk, "install-nomem", INSTALL_HELPERS + [
+        '_T-DESK-RUNTIME _T-APPS-INIT',
+        '8 _T-INSTALL .  _DESK-INSTALLED-N @ .',
+        '_T-HOG 8 _T-APP DESK-INSTALL _T-UNHOG CREG-E-NOMEM = .',
+        '_DESK-INSTALLED-N @ .  8 _T-ID _DESK-REGISTRY @ CREG-TYPE-FIND 0= .',
+        '8 _T-APP DESK-INSTALL .  _DESK-INSTALLED-N @ .',
+        '_T-DESK-RUNTIME-FREE',
+    ], '0 8 -1 8 -1 0 9')

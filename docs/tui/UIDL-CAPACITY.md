@@ -6,9 +6,14 @@ is done: the rich adapter's (RUHA's) snapshot banks grow from Desk's memory
 source to what the snapshots need, and no longer follow UIDL's limits. This
 plan does not cover the banks. RUHA's work spans still follow those limits
 (section 6). Each slice is approved on its own. Decisions lists what is open.
-One part of slice 9 is built since: the component registry's type and
-instance tables grow with what they hold (`runtime/registry.f`), and the
-refactor ratchet no longer pins `CREG-MAX-TYPES` or `CREG-MAX-INSTANCES`.
+Parts of slice 9 are built since: the component registry's type and
+instance tables grow with what they hold (`runtime/registry.f`), as do
+Desk's installed applications (`tui/applets/desk/desk.f`) and the catalog's
+live and candidate tables and codec buffer (`tui/app-catalog.f`), and the
+refactor ratchet no longer pins `CREG-MAX-TYPES`, `CREG-MAX-INSTANCES` or
+`_DESK-MAX-INSTALLED`. RUHA's document records keep 32, now a constant of
+`tui/desk-apt1.f`'s own, and the built-ins and startup launches still drop
+silently past 32 and 8.
 
 Line references are to e5908dc7. Source paths are under `akashic/`;
 `docs/` and `local_testing/` paths start at the repository's root; MegaPad
