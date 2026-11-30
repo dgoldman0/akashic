@@ -33,11 +33,13 @@ PROVIDED akashic-record-table
 \ Record INDEX of a table of ELEMENT-U-byte records.
 : RTAB-NTH  ( index table element-u -- record ) ROT * SWAP @ + ;
 
-\ Room for one more record of ELEMENT-U bytes.  Growing doubles the room,
+\ Room for N more records of ELEMENT-U bytes.  Growing doubles the room,
+\ 8 records at least, or takes the room needed when that is more; it
 \ copies the records and wipes the old array.
-: RTAB-RESERVE  ( table element-u -- status )
-    OVER RTAB.COUNT @ 2 PICK RTAB.ROOM @ < IF 2DROP RTAB-S-OK EXIT THEN
-    OVER RTAB.ROOM @ 2 * 8 MAX               ( table u room' )
+: RTAB-ROOM  ( n table element-u -- status )
+    ROT 2 PICK RTAB.COUNT @ +                ( table u need )
+    DUP 3 PICK RTAB.ROOM @ > 0= IF DROP 2DROP RTAB-S-OK EXIT THEN
+    2 PICK RTAB.ROOM @ 2 * 8 MAX MAX         ( table u room' )
     2DUP * DUP ALLOCATE IF
         2DROP 2DROP DROP RTAB-S-NOMEM EXIT
     THEN                                     ( table u room' bytes new )
@@ -50,6 +52,9 @@ PROVIDED akashic-record-table
     3 PICK !
     ROT RTAB.ROOM ! DROP
     RTAB-S-OK ;
+
+\ Room for one more record of ELEMENT-U bytes.
+: RTAB-RESERVE  ( table element-u -- status ) 1 -ROT RTAB-ROOM ;
 
 \ Opens a zeroed slot at INDEX, moving later records up; the table has
 \ room.

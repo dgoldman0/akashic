@@ -7,6 +7,7 @@ PROVIDED akashic-interop-intent
 REQUIRE ../runtime/registry.f
 REQUIRE ../text/utf8.f
 REQUIRE ../utils/memory-span.f
+REQUIRE ../utils/record-table.f
 
 \ Negotiation results are distinct from request-bus dispatch results.  An
 \ intent match nominates a handler; it never grants the handler's capability.
@@ -17,6 +18,7 @@ REQUIRE ../utils/memory-span.f
 4 CONSTANT CINT-S-STALE-CHOICE
 5 CONSTANT CINT-S-UNAVAILABLE
 6 CONSTANT CINT-S-STALE-HANDLER
+7 CONSTANT CINT-S-NOMEM
 
 128 CONSTANT CINT-TEXT-MAX
 
@@ -50,7 +52,9 @@ REQUIRE ../utils/memory-span.f
 
 : CINT-DESC-INIT  ( desc -- ) CINT-DESC-SIZE 0 FILL ;
 
-32 CONSTANT CINT-MAX
+\ The router holds each entry in a block of its own, which stays where it
+\ is while the router lives, and the entries' addresses in a record table
+\ that grows as entries are registered, so only memory bounds the router.
 112 CONSTANT CINT-ENTRY-SIZE
 
  0 CONSTANT _CIE-ID-A
@@ -82,15 +86,14 @@ REQUIRE ../utils/memory-span.f
 : CIE.MEDIA-A    ( entry -- a ) _CIE-MEDIA-A + ;
 : CIE.MEDIA-U    ( entry -- a ) _CIE-MEDIA-U + ;
 
- 0 CONSTANT _CIR-COUNT
- 8 CONSTANT _CIR-NEXT-ORDER
-16 CONSTANT _CIR-ENTRIES
-_CIR-ENTRIES CINT-MAX CINT-ENTRY-SIZE * + CONSTANT _CIR-EPOCH
-_CIR-EPOCH 8 + CONSTANT CINT-SIZE
+ 0 CONSTANT _CIR-ENTRIES          \ record table of entry addresses
+24 CONSTANT _CIR-NEXT-ORDER
+32 CONSTANT _CIR-EPOCH
+40 CONSTANT CINT-SIZE
 
-: CINT.COUNT    ( router -- a ) _CIR-COUNT + ;
+: CINT.ENTRIES  ( router -- table ) _CIR-ENTRIES + ;
+: CINT.COUNT    ( router -- a ) CINT.ENTRIES RTAB.COUNT ;
 : CINT.NEXT     ( router -- a ) _CIR-NEXT-ORDER + ;
-: CINT.ENTRIES  ( router -- a ) _CIR-ENTRIES + ;
 : CINT.EPOCH    ( router -- a ) _CIR-EPOCH + ;
 
 VARIABLE _CINT-NEXT-EPOCH
@@ -109,19 +112,41 @@ VARIABLE _CINT-NEXT-EPOCH
     1 OVER CINT.NEXT !
     _CINT-FRESH-EPOCH OVER CINT.EPOCH ! 0 ;
 
-: CINT-FREE  ( router -- )
-    ?DUP IF DUP CINT-SIZE 0 FILL FREE THEN ;
+\ The cell holding entry INDEX's address.
+: _CINT-CELL  ( index router -- cell ) CINT.ENTRIES 8 RTAB-NTH ;
 
+\ Wipes and frees the router's entries from INDEX on, leaving INDEX.
+: _CINT-TRIM  ( index router -- )
+    BEGIN 2DUP CINT.COUNT @ < WHILE
+        -1 OVER CINT.COUNT +!
+        DUP CINT.COUNT @ OVER _CINT-CELL
+        DUP @ DUP CINT-ENTRY-SIZE 0 FILL FREE 0 SWAP !
+    REPEAT 2DROP ;
+
+: CINT-FREE  ( router -- )
+    ?DUP IF
+        0 OVER _CINT-TRIM
+        DUP CINT.ENTRIES 8 RTAB-FREE
+        DUP CINT-SIZE 0 FILL FREE
+    THEN ;
+
+\ Whether ROUTER is one its words can read: its count within its table's
+\ room, the table present when it has room.
 : CINT-VALID?  ( router -- flag )
     DUP 0= IF DROP 0 EXIT THEN
-    DUP CINT.COUNT @ DUP 0>= SWAP CINT-MAX <= AND
+    DUP CINT.COUNT @ DUP 0>= SWAP 2 PICK CINT.ENTRIES RTAB.ROOM @ <= AND
+    OVER CINT.ENTRIES RTAB.ROOM @ 0= 2 PICK CINT.ENTRIES @ 0<> OR AND
     OVER CINT.NEXT @ 0> AND
     SWAP CINT.EPOCH @ 0> AND ;
 
 : CINT-NTH  ( index router -- entry | 0 )
     >R R@ CINT-VALID? 0= IF DROP R> DROP 0 EXIT THEN
     DUP 0< OVER R@ CINT.COUNT @ >= OR IF DROP R> DROP 0 EXIT THEN
-    CINT-ENTRY-SIZE * R> CINT.ENTRIES + ;
+    R> _CINT-CELL @ ;
+
+\ Room for N more entries' addresses, or CREG-E-NOMEM.
+: _CINT-ROOM  ( n router -- ior )
+    CINT.ENTRIES 8 RTAB-ROOM IF CREG-E-NOMEM ELSE 0 THEN ;
 
 : _CINT-TEXT-VALID?  ( addr len -- flag )
     DUP 0< IF 2DROP 0 EXIT THEN
@@ -180,18 +205,19 @@ VARIABLE _CICAP-P
     _CIR-CAP @ _CIR-DESC @ _CINT-CAP-IN-COMP? 0= IF
         CREG-E-NOT-FOUND EXIT
     THEN
-    _CIR-R @ CINT.COUNT @ CINT-MAX >= IF CREG-E-FULL EXIT THEN
-    _CIR-R @ CINT.COUNT @ CINT-ENTRY-SIZE *
-    _CIR-R @ CINT.ENTRIES + DUP >R
+    1 _CIR-R @ _CINT-ROOM ?DUP IF EXIT THEN
+    CINT-ENTRY-SIZE ALLOCATE IF DROP CREG-E-NOMEM EXIT THEN
+    DUP CINT-ENTRY-SIZE 0 FILL >R
     _CIR-ID-A @ R@ CIE.ID-A !
     _CIR-ID-U @ R@ CIE.ID-U !
     _CIR-DESC @ R@ CIE.COMP-DESC !
     _CIR-CAP @ R@ CIE.CAP !
     _CIR-PRI @ R@ CIE.PRIORITY !
-    _CIR-R @ CINT.NEXT @ R@ _CIE-ORDER + !
+    _CIR-R @ CINT.NEXT @ R@ CIE.ORDER !
     1 _CIR-R @ CINT.NEXT +!
+    R> _CIR-R @ CINT.COUNT @ _CIR-R @ _CINT-CELL !
     1 _CIR-R @ CINT.COUNT +!
-    DROP R> DROP 0 ;
+    0 ;
 
 VARIABLE _CIDR-I
 VARIABLE _CIDR-C
@@ -221,12 +247,17 @@ VARIABLE _CIDR-E
 
 VARIABLE _CIC-DESC
 VARIABLE _CIC-R
+VARIABLE _CIC-COUNT
+VARIABLE _CIC-NEXT
 
+\ Registers every intent COMP-DESC declares, or none: a declaration that
+\ fails leaves the router as it was, and so does a refusal for memory.
 : CINT-REGISTER-COMP  ( comp-desc router -- ior )
     _CIC-R ! _CIC-DESC !
     _CIC-R @ CINT-VALID? 0= IF CREG-E-NOT-FOUND EXIT THEN
     _CIC-DESC @ COMP-CAPS-VALID? 0= IF CREG-E-NOT-FOUND EXIT THEN
-    _CIC-DESC @ COMP.INTENTS-N @ DUP 0< SWAP CINT-MAX > OR IF
+    _CIC-DESC @ COMP.INTENTS-N @
+        DUP 0< SWAP -1 1 RSHIFT CINT-DESC-SIZE / > OR IF
         CREG-E-NOT-FOUND EXIT
     THEN
     _CIC-DESC @ COMP.INTENTS-N @ 0>
@@ -235,8 +266,6 @@ VARIABLE _CIC-R
         CINT-DESC-SIZE * _CIC-DESC @ COMP.INTENTS-A @ SWAP
         MSPAN-NONWRAPPING? 0= IF CREG-E-NOT-FOUND EXIT THEN
     ELSE DROP THEN
-    _CIC-R @ CINT.COUNT @ _CIC-DESC @ COMP.INTENTS-N @ +
-        CINT-MAX > IF CREG-E-FULL EXIT THEN
     \ Validate the entire borrowed declaration array before mutating the
     \ router so one bad later descriptor cannot leave a partial install.
     _CIC-DESC @ COMP.INTENTS-N @ 0 ?DO
@@ -246,10 +275,17 @@ VARIABLE _CIC-R
             CREG-E-NOT-FOUND UNLOOP EXIT
         THEN
     LOOP
+    _CIC-DESC @ COMP.INTENTS-N @ _CIC-R @ _CINT-ROOM ?DUP IF EXIT THEN
+    _CIC-R @ CINT.COUNT @ _CIC-COUNT !
+    _CIC-R @ CINT.NEXT @ _CIC-NEXT !
     _CIC-DESC @ COMP.INTENTS-N @ 0 ?DO
         _CIC-DESC @ COMP.INTENTS-A @ I CINT-DESC-SIZE * +
         _CIC-DESC @ _CIC-R @ CINT-REGISTER-DESC
-        ?DUP IF UNLOOP EXIT THEN
+        ?DUP IF
+            _CIC-COUNT @ _CIC-R @ _CINT-TRIM
+            _CIC-NEXT @ _CIC-R @ CINT.NEXT !
+            UNLOOP EXIT
+        THEN
     LOOP
     0 ;
 
@@ -341,7 +377,7 @@ VARIABLE _CICH-C
     CINT-S-OK ;
 
 \ ---------------------------------------------------------------------
-\ Caller-owned selector and bounded Open With result
+\ Caller-owned selector and Open With result
 \ ---------------------------------------------------------------------
 
 0x53454C49 CONSTANT CINT-SELECTOR-MAGIC     \ "SELI"
@@ -408,8 +444,12 @@ VARIABLE _CISV-S
     _CISV-S @ CINTS.REGISTRY @ 0= AND IF 0 EXIT THEN
     -1 ;
 
+\ A result keeps its candidates' addresses in a record table of its own,
+\ which a negotiation grows to the router's entry count, so a result holds
+\ every candidate.  A caller initializes a result once, negotiates into it
+\ as often as it likes, and gives its table back with CINT-RESULT-FREE.
 0x52534549 CONSTANT CINT-RESULT-MAGIC       \ "RSEI"
-1          CONSTANT CINT-RESULT-ABI
+2          CONSTANT CINT-RESULT-ABI
 
  0 CONSTANT _CIRES-MAGIC
  8 CONSTANT _CIRES-ABI
@@ -417,9 +457,8 @@ VARIABLE _CISV-S
 24 CONSTANT _CIRES-STATUS
 32 CONSTANT _CIRES-SELECTED
 40 CONSTANT _CIRES-INSTANCE
-48 CONSTANT _CIRES-COUNT
-56 CONSTANT _CIRES-CANDIDATES
-_CIRES-CANDIDATES CINT-MAX 8 * + CONSTANT CINT-RESULT-SIZE
+48 CONSTANT _CIRES-CANDIDATES        \ record table of entry addresses
+72 CONSTANT CINT-RESULT-SIZE
 
 : CINTR.MAGIC      ( result -- a ) _CIRES-MAGIC + ;
 : CINTR.ABI        ( result -- a ) _CIRES-ABI + ;
@@ -427,26 +466,56 @@ _CIRES-CANDIDATES CINT-MAX 8 * + CONSTANT CINT-RESULT-SIZE
 : CINTR.STATUS     ( result -- a ) _CIRES-STATUS + ;
 : CINTR.SELECTED   ( result -- a ) _CIRES-SELECTED + ;
 : CINTR.INSTANCE   ( result -- a ) _CIRES-INSTANCE + ;
-: CINTR.COUNT      ( result -- a ) _CIRES-COUNT + ;
-: CINTR.CANDIDATES ( result -- a ) _CIRES-CANDIDATES + ;
+: CINTR.CANDIDATES ( result -- table ) _CIRES-CANDIDATES + ;
+: CINTR.COUNT      ( result -- a ) CINTR.CANDIDATES RTAB.COUNT ;
+: CINTR.ROOM       ( result -- a ) CINTR.CANDIDATES RTAB.ROOM ;
+
+\ The cell of candidate INDEX.
+: _CINT-SLOT  ( index result -- cell ) CINTR.CANDIDATES 8 RTAB-NTH ;
 
 VARIABLE _CIRT-N
 VARIABLE _CIRT-R
 
+\ Keeps COUNT candidates and zeroes the cells after them.
 : _CINT-RESULT-COUNT!  ( count result -- )
     _CIRT-R ! _CIRT-N !
-    _CIRT-N @ CINT-MAX < IF
-        _CIRT-R @ CINTR.CANDIDATES _CIRT-N @ 8 * +
-        CINT-MAX _CIRT-N @ - 8 * 0 FILL
+    _CIRT-R @ CINTR.ROOM @ _CIRT-N @ > IF
+        _CIRT-N @ _CIRT-R @ _CINT-SLOT
+        _CIRT-R @ CINTR.ROOM @ _CIRT-N @ - 8 * 0 FILL
     THEN
     _CIRT-N @ _CIRT-R @ CINTR.COUNT ! ;
 
+\ Makes RESULT an empty result holding no table.
 : CINT-RESULT-INIT  ( result -- )
     DUP CINT-RESULT-SIZE 0 FILL
     CINT-RESULT-MAGIC OVER CINTR.MAGIC !
     CINT-RESULT-ABI OVER CINTR.ABI !
     CINT-RESULT-SIZE OVER CINTR.SIZE !
     CINT-S-INVALID SWAP CINTR.STATUS ! ;
+
+\ Whether RESULT is a result whose table its words can use: its header,
+\ its table present exactly when it has room, its count within the room.
+: _CINT-RESULT-SHAPE?  ( result -- flag )
+    DUP 0= IF DROP 0 EXIT THEN
+    DUP CINTR.MAGIC @ CINT-RESULT-MAGIC =
+    OVER CINTR.ABI @ CINT-RESULT-ABI = AND
+    OVER CINTR.SIZE @ CINT-RESULT-SIZE = AND 0= IF DROP 0 EXIT THEN
+    DUP CINTR.ROOM @ DUP 0< IF 2DROP 0 EXIT THEN
+    0<> OVER CINTR.CANDIDATES @ 0<> = 0= IF DROP 0 EXIT THEN
+    DUP CINTR.COUNT @ DUP 0< SWAP ROT CINTR.ROOM @ > OR 0= ;
+
+\ Wipes and frees RESULT's table, leaving an empty result.
+: CINT-RESULT-FREE  ( result -- )
+    DUP _CINT-RESULT-SHAPE? 0= IF DROP EXIT THEN
+    DUP CINTR.CANDIDATES 8 RTAB-FREE
+    CINT-RESULT-INIT ;
+
+\ Empties RESULT, keeping its table's room.
+: _CINT-RESULT-RESET  ( result -- )
+    0 OVER _CINT-RESULT-COUNT!
+    CINT-S-INVALID OVER CINTR.STATUS !
+    0 OVER CINTR.SELECTED !
+    0 SWAP CINTR.INSTANCE ! ;
 
 VARIABLE _CIRV-R
 VARIABLE _CIRV-N
@@ -455,31 +524,23 @@ VARIABLE _CIRV-S
 : _CINT-RESULT-CANDIDATES-VALID?  ( result -- flag )
     DUP _CIRV-R ! CINTR.COUNT @ _CIRV-N !
     _CIRV-N @ 0 ?DO
-        I 8 * _CIRV-R @ CINTR.CANDIDATES + @ 0= IF
-            0 UNLOOP EXIT
-        THEN
+        I _CIRV-R @ _CINT-SLOT @ 0= IF 0 UNLOOP EXIT THEN
     LOOP
-    CINT-MAX _CIRV-N @ ?DO
-        I 8 * _CIRV-R @ CINTR.CANDIDATES + @ 0<> IF
-            0 UNLOOP EXIT
-        THEN
+    _CIRV-R @ CINTR.ROOM @ _CIRV-N @ ?DO
+        I _CIRV-R @ _CINT-SLOT @ 0<> IF 0 UNLOOP EXIT THEN
     LOOP
     -1 ;
 
 : CINT-RESULT-VALID?  ( result -- flag )
-    DUP 0= IF DROP 0 EXIT THEN _CIRV-R !
-    _CIRV-R @ CINTR.MAGIC @ CINT-RESULT-MAGIC <> IF 0 EXIT THEN
-    _CIRV-R @ CINTR.ABI @ CINT-RESULT-ABI <> IF 0 EXIT THEN
-    _CIRV-R @ CINTR.SIZE @ CINT-RESULT-SIZE <> IF 0 EXIT THEN
+    DUP _CINT-RESULT-SHAPE? 0= IF DROP 0 EXIT THEN _CIRV-R !
     _CIRV-R @ CINTR.STATUS @ DUP _CIRV-S !
-        DUP 0< SWAP CINT-S-STALE-HANDLER > OR IF 0 EXIT THEN
-    _CIRV-R @ CINTR.COUNT @ DUP _CIRV-N !
-        DUP 0< SWAP CINT-MAX > OR IF 0 EXIT THEN
+        DUP 0< SWAP CINT-S-NOMEM > OR IF 0 EXIT THEN
+    _CIRV-R @ CINTR.COUNT @ _CIRV-N !
     _CIRV-R @ _CINT-RESULT-CANDIDATES-VALID? 0= IF 0 EXIT THEN
     _CIRV-S @ CINT-S-OK = IF
         _CIRV-N @ 1 <> IF 0 EXIT THEN
         _CIRV-R @ CINTR.SELECTED @ DUP 0= IF DROP 0 EXIT THEN
-        _CIRV-R @ CINTR.CANDIDATES @ = EXIT
+        0 _CIRV-R @ _CINT-SLOT @ = EXIT
     THEN
     _CIRV-R @ CINTR.SELECTED @ 0<> IF 0 EXIT THEN
     _CIRV-R @ CINTR.INSTANCE @ 0<> IF 0 EXIT THEN
@@ -490,7 +551,7 @@ VARIABLE _CIRV-S
     >R DUP 0< OVER R@ CINTR.COUNT @ >= OR IF
         DROP R> DROP 0 EXIT
     THEN
-    8 * R> CINTR.CANDIDATES + @ ;
+    R> _CINT-SLOT @ ;
 
 : CINT-RESULT-NTH  ( index result -- entry | 0 )
     >R R@ CINT-RESULT-VALID? 0= IF DROP R> DROP 0 EXIT THEN
@@ -558,10 +619,10 @@ VARIABLE _CIN-BAD-AVAILABILITY
     _CIN-S @ CINTS.MEDIA-A @ _CIN-S @ CINTS.MEDIA-U @
     _CINT-DIM-EXACT? ;
 
+\ The negotiation took room for every entry of the router before it
+\ collects, so each match has a cell.
 : _CINT-RESULT-ADD  ( entry -- )
-    _CIN-E !
-    _CIN-O @ CINTR.COUNT @ DUP CINT-MAX >= IF DROP EXIT THEN
-    8 * _CIN-O @ CINTR.CANDIDATES + _CIN-E @ SWAP !
+    _CIN-O @ CINTR.COUNT @ _CIN-O @ _CINT-SLOT !
     1 _CIN-O @ CINTR.COUNT +! ;
 
 : _CINT-COLLECT  ( -- )
@@ -581,7 +642,7 @@ VARIABLE _CIN-BAD-AVAILABILITY
     _CIN-N @ 0 ?DO
         I _CIN-O @ _CINT-RESULT-RAW-NTH DUP _CINT-OWNER-KIND-RANK
         _CIN-MAX @ = IF
-            _CIN-W @ 8 * _CIN-O @ CINTR.CANDIDATES + !
+            _CIN-W @ _CIN-O @ _CINT-SLOT !
             1 _CIN-W +!
         ELSE DROP THEN
     LOOP
@@ -599,7 +660,7 @@ VARIABLE _CIN-BAD-AVAILABILITY
     0 _CIN-W ! _CIN-O @ CINTR.COUNT @ _CIN-N !
     _CIN-N @ 0 ?DO
         I _CIN-O @ _CINT-RESULT-RAW-NTH DUP _CINT-MEDIA-EXACT? IF
-            _CIN-W @ 8 * _CIN-O @ CINTR.CANDIDATES + !
+            _CIN-W @ _CIN-O @ _CINT-SLOT !
             1 _CIN-W +!
         ELSE DROP THEN
     LOOP
@@ -674,7 +735,7 @@ VARIABLE _CICR-I
         0 _CIN-O @ _CINT-RESULT-COUNT! EXIT
     THEN
     1 _CIN-O @ _CINT-RESULT-COUNT!
-    _CIN-E @ _CIN-O @ CINTR.CANDIDATES !
+    _CIN-E @ 0 _CIN-O @ _CINT-SLOT !
     _CIN-E @ _CIN-O @ CINTR.SELECTED !
     _CIN-I @ _CIN-O @ CINTR.INSTANCE !
     CINT-S-OK ;
@@ -685,7 +746,7 @@ VARIABLE _CICR-I
     _CIN-N @ 0 ?DO
         I _CIN-O @ _CINT-RESULT-RAW-NTH DUP _CINT-AVAILABILITY
         DUP CINT-S-OK = IF
-            DROP _CIN-W @ 8 * _CIN-O @ CINTR.CANDIDATES + !
+            DROP _CIN-W @ _CIN-O @ _CINT-SLOT !
             1 _CIN-W +!
         ELSE
             DUP CINT-S-STALE-HANDLER = IF
@@ -709,13 +770,18 @@ VARIABLE _CICR-I
 : _CINT-STATUS!  ( status -- status )
     DUP _CIN-O @ CINTR.STATUS ! ;
 
+\ RESULT must be an initialized result; anything else answers INVALID and
+\ is left alone.
 : CINT-NEGOTIATE  ( selector router result -- status )
     _CIN-O ! _CIN-R ! _CIN-S !
-    _CIN-O @ 0= IF CINT-S-INVALID EXIT THEN
-    _CIN-O @ CINT-RESULT-INIT
+    _CIN-O @ _CINT-RESULT-SHAPE? 0= IF CINT-S-INVALID EXIT THEN
+    _CIN-O @ _CINT-RESULT-RESET
     _CIN-S @ CINT-SELECTOR-VALID? 0=
     _CIN-R @ CINT-VALID? 0= OR IF
         CINT-S-INVALID _CINT-STATUS! EXIT
+    THEN
+    _CIN-R @ CINT.COUNT @ _CIN-O @ CINTR.CANDIDATES 8 RTAB-ROOM IF
+        CINT-S-NOMEM _CINT-STATUS! EXIT
     THEN
     _CINT-COLLECT
     _CIN-O @ CINTR.COUNT @ 0= IF
@@ -741,9 +807,11 @@ VARIABLE _CICR-I
 
 \ The legacy convenience call now succeeds only for one equally applicable
 \ handler.  PRIORITY remains readable for source compatibility but never
-\ resolves ambiguity.
+\ resolves ambiguity.  Its result gives its table back before it
+\ returns, so the call holds no memory between calls.
 CREATE _CINT-LEGACY-SELECTOR CINT-SELECTOR-SIZE ALLOT
 CREATE _CINT-LEGACY-RESULT CINT-RESULT-SIZE ALLOT
+_CINT-LEGACY-RESULT CINT-RESULT-INIT
 VARIABLE _CIL-A
 VARIABLE _CIL-U
 VARIABLE _CIL-R
@@ -754,7 +822,8 @@ VARIABLE _CIL-R
     _CIL-A @ _CINT-LEGACY-SELECTOR CINTS.ID-A !
     _CIL-U @ _CINT-LEGACY-SELECTOR CINTS.ID-U !
     _CINT-LEGACY-SELECTOR _CIL-R @ _CINT-LEGACY-RESULT CINT-NEGOTIATE
-    _CINT-LEGACY-RESULT CINTR.SELECTED @ SWAP ;
+    _CINT-LEGACY-RESULT CINTR.SELECTED @ SWAP
+    _CINT-LEGACY-RESULT CINT-RESULT-FREE ;
 
 : CINT-RESOLVE  ( id-a id-u router -- entry | 0 )
     CINT-RESOLVE-STATUS DUP CINT-S-OK = IF DROP EXIT THEN

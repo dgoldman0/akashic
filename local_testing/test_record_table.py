@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """utils/record-table.f on the native executor.
 
-Reserving room doubles it and keeps the records.  Inserting opens a zeroed
+Reserving room doubles it and keeps the records, and room for several
+records can be taken ahead.  Inserting opens a zeroed
 slot and moves later records up; deleting moves them down and wipes the
 slot it frees.  A table put to memory and taken back is the same bytes.
 The search words find a 32-byte key or a u64 id, or where it belongs, and
@@ -80,6 +81,31 @@ def test_inserting_keeps_order_and_doubles_the_room(forth):
         [5, 8],
         [10, 20, 30, 40, 50, 60, 70, 80, 90],
         [9, 16],
+    ]
+
+
+def test_room_is_taken_ahead_for_several_records(forth):
+    # Room asked for past a doubling is taken whole; room already there is
+    # kept, and a table memory cannot grow is left as it was.
+    lines = run(forth, [
+        "12 TB TU RTAB-ROOM . T-SHAPE",
+        "TB @ 5 TB TU RTAB-ROOM . TB @ = . CR",
+        "1 10 T-ADD 2 20 T-ADD 3 30 T-ADD 4 40 T-ADD 5 50 T-ADD 6 60 T-ADD",
+        "7 70 T-ADD 8 80 T-ADD 9 90 T-ADD 10 100 T-ADD 11 110 T-ADD 12 120 T-ADD",
+        "T-SHAPE",
+        "1 TB TU RTAB-ROOM . T-SHAPE",
+        "30 TB TU RTAB-ROOM . T-SHAPE",
+        "TB @ 100 TB 1099511627776 RTAB-ROOM . TB @ = . T-SHAPE",
+        "T-VALUES",
+    ])
+    assert lines == [
+        [OK, 0, 12],
+        [OK, -1],
+        [12, 12],
+        [OK, 12, 24],
+        [OK, 12, 48],
+        [NOMEM, -1, 12, 48],
+        [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120],
     ]
 
 

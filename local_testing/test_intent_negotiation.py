@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Focused deterministic handler-negotiation contracts."""
+"""Focused deterministic handler-negotiation contracts.
+
+The router holds as many intents as memory does, and a negotiation keeps
+every candidate.  Registration with memory exhausted refuses with
+CREG-E-NOMEM and leaves the router as it was, a component's intents
+included, and a negotiation refuses with CINT-S-NOMEM.
+"""
 
 from __future__ import annotations
 
@@ -46,11 +52,22 @@ CREATE _in-instances _IN-HANDLER-N 8 * ALLOT
 VARIABLE _in-router
 VARIABLE _in-other-router
 VARIABLE _in-capacity-router
+VARIABLE _in-memory-router
 VARIABLE _in-registry
 VARIABLE _in-replacement
+VARIABLE _in-hogs
+VARIABLE _in-reserve
+VARIABLE _in-next
+VARIABLE _in-first-entry
+
+\ Past the 32 intents the router once held.
+40 CONSTANT _IN-MANY
 
 CREATE _in-selector CINT-SELECTOR-SIZE ALLOT
 CREATE _in-result CINT-RESULT-SIZE ALLOT
+CREATE _in-fresh-result CINT-RESULT-SIZE ALLOT
+CREATE _in-multi-intents 3 CINT-DESC-SIZE * ALLOT
+CREATE _in-multi-component COMP-DESC ALLOT
 CREATE _in-choice CINT-CHOICE-SIZE ALLOT
 CREATE _in-foreign-cap CAP-DESC ALLOT
 CREATE _in-text CINT-TEXT-MAX 1+ ALLOT
@@ -138,7 +155,7 @@ VARIABLE _in-stale-entry
 
 : _in-entry  ( index -- entry ) _in-router @ CINT-NTH ;
 : _in-result-slot  ( index -- cell )
-    8 * _in-result CINTR.CANDIDATES + ;
+    8 * _in-result CINTR.CANDIDATES @ + ;
 
 : _in-negotiate  ( router -- status )
     _in-selector SWAP _in-result CINT-NEGOTIATE ;
@@ -147,6 +164,7 @@ VARIABLE _in-stale-entry
 
 : _in-setup  ( -- )
     _in-handler-setup
+    _in-result CINT-RESULT-INIT
     CINT-NEW DUP 0= _in-assert DROP _in-router !
     CINT-NEW DUP 0= _in-assert DROP _in-other-router !
     CINT-NEW DUP 0= _in-assert DROP _in-capacity-router !
@@ -166,7 +184,8 @@ VARIABLE _in-stale-entry
     CINT-ENTRY-SIZE 112 = _in-assert
     CINT-SELECTOR-SIZE 128 = _in-assert
     CINT-CHOICE-SIZE 80 = _in-assert
-    CINT-RESULT-SIZE 312 = _in-assert
+    CINT-RESULT-SIZE 72 = _in-assert
+    CINT-SIZE 40 = _in-assert
     _in-router @ CINT-VALID? _in-assert
     _in-router @ CINT.COUNT @ 4 = _in-assert
     0 _in-entry CIE.PRIORITY @ 1 = _in-assert
@@ -189,6 +208,7 @@ VARIABLE _in-stale-entry
     3 _in-result CINT-RESULT-NTH 3 _in-entry = _in-assert
     4 _in-result CINT-RESULT-NTH 0= _in-assert
     -1 _in-result CINT-RESULT-NTH 0= _in-assert
+    _in-result CINTR.ROOM @ 4 > _in-assert
     4 _in-result-slot @ 0= _in-assert
 
     _in-selector-init S" missing.intent"
@@ -374,29 +394,121 @@ VARIABLE _in-stale-entry
     CAP-K-COMMAND _in-foreign-cap CAP.KIND !
     0 _in-cap 0 _in-intent CINTD.CAP !
 
-    \ The text and router bounds fail before mutation, while all 32 valid
-    \ registrations remain visible as a deterministic Open With set.
+    \ The text bound fails before mutation.  The router holds intents past
+    \ the 32 it once did, keeps each entry where it was registered, and a
+    \ negotiation keeps every one as a deterministic Open With set.
     _in-text CINT-TEXT-MAX 1+ 0 _in-component 0 _in-cap 0
         _in-capacity-router @ CINT-REGISTER
         CREG-E-NOT-FOUND = _in-assert
     _in-capacity-router @ CINT.COUNT @ 0= _in-assert
-    CINT-MAX 0 ?DO
+    _in-text CINT-TEXT-MAX 0 _in-component 0 _in-cap 0
+        _in-capacity-router @ CINT-REGISTER 0= _in-assert
+    0 _in-capacity-router @ CINT-NTH _in-first-entry !
+    _IN-MANY 1 ?DO
         _in-text CINT-TEXT-MAX 0 _in-component 0 _in-cap I
             _in-capacity-router @ CINT-REGISTER 0= _in-assert
     LOOP
-    _in-capacity-router @ CINT.COUNT @ CINT-MAX = _in-assert
-    _in-text CINT-TEXT-MAX 0 _in-component 0 _in-cap 0
-        _in-capacity-router @ CINT-REGISTER CREG-E-FULL = _in-assert
-    0 _in-component _in-capacity-router @ CINT-REGISTER-COMP
-        CREG-E-FULL = _in-assert
-    _in-capacity-router @ CINT.COUNT @ CINT-MAX = _in-assert
+    _in-capacity-router @ CINT.COUNT @ _IN-MANY = _in-assert
+    0 _in-capacity-router @ CINT-NTH _in-first-entry @ = _in-assert
+    _IN-MANY 1- _in-capacity-router @ CINT-NTH CIE.PRIORITY @
+        _IN-MANY 1- = _in-assert
+    0 _in-component _in-capacity-router @ CINT-REGISTER-COMP 0= _in-assert
+    _in-capacity-router @ CINT.COUNT @ _IN-MANY 1+ = _in-assert
+    _in-capacity-router @ CINT-VALID? _in-assert
     _in-selector CINT-SELECTOR-INIT
     _in-text CINT-TEXT-MAX _in-selector CINTS.ID-U !
         _in-selector CINTS.ID-A !
     _in-capacity-router @ _in-negotiate CINT-S-AMBIGUOUS = _in-assert
-    _in-result CINTR.COUNT @ CINT-MAX = _in-assert
-    CINT-MAX 1- _in-result CINT-RESULT-NTH 0<> _in-assert
-    CINT-MAX _in-result CINT-RESULT-NTH 0= _in-assert ;
+    _in-result CINTR.COUNT @ _IN-MANY = _in-assert
+    _in-result CINT-RESULT-VALID? _in-assert
+    _IN-MANY 1- _in-result CINT-RESULT-NTH
+        _IN-MANY 1- _in-capacity-router @ CINT-NTH = _in-assert
+    _IN-MANY _in-result CINT-RESULT-NTH 0= _in-assert ;
+
+\ Takes every block memory has, as a chain through each block's first cell.
+: _in-hog  ( -- )
+    0 _in-hogs !
+    65536 BEGIN DUP 16 >= WHILE
+        DUP ALLOCATE IF DROP 2/ ELSE _in-hogs @ OVER ! _in-hogs ! THEN
+    REPEAT DROP ;
+
+: _in-unhog  ( -- )
+    BEGIN _in-hogs @ ?DUP WHILE DUP @ _in-hogs ! FREE REPEAT ;
+
+\ Whether the U bytes at A are all zero.
+: _in-zero?  ( a u -- flag )
+    0 ?DO DUP I + C@ IF DROP 0 UNLOOP EXIT THEN LOOP DROP -1 ;
+
+: _in-multi-setup  ( -- )
+    3 0 DO
+        0 _in-intent _in-multi-intents I CINT-DESC-SIZE * +
+        CINT-DESC-SIZE MOVE
+    LOOP
+    0 _in-component _in-multi-component COMP-DESC MOVE
+    _in-multi-intents _in-multi-component COMP.INTENTS-A !
+    3 _in-multi-component COMP.INTENTS-N ! ;
+
+\ With memory exhausted, registration refuses and the router is as it was:
+\ no room for an entry's address, no block for an entry, and a component
+\ whose second intent finds no block keeps none of its intents.  A
+\ negotiation that cannot hold its candidates refuses too, and a result
+\ never initialized is refused untouched.
+: _in-memory-cases  ( -- )
+    _in-multi-setup
+    CINT-NEW DUP 0= _in-assert DROP _in-memory-router !
+    _in-fresh-result CINT-RESULT-SIZE 0 FILL
+    _in-selector-init
+    _in-selector _in-router @ _in-fresh-result CINT-NEGOTIATE
+        CINT-S-INVALID = _in-assert
+    _in-fresh-result CINT-RESULT-SIZE _in-zero? _in-assert
+    _in-fresh-result CINT-RESULT-VALID? 0= _in-assert
+
+    _in-hog
+    S" resource.open" 0 _in-component 0 _in-cap 0
+        _in-memory-router @ CINT-REGISTER
+    _in-unhog
+    CREG-E-NOMEM = _in-assert
+    _in-memory-router @ CINT.COUNT @ 0= _in-assert
+    _in-memory-router @ CINT.NEXT @ 1 = _in-assert
+
+    0 _in-component _in-memory-router @ CINT-REGISTER-COMP 0= _in-assert
+    _in-memory-router @ CINT.NEXT @ _in-next !
+    _in-hog
+    S" resource.open" 0 _in-component 0 _in-cap 0
+        _in-memory-router @ CINT-REGISTER
+    _in-unhog
+    CREG-E-NOMEM = _in-assert
+    _in-memory-router @ CINT.COUNT @ 1 = _in-assert
+
+    CINT-ENTRY-SIZE ALLOCATE 0= _in-assert _in-reserve !
+    _in-hog
+    _in-reserve @ FREE
+    _in-multi-component _in-memory-router @ CINT-REGISTER-COMP
+    _in-unhog
+    CREG-E-NOMEM = _in-assert
+    _in-memory-router @ CINT.COUNT @ 1 = _in-assert
+    _in-memory-router @ CINT.NEXT @ _in-next @ = _in-assert
+    _in-memory-router @ CINT-VALID? _in-assert
+    _in-multi-component _in-memory-router @ CINT-REGISTER-COMP 0= _in-assert
+    _in-memory-router @ CINT.COUNT @ 4 = _in-assert
+
+    _in-fresh-result CINT-RESULT-INIT
+    _in-selector-init
+    _in-hog
+    _in-selector _in-memory-router @ _in-fresh-result CINT-NEGOTIATE
+    _in-unhog
+    CINT-S-NOMEM = _in-assert
+    _in-fresh-result CINTR.STATUS @ CINT-S-NOMEM = _in-assert
+    _in-fresh-result CINTR.COUNT @ 0= _in-assert
+    _in-fresh-result CINT-RESULT-VALID? _in-assert
+    _in-selector _in-memory-router @ _in-fresh-result CINT-NEGOTIATE
+        CINT-S-AMBIGUOUS = _in-assert
+    _in-fresh-result CINTR.COUNT @ 4 = _in-assert
+    _in-fresh-result CINT-RESULT-FREE
+    _in-fresh-result CINTR.CANDIDATES @ 0= _in-assert
+    _in-fresh-result CINTR.ROOM @ 0= _in-assert
+    _in-fresh-result CINT-RESULT-VALID? _in-assert
+    _in-memory-router @ CINT-FREE ;
 
 : _in-cleanup  ( -- )
     _IN-HANDLER-N 0 ?DO
@@ -405,6 +517,7 @@ VARIABLE _in-stale-entry
         0 I _in-inst-cell !
     LOOP
     _in-registry @ CREG-FREE
+    _in-result CINT-RESULT-FREE
     _in-capacity-router @ CINT-FREE
     _in-other-router @ CINT-FREE
     _in-router @ CINT-FREE ;
@@ -418,6 +531,7 @@ VARIABLE _in-stale-entry
     _in-availability-cases
     _in-invalid-cases
     _in-capability-and-bound-cases
+    _in-memory-cases
     _in-cleanup
     _in-stack
     _in-fails @ 0= IF

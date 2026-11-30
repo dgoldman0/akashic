@@ -40,6 +40,7 @@ So a table that held secrets leaves nothing behind in freed memory.
 ```forth
 RTAB-COUNT@   ( table -- n )
 RTAB-NTH      ( index table element-u -- record )
+RTAB-ROOM     ( n table element-u -- status )      \ room for N more
 RTAB-RESERVE  ( table element-u -- status )        \ room for one more
 RTAB-INSERT   ( index table element-u -- slot )    \ zeroed slot; needs room
 RTAB-DELETE   ( index table element-u -- )
@@ -48,8 +49,11 @@ RTAB-TAKE     ( records n table element-u -- status )  \ copies into an empty ta
 RTAB-PUT      ( at table element-u -- at' )        \ copies the records to AT
 ```
 
-`RTAB-RESERVE` and `RTAB-TAKE` return `RTAB-S-OK` (0), or `RTAB-S-NOMEM`
-(1) when memory runs out. In that case the table is left exactly as it was.
+`RTAB-ROOM` takes room ahead for a caller that must add several records
+or none; a table it grows doubles, or takes the room asked for when that
+is more. `RTAB-ROOM`, `RTAB-RESERVE` and `RTAB-TAKE` return `RTAB-S-OK`
+(0), or `RTAB-S-NOMEM` (1) when memory runs out. In that case the table is
+left exactly as it was.
 
 ## Sorted tables
 
@@ -73,6 +77,7 @@ RTAB-IDS-ASCENDING?  ( records n element-u -- flag )
 
 `local_testing/test_record_table.py` runs on the native executor. It covers:
 - order kept as records are inserted, and the room doubling;
+- room taken ahead for several records;
 - zeroed inserted slots;
 - deletes that move records down and wipe the freed slot;
 - freeing;
