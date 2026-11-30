@@ -123,7 +123,12 @@ fresh-proof retry after a strict PDS `400` or `401 use_dpop_nonce` challenge.
 It replaces the retained nonce before rebuilding and treats any second
 response as terminal. `PREPARE` copies the target and optional proxy while
 borrowing a stable procedure body through terminal wipe; the request arena
-receives a fresh copy on each authorized build. `WIRE-STATE@` reports `NONE`,
+receives a fresh copy on each authorized build. The caller's request arena
+must hold `AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN`, the allowance for every
+copied value but the access token. When it cannot also hold the session's
+access token, the owner builds the head in a buffer of its own of exactly the
+allowance plus the token, and zeroes and frees it at `XIO-WIPE` and `UNBIND`;
+memory that cannot hold it answers `AT-XRPC-EXCHANGE-S-CAPACITY`. `WIRE-STATE@` reports `NONE`,
 `UNCERTAIN`, or `RESPONSE` for the current attempt so a repository operation
 can distinguish a pre-send failure from response loss without mistaking wire
 progress for a confirmed repository effect.

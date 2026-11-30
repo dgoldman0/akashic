@@ -43,7 +43,7 @@ CREATE _atsi-key-id RID-SIZE ALLOT
 CREATE _atsi-session-rid RID-SIZE ALLOT
 CREATE _atsi-root-key SEALED-RECORD-ROOT-KEY-SIZE ALLOT
 
-O2SESSION-RECORD-SIZE CVAULT-BACKING-SIZE
+CVAULT-SECRET-CAPACITY-MAX CVAULT-BACKING-SIZE
     CONSTANT _ATSI-BACKING-U
 
 \ =====================================================================
@@ -93,7 +93,7 @@ O2SESSION-RECORD-SIZE CVAULT-BACKING-SIZE
     S" /vault"
         _atsi-vault-config @ CVAULT-C.ROOT-U !
         _atsi-vault-config @ CVAULT-C.ROOT !
-    O2SESSION-RECORD-SIZE
+    CVAULT-SECRET-CAPACITY-MAX
         _atsi-vault-config @ CVAULT-C.SECRET-CAPACITY !
     _atsi-vault-config @ CVAULT-C.BACKING !
     _ATSI-BACKING-U
@@ -113,7 +113,7 @@ O2SESSION-RECORD-SIZE CVAULT-BACKING-SIZE
     R@ CVAULT-VALID? _attt-assert
     R> CVAULT-SECRET-CAPACITY@
     CVAULT-S-OK _attt-status
-    O2SESSION-RECORD-SIZE = _attt-assert ;
+    CVAULT-SECRET-CAPACITY-MAX = _attt-assert ;
 
 : _atsi-configure-session  ( vault session -- )
     >R
@@ -263,8 +263,7 @@ O2SESSION-RECORD-SIZE CVAULT-BACKING-SIZE
     0= _attt-assert
     0= _attt-assert
 
-    R@ _O2S.RECORD O2SESSION-RECORD-SIZE
-    _atpart-zero? _attt-assert
+    R@ _O2S.RECORD 0= _attt-assert
     R> DROP ;
 
 : _ATSI-SUCCESS-INSTALL  ( -- )

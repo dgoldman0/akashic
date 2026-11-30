@@ -121,7 +121,7 @@ def _assert_static_contracts() -> None:
         "O2SESSION-WITH-ACCESS",
         "O2SESSION-WITH-ID",
         "OAUTH2-SESSION-SIZE",
-        "O2SESSION-RECORD-SIZE",
+        "O2SESSION-RECORD-HEADER-SIZE",
     ):
         assert re.search(
             rf"^:[ \t]+{re.escape(word)}(?=[ \t\r\n(])"
@@ -130,18 +130,34 @@ def _assert_static_contracts() -> None:
             re.MULTILINE,
         ), f"missing public contract {word}"
 
-    assert re.search(
-        r"(?m)^256[ \t]+CONSTANT O2SESSION-BINDING-CAPACITY$",
-        source,
-    )
-    assert re.search(
-        r"(?m)^2048 CONSTANT O2SESSION-ISSUER-CAPACITY$", source
-    )
+    # No value has a capacity of its own; the record is version 2, packed.
+    for retired in (
+        "O2SESSION-BINDING-CAPACITY", "O2SESSION-ISSUER-CAPACITY",
+        "O2SESSION-TOKEN-TYPE-CAPACITY", "O2SESSION-SCOPE-CAPACITY",
+        "O2SESSION-ACCESS-CAPACITY", "O2SESSION-REFRESH-CAPACITY",
+        "O2SESSION-ID-CAPACITY", "O2SESSION-RECORD-SIZE",
+        "_O2S-CANONICAL-ARENA?", "_O2S-RECORD-PADDING-VALID?",
+    ):
+        assert retired not in source, retired
+    assert re.search(r"(?m)^2 CONSTANT _O2SR-VERSION$", source)
     assert "_O2SR-H-RESERVED1 8 +" in source
-    assert (
-        "O2SESSION-RECORD-SIZE CVAULT-SECRET-CAPACITY-MAX U>"
-        in source
-    )
+    # Every buffer a value leaves is zeroed before it is freed.
+    wipe = _flat(_word_body(source, "_O2S-WIPE-BUFFER"))
+    _ordered(wipe, "0 FILL", "FREE")
+    new = _flat(_word_body(source, "_O2S-NEW"))
+    _ordered(new, "COREID", "O2SESSION-S-PLATFORM", "ALLOCATE",
+             "O2SESSION-S-CAPACITY")
+    fini = _flat(_word_body(source, "O2SESSION-FINI"))
+    _ordered(fini, "O2TOK-CLEAR?", "_O2S-WIPE-IMMUTABLE",
+             "_O2S-WIPE-METADATA", "_O2S-WIPE-NEW", "_O2S-WIPE-RECORD",
+             "OAUTH2-SESSION-SIZE 0 FILL")
+    transient = _flat(_word_body(source, "_O2S-CLEAR-TRANSIENT"))
+    _ordered(transient, "_O2S-WIPE-NEW", "_O2S-WIPE-RECORD")
+    adopt = _flat(_word_body(source, "_O2S-ADOPT-NEW"))
+    _ordered(adopt, "_O2S-WIPE-RECORD", "_O2S-RECORD-A + !")
+    new_record = _flat(_word_body(source, "_O2S-NEW-RECORD"))
+    _ordered(new_record, "CVAULT-SECRET-CAPACITY@", "O2SESSION-S-CAPACITY",
+             "_O2S-NEW")
     assert "O2TOK-REFRESH-BEGIN" not in source
     assert "O2TOK-WITH-REFRESH-LEASE" not in source
     assert "O2TOK-REFRESH-COMMIT" not in source
@@ -150,11 +166,12 @@ def _assert_static_contracts() -> None:
     build = _flat(_word_body(source, "_O2S-RECORD-BUILD"))
     _ordered(
         build,
-        "O2SESSION-RECORD-SIZE 0 FILL",
-        "_O2S-RECORD-HEADER-BUILD",
+        "_O2S-NEW-RECORD",
+        "_O2S-NEW-HEAD!",
         "_O2S.BINDING",
         "O2SESSION-G.TOKEN-TYPE-A",
         "O2SESSION-G.ACCESS-A",
+        "_O2S-ADOPT-NEW",
     )
     for length_source in (
         "O2SESSION-G.TOKEN-TYPE-U",
@@ -163,14 +180,13 @@ def _assert_static_contracts() -> None:
         "O2SESSION-G.SCOPE-U",
         "O2SESSION-G.ID-U",
     ):
-        assert f"2 PICK {length_source} @ MOVE" in build
-        assert f"OVER {length_source} @ MOVE" not in build
+        assert f"2 PICK {length_source} @ +" in build
     install = _flat(_word_body(source, "O2SESSION-INSTALL"))
     _ordered(
         install,
         "_O2S-GRANT-STATUS",
-        "DUP O2SESSION-PHASE-ACTIVE",
-        "_O2S-RECORD-BUILD",
+        "O2SESSION-PHASE-ACTIVE R@ _O2S-RECORD-BUILD",
+        "R@ _O2S.RECORD R@ _O2S.RECORD-U @",
         "CVAULT-CREATE",
         "_O2S-HYDRATE",
     )
@@ -180,7 +196,6 @@ def _assert_static_contracts() -> None:
         "_O2S-RECORD-LENGTHS-VALID?",
         "_O2S-RECORD-FLAGS-VALID?",
         "_O2S-RECORD-BINDING-VALID?",
-        "_O2S-RECORD-PADDING-VALID?",
     ):
         assert marker in validate
 
@@ -245,11 +260,8 @@ def _assert_static_contracts() -> None:
     immutable_shape = _flat(
         _word_body(source, "_O2S-IMMUTABLE-SHAPE?")
     )
-    assert (
-        "DUP _O2S.ISSUER SWAP _O2S.ISSUER-U @ "
-        "O2SESSION-ISSUER-CAPACITY _O2S-CANONICAL-ARENA?"
-        in immutable_shape
-    )
+    _ordered(immutable_shape, "_O2S.BINDING-U @ 0> 0=",
+             "_O2S.ISSUER-U @ 0> 0=", "_O2S.RID RID-PRESENT?")
     logout = _flat(_word_body(source, "O2SESSION-LOGOUT"))
     assert (
         "THEN OVER R@ _O2S.OP-EXPECTED ! 2DROP "
@@ -260,7 +272,7 @@ def _assert_static_contracts() -> None:
     assert "CVAULT-SECRET-CAPACITY@" in vault_source
     assert "CVAULT-SECRET-CAPACITY@" in vault_doc
     assert "CVAULT-SECRET-CAPACITY@" in source
-    assert "O2SESSION-RECORD-SIZE U<" in source
+    assert "O2SESSION-RECORD-HEADER-SIZE U<" in source
 
     for marker in (
         "provider-neutral",
@@ -294,6 +306,9 @@ def _assert_static_contracts() -> None:
         "_O2ST-REFRESH-ROTATION",
         "_O2ST-CALLBACK-CONTAINMENT",
         "_O2ST-RECOVERY-AND-LOGOUT",
+        "_O2ST-LARGE-VALUES",
+        "_O2ST-OVER-FORMAT",
+        "_O2ST-OUT-OF-MEMORY",
     ):
         assert test_word in fixture
     assert "O2SESSION-S-ABSENT = _O2ST-ASSERT" in fixture

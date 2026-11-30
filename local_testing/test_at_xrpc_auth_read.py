@@ -530,7 +530,7 @@ def _assert_static_contracts() -> None:
         "_ATXR-BUILD-PROCEDURE",
         "_ATXR-READ",
         "_ATXR-FINISH",
-        "O2SESSION-RECORD-SIZE CVAULT-BACKING-SIZE",
+        "CVAULT-SECRET-CAPACITY-MAX CVAULT-BACKING-SIZE",
         "VFS-RAM-OPS",
         "VFS-RAM-BINDING",
         "VFS-NEW",

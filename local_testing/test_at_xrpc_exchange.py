@@ -149,6 +149,7 @@ RUNTIME_STAGES = (
     ("owner-restart", "_ATXR-RESTART", "AT XRPC EXCHANGE REOPEN READY"),
     ("exchange", "_ATXET-QUALIFY", "AT XRPC EXCHANGE VERTICAL READY"),
     ("gzip", "_ATXET-GZIP", "AT XRPC EXCHANGE GZIP READY"),
+    ("long token", "_ATXET-LONG-TOKEN", "AT XRPC EXCHANGE LONG TOKEN READY"),
     ("finish", "_ATXET-FINISH", PASS_MARKER),
 )
 
@@ -232,6 +233,7 @@ def _assert_static() -> None:
     for marker in (
         "_ATXET-QUALIFY",
         "_ATXET-GZIP",
+        "_ATXET-LONG-TOKEN",
         "_ATXET-FINISH",
         "AT-XRPC-EXCHANGE-INIT",
         "AT-XRPC-EXCHANGE-BIND",

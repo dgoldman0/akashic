@@ -91,13 +91,15 @@ REQUIRE did.f
 DID-LENGTH-MAX 1024 + CONSTANT AT-XRPC-EXCHANGE-PROXY-CAPACITY
 
 \ The request capacity is derived from every public variable-size value that
-\ the authenticated request copies, plus bounded HTTP header framing.  It is
-\ a required header allowance, not a payload ceiling; procedure bytes consume
-\ the remaining capacity selected by the caller.
+\ the authenticated request copies but the access token, plus bounded HTTP
+\ header framing.  It is a required header allowance, not a payload
+\ ceiling; procedure bytes consume the remaining capacity selected by the
+\ caller.  The access token is as long as it is: when the caller's buffer
+\ cannot also hold it, the exchange builds the head in a buffer of its own,
+\ sized to this allowance plus the token.
 1024 CONSTANT _ATXE-HTTP-FRAMING-RESERVE
 HTARGET-REQUEST-TARGET-CAPACITY
 HTARGET-HOST-CAPACITY +
-O2SESSION-ACCESS-CAPACITY +
 OAUTH2-DPOP-ES256-MAX-PROOF-BYTES +
 AT-XRPC-EXCHANGE-PROXY-CAPACITY +
 _ATXE-HTTP-FRAMING-RESERVE +
@@ -146,7 +148,9 @@ CONSTANT AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
 152 CONSTANT _ATXE-METHOD
 160 CONSTANT _ATXE-PAYLOAD-A
 168 CONSTANT _ATXE-PAYLOAD-U
-176 CONSTANT _ATXE-HEADER-SIZE
+176 CONSTANT _ATXE-HEAD-A
+184 CONSTANT _ATXE-HEAD-CAP
+192 CONSTANT _ATXE-HEADER-SIZE
 
 _ATXE-HEADER-SIZE CONSTANT _ATXE-TARGET-OFF
 _ATXE-TARGET-OFF HTARGET-SIZE +
@@ -182,6 +186,8 @@ CONSTANT AT-XRPC-EXCHANGE-SIZE
 : ATXE.PROFILE        ( owner -- field ) _ATXE-PROFILE + ;
 : ATXE.SESSION        ( owner -- field ) _ATXE-SESSION + ;
 : ATXE.REQUEST-A      ( owner -- field ) _ATXE-REQUEST-A + ;
+: ATXE.HEAD-A         ( owner -- field ) _ATXE-HEAD-A + ;
+: ATXE.HEAD-CAP       ( owner -- field ) _ATXE-HEAD-CAP + ;
 : ATXE.REQUEST-CAP    ( owner -- field ) _ATXE-REQUEST-CAP + ;
 : ATXE.BODY-A         ( owner -- field ) _ATXE-BODY-A + ;
 : ATXE.BODY-CAP       ( owner -- field ) _ATXE-BODY-CAP + ;
@@ -737,9 +743,42 @@ VARIABLE _ATXEP-X
 \  Authenticated request construction
 \ =====================================================================
 
+\ The buffer the head is built in: the exchange's own when it took one,
+\ else the caller's.
+: _ATXE-HEAD  ( owner -- address capacity )
+    DUP ATXE.HEAD-A @ ?DUP IF SWAP ATXE.HEAD-CAP @ EXIT THEN
+    DUP ATXE.REQUEST-A @ SWAP ATXE.REQUEST-CAP @ ;
+
+\ Zeroes the exchange's own head buffer, frees it, and goes back to the
+\ caller's.
+: _ATXE-HEAD-WIPE  ( owner -- )
+    DUP ATXE.HEAD-A @ ?DUP IF
+        DUP 2 PICK ATXE.HEAD-CAP @ 0 FILL FREE
+    THEN
+    0 OVER ATXE.HEAD-A ! 0 SWAP ATXE.HEAD-CAP ! ;
+
+: _ATXE-ACCESS-LENGTH  ( address length context -- length ) DROP NIP ;
+
+\ The head holds the request allowance and the session's access token; a
+\ caller's buffer that cannot is replaced by one of the exchange's own of
+\ exactly that size.  CAPACITY when memory cannot hold it.  A token the
+\ session cannot lend is left for the build to report.
+: _ATXE-HEAD-FIT  ( owner -- status )
+    >R
+    ['] _ATXE-ACCESS-LENGTH 0 R@ ATXE.SESSION @ O2SESSION-WITH-ACCESS
+    IF DROP R> DROP AT-XRPC-EXCHANGE-S-OK EXIT THEN
+    AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN +
+    DUP R@ _ATXE-HEAD NIP U> 0= IF DROP R> DROP AT-XRPC-EXCHANGE-S-OK EXIT THEN
+    COREID IF DROP R> DROP AT-XRPC-EXCHANGE-S-CAPACITY EXIT THEN
+    DUP ALLOCATE IF 2DROP R> DROP AT-XRPC-EXCHANGE-S-CAPACITY EXIT THEN
+    R@ _ATXE-HEAD-WIPE
+    R@ ATXE.HEAD-A ! R@ ATXE.HEAD-CAP !
+    R> DROP AT-XRPC-EXCHANGE-S-OK ;
+
 : _ATXE-CLEAR-REQUEST  ( owner -- )
     DUP ATXE.REQUEST HREQ-CLEAR
     DUP ATXE.REQUEST HTTP-REQUEST-SIZE 0 FILL
+    DUP ATXE.HEAD-A @ ?DUP IF OVER ATXE.HEAD-CAP @ 0 FILL THEN
     DUP ATXE.REQUEST-A @ OVER ATXE.REQUEST-CAP @ 0 FILL
     DUP ATXE.INPUT AT-XRPC-AUTH-REQUEST-INPUT-SIZE 0 FILL
     ATXE.CHILD _ATXE-CHILD-SIZE 0 FILL ;
@@ -758,10 +797,9 @@ VARIABLE _ATXEP-X
         R@ ATXE.PROXY-U @
             R@ ATXE.INPUT AT-XRPC-AUTH-REQUEST-I.PROXY-U !
     THEN
-    R@ ATXE.REQUEST-A @
-        R@ ATXE.INPUT AT-XRPC-AUTH-REQUEST-I.REQUEST-A !
-    R@ ATXE.REQUEST-CAP @
+    R@ _ATXE-HEAD
         R@ ATXE.INPUT AT-XRPC-AUTH-REQUEST-I.REQUEST-CAP !
+        R@ ATXE.INPUT AT-XRPC-AUTH-REQUEST-I.REQUEST-A !
     R@ ATXE.REQUEST R@ ATXE.INPUT AT-XRPC-AUTH-REQUEST-I.REQUEST !
     R@ ATXE.METHOD @
         R@ ATXE.INPUT AT-XRPC-AUTH-REQUEST-I.METHOD !
@@ -786,6 +824,7 @@ VARIABLE _ATXEP-X
 
 : _ATXE-BUILD-REQUEST  ( owner -- status )
     >R
+    R@ _ATXE-HEAD-FIT ?DUP IF R> DROP EXIT THEN
     R@ _ATXE-CLEAR-REQUEST
     R@ _ATXE-FILL-INPUT
     R@ ATXE.NONCE OAUTH2-DPOP-NONCE-VALID? IF
@@ -1198,6 +1237,7 @@ VARIABLE _ATXEW-CLEANUP
     THEN
     _ATXEW-X @ ATXE.EXCHANGE HBUF.RECV HBUF-RECV-CAPACITY 0 FILL
     _ATXEW-X @ _ATXE-CLEAR-REQUEST
+    _ATXEW-X @ _ATXE-HEAD-WIPE
     _ATXEW-X @ ATXE.BODY-A @ _ATXEW-X @ ATXE.BODY-CAP @ 0 FILL
     0 _ATXEW-X @ ATXE.BODY-U !
     _ATXEW-X @ _ATXE-CLEAR-PREPARED
@@ -1225,6 +1265,7 @@ VARIABLE _ATXEW-CLEANUP
         DROP AT-XRPC-EXCHANGE-S-BUSY EXIT
     THEN
     DUP _ATXE-CLEAR-REQUEST
+    DUP _ATXE-HEAD-WIPE
     DUP ATXE.NONCE OAUTH2-DPOP-NONCE-WIPE
     _ATXE-NONCE>STATUS ?DUP IF NIP EXIT THEN
     DUP 0 SWAP ATXE.VAULT !

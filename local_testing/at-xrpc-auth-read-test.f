@@ -29,17 +29,18 @@ PROVIDED at-xrpc-auth-read
 : _atxr-passphrase  ( -- a u )  S" at fixture passphrase" ;
 : _atxr-keyring-path  ( -- a u )  S" /keyring" ;
 
-O2SESSION-RECORD-SIZE CVAULT-BACKING-SIZE
+CVAULT-SECRET-CAPACITY-MAX CVAULT-BACKING-SIZE
     CONSTANT _ATXR-BACKING-U
 
 \ The request arena is derived from every public variable-size contributor
-\ used by this GET plus a bounded allowance for its fixed header framing.
+\ used by this GET plus a bounded allowance for its fixed header framing,
+\ and room for the exchange test's request with a 20,000-byte access token.
 1024 CONSTANT _ATXR-HTTP-FRAMING-RESERVE
 HTARGET-REQUEST-TARGET-CAPACITY
 HTARGET-HOST-CAPACITY +
-O2SESSION-ACCESS-CAPACITY +
 OAUTH2-DPOP-ES256-MAX-PROOF-BYTES +
 _ATXR-HTTP-FRAMING-RESERVE +
+32768 +
     CONSTANT _ATXR-REQUEST-CAPACITY
 
 256 CONSTANT _ATXR-RESPONSE-CAPACITY
@@ -303,7 +304,7 @@ VARIABLE _atxr-needle-u
     S" /vault"
         _atxr-vault-config @ CVAULT-C.ROOT-U !
         _atxr-vault-config @ CVAULT-C.ROOT !
-    O2SESSION-RECORD-SIZE
+    CVAULT-SECRET-CAPACITY-MAX
         _atxr-vault-config @ CVAULT-C.SECRET-CAPACITY !
     _atxr-active-backing @
         _atxr-vault-config @ CVAULT-C.BACKING !
@@ -324,7 +325,7 @@ VARIABLE _atxr-needle-u
     _atxr-active-vault @ CVAULT-VALID? _atxr-assert
     _atxr-active-vault @ CVAULT-SECRET-CAPACITY@
     CVAULT-S-OK _atxr-status
-    O2SESSION-RECORD-SIZE = _atxr-assert ;
+    CVAULT-SECRET-CAPACITY-MAX = _atxr-assert ;
 
 : _atxr-select-owner-a  ( -- )
     _atxr-vault-a @ _atxr-active-vault !
@@ -427,7 +428,7 @@ VARIABLE _atxr-needle-u
 : _atxr-check-session-record  ( -- )
     _atxr-session-rid _atxr-active-vault @ CVAULT-METADATA
     CVAULT-S-OK _atxr-status
-    O2SESSION-RECORD-SIZE = _atxr-assert
+    DUP O2SESSION-RECORD-HEADER-SIZE U> SWAP CVAULT-SECRET-CAPACITY-MAX U> 0= AND _atxr-assert
     O2SESSION-CREDENTIAL-KIND = _atxr-assert
     CVAULT-STATE-PRESENT = _atxr-assert
     _atxr-session-generation @ = _atxr-assert ;

@@ -22,20 +22,30 @@ Allocate one stable `OAUTH2-SESSION-SIZE`-byte object per session. The object
 is caller-owned and address-bound for its initialized lifetime; do not copy or
 relocate it. It contains:
 
-- immutable copies of the credential RID, opaque profile binding, and issuer;
-- nonsecret published token type and optional scope;
+- a copy of the credential RID, and immutable copies of the opaque profile
+  binding and issuer, each in a buffer of its own length;
+- nonsecret published token type and optional scope, in buffers of their own
+  length;
 - a volatile `oauth2/token-set.f` cache containing the access token and
   optional ID token;
-- one transient full-record buffer used while operating on the credential
-  vault; and
+- the buffers an operation takes for the sealed record it loads and the one
+  it builds, each exactly as long as its record; and
 - a per-object guard and callback frame.
+
+No value has a fixed capacity: memory bounds each one, and the vault's secret
+capacity bounds the whole record. Every buffer a value leaves is zeroed before
+it is freed: on replacement, when an operation finishes, on `O2SESSION-CLOSE`,
+on `O2SESSION-FINI`, and when an allocation fails partway. Operations that
+allocate run on core 0, where KDOS allocates; elsewhere they answer
+`O2SESSION-S-PLATFORM`.
 
 The refresh credential is deliberately not hydrated into the embedded token
 cache. It exists in the sealed vault record and, during a vault operation, in
 the guarded transient record buffer. That complete buffer is wiped when the
 operation finishes. Access and ID tokens do remain in volatile session memory
 until `O2SESSION-CLOSE` or `O2SESSION-FINI`, so callers must place session
-objects in appropriately protected memory.
+objects in appropriately protected memory and finalize a session before they
+abandon its storage, since its buffers are the session's to zero and free.
 
 The configured credential vault remains owned by the caller and must stay
 initialized at a stable address while the session object is live. The session
@@ -51,25 +61,21 @@ serialization at the vault boundary.
 
 ## Public geometry
 
-The fixed descriptor and field capacities are:
+The fixed descriptor and header sizes are:
 
-| Word | Size or capacity |
+| Word | Size |
 | --- | ---: |
 | `O2SESSION-CONFIG-SIZE` | 48 bytes |
 | `O2SESSION-GRANT-SIZE` | 96 bytes |
-| `O2SESSION-BINDING-CAPACITY` | 256 bytes |
-| `O2SESSION-ISSUER-CAPACITY` | 2048 bytes |
-| `O2SESSION-TOKEN-TYPE-CAPACITY` | 4096 bytes |
-| `O2SESSION-SCOPE-CAPACITY` | 4096 bytes |
 | `O2SESSION-RECORD-HEADER-SIZE` | 128 bytes |
-| `O2SESSION-RECORD-SIZE` | 31104 bytes |
 
-The sealed record's canonical layout gives the access, refresh, and ID tokens
-fields of `O2SESSION-ACCESS-CAPACITY` (8192 bytes),
-`O2SESSION-REFRESH-CAPACITY` (4096 bytes), and `O2SESSION-ID-CAPACITY` (8192
-bytes). The token set the session hydrates (`oauth2/token-set.f`) holds a
-token of any length that memory can hold. The configured vault secret
-capacity must be at least `O2SESSION-RECORD-SIZE`.
+The binding, issuer, token type, scope, and tokens have no capacity of their
+own. A sealed record is its 128-byte header followed by its fields, so the
+configured vault's secret capacity bounds their sum: a grant whose record would
+not fit it answers `O2SESSION-S-CAPACITY` and changes nothing. The vault's
+capacity must hold at least the header; a vault configured with
+`CVAULT-SECRET-CAPACITY-MAX`, the sealed-record format's maximum, admits any
+session the format can carry.
 
 Use the published size words rather than embedding object sizes in callers.
 
@@ -150,8 +156,8 @@ unset flag requires both its address and length cells to be zero. An unset
 expiry flag requires the expiry cell to be zero. A set expiry flag accepts any
 nonnegative cell, including zero, so “known to expire at the epoch” remains
 distinct from “expiry unknown.” Unknown flag bits, negative lengths or expiry,
-over-capacity fields, source/session aliasing, and malformed descriptor spans
-are rejected before mutation.
+source/session aliasing, and malformed descriptor spans are rejected before
+mutation.
 
 For `O2SESSION-INSTALL` and `O2SESSION-REAUTHORIZE`, the descriptor defines the
 complete new grant: absent optional fields are absent in the new record.
@@ -171,16 +177,16 @@ response buffers after a successful durable handoff.
 ## Canonical durable record
 
 The session is stored as a credential-vault secret with kind
-`O2SESSION-CREDENTIAL-KIND`, ASCII `O2SESS01`. The record is exactly
-`O2SESSION-RECORD-SIZE` bytes and begins with this unsigned, big-endian
-64-bit header:
+`O2SESSION-CREDENTIAL-KIND`, ASCII `O2SESS01`. The record is version 2: a
+header of unsigned, big-endian 64-bit fields, then the values packed
+back to back, so the record is exactly as long as its header and values:
 
 | Offset | Field |
 | ---: | --- |
 | 0 | magic, ASCII `AKO2SES1` |
-| 8 | version, exactly `1` |
+| 8 | version, exactly `2` |
 | 16 | header size, exactly `128` |
-| 24 | total size, exactly `31104` |
+| 24 | total size: the header plus every length below |
 | 32 | durable phase |
 | 40 | grant-presence flags |
 | 48 | binding length |
@@ -194,24 +200,18 @@ The session is stored as a credential-vault secret with kind
 | 112 | reserved, exactly zero |
 | 120 | reserved, exactly zero |
 
-The fixed arenas following the header are:
-
-| Offset | Capacity | Field |
-| ---: | ---: | --- |
-| 128 | 256 | opaque profile binding |
-| 384 | 2048 | issuer |
-| 2432 | 4096 | token type |
-| 6528 | 4096 | optional scope |
-| 10624 | 8192 | access token |
-| 18816 | 4096 | optional refresh token |
-| 22912 | 8192 | optional ID token |
+The values follow the header in this order, each exactly as long as its
+length field says: the opaque profile binding, the issuer, the token type, the
+optional scope, the access token, the optional refresh token, and the optional
+ID token.
 
 Every numeric field must have its high bit clear. Binding, issuer, token type,
 and access token are required and nonempty. Presence flags must exactly match
-optional field lengths, and every unused arena byte must be zero. A
-non-`ACTIVE` record must contain a refresh token. On load, the record's exact
-binding and issuer must equal the immutable values copied during
-`O2SESSION-INIT`.
+optional field lengths, and the lengths with the header must add up to the
+total, which must be the record's own length. A non-`ACTIVE` record must
+contain a refresh token. On load, the record's exact binding and issuer must
+equal the immutable values copied during `O2SESSION-INIT`. A record of
+version 1, whose values sat in fixed arenas, is not read.
 
 Callers should treat this as a private canonical persistence format and use the
 public operations rather than constructing records. The credential vault
@@ -538,7 +538,7 @@ it must give that response its own protected durable owner or reauthorize.
 | --- | --- |
 | `O2SESSION-S-OK` | The operation completed |
 | `O2SESSION-S-INVALID` | Invalid object, descriptor, callback, scalar, state shape, or forbidden alias |
-| `O2SESSION-S-CAPACITY` | A field exceeds its capacity or the vault cannot contain the canonical record |
+| `O2SESSION-S-CAPACITY` | Memory cannot hold a value or record, or the vault's secret capacity cannot hold the record |
 | `O2SESSION-S-ABSENT` | The credential or requested optional/published value is absent |
 | `O2SESSION-S-REVOKED` | The RID contains an authenticated tombstone |
 | `O2SESSION-S-CONFLICT` | The expected generation is stale or an install target already exists |
@@ -556,7 +556,7 @@ it must give that response its own protected durable owner or reauthorize.
 | `O2SESSION-S-ROLLBACK` | The credential is older than the configured rollback floor |
 | `O2SESSION-S-RANGE` | A public span has invalid or unmapped caller geometry |
 | `O2SESSION-S-PROTECTED` | A public span intersects protected platform storage |
-| `O2SESSION-S-PLATFORM` | Caller-span or dependency status violated its platform contract |
+| `O2SESSION-S-PLATFORM` | Caller-span or dependency status violated its platform contract, or an operation that allocates ran on a core other than core 0 |
 | `O2SESSION-S-INTERNAL` | An admitted internal invariant failed |
 | `O2SESSION-S-FORMAT` | The loaded kind, size, binding, issuer, or canonical session record is invalid |
 | `O2SESSION-S-CACHE` | Durable truth exists, but the volatile token cache could not be published |

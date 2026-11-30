@@ -648,6 +648,66 @@ VARIABLE _atxet-polls
     AT-XRPC-EXCHANGE-S-OK _atxr-status
     _atxr-stack ;
 
+\ An access token of 20,000 bytes: the head no longer fits the caller's
+\ buffer of the request allowance, so the exchange builds it in one of its
+\ own, sends the whole token, and gives the buffer back when wiped.
+20000 CONSTANT _ATXET-LONG-U
+VARIABLE _atxet-long-a
+VARIABLE _atxet-at
+VARIABLE _atxet-na
+VARIABLE _atxet-nu
+
+: _atxet-find  ( hay-a hay-u needle-a needle-u -- offset | -1 )
+    _atxet-nu ! _atxet-na ! -1 _atxet-at !
+    DUP _atxet-nu @ - 1+ 0 MAX 0 ?DO
+        OVER I + _atxet-nu @ _atxet-na @ _atxet-nu @ COMPARE 0= IF
+            I _atxet-at ! LEAVE
+        THEN
+    LOOP 2DROP _atxet-at @ ;
+
+: _ATXET-LONG-TOKEN  ( -- )
+    _ATXET-LONG-U _atxet-long-a _atxet-allocate
+    _atxet-long-a @ _ATXET-LONG-U 0x61 FILL
+    _atxr-grant O2SESSION-GRANT-CLEAR
+    O2SESSION-S-OK _atxr-status
+    _atxet-long-a @ _atxr-grant O2SESSION-G.ACCESS-A !
+    _ATXET-LONG-U _atxr-grant O2SESSION-G.ACCESS-U !
+    S" DPoP"
+        _atxr-grant O2SESSION-G.TOKEN-TYPE-U !
+        _atxr-grant O2SESSION-G.TOKEN-TYPE-A !
+    S" atproto"
+        _atxr-grant O2SESSION-G.SCOPE-U !
+        _atxr-grant O2SESSION-G.SCOPE-A !
+    O2SESSION-GRANT-F-SCOPE _atxr-grant O2SESSION-G.FLAGS !
+    _atxr-active-session @ O2SESSION-STATE@
+    O2SESSION-S-OK _atxr-status DROP
+    _atxr-grant SWAP _atxr-active-session @ O2SESSION-REAUTHORIZE
+    O2SESSION-S-OK _atxr-status DROP
+    _atxr-active-vault @
+    _atoct-config
+    _atopt-profile
+    _atxr-active-session @
+    _atxet-owner @ AT-XRPC-EXCHANGE-BIND
+    AT-XRPC-EXCHANGE-S-OK _atxr-status
+    _O2PKD-RESET
+    _atxet-prepare-get
+    _atxet-build-response
+    _atxet-drive
+    _atxr-sent @ _atxr-sent-u @ S" Authorization: DPoP " _atxet-find
+    DUP 0< 0= _atxr-assert
+    _atxr-sent @ + 20 + _ATXET-LONG-U _atxet-long-a @ _ATXET-LONG-U
+    COMPARE 0= _atxr-assert
+    _atxet-request-a @ AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
+    _atxr-zero? _atxr-assert
+    _atxet-owner @ ATXE.HEAD-A @ 0<> _atxr-assert
+    _atxet-op _atxet-owner @ AT-XRPC-EXCHANGE-XIO-WIPE
+    _atxet-owner @ ATXE.HEAD-A @ 0= _atxr-assert
+    _atxet-owner @ AT-XRPC-EXCHANGE-UNBIND
+    AT-XRPC-EXCHANGE-S-OK _atxr-status
+    _atxet-long-a @ _ATXET-LONG-U 0 FILL
+    _atxet-long-a _atxet-free
+    _atxr-stack ;
+
 : _ATXET-FINISH  ( -- )
     _atxet-target HTARGET-SIZE 0 FILL
     _atxet-op XIO-OP-SIZE 0 FILL
