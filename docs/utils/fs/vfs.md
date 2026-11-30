@@ -542,6 +542,12 @@ must inspect the error class.
 
 Cursor helpers are `VFS-REWIND`, `VFS-TELL`, and `VFS-SIZE`.
 
+`VFS-INODE-PATH ( inode buf cap -- len )` writes a dentry's absolute path,
+`/a/b/c`, walking its whole parent chain, and answers the path's length.
+When the path is longer than CAP it writes nothing and LEN is the room a
+buffer needs, so a caller compares LEN with CAP; a path never comes back
+cut.
+
 ## Namespace operations
 
 ```forth

@@ -3867,47 +3867,38 @@ VARIABLE _VEV-EVICTED \ evicted so far
 : VFS-CACHE-BYTES  ( vfs -- bytes )  V.CACHE-BYTES @ ;
 
 \ VFS-INODE-PATH ( inode buf cap -- len )
-\   Walk parent chain building "/a/b/c" into buf.
-\   Returns actual length written (capped at cap).
-16 CONSTANT _VIP-DEPTH
-CREATE _VIP-ADDRS _VIP-DEPTH CELLS ALLOT
-CREATE _VIP-LENS  _VIP-DEPTH CELLS ALLOT
-VARIABLE _VIP-D  VARIABLE _VIP-BUF  VARIABLE _VIP-CAP  VARIABLE _VIP-POS
+\   The path of INODE, "/a/b/c", from the root down the whole parent
+\   chain, and its length.  When the path is longer than CAP, nothing is
+\   written and LEN is the length a buffer needs, so a caller compares LEN
+\   with CAP and never sees a cut path.
+VARIABLE _VIP-IN  VARIABLE _VIP-BUF  VARIABLE _VIP-POS
 
-: VFS-INODE-PATH  ( inode buf cap -- len )
-    _VIP-CAP !  _VIP-BUF !  0 _VIP-D !  0 _VIP-POS !
-    \ Collect ancestor names
-    BEGIN
-        DUP IN.PARENT @ 0<>
-        _VIP-D @ _VIP-DEPTH < AND
-    WHILE
-        DUP IN.NAME @ _VFS-STR-GET
-        _VIP-D @ CELLS _VIP-LENS + !
-        _VIP-D @ CELLS _VIP-ADDRS + !
-        1 _VIP-D +!
+\ The length of INODE's path: a slash and a name for each ancestor below
+\ the root, or the root's single slash.
+: _VFS-INODE-PATH-LEN  ( inode -- len )
+    0 SWAP
+    BEGIN DUP IN.PARENT @ 0<> WHILE
+        DUP IN.NAME @ _VFS-STR-GET NIP 1+ ROT + SWAP
         IN.PARENT @
     REPEAT
-    DROP
-    _VIP-D @ 0= IF
-        47 _VIP-BUF @ C!                    \ '/'
-        1 EXIT
-    THEN
-    \ Write segments deepest-first → "/a/b/c"
-    -1 _VIP-D @ 1-
-    DO
-        _VIP-POS @ _VIP-CAP @ >= IF LEAVE THEN
-        47 _VIP-BUF @ _VIP-POS @ + C!     \ '/'
-        1 _VIP-POS +!
-        I CELLS _VIP-ADDRS + @
-        I CELLS _VIP-LENS + @
-        DUP _VIP-POS @ + _VIP-CAP @ > IF
-            _VIP-CAP @ _VIP-POS @ - MIN
-        THEN
-        DUP >R
+    DROP DUP 0= IF DROP 1 THEN ;
+
+: VFS-INODE-PATH  ( inode buf cap -- len )
+    >R _VIP-BUF ! DUP _VIP-IN !
+    _VFS-INODE-PATH-LEN DUP R> > IF EXIT THEN
+    DUP _VIP-POS !
+    _VIP-IN @ IN.PARENT @ 0= IF 47 _VIP-BUF @ C! EXIT THEN
+    \ Each name ends where the one below it begins, so the deepest goes
+    \ last in the buffer and the walk writes from the end back.
+    _VIP-IN @
+    BEGIN DUP IN.PARENT @ 0<> WHILE
+        DUP IN.NAME @ _VFS-STR-GET               ( len inode a u )
+        DUP NEGATE _VIP-POS +!
         _VIP-BUF @ _VIP-POS @ + SWAP CMOVE
-        R> _VIP-POS +!
-    -1 +LOOP
-    _VIP-POS @ ;
+        -1 _VIP-POS +!  47 _VIP-BUF @ _VIP-POS @ + C!
+        IN.PARENT @
+    REPEAT
+    DROP ;
 
 \ -- Patch forward reference now that _VFS-EVICT is defined --
 ' _VFS-EVICT  _VFS-EVICT-XT !

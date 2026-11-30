@@ -10,6 +10,7 @@ Tests:
   - VFS-SEEK / VFS-REWIND / VFS-TELL cursor management
   - VFS-SIZE returns correct file size
   - VFS-RESOLVE path resolution (absolute, relative, dot, dotdot, symlinks)
+  - VFS-INODE-PATH builds a deep inode's whole path, or the length it needs
   - bounded symlink traversal and explicit terminal-link policy
   - VFS-DIR lists directory contents
   - VFS-CD changes cwd
@@ -1095,6 +1096,22 @@ def test_resolve_dotdot():
         'S" .." _V1 VFS-RESOLVE',
         '_V1 V.ROOT @ = IF ." OK" ELSE ." FAIL" THEN CR',
     ], "OK")
+
+def test_inode_path_walks_the_whole_chain():
+    """VFS-INODE-PATH gives the whole path of an inode 20 levels down, past
+    the 16 ancestors it once kept; a buffer too short for it is left
+    untouched while the length it needs comes back; the root is a slash."""
+    check("INODE-PATH 20 deep", [
+        'T-VFS-NEW  CONSTANT _V1',
+        'CREATE _NM 1 ALLOT  CREATE _PB 64 ALLOT',
+        ': T-DEEP  20 0 DO 65 I + _NM C!',
+        '    _NM 1 _V1 VFS-MKDIR DROP  _NM 1 _V1 VFS-CD DROP LOOP ;',
+        'T-DEEP',
+        ': T-PATHS  _V1 V.CWD @ _PB 64 VFS-INODE-PATH DUP . _PB SWAP TYPE SPACE',
+        '    _PB 64 88 FILL  _V1 V.CWD @ _PB 39 VFS-INODE-PATH . _PB C@ .',
+        '    _V1 V.ROOT @ _PB 64 VFS-INODE-PATH . _PB C@ . ;',
+        'T-PATHS',
+    ], "40 /A/B/C/D/E/F/G/H/I/J/K/L/M/N/O/P/Q/R/S/T 40 88 1 47")
 
 def test_resolve_nonexistent():
     """Resolve non-existent path returns 0."""
