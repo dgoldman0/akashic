@@ -504,8 +504,10 @@ build by default, declares the user volume's places.
   and restores only its own instance's current directory.
 - `utils/fs/place-replace.f` gives `PLACE-VREPL!`, which binds a path in a
   place and points a replacement descriptor at the instance the binding
-  answers. Pad binds each document through it, and so do the stores that
-  keep one file through a replacement.
+  answers; memory the replacement cannot take for the paths it derives is
+  `VFS-E-NOMEM`, and any other refusal of the path `VFS-E-INVALID`. Pad
+  binds each document through it, and so do the stores that keep one file
+  through a replacement.
 - Desk hands each store it opens the home of the component whose records
   it keeps (`PACT-STORE-PLACES`, `_DESK-HOME-IN`): its applet catalog and
   the schedule permissions with the broker get Desk's, the sandbox store

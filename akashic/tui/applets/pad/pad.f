@@ -1282,7 +1282,9 @@ VARIABLE _PSHO-NEW
 \ text is written from the gap buffer in place (_PAD-TEXT-WHOLE).
 : _PAD-DO-SAVE-TO  ( fname-a fname-u -- ior )
     _PIO-NAME-U ! _PIO-NAME-A !
-    _PIO-NAME-A @ _PIO-NAME-U @ -1 _PAD-DERIVE DUP IF EXIT THEN DROP
+    _PIO-NAME-A @ _PIO-NAME-U @ -1 _PAD-DERIVE ?DUP IF
+        DUP -4 = IF DROP _PAD-E-NOMEM THEN EXIT
+    THEN
     ['] _PAD-REPLACE-WHOLE-TEXT CATCH
     _PAD-TEXT-DONE
     IF -4 EXIT THEN

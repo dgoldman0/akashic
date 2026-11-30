@@ -26,6 +26,11 @@ VARIABLE _PLV-W
 VARIABLE _PLV-V
 CREATE _PLV-BUF  VFS-PATH-MAX ALLOT
 
+\ A replacement's refusal as the VFS says it: memory the replacement could
+\ not take as memory, anything else as a path it refuses.
+: _PL-VREPL-IOR  ( vrepl-status -- ior )
+    VREPL-S-NOMEM = IF VFS-E-NOMEM ELSE VFS-E-INVALID THEN ;
+
 : _PL-VREPL!  ( path-a path-u place write? replacement -- ior )
     _PLV-R !  _PLV-W !
     _PLV-BUF VFS-PATH-MAX _PLV-W @ IF
@@ -40,10 +45,10 @@ CREATE _PLV-BUF  VFS-PATH-MAX ALLOT
     ELSE
         -1
     THEN IF
-        _PLV-V @ _PLV-R @ VREPL-INIT IF DROP VFS-E-INVALID EXIT THEN
+        _PLV-V @ _PLV-R @ VREPL-INIT ?DUP IF NIP _PL-VREPL-IOR EXIT THEN
     THEN
-    _PLV-BUF SWAP _PLV-R @ VREPL-DERIVE-PATHS! IF VFS-E-INVALID EXIT THEN
-    _PLV-W @ 0= _PLV-R @ VREPL-READ-ONLY! IF VFS-E-INVALID EXIT THEN
+    _PLV-BUF SWAP _PLV-R @ VREPL-DERIVE-PATHS! ?DUP IF _PL-VREPL-IOR EXIT THEN
+    _PLV-W @ 0= _PLV-R @ VREPL-READ-ONLY! ?DUP IF _PL-VREPL-IOR EXIT THEN
     0 ;
 
 \ PLACE-VREPL! ( path-a path-u place write? replacement -- ior )
@@ -52,8 +57,8 @@ CREATE _PLV-BUF  VFS-PATH-MAX ALLOT
 \   otherwise it is bound for reading and the replacement is marked
 \   read-only.  The replacement is configured on the place's volume when
 \   it was on another or none, and its companion paths are derived there.
-\   0, the binding's ior, or VFS-E-INVALID when the replacement refuses
-\   the path.  The replacement's guard is held throughout, so its order
+\   0, the binding's ior, VFS-E-NOMEM when memory cannot hold the paths
+\   the replacement derives, or VFS-E-INVALID when it refuses the path.  The replacement's guard is held throughout, so its order
 \   with the VFS's guard is the one every replacement takes.
 : PLACE-VREPL!  ( path-a path-u place write? replacement -- ior )
     ['] _PL-VREPL! _vrepl-guard WITH-GUARD ;
