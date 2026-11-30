@@ -545,14 +545,15 @@ VARIABLE _ARHB-M
 VARIABLE _ARHB-STATUS
 VARIABLE _ARHB-PAIRS
 VARIABLE _ARHB-J
-32 CONSTANT _ARHB-MAX-PAIRS
-CREATE _ARHB-USERS _ARHB-MAX-PAIRS CELLS ALLOT
-CREATE _ARHB-ASSISTS _ARHB-MAX-PAIRS CELLS ALLOT
+\ The pairs chosen, two cells each, the user's message then the
+\ assistant's: a block taken for each build, with room for as many pairs
+\ as the access profile lets history hold.
+VARIABLE _ARHB-TABLE
 
-: _ARHB-USER!  ( index pair -- ) CELLS _ARHB-USERS + ! ;
-: _ARHB-USER@  ( pair -- index ) CELLS _ARHB-USERS + @ ;
-: _ARHB-ASSIST!  ( index pair -- ) CELLS _ARHB-ASSISTS + ! ;
-: _ARHB-ASSIST@  ( pair -- index ) CELLS _ARHB-ASSISTS + @ ;
+: _ARHB-USER!  ( index pair -- ) 2* CELLS _ARHB-TABLE @ + ! ;
+: _ARHB-USER@  ( pair -- index ) 2* CELLS _ARHB-TABLE @ + @ ;
+: _ARHB-ASSIST!  ( index pair -- ) 2* 1+ CELLS _ARHB-TABLE @ + ! ;
+: _ARHB-ASSIST@  ( pair -- index ) 2* 1+ CELLS _ARHB-TABLE @ + @ ;
 
 : _ARHB-COPY-INDEX  ( index -- )
     _ARHB-C @ ACONV-NTH DUP _ARHB-M !
@@ -565,7 +566,8 @@ CREATE _ARHB-ASSISTS _ARHB-MAX-PAIRS CELLS ALLOT
 \ the current prompt are excluded.  Selection proceeds newest-first under
 \ both item and byte caps.  A completed run's user/assistant pair is selected
 \ atomically into an explicit index list, then copied chronologically for
-\ provider use.  No contiguous transcript suffix is trusted.
+\ provider use.  No contiguous transcript suffix is trusted.  The list
+\ memory cannot hold is NOMEM, and nothing is disclosed.
 : _ARUNTIME-BUILD-HISTORY  ( runtime -- bytes status )
     DUP _ARHB-R ! ARUNTIME.DISCLOSURE-CONTEXT @ DUP _ARHB-X ! ACTX-CLEAR
     0 _ARHB-R @ ARUNTIME.LAST-DISCLOSURE-ITEMS !
@@ -576,6 +578,9 @@ CREATE _ARHB-ASSISTS _ARHB-MAX-PAIRS CELLS ALLOT
     _ARHB-P @ AAP.FLAGS @ AAP-F-CHAT-HISTORY AND 0= IF
         0 ACTX-S-OK EXIT
     THEN
+    _ARHB-P @ AAP.HISTORY-ITEMS @ 2 / 1 MAX 2* CELLS ALLOCATE IF
+        DROP 0 ACTX-S-NOMEM EXIT
+    THEN _ARHB-TABLE !
     _ARHB-R @ ARUNTIME.CONVERSATION @ DUP _ARHB-C !
     ACONV.COUNT @ _ARHB-I !
     0 _ARHB-N ! 0 _ARHB-PAIRS ! 0 _ARHB-BYTES ! -1 _ARHB-KEEP !
@@ -612,6 +617,7 @@ CREATE _ARHB-ASSISTS _ARHB-MAX-PAIRS CELLS ALLOT
             _ARHB-J @ _ARHB-ASSIST@ _ARHB-COPY-INDEX
         THEN
     REPEAT
+    _ARHB-TABLE @ FREE  0 _ARHB-TABLE !
     _ARHB-STATUS @ IF
         _ARHB-X @ ACTX-CLEAR
         0 _ARHB-R @ ARUNTIME.LAST-DISCLOSURE-ITEMS !
