@@ -392,8 +392,10 @@ _IVJD-TEMP CV-INIT
     _IVJD-TEMP _IVJD-TOP-V @ _IVJSON-REPLACE
     _IVJD-TEMP CV-INIT 0 ;
 
+\ The document bounds itself; a caller that must refuse one past what it
+\ can afford passes that limit to IVJSON-DECODE-AS-LIMIT.
 : IVJSON-DECODE  ( json-a json-u value -- ior )
-    JSON-MAX-DOCUMENT SWAP _IVJSON-DECODE-LIMIT ;
+    OVER SWAP _IVJSON-DECODE-LIMIT ;
 
 \ Schema coercion is deliberately narrow. A JSON string can become a
 \ resource URI when the schema requires that native type; no other type is
@@ -502,11 +504,10 @@ _IVJC-TEMP CV-INIT
     _IVJC-TEMP _IVJC-TOP-V @ _IVJSON-REPLACE
     _IVJC-TEMP CV-INIT 0 ;
 
-\ Preserve the established process-wide default while allowing protocol
-\ owners with a larger, independently bounded receive arena to opt into the
-\ explicit limit above.
+\ As IVJSON-DECODE, the document bounds itself; the LIMIT form above takes
+\ a caller's own limit.
 : IVJSON-DECODE-AS  ( json-a json-u schema value -- ior )
-    2>R JSON-MAX-DOCUMENT 2R> IVJSON-DECODE-AS-LIMIT ;
+    2>R DUP 2R> IVJSON-DECODE-AS-LIMIT ;
 
 \ Decode frames and coercion state are module-owned scratch.  Hold one guard
 \ for the complete transaction; both raw DECODE-AS bodies are already bound

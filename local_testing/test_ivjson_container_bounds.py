@@ -6,7 +6,8 @@ value nests at most CS-MAX-DEPTH levels (schema.f); the codec once held
 containers to 64 children.  These checks encode and decode a list and a
 map of exactly 4,096 entries, refuse a JSON array of 4,097, find a
 duplicate key in a map of 4,096, and nest a value to the last level the
-format allows and refuse one more.
+format allows and refuse one more.  IVJSON-DECODE is bounded by the
+document it is given, so a document past 64 KiB decodes.
 """
 
 from __future__ import annotations
@@ -91,3 +92,9 @@ def test_past_the_bound_and_duplicates_are_refused(forth):
 def test_a_value_nests_to_the_formats_last_level(forth):
     assert decode(forth, ("[" * 15 + "1" + "]" * 15).encode()) == ["0", "1"]
     assert decode(forth, ("[" * 16 + "1" + "]" * 16).encode())[0] == "4"   # DEPTH
+
+
+def test_a_document_past_64_kib_decodes(forth):
+    data = json.dumps(["s" * 20] * 4096).encode()
+    assert len(data) > 65536
+    assert decode(forth, data) == ["0", "4096"]
