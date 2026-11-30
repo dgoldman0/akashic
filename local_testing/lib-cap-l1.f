@@ -1249,11 +1249,12 @@ VARIABLE _LC1-canonical-expected
 \ Query/read IVJSON maxima and caller-bounded decode
 \ ---------------------------------------------------------------------
 \ This focused phase regenerates every published query/read capability bound
-\ from a schema-valid worst-case graph.  It also proves that a full escaped
-\ read result needs the caller-bounded decode entry point: the normal 65,536
-\ byte document ceiling remains unchanged, one byte below the declared limit
-\ is rejected without replacing the destination, and the exact limit decodes
-\ deeply against the public result schema.
+\ from a schema-valid worst-case graph.  It also proves that both decode
+\ entry points take a full escaped read result: IVJSON-DECODE-AS is bounded
+\ by the document it is given, the caller-bounded entry point rejects a
+\ declared limit one byte below the document without replacing the
+\ destination, and the exact limit decodes deeply against the public result
+\ schema.
 
 VARIABLE _LC1-wb-schema-wide
 VARIABLE _LC1-wb-node
@@ -1491,9 +1492,11 @@ _LC1-wb-decoded CV-INIT
     _LC1-wb-decoded-sentinel!
     _LC1-wb-buffer @ _LC1-wb-length @
         LIBRARY-CAP-DOCUMENT-READ CAP.OUT-SCHEMA @ _LC1-wb-decoded
-        IVJSON-DECODE-AS IVJSON-E-INVALID = _LC1-assert
-    _LC1-wb-decoded-sentinel? _LC1-assert
+        IVJSON-DECODE-AS _LC1-ok
+    _LC1-wb-decoded LIBRARY-CAP-DOCUMENT-READ CAP.OUT-SCHEMA @
+        CS-VALIDATE-DEEP 0= _LC1-assert
 
+    _LC1-wb-decoded-sentinel!
     _LC1-wb-buffer @ _LC1-wb-length @ _LC1-wb-length @ 1-
         LIBRARY-CAP-DOCUMENT-READ CAP.OUT-SCHEMA @ _LC1-wb-decoded
         IVJSON-DECODE-AS-LIMIT IVJSON-E-INVALID = _LC1-assert
