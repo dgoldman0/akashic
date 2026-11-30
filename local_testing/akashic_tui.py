@@ -20152,7 +20152,12 @@ REQUIRE local_testing/l7-agent-actions.f
 # Same production-shaped image as desktop, with a focused Agent/interop
 # journey instead of the full applet regression tour.
 PROFILES["desktop-agent"] = PROFILES["desktop"]
-PROFILES["desktop-resource"] = PROFILES["desktop"]
+# The same image again, for the shared-resource journey.  Its records carry
+# the sample Daybook's day, and Daybook dates a new task by the clock, so
+# the clock starts on that day (Profile.sample_date_clock).
+PROFILES["desktop-resource"] = replace(
+    PROFILES["desktop"], sample_date_clock=True
+)
 
 # Seed the durable transcript before launching the ordinary standalone Agent.
 # This keeps layout acceptance independent of provider chunking and lets the
