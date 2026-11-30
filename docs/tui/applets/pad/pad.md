@@ -68,7 +68,8 @@ it, see [`local_testing/README.md`](../../../../local_testing/README.md).
   replace, stale-write refusal, and ordinary-file export.
 - Crash-recoverable staged replacement with exact readback, including files
   that shrink and files that grow into fragmented MP64FS extents.
-- Sidebar file explorer and a bounded search/build output pane.
+- Sidebar file explorer and a search/build output pane that holds as much
+  as memory allows.
 - Clipboard copy, cut, and paste.
 - Current-buffer find with wraparound, Find in Open Buffers with dirty and
   untitled-buffer coverage, F3 result navigation, single replacement, go to
@@ -176,17 +177,23 @@ The UIDL-authored output `<textarea>` remains a separate canonical
 therefore sees both ordinary text-area identities, while editor interactions
 remain bound to the identity that actually receives and reports the edit.
 
-The status row doubles as a command bar. `prompt.f` receives normal shell key
+The status row doubles as a command bar, whose input grows with what is
+typed in it. `prompt.f` receives normal shell key
 events, so open, Save As, find, replace, and go-to operations remain inside the
 main event loop. This is important when Pad is hosted by Desk: no nested
 blocking input loop steals terminal ownership from the desktop.
 
 ## Search And Build Diagnostics
 
-Ctrl+F searches the active buffer and retains the query for F3. Ctrl+Shift+F
-searches every currently open buffer, including unsaved text and untitled
-buffers. It writes a bounded summary to the output pane with buffer label,
-one-based line and byte-column, and a clipped source-line preview. F3 then
+Ctrl+F searches the active buffer and retains the query, whole, for F3; a
+query memory cannot keep is refused with a warning and the last one kept.
+Ctrl+Shift+F searches every currently open buffer, including unsaved text and
+untitled buffers. It writes every match to the output pane with its buffer
+label, one-based line and byte-column, and the whole source line, which the
+pane scrolls across when it is long. The pane's text lies in a gap buffer of
+Pad's own that grows with what Pad says; an append memory cannot hold is
+refused, with every one after it until the next report, and the pane then says
+"Not enough memory for all of the output". F3 then
 cycles through exact matches across those buffers and wraps to the beginning.
 This is deliberately named Find in Open Buffers: it does not imply a recursive
 VFS or project-directory search.
@@ -225,7 +232,7 @@ document's place. A new untitled document belongs to the documents place
 too. When the set declares no documents place, Pad refuses a path with no
 place of its own and says "No documents place: name one,
 vfs://<place>/<path>", rather than choosing another place. The sidebar
-lists the set's places, and `pad.toml` is read from the set's origin. For
+lists the set's places, and `pad.toml` is read whole from the set's origin. For
 each read and write Pad binds the document to its volume (`PLACE-BIND`,
 `PLACE-BIND-WRITE`) and points its one replacement descriptor there, so a
 read-only place refuses a save with "This place is read-only". An open
@@ -235,14 +242,17 @@ document is read.
 
 Pad uses the abstract VFS API rather than KDOS directory internals. It
 canonicalizes every path, rejects traversal and reserved replacement names,
-captures one immutable buffer snapshot, and publishes that snapshot through
-`VREPL-REPLACE`. Recovery runs before an open or save. A save clears dirty state
+and publishes the document through `VREPL-REPLACE` from its gap buffer in
+place: the gap moves to the end, which takes no memory, so the text before it
+is the whole document and a save needs no second copy of it; the gap returns
+to the caret afterwards. A save memory cannot complete says "Not enough memory
+to save this document". Recovery runs before an open or save. A save clears dirty state
 only when publication succeeded (including the committed-cleanup status); a
 failure retains both the editor model and its dirty state.
 
-Opening performs an exact bounded read into a new buffer. Files larger than
-64 KiB, short reads, recovery failures, and unexpected VFS throws are reported
-instead of silently truncating the document. A failed open closes the candidate
+Opening reads the whole file, at its size, into a new buffer. A file memory
+cannot hold, short reads, recovery failures, and unexpected VFS throws are
+reported instead of silently truncating the document. A failed open closes the candidate
 tab and restores the original active buffer. MP64FS can extend files through a
 primary and secondary extent, and staged replacement verifies the exact bytes
 before publication.
@@ -317,9 +327,7 @@ covered by focused gap-buffer tests and the Pad contract journey.
   its lines. There is no language-server layer.
 - The output pane reports open-buffer search and the specialized Build &
   Install workflow; there is no configurable general-purpose task runner yet.
-- Loading one file is capped at 64 KiB. All 16 retained tab slots have been
-  exercised simultaneously with worst-case newline-dense 64 KiB documents;
-  packed line indexes are reclaimed independently of the fixed editor arena.
+- Pad keeps 16 open documents at most, each as large as memory allows.
 - Find-and-replace replaces one wrapped match per invocation rather than all
   matches.
 - Search does not yet walk a project directory or the general VFS. That needs

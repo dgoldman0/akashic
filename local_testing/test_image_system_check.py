@@ -333,7 +333,8 @@ APPLETS = NativeForth(
     prelude=(
         "_PAD-STATE-SIZE ALLOCATE THROW CONSTANT _t-pad",
         ": _t-pad-fresh  ( -- )",
-        "    _t-pad _PAD-STATE-SIZE 0 FILL  _t-pad _PAD-CURRENT-STATE ! ;",
+        "    _t-pad _PAD-STATE-SIZE 0 FILL  _t-pad _PAD-CURRENT-STATE !",
+        "    _PAD-OUTPUT-INIT ;",
     ),
     load_steps=3_000_000_000,
 )
@@ -344,7 +345,7 @@ def test_pad_and_desk_say_why_in_plain_words():
     text = _run(machine, [
         "_t-pad-fresh _PAD-OUTPUT-RESET",
         "ABUILD-E-UNSUPPORTED _PAD-BUILD-GENERIC-ERROR",
-        '." PAD<" _PAD-OUTPUT-LOG _PAD-OUTPUT-LOG-U @ TYPE ." >" CR',
+        '." PAD<" _PAD-OUT-GB @ GB-PRE TYPE ." >" CR',
         '." DESK<" ALOAD-E-UNSUPPORTED _DESK-CATALOG-STATUS$ TYPE ." >" CR',
         # Every other loader failure keeps the launcher's general wording.
         '." OTHER<" ALOAD-E-IMAGE-LOAD _DESK-CATALOG-STATUS$ TYPE ." >" CR',

@@ -92,14 +92,10 @@ REQUIRE ../../../interop/resource-session.f
 IRES-VFS-PATH-MAX CONSTANT _PAD-FNAME-CAP  \ path capacity per slot
 _PAD-FNAME-CAP 1+ CONSTANT _PAD-TAB-LABEL-CAP \ filename + dirty marker
   128 CONSTANT _PAD-STATUS-CAP    \ status scratch
- 4096 CONSTANT _PAD-IO-CAP        \ file I/O scratch
    16 CONSTANT _PAD-MAX-BUFS      \ max open buffers
     4 CONSTANT _PAD-GUTTER-W      \ compact line-number gutter
     4 CONSTANT _PAD-TAB-W         \ editor indentation columns
    64 CONSTANT _PAD-DUMMY-CAP     \ minimal buffer for TXTA-NEW
-  512 CONSTANT _PAD-PROMPT-CAP    \ command-bar input capacity
- 4096 CONSTANT _PAD-OUTPUT-CAP    \ bounded search/build result text
- 4096 CONSTANT _PAD-CAP-TEXT-MAX  \ Agent-visible UTF-8 preview bytes
 
 0 CONSTANT _PAD-PRM-NONE
 1 CONSTANT _PAD-PRM-OPEN
@@ -119,6 +115,7 @@ _PAD-FNAME-CAP 1+ CONSTANT _PAD-TAB-LABEL-CAP \ filename + dirty marker
 -11 CONSTANT _PAD-E-HELD             \ the file keeps a document its owner writes
 -12 CONSTANT _PAD-E-READ-ONLY-PLACE
 -13 CONSTANT _PAD-E-NO-PLACE        \ a bare path, and no documents place
+-14 CONSTANT _PAD-E-NOMEM           \ memory cannot hold what the save needs
 
 \ Buffer entry struct offsets (11 cells = 88 bytes)
  0 CONSTANT _PBE-FLAGS      \ 0=free, -1=in-use
@@ -184,17 +181,20 @@ _PAD-CURRENT-STATE CMP-CELL: _PAD-EXPL
 _PAD-CURRENT-STATE CMP-CELL: _PAD-TABS
 _PAD-CURRENT-STATE CMP-CELL: _PAD-TXTA
 _PAD-CURRENT-STATE CMP-CELL: _PAD-OUT-TXTA
-_PAD-CURRENT-STATE _PAD-OUTPUT-CAP CMP-FIELD: _PAD-OUTPUT-LOG
-_PAD-CURRENT-STATE CMP-CELL: _PAD-OUTPUT-LOG-U
+\ The output panel's text, in a gap buffer of Pad's own that the panel's
+\ text area shows, and whether an append was refused for want of memory.
+_PAD-CURRENT-STATE CMP-CELL: _PAD-OUT-GB
+_PAD-CURRENT-STATE CMP-CELL: _PAD-OUTPUT-SHORT
 _PAD-CURRENT-STATE CMP-CELL: _PAD-PROMPT
 _PAD-CURRENT-STATE CMP-CELL: _PAD-PROMPT-RGN
 _PAD-CURRENT-STATE CMP-CELL: _PAD-PROMPT-MODE
-_PAD-CURRENT-STATE _PAD-PROMPT-CAP CMP-FIELD: _PAD-PROMPT-BUF
-_PAD-CURRENT-STATE _PAD-PROMPT-CAP CMP-FIELD: _PAD-REPLACE-FIND-BUF
+\ The text to replace, kept on the heap while the replacement is asked.
+_PAD-CURRENT-STATE CMP-CELL: _PAD-REPLACE-FIND-A
 _PAD-CURRENT-STATE CMP-CELL: _PAD-REPLACE-FIND-U
 
 \ ---- Persistent search/navigation state ----
-_PAD-CURRENT-STATE _PAD-PROMPT-CAP CMP-FIELD: _PAD-SEARCH-QUERY
+\ The text searched for, kept on the heap as long as it is.
+_PAD-CURRENT-STATE CMP-CELL: _PAD-SEARCH-QUERY-A
 _PAD-CURRENT-STATE CMP-CELL: _PAD-SEARCH-QUERY-U
 _PAD-CURRENT-STATE CMP-CELL: _PAD-SEARCH-SCOPE
 _PAD-CURRENT-STATE CMP-CELL: _PAD-SEARCH-BUF
@@ -228,9 +228,6 @@ _PAD-CURRENT-STATE MFT-PATH-MAX CMP-FIELD: _PAD-BUILD-PATH
 
 \ ---- Textarea allocation buffer (GB is always bound, so minimal) ----
 _PAD-CURRENT-STATE _PAD-DUMMY-CAP CMP-FIELD: _PAD-DUMMY-BUF
-
-\ ---- File I/O scratch ----
-_PAD-CURRENT-STATE _PAD-IO-CAP CMP-FIELD: _PAD-IO-BUF
 
 \ ---- VFS ----
 \ A document is a place of this instance's set and a path in it.  The
@@ -344,8 +341,6 @@ _PAD-CURRENT-STATE SPAL-SIZE CMP-FIELD: _PAD-PALETTE
 
 _PAD-CURRENT-STATE CMP-CELL: _PAD-CFG-A
 _PAD-CURRENT-STATE CMP-CELL: _PAD-CFG-L
-4096 CONSTANT _PAD-CFG-CAP
-_PAD-CURRENT-STATE _PAD-CFG-CAP CMP-FIELD: _PAD-CFG-BUF
 _PAD-CURRENT-STATE CMP-CELL: _PAD-CFG-FD
 
 CMP-LAYOUT-SIZE CONSTANT _PAD-STATE-SIZE
@@ -408,16 +403,24 @@ VARIABLE _PAD-SHARED-COMMIT-XT
     RSES-S-OK <> IF RSES-S-INVALID THROW THEN ;
 
 : _PAD-LOAD-CONFIG  ( -- )
-    \ pad.toml is a shipped file, read from the set's origin.
+    \ pad.toml is a shipped file, read from the set's origin whole into a
+    \ block of its size, which is freed once the theme is read from it.
     S" tui/applets/pad/pad.toml" VFS-FF-READ
         _PAD-SET @ PLSET-ORIGIN PLACE-OPEN
     IF DROP EXIT THEN
     _PAD-CFG-FD !
-    _PAD-CFG-BUF _PAD-CFG-CAP _PAD-CFG-FD @ VFS-READ
-    DUP 0= IF DROP _PAD-CFG-FD @ VFS-CLOSE EXIT THEN
-    _PAD-CFG-BUF SWAP 2DUP _PAD-CFG-L ! _PAD-CFG-A !
-    _PAD-LOAD-THEME
-    _PAD-CFG-FD @ VFS-CLOSE ;
+    _PAD-CFG-FD @ VFS-SIZE DUP _PAD-CFG-L !
+    0= IF _PAD-CFG-FD @ VFS-CLOSE EXIT THEN
+    \ A launch memory cannot finish throws ANS -59 (ALLOCATE), which the
+    \ host's launch rolls back and Desk reports.
+    _PAD-CFG-L @ ALLOCATE IF
+        DROP _PAD-CFG-FD @ VFS-CLOSE -59 THROW
+    THEN _PAD-CFG-A !
+    _PAD-CFG-A @ _PAD-CFG-L @ _PAD-CFG-FD @ VFS-READ-EXACT 0= IF
+        _PAD-CFG-A @ _PAD-CFG-L @ _PAD-LOAD-THEME
+    THEN
+    _PAD-CFG-FD @ VFS-CLOSE
+    _PAD-CFG-A @ FREE  0 _PAD-CFG-A !  0 _PAD-CFG-L ! ;
 
 : _PAD-THEME-ELEM  ( fg bg elem -- )
     _UTUI-SIDECAR >R
@@ -842,8 +845,6 @@ VARIABLE _PDT-RGN
 \ =====================================================================
 
 VARIABLE _PIO-FD
-VARIABLE _PIO-TEXT
-VARIABLE _PIO-TEXT-U
 VARIABLE _PIO-NAME-A
 VARIABLE _PIO-NAME-U
 VARIABLE _PIO-SIZE
@@ -869,13 +870,20 @@ VARIABLE _PAD-LOAD-CLOSE-XT
 : _PAD-LOAD-CLOSE-FD  ( -- )
     _PIO-FD @ ?DUP IF 0 _PIO-FD ! _PAD-LOAD-CLOSE THEN ;
 
-: _PAD-CAPTURE-TEXT  ( -- )
-    _PAD-TXTA @ TXTA-GET-TEXT
-    _PIO-TEXT-U ! _PIO-TEXT ! ;
+\ The active document's text, whole and in place.  Its gap buffer's gap
+\ moves to the end, which takes no memory, so the text before the gap is
+\ all of it; _PAD-TEXT-DONE puts the gap back at the caret, where the
+\ text area keeps it.  A save or a capability's answer reads the document
+\ this way rather than from a copy, which a large document would need as
+\ much memory again for.
+: _PAD-TEXT-WHOLE  ( -- a u )
+    _PAD-TXTA @ TXTA-GB@ DUP GB-LEN OVER GB-MOVE! GB-PRE ;
 
-: _PAD-REPLACE-CAPTURED-TEXT  ( -- )
-    _PIO-TEXT @ _PIO-TEXT-U @ _PAD-REPL VREPL-REPLACE
-    _PIO-ACT ! ;
+: _PAD-TEXT-DONE  ( -- )
+    _PAD-TXTA @ DUP TXTA-CURSOR@ SWAP TXTA-GB@ GB-MOVE! ;
+
+: _PAD-REPLACE-WHOLE-TEXT  ( -- )
+    _PAD-TEXT-WHOLE _PAD-REPL VREPL-REPLACE _PIO-ACT ! ;
 
 VARIABLE _PCA-A
 VARIABLE _PCA-U
@@ -1234,22 +1242,17 @@ VARIABLE _PSHO-NEW
     LOOP
     _PAD-E-STALE ;
 
-: _PAD-SHARED-CAPTURE-FREE  ( -- )
-    _PIO-TEXT @ ?DUP IF FREE THEN
-    0 _PIO-TEXT ! 0 _PIO-TEXT-U ! ;
-
 : _PAD-SHARED-SAVE  ( -- ior )
     _PAD-SHARED-STALE @ IF _PAD-E-STALE EXIT THEN
-    0 _PIO-TEXT ! 0 _PIO-TEXT-U !
-    ['] _PAD-CAPTURE-TEXT CATCH IF
-        _PAD-SHARED-CAPTURE-FREE _PAD-E-SHARED-FAILED EXIT
-    THEN
     _PAD-SHARED-BIND _PAD-RESOURCE-SESSION RSES.REPLACE @
         _PAD-SHARED-REQUEST!
-    DUP IF _PAD-SHARED-CAPTURE-FREE EXIT THEN DROP
-    _PIO-TEXT @ _PIO-TEXT-U @ _PAD-SHARED-REQUEST @ CBR.ARGS CV-STRING!
-    _PAD-SHARED-CAPTURE-FREE
-    IF _PAD-E-SHARED-FAILED EXIT THEN
+    DUP IF EXIT THEN DROP
+    \ The request carries its own copy of the text.
+    _PAD-TEXT-WHOLE _PAD-SHARED-REQUEST @ CBR.ARGS CV-STRING!
+    _PAD-TEXT-DONE
+    ?DUP IF
+        CV-E-NOMEM = IF _PAD-E-NOMEM ELSE _PAD-E-SHARED-FAILED THEN EXIT
+    THEN
     _PAD-RESOURCE-SESSION RSES-DISPATCH
     DUP CBUS-S-STALE-REVISION = IF
         DROP -1 _PAD-SHARED-STALE !
@@ -1275,17 +1278,18 @@ VARIABLE _PSHO-NEW
     _PAD-UPDATE-STATUS
     0 ;
 
-\ The path is one _PAD-CANON-PATH gave, with its place in hand.
+\ The path is one _PAD-CANON-PATH gave, with its place in hand.  The
+\ text is written from the gap buffer in place (_PAD-TEXT-WHOLE).
 : _PAD-DO-SAVE-TO  ( fname-a fname-u -- ior )
     _PIO-NAME-U ! _PIO-NAME-A !
     _PIO-NAME-A @ _PIO-NAME-U @ -1 _PAD-DERIVE DUP IF EXIT THEN DROP
-    0 _PIO-TEXT ! 0 _PIO-TEXT-U !
-    ['] _PAD-CAPTURE-TEXT CATCH IF -3 EXIT THEN
-    ['] _PAD-REPLACE-CAPTURED-TEXT CATCH
-    _PIO-TEXT @ FREE 0 _PIO-TEXT !
+    ['] _PAD-REPLACE-WHOLE-TEXT CATCH
+    _PAD-TEXT-DONE
     IF -4 EXIT THEN
     _PIO-ACT @ DUP VREPL-S-OK = SWAP VREPL-S-COMMITTED-CLEANUP = OR
-    IF 0 ELSE -2 THEN ;
+    IF 0 EXIT THEN
+    _PIO-ACT @ VREPL-S-NOMEM = IF _PAD-E-NOMEM EXIT THEN
+    -2 ;
 
 : _PAD-SAVE-CURRENT-AS  ( fname-a fname-u -- ior )
     _PAD-ACTIVE @ 0< IF 2DROP -1 EXIT THEN
@@ -1527,6 +1531,10 @@ VARIABLE _POP-ORIG
         DROP S" A shared document lives in this file; its owner saves it"
         2800 ASHELL-TOAST-WARNING EXIT
     THEN
+    DUP _PAD-E-NOMEM = IF
+        DROP S" Not enough memory to save this document"
+        2500 ASHELL-TOAST-ERROR EXIT
+    THEN
     DROP S" Save failed" 2000 ASHELL-TOAST-ERROR ;
 
 \ =====================================================================
@@ -1667,18 +1675,38 @@ VARIABLE _PBUILD-STATUS
 VARIABLE _PBUILD-DIAG-A
 VARIABLE _PBUILD-DIAG-U
 
-: _PAD-OUTPUT-RESET  ( -- ) 0 _PAD-OUTPUT-LOG-U ! ;
+\ The output panel's text lies in a gap buffer of Pad's own, which grows
+\ with what is said and which the panel's text area shows.  It begins
+\ empty, with the room its first appends take.
+: _PAD-OUTPUT-INIT  ( -- )
+    0 _PAD-OUTPUT-SHORT !
+    0 GB-NEW IF DROP -59 THROW THEN _PAD-OUT-GB !
+    _PAD-E-OUTPUT @ ?DUP IF
+        UTUI-WIDGET@ DUP _PAD-OUT-TXTA !
+        ?DUP IF _PAD-OUT-GB @ SWAP TXTA-BIND-GB THEN
+    THEN ;
 
+\ The panel's text area gives the gap buffer back before UIDL frees it.
+: _PAD-OUTPUT-FINI  ( -- )
+    _PAD-OUT-TXTA @ ?DUP IF TXTA-UNBIND-GB THEN
+    _PAD-OUT-GB @ GB-FREE  0 _PAD-OUT-GB ! ;
+
+: _PAD-OUTPUT-RESET  ( -- )
+    0 _PAD-OUTPUT-SHORT !
+    _PAD-OUT-TXTA @ ?DUP IF TXTA-CLEAR EXIT THEN
+    _PAD-OUT-GB @ GB-CLEAR ;
+
+\ Each append goes at the end.  One memory cannot hold is refused, and
+\ every one after it until the next reset, so the output keeps the text
+\ up to there and _PAD-OUTPUT-SHOW says that memory ran short.
 : _PAD-OUTPUT-APPEND  ( addr len -- )
-    DUP _PAD-OUTPUT-LOG-U @ + _PAD-OUTPUT-CAP > IF 2DROP EXIT THEN
-    DUP >R
-    _PAD-OUTPUT-LOG _PAD-OUTPUT-LOG-U @ + SWAP CMOVE
-    R> _PAD-OUTPUT-LOG-U +! ;
+    _PAD-OUTPUT-SHORT @ IF 2DROP EXIT THEN
+    _PAD-OUT-GB @ DUP GB-LEN OVER GB-MOVE! GB-INS
+    GB-REFUSED? IF -1 _PAD-OUTPUT-SHORT ! THEN ;
 
+CREATE _PAD-OUT-BYTE 1 ALLOT
 : _PAD-OUTPUT-CHAR  ( c -- )
-    _PAD-OUTPUT-LOG-U @ _PAD-OUTPUT-CAP >= IF DROP EXIT THEN
-    _PAD-OUTPUT-LOG _PAD-OUTPUT-LOG-U @ + C!
-    1 _PAD-OUTPUT-LOG-U +! ;
+    _PAD-OUT-BYTE C!  _PAD-OUT-BYTE 1 _PAD-OUTPUT-APPEND ;
 
 : _PAD-OUTPUT-NL  ( -- ) 10 _PAD-OUTPUT-CHAR ;
 
@@ -1691,13 +1719,18 @@ VARIABLE _PBUILD-DIAG-U
     _PAD-OUTPUT-VIS @ S" view-output" UTUI-BY-ID UTUI-CHECKED!
     _PAD-SHOW-HIDDEN @ S" view-hidden" UTUI-BY-ID UTUI-CHECKED! ;
 
+\ The panel shows the output with its caret after the last line, in
+\ view.  Output cut short for want of memory is told.
 : _PAD-OUTPUT-SHOW  ( -- )
     -1 _PAD-OUTPUT-VIS !
     _PAD-E-EO-SPLIT @ ?DUP IF S" ratio" S" 80" UTUI-SET-ATTR THEN
     _PAD-OUT-TXTA @ ?DUP IF
-        >R _PAD-OUTPUT-LOG _PAD-OUTPUT-LOG-U @ R> TXTA-SET-TEXT
+        >R _PAD-OUT-GB @ GB-LEN 0 -1 R> TXTA-VIEW!
     THEN
-    _PAD-VIEW-CHECKS ;
+    _PAD-VIEW-CHECKS
+    _PAD-OUTPUT-SHORT @ IF
+        S" Not enough memory for all of the output" 2600 ASHELL-TOAST-ERROR
+    THEN ;
 
 : _PAD-DIAG-RESET  ( -- )
     0 _PAD-DIAG-PATH-U !
@@ -2031,32 +2064,57 @@ VARIABLE _PSRP-MATCH
 VARIABLE _PSRP-LINE
 VARIABLE _PSRP-COLUMN
 VARIABLE _PSRP-TOTAL
-VARIABLE _PSRP-FULL
-VARIABLE _PSOL-LINE
 VARIABLE _PSOL-GB
 VARIABLE _PSOL-START
-VARIABLE _PSOL-LEN
-VARIABLE _PSOL-TAKE
 
-96 CONSTANT _PAD-SEARCH-SNIPPET-CAP
-416 CONSTANT _PAD-SEARCH-RESULT-RESERVE
+VARIABLE _PKC-A
+VARIABLE _PKC-U
+VARIABLE _PKC-AT
+VARIABLE _PKC-UAT
 
-: _PAD-SEARCH-SET  ( addr len scope -- )
+\ _PAD-UNKEEP ( a-cell u-cell -- )
+\   Wipe and free the text A-CELL and U-CELL keep, if any; both become 0.
+: _PAD-UNKEEP  ( a-cell u-cell -- )
+    OVER @ ?DUP IF DUP 2 PICK @ 0 FILL FREE THEN
+    0 SWAP !  0 SWAP ! ;
+
+\ _PAD-KEEP ( a u a-cell u-cell -- ok? )
+\   Keep a copy of the U bytes at A, a text to search for, in a block of
+\   the heap sized to them, which replaces the one A-CELL held, wiped;
+\   U goes in U-CELL.  False, with the old copy kept and a warning shown,
+\   when memory cannot hold the new one.
+: _PAD-KEEP  ( a u a-cell u-cell -- ok? )
+    _PKC-UAT ! _PKC-AT ! _PKC-U ! _PKC-A !
+    _PKC-U @ 1 MAX ALLOCATE IF
+        DROP S" Not enough memory to search for that text" 2400 ASHELL-TOAST-WARNING
+        0 EXIT
+    THEN
+    _PKC-A @ OVER _PKC-U @ CMOVE
+    _PKC-AT @ _PKC-UAT @ _PAD-UNKEEP
+    _PKC-AT @ !  _PKC-U @ _PKC-UAT @ ! -1 ;
+
+\ The text searched for, whole.
+: _PAD-SEARCH-QUERY$  ( -- a u )
+    _PAD-SEARCH-QUERY-A @ _PAD-SEARCH-QUERY-U @ ;
+
+\ A search for the text at ADDR, kept whole, in SCOPE.  False, searching
+\ for nothing new, when memory cannot keep the text (_PAD-KEEP).
+: _PAD-SEARCH-SET  ( addr len scope -- ok? )
     _PSQ-SCOPE ! _PSQ-U ! _PSQ-A !
-    _PSQ-U @ _PAD-PROMPT-CAP MIN DUP _PAD-SEARCH-QUERY-U !
-    _PSQ-A @ _PAD-SEARCH-QUERY ROT CMOVE
+    _PSQ-A @ _PSQ-U @ _PAD-SEARCH-QUERY-A _PAD-SEARCH-QUERY-U _PAD-KEEP
+    0= IF 0 EXIT THEN
     _PSQ-SCOPE @ _PAD-SEARCH-SCOPE !
     _PAD-ACTIVE @ _PAD-SEARCH-BUF !
     _PSQ-SCOPE @ _PAD-SEARCH-CURRENT = _PAD-TXTA @ 0<> AND IF
         _PAD-TXTA @ TXTA-CURSOR@
     ELSE
         0
-    THEN _PAD-SEARCH-POS ! ;
+    THEN _PAD-SEARCH-POS ! -1 ;
 
-: _PAD-SEARCH-CURRENT!  ( addr len -- )
+: _PAD-SEARCH-CURRENT!  ( addr len -- ok? )
     _PAD-SEARCH-CURRENT _PAD-SEARCH-SET ;
 
-: _PAD-SEARCH-OPEN!  ( addr len -- )
+: _PAD-SEARCH-OPEN!  ( addr len -- ok? )
     _PAD-SEARCH-OPEN _PAD-SEARCH-SET ;
 
 \ Convert a byte offset to one-based line and byte-column coordinates.
@@ -2082,40 +2140,23 @@ VARIABLE _PSOL-TAKE
         _PSRP-BUF @ 1+ _PAD-OUTPUT-NUM
     THEN ;
 
+\ The matching line, whole: the panel scrolls across a long one.  A tab
+\ shows as a space and another control byte as "?".
 : _PAD-OUTPUT-SEARCH-LINE  ( line# gb -- )
-    _PSOL-GB ! _PSOL-LINE !
-    _PSOL-LINE @ _PSOL-GB @ GB-LINE-OFF _PSOL-START !
-    _PSOL-LINE @ _PSOL-GB @ GB-LINE-LEN _PSOL-LEN !
-    _PSOL-LEN @ _PAD-SEARCH-SNIPPET-CAP MIN _PSOL-TAKE !
-    \ If the byte cap lands inside a UTF-8 sequence, omit that entire
-    \ codepoint so the output pane always receives valid source text.
-    _PSOL-LEN @ _PAD-SEARCH-SNIPPET-CAP > IF
-        BEGIN
-            _PSOL-TAKE @ 0> IF
-                _PSOL-START @ _PSOL-TAKE @ + _PSOL-GB @ GB-BYTE@
-                192 AND 128 =
-            ELSE
-                FALSE
-            THEN
-        WHILE
-            -1 _PSOL-TAKE +!
-        REPEAT
-    THEN
-    _PSOL-TAKE @ 0 ?DO
+    _PSOL-GB !
+    DUP _PSOL-GB @ GB-LINE-OFF _PSOL-START !
+    _PSOL-GB @ GB-LINE-LEN 0 ?DO
         _PSOL-START @ I + _PSOL-GB @ GB-BYTE@
         DUP 9 = IF DROP 32 ELSE DUP 32 < IF DROP [CHAR] ? THEN THEN
         _PAD-OUTPUT-CHAR
-    LOOP
-    _PSOL-TAKE @ _PSOL-LEN @ < IF
-        S" ..." _PAD-OUTPUT-APPEND
-    THEN ;
+    LOOP ;
 
 : _PAD-SEARCH-COUNT-OPEN  ( -- count )
     0
     _PAD-MAX-BUFS 0 DO
         I _PAD-BUF-ENTRY DUP _PBE-FLAGS + @ IF
             _PBE-GB + @ >R
-            _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @ R>
+            _PAD-SEARCH-QUERY$ R>
             SRCH-COUNT +
         ELSE
             DROP
@@ -2132,24 +2173,20 @@ VARIABLE _PSOL-TAKE
     _PSRP-LINE @ 1- _PSRP-GB @ _PAD-OUTPUT-SEARCH-LINE
     _PAD-OUTPUT-NL ;
 
+\ Every match of the buffer, until memory cannot hold more output.
 : _PAD-SEARCH-REPORT-BUFFER  ( index -- )
-    _PSRP-FULL @ IF DROP EXIT THEN
+    _PAD-OUTPUT-SHORT @ IF DROP EXIT THEN
     DUP _PSRP-BUF ! _PAD-BUF-ENTRY DUP _PBE-FLAGS + @ 0= IF
         DROP EXIT
     THEN
     _PBE-GB + @ _PSRP-GB ! 0 _PSRP-POS !
     BEGIN
-        _PSRP-POS @ _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @
+        _PSRP-POS @ _PAD-SEARCH-QUERY$
             _PSRP-GB @ SRCH-FIND DUP 0>=
     WHILE
         _PSRP-MATCH !
-        \ Leave enough room for the longest path, a snippet, and the
-        \ explicit truncation marker rather than cutting a result in half.
-        _PAD-OUTPUT-LOG-U @
-            _PAD-OUTPUT-CAP _PAD-SEARCH-RESULT-RESERVE - > IF
-            -1 _PSRP-FULL ! EXIT
-        THEN
         _PAD-SEARCH-REPORT-ENTRY
+        _PAD-OUTPUT-SHORT @ IF EXIT THEN
         _PSRP-MATCH @ _PAD-SEARCH-QUERY-U @ + _PSRP-POS !
     REPEAT
     DROP ;
@@ -2161,14 +2198,9 @@ VARIABLE _PSOL-TAKE
     _PSRP-TOTAL @ _PAD-OUTPUT-NUM S"  match" _PAD-OUTPUT-APPEND
     _PSRP-TOTAL @ 1 <> IF S" es" _PAD-OUTPUT-APPEND THEN
     S"  for " _PAD-OUTPUT-APPEND [CHAR] " _PAD-OUTPUT-CHAR
-    _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @ _PAD-OUTPUT-APPEND
+    _PAD-SEARCH-QUERY$ _PAD-OUTPUT-APPEND
     [CHAR] " _PAD-OUTPUT-CHAR _PAD-OUTPUT-NL
-    0 _PSRP-FULL !
     _PAD-MAX-BUFS 0 DO I _PAD-SEARCH-REPORT-BUFFER LOOP
-    _PSRP-FULL @ IF
-        S" ... additional matches omitted" _PAD-OUTPUT-APPEND
-        _PAD-OUTPUT-NL
-    THEN
     _PAD-OUTPUT-SHOW
     _PSRP-TOTAL @ ;
 
@@ -2200,7 +2232,7 @@ VARIABLE _PSOL-TAKE
     _PAD-MAX-BUFS 1+ 0 DO
         _PSN-BUF @ _PAD-BUF-ENTRY DUP _PBE-FLAGS + @ IF
             _PBE-GB + @ _PSN-GB !
-            _PSN-POS @ _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @
+            _PSN-POS @ _PAD-SEARCH-QUERY$
                 _PSN-GB @ SRCH-FIND DUP 0>= IF
                 _PSN-MATCH !
                 _PSN-BUF @ _PAD-BUF-SWITCH
@@ -2225,7 +2257,7 @@ VARIABLE _PSOL-TAKE
     _PAD-SEARCH-SCOPE @ _PAD-SEARCH-OPEN = IF
         _PAD-SEARCH-NEXT-OPEN
     ELSE
-        _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @ _PAD-FIND-MATCH
+        _PAD-SEARCH-QUERY$ _PAD-FIND-MATCH
     THEN ;
 
 : _PAD-CURSOR!  ( pos -- )
@@ -2262,11 +2294,11 @@ VARIABLE _PGLC-OFF
 
 : _PAD-DO-FIND  ( elem -- )
     DROP _PAD-PRM-FIND S" Find:"
-    _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @ _PAD-SHOW-PROMPT ;
+    _PAD-SEARCH-QUERY$ _PAD-SHOW-PROMPT ;
 
 : _PAD-DO-FIND-OPEN  ( elem -- )
     DROP _PAD-PRM-FIND-OPEN S" Find in open buffers:"
-    _PAD-SEARCH-QUERY _PAD-SEARCH-QUERY-U @ _PAD-SHOW-PROMPT ;
+    _PAD-SEARCH-QUERY$ _PAD-SHOW-PROMPT ;
 
 : _PAD-DO-FIND-NEXT  ( elem -- )
     DROP _PAD-SEARCH-NEXT 0= IF
@@ -2320,34 +2352,39 @@ VARIABLE _PPSUB-MODE
             ELSE DROP S" Saved" 1500 ASHELL-TOAST THEN
         ENDOF
         _PAD-PRM-FIND OF
-            _PPSUB-A @ _PPSUB-U @ _PAD-SEARCH-CURRENT!
-            _PAD-SEARCH-NEXT 0= IF
-                S" Text not found" 1800 ASHELL-TOAST
+            _PPSUB-A @ _PPSUB-U @ _PAD-SEARCH-CURRENT! IF
+                _PAD-SEARCH-NEXT 0= IF
+                    S" Text not found" 1800 ASHELL-TOAST
+                THEN
             THEN
         ENDOF
         _PAD-PRM-FIND-OPEN OF
-            _PPSUB-A @ _PPSUB-U @ _PAD-SEARCH-OPEN!
-            _PAD-SEARCH-REPORT IF
-                _PAD-SEARCH-NEXT DROP
-            ELSE
-                S" Text not found in open buffers" 1800 ASHELL-TOAST
+            _PPSUB-A @ _PPSUB-U @ _PAD-SEARCH-OPEN! IF
+                _PAD-SEARCH-REPORT IF
+                    _PAD-SEARCH-NEXT DROP
+                ELSE
+                    S" Text not found in open buffers" 1800 ASHELL-TOAST
+                THEN
             THEN
         ENDOF
         _PAD-PRM-GOTO-LINE OF
             _PPSUB-A @ _PPSUB-U @ _PAD-GOTO-LINE-TEXT
         ENDOF
         _PAD-PRM-REPLACE-FIND OF
-            _PPSUB-U @ _PAD-PROMPT-CAP MIN
-            DUP _PAD-REPLACE-FIND-U !
-            _PPSUB-A @ _PAD-REPLACE-FIND-BUF ROT CMOVE
-            _PAD-PRM-REPLACE-WITH S" Replace with:" 0 0 _PAD-SHOW-PROMPT
+            _PPSUB-A @ _PPSUB-U @ _PAD-REPLACE-FIND-A _PAD-REPLACE-FIND-U
+            _PAD-KEEP IF
+                _PAD-PRM-REPLACE-WITH S" Replace with:" 0 0 _PAD-SHOW-PROMPT
+            THEN
         ENDOF
         _PAD-PRM-REPLACE-WITH OF
-            _PAD-REPLACE-FIND-BUF _PAD-REPLACE-FIND-U @
+            _PAD-REPLACE-FIND-A @ _PAD-REPLACE-FIND-U @
             _PAD-FIND-MATCH IF
-                _PAD-TXTA @ TXTA-DEL-SEL DROP
+                \ The match is replaced as one edit, or not at all when
+                \ memory refuses it, which the text area reports.
                 _PPSUB-A @ _PPSUB-U @ _PAD-TXTA @ TXTA-INS-STR
-                S" Replaced" 1200 ASHELL-TOAST
+                _PAD-TXTA @ TXTA-REFUSED? 0= IF
+                    S" Replaced" 1200 ASHELL-TOAST
+                THEN
             ELSE
                 S" Text not found" 1800 ASHELL-TOAST
             THEN
@@ -2523,15 +2560,15 @@ VARIABLE _PSW-BYTE
     0 _PAD-TABS !
     0 _PAD-TXTA !
     0 _PAD-OUT-TXTA !
+    0 _PAD-OUT-GB !
     0 _PAD-PROMPT !
     0 _PAD-PROMPT-RGN !
     _PAD-PRM-NONE _PAD-PROMPT-MODE !
-    0 _PAD-REPLACE-FIND-U !
-    0 _PAD-SEARCH-QUERY-U !
+    0 _PAD-REPLACE-FIND-A !  0 _PAD-REPLACE-FIND-U !
+    0 _PAD-SEARCH-QUERY-A !  0 _PAD-SEARCH-QUERY-U !
     _PAD-SEARCH-CURRENT _PAD-SEARCH-SCOPE !
     -1 _PAD-SEARCH-BUF !
     0 _PAD-SEARCH-POS !
-    0 _PAD-OUTPUT-LOG-U !
     _PAD-DIAG-RESET
 
     \ ---- Places ----
@@ -2565,17 +2602,17 @@ VARIABLE _PSW-BYTE
     _PAD-E-SBAR @ ?DUP IF
         UTUI-ELEM-RGN RGN-NEW
         DUP _PAD-PROMPT-RGN !
-        _PAD-PROMPT-BUF _PAD-PROMPT-CAP PRM-NEW
+        \ The command bar's input grows with what is typed in it.
+        0 0 PRM-NEW
         DUP _PAD-PROMPT !
+        DUP PRM-GROWS!
         ['] _PAD-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
         ['] _PAD-PROMPT-CANCEL OVER PRM-ON-CANCEL
         _PTH-STATUS-FG @ _PTH-STATUS-BG @ ROT PRM-COLORS!
     THEN
 
-    \ ---- Get output textarea (auto-materialized by UIDL) ----
-    _PAD-E-OUTPUT @ ?DUP IF
-        UTUI-WIDGET@ _PAD-OUT-TXTA !
-    THEN
+    \ ---- The output panel's text, on its textarea UIDL made ----
+    _PAD-OUTPUT-INIT
 
     \ ---- Create explorer on sidebar ----
     _PAD-E-SIDEBAR @ ?DUP IF
@@ -2615,7 +2652,7 @@ VARIABLE _PSW-BYTE
     THEN
 
     \ ---- Open initial untitled buffer ----
-    _PAD-BUF-OPEN 0< ABORT" pad: no memory for the first buffer"
+    _PAD-BUF-OPEN 0< IF -59 THROW THEN
 
     \ ---- Register all named actions ----
     S" quit"            ['] _PAD-DO-QUIT           UTUI-DO!
@@ -2754,6 +2791,11 @@ VARIABLE _PSW-BYTE
     _PAD-PROMPT @ ?DUP IF PRM-FREE THEN
     _PAD-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
 
+    \ The output's text, and the texts kept for searching and replacing.
+    _PAD-OUTPUT-FINI
+    _PAD-SEARCH-QUERY-A _PAD-SEARCH-QUERY-U _PAD-UNKEEP
+    _PAD-REPLACE-FIND-A _PAD-REPLACE-FIND-U _PAD-UNKEEP
+
     \ Give back the paths the replacement descriptor holds.
     _PAD-REPL VREPL-FINI DROP
 
@@ -2788,25 +2830,6 @@ VARIABLE _PCH-PLACE
 VARIABLE _PCH-REQ
 VARIABLE _PAR-V
 VARIABLE _PCT-REQ
-VARIABLE _PCT-A
-VARIABLE _PCT-U
-VARIABLE _PCT-PREVIEW-U
-
-: _PAD-CAP-TEXT-LEN?  ( addr len -- preview-len flag )
-    _PCT-U ! _PCT-A !
-    \ Validate the complete unsaved document first.  Truncation must never
-    \ make malformed editor bytes look like a valid text capability result.
-    _PCT-A @ _PCT-U @ UTF8-VALID? 0= IF 0 0 EXIT THEN
-    _PCT-U @ _PAD-CAP-TEXT-MAX MIN _PCT-PREVIEW-U !
-    \ A valid document can fail prefix validation only when the byte ceiling
-    \ cuts a multibyte codepoint.  UTF-8 is at most four bytes wide.
-    4 0 DO
-        _PCT-A @ _PCT-PREVIEW-U @ UTF8-VALID? IF
-            _PCT-PREVIEW-U @ -1 UNLOOP EXIT
-        THEN
-        -1 _PCT-PREVIEW-U +!
-    LOOP
-    0 0 ;
 
 : _PAD-ACTIVE-RESOURCE!  ( value -- status )
     _PAR-V !
@@ -2879,20 +2902,21 @@ VARIABLE _PCT-PREVIEW-U
     DUP CBR.RESULT _PAD-ACTIVE-RESOURCE!
     IF DROP CBUS-S-FAILED ELSE DROP CBUS-S-OK THEN ;
 
+\ The active document's unsaved text, whole, when it is valid UTF-8.  The
+\ result is the answer's own copy; one memory cannot hold is NOMEM.
 : _PAD-CAP-TEXT-HANDLER  ( request instance -- status )
     _PAD-ACTIVATE _PCT-REQ !
     _PAD-ACTIVE @ 0< IF
         _PCT-REQ @ CBR.RESULT CV-NULL!
         CBUS-S-OK EXIT
     THEN
-    _PAD-TXTA @ TXTA-GET-TEXT _PCT-U ! _PCT-A !
-    _PCT-A @ _PCT-U @ _PAD-CAP-TEXT-LEN? 0= IF
-        DROP _PCT-A @ FREE CBUS-S-FAILED EXIT
+    _PAD-TEXT-WHOLE 2DUP UTF8-VALID? 0= IF
+        2DROP _PAD-TEXT-DONE CBUS-S-FAILED EXIT
     THEN
-    _PCT-PREVIEW-U !
-    _PCT-A @ _PCT-PREVIEW-U @ _PCT-REQ @ CBR.RESULT CV-STRING!
-    _PCT-A @ FREE
-    IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+    _PCT-REQ @ CBR.RESULT CV-STRING!
+    _PAD-TEXT-DONE
+    ?DUP 0= IF CBUS-S-OK EXIT THEN
+    CV-E-NOMEM = IF CBUS-S-NOMEM ELSE CBUS-S-FAILED THEN ;
 
 : _PAD-CAP-SETUP  ( -- )
     _PAD-RESOURCE-SCHEMA CS-INIT
@@ -2905,7 +2929,7 @@ VARIABLE _PCT-PREVIEW-U
     _PAD-TEXT-SCHEMA CS-INIT
     CV-T-NULL CS-TYPE-BIT CV-T-STRING CS-TYPE-BIT OR
     _PAD-TEXT-SCHEMA CS-ALLOW-MASK!
-    _PAD-CAP-TEXT-MAX _PAD-TEXT-SCHEMA CS-MAX-LEN!
+    CV-MAX-STRING-LEN _PAD-TEXT-SCHEMA CS-MAX-LEN!
 
     PAD-CAP-OPEN CAP-DESC-INIT
     CAP-K-COMMAND PAD-CAP-OPEN CAP.KIND !
@@ -2939,9 +2963,9 @@ VARIABLE _PCT-PREVIEW-U
     CAP-K-RESOURCE PAD-CAP-TEXT CAP.KIND !
     S" pad.document.text"
     PAD-CAP-TEXT CAP.ID-U ! PAD-CAP-TEXT CAP.ID-A !
-    S" Active document preview"
+    S" Active document text"
     PAD-CAP-TEXT CAP.TITLE-U ! PAD-CAP-TEXT CAP.TITLE-A !
-    S" Read a bounded valid UTF-8 preview of the active unsaved document"
+    S" Read the whole unsaved text of the active document, as valid UTF-8"
     PAD-CAP-TEXT CAP.DESC-U ! PAD-CAP-TEXT CAP.DESC-A !
     _PAD-TEXT-SCHEMA PAD-CAP-TEXT CAP.OUT-SCHEMA !
     CAP-E-OBSERVE PAD-CAP-TEXT CAP.EFFECTS !

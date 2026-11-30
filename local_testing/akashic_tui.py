@@ -11322,6 +11322,7 @@ VARIABLE _pc-close-calls
     _pc-vfs @ _pc-places _PAD-PLACES!
     ['] VFS-CLOSE _PAD-LOAD-CLOSE-XT !
     _PAD-INIT-BUF-TABLE
+    _PAD-OUTPUT-INIT
     80 20 SCR-NEW DUP _pc-screen ! SCR-USE
     0 0 10 40 RGN-NEW DUP _pc-rgn !
     _PAD-DUMMY-BUF _PAD-DUMMY-CAP TXTA-NEW _PAD-TXTA !
@@ -11366,14 +11367,14 @@ VARIABLE _pc-close-calls
     S" /two.f" 1 _PAD-FILENAME!
     _pc-place @ 1 _PAD-BUF-ENTRY _PBE-PLACE + !
     0 _PAD-BUF-SWITCH
-    S" needle" _PAD-SEARCH-OPEN!
+    S" needle" _PAD-SEARCH-OPEN! _pc-assert
     _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-GB + @ >R
     S" NEEDLE" R> SRCH-ICOUNT 1 = _pc-assert
     _PAD-SEARCH-REPORT 3 = _pc-assert
-    _PAD-OUTPUT-LOG-U @ 0> _pc-assert
-    _PAD-OUTPUT-LOG _PAD-OUTPUT-LOG-U @
+    _PAD-OUT-GB @ GB-LEN 0> _pc-assert
+    _PAD-OUT-GB @ GB-PRE
         S" Find in Open Buffers: 3 matches" STR-STR-CONTAINS _pc-assert
-    _PAD-OUTPUT-LOG _PAD-OUTPUT-LOG-U @
+    _PAD-OUT-GB @ GB-PRE
         S" /one.f:1:7: alpha needle omega" STR-STR-CONTAINS _pc-assert
     _PAD-SEARCH-NEXT _pc-assert
     _PAD-ACTIVE @ 0= _pc-assert
@@ -20246,7 +20247,9 @@ VARIABLE _aac-preview-fd-head
 VARIABLE _aac-preview-fd-next
 VARIABLE _aac-preview-old-read-xt
 VARIABLE _aac-preview-read-throws
-CREATE _aac-text _FEXP-CAP-TEXT-MAX 8 + ALLOT
+VARIABLE _aac-pad-gb
+6000 CONSTANT _aac-text-u
+CREATE _aac-text _aac-text-u ALLOT
 CREATE _aac-long-name _FEXP-PATH-CAP 8 + ALLOT
 CREATE _aac-ops VFS-OPS-SIZE ALLOT
 CREATE _aac-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -20334,24 +20337,33 @@ VARIABLE _aac-volume VARIABLE _aac-set VARIABLE _aac-place
     _aac-request @ CBR.RESULT CV-TYPE@ CV-T-NULL = _aac-assert
     _aac-pad-inst @ CINST-FREE ;
 
+\ Pad's text capability over a document holding the U bytes at A.
+: _aac-pad-answer  ( a u -- status )
+    PAD-COMP-DESC CINST-NEW
+    DUP 0= _aac-assert DROP _aac-pad-inst !
+    _aac-pad-inst @ _PAD-ACTIVATE 0 _PAD-ACTIVE !
+    0 0 1 40 RGN-NEW _PAD-DUMMY-BUF _PAD-DUMMY-CAP TXTA-NEW _PAD-TXTA !
+    16 GB-NEW 0= _aac-assert DUP _aac-pad-gb ! _PAD-TXTA @ TXTA-BIND-GB
+    _PAD-TXTA @ TXTA-SET-TEXT
+    _aac-request @ _aac-pad-inst @ _PAD-CAP-TEXT-HANDLER
+    _PAD-TXTA @ DUP WDG-REGION >R TXTA-FREE R> RGN-FREE
+    _aac-pad-gb @ GB-FREE
+    _aac-pad-inst @ CINST-FREE ;
+
 : _aac-text-integrity  ( -- )
-    \ A valid multibyte codepoint cut by the byte budget backs up to the
-    \ preceding complete boundary in both applet implementations.
-    _aac-text _FEXP-CAP-TEXT-MAX 3 + [CHAR] a FILL
+    \ Text with a three-byte codepoint where a 4,096-byte budget once cut.
+    _aac-text _aac-text-u [CHAR] a FILL
     0xE7 _aac-text _FEXP-CAP-TEXT-MAX 1- + C!
     0x95 _aac-text _FEXP-CAP-TEXT-MAX + C!
     0x8C _aac-text _FEXP-CAP-TEXT-MAX 1+ + C!
-    _aac-text _PAD-CAP-TEXT-MAX 3 + _PAD-CAP-TEXT-LEN? IF
-        _PAD-CAP-TEXT-MAX 1- = _aac-assert
-    ELSE
-        DROP 0 _aac-assert
-    THEN
-
-    \ Malformed bytes within the retained prefix fail rather than being
-    \ packaged into a CV string.
+    \ Pad answers its document's whole text, however long, and refuses
+    \ text that is not valid UTF-8 rather than passing it on.
+    _aac-text _aac-text-u _aac-pad-answer CBUS-S-OK = _aac-assert
+    _aac-text-u _aac-preview-result
+    _aac-request @ CBR.RESULT CV-DATA@ _aac-text-u
+        _aac-text _aac-text-u COMPARE 0= _aac-assert
     0xFF _aac-text 100 + C!
-    _aac-text _PAD-CAP-TEXT-MAX 3 + _PAD-CAP-TEXT-LEN?
-    0= _aac-assert 0= _aac-assert
+    _aac-text _aac-text-u _aac-pad-answer CBUS-S-FAILED = _aac-assert
     [CHAR] a _aac-text 100 + C!
 
     _aac-text _FEXP-CAP-TEXT-MAX 3 + S" /aac-boundary.txt" _aac-put DROP
@@ -20456,7 +20468,7 @@ VARIABLE _aac-old-entry
     PAD-CAP-TEXT CAP.FLAGS @ _aac-observe-flags = _aac-assert
     PAD-CAP-TEXT CAP.OUT-SCHEMA @ DUP 0<> _aac-assert
     DUP CS.TYPE-MASK @ _aac-text-types = _aac-assert
-    CS.MAX-LEN @ _PAD-CAP-TEXT-MAX = _aac-assert
+    CS.MAX-LEN @ CV-MAX-STRING-LEN = _aac-assert
 
     _FEXP-COMP-SETUP
     FEXP-COMP-DESC COMP.CAPS-N @ 3 = _aac-assert
