@@ -326,8 +326,7 @@ pool also checks a registry's counts against the two registry maximums
 ### What pins the numbers
 
 - The refactor ratchet's capacity list pins `_UDL-MAX-ELEMS` 256,
-  `_UDL-MAX-ATTRS` 512, `_DESK-MAX-INSTALLED` 32, `_DESK-BUILTIN-MAX` 32,
-  `_DESK-PEND-MAX` 8, `_DESK-MAX-VIS` 64, `CREG-MAX-TYPES` 32 and
+  `_UDL-MAX-ATTRS` 512, `_DESK-MAX-INSTALLED` 32, `CREG-MAX-TYPES` 32 and
   `CREG-MAX-INSTANCES` 64 (`local_testing/refactor_architecture.json`,
   "capacities"). `refactor_inventory.py --check` fails when one changes.
 - Structure tests pin the context's layout, the action arena and the proof

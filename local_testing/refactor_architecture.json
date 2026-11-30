@@ -16,7 +16,7 @@
       "addressability_issue_count": 0,
       "marker_issue_count": 0,
       "graph_sha256": "72518fcf08ede1068e197a0281fab24ed3de5399a3730e0337b549f9a9e4c86d",
-      "state_sha256": "6e73f86facf2882a6cc3ee91b10b335026f6f61f45218698fead68853de9ebe4",
+      "state_sha256": "07bb35c6b9cff58271173af7a80a380e39c5e5eb9f7ee8b51b09c4e89b02543b",
       "placement_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "unresolved_sha256": "de942c1ce2da83f37f4659f7c59e070e2a667c3be235ecdebba848893d432140",
       "cycles": [],
@@ -926,36 +926,12 @@
       "scale_axis": "primary-record-cardinality"
     },
     {
-      "id": "desk.builtins",
-      "module": "tui/applets/desk/desk.f",
-      "symbol": "_DESK-BUILTIN-MAX",
-      "value": 32,
-      "scope": "aggregate-catalog",
-      "scale_axis": "primary-record-cardinality"
-    },
-    {
-      "id": "desk.pending-startup",
-      "module": "tui/applets/desk/desk.f",
-      "symbol": "_DESK-PEND-MAX",
-      "value": 8,
-      "scope": "queue",
-      "scale_axis": "work-scheduling"
-    },
-    {
       "id": "desk.services",
       "module": "tui/applets/desk/desk.f",
       "symbol": "_DESK-SERVICE-CAPACITY",
       "value": 16,
       "scope": "instance-pool",
       "scale_axis": "simultaneous-instances"
-    },
-    {
-      "id": "desk.visible-slots",
-      "module": "tui/applets/desk/desk.f",
-      "symbol": "_DESK-MAX-VIS",
-      "value": 64,
-      "scope": "materialized-result",
-      "scale_axis": "ui-window"
     },
     {
       "id": "uidl.elements",

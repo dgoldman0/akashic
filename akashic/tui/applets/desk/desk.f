@@ -194,14 +194,12 @@ VARIABLE _DESK-PENDING-SBOX-WORKERS
     0 _DESK-PENDING-SBOX-WORKERS ! ;
 
 \ Built-ins are constructor inputs, like the startup queue.  Each entry is
-\ (APP-DESC, default catalog flags).  DESK-QUEUE-LAUNCH also registers its
-\ descriptor here so existing boot profiles acquire catalog entries without
-\ changing their startup behavior.
-32 CONSTANT _DESK-BUILTIN-MAX
+\ (APP-DESC, default catalog flags), in a table that grows with them.
+\ DESK-QUEUE-LAUNCH also registers its descriptor here so existing boot
+\ profiles acquire catalog entries without changing their startup behavior.
 16 CONSTANT _DESK-BUILTIN-SZ
-CREATE _DESK-BUILTIN-BUF _DESK-BUILTIN-MAX _DESK-BUILTIN-SZ * ALLOT
-VARIABLE _DESK-BUILTIN-N
-0 _DESK-BUILTIN-N !
+CREATE _DESK-BUILTINS RTAB-SIZE ALLOT
+_DESK-BUILTINS RTAB-SIZE 0 FILL
 
 ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-AUTOSTART OR ACAT-F-BUILTIN OR
 CONSTANT _DESK-BUILTIN-DEFAULT-FLAGS
@@ -221,28 +219,33 @@ VARIABLE _DESK-PENDING-HOST-LIFECYCLE-CTX
 0 _DESK-PENDING-HOST-FINI-XT !
 0 _DESK-PENDING-HOST-LIFECYCLE-CTX !
 
+: _DESK-BUILTIN-COUNT  ( -- n ) _DESK-BUILTINS RTAB-COUNT@ ;
+
 : _DESK-BUILTIN-ENTRY  ( index -- a )
-    _DESK-BUILTIN-SZ * _DESK-BUILTIN-BUF + ;
+    _DESK-BUILTINS _DESK-BUILTIN-SZ RTAB-NTH ;
 
 VARIABLE _DBQ-DESC
 VARIABLE _DBQ-FLAGS
 
+\ A descriptor queued again keeps its first row.  A queue memory cannot
+\ hold throws ANS -59 (ALLOCATE), with the queue as it was; a boot that
+\ does not catch it stops there.
 : _DESK-QUEUE-BUILTIN-RAW  ( desc flags -- )
     _DBQ-FLAGS ! _DBQ-DESC !
-    _DESK-BUILTIN-N @ 0 ?DO
+    _DESK-BUILTIN-COUNT 0 ?DO
         I _DESK-BUILTIN-ENTRY @ _DBQ-DESC @ = IF UNLOOP EXIT THEN
     LOOP
-    _DESK-BUILTIN-N @ _DESK-BUILTIN-MAX >= IF EXIT THEN
-    _DESK-BUILTIN-N @ _DESK-BUILTIN-ENTRY >R
-    _DBQ-DESC @ R@ ! _DBQ-FLAGS @ R> 8 + !
-    1 _DESK-BUILTIN-N +! ;
+    _DESK-BUILTINS _DESK-BUILTIN-SZ RTAB-RESERVE IF -59 THROW THEN
+    _DESK-BUILTIN-COUNT _DESK-BUILTINS _DESK-BUILTIN-SZ RTAB-INSERT >R
+    _DBQ-DESC @ R@ ! _DBQ-FLAGS @ R> 8 + ! ;
 
-\ Startup applets: set via DESK-QUEUE-LAUNCH before DESK-RUN.
-\ DESK-INIT-CB launches them after the screen & region are ready.
-8 CONSTANT _DESK-PEND-MAX
-CREATE _DESK-PEND-BUF  _DESK-PEND-MAX CELLS ALLOT
-VARIABLE _DESK-PEND-N
-0 _DESK-PEND-N !
+\ Startup applets: set via DESK-QUEUE-LAUNCH before DESK-RUN, in a table
+\ of descriptors that grows with them.  DESK-INIT-CB launches them after
+\ the screen & region are ready, then gives the table back.
+CREATE _DESK-PENDING RTAB-SIZE ALLOT
+_DESK-PENDING RTAB-SIZE 0 FILL
+: _DESK-PEND-COUNT  ( -- n ) _DESK-PENDING RTAB-COUNT@ ;
+: _DESK-PEND-NTH  ( index -- desc ) _DESK-PENDING 8 RTAB-NTH @ ;
 
 _DESK-CURRENT-STATE CMP-CELL: _DESK-BG-DIRTY
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAST-W
@@ -664,23 +667,15 @@ VARIABLE _DHBC-CLOSE
     _DESK-HOST AHOST-FIND-ID ;
 
 \ =====================================================================
-\  §4 — Visible Slot Collection Buffer
+\  §4 — Visible Slots
 \ =====================================================================
+\  The layout tiles every slot _SL-LAYOUT? takes, in the slot list's
+\  order, walking the list itself, so every visible slot has a tile.
 
-64 CONSTANT _DESK-MAX-VIS
-CREATE _DESK-VIS-BUF   _DESK-MAX-VIS CELLS ALLOT
-VARIABLE _DESK-VIS-N
-
-: _DESK-COLLECT-VISIBLE  ( -- )
-    0 _DESK-VIS-N !
-    _DESK-HEAD @
+: _DESK-COUNT-VISIBLE  ( -- n )
+    0 _DESK-HEAD @
     BEGIN ?DUP WHILE
-        DUP _SL-LAYOUT? IF
-            _DESK-VIS-N @ _DESK-MAX-VIS < IF
-                DUP  _DESK-VIS-N @ CELLS _DESK-VIS-BUF +  !
-                1 _DESK-VIS-N +!
-            THEN
-        THEN
+        DUP _SL-LAYOUT? IF SWAP 1+ SWAP THEN
         _SL-NEXT @
     REPEAT ;
 
@@ -734,22 +729,23 @@ VARIABLE _DL-LW    VARIABLE _DL-LH
         _DESK-CDIV _DL-COLS !
     THEN ;
 
-\ Compute tile sizes from current grid and screen.
+\ Compute tile sizes from current grid and screen.  More tiles than the
+\ screen has cells for get no cells, never a negative size.
 : _DESK-TILE-SIZES  ( -- )
     SCR-W _DL-W !
     SCR-H 1- _DL-H !
-    _DL-W @  _DL-COLS @ 1- -  _DL-COLS @  /  _DL-TW !
-    _DL-H @  _DL-ROWS @ 1- -  _DL-ROWS @  /  _DL-TH !
-    _DL-W @  _DL-COLS @ 1- -  _DL-TW @ _DL-COLS @ 1- * -  _DL-LW !
-    _DL-H @  _DL-ROWS @ 1- -  _DL-TH @ _DL-ROWS @ 1- * -  _DL-LH ! ;
+    _DL-W @  _DL-COLS @ 1- -  _DL-COLS @  /  0 MAX _DL-TW !
+    _DL-H @  _DL-ROWS @ 1- -  _DL-ROWS @  /  0 MAX _DL-TH !
+    _DL-W @  _DL-COLS @ 1- -  _DL-TW @ _DL-COLS @ 1- * -  0 MAX _DL-LW !
+    _DL-H @  _DL-ROWS @ 1- -  _DL-TH @ _DL-ROWS @ 1- * -  0 MAX _DL-LH ! ;
 
-\ Assign region to i-th visible slot.
+\ Assign the IDX-th tile's region to visible slot SA.
 VARIABLE _DA-R   VARIABLE _DA-C
 VARIABLE _DA-TW  VARIABLE _DA-TH
 VARIABLE _DA-SA
 
-: _DESK-ASSIGN-TILE  ( idx -- )
-    DUP CELLS _DESK-VIS-BUF + @ _DA-SA !
+: _DESK-ASSIGN-TILE  ( sa idx -- )
+    SWAP _DA-SA !
     DUP _DL-COLS @ /                  ( idx grow )
     SWAP _DL-COLS @ MOD               ( grow gcol )
     \ pixel-col = gcol * (tile-w + 1)
@@ -874,22 +870,31 @@ VARIABLE _DPO-SA
     REPEAT ;
 
 \ Master relayout.
+VARIABLE _DRL-INDEX
 : DESK-RELAYOUT  ( -- )
     0 _DESK-HOST AHOST-SHELL-MODEL!
     _DESK-SYNC-HIDDEN
-    _DESK-COLLECT-VISIBLE
-    _DESK-VIS-N @ DUP _DESK-GRID IF
+    _DESK-COUNT-VISIBLE DUP _DESK-GRID IF
         _DESK-TILE-SIZES
-        _DESK-VIS-N @ 0 DO I _DESK-ASSIGN-TILE LOOP
+        0 _DRL-INDEX !
+        _DESK-HEAD @
+        BEGIN ?DUP WHILE
+            DUP _SL-LAYOUT? IF
+                DUP _DRL-INDEX @ _DESK-ASSIGN-TILE  1 _DRL-INDEX +!
+            THEN
+            _SL-NEXT @
+        REPEAT
         \ Keep each nonfocused live child on its ordinary tile, but give the
         \ focused child the whole usable screen while full-frame is active.
         \ Retaining hidden regions keeps their UIDL and tick contexts valid,
         \ and the generic host gives the overlapping focused region pointer
         \ priority.
         _DESK-EXPAND-FULLFRAME
-        _DESK-VIS-N @ 0 DO
-            I CELLS _DESK-VIS-BUF + @ _DESK-PUBLISH-REGION
-        LOOP
+        _DESK-HEAD @
+        BEGIN ?DUP WHILE
+            DUP _SL-LAYOUT? IF DUP _DESK-PUBLISH-REGION THEN
+            _SL-NEXT @
+        REPEAT
     THEN
     _DESK-PLACE-OVERLAYS
     -1 _DESK-BG-DIRTY !
@@ -1091,8 +1096,8 @@ VARIABLE _DCA-CAT
         \ A corrupt/read-only catalog cannot accept a newly queued built-in.
         \ Keep existing profiles bootable, but only for descriptors which
         \ have no persisted row whose flags should remain authoritative.
-        _DESK-PEND-N @ 0 ?DO
-            I CELLS _DESK-PEND-BUF + @ DUP
+        _DESK-PEND-COUNT 0 ?DO
+            I _DESK-PEND-NTH DUP
             _DESK-CATALOG-ENTRY-FOR-DESC 0= IF
                 DESK-TRY-LAUNCH 2DROP
             ELSE
@@ -1138,7 +1143,7 @@ VARIABLE _DTC-DESC
         _DTC-A @ _DTC-U @ STR-STR= IF
         SBOX-CAPABILITY-COMPONENT _DTC-FOUND !
     THEN
-    _DESK-BUILTIN-N @ 0 ?DO
+    _DESK-BUILTIN-COUNT 0 ?DO
         I _DESK-BUILTIN-ENTRY @ APP.COMP-DESC @ _DTC-DESC !
         _DTC-DESC @ IF
             _DTC-DESC @ DUP COMP.ID-A @ SWAP COMP.ID-U @
@@ -1545,7 +1550,7 @@ VARIABLE _DSBI-STATUS
     THEN
     _DESK-PENDING-RELEASER-XT @
     _DESK-PENDING-RELEASER-CTX @ _DCI-CAT @ ACAT-RELEASER!
-    _DESK-BUILTIN-N @ 0 ?DO
+    _DESK-BUILTIN-COUNT 0 ?DO
         I _DESK-BUILTIN-ENTRY DUP @ SWAP 8 + @ _DCI-CAT @
         ACAT-BIND-BUILTIN DUP ACAT-S-OK <> IF
             \ A read-only catalog, in recovery or over a read-only place,
@@ -2247,11 +2252,31 @@ VARIABLE _DIFI-XIO-STATUS
 \  §9 — Taskbar Painter
 \ =====================================================================
 
-CREATE _DESK-TB-BUF  256 ALLOT
+\ The label being built lies on the heap, in a block that grows to fit.
+\ Desk's start gives the block its first room, enough for a label of
+\ plain letters, and its shutdown gives the block back.
+VARIABLE _DESK-TB-A    0 _DESK-TB-A !
+VARIABLE _DESK-TB-CAP  0 _DESK-TB-CAP !
 VARIABLE _DESK-TB-POS
+64 CONSTANT _DESK-TB-FIRST
+
+\ Room for U more bytes of label: twice the room, or the need when that
+\ is more.  False, with the label as it was, when memory cannot give it.
+: _DTB-FIT  ( u -- ok? )
+    _DESK-TB-POS @ + DUP _DESK-TB-CAP @ > 0= IF DROP -1 EXIT THEN
+    _DESK-TB-CAP @ 2* MAX
+    DUP ALLOCATE IF 2DROP 0 EXIT THEN
+    _DESK-TB-A @ ?DUP IF
+        OVER _DESK-TB-POS @ MOVE  _DESK-TB-A @ FREE
+    THEN
+    _DESK-TB-A ! _DESK-TB-CAP ! -1 ;
+
+: _DTB-FREE  ( -- )
+    _DESK-TB-A @ ?DUP IF FREE THEN
+    0 _DESK-TB-A !  0 _DESK-TB-CAP !  0 _DESK-TB-POS ! ;
 
 : _DTB-CH  ( ch -- )
-    _DESK-TB-BUF _DESK-TB-POS @ + C!
+    _DESK-TB-A @ _DESK-TB-POS @ + C!
     1 _DESK-TB-POS +! ;
 
 : _DTB-STR  ( addr u -- )
@@ -2261,24 +2286,28 @@ VARIABLE _DESK-TB-POS
     DUP 10 >= IF DUP 10 / RECURSE THEN
     10 MOD 48 + _DTB-CH ;
 
+\ A slot's title, or "App" when it has none.
+: _DTB-TITLE$  ( slot -- a u )
+    _SL-DESC @ ?DUP 0= IF S" App" EXIT THEN
+    DUP APP.TITLE-A @ ?DUP 0= IF DROP S" App" EXIT THEN
+    SWAP APP.TITLE-U @ ;
+
 \ Build the exact live-slot label used by both painting and pointer
-\ hit-testing.  The separator cell is deliberately not part of the label.
-: _DESK-TASKBAR-LABEL  ( slot -- addr len )
+\ hit-testing: "[", the slot's id, ":", the title's first ten cells, "*"
+\ when it has focus or "~" when minimized, and "]".  The separator cell
+\ is deliberately not part of the label.  0 0 when memory cannot hold it.
+: _DESK-TASKBAR-LABEL  ( slot -- addr len | 0 0 )
     0 _DESK-TB-POS !
+    DUP _DTB-TITLE$ 2DUP DUP 10 SHM-TEXT-PREFIX DROP NIP
+    DUP 32 + _DTB-FIT 0= IF 2DROP DROP 0 0 EXIT THEN
     91 _DTB-CH
-    DUP _SL-ID @ _DTB-DIGIT
+    2 PICK _SL-ID @ _DTB-DIGIT
     58 _DTB-CH
-    DUP _SL-DESC @ ?DUP IF
-        APP.TITLE-A @ ?DUP IF
-            OVER _SL-DESC @ APP.TITLE-U @
-            2DUP 128 10 SHM-TEXT-PREFIX DROP NIP
-            _DTB-STR
-        ELSE S" App" _DTB-STR THEN
-    ELSE S" App" _DTB-STR THEN
+    _DTB-STR
     DUP _SL-STATE @ _ST-FOCUSED = IF 42 _DTB-CH THEN
     _SL-STATE @ _ST-MINIMIZED = IF 126 _DTB-CH THEN
     93 _DTB-CH
-    _DESK-TB-BUF _DESK-TB-POS @ ;
+    _DESK-TB-A @ _DESK-TB-POS @ ;
 
 VARIABLE _DTB-COL
 VARIABLE _DTB-ROW
@@ -2332,10 +2361,12 @@ VARIABLE _DAGS-LABEL-W VARIABLE _DAGS-W VARIABLE _DAGS-COL
     ELSE
         _DTH-CLOCK-FG @ _DTH-CLOCK-BG @ 0 DRW-STYLE!
     THEN
-    0 _DESK-TB-POS !
-    91 _DTB-CH _DAGS-LA @ _DAGS-LU @ _DTB-STR 58 _DTB-CH 32 _DTB-CH
-    _DAGS-VA @ _DAGS-VU @ _DTB-STR 93 _DTB-CH
-    _DESK-TB-BUF _DESK-TB-POS @ _DTB-ROW @ _DAGS-COL @ DRW-TEXT ;
+    \ "[label: value]", drawn a piece at a time.
+    S" [" _DTB-ROW @ _DAGS-COL @ DRW-TEXT
+    _DAGS-LA @ _DAGS-LU @ _DTB-ROW @ _DAGS-COL @ 1+ DRW-TEXT
+    S" : " _DTB-ROW @ _DAGS-COL @ _DAGS-LABEL-W @ + 2 - DRW-TEXT
+    _DAGS-VA @ _DAGS-VU @ _DTB-ROW @ _DAGS-COL @ _DAGS-LABEL-W @ + DRW-TEXT
+    S" ]" _DTB-ROW @ _DAGS-COL @ _DAGS-W @ + 1- DRW-TEXT ;
 
 \ =====================================================================
 \ Ordinary immutable shell projection
@@ -2411,7 +2442,9 @@ VARIABLE _DSM-WIDTH
 
 : _DSM-TASK ( slot -- )
     _DSM-SA !
-    _DSM-SA @ _DESK-TASKBAR-LABEL 2DUP GR-SWIDTH _DSM-WIDTH !
+    _DSM-SA @ _DESK-TASKBAR-LABEL
+    DUP 0= IF 2DROP FALSE _DSM-OK ! EXIT THEN
+    2DUP GR-SWIDTH _DSM-WIDTH !
     _DSM-U ! _DSM-A !
     _DSM-WIDTH @ SCR-W _DSM-COL @ - > IF SCR-W _DSM-COL ! EXIT THEN
     _DSM-APPEND 0= IF EXIT THEN
@@ -2423,8 +2456,13 @@ VARIABLE _DSM-WIDTH
     _DSM-SLOT-TITLE _DSM-TITLE! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-WIDTH @ 1+ _DSM-COL +! ;
 
-: _DSM-PIN-LABEL ( -- )
+\ A pinned entry's label: its title's first ten cells, or its id's, between
+\ marks that say how it stands.  False when memory cannot hold it.
+: _DSM-PIN-LABEL ( -- ok? )
     0 _DESK-TB-POS !
+    _DSM-ENTRY @ ACE-TITLE$ DUP 0= IF 2DROP _DSM-ENTRY @ ACE-ID$ THEN
+    2DUP DUP 10 SHM-TEXT-PREFIX DROP NIP
+    DUP 2 + _DTB-FIT 0= IF 2DROP FALSE EXIT THEN
     _DSM-ENTRY @ ACE-QUARANTINED?
     _DSM-ENTRY @ ACE.STATE @ ACAT-R-FAILED = OR IF
         SHM-F-ERROR
@@ -2438,14 +2476,13 @@ VARIABLE _DSM-WIDTH
     ELSE
         0 _DSM-FLAGS ! 62 _DHBC-CLOSE ! 60
     THEN THEN THEN _DTB-CH
-    _DSM-ENTRY @ ACE-TITLE$ DUP 0= IF 2DROP _DSM-ENTRY @ ACE-ID$ THEN
-    2DUP 128 10 SHM-TEXT-PREFIX DROP NIP _DTB-STR
-    _DHBC-CLOSE @ _DTB-CH ;
+    _DTB-STR
+    _DHBC-CLOSE @ _DTB-CH TRUE ;
 
 : _DSM-PIN ( catalog-index -- )
     DUP _DSM-PIN-INDEX ! _DESK-CATALOG @ ACAT-NTH _DSM-ENTRY !
-    _DSM-PIN-LABEL
-    _DESK-TB-BUF _DESK-TB-POS @ GR-SWIDTH _DSM-WIDTH !
+    _DSM-PIN-LABEL 0= IF FALSE _DSM-OK ! EXIT THEN
+    _DESK-TB-A @ _DESK-TB-POS @ GR-SWIDTH _DSM-WIDTH !
     _DSM-WIDTH @ SCR-W _DSM-COL @ - > IF SCR-W _DSM-COL ! EXIT THEN
     _DSM-APPEND 0= IF EXIT THEN
     SHM-K-LAUNCHER _DSM-E @ SHME.KIND !
@@ -2456,13 +2493,14 @@ VARIABLE _DSM-WIDTH
     _DESK-CATALOG @ ACAT.GENERATION @ _DSM-E @ SHME.IDENTITY !
     SCR-H 1- _DSM-E @ SHME.ROW ! _DSM-COL @ _DSM-E @ SHME.COL !
     1 _DSM-E @ SHME.HEIGHT ! _DSM-WIDTH @ _DSM-E @ SHME.WIDTH !
-    _DESK-TB-BUF _DESK-TB-POS @ _DSM-LABEL! 0= IF _DSM-CANCEL EXIT THEN
+    _DESK-TB-A @ _DESK-TB-POS @ _DSM-LABEL! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-ENTRY @ ACE-TITLE$ _DSM-TITLE! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-ENTRY @ ACE-ID$ _DSM-ACTION! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-WIDTH @ 1+ _DSM-COL +! ;
 
 \ Build the model into the bank _DSM-M names.  _DSM-OK says whether it
-\ fit: every refusal is a bank without room for an entry or its text.
+\ fit: every refusal is a bank without room for an entry or its text, or
+\ memory without room for a label (_DTB-FIT).
 \ Desk's own prompt, while open on the hidden taskbar row, goes in the model
 \ as its field, so a renderer can show it as one.  A bank without
 \ room for it grows like one out of room for anything else; a prompt that
@@ -2680,8 +2718,18 @@ VARIABLE _DSG-N
 \  callbacks — no private event loop, no APP-INIT/APP-SHUTDOWN.
 
 \ --- Init ---
+\ An input anywhere on the Desk that refuses text says why: its fixed
+\ buffer is full, or memory cannot hold the text of one that grows.
+: _DESK-INPUT-REFUSED  ( widget reason -- )
+    NIP INP-R-MEMORY = IF
+        S" Not enough memory for that text" 2400 ASHELL-TOAST-WARNING
+    ELSE
+        S" This field is full" 1800 ASHELL-TOAST-WARNING
+    THEN ;
+
 : DESK-INIT-CB  ( instance -- )
     DUP _DINI-INST ! _DESK-USE-STATE
+    ['] _DESK-INPUT-REFUSED INP-REFUSE-XT !
     _DESK-PENDING-HOST-INIT-XT @ _DESK-HOST-INIT-XT !
     _DESK-PENDING-HOST-FINI-XT @ _DESK-HOST-FINI-XT !
     _DESK-PENDING-HOST-LIFECYCLE-CTX @
@@ -2702,6 +2750,8 @@ VARIABLE _DSG-N
     _DESK-SHELL-FIRST-ENTRIES _DESK-SHELL-FIRST-TEXT _DESK-SHELL-REPLACE DROP
     _DESK-SHELL-B _DSG-CELL !
     _DESK-SHELL-FIRST-ENTRIES _DESK-SHELL-FIRST-TEXT _DESK-SHELL-REPLACE DROP
+    \ So does the taskbar label's block; a label that needs more grows it.
+    0 _DESK-TB-POS ! _DESK-TB-FIRST _DTB-FIT DROP
     _DINI-INST @ _DESK-HOST AHOST-CONTEXT!
     ['] _DESK-HOST-RELAYOUT _DESK-HOST AHOST-RELAYOUT!
     ['] _DESK-HOST-RELEASE _DESK-HOST AHOST-RELEASE!
@@ -2744,7 +2794,8 @@ VARIABLE _DSG-N
     \ DESK-QUEUE-LAUNCH rows were migrated by _DESK-CATALOG-INIT.
     \ Autostart now honors their persisted enabled/quarantine flags.
     _DESK-AUTOSTART-CATALOG
-    0 _DESK-PEND-N ! ;
+    \ The startup queue is spent; its room stays for the next boot's queue.
+    0 _DESK-PENDING RTAB.COUNT ! ;
 
 \ --- Shortcuts ---
 CREATE _DESK-EV  24 ALLOT
@@ -2789,10 +2840,12 @@ CREATE _DESK-EV  24 ALLOT
 \ slot is launched or closed from inside the launcher's own callbacks.  Its
 \ state lives in Desk's, since only Desk opens it.
 
+\ An applet's launch that memory cannot finish throws ANS -59, ALLOCATE.
 : _DESK-CATALOG-STATUS$  ( status -- a u )
     DUP ALOAD-E-UNSUPPORTED = IF
         DROP S" this system cannot run machine-code applets" EXIT
     THEN
+    DUP -59 = IF DROP S" not enough memory" EXIT THEN
     DUP 0< IF DROP S" launch failed" EXIT THEN
     CASE
         ACAT-S-OK OF S" ready" ENDOF
@@ -3524,6 +3577,7 @@ VARIABLE _DSD-IOR
 
 : DESK-SHUTDOWN-CB  ( instance -- )
     _DESK-USE-STATE
+    0 INP-REFUSE-XT !
     0 _DESK-HOST AHOST-SHELL-MODEL!
     0 _DESK-SHELL-ACTIVE !
     _DESK-HOST AHOST-SHELL-DRAW-COMPLETE DROP
@@ -3537,6 +3591,7 @@ VARIABLE _DSD-IOR
             ['] _DSD-PRACTICE-FINI CATCH _DSD-REMEMBER
         THEN
     THEN
+    _DTB-FREE
     _DSD-IOR @ ?DUP IF THROW THEN ;
 
 \ =====================================================================
@@ -3572,14 +3627,13 @@ VARIABLE _DSD-IOR
               DESK-DESC APP.TITLE-A ! ;
 
 \ DESK-QUEUE-LAUNCH ( desc -- )
-\   Queue an applet for auto-launch at desk startup.
-\   May be called multiple times (up to 8).  Must be called BEFORE DESK-RUN.
+\   Queue an applet for auto-launch at desk startup.  May be called any
+\   number of times; must be called BEFORE DESK-RUN.  A queue memory
+\   cannot hold throws ANS -59 (ALLOCATE).
 : DESK-QUEUE-LAUNCH  ( desc -- )
     DUP _DESK-BUILTIN-DEFAULT-FLAGS _DESK-QUEUE-BUILTIN-RAW
-    _DESK-PEND-N @ DUP _DESK-PEND-MAX < IF
-        CELLS _DESK-PEND-BUF + !
-        1 _DESK-PEND-N +!
-    ELSE 2DROP THEN ;
+    _DESK-PENDING 8 RTAB-RESERVE IF -59 THROW THEN
+    _DESK-PEND-COUNT _DESK-PENDING 8 RTAB-INSERT ! ;
 
 : DESK-QUEUE-BUILTIN  ( desc flags -- )
     _DESK-QUEUE-BUILTIN-RAW ;

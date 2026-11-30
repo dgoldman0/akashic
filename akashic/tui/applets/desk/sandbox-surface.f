@@ -44,10 +44,6 @@ REQUIRE ../../../utils/string.f
 1 CONSTANT _SXS-C-REVOKE
 2 CONSTANT _SXS-C-REMOVE
 
-160 CONSTANT _SXS-LINE
-192 CONSTANT _SXS-ASK-MAX
- 32 CONSTANT _SXS-STATE-MAX
-
   0 CONSTANT _SXS-KIND
   8 CONSTANT _SXS-CAP
  16 CONSTANT _SXS-STYLE
@@ -63,12 +59,11 @@ REQUIRE ../../../utils/string.f
  96 CONSTANT _SXS-DONE
 104 CONSTANT _SXS-ASKED
 112 CONSTANT _SXS-SHOWN
-120 CONSTANT _SXS-STATUS-U
-128 CONSTANT _SXS-STATUS
-_SXS-STATUS _SXS-LINE + CONSTANT _SXS-TEXT
-_SXS-TEXT _SXS-ASK-MAX + CONSTANT _SXS-COL0
-_SXS-COL0 _SXS-LINE + CONSTANT _SXS-COL1
-_SXS-COL1 _SXS-STATE-MAX + CONSTANT _SXS-SIZE
+\ Texts (_SXT below), four cells each.
+120 CONSTANT _SXS-STATUS
+152 CONSTANT _SXS-TEXT
+184 CONSTANT _SXS-COL0
+216 CONSTANT _SXS-SIZE
 
 : _SXS.KIND      ( s -- a ) _SXS-KIND + ;
 \ The capability instance, and Desk's style for each element.
@@ -90,13 +85,12 @@ _SXS-COL1 _SXS-STATE-MAX + CONSTANT _SXS-SIZE
 \ Whether the question is on screen, and the status line is current.
 : _SXS.ASKED     ( s -- a ) _SXS-ASKED + ;
 : _SXS.SHOWN     ( s -- a ) _SXS-SHOWN + ;
-: _SXS.STATUS-U  ( s -- a ) _SXS-STATUS-U + ;
-\ Text buffers: the status line, the question, and one per column, as a
-\ list takes each field before it asks for the next.
-: _SXS.STATUS    ( s -- a ) _SXS-STATUS + ;
-: _SXS.TEXT      ( s -- a ) _SXS-TEXT + ;
-: _SXS.COL0      ( s -- a ) _SXS-COL0 + ;
-: _SXS.COL1      ( s -- a ) _SXS-COL1 + ;
+\ Texts: the status line, the question, and the first column's field, as
+\ a list takes each field before it asks for the next.  The second
+\ column's fields are constant words.
+: _SXS.STATUS    ( s -- t ) _SXS-STATUS + ;
+: _SXS.TEXT      ( s -- t ) _SXS-TEXT + ;
+: _SXS.COL0      ( s -- t ) _SXS-COL0 + ;
 
 : _SXS-ACCESS?  ( s -- flag ) _SXS.KIND @ _SXS-K-ACCESS = ;
 
@@ -104,35 +98,60 @@ _SXS-COL1 _SXS-STATE-MAX + CONSTANT _SXS-SIZE
 \  Text
 \ =====================================================================
 
-\ Appends TEXT to the LENGTH bytes at BUFFER, as far as CAPACITY allows.
-: _SXS-APPEND  ( buffer length capacity text-a text-u -- buffer length' capacity )
-    >R >R
-    2DUP SWAP - R> SWAP R> MIN
-    DUP >R 4 PICK 4 PICK + SWAP MOVE
-    SWAP R> + SWAP ;
+\ A text a screen shows: the address of its bytes on the heap, their
+\ length, the room there, which grows to fit them, and whether memory
+\ refused an append, after which the text takes no more until cleared
+\ and shows that memory ran short in place of a text cut short.
+: _SXT.A      ( t -- a ) ;
+: _SXT.U      ( t -- a ) 8 + ;
+: _SXT.CAP    ( t -- a ) 16 + ;
+: _SXT.SHORT  ( t -- a ) 24 + ;
 
-\ Appends a module revision: its name, or (lost) when the store lost its
-\ declaration, and its revision.
-: _SXS-APPEND-MODULE  ( buffer length capacity module|0 -- buffer length' capacity )
-    ?DUP 0= IF S" (removed)" _SXS-APPEND EXIT THEN
-    DUP >R SBOX-MODULE-DECLARATION$ DROP ?DUP IF
+: _SXT$  ( t -- a u )
+    DUP _SXT.SHORT @ IF DROP S" (not enough memory to show this)" EXIT THEN
+    DUP _SXT.A @ 0= IF DROP S" " EXIT THEN
+    DUP _SXT.A @ SWAP _SXT.U @ ;
+
+: _SXT-CLEAR  ( t -- ) 0 OVER _SXT.U ! 0 SWAP _SXT.SHORT ! ;
+
+: _SXT-FREE  ( t -- ) DUP _SXT.A @ ?DUP IF FREE THEN 32 0 FILL ;
+
+\ Appends the U bytes at A to text T, its room grown to twice, or to the
+\ need when that is more.
+: _SXT+  ( a u t -- )
+    DUP _SXT.SHORT @ IF DROP 2DROP EXIT THEN
+    >R
+    DUP R@ _SXT.U @ + DUP R@ _SXT.CAP @ > IF
+        R@ _SXT.CAP @ 2* MAX 32 MAX
+        DUP ALLOCATE IF
+            2DROP 2DROP -1 R> _SXT.SHORT ! EXIT
+        THEN
+        R@ _SXT.A @ ?DUP IF
+            OVER R@ _SXT.U @ MOVE  R@ _SXT.A @ FREE
+        THEN
+        R@ _SXT.A !  R@ _SXT.CAP !
+    ELSE DROP THEN
+    TUCK R@ _SXT.A @ R@ _SXT.U @ + SWAP MOVE
+    R> _SXT.U +! ;
+
+\ Appends a module revision to text T: its name, or (lost) when the store
+\ lost its declaration, and its revision; (removed) for none.
+: _SXS-T-MODULE  ( module|0 t -- )
+    >R ?DUP 0= IF S" (removed)" R> _SXT+ EXIT THEN
+    DUP SBOX-MODULE-DECLARATION$ DROP ?DUP IF
         SBOX-DECL-MODULE-NAME$
     ELSE
         S" (lost)"
-    THEN
-    _SXS-APPEND S"  " _SXS-APPEND
-    R> SBOX-MODULE-KEY@ NIP NUM>STR _SXS-APPEND ;
+    THEN R@ _SXT+
+    S"  " R@ _SXT+
+    SBOX-MODULE-KEY@ NIP NUM>STR R> _SXT+ ;
 
 : _SXS-SAID  ( s -- )
-    0 OVER _SXS.STATUS-U ! 0 SWAP _SXS.SHOWN ! ;
+    DUP _SXS.STATUS _SXT-CLEAR 0 SWAP _SXS.SHOWN ! ;
 
-\ Adds TEXT to the status line, as far as it has room.
+\ Adds TEXT to the status line.
 : _SXS-SAY  ( text-a text-u s -- )
-    >R
-    _SXS-LINE R@ _SXS.STATUS-U @ - MIN 0 MAX
-    TUCK R@ _SXS.STATUS R@ _SXS.STATUS-U @ + SWAP MOVE
-    R@ _SXS.STATUS-U +!
-    0 R> _SXS.SHOWN ! ;
+    >R R@ _SXS.STATUS _SXT+ 0 R> _SXS.SHOWN ! ;
 
 : _SXS-WHY$  ( store-status -- a u )
     CASE
@@ -172,15 +191,16 @@ _SXS-COL1 _SXS-STATE-MAX + CONSTANT _SXS-SIZE
     SWAP _SXS.CHOICE ! ;
 
 \ "GRANTEE asks to use MODULE revision N".
+VARIABLE _SXQ-T
 : _SXS-QUESTION  ( s -- a u )
-    DUP >R _SXS.TEXT 0 _SXS-ASK-MAX R>
-    _SXS.ASK @ SBOX-CAPABILITY-ASK@
-    >R 2>R _SXS-APPEND
-    S"  asks to use " _SXS-APPEND
-    2R> _SXS-APPEND
-    S"  revision " _SXS-APPEND
-    R> NUM>STR _SXS-APPEND
-    DROP ;
+    DUP _SXS.TEXT DUP _SXT-CLEAR _SXQ-T !
+    _SXS.ASK @ SBOX-CAPABILITY-ASK@ >R 2>R
+    _SXQ-T @ _SXT+
+    S"  asks to use " _SXQ-T @ _SXT+
+    2R> _SXQ-T @ _SXT+
+    S"  revision " _SXQ-T @ _SXT+
+    R> NUM>STR _SXQ-T @ _SXT+
+    _SXQ-T @ _SXT$ ;
 
 \ Answers the request the prompt shows, once the user chose, and closes
 \ the prompt; a request that no longer waits closes it unanswered.
@@ -237,17 +257,18 @@ _SXS-COL1 _SXS-STATE-MAX + CONSTANT _SXS-SIZE
     ENDCASE ;
 
 : _SXS-MODULE$  ( module s -- a u )
-    SWAP >R _SXS.COL0 0 _SXS-LINE R> _SXS-APPEND-MODULE DROP ;
+    _SXS.COL0 DUP _SXT-CLEAR TUCK _SXS-T-MODULE _SXT$ ;
 
 \ "GRANTEE uses MODULE N" for the store's grant INDEX.
 : _SXS-GRANT$  ( index s -- a u )
     >R R@ _SXS-STORE SBOX-STORE-GRANT@
     R@ _SXS-OWNER SBOX-MODULE-FIND >R
-    ROT DROP
-    R> R> _SXS.COL0 0 _SXS-LINE
-    5 PICK 5 PICK _SXS-APPEND S"  uses " _SXS-APPEND
-    3 PICK _SXS-APPEND-MODULE DROP
-    >R >R DROP 2DROP R> R> ;
+    ROT DROP                                   ( grantee-a grantee-u )
+    R> R> _SXS.COL0 DUP _SXT-CLEAR >R          ( grantee-a grantee-u module )
+    -ROT R@ _SXT+
+    S"  uses " R@ _SXT+
+    R@ _SXS-T-MODULE
+    R> _SXT$ ;
 
 : _SXS-FNV  ( hash address length -- hash' )
     0 ?DO DUP I + C@ ROT XOR 0x100000001B3 * SWAP LOOP DROP ;
@@ -388,7 +409,7 @@ CREATE _SXS-INSPECT-COLUMNS 2 LST-COLUMN-SIZE * ALLOT
     R@ _SXS.SHOWN @ 0= IF
         -1 R@ _SXS.SHOWN !
         R@ _SXS.E-STATUS @ ?DUP IF
-            S" text" R@ _SXS.STATUS R@ _SXS.STATUS-U @ UTUI-SET-ATTR
+            S" text" R@ _SXS.STATUS _SXT$ UTUI-SET-ATTR
         THEN
     THEN
     R> DROP ;
@@ -428,6 +449,7 @@ CREATE _SXS-INSPECT-COLUMNS 2 LST-COLUMN-SIZE * ALLOT
     R@ _SXS.E-LIST @ ?DUP IF 0 SWAP UTUI-WIDGET-SET THEN
     R@ _SXS.LIST @ ?DUP IF LST-FREE THEN
     R@ _SXS.LIST-RGN @ ?DUP IF RGN-FREE THEN
+    R@ _SXS.STATUS _SXT-FREE  R@ _SXS.TEXT _SXT-FREE  R@ _SXS.COL0 _SXT-FREE
     R> _SXS-SIZE 0 FILL ;
 
 : _SXS-EV-TYPE  ( ev -- type ) @ ;

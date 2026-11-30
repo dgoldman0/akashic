@@ -81,8 +81,11 @@ Given **N** visible apps and usable area **W × H** (H = SCR-H − 1 for taskbar
 
 - **V-pref** (default): `cols = ceil(√N)`, `rows = ceil(N / cols)`
 - **H-pref**: `rows = ceil(√N)`, `cols = ceil(N / rows)`
-- Tile size: `tw = (W − (cols−1)) / cols`, `th = (H − (rows−1)) / rows`
+- Tile size: `tw = (W − (cols−1)) / cols`, `th = (H − (rows−1)) / rows`,
+  never less than zero
 - Last column/row absorbs remainder pixels
+- Every visible app gets a tile: relayout walks the slot list itself, with no
+  table of visible slots to bound it
 - 1-cell dividers drawn between adjacent tiles
 
 Toggle with `DESK-TOGGLE-VH`. Full-frame mode (`DESK-FULLFRAME!`) gives the
@@ -198,7 +201,16 @@ fast relaunch during the same Desk session.
 
 The running-slot labels at the left edge of the taskbar are also live pointer
 targets.  Painting and hit-testing use the same exact label builder, including
-the focused `*` and minimized `~` suffixes.  A left press on one of those labels
+the focused `*` and minimized `~` suffixes.  A label shows its title's first
+ten cells, whatever bytes they take: it is built in a block that grows to
+fit, and a label memory cannot hold leaves the shell model unbuilt, as a bank
+memory cannot hold does. Desk's start gives the block a first room and its
+shutdown gives it back.
+
+While Desk runs, an input anywhere on it that refuses text says why in a
+notice (`INP-REFUSE-XT`): "This field is full" when its fixed buffer is full,
+or "Not enough memory for that text" when memory cannot hold the text of an
+input that grows, such as an applet's command bar.  A left press on one of those labels
 focuses that exact slot and restores it first if minimized.  The one-cell
 separators between labels are inert.  This does not yet make pinned catalog
 entries pointer-launchable; their keyboard/launcher behavior is unchanged.
@@ -241,6 +253,11 @@ teardown; static built-in descriptors are never released.
 `DESK-QUEUE-LAUNCH` remains source-compatible with existing profiles.  It now
 migrates the descriptor into the catalog with enabled, pinned, and autostart
 defaults.  Once persisted, the row's flags are authoritative on later boots.
+The built-in and startup queues are tables that grow with what a boot queues;
+a queue memory cannot hold throws ANS -59 (ALLOCATE), which stops a boot that
+does not catch it, with the queues as they were. An applet whose launch memory
+cannot finish throws the same code, and the launcher then says "not enough
+memory".
 Pad's Build & Install workflow receives the live catalog only after activation;
 the builder pointer is cleared before the catalog is freed.
 
@@ -317,6 +334,10 @@ own callbacks.
   withdraws the selected grant, D removes the selected module, and the status
   line says how it went, for example that a running module cannot be
   removed. Esc closes it.
+
+A screen's question, status line and fields are built in blocks that grow to
+fit what they say; one memory cannot hold reads "(not enough memory to show
+this)" rather than a text cut short.
 
 ## Desk-hosted Agent composition
 
@@ -858,7 +879,7 @@ and does not require an applet-specific seam.
 | 2c | Hotbar | Pinned catalog projection and legacy TOML compatibility |
 | 2d | Config Loader | `DESK-LOAD-CONFIG` master loader |
 | 3 | Host views | Find and count delegation for Desk callers |
-| 4 | Visible Collection Buffer | Up to 64 visible slots |
+| 4 | Visible Slots | Counted by walking the slot list |
 | 5 | Tiling Layout Engine | Grid, tile sizes, region assignment, dividers |
 | 6 | Context Switching | Compatibility views over applet-host context APIs |
 | 7 | Launch & Close | Desk install/catalog policy around host transactions |

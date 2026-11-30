@@ -1555,7 +1555,7 @@ def test_desk_quiesce_and_layout_preserve_retiring_slot_authority() -> None:
     assert "DUP _SL-CALLABLE? OVER _SL-VISIBLE? AND SWAP AHS-OVERLAY? 0= AND" in (
         _word(desk, "_SL-LAYOUT?")
     )
-    assert "DUP _SL-LAYOUT? IF" in _word(desk, "_DESK-COLLECT-VISIBLE")
+    assert "DUP _SL-LAYOUT? IF" in _word(desk, "_DESK-COUNT-VISIBLE")
 
     hidden = _word(desk, "_DESK-SYNC-HIDDEN")
     assert hidden.index("_SL-CALLABLE?") < hidden.index(
@@ -1582,7 +1582,7 @@ def test_desk_quiesce_and_layout_preserve_retiring_slot_authority() -> None:
     relayout = _word(desk, "DESK-RELAYOUT")
     ordered = (
         "_DESK-SYNC-HIDDEN",
-        "_DESK-COLLECT-VISIBLE",
+        "_DESK-COUNT-VISIBLE",
         "_DESK-ASSIGN-TILE",
         "_DESK-EXPAND-FULLFRAME",
         "_DESK-PUBLISH-REGION",
