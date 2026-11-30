@@ -9840,13 +9840,14 @@ VARIABLE _rc-saw-running
     _rc-resource-id2 _rc-instance @ _rc-context @ _rc-resources @
         RREG-PUBLISH RREG-S-DUPLICATE = _rc-assert
     _rc-resources @ RREG.COUNT @ 1 = _rc-assert
-    _rc-resources @ RREG.ENTRIES
-    _rc-resources @ RREG.ENTRIES RREG-ENTRY-SIZE +
+    _rc-resources @ RREG.ENTRIES RTAB.ROOM @ 1 > _rc-assert
+    _rc-resources @ RREG.ENTRIES @
+    _rc-resources @ RREG.ENTRIES @ RREG-ENTRY-SIZE +
         RREG-ENTRY-SIZE MOVE
     2 _rc-resources @ RREG.COUNT !
     _rc-resources @ RREG-VALID? 0= _rc-assert
     1 _rc-resources @ RREG.COUNT !
-    _rc-resources @ RREG.ENTRIES RREG-ENTRY-SIZE +
+    _rc-resources @ RREG.ENTRIES @ RREG-ENTRY-SIZE +
         RREG-ENTRY-SIZE 0 FILL
     _rc-resource-id _rc-context @ _rc-ref2 _rc-resources @ RREG-REF
         RREG-S-OK = _rc-assert

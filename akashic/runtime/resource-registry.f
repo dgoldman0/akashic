@@ -1,9 +1,13 @@
 \ =====================================================================
-\  resource-registry.f - Bounded activation-local resource resolution
+\  resource-registry.f - Activation-local resource resolution
 \ =====================================================================
 \  RREG maps stable resource RIDs to borrowed live component instances.
 \  It is scoped to one exact Context activation and never owns instances.
 \  Callers must unpublish entries before freeing their target instances.
+\  Its entries lie in a record table that doubles as it fills, 8 entries
+\  at least, so only memory bounds it; a publication memory cannot hold
+\  room for is refused with RREG-S-NOMEM, leaving the registry as it was.
+\  The table goes back to memory when its last entry leaves.
 \ =====================================================================
 
 PROVIDED akashic-runtime-rreg
@@ -12,17 +16,16 @@ REQUIRE resource-ref.f
 REQUIRE context.f
 REQUIRE registry.f
 REQUIRE ../concurrency/guard.f
+REQUIRE ../utils/record-table.f
 
 0 CONSTANT RREG-S-OK
 1 CONSTANT RREG-S-INVALID
-2 CONSTANT RREG-S-FULL
+2 CONSTANT RREG-S-NOMEM
 3 CONSTANT RREG-S-DUPLICATE
 4 CONSTANT RREG-S-NOT-FOUND
 5 CONSTANT RREG-S-STALE-INSTANCE
 6 CONSTANT RREG-S-STALE-REVISION
 7 CONSTANT RREG-S-STALE-EPOCH
-
-64 CONSTANT RREG-CAPACITY
 
 \ Activation-local entry.  RID is copied; INSTANCE is borrowed.
  0 CONSTANT _RGE-ID                    \ RID-SIZE bytes
@@ -39,7 +42,7 @@ REQUIRE ../concurrency/guard.f
 : RGE.FLAGS       ( entry -- a ) _RGE-FLAGS + ;
 
 0x47455252 CONSTANT RREG-MAGIC       \ "RREG"
-1          CONSTANT RREG-ABI-VERSION
+2          CONSTANT RREG-ABI-VERSION
 
  0 CONSTANT _RRG-MAGIC
  8 CONSTANT _RRG-ABI
@@ -49,9 +52,8 @@ REQUIRE ../concurrency/guard.f
 40 CONSTANT _RRG-CONTEXT-GEN
 48 CONSTANT _RRG-COMPONENTS
 56 CONSTANT _RRG-CONTEXT
-64 CONSTANT _RRG-COUNT
-72 CONSTANT _RRG-ENTRIES
-_RRG-ENTRIES RREG-CAPACITY RREG-ENTRY-SIZE * + CONSTANT RREG-SIZE
+64 CONSTANT _RRG-ENTRIES               \ record table of entries
+88 CONSTANT RREG-SIZE
 
 : RREG.MAGIC        ( reg -- a ) _RRG-MAGIC + ;
 : RREG.ABI          ( reg -- a ) _RRG-ABI + ;
@@ -61,14 +63,15 @@ _RRG-ENTRIES RREG-CAPACITY RREG-ENTRY-SIZE * + CONSTANT RREG-SIZE
 : RREG.CONTEXT-GEN  ( reg -- a ) _RRG-CONTEXT-GEN + ;
 : RREG.COMPONENTS   ( reg -- a ) _RRG-COMPONENTS + ;
 : RREG.CONTEXT      ( reg -- a ) _RRG-CONTEXT + ;
-: RREG.COUNT        ( reg -- a ) _RRG-COUNT + ;
-: RREG.ENTRIES      ( reg -- a ) _RRG-ENTRIES + ;
+: RREG.ENTRIES      ( reg -- table ) _RRG-ENTRIES + ;
+: RREG.COUNT        ( reg -- a ) RREG.ENTRIES RTAB.COUNT ;
 
+\ An entry's address holds until the next publication or unpublication.
 : RREG-NTH  ( index reg -- entry | 0 )
     >R DUP 0< OVER R@ RREG.COUNT @ >= OR IF
         DROP R> DROP 0 EXIT
     THEN
-    RREG-ENTRY-SIZE * R> RREG.ENTRIES + ;
+    R> RREG.ENTRIES RREG-ENTRY-SIZE RTAB-NTH ;
 
 VARIABLE _RRGV-R
 VARIABLE _RRGV-C
@@ -87,7 +90,9 @@ VARIABLE _RRGV-J
     _RRGV-R @ RREG.CONTEXT-GEN @ 0> 0= IF 0 EXIT THEN
     _RRGV-R @ RREG.COMPONENTS @ 0= IF 0 EXIT THEN
     _RRGV-R @ RREG.COUNT @ DUP 0< IF DROP 0 EXIT THEN
-    RREG-CAPACITY > IF 0 EXIT THEN
+    _RRGV-R @ RREG.ENTRIES RTAB.ROOM @ > IF 0 EXIT THEN
+    _RRGV-R @ RREG.ENTRIES RTAB.ROOM @ 0<>
+        _RRGV-R @ RREG.ENTRIES @ 0= AND IF 0 EXIT THEN
     _RRGV-R @ RREG.CONTEXT @ DUP 0= IF DROP 0 EXIT THEN _RRGV-C !
     _RRGV-C @ CTX-VALID? 0= IF 0 EXIT THEN
     _RRGV-C @ CTX.FLAGS @ CTX-F-ACTIVE AND 0= IF 0 EXIT THEN
@@ -143,7 +148,10 @@ VARIABLE _RRGN-CONTEXT
     0 ;
 
 : RREG-FREE  ( reg -- )
-    ?DUP IF DUP RREG-SIZE 0 FILL FREE THEN ;
+    ?DUP IF
+        DUP RREG.ENTRIES RREG-ENTRY-SIZE RTAB-FREE
+        DUP RREG-SIZE 0 FILL FREE
+    THEN ;
 
 VARIABLE _RRGCM-C
 VARIABLE _RRGCM-R
@@ -237,22 +245,22 @@ VARIABLE _RRGP-E
             RREG-S-DUPLICATE UNLOOP EXIT
         THEN
     LOOP
-    _RRGP-R @ RREG.COUNT @ RREG-CAPACITY >= IF RREG-S-FULL EXIT THEN
-    _RRGP-R @ RREG.COUNT @ RREG-ENTRY-SIZE *
-        _RRGP-R @ RREG.ENTRIES + DUP _RRGP-E !
-    RREG-ENTRY-SIZE 0 FILL
+    _RRGP-R @ RREG.ENTRIES RREG-ENTRY-SIZE RTAB-RESERVE IF
+        RREG-S-NOMEM EXIT
+    THEN
+    _RRGP-R @ RREG.COUNT @ _RRGP-R @ RREG.ENTRIES RREG-ENTRY-SIZE
+        RTAB-INSERT _RRGP-E !
     _RRGP-ID @ _RRGP-E @ RGE.ID RID-COPY
     _RRGP-I @ CINST.ID @ _RRGP-E @ RGE.TARGET-ID !
     _RRGP-I @ CINST.GENERATION @ _RRGP-E @ RGE.TARGET-GEN !
     _RRGP-I @ _RRGP-E @ RGE.INSTANCE !
-    1 _RRGP-R @ RREG.COUNT +!
     RREG-S-OK ;
 
 VARIABLE _RRGU-ID
 VARIABLE _RRGU-C
 VARIABLE _RRGU-R
-VARIABLE _RRGU-I
 
+\ Removes the entry, moving later ones down and wiping the slot freed.
 : RREG-UNPUBLISH  ( resource-id context reg -- status )
     _RRGU-R ! _RRGU-C ! _RRGU-ID !
     _RRGU-R @ RREG-VALID? 0= IF RREG-S-INVALID EXIT THEN
@@ -260,16 +268,10 @@ VARIABLE _RRGU-I
     _RRGU-ID @ RID-PRESENT? 0= IF RREG-S-INVALID EXIT THEN
     _RRGU-R @ RREG.COUNT @ 0 ?DO
         I _RRGU-R @ RREG-NTH RGE.ID _RRGU-ID @ RID= IF
-            I _RRGU-I !
-            BEGIN _RRGU-I @ _RRGU-R @ RREG.COUNT @ 1- < WHILE
-                _RRGU-I @ 1+ _RRGU-R @ RREG-NTH
-                _RRGU-I @ _RRGU-R @ RREG-NTH
-                RREG-ENTRY-SIZE MOVE
-                1 _RRGU-I +!
-            REPEAT
-            -1 _RRGU-R @ RREG.COUNT +!
-            _RRGU-R @ RREG.COUNT @ RREG-ENTRY-SIZE *
-                _RRGU-R @ RREG.ENTRIES + RREG-ENTRY-SIZE 0 FILL
+            I _RRGU-R @ RREG.ENTRIES RREG-ENTRY-SIZE RTAB-DELETE
+            _RRGU-R @ RREG.COUNT @ 0= IF
+                _RRGU-R @ RREG.ENTRIES RREG-ENTRY-SIZE RTAB-FREE
+            THEN
             RREG-S-OK UNLOOP EXIT
         THEN
     LOOP
@@ -324,7 +326,7 @@ VARIABLE _RRGR-I
     _RRGR-I @ RREG-S-OK ;
 
 \ The first implementation of this module predates cross-core applet calls
-\ and uses bounded module scratch.  A recursive module guard makes every
+\ and uses module scratch.  A recursive module guard makes every
 \ public entry safe without imposing a caller-held lock; nested calls compiled
 \ above continue to execute beneath the outer acquisition.
 ' RREG-NTH       CONSTANT _RREG-NTH-XT

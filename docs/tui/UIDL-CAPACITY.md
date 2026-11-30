@@ -1029,10 +1029,11 @@ and about 1 KB of record.
   `liraq/lel.f`).
 - Widgets' content limits, such as a materialized input's 256-byte buffer,
   which aborts when it cannot be allocated (`tui/uidl-tui.f:3637-3651`).
-- Desk's service namespace (16), the resource registry (64) and the shell's
-  deferred actions (16): registries and queues not tied to documents or the
-  catalog. Each needs the same classification. The request bus's queue
-  grows with the requests waiting on it (`interop/request-bus.f`).
+- Desk's service namespace (16) and the shell's deferred actions (16): a
+  registry and a queue not tied to documents or the catalog. Each needs the
+  same classification. The request bus's queue and the resource registry
+  grow with what they hold (`interop/request-bus.f`,
+  `runtime/resource-registry.f`).
 - The receive buffer, 8,192 bytes (`tui/desk-apt1.f:39-40`).
 - Applications' own limits in the ratchet, such as Pad's buffers, Daybook's
   entries and Grid's sheet.

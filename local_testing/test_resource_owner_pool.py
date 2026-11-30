@@ -78,8 +78,16 @@ CREATE _rp-hostile-slots-snapshot ROPOOL-SLOT-SIZE ALLOT
 CREATE _rp-hostile-leases-snapshot ROPOOL-LEASE-SIZE ALLOT
 CREATE _rp-hostile-region _RP-HOSTILE-REGION-SIZE ALLOT
 CREATE _rp-hostile-region-snapshot _RP-HOSTILE-REGION-SIZE ALLOT
-CREATE _rp-runtime-before RREG-SIZE ALLOT
-CREATE _rp-runtime-staged RREG-SIZE ALLOT
+\ Room for a snapshot of the largest borrowed runtime object, or of a
+\ registry staged with a CONFIG over its header.
+CTX-SIZE CREG-SIZE MAX RREG-SIZE MAX ROPOOL-CONFIG-SIZE +
+    CONSTANT _RP-RUNTIME-SNAPSHOT-SIZE
+CREATE _rp-runtime-before _RP-RUNTIME-SNAPSHOT-SIZE ALLOT
+CREATE _rp-runtime-staged _RP-RUNTIME-SNAPSHOT-SIZE ALLOT
+CREATE _rp-staged-creg CREG-SIZE ROPOOL-CONFIG-SIZE + ALLOT
+CREATE _rp-staged-rreg RREG-SIZE ROPOOL-CONFIG-SIZE + ALLOT
+CREATE _rp-staged-table RREG-ENTRY-SIZE ALLOT
+CREATE _rp-rreg-copy RREG-SIZE ALLOT
 
 CREATE _rp-bind-a LBIND-SIZE ALLOT
 CREATE _rp-bind-a2 LBIND-SIZE ALLOT
@@ -331,6 +339,53 @@ VARIABLE _rp-alias-config
     _rp-hostile-restore
     _rp-runtime-before _rp-alias-a @ _rp-alias-u @ MOVE ;
 
+\ CONFIG, staged at ALIAS-CONFIG over the header of a registry that lies
+\ in the U bytes at A, which the test owns.  The CONFIG and the registry
+\ are each valid alone; construction must refuse them together and leave
+\ every byte as it was.
+: _rp-config-header-overlap-case  ( a u -- )
+    _rp-alias-u ! _rp-alias-a !
+    _rp-alias-config @ ROPOOL-CONFIG-VALID? _rp-assert
+    _rp-alias-a @ _rp-runtime-staged _rp-alias-u @ MOVE
+    _rp-hostile-snapshot
+    _rp-alias-config @ _rp-hostile-pool ROPOOL-INIT
+        _rp-hostile-status !
+    _rp-hostile-status @ RACQ-S-INVALID = _rp-assert
+    _rp-hostile-same? _rp-assert
+    _rp-alias-a @ _rp-alias-u @ _rp-runtime-staged _rp-alias-u @
+        COMPARE 0= _rp-assert
+    _rp-hostile-restore ;
+
+\ An empty component registry with CONFIG from its fifth cell on: the
+\ CONFIG's magic is the instance table's address and its ABI the table's
+\ room, so the registry is still one its words read.  A copy of the
+\ resource registry names it as its components.
+: _rp-config-creg-overlap-case  ( -- )
+    _rp-hostile-reset
+    _rp-staged-creg CREG-SIZE ROPOOL-CONFIG-SIZE + 0 FILL
+    _rp-staged-creg 32 + DUP _rp-alias-config ! _rp-config-clone
+    _rp-rreg @ _rp-rreg-copy RREG-SIZE MOVE
+    _rp-staged-creg _rp-rreg-copy RREG.COMPONENTS !
+    _rp-staged-creg _rp-alias-config @ ROPC.CREG !
+    _rp-rreg-copy _rp-alias-config @ ROPC.RREG !
+    _rp-staged-creg CREG-VALID? _rp-assert
+    _rp-rreg-copy RREG-VALID? _rp-assert
+    _rp-staged-creg 32 ROPOOL-CONFIG-SIZE + _rp-config-header-overlap-case ;
+
+\ A copy of the resource registry with CONFIG from its last cell on: the
+\ CONFIG's magic is the entry table's room, over a table the test owns
+\ and no entries, so the registry is still one its words read.
+: _rp-config-rreg-overlap-case  ( -- )
+    _rp-hostile-reset
+    _rp-rreg @ _rp-staged-rreg RREG-SIZE MOVE
+    _rp-staged-table _rp-staged-rreg RREG.ENTRIES !
+    _rp-staged-rreg RREG.ENTRIES RTAB.ROOM
+        DUP _rp-alias-config ! _rp-config-clone
+    _rp-staged-rreg _rp-alias-config @ ROPC.RREG !
+    _rp-staged-rreg RREG-VALID? _rp-assert
+    _rp-staged-rreg _rp-alias-config @ ROPOOL-CONFIG-SIZE +
+        OVER - _rp-config-header-overlap-case ;
+
 : _rp-config-array-overlap-case  ( slots? -- )
     _rp-alias-slots !
     _rp-hostile-reset
@@ -372,10 +427,11 @@ VARIABLE _rp-alias-config
 
     \ CONFIG itself may be staged in otherwise-unused runtime tail bytes;
     \ construction must reject it without changing the borrowed object.
-    \ The component registry is a header of counts and table pointers,
-    \ smaller than a CONFIG, with no unused tail to stage one in.
+    \ Each registry is a header smaller than a CONFIG, with no unused tail,
+    \ so a CONFIG is staged over a registry's last header cells instead.
     _rp-context @ CTX-SIZE _rp-config-runtime-overlap-case
-    _rp-rreg @ RREG-SIZE _rp-config-runtime-overlap-case
+    _rp-config-creg-overlap-case
+    _rp-config-rreg-overlap-case
 
     \ Either owned array overlapping any borrowed runtime object is invalid
     \ and must leave every caller and runtime byte unchanged.

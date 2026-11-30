@@ -27,9 +27,10 @@ bytes, supplies `ROPOOL-SLOT-SIZE * slot-capacity` and
 `ROPOOL-INIT`. Capacities must be positive and the complete runtime graph must
 belong to one live Context. The retained owner-identifier bytes, config,
 destination pool, slot array, lease array, Context, component registry, and
-resource registry are eight pairwise disjoint spans. Initialization verifies
-that entire matrix before clearing any caller byte, so rejected construction
-is nonmutating even for hostile aliases.
+resource registry are eight pairwise disjoint spans; each registry's span is
+its header, and the tables it grows lie in blocks of their own. Initialization
+verifies that entire matrix before clearing any caller byte, so rejected
+construction is nonmutating even for hostile aliases.
 
 Every descriptor selected by the caller must reserve
 `ROPOOL-MEMBER-SIZE` bytes at the beginning of its component state. The pool
