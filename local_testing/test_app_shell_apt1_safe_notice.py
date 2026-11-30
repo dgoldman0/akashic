@@ -39,12 +39,18 @@ class NoticeHarness(GrowthHarness):
         ):
             self.definitions[match[1]] = match[0]
         self.definitions.update({
-            "_APTAS-SAFE-TEXT": "CREATE _APTAS-SAFE-TEXT 256 ALLOT",
-            # The full refresh's report copies its names to the heap,
-            # which this harness, with no KDOS, gives from the dictionary.
-            "ALLOCATE": ": ALLOCATE ( u -- a ior ) HERE SWAP ALLOT 0 ;",
+            # The full refresh's report and the notices take their text's
+            # room on the heap, which this harness, with no KDOS, gives from
+            # the dictionary, or refuses while ALLOC-FAILS is set.
+            "ALLOC-FAILS": "VARIABLE ALLOC-FAILS",
+            "ALLOCATE": (
+                ": ALLOCATE ( u -- a ior ) ALLOC-FAILS @ IF DROP 0 -1 EXIT THEN "
+                "HERE SWAP ALLOT 0 ;"
+            ),
             "FREE": ": FREE ( a -- ) DROP ;",
-            "TEST-TOAST": "CREATE TEST-TOAST 256 ALLOT",
+            # The recorder's copy of a notice, room for the longest a test
+            # makes; the shell's own copy grows to fit.
+            "TEST-TOAST": "CREATE TEST-TOAST 4096 ALLOT",
             "TEST-TOAST-U": "VARIABLE TEST-TOAST-U",
             "TEST-TOAST-MS": "VARIABLE TEST-TOAST-MS",
             "TEST-TOASTS": "VARIABLE TEST-TOASTS",
@@ -92,7 +98,8 @@ class NoticeHarness(GrowthHarness):
 
     def reset(self):
         for name in ("CHK-SAFE-MODE", "CHK-DAMAGE-A", "CHK-DAMAGE-U", "CHK-DAMAGE-COUNT",
-                     "TEST-TOASTS", "RFSH-WHAT-U", "RFSH-TITLE-U", "RFSH-ID-U"):
+                     "TEST-TOASTS", "RFSH-WHAT-U", "RFSH-TITLE-U", "RFSH-ID-U",
+                     "ALLOC-FAILS"):
             self.variable(name, 0)
 
     def report(self, what: bytes, title: bytes, ident: bytes, element: int, revision: int):
@@ -170,6 +177,69 @@ def test_a_missed_change_s_notice_names_where_it_was(notice):
         "Safe mode is on: a full refresh found a change nothing reported, in "
         "dialogs. Every frame is now built in full and checked."
     )
+
+
+def test_a_missed_change_s_notice_is_as_long_as_its_names(notice):
+    # The notice takes room for its parts, so long names go out whole: the
+    # notice's own text is longer than the 256 bytes it was once cut to.
+    h = notice
+    h.reset()
+    owner = h.owner()
+    title, ident = b"T" * 200, b"i" * 150
+    h.report(b"collections", title, ident, 3, 41)
+    h.variable("CHK-SAFE-MODE", h.constant("CHK-WHY-MISSED"))
+    h.tick(owner)
+    assert h.toasts() == 1
+    expected = (
+        "Safe mode is on: a full refresh found a change nothing reported, in "
+        f"{title.decode()} (collections, {ident.decode()}). Every frame is now "
+        "built in full and checked."
+    )
+    assert len(expected) > 256
+    assert h.toast() == expected
+
+
+def test_the_notice_says_when_memory_could_not_keep_the_names(notice):
+    h = notice
+    h.reset()
+    owner = h.owner()
+    h.variable("ALLOC-FAILS", 1)
+    h.report(b"collections", b"File Explorer", b"file-list", 3, 41)
+    h.variable("ALLOC-FAILS", 0)
+    assert h.variable("RFSH-NAMES-SHORT") != 0
+    h.variable("CHK-SAFE-MODE", h.constant("CHK-WHY-MISSED"))
+    h.tick(owner)
+    assert h.toast() == (
+        "Safe mode is on: a full refresh found a change nothing reported, in "
+        "collections; memory could not keep its names. Every frame is now built "
+        "in full and checked."
+    )
+
+
+def test_a_notice_memory_cannot_hold_says_a_short_true_text(notice):
+    h = notice
+    h.reset()
+    owner = h.owner()
+    h.report(b"collections", b"File Explorer", b"file-list", 3, 41)
+    h.variable("CHK-SAFE-MODE", h.constant("CHK-WHY-MISSED"))
+    h.variable("ALLOC-FAILS", 1)
+    h.tick(owner)
+    assert h.toasts() == 1
+    assert h.toast() == (
+        "Safe mode is on: every frame is built in full and checked. Memory was "
+        "too short for the rest of this notice."
+    )
+    # The notice that a check found something damaged says so too.
+    h.reset()
+    owner = h.owner()
+    h.variable("ALLOC-FAILS", 1)
+    assert h.results("CHK-DAMAGED", h.name, len(NAME)) == ()
+    h.tick(owner)
+    assert h.toast() == (
+        "A check found something damaged, and the screen did not use it. "
+        "Memory was too short to name it."
+    )
+    h.variable("ALLOC-FAILS", 0)
 
 
 def test_the_system_settings_give_their_own_reason(notice):

@@ -481,21 +481,59 @@ DEFER _APTAS-KEY-POLL
 \ once, on the first service that finds safe mode on, that it is on and
 \ why, and once that a check found something damaged, naming it.  The
 \ record is check-mode.f's: CHK-SAFE-MODE holds the reason and CHK-DAMAGE
-\ the first structure a check found damaged.  The app shell keeps its own
-\ copy of a notice's text.
+\ the first structure a check found damaged.  A notice that names things
+\ is built in a heap block grown to its parts; the app shell keeps its
+\ own copy of a notice's text, so the block goes back once the notice is
+\ said.  When memory cannot hold the block, the notice says a short,
+\ fixed text instead, true without the parts it could not hold.
 10000 CONSTANT _APTAS-SAFE-NOTICE-MS
-256 CONSTANT _APTAS-SAFE-TEXT-CAP
-CREATE _APTAS-SAFE-TEXT _APTAS-SAFE-TEXT-CAP ALLOT
-VARIABLE _APTAS-SAFE-TEXT-U
+VARIABLE _APTAS-SAFE-TEXT       \ the block, or 0
+VARIABLE _APTAS-SAFE-ROOM       \ the bytes it holds
+VARIABLE _APTAS-SAFE-TEXT-U     \ the bytes of text in it
+VARIABLE _APTAS-SAFE-SHORT      \ set once memory could not hold a part
+0 _APTAS-SAFE-TEXT ! 0 _APTAS-SAFE-ROOM !
+0 _APTAS-SAFE-TEXT-U ! 0 _APTAS-SAFE-SHORT !
+
+: _APTAS-ST-FREE  ( -- )
+    _APTAS-SAFE-TEXT @ ?DUP IF FREE THEN
+    0 _APTAS-SAFE-TEXT ! 0 _APTAS-SAFE-ROOM ! 0 _APTAS-SAFE-TEXT-U ! ;
+: _APTAS-ST-BEGIN  ( -- )  _APTAS-ST-FREE 0 _APTAS-SAFE-SHORT ! ;
+
+\ Room for U more bytes: the block doubles, or takes what is needed when
+\ that is more, its text copied.  False when memory cannot hold it.
+: _APTAS-ST-ROOM  ( u -- ok? )
+    _APTAS-SAFE-TEXT-U @ +
+    DUP _APTAS-SAFE-ROOM @ > 0= IF DROP -1 EXIT THEN
+    _APTAS-SAFE-ROOM @ 2* MAX 64 MAX
+    DUP ALLOCATE IF 2DROP 0 EXIT THEN
+    _APTAS-SAFE-TEXT @ ?DUP IF
+        DUP 2 PICK _APTAS-SAFE-TEXT-U @ MOVE FREE
+    THEN
+    _APTAS-SAFE-TEXT ! _APTAS-SAFE-ROOM ! -1 ;
+
 : _APTAS-ST+  ( a u -- )
-    _APTAS-SAFE-TEXT-CAP _APTAS-SAFE-TEXT-U @ - MIN 0 MAX >R
-    _APTAS-SAFE-TEXT _APTAS-SAFE-TEXT-U @ + R@ MOVE R> _APTAS-SAFE-TEXT-U +! ;
-: _APTAS-ST-SAY  ( -- )
-    _APTAS-SAFE-TEXT _APTAS-SAFE-TEXT-U @ _APTAS-SAFE-NOTICE-MS
-    ASHELL-TOAST-WARNING ;
+    _APTAS-SAFE-SHORT @ IF 2DROP EXIT THEN
+    DUP _APTAS-ST-ROOM 0= IF 2DROP -1 _APTAS-SAFE-SHORT ! EXIT THEN
+    _APTAS-SAFE-TEXT @ _APTAS-SAFE-TEXT-U @ + SWAP DUP >R MOVE
+    R> _APTAS-SAFE-TEXT-U +! ;
+
+\ Say the notice built, or SHORT when memory could not hold all of it.
+: _APTAS-ST-SAY  ( short-a short-u -- )
+    _APTAS-SAFE-SHORT @ IF
+        _APTAS-SAFE-NOTICE-MS ASHELL-TOAST-WARNING
+    ELSE
+        2DROP _APTAS-SAFE-TEXT @ _APTAS-SAFE-TEXT-U @
+        _APTAS-SAFE-NOTICE-MS ASHELL-TOAST-WARNING
+    THEN
+    _APTAS-ST-FREE ;
+
+: _APTAS-SAY-FIXED  ( a u -- )  _APTAS-SAFE-NOTICE-MS ASHELL-TOAST-WARNING ;
+: _APTAS-SAFE-SHORT$  ( -- a u )
+    S" Safe mode is on: every frame is built in full and checked. Memory was too short for the rest of this notice." ;
+
 \ What a full refresh found (rich-terminal/frame-refresh.f): the
 \ application, the family and the element where a change nothing reported
-\ was on screen.
+\ was on screen, and whether memory could not keep the names.
 : _APTAS-SAY-MISSED  ( -- )
     S" Safe mode is on: a full refresh found a change nothing reported, in "
     _APTAS-ST+
@@ -510,25 +548,30 @@ VARIABLE _APTAS-SAFE-TEXT-U
             S"  (" _APTAS-ST+ RFSH-ID RFSH-ID-U @ _APTAS-ST+ S" )" _APTAS-ST+
         THEN
     THEN
+    RFSH-NAMES-SHORT @ IF S" ; memory could not keep its names" _APTAS-ST+ THEN
     S" . Every frame is now built in full and checked." _APTAS-ST+ ;
 : _APTAS-SAY-SAFE  ( reason -- )
-    0 _APTAS-SAFE-TEXT-U !
     DUP CHK-WHY-CONFIG = IF DROP
         S" Safe mode is on, as the system settings ask: every frame is built in full and checked."
-        _APTAS-ST+ _APTAS-ST-SAY EXIT
+        _APTAS-SAY-FIXED EXIT
     THEN
-    DUP CHK-WHY-MISSED = IF DROP _APTAS-SAY-MISSED _APTAS-ST-SAY EXIT THEN
-    CHK-WHY-BOOT = IF
+    DUP CHK-WHY-BOOT = IF DROP
         S" Safe mode is on, as asked at boot: every frame is built in full and checked."
-        _APTAS-ST+ _APTAS-ST-SAY EXIT
+        _APTAS-SAY-FIXED EXIT
+    THEN
+    _APTAS-ST-BEGIN
+    CHK-WHY-MISSED = IF
+        _APTAS-SAY-MISSED _APTAS-SAFE-SHORT$ _APTAS-ST-SAY EXIT
     THEN
     S" Safe mode is on: a check found " _APTAS-ST+ CHK-DAMAGE _APTAS-ST+
     S"  damaged. Every frame is now built in full and checked." _APTAS-ST+
-    _APTAS-ST-SAY ;
+    _APTAS-SAFE-SHORT$ _APTAS-ST-SAY ;
 : _APTAS-SAY-DAMAGE  ( -- )
-    0 _APTAS-SAFE-TEXT-U !
+    _APTAS-ST-BEGIN
     S" A check found " _APTAS-ST+ CHK-DAMAGE _APTAS-ST+
-    S"  damaged, and the screen did not use it." _APTAS-ST+ _APTAS-ST-SAY ;
+    S"  damaged, and the screen did not use it." _APTAS-ST+
+    S" A check found something damaged, and the screen did not use it. Memory was too short to name it."
+    _APTAS-ST-SAY ;
 : _APTAS-SAFE-TICK  ( owner -- )
     CHK-SAFE-MODE @ ?DUP IF
         OVER _APTAS.SAFE-SAID @ 0= IF

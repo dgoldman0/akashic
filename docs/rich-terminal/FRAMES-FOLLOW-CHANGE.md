@@ -500,7 +500,9 @@ they grow lies apart from what they hold. One that fails names what it
 found damaged. Desk's owner of the rich terminal says in a notice that
 safe mode is on and why, once, and says once more the first time a check
 names damage while safe mode is on; the guest's diagnostics record the
-reason and the first damaged structure. Desk without a rich terminal has
+reason and the first damaged structure. A notice takes room for its parts,
+so the names it gives go out whole; when memory cannot hold it, the notice
+says a short fixed text that is true without them. Desk without a rich terminal has
 no safe mode to speak of, and loads none of it.
 
 **What it cannot do.** Safe mode makes the screen match what the
