@@ -37,8 +37,11 @@ SETTINGS_SPEC = ImageSpec(
     include_large_sample=False,
     settings_files=(DESK_SYSTEM_SETTINGS,),
 )
-# A user volume needs the app shell, which declares its places.
+# A user volume needs the app shell, which declares its places.  One
+# MP64FS file per module would pass the filesystem's 128-entry directory
+# for the app shell's closure, so its modules are linked into chunk files.
 APP_SHELL_SPEC = ImageSpec(
+    linked=True,
     roots=(APP_SHELL_MODULE,),
     resources=(),
     autoexec="\\ autoexec.f - image tool test\nENTER-USERLAND\nREQUIRE tui/app-shell.f\n",
