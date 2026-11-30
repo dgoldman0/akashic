@@ -69,6 +69,32 @@ _SS-DONE
 ''', minimum=16)
 
 
+def test_a_notice_memory_cannot_copy_says_so_and_the_next_shows_whole():
+    # A length no memory can hold makes the copy fail without reading the
+    # text.  The shell then shows its fixed text, at the notice's own
+    # severity and time, and keeps the buffer it owns for teardown.
+    _run(NOTICE + r'''
+80 12 _NT-SCREEN
+_NT-SAVED 1000 ASHELL-TOAST-ERROR
+VARIABLE _NT-SER _ASHELL-TOAST-SERIAL @ _NT-SER ! _ASHELL-TOAST-BUF @ _NT-U !
+_NT-T 1 40 LSHIFT 60000 ASHELL-TOAST-WARNING
+_ASHELL-TOAST-SERIAL @ _NT-SER @ 1+ = _SS-A
+_ASHELL-TOAST-MSG 2@ S" A notice could not be shown: memory was too short." COMPARE
+    0= _SS-A
+_ASHELL-TOAST-SEVERITY @ ASHELL-SEVERITY-WARNING = _SS-A
+_ASHELL-TOAST-MS @ 60000 = _SS-A ASHELL-TOAST-VISIBLE? _SS-A
+_ASHELL-TOAST-BUF @ _NT-U @ = _SS-A
+_ASHELL-TOAST-LATCH ASHELL-NOTICE-SHOWN? _SS-A
+_NT-SHOWN S" A notice could not be shown: memory was too short." COMPARE 0= _SS-A
+_ASHELL-SHOWN-SEVERITY @ ASHELL-SEVERITY-WARNING = _SS-A
+\ A later notice memory can hold shows its own text, whole.
+_NT-LONG 60000 ASHELL-TOAST
+_ASHELL-TOAST-MSG 2@ _NT-LONG COMPARE 0= _SS-A
+_ASHELL-TOAST-MSG 2@ DROP _ASHELL-TOAST-BUF @ = _SS-A
+_ASHELL-TOAST-LATCH _NT-SHOWN _NT-LONG COMPARE 0= _SS-A
+''' + CLEANUP, minimum=12)
+
+
 def test_a_paint_lays_out_and_draws_the_notice_it_shows():
     _run(NOTICE + r'''
 40 12 _NT-SCREEN

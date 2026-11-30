@@ -304,7 +304,9 @@ S" Could not save" 3000 ASHELL-TOAST-ERROR  \ a failure
 
 The shell copies the text into a buffer it owns, which grows when a longer
 one is raised, so the caller may reuse its own.  Without memory for the
-copy the notice is not shown.  A later notice replaces an earlier one.  The
+copy the shell shows a fixed text from its code instead, "A notice could
+not be shown: memory was too short.", at the notice's severity and for its
+time.  A later notice replaces an earlier one.  The
 first paint after a notice ends gives its memory back, so a notice holds
 memory only while it lasts.
 

@@ -408,10 +408,11 @@ VARIABLE _ASHELL-LAST-TICK    \ MS@ snapshot of last tick
 
 \ --- Notice state ---
 \  The notice ASHELL-NOTICE raised last: its text, copied into a buffer
-\  the shell owns and grows when a longer one is raised, its severity,
+\  the shell owns and grows when a longer one is raised, or the shell's
+\  fixed text when memory could not hold the copy, its severity,
 \  its serial number, how long it lasts and, once a paint has shown it,
 \  when it ends.
-CREATE _ASHELL-TOAST-MSG  2 CELLS ALLOT   \ addr + len of the owned copy
+CREATE _ASHELL-TOAST-MSG  2 CELLS ALLOT   \ addr + len of the notice's text
 0 _ASHELL-TOAST-MSG !
 0 _ASHELL-TOAST-MSG CELL+ !
 
@@ -860,16 +861,24 @@ VARIABLE _ALUF-TOTAL
 \   Show a notice for MS milliseconds from the first paint that shows it:
 \   the text, with its meaning.  The shell keeps its own copy of the text,
 \   so the caller may reuse its buffer.  A severity the shell does not
-\   know is neutral.  With no memory for the copy, the notice is not shown.
+\   know is neutral.  With no memory for the copy, the notice shows a fixed
+\   text from the shell's code instead, at its own severity and for its own
+\   time, saying that a notice could not be shown for want of memory; the
+\   owned buffer stays as it was, for the shell to free.
 VARIABLE _ASHELL-NT-MS
 VARIABLE _ASHELL-NT-SEVERITY
+: _ASHELL-NOTICE-SHORT$  ( -- addr u )
+    S" A notice could not be shown: memory was too short." ;
 : ASHELL-NOTICE  ( addr u ms severity -- )
     DUP ASHELL-SEVERITY-ERROR U> IF DROP ASHELL-SEVERITY-NEUTRAL THEN
     _ASHELL-NT-SEVERITY ! _ASHELL-NT-MS !
-    DUP _ASHELL-TOAST-CAP _ASHELL-TOAST-BUF _ASHELL-ROOM 0= IF 2DROP EXIT THEN
     _ASHELL-DIRTY-TOAST-RECT
-    _ASHELL-TOAST-BUF @ SWAP DUP >R MOVE
-    _ASHELL-TOAST-BUF @ R> _ASHELL-TOAST-MSG 2!
+    DUP _ASHELL-TOAST-CAP _ASHELL-TOAST-BUF _ASHELL-ROOM IF
+        _ASHELL-TOAST-BUF @ SWAP DUP >R MOVE
+        _ASHELL-TOAST-BUF @ R> _ASHELL-TOAST-MSG 2!
+    ELSE
+        2DROP _ASHELL-NOTICE-SHORT$ _ASHELL-TOAST-MSG 2!
+    THEN
     _ASHELL-NT-SEVERITY @ _ASHELL-TOAST-SEVERITY !
     1 _ASHELL-TOAST-SERIAL +!
     _ASHELL-NT-MS @ _ASHELL-TOAST-MS ! 0 _ASHELL-TOAST-ARMED !
