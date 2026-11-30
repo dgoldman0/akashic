@@ -11391,8 +11391,10 @@ VARIABLE _pc-close-calls
 
     \ Builder columns are zero-based.  The retained Pad diagnostic exposes
     \ a one-based coordinate and F4-style navigation opens the exact source.
+    \ A build keeps its diagnostics apart from the evaluator's, so the
+    \ check sets them where a failed build leaves them.
     S" /one.f" DUP _ab-source-path-u ! _ab-source-path SWAP CMOVE
-    1 EVAL-LINE ! 6 EVAL-COLUMN !
+    1 _ab-eval-line ! 6 _ab-eval-column !
     _PAD-DIAG-CAPTURE
     _PAD-DIAG-VALID @ _pc-assert
     _PAD-DIAG-LINE @ 1 = _pc-assert
