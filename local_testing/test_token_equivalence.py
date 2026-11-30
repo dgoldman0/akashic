@@ -147,6 +147,8 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("_EXT4-OCV-*", (VOLUME,), "the orphan file check: its block's stored checksum"),
     ("_EXT4-CRC-STATE", (VOLUME,), "the CRC-32C of the block checked last"),
     ("_EXT4-RAR-*", (VOLUME,), "the block range whose allocation was checked last"),
+    ("_EXT4-BX-*", (VOLUME,),
+     "the bit run that allocation check walked last: the bits left past its whole bytes"),
     ("_EXT4-IR-*", (VOLUME,), "the inode loaded last: its number, place and checksum"),
     ("_EXT4-EV-*", (VOLUME,), "the extents of the file whose extent tree was walked last"),
     ("_EXT4-MAP-*", (VOLUME,), "the extent mapping made last: its logical block and lengths"),
@@ -181,8 +183,10 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # the group it checked last, whose descriptor can be the same in both
 # volumes; the block checked last can be one whose bytes the two volumes
 # share; and FREAD's place is the whole sectors of the file it read last,
-# which two last files of nearly one size share.
-MAY_AGREE = frozenset({"_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS"})
+# which two last files of nearly one size share; and the bits left past the
+# whole bytes of the last bit run checked, at most seven, which two last
+# ranges can leave alike.
+MAY_AGREE = frozenset({"_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*"})
 
 # Words whose data is set from a clock when their module loads.
 CLOCK: tuple[tuple[str, tuple[str, ...], str], ...] = (
