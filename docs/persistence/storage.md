@@ -382,6 +382,15 @@ and requested chunks; no whole-content buffer is required. The exact descriptor,
 workspace, callback, EOF, corruption, and counter contracts are documented in
 [`blob.md`](blob.md).
 
+## Texts in files of their own
+
+`object-store.f` keeps texts outside the store's files: a long text in a file
+of its own named by its SHA3-256 digest, a short one as a record in a pack
+file. Each record carries its digest, length and a CRC-32C per 32 KiB chunk.
+The caller's index holds where each record lies and commits it after the store
+has synced the bytes; the store's policy, write order, reads, listings and
+fault points are documented in [`object-store.md`](object-store.md).
+
 ## Incremental page reclamation
 
 `reclaim.f` keeps its exact 128-byte state inside the consumer's application
