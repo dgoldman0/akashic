@@ -32,6 +32,9 @@ _L12P-buffer-u XBUF _L12P-buffer-small
 CREATE _L12P-adapter LIBPA-SIZE ALLOT
 CREATE _L12P-adapter-cold LIBPA-SIZE ALLOT
 CREATE _L12P-adapter-small LIBPA-SIZE ALLOT
+\ The three adapters open one library, whose texts one object store holds:
+\ texts of 64 bytes and more in files of their own, shorter ones in packs.
+CREATE _L12P-objects OBJS-SIZE ALLOT
 LIBPA-INDEX-WORK-SIZE XBUF _L12P-work
 LIBPA-INDEX-WORK-SIZE XBUF _L12P-work-cold
 LIBPA-INDEX-WORK-SIZE XBUF _L12P-work-small
@@ -66,6 +69,8 @@ CREATE _L12P-state-prefix 3 ALLOT
 LIB-METADATA-FACT-HEADER-SIZE 3 + CONSTANT _L12P-facts-u
 CREATE _L12P-facts _L12P-facts-u ALLOT
 CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
+CREATE _L12P-read-buffer 64 ALLOT
+VARIABLE _L12P-read-u
 
 : _L12P-assert  ( flag -- )
     1 _L12P-checks +!
@@ -214,7 +219,9 @@ CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     _L12P-bootstrap-other RID-SIZE 0xA2 FILL
 
     _L12P-store _L12P-pwork _L12P-buffer _L12P-guard _L12P-store-init
-    _L12P-store _L12P-adapter LIBPA-INIT LIBPA-S-OK _L12P-status
+    S" /l12-objects" S" /l12-packs" 64 8192 _L12P-vfs @ _L12P-objects
+        OBJS-INIT PERSIST-S-OK _L12P-status
+    _L12P-store _L12P-objects _L12P-adapter LIBPA-INIT LIBPA-S-OK _L12P-status
     _L12P-work-invalid LIBPA-INDEX-WORK-SIZE 0x5A FILL
     _L12P-work-invalid 1 _L12P-pwork _L12P-adapter _L12P-work-invalid
         LIBPA-INDEX-WORK-INIT LIBPA-S-INVALID _L12P-status
@@ -224,6 +231,8 @@ CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     _L12P-audit-map _L12P-audit-map-capacity
         _L12P-pwork _L12P-adapter _L12P-work
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _L12P-status
+    _L12P-objects _L12P-work LIBPA-INDEX-OBJECTS-WORK OBJS-PREPARE
+        PERSIST-S-OK _L12P-status
     _L12P-store _L12P-pwork PSTORE-PROVISION
         PERSIST-S-OK _L12P-status
     _L12P-adapter _L12P-work LIBPA-INDEX-OPEN
@@ -346,6 +355,87 @@ CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
         LIBPA-DOCUMENT-CONTENT-REPLACE-EXACT
         LIBPA-S-OK _L12P-status
     _L12P-store PSTORE-GENERATION@ R> = _L12P-assert ;
+
+\ A sink that gathers a text of at most 64 bytes in _L12P-read-buffer.
+: _L12P-read-sink  ( logical-offset payload-a payload-u context -- status )
+    DROP ROT
+    DUP 0< OVER 3 PICK + 64 > OR IF DROP 2DROP PERSIST-S-CORRUPT EXIT THEN
+    _L12P-read-buffer + SWAP DUP _L12P-read-u +! MOVE
+    PERSIST-S-OK ;
+
+: _L12P-read-reset  ( -- ) _L12P-read-buffer 64 0 FILL 0 _L12P-read-u ! ;
+
+\ Whether the published tree holds a row under KEY.
+: _L12P-row?  ( key-a key-u tree-index -- flag )
+    DUP _L12P-work _LIBPIX-ROOT SWAP _L12P-work _LIBPIX-TREE
+    _L12P-work _LIBPIX.BTREE-WORK PBTREE-GET
+    NIP NIP 0= ;
+
+\ Texts live in the object store.  The history rows name them by digest,
+\ the objects rows say where they lie and how many revisions name them,
+\ each revision has a reference row, and the kept revision a newer one
+\ replaced has an age row.  Both texts are shorter than the 64 bytes from
+\ which a text gets a file of its own, so one pack holds them back to back.
+: _L12P-object-contracts  ( -- )
+    _L12P-entry LIBE.ID 1 _L12P-history
+        _L12P-adapter _L12P-work LIBPA-HISTORY-READ
+        LIBPA-S-OK _L12P-status
+    _L12P-history LIBPA-CONTENT-DIGEST@
+        _L12P-content LIBCT.DIGEST LIB-DIGEST-SIZE _L12P-bytes= _L12P-assert
+    _L12P-history LIBPA-CONTENT-CREATED@ 1 = _L12P-assert
+    _L12P-history _LIBPAC.DIGEST _L12P-work _LIBPIX-OBJECT-ROW@
+        LIBPA-S-OK _L12P-status
+    _L12P-work _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED = _L12P-assert
+    _L12P-work _LIBPIX.OBJECT-ROW OBJS-LOC.OFFSET @ 0= _L12P-assert
+    _L12P-work _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + @ 1 = _L12P-assert
+    _L12P-work _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @
+        _L12P-work _LIBPIX.YOUNGEST-PACK @ = _L12P-assert
+    _L12P-entry LIBE.ID _L12P-entry-cold _L12P-current
+        _L12P-adapter _L12P-work LIBPA-DOCUMENT-READ
+        LIBPA-S-OK _L12P-status
+    _L12P-current _LIBPAC.DIGEST _L12P-work _LIBPIX-OBJECT-ROW@
+        LIBPA-S-OK _L12P-status
+    _L12P-work _LIBPIX.OBJECT-ROW OBJS-LOC.OFFSET @
+        40 OBJS-RECORD-BYTES = _L12P-assert
+    _L12P-read-reset
+    _L12P-history 0 40 ['] _L12P-read-sink 0
+        _L12P-adapter _L12P-work LIBPA-CONTENT-RANGE
+        LIBPA-S-OK _L12P-status
+    _L12P-read-u @ 40 = _L12P-assert
+    _L12P-read-buffer S" abcdefghijklmnopqrstuvwxyz0123456789ABCD" DROP 40
+        _L12P-bytes= _L12P-assert
+    _L12P-read-reset
+    _L12P-current 0 ['] _L12P-read-sink 0
+        _L12P-adapter _L12P-work LIBPA-CONTENT-STREAM
+        LIBPA-S-OK _L12P-status
+    _L12P-read-u @ 5 = _L12P-assert
+    _L12P-read-buffer S" xyzzy" DROP 5 _L12P-bytes= _L12P-assert
+    _L12P-history _L12P-work _LIBPIX-REFERENCE-KEY! LIBPA-S-OK _L12P-status
+    _L12P-work _LIBPIX.KEY0 LIBPI-REFERENCE-KEY-SIZE _LIBPIX-REFERENCES
+        _L12P-row? _L12P-assert
+    _L12P-current _L12P-work _LIBPIX-REFERENCE-KEY! LIBPA-S-OK _L12P-status
+    _L12P-work _LIBPIX.KEY0 LIBPI-REFERENCE-KEY-SIZE _LIBPIX-REFERENCES
+        _L12P-row? _L12P-assert
+    _L12P-history _L12P-work _LIBPIX-AGE-KEY! LIBPA-S-OK _L12P-status
+    _L12P-work _LIBPIX.KEY0 LIBPI-AGE-KEY-SIZE _LIBPIX-AGE
+        _L12P-row? _L12P-assert
+    _L12P-current _L12P-work _LIBPIX-AGE-KEY! LIBPA-S-OK _L12P-status
+    _L12P-work _LIBPIX.KEY0 LIBPI-AGE-KEY-SIZE _LIBPIX-AGE
+        _L12P-row? 0= _L12P-assert
+    _L12P-stack ;
+
+\ A root of this Library in another format is refused as FORMAT: the main
+\ work publishes one with the format's last digit changed and reopens.
+: _L12P-format-contracts  ( -- )
+    _L12P-adapter _L12P-work LIBPA-INDEX-BEGIN LIBPA-S-OK _L12P-status
+    1 _L12P-work _LIBPIX.PHYSICAL-ONLY-N !
+    [CHAR] 3 _LIBPA-ROOT-MAGIC 7 + C!
+    _L12P-adapter _L12P-work LIBPA-INDEX-COMMIT
+    [CHAR] 4 _LIBPA-ROOT-MAGIC 7 + C!
+    LIBPA-S-OK _L12P-status
+    _L12P-adapter _L12P-work LIBPA-INDEX-REBIND
+        LIBPA-S-FORMAT _L12P-status
+    _L12P-stack ;
 
 : _L12P-seed-contracts  ( -- )
     LIBPA-RANGE-DOCUMENT-CREATION 0 0
@@ -523,7 +613,7 @@ CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
 : _L12P-cold-contracts  ( -- )
     _L12P-store-cold _L12P-pwork-cold _L12P-buffer-cold _L12P-guard-cold
         _L12P-store-init
-    _L12P-store-cold _L12P-adapter-cold LIBPA-INIT
+    _L12P-store-cold _L12P-objects _L12P-adapter-cold LIBPA-INIT
         LIBPA-S-OK _L12P-status
     _L12P-audit-map-cold _L12P-audit-map-capacity
         _L12P-pwork-cold _L12P-adapter-cold _L12P-work-cold
@@ -565,7 +655,7 @@ CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
 : _L12P-cold-capacity-contracts  ( -- )
     _L12P-store-small _L12P-pwork-small
         _L12P-buffer-small _L12P-guard-small _L12P-store-init
-    _L12P-store-small _L12P-adapter-small LIBPA-INIT
+    _L12P-store-small _L12P-objects _L12P-adapter-small LIBPA-INIT
         LIBPA-S-OK _L12P-status
     0xA5 _L12P-audit-map-small C!
     _L12P-audit-map-small 1
@@ -613,16 +703,18 @@ CREATE _L12P-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     0 _L12P-fails !
     DEPTH _L12P-depth !
     PBLOB-WORK-SIZE 46960 = _L12P-assert
-    LIBPA-INDEX-WORK-SIZE 170568 = _L12P-assert
+    LIBPA-INDEX-WORK-SIZE 205688 = _L12P-assert
     _L12P-setup
     _L12P-bootstrap-contracts
     _L12P-document-create-contracts
     _L12P-document-read-and-metadata-contracts
     _L12P-document-content-replace-contracts
+    _L12P-object-contracts
     _L12P-range-contracts
     _L12P-cold-contracts
     _L12P-cold-capacity-contracts
     _L12P-collection-record-contracts
+    _L12P-format-contracts
     _L12P-stack
     _L12P-fails @ IF
         ." LIBRARY PERSISTENCE L12 FAIL " _L12P-fails @ .

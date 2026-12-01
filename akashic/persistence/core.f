@@ -27,10 +27,14 @@ REQUIRE ../utils/memory-span.f
 \ A read-only store refuses every change with this status.  It sits past
 \ 11..15, which the layers above add to these statuses as their own.
 16 CONSTANT PERSIST-S-READ-ONLY
+\ Stored data in a format this code does not read, an older or unknown one,
+\ is refused with this status rather than read as corrupt.
+17 CONSTANT PERSIST-S-FORMAT
 
 : PERSIST-STATUS?  ( status -- flag )
     DUP PERSIST-S-OK >= OVER PERSIST-S-FAULT <= AND
-    SWAP PERSIST-S-READ-ONLY = OR ;
+    OVER PERSIST-S-READ-ONLY = OR
+    SWAP PERSIST-S-FORMAT = OR ;
 
 4096 CONSTANT PERSIST-PAGE-SIZE
 64   CONSTANT PERSIST-RECORD-HEADER-SIZE

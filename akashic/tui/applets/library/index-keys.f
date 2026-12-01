@@ -631,3 +631,77 @@ RID-SIZE 1+ CONSTANT LIBPI-DIRECTORY-KEY-SIZE
 : LIBPI-RECEIPT-DIRECTORY-KEY
     ( operation-key destination -- status )
     >R LIBPI-DIRECTORY-RECEIPT R> LIBPI-DIRECTORY-KEY ;
+
+\ ---------------------------------------------------------------------
+\ Texts, their references and ages, texts let go, and packs
+\ ---------------------------------------------------------------------
+\ A text is named by the 32-byte SHA3-256 digest of its bytes.  Its
+\ objects row is keyed by the digest; each history row that names it has a
+\ reference row keyed digest || RID || domain-be64, so a text's references
+\ sort together.  A kept revision that is no longer current has an age row
+\ keyed creation-be64 || RID || domain-be64, oldest first.  A text no
+\ revision names any more waits in the pending tree keyed generation-be64
+\ || digest; a pack is keyed by its sequence number.
+
+32 CONSTANT LIBPI-OBJECT-KEY-SIZE
+LIBPI-OBJECT-KEY-SIZE RID-SIZE + 8 + CONSTANT LIBPI-REFERENCE-KEY-SIZE
+8 RID-SIZE + 8 + CONSTANT LIBPI-AGE-KEY-SIZE
+8 LIBPI-OBJECT-KEY-SIZE + CONSTANT LIBPI-PENDING-KEY-SIZE
+8 CONSTANT LIBPI-PACK-KEY-SIZE
+
+: LIBPI-OBJECT-KEY  ( digest destination -- status )
+    >R
+    DUP _LIBPI-RID? 0= IF DROP R> DROP LIB-S-INVALID EXIT THEN
+    R@ LIBPI-OBJECT-KEY-SIZE _LIBPI-DEST? 0= IF
+        DROP R> DROP LIB-S-INVALID EXIT
+    THEN
+    R@ LIBPI-OBJECT-KEY-SIZE MOVE
+    R> DROP LIB-S-OK ;
+
+: LIBPI-REFERENCE-KEY
+    ( digest document-rid exact-domain-revision destination -- status )
+    >R
+    2 PICK _LIBPI-RID? 0= IF _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT THEN
+    OVER _LIBPI-RID? 0= IF _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT THEN
+    DUP 0> 0= IF _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT THEN
+    R@ LIBPI-REFERENCE-KEY-SIZE _LIBPI-DEST? 0= IF
+        _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT
+    THEN
+    R@ LIBPI-OBJECT-KEY-SIZE RID-SIZE + + _LIBPI-U64-BE!
+    R@ LIBPI-OBJECT-KEY-SIZE + RID-SIZE MOVE
+    R@ LIBPI-OBJECT-KEY-SIZE MOVE
+    R> DROP LIB-S-OK ;
+
+: LIBPI-AGE-KEY
+    ( created-sequence document-rid exact-domain-revision destination -- status )
+    >R
+    2 PICK 0< IF _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT THEN
+    OVER _LIBPI-RID? 0= IF _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT THEN
+    DUP 0> 0= IF _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT THEN
+    R@ LIBPI-AGE-KEY-SIZE _LIBPI-DEST? 0= IF
+        _LIBPI-DROP3 R> DROP LIB-S-INVALID EXIT
+    THEN
+    R@ 8 RID-SIZE + + _LIBPI-U64-BE!
+    R@ 8 + RID-SIZE MOVE
+    R> _LIBPI-U64-BE!
+    LIB-S-OK ;
+
+: LIBPI-PENDING-KEY  ( generation digest destination -- status )
+    >R
+    OVER 0< IF 2DROP R> DROP LIB-S-INVALID EXIT THEN
+    DUP _LIBPI-RID? 0= IF 2DROP R> DROP LIB-S-INVALID EXIT THEN
+    R@ LIBPI-PENDING-KEY-SIZE _LIBPI-DEST? 0= IF
+        2DROP R> DROP LIB-S-INVALID EXIT
+    THEN
+    R@ 8 + LIBPI-OBJECT-KEY-SIZE MOVE
+    R> _LIBPI-U64-BE!
+    LIB-S-OK ;
+
+: LIBPI-PACK-KEY  ( sequence destination -- status )
+    >R
+    DUP 0> 0= IF DROP R> DROP LIB-S-INVALID EXIT THEN
+    R@ LIBPI-PACK-KEY-SIZE _LIBPI-DEST? 0= IF
+        DROP R> DROP LIB-S-INVALID EXIT
+    THEN
+    R> _LIBPI-U64-BE!
+    LIB-S-OK ;

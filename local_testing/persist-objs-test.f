@@ -158,7 +158,7 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
 
 : _POBJ-init-contracts  ( -- )
     \ A volume without STATFS has no inode table: every text loose.
-    _POBJ-vfs @ _POBJ-work OBJS-VOLUME-POLICY PERSIST-S-OK _POBJ-status
+    _POBJ-vfs @ _POBJ-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _POBJ-status
     0= _POBJ-assert 0= _POBJ-assert
     \ Folders are absolute without a trailing separator; a store that
     \ packs texts needs a pack size.
@@ -447,7 +447,7 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
     _POBJ-mp-arena @ _POBJ-volume VMP-NEW
     _POBJ-device-ok? 0= IF DROP EXIT THEN
     _POBJ-mp-vfs !
-    _POBJ-mp-vfs @ _POBJ-work OBJS-VOLUME-POLICY PERSIST-S-OK _POBJ-status
+    _POBJ-mp-vfs @ _POBJ-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _POBJ-status
     _POBJ-pack-size ! _POBJ-loose-min !
     _POBJ-loose-min @ -1 = _POBJ-assert
     _POBJ-statfs VFS-STATFS-SIZE _POBJ-mp-vfs @ VFS-STATFS 0= _POBJ-assert
@@ -455,8 +455,10 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
         _POBJ-pack-size @ = _POBJ-assert
     _POBJ-statfs VSF.NAMEMAX @ 64 < _POBJ-assert
     S" objt" _POBJ-mp-vfs @ VFS-MKDIR 0= _POBJ-assert
-    S" /objt/objects" S" /objt/packs" _POBJ-loose-min @ _POBJ-pack-size @
-        _POBJ-mp-vfs @ _POBJ-mp-store OBJS-INIT PERSIST-S-OK _POBJ-status
+    S" /objt/objects" S" /objt/packs" _POBJ-mp-vfs @ _POBJ-mp-store
+        OBJS-INIT-VOLUME PERSIST-S-OK _POBJ-status
+    _POBJ-mp-store OBJS-LOOSE-MIN@ _POBJ-loose-min @ = _POBJ-assert
+    _POBJ-mp-store OBJS-PACK-SIZE@ _POBJ-pack-size @ = _POBJ-assert
     _POBJ-mp-store OBJS-SPARSE? 0= _POBJ-assert
     _POBJ-mp-store _POBJ-work OBJS-PREPARE PERSIST-S-OK _POBJ-status
     S" /objt/objects" _POBJ-mp-vfs @ VFS-RESOLVE? NIP 0<> _POBJ-assert

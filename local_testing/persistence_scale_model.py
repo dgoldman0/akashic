@@ -43,8 +43,8 @@ BRANCH_CAPACITY = (PAGE_PAYLOAD_BYTES - NODE_HEADER_BYTES) // BRANCH_ENTRY_BYTES
 
 BLOB_CHUNK_BYTES = 32 * 1024
 BLOB_WORKSPACE_BYTES = 46_960
-LIBRARY_INDEX_WORKSPACE_BYTES = 170_568
-LIBRARY_INDEX_TREE_COUNT = 15
+LIBRARY_INDEX_WORKSPACE_BYTES = 205_688
+LIBRARY_INDEX_TREE_COUNT = 20
 MAX_ANALYTIC_SAMPLES = 256
 MAX_RECLAIM_BATCH = 32
 MAX_RETIRED_PAGES_PER_TRANSACTION = 64
@@ -359,7 +359,19 @@ COLLECTION_DIRECTORY_GEOMETRY = BTreeGeometry(
 COLLECTION_ORDER_GEOMETRY = BTreeGeometry(key_bytes=40, inline_value_bytes=32)
 COLLECTION_TITLE_GEOMETRY = BTreeGeometry(key_bytes=106, inline_value_bytes=32)
 MEMBERSHIP_GEOMETRY = BTreeGeometry(key_bytes=72, inline_value_bytes=0)
-HISTORY_GEOMETRY = BTreeGeometry(key_bytes=40, inline_value_bytes=24)
+HISTORY_GEOMETRY = BTreeGeometry(key_bytes=40, inline_value_bytes=64)
+# Texts live in the object store, named by their 32-byte digest: each
+# text's location and reference count, one reference row per history row,
+# one age row per kept revision that is no longer current, the texts let go
+# and waiting for their files to go, and one row per pack.
+OBJECTS_GEOMETRY = BTreeGeometry(key_bytes=32, inline_value_bytes=40)
+REFERENCES_GEOMETRY = BTreeGeometry(key_bytes=72, inline_value_bytes=0)
+AGE_GEOMETRY = BTreeGeometry(key_bytes=48, inline_value_bytes=0)
+PENDING_GEOMETRY = BTreeGeometry(key_bytes=40, inline_value_bytes=32)
+PACKS_GEOMETRY = BTreeGeometry(key_bytes=8, inline_value_bytes=32)
+# A pack is cut at the volume's size / 64; the youngest and the spare pack
+# can come beside them.
+LIBRARY_PACKS = 66
 
 
 LARGE_LIBRARY_PROFILE = LibraryScaleProfile(
@@ -444,6 +456,34 @@ LARGE_LIBRARY_PROFILE = LibraryScaleProfile(
             "state-recency",
             LIBRARY_DOCUMENTS,
             STATE_ORDER_GEOMETRY,
+        ),
+        # Every revision may name a text of its own.
+        IndexProfile(
+            "objects",
+            LIBRARY_REVISIONS,
+            OBJECTS_GEOMETRY,
+        ),
+        IndexProfile(
+            "references",
+            LIBRARY_REVISIONS,
+            REFERENCES_GEOMETRY,
+        ),
+        # Each document's current revision has no age row.
+        IndexProfile(
+            "age",
+            LIBRARY_REVISIONS - LIBRARY_DOCUMENTS,
+            AGE_GEOMETRY,
+        ),
+        # A tombstone wave can let go of every document's texts at once.
+        IndexProfile(
+            "pending",
+            LIBRARY_DOCUMENTS,
+            PENDING_GEOMETRY,
+        ),
+        IndexProfile(
+            "packs",
+            LIBRARY_PACKS,
+            PACKS_GEOMETRY,
         ),
     ),
 )
@@ -1067,6 +1107,12 @@ __all__ = [
     "DEFAULT_OPERATION_WORKSPACE",
     "BODY_POSTINGS_GEOMETRY",
     "HISTORY_GEOMETRY",
+    "OBJECTS_GEOMETRY",
+    "REFERENCES_GEOMETRY",
+    "AGE_GEOMETRY",
+    "PENDING_GEOMETRY",
+    "PACKS_GEOMETRY",
+    "LIBRARY_PACKS",
     "IndexProfile",
     "KeysetCost",
     "LARGE_LIBRARY_PROFILE",

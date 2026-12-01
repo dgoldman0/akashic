@@ -31,6 +31,9 @@ CREATE _L12X-es-store PSTORE-SIZE ALLOT
 CREATE _L12X-es-pwork PSTORE-WORK-SIZE ALLOT
 _L12X-buffer-u XBUF _L12X-es-buffer
 CREATE _L12X-es-adapter LIBPA-SIZE ALLOT
+\ Each library's two banks share the library's object store.
+CREATE _L12X-e-objects OBJS-SIZE ALLOT
+CREATE _L12X-d-objects OBJS-SIZE ALLOT
 LIBPA-INDEX-WORK-SIZE XBUF _L12X-es-work
 _L12X-audit-map-capacity XBUF _L12X-es-audit-map
 GUARD _L12X-es-guard
@@ -126,6 +129,10 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     _L12X-vfs @ 0<> _L12X-assert
     _L12X-identity PERSIST-IDENTITY-SIZE 0x79 FILL
     _L12X-bootstrap RID-SIZE 0xA9 FILL
+    S" /l12x-e-objects" S" /l12x-e-packs" _L12X-vfs @ _L12X-e-objects
+        OBJS-INIT-VOLUME PERSIST-S-OK _L12X-status
+    S" /l12x-d-objects" S" /l12x-d-packs" 256 16384 _L12X-vfs @
+        _L12X-d-objects OBJS-INIT PERSIST-S-OK _L12X-status
     _L12X-stack ;
 
 : _L12X-es-init  ( -- )
@@ -136,11 +143,13 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
         PSTORE-INIT PERSIST-S-OK _L12X-status
     _L12X-es-buffer _L12X-buffer-u _L12X-es-pwork
         PSTORE-WORK-INIT PERSIST-S-OK _L12X-status
-    _L12X-es-store _L12X-es-adapter LIBPA-INIT
+    _L12X-es-store _L12X-e-objects _L12X-es-adapter LIBPA-INIT
         LIBPA-S-OK _L12X-status
     _L12X-es-audit-map _L12X-audit-map-capacity
         _L12X-es-pwork _L12X-es-adapter _L12X-es-work
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _L12X-status
+    _L12X-e-objects _L12X-es-work LIBPA-INDEX-OBJECTS-WORK
+        OBJS-PREPARE PERSIST-S-OK _L12X-status
     _L12X-es-store _L12X-es-pwork PSTORE-PROVISION
         PERSIST-S-OK _L12X-status
     _L12X-es-adapter _L12X-es-work LIBPA-INDEX-OPEN
@@ -156,7 +165,7 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
         PSTORE-INIT PERSIST-S-OK _L12X-status
     _L12X-eb-buffer _L12X-buffer-u _L12X-eb-pwork
         PSTORE-WORK-INIT PERSIST-S-OK _L12X-status
-    _L12X-eb-store _L12X-eb-adapter LIBPA-INIT
+    _L12X-eb-store _L12X-e-objects _L12X-eb-adapter LIBPA-INIT
         LIBPA-S-OK _L12X-status
     _L12X-eb-audit-map _L12X-audit-map-capacity
         _L12X-eb-pwork _L12X-eb-adapter _L12X-eb-work
@@ -174,11 +183,13 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
         PSTORE-INIT PERSIST-S-OK _L12X-status
     _L12X-ds-buffer _L12X-buffer-u _L12X-ds-pwork
         PSTORE-WORK-INIT PERSIST-S-OK _L12X-status
-    _L12X-ds-store _L12X-ds-adapter LIBPA-INIT
+    _L12X-ds-store _L12X-d-objects _L12X-ds-adapter LIBPA-INIT
         LIBPA-S-OK _L12X-status
     _L12X-ds-audit-map _L12X-audit-map-capacity
         _L12X-ds-pwork _L12X-ds-adapter _L12X-ds-work
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _L12X-status
+    _L12X-d-objects _L12X-ds-work LIBPA-INDEX-OBJECTS-WORK
+        OBJS-PREPARE PERSIST-S-OK _L12X-status
     _L12X-ds-store _L12X-ds-pwork PSTORE-PROVISION
         PERSIST-S-OK _L12X-status
     _L12X-ds-adapter _L12X-ds-work LIBPA-INDEX-OPEN
@@ -194,7 +205,7 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
         PSTORE-INIT PERSIST-S-OK _L12X-status
     _L12X-db-buffer _L12X-buffer-u _L12X-db-pwork
         PSTORE-WORK-INIT PERSIST-S-OK _L12X-status
-    _L12X-db-store _L12X-db-adapter LIBPA-INIT
+    _L12X-db-store _L12X-d-objects _L12X-db-adapter LIBPA-INIT
         LIBPA-S-OK _L12X-status
     _L12X-db-audit-map _L12X-audit-map-capacity
         _L12X-db-pwork _L12X-db-adapter _L12X-db-work

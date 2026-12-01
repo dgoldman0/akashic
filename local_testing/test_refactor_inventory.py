@@ -137,8 +137,8 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     assert check_report(report, policy) == []
     expected_summary = {
         "module_count": 780,
-        "resolved_require_occurrence_count": 2818,
-        "unique_resolved_edge_count": 2818,
+        "resolved_require_occurrence_count": 2819,
+        "unique_resolved_edge_count": 2819,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -704,7 +704,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "relationship_edges": 10000000,
         "representative_current_tag_postings": 16000000,
         "representative_current_text_postings": 12666000000,
-        "index_tree_count": 15,
+        "index_tree_count": 20,
         "purpose": "prove the live Library index geometry, amplification, and bounded working memory without aggregate target allocation",
     }
     assert policy["scale_profiles"]["streams"]["workstation"] == {
@@ -904,8 +904,8 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "large_profile_point_lookup_max_index_pages": 12,
         "large_profile_32_result_keyset_max_index_page_reads": 44,
         "large_profile_250000_edge_range_max_index_page_reads": 273455,
-        "library_index_tree_count": 15,
-        "library_index_workspace_bytes": 170568,
+        "library_index_tree_count": 20,
+        "library_index_workspace_bytes": 205688,
         "btree_mutation_max_allocated_pages": 25,
         "allocated_page_ledger": 128,
         "staging_admission_policy": "bounded high-water arena reservation",
@@ -942,8 +942,8 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
             "metadata_mutation_structural_ceiling_pages": 139,
         },
         "live_topology": {
-            "index_tree_count": 15,
-            "library_index_workspace_bytes": 170568,
+            "index_tree_count": 20,
+            "library_index_workspace_bytes": 205688,
             "large_profile_point_lookup_max_index_pages": 12,
             "large_profile_32_result_keyset_max_index_page_reads": 44,
             "large_profile_250000_edge_range_max_index_page_reads": 273455,

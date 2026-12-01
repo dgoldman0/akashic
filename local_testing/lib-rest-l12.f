@@ -34,6 +34,7 @@ _LR12-buffer-u XBUF _LR12-buffer
 _LR12-buffer-u XBUF _LR12-buffer-cold
 CREATE _LR12-adapter LIBPA-SIZE ALLOT
 CREATE _LR12-adapter-cold LIBPA-SIZE ALLOT
+CREATE _LR12-objects OBJS-SIZE ALLOT
 LIBPA-INDEX-WORK-SIZE XBUF _LR12-work
 LIBPA-INDEX-WORK-SIZE XBUF _LR12-work-cold
 8192 CONSTANT _LR12-audit-map-capacity
@@ -56,7 +57,9 @@ CREATE _LR12-target LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
 CREATE _LR12-restored LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
 CREATE _LR12-descriptor-out LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
 CREATE _LR12-descriptor-sentinel LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
-CREATE _LR12-content-ref PERSIST-REF-SIZE ALLOT
+CREATE _LR12-record-ref PERSIST-REF-SIZE ALLOT
+CREATE _LR12-old-target LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
+CREATE _LR12-large-content LIB-CONTENT-SIZE ALLOT
 CREATE _LR12-io-byte 1 ALLOT
 CREATE _LR12-retained-facts
     LIBRARY-RETAINED-CONTENT-FACTS-SIZE ALLOT
@@ -136,11 +139,15 @@ CREATE _LR12-large-digest
 
     _LR12-store _LR12-pwork _LR12-buffer _LR12-guard
         _LR12-store-init
-    _LR12-store _LR12-adapter LIBPA-INIT
+    S" /lr12-objects" S" /lr12-packs" _LR12-vfs @ _LR12-objects
+        OBJS-INIT-VOLUME PERSIST-S-OK _LR12-status
+    _LR12-store _LR12-objects _LR12-adapter LIBPA-INIT
         LIBPA-S-OK _LR12-status
     _LR12-audit-map _LR12-audit-map-capacity
         _LR12-pwork _LR12-adapter _LR12-work
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _LR12-status
+    _LR12-objects _LR12-work LIBPA-INDEX-OBJECTS-WORK OBJS-PREPARE
+        PERSIST-S-OK _LR12-status
     _LR12-store _LR12-pwork PSTORE-PROVISION
         PERSIST-S-OK _LR12-status
     _LR12-adapter _LR12-work LIBPA-INDEX-OPEN
@@ -283,49 +290,34 @@ CREATE _LR12-large-digest
     [CHAR] Y _LR12-large PBLOB-CHUNK-SIZE + C!
     [CHAR] Z _LR12-large PBLOB-CHUNK-SIZE 1+ + C! ;
 
+\ The kept revision at the target domain becomes one whose text is larger
+\ than the Library's view: its old text loses the reference, the new text
+\ goes to the object store, and the revision's rows name it.
 : _LR12-install-large-target  ( -- )
     _LR12-large!
-    _LR12-adapter _LR12-work LIBPA-INDEX-BEGIN
+    _LR12-entry LIBE.ID _LR12-target-domain _LR12-work _LIBPIX-LOAD-HISTORY
         LIBPA-S-OK _LR12-status
-    _LR12-large-u ['] _LIBPIX-MEMORY-SOURCE _LR12-large
-    _LR12-work _LIBPIX.BLOB
-    _LR12-store _LR12-pwork _LR12-work _LIBPIX.BLOB-WORK
-        PBLOB-WRITE PERSIST-S-OK _LR12-status
-    _LR12-work _LIBPIX.STAGE
-        LIBPA-CONTENT-DESCRIPTOR-SIZE 0 FILL
-    _LIBPA-CONTENT-MAGIC
-        _LR12-work _LIBPIX.STAGE _LIBPAC.MAGIC !
-    LIBPA-CONTENT-F-LIBRARY
-        _LR12-work _LIBPIX.STAGE _LIBPAC.FLAGS !
-    _LR12-entry LIBE.ID
-        _LR12-work _LIBPIX.STAGE _LIBPAC.RID RID-COPY
-    _LR12-target-domain
-        _LR12-work _LIBPIX.STAGE _LIBPAC.DOMAIN-REVISION !
-    _LR12-target-domain
-        _LR12-work _LIBPIX.STAGE _LIBPAC.CONTENT-REVISION !
-    LIB-KIND-MANAGED-DOCUMENT
-        _LR12-work _LIBPIX.STAGE _LIBPAC.KIND !
-    LIB-MEDIA-TEXT-PLAIN
-        _LR12-work _LIBPIX.STAGE _LIBPAC.MEDIA !
-    _LR12-large-u _LR12-work _LIBPIX.STAGE _LIBPAC.DATA-U !
+    _LR12-work _LIBPIX.STAGE _LR12-old-target
+        LIBPA-CONTENT-DESCRIPTOR-SIZE MOVE
+    _LR12-large-content LIB-CONTENT-SIZE 0 FILL
+    _LR12-large _LR12-large-content LIBCT.DATA-A !
+    _LR12-large-u _LR12-large-content LIBCT.DATA-U !
+    _LR12-large-content _LR12-work _LIBPIX.CONTENT-ARG !
+    _LR12-old-target _LR12-work _LIBPIX.CONTENT
+        LIBPA-CONTENT-DESCRIPTOR-SIZE MOVE
+    _LR12-large-u _LR12-work _LIBPIX.CONTENT _LIBPAC.DATA-U !
     _LR12-large-digest
-        _LR12-work _LIBPIX.STAGE _LIBPAC.DIGEST LIB-DIGEST-SIZE MOVE
-    _LR12-work _LIBPIX.BLOB
-    _LR12-work _LIBPIX.STAGE _LIBPAC.BLOB
-        PBLOB-COPY PERSIST-S-OK _LR12-status
-    _LR12-work _LIBPIX.STAGE
-        LIBPA-CONTENT-DESCRIPTOR-VALID? _LR12-assert
-    _LR12-work _LIBPIX-CONTENT-APPEND
+        _LR12-work _LIBPIX.CONTENT _LIBPAC.DIGEST LIB-DIGEST-SIZE MOVE
+    _LR12-work _LIBPIX.CONTENT LIBPA-CONTENT-DESCRIPTOR-VALID? _LR12-assert
+    0 _LR12-work _LIBPIX.PROGRESS !
+    _LR12-work _LIBPIX-STAGE-BEGIN LIBPA-S-OK _LR12-status
+    _LR12-old-target 0 _LR12-work _LIBPIX-REVISION-DELETE
         LIBPA-S-OK _LR12-status
-    _LR12-entry LIBE.ID _LR12-target-domain _LR12-work _LIBPIX.KEY0
-        LIBPI-HISTORY-KEY LIB-S-OK _LR12-status
-    _LR12-work _LIBPIX.KEY0 LIBPI-HISTORY-KEY-SIZE
-    _LR12-work _LIBPIX.HISTORY-REF PERSIST-REF-SIZE
-    _LIBPIX-HISTORY _LR12-work _LIBPIX-PUT
+    _LR12-work _LIBPIX-HISTORY-PUT LIBPA-S-OK _LR12-status
+    _LR12-work _LIBPIX.CONTENT _LR12-work _LIBPIX-AGE-PUT
         LIBPA-S-OK _LR12-status
-    1 _LR12-work _LIBPIX.RAW-N !
-    _LR12-adapter _LR12-work LIBPA-INDEX-COMMIT
-        LIBPA-S-OK _LR12-status
+    _LR12-work _LIBPIX-STAGE-FINAL-PUBLISH LIBPA-S-OK _LR12-status
+    0 _LR12-work _LIBPIX.CONTENT-ARG !
 
     _LR12-entry LIBE.ID _LR12-target-domain _LR12-target
         _LR12-adapter _LR12-work LIBPA-HISTORY-READ
@@ -516,12 +508,13 @@ CREATE _LR12-large-digest
         LIBPA-S-OK _LR12-status
     _LR12-restored LIBPA-CONTENT-SIZE@ _LR12-large-u =
         _LR12-assert
-    _LR12-target _LIBPAC.BLOB
-    _LR12-restored _LIBPAC.BLOB PBLOB-SIZE
-        _LR12-bytes= _LR12-assert
     _LR12-target _LIBPAC.DIGEST
     _LR12-restored _LIBPAC.DIGEST LIB-DIGEST-SIZE
         _LR12-bytes= _LR12-assert
+    \ The restore copies nothing: both revisions name the one text.
+    _LR12-restored _LIBPAC.DIGEST _LR12-work _LIBPIX-OBJECT-ROW@
+        LIBPA-S-OK _LR12-status
+    _LR12-work _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + @ 2 = _LR12-assert
 
     \ The revision restored from stays kept beside the new current one.
     _LR12-entry LIBE.ID _LR12-target-domain _LR12-current
@@ -585,16 +578,16 @@ CREATE _LR12-large-digest
     _LR12-fd @ VFS-CLOSE? 0= _LR12-assert
     _LR12-vfs @ VFS-SYNC 0= _LR12-assert ;
 
-: _LR12-current-content-ref@  ( -- )
+\ The segment record of the document, which holds its current content.
+: _LR12-current-record-ref@  ( -- )
     _LR12-entry LIBE.ID _LR12-work _LIBPIX.RID-ARG !
     _LR12-work _LIBPIX.OLD-ENTRY _LR12-work _LIBPIX.ENTRY-ARG !
     _LR12-work _LIBPIX-RID-LOOKUP-CORE LIBPA-S-OK _LR12-status
-    _LR12-work _LIBPIX.STAGE _LIBPAD.CONTENT-REF
-        _LR12-content-ref PERSIST-REF-COPY ;
+    _LR12-work _LIBPIX.RECORD-REF _LR12-record-ref PERSIST-REF-COPY ;
 
 : _LR12-corrupt-read-atomic  ( -- )
-    _LR12-current-content-ref@
-    _LR12-content-ref PREF.OFFSET @ CREC-HEADER-SIZE +
+    _LR12-current-record-ref@
+    _LR12-record-ref PREF.OFFSET @ CREC-HEADER-SIZE +
         DUP _LR12-offset !
         _LR12-segment-byte@ DUP _LR12-byte !
     1 XOR _LR12-offset @ _LR12-segment-byte!
@@ -676,7 +669,7 @@ CREATE _LR12-large-digest
 : _LR12-cold  ( -- )
     _LR12-store-cold _LR12-pwork-cold _LR12-buffer-cold
     _LR12-guard-cold _LR12-store-init
-    _LR12-store-cold _LR12-adapter-cold LIBPA-INIT
+    _LR12-store-cold _LR12-objects _LR12-adapter-cold LIBPA-INIT
         LIBPA-S-OK _LR12-status
     _LR12-audit-map-cold _LR12-audit-map-capacity
         _LR12-pwork-cold _LR12-adapter-cold _LR12-work-cold

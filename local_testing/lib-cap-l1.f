@@ -60,6 +60,8 @@ CREATE _LC1-oversize-content LIB-CONTENT-SIZE ALLOT
 CREATE _LC1-oversize-replace-request
     LIBRARY-DOCUMENT-REPLACE-REQUEST-SIZE ALLOT
 CREATE _LC1-oversize-target LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
+CREATE _LC1-oversize-old LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
+CREATE _LC1-large-content LIB-CONTENT-SIZE ALLOT
 CREATE _LC1-oversize-retained-facts
     LIBRARY-RETAINED-CONTENT-FACTS-SIZE ALLOT
 CREATE _LC1-oversize-restore-request
@@ -849,45 +851,35 @@ VARIABLE _LC1-canonical-expected
     _LC1-oversize-current LIBE.CURRENT-CONTENT-REVISION @ 2 =
         _LC1-assert ;
 
+\ Domain revision 1 becomes a kept revision whose text is one byte longer
+\ than the output window: its old text loses the reference, the new text
+\ goes to the object store, and the revision's rows name it.
 : _LC1-install-oversize-run  ( index-work -- status )
     >R
-    R@ _LIBPIX-BEGIN-RUN DUP IF R> DROP EXIT THEN DROP
-    _LC1-large-u ['] _LIBPIX-MEMORY-SOURCE _LC1-large
-    R@ _LIBPIX.BLOB
-    _LC1-owner-adapter @ _LIBPA-D.STORE @
-    R@ _LIBPIX.PSTORE-WORK @ R@ _LIBPIX.BLOB-WORK
-        PBLOB-WRITE
-    DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
-
-    R@ _LIBPIX.STAGE LIBPA-CONTENT-DESCRIPTOR-SIZE 0 FILL
-    _LIBPA-CONTENT-MAGIC R@ _LIBPIX.STAGE _LIBPAC.MAGIC !
-    LIBPA-CONTENT-F-LIBRARY R@ _LIBPIX.STAGE _LIBPAC.FLAGS !
-    _LC1-oversize-current LIBE.ID
-        R@ _LIBPIX.STAGE _LIBPAC.RID RID-COPY
-    1 R@ _LIBPIX.STAGE _LIBPAC.DOMAIN-REVISION !
-    1 R@ _LIBPIX.STAGE _LIBPAC.CONTENT-REVISION !
-    LIB-KIND-MANAGED-DOCUMENT R@ _LIBPIX.STAGE _LIBPAC.KIND !
-    LIB-MEDIA-TEXT-PLAIN R@ _LIBPIX.STAGE _LIBPAC.MEDIA !
-    _LC1-large-u R@ _LIBPIX.STAGE _LIBPAC.DATA-U !
-    _LC1-large-digest R@ _LIBPIX.STAGE _LIBPAC.DIGEST
+    _LC1-oversize-current LIBE.ID 1 R@ _LIBPIX-LOAD-HISTORY
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _LIBPIX.STAGE _LC1-oversize-old LIBPA-CONTENT-DESCRIPTOR-SIZE MOVE
+    _LC1-large-content LIB-CONTENT-SIZE 0 FILL
+    _LC1-large _LC1-large-content LIBCT.DATA-A !
+    _LC1-large-u _LC1-large-content LIBCT.DATA-U !
+    _LC1-large-content R@ _LIBPIX.CONTENT-ARG !
+    _LC1-oversize-old R@ _LIBPIX.CONTENT LIBPA-CONTENT-DESCRIPTOR-SIZE MOVE
+    _LC1-large-u R@ _LIBPIX.CONTENT _LIBPAC.DATA-U !
+    _LC1-large-digest R@ _LIBPIX.CONTENT _LIBPAC.DIGEST
         LIB-DIGEST-SIZE MOVE
-    R@ _LIBPIX.BLOB R@ _LIBPIX.STAGE _LIBPAC.BLOB PBLOB-COPY
-    DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
-    R@ _LIBPIX.STAGE LIBPA-CONTENT-DESCRIPTOR-VALID? 0= IF
+    R@ _LIBPIX.CONTENT LIBPA-CONTENT-DESCRIPTOR-VALID? 0= IF
         R> DROP LIBPA-S-CORRUPT EXIT
     THEN
-    R@ _LIBPIX.STAGE _LC1-oversize-target
+    R@ _LIBPIX.CONTENT _LC1-oversize-target
         LIBPA-CONTENT-DESCRIPTOR-SIZE MOVE
-    R@ _LIBPIX-CONTENT-APPEND DUP IF R> DROP EXIT THEN DROP
-    _LC1-oversize-current LIBE.ID 1 R@ _LIBPIX.KEY0
-        LIBPI-HISTORY-KEY
-    DUP IF _LIBPA-LIB>STATUS R> DROP EXIT THEN DROP
-    R@ _LIBPIX.KEY0 LIBPI-HISTORY-KEY-SIZE
-    R@ _LIBPIX.HISTORY-REF PERSIST-REF-SIZE
-    _LIBPIX-HISTORY R@ _LIBPIX-PUT
+    0 R@ _LIBPIX.PROGRESS !
+    R@ _LIBPIX-STAGE-BEGIN DUP IF R> DROP EXIT THEN DROP
+    _LC1-oversize-old 0 R@ _LIBPIX-REVISION-DELETE
     DUP IF R> DROP EXIT THEN DROP
-    1 R@ _LIBPIX.RAW-N !
-    R@ _LIBPIX-COMMIT-RUN
+    R@ _LIBPIX-HISTORY-PUT DUP IF R> DROP EXIT THEN DROP
+    R@ _LIBPIX.CONTENT R@ _LIBPIX-AGE-PUT DUP IF R> DROP EXIT THEN DROP
+    R@ _LIBPIX-STAGE-FINAL-PUBLISH
+    0 R@ _LIBPIX.CONTENT-ARG !
     R> DROP ;
 
 : _LC1-install-oversize-owner
@@ -905,11 +897,11 @@ VARIABLE _LC1-canonical-expected
 : _LC1-install-oversize-retained  ( -- )
     \ The public capability creates at most 4 KiB, while this read contract
     \ needs a valid Library value one byte beyond its 65,536-byte output
-    \ window.  Mirror the existing retained-restore qualification path:
-    \ write the immutable PBLOB outside the staged mutation arena, replace
-    \ one retained history descriptor, then restore it through the semantic
-    \ owner.  This does not raise the 128-page physical transaction bound or
-    \ manufacture a second repository/service graph.
+    \ window.  Mirror the retained-restore qualification path: write the
+    \ text to the object store, name it from one retained history row, then
+    \ restore it through the semantic owner.  This does not raise the
+    \ 128-page physical transaction bound or manufacture a second
+    \ repository/service graph.
     [CHAR] X _LC1-large PBLOB-CHUNK-SIZE 1- + C!
     [CHAR] Y _LC1-large PBLOB-CHUNK-SIZE + C!
     [CHAR] Z _LC1-large PBLOB-CHUNK-SIZE 1+ + C!
@@ -952,8 +944,8 @@ VARIABLE _LC1-canonical-expected
     _LC1-oversize-replace-small
     _LC1-install-oversize-retained
     _LC1-restore-oversize-current
-    \ The retained PBLOB owns its copied bytes.  Restore the shared fixture
-    \ buffer to the all-A payload expected by the exact-full document.
+    \ The object store holds its own copy of the bytes.  Restore the shared
+    \ fixture buffer to the all-A payload expected by the exact-full document.
     [CHAR] A _LC1-large PBLOB-CHUNK-SIZE 1- + C!
     [CHAR] A _LC1-large PBLOB-CHUNK-SIZE + C!
     [CHAR] A _LC1-large PBLOB-CHUNK-SIZE 1+ + C! ;

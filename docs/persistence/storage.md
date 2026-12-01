@@ -608,9 +608,10 @@ documented in [`compaction.md`](compaction.md).
 ## Library proving consumer
 
 Library meaning remains under `tui/applets/library/`; the neutral persistence
-modules know only byte keys, opaque values, immutable blobs, reclamation, and
-atomic roots. The applet-owned adapter is the current Library authority. Its
-application root contains fifteen neutral trees plus reclaim state:
+modules know only byte keys, opaque values, immutable blobs, texts named by
+their digest, reclamation, and atomic roots. The applet-owned adapter is the
+current Library authority. Its application root contains twenty neutral trees
+plus reclaim state and the object store's sequence and pack numbers:
 
 1. shared identity directory;
 2. document RID directory;
@@ -625,26 +626,41 @@ application root contains fifteen neutral trees plus reclaim state:
 11. collection order;
 12. collection title order;
 13. collection membership;
-14. exact document history;
-15. lifecycle/kind/media recency order.
+14. exact document history, each row holding its revision's content facts
+    and text digest inline;
+15. lifecycle/kind/media recency order;
+16. objects: each text's location in the object store and how many history
+    rows name it;
+17. references: one (digest, document, domain revision) row per history row;
+18. age: one (creation, document, domain revision) row per kept revision that
+    is no longer current;
+19. pending: texts no revision names any more, by the logical generation
+    that let them go;
+20. packs: each pack's written length, claimed size, newest creation and
+    state.
 
-The adapter implements complete document and collection create/replace/read
-paths, exact lifecycle and history behavior, bounded stable-key ranges, and
-ranged or streamed content over that one authority. Segment compaction copies
-these same fifteen roots and their reachable immutable records; it is not a
-second Library backend.
+Revision texts live in the object store ([`object-store.md`](object-store.md)),
+in the `objects` and `packs` folders beside the Library's files; the segment
+file keeps document, metadata and collection records. A save writes and syncs
+its text before the commit that names it. The adapter implements complete
+document and collection create/replace/read paths, exact lifecycle and history
+behavior, bounded stable-key ranges, and ranged or streamed content over that
+one authority. Segment compaction copies these same twenty roots and the
+records they reach, and leaves the texts where they are; it is not a second
+Library backend.
 
 ## Scale evidence
 
 The host-only analytical profile holds only scalar geometry; it does not
-allocate a synthetic large corpus. Its fifteen indexes are the exact live
+allocate a synthetic large corpus. Its twenty indexes are the exact live
 adapter topology. The proving workload has 1,000,000 documents, 100,000
 collections, 10,000,000 retained revisions, 10,000,000 membership edges,
 16,000,000 representative current tag postings, and the explicit conservative
 short-text candidate workload below. The three collection-record indexes
-require six levels, ordinary million-row document indexes require seven, the
-shared directory requires eight, tag/membership/history indexes require nine,
-and the body-postings tree requires twelve.
+require six levels, ordinary million-row document indexes and the pending
+texts require seven, the shared directory and the age index require eight,
+tag/membership/history/objects/references indexes require nine, the packs
+index requires two, and the body-postings tree requires twelve.
 
 One million documents, a representative 4 KiB streamed-body window, and the
 existing 128-byte title contain at most
@@ -656,8 +672,8 @@ conservative pre-dedup ceiling is what sizes the tree. Height twelve guarantees
 representative, not a product content limit; content beyond 64 KiB remains
 separately streamed and qualified.
 
-Together these scalar profiles have a 2,471,699,942-page conservative live-tree
-envelope (10,124,082,962,432 bytes). This is not a physical-file bound under
+Together these scalar profiles have a 2,477,533,276-page conservative live-tree
+envelope (10,147,976,298,496 bytes). This is not a physical-file bound under
 churn. After the required cold ownership audit has completed, a point lookup
 reads at most twelve index pages. Cold open itself deliberately scans every
 committed page in the valid current and fallback snapshots; it is an integrity
@@ -673,11 +689,12 @@ traversal, but callbacks within that window retain the cursor path and
 one-page cache instead of reopening an operation for every row. Blob ranges
 account for one complete manifest path per touched chunk.
 
-The Library index workspace is exactly 170,568 bytes. Its largest constituents
+The Library index workspace is exactly 205,688 bytes. Its largest constituents
 are one 17,672-byte B+tree workspace, one 46,960-byte blob workspace, one
+33,592-byte object store workspace with its 32 KiB chunk buffer, one
 10,800-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
-4,840-byte reclaim audit workspace, fifteen 80-byte tree descriptors, three
-arrays of fifteen 64-byte roots, the current/old document and collection
+4,840-byte reclaim audit workspace, twenty 80-byte tree descriptors, three
+arrays of twenty 64-byte roots, the current/old document and collection
 stages, one 4,032-byte page scratch area, and one 32 KiB content scratch
 window. The caller-owned `PSTORE` workspace, record buffer, cache, cache
 frames, and cold ownership map remain separate. The map capacity is supplied
@@ -695,7 +712,7 @@ operation; copy-on-write transactions still allocate physical pages.
 For a nonempty cold authority, Library validates the current application root,
 then audits both valid atomic-root snapshots before making the index workspace
 ready. A clean root submits its application root, exact embedded reclaim state,
-and every node reachable from all fifteen Library trees. An arena root also
+and every node reachable from all twenty Library trees. An arena root also
 validates the retained pre-arena root forest, requires every current reference
 below the arena base to belong to that forest, and classifies the exact
 high-water suffix as retained application storage. The read-only store
@@ -706,7 +723,7 @@ begin a mutation.
 
 `LIBPA-INDEX-PAGE-READS@`, `LIBPA-INDEX-PAGE-WRITES@`, and
 `LIBPA-INDEX-COMPARISONS@` sum the cumulative neutral B+tree counters across
-all fifteen roots. Blob byte/chunk/manifest counters and reclaim progress remain
+all twenty roots. Blob byte/chunk/manifest counters and reclaim progress remain
 available from their respective caller-owned workspaces.
 
 Staged mutation admission is page-budget-aware. At the first staged mutation,

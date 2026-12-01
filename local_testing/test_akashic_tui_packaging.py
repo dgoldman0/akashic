@@ -1105,6 +1105,7 @@ def test_library_dependency_chain_and_ui_storage_boundary() -> None:
         "../../../persistence/btree.f",
         "../../../persistence/blob.f",
         "../../../persistence/reclaim.f",
+        "../../../persistence/object-store.f",
         "index-keys.f",
         "document-values.f",
         "collection-values.f",

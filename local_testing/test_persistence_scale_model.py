@@ -60,7 +60,7 @@ def test_analytical_geometry_is_ratcheted_to_production_constants() -> None:
     calculated_blob_work = frontier + 9 * 64 * ref_size + model.BLOB_CHUNK_BYTES
     assert calculated_blob_work == model.BLOB_WORKSPACE_BYTES
     assert model.BLOB_WORKSPACE_BYTES == 46_960
-    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 170_568
+    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 205_688
     assert (
         _forth_decimal_constant(
             "tui/applets/library/model.f",
@@ -148,7 +148,12 @@ def test_exact_checked_page_and_btree_geometry() -> None:
         "collection-order": (model.COLLECTION_ORDER_GEOMETRY, 40, 32),
         "collection-title": (model.COLLECTION_TITLE_GEOMETRY, 106, 32),
         "membership": (model.MEMBERSHIP_GEOMETRY, 72, 0),
-        "history": (model.HISTORY_GEOMETRY, 40, 24),
+        "history": (model.HISTORY_GEOMETRY, 40, 64),
+        "objects": (model.OBJECTS_GEOMETRY, 32, 40),
+        "references": (model.REFERENCES_GEOMETRY, 72, 0),
+        "age": (model.AGE_GEOMETRY, 48, 0),
+        "pending": (model.PENDING_GEOMETRY, 40, 32),
+        "packs": (model.PACKS_GEOMETRY, 8, 32),
     }
     for geometry, key_bytes, value_bytes in geometries.values():
         assert (geometry.key_bytes, geometry.inline_value_bytes) == (
@@ -268,7 +273,7 @@ def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
     assert profile.body_postings == 12_666_000_000
     assert profile.materialized_target_items == 0
     assert model.library_large_profile() is profile
-    assert len(profile.indexes) == model.LIBRARY_INDEX_TREE_COUNT == 15
+    assert len(profile.indexes) == model.LIBRARY_INDEX_TREE_COUNT == 20
 
     expected_heights = {
         "shared-directory": 8,
@@ -286,6 +291,11 @@ def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
         "membership": 9,
         "history": 9,
         "state-recency": 7,
+        "objects": 9,
+        "references": 9,
+        "age": 8,
+        "pending": 7,
+        "packs": 2,
     }
     assert {index.name: index.height for index in profile.indexes} == expected_heights
 
@@ -323,17 +333,22 @@ def test_large_profile_index_storage_is_an_explicit_scalar_bound() -> None:
         "membership": 1_944_443,
         "history": 1_944_443,
         "state-recency": 194_440,
+        "objects": 1_944_443,
+        "references": 1_944_443,
+        "age": 1_749_996,
+        "pending": 194_440,
+        "packs": 12,
     }
     assert {
         index.name: index.page_count_upper_bound for index in profile.indexes
     } == expected_pages
     assert (
         sum(index.page_count_upper_bound for index in profile.indexes)
-        == 2_471_699_942
+        == 2_477_533_276
     )
     assert (
         sum(index.storage_bytes_upper_bound for index in profile.indexes)
-        == 10_124_082_962_432
+        == 10_147_976_298_496
     )
     assert profile.materialized_target_items == 0
 
@@ -394,6 +409,10 @@ def test_fixed_seed_large_profile_samples_drive_bounded_costs() -> None:
 def test_deep_keyset_windows_cost_height_plus_bounded_output_pages() -> None:
     profile = model.library_large_profile()
     for index in profile.indexes:
+        # The packs index holds a row per pack, at most the volume's 64 packs
+        # and two more, so no window over it is deep.
+        if index.name == "packs":
+            continue
         deep_rank = min(
             model.sample_ranks(index.cardinality, 64, seed=0xC0DE)[-1],
             index.cardinality - 32,

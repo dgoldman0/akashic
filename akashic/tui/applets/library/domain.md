@@ -4,7 +4,8 @@ Status: Library's current prototype domain, persistence, query, service,
 projection, and executable lens are implemented under the Desk applet. The
 fixed catalog/bank/arena backend has been removed. Documents, collections,
 membership edges, history, receipts, and search postings now live in ordered
-indexes and immutable chunked blobs over the neutral persistence libraries.
+indexes and immutable chunked blobs over the neutral persistence libraries, and
+revision texts live in a content-addressed object store beside them.
 This is one current layout, not a compatibility transition: there is no legacy
 reader, old-format facade, or migration stack.
 
@@ -41,7 +42,10 @@ The neutral machinery under `akashic/persistence/` is independently useful:
 
 - `store.f` composes checked page and record files with an A/B atomic root;
 - `btree.f` supplies immutable copy-on-write ordered indexes;
-- `blob.f` supplies immutable 32 KiB-chunked content;
+- `blob.f` supplies immutable 32 KiB-chunked blobs, which hold Library's
+  metadata fact streams;
+- `object-store.f` keeps texts named by their SHA3-256, each in a file of its
+  own or appended to a pack, checked per 32 KiB chunk;
 - `reclaim.f` supplies bounded two-root-fenced page reuse; and
 - `compaction.f` coordinates a budgeted two-bank rebuild and publication.
 
@@ -76,7 +80,7 @@ is a canonical fact stream:
 Titles are at most 128 UTF-8 bytes, one tag value at most 24, and a collection
 title at most 64. Content and metadata lengths are checked signed values rather
 than fixed corpus allocations. A caller may materialize a bounded 64 KiB
-content window or use range/stream delivery for a larger blob.
+content window or use range/stream delivery for a larger text.
 
 The logical managed-document history contains every content revision, while
 the volume has room: no save or restore removes one. Content, metadata, and
@@ -106,20 +110,33 @@ membership edges, and keep unchanged member order stable.
 /library/pages-0            /library/pages-1
 /library/segments-0         /library/segments-1
 /library/compact-root-0     /library/compact-root-1
+/library/objects/           /library/packs/
 ```
 
 The two atomic-root records select one physical data bank. Each bank has a
 checked page file and append-only checked-record segment. The current
 application-root page contains Library logical generation, mutation sequence,
-aggregate counts, bootstrap identity, ordered-index roots, and reclamation
-state. It does not contain a fixed catalog.
+aggregate counts, bootstrap identity, ordered-index roots, reclamation state,
+and the object store's next sequence number, youngest pack and spare pack. It
+does not contain a fixed catalog.
 
 The adapter maintains ordered indexes for shared identities, current documents,
 operation receipts, creation/recency/state/title order, exact tags, body
-candidates, collections, membership, and retained history. Current document
-and collection values are immutable segment records. Content and metadata are
-immutable blob manifests and chunks. Reads resolve one atomic root and validate
-every page, record, reference, and Library value they traverse.
+candidates, collections, membership, and retained history, and five for the
+texts: `objects` (each text's location and how many history rows name it),
+`references` (digest, RID, domain revision), `age` (creation, RID, domain
+revision) for each kept revision that is no longer current, `pending` (texts no
+revision names, by the logical generation that let them go), and `packs`.
+Current document and collection values are immutable segment records, and a
+document record holds its current revision's content facts and text digest
+inline. Metadata are immutable blob manifests and chunks. Each revision's text
+is in the object store: a file of its own under `objects/`, named by its 64 hex
+digits, when it is at least the volume's bytes per inode long and the volume's
+names hold 64 bytes, and otherwise a record in the youngest pack under
+`packs/`, as every text on MP64FS is. A save writes and syncs its text before
+the commit that names it. Reads resolve one atomic root and validate every
+page, record, reference, and Library value they traverse, and every text they
+read by its chunk checksums and digest.
 
 Provisioning is allowed only when every reserved role is absent. Reopening with
 the same bootstrap ID is idempotent; a different ID conflicts. Namespace/type
@@ -128,13 +145,15 @@ rewritten.
 
 There is one serialized Library application-root and record layout. The code
 does not dispatch among Library format versions or retain the removed
-catalog/bank/arena representation.
+catalog/bank/arena representation. A root of any other format is refused at
+open with `LIBPA-S-FORMAT`; the repository stays blocked and the applet shows
+"Library format not readable here".
 
 ## Scaling and bounded work
 
 Corpus size is not a compile-time document, collection, or membership count.
-Ordered trees grow by pages, segment records append, blobs grow by chunks, and
-reclamation rotates bounded buckets. Limits are storage, checked integer
+Ordered trees grow by pages, segment records append, blobs grow by chunks,
+texts add files or pack records, and reclamation rotates bounded buckets. Limits are storage, checked integer
 geometry, and deliberately bounded synchronous work—not a 128-row catalog.
 
 A logical mutation may touch many index rows. The adapter reserves against the
@@ -150,13 +169,14 @@ Other bounded surfaces remain intentional:
 
 - query pages contain at most 32 caller-owned rows;
 - adapter range calls and internal candidate batches have fixed work buffers;
-- body verification streams blob chunks and preserves matcher state across
+- body verification streams text chunks and preserves matcher state across
   chunk boundaries;
 - content reads may request a bounded range or stream to a caller callback;
 - collection reconciliation flushes bounded edge batches while preserving one
   logical result; and
 - compaction accepts byte and work allowances, copies one bounded semantic
-  unit per step, and publishes the rebuilt bank once.
+  unit per step, and publishes the rebuilt bank once; texts stay where they
+  are.
 
 Caller-owned descriptors and workspaces make separate repository/service graphs
 interleavable. Activation cache slots, page rows, preview bytes, compaction

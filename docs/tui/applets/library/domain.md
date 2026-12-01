@@ -7,8 +7,8 @@ collections, lifecycle, query policy, and resource projections. Its domain and
 service can run without a renderer in focused tests; that does not make Library
 a standalone product outside Desk.
 
-The current prototype uses scalable ordered indexes and chunked blobs over the
-neutral persistence framework. The removed fixed catalog, collection bitmap,
+The current prototype uses scalable ordered indexes, chunked blobs and a
+content-addressed object store over the neutral persistence framework. The removed fixed catalog, collection bitmap,
 complete-bank, and content-arena design is not retained behind a facade.
 There is one current Library layout, no legacy reader, and no migration or
 compatibility stack.
@@ -88,9 +88,10 @@ independent collection.
 
 The corpus is not bounded by a compiled document, collection, or relationship
 count. Durable populations grow through copy-on-write B+tree pages,
-append-only checked records, and immutable 32 KiB blob chunks. Physical page
-reuse is fenced by both atomic roots and advanced through bounded reclamation
-buckets.
+append-only checked records, immutable 32 KiB blob chunks, and revision texts
+in the object store, each checked per 32 KiB chunk and by its SHA3-256. Physical
+page reuse is fenced by both atomic roots and advanced through bounded
+reclamation buckets.
 
 The remaining limits are explicit work and interaction bounds:
 
@@ -131,6 +132,7 @@ library/root-0             library/root-1
 library/pages-0            library/pages-1
 library/segments-0         library/segments-1
 library/compact-root-0     library/compact-root-1
+library/objects/           library/packs/
 ```
 
 `LIBRARY-REPOSITORY-INIT` takes that folder's volume path first, as the
@@ -141,16 +143,24 @@ volume's root, so the files are `/library/root-0` and the rest.
 
 The validated A/B root selects one data bank. The application-root page names
 Library's logical generation, mutation sequence, aggregate counts, bootstrap
-identity, ordered-index roots, and reclamation state. Documents, collections,
-receipts, membership, history, and search postings are index populations;
-content and metadata are immutable blobs.
+identity, ordered-index roots, reclamation state, and the object store's
+next sequence number, youngest pack and spare pack. Documents, collections,
+receipts, membership, history, search postings, and the texts' locations,
+references, ages and pending deletions are index populations; metadata are
+immutable blobs. Each revision's text is a file of its own under `objects/`,
+named by its digest, once it is at least the volume's bytes per inode long
+and the volume's names hold 64 bytes; shorter texts, and every text on
+MP64FS, are appended to the youngest pack under `packs/`. A history row names
+its text by digest and length, so identical texts in two documents or two
+revisions share one file. Compaction copies index rows and records and leaves
+the texts where they are.
 
 Cold open does not trust that embedded reclamation header by itself. Before a
 nonempty workspace becomes ready, the adapter uses two caller-owned bytes per
 committed page and fixed caller-owned audit work to prove both valid root-slot
 snapshots: one byte records exact ownership and one independently rejects
 duplicate structural traversal. Clean roots submit the application root,
-reclaim state, and all fifteen trees; arena roots additionally prove their
+reclaim state, and all twenty trees; arena roots additionally prove their
 pre-stage baseline and exact retained suffix. Only a successful audit of the
 still selected generation authorizes the next transaction. The supplied map
 is an operational memory budget rather than a persisted Library limit; an
@@ -168,7 +178,9 @@ caller may retry.
 Provisioning happens only when every reserved role is absent. Namespace/type
 collisions, partial stores, unknown bootstrap identities, corrupt checked
 records, and unsupported future roots fail closed rather than being adopted as
-empty state.
+empty state. An application root of another format, older or newer, is refused
+at open with `LIBRARY-SERVICE-S-FORMAT`, which the applet shows as "Library
+format not readable here"; there is no migration.
 
 ## Query and service
 

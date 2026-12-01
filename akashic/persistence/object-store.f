@@ -138,7 +138,8 @@ PERSIST-PATH-MAX 1+ 7 + -8 AND CONSTANT _OBJS-PATH-CAP
  72 CONSTANT _OBS-OBJECTS
 _OBS-OBJECTS _OBJS-PATH-CAP + CONSTANT _OBS-PACKS-U
 _OBS-PACKS-U 8 + CONSTANT _OBS-PACKS
-_OBS-PACKS _OBJS-PATH-CAP + CONSTANT OBJS-SIZE
+_OBS-PACKS _OBJS-PATH-CAP + CONSTANT _OBS-STATFS
+_OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
 
 : _OBS.MAGIC          ( store -- a ) _OBS-MAGIC + ;
 : _OBS.VFS            ( store -- a ) _OBS-VFS + ;
@@ -152,6 +153,7 @@ _OBS-PACKS _OBJS-PATH-CAP + CONSTANT OBJS-SIZE
 : _OBS.OBJECTS        ( store -- a ) _OBS-OBJECTS + ;
 : _OBS.PACKS-U        ( store -- a ) _OBS-PACKS-U + ;
 : _OBS.PACKS          ( store -- a ) _OBS-PACKS + ;
+: _OBS.STATFS         ( store -- a ) _OBS-STATFS + ;
 
 : OBJS-VALID?  ( store -- flag )
     DUP 0= IF EXIT THEN
@@ -392,29 +394,42 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
 \ The policy the volume's facts give: the length from which a text gets
 \ a file of its own (-1 for none) and the size a pack is cut at.  A
 \ volume without STATFS reports no inode table, so every text there gets
-\ a file of its own and no pack is cut.
-: OBJS-VOLUME-POLICY  ( vfs work -- loose-min pack-size status )
-    DUP OBJS-WORK-VALID? 0= IF 2DROP 0 0 PERSIST-S-INVALID EXIT THEN
-    OVER 0= IF 2DROP 0 0 PERSIST-S-INVALID EXIT THEN
+\ a file of its own and no pack is cut.  STATFS is a caller's buffer of
+\ VFS-STATFS-SIZE bytes.
+: OBJS-VOLUME-POLICY  ( vfs statfs -- loose-min pack-size status )
+    DUP 0= OVER VFS-STATFS-SIZE MSPAN-NONWRAPPING? 0= OR 2 PICK 0= OR IF
+        2DROP 0 0 PERSIST-S-INVALID EXIT
+    THEN
     >R
     DUP VFS-CAPS@ VFS-CAP-STATFS AND 0= IF
         DROP R> DROP 0 0 PERSIST-S-OK EXIT
     THEN
-    R@ _OBW.STATFS VFS-STATFS-SIZE ROT VFS-STATFS
+    R@ VFS-STATFS-SIZE ROT VFS-STATFS
     ?DUP IF _OBJS-IOR>STATUS 0 0 ROT R> DROP EXIT THEN
-    R@ _OBW.STATFS VSF.BLOCKS @ R@ _OBW.STATFS VSF.FRSIZE @ *
+    R@ VSF.BLOCKS @ R@ VSF.FRSIZE @ *
     DUP OBJS-PACK-DIVISOR / 1 MAX                      ( bytes S )
-    R@ _OBW.STATFS VSF.NAMEMAX @
+    R@ VSF.NAMEMAX @
     DUP 1 < OVER VFS-NAME-MAX > OR IF DROP VFS-NAME-MAX THEN
     OBJS-LOOSE-NAME-U < IF
         NIP -1 SWAP R> DROP PERSIST-S-OK EXIT
     THEN
-    R@ _OBW.STATFS VSF.FILES @ ?DUP IF
+    R@ VSF.FILES @ ?DUP IF
         ROT SWAP / SWAP
     ELSE
         NIP 0 SWAP
     THEN
     R> DROP PERSIST-S-OK ;
+
+\ Bind a store as OBJS-INIT does, with the policy the volume's facts give.
+: OBJS-INIT-VOLUME
+  ( objects-a objects-u packs-a packs-u vfs store -- status )
+    DUP 0= OVER OBJS-SIZE MSPAN-NONWRAPPING? 0= OR IF
+        _OBJS-DROP6 PERSIST-S-INVALID EXIT
+    THEN
+    >R
+    DUP R@ _OBS.STATFS OBJS-VOLUME-POLICY
+    ?DUP IF >R _OBJS-DROP7 R> R> DROP EXIT THEN
+    ROT R> OBJS-INIT ;
 
 \ ---------------------------------------------------------------------
 \ Names and paths

@@ -31,8 +31,9 @@ locations in its index.
 ## Policy from the volume
 
 The caller decides which texts go loose and how large a pack is, and
-`OBJS-VOLUME-POLICY ( vfs work -- loose-min pack-size status )` derives both
-from the volume's STATFS facts. A loose file costs an inode, and a volume
+`OBJS-VOLUME-POLICY ( vfs statfs -- loose-min pack-size status )` derives both
+from the volume's STATFS facts, read into the caller's `VFS-STATFS-SIZE`
+buffer. A loose file costs an inode, and a volume
 runs out of inodes before blocks when its files are shorter than its bytes
 per inode, `VSF.BLOCKS` × `VSF.FRSIZE` ÷ `VSF.FILES`. So a text gets a file
 of its own once it is at least that long: 16 KiB on the default 64 MiB ext4
@@ -46,7 +47,10 @@ as the RAM binding, reports no inode table, and every text there goes loose
 `OBJS-INIT ( objects-a objects-u packs-a packs-u loose-min pack-size vfs store
 -- status )` binds a descriptor to the volume, the two folders and that
 policy. Folders are absolute paths without a trailing separator, short
-enough to leave room for a 64-byte name. `OBJS-PREPARE ( store work --
+enough to leave room for a 64-byte name. `OBJS-INIT-VOLUME ( objects-a
+objects-u packs-a packs-u vfs store -- status )` binds it with the policy
+`OBJS-VOLUME-POLICY` gives, reading STATFS into the descriptor's own buffer;
+a store bound to a real volume uses it. `OBJS-PREPARE ( store work --
 status )` makes the folders the policy uses, the objects folder only when
 some text goes loose and the packs folder only when some text is packed.
 

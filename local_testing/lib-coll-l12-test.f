@@ -28,6 +28,7 @@ LIBPA-RECORD-MAX PERSIST-RECORD-HEADER-SIZE + CONSTANT _L12C-buffer-u
 _L12C-buffer-u XBUF _L12C-buffer
 _L12C-buffer-u XBUF _L12C-buffer-cold
 CREATE _L12C-adapter LIBPA-SIZE ALLOT
+CREATE _L12C-objects OBJS-SIZE ALLOT
 CREATE _L12C-adapter-cold LIBPA-SIZE ALLOT
 LIBPA-INDEX-WORK-SIZE XBUF _L12C-work
 LIBPA-INDEX-WORK-SIZE XBUF _L12C-work-cold
@@ -114,11 +115,15 @@ CREATE _L12C-many-collection LIB-COLLECTION-SIZE ALLOT
     _L12C-bootstrap RID-SIZE 0xA9 FILL
     _L12C-store _L12C-pwork _L12C-buffer _L12C-guard
         _L12C-store-init
-    _L12C-store _L12C-adapter LIBPA-INIT
+    S" /l12c-objects" S" /l12c-packs" _L12C-vfs @ _L12C-objects
+        OBJS-INIT-VOLUME PERSIST-S-OK _L12C-status
+    _L12C-store _L12C-objects _L12C-adapter LIBPA-INIT
         LIBPA-S-OK _L12C-status
     _L12C-audit-map _L12C-audit-map-capacity
         _L12C-pwork _L12C-adapter _L12C-work
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _L12C-status
+    _L12C-objects _L12C-work LIBPA-INDEX-OBJECTS-WORK OBJS-PREPARE
+        PERSIST-S-OK _L12C-status
     _L12C-store _L12C-pwork PSTORE-PROVISION
         PERSIST-S-OK _L12C-status
     _L12C-adapter _L12C-work LIBPA-INDEX-OPEN
@@ -350,7 +355,7 @@ CREATE _L12C-many-collection LIB-COLLECTION-SIZE ALLOT
 : _L12C-cold-contracts  ( -- )
     _L12C-store-cold _L12C-pwork-cold
         _L12C-buffer-cold _L12C-guard-cold _L12C-store-init
-    _L12C-store-cold _L12C-adapter-cold LIBPA-INIT
+    _L12C-store-cold _L12C-objects _L12C-adapter-cold LIBPA-INIT
         LIBPA-S-OK _L12C-status
     _L12C-audit-map-cold _L12C-audit-map-capacity
         _L12C-pwork-cold _L12C-adapter-cold _L12C-work-cold
