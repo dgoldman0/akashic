@@ -30,11 +30,19 @@ REQUIRE ../utils/memory-span.f
 \ Stored data in a format this code does not read, an older or unknown one,
 \ is refused with this status rather than read as corrupt.
 17 CONSTANT PERSIST-S-FORMAT
+\ A write the volume has no room for.  Freeing space, here or elsewhere
+\ on the volume, may let a retry succeed.
+18 CONSTANT PERSIST-S-NO-SPACE
 
 : PERSIST-STATUS?  ( status -- flag )
     DUP PERSIST-S-OK >= OVER PERSIST-S-FAULT <= AND
     OVER PERSIST-S-READ-ONLY = OR
-    SWAP PERSIST-S-FORMAT = OR ;
+    OVER PERSIST-S-FORMAT = OR
+    SWAP PERSIST-S-NO-SPACE = OR ;
+
+\ The status of a failed write, from whether the volume had no room.
+: PERSIST-WRITE-STATUS  ( no-space? -- status )
+    IF PERSIST-S-NO-SPACE ELSE PERSIST-S-IO THEN ;
 
 4096 CONSTANT PERSIST-PAGE-SIZE
 64   CONSTANT PERSIST-RECORD-HEADER-SIZE

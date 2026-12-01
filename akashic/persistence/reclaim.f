@@ -299,7 +299,8 @@ PERSIST-PAGE-PAYLOAD-SIZE _RCW-OUTPUT + CONSTANT _RCW-SAVED-STATE
 RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
 8 _RCW-TAG + CONSTANT _RCW-FENCE
 8 _RCW-FENCE + CONSTANT _RCW-CALLER
-8 _RCW-CALLER + CONSTANT RECLAIM-WORK-SIZE
+8 _RCW-CALLER + CONSTANT _RCW-FLOOR
+8 _RCW-FLOOR + CONSTANT RECLAIM-WORK-SIZE
 
 : _RCW.MAGIC            ( work -- a ) _RCW-MAGIC + ;
 : _RCW.SELF             ( work -- a ) _RCW-SELF + ;
@@ -313,6 +314,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
 : _RCW.TAG              ( work -- a ) _RCW-TAG + ;
 : _RCW.FENCE            ( work -- a ) _RCW-FENCE + ;
 : _RCW.CALLER           ( work -- a ) _RCW-CALLER + ;
+: _RCW.FLOOR            ( work -- a ) _RCW-FLOOR + ;
 
 \ The generation this transaction's retirements wait for.
 : _RCW-TAG@  ( work -- generation )
@@ -364,8 +366,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     DUP RECLAIM-SIZE MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
     DUP _RCL.MAGIC @ _RECLAIM-MAGIC <> IF DROP 0 EXIT THEN
     DUP _RCL.SELF @ OVER <> IF DROP 0 EXIT THEN
-    DUP _RCL.STATUS @ DUP PERSIST-S-OK <
-        SWAP PERSIST-S-FAULT > OR IF DROP 0 EXIT THEN
+    DUP _RCL.STATUS @ PERSIST-STATUS? 0= IF DROP 0 EXIT THEN
     DUP _RCL.STATE RECLAIM-STATE-SIZE RECLAIM-STATE-VALID? 0= IF
         DROP 0 EXIT
     THEN
@@ -407,8 +408,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     DUP _RCW.SELF @ OVER <> IF DROP 0 EXIT THEN
     DUP _RCW.ACTIVE @ DUP 0= SWAP -1 = OR 0= IF DROP 0 EXIT THEN
     DUP _RCW.FINALIZED @ DUP 0= SWAP -1 = OR 0= IF DROP 0 EXIT THEN
-    DUP _RCW.STATUS @ DUP PERSIST-S-OK <
-        SWAP PERSIST-S-FAULT > OR IF DROP 0 EXIT THEN
+    DUP _RCW.STATUS @ PERSIST-STATUS? 0= IF DROP 0 EXIT THEN
     DUP _RCW.STAGED-COUNT @ DUP 0< SWAP RECLAIM-RETIRED-MAX > OR IF
         DROP 0 EXIT
     THEN
@@ -533,6 +533,10 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
 
 : RECLAIM-WORK-REUSABLE@  ( reclaim-work -- count|-1 )
     DUP RECLAIM-WORK-VALID? IF _RCW.STATE _RCS.REUSABLE-COUNT @ ELSE DROP -1 THEN ;
+
+\ The reusable pages this transaction's allocation leaves alone.
+: RECLAIM-WORK-FLOOR@  ( reclaim-work -- count|-1 )
+    DUP RECLAIM-WORK-VALID? IF _RCW.FLOOR @ ELSE DROP -1 THEN ;
 
 : RECLAIM-REUSABLE-COUNT@  ( reclaim -- count|-1 )
     DUP RECLAIM-VALID? IF _RCL.STATE _RCS.REUSABLE-COUNT @ ELSE DROP -1 THEN ;
@@ -702,8 +706,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     ROT DROP <=
     R> DROP ;
 
-: _RECLAIM-STATUS?  ( status -- flag )
-    DUP PERSIST-S-OK >= SWAP PERSIST-S-FAULT <= AND ;
+: _RECLAIM-STATUS?  ( status -- flag ) PERSIST-STATUS? ;
 
 : RECLAIM-AUDIT-MAP-BYTES?  ( page-count -- bytes status )
     DUP 0< IF DROP 0 PERSIST-S-INVALID EXIT THEN
@@ -1951,6 +1954,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     0 R@ _RCW.CALLER !
     0 R@ _RCW.TAG !
     0 R@ _RCW.FENCE !
+    0 R@ _RCW.FLOOR !
     2 PICK PSTORE-CURRENT-ROOT@ PROOTV.PAGE-COUNT @ DUP
         R@ _RCW.BASE-PAGE-COUNT !
     2 PICK PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @ OVER -
@@ -2150,7 +2154,22 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     -1 OVER _RCW.REQUESTED !
     DROP -1 PERSIST-S-CAPACITY ;
 
-\ Select the next reusable id.  Reserve is the number of additional retire
+\ The proposal's high-water id.  It is only physically claimed when its
+\ consumer writes it and advances PSTORE's proposed page count; until then
+\ it remains present in the issued ledger.  Refuse to hand that same
+\ reservation to another consumer or to an internal metadata or
+\ maintenance path.
+: _RCW-HIGH-WATER-ID  ( work -- page-id status )
+    DUP _RCW-PROPOSED-PAGE-COUNT DUP 0< IF
+        2DROP -1 PERSIST-S-CONFLICT EXIT
+    THEN
+    DUP 2 PICK _RCW-ALLOCATED-CONTAINS? IF
+        2DROP -1 PERSIST-S-CONFLICT EXIT
+    THEN
+    NIP PERSIST-S-OK ;
+
+\ Select the next reusable id, or the high-water id when no more reusable
+\ ids than the transaction's floor remain.  Reserve is the number of additional retire
 \ slots the enclosing metadata operation still needs after this allocation.
 \ REQUESTED retains that nonnegative reserve on every ordinary failure and is
 \ changed to -1 only after a fully validated final READY entry is rejected
@@ -2174,16 +2193,10 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
         R@ _RCW.STATE _RCS.REUSABLE-COUNT @ IF
             R> DROP -1 PERSIST-S-CORRUPT EXIT
         THEN
-        R@ _RCW-PROPOSED-PAGE-COUNT
-        DUP 0< IF DROP R> DROP -1 PERSIST-S-CONFLICT EXIT THEN
-        \ A high-water id is only physically claimed when its consumer writes
-        \ it and advances PSTORE's proposed page count.  Until then it remains
-        \ present in the issued ledger.  Refuse to hand that same reservation
-        \ to another consumer or to an internal metadata/maintenance path.
-        DUP R@ _RCW-ALLOCATED-CONTAINS? IF
-            DROP R> DROP -1 PERSIST-S-CONFLICT EXIT
-        THEN
-        PERSIST-S-OK R> DROP EXIT
+        R> _RCW-HIGH-WATER-ID EXIT
+    THEN
+    R@ _RCW.STATE _RCS.REUSABLE-COUNT @ R@ _RCW.FLOOR @ <= IF
+        DROP R> _RCW-HIGH-WATER-ID EXIT
     THEN
     DUP R@ _RCW.TEMP !
     R@ _RCW-READ-BUCKET DUP IF
@@ -2242,15 +2255,6 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
         R@ _RCW.RESULT @
     THEN
     PERSIST-S-OK R> DROP ;
-
-: _RCW-HIGH-WATER-ID  ( work -- page-id status )
-    DUP _RCW-PROPOSED-PAGE-COUNT DUP 0< IF
-        2DROP -1 PERSIST-S-CONFLICT EXIT
-    THEN
-    DUP 2 PICK _RCW-ALLOCATED-CONTAINS? IF
-        2DROP -1 PERSIST-S-CONFLICT EXIT
-    THEN
-    NIP PERSIST-S-OK ;
 
 : RECLAIM-ALLOCATE
   ( reclaim-context store pstore-work -- page-id status )
@@ -2355,6 +2359,21 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     THEN
     >R R@ _RCW.FENCE ! R@ _RCW.TAG ! -1 R> _RCW.CALLER !
     PERSIST-S-OK ;
+
+\ Keep PAGES reusable pages for the caller's later transactions.  While no
+\ more than PAGES are reusable, allocation in this transaction, its own
+\ bucket pages included, takes the high-water id, and a step promotes
+\ until PAGES plus its requested count are reusable.  Each transaction
+\ begins at zero, which lets allocation use every reusable page.
+: RECLAIM-TX-FLOOR!  ( pages reclaim-work -- status )
+    DUP RECLAIM-WORK-VALID? 0= IF 2DROP PERSIST-S-INVALID EXIT THEN
+    DUP DUP _RCW.STORE @ 2 PICK _RCW.PSTORE-WORK @
+        _RCW-ACTIVE? 0= IF 2DROP PERSIST-S-BUSY EXIT THEN
+    OVER 0< IF 2DROP PERSIST-S-INVALID EXIT THEN
+    OVER RECLAIM-MAX-BATCH _RECLAIM-ADD? NIP 0= IF
+        2DROP PERSIST-S-INVALID EXIT
+    THEN
+    _RCW.FLOOR ! PERSIST-S-OK ;
 
 : RECLAIM-RETIRE-BATCH  ( page-ids-a count reclaim-work -- status )
     DUP RECLAIM-WORK-VALID? 0= IF
@@ -2662,10 +2681,10 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
             DROP R> DROP 0 PERSIST-S-CORRUPT EXIT
         THEN
     THEN
-    \ Treat requested as a ready-population low-water as well as the maximum
-    \ number of ids moved by this call.  A partial ready bucket must not stall
+    \ Treat requested, above the transaction's floor, as a ready-population
+    \ low-water as well as the maximum number of ids moved by this call.  A partial ready bucket must not stall
     \ maintenance while one new pending bucket is finalized per transaction.
-    R@ _RCW.STATE _RCS.REUSABLE-COUNT @ OVER >= IF
+    R@ _RCW.STATE _RCS.REUSABLE-COUNT @ OVER R@ _RCW.FLOOR @ + >= IF
         DROP R> DROP 0 PERSIST-S-OK EXIT
     THEN
     R@ _RCW.STATE _RCS.OUT-HEAD @ DUP 0< IF

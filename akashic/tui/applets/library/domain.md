@@ -148,6 +148,22 @@ texts written before their commit, and packs begun before their row. Any
 other name in either folder fails the open as corrupt, and a crash between a
 settle's commit and its unlinks leaves files that the next sweep removes.
 
+When the volume has no room for a save, the Library frees space by deleting
+the oldest kept revisions that are no longer current, in age order, so each
+document keeps an unbroken run of its newest revisions and a deleted one
+reads as gone. A loose text goes once no revision names it. A pack goes
+whole: once every non-current revision created before its boundary is gone
+and it holds dead records or claimed space past its length, the texts
+something still names are copied into the spare pack, which becomes the youngest, the pack waits in `pending` like
+a loose text, and a new spare takes the space it freed. Each of the
+reclaim's commits is one transaction whose pages come from a pool of
+reusable pages that ordinary commits leave alone, 5(2H+1)+20 pages at the
+tallest tree's height H, and from pages earlier commits retired, so the
+reclaim runs on a volume without a free block. The service runs a save
+again after each round that freed files, and answers Storage full
+(`LIBRARY-SERVICE-S-NO-SPACE`) once only current revisions and live texts
+are left.
+
 Provisioning is allowed only when every reserved role is absent. Reopening with
 the same bootstrap ID is idempotent; a different ID conflicts. Namespace/type
 collisions and partial authority fail closed rather than being adopted or

@@ -10,8 +10,9 @@
 \  The caller keeps the index: which texts the store holds, where each
 \  record lies, how far each pack is written, and the sequence numbers
 \  that name packs and temporary files.  The store writes, reads, copies
-\  and removes records where the caller says, and lists the two folders
-\  for the caller's sweep.  OBJS-VOLUME-POLICY reads the volume's facts
+\  and removes records where the caller says, reads a pack's records in
+\  order for a caller that copies the ones it still names, and lists the
+\  two folders for the caller's sweep.  OBJS-VOLUME-POLICY reads the volume's facts
 \  for the caller: a text at least the volume's bytes per inode long gets
 \  a file of its own, no text does on a volume whose names are shorter
 \  than 64 bytes, and a pack is cut at the volume's size / 64.
@@ -376,7 +377,7 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     DUP 0= IF EXIT THEN
     VFS-IOR-REASON
     DUP VFS-R-NOENT = IF DROP PERSIST-S-ABSENT EXIT THEN
-    DUP VFS-R-NOSPC = IF DROP PERSIST-S-CAPACITY EXIT THEN
+    DUP VFS-R-NOSPC = IF DROP PERSIST-S-NO-SPACE EXIT THEN
     DUP VFS-R-NOMEM = IF DROP PERSIST-S-CAPACITY EXIT THEN
     DUP VFS-R-READONLY = IF DROP PERSIST-S-READ-ONLY EXIT THEN
     DROP PERSIST-S-IO ;
@@ -1251,6 +1252,44 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     ROT OVER _OBW.SEQ !
     DUP >R ['] _OBJS-PACK-BYTES-BODY _OBJS-OPERATE
     R> _OBW.COUNT @ SWAP ;
+
+\ The header of the record at OFFSET in pack SEQ, checked by its own CRC;
+\ the text is not read.
+: _OBJS-PACK-RECORD-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    VFS-FF-READ R@ _OBJS-OPEN ?DUP IF _OBJS-MISSING>CORRUPT R> DROP EXIT THEN
+    R@ _OBW.HEADER OBJS-HEADER-SIZE R@ _OBW.OFFSET @ R@ _OBJS-READ-AT
+    ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.HEADER @ _OBJS-MAGIC <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
+    R@ _OBW.HEADER 56 CRC32C R@ _OBW.HEADER 56 + @ <> IF
+        R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    R@ _OBW.HEADER 8 + @ DUP 0< IF DROP R> DROP PERSIST-S-CORRUPT EXIT THEN
+    DUP _OBJS-CHUNKS R@ _OBW.HEADER 48 + @ <> IF
+        DROP R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    R@ _OBW.TEXT-U !
+    R@ _OBW.HEADER 16 + R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
+    R> DROP PERSIST-S-OK ;
+
+\ The record at OFFSET in pack SEQ: its digest into DIGEST, its text's
+\ length and the record's length.  A caller that walks a pack from offset
+\ zero by record lengths up to the pack's committed length visits each of
+\ its records.
+: OBJS-PACK-RECORD@  ( seq offset digest store work -- text-u record-u status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP5 0 0 PERSIST-S-INVALID EXIT THEN
+    2>R
+    DUP 0= OVER OBJS-DIGEST-SIZE MSPAN-NONWRAPPING? 0= OR
+    2 PICK 0< OR 3 PICK 0< OR IF
+        _OBJS-DROP3 2R> 2DROP 0 0 PERSIST-S-INVALID EXIT
+    THEN
+    ROT R@ _OBW.SEQ ! SWAP R@ _OBW.OFFSET !
+    2R> DUP >R ['] _OBJS-PACK-RECORD-BODY _OBJS-OPERATE
+    ?DUP IF NIP 0 0 ROT R> DROP EXIT THEN
+    R@ _OBW.DIGEST SWAP OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.TEXT-U @ DUP OBJS-RECORD-BYTES PERSIST-S-OK R> DROP ;
 
 \ ---------------------------------------------------------------------
 \ Removal

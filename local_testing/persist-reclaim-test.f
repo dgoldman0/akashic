@@ -2139,11 +2139,35 @@ VARIABLE _RCC-moved
     2 _RCC-id 1 _RCC-rwork RECLAIM-FREE-BATCH PERSIST-S-CONFLICT _RB-s
     _RCC-abort ;
 
+\ A floor keeps that many reusable pages: at or below it allocation takes
+\ the high-water id, above it a reusable one, and every transaction begins
+\ at zero.
+: _RCC-floor-contract  ( -- )
+    _RCC-reclaim RECLAIM-REUSABLE-COUNT@ DUP 0> _RB-a _RCC-moved !
+    2 1 _RCC-begin
+    _RCC-rwork RECLAIM-WORK-FLOOR@ 0= _RB-a
+    -1 _RCC-rwork RECLAIM-TX-FLOOR! PERSIST-S-INVALID _RB-s
+    _RCC-moved @ _RCC-rwork RECLAIM-TX-FLOOR! PERSIST-S-OK _RB-s
+    _RCC-rwork RECLAIM-WORK-FLOOR@ _RCC-moved @ = _RB-a
+    _RCC-pwork PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @
+    _RCC-rwork _RCC-store _RCC-pwork RECLAIM-ALLOCATE PERSIST-S-OK _RB-s
+    = _RB-a
+    _RCC-rwork RECLAIM-WORK-REUSABLE@ _RCC-moved @ = _RB-a
+    _RCC-abort
+    2 1 _RCC-begin
+    _RCC-rwork RECLAIM-WORK-FLOOR@ 0= _RB-a
+    _RCC-moved @ 1- _RCC-rwork RECLAIM-TX-FLOOR! PERSIST-S-OK _RB-s
+    _RCC-rwork _RCC-store _RCC-pwork RECLAIM-ALLOCATE PERSIST-S-OK _RB-s
+    _RCC-pwork PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @ < _RB-a
+    _RCC-rwork RECLAIM-WORK-REUSABLE@ _RCC-moved @ 1- = _RB-a
+    _RCC-abort ;
+
 : _RB-caller-space  ( -- )
     _RCC-setup
     _RCC-fence-contract
     _RCC-space-contract
     _RCC-free-contract
+    _RCC-floor-contract
     _RB-stack ;
 
 : _PRC-RUN  ( -- )

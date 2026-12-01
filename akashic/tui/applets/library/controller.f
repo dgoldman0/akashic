@@ -309,6 +309,7 @@ CMP-LAYOUT-SIZE CONSTANT _LAPP-STATE-SIZE
             S" Output buffer too small" ENDOF
         LIBRARY-SERVICE-S-READ-ONLY OF S" Read-only here" ENDOF
         LIBRARY-SERVICE-S-FORMAT OF S" Library format not readable here" ENDOF
+        LIBRARY-SERVICE-S-NO-SPACE OF S" Storage full" ENDOF
         S" Library unavailable" ROT
     ENDCASE ;
 

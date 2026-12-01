@@ -990,7 +990,7 @@ PROOT-WORK-SIZE _PSW-SNAPSHOT-ROOT-WORK + CONSTANT PSTORE-WORK-SIZE
 \ the layered operation keeps its original status while every subsequent
 \ transaction operation and commit is rejected until explicit abort.
 : PSTORE-TX-POISON  ( failure-status store work -- failure-status )
-    2 PICK DUP PERSIST-S-OK <= SWAP PERSIST-S-FAULT > OR IF
+    2 PICK DUP PERSIST-S-OK = SWAP PERSIST-STATUS? 0= OR IF
         2DROP DROP PERSIST-S-INVALID EXIT
     THEN
     2DUP _PSTORE-TX-OWNED? 0= IF

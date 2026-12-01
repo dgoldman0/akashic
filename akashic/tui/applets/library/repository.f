@@ -38,6 +38,7 @@ PERSIST-S-NOT-FOUND CONSTANT LIBRARY-REPOSITORY-S-NOT-FOUND
 PERSIST-S-FAULT     CONSTANT LIBRARY-REPOSITORY-S-FAULT
 PERSIST-S-READ-ONLY CONSTANT LIBRARY-REPOSITORY-S-READ-ONLY
 PERSIST-S-FORMAT    CONSTANT LIBRARY-REPOSITORY-S-FORMAT
+PERSIST-S-NO-SPACE  CONSTANT LIBRARY-REPOSITORY-S-NO-SPACE
 
 : _LIBREPO-STATUS?  ( status -- flag )
     PERSIST-STATUS? ;
@@ -1070,6 +1071,27 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
         THEN
     THEN
     R@ _LRW.REPOSITORY @ R> _LIBREPO-LEAVE ;
+
+\ One round of the Library's reclaim on a full volume.  A drain reads the
+\ records it copies through the compaction builder's object store
+\ workspace, which no operation holds between compaction steps.
+: _LIBREPO-RECLAIM-BODY  ( freed-a repository work -- status )
+    >R
+    LIBRARY-REPOSITORY-ADAPTER@
+    R@ _LRW.BUILDER-INDEX LIBPA-INDEX-OBJECTS-WORK SWAP
+    R> LIBRARY-REPOSITORY-INDEX-WORK@
+    LIBPA-SPACE-RECLAIM
+    >R SWAP ! R> ;
+
+\ Free space on a full volume: FREED counts the bytes of the files that
+\ went, and NO-SPACE means only current revisions and live texts remain.
+: LIBRARY-REPOSITORY-RECLAIM-SPACE  ( repository work -- freed status )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
+        2DROP 0 LIBRARY-REPOSITORY-S-INVALID EXIT
+    THEN
+    DUP _LRW.RESULT0 0 OVER !
+    >R R@ ['] _LIBREPO-RECLAIM-BODY 2SWAP LIBRARY-REPOSITORY-WITH-OWNER
+    R> @ SWAP ;
 
 \ ---------------------------------------------------------------------
 \ Directory, load, provision, bootstrap, and close

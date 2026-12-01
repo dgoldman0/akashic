@@ -46,6 +46,7 @@ OBJS-LOC-SIZE XBUF _POBJ-loc-big
 32 XBUF _POBJ-digest-a
 32 XBUF _POBJ-digest-b
 32 XBUF _POBJ-digest-other
+32 XBUF _POBJ-digest-read
 OBJS-ENTRY-SIZE 8 * XBUF _POBJ-entries
 VFS-STATFS-SIZE XBUF _POBJ-statfs
 256 XBUF _POBJ-path
@@ -262,6 +263,18 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
         _POBJ-loc-b _POBJ-store _POBJ-work OBJS-PUT-PACKED
         PERSIST-S-OK _POBJ-status
     _POBJ-loc-b OBJS-LOC.OFFSET @ 118 = _POBJ-assert
+    \ A pack's records read in order, each by its header alone.
+    1 0 _POBJ-digest-read _POBJ-store _POBJ-work OBJS-PACK-RECORD@
+        PERSIST-S-OK _POBJ-status
+    118 = _POBJ-assert _POBJ-SHORT-U = _POBJ-assert
+    _POBJ-digest-read 32 _POBJ-digest-a 32 COMPARE 0= _POBJ-assert
+    1 118 _POBJ-digest-read _POBJ-store _POBJ-work OBJS-PACK-RECORD@
+        PERSIST-S-OK _POBJ-status
+    118 = _POBJ-assert _POBJ-SHORT-U = _POBJ-assert
+    _POBJ-digest-read 32 _POBJ-digest-b 32 COMPARE 0= _POBJ-assert
+    \ Past the last record lie zeros, which no header reads from.
+    1 236 _POBJ-digest-read _POBJ-store _POBJ-work OBJS-PACK-RECORD@
+        PERSIST-S-CORRUPT _POBJ-status 2DROP
     _POBJ-sink-reset
     _POBJ-loc-a _POBJ-digest-a _POBJ-short-a _POBJ-read-short
         PERSIST-S-OK _POBJ-status

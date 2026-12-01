@@ -57,8 +57,7 @@ _PBLOB-NODE-HEADER-SIZE
     1 SWAP 0 ?DO PBLOB-MANIFEST-FANOUT * LOOP
     PERSIST-S-OK ;
 
-: _PBLOB-STATUS?  ( status -- flag )
-    DUP PERSIST-S-OK >= SWAP PERSIST-S-FAULT <= AND ;
+: _PBLOB-STATUS?  ( status -- flag ) PERSIST-STATUS? ;
 
 \ =====================================================================
 \ Immutable, copyable blob descriptor

@@ -249,11 +249,11 @@ OBJS-ENTRY-SIZE 8 * XBUF _LO12-entries
     _LO12-other$ 0x43 0x53 _LO12-create LIBPA-S-OK _LO12-status
     _LO12-digest _LO12-count 1 = _LO12-assert
     S" short" 0x44 0x54 _LO12-create LIBPA-S-OK _LO12-status
-    OBJS-E-PACK OBJS-FOLDER-PACKS _LO12-listed 1 = _LO12-assert
+    OBJS-E-PACK OBJS-FOLDER-PACKS _LO12-listed 2 = _LO12-assert
     \ A sweep with nothing left over keeps every file.
     _LO12-sweep LIBPA-S-OK _LO12-status
     _LO12-digest _LO12-loose-path _LO12-present? _LO12-assert
-    OBJS-E-PACK OBJS-FOLDER-PACKS _LO12-listed 1 = _LO12-assert
+    OBJS-E-PACK OBJS-FOLDER-PACKS _LO12-listed 2 = _LO12-assert
     _LO12-stack ;
 
 \ A name the store did not make fails the sweep.

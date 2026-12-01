@@ -29,7 +29,7 @@ CREATE _LS12-binding VFS-BINDING-DESC-SIZE ALLOT
 CREATE _LS12-identity PERSIST-IDENTITY-SIZE ALLOT
 CREATE _LS12-bootstrap RID-SIZE ALLOT
 LIBPA-RECORD-MAX PERSIST-RECORD-HEADER-SIZE + CONSTANT _LS12-buffer-u
-8192 CONSTANT _LS12-map-u
+8192 CONSTANT _LS12-audit-map-u
 
 CREATE _LS12-store PSTORE-SIZE ALLOT
 CREATE _LS12-pwork PSTORE-WORK-SIZE ALLOT
@@ -37,7 +37,7 @@ _LS12-buffer-u XBUF _LS12-buffer
 CREATE _LS12-adapter LIBPA-SIZE ALLOT
 CREATE _LS12-objects OBJS-SIZE ALLOT
 LIBPA-INDEX-WORK-SIZE XBUF _LS12-work
-_LS12-map-u XBUF _LS12-map
+_LS12-audit-map-u XBUF _LS12-audit-map
 GUARD _LS12-guard
 
 CREATE _LS12-store-c PSTORE-SIZE ALLOT
@@ -45,7 +45,7 @@ CREATE _LS12-pwork-c PSTORE-WORK-SIZE ALLOT
 _LS12-buffer-u XBUF _LS12-buffer-c
 CREATE _LS12-adapter-c LIBPA-SIZE ALLOT
 LIBPA-INDEX-WORK-SIZE XBUF _LS12-work-c
-_LS12-map-u XBUF _LS12-map-c
+_LS12-audit-map-u XBUF _LS12-audit-map-c
 GUARD _LS12-guard-c
 
 CREATE _LS12-draft LIBRARY-DOCUMENT-INITIAL-DRAFT-SIZE ALLOT
@@ -127,7 +127,7 @@ CREATE _LS12-read-rid RID-SIZE ALLOT
         OBJS-INIT PERSIST-S-OK _LS12-status
     _LS12-store _LS12-objects _LS12-adapter LIBPA-INIT
         LIBPA-S-OK _LS12-status
-    _LS12-map _LS12-map-u _LS12-pwork _LS12-adapter _LS12-work
+    _LS12-audit-map _LS12-audit-map-u _LS12-pwork _LS12-adapter _LS12-work
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _LS12-status
     _LS12-objects _LS12-work LIBPA-INDEX-OBJECTS-WORK OBJS-PREPARE
         PERSIST-S-OK _LS12-status
@@ -145,7 +145,7 @@ CREATE _LS12-read-rid RID-SIZE ALLOT
         PSTORE-WORK-INIT PERSIST-S-OK _LS12-status
     _LS12-store-c _LS12-objects _LS12-adapter-c LIBPA-INIT
         LIBPA-S-OK _LS12-status
-    _LS12-map-c _LS12-map-u _LS12-pwork-c _LS12-adapter-c _LS12-work-c
+    _LS12-audit-map-c _LS12-audit-map-u _LS12-pwork-c _LS12-adapter-c _LS12-work-c
         LIBPA-INDEX-WORK-INIT LIBPA-S-OK _LS12-status
     _LS12-store-c _LS12-pwork-c PSTORE-PROVISION PERSIST-S-OK _LS12-status
     _LS12-adapter-c _LS12-work-c LIBPA-INDEX-OPEN ;

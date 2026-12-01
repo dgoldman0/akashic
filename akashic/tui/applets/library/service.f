@@ -52,12 +52,16 @@ LIBRARY-REPOSITORY-S-FAULT     CONSTANT LIBRARY-SERVICE-S-FAULT
 LIBRARY-REPOSITORY-S-READ-ONLY CONSTANT LIBRARY-SERVICE-S-READ-ONLY
 \ A Library stored in a format this code does not read.
 LIBRARY-REPOSITORY-S-FORMAT CONSTANT LIBRARY-SERVICE-S-FORMAT
+\ A save the volume has no room for, after the Library freed what it
+\ could.
+LIBRARY-REPOSITORY-S-NO-SPACE CONSTANT LIBRARY-SERVICE-S-NO-SPACE
 
 : _LIBSVC-STATUS?  ( status -- flag )
     DUP LIBRARY-SERVICE-S-OK >=
     OVER LIBRARY-SERVICE-S-IDEMPOTENCY-MISMATCH <= AND
     OVER LIBRARY-SERVICE-S-READ-ONLY = OR
-    SWAP LIBRARY-SERVICE-S-FORMAT = OR ;
+    OVER LIBRARY-SERVICE-S-FORMAT = OR
+    SWAP LIBRARY-SERVICE-S-NO-SPACE = OR ;
 
 : _LIBSVC-DROP3  ( x1 x2 x3 -- ) 2DROP DROP ;
 : _LIBSVC-DROP4  ( x1 x2 x3 x4 -- ) 2DROP 2DROP ;
@@ -355,13 +359,28 @@ _LSW-QUERY LIBRARY-QUERY-WORK-SIZE + CONSTANT LIBRARY-SERVICE-WORK-SIZE
         2 PICK _LSW.ARG7 !
     DROP R> DROP ;
 
+\ Run BODY-XT as the repository's owner.  A body the volume had no room
+\ for runs again once the Library has freed space, until it succeeds or
+\ nothing is left to free.
+: _LIBSVC-OWNED  ( service work body-xt -- repository-status )
+    >R
+    BEGIN
+        DUP R@
+        3 PICK _LS.REPOSITORY @
+        4 PICK _LS.REPOSITORY-WORK @
+            LIBRARY-REPOSITORY-WITH-OWNER
+        DUP LIBRARY-REPOSITORY-S-NO-SPACE =
+    WHILE
+        DROP
+        OVER _LS.REPOSITORY @ 2 PICK _LS.REPOSITORY-WORK @
+            LIBRARY-REPOSITORY-RECLAIM-SPACE NIP
+        ?DUP IF NIP NIP R> DROP EXIT THEN
+    REPEAT
+    NIP NIP R> DROP ;
+
 : _LIBSVC-DISPATCH-ENTERED
   ( service work body-xt -- service-status )
-    >R
-    DUP R>
-    3 PICK _LS.REPOSITORY @
-    4 PICK _LS.REPOSITORY-WORK @
-        LIBRARY-REPOSITORY-WITH-OWNER
+    >R 2DUP R> _LIBSVC-OWNED
     DUP IF DUP 2 PICK _LSW.STATUS ! THEN
     DROP
     DUP _LSW.STATUS @

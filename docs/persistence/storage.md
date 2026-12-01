@@ -253,6 +253,14 @@ exist stays absent: `PSTORE-OPEN` returns `PERSIST-S-ABSENT` and nothing is
 created. `PERSIST-S-READ-ONLY` is 16, past the statuses 11 to 15 that the
 layers above add as their own, and `PERSIST-STATUS?` accepts it with 0 to 10.
 
+A page or segment append the volume has no room for, whose binding answered
+`VFS-E-NOSPC`, answers `PERSIST-S-NO-SPACE`, 18, as an object store write
+does. The proposal is aborted like any other failed one, and a caller that
+can free space, as the Library's reclaim does, runs it again.
+`PERSIST-STATUS?` accepts it with the read-only and format statuses, and
+`PERSIST-WRITE-STATUS ( no-space? -- status )` gives a failed write's
+status.
+
 `PSTORE-BEGIN-READ ( store work -- status )` begins a transaction that only
 reads, on any store. It sees the current root as `PSTORE-BEGIN`'s transaction
 does and reconciles nothing, since its reads stop at that root's bounds.
@@ -409,7 +417,12 @@ state takes the space of its first transaction. The cold audit then compares
 pending tags with each slot's generation in that space, which the consumer
 states from its enumerator with `RECLAIM-AUDIT-SLOT-GENERATION!`.
 `RECLAIM-FREE-BATCH` makes pages an earlier transaction issued reusable at once
-when the consumer knows no durable root names them.
+when the consumer knows no durable root names them. A consumer that keeps
+reusable pages back for later transactions sets a floor with
+`RECLAIM-TX-FLOOR!`: while no more pages than the floor are reusable,
+allocation in that transaction, its bucket pages included, takes the
+high-water id, and a step promotes until the floor plus its requested count
+are reusable. Each transaction begins at a floor of zero.
 
 ```forth
 RECLAIM-STATE-INIT
@@ -419,6 +432,7 @@ RECLAIM-AUDIT-WORK-INIT
 RECLAIM-AUDIT-CURRENT
 RECLAIM-TX-BEGIN
 RECLAIM-TX-GENERATIONS!
+RECLAIM-TX-FLOOR!
 RECLAIM-TX-ROOM?
 RECLAIM-CLAIM-HIGH-WATER
 RECLAIM-ALLOCATE
@@ -705,10 +719,10 @@ traversal, but callbacks within that window retain the cursor path and
 one-page cache instead of reopening an operation for every row. Blob ranges
 account for one complete manifest path per touched chunk.
 
-The Library index workspace is exactly 204,608 bytes. Its largest constituents
+The Library index workspace is exactly 204,672 bytes. Its largest constituents
 are one 17,672-byte B+tree workspace, one 46,960-byte blob workspace, one
 33,592-byte object store workspace with its 32 KiB chunk buffer, one
-10,824-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
+10,832-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
 4,856-byte reclaim audit workspace, twenty 80-byte tree descriptors, two
 arrays of twenty 64-byte roots, the reclaim state a staged mutation began
 from, the current/old document and collection stages, one 4,032-byte page

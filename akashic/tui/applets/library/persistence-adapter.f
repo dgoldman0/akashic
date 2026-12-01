@@ -42,6 +42,7 @@ PERSIST-S-NOT-FOUND CONSTANT LIBPA-S-NOT-FOUND
 PERSIST-S-FAULT     CONSTANT LIBPA-S-FAULT
 PERSIST-S-READ-ONLY CONSTANT LIBPA-S-READ-ONLY
 PERSIST-S-FORMAT    CONSTANT LIBPA-S-FORMAT
+PERSIST-S-NO-SPACE  CONSTANT LIBPA-S-NO-SPACE
 
 0x4C49425041303132 CONSTANT _LIBPA-MAGIC       \ "LIBPA012"
 
@@ -62,7 +63,9 @@ CREATE _LIBPA-ROOT-MAGIC
 \ spans several physical transactions publishes each intermediate root with
 \ the page count it began at (MUTATION-BASE), the page count of that
 \ publication (MUTATION-END) and the application root page it began from
-\ (MUTATION-ROOT); every other root holds -1 in all three.  Flags are zero.
+\ (MUTATION-ROOT); every other root holds -1 in all three.  A pack the
+\ reclaim is draining into the spare, and how far it has copied, are zero
+\ when there is none.  Flags are zero.
 
  0 CONSTANT _LIBPAR-MAGIC
  8 CONSTANT _LIBPAR-FLAGS
@@ -80,7 +83,9 @@ CREATE _LIBPA-ROOT-MAGIC
 1520 CONSTANT _LIBPAR-MUTATION-BASE
 1528 CONSTANT _LIBPAR-MUTATION-END
 1536 CONSTANT _LIBPAR-MUTATION-ROOT
-1544 CONSTANT _LIBPAR-RESERVED
+1544 CONSTANT _LIBPAR-DRAIN-PACK
+1552 CONSTANT _LIBPAR-DRAIN-OFFSET
+1560 CONSTANT _LIBPAR-RESERVED
 
 \ One kept revision's content, as a history row holds it: the revision's
 \ content revision, kind, media, length, the mutation sequence that made
@@ -97,7 +102,7 @@ CREATE _LIBPA-ROOT-MAGIC
 \ An objects row: where a text's record lies and how many history rows name
 \ the text.  A pack row: how far the pack is written, the size claimed for
 \ it, the newest creation sequence among the revisions whose texts it holds,
-\ and its state.
+\ its state, and the bytes of its records no objects row names any more.
 OBJS-LOC-SIZE CONSTANT _LIBPAO-COUNT
 _LIBPAO-COUNT 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
 
@@ -105,7 +110,8 @@ _LIBPAO-COUNT 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
  8 CONSTANT _LIBPAK-SIZE
 16 CONSTANT _LIBPAK-BOUNDARY
 24 CONSTANT _LIBPAK-STATE
-32 CONSTANT LIBPA-PACK-ROW-SIZE
+32 CONSTANT _LIBPAK-DEAD
+40 CONSTANT LIBPA-PACK-ROW-SIZE
 1 CONSTANT _LIBPAK-OPEN      \ the youngest pack, taking short texts
 2 CONSTANT _LIBPAK-SEALED    \ cut at its size
 3 CONSTANT _LIBPAK-SPARE     \ claimed, waiting for a reclaim's copy
@@ -817,7 +823,13 @@ _LIBPIX-START-RECLAIM-OFF RECLAIM-STATE-SIZE +
 _LIBPIX-OLDER-LOGICAL-OFF 8 + CONSTANT _LIBPIX-MUTATION-END-OFF
 _LIBPIX-MUTATION-END-OFF 8 + CONSTANT _LIBPIX-INTERMEDIATE-OFF
 _LIBPIX-INTERMEDIATE-OFF 8 + CONSTANT _LIBPIX-KEEP-OLD-ROOT-OFF
-_LIBPIX-KEEP-OLD-ROOT-OFF 8 + CONSTANT _LIBPIX-TEMP-ROOT-OFF
+_LIBPIX-KEEP-OLD-ROOT-OFF 8 + CONSTANT _LIBPIX-POOL-OPEN-OFF
+_LIBPIX-POOL-OPEN-OFF 8 + CONSTANT _LIBPIX-DRAIN-PACK-OFF
+_LIBPIX-DRAIN-PACK-OFF 8 + CONSTANT _LIBPIX-DRAIN-OFFSET-OFF
+_LIBPIX-DRAIN-OFFSET-OFF 8 + CONSTANT _LIBPIX-FREED-OFF
+_LIBPIX-FREED-OFF 8 + CONSTANT _LIBPIX-COPY-WORK-OFF
+_LIBPIX-COPY-WORK-OFF 8 + CONSTANT _LIBPIX-RECLAIM-LIMIT-OFF
+_LIBPIX-RECLAIM-LIMIT-OFF 8 + CONSTANT _LIBPIX-TEMP-ROOT-OFF
 _LIBPIX-TEMP-ROOT-OFF PBTREE-ROOT-SIZE + CONSTANT _LIBPIX-BLOB-OFF
 _LIBPIX-BLOB-OFF PBLOB-SIZE + CONSTANT _LIBPIX-CURSOR-OFF
 _LIBPIX-CURSOR-OFF PBTREE-CURSOR-SIZE + CONSTANT _LIBPIX-KEY0-OFF
@@ -936,6 +948,12 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
 \ Set while an intermediate root is being published.
 : _LIBPIX.INTERMEDIATE   ( work -- a ) _LIBPIX-INTERMEDIATE-OFF + ;
 : _LIBPIX.KEEP-OLD-ROOT  ( work -- a ) _LIBPIX-KEEP-OLD-ROOT-OFF + ;
+: _LIBPIX.POOL-OPEN      ( work -- a ) _LIBPIX-POOL-OPEN-OFF + ;
+: _LIBPIX.DRAIN-PACK     ( work -- a ) _LIBPIX-DRAIN-PACK-OFF + ;
+: _LIBPIX.DRAIN-OFFSET   ( work -- a ) _LIBPIX-DRAIN-OFFSET-OFF + ;
+: _LIBPIX.FREED          ( work -- a ) _LIBPIX-FREED-OFF + ;
+: _LIBPIX.COPY-WORK      ( work -- a ) _LIBPIX-COPY-WORK-OFF + ;
+: _LIBPIX.RECLAIM-LIMIT  ( work -- a ) _LIBPIX-RECLAIM-LIMIT-OFF + ;
 \ The logical generations of the newest root slot and of the other one,
 \ which fence the reuse of retired pages.
 : _LIBPIX.PUBLISHED-LOGICAL  ( work -- a ) _LIBPIX-PUBLISHED-LOGICAL-OFF + ;
@@ -996,6 +1014,25 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
 
 : _LIBPIX-STAGING-ROOT  ( index work -- root )
     SWAP PBTREE-ROOT-SIZE * _LIBPIX-STAGING-ROOTS-OFF + + ;
+
+\ The height of the tallest of the trees whose roots start at ROOTS.
+: _LIBPIX-TALLEST  ( roots -- height )
+    0 _LIBPIX-TREE-COUNT 0 ?DO
+        OVER I PBTREE-ROOT-SIZE * + PBTREE-ROOT-HEIGHT@ MAX
+    LOOP
+    NIP ;
+
+\ The pool of reusable pages that ordinary commits leave for freeing space
+\ on a full volume.  Its first commit changes five trees, 2H+1 pages each
+\ at the tallest tree's height H, and each of its two commits adds an
+\ application root and at most nine reclaim bucket pages.
+: _LIBPIX-POOL-PAGES  ( index-work -- count )
+    DUP _LIBPIX.STAGING-ACTIVE @ IF
+        _LIBPIX-STAGING-ROOTS-OFF
+    ELSE
+        _LIBPIX-ROOTS-OFF
+    THEN
+    + _LIBPIX-TALLEST 1 MAX 2 * 1+ 5 * 20 + ;
 
 \ Whether the loaded root, or the staged mutation under way, retains pages
 \ from MUTATION-BASE up.
@@ -1435,9 +1472,20 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         LIBPA-S-CORRUPT
     THEN ;
 
-\ The object sequence and the two pack numbers are counts or zero.
+\ The object sequence and the pack numbers are counts or zero; a drain
+\ under way has a spare to copy into, and none has no offset.
 : _LIBPA-ROOT-OBJECTS?  ( payload -- flag )
     DUP _LIBPAR-OBJECT-SEQUENCE + @ 0< IF DROP 0 EXIT THEN
+    DUP _LIBPAR-DRAIN-OFFSET + @ 0< IF DROP 0 EXIT THEN
+    DUP _LIBPAR-DRAIN-PACK + @ DUP 0< IF 2DROP 0 EXIT THEN
+    IF
+        DUP _LIBPAR-SPARE-PACK + @ 0= IF DROP 0 EXIT THEN
+        DUP _LIBPAR-DRAIN-PACK + @ OVER _LIBPAR-OBJECT-SEQUENCE + @ > IF
+            DROP 0 EXIT
+        THEN
+    ELSE
+        DUP _LIBPAR-DRAIN-OFFSET + @ IF DROP 0 EXIT THEN
+    THEN
     DUP _LIBPAR-YOUNGEST-PACK + @ 0< IF DROP 0 EXIT THEN
     DUP _LIBPAR-SPARE-PACK + @ 0< IF DROP 0 EXIT THEN
     DUP _LIBPAR-YOUNGEST-PACK + @ OVER _LIBPAR-OBJECT-SEQUENCE + @ >
@@ -1520,6 +1568,10 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         R@ _LIBPIX.YOUNGEST-PACK !
     R@ _LIBPIX.PAGE _LIBPAR-SPARE-PACK + @
         R@ _LIBPIX.SPARE-PACK !
+    R@ _LIBPIX.PAGE _LIBPAR-DRAIN-PACK + @
+        R@ _LIBPIX.DRAIN-PACK !
+    R@ _LIBPIX.PAGE _LIBPAR-DRAIN-OFFSET + @
+        R@ _LIBPIX.DRAIN-OFFSET !
     R@ _LIBPIX.PAGE _LIBPAR-RESERVED +
         PERSIST-PAGE-PAYLOAD-SIZE _LIBPAR-RESERVED -
         _LIBPA-ZERO? 0= IF
@@ -1574,6 +1626,10 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         R@ _LIBPIX.PAGE _LIBPAR-YOUNGEST-PACK + !
     R@ _LIBPIX.SPARE-PACK @
         R@ _LIBPIX.PAGE _LIBPAR-SPARE-PACK + !
+    R@ _LIBPIX.DRAIN-PACK @
+        R@ _LIBPIX.PAGE _LIBPAR-DRAIN-PACK + !
+    R@ _LIBPIX.DRAIN-OFFSET @
+        R@ _LIBPIX.PAGE _LIBPAR-DRAIN-OFFSET + !
     R@ _LIBPIX.INTERMEDIATE @ IF
         R@ _LIBPIX.PSTORE-WORK @ PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @
             R@ _LIBPIX.MUTATION-END !
@@ -1919,6 +1975,8 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     0 R@ _LIBPIX.OBJECT-SEQUENCE !
     0 R@ _LIBPIX.YOUNGEST-PACK !
     0 R@ _LIBPIX.SPARE-PACK !
+    0 R@ _LIBPIX.DRAIN-PACK !
+    0 R@ _LIBPIX.DRAIN-OFFSET !
     0 R@ _LIBPIX.AUDIT-MAP-U !
     R@ _LIBPIX.BOOTSTRAP-ID RID-SIZE 0 FILL
     0 R@ _LIBPIX.STAGING-ACTIVE !
@@ -2079,6 +2137,12 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
             R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
         THEN DROP
     THEN
+    \ Ordinary commits leave the pool to the commits that free space.
+    R@ _LIBPIX.POOL-OPEN @ IF 0 ELSE R@ _LIBPIX-POOL-PAGES THEN
+    R@ _LIBPIX.RECLAIM-WORK RECLAIM-TX-FLOOR!
+    DUP IF
+        _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
+    THEN DROP
     0 R@ _LIBPIX.DOCUMENT-N !
     0 R@ _LIBPIX.EDGE-N !
     0 R@ _LIBPIX.RAW-N !
@@ -2532,6 +2596,65 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     DUP IF R> _LIBPIX-CLEANUP-RESTORE EXIT THEN
     R> DROP ;
 
+\ Grow the file by one page for the pool: claimed at the high-water mark,
+\ written and discarded in the same commit, so no root names it and it is
+\ reusable at once.
+: _LIBPIX-POOL-REFILL-PAGE  ( index-work -- status )
+    >R
+    R@ _LIBPIX-ALLOCATE-GROWTH ?DUP IF
+        NIP _LIBPA-PERSIST>STATUS R> DROP EXIT
+    THEN
+    R@ _LIBPIX.START-RECLAIM !
+    R@ _LIBPIX.PAGE PERSIST-PAGE-PAYLOAD-SIZE 2DUP 0 FILL
+    R@ _LIBPIX.START-RECLAIM @
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
+    R@ _LIBPIX.PSTORE-WORK @ PSTORE-WRITE-PAGE-TX
+    ?DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN
+    R@ _LIBPIX.START-RECLAIM 1 R@ _LIBPIX.RECLAIM-WORK
+        RECLAIM-DISCARD-BATCH _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ Grow the file by COUNT pages for the pool in one physical-only commit.
+: _LIBPIX-POOL-REFILL-BATCH  ( count index-work -- status )
+    >R
+    R@ _LIBPIX-BEGIN-RUN ?DUP IF NIP R> DROP EXIT THEN
+    BEGIN DUP 0> WHILE
+        R@ _LIBPIX-POOL-REFILL-PAGE ?DUP IF
+            NIP R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
+        THEN
+        1-
+    REPEAT
+    DROP
+    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    R@ _LIBPIX-PUBLISH-RUN
+    R> DROP ;
+
+\ The pages the pool holds or will hold: reusable ones, and retired ones
+\ that become reusable once both root slots pass them.
+: _LIBPIX-POOL-HELD  ( index-work -- pages|-1 )
+    _LIBPIX.RECLAIM DUP RECLAIM-REUSABLE-COUNT@ SWAP RECLAIM-RETIRED-COUNT@
+    2DUP 0< SWAP 0< OR IF 2DROP -1 EXIT THEN + ;
+
+\ Fill the pool from new pages while the volume has room.  The pages the
+\ reclaim of a full volume takes come back as the pages it retires pass
+\ the fence, since ordinary commits leave the pool alone.
+: _LIBPIX-POOL-REFILL  ( index-work -- status )
+    >R
+    BEGIN
+        R@ _LIBPIX-POOL-HELD
+        DUP 0< IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        R@ _LIBPIX-POOL-PAGES OVER -
+        DUP 0>
+    WHILE
+        RECLAIM-DISCARD-MAX MIN R@ _LIBPIX-POOL-REFILL-BATCH
+        ?DUP IF NIP R> DROP EXIT THEN
+        \ Each batch adds the pages it discarded.
+        R@ _LIBPIX-POOL-HELD < 0= IF
+            R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+    REPEAT
+    2DROP R> DROP LIBPA-S-OK ;
+
 : _LIBPIX-MUTATION-CLEANUP  ( index-work -- status )
     >R
     BEGIN R@ _LIBPIX-MUTATION-ACTIVE? WHILE
@@ -2542,11 +2665,15 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
 \ The first operation of a staged mutation records where it starts: the
 \ page count, the application root page and the reclaim state, which every
 \ intermediate root keeps; and it clears the marks of the pages it will
-\ issue.  A root an unfinished mutation left is cleaned up first.
+\ issue.  A root an unfinished mutation left is cleaned up first, and an
+\ ordinary mutation fills the pool before it starts.
 : _LIBPIX-MUTATION-START  ( index-work -- status )
     >R
     R@ _LIBPIX-MUTATION-ACTIVE? IF
         R@ _LIBPIX-MUTATION-CLEANUP ?DUP IF R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX.POOL-OPEN @ 0= IF
+        R@ _LIBPIX-POOL-REFILL ?DUP IF R> DROP EXIT THEN
     THEN
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-CURRENT-ROOT@
     DUP 0= IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
@@ -2566,22 +2693,20 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
 \ ledgers for that path, a reusable bucket it may empty, one step, and the
 \ next publication's application root and reclaim metadata.
 : _LIBPIX-STAGING-MUTATION-PAGES  ( index-work -- count )
-    0
-    _LIBPIX-TREE-COUNT 0 ?DO
-        I 2 PICK _LIBPIX-STAGING-ROOT PBTREE-ROOT-HEIGHT@ MAX
-    LOOP
-    2 * 1+
-    NIP ;
+    _LIBPIX-STAGING-ROOTS-OFF + _LIBPIX-TALLEST 2 * 1+ ;
 
-: _LIBPIX-STAGE-NEXT-ROOM?  ( index-work -- flag )
+: _LIBPIX-OPS-ROOM?  ( ops index-work -- flag )
     >R
     R@ _LIBPIX-STAGING-MUTATION-PAGES
-    DUP 1+ RECLAIM-FINALIZE-RETIREMENT-MAX 2 * +
-    OVER RECLAIM-ALLOCATION-RETIREMENT-MAX + RECLAIM-STEP-RETIREMENT-MAX +
-        RECLAIM-FINALIZE-RETIREMENT-MAX +
-    ROT RECLAIM-FINALIZE-RETIREMENT-MAX 2 * +
+    2DUP 1+ * RECLAIM-FINALIZE-RETIREMENT-MAX 2 * +
+    2 PICK 2 PICK RECLAIM-ALLOCATION-RETIREMENT-MAX +
+        RECLAIM-STEP-RETIREMENT-MAX + * RECLAIM-FINALIZE-RETIREMENT-MAX +
+    2SWAP * RECLAIM-FINALIZE-RETIREMENT-MAX 2 * +
     R@ _LIBPIX.RECLAIM-WORK RECLAIM-TX-ROOM?
     R> DROP ;
+
+: _LIBPIX-STAGE-NEXT-ROOM?  ( index-work -- flag )
+    1 SWAP _LIBPIX-OPS-ROOM? ;
 
 : _LIBPIX-STAGE-BEGIN  ( index-work -- status )
     >R
@@ -2654,6 +2779,9 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R@ _LIBPIX-STAGE-NEXT-ROOM? IF
         R> DROP LIBPA-S-OK EXIT
     THEN
+    \ Commits that free space never grow the file, where an intermediate
+    \ root takes its page; their batches stop before the room ends.
+    R@ _LIBPIX.POOL-OPEN @ IF R> DROP LIBPA-S-OK EXIT THEN
     \ The just-completed mutation was admitted with room for this publication.
     \ Persist the visible roots without advancing the logical generation, then
     \ continue from the in-memory staging roots in a fresh transaction.
@@ -2845,11 +2973,31 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     THEN
     <= R> DROP ;
 
+\ Create the spare pack, claimed whole at the pack size, in the staged
+\ mutation under way.
+: _LIBPIX-SPARE-CREATE  ( index-work -- status )
+    >R
+    R@ _LIBPIX-OBJECT-SEQUENCE-NEXT ?DUP IF NIP R> DROP EXIT THEN
+    DUP R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-CREATE
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.PACK-ROW LIBPA-PACK-ROW-SIZE 0 FILL
+    R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@
+        R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + !
+    _LIBPAK-SPARE R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + !
+    DUP R@ _LIBPIX.SPARE-PACK !
+    R@ _LIBPIX-PACK-ROW-PUT
+    R> DROP ;
+
 \ Start a new youngest pack for a record of RECORD-U bytes: claimed whole
 \ at the cut size, or at the record's size when that is larger, on a
 \ volume without sparse files; empty on a sparse one, where it grows.
+\ The first pack brings the spare a drain copies into.
 : _LIBPIX-PACK-START  ( record-u index-work -- status )
     >R
+    R@ _LIBPIX.SPARE-PACK @ 0= IF
+        R@ _LIBPIX-SPARE-CREATE ?DUP IF NIP R> DROP EXIT THEN
+    THEN
     R@ _LIBPIX-OBJECTS-STORE OBJS-SPARSE? IF
         DROP 0
     ELSE
@@ -2867,7 +3015,7 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R> DROP ;
 
 \ The youngest pack with room for a record of RECORD-U bytes: the current
-\ one, or, once that is cut, the spare one or a new one.
+\ one, or, once that is cut, a new one.  The spare waits for a drain.
 : _LIBPIX-PACK-FOR  ( record-u index-work -- status )
     >R
     R@ _LIBPIX.YOUNGEST-PACK @ ?DUP IF
@@ -2877,17 +3025,6 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
         R@ _LIBPIX.YOUNGEST-PACK @ R@ _LIBPIX-PACK-ROW-PUT
         ?DUP IF NIP R> DROP EXIT THEN
         0 R@ _LIBPIX.YOUNGEST-PACK !
-    THEN
-    R@ _LIBPIX.SPARE-PACK @ ?DUP IF
-        R@ _LIBPIX-PACK-ROW-STAGED@ ?DUP IF NIP R> DROP EXIT THEN
-        _LIBPAK-OPEN R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + !
-        DUP R@ _LIBPIX-PACK-FITS? IF
-            DROP
-            R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX.YOUNGEST-PACK !
-            0 R@ _LIBPIX.SPARE-PACK !
-            R@ _LIBPIX.YOUNGEST-PACK @ R@ _LIBPIX-PACK-ROW-PUT
-            R> DROP EXIT
-        THEN
     THEN
     R> _LIBPIX-PACK-START ;
 
@@ -2992,6 +3129,16 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R@ _LIBPIX.KEY0 LIBPI-OBJECT-KEY-SIZE _LIBPIX-OBJECTS
         R@ _LIBPIX-DELETE-STAGED
     ?DUP IF NIP R> DROP EXIT THEN
+    \ A packed text's record stays in its pack as dead bytes.
+    R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED = IF
+        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW-STAGED@
+        DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+        ?DUP IF NIP R> DROP EXIT THEN
+        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.BYTES @
+            R@ _LIBPIX.PACK-ROW _LIBPAK-DEAD + +!
+        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW-PUT
+        ?DUP IF NIP R> DROP EXIT THEN
+    THEN
     R@ _LIBPIX.LOGICAL-GENERATION @ 1+ SWAP R@ _LIBPIX.KEY0
         LIBPI-PENDING-KEY _LIBPA-LIB>STATUS ?DUP IF R> DROP EXIT THEN
     R@ _LIBPIX.KEY0 LIBPI-PENDING-KEY-SIZE
@@ -5301,19 +5448,37 @@ OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
     REPEAT
     R> DROP LIBPA-S-OK ;
 
-\ Unlink the file a settled pending item named: a text with a file of its
-\ own that no objects row names again.  A packed text's bytes go with its
-\ pack.
-: _LIBPIX-PENDING-UNLINK  ( item index-work -- status )
+\ Unlink a drained pack's file once no pack row names it again.
+: _LIBPIX-PENDING-PACK-UNLINK  ( loc index-work -- status )
     >R
-    DUP LIBPI-PENDING-KEY-SIZE + OBJS-LOC.KIND @ OBJS-LOOSE <> IF
-        DROP R> DROP LIBPA-S-OK EXIT
-    THEN
-    8 + DUP R@ _LIBPIX-OBJECT-ROW@
+    DUP OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW@
     DUP LIBPA-S-OK = IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
     DUP LIBPA-S-NOT-FOUND <> IF NIP R> DROP EXIT THEN DROP
+    DUP OBJS-LOC.BYTES @ SWAP OBJS-LOC.SEQ @
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-PACK
+    _LIBPA-PERSIST>STATUS
+    DUP 0= IF SWAP R@ _LIBPIX.FREED +! ELSE NIP THEN
+    R> DROP ;
+
+\ Unlink the file a settled pending item named: a text with a file of its
+\ own that no objects row names again, or a drained pack, whose location
+\ has no offset.  A packed text's bytes go with its pack.  FREED counts
+\ the bytes of the files that went.
+: _LIBPIX-PENDING-UNLINK  ( item index-work -- status )
+    >R
+    DUP LIBPI-PENDING-KEY-SIZE +
+    DUP OBJS-LOC.KIND @ OBJS-PACKED = IF
+        DUP OBJS-LOC.OFFSET @ 0< 0= IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+        NIP R> _LIBPIX-PENDING-PACK-UNLINK EXIT
+    THEN
+    DUP OBJS-LOC.KIND @ OBJS-LOOSE <> IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    OBJS-LOC.BYTES @ SWAP
+    8 + DUP R@ _LIBPIX-OBJECT-ROW@
+    DUP LIBPA-S-OK = IF DROP 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    DUP LIBPA-S-NOT-FOUND <> IF NIP NIP R> DROP EXIT THEN DROP
     R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-LOOSE
     _LIBPA-PERSIST>STATUS
+    DUP 0= IF SWAP R@ _LIBPIX.FREED +! ELSE NIP THEN
     R> DROP ;
 
 \ Delete the collected batch in a commit, then unlink its files.
@@ -5322,13 +5487,17 @@ OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
     0 R@ _LIBPIX.PROGRESS !
     R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
     0 R@ _LIBPIX.TOTAL-ARG !
-    BEGIN R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ < WHILE
+    BEGIN
+        R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ <
+        R@ _LIBPIX-STAGE-NEXT-ROOM? AND
+    WHILE
         R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-PENDING-ITEM
             LIBPI-PENDING-KEY-SIZE
             _LIBPIX-PENDING R@ _LIBPIX-DELETE-STAGED-EXISTING
         ?DUP IF R> DROP EXIT THEN
         1 R@ _LIBPIX.TOTAL-ARG +!
     REPEAT
+    R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N !
     R@ _LIBPIX-STAGE-QUIET-PUBLISH ?DUP IF R> DROP EXIT THEN
     0 R@ _LIBPIX.TOTAL-ARG !
     BEGIN R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ < WHILE
@@ -5621,6 +5790,410 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
   ( next expected-logical expected-domain out adapter work -- status )
     OVER DROP
     _LIBPIX-DOCUMENT-NO-CONTENT-REPLACE ;
+
+\ ---------------------------------------------------------------------
+\ Freeing space on a full volume
+\ ---------------------------------------------------------------------
+\ The reclaim frees space by deleting the oldest kept revisions that are
+\ no longer current, in age order, so each document keeps an unbroken run
+\ of its newest revisions.  A loose text goes once no revision names it.
+\ A pack goes whole: once every non-current revision created before its
+\ boundary is gone and it holds dead records or claimed space past its
+\ length, the texts something still names are copied into the spare pack,
+\ which then becomes the youngest, and the pack waits in the pending tree
+\ like a loose text.  Each batch is
+\ one transaction whose pages come from the pool and from pages earlier
+\ batches retired; it never publishes an intermediate root, whose page
+\ would have to come from growth.  The settle that follows each batch
+\ moves both root slots past it and unlinks the files.  When the volume
+\ has no room for a batch's pages, one more commit lets the pages earlier
+\ batches retired pass the fence, and the batch runs again one unit at a
+\ time.
+
+\ A kept revision's deletion changes its history, reference and age rows,
+\ its text's objects row, and when the text goes, its pack's row and a
+\ pending row.  A copy into the spare changes the text's objects row and
+\ the spare's row; finishing a drain changes three pack rows and adds a
+\ pending row.
+6 CONSTANT _LIBPIX-REVISION-OPS
+2 CONSTANT _LIBPIX-COPY-OPS
+4 CONSTANT _LIBPIX-DRAIN-END-OPS
+
+\ An age item: the key of a kept revision's age row, then the digest of
+\ the text its history row names.  Both are read before the batch's
+\ transaction begins, since published trees cannot be read inside one.
+LIBPI-AGE-KEY-SIZE OBJS-DIGEST-SIZE + CONSTANT _LIBPIX-AGE-ITEM-SIZE
+RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
+    CONSTANT _LIBPIX-AGE-BATCH-MAX
+
+: _LIBPIX-AGE-ITEM  ( index index-work -- item )
+    _LIBPIX.CONTENT-SCRATCH SWAP _LIBPIX-AGE-ITEM-SIZE * + ;
+
+\ The digest each collected revision's history row names.
+: _LIBPIX-AGE-DIGESTS  ( index-work -- status )
+    >R
+    0
+    BEGIN DUP R@ _LIBPIX.RESULT-N @ < WHILE
+        DUP R@ _LIBPIX-AGE-ITEM
+        DUP 8 + OVER 8 + RID-SIZE + _LIBPIX-U64-BE@
+        R@ _LIBPIX-LOAD-HISTORY ?DUP IF
+            DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+            NIP NIP R> DROP EXIT
+        THEN
+        R@ _LIBPIX.STAGE _LIBPAC.DIGEST SWAP LIBPI-AGE-KEY-SIZE +
+            OBJS-DIGEST-SIZE MOVE
+        1+
+    REPEAT
+    DROP R> DROP LIBPA-S-OK ;
+
+\ Collect the oldest rows of the published age tree into CONTENT-SCRATCH,
+\ at most as many as one transaction can retire pages for, with their
+\ digests; RESULT-N counts them.
+: _LIBPIX-AGE-COLLECT  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.RESULT-N !
+    _LIBPIX-AGE R@ _LIBPIX-ROOT _LIBPIX-AGE R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR PBTREE-CURSOR-INIT _LIBPA-PERSIST>STATUS
+    ?DUP IF R> DROP EXIT THEN
+    BEGIN R@ _LIBPIX.RESULT-N @ _LIBPIX-AGE-BATCH-MAX < WHILE
+        _LIBPIX-AGE R@ _LIBPIX-ROOT _LIBPIX-AGE R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
+        _LIBPA-PERSIST>STATUS
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 R> _LIBPIX-AGE-DIGESTS EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        2DROP
+        DUP LIBPI-AGE-KEY-SIZE <> IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        DROP R@ _LIBPIX.RESULT-N @ R@ _LIBPIX-AGE-ITEM
+            LIBPI-AGE-KEY-SIZE MOVE
+        1 R@ _LIBPIX.RESULT-N +!
+    REPEAT
+    R> _LIBPIX-AGE-DIGESTS ;
+
+\ Delete the kept revision an age item names.
+: _LIBPIX-RECLAIM-REVISION  ( item index-work -- status )
+    >R
+    R@ _LIBPIX.CONTENT LIBPA-CONTENT-DESCRIPTOR-SIZE 0 FILL
+    DUP 8 + R@ _LIBPIX.CONTENT _LIBPAC.RID RID-COPY
+    DUP 8 + RID-SIZE + _LIBPIX-U64-BE@
+        R@ _LIBPIX.CONTENT _LIBPAC.DOMAIN-REVISION !
+    DUP _LIBPIX-U64-BE@ R@ _LIBPIX.CONTENT _LIBPAC.CREATED !
+    LIBPI-AGE-KEY-SIZE + R@ _LIBPIX.CONTENT _LIBPAC.DIGEST
+        OBJS-DIGEST-SIZE MOVE
+    R@ _LIBPIX.CONTENT 0 R> _LIBPIX-REVISION-DELETE ;
+
+\ Whether the age batch deletes the next of the collected revisions.
+: _LIBPIX-AGE-MORE?  ( done index-work -- flag )
+    2DUP _LIBPIX.RESULT-N @ < 0= IF 2DROP 0 EXIT THEN
+    2DUP _LIBPIX.RECLAIM-LIMIT @ < 0= IF 2DROP 0 EXIT THEN
+    NIP _LIBPIX-REVISION-OPS SWAP _LIBPIX-OPS-ROOM? ;
+
+\ The creation a pack's boundary must lie before for the pack to drain:
+\ that of the oldest kept revision the batch leaves; every pack's when it
+\ leaves none, and none when it cannot tell.
+: _LIBPIX-RECLAIM-CUTOFF  ( done index-work -- created )
+    2DUP _LIBPIX.RESULT-N @ < IF _LIBPIX-AGE-ITEM _LIBPIX-U64-BE@ EXIT THEN
+    NIP _LIBPIX.RESULT-N @ _LIBPIX-AGE-BATCH-MAX < IF
+        PERSIST-MAX-SIGNED
+    ELSE
+        0
+    THEN ;
+
+\ The bytes draining a pack would free: its dead records, and the tail
+\ past its length that its claimed size holds.
+: _LIBPIX-PACK-FREEABLE  ( pack-row -- bytes )
+    DUP _LIBPAK-SIZE + @ OVER _LIBPAK-LENGTH + @ - 0 MAX
+    SWAP _LIBPAK-DEAD + @ + ;
+
+\ The claimed tail of the youngest pack, which finishing a drain seals.
+: _LIBPIX-YOUNGEST-TAIL  ( index-work -- bytes status )
+    >R
+    R@ _LIBPIX.YOUNGEST-PACK @ ?DUP 0= IF R> DROP 0 LIBPA-S-OK EXIT THEN
+    R@ _LIBPIX-PACK-ROW@ ?DUP IF R> DROP 0 SWAP EXIT THEN
+    R@ _LIBPIX.PACK-ROW DUP _LIBPAK-SIZE + @ SWAP _LIBPAK-LENGTH + @ - 0 MAX
+    LIBPA-S-OK R> DROP ;
+
+\ Start a drain: the oldest sealed pack whose boundary lies before CUTOFF
+\ and whose dead records and claimed tail exceed the youngest pack's
+\ tail, which the drain seals, when the spare waits and no drain is under
+\ way.
+: _LIBPIX-DRAIN-CHOOSE  ( cutoff index-work -- status )
+    >R
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.SPARE-PACK @ 0= OR IF
+        DROP R> DROP LIBPA-S-OK EXIT
+    THEN
+    R@ _LIBPIX-YOUNGEST-TAIL ?DUP IF NIP NIP R> DROP EXIT THEN
+    _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR PBTREE-CURSOR-INIT _LIBPA-PERSIST>STATUS
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
+        _LIBPA-PERSIST>STATUS
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 2DROP R> R> DROP EXIT THEN
+        LIBPA-PACK-ROW-SIZE <> IF
+            2DROP 2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+        SWAP LIBPI-PACK-KEY-SIZE <> IF
+            2DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+        DUP _LIBPAK-STATE + @ _LIBPAK-SEALED =
+        OVER _LIBPIX-PACK-FREEABLE 4 PICK > AND
+        OVER _LIBPAK-BOUNDARY + @ 5 PICK < AND IF
+            DROP _LIBPIX-U64-BE@ R@ _LIBPIX.DRAIN-PACK !
+            0 R@ _LIBPIX.DRAIN-OFFSET !
+            2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        2DROP
+    AGAIN ;
+
+\ One batch of the oldest kept revisions, then the drain it makes
+\ possible, which the next batch starts.  NOT-FOUND, without a commit,
+\ when no kept revision is left to delete.
+: _LIBPIX-AGE-BATCH  ( index-work -- status )
+    >R
+    R@ _LIBPIX-AGE-COLLECT ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.RESULT-N @ 0= IF R> DROP LIBPA-S-NOT-FOUND EXIT THEN
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    0
+    BEGIN DUP R@ _LIBPIX-AGE-MORE? WHILE
+        DUP R@ _LIBPIX-AGE-ITEM R@ _LIBPIX-RECLAIM-REVISION
+        ?DUP IF NIP R> DROP EXIT THEN
+        1+
+    REPEAT
+    DUP 0= IF DROP R> DROP LIBPA-S-CAPACITY EXIT THEN
+    R@ _LIBPIX-STAGE-FINAL-PUBLISH ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX-RECLAIM-CUTOFF R> _LIBPIX-DRAIN-CHOOSE ;
+
+\ Whether the objects row read last names the draining pack's record at
+\ the drain offset.
+: _LIBPIX-DRAIN-LIVE?  ( index-work -- flag )
+    >R
+    R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED =
+    R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX.DRAIN-PACK @ = AND
+    R@ _LIBPIX.OBJECT-ROW OBJS-LOC.OFFSET @ R@ _LIBPIX.DRAIN-OFFSET @ = AND
+    R> DROP ;
+
+\ The record at the drain offset: a text something still names there is
+\ copied to the end of the spare, its objects row moves with it, and the
+\ spare's boundary takes the drained pack's BOUNDARY.  The offset moves
+\ past the record either way.
+: _LIBPIX-DRAIN-RECORD  ( boundary index-work -- copied? status )
+    >R
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.DRAIN-OFFSET @ R@ _LIBPIX.KEY1
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-RECORD@
+    _LIBPA-PERSIST>STATUS ?DUP IF >R 2DROP DROP 0 R> R> DROP EXIT THEN
+    R@ _LIBPIX.KEY1 R@ _LIBPIX-OBJECT-ROW-STAGED@
+    DUP LIBPA-S-NOT-FOUND = IF
+        DROP 0
+    ELSE
+        ?DUP IF >R _LIBPA-DROP3 0 R> R> DROP EXIT THEN
+        R@ _LIBPIX-DRAIN-LIVE?
+    THEN
+    0= IF
+        NIP NIP R@ _LIBPIX.DRAIN-OFFSET +! 0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX-PACK-ROW-STAGED@
+    ?DUP IF >R _LIBPA-DROP3 0 R> R> DROP EXIT THEN
+    R@ _LIBPIX.OBJECT-ROW R@ _LIBPIX.KEY1 3 PICK
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + @
+    R@ _LIBPIX.VALUE R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+    R@ _LIBPIX.COPY-WORK @ OBJS-COPY _LIBPA-PERSIST>STATUS
+    ?DUP IF >R _LIBPA-DROP3 0 R> R> DROP EXIT THEN
+    R@ _LIBPIX.VALUE R@ _LIBPIX.OBJECT-ROW OBJS-LOC-SIZE MOVE
+    R@ _LIBPIX.KEY1 R@ _LIBPIX-OBJECT-ROW-PUT
+    ?DUP IF >R _LIBPA-DROP3 0 R> R> DROP EXIT THEN
+    DUP R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + +!
+    R@ _LIBPIX.DRAIN-OFFSET +!
+    DROP
+    R@ _LIBPIX.PACK-ROW _LIBPAK-BOUNDARY + @ MAX
+        R@ _LIBPIX.PACK-ROW _LIBPAK-BOUNDARY + !
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX-PACK-ROW-PUT
+    ?DUP IF 0 SWAP R> DROP EXIT THEN
+    -1 LIBPA-S-OK R> DROP ;
+
+\ Every record of the draining pack is done: its row goes, its file waits
+\ in the pending tree, the youngest pack is sealed and the spare, which
+\ holds the copies, becomes the youngest.
+: _LIBPIX-DRAIN-FINISH  ( index-work -- status )
+    >R
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX-PACK-ROW-STAGED@ ?DUP IF
+        DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+        R> DROP EXIT
+    THEN
+    R@ _LIBPIX.VALUE OBJS-LOC-SIZE 0 FILL
+    OBJS-PACKED R@ _LIBPIX.VALUE OBJS-LOC.KIND !
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.VALUE OBJS-LOC.SEQ !
+    -1 R@ _LIBPIX.VALUE OBJS-LOC.OFFSET !
+    R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + @
+        R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + @ MAX
+        R@ _LIBPIX.VALUE OBJS-LOC.BYTES !
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX-PACK-KEY! ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-PACK-KEY-SIZE _LIBPIX-PACKS
+        R@ _LIBPIX-DELETE-STAGED-EXISTING ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.KEY1 _LIBPIX-PACK-ID!
+    R@ _LIBPIX.LOGICAL-GENERATION @ 1+ R@ _LIBPIX.KEY1 R@ _LIBPIX.KEY0
+        LIBPI-PENDING-KEY _LIBPA-LIB>STATUS ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-PENDING-KEY-SIZE R@ _LIBPIX.VALUE OBJS-LOC-SIZE
+        _LIBPIX-PENDING R@ _LIBPIX-PUT-STAGED ?DUP IF R> DROP EXIT THEN
+    0 R@ _LIBPIX.DRAIN-PACK !
+    0 R@ _LIBPIX.DRAIN-OFFSET !
+    R@ _LIBPIX.YOUNGEST-PACK @ ?DUP IF
+        DUP R@ _LIBPIX-PACK-ROW-STAGED@ ?DUP IF NIP R> DROP EXIT THEN
+        _LIBPAK-SEALED R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + !
+        R@ _LIBPIX-PACK-ROW-PUT ?DUP IF R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX.SPARE-PACK @ DUP R@ _LIBPIX-PACK-ROW-STAGED@
+    ?DUP IF NIP R> DROP EXIT THEN
+    _LIBPAK-OPEN R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + !
+    DUP R@ _LIBPIX-PACK-ROW-PUT ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.YOUNGEST-PACK !
+    0 R@ _LIBPIX.SPARE-PACK !
+    R> DROP LIBPA-S-OK ;
+
+\ Copy what the draining pack still holds into the spare, record by
+\ record from the drain offset, while the transaction has room; finish
+\ the drain once every record is done.
+: _LIBPIX-DRAIN-STEP  ( index-work -- status )
+    >R
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX-PACK-ROW-STAGED@ ?DUP IF
+        DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+        R> DROP EXIT
+    THEN
+    R@ _LIBPIX.PACK-ROW _LIBPAK-BOUNDARY + @
+    R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + @
+    0
+    BEGIN
+        R@ _LIBPIX.DRAIN-OFFSET @ 2 PICK <
+        OVER R@ _LIBPIX.RECLAIM-LIMIT @ < AND
+        _LIBPIX-COPY-OPS R@ _LIBPIX-OPS-ROOM? AND
+    WHILE
+        2 PICK R@ _LIBPIX-DRAIN-RECORD
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        IF 1+ THEN
+    REPEAT
+    DROP NIP
+    R@ _LIBPIX.DRAIN-OFFSET @ > IF R> DROP LIBPA-S-OK EXIT THEN
+    _LIBPIX-DRAIN-END-OPS R@ _LIBPIX-OPS-ROOM? 0= IF
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    R> _LIBPIX-DRAIN-FINISH ;
+
+: _LIBPIX-DRAIN-BATCH  ( index-work -- status )
+    >R
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-DRAIN-STEP ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-STAGE-FINAL-PUBLISH
+    R> DROP ;
+
+\ A commit that changes nothing a reader sees, so that both root slots
+\ pass the commit before it and the pages that commit retired can be
+\ reused.
+: _LIBPIX-FENCE-COMMIT  ( index-work -- status )
+    >R
+    R@ _LIBPIX-BEGIN-RUN ?DUP IF R> DROP EXIT THEN
+    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    R@ _LIBPIX-PUBLISH-RUN
+    R> DROP ;
+
+\ The batches a round commits.
+0 CONSTANT _LIBPIX-BATCH-SETTLE
+1 CONSTANT _LIBPIX-BATCH-AGE
+2 CONSTANT _LIBPIX-BATCH-DRAIN
+
+: _LIBPIX-RECLAIM-BATCH  ( which index-work -- status )
+    SWAP DUP _LIBPIX-BATCH-AGE = IF DROP _LIBPIX-AGE-BATCH EXIT THEN
+    _LIBPIX-BATCH-DRAIN = IF _LIBPIX-DRAIN-BATCH EXIT THEN
+    _LIBPIX-SETTLE-RUN ;
+
+\ Run batch WHICH.  When the volume has no room for its pages, commit once
+\ more so that the pages earlier batches retired pass the fence, and run
+\ it again one unit at a time.
+: _LIBPIX-RECLAIM-TRY  ( which index-work -- status )
+    >R
+    PERSIST-MAX-SIGNED R@ _LIBPIX.RECLAIM-LIMIT !
+    DUP R@ _LIBPIX-RECLAIM-BATCH
+    DUP LIBPA-S-NO-SPACE <> IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX-STAGE-DISCARD
+    DUP LIBPA-S-NO-SPACE <> IF NIP R> DROP EXIT THEN DROP
+    R@ _LIBPIX-FENCE-COMMIT ?DUP IF NIP R> DROP EXIT THEN
+    1 R@ _LIBPIX.RECLAIM-LIMIT !
+    R> _LIBPIX-RECLAIM-BATCH ;
+
+\ Keep a spare pack where packs are used: a drain finished, or the space
+\ was short when the last one finished.  A volume without room for it
+\ yet is no failure; the next round tries again.
+: _LIBPIX-SPARE-RENEW  ( index-work -- status )
+    >R
+    R@ _LIBPIX-OBJECTS-STORE OBJS-PACKS-USED? 0=
+    R@ _LIBPIX.SPARE-PACK @ OR R@ _LIBPIX.YOUNGEST-PACK @ 0= OR IF
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-SPARE-CREATE ?DUP 0= IF R@ _LIBPIX-STAGE-QUIET-PUBLISH THEN
+    DUP LIBPA-S-NO-SPACE = IF
+        R@ _LIBPIX-STAGE-DISCARD
+        DUP LIBPA-S-NO-SPACE = IF DROP LIBPA-S-OK THEN
+    THEN
+    R> DROP ;
+
+\ Commit the next batch that may free space: a step of the drain under
+\ way, or the oldest kept revisions with the drain they make possible.
+\ PROGRESS? is false when nothing is left that could free space.
+: _LIBPIX-RECLAIM-NEXT  ( index-work -- progress? status )
+    >R
+    R@ _LIBPIX.DRAIN-PACK @ IF
+        _LIBPIX-BATCH-DRAIN R@ _LIBPIX-RECLAIM-TRY
+        -1 SWAP R> DROP EXIT
+    THEN
+    _LIBPIX-BATCH-AGE R@ _LIBPIX-RECLAIM-TRY
+    DUP LIBPA-S-NOT-FOUND <> IF -1 SWAP R> DROP EXIT THEN DROP
+    PERSIST-MAX-SIGNED R@ _LIBPIX-DRAIN-CHOOSE ?DUP IF
+        0 SWAP R> DROP EXIT
+    THEN
+    R@ _LIBPIX.DRAIN-PACK @ 0<> LIBPA-S-OK R> DROP ;
+
+\ One round: settle what earlier commits let go, and while that frees no
+\ file, commit the next batch.  The round ends once files went, or with
+\ NO-SPACE once no batch is left that could free one.
+: _LIBPIX-RECLAIM-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX-SPARE-RENEW ?DUP IF R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-BATCH-SETTLE R@ _LIBPIX-RECLAIM-TRY
+        ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.FREED @ IF R> _LIBPIX-SPARE-RENEW EXIT THEN
+        R@ _LIBPIX-RECLAIM-NEXT
+        ?DUP IF NIP R> DROP EXIT THEN
+        0= IF R> DROP LIBPA-S-NO-SPACE EXIT THEN
+    AGAIN ;
+
+\ Free space on a full volume: one round of the reclaim, whose commits
+\ take their pages from the pool.  SOURCE-WORK is an object store
+\ workspace besides the index work's own, which a drain reads the records
+\ it copies through.  FREED counts the bytes of the files that went;
+\ NO-SPACE means only current revisions and live texts are left.
+: LIBPA-SPACE-RECLAIM  ( source-work adapter index-work -- freed status )
+    2DUP _LIBPIX-ENTER ?DUP IF >R _LIBPA-DROP3 0 R> EXIT THEN
+    ROT OVER _LIBPIX.COPY-WORK !
+    0 OVER _LIBPIX.FREED !
+    OVER _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
+        LIBPA-S-READ-ONLY
+    ELSE
+        -1 OVER _LIBPIX.POOL-OPEN !
+        DUP ['] _LIBPIX-RECLAIM-RUN _LIBPIX-WORK-CATCH
+        OVER _LIBPIX-STAGE-DISCARD
+        0 2 PICK _LIBPIX.POOL-OPEN !
+    THEN
+    0 2 PICK _LIBPIX.COPY-WORK !
+    OVER _LIBPIX.FREED @ >R
+    ROT ROT _LIBPIX-LEAVE
+    R> SWAP ;
 
 \ ---------------------------------------------------------------------
 \ Exact retained-content restore
@@ -7295,7 +7868,9 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
 216 CONSTANT _LIBPACOM-OBJECT-SEQUENCE-OFF
 224 CONSTANT _LIBPACOM-YOUNGEST-PACK-OFF
 232 CONSTANT _LIBPACOM-SPARE-PACK-OFF
-240 CONSTANT LIBPA-COMPACTION-CONTEXT-SIZE
+240 CONSTANT _LIBPACOM-DRAIN-PACK-OFF
+248 CONSTANT _LIBPACOM-DRAIN-OFFSET-OFF
+256 CONSTANT LIBPA-COMPACTION-CONTEXT-SIZE
 
 : _LIBPACOM.MAGIC          ( context -- a ) _LIBPACOM-MAGIC-OFF + ;
 : _LIBPACOM.SELF           ( context -- a ) _LIBPACOM-SELF-OFF + ;
@@ -7331,6 +7906,8 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     _LIBPACOM-OBJECT-SEQUENCE-OFF + ;
 : _LIBPACOM.YOUNGEST-PACK  ( context -- a ) _LIBPACOM-YOUNGEST-PACK-OFF + ;
 : _LIBPACOM.SPARE-PACK     ( context -- a ) _LIBPACOM-SPARE-PACK-OFF + ;
+: _LIBPACOM.DRAIN-PACK     ( context -- a ) _LIBPACOM-DRAIN-PACK-OFF + ;
+: _LIBPACOM.DRAIN-OFFSET   ( context -- a ) _LIBPACOM-DRAIN-OFFSET-OFF + ;
 
 : _LIBPACOM-FLAG?  ( x -- flag )
     DUP 0= SWAP -1 = OR ;
@@ -7559,6 +8136,10 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
         R@ _LIBPACOM.YOUNGEST-PACK !
     R@ _LIBPACOM.SOURCE-WORK @ _LIBPIX.SPARE-PACK @
         R@ _LIBPACOM.SPARE-PACK !
+    R@ _LIBPACOM.SOURCE-WORK @ _LIBPIX.DRAIN-PACK @
+        R@ _LIBPACOM.DRAIN-PACK !
+    R@ _LIBPACOM.SOURCE-WORK @ _LIBPIX.DRAIN-OFFSET @
+        R@ _LIBPACOM.DRAIN-OFFSET !
     _LIBPACOM-PHASE-DOCUMENT R@ _LIBPACOM.PHASE !
     _LIBPIX-RID-DIRECTORY R@ _LIBPACOM.TREE !
     0 R@ _LIBPACOM.CURSOR-READY !
@@ -7935,6 +8516,12 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     R@ _LIBPACOM.SPARE-PACK @
     R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
         _LIBPAR-SPARE-PACK + !
+    R@ _LIBPACOM.DRAIN-PACK @
+    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-DRAIN-PACK + !
+    R@ _LIBPACOM.DRAIN-OFFSET @
+    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-DRAIN-OFFSET + !
     0
     BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
         DUP R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-ROOT

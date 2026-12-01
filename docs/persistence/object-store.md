@@ -114,6 +114,12 @@ a file too short for the record and any failed check answer
 file's checked records give, and a sink is free to use SHA3.
 `OBJS-VERIFY ( loc digest text-u store work -- status )` reads the whole
 text and also checks its SHA3-256.
+`OBJS-PACK-RECORD@ ( seq offset digest store work -- text-u record-u
+status )` reads the header of the record at an offset of a pack, checked
+by its own CRC, and gives its digest and lengths without reading the
+text. A caller that walks a pack from offset zero by record lengths, up
+to the length its index records, visits each record, as a reclaim does
+that copies the texts it still names out of a pack before the pack goes.
 
 ## Removal and listing
 
@@ -136,7 +142,9 @@ it removed; a foreign name fails its open.
 
 A write that fails removes the temporary file or the new pack it began, and
 a failed append gives back the bytes it added to a pack. A volume without
-room answers `PERSIST-S-CAPACITY`, as does a CRC table the heap refuses.
+room answers `PERSIST-S-NO-SPACE`, which tells the caller that freeing
+space may let a retry succeed; a CRC table the heap refuses answers
+`PERSIST-S-CAPACITY`.
 `OBJS-FAULT-HOOK! ( xt context store -- status )` installs a hook with
 PSTORE's fault contract, `( point ordinal context -- status )`, which runs
 after a record is written (`OBJS-FAULT-TEXT-WRITTEN`), after it is synced
@@ -161,7 +169,8 @@ workspace refuses a second operation.
 `local_testing/persist-objs-test.f` in a linked guest. On a RAM volume it
 writes, reads, copies and removes loose and packed texts, reads ranges
 across chunk boundaries, refuses a wrong digest, a failing source and a
-record that does not fit its pack, finds a changed byte in the text, a
+record that does not fit its pack, reads a pack's records in order by
+their headers, finds a changed byte in the text, a
 chunk CRC and the header, reads a missing text as corrupt, stops at each
 injected crash point with the expected leftovers, and lists both folders
 whole and in batches. On the MP64FS boot volume it checks the policy
