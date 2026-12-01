@@ -642,7 +642,9 @@ plus reclaim state and the object store's sequence and pack numbers:
 Revision texts live in the object store ([`object-store.md`](object-store.md)),
 in the `objects` and `packs` folders beside the Library's files; the segment
 file keeps document, metadata and collection records. A save writes and syncs
-its text before the commit that names it. The adapter implements complete
+its text before the commit that names it. A text no revision names waits in
+`pending` until a settle commit deletes its row; its file is unlinked after
+that commit, and the open sweep removes the files a crash left unnamed. The adapter implements complete
 document and collection create/replace/read paths, exact lifecycle and history
 behavior, bounded stable-key ranges, and ranged or streamed content over that
 one authority. Segment compaction copies these same twenty roots and the

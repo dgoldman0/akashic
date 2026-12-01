@@ -155,6 +155,16 @@ its text by digest and length, so identical texts in two documents or two
 revisions share one file. Compaction copies index rows and records and leaves
 the texts where they are.
 
+A text that no revision names any more waits in `pending` until a settle
+deletes its pending row in a commit of its own and then unlinks its file;
+once that commit is durable, neither root slot names the text. The
+repository settles at every open, after a sweep that
+first checks that the history, references, objects and age rows agree and
+then removes the files a crash left with no committed row: temporary files,
+texts written before their commit, and packs begun before their row. Any
+other name in either folder fails the open as corrupt, and a crash between a
+settle's commit and its unlinks leaves files that the next sweep removes.
+
 Cold open does not trust that embedded reclamation header by itself. Before a
 nonempty workspace becomes ready, the adapter uses two caller-owned bytes per
 committed page and fixed caller-owned audit work to prove both valid root-slot

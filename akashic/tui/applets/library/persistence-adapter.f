@@ -4978,6 +4978,466 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
     _LIBPIX-REPLACE-INHERIT R@ _LIBPIX.AUX-ARG !
     R> DROP LIBPA-S-OK ;
 
+\ ---------------------------------------------------------------------
+\ The agreement of the text rows
+\ ---------------------------------------------------------------------
+\ Before the sweep trusts the rows, they must agree: every reference row's
+\ text has an objects row whose count is the number of reference rows that
+\ name it, every objects row is named by some reference row, every history
+\ row has its reference row, every age row names a history row of its
+\ creation, and every packed text's pack has a row.  The checks read each
+\ tree once in key order and look single rows up, in fixed memory.
+
+: _LIBPIX-AUDIT-CURSOR  ( tree-index index-work -- status )
+    >R
+    DUP R@ _LIBPIX-ROOT SWAP R@ _LIBPIX-TREE
+    R> _LIBPIX.CURSOR PBTREE-CURSOR-INIT _LIBPA-PERSIST>STATUS ;
+
+: _LIBPIX-AUDIT-NEXT
+  ( tree-index index-work -- key-a key-u value-a value-u status )
+    >R
+    DUP R@ _LIBPIX-ROOT SWAP R@ _LIBPIX-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
+    _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ Whether the published tree holds a row under the key in KEY0.
+: _LIBPIX-AUDIT-ROW?  ( key-u tree-index index-work -- flag status )
+    >R
+    R@ _LIBPIX.KEY0 ROT ROT
+    DUP R@ _LIBPIX-ROOT SWAP R@ _LIBPIX-TREE
+    R@ _LIBPIX.BTREE-WORK PBTREE-GET
+    NIP NIP
+    DUP 0= IF DROP -1 LIBPA-S-OK R> DROP EXIT THEN
+    DUP PERSIST-S-NOT-FOUND = IF DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+    _LIBPA-PERSIST>STATUS 0 SWAP R> DROP ;
+
+\ The objects row of the digest in KEY1 counts COUNT references.
+: _LIBPIX-AUDIT-GROUP  ( count index-work -- status )
+    >R
+    R@ _LIBPIX.KEY1 R@ _LIBPIX-OBJECT-ROW@
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + @ <> IF
+        R> DROP LIBPA-S-CORRUPT EXIT
+    THEN
+    1 R@ _LIBPIX.EDGE-N +!
+    R> DROP LIBPA-S-OK ;
+
+\ Reference rows, by digest: RESULT-N counts them and EDGE-N the texts.
+: _LIBPIX-AUDIT-REFERENCES  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.RESULT-N !
+    0 R@ _LIBPIX.EDGE-N !
+    0 R@ _LIBPIX.TOTAL-ARG !
+    _LIBPIX-REFERENCES R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-REFERENCES R@ _LIBPIX-AUDIT-NEXT
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4
+            R@ _LIBPIX.TOTAL-ARG @ ?DUP IF
+                R@ _LIBPIX-AUDIT-GROUP
+            ELSE
+                LIBPA-S-OK
+            THEN
+            R> DROP EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        2DROP
+        LIBPI-REFERENCE-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        R@ _LIBPIX.VALUE LIBPI-OBJECT-KEY-SIZE MOVE
+        1 R@ _LIBPIX.RESULT-N +!
+        R@ _LIBPIX.TOTAL-ARG @ IF
+            R@ _LIBPIX.VALUE R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE
+                _LIBPA-BYTES= IF
+                1 R@ _LIBPIX.TOTAL-ARG +!
+            ELSE
+                R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-AUDIT-GROUP
+                ?DUP IF R> DROP EXIT THEN
+                R@ _LIBPIX.VALUE R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE MOVE
+                1 R@ _LIBPIX.TOTAL-ARG !
+            THEN
+        ELSE
+            R@ _LIBPIX.VALUE R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE MOVE
+            1 R@ _LIBPIX.TOTAL-ARG !
+        THEN
+    AGAIN ;
+
+\ Pack SEQUENCE's row in the published tree.
+: _LIBPIX-PACK-ROW@  ( sequence index-work -- status )
+    >R
+    R@ _LIBPIX-PACK-KEY! ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-PACK-KEY-SIZE
+    _LIBPIX-PACKS R@ _LIBPIX-ROOT
+    _LIBPIX-PACKS R@ _LIBPIX-TREE
+    R@ _LIBPIX.BTREE-WORK PBTREE-GET
+    ?DUP IF _LIBPA-PERSIST>STATUS NIP NIP R> DROP EXIT THEN
+    DUP LIBPA-PACK-ROW-SIZE <> IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DROP R@ _LIBPIX.PACK-ROW LIBPA-PACK-ROW-SIZE MOVE
+    R> DROP LIBPA-S-OK ;
+
+\ Objects rows: each names a reference group, and a packed text's pack
+\ has a row.  PAGE-ID counts them.
+: _LIBPIX-AUDIT-OBJECTS  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.PAGE-ID !
+    _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-NEXT
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4
+            R@ _LIBPIX.PAGE-ID @ R@ _LIBPIX.EDGE-N @ =
+            IF LIBPA-S-OK ELSE LIBPA-S-CORRUPT THEN
+            R> DROP EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        R@ _LIBPIX-OBJECT-ROW-TAKE ?DUP IF NIP NIP R> DROP EXIT THEN
+        2DROP
+        1 R@ _LIBPIX.PAGE-ID +!
+        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED = IF
+            R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW@
+            DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+            ?DUP IF R> DROP EXIT THEN
+        THEN
+    AGAIN ;
+
+\ History rows: each has its reference row.  DOCUMENT-N counts them.
+: _LIBPIX-AUDIT-HISTORY  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.DOCUMENT-N !
+    _LIBPIX-HISTORY R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-HISTORY R@ _LIBPIX-AUDIT-NEXT
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4
+            R@ _LIBPIX.DOCUMENT-N @ R@ _LIBPIX.RESULT-N @ =
+            IF LIBPA-S-OK ELSE LIBPA-S-CORRUPT THEN
+            R> DROP EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        LIBPA-HISTORY-VALUE-SIZE <> IF
+            DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+        SWAP LIBPI-HISTORY-DOMAIN-KEY-SIZE <> IF
+            2DROP R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+        _LIBPAH-DIGEST + SWAP DUP RID-SIZE + _LIBPIX-U64-BE@
+        R@ _LIBPIX.KEY0 LIBPI-REFERENCE-KEY _LIBPA-LIB>STATUS
+        ?DUP IF R> DROP EXIT THEN
+        1 R@ _LIBPIX.DOCUMENT-N +!
+        LIBPI-REFERENCE-KEY-SIZE _LIBPIX-REFERENCES R@ _LIBPIX-AUDIT-ROW?
+        ?DUP IF NIP R> DROP EXIT THEN
+        0= IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    AGAIN ;
+
+\ Age rows: each names a history row whose revision it records the
+\ creation of.
+: _LIBPIX-AUDIT-AGE  ( index-work -- status )
+    >R
+    _LIBPIX-AGE R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-AGE R@ _LIBPIX-AUDIT-NEXT
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 R> DROP LIBPA-S-OK EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        2DROP
+        LIBPI-AGE-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        R@ _LIBPIX.KEY1 LIBPI-AGE-KEY-SIZE MOVE
+        R@ _LIBPIX.KEY1 8 + R@ _LIBPIX.KEY1 8 + RID-SIZE + _LIBPIX-U64-BE@
+            R@ _LIBPIX-LOAD-HISTORY
+        DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+        ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.STAGE _LIBPAC.CREATED @ R@ _LIBPIX.KEY1 _LIBPIX-U64-BE@
+            <> IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    AGAIN ;
+
+: _LIBPIX-TEXT-AUDIT  ( index-work -- status )
+    >R
+    R@ _LIBPIX-AUDIT-REFERENCES ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-AUDIT-OBJECTS ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-AUDIT-HISTORY ?DUP IF R> DROP EXIT THEN
+    R> _LIBPIX-AUDIT-AGE ;
+
+\ ---------------------------------------------------------------------
+\ Texts let go and leftovers in the folders
+\ ---------------------------------------------------------------------
+\ A text no revision names waits in the pending tree.  Settling deletes a
+\ batch of pending rows in a commit of its own and then unlinks their
+\ files: once that commit is durable, both root slots hold a state that no
+\ longer names the texts, so recovery cannot select one that does.  A
+\ crash after the commit leaves files no row names, which the open sweep
+\ removes; a crash before it leaves the rows for the next settle, and
+\ unlinking a file that is already gone counts as done.  Settling changes
+\ no row a reader sees, so its commit keeps the logical generation.
+
+\ Publish the staged rows without a new logical generation, for rows no
+\ reader sees.
+: _LIBPIX-STAGE-QUIET-PUBLISH  ( index-work -- status )
+    >R
+    R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE <> IF
+        R> DROP LIBPA-S-BUSY EXIT
+    THEN
+    R@ _LIBPIX-STAGING-ROOTS-ADVANCE
+    DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _LIBPIX-STAGING>ROOTS
+    DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    R@ _LIBPIX-PUBLISH-RUN
+    0 R@ _LIBPIX.STAGING-ACTIVE !
+    R> DROP ;
+
+\ One pending row as a settle batch keeps it: its key and its location.
+LIBPI-PENDING-KEY-SIZE OBJS-LOC-SIZE + CONSTANT _LIBPIX-PENDING-ITEM-SIZE
+OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
+
+: _LIBPIX-PENDING-ITEM  ( index index-work -- item )
+    _LIBPIX.CONTENT-SCRATCH SWAP _LIBPIX-PENDING-ITEM-SIZE * + ;
+
+: _LIBPIX-PENDING-CURSOR  ( index-work -- status )
+    >R
+    _LIBPIX-PENDING R@ _LIBPIX-ROOT
+    _LIBPIX-PENDING R@ _LIBPIX-TREE
+    R> _LIBPIX.CURSOR PBTREE-CURSOR-INIT _LIBPA-PERSIST>STATUS ;
+
+\ The next published pending row: OK with its key and value, NOT-FOUND
+\ past the last.
+: _LIBPIX-PENDING-NEXT
+  ( index-work -- key-a key-u value-a value-u status )
+    >R
+    _LIBPIX-PENDING R@ _LIBPIX-ROOT
+    _LIBPIX-PENDING R@ _LIBPIX-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
+    _LIBPA-PERSIST>STATUS
+    DUP IF R> DROP EXIT THEN
+    3 PICK LIBPI-PENDING-KEY-SIZE <> IF
+        DROP _LIBPA-DROP4 0 0 0 0 LIBPA-S-CORRUPT R> DROP EXIT
+    THEN
+    1 PICK OBJS-LOC-SIZE <> IF
+        DROP _LIBPA-DROP4 0 0 0 0 LIBPA-S-CORRUPT R> DROP EXIT
+    THEN
+    R> DROP ;
+
+\ Collect at most one batch of pending rows into CONTENT-SCRATCH, oldest
+\ first; RESULT-N counts them.
+: _LIBPIX-PENDING-COLLECT  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.RESULT-N !
+    R@ _LIBPIX-PENDING-CURSOR ?DUP IF R> DROP EXIT THEN
+    BEGIN R@ _LIBPIX.RESULT-N @ _LIBPIX-PENDING-BATCH < WHILE
+        R@ _LIBPIX-PENDING-NEXT
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 R> DROP LIBPA-S-OK EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        DROP R@ _LIBPIX.RESULT-N @ R@ _LIBPIX-PENDING-ITEM
+            LIBPI-PENDING-KEY-SIZE + OBJS-LOC-SIZE MOVE
+        DROP R@ _LIBPIX.RESULT-N @ R@ _LIBPIX-PENDING-ITEM
+            LIBPI-PENDING-KEY-SIZE MOVE
+        1 R@ _LIBPIX.RESULT-N +!
+    REPEAT
+    R> DROP LIBPA-S-OK ;
+
+\ Unlink the file a settled pending item named: a text with a file of its
+\ own that no objects row names again.  A packed text's bytes go with its
+\ pack.
+: _LIBPIX-PENDING-UNLINK  ( item index-work -- status )
+    >R
+    DUP LIBPI-PENDING-KEY-SIZE + OBJS-LOC.KIND @ OBJS-LOOSE <> IF
+        DROP R> DROP LIBPA-S-OK EXIT
+    THEN
+    8 + DUP R@ _LIBPIX-OBJECT-ROW@
+    DUP LIBPA-S-OK = IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    DUP LIBPA-S-NOT-FOUND <> IF NIP R> DROP EXIT THEN DROP
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-LOOSE
+    _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ Delete the collected batch in a commit, then unlink its files.
+: _LIBPIX-SETTLE-BATCH  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.PROGRESS !
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    0 R@ _LIBPIX.TOTAL-ARG !
+    BEGIN R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ < WHILE
+        R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-PENDING-ITEM
+            LIBPI-PENDING-KEY-SIZE
+            _LIBPIX-PENDING R@ _LIBPIX-DELETE-STAGED-EXISTING
+        ?DUP IF R> DROP EXIT THEN
+        1 R@ _LIBPIX.TOTAL-ARG +!
+    REPEAT
+    R@ _LIBPIX-STAGE-QUIET-PUBLISH ?DUP IF R> DROP EXIT THEN
+    0 R@ _LIBPIX.TOTAL-ARG !
+    BEGIN R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ < WHILE
+        R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-PENDING-ITEM
+            R@ _LIBPIX-PENDING-UNLINK ?DUP IF R> DROP EXIT THEN
+        1 R@ _LIBPIX.TOTAL-ARG +!
+    REPEAT
+    R@ _LIBPIX-OBJECTS-STORE OBJS-BARRIER _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+: _LIBPIX-SETTLE-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    BEGIN
+        R@ _LIBPIX-PENDING-COLLECT ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.RESULT-N @
+    WHILE
+        R@ _LIBPIX-SETTLE-BATCH ?DUP IF R> DROP EXIT THEN
+    REPEAT
+    R> DROP LIBPA-S-OK ;
+
+\ Unlink the files of the texts no revision names, in batches.  A store
+\ in a read-only place settles nothing.
+: LIBPA-OBJECTS-SETTLE  ( adapter index-work -- status )
+    2DUP _LIBPIX-ENTER DUP IF >R 2DROP R> EXIT THEN DROP
+    OVER _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
+        LIBPA-S-OK ROT ROT _LIBPIX-LEAVE EXIT
+    THEN
+    DUP ['] _LIBPIX-SETTLE-RUN _LIBPIX-WORK-CATCH
+    OVER _LIBPIX-STAGE-DISCARD
+    ROT ROT _LIBPIX-LEAVE ;
+
+\ ---------------------------------------------------------------------
+\ The open sweep
+\ ---------------------------------------------------------------------
+\ After a crash the folders can hold files no committed row names: a
+\ temporary file, a text written before its commit, a pack begun before
+\ its row.  The sweep lists both folders in batches and removes each such
+\ file, keeping every file the objects, packs or pending rows name.  Any
+\ name the store did not make fails it as corrupt.  In a read-only place
+\ it removes nothing.
+
+OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
+
+\ A pack let go whole waits in the pending tree under an identity whose
+\ first 24 bytes are zero and whose last 8 hold its sequence number.
+: _LIBPIX-PACK-ID!  ( sequence destination -- )
+    DUP LIBPI-OBJECT-KEY-SIZE 0 FILL
+    LIBPI-OBJECT-KEY-SIZE 8 - + _LIBPI-U64-BE! ;
+
+\ Whether a pending row names ID, a text's digest or a pack's identity.
+: _LIBPIX-PENDING-HOLDS?  ( id index-work -- flag status )
+    >R
+    R@ _LIBPIX-PENDING-CURSOR ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    BEGIN
+        R@ _LIBPIX-PENDING-NEXT
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 DROP 0 LIBPA-S-OK R> DROP EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 DROP 0 R> R> DROP EXIT THEN
+        2DROP DROP 8 + OVER LIBPI-OBJECT-KEY-SIZE _LIBPA-BYTES=
+    UNTIL
+    DROP -1 LIBPA-S-OK R> DROP ;
+
+\ Whether the sweep keeps a listed loose text: the objects row names it as
+\ a file of its own, or a pending row names it.
+: _LIBPIX-SWEEP-LOOSE?  ( digest index-work -- keep? status )
+    >R
+    DUP R@ _LIBPIX-OBJECT-ROW@
+    DUP LIBPA-S-OK = IF
+        DROP R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-LOOSE = IF
+            DROP -1 LIBPA-S-OK R> DROP EXIT
+        THEN
+        LIBPA-S-NOT-FOUND
+    THEN
+    DUP LIBPA-S-NOT-FOUND <> IF NIP 0 SWAP R> DROP EXIT THEN
+    DROP R> _LIBPIX-PENDING-HOLDS? ;
+
+\ Whether the sweep keeps a listed pack: a pack row or a pending row names
+\ it.
+: _LIBPIX-SWEEP-PACK?  ( sequence index-work -- keep? status )
+    >R
+    DUP R@ _LIBPIX-PACK-ROW@
+    DUP LIBPA-S-OK = IF 2DROP -1 LIBPA-S-OK R> DROP EXIT THEN
+    DUP LIBPA-S-NOT-FOUND <> IF NIP 0 SWAP R> DROP EXIT THEN DROP
+    R@ _LIBPIX.KEY1 _LIBPIX-PACK-ID!
+    R@ _LIBPIX.KEY1 R> _LIBPIX-PENDING-HOLDS? ;
+
+: _LIBPIX-SWEEP-KEEP?  ( entry index-work -- keep? status )
+    >R
+    DUP OBJS-ENTRY.KIND @ OBJS-E-FOREIGN = IF
+        DROP R> DROP 0 LIBPA-S-CORRUPT EXIT
+    THEN
+    DUP OBJS-ENTRY.KIND @ OBJS-E-TMP = IF
+        DROP R> DROP 0 LIBPA-S-OK EXIT
+    THEN
+    DUP OBJS-ENTRY.KIND @ OBJS-E-LOOSE = IF
+        OBJS-ENTRY.DIGEST R> _LIBPIX-SWEEP-LOOSE? EXIT
+    THEN
+    OBJS-ENTRY.SEQ @ R> _LIBPIX-SWEEP-PACK? ;
+
+: _LIBPIX-SWEEP-REMOVE  ( entry folder index-work -- status )
+    >R
+    OVER OBJS-ENTRY.KIND @ OBJS-E-TMP = IF
+        SWAP OBJS-ENTRY.SEQ @ SWAP
+        R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-TMP
+        _LIBPA-PERSIST>STATUS R> DROP EXIT
+    THEN
+    DROP
+    DUP OBJS-ENTRY.KIND @ OBJS-E-LOOSE = IF
+        OBJS-ENTRY.DIGEST
+        R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-LOOSE
+        _LIBPA-PERSIST>STATUS R> DROP EXIT
+    THEN
+    OBJS-ENTRY.SEQ @
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-PACK
+    _LIBPA-PERSIST>STATUS R> DROP ;
+
+\ The listed entry at INDEX of the batch in CONTENT-SCRATCH.
+: _LIBPIX-SWEEP-ENTRY  ( index index-work -- entry )
+    _LIBPIX.CONTENT-SCRATCH SWAP OBJS-ENTRY-SIZE * + ;
+
+\ Sweep FOLDER: list it in batches, each taken from the position past the
+\ last less the entries the batch removed.
+: _LIBPIX-SWEEP-FOLDER  ( folder index-work -- status )
+    >R
+    0 R@ _LIBPIX.PROGRESS !
+    BEGIN
+        DUP R@ _LIBPIX.PROGRESS @ R@ _LIBPIX.CONTENT-SCRATCH
+        _LIBPIX-SWEEP-BATCH R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+        OBJS-LIST _LIBPA-PERSIST>STATUS
+        ?DUP IF NIP NIP R> DROP EXIT THEN
+        R@ _LIBPIX.RESULT-N !
+        0 R@ _LIBPIX.TOTAL-ARG !
+        0 R@ _LIBPIX.RAW-N !
+        BEGIN R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ < WHILE
+            R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-SWEEP-ENTRY
+            R@ _LIBPIX-SWEEP-KEEP? ?DUP IF NIP NIP R> DROP EXIT THEN
+            0= R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-READ-ONLY? 0= AND
+            IF
+                R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-SWEEP-ENTRY
+                OVER R@ _LIBPIX-SWEEP-REMOVE ?DUP IF NIP R> DROP EXIT THEN
+                1 R@ _LIBPIX.RAW-N +!
+            THEN
+            1 R@ _LIBPIX.TOTAL-ARG +!
+        REPEAT
+        R@ _LIBPIX.RESULT-N @ _LIBPIX-SWEEP-BATCH < IF
+            DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        R@ _LIBPIX.RESULT-N @ R@ _LIBPIX.RAW-N @ -
+            R@ _LIBPIX.PROGRESS +!
+    AGAIN ;
+
+: _LIBPIX-SWEEP-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX-TEXT-AUDIT ?DUP IF R> DROP EXIT THEN
+    OBJS-FOLDER-OBJECTS R@ _LIBPIX-SWEEP-FOLDER ?DUP IF R> DROP EXIT THEN
+    OBJS-FOLDER-PACKS R@ _LIBPIX-SWEEP-FOLDER ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    R> _LIBPIX-OBJECTS-STORE OBJS-BARRIER _LIBPA-PERSIST>STATUS ;
+
+\ Check that the text rows agree, then remove the files of both folders no
+\ committed row names.  Run once a library is open, before its first
+\ change.
+: LIBPA-OBJECTS-SWEEP  ( adapter index-work -- status )
+    2DUP _LIBPIX-ENTER DUP IF >R 2DROP R> EXIT THEN DROP
+    DUP ['] _LIBPIX-SWEEP-RUN _LIBPIX-WORK-CATCH
+    ROT ROT _LIBPIX-LEAVE ;
+
 : _LIBPIX-DOCUMENT-REPLACE-RUN  ( index-work -- status )
     >R
     R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN

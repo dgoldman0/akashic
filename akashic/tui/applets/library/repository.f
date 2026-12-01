@@ -1300,6 +1300,21 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
         R> DROP EXIT
     THEN
     DROP
+    \ A crash can leave texts no committed row names and texts let go but
+    \ not yet unlinked.  The sweep checks the text rows and removes the
+    \ first; the settle unlinks the second.
+    R@ _LRW.REPOSITORY @ _LR.ADAPTER
+    R@ _LRW.INDEX LIBPA-OBJECTS-SWEEP
+    ?DUP 0= IF
+        R@ _LRW.REPOSITORY @ _LR.ADAPTER
+        R@ _LRW.INDEX LIBPA-OBJECTS-SETTLE
+    THEN
+    ?DUP IF
+        DUP LIBPA-S-CORRUPT =
+        OVER LIBPA-S-UNCERTAIN = OR
+        R@ _LRW.REPOSITORY @ _LIBREPO-SET-BLOCKED
+        R> DROP EXIT
+    THEN
     R@ _LRW.REPOSITORY @ _LR.FLAGS DUP @
         _LR-F-LOADED _LR-F-PROVISIONED OR OR SWAP !
     0 R@ _LRW.REPOSITORY @ _LIBREPO-SET-BLOCKED

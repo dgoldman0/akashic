@@ -138,6 +138,16 @@ the commit that names it. Reads resolve one atomic root and validate every
 page, record, reference, and Library value they traverse, and every text they
 read by its chunk checksums and digest.
 
+A text that no revision names any more waits in `pending` until a settle
+deletes its pending row in a commit of its own and then unlinks its file;
+once that commit is durable, neither root slot names the text. The
+repository settles at every open, after a sweep that
+first checks that the history, references, objects and age rows agree and
+then removes the files a crash left with no committed row: temporary files,
+texts written before their commit, and packs begun before their row. Any
+other name in either folder fails the open as corrupt, and a crash between a
+settle's commit and its unlinks leaves files that the next sweep removes.
+
 Provisioning is allowed only when every reserved role is absent. Reopening with
 the same bootstrap ID is idempotent; a different ID conflicts. Namespace/type
 collisions and partial authority fail closed rather than being adopted or
