@@ -167,13 +167,18 @@ texts add files or pack records, and reclamation rotates bounded buckets. Limits
 geometry, and deliberately bounded synchronous work—not a 128-row catalog.
 
 A logical mutation may touch many index rows. The adapter reserves against the
-transaction's actual page and reclaim ledgers before each staged mutation. Its
-copy-on-write allowance is derived from the tallest staging tree (`2h + 1`
-pages) plus the application-root and reclaim-finalization reserve. When the
-next mutation no longer fits, the adapter publishes the intermediate physical
-roots, starts a fresh physical transaction, and continues. Only the final
-publication advances the Library logical generation. There is no arbitrary
-fixed row-count staging limit.
+transaction's reclaim ledgers before each staged step: the tallest staging
+tree's copy-on-write path (`2h + 1` pages), a reusable bucket it may empty, one
+step, and the application-root and reclaim-finalization reserve. When the next
+step no longer fits, the adapter publishes an intermediate physical root,
+starts a fresh physical transaction, and continues. An intermediate root keeps
+the visible trees and the reclaim state the mutation began from; only the
+final publication advances the Library logical generation. Retired pages wait
+for the next logical generation to reach both root slots, pages the
+mutation itself issued and replaced are free at once, and each staged step
+takes one reclaim step that makes fenced pages reusable before the file
+grows, so pages are reused rather than appended. There is no arbitrary fixed
+row-count staging limit.
 
 Other bounded surfaces remain intentional:
 

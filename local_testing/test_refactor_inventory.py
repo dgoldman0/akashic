@@ -905,7 +905,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "large_profile_32_result_keyset_max_index_page_reads": 44,
         "large_profile_250000_edge_range_max_index_page_reads": 273455,
         "library_index_tree_count": 20,
-        "library_index_workspace_bytes": 205688,
+        "library_index_workspace_bytes": 204608,
         "btree_mutation_max_allocated_pages": 25,
         "allocated_page_ledger": 128,
         "staging_admission_policy": "bounded high-water arena reservation",
@@ -943,7 +943,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         },
         "live_topology": {
             "index_tree_count": 20,
-            "library_index_workspace_bytes": 205688,
+            "library_index_workspace_bytes": 204608,
             "large_profile_point_lookup_max_index_pages": 12,
             "large_profile_32_result_keyset_max_index_page_reads": 44,
             "large_profile_250000_edge_range_max_index_page_reads": 273455,

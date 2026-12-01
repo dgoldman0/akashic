@@ -49,7 +49,7 @@ PERSIST-S-FORMAT    CONSTANT LIBPA-S-FORMAT
 \ Its first five bytes name a Library root; the last three its format.  A
 \ root with the Library's name and another format is refused as FORMAT.
 CREATE _LIBPA-ROOT-MAGIC
-65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 52 C,  \ "AKLPA014"
+65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 53 C,  \ "AKLPA015"
 5 CONSTANT _LIBPA-ROOT-NAME-U
 
 \ The sole current application-root payload within one neutral checked page.
@@ -58,8 +58,11 @@ CREATE _LIBPA-ROOT-MAGIC
 \ 64-byte B-tree root for each of the twenty index trees.  The object
 \ sequence is the last number that named a text's temporary file or a
 \ pack; the youngest pack takes short texts and the spare one waits for a
-\ reclaim's copy, each zero when there is none.
-1 CONSTANT _LIBPAR-FLAG-STAGING-ARENA
+\ reclaim's copy, each zero when there is none.  A staged mutation that
+\ spans several physical transactions publishes each intermediate root with
+\ the page count it began at (MUTATION-BASE), the page count of that
+\ publication (MUTATION-END) and the application root page it began from
+\ (MUTATION-ROOT); every other root holds -1 in all three.  Flags are zero.
 
  0 CONSTANT _LIBPAR-MAGIC
  8 CONSTANT _LIBPAR-FLAGS
@@ -74,15 +77,10 @@ CREATE _LIBPA-ROOT-MAGIC
 1496 CONSTANT _LIBPAR-OBJECT-SEQUENCE
 1504 CONSTANT _LIBPAR-YOUNGEST-PACK
 1512 CONSTANT _LIBPAR-SPARE-PACK
-1520 CONSTANT _LIBPAR-ARENA-PAGE-BASE
-1528 CONSTANT _LIBPAR-ARENA-ROOT-PAGE
-1536 CONSTANT _LIBPAR-BASELINE-ROOTS
-2816 CONSTANT _LIBPAR-RESERVED
-
-\ This is a per-physical-transaction admission bound, not a Library size or
-\ mutation-row limit.  Staged operations publish another physical checkpoint
-\ and continue when the current arena transaction approaches it.
-128 CONSTANT _LIBPIX-ARENA-TX-PAGE-MAX
+1520 CONSTANT _LIBPAR-MUTATION-BASE
+1528 CONSTANT _LIBPAR-MUTATION-END
+1536 CONSTANT _LIBPAR-MUTATION-ROOT
+1544 CONSTANT _LIBPAR-RESERVED
 
 \ One kept revision's content, as a history row holds it: the revision's
 \ content revision, kind, media, length, the mutation sequence that made
@@ -792,9 +790,9 @@ _LIBPACR-COLLECTION LIBPA-COLLECTION-SIZE +
 480 CONSTANT _LIBPIX-AUDIT-GENERATION-OFF
 488 CONSTANT _LIBPIX-AUDIT-PAGE-COUNT-OFF
 496 CONSTANT _LIBPIX-AUDIT-DATA-BANK-OFF
-504 CONSTANT _LIBPIX-ARENA-PAGE-BASE-OFF
-512 CONSTANT _LIBPIX-ARENA-ROOT-PAGE-OFF
-520 CONSTANT _LIBPIX-ARENA-TX-PAGES-OFF
+504 CONSTANT _LIBPIX-MUTATION-BASE-OFF
+512 CONSTANT _LIBPIX-MUTATION-ROOT-OFF
+520 CONSTANT _LIBPIX-PUBLISHED-LOGICAL-OFF
 528 CONSTANT _LIBPIX-RECLAIM-OFF
 _LIBPIX-RECLAIM-OFF RECLAIM-SIZE + CONSTANT _LIBPIX-RECLAIM-WORK-OFF
 _LIBPIX-RECLAIM-WORK-OFF RECLAIM-WORK-SIZE +
@@ -813,9 +811,13 @@ _LIBPIX-BLOB-WORK-OFF PBLOB-WORK-SIZE + CONSTANT _LIBPIX-ROOTS-OFF
 _LIBPIX-ROOTS-OFF _LIBPIX-TREE-COUNT PBTREE-ROOT-SIZE * +
     CONSTANT _LIBPIX-STAGING-ROOTS-OFF
 _LIBPIX-STAGING-ROOTS-OFF _LIBPIX-TREE-COUNT PBTREE-ROOT-SIZE * +
-    CONSTANT _LIBPIX-BASELINE-ROOTS-OFF
-_LIBPIX-BASELINE-ROOTS-OFF _LIBPIX-TREE-COUNT PBTREE-ROOT-SIZE * +
-    CONSTANT _LIBPIX-TEMP-ROOT-OFF
+    CONSTANT _LIBPIX-START-RECLAIM-OFF
+_LIBPIX-START-RECLAIM-OFF RECLAIM-STATE-SIZE +
+    CONSTANT _LIBPIX-OLDER-LOGICAL-OFF
+_LIBPIX-OLDER-LOGICAL-OFF 8 + CONSTANT _LIBPIX-MUTATION-END-OFF
+_LIBPIX-MUTATION-END-OFF 8 + CONSTANT _LIBPIX-INTERMEDIATE-OFF
+_LIBPIX-INTERMEDIATE-OFF 8 + CONSTANT _LIBPIX-KEEP-OLD-ROOT-OFF
+_LIBPIX-KEEP-OLD-ROOT-OFF 8 + CONSTANT _LIBPIX-TEMP-ROOT-OFF
 _LIBPIX-TEMP-ROOT-OFF PBTREE-ROOT-SIZE + CONSTANT _LIBPIX-BLOB-OFF
 _LIBPIX-BLOB-OFF PBLOB-SIZE + CONSTANT _LIBPIX-CURSOR-OFF
 _LIBPIX-CURSOR-OFF PBTREE-CURSOR-SIZE + CONSTANT _LIBPIX-KEY0-OFF
@@ -923,12 +925,21 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     _LIBPIX-AUDIT-PAGE-COUNT-OFF + ;
 : _LIBPIX.AUDIT-DATA-BANK  ( work -- a )
     _LIBPIX-AUDIT-DATA-BANK-OFF + ;
-: _LIBPIX.ARENA-PAGE-BASE  ( work -- a )
-    _LIBPIX-ARENA-PAGE-BASE-OFF + ;
-: _LIBPIX.ARENA-ROOT-PAGE  ( work -- a )
-    _LIBPIX-ARENA-ROOT-PAGE-OFF + ;
-: _LIBPIX.ARENA-TX-PAGES  ( work -- a )
-    _LIBPIX-ARENA-TX-PAGES-OFF + ;
+\ A staged mutation's page count at its start, -1 outside one; the page
+\ count its intermediate roots retain up to; and the application root page
+\ it began from.
+: _LIBPIX.MUTATION-BASE  ( work -- a ) _LIBPIX-MUTATION-BASE-OFF + ;
+: _LIBPIX.MUTATION-END   ( work -- a ) _LIBPIX-MUTATION-END-OFF + ;
+: _LIBPIX.MUTATION-ROOT  ( work -- a ) _LIBPIX-MUTATION-ROOT-OFF + ;
+\ The reclaim state the mutation began from, which intermediate roots keep.
+: _LIBPIX.START-RECLAIM  ( work -- state ) _LIBPIX-START-RECLAIM-OFF + ;
+\ Set while an intermediate root is being published.
+: _LIBPIX.INTERMEDIATE   ( work -- a ) _LIBPIX-INTERMEDIATE-OFF + ;
+: _LIBPIX.KEEP-OLD-ROOT  ( work -- a ) _LIBPIX-KEEP-OLD-ROOT-OFF + ;
+\ The logical generations of the newest root slot and of the other one,
+\ which fence the reuse of retired pages.
+: _LIBPIX.PUBLISHED-LOGICAL  ( work -- a ) _LIBPIX-PUBLISHED-LOGICAL-OFF + ;
+: _LIBPIX.OLDER-LOGICAL      ( work -- a ) _LIBPIX-OLDER-LOGICAL-OFF + ;
 : _LIBPIX.RECLAIM       ( work -- reclaim ) _LIBPIX-RECLAIM-OFF + ;
 : _LIBPIX.RECLAIM-WORK  ( work -- work ) _LIBPIX-RECLAIM-WORK-OFF + ;
 : _LIBPIX.RECLAIM-AUDIT-WORK  ( work -- work )
@@ -986,19 +997,17 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
 : _LIBPIX-STAGING-ROOT  ( index work -- root )
     SWAP PBTREE-ROOT-SIZE * _LIBPIX-STAGING-ROOTS-OFF + + ;
 
-: _LIBPIX-BASELINE-ROOT  ( index work -- root )
-    SWAP PBTREE-ROOT-SIZE * _LIBPIX-BASELINE-ROOTS-OFF + + ;
+\ Whether the loaded root, or the staged mutation under way, retains pages
+\ from MUTATION-BASE up.
+: _LIBPIX-MUTATION-ACTIVE?  ( work -- flag )
+    _LIBPIX.MUTATION-BASE @ 0>= ;
 
-: _LIBPIX-ARENA-ACTIVE?  ( work -- flag )
-    _LIBPIX.ARENA-PAGE-BASE @ 0>= ;
-
-: _LIBPIX-ARENA-RESET  ( work -- )
+: _LIBPIX-MUTATION-RESET  ( work -- )
     >R
-    -1 R@ _LIBPIX.ARENA-PAGE-BASE !
-    -1 R@ _LIBPIX.ARENA-ROOT-PAGE !
-    0 R@ _LIBPIX.ARENA-TX-PAGES !
-    R@ _LIBPIX-BASELINE-ROOTS-OFF +
-        _LIBPIX-TREE-COUNT PBTREE-ROOT-SIZE * 0 FILL
+    -1 R@ _LIBPIX.MUTATION-BASE !
+    -1 R@ _LIBPIX.MUTATION-END !
+    -1 R@ _LIBPIX.MUTATION-ROOT !
+    0 R@ _LIBPIX.INTERMEDIATE !
     R> DROP ;
 
 : _LIBPIX-SCOPE  ( index -- scope|0 )
@@ -1031,24 +1040,42 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         0 SWAP
     ENDCASE ;
 
+\ The audit map, which only a cold open reads, marks the pages a staged
+\ mutation issues.  No durable root ever names such a page, so the
+\ mutation frees it at once when it replaces it.  A page past the map stays
+\ unmarked and is retired like any other.
+: _LIBPIX-PROVISIONAL!  ( page-id index-work -- )
+    >R
+    R@ _LIBPIX.STAGING-ACTIVE @ 0= OVER 0< OR IF DROP R> DROP EXIT THEN
+    DUP R@ _LIBPIX.AUDIT-MAP-CAPACITY @ >= IF DROP R> DROP EXIT THEN
+    R@ _LIBPIX.AUDIT-MAP @ + 1 SWAP C!
+    R> DROP ;
+
+: _LIBPIX-PROVISIONAL?  ( page-id index-work -- flag )
+    >R
+    R@ _LIBPIX.STAGING-ACTIVE @ 0= OVER 0< OR IF DROP R> DROP 0 EXIT THEN
+    DUP R@ _LIBPIX.AUDIT-MAP-CAPACITY @ >= IF DROP R> DROP 0 EXIT THEN
+    R@ _LIBPIX.AUDIT-MAP @ + C@ 1 =
+    R> DROP ;
+
+\ Take a reusable page, or grow the file.
 : _LIBPIX-ALLOCATE  ( index-work store pstore-work -- page-id status )
-    2 PICK _LIBPIX-ARENA-ACTIVE? IF
-        2 PICK _LIBPIX.ARENA-TX-PAGES @
-            _LIBPIX-ARENA-TX-PAGE-MAX >= IF
-            _LIBPA-DROP3 -1 PERSIST-S-CAPACITY EXIT
-        THEN
-        2 PICK >R
-        PBTREE-HIGH-WATER-ALLOCATE
-        DUP 0= IF 1 R@ _LIBPIX.ARENA-TX-PAGES +! THEN
-        R> DROP EXIT
+    2 PICK _LIBPIX.RECLAIM-WORK -ROT RECLAIM-ALLOCATE
+    DUP IF ROT DROP EXIT THEN
+    OVER 3 PICK _LIBPIX-PROVISIONAL!
+    ROT DROP ;
+
+\ A page past the proposed end, which no reclaim state names.  An
+\ intermediate root's application page comes from here, so it lies in the
+\ range that root retains.
+: _LIBPIX-ALLOCATE-GROWTH  ( index-work -- page-id status )
+    >R
+    R@ _LIBPIX.PSTORE-WORK @ PSTORE-PROPOSED-ROOT@ DUP 0= IF
+        DROP R> DROP -1 PERSIST-S-BUSY EXIT
     THEN
-    1 3 PICK _LIBPIX.RECLAIM-STEP-CALLS +!
-    RECLAIM-MAX-BATCH 3 PICK _LIBPIX.RECLAIM-WORK RECLAIM-STEP
-    DUP IF
-        >R DROP _LIBPA-DROP3 -1 R> EXIT
-    THEN DROP
-    3 PICK _LIBPIX.RECLAIM-MOVED +!
-    ROT _LIBPIX.RECLAIM-WORK -ROT RECLAIM-ALLOCATE ;
+    PROOTV.PAGE-COUNT @
+    DUP R@ _LIBPIX.RECLAIM-WORK RECLAIM-CLAIM-HIGH-WATER
+    R> DROP ;
 
 : _LIBPIX-STATUS?  ( status -- flag )
     PERSIST-STATUS? ;
@@ -1185,7 +1212,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ LIBPA-INDEX-WORK-SIZE 0 FILL
     _LIBPIX-MAGIC R@ _LIBPIX.MAGIC !
     R@ R@ _LIBPIX.SELF !
-    R@ _LIBPIX-ARENA-RESET
+    R@ _LIBPIX-MUTATION-RESET
     LIBPA-S-OK R@ _LIBPIX.STATUS !
     3 PICK R@ _LIBPIX.AUDIT-MAP !
     2 PICK R@ _LIBPIX.AUDIT-MAP-CAPACITY !
@@ -1333,80 +1360,6 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     REPEAT
     DROP R> DROP LIBPA-S-OK ;
 
-: _LIBPIX-BASELINE-ROOT-ADVANCE-ONE  ( index index-work -- status )
-    >R
-    DUP R@ _LIBPIX-BASELINE-ROOT PBTREE-ROOT-GENERATION@
-    DUP R@ _LIBPIX.BASE-GENERATION @ = IF
-        DROP
-        DUP R@ _LIBPIX-BASELINE-ROOT
-        R@ _LIBPIX.TEMP-ROOT
-        2 PICK R@ _LIBPIX-TREE PBTREE-ROOT-ADVANCE
-        DUP IF
-            _LIBPA-PERSIST>STATUS >R DROP R> R> DROP EXIT
-        THEN DROP
-        R@ _LIBPIX.TEMP-ROOT
-        OVER R@ _LIBPIX-BASELINE-ROOT PBTREE-ROOT-COPY
-        _LIBPA-PERSIST>STATUS NIP R> DROP EXIT
-    THEN
-    R@ _LIBPIX.BASE-GENERATION @ 1+ <> IF
-        DROP R> DROP LIBPA-S-CONFLICT EXIT
-    THEN
-    DROP R> DROP LIBPA-S-OK ;
-
-: _LIBPIX-BASELINE-ROOTS-ADVANCE  ( index-work -- status )
-    >R
-    R@ _LIBPIX-ARENA-ACTIVE? 0= IF
-        R> DROP LIBPA-S-OK EXIT
-    THEN
-    0
-    BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
-        DUP R@ _LIBPIX-BASELINE-ROOT-ADVANCE-ONE
-        DUP IF >R DROP R> R> DROP EXIT THEN DROP
-        1+
-    REPEAT
-    DROP R> DROP LIBPA-S-OK ;
-
-: _LIBPIX-ARENA-ACTIVATE  ( index-work -- status )
-    >R
-    R@ _LIBPIX-ARENA-ACTIVE? IF
-        R> DROP LIBPA-S-OK EXIT
-    THEN
-    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
-        PSTORE-CURRENT-ROOT@ DUP IF
-        DUP PROOTV.PAGE-COUNT @ DUP 0< IF
-            2DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-        R@ _LIBPIX.AUDIT-PAGE-COUNT !
-        PROOTV.APPLICATION-ROOT @
-    ELSE
-        DROP
-        0 R@ _LIBPIX.AUDIT-PAGE-COUNT !
-        -1
-    THEN
-    DUP R@ _LIBPIX.ARENA-ROOT-PAGE !
-    R@ _LIBPIX.AUDIT-PAGE-COUNT @ 0= IF
-        -1 <> IF R> DROP LIBPA-S-CORRUPT EXIT THEN
-    ELSE
-        DUP 0< IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
-        R@ _LIBPIX.AUDIT-PAGE-COUNT @ >= IF
-            R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-    THEN
-    0
-    BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
-        DUP R@ _LIBPIX-ROOT
-        OVER R@ _LIBPIX-BASELINE-ROOT
-        PBTREE-ROOT-COPY
-        DUP IF
-            _LIBPA-PERSIST>STATUS >R DROP R> R> DROP EXIT
-        THEN DROP
-        1+
-    REPEAT
-    DROP
-    R@ _LIBPIX.AUDIT-PAGE-COUNT @
-        R@ _LIBPIX.ARENA-PAGE-BASE !
-    R> DROP LIBPA-S-OK ;
-
 : _LIBPIX-ROOTS>STAGING  ( index-work -- status )
     >R 0
     BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
@@ -1491,60 +1444,31 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         IF DROP 0 EXIT THEN
     DUP _LIBPAR-SPARE-PACK + @ SWAP _LIBPAR-OBJECT-SEQUENCE + @ <= ;
 
-: _LIBPIX-ROOT-ARENA?  ( index-work -- status )
+: _LIBPIX-ROOT-MUTATION?  ( index-work -- status )
     >R
-    R@ _LIBPIX.PAGE _LIBPAR-FLAGS + @ DUP 0= IF
+    R@ _LIBPIX.PAGE _LIBPAR-FLAGS + @ IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.PAGE _LIBPAR-MUTATION-BASE + @
+    DUP -1 = IF
         DROP
-        R@ _LIBPIX.PAGE _LIBPAR-ARENA-PAGE-BASE +
-        _LIBPAR-RESERVED _LIBPAR-ARENA-PAGE-BASE -
-            _LIBPA-ZERO? 0= IF
+        R@ _LIBPIX.PAGE _LIBPAR-MUTATION-END + @ -1 <>
+        R@ _LIBPIX.PAGE _LIBPAR-MUTATION-ROOT + @ -1 <> OR IF
             R> DROP LIBPA-S-CORRUPT EXIT
         THEN
-        R@ _LIBPIX-ARENA-RESET
-        R> DROP LIBPA-S-OK EXIT
+        R@ _LIBPIX-MUTATION-RESET R> DROP LIBPA-S-OK EXIT
     THEN
-    _LIBPAR-FLAG-STAGING-ARENA <> IF
-        R> DROP LIBPA-S-CORRUPT EXIT
+    DUP 0< IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.PAGE _LIBPAR-MUTATION-END + @
+    2DUP < 0= IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DUP R@ _LIBPIX.AUDIT-PAGE-COUNT @ > IF
+        2DROP R> DROP LIBPA-S-CORRUPT EXIT
     THEN
-    R@ _LIBPIX.PAGE _LIBPAR-ARENA-PAGE-BASE + @ DUP 0< IF
-        DROP R> DROP LIBPA-S-CORRUPT EXIT
-    THEN
-    DUP R@ _LIBPIX.AUDIT-PAGE-COUNT @ >= IF
-        DROP R> DROP LIBPA-S-CORRUPT EXIT
-    THEN
-    R@ _LIBPIX.TEMP-STATUS !
-    R@ _LIBPIX.PAGE _LIBPAR-ARENA-ROOT-PAGE + @
-    R@ _LIBPIX.TEMP-STATUS @ 0= IF
-        DUP -1 <> IF
-            DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-    ELSE
-        DUP 0< IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
-        DUP R@ _LIBPIX.TEMP-STATUS @ >= IF
-            DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-    THEN
-    R@ _LIBPIX.ARENA-ROOT-PAGE !
-    0
-    BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
-        R@ _LIBPIX.PAGE _LIBPAR-BASELINE-ROOTS +
-            OVER PBTREE-ROOT-SIZE * + DUP
-        2 PICK R@ _LIBPIX-TREE PBTREE-ROOT-VALID? 0= IF
-            2DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-        DUP PBTREE-ROOT-GENERATION@
-            R@ _LIBPIX.AUDIT-GENERATION @ <> IF
-            2DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-        OVER R@ _LIBPIX-BASELINE-ROOT PBTREE-ROOT-COPY
-        DUP IF
-            2DROP R> DROP LIBPA-S-FAULT EXIT
-        THEN
-        DROP 1+
-    REPEAT
-    DROP
-    R@ _LIBPIX.TEMP-STATUS @ R@ _LIBPIX.ARENA-PAGE-BASE !
-    0 R@ _LIBPIX.ARENA-TX-PAGES !
+    R@ _LIBPIX.PAGE _LIBPAR-MUTATION-ROOT + @
+    DUP -1 < IF DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DUP 3 PICK >= IF DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.MUTATION-ROOT !
+    R@ _LIBPIX.MUTATION-END !
+    R@ _LIBPIX.MUTATION-BASE !
+    0 R@ _LIBPIX.INTERMEDIATE !
     R> DROP LIBPA-S-OK ;
 
 : _LIBPIX-ROOT>WORK  ( payload-a payload-u index-work -- status )
@@ -1560,7 +1484,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-CURRENT-ROOT@
     DUP 0= IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
     PROOTV.PAGE-COUNT @ R@ _LIBPIX.AUDIT-PAGE-COUNT !
-    R@ _LIBPIX-ROOT-ARENA?
+    R@ _LIBPIX-ROOT-MUTATION?
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.PAGE _LIBPAR-LOGICAL-GENERATION + @ DUP 0< IF
         DROP R> DROP LIBPA-S-CORRUPT EXIT
@@ -1650,26 +1574,19 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         R@ _LIBPIX.PAGE _LIBPAR-YOUNGEST-PACK + !
     R@ _LIBPIX.SPARE-PACK @
         R@ _LIBPIX.PAGE _LIBPAR-SPARE-PACK + !
-    R@ _LIBPIX-ARENA-ACTIVE? IF
-        _LIBPAR-FLAG-STAGING-ARENA
-            R@ _LIBPIX.PAGE _LIBPAR-FLAGS + !
-        R@ _LIBPIX.ARENA-PAGE-BASE @
-            R@ _LIBPIX.PAGE _LIBPAR-ARENA-PAGE-BASE + !
-        R@ _LIBPIX.ARENA-ROOT-PAGE @
-            R@ _LIBPIX.PAGE _LIBPAR-ARENA-ROOT-PAGE + !
-        0
-        BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
-            DUP R@ _LIBPIX-BASELINE-ROOT
-            OVER PBTREE-ROOT-SIZE *
-                R@ _LIBPIX.PAGE _LIBPAR-BASELINE-ROOTS + +
-            PBTREE-ROOT-COPY
-            DUP IF
-                _LIBPA-PERSIST>STATUS >R DROP R> R> DROP EXIT
-            THEN DROP
-            1+
-        REPEAT
-        DROP
+    R@ _LIBPIX.INTERMEDIATE @ IF
+        R@ _LIBPIX.PSTORE-WORK @ PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @
+            R@ _LIBPIX.MUTATION-END !
     THEN
+    R@ _LIBPIX-MUTATION-ACTIVE? IF
+        R@ _LIBPIX.MUTATION-BASE @ R@ _LIBPIX.MUTATION-END @
+        R@ _LIBPIX.MUTATION-ROOT @
+    ELSE
+        -1 -1 -1
+    THEN
+    R@ _LIBPIX.PAGE _LIBPAR-MUTATION-ROOT + !
+    R@ _LIBPIX.PAGE _LIBPAR-MUTATION-END + !
+    R@ _LIBPIX.PAGE _LIBPAR-MUTATION-BASE + !
     0
     BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
         DUP R@ _LIBPIX-ROOT
@@ -1682,6 +1599,11 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         1+
     REPEAT
     DROP
+    R@ _LIBPIX.INTERMEDIATE @ IF
+        R@ _LIBPIX.START-RECLAIM
+            R@ _LIBPIX.PAGE _LIBPAR-RECLAIM-STATE + RECLAIM-STATE-SIZE MOVE
+        R> DROP LIBPA-S-OK EXIT
+    THEN
     R@ _LIBPIX.PAGE _LIBPAR-RECLAIM-STATE + RECLAIM-STATE-SIZE
     R@ _LIBPIX.RECLAIM-WORK RECLAIM-STATE!
     _LIBPA-PERSIST>STATUS R> DROP ;
@@ -1689,7 +1611,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
 : _LIBPIX-AUDIT-ROOT?  ( index-work -- status )
     >R
     R@ _LIBPIX.PAGE _LIBPA-ROOT-MAGIC? ?DUP IF R> DROP EXIT THEN
-    R@ _LIBPIX-ROOT-ARENA?
+    R@ _LIBPIX-ROOT-MUTATION?
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.PAGE _LIBPAR-LOGICAL-GENERATION + @ 0< IF
         R> DROP PERSIST-S-CORRUPT EXIT
@@ -1758,34 +1680,12 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     1 SWAP C!
     R> DROP PERSIST-S-OK ;
 
-: _LIBPIX-AUDIT-BASELINE-PAGE
-  ( page-id expected-height index-work -- status )
-    >R DROP
-    DUP R@ _LIBPIX.ARENA-PAGE-BASE @ >= IF
-        DROP R> DROP PERSIST-S-CORRUPT EXIT
-    THEN
-    DUP R@ _LIBPIX-AUDIT-VISIT-PAGE
-    DUP IF NIP R> DROP EXIT THEN DROP
-    R@ _LIBPIX.RECLAIM-AUDIT-WORK
-        RECLAIM-AUDIT-APPLICATION-PAGE
-    R> DROP ;
-
 : _LIBPIX-AUDIT-MAIN-PAGE
   ( page-id expected-height index-work -- status )
     >R DROP
     DUP R@ _LIBPIX-AUDIT-VISIT-PAGE
     DUP IF NIP R> DROP EXIT THEN DROP
-    R@ _LIBPIX-ARENA-ACTIVE? IF
-        DUP R@ _LIBPIX.ARENA-PAGE-BASE @ < IF
-            R@ _LIBPIX.RECLAIM-AUDIT-WORK
-                RECLAIM-AUDIT-APPLICATION-PAGE-SHARED
-        ELSE
-            DROP PERSIST-S-OK
-        THEN
-    ELSE
-        R@ _LIBPIX.RECLAIM-AUDIT-WORK
-            RECLAIM-AUDIT-APPLICATION-PAGE
-    THEN
+    R@ _LIBPIX.RECLAIM-AUDIT-WORK RECLAIM-AUDIT-APPLICATION-PAGE
     R> DROP ;
 
 : _LIBPIX-AUDIT-READ-STATUS  ( status -- status )
@@ -1793,30 +1693,6 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     OVER PERSIST-S-NOT-FOUND = OR IF
         DROP PERSIST-S-CORRUPT
     THEN ;
-
-: _LIBPIX-AUDIT-BASELINE-TREES  ( index-work -- status )
-    >R
-    R@ _LIBPIX-ARENA-ACTIVE? 0= IF
-        R> DROP PERSIST-S-OK EXIT
-    THEN
-    R@ _LIBPIX-AUDIT-VISIT-CLEAR
-    0
-    BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
-        DUP R@ _LIBPIX-BASELINE-ROOT
-        R@ _LIBPIX.AUDIT-GENERATION @
-        R@ _LIBPIX.AUDIT-PAGE-COUNT @
-        R@ _LIBPIX.AUDIT-DATA-BANK @
-        ['] _LIBPIX-AUDIT-BASELINE-PAGE
-        R@
-        6 PICK R@ _LIBPIX-TREE
-        R@ _LIBPIX.BTREE-AUDIT-WORK
-        PBTREE-AUDIT-SNAPSHOT-TX
-        DUP IF
-            >R 2DROP DROP R> R> DROP EXIT
-        THEN
-        DROP 2DROP 1+
-    REPEAT
-    DROP R> DROP PERSIST-S-OK ;
 
 : _LIBPIX-AUDIT-TREES  ( index-work -- status )
     >R 0
@@ -1880,6 +1756,18 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     DROP R@ _LIBPIX.PAGE PERSIST-PAGE-PAYLOAD-SIZE MOVE
     DROP
     R@ _LIBPIX-AUDIT-ROOT? DUP IF R> DROP EXIT THEN DROP
+    \ Retirements carry logical generations, so the reclaim audit compares
+    \ them with this slot's.  The newest slot's and the other's also set the
+    \ fence for reuse after the open.
+    R@ _LIBPIX.PAGE _LIBPAR-LOGICAL-GENERATION + @
+    DUP R@ _LIBPIX.RECLAIM-AUDIT-WORK RECLAIM-AUDIT-SLOT-GENERATION!
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.AUDIT-GENERATION @
+        R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-GENERATION@ = IF
+        R@ _LIBPIX.PUBLISHED-LOGICAL !
+    ELSE
+        R@ _LIBPIX.OLDER-LOGICAL !
+    THEN
     R@ _LIBPIX.SNAPSHOT-ROOT PROOTV.APPLICATION-ROOT @
     R@ _LIBPIX.RECLAIM-AUDIT-WORK
         RECLAIM-AUDIT-APPLICATION-ROOT!
@@ -1888,22 +1776,21 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         RECLAIM-STATE-SIZE R@ _LIBPIX.RECLAIM-AUDIT-WORK
         RECLAIM-AUDIT-STATE!
     DUP IF R> DROP EXIT THEN DROP
-    R@ _LIBPIX-ARENA-ACTIVE? IF
-        R@ _LIBPIX.ARENA-ROOT-PAGE @ DUP 0>= IF
+    \ An intermediate root retains the application page its mutation began
+    \ from and every page from its base to its end.
+    R@ _LIBPIX-MUTATION-ACTIVE? IF
+        R@ _LIBPIX.MUTATION-ROOT @ DUP 0>= IF
             R@ _LIBPIX.RECLAIM-AUDIT-WORK
                 RECLAIM-AUDIT-APPLICATION-PAGE
             DUP IF R> DROP EXIT THEN DROP
         ELSE
             DROP
         THEN
-        R@ _LIBPIX-AUDIT-BASELINE-TREES
-        DUP IF R> DROP EXIT THEN DROP
     THEN
     R@ _LIBPIX-AUDIT-TREES DUP IF R> DROP EXIT THEN DROP
-    R@ _LIBPIX-ARENA-ACTIVE? IF
-        R@ _LIBPIX.ARENA-PAGE-BASE @
-        R@ _LIBPIX.AUDIT-PAGE-COUNT @
-            R@ _LIBPIX.ARENA-PAGE-BASE @ -
+    R@ _LIBPIX-MUTATION-ACTIVE? IF
+        R@ _LIBPIX.MUTATION-BASE @
+        R@ _LIBPIX.MUTATION-END @ R@ _LIBPIX.MUTATION-BASE @ -
         R@ _LIBPIX.RECLAIM-AUDIT-WORK
             RECLAIM-AUDIT-APPLICATION-ARENA!
         DUP IF R> DROP EXIT THEN DROP
@@ -1949,6 +1836,8 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
 : _LIBPIX-COLD-AUDIT-TX  ( index-work -- status )
     >R
     \ The audit only reads, so it runs on a read-only store too.
+    0 R@ _LIBPIX.PUBLISHED-LOGICAL !
+    0 R@ _LIBPIX.OLDER-LOGICAL !
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
     R@ _LIBPIX.PSTORE-WORK @ PSTORE-BEGIN-READ
     DUP IF R> DROP EXIT THEN DROP
@@ -2034,7 +1923,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.BOOTSTRAP-ID RID-SIZE 0 FILL
     0 R@ _LIBPIX.STAGING-ACTIVE !
     -1 R@ _LIBPIX.APP-ROOT-PAGE !
-    R@ _LIBPIX-ARENA-RESET
+    R@ _LIBPIX-MUTATION-RESET
     _LIBPIX-STATE-READY R@ _LIBPIX.STATE !
     R> DROP LIBPA-S-ABSENT ;
 
@@ -2155,7 +2044,6 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.OLD-ROOT-PAGE !
     0 R@ _LIBPIX.RECLAIM-STEP-CALLS !
     0 R@ _LIBPIX.RECLAIM-MOVED !
-    0 R@ _LIBPIX.ARENA-TX-PAGES !
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
     R@ _LIBPIX.PSTORE-WORK @ PSTORE-BEGIN
     DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
@@ -2167,14 +2055,25 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         R> DROP EXIT
     THEN DROP
     _LIBPIX-STATE-ACTIVE R@ _LIBPIX.STATE !
-    R@ _LIBPIX-ARENA-ACTIVE? 0=
-    R@ _LIBPIX.OLD-ROOT-PAGE @ 0>= AND IF
+    \ What this transaction retires waits until both root slots hold the
+    \ next logical generation: a staged mutation's intermediate roots keep
+    \ the current one, so its pages wait for its final publication.
+    R@ _LIBPIX.PUBLISHED-LOGICAL @ 1+
+    R@ _LIBPIX.PUBLISHED-LOGICAL @ R@ _LIBPIX.OLDER-LOGICAL @ MIN
+    R@ _LIBPIX.RECLAIM-WORK RECLAIM-TX-GENERATIONS!
+    DUP IF
+        _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
+    THEN DROP
+    \ The begin retires the current root's page, unless a cleanup walk
+    \ retires it with the range of pages it lies in.
+    R@ _LIBPIX.OLD-ROOT-PAGE @ 0>= R@ _LIBPIX.KEEP-OLD-ROOT @ 0= AND IF
         R@ _LIBPIX.OLD-ROOT-PAGE 1 R@ _LIBPIX.RECLAIM-WORK
             RECLAIM-RETIRE-BATCH
         DUP IF
             _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
         THEN DROP
     THEN
+    0 R@ _LIBPIX.KEEP-OLD-ROOT !
     R@ _LIBPIX.BASE-GENERATION @ 0= IF
         R@ _LIBPIX-ROOTS-INIT DUP IF
             R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
@@ -2263,7 +2162,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.BTREE-WORK PBTREE-PUT
     DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     R@ _LIBPIX.BTREE-WORK PBTREE-RETIRED-PAGES$
-    DUP R@ _LIBPIX-ARENA-ACTIVE? 0= AND IF
+    DUP IF
         R@ _LIBPIX.RECLAIM-WORK RECLAIM-RELEASE-BATCH
         DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     ELSE
@@ -2289,7 +2188,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     THEN
     DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     R@ _LIBPIX.BTREE-WORK PBTREE-RETIRED-PAGES$
-    DUP R@ _LIBPIX-ARENA-ACTIVE? 0= AND IF
+    DUP IF
         R@ _LIBPIX.RECLAIM-WORK RECLAIM-RELEASE-BATCH
         DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     ELSE
@@ -2300,9 +2199,23 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     _LIBPA-PERSIST>STATUS
     R> DROP ;
 
-\ Hidden staging roots retain every page superseded by copy-on-write in the
-\ persisted staging arena.  Compaction is the sole release boundary, so no
-\ staged path is offered to Reclaim while a fallback or baseline can name it.
+\ Pages a staged operation replaced.  Those the mutation issued are free at
+\ once: no durable root names them, since intermediate roots keep the
+\ visible trees the mutation began from.  The rest are retired, tagged with
+\ the next logical generation, and wait for the final publication to reach
+\ both root slots.
+: _LIBPIX-STAGED-RELEASE  ( page-ids-a count index-work -- status )
+    >R
+    BEGIN DUP 0> WHILE
+        OVER @ R@ _LIBPIX-PROVISIONAL? IF
+            OVER 1 R@ _LIBPIX.RECLAIM-WORK RECLAIM-FREE-BATCH
+        ELSE
+            OVER 1 R@ _LIBPIX.RECLAIM-WORK RECLAIM-RELEASE-BATCH
+        THEN
+        ?DUP IF NIP NIP R> DROP EXIT THEN
+        1- SWAP CELL+ SWAP
+    REPEAT
+    2DROP R> DROP PERSIST-S-OK ;
 : _LIBPIX-PUT-STAGED-RAW
   ( key-a key-u value-a value-u tree-index index-work -- status )
     >R
@@ -2319,7 +2232,8 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.BTREE-WORK PBTREE-PUT
     DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     R@ _LIBPIX.BTREE-WORK PBTREE-RETIRED-PAGES$
-    2DROP
+    R@ _LIBPIX-STAGED-RELEASE
+    DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     R@ _LIBPIX.TEMP-ROOT
     R@ _LIBPIX.PAGE-ID @ R@ _LIBPIX-STAGING-ROOT PBTREE-ROOT-COPY
     _LIBPA-PERSIST>STATUS
@@ -2344,7 +2258,8 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     THEN
     DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     R@ _LIBPIX.BTREE-WORK PBTREE-RETIRED-PAGES$
-    2DROP
+    R@ _LIBPIX-STAGED-RELEASE
+    DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
     R@ _LIBPIX.TEMP-ROOT
     R@ _LIBPIX.PAGE-ID @ R@ _LIBPIX-STAGING-ROOT PBTREE-ROOT-COPY
     _LIBPA-PERSIST>STATUS
@@ -2427,6 +2342,33 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-UNCERTAIN? 0= AND
     R> DROP ;
 
+\ Commit the proposed root and adopt the reclaim state, or abort.
+: _LIBPIX-COMMIT-TAIL  ( index-work -- status )
+    >R
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
+    R@ _LIBPIX.PSTORE-WORK @ PSTORE-COMMIT
+    _LIBPA-PERSIST>STATUS R@ _LIBPIX.TEMP-STATUS !
+    R@ _LIBPIX-COMMIT-DURABLE? IF
+        R@ _LIBPIX.PUBLISHED-LOGICAL @ R@ _LIBPIX.OLDER-LOGICAL !
+        R@ _LIBPIX.LOGICAL-GENERATION @ R@ _LIBPIX.PUBLISHED-LOGICAL !
+        R@ _LIBPIX.RECLAIM-WORK R@ _LIBPIX.RECLAIM RECLAIM-ADOPT
+        DUP IF
+            _LIBPA-PERSIST>STATUS
+            R@ _LIBPIX.TEMP-STATUS @ LIBPA-S-OK = IF
+                R@ _LIBPIX.TEMP-STATUS !
+            ELSE
+                DROP
+            THEN
+            _LIBPIX-STATE-REOPEN R@ _LIBPIX.STATE !
+        ELSE
+            DROP
+            _LIBPIX-STATE-READY R@ _LIBPIX.STATE !
+        THEN
+    ELSE
+        R@ _LIBPIX.TEMP-STATUS @ R@ _LIBPIX-ABORT-ACTIVE DROP
+    THEN
+    R@ _LIBPIX.TEMP-STATUS @ R> DROP ;
+
 : _LIBPIX-PUBLISH-RUN  ( index-work -- status )
     >R
     R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE <> IF
@@ -2435,12 +2377,13 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX-ROOTS-ADVANCE DUP IF
         R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
     THEN DROP
-    R@ _LIBPIX-BASELINE-ROOTS-ADVANCE DUP IF
-        R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
-    THEN DROP
-    R@
-    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
-    R@ _LIBPIX.PSTORE-WORK @ _LIBPIX-ALLOCATE
+    R@ _LIBPIX.INTERMEDIATE @ IF
+        R@ _LIBPIX-ALLOCATE-GROWTH
+    ELSE
+        R@
+        R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
+        R@ _LIBPIX.PSTORE-WORK @ _LIBPIX-ALLOCATE
+    THEN
     DUP IF
         _LIBPA-PERSIST>STATUS >R DROP R> R@ _LIBPIX-ABORT-ACTIVE
         R> DROP EXIT
@@ -2478,27 +2421,41 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     DUP IF
         _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
     THEN DROP
+    R> _LIBPIX-COMMIT-TAIL ;
+
+\ Publish the application root prepared in PAGE, filling in only its
+\ reclaim state, in a transaction that retires the current root's page.
+\ Compaction's finalizer writes its target root this way.
+: _LIBPIX-PAGE-PUBLISH-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-BEGIN-RUN ?DUP IF R> DROP EXIT THEN
+    R@
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
-    R@ _LIBPIX.PSTORE-WORK @ PSTORE-COMMIT
-    _LIBPA-PERSIST>STATUS R@ _LIBPIX.TEMP-STATUS !
-    R@ _LIBPIX-COMMIT-DURABLE? IF
-        R@ _LIBPIX.RECLAIM-WORK R@ _LIBPIX.RECLAIM RECLAIM-ADOPT
-        DUP IF
-            _LIBPA-PERSIST>STATUS
-            R@ _LIBPIX.TEMP-STATUS @ LIBPA-S-OK = IF
-                R@ _LIBPIX.TEMP-STATUS !
-            ELSE
-                DROP
-            THEN
-            _LIBPIX-STATE-REOPEN R@ _LIBPIX.STATE !
-        ELSE
-            DROP
-            _LIBPIX-STATE-READY R@ _LIBPIX.STATE !
-        THEN
-    ELSE
-        R@ _LIBPIX.TEMP-STATUS @ R@ _LIBPIX-ABORT-ACTIVE DROP
+    R@ _LIBPIX.PSTORE-WORK @ _LIBPIX-ALLOCATE
+    ?DUP IF
+        NIP _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
     THEN
-    R@ _LIBPIX.TEMP-STATUS @ R> DROP ;
+    R@ _LIBPIX.APP-ROOT-PAGE !
+    R@ _LIBPIX.PAGE PERSIST-PAGE-PAYLOAD-SIZE
+    R@ _LIBPIX.APP-ROOT-PAGE @
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
+    R@ _LIBPIX.PSTORE-WORK @ PSTORE-WRITE-PAGE-TX
+    ?DUP IF _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN
+    R@ _LIBPIX.RECLAIM-WORK RECLAIM-FINALIZE
+    ?DUP IF _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN
+    R@ _LIBPIX.PAGE _LIBPAR-RECLAIM-STATE + RECLAIM-STATE-SIZE
+    R@ _LIBPIX.RECLAIM-WORK RECLAIM-STATE!
+    ?DUP IF _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN
+    R@ _LIBPIX.PAGE PERSIST-PAGE-PAYLOAD-SIZE
+    R@ _LIBPIX.APP-ROOT-PAGE @
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
+    R@ _LIBPIX.PSTORE-WORK @ PSTORE-WRITE-PAGE-TX
+    ?DUP IF _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN
+    R@ _LIBPIX.APP-ROOT-PAGE @
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @
+    R@ _LIBPIX.PSTORE-WORK @ PSTORE-APPLICATION-ROOT!
+    ?DUP IF _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN
+    R> _LIBPIX-COMMIT-TAIL ;
 
 : _LIBPIX-COMMIT-RUN  ( index-work -- status )
     >R
@@ -2518,9 +2475,96 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX-PUBLISH-RUN
     R> DROP ;
 
-\ One staged mutation can issue at most 2h+1 pages at the tallest current
-\ tree.  Admission keeps that path plus the next application-root publication
-\ within the per-physical-transaction arena bound.
+\ Retire, in physical-only commits of one reclaim batch each, what an
+\ unfinished staged mutation left: the application page it began from and
+\ its range from MUTATION-BASE to MUTATION-END.  No root names those pages
+\ except the older slot, which may name its own application page, so they
+\ wait for the fence like any retirement.  The intermediate root's own
+\ page lies in the range, so the walk retires it in its turn and the first
+\ batch's begin leaves it: a root the cleanup publishes never retains a
+\ page its reclaim state has retired.
+RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
+
+\ A batch that did not commit has moved the work's mutation fields ahead
+\ of the durable root: the work opens that root again.
+: _LIBPIX-CLEANUP-RESTORE  ( status index-work -- status )
+    _LIBPIX-OPEN-RUN ?DUP IF NIP THEN ;
+: _LIBPIX-CLEANUP-BATCH  ( index-work -- status )
+    >R
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-CURRENT-ROOT@
+    DUP IF
+        PROOTV.APPLICATION-ROOT @
+        DUP R@ _LIBPIX.MUTATION-BASE @ >=
+        SWAP R@ _LIBPIX.MUTATION-END @ < AND
+    THEN
+    R@ _LIBPIX.KEEP-OLD-ROOT !
+    R@ _LIBPIX-BEGIN-RUN ?DUP IF
+        0 R@ _LIBPIX.KEEP-OLD-ROOT ! R> DROP EXIT
+    THEN
+    \ The start-state buffer holds the batch: the mutation saves its start
+    \ state only after this cleanup, and callers' scratch stays untouched.
+    0
+    R@ _LIBPIX.MUTATION-ROOT @ DUP 0>= IF
+        R@ _LIBPIX.START-RECLAIM ! 1+
+        -1 R@ _LIBPIX.MUTATION-ROOT !
+    ELSE
+        DROP
+    THEN
+    BEGIN
+        DUP _LIBPIX-CLEANUP-IDS <
+        R@ _LIBPIX.MUTATION-BASE @ R@ _LIBPIX.MUTATION-END @ < AND
+    WHILE
+        R@ _LIBPIX.MUTATION-BASE @
+        OVER CELLS R@ _LIBPIX.START-RECLAIM + ! 1+
+        1 R@ _LIBPIX.MUTATION-BASE +!
+    REPEAT
+    R@ _LIBPIX.START-RECLAIM SWAP R@ _LIBPIX.RECLAIM-WORK
+        RECLAIM-RETIRE-BATCH
+    ?DUP IF
+        _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE
+        R> _LIBPIX-CLEANUP-RESTORE EXIT
+    THEN
+    R@ _LIBPIX.MUTATION-BASE @ R@ _LIBPIX.MUTATION-END @ >= IF
+        R@ _LIBPIX-MUTATION-RESET
+    THEN
+    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    R@ _LIBPIX-PUBLISH-RUN
+    DUP IF R> _LIBPIX-CLEANUP-RESTORE EXIT THEN
+    R> DROP ;
+
+: _LIBPIX-MUTATION-CLEANUP  ( index-work -- status )
+    >R
+    BEGIN R@ _LIBPIX-MUTATION-ACTIVE? WHILE
+        R@ _LIBPIX-CLEANUP-BATCH ?DUP IF R> DROP EXIT THEN
+    REPEAT
+    R> DROP LIBPA-S-OK ;
+
+\ The first operation of a staged mutation records where it starts: the
+\ page count, the application root page and the reclaim state, which every
+\ intermediate root keeps; and it clears the marks of the pages it will
+\ issue.  A root an unfinished mutation left is cleaned up first.
+: _LIBPIX-MUTATION-START  ( index-work -- status )
+    >R
+    R@ _LIBPIX-MUTATION-ACTIVE? IF
+        R@ _LIBPIX-MUTATION-CLEANUP ?DUP IF R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-CURRENT-ROOT@
+    DUP 0= IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DUP PROOTV.PAGE-COUNT @ R@ _LIBPIX.MUTATION-BASE !
+    PROOTV.APPLICATION-ROOT @ R@ _LIBPIX.MUTATION-ROOT !
+    -1 R@ _LIBPIX.MUTATION-END !
+    0 R@ _LIBPIX.INTERMEDIATE !
+    R@ _LIBPIX.RECLAIM RECLAIM-STATE$ DROP
+        R@ _LIBPIX.START-RECLAIM RECLAIM-STATE-SIZE MOVE
+    R@ _LIBPIX.AUDIT-MAP @ ?DUP IF
+        R@ _LIBPIX.AUDIT-MAP-CAPACITY @ 0 FILL
+    THEN
+    R> DROP LIBPA-S-OK ;
+
+\ One staged mutation can issue, retire and free at most 2h+1 pages at the
+\ tallest current tree.  Admission keeps room in the transaction's reclaim
+\ ledgers for that path, a reusable bucket it may empty, one step, and the
+\ next publication's application root and reclaim metadata.
 : _LIBPIX-STAGING-MUTATION-PAGES  ( index-work -- count )
     0
     _LIBPIX-TREE-COUNT 0 ?DO
@@ -2531,21 +2575,18 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
 
 : _LIBPIX-STAGE-NEXT-ROOM?  ( index-work -- flag )
     >R
-    R@ _LIBPIX-ARENA-ACTIVE? 0= IF
-        R> DROP 0 EXIT
-    THEN
-    R@ _LIBPIX.ARENA-TX-PAGES @ DUP 0<
-    OVER _LIBPIX-ARENA-TX-PAGE-MAX > OR IF
-        DROP R> DROP 0 EXIT
-    THEN
-    _LIBPIX-ARENA-TX-PAGE-MAX SWAP -
-    R@ _LIBPIX-STAGING-MUTATION-PAGES 1+ >=
+    R@ _LIBPIX-STAGING-MUTATION-PAGES
+    DUP 1+ RECLAIM-FINALIZE-RETIREMENT-MAX 2 * +
+    OVER RECLAIM-ALLOCATION-RETIREMENT-MAX + RECLAIM-STEP-RETIREMENT-MAX +
+        RECLAIM-FINALIZE-RETIREMENT-MAX +
+    ROT RECLAIM-FINALIZE-RETIREMENT-MAX 2 * +
+    R@ _LIBPIX.RECLAIM-WORK RECLAIM-TX-ROOM?
     R> DROP ;
 
 : _LIBPIX-STAGE-BEGIN  ( index-work -- status )
     >R
     R@ _LIBPIX.STAGING-ACTIVE @ 0= IF
-        R@ _LIBPIX-ARENA-ACTIVATE
+        R@ _LIBPIX-MUTATION-START
         DUP IF R> DROP EXIT THEN DROP
         R@ _LIBPIX-ROOTS>STAGING
         DUP IF R> DROP EXIT THEN DROP
@@ -2566,7 +2607,9 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX-STAGING-ROOTS-ADVANCE
     DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
     1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    -1 R@ _LIBPIX.INTERMEDIATE !
     R@ _LIBPIX-PUBLISH-RUN
+    0 R@ _LIBPIX.INTERMEDIATE !
     R> DROP ;
 
 : _LIBPIX-STAGE-FINAL-PUBLISH  ( index-work -- status )
@@ -2581,6 +2624,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
     R@ _LIBPIX-STAGING>ROOTS
     DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _LIBPIX-MUTATION-RESET
     1 R@ _LIBPIX.LOGICAL-GENERATION +!
     0 R@ _LIBPIX.PHYSICAL-ONLY-N !
     R@ _LIBPIX-PUBLISH-RUN
@@ -2592,10 +2636,11 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE = IF
         R@ _LIBPIX-ABORT-ACTIVE
     THEN
-    R@ _LIBPIX.STAGING-ACTIVE @ IF
+    R@ _LIBPIX.STAGING-ACTIVE @
+    R@ _LIBPIX.STATE @ _LIBPIX-STATE-REOPEN = OR IF
         \ Restore the durable index view after every rejected staged lifetime,
-        \ including failure before PSTORE became active.  This removes any
-        \ newly captured, not-yet-persisted arena baseline from RAM.
+        \ including failure before PSTORE became active, and after a commit
+        \ the mutation's start made, such as a cleanup batch, was aborted.
         R@ _LIBPIX-OPEN-RUN
         DUP LIBPA-S-OK =
         OVER LIBPA-S-ABSENT = OR
@@ -2617,6 +2662,19 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX-STAGE-BEGIN
     R> DROP ;
 
+\ One reclaim step per staged operation, as its admission reserves: while
+\ fewer than a batch of pages are reusable, it moves pages whose fence has
+\ passed into the reusable set, so later allocations take them before the
+\ file grows.  Retired pages thus keep pace with the operations that
+\ retire them.
+: _LIBPIX-OP-STEP  ( index-work -- status )
+    >R
+    1 R@ _LIBPIX.RECLAIM-STEP-CALLS +!
+    RECLAIM-MAX-BATCH R@ _LIBPIX.RECLAIM-WORK RECLAIM-STEP
+    DUP IF NIP _LIBPA-PERSIST>STATUS R> DROP EXIT THEN DROP
+    R@ _LIBPIX.RECLAIM-MOVED +!
+    R> DROP LIBPA-S-OK ;
+
 : _LIBPIX-PUT-STAGED
   ( key-a key-u value-a value-u tree-index index-work -- status )
     >R
@@ -2626,6 +2684,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX-STAGE-NEXT-ROOM? 0= IF
         _LIBPA-DROP5 R> DROP LIBPA-S-CAPACITY EXIT
     THEN
+    R@ _LIBPIX-OP-STEP ?DUP IF >R _LIBPA-DROP5 R> R> DROP EXIT THEN
     R@ _LIBPIX-PUT-STAGED-RAW
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-STAGE-ENSURE-NEXT
@@ -2637,6 +2696,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
     R@ _LIBPIX-STAGE-NEXT-ROOM? 0= IF
         _LIBPA-DROP3 R> DROP LIBPA-S-CAPACITY EXIT
     THEN
+    R@ _LIBPIX-OP-STEP ?DUP IF >R _LIBPA-DROP3 R> R> DROP EXIT THEN
     R@ _LIBPIX-DELETE-STAGED-RAW
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-STAGE-ENSURE-NEXT
@@ -2969,6 +3029,8 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         R> DROP EXIT
     THEN
     R@ _LIBPIX-COMMIT-DURABLE? IF
+        R@ _LIBPIX.PUBLISHED-LOGICAL @ R@ _LIBPIX.OLDER-LOGICAL !
+        R@ _LIBPIX.LOGICAL-GENERATION @ R@ _LIBPIX.PUBLISHED-LOGICAL !
         R@ _LIBPIX.RECLAIM-WORK R@ _LIBPIX.RECLAIM RECLAIM-ADOPT
         DUP IF
             _LIBPA-PERSIST>STATUS
@@ -5182,6 +5244,7 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
     DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
     R@ _LIBPIX-STAGING>ROOTS
     DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _LIBPIX-MUTATION-RESET
     1 R@ _LIBPIX.PHYSICAL-ONLY-N !
     R@ _LIBPIX-PUBLISH-RUN
     0 R@ _LIBPIX.STAGING-ACTIVE !
@@ -7833,48 +7896,11 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     DUP R@ _LIBPACOM.STATUS !
     R> DROP ;
 
-\ PCOMPACT resets and truncates the inactive builder bank before semantic
-\ reconstruction.  Its final root can therefore retain the exact target-bank
-\ prefix as one application arena starting at page zero.  Empty baseline
-\ roots describe that pristine prebuild authority and are rebound alongside
-\ the live roots to the exact shared publication generation.
-: _LIBPACOM-ROOT-ARENA  ( exact-generation context -- status )
-    >R
-    _LIBPAR-FLAG-STAGING-ARENA
-    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
-        _LIBPAR-FLAGS + !
-    0 R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
-        _LIBPAR-ARENA-PAGE-BASE + !
-    -1 R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
-        _LIBPAR-ARENA-ROOT-PAGE + !
-    0
-    BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
-        DUP R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-TREE
-        OVER R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-BASELINE-ROOT
-        PBTREE-ROOT-INIT
-        DUP IF
-            _LIBPA-PERSIST>STATUS >R 2DROP R> R> DROP EXIT
-        THEN DROP
-        DUP R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-BASELINE-ROOT
-        2 PICK
-        R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.TEMP-ROOT
-        3 PICK R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-TREE
-        PBTREE-ROOT-REBASE
-        DUP IF
-            _LIBPA-PERSIST>STATUS >R 2DROP R> R> DROP EXIT
-        THEN DROP
-        R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.TEMP-ROOT
-        OVER PBTREE-ROOT-SIZE *
-        R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
-            _LIBPAR-BASELINE-ROOTS + +
-        PBTREE-ROOT-COPY
-        DUP IF
-            _LIBPA-PERSIST>STATUS >R 2DROP R> R> DROP EXIT
-        THEN DROP
-        1+
-    REPEAT
-    2DROP R> DROP LIBPA-S-OK ;
-
+\ The target root takes the source's logical facts and the builder's
+\ rebased trees.  The builder's own reclaim state, written when the root is
+\ published, accounts for every other page of the target bank: what the
+\ builder retired carries logical generation 1, the builder's own, and
+\ becomes reusable once the target's slots reach the source's generation.
 : _LIBPACOM-ROOT-PAGE  ( exact-generation context -- status )
     >R
     DUP 0> 0= IF DROP R> DROP LIBPA-S-INVALID EXIT THEN
@@ -7930,12 +7956,13 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
         1+
     REPEAT
     DROP
-    DUP R@ _LIBPACOM-ROOT-ARENA
-    DUP IF NIP R> DROP EXIT THEN DROP
-    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
-        _LIBPAR-RECLAIM-STATE + RECLAIM-STATE-SIZE
-    RECLAIM-EMPTY-STATE-FOR-GENERATION _LIBPA-PERSIST>STATUS
-    R> DROP ;
+    -1 R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-MUTATION-BASE + !
+    -1 R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-MUTATION-END + !
+    -1 R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-MUTATION-ROOT + !
+    DROP R> DROP LIBPA-S-OK ;
 
 : _LIBPACOM-FINALIZE-ABORT
   ( primary-status builder-store builder-pstore-work -- final-status )
@@ -7969,29 +7996,10 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
         _LIBPA-D.STORE @ <> IF
         _LIBPA-DROP3 R> DROP LIBPA-S-INVALID EXIT
     THEN
-    1 PICK 1 PICK PSTORE-BEGIN
-    DUP IF >R _LIBPA-DROP3 R> R> DROP EXIT THEN DROP
-    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
-    PERSIST-PAGE-PAYLOAD-SIZE
-    3 PICK 3 PICK PSTORE-APPEND-PAGE
-    DUP IF
-        _LIBPA-PERSIST>STATUS DUP R@ _LIBPACOM.STATUS ! DROP
-        DROP
-        R@ _LIBPACOM.STATUS @ 2 PICK 2 PICK
-            _LIBPACOM-FINALIZE-ABORT
-        >R _LIBPA-DROP3 R> R> DROP EXIT
-    THEN DROP
-    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.APP-ROOT-PAGE !
-    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.APP-ROOT-PAGE @
-    2 PICK 2 PICK PSTORE-APPLICATION-ROOT!
-    DUP IF
-        _LIBPA-PERSIST>STATUS DUP R@ _LIBPACOM.STATUS ! DROP
-        R@ _LIBPACOM.STATUS @ 2 PICK 2 PICK
-            _LIBPACOM-FINALIZE-ABORT
-        >R _LIBPA-DROP3 R> R> DROP EXIT
-    THEN DROP
-    1 PICK 1 PICK PSTORE-COMMIT _LIBPA-PERSIST>STATUS
-    >R _LIBPA-DROP3 R> R> DROP ;
+    _LIBPA-DROP3
+    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-PAGE-PUBLISH-RUN
+    DUP R@ _LIBPACOM.STATUS !
+    R> DROP ;
 
 : _LIBPACOM-FINALIZE  ( exact-generation builder-store builder-work context -- status )
     DUP LIBPA-COMPACTION-CONTEXT-VALID? 0= IF

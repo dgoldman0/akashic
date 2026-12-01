@@ -1989,6 +1989,163 @@ GUARD _RB-audit-shape-guard
     _RB-audit-application-extensions
     _RB-stack ;
 
+\ ---------------------------------------------------------------------
+\ Caller generations: a store whose root carries its own generation tags
+\ retirements and fences them in that space.
+\ ---------------------------------------------------------------------
+
+CREATE _RCC-store PSTORE-SIZE ALLOT
+CREATE _RCC-pwork PSTORE-WORK-SIZE ALLOT
+CREATE _RCC-buffer 512 ALLOT
+GUARD _RCC-guard
+CREATE _RCC-reclaim RECLAIM-SIZE ALLOT
+CREATE _RCC-rwork RECLAIM-WORK-SIZE ALLOT
+CREATE _RCC-state RECLAIM-STATE-SIZE ALLOT
+CREATE _RCC-ids 8 CELLS ALLOT
+VARIABLE _RCC-root
+VARIABLE _RCC-moved
+
+: _RCC-id  ( index -- a ) CELLS _RCC-ids + ;
+
+: _RCC-alloc-write  ( byte -- page-id )
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE ROT FILL
+    _RCC-rwork _RCC-store _RCC-pwork RECLAIM-ALLOCATE
+        PERSIST-S-OK _RB-s
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE 2 PICK
+        _RCC-store _RCC-pwork PSTORE-WRITE-PAGE-TX
+        PERSIST-S-OK _RB-s ;
+
+\ Begin a transaction in the caller's space at TAG and FENCE.
+: _RCC-begin  ( tag fence -- )
+    _RCC-store _RCC-pwork PSTORE-BEGIN PERSIST-S-OK _RB-s
+    _RCC-store _RCC-pwork _RCC-reclaim _RCC-rwork
+        RECLAIM-TX-BEGIN PERSIST-S-OK _RB-s
+    _RCC-rwork RECLAIM-TX-GENERATIONS! PERSIST-S-OK _RB-s ;
+
+\ Retire the current application root, write a new one holding the state,
+\ and commit.
+: _RCC-finish  ( -- )
+    _RCC-root 1 _RCC-rwork RECLAIM-RETIRE-BATCH PERSIST-S-OK _RB-s
+    90 _RCC-alloc-write
+    _RCC-rwork RECLAIM-FINALIZE PERSIST-S-OK _RB-s
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE 0 FILL
+    _PSTC-page RECLAIM-STATE-SIZE _RCC-rwork RECLAIM-STATE!
+        PERSIST-S-OK _RB-s
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE 2 PICK
+        _RCC-store _RCC-pwork PSTORE-WRITE-PAGE-TX PERSIST-S-OK _RB-s
+    DUP _RCC-store _RCC-pwork PSTORE-APPLICATION-ROOT!
+        PERSIST-S-OK _RB-s
+    _RCC-store _RCC-pwork PSTORE-COMMIT PERSIST-S-OK _RB-s
+    _RCC-rwork _RCC-reclaim RECLAIM-ADOPT PERSIST-S-OK _RB-s
+    _RCC-root ! ;
+
+: _RCC-abort  ( -- )
+    _RCC-store _RCC-pwork PSTORE-ABORT PERSIST-S-OK _RB-s
+    _RCC-rwork RECLAIM-ABORT PERSIST-S-OK _RB-s ;
+
+: _RCC-setup  ( -- )
+    S" /rcc-pages" S" /rcc-segment" S" /rcc-root-a" S" /rcc-root-b"
+    _PSTC-identity 256 _PSTC-vfs @ 0 0 _RCC-guard 0 0 _RCC-store
+        PSTORE-INIT PERSIST-S-OK _RB-s
+    _RCC-buffer 512 _RCC-pwork PSTORE-WORK-INIT PERSIST-S-OK _RB-s
+    _RCC-store _RCC-pwork PSTORE-PROVISION PERSIST-S-OK _RB-s
+    _RCC-store _RCC-pwork PSTORE-OPEN PERSIST-S-ABSENT _RB-s
+    _RCC-store _RCC-pwork PSTORE-BEGIN PERSIST-S-OK _RB-s
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE 0 FILL
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE _RCC-store _RCC-pwork
+        PSTORE-APPEND-PAGE PERSIST-S-OK _RB-s _RCC-root !
+    _RCC-root @ _RCC-store _RCC-pwork PSTORE-APPLICATION-ROOT!
+        PERSIST-S-OK _RB-s
+    _RCC-store _RCC-pwork PSTORE-COMMIT PERSIST-S-OK _RB-s
+    _RCC-state RECLAIM-STATE-SIZE RECLAIM-STATE-INIT PERSIST-S-OK _RB-s
+    _RCC-reclaim RECLAIM-INIT PERSIST-S-OK _RB-s
+    _RCC-state RECLAIM-STATE-SIZE _RCC-store _RCC-reclaim RECLAIM-OPEN
+        PERSIST-S-OK _RB-s
+    _RCC-rwork RECLAIM-WORK-INIT PERSIST-S-OK _RB-s ;
+
+\ Retirements tagged 1 wait while either caller slot is at 0, however far
+\ the physical generations have moved, and become reusable once both are.
+: _RCC-fence-contract  ( -- )
+    1 0 _RCC-begin
+    3 0 DO I 40 + _RCC-alloc-write I _RCC-id ! LOOP
+    _RCC-finish
+    _RCC-reclaim _RCL.STATE _RCS.SPACE @ RECLAIM-SPACE-CALLER = _RB-a
+    1 0 _RCC-begin
+    _RCC-ids 3 _RCC-rwork RECLAIM-RETIRE-BATCH PERSIST-S-OK _RB-s
+    _RCC-finish
+    _RCC-reclaim RECLAIM-RETIRED-COUNT@ 5 = _RB-a
+    3 0 DO
+        1 0 _RCC-begin
+        32 _RCC-rwork RECLAIM-STEP PERSIST-S-OK _RB-s _RCC-moved !
+        _RCC-finish
+    LOOP
+    _RCC-store PSTORE-GENERATION@ 5 > _RB-a
+    _RCC-reclaim RECLAIM-REUSABLE-COUNT@ 0= _RB-a
+    \ Steps rotate the retired buckets in order before they promote any.
+    0 _RCC-moved !
+    12 BEGIN DUP 0> _RCC-moved @ 0= AND WHILE
+        2 1 _RCC-begin
+        32 _RCC-rwork RECLAIM-STEP PERSIST-S-OK _RB-s _RCC-moved +!
+        _RCC-finish
+        1-
+    REPEAT DROP
+    _RCC-moved @ 0> _RB-a ;
+
+\ Arguments, preconditions and the space of the state.
+: _RCC-space-contract  ( -- )
+    _RCC-store _RCC-pwork PSTORE-BEGIN PERSIST-S-OK _RB-s
+    _RCC-store _RCC-pwork _RCC-reclaim _RCC-rwork
+        RECLAIM-TX-BEGIN PERSIST-S-OK _RB-s
+    0 0 _RCC-rwork RECLAIM-TX-GENERATIONS! PERSIST-S-INVALID _RB-s
+    2 2 _RCC-rwork RECLAIM-TX-GENERATIONS! PERSIST-S-INVALID _RB-s
+    3 -1 _RCC-rwork RECLAIM-TX-GENERATIONS! PERSIST-S-INVALID _RB-s
+    \ A transaction that states no caller generations conflicts with a state
+    \ in the caller's space before it moves anything.
+    32 _RCC-rwork RECLAIM-STEP PERSIST-S-CONFLICT _RB-s DROP
+    _RCC-rwork RECLAIM-FINALIZE PERSIST-S-CONFLICT _RB-s
+    _RCC-abort
+    \ Generations are stated before any retirement.
+    2 1 _RCC-begin
+    _RCC-root 1 _RCC-rwork RECLAIM-RETIRE-BATCH PERSIST-S-OK _RB-s
+    2 1 _RCC-rwork RECLAIM-TX-GENERATIONS! PERSIST-S-CONFLICT _RB-s
+    _RCC-abort
+    \ The state header names a known space.
+    _RCC-reclaim _RCL.STATE _RCC-state RECLAIM-STATE-SIZE MOVE
+    _RCC-state RECLAIM-STATE-SIZE RECLAIM-STATE-VALID? _RB-a
+    2 _RCC-state _RCS.SPACE !
+    _RCC-state RECLAIM-STATE-SIZE RECLAIM-STATE-VALID? 0= _RB-a ;
+
+\ Pages an earlier transaction issued, which no root names, become
+\ reusable at once.  A page freed twice, or past the proposed end, conflicts,
+\ and a conflict leaves the transaction to be aborted.
+: _RCC-free-contract  ( -- )
+    2 1 _RCC-begin
+    50 _RCC-alloc-write 0 _RCC-id !
+    51 _RCC-alloc-write 1 _RCC-id !
+    _RCC-finish
+    _RCC-reclaim RECLAIM-REUSABLE-COUNT@ _RCC-moved !
+    2 1 _RCC-begin
+    _RCC-ids 2 _RCC-rwork RECLAIM-FREE-BATCH PERSIST-S-OK _RB-s
+    _RCC-finish
+    \ The new root took at most one of them.
+    _RCC-reclaim RECLAIM-REUSABLE-COUNT@ _RCC-moved @ 1+ >= _RB-a
+    2 1 _RCC-begin
+    52 _RCC-alloc-write 2 _RCC-id !
+    2 _RCC-id 1 _RCC-rwork RECLAIM-FREE-BATCH PERSIST-S-OK _RB-s
+    2 _RCC-id 1 _RCC-rwork RECLAIM-FREE-BATCH PERSIST-S-CONFLICT _RB-s
+    _RCC-abort
+    2 1 _RCC-begin
+    _RCC-pwork PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @ 2 _RCC-id !
+    2 _RCC-id 1 _RCC-rwork RECLAIM-FREE-BATCH PERSIST-S-CONFLICT _RB-s
+    _RCC-abort ;
+
+: _RB-caller-space  ( -- )
+    _RCC-setup
+    _RCC-fence-contract
+    _RCC-space-contract
+    _RCC-free-contract
+    _RB-stack ;
+
 : _PRC-RUN  ( -- )
     0 _RB-fails ! 0 _RB-checks ! DEPTH _RB-depth !
     _PSTC-setup
@@ -2032,6 +2189,7 @@ GUARD _RB-audit-shape-guard
     _RB-small-batch-cadence
     _RB-four-store
     _RB-cold-authority-audit
+    _RB-caller-space
     _RB-stack
     _PSTC-vfs @ VFS-DESTROY
     _RB-fails @ 0= IF

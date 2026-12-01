@@ -272,13 +272,8 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     _L12X-eb-store _L12X-mirror-builder-root
     _L12X-eb-adapter _L12X-eb-work LIBPA-INDEX-REBIND
         LIBPA-S-OK _L12X-status
-    _L12X-eb-work _LIBPIX-ARENA-ACTIVE? _L12X-assert
-    _L12X-eb-work _LIBPIX.ARENA-PAGE-BASE @ 0=
-        _L12X-assert
-    _L12X-eb-work _LIBPIX.ARENA-ROOT-PAGE @ -1 =
-        _L12X-assert
-    _L12X-eb-work _LIBPIX.ARENA-TX-PAGES @ 0=
-        _L12X-assert
+    _L12X-eb-work _LIBPIX-MUTATION-ACTIVE? 0= _L12X-assert
+    _L12X-eb-work _LIBPIX.MUTATION-ROOT @ -1 = _L12X-assert
     _L12X-eb-work LIBPA-INDEX-LOGICAL-GENERATION@ 0=
         _L12X-assert
     _L12X-eb-work LIBPA-INDEX-MUTATION-SEQUENCE@ 0=
@@ -470,13 +465,8 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     _L12X-db-adapter _L12X-db-work LIBPA-INDEX-REBIND
         LIBPA-S-OK _L12X-status
 
-    _L12X-db-work _LIBPIX-ARENA-ACTIVE? _L12X-assert
-    _L12X-db-work _LIBPIX.ARENA-PAGE-BASE @ 0=
-        _L12X-assert
-    _L12X-db-work _LIBPIX.ARENA-ROOT-PAGE @ -1 =
-        _L12X-assert
-    _L12X-db-work _LIBPIX.ARENA-TX-PAGES @ 0=
-        _L12X-assert
+    _L12X-db-work _LIBPIX-MUTATION-ACTIVE? 0= _L12X-assert
+    _L12X-db-work _LIBPIX.MUTATION-ROOT @ -1 = _L12X-assert
     _L12X-db-work LIBPA-INDEX-LOGICAL-GENERATION@ 5 =
         _L12X-assert
     _L12X-db-work LIBPA-INDEX-MUTATION-SEQUENCE@ 5 =

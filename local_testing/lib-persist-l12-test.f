@@ -270,11 +270,11 @@ VARIABLE _L12P-read-u
     _L12P-work LIBPA-INDEX-DOCUMENT-COUNT@ 1 = _L12P-assert
     _L12P-work LIBPA-INDEX-MUTATION-SEQUENCE@ 1 = _L12P-assert
     _L12P-store PSTORE-GENERATION@ 2 > _L12P-assert
-    _L12P-work _LIBPIX-ARENA-ACTIVE? _L12P-assert
-    _L12P-work _LIBPIX.ARENA-PAGE-BASE @ 0> _L12P-assert
-    _L12P-work _LIBPIX.ARENA-ROOT-PAGE @ DUP 0>= _L12P-assert
-    _L12P-work _LIBPIX.ARENA-PAGE-BASE @ < _L12P-assert
-    _L12P-work LIBPA-RECLAIM-STEP-CALLS@ 0= _L12P-assert
+    \ The create's final publication leaves no retained range, and the
+    \ newest slot holds its logical generation.
+    _L12P-work _LIBPIX-MUTATION-ACTIVE? 0= _L12P-assert
+    _L12P-work _LIBPIX.MUTATION-ROOT @ -1 = _L12P-assert
+    _L12P-work _LIBPIX.PUBLISHED-LOGICAL @ 1 = _L12P-assert
     _L12P-store PSTORE-GENERATION@ >R
     _L12P-entry-out LIB-ENTRY-SIZE 0xA5 FILL
     \ Idempotency resolves before the now-stale expected generation.
@@ -426,12 +426,14 @@ VARIABLE _L12P-read-u
 
 \ A root of this Library in another format is refused as FORMAT: the main
 \ work publishes one with the format's last digit changed and reopens.
+VARIABLE _L12P-format-digit
 : _L12P-format-contracts  ( -- )
     _L12P-adapter _L12P-work LIBPA-INDEX-BEGIN LIBPA-S-OK _L12P-status
     1 _L12P-work _LIBPIX.PHYSICAL-ONLY-N !
-    [CHAR] 3 _LIBPA-ROOT-MAGIC 7 + C!
+    _LIBPA-ROOT-MAGIC 7 + C@ _L12P-format-digit !
+    _L12P-format-digit @ 1- _LIBPA-ROOT-MAGIC 7 + C!
     _L12P-adapter _L12P-work LIBPA-INDEX-COMMIT
-    [CHAR] 4 _LIBPA-ROOT-MAGIC 7 + C!
+    _L12P-format-digit @ _LIBPA-ROOT-MAGIC 7 + C!
     LIBPA-S-OK _L12P-status
     _L12P-adapter _L12P-work LIBPA-INDEX-REBIND
         LIBPA-S-FORMAT _L12P-status
@@ -630,14 +632,13 @@ VARIABLE _L12P-read-u
         PROOTV.PAGE-COUNT @ 2 * = _L12P-assert
     _L12P-work-cold LIBPA-INDEX-AUDIT-MAP-CAPACITY@
         _L12P-audit-map-capacity = _L12P-assert
-    _L12P-work-cold _LIBPIX-ARENA-ACTIVE? _L12P-assert
-    _L12P-work-cold _LIBPIX.ARENA-PAGE-BASE @
-        _L12P-work _LIBPIX.ARENA-PAGE-BASE @ = _L12P-assert
-    _L12P-work-cold _LIBPIX.ARENA-ROOT-PAGE @
-        _L12P-work _LIBPIX.ARENA-ROOT-PAGE @ = _L12P-assert
+    _L12P-work-cold _LIBPIX-MUTATION-ACTIVE? 0= _L12P-assert
+    _L12P-work-cold _LIBPIX.PUBLISHED-LOGICAL @
+        _L12P-work _LIBPIX.PUBLISHED-LOGICAL @ = _L12P-assert
+    _L12P-work-cold _LIBPIX.OLDER-LOGICAL @
+        _L12P-work _LIBPIX.OLDER-LOGICAL @ = _L12P-assert
     _L12P-adapter-cold _L12P-work-cold LIBPA-INDEX-BEGIN
         LIBPA-S-OK _L12P-status
-    _L12P-work-cold _LIBPIX.ARENA-TX-PAGES @ 0= _L12P-assert
     _L12P-adapter-cold _L12P-work-cold LIBPA-INDEX-ABORT
         LIBPA-S-OK _L12P-status
     _L12P-adapter-cold _L12P-work-cold LIBPA-INDEX-REBIND
@@ -703,7 +704,7 @@ VARIABLE _L12P-read-u
     0 _L12P-fails !
     DEPTH _L12P-depth !
     PBLOB-WORK-SIZE 46960 = _L12P-assert
-    LIBPA-INDEX-WORK-SIZE 205688 = _L12P-assert
+    LIBPA-INDEX-WORK-SIZE 204608 = _L12P-assert
     _L12P-setup
     _L12P-bootstrap-contracts
     _L12P-document-create-contracts

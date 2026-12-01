@@ -399,6 +399,18 @@ page from generation G becomes reusable only after both independently observed
 A/B root slots have generations at least G; until then the older slot may still
 be selected by cold recovery and may still reference that page.
 
+By default G is the store's next physical generation and the fence the smaller
+of the two slots' physical generations. A consumer whose application root
+carries its own generation can state both for each transaction with
+`RECLAIM-TX-GENERATIONS!`: the tag its retirements wait for and the fence both
+of its slots have reached, in its own space. The state header records which
+space its tags use; a transaction in the other space conflicts, and an empty
+state takes the space of its first transaction. The cold audit then compares
+pending tags with each slot's generation in that space, which the consumer
+states from its enumerator with `RECLAIM-AUDIT-SLOT-GENERATION!`.
+`RECLAIM-FREE-BATCH` makes pages an earlier transaction issued reusable at once
+when the consumer knows no durable root names them.
+
 ```forth
 RECLAIM-STATE-INIT
 RECLAIM-OPEN
@@ -406,6 +418,7 @@ RECLAIM-AUDIT-MAP-BYTES?
 RECLAIM-AUDIT-WORK-INIT
 RECLAIM-AUDIT-CURRENT
 RECLAIM-TX-BEGIN
+RECLAIM-TX-GENERATIONS!
 RECLAIM-TX-ROOM?
 RECLAIM-CLAIM-HIGH-WATER
 RECLAIM-ALLOCATE
@@ -413,6 +426,7 @@ RECLAIM-ALLOCATE-PROTECTED
 RECLAIM-RETIRE-BATCH
 RECLAIM-DISCARD-BATCH
 RECLAIM-RELEASE-BATCH
+RECLAIM-FREE-BATCH
 RECLAIM-STEP
 RECLAIM-FINALIZE
 RECLAIM-EMPTY-STATE-FOR-GENERATION
@@ -691,14 +705,14 @@ traversal, but callbacks within that window retain the cursor path and
 one-page cache instead of reopening an operation for every row. Blob ranges
 account for one complete manifest path per touched chunk.
 
-The Library index workspace is exactly 205,688 bytes. Its largest constituents
+The Library index workspace is exactly 204,608 bytes. Its largest constituents
 are one 17,672-byte B+tree workspace, one 46,960-byte blob workspace, one
 33,592-byte object store workspace with its 32 KiB chunk buffer, one
-10,800-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
-4,840-byte reclaim audit workspace, twenty 80-byte tree descriptors, three
-arrays of twenty 64-byte roots, the current/old document and collection
-stages, one 4,032-byte page scratch area, and one 32 KiB content scratch
-window. The caller-owned `PSTORE` workspace, record buffer, cache, cache
+10,824-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
+4,856-byte reclaim audit workspace, twenty 80-byte tree descriptors, two
+arrays of twenty 64-byte roots, the reclaim state a staged mutation began
+from, the current/old document and collection stages, one 4,032-byte page
+scratch area, and one 32 KiB content scratch window. The caller-owned `PSTORE` workspace, record buffer, cache, cache
 frames, and cold ownership map remain separate. The map capacity is supplied
 to the sole current `LIBPA-INDEX-WORK-INIT` signature; cold open discovers the
 largest valid root-slot page count while holding a clean store transaction.
@@ -714,10 +728,10 @@ operation; copy-on-write transactions still allocate physical pages.
 For a nonempty cold authority, Library validates the current application root,
 then audits both valid atomic-root snapshots before making the index workspace
 ready. A clean root submits its application root, exact embedded reclaim state,
-and every node reachable from all twenty Library trees. An arena root also
-validates the retained pre-arena root forest, requires every current reference
-below the arena base to belong to that forest, and classifies the exact
-high-water suffix as retained application storage. The read-only store
+and every node reachable from all twenty Library trees. An intermediate root
+also classifies its retained range, from the page count its staged mutation
+began at to its own, and the application page the mutation began from, as
+retained application storage. The read-only store
 transaction is always aborted on the contained exit; successful ownership
 evidence remains latched for the selected generation, while corruption,
 callback faults, rebinding, or cleanup failure leave the workspace unable to
@@ -728,19 +742,31 @@ begin a mutation.
 all twenty roots. Blob byte/chunk/manifest counters and reclaim progress remain
 available from their respective caller-owned workspaces.
 
-Staged mutation admission is page-budget-aware. At the first staged mutation,
-the root captures one immutable pre-stage baseline and an exact high-water
-page base. Arena-era page allocations remain above that base and are retained
-until compaction; intermediate physical publications keep the visible roots
-unchanged, while the final publication installs the candidate roots and
-advances logical generation once. Before another mutation, the adapter derives
-the largest possible `2h+1` allocation from the tallest tree and reserves one
-application-root page inside the 128-page physical-transaction arena. If it
-does not fit, the adapter publishes a physical checkpoint and continues in a
-fresh bounded transaction. Compaction emits the sole target root and removes
-the prior bank, including its retained baseline and arena. The rebuilt target
-root starts a new exact arena at page zero so every provisional rebuild page
-remains explicitly owned; no target-bank prefix is hidden as garbage.
+Library retirements carry logical generations: each transaction tags what it
+retires with the next logical generation and fences reuse by the smaller of
+the two slots' logical generations, read from their application roots at open
+and kept as the adapter publishes. Staged mutation admission reserves room in
+the transaction's reclaim ledgers for the largest possible `2h+1` path of the
+tallest tree, a reusable bucket it may empty, one step, and the next
+application root and reclaim metadata. When the room runs out the adapter
+publishes an intermediate physical root and continues in a fresh bounded
+transaction. An intermediate root keeps the visible trees, the reclaim state
+and the application page the mutation began from, records the page count it
+began at and its own, and takes its application page from growth, so after a
+crash every page is either named by that state or in the retained range. Pages
+the mutation issued and then replaced are free at once, since no durable root
+names them; the audit map, which only a cold open reads, marks them. Pages from
+before the mutation that it replaced wait for its final publication to reach
+both slots. Each staged step takes the one reclaim step its admission
+reserves, which moves pages whose fence has passed into the reusable set while
+fewer than a batch are reusable, so reuse keeps pace with retirement. The
+final publication advances the logical generation once and writes the working
+reclaim state. A mutation interrupted after an intermediate
+publication leaves its range retained until the next mutation retires it, one
+reclaim batch per physical-only commit, before it starts. Compaction's target
+root carries the builder's reclaim state: what the builder retired carries
+logical generation 1 and becomes reusable once the target's slots reach the
+source's generation.
 
 ## Fault and cleanup contract
 

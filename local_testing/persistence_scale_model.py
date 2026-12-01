@@ -43,7 +43,7 @@ BRANCH_CAPACITY = (PAGE_PAYLOAD_BYTES - NODE_HEADER_BYTES) // BRANCH_ENTRY_BYTES
 
 BLOB_CHUNK_BYTES = 32 * 1024
 BLOB_WORKSPACE_BYTES = 46_960
-LIBRARY_INDEX_WORKSPACE_BYTES = 205_688
+LIBRARY_INDEX_WORKSPACE_BYTES = 204_600
 LIBRARY_INDEX_TREE_COUNT = 20
 MAX_ANALYTIC_SAMPLES = 256
 MAX_RECLAIM_BATCH = 32
@@ -54,10 +54,21 @@ RECLAIM_MAINTENANCE_MAX_PAGE_WRITES_PER_STEP = 1
 RECLAIM_MAINTENANCE_MAX_RETIREMENTS_PER_STEP = 2
 PBTREE_MUTATION_PAGE_MAX = 2 * MAX_BTREE_HEIGHT + 1
 APPLICATION_ROOT_PAGE_ALLOCATIONS = 1
-LIBRARY_ARENA_TRANSACTION_PAGES = 128
-LIBRARY_ARENA_MUTATIONS_BEFORE_ROLLOVER = (
-    LIBRARY_ARENA_TRANSACTION_PAGES - APPLICATION_ROOT_PAGE_ALLOCATIONS
-) // PBTREE_MUTATION_PAGE_MAX
+RECLAIM_FINALIZE_RETIREMENT_MAX = 4
+RECLAIM_ALLOCATION_RETIREMENT_MAX = 1
+RECLAIM_STEP_RETIREMENT_MAX = 2
+# Admission reserves, besides the path itself: the application root and the
+# reclaim metadata finalization may allocate and free, and the retirements
+# an emptied reusable bucket, one step and finalization may stage.
+LIBRARY_STAGE_ALLOCATION_EXTRA = (
+    APPLICATION_ROOT_PAGE_ALLOCATIONS + 2 * RECLAIM_FINALIZE_RETIREMENT_MAX
+)
+LIBRARY_STAGE_RETIREMENT_EXTRA = (
+    RECLAIM_ALLOCATION_RETIREMENT_MAX
+    + RECLAIM_STEP_RETIREMENT_MAX
+    + RECLAIM_FINALIZE_RETIREMENT_MAX
+)
+LIBRARY_STAGE_DISCARD_EXTRA = 2 * RECLAIM_FINALIZE_RETIREMENT_MAX
 
 LIBRARY_DOCUMENTS = 1_000_000
 LIBRARY_COLLECTIONS = 100_000
@@ -801,60 +812,80 @@ def relationship_range_cost(
 
 @dataclass(frozen=True, slots=True)
 class StagingMutationBudget:
-    """Physical-arena reservation for one mutation and its publication."""
+    """Reclaim-ledger reservation for one staged mutation and its publication.
+
+    A worst-case B+tree put or delete issues, retires and frees at most
+    ``2h + 1`` pages.  Before each mutation the adapter checks that the
+    transaction's allocation, retirement and discard ledgers can still take
+    that path plus the publication's application root and reclaim metadata,
+    and publishes an intermediate root first when they cannot.
+    """
 
     tree_height: int
     mutation_page_max: int
-    application_root_pages: int
-    physical_arena_pages: int
+    allocation_max: int
+    retirement_max: int
+    discard_max: int
 
-    def page_allocation_bound(self, index_mutations: int) -> int:
-        if index_mutations < 0:
-            raise ValueError("index_mutations must be non-negative")
+    @property
+    def allocation_reserve(self) -> int:
+        return self.mutation_page_max + LIBRARY_STAGE_ALLOCATION_EXTRA
+
+    @property
+    def retirement_reserve(self) -> int:
+        return self.mutation_page_max + LIBRARY_STAGE_RETIREMENT_EXTRA
+
+    @property
+    def discard_reserve(self) -> int:
+        return self.mutation_page_max + LIBRARY_STAGE_DISCARD_EXTRA
+
+    def room(
+        self, *, allocated: int = 0, retired: int = 0, discarded: int = 0
+    ) -> bool:
+        if min(allocated, retired, discarded) < 0:
+            raise ValueError("ledger counts must be non-negative")
         return (
-            index_mutations * self.mutation_page_max
-            + self.application_root_pages
+            allocated + self.allocation_reserve <= self.allocation_max
+            and retired + self.retirement_reserve <= self.retirement_max
+            and discarded + self.discard_reserve <= self.discard_max
         )
 
     @property
-    def admission_reserve(self) -> int:
-        return self.mutation_page_max + self.application_root_pages
-
-    def room(self, *, used_pages: int = 0) -> bool:
-        if used_pages < 0:
-            raise ValueError("used_pages must be non-negative")
-        return used_pages + self.admission_reserve <= self.physical_arena_pages
-
-    @property
     def fresh_stage_has_room(self) -> bool:
-        return self.room()
+        # A fresh transaction has already retired the previous root page.
+        return self.room(retired=1)
 
     @property
-    def high_water_mutations_before_rollover(self) -> int:
-        return (
-            self.physical_arena_pages - self.application_root_pages
-        ) // self.mutation_page_max
+    def worst_case_mutations_before_rollover(self) -> int:
+        """Mutations a fresh transaction admits when each uses its whole path."""
+        count = 0
+        allocated, retired, discarded = 0, 1, 0
+        while self.room(
+            allocated=allocated, retired=retired, discarded=discarded
+        ):
+            count += 1
+            allocated += self.mutation_page_max
+            retired += self.mutation_page_max
+            discarded += self.mutation_page_max
+        return count
 
 
 def live_staging_mutation_budget(
     profile: LibraryScaleProfile = LARGE_LIBRARY_PROFILE,
 ) -> StagingMutationBudget:
-    """Derive the live reservation used before/after each staged mutation.
+    """Derive the live reservation used before each staged mutation.
 
-    A worst-case B+tree put/delete can claim ``2h + 1`` strict high-water pages.
-    Publication also reserves one consumer-issued application-root page.
-    The adapter checks that reserve against the current physical transaction's
-    bounded arena usage and publishes before another mutation when room is
-    exhausted; there is no dataset-sized or fixed row-count trigger.
+    The admission follows the tallest tree; there is no dataset-sized or
+    fixed row-count trigger.
     """
 
     tree_height = max(index.height for index in profile.indexes)
-    mutation_page_max = 2 * tree_height + 1
     return StagingMutationBudget(
         tree_height=tree_height,
-        mutation_page_max=mutation_page_max,
-        application_root_pages=APPLICATION_ROOT_PAGE_ALLOCATIONS,
-        physical_arena_pages=LIBRARY_ARENA_TRANSACTION_PAGES,
+        mutation_page_max=2 * tree_height + 1,
+        allocation_max=MAX_ALLOCATED_PAGES_PER_TRANSACTION,
+        retirement_max=MAX_RETIRED_PAGES_PER_TRANSACTION,
+        discard_max=MAX_DISCARDED_PAGES_PER_TRANSACTION,
     )
 
 
@@ -1122,8 +1153,9 @@ __all__ = [
     "LIBRARY_QUERY_PAGE_MAX",
     "LIBRARY_INDEX_TREE_COUNT",
     "LIBRARY_INDEX_WORKSPACE_BYTES",
-    "LIBRARY_ARENA_MUTATIONS_BEFORE_ROLLOVER",
-    "LIBRARY_ARENA_TRANSACTION_PAGES",
+    "LIBRARY_STAGE_ALLOCATION_EXTRA",
+    "LIBRARY_STAGE_RETIREMENT_EXTRA",
+    "LIBRARY_STAGE_DISCARD_EXTRA",
     "LIBRARY_MEMBERSHIPS",
     "LIBRARY_REPRESENTATIVE_TAGS_PER_DOCUMENT",
     "LIBRARY_REVISIONS",

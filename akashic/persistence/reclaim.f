@@ -9,6 +9,14 @@
 \  A page retired by generation G becomes reusable only when both observed
 \  atomic-root slots are nonzero and at least G.  Generation zero therefore
 \  blocks reuse.  Descriptor and operation memory are entirely caller-owned.
+\
+\  By default G is the store's next physical generation and the fence the
+\  smaller of the two slots' physical generations.  A caller whose root
+\  carries its own generation can state both per transaction instead
+\  (RECLAIM-TX-GENERATIONS!): the tag its retirements wait for and the
+\  fence its two slots have reached, in its own space.  The state header
+\  records which space its tags use, and a transaction in the other space
+\  fails as a conflict.
 \ =====================================================================
 
 PROVIDED akashic-persist-reclaim
@@ -62,7 +70,11 @@ REQUIRE store.f
  64 CONSTANT _RCS-RETIRED-COUNT
  72 CONSTANT _RCS-REUSABLE-COUNT
  80 CONSTANT _RCS-ROTATING
- 88 CONSTANT _RCS-RESERVED
+ 88 CONSTANT _RCS-SPACE
+ 96 CONSTANT _RCS-RESERVED
+
+0 CONSTANT RECLAIM-SPACE-PHYSICAL
+1 CONSTANT RECLAIM-SPACE-CALLER
 
 : _RCS.MAGIC           ( state -- a ) _RCS-MAGIC + ;
 : _RCS.IN-HEAD         ( state -- a ) _RCS-IN-HEAD + ;
@@ -75,6 +87,7 @@ REQUIRE store.f
 : _RCS.RETIRED-COUNT   ( state -- a ) _RCS-RETIRED-COUNT + ;
 : _RCS.REUSABLE-COUNT  ( state -- a ) _RCS-REUSABLE-COUNT + ;
 : _RCS.ROTATING        ( state -- a ) _RCS-ROTATING + ;
+: _RCS.SPACE           ( state -- a ) _RCS-SPACE + ;
 : _RCS.RESERVED        ( state -- a ) _RCS-RESERVED + ;
 
 : _RECLAIM-HEAD?  ( page-id|-1 -- flag ) -1 >= ;
@@ -123,7 +136,9 @@ REQUIRE store.f
         DUP _RCS.ROTATE-SOURCE @ -1 <> IF DROP 0 EXIT THEN
         DUP _RCS.ROTATE-BUILD @ -1 <> IF DROP 0 EXIT THEN
     THEN
-    _RCS.RESERVED 40 _PERSIST-ZERO? ;
+    DUP _RCS.SPACE @ DUP RECLAIM-SPACE-PHYSICAL =
+        SWAP RECLAIM-SPACE-CALLER = OR 0= IF DROP 0 EXIT THEN
+    _RCS.RESERVED 32 _PERSIST-ZERO? ;
 
 : RECLAIM-STATE-INIT  ( state-a state-u -- status )
     RECLAIM-STATE-SIZE <> IF DROP PERSIST-S-INVALID EXIT THEN
@@ -228,7 +243,9 @@ REQUIRE store.f
 792 CONSTANT _RCA-BUCKET
 PERSIST-PAGE-PAYLOAD-SIZE _RCA-BUCKET + CONSTANT _RCA-ARENA-START
 8 _RCA-ARENA-START + CONSTANT _RCA-ARENA-COUNT
-8 _RCA-ARENA-COUNT + CONSTANT RECLAIM-AUDIT-WORK-SIZE
+8 _RCA-ARENA-COUNT + CONSTANT _RCA-CALLER-GENERATION
+8 _RCA-CALLER-GENERATION + CONSTANT _RCA-CALLER-OLD-GENERATION
+8 _RCA-CALLER-OLD-GENERATION + CONSTANT RECLAIM-AUDIT-WORK-SIZE
 
   0 CONSTANT _RCL-MAGIC
   8 CONSTANT _RCL-SELF
@@ -279,7 +296,10 @@ RECLAIM-STATE-SIZE _RCL-STATE + CONSTANT _RCL-AUDITED-GENERATION
 2608 CONSTANT _RCW-BUCKET
 6640 CONSTANT _RCW-OUTPUT
 PERSIST-PAGE-PAYLOAD-SIZE _RCW-OUTPUT + CONSTANT _RCW-SAVED-STATE
-RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
+RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
+8 _RCW-TAG + CONSTANT _RCW-FENCE
+8 _RCW-FENCE + CONSTANT _RCW-CALLER
+8 _RCW-CALLER + CONSTANT RECLAIM-WORK-SIZE
 
 : _RCW.MAGIC            ( work -- a ) _RCW-MAGIC + ;
 : _RCW.SELF             ( work -- a ) _RCW-SELF + ;
@@ -290,6 +310,13 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
 : _RCW.PSTORE-WORK      ( work -- a ) _RCW-PSTORE-WORK + ;
 : _RCW.STATUS           ( work -- a ) _RCW-STATUS + ;
 : _RCW.NEXT-GENERATION  ( work -- a ) _RCW-NEXT-GENERATION + ;
+: _RCW.TAG              ( work -- a ) _RCW-TAG + ;
+: _RCW.FENCE            ( work -- a ) _RCW-FENCE + ;
+: _RCW.CALLER           ( work -- a ) _RCW-CALLER + ;
+
+\ The generation this transaction's retirements wait for.
+: _RCW-TAG@  ( work -- generation )
+    DUP _RCW.CALLER @ IF _RCW.TAG @ ELSE _RCW.NEXT-GENERATION @ THEN ;
 : _RCW.RESULT           ( work -- a ) _RCW-RESULT + ;
 : _RCW.TEMP             ( work -- a ) _RCW-TEMP + ;
 : _RCW.STAGED-COUNT     ( work -- a ) _RCW-STAGED-COUNT + ;
@@ -453,7 +480,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     OVER _RCS.RETIRED-COUNT @ 0= AND
     OVER _RCS.REUSABLE-COUNT @ 0= AND
     OVER _RCS.ROTATING @ 0= AND
-    SWAP _RCS.RESERVED 40 _PERSIST-ZERO? AND ;
+    OVER _RCS.SPACE @ DUP RECLAIM-SPACE-PHYSICAL =
+        SWAP RECLAIM-SPACE-CALLER = OR AND
+    SWAP _RCS.RESERVED 32 _PERSIST-ZERO? AND ;
 
 : RECLAIM-OPEN  ( state-a state-u store reclaim -- status )
     >R
@@ -501,6 +530,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
 
 : RECLAIM-RETIRED-COUNT@  ( reclaim -- count|-1 )
     DUP RECLAIM-VALID? IF _RCL.STATE _RCS.RETIRED-COUNT @ ELSE DROP -1 THEN ;
+
+: RECLAIM-WORK-REUSABLE@  ( reclaim-work -- count|-1 )
+    DUP RECLAIM-WORK-VALID? IF _RCW.STATE _RCS.REUSABLE-COUNT @ ELSE DROP -1 THEN ;
 
 : RECLAIM-REUSABLE-COUNT@  ( reclaim -- count|-1 )
     DUP RECLAIM-VALID? IF _RCL.STATE _RCS.REUSABLE-COUNT @ ELSE DROP -1 THEN ;
@@ -635,6 +667,30 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
 : _RCA.BUCKET            ( work -- payload ) _RCA-BUCKET + ;
 : _RCA.ARENA-START       ( work -- a ) _RCA-ARENA-START + ;
 : _RCA.ARENA-COUNT       ( work -- a ) _RCA-ARENA-COUNT + ;
+: _RCA.CALLER-GENERATION ( work -- a ) _RCA-CALLER-GENERATION + ;
+: _RCA.CALLER-OLD-GENERATION ( work -- a ) _RCA-CALLER-OLD-GENERATION + ;
+
+\ Whether the submitted state's tags are in the caller's space.
+: _RCA-CALLER-SPACE?  ( work -- flag )
+    _RCA.STATE _RCS.SPACE @ RECLAIM-SPACE-CALLER = ;
+
+\ The largest tag a pending bucket in the audited slot's state may carry: its
+\ generation in the physical space; one past its caller generation in the
+\ caller's space, whose commits tag their retirements with the generation
+\ they lead to.  An unstated caller generation fails the bucket.
+: _RCA-TAG-LIMIT  ( work -- generation )
+    DUP _RCA-CALLER-SPACE? IF
+        _RCA.CALLER-GENERATION @ DUP 0< IF EXIT THEN 1+ EXIT
+    THEN
+    _RCA.SLOT-GENERATION @ ;
+
+\ Pending tags above this may still be named by the old slot.
+: _RCA-OLD-TAG-FLOOR  ( work -- generation )
+    DUP _RCA-CALLER-SPACE? IF
+        _RCA.CALLER-OLD-GENERATION @
+        DUP 0< IF DROP PERSIST-MAX-SIGNED THEN EXIT
+    THEN
+    _RCA.OLD-GENERATION @ ;
 
 : _RCA-ARENA-BOUNDS?  ( first-page page-count audit-work -- flag )
     >R
@@ -758,7 +814,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     DUP _RCA-M-CURRENT-PENDING = IF
         2DROP
         R@ _RCA.BUCKET _RCB.GENERATION @
-        R@ _RCA.OLD-GENERATION @ >
+        R@ _RCA-OLD-TAG-FLOOR >
         R> DROP EXIT
     THEN
     2DROP R> DROP 0 ;
@@ -806,6 +862,19 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     DUP >R _RCA-PHASE-APP-MARK R@
         _RCA-MARK-UNIQUE DUP IF R> DROP EXIT THEN DROP
     -1 R> _RCA.ROOT-SUBMITTED !
+    PERSIST-S-OK ;
+
+\ From inside its enumerator, a caller whose tags are in its own space states
+\ the audited slot's generation in that space.
+: RECLAIM-AUDIT-SLOT-GENERATION!  ( caller-generation audit-work -- status )
+    DUP _RCA-SUBMISSION-READY? 0= IF 2DROP PERSIST-S-INVALID EXIT THEN
+    OVER 0< IF 2DROP PERSIST-S-INVALID EXIT THEN
+    2DUP _RCA.CALLER-GENERATION !
+    DUP _RCA.PHASE @ _RCA-PHASE-OLD = IF
+        _RCA.CALLER-OLD-GENERATION !
+    ELSE
+        2DROP
+    THEN
     PERSIST-S-OK ;
 
 : RECLAIM-AUDIT-STATE!
@@ -939,7 +1008,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
 : _RCA-CHAIN-GENERATION?  ( generation work -- flag )
     >R
     R@ _RCA.CHAIN-KIND @ _RECLAIM-BUCKET-PENDING = IF
-        DUP 0> SWAP R@ _RCA.SLOT-GENERATION @ <= AND
+        DUP 0> SWAP R@ _RCA-TAG-LIMIT <= AND
     ELSE
         0=
     THEN
@@ -1054,6 +1123,12 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     R@ _RCA.RETIRED-SUM !
     R> DROP PERSIST-S-OK ;
 
+\ Whether a bucket chain's generations come strictly before LATER's.  In
+\ the physical space every commit tags its own generation; caller tags
+\ repeat across the commits that lead to one caller generation.
+: _RCA-BEFORE?  ( earlier later work -- flag )
+    _RCA-CALLER-SPACE? IF <= ELSE < THEN ;
+
 : _RCA-AUDIT-IN  ( work -- status )
     >R
     R@ _RCA.STATE _RCS.IN-HEAD @
@@ -1080,7 +1155,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     R@ _RCA.CHAIN-SEEN @ IF
         R@ _RCA.BOUNDARY-A-SEEN @ IF
             R@ _RCA.CHAIN-LAST @
-            R@ _RCA.BOUNDARY-A @ >= IF
+            R@ _RCA.BOUNDARY-A @ R@ _RCA-BEFORE? 0= IF
                 R> DROP PERSIST-S-CORRUPT EXIT
             THEN
         THEN
@@ -1123,8 +1198,8 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
         R> DROP PERSIST-S-CORRUPT EXIT
     THEN
     R@ _RCA.BOUNDARY-A-SEEN @ IF
-        R@ _RCA.BOUNDARY-A @
-            R@ _RCA.CHAIN-LAST @ <= IF
+        R@ _RCA.CHAIN-LAST @
+            R@ _RCA.BOUNDARY-A @ R@ _RCA-BEFORE? 0= IF
             R> DROP PERSIST-S-CORRUPT EXIT
         THEN
     THEN
@@ -1173,6 +1248,16 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     AND DUP 0= IF DROP 0 EXIT THEN
     DUP 1- AND 0= ;
 
+\ The current slot's arena is application storage it retains.  The older
+\ slot's arena is storage that slot no longer names: its pages count as
+\ retired there, so the current state may reuse them.
+: _RCA-PHASE-ARENA-MARK  ( work -- mark )
+    _RCA.PHASE @ _RCA-PHASE-OLD = IF
+        _RCA-M-OLD-PENDING
+    ELSE
+        _RCA-M-CURRENT-APP
+    THEN ;
+
 : _RCA-AUDIT-ARENA  ( work -- status )
     >R
     R@ _RCA.ARENA-START @ -1 = IF
@@ -1196,7 +1281,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
             DROP
         ELSE
             DROP
-            R@ _RCA-PHASE-APP-MARK R@ _RCA-MARK-UNIQUE
+            R@ _RCA-PHASE-ARENA-MARK R@ _RCA-MARK-UNIQUE
             DUP IF R> DROP EXIT THEN DROP
         THEN
         1 R@ _RCA.CHAIN-INDEX +!
@@ -1690,6 +1775,8 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     THEN
     DROP
     -1 R@ _RCA.BUSY !
+    -1 R@ _RCA.CALLER-GENERATION !
+    -1 R@ _RCA.CALLER-OLD-GENERATION !
     R@ R@ _RCA.RECLAIM @ _RCL.AUDIT-WORK !
     0 R@ _RCA.RECLAIM @ _RCL.AUDITED-GENERATION !
     PERSIST-S-OK R@ _RCA.STATUS !
@@ -1749,6 +1836,24 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
 : RECLAIM-FENCE@  ( reclaim -- generation|0 )
     DUP RECLAIM-VALID? 0= IF DROP 0 EXIT THEN
     _RCL.STORE @ ?DUP IF _RECLAIM-STORE-FENCE ELSE 0 THEN ;
+
+\ The fence this transaction's step compares pending tags with.
+: _RCW-FENCE@  ( work -- generation|0 )
+    DUP _RCW.CALLER @ IF _RCW.FENCE @ EXIT THEN
+    _RCW.STORE @ _RECLAIM-STORE-FENCE ;
+
+\ Whether the working state's tag space matches this transaction's.
+: _RCW-SPACE-OK?  ( work -- flag )
+    DUP _RCW.STATE _RCS.SPACE @ RECLAIM-SPACE-CALLER =
+    SWAP _RCW.CALLER @ 0<> = ;
+
+: _RECLAIM-STATE-EMPTY?  ( state -- flag )
+    DUP _RCS.IN-HEAD @ -1 =
+    OVER _RCS.OUT-HEAD @ -1 = AND
+    OVER _RCS.READY-HEAD @ -1 = AND
+    OVER _RCS.ROTATE-SOURCE @ -1 = AND
+    OVER _RCS.RETIRED-COUNT @ 0= AND
+    SWAP _RCS.REUSABLE-COUNT @ 0= AND ;
 
 : _RECLAIM-TX-ALIASES?  ( store pstore-work reclaim reclaim-work -- flag )
     >R
@@ -1843,6 +1948,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     DUP _RCL.STATE R@ _RCW.STATE RECLAIM-STATE-SIZE MOVE
     2 PICK PSTORE-GENERATION@ 1 _RECLAIM-ADD? DROP
     R@ _RCW.NEXT-GENERATION !
+    0 R@ _RCW.CALLER !
+    0 R@ _RCW.TAG !
+    0 R@ _RCW.FENCE !
     2 PICK PSTORE-CURRENT-ROOT@ PROOTV.PAGE-COUNT @ DUP
         R@ _RCW.BASE-PAGE-COUNT !
     2 PICK PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @ OVER -
@@ -2226,6 +2334,28 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     >R DUP R> SWAP _RCW-SET-STATUS
     >R _RECLAIM-DROP3 R> ;
 
+\ State this transaction's generations in the caller's space: TAG is what its
+\ retirements wait for and FENCE what both of the caller's root slots have
+\ reached.  Call it right after RECLAIM-TX-BEGIN.  An empty state takes the
+\ caller's space; a state in the physical space with pages in it conflicts.
+: RECLAIM-TX-GENERATIONS!  ( tag fence reclaim-work -- status )
+    DUP RECLAIM-WORK-VALID? 0= IF _RECLAIM-DROP3 PERSIST-S-INVALID EXIT THEN
+    DUP DUP _RCW.STORE @ 2 PICK _RCW.PSTORE-WORK @
+        _RCW-ACTIVE? 0= IF _RECLAIM-DROP3 PERSIST-S-BUSY EXIT THEN
+    DUP _RCW.STAGED-COUNT @ OVER _RCW.DISCARD-COUNT @ OR IF
+        _RECLAIM-DROP3 PERSIST-S-CONFLICT EXIT
+    THEN
+    OVER 0< 3 PICK 0> 0= OR IF _RECLAIM-DROP3 PERSIST-S-INVALID EXIT THEN
+    2 PICK 2 PICK <= IF _RECLAIM-DROP3 PERSIST-S-INVALID EXIT THEN
+    DUP _RCW.STATE _RCS.SPACE @ RECLAIM-SPACE-CALLER <> IF
+        DUP _RCW.STATE _RECLAIM-STATE-EMPTY? 0= IF
+            _RECLAIM-DROP3 PERSIST-S-CONFLICT EXIT
+        THEN
+        RECLAIM-SPACE-CALLER OVER _RCW.STATE _RCS.SPACE !
+    THEN
+    >R R@ _RCW.FENCE ! R@ _RCW.TAG ! -1 R> _RCW.CALLER !
+    PERSIST-S-OK ;
+
 : RECLAIM-RETIRE-BATCH  ( page-ids-a count reclaim-work -- status )
     DUP RECLAIM-WORK-VALID? 0= IF
         _RECLAIM-DROP3 PERSIST-S-INVALID EXIT
@@ -2303,6 +2433,54 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
             DROP PERSIST-S-CONFLICT _RCW-RETIRE-END UNLOOP EXIT
         THEN
         DUP 2 PICK _RCW-ALLOCATED-CONTAINS? 0= IF
+            DROP PERSIST-S-CONFLICT _RCW-RETIRE-END UNLOOP EXIT
+        THEN
+        DUP 2 PICK _RCW-DISCARDED-CONTAINS? IF
+            DROP PERSIST-S-CONFLICT _RCW-RETIRE-END UNLOOP EXIT
+        THEN
+        I 0 ?DO
+            I CELLS 4 PICK + @ OVER = IF
+                DROP PERSIST-S-CONFLICT _RCW-RETIRE-END
+                UNLOOP UNLOOP EXIT
+            THEN
+        LOOP
+        DROP
+    LOOP
+    1 PICK 0 ?DO
+        I CELLS 3 PICK + @ 1 PICK _RCW-DISCARD-ID
+        DUP IF _RCW-RETIRE-END UNLOOP EXIT THEN DROP
+    LOOP
+    PERSIST-S-OK _RCW-RETIRE-END ;
+
+: RECLAIM-FREE-BATCH  ( page-ids-a count reclaim-work -- status )
+    DUP RECLAIM-WORK-VALID? 0= IF
+        _RECLAIM-DROP3 PERSIST-S-INVALID EXIT
+    THEN
+    DUP DUP _RCW.STORE @ 2 PICK _RCW.PSTORE-WORK @
+        _RCW-ACTIVE? 0= IF
+        _RECLAIM-DROP3 PERSIST-S-BUSY EXIT
+    THEN
+    1 PICK DUP 0< SWAP RECLAIM-MAX-BATCH > OR IF
+        PERSIST-S-INVALID _RCW-RETIRE-END EXIT
+    THEN
+    2 PICK 2 PICK 2 PICK _RCW-RETIRE-SPAN? 0= IF
+        PERSIST-S-INVALID _RCW-RETIRE-END EXIT
+    THEN
+    DUP _RCW.DISCARD-COUNT @ 2 PICK _RECLAIM-ADD? 0= IF
+        DROP PERSIST-S-CAPACITY _RCW-RETIRE-END EXIT
+    THEN
+    RECLAIM-DISCARD-MAX > IF
+        PERSIST-S-CAPACITY _RCW-RETIRE-END EXIT
+    THEN
+    1 PICK 0 ?DO
+        I CELLS 3 PICK + @
+        DUP 0< IF
+            DROP PERSIST-S-INVALID _RCW-RETIRE-END UNLOOP EXIT
+        THEN
+        DUP 2 PICK _RCW-PROPOSED-PAGE-COUNT >= IF
+            DROP PERSIST-S-CONFLICT _RCW-RETIRE-END UNLOOP EXIT
+        THEN
+        DUP 2 PICK _RCW-STAGED-CONTAINS? IF
             DROP PERSIST-S-CONFLICT _RCW-RETIRE-END UNLOOP EXIT
         THEN
         DUP 2 PICK _RCW-DISCARDED-CONTAINS? IF
@@ -2500,7 +2678,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     R@ _RCW.BUCKET _RCB.KIND @ _RECLAIM-BUCKET-PENDING <> IF
         DROP R> DROP 0 PERSIST-S-CORRUPT EXIT
     THEN
-    R@ _RCW.STORE @ _RECLAIM-STORE-FENCE DUP 0= IF
+    R@ _RCW-FENCE@ DUP 0= IF
         2DROP R> DROP 0 PERSIST-S-OK EXIT
     THEN
     R@ _RCW.BUCKET _RCB.GENERATION @ < IF
@@ -2576,6 +2754,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     DUP DUP _RCW.STORE @ 2 PICK _RCW.PSTORE-WORK @
         _RCW-ACTIVE? 0= IF
         2DROP 0 PERSIST-S-BUSY EXIT
+    THEN
+    DUP _RCW-SPACE-OK? 0= IF
+        2DROP 0 PERSIST-S-CONFLICT EXIT
     THEN
     OVER DUP 0< SWAP RECLAIM-MAX-BATCH > OR IF
         0 PERSIST-S-INVALID _RCW-STEP-END EXIT
@@ -2662,7 +2843,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     RECLAIM-MAX-BATCH * DUP R@ _RCW.SOURCE !
     R@ _RCW.STAGED-COUNT @ SWAP - RECLAIM-MAX-BATCH MIN
     DUP R@ _RCW.MOVED ! DROP
-    _RECLAIM-BUCKET-PENDING R@ _RCW.NEXT-GENERATION @
+    _RECLAIM-BUCKET-PENDING R@ _RCW-TAG@
         R@ _RCW.MOVED @ -1 R@ _RCW-OUTPUT-HEADER
     R@ _RCW.SOURCE @ R@ _RCW.MOVED @ R@ _RCW-STAGED-RANGE>OUTPUT
     R> DROP ;
@@ -2754,6 +2935,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
         _RCW-ACTIVE? 0= IF
         DROP PERSIST-S-BUSY EXIT
     THEN
+    DUP _RCW-SPACE-OK? 0= IF
+        DROP PERSIST-S-CONFLICT EXIT
+    THEN
     DUP _RCW.STATE OVER _RCW.SAVED-STATE RECLAIM-STATE-SIZE MOVE
     DUP _RCW-PREPARE-DISCARDS
     DUP IF OVER _RCW-RESTORE-STATE _RCW-FINAL-END EXIT THEN DROP
@@ -2806,6 +2990,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT RECLAIM-WORK-SIZE
     R> DROP PERSIST-S-OK ;
 
 : _RCW-CLEAR  ( work -- )
+    0 OVER _RCW.CALLER !
+    0 OVER _RCW.TAG !
+    0 OVER _RCW.FENCE !
     0 OVER _RCW.ACTIVE !
     0 OVER _RCW.FINALIZED !
     0 OVER _RCW.RECLAIM !

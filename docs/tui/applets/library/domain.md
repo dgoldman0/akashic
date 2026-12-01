@@ -112,14 +112,18 @@ pages use semantic keyset continuation, body verification streams immutable
 content, and compaction copies bounded semantic units into the inactive data
 bank.
 
-Large multi-index mutations use a persisted high-water staging arena. Before
-each step the adapter reserves the tallest copy-on-write path and the next
-application-root publication within one bounded physical transaction. It may
-publish intermediate physical roots without changing visible Library state,
-then advances the logical generation exactly once at final publication.
-Compaction replaces the old bank and its retained baseline with a fresh,
-explicitly owned target-build arena. This avoids both corpus-proportional
-memory and an arbitrary fixed mutation row limit.
+Large multi-index mutations are staged. Before each step the adapter reserves
+room in the transaction's reclaim ledgers for the tallest copy-on-write path
+and the next publication. When the room runs out it publishes an intermediate
+physical root, which keeps the visible trees and the reclaim state the
+mutation began from, and continues in a fresh transaction; only the final
+publication advances the logical generation. Pages the mutation issued and
+replaced are free at once, since no durable root names them; pages from
+before it that it replaced become reusable once both root slots hold its
+logical generation, and each staged step makes such pages reusable before the
+file grows. The page file therefore grows with what the corpus keeps
+plus one mutation's working pages, not with every save. This avoids both
+corpus-proportional memory and an arbitrary fixed mutation row limit.
 
 ## Durable owner
 
@@ -170,8 +174,8 @@ nonempty workspace becomes ready, the adapter uses two caller-owned bytes per
 committed page and fixed caller-owned audit work to prove both valid root-slot
 snapshots: one byte records exact ownership and one independently rejects
 duplicate structural traversal. Clean roots submit the application root,
-reclaim state, and all twenty trees; arena roots additionally prove their
-pre-stage baseline and exact retained suffix. Only a successful audit of the
+reclaim state, and all twenty trees; an intermediate root additionally proves
+its retained range and the application page its mutation began from. Only a successful audit of the
 still selected generation authorizes the next transaction. The supplied map
 is an operational memory budget rather than a persisted Library limit; an
 undersized map reports capacity without creating a second format or bypass.

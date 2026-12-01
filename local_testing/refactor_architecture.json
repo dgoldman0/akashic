@@ -444,7 +444,7 @@
     "large_profile_32_result_keyset_max_index_page_reads": 44,
     "large_profile_250000_edge_range_max_index_page_reads": 273455,
     "library_index_tree_count": 20,
-    "library_index_workspace_bytes": 205688,
+    "library_index_workspace_bytes": 204608,
     "btree_mutation_max_allocated_pages": 25,
     "allocated_page_ledger": 128,
     "staging_admission_policy": "bounded high-water arena reservation",
@@ -477,7 +477,7 @@
     },
     "live_topology": {
       "index_tree_count": 20,
-      "library_index_workspace_bytes": 205688,
+      "library_index_workspace_bytes": 204608,
       "large_profile_point_lookup_max_index_pages": 12,
       "large_profile_32_result_keyset_max_index_page_reads": 44,
       "large_profile_250000_edge_range_max_index_page_reads": 273455,
@@ -585,13 +585,13 @@
       "id": "library.metadata-mutation",
       "module": "tui/applets/library/persistence-adapter.f",
       "operation": "staged document, collection, and posting mutation publication",
-      "current_structure": "fifteen copy-on-write indexes with each staged mutation admitted against a bounded high-water physical arena",
+      "current_structure": "twenty copy-on-write indexes with each staged mutation admitted against the physical transaction's reclaim ledgers",
       "current_complexity": "O((changed keys + candidate postings) log n)",
       "scale_risk": "long logical operations may require multiple bounded physical publications whose count follows live tree height and changed-key volume",
-      "replacement_requirement": "delivered in L12: reserve the tallest mutation path and next application-root page inside the current physical arena, publishing a physical checkpoint when the next mutation would not fit",
+      "replacement_requirement": "delivered in L12: reserve the tallest mutation path, the next application root and reclaim metadata in the physical transaction's reclaim ledgers, publishing an intermediate root that keeps the starting reclaim state when the next mutation would not fit; pages the mutation issued are freed at once and the rest retire for the next logical generation",
       "status": "resolved",
       "target_landing": "L12",
-      "evidence_symbols": ["_LIBPIX-ARENA-TX-PAGE-MAX", "_LIBPIX-ARENA-ACTIVATE", "_LIBPIX-STAGING-MUTATION-PAGES", "_LIBPIX-STAGE-NEXT-ROOM?", "_LIBPIX-STAGE-PUBLISH", "_LIBPIX-STAGE-FINAL-PUBLISH", "_LIBPACOM-ROOT-ARENA"]
+      "evidence_symbols": ["_LIBPIX-MUTATION-START", "_LIBPIX-STAGED-RELEASE", "_LIBPIX-STAGING-MUTATION-PAGES", "_LIBPIX-STAGE-NEXT-ROOM?", "_LIBPIX-STAGE-PUBLISH", "_LIBPIX-STAGE-FINAL-PUBLISH", "_LIBPIX-PAGE-PUBLISH-RUN"]
     },
     {
       "id": "streams.observation-checkpoint",
