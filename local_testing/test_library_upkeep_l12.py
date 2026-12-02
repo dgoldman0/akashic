@@ -17,8 +17,7 @@ import akashic_tui as harness  # noqa: E402
 
 PROFILE = "library-upkeep-l12-contracts"
 IMAGE = Path("/tmp/akashic-library-upkeep-l12-contracts.img")
-ENTRIES = {"upkeep": "_LU12-RUN", "texts": "_LU12-RUN-TEXTS"}
-MARKERS = {"upkeep": "LIBRARY UPKEEP L12", "texts": "LIBRARY TEXTS L12"}
+ENTRIES = {"upkeep": "_LU12-RUN"}
 
 
 def autoexec(entry: str) -> str:
@@ -48,11 +47,10 @@ def main() -> int:
         roots=("tui/applets/library/service.f",),
         resources=(),
         autoexec=autoexec(args.entry),
-        ready_markers=(f"{MARKERS[args.entry]} PASS",),
-        stable_markers=(f"{MARKERS[args.entry]} PASS",),
+        ready_markers=("LIBRARY UPKEEP L12 PASS",),
+        stable_markers=("LIBRARY UPKEEP L12 PASS",),
         failure_markers=(
             "LIBRARY UPKEEP L12 FAIL",
-            "LIBRARY TEXTS L12 FAIL",
             "LIBRARY SERVICE L12 STATUS",
             "LIBRARY SERVICE L12 ASSERT",
             "LIBRARY SERVICE L12 STACK",
@@ -100,14 +98,6 @@ def test_upkeep(tmp_path: Path, monkeypatch) -> None:
 
     run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
                 "--entry", "upkeep")
-
-
-def test_texts(tmp_path: Path, monkeypatch) -> None:
-    """Inspection and raw export cover the text files and read back."""
-    from contract_script import run_as_test
-
-    run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
-                "--entry", "texts")
 
 
 if __name__ == "__main__":

@@ -285,6 +285,16 @@ explicit budgets. Publication changes shared authority once, then mirrors it
 before the retired bank can be cleaned. Failed or uncertain compaction remains
 blocked until explicit abort or recovery reaches a safe state.
 
+The Library runs compaction as upkeep. The application root counts the
+segment's dead bytes: each replace leaves the document's or collection's
+record it replaces, and the metadata blob that new facts or a tombstone
+replace. Once the dead bytes reach the live ones and the volume has room
+for what a compaction writes, its live records and at most the index as it
+stands, `LIBRARY-SERVICE-MAINTAIN` starts one with budgets from those
+bytes and takes one step of it each call; the applet's tick calls it.
+A step that fails gives the compaction up, and a later call starts
+again once one is due.
+
 At applet initialization, the durable cold states that can be presented are
 healthy/fallback, absent, corrupt, or future. `UNCERTAIN` is an operation or
 in-memory compaction state, not a durable cold repository health mode; the

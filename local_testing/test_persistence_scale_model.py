@@ -60,7 +60,7 @@ def test_analytical_geometry_is_ratcheted_to_production_constants() -> None:
     calculated_blob_work = frontier + 9 * 64 * ref_size + model.BLOB_CHUNK_BYTES
     assert calculated_blob_work == model.BLOB_WORKSPACE_BYTES
     assert model.BLOB_WORKSPACE_BYTES == 46_960
-    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 245_328
+    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 245_344
     assert (
         _forth_decimal_constant(
             "tui/applets/library/model.f",

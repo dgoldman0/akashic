@@ -344,11 +344,13 @@ _LRW-OP-XT 8 + CONSTANT _LRW-OP-ARG0
 _LRW-OP-ARG0 8 + CONSTANT _LRW-OP-ARG1
 _LRW-OP-ARG1 8 + CONSTANT _LRW-OP-ARG2
 _LRW-OP-ARG2 8 + CONSTANT _LRW-OP-CWD
-_LRW-OP-CWD 8 + CONSTANT _LRW-INSPECTION
+_LRW-OP-CWD 8 + CONSTANT _LRW-STATFS
+_LRW-STATFS VFS-STATFS-SIZE + CONSTANT _LRW-INSPECTION
 _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
     CONSTANT LIBRARY-REPOSITORY-WORK-SIZE
 
 : _LRW.MAGIC       ( work -- a ) _LRW-MAGIC + ;
+: _LRW.STATFS      ( work -- a ) _LRW-STATFS + ;
 : _LRW.SELF        ( work -- a ) _LRW-SELF + ;
 : _LRW.REPOSITORY  ( work -- a ) _LRW-REPOSITORY + ;
 : _LRW.BUSY        ( work -- a ) _LRW-BUSY + ;
@@ -1098,6 +1100,24 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     R> LIBRARY-REPOSITORY-INDEX-WORK@
     LIBPA-SPACE-RECLAIM
     >R SWAP ! R> ;
+
+: _LIBREPO-SEARCH-MERGE-BODY  ( unused repository work -- status )
+    >R NIP LIBRARY-REPOSITORY-ADAPTER@
+    R> LIBRARY-REPOSITORY-INDEX-WORK@
+    LIBPA-SEARCH-MERGE-STEP ;
+
+\ One step of merging the search index's waiting runs into its blocks.
+: LIBRARY-REPOSITORY-SEARCH-MERGE  ( repository work -- status )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
+        2DROP LIBRARY-REPOSITORY-S-INVALID EXIT
+    THEN
+    >R >R 0 ['] _LIBREPO-SEARCH-MERGE-BODY R> R>
+    LIBRARY-REPOSITORY-WITH-OWNER ;
+
+\ The search index's waiting runs; -1 when the work cannot tell.
+: LIBRARY-REPOSITORY-SEARCH-PENDING@  ( work -- runs )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF DROP -1 EXIT THEN
+    LIBRARY-REPOSITORY-INDEX-WORK@ LIBPA-SEARCH-PENDING@ ;
 
 \ Free space on a full volume: FREED counts the bytes of the files that
 \ went, and NO-SPACE means only current revisions and live texts remain.
@@ -2255,6 +2275,32 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
 
 : LIBRARY-REPOSITORY-COMPACTION-ABORT  ( repository work -- status )
     ['] _LIBREPO-COMPACT-ABORT-RUN _LIBREPO-COMPACTION-CALL ;
+
+\ The bytes a compaction would write: the segment's live records and, at
+\ most, the index as it stands.  -1 when the Library is not loaded.
+: LIBRARY-REPOSITORY-LIVE-BYTES  ( repository work -- bytes )
+    OVER LIBRARY-REPOSITORY-LOADED? 0= IF 2DROP -1 EXIT THEN
+    _LRW.INDEX LIBPA-SEGMENT-DEAD@ DUP 0< IF NIP EXIT THEN
+    SWAP _LR.STORE PSTORE-CURRENT-ROOT@ DUP 0= IF 2DROP -1 EXIT THEN
+    DUP PROOTV.SEGMENT-TAIL @ ROT - 0 MAX
+    SWAP PROOTV.PAGE-COUNT @ PERSIST-PAGE-SIZE * + ;
+
+\ Whether a compaction is due: the segment's dead bytes reach its live
+\ ones, and the volume has room for what the compaction writes.  A volume
+\ that cannot say how much room it has leaves the compaction to find out.
+: LIBRARY-REPOSITORY-COMPACTION-DUE?  ( repository work -- flag )
+    OVER LIBRARY-REPOSITORY-LOADED? 0= IF 2DROP 0 EXIT THEN
+    DUP _LRW.INDEX LIBPA-SEGMENT-DEAD@ DUP 0> 0= IF DROP 2DROP 0 EXIT THEN
+    2 PICK _LR.STORE PSTORE-CURRENT-ROOT@ DUP 0= IF
+        2DROP 2DROP 0 EXIT
+    THEN
+    PROOTV.SEGMENT-TAIL @ OVER - < IF 2DROP 0 EXIT THEN
+    OVER _LR.VFS @ DUP VFS-CAPS@ VFS-CAP-STATFS AND 0= IF
+        DROP 2DROP -1 EXIT
+    THEN
+    >R DUP _LRW.STATFS VFS-STATFS-SIZE R> VFS-STATFS IF 2DROP 0 EXIT THEN
+    DUP _LRW.STATFS DUP VSF.BAVAIL @ SWAP VSF.FRSIZE @ * >R
+    LIBRARY-REPOSITORY-LIVE-BYTES R> <= ;
 
 : LIBRARY-REPOSITORY-COMPACTION-RECOVER  ( repository work -- status )
     ['] _LIBREPO-COMPACT-RECOVER-RUN _LIBREPO-COMPACTION-CALL ;

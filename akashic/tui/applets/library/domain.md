@@ -290,6 +290,16 @@ other data bank. Begin, bounded step, finalize, publish, mirror, cleanup,
 abort, and recovery are explicit. A failed or uncertain phase keeps the owner
 blocked until the coordinator reaches a safe state.
 
+The Library runs compaction as upkeep. The application root counts the
+segment's dead bytes: each replace leaves the document's or collection's
+record it replaces, and the metadata blob that new facts or a tombstone
+replace. Once the dead bytes reach the live ones and the volume has room
+for what a compaction writes, its live records and at most the index as it
+stands, `LIBRARY-SERVICE-MAINTAIN` starts one with budgets from those
+bytes and takes one step of it each call; the applet's tick calls it.
+A step that fails gives the compaction up, and a later call starts
+again once one is due.
+
 ## Applet lens and qualification
 
 The executable lens browses/searches active and archived documents, previews a

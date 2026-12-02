@@ -158,6 +158,18 @@ VARIABLE _LSR-REQ
     _UTUI-MENU-OPEN @ IF DROP 0 EXIT THEN
     _LAPP-PANEL WDG-HANDLE ;
 
+\ A tick takes one step of the Library's upkeep, as compaction once the
+\ segment holds as many dead bytes as live ones; a step that fails shows
+\ its status.  A Library busy with an operation takes the step at a
+\ later tick.
+: LIBRARY-APPLET-TICK-CB  ( instance -- )
+    _LAPP-ACTIVATE
+    _LAPP-READY? 0= IF EXIT THEN
+    _LAPP-OWNS-LIVE @ 0= IF EXIT THEN
+    _LAPP-SERVICE _LAPP-SERVICE-WORK LIBRARY-SERVICE-MAINTAIN
+    DUP LIBRARY-SERVICE-S-BUSY = IF DROP EXIT THEN
+    ?DUP IF _LAPP-SET-STATUS DROP _LAPP-INVALIDATE THEN ;
+
 : LIBRARY-APPLET-PAINT-CB  ( instance -- )
     _LAPP-ACTIVATE
     _LAPP-PROMPT @ ?DUP 0= IF EXIT THEN
@@ -245,6 +257,11 @@ CREATE _LIBRARY-APPLET-COMP-DESC-RAW COMP-DESC 7 + ALLOT
     ['] LIBRARY-APPLET-INIT-CB OVER APP.INIT-XT !
     ['] LIBRARY-APPLET-EVENT-CB OVER APP.EVENT-XT !
     ['] LIBRARY-APPLET-PAINT-CB OVER APP.PAINT-XT !
+    ['] LIBRARY-APPLET-TICK-CB OVER APP.TICK-XT !
+    \ The Library ticks while it has nothing to draw, so a compaction
+    \ under way keeps taking steps.  A tick with nothing due draws
+    \ nothing.
+    APP-F-TICK-WHEN-CLEAN OVER APP.FLAGS !
     ['] LIBRARY-APPLET-SHUTDOWN-CB OVER APP.SHUTDOWN-XT !
     ['] _LAPP-ACTIVATE OVER APP.ACTIVATE-XT !
     ['] LIBRARY-APPLET-REQUEST-CLOSE-CB OVER APP.REQUEST-CLOSE-XT !
