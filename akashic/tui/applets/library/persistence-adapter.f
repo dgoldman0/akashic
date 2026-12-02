@@ -1111,6 +1111,8 @@ _LIBPIX-SEARCH-LO-OFF 8 +
 _LIBPIX-SEARCH-MODE-OFF 8 +
     CONSTANT _LIBPIX-SPLIT-PREFIX-OFF
 _LIBPIX-SPLIT-PREFIX-OFF 8 +
+    CONSTANT _LIBPIX-SPLIT-TARGET-OFF
+_LIBPIX-SPLIT-TARGET-OFF 8 +
     CONSTANT _LIBPIX-SRC-NEW-BODY-OFF
 _LIBPIX-SRC-NEW-BODY-OFF 8 +
     CONSTANT _LIBPIX-SRC-NEW-DATA-A-OFF
@@ -1235,6 +1237,7 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
 : _LIBPIX.SEARCH-LO  ( work -- a ) _LIBPIX-SEARCH-LO-OFF + ;
 : _LIBPIX.SEARCH-MODE  ( work -- a ) _LIBPIX-SEARCH-MODE-OFF + ;
 : _LIBPIX.SPLIT-PREFIX  ( work -- a ) _LIBPIX-SPLIT-PREFIX-OFF + ;
+: _LIBPIX.SPLIT-TARGET  ( work -- a ) _LIBPIX-SPLIT-TARGET-OFF + ;
 : _LIBPIX.SRC-NEW-BODY  ( work -- a ) _LIBPIX-SRC-NEW-BODY-OFF + ;
 : _LIBPIX.SRC-NEW-DATA-A  ( work -- a ) _LIBPIX-SRC-NEW-DATA-A-OFF + ;
 : _LIBPIX.SRC-NEW-DATA-U  ( work -- a ) _LIBPIX-SRC-NEW-DATA-U-OFF + ;
@@ -4469,6 +4472,25 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
     R@ _LIBPIX.OLD-KEY SWAP MOVE
     R> _LIBPIX-BLOCK-LOAD ;
 
+\ How the merged pairs encode into blocks as full as the payload limit
+\ allows: COUNT blocks holding BYTES of payload; 0 0 when a pair fits none.
+: _LIBPIX-BLOCKS-COUNT  ( index-work -- count bytes )
+    >R 0 0 0
+    BEGIN DUP R@ _LIBPIX.PAIR-N @ < WHILE
+        DUP R@ _LIBPIX.BLOCK-BUF _LIBPIX-BLOCK-PAYLOAD-MAX R@ _LIBPIX-PAIRS-ENCODE
+        OVER 0= IF 2DROP 2DROP DROP 0 0 R> DROP EXIT THEN
+        >R + R> ROT + ROT 1+ ROT ROT SWAP
+    REPEAT
+    DROP R> DROP ;
+
+\ The payload a block of the merged pairs takes: the whole limit when they
+\ fit one block, else an even share of the blocks they need, so a split
+\ leaves no block nearly empty and each room to grow.
+: _LIBPIX-BLOCK-TARGET  ( index-work -- bytes )
+    _LIBPIX-BLOCKS-COUNT
+    OVER 2 < IF 2DROP _LIBPIX-BLOCK-PAYLOAD-MAX EXIT THEN
+    OVER 1- + SWAP / 16 + _LIBPIX-BLOCK-PAYLOAD-MAX MIN ;
+
 \ Write the merged pairs as blocks again, the last in place of the block
 \ taken; with no pairs left the block taken goes.
 : _LIBPIX-VISIT-WRITE  ( index-work -- status )
@@ -4477,9 +4499,10 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
         R@ _LIBPIX.OLD-KEY R@ _LIBPIX.OLD-KEY-U @ _LIBPIX-SEARCH-TREE
         R> _LIBPIX-DELETE-STAGED-EXISTING EXIT
     THEN
+    R@ _LIBPIX-BLOCK-TARGET R@ _LIBPIX.SPLIT-TARGET !
     0
     BEGIN DUP R@ _LIBPIX.PAIR-N @ < WHILE
-        DUP R@ _LIBPIX.BLOCK-BUF _LIBPIX-BLOCK-PAYLOAD-MAX
+        DUP R@ _LIBPIX.BLOCK-BUF R@ _LIBPIX.SPLIT-TARGET @
             R@ _LIBPIX-PAIRS-ENCODE
         OVER 0= IF 2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
         2 PICK 2 PICK R@ _LIBPIX.BLOCK-BUF 3 PICK
