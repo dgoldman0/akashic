@@ -704,7 +704,7 @@ VARIABLE _L12P-format-digit
     0 _L12P-fails !
     DEPTH _L12P-depth !
     PBLOB-WORK-SIZE 46960 = _L12P-assert
-    LIBPA-INDEX-WORK-SIZE 245368 = _L12P-assert
+    LIBPA-INDEX-WORK-SIZE 245776 = _L12P-assert
     _L12P-setup
     _L12P-bootstrap-contracts
     _L12P-document-create-contracts

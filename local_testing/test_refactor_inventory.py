@@ -136,9 +136,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 781,
-        "resolved_require_occurrence_count": 2824,
-        "unique_resolved_edge_count": 2824,
+        "module_count": 782,
+        "resolved_require_occurrence_count": 2826,
+        "unique_resolved_edge_count": 2826,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -905,7 +905,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "large_profile_32_result_keyset_max_index_page_reads": 44,
         "large_profile_250000_edge_range_max_index_page_reads": 273455,
         "library_index_tree_count": 20,
-        "library_index_workspace_bytes": 245368,
+        "library_index_workspace_bytes": 245776,
         "btree_mutation_max_allocated_pages": 25,
         "allocated_page_ledger": 128,
         "staging_admission_policy": "bounded high-water arena reservation",
@@ -943,7 +943,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         },
         "live_topology": {
             "index_tree_count": 20,
-            "library_index_workspace_bytes": 245368,
+            "library_index_workspace_bytes": 245776,
             "large_profile_point_lookup_max_index_pages": 12,
             "large_profile_32_result_keyset_max_index_page_reads": 44,
             "large_profile_250000_edge_range_max_index_page_reads": 273455,

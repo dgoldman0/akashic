@@ -474,6 +474,13 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
     _POBJ-mp-store OBJS-PACK-SIZE@ _POBJ-pack-size @ = _POBJ-assert
     _POBJ-mp-store OBJS-SPARSE? 0= _POBJ-assert
     _POBJ-mp-store _POBJ-work OBJS-PREPARE PERSIST-S-OK _POBJ-status
+    \ The volume's free bytes are what its STATFS answers, fewer now than
+    \ before the folders; the RAM volume answers no STATFS.
+    _POBJ-mp-store _POBJ-work OBJS-VOLUME-FREE PERSIST-S-OK _POBJ-status
+        DUP 0> _POBJ-assert
+        _POBJ-statfs VSF.BAVAIL @ _POBJ-statfs VSF.FRSIZE @ * <= _POBJ-assert
+    _POBJ-store _POBJ-work OBJS-VOLUME-FREE PERSIST-S-OK _POBJ-status
+        PERSIST-MAX-SIGNED = _POBJ-assert
     S" /objt/objects" _POBJ-mp-vfs @ VFS-RESOLVE? NIP 0<> _POBJ-assert
     S" /objt/packs" _POBJ-mp-vfs @ VFS-RESOLVE? NIP 0= _POBJ-assert
     _POBJ-LONG-U _POBJ-mp-store OBJS-LOOSE? 0= _POBJ-assert
@@ -509,6 +516,212 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
     _POBJ-bd BD-CLOSE 0= _POBJ-assert
     _POBJ-stack ;
 
+\ ---------------------------------------------------------------------
+\ Deltas and delta records
+\ ---------------------------------------------------------------------
+
+90000 CONSTANT _POBJ-V-CAP
+_POBJ-V-CAP XBUF _POBJ-v2
+_POBJ-V-CAP XBUF _POBJ-v3
+_POBJ-V-CAP XBUF _POBJ-dout
+_POBJ-V-CAP XBUF _POBJ-scr
+OBJS-DELTA-DESC-SIZE XBUF _POBJ-desc
+TDELTA-WORK-SIZE XBUF _POBJ-tdw
+OBJS-LOC-SIZE XBUF _POBJ-loc-v1
+OBJS-LOC-SIZE XBUF _POBJ-loc-v2
+OBJS-LOC-SIZE XBUF _POBJ-loc-v3
+OBJS-LOC-SIZE XBUF _POBJ-loc-d
+OBJS-LOC-SIZE XBUF _POBJ-loc-s1
+OBJS-LOC-SIZE XBUF _POBJ-loc-s2
+32 XBUF _POBJ-digest-v2
+32 XBUF _POBJ-digest-v3
+32 XBUF _POBJ-digest-s1
+32 XBUF _POBJ-digest-s2
+VARIABLE _POBJ-v2-u
+VARIABLE _POBJ-v3-u
+VARIABLE _POBJ-d-u
+VARIABLE _POBJ-off
+VARIABLE _POBJ-peak
+
+2000 CONSTANT _POBJ-S1-U
+2050 CONSTANT _POBJ-S2-U
+
+\ v2: the long text with a hundred bytes changed, two hundred inserted
+\ and five hundred removed; v3: v2 with a hundred more changed and three
+\ hundred appended.
+: _POBJ-versions  ( -- )
+    _POBJ-long _POBJ-v2 30000 MOVE
+    200 0 DO I 11 * 7 + 255 AND _POBJ-v2 30000 + I + C! LOOP
+    _POBJ-long 30000 + _POBJ-v2 30200 + 30000 MOVE
+    _POBJ-long 60500 + _POBJ-v2 60200 + 19500 MOVE
+    79700 _POBJ-v2-u !
+    100 0 DO _POBJ-v2 1000 + I + DUP C@ 85 XOR SWAP C! LOOP
+    _POBJ-v2 _POBJ-v3 79700 MOVE
+    100 0 DO _POBJ-v3 50000 + I + DUP C@ 170 XOR SWAP C! LOOP
+    300 0 DO I 13 * 5 + 255 AND _POBJ-v3 79700 + I + C! LOOP
+    80000 _POBJ-v3-u !
+    _POBJ-v2 _POBJ-v2-u @ _POBJ-digest-v2 SHA3-256-HASH
+    _POBJ-v3 _POBJ-v3-u @ _POBJ-digest-v3 SHA3-256-HASH ;
+
+\ s1: the long text's first 2,000 bytes; s2: s1's first 1,000 with fifty
+\ new bytes after them, then s1's last 1,000.  Made in the scratch buffer
+\ just before use, since the earlier phases rebuild texts into it.
+: _POBJ-small-versions  ( -- )
+    _POBJ-long _POBJ-scr _POBJ-S1-U MOVE
+    _POBJ-scr _POBJ-S1-U _POBJ-digest-s1 SHA3-256-HASH
+    _POBJ-long _POBJ-scr 4000 + 1000 MOVE
+    50 0 DO I 17 * 255 AND _POBJ-scr 5000 + I + C! LOOP
+    _POBJ-long 1000 + _POBJ-scr 5050 + 1000 MOVE
+    _POBJ-scr 4000 + _POBJ-S2-U _POBJ-digest-s2 SHA3-256-HASH ;
+
+: _POBJ-delta-bytes  ( -- )
+    \ A changed text costs little and rebuilds exactly; at any other
+    \ length its rebuild fails.
+    _POBJ-long _POBJ-LONG-U _POBJ-v2 _POBJ-v2-u @ _POBJ-dout _POBJ-v2-u @
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-OK _POBJ-status
+    DUP 2000 < _POBJ-assert _POBJ-d-u !
+    _POBJ-long _POBJ-LONG-U _POBJ-dout _POBJ-d-u @ _POBJ-scr _POBJ-v2-u @
+        _POBJ-tdw TDELTA-APPLY PERSIST-S-OK _POBJ-status
+    _POBJ-scr _POBJ-v2 _POBJ-v2-u @ _POBJ-bytes= _POBJ-assert
+    _POBJ-long _POBJ-LONG-U _POBJ-dout _POBJ-d-u @ _POBJ-scr _POBJ-v2-u @ 1-
+        _POBJ-tdw TDELTA-APPLY PERSIST-S-CORRUPT _POBJ-status
+    \ The same text costs less; an unrelated one more than itself, which a
+    \ cap at its own length reports; an empty one nothing.
+    _POBJ-long _POBJ-LONG-U _POBJ-long _POBJ-LONG-U _POBJ-dout 100
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-OK _POBJ-status 8 <= _POBJ-assert
+    _POBJ-short-a _POBJ-SHORT-U _POBJ-short-b _POBJ-SHORT-U _POBJ-dout _POBJ-SHORT-U
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-CAPACITY _POBJ-status DROP
+    _POBJ-long _POBJ-LONG-U _POBJ-long 0 _POBJ-dout 100
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-OK _POBJ-status 0= _POBJ-assert
+    \ Every instruction is checked: a copy past the base, an insert past
+    \ the delta, and an unknown kind.
+    0 _POBJ-dout C! 40 _POBJ-dout 1+ C! 20 _POBJ-dout 2 + C!
+    _POBJ-short-a _POBJ-SHORT-U _POBJ-dout 3 _POBJ-scr 20
+        _POBJ-tdw TDELTA-APPLY PERSIST-S-CORRUPT _POBJ-status
+    1 _POBJ-dout C! 30 _POBJ-dout 1+ C!
+    _POBJ-short-a _POBJ-SHORT-U _POBJ-dout 10 _POBJ-scr 30
+        _POBJ-tdw TDELTA-APPLY PERSIST-S-CORRUPT _POBJ-status
+    7 _POBJ-dout C!
+    _POBJ-short-a _POBJ-SHORT-U _POBJ-dout 1 _POBJ-scr 0
+        _POBJ-tdw TDELTA-APPLY PERSIST-S-CORRUPT _POBJ-status
+    _POBJ-stack ;
+
+\ A temporary pack: the long text whole, v2 a delta from it, v3 a delta
+\ from v2; published as pack 9, every version reads back.
+: _POBJ-delta-records  ( -- )
+    0 300000 _POBJ-store _POBJ-work OBJS-PACK-TMP-CREATE PERSIST-S-OK _POBJ-status
+    _POBJ-LONG-U _POBJ-digest-long ['] _POBJ-source _POBJ-long 0 0
+        _POBJ-loc-v1 _POBJ-store _POBJ-work OBJS-PUT-PACKED-TMP
+        PERSIST-S-OK _POBJ-status
+    _POBJ-loc-v1 OBJS-LOC.BYTES @ _POBJ-off !
+    _POBJ-long _POBJ-LONG-U _POBJ-v2 _POBJ-v2-u @ _POBJ-dout _POBJ-v2-u @
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-OK _POBJ-status _POBJ-d-u !
+    0 _POBJ-desc OBJS-DD.BASE-OFFSET !
+    _POBJ-LONG-U _POBJ-desc OBJS-DD.BASE-U !
+    _POBJ-digest-long _POBJ-desc OBJS-DD.BASE-DIGEST 32 MOVE
+    _POBJ-dout _POBJ-desc OBJS-DD.PAYLOAD-A !
+    _POBJ-d-u @ _POBJ-desc OBJS-DD.PAYLOAD-U !
+    _POBJ-desc _POBJ-v2-u @ _POBJ-digest-v2 0 _POBJ-off @ _POBJ-loc-v2
+        _POBJ-store _POBJ-work OBJS-PUT-DELTA PERSIST-S-OK _POBJ-status
+    _POBJ-loc-v2 OBJS-LOC.BYTES @ _POBJ-d-u @ OBJS-DELTA-RECORD-BYTES = _POBJ-assert
+    _POBJ-loc-v2 OBJS-LOC.BYTES @ _POBJ-off +!
+    _POBJ-v2 _POBJ-v2-u @ _POBJ-v3 _POBJ-v3-u @ _POBJ-dout _POBJ-v3-u @
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-OK _POBJ-status _POBJ-d-u !
+    _POBJ-loc-v2 OBJS-LOC.OFFSET @ _POBJ-desc OBJS-DD.BASE-OFFSET !
+    _POBJ-v2-u @ _POBJ-desc OBJS-DD.BASE-U !
+    _POBJ-digest-v2 _POBJ-desc OBJS-DD.BASE-DIGEST 32 MOVE
+    _POBJ-d-u @ _POBJ-desc OBJS-DD.PAYLOAD-U !
+    _POBJ-desc _POBJ-v3-u @ _POBJ-digest-v3 0 _POBJ-off @ _POBJ-loc-v3
+        _POBJ-store _POBJ-work OBJS-PUT-DELTA PERSIST-S-OK _POBJ-status
+    _POBJ-loc-v3 OBJS-LOC.BYTES @ _POBJ-off +!
+    \ A base must lie before its delta.
+    _POBJ-off @ _POBJ-desc OBJS-DD.BASE-OFFSET !
+    _POBJ-desc _POBJ-v3-u @ _POBJ-digest-v3 0 _POBJ-off @ _POBJ-loc-tmp
+        _POBJ-store _POBJ-work OBJS-PUT-DELTA PERSIST-S-INVALID _POBJ-status
+    \ Published, the pack takes its name and its written length, and the
+    \ records' locations name it.
+    0 9 _POBJ-off @ _POBJ-store _POBJ-work OBJS-PACK-PUBLISH PERSIST-S-OK _POBJ-status
+    S" /objs/packs/tmp-0000000000000000" _POBJ-present? 0= _POBJ-assert
+    9 _POBJ-loc-v1 OBJS-LOC.SEQ ! 9 _POBJ-loc-v2 OBJS-LOC.SEQ !
+    9 _POBJ-loc-v3 OBJS-LOC.SEQ !
+    S" /objs/packs/pack-0000000000000009" _POBJ-present? _POBJ-assert
+    9 _POBJ-store _POBJ-work OBJS-PACK-BYTES PERSIST-S-OK _POBJ-status
+        _POBJ-off @ = _POBJ-assert
+    _POBJ-sink-reset
+    _POBJ-loc-v3 _POBJ-digest-v3 _POBJ-v3-u @ 0 _POBJ-v3-u @ ['] _POBJ-sink _POBJ-v3
+        _POBJ-store _POBJ-work OBJS-READ-RANGE PERSIST-S-OK _POBJ-status
+    _POBJ-sink-bytes @ _POBJ-v3-u @ = _POBJ-assert _POBJ-sink-errors @ 0= _POBJ-assert
+    _POBJ-work OBJS-REBUILD-PEAK@ DUP _POBJ-peak !
+    DUP _POBJ-v3-u @ > _POBJ-assert _POBJ-v3-u @ 3 * < _POBJ-assert
+    _POBJ-sink-reset
+    _POBJ-loc-v2 _POBJ-digest-v2 _POBJ-v2-u @ 29900 400 ['] _POBJ-sink _POBJ-v2
+        _POBJ-store _POBJ-work OBJS-READ-RANGE PERSIST-S-OK _POBJ-status
+    _POBJ-sink-bytes @ 400 = _POBJ-assert _POBJ-sink-errors @ 0= _POBJ-assert
+    _POBJ-loc-v3 _POBJ-digest-v3 _POBJ-v3-u @ _POBJ-store _POBJ-work
+        OBJS-VERIFY PERSIST-S-OK _POBJ-status
+    \ A delta record names its digest: another one does not read.
+    _POBJ-loc-v3 _POBJ-digest-v2 _POBJ-v3-u @ _POBJ-store _POBJ-work
+        OBJS-VERIFY PERSIST-S-CORRUPT _POBJ-status
+    \ A pack's walk reads a delta record's header and length.
+    9 _POBJ-loc-v3 OBJS-LOC.OFFSET @ _POBJ-digest-read _POBJ-store _POBJ-work
+        OBJS-PACK-RECORD@ PERSIST-S-OK _POBJ-status
+    _POBJ-loc-v3 OBJS-LOC.BYTES @ = _POBJ-assert _POBJ-v3-u @ = _POBJ-assert
+    _POBJ-digest-read 32 _POBJ-digest-v3 32 COMPARE 0= _POBJ-assert
+    \ A copy of a delta record is a whole record.
+    10 100000 _POBJ-store _POBJ-work OBJS-PACK-CREATE PERSIST-S-OK _POBJ-status
+    _POBJ-loc-v3 _POBJ-digest-v3 _POBJ-v3-u @ 10 0 _POBJ-loc-d
+        _POBJ-store _POBJ-work _POBJ-work-2 OBJS-COPY PERSIST-S-OK _POBJ-status
+    _POBJ-loc-d OBJS-LOC.BYTES @ _POBJ-v3-u @ OBJS-RECORD-BYTES = _POBJ-assert
+    _POBJ-loc-d _POBJ-digest-v3 _POBJ-v3-u @ _POBJ-store _POBJ-work
+        OBJS-VERIFY PERSIST-S-OK _POBJ-status
+    _POBJ-stack ;
+
+\ A small version rebuilds in memory sized by it, far less than the long
+\ one took.
+: _POBJ-delta-memory  ( -- )
+    _POBJ-small-versions
+    11 20000 _POBJ-store _POBJ-work OBJS-PACK-TMP-CREATE PERSIST-S-OK _POBJ-status
+    _POBJ-S1-U _POBJ-digest-s1 ['] _POBJ-source _POBJ-scr 11 0
+        _POBJ-loc-s1 _POBJ-store _POBJ-work OBJS-PUT-PACKED-TMP
+        PERSIST-S-OK _POBJ-status
+    _POBJ-scr _POBJ-S1-U _POBJ-scr 4000 + _POBJ-S2-U _POBJ-dout _POBJ-S2-U
+        _POBJ-tdw TDELTA-ENCODE PERSIST-S-OK _POBJ-status _POBJ-d-u !
+    0 _POBJ-desc OBJS-DD.BASE-OFFSET !
+    _POBJ-S1-U _POBJ-desc OBJS-DD.BASE-U !
+    _POBJ-digest-s1 _POBJ-desc OBJS-DD.BASE-DIGEST 32 MOVE
+    _POBJ-dout _POBJ-desc OBJS-DD.PAYLOAD-A !
+    _POBJ-d-u @ _POBJ-desc OBJS-DD.PAYLOAD-U !
+    _POBJ-desc _POBJ-S2-U _POBJ-digest-s2 11 _POBJ-loc-s1 OBJS-LOC.BYTES @
+        _POBJ-loc-s2 _POBJ-store _POBJ-work OBJS-PUT-DELTA PERSIST-S-OK _POBJ-status
+    11 11 _POBJ-loc-s1 OBJS-LOC.BYTES @ _POBJ-loc-s2 OBJS-LOC.BYTES @ +
+        _POBJ-store _POBJ-work OBJS-PACK-PUBLISH PERSIST-S-OK _POBJ-status
+    _POBJ-sink-reset
+    _POBJ-loc-s2 _POBJ-digest-s2 _POBJ-S2-U 0 _POBJ-S2-U ['] _POBJ-sink _POBJ-scr 4000 +
+        _POBJ-store _POBJ-work OBJS-READ-RANGE PERSIST-S-OK _POBJ-status
+    _POBJ-sink-errors @ 0= _POBJ-assert
+    _POBJ-work OBJS-REBUILD-PEAK@
+    DUP _POBJ-S2-U > _POBJ-assert
+    DUP _POBJ-S2-U 3 * < _POBJ-assert
+    20 * _POBJ-peak @ < _POBJ-assert
+    _POBJ-stack ;
+
+\ A damaged payload fails its version and every version built on it.
+: _POBJ-delta-corrupt  ( -- )
+    S" /objs/packs/pack-0000000000000009"
+        _POBJ-loc-v2 OBJS-LOC.OFFSET @ OBJS-DELTA-HEADER-SIZE + 3 + _POBJ-flip
+    _POBJ-loc-v2 _POBJ-digest-v2 _POBJ-v2-u @ _POBJ-store _POBJ-work
+        OBJS-VERIFY PERSIST-S-CORRUPT _POBJ-status
+    _POBJ-loc-v3 _POBJ-digest-v3 _POBJ-v3-u @ _POBJ-store _POBJ-work
+        OBJS-VERIFY PERSIST-S-CORRUPT _POBJ-status
+    _POBJ-stack ;
+
+: _POBJ-delta-contracts  ( -- )
+    _POBJ-versions
+    _POBJ-delta-bytes
+    _POBJ-delta-records
+    _POBJ-delta-memory
+    _POBJ-delta-corrupt ;
+
 : _POBJ-phase  ( n -- ) ." PERSISTENCE OBJECTS PHASE " . CR ;
 
 : _POBJ-run  ( -- )
@@ -521,6 +734,7 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
     5 _POBJ-phase _POBJ-corrupt-contracts
     6 _POBJ-phase _POBJ-fault-contracts
     7 _POBJ-phase _POBJ-mp64fs-contracts
+    8 _POBJ-phase _POBJ-delta-contracts
     _POBJ-vfs @ VFS-DESTROY
     _POBJ-stack
     _POBJ-fails @ 0= IF

@@ -28,6 +28,25 @@ location, `OBJS-LOC-SIZE` bytes, says where a record lies: its kind
 record's offset for a packed one, and the record's length. The caller keeps
 locations in its index.
 
+A pack may also hold delta records. A delta record rebuilds its text from
+another record of the same pack, its base, which always lies before it.
+After the record header, which names the rebuilt text's length and digest
+and counts the payload's chunks, a second 64-byte header names the base:
+
+| Offset | Field |
+| --- | --- |
+| 0 | the base record's offset in the pack |
+| 8 | payload length |
+| 16 | the base's text length |
+| 24 | the base's SHA3-256 digest |
+| 56 | CRC-32C of this header's first 56 bytes |
+
+The payload follows, a delta of copy and insert instructions
+([text-delta.md](text-delta.md)), with a CRC-32C for each of its 32 KiB
+chunks after it. `OBJS-DELTA-RECORD-BYTES ( payload-u -- record-u )` gives
+such a record's length, and a location names it as it names any packed
+record.
+
 ## Policy from the volume
 
 The caller decides which texts go loose and how large a pack is, and
@@ -115,6 +134,17 @@ file's checked records give, and a sink is free to use SHA3.
 `OBJS-VERIFY ( loc digest text-u store work -- status )` reads the whole
 text and also checks its SHA3-256.
 
+A read of a delta record rebuilds its text first. It follows the bases
+back, each a record before the one that names it, to a whole record, then
+applies the deltas forward. Each step checks the base's length and digest
+against what the delta names and holds the base, the payload and the
+result; the rebuilt text's SHA3-256 must be the digest the caller expects,
+and the read then serves it from memory. The memory is allocated for the
+read and sized by the texts it rebuilds, never a fixed buffer, and
+`OBJS-REBUILD-PEAK@ ( work -- bytes )` gives the most the last rebuild held
+at once. A copy of a delta record, as a reclaim makes, writes the rebuilt
+text as a whole record.
+
 `OBJS-FILE-BYTES ( kind id store work -- bytes status )` and
 `OBJS-FILE-READ ( kind id offset a u store work -- status )` give a file
 as it lies on the volume, for a caller that inspects or exports the files
@@ -127,6 +157,38 @@ by its own CRC, and gives its digest and lengths without reading the
 text. A caller that walks a pack from offset zero by record lengths, up
 to the length its index records, visits each record, as a reclaim does
 that copies the texts it still names out of a pack before the pack goes.
+
+## Temporary packs
+
+A packing run writes a new pack under the name `tmp-<seq>` in the packs
+folder and publishes it once every record is in place:
+
+```forth
+( seq size store work -- status )                     OBJS-PACK-TMP-CREATE
+( text-u digest source-xt context seq offset loc store work -- status )
+                                                      OBJS-PUT-PACKED-TMP
+( desc text-u digest seq offset loc store work -- status ) OBJS-PUT-DELTA
+( tmp-seq seq bytes store work -- status )            OBJS-PACK-PUBLISH
+```
+
+`OBJS-PACK-TMP-CREATE` claims space as `OBJS-PACK-CREATE` does, and
+`OBJS-PUT-PACKED-TMP` writes a whole record into the temporary pack.
+`OBJS-PUT-DELTA` writes a delta record that an `OBJS-DELTA-DESC-SIZE`
+descriptor describes: the base record's offset, text length and digest
+(`OBJS-DD.BASE-OFFSET`, `OBJS-DD.BASE-U`, `OBJS-DD.BASE-DIGEST`) and the
+payload in memory (`OBJS-DD.PAYLOAD-A`, `OBJS-DD.PAYLOAD-U`). The base must
+lie before the record; the caller has checked that the payload rebuilds the
+text, which every read checks again by its digest. `OBJS-PACK-PUBLISH` cuts
+the temporary pack `tmp-<tmp-seq>` to the bytes written, syncs it, renames
+it to `pack-<seq>` and syncs the volume; the records' locations then name
+pack `seq`. A caller takes `seq` when it publishes and commits it at once,
+so the name cannot be one its index already holds, while the temporary name
+can stay the same from run to run. The open sweep removes a temporary pack
+a crash leaves, and a published one no committed index names.
+
+`OBJS-VOLUME-FREE ( store work -- bytes status )` gives the bytes the
+volume has free, from its STATFS, or the largest count where the volume
+answers no STATFS; a packing run starts only with a pack's size free.
 
 ## Removal and listing
 
@@ -184,3 +246,15 @@ whole and in batches. On the MP64FS boot volume it checks the policy
 (no loose texts, packs cut at the volume's size ÷ 64), that only the packs
 folder is made, that a pack has its whole size from its creation, and that
 a text longer than the cut size fits a pack sized to it.
+
+Delta records have their own phase. A delta of a changed 80 KB text costs
+under 2,000 bytes and rebuilds it exactly, and fails at any other length;
+the same text costs a copy, an unrelated one more than itself, and a copy
+past the base, an insert past the delta and an unknown instruction each
+fail. A temporary pack takes a whole text and two deltas in a chain,
+refuses a base that does not lie before its delta, and once published reads
+each version back whole and by range, verifies it, refuses another digest,
+walks the delta records by their headers, and copies one as a whole
+record. A 2 KB version rebuilds in memory under three times its size and
+under a twentieth of what the 80 KB one held, and a changed payload byte
+fails its version and the one built on it.

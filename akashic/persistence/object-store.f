@@ -30,7 +30,18 @@
 \  Every read checks the record's header, that it names the digest and
 \  length the caller expects, and the CRC of each chunk it delivers, as
 \  the segment file checks its records.  A write, a copy and OBJS-VERIFY
-\  also check the SHA3-256 of the whole text.  A volume with no room
+\  also check the SHA3-256 of the whole text.
+\
+\  A pack may also hold delta records, which a packing run writes into a
+\  temporary pack it then publishes under the pack's name.  A delta
+\  record names its text's length and digest like any record, and the
+\  record of its base, which always lies before it in the same pack, by
+\  offset, length and digest; its payload is a TDELTA copy-and-insert
+\  delta, checked by chunk CRCs.  A read of a delta record follows the
+\  bases back to a whole record and applies the deltas forward, holding
+\  a base, a payload and a result at a time in memory sized by them,
+\  checks the rebuilt text's SHA3-256, and serves it from memory.  A
+\  volume with no room
 \  answers PERSIST-S-CAPACITY, and a failed write removes what it began,
 \  except after a fault the caller injects, which stands for a crash.
 \
@@ -50,6 +61,7 @@ REQUIRE core.f
 REQUIRE ../utils/fs/vfs-access.f
 REQUIRE ../math/crc.f
 REQUIRE ../math/sha3.f
+REQUIRE text-delta.f
 
 32768 CONSTANT OBJS-CHUNK-SIZE
 64    CONSTANT OBJS-HEADER-SIZE
@@ -60,6 +72,7 @@ REQUIRE ../math/sha3.f
 64    CONSTANT OBJS-PACK-DIVISOR
 
 0x31545854424F5050 CONSTANT _OBJS-MAGIC        \ a text record
+0x31544C44424F5050 CONSTANT _OBJS-DELTA-MAGIC  \ a delta record
 0x524F5453424F5050 CONSTANT _OBJS-STORE-MAGIC
 0x4B524F57424F5050 CONSTANT _OBJS-WORK-MAGIC
 
@@ -103,6 +116,28 @@ REQUIRE ../math/sha3.f
 
 : OBJS-RECORD-BYTES  ( text-u -- record-u )
     DUP _OBJS-CHUNKS 4 * + OBJS-HEADER-SIZE + ;
+
+\ A delta record: the record header, a second header naming the base,
+\ the payload and its chunk CRCs.
+OBJS-HEADER-SIZE 2* CONSTANT OBJS-DELTA-HEADER-SIZE
+
+: OBJS-DELTA-RECORD-BYTES  ( payload-u -- record-u )
+    DUP _OBJS-CHUNKS 4 * + OBJS-DELTA-HEADER-SIZE + ;
+
+\ What a caller's delta record holds: its base's offset, text length and
+\ digest, and the payload in memory.
+ 0 CONSTANT _ODD-BASE-OFFSET
+ 8 CONSTANT _ODD-BASE-U
+16 CONSTANT _ODD-BASE-DIGEST
+48 CONSTANT _ODD-PAYLOAD-A
+56 CONSTANT _ODD-PAYLOAD-U
+64 CONSTANT OBJS-DELTA-DESC-SIZE
+
+: OBJS-DD.BASE-OFFSET  ( desc -- a ) _ODD-BASE-OFFSET + ;
+: OBJS-DD.BASE-U       ( desc -- a ) _ODD-BASE-U + ;
+: OBJS-DD.BASE-DIGEST  ( desc -- a ) _ODD-BASE-DIGEST + ;
+: OBJS-DD.PAYLOAD-A    ( desc -- a ) _ODD-PAYLOAD-A + ;
+: OBJS-DD.PAYLOAD-U    ( desc -- a ) _ODD-PAYLOAD-U + ;
 
 : OBJS-LOC-VALID?  ( loc -- flag )
     DUP 0= IF EXIT THEN
@@ -260,6 +295,7 @@ _OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
 8  CONSTANT _OBJS-F-FAULTED   \ an injected fault stopped the operation
 16 CONSTANT _OBJS-F-GROWN     \ a pack append may have grown the pack
 32 CONSTANT _OBJS-F-PACK      \ a pack being created exists
+64 CONSTANT _OBJS-F-MEMORY    \ the text was rebuilt into memory
 
   0 CONSTANT _OBW-MAGIC
   8 CONSTANT _OBW-BUSY
@@ -302,7 +338,29 @@ _OBW-PATH-U 8 + CONSTANT _OBW-PATH
 _OBW-PATH _OBJS-PATH-CAP + CONSTANT _OBW-HEADER
 _OBW-HEADER OBJS-HEADER-SIZE + CONSTANT _OBW-STATFS
 _OBW-STATFS VFS-STATFS-SIZE + CONSTANT _OBW-BUFFER
-_OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
+_OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT _OBW-EXT
+_OBW-EXT 64 + CONSTANT _OBW-MEM-A
+_OBW-MEM-A 8 + CONSTANT _OBW-HELD
+_OBW-HELD 8 + CONSTANT _OBW-PEAK
+_OBW-PEAK 8 + CONSTANT _OBW-DESC
+_OBW-DESC 8 + CONSTANT _OBW-TEMP
+_OBW-TEMP 8 + CONSTANT _OBW-CH-A
+_OBW-CH-A 8 + CONSTANT _OBW-CH-N
+_OBW-CH-N 8 + CONSTANT _OBW-CH-I
+_OBW-CH-I 8 + CONSTANT _OBW-CH-ROOT
+_OBW-CH-ROOT 8 + CONSTANT _OBW-RB-TOP
+_OBW-RB-TOP 8 + CONSTANT _OBW-RB-OFF
+_OBW-RB-OFF 8 + CONSTANT _OBW-RB-BASE-A
+_OBW-RB-BASE-A 8 + CONSTANT _OBW-RB-BASE-U
+_OBW-RB-BASE-U 8 + CONSTANT _OBW-RB-PAY-A
+_OBW-RB-PAY-A 8 + CONSTANT _OBW-RB-PAY-U
+_OBW-RB-PAY-U 8 + CONSTANT _OBW-RB-RES-A
+_OBW-RB-RES-A 8 + CONSTANT _OBW-RB-RES-U
+_OBW-RB-RES-U 8 + CONSTANT _OBW-RB-WANT-U
+_OBW-RB-WANT-U 8 + CONSTANT _OBW-RB-WANT
+_OBW-RB-WANT 32 + CONSTANT _OBW-RB-HAND
+_OBW-RB-HAND 32 + CONSTANT _OBW-TDELTA
+_OBW-TDELTA TDELTA-WORK-SIZE + CONSTANT OBJS-WORK-SIZE
 
 : _OBW.MAGIC        ( work -- a ) _OBW-MAGIC + ;
 : _OBW.BUSY         ( work -- a ) _OBW-BUSY + ;
@@ -345,6 +403,31 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
 : _OBW.HEADER       ( work -- a ) _OBW-HEADER + ;
 : _OBW.STATFS       ( work -- a ) _OBW-STATFS + ;
 : _OBW.BUFFER       ( work -- a ) _OBW-BUFFER + ;
+: _OBW.EXT           ( work -- a ) _OBW-EXT + ;
+: _OBW.MEM-A         ( work -- a ) _OBW-MEM-A + ;
+: _OBW.HELD          ( work -- a ) _OBW-HELD + ;
+: _OBW.PEAK          ( work -- a ) _OBW-PEAK + ;
+: _OBW.DESC          ( work -- a ) _OBW-DESC + ;
+: _OBW.TEMP          ( work -- a ) _OBW-TEMP + ;
+: _OBW.CH-A          ( work -- a ) _OBW-CH-A + ;
+: _OBW.CH-N          ( work -- a ) _OBW-CH-N + ;
+: _OBW.CH-I          ( work -- a ) _OBW-CH-I + ;
+: _OBW.CH-ROOT       ( work -- a ) _OBW-CH-ROOT + ;
+: _OBW.RB-TOP        ( work -- a ) _OBW-RB-TOP + ;
+: _OBW.RB-OFF        ( work -- a ) _OBW-RB-OFF + ;
+: _OBW.RB-BASE-A     ( work -- a ) _OBW-RB-BASE-A + ;
+: _OBW.RB-BASE-U     ( work -- a ) _OBW-RB-BASE-U + ;
+: _OBW.RB-PAY-A      ( work -- a ) _OBW-RB-PAY-A + ;
+: _OBW.RB-PAY-U      ( work -- a ) _OBW-RB-PAY-U + ;
+: _OBW.RB-RES-A      ( work -- a ) _OBW-RB-RES-A + ;
+: _OBW.RB-RES-U      ( work -- a ) _OBW-RB-RES-U + ;
+: _OBW.RB-WANT-U     ( work -- a ) _OBW-RB-WANT-U + ;
+: _OBW.RB-WANT       ( work -- a ) _OBW-RB-WANT + ;
+: _OBW.RB-HAND       ( work -- a ) _OBW-RB-HAND + ;
+: _OBW.TDELTA        ( work -- a ) _OBW-TDELTA + ;
+
+\ The most memory the last read of a delta record held at once.
+: OBJS-REBUILD-PEAK@  ( work -- bytes ) _OBW.PEAK @ ;
 
 : _OBJS-FLAG+  ( flag work -- ) _OBW.FLAGS DUP @ ROT OR SWAP ! ;
 : _OBJS-FLAG-  ( flag work -- ) _OBW.FLAGS DUP @ ROT INVERT AND SWAP ! ;
@@ -583,6 +666,8 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     0 OVER _OBW.FLAGS !
     0 OVER _OBW.FD !
     0 OVER _OBW.TABLE-A !
+    0 OVER _OBW.MEM-A !
+    0 OVER _OBW.HELD !
     _OBW.STORE ! PERSIST-S-OK ;
 
 : _OBJS-RUN  ( work body-xt -- status )
@@ -609,15 +694,22 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     THEN
     R> DROP ;
 
-\ The source of a copy holds only its open file.
+: _OBJS-MEM-FREE  ( work -- )
+    DUP _OBW.MEM-A @ ?DUP IF FREE THEN
+    0 OVER _OBW.MEM-A ! 0 OVER _OBW.HELD !
+    _OBJS-F-MEMORY SWAP _OBJS-FLAG- ;
+
+\ The source of a copy holds its open file, and a text it rebuilt.
 : _OBJS-RELEASE  ( work -- )
     DUP _OBJS-CLOSE DROP
+    DUP _OBJS-MEM-FREE
     0 OVER _OBW.FLAGS ! 0 SWAP _OBW.BUSY ! ;
 
 : _OBJS-END  ( status work -- status )
     >R
     R@ _OBJS-SHA3-END
     R@ _OBJS-TABLE-FREE
+    R@ _OBJS-MEM-FREE
     DUP IF R@ _OBJS-UNGROW THEN
     R@ _OBJS-CLOSE OVER IF DROP ELSE NIP THEN
     R@ _OBJS-CWD-RESTORE
@@ -756,6 +848,10 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
 : _OBJS-READ-CHUNK-INTO  ( a work -- status )
     >R
     R@ _OBJS-CHUNK-SPAN!
+    _OBJS-F-MEMORY R@ _OBJS-FLAG? IF
+        R@ _OBW.MEM-A @ R@ _OBW.LOGICAL @ + SWAP R@ _OBW.PART-U @ MOVE
+        R> DROP PERSIST-S-OK EXIT
+    THEN
     DUP R@ _OBW.PART-U @
     R@ _OBW.BASE @ OBJS-HEADER-SIZE + R@ _OBW.LOGICAL @ +
     R@ _OBJS-READ-AT ?DUP IF NIP R> DROP EXIT THEN
@@ -872,22 +968,213 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
     R> _OBW.TEXT-U ! PERSIST-S-OK ;
 
+\ A delta record's second header: its base's offset, the payload's
+\ length, the base's text length and digest, and a CRC-32C of the first
+\ 56 bytes.
+
+: _OBJS-EXT!  ( base-offset payload-u base-u base-digest work -- )
+    >R
+    R@ _OBW.EXT OBJS-HEADER-SIZE 0 FILL
+    R@ _OBW.EXT 24 + OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.EXT 16 + ! R@ _OBW.EXT 8 + ! R@ _OBW.EXT !
+    R@ _OBW.EXT 56 CRC32C R@ _OBW.EXT 56 + !
+    R> DROP ;
+
+\ Read the delta record at OFFSET of the open pack: its record header
+\ into HEADER and its second header into EXT, both checked.
+: _OBJS-DELTA-HEADERS-READ  ( offset work -- status )
+    >R
+    R@ _OBW.HEADER OBJS-HEADER-SIZE 2 PICK R@ _OBJS-READ-AT
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _OBW.HEADER @ _OBJS-DELTA-MAGIC <> IF DROP R> DROP PERSIST-S-CORRUPT EXIT THEN
+    R@ _OBW.HEADER 56 CRC32C R@ _OBW.HEADER 56 + @ <> IF
+        DROP R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    R@ _OBW.EXT OBJS-HEADER-SIZE ROT OBJS-HEADER-SIZE + R@ _OBJS-READ-AT
+    ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.EXT 56 CRC32C R@ _OBW.EXT 56 + @ <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
+    R@ _OBW.EXT 8 + @ DUP 0< IF DROP R> DROP PERSIST-S-CORRUPT EXIT THEN
+    _OBJS-CHUNKS R@ _OBW.HEADER 48 + @ <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
+    R@ _OBW.HEADER 8 + @ 0< R@ _OBW.EXT 16 + @ 0< OR R@ _OBW.EXT @ 0< OR IF
+        R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    R> DROP PERSIST-S-OK ;
+
+\ Memory a rebuild takes, counted toward its peak: FLAG false when none
+\ is left.
+: _OBJS-TAKE  ( u work -- a flag )
+    >R
+    DUP 1 MAX ALLOCATE IF 2DROP 0 0 R> DROP EXIT THEN
+    SWAP R@ _OBW.HELD +!
+    R@ _OBW.HELD @ R@ _OBW.PEAK @ MAX R> _OBW.PEAK ! -1 ;
+
+: _OBJS-GIVE  ( a u work -- )
+    SWAP NEGATE SWAP _OBW.HELD +! FREE ;
+
+\ Read the U-byte text or payload at BASE of the open file, whose chunks
+\ start a record header past BASE and whose CRCs follow it, into A.
+: _OBJS-READ-SPAN  ( a u base work -- status )
+    >R
+    R@ _OBW.BASE ! R@ _OBW.TEXT-U !
+    0 R@ _OBW.INDEX !
+    BEGIN R@ _OBW.INDEX @ R@ _OBW.TEXT-U @ _OBJS-CHUNKS < WHILE
+        R@ _OBW.INDEX @ OBJS-CHUNK-SIZE * OVER +
+        R@ _OBJS-READ-CHUNK-INTO ?DUP IF NIP R> DROP EXIT THEN
+        1 R@ _OBW.INDEX +!
+    REPEAT
+    DROP R> DROP PERSIST-S-OK ;
+
+\ Walk the delta chain from the record at RB-TOP back through each base,
+\ which must lie before the record that names it, to a whole record:
+\ its offset goes to CH-ROOT and the deltas' count to CH-N; with an
+\ array at CH-A, the deltas' offsets go there, the top's first.
+: _OBJS-CHAIN-WALK  ( work -- status )
+    >R
+    0 R@ _OBW.CH-N !
+    R@ _OBW.RB-TOP @
+    BEGIN
+        R@ _OBW.HEADER 8 2 PICK R@ _OBJS-READ-AT ?DUP IF NIP R> DROP EXIT THEN
+        R@ _OBW.HEADER @ _OBJS-DELTA-MAGIC =
+    WHILE
+        DUP R@ _OBJS-DELTA-HEADERS-READ ?DUP IF NIP R> DROP EXIT THEN
+        R@ _OBW.CH-A @ ?DUP IF R@ _OBW.CH-N @ CELLS + OVER SWAP ! THEN
+        1 R@ _OBW.CH-N +!
+        R@ _OBW.EXT @ TUCK > 0= IF DROP R> DROP PERSIST-S-CORRUPT EXIT THEN
+    REPEAT
+    R@ _OBW.HEADER @ _OBJS-MAGIC <> IF DROP R> DROP PERSIST-S-CORRUPT EXIT THEN
+    R@ _OBW.CH-ROOT !
+    R@ _OBW.CH-N @ 0= IF R> DROP PERSIST-S-CORRUPT EXIT THEN
+    R> DROP PERSIST-S-OK ;
+
+\ Give back what a rebuild holds that is not the text it hands over.
+: _OBJS-REBUILD-FREE  ( work -- )
+    >R
+    R@ _OBW.CH-A @ ?DUP IF R@ _OBW.CH-N @ CELLS R@ _OBJS-GIVE THEN
+    0 R@ _OBW.CH-A !
+    R@ _OBW.RB-PAY-A @ ?DUP IF R@ _OBW.RB-PAY-U @ R@ _OBJS-GIVE THEN
+    0 R@ _OBW.RB-PAY-A !
+    R@ _OBW.RB-RES-A @ ?DUP IF R@ _OBW.RB-RES-U @ R@ _OBJS-GIVE THEN
+    0 R@ _OBW.RB-RES-A !
+    R@ _OBW.RB-BASE-A @ ?DUP IF R@ _OBW.RB-BASE-U @ R@ _OBJS-GIVE THEN
+    0 R@ _OBW.RB-BASE-A !
+    R> DROP ;
+
+\ Read the whole record the chain starts from into a text of its own; it
+\ must be the base the deepest delta names.
+: _OBJS-REBUILD-ROOT  ( work -- status )
+    >R
+    R@ _OBW.CH-A @ R@ _OBW.CH-N @ 1- CELLS + @ R@ _OBJS-DELTA-HEADERS-READ
+    ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.EXT 24 + R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.EXT 16 + @ R@ _OBW.TEXT-U !
+    R@ _OBW.CH-ROOT @ R@ _OBW.BASE !
+    R@ _OBJS-HEADER-READ ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.TEXT-U @ DUP R@ _OBW.RB-BASE-U !
+    R@ _OBJS-TAKE 0= IF DROP R> DROP PERSIST-S-CAPACITY EXIT THEN
+    R@ _OBW.RB-BASE-A !
+    R@ _OBW.DIGEST R@ _OBW.RB-HAND OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.RB-BASE-A @ R@ _OBW.RB-BASE-U @ R@ _OBW.CH-ROOT @ R@ _OBJS-READ-SPAN
+    R> DROP ;
+
+\ Apply delta CH-I of the chain to the text in hand, whose digest it must
+\ name as its base; its own text takes the hand's place.
+: _OBJS-REBUILD-STEP  ( work -- status )
+    >R
+    R@ _OBW.CH-A @ R@ _OBW.CH-I @ CELLS + @ DUP R@ _OBW.RB-OFF !
+    R@ _OBJS-DELTA-HEADERS-READ ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.EXT 16 + @ R@ _OBW.RB-BASE-U @ <>
+    R@ _OBW.EXT 24 + R@ _OBW.RB-HAND OBJS-DIGEST-SIZE _OBJS-BYTES= 0= OR IF
+        R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    R@ _OBW.EXT 8 + @ DUP R@ _OBW.RB-PAY-U !
+    R@ _OBJS-TAKE 0= IF DROP R> DROP PERSIST-S-CAPACITY EXIT THEN
+    R@ _OBW.RB-PAY-A !
+    R@ _OBW.HEADER 8 + @ R@ _OBW.RB-RES-U !
+    R@ _OBW.HEADER 16 + R@ _OBW.RB-HAND OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.RB-PAY-A @ R@ _OBW.RB-PAY-U @
+    R@ _OBW.RB-OFF @ OBJS-HEADER-SIZE + R@ _OBJS-READ-SPAN ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.RB-RES-U @ R@ _OBJS-TAKE 0= IF DROP R> DROP PERSIST-S-CAPACITY EXIT THEN
+    R@ _OBW.RB-RES-A !
+    R@ _OBW.RB-BASE-A @ R@ _OBW.RB-BASE-U @
+    R@ _OBW.RB-PAY-A @ R@ _OBW.RB-PAY-U @
+    R@ _OBW.RB-RES-A @ R@ _OBW.RB-RES-U @
+    R@ _OBW.TDELTA TDELTA-APPLY ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.RB-PAY-A @ R@ _OBW.RB-PAY-U @ R@ _OBJS-GIVE 0 R@ _OBW.RB-PAY-A !
+    R@ _OBW.RB-BASE-A @ R@ _OBW.RB-BASE-U @ R@ _OBJS-GIVE
+    R@ _OBW.RB-RES-A @ R@ _OBW.RB-BASE-A ! 0 R@ _OBW.RB-RES-A !
+    R@ _OBW.RB-RES-U @ R@ _OBW.RB-BASE-U !
+    R> DROP PERSIST-S-OK ;
+
+\ Rebuild into memory the text of the delta record at BASE of the open
+\ pack, which must be the text the work's DIGEST and TEXT-U name: from
+\ the whole record its chain starts from, the deltas apply in turn, each
+\ holding its base, its payload and its result.  The text is read from
+\ memory after.
+: _OBJS-REBUILD-RUN  ( work -- status )
+    >R
+    R@ _OBJS-CHAIN-WALK ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.CH-N @ CELLS R@ _OBJS-TAKE 0= IF DROP R> DROP PERSIST-S-CAPACITY EXIT THEN
+    R@ _OBW.CH-A !
+    R@ _OBJS-CHAIN-WALK ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-REBUILD-ROOT ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.CH-N @ 1- R@ _OBW.CH-I !
+    BEGIN R@ _OBW.CH-I @ 0< 0= WHILE
+        R@ _OBJS-REBUILD-STEP ?DUP IF R> DROP EXIT THEN
+        -1 R@ _OBW.CH-I +!
+    REPEAT
+    R@ _OBW.RB-HAND R@ _OBW.RB-WANT OBJS-DIGEST-SIZE _OBJS-BYTES= 0=
+    R@ _OBW.RB-BASE-U @ R@ _OBW.RB-WANT-U @ <> OR IF
+        R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    SHA3-256-BEGIN _OBJS-F-SHA3 R@ _OBJS-FLAG+
+    R@ _OBW.RB-BASE-A @ R@ _OBW.RB-BASE-U @ SHA3-256-ADD
+    R@ _OBJS-SHA3-END
+    R@ _OBW.CHECK R@ _OBW.RB-WANT OBJS-DIGEST-SIZE _OBJS-BYTES= 0= IF
+        R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    R@ _OBW.RB-BASE-A @ R@ _OBW.MEM-A ! 0 R@ _OBW.RB-BASE-A !
+    _OBJS-F-MEMORY R@ _OBJS-FLAG+
+    R@ _OBW.RB-WANT R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.RB-WANT-U @ DUP R@ _OBW.TEXT-U ! _OBJS-CHUNKS R@ _OBW.CHUNKS !
+    R> DROP PERSIST-S-OK ;
+
+: _OBJS-REBUILD  ( work -- status )
+    >R
+    R@ _OBW.DIGEST R@ _OBW.RB-WANT OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.TEXT-U @ R@ _OBW.RB-WANT-U !
+    R@ _OBW.BASE @ R@ _OBW.RB-TOP !
+    0 R@ _OBW.CH-A ! 0 R@ _OBW.RB-BASE-A ! 0 R@ _OBW.RB-PAY-A ! 0 R@ _OBW.RB-RES-A !
+    0 R@ _OBW.PEAK !
+    R@ _OBJS-REBUILD-RUN
+    R@ _OBJS-REBUILD-FREE
+    R> DROP ;
+
 \ Open the record the work's LOC names and check its header against the
-\ work's DIGEST and TEXT-U.
+\ work's DIGEST and TEXT-U; a delta record's text is rebuilt into memory.
 : _OBJS-LOC-OPEN  ( work -- status )
     >R
-    R@ _OBW.LOC @ OBJS-LOC.BYTES @
-    R@ _OBW.TEXT-U @ OBJS-RECORD-BYTES <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
     R@ _OBW.LOC @ OBJS-LOC.KIND @ OBJS-LOOSE = IF
+        R@ _OBW.LOC @ OBJS-LOC.BYTES @
+        R@ _OBW.TEXT-U @ OBJS-RECORD-BYTES <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
         R@ _OBW.DIGEST R@ _OBJS-DIGEST-NAME!
         OBJS-FOLDER-OBJECTS R@ _OBJS-PATH!
         0 R@ _OBW.BASE !
-    ELSE
-        R@ _OBW.LOC @ OBJS-LOC.SEQ @ R@ _OBJS-PACK-NAME!
-        OBJS-FOLDER-PACKS R@ _OBJS-PATH!
-        R@ _OBW.LOC @ OBJS-LOC.OFFSET @ R@ _OBW.BASE !
+        VFS-FF-READ R@ _OBJS-OPEN ?DUP IF _OBJS-MISSING>CORRUPT R> DROP EXIT THEN
+        R> _OBJS-HEADER-READ EXIT
     THEN
+    R@ _OBW.LOC @ OBJS-LOC.SEQ @ R@ _OBJS-PACK-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    R@ _OBW.LOC @ OBJS-LOC.OFFSET @ R@ _OBW.BASE !
     VFS-FF-READ R@ _OBJS-OPEN ?DUP IF _OBJS-MISSING>CORRUPT R> DROP EXIT THEN
+    R@ _OBW.HEADER 8 R@ _OBW.BASE @ R@ _OBJS-READ-AT ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.HEADER @ _OBJS-DELTA-MAGIC = IF
+        R@ _OBW.BASE @ R@ _OBJS-DELTA-HEADERS-READ ?DUP IF R> DROP EXIT THEN
+        R@ _OBW.LOC @ OBJS-LOC.BYTES @
+        R@ _OBW.EXT 8 + @ OBJS-DELTA-RECORD-BYTES <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
+        R> _OBJS-REBUILD EXIT
+    THEN
+    R@ _OBW.LOC @ OBJS-LOC.BYTES @
+    R@ _OBW.TEXT-U @ OBJS-RECORD-BYTES <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
     R> _OBJS-HEADER-READ ;
 
 \ ---------------------------------------------------------------------
@@ -1034,10 +1321,9 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     R@ _OBJS-TAKE-TEXT ?DUP IF 2R> 2DROP EXIT THEN
     2R> ['] _OBJS-PUT-LOOSE-BODY _OBJS-OPERATE ;
 
-: _OBJS-PUT-PACKED-BODY  ( work -- status )
+\ Write the work's text as a record at OFFSET of the pack PATH names.
+: _OBJS-PUT-PACKED-AT  ( work -- status )
     >R
-    R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
-    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
     VFS-FF-READ VFS-FF-WRITE OR R@ _OBJS-OPEN ?DUP IF R> DROP EXIT THEN
     R@ _OBJS-FILE-SIZE ?DUP IF NIP R> DROP EXIT THEN
     DUP R@ _OBW.SIZE-BEFORE !
@@ -1052,6 +1338,12 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     _OBJS-F-GROWN R@ _OBJS-FLAG-
     OBJS-PACKED R@ _OBJS-LOC!
     R> DROP PERSIST-S-OK ;
+
+: _OBJS-PUT-PACKED-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    R> _OBJS-PUT-PACKED-AT ;
 
 \ Write a text as a record at OFFSET of pack SEQ and describe it in LOC.
 \ OFFSET is at most the pack's size; on a volume without sparse files
@@ -1085,10 +1377,9 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     REPEAT
     R> DROP PERSIST-S-OK ;
 
-: _OBJS-PACK-CREATE-BODY  ( work -- status )
+\ Create the pack PATH names with REQUEST-U bytes claimed.
+: _OBJS-PACK-CREATE-AT  ( work -- status )
     >R
-    R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
-    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
     OBJS-FOLDER-PACKS R@ _OBJS-CREATE ?DUP IF R> DROP EXIT THEN
     _OBJS-F-PACK R@ _OBJS-FLAG+
     VFS-FF-READ VFS-FF-WRITE OR R@ _OBJS-OPEN ?DUP IF R> DROP EXIT THEN
@@ -1100,6 +1391,12 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     _OBJS-F-PACK R@ _OBJS-FLAG-
     R> DROP PERSIST-S-OK ;
 
+: _OBJS-PACK-CREATE-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    R> _OBJS-PACK-CREATE-AT ;
+
 \ Create pack SEQ with SIZE bytes claimed, replacing a file the name may
 \ already hold: a sequence number the caller has not committed names no
 \ pack its index holds.
@@ -1109,6 +1406,182 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     DUP 0< IF 2DROP 2R> 2DROP PERSIST-S-INVALID EXIT THEN
     R@ _OBW.REQUEST-U ! R@ _OBW.SEQ !
     2R> ['] _OBJS-PACK-CREATE-BODY _OBJS-OPERATE ;
+
+\ ---------------------------------------------------------------------
+\ Temporary packs and delta records
+\ ---------------------------------------------------------------------
+\ A packing run writes a new pack under the temporary name tmp-<SEQ> in
+\ the packs folder, puts whole records and delta records into it, and
+\ publishes it under its pack name once every record is synced.  The
+\ open sweep removes a temporary pack a crash leaves, and a published
+\ pack no committed index holds.
+
+\ Write the delta payload of the work's DESC, chunk by chunk with each
+\ chunk's CRC, past the two headers at BASE, then the CRCs after it.
+: _OBJS-WRITE-PAYLOAD  ( work -- status )
+    >R
+    R@ _OBW.CHUNKS @ ?DUP IF
+        4 * DUP R@ _OBW.TABLE-U !
+        ALLOCATE IF DROP R> DROP PERSIST-S-CAPACITY EXIT THEN
+        R@ _OBW.TABLE-A !
+    THEN
+    0 R@ _OBW.INDEX !
+    BEGIN R@ _OBW.INDEX @ R@ _OBW.CHUNKS @ < WHILE
+        R@ _OBW.INDEX @ OBJS-CHUNK-SIZE * DUP R@ _OBW.LOGICAL !
+        R@ _OBW.TEMP @ SWAP - OBJS-CHUNK-SIZE MIN R@ _OBW.PART-U !
+        R@ _OBW.DESC @ OBJS-DD.PAYLOAD-A @ R@ _OBW.LOGICAL @ +
+        DUP R@ _OBW.PART-U @ CRC32C 0xFFFFFFFF AND
+            R@ _OBW.INDEX @ 4 * R@ _OBW.TABLE-A @ + L!
+        R@ _OBW.PART-U @
+        R@ _OBW.BASE @ OBJS-DELTA-HEADER-SIZE + R@ _OBW.LOGICAL @ +
+        R@ _OBJS-WRITE-AT ?DUP IF R> DROP EXIT THEN
+        1 R@ _OBW.INDEX +!
+    REPEAT
+    R@ _OBW.CHUNKS @ IF
+        R@ _OBW.TABLE-A @ R@ _OBW.TABLE-U @
+        R@ _OBW.BASE @ OBJS-DELTA-HEADER-SIZE + R@ _OBW.TEMP @ +
+        R@ _OBJS-WRITE-AT ?DUP IF R> DROP EXIT THEN
+    THEN
+    R@ _OBJS-TABLE-FREE
+    R> DROP PERSIST-S-OK ;
+
+: _OBJS-PUT-DELTA-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-TMP-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    VFS-FF-READ VFS-FF-WRITE OR R@ _OBJS-OPEN ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-FILE-SIZE ?DUP IF NIP R> DROP EXIT THEN
+    DUP R@ _OBW.SIZE-BEFORE !
+    R@ _OBW.OFFSET @ < IF R> DROP PERSIST-S-INVALID EXIT THEN
+    R@ _OBW.DESC @ OBJS-DD.PAYLOAD-U @ R@ _OBW.TEMP !
+    R@ _OBW.STORE @ OBJS-SPARSE? 0= IF
+        R@ _OBW.OFFSET @ R@ _OBW.TEMP @ OBJS-DELTA-RECORD-BYTES +
+        R@ _OBW.SIZE-BEFORE @ > IF R> DROP PERSIST-S-CAPACITY EXIT THEN
+    THEN
+    R@ _OBW.OFFSET @ R@ _OBW.BASE !
+    _OBJS-F-GROWN R@ _OBJS-FLAG+
+    R@ _OBW.TEMP @ _OBJS-CHUNKS R@ _OBW.CHUNKS !
+    R@ _OBJS-HEADER!
+    _OBJS-DELTA-MAGIC R@ _OBW.HEADER !
+    R@ _OBW.HEADER 56 CRC32C R@ _OBW.HEADER 56 + !
+    R@ _OBW.HEADER OBJS-HEADER-SIZE R@ _OBW.BASE @ R@ _OBJS-WRITE-AT
+    ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.DESC @ OBJS-DD.BASE-OFFSET @ R@ _OBW.TEMP @
+    R@ _OBW.DESC @ OBJS-DD.BASE-U @ R@ _OBW.DESC @ OBJS-DD.BASE-DIGEST
+    R@ _OBJS-EXT!
+    R@ _OBW.EXT OBJS-HEADER-SIZE R@ _OBW.BASE @ OBJS-HEADER-SIZE +
+        R@ _OBJS-WRITE-AT ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-WRITE-PAYLOAD ?DUP IF R> DROP EXIT THEN
+    OBJS-FAULT-TEXT-WRITTEN R@ _OBJS-FAULT ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-SYNC ?DUP IF R> DROP EXIT THEN
+    OBJS-FAULT-TEXT-SYNCED R@ _OBJS-FAULT ?DUP IF R> DROP EXIT THEN
+    _OBJS-F-GROWN R@ _OBJS-FLAG-
+    OBJS-PACKED R@ _OBJS-LOC!
+    R@ _OBW.TEMP @ OBJS-DELTA-RECORD-BYTES R@ _OBW.LOC @ OBJS-LOC.BYTES !
+    R> DROP PERSIST-S-OK ;
+
+\ Write into temporary pack SEQ at OFFSET a delta record of the text
+\ TEXT-U and DIGEST name, as DESC describes, and describe it in LOC.  The
+\ base DESC names must be a record before OFFSET in the same pack; the
+\ caller has checked that the payload rebuilds the text from it, which
+\ every read checks again by the text's SHA3-256.
+: OBJS-PUT-DELTA  ( desc text-u digest seq offset loc store work -- status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP8 PERSIST-S-INVALID EXIT THEN
+    2>R
+    DUP OBJS-LOC-SIZE MSPAN-NONWRAPPING? 0= OVER 0= OR
+    2 PICK 0< OR 3 PICK 0< OR
+    4 PICK DUP 0= SWAP OBJS-DIGEST-SIZE MSPAN-NONWRAPPING? 0= OR OR
+    5 PICK 0< OR
+    6 PICK DUP 0= SWAP OBJS-DELTA-DESC-SIZE MSPAN-NONWRAPPING? 0= OR OR IF
+        _OBJS-DROP6 2R> 2DROP PERSIST-S-INVALID EXIT
+    THEN
+    5 PICK DUP OBJS-DD.BASE-OFFSET @ DUP 0< SWAP 4 PICK < 0= OR
+    OVER OBJS-DD.BASE-U @ 0< OR
+    OVER OBJS-DD.PAYLOAD-U @ 0< OR
+    OVER OBJS-DD.PAYLOAD-U @ IF
+        OVER OBJS-DD.PAYLOAD-A @ 2 PICK OBJS-DD.PAYLOAD-U @ MSPAN-NONWRAPPING? 0= OR
+    THEN
+    NIP IF _OBJS-DROP6 2R> 2DROP PERSIST-S-INVALID EXIT THEN
+    R@ _OBW.LOC ! R@ _OBW.OFFSET ! R@ _OBW.SEQ !
+    R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
+    R@ _OBW.TEXT-U ! R@ _OBW.DESC !
+    2R> ['] _OBJS-PUT-DELTA-BODY _OBJS-OPERATE ;
+
+: _OBJS-PUT-PACKED-TMP-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-TMP-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    R> _OBJS-PUT-PACKED-AT ;
+
+\ OBJS-PUT-PACKED, into temporary pack SEQ.
+: OBJS-PUT-PACKED-TMP
+  ( text-u digest source-xt context seq offset loc store work -- status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP9 PERSIST-S-INVALID EXIT THEN
+    2>R
+    OVER 0< IF _OBJS-DROP7 2R> 2DROP PERSIST-S-INVALID EXIT THEN
+    ROT R@ _OBW.SEQ !
+    SWAP R@ _OBW.OFFSET !
+    R@ _OBJS-TAKE-TEXT ?DUP IF 2R> 2DROP EXIT THEN
+    2R> ['] _OBJS-PUT-PACKED-TMP-BODY _OBJS-OPERATE ;
+
+: _OBJS-PACK-TMP-CREATE-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-TMP-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    R> _OBJS-PACK-CREATE-AT ;
+
+\ Create temporary pack SEQ with SIZE bytes claimed, as OBJS-PACK-CREATE
+\ creates a pack.
+: OBJS-PACK-TMP-CREATE  ( seq size store work -- status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP4 PERSIST-S-INVALID EXIT THEN
+    2>R
+    DUP 0< IF 2DROP 2R> 2DROP PERSIST-S-INVALID EXIT THEN
+    R@ _OBW.REQUEST-U ! R@ _OBW.SEQ !
+    2R> ['] _OBJS-PACK-TMP-CREATE-BODY _OBJS-OPERATE ;
+
+: _OBJS-PACK-PUBLISH-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-TMP-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    VFS-FF-READ VFS-FF-WRITE OR R@ _OBJS-OPEN ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-FILE-SIZE ?DUP IF NIP R> DROP EXIT THEN
+    R@ _OBW.REQUEST-U @ < IF R> DROP PERSIST-S-INVALID EXIT THEN
+    R@ _OBW.REQUEST-U @ R@ _OBW.FD @ VFS-TRUNCATE _OBJS-IOR>STATUS
+    ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-SYNC ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-CLOSE ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-PATH$ R@ _OBW.STORE @ OBJS-VFS@ VFS-RESOLVE?
+    ?DUP IF NIP _OBJS-IOR>STATUS R> DROP EXIT THEN
+    R@ _OBW.TEMP @ R@ _OBJS-PACK-NAME!
+    R@ _OBJS-NAME$ ROT DUP IN.PARENT @ 0
+    R@ _OBW.STORE @ OBJS-VFS@ VFS-RENAME-AT _OBJS-IOR>STATUS
+    ?DUP IF R> DROP EXIT THEN
+    OBJS-FAULT-RENAMED R@ _OBJS-FAULT ?DUP IF R> DROP EXIT THEN
+    R> _OBJS-BARRIER ;
+
+\ Publish temporary pack TMP-SEQ, cut to its BYTES, as pack SEQ, and make
+\ the name durable.  The caller takes SEQ when it publishes, so a pack
+\ name it has not committed cannot be one an index already holds; the
+\ rename replaces a file the name may hold, which no index names.
+: OBJS-PACK-PUBLISH  ( tmp-seq seq bytes store work -- status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP5 PERSIST-S-INVALID EXIT THEN
+    2>R
+    DUP 0< 2 PICK 0< OR 3 PICK 0< OR IF
+        _OBJS-DROP3 2R> 2DROP PERSIST-S-INVALID EXIT
+    THEN
+    R@ _OBW.REQUEST-U ! R@ _OBW.TEMP ! R@ _OBW.SEQ !
+    2R> ['] _OBJS-PACK-PUBLISH-BODY _OBJS-OPERATE ;
+
+\ The bytes the volume has free: what its STATFS answers, or the largest
+\ count where it answers no STATFS.
+: OBJS-VOLUME-FREE  ( store work -- bytes status )
+    2DUP _OBJS-READY? 0= IF 2DROP 0 PERSIST-S-INVALID EXIT THEN
+    OVER OBJS-VFS@ VFS-CAPS@ VFS-CAP-STATFS AND 0= IF
+        2DROP PERSIST-MAX-SIGNED PERSIST-S-OK EXIT
+    THEN
+    _OBW.STATFS SWAP OBJS-VFS@ >R DUP VFS-STATFS-SIZE R> VFS-STATFS
+    ?DUP IF NIP _OBJS-IOR>STATUS 0 SWAP EXIT THEN
+    DUP VSF.BAVAIL @ SWAP VSF.FRSIZE @ * PERSIST-S-OK ;
 
 \ ---------------------------------------------------------------------
 \ Copies
@@ -1260,6 +1733,15 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
     OBJS-FOLDER-PACKS R@ _OBJS-PATH!
     VFS-FF-READ R@ _OBJS-OPEN ?DUP IF _OBJS-MISSING>CORRUPT R> DROP EXIT THEN
+    R@ _OBW.HEADER 8 R@ _OBW.OFFSET @ R@ _OBJS-READ-AT
+    ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.HEADER @ _OBJS-DELTA-MAGIC = IF
+        R@ _OBW.OFFSET @ R@ _OBJS-DELTA-HEADERS-READ ?DUP IF R> DROP EXIT THEN
+        R@ _OBW.HEADER 8 + @ R@ _OBW.TEXT-U !
+        R@ _OBW.EXT 8 + @ OBJS-DELTA-RECORD-BYTES R@ _OBW.COUNT !
+        R@ _OBW.HEADER 16 + R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
+        R> DROP PERSIST-S-OK EXIT
+    THEN
     R@ _OBW.HEADER OBJS-HEADER-SIZE R@ _OBW.OFFSET @ R@ _OBJS-READ-AT
     ?DUP IF R> DROP EXIT THEN
     R@ _OBW.HEADER @ _OBJS-MAGIC <> IF R> DROP PERSIST-S-CORRUPT EXIT THEN
@@ -1270,12 +1752,12 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     DUP _OBJS-CHUNKS R@ _OBW.HEADER 48 + @ <> IF
         DROP R> DROP PERSIST-S-CORRUPT EXIT
     THEN
-    R@ _OBW.TEXT-U !
+    DUP R@ _OBW.TEXT-U ! OBJS-RECORD-BYTES R@ _OBW.COUNT !
     R@ _OBW.HEADER 16 + R@ _OBW.DIGEST OBJS-DIGEST-SIZE MOVE
     R> DROP PERSIST-S-OK ;
 
-\ The record at OFFSET in pack SEQ: its digest into DIGEST, its text's
-\ length and the record's length.  A caller that walks a pack from offset
+\ The record at OFFSET in pack SEQ, whole or delta: its digest into
+\ DIGEST, its text's length and the record's length.  A caller that walks a pack from offset
 \ zero by record lengths up to the pack's committed length visits each of
 \ its records.
 : OBJS-PACK-RECORD@  ( seq offset digest store work -- text-u record-u status )
@@ -1289,7 +1771,7 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     2R> DUP >R ['] _OBJS-PACK-RECORD-BODY _OBJS-OPERATE
     ?DUP IF NIP 0 0 ROT R> DROP EXIT THEN
     R@ _OBW.DIGEST SWAP OBJS-DIGEST-SIZE MOVE
-    R@ _OBW.TEXT-U @ DUP OBJS-RECORD-BYTES PERSIST-S-OK R> DROP ;
+    R@ _OBW.TEXT-U @ R@ _OBW.COUNT @ PERSIST-S-OK R> DROP ;
 
 \ ---------------------------------------------------------------------
 \ Files whole, for inspection and export
