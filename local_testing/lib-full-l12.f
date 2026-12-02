@@ -388,3 +388,39 @@ CREATE _LF12-read-rid RID-SIZE ALLOT
     1 2 _LF12-kept LIBPA-S-NOT-FOUND _LF12-status
     _LF12-cold-open LIBPA-S-OK _LF12-status
     _LF12-end ;
+
+\ ---------------------------------------------------------------------
+\ Another save on the volume
+\ ---------------------------------------------------------------------
+
+CREATE _LF12-hook VFS-RECLAIM-HOOK-SIZE ALLOT
+CREATE _LF12-repl VREPL-SIZE ALLOT
+100 CONSTANT _LF12-other-u
+CREATE _LF12-other _LF12-other-u ALLOT
+VARIABLE _LF12-nospc
+
+: _LF12-hook-run  ( context -- freed status ) DROP _LF12-reclaim ;
+
+\ A file another applet saves through a checked replacement finds the
+\ volume full: the volume's reclaim runs the Library's hook, which frees
+\ the oldest revisions, and the replacement runs again and succeeds.
+: _LF12-RUN-HOOK  ( -- )
+    _LF12-begin
+    8 4096 _LF12-setup
+    _LF12-hook ['] _LF12-hook-run 0 _LF12-vfs @ VFS-RECLAIM-REGISTER
+    1 _LF12-create LIBPA-S-OK _LF12-status
+    7 1 DO I _LF12-edit LIBPA-S-OK _LF12-status LOOP
+    _LF12-vfs @ _LF12-repl VREPL-INIT VREPL-S-OK _LF12-status
+    S" /other.txt" _LF12-repl VREPL-DERIVE-PATHS! VREPL-S-OK _LF12-status
+    _LF12-other _LF12-other-u 0x41 FILL
+    _LF12-full
+    _LF12-vfs @ VFS-NOSPC-COUNT@ _LF12-nospc !
+    _LF12-other _LF12-other-u _LF12-repl VREPL-REPLACE VREPL-S-OK _LF12-status
+    _LF12-vfs @ VFS-NOSPC-COUNT@ _LF12-nospc @ > _LF12-assert
+    S" /other.txt" _LF12-vfs @ VFS-RESOLVE? 0= _LF12-assert
+        IN.SIZE-LO @ _LF12-other-u = _LF12-assert
+    1 1 _LF12-kept LIBPA-S-NOT-FOUND _LF12-status
+    6 1 _LF12-reads?
+    _LF12-hook VFS-RECLAIM-UNREGISTER
+    _LF12-repl VREPL-FINI DROP
+    _LF12-end ;

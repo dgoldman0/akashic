@@ -417,6 +417,12 @@ read-back verification buffer contains caller bytes while the operation is in
 flight; public `VREPL-REPLACE` and `VREPL-RECOVER` wipe its full capacity on
 ordinary, status-failure, and exception paths before returning or rethrowing.
 
+A replacement whose writes the volume had no room for publishes nothing
+and answers `VREPL-S-IO`. When the volume's no-space count moved during
+it, `VREPL-REPLACE` asks the volume's reclaim hooks
+([vfs-reclaim.md](vfs-reclaim.md)) to free space and runs again while
+they free some.
+
 ## Status values
 
 | Constant | Value | Meaning |

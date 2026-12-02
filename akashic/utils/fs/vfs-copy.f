@@ -1356,8 +1356,25 @@ VARIABLE _VCPL-C   VARIABLE _VCPL-MOVE
 : VCOPY-PROGRESS  _vcopy-progress-xt _vcopy-guard WITH-GUARD ;
 
 \ VFS-COPY ( src-a src-u src-vfs dst-a dst-u dst-vfs scratch-a scratch-u -- ior )
-\   Copy a file, or a folder with all it holds, to the end.
-: VFS-COPY      _vcopy-copy-xt _vcopy-guard WITH-GUARD ;
+\   Copy a file, or a folder with all it holds, to the end.  A copy the
+\   destination had no room for leaves nothing there; it runs again
+\   while the destination's reclaim hooks free space.
+: VFS-COPY
+    BEGIN
+        2 PICK ?DUP IF VFS-NOSPC-COUNT@ ELSE 0 THEN >R
+        7 PICK 7 PICK 7 PICK 7 PICK 7 PICK 7 PICK 7 PICK 7 PICK
+        _vcopy-copy-xt _vcopy-guard WITH-GUARD
+        R>
+        OVER VFS-IOR-REASON VFS-R-NOSPC =
+        2 PICK VFS-IOR-FLAGS VFS-IOR-F-PARTIAL AND 0= AND IF
+            4 PICK VFS-RECLAIM-NOSPC? IF 3 PICK VFS-RECLAIM ELSE 0 THEN
+        ELSE
+            DROP 0
+        THEN
+    WHILE
+        DROP
+    REPEAT
+    >R 2DROP 2DROP 2DROP 2DROP R> ;
 
 \ VFS-MOVE ( src-a src-u src-vfs dst-a dst-u dst-vfs scratch-a scratch-u -- ior )
 \   Move a file or a folder: one rename inside an instance; across two, a

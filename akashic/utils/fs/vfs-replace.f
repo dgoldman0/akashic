@@ -51,6 +51,10 @@
 \    VREPL-RECOVER           ( replacement -- status )
 \    VREPL-REPLACE           ( data length replacement -- status )
 \
+\  A replacement whose writes the volume had no room for changes nothing
+\  and answers VREPL-S-IO; VREPL-REPLACE then asks the volume's reclaim
+\  hooks (vfs-reclaim.f) to free space and runs again while they do.
+\
 \  The optional precondition has stack effect ( target-inode|0 data --
 \  status ).  It runs immediately before staging.  The VFS has no generic
 \  per-file revision, so resource owners supply their own revision check.
@@ -62,6 +66,7 @@
 PROVIDED akashic-vfs-replace
 
 REQUIRE vfs.f
+REQUIRE vfs-reclaim.f
 REQUIRE ../../math/crc.f
 REQUIRE ../../math/sha3.f
 REQUIRE ../../concurrency/guard.f
@@ -1053,5 +1058,26 @@ VARIABLE _VRCL-REPLACE-R
 : VREPL-RECOVER
     _vrepl-recover-xt _vrepl-guard WITH-GUARD ;
 
-: VREPL-REPLACE
-    _vrepl-replace-xt _vrepl-guard WITH-GUARD ;
+: VREPL-REPLACE  ( data length replacement -- status )
+    BEGIN
+        DUP VREPL-VALID? IF
+            DUP VREPL.VFS @ DUP VFS-NOSPC-COUNT@ SWAP
+        ELSE
+            0 0
+        THEN
+        2>R
+        2 PICK 2 PICK 2 PICK _vrepl-replace-xt _vrepl-guard WITH-GUARD
+        2R>
+        ?DUP IF
+            2 PICK VREPL-S-IO = IF
+                TUCK VFS-RECLAIM-NOSPC? IF VFS-RECLAIM ELSE DROP 0 THEN
+            ELSE
+                2DROP 0
+            THEN
+        ELSE
+            DROP 0
+        THEN
+    WHILE
+        DROP
+    REPEAT
+    NIP NIP NIP ;

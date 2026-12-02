@@ -229,7 +229,7 @@ failure it reported. The answers a caller sees most:
 | `VFS-E-NAMETOOLONG` | A name in a folder is longer than the destination volume takes, or a path in it would pass `VFS-PATH-MAX` |
 | `VFS-E-UNSUPPORTED` | A folder holds a symbolic link or a device |
 | `VFS-E-BUSY` | `VCOPY-INIT` or `VMOVE-INIT` was given a record whose copy is still running, or `VCOPY-CANCEL` a move whose copy stands |
-| `VFS-E-NOSPC` | The destination ran out of space |
+| `VFS-E-NOSPC` | The destination ran out of space, and its reclaim hooks freed none ([vfs-reclaim.md](vfs-reclaim.md)); a copy that left nothing behind runs again while they free some |
 | `VFS-E-CORRUPT` | The stage did not read back as the source, or the source changed size, or a folder's source changed, while the copy ran |
 | `VFS-E-IO` | A binding failed, or a binding operation threw |
 | `VFS-E-READONLY` | The destination instance, or a place, is read-only |

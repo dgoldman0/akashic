@@ -346,8 +346,9 @@ VFS-R-NOVOLUME    CONSTANT _VFS-R-NOVOLUME
 \  +208   vnode-slab    first vnode page address
 \  +216   budget        heap bytes the cache may take before eviction
 \  +224   cache-bytes   heap bytes the cache holds: pages, chunks, buckets
+\  +232   no-space      results that refused a write for want of room
 
-232 CONSTANT VFS-DESC-SIZE
+240 CONSTANT VFS-DESC-SIZE
 
 : V.BINDING    ;              \ +0
 : V.FLAGS      8 + ;          \ +8
@@ -378,6 +379,7 @@ VFS-R-NOVOLUME    CONSTANT _VFS-R-NOVOLUME
 : V.VSLAB      208 + ;        \ +208
 : V.BUDGET     216 + ;        \ +216
 : V.CACHE-BYTES 224 + ;       \ +224
+: V.NOSPC      232 + ;        \ +232
 
 0 CONSTANT VFS-L-NEW
 1 CONSTANT VFS-L-MOUNTED
@@ -530,7 +532,13 @@ CREATE _VFS-PRIVATE-BEGIN 0 ALLOT
     >R _VFS-OP-BIT R> VFS-HAS? ;
 
 : _VFS-RESULT  ( ior vfs -- ior )
-    OVER SWAP V.LAST-IOR ! ;
+    OVER OVER V.LAST-IOR !
+    OVER VFS-IOR-REASON VFS-R-NOSPC = IF 1 SWAP V.NOSPC +! ELSE DROP THEN ;
+
+\ How many results refused a write for want of room.  A caller whose
+\ own status does not say why it failed compares the count before and
+\ after.
+: VFS-NOSPC-COUNT@  ( vfs -- count )  V.NOSPC @ ;
 
 : _VFS-MOUNTED?  ( vfs -- flag )
     V.LIFECYCLE @ VFS-L-MOUNTED = ;

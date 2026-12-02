@@ -20,7 +20,7 @@ import akashic_tui as harness  # noqa: E402
 PROFILE = "library-full-l12-contracts"
 IMAGE = Path("/tmp/akashic-library-full-l12-contracts.img")
 ENTRIES = {"loose": "_LF12-RUN-LOOSE", "current": "_LF12-RUN-CURRENT",
-           "packs": "_LF12-RUN-PACKS"}
+           "packs": "_LF12-RUN-PACKS", "hook": "_LF12-RUN-HOOK"}
 
 
 def autoexec(entry: str) -> str:
@@ -29,6 +29,7 @@ def autoexec(entry: str) -> str:
         "ENTER-USERLAND\n"
         "REQUIRE persistence/store.f\n"
         "REQUIRE tui/applets/library/persistence-adapter.f\n"
+        "REQUIRE utils/fs/vfs-replace.f\n"
         "REQUIRE local_testing/lib-full-l12.f\n"
         f"{ENTRIES[entry]}\n"
     )
@@ -49,6 +50,7 @@ def main() -> int:
         roots=(
             "persistence/store.f",
             "tui/applets/library/persistence-adapter.f",
+            "utils/fs/vfs-replace.f",
         ),
         resources=(),
         autoexec=autoexec(args.entry),
@@ -107,6 +109,14 @@ def test_packs(tmp_path: Path, monkeypatch) -> None:
 
     run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
                 "--entry", "packs")
+
+
+def test_hook(tmp_path: Path, monkeypatch) -> None:
+    """Another applet's save succeeds once the Library frees space."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
+                "--entry", "hook")
 
 
 if __name__ == "__main__":

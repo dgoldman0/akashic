@@ -87,13 +87,24 @@ LIBRARY-REPOSITORY-S-NO-SPACE CONSTANT LIBRARY-SERVICE-S-NO-SPACE
 16 CONSTANT _LS-REPOSITORY
 24 CONSTANT _LS-REPOSITORY-WORK
 32 CONSTANT _LS-STATUS
-40 CONSTANT LIBRARY-SERVICE-SIZE
+\ The hook through which a save elsewhere on the volume asks the Library
+\ to free space.
+40 CONSTANT _LS-HOOK
+_LS-HOOK LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE + CONSTANT LIBRARY-SERVICE-SIZE
 
 : _LS.MAGIC            ( service -- a ) _LS-MAGIC + ;
 : _LS.SELF             ( service -- a ) _LS-SELF + ;
 : _LS.REPOSITORY       ( service -- a ) _LS-REPOSITORY + ;
 : _LS.REPOSITORY-WORK  ( service -- a ) _LS-REPOSITORY-WORK + ;
 : _LS.STATUS           ( service -- a ) _LS-STATUS + ;
+: _LS.HOOK             ( service -- hook ) _LS-HOOK + ;
+
+\ The volume's reclaim runs the Library's: one round, which answers the
+\ bytes of the files that went.  A Library busy with an operation of its
+\ own frees nothing.
+: _LIBSVC-RECLAIM-HOOK  ( service -- freed status )
+    DUP _LS.REPOSITORY @ SWAP _LS.REPOSITORY-WORK @
+    LIBRARY-REPOSITORY-RECLAIM-SPACE ;
 
 : _LIBSVC-REPOSITORY-PAIR?  ( repository repository-work -- flag )
     LIBRARY-REPOSITORY-WORK-BOUND? ;
@@ -151,6 +162,8 @@ LIBRARY-REPOSITORY-S-NO-SPACE CONSTANT LIBRARY-SERVICE-S-NO-SPACE
         R@ LIBRARY-SERVICE-SIZE 0 FILL
         R> DROP LIBRARY-SERVICE-S-CONFLICT EXIT
     THEN
+    R@ _LS.HOOK ['] _LIBSVC-RECLAIM-HOOK R@
+        R@ _LS.REPOSITORY @ LIBRARY-REPOSITORY-RECLAIM-REGISTER
     R> DROP LIBRARY-SERVICE-S-OK ;
 
 \ ---------------------------------------------------------------------
@@ -2460,6 +2473,8 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     DUP R@ _LIBSVC-PAIR? 0= IF
         DROP R> DROP LIBRARY-SERVICE-S-INVALID EXIT
     THEN
+    \ Its owner frees the service even when the rest fails.
+    DUP _LS.HOOK LIBRARY-REPOSITORY-RECLAIM-UNREGISTER
     R@ _LSW.BUSY @ IF
         DROP R> DROP LIBRARY-SERVICE-S-BUSY EXIT
     THEN

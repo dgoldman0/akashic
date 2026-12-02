@@ -371,7 +371,7 @@ Read-only authority is cumulative. `VFS-BF-READ-ONLY` or
 writable. No binding can use a writable descriptor to weaken a read-only
 volume attachment.
 
-`VFS-NEW` takes from the arena the descriptor (`VFS-DESC-SIZE`, 232 bytes),
+`VFS-NEW` takes from the arena the descriptor (`VFS-DESC-SIZE`, 240 bytes),
 the FD pool, the name pool's record and the two index records; a RAM
 binding's file buffers come from the arena later. From the heap it takes the
 first dentry page, each index's directory and first segment, the root's
@@ -449,6 +449,12 @@ Stable reason constants are:
 
 Prebuilt core iors use the `VFS-E-*` spelling, for example
 `VFS-E-NOENT`, `VFS-E-UNSUPPORTED`, and `VFS-E-STALE`.
+
+The VFS counts the results that refused a write for want of room,
+`VFS-NOSPC-COUNT@ ( vfs -- u )`. A caller whose own status does not say
+why it failed, such as a checked replacement that answers IO, compares the
+count before and after; [vfs-reclaim.md](vfs-reclaim.md) describes how
+such a save asks the volume's owners to free space and runs again.
 
 ## Paths and file I/O
 

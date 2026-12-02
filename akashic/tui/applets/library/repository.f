@@ -20,6 +20,7 @@ REQUIRE persistence-adapter.f
 REQUIRE ../../../persistence/compaction.f
 REQUIRE ../../../math/sha3.f
 REQUIRE ../../../utils/fs/place-folder.f
+REQUIRE ../../../utils/fs/vfs-reclaim.f
 
 \ ---------------------------------------------------------------------
 \ Status domain
@@ -512,6 +513,21 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
 
 : LIBRARY-REPOSITORY-STORE@  ( repository -- store|0 )
     DUP LIBRARY-REPOSITORY-VALID? IF _LR.STORE ELSE DROP 0 THEN ;
+
+: LIBRARY-REPOSITORY-VFS@  ( repository -- vfs|0 )
+    DUP LIBRARY-REPOSITORY-VALID? IF _LR.VFS @ ELSE DROP 0 THEN ;
+
+\ A hook through which a save elsewhere on the repository's volume asks
+\ its owner to free space: a record the owner keeps while it is
+\ registered.
+VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
+
+\ Register HOOK to run XT with CONTEXT when the repository's volume
+\ reclaims; a repository with no volume registers nothing.
+: LIBRARY-REPOSITORY-RECLAIM-REGISTER  ( hook xt context repository -- )
+    LIBRARY-REPOSITORY-VFS@ ?DUP IF VFS-RECLAIM-REGISTER ELSE 2DROP DROP THEN ;
+
+: LIBRARY-REPOSITORY-RECLAIM-UNREGISTER  ( hook -- ) VFS-RECLAIM-UNREGISTER ;
 
 : LIBRARY-REPOSITORY-ADAPTER@  ( repository -- adapter|0 )
     DUP LIBRARY-REPOSITORY-VALID? IF _LR.ADAPTER ELSE DROP 0 THEN ;

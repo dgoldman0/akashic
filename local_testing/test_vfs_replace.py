@@ -57,6 +57,7 @@ MEMORY_SPAN_F = AKASHIC_ROOT / "akashic" / "utils" / "memory-span.f"
 CRC_F = AKASHIC_ROOT / "akashic" / "math" / "crc.f"
 SHA3_F = AKASHIC_ROOT / "akashic" / "math" / "sha3.f"
 VFS_F = AKASHIC_ROOT / "akashic" / "utils" / "fs" / "vfs.f"
+RECLAIM_F = AKASHIC_ROOT / "akashic" / "utils" / "fs" / "vfs-reclaim.f"
 REPLACE_F = AKASHIC_ROOT / "akashic" / "utils" / "fs" / "vfs-replace.f"
 EXT_MEM_SIZE = 128 * 1024 * 1024
 
@@ -266,7 +267,7 @@ def build_snapshot() -> None:
     ]
     sources = [
         EVENT_F, SEM_F, GUARD_F, UTF8_F, UINT_RANGE_F, MEMORY_SPAN_F,
-        CRC_F, VFS_F, SHA3_F, REPLACE_F,
+        CRC_F, VFS_F, RECLAIM_F, SHA3_F, REPLACE_F,
     ]
     payload_lines = _forth_lines(KDOS_PATH) + ["ENTER-USERLAND"]
     for source in sources:

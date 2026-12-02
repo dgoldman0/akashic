@@ -17,6 +17,7 @@ PROVIDED akashic-agent-vfs-store
 REQUIRE ../conversation-store.f
 REQUIRE thread-codec.f
 REQUIRE ../../../../utils/fs/vfs.f
+REQUIRE ../../../../utils/fs/vfs-reclaim.f
 REQUIRE ../../../../utils/fs/places.f
 REQUIRE ../../../../utils/generation-pair.f
 REQUIRE ../../../../concurrency/guard.f
@@ -608,10 +609,32 @@ VARIABLE _AVP-STATUS
         2DROP _AVFS-SAVE-FAULT-STATUS
     THEN ;
 
-: _AVFS-SAVE  ( conversation store -- status )
+: _AVFS-SAVE-ONCE  ( conversation store -- status )
     ['] _AVFS-SAVE-GUARDED CATCH ?DUP IF
         DROP 2DROP ACSTORE-S-IO
     THEN ;
+
+\ A save the volume had no room for publishes nothing and answers IO;
+\ it runs again while the volume's reclaim hooks free space.
+: _AVFS-SAVE  ( conversation store -- status )
+    BEGIN
+        DUP AVFSSTORE.PLACE @ PLACE-VFS
+        DUP IF DUP VFS-NOSPC-COUNT@ SWAP ELSE 0 SWAP THEN 2>R
+        2DUP _AVFS-SAVE-ONCE
+        2R>
+        ?DUP IF
+            2 PICK ACSTORE-S-IO = IF
+                TUCK VFS-RECLAIM-NOSPC? IF VFS-RECLAIM ELSE DROP 0 THEN
+            ELSE
+                2DROP 0
+            THEN
+        ELSE
+            DROP 0
+        THEN
+    WHILE
+        DROP
+    REPEAT
+    NIP NIP ;
 
 : _AVFSSTORE-FREE-LOCKED  ( store -- )
     DUP AVFSSTORE-SIZE 0 FILL FREE ;

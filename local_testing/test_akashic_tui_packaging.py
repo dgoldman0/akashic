@@ -1099,6 +1099,7 @@ def test_library_dependency_chain_and_ui_storage_boundary() -> None:
         "../../../persistence/compaction.f",
         "../../../math/sha3.f",
         "../../../utils/fs/place-folder.f",
+        "../../../utils/fs/vfs-reclaim.f",
     }
     assert direct_requires["persistence-adapter.f"] == {
         "../../../persistence/store.f",

@@ -19,6 +19,7 @@ PROVIDED akashic-tui-streams-repository
 REQUIRE ../../../persistence/compaction.f
 REQUIRE compaction.f
 REQUIRE ../../../utils/fs/place-folder.f
+REQUIRE ../../../utils/fs/vfs-reclaim.f
 
 \ ---------------------------------------------------------------------
 \ Status domain
@@ -1322,11 +1323,7 @@ _SRW-COMPACT PCOMPACT-WORK-SIZE +
     STREAMS-REPOSITORY-S-OK SWAP
     R> _SREPO-LEAVE ;
 
-\ Every adapter query or mutation sequence that can coexist with another
-\ owner must cross this boundary.  The callback receives
-\ ( context repository work -- repository-status ).  A transaction-spanning
-\ callback remains responsible for COMMIT or ABORT before it returns.
-: STREAMS-REPOSITORY-WITH-OWNER
+: _SREPO-WITH-OWNER-ONCE
   ( context body-xt repository work -- status )
     2 PICK 0= IF _SREPO-DROP4 STREAMS-REPOSITORY-S-INVALID EXIT THEN
     2DUP _SREPO-PAIR? 0= IF
@@ -1355,6 +1352,31 @@ _SRW-COMPACT PCOMPACT-WORK-SIZE +
         THEN
     THEN
     R@ _SRW.REPOSITORY @ R> _SREPO-LEAVE ;
+
+\ Every adapter query or mutation sequence that can coexist with another
+\ owner must cross this boundary.  The callback receives
+\ ( context repository work -- repository-status ).  A transaction-spanning
+\ callback remains responsible for COMMIT or ABORT before it returns.  A
+\ callback the volume had no room for runs again while the volume's
+\ reclaim hooks free space.  The arguments wait on the return stack, so
+\ the callback sees the data stack its caller left.
+: STREAMS-REPOSITORY-WITH-OWNER
+  ( context body-xt repository work -- status )
+    >R >R >R >R
+    BEGIN
+        R> R> R> R>
+        DUP >R OVER >R 2 PICK >R 3 PICK >R
+        _SREPO-WITH-OWNER-ONCE
+        DUP STREAMS-REPOSITORY-S-NO-SPACE = IF
+            R> R> R> DUP >R SWAP >R SWAP >R
+            _SR.VFS @ ?DUP IF VFS-RECLAIM ELSE 0 THEN
+        ELSE
+            0
+        THEN
+    WHILE
+        DROP
+    REPEAT
+    R> R> R> R> 2DROP 2DROP ;
 
 \ Cold migration has a distinct owner gate while the neutral PSTORE exists
 \ but no Streams application-root has been published.  Ordinary source,
