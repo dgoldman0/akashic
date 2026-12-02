@@ -279,9 +279,16 @@ unfinished unsafe compaction states remain explicit and blocked. They never
 become an empty writable corpus.
 
 Inspection reports the eight sealed physical roles with exact presence,
-length, digest, health, and a SHA3-256 evidence seal. Raw export re-inspects
-that seal and copies exact bytes in bounded 64 KiB chunks; a stale or changed
-second read fails without publishing a partial bundle. Repair is deliberately
+length, digest, health, and a SHA3-256 evidence seal. In a loaded Library it
+also reports the text files the published root names, the loose texts in
+digest order and then the packs in sequence order, which is the order of
+their names: their count, their bytes and a digest over each name and
+length, with the leftovers the open's sweep would remove; a name the store
+did not give makes the health corrupt. Raw export re-inspects that seal and
+copies exact bytes in bounded 64 KiB chunks, then frames each text file as
+its name's length, its name, its length and its bytes, each length in a
+cell; a stale or changed second read fails without publishing a partial
+bundle. Repair is deliberately
 narrow: it may mirror a fully validated fallback root. It does not salvage,
 reset, reinterpret future bytes, or manufacture missing application state.
 

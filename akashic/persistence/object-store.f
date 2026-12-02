@@ -1292,6 +1292,76 @@ _OBW-BUFFER OBJS-CHUNK-SIZE + CONSTANT OBJS-WORK-SIZE
     R@ _OBW.TEXT-U @ DUP OBJS-RECORD-BYTES PERSIST-S-OK R> DROP ;
 
 \ ---------------------------------------------------------------------
+\ Files whole, for inspection and export
+\ ---------------------------------------------------------------------
+
+\ The names of a loose text's file and of a pack's, built in WORK.
+: OBJS-LOOSE-NAME$  ( digest work -- a u )
+    DUP >R _OBJS-DIGEST-NAME! R> _OBJS-NAME$ ;
+
+: OBJS-PACK-NAME$  ( seq work -- a u )
+    DUP >R _OBJS-PACK-NAME! R> _OBJS-NAME$ ;
+
+\ Name in WORK the file of a loose text, KIND OBJS-LOOSE and ID its
+\ digest, or of a pack, KIND OBJS-PACKED and ID its sequence number;
+\ false for any other KIND or ID.
+: _OBJS-FILE-NAME!  ( kind id work -- flag )
+    >R
+    OVER OBJS-LOOSE = IF
+        NIP
+        DUP 0= IF DROP R> DROP 0 EXIT THEN
+        DUP OBJS-DIGEST-SIZE MSPAN-NONWRAPPING? 0= IF
+            DROP R> DROP 0 EXIT
+        THEN
+        R@ _OBJS-DIGEST-NAME!
+        OBJS-FOLDER-OBJECTS R> _OBW.FOLDER ! -1 EXIT
+    THEN
+    SWAP OBJS-PACKED <> OVER 0< OR IF DROP R> DROP 0 EXIT THEN
+    R@ _OBJS-PACK-NAME!
+    OBJS-FOLDER-PACKS R> _OBW.FOLDER ! -1 ;
+
+: _OBJS-FILE-OPEN  ( work -- status )
+    DUP _OBW.FOLDER @ OVER _OBJS-PATH!
+    VFS-FF-READ SWAP _OBJS-OPEN ;
+
+: _OBJS-FILE-BYTES-BODY  ( work -- status )
+    >R
+    R@ _OBJS-FILE-OPEN ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-FILE-SIZE ?DUP IF NIP R> DROP EXIT THEN
+    R@ _OBW.COUNT !
+    R> DROP PERSIST-S-OK ;
+
+\ The size of the file _OBJS-FILE-NAME! names.
+: OBJS-FILE-BYTES  ( kind id store work -- bytes status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP4 0 PERSIST-S-INVALID EXIT THEN
+    2>R R@ _OBJS-FILE-NAME! 0= IF
+        2R> 2DROP 0 PERSIST-S-INVALID EXIT
+    THEN
+    2R> DUP >R ['] _OBJS-FILE-BYTES-BODY _OBJS-OPERATE
+    R> _OBW.COUNT @ OVER IF DROP 0 THEN SWAP ;
+
+: _OBJS-FILE-READ-BODY  ( work -- status )
+    >R
+    R@ _OBJS-FILE-OPEN ?DUP IF R> DROP EXIT THEN
+    R@ _OBW.LOC @ R@ _OBW.REQUEST-U @ R@ _OBW.OFFSET @ R@ _OBJS-READ-AT
+    R> DROP ;
+
+\ Read U bytes at OFFSET of the file _OBJS-FILE-NAME! names into A, as
+\ they lie in the file.
+: OBJS-FILE-READ  ( kind id offset a u store work -- status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP7 PERSIST-S-INVALID EXIT THEN
+    2>R
+    DUP 0< 3 PICK 0< OR IF
+        _OBJS-DROP5 2R> 2DROP PERSIST-S-INVALID EXIT
+    THEN
+    2DUP MSPAN-NONWRAPPING? 0= IF
+        _OBJS-DROP5 2R> 2DROP PERSIST-S-INVALID EXIT
+    THEN
+    R@ _OBW.REQUEST-U ! R@ _OBW.LOC ! R@ _OBW.OFFSET !
+    R@ _OBJS-FILE-NAME! 0= IF 2R> 2DROP PERSIST-S-INVALID EXIT THEN
+    2R> ['] _OBJS-FILE-READ-BODY _OBJS-OPERATE ;
+
+\ ---------------------------------------------------------------------
 \ Removal
 \ ---------------------------------------------------------------------
 \ A file that is already gone counts as removed.

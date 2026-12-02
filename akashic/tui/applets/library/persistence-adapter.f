@@ -834,7 +834,9 @@ _LIBPIX-FREED-OFF 8 + CONSTANT _LIBPIX-COPY-WORK-OFF
 _LIBPIX-COPY-WORK-OFF 8 + CONSTANT _LIBPIX-RECLAIM-LIMIT-OFF
 _LIBPIX-RECLAIM-LIMIT-OFF 8 + CONSTANT _LIBPIX-SEGMENT-DEAD-OFF
 _LIBPIX-SEGMENT-DEAD-OFF 8 + CONSTANT _LIBPIX-OLD-SPAN-OFF
-_LIBPIX-OLD-SPAN-OFF 8 + CONSTANT _LIBPIX-TEMP-ROOT-OFF
+_LIBPIX-OLD-SPAN-OFF 8 + CONSTANT _LIBPIX-LEFTOVERS-OFF
+_LIBPIX-LEFTOVERS-OFF 8 + CONSTANT _LIBPIX-SWEEP-KEEPS-OFF
+_LIBPIX-SWEEP-KEEPS-OFF 8 + CONSTANT _LIBPIX-TEMP-ROOT-OFF
 _LIBPIX-TEMP-ROOT-OFF PBTREE-ROOT-SIZE + CONSTANT _LIBPIX-BLOB-OFF
 _LIBPIX-BLOB-OFF PBLOB-SIZE + CONSTANT _LIBPIX-CURSOR-OFF
 _LIBPIX-CURSOR-OFF PBTREE-CURSOR-SIZE + CONSTANT _LIBPIX-KEY0-OFF
@@ -1328,6 +1330,8 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
 : _LIBPIX.RECLAIM-LIMIT  ( work -- a ) _LIBPIX-RECLAIM-LIMIT-OFF + ;
 : _LIBPIX.SEGMENT-DEAD   ( work -- a ) _LIBPIX-SEGMENT-DEAD-OFF + ;
 : _LIBPIX.OLD-SPAN       ( work -- a ) _LIBPIX-OLD-SPAN-OFF + ;
+: _LIBPIX.LEFTOVERS      ( work -- a ) _LIBPIX-LEFTOVERS-OFF + ;
+: _LIBPIX.SWEEP-KEEPS    ( work -- a ) _LIBPIX-SWEEP-KEEPS-OFF + ;
 \ The logical generations of the newest root slot and of the other one,
 \ which fence the reuse of retired pages.
 : _LIBPIX.PUBLISHED-LOGICAL  ( work -- a ) _LIBPIX-PUBLISHED-LOGICAL-OFF + ;
@@ -7109,6 +7113,12 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
     R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-PACK
     _LIBPA-PERSIST>STATUS R> DROP ;
 
+\ Whether the sweep removes the files no row names: not when it only
+\ counts them, nor from a read-only store.
+: _LIBPIX-SWEEP-REMOVES?  ( index-work -- flag )
+    DUP _LIBPIX.SWEEP-KEEPS @ 0=
+    SWAP _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-READ-ONLY? 0= AND ;
+
 \ The listed entry at INDEX of the batch in CONTENT-SCRATCH.
 : _LIBPIX-SWEEP-ENTRY  ( index index-work -- entry )
     _LIBPIX.CONTENT-SCRATCH SWAP OBJS-ENTRY-SIZE * + ;
@@ -7129,11 +7139,14 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
         BEGIN R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.RESULT-N @ < WHILE
             R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-SWEEP-ENTRY
             R@ _LIBPIX-SWEEP-KEEP? ?DUP IF NIP NIP R> DROP EXIT THEN
-            0= R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-READ-ONLY? 0= AND
-            IF
-                R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-SWEEP-ENTRY
-                OVER R@ _LIBPIX-SWEEP-REMOVE ?DUP IF NIP R> DROP EXIT THEN
-                1 R@ _LIBPIX.RAW-N +!
+            0= IF
+                1 R@ _LIBPIX.LEFTOVERS +!
+                R@ _LIBPIX-SWEEP-REMOVES? IF
+                    R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-SWEEP-ENTRY
+                    OVER R@ _LIBPIX-SWEEP-REMOVE
+                    ?DUP IF NIP R> DROP EXIT THEN
+                    1 R@ _LIBPIX.RAW-N +!
+                THEN
             THEN
             1 R@ _LIBPIX.TOTAL-ARG +!
         REPEAT
@@ -7148,6 +7161,8 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
     >R
     R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
     R@ _LIBPIX-TEXT-AUDIT ?DUP IF R> DROP EXIT THEN
+    0 R@ _LIBPIX.LEFTOVERS !
+    0 R@ _LIBPIX.SWEEP-KEEPS !
     OBJS-FOLDER-OBJECTS R@ _LIBPIX-SWEEP-FOLDER ?DUP IF R> DROP EXIT THEN
     OBJS-FOLDER-PACKS R@ _LIBPIX-SWEEP-FOLDER ?DUP IF R> DROP EXIT THEN
     R@ _LIBPIX.ADAPTER @ _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
@@ -7161,6 +7176,173 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
 : LIBPA-OBJECTS-SWEEP  ( adapter index-work -- status )
     2DUP _LIBPIX-ENTER DUP IF >R 2DROP R> EXIT THEN DROP
     DUP ['] _LIBPIX-SWEEP-RUN _LIBPIX-WORK-CATCH
+    ROT ROT _LIBPIX-LEAVE ;
+
+: _LIBPIX-LEFTOVERS-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    0 R@ _LIBPIX.LEFTOVERS !
+    -1 R@ _LIBPIX.SWEEP-KEEPS !
+    OBJS-FOLDER-OBJECTS R@ _LIBPIX-SWEEP-FOLDER
+    ?DUP 0= IF OBJS-FOLDER-PACKS R@ _LIBPIX-SWEEP-FOLDER THEN
+    0 R> _LIBPIX.SWEEP-KEEPS ! ;
+
+\ The files of both folders the sweep would remove, temporary files and
+\ files no committed row names, counted and left in place.  A name the
+\ store did not give answers CORRUPT, as it fails the open.
+: LIBPA-OBJECTS-LEFTOVERS  ( adapter index-work -- count status )
+    2DUP _LIBPIX-ENTER DUP IF >R 2DROP 0 R> EXIT THEN DROP
+    DUP >R
+    DUP ['] _LIBPIX-LEFTOVERS-RUN _LIBPIX-WORK-CATCH
+    ROT ROT _LIBPIX-LEAVE
+    R> _LIBPIX.LEFTOVERS @ OVER IF DROP 0 THEN SWAP ;
+
+\ ---------------------------------------------------------------------
+\ The text files
+\ ---------------------------------------------------------------------
+\ The files the published root names as texts, for inspection and raw
+\ export: the loose texts of its objects rows in digest order, then its
+\ packs, the spare among them, in sequence order, which is the order of
+\ their names.  Files the pending tree holds go at the next settle and
+\ are not among them.  AUX-ARG holds the kind and TOTAL-ARG the id.
+
+\ The loose text after the digest in KEY1, or the first when PROGRESS is
+\ zero: OK with its digest in KEY1, or NOT-FOUND past the last.
+: _LIBPIX-TEXT-LOOSE-NEXT  ( index-work -- status )
+    >R
+    R@ _LIBPIX.PROGRESS @ IF
+        R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE
+        _LIBPIX-OBJECTS R@ _LIBPIX-ROOT _LIBPIX-OBJECTS R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-RESUME
+        _LIBPA-PERSIST>STATUS
+    ELSE
+        _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
+        _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-NEXT
+    THEN
+    BEGIN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        R@ _LIBPIX-OBJECT-ROW-TAKE ?DUP IF NIP NIP R> DROP EXIT THEN
+        LIBPI-OBJECT-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-LOOSE = IF
+            R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE MOVE
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+        DROP
+        _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-NEXT
+    AGAIN ;
+
+\ The pack after the sequence in TOTAL-ARG, or the first when PROGRESS is
+\ zero: OK with its sequence in TOTAL-ARG, or NOT-FOUND past the last.
+: _LIBPIX-TEXT-PACK-NEXT  ( index-work -- status )
+    >R
+    R@ _LIBPIX.PROGRESS @ IF
+        R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX-PACK-KEY!
+        ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.KEY0 LIBPI-PACK-KEY-SIZE
+        _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-RESUME
+        _LIBPA-PERSIST>STATUS
+    ELSE
+        _LIBPIX-PACKS R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
+        _LIBPIX-PACKS R@ _LIBPIX-AUDIT-NEXT
+    THEN
+    ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+    LIBPA-PACK-ROW-SIZE <> IF _LIBPA-DROP3 R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DROP
+    LIBPI-PACK-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    _LIBPIX-U64-BE@ R@ _LIBPIX.TOTAL-ARG !
+    R> DROP LIBPA-S-OK ;
+
+: _LIBPIX-TEXT-NEXT-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX.AUX-ARG @ OBJS-PACKED <> IF
+        R@ _LIBPIX.AUX-ARG @ OBJS-LOOSE = IF
+            R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.KEY1
+                LIBPI-OBJECT-KEY-SIZE MOVE
+            -1
+        ELSE
+            0
+        THEN
+        R@ _LIBPIX.PROGRESS !
+        R@ _LIBPIX-TEXT-LOOSE-NEXT
+        DUP 0= IF
+            OBJS-LOOSE R@ _LIBPIX.AUX-ARG !
+            R@ _LIBPIX.KEY1 R@ _LIBPIX.TOTAL-ARG !
+            R> DROP EXIT
+        THEN
+        DUP LIBPA-S-NOT-FOUND <> IF R> DROP EXIT THEN DROP
+        0 R@ _LIBPIX.PROGRESS !
+    ELSE
+        -1 R@ _LIBPIX.PROGRESS !
+    THEN
+    R@ _LIBPIX-TEXT-PACK-NEXT
+    DUP 0= IF OBJS-PACKED R@ _LIBPIX.AUX-ARG ! THEN
+    R> DROP ;
+
+: _LIBPIX-TEXT-ARGS?  ( kind id -- flag )
+    OVER 0= IF 2DROP -1 EXIT THEN
+    OVER OBJS-LOOSE = IF
+        NIP DUP 0= IF DROP 0 EXIT THEN
+        LIBPI-OBJECT-KEY-SIZE MSPAN-NONWRAPPING? EXIT
+    THEN
+    SWAP OBJS-PACKED = SWAP 0> AND ;
+
+\ The text file after KIND and ID, or the first when KIND is zero: KIND'
+\ OBJS-LOOSE with the address of its digest, valid until the next call,
+\ or OBJS-PACKED with the pack's sequence; NOT-FOUND past the last.
+: LIBPA-TEXT-FILE-NEXT  ( kind id adapter index-work -- kind' id' status )
+    2OVER _LIBPIX-TEXT-ARGS? 0= IF
+        _LIBPA-DROP4 0 0 LIBPA-S-INVALID EXIT
+    THEN
+    2DUP _LIBPIX-ENTER DUP IF >R _LIBPA-DROP4 0 0 R> EXIT THEN DROP
+    DUP >R
+    2SWAP R@ _LIBPIX.TOTAL-ARG ! R@ _LIBPIX.AUX-ARG !
+    DUP ['] _LIBPIX-TEXT-NEXT-RUN _LIBPIX-WORK-CATCH
+    ROT ROT _LIBPIX-LEAVE
+    R@ _LIBPIX.AUX-ARG @ R> _LIBPIX.TOTAL-ARG @ ROT
+    DUP IF NIP NIP 0 0 ROT THEN ;
+
+\ The name of a text file, built in the adapter's object store workspace
+\ and valid until its next call.
+: LIBPA-TEXT-FILE-NAME$  ( kind id index-work -- a u )
+    _LIBPIX.OBJS-WORK
+    ROT OBJS-LOOSE = IF OBJS-LOOSE-NAME$ ELSE OBJS-PACK-NAME$ THEN ;
+
+: _LIBPIX-TEXT-BYTES-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX.AUX-ARG @ R@ _LIBPIX.TOTAL-ARG @
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-FILE-BYTES
+    _LIBPA-PERSIST>STATUS
+    SWAP R@ _LIBPIX.RESULT-N !
+    R> DROP ;
+
+\ The size of a text file.
+: LIBPA-TEXT-FILE-BYTES  ( kind id adapter index-work -- bytes status )
+    2DUP _LIBPIX-ENTER DUP IF >R _LIBPA-DROP4 0 R> EXIT THEN DROP
+    DUP >R
+    2SWAP R@ _LIBPIX.TOTAL-ARG ! R@ _LIBPIX.AUX-ARG !
+    DUP ['] _LIBPIX-TEXT-BYTES-RUN _LIBPIX-WORK-CATCH
+    ROT ROT _LIBPIX-LEAVE
+    R> _LIBPIX.RESULT-N @ OVER IF DROP 0 THEN SWAP ;
+
+: _LIBPIX-TEXT-READ-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX.AUX-ARG @ R@ _LIBPIX.TOTAL-ARG @
+    R@ _LIBPIX.PROGRESS @ R@ _LIBPIX.OUTPUT-ARG @ R@ _LIBPIX.RESULT-N @
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-FILE-READ
+    _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ Read U bytes at OFFSET of a text file into A, as they lie in the file.
+: LIBPA-TEXT-FILE-READ  ( kind id offset a u adapter index-work -- status )
+    2DUP _LIBPIX-ENTER DUP IF >R _LIBPA-DROP7 R> EXIT THEN DROP
+    2>R
+    R@ _LIBPIX.RESULT-N ! R@ _LIBPIX.OUTPUT-ARG ! R@ _LIBPIX.PROGRESS !
+    R@ _LIBPIX.TOTAL-ARG ! R@ _LIBPIX.AUX-ARG !
+    2R> DUP ['] _LIBPIX-TEXT-READ-RUN _LIBPIX-WORK-CATCH
     ROT ROT _LIBPIX-LEAVE ;
 
 : _LIBPIX-DOCUMENT-REPLACE-RUN  ( index-work -- status )

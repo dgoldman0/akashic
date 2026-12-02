@@ -114,6 +114,13 @@ a file too short for the record and any failed check answer
 file's checked records give, and a sink is free to use SHA3.
 `OBJS-VERIFY ( loc digest text-u store work -- status )` reads the whole
 text and also checks its SHA3-256.
+
+`OBJS-FILE-BYTES ( kind id store work -- bytes status )` and
+`OBJS-FILE-READ ( kind id offset a u store work -- status )` give a file
+as it lies on the volume, for a caller that inspects or exports the files
+whole: a loose text's, kind `OBJS-LOOSE` with the address of its digest, or
+a pack's, kind `OBJS-PACKED` with its sequence number. `OBJS-LOOSE-NAME$`
+and `OBJS-PACK-NAME$` build their names in a workspace.
 `OBJS-PACK-RECORD@ ( seq offset digest store work -- text-u record-u
 status )` reads the header of the record at an offset of a pack, checked
 by its own CRC, and gives its digest and lengths without reading the

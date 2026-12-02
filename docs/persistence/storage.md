@@ -723,7 +723,7 @@ traversal, but callbacks within that window retain the cursor path and
 one-page cache instead of reopening an operation for every row. Blob ranges
 account for one complete manifest path per touched chunk.
 
-The Library index workspace is exactly 245,344 bytes. Its largest constituents
+The Library index workspace is exactly 245,360 bytes. Its largest constituents
 are one 17,672-byte B+tree workspace, one 46,960-byte blob workspace, one
 33,592-byte object store workspace with its 32 KiB chunk buffer, one
 10,832-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one

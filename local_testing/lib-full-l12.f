@@ -350,6 +350,29 @@ CREATE _LF12-read-rid RID-SIZE ALLOT
 \ Texts in packs
 \ ---------------------------------------------------------------------
 
+VARIABLE _LF12-walk-n
+VARIABLE _LF12-walk-last
+
+\ Walk the text files: packs only, in ascending sequence, the drained
+\ pack not among them, each with a size.
+: _LF12-walk  ( -- )
+    0 _LF12-walk-n ! 0 _LF12-walk-last !
+    0 0
+    BEGIN
+        _LF12-adapter _LF12-work LIBPA-TEXT-FILE-NEXT
+        DUP LIBPA-S-OK =
+    WHILE
+        DROP
+        OVER OBJS-PACKED = _LF12-assert
+        DUP _LF12-walk-last @ > _LF12-assert
+        DUP _LF12-pack-a @ <> _LF12-assert
+        DUP _LF12-walk-last !
+        2DUP _LF12-adapter _LF12-work LIBPA-TEXT-FILE-BYTES
+            LIBPA-S-OK _LF12-status DROP
+        1 _LF12-walk-n +!
+    REPEAT
+    LIBPA-S-NOT-FOUND _LF12-status 2DROP ;
+
 \ Packs of 160 bytes hold two 80-byte records.  Document 1's text is the
 \ first record of the oldest pack and stays current; document 2's
 \ revisions fill the rest.
@@ -386,6 +409,10 @@ CREATE _LF12-read-rid RID-SIZE ALLOT
     0 1 _LF12-reads?
     4 2 _LF12-reads?
     1 2 _LF12-kept LIBPA-S-NOT-FOUND _LF12-status
+    \ Inspection walks the packs that remain, and nothing is left over.
+    _LF12-walk _LF12-walk-n @ 2 >= _LF12-assert
+    _LF12-adapter _LF12-work LIBPA-OBJECTS-LEFTOVERS
+        LIBPA-S-OK _LF12-status 0= _LF12-assert
     _LF12-cold-open LIBPA-S-OK _LF12-status
     _LF12-end ;
 
