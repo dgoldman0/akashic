@@ -268,14 +268,17 @@ cannot, so the applet shows that the volume is full.
 
 The rule gives these sizes on the image tool's volumes, whose ext4 user
 volumes have 16 KiB per inode, so their floor is 32 KiB while free bytes
-per free inode stay below it:
+per free inode stay below it. On the Desk Library burrow journey's 32 MiB
+MP64FS boot volume, the Library opens with 26.2 MiB and 50 of the table's
+128 entries free, so its packs are cut at the floor, 549,611 bytes each,
+until T/64 passes that:
 
 | Volume | Floor | S with 1 MiB of texts | S with a large Library |
 | --- | --- | --- | --- |
 | 64 MiB ext4 user volume | 32 KiB | 32 KiB | 768 KiB with 48 MiB of texts |
 | 1 GiB ext4 user volume | 32 KiB | 32 KiB | 12.5 MiB with 800 MiB |
 | 64 GiB ext4 user volume | 32 KiB | 32 KiB | 160 MiB with 10 GiB |
-| 32 MiB MP64FS boot volume, 26.3 MiB and 62 entries free | 434 KiB | 434 KiB | the floor while T/64 is below it |
+| 32 MiB MP64FS boot volume in the burrow journey | 549,611 bytes | 549,611 bytes | the floor while T/64 is below it |
 
 Cold open does not trust that embedded reclamation header by itself. Before a
 nonempty workspace becomes ready, the adapter uses two caller-owned bytes per
