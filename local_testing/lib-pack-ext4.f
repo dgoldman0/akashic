@@ -26,8 +26,8 @@ VARIABLE _LPX-runs
     0 _LP12-loose-min ! 0 _LP12-pack-size ! _LPX-U _LP12-u ! ;
 
 : _LPX-end  ( a u -- )
-    _LP12-stack
-    ." LIBRARY PACK EXT4 " TYPE
+    2>R _LP12-stack
+    ." LIBRARY PACK EXT4 " 2R> TYPE
     _LP12-fails @ IF
         ."  FAIL " _LP12-fails @ . ." /" _LP12-checks @ . CR
     ELSE

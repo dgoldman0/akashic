@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """A packing run on the ext4 user volume.
 
-The image tool builds a fresh 64 MiB ext4 user volume with the pinned
-e2fsprogs, as it builds the shipping form's, and the guest mounts it
-through utils/fs/user-volume.f, as Desk's boot does.  The Library lives at
-the volume's root and takes its policy from the volume's facts: texts
-from its 16 KiB per inode get files of their own, and packs are cut at
-twice that while the Library is small.  One document's eight revisions of
-20,000 bytes leave seven old texts waiting; packing runs pack them until
-no run is due, every version reads back after the runs and again after
-the Library opens anew, and e2fsck finds the volume clean.  A second boot
-mounts the volume again, opens the Library from it and reads every
-version once more, and e2fsck finds it clean again.  The runs' cost is
-printed in simulator steps and in the bytes they wrote to the volume.
+The image tool's user volume builder makes a fresh 64 MiB ext4 user
+volume with the pinned e2fsprogs, as it makes the shipping form's, beside
+a boot image of the contract's own, and the guest mounts the volume
+through utils/fs/user-volume.f, as Desk's boot does.  The builder's
+--user-volume build composes the app shell's boot lines, which a contract
+profile has none of, so the test calls the same volume builder itself.
+The Library lives at the volume's root and takes its policy from the
+volume's facts: texts from its 16 KiB per inode get files of their own,
+and packs are cut at twice that while the Library is small.  One
+document's eight revisions of 20,000 bytes leave seven old texts
+waiting; packing runs pack them until no run is due, every version reads
+back after the runs and again after the Library opens anew, and e2fsck
+finds the volume clean.  A second boot mounts the volume again, opens the
+Library from it and reads every version once more, and e2fsck finds it
+clean again.  The runs' cost is printed in simulator steps and in the
+bytes they wrote to the volume.
 
 The guest's contract is local_testing/lib-pack-ext4.f, on the packing
 contract's helpers in local_testing/lib-pack-l12.f.  Each boot runs in
@@ -39,6 +43,8 @@ PROFILE = "library-pack-ext4-contracts"
 # A storage request's command: a write (shared/storage.py STORAGE_CMD_WRITE).
 STORAGE_CMD_WRITE = 0x02
 SECTOR_BYTES = 512
+# The shipping form's user volume size (toolchain/image/build.py).
+USER_VOLUME_MIB = 64
 # Each phase's step budget; the runs take most of the first boot's steps.
 PHASE_STEPS = 20_000_000_000
 FAILURES = (
@@ -129,9 +135,13 @@ def run(directory: Path) -> dict[str, object]:
 
     tui.PROFILES[PROFILE] = _profile()
     # A contract profile binds no session entry, so the image is built as
-    # the emulator's and booted in the simulator.
-    image = tui.build_image(PROFILE, directory / "pack.img", user_volume=True)
+    # the emulator's and booted in the simulator, with the user volume the
+    # image tool makes beside it, where a boot attaches it.
+    image = tui.build_image(PROFILE, directory / "pack.img")
     user = tui.user_image_path(image)
+    tui._build_user_image(
+        user, USER_VOLUME_MIB << 20, tui._system_volume_toolchain(), documents={},
+    )
     profile = tui.PROFILES[PROFILE]
     found: dict[str, object] = {}
 
