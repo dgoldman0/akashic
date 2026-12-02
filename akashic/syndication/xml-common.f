@@ -1,20 +1,41 @@
-\ xml-common.f - bounded strict XML support for syndication codecs
+\ xml-common.f - strict XML support for syndication codecs
+\
+\ SX-VALIDATE checks a whole document before a codec reads it.  The
+\ element stack, a tag's attributes and the namespace bindings in scope
+\ live in tables that grow as the document needs (utils/record-table.f);
+\ each holds slices of the document rather than copies, so nesting, names
+\ and bindings are as deep, long and many as the document makes them, and
+\ a heap that cannot grow a table answers SYN-S-CAPACITY.  The tables are
+\ given back when the validation ends.  Text a codec keeps is decoded into
+\ the decode's arena (model.f) at its own length.
 
 PROVIDED akashic-syndication-xml-common
 
 REQUIRE model.f
 REQUIRE ../markup/core.f
 REQUIRE ../text/utf8.f
+REQUIRE ../utils/record-table.f
 
-131072 CONSTANT SYN-XML-DOCUMENT-CAP
-32 CONSTANT SX-MAX-DEPTH
-63 CONSTANT SX-MAX-NAME
+\ Each table's records are document slices: an element name (a u), an
+\ attribute name (a u), a binding (prefix-a prefix-u uri-a uri-u level),
+\ an attribute's expanded name (uri-a uri-u local-a local-u).
+CREATE _SX-STACK 24 ALLOT  _SX-STACK 24 0 FILL
+CREATE _SX-ATTRS 24 ALLOT  _SX-ATTRS 24 0 FILL
+CREATE _SXNS-TABLE 24 ALLOT  _SXNS-TABLE 24 0 FILL
+CREATE _SXNA-TABLE 24 ALLOT  _SXNA-TABLE 24 0 FILL
+16 CONSTANT _SX-SLICE
+40 CONSTANT _SXNS-RECORD
+32 CONSTANT _SXNA-RECORD
 
-CREATE _SX-STACK-NAME SX-MAX-DEPTH 64 * ALLOT
-CREATE _SX-STACK-LEN SX-MAX-DEPTH 8 * ALLOT
-16 CONSTANT SX-MAX-ATTRS
-CREATE _SX-ATTR-NAMES SX-MAX-ATTRS 64 * ALLOT
-CREATE _SX-ATTR-LENS SX-MAX-ATTRS 8 * ALLOT
+\ Room for slot INDEX of TABLE, whose records are SIZE bytes and whose
+\ live records are those below INDEX.
+: _SX-ROOM  ( index table size -- status )
+    >R TUCK RTAB.COUNT ! 1 SWAP R> RTAB-ROOM
+    IF SYN-S-CAPACITY ELSE SYN-S-OK THEN ;
+
+: _SX-TABLES-FREE  ( -- )
+    _SX-STACK _SX-SLICE RTAB-FREE  _SX-ATTRS _SX-SLICE RTAB-FREE
+    _SXNS-TABLE _SXNS-RECORD RTAB-FREE  _SXNA-TABLE _SXNA-RECORD RTAB-FREE ;
 
 VARIABLE _SX-A
 VARIABLE _SX-U
@@ -42,20 +63,17 @@ VARIABLE _SX-SKIP-U
     DUP 97 >= OVER 122 <= AND IF DROP -1 EXIT THEN
     DUP 95 = SWAP 58 = OR ;
 
-: _SX-NAME-SLOT  ( depth -- a ) 64 * _SX-STACK-NAME + ;
-: _SX-LEN-SLOT  ( depth -- a ) 8 * _SX-STACK-LEN + ;
+: _SX-SLOT  ( depth -- a ) _SX-STACK _SX-SLICE RTAB-NTH ;
 
 : _SX-PUSH  ( name-a name-u -- status )
     DUP 0= IF 2DROP SYN-S-INVALID EXIT THEN
-    DUP SX-MAX-NAME > IF 2DROP SYN-S-CAPACITY EXIT THEN
-    _SX-DEPTH @ SX-MAX-DEPTH >= IF 2DROP SYN-S-CAPACITY EXIT THEN
-    DUP _SX-DEPTH @ _SX-LEN-SLOT !
-    _SX-DEPTH @ _SX-NAME-SLOT SWAP CMOVE
+    _SX-DEPTH @ _SX-STACK _SX-SLICE _SX-ROOM ?DUP IF NIP NIP EXIT THEN
+    _SX-DEPTH @ _SX-SLOT SYN-STR!
     1 _SX-DEPTH +! SYN-S-OK ;
 
 : _SX-POP-MATCH?  ( name-a name-u -- flag )
     _SX-DEPTH @ 0= IF 2DROP 0 EXIT THEN
-    _SX-DEPTH @ 1- DUP _SX-LEN-SLOT @ >R _SX-NAME-SLOT R> STR-STR=
+    _SX-DEPTH @ 1- _SX-SLOT SYN-STR@ STR-STR=
     DUP IF -1 _SX-DEPTH +! THEN ;
 
 VARIABLE _SX-F3-C1
@@ -227,19 +245,19 @@ VARIABLE _SXT-Q
 VARIABLE _SXT-CLOSED
 VARIABLE _SXT-VALUE-A
 
-: _SXT-ATTR-NAME-SLOT  ( index -- a ) 64 * _SX-ATTR-NAMES + ;
-: _SXT-ATTR-LEN-SLOT  ( index -- a ) 8 * _SX-ATTR-LENS + ;
+: _SXT-ATTR-SLOT  ( index -- a ) _SX-ATTRS _SX-SLICE RTAB-NTH ;
 
-: _SXT-ATTR-UNIQUE?  ( name-a name-u -- flag )
+\ Note NAME among the tag's attributes: INVALID when it is there already.
+: _SXT-ATTR-ADD  ( name-a name-u -- status )
     _SXT-NU ! _SXT-NA !
     _SXT-COUNT @ 0 ?DO
-        _SXT-NA @ _SXT-NU @ I _SXT-ATTR-NAME-SLOT
-            I _SXT-ATTR-LEN-SLOT @ STR-STR= IF 0 UNLOOP EXIT THEN
+        _SXT-NA @ _SXT-NU @ I _SXT-ATTR-SLOT SYN-STR@ STR-STR= IF
+            SYN-S-INVALID UNLOOP EXIT
+        THEN
     LOOP
-    _SXT-COUNT @ SX-MAX-ATTRS >= IF 0 EXIT THEN
-    _SXT-NU @ _SXT-COUNT @ _SXT-ATTR-LEN-SLOT !
-    _SXT-NA @ _SXT-COUNT @ _SXT-ATTR-NAME-SLOT _SXT-NU @ CMOVE
-    1 _SXT-COUNT +! -1 ;
+    _SXT-COUNT @ _SX-ATTRS _SX-SLICE _SX-ROOM ?DUP IF EXIT THEN
+    _SXT-NA @ _SXT-NU @ _SXT-COUNT @ _SXT-ATTR-SLOT SYN-STR!
+    1 _SXT-COUNT +! SYN-S-OK ;
 
 : _SX-TAG-SYNTAX  ( tag-a tag-u type -- status )
     _SXT-TYPE ! _SXT-U ! _SXT-A ! 0 _SXT-COUNT !
@@ -254,7 +272,6 @@ VARIABLE _SXT-VALUE-A
     _SXT-NU ! _SXT-NA ! _SXT-U ! _SXT-A !
     _SXT-NU @ 0= IF SYN-S-INVALID EXIT THEN
     _SXT-NA @ C@ _SX-NAME-START? 0= IF SYN-S-INVALID EXIT THEN
-    _SXT-NU @ SX-MAX-NAME > IF SYN-S-CAPACITY EXIT THEN
     _SXT-TYPE @ MU-T-CLOSE = IF
         _SXT-A @ _SXT-U @ MU-SKIP-WS _SXT-U ! _SXT-A !
         _SXT-U @ 0= IF SYN-S-OK ELSE SYN-S-INVALID THEN EXIT
@@ -276,9 +293,9 @@ VARIABLE _SXT-VALUE-A
         THEN
         _SXT-A @ _SXT-U @ MU-GET-NAME
         _SXT-NU ! _SXT-NA ! _SXT-U ! _SXT-A !
-        _SXT-NU @ 0= _SXT-NU @ SX-MAX-NAME > OR IF SYN-S-INVALID EXIT THEN
+        _SXT-NU @ 0= IF SYN-S-INVALID EXIT THEN
         _SXT-NA @ C@ _SX-NAME-START? 0= IF SYN-S-INVALID EXIT THEN
-        _SXT-NA @ _SXT-NU @ _SXT-ATTR-UNIQUE? 0= IF SYN-S-INVALID EXIT THEN
+        _SXT-NA @ _SXT-NU @ _SXT-ATTR-ADD ?DUP IF EXIT THEN
         _SXT-A @ _SXT-U @ MU-SKIP-WS _SXT-U ! _SXT-A !
         _SXT-U @ 0= IF SYN-S-INVALID EXIT THEN
         _SXT-A @ C@ 61 <> IF SYN-S-INVALID EXIT THEN
@@ -301,12 +318,6 @@ VARIABLE _SXT-VALUE-A
         _SXT-CLOSED @ 0= IF SYN-S-INVALID EXIT THEN
     AGAIN ;
 
-64 CONSTANT SX-MAX-NS
-CREATE _SXNS-PREFIX-A SX-MAX-NS 8 * ALLOT
-CREATE _SXNS-PREFIX-U SX-MAX-NS 8 * ALLOT
-CREATE _SXNS-URI-A SX-MAX-NS 8 * ALLOT
-CREATE _SXNS-URI-U SX-MAX-NS 8 * ALLOT
-CREATE _SXNS-LEVEL SX-MAX-NS 8 * ALLOT
 VARIABLE _SXNS-COUNT
 VARIABLE _SXNS-I
 VARIABLE _SXNS-PA
@@ -315,7 +326,7 @@ VARIABLE _SXNS-UA
 VARIABLE _SXNS-UU
 VARIABLE _SXNS-TARGET-DEPTH
 
-: _SXNS-CELL  ( index base -- a ) SWAP 8 * + ;
+: _SXNS-SLOT  ( index -- record ) _SXNS-TABLE _SXNS-RECORD RTAB-NTH ;
 
 : _SXNS-LOOKUP  ( prefix-a prefix-u -- uri-a uri-u found )
     _SXNS-PU ! _SXNS-PA !
@@ -324,11 +335,9 @@ VARIABLE _SXNS-TARGET-DEPTH
     THEN
     _SXNS-COUNT @ 1- _SXNS-I !
     BEGIN _SXNS-I @ 0< 0= WHILE
-        _SXNS-I @ _SXNS-PREFIX-A _SXNS-CELL @
-        _SXNS-I @ _SXNS-PREFIX-U _SXNS-CELL @
+        _SXNS-I @ _SXNS-SLOT SYN-STR@
         _SXNS-PA @ _SXNS-PU @ STR-STR= IF
-            _SXNS-I @ _SXNS-URI-A _SXNS-CELL @
-            _SXNS-I @ _SXNS-URI-U _SXNS-CELL @ -1 EXIT
+            _SXNS-I @ _SXNS-SLOT 16 + SYN-STR@ -1 EXIT
         THEN
         -1 _SXNS-I +!
     REPEAT
@@ -336,19 +345,17 @@ VARIABLE _SXNS-TARGET-DEPTH
 
 : _SXNS-ADD  ( prefix-a prefix-u uri-a uri-u level -- status )
     _SXNS-TARGET-DEPTH ! _SXNS-UU ! _SXNS-UA ! _SXNS-PU ! _SXNS-PA !
-    _SXNS-COUNT @ SX-MAX-NS >= IF SYN-S-CAPACITY EXIT THEN
-    _SXNS-PA @ _SXNS-COUNT @ _SXNS-PREFIX-A _SXNS-CELL !
-    _SXNS-PU @ _SXNS-COUNT @ _SXNS-PREFIX-U _SXNS-CELL !
-    _SXNS-UA @ _SXNS-COUNT @ _SXNS-URI-A _SXNS-CELL !
-    _SXNS-UU @ _SXNS-COUNT @ _SXNS-URI-U _SXNS-CELL !
-    _SXNS-TARGET-DEPTH @ _SXNS-COUNT @ _SXNS-LEVEL _SXNS-CELL !
+    _SXNS-COUNT @ _SXNS-TABLE _SXNS-RECORD _SX-ROOM ?DUP IF EXIT THEN
+    _SXNS-PA @ _SXNS-PU @ _SXNS-COUNT @ _SXNS-SLOT SYN-STR!
+    _SXNS-UA @ _SXNS-UU @ _SXNS-COUNT @ _SXNS-SLOT 16 + SYN-STR!
+    _SXNS-TARGET-DEPTH @ _SXNS-COUNT @ _SXNS-SLOT 32 + !
     1 _SXNS-COUNT +! SYN-S-OK ;
 
 : _SXNS-POP-TO  ( depth -- )
     _SXNS-TARGET-DEPTH !
     BEGIN
         _SXNS-COUNT @ 0> IF
-            _SXNS-COUNT @ 1- _SXNS-LEVEL _SXNS-CELL @
+            _SXNS-COUNT @ 1- _SXNS-SLOT 32 + @
             _SXNS-TARGET-DEPTH @ >
         ELSE 0 THEN
     WHILE
@@ -480,10 +487,6 @@ VARIABLE _SXNR-LU
     THEN
     _SXNR-LA @ _SXNR-LU @ SYN-S-OK ;
 
-CREATE _SXNA-URI-A SX-MAX-ATTRS 8 * ALLOT
-CREATE _SXNA-URI-U SX-MAX-ATTRS 8 * ALLOT
-CREATE _SXNA-LOCAL-A SX-MAX-ATTRS 8 * ALLOT
-CREATE _SXNA-LOCAL-U SX-MAX-ATTRS 8 * ALLOT
 VARIABLE _SXNA-COUNT
 VARIABLE _SXNA-NA
 VARIABLE _SXNA-NU
@@ -492,6 +495,8 @@ VARIABLE _SXNA-UU
 VARIABLE _SXNA-LA
 VARIABLE _SXNA-LU
 VARIABLE _SXNA-I
+
+: _SXNA-SLOT  ( index -- record ) _SXNA-TABLE _SXNA-RECORD RTAB-NTH ;
 
 : _SXNS-ATTR-DUPS  ( tag-a tag-u -- status )
     MU-GET-TAG-BODY DUP 0= IF 2DROP SYN-S-INVALID EXIT THEN
@@ -506,17 +511,16 @@ VARIABLE _SXNA-I
         DUP IF >R 2DROP 2DROP 2DROP R> EXIT THEN DROP
         _SXNA-LU ! _SXNA-LA ! _SXNA-UU ! _SXNA-UA !
         _SXNA-COUNT @ 0 ?DO
-            _SXNA-UA @ _SXNA-UU @ I _SXNA-URI-A _SXNS-CELL @
-                I _SXNA-URI-U _SXNS-CELL @ STR-STR=
-            _SXNA-LA @ _SXNA-LU @ I _SXNA-LOCAL-A _SXNS-CELL @
-                I _SXNA-LOCAL-U _SXNS-CELL @ STR-STR= AND IF
+            _SXNA-UA @ _SXNA-UU @ I _SXNA-SLOT SYN-STR@ STR-STR=
+            _SXNA-LA @ _SXNA-LU @ I _SXNA-SLOT 16 + SYN-STR@ STR-STR=
+            AND IF
                 2DROP SYN-S-INVALID UNLOOP EXIT
             THEN
         LOOP
-        _SXNA-UA @ _SXNA-COUNT @ _SXNA-URI-A _SXNS-CELL !
-        _SXNA-UU @ _SXNA-COUNT @ _SXNA-URI-U _SXNS-CELL !
-        _SXNA-LA @ _SXNA-COUNT @ _SXNA-LOCAL-A _SXNS-CELL !
-        _SXNA-LU @ _SXNA-COUNT @ _SXNA-LOCAL-U _SXNS-CELL !
+        _SXNA-COUNT @ _SXNA-TABLE _SXNA-RECORD _SX-ROOM
+            ?DUP IF NIP NIP EXIT THEN
+        _SXNA-UA @ _SXNA-UU @ _SXNA-COUNT @ _SXNA-SLOT SYN-STR!
+        _SXNA-LA @ _SXNA-LU @ _SXNA-COUNT @ _SXNA-SLOT 16 + SYN-STR!
         1 _SXNA-COUNT +!
     AGAIN ;
 
@@ -546,9 +550,8 @@ VARIABLE _SXNT-SAVED
     THEN
     SYN-S-OK ;
 
-: SX-VALIDATE  ( document-a document-u -- status )
+: _SX-VALIDATE  ( document-a document-u -- status )
     DUP 0< IF 2DROP SYN-S-INVALID EXIT THEN
-    DUP SYN-XML-DOCUMENT-CAP > IF 2DROP SYN-S-CAPACITY EXIT THEN
     2DUP _SX-ORIG-U ! _SX-ORIG-A !
     _SX-ORIG-U @ 0> _SX-ORIG-A @ 0= AND IF 2DROP SYN-S-INVALID EXIT THEN
     2DUP SX-XML-CHARS-VALID? 0= IF 2DROP SYN-S-INVALID EXIT THEN
@@ -609,6 +612,11 @@ VARIABLE _SXNT-SAVED
     REPEAT
     _SX-DEPTH @ 0<> _SX-ROOTS @ 1 <> OR IF SYN-S-INVALID ELSE SYN-S-OK THEN ;
 
+\ Check DOCUMENT is well-formed, namespace-valid XML with one root and no
+\ DTD, then give back the tables the check grew.
+: SX-VALIDATE  ( document-a document-u -- status )
+    _SX-VALIDATE _SX-TABLES-FREE ;
+
 VARIABLE _SXR-A
 VARIABLE _SXR-U
 
@@ -663,7 +671,7 @@ VARIABLE _SXC-SA
 VARIABLE _SXC-SU
 VARIABLE _SXC-D
 VARIABLE _SXC-MAX
-VARIABLE _SXC-LEN
+VARIABLE _SXC-FIELD
 VARIABLE _SXC-N
 VARIABLE _SXC-V
 VARIABLE _SXC-BASE
@@ -754,9 +762,12 @@ VARIABLE _SXE-DIGITS
     REPEAT
     0 0 SYN-S-INVALID ;
 
-: SX-COPY-XML-TEXT  ( source-a source-u dest max length-cell -- status )
-    _SXC-LEN ! _SXC-MAX ! _SXC-D ! _SXC-SU ! _SXC-SA !
-    0 _SXC-LEN @ !
+\ The text SOURCE spells, its references decoded, into the arena and named
+\ in FIELD.  A reference never yields more bytes than it spells, so the
+\ source's own length holds the text; what it leaves goes back.
+: SX-COPY-XML-TEXT  ( source-a source-u field -- status )
+    _SXC-FIELD ! _SXC-SU ! _SXC-SA !
+    0 0 _SXC-FIELD @ SYN-STR!
     _SXC-SA @ _SXC-SU @ MU-SKIP-WS _SXC-SU ! _SXC-SA !
     BEGIN
         _SXC-SU @ 0> IF
@@ -777,11 +788,11 @@ VARIABLE _SXE-DIGITS
                 2DUP SX-XML-CHARS-VALID? 0= IF
                     2DROP SYN-S-INVALID EXIT
                 THEN
-                DUP _SXC-MAX @ > IF 2DROP SYN-S-CAPACITY EXIT THEN
-                DUP _SXC-LEN @ ! _SXC-D @ SWAP CMOVE SYN-S-OK EXIT
+                _SXC-FIELD @ SYN-STR-COPY EXIT
             THEN
         THEN
     THEN
+    _SXC-SU @ DUP _SXC-MAX ! SYN-ALLOT ?DUP IF NIP EXIT THEN _SXC-D !
     0 _SXC-N !
     BEGIN _SXC-SU @ 0> WHILE
         _SXC-SA @ C@ DUP 60 = IF DROP SYN-S-UNSUPPORTED EXIT THEN
@@ -796,23 +807,19 @@ VARIABLE _SXE-DIGITS
         THEN
     REPEAT
     _SXC-D @ _SXC-N @ UTF8-VALID? 0= IF SYN-S-INVALID EXIT THEN
-    _SXC-N @ _SXC-LEN @ ! SYN-S-OK ;
+    _SXC-D @ _SXC-MAX @ _SXC-N @ SYN-ARENA @ CARENA-TRIM
+    _SXC-D @ _SXC-N @ _SXC-FIELD @ SYN-STR! SYN-S-OK ;
 
-VARIABLE _SXTC-D
-VARIABLE _SXTC-M
-VARIABLE _SXTC-L
+\ The text of ELEMENT, into the arena and named in FIELD.
+: SX-ELEMENT-TEXT  ( element-a element-u field -- status )
+    >R MU-INNER R> SX-COPY-XML-TEXT ;
 
-: SX-ELEMENT-TEXT  ( element-a element-u dest max length-cell -- status )
-    _SXTC-L ! _SXTC-M ! _SXTC-D !
-    MU-INNER _SXTC-D @ _SXTC-M @ _SXTC-L @ SX-COPY-XML-TEXT ;
+VARIABLE _SXAC-FIELD
 
-VARIABLE _SXAC-D
-VARIABLE _SXAC-M
-VARIABLE _SXAC-L
-
-: SX-ATTR-COPY
-    ( element-a element-u key-a key-u dest max length-cell -- found status )
-    _SXAC-L ! _SXAC-M ! _SXAC-D !
+\ The value of ELEMENT's attribute KEY, into the arena and named in FIELD;
+\ FIELD names no text when the attribute is absent.
+: SX-ATTR-COPY  ( element-a element-u key-a key-u field -- found status )
+    _SXAC-FIELD !
     SX-ATTR-SPAN DUP IF >R 2DROP DROP R> 0 SWAP EXIT THEN DROP
-    0= IF 2DROP 0 _SXAC-L @ ! 0 SYN-S-OK EXIT THEN
-    _SXAC-D @ _SXAC-M @ _SXAC-L @ SX-COPY-XML-TEXT -1 SWAP ;
+    0= IF 2DROP 0 0 _SXAC-FIELD @ SYN-STR! 0 SYN-S-OK EXIT THEN
+    _SXAC-FIELD @ SX-COPY-XML-TEXT -1 SWAP ;

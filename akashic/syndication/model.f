@@ -1,21 +1,31 @@
 \ =====================================================================
-\ model.f - bounded format-specific web-syndication result models
+\ model.f - format-specific web-syndication result models, sized to content
 \ =====================================================================
-\ JSON Feed retains its typed owned record here; RSS 2.0 and Atom 1.0 add
-\ separate typed records in rss.f and atom.f.
-\ Shared constants cover only exact decode outcomes and storage bounds; this
-\ file deliberately does not define a mostly-null universal feed schema.
-\ Every retained string lives inside the caller-owned format allocation.
-\ Decoder spans must name mapped caller-owned storage, not stacks, MMIO, or
-\ module/dependency-private state.  The helpers below validate signed lengths
-\ and 64-bit address arithmetic; allocation ownership remains a caller
-\ capability.  Input and destination may overlap because commit is staged
-\ through scratch, while scratch must be disjoint from both.
+\ JSON Feed retains its typed record here; RSS 2.0 and Atom 1.0 add
+\ separate typed records in rss.f and atom.f.  Shared definitions cover
+\ the decode outcomes, the records' storage and the cross-format item view;
+\ this file deliberately does not define a mostly-null universal schema.
+\
+\ A decode takes its memory from a chunk arena the caller gives
+\ (utils/chunk-arena.f), within the budget the caller set on it.  Records,
+\ the strings they name and the lists they hold are carved from that arena
+\ as the document is read, so a field is as long as its text and a list as
+\ long as the document makes it; past the budget the decode answers
+\ SYN-S-CAPACITY and the caller frees the arena.  A string field is two
+\ cells, its bytes' address and length.  A list field is three cells, its
+\ first and last items and their count; each item's first cell names the
+\ next.  A feed's entries also get a table of their addresses once the
+\ decode ends, so SYN.FEED.ENTRY finds an entry at once.  Every retained
+\ string lives in the arena; none borrows the input document.
+\
+\ Decoders are non-reentrant: SYN-ARENA names the arena of the decode
+\ under way.
 \ =====================================================================
 
 PROVIDED akashic-syndication-model
 
 REQUIRE ../utils/memory-span.f
+REQUIRE ../utils/chunk-arena.f
 
 0 CONSTANT SYN-S-OK
 1 CONSTANT SYN-S-INVALID
@@ -23,24 +33,6 @@ REQUIRE ../utils/memory-span.f
 3 CONSTANT SYN-S-MISSING
 4 CONSTANT SYN-S-TYPE
 5 CONSTANT SYN-S-UNSUPPORTED
-
-\ Provider-family bounds.  A feed page can retain at most eight entries.
-8 CONSTANT SYN-MAX-ENTRIES
-2 CONSTANT SYN-MAX-AUTHORS
-8 CONSTANT SYN-MAX-TAGS
-2 CONSTANT SYN-MAX-ATTACHMENTS
-
-256 CONSTANT SYN-TITLE-CAP
-512 CONSTANT SYN-URL-CAP
-1024 CONSTANT SYN-DESCRIPTION-CAP
-512 CONSTANT SYN-ID-CAP
-1024 CONSTANT SYN-SUMMARY-CAP
-2048 CONSTANT SYN-CONTENT-CAP
-64 CONSTANT SYN-DATETIME-CAP
-128 CONSTANT SYN-AUTHOR-NAME-CAP
-128 CONSTANT SYN-TAG-CAP
-128 CONSTANT SYN-MIME-CAP
-32 CONSTANT SYN-NUMBER-CAP
 
 \ Exact JSON Feed versions retained by the JSON Feed codec.
 1 CONSTANT SYN-VERSION-JSON-FEED-1
@@ -55,213 +47,178 @@ REQUIRE ../utils/memory-span.f
 2 CONSTANT SYN-ATTACHMENT-HAS-DURATION
 
 \ ---------------------------------------------------------------------
+\ The decode's arena, strings and lists.
+\ ---------------------------------------------------------------------
+
+VARIABLE SYN-ARENA
+
+\ U zeroed bytes from the decode's arena.
+: SYN-ALLOT  ( u -- a status )
+    SYN-ARENA @ CARENA-ALLOT
+    DUP IF 2DROP 0 SYN-S-CAPACITY THEN ;
+
+16 CONSTANT SYN-STR-SIZE
+
+: SYN-STR@  ( field -- a u ) DUP @ SWAP 8 + @ ;
+: SYN-STR!  ( a u field -- ) TUCK 8 + ! ! ;
+
+\ Copy U bytes at SOURCE into the arena and name them in FIELD.
+: SYN-STR-COPY  ( source u field -- status )
+    >R DUP SYN-ALLOT ?DUP IF >R 2DROP DROP R> R> DROP EXIT THEN
+    SWAP 2DUP R> SYN-STR!
+    MOVE SYN-S-OK ;
+
+24 CONSTANT SYN-LIST-SIZE
+
+: SYN-LIST.FIRST  ( list -- a ) ;
+: SYN-LIST.LAST   ( list -- a ) 8 + ;
+: SYN-LIST.COUNT  ( list -- a ) 16 + ;
+
+\ Append ITEM, whose first cell becomes its link, to LIST.
+: SYN-LIST-APPEND  ( item list -- )
+    0 2 PICK !
+    DUP SYN-LIST.LAST @ ?DUP IF 2 PICK SWAP ! ELSE 2DUP ! THEN
+    2DUP SYN-LIST.LAST ! NIP
+    1 SWAP SYN-LIST.COUNT +! ;
+
+\ Item INDEX of LIST, or 0.
+: SYN-LIST-NTH  ( index list -- item | 0 )
+    OVER 0< IF 2DROP 0 EXIT THEN
+    2DUP SYN-LIST.COUNT @ < 0= IF 2DROP 0 EXIT THEN
+    @ SWAP 0 ?DO @ LOOP ;
+
+\ A table of LIST's item addresses, in order, from the arena.
+: SYN-LIST-TABLE  ( list -- table status )
+    DUP SYN-LIST.COUNT @ 8 * SYN-ALLOT ?DUP IF >R 2DROP 0 R> EXIT THEN
+    OVER @ ROT SYN-LIST.COUNT @ 0 ?DO
+        DUP 2 PICK I 8 * + ! @
+    LOOP
+    DROP SYN-S-OK ;
+
+\ Item INDEX of a table of COUNT items, or 0.
+: SYN-TABLE-NTH  ( index table count -- item | 0 )
+    2 PICK 0< IF 2DROP DROP 0 EXIT THEN
+    2 PICK > 0= IF 2DROP 0 EXIT THEN
+    SWAP 8 * + @ ;
+
+\ ---------------------------------------------------------------------
 \ Author: name, site URL, and avatar URL are the JSON Feed author shape.
 \ ---------------------------------------------------------------------
 
-0 CONSTANT _SYN-AUTHOR-NAME-U
-8 CONSTANT _SYN-AUTHOR-NAME
-_SYN-AUTHOR-NAME SYN-AUTHOR-NAME-CAP + CONSTANT _SYN-AUTHOR-URL-U
-_SYN-AUTHOR-URL-U 8 + CONSTANT _SYN-AUTHOR-URL
-_SYN-AUTHOR-URL SYN-URL-CAP + CONSTANT _SYN-AUTHOR-AVATAR-U
-_SYN-AUTHOR-AVATAR-U 8 + CONSTANT _SYN-AUTHOR-AVATAR
-_SYN-AUTHOR-AVATAR SYN-URL-CAP + CONSTANT SYN-AUTHOR-SIZE
+ 8 CONSTANT _SYN-AUTHOR-NAME
+24 CONSTANT _SYN-AUTHOR-URL
+40 CONSTANT _SYN-AUTHOR-AVATAR
+56 CONSTANT SYN-AUTHOR-SIZE
 
-: SYN.AUTHOR.NAME  ( author -- a u )
-    DUP _SYN-AUTHOR-NAME + SWAP _SYN-AUTHOR-NAME-U + @ ;
-: SYN.AUTHOR.URL  ( author -- a u )
-    DUP _SYN-AUTHOR-URL + SWAP _SYN-AUTHOR-URL-U + @ ;
-: SYN.AUTHOR.AVATAR  ( author -- a u )
-    DUP _SYN-AUTHOR-AVATAR + SWAP _SYN-AUTHOR-AVATAR-U + @ ;
+: SYN.AUTHOR.NAME    ( author -- a u ) _SYN-AUTHOR-NAME + SYN-STR@ ;
+: SYN.AUTHOR.URL     ( author -- a u ) _SYN-AUTHOR-URL + SYN-STR@ ;
+: SYN.AUTHOR.AVATAR  ( author -- a u ) _SYN-AUTHOR-AVATAR + SYN-STR@ ;
 
 \ ---------------------------------------------------------------------
-\ Attachment: required URL/MIME plus bounded native optional metadata.
-\ Duration is retained as an exact JSON number lexeme so fractional JSON
-\ Feed durations are not flattened to an integer.
+\ Attachment: required URL/MIME plus native optional metadata.  Duration
+\ is retained as an exact JSON number lexeme so fractional JSON Feed
+\ durations are not flattened to an integer.
 \ ---------------------------------------------------------------------
 
-0 CONSTANT _SYN-ATTACHMENT-FLAGS
-8 CONSTANT _SYN-ATTACHMENT-SIZE
-16 CONSTANT _SYN-ATTACHMENT-DURATION-U
+ 8 CONSTANT _SYN-ATTACHMENT-FLAGS
+16 CONSTANT _SYN-ATTACHMENT-SIZE
 24 CONSTANT _SYN-ATTACHMENT-DURATION
-_SYN-ATTACHMENT-DURATION SYN-NUMBER-CAP +
-    CONSTANT _SYN-ATTACHMENT-URL-U
-_SYN-ATTACHMENT-URL-U 8 + CONSTANT _SYN-ATTACHMENT-URL
-_SYN-ATTACHMENT-URL SYN-URL-CAP + CONSTANT _SYN-ATTACHMENT-MIME-U
-_SYN-ATTACHMENT-MIME-U 8 + CONSTANT _SYN-ATTACHMENT-MIME
-_SYN-ATTACHMENT-MIME SYN-MIME-CAP + CONSTANT _SYN-ATTACHMENT-TITLE-U
-_SYN-ATTACHMENT-TITLE-U 8 + CONSTANT _SYN-ATTACHMENT-TITLE
-_SYN-ATTACHMENT-TITLE SYN-TITLE-CAP + CONSTANT SYN-ATTACHMENT-SIZE
+40 CONSTANT _SYN-ATTACHMENT-URL
+56 CONSTANT _SYN-ATTACHMENT-MIME
+72 CONSTANT _SYN-ATTACHMENT-TITLE
+88 CONSTANT SYN-ATTACHMENT-SIZE
 
 : SYN.ATTACHMENT.FLAGS  ( attachment -- a ) _SYN-ATTACHMENT-FLAGS + ;
 : SYN.ATTACHMENT.SIZE-IN-BYTES  ( attachment -- a )
     _SYN-ATTACHMENT-SIZE + ;
 : SYN.ATTACHMENT.DURATION  ( attachment -- a u )
-    DUP _SYN-ATTACHMENT-DURATION +
-    SWAP _SYN-ATTACHMENT-DURATION-U + @ ;
-: SYN.ATTACHMENT.URL  ( attachment -- a u )
-    DUP _SYN-ATTACHMENT-URL + SWAP _SYN-ATTACHMENT-URL-U + @ ;
-: SYN.ATTACHMENT.MIME  ( attachment -- a u )
-    DUP _SYN-ATTACHMENT-MIME + SWAP _SYN-ATTACHMENT-MIME-U + @ ;
+    _SYN-ATTACHMENT-DURATION + SYN-STR@ ;
+: SYN.ATTACHMENT.URL    ( attachment -- a u ) _SYN-ATTACHMENT-URL + SYN-STR@ ;
+: SYN.ATTACHMENT.MIME   ( attachment -- a u ) _SYN-ATTACHMENT-MIME + SYN-STR@ ;
 : SYN.ATTACHMENT.TITLE  ( attachment -- a u )
-    DUP _SYN-ATTACHMENT-TITLE + SWAP _SYN-ATTACHMENT-TITLE-U + @ ;
+    _SYN-ATTACHMENT-TITLE + SYN-STR@ ;
+
+\ A tag: its link and its text.
+ 8 CONSTANT _SYN-TAG-TEXT
+24 CONSTANT SYN-TAG-SIZE
 
 \ ---------------------------------------------------------------------
 \ Entry.  Text and HTML content are independent because JSON Feed permits
 \ either or both; CONTENT-REP records which representations were supplied.
 \ ---------------------------------------------------------------------
 
-0 CONSTANT _SYN-ENTRY-CONTENT-REP
-8 CONSTANT _SYN-ENTRY-AUTHOR-COUNT
-16 CONSTANT _SYN-ENTRY-TAG-COUNT
-24 CONSTANT _SYN-ENTRY-ATTACHMENT-COUNT
-32 CONSTANT _SYN-ENTRY-ID-U
-40 CONSTANT _SYN-ENTRY-ID
-_SYN-ENTRY-ID SYN-ID-CAP + CONSTANT _SYN-ENTRY-URL-U
-_SYN-ENTRY-URL-U 8 + CONSTANT _SYN-ENTRY-URL
-_SYN-ENTRY-URL SYN-URL-CAP + CONSTANT _SYN-ENTRY-TITLE-U
-_SYN-ENTRY-TITLE-U 8 + CONSTANT _SYN-ENTRY-TITLE
-_SYN-ENTRY-TITLE SYN-TITLE-CAP + CONSTANT _SYN-ENTRY-SUMMARY-U
-_SYN-ENTRY-SUMMARY-U 8 + CONSTANT _SYN-ENTRY-SUMMARY
-_SYN-ENTRY-SUMMARY SYN-SUMMARY-CAP + CONSTANT _SYN-ENTRY-CONTENT-TEXT-U
-_SYN-ENTRY-CONTENT-TEXT-U 8 + CONSTANT _SYN-ENTRY-CONTENT-TEXT
-_SYN-ENTRY-CONTENT-TEXT SYN-CONTENT-CAP +
-    CONSTANT _SYN-ENTRY-CONTENT-HTML-U
-_SYN-ENTRY-CONTENT-HTML-U 8 + CONSTANT _SYN-ENTRY-CONTENT-HTML
-_SYN-ENTRY-CONTENT-HTML SYN-CONTENT-CAP + CONSTANT _SYN-ENTRY-PUBLISHED-U
-_SYN-ENTRY-PUBLISHED-U 8 + CONSTANT _SYN-ENTRY-PUBLISHED
-_SYN-ENTRY-PUBLISHED SYN-DATETIME-CAP + CONSTANT _SYN-ENTRY-MODIFIED-U
-_SYN-ENTRY-MODIFIED-U 8 + CONSTANT _SYN-ENTRY-MODIFIED
-_SYN-ENTRY-MODIFIED SYN-DATETIME-CAP + CONSTANT _SYN-ENTRY-AUTHORS
-_SYN-ENTRY-AUTHORS SYN-MAX-AUTHORS SYN-AUTHOR-SIZE * +
-    CONSTANT _SYN-ENTRY-TAGS
-8 SYN-TAG-CAP + CONSTANT SYN-TAG-SIZE
-_SYN-ENTRY-TAGS SYN-MAX-TAGS SYN-TAG-SIZE * +
-    CONSTANT _SYN-ENTRY-ATTACHMENTS
-_SYN-ENTRY-ATTACHMENTS SYN-MAX-ATTACHMENTS SYN-ATTACHMENT-SIZE * +
-    CONSTANT SYN-ENTRY-SIZE
+  8 CONSTANT _SYN-ENTRY-CONTENT-REP
+ 16 CONSTANT _SYN-ENTRY-ID
+ 32 CONSTANT _SYN-ENTRY-URL
+ 48 CONSTANT _SYN-ENTRY-TITLE
+ 64 CONSTANT _SYN-ENTRY-SUMMARY
+ 80 CONSTANT _SYN-ENTRY-CONTENT-TEXT
+ 96 CONSTANT _SYN-ENTRY-CONTENT-HTML
+112 CONSTANT _SYN-ENTRY-PUBLISHED
+128 CONSTANT _SYN-ENTRY-MODIFIED
+144 CONSTANT _SYN-ENTRY-AUTHORS
+168 CONSTANT _SYN-ENTRY-TAGS
+192 CONSTANT _SYN-ENTRY-ATTACHMENTS
+216 CONSTANT SYN-ENTRY-SIZE
 
 : SYN.ENTRY.CONTENT-REP  ( entry -- a ) _SYN-ENTRY-CONTENT-REP + ;
-: SYN.ENTRY.AUTHOR-COUNT  ( entry -- a ) _SYN-ENTRY-AUTHOR-COUNT + ;
-: SYN.ENTRY.TAG-COUNT  ( entry -- a ) _SYN-ENTRY-TAG-COUNT + ;
+: SYN.ENTRY.AUTHOR-COUNT  ( entry -- a )
+    _SYN-ENTRY-AUTHORS + SYN-LIST.COUNT ;
+: SYN.ENTRY.TAG-COUNT  ( entry -- a ) _SYN-ENTRY-TAGS + SYN-LIST.COUNT ;
 : SYN.ENTRY.ATTACHMENT-COUNT  ( entry -- a )
-    _SYN-ENTRY-ATTACHMENT-COUNT + ;
-: SYN.ENTRY.ID  ( entry -- a u )
-    DUP _SYN-ENTRY-ID + SWAP _SYN-ENTRY-ID-U + @ ;
-: SYN.ENTRY.URL  ( entry -- a u )
-    DUP _SYN-ENTRY-URL + SWAP _SYN-ENTRY-URL-U + @ ;
-: SYN.ENTRY.TITLE  ( entry -- a u )
-    DUP _SYN-ENTRY-TITLE + SWAP _SYN-ENTRY-TITLE-U + @ ;
-: SYN.ENTRY.SUMMARY  ( entry -- a u )
-    DUP _SYN-ENTRY-SUMMARY + SWAP _SYN-ENTRY-SUMMARY-U + @ ;
+    _SYN-ENTRY-ATTACHMENTS + SYN-LIST.COUNT ;
+: SYN.ENTRY.ID       ( entry -- a u ) _SYN-ENTRY-ID + SYN-STR@ ;
+: SYN.ENTRY.URL      ( entry -- a u ) _SYN-ENTRY-URL + SYN-STR@ ;
+: SYN.ENTRY.TITLE    ( entry -- a u ) _SYN-ENTRY-TITLE + SYN-STR@ ;
+: SYN.ENTRY.SUMMARY  ( entry -- a u ) _SYN-ENTRY-SUMMARY + SYN-STR@ ;
 : SYN.ENTRY.CONTENT-TEXT  ( entry -- a u )
-    DUP _SYN-ENTRY-CONTENT-TEXT + SWAP _SYN-ENTRY-CONTENT-TEXT-U + @ ;
+    _SYN-ENTRY-CONTENT-TEXT + SYN-STR@ ;
 : SYN.ENTRY.CONTENT-HTML  ( entry -- a u )
-    DUP _SYN-ENTRY-CONTENT-HTML + SWAP _SYN-ENTRY-CONTENT-HTML-U + @ ;
-: SYN.ENTRY.PUBLISHED  ( entry -- a u )
-    DUP _SYN-ENTRY-PUBLISHED + SWAP _SYN-ENTRY-PUBLISHED-U + @ ;
-: SYN.ENTRY.MODIFIED  ( entry -- a u )
-    DUP _SYN-ENTRY-MODIFIED + SWAP _SYN-ENTRY-MODIFIED-U + @ ;
-
-: _SYN-ENTRY-AUTHOR  ( index entry -- author )
-    SWAP SYN-AUTHOR-SIZE * _SYN-ENTRY-AUTHORS + + ;
+    _SYN-ENTRY-CONTENT-HTML + SYN-STR@ ;
+: SYN.ENTRY.PUBLISHED  ( entry -- a u ) _SYN-ENTRY-PUBLISHED + SYN-STR@ ;
+: SYN.ENTRY.MODIFIED   ( entry -- a u ) _SYN-ENTRY-MODIFIED + SYN-STR@ ;
 
 : SYN.ENTRY.AUTHOR  ( index entry -- author | 0 )
-    >R
-    DUP 0< OVER SYN-MAX-AUTHORS >= OR IF DROP R> DROP 0 EXIT THEN
-    R@ SYN.ENTRY.AUTHOR-COUNT @ DUP 0< OVER SYN-MAX-AUTHORS > OR IF
-        DROP DROP R> DROP 0 EXIT
-    THEN
-    OVER <= IF DROP R> DROP 0 EXIT THEN
-    R> _SYN-ENTRY-AUTHOR ;
-
-: _SYN-ENTRY-TAG  ( index entry -- tag )
-    SWAP SYN-TAG-SIZE * _SYN-ENTRY-TAGS + + ;
+    _SYN-ENTRY-AUTHORS + SYN-LIST-NTH ;
 
 : SYN.ENTRY.TAG  ( index entry -- a u )
-    >R
-    DUP 0< OVER SYN-MAX-TAGS >= OR IF DROP R> DROP 0 0 EXIT THEN
-    R@ SYN.ENTRY.TAG-COUNT @ DUP 0< OVER SYN-MAX-TAGS > OR IF
-        DROP DROP R> DROP 0 0 EXIT
-    THEN
-    OVER <= IF DROP R> DROP 0 0 EXIT THEN
-    R> _SYN-ENTRY-TAG DUP 8 + SWAP @ ;
-
-: _SYN-ENTRY-ATTACHMENT  ( index entry -- attachment )
-    SWAP SYN-ATTACHMENT-SIZE * _SYN-ENTRY-ATTACHMENTS + + ;
+    _SYN-ENTRY-TAGS + SYN-LIST-NTH
+    ?DUP IF _SYN-TAG-TEXT + SYN-STR@ ELSE 0 0 THEN ;
 
 : SYN.ENTRY.ATTACHMENT  ( index entry -- attachment | 0 )
-    >R
-    DUP 0< OVER SYN-MAX-ATTACHMENTS >= OR IF DROP R> DROP 0 EXIT THEN
-    R@ SYN.ENTRY.ATTACHMENT-COUNT @
-    DUP 0< OVER SYN-MAX-ATTACHMENTS > OR IF
-        DROP DROP R> DROP 0 EXIT
-    THEN
-    OVER <= IF DROP R> DROP 0 EXIT THEN
-    R> _SYN-ENTRY-ATTACHMENT ;
+    _SYN-ENTRY-ATTACHMENTS + SYN-LIST-NTH ;
 
 \ ---------------------------------------------------------------------
 \ Feed page.  Feed authors remain separate from entry authors so the codec
 \ can preserve JSON Feed's inheritance rule without copying synthetic data.
 \ ---------------------------------------------------------------------
 
-0 CONSTANT _SYN-FEED-VERSION
-8 CONSTANT _SYN-FEED-COUNT
-16 CONSTANT _SYN-FEED-AUTHOR-COUNT
-24 CONSTANT _SYN-FEED-TITLE-U
-32 CONSTANT _SYN-FEED-TITLE
-_SYN-FEED-TITLE SYN-TITLE-CAP + CONSTANT _SYN-FEED-HOME-U
-_SYN-FEED-HOME-U 8 + CONSTANT _SYN-FEED-HOME
-_SYN-FEED-HOME SYN-URL-CAP + CONSTANT _SYN-FEED-URL-U
-_SYN-FEED-URL-U 8 + CONSTANT _SYN-FEED-URL
-_SYN-FEED-URL SYN-URL-CAP + CONSTANT _SYN-FEED-NEXT-U
-_SYN-FEED-NEXT-U 8 + CONSTANT _SYN-FEED-NEXT
-_SYN-FEED-NEXT SYN-URL-CAP + CONSTANT _SYN-FEED-DESCRIPTION-U
-_SYN-FEED-DESCRIPTION-U 8 + CONSTANT _SYN-FEED-DESCRIPTION
-_SYN-FEED-DESCRIPTION SYN-DESCRIPTION-CAP + CONSTANT _SYN-FEED-AUTHORS
-_SYN-FEED-AUTHORS SYN-MAX-AUTHORS SYN-AUTHOR-SIZE * +
-    CONSTANT _SYN-FEED-ENTRIES
-_SYN-FEED-ENTRIES SYN-MAX-ENTRIES SYN-ENTRY-SIZE * +
-    CONSTANT SYN-FEED-SIZE
+  0 CONSTANT _SYN-FEED-VERSION
+  8 CONSTANT _SYN-FEED-TITLE
+ 24 CONSTANT _SYN-FEED-HOME
+ 40 CONSTANT _SYN-FEED-URL
+ 56 CONSTANT _SYN-FEED-NEXT
+ 72 CONSTANT _SYN-FEED-DESCRIPTION
+ 88 CONSTANT _SYN-FEED-AUTHORS
+112 CONSTANT _SYN-FEED-ENTRIES
+136 CONSTANT _SYN-FEED-TABLE
+144 CONSTANT SYN-FEED-SIZE
 
 : SYN.FEED.VERSION  ( feed -- a ) _SYN-FEED-VERSION + ;
-: SYN.FEED.COUNT  ( feed -- a ) _SYN-FEED-COUNT + ;
-: SYN.FEED.AUTHOR-COUNT  ( feed -- a ) _SYN-FEED-AUTHOR-COUNT + ;
-: SYN.FEED.TITLE  ( feed -- a u )
-    DUP _SYN-FEED-TITLE + SWAP _SYN-FEED-TITLE-U + @ ;
-: SYN.FEED.HOME-URL  ( feed -- a u )
-    DUP _SYN-FEED-HOME + SWAP _SYN-FEED-HOME-U + @ ;
-: SYN.FEED.FEED-URL  ( feed -- a u )
-    DUP _SYN-FEED-URL + SWAP _SYN-FEED-URL-U + @ ;
-: SYN.FEED.NEXT-URL  ( feed -- a u )
-    DUP _SYN-FEED-NEXT + SWAP _SYN-FEED-NEXT-U + @ ;
-: SYN.FEED.DESCRIPTION  ( feed -- a u )
-    DUP _SYN-FEED-DESCRIPTION + SWAP _SYN-FEED-DESCRIPTION-U + @ ;
-
-: _SYN-FEED-AUTHOR  ( index feed -- author )
-    SWAP SYN-AUTHOR-SIZE * _SYN-FEED-AUTHORS + + ;
+: SYN.FEED.COUNT  ( feed -- a ) _SYN-FEED-ENTRIES + SYN-LIST.COUNT ;
+: SYN.FEED.AUTHOR-COUNT  ( feed -- a ) _SYN-FEED-AUTHORS + SYN-LIST.COUNT ;
+: SYN.FEED.TITLE  ( feed -- a u ) _SYN-FEED-TITLE + SYN-STR@ ;
+: SYN.FEED.HOME-URL  ( feed -- a u ) _SYN-FEED-HOME + SYN-STR@ ;
+: SYN.FEED.FEED-URL  ( feed -- a u ) _SYN-FEED-URL + SYN-STR@ ;
+: SYN.FEED.NEXT-URL  ( feed -- a u ) _SYN-FEED-NEXT + SYN-STR@ ;
+: SYN.FEED.DESCRIPTION  ( feed -- a u ) _SYN-FEED-DESCRIPTION + SYN-STR@ ;
 
 : SYN.FEED.AUTHOR  ( index feed -- author | 0 )
-    >R
-    DUP 0< OVER SYN-MAX-AUTHORS >= OR IF DROP R> DROP 0 EXIT THEN
-    R@ SYN.FEED.AUTHOR-COUNT @ DUP 0< OVER SYN-MAX-AUTHORS > OR IF
-        DROP DROP R> DROP 0 EXIT
-    THEN
-    OVER <= IF DROP R> DROP 0 EXIT THEN
-    R> _SYN-FEED-AUTHOR ;
+    _SYN-FEED-AUTHORS + SYN-LIST-NTH ;
 
-: _SYN-FEED-ENTRY  ( index feed -- entry )
-    SWAP SYN-ENTRY-SIZE * _SYN-FEED-ENTRIES + + ;
-
+\ Entry INDEX, from the table the decode built, or 0.
 : SYN.FEED.ENTRY  ( index feed -- entry | 0 )
-    >R
-    DUP 0< OVER SYN-MAX-ENTRIES >= OR IF DROP R> DROP 0 EXIT THEN
-    R@ SYN.FEED.COUNT @ DUP 0< OVER SYN-MAX-ENTRIES > OR IF
-        DROP DROP R> DROP 0 EXIT
-    THEN
-    OVER <= IF DROP R> DROP 0 EXIT THEN
-    R> _SYN-FEED-ENTRY ;
-
-: SYN-FEED-INIT  ( feed -- ) SYN-FEED-SIZE 0 FILL ;
+    DUP _SYN-FEED-TABLE + @ SWAP SYN.FEED.COUNT @ SYN-TABLE-NTH ;
 
 \ ---------------------------------------------------------------------
 \ Deliberately narrow cross-format item view.
@@ -313,15 +270,10 @@ _SYN-FEED-ENTRIES SYN-MAX-ENTRIES SYN-ENTRY-SIZE * +
     OVER 0= IF 2DROP 0 EXIT THEN
     MSPAN-NONWRAPPING? ;
 
-: SYN-RANGES-OVERLAP?  ( a u b v -- flag )
-    2OVER SYN-SPAN-VALID? 0= IF
-        2DROP 2DROP 0 EXIT
-    THEN
-    2DUP SYN-SPAN-VALID? 0= IF
-        2DROP 2DROP 0 EXIT
-    THEN
-    MSPAN-OVERLAP? ;
-
-: _SYN-DECODE-ARGS>STATUS
-    ( document-a document-u output scratch scratch-u status -- status )
-    >R 2DROP 2DROP DROP R> ;
+\ Whether a decode may start: a document span apart from the chunk
+\ arena's descriptor, which the decode writes as it takes memory.
+: SYN-DECODE-ARGS?  ( document-a document-u arena -- flag )
+    DUP 0= IF DROP 2DROP 0 EXIT THEN
+    OVER 0< IF DROP 2DROP 0 EXIT THEN
+    >R 2DUP SYN-SPAN-VALID? 0= IF 2DROP R> DROP 0 EXIT THEN
+    R> CARENA-SIZE MSPAN-OVERLAP? 0= ;

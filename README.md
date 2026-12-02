@@ -285,8 +285,9 @@ A full HTTP server stack:
 Streams is a standalone Desk applet for integrating plural external information
 over time. Its first provider-neutral spine includes a bounded pointer-free
 source registry, crash-recoverable versioned source storage, a user-facing
-source manager, sanitized typed source capabilities, bounded JSON Feed 1/1.1,
-RSS 2.0, and Atom 1.0 codecs, and inert watched-page normalization composed
+source manager, sanitized typed source capabilities, JSON Feed 1/1.1, RSS 2.0,
+and Atom 1.0 codecs that size their models to the document within the
+caller's memory budget, and inert watched-page normalization composed
 from reusable media-type and readable-text boundaries. Desk may expose only
 source identity and declared bounds to ordinary Agent Observe facets;
 endpoints and provider configuration remain private, and agentic mutation

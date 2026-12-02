@@ -1,10 +1,16 @@
-"""Recorded feeds through Streams' decoder and its manual refresh.
+"""Recorded feeds through the codecs, Streams' decoder and its manual refresh.
 
-Runs three deterministic contracts that only the harness's command line
+Runs four deterministic contracts that only the harness's command line
 ran before, over the recorded feeds in fixtures/syndication/:
 
+- syndication-contracts decodes the recordings with the JSON Feed, RSS and
+  Atom codecs into models sized to the document, in a chunk arena within
+  the caller's budget, and checks the arena, the XML validator's growing
+  tables, feeds past eight entries, a document past 128 KiB and the
+  refusals.
 - streams-syndec-contracts decodes the JSON Feed, RSS and Atom recordings
-  and rejects the malformed ones without a partial commit.
+  and a twelve-item page through Streams' decoder, and rejects the
+  malformed ones while the preceding result stays.
 - streams-manual-refresh-contracts refreshes a source from the Streams
   applet inside Desk, with the recorded JSON Feed pumped through Desk's
   external-I/O service, and checks the refusals, the durable accept, the
@@ -35,6 +41,7 @@ from contract_script import run_profile_smoke  # noqa: E402
 
 
 @pytest.mark.parametrize("profile", [
+    "syndication-contracts",
     "streams-syndec-contracts",
     "streams-manual-refresh-contracts",
     "streams-refresh-owner-contracts",

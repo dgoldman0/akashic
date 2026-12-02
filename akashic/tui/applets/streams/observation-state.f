@@ -829,8 +829,11 @@ VARIABLE _OCHK-AP-OFF
         IF SWAP 1+ SWAP THEN
     LOOP DROP R> DROP ;
 
+\ A page longer than a batch is refused as capacity, so the refresh
+\ records a capacity outcome rather than invalid input.
 : _OCHK-APPLY-PREFLIGHT  ( -- status )
-    _OCHK-AP-N @ DUP 0< SWAP OCHK-BATCH-MAX > OR IF OCHK-S-INVALID EXIT THEN
+    _OCHK-AP-N @ 0< IF OCHK-S-INVALID EXIT THEN
+    _OCHK-AP-N @ OCHK-BATCH-MAX > IF OCHK-S-CAPACITY EXIT THEN
     _OCHK-AP-EU @ DUP 1 < SWAP OCHK-URI-MAX > OR IF OCHK-S-CAPACITY EXIT THEN
     _OCHK-AP-EA @ _OCHK-AP-EU @
         _OCHK-AP-C @ STREAMS-OBSERVATION-CHECKPOINT-SIZE _OCHK-OVERLAP? IF

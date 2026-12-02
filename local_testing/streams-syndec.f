@@ -247,6 +247,47 @@ CREATE _sdt-namespace RID-SIZE ALLOT
         SSOURCE-FORMAT-ATOM = _sdt-assert
     _sdt-document-free ;
 
+CREATE _sdt-many 2048 ALLOT
+VARIABLE _sdt-many-u
+CREATE _sdt-letter 1 ALLOT
+
+: _sdt-many+  ( a u -- )
+    DUP >R _sdt-many _sdt-many-u @ + SWAP CMOVE R> _sdt-many-u +! ;
+
+\ An RSS page of twelve items, many:a to many:l.
+: _sdt-many-feed  ( -- a u )
+    0 _sdt-many-u !
+    S" <rss version='2.0'><channel><title>t</title><link>https://example.test/</link><description>d</description>" _sdt-many+
+    12 0 DO
+        S" <item><guid>many:" _sdt-many+
+        I 97 + _sdt-letter C! _sdt-letter 1 _sdt-many+
+        S" </guid><title>t</title></item>" _sdt-many+
+    LOOP
+    S" </channel></rss>" _sdt-many+
+    _sdt-many _sdt-many-u @ ;
+
+\ A page decodes whole, a candidate for each of its items.
+: _sdt-check-many  ( -- )
+    _sdt-many-feed SSOURCE-FORMAT-RSS _sdt-provider-body!
+    SSOURCE-FORMAT-AUTO _sdt-provider _sdt-decoder @
+        STREAMS-SYNDICATION-DECODE SYNDEC-S-OK = _sdt-assert
+    _sdt-decoder @ STREAMS-SYNDICATION-CANDIDATES
+        12 = SWAP 0<> AND _sdt-assert
+    11 _sdt-decoder @ STREAMS-SYNDICATION-CANDIDATE
+        DUP 0<> _sdt-assert _sdt-candidate !
+    S" many:l" _sdt-native= _sdt-assert
+    12 _sdt-decoder @ STREAMS-SYNDICATION-CANDIDATE 0= _sdt-assert
+    \ The checkpoint takes at most a batch a refresh: it refuses the page
+    \ as capacity and keeps what it holds.
+    _sdt-source 1 _sdt-namespace 1
+        S" https://feed.example/input" _sdt-checkpoint @ OCHK-BEGIN
+        OCHK-S-OK = _sdt-assert
+    _sdt-source 1 S" https://feed.example/final" 0 200
+        _sdt-decoder @ STREAMS-SYNDICATION-CANDIDATES
+        _sdt-checkpoint @ OCHK-APPLY OCHK-S-CAPACITY = _sdt-assert
+    _sdt-checkpoint @ OCHK.OBSERVATION-COUNT @ 2 = _sdt-assert
+    0 _sdt-context _SDTC-BODY-A + ! 0 _sdt-context _SDTC-BODY-U + ! ;
+
 \ Invoke BEGIN, each CHECK word, and FINISH as separate top-level autoexec
 \ lines.  Wrapping codec entry inside one more _sdt-run call exceeds KDOS's
 \ evaluator-depth budget in the recursive JSON/XML parsers.

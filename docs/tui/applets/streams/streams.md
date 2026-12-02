@@ -272,9 +272,14 @@ terminal submission failure is still returned as an accepted local attempt so
 the caller can observe its durable terminal outcome rather than mistake it for
 an operation that never began.
 
-The reusable syndication family preserves bounded format-specific JSON Feed
-1/1.1, RSS 2.0, and Atom 1.0 models, then exposes a deliberately narrow shared
-item projection. A separate reusable media-type parser validates syntax without
+The reusable syndication family decodes JSON Feed 1/1.1, RSS 2.0, and Atom
+1.0 documents into format-specific models sized to their content: records,
+strings and lists come from a chunk arena the caller gives, within the budget
+the caller sets, and past that budget a decode answers a capacity status
+rather than cutting anything short. The family then exposes a deliberately
+narrow shared item projection. Streams' decoder sets the budget at a half of
+the heap's free bytes at each decode and makes a candidate for every item a
+page holds. A separate reusable media-type parser validates syntax without
 choosing policy, and a readable-text projector turns UTF-8 plain text or a
 strict inert HTML subset into caller-owned text without a DOM or active-content
 path.

@@ -1099,9 +1099,12 @@ The Streams qualification path is intentionally split by boundary:
 - `streams-source-owner-contracts` covers lifecycle loading, optimistic durable
   mutations, sanitized capabilities, and actual Agent-principal authority,
   operand-seal, reviewed-commit, and replay behavior.
-- `syndication-contracts` covers the reusable bounded JSON Feed 1/1.1,
-  RSS 2.0, and Atom 1.0 codecs, their format-specific owned models, the narrow
-  shared item projection, and transactional fixture generations.
+- `syndication-contracts` covers the reusable JSON Feed 1/1.1, RSS 2.0, and
+  Atom 1.0 codecs and the chunk arena they decode into: format-specific models
+  sized to the document, feeds past eight entries, long fields and documents
+  past 128 KiB, the caller's budget and its capacity status, the XML
+  validator's growing tables, the narrow shared item projection, and the
+  fixture generations. `test_streams_recorded_feeds.py` runs it.
 - `media-type-contracts` covers the reusable bounded, caller-owned media-type
   syntax model, decoded parameters, bounds, and transactional failure behavior.
 - `readable-text-contracts` covers reusable inert plain-text and strict-HTML

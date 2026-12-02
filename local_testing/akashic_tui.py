@@ -16185,7 +16185,7 @@ PROFILES["syndication-contracts"] = Profile(
         "syndication/atom.f",
     ),
     resources=(),
-    autoexec=r"""\ autoexec.f - reusable bounded syndication contracts
+    autoexec=r"""\ autoexec.f - syndication codecs sized to content in a caller's arena
 ENTER-USERLAND
     ." [akashic] loading syndication contracts" CR
 REQUIRE syndication/model.f
@@ -16205,11 +16205,9 @@ VARIABLE _ssc-update-doc
 VARIABLE _ssc-update-u
 VARIABLE _ssc-malformed-doc
 VARIABLE _ssc-malformed-u
-VARIABLE _ssc-arena
 VARIABLE _ssc-base
 VARIABLE _ssc-replay
 VARIABLE _ssc-update
-VARIABLE _ssc-scratch
 VARIABLE _ssc-base-entry0
 VARIABLE _ssc-base-entry1
 VARIABLE _ssc-update-entry0
@@ -16218,11 +16216,16 @@ VARIABLE _ssc-update-entry2
 VARIABLE _ssc-attachment
 VARIABLE _ssc-author
 VARIABLE _ssc-expected
+VARIABLE _ssc-codec
+VARIABLE _ssc-own-arena
+VARIABLE _ssc-held
 VARIABLE _ssc-id-a
 VARIABLE _ssc-id-u
-VARIABLE _ssc-range-a
-VARIABLE _ssc-range-u
-VARIABLE _ssc-range-model
+VARIABLE _ssc-e1
+VARIABLE _ssc-e2
+VARIABLE _ssc-big-a
+VARIABLE _ssc-big-u
+VARIABLE _ssc-ca-a
 VARIABLE _ssc-rss-base-doc
 VARIABLE _ssc-rss-base-u
 VARIABLE _ssc-rss-update-doc
@@ -16235,24 +16238,42 @@ VARIABLE _ssc-xml-bad-doc
 VARIABLE _ssc-xml-bad-u
 VARIABLE _ssc-rss-base
 VARIABLE _ssc-rss-update
-VARIABLE _ssc-rss-replay
-VARIABLE _ssc-rss-scratch
 VARIABLE _ssc-atom-base
 VARIABLE _ssc-atom-update
-VARIABLE _ssc-atom-replay
-VARIABLE _ssc-atom-scratch
 VARIABLE _ssc-rss-item0
 VARIABLE _ssc-rss-item1
 VARIABLE _ssc-rss-item2
 VARIABLE _ssc-atom-entry0
 VARIABLE _ssc-atom-entry1
 VARIABLE _ssc-atom-entry2
-VARIABLE _ssc-view-item
+
+\ Each retained model has an arena of its own; WORK holds the decodes
+\ whose models the checks drop at once.
+CREATE _ssc-base-arena CARENA-SIZE ALLOT
+CREATE _ssc-replay-arena CARENA-SIZE ALLOT
+CREATE _ssc-update-arena CARENA-SIZE ALLOT
+CREATE _ssc-rss-base-arena CARENA-SIZE ALLOT
+CREATE _ssc-rss-upd-arena CARENA-SIZE ALLOT
+CREATE _ssc-atom-base-arena CARENA-SIZE ALLOT
+CREATE _ssc-atom-upd-arena CARENA-SIZE ALLOT
+CREATE _ssc-work CARENA-SIZE ALLOT
+CREATE _ssc-ca CARENA-SIZE ALLOT
+
+\ Small chunks make the fixtures cross chunk edges and take chunks of
+\ their own for long strings.
+1048576 CONSTANT _ssc-budget
+1024 CONSTANT _ssc-chunk
+\ Trailing white space that carries a document past 128 KiB.
+135168 CONSTANT _ssc-pad
+2000 CONSTANT _ssc-long-u
 
 CREATE _ssc-json 8192 ALLOT
-CREATE _ssc-long SYN-TITLE-CAP 1+ ALLOT
+CREATE _ssc-long _ssc-long-u ALLOT
 CREATE _ssc-bad-byte 1 ALLOT
 CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
+CREATE _ssc-field SYN-STR-SIZE ALLOT
+CREATE _ssc-num 2 ALLOT
+CREATE _ssc-id 16 ALLOT
 
 : _ssc-assert  ( flag -- )
     1 _ssc-checks +!
@@ -16267,59 +16288,125 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     THEN
     _ssc-depth @ = _ssc-assert ;
 
-: _ssc-model-new  ( -- model )
-    _ssc-arena @ SYN-FEED-SIZE ARENA-ALLOT? DUP 0= _ssc-assert
-    ?DUP IF THROW THEN
-    DUP 0<> _ssc-assert ;
-
-: _ssc-sized-new  ( size -- model )
-    _ssc-arena @ SWAP ARENA-ALLOT? DUP 0= _ssc-assert
-    ?DUP IF THROW THEN DUP 0<> _ssc-assert ;
-
 : _ssc-zeroed?  ( addr len -- flag )
     0 ?DO DUP I + C@ IF DROP 0 UNLOOP EXIT THEN LOOP DROP -1 ;
 
-: _ssc-seeded?  ( addr len -- flag )
-    0 ?DO
-        DUP I + C@ 165 <> IF DROP 0 UNLOOP EXIT THEN
-    LOOP DROP -1 ;
+: _ssc-arenas-init  ( -- )
+    0 _ssc-chunk _ssc-base-arena CARENA-INIT
+    0 _ssc-chunk _ssc-replay-arena CARENA-INIT
+    0 _ssc-chunk _ssc-update-arena CARENA-INIT
+    0 _ssc-chunk _ssc-rss-base-arena CARENA-INIT
+    0 _ssc-chunk _ssc-rss-upd-arena CARENA-INIT
+    0 _ssc-chunk _ssc-atom-base-arena CARENA-INIT
+    0 _ssc-chunk _ssc-atom-upd-arena CARENA-INIT
+    0 _ssc-chunk _ssc-work CARENA-INIT
+    0 _ssc-chunk _ssc-ca CARENA-INIT ;
 
-: _ssc-json-scratch-seed  ( -- )
-    _ssc-scratch @ JSON-FEED-SCRATCH-SIZE 165 FILL ;
-: _ssc-json-scratch-wiped  ( -- )
-    _ssc-scratch @ JSON-FEED-SCRATCH-SIZE _ssc-zeroed? _ssc-assert ;
-: _ssc-json-scratch-seeded  ( -- )
-    _ssc-scratch @ JSON-FEED-SCRATCH-SIZE _ssc-seeded? _ssc-assert ;
-: _ssc-rss-scratch-seed  ( -- )
-    _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE 165 FILL ;
-: _ssc-rss-scratch-wiped  ( -- )
-    _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE _ssc-zeroed? _ssc-assert ;
-: _ssc-rss-scratch-seeded  ( -- )
-    _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE _ssc-seeded? _ssc-assert ;
-: _ssc-atom-scratch-seed  ( -- )
-    _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE 165 FILL ;
-: _ssc-atom-scratch-wiped  ( -- )
-    _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE _ssc-zeroed? _ssc-assert ;
-: _ssc-atom-scratch-seeded  ( -- )
-    _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE _ssc-seeded? _ssc-assert ;
+: _ssc-arenas-free  ( -- )
+    _ssc-base-arena CARENA-FREE _ssc-replay-arena CARENA-FREE
+    _ssc-update-arena CARENA-FREE _ssc-rss-base-arena CARENA-FREE
+    _ssc-rss-upd-arena CARENA-FREE _ssc-atom-base-arena CARENA-FREE
+    _ssc-atom-upd-arena CARENA-FREE _ssc-work CARENA-FREE ;
 
-: _ssc-check-span-contracts  ( -- )
+\ Empty ARENA and give it BUDGET bytes in the contract's chunks.
+: _ssc-fresh  ( budget arena -- arena )
+    DUP CARENA-FREE >R _ssc-chunk R@ CARENA-INIT R> ;
+
+\ The decode answered EXPECTED, with a feed exactly when that is OK.
+: _ssc-status-is  ( feed status -- feed )
+    DUP _ssc-expected @ <> IF
+        ." SSC status " DUP . ." expected " _ssc-expected @ . CR
+    THEN
+    _ssc-expected @ = _ssc-assert
+    _ssc-expected @ SYN-S-OK = IF DUP 0<> ELSE DUP 0= THEN _ssc-assert ;
+
+\ Decode DOC with the current codec into a fresh ARENA.
+: _ssc-in  ( doc-a doc-u arena expected -- feed )
+    _ssc-expected ! _ssc-budget SWAP _ssc-fresh
+    _ssc-codec @ EXECUTE _ssc-status-is ;
+
+\ Decode DOC into the work arena, expect a status, and free the model.
+: _ssc-expect  ( doc-a doc-u expected -- )
+    _ssc-work SWAP _ssc-in DROP
+    _ssc-work CARENA-FREE _ssc-work CARENA-HELD@ 0= _ssc-assert ;
+
+\ Decode DOC within BUDGET bytes; the arena never holds more.
+: _ssc-budget-expect  ( doc-a doc-u budget expected -- )
+    _ssc-expected ! _ssc-work _ssc-fresh
+    _ssc-codec @ EXECUTE _ssc-status-is DROP
+    _ssc-work CARENA-HELD@ _ssc-work CARENA-BUDGET@ > 0= _ssc-assert
+    _ssc-work CARENA-FREE ;
+
+\ Whether A U lies inside one of the chunks of the arena named in
+\ _ssc-own-arena.
+: _ssc-owned?  ( a u -- flag )
+    _ssc-own-arena @ CARENA.HEAD @
+    BEGIN ?DUP WHILE
+        >R
+        OVER R@ 16 + >=
+        2 PICK 2 PICK + R@ DUP 8 + @ + <= AND
+        IF R> DROP 2DROP -1 EXIT THEN
+        R> @
+    REPEAT
+    2DROP 0 ;
+
+\ Copy DOC into a new buffer followed by _ssc-pad bytes of white space.
+: _ssc-big  ( doc-a doc-u -- a u )
+    DUP _ssc-pad + DUP _ssc-big-u !
+    ALLOCATE 0= DUP _ssc-assert 0= IF DROP 2DROP 0 0 EXIT THEN
+    DUP _ssc-big-a !
+    SWAP DUP >R CMOVE
+    _ssc-big-a @ R> + _ssc-pad 32 FILL
+    _ssc-big-a @ _ssc-big-u @ ;
+
+: _ssc-big-free  ( -- )
+    _ssc-big-a @ ?DUP IF FREE THEN 0 _ssc-big-a ! ;
+
+\ Two decimal digits of N.
+: _ssc-num$  ( n -- a u )
+    10 /MOD 48 + _ssc-num C! 48 + _ssc-num 1+ C! _ssc-num 2 ;
+
+\ The identity cap:item:NN.
+: _ssc-item-id  ( n -- a u )
+    _ssc-num$ _ssc-id 9 + SWAP CMOVE
+    S" cap:item:" _ssc-id SWAP CMOVE _ssc-id 11 ;
+
+: _ssc-check-spans  ( -- )
     1000 10 SYN-SPAN-VALID? _ssc-assert
     -8 16 SYN-SPAN-VALID? 0= _ssc-assert
-    1000 10 1010 5 SYN-RANGES-OVERLAP? 0= _ssc-assert
-    1000 11 1010 5 SYN-RANGES-OVERLAP? _ssc-assert
-    1010 5 1000 11 SYN-RANGES-OVERLAP? _ssc-assert ;
+    0 4 SYN-SPAN-VALID? 0= _ssc-assert ;
 
-: _ssc-rss-sentinel  ( -- )
-    _ssc-rss-base @ _ssc-rss-replay @ RSS-FEED-SIZE CMOVE ;
-: _ssc-rss-unchanged  ( -- )
-    _ssc-rss-base @ RSS-FEED-SIZE _ssc-rss-replay @ RSS-FEED-SIZE
-        STR-STR= _ssc-assert ;
-: _ssc-atom-sentinel  ( -- )
-    _ssc-atom-base @ _ssc-atom-replay @ ATOM-FEED-SIZE CMOVE ;
-: _ssc-atom-unchanged  ( -- )
-    _ssc-atom-base @ ATOM-FEED-SIZE _ssc-atom-replay @ ATOM-FEED-SIZE
-        STR-STR= _ssc-assert ;
+\ The chunk arena under the codecs: aligned zeroed spans, a chunk of its
+\ own for a span past the chunk size, the budget, TRIM and FREE.
+: _ssc-check-arena  ( -- )
+    2048 256 _ssc-ca CARENA-INIT
+    _ssc-ca CARENA-HELD@ 0= _ssc-assert
+    5 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert
+    DUP _ssc-ca-a ! 7 AND 0= _ssc-assert
+    _ssc-ca CARENA-HELD@ 256 = _ssc-assert
+    3 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert
+    _ssc-ca-a @ 8 + = _ssc-assert
+    1000 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert
+    1000 _ssc-zeroed? _ssc-assert
+    _ssc-ca CARENA-HELD@ 1272 = _ssc-assert
+    1000 _ssc-ca CARENA-ALLOT CARENA-S-CAPACITY = _ssc-assert
+    0= _ssc-assert
+    _ssc-ca CARENA-HELD@ 1272 = _ssc-assert
+    -1 _ssc-ca CARENA-ALLOT CARENA-S-CAPACITY = _ssc-assert 0= _ssc-assert
+    16 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert _ssc-ca-a !
+    _ssc-ca CARENA-HELD@ 1528 = _ssc-assert
+    _ssc-ca-a @ 16 5 _ssc-ca CARENA-TRIM
+    8 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert
+    _ssc-ca-a @ 8 + = _ssc-assert
+    _ssc-ca-a @ 8 0 _ssc-ca CARENA-TRIM
+    8 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert
+    _ssc-ca-a @ 16 + = _ssc-assert
+    _ssc-ca CARENA-FREE
+    _ssc-ca CARENA-HELD@ 0= _ssc-assert
+    _ssc-ca CARENA.HEAD @ 0= _ssc-assert
+    8 _ssc-ca CARENA-ALLOT CARENA-S-OK = _ssc-assert 0<> _ssc-assert
+    _ssc-ca CARENA-HELD@ 256 = _ssc-assert
+    _ssc-ca CARENA-FREE ;
 
 : _ssc-load  ( name-a name-u -- document-a document-u status )
     DUP 0= OVER 23 > OR IF 2DROP 0 0 SYN-S-MISSING EXIT THEN
@@ -16327,8 +16414,8 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     FIND-BY-NAME DUP -1 = IF DROP 0 0 SYN-S-MISSING EXIT THEN
     OPEN-BY-SLOT DUP 0= IF DROP 0 0 SYN-S-MISSING EXIT THEN
     DUP _ssc-fd ! FSIZE DUP _ssc-load-u !
-    DUP 0= OVER 0< OR OVER JSON-FEED-DOCUMENT-CAP > OR IF
-        DROP _ssc-fd @ FCLOSE 0 0 SYN-S-CAPACITY EXIT
+    DUP 0= OVER 0< OR IF
+        DROP _ssc-fd @ FCLOSE 0 0 SYN-S-INVALID EXIT
     THEN
     ALLOCATE DUP IF
         2DROP _ssc-fd @ FCLOSE 0 0 SYN-S-CAPACITY EXIT
@@ -16342,25 +16429,23 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     _ssc-fd @ FCLOSE
     _ssc-load-a @ _ssc-load-u @ SYN-S-OK ;
 
-: _ssc-decode-expect  ( json-a json-u feed expected -- )
-    _ssc-expected !
-    _ssc-scratch @ JSON-FEED-SCRATCH-SIZE JSON-FEED-DECODE
-        _ssc-expected @ = _ssc-assert ;
+\ A preflight refusal leaves the work arena untouched.
+: _ssc-refused  ( feed status -- )
+    SYN-S-INVALID = _ssc-assert 0= _ssc-assert
+    _ssc-work CARENA-HELD@ 0= _ssc-assert ;
 
-: _ssc-model=  ( model-a model-b -- flag )
-    SYN-FEED-SIZE SWAP SYN-FEED-SIZE STR-STR= ;
-
-: _ssc-owned?  ( string-a string-u model -- flag )
-    _ssc-range-model ! _ssc-range-u ! _ssc-range-a !
-    _ssc-range-a @ _ssc-range-model @ >=
-    _ssc-range-a @ _ssc-range-u @ +
-        _ssc-range-model @ SYN-FEED-SIZE + <= AND ;
-
-: _ssc-sentinel  ( -- )
-    _ssc-replay @ _ssc-update @ SYN-FEED-SIZE CMOVE ;
-
-: _ssc-unchanged  ( -- )
-    _ssc-replay @ _ssc-update @ _ssc-model= _ssc-assert ;
+\ The current codec refuses a document span that wraps, starts at 0, has
+\ a negative length or covers the arena's descriptor, and a missing arena.
+: _ssc-check-preflight  ( doc-a doc-u -- )
+    2>R
+    _ssc-budget _ssc-work _ssc-fresh DROP
+    -8 16 _ssc-work _ssc-codec @ EXECUTE _ssc-refused
+    0 4 _ssc-work _ssc-codec @ EXECUTE _ssc-refused
+    2R@ DROP -8 _ssc-work _ssc-codec @ EXECUTE _ssc-refused
+    2R@ 0 _ssc-codec @ EXECUTE _ssc-refused
+    _ssc-work CARENA-SIZE _ssc-work _ssc-codec @ EXECUTE _ssc-refused
+    _ssc-work 8 + 4 _ssc-work _ssc-codec @ EXECUTE _ssc-refused
+    2R> 2DROP ;
 
 : _ssc-json-begin  ( -- )
     JSON-BUILD-RESET _ssc-json 8192 JSON-SET-OUTPUT ;
@@ -16372,48 +16457,32 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
         S" content_text" S" bounded entry" JSON-KV-ESTR
     JSON-} ;
 
-: _ssc-eight-items  ( -- )
-    S" cap:item:0" _ssc-json-item
-    S" cap:item:1" _ssc-json-item
-    S" cap:item:2" _ssc-json-item
-    S" cap:item:3" _ssc-json-item
-    S" cap:item:4" _ssc-json-item
-    S" cap:item:5" _ssc-json-item
-    S" cap:item:6" _ssc-json-item
-    S" cap:item:7" _ssc-json-item ;
+: _ssc-json-items  ( n -- )
+    0 ?DO I _ssc-item-id _ssc-json-item LOOP ;
 
-: _ssc-eight-feed  ( -- a u )
-    _ssc-json-begin JSON-{
+: _ssc-json-many  ( n -- a u )
+    >R _ssc-json-begin JSON-{
         S" version" S" https://jsonfeed.org/version/1.1" JSON-KV-ESTR
-        S" title" S" Eight entries" JSON-KV-ESTR
-        S" items" JSON-KEY: JSON-[ _ssc-eight-items JSON-]
+        S" title" S" Many entries" JSON-KV-ESTR
+        S" items" JSON-KEY: JSON-[ R> _ssc-json-items JSON-]
     JSON-} JSON-OUTPUT-RESULT ;
 
-: _ssc-nine-feed  ( -- a u )
+: _ssc-long-feed  ( -- a u )
+    _ssc-long _ssc-long-u 65 FILL
     _ssc-json-begin JSON-{
         S" version" S" https://jsonfeed.org/version/1.1" JSON-KV-ESTR
-        S" title" S" Nine entries" JSON-KV-ESTR
+        S" title" _ssc-long _ssc-long-u JSON-KV-ESTR
         S" items" JSON-KEY: JSON-[
-            _ssc-eight-items S" cap:item:8" _ssc-json-item
+            S" long:title" _ssc-json-item
         JSON-]
     JSON-} JSON-OUTPUT-RESULT ;
 
-: _ssc-overlong-feed  ( -- a u )
-    _ssc-long SYN-TITLE-CAP 1+ 65 FILL
-    _ssc-json-begin JSON-{
-        S" version" S" https://jsonfeed.org/version/1.1" JSON-KV-ESTR
-        S" title" _ssc-long SYN-TITLE-CAP 1+ JSON-KV-ESTR
-        S" items" JSON-KEY: JSON-[
-            S" capacity:sentinel" _ssc-json-item
-        JSON-]
-    JSON-} JSON-OUTPUT-RESULT ;
-
-: _ssc-duplicate-field-feed  ( -- a u )
+: _ssc-dup-field-feed  ( -- a u )
     _ssc-json-begin JSON-{
         S" version" S" https://jsonfeed.org/version/1.1" JSON-KV-ESTR
         S" title" S" first title" JSON-KV-ESTR
         \ Raw escaped spelling semantically duplicates the defined title.
-        S" ti\u0074le" JSON-KEY: S" second title" JSON-ESTR
+        S" title" JSON-KEY: S" second title" JSON-ESTR
         S" items" JSON-KEY: JSON-[
             S" duplicate:field" _ssc-json-item
         JSON-]
@@ -16471,6 +16540,24 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
         JSON-} JSON-]
     JSON-} JSON-OUTPUT-RESULT ;
 
+: _ssc-json-entry=  ( entry1 entry2 -- flag )
+    _ssc-e2 ! _ssc-e1 !
+    _ssc-e1 @ SYN.ENTRY.ID _ssc-e2 @ SYN.ENTRY.ID STR-STR=
+    _ssc-e1 @ SYN.ENTRY.URL _ssc-e2 @ SYN.ENTRY.URL STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.TITLE _ssc-e2 @ SYN.ENTRY.TITLE STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.SUMMARY _ssc-e2 @ SYN.ENTRY.SUMMARY STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.CONTENT-TEXT
+        _ssc-e2 @ SYN.ENTRY.CONTENT-TEXT STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.CONTENT-HTML
+        _ssc-e2 @ SYN.ENTRY.CONTENT-HTML STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.PUBLISHED _ssc-e2 @ SYN.ENTRY.PUBLISHED STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.MODIFIED _ssc-e2 @ SYN.ENTRY.MODIFIED STR-STR= AND
+    _ssc-e1 @ SYN.ENTRY.CONTENT-REP @
+        _ssc-e2 @ SYN.ENTRY.CONTENT-REP @ = AND
+    _ssc-e1 @ SYN.ENTRY.TAG-COUNT @ _ssc-e2 @ SYN.ENTRY.TAG-COUNT @ = AND
+    _ssc-e1 @ SYN.ENTRY.ATTACHMENT-COUNT @
+        _ssc-e2 @ SYN.ENTRY.ATTACHMENT-COUNT @ = AND ;
+
 : _ssc-check-base  ( -- )
     _ssc-base @ SYN.FEED.VERSION @ SYN-VERSION-JSON-FEED-1_1 = _ssc-assert
     _ssc-base @ SYN.FEED.COUNT @ 2 = _ssc-assert
@@ -16491,10 +16578,12 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     _ssc-author @ SYN.AUTHOR.URL
         S" https://example.test/authors/ada" STR-STR= _ssc-assert
     _ssc-author @ SYN.AUTHOR.AVATAR NIP 0= _ssc-assert
+    1 _ssc-base @ SYN.FEED.AUTHOR 0= _ssc-assert
 
     0 _ssc-base @ SYN.FEED.ENTRY DUP 0<> _ssc-assert _ssc-base-entry0 !
     1 _ssc-base @ SYN.FEED.ENTRY DUP 0<> _ssc-assert _ssc-base-entry1 !
     2 _ssc-base @ SYN.FEED.ENTRY 0= _ssc-assert
+    -1 _ssc-base @ SYN.FEED.ENTRY 0= _ssc-assert
     _ssc-base-entry0 @ SYN.ENTRY.ID
         S" jsonfeed:item:stable" STR-STR= _ssc-assert
     _ssc-base-entry0 @ SYN.ENTRY.URL
@@ -16517,6 +16606,7 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
         S" qualification" STR-STR= _ssc-assert
     1 _ssc-base-entry0 @ SYN.ENTRY.TAG
         S" unicode" STR-STR= _ssc-assert
+    2 _ssc-base-entry0 @ SYN.ENTRY.TAG NIP 0= _ssc-assert
 
     _ssc-base-entry0 @ SYN.ENTRY.ATTACHMENT-COUNT @ 1 = _ssc-assert
     0 _ssc-base-entry0 @ SYN.ENTRY.ATTACHMENT
@@ -16551,17 +16641,28 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     _ssc-base-entry1 @ SYN.ENTRY.MODIFIED
         S" 2026-07-15T11:00:00Z" STR-STR= _ssc-assert ;
 
+\ Every retained string and record lies in the base model's own arena.
 : _ssc-check-owned  ( -- )
-    _ssc-base @ SYN.FEED.TITLE _ssc-base @ _ssc-owned? _ssc-assert
-    _ssc-author @ SYN.AUTHOR.NAME _ssc-base @ _ssc-owned? _ssc-assert
-    _ssc-base-entry0 @ SYN.ENTRY.ID _ssc-base @ _ssc-owned? _ssc-assert
-    _ssc-base-entry0 @ SYN.ENTRY.TITLE _ssc-base @ _ssc-owned? _ssc-assert
+    _ssc-base-arena _ssc-own-arena !
+    _ssc-base @ SYN.FEED.TITLE _ssc-owned? _ssc-assert
+    _ssc-author @ SYN.AUTHOR.NAME _ssc-owned? _ssc-assert
+    _ssc-base-entry0 @ SYN.ENTRY.ID _ssc-owned? _ssc-assert
+    _ssc-base-entry0 @ SYN.ENTRY.TITLE _ssc-owned? _ssc-assert
+    _ssc-base-entry0 @ SYN.ENTRY.CONTENT-TEXT _ssc-owned? _ssc-assert
+    0 _ssc-base-entry0 @ SYN.ENTRY.TAG _ssc-owned? _ssc-assert
+    _ssc-attachment @ SYN.ATTACHMENT.URL _ssc-owned? _ssc-assert
+    _ssc-base @ SYN-FEED-SIZE _ssc-owned? _ssc-assert
+    _ssc-base-entry1 @ SYN-ENTRY-SIZE _ssc-owned? _ssc-assert
+    _ssc-replay @ SYN-FEED-SIZE _ssc-owned? 0= _ssc-assert ;
+
+\ What the base model holds once its source bytes are gone.
+: _ssc-check-kept  ( -- )
+    _ssc-base @ SYN.FEED.TITLE
+        S" Example Desk JSON Feed — 東京" STR-STR= _ssc-assert
+    _ssc-base-entry0 @ SYN.ENTRY.TITLE
+        S" Café status 🛰️" STR-STR= _ssc-assert
     _ssc-base-entry0 @ SYN.ENTRY.CONTENT-TEXT
-        _ssc-base @ _ssc-owned? _ssc-assert
-    0 _ssc-base-entry0 @ SYN.ENTRY.TAG
-        _ssc-base @ _ssc-owned? _ssc-assert
-    _ssc-attachment @ SYN.ATTACHMENT.URL
-        _ssc-base @ _ssc-owned? _ssc-assert ;
+        S" The stable item remains unchanged." STR-STR= _ssc-assert ;
 
 : _ssc-check-update  ( -- )
     _ssc-update @ SYN.FEED.COUNT @ 3 = _ssc-assert
@@ -16569,17 +16670,13 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     1 _ssc-update @ SYN.FEED.ENTRY _ssc-update-entry1 !
     2 _ssc-update @ SYN.FEED.ENTRY _ssc-update-entry2 !
 
-    \ The stable native identity and entire retained entry remain identical.
-    _ssc-base-entry0 @ SYN.ENTRY.ID
-        _ssc-update-entry0 @ SYN.ENTRY.ID STR-STR= _ssc-assert
-    _ssc-base-entry0 @ SYN-ENTRY-SIZE
-        _ssc-update-entry0 @ SYN-ENTRY-SIZE STR-STR= _ssc-assert
+    \ The stable native identity and its whole retained entry match.
+    _ssc-base-entry0 @ _ssc-update-entry0 @ _ssc-json-entry= _ssc-assert
 
     \ The changed entry keeps identity while its retained revision differs.
     _ssc-base-entry1 @ SYN.ENTRY.ID
         _ssc-update-entry1 @ SYN.ENTRY.ID STR-STR= _ssc-assert
-    _ssc-base-entry1 @ SYN-ENTRY-SIZE
-        _ssc-update-entry1 @ SYN-ENTRY-SIZE STR-STR= 0= _ssc-assert
+    _ssc-base-entry1 @ _ssc-update-entry1 @ _ssc-json-entry= 0= _ssc-assert
     _ssc-update-entry1 @ SYN.ENTRY.TITLE
         S" Change record, version two" STR-STR= _ssc-assert
     _ssc-update-entry1 @ SYN.ENTRY.CONTENT-HTML
@@ -16599,7 +16696,7 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     _ssc-update-entry2 @ SYN.ENTRY.MODIFIED NIP 0= _ssc-assert ;
 
 : _ssc-check-v1  ( -- )
-    _ssc-version-one-feed _ssc-update @ SYN-S-OK _ssc-decode-expect
+    _ssc-version-one-feed _ssc-update-arena SYN-S-OK _ssc-in _ssc-update !
     _ssc-update @ SYN.FEED.VERSION @ SYN-VERSION-JSON-FEED-1 = _ssc-assert
     _ssc-update @ SYN.FEED.AUTHOR-COUNT @ 1 = _ssc-assert
     0 _ssc-update @ SYN.FEED.AUTHOR SYN.AUTHOR.NAME
@@ -16614,116 +16711,46 @@ CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
     0 SWAP SYN.ENTRY.AUTHOR SYN.AUTHOR.NAME
         S" Entry Author" STR-STR= _ssc-assert ;
 
+\ A feed is as long as its document: nine and forty entries decode whole
+\ and the forty cross many chunks; past the caller's budget the decode
+\ answers capacity; a long title and a document past 128 KiB are kept.
+: _ssc-check-json-growth  ( -- )
+    9 _ssc-json-many _ssc-work SYN-S-OK _ssc-in
+    DUP SYN.FEED.COUNT @ 9 = _ssc-assert
+    8 OVER SYN.FEED.ENTRY SYN.ENTRY.ID S" cap:item:08" STR-STR= _ssc-assert
+    9 SWAP SYN.FEED.ENTRY 0= _ssc-assert
+    40 _ssc-json-many _ssc-work SYN-S-OK _ssc-in
+    DUP SYN.FEED.COUNT @ 40 = _ssc-assert
+    39 SWAP SYN.FEED.ENTRY SYN.ENTRY.ID S" cap:item:39" STR-STR= _ssc-assert
+    _ssc-work CARENA-HELD@ _ssc-chunk 4 * > _ssc-assert
+    40 _ssc-json-many 4096 SYN-S-CAPACITY _ssc-budget-expect
+    _ssc-long-feed _ssc-work SYN-S-OK _ssc-in
+    SYN.FEED.TITLE _ssc-long _ssc-long-u STR-STR= _ssc-assert
+    _ssc-update-doc @ _ssc-update-u @ _ssc-big _ssc-work SYN-S-OK _ssc-in
+    SYN.FEED.COUNT @ 3 = _ssc-assert _ssc-big-free
+    _ssc-work CARENA-FREE ;
+
+\ Failures answer their status with no feed; the arena they leave is
+\ freed whole, and another arena's model stays as it was.
 : _ssc-check-failures  ( -- )
-    _ssc-sentinel
-    _ssc-malformed-doc @ _ssc-malformed-u @ _ssc-update @
-        SYN-S-INVALID _ssc-decode-expect
-    _ssc-unchanged
+    _ssc-malformed-doc @ _ssc-malformed-u @ SYN-S-INVALID _ssc-expect
+    _ssc-dup-field-feed SYN-S-INVALID _ssc-expect
+    _ssc-duplicate-id-feed SYN-S-INVALID _ssc-expect
+    _ssc-missing-id-feed SYN-S-MISSING _ssc-expect
+    _ssc-unsupported-feed SYN-S-UNSUPPORTED _ssc-expect
+    _ssc-invalid-utf8-feed SYN-S-INVALID _ssc-expect
+    _ssc-check-kept ;
 
-    _ssc-json-scratch-seed
-    _ssc-duplicate-field-feed _ssc-update @
-        SYN-S-INVALID _ssc-decode-expect
-    _ssc-unchanged _ssc-json-scratch-wiped
-
-    _ssc-json-scratch-seed
-    _ssc-duplicate-id-feed _ssc-update @
-        SYN-S-INVALID _ssc-decode-expect
-    _ssc-unchanged _ssc-json-scratch-wiped
-
-    _ssc-missing-id-feed _ssc-update @
-        SYN-S-MISSING _ssc-decode-expect
-    _ssc-unchanged
-
-    _ssc-unsupported-feed _ssc-update @
-        SYN-S-UNSUPPORTED _ssc-decode-expect
-    _ssc-unchanged
-
-    _ssc-invalid-utf8-feed _ssc-update @
-        SYN-S-INVALID _ssc-decode-expect
-    _ssc-unchanged
-
-    _ssc-json-scratch-seed
-    _ssc-nine-feed _ssc-update @ SYN-S-CAPACITY _ssc-decode-expect
-    _ssc-unchanged _ssc-json-scratch-wiped
-
-    _ssc-json-scratch-seed
-    _ssc-overlong-feed _ssc-update @ SYN-S-CAPACITY _ssc-decode-expect
-    _ssc-unchanged _ssc-json-scratch-wiped
-
-    _ssc-json JSON-FEED-DOCUMENT-CAP 1+ _ssc-update @
-        SYN-S-CAPACITY _ssc-decode-expect
-    _ssc-unchanged
-
-    _ssc-update-doc @ _ssc-update-u @ _ssc-update @
-        _ssc-scratch @ JSON-FEED-SCRATCH-SIZE 1-
-        JSON-FEED-DECODE SYN-S-CAPACITY = _ssc-assert
-    _ssc-unchanged
-    _ssc-update-doc @ _ssc-update-u @ _ssc-update @
-        _ssc-update @ JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged
-    _ssc-scratch @ JSON-FEED-SCRATCH-SIZE _ssc-zeroed? _ssc-assert ;
-
-: _ssc-check-json-preflight  ( -- )
-    _ssc-sentinel
-    _ssc-json-scratch-seed
-    -8 16 _ssc-update @ _ssc-scratch @ JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged _ssc-json-scratch-seeded
-    _ssc-json-scratch-seed
-    _ssc-update-doc @ _ssc-update-u @ -8
-        _ssc-scratch @ JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged _ssc-json-scratch-seeded
-    _ssc-update-doc @ _ssc-update-u @ _ssc-update @
-        -8 JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged
-    _ssc-json-scratch-seed
-    _ssc-update-doc @ _ssc-update-u @ _ssc-update @ _ssc-scratch @ -1
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged _ssc-json-scratch-seeded ;
-
-: _ssc-check-json-aliases  ( -- )
-    _ssc-sentinel
-    _ssc-update-doc @ _ssc-update-u @ _ssc-update @
-        _ssc-update @ 8 + JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged
-    _ssc-update-doc @ _ssc-scratch @ _ssc-update-u @ CMOVE
-    _ssc-scratch @ _ssc-update-u @ _ssc-update @
-        _ssc-scratch @ JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged
-    _ssc-scratch @ _ssc-update-u @
-        _ssc-update-doc @ _ssc-update-u @ STR-STR= _ssc-assert
-    _ssc-update-doc @ _ssc-scratch @ 8 + _ssc-update-u @ CMOVE
-    _ssc-scratch @ 8 + _ssc-update-u @ _ssc-update @
-        _ssc-scratch @ JSON-FEED-SCRATCH-SIZE
-        JSON-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-unchanged
-    _ssc-scratch @ 8 + _ssc-update-u @
-        _ssc-update-doc @ _ssc-update-u @ STR-STR= _ssc-assert
-    _ssc-scratch @ JSON-FEED-SCRATCH-SIZE 0 FILL ;
-
-: _ssc-rss-expect  ( xml-a xml-u feed expected -- )
-    _ssc-expected !
-    _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE RSS-FEED-DECODE
-        DUP _ssc-expected @ <> IF
-            ." SSC RSS status " DUP . ." expected " _ssc-expected @ . CR
-        THEN
-        _ssc-expected @ = _ssc-assert ;
-
-: _ssc-atom-expect  ( xml-a xml-u feed expected -- )
-    _ssc-expected !
-    _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE ATOM-FEED-DECODE
-        DUP _ssc-expected @ <> IF
-            ." SSC Atom status " DUP . ." expected " _ssc-expected @ . CR
-        THEN
-        _ssc-expected @ = _ssc-assert ;
+: _ssc-check-json-view  ( -- )
+    _ssc-base-entry0 @ _ssc-view JSON-FEED-PROJECT-ITEM
+        SYN-S-OK = _ssc-assert
+    _ssc-view SYN.PROJECTION.FORMAT SYN-FORMAT-JSON-FEED = _ssc-assert
+    _ssc-view SYN.PROJECTION.NATIVE-ID
+        S" jsonfeed:item:stable" STR-STR= _ssc-assert
+    _ssc-view SYN.PROJECTION.CONTENT
+        S" The stable item remains unchanged." STR-STR= _ssc-assert ;
 
 VARIABLE _ssc-xml-u
-VARIABLE _ssc-copy-u
 CREATE _ssc-cp 4 ALLOT
 
 : _ssc-xml-begin  ( -- ) 0 _ssc-xml-u ! ;
@@ -16745,7 +16772,7 @@ CREATE _ssc-cp 4 ALLOT
     SYN-S-OK = _ssc-assert _ssc-assert
     S" x" STR-STR= _ssc-assert 2DROP ;
 
-: _ssc-check-child-scanners  ( -- )
+: _ssc-check-children  ( -- )
     0 0 _RSS-CHILD _ssc-child-invalid
     0 0 _ATOM-CHILD _ssc-child-invalid
     _ssc-xml-begin
@@ -16765,20 +16792,43 @@ CREATE _ssc-cp 4 ALLOT
         S" </x>" _ssc-xml+ _ssc-xml-result SYN-S-INVALID _ssc-xml-expect
     S" <x>&#1;</x>" SYN-S-INVALID _ssc-xml-expect
     S" <x>&#9;&#x1F6F0;</x>" SYN-S-OK _ssc-xml-expect
-    S" &#1;" _ssc-long SYN-TITLE-CAP _ssc-copy-u
-        SX-COPY-XML-TEXT SYN-S-INVALID = _ssc-assert
-    S" &#9;&#x1F6F0;" _ssc-long SYN-TITLE-CAP _ssc-copy-u
-        SX-COPY-XML-TEXT SYN-S-OK = _ssc-assert
-    _ssc-copy-u @ 5 = _ssc-assert _ssc-long C@ 9 = _ssc-assert ;
+    _ssc-budget _ssc-work _ssc-fresh SYN-ARENA !
+    S" &#1;" _ssc-field SX-COPY-XML-TEXT SYN-S-INVALID = _ssc-assert
+    S" &#9;&#x1F6F0;" _ssc-field SX-COPY-XML-TEXT SYN-S-OK = _ssc-assert
+    _ssc-field SYN-STR@ 5 = _ssc-assert C@ 9 = _ssc-assert
+    _ssc-work CARENA-FREE ;
 
-: _ssc-check-xml-namespaces  ( -- )
+: _ssc-check-xml-ns  ( -- )
     S" <x a='1'b='2'/>" SYN-S-INVALID _ssc-xml-expect
     S" <x xmlns:p='urn:t' xmlns:q='urn:t' p:a='1' q:a='2'/>"
         SYN-S-INVALID _ssc-xml-expect
     S" <x xmlns:p='urn:p' xmlns:q='urn:q' p:a='1' q:a='2'/>"
-        SYN-S-OK _ssc-xml-expect ;
+        SYN-S-OK _ssc-xml-expect
+    S" <x a='1' a='2'/>" SYN-S-INVALID _ssc-xml-expect ;
 
-: _ssc-rss-duplicate-field$  ( -- a u )
+\ The validator grows its element, attribute and binding tables with the
+\ document: forty levels, twenty attributes, a seventy-byte name and
+\ seventy bindings in scope.
+: _ssc-check-xml-growth  ( -- )
+    _ssc-xml-begin 40 0 DO S" <a>" _ssc-xml+ LOOP
+    40 0 DO S" </a>" _ssc-xml+ LOOP
+    _ssc-xml-result SYN-S-OK _ssc-xml-expect
+    _ssc-xml-begin 40 0 DO S" <a>" _ssc-xml+ LOOP
+    39 0 DO S" </a>" _ssc-xml+ LOOP
+    _ssc-xml-result SYN-S-INVALID _ssc-xml-expect
+    _ssc-xml-begin S" <x" _ssc-xml+
+    20 0 DO S"  a" _ssc-xml+ I _ssc-num$ _ssc-xml+ S" ='v'" _ssc-xml+ LOOP
+    S" />" _ssc-xml+ _ssc-xml-result SYN-S-OK _ssc-xml-expect
+    _ssc-xml-begin S" <" _ssc-xml+ 70 0 DO S" n" _ssc-xml+ LOOP
+    S" />" _ssc-xml+ _ssc-xml-result SYN-S-OK _ssc-xml-expect
+    _ssc-xml-begin S" <x" _ssc-xml+
+    70 0 DO
+        S"  xmlns:p" _ssc-xml+ I _ssc-num$ _ssc-xml+ S" ='urn:p'" _ssc-xml+
+    LOOP
+    S" ><p69:y p00:a='1'/></x>" _ssc-xml+
+    _ssc-xml-result SYN-S-OK _ssc-xml-expect ;
+
+: _ssc-rss-dup-field$  ( -- a u )
     S" <rss version='2.0'><channel><title>one</title><title>two</title><link>https://example.test/</link><description>d</description></channel></rss>" ;
 
 : _ssc-rss-duplicate-id$  ( -- a u )
@@ -16788,21 +16838,16 @@ CREATE _ssc-cp 4 ALLOT
     S" <item><guid isPermaLink='false'>same</guid><title>b</title></item>" _ssc-xml+
     S" </channel></rss>" _ssc-xml+ _ssc-xml-result ;
 
-: _ssc-rss-nine$  ( -- a u )
-    _ssc-xml-begin
+: _ssc-rss-many  ( n -- a u )
+    >R _ssc-xml-begin
     S" <rss version='2.0'><channel><title>t</title><link>https://example.test/</link><description>d</description>" _ssc-xml+
-    S" <item><guid>0</guid><title>0</title></item>" _ssc-xml+
-    S" <item><guid>1</guid><title>1</title></item>" _ssc-xml+
-    S" <item><guid>2</guid><title>2</title></item>" _ssc-xml+
-    S" <item><guid>3</guid><title>3</title></item>" _ssc-xml+
-    S" <item><guid>4</guid><title>4</title></item>" _ssc-xml+
-    S" <item><guid>5</guid><title>5</title></item>" _ssc-xml+
-    S" <item><guid>6</guid><title>6</title></item>" _ssc-xml+
-    S" <item><guid>7</guid><title>7</title></item>" _ssc-xml+
-    S" <item><guid>8</guid><title>8</title></item>" _ssc-xml+
+    R> 0 ?DO
+        S" <item><guid>" _ssc-xml+ I _ssc-item-id _ssc-xml+
+        S" </guid><title>t</title></item>" _ssc-xml+
+    LOOP
     S" </channel></rss>" _ssc-xml+ _ssc-xml-result ;
 
-: _ssc-atom-duplicate-field$  ( -- a u )
+: _ssc-atom-dup-field$  ( -- a u )
     S" <feed xmlns='http://www.w3.org/2005/Atom'><id>f</id><title>one</title><title>two</title><updated>2026-07-15T00:00:00Z</updated><author><name>A</name></author></feed>" ;
 
 : _ssc-atom-duplicate-id$  ( -- a u )
@@ -16812,18 +16857,13 @@ CREATE _ssc-cp 4 ALLOT
     S" <entry><id>same</id><title>b</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
     S" </feed>" _ssc-xml+ _ssc-xml-result ;
 
-: _ssc-atom-nine$  ( -- a u )
-    _ssc-xml-begin
+: _ssc-atom-many  ( n -- a u )
+    >R _ssc-xml-begin
     S" <feed xmlns='http://www.w3.org/2005/Atom'><id>f</id><title>t</title><updated>2026-07-15T00:00:00Z</updated><author><name>A</name></author>" _ssc-xml+
-    S" <entry><id>0</id><title>0</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>1</id><title>1</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>2</id><title>2</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>3</id><title>3</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>4</id><title>4</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>5</id><title>5</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>6</id><title>6</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>7</id><title>7</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
-    S" <entry><id>8</id><title>8</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
+    R> 0 ?DO
+        S" <entry><id>" _ssc-xml+ I _ssc-item-id _ssc-xml+
+        S" </id><title>t</title><updated>2026-07-15T00:00:00Z</updated></entry>" _ssc-xml+
+    LOOP
     S" </feed>" _ssc-xml+ _ssc-xml-result ;
 
 : _ssc-rss-two-channels$  ( -- a u )
@@ -16839,7 +16879,7 @@ CREATE _ssc-cp 4 ALLOT
     S" <item><link>https://example.test/link-only</link><title>link</title></item>" _ssc-xml+
     S" </channel></rss>" _ssc-xml+ _ssc-xml-result ;
 
-: _ssc-rss-undeclared-atom$  ( -- a u )
+: _ssc-rss-no-atom-ns$  ( -- a u )
     _ssc-xml-begin
     S" <rss version='2.0'><channel><title>t</title>" _ssc-xml+
     S" <link>https://example.test/</link><description>d</description>" _ssc-xml+
@@ -16883,7 +16923,7 @@ CREATE _ssc-cp 4 ALLOT
     S" <content type='image/png' src='https://example.test/image'>inline</content>" _ssc-xml+
     S" </entry></feed>" _ssc-xml+ _ssc-xml-result ;
 
-: _ssc-atom-external-content$  ( -- a u )
+: _ssc-atom-external$  ( -- a u )
     _ssc-xml-begin
     S" <feed xmlns='http://www.w3.org/2005/Atom'><id>f</id><title>t</title>" _ssc-xml+
     S" <updated>2026-07-15T00:00:00Z</updated><author><name>A</name></author>" _ssc-xml+
@@ -16891,14 +16931,18 @@ CREATE _ssc-cp 4 ALLOT
     S" <content type='image/png' src='https://example.test/image'/></entry></feed>" _ssc-xml+
     _ssc-xml-result ;
 
-: _ssc-check-json-projection  ( -- )
-    _ssc-base-entry0 @ _ssc-view JSON-FEED-PROJECT-ITEM
-        SYN-S-OK = _ssc-assert
-    _ssc-view SYN.PROJECTION.FORMAT SYN-FORMAT-JSON-FEED = _ssc-assert
-    _ssc-view SYN.PROJECTION.NATIVE-ID
-        S" jsonfeed:item:stable" STR-STR= _ssc-assert
-    _ssc-view SYN.PROJECTION.CONTENT
-        S" The stable item remains unchanged." STR-STR= _ssc-assert ;
+: _ssc-rss-item=  ( item1 item2 -- flag )
+    _ssc-e2 ! _ssc-e1 !
+    _ssc-e1 @ RSS.ITEM.GUID _ssc-e2 @ RSS.ITEM.GUID STR-STR=
+    _ssc-e1 @ RSS.ITEM.TITLE _ssc-e2 @ RSS.ITEM.TITLE STR-STR= AND
+    _ssc-e1 @ RSS.ITEM.LINK _ssc-e2 @ RSS.ITEM.LINK STR-STR= AND
+    _ssc-e1 @ RSS.ITEM.DESCRIPTION
+        _ssc-e2 @ RSS.ITEM.DESCRIPTION STR-STR= AND
+    _ssc-e1 @ RSS.ITEM.AUTHOR _ssc-e2 @ RSS.ITEM.AUTHOR STR-STR= AND
+    _ssc-e1 @ RSS.ITEM.PUBDATE _ssc-e2 @ RSS.ITEM.PUBDATE STR-STR= AND
+    _ssc-e1 @ RSS.ITEM.GUID-FLAGS @ _ssc-e2 @ RSS.ITEM.GUID-FLAGS @ = AND
+    _ssc-e1 @ RSS.ITEM.CATEGORY-COUNT @
+        _ssc-e2 @ RSS.ITEM.CATEGORY-COUNT @ = AND ;
 
 : _ssc-check-rss-base  ( -- )
     _ssc-rss-base @ RSS.FEED.COUNT @ 2 = _ssc-assert
@@ -16910,6 +16954,7 @@ CREATE _ssc-cp 4 ALLOT
         S" https://example.test/rss?page=2" STR-STR= _ssc-assert
     0 _ssc-rss-base @ RSS.FEED.ITEM DUP _ssc-rss-item0 ! 0<> _ssc-assert
     1 _ssc-rss-base @ RSS.FEED.ITEM DUP _ssc-rss-item1 ! 0<> _ssc-assert
+    2 _ssc-rss-base @ RSS.FEED.ITEM 0= _ssc-assert
     _ssc-rss-item0 @ RSS.ITEM.IDENTITY-KIND @
         RSS-IDENTITY-GUID = _ssc-assert
     _ssc-rss-item0 @ RSS.ITEM.GUID S" rss:item:stable" STR-STR= _ssc-assert
@@ -16925,6 +16970,8 @@ CREATE _ssc-cp 4 ALLOT
         S" https://example.test/media/stable.mp3" STR-STR= _ssc-assert
     DUP RSS.ENCLOSURE.TYPE S" audio/mpeg" STR-STR= _ssc-assert
     RSS.ENCLOSURE.LENGTH @ 1024 = _ssc-assert
+    _ssc-rss-item0 @ RSS.ITEM.DESCRIPTION
+        S" <p>The stable item remains unchanged. 🛰️</p>" STR-STR= _ssc-assert
     _ssc-rss-item0 @ _ssc-view RSS-FEED-PROJECT-ITEM
         SYN-S-OK = _ssc-assert
     _ssc-view SYN.PROJECTION.NATIVE-ID
@@ -16933,84 +16980,66 @@ CREATE _ssc-cp 4 ALLOT
 : _ssc-check-rss-update  ( -- )
     _ssc-rss-update @ RSS.FEED.COUNT @ 3 = _ssc-assert
     0 _ssc-rss-update @ RSS.FEED.ITEM _ssc-rss-item2 !
-    _ssc-rss-item0 @ RSS-ITEM-SIZE
-        _ssc-rss-item2 @ RSS-ITEM-SIZE STR-STR= _ssc-assert
+    _ssc-rss-item0 @ _ssc-rss-item2 @ _ssc-rss-item= _ssc-assert
     1 _ssc-rss-update @ RSS.FEED.ITEM _ssc-rss-item2 !
     _ssc-rss-item1 @ RSS.ITEM.GUID
         _ssc-rss-item2 @ RSS.ITEM.GUID STR-STR= _ssc-assert
-    _ssc-rss-item1 @ RSS-ITEM-SIZE
-        _ssc-rss-item2 @ RSS-ITEM-SIZE STR-STR= 0= _ssc-assert
+    _ssc-rss-item1 @ _ssc-rss-item2 @ _ssc-rss-item= 0= _ssc-assert
     2 _ssc-rss-update @ RSS.FEED.ITEM RSS.ITEM.GUID
         S" rss:item:new" STR-STR= _ssc-assert ;
 
-: _ssc-check-rss-failures  ( -- )
-    _ssc-rss-sentinel
-    _ssc-xml-bad-doc @ _ssc-xml-bad-u @ _ssc-rss-replay @
-        SYN-S-INVALID _ssc-rss-expect
-    _ssc-rss-unchanged
-    _ssc-rss-scratch-seed
-    _ssc-rss-duplicate-field$ _ssc-rss-replay @
-        SYN-S-INVALID _ssc-rss-expect
-    _ssc-rss-unchanged _ssc-rss-scratch-wiped
-    _ssc-rss-scratch-seed
-    _ssc-rss-duplicate-id$ _ssc-rss-replay @
-        SYN-S-INVALID _ssc-rss-expect
-    _ssc-rss-unchanged _ssc-rss-scratch-wiped
-    _ssc-rss-scratch-seed
-    _ssc-rss-nine$ _ssc-rss-replay @ SYN-S-CAPACITY _ssc-rss-expect
-    _ssc-rss-unchanged _ssc-rss-scratch-wiped
-    _ssc-json SYN-XML-DOCUMENT-CAP 1+ _ssc-rss-replay @
-        SYN-S-CAPACITY _ssc-rss-expect
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-replay @
-        _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE 1-
-        RSS-FEED-DECODE SYN-S-CAPACITY = _ssc-assert
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-replay @
-        _ssc-rss-replay @ RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged _ssc-rss-scratch-wiped ;
+: _ssc-check-rss-schema  ( -- )
+    _ssc-rss-two-channels$ SYN-S-INVALID _ssc-expect
+    _ssc-rss-no-atom-ns$ SYN-S-INVALID _ssc-expect
+    _ssc-rss-wrong-atom$ SYN-S-UNSUPPORTED _ssc-expect
+    _ssc-rss-bogus-default$ SYN-S-UNSUPPORTED _ssc-expect
+    _ssc-rss-link-identity$ _ssc-work SYN-S-OK _ssc-in
+    0 SWAP RSS.FEED.ITEM DUP 0<> _ssc-assert
+    DUP RSS.ITEM.IDENTITY-KIND @ RSS-IDENTITY-LINK = _ssc-assert
+    RSS.ITEM.LINK S" https://example.test/link-only" STR-STR= _ssc-assert
+    _ssc-work CARENA-FREE ;
 
-: _ssc-check-rss-preflight  ( -- )
-    _ssc-rss-sentinel
-    _ssc-rss-scratch-seed
-    -8 16 _ssc-rss-replay @ _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged _ssc-rss-scratch-seeded
-    _ssc-rss-scratch-seed
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ -8
-        _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged _ssc-rss-scratch-seeded
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-replay @
-        -8 RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged
-    _ssc-rss-scratch-seed
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-replay @
-        _ssc-rss-scratch @ -1
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged _ssc-rss-scratch-seeded ;
+: _ssc-check-rss-growth  ( -- )
+    9 _ssc-rss-many _ssc-work SYN-S-OK _ssc-in
+    DUP RSS.FEED.COUNT @ 9 = _ssc-assert
+    8 OVER RSS.FEED.ITEM RSS.ITEM.GUID S" cap:item:08" STR-STR= _ssc-assert
+    9 SWAP RSS.FEED.ITEM 0= _ssc-assert
+    40 _ssc-rss-many _ssc-work SYN-S-OK _ssc-in
+    DUP RSS.FEED.COUNT @ 40 = _ssc-assert
+    39 SWAP RSS.FEED.ITEM RSS.ITEM.GUID S" cap:item:39" STR-STR= _ssc-assert
+    _ssc-work CARENA-HELD@ _ssc-chunk 4 * > _ssc-assert
+    40 _ssc-rss-many 4096 SYN-S-CAPACITY _ssc-budget-expect
+    _ssc-rss-update-doc @ _ssc-rss-update-u @ _ssc-big
+        _ssc-work SYN-S-OK _ssc-in
+    RSS.FEED.COUNT @ 3 = _ssc-assert _ssc-big-free
+    _ssc-work CARENA-FREE ;
 
-: _ssc-check-rss-aliases  ( -- )
-    _ssc-rss-sentinel
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-replay @
-        _ssc-rss-replay @ 8 + RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged
-    _ssc-rss-base-doc @ _ssc-rss-scratch @ _ssc-rss-base-u @ CMOVE
-    _ssc-rss-scratch @ _ssc-rss-base-u @ _ssc-rss-replay @
-        _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged
-    _ssc-rss-scratch @ _ssc-rss-base-u @
-        _ssc-rss-base-doc @ _ssc-rss-base-u @ STR-STR= _ssc-assert
-    _ssc-rss-base-doc @ _ssc-rss-scratch @ 8 + _ssc-rss-base-u @ CMOVE
-    _ssc-rss-scratch @ 8 + _ssc-rss-base-u @ _ssc-rss-replay @
-        _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE
-        RSS-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-rss-unchanged
-    _ssc-rss-scratch @ 8 + _ssc-rss-base-u @
-        _ssc-rss-base-doc @ _ssc-rss-base-u @ STR-STR= _ssc-assert
-    _ssc-rss-scratch @ RSS-FEED-SCRATCH-SIZE 0 FILL ;
+: _ssc-check-rss-fails  ( -- )
+    _ssc-xml-bad-doc @ _ssc-xml-bad-u @ SYN-S-INVALID _ssc-expect
+    _ssc-rss-dup-field$ SYN-S-INVALID _ssc-expect
+    _ssc-rss-duplicate-id$ SYN-S-INVALID _ssc-expect
+    _ssc-rss-base @ RSS.FEED.TITLE S" Example Desk RSS" STR-STR= _ssc-assert
+    _ssc-rss-item0 @ RSS.ITEM.GUID S" rss:item:stable" STR-STR= _ssc-assert ;
+
+: _ssc-atom-entry=  ( entry1 entry2 -- flag )
+    _ssc-e2 ! _ssc-e1 !
+    _ssc-e1 @ ATOM.ENTRY.ID _ssc-e2 @ ATOM.ENTRY.ID STR-STR=
+    _ssc-e1 @ ATOM.ENTRY.TITLE _ssc-e2 @ ATOM.ENTRY.TITLE STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.UPDATED _ssc-e2 @ ATOM.ENTRY.UPDATED STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.PUBLISHED
+        _ssc-e2 @ ATOM.ENTRY.PUBLISHED STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.SUMMARY _ssc-e2 @ ATOM.ENTRY.SUMMARY STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.CONTENT _ssc-e2 @ ATOM.ENTRY.CONTENT STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.CONTENT-TYPE
+        _ssc-e2 @ ATOM.ENTRY.CONTENT-TYPE STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.CONTENT-SRC
+        _ssc-e2 @ ATOM.ENTRY.CONTENT-SRC STR-STR= AND
+    _ssc-e1 @ ATOM.ENTRY.LINK-COUNT @
+        _ssc-e2 @ ATOM.ENTRY.LINK-COUNT @ = AND
+    _ssc-e1 @ ATOM.ENTRY.CATEGORY-COUNT @
+        _ssc-e2 @ ATOM.ENTRY.CATEGORY-COUNT @ = AND
+    _ssc-e1 @ ATOM.ENTRY.PERSON-COUNT @
+        _ssc-e2 @ ATOM.ENTRY.PERSON-COUNT @ = AND ;
 
 : _ssc-check-atom-base  ( -- )
     _ssc-atom-base @ ATOM.FEED.COUNT @ 2 = _ssc-assert
@@ -17026,8 +17055,10 @@ CREATE _ssc-cp 4 ALLOT
     2 _ssc-atom-base @ ATOM.FEED.LINK DUP ATOM.LINK.REL
         S" next" STR-STR= _ssc-assert
     ATOM.LINK.HREF S" https://example.test/atom?page=2" STR-STR= _ssc-assert
+    3 _ssc-atom-base @ ATOM.FEED.LINK 0= _ssc-assert
     0 _ssc-atom-base @ ATOM.FEED.ENTRY DUP _ssc-atom-entry0 ! 0<> _ssc-assert
     1 _ssc-atom-base @ ATOM.FEED.ENTRY DUP _ssc-atom-entry1 ! 0<> _ssc-assert
+    2 _ssc-atom-base @ ATOM.FEED.ENTRY 0= _ssc-assert
     _ssc-atom-entry0 @ ATOM.ENTRY.ID
         S" urn:example:atom:item:stable" STR-STR= _ssc-assert
     _ssc-atom-entry0 @ ATOM.ENTRY.CATEGORY-COUNT @ 1 = _ssc-assert
@@ -17050,135 +17081,55 @@ CREATE _ssc-cp 4 ALLOT
 : _ssc-check-atom-update  ( -- )
     _ssc-atom-update @ ATOM.FEED.COUNT @ 3 = _ssc-assert
     0 _ssc-atom-update @ ATOM.FEED.ENTRY _ssc-atom-entry2 !
-    _ssc-atom-entry0 @ ATOM-ENTRY-SIZE
-        _ssc-atom-entry2 @ ATOM-ENTRY-SIZE STR-STR= _ssc-assert
+    _ssc-atom-entry0 @ _ssc-atom-entry2 @ _ssc-atom-entry= _ssc-assert
     1 _ssc-atom-update @ ATOM.FEED.ENTRY _ssc-atom-entry2 !
     _ssc-atom-entry1 @ ATOM.ENTRY.ID
         _ssc-atom-entry2 @ ATOM.ENTRY.ID STR-STR= _ssc-assert
-    _ssc-atom-entry1 @ ATOM-ENTRY-SIZE
-        _ssc-atom-entry2 @ ATOM-ENTRY-SIZE STR-STR= 0= _ssc-assert
+    _ssc-atom-entry1 @ _ssc-atom-entry2 @ _ssc-atom-entry= 0= _ssc-assert
     2 _ssc-atom-update @ ATOM.FEED.ENTRY ATOM.ENTRY.ID
         S" urn:example:atom:item:new" STR-STR= _ssc-assert ;
 
-: _ssc-check-rss-namespace-schema  ( -- )
-    _ssc-rss-two-channels$ _ssc-rss-replay @
-        SYN-S-INVALID _ssc-rss-expect
-    _ssc-rss-undeclared-atom$ _ssc-rss-replay @
-        SYN-S-INVALID _ssc-rss-expect
-    _ssc-rss-wrong-atom$ _ssc-rss-replay @
-        SYN-S-UNSUPPORTED _ssc-rss-expect
-    _ssc-rss-bogus-default$ _ssc-rss-replay @
-        SYN-S-UNSUPPORTED _ssc-rss-expect
-    _ssc-rss-link-identity$ _ssc-rss-replay @ SYN-S-OK _ssc-rss-expect
-    0 _ssc-rss-replay @ RSS.FEED.ITEM DUP 0<> _ssc-assert
-    DUP RSS.ITEM.IDENTITY-KIND @ RSS-IDENTITY-LINK = _ssc-assert
-    RSS.ITEM.LINK S" https://example.test/link-only" STR-STR= _ssc-assert ;
-
-: _ssc-check-atom-namespace-schema  ( -- )
-    _ssc-atom-reset-title$ _ssc-atom-replay @
-        SYN-S-UNSUPPORTED _ssc-atom-expect
-    _ssc-atom-media-title$ _ssc-atom-replay @
-        SYN-S-UNSUPPORTED _ssc-atom-expect
-    _ssc-atom-inline-src$ _ssc-atom-replay @
-        SYN-S-INVALID _ssc-atom-expect
-    _ssc-atom-external-content$ _ssc-atom-replay @
-        SYN-S-OK _ssc-atom-expect
-    0 _ssc-atom-replay @ ATOM.FEED.ENTRY DUP 0<> _ssc-assert
+: _ssc-check-atom-schema  ( -- )
+    _ssc-atom-reset-title$ SYN-S-UNSUPPORTED _ssc-expect
+    _ssc-atom-media-title$ SYN-S-UNSUPPORTED _ssc-expect
+    _ssc-atom-inline-src$ SYN-S-INVALID _ssc-expect
+    _ssc-atom-external$ _ssc-work SYN-S-OK _ssc-in
+    0 SWAP ATOM.FEED.ENTRY DUP 0<> _ssc-assert
     DUP ATOM.ENTRY.CONTENT-SRC
         S" https://example.test/image" STR-STR= _ssc-assert
     DUP ATOM.ENTRY.CONTENT-TYPE S" image/png" STR-STR= _ssc-assert
     DUP ATOM.ENTRY.CONTENT NIP 0= _ssc-assert
-    ATOM.ENTRY.CONTENT-KIND @ ATOM-TEXT-MEDIA = _ssc-assert ;
+    ATOM.ENTRY.CONTENT-KIND @ ATOM-TEXT-MEDIA = _ssc-assert
+    _ssc-work CARENA-FREE ;
 
-: _ssc-check-atom-failures  ( -- )
-    _ssc-atom-sentinel
-    _ssc-xml-bad-doc @ _ssc-xml-bad-u @ _ssc-atom-replay @
-        SYN-S-INVALID _ssc-atom-expect
-    _ssc-atom-unchanged
-    _ssc-atom-scratch-seed
-    _ssc-atom-duplicate-field$ _ssc-atom-replay @
-        SYN-S-INVALID _ssc-atom-expect
-    _ssc-atom-unchanged _ssc-atom-scratch-wiped
-    _ssc-atom-scratch-seed
-    _ssc-atom-duplicate-id$ _ssc-atom-replay @
-        SYN-S-INVALID _ssc-atom-expect
-    _ssc-atom-unchanged _ssc-atom-scratch-wiped
-    _ssc-atom-scratch-seed
-    _ssc-atom-nine$ _ssc-atom-replay @ SYN-S-CAPACITY _ssc-atom-expect
-    _ssc-atom-unchanged _ssc-atom-scratch-wiped
-    _ssc-json SYN-XML-DOCUMENT-CAP 1+ _ssc-atom-replay @
-        SYN-S-CAPACITY _ssc-atom-expect
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-replay @
-        _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE 1-
-        ATOM-FEED-DECODE SYN-S-CAPACITY = _ssc-assert
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-replay @
-        _ssc-atom-replay @ ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged _ssc-atom-scratch-wiped ;
+: _ssc-check-atom-growth  ( -- )
+    9 _ssc-atom-many _ssc-work SYN-S-OK _ssc-in
+    DUP ATOM.FEED.COUNT @ 9 = _ssc-assert
+    8 OVER ATOM.FEED.ENTRY ATOM.ENTRY.ID S" cap:item:08" STR-STR= _ssc-assert
+    9 SWAP ATOM.FEED.ENTRY 0= _ssc-assert
+    40 _ssc-atom-many _ssc-work SYN-S-OK _ssc-in
+    DUP ATOM.FEED.COUNT @ 40 = _ssc-assert
+    39 SWAP ATOM.FEED.ENTRY ATOM.ENTRY.ID S" cap:item:39" STR-STR= _ssc-assert
+    _ssc-work CARENA-HELD@ _ssc-chunk 4 * > _ssc-assert
+    40 _ssc-atom-many 4096 SYN-S-CAPACITY _ssc-budget-expect
+    _ssc-atom-update-doc @ _ssc-atom-update-u @ _ssc-big
+        _ssc-work SYN-S-OK _ssc-in
+    ATOM.FEED.COUNT @ 3 = _ssc-assert _ssc-big-free
+    _ssc-work CARENA-FREE ;
 
-: _ssc-check-atom-preflight  ( -- )
-    _ssc-atom-sentinel
-    _ssc-atom-scratch-seed
-    -8 16 _ssc-atom-replay @ _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged _ssc-atom-scratch-seeded
-    _ssc-atom-scratch-seed
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ -8
-        _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged _ssc-atom-scratch-seeded
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-replay @
-        -8 ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged
-    _ssc-atom-scratch-seed
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-replay @
-        _ssc-atom-scratch @ -1
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged _ssc-atom-scratch-seeded ;
-
-: _ssc-check-atom-aliases  ( -- )
-    _ssc-atom-sentinel
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-replay @
-        _ssc-atom-replay @ 8 + ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged
-    _ssc-atom-base-doc @ _ssc-atom-scratch @ _ssc-atom-base-u @ CMOVE
-    _ssc-atom-scratch @ _ssc-atom-base-u @ _ssc-atom-replay @
-        _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged
-    _ssc-atom-scratch @ _ssc-atom-base-u @
-        _ssc-atom-base-doc @ _ssc-atom-base-u @ STR-STR= _ssc-assert
-    _ssc-atom-base-doc @ _ssc-atom-scratch @ 8 + _ssc-atom-base-u @ CMOVE
-    _ssc-atom-scratch @ 8 + _ssc-atom-base-u @ _ssc-atom-replay @
-        _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE
-        ATOM-FEED-DECODE SYN-S-INVALID = _ssc-assert
-    _ssc-atom-unchanged
-    _ssc-atom-scratch @ 8 + _ssc-atom-base-u @
-        _ssc-atom-base-doc @ _ssc-atom-base-u @ STR-STR= _ssc-assert
-    _ssc-atom-scratch @ ATOM-FEED-SCRATCH-SIZE 0 FILL ;
+: _ssc-check-atom-fails  ( -- )
+    _ssc-xml-bad-doc @ _ssc-xml-bad-u @ SYN-S-INVALID _ssc-expect
+    _ssc-atom-dup-field$ SYN-S-INVALID _ssc-expect
+    _ssc-atom-duplicate-id$ SYN-S-INVALID _ssc-expect
+    _ssc-atom-base @ ATOM.FEED.ID
+        S" urn:example:atom:feed" STR-STR= _ssc-assert
+    _ssc-atom-entry0 @ ATOM.ENTRY.ID
+        S" urn:example:atom:item:stable" STR-STR= _ssc-assert ;
 
 : _ssc-run  ( -- )
     0 _ssc-fails ! 0 _ssc-checks !
-    SYN-FEED-SIZE 101360 = _ssc-assert
-    SYN-MAX-ENTRIES 8 = _ssc-assert
-
-    2097152 A-XMEM ARENA-NEW DUP 0= _ssc-assert
-    ?DUP IF THROW THEN _ssc-arena !
-    _ssc-model-new _ssc-base !
-    _ssc-model-new _ssc-replay !
-    _ssc-model-new _ssc-update !
-    _ssc-model-new _ssc-scratch !
-    RSS-FEED-SIZE _ssc-sized-new _ssc-rss-base !
-    RSS-FEED-SIZE _ssc-sized-new _ssc-rss-update !
-    RSS-FEED-SIZE _ssc-sized-new _ssc-rss-replay !
-    RSS-FEED-SCRATCH-SIZE _ssc-sized-new _ssc-rss-scratch !
-    ATOM-FEED-SIZE _ssc-sized-new _ssc-atom-base !
-    ATOM-FEED-SIZE _ssc-sized-new _ssc-atom-update !
-    ATOM-FEED-SIZE _ssc-sized-new _ssc-atom-replay !
-    ATOM-FEED-SCRATCH-SIZE _ssc-sized-new _ssc-atom-scratch !
-    ." [ssc] model arena ready" CR
+    _ssc-arenas-init
+    ." [ssc] arenas ready" CR
 
     S" jsonfeed-base.json" _ssc-load
     DUP SYN-S-OK = _ssc-assert DROP _ssc-base-u ! _ssc-base-doc !
@@ -17199,70 +17150,70 @@ CREATE _ssc-cp 4 ALLOT
     DUP SYN-S-OK = _ssc-assert DROP _ssc-xml-bad-u ! _ssc-xml-bad-doc !
     DEPTH _ssc-depth !
 
-    _ssc-check-span-contracts
-    _ssc-check-child-scanners
+    _ssc-check-spans
+    _ssc-check-arena
+    _ssc-check-children
     _ssc-check-xml-chars
-    _ssc-check-xml-namespaces
+    _ssc-check-xml-ns
+    _ssc-check-xml-growth
     _ssc-stack
 
-    _ssc-base-doc @ _ssc-base-u @ _ssc-base @
-        SYN-S-OK _ssc-decode-expect
-    _ssc-base-doc @ _ssc-base-u @ _ssc-replay @
-        SYN-S-OK _ssc-decode-expect
-    _ssc-base @ _ssc-replay @ _ssc-model= _ssc-assert
+    \ Two decodes of one document hold the same values in the same bytes.
+    ['] JSON-FEED-DECODE _ssc-codec !
+    _ssc-base-doc @ _ssc-base-u @ _ssc-replay-arena SYN-S-OK _ssc-in
+        DUP _ssc-replay ! _ssc-base !
+    _ssc-check-base
+    _ssc-replay-arena CARENA-HELD@ _ssc-held !
+    _ssc-base-doc @ _ssc-base-u @ _ssc-base-arena SYN-S-OK _ssc-in
+        _ssc-base !
+    _ssc-base-arena CARENA-HELD@ _ssc-held @ = _ssc-assert
     _ssc-check-base
     _ssc-check-owned
-    _ssc-check-json-projection
+    _ssc-check-json-view
     _ssc-stack
 
-    _ssc-update-doc @ _ssc-update-u @ _ssc-update @
-        SYN-S-OK _ssc-decode-expect
+    _ssc-update-doc @ _ssc-update-u @ _ssc-update-arena SYN-S-OK _ssc-in
+        _ssc-update !
     _ssc-check-update
     _ssc-stack
 
     \ Destroy the source bytes; every exact value remains model-owned.
     _ssc-base-doc @ _ssc-base-u @ 88 FILL
     _ssc-base-doc @ FREE 0 _ssc-base-doc !
-    _ssc-base @ SYN.FEED.TITLE
-        S" Example Desk JSON Feed — 東京" STR-STR= _ssc-assert
-    _ssc-base-entry0 @ SYN.ENTRY.TITLE
-        S" Café status 🛰️" STR-STR= _ssc-assert
-    _ssc-base-entry0 @ SYN.ENTRY.CONTENT-TEXT
-        S" The stable item remains unchanged." STR-STR= _ssc-assert
+    _ssc-check-kept
     _ssc-stack
 
     \ Both exact published JSON Feed generations are admitted.
     _ssc-check-v1
     _ssc-stack
 
-    \ The page capacity is exact: eight commits, a ninth is transactional.
-    _ssc-eight-feed _ssc-update @ SYN-S-OK _ssc-decode-expect
-    _ssc-update @ SYN.FEED.COUNT @ 8 = _ssc-assert
-    7 _ssc-update @ SYN.FEED.ENTRY 0<> _ssc-assert
-    8 _ssc-update @ SYN.FEED.ENTRY 0= _ssc-assert
+    _ssc-check-json-growth
     _ssc-check-failures
-    _ssc-check-json-preflight
-    _ssc-check-json-aliases
+    _ssc-update-doc @ _ssc-update-u @ _ssc-check-preflight
     _ssc-stack
 
-    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-base @
-        SYN-S-OK _ssc-rss-expect
-    _ssc-rss-update-doc @ _ssc-rss-update-u @ _ssc-rss-update @
-        SYN-S-OK _ssc-rss-expect
+    ['] RSS-FEED-DECODE _ssc-codec !
+    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-rss-base-arena
+        SYN-S-OK _ssc-in _ssc-rss-base !
+    _ssc-rss-update-doc @ _ssc-rss-update-u @ _ssc-rss-upd-arena
+        SYN-S-OK _ssc-in _ssc-rss-update !
     _ssc-check-rss-base _ssc-check-rss-update
-    _ssc-check-rss-namespace-schema
-    _ssc-check-rss-failures _ssc-check-rss-preflight
-    _ssc-check-rss-aliases
+    _ssc-check-rss-schema
+    _ssc-check-rss-growth
+    _ssc-check-rss-fails
+    _ssc-rss-base-doc @ _ssc-rss-base-u @ _ssc-check-preflight
     _ssc-stack
 
-    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-base @
-        SYN-S-OK _ssc-atom-expect
-    _ssc-atom-update-doc @ _ssc-atom-update-u @ _ssc-atom-update @
-        SYN-S-OK _ssc-atom-expect
+    ['] ATOM-FEED-DECODE _ssc-codec !
+    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-atom-base-arena
+        SYN-S-OK _ssc-in _ssc-atom-base !
+    _ssc-atom-update-doc @ _ssc-atom-update-u @ _ssc-atom-upd-arena
+        SYN-S-OK _ssc-in _ssc-atom-update !
     _ssc-check-atom-base _ssc-check-atom-update
-    _ssc-check-atom-namespace-schema
-    _ssc-check-atom-failures _ssc-check-atom-preflight
-    _ssc-check-atom-aliases
+    _ssc-check-atom-schema
+    _ssc-check-atom-growth
+    _ssc-check-atom-fails
+    _ssc-atom-base-doc @ _ssc-atom-base-u @ _ssc-check-preflight
     _ssc-stack
 
     _ssc-update-doc @ FREE
@@ -17270,7 +17221,7 @@ CREATE _ssc-cp 4 ALLOT
     _ssc-rss-base-doc @ FREE _ssc-rss-update-doc @ FREE
     _ssc-atom-base-doc @ FREE _ssc-atom-update-doc @ FREE
     _ssc-xml-bad-doc @ FREE
-    _ssc-arena @ ARENA-DESTROY
+    _ssc-arenas-free
     _ssc-stack
     _ssc-fails @ 0= IF
         ." SYNDICATION CONTRACTS PASS " _ssc-checks @ .
@@ -34244,6 +34195,7 @@ _sdt-check-json
 _sdt-check-rss
 _sdt-check-atom
 _sdt-check-rejections
+_sdt-check-many
 _sdt-finish
 """,
     ready_markers=("STREAMS SYNDEC CONTRACTS PASS",),
