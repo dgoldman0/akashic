@@ -909,6 +909,9 @@ def test_library_applet_profiles_package_the_library_owned_applet() -> None:
         "tui/applets/library/capability-work.f",
         "tui/applets/library/capabilities.f",
         "tui/applets/library/controller.f",
+        # The pack size Desk's system settings may ask for, which the
+        # controller gives its repository before each open.
+        "tui/applets/library/pack-size-setting.f",
         "tui/applets/library/view.f",
         # Inside Desk the applet publishes its documents' owner over this
         # projection of its service.
@@ -2091,6 +2094,9 @@ def test_desktop_apt1_profile_has_complete_additive_rich_closure() -> None:
         "tui/uidl-root-facts.f",
         "tui/desk-system-settings.f",
         "tui/platform/settings-disk.f",
+        # The composition gives the Library the pack size the system
+        # settings ask for, so the shared settings reader imports no applet.
+        "tui/applets/library/pack-size-setting.f",
     }
     retired_prototypes = {
         "tui/rich-terminal/uidl-projector.f",

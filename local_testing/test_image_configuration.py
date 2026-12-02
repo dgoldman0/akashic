@@ -159,6 +159,8 @@ def test_unknown_tables_and_keys_are_refused_by_name(tmp_path, extra, message):
         ("[machine]\nmemory-mib = true\n", "machine.memory-mib must be a whole number"),
         ("[network]\nenabled = 1\n", "network.enabled must be a boolean"),
         ("[desk.rich-terminal]\nsafe-mode = 1\n", "desk.rich-terminal.safe-mode must be a boolean"),
+        ("[desk.library]\npack-size-bytes = \"1 MiB\"\n",
+         "desk.library.pack-size-bytes must be a whole number"),
         ("[machine]\ncores = 5\n", "machine.cores must be 1 to 4"),
         ("[volumes.user]\nsize-mib = 0\n", "volumes.user.size-mib must be above zero"),
     ),

@@ -14,8 +14,10 @@
 \  order for a caller that copies the ones it still names, and lists the
 \  two folders for the caller's sweep.  OBJS-VOLUME-POLICY reads the volume's facts
 \  for the caller: a text at least the volume's bytes per inode long gets
-\  a file of its own, no text does on a volume whose names are shorter
-\  than 64 bytes, and a pack is cut at the volume's size / 64.
+\  a file of its own, and no text does on a volume whose names are shorter
+\  than 64 bytes.  The caller decides the size a pack is cut at, and
+\  OBJS-VOLUME-ROOM gives it the volume's free bytes and free file entries
+\  to decide by.
 \
 \  A file of its own is written under a temporary name, synced, renamed
 \  to the digest and the volume synced, so a digest name always holds a
@@ -67,9 +69,8 @@ REQUIRE text-delta.f
 64    CONSTANT OBJS-HEADER-SIZE
 32    CONSTANT OBJS-DIGEST-SIZE
 \ A loose text's name is its digest in hex, so the volume's names must
-\ take 64 bytes.  A pack is cut at the volume's size divided by 64.
+\ take 64 bytes.
 64    CONSTANT OBJS-LOOSE-NAME-U
-64    CONSTANT OBJS-PACK-DIVISOR
 
 0x31545854424F5050 CONSTANT _OBJS-MAGIC        \ a text record
 0x31544C44424F5050 CONSTANT _OBJS-DELTA-MAGIC  \ a delta record
@@ -174,8 +175,7 @@ PERSIST-PATH-MAX 1+ 7 + -8 AND CONSTANT _OBJS-PATH-CAP
  72 CONSTANT _OBS-OBJECTS
 _OBS-OBJECTS _OBJS-PATH-CAP + CONSTANT _OBS-PACKS-U
 _OBS-PACKS-U 8 + CONSTANT _OBS-PACKS
-_OBS-PACKS _OBJS-PATH-CAP + CONSTANT _OBS-STATFS
-_OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
+_OBS-PACKS _OBJS-PATH-CAP + CONSTANT OBJS-SIZE
 
 : _OBS.MAGIC          ( store -- a ) _OBS-MAGIC + ;
 : _OBS.VFS            ( store -- a ) _OBS-VFS + ;
@@ -189,7 +189,6 @@ _OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
 : _OBS.OBJECTS        ( store -- a ) _OBS-OBJECTS + ;
 : _OBS.PACKS-U        ( store -- a ) _OBS-PACKS-U + ;
 : _OBS.PACKS          ( store -- a ) _OBS-PACKS + ;
-: _OBS.STATFS         ( store -- a ) _OBS-STATFS + ;
 
 : OBJS-VALID?  ( store -- flag )
     DUP 0= IF EXIT THEN
@@ -220,10 +219,16 @@ _OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
     DUP 1 = IF 2DROP -1 EXIT THEN
     + 1- C@ [CHAR] / <> ;
 
+\ Whether LOOSE-MIN and PACK-SIZE make a policy: LOOSE-MIN is the length
+\ from which a text gets a file of its own, 0 when every text does and -1
+\ when none does; PACK-SIZE is the size a pack is cut at, at least one
+\ byte when any text goes to a pack.
+: _OBJS-POLICY?  ( loose-min pack-size -- flag )
+    OVER -1 < IF 2DROP 0 EXIT THEN
+    SWAP 0<> SWAP 1 < AND 0= ;
+
 \ Bind a store to VFS with its two folders, absolute paths without a
-\ trailing separator.  LOOSE-MIN is the length from which a text gets a
-\ file of its own, or -1 when none does; PACK-SIZE is the size a pack is
-\ cut at, at least one byte when any text goes to a pack.
+\ trailing separator, and the policy LOOSE-MIN and PACK-SIZE make.
 : OBJS-INIT
   ( objects-a objects-u packs-a packs-u loose-min pack-size vfs store -- status )
     >R
@@ -232,8 +237,7 @@ _OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
         _OBJS-DROP7 R> DROP PERSIST-S-INVALID EXIT
     THEN
     DUP 0= IF _OBJS-DROP7 R> DROP PERSIST-S-INVALID EXIT THEN
-    2 PICK -1 < IF _OBJS-DROP7 R> DROP PERSIST-S-INVALID EXIT THEN
-    2 PICK 0<> 2 PICK 1 < AND IF
+    2 PICK 2 PICK _OBJS-POLICY? 0= IF
         _OBJS-DROP7 R> DROP PERSIST-S-INVALID EXIT
     THEN
     4 PICK 4 PICK _OBJS-FOLDER-PATH? 0=
@@ -249,6 +253,14 @@ _OBS-STATFS VFS-STATFS-SIZE + CONSTANT OBJS-SIZE
     DUP R@ _OBS.OBJECTS-U ! R@ _OBS.OBJECTS SWAP MOVE
     _OBJS-STORE-MAGIC R@ _OBS.MAGIC !
     R> DROP PERSIST-S-OK ;
+
+\ Give a bound store a new policy, as an owner that learns the size its
+\ packs are cut at only once its index is open does.  Packs written
+\ before keep their sizes.
+: OBJS-POLICY!  ( loose-min pack-size store -- status )
+    DUP OBJS-VALID? 0= IF DROP 2DROP PERSIST-S-INVALID EXIT THEN
+    >R 2DUP _OBJS-POLICY? 0= IF 2DROP R> DROP PERSIST-S-INVALID EXIT THEN
+    R@ _OBS.PACK-SIZE ! R> _OBS.LOOSE-MIN ! PERSIST-S-OK ;
 
 \ A fault hook ( point ordinal context -- status ) runs at each step of
 \ a write and a removal, ORDINAL counting the steps since the hook was
@@ -475,45 +487,31 @@ _OBW-TDELTA TDELTA-WORK-SIZE + CONSTANT OBJS-WORK-SIZE
     DUP VFS-IOR-REASON VFS-R-OVERFLOW = IF DROP PERSIST-S-CORRUPT EXIT THEN
     _OBJS-IOR>STATUS _OBJS-MISSING>CORRUPT ;
 
-\ The policy the volume's facts give: the length from which a text gets
-\ a file of its own (-1 for none) and the size a pack is cut at.  A
-\ volume without STATFS reports no inode table, so every text there gets
-\ a file of its own and no pack is cut.  STATFS is a caller's buffer of
+\ The length from which a text gets a file of its own, as the volume's
+\ facts give it: the volume's bytes per inode, or -1 where its names hold
+\ fewer than 64 bytes and no text gets a file of its own.  A volume
+\ without STATFS reports no inode table, so every text there gets a file
+\ of its own (0) and no pack is cut.  STATFS is a caller's buffer of
 \ VFS-STATFS-SIZE bytes.
-: OBJS-VOLUME-POLICY  ( vfs statfs -- loose-min pack-size status )
+: OBJS-VOLUME-POLICY  ( vfs statfs -- loose-min status )
     DUP 0= OVER VFS-STATFS-SIZE MSPAN-NONWRAPPING? 0= OR 2 PICK 0= OR IF
-        2DROP 0 0 PERSIST-S-INVALID EXIT
+        2DROP 0 PERSIST-S-INVALID EXIT
     THEN
     >R
     DUP VFS-CAPS@ VFS-CAP-STATFS AND 0= IF
-        DROP R> DROP 0 0 PERSIST-S-OK EXIT
+        DROP R> DROP 0 PERSIST-S-OK EXIT
     THEN
     R@ VFS-STATFS-SIZE ROT VFS-STATFS
-    ?DUP IF _OBJS-IOR>STATUS 0 0 ROT R> DROP EXIT THEN
-    R@ VSF.BLOCKS @ R@ VSF.FRSIZE @ *
-    DUP OBJS-PACK-DIVISOR / 1 MAX                      ( bytes S )
+    ?DUP IF _OBJS-IOR>STATUS 0 SWAP R> DROP EXIT THEN
     R@ VSF.NAMEMAX @
     DUP 1 < OVER VFS-NAME-MAX > OR IF DROP VFS-NAME-MAX THEN
-    OBJS-LOOSE-NAME-U < IF
-        NIP -1 SWAP R> DROP PERSIST-S-OK EXIT
-    THEN
+    OBJS-LOOSE-NAME-U < IF -1 PERSIST-S-OK R> DROP EXIT THEN
     R@ VSF.FILES @ ?DUP IF
-        ROT SWAP / SWAP
+        R@ VSF.BLOCKS @ R@ VSF.FRSIZE @ * SWAP /
     ELSE
-        NIP 0 SWAP
+        0
     THEN
-    R> DROP PERSIST-S-OK ;
-
-\ Bind a store as OBJS-INIT does, with the policy the volume's facts give.
-: OBJS-INIT-VOLUME
-  ( objects-a objects-u packs-a packs-u vfs store -- status )
-    DUP 0= OVER OBJS-SIZE MSPAN-NONWRAPPING? 0= OR IF
-        _OBJS-DROP6 PERSIST-S-INVALID EXIT
-    THEN
-    >R
-    DUP R@ _OBS.STATFS OBJS-VOLUME-POLICY
-    ?DUP IF >R _OBJS-DROP7 R> R> DROP EXIT THEN
-    ROT R> OBJS-INIT ;
+    PERSIST-S-OK R> DROP ;
 
 \ ---------------------------------------------------------------------
 \ Names and paths
@@ -1361,13 +1359,13 @@ _OBW-TDELTA TDELTA-WORK-SIZE + CONSTANT OBJS-WORK-SIZE
 \ Claim the new pack's REQUEST-U bytes.
 : _OBJS-PACK-CLAIM  ( work -- status )
     >R
-    R@ _OBW.REQUEST-U @ 0= IF R> DROP PERSIST-S-OK EXIT THEN
+    R@ _OBW.REQUEST-U @ R@ _OBW.OFFSET @ > 0= IF R> DROP PERSIST-S-OK EXIT THEN
     R@ _OBW.STORE @ OBJS-SPARSE? 0= IF
         R@ _OBW.REQUEST-U @ R@ _OBW.FD @ VFS-TRUNCATE _OBJS-IOR>STATUS
         R> DROP EXIT
     THEN
     R@ _OBW.BUFFER OBJS-CHUNK-SIZE 0 FILL
-    0 R@ _OBW.LOGICAL !
+    R@ _OBW.OFFSET @ R@ _OBW.LOGICAL !
     BEGIN R@ _OBW.LOGICAL @ R@ _OBW.REQUEST-U @ < WHILE
         R@ _OBW.REQUEST-U @ R@ _OBW.LOGICAL @ - OBJS-CHUNK-SIZE MIN
             R@ _OBW.PART-U !
@@ -1404,8 +1402,29 @@ _OBW-TDELTA TDELTA-WORK-SIZE + CONSTANT OBJS-WORK-SIZE
     2DUP _OBJS-READY? 0= IF _OBJS-DROP4 PERSIST-S-INVALID EXIT THEN
     2>R
     DUP 0< IF 2DROP 2R> 2DROP PERSIST-S-INVALID EXIT THEN
-    R@ _OBW.REQUEST-U ! R@ _OBW.SEQ !
+    R@ _OBW.REQUEST-U ! R@ _OBW.SEQ ! 0 R@ _OBW.OFFSET !
     2R> ['] _OBJS-PACK-CREATE-BODY _OBJS-OPERATE ;
+
+: _OBJS-PACK-GROW-BODY  ( work -- status )
+    >R
+    R@ _OBW.SEQ @ R@ _OBJS-PACK-NAME!
+    OBJS-FOLDER-PACKS R@ _OBJS-PATH!
+    VFS-FF-READ VFS-FF-WRITE OR R@ _OBJS-OPEN ?DUP IF _OBJS-MISSING>CORRUPT R> DROP EXIT THEN
+    R@ _OBJS-FILE-SIZE ?DUP IF NIP R> DROP EXIT THEN
+    R@ _OBW.OFFSET !
+    R@ _OBJS-PACK-CLAIM ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-SYNC ?DUP IF R> DROP EXIT THEN
+    R@ _OBJS-CLOSE ?DUP IF R> DROP EXIT THEN
+    R> _OBJS-BARRIER ;
+
+\ Claim pack SEQ's space up to SIZE bytes, past what it already holds, as
+\ its creation claims it; a pack already that large is left as it is.
+: OBJS-PACK-GROW  ( seq size store work -- status )
+    2DUP _OBJS-READY? 0= IF _OBJS-DROP4 PERSIST-S-INVALID EXIT THEN
+    2>R
+    DUP 0< 2 PICK 1 < OR IF 2DROP 2R> 2DROP PERSIST-S-INVALID EXIT THEN
+    R@ _OBW.REQUEST-U ! R@ _OBW.SEQ !
+    2R> ['] _OBJS-PACK-GROW-BODY _OBJS-OPERATE ;
 
 \ ---------------------------------------------------------------------
 \ Temporary packs and delta records
@@ -1536,7 +1555,7 @@ _OBW-TDELTA TDELTA-WORK-SIZE + CONSTANT OBJS-WORK-SIZE
     2DUP _OBJS-READY? 0= IF _OBJS-DROP4 PERSIST-S-INVALID EXIT THEN
     2>R
     DUP 0< IF 2DROP 2R> 2DROP PERSIST-S-INVALID EXIT THEN
-    R@ _OBW.REQUEST-U ! R@ _OBW.SEQ !
+    R@ _OBW.REQUEST-U ! R@ _OBW.SEQ ! 0 R@ _OBW.OFFSET !
     2R> ['] _OBJS-PACK-TMP-CREATE-BODY _OBJS-OPERATE ;
 
 : _OBJS-PACK-PUBLISH-BODY  ( work -- status )
@@ -1572,16 +1591,16 @@ _OBW-TDELTA TDELTA-WORK-SIZE + CONSTANT OBJS-WORK-SIZE
     R@ _OBW.REQUEST-U ! R@ _OBW.TEMP ! R@ _OBW.SEQ !
     2R> ['] _OBJS-PACK-PUBLISH-BODY _OBJS-OPERATE ;
 
-\ The bytes the volume has free: what its STATFS answers, or the largest
-\ count where it answers no STATFS.
-: OBJS-VOLUME-FREE  ( store work -- bytes status )
-    2DUP _OBJS-READY? 0= IF 2DROP 0 PERSIST-S-INVALID EXIT THEN
+\ The volume's free bytes and free file entries, as its STATFS answers
+\ them, or the largest counts where it answers no STATFS.
+: OBJS-VOLUME-ROOM  ( store work -- free-bytes free-files status )
+    2DUP _OBJS-READY? 0= IF 2DROP 0 0 PERSIST-S-INVALID EXIT THEN
     OVER OBJS-VFS@ VFS-CAPS@ VFS-CAP-STATFS AND 0= IF
-        2DROP PERSIST-MAX-SIGNED PERSIST-S-OK EXIT
+        2DROP PERSIST-MAX-SIGNED PERSIST-MAX-SIGNED PERSIST-S-OK EXIT
     THEN
     _OBW.STATFS SWAP OBJS-VFS@ >R DUP VFS-STATFS-SIZE R> VFS-STATFS
-    ?DUP IF NIP _OBJS-IOR>STATUS 0 SWAP EXIT THEN
-    DUP VSF.BAVAIL @ SWAP VSF.FRSIZE @ * PERSIST-S-OK ;
+    ?DUP IF NIP _OBJS-IOR>STATUS 0 0 ROT EXIT THEN
+    DUP VSF.BAVAIL @ OVER VSF.FRSIZE @ * SWAP VSF.FFREE @ PERSIST-S-OK ;
 
 \ ---------------------------------------------------------------------
 \ Copies

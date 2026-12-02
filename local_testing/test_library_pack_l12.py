@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Contracts for packing old loose texts as deltas: every version reads
 back the same after a run, faults during a run leave only what the open
-sweep removes, a full volume's reclaim deletes a delta pack whole, and a
-run starts at the weighted count with packs cut at the volume's size.
-Each part runs on a machine of its own within the usual budget."""
+sweep removes, a full volume's reclaim deletes a delta pack whole, a run
+starts at the weighted count, packs are cut at the size the Library's
+texts and the volume give at each open with the spare following it, and
+on a volume like MP64FS the packs use up the free bytes no later than
+the free entries.  Each part runs on a machine of its own within the
+usual budget."""
 
 from __future__ import annotations
 
@@ -21,7 +24,8 @@ import akashic_tui as harness  # noqa: E402
 PROFILE = "library-pack-l12-contracts"
 IMAGE = Path("/tmp/akashic-library-pack-l12-contracts.img")
 ENTRIES = {"versions": "_LP12-RUN-VERSIONS", "faults": "_LP12-RUN-FAULTS",
-           "full": "_LP12-RUN-FULL", "policy": "_LP12-RUN-POLICY"}
+           "full": "_LP12-RUN-FULL", "policy": "_LP12-RUN-POLICY",
+           "bound": "_LP12-RUN-BOUND"}
 
 
 def autoexec(entry: str) -> str:
@@ -113,11 +117,19 @@ def test_full(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_policy(tmp_path: Path, monkeypatch) -> None:
-    """A run starts at the weighted count; packs follow the volume."""
+    """Packs are cut at the policy's size, which each open may change."""
     from contract_script import run_as_test
 
     run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
                 "--entry", "policy")
+
+
+def test_bound(tmp_path: Path, monkeypatch) -> None:
+    """Packs use up a nearly full MP64FS-like table's bytes first."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
+                "--entry", "bound")
 
 
 if __name__ == "__main__":

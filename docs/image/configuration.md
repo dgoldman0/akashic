@@ -149,7 +149,11 @@ callers.
 carries as `system.toml`. Each table and key must be one that Akashic's
 `tui/applets/desk/system.toml` holds, with a value of the same kind; the tool
 writes the file with these values in place of its own and keeps its comments.
-`[desk.network]` is set through `[network]` alone.
+`[desk.network]` is set through `[network]` alone. `[desk.rich-terminal]`
+holds safe mode and the full refresh's times, and `[desk.library]
+pack-size-bytes` the size in bytes the Library cuts its packs at, 0 for the
+size the Library picks itself
+([Desk's system settings](../rich-terminal/AKASHIC-RICH-TERMINAL.md#91-desks-system-settings)).
 
 ## The session manifest
 

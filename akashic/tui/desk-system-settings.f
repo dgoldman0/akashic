@@ -6,9 +6,10 @@
 \  Desk's system settings live in system.toml on the settings disk, which
 \  only the host changes.  Desk with a rich terminal reads them as it
 \  starts: they say whether safe mode is on (check-mode.f), set the times
-\  of the occasional full refresh (rich-terminal/frame-refresh.f), and say
+\  of the occasional full refresh (rich-terminal/frame-refresh.f), say
 \  whether the machine may reach this computer and its local network,
-\  which Desk then warns of.
+\  which Desk then warns of, and may set the size the Library cuts its
+\  packs at, which Desk's composition (desk-apt1.f) gives the Library.
 \ =====================================================================
 
 PROVIDED akashic-tui-desk-system-settings
@@ -82,15 +83,59 @@ VARIABLE DSET-LOCAL-ACCESS
     S" desk.rich-terminal.full-refresh-interval-ms" DSET-MS
         ?DUP IF RFSH-INTERVAL-MS ! THEN ;
 
+\ DSET-PACK-SIZE ( a u -- bytes valid? )
+\   The size the Library cuts its packs at, as the system settings text at
+\   A U sets it: [desk.library] pack-size-bytes, a whole number of bytes,
+\   0 leaving the size to the Library.  A setting that is missing is 0;
+\   one that is not a whole number of at least 0 is not VALID?, which Desk
+\   says at its start, since the Library would otherwise size its packs
+\   without a word.  The TOML layer's error state and abort switch are
+\   left as they were.
+: DSET-PACK-SIZE  ( a u -- bytes valid? )
+    TOML-ERR @ >R  TOML-ABORT-ON-ERROR @ >R  0 TOML-ABORT-ON-ERROR !
+    S" desk.library.pack-size-bytes" TOML-PATH? IF
+        2DUP TOML-INTEGER? IF
+            TOML-GET-INT TOML-OK? IF
+                DUP 0< IF DROP 0 0 ELSE -1 THEN
+            ELSE
+                DROP 0 0
+            THEN
+        ELSE
+            2DROP 0 0
+        THEN
+    ELSE
+        2DROP 0 -1
+    THEN
+    R> TOML-ABORT-ON-ERROR !  R> TOML-ERR ! ;
+
+\ DSET-PACK-SIZE-BYTES ( -- addr )
+\   The pack size the last DSET-APPLY read, in bytes, or 0.
+VARIABLE DSET-PACK-SIZE-BYTES
+0 DSET-PACK-SIZE-BYTES !
+
+\ DSET-PACK-SIZE-VALID ( -- addr )
+\   Whether the last DSET-APPLY found the pack size setting well formed.
+VARIABLE DSET-PACK-SIZE-VALID
+-1 DSET-PACK-SIZE-VALID !
+
+\ DSET-PACK-SIZE-WARNING ( -- a u )
+\   What Desk says at its start when the pack size setting is malformed.
+: DSET-PACK-SIZE-WARNING  ( -- a u )
+    S" The Library's pack size setting is not a whole number of bytes; the Library sizes its packs itself." ;
+
 \ DSET-APPLY ( -- )
 \   Read the system settings and act on them: set the full refresh's
-\   times, note in DSET-LOCAL-ACCESS whether local access is on, and turn
-\   safe mode on, with the system settings as its reason, when they ask
-\   for it.  Settings that are absent or unreadable ask for nothing: they
-\   are outside data, not an anomaly.
+\   times, note in DSET-LOCAL-ACCESS whether local access is on, note the
+\   Library's pack size in DSET-PACK-SIZE-BYTES and in DSET-PACK-SIZE-VALID
+\   whether it was well formed, and turn safe mode on, with the system
+\   settings as its reason, when they ask for it.  Settings that are
+\   absent or unreadable ask for nothing: they are outside data, not an
+\   anomaly.
 : DSET-APPLY  ( -- )
     0 DSET-LOCAL-ACCESS !
+    0 DSET-PACK-SIZE-BYTES !  -1 DSET-PACK-SIZE-VALID !
     S" system.toml" SETDISK-READ IF 2DROP EXIT THEN
     OVER >R 2DUP DSET-REFRESH 2DUP DSET-LOCAL-ACCESS? DSET-LOCAL-ACCESS !
+    2DUP DSET-PACK-SIZE DSET-PACK-SIZE-VALID ! DSET-PACK-SIZE-BYTES !
     DSET-SAFE-MODE? R> FREE
     IF CHK-WHY-CONFIG CHK-SAFE-ON THEN ;

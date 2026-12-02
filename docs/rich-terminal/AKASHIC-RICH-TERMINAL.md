@@ -1795,8 +1795,17 @@ settings as its reason, and `full-refresh-quiet-ms` and
 `[desk.network]`, says that the machine may reach the host computer and its
 local network, which MegaPad's network refuses otherwise; while it is true,
 Desk's first frame carries a warning notice for ten seconds, at every start.
-Settings that are absent, unreadable or malformed ask for nothing: they are
-outside data, not an anomaly. The baseline Desk reads none of this.
+`pack-size-bytes` under `[desk.library]` is the size in bytes the Library
+cuts its packs at, 0 or absent leaving the size to the Library
+([its domain](../tui/applets/library/domain.md)); Desk's composition
+(`tui/desk-apt1.f`) gives it to the Library
+(`tui/applets/library/pack-size-setting.f`), whose open sets aside
+a size below the volume's floor and says so in a warning. Settings that are
+absent, unreadable or malformed ask for nothing: they are outside data, not
+an anomaly. A pack size that is not a whole number of bytes is the one
+exception: it too leaves the size to the Library, and Desk's first frame
+names it in a warning notice, since the Library would otherwise size its
+packs without a word. The baseline Desk reads none of this.
 
 ### 9.2 The occasional full refresh
 

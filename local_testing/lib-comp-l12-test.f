@@ -129,8 +129,9 @@ CREATE _L12X-metadata-summary LIB-METADATA-SUMMARY-SIZE ALLOT
     _L12X-vfs @ 0<> _L12X-assert
     _L12X-identity PERSIST-IDENTITY-SIZE 0x79 FILL
     _L12X-bootstrap RID-SIZE 0xA9 FILL
-    S" /l12x-e-objects" S" /l12x-e-packs" _L12X-vfs @ _L12X-e-objects
-        OBJS-INIT-VOLUME PERSIST-S-OK _L12X-status
+    \ A RAM volume answers no STATFS, so every text gets a file of its own.
+    S" /l12x-e-objects" S" /l12x-e-packs" 0 0 _L12X-vfs @ _L12X-e-objects
+        OBJS-INIT PERSIST-S-OK _L12X-status
     S" /l12x-d-objects" S" /l12x-d-packs" 256 16384 _L12X-vfs @
         _L12X-d-objects OBJS-INIT PERSIST-S-OK _L12X-status
     _L12X-stack ;

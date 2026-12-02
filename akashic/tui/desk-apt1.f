@@ -34,6 +34,7 @@ REQUIRE rich-terminal/engine-apt1.f
 REQUIRE rich-terminal/hybrid-screen-producer.f
 REQUIRE rich-terminal/shell-screen-producer.f
 REQUIRE applets/desk/desk.f
+REQUIRE applets/library/pack-size-setting.f
 REQUIRE desk-system-settings.f
 
 [UNDEFINED] APT1-DESK-RX-CAPACITY [IF]
@@ -652,13 +653,18 @@ _A1D-PHASE-COLD _A1D-PHASE !
 \ Desk's system settings may ask for safe mode, so they are read before
 \ the first frame is built; they also set the full refresh's times.  While
 \ they let the machine reach this computer and its local network, Desk's
-\ first frame warns so.
+\ first frame warns so, as it does when their Library pack size is not a
+\ whole number of bytes.  The composition gives the Library that size.
 : _A1D-RUN-BODY  ( -- )
     DSET-APPLY
+    DSET-PACK-SIZE-BYTES @ LIBRARY-PACK-SIZE-SETTING !
     _A1D-SETUP
     DUP SCB-S-OK <> IF _A1D-STATUS-THROW THEN DROP
     DSET-LOCAL-ACCESS @ IF
         DSET-LOCAL-ACCESS-WARNING _A1D-WARNING-MS ASHELL-TOAST-WARNING
+    THEN
+    DSET-PACK-SIZE-VALID @ 0= IF
+        DSET-PACK-SIZE-WARNING _A1D-WARNING-MS ASHELL-TOAST-WARNING
     THEN
     ['] _A1D-REFRESH-CHECK 0 RFSH-CHECK!
     DESK-RUN ;

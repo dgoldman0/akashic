@@ -158,6 +158,52 @@ def test_refresh_times_that_are_not_whole_milliseconds_keep_their_defaults(text)
     assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
 
 
+def _pack_size(runtime: MegaForthRuntime) -> tuple[int, bool]:
+    size, valid = _results(
+        runtime, "DSET-APPLY DSET-PACK-SIZE-BYTES @ DSET-PACK-SIZE-VALID @")
+    return size, valid != 0
+
+
+def test_the_settings_give_the_library_its_pack_size() -> None:
+    """[desk.library] pack-size-bytes is read as Desk starts; Desk's
+    composition gives it to the Library, whose controller gives it to the
+    repository before each open.  The template's 0, a missing setting and
+    broken text leave the size to the Library."""
+    runtime = _runtime(_settings_image({"system.toml": SYSTEM_TOML.encode()}))
+    assert _pack_size(runtime) == (0, True)
+    asked = SYSTEM_TOML.replace("pack-size-bytes = 0\n", "pack-size-bytes = 1048576\n")
+    assert asked != SYSTEM_TOML
+    runtime = _runtime(_settings_image({"system.toml": asked.encode()}))
+    assert _pack_size(runtime) == (1048576, True)
+    assert _safe_mode(runtime) == 0
+    for text in (b"[desk.rich-terminal]\nsafe-mode = false\n",
+                 b"[desk.library\npack-size-bytes = 4096\n"):
+        runtime = _runtime(_settings_image({"system.toml": text}))
+        assert _pack_size(runtime) == (0, True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        b"[desk.library]\npack-size-bytes = -4096\n",
+        b"[desk.library]\npack-size-bytes = \"1 MiB\"\n",
+        b"[desk.library]\npack-size-bytes = 1.5\n",
+    ),
+    ids=("negative", "a-string", "not-whole"),
+)
+def test_a_pack_size_that_is_not_whole_bytes_is_named_at_desk_s_start(text) -> None:
+    """A pack size that is not a whole number of bytes leaves the size to
+    the Library, and Desk's first frame says so (DSET-PACK-SIZE-VALID and
+    DSET-PACK-SIZE-WARNING) rather than passing over it."""
+    runtime = _runtime(_settings_image({"system.toml": text}))
+    assert _pack_size(runtime) == (0, False)
+    address, length = _results(runtime, "DSET-PACK-SIZE-WARNING")
+    warning = runtime.memory.read_bytes(address, length).decode()
+    assert warning.startswith("The Library's pack size setting")
+    assert _results(runtime, "CHK-DAMAGE-COUNT @")[0] == 0
+    assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
+
+
 def test_without_a_settings_disk_desk_reads_nothing() -> None:
     runtime = _runtime(None)
     assert _results(runtime, "S\" system.toml\" SETDISK-READ NIP NIP")[0] != 0

@@ -175,8 +175,9 @@ VARIABLE _LQ12E-facts-u
         PSTORE-WORK-INIT PERSIST-S-OK _LQ12E-status ;
 
 : _LQ12E-objects-init  ( -- )
-    S" /l12-query-objects" S" /l12-query-packs" _LQ12E-vfs @
-        _LQ12E-objects OBJS-INIT-VOLUME PERSIST-S-OK _LQ12E-status ;
+    \ A RAM volume answers no STATFS, so every text gets a file of its own.
+    S" /l12-query-objects" S" /l12-query-packs" 0 0 _LQ12E-vfs @
+        _LQ12E-objects OBJS-INIT PERSIST-S-OK _LQ12E-status ;
 
 : _LQ12E-report  ( -- )
     _LQ12E-fails @ IF

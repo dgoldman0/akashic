@@ -10,6 +10,7 @@
 PROVIDED akashic-tui-library-controller
 
 REQUIRE service.f
+REQUIRE pack-size-setting.f
 REQUIRE capability-work.f
 REQUIRE ../../widgets/prompt.f
 REQUIRE ../../app-desc.f
@@ -467,6 +468,11 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
     THEN
     0 _LAPP-READY ! 0 _LAPP-OWNER-INITIALIZED ! ;
 
+\ What the Library says when its open set the system settings' pack size
+\ aside: a size below the volume's floor.
+: _LAPP-PACK-REFUSED$  ( -- a u )
+    S" The pack size setting is below this volume's floor; the Library sizes its packs itself." ;
+
 : _LAPP-OWNER-OPEN  ( -- status )
     _LAPP-RUNTIME@ 0= IF
         LIBRARY-SERVICE-S-CAPACITY _LAPP-SET-STATUS EXIT
@@ -505,6 +511,10 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
     0 0 _LAPP-REPOSITORY LIBRARY-REPOSITORY-INIT
         _LAPP-SET-STATUS
     DUP IF EXIT THEN DROP
+    \ The system settings may ask for a pack size; each open applies it.
+    LIBRARY-PACK-SIZE-SETTING @ _LAPP-REPOSITORY LIBRARY-REPOSITORY-PACK-SIZE!
+        _LAPP-SET-STATUS
+    DUP IF EXIT THEN DROP
     \ The repository follows the home's access: on a read-only home it
     \ reads and refuses every change itself.
     _LAPP-CURRENT-INSTANCE @ CINST-HOME PLACE-WRITABLE? 0=
@@ -530,6 +540,9 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
     _LAPP-OWNS-LIVE @ IF _LAPP-CURRENT-INSTANCE @ _LAPP-PROJECTION-OPEN THEN
     _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
         LIBRARY-REPOSITORY-LOAD _LAPP-SET-STATUS
+    _LAPP-REPOSITORY LIBRARY-REPOSITORY-PACK-REFUSED? IF
+        _LAPP-PACK-REFUSED$ 4000 ASHELL-TOAST-WARNING
+    THEN
     DUP LIBRARY-SERVICE-S-OK = IF -1 _LAPP-READY ! THEN ;
 
 : _LAPP-ENSURE-PROVISIONED  ( -- status )

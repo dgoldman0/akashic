@@ -6,8 +6,10 @@
 \ record, a restored packed text gets a file of its own, a fault at each
 \ step of a run leaves only what the open sweep removes, a full volume's
 \ reclaim deletes a delta pack whole and copies nothing, a run starts at
-\ the weighted count, packs follow the volume's size, and a version
-\ rebuilds in memory sized by it.
+\ the weighted count, packs are cut at the size the Library's texts and
+\ the volume's facts give at each open, the spare follows that size, a
+\ version rebuilds in memory sized by it, and on a volume like MP64FS the
+\ packs use up the free bytes no later than the free entries.
 
 PROVIDED akashic-library-pack-l12-contracts
 
@@ -39,6 +41,15 @@ VARIABLE _LP12-loose-min
 VARIABLE _LP12-pack-size
 VARIABLE _LP12-vrid
 VARIABLE _LP12-seq-b
+VARIABLE _LP12-ram-create
+VARIABLE _LP12-icount0
+VARIABLE _LP12-refusals
+VARIABLE _LP12-entry-short
+VARIABLE _LP12-override
+VARIABLE _LP12-refused
+VARIABLE _LP12-spare-status
+VARIABLE _LP12-spare
+VARIABLE _LP12-expect
 
 CREATE _LP12-ops VFS-OPS-SIZE ALLOT
 CREATE _LP12-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -78,7 +89,7 @@ CREATE _LP12-read-rid RID-SIZE ALLOT
 CREATE _LP12-digest 32 ALLOT
 CREATE _LP12-path 160 ALLOT
 CREATE _LP12-statfs VFS-STATFS-SIZE ALLOT
-5000 CONSTANT _LP12-text-max
+20480 CONSTANT _LP12-text-max
 _LP12-text-max XBUF _LP12-text
 _LP12-text-max XBUF _LP12-got
 
@@ -106,13 +117,21 @@ _LP12-text-max XBUF _LP12-got
 \ A RAM volume held to a quota, with the facts STATFS answers
 \ ---------------------------------------------------------------------
 \ The volume counts its files' space in whole blocks of 4,096 bytes, as
-\ ext4 allocates it.  STATFS answers BLOCKS blocks of that size, FILES
-\ inodes and names of NAMEMAX bytes, and the blocks the quota leaves.
+\ ext4 allocates it, and holds FILES entries for files and folders.
+\ STATFS answers BLOCKS blocks of that size, FILES entries and names of
+\ NAMEMAX bytes, the blocks BLOCKS leaves free and the entries left.
 
 4096 CONSTANT _LP12-BLOCK
 
 : _LP12-blocks-of  ( size -- bytes )
     _LP12-BLOCK 1- + _LP12-BLOCK / _LP12-BLOCK * ;
+
+\ The entries files and folders hold, and those left; the bytes left.
+: _LP12-in-use  ( -- n ) _LP12-vfs @ V.ICOUNT @ _LP12-icount0 @ - ;
+: _LP12-free-files  ( -- n ) _LP12-files @ _LP12-in-use - 0 MAX ;
+: _LP12-free-bytes  ( -- n )
+    _LP12-blocks @ _LP12-BLOCK * _LP12-used @ - 0 MAX
+    _LP12-BLOCK / _LP12-BLOCK * ;
 
 : _LP12-room?  ( growth -- flag )
     DUP 0> 0= IF DROP -1 EXIT THEN
@@ -147,13 +166,24 @@ _LP12-text-max XBUF _LP12-got
     DUP 0= IF R@ NEGATE _LP12-used +! THEN
     R> DROP ;
 
+\ A new file or folder takes an entry while one is free.  A refusal is
+\ counted, and noted when a pack's size in bytes was still free: the
+\ entries ran out before the bytes.
+: _LP12-make  ( inode vfs -- ior )
+    _LP12-in-use _LP12-files @ < IF _LP12-ram-create @ EXECUTE EXIT THEN
+    2DROP 1 _LP12-refusals +!
+    _LP12-quota @ _LP12-used @ - _LP12-objects OBJS-PACK-SIZE@ >= IF
+        -1 _LP12-entry-short !
+    THEN
+    VFS-E-NOSPC ;
+
 : _LP12-statfs-op  ( buf bytes vfs -- ior )
     2DROP DUP VFS-STATFS-SIZE 0 FILL
     _LP12-BLOCK OVER VSF.BSIZE ! _LP12-BLOCK OVER VSF.FRSIZE !
     _LP12-blocks @ OVER VSF.BLOCKS !
-    _LP12-blocks @ _LP12-BLOCK * _LP12-used @ - 0 MAX _LP12-BLOCK /
+    _LP12-free-bytes _LP12-BLOCK /
         2DUP SWAP VSF.BFREE ! OVER VSF.BAVAIL !
-    _LP12-files @ OVER VSF.FILES ! _LP12-files @ OVER VSF.FFREE !
+    _LP12-files @ OVER VSF.FILES ! _LP12-free-files OVER VSF.FFREE !
     _LP12-namemax @ SWAP VSF.NAMEMAX !
     0 ;
 
@@ -168,6 +198,9 @@ _LP12-text-max XBUF _LP12-got
     VFS-RAM-OPS VFS-OP-TRUNCATE CELLS + @ _LP12-ram-truncate !
     VFS-RAM-OPS VFS-OP-UNLINK CELLS + @ _LP12-ram-unlink !
     VFS-RAM-OPS VFS-OP-RENAME CELLS + @ _LP12-ram-rename !
+    VFS-RAM-OPS VFS-OP-CREATE CELLS + @ _LP12-ram-create !
+    ['] _LP12-make VFS-OP-CREATE _LP12-op!
+    ['] _LP12-make VFS-OP-MKDIR _LP12-op!
     ['] _LP12-write VFS-OP-WRITE _LP12-op!
     ['] _LP12-truncate VFS-OP-TRUNCATE _LP12-op!
     ['] _LP12-unlink VFS-OP-UNLINK _LP12-op!
@@ -177,7 +210,8 @@ _LP12-text-max XBUF _LP12-got
     0 _LP12-used !
     67108864 A-XMEM ARENA-NEW DUP 0= _LP12-assert DROP _LP12-arena !
     _LP12-arena @ _LP12-binding 0 VFS-NEW _LP12-ior ! _LP12-vfs !
-    _LP12-ior @ 0= _LP12-assert ;
+    _LP12-ior @ 0= _LP12-assert
+    _LP12-vfs @ V.ICOUNT @ _LP12-icount0 ! ;
 
 \ The volume is full: no byte more than its files hold.
 : _LP12-full  ( -- ) _LP12-used @ _LP12-quota ! ;
@@ -189,23 +223,29 @@ _LP12-text-max XBUF _LP12-got
 : _LP12-paths  ( -- page-a page-u seg-a seg-u ra-a ra-u rb-a rb-u )
     S" /lp12-pages" S" /lp12-segment" S" /lp12-root-a" S" /lp12-root-b" ;
 
-\ The objects store binds with LOOSE-MIN and PACK-SIZE as given, or, when
-\ LOOSE-MIN is zero, with the policy the volume's STATFS gives.
+\ The objects store binds with LOOSE-MIN and PACK-SIZE as given.  With
+\ LOOSE-MIN zero it binds as the repository binds it, every text loose,
+\ and each open then gives it its policy (_LP12-policy).
 : _LP12-objects-init  ( -- )
-    _LP12-loose-min @ IF
-        S" /lp12-objects" S" /lp12-packs"
-        _LP12-loose-min @ _LP12-pack-size @ _LP12-vfs @ _LP12-objects
-            OBJS-INIT PERSIST-S-OK _LP12-status
-    ELSE
-        S" /lp12-objects" S" /lp12-packs" _LP12-vfs @ _LP12-objects
-            OBJS-INIT-VOLUME PERSIST-S-OK _LP12-status
-    THEN ;
+    S" /lp12-objects" S" /lp12-packs"
+    _LP12-loose-min @ _LP12-pack-size @ _LP12-vfs @ _LP12-objects
+        OBJS-INIT PERSIST-S-OK _LP12-status ;
 
-\ A Library whose texts are U bytes long, on a store bound as
+\ The store's policy as an open of the repository gives it: the length
+\ from which a text gets a file of its own, from the volume's facts, and
+\ the size packs are cut at, from the texts the index's last open counted,
+\ the volume and OVERRIDE.  REFUSED notes an override set aside.
+: _LP12-policy  ( -- )
+    _LP12-vfs @ _LP12-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _LP12-status
+    DUP _LP12-work LIBPA-TEXT-BYTES@ 0 MAX _LP12-override @
+    _LP12-objects _LP12-work LIBPA-INDEX-OBJECTS-WORK LIBPA-PACK-POLICY
+        LIBPA-S-OK _LP12-status
+    _LP12-refused !
+    _LP12-objects OBJS-POLICY! PERSIST-S-OK _LP12-status ;
+
+\ The Library's descriptors on the volume VFS holds, the store bound as
 \ _LP12-objects-init binds it.
-: _LP12-setup  ( loose-min pack-size u -- )
-    _LP12-u ! _LP12-pack-size ! _LP12-loose-min !
-    _LP12-volume
+: _LP12-bind  ( -- )
     _LP12-identity PERSIST-IDENTITY-SIZE 0x5D FILL
     _LP12-bootstrap RID-SIZE 0xB4 FILL
     _LP12-paths _LP12-identity LIBPA-RECORD-MAX _LP12-vfs @ 0 0
@@ -217,13 +257,34 @@ _LP12-text-max XBUF _LP12-got
     _LP12-store _LP12-objects _LP12-adapter LIBPA-INIT
         LIBPA-S-OK _LP12-status
     _LP12-audit-map _LP12-audit-map-u _LP12-pwork _LP12-adapter _LP12-work
-        LIBPA-INDEX-WORK-INIT LIBPA-S-OK _LP12-status
+        LIBPA-INDEX-WORK-INIT LIBPA-S-OK _LP12-status ;
+
+\ Provision the Library _LP12-bind bound, as the repository provisions
+\ it.
+: _LP12-provision  ( -- )
+    _LP12-loose-min @ 0= IF _LP12-policy THEN
     _LP12-objects _LP12-work LIBPA-INDEX-OBJECTS-WORK OBJS-PREPARE
         PERSIST-S-OK _LP12-status
     _LP12-store _LP12-pwork PSTORE-PROVISION PERSIST-S-OK _LP12-status
     _LP12-adapter _LP12-work LIBPA-INDEX-OPEN LIBPA-S-ABSENT _LP12-status
+    _LP12-loose-min @ 0= IF _LP12-policy THEN
     _LP12-bootstrap _LP12-adapter _LP12-work LIBPA-INDEX-PROVISION
         LIBPA-S-OK _LP12-status ;
+
+\ A Library whose texts are U bytes long, on a new RAM volume.
+: _LP12-setup  ( loose-min pack-size u -- )
+    _LP12-u ! _LP12-pack-size ! _LP12-loose-min !
+    _LP12-volume _LP12-bind _LP12-provision ;
+
+\ Open the index again, as the Library's next open does: the policy for
+\ the texts it counts, the sweep and settle, and the spare after this
+\ open's size, whose status SPARE-STATUS keeps.
+: _LP12-reopen  ( -- )
+    _LP12-adapter _LP12-work LIBPA-INDEX-OPEN LIBPA-S-OK _LP12-status
+    _LP12-policy
+    _LP12-adapter _LP12-work LIBPA-OBJECTS-SWEEP LIBPA-S-OK _LP12-status
+    _LP12-adapter _LP12-work LIBPA-OBJECTS-SETTLE LIBPA-S-OK _LP12-status
+    _LP12-adapter _LP12-work LIBPA-SPARE-FOLLOW _LP12-spare-status ! ;
 
 \ A second descriptor opens the same files from cold, as recovery does,
 \ and its audit checks every row, the waiting texts' weights included.
@@ -374,6 +435,11 @@ _LP12-text-max XBUF _LP12-got
 
 : _LP12-pack-field  ( offset -- value ) _LP12-work _LIBPIX.PACK-ROW + @ ;
 
+\ The size pack SEQ's row records, and the size of its file.
+: _LP12-pack-size@  ( seq -- bytes ) _LP12-pack-row _LIBPAK-SIZE _LP12-pack-field ;
+: _LP12-pack-file-size  ( seq -- bytes )
+    _LP12-objects _LP12-source OBJS-PACK-BYTES PERSIST-S-OK _LP12-status ;
+
 \ Whether pack SEQ has a file.
 : _LP12-pack-file?  ( seq -- flag )
     _LP12-objects _LP12-source OBJS-PACK-BYTES NIP PERSIST-S-OK = ;
@@ -396,6 +462,7 @@ _LP12-text-max XBUF _LP12-got
 : _LP12-begin  ( -- )
     0 _LP12-checks ! 0 _LP12-fails ! DEPTH _LP12-depth !
     0 _LP12-rounds ! 0 _LP12-freed ! 0 _LP12-fault-point !
+    0 _LP12-override ! 0 _LP12-refusals ! 0 _LP12-entry-short !
     16384 _LP12-blocks ! 16384 _LP12-files ! 255 _LP12-namemax ! ;
 
 : _LP12-end  ( -- )
@@ -599,50 +666,209 @@ _LP12-text-max XBUF _LP12-got
     _LP12-end ;
 
 \ ---------------------------------------------------------------------
-\ The weighted count and the volume's size
+\ The size packs are cut at
 \ ---------------------------------------------------------------------
 \ A 2 MiB volume with 512 inodes: texts from 4,096 bytes get files of
-\ their own and packs are cut at 32,768 bytes.  4,957-byte texts weigh
-\ 5,025 bytes, so seven waiting texts start a run.
+\ their own, and while the Library holds less than 64 times the floor,
+\ packs are cut at the floor, twice the bytes per inode: 8,192 bytes.
+\ 4,957-byte texts weigh 5,025 bytes, so two waiting texts start a run.
 
 4957 CONSTANT _LP12-LONG-U
+
+\ The size the policy gives on this volume for TEXT-BYTES and OVERRIDE,
+\ and whether it set OVERRIDE aside.
+: _LP12-size  ( loose-min text-bytes override -- pack-size refused? )
+    _LP12-objects _LP12-source LIBPA-PACK-POLICY LIBPA-S-OK _LP12-status ;
+
+: _LP12-spare-size  ( -- bytes )
+    _LP12-work _LIBPIX.SPARE-PACK @ _LP12-pack-size@ ;
 
 : _LP12-RUN-POLICY  ( -- )
     _LP12-begin
     512 _LP12-blocks ! 512 _LP12-files !
     0 0 _LP12-LONG-U _LP12-setup
     _LP12-objects OBJS-LOOSE-MIN@ 4096 = _LP12-assert
-    _LP12-objects OBJS-PACK-SIZE@ 32768 = _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ 8192 = _LP12-assert
+    _LP12-refused @ 0= _LP12-assert
+    \ The default follows the Library's texts above the floor.  An
+    \ override at least the floor is taken as it is, one below it is set
+    \ aside for the default, and a volume that keeps every text in a file
+    \ of its own cuts no pack, whatever the override.
+    4096 1048576 0 _LP12-size 0= _LP12-assert 16384 = _LP12-assert
+    4096 524288 0 _LP12-size 0= _LP12-assert 8192 = _LP12-assert
+    4096 0 12288 _LP12-size 0= _LP12-assert 12288 = _LP12-assert
+    4096 1048576 4096 _LP12-size _LP12-assert 16384 = _LP12-assert
+    0 1048576 65536 _LP12-size 0= _LP12-assert 0= _LP12-assert
+    \ Where no text gets a file of its own, as on MP64FS, the floor is the
+    \ free bytes over the free entries; with few entries free it rises
+    \ toward the free bytes.
+    -1 0 0 _LP12-size 0= _LP12-assert
+        _LP12-free-bytes _LP12-free-files / = _LP12-assert
+    _LP12-in-use 8 + _LP12-files !
+    4096 0 0 _LP12-size 0= _LP12-assert _LP12-free-bytes 8 / = _LP12-assert
+    512 _LP12-files !
+    \ One waiting text weighs less than a pack; a second starts a run,
+    \ whose pack holds both within the size.
     1 _LP12-cur-a _LP12-create LIBPA-S-OK _LP12-status
-    7 1 1 _LP12-cur-a _LP12-edits
-    _LP12-work LIBPA-LOOSE-AGED@ 6 _LP12-LONG-U OBJS-RECORD-BYTES * =
-        _LP12-assert
+    1 1 _LP12-cur-a _LP12-edit LIBPA-S-OK _LP12-status
+    _LP12-work LIBPA-LOOSE-AGED@ _LP12-LONG-U OBJS-RECORD-BYTES = _LP12-assert
     _LP12-work LIBPA-PACK-DUE? 0= _LP12-assert
     _LP12-adapter _LP12-work LIBPA-PACK-STEP LIBPA-S-NOT-FOUND _LP12-status
-    7 1 _LP12-cur-a _LP12-edit LIBPA-S-OK _LP12-status
+    2 1 _LP12-cur-a _LP12-edit LIBPA-S-OK _LP12-status
     _LP12-work LIBPA-PACK-DUE? _LP12-assert
     _LP12-pack-run LIBPA-S-OK _LP12-status
     _LP12-work _LIBPIX.PK-SEQ @ _LP12-pack-row
-    _LIBPAK-LENGTH _LP12-pack-field 32768 <= _LP12-assert
-    9 1 1 _LP12-versions?
+    _LIBPAK-LENGTH _LP12-pack-field 8192 <= _LP12-assert
+    4 1 1 _LP12-versions?
     _LP12-work LIBPA-PACK-DUE? 0= _LP12-assert
     \ A volume with less than a pack's size free starts no run.
-    15 8 1 _LP12-cur-a _LP12-edits
+    5 3 1 _LP12-cur-a _LP12-edits
     _LP12-work LIBPA-PACK-DUE? _LP12-assert
-    _LP12-used @ _LP12-BLOCK / 4 + _LP12-blocks !
+    _LP12-used @ _LP12-BLOCK / 1+ _LP12-blocks !
     _LP12-adapter _LP12-work LIBPA-PACK-STEP LIBPA-S-NOT-FOUND _LP12-status
     _LP12-work _LIBPIX.PK-STATE @ 0= _LP12-assert
     512 _LP12-blocks !
     _LP12-pack-run LIBPA-S-OK _LP12-status
-    16 1 1 _LP12-versions?
-    _LP12-cold-open LIBPA-S-OK _LP12-status
-    \ A volume four times the size cuts packs four times as large; one
-    \ whose names hold fewer than 64 bytes, as MP64FS's do, gives no text
-    \ a file of its own, so no run ever starts there.
-    2048 _LP12-blocks ! 2048 _LP12-files !
+    6 1 1 _LP12-versions?
+    \ Short texts go to append packs; the first brings the spare, both cut
+    \ at the size.
+    _LP12-SHORT-U _LP12-u !
+    2 _LP12-cur-b _LP12-create LIBPA-S-OK _LP12-status
+    _LP12-work _LIBPIX.SPARE-PACK @ DUP 0<> _LP12-assert _LP12-spare !
+    _LP12-work _LIBPIX.YOUNGEST-PACK @ DUP 0<> _LP12-assert _LP12-seq !
+    _LP12-spare-size 8192 = _LP12-assert
+    _LP12-seq @ _LP12-pack-size@ 8192 = _LP12-assert
+    \ The next open takes an override above the floor: the spare grows to
+    \ it, the youngest pack keeps its size, a run waits for texts that
+    \ weigh the new size, and every version still reads.
+    16384 _LP12-override !
+    _LP12-reopen
+    _LP12-spare-status @ LIBPA-S-OK = _LP12-assert
+    _LP12-refused @ 0= _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ 16384 = _LP12-assert
+    _LP12-spare-size 16384 = _LP12-assert
+    _LP12-spare @ _LP12-pack-file-size 16384 = _LP12-assert
+    _LP12-seq @ _LP12-pack-size@ 8192 = _LP12-assert
+    _LP12-seq @ _LP12-pack-file-size 8192 = _LP12-assert
+    _LP12-LONG-U _LP12-u !
+    7 5 1 _LP12-cur-a _LP12-edits
+    _LP12-work LIBPA-PACK-DUE? 0= _LP12-assert
+    8 1 1 _LP12-versions?
+    _LP12-SHORT-U _LP12-u ! 0 1 2 _LP12-version?
+    \ An override below the floor is set aside for the default size; the
+    \ spare keeps its larger size.
+    4096 _LP12-override !
+    _LP12-reopen
+    _LP12-spare-status @ LIBPA-S-OK = _LP12-assert
+    _LP12-refused @ _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ 8192 = _LP12-assert
+    _LP12-spare-size 16384 = _LP12-assert
+    \ A spare that cannot grow for want of room keeps its size and answers
+    \ NO-SPACE.  Upkeep's retry answers NO-SPACE while the room is short,
+    \ and grows the spare to the size the open set once it is there.
+    65536 _LP12-override !
+    _LP12-used @ _LP12-BLOCK / 8 + _LP12-blocks !
+    _LP12-reopen
+    _LP12-spare-status @ LIBPA-S-NO-SPACE = _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ 65536 = _LP12-assert
+    _LP12-spare-size 16384 = _LP12-assert
+    _LP12-spare @ _LP12-pack-file-size 16384 = _LP12-assert
+    _LP12-adapter _LP12-work LIBPA-SPARE-GROW LIBPA-S-NO-SPACE _LP12-status
+    _LP12-spare-size 16384 = _LP12-assert
+    512 _LP12-blocks !
+    _LP12-adapter _LP12-work LIBPA-SPARE-GROW LIBPA-S-OK _LP12-status
+    _LP12-spare-size 65536 = _LP12-assert
+    _LP12-spare @ _LP12-pack-file-size 65536 = _LP12-assert
+    0 _LP12-override !
+    \ A volume of four times the bytes per inode gives texts from 16,384
+    \ bytes files of their own; one whose names hold fewer than 64 bytes,
+    \ as MP64FS's do, gives no text a file of its own.
+    2048 _LP12-blocks !
     _LP12-vfs @ _LP12-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _LP12-status
-    131072 = _LP12-assert 4096 = _LP12-assert
+        16384 = _LP12-assert
     23 _LP12-namemax !
     _LP12-vfs @ _LP12-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _LP12-status
-    131072 = _LP12-assert -1 = _LP12-assert
+        -1 = _LP12-assert
+    255 _LP12-namemax ! 512 _LP12-blocks !
+    _LP12-cold-open LIBPA-S-OK _LP12-status
+    _LP12-end ;
+
+\ ---------------------------------------------------------------------
+\ Entries on a volume like MP64FS
+\ ---------------------------------------------------------------------
+\ Names of 23 bytes, as MP64FS's, give no text a file of its own, so
+\ every text goes to a pack.  Four short documents first give the store
+\ its pages, in packs cut at the volume's free bytes over its free
+\ entries.  Then the entry table is nearly full: with six entries and 96
+\ KiB free, the next open cuts packs at a sixth of the free bytes,
+\ 16,384, and the spare grows to that size.  A text longer than that gets
+\ a pack sized to it; later saves cut packs at the size until the bytes
+\ run out, and no entry is refused while a pack's size in bytes is free.
+\ Once other files free 16 KiB, the next open cuts packs at the bytes
+\ free over the few entries free, and the spare grows to that size, or to
+\ the largest pack a drain could empty.  Every pack keeps its size and
+\ every version reads.
+
+16500 CONSTANT _LP12-BIG-U
+
+\ Documents FROM to TO-1 with variant 0 of their texts; CUR takes each
+\ entry.  ROUNDS counts those saved, until one answers other than OK.
+: _LP12-creates  ( to from -- status )
+    0 _LP12-rounds !
+    ?DO
+        I _LP12-cur-b _LP12-create ?DUP IF UNLOOP EXIT THEN
+        1 _LP12-rounds +!
+    LOOP
+    LIBPA-S-OK ;
+
+: _LP12-RUN-BOUND  ( -- )
+    _LP12-begin
+    23 _LP12-namemax !
+    0 0 _LP12-SHORT-U _LP12-setup
+    _LP12-objects OBJS-LOOSE-MIN@ -1 = _LP12-assert
+    5 1 _LP12-creates LIBPA-S-OK _LP12-status
+    _LP12-work _LIBPIX.SPARE-PACK @ DUP 0<> _LP12-assert _LP12-spare !
+    \ Six entries and 96 KiB free.
+    _LP12-in-use 6 + _LP12-files !
+    _LP12-used @ _LP12-BLOCK / 24 + DUP _LP12-blocks !
+        _LP12-BLOCK * _LP12-quota !
+    _LP12-reopen
+    _LP12-spare-status @ LIBPA-S-OK = _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ 16384 = _LP12-assert
+    _LP12-spare-size 16384 = _LP12-assert
+    _LP12-spare @ _LP12-pack-file-size 16384 = _LP12-assert
+    \ A text longer than the size gets a pack sized to it.
+    _LP12-BIG-U _LP12-u !
+    5 _LP12-cur-a _LP12-create LIBPA-S-OK _LP12-status
+    _LP12-work _LIBPIX.YOUNGEST-PACK @ _LP12-seq !
+    _LP12-seq @ _LP12-pack-size@ _LP12-BIG-U OBJS-RECORD-BYTES = _LP12-assert
+    \ Saves cut packs at the size until the volume's bytes run out.
+    _LP12-LONG-U _LP12-u !
+    22 6 _LP12-creates LIBPA-S-NO-SPACE _LP12-status
+    ." LIBRARY PACK L12 BOUND " _LP12-rounds @ . _LP12-in-use .
+        _LP12-free-files . _LP12-free-bytes . _LP12-refusals @ . CR
+    _LP12-rounds @ 0> _LP12-assert
+    _LP12-entry-short @ 0= _LP12-assert
+    _LP12-free-bytes 16384 < _LP12-assert
+    _LP12-in-use _LP12-files @ <= _LP12-assert
+    \ Other files free 16 KiB.  The next open cuts packs at the bytes free
+    \ over the entries free, and the spare grows to that size or to the
+    \ largest pack, the longer text's.
+    _LP12-blocks @ 4 + DUP _LP12-blocks ! _LP12-BLOCK * _LP12-quota !
+    _LP12-free-bytes _LP12-free-files 1 MAX / _LP12-expect !
+    ." LIBRARY PACK L12 BOUND OPEN " _LP12-free-files . _LP12-free-bytes .
+        _LP12-expect @ . CR
+    _LP12-reopen
+    _LP12-spare-status @ LIBPA-S-OK = _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ _LP12-expect @ = _LP12-assert
+    _LP12-expect @ _LP12-BIG-U OBJS-RECORD-BYTES MAX _LP12-expect !
+    _LP12-spare-size _LP12-expect @ = _LP12-assert
+    _LP12-spare @ _LP12-pack-file-size _LP12-expect @ = _LP12-assert
+    _LP12-seq @ _LP12-pack-size@ _LP12-BIG-U OBJS-RECORD-BYTES = _LP12-assert
+    _LP12-entry-short @ 0= _LP12-assert
+    _LP12-SHORT-U _LP12-u ! 5 1 DO 0 1 I _LP12-version? LOOP
+    _LP12-BIG-U _LP12-u ! 0 1 5 _LP12-version?
+    _LP12-LONG-U _LP12-u !
+    _LP12-rounds @ 0 ?DO 0 1 I 6 + _LP12-version? LOOP
+    _LP12-cold-open LIBPA-S-OK _LP12-status
     _LP12-end ;

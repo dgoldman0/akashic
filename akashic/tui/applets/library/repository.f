@@ -197,14 +197,21 @@ _LR-BUILDER-ADAPTER LIBPA-SIZE + CONSTANT _LR-COMPACT
 _LR-COMPACT PCOMPACT-SIZE + CONSTANT _LR-PATHS
 _LR-PATHS _LIBREPO-PATH-COUNT _LIBREPO-PATH-SLOT * +
     CONSTANT _LR-OBJECTS
-_LR-OBJECTS OBJS-SIZE + CONSTANT LIBRARY-REPOSITORY-SIZE
+_LR-OBJECTS OBJS-SIZE + CONSTANT _LR-PACK-OVERRIDE
+_LR-PACK-OVERRIDE 8 + CONSTANT LIBRARY-REPOSITORY-SIZE
 
-1  CONSTANT _LR-F-INITIALIZED
-2  CONSTANT _LR-F-LOADED
-4  CONSTANT _LR-F-PROVISIONED
-8  CONSTANT _LR-F-BLOCKED
-16 CONSTANT _LR-F-COMPACTION-BOUND
-31 CONSTANT _LR-F-KNOWN
+\ PACK-REFUSED: the last open set aside a pack size override below the
+\ volume's floor.  SPARE-SHORT: the spare pack could not grow to the size
+\ it follows; SPARE-REPORTED: upkeep has said so once.
+1   CONSTANT _LR-F-INITIALIZED
+2   CONSTANT _LR-F-LOADED
+4   CONSTANT _LR-F-PROVISIONED
+8   CONSTANT _LR-F-BLOCKED
+16  CONSTANT _LR-F-COMPACTION-BOUND
+32  CONSTANT _LR-F-PACK-REFUSED
+64  CONSTANT _LR-F-SPARE-SHORT
+128 CONSTANT _LR-F-SPARE-REPORTED
+255 CONSTANT _LR-F-KNOWN
 
 : _LR.MAGIC          ( repository -- a ) _LR-MAGIC + ;
 : _LR.SELF           ( repository -- a ) _LR-SELF + ;
@@ -234,6 +241,7 @@ _LR-OBJECTS OBJS-SIZE + CONSTANT LIBRARY-REPOSITORY-SIZE
     _LR-BUILDER-ADAPTER + ;
 : _LR.COMPACT        ( repository -- compact ) _LR-COMPACT + ;
 : _LR.OBJECTS        ( repository -- objects ) _LR-OBJECTS + ;
+: _LR.PACK-OVERRIDE  ( repository -- a ) _LR-PACK-OVERRIDE + ;
 : _LR.PATH           ( slot repository -- a )
     _LR-PATHS + SWAP _LIBREPO-PATH-SLOT * + ;
 
@@ -693,10 +701,11 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     R@ _LIBREPO-PATHS! DUP IF
         R> _LIBREPO-INIT-FAIL EXIT
     THEN DROP
-    \ Both banks keep their texts in one object store, whose policy the
-    \ volume's facts give.
-    R@ _LIBREPO-OBJECTS$ R@ _LIBREPO-PACKS$ R@ _LR.VFS @ R@ _LR.OBJECTS
-        OBJS-INIT-VOLUME DUP IF
+    \ Both banks keep their texts in one object store.  Its policy comes
+    \ with each open, once the index says how much text the Library holds;
+    \ until then every text would go loose.
+    R@ _LIBREPO-OBJECTS$ R@ _LIBREPO-PACKS$ 0 0 R@ _LR.VFS @ R@ _LR.OBJECTS
+        OBJS-INIT DUP IF
         R> _LIBREPO-INIT-FAIL EXIT
     THEN DROP
     R@ _LIBREPO-SOURCE-INIT DUP IF
@@ -1347,6 +1356,49 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
         DUP @ _LR-F-BLOCKED INVERT AND SWAP !
     THEN ;
 
+\ Set or clear FLAG in the repository's flags.
+: _LIBREPO-FLAG!  ( set? flag repository -- )
+    _LR.FLAGS >R
+    R@ @ OVER INVERT AND
+    ROT IF OR ELSE NIP THEN
+    R> ! ;
+
+\ The store's policy for this open: the length from which a text gets a
+\ file of its own, from the volume's facts, and the size packs are cut
+\ at, from the texts the index holds, the volume and the override
+\ (LIBPA-PACK-POLICY).  An override set aside is noted for the owner.
+: _LIBREPO-POLICY-APPLY  ( work -- status )
+    >R
+    R@ _LRW.REPOSITORY @ _LR.VFS @ R@ _LRW.STATFS OBJS-VOLUME-POLICY
+    ?DUP IF NIP R> DROP EXIT THEN
+    DUP R@ _LRW.INDEX LIBPA-TEXT-BYTES@ 0 MAX
+    R@ _LRW.REPOSITORY @ _LR.PACK-OVERRIDE @
+    R@ _LRW.REPOSITORY @ _LR.OBJECTS R@ _LRW.INDEX LIBPA-INDEX-OBJECTS-WORK
+    LIBPA-PACK-POLICY ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+    _LR-F-PACK-REFUSED R@ _LRW.REPOSITORY @ _LIBREPO-FLAG!
+    R@ _LRW.REPOSITORY @ _LR.OBJECTS OBJS-POLICY!
+    R> DROP ;
+
+\ Note what a spare run answered, STATUS: a volume without the room
+\ leaves the spare short, which upkeep reports; any other failure fails
+\ the caller.
+: _LIBREPO-SPARE-NOTE  ( status work -- status )
+    >R
+    DUP LIBPA-S-NO-SPACE = IF
+        DROP -1 _LR-F-SPARE-SHORT R@ _LRW.REPOSITORY @ _LIBREPO-FLAG!
+        R> DROP LIBRARY-REPOSITORY-S-OK EXIT
+    THEN
+    DUP 0= IF
+        0 _LR-F-SPARE-SHORT R@ _LRW.REPOSITORY @ _LIBREPO-FLAG!
+        0 _LR-F-SPARE-REPORTED R@ _LRW.REPOSITORY @ _LIBREPO-FLAG!
+    THEN
+    R> DROP ;
+
+\ Let the spare follow this open's pack size.
+: _LIBREPO-SPARE-FOLLOW  ( work -- status )
+    DUP _LRW.REPOSITORY @ _LR.ADAPTER OVER _LRW.INDEX LIBPA-SPARE-FOLLOW
+    SWAP _LIBREPO-SPARE-NOTE ;
+
 : _LIBREPO-LOAD-RUN  ( work -- status )
     >R
     R@ _LRW.REPOSITORY @ _LIBREPO-TOPOLOGY-ALLOW-ABSENT
@@ -1369,6 +1421,9 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     DROP
     R@ _LRW.REPOSITORY @ _LR.ADAPTER
     R@ _LRW.INDEX LIBPA-INDEX-REBIND
+    DUP LIBPA-S-ABSENT = OVER 0= OR IF
+        R@ _LIBREPO-POLICY-APPLY ?DUP IF NIP R> DROP EXIT THEN
+    THEN
     DUP LIBPA-S-ABSENT = IF
         DROP
         R@ _LRW.REPOSITORY @ _LR.FLAGS DUP @
@@ -1394,6 +1449,7 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
         R@ _LRW.REPOSITORY @ _LR.ADAPTER
         R@ _LRW.INDEX LIBPA-OBJECTS-SETTLE
     THEN
+    ?DUP 0= IF R@ _LIBREPO-SPARE-FOLLOW THEN
     ?DUP IF
         DUP LIBPA-S-CORRUPT =
         OVER LIBPA-S-UNCERTAIN = OR
@@ -1410,6 +1466,47 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     DUP ['] _LIBREPO-LOAD-RUN _LIBREPO-VFS-OP-CALL
     ROT ROT _LIBREPO-LEAVE ;
 
+\ The size in bytes the owner asks packs to be cut at, from the system
+\ settings, or 0 for the size the Library picks (LIBPA-PACK-POLICY).  The
+\ next open applies it; one below the volume's floor is set aside, which
+\ LIBRARY-REPOSITORY-PACK-REFUSED? then says.
+: LIBRARY-REPOSITORY-PACK-SIZE!  ( bytes repository -- status )
+    DUP LIBRARY-REPOSITORY-VALID? 0= IF 2DROP LIBRARY-REPOSITORY-S-INVALID EXIT THEN
+    OVER 0< IF 2DROP LIBRARY-REPOSITORY-S-INVALID EXIT THEN
+    _LR.PACK-OVERRIDE ! LIBRARY-REPOSITORY-S-OK ;
+
+\ Whether the last open set the pack size override aside.
+: LIBRARY-REPOSITORY-PACK-REFUSED?  ( repository -- flag )
+    DUP LIBRARY-REPOSITORY-VALID? 0= IF DROP 0 EXIT THEN
+    _LR.FLAGS @ _LR-F-PACK-REFUSED AND 0<> ;
+
+\ Whether the spare pack is short of the size it follows, for want of
+\ room on the volume.
+: LIBRARY-REPOSITORY-SPARE-SHORT?  ( repository -- flag )
+    DUP LIBRARY-REPOSITORY-VALID? 0= IF DROP 0 EXIT THEN
+    _LR.FLAGS @ _LR-F-SPARE-SHORT AND 0<> ;
+
+: _LIBREPO-SPARE-BODY  ( unused repository work -- status )
+    >R NIP DROP
+    R@ _LRW.REPOSITORY @ _LR.ADAPTER R@ _LRW.INDEX LIBPA-SPARE-GROW
+    R@ _LIBREPO-SPARE-NOTE
+    R@ _LRW.REPOSITORY @ LIBRARY-REPOSITORY-SPARE-SHORT? 0= IF R> DROP EXIT THEN
+    DROP R@ _LRW.REPOSITORY @ _LR.FLAGS @ _LR-F-SPARE-REPORTED AND IF
+        R> DROP LIBRARY-REPOSITORY-S-OK EXIT
+    THEN
+    -1 _LR-F-SPARE-REPORTED R@ _LRW.REPOSITORY @ _LIBREPO-FLAG!
+    R> DROP LIBRARY-REPOSITORY-S-NO-SPACE ;
+
+\ Try again to grow a spare pack left short.  The first try that fails
+\ answers NO-SPACE, so the owner shows the volume is full; later ones
+\ that fail answer OK until the spare grows or the next open.
+: LIBRARY-REPOSITORY-SPARE-GROW  ( repository work -- status )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
+        2DROP LIBRARY-REPOSITORY-S-INVALID EXIT
+    THEN
+    >R >R 0 ['] _LIBREPO-SPARE-BODY R> R>
+    LIBRARY-REPOSITORY-WITH-OWNER ;
+
 : _LIBREPO-PROVISION-RUN  ( work -- status )
     >R
     R@ _LRW.REPOSITORY @ _LIBREPO-WRITABLE
@@ -1420,6 +1517,8 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LRW.REPOSITORY @ _LR.STORE
     R@ _LRW.PSTORE PSTORE-PROVISION
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _LIBREPO-POLICY-APPLY
     DUP IF R> DROP EXIT THEN DROP
     R@ _LRW.REPOSITORY @ _LR.OBJECTS
     R@ _LRW.INDEX LIBPA-INDEX-OBJECTS-WORK OBJS-PREPARE

@@ -50,7 +50,7 @@ PERSIST-S-NO-SPACE  CONSTANT LIBPA-S-NO-SPACE
 \ Its first five bytes name a Library root; the last three its format.  A
 \ root with the Library's name and another format is refused as FORMAT.
 CREATE _LIBPA-ROOT-MAGIC
-65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 55 C,  \ "AKLPA017"
+65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 56 C,  \ "AKLPA018"
 5 CONSTANT _LIBPA-ROOT-NAME-U
 
 \ The sole current application-root payload within one neutral checked page.
@@ -105,14 +105,16 @@ CREATE _LIBPA-ROOT-MAGIC
  64 CONSTANT LIBPA-HISTORY-VALUE-SIZE
 
 \ An objects row: where a text's record lies, how many history rows name
-\ the text, and for a loose text that waits for a packing run the creation
-\ its candidate row is keyed by, else zero.  A pack row: how far the pack
+\ the text, for a loose text that waits for a packing run the creation its
+\ candidate row is keyed by, else zero, and the text's length, which the
+\ cold audit sums to size packs by.  A pack row: how far the pack
 \ is written, the size claimed for it, the newest creation sequence among
 \ the revisions whose texts it holds, its state, and the bytes of its
 \ records no objects row names any more.
 OBJS-LOC-SIZE CONSTANT _LIBPAO-COUNT
 _LIBPAO-COUNT 8 + CONSTANT _LIBPAO-AGED
-_LIBPAO-AGED 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
+_LIBPAO-AGED 8 + CONSTANT _LIBPAO-TEXT-U
+_LIBPAO-TEXT-U 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
 
  0 CONSTANT _LIBPAK-LENGTH
  8 CONSTANT _LIBPAK-SIZE
@@ -1152,6 +1154,10 @@ _LIBPIX-VISIT-BOUNDED-OFF 8 +
 _LIBPIX-ZIG-AGREE-OFF 8 +
     CONSTANT _LIBPIX-ZIG-I-OFF
 _LIBPIX-ZIG-I-OFF 8 +
+    CONSTANT _LIBPIX-TEXT-BYTES-OFF
+_LIBPIX-TEXT-BYTES-OFF 8 +
+    CONSTANT _LIBPIX-SPARE-TARGET-OFF
+_LIBPIX-SPARE-TARGET-OFF 8 +
     CONSTANT _LIBPIX-LOOSE-AGED-OFF
 _LIBPIX-LOOSE-AGED-OFF 8 +
     CONSTANT _LIBPIX-AGED-N-OFF
@@ -1322,6 +1328,8 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
 : _LIBPIX.VISIT-BOUNDED  ( work -- a ) _LIBPIX-VISIT-BOUNDED-OFF + ;
 : _LIBPIX.ZIG-AGREE  ( work -- a ) _LIBPIX-ZIG-AGREE-OFF + ;
 : _LIBPIX.ZIG-I  ( work -- a ) _LIBPIX-ZIG-I-OFF + ;
+: _LIBPIX.TEXT-BYTES  ( work -- a ) _LIBPIX-TEXT-BYTES-OFF + ;
+: _LIBPIX.SPARE-TARGET  ( work -- a ) _LIBPIX-SPARE-TARGET-OFF + ;
 : _LIBPIX.LOOSE-AGED  ( work -- a ) _LIBPIX-LOOSE-AGED-OFF + ;
 : _LIBPIX.AGED-N  ( work -- a ) _LIBPIX-AGED-N-OFF + ;
 : _LIBPIX.AGED-W  ( work -- a ) _LIBPIX-AGED-W-OFF + ;
@@ -2473,6 +2481,7 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     0 R@ _LIBPIX.DRAIN-OFFSET !
     0 R@ _LIBPIX.SEGMENT-DEAD !
     0 R@ _LIBPIX.LOOSE-AGED !
+    0 R@ _LIBPIX.TEXT-BYTES !
     0 R@ _LIBPIX.AUDIT-MAP-U !
     R@ _LIBPIX.BOOTSTRAP-ID RID-SIZE 0 FILL
     0 R@ _LIBPIX.STAGING-ACTIVE !
@@ -3529,16 +3538,22 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     THEN
     <= R> DROP ;
 
-\ Create the spare pack, claimed whole at the pack size, in the staged
+\ The size the spare is claimed at: the pack size, or more where an
+\ older append pack a drain could empty is larger (LIBPA-SPARE-FOLLOW).
+: _LIBPIX-SPARE-SIZE  ( index-work -- bytes )
+    DUP _LIBPIX.SPARE-TARGET @
+    SWAP _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ MAX ;
+
+\ Create the spare pack, claimed whole at its size, in the staged
 \ mutation under way.
 : _LIBPIX-SPARE-CREATE  ( index-work -- status )
     >R
     R@ _LIBPIX-OBJECT-SEQUENCE-NEXT ?DUP IF NIP R> DROP EXIT THEN
-    DUP R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@
+    DUP R@ _LIBPIX-SPARE-SIZE
     R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-CREATE
     _LIBPA-PERSIST>STATUS ?DUP IF NIP R> DROP EXIT THEN
     R@ _LIBPIX.PACK-ROW LIBPA-PACK-ROW-SIZE 0 FILL
-    R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@
+    R@ _LIBPIX-SPARE-SIZE
         R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + !
     _LIBPAK-SPARE R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + !
     DUP R@ _LIBPIX.SPARE-PACK !
@@ -3899,6 +3914,8 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     ?DUP IF R> DROP EXIT THEN
     1 R@ _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + !
     0 R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + !
+    R@ _LIBPIX.CONTENT _LIBPAC.DATA-U @
+        R@ _LIBPIX.OBJECT-ROW _LIBPAO-TEXT-U + !
     R@ _LIBPIX.CONTENT _LIBPAC.DIGEST R@ _LIBPIX-OBJECT-ROW-PUT
     R> DROP ;
 
@@ -7208,10 +7225,10 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
 
 \ Objects rows: each names a reference group, a packed text's pack has a
 \ row, and a text waiting for a packing run has its candidate row.
-\ PAGE-ID counts them.
+\ PAGE-ID counts them, and TEXT-BYTES sums the texts' lengths.
 : _LIBPIX-AUDIT-OBJECTS  ( index-work -- status )
     >R
-    0 R@ _LIBPIX.PAGE-ID !
+    0 R@ _LIBPIX.PAGE-ID ! 0 R@ _LIBPIX.TEXT-BYTES !
     0 R@ _LIBPIX.AGED-N ! 0 R@ _LIBPIX.AGED-W !
     _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
     BEGIN
@@ -7226,6 +7243,10 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
         R@ _LIBPIX-OBJECT-ROW-TAKE ?DUP IF NIP NIP R> DROP EXIT THEN
         DROP R@ _LIBPIX-AUDIT-AGED-ROW ?DUP IF R> DROP EXIT THEN
         1 R@ _LIBPIX.PAGE-ID +!
+        R@ _LIBPIX.OBJECT-ROW _LIBPAO-TEXT-U + @ DUP 0< IF
+            DROP R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+        R@ _LIBPIX.TEXT-BYTES +!
         R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED = IF
             R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW@
             DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
@@ -8020,39 +8041,50 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     R@ _LIBPIX.PACK-ROW DUP _LIBPAK-SIZE + @ SWAP _LIBPAK-LENGTH + @ - 0 MAX
     LIBPA-S-OK R> DROP ;
 
-\ Start a drain: the oldest sealed pack whose boundary lies before CUTOFF
-\ and whose dead records and claimed tail exceed the youngest pack's
-\ tail, which the drain seals, when the spare waits and no drain is under
-\ way.
+\ The larger of an append pack's claimed size and its length: the most
+\ its records can hold.
+: _LIBPIX-PACK-EXTENT  ( pack-row -- bytes )
+    DUP _LIBPAK-SIZE + @ SWAP _LIBPAK-LENGTH + @ MAX ;
+
+\ Start a drain: the oldest sealed pack whose boundary lies before CUTOFF,
+\ whose dead records and claimed tail exceed the youngest pack's tail,
+\ which the drain seals, and whose records fit the spare, when the spare
+\ waits and no drain is under way.  A spare that could not grow to the
+\ largest such pack leaves that pack for a later round.
 : _LIBPIX-DRAIN-CHOOSE  ( cutoff index-work -- status )
     >R
     R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.SPARE-PACK @ 0= OR IF
         DROP R> DROP LIBPA-S-OK EXIT
     THEN
     R@ _LIBPIX-YOUNGEST-TAIL ?DUP IF NIP NIP R> DROP EXIT THEN
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX-PACK-ROW@
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + @
     _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
         R@ _LIBPIX.CURSOR PBTREE-CURSOR-INIT _LIBPA-PERSIST>STATUS
-    ?DUP IF NIP NIP R> DROP EXIT THEN
+    ?DUP IF NIP NIP NIP R> DROP EXIT THEN
     BEGIN
         _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
         R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
         _LIBPA-PERSIST>STATUS
         DUP LIBPA-S-NOT-FOUND = IF
-            DROP _LIBPA-DROP4 2DROP R> DROP LIBPA-S-OK EXIT
+            DROP _LIBPA-DROP4 _LIBPA-DROP3 R> DROP LIBPA-S-OK EXIT
         THEN
-        ?DUP IF >R _LIBPA-DROP4 2DROP R> R> DROP EXIT THEN
+        ?DUP IF >R _LIBPA-DROP4 _LIBPA-DROP3 R> R> DROP EXIT THEN
         LIBPA-PACK-ROW-SIZE <> IF
-            2DROP 2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT
+            _LIBPA-DROP3 _LIBPA-DROP3 R> DROP LIBPA-S-CORRUPT EXIT
         THEN
         SWAP LIBPI-PACK-KEY-SIZE <> IF
-            2DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT
+            _LIBPA-DROP5 R> DROP LIBPA-S-CORRUPT EXIT
         THEN
         DUP _LIBPAK-STATE + @ _LIBPAK-SEALED =
-        OVER _LIBPIX-PACK-FREEABLE 4 PICK > AND
-        OVER _LIBPAK-BOUNDARY + @ 5 PICK < AND IF
+        OVER _LIBPIX-PACK-FREEABLE 5 PICK > AND
+        OVER _LIBPAK-BOUNDARY + @ 6 PICK < AND
+        OVER _LIBPIX-PACK-EXTENT 4 PICK <= AND IF
             DROP _LIBPIX-U64-BE@ R@ _LIBPIX.DRAIN-PACK !
             0 R@ _LIBPIX.DRAIN-OFFSET !
-            2DROP R> DROP LIBPA-S-OK EXIT
+            _LIBPA-DROP3 R> DROP LIBPA-S-OK EXIT
         THEN
         2DROP
     AGAIN ;
@@ -8538,9 +8570,9 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
 : _LIBPIX-PACKING-START  ( index-work -- status )
     >R
     R@ _LIBPIX-PACK-WANTED? 0= IF R> DROP LIBPA-S-NOT-FOUND EXIT THEN
-    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-VOLUME-FREE
-    _LIBPA-PERSIST>STATUS ?DUP IF NIP R> DROP EXIT THEN
-    R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ < IF
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-VOLUME-ROOM
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP NIP R> DROP EXIT THEN
+    DROP R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ < IF
         R> DROP LIBPA-S-NOT-FOUND EXIT
     THEN
     R@ _LIBPIX-PACK-GATHER ?DUP IF R@ _LIBPIX-PACK-FREE R> DROP EXIT THEN
@@ -8847,6 +8879,140 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     THEN
     OVER _LIBPIX-STAGE-DISCARD
     ROT ROT _LIBPIX-LEAVE ;
+
+\ ---------------------------------------------------------------------
+\ The size packs are cut at
+\ ---------------------------------------------------------------------
+\ The size S follows what the Library holds, not the volume: a 64th of
+\ its texts' bytes, packed or loose, so the reserve it keeps, one spare
+\ of S beside the page pool, grows with the Library.  The number of
+\ packs is not steady: old packs keep the sizes they were cut at while S
+\ grows, so the count grows with the logarithm of the Library's growth,
+\ about 64 ln(T/T0) packs as its texts grow from T0 bytes to T.  On ext4
+\ that costs a few inodes; on MP64FS the floor still bounds it.
+\
+\ S has a floor from the volume's own facts at each open.  It is at
+\ least the volume's free bytes over its free file entries, so the packs
+\ an open cuts from the bytes free when it opens fit the entries free
+\ then: on MP64FS, whose table holds 128 entries, packs claimed whole
+\ use up those bytes no later than those entries.  When few entries
+\ remain, the floor rises toward the free bytes, and the spare and the
+\ youngest pack can claim most of what is left.  S is also at least
+\ LIBPA-PACK-FLOOR-INODES times the volume's bytes per inode, so a full
+\ pack holds at least two loose texts' worth of bytes and a packing run
+\ is worth the file it makes.
+
+64 CONSTANT LIBPA-PACK-DIVISOR
+2 CONSTANT LIBPA-PACK-FLOOR-INODES
+
+: _LIBPA-PACK-FLOOR  ( loose-min free-bytes free-files -- floor )
+    1 MAX /  SWAP 0 MAX LIBPA-PACK-FLOOR-INODES * MAX ;
+
+\ The size packs are cut at, on a volume whose texts from LOOSE-MIN bytes
+\ get files of their own (OBJS-VOLUME-POLICY), for a Library whose texts
+\ hold TEXT-BYTES: OVERRIDE when it is set and at least the floor, else
+\ the larger of TEXT-BYTES / LIBPA-PACK-DIVISOR and the floor.  REFUSED?
+\ when an OVERRIDE below the floor was set aside.  STORE and WORK give the
+\ volume's room.  A volume where every text is loose, LOOSE-MIN 0, cuts
+\ no pack: 0, and an override there has nothing to size.
+: LIBPA-PACK-POLICY
+  ( loose-min text-bytes override store work -- pack-size refused? status )
+    4 PICK 0= IF
+        2DROP 2DROP DROP 0 0 LIBPA-S-OK EXIT
+    THEN
+    OBJS-VOLUME-ROOM _LIBPA-PERSIST>STATUS ?DUP IF
+        >R 2DROP _LIBPA-DROP3 0 0 R> EXIT
+    THEN
+    4 PICK ROT ROT _LIBPA-PACK-FLOOR
+    ROT LIBPA-PACK-DIVISOR / OVER MAX
+    2 PICK 0= IF NIP NIP NIP 0 LIBPA-S-OK EXIT THEN
+    ROT ROT OVER > IF DROP NIP -1 LIBPA-S-OK EXIT THEN
+    NIP NIP 0 LIBPA-S-OK ;
+
+\ The bytes of the texts the Library holds, as the cold audit of the last
+\ open summed them; -1 when the work cannot tell.
+: LIBPA-TEXT-BYTES@  ( index-work -- bytes|-1 )
+    DUP LIBPA-INDEX-WORK-VALID? IF _LIBPIX.TEXT-BYTES @ ELSE DROP -1 THEN ;
+
+\ The spare's size: the pack size, or the largest append pack's extent
+\ where an older pack, cut at a larger size, could still be drained.
+: _LIBPIX-SPARE-TARGET!  ( index-work -- status )
+    >R
+    R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@
+    _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR PBTREE-CURSOR-INIT _LIBPA-PERSIST>STATUS
+    ?DUP IF NIP R> DROP EXIT THEN
+    BEGIN
+        _LIBPIX-PACKS R@ _LIBPIX-ROOT _LIBPIX-PACKS R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
+        _LIBPA-PERSIST>STATUS
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 R@ _LIBPIX.SPARE-TARGET !
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP5 R> R> DROP EXIT THEN
+        LIBPA-PACK-ROW-SIZE <> IF _LIBPA-DROP4 R> DROP LIBPA-S-CORRUPT EXIT THEN
+        NIP NIP
+        DUP _LIBPAK-STATE + @ DUP _LIBPAK-SEALED = SWAP _LIBPAK-OPEN = OR IF
+            _LIBPIX-PACK-EXTENT MAX
+        ELSE
+            DROP
+        THEN
+    AGAIN ;
+
+\ Grow the spare to the size the open set where the volume has room:
+\ NO-SPACE where it has not, and the spare keeps its size.
+: _LIBPIX-SPARE-GROW-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX.SPARE-PACK @ ?DUP 0= IF R> DROP LIBPA-S-OK EXIT THEN
+    R@ _LIBPIX-PACK-ROW@
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-SPARE-SIZE R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + @ -
+    DUP 0> 0= IF DROP R> DROP LIBPA-S-OK EXIT THEN
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-VOLUME-ROOM
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+    DROP > IF R> DROP LIBPA-S-NO-SPACE EXIT THEN
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX-SPARE-SIZE
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-GROW
+    _LIBPA-PERSIST>STATUS ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX-PACK-ROW-STAGED@ ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-SPARE-SIZE R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + !
+    R@ _LIBPIX.SPARE-PACK @ R@ _LIBPIX-PACK-ROW-PUT ?DUP IF R> DROP EXIT THEN
+    R> _LIBPIX-STAGE-QUIET-PUBLISH ;
+
+\ Set the spare's size from this open's pack size and the packs, then
+\ grow the spare to it.
+: _LIBPIX-SPARE-FOLLOW-RUN  ( index-work -- status )
+    DUP _LIBPIX-READY? 0= IF DROP LIBPA-S-BUSY EXIT THEN
+    DUP _LIBPIX-SPARE-TARGET! ?DUP IF NIP EXIT THEN
+    _LIBPIX-SPARE-GROW-RUN ;
+
+\ Run XT, a spare run, as an operation of the adapter's; a read-only
+\ store keeps its spare as it is.
+: _LIBPA-SPARE-CALL  ( adapter index-work xt -- status )
+    >R
+    2DUP _LIBPIX-ENTER DUP IF >R 2DROP R> R> DROP EXIT THEN DROP
+    OVER _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
+        R> DROP LIBPA-S-OK ROT ROT _LIBPIX-LEAVE EXIT
+    THEN
+    DUP R> _LIBPIX-WORK-CATCH
+    OVER _LIBPIX-STAGE-DISCARD
+    ROT ROT _LIBPIX-LEAVE ;
+
+\ Let the spare follow the pack size this open gives: claim it up to the
+\ larger of that size and the largest append pack a drain could empty, so
+\ a drain always has room.  NO-SPACE when the volume lacks the room: the
+\ spare keeps its size, and a drain passes over packs larger than it.
+: LIBPA-SPARE-FOLLOW  ( adapter index-work -- status )
+    ['] _LIBPIX-SPARE-FOLLOW-RUN _LIBPA-SPARE-CALL ;
+
+\ Try again to grow a spare the open left short, to the size the open
+\ set, without walking the packs again: a STATFS and the spare's row.
+: LIBPA-SPARE-GROW  ( adapter index-work -- status )
+    ['] _LIBPIX-SPARE-GROW-RUN _LIBPA-SPARE-CALL ;
 
 \ ---------------------------------------------------------------------
 \ Exact retained-content restore

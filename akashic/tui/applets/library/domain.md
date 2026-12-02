@@ -164,6 +164,22 @@ again after each round that freed files, and answers Storage full
 (`LIBRARY-SERVICE-S-NO-SPACE`) once only current revisions and live texts
 are left.
 
+Packs are cut at a size S that each open sets from what the Library holds:
+a 64th of its texts' bytes, at least a floor from the volume's free bytes
+per free file entry and twice its bytes per inode (`LIBPA-PACK-POLICY`;
+[the Library's domain](../../../../docs/tui/applets/library/domain.md)
+gives the rule, its bounds and sizes). The system settings may ask for a
+size, `[desk.library] pack-size-bytes`, which Desk reads as it starts
+(`desk-system-settings.f`), its composition gives the Library
+(`pack-size-setting.f`) and the controller gives the repository before
+each open (`LIBRARY-REPOSITORY-PACK-SIZE!`).
+One below the floor is set aside for the Library's own size, and the
+applet shows a warning when it opens; one that is not a whole number of
+bytes Desk names as it starts. Old packs keep their sizes, and each open
+grows the spare pack to the larger of S and the largest append pack a
+drain could empty; where the volume lacks the room, upkeep tries again and
+answers Storage full.
+
 Provisioning is allowed only when every reserved role is absent. Reopening with
 the same bootstrap ID is idempotent; a different ID conflicts. Namespace/type
 collisions and partial authority fail closed rather than being adopted or
@@ -310,7 +326,9 @@ takes a step of a packing run once the loose texts that only kept
 revisions name weigh a pack's size and the volume has that much free:
 the run writes them as deltas into a new pack a bounded share of text a
 step, then moves them into it in one commit and unlinks their files.
-Otherwise it merges the search index's waiting runs.
+Otherwise it merges the search index's waiting runs, and otherwise a spare
+pack the last open could not grow tries again, answering Storage full the
+first time it cannot.
 
 ## Applet lens and qualification
 

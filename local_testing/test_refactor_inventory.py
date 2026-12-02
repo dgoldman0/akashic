@@ -136,9 +136,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 782,
-        "resolved_require_occurrence_count": 2826,
-        "unique_resolved_edge_count": 2826,
+        "module_count": 783,
+        "resolved_require_occurrence_count": 2828,
+        "unique_resolved_edge_count": 2828,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -187,6 +187,7 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
         "index-keys.f",
         "library.f",
         "model.f",
+        "pack-size-setting.f",
         "persistence-adapter.f",
         "projection-adapter.f",
         "query.f",
@@ -431,12 +432,17 @@ def test_composition_roots_are_exact_and_unimportable() -> None:
     assert policy["composition_roots"] == [
         {
             "module": "tui/desk-apt1.f",
-            "applet_imports": ["tui/applets/desk/desk.f"],
+            "applet_imports": [
+                "tui/applets/desk/desk.f",
+                "tui/applets/library/pack-size-setting.f",
+            ],
             "purpose": (
                 "Optional rich-terminal Desk boot composition: binds the "
                 "unchanged Desk applet to the generic APT-1 engine and UIDL "
-                "adapter so no applet imports the rich terminal. Loaded only "
-                "by the desktop-apt1 autoexec; no module may import it."
+                "adapter so no applet imports the rich terminal, and gives "
+                "the Library the pack size Desk's system settings ask for, "
+                "so Desk's shared settings reader imports no applet. Loaded "
+                "only by the desktop-apt1 autoexec; no module may import it."
             ),
         },
     ]
@@ -444,10 +450,21 @@ def test_composition_roots_are_exact_and_unimportable() -> None:
     desk = classify_module("tui/applets/desk/desk.f", policy)
     pad = classify_module("tui/applets/pad/pad.f", policy)
     shell = classify_module("tui/app-shell.f", policy)
+    setting = classify_module("tui/applets/library/pack-size-setting.f", policy)
+    settings = classify_module("tui/desk-system-settings.f", policy)
     assert root["class"] == "desk-ecosystem"
     assert _dependency_violation(
         "tui/desk-apt1.f", "tui/applets/desk/desk.f", root, desk, policy
     ) is None
+    assert _dependency_violation(
+        "tui/desk-apt1.f", "tui/applets/library/pack-size-setting.f",
+        root, setting, policy,
+    ) is None
+    # Desk's settings reader is shared: it hands the Library nothing itself.
+    assert _dependency_violation(
+        "tui/desk-system-settings.f", "tui/applets/library/pack-size-setting.f",
+        settings, setting, policy,
+    ) == "shared-tui-imports-applet"
     # The allowance names exact imports; any other applet still fails.
     assert _dependency_violation(
         "tui/desk-apt1.f", "tui/applets/pad/pad.f", root, pad, policy
@@ -905,7 +922,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "large_profile_32_result_keyset_max_index_page_reads": 44,
         "large_profile_250000_edge_range_max_index_page_reads": 273455,
         "library_index_tree_count": 20,
-        "library_index_workspace_bytes": 246224,
+        "library_index_workspace_bytes": 246256,
         "btree_mutation_max_allocated_pages": 25,
         "allocated_page_ledger": 128,
         "staging_admission_policy": "bounded high-water arena reservation",
@@ -943,7 +960,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         },
         "live_topology": {
             "index_tree_count": 20,
-            "library_index_workspace_bytes": 246224,
+            "library_index_workspace_bytes": 246256,
             "large_profile_point_lookup_max_index_pages": 12,
             "large_profile_32_result_keyset_max_index_page_reads": 44,
             "large_profile_250000_edge_range_max_index_page_reads": 273455,

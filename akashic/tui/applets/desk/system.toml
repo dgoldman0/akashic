@@ -31,3 +31,15 @@ full-refresh-interval-ms = 5000
 # machine can then reach services that expect only local
 # callers.
 local-access = false
+
+# ---------------------------------------------------------
+#  Library
+# ---------------------------------------------------------
+[desk.library]
+# The size in bytes the Library cuts its packs at, or 0 for
+# the size it picks itself: a 64th of its texts' bytes, at
+# least the volume's free bytes per free file entry and
+# twice its bytes per inode.  A size below that floor is
+# set aside when the Library opens, which it says on screen;
+# one that is not a whole number Desk names at its start.
+pack-size-bytes = 0

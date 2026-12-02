@@ -194,8 +194,8 @@ revisions no longer current name waits for a packing run in a candidate row of
 the `age` tree, keyed after every age row by the newest creation among those
 revisions and its digest, and counts at the larger of its file's bytes and the
 volume's bytes per inode, since each such file takes an inode. Once the
-waiting texts weigh a pack's size S, the volume's bytes ÷ 64, and the volume
-has S free, the service's upkeep runs a packing run between other operations
+waiting texts weigh a pack's size S (below) and the volume has S free, the
+service's upkeep runs a packing run between other operations
 (`LIBRARY-SERVICE-MAINTAIN`, after a compaction under way or due and before
 the search merge). The run takes the oldest waiting texts until their weights
 reach S and writes them, a sixteenth of S of text a step, into
@@ -215,6 +215,67 @@ loose. Reading a delta-packed version rebuilds it from its document's newest
 text in that pack, in memory sized by the versions on the way. A fault during
 a run leaves at most a temporary pack, a published pack no row names, or files
 a settle did not reach, which the next open's sweep removes.
+
+### The size packs are cut at
+
+The size S follows what the Library holds rather than the volume, and each
+open sets it. By default it is a 64th of T, the bytes of the texts the
+Library holds, each text once at its full length, packed or loose, which
+the open's audit sums from the `objects` rows, since each row records its
+text's length; it is never below a floor the volume's facts give at that
+open. T counts the versions kept, not the bytes deltas store them in, so a
+packing run cuts about one pack per S of old text whatever its deltas save,
+and where they save much, the spare is a larger share of the bytes stored
+than a 64th. The system settings may ask for a size,
+`[desk.library] pack-size-bytes` in `system.toml`, 0 leaving it to the
+Library; a size at least the floor is taken as it is, and one below it is
+set aside for the default, which the applet shows as a warning when it
+opens. A volume that keeps every text in a file of its own cuts no pack, so
+the setting has nothing to size there. `LIBPA-PACK-POLICY` holds the rule
+and the repository applies it after each open's audit
+(`OBJS-POLICY!`).
+
+The floor is the larger of two of the volume's facts. The first is its free
+bytes over its free file entries, which bounds the count of packs: the packs
+an open cuts at S or larger from the bytes free when it opens number at most
+the entries free then, so on MP64FS, whose table holds 128 entries, packs
+claimed whole use up those bytes no later than those entries. When few
+entries remain, the floor rises toward the free bytes, so the spare and the
+youngest pack can claim most of what is left. Packs that go during an open
+free their bytes and one entry each, and an S smaller than those packs could
+cut the freed bytes into more packs than entries; the next open's floor
+counts them again. The second is twice the volume's bytes per inode, so a
+full pack holds at least two loose texts' worth of bytes and a packing run
+is worth the file it makes.
+
+Old packs keep the sizes they were cut at, and every version in them stays
+readable. Since S grows with the Library while they keep their sizes, the
+number of packs is not steady: it grows with the logarithm of the Library's
+growth, about 64 ln(T/T0) packs as its texts grow from T0 bytes to T. On
+ext4 that costs a few inodes, and on MP64FS the floor still bounds the
+count. The rule for a text longer than S, a pack of its own sized to it on a
+volume without sparse files, and the weight that starts a packing run follow
+the S of the current open.
+
+The reserve the Library keeps for freeing space is the reclaim's page pool
+and one spare pack at the current S. Each open grows the spare in place to
+the larger of S and the largest append pack a drain could empty, so a drain
+always has room for what it copies, and a new spare is claimed at that size.
+Where the volume lacks the room, the spare keeps its size, a drain passes
+over the packs larger than it, and the service's upkeep tries again to grow
+it once no other step is due, answering Storage full the first time it
+cannot, so the applet shows that the volume is full.
+
+The rule gives these sizes on the image tool's volumes, whose ext4 user
+volumes have 16 KiB per inode, so their floor is 32 KiB while free bytes
+per free inode stay below it:
+
+| Volume | Floor | S with 1 MiB of texts | S with a large Library |
+| --- | --- | --- | --- |
+| 64 MiB ext4 user volume | 32 KiB | 32 KiB | 768 KiB with 48 MiB of texts |
+| 1 GiB ext4 user volume | 32 KiB | 32 KiB | 12.5 MiB with 800 MiB |
+| 64 GiB ext4 user volume | 32 KiB | 32 KiB | 160 MiB with 10 GiB |
+| 32 MiB MP64FS boot volume, 26.3 MiB and 62 entries free | 434 KiB | 434 KiB | the floor while T/64 is below it |
 
 Cold open does not trust that embedded reclamation header by itself. Before a
 nonempty workspace becomes ready, the adapter uses two caller-owned bytes per

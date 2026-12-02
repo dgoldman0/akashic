@@ -139,8 +139,9 @@ CREATE _LR12-large-digest
 
     _LR12-store _LR12-pwork _LR12-buffer _LR12-guard
         _LR12-store-init
-    S" /lr12-objects" S" /lr12-packs" _LR12-vfs @ _LR12-objects
-        OBJS-INIT-VOLUME PERSIST-S-OK _LR12-status
+    \ A RAM volume answers no STATFS, so every text gets a file of its own.
+    S" /lr12-objects" S" /lr12-packs" 0 0 _LR12-vfs @ _LR12-objects
+        OBJS-INIT PERSIST-S-OK _LR12-status
     _LR12-store _LR12-objects _LR12-adapter LIBPA-INIT
         LIBPA-S-OK _LR12-status
     _LR12-audit-map _LR12-audit-map-capacity

@@ -160,7 +160,7 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
 : _POBJ-init-contracts  ( -- )
     \ A volume without STATFS has no inode table: every text loose.
     _POBJ-vfs @ _POBJ-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _POBJ-status
-    0= _POBJ-assert 0= _POBJ-assert
+    0= _POBJ-assert
     \ Folders are absolute without a trailing separator; a store that
     \ packs texts needs a pack size.
     S" objs/objects" S" /objs/packs" 100 4096 _POBJ-vfs @
@@ -175,6 +175,13 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
         _POBJ-scratch-store OBJS-INIT PERSIST-S-OK _POBJ-status
     _POBJ-scratch-store OBJS-PACKS-USED? 0= _POBJ-assert
     _POBJ-scratch-store OBJS-LOOSE-USED? _POBJ-assert
+    \ An owner gives a bound store its policy later, by the same rules.
+    100 0 _POBJ-scratch-store OBJS-POLICY! PERSIST-S-INVALID _POBJ-status
+    -2 4096 _POBJ-scratch-store OBJS-POLICY! PERSIST-S-INVALID _POBJ-status
+    100 4096 _POBJ-scratch-store OBJS-POLICY! PERSIST-S-OK _POBJ-status
+    _POBJ-scratch-store OBJS-LOOSE-MIN@ 100 = _POBJ-assert
+    _POBJ-scratch-store OBJS-PACK-SIZE@ 4096 = _POBJ-assert
+    _POBJ-scratch-store OBJS-PACKS-USED? _POBJ-assert
     \ The store the RAM contracts use: texts of 100 bytes and more loose.
     S" /objs/objects" S" /objs/packs" 100 4096 _POBJ-vfs @
         _POBJ-store OBJS-INIT PERSIST-S-OK _POBJ-status
@@ -461,26 +468,29 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
     _POBJ-device-ok? 0= IF DROP EXIT THEN
     _POBJ-mp-vfs !
     _POBJ-mp-vfs @ _POBJ-statfs OBJS-VOLUME-POLICY PERSIST-S-OK _POBJ-status
-    _POBJ-pack-size ! _POBJ-loose-min !
+    _POBJ-loose-min !
     _POBJ-loose-min @ -1 = _POBJ-assert
     _POBJ-statfs VFS-STATFS-SIZE _POBJ-mp-vfs @ VFS-STATFS 0= _POBJ-assert
+    \ The caller picks the pack size; this one is the volume's 64th.
     _POBJ-statfs VSF.BLOCKS @ _POBJ-statfs VSF.FRSIZE @ * 64 /
-        _POBJ-pack-size @ = _POBJ-assert
+        _POBJ-pack-size !
     _POBJ-statfs VSF.NAMEMAX @ 64 < _POBJ-assert
     S" objt" _POBJ-mp-vfs @ VFS-MKDIR 0= _POBJ-assert
-    S" /objt/objects" S" /objt/packs" _POBJ-mp-vfs @ _POBJ-mp-store
-        OBJS-INIT-VOLUME PERSIST-S-OK _POBJ-status
+    S" /objt/objects" S" /objt/packs" _POBJ-loose-min @ _POBJ-pack-size @
+        _POBJ-mp-vfs @ _POBJ-mp-store OBJS-INIT PERSIST-S-OK _POBJ-status
     _POBJ-mp-store OBJS-LOOSE-MIN@ _POBJ-loose-min @ = _POBJ-assert
     _POBJ-mp-store OBJS-PACK-SIZE@ _POBJ-pack-size @ = _POBJ-assert
     _POBJ-mp-store OBJS-SPARSE? 0= _POBJ-assert
     _POBJ-mp-store _POBJ-work OBJS-PREPARE PERSIST-S-OK _POBJ-status
-    \ The volume's free bytes are what its STATFS answers, fewer now than
-    \ before the folders; the RAM volume answers no STATFS.
-    _POBJ-mp-store _POBJ-work OBJS-VOLUME-FREE PERSIST-S-OK _POBJ-status
+    \ The volume's free bytes and free entries are what its STATFS
+    \ answers, fewer now than before the folders; the RAM volume answers
+    \ no STATFS.
+    _POBJ-mp-store _POBJ-work OBJS-VOLUME-ROOM PERSIST-S-OK _POBJ-status
+        DUP 0> _POBJ-assert _POBJ-statfs VSF.FFREE @ < _POBJ-assert
         DUP 0> _POBJ-assert
         _POBJ-statfs VSF.BAVAIL @ _POBJ-statfs VSF.FRSIZE @ * <= _POBJ-assert
-    _POBJ-store _POBJ-work OBJS-VOLUME-FREE PERSIST-S-OK _POBJ-status
-        PERSIST-MAX-SIGNED = _POBJ-assert
+    _POBJ-store _POBJ-work OBJS-VOLUME-ROOM PERSIST-S-OK _POBJ-status
+        PERSIST-MAX-SIGNED = _POBJ-assert PERSIST-MAX-SIGNED = _POBJ-assert
     S" /objt/objects" _POBJ-mp-vfs @ VFS-RESOLVE? NIP 0<> _POBJ-assert
     S" /objt/packs" _POBJ-mp-vfs @ VFS-RESOLVE? NIP 0= _POBJ-assert
     _POBJ-LONG-U _POBJ-mp-store OBJS-LOOSE? 0= _POBJ-assert
@@ -490,6 +500,13 @@ VFS-STATFS-SIZE XBUF _POBJ-statfs
         PERSIST-S-OK _POBJ-status
     1 _POBJ-mp-store _POBJ-work OBJS-PACK-BYTES PERSIST-S-OK _POBJ-status
         _POBJ-pack-size @ = _POBJ-assert
+    \ A pack grows to a larger size, and no smaller one changes it.
+    1 _POBJ-pack-size @ 2* _POBJ-mp-store _POBJ-work OBJS-PACK-GROW
+        PERSIST-S-OK _POBJ-status
+    1 _POBJ-pack-size @ _POBJ-mp-store _POBJ-work OBJS-PACK-GROW
+        PERSIST-S-OK _POBJ-status
+    1 _POBJ-mp-store _POBJ-work OBJS-PACK-BYTES PERSIST-S-OK _POBJ-status
+        _POBJ-pack-size @ 2* = _POBJ-assert
     _POBJ-SHORT-U _POBJ-digest-a ['] _POBJ-source _POBJ-short-a 1 0
         _POBJ-loc-a _POBJ-mp-store _POBJ-work OBJS-PUT-PACKED
         PERSIST-S-OK _POBJ-status

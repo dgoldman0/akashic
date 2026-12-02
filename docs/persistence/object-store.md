@@ -49,29 +49,35 @@ record.
 
 ## Policy from the volume
 
-The caller decides which texts go loose and how large a pack is, and
-`OBJS-VOLUME-POLICY ( vfs statfs -- loose-min pack-size status )` derives both
+The caller decides which texts go loose and how large a pack is.
+`OBJS-VOLUME-POLICY ( vfs statfs -- loose-min status )` derives the first
 from the volume's STATFS facts, read into the caller's `VFS-STATFS-SIZE`
-buffer. A loose file costs an inode, and a volume
-runs out of inodes before blocks when its files are shorter than its bytes
-per inode, `VSF.BLOCKS` × `VSF.FRSIZE` ÷ `VSF.FILES`. So a text gets a file
-of its own once it is at least that long: 16 KiB on the default 64 MiB ext4
-user volume. A loose name is 64 hex digits, so a volume whose `VSF.NAMEMAX`
-is below 64, as MP64FS's 23 is, keeps every text in packs (`loose-min` is
--1). A pack is cut at the volume's size ÷ 64: 1 MiB on the 64 MiB user
-volume, 512 KiB on a 32 MiB MP64FS volume. A volume without STATFS, such
-as the RAM binding, reports no inode table, and every text there goes loose
-(`loose-min` 0, no packs).
+buffer. A loose file costs an inode, and a volume runs out of inodes before
+blocks when its files are shorter than its bytes per inode, `VSF.BLOCKS` ×
+`VSF.FRSIZE` ÷ `VSF.FILES`. So a text gets a file of its own once it is at
+least that long: 16 KiB on the default 64 MiB ext4 user volume. A loose name
+is 64 hex digits, so a volume whose `VSF.NAMEMAX` is below 64, as MP64FS's
+23 is, keeps every text in packs (`loose-min` is -1). A volume without
+STATFS, such as the RAM binding, reports no inode table, and every text
+there goes loose (`loose-min` 0, no packs).
+
+The size a pack is cut at follows what the caller holds: the Library cuts
+its packs at a 64th of its texts' bytes, with a floor from the volume's
+room ([the Library's domain](../tui/applets/library/domain.md#the-size-packs-are-cut-at)).
+`OBJS-VOLUME-ROOM ( store work -- free-bytes free-files status )` gives that
+room, the volume's free bytes and free file entries from its STATFS, or the
+largest counts where the volume answers no STATFS.
 
 `OBJS-INIT ( objects-a objects-u packs-a packs-u loose-min pack-size vfs store
--- status )` binds a descriptor to the volume, the two folders and that
-policy. Folders are absolute paths without a trailing separator, short
-enough to leave room for a 64-byte name. `OBJS-INIT-VOLUME ( objects-a
-objects-u packs-a packs-u vfs store -- status )` binds it with the policy
-`OBJS-VOLUME-POLICY` gives, reading STATFS into the descriptor's own buffer;
-a store bound to a real volume uses it. `OBJS-PREPARE ( store work --
-status )` makes the folders the policy uses, the objects folder only when
-some text goes loose and the packs folder only when some text is packed.
+-- status )` binds a descriptor to the volume, the two folders and a policy.
+Folders are absolute paths without a trailing separator, short enough to
+leave room for a 64-byte name. `OBJS-POLICY! ( loose-min pack-size store --
+status )` gives a bound store a new policy, as an owner does that learns
+its pack size only once its index is open; packs written before keep their
+sizes. Both refuse a pack size below one byte while any text goes to a
+pack. `OBJS-PREPARE ( store work -- status )` makes the folders the policy
+uses, the objects folder only when some text goes loose and the packs folder
+only when some text is packed.
 
 ## Writes
 
@@ -90,6 +96,12 @@ volume without sparse files (`VFS-CAP-SPARSE` clear), truncate growth
 claims the space: MP64FS allocates and zeroes the sectors there. On a
 sparse volume the store writes zeros, so the blocks exist. A size of zero
 makes an empty pack.
+
+`OBJS-PACK-GROW ( seq size store work -- status )` claims pack `seq`'s space
+up to `size` bytes past what it holds, as its creation claims it, and syncs
+it and the volume; a pack already that large stays as it is. An owner grows
+its spare pack this way, which holds no record yet, when the size it cuts
+packs at grows.
 
 `OBJS-PUT-PACKED ( text-u digest source-xt context seq offset loc store work
 -- status )` writes the record at `offset` of pack `seq`, which must be at
@@ -186,9 +198,8 @@ so the name cannot be one its index already holds, while the temporary name
 can stay the same from run to run. The open sweep removes a temporary pack
 a crash leaves, and a published one no committed index names.
 
-`OBJS-VOLUME-FREE ( store work -- bytes status )` gives the bytes the
-volume has free, from its STATFS, or the largest count where the volume
-answers no STATFS; a packing run starts only with a pack's size free.
+A packing run starts only with a pack's size free, by the free bytes
+`OBJS-VOLUME-ROOM` gives.
 
 ## Removal and listing
 
@@ -242,10 +253,12 @@ record that does not fit its pack, reads a pack's records in order by
 their headers, finds a changed byte in the text, a
 chunk CRC and the header, reads a missing text as corrupt, stops at each
 injected crash point with the expected leftovers, and lists both folders
-whole and in batches. On the MP64FS boot volume it checks the policy
-(no loose texts, packs cut at the volume's size ÷ 64), that only the packs
-folder is made, that a pack has its whole size from its creation, and that
-a text longer than the cut size fits a pack sized to it.
+whole and in batches, and gives a bound store a new policy while refusing
+a zero pack size for packed texts. On the MP64FS boot volume it checks the
+policy (no loose texts), the room its STATFS gives, that only the packs
+folder is made, that a pack has its whole size from its creation and grows
+to a larger one, and that a text longer than the cut size fits a pack sized
+to it.
 
 Delta records have their own phase. A delta of a changed 80 KB text costs
 under 2,000 bytes and rebuilds it exactly, and fails at any other length;
