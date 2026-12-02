@@ -932,6 +932,96 @@ VARIABLE _PBTC-range-visitor-xt
     45 2045 _PBTC-oracle-put
     90 12 610839776 24000 _PBTC-fixed-seed-trace ;
 
+CREATE _PBTC-new-key 2 ALLOT
+VARIABLE _PBTC-replaced
+VARIABLE _PBTC-moved
+VARIABLE _PBTC-refused
+
+: _PBTC-new-key!  ( n -- key-a key-u )
+    DUP 8 RSHIFT _PBTC-new-key C!
+    255 AND _PBTC-new-key 1+ C!
+    _PBTC-new-key 2 ;
+
+\ Move the row OLD to NEW with VALUE: in place at the cost of a put where
+\ the tree keeps it there, else by a delete and a put after a refusal
+\ that wrote nothing.
+: _PBTC-replace-move  ( old new value -- )
+    _PBTC-put-value ! _PBTC-put-key ! _PBTC-n !
+    _PBTC-tree PBTREE-METRICS-RESET PERSIST-S-OK _PBTC-status
+    _PBTC-root-a PBTREE-ROOT-HEIGHT@ _PBTC-old-height !
+    _PBTC-store _PBTC-pstore-work PSTORE-BEGIN PERSIST-S-OK _PBTC-status
+    _PBTC-n @ _PBTC-key! _PBTC-put-key @ _PBTC-new-key!
+    _PBTC-put-value @ _PBTC-value ! _PBTC-value 8
+    _PBTC-root-a _PBTC-root-b _PBTC-tree _PBTC-work PBTREE-REPLACE
+    SWAP _PBTC-replaced ! PERSIST-S-OK _PBTC-status
+    _PBTC-replaced @ IF
+        1 _PBTC-moved +!
+        _PBTC-retired-bounded
+        _PBTC-finish-root-b
+        _PBTC-put-counters
+        _PBTC-n @ _PBTC-oracle-delete
+        _PBTC-put-key @ _PBTC-put-value @ _PBTC-oracle-put
+        _PBTC-oracle-cardinality
+        _PBTC-n @ _PBTC-check-key
+        _PBTC-put-key @ _PBTC-check-key
+    ELSE
+        1 _PBTC-refused +!
+        _PBTC-tree PBTREE-PAGE-WRITES@ 0= _PBTC-assert
+        _PBTC-store _PBTC-pstore-work PSTORE-TX-READY? _PBTC-assert _PBTC-stack
+        _PBTC-store _PBTC-pstore-work PSTORE-ABORT PERSIST-S-OK _PBTC-status
+        _PBTC-n @ _PBTC-delete-oracle
+        _PBTC-put-key @ _PBTC-put-value @ _PBTC-put-exact
+    THEN ;
+
+VARIABLE _PBTC-none-u
+VARIABLE _PBTC-none-status
+
+\ Replace OLD by the first NEW-U bytes of _PBTC-new-key, with STATUS
+\ expected and nothing replaced or written; the transaction stays usable.
+: _PBTC-replace-none  ( old new-u status -- )
+    _PBTC-none-status ! _PBTC-none-u ! _PBTC-n !
+    _PBTC-tree PBTREE-METRICS-RESET PERSIST-S-OK _PBTC-status
+    _PBTC-store _PBTC-pstore-work PSTORE-BEGIN PERSIST-S-OK _PBTC-status
+    _PBTC-n @ _PBTC-key! _PBTC-new-key _PBTC-none-u @
+    7777 _PBTC-value ! _PBTC-value 8
+    _PBTC-root-a _PBTC-root-b _PBTC-tree _PBTC-work PBTREE-REPLACE
+    SWAP _PBTC-replaced ! _PBTC-none-status @ _PBTC-status
+    _PBTC-replaced @ 0= _PBTC-assert
+    _PBTC-tree PBTREE-PAGE-WRITES@ 0= _PBTC-assert
+    _PBTC-store _PBTC-pstore-work PSTORE-TX-READY? _PBTC-assert _PBTC-stack
+    _PBTC-store _PBTC-pstore-work PSTORE-ABORT PERSIST-S-OK _PBTC-status ;
+
+\ Replacements in place and their refusals in a height-two tree of the
+\ even keys below 80, built and emptied here so that the phases after
+\ start from the empty tree they expect: the same key with a new value;
+\ refusals onto a neighbour's key, from a missing row and to an invalid
+\ key; and moves into the odd gaps, forward and back, which meet the ends
+\ of leaves as well as their middles.
+: _PBTC-replace-contracts  ( -- )
+    _PBTC-oracle-clear
+    7000 _PBTC-value-bias ! 0 _PBTC-put-n 0 7000 _PBTC-oracle-put
+    80 2 DO I I 7000 + _PBTC-put-exact 2 +LOOP
+    _PBTC-root-a PBTREE-ROOT-HEIGHT@ 2 = _PBTC-assert _PBTC-stack
+    0 _PBTC-moved ! 0 _PBTC-refused !
+    10 10 7010 _PBTC-replace-move
+    _PBTC-moved @ 1 = _PBTC-assert _PBTC-stack
+    22 _PBTC-new-key! 2DROP 20 2 PERSIST-S-OK _PBTC-replace-none
+    20 _PBTC-new-key! 2DROP 22 2 PERSIST-S-OK _PBTC-replace-none
+    20 _PBTC-check-key 22 _PBTC-check-key
+    95 _PBTC-new-key! 2DROP 95 2 PERSIST-S-NOT-FOUND _PBTC-replace-none
+    10 0 PERSIST-S-INVALID _PBTC-replace-none
+    10 _PBTC-check-key
+    0 _PBTC-moved ! 0 _PBTC-refused !
+    80 0 DO I I 1+ I 7100 + _PBTC-replace-move 2 +LOOP
+    _PBTC-moved @ 0> _PBTC-refused @ 0> AND _PBTC-assert _PBTC-stack
+    0 _PBTC-moved ! 0 _PBTC-refused !
+    81 1 DO I I 1- I 7200 + _PBTC-replace-move 2 +LOOP
+    _PBTC-moved @ 0> _PBTC-refused @ 0> AND _PBTC-assert _PBTC-stack
+    80 _PBTC-oracle-scan _PBTC-oracle-cardinality
+    80 0 DO I _PBTC-delete-n 2 +LOOP _PBTC-oracle-clear
+    _PBTC-root-a PBTREE-ROOT-PAGE@ -1 = _PBTC-assert
+    _PBTC-root-a PBTREE-ROOT-CARDINALITY@ 0= _PBTC-assert _PBTC-stack ;
+
 : _PBTC-delete-churn  ( -- )
     0 _PBTC-max-retired !
     90 0 DO
@@ -1415,24 +1505,25 @@ VARIABLE _PBTC-range-visitor-xt
     3 _PBTC-phase ! _PBTC-first
     4 _PBTC-phase ! _PBTC-cursor-one
     5 _PBTC-phase ! _PBTC-empty-alpha
-    6 _PBTC-phase ! _PBTC-build-height-three
-    7 _PBTC-phase ! _PBTC-scan-numbers
-    8 _PBTC-phase ! _PBTC-measured-read-bounds
-    9 _PBTC-phase ! _PBTC-range-contracts
-    10 _PBTC-phase ! _PBTC-reverse-contracts
-    11 _PBTC-phase ! _PBTC-update-and-stale
-    12 _PBTC-phase ! _PBTC-mixed-at-height-three
-    13 _PBTC-phase ! _PBTC-cold-reopen-oracle
-    14 _PBTC-phase ! _PBTC-delete-churn
-    15 _PBTC-phase ! _PBTC-reinsert-after-churn
-    16 _PBTC-phase ! _PBTC-cold-reopen
-    17 _PBTC-phase ! _PBTC-root-advance
-    18 _PBTC-phase ! _PBTC-root-rebase
-    19 _PBTC-phase ! _PBTC-tx-lookups
-    20 _PBTC-phase ! _PBTC-faults-and-reentry
-    21 _PBTC-phase ! _PBTC-generation-capacity
-    22 _PBTC-phase ! _PBTC-alias-boundaries
-    23 _PBTC-phase ! _PBTC-four-store-isolation
+    6 _PBTC-phase ! _PBTC-replace-contracts
+    7 _PBTC-phase ! _PBTC-build-height-three
+    8 _PBTC-phase ! _PBTC-scan-numbers
+    9 _PBTC-phase ! _PBTC-measured-read-bounds
+    10 _PBTC-phase ! _PBTC-range-contracts
+    11 _PBTC-phase ! _PBTC-reverse-contracts
+    12 _PBTC-phase ! _PBTC-update-and-stale
+    13 _PBTC-phase ! _PBTC-mixed-at-height-three
+    14 _PBTC-phase ! _PBTC-cold-reopen-oracle
+    15 _PBTC-phase ! _PBTC-delete-churn
+    16 _PBTC-phase ! _PBTC-reinsert-after-churn
+    17 _PBTC-phase ! _PBTC-cold-reopen
+    18 _PBTC-phase ! _PBTC-root-advance
+    19 _PBTC-phase ! _PBTC-root-rebase
+    20 _PBTC-phase ! _PBTC-tx-lookups
+    21 _PBTC-phase ! _PBTC-faults-and-reentry
+    22 _PBTC-phase ! _PBTC-generation-capacity
+    23 _PBTC-phase ! _PBTC-alias-boundaries
+    24 _PBTC-phase ! _PBTC-four-store-isolation
     _PBTC-vfs @ VFS-DESTROY
     _PBTC-stack
     _PBTC-fails @ 0= IF

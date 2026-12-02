@@ -792,18 +792,21 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
     LOOP
     OVER _PBTN.COUNT @ 1- >R 2DROP R> ;
 
+\ Whether KEY can be a work's key: a valid length, at an address, in a
+\ span that neither wraps nor overlaps the work.
+: _PBT-KEY-TARGET?  ( key-a key-u work -- flag )
+    >R
+    DUP _PBT-KEY-LENGTH? 0= IF 2DROP 0 R> DROP EXIT THEN
+    OVER 0= IF 2DROP 0 R> DROP EXIT THEN
+    2DUP MSPAN-NONWRAPPING? 0= IF 2DROP 0 R> DROP EXIT THEN
+    R> PBTREE-WORK-SIZE MSPAN-OVERLAP? 0= ;
+
 : _PBT-COPY-TARGETS  ( key-a key-u value-a value-u work -- status )
     >R
-    2 PICK _PBT-KEY-LENGTH? 0= IF
+    3 PICK 3 PICK R@ _PBT-KEY-TARGET? 0= IF
         2DROP 2DROP R> DROP PERSIST-S-INVALID EXIT
     THEN
     DUP DUP 0< SWAP PBTREE-VALUE-MAX > OR IF
-        2DROP 2DROP R> DROP PERSIST-S-INVALID EXIT
-    THEN
-    3 PICK 0= IF
-        2DROP 2DROP R> DROP PERSIST-S-INVALID EXIT
-    THEN
-    3 PICK 3 PICK MSPAN-NONWRAPPING? 0= IF
         2DROP 2DROP R> DROP PERSIST-S-INVALID EXIT
     THEN
     DUP IF
@@ -811,9 +814,6 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
         1 PICK 1 PICK MSPAN-NONWRAPPING? 0= IF
             2DROP 2DROP R> DROP PERSIST-S-INVALID EXIT
         THEN
-    THEN
-    3 PICK 3 PICK R@ PBTREE-WORK-SIZE MSPAN-OVERLAP? IF
-        2DROP 2DROP R> DROP PERSIST-S-INVALID EXIT
     THEN
     DUP IF
         1 PICK 1 PICK R@ PBTREE-WORK-SIZE MSPAN-OVERLAP? IF
@@ -1525,10 +1525,11 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
     THEN
     R> DROP ;
 
-\ A missing delete is the one prepared mutation failure that is known to have
-\ made no proposal writes.  A NOT-FOUND observed after an allocation is not
-\ that ordinary case and still poisons the surrounding transaction.
-: _PBT-DELETE-COMPLETE  ( status work -- status )
+\ A missing row for a delete or a replace is the one prepared mutation
+\ failure that is known to have made no proposal writes.  A NOT-FOUND
+\ observed after an allocation is not that ordinary case and still poisons
+\ the surrounding transaction.
+: _PBT-EXISTING-ROW-COMPLETE  ( status work -- status )
     >R
     DUP IF
         0 R@ _PBTW.RETIRED-COUNT !
@@ -1610,7 +1611,66 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
     DUP >R _PBT-PREPARE-DELETE
     DUP IF R@ _PBT-END-OP R> DROP EXIT THEN DROP
     0 R@ _PBTW.RETIRED-COUNT !
-    R@ _PBT-DELETE-RUN R@ _PBT-DELETE-COMPLETE
+    R@ _PBT-DELETE-RUN R@ _PBT-EXISTING-ROW-COMPLETE
+    R@ _PBT-END-OP R> DROP ;
+
+\ Whether KEY can take the place of the row at INDEX of the leaf in BUF0,
+\ whose key the work holds, with no other row between them.  Inside the
+\ leaf the rows beside it decide.  At an end of the leaf, whose neighbour
+\ lies in another leaf, KEY must stay on the old key's inner side: at or
+\ after it at the start, at or before it at the end.
+: _PBT-REPLACE-FITS?  ( key-a key-u work -- flag )
+    >R
+    R@ _PBTW.INDEX @ 0= IF
+        2DUP R@ _PBTW.KEY R@ _PBTW.KEY-U @ R@ _PBTW.TREE @ _PBT-KEY-COMPARE 0<
+    ELSE
+        2DUP R@ _PBTW.INDEX @ 1- R@ _PBTW.BUF0 _PBTL-KEY$
+        R@ _PBTW.TREE @ _PBT-KEY-COMPARE 0> 0=
+    THEN
+    IF 2DROP 0 R> DROP EXIT THEN
+    R@ _PBTW.INDEX @ 1+ R@ _PBTW.BUF0 _PBTN.COUNT @ < IF
+        R@ _PBTW.INDEX @ 1+ R@ _PBTW.BUF0 _PBTL-KEY$
+        R@ _PBTW.TREE @ _PBT-KEY-COMPARE 0<
+    ELSE
+        R@ _PBTW.KEY R@ _PBTW.KEY-U @ R@ _PBTW.TREE @ _PBT-KEY-COMPARE 0> 0=
+    THEN
+    R> DROP ;
+
+: _PBT-REPLACE-RUN  ( key-a key-u work -- replaced? status )
+    >R
+    R@ _PBTW.ROOT @ R@ _PBTW.TREE @ _PBT-ROOT-MUTABLE? 0= IF
+        2DROP 0 PERSIST-S-CONFLICT R> DROP EXIT
+    THEN
+    R@ _PBTW.ROOT @ _PBTR.PAGE @ -1 = IF
+        2DROP 0 PERSIST-S-NOT-FOUND R> DROP EXIT
+    THEN
+    R@ _PBT-DESCEND-TX ?DUP IF >R DROP 2DROP 0 R> R> DROP EXIT THEN
+    0= IF 2DROP 0 PERSIST-S-NOT-FOUND R> DROP EXIT THEN
+    2DUP R@ _PBT-REPLACE-FITS? 0= IF 2DROP 0 PERSIST-S-OK R> DROP EXIT THEN
+    DUP R@ _PBTW.KEY-U ! R@ _PBTW.KEY SWAP MOVE
+    -1 R@ _PBT-PUT-LEAF ?DUP IF 0 SWAP R> DROP EXIT THEN
+    R@ _PBT-UNWIND ?DUP IF 0 SWAP R> DROP EXIT THEN
+    R@ _PBT-WRITE-ROOT ?DUP IF 0 SWAP R> DROP EXIT THEN
+    R@ _PBT-PUBLISH-RETIRED DUP 0= SWAP R> DROP ;
+
+\ Replace the row OLD with (KEY, VALUE) in one path rewrite, as a put of
+\ an existing key does, when KEY takes OLD's place among the rows.  When
+\ it does not, REPLACED? is false and nothing is written; a delete and a
+\ put do the same change.
+: PBTREE-REPLACE
+  ( old-a old-u key-a key-u value-a value-u root out-root tree work -- replaced? status )
+    DUP _PBT-WORK-ENTRY-STATUS DUP IF
+        >R 2DROP 2DROP 2DROP 2DROP 2DROP 0 R> EXIT
+    THEN DROP
+    7 ROLL 7 ROLL 2DUP 4 PICK _PBT-KEY-TARGET? 0= IF
+        2DROP 2DROP 2DROP 2DROP 2DROP 0 PERSIST-S-INVALID EXIT
+    THEN
+    >R >R
+    DUP >R _PBT-PREPARE-MUTATION
+    DUP IF R@ _PBT-END-OP R> DROP R> R> 2DROP 0 SWAP EXIT THEN DROP
+    0 R@ _PBTW.RETIRED-COUNT !
+    R> R> R> ROT
+    DUP >R _PBT-REPLACE-RUN R@ _PBT-EXISTING-ROW-COMPLETE
     R@ _PBT-END-OP R> DROP ;
 
 \ ---------------------------------------------------------------------

@@ -68,13 +68,23 @@ logic. Throws are contained as `PERSIST-S-FAULT`; duplicate, skipped, or
 out-of-range page IDs are rejected. Allocation capacity is checked before the
 callback is invoked.
 
-`PBTREE-PUT` and `PBTREE-DELETE` require a caller-owned active `PSTORE`
-transaction:
+`PBTREE-PUT`, `PBTREE-DELETE` and `PBTREE-REPLACE` require a caller-owned
+active `PSTORE` transaction:
 
 ```forth
 ( key-a key-u value-a value-u root out-root tree work -- status ) PBTREE-PUT
 ( key-a key-u root out-root tree work -- status )                 PBTREE-DELETE
+( old-a old-u key-a key-u value-a value-u root out-root tree work
+  -- replaced? status )                                           PBTREE-REPLACE
 ```
+
+`PBTREE-REPLACE` swaps the row `old` for a new key and value in one path
+rewrite, as a put of an existing key does, when the new key takes the old
+one's place among the rows. It reads the old row's leaf: the new key must sort
+after the row before it and before the row after it, and at an end of the
+leaf, whose neighbour lies in another leaf, on the old key's inner side. When
+it does not, `replaced?` is false, nothing is written and the transaction
+goes on; a delete and a put make the same change.
 
 They accept either the store's current-generation root or a next-generation
 root produced earlier in the same transaction, allowing several mutations to
@@ -84,10 +94,10 @@ validation, allocator, capacity, or storage failure. The tree never begins,
 commits, aborts, or publishes the surrounding transaction.
 
 Validation rejected before the mutation run is a no-effect preflight failure.
-Once a put or delete has been prepared, any failure poisons the paired `PSTORE`
-proposal through `PSTORE-TX-POISON`; the original tree status is retained and
-the caller must abort. The sole exception is an ordinary missing delete that
-made no allocations. In particular, a late allocator duplicate, range, or
+Once a put, delete or replace has been prepared, any failure poisons the
+paired `PSTORE` proposal through `PSTORE-TX-POISON`; the original tree status
+is retained and the caller must abort. The sole exception is an ordinary
+missing row for a delete or a replace that made no allocations. In particular, a late allocator duplicate, range, or
 capacity failure after an earlier copy-on-write page succeeded cannot be
 followed by an unrelated commit of that now-unreachable page.
 
