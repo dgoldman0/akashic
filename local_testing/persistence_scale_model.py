@@ -43,7 +43,7 @@ BRANCH_CAPACITY = (PAGE_PAYLOAD_BYTES - NODE_HEADER_BYTES) // BRANCH_ENTRY_BYTES
 
 BLOB_CHUNK_BYTES = 32 * 1024
 BLOB_WORKSPACE_BYTES = 46_960
-LIBRARY_INDEX_WORKSPACE_BYTES = 204_600
+LIBRARY_INDEX_WORKSPACE_BYTES = 245_328
 LIBRARY_INDEX_TREE_COUNT = 20
 MAX_ANALYTIC_SAMPLES = 256
 MAX_RECLAIM_BATCH = 32
@@ -83,20 +83,46 @@ LIBRARY_TEXT_REPRESENTATIVE_BODY_BYTES = 4 * 1024
 LIBRARY_TEXT_REPRESENTATIVE_TITLE_BYTES = 128
 
 
-def short_text_posting_position_ceiling(representative_bytes: int) -> int:
-    """Count 1/2/3-byte window positions before any per-document deduplication."""
+# The search index holds each document's distinct bytes and the distinct
+# three-byte pieces of its title and body, each field padded with two zero
+# bytes: at most 256 one-byte pieces and one three-byte piece per byte.
+SEARCH_ONE_BYTE_PIECES_MAX = 256
+# A piece's code is below 2**26, so a delta between pieces takes at most
+# four varint bytes.  A run's chunk holds 306 payload bytes and is cut only
+# when the next piece would not fit, after more than 302 bytes, so every
+# chunk but a section's last holds at least 306 // 4 = 76 pieces.
+SEARCH_RUN_CHUNK_PAYLOAD_BYTES = 306
+SEARCH_PIECE_VARINT_BYTES_MAX = 4
+SEARCH_RUN_CHUNK_PIECES_MIN = (
+    SEARCH_RUN_CHUNK_PAYLOAD_BYTES // SEARCH_PIECE_VARINT_BYTES_MAX
+)
+
+
+def search_three_byte_piece_ceiling(representative_bytes: int) -> int:
+    """A padded field gives one three-byte piece per byte, before deduplication."""
 
     if representative_bytes < 0:
         raise ValueError("representative_bytes must be non-negative")
-    return sum(max(0, representative_bytes - width + 1) for width in (1, 2, 3))
+    return representative_bytes
 
 
-LIBRARY_CURRENT_TEXT_POSTING_POSITIONS_PER_DOCUMENT = (
-    short_text_posting_position_ceiling(LIBRARY_TEXT_REPRESENTATIVE_BODY_BYTES)
-    + short_text_posting_position_ceiling(LIBRARY_TEXT_REPRESENTATIVE_TITLE_BYTES)
+LIBRARY_SEARCH_PIECES_PER_DOCUMENT = (
+    SEARCH_ONE_BYTE_PIECES_MAX
+    + search_three_byte_piece_ceiling(LIBRARY_TEXT_REPRESENTATIVE_BODY_BYTES)
+    + search_three_byte_piece_ceiling(LIBRARY_TEXT_REPRESENTATIVE_TITLE_BYTES)
 )
-LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING = (
-    LIBRARY_DOCUMENTS * LIBRARY_CURRENT_TEXT_POSTING_POSITIONS_PER_DOCUMENT
+# Every merged block holds at least one (piece, creation) pair, and every
+# document can have one run waiting: a directory row and the chunks of its
+# new and old sections.
+LIBRARY_SEARCH_PAIR_CEILING = LIBRARY_DOCUMENTS * LIBRARY_SEARCH_PIECES_PER_DOCUMENT
+LIBRARY_SEARCH_RUN_ROWS_PER_DOCUMENT = 1 + 2 * (
+    (LIBRARY_SEARCH_PIECES_PER_DOCUMENT + SEARCH_RUN_CHUNK_PIECES_MIN - 1)
+    // SEARCH_RUN_CHUNK_PIECES_MIN
+)
+LIBRARY_SEARCH_ROW_CEILING = (
+    LIBRARY_SEARCH_PAIR_CEILING
+    + LIBRARY_DOCUMENTS * LIBRARY_SEARCH_RUN_ROWS_PER_DOCUMENT
+    + 1
 )
 
 
@@ -337,7 +363,7 @@ class LibraryScaleProfile:
     revisions: int
     memberships: int
     tag_postings: int
-    body_postings: int
+    search_rows: int
     indexes: tuple[IndexProfile, ...]
     materialized_target_items: int = 0
 
@@ -362,7 +388,9 @@ STATE_ORDER_GEOMETRY = BTreeGeometry(key_bytes=43, inline_value_bytes=32)
 # titles distinct without narrowing the existing Library text contract.
 TITLE_ORDER_GEOMETRY = BTreeGeometry(key_bytes=178, inline_value_bytes=32)
 TAG_POSTINGS_GEOMETRY = BTreeGeometry(key_bytes=69, inline_value_bytes=32)
-BODY_POSTINGS_GEOMETRY = BTreeGeometry(key_bytes=45, inline_value_bytes=1)
+# A block's key is its last (piece, creation) pair and the first part of
+# its payload; the rest of the payload is its value.
+SEARCH_GEOMETRY = BTreeGeometry(key_bytes=256, inline_value_bytes=64)
 COLLECTION_DIRECTORY_GEOMETRY = BTreeGeometry(
     key_bytes=32,
     inline_value_bytes=24,
@@ -391,7 +419,7 @@ LARGE_LIBRARY_PROFILE = LibraryScaleProfile(
     revisions=LIBRARY_REVISIONS,
     memberships=LIBRARY_MEMBERSHIPS,
     tag_postings=LIBRARY_CURRENT_TAG_POSTINGS,
-    body_postings=LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING,
+    search_rows=LIBRARY_SEARCH_ROW_CEILING,
     indexes=(
         IndexProfile(
             "shared-directory",
@@ -434,9 +462,9 @@ LARGE_LIBRARY_PROFILE = LibraryScaleProfile(
             TAG_POSTINGS_GEOMETRY,
         ),
         IndexProfile(
-            "body-postings",
-            LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING,
-            BODY_POSTINGS_GEOMETRY,
+            "search",
+            LIBRARY_SEARCH_ROW_CEILING,
+            SEARCH_GEOMETRY,
         ),
         IndexProfile(
             "collection-directory",
@@ -1136,7 +1164,7 @@ __all__ = [
     "COLLECTION_ORDER_GEOMETRY",
     "COLLECTION_TITLE_GEOMETRY",
     "DEFAULT_OPERATION_WORKSPACE",
-    "BODY_POSTINGS_GEOMETRY",
+    "SEARCH_GEOMETRY",
     "HISTORY_GEOMETRY",
     "OBJECTS_GEOMETRY",
     "REFERENCES_GEOMETRY",
@@ -1192,8 +1220,14 @@ __all__ = [
     "CELL_BYTES",
     "LEAF_CAPACITY",
     "LEAF_ENTRY_BYTES",
-    "LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING",
-    "LIBRARY_CURRENT_TEXT_POSTING_POSITIONS_PER_DOCUMENT",
+    "LIBRARY_SEARCH_PAIR_CEILING",
+    "LIBRARY_SEARCH_PIECES_PER_DOCUMENT",
+    "LIBRARY_SEARCH_ROW_CEILING",
+    "LIBRARY_SEARCH_RUN_ROWS_PER_DOCUMENT",
+    "SEARCH_ONE_BYTE_PIECES_MAX",
+    "SEARCH_PIECE_VARINT_BYTES_MAX",
+    "SEARCH_RUN_CHUNK_PAYLOAD_BYTES",
+    "SEARCH_RUN_CHUNK_PIECES_MIN",
     "LIBRARY_TEXT_REPRESENTATIVE_BODY_BYTES",
     "LIBRARY_TEXT_REPRESENTATIVE_TITLE_BYTES",
     "MAX_SIGNED_CELL",
@@ -1206,6 +1240,6 @@ __all__ = [
     "reverse_keyset_page_cost",
     "relationship_range_cost",
     "sample_ranks",
-    "short_text_posting_position_ceiling",
+    "search_three_byte_piece_ceiling",
     "workspace_for_operation",
 ]

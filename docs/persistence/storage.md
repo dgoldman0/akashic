@@ -649,7 +649,8 @@ plus reclaim state and the object store's sequence and pack numbers:
 6. lifecycle/kind/media creation order;
 7. title order;
 8. tag postings;
-9. short-text candidate postings;
+9. search index: merged blocks of piece postings, each document's waiting
+   run, and the merge row;
 10. collection directory;
 11. collection order;
 12. collection title order;
@@ -686,24 +687,27 @@ allocate a synthetic large corpus. Its twenty indexes are the exact live
 adapter topology. The proving workload has 1,000,000 documents, 100,000
 collections, 10,000,000 retained revisions, 10,000,000 membership edges,
 16,000,000 representative current tag postings, and the explicit conservative
-short-text candidate workload below. The three collection-record indexes
+search workload below. The three collection-record indexes
 require six levels, ordinary million-row document indexes and the pending
 texts require seven, the shared directory and the age index require eight,
 tag/membership/history/objects/references indexes require nine, the packs
-index requires two, and the body-postings tree requires twelve.
+index requires two, and the search tree requires twelve.
 
 One million documents, a representative 4 KiB streamed-body window, and the
-existing 128-byte title contain at most
-`(4096+4095+4094)+(128+127+126) = 12,666` 1/2/3-byte window positions per
-document, or 12.666 billion posting attempts before per-document
-deduplication. The actual number of distinct candidates is lower; this
-conservative pre-dedup ceiling is what sizes the tree. Height twelve guarantees
-25,705,247,657 monotonic-build rows. The 4 KiB window is an analytical
-representative, not a product content limit; content beyond 64 KiB remains
-separately streamed and qualified.
+existing 128-byte title hold at most `256 + 4096 + 128 = 4,480` search pieces
+per document: their distinct bytes and one three-byte piece per byte of each
+field, padded with two zero bytes. Every merged block holds at least one
+(piece, creation) pair, so 4.48 billion pairs bound the blocks, and every
+document may have a run waiting, a directory row and at most 59 chunks for
+each of its two sections, since a chunk is cut only after 302 of its 306
+payload bytes. That conservative ceiling of 4,599,000,001 rows sizes the tree;
+merged blocks in practice hold tens to hundreds of pairs. Height twelve
+guarantees 25,705,247,657 monotonic-build rows. The 4 KiB window is an
+analytical representative, not a product content limit; content beyond
+64 KiB remains separately streamed and qualified.
 
-Together these scalar profiles have a 2,477,533,276-page conservative live-tree
-envelope (10,147,976,298,496 bytes). This is not a physical-file bound under
+Together these scalar profiles have a 908,949,942-page conservative live-tree
+envelope (3,723,058,962,432 bytes). This is not a physical-file bound under
 churn. After the required cold ownership audit has completed, a point lookup
 reads at most twelve index pages. Cold open itself deliberately scans every
 committed page in the valid current and fallback snapshots; it is an integrity
@@ -719,14 +723,17 @@ traversal, but callbacks within that window retain the cursor path and
 one-page cache instead of reopening an operation for every row. Blob ranges
 account for one complete manifest path per touched chunk.
 
-The Library index workspace is exactly 204,672 bytes. Its largest constituents
+The Library index workspace is exactly 245,328 bytes. Its largest constituents
 are one 17,672-byte B+tree workspace, one 46,960-byte blob workspace, one
 33,592-byte object store workspace with its 32 KiB chunk buffer, one
 10,832-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
 4,856-byte reclaim audit workspace, twenty 80-byte tree descriptors, two
 arrays of twenty 64-byte roots, the reclaim state a staged mutation began
 from, the current/old document and collection stages, one 4,032-byte page
-scratch area, and one 32 KiB content scratch window. The caller-owned `PSTORE` workspace, record buffer, cache, cache
+scratch area, one 32 KiB content scratch window, and the search index's
+40,656 bytes: a 16,448-byte piece set whose memory a merge step's 1,370
+ops share, 12,288 bytes of decoded (piece, creation) pairs, two 1,328-byte
+run cursors, a 1,024-byte candidate batch, and key, block and chunk buffers. The caller-owned `PSTORE` workspace, record buffer, cache, cache
 frames, and cold ownership map remain separate. The map capacity is supplied
 to the sole current `LIBPA-INDEX-WORK-INIT` signature; cold open discovers the
 largest valid root-slot page count while holding a clean store transaction.

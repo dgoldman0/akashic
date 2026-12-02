@@ -1136,6 +1136,21 @@ VARIABLE _PBTC-none-status
     _PBTC-finish-root-b
     89 3089 _PBTC-get-n ;
 
+VARIABLE _PBTC-ceil-key
+VARIABLE _PBTC-ceil-found
+
+\ The ceiling of N in the transaction's root: the entry at or after it.
+: _PBTC-ceiling  ( n expected-key expected-found -- )
+    _PBTC-ceil-found ! _PBTC-ceil-key !
+    _PBTC-key! _PBTC-root-c _PBTC-tree _PBTC-work PBTREE-GET-CEILING-TX
+    PERSIST-S-OK = _PBTC-result-ok !
+    _PBTC-ceil-found @ = _PBTC-result-ok @ AND _PBTC-result-ok !
+    8 = _PBTC-result-ok @ AND _PBTC-result-ok !
+    DROP
+    2 = _PBTC-result-ok @ AND _PBTC-result-ok !
+    _PBTC-key@ _PBTC-ceil-key @ = _PBTC-result-ok @ AND _PBTC-result-ok !
+    _PBTC-result-ok @ _PBTC-assert _PBTC-stack ;
+
 : _PBTC-tx-lookups  ( -- )
     _PBTC-store _PBTC-pstore-work PSTORE-BEGIN PERSIST-S-OK _PBTC-status
     200 DUP _PBTC-key! ROT _PBTC-value!
@@ -1152,13 +1167,21 @@ VARIABLE _PBTC-none-status
         PBTREE-GET-TX _PBTC-value-result
     3201 201 _PBTC-key! _PBTC-root-c _PBTC-tree _PBTC-work
         PBTREE-GET-TX _PBTC-value-result
+    200 200 -1 _PBTC-ceiling
+    150 200 -1 _PBTC-ceiling
+    \ Past every key, the last entry with a false flag.
+    65535 _PBTC-key! _PBTC-root-c _PBTC-tree _PBTC-work PBTREE-GET-CEILING-TX
+        PERSIST-S-OK = SWAP 0= AND >R 2DROP DROP _PBTC-key@ 201 >= R> AND
+        _PBTC-assert _PBTC-stack
     _PBTC-root-c _PBTC-stage-root
     _PBTC-store _PBTC-pstore-work PSTORE-COMMIT PERSIST-S-OK _PBTC-status
     _PBTC-root-c _PBTC-root-a PBTREE-ROOT-COPY PERSIST-S-OK _PBTC-status
     200 3200 _PBTC-get-n
     201 3201 _PBTC-get-n
     200 _PBTC-key! _PBTC-root-a _PBTC-tree _PBTC-work PBTREE-GET-TX
-        PERSIST-S-BUSY _PBTC-no-value ;
+        PERSIST-S-BUSY _PBTC-no-value
+    200 _PBTC-key! _PBTC-root-a _PBTC-tree _PBTC-work PBTREE-GET-CEILING-TX
+        PERSIST-S-BUSY = >R 2DROP 2DROP DROP R> _PBTC-assert _PBTC-stack ;
 
 : _PBTC-sentinel-root  ( -- )
     _PBTC-root-b PBTREE-ROOT-SIZE 165 FILL

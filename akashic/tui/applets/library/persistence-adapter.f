@@ -50,7 +50,7 @@ PERSIST-S-NO-SPACE  CONSTANT LIBPA-S-NO-SPACE
 \ Its first five bytes name a Library root; the last three its format.  A
 \ root with the Library's name and another format is refused as FORMAT.
 CREATE _LIBPA-ROOT-MAGIC
-65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 53 C,  \ "AKLPA015"
+65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 54 C,  \ "AKLPA016"
 5 CONSTANT _LIBPA-ROOT-NAME-U
 
 \ The sole current application-root payload within one neutral checked page.
@@ -694,7 +694,7 @@ _LIBPACR-COLLECTION LIBPA-COLLECTION-SIZE +
  5 CONSTANT _LIBPIX-STATE-ORDER
  6 CONSTANT _LIBPIX-TITLE-ORDER
  7 CONSTANT _LIBPIX-TAG-POSTINGS
- 8 CONSTANT _LIBPIX-BODY-POSTINGS
+ 8 CONSTANT _LIBPIX-SEARCH-TREE
  9 CONSTANT _LIBPIX-COLLECTION-DIRECTORY
 10 CONSTANT _LIBPIX-COLLECTION-ORDER
 11 CONSTANT _LIBPIX-COLLECTION-TITLE
@@ -728,7 +728,7 @@ _LIBPACR-COLLECTION LIBPA-COLLECTION-SIZE +
 0x4C500106 CONSTANT _LIBPIX-SCOPE-STATE
 0x4C500107 CONSTANT _LIBPIX-SCOPE-TITLE
 0x4C500108 CONSTANT _LIBPIX-SCOPE-TAG
-0x4C500109 CONSTANT _LIBPIX-SCOPE-BODY
+0x4C500109 CONSTANT _LIBPIX-SCOPE-SEARCH
 0x4C50010A CONSTANT _LIBPIX-SCOPE-COLLECTION
 0x4C50010B CONSTANT _LIBPIX-SCOPE-COLLECTION-ORDER
 0x4C50010C CONSTANT _LIBPIX-SCOPE-COLLECTION-TITLE
@@ -871,7 +871,374 @@ _LIBPIX-PACK-ROW-OFF LIBPA-PACK-ROW-SIZE +
 _LIBPIX-COLLECTION-REF-OFF PERSIST-REF-SIZE 7 + -8 AND +
     CONSTANT _LIBPIX-OBJS-WORK-OFF
 _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
+    CONSTANT _LIBPIX-SEARCH-OFF
+
+\ The search index's workspace: fixed, whatever the texts and the
+\ index hold.  Larger texts take more passes over their pieces.
+4096 CONSTANT _LIBPIX-GRAMS-MAX
+1024 CONSTANT _LIBPIX-PAIRS-MAX
+320 CONSTANT _LIBPIX-CHUNK-PIECES-MAX
+128 CONSTANT _LIBPIX-BATCH-MAX
+8 CONSTANT _LIBPIX-SEARCH-PIECES-MAX
+16 CONSTANT _LIBPIX-RETIRE-STEP-MAX
+0x04000000 CONSTANT _LIBPIX-PIECE-END
+48 CONSTANT _LIBPIX-MERGE-ROW-SIZE
+12 CONSTANT _LIBPIX-BLOCK-PREFIX
+14 CONSTANT _LIBPIX-RUN-CHUNK-PREFIX
+PBTREE-KEY-MAX PBTREE-VALUE-MAX + _LIBPIX-BLOCK-PREFIX -
+    CONSTANT _LIBPIX-BLOCK-PAYLOAD-MAX
+PBTREE-KEY-MAX PBTREE-VALUE-MAX + _LIBPIX-RUN-CHUNK-PREFIX -
+    CONSTANT _LIBPIX-CHUNK-PAYLOAD-MAX
+0 CONSTANT _LIBPGS-COUNT
+8 CONSTANT _LIBPGS-LO
+16 CONSTANT _LIBPGS-HI
+24 CONSTANT _LIBPGS-W0
+32 CONSTANT _LIBPGS-W1
+40 CONSTANT _LIBPGS-WN
+48 CONSTANT _LIBPGS-LAST1
+56 CONSTANT _LIBPGS-LAST3
+64 CONSTANT _LIBPGS-ENTRIES
+\ A merge step's ops share the piece set's memory: a save and a merge
+\ step never run at once.
+_LIBPGS-ENTRIES _LIBPIX-GRAMS-MAX 4 * + 12 / -2 AND
+    CONSTANT _LIBPIX-OPS-MAX
+48 CONSTANT _LIBPIX-CUR-HEADER
+_LIBPIX-CUR-HEADER _LIBPIX-CHUNK-PIECES-MAX 4 * + CONSTANT _LIBPIX-CUR-SIZE
+\ A search keeps up to this many next creations of each of its lists.
+64 CONSTANT _LIBPIX-WIN-MAX
+_LIBPIX-WIN-MAX 3 + CELLS CONSTANT _LIBPIX-WIN-SIZE
+\ Searches read the creation order and the run directory up to this
+\ many rows a range call, a seek into the creation order fewer.
+16 CONSTANT _LIBPIX-WALK-ROWS-MAX
+4 CONSTANT _LIBPIX-WALK-SEEK-ROWS
+LIBPI-ORDER-KEY-SIZE 7 + -8 AND CONSTANT _LIBPIX-ORDER-ROW-SIZE
+_LIBPIX-SEARCH-OFF CONSTANT _LIBPIX-SET-A-OFF
+_LIBPIX-SET-A-OFF _LIBPGS-ENTRIES _LIBPIX-GRAMS-MAX 4 * + +
+    CONSTANT _LIBPIX-PAIR-GRAMS-OFF
+_LIBPIX-PAIR-GRAMS-OFF _LIBPIX-PAIRS-MAX 4 * +
+    CONSTANT _LIBPIX-PAIR-CREATEDS-OFF
+_LIBPIX-PAIR-CREATEDS-OFF _LIBPIX-PAIRS-MAX CELLS +
+    CONSTANT _LIBPIX-CUR-A-OFF
+_LIBPIX-CUR-A-OFF _LIBPIX-CUR-SIZE +
+    CONSTANT _LIBPIX-CUR-B-OFF
+_LIBPIX-CUR-B-OFF _LIBPIX-CUR-SIZE +
+    CONSTANT _LIBPIX-BATCH-OFF
+_LIBPIX-BATCH-OFF _LIBPIX-BATCH-MAX CELLS +
+    CONSTANT _LIBPIX-SEARCH-PIECES-OFF
+_LIBPIX-SEARCH-PIECES-OFF _LIBPIX-SEARCH-PIECES-MAX CELLS +
+    CONSTANT _LIBPIX-BLOCK-BUF-OFF
+_LIBPIX-BLOCK-BUF-OFF PBTREE-KEY-MAX PBTREE-VALUE-MAX + +
+    CONSTANT _LIBPIX-CHUNK-BUF-OFF
+_LIBPIX-CHUNK-BUF-OFF PBTREE-KEY-MAX PBTREE-VALUE-MAX + +
+    CONSTANT _LIBPIX-OLD-KEY-OFF
+_LIBPIX-OLD-KEY-OFF PBTREE-KEY-MAX +
+    CONSTANT _LIBPIX-RESUME-KEY-OFF
+_LIBPIX-RESUME-KEY-OFF PBTREE-KEY-MAX +
+    CONSTANT _LIBPIX-MERGE-STATE-OFF
+_LIBPIX-MERGE-STATE-OFF _LIBPIX-MERGE-ROW-SIZE +
+    CONSTANT _LIBPIX-FEED-LOC-OFF
+_LIBPIX-FEED-LOC-OFF LIBPA-OBJECT-ROW-SIZE 7 + -8 AND +
+    CONSTANT _LIBPIX-DIR-CURSOR-OFF
+_LIBPIX-DIR-CURSOR-OFF PBTREE-CURSOR-SIZE +
+    CONSTANT _LIBPIX-ORDER-CURSOR-OFF
+_LIBPIX-ORDER-CURSOR-OFF PBTREE-CURSOR-SIZE +
+    CONSTANT _LIBPIX-ORDER-ROWS-OFF
+_LIBPIX-ORDER-ROWS-OFF _LIBPIX-WALK-ROWS-MAX _LIBPIX-ORDER-ROW-SIZE * +
+    CONSTANT _LIBPIX-DIR-ROWS-OFF
+_LIBPIX-DIR-ROWS-OFF _LIBPIX-WALK-ROWS-MAX 2 CELLS * +
+    CONSTANT _LIBPIX-WINDOWS-OFF
+_LIBPIX-WINDOWS-OFF _LIBPIX-SEARCH-PIECES-MAX _LIBPIX-WIN-SIZE * +
+    CONSTANT _LIBPIX-APPLY-C-OFF
+_LIBPIX-APPLY-C-OFF 8 +
+    CONSTANT _LIBPIX-BATCH-BACK-OFF
+_LIBPIX-BATCH-BACK-OFF 8 +
+    CONSTANT _LIBPIX-BATCH-FROM-OFF
+_LIBPIX-BATCH-FROM-OFF 8 +
+    CONSTANT _LIBPIX-BATCH-I-OFF
+_LIBPIX-BATCH-I-OFF 8 +
+    CONSTANT _LIBPIX-BATCH-N-OFF
+_LIBPIX-BATCH-N-OFF 8 +
+    CONSTANT _LIBPIX-BATCH-VALID-OFF
+_LIBPIX-BATCH-VALID-OFF 8 +
+    CONSTANT _LIBPIX-BATCH-WANT-OFF
+_LIBPIX-BATCH-WANT-OFF 8 +
+    CONSTANT _LIBPIX-CAND-BACK-OFF
+_LIBPIX-CAND-BACK-OFF 8 +
+    CONSTANT _LIBPIX-CAND-PENDING-OFF
+_LIBPIX-CAND-PENDING-OFF 8 +
+    CONSTANT _LIBPIX-CHUNK-BYTES-OFF
+_LIBPIX-CHUNK-BYTES-OFF 8 +
+    CONSTANT _LIBPIX-CHUNK-C-OFF
+_LIBPIX-CHUNK-C-OFF 8 +
+    CONSTANT _LIBPIX-CHUNK-COUNT-OFF
+_LIBPIX-CHUNK-COUNT-OFF 8 +
+    CONSTANT _LIBPIX-CHUNK-N-OFF
+_LIBPIX-CHUNK-N-OFF 8 +
+    CONSTANT _LIBPIX-CHUNK-PREV-OFF
+_LIBPIX-CHUNK-PREV-OFF 8 +
+    CONSTANT _LIBPIX-CHUNK-SEC-OFF
+_LIBPIX-CHUNK-SEC-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-BASE-OFF
+_LIBPIX-CODEC-BASE-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-FROM-OFF
+_LIBPIX-CODEC-FROM-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-GRAM-OFF
+_LIBPIX-CODEC-GRAM-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-I-OFF
+_LIBPIX-CODEC-I-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-J-OFF
+_LIBPIX-CODEC-J-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-LIMIT-OFF
+_LIBPIX-CODEC-LIMIT-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-N-OFF
+_LIBPIX-CODEC-N-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-OUT-OFF
+_LIBPIX-CODEC-OUT-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-PREV-OFF
+_LIBPIX-CODEC-PREV-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-ROOM-OFF
+_LIBPIX-CODEC-ROOM-OFF 8 +
+    CONSTANT _LIBPIX-CODEC-SUM-OFF
+_LIBPIX-CODEC-SUM-OFF 8 +
+    CONSTANT _LIBPIX-DIR-END-OFF
+_LIBPIX-DIR-END-OFF 8 +
+    CONSTANT _LIBPIX-DIR-I-OFF
+_LIBPIX-DIR-I-OFF 8 +
+    CONSTANT _LIBPIX-DIR-N-OFF
+_LIBPIX-DIR-N-OFF 8 +
+    CONSTANT _LIBPIX-DIR-VALID-OFF
+_LIBPIX-DIR-VALID-OFF 8 +
+    CONSTANT _LIBPIX-FEED-DESC-OFF
+_LIBPIX-FEED-DESC-OFF 8 +
+    CONSTANT _LIBPIX-FEED-NEWQ-OFF
+_LIBPIX-FEED-NEWQ-OFF 8 +
+    CONSTANT _LIBPIX-FEED-OFFSET-OFF
+_LIBPIX-FEED-OFFSET-OFF 8 +
+    CONSTANT _LIBPIX-FEED-SET-OFF
+_LIBPIX-FEED-SET-OFF 8 +
+    CONSTANT _LIBPIX-MC-C-OFF
+_LIBPIX-MC-C-OFF 8 +
+    CONSTANT _LIBPIX-MC-COUNT-OFF
+_LIBPIX-MC-COUNT-OFF 8 +
+    CONSTANT _LIBPIX-MC-DIR-C-OFF
+_LIBPIX-MC-DIR-C-OFF 8 +
+    CONSTANT _LIBPIX-MC-END-OFF
+_LIBPIX-MC-END-OFF 8 +
+    CONSTANT _LIBPIX-MC-END-C-OFF
+_LIBPIX-MC-END-C-OFF 8 +
+    CONSTANT _LIBPIX-MC-KEPT-OFF
+_LIBPIX-MC-KEPT-OFF 8 +
+    CONSTANT _LIBPIX-MC-MA-OFF
+_LIBPIX-MC-MA-OFF 8 +
+    CONSTANT _LIBPIX-MC-MB-OFF
+_LIBPIX-MC-MB-OFF 8 +
+    CONSTANT _LIBPIX-MC-NEW-N-OFF
+_LIBPIX-MC-NEW-N-OFF 8 +
+    CONSTANT _LIBPIX-MC-OLD-N-OFF
+_LIBPIX-MC-OLD-N-OFF 8 +
+    CONSTANT _LIBPIX-MC-PA-OFF
+_LIBPIX-MC-PA-OFF 8 +
+    CONSTANT _LIBPIX-MC-PB-OFF
+_LIBPIX-MC-PB-OFF 8 +
+    CONSTANT _LIBPIX-MC-SEC-OFF
+_LIBPIX-MC-SEC-OFF 8 +
+    CONSTANT _LIBPIX-MERGE-BUDGET-OFF
+_LIBPIX-MERGE-BUDGET-OFF 8 +
+    CONSTANT _LIBPIX-MERGE-IN-OFF
+_LIBPIX-MERGE-IN-OFF 8 +
+    CONSTANT _LIBPIX-OLD-KEY-U-OFF
+_LIBPIX-OLD-KEY-U-OFF 8 +
+    CONSTANT _LIBPIX-OP-I-OFF
+_LIBPIX-OP-I-OFF 8 +
+    CONSTANT _LIBPIX-OP-N-OFF
+_LIBPIX-OP-N-OFF 8 +
+    CONSTANT _LIBPIX-ORDER-END-OFF
+_LIBPIX-ORDER-END-OFF 8 +
+    CONSTANT _LIBPIX-ORDER-I-OFF
+_LIBPIX-ORDER-I-OFF 8 +
+    CONSTANT _LIBPIX-ORDER-N-OFF
+_LIBPIX-ORDER-N-OFF 8 +
+    CONSTANT _LIBPIX-ORDER-SKIPPED-OFF
+_LIBPIX-ORDER-SKIPPED-OFF 8 +
+    CONSTANT _LIBPIX-ORDER-VALID-OFF
+_LIBPIX-ORDER-VALID-OFF 8 +
+    CONSTANT _LIBPIX-PAIR-N-OFF
+_LIBPIX-PAIR-N-OFF 8 +
+    CONSTANT _LIBPIX-PAIRS-SEARCH-OFF
+_LIBPIX-PAIRS-SEARCH-OFF 8 +
+    CONSTANT _LIBPIX-PEND-BACK-OFF
+_LIBPIX-PEND-BACK-OFF 8 +
+    CONSTANT _LIBPIX-PEND-NEXT-OFF
+_LIBPIX-PEND-NEXT-OFF 8 +
+    CONSTANT _LIBPIX-PREV-FOUND-OFF
+_LIBPIX-PREV-FOUND-OFF 8 +
+    CONSTANT _LIBPIX-PREV-NEW-N-OFF
+_LIBPIX-PREV-NEW-N-OFF 8 +
+    CONSTANT _LIBPIX-PREV-OLD-N-OFF
+_LIBPIX-PREV-OLD-N-OFF 8 +
+    CONSTANT _LIBPIX-PREV-REACHED-OFF
+_LIBPIX-PREV-REACHED-OFF 8 +
+    CONSTANT _LIBPIX-PREV-SEQ-OFF
+_LIBPIX-PREV-SEQ-OFF 8 +
+    CONSTANT _LIBPIX-RESUME-U-OFF
+_LIBPIX-RESUME-U-OFF 8 +
+    CONSTANT _LIBPIX-ROW-VALUE-OFF
+_LIBPIX-ROW-VALUE-OFF 8 +
+    CONSTANT _LIBPIX-RUN-NEW-N-OFF
+_LIBPIX-RUN-NEW-N-OFF 8 +
+    CONSTANT _LIBPIX-RUN-OLD-N-OFF
+_LIBPIX-RUN-OLD-N-OFF 8 +
+    CONSTANT _LIBPIX-RUN-SEQ-OFF
+_LIBPIX-RUN-SEQ-OFF 8 +
+    CONSTANT _LIBPIX-RUNC-NEXT-OFF
+_LIBPIX-RUNC-NEXT-OFF 8 +
+    CONSTANT _LIBPIX-RUNC-VALID-OFF
+_LIBPIX-RUNC-VALID-OFF 8 +
+    CONSTANT _LIBPIX-SEARCH-HI-OFF
+_LIBPIX-SEARCH-HI-OFF 8 +
+    CONSTANT _LIBPIX-SEARCH-K-OFF
+_LIBPIX-SEARCH-K-OFF 8 +
+    CONSTANT _LIBPIX-SEARCH-LO-OFF
+_LIBPIX-SEARCH-LO-OFF 8 +
+    CONSTANT _LIBPIX-SEARCH-MODE-OFF
+_LIBPIX-SEARCH-MODE-OFF 8 +
+    CONSTANT _LIBPIX-SPLIT-PREFIX-OFF
+_LIBPIX-SPLIT-PREFIX-OFF 8 +
+    CONSTANT _LIBPIX-SRC-NEW-BODY-OFF
+_LIBPIX-SRC-NEW-BODY-OFF 8 +
+    CONSTANT _LIBPIX-SRC-NEW-DATA-A-OFF
+_LIBPIX-SRC-NEW-DATA-A-OFF 8 +
+    CONSTANT _LIBPIX-SRC-NEW-DATA-U-OFF
+_LIBPIX-SRC-NEW-DATA-U-OFF 8 +
+    CONSTANT _LIBPIX-SRC-NEW-TITLE-A-OFF
+_LIBPIX-SRC-NEW-TITLE-A-OFF 8 +
+    CONSTANT _LIBPIX-SRC-NEW-TITLE-U-OFF
+_LIBPIX-SRC-NEW-TITLE-U-OFF 8 +
+    CONSTANT _LIBPIX-SRC-OLD-BODY-OFF
+_LIBPIX-SRC-OLD-BODY-OFF 8 +
+    CONSTANT _LIBPIX-SRC-OLD-TITLE-A-OFF
+_LIBPIX-SRC-OLD-TITLE-A-OFF 8 +
+    CONSTANT _LIBPIX-SRC-OLD-TITLE-U-OFF
+_LIBPIX-SRC-OLD-TITLE-U-OFF 8 +
+    CONSTANT _LIBPIX-VISIT-BOUNDED-OFF
+_LIBPIX-VISIT-BOUNDED-OFF 8 +
+    CONSTANT _LIBPIX-ZIG-AGREE-OFF
+_LIBPIX-ZIG-AGREE-OFF 8 +
+    CONSTANT _LIBPIX-ZIG-I-OFF
+_LIBPIX-ZIG-I-OFF 8 +
     CONSTANT LIBPA-INDEX-WORK-SIZE
+_LIBPIX-SET-A-OFF CONSTANT _LIBPIX-OPS-PIECES-OFF
+_LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
+
+: _LIBPIX.OPS-PIECES  ( work -- a ) _LIBPIX-OPS-PIECES-OFF + ;
+: _LIBPIX.OPS-CREATEDS  ( work -- a ) _LIBPIX-OPS-CREATEDS-OFF + ;
+: _LIBPIX.SET-A  ( work -- a ) _LIBPIX-SET-A-OFF + ;
+: _LIBPIX.PAIR-GRAMS  ( work -- a ) _LIBPIX-PAIR-GRAMS-OFF + ;
+: _LIBPIX.PAIR-CREATEDS  ( work -- a ) _LIBPIX-PAIR-CREATEDS-OFF + ;
+: _LIBPIX.CUR-A  ( work -- a ) _LIBPIX-CUR-A-OFF + ;
+: _LIBPIX.CUR-B  ( work -- a ) _LIBPIX-CUR-B-OFF + ;
+: _LIBPIX.BATCH  ( work -- a ) _LIBPIX-BATCH-OFF + ;
+: _LIBPIX.SEARCH-PIECES  ( work -- a ) _LIBPIX-SEARCH-PIECES-OFF + ;
+: _LIBPIX.BLOCK-BUF  ( work -- a ) _LIBPIX-BLOCK-BUF-OFF + ;
+: _LIBPIX.CHUNK-BUF  ( work -- a ) _LIBPIX-CHUNK-BUF-OFF + ;
+: _LIBPIX.OLD-KEY  ( work -- a ) _LIBPIX-OLD-KEY-OFF + ;
+: _LIBPIX.RESUME-KEY  ( work -- a ) _LIBPIX-RESUME-KEY-OFF + ;
+: _LIBPIX.MERGE-STATE  ( work -- a ) _LIBPIX-MERGE-STATE-OFF + ;
+: _LIBPIX.FEED-LOC  ( work -- a ) _LIBPIX-FEED-LOC-OFF + ;
+: _LIBPIX.DIR-CURSOR  ( work -- a ) _LIBPIX-DIR-CURSOR-OFF + ;
+: _LIBPIX.ORDER-CURSOR  ( work -- a ) _LIBPIX-ORDER-CURSOR-OFF + ;
+: _LIBPIX.ORDER-ROWS  ( work -- a ) _LIBPIX-ORDER-ROWS-OFF + ;
+: _LIBPIX.DIR-ROWS  ( work -- a ) _LIBPIX-DIR-ROWS-OFF + ;
+: _LIBPIX.WINDOWS  ( work -- a ) _LIBPIX-WINDOWS-OFF + ;
+: _LIBPIX.APPLY-C  ( work -- a ) _LIBPIX-APPLY-C-OFF + ;
+: _LIBPIX.BATCH-BACK  ( work -- a ) _LIBPIX-BATCH-BACK-OFF + ;
+: _LIBPIX.BATCH-FROM  ( work -- a ) _LIBPIX-BATCH-FROM-OFF + ;
+: _LIBPIX.BATCH-I  ( work -- a ) _LIBPIX-BATCH-I-OFF + ;
+: _LIBPIX.BATCH-N  ( work -- a ) _LIBPIX-BATCH-N-OFF + ;
+: _LIBPIX.BATCH-VALID  ( work -- a ) _LIBPIX-BATCH-VALID-OFF + ;
+: _LIBPIX.BATCH-WANT  ( work -- a ) _LIBPIX-BATCH-WANT-OFF + ;
+: _LIBPIX.CAND-BACK  ( work -- a ) _LIBPIX-CAND-BACK-OFF + ;
+: _LIBPIX.CAND-PENDING  ( work -- a ) _LIBPIX-CAND-PENDING-OFF + ;
+: _LIBPIX.CHUNK-BYTES  ( work -- a ) _LIBPIX-CHUNK-BYTES-OFF + ;
+: _LIBPIX.CHUNK-C  ( work -- a ) _LIBPIX-CHUNK-C-OFF + ;
+: _LIBPIX.CHUNK-COUNT  ( work -- a ) _LIBPIX-CHUNK-COUNT-OFF + ;
+: _LIBPIX.CHUNK-N  ( work -- a ) _LIBPIX-CHUNK-N-OFF + ;
+: _LIBPIX.CHUNK-PREV  ( work -- a ) _LIBPIX-CHUNK-PREV-OFF + ;
+: _LIBPIX.CHUNK-SEC  ( work -- a ) _LIBPIX-CHUNK-SEC-OFF + ;
+: _LIBPIX.CODEC-BASE  ( work -- a ) _LIBPIX-CODEC-BASE-OFF + ;
+: _LIBPIX.CODEC-FROM  ( work -- a ) _LIBPIX-CODEC-FROM-OFF + ;
+: _LIBPIX.CODEC-GRAM  ( work -- a ) _LIBPIX-CODEC-GRAM-OFF + ;
+: _LIBPIX.CODEC-I  ( work -- a ) _LIBPIX-CODEC-I-OFF + ;
+: _LIBPIX.CODEC-J  ( work -- a ) _LIBPIX-CODEC-J-OFF + ;
+: _LIBPIX.CODEC-LIMIT  ( work -- a ) _LIBPIX-CODEC-LIMIT-OFF + ;
+: _LIBPIX.CODEC-N  ( work -- a ) _LIBPIX-CODEC-N-OFF + ;
+: _LIBPIX.CODEC-OUT  ( work -- a ) _LIBPIX-CODEC-OUT-OFF + ;
+: _LIBPIX.CODEC-PREV  ( work -- a ) _LIBPIX-CODEC-PREV-OFF + ;
+: _LIBPIX.CODEC-ROOM  ( work -- a ) _LIBPIX-CODEC-ROOM-OFF + ;
+: _LIBPIX.CODEC-SUM  ( work -- a ) _LIBPIX-CODEC-SUM-OFF + ;
+: _LIBPIX.DIR-END  ( work -- a ) _LIBPIX-DIR-END-OFF + ;
+: _LIBPIX.DIR-I  ( work -- a ) _LIBPIX-DIR-I-OFF + ;
+: _LIBPIX.DIR-N  ( work -- a ) _LIBPIX-DIR-N-OFF + ;
+: _LIBPIX.DIR-VALID  ( work -- a ) _LIBPIX-DIR-VALID-OFF + ;
+: _LIBPIX.FEED-DESC  ( work -- a ) _LIBPIX-FEED-DESC-OFF + ;
+: _LIBPIX.FEED-NEW?  ( work -- a ) _LIBPIX-FEED-NEWQ-OFF + ;
+: _LIBPIX.FEED-OFFSET  ( work -- a ) _LIBPIX-FEED-OFFSET-OFF + ;
+: _LIBPIX.FEED-SET  ( work -- a ) _LIBPIX-FEED-SET-OFF + ;
+: _LIBPIX.MC-C  ( work -- a ) _LIBPIX-MC-C-OFF + ;
+: _LIBPIX.MC-COUNT  ( work -- a ) _LIBPIX-MC-COUNT-OFF + ;
+: _LIBPIX.MC-DIR-C  ( work -- a ) _LIBPIX-MC-DIR-C-OFF + ;
+: _LIBPIX.MC-END  ( work -- a ) _LIBPIX-MC-END-OFF + ;
+: _LIBPIX.MC-END-C  ( work -- a ) _LIBPIX-MC-END-C-OFF + ;
+: _LIBPIX.MC-KEPT  ( work -- a ) _LIBPIX-MC-KEPT-OFF + ;
+: _LIBPIX.MC-MA  ( work -- a ) _LIBPIX-MC-MA-OFF + ;
+: _LIBPIX.MC-MB  ( work -- a ) _LIBPIX-MC-MB-OFF + ;
+: _LIBPIX.MC-NEW-N  ( work -- a ) _LIBPIX-MC-NEW-N-OFF + ;
+: _LIBPIX.MC-OLD-N  ( work -- a ) _LIBPIX-MC-OLD-N-OFF + ;
+: _LIBPIX.MC-PA  ( work -- a ) _LIBPIX-MC-PA-OFF + ;
+: _LIBPIX.MC-PB  ( work -- a ) _LIBPIX-MC-PB-OFF + ;
+: _LIBPIX.MC-SEC  ( work -- a ) _LIBPIX-MC-SEC-OFF + ;
+: _LIBPIX.MERGE-BUDGET  ( work -- a ) _LIBPIX-MERGE-BUDGET-OFF + ;
+: _LIBPIX.MERGE-IN  ( work -- a ) _LIBPIX-MERGE-IN-OFF + ;
+: _LIBPIX.OLD-KEY-U  ( work -- a ) _LIBPIX-OLD-KEY-U-OFF + ;
+: _LIBPIX.OP-I  ( work -- a ) _LIBPIX-OP-I-OFF + ;
+: _LIBPIX.OP-N  ( work -- a ) _LIBPIX-OP-N-OFF + ;
+: _LIBPIX.ORDER-END  ( work -- a ) _LIBPIX-ORDER-END-OFF + ;
+: _LIBPIX.ORDER-I  ( work -- a ) _LIBPIX-ORDER-I-OFF + ;
+: _LIBPIX.ORDER-N  ( work -- a ) _LIBPIX-ORDER-N-OFF + ;
+: _LIBPIX.ORDER-SKIPPED  ( work -- a ) _LIBPIX-ORDER-SKIPPED-OFF + ;
+: _LIBPIX.ORDER-VALID  ( work -- a ) _LIBPIX-ORDER-VALID-OFF + ;
+: _LIBPIX.PAIR-N  ( work -- a ) _LIBPIX-PAIR-N-OFF + ;
+: _LIBPIX.PAIRS-SEARCH  ( work -- a ) _LIBPIX-PAIRS-SEARCH-OFF + ;
+: _LIBPIX.PEND-BACK  ( work -- a ) _LIBPIX-PEND-BACK-OFF + ;
+: _LIBPIX.PEND-NEXT  ( work -- a ) _LIBPIX-PEND-NEXT-OFF + ;
+: _LIBPIX.PREV-FOUND  ( work -- a ) _LIBPIX-PREV-FOUND-OFF + ;
+: _LIBPIX.PREV-NEW-N  ( work -- a ) _LIBPIX-PREV-NEW-N-OFF + ;
+: _LIBPIX.PREV-OLD-N  ( work -- a ) _LIBPIX-PREV-OLD-N-OFF + ;
+: _LIBPIX.PREV-REACHED  ( work -- a ) _LIBPIX-PREV-REACHED-OFF + ;
+: _LIBPIX.PREV-SEQ  ( work -- a ) _LIBPIX-PREV-SEQ-OFF + ;
+: _LIBPIX.RESUME-U  ( work -- a ) _LIBPIX-RESUME-U-OFF + ;
+: _LIBPIX.ROW-VALUE  ( work -- a ) _LIBPIX-ROW-VALUE-OFF + ;
+: _LIBPIX.RUN-NEW-N  ( work -- a ) _LIBPIX-RUN-NEW-N-OFF + ;
+: _LIBPIX.RUN-OLD-N  ( work -- a ) _LIBPIX-RUN-OLD-N-OFF + ;
+: _LIBPIX.RUN-SEQ  ( work -- a ) _LIBPIX-RUN-SEQ-OFF + ;
+: _LIBPIX.RUNC-NEXT  ( work -- a ) _LIBPIX-RUNC-NEXT-OFF + ;
+: _LIBPIX.RUNC-VALID  ( work -- a ) _LIBPIX-RUNC-VALID-OFF + ;
+: _LIBPIX.SEARCH-HI  ( work -- a ) _LIBPIX-SEARCH-HI-OFF + ;
+: _LIBPIX.SEARCH-K  ( work -- a ) _LIBPIX-SEARCH-K-OFF + ;
+: _LIBPIX.SEARCH-LO  ( work -- a ) _LIBPIX-SEARCH-LO-OFF + ;
+: _LIBPIX.SEARCH-MODE  ( work -- a ) _LIBPIX-SEARCH-MODE-OFF + ;
+: _LIBPIX.SPLIT-PREFIX  ( work -- a ) _LIBPIX-SPLIT-PREFIX-OFF + ;
+: _LIBPIX.SRC-NEW-BODY  ( work -- a ) _LIBPIX-SRC-NEW-BODY-OFF + ;
+: _LIBPIX.SRC-NEW-DATA-A  ( work -- a ) _LIBPIX-SRC-NEW-DATA-A-OFF + ;
+: _LIBPIX.SRC-NEW-DATA-U  ( work -- a ) _LIBPIX-SRC-NEW-DATA-U-OFF + ;
+: _LIBPIX.SRC-NEW-TITLE-A  ( work -- a ) _LIBPIX-SRC-NEW-TITLE-A-OFF + ;
+: _LIBPIX.SRC-NEW-TITLE-U  ( work -- a ) _LIBPIX-SRC-NEW-TITLE-U-OFF + ;
+: _LIBPIX.SRC-OLD-BODY  ( work -- a ) _LIBPIX-SRC-OLD-BODY-OFF + ;
+: _LIBPIX.SRC-OLD-TITLE-A  ( work -- a ) _LIBPIX-SRC-OLD-TITLE-A-OFF + ;
+: _LIBPIX.SRC-OLD-TITLE-U  ( work -- a ) _LIBPIX-SRC-OLD-TITLE-U-OFF + ;
+: _LIBPIX.VISIT-BOUNDED  ( work -- a ) _LIBPIX-VISIT-BOUNDED-OFF + ;
+: _LIBPIX.ZIG-AGREE  ( work -- a ) _LIBPIX-ZIG-AGREE-OFF + ;
+: _LIBPIX.ZIG-I  ( work -- a ) _LIBPIX-ZIG-I-OFF + ;
 
 : _LIBPIX.MAGIC         ( work -- a ) _LIBPIX-MAGIC-OFF + ;
 : _LIBPIX.SELF          ( work -- a ) _LIBPIX-SELF-OFF + ;
@@ -1058,7 +1425,7 @@ _LIBPIX-OBJS-WORK-OFF OBJS-WORK-SIZE +
         _LIBPIX-STATE-ORDER OF _LIBPIX-SCOPE-STATE ENDOF
         _LIBPIX-TITLE-ORDER OF _LIBPIX-SCOPE-TITLE ENDOF
         _LIBPIX-TAG-POSTINGS OF _LIBPIX-SCOPE-TAG ENDOF
-        _LIBPIX-BODY-POSTINGS OF _LIBPIX-SCOPE-BODY ENDOF
+        _LIBPIX-SEARCH-TREE OF _LIBPIX-SCOPE-SEARCH ENDOF
         _LIBPIX-COLLECTION-DIRECTORY OF
             _LIBPIX-SCOPE-COLLECTION ENDOF
         _LIBPIX-COLLECTION-ORDER OF
@@ -2818,6 +3185,45 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R@ _LIBPIX-STAGE-ENSURE-NEXT
     R> DROP ;
 
+\ Replace the staged row OLD by (KEY, VALUE) where the B-tree keeps it in
+\ place: REPLACED? false, with nothing written, where it does not.
+: _LIBPIX-REPLACE-STAGED-RAW
+  ( old-a old-u key-a key-u value-a value-u tree-index index-work -- replaced? status )
+    >R
+    R@ _LIBPIX.STAGING-ACTIVE @ 0= IF
+        _LIBPA-DROP7 0 LIBPA-S-CONFLICT R> DROP EXIT
+    THEN
+    DUP 0< OVER _LIBPIX-TREE-COUNT >= OR IF
+        _LIBPA-DROP7 0 LIBPA-S-INVALID R> DROP EXIT
+    THEN
+    DUP R@ _LIBPIX.PAGE-ID ! DROP
+    R@ _LIBPIX.PAGE-ID @ R@ _LIBPIX-STAGING-ROOT
+    R@ _LIBPIX.TEMP-ROOT
+    R@ _LIBPIX.PAGE-ID @ R@ _LIBPIX-TREE
+    R@ _LIBPIX.BTREE-WORK PBTREE-REPLACE
+    ?DUP IF NIP 0 SWAP _LIBPA-PERSIST>STATUS R> DROP EXIT THEN
+    DUP 0= IF LIBPA-S-OK R> DROP EXIT THEN
+    R@ _LIBPIX.BTREE-WORK PBTREE-RETIRED-PAGES$
+    R@ _LIBPIX-STAGED-RELEASE
+    ?DUP IF _LIBPA-PERSIST>STATUS R> DROP EXIT THEN
+    R@ _LIBPIX.TEMP-ROOT
+    R@ _LIBPIX.PAGE-ID @ R@ _LIBPIX-STAGING-ROOT PBTREE-ROOT-COPY
+    _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+: _LIBPIX-REPLACE-STAGED
+  ( old-a old-u key-a key-u value-a value-u tree-index index-work -- replaced? status )
+    >R
+    R@ _LIBPIX-STAGE-NEXT-ROOM? 0= IF
+        _LIBPA-DROP7 0 LIBPA-S-CAPACITY R> DROP EXIT
+    THEN
+    R@ _LIBPIX-OP-STEP ?DUP IF >R _LIBPA-DROP7 0 R> R> DROP EXIT THEN
+    R@ _LIBPIX-REPLACE-STAGED-RAW
+    ?DUP IF R> DROP EXIT THEN
+    DUP 0= IF LIBPA-S-OK R> DROP EXIT THEN
+    R@ _LIBPIX-STAGE-ENSURE-NEXT
+    R> DROP ;
+
 : _LIBPIX-DELETE-STAGED
   ( key-a key-u tree-index index-work -- status )
     >R
@@ -3657,113 +4063,1418 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
 PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
     CONSTANT _LIBPIX-MEMBERSHIP-SCRATCH-MAX
 
-: _LIBPIX-CANDIDATE-BATCH-NOTE  ( index-work -- status )
+: _LIBPIX-PROGRESS-NOTE  ( index-work -- status )
     1 SWAP _LIBPIX.PROGRESS +!
     LIBPA-S-OK ;
 
-: _LIBPIX-CANDIDATE-KEY  ( candidate-a candidate-u index-work -- status )
-    >R
-    R@ _LIBPIX.ENTRY-ARG @ LIBE.CREATED-VALUE @
-    R@ _LIBPIX.ENTRY-ARG @ LIBE.ID
-    R@ _LIBPIX.KEY0 LIBPI-BODY-KEY
-    _LIBPA-LIB>STATUS
-    R> DROP ;
+\ ---------------------------------------------------------------------
+\ The search index
+\ ---------------------------------------------------------------------
+\ Every document's title and body give the index two kinds of piece, its
+\ one-byte grams and its three-byte grams, each field padded with two zero
+\ bytes at its end so that every two-byte substring begins some indexed
+\ trigram and a field shorter than three bytes still has trigrams.  A
+\ piece's code is its kind, 1 or 3, then its bytes, as one 32-bit number
+\ whose order is the order of those bytes.
+\
+\ A piece's list holds the creation value of each document holding it.
+\ The lists live in blocks: sorted (piece, creation) pairs, delta-encoded,
+\ many pieces to a block.  A block's key is its last pair, twelve bytes,
+\ then the first part of its payload; the rest of the payload is its
+\ value.  A list may run on from one block into the next.  The block that
+\ holds or would hold a pair is the first whose last pair is at least
+\ that pair, the pair's ceiling.
+\
+\ A save does not touch the blocks.  It writes its document's run: the
+\ pieces the document holds now and the pieces the blocks hold for it,
+\ in rows of the same tree whose keys begin with a zero byte, so they sort
+\ before every block.  A search reads a document with a run from its run,
+\ and the others from the blocks.  Merge passes fold the runs into the
+\ blocks a bounded step at a time.
 
-: _LIBPIX-CANDIDATE-OR
-  ( candidate-a candidate-u mask index-work -- status )
-    >R
-    DUP LIBPA-CANDIDATE-TITLE =
-    OVER LIBPA-CANDIDATE-BODY = OR 0= IF
-        _LIBPA-DROP3 R> DROP LIBPA-S-INVALID EXIT
-    THEN
-    R@ _LIBPIX.OPERATION-KIND !
-    R@ _LIBPIX-CANDIDATE-KEY
-    DUP IF R> DROP EXIT THEN DROP
-    R@ _LIBPIX.KEY0 LIBPI-BODY-KEY-SIZE
-    _LIBPIX-BODY-POSTINGS R@ _LIBPIX-GET-STAGED-TX
-    DUP PERSIST-S-NOT-FOUND = IF
-        DROP 2DROP 0
-    ELSE
-        DUP IF
-            >R 2DROP R> R> DROP EXIT
-        THEN DROP
-        DUP 1 <> IF
-            2DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-        DROP C@
-    THEN
-    DUP R@ _LIBPIX.OPERATION-KIND @ AND IF
-        DROP R> DROP LIBPA-S-OK EXIT
-    THEN
-    R@ _LIBPIX.OPERATION-KIND @ OR R@ _LIBPIX.TEMP-STATUS !
-    R@ _LIBPIX.KEY0 LIBPI-BODY-KEY-SIZE
-    R@ _LIBPIX.TEMP-STATUS 1
-    _LIBPIX-BODY-POSTINGS R@ _LIBPIX-PUT-STAGED
-    DUP IF R> DROP EXIT THEN DROP
-    R> _LIBPIX-CANDIDATE-BATCH-NOTE ;
-
-: _LIBPIX-CANDIDATE-DIFFERS-FROM-PREVIOUS?
-  ( candidate-u index-work -- flag )
-    >R
-    R@ _LIBPIX.TOTAL-ARG @ 0= IF
-        DROP R> DROP -1 EXIT
-    THEN
-    R@ _LIBPIX.MEMBER-ARG @ R@ _LIBPIX.TOTAL-ARG @ +
-    R@ _LIBPIX.MEMBER-ARG @ R@ _LIBPIX.TOTAL-ARG @ 1- +
-    ROT _LIBPA-BYTES= 0=
-    R> DROP ;
-
-: _LIBPIX-CANDIDATES-ADD
-  ( bytes-a bytes-u field-mask index-work -- status )
-    >R
-    DUP LIBPA-CANDIDATE-TITLE =
-    OVER LIBPA-CANDIDATE-BODY = OR 0= IF
-        _LIBPA-DROP3 R> DROP LIBPA-S-INVALID EXIT
-    THEN
-    R@ _LIBPIX.OPERATION-KIND !
-    DUP 0< IF 2DROP R> DROP LIBPA-S-INVALID EXIT THEN
-    DUP 0> IF
-        OVER 0= IF 2DROP R> DROP LIBPA-S-INVALID EXIT THEN
-        2DUP MSPAN-NONWRAPPING? 0= IF
-            2DROP R> DROP LIBPA-S-INVALID EXIT
-        THEN
-    THEN
-    DUP R@ _LIBPIX.PROGRESS-LIMIT !
-    OVER R@ _LIBPIX.MEMBER-ARG !
-    0 R@ _LIBPIX.TOTAL-ARG !
-    2DROP
+: _LIBPIX-U64-BE@  ( source -- nonnegative-u )
+    DUP 8 + SWAP 0
     BEGIN
-        R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.PROGRESS-LIMIT @ <
+        2 PICK 2 PICK <>
     WHILE
-        1 R@ _LIBPIX-CANDIDATE-DIFFERS-FROM-PREVIOUS? IF
-            R@ _LIBPIX.MEMBER-ARG @ R@ _LIBPIX.TOTAL-ARG @ + 1
-            R@ _LIBPIX.OPERATION-KIND @
-            R@ _LIBPIX-CANDIDATE-OR
-            DUP IF R> DROP EXIT THEN DROP
+        1 PICK C@ SWAP 8 LSHIFT OR
+        SWAP 1+ SWAP
+    REPEAT
+    >R 2DROP R> ;
+
+: _LIBPIX-GRAM1  ( c -- code ) 16 LSHIFT 0x01000000 OR ;
+
+: _LIBPIX-GRAM3  ( c0 c1 c2 -- code )
+    SWAP 8 LSHIFT OR SWAP 16 LSHIFT OR 0x03000000 OR ;
+
+: _LIBPIX-BE4!  ( u a -- )
+    OVER 24 RSHIFT 255 AND OVER C!
+    OVER 16 RSHIFT 255 AND OVER 1+ C!
+    OVER 8 RSHIFT 255 AND OVER 2 + C!
+    SWAP 255 AND SWAP 3 + C! ;
+
+: _LIBPIX-BE4@  ( a -- u )
+    DUP C@ 24 LSHIFT OVER 1+ C@ 16 LSHIFT OR
+    OVER 2 + C@ 8 LSHIFT OR SWAP 3 + C@ OR ;
+
+\ (G1, C1) before (G2, C2).
+: _LIBPIX-PAIR<  ( g1 c1 g2 c2 -- flag )
+    ROT SWAP 2SWAP 2DUP = IF 2DROP < ELSE < NIP NIP THEN ;
+
+\ Varints: seven bits a byte, low first, the top bit set while more follow.
+: _LIBPIX-VARINT@  ( a -- u a' )
+    0 SWAP 0
+    BEGIN
+        OVER C@
+        DUP 127 AND 2 PICK LSHIFT
+        4 ROLL OR
+        3 ROLL 1+ 3 ROLL 7 + 3 ROLL
+        128 AND 0= OVER 63 > OR
+    UNTIL
+    DROP ;
+
+: _LIBPIX-VARINT!  ( u a -- a' )
+    BEGIN OVER 127 > WHILE
+        OVER 127 AND 128 OR OVER C!
+        1+ SWAP 7 RSHIFT SWAP
+    REPEAT
+    TUCK C! 1+ ;
+
+: _LIBPIX-VARINT-U  ( u -- bytes )
+    1 SWAP BEGIN 7 RSHIFT DUP WHILE SWAP 1+ SWAP REPEAT DROP ;
+
+\ ---------------------------------------------------------------------
+\ Pairs
+\ ---------------------------------------------------------------------
+\ A workspace array of (piece, creation) pairs holds a decoded block.
+\ While a merge step folds its changes into the block, the block's pairs
+\ wait at the array's end and the merged pairs grow from its start.
+
+: _LIBPIX-PAIR-GRAM  ( index index-work -- a )
+    _LIBPIX.PAIR-GRAMS SWAP 4 * + ;
+
+: _LIBPIX-PAIR-CREATED  ( index index-work -- a )
+    _LIBPIX.PAIR-CREATEDS SWAP CELLS + ;
+
+: _LIBPIX-PAIR-APPEND  ( gram created index-work -- status )
+    >R
+    R@ _LIBPIX.PAIR-N @ _LIBPIX-PAIRS-MAX < 0= IF
+        2DROP R> DROP LIBPA-S-CORRUPT EXIT
+    THEN
+    R@ _LIBPIX.PAIR-N @ R@ _LIBPIX-PAIR-CREATED !
+    R@ _LIBPIX.PAIR-N @ R@ _LIBPIX-PAIR-GRAM L!
+    1 R@ _LIBPIX.PAIR-N +!
+    R> DROP LIBPA-S-OK ;
+
+\ Decode a block's payload at A U after the pairs already held.
+: _LIBPIX-PAIRS-DECODE  ( a u index-work -- status )
+    >R
+    OVER + SWAP
+    BEGIN 2DUP > WHILE
+        2DUP 4 + < IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        DUP _LIBPIX-BE4@ R@ _LIBPIX.CODEC-GRAM ! 4 +
+        _LIBPIX-VARINT@ SWAP
+        DUP 0> 0= IF DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        0 R@ _LIBPIX.CODEC-PREV !
+        BEGIN DUP 0> WHILE
+            SWAP _LIBPIX-VARINT@ SWAP
+            R@ _LIBPIX.CODEC-PREV +!
+            R@ _LIBPIX.CODEC-GRAM @ R@ _LIBPIX.CODEC-PREV @
+            R@ _LIBPIX-PAIR-APPEND ?DUP IF >R _LIBPA-DROP3 R> R> DROP EXIT THEN
+            SWAP 1-
+        REPEAT
+        DROP
+        2DUP < IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    REPEAT
+    2DROP R> DROP LIBPA-S-OK ;
+
+: _LIBPIX-RUN-FIT-END  ( index-work -- n bytes )
+    DUP _LIBPIX.CODEC-N @ DUP 0= IF NIP 0 EXIT THEN
+    DUP _LIBPIX-VARINT-U 4 + ROT _LIBPIX.CODEC-SUM @ + ;
+
+\ How many pairs of the run of one piece starting at I fit in ROOM bytes
+\ as one entry: the count and the bytes, zero when none fits.
+: _LIBPIX-RUN-FIT  ( i room index-work -- n bytes )
+    >R
+    R@ _LIBPIX.CODEC-ROOM !
+    DUP R@ _LIBPIX.CODEC-J !
+    R@ _LIBPIX-PAIR-GRAM L@ R@ _LIBPIX.CODEC-GRAM !
+    0 R@ _LIBPIX.CODEC-PREV !
+    0 R@ _LIBPIX.CODEC-N !
+    0 R@ _LIBPIX.CODEC-SUM !
+    BEGIN
+        R@ _LIBPIX.CODEC-J @ DUP R@ _LIBPIX.PAIR-N @ < IF
+            R@ _LIBPIX-PAIR-GRAM L@ R@ _LIBPIX.CODEC-GRAM @ =
+        ELSE DROP 0 THEN
+    WHILE
+        R@ _LIBPIX.CODEC-J @ R@ _LIBPIX-PAIR-CREATED @
+        R@ _LIBPIX.CODEC-PREV @ - _LIBPIX-VARINT-U
+        R@ _LIBPIX.CODEC-SUM @ +
+        DUP R@ _LIBPIX.CODEC-N @ 1+ _LIBPIX-VARINT-U + 4 +
+        R@ _LIBPIX.CODEC-ROOM @ > IF DROP R> _LIBPIX-RUN-FIT-END EXIT THEN
+        R@ _LIBPIX.CODEC-SUM !
+        R@ _LIBPIX.CODEC-J @ R@ _LIBPIX-PAIR-CREATED @ R@ _LIBPIX.CODEC-PREV !
+        1 R@ _LIBPIX.CODEC-N +!
+        1 R@ _LIBPIX.CODEC-J +!
+    REPEAT
+    R> _LIBPIX-RUN-FIT-END ;
+
+\ Write the run of N pairs from I as one entry at A.
+: _LIBPIX-RUN-WRITE  ( i n a index-work -- a' )
+    >R
+    2 PICK R@ _LIBPIX-PAIR-GRAM L@ OVER _LIBPIX-BE4! 4 +
+    OVER SWAP _LIBPIX-VARINT!
+    0 R@ _LIBPIX.CODEC-PREV !
+    BEGIN OVER 0> WHILE
+        2 PICK R@ _LIBPIX-PAIR-CREATED @
+        DUP R@ _LIBPIX.CODEC-PREV @ - ROT _LIBPIX-VARINT!
+        SWAP R@ _LIBPIX.CODEC-PREV !
+        ROT 1+ ROT 1- ROT
+    REPEAT
+    NIP NIP R> DROP ;
+
+\ Encode the pairs from FROM into BUF, as many as fit in MAX bytes: the
+\ pairs taken and the bytes written.
+: _LIBPIX-PAIRS-ENCODE  ( from buf max index-work -- count bytes )
+    >R
+    OVER + R@ _LIBPIX.CODEC-LIMIT !
+    DUP R@ _LIBPIX.CODEC-BASE ! R@ _LIBPIX.CODEC-OUT !
+    DUP R@ _LIBPIX.CODEC-FROM ! R@ _LIBPIX.CODEC-I !
+    BEGIN
+        R@ _LIBPIX.CODEC-I @ R@ _LIBPIX.PAIR-N @ < IF
+            R@ _LIBPIX.CODEC-I @
+            R@ _LIBPIX.CODEC-LIMIT @ R@ _LIBPIX.CODEC-OUT @ -
+            R@ _LIBPIX-RUN-FIT DROP
+        ELSE 0 THEN
+        ?DUP
+    WHILE
+        R@ _LIBPIX.CODEC-I @ OVER R@ _LIBPIX.CODEC-OUT @ R@ _LIBPIX-RUN-WRITE
+        R@ _LIBPIX.CODEC-OUT !
+        R@ _LIBPIX.CODEC-I +!
+    REPEAT
+    R@ _LIBPIX.CODEC-I @ R@ _LIBPIX.CODEC-FROM @ -
+    R@ _LIBPIX.CODEC-OUT @ R@ _LIBPIX.CODEC-BASE @ -
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ Blocks
+\ ---------------------------------------------------------------------
+
+\ Gather a row's payload, the key's part after PREFIX bytes then the
+\ value's, into BLOCK-BUF.
+: _LIBPIX-ROW-PAYLOAD  ( key-a key-u value-a value-u prefix index-work -- a u status )
+    >R >R
+    2SWAP
+    DUP R@ < IF R> R> 2DROP _LIBPA-DROP4 0 0 LIBPA-S-CORRUPT EXIT THEN
+    SWAP R@ + SWAP R> -
+    TUCK R@ _LIBPIX.BLOCK-BUF SWAP MOVE
+    ROT ROT TUCK 3 PICK R@ _LIBPIX.BLOCK-BUF + SWAP MOVE
+    + R@ _LIBPIX.BLOCK-BUF SWAP LIBPA-S-OK
+    R> DROP ;
+
+\ Decode a block after the pairs already held.
+: _LIBPIX-BLOCK-LOAD  ( key-a key-u value-a value-u index-work -- status )
+    >R
+    _LIBPIX-BLOCK-PREFIX R@ _LIBPIX-ROW-PAYLOAD ?DUP IF NIP NIP R> DROP EXIT THEN
+    R> _LIBPIX-PAIRS-DECODE ;
+
+\ Split a payload between the key, after its PREFIX bytes in KEY0, and
+\ VALUE.
+: _LIBPIX-ROW-SPLIT!  ( buf bytes prefix index-work -- key-u value-u )
+    >R
+    R@ _LIBPIX.SPLIT-PREFIX !
+    DUP PBTREE-KEY-MAX R@ _LIBPIX.SPLIT-PREFIX @ - MIN
+    2 PICK R@ _LIBPIX.KEY0 R@ _LIBPIX.SPLIT-PREFIX @ + 2 PICK MOVE
+    TUCK -
+    2 PICK 2 PICK + R@ _LIBPIX.VALUE 2 PICK MOVE
+    ROT DROP SWAP R@ _LIBPIX.SPLIT-PREFIX @ + SWAP
+    R> DROP ;
+
+\ Put the block of COUNT pairs from FROM, whose payload is BUF BYTES.
+\ KEY0 and VALUE as the block of the pairs FROM, COUNT encoded in BUF.
+: _LIBPIX-BLOCK-ROW!  ( from count buf bytes index-work -- key-a key-u value-a value-u )
+    >R
+    2SWAP + 1-
+    DUP R@ _LIBPIX-PAIR-GRAM L@ R@ _LIBPIX.KEY0 _LIBPIX-BE4!
+    R@ _LIBPIX-PAIR-CREATED @ R@ _LIBPIX.KEY0 4 + _LIBPI-U64-BE!
+    _LIBPIX-BLOCK-PREFIX R@ _LIBPIX-ROW-SPLIT!
+    SWAP R@ _LIBPIX.KEY0 SWAP ROT R@ _LIBPIX.VALUE SWAP
+    R> DROP ;
+
+: _LIBPIX-BLOCK-PUT  ( from count buf bytes index-work -- status )
+    >R R@ _LIBPIX-BLOCK-ROW! _LIBPIX-SEARCH-TREE R@ _LIBPIX-PUT-STAGED R> DROP ;
+
+\ The block of the pairs FROM, COUNT encoded in BUF, in place of the block
+\ taken: one rewrite where the B-tree keeps the row in place, else a
+\ delete of the old block and a put.
+: _LIBPIX-BLOCK-REPLACE  ( from count buf bytes index-work -- status )
+    >R
+    2OVER 2OVER R@ _LIBPIX-BLOCK-ROW!
+    R@ _LIBPIX.OLD-KEY R@ _LIBPIX.OLD-KEY-U @
+    5 ROLL 5 ROLL 5 ROLL 5 ROLL
+    _LIBPIX-SEARCH-TREE R@ _LIBPIX-REPLACE-STAGED
+    ?DUP IF NIP >R 2DROP 2DROP R> R> DROP EXIT THEN
+    IF 2DROP 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    R@ _LIBPIX.OLD-KEY R@ _LIBPIX.OLD-KEY-U @ _LIBPIX-SEARCH-TREE
+        R@ _LIBPIX-DELETE-STAGED-EXISTING
+    ?DUP IF >R 2DROP 2DROP R> R> DROP EXIT THEN
+    R> _LIBPIX-BLOCK-PUT ;
+
+: _LIBPIX-CEILING-STAGED-TX
+  ( key-a key-u tree-index index-work -- key-a key-u value-a value-u found? status )
+    >R
+    R@ _LIBPIX.STAGING-ACTIVE @ 0= IF
+        _LIBPA-DROP3 0 0 0 0 0 LIBPA-S-CONFLICT R> DROP EXIT
+    THEN
+    DUP R@ _LIBPIX-STAGING-ROOT OVER R@ _LIBPIX-TREE ROT DROP
+    R@ _LIBPIX.BTREE-WORK PBTREE-GET-CEILING-TX
+    _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ Folding changes into the blocks
+\ ---------------------------------------------------------------------
+\ A merge step's changes are (piece, creation, op) entries in the op
+\ buffer, sorted by piece then creation: op 1 adds the document to the
+\ piece's list, -1 removes it.  The bit 31 of the stored piece holds a
+\ removal.
+
+: _LIBPIX-OPS-PIECE  ( index index-work -- a ) _LIBPIX.OPS-PIECES SWAP 4 * + ;
+: _LIBPIX-OPS-CREATED  ( index index-work -- a ) _LIBPIX.OPS-CREATEDS SWAP CELLS + ;
+
+: _LIBPIX-OP-AT  ( index index-work -- code created op )
+    2DUP _LIBPIX-OPS-PIECE L@ >R _LIBPIX-OPS-CREATED @ R>
+    DUP 0x80000000 AND IF 0x7FFFFFFF AND SWAP -1 ELSE SWAP 1 THEN ;
+
+\ The next change, or 0 0 0 when none is left.
+: _LIBPIX-OP-PEEK  ( index-work -- code created op )
+    DUP _LIBPIX.OP-I @ OVER _LIBPIX.OP-N @ < IF
+        DUP _LIBPIX.OP-I @ SWAP _LIBPIX-OP-AT
+    ELSE
+        DROP 0 0 0
+    THEN ;
+
+: _LIBPIX-OP-NEXT  ( index-work -- code created op )
+    DUP _LIBPIX-OP-PEEK 1 4 ROLL _LIBPIX.OP-I +! ;
+
+: _LIBPIX-PAIR-OUT  ( gram created index-work -- )
+    >R
+    R@ _LIBPIX.PAIR-N @ R@ _LIBPIX-PAIR-CREATED !
+    R@ _LIBPIX.PAIR-N @ R@ _LIBPIX-PAIR-GRAM L!
+    1 R> _LIBPIX.PAIR-N +! ;
+
+: _LIBPIX-MERGE-IN?  ( index-work -- flag )
+    _LIBPIX.MERGE-IN @ _LIBPIX-PAIRS-MAX < ;
+
+: _LIBPIX-MERGE-HEAD  ( index-work -- gram created )
+    DUP _LIBPIX.MERGE-IN @ OVER _LIBPIX-PAIR-GRAM L@
+    SWAP DUP _LIBPIX.MERGE-IN @ SWAP _LIBPIX-PAIR-CREATED @ ;
+
+: _LIBPIX-MERGE-COPY-ONE  ( index-work -- )
+    DUP _LIBPIX-MERGE-HEAD 2 PICK _LIBPIX-PAIR-OUT
+    1 SWAP _LIBPIX.MERGE-IN +! ;
+
+\ Move the decoded block to the array's end, where the merge reads it.
+: _LIBPIX-PAIRS-TO-TAIL  ( index-work -- )
+    >R
+    R@ _LIBPIX.PAIR-N @
+    0 R@ _LIBPIX-PAIR-GRAM
+        _LIBPIX-PAIRS-MAX 2 PICK - R@ _LIBPIX-PAIR-GRAM
+        2 PICK 4 * MOVE
+    0 R@ _LIBPIX-PAIR-CREATED
+        _LIBPIX-PAIRS-MAX 2 PICK - R@ _LIBPIX-PAIR-CREATED
+        2 PICK CELLS MOVE
+    _LIBPIX-PAIRS-MAX SWAP - R@ _LIBPIX.MERGE-IN !
+    0 R@ _LIBPIX.PAIR-N !
+    R> DROP ;
+
+: _LIBPIX-MERGE-COPY-BEFORE  ( gram created index-work -- )
+    >R
+    BEGIN
+        R@ _LIBPIX-MERGE-IN? IF
+            R@ _LIBPIX-MERGE-HEAD 3 PICK 3 PICK _LIBPIX-PAIR<
+        ELSE 0 THEN
+    WHILE
+        R@ _LIBPIX-MERGE-COPY-ONE
+    REPEAT
+    2DROP R> DROP ;
+
+\ Merge one change: copy the block's pairs before it, then add or drop
+\ the document's pair.
+: _LIBPIX-MERGE-OP  ( gram created op index-work -- )
+    >R
+    2 PICK 2 PICK R@ _LIBPIX-MERGE-COPY-BEFORE
+    R@ _LIBPIX-MERGE-IN? IF
+        R@ _LIBPIX-MERGE-HEAD 3 PICK = SWAP 4 PICK = AND
+    ELSE 0 THEN
+    IF
+        0> IF R@ _LIBPIX-MERGE-COPY-ONE ELSE 1 R@ _LIBPIX.MERGE-IN +! THEN
+        2DROP
+    ELSE
+        0> IF R@ _LIBPIX-PAIR-OUT ELSE 2DROP THEN
+    THEN
+    R> DROP ;
+
+\ Whether the next change belongs to the block under way: there is one, it
+\ falls at or before the block's last pair unless no block reaches it,
+\ and the merged pairs have not caught up with the block's.
+: _LIBPIX-VISIT-NEXT?  ( index-work -- flag )
+    >R
+    R@ _LIBPIX.MERGE-IN @ R@ _LIBPIX.PAIR-N @ - 0> 0= IF R> DROP 0 EXIT THEN
+    R@ _LIBPIX-OP-PEEK 0= IF 2DROP R> DROP 0 EXIT THEN
+    R@ _LIBPIX.VISIT-BOUNDED @ 0= IF 2DROP R> DROP -1 EXIT THEN
+    R@ _LIBPIX.OLD-KEY _LIBPIX-BE4@ R@ _LIBPIX.OLD-KEY 4 + _LIBPIX-U64-BE@
+    2SWAP _LIBPIX-PAIR< 0=
+    R> DROP ;
+
+: _LIBPIX-VISIT-MERGE  ( index-work -- )
+    >R
+    R@ _LIBPIX-PAIRS-TO-TAIL
+    BEGIN R@ _LIBPIX-VISIT-NEXT? WHILE
+        R@ _LIBPIX-OP-NEXT R@ _LIBPIX-MERGE-OP
+    REPEAT
+    BEGIN R@ _LIBPIX-MERGE-IN? WHILE R@ _LIBPIX-MERGE-COPY-ONE REPEAT
+    R> DROP ;
+
+\ Take the block a lookup found: keep its key, to delete it, and its pairs.
+: _LIBPIX-VISIT-TAKE  ( key-a key-u value-a value-u found? index-work -- status )
+    >R
+    R@ _LIBPIX.VISIT-BOUNDED !
+    2OVER DUP PBTREE-KEY-MAX > IF
+        2DROP _LIBPA-DROP4 R> DROP LIBPA-S-CORRUPT EXIT
+    THEN
+    DUP R@ _LIBPIX.OLD-KEY-U !
+    R@ _LIBPIX.OLD-KEY SWAP MOVE
+    R> _LIBPIX-BLOCK-LOAD ;
+
+\ Write the merged pairs as blocks again, the last in place of the block
+\ taken; with no pairs left the block taken goes.
+: _LIBPIX-VISIT-WRITE  ( index-work -- status )
+    >R
+    R@ _LIBPIX.PAIR-N @ 0= R@ _LIBPIX.OLD-KEY-U @ 0<> AND IF
+        R@ _LIBPIX.OLD-KEY R@ _LIBPIX.OLD-KEY-U @ _LIBPIX-SEARCH-TREE
+        R> _LIBPIX-DELETE-STAGED-EXISTING EXIT
+    THEN
+    0
+    BEGIN DUP R@ _LIBPIX.PAIR-N @ < WHILE
+        DUP R@ _LIBPIX.BLOCK-BUF _LIBPIX-BLOCK-PAYLOAD-MAX
+            R@ _LIBPIX-PAIRS-ENCODE
+        OVER 0= IF 2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+        2 PICK 2 PICK R@ _LIBPIX.BLOCK-BUF 3 PICK
+        3 PICK 3 PICK + R@ _LIBPIX.PAIR-N @ = R@ _LIBPIX.OLD-KEY-U @ 0<> AND IF
+            R@ _LIBPIX-BLOCK-REPLACE
+        ELSE
+            R@ _LIBPIX-BLOCK-PUT
         THEN
-        R@ _LIBPIX.TOTAL-ARG @ 2 +
-            R@ _LIBPIX.PROGRESS-LIMIT @ <= IF
-            2 R@ _LIBPIX-CANDIDATE-DIFFERS-FROM-PREVIOUS? IF
-                R@ _LIBPIX.MEMBER-ARG @
-                R@ _LIBPIX.TOTAL-ARG @ + 2
-                R@ _LIBPIX.OPERATION-KIND @
-                R@ _LIBPIX-CANDIDATE-OR
-                DUP IF R> DROP EXIT THEN DROP
-            THEN
+        ?DUP IF >R 2DROP DROP R> R> DROP EXIT THEN
+        DROP +
+    REPEAT
+    DROP R> DROP LIBPA-S-OK ;
+
+\ Whether a found row is a block rather than a run row.
+: _LIBPIX-BLOCK-ROW?  ( key-a key-u -- flag )
+    _LIBPIX-BLOCK-PREFIX < IF DROP 0 EXIT THEN C@ 0<> ;
+
+\ One block: the ceiling of the next change's pair, the last block when no
+\ block reaches the pair, or none in an index with no blocks.
+: _LIBPIX-SEARCH-VISIT  ( index-work -- status )
+    >R
+    R@ _LIBPIX-OP-PEEK DROP
+    R@ _LIBPIX.KEY1 4 + _LIBPI-U64-BE! R@ _LIBPIX.KEY1 _LIBPIX-BE4!
+    0 R@ _LIBPIX.PAIR-N !
+    0 R@ _LIBPIX.OLD-KEY-U !
+    0 R@ _LIBPIX.VISIT-BOUNDED !
+    R@ _LIBPIX.KEY1 _LIBPIX-BLOCK-PREFIX _LIBPIX-SEARCH-TREE
+        R@ _LIBPIX-CEILING-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF
+        DROP DROP _LIBPA-DROP4
+    ELSE
+        ?DUP IF >R _LIBPA-DROP5 R> R> DROP EXIT THEN
+        4 PICK 4 PICK _LIBPIX-BLOCK-ROW? IF
+            R@ _LIBPIX-VISIT-TAKE ?DUP IF R> DROP EXIT THEN
+        ELSE
+            DROP _LIBPA-DROP4
         THEN
-        R@ _LIBPIX.TOTAL-ARG @ 3 +
-            R@ _LIBPIX.PROGRESS-LIMIT @ <= IF
-            3 R@ _LIBPIX-CANDIDATE-DIFFERS-FROM-PREVIOUS? IF
-                R@ _LIBPIX.MEMBER-ARG @
-                R@ _LIBPIX.TOTAL-ARG @ + 3
-                R@ _LIBPIX.OPERATION-KIND @
-                R@ _LIBPIX-CANDIDATE-OR
-                DUP IF R> DROP EXIT THEN DROP
-            THEN
-        THEN
-        1 R@ _LIBPIX.TOTAL-ARG +!
+    THEN
+    R@ _LIBPIX-VISIT-MERGE
+    R> _LIBPIX-VISIT-WRITE ;
+
+\ Fold every change in the op buffer into the blocks.
+: _LIBPIX-OPS-APPLY  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.OP-I !
+    BEGIN R@ _LIBPIX-OP-PEEK NIP NIP WHILE
+        R@ _LIBPIX-SEARCH-VISIT ?DUP IF R> DROP EXIT THEN
     REPEAT
     R> DROP LIBPA-S-OK ;
+
+\ ---------------------------------------------------------------------
+\ Piece sets
+\ ---------------------------------------------------------------------
+\ A set gathers a text's pieces in a pass, those at least LO and below HI.
+\ When it fills, it is sorted and the larger half is let go: HI falls to
+\ the first piece let go, and the pass goes on below it.  Sorted at the end
+\ of the pass, the set holds every piece of the text in [LO, HI), once
+\ each; the next pass starts at HI.  Memory is the set, whatever the text.
+
+: _LIBPGS.ENTRY  ( index set -- a ) _LIBPGS-ENTRIES + SWAP 4 * + ;
+: _LIBPIX-SET@   ( index set -- code ) _LIBPGS.ENTRY L@ ;
+: _LIBPIX-SET!   ( code index set -- ) _LIBPGS.ENTRY L! ;
+
+: _LIBPIX-SET-SWAP  ( i j set -- )
+    >R
+    OVER R@ _LIBPIX-SET@ OVER R@ _LIBPIX-SET@
+    3 PICK R@ _LIBPIX-SET!
+    SWAP R> _LIBPIX-SET! DROP ;
+
+\ Sift the entry at ROOT down a heap of N entries.
+: _LIBPIX-SET-SIFT  ( root n set -- )
+    >R
+    BEGIN
+        OVER 2* 1+ OVER <
+    WHILE
+        OVER 2* 1+
+        DUP 1+ 2 PICK < IF
+            DUP R@ _LIBPIX-SET@ OVER 1+ R@ _LIBPIX-SET@ < IF 1+ THEN
+        THEN
+        2 PICK R@ _LIBPIX-SET@ OVER R@ _LIBPIX-SET@ < 0= IF
+            DROP 2DROP R> DROP EXIT
+        THEN
+        DUP 3 PICK R@ _LIBPIX-SET-SWAP
+        ROT DROP SWAP
+    REPEAT
+    2DROP R> DROP ;
+
+: _LIBPIX-SET-SORT  ( set -- )
+    >R
+    R@ _LIBPGS-COUNT + @
+    DUP 2 /
+    BEGIN DUP 0> WHILE 1- DUP 2 PICK R@ _LIBPIX-SET-SIFT REPEAT
+    DROP
+    BEGIN DUP 1 > WHILE
+        1- 0 OVER R@ _LIBPIX-SET-SWAP
+        0 OVER R@ _LIBPIX-SET-SIFT
+    REPEAT
+    DROP R> DROP ;
+
+: _LIBPIX-SET-UNIQUE  ( set -- )
+    >R
+    R@ _LIBPGS-COUNT + @ DUP 2 < IF DROP R> DROP EXIT THEN
+    1 1
+    BEGIN DUP 3 PICK < WHILE
+        DUP R@ _LIBPIX-SET@ 2 PICK 1- R@ _LIBPIX-SET@ <> IF
+            DUP R@ _LIBPIX-SET@ 2 PICK R@ _LIBPIX-SET!
+            SWAP 1+ SWAP
+        THEN
+        1+
+    REPEAT
+    DROP NIP R> _LIBPGS-COUNT + ! ;
+
+\ A full set keeps its smaller half: HI falls to the first piece let go.
+: _LIBPIX-SET-HALVE  ( set -- )
+    >R
+    R@ _LIBPIX-SET-SORT R@ _LIBPIX-SET-UNIQUE
+    R@ _LIBPGS-COUNT + @ _LIBPIX-GRAMS-MAX 2 / > IF
+        _LIBPIX-GRAMS-MAX 2 / DUP R@ _LIBPIX-SET@ R@ _LIBPGS-HI + !
+        R@ _LIBPGS-COUNT + !
+    THEN
+    R> DROP ;
+
+: _LIBPIX-SET-ADD  ( code set -- )
+    OVER OVER _LIBPGS-LO + @ < IF 2DROP EXIT THEN
+    OVER OVER _LIBPGS-HI + @ < 0= IF 2DROP EXIT THEN
+    DUP _LIBPGS-COUNT + @ _LIBPIX-GRAMS-MAX < 0= IF
+        DUP _LIBPIX-SET-HALVE
+        OVER OVER _LIBPGS-HI + @ < 0= IF 2DROP EXIT THEN
+    THEN
+    DUP _LIBPGS-COUNT + @ OVER _LIBPGS.ENTRY ROT SWAP L!
+    1 SWAP _LIBPGS-COUNT + +! ;
+
+\ One byte of a field: its one-byte piece and the trigram it ends, each
+\ passed over when it repeats the last of its kind, as a run of one byte
+\ repeats them.
+: _LIBPIX-SET-BYTE  ( c set -- )
+    OVER _LIBPIX-GRAM1
+    DUP 2 PICK _LIBPGS-LAST1 + @ = IF DROP ELSE
+        DUP 2 PICK _LIBPGS-LAST1 + ! OVER _LIBPIX-SET-ADD
+    THEN
+    DUP _LIBPGS-WN + @ 2 >= IF
+        DUP _LIBPGS-W0 + @ OVER _LIBPGS-W1 + @ 3 PICK _LIBPIX-GRAM3
+        DUP 2 PICK _LIBPGS-LAST3 + @ = IF DROP ELSE
+            DUP 2 PICK _LIBPGS-LAST3 + ! OVER _LIBPIX-SET-ADD
+        THEN
+    THEN
+    DUP _LIBPGS-W1 + @ OVER _LIBPGS-W0 + !
+    TUCK _LIBPGS-W1 + !
+    DUP _LIBPGS-WN + @ 1+ 2 MIN SWAP _LIBPGS-WN + ! ;
+
+\ The end of a field: two zero bytes pad it, which ends a trigram at each
+\ of its last two bytes.
+: _LIBPIX-SET-FIELD-END  ( set -- )
+    DUP _LIBPGS-WN + @ 2 >= IF
+        DUP _LIBPGS-W0 + @ OVER _LIBPGS-W1 + @ 0 _LIBPIX-GRAM3
+        OVER _LIBPIX-SET-ADD
+    THEN
+    DUP _LIBPGS-WN + @ 1 >= IF
+        DUP _LIBPGS-W1 + @ 0 0 _LIBPIX-GRAM3 OVER _LIBPIX-SET-ADD
+    THEN
+    0 OVER _LIBPGS-WN + ! 0 OVER _LIBPGS-W0 + ! 0 SWAP _LIBPGS-W1 + ! ;
+
+: _LIBPIX-SET-BYTES  ( a u set -- )
+    >R
+    BEGIN DUP 0> WHILE
+        OVER C@ R@ _LIBPIX-SET-BYTE
+        SWAP 1+ SWAP 1-
+    REPEAT
+    2DROP R> DROP ;
+
+: _LIBPIX-SET-MEM  ( a u set -- )
+    DUP >R _LIBPIX-SET-BYTES R> _LIBPIX-SET-FIELD-END ;
+
+\ The location of DESCRIPTOR's text, from its objects row in the staged
+\ tree, into FEED-LOC.
+: _LIBPIX-FEED-LOC-TX  ( descriptor index-work -- status )
+    >R
+    _LIBPAC.DIGEST R@ _LIBPIX-OBJECT-KEY! ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-OBJECT-KEY-SIZE _LIBPIX-OBJECTS
+        R@ _LIBPIX-GET-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    DUP LIBPA-OBJECT-ROW-SIZE <> IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DROP R@ _LIBPIX.FEED-LOC LIBPA-OBJECT-ROW-SIZE MOVE
+    R@ _LIBPIX.FEED-LOC OBJS-LOC-VALID? 0= IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R> DROP LIBPA-S-OK ;
+
+\ The sink of a text read: its bytes go straight into the set.
+: _LIBPIX-FEED-SINK
+  ( logical-offset source-a source-u index-work -- persist-status )
+    >R
+    DUP 0< OVER OBJS-CHUNK-SIZE > OR IF
+        _LIBPA-DROP3 R> DROP PERSIST-S-INVALID EXIT
+    THEN
+    2 PICK R@ _LIBPIX.FEED-OFFSET @ <> IF
+        _LIBPA-DROP3 R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    DUP R@ _LIBPIX.FEED-OFFSET +!
+    R@ _LIBPIX.FEED-SET @ _LIBPIX-SET-BYTES
+    DROP R> DROP PERSIST-S-OK ;
+
+\ A field the object store holds, read in one pass of chunks.
+: _LIBPIX-SET-STORED  ( descriptor set index-work -- status )
+    >R R@ _LIBPIX.FEED-SET ! R@ _LIBPIX.FEED-DESC !
+    0 R@ _LIBPIX.FEED-OFFSET !
+    R@ _LIBPIX.FEED-DESC @ _LIBPAC.DATA-U @ IF
+        R@ _LIBPIX.FEED-DESC @ R@ _LIBPIX-FEED-LOC-TX ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.FEED-LOC
+        R@ _LIBPIX.FEED-DESC @ DUP _LIBPAC.DIGEST SWAP _LIBPAC.DATA-U @
+        0 OVER
+        ['] _LIBPIX-FEED-SINK R@
+        R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+        OBJS-READ-RANGE _LIBPA-PERSIST>STATUS ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.FEED-OFFSET @ R@ _LIBPIX.FEED-DESC @ _LIBPAC.DATA-U @ <> IF
+            R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+    THEN
+    R@ _LIBPIX.FEED-SET @ _LIBPIX-SET-FIELD-END
+    R> DROP LIBPA-S-OK ;
+
+\ One pass over a save's text, the document's new fields when NEW? and its
+\ old ones otherwise, into SET-A with the window [LO, HI).
+: _LIBPIX-SET-PASS  ( lo new? index-work -- status )
+    >R
+    R@ _LIBPIX.SET-A DUP _LIBPGS-ENTRIES 0 FILL
+    -1 1 RSHIFT OVER _LIBPGS-HI + !
+    ROT SWAP _LIBPGS-LO + !
+    IF
+        R@ _LIBPIX.SRC-NEW-TITLE-A @ R@ _LIBPIX.SRC-NEW-TITLE-U @
+        R@ _LIBPIX.SET-A _LIBPIX-SET-MEM
+        R@ _LIBPIX.SRC-NEW-BODY @ ?DUP IF
+            R@ _LIBPIX.SET-A R@ _LIBPIX-SET-STORED ?DUP IF R> DROP EXIT THEN
+        ELSE
+            R@ _LIBPIX.SRC-NEW-DATA-A @ R@ _LIBPIX.SRC-NEW-DATA-U @
+            R@ _LIBPIX.SET-A _LIBPIX-SET-MEM
+        THEN
+    ELSE
+        R@ _LIBPIX.SRC-OLD-TITLE-A @ R@ _LIBPIX.SRC-OLD-TITLE-U @
+        R@ _LIBPIX.SET-A _LIBPIX-SET-MEM
+        R@ _LIBPIX.SRC-OLD-BODY @ ?DUP IF
+            R@ _LIBPIX.SET-A R@ _LIBPIX-SET-STORED ?DUP IF R> DROP EXIT THEN
+        THEN
+    THEN
+    R@ _LIBPIX.SET-A DUP _LIBPIX-SET-SORT _LIBPIX-SET-UNIQUE
+    R> DROP LIBPA-S-OK ;
+
+\ The sources of a save: nothing old, nothing new.
+: _LIBPIX-SEARCH-SOURCES-CLEAR  ( index-work -- )
+    0 OVER _LIBPIX.SRC-OLD-TITLE-A ! 0 OVER _LIBPIX.SRC-OLD-TITLE-U !
+    0 OVER _LIBPIX.SRC-OLD-BODY !
+    0 OVER _LIBPIX.SRC-NEW-TITLE-A ! 0 OVER _LIBPIX.SRC-NEW-TITLE-U !
+    0 OVER _LIBPIX.SRC-NEW-BODY ! 0 OVER _LIBPIX.MERGE-BUDGET !
+    0 OVER _LIBPIX.SRC-NEW-DATA-A ! 0 SWAP _LIBPIX.SRC-NEW-DATA-U ! ;
+
+\ ---------------------------------------------------------------------
+\ Runs
+\ ---------------------------------------------------------------------
+\ A document's run is three kinds of row: its directory row [0 0 C] with
+\ the run's sequence and section counts, and the chunks of its two
+\ sections [0 S C last], each a run of the section's pieces, delta-encoded.
+\ The new section holds the pieces the document holds now; the old section
+\ the pieces the blocks hold for it.  A run of odd sequence keeps its
+\ sections under 3 and 4, an even one under 1 and 2, so a save can write
+\ a run beside the one it replaces.  The merge row [0 255] holds the merge
+\ pass and the run counters.
+
+: _LIBPIX-RUN-NEW-SECTION  ( seq -- section ) 1 AND 2* 1+ ;
+: _LIBPIX-RUN-OLD-SECTION  ( seq -- section ) 1 AND 2* 2 + ;
+
+\ The directory key of C at A, ten bytes.
+: _LIBPIX-RUN-DIR-KEY!  ( c a -- )
+    0 OVER C! 0 OVER 1+ C! 2 + _LIBPI-U64-BE! ;
+
+\ The chunk key of section SEC of C at PIECE, at A, fourteen bytes.
+: _LIBPIX-RUN-CHUNK-KEY!  ( sec c piece a -- )
+    TUCK 10 + _LIBPIX-BE4!
+    TUCK 2 + _LIBPI-U64-BE!
+    0 OVER C! 1+ C! ;
+
+: _LIBPIX-MERGE-KEY!  ( a -- ) 0 OVER C! 255 SWAP 1+ C! ;
+
+\ Whether key A U is a chunk of section SEC of C.
+: _LIBPIX-RUN-CHUNK-OF?  ( key-a key-u sec c -- flag )
+    >R >R
+    _LIBPIX-RUN-CHUNK-PREFIX < IF DROP R> R> 2DROP 0 EXIT THEN
+    DUP C@ 0<> IF DROP R> R> 2DROP 0 EXIT THEN
+    DUP 1+ C@ R> <> IF DROP R> DROP 0 EXIT THEN
+    2 + _LIBPIX-U64-BE@ R> = ;
+
+\ ---------------------------------------------------------------------
+\ The merge row
+\ ---------------------------------------------------------------------
+\ Six cells: whether a pass is under way, the last sequence it merges,
+\ the next run sequence, the runs pending, and the pair the pass has
+\ reached, a piece and a creation: every change below that pair is in the
+\ blocks.
+
+: _LIBPIX.MERGE-ROW  ( index-work -- a ) _LIBPIX.MERGE-STATE ;
+: _LIBPIX-MERGE-ACTIVE    ( index-work -- a ) _LIBPIX.MERGE-ROW ;
+: _LIBPIX-MERGE-LAST      ( index-work -- a ) _LIBPIX.MERGE-ROW 8 + ;
+: _LIBPIX-MERGE-REACHED   ( index-work -- a ) _LIBPIX.MERGE-ROW 16 + ;
+: _LIBPIX-MERGE-NEXT-SEQ  ( index-work -- a ) _LIBPIX.MERGE-ROW 24 + ;
+: _LIBPIX-MERGE-PENDING   ( index-work -- a ) _LIBPIX.MERGE-ROW 32 + ;
+: _LIBPIX-MERGE-REACHED-C ( index-work -- a ) _LIBPIX.MERGE-ROW 40 + ;
+
+\ The first piece of the document created at C that the pass has not yet
+\ folded into the blocks.
+: _LIBPIX-MERGE-FROM  ( c index-work -- piece )
+    DUP _LIBPIX-MERGE-REACHED @ ROT ROT _LIBPIX-MERGE-REACHED-C @ < IF 1+ THEN ;
+
+\ Read the merge row in the staged tree; a Library without one has none.
+: _LIBPIX-MERGE-ROW-LOAD-TX  ( index-work -- status )
+    >R
+    R@ _LIBPIX.MERGE-ROW _LIBPIX-MERGE-ROW-SIZE 0 FILL
+    1 R@ _LIBPIX-MERGE-NEXT-SEQ !
+    R@ _LIBPIX.KEY0 _LIBPIX-MERGE-KEY!
+    R@ _LIBPIX.KEY0 2 _LIBPIX-SEARCH-TREE R@ _LIBPIX-GET-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF DROP 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    DUP _LIBPIX-MERGE-ROW-SIZE <> IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.MERGE-ROW SWAP MOVE
+    R> DROP LIBPA-S-OK ;
+
+: _LIBPIX-MERGE-ROW-PUT  ( index-work -- status )
+    >R
+    R@ _LIBPIX.KEY0 _LIBPIX-MERGE-KEY!
+    R@ _LIBPIX.KEY0 2 R@ _LIBPIX.MERGE-ROW _LIBPIX-MERGE-ROW-SIZE
+    _LIBPIX-SEARCH-TREE R@ _LIBPIX-PUT-STAGED
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ Writing a section
+\ ---------------------------------------------------------------------
+\ Pieces gather in CHUNK-BUF until the next would not fit, and then go
+\ out as one chunk keyed by its last piece.  The buffer is the writer's
+\ own: a save reads the run it replaces while it writes the new one.
+
+: _LIBPIX-CHUNK-FLUSH  ( index-work -- status )
+    >R
+    R@ _LIBPIX.CHUNK-N @ 0= IF R> DROP LIBPA-S-OK EXIT THEN
+    R@ _LIBPIX.CHUNK-SEC @ R@ _LIBPIX.CHUNK-C @ R@ _LIBPIX.CHUNK-PREV @
+        R@ _LIBPIX.KEY0 _LIBPIX-RUN-CHUNK-KEY!
+    R@ _LIBPIX.CHUNK-BUF R@ _LIBPIX.CHUNK-BYTES @
+    _LIBPIX-RUN-CHUNK-PREFIX R@ _LIBPIX-ROW-SPLIT!
+    SWAP R@ _LIBPIX.KEY0 SWAP ROT R@ _LIBPIX.VALUE SWAP
+    _LIBPIX-SEARCH-TREE R@ _LIBPIX-PUT-STAGED
+    ?DUP IF R> DROP EXIT THEN
+    0 R@ _LIBPIX.CHUNK-N ! 0 R@ _LIBPIX.CHUNK-BYTES ! 0 R@ _LIBPIX.CHUNK-PREV !
+    R> DROP LIBPA-S-OK ;
+
+: _LIBPIX-CHUNK-BEGIN  ( sec c index-work -- )
+    >R
+    R@ _LIBPIX.CHUNK-C ! R@ _LIBPIX.CHUNK-SEC !
+    0 R@ _LIBPIX.CHUNK-N ! 0 R@ _LIBPIX.CHUNK-BYTES ! 0 R@ _LIBPIX.CHUNK-PREV !
+    0 R> _LIBPIX.CHUNK-COUNT ! ;
+
+: _LIBPIX-CHUNK-ADD  ( piece index-work -- status )
+    >R
+    DUP R@ _LIBPIX.CHUNK-PREV @ - _LIBPIX-VARINT-U
+    R@ _LIBPIX.CHUNK-BYTES @ + _LIBPIX-CHUNK-PAYLOAD-MAX > IF
+        R@ _LIBPIX-CHUNK-FLUSH ?DUP IF NIP R> DROP EXIT THEN
+    THEN
+    DUP R@ _LIBPIX.CHUNK-PREV @ -
+    R@ _LIBPIX.CHUNK-BUF R@ _LIBPIX.CHUNK-BYTES @ + _LIBPIX-VARINT!
+    R@ _LIBPIX.CHUNK-BUF - R@ _LIBPIX.CHUNK-BYTES !
+    R@ _LIBPIX.CHUNK-PREV !
+    1 R@ _LIBPIX.CHUNK-N +!
+    1 R@ _LIBPIX.CHUNK-COUNT +!
+    R> DROP LIBPA-S-OK ;
+
+\ Add SET-A's pieces to the section under way.
+: _LIBPIX-CHUNK-SET  ( index-work -- status )
+    >R 0
+    BEGIN DUP R@ _LIBPIX.SET-A _LIBPGS-COUNT + @ < WHILE
+        DUP R@ _LIBPIX.SET-A _LIBPIX-SET@ R@ _LIBPIX-CHUNK-ADD
+        ?DUP IF NIP R> DROP EXIT THEN
+        1+
+    REPEAT
+    DROP R> DROP LIBPA-S-OK ;
+
+\ Write the new fields' pieces, or the old ones', as section SEC of C, in
+\ as many passes as the set needs.
+: _LIBPIX-SECTION-FROM-TEXT  ( sec c new? index-work -- count status )
+    >R R@ _LIBPIX.FEED-NEW? !
+    R@ _LIBPIX-CHUNK-BEGIN
+    0
+    BEGIN
+        DUP R@ _LIBPIX.FEED-NEW? @ R@ _LIBPIX-SET-PASS
+        ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+        DROP R@ _LIBPIX-CHUNK-SET ?DUP IF 0 SWAP R> DROP EXIT THEN
+        R@ _LIBPIX.SET-A _LIBPGS-HI + @ DUP -1 1 RSHIFT =
+    UNTIL
+    DROP R@ _LIBPIX-CHUNK-FLUSH ?DUP IF 0 SWAP R> DROP EXIT THEN
+    R@ _LIBPIX.CHUNK-COUNT @ LIBPA-S-OK R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ Reading a section
+\ ---------------------------------------------------------------------
+\ A cursor over a section keeps the decoded chunk's pieces after six
+\ cells: index, count, section, creation, last piece, ended.
+
+: _LIBPIX-CUR.I      ( cur -- a ) ;
+: _LIBPIX-CUR.N      ( cur -- a ) 8 + ;
+: _LIBPIX-CUR.SEC    ( cur -- a ) 16 + ;
+: _LIBPIX-CUR.C      ( cur -- a ) 24 + ;
+: _LIBPIX-CUR.LAST   ( cur -- a ) 32 + ;
+: _LIBPIX-CUR.ENDED  ( cur -- a ) 40 + ;
+: _LIBPIX-CUR.ARRAY  ( cur -- a ) _LIBPIX-CUR-HEADER + ;
+
+\ Decode a chunk's payload at A U into the cursor's array.
+: _LIBPIX-CUR-DECODE  ( a u cur -- status )
+    >R
+    0 R@ _LIBPIX-CUR.N ! 0 R@ _LIBPIX-CUR.I !
+    OVER + SWAP 0
+    BEGIN 2 PICK 2 PICK > WHILE
+        SWAP _LIBPIX-VARINT@ >R + R>
+        R@ _LIBPIX-CUR.N @ _LIBPIX-CHUNK-PIECES-MAX < 0= IF
+            2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT
+        THEN
+        OVER R@ _LIBPIX-CUR.ARRAY R@ _LIBPIX-CUR.N @ 4 * + L!
+        1 R@ _LIBPIX-CUR.N +!
+        SWAP
+    REPEAT
+    DROP 2DROP R> DROP LIBPA-S-OK ;
+
+\ Take the row a lookup found into the cursor: a chunk of its section is
+\ decoded, anything else ends the cursor.
+: _LIBPIX-CUR-TAKE
+  ( cur key-a key-u value-a value-u found? status index-work -- status )
+    >R
+    DUP LIBPA-S-NOT-FOUND = IF
+        DROP DROP _LIBPA-DROP4 -1 SWAP _LIBPIX-CUR.ENDED !
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    ?DUP IF >R _LIBPA-DROP5 DROP R> R> DROP EXIT THEN
+    \ Past every key, the lookup gives the last row, never a chunk ahead.
+    0= IF _LIBPA-DROP4 -1 SWAP _LIBPIX-CUR.ENDED ! R> DROP LIBPA-S-OK EXIT THEN
+    3 PICK 3 PICK 6 PICK _LIBPIX-CUR.SEC @ 7 PICK _LIBPIX-CUR.C @
+        _LIBPIX-RUN-CHUNK-OF? 0= IF
+        _LIBPA-DROP4 -1 SWAP _LIBPIX-CUR.ENDED ! R> DROP LIBPA-S-OK EXIT
+    THEN
+    3 PICK 10 + _LIBPIX-BE4@ 5 PICK _LIBPIX-CUR.LAST !
+    _LIBPIX-RUN-CHUNK-PREFIX R@ _LIBPIX-ROW-PAYLOAD
+    ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+    ROT _LIBPIX-CUR-DECODE R> DROP ;
+
+\ Load into the cursor the chunk of its section holding its first piece at
+\ least PIECE, in the staged tree.
+: _LIBPIX-CUR-LOAD-TX  ( piece cur index-work -- status )
+    >R
+    DUP _LIBPIX-CUR.SEC @ OVER _LIBPIX-CUR.C @ 3 PICK
+        R@ _LIBPIX.KEY1 _LIBPIX-RUN-CHUNK-KEY!
+    NIP
+    R@ _LIBPIX.KEY1 _LIBPIX-RUN-CHUNK-PREFIX _LIBPIX-SEARCH-TREE
+        R@ _LIBPIX-CEILING-STAGED-TX
+    R> _LIBPIX-CUR-TAKE ;
+
+\ The same in the published tree.
+: _LIBPIX-CUR-LOAD  ( piece cur index-work -- status )
+    >R
+    DUP _LIBPIX-CUR.SEC @ OVER _LIBPIX-CUR.C @ 3 PICK
+        R@ _LIBPIX.KEY1 _LIBPIX-RUN-CHUNK-KEY!
+    NIP
+    R@ _LIBPIX.KEY1 _LIBPIX-RUN-CHUNK-PREFIX
+    _LIBPIX-SEARCH-TREE R@ _LIBPIX-ROOT _LIBPIX-SEARCH-TREE R@ _LIBPIX-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-SEEK _LIBPA-PERSIST>STATUS
+    -1 SWAP
+    R> _LIBPIX-CUR-TAKE ;
+
+\ Pass over the pieces of the chunk held that are below PIECE.
+: _LIBPIX-CUR-SKIP-BELOW  ( piece cur -- )
+    BEGIN
+        DUP _LIBPIX-CUR.I @ OVER _LIBPIX-CUR.N @ < IF
+            DUP _LIBPIX-CUR.ARRAY OVER _LIBPIX-CUR.I @ 4 * + L@ 2 PICK <
+        ELSE 0 THEN
+    WHILE
+        1 OVER _LIBPIX-CUR.I +!
+    REPEAT
+    2DROP ;
+
+\ Open a cursor on section SEC of C at its first piece at least PIECE.
+: _LIBPIX-CUR-OPEN  ( sec c piece cur tx? index-work -- status )
+    >R >R
+    0 OVER _LIBPIX-CUR.ENDED !
+    0 OVER _LIBPIX-CUR.N ! 0 OVER _LIBPIX-CUR.I !
+    ROT OVER _LIBPIX-CUR.C !
+    ROT OVER _LIBPIX-CUR.SEC !
+    2DUP R> IF R@ _LIBPIX-CUR-LOAD-TX ELSE R@ _LIBPIX-CUR-LOAD THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    _LIBPIX-CUR-SKIP-BELOW
+    R> DROP LIBPA-S-OK ;
+
+\ The cursor's next piece, loading the next chunk when the one held is
+\ done: MORE? is false once the section is.
+: _LIBPIX-CUR-PEEK  ( cur tx? index-work -- piece more? status )
+    >R
+    BEGIN
+        OVER _LIBPIX-CUR.ENDED @ IF 2DROP 0 0 LIBPA-S-OK R> DROP EXIT THEN
+        OVER _LIBPIX-CUR.I @ 2 PICK _LIBPIX-CUR.N @ < IF
+            DROP DUP _LIBPIX-CUR.ARRAY SWAP _LIBPIX-CUR.I @ 4 * + L@
+            -1 LIBPA-S-OK R> DROP EXIT
+        THEN
+        OVER _LIBPIX-CUR.LAST @ 1+ 2 PICK
+        2 PICK IF R@ _LIBPIX-CUR-LOAD-TX ELSE R@ _LIBPIX-CUR-LOAD THEN
+        ?DUP IF >R 2DROP 0 0 R> R> DROP EXIT THEN
+    AGAIN ;
+
+: _LIBPIX-CUR-SKIP  ( cur -- ) 1 SWAP _LIBPIX-CUR.I +! ;
+
+\ A cursor over a section with no pieces, which needs no lookup.
+: _LIBPIX-CUR-EMPTY  ( cur -- )
+    -1 OVER _LIBPIX-CUR.ENDED ! 0 OVER _LIBPIX-CUR.N ! 0 SWAP _LIBPIX-CUR.I ! ;
+
+\ Move the cursor on to its first piece at least PIECE: within the chunk
+\ it holds when that chunk reaches PIECE, else by a lookup.
+: _LIBPIX-CUR-SEEK  ( piece cur tx? index-work -- status )
+    >R >R
+    DUP _LIBPIX-CUR.ENDED @ IF 2DROP R> DROP R> DROP LIBPA-S-OK EXIT THEN
+    2DUP _LIBPIX-CUR.LAST @ > IF
+        2DUP R> IF R@ _LIBPIX-CUR-LOAD-TX ELSE R@ _LIBPIX-CUR-LOAD THEN
+        ?DUP IF NIP NIP R> DROP EXIT THEN
+    ELSE
+        R> DROP
+    THEN
+    _LIBPIX-CUR-SKIP-BELOW
+    R> DROP LIBPA-S-OK ;
+
+\ ---------------------------------------------------------------------
+\ Directory rows
+\ ---------------------------------------------------------------------
+
+: _LIBPIX-RUN-DIR-ROW?  ( key-a key-u -- c flag )
+    10 <> IF DROP 0 0 EXIT THEN
+    DUP C@ OVER 1+ C@ OR IF DROP 0 0 EXIT THEN
+    2 + _LIBPIX-U64-BE@ -1 ;
+
+\ C's directory row in the staged tree: its sequence and section counts.
+: _LIBPIX-RUN-DIR@-TX  ( c index-work -- seq new-n old-n found? status )
+    >R
+    R@ _LIBPIX.KEY0 _LIBPIX-RUN-DIR-KEY!
+    R@ _LIBPIX.KEY0 10 _LIBPIX-SEARCH-TREE R@ _LIBPIX-GET-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF DROP 2DROP 0 0 0 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF >R 2DROP 0 0 0 0 R> R> DROP EXIT THEN
+    24 <> IF DROP 0 0 0 0 LIBPA-S-CORRUPT R> DROP EXIT THEN
+    DUP @ OVER 8 + @ ROT 16 + @ -1 LIBPA-S-OK R> DROP ;
+
+: _LIBPIX-RUN-DIR-PUT  ( index-work -- status )
+    >R
+    R@ _LIBPIX.APPLY-C @ R@ _LIBPIX.KEY0 _LIBPIX-RUN-DIR-KEY!
+    R@ _LIBPIX.RUN-SEQ @ R@ _LIBPIX.VALUE !
+    R@ _LIBPIX.RUN-NEW-N @ R@ _LIBPIX.VALUE 8 + !
+    R@ _LIBPIX.RUN-OLD-N @ R@ _LIBPIX.VALUE 16 + !
+    R@ _LIBPIX.KEY0 10 R@ _LIBPIX.VALUE 24
+    _LIBPIX-SEARCH-TREE R@ _LIBPIX-PUT-STAGED
+    R> DROP ;
+
+\ Delete every chunk of section SEC of C, then nothing is left of it.
+: _LIBPIX-SECTION-DELETE  ( sec c index-work -- status )
+    >R
+    BEGIN
+        2DUP 0 R@ _LIBPIX.KEY1 _LIBPIX-RUN-CHUNK-KEY!
+        R@ _LIBPIX.KEY1 _LIBPIX-RUN-CHUNK-PREFIX _LIBPIX-SEARCH-TREE
+            R@ _LIBPIX-CEILING-STAGED-TX
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP DROP _LIBPA-DROP4 2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP5 2DROP R> R> DROP EXIT THEN
+        DROP 2DROP
+        2DUP 5 PICK 5 PICK _LIBPIX-RUN-CHUNK-OF? 0= IF
+            2DROP 2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        DUP R@ _LIBPIX.OLD-KEY-U !
+        R@ _LIBPIX.OLD-KEY SWAP MOVE
+        R@ _LIBPIX.OLD-KEY R@ _LIBPIX.OLD-KEY-U @ _LIBPIX-SEARCH-TREE
+            R@ _LIBPIX-DELETE-STAGED-EXISTING
+        ?DUP IF NIP NIP R> DROP EXIT THEN
+    AGAIN ;
+
+\ Delete C's run of sequence SEQ: both sections and its directory row.
+: _LIBPIX-RUN-DELETE  ( seq c index-work -- status )
+    >R
+    OVER _LIBPIX-RUN-NEW-SECTION OVER R@ _LIBPIX-SECTION-DELETE
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    SWAP _LIBPIX-RUN-OLD-SECTION OVER R@ _LIBPIX-SECTION-DELETE
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 _LIBPIX-RUN-DIR-KEY!
+    R@ _LIBPIX.KEY0 10 _LIBPIX-SEARCH-TREE R@ _LIBPIX-DELETE-STAGED-EXISTING
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ A save's run
+\ ---------------------------------------------------------------------
+
+\ The new run's old section from the run it replaces: the old run's new
+\ pieces below the piece the pass has merged it to, and its old pieces
+\ from there on, which is what the blocks hold.
+: _LIBPIX-OLD-FROM-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX.RUN-SEQ @ _LIBPIX-RUN-OLD-SECTION R@ _LIBPIX.APPLY-C @
+        R@ _LIBPIX-CHUNK-BEGIN
+    R@ _LIBPIX-MERGE-ACTIVE @
+    R@ _LIBPIX.PREV-SEQ @ R@ _LIBPIX-MERGE-LAST @ <= AND IF
+        R@ _LIBPIX.APPLY-C @ R@ _LIBPIX-MERGE-FROM
+    ELSE
+        0
+    THEN
+    R@ _LIBPIX.PREV-REACHED !
+    R@ _LIBPIX.PREV-NEW-N @ IF
+        R@ _LIBPIX.PREV-SEQ @ _LIBPIX-RUN-NEW-SECTION R@ _LIBPIX.APPLY-C @ 0
+            R@ _LIBPIX.CUR-A -1 R@ _LIBPIX-CUR-OPEN ?DUP IF R> DROP EXIT THEN
+    ELSE
+        R@ _LIBPIX.CUR-A _LIBPIX-CUR-EMPTY
+    THEN
+    BEGIN
+        R@ _LIBPIX.CUR-A -1 R@ _LIBPIX-CUR-PEEK ?DUP IF NIP NIP R> DROP EXIT THEN
+        IF DUP R@ _LIBPIX.PREV-REACHED @ < ELSE 0 THEN
+    WHILE
+        R@ _LIBPIX-CHUNK-ADD ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.CUR-A _LIBPIX-CUR-SKIP
+    REPEAT
+    DROP
+    R@ _LIBPIX.PREV-OLD-N @ IF
+        R@ _LIBPIX.PREV-SEQ @ _LIBPIX-RUN-OLD-SECTION R@ _LIBPIX.APPLY-C @
+            R@ _LIBPIX.PREV-REACHED @
+            R@ _LIBPIX.CUR-A -1 R@ _LIBPIX-CUR-OPEN ?DUP IF R> DROP EXIT THEN
+    ELSE
+        R@ _LIBPIX.CUR-A _LIBPIX-CUR-EMPTY
+    THEN
+    BEGIN
+        R@ _LIBPIX.CUR-A -1 R@ _LIBPIX-CUR-PEEK ?DUP IF NIP NIP R> DROP EXIT THEN
+    WHILE
+        R@ _LIBPIX-CHUNK-ADD ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.CUR-A _LIBPIX-CUR-SKIP
+    REPEAT
+    DROP
+    R@ _LIBPIX-CHUNK-FLUSH ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.CHUNK-COUNT @ R@ _LIBPIX.RUN-OLD-N !
+    R> DROP LIBPA-S-OK ;
+
+\ Write the save's run for the document created at C, whose fields the
+\ SRC- cells name: its new section from the new fields, its old section
+\ from the run it replaces or, without one, from the old fields.  Runs
+\ inside a staged mutation.
+: _LIBPIX-SEARCH-SAVE  ( c index-work -- status )
+    >R
+    R@ _LIBPIX.APPLY-C !
+    R@ _LIBPIX-MERGE-ROW-LOAD-TX ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.APPLY-C @ R@ _LIBPIX-RUN-DIR@-TX
+    ?DUP IF >R 2DROP 2DROP R> R> DROP EXIT THEN
+    R@ _LIBPIX.PREV-FOUND ! R@ _LIBPIX.PREV-OLD-N ! R@ _LIBPIX.PREV-NEW-N !
+    R@ _LIBPIX.PREV-SEQ !
+    \ A sequence of the other parity than the run it replaces.
+    R@ _LIBPIX.PREV-FOUND @ IF
+        R@ _LIBPIX-MERGE-NEXT-SEQ @ R@ _LIBPIX.PREV-SEQ @ XOR 1 AND 0= IF
+            1 R@ _LIBPIX-MERGE-NEXT-SEQ +!
+        THEN
+    THEN
+    R@ _LIBPIX-MERGE-NEXT-SEQ @ R@ _LIBPIX.RUN-SEQ !
+    1 R@ _LIBPIX-MERGE-NEXT-SEQ +!
+    R@ _LIBPIX.RUN-SEQ @ _LIBPIX-RUN-NEW-SECTION R@ _LIBPIX.APPLY-C @ -1
+        R@ _LIBPIX-SECTION-FROM-TEXT ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.RUN-NEW-N !
+    R@ _LIBPIX.PREV-FOUND @ IF
+        R@ _LIBPIX-OLD-FROM-RUN ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.PREV-SEQ @ R@ _LIBPIX.APPLY-C @ R@ _LIBPIX-RUN-DELETE
+        ?DUP IF R> DROP EXIT THEN
+    ELSE
+        R@ _LIBPIX.RUN-SEQ @ _LIBPIX-RUN-OLD-SECTION R@ _LIBPIX.APPLY-C @ 0
+            R@ _LIBPIX-SECTION-FROM-TEXT ?DUP IF NIP R> DROP EXIT THEN
+        R@ _LIBPIX.RUN-OLD-N !
+        1 R@ _LIBPIX-MERGE-PENDING +!
+    THEN
+    R@ _LIBPIX.RUN-NEW-N @ R@ _LIBPIX.RUN-OLD-N @ + R@ _LIBPIX.MERGE-BUDGET !
+    R@ _LIBPIX-RUN-DIR-PUT ?DUP IF R> DROP EXIT THEN
+    R> _LIBPIX-MERGE-ROW-PUT ;
+
+\ ---------------------------------------------------------------------
+\ Merging the runs
+\ ---------------------------------------------------------------------
+\ A pass takes the runs that exist when it starts, those up to the merge
+\ row's last sequence, and walks the (piece, creation) pairs from the
+\ first.  Each step turns every such run's difference between its new and
+\ old sections into ops for its document, keeps the smallest ops past the
+\ pair reached, as many as the op buffer holds, folds them into the
+\ blocks, and records the pair it reached; it is one staged mutation.  When the pass has reached the last piece, its runs
+\ go, a bounded number a step.  A run a save writes during a pass waits
+\ for the next pass; the run it replaced, of the pass, is gone, and its
+\ document's next run starts from what the blocks hold.
+
+: _LIBPIX-OPS-KEY  ( index index-work -- piece created )
+    2DUP _LIBPIX-OPS-PIECE L@ 0x7FFFFFFF AND >R _LIBPIX-OPS-CREATED @ R> SWAP ;
+
+: _LIBPIX-OPS-SWAP  ( i j index-work -- )
+    >R
+    OVER R@ _LIBPIX-OPS-PIECE L@ OVER R@ _LIBPIX-OPS-PIECE L@
+    3 PICK R@ _LIBPIX-OPS-PIECE L! OVER R@ _LIBPIX-OPS-PIECE L!
+    OVER R@ _LIBPIX-OPS-CREATED @ OVER R@ _LIBPIX-OPS-CREATED @
+    3 PICK R@ _LIBPIX-OPS-CREATED ! OVER R@ _LIBPIX-OPS-CREATED !
+    2DROP R> DROP ;
+
+: _LIBPIX-OPS-LESS?  ( i j index-work -- flag )
+    >R SWAP R@ _LIBPIX-OPS-KEY ROT R> _LIBPIX-OPS-KEY _LIBPIX-PAIR< ;
+
+: _LIBPIX-OPS-SIFT  ( root n index-work -- )
+    >R
+    BEGIN
+        OVER 2* 1+ OVER <
+    WHILE
+        OVER 2* 1+
+        DUP 1+ 2 PICK < IF
+            DUP DUP 1+ R@ _LIBPIX-OPS-LESS? IF 1+ THEN
+        THEN
+        2 PICK OVER R@ _LIBPIX-OPS-LESS? 0= IF DROP 2DROP R> DROP EXIT THEN
+        DUP 3 PICK R@ _LIBPIX-OPS-SWAP
+        ROT DROP SWAP
+    REPEAT
+    2DROP R> DROP ;
+
+\ Sort the op heap by piece, then creation.
+: _LIBPIX-OPS-SORT  ( index-work -- )
+    >R
+    R@ _LIBPIX.OP-N @
+    BEGIN DUP 1 > WHILE
+        1- 0 OVER R@ _LIBPIX-OPS-SWAP
+        0 OVER R@ _LIBPIX-OPS-SIFT
+    REPEAT
+    DROP R> DROP ;
+
+\ Lift the op at I until its parent is not smaller.
+: _LIBPIX-OPS-SIFT-UP  ( i index-work -- )
+    >R
+    BEGIN
+        DUP 0> IF
+            DUP 1- 1 RSHIFT OVER R@ _LIBPIX-OPS-LESS?
+        ELSE 0 THEN
+    WHILE
+        DUP 1- 1 RSHIFT TUCK R@ _LIBPIX-OPS-SWAP
+    REPEAT
+    DROP R> DROP ;
+
+\ Write the op (PIECE, C, OP) at I.
+: _LIBPIX-OP!  ( piece c op i index-work -- )
+    >R
+    SWAP 0< IF ROT 0x80000000 OR ROT ROT THEN
+    TUCK R@ _LIBPIX-OPS-CREATED !
+    R> _LIBPIX-OPS-PIECE L! ;
+
+\ Whether (PIECE, C) falls before the step's end.
+: _LIBPIX-MERGE-BEFORE-END?  ( piece c index-work -- flag )
+    DUP _LIBPIX.MC-END @ SWAP _LIBPIX.MC-END-C @ _LIBPIX-PAIR< ;
+
+\ Keep the op (PIECE, C, OP) when it is among the smallest the step has
+\ met.  A full buffer lets the greater of the op and its greatest go,
+\ and the step ends at the pair let go.  KEPT? is false when the op
+\ itself goes, which ends its run's part of the step.
+: _LIBPIX-MERGE-KEEP  ( piece c op index-work -- kept? )
+    >R
+    R@ _LIBPIX.OP-N @ _LIBPIX-OPS-MAX < IF
+        R@ _LIBPIX.OP-N @ R@ _LIBPIX-OP!
+        R@ _LIBPIX.OP-N @ R@ _LIBPIX-OPS-SIFT-UP
+        1 R@ _LIBPIX.OP-N +!
+        -1 R> DROP EXIT
+    THEN
+    2 PICK 2 PICK 0 R@ _LIBPIX-OPS-KEY _LIBPIX-PAIR< IF
+        0 R@ _LIBPIX-OPS-KEY R@ _LIBPIX.MC-END-C ! R@ _LIBPIX.MC-END !
+        0 R@ _LIBPIX-OP!
+        0 _LIBPIX-OPS-MAX R@ _LIBPIX-OPS-SIFT
+        -1 R> DROP EXIT
+    THEN
+    DROP R@ _LIBPIX.MC-END-C ! R@ _LIBPIX.MC-END !
+    0 R> DROP ;
+
+\ Both cursors' next pieces into the MC- cells.
+: _LIBPIX-MERGE-PEEK2  ( index-work -- status )
+    >R
+    R@ _LIBPIX.CUR-A -1 R@ _LIBPIX-CUR-PEEK ?DUP IF NIP NIP R> DROP EXIT THEN
+    R@ _LIBPIX.MC-MA ! R@ _LIBPIX.MC-PA !
+    R@ _LIBPIX.CUR-B -1 R@ _LIBPIX-CUR-PEEK ?DUP IF NIP NIP R> DROP EXIT THEN
+    R@ _LIBPIX.MC-MB ! R@ _LIBPIX.MC-PB !
+    R> DROP LIBPA-S-OK ;
+
+\ The next piece of a run's difference, from its new section (cursor A)
+\ and its old one (cursor B): OP 1 when only the new holds it, -1 when
+\ only the old does, 0 0 when both are done.
+: _LIBPIX-MERGE-DIFF-NEXT  ( index-work -- piece op status )
+    >R
+    BEGIN
+        R@ _LIBPIX-MERGE-PEEK2 ?DUP IF 0 0 ROT R> DROP EXIT THEN
+        R@ _LIBPIX.MC-MA @ R@ _LIBPIX.MC-MB @ AND IF
+            R@ _LIBPIX.MC-PA @ R@ _LIBPIX.MC-PB @ = IF
+                R@ _LIBPIX.CUR-A _LIBPIX-CUR-SKIP
+                R@ _LIBPIX.CUR-B _LIBPIX-CUR-SKIP
+                0
+            ELSE
+                R@ _LIBPIX.MC-PA @ R@ _LIBPIX.MC-PB @ < IF 1 ELSE -1 THEN
+            THEN
+        ELSE
+            R@ _LIBPIX.MC-MA @ IF
+                1
+            ELSE
+                R@ _LIBPIX.MC-MB @ 0= IF 0 0 LIBPA-S-OK R> DROP EXIT THEN
+                -1
+            THEN
+        THEN
+        ?DUP
+    UNTIL
+    DUP 0> IF
+        R@ _LIBPIX.MC-PA @ R@ _LIBPIX.CUR-A _LIBPIX-CUR-SKIP
+    ELSE
+        R@ _LIBPIX.MC-PB @ R@ _LIBPIX.CUR-B _LIBPIX-CUR-SKIP
+    THEN
+    SWAP LIBPA-S-OK R> DROP ;
+
+\ Collect the ops of C's run of sequence SEQ past the pair the pass has
+\ reached and before the step's end.
+: _LIBPIX-MERGE-COLLECT-RUN  ( seq c index-work -- status )
+    >R
+    R@ _LIBPIX.MC-C !
+    R@ _LIBPIX.MC-NEW-N @ IF
+        DUP _LIBPIX-RUN-NEW-SECTION R@ _LIBPIX.MC-C @
+            R@ _LIBPIX.MC-C @ R@ _LIBPIX-MERGE-FROM
+            R@ _LIBPIX.CUR-A -1 R@ _LIBPIX-CUR-OPEN ?DUP IF NIP R> DROP EXIT THEN
+    ELSE
+        R@ _LIBPIX.CUR-A _LIBPIX-CUR-EMPTY
+    THEN
+    R@ _LIBPIX.MC-OLD-N @ IF
+        _LIBPIX-RUN-OLD-SECTION R@ _LIBPIX.MC-C @
+            R@ _LIBPIX.MC-C @ R@ _LIBPIX-MERGE-FROM
+            R@ _LIBPIX.CUR-B -1 R@ _LIBPIX-CUR-OPEN ?DUP IF R> DROP EXIT THEN
+    ELSE
+        DROP R@ _LIBPIX.CUR-B _LIBPIX-CUR-EMPTY
+    THEN
+    BEGIN
+        R@ _LIBPIX-MERGE-DIFF-NEXT ?DUP IF NIP NIP R> DROP EXIT THEN
+        DUP 0= IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+        OVER R@ _LIBPIX.MC-C @ R@ _LIBPIX-MERGE-BEFORE-END? 0= IF
+            2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        R@ _LIBPIX.MC-C @ SWAP R@ _LIBPIX-MERGE-KEEP 0= IF
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+    AGAIN ;
+
+\ The directory row after MC-DIR-C, in the staged tree.
+: _LIBPIX-MERGE-NEXT-DIR-TX  ( index-work -- seq c found? status )
+    >R
+    R@ _LIBPIX.MC-DIR-C @ 1+ R@ _LIBPIX.KEY1 _LIBPIX-RUN-DIR-KEY!
+    R@ _LIBPIX.KEY1 10 _LIBPIX-SEARCH-TREE R@ _LIBPIX-CEILING-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF
+        DROP DROP _LIBPA-DROP4 0 0 0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    ?DUP IF >R _LIBPA-DROP5 0 0 0 R> R> DROP EXIT THEN
+    0= IF _LIBPA-DROP4 0 0 0 LIBPA-S-OK R> DROP EXIT THEN
+    2SWAP _LIBPIX-RUN-DIR-ROW? 0= IF
+        DROP 2DROP 0 0 0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    OVER 24 <> IF DROP 2DROP 0 0 0 LIBPA-S-CORRUPT R> DROP EXIT THEN
+    ROT ROT DROP
+    DUP 8 + @ R@ _LIBPIX.MC-NEW-N ! DUP 16 + @ R@ _LIBPIX.MC-OLD-N !
+    @ SWAP -1 LIBPA-S-OK R> DROP ;
+
+\ One step of the pass: every run of the pass, from the piece reached to
+\ the step's end, folded into the blocks.
+: _LIBPIX-MERGE-FOLD  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.OP-N !
+    _LIBPIX-PIECE-END R@ _LIBPIX.MC-END ! 0 R@ _LIBPIX.MC-END-C !
+    0 R@ _LIBPIX.MC-DIR-C !
+    BEGIN
+        R@ _LIBPIX-MERGE-NEXT-DIR-TX ?DUP IF >R 2DROP DROP R> R> DROP EXIT THEN
+    WHILE
+        DUP R@ _LIBPIX.MC-DIR-C !
+        OVER R@ _LIBPIX-MERGE-LAST @ <= IF
+            R@ _LIBPIX-MERGE-COLLECT-RUN ?DUP IF R> DROP EXIT THEN
+        ELSE
+            2DROP
+        THEN
+    REPEAT
+    2DROP
+    R@ _LIBPIX-OPS-SORT
+    R@ _LIBPIX-OPS-APPLY ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.MC-END @ R@ _LIBPIX-MERGE-REACHED !
+    R@ _LIBPIX.MC-END-C @ R@ _LIBPIX-MERGE-REACHED-C !
+    R> DROP LIBPA-S-OK ;
+
+\ The runs of a finished pass go, at most a step's worth at a time; the
+\ pass ends once none is left, and the runs counted waiting are then
+\ those the last scan kept.
+: _LIBPIX-MERGE-RETIRE  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.MC-DIR-C !
+    0 R@ _LIBPIX.MC-COUNT !
+    0 R@ _LIBPIX.MC-KEPT !
+    BEGIN
+        R@ _LIBPIX.MC-COUNT @ _LIBPIX-RETIRE-STEP-MAX < IF
+            R@ _LIBPIX-MERGE-NEXT-DIR-TX ?DUP IF >R 2DROP DROP R> R> DROP EXIT THEN
+        ELSE
+            0 0 0
+        THEN
+    WHILE
+        DUP R@ _LIBPIX.MC-DIR-C !
+        OVER R@ _LIBPIX-MERGE-LAST @ <= IF
+            R@ _LIBPIX-RUN-DELETE ?DUP IF R> DROP EXIT THEN
+            -1 R@ _LIBPIX-MERGE-PENDING +!
+            1 R@ _LIBPIX.MC-COUNT +!
+        ELSE
+            2DROP 1 R@ _LIBPIX.MC-KEPT +!
+        THEN
+    REPEAT
+    2DROP
+    R@ _LIBPIX.MC-COUNT @ _LIBPIX-RETIRE-STEP-MAX < IF
+        R@ _LIBPIX.MC-KEPT @ R@ _LIBPIX-MERGE-PENDING !
+        0 R@ _LIBPIX-MERGE-ACTIVE !
+        0 R@ _LIBPIX-MERGE-REACHED ! 0 R@ _LIBPIX-MERGE-REACHED-C !
+    THEN
+    R> DROP LIBPA-S-OK ;
+
+\ The merge row in the published tree.
+: _LIBPIX-MERGE-ROW-LOAD  ( index-work -- status )
+    >R
+    R@ _LIBPIX.MERGE-ROW _LIBPIX-MERGE-ROW-SIZE 0 FILL
+    1 R@ _LIBPIX-MERGE-NEXT-SEQ !
+    R@ _LIBPIX.KEY0 _LIBPIX-MERGE-KEY!
+    R@ _LIBPIX.KEY0 2
+    _LIBPIX-SEARCH-TREE R@ _LIBPIX-ROOT _LIBPIX-SEARCH-TREE R@ _LIBPIX-TREE
+    R@ _LIBPIX.BTREE-WORK PBTREE-GET _LIBPA-PERSIST>STATUS
+    DUP LIBPA-S-NOT-FOUND = IF DROP 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    DUP _LIBPIX-MERGE-ROW-SIZE <> IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.MERGE-ROW SWAP MOVE
+    R> DROP LIBPA-S-OK ;
+
+\ Pending runs past this many are merged as saves come: four times the
+\ binary logarithm of the index's rows, at least sixteen.  A search reads
+\ at most that many runs a query piece.
+: _LIBPIX-MERGE-BOUND  ( index-work -- runs )
+    _LIBPIX-SEARCH-TREE SWAP _LIBPIX-ROOT PBTREE-ROOT-CARDINALITY@
+    0 SWAP BEGIN DUP 1 > WHILE 1 RSHIFT SWAP 1+ SWAP REPEAT DROP
+    4 * 16 MAX ;
+
+: _LIBPIX-MERGE-DUE?  ( index-work -- flag )
+    DUP _LIBPIX-MERGE-PENDING @ SWAP _LIBPIX-MERGE-BOUND > ;
+
+\ One merge step as a mutation of its own: nothing when no run waits.
+: _LIBPIX-MERGE-STEP-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX-MERGE-ROW-LOAD ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-MERGE-ACTIVE @ 0= R@ _LIBPIX-MERGE-PENDING @ 0= AND IF
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-MERGE-ROW-LOAD-TX ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-MERGE-ACTIVE @ 0= IF
+        -1 R@ _LIBPIX-MERGE-ACTIVE !
+        R@ _LIBPIX-MERGE-NEXT-SEQ @ 1- R@ _LIBPIX-MERGE-LAST !
+        0 R@ _LIBPIX-MERGE-REACHED ! 0 R@ _LIBPIX-MERGE-REACHED-C !
+    THEN
+    R@ _LIBPIX-MERGE-REACHED @ _LIBPIX-PIECE-END < IF
+        R@ _LIBPIX-MERGE-FOLD
+    ELSE
+        R@ _LIBPIX-MERGE-RETIRE
+    THEN
+    ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-MERGE-ROW-PUT ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-STAGE-FINAL-PUBLISH
+    R> DROP ;
+
+\ After a save, while more runs wait than the bound: merge steps worth
+\ twice the pieces of the run the save wrote, so the runs drain faster
+\ than saves add them.  The save stands whatever a step meets; a step
+\ that fails is discarded, and the next save or the upkeep goes on.
+: _LIBPIX-MERGE-AFTER-SAVE  ( index-work -- status )
+    >R
+    R@ _LIBPIX.MERGE-BUDGET @ 2 * _LIBPIX-OPS-MAX / 1+
+    BEGIN DUP 0> WHILE
+        R@ _LIBPIX-MERGE-ROW-LOAD IF DROP R> DROP LIBPA-S-OK EXIT THEN
+        R@ _LIBPIX-MERGE-DUE? 0= IF DROP R> DROP LIBPA-S-OK EXIT THEN
+        R@ _LIBPIX-MERGE-STEP-RUN ?DUP IF
+            R@ _LIBPIX-STAGE-DISCARD 2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        1-
+    REPEAT
+    DROP R> DROP LIBPA-S-OK ;
+
+\ One step of merging the pending runs into the blocks, for the Library's
+\ upkeep: nothing when no run waits.
+: LIBPA-SEARCH-MERGE-STEP  ( adapter index-work -- status )
+    2DUP _LIBPIX-ENTER DUP IF >R 2DROP R> EXIT THEN DROP
+    DUP ['] _LIBPIX-MERGE-STEP-RUN _LIBPIX-WORK-CATCH
+    OVER _LIBPIX-STAGE-DISCARD
+    ROT ROT _LIBPIX-LEAVE ;
+
+\ The runs waiting to be merged; -1 when the work cannot tell.
+: LIBPA-SEARCH-PENDING@  ( index-work -- runs )
+    DUP LIBPA-INDEX-WORK-VALID? 0= IF DROP -1 EXIT THEN
+    DUP _LIBPIX.BUSY @ IF DROP -1 EXIT THEN
+    DUP _LIBPIX-READY? 0= IF DROP -1 EXIT THEN
+    DUP _LIBPIX-MERGE-ROW-LOAD IF DROP -1 EXIT THEN
+    _LIBPIX-MERGE-PENDING @ ;
+
+\ ---------------------------------------------------------------------
+\ The search rows of a save
+\ ---------------------------------------------------------------------
+\ Each save writes its document's run inside its own staged mutation, so
+\ the run commits with the rows it describes.
+
+\ A created document's run: its title and body as given.
+: _LIBPIX-SEARCH-CREATE-SAVE  ( index-work -- status )
+    >R
+    R@ _LIBPIX-SEARCH-SOURCES-CLEAR
+    R@ _LIBPIX.ENTRY-ARG @ LIBE-TITLE$
+        R@ _LIBPIX.SRC-NEW-TITLE-U ! R@ _LIBPIX.SRC-NEW-TITLE-A !
+    R@ _LIBPIX.CONTENT-ARG @ LIBCT-DATA$
+        R@ _LIBPIX.SRC-NEW-DATA-U ! R@ _LIBPIX.SRC-NEW-DATA-A !
+    R@ _LIBPIX.ENTRY-ARG @ LIBE.CREATED-VALUE @
+    R> _LIBPIX-SEARCH-SAVE ;
 
 : _LIBPIX-KEY-ABSENT-STAGED
   ( key-a key-u tree-index index-work -- status )
@@ -4136,11 +5847,7 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-DOCUMENT-BLOB-STAGE
     DUP IF R> DROP EXIT THEN DROP
-    R@ _LIBPIX.ENTRY-ARG @ LIBE-TITLE$
-    LIBPA-CANDIDATE-TITLE R@ _LIBPIX-CANDIDATES-ADD
-    DUP IF R> DROP EXIT THEN DROP
-    R@ _LIBPIX.CONTENT-ARG @ LIBCT-DATA$
-    LIBPA-CANDIDATE-BODY R@ _LIBPIX-CANDIDATES-ADD
+    R@ _LIBPIX-SEARCH-CREATE-SAVE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-DOCUMENT-FINAL-KEYS-STAGED
     DUP IF R> DROP EXIT THEN DROP
@@ -4152,7 +5859,7 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.ENTRY-ARG @ R@ _LIBPIX.OUTPUT-ARG @
         LIB-ENTRY-SIZE MOVE
-    R> DROP LIBPA-S-OK ;
+    R> _LIBPIX-MERGE-AFTER-SAVE ;
 
 : LIBPA-DOCUMENT-CREATE-EXACT
   ( entry content facts-a facts-u expected-logical output-entry adapter index-work -- status )
@@ -4300,293 +6007,53 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
   ( rid exact-domain descriptor-destination adapter index-work -- status )
     LIBPA-INDEX-HISTORY ;
 
-\ ---------------------------------------------------------------------
-\ Targeted secondary-key removal for exact replacement
-\ ---------------------------------------------------------------------
-
-: _LIBPIX-CANDIDATE-AND-NOT
-  ( candidate-a candidate-u mask index-work -- status )
-    >R
-    DUP LIBPA-CANDIDATE-TITLE =
-    OVER LIBPA-CANDIDATE-BODY = OR 0= IF
-        _LIBPA-DROP3 R> DROP LIBPA-S-INVALID EXIT
-    THEN
-    R@ _LIBPIX.OPERATION-KIND !
-    R@ _LIBPIX-CANDIDATE-KEY
-    DUP IF R> DROP EXIT THEN DROP
-    R@ _LIBPIX.KEY0 LIBPI-BODY-KEY-SIZE
-    _LIBPIX-BODY-POSTINGS R@ _LIBPIX-GET-STAGED-TX
-    DUP LIBPA-S-NOT-FOUND = IF
-        DROP 2DROP R> DROP LIBPA-S-OK EXIT
-    THEN
-    DUP IF
-        >R 2DROP R> R> DROP EXIT
-    THEN DROP
-    DUP 1 <> IF
-        2DROP R> DROP LIBPA-S-CORRUPT EXIT
-    THEN
-    DROP C@
-    DUP R@ _LIBPIX.OPERATION-KIND @ AND 0= IF
-        DROP R> DROP LIBPA-S-OK EXIT
-    THEN
-    R@ _LIBPIX.OPERATION-KIND @ INVERT AND
-    LIBPA-CANDIDATE-TITLE LIBPA-CANDIDATE-BODY OR AND
-    DUP R@ _LIBPIX.TEMP-STATUS !
-    IF
-        R@ _LIBPIX.KEY0 LIBPI-BODY-KEY-SIZE
-        R@ _LIBPIX.TEMP-STATUS 1
-        _LIBPIX-BODY-POSTINGS R@ _LIBPIX-PUT-STAGED
-    ELSE
-        R@ _LIBPIX.KEY0 LIBPI-BODY-KEY-SIZE
-        _LIBPIX-BODY-POSTINGS R@ _LIBPIX-DELETE-STAGED
-    THEN
-    DUP IF R> DROP EXIT THEN DROP
-    R> _LIBPIX-CANDIDATE-BATCH-NOTE ;
-
-: _LIBPIX-CANDIDATES-REMOVE
-  ( bytes-a bytes-u field-mask index-work -- status )
-    >R
-    DUP LIBPA-CANDIDATE-TITLE =
-    OVER LIBPA-CANDIDATE-BODY = OR 0= IF
-        _LIBPA-DROP3 R> DROP LIBPA-S-INVALID EXIT
-    THEN
-    R@ _LIBPIX.OPERATION-KIND !
-    DUP 0< IF 2DROP R> DROP LIBPA-S-INVALID EXIT THEN
-    DUP 0> IF
-        OVER 0= IF 2DROP R> DROP LIBPA-S-INVALID EXIT THEN
-        2DUP MSPAN-NONWRAPPING? 0= IF
-            2DROP R> DROP LIBPA-S-INVALID EXIT
-        THEN
-    THEN
-    DUP R@ _LIBPIX.PROGRESS-LIMIT !
-    OVER R@ _LIBPIX.MEMBER-ARG !
-    0 R@ _LIBPIX.TOTAL-ARG !
-    2DROP
-    BEGIN
-        R@ _LIBPIX.TOTAL-ARG @ R@ _LIBPIX.PROGRESS-LIMIT @ <
-    WHILE
-        R@ _LIBPIX.MEMBER-ARG @ R@ _LIBPIX.TOTAL-ARG @ + 1
-        R@ _LIBPIX.OPERATION-KIND @
-        R@ _LIBPIX-CANDIDATE-AND-NOT
-        DUP IF R> DROP EXIT THEN DROP
-        R@ _LIBPIX.TOTAL-ARG @ 2 +
-            R@ _LIBPIX.PROGRESS-LIMIT @ <= IF
-            R@ _LIBPIX.MEMBER-ARG @ R@ _LIBPIX.TOTAL-ARG @ + 2
-            R@ _LIBPIX.OPERATION-KIND @
-            R@ _LIBPIX-CANDIDATE-AND-NOT
-            DUP IF R> DROP EXIT THEN DROP
-        THEN
-        R@ _LIBPIX.TOTAL-ARG @ 3 +
-            R@ _LIBPIX.PROGRESS-LIMIT @ <= IF
-            R@ _LIBPIX.MEMBER-ARG @ R@ _LIBPIX.TOTAL-ARG @ + 3
-            R@ _LIBPIX.OPERATION-KIND @
-            R@ _LIBPIX-CANDIDATE-AND-NOT
-            DUP IF R> DROP EXIT THEN DROP
-        THEN
-        1 R@ _LIBPIX.TOTAL-ARG +!
-    REPEAT
-    R> DROP LIBPA-S-OK ;
-
-: _LIBPIX-BOUNDARY-CANDIDATE-REMOVE
-  ( bytes-a bytes-u index-work -- status )
-    >R
-    LIBPA-CANDIDATE-BODY R@ _LIBPIX-CANDIDATE-AND-NOT
-    R> DROP ;
-
-: _LIBPIX-BOUNDARY-CANDIDATE-ADD
-  ( bytes-a bytes-u index-work -- status )
-    >R
-    LIBPA-CANDIDATE-BODY R@ _LIBPIX-CANDIDATE-OR
-    R> DROP ;
-
-: _LIBPIX-OLD-CONTENT-BOUNDARY  ( chunk-u index-work -- status )
-    >R
-    R@ _LIBPIX.TOTAL-ARG @ 2 = IF
-        DUP 0> IF
-            R@ _LIBPIX.KEY1 C@ R@ _LIBPIX.STAGE C!
-            R@ _LIBPIX.KEY1 1+ C@ R@ _LIBPIX.STAGE 1+ C!
-            R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.STAGE 2 + C!
-            R@ _LIBPIX.STAGE 3 R@ _LIBPIX-BOUNDARY-CANDIDATE-REMOVE
-            DUP IF NIP R> DROP EXIT THEN DROP
-            R@ _LIBPIX.KEY1 1+ C@ R@ _LIBPIX.STAGE C!
-            R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.STAGE 1+ C!
-            R@ _LIBPIX.STAGE 2 R@ _LIBPIX-BOUNDARY-CANDIDATE-REMOVE
-            DUP IF NIP R> DROP EXIT THEN DROP
-            DUP 1 > IF
-                R@ _LIBPIX.CONTENT-SCRATCH 1+ C@
-                    R@ _LIBPIX.STAGE 2 + C!
-                R@ _LIBPIX.STAGE 3
-                    R@ _LIBPIX-BOUNDARY-CANDIDATE-REMOVE
-                DUP IF NIP R> DROP EXIT THEN DROP
-            THEN
-        THEN
-        DROP R> DROP LIBPA-S-OK EXIT
-    THEN
-    R@ _LIBPIX.TOTAL-ARG @ 1 = OVER 0> AND IF
-        R@ _LIBPIX.KEY1 C@ R@ _LIBPIX.STAGE C!
-        R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.STAGE 1+ C!
-        R@ _LIBPIX.STAGE 2 R@ _LIBPIX-BOUNDARY-CANDIDATE-REMOVE
-        DUP IF NIP R> DROP EXIT THEN DROP
-        DUP 1 > IF
-            R@ _LIBPIX.CONTENT-SCRATCH 1+ C@
-                R@ _LIBPIX.STAGE 2 + C!
-            R@ _LIBPIX.STAGE 3
-                R@ _LIBPIX-BOUNDARY-CANDIDATE-REMOVE
-            DUP IF NIP R> DROP EXIT THEN DROP
-        THEN
-    THEN
-    DROP R> DROP LIBPA-S-OK ;
-
-: _LIBPIX-OLD-CONTENT-TAIL!  ( chunk-u index-work -- )
-    >R
-    DUP 2 >= IF
-        DUP 2 - R@ _LIBPIX.CONTENT-SCRATCH +
-        R@ _LIBPIX.KEY1 2 MOVE
-        DROP 2 R@ _LIBPIX.TOTAL-ARG !
-        R> DROP EXIT
-    THEN
-    DUP 1 = IF
-        R@ _LIBPIX.TOTAL-ARG @ IF
-            R@ _LIBPIX.KEY1 R@ _LIBPIX.TOTAL-ARG @ 1- + C@
-                R@ _LIBPIX.KEY1 C!
-            R@ _LIBPIX.CONTENT-SCRATCH C@
-                R@ _LIBPIX.KEY1 1+ C!
-            2 R@ _LIBPIX.TOTAL-ARG !
-        ELSE
-            R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.KEY1 C!
-            1 R@ _LIBPIX.TOTAL-ARG !
-        THEN
-    THEN
-    DROP R> DROP ;
-
-: _LIBPIX-RESTORED-CONTENT-BOUNDARY  ( chunk-u index-work -- status )
-    >R
-    R@ _LIBPIX.TOTAL-ARG @ 2 = IF
-        DUP 0> IF
-            R@ _LIBPIX.KEY1 C@ R@ _LIBPIX.STAGE C!
-            R@ _LIBPIX.KEY1 1+ C@ R@ _LIBPIX.STAGE 1+ C!
-            R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.STAGE 2 + C!
-            R@ _LIBPIX.STAGE 3 R@ _LIBPIX-BOUNDARY-CANDIDATE-ADD
-            DUP IF NIP R> DROP EXIT THEN DROP
-            R@ _LIBPIX.KEY1 1+ C@ R@ _LIBPIX.STAGE C!
-            R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.STAGE 1+ C!
-            R@ _LIBPIX.STAGE 2 R@ _LIBPIX-BOUNDARY-CANDIDATE-ADD
-            DUP IF NIP R> DROP EXIT THEN DROP
-            DUP 1 > IF
-                R@ _LIBPIX.CONTENT-SCRATCH 1+ C@
-                    R@ _LIBPIX.STAGE 2 + C!
-                R@ _LIBPIX.STAGE 3
-                    R@ _LIBPIX-BOUNDARY-CANDIDATE-ADD
-                DUP IF NIP R> DROP EXIT THEN DROP
-            THEN
-        THEN
-        DROP R> DROP LIBPA-S-OK EXIT
-    THEN
-    R@ _LIBPIX.TOTAL-ARG @ 1 = OVER 0> AND IF
-        R@ _LIBPIX.KEY1 C@ R@ _LIBPIX.STAGE C!
-        R@ _LIBPIX.CONTENT-SCRATCH C@ R@ _LIBPIX.STAGE 1+ C!
-        R@ _LIBPIX.STAGE 2 R@ _LIBPIX-BOUNDARY-CANDIDATE-ADD
-        DUP IF NIP R> DROP EXIT THEN DROP
-        DUP 1 > IF
-            R@ _LIBPIX.CONTENT-SCRATCH 1+ C@
-                R@ _LIBPIX.STAGE 2 + C!
-            R@ _LIBPIX.STAGE 3
-                R@ _LIBPIX-BOUNDARY-CANDIDATE-ADD
-            DUP IF NIP R> DROP EXIT THEN DROP
-        THEN
-    THEN
-    DROP R> DROP LIBPA-S-OK ;
-
-: _LIBPIX-OLD-CONTENT-CHUNK-SINK
-  ( logical-offset source-a source-u index-work -- persist-status )
-    >R
-    DUP 0< OVER OBJS-CHUNK-SIZE > OR IF
-        _LIBPA-DROP3 R> DROP PERSIST-S-INVALID EXIT
-    THEN
-    2 PICK R@ _LIBPIX.RESULT-N @ <> IF
-        _LIBPA-DROP3 R> DROP PERSIST-S-CORRUPT EXIT
-    THEN
-    DUP R@ _LIBPIX.PROGRESS-LIMIT !
-    OVER R@ _LIBPIX.CONTENT-SCRATCH 2 PICK MOVE
-    _LIBPA-DROP3 R> DROP PERSIST-S-OK ;
-
-\ Deliver the chunk at RESULT-N of DESCRIPTOR's text to the chunk sink.
-: _LIBPIX-TEXT-CHUNK-READ  ( descriptor index-work -- status )
-    >R
-    DUP _LIBPAC.DIGEST R@ _LIBPIX-OBJECT-ROW@
-    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
-    ?DUP IF NIP R> DROP EXIT THEN
-    R@ _LIBPIX.OBJECT-ROW SWAP
-    DUP _LIBPAC.DIGEST SWAP _LIBPAC.DATA-U @
-    R@ _LIBPIX.RESULT-N @
-    OVER OVER - OBJS-CHUNK-SIZE MIN
-    ['] _LIBPIX-OLD-CONTENT-CHUNK-SINK R@
-    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
-    OBJS-READ-RANGE _LIBPA-PERSIST>STATUS
-    R> DROP ;
-
-: _LIBPIX-OLD-BODY-CANDIDATES-REMOVE  ( index-work -- status )
-    >R
-    0 R@ _LIBPIX.RESULT-N !
-    0 R@ _LIBPIX.TOTAL-ARG !
-    BEGIN
-        R@ _LIBPIX.RESULT-N @
-        R@ _LIBPIX.OLD-CONTENT _LIBPAC.DATA-U @ <
-    WHILE
-        R@ _LIBPIX.OLD-CONTENT R@ _LIBPIX-TEXT-CHUNK-READ
-        DUP IF R> DROP EXIT THEN DROP
-        R@ _LIBPIX.PROGRESS-LIMIT @ DUP 0> 0= IF
-            DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-        0 R@ _LIBPIX.PROGRESS !
-        R@ _LIBPIX-STAGE-BEGIN
-        DUP IF NIP R> DROP EXIT THEN DROP
-        DUP R@ _LIBPIX-OLD-CONTENT-BOUNDARY
-        DUP IF NIP R> DROP EXIT THEN DROP
-        R@ _LIBPIX.CONTENT-SCRATCH OVER
-        LIBPA-CANDIDATE-BODY R@ _LIBPIX-CANDIDATES-REMOVE
-        DUP IF NIP R> DROP EXIT THEN DROP
-        DUP R@ _LIBPIX-OLD-CONTENT-TAIL!
-        R@ _LIBPIX-STAGE-PUBLISH
-        DUP IF NIP R> DROP EXIT THEN DROP
-        R@ _LIBPIX.RESULT-N +!
-    REPEAT
-    0 R@ _LIBPIX.PROGRESS !
-    R> DROP LIBPA-S-OK ;
-
-: _LIBPIX-RESTORED-BODY-CANDIDATES-ADD  ( index-work -- status )
-    >R
-    0 R@ _LIBPIX.RESULT-N !
-    0 R@ _LIBPIX.TOTAL-ARG !
-    BEGIN
-        R@ _LIBPIX.RESULT-N @
-        R@ _LIBPIX.RETAINED-CONTENT _LIBPAC.DATA-U @ <
-    WHILE
-        R@ _LIBPIX.RETAINED-CONTENT R@ _LIBPIX-TEXT-CHUNK-READ
-        DUP IF R> DROP EXIT THEN DROP
-        R@ _LIBPIX.PROGRESS-LIMIT @ DUP 0> 0= IF
-            DROP R> DROP LIBPA-S-CORRUPT EXIT
-        THEN
-        0 R@ _LIBPIX.PROGRESS !
-        R@ _LIBPIX-STAGE-BEGIN
-        DUP IF NIP R> DROP EXIT THEN DROP
-        DUP R@ _LIBPIX-RESTORED-CONTENT-BOUNDARY
-        DUP IF NIP R> DROP EXIT THEN DROP
-        R@ _LIBPIX.CONTENT-SCRATCH OVER
-        LIBPA-CANDIDATE-BODY R@ _LIBPIX-CANDIDATES-ADD
-        DUP IF NIP R> DROP EXIT THEN DROP
-        DUP R@ _LIBPIX-OLD-CONTENT-TAIL!
-        R@ _LIBPIX-STAGE-PUBLISH
-        DUP IF NIP R> DROP EXIT THEN DROP
-        R@ _LIBPIX.RESULT-N +!
-    REPEAT
-    0 R@ _LIBPIX.PROGRESS !
-    R> DROP LIBPA-S-OK ;
-
 0 CONSTANT _LIBPIX-REPLACE-INHERIT
 1 CONSTANT _LIBPIX-REPLACE-CONTENT
 2 CONSTANT _LIBPIX-REPLACE-TOMBSTONE
 3 CONSTANT _LIBPIX-REPLACE-RESTORE
+
+\ A replaced document's run, written before the mutation changes any other
+\ row, while the old text's objects row stands: the entry replaced against
+\ the next.  A tombstone leaves nothing to find; a change that keeps both
+\ the body and the title writes no run.
+: _LIBPIX-SEARCH-REPLACE-SAVE  ( index-work -- status )
+    >R
+    R@ _LIBPIX-SEARCH-SOURCES-CLEAR
+    R@ _LIBPIX.AUX-ARG @ _LIBPIX-REPLACE-INHERIT = IF
+        R@ _LIBPIX.OLD-ENTRY LIBE-TITLE$
+        R@ _LIBPIX.NEXT-ENTRY-ARG @ LIBE-TITLE$ COMPARE 0= IF
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+    THEN
+    R@ _LIBPIX.OLD-ENTRY LIBE-TITLE$
+        R@ _LIBPIX.SRC-OLD-TITLE-U ! R@ _LIBPIX.SRC-OLD-TITLE-A !
+    R@ _LIBPIX.OLD-CONTENT R@ _LIBPIX.SRC-OLD-BODY !
+    R@ _LIBPIX.AUX-ARG @ _LIBPIX-REPLACE-TOMBSTONE <> IF
+        R@ _LIBPIX.NEXT-ENTRY-ARG @ LIBE-TITLE$
+            R@ _LIBPIX.SRC-NEW-TITLE-U ! R@ _LIBPIX.SRC-NEW-TITLE-A !
+        R@ _LIBPIX.AUX-ARG @ _LIBPIX-REPLACE-CONTENT = IF
+            R@ _LIBPIX.CONTENT-ARG @ LIBCT-DATA$
+                R@ _LIBPIX.SRC-NEW-DATA-U ! R@ _LIBPIX.SRC-NEW-DATA-A !
+        ELSE
+            R@ _LIBPIX.OLD-CONTENT R@ _LIBPIX.SRC-NEW-BODY !
+        THEN
+    THEN
+    R@ _LIBPIX.OLD-ENTRY LIBE.CREATED-VALUE @
+    R> _LIBPIX-SEARCH-SAVE ;
+
+\ A restored document's run: the current entry against the next, whose
+\ body is the retained text.
+: _LIBPIX-SEARCH-RESTORE-SAVE  ( index-work -- status )
+    >R
+    R@ _LIBPIX-SEARCH-SOURCES-CLEAR
+    R@ _LIBPIX.OLD-ENTRY LIBE-TITLE$
+        R@ _LIBPIX.SRC-OLD-TITLE-U ! R@ _LIBPIX.SRC-OLD-TITLE-A !
+    R@ _LIBPIX.OLD-CONTENT R@ _LIBPIX.SRC-OLD-BODY !
+    R@ _LIBPIX.NEXT-ENTRY-ARG @ LIBE-TITLE$
+        R@ _LIBPIX.SRC-NEW-TITLE-U ! R@ _LIBPIX.SRC-NEW-TITLE-A !
+    R@ _LIBPIX.RETAINED-CONTENT R@ _LIBPIX.SRC-NEW-BODY !
+    R@ _LIBPIX.OLD-ENTRY LIBE.CREATED-VALUE @
+    R> _LIBPIX-SEARCH-SAVE ;
 
 : _LIBPIX-ENTRY-BYTES=  ( a b -- flag )
     SWAP LIB-ENTRY-SIZE ROT LIB-ENTRY-SIZE COMPARE 0= ;
@@ -4682,7 +6149,7 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
         DROP R> DROP LIBPA-S-CORRUPT EXIT
     THEN
     DUP IF R> DROP EXIT THEN DROP
-    R> _LIBPIX-CANDIDATE-BATCH-NOTE ;
+    R> _LIBPIX-PROGRESS-NOTE ;
 
 : _LIBPIX-METADATA-RANGE-SINK
   ( logical-offset payload-a payload-u index-work -- persist-status )
@@ -4819,22 +6286,9 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
         DUP IF R> DROP EXIT THEN DROP
     THEN
 
-    R@ _LIBPIX.OLD-ENTRY R@ _LIBPIX.ENTRY-ARG !
-    R@ _LIBPIX.OLD-ENTRY LIBE-TITLE$
-    LIBPA-CANDIDATE-TITLE R@ _LIBPIX-CANDIDATES-REMOVE
-    DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.ENTRY-ARG !
     R> DROP LIBPA-S-OK ;
 
-: _LIBPIX-U64-BE@  ( source -- nonnegative-u )
-    DUP 8 + SWAP 0
-    BEGIN
-        2 PICK 2 PICK <>
-    WHILE
-        1 PICK C@ SWAP 8 LSHIFT OR
-        SWAP 1+ SWAP
-    REPEAT
-    >R 2DROP R> ;
 
 \ A tombstone's prune collects each history row as its domain revision,
 \ its revision's creation and its text's digest.
@@ -5707,9 +7161,6 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
     R@ _LIBPIX-DOCUMENT-REPLACE-MODE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.AUX-ARG @ _LIBPIX-REPLACE-INHERIT <> IF
-        R@ _LIBPIX.OLD-ENTRY R@ _LIBPIX.ENTRY-ARG !
-        R@ _LIBPIX-OLD-BODY-CANDIDATES-REMOVE
-        DUP IF R> DROP EXIT THEN DROP
         R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.ENTRY-ARG !
     THEN
     R@ _LIBPIX-HISTORY-PRUNE-COLLECT
@@ -5717,6 +7168,8 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
 
     0 R@ _LIBPIX.PROGRESS !
     R@ _LIBPIX-STAGE-BEGIN
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _LIBPIX-SEARCH-REPLACE-SAVE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-DOCUMENT-OLD-SECONDARIES-REMOVE
     DUP IF R> DROP EXIT THEN DROP
@@ -5727,14 +7180,6 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
 
     R@ _LIBPIX.AUX-ARG @ _LIBPIX-REPLACE-TOMBSTONE <> IF
         R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.ENTRY-ARG !
-        R@ _LIBPIX.NEXT-ENTRY-ARG @ LIBE-TITLE$
-        LIBPA-CANDIDATE-TITLE R@ _LIBPIX-CANDIDATES-ADD
-        DUP IF R> DROP EXIT THEN DROP
-    THEN
-    R@ _LIBPIX.AUX-ARG @ _LIBPIX-REPLACE-CONTENT = IF
-        R@ _LIBPIX.CONTENT-ARG @ LIBCT-DATA$
-        LIBPA-CANDIDATE-BODY R@ _LIBPIX-CANDIDATES-ADD
-        DUP IF R> DROP EXIT THEN DROP
     THEN
     R@ _LIBPIX-DOCUMENT-NEW-SECONDARIES
     DUP IF R> DROP EXIT THEN DROP
@@ -5744,7 +7189,7 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.OUTPUT-ARG @
         LIB-ENTRY-SIZE MOVE
-    R> DROP LIBPA-S-OK ;
+    R> _LIBPIX-MERGE-AFTER-SAVE ;
 
 : LIBPA-DOCUMENT-REPLACE-EXACT
   ( next content|0 facts-a facts-u expected-logical expected-domain out owner work -- status )
@@ -6286,23 +7731,19 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     DUP IF R> DROP EXIT THEN DROP
     _LIBPIX-REPLACE-RESTORE R@ _LIBPIX.AUX-ARG !
 
-    R@ _LIBPIX.OLD-ENTRY R@ _LIBPIX.ENTRY-ARG !
-    R@ _LIBPIX-OLD-BODY-CANDIDATES-REMOVE
-    DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.ENTRY-ARG !
-    R@ _LIBPIX-RESTORED-BODY-CANDIDATES-ADD
-    DUP IF R> DROP EXIT THEN DROP
 
     0 R@ _LIBPIX.PROGRESS !
     R@ _LIBPIX-STAGE-BEGIN
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _LIBPIX-SEARCH-RESTORE-SAVE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-DOCUMENT-OLD-SECONDARIES-REMOVE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-DOCUMENT-RECORD-STAGE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.ENTRY-ARG !
-    R@ _LIBPIX.NEXT-ENTRY-ARG @ LIBE-TITLE$
-    LIBPA-CANDIDATE-TITLE R@ _LIBPIX-CANDIDATES-ADD
+    R@ _LIBPIX-SEARCH-RESTORE-SAVE
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX-DOCUMENT-NEW-SECONDARIES
     DUP IF R> DROP EXIT THEN DROP
@@ -6312,7 +7753,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     DUP IF R> DROP EXIT THEN DROP
     R@ _LIBPIX.NEXT-ENTRY-ARG @ R@ _LIBPIX.OUTPUT-ARG @
         LIB-ENTRY-SIZE MOVE
-    R> DROP LIBPA-S-OK ;
+    R> _LIBPIX-MERGE-AFTER-SAVE ;
 
 : LIBPA-DOCUMENT-RESTORE-RETAINED-EXACT
   ( next retained-domain expected-logical expected-domain out adapter work -- status )
@@ -6528,7 +7969,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     R@ _LIBPIX.KEY0 LIBPI-COLLECTION-TITLE-KEY-SIZE
     _LIBPIX-COLLECTION-TITLE R@ _LIBPIX-DELETE-STAGED
     DUP IF R> DROP EXIT THEN DROP
-    R> _LIBPIX-CANDIDATE-BATCH-NOTE ;
+    R> _LIBPIX-PROGRESS-NOTE ;
 
 : _LIBPIX-COLLECTION-CREATE-KEYS-STAGED  ( index-work -- status )
     >R
@@ -6684,7 +8125,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         0 0 _LIBPIX-MEMBERSHIP R@ _LIBPIX-PUT-STAGED
         DUP IF R> DROP EXIT THEN DROP
         1 R@ _LIBPIX.PROGRESS-LIMIT +!
-        R> _LIBPIX-CANDIDATE-BATCH-NOTE EXIT
+        R> _LIBPIX-PROGRESS-NOTE EXIT
     THEN
     DUP IF
         >R 2DROP R> R> DROP EXIT
@@ -7001,7 +8442,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         LIBPA-RANGE-DOCUMENT-TITLE OF
             LIBPI-TITLE-KEY-SIZE ENDOF
         LIBPA-RANGE-EXACT-TAG OF LIBPI-TAG-KEY-SIZE ENDOF
-        LIBPA-RANGE-CANDIDATE OF LIBPI-BODY-KEY-SIZE ENDOF
+        LIBPA-RANGE-CANDIDATE OF LIBPI-ORDER-KEY-SIZE ENDOF
         LIBPA-RANGE-COLLECTION-ORDER OF
             LIBPI-COLLECTION-ORDER-KEY-SIZE ENDOF
         LIBPA-RANGE-COLLECTION-TITLE OF
@@ -7063,7 +8504,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
             _LIBPIX-STATE-RECENCY ENDOF
         LIBPA-RANGE-DOCUMENT-TITLE OF _LIBPIX-TITLE-ORDER ENDOF
         LIBPA-RANGE-EXACT-TAG OF _LIBPIX-TAG-POSTINGS ENDOF
-        LIBPA-RANGE-CANDIDATE OF _LIBPIX-BODY-POSTINGS ENDOF
+        LIBPA-RANGE-CANDIDATE OF _LIBPIX-CREATION-ORDER ENDOF
         LIBPA-RANGE-COLLECTION-ORDER OF
             _LIBPIX-COLLECTION-ORDER ENDOF
         LIBPA-RANGE-COLLECTION-TITLE OF
@@ -7150,13 +8591,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
             THEN
         ENDOF
         LIBPA-RANGE-CANDIDATE OF
-            R@ _LIBPIX.PROGRESS-LIMIT @ IF
-                R@ _LIBPIX.MEMBER-ARG @
-                R@ _LIBPIX.PROGRESS-LIMIT @
-                R@ _LIBPIX.KEY0 LIBPI-BODY-PREFIX
-                DUP IF _LIBPA-LIB>STATUS R> DROP EXIT THEN DROP
-                LIBPI-BODY-PREFIX-SIZE R@ _LIBPIX.PAGE-ID !
-            THEN
+            R@ _LIBPIX.PROGRESS-LIMIT @ 0= IF R> DROP LIBPA-S-INVALID EXIT THEN
         ENDOF
         LIBPA-RANGE-COLLECTION-ORDER OF
             R@ _LIBPIX.PROGRESS-LIMIT @ IF
@@ -7248,7 +8683,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         LIBPA-RANGE-DOCUMENT-STATE-RECENCY OF 3 ENDOF
         LIBPA-RANGE-DOCUMENT-TITLE OF -1 ENDOF
         LIBPA-RANGE-EXACT-TAG OF _LIBPI-TAG-BYTES ENDOF
-        LIBPA-RANGE-CANDIDATE OF _LIBPI-BODY-BYTES ENDOF
+        LIBPA-RANGE-CANDIDATE OF 0 ENDOF
         LIBPA-RANGE-COLLECTION-ORDER OF 0 ENDOF
         LIBPA-RANGE-COLLECTION-TITLE OF -1 ENDOF
         LIBPA-RANGE-MEMBERSHIP OF RID-SIZE ENDOF
@@ -7556,6 +8991,802 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     LIBPA-CONTINUATION-SIZE MOVE
     R> DROP LIBPA-S-OK ;
 
+
+\ ---------------------------------------------------------------------
+\ Searching
+\ ---------------------------------------------------------------------
+\ A search of a term reads the lists of its pieces: the one-byte piece of
+\ a one-byte term; every trigram that begins with a two-byte term, a range
+\ of keys; and for a longer term up to eight of its trigrams, spread over
+\ it, whose lists are intersected.  A document with a run is judged by its
+\ run's new section instead, and the blocks' entries for it are passed
+\ over.  Candidates come in creation order and resolve to documents
+\ through the creation order; the query confirms each against its text.
+
+\ The first pair of the decoded block at least (GRAM, T): its creation
+\ when its piece is GRAM.
+: _LIBPIX-PAIRS-FIND-GE  ( t gram index-work -- c found? )
+    >R 0
+    BEGIN
+        DUP R@ _LIBPIX.PAIR-N @ < IF
+            DUP R@ _LIBPIX-PAIR-GRAM L@ OVER R@ _LIBPIX-PAIR-CREATED @
+            3 PICK 5 PICK _LIBPIX-PAIR<
+        ELSE 0 THEN
+    WHILE 1+ REPEAT
+    DUP R@ _LIBPIX.PAIR-N @ < IF
+        DUP R@ _LIBPIX-PAIR-GRAM L@ 2 PICK = IF
+            R@ _LIBPIX-PAIR-CREATED @ NIP NIP -1 R> DROP EXIT
+        THEN
+    THEN
+    DROP 2DROP 0 0 R> DROP ;
+
+\ The last pair of the decoded block at most (GRAM, T): its creation when
+\ its piece is GRAM; NONE? when every pair is past (GRAM, T).
+: _LIBPIX-PAIRS-FIND-LE  ( t gram index-work -- c found? none? )
+    >R R@ _LIBPIX.PAIR-N @
+    BEGIN
+        DUP 0> IF
+            DUP 1- R@ _LIBPIX-PAIR-GRAM L@ OVER 1- R@ _LIBPIX-PAIR-CREATED @
+            3 PICK 5 PICK 2SWAP _LIBPIX-PAIR<
+        ELSE 0 THEN
+    WHILE 1- REPEAT
+    DUP 0= IF DROP 2DROP 0 0 -1 R> DROP EXIT THEN
+    1- DUP R@ _LIBPIX-PAIR-GRAM L@ 2 PICK = IF
+        R@ _LIBPIX-PAIR-CREATED @ NIP NIP -1 0 R> DROP EXIT
+    THEN
+    DROP 2DROP 0 0 0 R> DROP ;
+
+: _LIBPIX-SEARCH-ROOT-TREE  ( index-work -- root tree )
+    _LIBPIX-SEARCH-TREE OVER _LIBPIX-ROOT SWAP _LIBPIX-SEARCH-TREE SWAP _LIBPIX-TREE ;
+
+\ KEY1 as the block probe (GRAM, T).
+: _LIBPIX-PROBE!  ( t gram index-work -- )
+    >R R@ _LIBPIX.KEY1 _LIBPIX-BE4! R> _LIBPIX.KEY1 4 + _LIBPI-U64-BE! ;
+
+\ Whether the block a search decoded last covers the pair (GRAM, T): its
+\ first pair is at most the pair and its last at least, so the pair's
+\ ceiling lies in it.
+: _LIBPIX-PAIRS-COVER?  ( t gram index-work -- flag )
+    >R
+    R@ _LIBPIX.PAIRS-SEARCH @ 0= R@ _LIBPIX.PAIR-N @ 0= OR IF
+        2DROP 0 R> DROP EXIT
+    THEN
+    SWAP
+    2DUP 0 R@ _LIBPIX-PAIR-GRAM L@ 0 R@ _LIBPIX-PAIR-CREATED @ _LIBPIX-PAIR< IF
+        2DROP 0 R> DROP EXIT
+    THEN
+    R@ _LIBPIX.PAIR-N @ 1- DUP R@ _LIBPIX-PAIR-GRAM L@ SWAP R@ _LIBPIX-PAIR-CREATED @
+    2SWAP _LIBPIX-PAIR< 0=
+    R> DROP ;
+
+\ Seek the published blocks at the probe in KEY1 and decode the block
+\ found: FOUND? false past the last block.
+: _LIBPIX-BLOCK-SEEK  ( index-work -- found? status )
+    >R
+    0 R@ _LIBPIX.PAIRS-SEARCH !
+    R@ _LIBPIX.KEY1 _LIBPIX-BLOCK-PREFIX R@ _LIBPIX-SEARCH-ROOT-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-SEEK _LIBPA-PERSIST>STATUS
+    DUP LIBPA-S-NOT-FOUND = IF DROP _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF >R _LIBPA-DROP4 0 R> R> DROP EXIT THEN
+    3 PICK 3 PICK _LIBPIX-BLOCK-ROW? 0= IF _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    0 R@ _LIBPIX.PAIR-N !
+    R@ _LIBPIX-BLOCK-LOAD ?DUP IF 0 SWAP R> DROP EXIT THEN
+    -1 R@ _LIBPIX.PAIRS-SEARCH !
+    -1 LIBPA-S-OK R> DROP ;
+
+\ Step the cursor of the last seek forward or back and decode that block.
+: _LIBPIX-BLOCK-STEP  ( back? index-work -- found? status )
+    >R
+    0 R@ _LIBPIX.PAIRS-SEARCH !
+    R@ _LIBPIX-SEARCH-ROOT-TREE R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK
+    4 ROLL IF PBTREE-PREV ELSE PBTREE-NEXT THEN _LIBPA-PERSIST>STATUS
+    DUP LIBPA-S-NOT-FOUND = IF DROP _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF >R _LIBPA-DROP4 0 R> R> DROP EXIT THEN
+    3 PICK 3 PICK _LIBPIX-BLOCK-ROW? 0= IF _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    0 R@ _LIBPIX.PAIR-N !
+    R@ _LIBPIX-BLOCK-LOAD ?DUP IF 0 SWAP R> DROP EXIT THEN
+    -1 R@ _LIBPIX.PAIRS-SEARCH !
+    -1 LIBPA-S-OK R> DROP ;
+
+\ The last block, for a probe past every block.
+: _LIBPIX-BLOCK-LAST  ( index-work -- found? status )
+    >R
+    0 R@ _LIBPIX.PAIRS-SEARCH !
+    R@ _LIBPIX.KEY1 PBTREE-KEY-MAX 255 FILL
+    R@ _LIBPIX.KEY1 PBTREE-KEY-MAX R@ _LIBPIX-SEARCH-ROOT-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-SEEK-AT-OR-BEFORE
+    _LIBPA-PERSIST>STATUS
+    DUP LIBPA-S-NOT-FOUND = IF DROP _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF >R _LIBPA-DROP4 0 R> R> DROP EXIT THEN
+    3 PICK 3 PICK _LIBPIX-BLOCK-ROW? 0= IF _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    0 R@ _LIBPIX.PAIR-N !
+    R@ _LIBPIX-BLOCK-LOAD ?DUP IF 0 SWAP R> DROP EXIT THEN
+    -1 R@ _LIBPIX.PAIRS-SEARCH !
+    -1 LIBPA-S-OK R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ List windows
+\ ---------------------------------------------------------------------
+\ Each of a term's lists keeps a window: the next creations of its piece
+\ in the block last read for it, at most _LIBPIX-WIN-MAX of them, from the
+\ point it was read at; END says the list ends inside the window.  Later
+\ probes of the list that the window answers need no lookup.
+
+: _LIBPIX-SEARCH-PIECE@  ( i index-work -- code ) _LIBPIX.SEARCH-PIECES SWAP CELLS + @ ;
+
+: _LIBPIX-WINDOW  ( i index-work -- win ) _LIBPIX.WINDOWS SWAP _LIBPIX-WIN-SIZE * + ;
+: _LIBPIX-WIN.LO   ( win -- a ) ;
+: _LIBPIX-WIN.N    ( win -- a ) CELL+ ;
+: _LIBPIX-WIN.END  ( win -- a ) 2 CELLS + ;
+: _LIBPIX-WIN.VAL  ( i win -- a ) 3 CELLS + SWAP CELLS + ;
+
+: _LIBPIX-WINDOWS-CLEAR  ( index-work -- )
+    _LIBPIX-SEARCH-PIECES-MAX 0 DO
+        -1 I 2 PICK _LIBPIX-WINDOW _LIBPIX-WIN.N !
+    LOOP DROP ;
+
+\ The window of GRAM's list: the slot of the term's piece GRAM, or 0.
+: _LIBPIX-WIN-OF  ( gram index-work -- win|0 )
+    >R 0
+    BEGIN DUP R@ _LIBPIX.SEARCH-K @ < WHILE
+        DUP R@ _LIBPIX-SEARCH-PIECE@ 2 PICK = IF
+            NIP R> _LIBPIX-WINDOW EXIT
+        THEN
+        1+
+    REPEAT
+    2DROP R> DROP 0 ;
+
+\ Ask GRAM's window for the first creation at least T: HIT? false when
+\ the window cannot tell; then C FOUND? say what it holds.
+: _LIBPIX-WIN-PROBE  ( t gram index-work -- c found? hit? )
+    _LIBPIX-WIN-OF
+    DUP 0= IF 2DROP 0 0 0 EXIT THEN
+    DUP _LIBPIX-WIN.N @ 0< IF 2DROP 0 0 0 EXIT THEN
+    OVER OVER _LIBPIX-WIN.LO @ < IF 2DROP 0 0 0 EXIT THEN
+    0
+    BEGIN DUP 2 PICK _LIBPIX-WIN.N @ < WHILE
+        DUP 2 PICK _LIBPIX-WIN.VAL @ 3 PICK < 0= IF
+            SWAP _LIBPIX-WIN.VAL @ NIP -1 -1 EXIT
+        THEN
+        1+
+    REPEAT
+    DROP NIP _LIBPIX-WIN.END @ IF 0 0 -1 ELSE 0 0 0 THEN ;
+
+\ Fill GRAM's window from the block decoded, from T on.
+: _LIBPIX-WIN-FILL  ( t gram index-work -- )
+    >R
+    DUP R@ _LIBPIX-WIN-OF ?DUP 0= IF 2DROP R> DROP EXIT THEN
+    2 PICK OVER _LIBPIX-WIN.LO !
+    0
+    BEGIN
+        DUP R@ _LIBPIX.PAIR-N @ < IF
+            DUP R@ _LIBPIX-PAIR-GRAM L@ OVER R@ _LIBPIX-PAIR-CREATED @
+            4 PICK 6 PICK _LIBPIX-PAIR<
+        ELSE 0 THEN
+    WHILE 1+ REPEAT
+    0
+    BEGIN
+        OVER R@ _LIBPIX.PAIR-N @ < IF
+            OVER R@ _LIBPIX-PAIR-GRAM L@ 4 PICK =
+            OVER _LIBPIX-WIN-MAX < AND
+        ELSE 0 THEN
+    WHILE
+        OVER R@ _LIBPIX-PAIR-CREATED @ OVER 4 PICK _LIBPIX-WIN.VAL !
+        1+ SWAP 1+ SWAP
+    REPEAT
+    2 PICK _LIBPIX-WIN.N !
+    DUP R@ _LIBPIX.PAIR-N @ < IF
+        R@ _LIBPIX-PAIR-GRAM L@ 2 PICK <>
+    ELSE DROP 0 THEN
+    SWAP _LIBPIX-WIN.END ! 2DROP R> DROP ;
+
+\ GRAM's window when its list holds nothing from T on.
+: _LIBPIX-WIN-NONE  ( t gram index-work -- )
+    _LIBPIX-WIN-OF ?DUP IF
+        TUCK _LIBPIX-WIN.LO ! 0 OVER _LIBPIX-WIN.N ! -1 SWAP _LIBPIX-WIN.END !
+    ELSE
+        DROP
+    THEN ;
+
+\ The first creation in GRAM's list at least T: NOT-FOUND past the last.
+: _LIBPIX-LIST-NEXT  ( t gram index-work -- c status )
+    >R
+    2DUP R@ _LIBPIX-WIN-PROBE IF
+        IF NIP NIP LIBPA-S-OK ELSE DROP 2DROP 0 LIBPA-S-NOT-FOUND THEN
+        R> DROP EXIT
+    THEN
+    2DROP
+    2DUP R@ _LIBPIX-PAIRS-COVER? 0= IF
+        2DUP R@ _LIBPIX-PROBE!
+        R@ _LIBPIX-BLOCK-SEEK ?DUP IF >R DROP 2DROP 0 R> R> DROP EXIT THEN
+        0= IF R@ _LIBPIX-WIN-NONE 0 LIBPA-S-NOT-FOUND R> DROP EXIT THEN
+    THEN
+    2DUP R@ _LIBPIX-WIN-FILL
+    R@ _LIBPIX-PAIRS-FIND-GE IF LIBPA-S-OK ELSE DROP 0 LIBPA-S-NOT-FOUND THEN
+    R> DROP ;
+
+\ The last creation in GRAM's list at most T: NOT-FOUND before the first.
+: _LIBPIX-LIST-PREV  ( t gram index-work -- c status )
+    >R
+    2DUP R@ _LIBPIX-PAIRS-COVER? IF
+        R@ _LIBPIX-PAIRS-FIND-LE DROP
+        IF LIBPA-S-OK ELSE DROP 0 LIBPA-S-NOT-FOUND THEN
+        R> DROP EXIT
+    THEN
+    2DUP R@ _LIBPIX-PROBE!
+    R@ _LIBPIX-BLOCK-SEEK ?DUP IF >R DROP 2DROP 0 R> R> DROP EXIT THEN
+    0= IF
+        R@ _LIBPIX-BLOCK-LAST ?DUP IF >R DROP 2DROP 0 R> R> DROP EXIT THEN
+        0= IF 2DROP 0 LIBPA-S-NOT-FOUND R> DROP EXIT THEN
+    THEN
+    2DUP R@ _LIBPIX-PAIRS-FIND-LE IF
+        2DROP
+        -1 R@ _LIBPIX-BLOCK-STEP ?DUP IF >R DROP 2DROP 0 R> R> DROP EXIT THEN
+        0= IF 2DROP 0 LIBPA-S-NOT-FOUND R> DROP EXIT THEN
+        R@ _LIBPIX-PAIRS-FIND-LE DROP
+    ELSE
+        2SWAP 2DROP
+    THEN
+    IF LIBPA-S-OK ELSE DROP 0 LIBPA-S-NOT-FOUND THEN
+    R> DROP ;
+
+\ The first creation at least T in every list.
+: _LIBPIX-ZIG-NEXT  ( t index-work -- c status )
+    >R
+    BEGIN
+        -1 R@ _LIBPIX.ZIG-AGREE !
+        0 R@ _LIBPIX.ZIG-I !
+        BEGIN R@ _LIBPIX.ZIG-I @ R@ _LIBPIX.SEARCH-K @ < WHILE
+            DUP R@ _LIBPIX.ZIG-I @ R@ _LIBPIX-SEARCH-PIECE@ R@ _LIBPIX-LIST-NEXT
+            ?DUP IF >R 2DROP 0 R> R> DROP EXIT THEN
+            2DUP < IF NIP 0 R@ _LIBPIX.ZIG-AGREE ! ELSE DROP THEN
+            1 R@ _LIBPIX.ZIG-I +!
+        REPEAT
+        R@ _LIBPIX.ZIG-AGREE @
+    UNTIL
+    LIBPA-S-OK R> DROP ;
+
+\ The last creation at most T in every list.
+: _LIBPIX-ZIG-PREV  ( t index-work -- c status )
+    >R
+    BEGIN
+        -1 R@ _LIBPIX.ZIG-AGREE !
+        0 R@ _LIBPIX.ZIG-I !
+        BEGIN R@ _LIBPIX.ZIG-I @ R@ _LIBPIX.SEARCH-K @ < WHILE
+            DUP R@ _LIBPIX.ZIG-I @ R@ _LIBPIX-SEARCH-PIECE@ R@ _LIBPIX-LIST-PREV
+            ?DUP IF >R 2DROP 0 R> R> DROP EXIT THEN
+            2DUP > IF NIP 0 R@ _LIBPIX.ZIG-AGREE ! ELSE DROP THEN
+            1 R@ _LIBPIX.ZIG-I +!
+        REPEAT
+        R@ _LIBPIX.ZIG-AGREE @
+    UNTIL
+    LIBPA-S-OK R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ The range of a two-byte term
+\ ---------------------------------------------------------------------
+\ The lists of the range are gathered a batch at a time: one walk over
+\ the range's blocks keeps the creations nearest the point it starts from,
+\ at most a batch, in the order they come.  A batch not full holds every
+\ creation left.  Going back, creations are kept negated, so the same
+\ order serves both ways.
+
+: _LIBPIX-BATCH@  ( i index-work -- v ) _LIBPIX.BATCH SWAP CELLS + @ ;
+: _LIBPIX-BATCH!  ( v i index-work -- ) _LIBPIX.BATCH SWAP CELLS + ! ;
+
+\ Insert V, keeping the batch sorted, without repeats and at most full.
+: _LIBPIX-BATCH-INSERT  ( v index-work -- )
+    >R
+    R@ _LIBPIX.BATCH-N @ _LIBPIX-BATCH-MAX = IF
+        DUP _LIBPIX-BATCH-MAX 1- R@ _LIBPIX-BATCH@ < 0= IF DROP R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX.BATCH-N @
+    BEGIN
+        DUP 0> IF DUP 1- R@ _LIBPIX-BATCH@ 2 PICK > ELSE 0 THEN
+    WHILE 1- REPEAT
+    DUP 0> IF
+        DUP 1- R@ _LIBPIX-BATCH@ 2 PICK = IF 2DROP R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX.BATCH-N @ _LIBPIX-BATCH-MAX 1- MIN
+    BEGIN 2DUP < WHILE
+        DUP 1- R@ _LIBPIX-BATCH@ OVER R@ _LIBPIX-BATCH! 1-
+    REPEAT
+    DROP R@ _LIBPIX-BATCH!
+    R@ _LIBPIX.BATCH-N @ 1+ _LIBPIX-BATCH-MAX MIN R> _LIBPIX.BATCH-N ! ;
+
+\ Fill the batch from the range's blocks with the creations at least T,
+\ or at most T going back.
+: _LIBPIX-BATCH-FILL  ( t back? index-work -- status )
+    >R
+    R@ _LIBPIX.BATCH-BACK !
+    R@ _LIBPIX.BATCH-BACK @ IF NEGATE THEN R@ _LIBPIX.BATCH-FROM !
+    0 R@ _LIBPIX.BATCH-N ! 0 R@ _LIBPIX.BATCH-I !
+    0 R@ _LIBPIX.SEARCH-LO @ R@ _LIBPIX-PROBE!
+    R@ _LIBPIX-BLOCK-SEEK ?DUP IF NIP R> DROP EXIT THEN
+    BEGIN WHILE
+        0
+        BEGIN DUP R@ _LIBPIX.PAIR-N @ < WHILE
+            DUP R@ _LIBPIX-PAIR-GRAM L@
+            DUP R@ _LIBPIX.SEARCH-LO @ < 0= SWAP R@ _LIBPIX.SEARCH-HI @ > 0= AND IF
+                DUP R@ _LIBPIX-PAIR-CREATED @
+                R@ _LIBPIX.BATCH-BACK @ IF NEGATE THEN
+                DUP R@ _LIBPIX.BATCH-FROM @ < 0= IF R@ _LIBPIX-BATCH-INSERT ELSE DROP THEN
+            THEN
+            1+
+        REPEAT
+        DROP
+        R@ _LIBPIX.PAIR-N @ 1- R@ _LIBPIX-PAIR-GRAM L@ R@ _LIBPIX.SEARCH-HI @ > IF
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+        0 R@ _LIBPIX-BLOCK-STEP ?DUP IF NIP R> DROP EXIT THEN
+    REPEAT
+    R> DROP LIBPA-S-OK ;
+
+\ The next creation of the range from T on, or back from T.
+: _LIBPIX-BATCH-NEXT  ( t back? index-work -- c status )
+    >R
+    R@ _LIBPIX.BATCH-WANT !
+    DUP R@ _LIBPIX.BATCH-WANT @ IF NEGATE THEN
+    BEGIN
+        R@ _LIBPIX.BATCH-VALID @ 0=
+        R@ _LIBPIX.BATCH-BACK @ R@ _LIBPIX.BATCH-WANT @ <> OR
+        OVER R@ _LIBPIX.BATCH-FROM @ < OR IF
+            OVER R@ _LIBPIX.BATCH-WANT @ R@ _LIBPIX-BATCH-FILL
+            ?DUP IF NIP NIP 0 SWAP R> DROP EXIT THEN
+            -1 R@ _LIBPIX.BATCH-VALID !
+        THEN
+        BEGIN
+            R@ _LIBPIX.BATCH-I @ R@ _LIBPIX.BATCH-N @ < IF
+                R@ _LIBPIX.BATCH-I @ R@ _LIBPIX-BATCH@ OVER <
+            ELSE 0 THEN
+        WHILE 1 R@ _LIBPIX.BATCH-I +! REPEAT
+        R@ _LIBPIX.BATCH-I @ R@ _LIBPIX.BATCH-N @ < IF
+            2DROP R@ _LIBPIX.BATCH-I @ R@ _LIBPIX-BATCH@ ABS
+            LIBPA-S-OK R> DROP EXIT
+        THEN
+        R@ _LIBPIX.BATCH-N @ _LIBPIX-BATCH-MAX < IF
+            2DROP 0 LIBPA-S-NOT-FOUND R> DROP EXIT
+        THEN
+        0 R@ _LIBPIX.BATCH-VALID !
+    AGAIN ;
+
+\ The next candidate of the blocks from T on, or back from T.
+: _LIBPIX-BLOCK-CAND  ( t back? index-work -- c status )
+    >R
+    R@ _LIBPIX.SEARCH-MODE @ CASE
+        1 OF
+            IF 0 R@ _LIBPIX-SEARCH-PIECE@ R@ _LIBPIX-LIST-PREV
+            ELSE 0 R@ _LIBPIX-SEARCH-PIECE@ R@ _LIBPIX-LIST-NEXT THEN
+        ENDOF
+        2 OF R@ _LIBPIX-BATCH-NEXT ENDOF
+        3 OF IF R@ _LIBPIX-ZIG-PREV ELSE R@ _LIBPIX-ZIG-NEXT THEN ENDOF
+        >R 2DROP 0 LIBPA-S-CORRUPT R>
+    ENDCASE
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ Documents with runs
+\ ---------------------------------------------------------------------
+
+\ Whether the run of sequence SEQ of C holds the query: every piece of
+\ it, or for a two-byte term some piece of the range.  The pieces are in
+\ order, so one cursor walks the run's new section once.
+: _LIBPIX-RUN-MATCH?  ( seq c index-work -- flag status )
+    >R
+    R@ _LIBPIX.MC-C ! _LIBPIX-RUN-NEW-SECTION R@ _LIBPIX.MC-SEC !
+    R@ _LIBPIX.SEARCH-MODE @ 2 = IF
+        R@ _LIBPIX.MC-SEC @ R@ _LIBPIX.MC-C @ R@ _LIBPIX.SEARCH-LO @
+            R@ _LIBPIX.CUR-A 0 R@ _LIBPIX-CUR-OPEN ?DUP IF 0 SWAP R> DROP EXIT THEN
+        R@ _LIBPIX.CUR-A 0 R@ _LIBPIX-CUR-PEEK ?DUP IF NIP NIP 0 SWAP R> DROP EXIT THEN
+        IF R@ _LIBPIX.SEARCH-HI @ > 0= ELSE DROP 0 THEN
+        LIBPA-S-OK R> DROP EXIT
+    THEN
+    R@ _LIBPIX.MC-SEC @ R@ _LIBPIX.MC-C @ 0 R@ _LIBPIX-SEARCH-PIECE@
+        R@ _LIBPIX.CUR-A 0 R@ _LIBPIX-CUR-OPEN ?DUP IF 0 SWAP R> DROP EXIT THEN
+    0 R@ _LIBPIX.ZIG-I !
+    BEGIN R@ _LIBPIX.ZIG-I @ R@ _LIBPIX.SEARCH-K @ < WHILE
+        R@ _LIBPIX.ZIG-I @ R@ _LIBPIX-SEARCH-PIECE@
+            R@ _LIBPIX.CUR-A 0 R@ _LIBPIX-CUR-SEEK ?DUP IF 0 SWAP R> DROP EXIT THEN
+        R@ _LIBPIX.CUR-A 0 R@ _LIBPIX-CUR-PEEK ?DUP IF NIP NIP 0 SWAP R> DROP EXIT THEN
+        IF
+            R@ _LIBPIX.ZIG-I @ R@ _LIBPIX-SEARCH-PIECE@ <> IF
+                0 LIBPA-S-OK R> DROP EXIT
+            THEN
+        ELSE
+            DROP 0 LIBPA-S-OK R> DROP EXIT
+        THEN
+        1 R@ _LIBPIX.ZIG-I +!
+    REPEAT
+    -1 LIBPA-S-OK R> DROP ;
+
+\ A row a cursor gave, as a directory row: its run's sequence and its
+\ creation, FOUND? false for anything else or past the end.
+: _LIBPIX-DIR-ROW-TAKE
+  ( key-a key-u value-a value-u persist-status -- seq c found? status )
+    _LIBPA-PERSIST>STATUS
+    DUP LIBPA-S-NOT-FOUND = IF DROP _LIBPA-DROP4 0 0 0 LIBPA-S-OK EXIT THEN
+    ?DUP IF >R _LIBPA-DROP4 0 0 0 R> EXIT THEN
+    2SWAP _LIBPIX-RUN-DIR-ROW? 0= IF DROP 2DROP 0 0 0 LIBPA-S-OK EXIT THEN
+    OVER 24 <> IF DROP 2DROP 0 0 0 LIBPA-S-CORRUPT EXIT THEN
+    ROT ROT DROP @ SWAP -1 LIBPA-S-OK ;
+
+\ The directory row at T or past it in the search's direction, sought
+\ with CURSOR.
+: _LIBPIX-DIR-SEEK  ( t back? cursor index-work -- seq c found? status )
+    >R
+    ROT R@ _LIBPIX.KEY1 _LIBPIX-RUN-DIR-KEY!
+    R@ _LIBPIX.KEY1 10 R@ _LIBPIX-SEARCH-ROOT-TREE
+    4 ROLL R@ _LIBPIX.BTREE-WORK
+    6 ROLL IF PBTREE-SEEK-AT-OR-BEFORE ELSE PBTREE-SEEK THEN
+    _LIBPIX-DIR-ROW-TAKE R> DROP ;
+
+\ The next directory row from T on, or back from T.
+: _LIBPIX-RUN-DIR-STEP  ( t back? index-work -- seq c found? status )
+    DUP >R _LIBPIX.CURSOR R> _LIBPIX-DIR-SEEK ;
+
+\ The run directory is read a few rows a range call, one leaf read for
+\ the rows a leaf holds: sought once from T, then walked on.
+: _LIBPIX-DIR-ROW  ( i index-work -- a ) _LIBPIX.DIR-ROWS SWAP 2 CELLS * + ;
+
+\ Keep a directory row a range gives: its creation and its run's
+\ sequence.  The first row past the directory ends the range.
+: _LIBPIX-DIR-ROW-VISIT  ( key-a key-u value-a value-u index-work -- status )
+    >R
+    2SWAP _LIBPIX-RUN-DIR-ROW? 0= IF
+        DROP 2DROP -1 R@ _LIBPIX.DIR-END ! PERSIST-S-NOT-FOUND R> DROP EXIT
+    THEN
+    OVER 24 <> IF DROP 2DROP PERSIST-S-CORRUPT R> DROP EXIT THEN
+    ROT ROT DROP @
+    R@ _LIBPIX.DIR-N @ R@ _LIBPIX-DIR-ROW TUCK CELL+ ! !
+    1 R@ _LIBPIX.DIR-N +!
+    PERSIST-S-OK R> DROP ;
+
+\ The rows a directory range kept: END when fewer came than LIMIT.
+: _LIBPIX-DIR-TAKEN  ( limit count persist-status index-work -- status )
+    >R
+    DUP PERSIST-S-NOT-FOUND = IF
+        DROP 2DROP -1 R@ _LIBPIX.DIR-END ! -1 R@ _LIBPIX.DIR-VALID !
+        LIBPA-S-OK R> DROP EXIT
+    THEN
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP NIP R> DROP EXIT THEN
+    > IF -1 R@ _LIBPIX.DIR-END ! THEN
+    -1 R@ _LIBPIX.DIR-VALID !
+    LIBPA-S-OK R> DROP ;
+
+\ Start the directory rows kept at T, or back from T.
+: _LIBPIX-DIR-SEEK-ROWS  ( t index-work -- status )
+    >R
+    0 R@ _LIBPIX.DIR-N ! 0 R@ _LIBPIX.DIR-I ! 0 R@ _LIBPIX.DIR-END !
+    R@ _LIBPIX.KEY1 _LIBPIX-RUN-DIR-KEY!
+    R@ _LIBPIX.KEY1 10 R@ _LIBPIX-SEARCH-ROOT-TREE
+    R@ _LIBPIX.DIR-CURSOR _LIBPIX-WALK-ROWS-MAX ['] _LIBPIX-DIR-ROW-VISIT R@
+    R@ _LIBPIX.BTREE-WORK
+    R@ _LIBPIX.PEND-BACK @ IF PBTREE-RANGE-SEEK-AT-OR-BEFORE ELSE PBTREE-RANGE-SEEK THEN
+    _LIBPIX-WALK-ROWS-MAX ROT ROT R@ _LIBPIX-DIR-TAKEN
+    R> DROP ;
+
+\ Go on reading the directory past the rows kept.
+: _LIBPIX-DIR-MORE  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.DIR-N ! 0 R@ _LIBPIX.DIR-I !
+    R@ _LIBPIX-SEARCH-ROOT-TREE R@ _LIBPIX.DIR-CURSOR _LIBPIX-WALK-ROWS-MAX
+    ['] _LIBPIX-DIR-ROW-VISIT R@ R@ _LIBPIX.BTREE-WORK
+    R@ _LIBPIX.PEND-BACK @ IF PBTREE-RANGE-PREV ELSE PBTREE-RANGE-NEXT THEN
+    _LIBPIX-WALK-ROWS-MAX ROT ROT R@ _LIBPIX-DIR-TAKEN
+    R> DROP ;
+
+\ The next document with a run that holds the query, from T on or back
+\ from T: NOT-FOUND when none is left.  Each call goes on from the row the
+\ last one matched.
+: _LIBPIX-PENDING-CAND  ( t back? index-work -- c status )
+    >R
+    R@ _LIBPIX.PEND-BACK !
+    R@ _LIBPIX.DIR-VALID @ 0= IF
+        DUP R@ _LIBPIX-DIR-SEEK-ROWS ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    THEN
+    BEGIN
+        R@ _LIBPIX.DIR-I @ R@ _LIBPIX.DIR-N @ < IF
+            R@ _LIBPIX.DIR-I @ R@ _LIBPIX-DIR-ROW
+            DUP @ 2 PICK -
+            R@ _LIBPIX.PEND-BACK @ IF NEGATE THEN
+            0< IF
+                DROP
+            ELSE
+                DUP CELL+ @ SWAP @ TUCK R@ _LIBPIX-RUN-MATCH?
+                ?DUP IF NIP NIP NIP 0 SWAP R> DROP EXIT THEN
+                IF NIP LIBPA-S-OK R> DROP EXIT THEN
+                DROP
+            THEN
+            1 R@ _LIBPIX.DIR-I +!
+        ELSE
+            R@ _LIBPIX.DIR-END @ IF DROP 0 LIBPA-S-NOT-FOUND R> DROP EXIT THEN
+            R@ _LIBPIX-DIR-MORE ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+        THEN
+    AGAIN ;
+
+\ ---------------------------------------------------------------------
+\ The candidate family
+\ ---------------------------------------------------------------------
+
+\ The candidate past every document in the search's direction.
+: _LIBPIX-CAND-NONE  ( index-work -- c )
+    _LIBPIX.CAND-BACK @ IF 0 ELSE -1 1 RSHIFT THEN ;
+
+\ Whether C lies past the directory row kept, in the search's direction.
+: _LIBPIX-RUNC-BEYOND?  ( c index-work -- flag )
+    DUP _LIBPIX.CAND-BACK @ IF _LIBPIX.RUNC-NEXT @ < ELSE _LIBPIX.RUNC-NEXT @ > THEN ;
+
+\ Keep the directory row nearest C in the search's direction, or none.
+: _LIBPIX-RUNC-AT!  ( c index-work -- status )
+    >R
+    DUP R@ _LIBPIX.CAND-BACK @ R@ _LIBPIX-RUN-DIR-STEP
+    ?DUP IF >R 2DROP 2DROP R> R> DROP EXIT THEN
+    IF NIP ELSE 2DROP R@ _LIBPIX-CAND-NONE THEN
+    R@ _LIBPIX.RUNC-NEXT ! DROP
+    -1 R@ _LIBPIX.RUNC-VALID !
+    R> DROP LIBPA-S-OK ;
+
+\ Whether the document created at C has a run.  Candidates move one way,
+\ so the directory row kept answers until they pass it; with no run
+\ waiting, none has one.
+: _LIBPIX-HAS-RUN?  ( c index-work -- flag status )
+    >R
+    R@ _LIBPIX.CAND-PENDING @ 0= IF DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+    R@ _LIBPIX.RUNC-VALID @ IF
+        DUP R@ _LIBPIX-RUNC-BEYOND? 0= IF
+            R@ _LIBPIX.RUNC-NEXT @ = LIBPA-S-OK R> DROP EXIT
+        THEN
+    THEN
+    DUP R@ _LIBPIX-RUNC-AT! ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    R@ _LIBPIX.RUNC-NEXT @ = LIBPA-S-OK R> DROP ;
+
+\ The next block candidate from T on, or back from T, passing over the
+\ documents with runs.
+: _LIBPIX-BLOCK-CAND-LIVE  ( t back? index-work -- c status )
+    >R
+    BEGIN
+        2DUP R@ _LIBPIX-BLOCK-CAND ?DUP IF >R 2DROP DROP 0 R> R> DROP EXIT THEN
+        DUP R@ _LIBPIX-HAS-RUN? ?DUP IF >R 2DROP 2DROP 0 R> R> DROP EXIT THEN
+        0= IF NIP NIP LIBPA-S-OK R> DROP EXIT THEN
+        ROT DROP OVER IF 1- ELSE 1+ THEN SWAP
+        OVER 0> 0= IF 2DROP 0 LIBPA-S-NOT-FOUND R> DROP EXIT THEN
+    AGAIN ;
+
+\ The pending candidate ahead of T, kept until T passes it.
+: _LIBPIX-PEND-AHEAD  ( t index-work -- c status )
+    >R
+    R@ _LIBPIX.CAND-PENDING @ 0= IF DROP R@ _LIBPIX-CAND-NONE LIBPA-S-OK R> DROP EXIT THEN
+    R@ _LIBPIX.PEND-NEXT @ -1 <> IF
+        R@ _LIBPIX.CAND-BACK @ IF
+            R@ _LIBPIX.PEND-NEXT @ OVER > 0=
+        ELSE
+            R@ _LIBPIX.PEND-NEXT @ OVER < 0=
+        THEN
+        IF DROP R@ _LIBPIX.PEND-NEXT @ LIBPA-S-OK R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX.CAND-BACK @ R@ _LIBPIX-PENDING-CAND
+    DUP LIBPA-S-NOT-FOUND = IF 2DROP R@ _LIBPIX-CAND-NONE LIBPA-S-OK THEN
+    ?DUP IF R> DROP EXIT THEN
+    DUP R@ _LIBPIX.PEND-NEXT ! LIBPA-S-OK R> DROP ;
+
+\ Whether a found creation-order key lies past the resume key.
+: _LIBPIX-RESUME-PASSED?  ( key-a key-u index-work -- flag )
+    >R
+    R@ _LIBPIX.RESUME-U @ 0= IF 2DROP -1 R> DROP EXIT THEN
+    R@ _LIBPIX.RESUME-KEY R@ _LIBPIX.RESUME-U @ COMPARE
+    R@ _LIBPIX.CAND-BACK @ IF 0< ELSE 0> THEN
+    R> DROP ;
+
+: _LIBPIX-ORDER-ROOT-TREE  ( index-work -- root tree )
+    _LIBPIX-CREATION-ORDER OVER _LIBPIX-ROOT
+    SWAP _LIBPIX-CREATION-ORDER SWAP _LIBPIX-TREE ;
+
+\ The creation order is read a few rows a range call into ORDER-ROWS.  A
+\ candidate takes its rows from there: rows before it are documents the
+\ query does not hold, and the rows after it serve the next candidates.
+\ A seek starts the rows at a candidate they do not reach; once the rows
+\ reach the candidate, or when the last candidate's rows ended them, the
+\ walk goes on instead, so no row comes twice.
+: _LIBPIX-ORDER-ROW  ( i index-work -- a ) _LIBPIX.ORDER-ROWS SWAP _LIBPIX-ORDER-ROW-SIZE * + ;
+
+\ Keep a creation-order row a range gives.
+: _LIBPIX-ORDER-ROW-VISIT  ( key-a key-u value-a value-u index-work -- status )
+    >R 2DROP
+    DUP LIBPI-ORDER-KEY-SIZE <> IF 2DROP PERSIST-S-CORRUPT R> DROP EXIT THEN
+    R@ _LIBPIX.ORDER-N @ R@ _LIBPIX-ORDER-ROW SWAP MOVE
+    1 R@ _LIBPIX.ORDER-N +!
+    PERSIST-S-OK R> DROP ;
+
+\ The rows an order range kept: END when fewer came than LIMIT.
+: _LIBPIX-ORDER-TAKEN  ( limit count persist-status index-work -- status )
+    >R
+    DUP PERSIST-S-NOT-FOUND = IF
+        DROP 2DROP -1 R@ _LIBPIX.ORDER-END ! -1 R@ _LIBPIX.ORDER-VALID !
+        LIBPA-S-OK R> DROP EXIT
+    THEN
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP NIP R> DROP EXIT THEN
+    > R@ _LIBPIX.ORDER-END !
+    -1 R@ _LIBPIX.ORDER-VALID !
+    LIBPA-S-OK R> DROP ;
+
+\ Start the rows kept at the first creation-order row of C, or back from
+\ its last.
+: _LIBPIX-ORDER-SEEK  ( c index-work -- status )
+    >R
+    0 R@ _LIBPIX.ORDER-N ! 0 R@ _LIBPIX.ORDER-I !
+    R@ _LIBPIX.KEY0 LIBPI-ORDER-KEY-SIZE
+    R@ _LIBPIX.CAND-BACK @ IF 255 ELSE 0 THEN FILL
+    R@ _LIBPIX.KEY0 _LIBPI-U64-BE!
+    R@ _LIBPIX.KEY0 LIBPI-ORDER-KEY-SIZE R@ _LIBPIX-ORDER-ROOT-TREE
+    R@ _LIBPIX.ORDER-CURSOR _LIBPIX-WALK-SEEK-ROWS ['] _LIBPIX-ORDER-ROW-VISIT R@
+    R@ _LIBPIX.BTREE-WORK
+    R@ _LIBPIX.CAND-BACK @ IF PBTREE-RANGE-SEEK-AT-OR-BEFORE ELSE PBTREE-RANGE-SEEK THEN
+    _LIBPIX-WALK-SEEK-ROWS ROT ROT R@ _LIBPIX-ORDER-TAKEN
+    R> DROP ;
+
+\ Go on reading the creation order past the rows kept.
+: _LIBPIX-ORDER-MORE  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.ORDER-N ! 0 R@ _LIBPIX.ORDER-I !
+    R@ _LIBPIX-ORDER-ROOT-TREE R@ _LIBPIX.ORDER-CURSOR _LIBPIX-WALK-ROWS-MAX
+    ['] _LIBPIX-ORDER-ROW-VISIT R@ R@ _LIBPIX.BTREE-WORK
+    R@ _LIBPIX.CAND-BACK @ IF PBTREE-RANGE-PREV ELSE PBTREE-RANGE-NEXT THEN
+    _LIBPIX-WALK-ROWS-MAX ROT ROT R@ _LIBPIX-ORDER-TAKEN
+    R> DROP ;
+
+\ Emit the documents created at C, in RID order or its reverse, past the
+\ resume key, while the page has room.
+: _LIBPIX-RESOLVE  ( c index-work -- status )
+    >R
+    0 R@ _LIBPIX.ORDER-SKIPPED !
+    R@ _LIBPIX.ORDER-VALID @ 0= IF
+        DUP R@ _LIBPIX-ORDER-SEEK ?DUP IF NIP R> DROP EXIT THEN
+    THEN
+    BEGIN
+        R@ _LIBPIX.ORDER-I @ R@ _LIBPIX.ORDER-N @ < IF
+            R@ _LIBPIX.ORDER-I @ R@ _LIBPIX-ORDER-ROW
+            DUP _LIBPIX-U64-BE@ 2 PICK -
+            R@ _LIBPIX.CAND-BACK @ IF NEGATE THEN
+            DUP 0> IF 2DROP DROP LIBPA-S-OK R> DROP EXIT THEN
+            0< IF
+                DROP 1 R@ _LIBPIX.ORDER-SKIPPED +!
+            ELSE
+                R@ _LIBPIX.RESULT-N @ R@ _LIBPIX.TOTAL-ARG @ < 0= IF
+                    2DROP LIBPA-S-OK R> DROP EXIT
+                THEN
+                0 R@ _LIBPIX.ORDER-SKIPPED !
+                LIBPI-ORDER-KEY-SIZE 2DUP R@ _LIBPIX-RESUME-PASSED? IF
+                    R@ _LIBPIX.ROW-VALUE 1 0 R@ _LIBPIX-RANGE-ROW
+                    ?DUP IF NIP R> DROP EXIT THEN
+                ELSE
+                    2DROP
+                THEN
+            THEN
+            1 R@ _LIBPIX.ORDER-I +!
+        ELSE
+            R@ _LIBPIX.ORDER-END @ IF DROP LIBPA-S-OK R> DROP EXIT THEN
+            R@ _LIBPIX.ORDER-SKIPPED @ IF
+                DUP R@ _LIBPIX-ORDER-SEEK
+            ELSE
+                R@ _LIBPIX-ORDER-MORE
+            THEN
+            ?DUP IF NIP R> DROP EXIT THEN
+            0 R@ _LIBPIX.ORDER-SKIPPED !
+        THEN
+    AGAIN ;
+
+\ Fill the page with the documents the candidates resolve to, in creation
+\ order from T on, or back from T.
+: _LIBPIX-CAND-FILL  ( t back? index-work -- status )
+    >R
+    R@ _LIBPIX.CAND-BACK !
+    -1 R@ _LIBPIX.PEND-NEXT !
+    0 R@ _LIBPIX.BATCH-VALID !
+    0 R@ _LIBPIX.RUNC-VALID !
+    0 R@ _LIBPIX.PAIRS-SEARCH !
+    0 R@ _LIBPIX.ORDER-VALID !
+    0 R@ _LIBPIX.DIR-VALID !
+    R@ _LIBPIX-WINDOWS-CLEAR
+    R@ _LIBPIX-MERGE-ROW-LOAD ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX-MERGE-PENDING @ R@ _LIBPIX.CAND-PENDING !
+    BEGIN
+        R@ _LIBPIX.RESULT-N @ R@ _LIBPIX.TOTAL-ARG @ <
+        OVER 0> AND
+    WHILE
+        DUP R@ _LIBPIX.CAND-BACK @ R@ _LIBPIX-BLOCK-CAND-LIVE
+        DUP LIBPA-S-NOT-FOUND = IF 2DROP R@ _LIBPIX-CAND-NONE LIBPA-S-OK THEN
+        ?DUP IF NIP NIP R> DROP EXIT THEN
+        OVER R@ _LIBPIX-PEND-AHEAD ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+        R@ _LIBPIX.CAND-BACK @ IF MAX ELSE MIN THEN
+        DUP R@ _LIBPIX-CAND-NONE = IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+        NIP DUP R@ _LIBPIX-RESOLVE ?DUP IF NIP R> DROP EXIT THEN
+        R@ _LIBPIX.CAND-BACK @ IF 1- ELSE 1+ THEN
+    REPEAT
+    DROP R> DROP LIBPA-S-OK ;
+
+\ Sort the term's pieces and drop repeats.
+: _LIBPIX-SEARCH-PIECES-SORT  ( index-work -- )
+    >R
+    1
+    BEGIN DUP R@ _LIBPIX.SEARCH-K @ < WHILE
+        DUP R@ _LIBPIX-SEARCH-PIECE@ OVER
+        BEGIN
+            DUP 0> IF DUP 1- R@ _LIBPIX-SEARCH-PIECE@ 2 PICK > ELSE 0 THEN
+        WHILE
+            DUP 1- R@ _LIBPIX-SEARCH-PIECE@ OVER CELLS R@ _LIBPIX.SEARCH-PIECES + !
+            1-
+        REPEAT
+        CELLS R@ _LIBPIX.SEARCH-PIECES + !
+        1+
+    REPEAT
+    DROP
+    R@ _LIBPIX.SEARCH-K @ 1 > IF
+        1 1
+        BEGIN DUP R@ _LIBPIX.SEARCH-K @ < WHILE
+            DUP R@ _LIBPIX-SEARCH-PIECE@ 2 PICK 1- R@ _LIBPIX-SEARCH-PIECE@ <> IF
+                DUP R@ _LIBPIX-SEARCH-PIECE@ 2 PICK CELLS R@ _LIBPIX.SEARCH-PIECES + !
+                SWAP 1+ SWAP
+            THEN
+            1+
+        REPEAT
+        DROP R@ _LIBPIX.SEARCH-K !
+    THEN
+    R> DROP ;
+
+\ The term's pieces: its one-byte piece, the range of its trigrams, or up
+\ to eight of its trigrams spread over it.
+: _LIBPIX-CAND-PIECES  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.SEARCH-MODE !
+    0 R@ _LIBPIX.SEARCH-K !
+    R@ _LIBPIX.PROGRESS-LIMIT @ DUP 0= IF DROP R> DROP LIBPA-S-OK EXIT THEN
+    DUP 1 = IF
+        DROP R@ _LIBPIX.MEMBER-ARG @ C@ _LIBPIX-GRAM1 R@ _LIBPIX.SEARCH-PIECES !
+        1 R@ _LIBPIX.SEARCH-K ! 1 R@ _LIBPIX.SEARCH-MODE !
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    DUP 2 = IF
+        DROP R@ _LIBPIX.MEMBER-ARG @ DUP C@ SWAP 1+ C@
+        2DUP 0 _LIBPIX-GRAM3 R@ _LIBPIX.SEARCH-LO !
+        255 _LIBPIX-GRAM3 R@ _LIBPIX.SEARCH-HI !
+        2 R@ _LIBPIX.SEARCH-MODE !
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    2 - DUP _LIBPIX-SEARCH-PIECES-MAX MIN R@ _LIBPIX.SEARCH-K !
+    0
+    BEGIN DUP R@ _LIBPIX.SEARCH-K @ < WHILE
+        R@ _LIBPIX.SEARCH-K @ 1 = IF
+            0
+        ELSE
+            DUP 2 PICK 1- * R@ _LIBPIX.SEARCH-K @ 1- /
+        THEN
+        R@ _LIBPIX.MEMBER-ARG @ + DUP C@ OVER 1+ C@ ROT 2 + C@ _LIBPIX-GRAM3
+        OVER CELLS R@ _LIBPIX.SEARCH-PIECES + !
+        1+
+    REPEAT
+    2DROP
+    R@ _LIBPIX-SEARCH-PIECES-SORT
+    3 R@ _LIBPIX.SEARCH-MODE !
+    R> DROP LIBPA-S-OK ;
+
+\ The candidate family's page: the term's pieces, the resume point, then
+\ the candidates in order.
+: _LIBPIX-CAND-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-CAND-PIECES ?DUP IF R> DROP EXIT THEN
+    3 R@ _LIBPIX.ROW-VALUE !
+    0 R@ _LIBPIX.RESUME-U !
+    R@ _LIBPIX.TEMP-STATUS @ LIBPA-CONTINUATION-SEEDED = IF
+        1 0
+    ELSE
+        R@ _LIBPIX.KEY1 R@ _LIBPIX.RESUME-KEY LIBPI-ORDER-KEY-SIZE MOVE
+        LIBPI-ORDER-KEY-SIZE R@ _LIBPIX.RESUME-U !
+        R@ _LIBPIX.RESUME-KEY _LIBPIX-U64-BE@
+        R@ _LIBPIX.TEMP-STATUS @ LIBPA-CONTINUATION-BEFORE =
+    THEN
+    R@ _LIBPIX.SEARCH-MODE @ IF R@ _LIBPIX-CAND-FILL ELSE 2DROP LIBPA-S-OK THEN
+    R> DROP ;
+
 : _LIBPIX-RANGE-RUN  ( index-work -- status )
     >R
     R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
@@ -7574,6 +9805,13 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     R@ _LIBPIX.MEMBER-LIST-ARG @
     R@ _LIBPIX.TOTAL-ARG @ LIBPA-RANGE-ROW-SIZE * 0 FILL
     0 R@ _LIBPIX.RESULT-N !
+    R@ _LIBPIX.OPERATION-KIND @ LIBPA-RANGE-CANDIDATE = IF
+        R@ _LIBPIX-CAND-RUN ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.TEMP-STATUS @ LIBPA-CONTINUATION-BEFORE = IF
+            R@ _LIBPIX-RANGE-REVERSE-ROWS
+        THEN
+        R> _LIBPIX-RANGE-SUCCESS EXIT
+    THEN
     R@ _LIBPIX.OPERATION-KIND @ _LIBPIX-RANGE-TREE
     DUP R@ _LIBPIX-ROOT
     SWAP R@ _LIBPIX-TREE
@@ -7696,8 +9934,7 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
             2 PICK 0= IF
                 LIB-S-INVALID
             ELSE
-                3 PICK 3 PICK 3 PICK 3 PICK R@
-                LIBPI-BODY-KEY
+                OVER OVER R@ LIBPI-ORDER-KEY
             THEN
         ENDOF
         LIBPA-RANGE-COLLECTION-ORDER OF

@@ -50,7 +50,7 @@ def main() -> int:
     required = (
         "LIBPA-DOCUMENT-RESTORE-RETAINED-EXACT",
         "LIBRARY-SERVICE-PREPARE-RETAINED-RESTORE",
-        "_LIBPIX-RESTORED-BODY-CANDIDATES-ADD",
+        "_LIBPIX-SEARCH-RESTORE-SAVE",
         "_LIBPIX-DOCUMENT-RESTORE-STAGE",
     )
     missing = tuple(token for token in required if token not in adapter_source)

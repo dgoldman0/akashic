@@ -703,7 +703,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "revisions": 10000000,
         "relationship_edges": 10000000,
         "representative_current_tag_postings": 16000000,
-        "representative_current_text_postings": 12666000000,
+        "representative_current_search_rows": 4599000001,
         "index_tree_count": 20,
         "purpose": "prove the live Library index geometry, amplification, and bounded working memory without aggregate target allocation",
     }
@@ -905,7 +905,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "large_profile_32_result_keyset_max_index_page_reads": 44,
         "large_profile_250000_edge_range_max_index_page_reads": 273455,
         "library_index_tree_count": 20,
-        "library_index_workspace_bytes": 204672,
+        "library_index_workspace_bytes": 245328,
         "btree_mutation_max_allocated_pages": 25,
         "allocated_page_ledger": 128,
         "staging_admission_policy": "bounded high-water arena reservation",
@@ -943,7 +943,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         },
         "live_topology": {
             "index_tree_count": 20,
-            "library_index_workspace_bytes": 204672,
+            "library_index_workspace_bytes": 245328,
             "large_profile_point_lookup_max_index_pages": 12,
             "large_profile_32_result_keyset_max_index_page_reads": 44,
             "large_profile_250000_edge_range_max_index_page_reads": 273455,

@@ -60,7 +60,7 @@ def test_analytical_geometry_is_ratcheted_to_production_constants() -> None:
     calculated_blob_work = frontier + 9 * 64 * ref_size + model.BLOB_CHUNK_BYTES
     assert calculated_blob_work == model.BLOB_WORKSPACE_BYTES
     assert model.BLOB_WORKSPACE_BYTES == 46_960
-    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 204_600
+    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 245_328
     assert (
         _forth_decimal_constant(
             "tui/applets/library/model.f",
@@ -144,7 +144,7 @@ def test_exact_checked_page_and_btree_geometry() -> None:
         "state-order/recency": (model.STATE_ORDER_GEOMETRY, 43, 32),
         "title-order": (model.TITLE_ORDER_GEOMETRY, 178, 32),
         "tag-postings": (model.TAG_POSTINGS_GEOMETRY, 69, 32),
-        "body-postings": (model.BODY_POSTINGS_GEOMETRY, 45, 1),
+        "search": (model.SEARCH_GEOMETRY, 256, 64),
         "collection-directory": (model.COLLECTION_DIRECTORY_GEOMETRY, 32, 24),
         "collection-order": (model.COLLECTION_ORDER_GEOMETRY, 40, 32),
         "collection-title": (model.COLLECTION_TITLE_GEOMETRY, 106, 32),
@@ -238,14 +238,14 @@ def test_exact_checked_page_and_btree_geometry() -> None:
     assert model.RID_DIRECTORY_GEOMETRY.monotonic_build_height_for(10_000_000) == 8
     assert model.RID_DIRECTORY_GEOMETRY.height_for(10_000_000) == 9
     assert (
-        model.BODY_POSTINGS_GEOMETRY.monotonic_build_height_for(
-            model.LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING
+        model.SEARCH_GEOMETRY.monotonic_build_height_for(
+            model.LIBRARY_SEARCH_ROW_CEILING
         )
         == 12
     )
     assert (
-        model.BODY_POSTINGS_GEOMETRY.height_for(
-            model.LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING
+        model.SEARCH_GEOMETRY.height_for(
+            model.LIBRARY_SEARCH_ROW_CEILING
         )
         == 12
     )
@@ -254,13 +254,16 @@ def test_exact_checked_page_and_btree_geometry() -> None:
 def test_current_text_profile_is_an_explicit_representative_not_a_content_cap() -> None:
     assert model.LIBRARY_TEXT_REPRESENTATIVE_BODY_BYTES == 4_096
     assert model.LIBRARY_TEXT_REPRESENTATIVE_TITLE_BYTES == 128
-    assert model.short_text_posting_position_ceiling(4_096) == 12_285
-    assert model.short_text_posting_position_ceiling(128) == 381
-    assert model.LIBRARY_CURRENT_TEXT_POSTING_POSITIONS_PER_DOCUMENT == 12_666
-    assert model.LIBRARY_CURRENT_TEXT_POSTING_POSITION_CEILING == 12_666_000_000
+    assert model.search_three_byte_piece_ceiling(4_096) == 4_096
+    assert model.search_three_byte_piece_ceiling(128) == 128
+    assert model.LIBRARY_SEARCH_PIECES_PER_DOCUMENT == 4_480
+    assert model.LIBRARY_SEARCH_PAIR_CEILING == 4_480_000_000
+    assert model.SEARCH_RUN_CHUNK_PIECES_MIN == 76
+    assert model.LIBRARY_SEARCH_RUN_ROWS_PER_DOCUMENT == 119
+    assert model.LIBRARY_SEARCH_ROW_CEILING == 4_599_000_001
     assert model.LIBRARY_TEXT_REPRESENTATIVE_BODY_BYTES < model.BLOB_CHUNK_BYTES
     with pytest.raises(ValueError):
-        model.short_text_posting_position_ceiling(-1)
+        model.search_three_byte_piece_ceiling(-1)
 
 
 def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
@@ -271,7 +274,7 @@ def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
     assert profile.revisions == 10_000_000
     assert profile.memberships == 10_000_000
     assert profile.tag_postings == 16_000_000
-    assert profile.body_postings == 12_666_000_000
+    assert profile.search_rows == 4_599_000_001
     assert profile.materialized_target_items == 0
     assert model.library_large_profile() is profile
     assert len(profile.indexes) == model.LIBRARY_INDEX_TREE_COUNT == 20
@@ -285,7 +288,7 @@ def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
         "state-order": 7,
         "title-order": 7,
         "tag-postings": 9,
-        "body-postings": 12,
+        "search": 12,
         "collection-directory": 6,
         "collection-order": 6,
         "collection-title": 6,
@@ -327,7 +330,7 @@ def test_large_profile_index_storage_is_an_explicit_scalar_bound() -> None:
         "state-order": 194_440,
         "title-order": 194_440,
         "tag-postings": 3_111_107,
-        "body-postings": 2_462_833_328,
+        "search": 894_249_994,
         "collection-directory": 19_441,
         "collection-order": 19_441,
         "collection-title": 19_441,
@@ -345,11 +348,11 @@ def test_large_profile_index_storage_is_an_explicit_scalar_bound() -> None:
     } == expected_pages
     assert (
         sum(index.page_count_upper_bound for index in profile.indexes)
-        == 2_477_533_276
+        == 908_949_942
     )
     assert (
         sum(index.storage_bytes_upper_bound for index in profile.indexes)
-        == 10_147_976_298_496
+        == 3_723_058_962_432
     )
     assert profile.materialized_target_items == 0
 
@@ -476,7 +479,7 @@ def test_deep_keyset_windows_cost_height_plus_bounded_output_pages() -> None:
 
 
 def test_reverse_keyset_cost_is_symmetric_with_the_mirrored_forward_range() -> None:
-    index = model.library_large_profile().index("body-postings")
+    index = model.library_large_profile().index("search")
     reverse_start = index.cardinality - 123_456
     reverse = model.reverse_keyset_page_cost(
         index.geometry,

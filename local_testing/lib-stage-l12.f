@@ -58,12 +58,11 @@ CREATE _LS12-content-next LIB-CONTENT-SIZE ALLOT
 CREATE _LS12-current LIBPA-CONTENT-DESCRIPTOR-SIZE ALLOT
 12 CONSTANT _LS12-text-u
 CREATE _LS12-text _LS12-text-u ALLOT
-\ A text of distinct words, so that its create spans several
-\ transactions: "w000 w001 ...", five bytes a word.  Each byte adds search
-\ postings, so the text is no longer than three publications need.
-12 CONSTANT _LS12-words
-_LS12-words 5 * CONSTANT _LS12-wide-u
-CREATE _LS12-wide _LS12-wide-u ALLOT
+\ A text of varied bytes, so that its run has enough chunks for its create
+\ to span several transactions.
+12288 CONSTANT _LS12-wide-u
+_LS12-wide-u XBUF _LS12-wide
+VARIABLE _LS12-seed
 CREATE _LS12-read-rid RID-SIZE ALLOT
 
 : _LS12-assert  ( flag -- )
@@ -163,15 +162,12 @@ CREATE _LS12-read-rid RID-SIZE ALLOT
     100 MOD 10 /MOD 48 + _LS12-text 6 + C! 48 + _LS12-text 7 + C!
     100 MOD 10 /MOD 48 + _LS12-text 10 + C! 48 + _LS12-text 11 + C! ;
 
+\ Bytes '0' to 'o' from a fixed seed.
 : _LS12-wide!  ( -- )
-    _LS12-words 0 DO
-        I 5 * _LS12-wide +
-        119 OVER C!
-        I 10 /MOD 10 /MOD
-        48 + 3 PICK 1+ C!
-        48 + 2 PICK 2 + C!
-        48 + OVER 3 + C!
-        32 SWAP 4 + C!
+    12345 _LS12-seed !
+    _LS12-wide-u 0 DO
+        _LS12-seed @ 1103515245 * 12345 + 0x7FFFFFFF AND DUP _LS12-seed !
+        16 RSHIFT 63 AND 48 + _LS12-wide I + C!
     LOOP ;
 
 : _LS12-create  ( rid text-a text-u -- status )

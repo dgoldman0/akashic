@@ -215,9 +215,17 @@ format not readable here"; there is no migration.
 ## Query and service
 
 Search is exact and case-sensitive. Titles and bodies use substring matching;
-tags use whole-value equality. Durable candidate indexes narrow the scan, then
+tags use whole-value equality. A durable search index narrows the scan, then
 Library verifies the current authoritative title, metadata, body, lifecycle,
 kind, media, and collection facts before returning a row.
+
+The index holds each document's distinct bytes and the distinct three-byte
+pieces of its title and body, padded with two zero bytes, so terms of one,
+two, or more bytes all find every document that contains them. A save writes
+only its document's run, the pieces it holds now and those the merged blocks
+hold for it; searches read waiting runs beside the blocks, so an edit's
+removed text stops matching at once. Upkeep merges the runs into the blocks,
+and saves merge too once more runs wait than the index's size allows.
 
 Corpus and collection pages are ordered by creation sequence and RID; history
 is ordered by revision and RID. Continuations contain those semantic boundary

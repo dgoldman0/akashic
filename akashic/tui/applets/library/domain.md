@@ -199,7 +199,7 @@ row-count staging limit.
 Other bounded surfaces remain intentional:
 
 - query pages contain at most 32 caller-owned rows;
-- adapter range calls and internal candidate batches have fixed work buffers;
+- adapter range calls, search pieces and merge steps have fixed work buffers;
 - body verification streams text chunks and preserves matcher state across
   chunk boundaries;
 - content reads may request a bounded range or stream to a caller callback;
@@ -216,10 +216,27 @@ scratch, and codec buffers are working-set budgets, not corpus capacities.
 ## Query contract
 
 Corpus search is exact and case-sensitive. Title and body fields use substring
-semantics; tags use whole-value equality. Candidate indexes reduce the search
-set, but every returned document is checked against current authoritative
-entry, metadata, collection, and streamed body facts. Tombstones are never
-discoverable.
+semantics; tags use whole-value equality. The search index narrows the
+search set, and every returned document is checked against current
+authoritative entry, metadata, collection, and streamed body facts.
+Tombstones are never discoverable.
+
+The search index holds each document's distinct bytes and the distinct
+three-byte pieces of its title and body, each field padded with two zero
+bytes at its end. A one-byte term reads the documents holding that byte. A
+two-byte term reads those holding a piece that begins with it; the padding
+gives every pair in a text such a piece, a pair at a field's end included. A
+longer term reads those holding up to eight of its pieces, spread over the
+term. Candidates come in creation order, so `AFTER` and `BEFORE` page every
+term the same way.
+
+A save writes its document's run: the pieces the document holds now, and the
+pieces the merged blocks hold for it. A search judges a document that has a
+run by its run and the others by the blocks, so an edit's removed pieces stop
+matching at once. Merge steps fold the runs into the blocks during upkeep,
+and after a save while more runs wait than four times the binary logarithm
+of the index's rows, at least sixteen. Each merge step is one staged
+mutation, so a crash leaves either the step done or the runs as they were.
 
 Requests can filter lifecycle, kind, media, and exact collection RID. Browse,
 collection, and history pages use stable semantic keysets. Corpus and

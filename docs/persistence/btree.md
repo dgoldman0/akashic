@@ -106,6 +106,14 @@ can use `PBTREE-ROOT-ADVANCE` to copy a current root and advance only its
 generation. `PBTREE-GET` reads committed pages and requires a current root;
 `PBTREE-GET-TX` reads transaction-visible pages and accepts current or
 next-generation roots while the paired transaction is active.
+`PBTREE-GET-CEILING-TX` reads the same view and answers the first entry
+whose key is at least the one given, or the last entry with a false flag
+when every key is smaller:
+
+```forth
+( key-a key-u root tree work -- key-a key-u value-a value-u found? status )
+PBTREE-GET-CEILING-TX
+```
 
 Fresh-bank builders can use:
 

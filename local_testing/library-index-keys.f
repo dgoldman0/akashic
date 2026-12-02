@@ -14,7 +14,6 @@ CREATE _LIK-key-b LIBPI-TITLE-KEY-SIZE ALLOT
 CREATE _LIK-title-a-nul 2 ALLOT
 CREATE _LIK-title-a-one 2 ALLOT
 CREATE _LIK-title-a-nul-b 3 ALLOT
-CREATE _LIK-body-4 4 ALLOT
 
 : _LIK-assert  ( flag -- )
     1 _LIK-checks +!
@@ -41,9 +40,7 @@ CREATE _LIK-body-4 4 ALLOT
     65 _LIK-title-a-nul C! 0 _LIK-title-a-nul 1+ C!
     65 _LIK-title-a-one C! 1 _LIK-title-a-one 1+ C!
     65 _LIK-title-a-nul-b C! 0 _LIK-title-a-nul-b 1+ C!
-    66 _LIK-title-a-nul-b 2 + C!
-    65 _LIK-body-4 C! 0 _LIK-body-4 1+ C!
-    66 _LIK-body-4 2 + C! 67 _LIK-body-4 3 + C! ;
+    66 _LIK-title-a-nul-b 2 + C! ;
 
 : _LIK-key-limits  ( -- )
     LIBPI-KEY-MAX 256 = _LIK-assert
@@ -57,7 +54,6 @@ CREATE _LIK-body-4 4 ALLOT
     LIBPI-RECENCY-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
     LIBPI-TITLE-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
     LIBPI-TAG-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
-    LIBPI-BODY-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
     LIBPI-EDGE-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
     LIBPI-MEMBERSHIP-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
     LIBPI-HISTORY-DOMAIN-KEY-SIZE LIBPI-KEY-SIZE? _LIK-assert
@@ -67,9 +63,6 @@ CREATE _LIK-body-4 4 ALLOT
     LIBPI-TAG-PREFIX-SIZE 29 = _LIK-assert
     LIBPI-TAG-ORDER-PREFIX-SIZE 37 = _LIK-assert
     LIBPI-TAG-KEY-SIZE 69 = _LIK-assert
-    LIBPI-BODY-PREFIX-SIZE 5 = _LIK-assert
-    LIBPI-BODY-ORDER-PREFIX-SIZE 13 = _LIK-assert
-    LIBPI-BODY-KEY-SIZE 45 = _LIK-assert
     LIBPI-STATE-ORDER-KEY-SIZE 43 = _LIK-assert
     LIBPI-COLLECTION-TITLE-PREFIX-SIZE 74 = _LIK-assert
     LIBPI-COLLECTION-TITLE-KEY-SIZE 106 = _LIK-assert
@@ -144,7 +137,7 @@ CREATE _LIK-body-4 4 ALLOT
     _LIK-key-b LIBPI-TITLE-PREFIX-SIZE
         COMPARE 0= _LIK-assert ;
 
-: _LIK-tag-and-body  ( -- )
+: _LIK-tags  ( -- )
     _LIK-title-a-nul 2 7 _LIK-rid-a _LIK-key-a LIBPI-TAG-KEY
         LIB-S-OK _LIK-status
     _LIK-title-a-one 2 7 _LIK-rid-a _LIK-key-b LIBPI-TAG-KEY
@@ -171,35 +164,6 @@ CREATE _LIK-body-4 4 ALLOT
     0 0 7 _LIK-rid-a _LIK-key-a LIBPI-TAG-KEY
         LIB-S-INVALID _LIK-status
     _LIK-key-a 2 7 _LIK-rid-a _LIK-key-a LIBPI-TAG-KEY
-        LIB-S-INVALID _LIK-status
-
-    S" A" 7 _LIK-rid-a _LIK-key-a LIBPI-BODY-KEY LIB-S-OK _LIK-status
-    _LIK-title-a-nul 2 7 _LIK-rid-a _LIK-key-b LIBPI-BODY-KEY
-        LIB-S-OK _LIK-status
-    _LIK-key-a LIBPI-BODY-KEY-SIZE
-    _LIK-key-b LIBPI-BODY-KEY-SIZE COMPARE 0< _LIK-assert
-    _LIK-title-a-nul 2 _LIK-key-a LIBPI-BODY-PREFIX
-        LIB-S-OK _LIK-status
-    _LIK-title-a-nul 2 8 _LIK-rid-a _LIK-key-b LIBPI-BODY-KEY
-        LIB-S-OK _LIK-status
-    _LIK-key-a LIBPI-BODY-KEY-SIZE
-    _LIK-key-b LIBPI-BODY-KEY-SIZE COMPARE 0< _LIK-assert
-    _LIK-title-a-nul 2 7 _LIK-rid-b _LIK-key-b LIBPI-BODY-KEY
-        LIB-S-OK _LIK-status
-    _LIK-key-a LIBPI-BODY-PREFIX-SIZE
-    _LIK-key-b LIBPI-BODY-PREFIX-SIZE
-        COMPARE 0= _LIK-assert
-    _LIK-title-a-nul 2 7 _LIK-key-b LIBPI-BODY-ORDER-PREFIX
-        LIB-S-OK _LIK-status
-    _LIK-key-a LIBPI-BODY-ORDER-PREFIX-SIZE
-    _LIK-key-b LIBPI-BODY-ORDER-PREFIX-SIZE COMPARE 0= _LIK-assert
-    _LIK-title-a-nul-b 3 7 _LIK-rid-a _LIK-key-a LIBPI-BODY-KEY
-        LIB-S-OK _LIK-status
-    _LIK-body-4 4 7 _LIK-rid-a _LIK-key-a LIBPI-BODY-KEY
-        LIB-S-INVALID _LIK-status
-    0 0 7 _LIK-rid-a _LIK-key-a LIBPI-BODY-KEY
-        LIB-S-INVALID _LIK-status
-    _LIK-key-a 2 7 _LIK-rid-a _LIK-key-a LIBPI-BODY-KEY
         LIB-S-INVALID _LIK-status ;
 
 : _LIK-state  ( -- )
@@ -358,7 +322,7 @@ CREATE _LIK-body-4 4 ALLOT
     _LIK-key-limits
     _LIK-rid-and-order
     _LIK-title
-    _LIK-tag-and-body
+    _LIK-tags
     _LIK-state
     _LIK-edge
     _LIK-collection

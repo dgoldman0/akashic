@@ -1388,38 +1388,43 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
     OVER R@ _PBTW.VALUE 2 PICK MOVE
     2DROP R@ _PBTW.VALUE R@ _PBTW.VALUE-U @ PERSIST-S-OK R> DROP ;
 
-: _PBT-GET-RUN-TX  ( work -- value-a value-u status )
+\ Descend the transaction's view to the leaf that would hold the work's
+\ key, into BUF0.
+: _PBT-LEAF-TX  ( work -- status )
     >R
     R@ _PBTW.TREE @ _PBTD.STORE @ R@ _PBTW.PSTORE-WORK @
         PSTORE-TX-READY? 0= IF
-        0 0 PERSIST-S-BUSY R> DROP EXIT
+        PERSIST-S-BUSY R> DROP EXIT
     THEN
     R@ _PBTW.ROOT @ R@ _PBTW.TREE @ _PBT-ROOT-MUTABLE? 0= IF
-        0 0 PERSIST-S-CONFLICT R> DROP EXIT
+        PERSIST-S-CONFLICT R> DROP EXIT
     THEN
     R@ _PBTW.ROOT @ _PBTR.PAGE @ -1 = IF
-        0 0 PERSIST-S-NOT-FOUND R> DROP EXIT
+        PERSIST-S-NOT-FOUND R> DROP EXIT
     THEN
     R@ _PBTW.ROOT @ _PBTR.PAGE @ R@ _PBTW.CURRENT-PAGE !
     R@ _PBTW.ROOT @ _PBTR.HEIGHT @ R@ _PBTW.DEPTH !
     0 R@ _PBTW.LEVEL !
     BEGIN R@ _PBTW.LEVEL @ R@ _PBTW.DEPTH @ 1- < WHILE
         R@ _PBTW.CURRENT-PAGE @ R@ _PBT-READ-TX
-        DUP IF 0 0 ROT R> DROP EXIT THEN DROP
+        ?DUP IF R> DROP EXIT THEN
         R@ _PBTW.BUF0
         R@ _PBTW.DEPTH @ R@ _PBTW.LEVEL @ -
-        R@ _PBT-NODE-VALID? 0= IF
-            0 0 PERSIST-S-CORRUPT R> DROP EXIT
-        THEN
+        R@ _PBT-NODE-VALID? 0= IF PERSIST-S-CORRUPT R> DROP EXIT THEN
         R@ _PBTW.BUF0 R@ _PBT-BRANCH-CHOOSE
             R@ _PBTW.BUF0 _PBTB-CHILD@ R@ _PBTW.CURRENT-PAGE !
         1 R@ _PBTW.LEVEL +!
     REPEAT
     R@ _PBTW.CURRENT-PAGE @ R@ _PBT-READ-TX
-    DUP IF 0 0 ROT R> DROP EXIT THEN DROP
+    ?DUP IF R> DROP EXIT THEN
     R@ _PBTW.BUF0 1 R@ _PBT-NODE-VALID? 0= IF
-        0 0 PERSIST-S-CORRUPT R> DROP EXIT
+        PERSIST-S-CORRUPT R> DROP EXIT
     THEN
+    R> DROP PERSIST-S-OK ;
+
+: _PBT-GET-RUN-TX  ( work -- value-a value-u status )
+    >R
+    R@ _PBT-LEAF-TX ?DUP IF 0 0 ROT R> DROP EXIT THEN
     R@ _PBTW.BUF0 R@ _PBT-LEAF-LOWER 0= IF
         DROP 0 0 PERSIST-S-NOT-FOUND R> DROP EXIT
     THEN
@@ -1427,6 +1432,29 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
     DUP R@ _PBTW.VALUE-U !
     OVER R@ _PBTW.VALUE 2 PICK MOVE
     2DROP R@ _PBTW.VALUE R@ _PBTW.VALUE-U @ PERSIST-S-OK R> DROP ;
+
+\ The first entry whose key is at least the work's key, in the
+\ transaction's view; when every key is smaller, the last entry, with
+\ FOUND? false.  The key and value are copies valid until the next
+\ operation on the work.
+: _PBT-CEILING-RUN-TX  ( work -- key-a key-u value-a value-u found? status )
+    >R
+    R@ _PBT-LEAF-TX ?DUP IF >R 0 0 0 0 0 R> R> DROP EXIT THEN
+    R@ _PBTW.BUF0 _PBTN.COUNT @ 0= IF
+        0 0 0 0 0 PERSIST-S-NOT-FOUND R> DROP EXIT
+    THEN
+    R@ _PBTW.BUF0 R@ _PBT-LEAF-LOWER DROP
+    DUP R@ _PBTW.BUF0 _PBTN.COUNT @ < IF
+        -1
+    ELSE
+        DROP R@ _PBTW.BUF0 _PBTN.COUNT @ 1- 0
+    THEN
+    SWAP
+    DUP R@ _PBTW.BUF0 _PBTL-KEY$ TUCK R@ _PBTW.KEY2 SWAP MOVE
+    SWAP R@ _PBTW.BUF0 _PBTL-VALUE$
+    DUP R@ _PBTW.VALUE-U ! R@ _PBTW.VALUE SWAP MOVE
+    R@ _PBTW.KEY2 SWAP R@ _PBTW.VALUE R@ _PBTW.VALUE-U @ 4 ROLL
+    PERSIST-S-OK R> DROP ;
 
 : _PBT-PREPARE-GET  ( key-a key-u root tree work -- status )
     >R
@@ -1452,6 +1480,18 @@ _PBTW-RANGE-CURSOR-OFF 8 + CONSTANT PBTREE-WORK-SIZE
     DUP >R _PBT-PREPARE-GET
     DUP IF R@ _PBT-END-OP >R 0 0 R> R> DROP EXIT THEN DROP
     R@ _PBT-GET-RUN-TX
+    DUP R@ _PBT-END-OP >R DROP R> R> DROP ;
+
+\ The entry at or after KEY in the transaction's view, or the last entry
+\ with FOUND? false when every key is smaller; NOT-FOUND in an empty tree.
+: PBTREE-GET-CEILING-TX
+  ( key-a key-u root tree work -- key-a key-u value-a value-u found? status )
+    DUP _PBT-WORK-ENTRY-STATUS DUP IF
+        >R 2DROP 2DROP DROP 0 0 0 0 0 R> EXIT
+    THEN DROP
+    DUP >R _PBT-PREPARE-GET
+    DUP IF R@ _PBT-END-OP >R 0 0 0 0 0 R> R> DROP EXIT THEN DROP
+    R@ _PBT-CEILING-RUN-TX
     DUP R@ _PBT-END-OP >R DROP R> R> DROP ;
 
 : _PBT-PREPARE-MUTATION
