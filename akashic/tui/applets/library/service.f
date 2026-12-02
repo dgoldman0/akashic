@@ -2457,9 +2457,11 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     LIBRARY-REPOSITORY-COMPACTION-BEGIN ;
 
 \ One step of the Library's upkeep: a compaction under way takes its next
-\ step, and one starts when it is due; otherwise a step merges the search
-\ index's waiting runs into its blocks.  A compaction step that fails gives
-\ the compaction up; the next one starts again once it is due.
+\ step, and one starts when it is due; otherwise a packing run takes its
+\ next step when old loose texts wait for one and the volume has room,
+\ and otherwise a step merges the search index's waiting runs into its
+\ blocks.  A compaction step that fails gives the compaction up; the next
+\ one starts again once it is due.
 : _LIBSVC-DIRECT-MAINTAIN  ( service-work -- repository-status )
     _LSW.SERVICE @ DUP _LS.REPOSITORY @ SWAP _LS.REPOSITORY-WORK @
     DUP LIBRARY-REPOSITORY-COMPACTION-STATE@
@@ -2478,6 +2480,11 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     ELSE
         DROP 2DUP LIBRARY-REPOSITORY-COMPACTION-DUE? IF
             _LIBSVC-MAINTAIN-START EXIT
+        THEN
+        DUP LIBRARY-REPOSITORY-PACK-DUE? IF
+            2DUP LIBRARY-REPOSITORY-PACK-STEP
+            DUP LIBRARY-REPOSITORY-S-NOT-FOUND <> IF NIP NIP EXIT THEN
+            DROP
         THEN
         DUP LIBRARY-REPOSITORY-SEARCH-PENDING@ 0> IF
             LIBRARY-REPOSITORY-SEARCH-MERGE EXIT

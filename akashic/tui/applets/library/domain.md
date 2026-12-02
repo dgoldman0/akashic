@@ -305,7 +305,12 @@ for what a compaction writes, its live records and at most the index as it
 stands, `LIBRARY-SERVICE-MAINTAIN` starts one with budgets from those
 bytes and takes one step of it each call; the applet's tick calls it.
 A step that fails gives the compaction up, and a later call starts
-again once one is due.
+again once one is due. With no compaction under way or due, the call
+takes a step of a packing run once the loose texts that only kept
+revisions name weigh a pack's size and the volume has that much free:
+the run writes them as deltas into a new pack a bounded share of text a
+step, then moves them into it in one commit and unlinks their files.
+Otherwise it merges the search index's waiting runs.
 
 ## Applet lens and qualification
 

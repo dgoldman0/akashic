@@ -723,7 +723,7 @@ traversal, but callbacks within that window retain the cursor path and
 one-page cache instead of reopening an operation for every row. Blob ranges
 account for one complete manifest path per touched chunk.
 
-The Library index workspace is exactly 245,776 bytes. Its largest constituents
+The Library index workspace is exactly 246,224 bytes. Its largest constituents
 are one 17,672-byte B+tree workspace, one 46,960-byte blob workspace, one
 34,000-byte object store workspace with its 32 KiB chunk buffer, one
 10,832-byte reclaim workspace, one 44,744-byte B+tree audit workspace, one
@@ -733,7 +733,13 @@ from, the current/old document and collection stages, one 4,032-byte page
 scratch area, one 32 KiB content scratch window, and the search index's
 40,656 bytes: a 16,448-byte piece set whose memory a merge step's 1,370
 ops share, 12,288 bytes of decoded (piece, creation) pairs, two 1,328-byte
-run cursors, a 1,024-byte candidate batch, and key, block and chunk buffers. The caller-owned `PSTORE` workspace, record buffer, cache, cache
+run cursors, a 1,024-byte candidate batch, and key, block and chunk buffers.
+The weight of the texts waiting for a packing run, the audit's count of
+them, a whole-text read's buffer, a packing run's state, its 64-byte delta
+descriptor and its 136-byte delta workspace take 432 bytes more, and the
+two 48-byte objects rows the workspace holds, each 8 bytes longer for the
+creation a waiting text's candidate row is keyed by, 16 more. The
+caller-owned `PSTORE` workspace, record buffer, cache, cache
 frames, and cold ownership map remain separate. The map capacity is supplied
 to the sole current `LIBPA-INDEX-WORK-INIT` signature; cold open discovers the
 largest valid root-slot page count while holding a clean store transaction.

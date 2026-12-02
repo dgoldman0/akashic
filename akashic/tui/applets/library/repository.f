@@ -1114,6 +1114,25 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     R> LIBRARY-REPOSITORY-INDEX-WORK@
     LIBPA-SEARCH-MERGE-STEP ;
 
+: _LIBREPO-PACK-BODY  ( unused repository work -- status )
+    >R NIP LIBRARY-REPOSITORY-ADAPTER@
+    R> LIBRARY-REPOSITORY-INDEX-WORK@
+    LIBPA-PACK-STEP ;
+
+\ One step of packing old loose texts as deltas: NOT-FOUND when there is
+\ nothing to pack now.
+: LIBRARY-REPOSITORY-PACK-STEP  ( repository work -- status )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
+        2DROP LIBRARY-REPOSITORY-S-INVALID EXIT
+    THEN
+    >R >R 0 ['] _LIBREPO-PACK-BODY R> R>
+    LIBRARY-REPOSITORY-WITH-OWNER ;
+
+\ Whether the Library's upkeep has a packing step to take.
+: LIBRARY-REPOSITORY-PACK-DUE?  ( work -- flag )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF DROP 0 EXIT THEN
+    LIBRARY-REPOSITORY-INDEX-WORK@ LIBPA-PACK-DUE? ;
+
 \ One step of merging the search index's waiting runs into its blocks.
 : LIBRARY-REPOSITORY-SEARCH-MERGE  ( repository work -- status )
     DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
@@ -1469,6 +1488,8 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
         2DROP LIBRARY-REPOSITORY-S-BUSY EXIT
     THEN
     OVER _LR.GUARD @ >R
+    \ A packing run under way ends; the next open sweeps its pack away.
+    DUP _LRW.INDEX LIBPA-PACK-ABANDON
     DUP LIBRARY-REPOSITORY-WORK-SIZE 0 FILL
     DROP
     LIBRARY-REPOSITORY-SIZE 0 FILL

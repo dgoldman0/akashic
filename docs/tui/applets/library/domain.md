@@ -147,17 +147,19 @@ volume's root, so the files are `/library/root-0` and the rest.
 
 The validated A/B root selects one data bank. The application-root page names
 Library's logical generation, mutation sequence, aggregate counts, bootstrap
-identity, ordered-index roots, reclamation state, and the object store's
-next sequence number, youngest pack and spare pack. Documents, collections,
+identity, ordered-index roots, reclamation state, the object store's next
+sequence number, youngest pack and spare pack, and the weight of the loose
+texts that wait for a packing run. Documents, collections,
 receipts, membership, history, search postings, and the texts' locations,
 references, ages and pending deletions are index populations; metadata are
 immutable blobs. Each revision's text is a file of its own under `objects/`,
 named by its digest, once it is at least the volume's bytes per inode long
 and the volume's names hold 64 bytes; shorter texts, and every text on
-MP64FS, are appended to the youngest pack under `packs/`. A history row names
-its text by digest and length, so identical texts in two documents or two
-revisions share one file. Compaction copies index rows and records and leaves
-the texts where they are.
+MP64FS, are appended to the youngest pack under `packs/`. Packing later
+moves old loose texts into delta packs there. A history row names its text by
+digest and length, so identical texts in two documents or two revisions share
+one file. Compaction copies index rows and records and leaves the texts where
+they are.
 
 A text that no revision names any more waits in `pending` until a settle
 deletes its pending row in a commit of its own and then unlinks its file;
@@ -172,11 +174,13 @@ settle's commit and its unlinks leaves files that the next sweep removes.
 When the volume has no room for a save, the Library frees space by deleting
 the oldest kept revisions that are no longer current, in age order, so each
 document keeps an unbroken run of its newest revisions and a deleted one
-reads as gone. A loose text goes once no revision names it. A pack goes
-whole: once every non-current revision created before its boundary is gone
-and it holds dead records or claimed space past its length, the texts
-something still names are copied into the spare pack, which becomes the youngest, the pack waits in `pending` like
-a loose text, and a new spare takes the space it freed. Each of the
+reads as gone. A loose text goes once no revision names it. An append pack
+goes whole: once every non-current revision created before its boundary is
+gone and it holds dead records or claimed space past its length, the texts
+something still names are copied into the spare pack, which becomes the
+youngest, the pack waits in `pending` like a loose text, and a new spare
+takes the space it freed. A delta pack goes as soon as none of its records is
+named, with nothing to copy. Each of the
 reclaim's commits is one transaction whose pages come from a pool of
 reusable pages that ordinary commits leave alone, 5(2H+1)+20 pages at the
 tallest tree's height H, and from pages earlier commits retired, so the
@@ -184,6 +188,33 @@ reclaim runs on a volume without a free block. The service runs a save
 again after each round that freed files, and answers Storage full
 (`LIBRARY-SERVICE-S-NO-SPACE`) once only current revisions and live texts
 are left.
+
+Packing turns old loose texts into deltas. A loose text that only kept
+revisions no longer current name waits for a packing run in a candidate row of
+the `age` tree, keyed after every age row by the newest creation among those
+revisions and its digest, and counts at the larger of its file's bytes and the
+volume's bytes per inode, since each such file takes an inode. Once the
+waiting texts weigh a pack's size S, the volume's bytes ÷ 64, and the volume
+has S free, the service's upkeep runs a packing run between other operations
+(`LIBRARY-SERVICE-MAINTAIN`, after a compaction under way or due and before
+the search merge). The run takes the oldest waiting texts until their weights
+reach S and writes them, a sixteenth of S of text a step, into
+`packs/tmp-0000000000000000`: document by document, newest first, each
+document's newest text whole and each older one as a delta from the one
+before it, or whole where the delta saves nothing, until the next record would
+take the pack past S. Each text is checked against its digest as it is read,
+and each delta is applied back and compared before it is written. The last
+step renames the pack to its sequence number, moves the texts' `objects` rows
+into it in one commit that keeps the logical generation, since no reader sees
+a change, and settles, so the loose files go once that commit is durable. A
+text that a revision names again while a run is under way leaves its record
+dead. A restore of a delta-packed text, or a save of the same text, gives it a
+file of its own again first, so a delta pack never holds a text a current
+revision names, and the reclaim never copies one. A text longer than S stays
+loose. Reading a delta-packed version rebuilds it from its document's newest
+text in that pack, in memory sized by the versions on the way. A fault during
+a run leaves at most a temporary pack, a published pack no row names, or files
+a settle did not reach, which the next open's sweep removes.
 
 Cold open does not trust that embedded reclamation header by itself. Before a
 nonempty workspace becomes ready, the adapter uses two caller-owned bytes per

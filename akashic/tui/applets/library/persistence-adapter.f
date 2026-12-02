@@ -50,7 +50,7 @@ PERSIST-S-NO-SPACE  CONSTANT LIBPA-S-NO-SPACE
 \ Its first five bytes name a Library root; the last three its format.  A
 \ root with the Library's name and another format is refused as FORMAT.
 CREATE _LIBPA-ROOT-MAGIC
-65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 54 C,  \ "AKLPA016"
+65 C, 75 C, 76 C, 80 C, 65 C, 48 C, 49 C, 55 C,  \ "AKLPA017"
 5 CONSTANT _LIBPA-ROOT-NAME-U
 
 \ The sole current application-root payload within one neutral checked page.
@@ -67,7 +67,8 @@ CREATE _LIBPA-ROOT-MAGIC
 \ reclaim is draining into the spare, and how far it has copied, are zero
 \ when there is none.  SEGMENT-DEAD counts the bytes of the segment's
 \ records and blobs that a later one replaced, which only compaction takes
-\ back.  Flags are zero.
+\ back.  LOOSE-AGED sums the weights of the loose texts that wait for a
+\ packing run.  Flags are zero.
 
  0 CONSTANT _LIBPAR-MAGIC
  8 CONSTANT _LIBPAR-FLAGS
@@ -88,7 +89,8 @@ CREATE _LIBPA-ROOT-MAGIC
 1544 CONSTANT _LIBPAR-DRAIN-PACK
 1552 CONSTANT _LIBPAR-DRAIN-OFFSET
 1560 CONSTANT _LIBPAR-SEGMENT-DEAD
-1568 CONSTANT _LIBPAR-RESERVED
+1568 CONSTANT _LIBPAR-LOOSE-AGED
+1576 CONSTANT _LIBPAR-RESERVED
 
 \ One kept revision's content, as a history row holds it: the revision's
 \ content revision, kind, media, length, the mutation sequence that made
@@ -102,12 +104,15 @@ CREATE _LIBPA-ROOT-MAGIC
  32 CONSTANT _LIBPAH-DIGEST
  64 CONSTANT LIBPA-HISTORY-VALUE-SIZE
 
-\ An objects row: where a text's record lies and how many history rows name
-\ the text.  A pack row: how far the pack is written, the size claimed for
-\ it, the newest creation sequence among the revisions whose texts it holds,
-\ its state, and the bytes of its records no objects row names any more.
+\ An objects row: where a text's record lies, how many history rows name
+\ the text, and for a loose text that waits for a packing run the creation
+\ its candidate row is keyed by, else zero.  A pack row: how far the pack
+\ is written, the size claimed for it, the newest creation sequence among
+\ the revisions whose texts it holds, its state, and the bytes of its
+\ records no objects row names any more.
 OBJS-LOC-SIZE CONSTANT _LIBPAO-COUNT
-_LIBPAO-COUNT 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
+_LIBPAO-COUNT 8 + CONSTANT _LIBPAO-AGED
+_LIBPAO-AGED 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
 
  0 CONSTANT _LIBPAK-LENGTH
  8 CONSTANT _LIBPAK-SIZE
@@ -118,6 +123,7 @@ _LIBPAO-COUNT 8 + CONSTANT LIBPA-OBJECT-ROW-SIZE
 1 CONSTANT _LIBPAK-OPEN      \ the youngest pack, taking short texts
 2 CONSTANT _LIBPAK-SEALED    \ cut at its size
 3 CONSTANT _LIBPAK-SPARE     \ claimed, waiting for a reclaim's copy
+4 CONSTANT _LIBPAK-DELTA     \ a packing run's, gone with its last text
 
 \ Largest current Library segment payload.  Content bytes never inhabit this
 \ workspace; texts live in the object store.  The record holds the entry,
@@ -186,6 +192,17 @@ _LIBPACR-COLLECTION LIBPA-COLLECTION-SIZE +
     DUP 0< IF 2DROP 0 EXIT THEN
     0 ?DO DUP I + C@ IF DROP 0 UNLOOP EXIT THEN LOOP
     DROP -1 ;
+
+\ The big-endian number at SOURCE, as index keys hold it.
+: _LIBPIX-U64-BE@  ( source -- nonnegative-u )
+    DUP 8 + SWAP 0
+    BEGIN
+        2 PICK 2 PICK <>
+    WHILE
+        1 PICK C@ SWAP 8 LSHIFT OR
+        SWAP 1+ SWAP
+    REPEAT
+    >R 2DROP R> ;
 
 : _LIBPA-PERSIST>STATUS  ( persist-status -- adapter-status )
     DUP PERSIST-STATUS? 0= IF
@@ -1135,6 +1152,62 @@ _LIBPIX-VISIT-BOUNDED-OFF 8 +
 _LIBPIX-ZIG-AGREE-OFF 8 +
     CONSTANT _LIBPIX-ZIG-I-OFF
 _LIBPIX-ZIG-I-OFF 8 +
+    CONSTANT _LIBPIX-LOOSE-AGED-OFF
+_LIBPIX-LOOSE-AGED-OFF 8 +
+    CONSTANT _LIBPIX-AGED-N-OFF
+_LIBPIX-AGED-N-OFF 8 +
+    CONSTANT _LIBPIX-AGED-W-OFF
+_LIBPIX-AGED-W-OFF 8 +
+    CONSTANT _LIBPIX-READ-A-OFF
+_LIBPIX-READ-A-OFF 8 +
+    CONSTANT _LIBPIX-READ-U-OFF
+_LIBPIX-READ-U-OFF 8 +
+    CONSTANT _LIBPIX-READ-DIGEST-OFF
+_LIBPIX-READ-DIGEST-OFF 8 +
+    CONSTANT _LIBPIX-PK-STATE-OFF
+_LIBPIX-PK-STATE-OFF 8 +
+    CONSTANT _LIBPIX-PK-LIST-A-OFF
+_LIBPIX-PK-LIST-A-OFF 8 +
+    CONSTANT _LIBPIX-PK-LIST-N-OFF
+_LIBPIX-PK-LIST-N-OFF 8 +
+    CONSTANT _LIBPIX-PK-ORDER-A-OFF
+_LIBPIX-PK-ORDER-A-OFF 8 +
+    CONSTANT _LIBPIX-PK-I-OFF
+_LIBPIX-PK-I-OFF 8 +
+    CONSTANT _LIBPIX-PK-OFF-OFF
+_LIBPIX-PK-OFF-OFF 8 +
+    CONSTANT _LIBPIX-PK-BOUNDARY-OFF
+_LIBPIX-PK-BOUNDARY-OFF 8 +
+    CONSTANT _LIBPIX-PK-SEQ-OFF
+_LIBPIX-PK-SEQ-OFF 8 +
+    CONSTANT _LIBPIX-PK-BASE-A-OFF
+_LIBPIX-PK-BASE-A-OFF 8 +
+    CONSTANT _LIBPIX-PK-BASE-U-OFF
+_LIBPIX-PK-BASE-U-OFF 8 +
+    CONSTANT _LIBPIX-PK-BASE-OFF-OFF
+_LIBPIX-PK-BASE-OFF-OFF 8 +
+    CONSTANT _LIBPIX-PK-BASE-ITEM-OFF
+_LIBPIX-PK-BASE-ITEM-OFF 8 +
+    CONSTANT _LIBPIX-PK-OUT-A-OFF
+_LIBPIX-PK-OUT-A-OFF 8 +
+    CONSTANT _LIBPIX-PK-CHECK-A-OFF
+_LIBPIX-PK-CHECK-A-OFF 8 +
+    CONSTANT _LIBPIX-PK-CAP-OFF
+_LIBPIX-PK-CAP-OFF 8 +
+    CONSTANT _LIBPIX-PK-PAYLOAD-U-OFF
+_LIBPIX-PK-PAYLOAD-U-OFF 8 +
+    CONSTANT _LIBPIX-PK-BUDGET-OFF
+_LIBPIX-PK-BUDGET-OFF 8 +
+    CONSTANT _LIBPIX-PK-WEIGHT-OFF
+_LIBPIX-PK-WEIGHT-OFF 8 +
+    CONSTANT _LIBPIX-PK-DROPS-OFF
+_LIBPIX-PK-DROPS-OFF 8 +
+    CONSTANT _LIBPIX-PK-OLD-LOC-OFF
+_LIBPIX-PK-OLD-LOC-OFF OBJS-LOC-SIZE +
+    CONSTANT _LIBPIX-PK-DESC-OFF
+_LIBPIX-PK-DESC-OFF OBJS-DELTA-DESC-SIZE +
+    CONSTANT _LIBPIX-PK-TDELTA-OFF
+_LIBPIX-PK-TDELTA-OFF TDELTA-WORK-SIZE +
     CONSTANT LIBPA-INDEX-WORK-SIZE
 _LIBPIX-SET-A-OFF CONSTANT _LIBPIX-OPS-PIECES-OFF
 _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
@@ -1249,6 +1322,34 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
 : _LIBPIX.VISIT-BOUNDED  ( work -- a ) _LIBPIX-VISIT-BOUNDED-OFF + ;
 : _LIBPIX.ZIG-AGREE  ( work -- a ) _LIBPIX-ZIG-AGREE-OFF + ;
 : _LIBPIX.ZIG-I  ( work -- a ) _LIBPIX-ZIG-I-OFF + ;
+: _LIBPIX.LOOSE-AGED  ( work -- a ) _LIBPIX-LOOSE-AGED-OFF + ;
+: _LIBPIX.AGED-N  ( work -- a ) _LIBPIX-AGED-N-OFF + ;
+: _LIBPIX.AGED-W  ( work -- a ) _LIBPIX-AGED-W-OFF + ;
+: _LIBPIX.READ-A  ( work -- a ) _LIBPIX-READ-A-OFF + ;
+: _LIBPIX.READ-U  ( work -- a ) _LIBPIX-READ-U-OFF + ;
+: _LIBPIX.READ-DIGEST  ( work -- a ) _LIBPIX-READ-DIGEST-OFF + ;
+: _LIBPIX.PK-STATE  ( work -- a ) _LIBPIX-PK-STATE-OFF + ;
+: _LIBPIX.PK-LIST-A  ( work -- a ) _LIBPIX-PK-LIST-A-OFF + ;
+: _LIBPIX.PK-LIST-N  ( work -- a ) _LIBPIX-PK-LIST-N-OFF + ;
+: _LIBPIX.PK-ORDER-A  ( work -- a ) _LIBPIX-PK-ORDER-A-OFF + ;
+: _LIBPIX.PK-I  ( work -- a ) _LIBPIX-PK-I-OFF + ;
+: _LIBPIX.PK-OFF  ( work -- a ) _LIBPIX-PK-OFF-OFF + ;
+: _LIBPIX.PK-BOUNDARY  ( work -- a ) _LIBPIX-PK-BOUNDARY-OFF + ;
+: _LIBPIX.PK-SEQ  ( work -- a ) _LIBPIX-PK-SEQ-OFF + ;
+: _LIBPIX.PK-BASE-A  ( work -- a ) _LIBPIX-PK-BASE-A-OFF + ;
+: _LIBPIX.PK-BASE-U  ( work -- a ) _LIBPIX-PK-BASE-U-OFF + ;
+: _LIBPIX.PK-BASE-OFF  ( work -- a ) _LIBPIX-PK-BASE-OFF-OFF + ;
+: _LIBPIX.PK-BASE-ITEM  ( work -- a ) _LIBPIX-PK-BASE-ITEM-OFF + ;
+: _LIBPIX.PK-OUT-A  ( work -- a ) _LIBPIX-PK-OUT-A-OFF + ;
+: _LIBPIX.PK-CHECK-A  ( work -- a ) _LIBPIX-PK-CHECK-A-OFF + ;
+: _LIBPIX.PK-CAP  ( work -- a ) _LIBPIX-PK-CAP-OFF + ;
+: _LIBPIX.PK-PAYLOAD-U  ( work -- a ) _LIBPIX-PK-PAYLOAD-U-OFF + ;
+: _LIBPIX.PK-BUDGET  ( work -- a ) _LIBPIX-PK-BUDGET-OFF + ;
+: _LIBPIX.PK-WEIGHT  ( work -- a ) _LIBPIX-PK-WEIGHT-OFF + ;
+: _LIBPIX.PK-DROPS  ( work -- a ) _LIBPIX-PK-DROPS-OFF + ;
+: _LIBPIX.PK-OLD-LOC  ( work -- a ) _LIBPIX-PK-OLD-LOC-OFF + ;
+: _LIBPIX.PK-DESC  ( work -- a ) _LIBPIX-PK-DESC-OFF + ;
+: _LIBPIX.PK-TDELTA  ( work -- a ) _LIBPIX-PK-TDELTA-OFF + ;
 
 : _LIBPIX.MAGIC         ( work -- a ) _LIBPIX-MAGIC-OFF + ;
 : _LIBPIX.SELF          ( work -- a ) _LIBPIX-SELF-OFF + ;
@@ -1854,9 +1955,11 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     THEN ;
 
 \ The object sequence and the pack numbers are counts or zero; a drain
-\ under way has a spare to copy into, and none has no offset.
+\ under way has a spare to copy into, and none has no offset.  The
+\ weights of texts waiting for a packing run are a count.
 : _LIBPA-ROOT-OBJECTS?  ( payload -- flag )
     DUP _LIBPAR-OBJECT-SEQUENCE + @ 0< IF DROP 0 EXIT THEN
+    DUP _LIBPAR-LOOSE-AGED + @ 0< IF DROP 0 EXIT THEN
     DUP _LIBPAR-DRAIN-OFFSET + @ 0< IF DROP 0 EXIT THEN
     DUP _LIBPAR-DRAIN-PACK + @ DUP 0< IF 2DROP 0 EXIT THEN
     IF
@@ -1957,6 +2060,8 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
         DROP R> DROP LIBPA-S-CORRUPT EXIT
     THEN
     R@ _LIBPIX.SEGMENT-DEAD !
+    R@ _LIBPIX.PAGE _LIBPAR-LOOSE-AGED + @
+        R@ _LIBPIX.LOOSE-AGED !
     R@ _LIBPIX.PAGE _LIBPAR-RESERVED +
         PERSIST-PAGE-PAYLOAD-SIZE _LIBPAR-RESERVED -
         _LIBPA-ZERO? 0= IF
@@ -2017,6 +2122,8 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
         R@ _LIBPIX.PAGE _LIBPAR-DRAIN-OFFSET + !
     R@ _LIBPIX.SEGMENT-DEAD @
         R@ _LIBPIX.PAGE _LIBPAR-SEGMENT-DEAD + !
+    R@ _LIBPIX.LOOSE-AGED @
+        R@ _LIBPIX.PAGE _LIBPAR-LOOSE-AGED + !
     R@ _LIBPIX.INTERMEDIATE @ IF
         R@ _LIBPIX.PSTORE-WORK @ PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @
             R@ _LIBPIX.MUTATION-END !
@@ -2365,6 +2472,7 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     0 R@ _LIBPIX.DRAIN-PACK !
     0 R@ _LIBPIX.DRAIN-OFFSET !
     0 R@ _LIBPIX.SEGMENT-DEAD !
+    0 R@ _LIBPIX.LOOSE-AGED !
     0 R@ _LIBPIX.AUDIT-MAP-U !
     R@ _LIBPIX.BOOTSTRAP-ID RID-SIZE 0 FILL
     0 R@ _LIBPIX.STAGING-ACTIVE !
@@ -2372,6 +2480,24 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     R@ _LIBPIX-MUTATION-RESET
     _LIBPIX-STATE-READY R@ _LIBPIX.STATE !
     R> DROP LIBPA-S-ABSENT ;
+
+\ Free the text a whole read holds.
+: _LIBPIX-READ-FREE  ( index-work -- )
+    DUP _LIBPIX.READ-A @ ?DUP IF FREE THEN
+    0 SWAP _LIBPIX.READ-A ! ;
+
+\ Free what a packing run holds and end it.  The open sweep removes its
+\ temporary pack.
+: _LIBPIX-PACK-FREE  ( index-work -- )
+    >R
+    R@ _LIBPIX.PK-LIST-A @ ?DUP IF FREE THEN 0 R@ _LIBPIX.PK-LIST-A !
+    R@ _LIBPIX.PK-ORDER-A @ ?DUP IF FREE THEN 0 R@ _LIBPIX.PK-ORDER-A !
+    R@ _LIBPIX.PK-BASE-A @ ?DUP IF FREE THEN 0 R@ _LIBPIX.PK-BASE-A !
+    R@ _LIBPIX.PK-OUT-A @ ?DUP IF FREE THEN 0 R@ _LIBPIX.PK-OUT-A !
+    R@ _LIBPIX-READ-FREE
+    0 R@ _LIBPIX.PK-LIST-N ! 0 R@ _LIBPIX.PK-STATE !
+    0 R@ _LIBPIX.PK-BASE-ITEM !
+    R> DROP ;
 
 : _LIBPIX-OPEN-RUN  ( index-work -- status )
     >R
@@ -2402,10 +2528,13 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     _LIBPIX-STATE-READY R@ _LIBPIX.STATE !
     R> DROP LIBPA-S-OK ;
 
+\ Open the index from its selected root.  A packing run under way ends:
+\ the open sweep that follows an open removes its temporary pack.
 : LIBPA-INDEX-OPEN  ( adapter index-work -- status )
     2DUP _LIBPIX-ENTER DUP IF
         >R 2DROP R> EXIT
     THEN DROP
+    DUP _LIBPIX-PACK-FREE
     DUP ['] _LIBPIX-OPEN-RUN _LIBPIX-WORK-CATCH
     ROT ROT _LIBPIX-LEAVE ;
 
@@ -3478,14 +3607,284 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R@ _LIBPIX.YOUNGEST-PACK @ R@ _LIBPIX-PACK-ROW-PUT
     R> DROP ;
 
-\ Make CONTENT's text present and count one more reference to it: a text
-\ the objects tree names is counted, a new one is written first.  A text
-\ a restore names always exists already.
+\ ---------------------------------------------------------------------
+\ Packs let go, and texts read whole
+\ ---------------------------------------------------------------------
+
+\ The row at or after KEY in the staged tree, or the last row with FOUND?
+\ false when every key is smaller.
+: _LIBPIX-CEILING-STAGED-TX
+  ( key-a key-u tree-index index-work -- key-a key-u value-a value-u found? status )
+    >R
+    R@ _LIBPIX.STAGING-ACTIVE @ 0= IF
+        _LIBPA-DROP3 0 0 0 0 0 LIBPA-S-CONFLICT R> DROP EXIT
+    THEN
+    DUP R@ _LIBPIX-STAGING-ROOT OVER R@ _LIBPIX-TREE ROT DROP
+    R@ _LIBPIX.BTREE-WORK PBTREE-GET-CEILING-TX
+    _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ Delete a row the staged tree must hold.
+: _LIBPIX-DELETE-STAGED-EXISTING
+  ( key-a key-u tree-index index-work -- status )
+    _LIBPIX-DELETE-STAGED
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN ;
+
+\ A pack let go whole waits in the pending tree under an identity whose
+\ first 24 bytes are zero and whose last 8 hold its sequence number.
+: _LIBPIX-PACK-ID!  ( sequence destination -- )
+    DUP LIBPI-OBJECT-KEY-SIZE 0 FILL
+    LIBPI-OBJECT-KEY-SIZE 8 - + _LIBPI-U64-BE! ;
+
+\ Let pack SEQUENCE go, whose row PACK-ROW holds: the row leaves, and the
+\ file waits in the pending tree, as a location without an offset, until
+\ both root slots pass this commit.
+: _LIBPIX-PACK-GO  ( sequence index-work -- status )
+    >R
+    R@ _LIBPIX.VALUE OBJS-LOC-SIZE 0 FILL
+    OBJS-PACKED R@ _LIBPIX.VALUE OBJS-LOC.KIND !
+    DUP R@ _LIBPIX.VALUE OBJS-LOC.SEQ !
+    -1 R@ _LIBPIX.VALUE OBJS-LOC.OFFSET !
+    R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + @
+        R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + @ MAX
+        R@ _LIBPIX.VALUE OBJS-LOC.BYTES !
+    DUP R@ _LIBPIX-PACK-KEY! ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-PACK-KEY-SIZE _LIBPIX-PACKS
+        R@ _LIBPIX-DELETE-STAGED-EXISTING ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.KEY1 _LIBPIX-PACK-ID!
+    R@ _LIBPIX.LOGICAL-GENERATION @ 1+ R@ _LIBPIX.KEY1 R@ _LIBPIX.KEY0
+        LIBPI-PENDING-KEY _LIBPA-LIB>STATUS ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-PENDING-KEY-SIZE R@ _LIBPIX.VALUE OBJS-LOC-SIZE
+        _LIBPIX-PENDING R@ _LIBPIX-PUT-STAGED
+    R> DROP ;
+
+\ BYTES of pack SEQUENCE's records that no objects row names any more.  A
+\ delta pack goes as soon as none of its records is named: a packing run
+\ put only texts no current revision names into it, so nothing in it is
+\ ever copied.
+: _LIBPIX-PACK-DEAD+  ( bytes sequence index-work -- status )
+    >R
+    DUP R@ _LIBPIX-PACK-ROW-STAGED@
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    SWAP R@ _LIBPIX.PACK-ROW _LIBPAK-DEAD + +!
+    R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + @ _LIBPAK-DELTA =
+    R@ _LIBPIX.PACK-ROW _LIBPAK-DEAD + @
+        R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + @ >= AND IF
+        R> _LIBPIX-PACK-GO EXIT
+    THEN
+    R> _LIBPIX-PACK-ROW-PUT ;
+
+\ The sink of a text read whole: each part goes to its place in READ-A.
+: _LIBPIX-READ-SINK
+  ( logical-offset source-a source-u index-work -- persist-status )
+    >R
+    DUP 0< 3 PICK 0< OR IF _LIBPA-DROP3 R> DROP PERSIST-S-CORRUPT EXIT THEN
+    2 PICK OVER + R@ _LIBPIX.READ-U @ > IF
+        _LIBPA-DROP3 R> DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    ROT R@ _LIBPIX.READ-A @ + SWAP MOVE
+    R> DROP PERSIST-S-OK ;
+
+\ Read the TEXT-U bytes named DIGEST that LOC holds whole into memory of
+\ their own size, which READ-A then holds, and check them against the
+\ digest.
+: _LIBPIX-READ-WHOLE  ( loc digest text-u index-work -- status )
+    >R
+    R@ _LIBPIX-READ-FREE
+    DUP 1 MAX ALLOCATE IF DROP _LIBPA-DROP3 R> DROP LIBPA-S-CAPACITY EXIT THEN
+    R@ _LIBPIX.READ-A ! DUP R@ _LIBPIX.READ-U !
+    OVER R@ _LIBPIX.READ-DIGEST !
+    0 OVER ['] _LIBPIX-READ-SINK R@
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+    OBJS-READ-RANGE _LIBPA-PERSIST>STATUS
+    ?DUP 0= IF
+        SHA3-256-BEGIN
+        R@ _LIBPIX.READ-A @ R@ _LIBPIX.READ-U @ SHA3-256-ADD
+        R@ _LIBPIX.READ-DIGEST @ SHA3-256-END-COMPARE
+        IF LIBPA-S-OK ELSE LIBPA-S-CORRUPT THEN
+    THEN
+    DUP IF R@ _LIBPIX-READ-FREE THEN
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
+\ Loose texts waiting for a packing run
+\ ---------------------------------------------------------------------
+\ A loose text that only kept revisions no longer current name waits for
+\ a packing run in a candidate row of the age tree, keyed 0xFF || the
+\ newest creation among those revisions || digest, after every age row,
+\ so a run takes the oldest texts first.  The row holds the text's
+\ weight, the larger of its file's bytes and the volume's bytes per
+\ inode, since each such file takes an inode, and LOOSE-AGED sums the
+\ weights.  The text's objects row names the creation its candidate row
+\ is keyed by, or zero.  A text whose file is longer than a pack stays
+\ loose.
+
+: _LIBPIX-AGED-KEY!  ( created digest index-work -- status )
+    _LIBPIX.KEY0 LIBPI-AGED-KEY _LIBPA-LIB>STATUS ;
+
+\ The weight of the loose text OBJECT-ROW names.
+: _LIBPIX-LOOSE-WEIGHT  ( index-work -- weight )
+    DUP _LIBPIX.OBJECT-ROW OBJS-LOC.BYTES @
+    SWAP _LIBPIX-OBJECTS-STORE OBJS-LOOSE-MIN@ MAX ;
+
+\ Whether a packing run can take the text OBJECT-ROW names: a file of its
+\ own no longer than a pack.
+: _LIBPIX-PACKABLE?  ( index-work -- flag )
+    DUP _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-LOOSE = IF
+        DUP _LIBPIX.OBJECT-ROW OBJS-LOC.BYTES @
+        SWAP _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ <= EXIT
+    THEN
+    DROP 0 ;
+
+\ DIGEST, whose staged objects row OBJECT-ROW holds, no longer waits for
+\ a run: its candidate row goes with its weight, and the objects row names
+\ no creation.  The caller writes or deletes the objects row.
+: _LIBPIX-AGED-DROP  ( digest index-work -- status )
+    >R
+    R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + @ ?DUP 0= IF
+        DROP R> DROP LIBPA-S-OK EXIT
+    THEN
+    SWAP R@ _LIBPIX-AGED-KEY! ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-AGED-KEY-SIZE _LIBPIX-AGE R@ _LIBPIX-GET-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    8 <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    @ DUP R@ _LIBPIX.LOOSE-AGED @ > IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    NEGATE R@ _LIBPIX.LOOSE-AGED +!
+    0 R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + !
+    R@ _LIBPIX.KEY0 LIBPI-AGED-KEY-SIZE _LIBPIX-AGE
+        R@ _LIBPIX-DELETE-STAGED-EXISTING
+    R> DROP ;
+
+\ The reference row KEY1 holds, in the staged trees: its revision's
+\ creation, and whether the revision is kept but no longer current, which
+\ its age row records.
+: _LIBPIX-REFERENCE-AGE  ( index-work -- created aged? status )
+    >R
+    R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE +
+    DUP RID-SIZE + _LIBPIX-U64-BE@
+    R@ _LIBPIX.KEY0 LIBPI-HISTORY-DOMAIN-KEY _LIBPA-LIB>STATUS
+    ?DUP IF 0 0 ROT R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-HISTORY-DOMAIN-KEY-SIZE _LIBPIX-HISTORY
+        R@ _LIBPIX-GET-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP NIP 0 0 ROT R> DROP EXIT THEN
+    LIBPA-HISTORY-VALUE-SIZE <> IF DROP 0 0 LIBPA-S-CORRUPT R> DROP EXIT THEN
+    _LIBPAH-CREATED + @
+    DUP R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE +
+    DUP RID-SIZE + _LIBPIX-U64-BE@
+    R@ _LIBPIX.KEY0 LIBPI-AGE-KEY _LIBPA-LIB>STATUS
+    ?DUP IF 0 SWAP R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-AGE-KEY-SIZE _LIBPIX-AGE R@ _LIBPIX-GET-STAGED-TX
+    NIP NIP
+    DUP 0= IF DROP -1 LIBPA-S-OK R> DROP EXIT THEN
+    DUP LIBPA-S-NOT-FOUND = IF DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+    0 SWAP R> DROP ;
+
+\ The reference row at or after KEY1 in the staged tree, into KEY1:
+\ FOUND? false past the rows of the digest KEY1 begins with.
+: _LIBPIX-REFERENCE-NEXT-TX  ( index-work -- found? status )
+    >R
+    R@ _LIBPIX.KEY1 LIBPI-REFERENCE-KEY-SIZE _LIBPIX-REFERENCES
+        R@ _LIBPIX-CEILING-STAGED-TX
+    DUP LIBPA-S-NOT-FOUND = IF DROP _LIBPA-DROP5 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF >R _LIBPA-DROP5 0 R> R> DROP EXIT THEN
+    0= IF _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT THEN
+    2DROP
+    LIBPI-REFERENCE-KEY-SIZE <> IF DROP 0 LIBPA-S-CORRUPT R> DROP EXIT THEN
+    DUP R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE _LIBPA-BYTES= 0= IF
+        DROP 0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    R@ _LIBPIX.KEY1 LIBPI-REFERENCE-KEY-SIZE MOVE
+    -1 LIBPA-S-OK R> DROP ;
+
+\ Whether every revision that names DIGEST is kept but no longer current,
+\ from its reference rows in the staged tree, and the newest creation
+\ among them.
+: _LIBPIX-TEXT-AGED?  ( digest index-work -- created aged? status )
+    >R
+    R@ _LIBPIX.KEY1 LIBPI-REFERENCE-KEY-SIZE 0 FILL
+    R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE MOVE
+    0
+    BEGIN
+        R@ _LIBPIX-REFERENCE-NEXT-TX ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    WHILE
+        R@ _LIBPIX-REFERENCE-AGE ?DUP IF NIP NIP 0 SWAP R> DROP EXIT THEN
+        0= IF DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+        MAX
+        R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE RID-SIZE + +
+        DUP _LIBPIX-U64-BE@ 1+ SWAP _LIBPI-U64-BE!
+    REPEAT
+    DUP 0> LIBPA-S-OK R> DROP ;
+
+\ After a revision that names DIGEST stopped being current or went, the
+\ text waits for a packing run once its file is its own and fits a pack
+\ and every revision still naming it is kept but no longer current.
+: _LIBPIX-AGED-CHECK  ( digest index-work -- status )
+    >R
+    DUP R@ _LIBPIX-OBJECT-ROW-STAGED@
+    DUP LIBPA-S-NOT-FOUND = IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + @ R@ _LIBPIX-PACKABLE? 0= OR IF
+        DROP R> DROP LIBPA-S-OK EXIT
+    THEN
+    DUP R@ _LIBPIX-TEXT-AGED? ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+    0= IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    DUP R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + !
+    OVER R@ _LIBPIX-AGED-KEY! ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX-LOOSE-WEIGHT DUP R@ _LIBPIX.VALUE !
+        R@ _LIBPIX.LOOSE-AGED +!
+    R@ _LIBPIX.KEY0 LIBPI-AGED-KEY-SIZE R@ _LIBPIX.VALUE 8
+        _LIBPIX-AGE R@ _LIBPIX-PUT-STAGED ?DUP IF NIP R> DROP EXIT THEN
+    R> _LIBPIX-OBJECT-ROW-PUT ;
+
+\ Whether CONTENT's text, which a pack holds, would get a file of its own
+\ if it were new: a delta pack never holds a text a current revision
+\ names.
+: _LIBPIX-TEXT-UNPACK?  ( index-work -- flag )
+    DUP _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED <> IF DROP 0 EXIT THEN
+    DUP _LIBPIX.CONTENT _LIBPAC.DATA-U @
+    SWAP _LIBPIX-OBJECTS-STORE OBJS-LOOSE? ;
+
+\ Give CONTENT's packed text a file of its own again before a revision
+\ names it once more; its record stays in its pack as dead bytes.
+: _LIBPIX-TEXT-UNPACK  ( index-work -- status )
+    >R
+    R@ _LIBPIX.OBJECT-ROW R@ _LIBPIX.PK-OLD-LOC OBJS-LOC-SIZE MOVE
+    R@ _LIBPIX.PK-OLD-LOC R@ _LIBPIX.CONTENT _LIBPAC.DIGEST
+    R@ _LIBPIX.CONTENT _LIBPAC.DATA-U @ R@ _LIBPIX-READ-WHOLE
+    ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-OBJECT-SEQUENCE-NEXT ?DUP IF
+        NIP R@ _LIBPIX-READ-FREE R> DROP EXIT
+    THEN
+    R@ _LIBPIX.CONTENT _LIBPAC.DATA-U @ SWAP
+    R@ _LIBPIX.CONTENT _LIBPAC.DIGEST SWAP
+    ['] _LIBPIX-MEMORY-SOURCE SWAP
+    R@ _LIBPIX.READ-A @ SWAP
+    R@ _LIBPIX.OBJECT-ROW R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+    OBJS-PUT-LOOSE _LIBPA-PERSIST>STATUS
+    R@ _LIBPIX-READ-FREE
+    ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.PK-OLD-LOC OBJS-LOC.BYTES @
+    R@ _LIBPIX.PK-OLD-LOC OBJS-LOC.SEQ @ R> _LIBPIX-PACK-DEAD+ ;
+
+\ Make CONTENT's text present and count one more reference to it.  A text
+\ the objects tree names is counted; it no longer waits for a packing run,
+\ since a current revision names it, and a long one a pack holds gets a
+\ file of its own first.  A new text is written first.  A text a restore
+\ names always exists already.
 : _LIBPIX-TEXT-PUT  ( index-work -- status )
     >R
     R@ _LIBPIX.CONTENT _LIBPAC.DIGEST R@ _LIBPIX-OBJECT-ROW-STAGED@
     DUP LIBPA-S-OK = IF
-        DROP 1 R@ _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + +!
+        DROP
+        R@ _LIBPIX-TEXT-UNPACK? IF
+            R@ _LIBPIX-TEXT-UNPACK ?DUP IF R> DROP EXIT THEN
+        THEN
+        R@ _LIBPIX.CONTENT _LIBPAC.DIGEST R@ _LIBPIX-AGED-DROP
+        ?DUP IF R> DROP EXIT THEN
+        1 R@ _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + +!
         R@ _LIBPIX.CONTENT _LIBPAC.DIGEST R@ _LIBPIX-OBJECT-ROW-PUT
         R> DROP EXIT
     THEN
@@ -3499,6 +3898,7 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     THEN
     ?DUP IF R> DROP EXIT THEN
     1 R@ _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + !
+    0 R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + !
     R@ _LIBPIX.CONTENT _LIBPAC.DIGEST R@ _LIBPIX-OBJECT-ROW-PUT
     R> DROP ;
 
@@ -3531,17 +3931,19 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     _LIBPIX-REFERENCES R@ _LIBPIX-PUT-STAGED
     R> DROP ;
 
-\ The age row of DESCRIPTOR, a kept revision a newer one replaced.
+\ The age row of DESCRIPTOR, a kept revision a newer one replaced; its
+\ text may then wait for a packing run.
 : _LIBPIX-AGE-PUT  ( descriptor index-work -- status )
     >R
-    R@ _LIBPIX-AGE-KEY! ?DUP IF R> DROP EXIT THEN
+    DUP R@ _LIBPIX-AGE-KEY! ?DUP IF NIP R> DROP EXIT THEN
     R@ _LIBPIX.KEY0 LIBPI-AGE-KEY-SIZE R@ _LIBPIX.VALUE 0
-    _LIBPIX-AGE R@ _LIBPIX-PUT-STAGED
-    R> DROP ;
+    _LIBPIX-AGE R@ _LIBPIX-PUT-STAGED ?DUP IF NIP R> DROP EXIT THEN
+    _LIBPAC.DIGEST R> _LIBPIX-AGED-CHECK ;
 
 \ One reference fewer to DIGEST's text.  A text left without references
-\ leaves the objects tree for the pending tree, under the logical
-\ generation this mutation publishes, with its location.
+\ stops waiting for a packing run and leaves the objects tree for the
+\ pending tree, under the logical generation this mutation publishes, with
+\ its location.
 : _LIBPIX-TEXT-RELEASE  ( digest index-work -- status )
     >R
     DUP R@ _LIBPIX-OBJECT-ROW-STAGED@ ?DUP IF
@@ -3552,18 +3954,16 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R@ _LIBPIX.OBJECT-ROW _LIBPAO-COUNT + @ IF
         R> _LIBPIX-OBJECT-ROW-PUT EXIT
     THEN
+    DUP R@ _LIBPIX-AGED-DROP ?DUP IF NIP R> DROP EXIT THEN
     DUP R@ _LIBPIX-OBJECT-KEY! ?DUP IF NIP R> DROP EXIT THEN
     R@ _LIBPIX.KEY0 LIBPI-OBJECT-KEY-SIZE _LIBPIX-OBJECTS
         R@ _LIBPIX-DELETE-STAGED
     ?DUP IF NIP R> DROP EXIT THEN
-    \ A packed text's record stays in its pack as dead bytes.
+    \ A packed text's record stays in its pack as dead bytes, and a delta
+    \ pack goes with its last named record.
     R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED = IF
-        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW-STAGED@
-        DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
-        ?DUP IF NIP R> DROP EXIT THEN
         R@ _LIBPIX.OBJECT-ROW OBJS-LOC.BYTES @
-            R@ _LIBPIX.PACK-ROW _LIBPAK-DEAD + +!
-        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW-PUT
+        R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-DEAD+
         ?DUP IF NIP R> DROP EXIT THEN
     THEN
     R@ _LIBPIX.LOGICAL-GENERATION @ 1+ SWAP R@ _LIBPIX.KEY0
@@ -3573,14 +3973,10 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     _LIBPIX-PENDING R@ _LIBPIX-PUT-STAGED
     R> DROP ;
 
-\ Delete a row the staged tree must hold.
-: _LIBPIX-DELETE-STAGED-EXISTING
-  ( key-a key-u tree-index index-work -- status )
-    _LIBPIX-DELETE-STAGED
-    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN ;
-
 \ Remove the kept revision DESCRIPTOR: its history, reference and, unless
-\ it is CURRENT?, age rows, and its reference to its text.
+\ it is CURRENT?, age rows, and its reference to its text.  The text of a
+\ current revision that other revisions still name may then wait for a
+\ packing run.
 : _LIBPIX-REVISION-DELETE  ( descriptor current? index-work -- status )
     >R
     OVER R@ _LIBPIX-HISTORY-KEY! ?DUP IF NIP NIP R> DROP EXIT THEN
@@ -3589,12 +3985,15 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     OVER R@ _LIBPIX-REFERENCE-KEY! ?DUP IF NIP NIP R> DROP EXIT THEN
     R@ _LIBPIX.KEY0 LIBPI-REFERENCE-KEY-SIZE _LIBPIX-REFERENCES
         R@ _LIBPIX-DELETE-STAGED-EXISTING ?DUP IF NIP NIP R> DROP EXIT THEN
-    0= IF
-        DUP R@ _LIBPIX-AGE-KEY! ?DUP IF NIP R> DROP EXIT THEN
+    DUP 0= IF
+        OVER R@ _LIBPIX-AGE-KEY! ?DUP IF NIP NIP R> DROP EXIT THEN
         R@ _LIBPIX.KEY0 LIBPI-AGE-KEY-SIZE _LIBPIX-AGE
-            R@ _LIBPIX-DELETE-STAGED-EXISTING ?DUP IF NIP R> DROP EXIT THEN
+            R@ _LIBPIX-DELETE-STAGED-EXISTING ?DUP IF NIP NIP R> DROP EXIT THEN
     THEN
-    _LIBPAC.DIGEST R> _LIBPIX-TEXT-RELEASE ;
+    SWAP _LIBPAC.DIGEST DUP R@ _LIBPIX-TEXT-RELEASE
+    ?DUP IF NIP NIP R> DROP EXIT THEN
+    SWAP IF R> _LIBPIX-AGED-CHECK EXIT THEN
+    DROP R> DROP LIBPA-S-OK ;
 
 : _LIBPIX-COMMIT-FINALIZE  ( primary-status index-work -- final-status )
     >R
@@ -4117,16 +4516,6 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
 \ and the others from the blocks.  Merge passes fold the runs into the
 \ blocks a bounded step at a time.
 
-: _LIBPIX-U64-BE@  ( source -- nonnegative-u )
-    DUP 8 + SWAP 0
-    BEGIN
-        2 PICK 2 PICK <>
-    WHILE
-        1 PICK C@ SWAP 8 LSHIFT OR
-        SWAP 1+ SWAP
-    REPEAT
-    >R 2DROP R> ;
-
 : _LIBPIX-GRAM1  ( c -- code ) 16 LSHIFT 0x01000000 OR ;
 
 : _LIBPIX-GRAM3  ( c0 c1 c2 -- code )
@@ -4344,17 +4733,6 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
         R@ _LIBPIX-DELETE-STAGED-EXISTING
     ?DUP IF >R 2DROP 2DROP R> R> DROP EXIT THEN
     R> _LIBPIX-BLOCK-PUT ;
-
-: _LIBPIX-CEILING-STAGED-TX
-  ( key-a key-u tree-index index-work -- key-a key-u value-a value-u found? status )
-    >R
-    R@ _LIBPIX.STAGING-ACTIVE @ 0= IF
-        _LIBPA-DROP3 0 0 0 0 0 LIBPA-S-CONFLICT R> DROP EXIT
-    THEN
-    DUP R@ _LIBPIX-STAGING-ROOT OVER R@ _LIBPIX-TREE ROT DROP
-    R@ _LIBPIX.BTREE-WORK PBTREE-GET-CEILING-TX
-    _LIBPA-PERSIST>STATUS
-    R> DROP ;
 
 \ ---------------------------------------------------------------------
 \ Folding changes into the blocks
@@ -6530,7 +6908,8 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
 
 \ A restore names the retained revision's text again: a new history row
 \ for it, with the new domain and content revisions and creation, and one
-\ more reference to the text, which is not copied.
+\ more reference to the text, which is not copied unless it is a long
+\ text a pack holds, which gets a file of its own again.
 : _LIBPIX-DOCUMENT-RESTORE-STAGE  ( index-work -- status )
     >R
     R@ _LIBPIX.RETAINED-CONTENT R@ _LIBPIX.CONTENT
@@ -6805,11 +7184,35 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
     DROP R@ _LIBPIX.PACK-ROW LIBPA-PACK-ROW-SIZE MOVE
     R> DROP LIBPA-S-OK ;
 
-\ Objects rows: each names a reference group, and a packed text's pack
-\ has a row.  PAGE-ID counts them.
+\ An objects row that names a creation waits for a packing run: its text
+\ is a file of its own, and its candidate row is there.  AGED-N counts
+\ them and AGED-W sums their candidate rows' weights.
+: _LIBPIX-AUDIT-AGED-ROW  ( digest index-work -- status )
+    >R
+    R@ _LIBPIX.OBJECT-ROW _LIBPAO-AGED + @ ?DUP 0= IF
+        DROP R> DROP LIBPA-S-OK EXIT
+    THEN
+    R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-LOOSE <> IF
+        2DROP R> DROP LIBPA-S-CORRUPT EXIT
+    THEN
+    SWAP R@ _LIBPIX-AGED-KEY! ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-AGED-KEY-SIZE
+    _LIBPIX-AGE R@ _LIBPIX-ROOT _LIBPIX-AGE R@ _LIBPIX-TREE
+    R@ _LIBPIX.BTREE-WORK PBTREE-GET
+    DUP PERSIST-S-NOT-FOUND = IF DROP 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    ?DUP IF _LIBPA-PERSIST>STATUS NIP NIP R> DROP EXIT THEN
+    8 <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    @ DUP 0> 0= IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.AGED-W +! 1 R@ _LIBPIX.AGED-N +!
+    R> DROP LIBPA-S-OK ;
+
+\ Objects rows: each names a reference group, a packed text's pack has a
+\ row, and a text waiting for a packing run has its candidate row.
+\ PAGE-ID counts them.
 : _LIBPIX-AUDIT-OBJECTS  ( index-work -- status )
     >R
     0 R@ _LIBPIX.PAGE-ID !
+    0 R@ _LIBPIX.AGED-N ! 0 R@ _LIBPIX.AGED-W !
     _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
     BEGIN
         _LIBPIX-OBJECTS R@ _LIBPIX-AUDIT-NEXT
@@ -6821,7 +7224,7 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
         THEN
         ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
         R@ _LIBPIX-OBJECT-ROW-TAKE ?DUP IF NIP NIP R> DROP EXIT THEN
-        2DROP
+        DROP R@ _LIBPIX-AUDIT-AGED-ROW ?DUP IF R> DROP EXIT THEN
         1 R@ _LIBPIX.PAGE-ID +!
         R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-PACKED = IF
             R@ _LIBPIX.OBJECT-ROW OBJS-LOC.SEQ @ R@ _LIBPIX-PACK-ROW@
@@ -6860,25 +7263,35 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
     AGAIN ;
 
 \ Age rows: each names a history row whose revision it records the
-\ creation of.
+\ creation of.  The candidate rows after them are exactly those the objects
+\ rows name, and their weights are LOOSE-AGED.
 : _LIBPIX-AUDIT-AGE  ( index-work -- status )
     >R
     _LIBPIX-AGE R@ _LIBPIX-AUDIT-CURSOR ?DUP IF R> DROP EXIT THEN
     BEGIN
         _LIBPIX-AGE R@ _LIBPIX-AUDIT-NEXT
         DUP LIBPA-S-NOT-FOUND = IF
-            DROP _LIBPA-DROP4 R> DROP LIBPA-S-OK EXIT
+            DROP _LIBPA-DROP4
+            R@ _LIBPIX.AGED-N @ 0=
+            R@ _LIBPIX.AGED-W @ R@ _LIBPIX.LOOSE-AGED @ = AND
+            IF LIBPA-S-OK ELSE LIBPA-S-CORRUPT THEN
+            R> DROP EXIT
         THEN
         ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
         2DROP
-        LIBPI-AGE-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
-        R@ _LIBPIX.KEY1 LIBPI-AGE-KEY-SIZE MOVE
-        R@ _LIBPIX.KEY1 8 + R@ _LIBPIX.KEY1 8 + RID-SIZE + _LIBPIX-U64-BE@
-            R@ _LIBPIX-LOAD-HISTORY
-        DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
-        ?DUP IF R> DROP EXIT THEN
-        R@ _LIBPIX.STAGE _LIBPAC.CREATED @ R@ _LIBPIX.KEY1 _LIBPIX-U64-BE@
-            <> IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+        OVER C@ LIBPI-AGED-MARK = IF
+            LIBPI-AGED-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+            DROP -1 R@ _LIBPIX.AGED-N +!
+        ELSE
+            LIBPI-AGE-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+            R@ _LIBPIX.KEY1 LIBPI-AGE-KEY-SIZE MOVE
+            R@ _LIBPIX.KEY1 8 + R@ _LIBPIX.KEY1 8 + RID-SIZE + _LIBPIX-U64-BE@
+                R@ _LIBPIX-LOAD-HISTORY
+            DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+            ?DUP IF R> DROP EXIT THEN
+            R@ _LIBPIX.STAGE _LIBPAC.CREATED @ R@ _LIBPIX.KEY1 _LIBPIX-U64-BE@
+                <> IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+        THEN
     AGAIN ;
 
 : _LIBPIX-TEXT-AUDIT  ( index-work -- status )
@@ -6981,9 +7394,10 @@ OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
     R> DROP ;
 
 \ Unlink the file a settled pending item named: a text with a file of its
-\ own that no objects row names again, or a drained pack, whose location
-\ has no offset.  A packed text's bytes go with its pack.  FREED counts
-\ the bytes of the files that went.
+\ own whose objects row does not name such a file again, as when a packing
+\ run moved it, or a pack let go whole, whose location has no offset.  A
+\ packed text's bytes go with its pack.  FREED counts the bytes of the
+\ files that went.
 : _LIBPIX-PENDING-UNLINK  ( item index-work -- status )
     >R
     DUP LIBPI-PENDING-KEY-SIZE +
@@ -6994,7 +7408,12 @@ OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
     DUP OBJS-LOC.KIND @ OBJS-LOOSE <> IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
     OBJS-LOC.BYTES @ SWAP
     8 + DUP R@ _LIBPIX-OBJECT-ROW@
-    DUP LIBPA-S-OK = IF DROP 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    DUP LIBPA-S-OK = IF
+        DROP R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-LOOSE = IF
+            2DROP R> DROP LIBPA-S-OK EXIT
+        THEN
+        LIBPA-S-NOT-FOUND
+    THEN
     DUP LIBPA-S-NOT-FOUND <> IF NIP NIP R> DROP EXIT THEN DROP
     R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-UNLINK-LOOSE
     _LIBPA-PERSIST>STATUS
@@ -7061,12 +7480,6 @@ OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
 \ it removes nothing.
 
 OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
-
-\ A pack let go whole waits in the pending tree under an identity whose
-\ first 24 bytes are zero and whose last 8 hold its sequence number.
-: _LIBPIX-PACK-ID!  ( sequence destination -- )
-    DUP LIBPI-OBJECT-KEY-SIZE 0 FILL
-    LIBPI-OBJECT-KEY-SIZE 8 - + _LIBPI-U64-BE! ;
 
 \ Whether a pending row names ID, a text's digest or a pack's identity.
 : _LIBPIX-PENDING-HOLDS?  ( id index-work -- flag status )
@@ -7500,11 +7913,12 @@ OBJS-CHUNK-SIZE OBJS-ENTRY-SIZE / CONSTANT _LIBPIX-SWEEP-BATCH
 \ time.
 
 \ A kept revision's deletion changes its history, reference and age rows,
-\ its text's objects row, and when the text goes, its pack's row and a
-\ pending row.  A copy into the spare changes the text's objects row and
-\ the spare's row; finishing a drain changes three pack rows and adds a
-\ pending row.
-6 CONSTANT _LIBPIX-REVISION-OPS
+\ its text's objects row, and when the text goes, its candidate row or its
+\ pack's row and a pending row, and when a delta pack goes with it, a
+\ second pending row.  A copy into the spare changes the text's objects
+\ row and the spare's row; finishing a drain changes three pack rows and
+\ adds a pending row.
+7 CONSTANT _LIBPIX-REVISION-OPS
 2 CONSTANT _LIBPIX-COPY-OPS
 4 CONSTANT _LIBPIX-DRAIN-END-OPS
 
@@ -7553,6 +7967,9 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         THEN
         ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
         2DROP
+        \ The candidate rows of texts waiting for a packing run follow
+        \ every age row.
+        OVER C@ LIBPI-AGED-MARK = IF 2DROP R> _LIBPIX-AGE-DIGESTS EXIT THEN
         DUP LIBPI-AGE-KEY-SIZE <> IF 2DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
         DROP R@ _LIBPIX.RESULT-N @ R@ _LIBPIX-AGE-ITEM
             LIBPI-AGE-KEY-SIZE MOVE
@@ -7714,21 +8131,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
         R> DROP EXIT
     THEN
-    R@ _LIBPIX.VALUE OBJS-LOC-SIZE 0 FILL
-    OBJS-PACKED R@ _LIBPIX.VALUE OBJS-LOC.KIND !
-    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.VALUE OBJS-LOC.SEQ !
-    -1 R@ _LIBPIX.VALUE OBJS-LOC.OFFSET !
-    R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + @
-        R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + @ MAX
-        R@ _LIBPIX.VALUE OBJS-LOC.BYTES !
-    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX-PACK-KEY! ?DUP IF R> DROP EXIT THEN
-    R@ _LIBPIX.KEY0 LIBPI-PACK-KEY-SIZE _LIBPIX-PACKS
-        R@ _LIBPIX-DELETE-STAGED-EXISTING ?DUP IF R> DROP EXIT THEN
-    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX.KEY1 _LIBPIX-PACK-ID!
-    R@ _LIBPIX.LOGICAL-GENERATION @ 1+ R@ _LIBPIX.KEY1 R@ _LIBPIX.KEY0
-        LIBPI-PENDING-KEY _LIBPA-LIB>STATUS ?DUP IF R> DROP EXIT THEN
-    R@ _LIBPIX.KEY0 LIBPI-PENDING-KEY-SIZE R@ _LIBPIX.VALUE OBJS-LOC-SIZE
-        _LIBPIX-PENDING R@ _LIBPIX-PUT-STAGED ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.DRAIN-PACK @ R@ _LIBPIX-PACK-GO ?DUP IF R> DROP EXIT THEN
     0 R@ _LIBPIX.DRAIN-PACK !
     0 R@ _LIBPIX.DRAIN-OFFSET !
     R@ _LIBPIX.YOUNGEST-PACK @ ?DUP IF
@@ -7885,10 +8288,572 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     R> SWAP ;
 
 \ ---------------------------------------------------------------------
+\ Packing old loose texts
+\ ---------------------------------------------------------------------
+\ A packing run takes the oldest texts that wait in candidate rows, until
+\ their weights reach a pack's size S, and writes them into the temporary
+\ pack tmp-0000000000000000 in the packs folder: document by document,
+\ newest first, each document's newest text whole and each older one as
+\ a delta from the one written before it, or whole where a delta saves
+\ nothing, until the next record would take the pack past S.  The writing
+\ takes several of the Library's upkeep steps, a sixteenth of S of text a
+\ step but at least one text, and other operations may run between them,
+\ so each text is checked again before it is read and before it moves.
+\ The last step publishes the pack under a new sequence number, moves the
+\ texts' objects rows into it in one commit that keeps the logical
+\ generation, since no reader sees a change, and settles, so the loose
+\ files go once that commit is durable.  A text that another revision
+\ named meanwhile leaves its record dead from the start.  Each text is
+\ checked against its digest when it is read, and each delta is applied
+\ back and compared before it is written, so a packed version reads back
+\ exactly; a read rebuilds it from its document's newest text in the
+\ pack, in memory sized by the versions on the way.
+
+\ An item of a run: a text's digest, the document and creation of the
+\ newest revision naming it, its weight and length, the file it is read
+\ from, and the record written for it, of kind zero until then and -1
+\ for a text longer than an empty pack, which stops waiting.
+  0 CONSTANT _LIBPKI-DIGEST
+ 32 CONSTANT _LIBPKI-RID
+ 64 CONSTANT _LIBPKI-CREATED
+ 72 CONSTANT _LIBPKI-WEIGHT
+ 80 CONSTANT _LIBPKI-TEXT-U
+ 88 CONSTANT _LIBPKI-OLD-LOC
+120 CONSTANT _LIBPKI-NEW-LOC
+152 CONSTANT _LIBPKI-SIZE
+
+\ The temporary pack's number: one run at a time writes it.
+0 CONSTANT _LIBPIX-PACK-TMP
+
+: _LIBPIX-PK-ITEM  ( index index-work -- item )
+    _LIBPIX.PK-LIST-A @ SWAP _LIBPKI-SIZE * + ;
+
+: _LIBPIX-PK-ORDER  ( index index-work -- a )
+    _LIBPIX.PK-ORDER-A @ SWAP CELLS + ;
+
+: _LIBPIX-PACK-OUT-FREE  ( index-work -- )
+    DUP _LIBPIX.PK-OUT-A @ ?DUP IF FREE THEN 0 SWAP _LIBPIX.PK-OUT-A ! ;
+
+\ Give a run up for an owner that lets the Library go: its memory goes,
+\ and the open sweep removes its temporary pack.
+: LIBPA-PACK-ABANDON  ( index-work -- )
+    DUP LIBPA-INDEX-WORK-VALID? 0= IF DROP EXIT THEN
+    _LIBPIX-PACK-FREE ;
+
+\ Remove the temporary pack, where it is still there.
+: _LIBPIX-PACK-TMP-UNLINK  ( index-work -- )
+    >R _LIBPIX-PACK-TMP OBJS-FOLDER-PACKS
+    R@ _LIBPIX-OBJECTS-STORE R> _LIBPIX.OBJS-WORK OBJS-UNLINK-TMP DROP ;
+
+\ Give a run up after a failure: its memory and its temporary pack.
+: _LIBPIX-PACK-FAIL  ( index-work -- )
+    DUP _LIBPIX.PK-STATE @ IF DUP _LIBPIX-PACK-TMP-UNLINK THEN
+    _LIBPIX-PACK-FREE ;
+
+\ Whether waiting texts reach a pack's size on a volume that cuts packs.
+: _LIBPIX-PACK-WANTED?  ( index-work -- flag )
+    DUP _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ DUP 0> 0= IF 2DROP 0 EXIT THEN
+    SWAP _LIBPIX.LOOSE-AGED @ <= ;
+
+\ The first candidate row in the published age tree, and the next.
+: _LIBPIX-AGED-SEEK  ( index-work -- key-a key-u value-a value-u status )
+    >R
+    LIBPI-AGED-MARK R@ _LIBPIX.KEY0 C!
+    R@ _LIBPIX.KEY0 1
+    _LIBPIX-AGE R@ _LIBPIX-ROOT _LIBPIX-AGE R@ _LIBPIX-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-SEEK _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+: _LIBPIX-AGED-NEXT  ( index-work -- key-a key-u value-a value-u status )
+    >R
+    _LIBPIX-AGE R@ _LIBPIX-ROOT _LIBPIX-AGE R@ _LIBPIX-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT _LIBPA-PERSIST>STATUS
+    R> DROP ;
+
+\ The candidate row a cursor read: its digest into KEY1 and its weight
+\ into VALUE.  CORRUPT for a row of another form.
+: _LIBPIX-AGED-TAKE  ( key-a key-u value-a value-u index-work -- status )
+    >R
+    8 <> IF 2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    @ DUP 0> 0= IF 2DROP DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.VALUE !
+    LIBPI-AGED-KEY-SIZE <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    DUP C@ LIBPI-AGED-MARK <> IF DROP R> DROP LIBPA-S-CORRUPT EXIT THEN
+    LIBPI-AGED-KEY-SIZE LIBPI-OBJECT-KEY-SIZE - +
+        R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE MOVE
+    R> DROP LIBPA-S-OK ;
+
+\ How many candidate rows a run takes, oldest first: until their weights
+\ reach a pack's size, or all of them.  PK-LIST-N counts them.
+: _LIBPIX-PACK-COUNT  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.PK-LIST-N ! 0 R@ _LIBPIX.PK-WEIGHT !
+    R@ _LIBPIX-AGED-SEEK
+    BEGIN
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP _LIBPA-DROP4 R> DROP LIBPA-S-OK EXIT
+        THEN
+        ?DUP IF >R _LIBPA-DROP4 R> R> DROP EXIT THEN
+        R@ _LIBPIX-AGED-TAKE ?DUP IF R> DROP EXIT THEN
+        1 R@ _LIBPIX.PK-LIST-N +!
+        R@ _LIBPIX.VALUE @ R@ _LIBPIX.PK-WEIGHT +!
+        R@ _LIBPIX.PK-WEIGHT @ R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ >= IF
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+        R@ _LIBPIX-AGED-NEXT
+    AGAIN ;
+
+\ The digests and weights of the rows counted, into the items.
+: _LIBPIX-PACK-FILL  ( index-work -- status )
+    >R
+    0 R@ _LIBPIX.PK-I !
+    R@ _LIBPIX-AGED-SEEK
+    BEGIN
+        ?DUP IF
+            >R _LIBPA-DROP4 R>
+            DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+            R> DROP EXIT
+        THEN
+        R@ _LIBPIX-AGED-TAKE ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX.PK-I @ R@ _LIBPIX-PK-ITEM
+        DUP _LIBPKI-SIZE 0 FILL
+        R@ _LIBPIX.KEY1 OVER _LIBPKI-DIGEST + LIBPI-OBJECT-KEY-SIZE MOVE
+        R@ _LIBPIX.VALUE @ SWAP _LIBPKI-WEIGHT + !
+        1 R@ _LIBPIX.PK-I +!
+        R@ _LIBPIX.PK-I @ R@ _LIBPIX.PK-LIST-N @ >= IF
+            R> DROP LIBPA-S-OK EXIT
+        THEN
+        R@ _LIBPIX-AGED-NEXT
+    AGAIN ;
+
+\ One reference row the cursor read, for ITEM: the newest revision naming
+\ the text gives the item its document and creation, and the history row
+\ its length.  MORE? is false past the text's rows.
+: _LIBPIX-PACK-REFERENCE
+  ( item key-a key-u value-a value-u status index-work -- item more? status )
+    >R
+    DUP LIBPA-S-NOT-FOUND = IF
+        DROP _LIBPA-DROP4 0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    ?DUP IF >R _LIBPA-DROP4 0 R> R> DROP EXIT THEN
+    2DROP
+    LIBPI-REFERENCE-KEY-SIZE <> IF DROP 0 LIBPA-S-CORRUPT R> DROP EXIT THEN
+    DUP 2 PICK _LIBPKI-DIGEST + LIBPI-OBJECT-KEY-SIZE _LIBPA-BYTES= 0= IF
+        DROP 0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    LIBPI-OBJECT-KEY-SIZE + R@ _LIBPIX.KEY1 RID-SIZE 8 + MOVE
+    R@ _LIBPIX.KEY1 DUP RID-SIZE + _LIBPIX-U64-BE@ R@ _LIBPIX-LOAD-HISTORY
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF 0 SWAP R> DROP EXIT THEN
+    R@ _LIBPIX.STAGE _LIBPAC.DATA-U @ OVER _LIBPKI-TEXT-U + !
+    R@ _LIBPIX.STAGE _LIBPAC.CREATED @ OVER _LIBPKI-CREATED + @ > IF
+        R@ _LIBPIX.STAGE _LIBPAC.CREATED @ OVER _LIBPKI-CREATED + !
+        R@ _LIBPIX.KEY1 OVER _LIBPKI-RID + RID-SIZE MOVE
+    THEN
+    -1 LIBPA-S-OK R> DROP ;
+
+\ ITEM's text: the file it is read from, and from its reference rows the
+\ newest revision naming it and its length.
+: _LIBPIX-PACK-DESCRIBE  ( item index-work -- status )
+    >R
+    DUP _LIBPKI-DIGEST + R@ _LIBPIX-OBJECT-ROW@
+    DUP LIBPA-S-NOT-FOUND = IF DROP LIBPA-S-CORRUPT THEN
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.OBJECT-ROW OBJS-LOC.KIND @ OBJS-LOOSE <> IF
+        DROP R> DROP LIBPA-S-CORRUPT EXIT
+    THEN
+    R@ _LIBPIX.OBJECT-ROW OVER _LIBPKI-OLD-LOC + OBJS-LOC-SIZE MOVE
+    -1 OVER _LIBPKI-CREATED + !
+    R@ _LIBPIX.KEY1 LIBPI-REFERENCE-KEY-SIZE 0 FILL
+    DUP _LIBPKI-DIGEST + R@ _LIBPIX.KEY1 LIBPI-OBJECT-KEY-SIZE MOVE
+    R@ _LIBPIX.KEY1 LIBPI-REFERENCE-KEY-SIZE
+    _LIBPIX-REFERENCES R@ _LIBPIX-ROOT _LIBPIX-REFERENCES R@ _LIBPIX-TREE
+    R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-SEEK _LIBPA-PERSIST>STATUS
+    BEGIN
+        R@ _LIBPIX-PACK-REFERENCE ?DUP IF NIP NIP R> DROP EXIT THEN
+    WHILE
+        _LIBPIX-REFERENCES R@ _LIBPIX-ROOT _LIBPIX-REFERENCES R@ _LIBPIX-TREE
+        R@ _LIBPIX.CURSOR R@ _LIBPIX.BTREE-WORK PBTREE-NEXT
+        _LIBPA-PERSIST>STATUS
+    REPEAT
+    _LIBPKI-CREATED + @ 0< IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R> DROP LIBPA-S-OK ;
+
+\ Whether item A goes before item B in a pack: by document, newest first.
+: _LIBPIX-PACK-BEFORE?  ( a b -- flag )
+    OVER _LIBPKI-RID + RID-SIZE 2 PICK _LIBPKI-RID + RID-SIZE COMPARE
+    ?DUP IF NIP NIP 0< EXIT THEN
+    _LIBPKI-CREATED + @ SWAP _LIBPKI-CREATED + @ < ;
+
+\ Swap order entries I-1 and I.
+: _LIBPIX-PK-SWAP  ( i index-work -- )
+    OVER 1- OVER _LIBPIX-PK-ORDER
+    ROT ROT _LIBPIX-PK-ORDER
+    2DUP @ SWAP @ ROT ! SWAP ! ;
+
+\ Order the items for writing, by an insertion sort of their addresses.
+: _LIBPIX-PACK-SORT  ( index-work -- )
+    >R
+    1
+    BEGIN DUP R@ _LIBPIX.PK-LIST-N @ < WHILE
+        DUP
+        BEGIN
+            DUP 0> IF
+                DUP R@ _LIBPIX-PK-ORDER @
+                OVER 1- R@ _LIBPIX-PK-ORDER @ _LIBPIX-PACK-BEFORE?
+            ELSE 0 THEN
+        WHILE
+            DUP R@ _LIBPIX-PK-SWAP 1-
+        REPEAT
+        DROP 1+
+    REPEAT
+    DROP R> DROP ;
+
+\ Take the oldest waiting texts for a run, describe them and order them.
+: _LIBPIX-PACK-GATHER  ( index-work -- status )
+    >R
+    R@ _LIBPIX-PACK-COUNT ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.PK-LIST-N @ 0= IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.PK-LIST-N @ _LIBPKI-SIZE * ALLOCATE IF
+        DROP R> DROP LIBPA-S-CAPACITY EXIT
+    THEN
+    R@ _LIBPIX.PK-LIST-A !
+    R@ _LIBPIX.PK-LIST-N @ CELLS ALLOCATE IF
+        DROP R> DROP LIBPA-S-CAPACITY EXIT
+    THEN
+    R@ _LIBPIX.PK-ORDER-A !
+    R@ _LIBPIX-PACK-FILL ?DUP IF R> DROP EXIT THEN
+    0
+    BEGIN DUP R@ _LIBPIX.PK-LIST-N @ < WHILE
+        DUP R@ _LIBPIX-PK-ITEM
+        2DUP SWAP R@ _LIBPIX-PK-ORDER !
+        R@ _LIBPIX-PACK-DESCRIBE ?DUP IF NIP R> DROP EXIT THEN
+        1+
+    REPEAT
+    DROP R@ _LIBPIX-PACK-SORT
+    R> DROP LIBPA-S-OK ;
+
+\ Start a run once texts wait for one and the volume has a pack's size
+\ free; NOT-FOUND otherwise.
+: _LIBPIX-PACKING-START  ( index-work -- status )
+    >R
+    R@ _LIBPIX-PACK-WANTED? 0= IF R> DROP LIBPA-S-NOT-FOUND EXIT THEN
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-VOLUME-FREE
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ < IF
+        R> DROP LIBPA-S-NOT-FOUND EXIT
+    THEN
+    R@ _LIBPIX-PACK-GATHER ?DUP IF R@ _LIBPIX-PACK-FREE R> DROP EXIT THEN
+    _LIBPIX-PACK-TMP
+    R@ _LIBPIX-OBJECTS-STORE DUP OBJS-SPARSE? IF DROP 0 ELSE OBJS-PACK-SIZE@ THEN
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-TMP-CREATE
+    _LIBPA-PERSIST>STATUS ?DUP IF R@ _LIBPIX-PACK-FREE R> DROP EXIT THEN
+    1 R@ _LIBPIX.PK-STATE !
+    0 R@ _LIBPIX.PK-I ! 0 R@ _LIBPIX.PK-OFF !
+    0 R@ _LIBPIX.PK-BOUNDARY ! 0 R@ _LIBPIX.PK-DROPS !
+    0 R@ _LIBPIX.PK-BASE-ITEM !
+    R> DROP LIBPA-S-OK ;
+
+\ Whether ITEM's text still waits for the run: its objects row names the
+\ file the run reads and a creation, published or staged.
+: _LIBPIX-PACK-WAITING?  ( item index-work -- flag )
+    DUP _LIBPIX.OBJECT-ROW _LIBPAO-AGED + @ 0<>
+    SWAP _LIBPIX.OBJECT-ROW ROT _LIBPKI-OLD-LOC + OBJS-LOC-SIZE
+        _LIBPA-BYTES= AND ;
+
+: _LIBPIX-PACK-WAITS?  ( item index-work -- flag status )
+    >R
+    DUP _LIBPKI-DIGEST + R@ _LIBPIX-OBJECT-ROW@
+    DUP LIBPA-S-NOT-FOUND = IF 2DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    R> _LIBPIX-PACK-WAITING? LIBPA-S-OK ;
+
+: _LIBPIX-PACK-WAITS-TX?  ( item index-work -- flag status )
+    >R
+    DUP _LIBPKI-DIGEST + R@ _LIBPIX-OBJECT-ROW-STAGED@
+    DUP LIBPA-S-NOT-FOUND = IF 2DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+    ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    R> _LIBPIX-PACK-WAITING? LIBPA-S-OK ;
+
+\ Whether ITEM's text can be written as a delta from the base: both
+\ belong to one document.
+: _LIBPIX-PACK-CHAIN?  ( item index-work -- flag )
+    _LIBPIX.PK-BASE-ITEM @ ?DUP 0= IF DROP 0 EXIT THEN
+    _LIBPKI-RID + SWAP _LIBPKI-RID + RID-SIZE _LIBPA-BYTES= ;
+
+\ Apply the delta OUT-A holds, PAYLOAD-U long, to the base and compare the
+\ result with the text READ-A holds.
+: _LIBPIX-PACK-DELTA-SAME?  ( payload-u index-work -- flag )
+    >R
+    R@ _LIBPIX.READ-U @ 1 MAX ALLOCATE IF 2DROP R> DROP 0 EXIT THEN
+    R@ _LIBPIX.PK-CHECK-A !
+    R@ _LIBPIX.PK-BASE-A @ R@ _LIBPIX.PK-BASE-U @ ROT
+    R@ _LIBPIX.PK-OUT-A @ SWAP
+    R@ _LIBPIX.PK-CHECK-A @ R@ _LIBPIX.READ-U @
+    R@ _LIBPIX.PK-TDELTA TDELTA-APPLY PERSIST-S-OK = IF
+        R@ _LIBPIX.PK-CHECK-A @ R@ _LIBPIX.READ-U @
+        R@ _LIBPIX.READ-A @ R@ _LIBPIX.READ-U @ COMPARE 0=
+    ELSE 0 THEN
+    R@ _LIBPIX.PK-CHECK-A @ FREE 0 R@ _LIBPIX.PK-CHECK-A !
+    R> DROP ;
+
+\ Encode the text READ-A holds, TEXT-U long, as a delta from the base into
+\ memory OUT-A holds: the payload's length, or -1 where the delta would
+\ not be shorter than the text by more than a record header or does not
+\ rebuild the text.
+: _LIBPIX-PACK-DELTA  ( text-u index-work -- payload-u|-1 status )
+    >R
+    OBJS-HEADER-SIZE - 1- DUP R@ _LIBPIX.PK-CAP !
+    0> 0= IF -1 LIBPA-S-OK R> DROP EXIT THEN
+    R@ _LIBPIX.PK-CAP @ ALLOCATE IF DROP -1 LIBPA-S-OK R> DROP EXIT THEN
+    R@ _LIBPIX.PK-OUT-A !
+    R@ _LIBPIX.PK-BASE-A @ R@ _LIBPIX.PK-BASE-U @
+    R@ _LIBPIX.READ-A @ R@ _LIBPIX.READ-U @
+    R@ _LIBPIX.PK-OUT-A @ R@ _LIBPIX.PK-CAP @
+    R@ _LIBPIX.PK-TDELTA TDELTA-ENCODE
+    DUP PERSIST-S-CAPACITY = IF
+        2DROP R@ _LIBPIX-PACK-OUT-FREE -1 LIBPA-S-OK R> DROP EXIT
+    THEN
+    ?DUP IF
+        NIP R@ _LIBPIX-PACK-OUT-FREE -1 SWAP _LIBPA-PERSIST>STATUS
+        R> DROP EXIT
+    THEN
+    DUP R@ _LIBPIX-PACK-DELTA-SAME? 0= IF
+        DROP R@ _LIBPIX-PACK-OUT-FREE -1
+    THEN
+    LIBPA-S-OK R> DROP ;
+
+\ Write ITEM's record into the temporary pack at PK-OFF: the delta OUT-A
+\ holds, PAYLOAD-U long, from the base record, or the text READ-A holds
+\ whole.
+: _LIBPIX-PACK-PUT  ( item index-work -- status )
+    >R
+    R@ _LIBPIX.PK-PAYLOAD-U @ 0< IF
+        DUP _LIBPKI-TEXT-U + @ OVER _LIBPKI-DIGEST +
+        ['] _LIBPIX-MEMORY-SOURCE R@ _LIBPIX.READ-A @
+        _LIBPIX-PACK-TMP R@ _LIBPIX.PK-OFF @
+        6 PICK _LIBPKI-NEW-LOC +
+        R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+        OBJS-PUT-PACKED-TMP
+    ELSE
+        R@ _LIBPIX.PK-BASE-OFF @ R@ _LIBPIX.PK-DESC OBJS-DD.BASE-OFFSET !
+        R@ _LIBPIX.PK-BASE-U @ R@ _LIBPIX.PK-DESC OBJS-DD.BASE-U !
+        R@ _LIBPIX.PK-BASE-ITEM @ _LIBPKI-DIGEST +
+            R@ _LIBPIX.PK-DESC OBJS-DD.BASE-DIGEST OBJS-DIGEST-SIZE MOVE
+        R@ _LIBPIX.PK-OUT-A @ R@ _LIBPIX.PK-DESC OBJS-DD.PAYLOAD-A !
+        R@ _LIBPIX.PK-PAYLOAD-U @ R@ _LIBPIX.PK-DESC OBJS-DD.PAYLOAD-U !
+        R@ _LIBPIX.PK-DESC OVER _LIBPKI-TEXT-U + @ 2 PICK _LIBPKI-DIGEST +
+        _LIBPIX-PACK-TMP R@ _LIBPIX.PK-OFF @
+        5 PICK _LIBPKI-NEW-LOC +
+        R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK
+        OBJS-PUT-DELTA
+    THEN
+    _LIBPA-PERSIST>STATUS NIP
+    R@ _LIBPIX-PACK-OUT-FREE
+    DUP IF R@ _LIBPIX-READ-FREE THEN
+    R> DROP ;
+
+\ The text just written becomes the base the next delta is taken from.
+: _LIBPIX-PACK-BASE!  ( item index-work -- )
+    >R
+    R@ _LIBPIX.PK-BASE-A @ ?DUP IF FREE THEN
+    R@ _LIBPIX.READ-A @ R@ _LIBPIX.PK-BASE-A ! 0 R@ _LIBPIX.READ-A !
+    DUP _LIBPKI-TEXT-U + @ R@ _LIBPIX.PK-BASE-U !
+    DUP _LIBPKI-NEW-LOC + OBJS-LOC.OFFSET @ R@ _LIBPIX.PK-BASE-OFF !
+    R@ _LIBPIX.PK-BASE-ITEM !
+    R> DROP ;
+
+\ Write ITEM's text into the temporary pack.  FULL? when its record would
+\ take the pack past its size.  A text no longer waiting is passed over,
+\ and one too long for an empty pack is marked to stop waiting.
+: _LIBPIX-PACK-WRITE-ONE  ( item index-work -- full? status )
+    >R
+    DUP R@ _LIBPIX-PACK-WAITS? ?DUP IF NIP NIP 0 SWAP R> DROP EXIT THEN
+    0= IF DROP 0 LIBPA-S-OK R> DROP EXIT THEN
+    DUP _LIBPKI-OLD-LOC + OVER _LIBPKI-DIGEST + 2 PICK _LIBPKI-TEXT-U + @
+        R@ _LIBPIX-READ-WHOLE ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    DUP R@ _LIBPIX-PACK-CHAIN? IF
+        DUP _LIBPKI-TEXT-U + @ R@ _LIBPIX-PACK-DELTA
+        ?DUP IF NIP NIP 0 SWAP R@ _LIBPIX-READ-FREE R> DROP EXIT THEN
+    ELSE
+        -1
+    THEN
+    DUP R@ _LIBPIX.PK-PAYLOAD-U !
+    DUP 0< IF
+        DROP DUP _LIBPKI-TEXT-U + @ OBJS-RECORD-BYTES
+    ELSE
+        OBJS-DELTA-RECORD-BYTES
+    THEN
+    R@ _LIBPIX.PK-OFF @ + R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ > IF
+        R@ _LIBPIX-PACK-OUT-FREE R@ _LIBPIX-READ-FREE
+        R@ _LIBPIX.PK-OFF @ IF DROP -1 LIBPA-S-OK R> DROP EXIT THEN
+        -1 SWAP _LIBPKI-NEW-LOC + OBJS-LOC.KIND !
+        1 R@ _LIBPIX.PK-DROPS +!
+        0 LIBPA-S-OK R> DROP EXIT
+    THEN
+    DUP R@ _LIBPIX-PACK-PUT ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+    DUP _LIBPKI-NEW-LOC + OBJS-LOC.BYTES @ R@ _LIBPIX.PK-OFF +!
+    DUP _LIBPKI-CREATED + @ R@ _LIBPIX.PK-BOUNDARY @ MAX
+        R@ _LIBPIX.PK-BOUNDARY !
+    R@ _LIBPIX-PACK-BASE!
+    0 LIBPA-S-OK R> DROP ;
+
+\ Write texts into the temporary pack, a sixteenth of a pack's size of
+\ text a step but at least one text.  DONE? once every item is written or
+\ the pack is full.
+: _LIBPIX-PACK-WRITE-STEP  ( index-work -- done? status )
+    >R
+    R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ 16 / 1 MAX
+        R@ _LIBPIX.PK-BUDGET !
+    BEGIN
+        R@ _LIBPIX.PK-I @ R@ _LIBPIX.PK-LIST-N @ >= IF
+            -1 LIBPA-S-OK R> DROP EXIT
+        THEN
+        R@ _LIBPIX.PK-BUDGET @ 0>
+    WHILE
+        R@ _LIBPIX.PK-I @ R@ _LIBPIX-PK-ORDER @
+        DUP _LIBPKI-TEXT-U + @ NEGATE R@ _LIBPIX.PK-BUDGET +!
+        R@ _LIBPIX-PACK-WRITE-ONE ?DUP IF NIP 0 SWAP R> DROP EXIT THEN
+        IF -1 LIBPA-S-OK R> DROP EXIT THEN
+        1 R@ _LIBPIX.PK-I +!
+    REPEAT
+    0 LIBPA-S-OK R> DROP ;
+
+\ The written records' locations name the published pack.
+: _LIBPIX-PACK-RENAME  ( index-work -- )
+    >R
+    0
+    BEGIN DUP R@ _LIBPIX.PK-I @ < WHILE
+        DUP R@ _LIBPIX-PK-ORDER @ _LIBPKI-NEW-LOC +
+        DUP OBJS-LOC.KIND @ 0> IF
+            R@ _LIBPIX.PK-SEQ @ SWAP OBJS-LOC.SEQ !
+        ELSE
+            DROP
+        THEN
+        1+
+    REPEAT
+    DROP R> DROP ;
+
+\ ITEM's text moves into the published pack, and its file waits in the
+\ pending tree, when it still waits for the run; otherwise its record is
+\ dead from the start.  A text too long for an empty pack stops waiting.
+: _LIBPIX-PACK-MOVE  ( item index-work -- status )
+    >R
+    DUP _LIBPKI-NEW-LOC + OBJS-LOC.KIND @
+    DUP 0= IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+    0< IF
+        DUP _LIBPKI-DIGEST + R@ _LIBPIX-OBJECT-ROW-STAGED@
+        DUP LIBPA-S-NOT-FOUND = IF 2DROP R> DROP LIBPA-S-OK EXIT THEN
+        ?DUP IF NIP R> DROP EXIT THEN
+        _LIBPKI-DIGEST + DUP R@ _LIBPIX-AGED-DROP ?DUP IF NIP R> DROP EXIT THEN
+        R> _LIBPIX-OBJECT-ROW-PUT EXIT
+    THEN
+    DUP R@ _LIBPIX-PACK-WAITS-TX? ?DUP IF NIP NIP R> DROP EXIT THEN
+    0= IF
+        _LIBPKI-NEW-LOC + OBJS-LOC.BYTES @
+        R@ _LIBPIX.PK-SEQ @ R> _LIBPIX-PACK-DEAD+ EXIT
+    THEN
+    DUP _LIBPKI-DIGEST + R@ _LIBPIX-AGED-DROP ?DUP IF NIP R> DROP EXIT THEN
+    DUP _LIBPKI-NEW-LOC + R@ _LIBPIX.OBJECT-ROW OBJS-LOC-SIZE MOVE
+    DUP _LIBPKI-DIGEST + R@ _LIBPIX-OBJECT-ROW-PUT ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.LOGICAL-GENERATION @ 1+ OVER _LIBPKI-DIGEST + R@ _LIBPIX.KEY0
+        LIBPI-PENDING-KEY _LIBPA-LIB>STATUS ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.KEY0 LIBPI-PENDING-KEY-SIZE ROT _LIBPKI-OLD-LOC + OBJS-LOC-SIZE
+        _LIBPIX-PENDING R@ _LIBPIX-PUT-STAGED
+    R> DROP ;
+
+\ The published pack's row, then each written text's move, in one commit
+\ that keeps the logical generation.
+: _LIBPIX-PACK-COMMIT  ( index-work -- status )
+    >R
+    R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.PK-OFF @ IF
+        R@ _LIBPIX.PACK-ROW LIBPA-PACK-ROW-SIZE 0 FILL
+        R@ _LIBPIX.PK-OFF @ DUP R@ _LIBPIX.PACK-ROW _LIBPAK-LENGTH + !
+            R@ _LIBPIX.PACK-ROW _LIBPAK-SIZE + !
+        R@ _LIBPIX.PK-BOUNDARY @ R@ _LIBPIX.PACK-ROW _LIBPAK-BOUNDARY + !
+        _LIBPAK-DELTA R@ _LIBPIX.PACK-ROW _LIBPAK-STATE + !
+        R@ _LIBPIX.PK-SEQ @ R@ _LIBPIX-PACK-ROW-PUT ?DUP IF R> DROP EXIT THEN
+    THEN
+    0
+    BEGIN DUP R@ _LIBPIX.PK-I @ < WHILE
+        DUP R@ _LIBPIX-PK-ORDER @ R@ _LIBPIX-PACK-MOVE
+        ?DUP IF NIP R> DROP EXIT THEN
+        1+
+    REPEAT
+    DROP R> _LIBPIX-STAGE-QUIET-PUBLISH ;
+
+\ Publish the pack and commit the texts' moves, then settle, so the loose
+\ files go once the commit is durable.  A run that wrote nothing commits
+\ only the texts it found too long, if any.
+: _LIBPIX-PACK-FINISH  ( index-work -- status )
+    >R
+    R@ _LIBPIX.PK-OFF @ IF
+        R@ _LIBPIX-OBJECT-SEQUENCE-NEXT ?DUP IF NIP R> DROP EXIT THEN
+        DUP R@ _LIBPIX.PK-SEQ !
+        _LIBPIX-PACK-TMP SWAP R@ _LIBPIX.PK-OFF @
+        R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-PUBLISH
+        _LIBPA-PERSIST>STATUS ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX-PACK-RENAME
+    ELSE
+        R@ _LIBPIX-PACK-TMP-UNLINK
+        R@ _LIBPIX.PK-DROPS @ 0= IF
+            R@ _LIBPIX-PACK-FREE R> DROP LIBPA-S-OK EXIT
+        THEN
+    THEN
+    R@ _LIBPIX-PACK-COMMIT ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX-PACK-FREE
+    R> _LIBPIX-SETTLE-RUN ;
+
+\ One step of a run: start one when it is due, write the next texts, and
+\ finish once they are written or the pack is full.
+: _LIBPIX-PACK-RUN  ( index-work -- status )
+    >R
+    R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
+    R@ _LIBPIX.PK-STATE @ 0= IF
+        R@ _LIBPIX-PACKING-START ?DUP IF R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX-PACK-WRITE-STEP ?DUP IF NIP R> DROP EXIT THEN
+    IF R> _LIBPIX-PACK-FINISH EXIT THEN
+    R> DROP LIBPA-S-OK ;
+
+\ Whether the Library's upkeep has a packing step to take: a run under
+\ way, or waiting texts whose weights reach a pack's size.
+: LIBPA-PACK-DUE?  ( index-work -- flag )
+    DUP LIBPA-INDEX-WORK-VALID? 0= IF DROP 0 EXIT THEN
+    DUP _LIBPIX.BUSY @ IF DROP 0 EXIT THEN
+    DUP _LIBPIX.PK-STATE @ IF DROP -1 EXIT THEN
+    _LIBPIX-PACK-WANTED? ;
+
+\ The bytes the texts waiting for a packing run weigh.
+: LIBPA-LOOSE-AGED@  ( index-work -- bytes|-1 )
+    DUP LIBPA-INDEX-WORK-VALID? IF _LIBPIX.LOOSE-AGED @ ELSE DROP -1 THEN ;
+
+\ One step of packing old loose texts, for the Library's upkeep:
+\ NOT-FOUND when there is nothing to pack now, as when the volume lacks a
+\ pack's size free.  A step that fails gives its run up, and the next
+\ run starts afresh; one short of space or memory reports NOT-FOUND.
+: LIBPA-PACK-STEP  ( adapter index-work -- status )
+    2DUP _LIBPIX-ENTER DUP IF >R 2DROP R> EXIT THEN DROP
+    OVER _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
+        LIBPA-S-NOT-FOUND ROT ROT _LIBPIX-LEAVE EXIT
+    THEN
+    DUP ['] _LIBPIX-PACK-RUN _LIBPIX-WORK-CATCH
+    DUP LIBPA-S-OK <> OVER LIBPA-S-NOT-FOUND <> AND IF
+        OVER _LIBPIX-PACK-FAIL
+        DUP LIBPA-S-CAPACITY = OVER LIBPA-S-NO-SPACE = OR IF
+            DROP LIBPA-S-NOT-FOUND
+        THEN
+    THEN
+    OVER _LIBPIX-STAGE-DISCARD
+    ROT ROT _LIBPIX-LEAVE ;
+
+\ ---------------------------------------------------------------------
 \ Exact retained-content restore
 \ ---------------------------------------------------------------------
 \ Restore creates one new semantic content revision that names the retained
-\ revision's text by its digest, so no text is copied or written.  Content
+\ revision's text by its digest, so no text is copied or written, except
+\ that a long text a pack holds gets a file of its own again.  Content
 \ bytes are read only through bounded text chunks for posting maintenance;
 \ they are never staged as one Library value.
 
@@ -10353,7 +11318,8 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
 232 CONSTANT _LIBPACOM-SPARE-PACK-OFF
 240 CONSTANT _LIBPACOM-DRAIN-PACK-OFF
 248 CONSTANT _LIBPACOM-DRAIN-OFFSET-OFF
-256 CONSTANT LIBPA-COMPACTION-CONTEXT-SIZE
+256 CONSTANT _LIBPACOM-LOOSE-AGED-OFF
+264 CONSTANT LIBPA-COMPACTION-CONTEXT-SIZE
 
 : _LIBPACOM.MAGIC          ( context -- a ) _LIBPACOM-MAGIC-OFF + ;
 : _LIBPACOM.SELF           ( context -- a ) _LIBPACOM-SELF-OFF + ;
@@ -10391,6 +11357,7 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
 : _LIBPACOM.SPARE-PACK     ( context -- a ) _LIBPACOM-SPARE-PACK-OFF + ;
 : _LIBPACOM.DRAIN-PACK     ( context -- a ) _LIBPACOM-DRAIN-PACK-OFF + ;
 : _LIBPACOM.DRAIN-OFFSET   ( context -- a ) _LIBPACOM-DRAIN-OFFSET-OFF + ;
+: _LIBPACOM.LOOSE-AGED     ( context -- a ) _LIBPACOM-LOOSE-AGED-OFF + ;
 
 : _LIBPACOM-FLAG?  ( x -- flag )
     DUP 0= SWAP -1 = OR ;
@@ -10623,6 +11590,8 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
         R@ _LIBPACOM.DRAIN-PACK !
     R@ _LIBPACOM.SOURCE-WORK @ _LIBPIX.DRAIN-OFFSET @
         R@ _LIBPACOM.DRAIN-OFFSET !
+    R@ _LIBPACOM.SOURCE-WORK @ _LIBPIX.LOOSE-AGED @
+        R@ _LIBPACOM.LOOSE-AGED !
     _LIBPACOM-PHASE-DOCUMENT R@ _LIBPACOM.PHASE !
     _LIBPIX-RID-DIRECTORY R@ _LIBPACOM.TREE !
     0 R@ _LIBPACOM.CURSOR-READY !
@@ -11005,6 +11974,9 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     R@ _LIBPACOM.DRAIN-OFFSET @
     R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
         _LIBPAR-DRAIN-OFFSET + !
+    R@ _LIBPACOM.LOOSE-AGED @
+    R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-LOOSE-AGED + !
     0
     BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
         DUP R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-ROOT

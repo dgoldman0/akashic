@@ -576,14 +576,19 @@ RID-SIZE 1+ CONSTANT LIBPI-DIRECTORY-KEY-SIZE
 \ objects row is keyed by the digest; each history row that names it has a
 \ reference row keyed digest || RID || domain-be64, so a text's references
 \ sort together.  A kept revision that is no longer current has an age row
-\ keyed creation-be64 || RID || domain-be64, oldest first.  A text no
-\ revision names any more waits in the pending tree keyed generation-be64
-\ || digest; a pack is keyed by its sequence number.
+\ keyed creation-be64 || RID || domain-be64, oldest first.  A loose text
+\ that only such revisions name waits for a packing run in the same tree,
+\ keyed 0xFF || creation-be64 || digest by the newest of them: a creation
+\ sequence is below 2^63, so these keys sort after every age row.  A text
+\ no revision names any more waits in the pending tree keyed
+\ generation-be64 || digest; a pack is keyed by its sequence number.
 
 32 CONSTANT LIBPI-OBJECT-KEY-SIZE
 LIBPI-OBJECT-KEY-SIZE RID-SIZE + 8 + CONSTANT LIBPI-REFERENCE-KEY-SIZE
 8 RID-SIZE + 8 + CONSTANT LIBPI-AGE-KEY-SIZE
 8 LIBPI-OBJECT-KEY-SIZE + CONSTANT LIBPI-PENDING-KEY-SIZE
+1 8 + LIBPI-OBJECT-KEY-SIZE + CONSTANT LIBPI-AGED-KEY-SIZE
+255 CONSTANT LIBPI-AGED-MARK
 8 CONSTANT LIBPI-PACK-KEY-SIZE
 
 : LIBPI-OBJECT-KEY  ( digest destination -- status )
@@ -621,6 +626,18 @@ LIBPI-OBJECT-KEY-SIZE RID-SIZE + 8 + CONSTANT LIBPI-REFERENCE-KEY-SIZE
     R@ 8 RID-SIZE + + _LIBPI-U64-BE!
     R@ 8 + RID-SIZE MOVE
     R> _LIBPI-U64-BE!
+    LIB-S-OK ;
+
+: LIBPI-AGED-KEY  ( created-sequence digest destination -- status )
+    >R
+    OVER 0> 0= IF 2DROP R> DROP LIB-S-INVALID EXIT THEN
+    DUP _LIBPI-RID? 0= IF 2DROP R> DROP LIB-S-INVALID EXIT THEN
+    R@ LIBPI-AGED-KEY-SIZE _LIBPI-DEST? 0= IF
+        2DROP R> DROP LIB-S-INVALID EXIT
+    THEN
+    R@ 9 + LIBPI-OBJECT-KEY-SIZE MOVE
+    R@ 1+ _LIBPI-U64-BE!
+    LIBPI-AGED-MARK R> C!
     LIB-S-OK ;
 
 : LIBPI-PENDING-KEY  ( generation digest destination -- status )
