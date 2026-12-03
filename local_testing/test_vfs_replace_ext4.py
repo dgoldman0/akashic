@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Checked replacement on an ext4 volume: publication by one rename.
 
-ext4's staged-write binding declares VFS-CAP-ATOMIC-MUTATIONS and
-VFS-CAP-DURABLE-MUTATIONS, so VREPL-REPLACE writes its stage, reads it back
-and renames it over the target, with no marker, no backup and no VFS-SYNC.  These tests run that save on the
+ext4's staged-write binding declares VFS-CAP-ATOMIC-MUTATIONS, and in safe
+mode, the mode a mount starts in, VFS-CAP-DURABLE-MUTATIONS, so VREPL-REPLACE
+writes its stage, reads it back and renames it over the target, with no
+marker, no backup and no VFS-SYNC.  These tests run that save on the
 64 MiB fixture volume, which carries a 2 KiB /doc.txt written by the pinned
 debugfs, and judge the result twice: by what the driver serves afterwards,
 and by the pinned e2fsck and debugfs on the medium the machine left.

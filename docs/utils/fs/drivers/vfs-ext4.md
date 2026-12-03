@@ -1590,8 +1590,10 @@ not part of per-transaction space release.
 
 A dedicated writer keeps each generic transaction in the journal after its
 commit instead of writing its metadata home before the callback returns.
-Every callback still commits before it returns, so each completed mutation
-is durable; only the checkpoint waits. The checkpoint of one transaction the
+In safe mode every callback still commits before it returns, so each
+completed mutation is durable; only the checkpoint waits. In
+[normal mode](#normal-and-safe-modes) callbacks fold into an open
+transaction, and each commit of it is kept the same way. The checkpoint of one transaction the
 sections above describe serves orphan-mode transactions and the writers in
 the mount arena, mount recovery's cleanup writers, which keep no log.
 
@@ -1643,29 +1645,39 @@ overlay's images home in the order the log first named them, flushes,
 reloads, rereads every home whole, and releases the journal exactly as a
 checkpoint of one transaction does.
 
-A checkpoint runs at `EXT4-CHECKPOINT`, at `VFS-SYNC` before it lands the
-journal, at unmount, before a callback returns when the transaction it kept
-leaves the log without room for another of the profile's largest (overlay
-entries, binding cells or ring blocks), and at the entry of an operation
-that may stage an orphan-mode transaction: UNLINK, RMDIR, RENAME, a
-truncate across transactions, and a last RELEASE that drains a record. A
-writer bound to the least workspace therefore checkpoints every transaction
-before its callback returns, in the order a checkpoint of one transaction
-writes, while a larger arena keeps transactions until one of the other
-triggers. An orphan-mode transaction's certificates bind it to
-its own checkpoint, so it starts from an empty journal and is checkpointed
-as it commits; emission refuses one while transactions are kept. FSYNC keeps
-the log, since every completed mutation is already committed. Mount
-recovery's cleanup writer, in the mount arena, keeps no log. Because a
-removal starts from an empty journal, a block freed while transactions are
-kept is a home they journaled only when it is an extent node, a pointer
-block or an xattr block, and each of those carries its revoke.
+A checkpoint runs at `EXT4-CHECKPOINT`, at `VFS-SYNC` in safe mode before
+it lands the journal, at unmount, before a callback returns when the
+transaction it kept leaves the log without room for another of the
+profile's largest (overlay entries, binding cells or ring blocks), and at
+the entry of an operation that may stage an orphan-mode transaction: RMDIR,
+the UNLINK of a file's last link, a RENAME over a victim, a truncate across
+transactions, and a last RELEASE that drains a record. A RENAME without a
+victim and the UNLINK of one of several links free nothing and run with the
+journal as they find it. Every checkpoint at a trigger first commits the
+open transaction of [normal mode](#normal-and-safe-modes)
+(`_EXT4-JLOG-SETTLE`). A writer bound to the least workspace therefore
+checkpoints every transaction before its callback returns, in the order a
+checkpoint of one transaction writes, while a larger arena keeps
+transactions until one of the other triggers. An orphan-mode transaction's
+certificates bind it to its own checkpoint, so it starts from an empty
+journal and is checkpointed as it commits; emission refuses one while
+transactions are kept or one is open. FSYNC keeps the log. Mount recovery's
+cleanup writer, in the mount arena, keeps no log. A block freed while
+transactions are kept or open gets a revoke whenever the overlay or the
+open transaction holds it as a home (`_EXT4-JFB-REVOKE-HOMES`), so replay
+never writes an old image over the block's next use. Since a removal that
+can free a directory block starts from an empty journal, the rule finds
+only extent nodes, pointer blocks and xattr blocks, which carry their
+revokes already; it keeps the invariant for every freed block.
 
 `EXT4-WRITER-WORKSPACE-BYTES?` returns the transaction tables and the least
-log: one transaction's overlay entries and binding record. A dedicated writer
-keeps its log in everything its arena holds beyond the tables, half of the
-rest in further overlay homes and half in binding cells, so a larger arena
-defers checkpoints longer. An operation's entry also checkpoints a log left
+log: one transaction's overlay entries and binding record, and an open
+transaction of as many homes with the profile's revokes. A dedicated writer
+keeps its log and open transaction in everything its arena holds beyond the
+tables: half of the rest goes to further homes of the overlay and the open
+transaction alike, the open transaction keeping revokes in the profile's
+proportion to its homes, and half to binding cells, so a larger arena
+defers commits and checkpoints longer. An operation's entry also checkpoints a log left
 without room, which happens only when the checkpoint that should have
 emptied it refused to start.
 
@@ -1677,6 +1689,88 @@ medium, as after a checkpoint fault of one transaction. A fault outside a
 checkpoint gates every block only once the faulted transaction's commit has
 published, as before, and the overlay keeps serving the kept transactions,
 which stay committed.
+
+## Normal and safe modes
+
+A mount starts in safe mode, in which every mutating callback commits its
+transaction before it returns, as the sections above describe. Its owner may
+put it in normal mode, and back, at any time while it is mounted:
+`EXT4-SET-SAFE-MODE?` takes a flag.
+
+**The open transaction.** In normal mode each generic callback still stages,
+proves and aborts in its own operation transaction, so a refusal leaves
+nothing staged and touches no earlier callback's work. Once proved it folds
+into the mount's open transaction instead of being emitted
+(`_EXT4-JTX-FOLD`): its ordered data goes home without a flush; each
+metadata image replaces the open transaction's image of the same home, which
+the operation's acquire started from; a revoke and an image of one home
+cancel each other, as they do within one transaction; and the operation's
+ring reservation returns to the ring. The callback then publishes its VFS
+state as after a commit, and the context reloads through the open
+transaction and the overlay, which must leave the orphan union as it was.
+The open transaction lives in the writer's dedicated arena in two tables
+with the staged tables' entry layouts: an image table as large as the
+overlay, with entries in the overlay's field order, and a revoke table.
+
+**Commits.** The open transaction commits as one JBD2 transaction holding
+each home it changed once (`_EXT4-JOPEN-COMMIT`): the emission reads its
+metadata and revokes from the open tables while the staged tables stay
+empty (`_EXT4-JWR.SOURCE`), and it is kept in the journal as any committed
+transaction is. Its body flush also makes durable the ordered data its
+callbacks wrote home. It commits at FSYNC and SYNCFS, which in normal mode
+do nothing more, as Linux's fsync and syncfs commit the running transaction;
+at `EXT4-CHECKPOINT`, which then writes the journal home; when the mode
+turns safe; before any checkpoint; and at an operation's entry when one more
+of the profile's largest operations might not fit it, its tables, the
+overlay, the binding cells, the ring or `s_max_transaction`
+(`_EXT4-JWR-GROW-ROOM?`), so the open transaction always fits one commit.
+A transaction staged apart from it, as an orphan-mode transaction or an
+orphan drain's, is emitted only while none is open, so the journal holds
+callbacks in the order they completed. Unmount commits the open
+transaction, checkpoints and lands the journal. A commit that refuses
+before writing leaves the open transaction as it was; a failure after its
+commit block is durable latches the writer's fault. A power cut leaves the
+volume as the last durable commit holds it: each callback entire or absent,
+and never a later one without an earlier one.
+
+**Reads and allocation.** Every block read serves the newest version: the
+running operation's own images through its acquire, then the open
+transaction's, then the overlay's, then the views, the proof scope and the
+medium (`_EXT4-OV-LOOKUP`). A block the open transaction freed may not be
+reused before that transaction commits, since its new data would reach the
+medium at once while a power cut could still restore the old owner's map.
+Allocation therefore also requires a run clear in the committed state's
+bitmap, read without the open transaction (`_EXT4-RB-COMMITTED`,
+`_EXT4-COMMITTED-BITMAP`), and the run search takes that bitmap's set bits
+into its copy of the transaction's view, so it never offers such a block.
+Blocks freed by committed transactions are free in both and reusable at
+once, under the revoke rule above.
+
+**Durability and the VFS.** A safe mount keeps `VFS-CAP-DURABLE-MUTATIONS`.
+A normal mount sets `VFS-F-DEFER-DURABLE`, so `VFS-CAPS@` leaves that bit out
+and keeps `VFS-CAP-ATOMIC-MUTATIONS`, which both modes claim: each namespace
+callback is entire or absent after a power cut, after every callback that
+completed before it. [`vfs-replace.f`](../vfs-replace.md) then still
+publishes a save by one rename and syncs after it, and `VFS-BARRIER` syncs.
+In normal mode a callback reports its bytes once it has folded, and its
+effect is durable at the next sync. `VFS-F-DIRTY` marks changes no sync has
+made durable: it implies a write-active journal, and a sync that only
+commits leaves the journal write-active with the flag clear.
+
+**Changing the mode.** Leaving normal mode commits the open transaction
+first, since safe mode never holds one; a commit that fails leaves the mode
+as it was. A check that fails on something only a bug or a dishonest device
+could cause may latch safe mode for the rest of the session, after
+committing, keeping the first reason it gives (`_EXT4-LATCH-SAFE`).
+`EXT4-SET-SAFE-MODE?` then refuses to leave safe mode with `VFS-E-BUSY`;
+`EXT4-LEAVE-SAFE-LATCH?` is the explicit override, and the reason stays
+readable through `EXT4-SAFE-MODE?`. Which checks latch it, and which run
+only in safe mode, is the next step's work
+([Possible safe mode](#possible-safe-mode)).
+
+**Settling.** The volume's owner may settle it while its user is away:
+`EXT4-CHECKPOINT` commits the open transaction and writes every kept one
+home, so a power cut then loses nothing and the next mount replays nothing.
 
 ## Clean write-active deactivation and unmount
 
@@ -1862,20 +1956,24 @@ durability lifecycle, recovery machinery, and on-disk ext4 format.
 
 The staged descriptor sets `VFS-CAP-ATOMIC-MUTATIONS` and
 `VFS-CAP-DURABLE-MUTATIONS`, whose promises the
-[VFS contract](../vfs.md#operation-table) states. Both follow from one rule
-of this driver: a mutating callback commits its journal transaction before
-it returns. Emission (`_EXT4-JTX-EMIT`) writes a write's data blocks to
-their homes and the journal body, flushes, then writes the commit block and
-flushes again; the transaction then stays in the journal until a checkpoint
-writes it home
+[VFS contract](../vfs.md#operation-table) states. In safe mode both follow
+from one rule of this driver: a mutating callback commits its journal
+transaction before it returns. Emission (`_EXT4-JTX-EMIT`) writes a write's
+data blocks to their homes and the journal body, flushes, then writes the
+commit block and flushes again; the transaction then stays in the journal
+until a checkpoint writes it home
 ([Kept transactions](#kept-transactions-and-the-committed-overlay)). The
 write callback (`_XW-RUN`), the namespace callbacks `CREATE`, `MKDIR`,
 `LINK`, `UNLINK`, `RMDIR` and `RENAME` (`_XC-RUN`), `TRUNCATE` (`_XT-RUN`)
-and `SETATTR` (`_XS-RUN`) all commit this way. A namespace, truncate or
-attribute callback whose checkpoint fails after the commit block is durable
-still returns success, with the fault in `V.LAST-IOR` and the mount
-quarantined, because the next mount replays the committed transaction. A
-write in that position reports its bytes with a partial, read-only ior.
+and `SETATTR` (`_XS-RUN`) all enter their transactions this way
+(`_EXT4-JTX-ENTER`). A namespace, truncate or attribute callback whose
+checkpoint fails after the commit block is durable still returns success,
+with the fault in `V.LAST-IOR` and the mount quarantined, because the next
+mount replays the committed transaction. A write in that position reports
+its bytes with a partial, read-only ior. In
+[normal mode](#normal-and-safe-modes) the same callbacks fold into the open
+transaction instead, a sync commits it, and the instance leaves
+`DURABLE-MUTATIONS` out.
 
 Each namespace callback is one transaction. Mount recovery discards a
 transaction whose commit block a power cut kept from the medium and replays
@@ -2998,9 +3096,11 @@ the four geometry fixtures and the supplemental `read-side-1k-i256` fixture:
 Directory population snapshots the child head and inode count. Any I/O,
 checksum, allocation, or structural failure rolls the cache back before
 returning, releasing the dentries it cached and with them their names. Sparse reads synthesize zeroes without issuing a media
-read for the hole. `FSYNC` now validates or checkpoints a retained writer;
-`SYNCFS` additionally lands a write-active empty journal clean while
-preserving the still-mounted instance's ready/current authority.
+read for the hole. `FSYNC` commits the open transaction of normal mode and
+validates a retained writer. `SYNCFS` in normal mode does the same; in safe
+mode it also checkpoints the kept log and lands the write-active journal
+clean while preserving the still-mounted instance's ready/current
+authority.
 
 `EXT4-BINDING` has `VFS-BF-NEEDS-VOLUME`, `VFS-BF-READ-ONLY`, and
 `VFS-BF-STABLE-IDS`. The VFS rejects all mutation before binding dispatch.
@@ -3214,12 +3314,14 @@ line in its check mode (`akashic/tui/check-mode.f`): checks of new data, of
 state and of fit run in every mode, while checks that can find only a bug run
 when memory changes hands, and on every frame in safe mode.
 
-The driver could follow it. Its normal mode would keep every check of what it
-reads from media, the journal's order and every crash-safety rule, and a safe
-mode would add the checks above. A caller would choose the mode for each
-mount, as Desk takes its own from the settings disk, and a failed check would
-turn safe mode on for the rest of the session. For now every check runs on
-every mount. Much of the time a normal mode would save goes to work that
+The driver follows it in part. A mount's owner chooses its mode, as Desk
+takes its own from the settings disk, and the driver keeps it in the mount
+with the first reason a failed check gives for latching safe mode
+([Normal and safe modes](#normal-and-safe-modes)). The modes differ so far in
+when a callback commits: normal mode keeps every check of what it reads from
+media, the journal's order and every crash-safety rule. The checks above
+still run in every mode; moving them to safe mode alone, and latching safe
+mode when one fails, is the next step. Much of the time a normal mode would save goes to work that
 repeats an earlier check, rereads blocks nothing has written since, or
 recomputes inputs that stay fixed for the whole mount, and that work can go
 from every mount with no loss of detection. The choice comes back once those
@@ -3690,6 +3792,12 @@ EXT4-BIND-WRITER-ARENA?
 EXT4-BIND-WRITE-CLOCK?
   ( now-ms-xt clock-context vfs -- ior )
 EXT4-CHECKPOINT           ( vfs -- ior )
+EXT4-MODE-SAFE            ( -- 0 )
+EXT4-MODE-NORMAL          ( -- 1 )
+EXT4-MODE-LATCHED         ( -- 2 )
+EXT4-SAFE-MODE?           ( vfs -- mode why ior )
+EXT4-SET-SAFE-MODE?       ( flag vfs -- ior )
+EXT4-LEAVE-SAFE-LATCH?    ( vfs -- ior )
 
 EXT4-BLOCK-SIZE@          ( vfs -- bytes )
 EXT4-BLOCK-COUNT@         ( vfs -- blocks )

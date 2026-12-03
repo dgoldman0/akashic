@@ -286,15 +286,15 @@ def test_a_journal_that_admits_fewer_data_blocks_takes_a_smaller_writer(
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize(("spare", "credits"), [(160_000, 64), (40_000, 0)])
+@pytest.mark.parametrize(("spare", "credits"), [(180_000, 64), (40_000, 0)])
 def test_extended_memory_bounds_the_writer(
     fresh_user_volume: bytes, spare: int, credits: int
 ) -> None:
     """Beside its arena the mount takes about 29 KB of extended memory and
-    then the writer's workspace.  With 160,000 bytes to spare, the
-    workspace for 128 data blocks, 164,576 bytes, does not fit and the one
-    for 64, 96,480 bytes, does.  With 40,000 not even the one for 16,
-    45,408 bytes, fits: the mount is refused for want of memory and keeps
+    then the writer's workspace.  With 180,000 bytes to spare, the least
+    workspace for 128 data blocks, 201,264 bytes, does not fit and the one
+    for 64, 133,168 bytes, does.  With 40,000 not even the one for 16,
+    82,096 bytes, fits: the mount is refused for want of memory and keeps
     no writer."""
     machine = Machine(fresh_user_volume)
     (free,) = machine.run("XMEM-FREE")

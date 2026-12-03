@@ -30,12 +30,13 @@ large writes. On the emulator a 256 KiB save took 4.1 s with 16 data blocks,
 1.9 s with 64 and 1.7 s with 128, while every save of 64 KiB or less cost the
 same from 64 blocks up
 ([`user-volume-writer-profile-20261119.md`](../../../local_testing/evidence/user-volume-writer-profile-20261119.md)).
-The least workspace for 128 is 184,064 bytes, against 64,896 for 16: the
-writer's record and transaction tables, 164,680 and 45,512 bytes, and a
-committed log for one transaction, 19,384 bytes. The mount gives the writer
-twice its least workspace, or the least when the extended memory holds no
-more, and the writer keeps committed transactions in the journal, with
-their metadata in memory, in everything beyond the least
+The least workspace for 128 is 201,264 bytes, against 82,096 for 16: the
+writer's record and transaction tables, 164,792 and 45,624 bytes, and
+36,472 bytes for a committed log of one transaction and an open
+transaction as large. The mount gives the writer twice its least workspace,
+or the least when the extended memory holds no more, and the writer keeps
+committed transactions in the journal, with their metadata in memory, and
+normal mode's open transaction, in everything beyond the least
 ([vfs-ext4.md](drivers/vfs-ext4.md#kept-transactions-and-the-committed-overlay)).
 A 64 MiB volume's journal of 4,096 blocks admits 128, so there the memory
 decides. The

@@ -48,11 +48,12 @@ kilobytes of memory. In order, a copy:
    barrier on the destination instance again.
 
 A barrier is `VFS-BARRIER` ([vfs.md](vfs.md#sync-and-eviction)), the word a
-checked replacement takes its barriers from: a `VFS-SYNC` on a binding whose
-changes reach the medium only at a sync, as MP64FS's do, and nothing on one
-with `VFS-CAP-DURABLE-MUTATIONS`, as ext4's staged writer has, where every
-completed change is already on the medium. A copy to MP64FS therefore syncs
-twice and a copy to ext4 not at all.
+checked replacement takes its barriers from: a `VFS-SYNC` on an instance
+whose changes reach the medium only at a sync, as MP64FS's and ext4's in
+normal mode do, and nothing on one with `VFS-CAP-DURABLE-MUTATIONS`, as
+ext4's staged writer in safe mode, where every completed change is already
+on the medium. A copy to MP64FS or to ext4 in normal mode therefore syncs
+twice, and a copy to ext4 in safe mode not at all.
 
 The rename is the commit. Before it the final name does not exist; after
 it the final name holds every byte, read back. A name that another writer

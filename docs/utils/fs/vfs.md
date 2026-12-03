@@ -971,7 +971,7 @@ sets `DURABLE-MUTATIONS` sets `ATOMIC-MUTATIONS` too, which
 `VFS-BINDING-VALID?` requires.
 
 The bits are the binding's, but an instance may make its mutations durable
-only at its next sync; it then sets
+only at its next sync, as ext4's normal mode does; it then sets
 `VFS-F-DEFER-DURABLE` in its flags, and `VFS-CAPS@`, which a caller reads
 the capabilities with, leaves `DURABLE-MUTATIONS` out. Where that bit is
 set, steps whose order must survive a power cut need no `VFS-SYNC` between

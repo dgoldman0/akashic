@@ -379,7 +379,13 @@ REQUIRE ../../../../math/crc.f
 15568 CONSTANT _EXT4-C.CLAIM-WORKSPACE-BYTES
 15576 CONSTANT _EXT4-C.ROLE-TABLE
 15584 CONSTANT _EXT4-C.ROLE-CAPACITY
-15592 CONSTANT _EXT4-CTX-SIZE
+\ The mount's journal mode, which its owner chooses (vfs-ext4.f,
+\ EXT4-SET-SAFE-MODE?): safe mode commits every mutation before it
+\ returns, normal mode at each sync.  SAFE-WHY keeps the first reason a
+\ failed check gave for holding the mount in safe mode.
+15592 CONSTANT _EXT4-C.MODE
+15600 CONSTANT _EXT4-C.SAFE-WHY
+15608 CONSTANT _EXT4-CTX-SIZE
 
 4 CONSTANT _EXT4-ORPHAN-RECORD-CELLS
 _EXT4-ORPHAN-RECORD-CELLS CELLS CONSTANT _EXT4-ORPHAN-RECORD-SIZE

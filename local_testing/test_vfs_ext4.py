@@ -88268,7 +88268,7 @@ def test_ext4_setattr_stages_one_authenticated_home(
     )
     abort = run.index("_EXT4-JTX-ABORT")
     activate = run.index("_EXT4-JWR-ACTIVATE", abort)
-    emit = run.index("_EXT4-JTX-EMIT", activate)
+    emit = run.index("_EXT4-JTX-ENTER", activate)
     checkpoint = run.index("_EXT4-JTX-SETTLE", emit)
     assert len(begins) == len(stages) == 2
     assert (
@@ -88403,7 +88403,9 @@ def test_ext4_create_cross_phase_context_is_explicit_and_bounded() -> None:
         "15568 CONSTANT _EXT4-C.CLAIM-WORKSPACE-BYTES",
         "15576 CONSTANT _EXT4-C.ROLE-TABLE",
         "15584 CONSTANT _EXT4-C.ROLE-CAPACITY",
-        "15592 CONSTANT _EXT4-CTX-SIZE",
+        "15592 CONSTANT _EXT4-C.MODE",
+        "15600 CONSTANT _EXT4-C.SAFE-WHY",
+        "15608 CONSTANT _EXT4-CTX-SIZE",
     ):
         assert admission_fragment in admission
 
@@ -88443,7 +88445,7 @@ def test_ext4_create_cross_phase_context_is_explicit_and_bounded() -> None:
         "_XC-P-SEAL",
         "_XC-HP-BEGIN-TX",
         "_EXT4-JTX-STAGE-NAMESPACE",
-        "_EXT4-JTX-EMIT",
+        "_EXT4-JTX-ENTER",
         "_EXT4-JTX-SETTLE",
         "_XC-SCRUB",
     )
@@ -90422,8 +90424,8 @@ def test_ext4_bitmap_service_is_private_acyclic_unit() -> None:
         "_EXT4-GROUP-INODE-COUNT": 7,
         "_EXT4-BLOCK-ALLOCATED?": 3,
         "_EXT4-GROUP-BLOCK-RANGE": 3,
-        "_EXT4-LOAD-BLOCK-BITMAP": 14,
-        "_EXT4-BUILD-UNINIT-BLOCK-BITMAP": 4,
+        "_EXT4-LOAD-BLOCK-BITMAP": 15,
+        "_EXT4-BUILD-UNINIT-BLOCK-BITMAP": 5,
         "_EXT4-LOAD-INODE-BITMAP": 11,
         "_EXT4-BUILD-UNINIT-INODE-BITMAP": 1,
         "_EXT4-UNINIT-RANGE-SET?": 1,
@@ -92405,8 +92407,12 @@ def test_ext4_run_allocation_uses_checked_bitset_mutation() -> None:
     raw, retained = acquire.split("_EXT4-JTX-META-ACQUIRE", 1)
 
     # The run must be clear in the raw bitmap, built for BLOCK_UNINIT, and in
-    # the transaction's retained view, each through the checked bitset.
-    assert acquire.count("BITSET-ALL-CLEAR?") == 2
+    # the transaction's retained view, each through the checked bitset, and
+    # while the open transaction holds the bitmap, in the committed state's.
+    assert acquire.count("BITSET-ALL-CLEAR?") == 3
+    assert raw.index("_EXT4-JWR-OPEN-HOLDS?") < raw.index(
+        "_EXT4-COMMITTED-BITMAP"
+    ) < raw.index("_EXT4-BUILD-UNINIT-BLOCK-BITMAP")
     assert "_EXT4-BUILD-UNINIT-BLOCK-BITMAP" in raw
     assert "_EXT4-LOAD-BLOCK-BITMAP" in raw
     for view in (raw, retained):

@@ -149,14 +149,27 @@ def _host_file(image: Path, toolchain: dict[str, object]) -> bytes | None:
     return ext4._general_write_cat(image, "/log.txt", toolchain)
 
 
+def _slots(capacity: int) -> int:
+    """The half-full hash's slots for CAPACITY entries."""
+    if capacity == 0:
+        return 0
+    slots = 2
+    while slots // 2 < capacity:
+        slots *= 2
+    return slots
+
+
 def _retain_bytes(overlay: int, cells: int) -> int:
     """The committed log's region for OVERLAY homes and CELLS binding
-    cells, by the driver's layout: the active super and first-block images,
-    the overlay's entries, half-full hash and images, and the cells."""
-    slots = 2
-    while slots // 2 < overlay:
-        slots *= 2
-    return 2 * _BLOCK + overlay * 24 + slots * 8 + overlay * _BLOCK + cells * 8
+    cells, by the driver's layout for a 16/16/2 writer: the active super
+    and first-block images, the overlay's entries, half-full hash and
+    images, the cells, and the open transaction's tables, an image table as
+    large as the overlay and a revoke table holding two revokes for every
+    16 homes."""
+    images = overlay * 24 + _slots(overlay) * 8 + overlay * _BLOCK
+    revokes = max(2, -(-overlay * 2 // 16))
+    return (2 * _BLOCK + images + cells * 8 + images
+            + revokes * 16 + _slots(revokes) * 8)
 
 
 def test_least_workspace_holds_one_transaction_and_the_rest_is_the_log(
@@ -174,12 +187,13 @@ def test_least_workspace_holds_one_transaction_and_the_rest_is_the_log(
         _, tables_128, _, tables_16, ior_16, least_16, ior_128, least_128 = (
             int(value) for value in least
         )
-        # The least log is one transaction's overlay entries and record:
-        # 16 metadata homes, and 5 + 2 x 16 + 2 binding cells.
+        # The least log is one transaction's overlay entries and record,
+        # 16 metadata homes and 5 + 2 x 16 + 2 binding cells, and an open
+        # transaction of 16 homes and 2 revokes.
         one = _retain_bytes(16, 39)
-        assert one == 19_384
+        assert one == 36_472
         assert (ior_16, ior_128) == (0, 0)
-        assert (tables_16, tables_128) == (45_512, 164_680)
+        assert (tables_16, tables_128) == (45_624, 164_792)
         assert (least_16, least_128) == (tables_16 + one, tables_128 + one)
         caps = machine.one(
             "SVT-V @ _EXT4-CTX _EXT4-C.J.WRITER + @ "
@@ -189,10 +203,11 @@ def test_least_workspace_holds_one_transaction_and_the_rest_is_the_log(
         )
         overlay, cells, arena, total = (int(value) for value in caps)
         # The writer takes its whole arena: past the least log, half of the
-        # rest goes to overlay homes and half to binding cells.
+        # rest goes to homes of the overlay and the open transaction alike,
+        # and half to binding cells.
         assert arena == 4 * least_16 and total == arena
         room = arena - tables_16
-        expected = 16 + ((room - one) // 2) // (_BLOCK + 40)
+        expected = 16 + ((room - one) // 2) // (2 * (_BLOCK + 40))
         while _retain_bytes(expected, 39) > room:
             expected -= 1
         assert overlay == expected
