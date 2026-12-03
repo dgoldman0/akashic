@@ -8,10 +8,12 @@ restart at each VFS-SYNC boundary.
 
 The RAM binding publishes through the marker and the backup.  The cases for
 publication by one rename run on the test's own copy of that binding, which
-T-DURABLE makes declare VFS-CAP-DURABLE-MUTATIONS as ext4's staged-write
-binding does.  T-TRACE records the order in which the binding's callbacks
-run, one letter each.  test_vfs_replace_ext4.py covers the same publication
-on an ext4 volume, power cuts included.
+T-DURABLE makes declare VFS-CAP-ATOMIC-MUTATIONS and
+VFS-CAP-DURABLE-MUTATIONS as ext4's staged-write binding does in safe mode,
+and T-ATOMIC the first alone, as it does in normal mode.  T-TRACE records
+the order in which the binding's callbacks run, one letter each.
+test_vfs_replace_ext4.py covers the same publication on an ext4 volume,
+power cuts included.
 """
 
 from __future__ import annotations
@@ -223,7 +225,11 @@ def build_snapshot() -> None:
         # on the test's copy of the RAM binding.  T-VFS-NEW resets the copy,
         # so these follow T-SETUP.
         ": T-DURABLE _TV-BINDING VB.CAPS DUP @ "
-        "VFS-CAP-DURABLE-MUTATIONS OR SWAP ! ;",
+        "VFS-CAP-DURABLE-MUTATIONS OR VFS-CAP-ATOMIC-MUTATIONS OR SWAP ! ;",
+        ": T-ATOMIC _TV-BINDING VB.CAPS DUP @ "
+        "VFS-CAP-ATOMIC-MUTATIONS OR SWAP ! ;",
+        # A sync that fails once the stage is gone, after the rename.
+        ": T-FAIL-AFTER-RENAME DROP _VRO-STAGE? 0= IF -1 ELSE 0 THEN ;",
         ": T-NO-REPLACE _TV-BINDING VB.CAPS DUP @ "
         "VFS-CAP-RENAME-REPLACE INVERT AND SWAP ! ;",
         # One letter per binding callback, in the order they run: Create,
@@ -992,6 +998,34 @@ def test_rename_publication_never_consults_a_failing_sync():
             'S" /doc.txt" T-SHOW T-ARTIFACTS',
         ],
         "0 new 0 0 0 ",
+    )
+
+
+def test_atomic_binding_publishes_by_rename_and_syncs_after_it():
+    # Atomic mutations that become durable only at a sync: the barrier
+    # after the verified stage syncs it, and the one after the rename makes
+    # the save durable.
+    check(
+        "atomic binding publishes by rename and syncs after it",
+        [
+            "T-SETUP T-ATOMIC T-OLD-TARGET DROP T-TRACE",
+            'S" new" _TR VREPL-REPLACE . T-TRACED',
+            'S" /doc.txt" T-SHOW T-ARTIFACTS',
+        ],
+        "0 CWRSNS new 0 0 0 ",
+    )
+
+
+def test_rename_publication_reports_a_failed_sync_after_the_rename_uncertain():
+    check(
+        "rename publication reports a failed sync after the rename uncertain",
+        [
+            "T-SETUP T-ATOMIC T-OLD-TARGET DROP",
+            "' T-FAIL-AFTER-RENAME _TV-OPS VFS-OP-SYNCFS CELLS + !",
+            'S" new" _TR VREPL-REPLACE .',
+            'S" /doc.txt" T-SHOW T-ARTIFACTS',
+        ],
+        "9 new 0 0 0 ",
     )
 
 

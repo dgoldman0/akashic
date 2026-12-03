@@ -559,7 +559,7 @@ build by default, declares the user volume's places.
   a long name copies and saves on ext4 and is refused on MP64FS. Pad keeps a
   document's path at the 512 bytes the resource form carries.
 - A checked replacement and a copy take every barrier between their steps
-  from one word, `VFS-BARRIER`: a sync, except on a binding with
+  from one word, `VFS-BARRIER`: a sync, except on an instance with
   `VFS-CAP-DURABLE-MUTATIONS`, so a copy to ext4 syncs no more than a save
   there does.
 - A replacement bound for reading is read-only: `PLACE-VREPL!` marks it

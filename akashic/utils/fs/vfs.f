@@ -63,6 +63,11 @@ CONSTANT VFS-SA-ALL
 1 CONSTANT VFS-F-RO            \ read-only
 2 CONSTANT VFS-F-DIRTY         \ has unsync'd state
 4 CONSTANT VFS-F-MOUNTED       \ registered in mount table
+\ The instance's completed mutations reach the medium at the next sync
+\ rather than when they return, so VFS-CAPS@ leaves
+\ VFS-CAP-DURABLE-MUTATIONS out although its binding sets it.  The driver
+\ sets and clears it as the mount changes its mode.
+8 CONSTANT VFS-F-DEFER-DURABLE
 
 \ =====================================================================
 \  Sizes
@@ -203,8 +208,15 @@ _VFS-PAGE CONSTANT _VFS-VSLAB-SIZE
 \ UNLINK, RMDIR and RENAME entire or absent: a RENAME over an existing
 \ name leaves that name on the old file or on the new one, never on
 \ neither.  The claim does not make a WRITE over existing bytes
-\ all-or-nothing.
+\ all-or-nothing.  An instance whose mutations become durable only at its
+\ next sync sets VFS-F-DEFER-DURABLE, and VFS-CAPS@ then leaves the bit out.
 1 38 LSHIFT CONSTANT VFS-CAP-DURABLE-MUTATIONS
+\ ATOMIC-MUTATIONS is the second part alone: the mount after a power cut
+\ finds each of those namespace callbacks entire or absent, and the
+\ effects of a prefix of the completed callbacks, while a callback is
+\ durable only after the next SYNCFS or FSYNC.  A binding that claims
+\ DURABLE-MUTATIONS claims this too.
+1 39 LSHIFT CONSTANT VFS-CAP-ATOMIC-MUTATIONS
 
 1 CONSTANT VFS-BF-NEEDS-VOLUME
 2 CONSTANT VFS-BF-CASE-INSENSITIVE
@@ -523,7 +535,13 @@ CREATE _VFS-PRIVATE-BEGIN 0 ALLOT
     SWAP CELLS +     \ offset to slot
     @ ;              \ fetch xt
 
-: VFS-CAPS@  ( vfs -- mask )  V.BINDING @ VB.CAPS @ ;
+\ The binding's capabilities, less DURABLE-MUTATIONS while the instance
+\ defers durability to its next sync (VFS-F-DEFER-DURABLE).
+: VFS-CAPS@  ( vfs -- mask )
+    DUP V.BINDING @ VB.CAPS @
+    SWAP V.FLAGS @ VFS-F-DEFER-DURABLE AND IF
+        VFS-CAP-DURABLE-MUTATIONS INVERT AND
+    THEN ;
 
 : VFS-HAS?  ( capability vfs -- flag )
     VFS-CAPS@ AND 0<> ;
@@ -598,6 +616,10 @@ VARIABLE _VBV-OPS
     THEN
     _VBV-CAPS @ VFS-CAP-DATA-ONLY-FSYNC AND IF
         _VBV-CAPS @ VFS-CAP-FSYNC AND 0= IF FALSE EXIT THEN
+    THEN
+    \ Durable mutations are atomic ones made durable as they complete.
+    _VBV-CAPS @ VFS-CAP-DURABLE-MUTATIONS AND IF
+        _VBV-CAPS @ VFS-CAP-ATOMIC-MUTATIONS AND 0= IF FALSE EXIT THEN
     THEN
     _VBV-B @ VB.FLAGS @ VFS-BF-STABLE-IDS AND IF
         _VBV-CAPS @ VFS-CAP-GETATTR AND 0= IF FALSE EXIT THEN

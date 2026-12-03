@@ -18,11 +18,15 @@
 \  reads it back.  The filesystem under the target then decides how the
 \  stage is published.
 \
-\  A binding with VFS-CAP-DURABLE-MUTATIONS and VFS-CAP-RENAME-REPLACE, as
-\  ext4's staged-write binding has, keeps each completed mutation across a
-\  power cut and renames over an existing file as one such mutation.  There
-\  the stage is renamed over the target.  That rename is the commit point,
-\  and the backup and the marker are never created.
+\  A binding with VFS-CAP-ATOMIC-MUTATIONS and VFS-CAP-RENAME-REPLACE, as
+\  ext4's staged-write binding has, leaves each namespace mutation entire
+\  or absent across a power cut, in the order they completed, and renames
+\  over an existing file as one such mutation.  There the stage is renamed
+\  over the target.  That rename is the commit point, and the backup and
+\  the marker are never created.  A barrier (VFS-BARRIER) follows it, which
+\  makes the rename durable on a volume whose mutations reach the medium
+\  only at a sync, and costs nothing on one with
+\  VFS-CAP-DURABLE-MUTATIONS.
 \
 \  Any other binding, as MP64FS and the RAM binding, publishes through the
 \  marker and the backup.  Barriers (VFS-BARRIER) separate stage, intent,
@@ -731,13 +735,15 @@ VARIABLE _VRM-FD
 \ =====================================================================
 
 \ What the filesystem under the target promises about a power cut.  With
+\ VFS-CAP-ATOMIC-MUTATIONS a power cut leaves each completed namespace
+\ mutation entire or absent, and never a later one without an earlier
+\ one; with VFS-CAP-RENAME-REPLACE as well, a rename over the target is
+\ one such mutation and can publish the stage by itself.  With
 \ VFS-CAP-DURABLE-MUTATIONS each completed mutation is already on the
 \ medium, so the barrier between two steps (VFS-BARRIER) needs no sync.
-\ With VFS-CAP-RENAME-REPLACE as well, a rename over the target is one
-\ such mutation and can publish the stage by itself.
 : _VRO-RENAME-PUBLISHES?  ( -- flag )
     _VRO-VFS VFS-CAPS@
-    DUP VFS-CAP-DURABLE-MUTATIONS AND 0<>
+    DUP VFS-CAP-ATOMIC-MUTATIONS AND 0<>
     SWAP VFS-CAP-RENAME-REPLACE AND 0<> AND ;
 
 : _VRO-SYNC  ( -- status )
@@ -881,9 +887,12 @@ VARIABLE _VRM-FD
 \ is the commit point: a power cut before it leaves the old target and a
 \ stage that recovery removes, and one after it leaves the new target and
 \ no companion.  A refused rename has changed nothing, so recovery removes
-\ the stage and the old target stands.
+\ the stage and the old target stands.  The barrier after it makes the
+\ rename durable where mutations wait for a sync; when it fails, a power
+\ cut may leave either file, which the save cannot tell.
 : _VREPL-PUBLISH-RENAME  ( -- status )
     _VRO-STAGE-OVER-TARGET IF _VREPL-ROLLBACK-IO EXIT THEN
+    _VRO-SYNC IF VREPL-S-UNCERTAIN EXIT THEN
     VREPL-S-OK ;
 
 \ Publish through the marker and the backup, for a filesystem that does not

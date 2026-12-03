@@ -127,7 +127,8 @@ HELPERS = (
     ': NAME-PATH  ( n -- a u )  LN 4200 110 FILL  47 LN C!  LN SWAP 1+ ;',
     # Every change the binding makes is durable when it returns, as on
     # ext4's staged writer, so a copy needs no sync between its steps.
-    ': T-DURABLE  T-BINDING VB.CAPS DUP @ VFS-CAP-DURABLE-MUTATIONS OR SWAP ! ;',
+    ': T-DURABLE  T-BINDING VB.CAPS DUP @',
+    '    VFS-CAP-DURABLE-MUTATIONS OR VFS-CAP-ATOMIC-MUTATIONS OR SWAP ! ;',
 )
 
 PLACES = (

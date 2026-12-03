@@ -89,19 +89,22 @@ filesystem, and applets call the same word on both.
 
 ### Publication by one rename
 
-A binding that sets `VFS-CAP-DURABLE-MUTATIONS` and `VFS-CAP-RENAME-REPLACE`
-keeps every completed mutation across a power cut and renames over an
-existing file as one such mutation; the [VFS contract](vfs.md#operation-table)
-states both promises. ext4's staged-write binding is the binding that sets
-them.
+A binding that sets `VFS-CAP-ATOMIC-MUTATIONS` and `VFS-CAP-RENAME-REPLACE`
+leaves each namespace mutation whole or absent across a power cut, never a
+later one without an earlier one, and renames over an existing file as one
+such mutation; the [VFS contract](vfs.md#operation-table) states both
+promises. ext4's staged-write binding is the binding that sets them.
 
 5. Rename the stage over the target with `VFS-RENAME-AT`. The rename is the
    commit point.
+6. Take a barrier (`VFS-BARRIER`), which makes the rename durable where
+   mutations reach the medium only at a sync and answers at once where they
+   reach it as they return.
 
-The stage's bytes were on the medium when each write returned, so the save
-needs no `VFS-SYNC`, and the rename moves the name from the old file to the
-new one as one mutation, on ext4 one journal transaction, so it needs no
-marker and no backup. A power cut before the rename's commit block reaches
+The barrier after the verified stage made its bytes durable before the
+rename, and the rename moves the name from the old file to the new one as
+one mutation, on ext4 one journal transaction, so the save needs no marker
+and no backup. A power cut before the rename's commit block reaches
 the medium leaves the old target, or no target on a first save, and a stage
 that recovery removes. A power cut after it leaves the new target and no
 companion. The driver frees the old file's storage before the rename
@@ -110,8 +113,10 @@ first.
 
 A refused rename has changed nothing. The routine removes the stage and
 returns `VREPL-S-IO`, or `VREPL-S-RECOVERY` when the stage cannot be removed
-either, as on a volume that a fault has turned read-only. This publication
-never returns `VREPL-S-COMMITTED-CLEANUP` or `VREPL-S-UNCERTAIN`.
+either, as on a volume that a fault has turned read-only. A barrier that
+fails after the rename returns `VREPL-S-UNCERTAIN`: a power cut may then
+leave the old file or the new one. This publication never returns
+`VREPL-S-COMMITTED-CLEANUP`.
 
 The rename takes a target that another descriptor holds open as its victim,
 and that descriptor goes on reading the old bytes. On ext4 the old file then
@@ -159,11 +164,11 @@ error propagation, and recovery decisions, not persistence across power loss.
 Above the binding-owned lower boundary, the primitive guarantees checked
 writes and a deterministic recovery policy for every state it publishes.
 
-A binding that sets `VFS-CAP-DURABLE-MUTATIONS` without
+A binding that sets `VFS-CAP-ATOMIC-MUTATIONS` without
 `VFS-CAP-RENAME-REPLACE` has no rename that can take the target as its
-victim. It publishes through the marker and the backup, and each barrier
-answers at once without a sync, since each step is on the medium when it
-returns. The copy library ([vfs-copy.md](vfs-copy.md)) takes its barriers
+victim. It publishes through the marker and the backup, and with
+`VFS-CAP-DURABLE-MUTATIONS` each barrier answers at once without a sync,
+since each step is on the medium when it returns. The copy library ([vfs-copy.md](vfs-copy.md)) takes its barriers
 through the same word, so a save and a copy order their steps by one rule.
 
 ### Cost on ext4
@@ -436,7 +441,7 @@ they free some.
 | `VREPL-S-BUSY` | 6 | Recursive use of the same descriptor |
 | `VREPL-S-RECOVERY` | 7 | Ambiguous state retained for recovery/inspection |
 | `VREPL-S-MARKER-CORRUPT` | 8 | Marker is short, corrupt, or belongs to another target |
-| `VREPL-S-UNCERTAIN` | 9 | Sync failed while removing the commit marker |
+| `VREPL-S-UNCERTAIN` | 9 | Sync failed after the commit point: removing the marker, or the barrier after the rename |
 | `VREPL-S-READ-ONLY` | 10 | The replacement is read-only, and the operation needed a change |
 | `VREPL-S-NOMEM` | 11 | No heap memory was left for the descriptor's paths |
 
@@ -444,7 +449,8 @@ they free some.
 advance its revision and schedule `VREPL-RECOVER` to remove the backup.
 `VREPL-S-UNCERTAIN` must not be silently treated as either old or new; reload
 the filesystem and recover before accepting another write. Only publication
-through the marker returns these two.
+through the marker returns `VREPL-S-COMMITTED-CLEANUP`; both publications
+can return `VREPL-S-UNCERTAIN`.
 
 ## Concurrency boundary
 

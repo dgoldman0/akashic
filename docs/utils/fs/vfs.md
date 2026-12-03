@@ -716,9 +716,9 @@ operation and clears that vnode's dirty flag only on success. Read-only policy
 does not forbid sync of state dirtied before the policy change.
 
 `VFS-BARRIER` is the step a multi-step save or copy takes between two changes
-whose order must survive a power cut. It answers 0 at once on a binding with
-`VFS-CAP-DURABLE-MUTATIONS`, whose every completed change is already on the
-medium, and is `VFS-SYNC` on any other. The checked replacement and the copy
+whose order must survive a power cut. It answers 0 at once on an instance
+whose `VFS-CAPS@` holds `VFS-CAP-DURABLE-MUTATIONS`, whose every completed
+change is already on the medium, and is `VFS-SYNC` on any other. The checked replacement and the copy
 library both take their barriers through it.
 
 The cache takes its memory from the heap, `ALLOCATE`, a page at a time, and
@@ -935,7 +935,8 @@ callback success, and preserve any binding-retained postcommit failure.
 Semantic caps are `VFS-CAP-ATOMIC-RENAME`,
 `VFS-CAP-CROSSDIR-RENAME`, `VFS-CAP-RENAME-REPLACE`,
 `VFS-CAP-SPARSE`, `VFS-CAP-DATA-ONLY-FSYNC`,
-`VFS-CAP-STABLE-HANDLES`, and `VFS-CAP-DURABLE-MUTATIONS`. For an ext4
+`VFS-CAP-STABLE-HANDLES`, `VFS-CAP-DURABLE-MUTATIONS`, and
+`VFS-CAP-ATOMIC-MUTATIONS`. For an ext4
 binding, `VN.BID` should be the inode
 number and `VN.GEN` the inode generation so cache reload and hard-link aliases
 retain one shared vnode identity.
@@ -962,14 +963,25 @@ it: a power cut during one may leave some of its blocks new and the rest old.
 Storage that a removed file or a rename's victim still held at the cut is
 freed by the mount's recovery.
 
-A caller reads the bit with `VFS-CAPS@`. Where it is set, steps whose order
-must survive a power cut need no `VFS-SYNC` between them (`VFS-BARRIER` makes
-that choice), and with
-`VFS-CAP-RENAME-REPLACE` a file can be replaced by renaming a finished copy
-over it; [`vfs-replace.f`](vfs-replace.md) publishes a save that way. Of the
-bindings in this tree only ext4's staged-write binding sets the bit, for the
-reason its [contract](drivers/vfs-ext4.md#current-staged-writes) gives.
-MP64FS, FAT, the read-only ext4 binding and the RAM binding leave it clear.
+`VFS-CAP-ATOMIC-MUTATIONS` (bit 39) is the second promise alone, with an
+order: a power cut leaves each of those namespace callbacks whole or absent,
+and the effects of a prefix of the completed callbacks, while a callback's
+effect is durable only after the next `SYNCFS` or `FSYNC`. A binding that
+sets `DURABLE-MUTATIONS` sets `ATOMIC-MUTATIONS` too, which
+`VFS-BINDING-VALID?` requires.
+
+The bits are the binding's, but an instance may make its mutations durable
+only at its next sync; it then sets
+`VFS-F-DEFER-DURABLE` in its flags, and `VFS-CAPS@`, which a caller reads
+the capabilities with, leaves `DURABLE-MUTATIONS` out. Where that bit is
+set, steps whose order must survive a power cut need no `VFS-SYNC` between
+them (`VFS-BARRIER` makes that choice). Where `ATOMIC-MUTATIONS` and
+`VFS-CAP-RENAME-REPLACE` are set, a file can be replaced by renaming a
+finished copy over it; [`vfs-replace.f`](vfs-replace.md) publishes a save
+that way, with a barrier after the rename. Of the bindings in this tree
+only ext4's staged-write binding sets the two bits, for the reason its
+[contract](drivers/vfs-ext4.md#current-staged-writes) gives. MP64FS, FAT,
+the read-only ext4 binding and the RAM binding leave them clear.
 
 `VFS-CAP-SPARSE` describes read and logical-mapping semantics: the binding can
 represent existing holes and return zeroes for unmapped ranges without treating
