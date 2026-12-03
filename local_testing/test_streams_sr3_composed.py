@@ -57,6 +57,7 @@ FAILURES: Final = (
     " ? (not found)",
     "dictionary full",
     "exception",
+    "BUS FAULT",
 )
 DELIVERED_RID_RE: Final = re.compile(
     r"STREAMS SR3 COMPOSED DELIVERED RID +([0-9A-F]{64})"

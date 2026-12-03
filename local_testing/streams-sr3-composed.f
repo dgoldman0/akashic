@@ -330,7 +330,11 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
 : _sr3c-copy-current-id  ( attempt -- )
     SOPATT.ATTEMPT-ID _sr3c-current-id RID-COPY ;
 
+\ The descriptors are XBUF memory, which holds whatever was there before,
+\ and VOL-RAW looks into the volume it replaces: hand both over zeroed.
 : _sr3c-runtime-open  ( -- )
+    _sr3c-bd /BLOCK-DEVICE 0 FILL
+    _sr3c-volume /VOLUME 0 FILL
     _sr3c-bd BD-OPEN THROW
     _sr3c-bd _sr3c-volume VOL-RAW THROW
     2097152 A-XMEM ARENA-NEW
