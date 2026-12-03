@@ -90300,23 +90300,27 @@ def test_ext4_bitmap_service_is_private_acyclic_unit() -> None:
         )
         assert "_EXT4-CRC-ADD ?DUP IF 0 SWAP EXIT THEN" in calculator
 
-    for loader, uninit, calculator, stored in (
+    # The block bitmap, which the ownership checks name again and again,
+    # is read through the views; the inode bitmap from media.
+    for loader, uninit, calculator, stored, reader in (
         (
             block_loader,
             "_EXT4-BG-BLOCK-UNINIT",
             "_EXT4-BLOCK-BITMAP-CRC",
             "_EXT4-LBB-STORED @ <>",
+            "_EXT4-READ-VIEWED",
         ),
         (
             inode_loader,
             "_EXT4-BG-INODE-UNINIT",
             "_EXT4-INODE-BITMAP-CRC",
             "_EXT4-LIB-STORED @ <>",
+            "_EXT4-READ-BLOCK",
         ),
     ):
         assert loader.index("_EXT4-LOAD-DESC") < loader.index(uninit)
-        assert loader.index(uninit) < loader.index("_EXT4-READ-BLOCK")
-        assert loader.index("_EXT4-READ-BLOCK") < loader.index(calculator)
+        assert loader.index(uninit) < loader.index(reader)
+        assert loader.index(reader) < loader.index(calculator)
         assert loader.index(calculator) < loader.index(stored)
         assert "?DUP IF NIP 0 SWAP EXIT THEN" in loader
         assert "_EXT4-CRC-START" not in loader
@@ -91517,13 +91521,21 @@ def test_ext4_read_gate_arms_only_for_vfs_read_callbacks() -> None:
 
     assert "VARIABLE _EXT4-RG-ARMED\n0 _EXT4-RG-ARMED !" in admission
     assert "VARIABLE _EXT4-RG-XT\n0 _EXT4-RG-XT !" in admission
-    reader = word_body(admission, "_EXT4-READ-BLOCK")
+    # Every block read, through the views or not, is one read path.
+    assert word_body(admission, "_EXT4-READ-BLOCK") == (
+        "FALSE _EXT4-READ-BLOCK-VIA"
+    )
+    assert word_body(admission, "_EXT4-READ-VIEWED") == (
+        "TRUE _EXT4-READ-BLOCK-VIA"
+    )
+    reader = word_body(admission, "_EXT4-READ-BLOCK-VIA")
     gate = (
         "_EXT4-RG-ARMED @ IF _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ "
         "_EXT4-RG-XT @ EXECUTE ?DUP IF EXIT THEN THEN"
     )
     assert reader.count(gate) == 1
     assert reader.index("EXT4-D-BOUNDS") < reader.index(gate)
+    assert reader.index(gate) < reader.index("_EXT4-VIEW-FIND")
     assert reader.index(gate) < reader.index("_EXT4-PS-FIND")
     assert reader.index(gate) < reader.index("_EXT4-READ-SECTORS")
 
@@ -92474,7 +92486,7 @@ def test_ext4_block_allocation_reads_use_exact_checked_bitset_views() -> None:
         "    THEN"
     )
     assert uninit_block in allocated
-    assert allocated.index(uninit_block) < allocated.index("_EXT4-READ-BLOCK")
+    assert allocated.index(uninit_block) < allocated.index("_EXT4-READ-VIEWED")
     assert "_EXT4-BG-BLOCK-UNINIT AND IF FALSE" not in allocated
 
     assert allocated_range.count("_EXT4-GROUP-BLOCK-COUNT") == 1
@@ -92509,7 +92521,8 @@ def test_ext4_block_allocation_reads_use_exact_checked_bitset_views() -> None:
         "            ?DUP IF NIP EXIT THEN"
     ) in uninit
     assert "_EXT4-CORRUPT" not in uninit and "_EXT4-READ-BLOCK" not in uninit
-    assert "_EXT4-RAR-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN" in medium
+    assert "_EXT4-READ-VIEWED" not in uninit
+    assert "_EXT4-RAR-CTX @ _EXT4-READ-VIEWED ?DUP IF EXIT THEN" in medium
     assert "DROP EXT4-D-BOUNDS _EXT4-CORRUPT EXIT" in allocated_range
     assert "0= IF _EXT4-RAR-DETAIL @ _EXT4-CORRUPT EXIT THEN" in (
         allocated_range

@@ -512,7 +512,7 @@ VARIABLE _EXT4-RAR-GROUP-BLOCKS
             _EXT4-RAR-GROUP @ _EXT4-RAR-CTX @ _EXT4-UNINIT-RANGE-SET?
             ?DUP IF NIP EXIT THEN
         ELSE
-            _EXT4-RAR-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN
+            _EXT4-RAR-CTX @ _EXT4-READ-VIEWED ?DUP IF EXIT THEN
             _EXT4-RAR-CTX @ _EXT4-C.BLOCK +
             _EXT4-RAR-GROUP-BLOCKS @
             _EXT4-RAR-INDEX @ _EXT4-RAR-CHUNK @ BITSET-ALL-SET? 0= IF
@@ -19859,6 +19859,8 @@ VARIABLE _EXT4-XCP-END
 : _EXT4-MOUNT-AUTHENTICATE  ( vfs staged-write? -- ior )
     _EXT4-M-STAGED-WRITE !
     DUP _EXT4-M-V !
+    \ A volume may have been written while no mount held it.
+    _EXT4-VIEWS-DROP
     _EXT4-CRC-CAPABILITY ?DUP IF NIP EXIT THEN
     \ Invalidate retained transaction and protocol-write authority before any
     \ remount check or media-derived context reset can fail.

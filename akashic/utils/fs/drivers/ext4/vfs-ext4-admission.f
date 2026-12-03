@@ -549,6 +549,54 @@ VARIABLE _EXT4-PS-GENERATION
     1 _EXT4-PS-CLOCK +!
     _EXT4-PS-CLOCK @ SWAP CELLS _EXT4-PS-USED + ! ;
 
+\ A view keeps one metadata block's bytes as the medium holds them, so the
+\ ownership checks, which read their group's block bitmap and descriptor
+\ block for each block they check, read each from media once.  Every write
+\ of the volume passes _EXT4-WRITE-SECTORS, which drops each view whose
+\ sectors the write meets before the write starts, so a block the writer
+\ changes, a checkpointed bitmap or descriptor among them, is read again
+\ from media.  Nothing else writes a mounted volume, and a mount drops
+\ every view.  A view's bytes are therefore the block's bytes on the
+\ medium, and a read served from one answers what a media read would.
+\ A view holds at most 4 KiB, the largest block a mount admits.  The
+\ views are few, enough for a check's bitmap and the primary and backup
+\ descriptor blocks it alternates between; when every view holds a block,
+\ the least recently used one takes the next.
+4096 CONSTANT _EXT4-VIEW-BYTES
+4 CONSTANT _EXT4-VIEW-SLOTS
+ 0 CONSTANT _EXT4-VW-CTX       \ the view's context, or 0 when it holds nothing
+ 8 CONSTANT _EXT4-VW-BLOCK
+16 CONSTANT _EXT4-VW-LBA       \ the block's first sector
+24 CONSTANT _EXT4-VW-SECTORS
+32 CONSTANT _EXT4-VW-USED      \ when it was last read
+40 CONSTANT _EXT4-VW-DATA
+_EXT4-VW-DATA _EXT4-VIEW-BYTES + CONSTANT _EXT4-VIEW-SIZE
+
+CREATE _EXT4-VIEWS _EXT4-VIEW-SLOTS _EXT4-VIEW-SIZE * ALLOT
+VARIABLE _EXT4-VIEW-CLOCK
+0 _EXT4-VIEW-CLOCK !
+
+: _EXT4-VIEW  ( slot -- view )  _EXT4-VIEW-SIZE * _EXT4-VIEWS + ;
+
+: _EXT4-VIEW-DROP  ( view -- )  0 SWAP _EXT4-VW-CTX + ! ;
+
+: _EXT4-VIEWS-DROP  ( -- )
+    _EXT4-VIEW-SLOTS 0 DO I _EXT4-VIEW _EXT4-VIEW-DROP LOOP ;
+
+_EXT4-VIEWS-DROP
+
+\ Drop VIEW when the sectors from LBA, COUNT of them, meet its block.
+: _EXT4-VIEW-MEET  ( lba count view -- )
+    >R
+    R@ _EXT4-VW-CTX + @ 0= IF 2DROP R> DROP EXIT THEN
+    OVER + R@ _EXT4-VW-LBA + @ U>
+    SWAP R@ _EXT4-VW-LBA + @ R@ _EXT4-VW-SECTORS + @ + U<
+    AND IF R@ _EXT4-VIEW-DROP THEN
+    R> DROP ;
+
+: _EXT4-VIEWS-MEET  ( lba count -- )
+    _EXT4-VIEW-SLOTS 0 DO 2DUP I _EXT4-VIEW _EXT4-VIEW-MEET LOOP 2DROP ;
+
 : _EXT4-READ-SECTORS  ( dma lba count -- ior )
     DUP _EXT4-IO-EXPECTED !
     _EXT4-IO-VOL @ VOL-READ
@@ -569,6 +617,7 @@ VARIABLE _EXT4-WRITE-WATCH-XT
 
 : _EXT4-WRITE-SECTORS  ( dma lba count -- ior )
     1 _EXT4-MAP-EPOCH +!
+    2DUP _EXT4-VIEWS-MEET
     _EXT4-WRITE-WATCH-XT @ ?DUP IF >R 2DUP R> EXECUTE THEN
     _EXT4-PS-CTX @ IF _EXT4-PS-DISCARD THEN
     DUP _EXT4-IO-EXPECTED !
@@ -643,15 +692,19 @@ VARIABLE _EXT4-UB
 VARIABLE _EXT4-RB-BLOCK
 VARIABLE _EXT4-RB-CTX
 
+\ The checked-I/O evidence a successful media read of one block leaves.
+: _EXT4-IO-READ-EVIDENCE  ( ctx -- )
+    _EXT4-C.SPB + @
+    DUP _EXT4-IO-EXPECTED ! _EXT4-IO-COMPLETED !
+    0 _EXT4-IO-BACKEND ! 0 _EXT4-IO-FLAGS !
+    VFS-R-IO _EXT4-IO-REASON ! ;
+
 \ A copy served inside a proof scope leaves the same checked-I/O evidence
 \ that the successful media read which produced it left.
 : _EXT4-PS-SERVE  ( slot -- )
     DUP _EXT4-PS-TOUCH _EXT4-PS-SLOT-DATA
     _EXT4-RB-CTX @ _EXT4-C.BLOCK + _EXT4-PS-BSIZE @ MOVE
-    _EXT4-RB-CTX @ _EXT4-C.SPB + @
-    DUP _EXT4-IO-EXPECTED ! _EXT4-IO-COMPLETED !
-    0 _EXT4-IO-BACKEND ! 0 _EXT4-IO-FLAGS !
-    VFS-R-IO _EXT4-IO-REASON ! ;
+    _EXT4-RB-CTX @ _EXT4-IO-READ-EVIDENCE ;
 
 : _EXT4-PS-KEEP  ( -- )
     _EXT4-PS-CHOOSE
@@ -659,6 +712,52 @@ VARIABLE _EXT4-RB-CTX
     DUP _EXT4-PS-TOUCH
     _EXT4-RB-CTX @ _EXT4-C.BLOCK + SWAP _EXT4-PS-SLOT-DATA
     _EXT4-PS-BSIZE @ MOVE ;
+
+VARIABLE _EXT4-RB-VIEWED
+VARIABLE _EXT4-VIEW-VICTIM
+
+: _EXT4-VIEW-TOUCH  ( view -- )
+    1 _EXT4-VIEW-CLOCK +! _EXT4-VIEW-CLOCK @ SWAP _EXT4-VW-USED + ! ;
+
+\ The view that holds the block the read reads, or 0.
+: _EXT4-VIEW-FIND  ( -- view|0 )
+    _EXT4-VIEW-SLOTS 0 DO
+        I _EXT4-VIEW DUP _EXT4-VW-CTX + @ _EXT4-RB-CTX @ =
+        OVER _EXT4-VW-BLOCK + @ _EXT4-RB-BLOCK @ = AND IF UNLOOP EXIT THEN
+        DROP
+    LOOP 0 ;
+
+\ An empty view, or else the least recently used one.
+: _EXT4-VIEW-CHOOSE  ( -- view )
+    0 _EXT4-VIEW _EXT4-VIEW-VICTIM !
+    _EXT4-VIEW-SLOTS 0 DO
+        I _EXT4-VIEW DUP _EXT4-VW-CTX + @ 0= IF UNLOOP EXIT THEN
+        DUP _EXT4-VW-USED + @
+        _EXT4-VIEW-VICTIM @ _EXT4-VW-USED + @ U< IF
+            DUP _EXT4-VIEW-VICTIM !
+        THEN
+        DROP
+    LOOP _EXT4-VIEW-VICTIM @ ;
+
+\ Serve the read from VIEW, as the media read that filled it.
+: _EXT4-VIEW-SERVE  ( view -- )
+    DUP _EXT4-VIEW-TOUCH _EXT4-VW-DATA +
+    _EXT4-RB-CTX @ _EXT4-C.BLOCK + _EXT4-RB-CTX @ _EXT4-C.BSIZE + @ MOVE
+    _EXT4-RB-CTX @ _EXT4-IO-READ-EVIDENCE ;
+
+\ Keep the block a viewed read just took in a view.
+: _EXT4-VIEW-KEEP  ( -- )
+    _EXT4-RB-VIEWED @ 0= IF EXIT THEN
+    _EXT4-RB-CTX @ _EXT4-C.BSIZE + @ _EXT4-VIEW-BYTES > IF EXIT THEN
+    _EXT4-VIEW-CHOOSE DUP _EXT4-VIEW-DROP DUP _EXT4-VIEW-TOUCH
+    >R
+    _EXT4-RB-CTX @ _EXT4-C.BLOCK + R@ _EXT4-VW-DATA +
+        _EXT4-RB-CTX @ _EXT4-C.BSIZE + @ MOVE
+    _EXT4-RB-BLOCK @ R@ _EXT4-VW-BLOCK + !
+    _EXT4-RB-CTX @ _EXT4-C.SPB + @
+        DUP R@ _EXT4-VW-SECTORS + !
+        _EXT4-RB-BLOCK @ * R@ _EXT4-VW-LBA + !
+    _EXT4-RB-CTX @ R> _EXT4-VW-CTX + ! ;
 
 \ The read gate.  While a VFS read callback runs, _EXT4-RG-ARMED is set,
 \ and each block read first runs the gate whose execution token vfs-ext4.f
@@ -669,8 +768,11 @@ VARIABLE _EXT4-RG-ARMED
 VARIABLE _EXT4-RG-XT
 0 _EXT4-RG-XT !
 
-: _EXT4-READ-BLOCK  ( block ctx -- ior )
-    _EXT4-RB-CTX ! _EXT4-RB-BLOCK !
+\ Read BLOCK into the context's block buffer.  A VIEWED read is served by
+\ a view that holds the block, and keeps the block a media read takes in
+\ one; the bounds check and an armed read gate come first either way.
+: _EXT4-READ-BLOCK-VIA  ( block ctx viewed? -- ior )
+    _EXT4-RB-VIEWED ! _EXT4-RB-CTX ! _EXT4-RB-BLOCK !
     _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ _EXT4-C.BLOCKS + @ >= IF
         EXT4-D-BOUNDS _EXT4-CORRUPT EXIT
     THEN
@@ -678,15 +780,26 @@ VARIABLE _EXT4-RG-XT
         _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ _EXT4-RG-XT @ EXECUTE
         ?DUP IF EXIT THEN
     THEN
+    _EXT4-RB-VIEWED @ IF
+        _EXT4-VIEW-FIND ?DUP IF _EXT4-VIEW-SERVE 0 EXIT THEN
+    THEN
     _EXT4-RB-CTX @ _EXT4-PS-CTX @ = IF
         _EXT4-RB-BLOCK @ _EXT4-PS-FIND
-        DUP 0< 0= IF _EXT4-PS-SERVE 0 EXIT THEN
+        DUP 0< 0= IF _EXT4-PS-SERVE _EXT4-VIEW-KEEP 0 EXIT THEN
         DROP
     THEN
     _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ _EXT4-C.SPB + @ *
     _EXT4-RB-CTX @ _EXT4-C.BLOCK + SWAP
     _EXT4-RB-CTX @ _EXT4-C.SPB + @ _EXT4-READ-SECTORS
-    DUP 0= _EXT4-RB-CTX @ _EXT4-PS-CTX @ = AND IF _EXT4-PS-KEEP THEN ;
+    DUP 0= IF
+        _EXT4-RB-CTX @ _EXT4-PS-CTX @ = IF _EXT4-PS-KEEP THEN
+        _EXT4-VIEW-KEEP
+    THEN ;
+
+: _EXT4-READ-BLOCK  ( block ctx -- ior )  FALSE _EXT4-READ-BLOCK-VIA ;
+
+\ Read a block the ownership checks name again and again, through the views.
+: _EXT4-READ-VIEWED  ( block ctx -- ior )  TRUE _EXT4-READ-BLOCK-VIA ;
 
 VARIABLE _EXT4-WB-BUFFER
 VARIABLE _EXT4-WB-BLOCK
