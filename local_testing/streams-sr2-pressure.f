@@ -2,6 +2,20 @@
 
 PROVIDED akashic-streams-sr2-http-pressure-contracts
 
+\ The cell shapes this contract binds: compact, one 4 KiB segment each way
+\ and a 256-byte operation workspace; standard, four segments and 512
+\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
+1 CONSTANT _sr2p-compact
+2 CONSTANT _sr2p-standard
+: _sr2p-shape-segments  ( shape -- count )  _sr2p-compact = IF 1 ELSE 4 THEN ;
+: _sr2p-shape-bytes  ( shape -- bytes )
+    _sr2p-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
+: _sr2p-shape-op  ( shape -- bytes )  _sr2p-compact = IF 256 ELSE 512 THEN ;
+: _sr2p-shape-cell-bytes  ( shape -- bytes )
+    DUP _sr2p-shape-bytes 2 *
+    OVER _sr2p-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
+    SWAP _sr2p-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
+
 VARIABLE _sr2p-fails
 VARIABLE _sr2p-checks
 VARIABLE _sr2p-depth
@@ -77,8 +91,8 @@ CREATE _sr2p-compact-out-segment STREAMS-PAYLOAD-SEGMENT-SIZE ALLOT
 CREATE _sr2p-compact-in-bytes STREAMS-RUNTIME-SEGMENT-BYTES ALLOT
 CREATE _sr2p-compact-out-bytes STREAMS-RUNTIME-SEGMENT-BYTES ALLOT
 CREATE _sr2p-compact-operation
-    STREAMS-RUNTIME-PROFILE-COMPACT
-    STREAMS-RUNTIME-OPERATION-CAPACITY ALLOT
+    _sr2p-compact
+    _sr2p-shape-op ALLOT
 
 CREATE _sr2p-standard-flow STREAMS-FLOW-SIZE ALLOT
 CREATE _sr2p-standard-ingress STREAMS-PAYLOAD-SIZE ALLOT
@@ -92,8 +106,8 @@ CREATE _sr2p-standard-in-bytes
 CREATE _sr2p-standard-out-bytes
     STREAMS-RUNTIME-SEGMENT-BYTES 4 * ALLOT
 CREATE _sr2p-standard-operation
-    STREAMS-RUNTIME-PROFILE-STANDARD
-    STREAMS-RUNTIME-OPERATION-CAPACITY ALLOT
+    _sr2p-standard
+    _sr2p-shape-op ALLOT
 
 CREATE _sr2p-compact-context 8 ALLOT
 CREATE _sr2p-standard-context 8 ALLOT
@@ -641,21 +655,20 @@ VARIABLE _sr2p-meta-tag
         _sr2p-compact-out-segment STREAMS-PAYLOAD-SEGMENT-INIT
         STREAMS-PAYLOAD-S-OK = _sr2p-assert
     _sr2p-compact-in-segment 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2p-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2p-compact-ingress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2p-assert
     _sr2p-compact-out-segment 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2p-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2p-compact-egress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2p-assert
 
     _sr2p-compact-flow STREAMS-FLOW-INIT
         STREAMS-FLOW-S-OK = _sr2p-assert
-    STREAMS-RUNTIME-PROFILE-COMPACT
         _sr2p-compact-ingress _sr2p-compact-egress
         _sr2p-compact-operation
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2p-compact
+            _sr2p-shape-op
         _sr2p-compact-flow STREAMS-FLOW-WORKSPACE!
         STREAMS-FLOW-S-OK = _sr2p-assert
     _sr2p-compact-flow SFLOW.ID RID-SIZE 0x61 FILL
@@ -679,21 +692,20 @@ VARIABLE _sr2p-meta-tag
     _sr2p-standard-out-bytes _sr2p-standard-out-segments
         _sr2p-init-standard-segments
     _sr2p-standard-in-segments 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr2p-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2p-standard-ingress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2p-assert
     _sr2p-standard-out-segments 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr2p-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2p-standard-egress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2p-assert
 
     _sr2p-standard-flow STREAMS-FLOW-INIT
         STREAMS-FLOW-S-OK = _sr2p-assert
-    STREAMS-RUNTIME-PROFILE-STANDARD
         _sr2p-standard-ingress _sr2p-standard-egress
         _sr2p-standard-operation
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2p-standard
+            _sr2p-shape-op
         _sr2p-standard-flow STREAMS-FLOW-WORKSPACE!
         STREAMS-FLOW-S-OK = _sr2p-assert
     _sr2p-standard-flow SFLOW.ID RID-SIZE 0x62 FILL
@@ -727,8 +739,8 @@ VARIABLE _sr2p-meta-tag
         64 + 208 = _sr2p-assert
     STREAMS-HTTP-ROUTE-CONFIG-SIZE 80 = _sr2p-assert
     STREAMS-CONNECTOR-SIZE 2 * 336 = _sr2p-assert
-    7776 208 + 80 + 336 + 47224 +
-        55624 = _sr2p-assert ;
+    7776 208 + 80 + 336 + 47192 +
+        55592 = _sr2p-assert ;
 
 : _sr2p-reset-runtime-counters  ( -- )
     0 _sr2p-now !
@@ -761,13 +773,13 @@ VARIABLE _sr2p-meta-tag
     _sr2p-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
-        47224 = _sr2p-assert
-    STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        10960 = _sr2p-assert
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        35936 = _sr2p-assert
+        47192 = _sr2p-assert
+    _sr2p-compact
+        _sr2p-shape-cell-bytes
+        10952 = _sr2p-assert
+    _sr2p-standard
+        _sr2p-shape-cell-bytes
+        35928 = _sr2p-assert
     _sr2p-compact-ingress SPAY.BYTE-CAP @ 4096 =
         _sr2p-assert
     _sr2p-standard-ingress SPAY.BYTE-CAP @ 16384 =
@@ -1006,8 +1018,8 @@ VARIABLE _sr2p-io-take
 
 : _sr2p-setup-small-http  ( -- )
     _sr2p-small-request-header _SR2P-REQUEST-CAPACITY
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+    _sr2p-standard
+        _sr2p-shape-bytes
     0 0 _sr2p-small-request WREQ-INIT
         WREQ-S-PENDING = _sr2p-assert
     _sr2p-small-response-header _SR2P-RESPONSE-HEADER-CAPACITY
@@ -1030,8 +1042,8 @@ VARIABLE _sr2p-io-take
 
 : _sr2p-setup-large-http  ( -- )
     _sr2p-large-request-header _SR2P-REQUEST-CAPACITY
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+    _sr2p-standard
+        _sr2p-shape-bytes
     0 0 _sr2p-large-request WREQ-INIT
         WREQ-S-PENDING = _sr2p-assert
     _sr2p-large-response-header _SR2P-RESPONSE-HEADER-CAPACITY
@@ -1054,8 +1066,8 @@ VARIABLE _sr2p-io-take
 
 : _sr2p-setup-over-http  ( -- )
     _sr2p-over-request-header _SR2P-REQUEST-CAPACITY
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+    _sr2p-standard
+        _sr2p-shape-bytes
     0 0 _sr2p-over-request WREQ-INIT
         WREQ-S-PENDING = _sr2p-assert
     _sr2p-over-response-header _SR2P-RESPONSE-HEADER-CAPACITY
@@ -1210,8 +1222,8 @@ VARIABLE _sr2p-io-take
         _sr2p-span= _sr2p-assert
     114 _sr2p-stage !
     _sr2p-compact-operation
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2p-compact
+            _sr2p-shape-op
         _sr2p-zero-span? _sr2p-assert
     _sr2p-compact-transforms @ 1 = _sr2p-assert
     _sr2p-compact-starts @ 1 = _sr2p-assert
@@ -1277,8 +1289,8 @@ VARIABLE _sr2p-io-take
         _sr2p-large-response-json _sr2p-large-response-json-u @
         _sr2p-span= _sr2p-assert
     _sr2p-standard-operation
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2p-standard
+            _sr2p-shape-op
         _sr2p-zero-span? _sr2p-assert
     _sr2p-standard-transforms @ 1 = _sr2p-assert
     _sr2p-standard-starts @ 1 = _sr2p-assert
@@ -1363,8 +1375,8 @@ VARIABLE _sr2p-io-take
     _sr2p-compact-out-bytes STREAMS-RUNTIME-SEGMENT-BYTES
         _sr2p-zero-span? _sr2p-assert
     _sr2p-compact-operation
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2p-compact
+            _sr2p-shape-op
         _sr2p-zero-span? _sr2p-assert ;
 
 : _sr2p-assert-standard-wiped  ( -- )
@@ -1388,8 +1400,8 @@ VARIABLE _sr2p-io-take
         STREAMS-RUNTIME-SEGMENT-BYTES 4 *
         _sr2p-zero-span? _sr2p-assert
     _sr2p-standard-operation
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2p-standard
+            _sr2p-shape-op
         _sr2p-zero-span? _sr2p-assert ;
 
 : _sr2p-assert-final-ports  ( -- )
@@ -1657,7 +1669,7 @@ VARIABLE _sr2p-io-take
         ." pool-bytes "
         _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@ .
         ." connection-bytes " 7776 .
-        ." pressure-bytes " 55624 . CR
+        ." pressure-bytes " 55592 . CR
     _sr2p-fails @ 0= IF
         ." STREAMS SR2 HTTP PRESSURE PASS "
         _sr2p-checks @ . CR

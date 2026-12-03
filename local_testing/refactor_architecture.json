@@ -16,7 +16,7 @@
       "addressability_issue_count": 0,
       "marker_issue_count": 0,
       "graph_sha256": "05b0772056a639e5303b9dc53bf56f415c6f18c8ebbf68ae50e44d33eff8268c",
-      "state_sha256": "1d3eeb95d7838d11281bba76a3b5bbec19c2705d093e153f59545c6a5fbb8cd2",
+      "state_sha256": "b5d1a38064e11faa5f634d7b81cde0118d2889f50df5afed2f7083b25526c825",
       "placement_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "unresolved_sha256": "de942c1ce2da83f37f4659f7c59e070e2a667c3be235ecdebba848893d432140",
       "cycles": [],
@@ -637,42 +637,6 @@
       "symbol": "STREAMS-RUNTIME-SEGMENT-BYTES",
       "value": 4096,
       "scope": "payload-segment",
-      "scale_axis": "content-bytes",
-      "status": "qualified-sr2-runtime"
-    },
-    {
-      "id": "streams.sr2-compact-segments",
-      "module": "tui/applets/streams/runtime-profile.f",
-      "symbol": "STREAMS-RUNTIME-COMPACT-SEGMENTS",
-      "value": 1,
-      "scope": "execution-profile",
-      "scale_axis": "content-bytes",
-      "status": "qualified-sr2-runtime"
-    },
-    {
-      "id": "streams.sr2-standard-segments",
-      "module": "tui/applets/streams/runtime-profile.f",
-      "symbol": "STREAMS-RUNTIME-STANDARD-SEGMENTS",
-      "value": 4,
-      "scope": "execution-profile",
-      "scale_axis": "content-bytes",
-      "status": "qualified-sr2-runtime"
-    },
-    {
-      "id": "streams.sr2-compact-operation-bytes",
-      "module": "tui/applets/streams/runtime-profile.f",
-      "symbol": "STREAMS-RUNTIME-COMPACT-OPERATION-BYTES",
-      "value": 256,
-      "scope": "execution-profile",
-      "scale_axis": "content-bytes",
-      "status": "qualified-sr2-runtime"
-    },
-    {
-      "id": "streams.sr2-standard-operation-bytes",
-      "module": "tui/applets/streams/runtime-profile.f",
-      "symbol": "STREAMS-RUNTIME-STANDARD-OPERATION-BYTES",
-      "value": 512,
-      "scope": "execution-profile",
       "scale_axis": "content-bytes",
       "status": "qualified-sr2-runtime"
     },

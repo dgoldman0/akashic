@@ -158,8 +158,6 @@ VARIABLE _satpt-failed-text-u
         _atbv-create-target HTARGET-PARSE HTARGET-S-OK _satpt-status
     _atbv-create-target _satpt-account SATACC.CREATE-TARGET !
     10000 _satpt-account SATACC.TIMEOUT-MS !
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        _satpt-account SATACC.RUNTIME-PROFILE !
     AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
         _satpt-account SATACC.FEED-REQUEST-CAP !
     _atbv-document-u @ _satpt-account SATACC.FEED-BODY-CAP !

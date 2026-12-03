@@ -13,6 +13,20 @@ REQUIRE at-xrpc-auth-read-test.f
 
 PROVIDED at-bidir-vertical
 
+\ The cell shapes this contract binds: compact, one 4 KiB segment each way
+\ and a 256-byte operation workspace; standard, four segments and 512
+\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
+1 CONSTANT _atbv-compact
+2 CONSTANT _atbv-standard
+: _atbv-shape-segments  ( shape -- count )  _atbv-compact = IF 1 ELSE 4 THEN ;
+: _atbv-shape-bytes  ( shape -- bytes )
+    _atbv-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
+: _atbv-shape-op  ( shape -- bytes )  _atbv-compact = IF 256 ELSE 512 THEN ;
+: _atbv-shape-cell-bytes  ( shape -- bytes )
+    DUP _atbv-shape-bytes 2 *
+    OVER _atbv-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
+    SWAP _atbv-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
+
 1024 CONSTANT _ATBV-RESPONSE-RESERVE
 64 CONSTANT _ATBV-POLL-LIMIT
 1 CONSTANT _ATBV-FLOW-REVISION
@@ -202,8 +216,8 @@ STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-ingress-bytes-a
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-egress-bytes-a
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-ingress-bytes-b
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-egress-bytes-b
-STREAMS-RUNTIME-COMPACT-OPERATION-BYTES XBUF _atbv-operation-a
-STREAMS-RUNTIME-COMPACT-OPERATION-BYTES XBUF _atbv-operation-b
+_atbv-compact _atbv-shape-op XBUF _atbv-operation-a
+_atbv-compact _atbv-shape-op XBUF _atbv-operation-b
 
 CREATE _atbv-receipt 512 ALLOT
 VARIABLE _atbv-receipt-u
@@ -245,8 +259,8 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-load-fd @ FCLOSE
     0 _atbv-load-fd !
     _atbv-document-u @
-    STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY >
+    _atbv-compact
+        _atbv-shape-bytes >
         ABORT" AT bidirectional fixture exceeds compact carrier"
     DEPTH _atbv-load-depth @ <>
         ABORT" AT bidirectional fixture stack" ;
@@ -910,24 +924,23 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-egress-segment-b STREAMS-PAYLOAD-SEGMENT-INIT
     STREAMS-PAYLOAD-S-OK _atxr-status
 
-    _atbv-ingress-segment-a 1 STREAMS-RUNTIME-PROFILE-COMPACT
+    _atbv-ingress-segment-a 1 _atbv-compact
     STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-ingress-a
     STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-egress-segment-a 1 STREAMS-RUNTIME-PROFILE-COMPACT
+    _atbv-egress-segment-a 1 _atbv-compact
     STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-egress-a
     STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-ingress-segment-b 1 STREAMS-RUNTIME-PROFILE-COMPACT
+    _atbv-ingress-segment-b 1 _atbv-compact
     STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-ingress-b
     STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-egress-segment-b 1 STREAMS-RUNTIME-PROFILE-COMPACT
+    _atbv-egress-segment-b 1 _atbv-compact
     STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-egress-b
     STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status ;
 
 : _atbv-init-flow-a  ( -- )
     _atbv-flow-a STREAMS-FLOW-INIT STREAMS-FLOW-S-OK _atxr-status
-    STREAMS-RUNTIME-PROFILE-COMPACT
     _atbv-ingress-a _atbv-egress-a
-    _atbv-operation-a STREAMS-RUNTIME-COMPACT-OPERATION-BYTES
+    _atbv-operation-a _atbv-compact _atbv-shape-op
     _atbv-flow-a STREAMS-FLOW-WORKSPACE!
     STREAMS-FLOW-S-OK _atxr-status
     _atbv-flow-id-a _atbv-flow-a SFLOW.ID RID-COPY
@@ -948,9 +961,8 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
 
 : _atbv-init-flow-b  ( -- )
     _atbv-flow-b STREAMS-FLOW-INIT STREAMS-FLOW-S-OK _atxr-status
-    STREAMS-RUNTIME-PROFILE-COMPACT
     _atbv-ingress-b _atbv-egress-b
-    _atbv-operation-b STREAMS-RUNTIME-COMPACT-OPERATION-BYTES
+    _atbv-operation-b _atbv-compact _atbv-shape-op
     _atbv-flow-b STREAMS-FLOW-WORKSPACE!
     STREAMS-FLOW-S-OK _atxr-status
     _atbv-flow-id-b _atbv-flow-b SFLOW.ID RID-COPY
@@ -1266,8 +1278,8 @@ VARIABLE _atbv-emit-now
     _atbv-egress-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
     _atbv-ingress-bytes-b STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
     _atbv-egress-bytes-b STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
-    _atbv-operation-a STREAMS-RUNTIME-COMPACT-OPERATION-BYTES 0 FILL
-    _atbv-operation-b STREAMS-RUNTIME-COMPACT-OPERATION-BYTES 0 FILL ;
+    _atbv-operation-a _atbv-compact _atbv-shape-op 0 FILL
+    _atbv-operation-b _atbv-compact _atbv-shape-op 0 FILL ;
 
 : _atbv-release-feed  ( -- )
     _atbv-feed-owner @ AT-AUTHOR-FEED-CONNECTOR-UNBIND

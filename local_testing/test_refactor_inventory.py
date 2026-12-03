@@ -597,10 +597,6 @@ def test_capacity_ledger_is_live_and_distinguishes_scope() -> None:
     }
     assert qualified_sr2_runtime_ids == {
         "streams.sr2-segment-bytes",
-        "streams.sr2-compact-segments",
-        "streams.sr2-standard-segments",
-        "streams.sr2-compact-operation-bytes",
-        "streams.sr2-standard-operation-bytes",
     }
 
 

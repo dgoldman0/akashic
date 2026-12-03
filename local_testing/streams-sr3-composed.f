@@ -40,6 +40,20 @@
 
 PROVIDED akashic-streams-sr3-composed-contracts
 
+\ The cell shapes this contract binds: compact, one 4 KiB segment each way
+\ and a 256-byte operation workspace; standard, four segments and 512
+\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
+1 CONSTANT _sr3c-compact
+2 CONSTANT _sr3c-standard
+: _sr3c-shape-segments  ( shape -- count )  _sr3c-compact = IF 1 ELSE 4 THEN ;
+: _sr3c-shape-bytes  ( shape -- bytes )
+    _sr3c-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
+: _sr3c-shape-op  ( shape -- bytes )  _sr3c-compact = IF 256 ELSE 512 THEN ;
+: _sr3c-shape-cell-bytes  ( shape -- bytes )
+    DUP _sr3c-shape-bytes 2 *
+    OVER _sr3c-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
+    SWAP _sr3c-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
+
 VARIABLE _sr3c-fails
 VARIABLE _sr3c-checks
 VARIABLE _sr3c-depth
@@ -183,7 +197,7 @@ STREAMS-PAYLOAD-SEGMENT-SIZE 4 * XBUF _sr3c-producer-in-segments
 STREAMS-PAYLOAD-SEGMENT-SIZE 4 * XBUF _sr3c-producer-out-segments
 STREAMS-RUNTIME-SEGMENT-BYTES 4 * XBUF _sr3c-producer-in-bytes
 STREAMS-RUNTIME-SEGMENT-BYTES 4 * XBUF _sr3c-producer-out-bytes
-STREAMS-RUNTIME-STANDARD-OPERATION-BYTES XBUF _sr3c-producer-operation
+_sr3c-standard _sr3c-shape-op XBUF _sr3c-producer-operation
 STREAMS-EVENT-SIZE XBUF _sr3c-producer-metadata
 
 STREAMS-FLOW-SIZE XBUF _sr3c-compact-flow
@@ -193,7 +207,7 @@ STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _sr3c-compact-in-segments
 STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _sr3c-compact-out-segments
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _sr3c-compact-in-bytes
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _sr3c-compact-out-bytes
-STREAMS-RUNTIME-COMPACT-OPERATION-BYTES XBUF _sr3c-compact-operation
+_sr3c-compact _sr3c-shape-op XBUF _sr3c-compact-operation
 
 STREAMS-FLOW-SIZE XBUF _sr3c-standard-flow
 STREAMS-PAYLOAD-SIZE XBUF _sr3c-standard-ingress
@@ -202,7 +216,7 @@ STREAMS-PAYLOAD-SEGMENT-SIZE 4 * XBUF _sr3c-standard-in-segments
 STREAMS-PAYLOAD-SEGMENT-SIZE 4 * XBUF _sr3c-standard-out-segments
 STREAMS-RUNTIME-SEGMENT-BYTES 4 * XBUF _sr3c-standard-in-bytes
 STREAMS-RUNTIME-SEGMENT-BYTES 4 * XBUF _sr3c-standard-out-bytes
-STREAMS-RUNTIME-STANDARD-OPERATION-BYTES XBUF _sr3c-standard-operation
+_sr3c-standard _sr3c-shape-op XBUF _sr3c-standard-operation
 
 STREAMS-EXECUTION-ENTRY-SIZE 2 * XBUF _sr3c-pool-entries
 STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
@@ -728,11 +742,11 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-producer-out-bytes _sr3c-producer-out-segments
         _sr3c-init-standard-segments
     _sr3c-producer-in-segments 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr3c-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr3c-producer-ingress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _sr3c-status
     _sr3c-producer-out-segments 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr3c-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr3c-producer-egress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _sr3c-status ;
 
@@ -744,11 +758,11 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         _sr3c-compact-out-segments STREAMS-PAYLOAD-SEGMENT-INIT
         STREAMS-PAYLOAD-S-OK _sr3c-status
     _sr3c-compact-in-segments 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr3c-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr3c-compact-ingress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _sr3c-status
     _sr3c-compact-out-segments 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr3c-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr3c-compact-egress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _sr3c-status ;
 
@@ -758,11 +772,11 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-standard-out-bytes _sr3c-standard-out-segments
         _sr3c-init-standard-segments
     _sr3c-standard-in-segments 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr3c-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr3c-standard-ingress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _sr3c-status
     _sr3c-standard-out-segments 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr3c-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr3c-standard-egress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _sr3c-status ;
 
@@ -770,11 +784,10 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-producer-flow STREAMS-FLOW-INIT
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-init-producer-workspace
-    STREAMS-RUNTIME-PROFILE-STANDARD
         _sr3c-producer-ingress _sr3c-producer-egress
         _sr3c-producer-operation
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr3c-standard
+            _sr3c-shape-op
         _sr3c-producer-flow STREAMS-FLOW-WORKSPACE!
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-flow-id _sr3c-producer-flow SFLOW.ID RID-COPY
@@ -795,11 +808,10 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-compact-flow STREAMS-FLOW-INIT
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-init-compact-workspace
-    STREAMS-RUNTIME-PROFILE-COMPACT
         _sr3c-compact-ingress _sr3c-compact-egress
         _sr3c-compact-operation
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr3c-compact
+            _sr3c-shape-op
         _sr3c-compact-flow STREAMS-FLOW-WORKSPACE!
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-flow-id _sr3c-compact-flow SFLOW.ID RID-COPY
@@ -817,11 +829,10 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-standard-flow STREAMS-FLOW-INIT
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-init-standard-workspace
-    STREAMS-RUNTIME-PROFILE-STANDARD
         _sr3c-standard-ingress _sr3c-standard-egress
         _sr3c-standard-operation
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr3c-standard
+            _sr3c-shape-op
         _sr3c-standard-flow STREAMS-FLOW-WORKSPACE!
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-flow-id _sr3c-standard-flow SFLOW.ID RID-COPY
@@ -1127,12 +1138,12 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-standard-flow SFLOW.INGRESS-CARRIER SPAY.BYTE-U @ 0= AND
     _sr3c-standard-flow SFLOW.EGRESS-CARRIER SPAY.BYTE-U @ 0= AND
     _sr3c-compact-operation
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr3c-compact
+            _sr3c-shape-op
         _sr3c-zero? AND
     _sr3c-standard-operation
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr3c-standard
+            _sr3c-shape-op
         _sr3c-zero? AND
     _sr3c-remote-output SCON.CALLBACK-BUSY @ 0= AND
     _sr3c-dispatch-input SCON.CALLBACK-BUSY @ 0= AND ;
@@ -1225,7 +1236,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         DUP 0<> _sr3c-assert
         DUP SFLOW.STATE @ STREAMS-FLOW-STATE-OUTPUT-READY =
             _sr3c-assert
-        SFLOW.PROFILE @ _sr3c-expected-profile @ =
+        SFLOW.INGRESS-CARRIER SPAY.PROFILE @ _sr3c-expected-profile @ =
             _sr3c-assert
     _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 1 =
         _sr3c-assert
@@ -1629,10 +1640,10 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     5000 _sr3c-runtime-full-pressure
 
     _sr3c-delivered-id _SR3C-REMOTE-DELIVER
-        STREAMS-RUNTIME-PROFILE-COMPACT 6000
+        _sr3c-compact 6000
         _sr3c-dispatch-success
     _sr3c-failure-id _SR3C-REMOTE-FAIL-SIGNED
-        STREAMS-RUNTIME-PROFILE-STANDARD 7000
+        _sr3c-standard 7000
         _sr3c-dispatch-success
 
     \ A free compact cell does not make a 4,097-byte attempt dispatchable.
@@ -1653,7 +1664,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-setup-runtime
     _sr3c-check-cold-existing
     _sr3c-large-id _SR3C-REMOTE-DELIVER
-        STREAMS-RUNTIME-PROFILE-STANDARD 9000
+        _sr3c-standard 9000
     _sr3c-dispatch-success
     _sr3c-check-cold-final-capacity
     _sr3c-logical-cleanup

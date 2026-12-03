@@ -2,6 +2,20 @@
 
 PROVIDED akashic-streams-sr2-http-route-contracts
 
+\ The cell shapes this contract binds: compact, one 4 KiB segment each way
+\ and a 256-byte operation workspace; standard, four segments and 512
+\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
+1 CONSTANT _sr2h-compact
+2 CONSTANT _sr2h-standard
+: _sr2h-shape-segments  ( shape -- count )  _sr2h-compact = IF 1 ELSE 4 THEN ;
+: _sr2h-shape-bytes  ( shape -- bytes )
+    _sr2h-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
+: _sr2h-shape-op  ( shape -- bytes )  _sr2h-compact = IF 256 ELSE 512 THEN ;
+: _sr2h-shape-cell-bytes  ( shape -- bytes )
+    DUP _sr2h-shape-bytes 2 *
+    OVER _sr2h-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
+    SWAP _sr2h-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
+
 VARIABLE _sr2h-fails
 VARIABLE _sr2h-checks
 VARIABLE _sr2h-depth
@@ -54,8 +68,8 @@ CREATE _sr2h-egress-segment STREAMS-PAYLOAD-SEGMENT-SIZE ALLOT
 CREATE _sr2h-ingress-bytes STREAMS-RUNTIME-SEGMENT-BYTES ALLOT
 CREATE _sr2h-egress-bytes STREAMS-RUNTIME-SEGMENT-BYTES ALLOT
 CREATE _sr2h-flow-operation
-    STREAMS-RUNTIME-PROFILE-COMPACT
-    STREAMS-RUNTIME-OPERATION-CAPACITY ALLOT
+    _sr2h-compact
+    _sr2h-shape-op ALLOT
 CREATE _sr2h-pool-entry STREAMS-EXECUTION-ENTRY-SIZE ALLOT
 CREATE _sr2h-pool STREAMS-EXECUTION-POOL-SIZE ALLOT
 CREATE _sr2h-config STREAMS-HTTP-ROUTE-CONFIG-SIZE ALLOT
@@ -330,20 +344,19 @@ VARIABLE _sr2h-io-take
         _sr2h-egress-segment STREAMS-PAYLOAD-SEGMENT-INIT
         STREAMS-PAYLOAD-S-OK = _sr2h-assert
     _sr2h-ingress-segment 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2h-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2h-ingress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2h-assert
     _sr2h-egress-segment 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2h-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2h-egress
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2h-assert
 
     _sr2h-flow STREAMS-FLOW-INIT
         STREAMS-FLOW-S-OK = _sr2h-assert
-    STREAMS-RUNTIME-PROFILE-COMPACT
         _sr2h-ingress _sr2h-egress _sr2h-flow-operation
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2h-compact
+            _sr2h-shape-op
         _sr2h-flow STREAMS-FLOW-WORKSPACE!
         STREAMS-FLOW-S-OK = _sr2h-assert
     _sr2h-flow SFLOW.ID RID-SIZE 0x61 FILL
@@ -478,8 +491,8 @@ VARIABLE _sr2h-io-take
     0 _sr2h-steps !
     0 _sr2h-source-probed !
     _sr2h-request-header _SR2H-REQUEST-CAPACITY
-    STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+    _sr2h-compact
+        _sr2h-shape-bytes
     0 0 _sr2h-request WREQ-INIT
         WREQ-S-PENDING = _sr2h-assert
     _sr2h-response-header _SR2H-RESPONSE-HEADER-CAPACITY

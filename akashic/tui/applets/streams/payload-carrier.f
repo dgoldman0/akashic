@@ -576,6 +576,12 @@ REQUIRE ../../../math/sha3.f
     R@ SPAY.GEOMETRY-DIGEST R@ _SPAY-HASH-GEOMETRY
     R> DROP STREAMS-PAYLOAD-S-OK ;
 
+\ The most bytes the carrier can hold: its budget while it grows, else
+\ the capacity of the segments it was bound to.
+: STREAMS-PAYLOAD-BUDGET@  ( payload -- bytes )
+    DUP STREAMS-PAYLOAD-BOUND? 0= IF DROP 0 EXIT THEN
+    DUP SPAY.GROW-XT @ IF SPAY.BUDGET @ ELSE SPAY.BYTE-CAP @ THEN ;
+
 \ Let a READY carrier grow.  GROW-XT 0 with a context of 0 stops its
 \ growth.  Otherwise BUDGET must cover the segments it holds, and the
 \ caller's table must hold TABLE-CAPACITY entries, at least those in use,

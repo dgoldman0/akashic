@@ -2,16 +2,19 @@
 \ execution-pool.f - bounded caller-owned Streams execution-cell pool
 \ =====================================================================
 \ The pool owns no storage.  Its caller supplies one pool descriptor, one
-\ fixed entry array, and each already configured flow plus its profile
+\ fixed entry array, and each already configured flow plus its
 \ workspaces.  Binding never retargets a flow.  Acquisition selects the
 \ first fitting free cell from a rotating cursor and gives it a pool-wide,
 \ strictly increasing lease.  Release requires that exact flow/lease pair
 \ and an already-idle flow.
 \
 \ Runtime byte measurements include the pool descriptor and entry array.
-\ Each bound entry adds its flow descriptor, two payload descriptors, both
-\ payload byte regions, both segment tables, and its connector-operation
-\ workspace.  These are live-memory measurements, never persistent formats.
+\ Each bound entry adds what its cell held when bound: its flow
+\ descriptor, two payload descriptors, both payload byte regions, both
+\ segment tables, and its connector-operation workspace.  A cell whose
+\ carriers grow holds more while it carries more, and
+\ STREAMS-EXECUTION-FLOW-RUNTIME-BYTES measures a flow's cell as it is now.
+\ These are live-memory measurements, never persistent formats.
 \ =====================================================================
 
 PROVIDED akashic-streams-execution-pool
@@ -34,21 +37,19 @@ REQUIRE runtime-profile.f
  16 CONSTANT _SPE-OCCUPIED
  24 CONSTANT _SPE-RUNTIME-BYTES
  32 CONSTANT _SPE-BINDING-EPOCH
- 40 CONSTANT _SPE-PROFILE
- 48 CONSTANT _SPE-INGRESS-CARRIER
- 56 CONSTANT _SPE-EGRESS-CARRIER
- 64 CONSTANT _SPE-OPERATION
- 72 CONSTANT _SPE-OPERATION-CAPACITY
- 80 CONSTANT _SPE-INPUT-CONNECTOR
- 88 CONSTANT _SPE-OUTPUT-CONNECTOR
- 96 CONSTANT STREAMS-EXECUTION-ENTRY-SIZE
+ 40 CONSTANT _SPE-INGRESS-CARRIER
+ 48 CONSTANT _SPE-EGRESS-CARRIER
+ 56 CONSTANT _SPE-OPERATION
+ 64 CONSTANT _SPE-OPERATION-CAPACITY
+ 72 CONSTANT _SPE-INPUT-CONNECTOR
+ 80 CONSTANT _SPE-OUTPUT-CONNECTOR
+ 88 CONSTANT STREAMS-EXECUTION-ENTRY-SIZE
 
 : _SPE.FLOW          ( entry -- a ) _SPE-FLOW + ;
 : _SPE.LEASE         ( entry -- a ) _SPE-LEASE + ;
 : _SPE.OCCUPIED      ( entry -- a ) _SPE-OCCUPIED + ;
 : _SPE.RUNTIME-BYTES ( entry -- a ) _SPE-RUNTIME-BYTES + ;
 : _SPE.BINDING-EPOCH ( entry -- a ) _SPE-BINDING-EPOCH + ;
-: _SPE.PROFILE       ( entry -- a ) _SPE-PROFILE + ;
 : _SPE.INGRESS-CARRIER ( entry -- a ) _SPE-INGRESS-CARRIER + ;
 : _SPE.EGRESS-CARRIER  ( entry -- a ) _SPE-EGRESS-CARRIER + ;
 : _SPE.OPERATION       ( entry -- a ) _SPE-OPERATION + ;
@@ -155,18 +156,20 @@ REQUIRE runtime-profile.f
 \ Live memory measurement
 \ ---------------------------------------------------------------------
 
-: STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES  ( profile -- bytes )
-    DUP STREAMS-RUNTIME-PROFILE-VALID? 0= IF DROP 0 EXIT THEN
-    DUP STREAMS-RUNTIME-PAYLOAD-CAPACITY
-    OVER STREAMS-RUNTIME-OPERATION-CAPACITY +
-    SWAP STREAMS-PAYLOAD-SEGMENT-SIZE
-        STREAMS-RUNTIME-SEGMENT-TABLE-BYTES +
-    STREAMS-FLOW-SIZE +
-    STREAMS-PAYLOAD-SIZE 2 * + ;
+\ The memory a carrier holds now: its descriptor, the table its caller
+\ reserved and the segments it carries.
+: _SPOOL-CARRIER-BYTES  ( payload -- bytes )
+    DUP SPAY.TABLE-CAP @ ?DUP 0= IF DUP SPAY.SEGMENT-N @ THEN
+    STREAMS-PAYLOAD-SEGMENT-SIZE *
+    SWAP SPAY.BYTE-CAP @ + STREAMS-PAYLOAD-SIZE + ;
 
+\ The memory a flow's cell holds now: the flow, both carriers and its
+\ operation workspace.  A carrier that grows makes it grow.
 : STREAMS-EXECUTION-FLOW-RUNTIME-BYTES  ( flow -- bytes )
     DUP STREAMS-FLOW-VALID? 0= IF DROP 0 EXIT THEN
-    SFLOW.PROFILE @ STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES ;
+    DUP SFLOW.INGRESS-CARRIER _SPOOL-CARRIER-BYTES
+    OVER SFLOW.EGRESS-CARRIER _SPOOL-CARRIER-BYTES +
+    SWAP SFLOW.OPERATION-CAPACITY + STREAMS-FLOW-SIZE + ;
 
 : _SPOOL-ENTRY-SNAPSHOT-CURRENT?  ( entry -- flag )
     >R
@@ -176,10 +179,6 @@ REQUIRE runtime-profile.f
     DUP SFLOW.BINDING-EPOCH @ R@ _SPE.BINDING-EPOCH @ <> IF
         DROP R> DROP 0 EXIT
     THEN
-    DUP SFLOW.PROFILE @ DUP STREAMS-RUNTIME-PROFILE-VALID? 0= IF
-        2DROP R> DROP 0 EXIT
-    THEN
-    R@ _SPE.PROFILE @ <> IF DROP R> DROP 0 EXIT THEN
     DUP SFLOW.INGRESS-CARRIER R@ _SPE.INGRESS-CARRIER @ <> IF
         DROP R> DROP 0 EXIT
     THEN
@@ -204,10 +203,6 @@ REQUIRE runtime-profile.f
         DROP R> DROP 0 EXIT
     THEN
     DUP SFLOW.BUSY @ DUP 0<> SWAP -1 <> AND IF
-        DROP R> DROP 0 EXIT
-    THEN
-    R@ _SPE.PROFILE @ STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        R@ _SPE.RUNTIME-BYTES @ <> IF
         DROP R> DROP 0 EXIT
     THEN
     R@ _SPE.OCCUPIED @ DUP 0= SWAP -1 = OR 0= IF
@@ -672,7 +667,6 @@ REQUIRE runtime-profile.f
     2 PICK OVER _SPE.FLOW !
     OVER _SPOOL.ARG-INGRESS @ OVER _SPE.RUNTIME-BYTES !
     2 PICK SFLOW.BINDING-EPOCH @ OVER _SPE.BINDING-EPOCH !
-    2 PICK SFLOW.PROFILE @ OVER _SPE.PROFILE !
     2 PICK SFLOW.INGRESS-CARRIER OVER _SPE.INGRESS-CARRIER !
     2 PICK SFLOW.EGRESS-CARRIER OVER _SPE.EGRESS-CARRIER !
     2 PICK SFLOW.OPERATION OVER _SPE.OPERATION !
@@ -717,10 +711,12 @@ REQUIRE runtime-profile.f
     THEN
     SWAP _SPOOL.ARG-ENTRY ! ;
 
+\ Whether the entry's carriers can hold the bytes asked for: their budgets
+\ while they grow, else their capacities.
 : _SPOOL-ENTRY-FITS?  ( entry pool -- flag )
-    >R _SPE.FLOW @ SFLOW.PROFILE @
-    DUP STREAMS-RUNTIME-INGRESS-CAPACITY R@ _SPOOL.ARG-INGRESS @ >=
-    SWAP STREAMS-RUNTIME-EGRESS-CAPACITY R> _SPOOL.ARG-EGRESS @ >=
+    >R _SPE.FLOW @
+    DUP SFLOW.INGRESS-CARRIER STREAMS-PAYLOAD-BUDGET@ R@ _SPOOL.ARG-INGRESS @ >=
+    SWAP SFLOW.EGRESS-CARRIER STREAMS-PAYLOAD-BUDGET@ R> _SPOOL.ARG-EGRESS @ >=
     AND ;
 
 : _SPOOL-ACQUIRE-SELECTED  ( pool -- flow lease status )

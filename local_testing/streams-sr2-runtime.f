@@ -2,6 +2,20 @@
 
 PROVIDED akashic-streams-sr2-runtime-contracts
 
+\ The cell shapes this contract binds: compact, one 4 KiB segment each way
+\ and a 256-byte operation workspace; standard, four segments and 512
+\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
+1 CONSTANT _sr2r-compact
+2 CONSTANT _sr2r-standard
+: _sr2r-shape-segments  ( shape -- count )  _sr2r-compact = IF 1 ELSE 4 THEN ;
+: _sr2r-shape-bytes  ( shape -- bytes )
+    _sr2r-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
+: _sr2r-shape-op  ( shape -- bytes )  _sr2r-compact = IF 256 ELSE 512 THEN ;
+: _sr2r-shape-cell-bytes  ( shape -- bytes )
+    DUP _sr2r-shape-bytes 2 *
+    OVER _sr2r-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
+    SWAP _sr2r-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
+
 VARIABLE _sr2r-fails
 VARIABLE _sr2r-checks
 VARIABLE _sr2r-depth
@@ -37,8 +51,8 @@ CREATE _sr2r-out-segments-a STREAMS-PAYLOAD-SEGMENT-SIZE ALLOT
 CREATE _sr2r-in-bytes-a  STREAMS-RUNTIME-SEGMENT-BYTES ALLOT
 CREATE _sr2r-out-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES ALLOT
 CREATE _sr2r-operation-a
-    STREAMS-RUNTIME-PROFILE-COMPACT
-    STREAMS-RUNTIME-OPERATION-CAPACITY ALLOT
+    _sr2r-compact
+    _sr2r-shape-op ALLOT
 
 CREATE _sr2r-ingress-b   STREAMS-PAYLOAD-SIZE ALLOT
 CREATE _sr2r-egress-b    STREAMS-PAYLOAD-SIZE ALLOT
@@ -51,15 +65,15 @@ CREATE _sr2r-in-bytes-b
 CREATE _sr2r-out-bytes-b
     STREAMS-RUNTIME-SEGMENT-BYTES 4 * ALLOT
 CREATE _sr2r-operation-b
-    STREAMS-RUNTIME-PROFILE-STANDARD
-    STREAMS-RUNTIME-OPERATION-CAPACITY ALLOT
+    _sr2r-standard
+    _sr2r-shape-op ALLOT
 
 CREATE _sr2r-large-payload
-    STREAMS-RUNTIME-PROFILE-STANDARD
-    STREAMS-RUNTIME-INGRESS-CAPACITY 1+ ALLOT
+    _sr2r-standard
+    _sr2r-shape-bytes 1+ ALLOT
 CREATE _sr2r-copy-buffer
-    STREAMS-RUNTIME-PROFILE-STANDARD
-    STREAMS-RUNTIME-EGRESS-CAPACITY ALLOT
+    _sr2r-standard
+    _sr2r-shape-bytes ALLOT
 CREATE _sr2r-pool-entries STREAMS-EXECUTION-ENTRY-SIZE 2 * ALLOT
 CREATE _sr2r-pool STREAMS-EXECUTION-POOL-SIZE ALLOT
 CREATE _sr2r-metadata-entries
@@ -189,7 +203,7 @@ VARIABLE _sr2r-expected-effect
         _sr2r-assert
     DUP SEVT.PAYLOAD-U @ 3 >= _sr2r-assert
     _sr2r-copy-buffer
-    STREAMS-RUNTIME-PROFILE-STANDARD STREAMS-RUNTIME-EGRESS-CAPACITY
+    _sr2r-standard _sr2r-shape-bytes
     2 PICK STREAMS-EVENT-PAYLOAD-COPY
         STREAMS-FLOW-S-OK = _sr2r-assert
     DUP 3 >= _sr2r-assert
@@ -379,11 +393,11 @@ VARIABLE _sr2r-expected-effect
         _sr2r-out-segments-a STREAMS-PAYLOAD-SEGMENT-INIT
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-in-segments-a 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2r-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-ingress-a
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-out-segments-a 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2r-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-egress-a
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-ingress-a STREAMS-PAYLOAD-VALID? _sr2r-assert
@@ -420,11 +434,11 @@ VARIABLE _sr2r-expected-effect
     _sr2r-in-bytes-b _sr2r-in-segments-b _sr2r-init-standard-segments
     _sr2r-out-bytes-b _sr2r-out-segments-b _sr2r-init-standard-segments
     _sr2r-in-segments-b 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr2r-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-ingress-b
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-out-segments-b 4
-        STREAMS-RUNTIME-PROFILE-STANDARD
+        _sr2r-standard
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-egress-b
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-ingress-b STREAMS-PAYLOAD-VALID? _sr2r-assert
@@ -438,20 +452,18 @@ VARIABLE _sr2r-expected-effect
     DUP _sr2r-flow-a = IF
         DROP
         _sr2r-init-compact-workspace
-        STREAMS-RUNTIME-PROFILE-COMPACT
         _sr2r-ingress-a _sr2r-egress-a
         _sr2r-operation-a
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2r-compact
+            _sr2r-shape-op
         _sr2r-flow-a STREAMS-FLOW-WORKSPACE! EXIT
     THEN
     DROP
     _sr2r-init-standard-workspace
-    STREAMS-RUNTIME-PROFILE-STANDARD
     _sr2r-ingress-b _sr2r-egress-b
     _sr2r-operation-b
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-OPERATION-CAPACITY
+    _sr2r-standard
+        _sr2r-shape-op
     _sr2r-flow-b STREAMS-FLOW-WORKSPACE! ;
 
 : _sr2r-configure-flow  ( id-byte timeout-ms flow -- status )
@@ -632,20 +644,20 @@ VARIABLE _sr2r-expected-effect
     STREAMS-EVENT-SIZE 376 = _sr2r-assert
     STREAMS-ATTEMPT-SIZE 304 = _sr2r-assert
     STREAMS-PAYLOAD-SIZE 280 = _sr2r-assert
-    STREAMS-FLOW-SIZE 1904 = _sr2r-assert
-    STREAMS-EXECUTION-ENTRY-SIZE 96 = _sr2r-assert
+    STREAMS-FLOW-SIZE 1896 = _sr2r-assert
+    STREAMS-EXECUTION-ENTRY-SIZE 88 = _sr2r-assert
     STREAMS-EXECUTION-POOL-SIZE 136 = _sr2r-assert
-    STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        10960 = _sr2r-assert
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        35936 = _sr2r-assert
-    136 96 2 * +
-    10960 +
-    35936 + 47224 = _sr2r-assert
-    STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-OPERATION-CAPACITY
+    _sr2r-compact
+        _sr2r-shape-cell-bytes
+        10952 = _sr2r-assert
+    _sr2r-standard
+        _sr2r-shape-cell-bytes
+        35928 = _sr2r-assert
+    136 88 2 * +
+    10952 +
+    35928 + 47192 = _sr2r-assert
+    _sr2r-standard
+        _sr2r-shape-op
         _sr2r-output-with-op-size
         STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-bad STREAMS-CONNECTOR-VALID? _sr2r-assert
@@ -679,8 +691,8 @@ VARIABLE _sr2r-expected-effect
 
     0x40 _sr2r-event-a _sr2r-event-header
     _sr2r-large-payload
-        STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY 1+
+        _sr2r-standard
+        _sr2r-shape-bytes 1+
         _sr2r-event-a STREAMS-EVENT-BORROW
         STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-event-a STREAMS-EVENT-CLOSE
@@ -691,12 +703,12 @@ VARIABLE _sr2r-expected-effect
     _SR2R-MODE-DELIVER _sr2r-mode !
     _sr2r-reset-counters
     _sr2r-large-payload
-        STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY 0x78 FILL
+        _sr2r-standard
+        _sr2r-shape-bytes 0x78 FILL
     0x33 _sr2r-flow-b _sr2r-setup-flow
     _sr2r-large-payload
-        STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+        _sr2r-standard
+        _sr2r-shape-bytes
         0x40 _sr2r-event-a _sr2r-flow-b _sr2r-build-borrowed
         STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-event-a 7 10 _sr2r-flow-b STREAMS-FLOW-ADMIT
@@ -709,8 +721,8 @@ VARIABLE _sr2r-expected-effect
     0x33 _sr2r-flow-b _sr2r-setup-flow
     0x41 _sr2r-event-b _sr2r-event-header
     _sr2r-large-payload
-        STREAMS-RUNTIME-PROFILE-STANDARD
-        STREAMS-RUNTIME-INGRESS-CAPACITY 1+
+        _sr2r-standard
+        _sr2r-shape-bytes 1+
         _sr2r-event-b STREAMS-EVENT-BORROW
         STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-input _sr2r-event-b _sr2r-flow-b STREAMS-FLOW-SEAL-INGRESS
@@ -859,7 +871,7 @@ VARIABLE _sr2r-expected-effect
     _SR2R-MODE-DELIVER _sr2r-new-a
     _sr2r-to-output-ready
     _sr2r-copy-buffer
-    STREAMS-RUNTIME-PROFILE-COMPACT STREAMS-RUNTIME-EGRESS-CAPACITY
+    _sr2r-compact _sr2r-shape-bytes
     _sr2r-flow-a SFLOW.EGRESS-EVENT STREAMS-EVENT-PAYLOAD-COPY
         STREAMS-FLOW-S-OK = _sr2r-assert
     DUP 7 = _sr2r-assert
@@ -920,8 +932,8 @@ VARIABLE _sr2r-expected-effect
     _sr2r-out-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES
         _SPAY-ZERO? _sr2r-assert
     _sr2r-operation-a
-        STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-OPERATION-CAPACITY
+        _sr2r-compact
+        _sr2r-shape-op
         _SPAY-ZERO? _sr2r-assert
     _sr2r-cleanups @ 1 = _sr2r-assert
 
@@ -1239,15 +1251,15 @@ VARIABLE _sr2r-expected-effect
 : _sr2r-test-segmented-carriers  ( -- )
     _sr2r-init-compact-workspace
     _sr2r-large-payload
-        STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY 0x61 FILL
+        _sr2r-compact
+        _sr2r-shape-bytes 0x61 FILL
     _sr2r-ingress-a SPAY.GENERATION @
         _sr2r-ingress-a STREAMS-PAYLOAD-RESET
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-carrier-generation !
     _sr2r-large-payload
-        STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+        _sr2r-compact
+        _sr2r-shape-bytes
         _sr2r-carrier-generation @
         _sr2r-ingress-a STREAMS-PAYLOAD-APPEND
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
@@ -1255,20 +1267,20 @@ VARIABLE _sr2r-expected-effect
         _sr2r-ingress-a STREAMS-PAYLOAD-APPEND
         STREAMS-PAYLOAD-S-CAPACITY = _sr2r-assert
     _sr2r-ingress-a SPAY.BYTE-U @
-        STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY = _sr2r-assert
+        _sr2r-compact
+        _sr2r-shape-bytes = _sr2r-assert
     _sr2r-carrier-generation @ _sr2r-ingress-a STREAMS-PAYLOAD-SEAL
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-carrier-generation @ _sr2r-ingress-a
         STREAMS-PAYLOAD-EXACT? _sr2r-assert
     _sr2r-copy-buffer
-        STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY
+        _sr2r-compact
+        _sr2r-shape-bytes
         _sr2r-carrier-generation @
         _sr2r-ingress-a STREAMS-PAYLOAD-COPY
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
-    STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY = _sr2r-assert
+    _sr2r-compact
+        _sr2r-shape-bytes = _sr2r-assert
     0 _sr2r-ingress-a SPAY.SEGMENTS @ SPSEG.DATA @ C!
     _sr2r-carrier-generation @ _sr2r-ingress-a
         STREAMS-PAYLOAD-EXACT? 0= _sr2r-assert
@@ -1387,7 +1399,7 @@ VARIABLE _sr2r-expected-effect
         STREAMS-PAYLOAD-CLOSE
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-in-segments-a 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2r-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-ingress-a
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-ingress-a SPAY.GENERATION @
@@ -1427,7 +1439,7 @@ VARIABLE _sr2r-expected-effect
         STREAMS-PAYLOAD-CLOSE
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-in-segments-a 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2r-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-ingress-a
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-ingress-a SPAY.GENERATION @
@@ -1487,7 +1499,7 @@ VARIABLE _sr2r-expected-effect
         _sr2r-in-segments-a STREAMS-PAYLOAD-SEGMENT-INIT
         STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-in-segments-a 1
-        STREAMS-RUNTIME-PROFILE-COMPACT
+        _sr2r-compact
         STREAMS-PAYLOAD-F-WIPE 0 0 _sr2r-ingress-a
         STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-ingress-a SPAY.GENERATION @ _sr2r-ingress-a
@@ -1946,10 +1958,10 @@ VARIABLE _sr2r-expected-effect
     _sr2r-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
         STREAMS-EXECUTION-POOL-SIZE
         STREAMS-EXECUTION-ENTRY-SIZE 2 * +
-        STREAMS-RUNTIME-PROFILE-COMPACT
-            STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES +
-        STREAMS-RUNTIME-PROFILE-STANDARD
-            STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES + =
+        _sr2r-compact
+            _sr2r-shape-cell-bytes +
+        _sr2r-standard
+            _sr2r-shape-cell-bytes + =
         _sr2r-assert
 
     4096 4096 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE

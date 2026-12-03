@@ -15,6 +15,20 @@ REQUIRE at-xrpc-auth-read-test.f
 
 PROVIDED at-xrpc-feed-vert
 
+\ The cell shapes this contract binds: compact, one 4 KiB segment each way
+\ and a 256-byte operation workspace; standard, four segments and 512
+\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
+1 CONSTANT _atfv-compact
+2 CONSTANT _atfv-standard
+: _atfv-shape-segments  ( shape -- count )  _atfv-compact = IF 1 ELSE 4 THEN ;
+: _atfv-shape-bytes  ( shape -- bytes )
+    _atfv-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
+: _atfv-shape-op  ( shape -- bytes )  _atfv-compact = IF 256 ELSE 512 THEN ;
+: _atfv-shape-cell-bytes  ( shape -- bytes )
+    DUP _atfv-shape-bytes 2 *
+    OVER _atfv-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
+    SWAP _atfv-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
+
 1024 CONSTANT _ATFV-RESPONSE-FRAMING-RESERVE
 32 CONSTANT _ATFV-POLL-LIMIT
 \ The page the test asks the connector for.
@@ -82,7 +96,7 @@ STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _atfv-ingress-segment
 STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _atfv-egress-segment
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atfv-ingress-bytes
 STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atfv-egress-bytes
-STREAMS-RUNTIME-COMPACT-OPERATION-BYTES XBUF _atfv-flow-operation
+_atfv-compact _atfv-shape-op XBUF _atfv-flow-operation
 
 CREATE _atfv-crlf 13 C, 10 C,
 CREATE _atfv-quote 34 C,
@@ -121,8 +135,8 @@ CREATE _atfv-quote 34 C,
     _atfv-load-fd @ FCLOSE
     0 _atfv-load-fd !
     _atfv-document-u @
-    STREAMS-RUNTIME-PROFILE-COMPACT
-        STREAMS-RUNTIME-INGRESS-CAPACITY >
+    _atfv-compact
+        _atfv-shape-bytes >
         ABORT" AT XRPC feed fixture exceeds compact carrier"
     DEPTH _atfv-load-depth @ <>
         ABORT" AT XRPC feed fixture stack" ;
@@ -408,12 +422,12 @@ VARIABLE _atfv-io-n
     STREAMS-PAYLOAD-S-OK _atxr-status
 
     _atfv-ingress-segment 1
-    STREAMS-RUNTIME-PROFILE-COMPACT
+    _atfv-compact
     STREAMS-PAYLOAD-F-WIPE 0 0 _atfv-ingress
     STREAMS-PAYLOAD-INIT
     STREAMS-PAYLOAD-S-OK _atxr-status
     _atfv-egress-segment 1
-    STREAMS-RUNTIME-PROFILE-COMPACT
+    _atfv-compact
     STREAMS-PAYLOAD-F-WIPE 0 0 _atfv-egress
     STREAMS-PAYLOAD-INIT
     STREAMS-PAYLOAD-S-OK _atxr-status
@@ -437,10 +451,9 @@ VARIABLE _atfv-io-n
 
     _atfv-flow STREAMS-FLOW-INIT
     STREAMS-FLOW-S-OK _atxr-status
-    STREAMS-RUNTIME-PROFILE-COMPACT
     _atfv-ingress _atfv-egress
     _atfv-flow-operation
-    STREAMS-RUNTIME-COMPACT-OPERATION-BYTES
+    _atfv-compact _atfv-shape-op
     _atfv-flow STREAMS-FLOW-WORKSPACE!
     STREAMS-FLOW-S-OK _atxr-status
     _atfv-flow-id _atfv-flow SFLOW.ID RID-COPY
@@ -826,7 +839,7 @@ VARIABLE _atfv-io-n
     _atfv-ingress-bytes STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
     _atfv-egress-bytes STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
     _atfv-flow-operation
-    STREAMS-RUNTIME-COMPACT-OPERATION-BYTES 0 FILL
+    _atfv-compact _atfv-shape-op 0 FILL
     _atfv-input-id RID-CLEAR
     _atfv-input-endpoint RID-CLEAR
     _atfv-output-id RID-CLEAR

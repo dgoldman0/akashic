@@ -29,7 +29,7 @@ fitting free cell from a rotating cursor, returns an exact lease, reports
 exists but none fits the requested ingress and egress bounds.
 
 Payload bytes, segment tables, and connector-operation bytes are external to
-the 1,904-byte flow descriptor. A payload carrier presents ordered,
+the 1,896-byte flow descriptor. A payload carrier presents ordered,
 caller-supplied segments as one logical byte string. Append fills segments in
 order; seal records the exact logical length and SHA3-256 digest; copy and
 digest calls revalidate integrity; close wipes when requested and performs an
@@ -115,14 +115,14 @@ are not charged repeatedly.
 
 | Qualified shape | Live bytes |
 | --- | ---: |
-| One compact cell | 10,960 |
-| One standard cell | 35,936 |
-| Two-entry pool with one compact and one standard cell | 47,224 |
+| One compact cell | 10,952 |
+| One standard cell | 35,928 |
+| Two-entry pool with one compact and one standard cell | 47,192 |
 | One connection-private HTTP bundle | 2,592 |
 | Three connection-private bundles in the pressure gate | 7,776 |
-| Pressure composition: pool, three bundles, shared router/config/connectors | 55,624 |
+| Pressure composition: pool, three bundles, shared router/config/connectors | 55,592 |
 
-The 1,904-byte flow descriptor contains event and attempt metadata but no
+The 1,896-byte flow descriptor contains event and attempt metadata but no
 inline body buffer and no inline connector-operation buffer. Capacity changes
 therefore change caller-supplied workspaces, not every flow descriptor.
 Connection-private measurement includes the owner, request and response

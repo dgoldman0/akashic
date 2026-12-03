@@ -410,7 +410,7 @@ def _assert_static() -> None:
         "STREAMS-DESC APP.INIT-XT @ EXECUTE",
         "STREAMS-SOURCE-STORAGE-READY? 0=",
         "authenticated-retained",
-        "STREAMS-RUNTIME-PROFILE-COMPACT",
+        "_atfv-compact",
     ):
         assert marker in fixture
 
