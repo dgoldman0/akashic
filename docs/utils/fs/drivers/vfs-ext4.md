@@ -544,6 +544,18 @@ inode bitmap with the canonical exact group-inode count. Invalid logical views
 and valid clear target bits both retain the loader's bounds-corruption result;
 the record read and checksum remain filesystem-owned.
 
+The allocation checks and inode loading read the block and inode bitmaps and
+the descriptor blocks they name again and again, so they read them through a
+few views of whole blocks (vfs-ext4-admission.f). A view holds a block's bytes
+as a media read left them, every write drops the views it meets before it
+starts, and a mount drops them all, so a read served from a view answers what
+a media read would; nothing else writes a mounted volume. Six views hold the
+blocks one operation's checks alternate between: the group's block and inode
+bitmaps, the bitmap of the group the journal lies in, and the primary and
+backup descriptor blocks. With the inode bitmap among them, one 20,000-byte
+Library save on the 64 MiB user volume reads 2,670 blocks where it read
+3,169, the inode bitmap fewer than 15 times where it read it 510 times.
+
 Before the first cleanup-specific write, mount authenticates every record in
 the complete legacy/modern union and measures the exact coalesced metadata
 credit for each supported record. The largest measurement sizes one reusable

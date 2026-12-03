@@ -931,8 +931,10 @@ VARIABLE _EXT4-IR-TABLE
     _EXT4-GD-FLAGS @ _EXT4-BG-INODE-UNINIT AND IF
         EXT4-D-BOUNDS _EXT4-CORRUPT EXIT
     THEN
+    \ Every load tests the inode's allocation bit; the bitmap comes through
+    \ the views, which hold the medium's bytes until a write meets them.
     _EXT4-IR-CTX @ _EXT4-C.DESC + _EXT4-GD.INODE-BITMAP-LO + L@
-    _EXT4-IR-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN
+    _EXT4-IR-CTX @ _EXT4-READ-VIEWED ?DUP IF EXIT THEN
     _EXT4-IR-GROUP @ _EXT4-IR-CTX @ _EXT4-GROUP-INODE-COUNT
     DUP IF NIP EXIT THEN DROP
     _EXT4-IR-CTX @ _EXT4-C.BLOCK + SWAP

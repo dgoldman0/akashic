@@ -559,11 +559,12 @@ VARIABLE _EXT4-PS-GENERATION
 \ every view.  A view's bytes are therefore the block's bytes on the
 \ medium, and a read served from one answers what a media read would.
 \ A view holds at most 4 KiB, the largest block a mount admits.  The
-\ views are few, enough for a check's bitmap and the primary and backup
-\ descriptor blocks it alternates between; when every view holds a block,
-\ the least recently used one takes the next.
+\ views are few, enough for the blocks an operation's checks alternate
+\ between: the group's block and inode bitmaps, the bitmap of the group the
+\ journal lies in, and the primary and backup descriptor blocks; when
+\ every view holds a block, the least recently used one takes the next.
 4096 CONSTANT _EXT4-VIEW-BYTES
-4 CONSTANT _EXT4-VIEW-SLOTS
+6 CONSTANT _EXT4-VIEW-SLOTS
  0 CONSTANT _EXT4-VW-CTX       \ the view's context, or 0 when it holds nothing
  8 CONSTANT _EXT4-VW-BLOCK
 16 CONSTANT _EXT4-VW-LBA       \ the block's first sector

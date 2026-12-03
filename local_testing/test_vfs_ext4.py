@@ -93063,7 +93063,9 @@ def test_ext4_early_inode_reads_use_checked_exact_bitset_views() -> None:
         "    _EXT4-IR-CTX @ _EXT4-C.BLOCK + SWAP\n"
         "    _EXT4-IR-INDEX @ BITSET-TEST?"
     ) in loader
-    assert loader.index("_EXT4-READ-BLOCK") < loader.index(
+    # The inode bitmap, read on every inode load, comes through the views.
+    assert "_EXT4-READ-BLOCK" not in loader
+    assert loader.index("_EXT4-READ-VIEWED") < loader.index(
         "_EXT4-GROUP-INODE-COUNT"
     ) < loader.index("BITSET-TEST?") < loader.index(
         "_EXT4-LOAD-INODE-RECORD-RAW"
