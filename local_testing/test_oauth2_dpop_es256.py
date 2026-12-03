@@ -8,6 +8,7 @@ import base64
 import hashlib
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +20,7 @@ from toolchain.image.closure import dependency_closure  # noqa: E402
 
 
 PROFILE = "oauth2-dpop-es256-contracts"
-IMAGE = Path("/tmp/akashic-oauth2-dpop-es256-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-oauth2-dpop-es256-contracts.img"
 CONTRACT = LOCAL_TESTING / "oauth2-dpop-es256-test.f"
 SOURCE_ROOT = LOCAL_TESTING.parent / "akashic"
 SOURCE = SOURCE_ROOT / "security" / "oauth2" / "dpop-es256.f"
@@ -27,7 +28,7 @@ SOURCE = SOURCE_ROOT / "security" / "oauth2" / "dpop-es256.f"
 AUTOEXEC = r"""\ autoexec.f - standalone OAuth DPoP ES256 contracts
 ENTER-USERLAND
 REQUIRE security/oauth2/dpop-es256.f
-REQUIRE local_testing/oauth2-dpop-es256-test.f
+REQUIRE local_testing/oauth2-dpopes-test.f
 _ODPT-RUN
 """
 
@@ -254,7 +255,7 @@ def main() -> int:
             "(not found)",
         ),
         initial_files=(
-            ("local_testing/oauth2-dpop-es256-test.f", CONTRACT.read_bytes()),
+            ("local_testing/oauth2-dpopes-test.f", CONTRACT.read_bytes()),
         ),
         linked=True,
         include_large_sample=False,
@@ -271,6 +272,13 @@ def main() -> int:
         ext_mem_mib=128,
     )
     return 0 if ok else 1
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

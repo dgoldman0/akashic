@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "observatory-worlds-slice"
-IMAGE = Path("/tmp/akashic-observatory-worlds-slice.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-observatory-worlds-slice.img"
 SOURCE_ROOT = LOCAL_TESTING.parent / "akashic"
 
 AUTOEXEC = r'''\ autoexec.f - Observatory/Worlds focused contracts
@@ -691,6 +692,13 @@ def main() -> int:
         ext_mem_mib=64,
     )
     return 0 if ok else 1
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

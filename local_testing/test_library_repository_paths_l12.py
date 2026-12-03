@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-repository-paths-l12-contracts"
-IMAGE = Path("/tmp/akashic-library-repository-paths-l12-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-repository-paths-l12-contracts.img"
 CONTRACT = LOCAL_TESTING / "lib-rpath-l12-test.f"
 
 AUTOEXEC = r"""\ autoexec.f

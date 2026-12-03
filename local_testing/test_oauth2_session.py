@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -361,7 +362,7 @@ def _run_lifecycle(timeout: float) -> int:
         ).encode("utf-8")
 
     profile = "oauth2-session-life"
-    image = Path("/tmp/akashic-oauth2-session-life.img")
+    image = Path(tempfile.gettempdir()) / "akashic-oauth2-session-life.img"
     marker = "OAUTH2 SESSION PASS"
     load_marker = "OAUTH2 SESSION LOAD READY"
     autoexec = (
@@ -543,6 +544,20 @@ def main() -> int:
         print("OAUTH2 SESSION STATIC PASS")
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -1355,7 +1356,7 @@ def _run_rabbit_core(timeout: float) -> int:
     autoexec.append('." RABBIT CORE PASS " _RBT-CHECKS @ . CR\nTX-FLUSH\n')
 
     profile_name = "rabbit-streams-worlds-core"
-    image = Path("/tmp/akashic-rabbit-streams-worlds-core.img")
+    image = Path(tempfile.gettempdir()) / "akashic-rabbit-streams-worlds-core.img"
     harness.PROFILES[profile_name] = harness.Profile(
         roots=(
             "net/rabbit/profile.f",
@@ -1440,7 +1441,7 @@ def _run_rabbit_core(timeout: float) -> int:
         ),
         linked=False,
         include_large_sample=False,
-        total_sectors=2048,
+        total_sectors=4096,
     )
     image_path = harness.build_image(profile_name, image)
     profile = harness.PROFILES[profile_name]
@@ -1599,6 +1600,20 @@ def main() -> int:
         print("RABBIT STREAMS WORLDS STATIC PASS")
         return 0
     return _run_rabbit_core(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_rabbit_core(tmp_path: Path, monkeypatch) -> None:
+    """Run the rabbit-core guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--rabbit-core")
 
 
 if __name__ == "__main__":

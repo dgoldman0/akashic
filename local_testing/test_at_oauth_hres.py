@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -17,7 +18,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "at-oauth-hres-contracts"
-IMAGE = Path("/tmp/akashic-at-oauth-hres-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-oauth-hres-contracts.img"
 SOURCE = ROOT / "akashic" / "atproto" / "oauth-profile-hres.f"
 SHARED_SOURCE = ROOT / "akashic" / "atproto" / "oauth-hres.f"
 PROFILE_SOURCE = ROOT / "akashic" / "atproto" / "oauth-profile.f"
@@ -543,6 +544,20 @@ def main() -> int:
         print("AT OAUTH HRES STATIC PASS")
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

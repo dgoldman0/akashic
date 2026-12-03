@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "persistence-blob-contracts"
-IMAGE = Path("/tmp/akashic-persistence-blob-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-persistence-blob-contracts.img"
 CONTRACT = LOCAL_TESTING / "persist-blob-test.f"
 
 AUTOEXEC = r'''\ autoexec.f - neutral immutable blob contracts

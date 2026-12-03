@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "persistence-compaction-contracts"
-IMAGE = Path("/tmp/akashic-persistence-compaction-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-persistence-compaction-contracts.img"
 
 AUTOEXEC = r"""\ autoexec.f - focused neutral compaction contracts
 ENTER-USERLAND

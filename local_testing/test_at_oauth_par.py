@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +20,7 @@ from toolchain.image.closure import dependency_order  # noqa: E402
 
 
 PROFILE = "at-oauth-par-vertical"
-IMAGE = Path("/tmp/akashic-at-oauth-par-vertical.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-oauth-par-vertical.img"
 SOURCE = SOURCE_ROOT / "atproto" / "oauth-par.f"
 O2CODE_SOURCE = SOURCE_ROOT / "security" / "oauth2" / "authorization-code.f"
 HTTP_POST_SOURCE = SOURCE_ROOT / "security" / "oauth2" / "http-post.f"
@@ -566,6 +567,20 @@ def main() -> int:
         print("AT OAUTH PAR STATIC PASS")
         return 0
     return _run_vertical(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_vertical(tmp_path: Path, monkeypatch) -> None:
+    """Run the vertical guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--vertical")
 
 
 if __name__ == "__main__":

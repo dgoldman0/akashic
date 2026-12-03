@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-capability-boundaries-l1"
-IMAGE = Path("/tmp/akashic-library-capability-boundaries-l1.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-capability-boundaries-l1.img"
 WIRE_PROFILE = "library-wire-boundaries-l1"
 # Written beside IMAGE, so a test that moves IMAGE moves this image too
 WIRE_IMAGE_NAME = "akashic-library-wire-boundaries-l1.img"

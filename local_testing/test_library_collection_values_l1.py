@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -14,7 +15,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-collection-values-l1"
-IMAGE = Path("/tmp/akashic-library-collection-values-l1.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-collection-values-l1.img"
 CONTRACT = LOCAL_TESTING / "lib-collval-l1.f"
 
 AUTOEXEC = r"""\ autoexec.f

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -18,7 +19,7 @@ from toolchain.image.closure import dependency_closure  # noqa: E402
 
 
 PROFILE = "oauth2-dpop-nonce-contracts"
-IMAGE = Path("/tmp/akashic-oauth2-dpop-nonce-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-oauth2-dpop-nonce-contracts.img"
 SOURCE_ROOT = ROOT / "akashic"
 SOURCE = SOURCE_ROOT / "security" / "oauth2" / "dpop-nonce.f"
 DOC = ROOT / "docs" / "security" / "oauth2-dpop-nonce.md"
@@ -30,7 +31,7 @@ ENTER-USERLAND
 ." OAUTH2 DPOP NONCE LOAD START" CR TX-FLUSH
 REQUIRE security/oauth2/dpop-nonce.f
 ." OAUTH2 DPOP NONCE SOURCE READY" CR TX-FLUSH
-REQUIRE local_testing/oauth2-dpop-nonce-test.f
+REQUIRE local_testing/oauth2-dpopnc-test.f
 ." OAUTH2 DPOP NONCE FIXTURE READY" CR TX-FLUSH
 _O2DNT-RUN
 """
@@ -203,7 +204,7 @@ def main() -> int:
         ),
         initial_files=(
             (
-                "local_testing/oauth2-dpop-nonce-test.f",
+                "local_testing/oauth2-dpopnc-test.f",
                 CONTRACT.read_bytes(),
             ),
         ),
@@ -222,6 +223,20 @@ def main() -> int:
         ext_mem_mib=128,
     )
     return 0 if ok else 1
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

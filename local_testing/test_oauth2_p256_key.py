@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -22,7 +23,7 @@ DEPS = LOCAL_TESTING / "cv-deps.f"
 FIXTURE = LOCAL_TESTING / "oauth2-p256-key-test.f"
 
 PROFILE = "oauth2-p256-key-owner"
-IMAGE = Path("/tmp/akashic-oauth2-p256-key-owner.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-oauth2-p256-key-owner.img"
 PASS_MARKER = "OAUTH2 P256 KEY PASS"
 MAX_PHASE_STEPS = 180_000_000
 FINISH_STEPS = 20_000_000
@@ -960,6 +961,29 @@ def main() -> int:
             lifecycle_label="DPoP proof lifecycle",
         )
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
+
+
+def test_dpop_proof_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the dpop-proof-lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(
+        sys.modules[__name__], tmp_path, monkeypatch, "--dpop-proof-lifecycle"
+    )
 
 
 if __name__ == "__main__":

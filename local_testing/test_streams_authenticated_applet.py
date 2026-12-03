@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from toolchain.image.closure import dependency_order  # noqa: E402
 
 
 PROFILE = "streams-authenticated-applet"
-IMAGE = Path("/tmp/akashic-streams-authenticated-applet.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-streams-authenticated-applet.img"
 PASS_MARKER = "STREAMS AUTH APPLET PASS"
 BOOT_MARKER = "STREAMS AUTH APPLET USERLAND READY"
 MAX_PHASE_STEPS = 180_000_000

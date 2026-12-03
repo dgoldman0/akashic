@@ -10,6 +10,8 @@ smoke, integration, or persistence test.
 from __future__ import annotations
 
 import argparse
+import sys
+import tempfile
 from pathlib import Path
 from typing import Final
 
@@ -48,7 +50,7 @@ STREAMS_SOURCE = (
     / "streams"
     / "streams.f"
 )
-IMAGE = Path("/tmp/akashic-desk-library-burrow-capstone.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-desk-library-burrow-capstone.img"
 
 # The 24-billion Checkpoint-4 ceiling was measured against its 17.249-billion
 # complete journey.  The integrated Checkpoint-5 cold configuration alone now
@@ -448,6 +450,20 @@ def main() -> int:
         profile_name=PROFILE,
         journey_class=CapstoneProductJourney,
     )
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_product(tmp_path: Path, monkeypatch) -> None:
+    """Run the product guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--product")
 
 
 if __name__ == "__main__":

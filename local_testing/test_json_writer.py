@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -20,7 +21,7 @@ SOURCE = ROOT / "akashic" / "utils" / "json-writer.f"
 DOC = ROOT / "docs" / "utils" / "json-writer.md"
 CONTRACT = LOCAL_TESTING / "json-writer-test.f"
 PROFILE = "json-writer-contracts"
-IMAGE = Path("/tmp/akashic-json-writer-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-json-writer-contracts.img"
 
 AUTOEXEC = r"""\ autoexec.f - caller-owned JSON writer contracts
 ENTER-USERLAND

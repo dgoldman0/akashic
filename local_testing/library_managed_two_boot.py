@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing
 import re
+import tempfile
 import time
 import traceback
 from multiprocessing.connection import Connection
@@ -317,7 +318,7 @@ def main() -> int:
     parser.add_argument(
         "--image",
         type=Path,
-        default=Path("/tmp/akashic-library-managed-two-boot.img"),
+        default=Path(tempfile.gettempdir()) / "akashic-library-managed-two-boot.img",
     )
     parser.add_argument("--timeout", type=float, default=360.0)
     args = parser.parse_args()

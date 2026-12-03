@@ -585,5 +585,19 @@ def main() -> int:
     return _run_vertical(args.timeout)
 
 
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_vertical(tmp_path: Path, monkeypatch) -> None:
+    """Run the vertical guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--vertical")
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

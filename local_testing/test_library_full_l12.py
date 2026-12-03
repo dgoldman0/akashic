@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -18,7 +19,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-full-l12-contracts"
-IMAGE = Path("/tmp/akashic-library-full-l12-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-full-l12-contracts.img"
 ENTRIES = {"loose": "_LF12-RUN-LOOSE", "current": "_LF12-RUN-CURRENT",
            "packs": "_LF12-RUN-PACKS", "hook": "_LF12-RUN-HOOK"}
 

@@ -8,6 +8,7 @@ import base64
 import hashlib
 import re
 import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -20,9 +21,9 @@ from toolchain.image.closure import dependency_closure  # noqa: E402
 
 
 PROFILE = "oauth2-pkce-contracts"
-IMAGE = Path("/tmp/akashic-oauth2-pkce-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-oauth2-pkce-contracts.img"
 ENTROPY_FAIL_PROFILE = "oauth2-pkce-entropy-fail-contracts"
-ENTROPY_FAIL_IMAGE = Path("/tmp/akashic-oauth2-pkce-entropy-fail-contracts.img")
+ENTROPY_FAIL_IMAGE = Path(tempfile.gettempdir()) / "akashic-oauth2-pkce-entropy-fail-contracts.img"
 CONTRACT = LOCAL_TESTING / "oauth2-pkce-test.f"
 SOURCE_ROOT = LOCAL_TESTING.parent / "akashic"
 SOURCE = SOURCE_ROOT / "security" / "oauth2" / "pkce.f"
@@ -338,6 +339,13 @@ def main() -> int:
         timeout=args.timeout,
     )
     return 0 if ok else 1
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

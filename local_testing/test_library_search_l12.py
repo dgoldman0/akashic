@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +20,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-search-l12-contracts"
-IMAGE = Path("/tmp/akashic-library-search-l12-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-search-l12-contracts.img"
 ENTRIES = {"queries": "_LSE-RUN-QUERIES", "crashes": "_LSE-RUN-CRASHES"}
 
 

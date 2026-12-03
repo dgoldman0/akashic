@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "checked-caller-span-contracts"
-IMAGE = Path("/tmp/akashic-checked-caller-span-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-checked-caller-span-contracts.img"
 CONTRACT = LOCAL_TESTING / "caller-span-test.f"
 SOURCE = LOCAL_TESTING.parent / "akashic" / "utils" / "caller-span.f"
 

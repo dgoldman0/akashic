@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "persistence-snapshot-audit-contracts"
-IMAGE = Path("/tmp/akashic-persistence-snapshot-audit-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-persistence-snapshot-audit-contracts.img"
 BTREE_CONTRACT = LOCAL_TESTING / "persist-btree-test.f"
 AUDIT_CONTRACT = LOCAL_TESTING / "persist-snap-audit.f"
 

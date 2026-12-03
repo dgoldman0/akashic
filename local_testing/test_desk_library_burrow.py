@@ -15,6 +15,7 @@ test.
 from __future__ import annotations
 
 import argparse
+import tempfile
 from dataclasses import dataclass
 import re
 import sys
@@ -44,7 +45,7 @@ LIBRARY: Final = SOURCE_ROOT / "tui" / "applets" / "library" / "library.f"
 STREAMS: Final = SOURCE_ROOT / "tui" / "applets" / "streams" / "streams.f"
 AGENT: Final = SOURCE_ROOT / "tui" / "applets" / "agent" / "agent.f"
 
-IMAGE: Final = Path("/tmp/akashic-desk-library-burrow.img")
+IMAGE: Final = Path(tempfile.gettempdir()) / "akashic-desk-library-burrow.img"
 TOTAL_SECTORS: Final = 65536
 EXT_MEMORY_BYTES: Final = 128 << 20
 NUM_CORES: Final = 1
@@ -863,6 +864,20 @@ def main() -> int:
         print("DESK LIBRARY BURROW STATIC PASS")
         return 0
     return _run_product(args.image, args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_product(tmp_path: Path, monkeypatch) -> None:
+    """Run the product guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--product")
 
 
 if __name__ == "__main__":

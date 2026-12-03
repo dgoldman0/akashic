@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
 LOCAL_TESTING = Path(__file__).resolve().parent
 
 PROFILE_NAME = "tls-port-staged"
-IMAGE = Path("/tmp/akashic-tls-port-staged.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-tls-port-staged.img"
 PHASE_MAX_STEPS = 180_000_000
 NETWORKING_CHUNK_BYTES = 48 * 1024
 

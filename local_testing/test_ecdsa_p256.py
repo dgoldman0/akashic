@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -17,7 +18,7 @@ from toolchain.image.closure import dependency_closure  # noqa: E402
 
 
 PROFILE = "ecdsa-p256-contracts"
-IMAGE = Path("/tmp/akashic-ecdsa-p256-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-ecdsa-p256-contracts.img"
 CONTRACT = LOCAL_TESTING / "ecdsa-p256-test.f"
 SOURCE_ROOT = LOCAL_TESTING.parent / "akashic"
 SOURCE = SOURCE_ROOT / "math" / "ecdsa-p256.f"

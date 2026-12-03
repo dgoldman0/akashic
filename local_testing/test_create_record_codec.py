@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ SOURCE = SOURCE_ROOT / "atproto" / "create-record-codec.f"
 CONTRACT = LOCAL_TESTING / "crec-codec-test.f"
 
 PROFILE = "atproto-create-record-codec"
-IMAGE = Path("/tmp/akashic-atproto-create-record-codec.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-atproto-create-record-codec.img"
 PASS_MARKER = "CREATE RECORD CODEC PASS"
 BOOT_MARKER = "CREATE RECORD CODEC USERLAND READY"
 BUNDLE_MARKER = "CREATE RECORD CODEC BUNDLE READY"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -34,7 +35,7 @@ INLINE_FIXTURE = LOCAL_TESTING / "at-oauth-inline-test.f"
 FIXTURE = LOCAL_TESTING / "at-oauth-inline-hres-test.f"
 
 PROFILE = "at-oauth-inline-hres"
-IMAGE = Path("/tmp/akashic-at-oauth-inline-hres.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-oauth-inline-hres.img"
 PASS_MARKER = "AT OAUTH INLINE HRES PASS"
 MAX_PHASE_STEPS = 180_000_000
 FINISH_STEPS = 20_000_000
@@ -461,6 +462,20 @@ def main() -> int:
     if args.static_only:
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

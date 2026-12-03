@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "oauth2-resource-metadata-contracts"
-IMAGE = Path("/tmp/akashic-oauth2-resource-metadata-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-oauth2-resource-metadata-contracts.img"
 CONTRACT = LOCAL_TESTING / "oauth2-rmeta-test.f"
 SOURCE = (
     LOCAL_TESTING.parent
@@ -365,6 +366,20 @@ def main() -> int:
         print("OAUTH2 RESOURCE METADATA STATIC PASS")
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "persistence-atomic-root-contracts"
-IMAGE = Path("/tmp/akashic-persistence-atomic-root-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-persistence-atomic-root-contracts.img"
 
 AUTOEXEC = r"""\ autoexec.f - focused atomic-root contracts
 ENTER-USERLAND

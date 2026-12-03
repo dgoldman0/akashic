@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "web-http-primitives-contracts"
-IMAGE = Path("/tmp/akashic-web-http-primitives-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-web-http-primitives-contracts.img"
 CONTRACT = LOCAL_TESTING / "web-http-primitives.f"
 
 AUTOEXEC = r"""\ autoexec.f - focused allocation-free HTTP contracts
@@ -71,6 +72,13 @@ def main() -> int:
         ext_mem_mib=128,
     )
     return 0 if ok else 1
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

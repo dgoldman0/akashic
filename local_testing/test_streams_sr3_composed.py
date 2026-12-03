@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing
 import re
+import tempfile
 import time
 import traceback
 from multiprocessing.connection import Connection
@@ -366,7 +367,7 @@ def main() -> int:
     parser.add_argument(
         "--image",
         type=Path,
-        default=Path("/tmp/akashic-streams-sr3-composed.img"),
+        default=Path(tempfile.gettempdir()) / "akashic-streams-sr3-composed.img",
     )
     parser.add_argument("--timeout", type=float, default=180.0)
     args = parser.parse_args()

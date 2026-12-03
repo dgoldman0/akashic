@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -20,7 +21,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "desk-host-characterization"
-IMAGE = Path("/tmp/akashic-desk-host-characterization.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-desk-host-characterization.img"
 
 AUTOEXEC = r'''\ autoexec.f - current Desk host characterization
 ENTER-USERLAND

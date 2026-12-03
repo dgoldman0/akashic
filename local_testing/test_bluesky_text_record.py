@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ SOURCE_ROOT = ROOT / "akashic"
 SOURCE = SOURCE_ROOT / "atproto" / "bluesky-text-record.f"
 FIXTURE = LOCAL_TESTING / "bsky-text-rec-test.f"
 PROFILE = "bluesky-text-record"
-IMAGE = Path("/tmp/akashic-bluesky-text-record.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-bluesky-text-record.img"
 BOOT_MARKER = "BSKY TEXT RECORD USERLAND READY"
 BUNDLE_MARKER = "BSKY TEXT RECORD BUNDLE READY"
 PASS_MARKER = "BSKY TEXT RECORD PASS"

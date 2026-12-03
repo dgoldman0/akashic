@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-retained-restore-l12"
-IMAGE = Path("/tmp/akashic-library-retained-restore-l12.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-retained-restore-l12.img"
 GUEST_FIXTURE = "local_testing/lib-rest-l12.f"
 
 AUTOEXEC = rf"""\ autoexec.f

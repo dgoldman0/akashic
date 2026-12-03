@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -243,7 +244,7 @@ def _run_lifecycle(timeout: float) -> int:
     autoexec.append("_AIT-RUN\nTX-FLUSH\n")
 
     profile_name = "atproto-identity"
-    image = Path("/tmp/akashic-atproto-identity.img")
+    image = Path(tempfile.gettempdir()) / "akashic-atproto-identity.img"
     harness.PROFILES[profile_name] = harness.Profile(
         roots=("atproto/identity.f",),
         resources=(),
@@ -364,6 +365,20 @@ def main() -> int:
         print("ATPROTO IDENTITY STATIC PASS")
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ DOC = ROOT / "docs" / "net" / "dns-txt.md"
 CONTRACT = LOCAL_TESTING / "dns-txt-message-test.f"
 
 PROFILE = "dns-txt-message-contracts"
-IMAGE = Path("/tmp/akashic-dns-txt-message-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-dns-txt-message-contracts.img"
 PASS_MARKER = "DNS TXT MESSAGE PASS"
 PHASE_MAX_STEPS = 180_000_000
 LOAD_STAGES = (
@@ -674,6 +675,20 @@ def main() -> int:
         print("DNS TXT MESSAGE STATIC PASS")
         return 0
     return _run_guest(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

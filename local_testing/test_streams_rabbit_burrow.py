@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -402,7 +403,7 @@ def _run_burrow(timeout: float) -> int:
     )
 
     profile_name = "streams-rabbit-burrow-source"
-    image = Path("/tmp/akashic-streams-rabbit-burrow-source.img")
+    image = Path(tempfile.gettempdir()) / "akashic-streams-rabbit-burrow-source.img"
     harness.PROFILES[profile_name] = harness.Profile(
         roots=(
             "net/rabbit/profile.f",
@@ -571,6 +572,20 @@ def main() -> int:
         print("STREAMS RABBIT BURROW STATIC PASS")
         return 0
     return _run_burrow(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_burrow(tmp_path: Path, monkeypatch) -> None:
+    """Run the burrow guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--burrow")
 
 
 if __name__ == "__main__":

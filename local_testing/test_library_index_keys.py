@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "library-index-key-contracts"
-IMAGE = Path("/tmp/akashic-library-index-key-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-library-index-key-contracts.img"
 CONTRACT = LOCAL_TESTING / "library-index-keys.f"
 
 AUTOEXEC = r'''\ autoexec.f - Library-owned ordered persistence keys

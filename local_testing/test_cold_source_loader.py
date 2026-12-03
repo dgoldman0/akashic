@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "cold-source-loader-contracts"
-IMAGE = Path("/tmp/akashic-cold-source-loader-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-cold-source-loader-contracts.img"
 LOADER = LOCAL_TESTING / "cold-source-loader.f"
 TOTAL_MAX_STEPS = 250_000_000
 CHECKSUM_MARKER = "COLD SOURCE LOADER CHECKSUM PASS"

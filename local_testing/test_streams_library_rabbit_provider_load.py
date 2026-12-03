@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "streams-library-rabbit-provider-load"
-IMAGE = Path("/tmp/akashic-streams-library-rabbit-provider-load.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-streams-library-rabbit-provider-load.img"
 PROVIDER = LOCAL_TESTING / "streams-library-rabbit-provider.f"
 LIBRARY_CAPABILITIES = (
     LOCAL_TESTING.parent / "akashic/tui/applets/library/capabilities.f"
@@ -451,6 +452,20 @@ def main() -> int:
         ext_mem_mib=128,
     )
     return 0 if ok else 1
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

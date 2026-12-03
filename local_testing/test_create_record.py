@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -22,7 +23,7 @@ from test_oauth2_p256_key import P256_JWK_DOUBLES  # noqa: E402
 
 
 PROFILE = "at-create-record"
-IMAGE = Path("/tmp/akashic-at-create-record.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-create-record.img"
 PASS_MARKER = "CREATE RECORD E2E PASS"
 BOOT_MARKER = "CREATE RECORD USERLAND READY"
 MAX_PHASE_STEPS = 180_000_000

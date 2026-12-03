@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "checked-entropy-contracts"
-IMAGE = Path("/tmp/akashic-checked-entropy-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-checked-entropy-contracts.img"
 CONTRACT = LOCAL_TESTING / "entropy-test.f"
 SOURCE = LOCAL_TESTING.parent / "akashic" / "math" / "entropy.f"
 

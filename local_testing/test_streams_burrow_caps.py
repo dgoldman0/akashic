@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -290,7 +291,7 @@ def _run_caps(timeout: float) -> int:
     autoexec.append("_SBC-FINISH TX-FLUSH\n")
 
     profile_name = "streams-burrow-caps-source"
-    image = Path("/tmp/akashic-streams-burrow-caps-source.img")
+    image = Path(tempfile.gettempdir()) / "akashic-streams-burrow-caps-source.img"
     harness.PROFILES[profile_name] = harness.Profile(
         roots=("tui/applets/streams/rabbit-capabilities.f",),
         resources=(),
@@ -433,6 +434,20 @@ def main() -> int:
         print("STREAMS BURROW CAPS STATIC PASS")
         return 0
     return _run_caps(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_caps(tmp_path: Path, monkeypatch) -> None:
+    """Run the caps guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--caps")
 
 
 if __name__ == "__main__":

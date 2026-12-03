@@ -7,6 +7,7 @@ import argparse
 from datetime import date, timedelta
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ ROOT = LOCAL_TESTING.parent
 SOURCE = ROOT / "akashic" / "utils" / "datetime.f"
 FIXTURE = LOCAL_TESTING / "datetime-test.f"
 PROFILE = "checked-datetime"
-IMAGE = Path("/tmp/akashic-checked-datetime.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-checked-datetime.img"
 BOOT_MARKER = "DATETIME USERLAND READY"
 BUNDLE_MARKER = "DATETIME BUNDLE READY"
 PASS_MARKER = "DATETIME PASS"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ TID = SOURCE_ROOT / "atproto" / "tid.f"
 FEED_MODEL = SOURCE_ROOT / "atproto" / "feed-model.f"
 FIXTURE = LOCAL_TESTING / "atproto-tid-test.f"
 PROFILE = "atproto-tid"
-IMAGE = Path("/tmp/akashic-atproto-tid.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-atproto-tid.img"
 BOOT_MARKER = "AT TID USERLAND READY"
 BUNDLE_MARKER = "AT TID BUNDLE READY"
 PASS_MARKER = "AT TID PASS"

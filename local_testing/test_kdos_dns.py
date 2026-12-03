@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -17,7 +18,7 @@ CONTRACT = LOCAL_TESTING / "kdos-dns-test.f"
 NET_STUB = LOCAL_TESTING / "kdos-dns-net-stub.f"
 
 PROFILE = "kdos-dns-contracts"
-IMAGE = Path("/tmp/akashic-kdos-dns-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-kdos-dns-contracts.img"
 PASS_MARKER = "KDOS DNS CONTRACT PASS"
 PHASE_MAX_STEPS = 120_000_000
 LIFECYCLE_MAX_STEPS = 30_000_000
@@ -546,6 +547,20 @@ def main() -> int:
         print("KDOS DNS STATIC PASS")
         return 0
     return _run_guest(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

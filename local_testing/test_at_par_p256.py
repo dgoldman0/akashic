@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -23,7 +24,7 @@ from test_oauth2_p256_key import (  # noqa: E402
 
 
 PROFILE = "at-par-p256-vertical"
-IMAGE = Path("/tmp/akashic-at-par-p256-vertical.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-par-p256-vertical.img"
 PASS_MARKER = "AT PAR P256 PASS"
 
 WRAPPER = SOURCE_ROOT / "atproto" / "oauth-par-p256.f"
@@ -817,6 +818,20 @@ def main() -> int:
         print("AT PAR P256 STATIC PASS")
         return 0
     return _run_vertical(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_vertical(tmp_path: Path, monkeypatch) -> None:
+    """Run the vertical guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--vertical")
 
 
 if __name__ == "__main__":

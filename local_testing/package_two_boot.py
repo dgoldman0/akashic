@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 import time
 from pathlib import Path
 
@@ -127,7 +128,7 @@ def main() -> int:
     parser.add_argument(
         "--image",
         type=Path,
-        default=Path("/tmp/akashic-package-two-boot.img"),
+        default=Path(tempfile.gettempdir()) / "akashic-package-two-boot.img",
     )
     parser.add_argument("--timeout", type=float, default=150.0)
     args = parser.parse_args()

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -20,7 +21,7 @@ SOURCE = ROOT / "akashic" / "net" / "form-urlencoded-writer.f"
 DOC = ROOT / "docs" / "net" / "form-urlencoded-writer.md"
 CONTRACT = LOCAL_TESTING / "fuew-test.f"
 PROFILE = "form-urlencoded-writer-contracts"
-IMAGE = Path("/tmp/akashic-form-urlencoded-writer-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-form-urlencoded-writer-contracts.img"
 
 AUTOEXEC = r"""\ autoexec.f - caller-owned form writer contracts
 ENTER-USERLAND

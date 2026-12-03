@@ -7,6 +7,7 @@ import argparse
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -628,7 +629,7 @@ def _run_lifecycle(timeout: float) -> int:
     autoexec = "".join(autoexec_parts)
 
     profile_name = "atproto-did-document"
-    image = Path("/tmp/akashic-atproto-did-document.img")
+    image = Path(tempfile.gettempdir()) / "akashic-atproto-did-document.img"
     harness.PROFILES[profile_name] = harness.Profile(
         roots=("atproto/did-document.f",),
         resources=(),
@@ -752,6 +753,20 @@ def main() -> int:
         print("ATPROTO DID DOCUMENT STATIC PASS")
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

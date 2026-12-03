@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -41,25 +42,25 @@ DOC = LOCAL_TESTING.parent / "docs" / "security" / "oauth2-http-post.md"
 SUITES = (
     (
         "oauth2-http-post-main",
-        Path("/tmp/akashic-oauth2-http-post-main.img"),
+        Path(tempfile.gettempdir()) / "akashic-oauth2-http-post-main.img",
         "_O2HPT-RUN-MAIN",
         MAIN_CONTRACT,
     ),
     (
         "oauth2-http-post-admission",
-        Path("/tmp/akashic-oauth2-http-post-admission.img"),
+        Path(tempfile.gettempdir()) / "akashic-oauth2-http-post-admission.img",
         "_O2HPT-RUN-ADMISSION",
         ADMISSION_CONTRACT,
     ),
     (
         "oauth2-http-post-transport",
-        Path("/tmp/akashic-oauth2-http-post-transport.img"),
+        Path(tempfile.gettempdir()) / "akashic-oauth2-http-post-transport.img",
         "_O2HPT-RUN-TRANSPORT",
         TRANSPORT_CONTRACT,
     ),
     (
         "oauth2-http-post-cleanup",
-        Path("/tmp/akashic-oauth2-http-post-cleanup.img"),
+        Path(tempfile.gettempdir()) / "akashic-oauth2-http-post-cleanup.img",
         "_O2HPT-RUN-CLEANUP",
         CLEANUP_CONTRACT,
     ),
@@ -725,6 +726,20 @@ def main() -> int:
         if not ok:
             return 1
     return 0
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -339,7 +340,7 @@ def _run(timeout: float) -> int:
     )
 
     profile_name, profile = _profile(harness, "".join(autoexec))
-    image = Path("/tmp/akashic-streams-rabbit-action-mount-source.img")
+    image = Path(tempfile.gettempdir()) / "akashic-streams-rabbit-action-mount-source.img"
     image_path = harness.build_image(profile_name, image)
 
     with harness.MachineSession.from_bios(
@@ -450,6 +451,20 @@ def main() -> int:
         print("STREAMS RABBIT ACTION MOUNT STATIC PASS")
         return 0
     return _run(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_action_mount(tmp_path: Path, monkeypatch) -> None:
+    """Run the action-mount guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--action-mount")
 
 
 if __name__ == "__main__":

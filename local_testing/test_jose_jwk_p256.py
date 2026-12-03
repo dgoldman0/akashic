@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +20,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "jose-jwk-p256-contracts"
-IMAGE = Path("/tmp/akashic-jose-jwk-p256-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-jose-jwk-p256-contracts.img"
 CONTRACT = LOCAL_TESTING / "jose-jwk-p256-test.f"
 SOURCE = (
     LOCAL_TESTING.parent
@@ -302,6 +303,13 @@ def main() -> int:
         ext_mem_mib=128,
     )
     return 0 if ok else 1
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -20,7 +21,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "jose-jwk-set-p256-contracts"
-IMAGE = Path("/tmp/akashic-jose-jwk-set-p256-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-jose-jwk-set-p256-contracts.img"
 SOURCE = ROOT / "akashic" / "security" / "jose" / "jwk-set-p256.f"
 JWK_SOURCE = ROOT / "akashic" / "security" / "jose" / "jwk-p256.f"
 DOC = ROOT / "docs" / "security" / "jose-jwk-set-p256.md"
@@ -572,6 +573,20 @@ def main() -> int:
     if args.static_only:
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_contracts(tmp_path: Path, monkeypatch) -> None:
+    """The contracts as a test, so the test selection tool runs them."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch)
 
 
 if __name__ == "__main__":

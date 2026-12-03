@@ -8,6 +8,7 @@ import hashlib
 import importlib
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -18,7 +19,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "aes-contracts"
-IMAGE = Path("/tmp/akashic-aes-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-aes-contracts.img"
 CONTRACT = LOCAL_TESTING / "aes-contract-test.f"
 SOURCE = LOCAL_TESTING.parent / "akashic" / "math" / "aes.f"
 # MegaPad as the harness finds it (MEGAPAD_ROOT, else the sibling checkout)

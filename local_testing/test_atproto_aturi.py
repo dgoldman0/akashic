@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -14,7 +15,7 @@ ROOT = LOCAL_TESTING.parent
 SOURCE = ROOT / "akashic" / "atproto" / "aturi.f"
 
 PROFILE = "atproto-aturi"
-IMAGE = Path("/tmp/akashic-atproto-aturi.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-atproto-aturi.img"
 PASS_MARKER = "ATPROTO ATURI PASS"
 
 FIXTURE = r"""

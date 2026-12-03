@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,7 +17,7 @@ import akashic_tui as harness  # noqa: E402
 
 
 PROFILE = "sha3-context-contracts"
-IMAGE = Path("/tmp/akashic-sha3-context-contracts.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-sha3-context-contracts.img"
 CONTRACT = LOCAL_TESTING / "sha3-context-test.f"
 SOURCE = LOCAL_TESTING.parent / "akashic" / "math" / "sha3-context.f"
 

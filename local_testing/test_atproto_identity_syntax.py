@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -325,7 +326,7 @@ def _run_lifecycle(timeout: float) -> int:
     )
 
     profile_name = "atproto-identity-syntax"
-    image = Path("/tmp/akashic-atproto-identity-syntax.img")
+    image = Path(tempfile.gettempdir()) / "akashic-atproto-identity-syntax.img"
     harness.PROFILES[profile_name] = harness.Profile(
         roots=("atproto/did.f", "atproto/handle.f"),
         resources=(),
@@ -444,6 +445,20 @@ def main() -> int:
         print("ATPROTO IDENTITY SYNTAX STATIC PASS")
         return 0
     return _run_lifecycle(args.timeout)
+
+
+def test_static(tmp_path: Path, monkeypatch) -> None:
+    """Check the static contracts without a guest."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--static-only")
+
+
+def test_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Run the lifecycle guest contracts."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch, "--lifecycle")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ Tests:
 
 Run under pytest, for example ``python3 -m pytest -q local_testing/test_vfs.py``.
 """
-import os, sys, time
+import os, sys, tempfile, time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR   = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -42,7 +42,8 @@ if missing_megapad:
         f"MegaPad checkout not found at {EMU_DIR} "
         f"(missing: {', '.join(missing_megapad)}). Set MEGAPAD_ROOT."
     )
-TEST_STORAGE = "/tmp/akashic-vfs-contract-volume.img"
+TEST_STORAGE = os.path.join(tempfile.gettempdir(),
+                            "akashic-vfs-contract-volume.img")
 
 # Dependency file paths (in topological load order)
 EVENT_F    = os.path.join(ROOT_DIR, "akashic", "concurrency", "event.f")
