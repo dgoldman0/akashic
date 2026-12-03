@@ -3094,13 +3094,20 @@ def test_pad_on_the_user_volume_refuses_a_save_that_stood_or_left_its_mark() -> 
             _cells(), 9, _pad_shipped_frame(prompt=_prompt("Save as:", "", row=81)), sender)
 
 
-def _fake_tools(responses):
+def _fake_tools(responses, calls=None):
     """A pinned toolchain whose e2fsck, dumpe2fs and debugfs answer from
-    RESPONSES: the e2fsck return code, where the journal starts, and each
-    path's bytes or None where debugfs finds nothing."""
+    RESPONSES: the return codes of e2fsck's journal replay and of its
+    check, where the journal starts, and each path's bytes or None where
+    debugfs finds nothing.  CALLS, when given, collects every command."""
 
     def run(argv, env, capture_output, check):
         assert env == {"PINNED": "1"} and capture_output and not check
+        if calls is not None:
+            calls.append(argv)
+        if argv[0] == "e2fsck" and argv[1:3] == ("-E", "journal_only"):
+            assert argv[3] == "-y"
+            return SimpleNamespace(returncode=responses["replay"], stdout=b"",
+                                   stderr=b"")
         if argv[0] == "e2fsck":
             assert argv[1:3] == ("-f", "-n")
             return SimpleNamespace(returncode=responses["e2fsck"], stdout=b"Pass 5\n",
@@ -3174,30 +3181,37 @@ def test_the_driver_checks_what_a_journey_leaves_on_the_user_volume(tmp_path, mo
     image = tmp_path / "desktop-user.img"
     image.write_bytes(bytes(1024))
     check = physical_desktop_acceptance.user_volume_problems
-    good = {"e2fsck": 0, "journal": 0,
+    # The journal still holds transactions, as a volume stopped while
+    # mounted may: they are replayed into a copy, which every check reads,
+    # and the copy is gone afterwards.
+    good = {"replay": 1, "e2fsck": 0, "journal": 17,
             "paths": {path: content for path, content in expected.items()
                       if content is not None}}
-    run, toolchain = _fake_tools(good)
+    calls: list = []
+    run, toolchain = _fake_tools(good, calls)
     monkeypatch.setattr(physical_desktop_acceptance.subprocess, "run", run)
     problems, record = check(image, expected, toolchain)
     assert problems == [] and record["problems"] == []
+    assert record["replay"]["returncode"] == 1
     assert record["e2fsck"]["returncode"] == 0
-    assert record["journal"] == {"start": "0", "needs_recovery": True}
+    assert record["journal"] == {"start": "17", "needs_recovery": True}
     assert record["paths"][f"{folder}/{FEXP_MOVED}"]["found"] == "absent"
     assert record["paths"][f"{folder}/{FEXP_SHIPPED}"]["bytes"] == len(shipped)
-    # A volume e2fsck refuses, a journal with transactions neither tool
-    # replays, a copy that differs, a file that is missing, and a moved file
-    # still in its old place.
-    bad = {"e2fsck": 4, "journal": 17, "paths": {
+    replayed = str(tmp_path / "desktop-user-replayed.img")
+    assert calls[0] == ("dumpe2fs", "-h", str(image))
+    assert all(argv[-1] == replayed for argv in calls[1:])
+    assert not (tmp_path / "desktop-user-replayed.img").exists()
+    # A replay e2fsck refuses, a volume it refuses, a copy that differs, a
+    # file that is missing, and a moved file still in its old place.
+    bad = {"replay": 8, "e2fsck": 4, "journal": 17, "paths": {
         f"{folder}/{FEXP_SHIPPED}": shipped[:-1] + b"!",
         f"{folder}/{FEXP_MOVED}": tui.SAMPLE_FILES[FEXP_MOVED],
     }}
     run, toolchain = _fake_tools(bad)
     monkeypatch.setattr(physical_desktop_acceptance.subprocess, "run", run)
     problems, _record = check(image, expected, toolchain)
-    assert problems[0].startswith("e2fsck -f -n answered 4")
-    assert problems[1] == ("its journal starts at 17, so e2fsck -n and debugfs read it "
-                           "without transactions it holds")
+    assert problems[0].startswith("e2fsck's journal replay answered 8")
+    assert problems[1].startswith("e2fsck -f -n answered 4")
     assert problems[2:] == [
         f"{folder}/{FEXP_SHIPPED} holds {len(shipped)} bytes that differ from the "
         f"{len(shipped)} it should",

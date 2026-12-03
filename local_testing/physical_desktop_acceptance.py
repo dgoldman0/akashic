@@ -62,9 +62,10 @@ places: documents and records on it, records the home, and a read-only origin
 (utils/fs/user-volume.f).  Every sample the journeys work with is a
 document there.  The canonical journey and File Explorer's and Pad's follow
 those places, and the latter two work across them.  Once the run ends, the
-pinned e2fsck must pass the user volume's image without changing it and its
-journal must be empty, and after a journey that passed, each file the
-journey leaves on the volume must hold the bytes it should
+pinned e2fsck replays the user volume's journal into a copy of its image, as
+the next mount would, and must then pass the copy without changing it, and
+after a journey that passed, each file the journey leaves on the volume must
+hold the bytes it should
 (rich_terminal_desktop_acceptance.DESKTOP_USER_VOLUME_FILES and
 rich_terminal_applet_journeys.USER_VOLUME_FILES), as the pinned debugfs
 reads them; the record of these checks is user-volume-check.json beside the
@@ -102,6 +103,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import shutil
 import signal
 import subprocess
 import sys
@@ -292,7 +294,7 @@ def child(args) -> int:
         for problem in problems:
             print(f"User volume: {problem}", flush=True)
         if not problems:
-            print("User volume: e2fsck passes it and its journal is empty"
+            print("User volume: e2fsck passes it once its journal is replayed"
                   + ("; every file the journey leaves holds what it should "
                      f"({len(expected)} checked)" if result == 0 else ""), flush=True)
         elif result == 0:
@@ -332,15 +334,17 @@ def user_volume_expected(applet: str | None, tui) -> dict[str, bytes | None]:
 
 def user_volume_problems(image: Path, expected: dict[str, bytes | None],
                          toolchain) -> tuple[list[str], dict]:
-    """Check the user volume's IMAGE on the host once its run has ended:
-    the pinned e2fsck must pass it without changing it, and each path of
-    EXPECTED must hold its bytes, or be gone where it maps to None, as the
-    pinned debugfs reads it.  The machine is stopped with the volume still
-    mounted, so e2fsck finds it marked for recovery and replays nothing;
-    its journal must then be empty, every transaction already in place,
-    or neither tool would see the volume a remount sees.  TOOLCHAIN is
-    akashic_tui's pinned e2fsprogs, (manifest, environment, tools).
-    Returns what failed and the record of every check."""
+    """Check the user volume's IMAGE on the host once its run has ended, as
+    the next mount sees it.  The machine is stopped with the volume still
+    mounted, and its journal may hold committed transactions the driver has
+    not yet written home, as a mounted Linux volume's does.  The pinned
+    e2fsck replays them into a copy beside the image, as a remount does,
+    and must then pass the copy without changing it, and each path of
+    EXPECTED must hold its bytes there, or be gone where it maps to None,
+    as the pinned debugfs reads it.  The record keeps where the journal
+    started and whether it needed recovery.  TOOLCHAIN is akashic_tui's
+    pinned e2fsprogs, (manifest, environment, tools).  Returns what failed
+    and the record of every check."""
 
     _manifest, environment, tools = toolchain
 
@@ -354,43 +358,51 @@ def user_volume_problems(image: Path, expected: dict[str, bytes | None],
                 if line.strip() and not line.startswith("debugfs ")]
 
     problems: list[str] = []
-    checked = run(tools["e2fsck"]["path"], "-f", "-n", str(image))
-    output = (checked.stdout + checked.stderr).decode(errors="replace")
-    record: dict = {"image": str(image), "image_bytes": image.stat().st_size,
-                    "e2fsck": {"returncode": checked.returncode, "output": output},
-                    "paths": {}}
-    if checked.returncode != 0:
-        problems.append(f"e2fsck -f -n answered {checked.returncode}: "
-                        + " | ".join(output.strip().splitlines()[-6:]))
     header = run(tools["dumpe2fs"]["path"], "-h", str(image)).stdout.decode(errors="replace")
     fields = dict(line.split(":", 1) for line in header.splitlines() if ":" in line)
-    journal_start = fields.get("Journal start", "").strip()
-    record["journal"] = {
-        "start": journal_start,
-        "needs_recovery": "needs_recovery" in fields.get("Filesystem features", ""),
-    }
-    if journal_start != "0":
-        problems.append(f"its journal starts at {journal_start or 'no block dumpe2fs names'}, "
-                        "so e2fsck -n and debugfs read it without transactions it holds")
-    for path, content in expected.items():
-        read = run(tools["debugfs"]["path"], "-R", f"cat {path}", str(image))
-        missing = complaints(read.stderr)
-        entry = {"expected": "absent" if content is None
-                 else hashlib.sha256(content).hexdigest(),
-                 "found": "absent" if missing else hashlib.sha256(read.stdout).hexdigest(),
-                 "bytes": None if missing else len(read.stdout),
-                 "debugfs": missing}
-        record["paths"][path] = entry
-        if content is None:
-            if not missing:
-                problems.append(f"{path} is still there")
-            elif not all("File not found" in line for line in missing):
-                problems.append(f"debugfs could not look {path} up: {missing}")
-        elif missing:
-            problems.append(f"{path} cannot be read: {missing}")
-        elif read.stdout != content:
-            problems.append(f"{path} holds {len(read.stdout)} bytes that differ from "
-                            f"the {len(content)} it should")
+    record: dict = {"image": str(image), "image_bytes": image.stat().st_size,
+                    "journal": {
+                        "start": fields.get("Journal start", "").strip(),
+                        "needs_recovery": "needs_recovery" in fields.get(
+                            "Filesystem features", ""),
+                    },
+                    "paths": {}}
+    replayed = image.with_name(f"{image.stem}-replayed{image.suffix}")
+    shutil.copyfile(image, replayed)
+    try:
+        replay = run(tools["e2fsck"]["path"], "-E", "journal_only", "-y", str(replayed))
+        output = (replay.stdout + replay.stderr).decode(errors="replace")
+        record["replay"] = {"returncode": replay.returncode, "output": output}
+        if replay.returncode not in (0, 1):
+            problems.append(f"e2fsck's journal replay answered {replay.returncode}: "
+                            + " | ".join(output.strip().splitlines()[-6:]))
+        checked = run(tools["e2fsck"]["path"], "-f", "-n", str(replayed))
+        output = (checked.stdout + checked.stderr).decode(errors="replace")
+        record["e2fsck"] = {"returncode": checked.returncode, "output": output}
+        if checked.returncode != 0:
+            problems.append(f"e2fsck -f -n answered {checked.returncode}: "
+                            + " | ".join(output.strip().splitlines()[-6:]))
+        for path, content in expected.items():
+            read = run(tools["debugfs"]["path"], "-R", f"cat {path}", str(replayed))
+            missing = complaints(read.stderr)
+            entry = {"expected": "absent" if content is None
+                     else hashlib.sha256(content).hexdigest(),
+                     "found": "absent" if missing else hashlib.sha256(read.stdout).hexdigest(),
+                     "bytes": None if missing else len(read.stdout),
+                     "debugfs": missing}
+            record["paths"][path] = entry
+            if content is None:
+                if not missing:
+                    problems.append(f"{path} is still there")
+                elif not all("File not found" in line for line in missing):
+                    problems.append(f"debugfs could not look {path} up: {missing}")
+            elif missing:
+                problems.append(f"{path} cannot be read: {missing}")
+            elif read.stdout != content:
+                problems.append(f"{path} holds {len(read.stdout)} bytes that differ from "
+                                f"the {len(content)} it should")
+    finally:
+        replayed.unlink(missing_ok=True)
     record["problems"] = problems
     return problems, record
 
@@ -592,7 +604,7 @@ def command_child(args, tui) -> int:
     for problem in problems:
         print(f"User volume: {problem}", flush=True)
     if not problems:
-        print("User volume: e2fsck passes it and its journal is empty"
+        print("User volume: e2fsck passes it once its journal is replayed"
               + ("; every file the journey leaves holds what it should "
                  f"({len(expected)} checked)" if result == 0 else ""), flush=True)
     elif result == 0:
