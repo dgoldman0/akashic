@@ -32,27 +32,28 @@ The storage-free SR2 runtime is the qualified implementation of that
 replacement direction. It provides caller-owned input, output, and
 bidirectional connectors; exact bounded event envelopes; external segmented
 payload carriers that grow within a budget; cells whose geometry the caller
-supplies; a measured execution pool of mixed cell shapes; and separate
-ingress/egress attempt truth. The pool supplies multiple admission slots,
-refuses exact exhaustion, and admits larger bodies without putting a repeated
-payload buffer in every flow. Deterministic mocks qualify exact input →
-transform → output, two interleaved flows, shared-connector serialization,
-full/one-over refusal, cancellation, timeout, stale state, failed-before,
-failed-after-known-effect, indeterminate-effect, integrity, isolation, and
-exactly-once cleanup behavior.
+supplies; a measured execution pool that makes its cells on demand; and
+separate ingress/egress attempt truth. The pool holds as many cells as its
+callers' in-flight limits and memory allow, refuses past a declared limit, and
+admits larger bodies without putting a repeated payload buffer in every flow.
+Deterministic mocks qualify exact input → transform → output, two interleaved
+flows, shared-connector serialization, full/one-over refusal, cancellation,
+timeout, stale state, failed-before, failed-after-known-effect,
+indeterminate-effect, integrity, isolation, and exactly-once cleanup behavior.
 
-The cooperative HTTP composition admits fragmented requests, leases fitting
-runtime cells, transforms exact events, and sends each terminal egress through
-the caller-owned general web response layer before retirement and teardown.
-Its closing gate interleaves compact and standard cells, carries a 4,097-byte
-body without enlarging the compact cell, refuses a third request while the pool
-is full, and cancels a stalled peer without crossing into the successful
-request. The runtime and route remain deliberately standalone from the current
-applet: `streams.f` does not require them, Desk does not host them, and no
-applet capability exposes them. They have no persistence, VFS, durable queue,
-AT Protocol, Library/Pad, UI, listener/TLS, or live-network composition. The
-precise current boundary and evidence are recorded in
-[`sr2-runtime-shape.md`](sr2-runtime-shape.md).
+The cooperative HTTP composition admits fragmented requests, leases runtime
+cells made for the route, transforms exact events, and sends each terminal
+egress through the caller-owned general web response layer before retirement
+and teardown. Its closing gate interleaves compact and standard cells, carries
+a 4,097-byte body without enlarging the compact cell, refuses a third request
+past the route's in-flight limit of two, and cancels a stalled peer without
+crossing into the successful request; the route gate also carries one 1 MiB
+body into a cell that grows to hold it. The runtime and route remain
+deliberately standalone from the current applet: `streams.f` does not require
+them, Desk does not host them, and no applet capability exposes them. They have
+no persistence, VFS, durable queue, AT Protocol, Library/Pad, UI, listener/TLS,
+or live-network composition. The precise current boundary and evidence are
+recorded in [`sr2-runtime-shape.md`](sr2-runtime-shape.md).
 
 The current SR3 operational spool implements one bounded durable egress outbox
 over the neutral persistence substrate. It atomically accepts exact payload

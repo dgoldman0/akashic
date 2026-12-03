@@ -1172,11 +1172,12 @@ REQUIRE ../../../math/sha3.f
         2DROP DROP R> DROP STREAMS-PAYLOAD-S-INVALID EXIT
     THEN
     OVER SPAY.BYTE-U @
-        R@ SPAY.BYTE-CAP @ R@ SPAY.BYTE-U @ - > IF
+        R@ STREAMS-PAYLOAD-BUDGET@ R@ SPAY.BYTE-U @ - > IF
         2DROP DROP R> DROP STREAMS-PAYLOAD-S-CAPACITY EXIT
     THEN
-    \ The complete capacity and alias preflight above makes these internal
-    \ segment appends non-failing and therefore transactional as a group.
+    \ The source fits the destination's budget.  A growing destination
+    \ takes segments as the appends below need them; a refused growth rolls
+    \ the whole append back.
     DUP R@ _SPAY.ARG-GENERATION !
     R@ SPAY.BYTE-U @ R@ _SPAY.ARG-OFFSET !
     DROP NIP R>                             ( source destination )

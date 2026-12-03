@@ -10,10 +10,12 @@
 \ outbox without starting its output connector.  The producer flow remains
 \ caller-owned and must be cancelled/retired after ENQUEUE returns; the bridge
 \ never guesses a producer lease it was not given.  DISPATCH selects one durable
-\ READY attempt, acquires a fitting SR2 cell, reconstructs the exact egress
-\ event, and durably activates the attempt before POLL may invoke START.
-\ Terminal runtime evidence is durably committed before RELEASE retires and
-\ returns that newly acquired delivery cell to its pool.
+\ READY attempt and asks the pool for a cell made for its flow: the request
+\ is this dispatcher's copy of the flow record, with the flow's declared
+\ in-flight limit and the attempt's exact payload length.  It reconstructs
+\ the exact egress event and durably activates the attempt before POLL may
+\ invoke START.  Terminal runtime evidence is durably committed before
+\ RELEASE retires the cell and gives it back to the pool, which disposes it.
 \ =====================================================================
 
 PROVIDED akashic-streams-opdispatch
@@ -40,6 +42,7 @@ REQUIRE operational-spool.f
 12 CONSTANT STREAMS-OPDISPATCH-S-UNCERTAIN
 13 CONSTANT STREAMS-OPDISPATCH-S-NO-WORK
 14 CONSTANT STREAMS-OPDISPATCH-S-TERMINAL
+15 CONSTANT STREAMS-OPDISPATCH-S-RUNTIME-NOMEM
 
 0 CONSTANT STREAMS-OPDISPATCH-STATE-BUILDING
 1 CONSTANT STREAMS-OPDISPATCH-STATE-READY
@@ -51,7 +54,7 @@ REQUIRE operational-spool.f
 
 : _SOD-STATUS?  ( status -- flag )
     DUP STREAMS-OPDISPATCH-S-OK >=
-    SWAP STREAMS-OPDISPATCH-S-TERMINAL <= AND ;
+    SWAP STREAMS-OPDISPATCH-S-RUNTIME-NOMEM <= AND ;
 
 : _SOD-STATE?  ( state -- flag )
     DUP STREAMS-OPDISPATCH-STATE-BUILDING >=
@@ -238,6 +241,11 @@ _SOD-ID-SCRATCH-OFF 128 +
 : STREAMS-OPDISPATCH-POOL@  ( dispatch -- pool|0 )
     DUP _SOD-BOUND? IF _SOD.POOL @ ELSE DROP 0 THEN ;
 
+\ The dispatcher's copy of its flow record: the request it names when it
+\ asks its pool for a cell.
+: STREAMS-OPDISPATCH-FLOW-CONFIG@  ( dispatch -- opflow|0 )
+    DUP _SOD-BOUND? IF _SOD.FLOW-CONFIG ELSE DROP 0 THEN ;
+
 : STREAMS-OPDISPATCH-FLOW@  ( dispatch -- flow|0 )
     DUP _SOD-BOUND? IF _SOD.FLOW @ ELSE DROP 0 THEN ;
 
@@ -338,29 +346,29 @@ _SOD-ID-SCRATCH-OFF 128 +
     LOOP
     _SOD-DROP3 -1 ;
 
-: _SOD-POOL-ENTRY-SPANS-SAFE?  ( entry spool-work dispatch -- flag )
-    2 PICK _SPE.FLOW @ STREAMS-FLOW-SIZE
+: _SOD-FLOW-SPANS-SAFE?  ( flow spool-work dispatch -- flag )
+    2 PICK STREAMS-FLOW-SIZE
     3 PICK 3 PICK _SOD-POOL-SPAN-SAFE? 0= IF
         _SOD-DROP3 0 EXIT
     THEN
-    2 PICK _SPE.INGRESS-CARRIER @
+    2 PICK SFLOW.INGRESS-CARRIER
     2 PICK 2 PICK _SOD-PAYLOAD-SPANS-SAFE? 0= IF
         _SOD-DROP3 0 EXIT
     THEN
-    2 PICK _SPE.EGRESS-CARRIER @
+    2 PICK SFLOW.EGRESS-CARRIER
     2 PICK 2 PICK _SOD-PAYLOAD-SPANS-SAFE? 0= IF
         _SOD-DROP3 0 EXIT
     THEN
-    2 PICK _SPE.OPERATION @
-    3 PICK _SPE.OPERATION-CAPACITY @
+    2 PICK SFLOW.OPERATION
+    3 PICK SFLOW.OPERATION-CAPACITY
     3 PICK 3 PICK _SOD-POOL-SPAN-SAFE? 0= IF
         _SOD-DROP3 0 EXIT
     THEN
-    2 PICK _SPE.INPUT-CONNECTOR @ STREAMS-CONNECTOR-SIZE
+    2 PICK SFLOW.INPUT-CONNECTOR @ STREAMS-CONNECTOR-SIZE
     3 PICK 3 PICK _SOD-POOL-SPAN-SAFE? 0= IF
         _SOD-DROP3 0 EXIT
     THEN
-    2 PICK _SPE.OUTPUT-CONNECTOR @ STREAMS-CONNECTOR-SIZE
+    2 PICK SFLOW.OUTPUT-CONNECTOR @ STREAMS-CONNECTOR-SIZE
     3 PICK 3 PICK _SOD-POOL-SPAN-SAFE? 0= IF
         _SOD-DROP3 0 EXIT
     THEN
@@ -380,9 +388,10 @@ _SOD-ID-SCRATCH-OFF 128 +
         _SOD-DROP3 0 EXIT
     THEN
     2 PICK _SPOOL.CAPACITY @ 0 ?DO
-        I 3 PICK _SPOOL-ENTRY
-        2 PICK 2 PICK _SOD-POOL-ENTRY-SPANS-SAFE? 0= IF
-            _SOD-DROP3 0 UNLOOP EXIT
+        I 3 PICK _SPOOL-ENTRY _SPE.FLOW @ ?DUP IF
+            2 PICK 2 PICK _SOD-FLOW-SPANS-SAFE? 0= IF
+                _SOD-DROP3 0 UNLOOP EXIT
+            THEN
         THEN
     LOOP
     _SOD-DROP3 -1 ;
@@ -483,6 +492,7 @@ _SOD-ID-SCRATCH-OFF 128 +
         STREAMS-FLOW-S-BUSY OF STREAMS-OPDISPATCH-S-BUSY ENDOF
         STREAMS-FLOW-S-PENDING OF STREAMS-OPDISPATCH-S-PENDING ENDOF
         STREAMS-FLOW-S-FULL OF STREAMS-OPDISPATCH-S-RUNTIME-FULL ENDOF
+        STREAMS-FLOW-S-NOMEM OF STREAMS-OPDISPATCH-S-RUNTIME-NOMEM ENDOF
         STREAMS-FLOW-S-CAPACITY OF
             STREAMS-OPDISPATCH-S-RUNTIME-CAPACITY
         ENDOF
@@ -806,6 +816,10 @@ _SOD-ID-SCRATCH-OFF 128 +
     R@ _SOD.FLOW @ R@ _SOD.LEASE @ R@ _SOD.POOL @
         STREAMS-EXECUTION-POOL-RELEASE
     DUP R@ _SOD.FLOW-STATUS !
+    DUP STREAMS-FLOW-S-CLEANUP = IF
+        DROP R@ _SOD-CLEAR-RUNTIME
+        R> DROP STREAMS-OPDISPATCH-S-CLEANUP EXIT
+    THEN
     DUP STREAMS-FLOW-S-OK <> IF
         _SOD-FLOW>STATUS
         DUP STREAMS-OPDISPATCH-S-OK = IF
@@ -889,6 +903,7 @@ _SOD-ID-SCRATCH-OFF 128 +
 
 : _SOD-ACQUIRE-RUNTIME  ( dispatch -- status )
     >R
+    R@ _SOD.FLOW-CONFIG DUP SOPFLOW.IN-FLIGHT-LIMIT @
     0 R@ _SOD.ATTEMPT SOPATT.PAYLOAD-U @ R@ _SOD.POOL @
         STREAMS-EXECUTION-POOL-ACQUIRE
     DUP R@ _SOD.FLOW-STATUS !
@@ -900,7 +915,8 @@ _SOD-ID-SCRATCH-OFF 128 +
     OVER R@ _SOD.FLOW !
     2DROP
     R@ _SOD.FLOW @ SFLOW.STATE @ STREAMS-FLOW-STATE-IDLE <>
-    R@ _SOD.FLOW @ R@ _SOD-RUNTIME-OUTPUT-MATCHES? 0= OR IF
+    R@ _SOD.FLOW @ R@ _SOD-RUNTIME-OUTPUT-MATCHES? 0= OR
+    R@ _SOD.POOL @ R@ _SOD.SPOOL-WORK @ R@ _SOD-POOL-SPANS-SAFE? 0= OR IF
         R@ _SOD-RELEASE-IDLE
         DUP STREAMS-OPDISPATCH-S-OK <> IF
             DROP

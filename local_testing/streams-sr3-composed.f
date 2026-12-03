@@ -86,6 +86,9 @@ VARIABLE _sr3c-build-a
 VARIABLE _sr3c-build-u
 VARIABLE _sr3c-generation
 VARIABLE _sr3c-old-generation
+VARIABLE _sr3c-compact-live
+VARIABLE _sr3c-standard-live
+VARIABLE _sr3c-make-most
 VARIABLE _sr3c-held-flow-a
 VARIABLE _sr3c-held-flow-b
 VARIABLE _sr3c-held-lease-a
@@ -218,7 +221,6 @@ STREAMS-RUNTIME-SEGMENT-BYTES 4 * XBUF _sr3c-standard-in-bytes
 STREAMS-RUNTIME-SEGMENT-BYTES 4 * XBUF _sr3c-standard-out-bytes
 _sr3c-standard _sr3c-shape-op XBUF _sr3c-standard-operation
 
-STREAMS-EXECUTION-ENTRY-SIZE 2 * XBUF _sr3c-pool-entries
 STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
 
 : _sr3c-assert  ( flag -- )
@@ -850,23 +852,44 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-standard-flow STREAMS-FLOW-SEAL
         STREAMS-FLOW-S-OK _sr3c-status ;
 
+\ The pool's cells for the flow are this contract's two shapes, set up
+\ for the flow record at boot and idle again after each transfer: a
+\ payload that fits one segment gets the compact cell while it is free,
+\ any other the standard cell.  A most set in _sr3c-make-most is the
+\ largest payload this caller allows.
+: _sr3c-make  ( request ingress egress context -- flow status )
+    DROP NIP NIP
+    _sr3c-make-most @ ?DUP IF
+        OVER < IF DROP 0 STREAMS-FLOW-S-CAPACITY EXIT THEN
+    THEN
+    4096 > _sr3c-compact-live @ OR IF
+        _sr3c-standard-live @ IF 0 STREAMS-FLOW-S-NOMEM EXIT THEN
+        -1 _sr3c-standard-live !
+        _sr3c-standard-flow STREAMS-FLOW-S-OK EXIT
+    THEN
+    -1 _sr3c-compact-live !
+    _sr3c-compact-flow STREAMS-FLOW-S-OK ;
+
+: _sr3c-dispose  ( flow context -- error )
+    DROP
+    DUP _sr3c-compact-flow = IF DROP 0 _sr3c-compact-live ! 0 EXIT THEN
+    _sr3c-standard-flow = IF 0 _sr3c-standard-live ! 0 EXIT THEN
+    -1 ;
+
 : _sr3c-setup-runtime  ( -- )
     _sr3c-setup-runtime-connectors
     _sr3c-setup-producer-flow
     _sr3c-setup-compact-flow
     _sr3c-setup-standard-flow
-    _sr3c-pool-entries 2 _sr3c-pool
-        STREAMS-EXECUTION-POOL-INIT
-        STREAMS-FLOW-S-OK _sr3c-status
-    _sr3c-compact-flow _sr3c-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK _sr3c-status
-    _sr3c-standard-flow _sr3c-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK _sr3c-status
-    _sr3c-pool STREAMS-EXECUTION-POOL-SEAL
+    0 _sr3c-compact-live !
+    0 _sr3c-standard-live !
+    0 _sr3c-make-most !
+    _sr3c-pool STREAMS-EXECUTION-POOL-SIZE 0 FILL
+    ['] _sr3c-make ['] _sr3c-dispose
+    ['] STREAMS-HEAP-CELL-ALLOC ['] STREAMS-HEAP-CELL-FREE 0
+    _sr3c-pool STREAMS-EXECUTION-POOL-INIT
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-pool STREAMS-EXECUTION-POOL-VALID? _sr3c-assert
-    _sr3c-pool STREAMS-EXECUTION-POOL-CAPACITY@ 2 =
-        _sr3c-assert
     _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr3c-assert
 
@@ -1040,6 +1063,8 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-build-now @ 5 + _sr3c-producer-retire ;
 
 : _sr3c-hold-compact  ( -- )
+    _sr3c-dispatch STREAMS-OPDISPATCH-FLOW-CONFIG@
+    DUP SOPFLOW.IN-FLIGHT-LIMIT @
     0 1 _sr3c-pool STREAMS-EXECUTION-POOL-ACQUIRE
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-held-lease-a !
@@ -1047,6 +1072,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-held-flow-a @ _sr3c-compact-flow = _sr3c-assert ;
 
 : _sr3c-hold-standard  ( -- )
+    _sr3c-pool 0
     0 4097 _sr3c-pool STREAMS-EXECUTION-POOL-ACQUIRE
         STREAMS-FLOW-S-OK _sr3c-status
     _sr3c-held-lease-b !
@@ -1084,8 +1110,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
 : _sr3c-runtime-full-pressure  ( now-ms -- )
     _sr3c-build-now !
     _sr3c-hold-compact
-    _sr3c-hold-standard
-    _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 2 =
+    _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 1 =
         _sr3c-assert
     _sr3c-snapshot-ready
     _sr3c-remote-starts @ _sr3c-starts-before !
@@ -1102,15 +1127,16 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         _sr3c-assert
     _sr3c-check-ready-snapshot
     _sr3c-release-held-compact
-    _sr3c-release-held-standard
     _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr3c-assert ;
 
+\ CAPACITY comes from the most this caller allows: one segment.
 : _sr3c-runtime-capacity-pressure  ( now-ms -- )
     _sr3c-build-now !
     _sr3c-hold-standard
     _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 1 =
         _sr3c-assert
+    4096 _sr3c-make-most !
     _sr3c-snapshot-ready
     _sr3c-ready SOPATT.ATTEMPT-ID
         _sr3c-large-id RID= _sr3c-assert
@@ -1127,6 +1153,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-remote-starts @ _sr3c-starts-before @ =
         _sr3c-assert
     _sr3c-check-ready-snapshot
+    0 _sr3c-make-most !
     _sr3c-release-held-standard
     _sr3c-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr3c-assert ;
@@ -1647,7 +1674,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         _sr3c-compact 6000
         _sr3c-dispatch-success
     _sr3c-failure-id _SR3C-REMOTE-FAIL-SIGNED
-        _sr3c-standard 7000
+        _sr3c-compact 7000
         _sr3c-dispatch-success
 
     \ A free compact cell does not make a 4,097-byte attempt dispatchable.

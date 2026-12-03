@@ -435,6 +435,7 @@ def test_streams_sr3_dispatch_lifecycle_surface_is_exact() -> None:
         "STREAMS-OPDISPATCH-FLOW-STATUS@",
         "STREAMS-OPDISPATCH-SPOOL@",
         "STREAMS-OPDISPATCH-POOL@",
+        "STREAMS-OPDISPATCH-FLOW-CONFIG@",
         "STREAMS-OPDISPATCH-FLOW@",
         "STREAMS-OPDISPATCH-LEASE@",
         "STREAMS-OPDISPATCH-GENERATION@",

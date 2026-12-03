@@ -21,6 +21,7 @@ CONTRACT = LOCAL_TESTING / "streams-sr2-runtime.f"
 AUTOEXEC = r"""\ autoexec.f - bounded Streams SR2 runtime contracts
 ENTER-USERLAND
 REQUIRE tui/applets/streams/execution-pool.f
+REQUIRE tui/applets/streams/heap-cell.f
 REQUIRE local_testing/streams-sr2-runtime.f
 _SR2R-RUN
 """
@@ -32,7 +33,10 @@ def main() -> int:
     args = parser.parse_args()
 
     harness.PROFILES[PROFILE] = harness.Profile(
-        roots=("tui/applets/streams/execution-pool.f",),
+        roots=(
+            "tui/applets/streams/execution-pool.f",
+            "tui/applets/streams/heap-cell.f",
+        ),
         resources=(),
         autoexec=AUTOEXEC,
         ready_markers=("STREAMS SR2 RUNTIME PASS",),

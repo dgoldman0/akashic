@@ -9,7 +9,9 @@ isolation/pressure are deterministically qualified
 [`runtime-profile.f`](../../../../akashic/tui/applets/streams/runtime-profile.f),
 [`payload-carrier.f`](../../../../akashic/tui/applets/streams/payload-carrier.f),
 [`flow-core.f`](../../../../akashic/tui/applets/streams/flow-core.f), and
-[`execution-pool.f`](../../../../akashic/tui/applets/streams/execution-pool.f)
+[`execution-pool.f`](../../../../akashic/tui/applets/streams/execution-pool.f),
+with cells made from the heap by
+[`heap-cell.f`](../../../../akashic/tui/applets/streams/heap-cell.f)
 
 **HTTP composition:**
 [`http-route.f`](../../../../akashic/tui/applets/streams/http-route.f) and
@@ -20,13 +22,28 @@ isolation/pressure are deterministically qualified
 
 ## Landed runtime
 
-The first SR2 landing replaces the unreleased SR1 single-inline-buffer layout
+The first SR2 landing replaced the unreleased SR1 single-inline-buffer layout
 with a caller-owned, bounded execution runtime. A flow remains one active
-transfer cell so its state and attempt truth stay simple, but a caller supplies
-and seals any number of cells in an execution pool. Pool acquisition chooses a
-fitting free cell from a rotating cursor, returns an exact lease, reports
-`FULL` when every cell is active, and reports `CAPACITY` when a free cell
-exists but none fits the requested ingress and egress bounds.
+transfer cell so its state and attempt truth stay simple, and an execution
+pool makes cells as transfers need them. Its caller supplies the pool
+descriptor and four callbacks that share one context: MAKE builds a sealed,
+idle cell for a request, DISPOSE wipes and frees one, and ALLOC and FREE hold
+the pool's table of live cells, which starts with four entries when the
+first cell goes live and doubles whenever it is full.
+
+`STREAMS-EXECUTION-POOL-ACQUIRE` names the flow or route asking, with the
+in-flight limit it declares (zero for none) and the bytes its transfer needs
+each way. An asker that already holds that many live cells is refused `FULL`,
+and no other count refuses. MAKE answers `NOMEM` when memory refuses, and a
+MAKE that throws counts the same; it answers `CAPACITY` when the request asks
+more than its caller allows. The pool takes a made cell only when it is idle,
+its carriers' budgets hold the bytes asked for, and it shares no mutable byte
+with the pool or with another live cell, and it gives the cell a pool-wide,
+strictly increasing lease. `STREAMS-EXECUTION-POOL-RELEASE` takes back that
+exact flow and lease once the flow is idle again and hands the cell to
+DISPOSE; a DISPOSE that fails answers `CLEANUP`, and the cell has left the
+pool either way. `STREAMS-EXECUTION-POOL-FINISH` gives the table back once no
+cell is live.
 
 Payload bytes, segment tables, and connector-operation bytes are external to
 the 1,896-byte flow descriptor. A payload carrier presents ordered,
@@ -46,9 +63,13 @@ so the carrier's memory stays the caller's. Past the budget, or with the table
 full, the append answers `STREAMS-PAYLOAD-S-CAPACITY`; a callback that refuses
 or throws answers `STREAMS-PAYLOAD-S-NOMEM`, and memory the callback gives that
 meets the descriptor, the table, a segment or the appended bytes answers
-`STREAMS-PAYLOAD-S-INVALID`. Each leaves the carrier as it was. The caller's
-release frees what the callback gave. Thirty-two table entries of doubling
-segments from 4 KiB cover more bytes than the machine has memory.
+`STREAMS-PAYLOAD-S-INVALID`. Each leaves the carrier as it was. An append
+from another carrier first checks that the source fits the destination's
+budget, then grows the destination segment by segment as it copies; a refused
+growth rolls the whole append back. A flow reports a carrier's refusal of
+memory as `STREAMS-FLOW-S-NOMEM`. The caller's release frees what the
+callback gave. Thirty-two table entries of doubling segments from 4 KiB cover
+more bytes than the machine has memory.
 
 HTTP and other incremental producers reserve ingress with
 `STREAMS-FLOW-INGRESS-BEGIN`, append exact slices with
@@ -64,13 +85,24 @@ flow to two distinct bound carriers and an operation span of at least one
 byte, and each connector's declared operation size must fit that span. The
 runtime names one size, `STREAMS-RUNTIME-SEGMENT-BYTES`: the 4,096 bytes a
 growing carrier starts from, a tuning value that bounds nothing. It names no
-payload or operation ceiling. A pool fits a request to a free cell by its
-carriers' budgets, which `STREAMS-PAYLOAD-BUDGET@` reports: what a growing
-carrier may reach, else what its segments hold. One pool can therefore bind
-cells of different shapes, and admitting a larger body does not enlarge every
-cell. The contracts bind two shapes of their own: a compact cell with one
-4,096-byte segment each way and a 256-byte operation span, and a standard
-cell with four such segments each way and 512 bytes.
+payload or operation ceiling. A carrier's budget, which
+`STREAMS-PAYLOAD-BUDGET@` reports, is what a growing carrier may reach, else
+what its segments hold. The pool checks a made cell's carriers against it,
+and a flow checks a reservation's declared length against it, so a carrier
+takes its segments as the bytes arrive rather than being sized for them in
+advance.
+
+`heap-cell.f` makes cells that way from a caller-owned template, which gives
+every cell made from it the same connectors, transform, timeout, revision,
+output media and flow identity, and may set the most each way that one
+transfer can ask for. One heap block holds the flow, both carrier descriptors
+with their 32-entry segment tables, a 4,096-byte first segment each way, and
+an operation span as large as the larger of the two connectors' declared
+operation sizes. Each carrier grows through `ALLOCATE` to the bytes asked for
+that way; disposal wipes and frees what grew, then the block. The contracts
+also hand out cells of two fixed shapes of their own: a compact cell with one
+4,096-byte segment each way and a 256-byte operation span, and a standard cell
+with four such segments each way and 512 bytes.
 
 A flow's timeout is any positive number of milliseconds. Each ingress or
 egress reservation sets its deadline to the clock reading plus the timeout,
@@ -82,51 +114,51 @@ refused as `CAPACITY` before it changes the flow, so a deadline never wraps.
 Each carrier seals its segment-table address and every segment data/capacity
 pair separately from mutable used lengths. A monotonic carrier binding epoch
 changes whenever that geometry is initialized again. A flow snapshots both
-carrier epochs along with its workspace addresses, and the pool
-snapshots the flow binding. Direct table mutation, later flow reset, or carrier
-retarget therefore invalidates the binding instead of silently changing an
-already sealed cell. Pool construction also rejects overlap among its own
-metadata and cell descriptors, payload descriptors, segment tables, payload
-byte regions, operation workspaces, and peer connector storage. Two cells may
-deliberately share the same connector descriptor, but partially overlapping
-connector descriptors are invalid.
+carrier epochs along with its workspace addresses, and the pool records what
+each live cell was made as. Direct table mutation, later flow reset, or
+carrier retarget therefore invalidates the binding instead of silently
+changing a live cell. The pool takes a made cell only apart from its own
+descriptor and table and from every live cell's flow, carrier descriptors,
+segment tables, payload byte regions, operation workspace and connector
+storage. Two cells may deliberately share the same connector descriptor, but
+partially overlapping connector descriptors are invalid. A cell that MAKE
+hands back while it is live already is refused and left alone; any other
+refused cell goes back to DISPOSE.
 
 One connector serializes its `START`, `POLL`, `CANCEL`, and `CLEANUP`
 callbacks through connector-owned busy state. Re-entry through another cell
 using that connector returns `BUSY`; it cannot corrupt the first callback's
 operation workspace or transfer truth. Different cells still progress
-independently, and exact flow/lease release is required before a pool cell is
-available again.
+independently, and only the exact flow and lease give a cell back.
 
 Ingress and egress attempts continue to preserve the SR1 distinctions among
 failed-before, failed-after-known-effect, cancelled, stale, timed out, and
 indeterminate work. Payload integrity failure cannot overwrite primary effect
 truth; a failure discovered during close remains separately visible as a
 cleanup error. Healthy carrier-backed events and sealed payloads remain
-readable and immutable after terminal publication. Exact retirement closes
+readable and immutable after terminal publication. Exact retirement resets
 and wipes both carriers, expires those events, clears operation storage, and
-only then makes the cell reusable.
+only then lets the pool give the cell back.
 
 ## Measured live memory
 
 The runtime reports workspace cost through
-`STREAMS-EXECUTION-FLOW-RUNTIME-BYTES` and the pool runtime-byte accessors.
-The count includes each flow, its two carrier descriptors, segment tables,
-payload byte regions, and operation workspace. A flow is measured as its cell
-stands when asked, so a carrier that has grown counts its new segments. The
-pool records each cell's count when it binds the cell, and its total adds its
-own descriptor and fixed entry array; shared connector descriptors are not
-charged repeatedly. The figures below measure cells that do not grow, for
-which the two measures agree.
+`STREAMS-EXECUTION-FLOW-RUNTIME-BYTES` and
+`STREAMS-EXECUTION-POOL-RUNTIME-BYTES@`. A cell counts its flow, its two
+carrier descriptors, segment tables, payload byte regions, and operation
+workspace as it stands when asked, so a carrier that has grown counts its new
+segments. The pool counts its descriptor, its table, and every live cell;
+shared connector descriptors are not charged repeatedly. The figures below
+measure the contracts' fixed shapes.
 
 | Qualified shape | Live bytes |
 | --- | ---: |
 | One compact cell | 10,952 |
 | One standard cell | 35,928 |
-| Two-entry pool with one compact and one standard cell | 47,192 |
+| Pool at the pressure gate's peak: descriptor, four-entry table, one compact and one standard cell | 47,360 |
 | One connection-private HTTP bundle | 2,592 |
 | Three connection-private bundles in the pressure gate | 7,776 |
-| Pressure composition: pool, three bundles, shared router/config/connectors | 55,592 |
+| Pressure composition: pool at its peak, three bundles, shared router/config/connectors | 55,752 |
 
 The 1,896-byte flow descriptor contains event and attempt metadata but no
 inline body buffer and no inline connector-operation buffer. Capacity changes
@@ -148,7 +180,8 @@ per-connection route operation. Listener acceptance, TLS, keep-alive, Desk
 hosting, and durable work remain outside this slice.
 
 `POST /hooks/demo` now crosses one already-open mock port as fragmented HTTP,
-leases a fitting cell, incrementally commits the exact JSON body, runs one
+asks the pool for a cell made for the route, incrementally commits the exact
+JSON body, runs one
 explicit transform and output attempt, and returns the exact transformed JSON
 through partial response sends. The route retains the terminal egress only
 while the response pull source can reach it, pinning the carrier generation
@@ -160,32 +193,37 @@ The route and connection owner admit only complete non-overlapping caller
 geometry. Body limits, header arenas, receive/send scratch, route capacity,
 operation arenas, and cell geometry are supplied by the composition;
 there is no process-global request, route, response, connection, admission, or
-4 KiB body ceiling.
+4 KiB body ceiling. A route may declare how many connections hold a cell at
+once, or none, so that memory decides. Its pool's in-flight refusal and a
+refusal of memory are HTTP 503, and a body larger than the composition's MAKE
+allows is 413.
 
 ## Connection isolation and pressure
 
 The closing SR2 landing schedules three independent connection owners over one
-sealed router and one mixed two-cell pool. A small request leases the compact
-cell and reaches a deliberately stalled response send. An interleaved
-4,097-byte request skips that cell, leases the standard cell, crosses the
-4,096-byte segment boundary, and reaches its independent response. While both
-leases remain active, a third request is refused as HTTP `503` without
-acquiring a cell or mutating either active flow. The refusal completes while
-both leases remain held.
+sealed router and one pool, behind a route that declares two connections in
+flight. The contract's MAKE gives a small request the compact cell, which
+reaches a deliberately stalled response send, and an interleaved 4,097-byte
+request the standard cell, which crosses the 4,096-byte segment boundary and
+reaches its independent response. While both cells are live, a third request
+is refused as HTTP `503` by the route's in-flight limit, before MAKE is asked
+and without touching either active flow. The refusal completes while both
+leases remain held.
 
 Cancelling the stalled peer retires only its exact flow generation and cancels
 only its port while the successful peer remains live and unchanged; that peer
 then completes independently. The gate exits with zero active leases, both
-cells idle, empty and wiped carriers and connector-operation workspaces, wiped
+cells idle and given back, empty and wiped carriers and connector-operation
+workspaces, wiped
 route operations, closed successful ports, an exactly cancelled slow port,
 preserved connector descriptors, and no event, attempt, payload, response, or
 callback-state crossover.
 
-The closing linked gate records 493 guest assertions. The stalled compact
+The closing linked gate records 517 guest assertions. The stalled compact
 owner takes 60 cooperative owner steps, the 4,097-byte standard owner takes
 148, and the refused owner takes 30; peak pool occupancy is two. The complete
-one-core emulator run takes 1,325,092,021 checked guest steps in 19.63 seconds
-with 128 MiB of external memory. These are deterministic fixture and emulator
+one-core emulator run takes 277,065,228 guest steps in 35.7 seconds with
+128 MiB of external memory. These are deterministic fixture and emulator
 observations, not a supported production latency claim.
 
 ## Clean prerelease replacement
@@ -222,11 +260,14 @@ truth, then adds:
 - an 8,192-byte transform path producing an 8,195-byte egress;
 - segmented append, whole-payload digest, integrity failure, wipe, failed-copy
   scratch cleanup, and cross-segment rollback;
-- mixed-shape selection, exact measured memory, two simultaneous leases,
-  full-pool/one-over refusal, no-fitting-cell refusal, and stale-lease
-  rejection;
+- cells made on demand and disposed at release: a declared in-flight limit
+  refused as `FULL` without a MAKE call, a table that doubles from four
+  entries to eight, memory refused, a throwing MAKE, a size past the maker's
+  most, a live cell handed back and left alone, a made cell sharing a live
+  cell's carrier refused and disposed, a failing disposer, `FINISH`, live
+  measured memory, stale-lease rejection, and an 8 KiB transfer through a
+  cell whose carriers grow from 4 KiB;
 - two interleaved flows and shared-connector callback re-entry; and
-- pool-metadata, peer-workspace, and partial-connector-overlap rejection; and
 - post-terminal payload reads, stale-retirement preservation, and exact
   retirement wipe of both carriers and connector-operation storage.
 
@@ -237,11 +278,15 @@ and completion precedence.
 [`test_streams_sr2_http_route.py`](../../../../local_testing/test_streams_sr2_http_route.py)
 qualifies the first complete request-to-response journey, including exact
 metadata/body transformation, live terminal response-source reads, partial
-transport acknowledgement, exact retirement, pool release, operation wipe,
-and port close.
+transport acknowledgement, exact retirement, the cell's wipe before its
+disposal, operation wipe, and port close; and one JSON body of exactly 1 MiB,
+read 4 KiB at a time into a cell whose ingress carrier grows from 4 KiB to
+hold it, checked at both ends without being copied, and answered with its
+length.
 [`test_streams_sr2_http_pressure.py`](../../../../local_testing/test_streams_sr2_http_pressure.py)
-qualifies the closing interleaved pressure journey: compact and standard
-selection, a 4,097-byte exact body, two active leases, one-over `503`, a
+qualifies the closing interleaved pressure journey: a MAKE that gives compact
+and standard cells, a 4,097-byte exact body, two active leases under the
+route's in-flight limit of two, one-over `503`, a
 stalled/cancelled peer, an independently successful response, and exhaustive
 isolation and teardown checks.
 

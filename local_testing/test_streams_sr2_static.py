@@ -234,6 +234,7 @@ def test_streams_sr2_runtime_exposes_external_workspace_contracts() -> None:
             "STREAMS-FLOW-EGRESS-APPEND",
             "STREAMS-FLOW-EGRESS-COMMIT",
             "STREAMS-FLOW-EGRESS-ABORT",
+            "STREAMS-FLOW-S-NOMEM",
         },
         PAYLOAD_CARRIER: {
             "STREAMS-PAYLOAD-SIZE",
@@ -262,11 +263,15 @@ def test_streams_sr2_runtime_exposes_external_workspace_contracts() -> None:
             "STREAMS-EXECUTION-ENTRY-SIZE",
             "STREAMS-EXECUTION-POOL-SIZE",
             "STREAMS-EXECUTION-FLOW-RUNTIME-BYTES",
-            "STREAMS-EXECUTION-POOL-CAPACITY@",
+            "STREAMS-EXECUTION-POOL-INIT",
+            "STREAMS-EXECUTION-POOL-ACQUIRE",
+            "STREAMS-EXECUTION-POOL-RELEASE",
+            "STREAMS-EXECUTION-POOL-FINISH",
+            "STREAMS-EXECUTION-POOL-VALID?",
             "STREAMS-EXECUTION-POOL-ACTIVE@",
             "STREAMS-EXECUTION-POOL-LEASE-AVAILABLE?",
             "STREAMS-EXECUTION-POOL-RUNTIME-BYTES@",
-            "STREAMS-EXECUTION-POOL-ENTRY-RUNTIME-BYTES@",
+            "STREAMS-EXECUTION-POOL-SPAN-DISJOINT?",
         },
     }
     missing = {

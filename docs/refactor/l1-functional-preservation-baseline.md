@@ -87,7 +87,7 @@ its emulator gates are required.
 
 SR2 now records covered storage-free runtime and cooperative HTTP behavior
 groups. Focused linked drivers and host architecture ratchets pin external
-segmented carriers, the bounded pool of mixed cell shapes,
+segmented carriers, the execution pool that makes cells on demand,
 connector/event/flow/backpressure semantics, strict request framing, copied
 route authority, bounded response construction, exact request-to-response
 movement, two-connection pressure, larger-body cell selection, saturation,

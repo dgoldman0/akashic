@@ -111,7 +111,6 @@ CREATE _sr2p-standard-operation
 
 CREATE _sr2p-compact-context 8 ALLOT
 CREATE _sr2p-standard-context 8 ALLOT
-CREATE _sr2p-pool-entries STREAMS-EXECUTION-ENTRY-SIZE 2 * ALLOT
 CREATE _sr2p-pool STREAMS-EXECUTION-POOL-SIZE ALLOT
 CREATE _sr2p-config STREAMS-HTTP-ROUTE-CONFIG-SIZE ALLOT
 CREATE _sr2p-router-entry HROUTER-ENTRY-SIZE ALLOT
@@ -403,6 +402,11 @@ VARIABLE _sr2p-output-polls
 VARIABLE _sr2p-output-cancels
 VARIABLE _sr2p-compact-cleanups
 VARIABLE _sr2p-standard-cleanups
+VARIABLE _sr2p-compact-live
+VARIABLE _sr2p-standard-live
+VARIABLE _sr2p-makes
+VARIABLE _sr2p-disposals
+VARIABLE _sr2p-peak-pool-bytes
 
 VARIABLE _sr2p-transform-event
 VARIABLE _sr2p-transform-output
@@ -469,6 +473,9 @@ VARIABLE _sr2p-meta-tag
         _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-ACTIVE@ 2 =
         _sr2p-assert
+    _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
+        DUP _sr2p-peak-pool-bytes !
+        47360 = _sr2p-assert
     _sr2p-large-transform-copy _SR2P-LARGE-JSON-CAPACITY
     _sr2p-transform-event @ STREAMS-EVENT-PAYLOAD-COPY
         STREAMS-FLOW-S-OK = _sr2p-assert
@@ -737,10 +744,13 @@ VARIABLE _sr2p-meta-tag
     2592 3 * 7776 = _sr2p-assert
     HROUTER-SIZE HROUTER-ENTRY-SIZE +
         64 + 208 = _sr2p-assert
-    STREAMS-HTTP-ROUTE-CONFIG-SIZE 80 = _sr2p-assert
+    STREAMS-HTTP-ROUTE-CONFIG-SIZE 72 = _sr2p-assert
     STREAMS-CONNECTOR-SIZE 2 * 336 = _sr2p-assert
-    7776 208 + 80 + 336 + 47192 +
-        55592 = _sr2p-assert ;
+    \ The pool at its peak: descriptor, a four-entry table, and both cells.
+    STREAMS-EXECUTION-POOL-SIZE 4 STREAMS-EXECUTION-ENTRY-SIZE * +
+        10952 + 35928 + 47360 = _sr2p-assert
+    7776 208 + 72 + 336 + 47360 +
+        55752 = _sr2p-assert ;
 
 : _sr2p-reset-runtime-counters  ( -- )
     0 _sr2p-now !
@@ -753,27 +763,51 @@ VARIABLE _sr2p-meta-tag
     0 _sr2p-output-polls !
     0 _sr2p-output-cancels !
     0 _sr2p-compact-cleanups !
-    0 _sr2p-standard-cleanups ! ;
+    0 _sr2p-standard-cleanups !
+    0 _sr2p-compact-live !
+    0 _sr2p-standard-live !
+    0 _sr2p-makes !
+    0 _sr2p-disposals !
+    0 _sr2p-peak-pool-bytes ! ;
+
+\ The pool makes the route's cells from this contract's two shapes: a
+\ request whose body fits one segment gets the compact cell while it is
+\ free, any other the standard cell, and a body past the standard cell's
+\ 16 KiB is more than this caller allows.  Making a cell configures it
+\ afresh; disposing of one frees it for the next request.
+: _sr2p-make  ( request ingress egress context -- flow status )
+    DROP DROP SWAP _sr2p-config = _sr2p-assert
+    1 _sr2p-makes +!
+    DUP 16384 > IF DROP 0 STREAMS-FLOW-S-CAPACITY EXIT THEN
+    4096 > _sr2p-compact-live @ OR IF
+        _sr2p-standard-live @ IF 0 STREAMS-FLOW-S-NOMEM EXIT THEN
+        -1 _sr2p-standard-live !
+        _sr2p-setup-standard-flow
+        _sr2p-standard-flow STREAMS-FLOW-S-OK EXIT
+    THEN
+    -1 _sr2p-compact-live !
+    _sr2p-setup-compact-flow
+    _sr2p-compact-flow STREAMS-FLOW-S-OK ;
+
+: _sr2p-dispose  ( flow context -- error )
+    DROP 1 _sr2p-disposals +!
+    DUP _sr2p-compact-flow = IF DROP 0 _sr2p-compact-live ! 0 EXIT THEN
+    _sr2p-standard-flow = IF 0 _sr2p-standard-live ! 0 EXIT THEN
+    -1 ;
 
 : _sr2p-setup-runtime  ( -- )
     _sr2p-reset-runtime-counters
     _sr2p-setup-compact-flow
     _sr2p-setup-standard-flow
-    _sr2p-pool-entries 2 _sr2p-pool
-        STREAMS-EXECUTION-POOL-INIT
+    _sr2p-pool STREAMS-EXECUTION-POOL-SIZE 0 FILL
+    ['] _sr2p-make ['] _sr2p-dispose
+    ['] STREAMS-HEAP-CELL-ALLOC ['] STREAMS-HEAP-CELL-FREE 0
+    _sr2p-pool STREAMS-EXECUTION-POOL-INIT
         STREAMS-FLOW-S-OK = _sr2p-assert
-    _sr2p-compact-flow _sr2p-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK = _sr2p-assert
-    _sr2p-standard-flow _sr2p-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK = _sr2p-assert
-    _sr2p-pool STREAMS-EXECUTION-POOL-SEAL
-        STREAMS-FLOW-S-OK = _sr2p-assert
-    _sr2p-pool STREAMS-EXECUTION-POOL-CAPACITY@ 2 =
-        _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
-        47192 = _sr2p-assert
+        STREAMS-EXECUTION-POOL-SIZE = _sr2p-assert
     _sr2p-compact
         _sr2p-shape-cell-bytes
         10952 = _sr2p-assert
@@ -787,15 +821,11 @@ VARIABLE _sr2p-meta-tag
 
 : _sr2p-setup-route  ( -- )
     _sr2p-pool _sr2p-input-connector
-    _sr2p-large-response-json-u @
+    _sr2p-large-response-json-u @ 2
     0 ['] _sr2p-clock
     0 ['] _sr2p-metadata
     _sr2p-config STREAMS-HTTP-ROUTE-CONFIG-INIT
         STREAMS-HTTP-ROUTE-S-OK = _sr2p-assert
-    _sr2p-config STREAMS-HTTP-ROUTE-MAX-INGRESS@ 16384 =
-        _sr2p-assert
-    _sr2p-config STREAMS-HTTP-ROUTE-MAX-EGRESS@ 16384 =
-        _sr2p-assert
     _sr2p-router-entry 1 _sr2p-router-arena 64 _sr2p-router
         HROUTER-INIT HROUTER-S-OK = _sr2p-assert
     _sr2p-config _sr2p-router STREAMS-HTTP-DEMO-ROUTE-ADD
@@ -1627,10 +1657,11 @@ VARIABLE _sr2p-io-take
     _sr2p-metadata-large @ 1 = _sr2p-assert
     _sr2p-peak-active @ 2 = _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-VALID? _sr2p-assert
-    _sr2p-pool STREAMS-EXECUTION-POOL-CAPACITY@ 2 =
-        _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr2p-assert
+    _sr2p-makes @ 2 = _sr2p-assert
+    _sr2p-disposals @ 2 = _sr2p-assert
+    _sr2p-peak-pool-bytes @ 47360 = _sr2p-assert
     _sr2p-config STREAMS-HTTP-ROUTE-CONFIG-VALID? _sr2p-assert
     _sr2p-router HROUTER-VALID? _sr2p-assert
     _sr2p-input-connector STREAMS-CONNECTOR-VALID? _sr2p-assert
@@ -1666,10 +1697,9 @@ VARIABLE _sr2p-io-take
         _sr2p-large-steps @ .
         _sr2p-over-steps @ .
         ." peak " _sr2p-peak-active @ .
-        ." pool-bytes "
-        _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@ .
+        ." pool-bytes " _sr2p-peak-pool-bytes @ .
         ." connection-bytes " 7776 .
-        ." pressure-bytes " 55592 . CR
+        ." pressure-bytes " 55752 . CR
     _sr2p-fails @ 0= IF
         ." STREAMS SR2 HTTP PRESSURE PASS "
         _sr2p-checks @ . CR

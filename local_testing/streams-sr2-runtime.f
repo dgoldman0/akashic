@@ -74,13 +74,11 @@ CREATE _sr2r-large-payload
 CREATE _sr2r-copy-buffer
     _sr2r-standard
     _sr2r-shape-bytes ALLOT
-CREATE _sr2r-pool-entries STREAMS-EXECUTION-ENTRY-SIZE 2 * ALLOT
 CREATE _sr2r-pool STREAMS-EXECUTION-POOL-SIZE ALLOT
-CREATE _sr2r-metadata-entries
-    STREAMS-EXECUTION-ENTRY-SIZE STREAMS-CONNECTOR-SIZE + ALLOT
-CREATE _sr2r-metadata-pool STREAMS-EXECUTION-POOL-SIZE ALLOT
-CREATE _sr2r-peer-entries STREAMS-EXECUTION-ENTRY-SIZE 2 * ALLOT
-CREATE _sr2r-peer-pool STREAMS-EXECUTION-POOL-SIZE ALLOT
+CREATE _sr2r-template-a STREAMS-HEAP-CELL-TEMPLATE-SIZE ALLOT
+CREATE _sr2r-template-b STREAMS-HEAP-CELL-TEMPLATE-SIZE ALLOT
+\ Eight flow/lease pairs the pool test holds.
+CREATE _sr2r-held 16 CELLS ALLOT
 
 VARIABLE _sr2r-mode
 VARIABLE _sr2r-release-mode
@@ -90,10 +88,12 @@ VARIABLE _sr2r-polls
 VARIABLE _sr2r-cancels
 VARIABLE _sr2r-cleanups
 VARIABLE _sr2r-reentry-status
-VARIABLE _sr2r-pool-flow-a
-VARIABLE _sr2r-pool-flow-b
-VARIABLE _sr2r-pool-lease-a
-VARIABLE _sr2r-pool-lease-b
+VARIABLE _sr2r-make-mode
+VARIABLE _sr2r-make-calls
+VARIABLE _sr2r-dispose-mode
+VARIABLE _sr2r-disposals
+VARIABLE _sr2r-disposals-before
+VARIABLE _sr2r-live-flow
 VARIABLE _sr2r-binding-epoch
 VARIABLE _sr2r-carrier-generation
 VARIABLE _sr2r-reservation-generation
@@ -184,7 +184,7 @@ VARIABLE _sr2r-expected-effect
         EXIT
     THEN
     _sr2r-t-event @ SEVT.PAYLOAD-U @ 3 +
-        _sr2r-t-output @ SPAY.BYTE-CAP @ <= _sr2r-assert
+        _sr2r-t-output @ STREAMS-PAYLOAD-BUDGET@ <= _sr2r-assert
     S" tx:"
     _sr2r-t-output @ SPAY.GENERATION @
     _sr2r-t-output @ STREAMS-PAYLOAD-APPEND
@@ -650,17 +650,14 @@ VARIABLE _sr2r-expected-effect
     STREAMS-ATTEMPT-SIZE 304 = _sr2r-assert
     STREAMS-PAYLOAD-SIZE 280 = _sr2r-assert
     STREAMS-FLOW-SIZE 1896 = _sr2r-assert
-    STREAMS-EXECUTION-ENTRY-SIZE 88 = _sr2r-assert
-    STREAMS-EXECUTION-POOL-SIZE 136 = _sr2r-assert
+    STREAMS-EXECUTION-ENTRY-SIZE 80 = _sr2r-assert
+    STREAMS-EXECUTION-POOL-SIZE 160 = _sr2r-assert
     _sr2r-compact
         _sr2r-shape-cell-bytes
         10952 = _sr2r-assert
     _sr2r-standard
         _sr2r-shape-cell-bytes
         35928 = _sr2r-assert
-    136 88 2 * +
-    10952 +
-    35928 + 47192 = _sr2r-assert
     _sr2r-standard
         _sr2r-shape-op
         _sr2r-output-with-op-size
@@ -1909,108 +1906,257 @@ VARIABLE _sr2r-expected-effect
     _sr2r-flow-a STREAMS-FLOW-VALID? _sr2r-assert
     _sr2r-stack ;
 
+\ ---------------------------------------------------------------------
+\ Cells made on demand: the pool calls a heap maker the test can make
+\ refuse, throw, or hand back a live cell, and a disposer it can make fail.
+\ ---------------------------------------------------------------------
+: _sr2r-template!  ( id-byte template -- )
+    DUP STREAMS-HEAP-CELL-TEMPLATE-INIT
+    >R
+    R@ SHCT.FLOW-ID RID-SIZE ROT FILL
+    _sr2r-input R@ SHCT.INPUT-CONNECTOR !
+    _sr2r-output R@ SHCT.OUTPUT-CONNECTOR !
+    ['] _sr2r-transform R@ SHCT.TRANSFORM-XT !
+    0 R@ SHCT.TRANSFORM-CONTEXT !
+    100 R@ SHCT.TIMEOUT-MS !
+    7 R@ SHCT.REVISION !
+    201 R@ SHCT.OUTPUT-MEDIA !
+    R> DROP ;
+
+\ Flow B over flow A's ingress carrier: a cell that shares another's.
+: _sr2r-setup-sharing-b  ( -- )
+    _sr2r-init-standard-workspace
+    _sr2r-flow-b STREAMS-FLOW-INIT STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-ingress-a _sr2r-egress-b _sr2r-operation-b
+    _sr2r-standard _sr2r-shape-op
+    _sr2r-flow-b STREAMS-FLOW-WORKSPACE! STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-flow-b SFLOW.ID RID-SIZE 0x32 FILL
+    7 _sr2r-flow-b SFLOW.REVISION !
+    100 _sr2r-flow-b SFLOW.TIMEOUT-MS !
+    _sr2r-input _sr2r-flow-b SFLOW.INPUT-CONNECTOR !
+    _sr2r-output _sr2r-flow-b SFLOW.OUTPUT-CONNECTOR !
+    ['] _sr2r-transform _sr2r-flow-b SFLOW.TRANSFORM-XT !
+    0 _sr2r-flow-b SFLOW.TRANSFORM-CONTEXT !
+    201 _sr2r-flow-b SFLOW.OUTPUT-MEDIA !
+    _sr2r-flow-b STREAMS-FLOW-SEAL STREAMS-FLOW-S-OK = _sr2r-assert ;
+
+\ The request is the template to make the cell from.  Other modes refuse
+\ memory, throw, hand back a live cell, hand out static flow A, or hand
+\ out flow B sharing flow A's carrier.
+: _sr2r-pool-make  ( request ingress egress context -- flow status )
+    DROP 1 _sr2r-make-calls +!
+    _sr2r-make-mode @ 1 = IF DROP 2DROP 0 STREAMS-FLOW-S-NOMEM EXIT THEN
+    _sr2r-make-mode @ 2 = IF -790 THROW THEN
+    _sr2r-make-mode @ 3 = IF
+        DROP 2DROP _sr2r-live-flow @ STREAMS-FLOW-S-OK EXIT
+    THEN
+    _sr2r-make-mode @ 4 = IF
+        DROP 2DROP _sr2r-flow-a STREAMS-FLOW-S-OK EXIT
+    THEN
+    _sr2r-make-mode @ 5 = IF
+        DROP 2DROP _sr2r-setup-sharing-b _sr2r-flow-b STREAMS-FLOW-S-OK EXIT
+    THEN
+    ROT STREAMS-HEAP-CELL-MAKE ;
+
+\ The static flows are the contract's own; a failing disposer still frees
+\ a heap cell, then reports an error.
+: _sr2r-pool-dispose  ( flow context -- error )
+    DROP 1 _sr2r-disposals +!
+    DUP _sr2r-flow-a = OVER _sr2r-flow-b = OR IF DROP 0 EXIT THEN
+    STREAMS-HEAP-CELL-DISPOSE
+    _sr2r-dispose-mode @ IF DROP -791 THEN ;
+
+: _sr2r-pool-init  ( pool -- status )
+    >R ['] _sr2r-pool-make ['] _sr2r-pool-dispose
+    ['] STREAMS-HEAP-CELL-ALLOC ['] STREAMS-HEAP-CELL-FREE 0
+    R> STREAMS-EXECUTION-POOL-INIT ;
+
+: _sr2r-held-flow   ( i -- a ) 2* CELLS _sr2r-held + ;
+: _sr2r-held-lease  ( i -- a ) 2* 1+ CELLS _sr2r-held + ;
+
+: _sr2r-acquire  ( i request limit ingress egress -- status )
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
+    >R ROT DUP _sr2r-held-lease ROT SWAP ! _sr2r-held-flow ! R> ;
+
+: _sr2r-give-back  ( i -- status )
+    DUP _sr2r-held-flow @ SWAP _sr2r-held-lease @
+    _sr2r-pool STREAMS-EXECUTION-POOL-RELEASE ;
+
+: _sr2r-pool-bytes  ( -- bytes )
+    STREAMS-EXECUTION-POOL-SIZE
+    _sr2r-pool _SPOOL.CAPACITY @ STREAMS-EXECUTION-ENTRY-SIZE * + ;
+
 : _sr2r-test-execution-pool  ( -- )
+    _sr2r-reset-counters
+    _SR2R-MODE-DELIVER _sr2r-mode !
     _sr2r-output _sr2r-output _SPOOL-CONNECTORS-SAME-OR-DISJOINT?
         _sr2r-assert
     _sr2r-output _sr2r-output 1+ _SPOOL-CONNECTORS-SAME-OR-DISJOINT?
         0= _sr2r-assert
+    0 _sr2r-make-mode ! 0 _sr2r-dispose-mode !
+    0 _sr2r-make-calls ! 0 _sr2r-disposals !
+    _sr2r-held 16 CELLS 0 FILL
+    0x31 _sr2r-template-a _sr2r-template!
+    0x32 _sr2r-template-b _sr2r-template!
+    _sr2r-pool STREAMS-EXECUTION-POOL-SIZE 0 FILL
 
-    0x31 _sr2r-flow-a _sr2r-setup-flow
-    _sr2r-metadata-entries 1 _sr2r-metadata-pool
-        STREAMS-EXECUTION-POOL-INIT
-        STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-output
-        _sr2r-metadata-entries
-        STREAMS-CONNECTOR-SIZE MOVE
-    _sr2r-metadata-entries
-        _sr2r-flow-a SFLOW.OUTPUT-CONNECTOR !
-    _sr2r-flow-a STREAMS-FLOW-VALID? _sr2r-assert
-    _sr2r-flow-a _sr2r-metadata-pool STREAMS-EXECUTION-POOL-BIND
+    \ INIT needs all four callbacks; a live pool is finished first.
+    0 ['] _sr2r-pool-dispose
+    ['] STREAMS-HEAP-CELL-ALLOC ['] STREAMS-HEAP-CELL-FREE 0
+    _sr2r-pool STREAMS-EXECUTION-POOL-INIT
         STREAMS-FLOW-S-INVALID = _sr2r-assert
-    _sr2r-metadata-pool _SPOOL.BOUND @ 0= _sr2r-assert
-    _sr2r-metadata-pool _SPOOL.BUSY @ 0= _sr2r-assert
-    _sr2r-metadata-pool _SPOOL.RUNTIME-BYTES @
-        STREAMS-EXECUTION-POOL-SIZE STREAMS-EXECUTION-ENTRY-SIZE + =
-        _sr2r-assert
-
-    0x31 _sr2r-flow-a _sr2r-setup-flow
-    0x32 _sr2r-flow-b _sr2r-setup-flow
-    _sr2r-output _sr2r-in-bytes-b STREAMS-CONNECTOR-SIZE MOVE
-    _sr2r-in-bytes-b _sr2r-flow-a SFLOW.OUTPUT-CONNECTOR !
-    _sr2r-flow-a STREAMS-FLOW-VALID? _sr2r-assert
-    _sr2r-flow-b STREAMS-FLOW-VALID? _sr2r-assert
-    _sr2r-peer-entries 2 _sr2r-peer-pool
-        STREAMS-EXECUTION-POOL-INIT
-        STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-flow-a _sr2r-peer-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-flow-b _sr2r-peer-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-INVALID = _sr2r-assert
-    _sr2r-peer-pool _SPOOL.BOUND @ 1 = _sr2r-assert
-    _sr2r-peer-pool _SPOOL.BUSY @ 0= _sr2r-assert
-    _sr2r-peer-pool STREAMS-EXECUTION-POOL-VALID? _sr2r-assert
-
-    0x31 _sr2r-flow-a _sr2r-setup-flow
-    0x32 _sr2r-flow-b _sr2r-setup-flow
-    _sr2r-pool-entries 2 _sr2r-pool STREAMS-EXECUTION-POOL-INIT
-        STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-flow-a _sr2r-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-flow-b _sr2r-pool STREAMS-EXECUTION-POOL-BIND
-        STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-pool STREAMS-EXECUTION-POOL-SEAL
-        STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-pool _sr2r-pool-init STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-pool _sr2r-pool-init STREAMS-FLOW-S-BUSY = _sr2r-assert
     _sr2r-pool STREAMS-EXECUTION-POOL-VALID? _sr2r-assert
-    _sr2r-pool STREAMS-EXECUTION-POOL-CAPACITY@ 2 = _sr2r-assert
     _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0= _sr2r-assert
     _sr2r-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
-        STREAMS-EXECUTION-POOL-SIZE
-        STREAMS-EXECUTION-ENTRY-SIZE 2 * +
-        _sr2r-compact
-            _sr2r-shape-cell-bytes +
-        _sr2r-standard
-            _sr2r-shape-cell-bytes + =
-        _sr2r-assert
+        STREAMS-EXECUTION-POOL-SIZE = _sr2r-assert
 
-    4096 4096 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
+    \ A request that declares two cells in flight gets two, then FULL
+    \ without a third MAKE.
+    0 _sr2r-template-a 2 4096 5000 _sr2r-acquire
         STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-pool-lease-a !
-    _sr2r-pool-flow-a !
-    _sr2r-pool-flow-a @ _sr2r-flow-a = _sr2r-assert
-    5000 5000 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
+    0 _sr2r-held-lease @ 1 = _sr2r-assert
+    0 _sr2r-held-flow @ STREAMS-FLOW-VALID? _sr2r-assert
+    0 _sr2r-held-flow @ SFLOW.STATE @
+        STREAMS-FLOW-STATE-IDLE = _sr2r-assert
+    0 _sr2r-held-flow @ SFLOW.ID C@ 0x31 = _sr2r-assert
+    0 _sr2r-held-flow @ SFLOW.INGRESS-CARRIER STREAMS-PAYLOAD-BUDGET@
+        4096 >= _sr2r-assert
+    0 _sr2r-held-flow @ SFLOW.EGRESS-CARRIER STREAMS-PAYLOAD-BUDGET@
+        5000 >= _sr2r-assert
+    1 _sr2r-template-a 2 1 1 _sr2r-acquire
         STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-pool-lease-b !
-    _sr2r-pool-flow-b !
-    _sr2r-pool-flow-b @ _sr2r-flow-b = _sr2r-assert
-    1 1 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
+    1 _sr2r-held-flow @ 0 _sr2r-held-flow @ <> _sr2r-assert
+    7 _sr2r-template-a 2 1 1 _sr2r-acquire
         STREAMS-FLOW-S-FULL = _sr2r-assert
-    2DROP
+    7 _sr2r-held-flow @ 0= _sr2r-assert
+    _sr2r-make-calls @ 2 = _sr2r-assert
     _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 2 = _sr2r-assert
+    _sr2r-pool _SPOOL.CAPACITY @ 4 = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
+        _sr2r-pool-bytes
+        0 _sr2r-held-flow @ STREAMS-EXECUTION-FLOW-RUNTIME-BYTES +
+        1 _sr2r-held-flow @ STREAMS-EXECUTION-FLOW-RUNTIME-BYTES +
+        = _sr2r-assert
 
-    _sr2r-pool-flow-a @ _sr2r-pool-lease-a @ _sr2r-pool
-        STREAMS-EXECUTION-POOL-RELEASE
+    \ A request without a limit takes more; the table doubles from four
+    \ entries to eight for the fifth live cell.
+    2 _sr2r-template-b 0 1 1 _sr2r-acquire
         STREAMS-FLOW-S-OK = _sr2r-assert
-    5000 5000 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
-        STREAMS-FLOW-S-CAPACITY = _sr2r-assert
-    2DROP
-    _sr2r-pool-flow-a @ _sr2r-pool-lease-a @ _sr2r-pool
-        STREAMS-EXECUTION-POOL-RELEASE
-        STREAMS-FLOW-S-STALE = _sr2r-assert
-    _sr2r-pool-flow-b @ _sr2r-pool-lease-b @ _sr2r-pool
-        STREAMS-EXECUTION-POOL-RELEASE
+    3 _sr2r-template-b 0 1 1 _sr2r-acquire
         STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0= _sr2r-assert
+    _sr2r-pool _SPOOL.CAPACITY @ 4 = _sr2r-assert
+    4 _sr2r-template-b 0 1 1 _sr2r-acquire
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-pool _SPOOL.CAPACITY @ 8 = _sr2r-assert
+    4 _sr2r-held-lease @ 5 = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 5 = _sr2r-assert
     _sr2r-pool STREAMS-EXECUTION-POOL-VALID? _sr2r-assert
-    _sr2r-flow-a SFLOW.BINDING-EPOCH @ _sr2r-binding-epoch !
-    _sr2r-flow-a STREAMS-FLOW-INIT
+
+    \ Memory refused, a throwing MAKE, a size past the template's most,
+    \ and a cell that is live already: none takes a lease, and a live
+    \ cell handed back is not disposed.
+    1 _sr2r-make-mode !
+    5 _sr2r-template-b 0 1 1 _sr2r-acquire
+        STREAMS-FLOW-S-NOMEM = _sr2r-assert
+    2 _sr2r-make-mode !
+    5 _sr2r-template-b 0 1 1 _sr2r-acquire
+        STREAMS-FLOW-S-NOMEM = _sr2r-assert
+    0 _sr2r-make-mode !
+    8192 _sr2r-template-b SHCT.MAX-INGRESS !
+    5 _sr2r-template-b 0 8193 1 _sr2r-acquire
+        STREAMS-FLOW-S-CAPACITY = _sr2r-assert
+    0 _sr2r-template-b SHCT.MAX-INGRESS !
+    0 _sr2r-held-flow @ _sr2r-live-flow !
+    _sr2r-disposals @ _sr2r-disposals-before !
+    3 _sr2r-make-mode !
+    5 _sr2r-template-b 0 1 1 _sr2r-acquire
+        STREAMS-FLOW-S-INVALID = _sr2r-assert
+    0 _sr2r-make-mode !
+    _sr2r-disposals @ _sr2r-disposals-before @ = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 5 = _sr2r-assert
+    _sr2r-pool _SPOOL.GENERATION @ 5 = _sr2r-assert
+    _sr2r-pool _SPOOL.BUSY @ 0= _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-VALID? _sr2r-assert
+
+    \ Release takes back only the exact flow and lease, and disposes.
+    0 _sr2r-held-flow @ 99 _sr2r-pool STREAMS-EXECUTION-POOL-RELEASE
+        STREAMS-FLOW-S-STALE = _sr2r-assert
+    0 _sr2r-give-back STREAMS-FLOW-S-OK = _sr2r-assert
+    0 _sr2r-give-back STREAMS-FLOW-S-STALE = _sr2r-assert
+    _sr2r-disposals @ _sr2r-disposals-before @ 1+ = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 4 = _sr2r-assert
+
+    \ The request at its limit gets a cell again.  This one carries 8 KiB
+    \ each way through carriers that grow from 4 KiB, and is not taken
+    \ back while the transfer runs.
+    0 _sr2r-template-a 2 8192 8195 _sr2r-acquire
         STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-flow-a SFLOW.BINDING-EPOCH @
-        _sr2r-binding-epoch @ 1+ = _sr2r-assert
+    _sr2r-large-payload 8192 0x61 _sr2r-event-a 0 _sr2r-held-flow @
+        _sr2r-build-borrowed
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-event-a 7 10 0 _sr2r-held-flow @ STREAMS-FLOW-ADMIT
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    0 _sr2r-give-back STREAMS-FLOW-S-BUSY = _sr2r-assert
+    11 0 _sr2r-held-flow @ STREAMS-FLOW-STEP
+        STREAMS-FLOW-S-ACKNOWLEDGED = _sr2r-assert
+    0 _sr2r-held-flow @ SFLOW.EGRESS-EVENT SEVT.PAYLOAD-U @
+        8195 = _sr2r-assert
+    0 _sr2r-held-flow @ SFLOW.INGRESS-CARRIER SPAY.SEGMENT-N @
+        1 > _sr2r-assert
+    12 0 _sr2r-held-flow @ STREAMS-FLOW-STEP
+        STREAMS-FLOW-S-DELIVERED = _sr2r-assert
+    1 0 _sr2r-held-flow @ STREAMS-FLOW-RETIRE
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    0 _sr2r-held-flow @ STREAMS-EXECUTION-FLOW-RUNTIME-BYTES
+        1 _sr2r-held-flow @ STREAMS-EXECUTION-FLOW-RUNTIME-BYTES
+        8192 + >= _sr2r-assert
+    0 _sr2r-give-back STREAMS-FLOW-S-OK = _sr2r-assert
+
+    \ A disposer that fails still takes the cell out of the pool.
+    1 _sr2r-dispose-mode !
+    1 _sr2r-give-back STREAMS-FLOW-S-CLEANUP = _sr2r-assert
+    0 _sr2r-dispose-mode !
+    1 _sr2r-give-back STREAMS-FLOW-S-STALE = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 3 = _sr2r-assert
+
+    \ A made cell that shares a live cell's carrier is refused and handed
+    \ to the disposer; the live cell stays.
+    0x31 _sr2r-flow-a _sr2r-setup-flow
+    4 _sr2r-make-mode !
+    5 _sr2r-template-b 0 1 1 _sr2r-acquire
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    0 _sr2r-make-mode !
+    5 _sr2r-held-flow @ _sr2r-flow-a = _sr2r-assert
+    _sr2r-disposals @ _sr2r-disposals-before !
+    5 _sr2r-make-mode !
+    6 _sr2r-template-b 0 1 1 _sr2r-acquire
+        STREAMS-FLOW-S-INVALID = _sr2r-assert
+    0 _sr2r-make-mode !
+    _sr2r-disposals @ _sr2r-disposals-before @ 1+ = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 4 = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-VALID? _sr2r-assert
+    5 _sr2r-give-back STREAMS-FLOW-S-OK = _sr2r-assert
+
+    \ FINISH waits for the last cell, then gives the table back; every
+    \ cell made was disposed, and the descriptor can be a pool again.
+    _sr2r-pool STREAMS-EXECUTION-POOL-FINISH
+        STREAMS-FLOW-S-BUSY = _sr2r-assert
+    2 _sr2r-give-back STREAMS-FLOW-S-OK = _sr2r-assert
+    3 _sr2r-give-back STREAMS-FLOW-S-OK = _sr2r-assert
+    4 _sr2r-give-back STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0= _sr2r-assert
+    _sr2r-disposals @ 8 = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-FINISH
+        STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-pool STREAMS-EXECUTION-POOL-VALID? 0= _sr2r-assert
-    1 1 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
+    _sr2r-template-a 0 1 1 _sr2r-pool STREAMS-EXECUTION-POOL-ACQUIRE
         STREAMS-FLOW-S-INVALID = _sr2r-assert
     2DROP
-    _sr2r-pool _SPOOL.BUSY @ 0= _sr2r-assert
+    _sr2r-pool _sr2r-pool-init STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-pool STREAMS-EXECUTION-POOL-FINISH
+        STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-stack ;
 
 : _sr2r-test-isolation  ( -- )

@@ -21,6 +21,7 @@ CONTRACT = LOCAL_TESTING / "streams-sr2-pressure.f"
 AUTOEXEC = r"""\ autoexec.f - bounded Streams SR2 HTTP pressure contracts
 ENTER-USERLAND
 REQUIRE tui/applets/streams/http-route.f
+REQUIRE tui/applets/streams/heap-cell.f
 REQUIRE local_testing/streams-sr2-pressure.f
 _SR2P-RUN
 """
@@ -32,7 +33,10 @@ def main() -> int:
     args = parser.parse_args()
 
     harness.PROFILES[PROFILE] = harness.Profile(
-        roots=("tui/applets/streams/http-route.f",),
+        roots=(
+            "tui/applets/streams/http-route.f",
+            "tui/applets/streams/heap-cell.f",
+        ),
         resources=(),
         autoexec=AUTOEXEC,
         ready_markers=("STREAMS SR2 HTTP PRESSURE PASS",),
