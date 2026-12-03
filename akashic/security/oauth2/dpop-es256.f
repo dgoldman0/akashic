@@ -654,7 +654,12 @@ CONSTANT OAUTH2-DPOP-ES256-WORKSPACE-SIZE
     DROP
     OAUTH2-DPOP-ES256-S-OK _ODP-RETURN13 ;
 
+\ A null or wrapping workspace is INVALID before the platform judges the
+\ memory, as the operations' geometry and the status table have it.
 : OAUTH2-DPOP-ES256-WORKSPACE-CLEAR  ( workspace -- status )
+    DUP OAUTH2-DPOP-ES256-WORKSPACE-SIZE _ODP-SPAN? 0= IF
+        DROP OAUTH2-DPOP-ES256-S-INVALID EXIT
+    THEN
     DUP OAUTH2-DPOP-ES256-WORKSPACE-SIZE
         _ODP-ADMIT-SPAN ?DUP IF
         NIP EXIT

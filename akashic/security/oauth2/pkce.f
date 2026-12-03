@@ -146,7 +146,19 @@ REQUIRE ../../math/entropy.f
     THEN
     DROP OAUTH2-PKCE-S-CRYPTO ;
 
+\ A malformed pointer, a negative length or a wrapping span is INVALID
+\ before the platform judges the memory it names, as the status table
+\ says; a zero-length span names no memory.
+: _OPK-SPAN-FORMED?  ( address length -- flag )
+    DUP 0< IF 2DROP 0 EXIT THEN
+    DUP 0= IF 2DROP -1 EXIT THEN
+    OVER 0= IF 2DROP 0 EXIT THEN
+    MSPAN-NONWRAPPING? ;
+
 : _OPK-ADMIT-SPAN  ( address length -- status )
+    2DUP _OPK-SPAN-FORMED? 0= IF
+        2DROP OAUTH2-PKCE-S-INVALID EXIT
+    THEN
     2DUP CALLER-SPAN-STATUS _OPK-CALLER>STATUS
     ?DUP IF
         >R 2DROP R> EXIT

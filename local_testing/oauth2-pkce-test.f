@@ -111,7 +111,9 @@ CREATE _opkt-work-copy OAUTH2-PKCE-WORKSPACE-SIZE ALLOT
         OAUTH2-PKCE-STATUS-VALID? _opkt-assert
     OAUTH2-PKCE-S-INTERNAL
         OAUTH2-PKCE-STATUS-VALID? _opkt-assert
-    OAUTH2-PKCE-S-INTERNAL 1+
+    OAUTH2-PKCE-S-PLATFORM
+        OAUTH2-PKCE-STATUS-VALID? _opkt-assert
+    OAUTH2-PKCE-S-PLATFORM 1+
         OAUTH2-PKCE-STATUS-VALID? 0= _opkt-assert
 
     _opkt-valid 160 65 FILL
@@ -396,13 +398,15 @@ CREATE _opkt-work-copy OAUTH2-PKCE-WORKSPACE-SIZE ALLOT
     0 OAUTH2-PKCE-WORKSPACE-CLEAR
         OAUTH2-PKCE-S-INVALID = _opkt-assert
 
+    \ An operation's THROW is reissued after the workspace is wiped; the
+    \ outputs stay as they were.  CATCH leaves the call's six cells.
     _opkt-output 128 0xA5 FILL
     _opkt-work-a OAUTH2-PKCE-WORKSPACE-SIZE 0x5A FILL
     _opkt-vector
     _opkt-output 128 _opkt-work-a
-    ['] _opkt-throw-result _OPK-CALL-RESULT
-        OAUTH2-PKCE-S-INTERNAL = _opkt-assert
-        0= _opkt-assert
+    ['] _opkt-throw-result ['] _OPK-CALL-RESULT CATCH
+        -863 = _opkt-assert
+        2DROP 2DROP 2DROP
     _opkt-output 128 0xA5 _opkt-filled? _opkt-assert
     _opkt-work-a-zero? _opkt-assert
 
@@ -411,10 +415,9 @@ CREATE _opkt-work-copy OAUTH2-PKCE-WORKSPACE-SIZE ALLOT
     _opkt-work-a OAUTH2-PKCE-WORKSPACE-SIZE 0x3C FILL
     _opkt-verifier-output 128
     _opkt-output 128 _opkt-work-a
-    ['] _opkt-throw-generate _OPK-CALL-GENERATE
-        OAUTH2-PKCE-S-INTERNAL = _opkt-assert
-        0= _opkt-assert
-        0= _opkt-assert
+    ['] _opkt-throw-generate ['] _OPK-CALL-GENERATE CATCH
+        -864 = _opkt-assert
+        2DROP 2DROP 2DROP
     _opkt-verifier-output 128 0xA5 _opkt-filled? _opkt-assert
     _opkt-output 128 0x5A _opkt-filled? _opkt-assert
     _opkt-work-a-zero? _opkt-assert

@@ -343,13 +343,6 @@ CONSTANT JOSE-JWS-ES256-WORKSPACE-SIZE
     THEN
     _JJWS-SHA-SPAN>STATUS ;
 
-: JOSE-JWS-ES256-WORKSPACE-CLEAR  ( workspace -- status )
-    DUP JOSE-JWS-ES256-WORKSPACE-SIZE
-        _JJWS-ADMIT-SPAN ?DUP IF
-        NIP EXIT
-    THEN
-    _JJWS-WIPE JOSE-JWS-ES256-S-OK ;
-
 \ =====================================================================
 \  Geometry and operation admission
 \ =====================================================================
@@ -366,6 +359,18 @@ CONSTANT JOSE-JWS-ES256-WORKSPACE-SIZE
 
 : _JJWS-FIXED-SPAN?  ( address length -- flag )
     _JJWS-NONEMPTY-SPAN? ;
+
+\ A null or wrapping workspace is INVALID before the platform judges the
+\ memory, as the operations' geometry and the status table have it.
+: JOSE-JWS-ES256-WORKSPACE-CLEAR  ( workspace -- status )
+    DUP JOSE-JWS-ES256-WORKSPACE-SIZE _JJWS-FIXED-SPAN? 0= IF
+        DROP JOSE-JWS-ES256-S-INVALID EXIT
+    THEN
+    DUP JOSE-JWS-ES256-WORKSPACE-SIZE
+        _JJWS-ADMIT-SPAN ?DUP IF
+        NIP EXIT
+    THEN
+    _JJWS-WIPE JOSE-JWS-ES256-S-OK ;
 
 : _JJWS-DROP7  ( seven values -- )
     2DROP 2DROP 2DROP DROP ;
@@ -938,7 +943,7 @@ CONSTANT JOSE-JWS-ES256-WORKSPACE-SIZE
     JOSE-JWS-ES256-MAX-PROTECTED-BYTES
     _JJWS-DECODED-LENGTH
     DUP IF
-        2DROP R> DROP EXIT
+        NIP R> DROP EXIT
     THEN
     DROP
     DUP 0= IF
@@ -950,7 +955,7 @@ CONSTANT JOSE-JWS-ES256-WORKSPACE-SIZE
     JOSE-JWS-ES256-MAX-PAYLOAD-BYTES
     _JJWS-DECODED-LENGTH
     DUP IF
-        2DROP R> DROP EXIT
+        NIP R> DROP EXIT
     THEN
     DROP
     R@ _JJWSW.DECODED1-U !
@@ -959,7 +964,7 @@ CONSTANT JOSE-JWS-ES256-WORKSPACE-SIZE
     JOSE-JWS-ES256-MAX-COMPACT-BYTES
     _JJWS-DECODED-LENGTH
     DUP IF
-        2DROP R> DROP EXIT
+        NIP R> DROP EXIT
     THEN
     DROP
     JOSE-JWS-ES256-SIGNATURE-SIZE <> IF

@@ -208,7 +208,9 @@ CREATE _jjwst-workspace
         JOSE-JWS-ES256-STATUS-VALID? _jjwst-assert
     JOSE-JWS-ES256-S-INTERNAL
         JOSE-JWS-ES256-STATUS-VALID? _jjwst-assert
-    JOSE-JWS-ES256-S-INTERNAL 1+
+    JOSE-JWS-ES256-S-PLATFORM
+        JOSE-JWS-ES256-STATUS-VALID? _jjwst-assert
+    JOSE-JWS-ES256-S-PLATFORM 1+
         JOSE-JWS-ES256-STATUS-VALID? 0= _jjwst-assert
 
     27 31 JOSE-JWS-ES256-COMPACT-SIZE
@@ -478,23 +480,23 @@ CREATE _jjwst-workspace
     -778 THROW ;
 
 : _jjwst-test-throw-cleanup  ( -- )
+    \ An operation's THROW is reissued after the workspace is wiped.  CATCH
+    \ leaves the call's nine cells, which say nothing after a THROW.
     _jjwst-workspace JOSE-JWS-ES256-WORKSPACE-SIZE 0xA5 FILL
     _jjwst-header 27 _jjwst-payload 31 _jjwst-private
     _jjwst-compact 512 _jjwst-workspace
-    ['] _jjwst-throw-sign _JJWS-SIGN-CALL
-        JOSE-JWS-ES256-S-INTERNAL = _jjwst-assert
-        0= _jjwst-assert
+    ['] _jjwst-throw-sign ['] _JJWS-SIGN-CALL CATCH
+        -777 = _jjwst-assert
+        2DROP 2DROP 2DROP 2DROP DROP
     _jjwst-workspace-zero? _jjwst-assert
 
     _jjwst-workspace JOSE-JWS-ES256-WORKSPACE-SIZE 0xA5 FILL
     _jjwst-rfc-compact 202 _jjwst-public
     _jjwst-protected-output 256
     _jjwst-payload-output 256 _jjwst-workspace
-    ['] _jjwst-throw-verify _JJWS-VERIFY-CALL
-        JOSE-JWS-ES256-S-INTERNAL = _jjwst-assert
-        0= _jjwst-assert
-        0= _jjwst-assert
-        0= _jjwst-assert
+    ['] _jjwst-throw-verify ['] _JJWS-VERIFY-CALL CATCH
+        -778 = _jjwst-assert
+        2DROP 2DROP 2DROP 2DROP DROP
     _jjwst-workspace-zero? _jjwst-assert
     _jjwst-stack ;
 

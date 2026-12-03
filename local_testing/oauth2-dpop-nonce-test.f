@@ -55,8 +55,8 @@ CREATE _o2dnt-snapshot OAUTH2-DPOP-NONCE-SIZE ALLOT
     OAUTH2-DPOP-NONCE-SIZE MOVE ;
 
 : _o2dnt-unchanged?  ( -- flag )
-    _o2dnt-owner _o2dnt-snapshot
-    OAUTH2-DPOP-NONCE-SIZE COMPARE 0= ;
+    _o2dnt-owner OAUTH2-DPOP-NONCE-SIZE
+    _o2dnt-snapshot OAUTH2-DPOP-NONCE-SIZE COMPARE 0= ;
 
 : _o2dnt-tail-zero?  ( -- flag )
     _o2dnt-second-nonce NIP DUP
