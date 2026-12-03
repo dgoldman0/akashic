@@ -168,6 +168,9 @@ VARIABLE _LPR-QUALIFIED-CONTENT
     DUP LPR.MAGIC @ LIBRARY-PROJECTION-ROOT-MAGIC =
     OVER LPR.ABI @ LIBRARY-PROJECTION-ROOT-ABI-VERSION = AND
     OVER LPR.SIZE @ LIBRARY-PROJECTION-ROOT-SIZE = AND
+    \ Storage that is not yet a root may hold any bytes, so none of its
+    \ fields is followed as a pointer until it carries the root's header.
+    DUP 0= IF NIP EXIT THEN
     OVER ROPOOL.MAGIC @ ROPOOL-MAGIC = AND
     OVER ROPOOL.ABI @ ROPOOL-ABI-VERSION = AND
     OVER ROPOOL.SIZE @ ROPOOL-SIZE = AND

@@ -559,6 +559,9 @@ VARIABLE _lpo-exact-locator
         DUP 0= _lpo-assert DROP _lpo-rreg !
     _lpo-creg @ 0 CBUS-NEW DUP 0= _lpo-assert DROP _lpo-bus !
     _lpo-bus @ _lpo-context @ CTX.QUEUE !
+    \ Init takes storage that holds anything: here, bytes whose cells are
+    \ no address the machine has.
+    _lpo-root LIBRARY-PROJECTION-ROOT-SIZE 0xA5 FILL
     _lpo-service _lpo-context @ _lpo-creg @ _lpo-rreg @ _lpo-bus @
         _lpo-root LIBRARY-PROJECTION-ROOT-INIT
         RACQ-S-OK = _lpo-assert
