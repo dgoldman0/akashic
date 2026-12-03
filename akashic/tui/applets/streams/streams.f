@@ -58,10 +58,9 @@ BFM-TEXT-CAP CONSTANT _STM-DRAFT-CAP
 BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 96 CONSTANT _STM-QUERY-CAP
 
-\ The posts Streams asks a provider for in a timeline page.  The public
-\ provider's request (atproto/public-author-feed.f) asks for the same
-\ eight, and the timeline capability declares the page's list to hold at
-\ most this many.
+\ The posts Streams asks a provider for in a timeline page: the public and
+\ the authenticated provider both request this many, and the timeline
+\ capability declares the page's list to hold at most this many.
 8 CONSTANT STREAMS-PAGE-ITEMS
 
 \ The bounds Streams' capabilities declare for a page's cursor and for a

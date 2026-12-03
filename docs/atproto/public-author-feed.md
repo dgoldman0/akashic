@@ -12,10 +12,10 @@ Ordinary `streams.f` depends only on the app-local `public-provider.f` seam.
 provider supplies no TLS trust; the machine's does, as the next section
 describes.
 
-The fixed request is:
+The request, for the page the caller asks for at `PAF-CONFIGURE`, is:
 
 ```text
-GET /xrpc/app.bsky.feed.getAuthorFeed?actor=<percent-encoded actor>&limit=8&filter=posts_no_replies&includePins=false HTTP/1.1
+GET /xrpc/app.bsky.feed.getAuthorFeed?actor=<percent-encoded actor>&limit=<page>&filter=posts_no_replies&includePins=false HTTP/1.1
 Host: public.api.bsky.app
 Accept: application/json
 Accept-Encoding: gzip
@@ -43,7 +43,9 @@ pinned this host would take the place of the root set for it.
 ## Lifecycle and XIO boundary
 
 Allocate `PUBLIC-AUTHOR-FEED-SIZE` bytes, call `PAF-INIT`, then call
-`PAF-CONFIGURE`. Configure an external operation with these callbacks and the
+`PAF-CONFIGURE ( actor-a actor-u limit provider -- status )` with the actor
+and the page size, from `PAF-LIMIT-MIN` to `PAF-LIMIT-MAX`, getAuthorFeed's 1
+to 100; Streams asks for `STREAMS-PAGE-ITEMS`. Configure an external operation with these callbacks and the
 provider as its context:
 
 ```forth

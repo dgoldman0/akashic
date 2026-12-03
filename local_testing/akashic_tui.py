@@ -22735,6 +22735,8 @@ VARIABLE _paf-depth
     _paf-depth @ = _paf-assert ;
 
 CREATE _paf-provider PUBLIC-AUTHOR-FEED-SIZE ALLOT
+\ The page the contract asks for.
+8 CONSTANT _paf-limit
 CREATE _paf-service XIO-SERVICE-SIZE ALLOT
 CREATE _paf-operation XIO-OP-SIZE ALLOT
 CREATE _paf-long-actor PAF-ACTOR-CAPACITY 1+ ALLOT
@@ -22959,7 +22961,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-operation XIOO.STATE @ XIO-STATE-RESET = _paf-assert ;
 : _paf-prepare  ( response-mode -- )
     _paf-response-mode !
-    S" did:web:example.com%3A8443" _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%3A8443" _paf-limit _paf-provider PAF-CONFIGURE
     PAF-S-OK = _paf-assert
     _paf-fake-install _paf-callback-counts-reset
     _paf-operation-configure ;
@@ -22983,23 +22985,30 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF.TRANSPORT KDOSTLS-HOST PAF-PUBLIC-HOST
         STR-STR= _paf-assert
     _paf-provider PAF.TRANSPORT KDOSTLS.REMOTE-PORT @ 443 = _paf-assert
-    S" " _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:" _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:abc:" _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:abc~" _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:ab/c" _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:ab%XZcd" _paf-provider PAF-CONFIGURE
+    S" " _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:abc:" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:abc~" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:ab/c" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:ab%XZcd" _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
-    S" did:web:example.com%" _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%" _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
     _paf-long-actor PAF-ACTOR-CAPACITY 1+ [CHAR] a FILL
-    _paf-long-actor PAF-ACTOR-CAPACITY 1+ _paf-provider PAF-CONFIGURE
+    _paf-long-actor PAF-ACTOR-CAPACITY 1+ _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
-    S" alice.bsky.social" _paf-provider PAF-CONFIGURE PAF-S-OK = _paf-assert
+    S" alice.bsky.social" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-OK = _paf-assert
+    \ A page outside getAuthorFeed's limit is refused.
+    S" alice.bsky.social" 0 _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    _paf-provider PAF.ERROR-CODE @ PAF-CODE-LIMIT = _paf-assert
+    S" alice.bsky.social" PAF-LIMIT-MAX 1+ _paf-provider PAF-CONFIGURE
+        PAF-S-INVALID = _paf-assert
+    S" alice.bsky.social" PAF-LIMIT-MAX _paf-provider PAF-CONFIGURE
+        PAF-S-OK = _paf-assert
     S" did:plc:" _paf-long-actor SWAP CMOVE
     _paf-long-actor 8 + PAF-ACTOR-CAPACITY 8 - [CHAR] : FILL
     [CHAR] a _paf-long-actor PAF-ACTOR-CAPACITY 1- + C!
-    _paf-long-actor PAF-ACTOR-CAPACITY _paf-provider PAF-CONFIGURE
+    _paf-long-actor PAF-ACTOR-CAPACITY _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-provider _PAF-BUILD-REQUEST HREQ-S-OK = _paf-assert
     _paf-provider PAF.PATH-U @ 6000 > _paf-assert
@@ -23009,7 +23018,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF.REQUEST HREQ.LENGTH @ S" Authorization"
         STR-STRI-CONTAINS 0= _paf-assert
     _paf-stack
-    S" did:web:example.com%3A8443" _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%3A8443" _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-provider PAF-ACTOR@ S" did:web:example.com%3A8443"
         STR-STR= _paf-assert
@@ -23068,7 +23077,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
 
     \ Poison, body ownership, and terminal/in-flight states are fail-closed
     \ and must retain the complete configured staging surface.
-    S" alice.bsky.social" _paf-provider PAF-CONFIGURE
+    S" alice.bsky.social" _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-provider _PAF-BUILD-REQUEST HREQ-S-OK = _paf-assert
     -4799 _paf-provider PAF.CLEANUP-ERROR !
@@ -23106,7 +23115,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF-DECONFIGURE PAF-S-OK = _paf-assert
 
     \ Leave the provider configured for the remaining exchange contracts.
-    S" did:web:example.com%3A8443" _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%3A8443" _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-stack ;
 
@@ -23288,7 +23297,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
         PAF-XERR-CLEANUP = _paf-assert
     _paf-lower-cancels @ 1 = _paf-assert _paf-lower-closes @ 0= _paf-assert
     _paf-operation-reset
-    S" did:plc:z72i7hdynmk6r22z27h6tvur" _paf-provider PAF-CONFIGURE
+    S" did:plc:z72i7hdynmk6r22z27h6tvur" _paf-limit _paf-provider PAF-CONFIGURE
         PAF-S-TRANSPORT = _paf-assert
     _paf-stack ;
 

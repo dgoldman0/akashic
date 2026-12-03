@@ -19,7 +19,7 @@ REQUIRE ../../../atproto/public-author-feed.f
     DROP SPUB-S-TRANSPORT ;
 
 : _SBP-CONFIGURE  ( actor-a actor-u paf -- status )
-    PAF-CONFIGURE _SBP-STATUS ;
+    STREAMS-PAGE-ITEMS SWAP PAF-CONFIGURE _SBP-STATUS ;
 
 : _SBP-DECONFIGURE  ( paf -- status )
     PAF-DECONFIGURE _SBP-STATUS ;
