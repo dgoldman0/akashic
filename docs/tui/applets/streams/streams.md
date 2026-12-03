@@ -63,7 +63,10 @@ same-attempt requeue, refuses stale configuration, and cold-recovers
 interrupted active work as visible indeterminate truth. It retires one
 policy-eligible terminal attempt in a revision-checked publication while
 pinning uncertain or cleanup-failed work and reporting exact cleanup-failure
-and uncompacted-cleanup counts.
+and uncompacted-cleanup counts. Its ceiling is the volume's room, measured at
+each admission so that compaction can always copy the store, with the user's
+item and byte caps below it; finished attempts stay until an admission needs
+their room or the user's terminal age passes.
 
 The caller-owned operational dispatcher now snapshots an exact SR2
 output-ready result into that outbox and dispatches accepted work through a
@@ -78,13 +81,12 @@ zero-byte remote receipt, one cleanup-failed terminal, and zero uncompacted
 cleanups.
 
 This completes SR3's deterministic offline boundary. The structural gate
-passes 22 checks; admission passes 704 assertions in 2,877,337,637 guest steps
-and 74.53 seconds; delivery/recovery/cleanup passes 415 assertions in
-3,108,360,905 guest steps and 78.96 seconds; and the composed first and cold
-boots pass 401 assertions in 3,073,739,777 guest steps and 89.28 seconds, then
-348 assertions in 3,771,120,192 guest steps and 102.19 seconds. These linked
-gates ran sequentially with one guest core, 128 MiB of external memory, and
-the checked-in 4,000,000,000-step ceiling. `streams.f` still does not require
+passes 23 checks; admission passes 938 assertions in 1,316,382,451 guest steps
+and 104.25 seconds; delivery/recovery/cleanup passes 441 assertions in
+1,112,604,063 guest steps and 89.89 seconds; and the composed first and cold
+boots pass in 675,096,344 guest steps and 39.07 seconds, then 749,238,858
+guest steps and 45.39 seconds. These linked gates ran sequentially with one
+guest core, 128 MiB of external memory, and their checked-in step ceilings. `streams.f` still does not require
 the operational modules, no applet capability exposes them, Desk does not host
 them, and live HTTP/TLS, live connectivity, hardware parity, and SR6 production
 workload/profile qualification remain unearned.

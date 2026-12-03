@@ -31,6 +31,13 @@ VARIABLE _sr3a-usage-bytes
 VARIABLE _sr3a-usage-active
 VARIABLE _sr3a-usage-spool
 VARIABLE _sr3a-usage-work
+VARIABLE _sr3a-volume-free
+VARIABLE _sr3a-volume-base
+VARIABLE _sr3a-room-a
+VARIABLE _sr3a-room-x
+VARIABLE _sr3a-room-seed
+VARIABLE _sr3a-room-expected
+VARIABLE _sr3a-room-needed
 
 CREATE _sr3a-ops VFS-OPS-SIZE ALLOT
 CREATE _sr3a-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -73,6 +80,7 @@ CREATE _sr3a-authority-items RID-SIZE ALLOT
 CREATE _sr3a-authority-fault RID-SIZE ALLOT
 CREATE _sr3a-authority-unknown RID-SIZE ALLOT
 CREATE _sr3a-authority-corrupt RID-SIZE ALLOT
+CREATE _sr3a-authority-room RID-SIZE ALLOT
 CREATE _sr3a-connector-id RID-SIZE ALLOT
 CREATE _sr3a-flow-id RID-SIZE ALLOT
 CREATE _sr3a-endpoint-id RID-SIZE ALLOT
@@ -224,10 +232,41 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     PERSIST-S-OK
     R> DROP ;
 
+: _sr3a-store-bytes  ( store -- bytes )
+    PSTORE-CURRENT-ROOT@ DUP 0= IF EXIT THEN
+    DUP PROOTV.PAGE-COUNT @ PERSIST-PAGE-SIZE *
+    SWAP PROOTV.SEGMENT-TAIL @ + ;
+
+\ The fixture's volume reports the free bytes last set, less what store A
+\ has committed since, as if store A were the volume's only writer.
+: _sr3a-volume-free!  ( free -- )
+    _sr3a-volume-free !
+    _sr3a-store-a _sr3a-store-bytes _sr3a-volume-base ! ;
+
+\ MAX-SIGNED stands for a volume with room to spare, whoever writes.
+: _sr3a-volume-free@  ( -- free )
+    _sr3a-volume-free @ DUP _SSP-MAX-SIGNED = IF EXIT THEN
+    _sr3a-store-a _sr3a-store-bytes _sr3a-volume-base @ - - ;
+
+: _sr3a-statfs  ( buffer bytes vfs -- ior )
+    2DROP
+    DUP VFS-STATFS-SIZE 0 FILL
+    1 OVER VSF.BSIZE !
+    1 OVER VSF.FRSIZE !
+    _sr3a-volume-free@ OVER VSF.BLOCKS !
+    _sr3a-volume-free@ OVER VSF.BFREE !
+    _sr3a-volume-free@ OVER VSF.BAVAIL !
+    VFS-NAME-MAX SWAP VSF.NAMEMAX !
+    0 ;
+
 : _sr3a-setup-vfs  ( -- )
     VFS-RAM-OPS _sr3a-ops VFS-OPS-SIZE MOVE
     VFS-RAM-BINDING _sr3a-binding VFS-BINDING-DESC-SIZE MOVE
     _sr3a-ops _sr3a-binding VB.OPS !
+    ['] _sr3a-statfs _sr3a-ops VFS-OP-STATFS CELLS + !
+    _sr3a-binding VB.CAPS @ VFS-CAP-STATFS OR _sr3a-binding VB.CAPS !
+    _SSP-MAX-SIGNED _sr3a-volume-free !
+    0 _sr3a-volume-base !
     4194304 A-XMEM ARENA-NEW
     DUP 0= _sr3a-assert DROP _sr3a-arena !
     _sr3a-arena @ _sr3a-binding 0 VFS-NEW
@@ -244,6 +283,7 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3a-identity _sr3a-authority-fault RID-COPY
     _sr3a-identity _sr3a-authority-unknown RID-COPY
     _sr3a-identity _sr3a-authority-corrupt RID-COPY
+    _sr3a-identity _sr3a-authority-room RID-COPY
     0x21 _sr3a-connector-id _sr3a-rid-fill
     0x22 _sr3a-flow-id _sr3a-rid-fill
     0x23 _sr3a-endpoint-id _sr3a-rid-fill
@@ -338,7 +378,7 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3a-stack ;
 
 : _sr3a-provision-a  ( authority-rid item-limit byte-limit -- )
-    OVER 0 _sr3a-spool-a _sr3a-work-a STREAMS-SPOOL-PROVISION
+    0 _sr3a-spool-a _sr3a-work-a STREAMS-SPOOL-PROVISION
         STREAMS-SPOOL-S-OK _sr3a-status
     _sr3a-root-view _sr3a-work-a STREAMS-SPOOL-AUTHORITY-ROOT
         STREAMS-SPOOL-S-OK _sr3a-status
@@ -389,7 +429,6 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     128 _sr3a-connector SOPCONN.QUEUE-BYTE-LIMIT !
     3 _sr3a-connector SOPCONN.RETRY-LIMIT !
     10 _sr3a-connector SOPCONN.RETRY-DELAY-MS !
-    1 _sr3a-connector SOPCONN.REDIRECT-LIMIT !
     100 _sr3a-connector SOPCONN.CONNECT-TIMEOUT-MS !
     500 _sr3a-connector SOPCONN.OPERATION-TIMEOUT-MS !
     100 _sr3a-connector SOPCONN.IDLE-TIMEOUT-MS !
@@ -1002,7 +1041,7 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     \ A definite prepublication failure restores the exact generation-zero
     \ empty authority without clearing its canonical reclaim continuity.
     PERSIST-FAULT-DATA-SYNCED _sr3a-fault-at !
-    _sr3a-authority-fault 2 10 2 0
+    _sr3a-authority-fault 2 10 0
         _sr3a-spool-a _sr3a-work-a STREAMS-SPOOL-PROVISION
         STREAMS-SPOOL-S-FAULT _sr3a-status
     0 _sr3a-fault-at !
@@ -1164,6 +1203,132 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3a-work-b _SSPW-COLD-SEQUENCES-UNIQUE? 0= _sr3a-assert
     _sr3a-stack ;
 
+: _sr3a-room-store-a-init  ( -- status )
+    S" /s3ar-p" S" /s3ar-s" S" /s3ar-ra" S" /s3ar-rb"
+    _sr3a-identity _sr3a-segment-payload-max _sr3a-vfs @ 0 0
+    _sr3a-guard-a ['] _sr3a-fault 0 _sr3a-store-a PSTORE-INIT ;
+
+: _sr3a-room-store-b-init  ( -- status )
+    S" /s3ar-p" S" /s3ar-s" S" /s3ar-ra" S" /s3ar-rb"
+    _sr3a-identity _sr3a-segment-payload-max _sr3a-vfs @ 0 0
+    _sr3a-guard-b ['] _sr3a-fault 0 _sr3a-store-b PSTORE-INIT ;
+
+\ Admit a 4-byte item with the volume reporting FREE bytes.  The fixture's
+\ helpers check the stack depth, so nothing waits on the stack meanwhile.
+: _sr3a-room-admit  ( free -- status )
+    _sr3a-volume-free!
+    _sr3a-payload-4 4 _sr3a-room-seed @ ['] _sr3a-exact-source
+        _sr3a-request-b _sr3a-request!
+    _sr3a-result-b _sr3a-result-sentinel
+    0 _sr3a-source-calls !
+    _sr3a-request-b _sr3a-result-b _sr3a-spool-a _sr3a-work-a
+        STREAMS-SPOOL-ADMIT ;
+
+\ A refused admission leaves the authority and the store's bytes as they
+\ were, and the capacity names the room and what the item needed.
+: _sr3a-room-refused  ( room needed -- )
+    _sr3a-room-needed ! _sr3a-room-expected !
+    _sr3a-result-b _sr3a-result-unchanged? _sr3a-assert
+    _sr3a-main-unchanged
+    _sr3a-store-a _sr3a-store-bytes _sr3a-room-a @ = _sr3a-assert
+    _sr3a-capacity-a
+        DUP SPOOLCAP.STORE-BYTES @ _sr3a-room-a @ = _sr3a-assert
+        DUP SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED = _sr3a-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ _sr3a-room-needed @ = _sr3a-assert
+        SPOOLCAP.ROOM @ _sr3a-room-expected @ = _sr3a-assert
+    _sr3a-stack ;
+
+\ Without the user's caps the outbox holds what the volume has room for:
+\ an admission may append only while the volume keeps a copy of the
+\ store's bytes free afterwards, so its exact growth X must satisfy
+\ X <= (free - store) / 2.
+: _sr3a-room-case  ( seed -- )
+    _sr3a-room-seed !
+    _sr3a-store-a _sr3a-store-bytes _sr3a-room-a !
+    _sr3a-remember-main
+
+    \ A payload past the room is refused before anything is written.
+    _sr3a-room-a @ 7 + _sr3a-room-admit
+        STREAMS-SPOOL-S-FULL-BYTES _sr3a-status
+    _sr3a-source-calls @ 0= _sr3a-assert
+    3 4 _sr3a-room-refused
+
+    \ A payload within the room whose records are not is refused at commit,
+    \ naming everything the admission appended.
+    _sr3a-room-a @ 8 + _sr3a-room-admit
+        STREAMS-SPOOL-S-FULL-ITEMS _sr3a-status
+    _sr3a-source-calls @ 0> _sr3a-assert
+    _sr3a-capacity-a SPOOLCAP.ROOM-NEEDED @ DUP _sr3a-room-x !
+        4 PERSIST-RECORD-HEADER-SIZE + > _sr3a-assert
+    4 _sr3a-room-x @ _sr3a-room-refused
+
+    \ One byte short of the room the growth needs, the payload is what
+    \ does not fit.
+    _sr3a-room-a @ _sr3a-room-x @ 2* + 1- _sr3a-room-admit
+        STREAMS-SPOOL-S-FULL-BYTES _sr3a-status
+    _sr3a-room-x @ 1- _sr3a-room-x @ _sr3a-room-refused
+
+    \ With exactly that room it fits, the store grows by exactly what the
+    \ refusals named, the volume keeps a copy's room, and the need clears.
+    _sr3a-room-a @ _sr3a-room-x @ 2* + _sr3a-room-admit
+        STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-result-b STREAMS-SPOOL-RESULT-VALID? _sr3a-assert
+    _sr3a-store-a _sr3a-store-bytes
+        _sr3a-room-a @ _sr3a-room-x @ + = _sr3a-assert
+    _sr3a-capacity-a
+        DUP SPOOLCAP.STORE-BYTES @
+            _sr3a-room-a @ _sr3a-room-x @ + = _sr3a-assert
+        DUP SPOOLCAP.VOLUME-FREE @
+            _sr3a-room-a @ _sr3a-room-x @ + = _sr3a-assert
+        DUP SPOOLCAP.ROOM @ 0= _sr3a-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+        SPOOLCAP.FLAGS @ 0= _sr3a-assert
+    _sr3a-stack ;
+
+: _sr3a-test-volume-room  ( -- )
+    ['] _sr3a-room-store-a-init _sr3a-open-fresh-a
+    _sr3a-authority-room 0 0 _sr3a-provision-a
+    _sr3a-put-config-a
+    _SSP-MAX-SIGNED _sr3a-volume-free!
+    _sr3a-capacity-a
+        DUP SPOOLCAP.ITEM-LIMIT @ 0= _sr3a-assert
+        DUP SPOOLCAP.BYTE-LIMIT @ 0= _sr3a-assert
+        DUP SPOOLCAP.FLAGS @ 0= _sr3a-assert
+        DUP SPOOLCAP.VOLUME-FREE @ _SSP-MAX-SIGNED = _sr3a-assert
+        DUP SPOOLCAP.STORE-BYTES @
+            _sr3a-store-a _sr3a-store-bytes = _sr3a-assert
+        DUP SPOOLCAP.ROOM @
+            _SSP-MAX-SIGNED _sr3a-store-a _sr3a-store-bytes - 2/
+            = _sr3a-assert
+        SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+    0x74 _sr3a-room-case
+    0x75 _sr3a-room-case
+
+    \ A fresh descriptor reads the same volume and store: the room is what
+    \ the volume reports now, and no need carries across the reopen.
+    _sr3a-room-store-b-init STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-record-buffer-b STREAMS-SPOOL-RECORD-BUFFER-MIN
+        _sr3a-pwork-b PSTORE-WORK-INIT
+        STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-store-b _sr3a-spool-b STREAMS-SPOOL-INIT
+        STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-cold-audit-b _sr3a-cold-audit-u
+        _sr3a-pwork-b _sr3a-spool-b _sr3a-work-b
+        STREAMS-SPOOL-WORK-INIT STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-spool-b _sr3a-work-b STREAMS-SPOOL-OPEN
+        STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-capacity-b
+        DUP SPOOLCAP.ITEM-COUNT @ 2 = _sr3a-assert
+        DUP SPOOLCAP.BYTE-COUNT @ 8 = _sr3a-assert
+        DUP SPOOLCAP.STORE-BYTES @
+            _sr3a-store-b _sr3a-store-bytes = _sr3a-assert
+        DUP SPOOLCAP.VOLUME-FREE @ _sr3a-volume-free@ = _sr3a-assert
+        DUP SPOOLCAP.ROOM @ 0= _sr3a-assert
+        SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+    _SSP-MAX-SIGNED _sr3a-volume-free!
+    _sr3a-stack ;
+
 : _SR3A-RUN  ( -- )
     0 _sr3a-fails !
     0 _sr3a-checks !
@@ -1183,6 +1348,7 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3a-test-main-admission
     _sr3a-test-byte-capacity
     _sr3a-test-item-capacity
+    _sr3a-test-volume-room
     _sr3a-test-interrupted-publication
     _sr3a-test-unknown-root
     _sr3a-test-corrupt-reachable-authority

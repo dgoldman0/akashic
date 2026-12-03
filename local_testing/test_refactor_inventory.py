@@ -114,8 +114,8 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     assert check_report(report, policy) == []
     expected_summary = {
         "module_count": 769,
-        "resolved_require_occurrence_count": 2784,
-        "unique_resolved_edge_count": 2784,
+        "resolved_require_occurrence_count": 2785,
+        "unique_resolved_edge_count": 2785,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -711,9 +711,13 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
                 "cooperative_http": "qualified",
                 "connection_isolation_pressure": "qualified",
             },
-            "runtime": "bounded caller-owned execution-cell pool",
+            "runtime": (
+                "caller-owned execution pool whose cells are made for each "
+                "transfer and freed when it ends"
+            ),
             "payload": (
-                "named payload profiles with body and connection storage "
+                "carriers that grow by segment to what they carry within "
+                "each flow's byte budget, with body and connection storage "
                 "separate from each cell"
             ),
             "http": (
@@ -723,11 +727,8 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
             ),
             "qualification": [
                 "two interleaved cells",
-                (
-                    "one body larger than 4096 bytes without enlarging "
-                    "every cell"
-                ),
-                "exact-full and one-over pool refusal",
+                "a 1 MiB body through one cell without enlarging every cell",
+                "in-flight policy and memory refusals",
                 "slow or cancelled peer teardown",
                 (
                     "measured live workspace memory and deterministic "
@@ -754,8 +755,8 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
                 "active-cell pool"
             ),
             "capacity": (
-                "independent item and byte bounds with exact-full and "
-                "one-over behavior"
+                "the volume's room at each admission, keeping room to "
+                "compact, with the user's optional item and byte caps"
             ),
             "acceptance": (
                 "exact payload snapshot and attempt identity commit before "
@@ -789,7 +790,10 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
             ),
             "qualification": [
                 "current configuration and operational record codecs",
-                "exact-full and one-over atomic admission",
+                (
+                    "the volume's room at its exact boundaries and the user "
+                    "caps' exact-full and one-over atomic admission"
+                ),
                 (
                     "delivery, receipt, stale-revision, "
                     "indeterminate-recovery, and logical-cleanup journeys"

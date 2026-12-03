@@ -167,7 +167,7 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
 
 : _sr3q-valid-root!  ( root -- )
     >R
-    _sr3q-rid-h 8 1024 4 60000 R@
+    _sr3q-rid-h 8 1024 60000 R@
         STREAMS-OPROOT-TEMPLATE-INIT
         STREAMS-OPREC-S-OK = _sr3q-assert
     1 R@ SOPROOT.LOGICAL-GENERATION !
@@ -922,6 +922,15 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     STREAMS-OPATT-RECEIPT-NONE _sr3q-attempt-b SOPATT.RECEIPT-POLICY !
     _sr3q-attempt-b STREAMS-OPATT-SEAL
         STREAMS-OPREC-S-INVALID = _sr3q-assert
+    \ A bounded receipt snapshot of 0 is the memory bound; below 0 is none.
+    _sr3q-attempt-b _sr3q-valid-attempt!
+    0 _sr3q-attempt-b SOPATT.RECEIPT-BYTE-LIMIT !
+    _sr3q-attempt-b STREAMS-OPATT-SEAL
+        STREAMS-OPREC-S-OK = _sr3q-assert
+    _sr3q-attempt-b _sr3q-valid-attempt!
+    -1 _sr3q-attempt-b SOPATT.RECEIPT-BYTE-LIMIT !
+    _sr3q-attempt-b STREAMS-OPATT-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3q-assert
     _sr3q-stack ;
 
 : _sr3q-test-attempt-states  ( -- )
@@ -1134,7 +1143,7 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
 : _sr3q-test-root-record  ( -- )
     0 STREAMS-OPROOT-STRUCTURE-VALID? 0= _sr3q-assert
     -1 STREAMS-OPROOT-STRUCTURE-VALID? 0= _sr3q-assert
-    _sr3q-rid-h 8 1024 4 60000 _sr3q-root-a
+    _sr3q-rid-h 8 1024 60000 _sr3q-root-a
         STREAMS-OPROOT-TEMPLATE-INIT
         STREAMS-OPREC-S-OK = _sr3q-assert
     _sr3q-root-a STREAMS-OPROOT-SIZE
@@ -1146,7 +1155,6 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     _sr3q-root-a SOPROOT.ITEM-LIMIT @ 8 = _sr3q-assert
     _sr3q-root-a SOPROOT.PAYLOAD-BYTE-LIMIT @ 1024 =
         _sr3q-assert
-    _sr3q-root-a SOPROOT.TERMINAL-LIMIT @ 4 = _sr3q-assert
     _sr3q-root-a SOPROOT.TERMINAL-AGE-MS @ 60000 =
         _sr3q-assert
     _sr3q-root-a SOPROOT.NEXT-ACCEPTED-SEQUENCE @ 1 =
@@ -1223,12 +1231,28 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     _sr3q-root-a STREAMS-OPROOT-SEAL
         STREAMS-OPREC-S-INVALID = _sr3q-assert
 
+    \ No count bounds finished or active attempts: the volume's room does.
     _sr3q-root-a _sr3q-valid-root!
     5 _sr3q-root-a SOPROOT.ITEM-COUNT !
     2 _sr3q-root-a SOPROOT.ACTIVE-COUNT !
     3 _sr3q-root-a SOPROOT.TERMINAL-COUNT !
     _sr3q-root-a STREAMS-OPROOT-SEAL
-        STREAMS-OPREC-S-INVALID = _sr3q-assert
+        STREAMS-OPREC-S-OK = _sr3q-assert
+
+    \ Without the user's caps, the counts have no ceiling in the root.
+    _sr3q-rid-h 0 0 0 _sr3q-root-a
+        STREAMS-OPROOT-TEMPLATE-INIT
+        STREAMS-OPREC-S-OK = _sr3q-assert
+    1 _sr3q-root-a SOPROOT.LOGICAL-GENERATION !
+    _sr3q-root-a _sr3q-root-trees!
+    1000 _sr3q-root-a SOPROOT.ITEM-COUNT !
+    1000 _sr3q-root-a SOPROOT.READY-COUNT !
+    1048576 _sr3q-root-a SOPROOT.PAYLOAD-BYTES !
+    _sr3q-root-a STREAMS-OPROOT-SEAL
+        STREAMS-OPREC-S-OK = _sr3q-assert
+    _sr3q-root-a SOPROOT.ITEM-LIMIT @ 0= _sr3q-assert
+    _sr3q-root-a SOPROOT.PAYLOAD-BYTE-LIMIT @ 0= _sr3q-assert
+    _sr3q-root-a SOPROOT.TERMINAL-AGE-MS @ 0= _sr3q-assert
 
     _sr3q-root-a _sr3q-valid-root!
     1 _sr3q-root-a SOPROOT.ITEM-COUNT !
@@ -1274,28 +1298,35 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
 : _sr3q-test-root-init-nonmutation  ( -- )
     _sr3q-root-a STREAMS-OPROOT-SIZE 0xA5 FILL
     _sr3q-root-a _sr3q-root-c STREAMS-OPROOT-SIZE MOVE
-    _sr3q-rid-zero 8 1024 4 60000 _sr3q-root-a
+    _sr3q-rid-zero 8 1024 60000 _sr3q-root-a
         STREAMS-OPROOT-TEMPLATE-INIT
         STREAMS-OPREC-S-INVALID = _sr3q-assert
     _sr3q-root-a STREAMS-OPROOT-SIZE
     _sr3q-root-c STREAMS-OPROOT-SIZE
         COMPARE 0= _sr3q-assert
 
-    _sr3q-root-a 8 1024 4 60000 _sr3q-root-a
+    _sr3q-root-a 8 1024 60000 _sr3q-root-a
         STREAMS-OPROOT-TEMPLATE-INIT
         STREAMS-OPREC-S-INVALID = _sr3q-assert
     _sr3q-root-a STREAMS-OPROOT-SIZE
     _sr3q-root-c STREAMS-OPROOT-SIZE
         COMPARE 0= _sr3q-assert
 
-    _sr3q-rid-h 8 1024 9 60000 _sr3q-root-a
+    _sr3q-rid-h -1 1024 60000 _sr3q-root-a
         STREAMS-OPROOT-TEMPLATE-INIT
         STREAMS-OPREC-S-INVALID = _sr3q-assert
     _sr3q-root-a STREAMS-OPROOT-SIZE
     _sr3q-root-c STREAMS-OPROOT-SIZE
         COMPARE 0= _sr3q-assert
 
-    _sr3q-rid-h 8 0 4 60000 _sr3q-root-a
+    _sr3q-rid-h 8 -1 60000 _sr3q-root-a
+        STREAMS-OPROOT-TEMPLATE-INIT
+        STREAMS-OPREC-S-INVALID = _sr3q-assert
+    _sr3q-root-a STREAMS-OPROOT-SIZE
+    _sr3q-root-c STREAMS-OPROOT-SIZE
+        COMPARE 0= _sr3q-assert
+
+    _sr3q-rid-h 8 1024 -1 _sr3q-root-a
         STREAMS-OPROOT-TEMPLATE-INIT
         STREAMS-OPREC-S-INVALID = _sr3q-assert
     _sr3q-root-a STREAMS-OPROOT-SIZE

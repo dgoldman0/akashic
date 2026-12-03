@@ -16,6 +16,9 @@
 \ the exact egress event and durably activates the attempt before POLL may
 \ invoke START.  Terminal runtime evidence is durably committed before
 \ RELEASE retires the cell and gives it back to the pool, which disposes it.
+\ A stored payload goes into a cell within the connector's payload limit
+\ and the flow's output limit, or, where the user set none, within half
+\ the heap's free bytes at that moment (STREAMS-OPCFG-TRANSFER-BOUND).
 \ =====================================================================
 
 PROVIDED akashic-streams-opdispatch
@@ -562,9 +565,11 @@ _SOD-ID-SCRATCH-OFF 128 +
         R@ _SOD.CONNECTOR SOPCONN.PROTOCOL @ = AND
     OVER SEVT.MEDIA @ R@ _SOD.MEDIA @ = AND
     OVER SEVT.PAYLOAD-U @
-        R@ _SOD.CONNECTOR SOPCONN.PAYLOAD-BYTE-LIMIT @ <= AND
+        R@ _SOD.CONNECTOR SOPCONN.PAYLOAD-BYTE-LIMIT @
+        STREAMS-OPCFG-LIMIT-ADMITS? AND
     OVER SEVT.PAYLOAD-U @
-        R@ _SOD.FLOW-CONFIG SOPFLOW.OUTPUT-BYTE-LIMIT @ <= AND
+        R@ _SOD.FLOW-CONFIG SOPFLOW.OUTPUT-BYTE-LIMIT @
+        STREAMS-OPCFG-LIMIT-ADMITS? AND
     SWAP SEVT.PAYLOAD-DIGEST RID-PRESENT? AND
     R> DROP ;
 
@@ -724,9 +729,11 @@ _SOD-ID-SCRATCH-OFF 128 +
         R@ _SOD.CONNECTOR SOPCONN.PROFILE @ = AND
     OVER SOPATT.MEDIA @ R@ _SOD.MEDIA @ = AND
     OVER SOPATT.PAYLOAD-U @
-        R@ _SOD.CONNECTOR SOPCONN.PAYLOAD-BYTE-LIMIT @ <= AND
+        R@ _SOD.CONNECTOR SOPCONN.PAYLOAD-BYTE-LIMIT @
+        STREAMS-OPCFG-TRANSFER-BOUND <= AND
     OVER SOPATT.PAYLOAD-U @
-        R@ _SOD.FLOW-CONFIG SOPFLOW.OUTPUT-BYTE-LIMIT @ <= AND
+        R@ _SOD.FLOW-CONFIG SOPFLOW.OUTPUT-BYTE-LIMIT @
+        STREAMS-OPCFG-TRANSFER-BOUND <= AND
     SWAP SOPATT.PAYLOAD-DIGEST RID-PRESENT? AND
     R> DROP ;
 

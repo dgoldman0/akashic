@@ -86,7 +86,7 @@ The current durable model has the following semantic families:
 
 | Record | Required meaning |
 | --- | --- |
-| Connector configuration | Stable connector identity, positive configuration revision, direction, protocol/profile and one pinned endpoint identity/seal, explicit queue/retry/timeout bounds, declared idempotency contract, lifecycle policy, and an opaque credential reference rather than secret bytes; no allowlist mode is admitted without a durable allowlist authority |
+| Connector configuration | Stable connector identity, positive configuration revision, direction, protocol/profile and one pinned endpoint identity/seal, the user's optional byte and queue limits, retry and timeout policy, declared idempotency contract, lifecycle policy, and an opaque credential reference rather than secret bytes; no allowlist mode is admitted without a durable allowlist authority |
 | Flow configuration | Stable flow identity and positive revision, exact connector identities/revisions, one bounded route/transform description, enable state, and admitted operational policy |
 | Checkpoint | Connector/flow identity and revision, protocol-specific cursor/resume/subscription value, ordering fact, and the last committed checkpoint identity |
 | Outbox attempt | Stable attempt, event, connector, flow, correlation, and idempotency identities; admitted connector/flow revisions, endpoint seal, protocol/profile/media, and receipt policy/limit; payload length, SHA3-256 digest, and `PBLOB`; distinct accepted and current-ready ordering; dispatch/retry counts; current transfer/effect truth; and an optional receipt identity plus checked record reference |
@@ -122,9 +122,10 @@ remote-correlation bytes retained through receipt `PBLOB`s; the fixed
 that logical byte counter. A connector receipt policy of `NONE` admits the
 semantic receipt record needed for local effect truth but requires those
 remote-evidence lengths and bytes to remain zero. `BOUNDED` permits remote
-evidence only through the exact positive limit snapshotted into the attempt.
-The root rejects a receipt count above terminal count, nonzero receipt bytes
-with zero receipts, or an active-plus-terminal count above terminal capacity.
+evidence within the limit snapshotted into the attempt: the user's limit when
+one is set, else what memory let the connector read. The root rejects a
+receipt count above terminal count, nonzero receipt bytes with zero receipts,
+or counts past a cap the user set.
 
 Cold open accepts only the current shape and validates the complete reachable
 root before exposing configuration, queue counts, payload bytes, or delivery
@@ -154,24 +155,44 @@ exported before replacement rather than silently imposing a permanent reader.
 
 ## Capacity and exact acceptance
 
-The caller configures independent positive limits for:
+The outbox holds what its volume has room for. Its store keeps accepted work
+in its own page and segment files, so an item takes bytes for its payload
+blob, records and index rows, and no file entries; an MP64FS volume's
+128-entry table does not bound it. Room is measured as each admission starts,
+from the volume's free bytes F and the store's committed active bytes A.
+Compaction copies the live set, at most A, into free space before the old
+bank's bytes go, so an admission may append X bytes only while the volume
+keeps that copy's room afterwards: F - X >= A + X, that is X <= (F - A) / 2.
+A payload larger than this room is refused before anything is written. The
+admission then stages its blob, records, index pages and reclaim ledger, and
+before committing compares its exact growth with the room its start
+measured; past it, the proposal is aborted and the item refused, as
+`FULL-BYTES` when the item would fit without its payload and as `FULL-ITEMS`
+when even its records would not. F is taken at each admission rather than
+once per open because other applications write the same volume. A volume
+whose file system gives no free figure, such as the RAM volume of the focused
+gates, leaves the bound to the store's own refusals.
 
-- outbox items, counting every accepted item until its committed logical
-  retirement; and
-- exact logical payload bytes, summing the snapshotted payload length of every
-  such item.
+The user may set lower ceilings: an item cap and a payload-byte cap on the
+outbox, and an item cap and a byte cap on each connector's share, each 0 for
+none. A set cap counts every accepted item until its committed logical
+retirement, and the snapshotted payload length of each. Admission preflights
+the caps with overflow-safe arithmetic before starting publication. The item
+that reaches a cap exactly is accepted; the next item, or a one-byte payload
+over the remaining byte allowance, is refused as capacity with no attempt
+identity exposed, no accepted status, and no mutation of current authority.
+Item and byte caps are tested independently as well as together, and the
+room at its exact boundaries: an admission fits with room equal to the growth
+a refusal named, and one byte less refuses it.
 
-Fixed maximum semantic-record sizes and bounded indexes make the non-payload
-storage cost per retained item explicit. Terminal records and receipts remain
-inside item/retention policy until cleanup commits; merely reaching a terminal
-state does not create uncounted storage.
-
-Admission preflights both counters with overflow-safe arithmetic before
-starting publication. The item that reaches both limits exactly is accepted.
-The next item, a one-byte payload over the remaining byte allowance, or an
-item-count one-over is refused as capacity with no attempt identity exposed,
-no accepted status, and no mutation of current authority. Item capacity and
-byte capacity are tested independently as well as together.
+The capacity report names what a refusal needs. Beside the counts and the
+user's caps it carries the volume's free bytes, the store's committed bytes,
+the room one admission may take now, and, after a refusal for room, the bytes
+that admission needed. A connector's request, response, payload and receipt
+byte limits and a flow's payload and output limits are the user's as well, 0
+for none; without one, a transfer that brings stored bytes into memory, as
+dispatch does when it fills a cell, may take half the heap's free bytes at
+that moment.
 
 Hot admission reads and transactionally updates the persisted connector usage
 row rather than rescanning retained attempts. Flow active usage is likewise
@@ -245,12 +266,16 @@ operator-visible for reconciliation or an explicitly reviewed new action.
 
 ## Retention, cleanup, and finite storage
 
-Terminal retention is explicit and bounded by policy, not an incidental
-side-effect of queue processing. Policy determines which terminal states are
-retained, their maximum count and/or age, when receipts may be removed, and
-which indeterminate or cleanup-failed items remain pinned for operator
-attention. Indeterminate work is never silently expired as successful,
-failed-before, or absent.
+Finished attempts stay while the volume has room for them. When an admission
+is refused for room, room is needed: the oldest finished attempt whose
+cleanup is safe becomes due whatever its age, and a cleanup must take it,
+while indeterminate, uncertain-effect and cleanup-failed attempts stay pinned
+for operator attention. Room stays needed until an admission fits or the
+spool reopens, as it does after compaction has freed what the cleanups left
+behind, so a caller retires the oldest eligible attempts, compacts, and
+admits again. Without that need a finished attempt is due only by the user's
+terminal age, when one is set. Indeterminate work is never silently expired
+as successful, failed-before, or absent.
 
 Cleanup is another committed state transition. It first removes the item and
 its secondary index entries from the current application root, decrements the
@@ -260,9 +285,9 @@ handles retired pages under its two-root fence; compaction later copies the
 bounded live set and physically retires unreachable segment/blob storage.
 
 Capacity reporting therefore exposes current retained item count, current
-retained logical payload bytes, configured ceilings, whether admission is full
-by either dimension, the exact cleanup-failed terminal count, and the exact
-uncompacted-cleanup count. Reclaim reports retired/reusable B+tree pages
+retained logical payload bytes, the user's caps and whether either is
+reached, the volume's room and what a refused admission needed, the exact
+cleanup-failed terminal count, and the exact uncompacted-cleanup count. Reclaim reports retired/reusable B+tree pages
 separately. Storage damage, unknown format, uncertain publication, and cleanup
 uncertainty remain distinct from ordinary full capacity.
 
@@ -287,9 +312,9 @@ dispatch, remote delivery, automatic retry, receipts, or completed retention.
 The current-shape codecs, eight-tree authority, exact `PBLOB` snapshots,
 single-transaction admission, capacity boundaries, interrupted publication,
 and cold semantic/physical audits are implemented in the standalone
-operational spool. The focused admission gate passes 704 assertions in
-2,877,337,637 guest steps and 74.53 seconds; the record gate passes in
-734,515,713 guest steps.
+operational spool. The focused admission gate, with the volume's room at
+its exact boundaries, passes 938 assertions in 1,316,382,451 guest steps and
+104.25 seconds; the record gate passes in 95,145,939 guest steps.
 
 ### Landing 2 — Recovery and delivery evidence — qualified
 
@@ -309,7 +334,7 @@ persists monotonic effect truth and deterministic receipts, streams the exact
 payload and remote evidence, safely requeues only the same attempt under exact
 idempotency, refuses stale configuration, and converts cold active work into
 visible indeterminate truth. The final focused delivery/recovery/cleanup gate
-passes 415 assertions in 3,108,360,905 guest steps and 78.96 seconds,
+passes 441 assertions in 1,112,604,063 guest steps and 89.89 seconds,
 including transaction cleanup on flow saturation, cross-record evidence-time
 refusal, convergence replay without reinvoking the receipt source, unsafe
 retry refusal, terminal cleanup, and final cold receipt preservation.
@@ -329,7 +354,7 @@ output-ready result into durable acceptance, validates durable authority before
 runtime acquisition, dispatches through a fitting active cell, and preserves
 independent runtime-pool and outbox pressure. Terminal retirement selects the
 oldest policy-eligible item, pins cleanup failures and uncertain effects,
-enforces oldest-safe order under terminal-count pressure, and removes the
+enforces oldest-safe order while room is needed, and removes the
 selected attempt with its terminal, idempotency, and usage rows in one
 revision-checked publication. Item, payload, receipt, remote-evidence,
 connector-usage, cleanup-failure, and uncompacted-cleanup counters remain exact
@@ -349,11 +374,13 @@ absent, two terminal attempts and 4,104 payload bytes retained, one zero-byte
 remote receipt, one cleanup-failed terminal, no active or ready work, and zero
 uncompacted cleanups.
 
-The composed gate passes 401 assertions in 3,073,739,777 guest steps and
-89.28 seconds on its first boot, then 348 assertions in 3,771,120,192 guest
-steps and 102.19 seconds in a fresh cold process. The structural gate passes
-22 checks. Every linked gate ran sequentially with one guest core, 128 MiB of
-external memory, and its checked-in 4,000,000,000-step ceiling.
+The composed gate passes its first boot in 675,096,344 guest steps and 39.07
+seconds, then its fresh cold process in 749,238,858 guest steps and 45.39
+seconds, where it also checks the room its MP64FS volume reports at the cold
+reopen and after compaction. The structural gate passes 23 checks. Every
+linked gate ran sequentially with one guest core, 128 MiB of external memory,
+and its checked-in step ceiling: 5,000,000,000 for admission and delivery,
+4,000,000,000 for the composed gate.
 
 ## Sequential qualification plan
 
@@ -366,14 +393,16 @@ All five stages below are qualified.
    pointer-free records, exact constants, and no observation-repository
    imports.
 2. The focused atomic-admission gate covers fresh provision, exact-full and
-   one-over capacity, interrupted publication, corrupt/unknown state, and cold
-   root selection.
+   one-over user caps, the volume's room at its exact boundaries, interrupted
+   publication, corrupt/unknown state, and cold root selection.
 3. The focused recovery/delivery gate covers every attempt/effect state,
    exact retry bytes, receipts, idempotency, cancellation, staleness, and
-   visible indeterminate work, plus terminal-order cleanup, pinned uncertainty,
-   exact counter/index deletion, and cold reduced-live-set reconciliation.
+   visible indeterminate work, plus cleanup in oldest-safe order while room
+   is needed, the terminal age otherwise, pinned uncertainty, exact
+   counter/index deletion, and cold reduced-live-set reconciliation.
 4. The composed SR2-to-outbox restart gate covers independent runtime
-   and durable capacity pressure, terminal cleanup, reclaim, and finite
+   and durable capacity pressure, the room an MP64FS volume reports across a
+   cold reopen and after compaction, terminal cleanup, reclaim, and finite
    physical compaction.
 5. The architecture inventory and milestone closeout checks run after the
    focused gates pass.

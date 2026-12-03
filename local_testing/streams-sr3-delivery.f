@@ -23,6 +23,7 @@ VARIABLE _sr3d-target
 VARIABLE _sr3d-payload-a
 VARIABLE _sr3d-seed
 VARIABLE _sr3d-old-generation
+VARIABLE _sr3d-volume-free
 
 CREATE _sr3d-ops VFS-OPS-SIZE ALLOT
 CREATE _sr3d-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -156,10 +157,25 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     PERSIST-S-OK
     R> DROP ;
 
+\ The fixture's volume reports _sr3d-volume-free free bytes.
+: _sr3d-statfs  ( buffer bytes vfs -- ior )
+    2DROP
+    DUP VFS-STATFS-SIZE 0 FILL
+    1 OVER VSF.BSIZE !
+    1 OVER VSF.FRSIZE !
+    _sr3d-volume-free @ OVER VSF.BLOCKS !
+    _sr3d-volume-free @ OVER VSF.BFREE !
+    _sr3d-volume-free @ OVER VSF.BAVAIL !
+    VFS-NAME-MAX SWAP VSF.NAMEMAX !
+    0 ;
+
 : _sr3d-setup-vfs  ( -- )
     VFS-RAM-OPS _sr3d-ops VFS-OPS-SIZE MOVE
     VFS-RAM-BINDING _sr3d-binding VFS-BINDING-DESC-SIZE MOVE
     _sr3d-ops _sr3d-binding VB.OPS !
+    ['] _sr3d-statfs _sr3d-ops VFS-OP-STATFS CELLS + !
+    _sr3d-binding VB.CAPS @ VFS-CAP-STATFS OR _sr3d-binding VB.CAPS !
+    _SSP-MAX-SIGNED _sr3d-volume-free !
     4194304 A-XMEM ARENA-NEW
     DUP 0= _sr3d-assert DROP _sr3d-arena !
     _sr3d-arena @ _sr3d-binding 0 VFS-NEW
@@ -292,16 +308,23 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         _sr3d-target @ SOPCONN.PROFILE !
     STREAMS-OPCONN-ENDPOINT-PINNED
         _sr3d-target @ SOPCONN.ENDPOINT-POLICY !
-    16 _sr3d-target @ SOPCONN.REQUEST-BYTE-LIMIT !
-    16 _sr3d-target @ SOPCONN.RESPONSE-BYTE-LIMIT !
-    4 _sr3d-target @ SOPCONN.PAYLOAD-BYTE-LIMIT !
-    3 _sr3d-target @ SOPCONN.QUEUE-ITEM-LIMIT !
-    12 _sr3d-target @ SOPCONN.QUEUE-BYTE-LIMIT !
+    \ The exact connector carries the user's byte and queue caps; the
+    \ unsafe one sets none, leaving its transfers to memory and its share
+    \ of the outbox to the volume's room.
+    _sr3d-mode @ IF 16 ELSE 0 THEN
+        _sr3d-target @ SOPCONN.REQUEST-BYTE-LIMIT !
+    _sr3d-mode @ IF 16 ELSE 0 THEN
+        _sr3d-target @ SOPCONN.RESPONSE-BYTE-LIMIT !
+    _sr3d-mode @ IF 4 ELSE 0 THEN
+        _sr3d-target @ SOPCONN.PAYLOAD-BYTE-LIMIT !
+    _sr3d-mode @ IF 3 ELSE 0 THEN
+        _sr3d-target @ SOPCONN.QUEUE-ITEM-LIMIT !
+    _sr3d-mode @ IF 12 ELSE 0 THEN
+        _sr3d-target @ SOPCONN.QUEUE-BYTE-LIMIT !
     _sr3d-mode @ IF 2 ELSE 0 THEN
         _sr3d-target @ SOPCONN.RETRY-LIMIT !
     _sr3d-mode @ IF 5 ELSE 0 THEN
         _sr3d-target @ SOPCONN.RETRY-DELAY-MS !
-    0 _sr3d-target @ SOPCONN.REDIRECT-LIMIT !
     100 _sr3d-target @ SOPCONN.CONNECT-TIMEOUT-MS !
     500 _sr3d-target @ SOPCONN.OPERATION-TIMEOUT-MS !
     100 _sr3d-target @ SOPCONN.IDLE-TIMEOUT-MS !
@@ -348,8 +371,10 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         _sr3d-target @ SOPFLOW.OUTPUT-CONNECTOR-REVISION !
     1 _sr3d-target @ SOPFLOW.ROUTE-REVISION !
     1 _sr3d-target @ SOPFLOW.TRANSFORM-REVISION !
-    4 _sr3d-target @ SOPFLOW.PAYLOAD-BYTE-LIMIT !
-    4 _sr3d-target @ SOPFLOW.OUTPUT-BYTE-LIMIT !
+    _sr3d-mode @ IF 4 ELSE 0 THEN
+        _sr3d-target @ SOPFLOW.PAYLOAD-BYTE-LIMIT !
+    _sr3d-mode @ IF 4 ELSE 0 THEN
+        _sr3d-target @ SOPFLOW.OUTPUT-BYTE-LIMIT !
     1 _sr3d-target @ SOPFLOW.IN-FLIGHT-LIMIT !
     1000 _sr3d-target @ SOPFLOW.TRANSFORM-STEP-LIMIT !
     500 _sr3d-target @ SOPFLOW.TIMEOUT-MS !
@@ -595,7 +620,9 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
 
 : _sr3d-first-land  ( -- )
     _sr3d-bind-a STREAMS-SPOOL-S-ABSENT _sr3d-status
-    _sr3d-authority 3 12 3 50
+    \ No user caps on the outbox: the volume's room bounds it.  Finished
+    \ attempts become due after 50 ms.
+    _sr3d-authority 0 0 50
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-PROVISION STREAMS-SPOOL-S-OK _sr3d-status
 
@@ -861,10 +888,40 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         STREAMS-SPOOL-READY@ STREAMS-SPOOL-S-NOT-FOUND _sr3d-status
     _sr3d-stack ;
 
+: _sr3d-cleanup-request!  ( -- )
+    _sr3d-payload-exact 4 -1 _sr3d-request _sr3d-request!
+    2 _sr3d-request SPOOLREQ.CONNECTOR-REVISION !
+    2 _sr3d-request SPOOLREQ.FLOW-REVISION !
+    _sr3d-request STREAMS-SPOOL-REQUEST-VALID? _sr3d-assert ;
+
 : _sr3d-cleanup-and-final-cold  ( -- )
-    \ Terminal-count pressure skips the older pinned indeterminate attempt
-    \ and identifies the oldest safe terminal attempt.  A different target
-    \ cannot bypass that order while pressure is active.
+    \ With every attempt finished and none past its age, nothing is due.
+    330 _sr3d-ready
+        _sr3d-current-spool @ _sr3d-current-work @
+        STREAMS-SPOOL-CLEANUP-CANDIDATE@
+        STREAMS-SPOOL-S-NOT-FOUND _sr3d-status
+
+    \ The volume runs short: the next admission is refused for room, and
+    \ room is needed until an admission fits.
+    0 _sr3d-volume-free !
+    _sr3d-cleanup-request!
+    _sr3d-store-a PSTORE-GENERATION@ _sr3d-old-generation !
+    _sr3d-request _sr3d-result-cleanup
+        _sr3d-current-spool @ _sr3d-current-work @
+        STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-FULL-BYTES _sr3d-status
+    _sr3d-store-a PSTORE-GENERATION@
+        _sr3d-old-generation @ = _sr3d-assert
+    _sr3d-capacity@
+        DUP SPOOLCAP.ITEM-COUNT @ 3 = _sr3d-assert
+        DUP SPOOLCAP.VOLUME-FREE @ 0= _sr3d-assert
+        DUP SPOOLCAP.ROOM @ 0= _sr3d-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 4 = _sr3d-assert
+        SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED = _sr3d-assert
+
+    \ While room is needed, the oldest safe finished attempt is due
+    \ whatever its age; the older pinned indeterminate attempt is skipped,
+    \ and a different target cannot bypass that order.
     330 _sr3d-ready
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-CLEANUP-CANDIDATE@
@@ -928,10 +985,30 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         DUP SPOOLCAP.RECEIPT-COUNT @ 0= _sr3d-assert
         DUP SPOOLCAP.RECEIPT-BYTES @ 0= _sr3d-assert
         DUP SPOOLCAP.CLEANUP-FAILED-COUNT @ 0= _sr3d-assert
-        SPOOLCAP.UNCOMPACTED-CLEANUP-COUNT @ 1 = _sr3d-assert
+        DUP SPOOLCAP.UNCOMPACTED-CLEANUP-COUNT @ 1 = _sr3d-assert
+        SPOOLCAP.ROOM-NEEDED @ 4 = _sr3d-assert
 
-    \ With pressure relieved, the stale attempt remains retained until its
-    \ configured age expires.  The indeterminate attempt remains pinned.
+    \ Room is still needed, so the next oldest safe attempt is due now.
+    330 _sr3d-ready
+        _sr3d-current-spool @ _sr3d-current-work @
+        STREAMS-SPOOL-CLEANUP-CANDIDATE@
+        STREAMS-SPOOL-S-OK _sr3d-status
+    _sr3d-ready SOPATT.ATTEMPT-ID
+        _sr3d-result-stale SPOOLRESULT.ATTEMPT-ID RID= _sr3d-assert
+
+    \ Once compaction has freed what the cleanup left, the volume has room
+    \ again: the admission fits and room is no longer needed.
+    _SSP-MAX-SIGNED _sr3d-volume-free !
+    _sr3d-request _sr3d-result-cleanup
+        _sr3d-current-spool @ _sr3d-current-work @
+        STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-OK _sr3d-status
+    _sr3d-capacity@
+        DUP SPOOLCAP.ITEM-COUNT @ 3 = _sr3d-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3d-assert
+        SPOOLCAP.FLAGS @ 0= _sr3d-assert
+
+    \ Without that need, the stale attempt stays until its configured age
+    \ expires.  The indeterminate attempt remains pinned.
     400 _sr3d-ready
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-CLEANUP-CANDIDATE@
@@ -954,16 +1031,9 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3d-result-stale SPOOLRESULT.ATTEMPT-ID
         _sr3d-attempt@ STREAMS-SPOOL-S-NOT-FOUND _sr3d-status
 
-    \ Reusing the newly freed capacity, create a terminal cleanup failure.
-    \ ACCEPTED work is rejected before a cleanup transaction, and the later
-    \ cleanup error remains an exact pinned terminal count.
-    _sr3d-payload-exact 4 -1 _sr3d-request _sr3d-request!
-    2 _sr3d-request SPOOLREQ.CONNECTOR-REVISION !
-    2 _sr3d-request SPOOLREQ.FLOW-REVISION !
-    _sr3d-request STREAMS-SPOOL-REQUEST-VALID? _sr3d-assert
-    _sr3d-request _sr3d-result-cleanup
-        _sr3d-current-spool @ _sr3d-current-work @
-        STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-OK _sr3d-status
+    \ The item admitted once room returned becomes a terminal cleanup
+    \ failure.  ACCEPTED work is rejected before a cleanup transaction,
+    \ and the later cleanup error remains an exact pinned terminal count.
     _sr3d-store-a PSTORE-GENERATION@ _sr3d-old-generation !
     _sr3d-result-cleanup SPOOLRESULT.ATTEMPT-ID
         1 600 _sr3d-attempt

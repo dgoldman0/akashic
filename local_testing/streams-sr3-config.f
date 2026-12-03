@@ -74,7 +74,6 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     32768 R@ SOPCONN.QUEUE-BYTE-LIMIT !
     3 R@ SOPCONN.RETRY-LIMIT !
     100 R@ SOPCONN.RETRY-DELAY-MS !
-    2 R@ SOPCONN.REDIRECT-LIMIT !
     1000 R@ SOPCONN.CONNECT-TIMEOUT-MS !
     5000 R@ SOPCONN.OPERATION-TIMEOUT-MS !
     1000 R@ SOPCONN.IDLE-TIMEOUT-MS !
@@ -369,9 +368,17 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     1 _sr3c-connector-b SOPCONN.RECEIPT-BYTE-LIMIT !
     _sr3c-connector-b STREAMS-OPCONN-SEAL
         STREAMS-OPREC-S-OK = _sr3c-assert
+    \ A bounded receipt without a user limit is bounded by memory as the
+    \ connector reads it; a negative limit is no limit.
     _sr3c-connector-b _sr3c-valid-connector!
     STREAMS-OPCONN-RECEIPT-BOUNDED
         _sr3c-connector-b SOPCONN.RECEIPT-POLICY !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-OK = _sr3c-assert
+    _sr3c-connector-b _sr3c-valid-connector!
+    STREAMS-OPCONN-RECEIPT-BOUNDED
+        _sr3c-connector-b SOPCONN.RECEIPT-POLICY !
+    -1 _sr3c-connector-b SOPCONN.RECEIPT-BYTE-LIMIT !
     _sr3c-connector-b STREAMS-OPCONN-SEAL
         STREAMS-OPREC-S-INVALID = _sr3c-assert
     2 ['] SOPCONN.RECEIPT-POLICY _sr3c-connector-field-invalid
@@ -427,18 +434,23 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     0 ['] SOPCONN.REVISION _sr3c-connector-field-invalid
     0 ['] SOPCONN.PROTOCOL _sr3c-connector-field-invalid
     0 ['] SOPCONN.PROFILE _sr3c-connector-field-invalid
-    0 ['] SOPCONN.REQUEST-BYTE-LIMIT _sr3c-connector-field-invalid
-    0 ['] SOPCONN.RESPONSE-BYTE-LIMIT _sr3c-connector-field-invalid
-    0 ['] SOPCONN.PAYLOAD-BYTE-LIMIT _sr3c-connector-field-invalid
-    0 ['] SOPCONN.QUEUE-ITEM-LIMIT _sr3c-connector-field-invalid
-    0 ['] SOPCONN.QUEUE-BYTE-LIMIT _sr3c-connector-field-invalid
+    \ The byte and queue limits are the user's: 0 sets none.
+    0 ['] SOPCONN.REQUEST-BYTE-LIMIT _sr3c-connector-field-valid
+    0 ['] SOPCONN.RESPONSE-BYTE-LIMIT _sr3c-connector-field-valid
+    0 ['] SOPCONN.PAYLOAD-BYTE-LIMIT _sr3c-connector-field-valid
+    0 ['] SOPCONN.QUEUE-ITEM-LIMIT _sr3c-connector-field-valid
+    0 ['] SOPCONN.QUEUE-BYTE-LIMIT _sr3c-connector-field-valid
+    -1 ['] SOPCONN.REQUEST-BYTE-LIMIT _sr3c-connector-field-invalid
+    -1 ['] SOPCONN.RESPONSE-BYTE-LIMIT _sr3c-connector-field-invalid
+    -1 ['] SOPCONN.PAYLOAD-BYTE-LIMIT _sr3c-connector-field-invalid
+    -1 ['] SOPCONN.QUEUE-ITEM-LIMIT _sr3c-connector-field-invalid
+    -1 ['] SOPCONN.QUEUE-BYTE-LIMIT _sr3c-connector-field-invalid
     0 ['] SOPCONN.CONNECT-TIMEOUT-MS _sr3c-connector-field-invalid
     0 ['] SOPCONN.OPERATION-TIMEOUT-MS
         _sr3c-connector-field-invalid
     0 ['] SOPCONN.IDLE-TIMEOUT-MS _sr3c-connector-field-invalid
     -1 ['] SOPCONN.RETRY-LIMIT _sr3c-connector-field-invalid
     -1 ['] SOPCONN.RETRY-DELAY-MS _sr3c-connector-field-invalid
-    -1 ['] SOPCONN.REDIRECT-LIMIT _sr3c-connector-field-invalid
     -1 ['] SOPCONN.CONFIGURED-MS _sr3c-connector-field-invalid
     1 ['] SOPCONN.FLAGS _sr3c-connector-field-invalid
 
@@ -455,6 +467,25 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     4096 _sr3c-connector-b SOPCONN.QUEUE-BYTE-LIMIT !
     _sr3c-connector-b STREAMS-OPCONN-SEAL
         STREAMS-OPREC-S-OK = _sr3c-assert
+    \ The queue's byte cap bounds the payload limit only when both are set.
+    _sr3c-connector-b _sr3c-valid-connector!
+    0 _sr3c-connector-b SOPCONN.PAYLOAD-BYTE-LIMIT !
+    4095 _sr3c-connector-b SOPCONN.QUEUE-BYTE-LIMIT !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-OK = _sr3c-assert
+
+    \ A user limit admits up to itself; 0 admits anything.  A transfer
+    \ under no limit takes half the heap's free bytes.
+    4 4 STREAMS-OPCFG-LIMIT-ADMITS? _sr3c-assert
+    5 4 STREAMS-OPCFG-LIMIT-ADMITS? 0= _sr3c-assert
+    _SOPREC-MAX-SIGNED 0 STREAMS-OPCFG-LIMIT-ADMITS? _sr3c-assert
+    4 5 STREAMS-OPCFG-LIMITS-ORDERED? _sr3c-assert
+    5 4 STREAMS-OPCFG-LIMITS-ORDERED? 0= _sr3c-assert
+    5 0 STREAMS-OPCFG-LIMITS-ORDERED? _sr3c-assert
+    0 4 STREAMS-OPCFG-LIMITS-ORDERED? _sr3c-assert
+    7 STREAMS-OPCFG-TRANSFER-BOUND 7 = _sr3c-assert
+    0 STREAMS-OPCFG-TRANSFER-BOUND
+        CARENA-HEAP-FREE STREAMS-OPCFG-TRANSFER-SHARE / = _sr3c-assert
 
     _sr3c-connector-b _sr3c-valid-connector!
     999 _sr3c-connector-b SOPCONN.OPERATION-TIMEOUT-MS !
@@ -532,8 +563,10 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     0 ['] SOPFLOW.OUTPUT-CONNECTOR-REVISION _sr3c-flow-field-invalid
     0 ['] SOPFLOW.ROUTE-REVISION _sr3c-flow-field-invalid
     0 ['] SOPFLOW.TRANSFORM-REVISION _sr3c-flow-field-invalid
-    0 ['] SOPFLOW.PAYLOAD-BYTE-LIMIT _sr3c-flow-field-invalid
-    0 ['] SOPFLOW.OUTPUT-BYTE-LIMIT _sr3c-flow-field-invalid
+    0 ['] SOPFLOW.PAYLOAD-BYTE-LIMIT _sr3c-flow-field-valid
+    0 ['] SOPFLOW.OUTPUT-BYTE-LIMIT _sr3c-flow-field-valid
+    -1 ['] SOPFLOW.PAYLOAD-BYTE-LIMIT _sr3c-flow-field-invalid
+    -1 ['] SOPFLOW.OUTPUT-BYTE-LIMIT _sr3c-flow-field-invalid
     0 ['] SOPFLOW.IN-FLIGHT-LIMIT _sr3c-flow-field-invalid
     0 ['] SOPFLOW.TRANSFORM-STEP-LIMIT _sr3c-flow-field-invalid
     0 ['] SOPFLOW.TIMEOUT-MS _sr3c-flow-field-invalid

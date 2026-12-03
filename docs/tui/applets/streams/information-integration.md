@@ -243,7 +243,10 @@ ready/active/terminal transitions, exact payload redispatch, deterministic
 receipt evidence, cold active-to-indeterminate recovery, stale-revision
 refusal, safe same-attempt requeue under exact idempotency, and exact
 policy-eligible logical terminal cleanup while uncertain or cleanup-failed
-work remains pinned. The operational dispatcher snapshots an exact SR2
+work remains pinned. It holds what its volume has room for, keeping the room
+to compact its store, with the user's item and byte caps below that, and
+finished attempts stay until an admission needs their room or the user's
+terminal age passes. The operational dispatcher snapshots an exact SR2
 output-ready result into that authority and dispatches accepted work through a
 fitting cell. The finite current-shape compactor rebuilds the live primary
 families, blobs, derived indexes, and usage into the inactive bank, publishes
@@ -495,18 +498,16 @@ cross-request cleanup.
 
 SR3 earns the operational-durability portion of `offline-contract`.
 [`test_streams_sr3_static.py`](../../../../local_testing/test_streams_sr3_static.py)
-passes 22 structural checks. The focused admission gate passes 704 assertions
-in 2,877,337,637 guest steps and 74.53 seconds, and the focused
-delivery/recovery/cleanup gate passes 415 assertions in 3,108,360,905 guest
-steps and 78.96 seconds. The composed gate passes 401 assertions in
-3,073,739,777 guest steps and 89.28 seconds on its first boot, then 348
-assertions in 3,771,120,192 guest steps and 102.19 seconds in a fresh cold
-process. That journey advances from nonempty bank 0 and empty bank 1 through
+passes 23 structural checks. The focused admission gate passes 938 assertions
+in 1,316,382,451 guest steps and 104.25 seconds, and the focused
+delivery/recovery/cleanup gate passes 441 assertions in 1,112,604,063 guest
+steps and 89.89 seconds. The composed gate passes its first boot in
+675,096,344 guest steps and 39.07 seconds, then a fresh cold process in
+749,238,858 guest steps and 45.39 seconds. That journey advances from nonempty bank 0 and empty bank 1 through
 bounded rebuild, publish, mirror, and cleanup; cold reopen selects nonempty
 bank 1 after both old-bank files report zero physical bytes and validates the
 exact surviving live set. The linked gates run sequentially with one guest
-core, 128 MiB of external memory, and the checked-in
-4,000,000,000-step ceiling.
+core, 128 MiB of external memory, and their checked-in step ceilings.
 
 `streams.f` wiring, applet capabilities, Desk hosting, live HTTP/TLS, live
 connectivity, hardware parity, and SR6 production workload/profile

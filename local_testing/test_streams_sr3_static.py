@@ -637,6 +637,43 @@ def test_streams_sr3_lifecycle_surface_is_exact_and_safe_only() -> None:
     assert operational_words.isdisjoint(forbidden)
 
 
+def test_streams_sr3_limits_are_the_volume_and_the_users() -> None:
+    records = _defined_words(OPERATIONAL_RECORDS)
+    config = _defined_words(OPERATIONAL_CONFIG_RECORDS)
+    spool = _defined_words(OPERATIONAL_SPOOL)
+    operational_words = set().union(*map(_defined_words, CURRENT_SR3_MODULES))
+
+    # The outbox's ceiling is the volume's room; no count bounds finished
+    # attempts, and connectors carry no redirect count.
+    assert not {
+        word
+        for word in operational_words
+        if "TERMINAL-LIMIT" in word or "REDIRECT" in word
+    }
+    assert {
+        "SOPROOT.ITEM-LIMIT",
+        "SOPROOT.PAYLOAD-BYTE-LIMIT",
+        "SOPROOT.TERMINAL-AGE-MS",
+    } <= records
+    assert {
+        "STREAMS-OPCFG-LIMIT-ADMITS?",
+        "STREAMS-OPCFG-LIMITS-ORDERED?",
+        "STREAMS-OPCFG-TRANSFER-BOUND",
+    } <= config
+    assert {
+        "SPOOLCAP.VOLUME-FREE",
+        "SPOOLCAP.STORE-BYTES",
+        "SPOOLCAP.ROOM",
+        "SPOOLCAP.ROOM-NEEDED",
+        "STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED",
+    } <= spool
+    assert "VFS-STATFS" in _forth_code(_source(OPERATIONAL_SPOOL))
+    assert "PSTORE-PROPOSED-ROOT@" in _forth_code(_source(OPERATIONAL_SPOOL))
+    assert "STREAMS-OPCFG-TRANSFER-BOUND" in _forth_code(
+        _source(OPERATIONAL_DISPATCH)
+    )
+
+
 def test_streams_sr3_configuration_embeds_no_secret_or_runtime_handle() -> None:
     words = _defined_words(OPERATIONAL_CONFIG_RECORDS)
     forbidden_handle_terms = (

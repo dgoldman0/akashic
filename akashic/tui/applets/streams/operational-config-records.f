@@ -15,6 +15,7 @@
 PROVIDED akashic-streams-opconfig-records
 
 REQUIRE operational-records.f
+REQUIRE ../../../utils/chunk-arena.f
 
 \ ---------------------------------------------------------------------
 \ Current semantic kinds and closed policy domains
@@ -72,6 +73,25 @@ REQUIRE operational-records.f
 : _SOPCFG-CLOSED?  ( value low high -- flag )
     >R OVER <= SWAP R> <= AND ;
 
+\ A user limit: 0 for none, else the most it allows.
+: STREAMS-OPCFG-LIMIT-ADMITS?  ( value limit -- flag )
+    DUP 0= IF 2DROP -1 EXIT THEN
+    <= ;
+
+\ Two user limits where LOWER may not pass UPPER, when both are set.
+: STREAMS-OPCFG-LIMITS-ORDERED?  ( lower upper -- flag )
+    OVER 0= OVER 0= OR IF 2DROP -1 EXIT THEN
+    <= ;
+
+\ The bytes one transfer may bring into memory under a byte limit: the
+\ limit when the user set one, else half the heap's free bytes at the
+\ call, the share Streams' decoders take, leaving the rest to the system.
+2 CONSTANT STREAMS-OPCFG-TRANSFER-SHARE
+
+: STREAMS-OPCFG-TRANSFER-BOUND  ( limit -- bytes )
+    DUP IF EXIT THEN
+    DROP CARENA-HEAP-FREE STREAMS-OPCFG-TRANSFER-SHARE / ;
+
 : _SOPCFG-SEAL-MATCHES?  ( record exact-u -- flag )
     >R
     DUP SOPREC.SEAL RID-PRESENT? 0= IF
@@ -97,6 +117,15 @@ REQUIRE operational-records.f
 \ ---------------------------------------------------------------------
 \ Exact current connector configuration - 512 bytes
 \ ---------------------------------------------------------------------
+\ The request, response, payload and receipt byte limits and the queue
+\ limits are the user's: 0 sets none.  A byte limit of 0 leaves each
+\ transfer to memory, half the heap's free bytes when the bytes come in
+\ (STREAMS-SPOOL-TRANSFER-BOUND), and queue limits of 0 leave the
+\ connector's share of the outbox to the volume's room.  Retries, their
+\ delay and the timeouts are the connector's declared behavior.  The
+\ record carries no redirect count: whoever follows redirects for a
+\ connector kind detects a cycle and stops at the operation's timeout,
+\ and RFC 9110 sets no count.
 
  64 CONSTANT _SOPC-CONNECTOR-ID
  96 CONSTANT _SOPC-ENDPOINT-ID
@@ -115,19 +144,18 @@ REQUIRE operational-records.f
 272 CONSTANT _SOPC-QUEUE-BYTE-LIMIT
 280 CONSTANT _SOPC-RETRY-LIMIT
 288 CONSTANT _SOPC-RETRY-DELAY-MS
-296 CONSTANT _SOPC-REDIRECT-LIMIT
-304 CONSTANT _SOPC-CONNECT-TIMEOUT-MS
-312 CONSTANT _SOPC-OPERATION-TIMEOUT-MS
-320 CONSTANT _SOPC-IDLE-TIMEOUT-MS
-328 CONSTANT _SOPC-RECEIPT-POLICY
-336 CONSTANT _SOPC-RECEIPT-BYTE-LIMIT
-344 CONSTANT _SOPC-IDEMPOTENCY-POLICY
-352 CONSTANT _SOPC-LIFECYCLE
-360 CONSTANT _SOPC-ENABLED
-368 CONSTANT _SOPC-HEALTH
-376 CONSTANT _SOPC-CONFIGURED-MS
-384 CONSTANT _SOPC-FLAGS
-392 CONSTANT _SOPC-RESERVED
+296 CONSTANT _SOPC-CONNECT-TIMEOUT-MS
+304 CONSTANT _SOPC-OPERATION-TIMEOUT-MS
+312 CONSTANT _SOPC-IDLE-TIMEOUT-MS
+320 CONSTANT _SOPC-RECEIPT-POLICY
+328 CONSTANT _SOPC-RECEIPT-BYTE-LIMIT
+336 CONSTANT _SOPC-IDEMPOTENCY-POLICY
+344 CONSTANT _SOPC-LIFECYCLE
+352 CONSTANT _SOPC-ENABLED
+360 CONSTANT _SOPC-HEALTH
+368 CONSTANT _SOPC-CONFIGURED-MS
+376 CONSTANT _SOPC-FLAGS
+384 CONSTANT _SOPC-RESERVED
 512 CONSTANT STREAMS-OPCONN-SIZE
 
 : SOPCONN.CONNECTOR-ID       ( connector -- rid )
@@ -159,8 +187,6 @@ REQUIRE operational-records.f
 : SOPCONN.RETRY-LIMIT        ( connector -- a ) _SOPC-RETRY-LIMIT + ;
 : SOPCONN.RETRY-DELAY-MS     ( connector -- a )
     _SOPC-RETRY-DELAY-MS + ;
-: SOPCONN.REDIRECT-LIMIT     ( connector -- a )
-    _SOPC-REDIRECT-LIMIT + ;
 : SOPCONN.CONNECT-TIMEOUT-MS ( connector -- a )
     _SOPC-CONNECT-TIMEOUT-MS + ;
 : SOPCONN.OPERATION-TIMEOUT-MS ( connector -- a )
@@ -204,7 +230,7 @@ REQUIRE operational-records.f
     STREAMS-OPCONN-RECEIPT-BOUNDED <> IF
         DROP 0 EXIT
     THEN
-    SOPCONN.RECEIPT-BYTE-LIMIT @ _SOPCFG-POSITIVE? ;
+    SOPCONN.RECEIPT-BYTE-LIMIT @ _SOPREC-NONNEG? ;
 
 : _SOPCONN-LIFECYCLE?  ( connector -- flag )
     DUP SOPCONN.LIFECYCLE @
@@ -232,22 +258,21 @@ REQUIRE operational-records.f
     DUP SOPCONN.ENDPOINT-POLICY @
         STREAMS-OPCONN-ENDPOINT-PINNED <> IF DROP 0 EXIT THEN
     DUP _SOPCONN-CREDENTIAL? 0= IF DROP 0 EXIT THEN
-    DUP SOPCONN.REQUEST-BYTE-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPCONN.REQUEST-BYTE-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPCONN.RESPONSE-BYTE-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPCONN.RESPONSE-BYTE-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPCONN.PAYLOAD-BYTE-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPCONN.PAYLOAD-BYTE-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPCONN.QUEUE-ITEM-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPCONN.QUEUE-ITEM-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPCONN.QUEUE-BYTE-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPCONN.QUEUE-BYTE-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPCONN.QUEUE-BYTE-LIMIT @
-        OVER SOPCONN.PAYLOAD-BYTE-LIMIT @ < IF DROP 0 EXIT THEN
+    DUP SOPCONN.PAYLOAD-BYTE-LIMIT @
+        OVER SOPCONN.QUEUE-BYTE-LIMIT @ STREAMS-OPCFG-LIMITS-ORDERED? 0=
+        IF DROP 0 EXIT THEN
     DUP SOPCONN.RETRY-LIMIT @ _SOPREC-NONNEG? 0= IF DROP 0 EXIT THEN
     DUP SOPCONN.RETRY-DELAY-MS @ _SOPREC-NONNEG? 0=
-        IF DROP 0 EXIT THEN
-    DUP SOPCONN.REDIRECT-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
     DUP SOPCONN.CONNECT-TIMEOUT-MS @ _SOPCFG-POSITIVE? 0=
         IF DROP 0 EXIT THEN
@@ -413,9 +438,9 @@ REQUIRE operational-records.f
         IF DROP 0 EXIT THEN
     DUP SOPFLOW.TRANSFORM-REVISION @ _SOPCFG-POSITIVE? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPFLOW.PAYLOAD-BYTE-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPFLOW.PAYLOAD-BYTE-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPFLOW.OUTPUT-BYTE-LIMIT @ _SOPCFG-POSITIVE? 0=
+    DUP SOPFLOW.OUTPUT-BYTE-LIMIT @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
     DUP SOPFLOW.IN-FLIGHT-LIMIT @ _SOPCFG-POSITIVE? 0=
         IF DROP 0 EXIT THEN
@@ -647,7 +672,7 @@ STREAMS-OPREC-HEADER-SIZE 64 <> [IF]
     _SOPCFG-GEOMETRY-ABORT
 [THEN]
 
-STREAMS-OPCONN-SIZE _SOPC-RESERVED - 120 <> [IF]
+STREAMS-OPCONN-SIZE _SOPC-RESERVED - 128 <> [IF]
     _SOPCFG-GEOMETRY-ABORT
 [THEN]
 

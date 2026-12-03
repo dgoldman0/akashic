@@ -104,6 +104,7 @@ VARIABLE _sr3c-expected-profile
 VARIABLE _sr3c-expected-poll-status
 VARIABLE _sr3c-starts-before
 VARIABLE _sr3c-generation-before
+VARIABLE _sr3c-room-before
 
 0 CONSTANT _SR3C-REMOTE-DELIVER
 1 CONSTANT _SR3C-REMOTE-FAIL-SIGNED
@@ -182,6 +183,7 @@ CREATE _sr3c-delivered-id RID-SIZE ALLOT
 CREATE _sr3c-failure-id RID-SIZE ALLOT
 CREATE _sr3c-large-id RID-SIZE ALLOT
 
+CREATE _sr3c-statfs VFS-STATFS-SIZE ALLOT
 CREATE _sr3c-small-delivered 9 ALLOT
 CREATE _sr3c-small-failure 7 ALLOT
 CREATE _sr3c-small-refused 7 ALLOT
@@ -440,14 +442,15 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     STREAMS-OPCONN-DIRECTION-EGRESS R@ SOPCONN.DIRECTION !
     STREAMS-OPCONN-ENDPOINT-PINNED R@ SOPCONN.ENDPOINT-POLICY !
     STREAMS-OPCONN-CREDENTIAL-NONE R@ SOPCONN.CREDENTIAL-POLICY !
-    5000 R@ SOPCONN.REQUEST-BYTE-LIMIT !
-    5000 R@ SOPCONN.RESPONSE-BYTE-LIMIT !
-    4113 R@ SOPCONN.PAYLOAD-BYTE-LIMIT !
+    \ No byte limits: each transfer takes what memory allows.  The queue
+    \ caps stay, the user's share of the outbox for this connector.
+    0 R@ SOPCONN.REQUEST-BYTE-LIMIT !
+    0 R@ SOPCONN.RESPONSE-BYTE-LIMIT !
+    0 R@ SOPCONN.PAYLOAD-BYTE-LIMIT !
     3 R@ SOPCONN.QUEUE-ITEM-LIMIT !
     4113 R@ SOPCONN.QUEUE-BYTE-LIMIT !
     0 R@ SOPCONN.RETRY-LIMIT !
     0 R@ SOPCONN.RETRY-DELAY-MS !
-    0 R@ SOPCONN.REDIRECT-LIMIT !
     100 R@ SOPCONN.CONNECT-TIMEOUT-MS !
     1000 R@ SOPCONN.OPERATION-TIMEOUT-MS !
     100 R@ SOPCONN.IDLE-TIMEOUT-MS !
@@ -482,8 +485,8 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     1 _sr3c-opflow SOPFLOW.OUTPUT-CONNECTOR-REVISION !
     1 _sr3c-opflow SOPFLOW.ROUTE-REVISION !
     1 _sr3c-opflow SOPFLOW.TRANSFORM-REVISION !
-    4113 _sr3c-opflow SOPFLOW.PAYLOAD-BYTE-LIMIT !
-    4113 _sr3c-opflow SOPFLOW.OUTPUT-BYTE-LIMIT !
+    0 _sr3c-opflow SOPFLOW.PAYLOAD-BYTE-LIMIT !
+    0 _sr3c-opflow SOPFLOW.OUTPUT-BYTE-LIMIT !
     1 _sr3c-opflow SOPFLOW.IN-FLIGHT-LIMIT !
     1000 _sr3c-opflow SOPFLOW.TRANSFORM-STEP-LIMIT !
     1000 _sr3c-opflow SOPFLOW.TIMEOUT-MS !
@@ -1639,7 +1642,9 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
 
 : _sr3c-first-journey  ( -- )
     _sr3c-spool-bind STREAMS-SPOOL-S-ABSENT _sr3c-status
-    _sr3c-authority 3 4113 3 10000
+    \ The user caps the outbox at three items and 4,113 bytes, and lets
+    \ finished attempts go 1 ms after they finish, oldest first.
+    _sr3c-authority 3 4113 1
         _sr3c-current-spool @ _sr3c-current-work @
         STREAMS-SPOOL-PROVISION
         STREAMS-SPOOL-S-OK _sr3c-status
@@ -1687,8 +1692,31 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-local-starts @ 0= _sr3c-assert
     _sr3c-runtime-clean? _sr3c-assert ;
 
+: _sr3c-volume-free  ( -- bytes )
+    _sr3c-statfs VFS-STATFS-SIZE _sr3c-vfs @ VFS-STATFS
+        0= _sr3c-assert
+    _sr3c-statfs VSF.BAVAIL @ _sr3c-statfs VSF.FRSIZE @ * ;
+
+: _sr3c-store-bytes  ( -- bytes )
+    _sr3c-store PSTORE-CURRENT-ROOT@
+    DUP PROOTV.PAGE-COUNT @ PERSIST-PAGE-SIZE *
+    SWAP PROOTV.SEGMENT-TAIL @ + ;
+
+\ The outbox's room is what the MP64FS volume reports now: half of what is
+\ free past the store's own bytes, so compaction can always copy it.
+: _sr3c-check-volume-room  ( -- room )
+    _sr3c-capacity@
+        DUP SPOOLCAP.VOLUME-FREE @ _sr3c-volume-free = _sr3c-assert
+        DUP SPOOLCAP.STORE-BYTES @ _sr3c-store-bytes = _sr3c-assert
+        DUP SPOOLCAP.ROOM @
+            OVER SPOOLCAP.VOLUME-FREE @ 2 PICK SPOOLCAP.STORE-BYTES @ -
+            2/ = _sr3c-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3c-assert
+        SPOOLCAP.ROOM @ DUP 0> _sr3c-assert ;
+
 : _sr3c-cold-journey  ( -- )
     _sr3c-spool-bind STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-check-volume-room _sr3c-room-before !
     \ The bridge receives fresh runtime descriptors and current semantic
     \ config; no runtime address was recovered from disk.
     _sr3c-setup-operational-config
@@ -1701,6 +1729,8 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-logical-cleanup
     _sr3c-compact-live-set
     _sr3c-check-compacted-live-set
+    \ Compaction gives the old bank's bytes back to the volume.
+    _sr3c-check-volume-room _sr3c-room-before @ > _sr3c-assert
     _sr3c-remote-starts @ 1 = _sr3c-assert
     _sr3c-remote-polls @ 0= _sr3c-assert
     _sr3c-remote-cancels @ 0= _sr3c-assert
