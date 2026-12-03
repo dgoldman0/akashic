@@ -3,8 +3,8 @@
 The writers of the user volume run one operation each on MegaPad's native
 simulator: Pad's save through a replacement bound in a place, File
 Explorer's copy of a file and of a folder and its move between places, the
-Agent's first save of a conversation and a later one, and Streams
-provisioning its repository.  The machine is cut at each flush in turn.  The simulator lands a write in the medium when the guest makes it,
+Agent's first save of a conversation and a later one.  The machine is cut
+at each flush in turn.  The simulator lands a write in the medium when the guest makes it,
 so the medium as the first request after a flush finds it holds everything
 written before that flush and nothing after: what a power cut there leaves.
 A storage observer records the blocks each stretch between flushes changed,
@@ -431,63 +431,8 @@ AGENT_FIRST_SAVE = Operation(
     host=lambda image: None,
 )
 
-# Streams' repository in records/own, as its runtime owner keeps it, with
-# the page caches and work its repository test gives it.
-STREAMS = SUITE + r"""
-CREATE T-C0 PERSIST-PAGE-CACHE-SIZE ALLOT
-CREATE T-C1 PERSIST-PAGE-CACHE-SIZE ALLOT
-PERSIST-PAGE-CACHE-FRAME-SIZE 2 * XBUF T-C0M
-PERSIST-PAGE-CACHE-FRAME-SIZE 2 * XBUF T-C1M
-GUARD T-G
-STREAMS-REPOSITORY-SIZE XBUF T-R
-STREAMS-REPOSITORY-WORK-SIZE XBUF T-W
-STREAMS-REPOSITORY-RECORD-BUFFER-MIN XBUF T-RBUF
-65536 XBUF T-AMAP
-CREATE T-AUTH RID-SIZE ALLOT  T-AUTH RID-SIZE 0x61 FILL
-T-C0M PERSIST-PAGE-CACHE-FRAME-SIZE 2 * 2 T-C0 PPAGE-CACHE-INIT THROW
-T-C1M PERSIST-PAGE-CACHE-FRAME-SIZE 2 * 2 T-C1 PPAGE-CACHE-INIT THROW
-: T-REPO  ( -- status )
-    S" /records/own" USERVOL-VFS T-C0 T-C1 T-G 0 0 T-R STREAMS-REPOSITORY-INIT
-    ?DUP IF EXIT THEN
-    T-AMAP 65536 T-RBUF STREAMS-REPOSITORY-RECORD-BUFFER-MIN T-R T-W
-        STREAMS-REPOSITORY-WORK-INIT ;
-: T-LOAD-REPO  ( -- status )  T-R T-W STREAMS-REPOSITORY-LOAD ;
-\ Provision the repository the way its owner does on a volume without one.
-: T-PROVISION  ( -- status )
-    T-REPO ?DUP IF EXIT THEN
-    T-LOAD-REPO STREAMS-REPOSITORY-S-ABSENT <> IF -1 EXIT THEN
-    T-AUTH T-R T-W STREAMS-REPOSITORY-PROVISION ?DUP IF EXIT THEN
-    T-R T-W STREAMS-REPOSITORY-FINI ;
-"""
-
-
-def _streams_machine(machine: Machine) -> str:
-    """A cut before the repository's final root leaves it absent, and the
-    provisioning its owner then repeats succeeds; after it, it loads."""
-    assert machine.run("T-REPO") == (0,)
-    (status,) = machine.run("T-LOAD-REPO")
-    (absent,) = machine.run("STREAMS-REPOSITORY-S-ABSENT")
-    assert status in (0, absent), status
-    if status == absent:
-        assert machine.run("T-AUTH T-R T-W STREAMS-REPOSITORY-PROVISION") == (0,)
-        assert machine.run("T-LOAD-REPO") == (0,)
-    assert machine.run("T-R T-W STREAMS-REPOSITORY-FINI") == (0,)
-    return "old" if status == absent else "new"
-
-
-STREAMS_PROVISION = Operation(
-    "Streams provisioning its repository",
-    setup=['S" /own" T-REC @ PLACE-MKDIR'],
-    run=["T-PROVISION"],
-    machine=_streams_machine,
-    host=lambda image: None,
-    roots=ROOTS + ("tui/applets/streams/repository.f",),
-    helpers=STREAMS,
-)
-
 OPERATIONS = (
     PAD_SAVE, FILE_COPY, FOLDER_COPY, FILE_MOVE, AGENT_SAVE, AGENT_FIRST_SAVE,
-    STREAMS_PROVISION,
 )
 
 

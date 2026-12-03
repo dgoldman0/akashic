@@ -48,7 +48,6 @@ It does not claim a new capability ABI or a working bidirectional runtime.
 | Workspace reset handoff | Continuation rationale, staged sequence, exact worktree handoff, and broad salvage ledger |
 | `information-integration.md` | Normative forward product and ownership contract |
 | `streams.md` | Current prototype/compatibility behavior only |
-| `l13-authority-topology-retention.md` | Cancelled historical L13 design; non-normative |
 | Workspace master refactor plan | L0-L12 remain complete; L13 halted; Streams uses SR0-SR6 |
 | Desk ecosystem contract | Bidirectional owner table, first HTTP journey, operational outbox ownership, and historical Gates 7-8 |
 
@@ -172,26 +171,26 @@ currently no output connector, delivery ledger, or outbox implementation.
 | `d9978e7` | Preserve exception-containment regression lessons |
 | `fdf34c7` | Salvage bounded allocation, cold-open, teardown, and cleanup patterns |
 
-`index-keys.f`, `index-record-agreement.f`,
-`semantic-record-agreement.f`, and `persistence-records.f` are historical
-contract-mining material. `authority-root.f`, `persistence-adapter.f`,
-`repository.f`, `compaction.f`, `migration.f`, and
-`observation-construction.f` must not become the product authority.
-
-Leaving the seven commits intact but dormant is safer than rewriting or
-reverting history during SR0. A later cleanup decision may archive or revert by
-explicit new commits after the corrected product has replacement evidence.
+The sixteen modules these commits landed (the repository, its authority
+root, persistence adapter and records, index keys and record agreements,
+compaction, migration, observation construction, acquisition, apply and source
+authorities, query, the repository refresh owner and the runtime owner) were
+later removed from the tree with their tests and the L13 design document. Git
+history keeps them as the mining material this table names. No Streams data
+outside the development workspace uses their formats, so no converter was
+kept. The shared engines in `akashic/persistence/` stay, and the Library owns
+stored documents.
 
 ## Dirty pre-SR0 worktree disposition
 
 | File | Decision |
 | --- | --- |
 | `akashic/tui/applets/streams/streams.f` | Rejected repository/query applet cutover; do not land |
-| `akashic/tui/applets/streams/runtime-owner.f` | Span helper exists only for that cutover; do not land independently without a new caller |
+| `akashic/tui/applets/streams/runtime-owner.f` | Span helper existed only for that cutover; removed with the L13 modules |
 | `local_testing/akashic_tui.py` | Old observation/capacity fixture work; preserve separately, do not fold into SR1 |
 | `local_testing/streams-refresh-owner.f` | Old observation fault/fixture work; preserve separately, do not fold into SR1 |
-| `local_testing/streams-cold-l13-test.f` | Untracked rejected-model cold fixture; do not run or land |
-| `local_testing/streams_l13_two_boot.py` | Untracked rejected-model two-boot harness; do not run or land |
+| `local_testing/streams-cold-l13-test.f` | Untracked rejected-model cold fixture; never landed |
+| `local_testing/streams_l13_two_boot.py` | Untracked rejected-model two-boot harness; never landed |
 
 Before SR1 implementation touches overlapping files, preserve this exact state
 on an archive branch or patch through an explicitly authorized, non-destructive

@@ -202,13 +202,6 @@ def test_streams_sr3_operational_modules_do_not_reenter_displaced_streams() -> N
         if module.startswith("tui/applets/streams/")
     }
     explicitly_displaced = {
-        "tui/applets/streams/authority-root.f",
-        "tui/applets/streams/index-keys.f",
-        "tui/applets/streams/migration.f",
-        "tui/applets/streams/persistence-adapter.f",
-        "tui/applets/streams/persistence-records.f",
-        "tui/applets/streams/repository.f",
-        "tui/applets/streams/runtime-owner.f",
         "tui/applets/streams/streams.f",
     }
     displaced_prefixes = (

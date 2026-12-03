@@ -45,7 +45,6 @@ PATH_WRITES = re.compile(
 # binds, and write by path inside it.
 LAYOUT_STORES = {
     "library/repository.f",
-    "streams/repository.f",
     "streams/draft-store.f",
     "streams/observation-store.f",
     "streams/source-store.f",
@@ -53,7 +52,7 @@ LAYOUT_STORES = {
 
 # The repositories, which compose every path of their layout under the
 # folder they are given.
-REPOSITORIES = ("library/repository.f", "streams/repository.f")
+REPOSITORIES = ("library/repository.f",)
 
 # A Streams store's default in the volume's root: the plain INIT and the
 # target it opens.

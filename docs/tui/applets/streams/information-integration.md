@@ -24,11 +24,8 @@ cancelled L13 observation-repository target. It defines what Streams is
 supposed to become. It does not claim that the current prototype already
 implements the capability horizon below.
 
-The old four-tree repository design remains available only as a historical and
-salvage record in
-[`l13-authority-topology-retention.md`](l13-authority-topology-retention.md).
-Its migration, authority flip, retention model, and cutover checklist are not
-active work.
+The old four-tree repository design, its modules and its tests were removed;
+git history keeps them as a salvage record.
 
 ## Product boundary
 
@@ -369,8 +366,7 @@ in [`streams.md`](streams.md):
   refresh surface;
 - the draft file `streams-draft.bin` and five draft capabilities;
 - configured source and manual syndication refresh behavior;
-- the fixed source and observation snapshot stores; and
-- the landed but not production-composed L13 repository modules.
+- the fixed source and observation snapshot stores.
 
 The SR2 `runtime-profile.f`, `payload-carrier.f`, `flow-core.f`, and
 `execution-pool.f` now sit beside those older prototype surfaces. They are the
@@ -391,8 +387,6 @@ Disposition:
   accumulating parallel implementations;
 - do not build new product semantics on the private draft or fixed observation
   checkpoint;
-- do not activate the L13 four-tree repository, run its authority-flip
-  migration, or finish its applet cutover;
 - recast source configuration as connector configuration;
 - recast useful accepted-before-effect, cancellation, cleanup, stale-result,
   and indeterminate-recovery behavior as general transfer semantics; and

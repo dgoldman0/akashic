@@ -6,10 +6,7 @@ registry's default set makes a place over that folder the home, as the
 shipping form gives each applet a folder of its own under records, and a
 Streams instance with no endpoint takes it.  The applet binds the folder
 once as it opens (utils/fs/place-folder.f) and opens its draft, source
-and observation stores there.  The repository lays out a streams folder
-inside the folder it is given, and the runtime owner opens the repository
-and composes the paths of the legacy evidence in the folder it is given.
-Nothing lands at the volume's root.
+and observation stores there.  Nothing lands at the volume's root.
 
 Every check runs on a fresh native machine (native_forth.py) and prints
 its results after a `RESULT:` marker.
@@ -25,9 +22,6 @@ VOLUME = (
     '    S" /records" VA @ VFS-CD? THROW  S" own" VA @ VFS-MKDIR THROW',
     '    S" /" VA @ VFS-CD? THROW ;',
     ': FOUND.  ( a u -- )  VA @ VFS-RESOLVE? NIP 0= . ;',
-    # A folder path longer than the persistence layer takes.
-    'CREATE LONG 300 ALLOT  LONG 300 CHAR a FILL  CHAR / LONG C!',
-    'CREATE AUTH RID-SIZE ALLOT  AUTH RID-SIZE 0x61 FILL',
     'T-VOLUME',
 )
 
@@ -63,33 +57,6 @@ APPLET = NativeForth(("tui/applets/streams/streams.f",), prelude=VOLUME + (
     '    _STM-CONFIGURED-REFRESH SREF.STORE',
     '        STREAMS-OBSERVATION-STORE-PATH$ TYPE SPACE ;',
 ))
-
-REPOSITORY = NativeForth(
-    ("tui/applets/streams/repository.f",), prelude=VOLUME + (
-        'CREATE C0 PERSIST-PAGE-CACHE-SIZE ALLOT',
-        'CREATE C1 PERSIST-PAGE-CACHE-SIZE ALLOT',
-        'PERSIST-PAGE-CACHE-FRAME-SIZE 2 * XBUF C0M',
-        'PERSIST-PAGE-CACHE-FRAME-SIZE 2 * XBUF C1M',
-        'GUARD G',
-        'STREAMS-REPOSITORY-SIZE XBUF R',
-        'STREAMS-REPOSITORY-WORK-SIZE XBUF W',
-        'STREAMS-REPOSITORY-RECORD-BUFFER-MIN XBUF RB',
-        '65536 XBUF AMAP',
-        'C0M PERSIST-PAGE-CACHE-FRAME-SIZE 2 * 2 C0 PPAGE-CACHE-INIT THROW',
-        'C1M PERSIST-PAGE-CACHE-FRAME-SIZE 2 * 2 C1 PPAGE-CACHE-INIT THROW',
-        ': T-INIT  ( folder-a folder-u -- status )',
-        '    VA @ C0 C1 G 0 0 R STREAMS-REPOSITORY-INIT ;',
-    ))
-
-OWNER = NativeForth(
-    ("tui/applets/streams/runtime-owner.f",), prelude=VOLUME + (
-        'STREAMS-RUNTIME-OWNER-SIZE XBUF OWN',
-        'STREAMS-RUNTIME-OWNER-SIZE XBUF FAKE',
-        'STREAMS-RUNTIME-MIGRATION-SCRATCH-SIZE XBUF BOOT',
-        ': T-INIT  ( folder-a folder-u -- status )',
-        '    VA @ 0 0 AUTH OWN STREAMS-RUNTIME-OWNER-INIT ;',
-    ))
-
 
 def result(suite, lines, max_steps=4_000_000_000):
     raw = suite.run(['." RESULT: "', *lines, 'CR'], max_steps)
@@ -154,53 +121,3 @@ def test_without_a_home_every_store_stays_blocked():
         '     DEPTH . ;',
         'T',
     ], [0, 0, -1, -1, -1, 0])
-
-
-def test_the_repository_lays_out_its_folder_inside_the_given_one():
-    """A folder that is no absolute path, one too long for the layout's
-    paths and an empty one are refused; in /records/own the repository
-    provisions its streams folder there and none at the volume's root."""
-    expect(REPOSITORY, [
-        ': T  S" records" T-INIT STREAMS-REPOSITORY-S-INVALID = .',
-        '     LONG 240 T-INIT STREAMS-REPOSITORY-S-INVALID = .',
-        '     S" " T-INIT STREAMS-REPOSITORY-S-INVALID = .',
-        '     S" /records/own" T-INIT STREAMS-REPOSITORY-S-OK = .',
-        '     AMAP 65536 RB STREAMS-REPOSITORY-RECORD-BUFFER-MIN R W',
-        '         STREAMS-REPOSITORY-WORK-INIT STREAMS-REPOSITORY-S-OK = .',
-        '     R W STREAMS-REPOSITORY-LOAD STREAMS-REPOSITORY-S-ABSENT = .',
-        '     AUTH R W STREAMS-REPOSITORY-PROVISION',
-        '         STREAMS-REPOSITORY-S-OK = .',
-        '     R W STREAMS-REPOSITORY-LOAD STREAMS-REPOSITORY-S-OK = .',
-        '     S" /records/own/streams" FOUND.',
-        '     S" /records/own/streams/root-0" FOUND.',
-        '     S" /records/own/streams/pages-1" FOUND.',
-        '     S" /streams" FOUND.',
-        '     R W STREAMS-REPOSITORY-FINI STREAMS-REPOSITORY-S-OK = .',
-        '     DEPTH . ;',
-        'T',
-    ], [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, -1, 0])
-
-
-def test_the_runtime_owner_works_in_the_folder_it_is_given():
-    """The owner refuses an empty folder and one longer than the
-    persistence layer takes.  From an empty volume it keeps /records/own,
-    opens its repository there and is ready; the legacy evidence it reads
-    lies in the same folder."""
-    expect(OWNER, [
-        ': T  S" " T-INIT SRT-S-INVALID = .',
-        '     LONG 256 T-INIT SRT-S-INVALID = .',
-        '     S" /records/own" T-INIT SRT-S-OK = .',
-        '     OWN STREAMS-RUNTIME-OWNER-READY? .',
-        '     OWN _SRT-FOLDER$ TYPE SPACE',
-        '     S" /records/own/streams/root-0" FOUND.',
-        '     S" /streams/root-0" FOUND.',
-        '     OWN STREAMS-RUNTIME-OWNER-RELEASE SRT-S-OK = .',
-        '     S" /records/own" DUP FAKE SRT.FOLDER-U !',
-        '         FAKE SRT.FOLDER SWAP CMOVE  BOOT FAKE SRT.BOOT !',
-        '     STREAMS-SOURCE-STORE-NAME$ FAKE _SRT-LEGACY-PATH$ TYPE SPACE',
-        '     STREAMS-OBSERVATION-STORE-NAME$ FAKE _SRT-LEGACY-PATH$',
-        '         TYPE SPACE',
-        '     DEPTH . ;',
-        'T',
-    ], [-1, -1, -1, -1, "/records/own", -1, 0, -1,
-        STORE_PATHS[1], STORE_PATHS[2], 0])

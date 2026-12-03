@@ -81,8 +81,6 @@ def test_streams_sr2_runtime_dependency_closure_is_storage_free() -> None:
         "tui/applets/streams/observation",
     )
     forbidden_streams_modules = {
-        "tui/applets/streams/repository.f",
-        "tui/applets/streams/runtime-owner.f",
         "tui/applets/streams/streams.f",
     }
 
@@ -123,8 +121,6 @@ def test_streams_sr2_http_closure_is_storage_free_and_current() -> None:
         "tui/applets/streams/observation",
     )
     forbidden_modules = {
-        "tui/applets/streams/repository.f",
-        "tui/applets/streams/runtime-owner.f",
         "tui/applets/streams/streams.f",
     }
 

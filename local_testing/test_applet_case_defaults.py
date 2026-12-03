@@ -290,10 +290,9 @@ def test_library_page_of_an_unknown_view_whose_query_fails():
 # ---------------------------------------------------------------------
 
 STREAMS = ForthSnapshot(
-    ("tui/applets/streams/compaction.f", "tui/applets/streams/operational-compaction.f",
+    ("tui/applets/streams/operational-compaction.f",
      "tui/applets/streams/rabbit-remote-sub.f"),
     prelude=DEPTH + (
-        "CREATE T-PAC STREAMS-PA-COMPACTION-CONTEXT-SIZE ALLOT",
         "CREATE T-SPC STREAMS-SPOOL-COMPACTION-CONTEXT-SIZE ALLOT",
         "CREATE T-SUB STREAMS-RABBIT-REMOTE-SUB-SIZE ALLOT",
     ),
@@ -303,12 +302,6 @@ streams_check, streams_check_fn, _ = transcript_checks(STREAMS.run)
 
 
 def test_streams_compaction_rows_in_an_unknown_phase():
-    streams_check("source compaction", [
-        ": T1  T-PAC STREAMS-PA-COMPACTION-CONTEXT-SIZE 0 FILL  99 T-PAC _SPACOM.PHASE !",
-        "      7 T-PAC T{ _SPACOM-DISPATCH-ROW }T",
-        '      STREAMS-PA-S-CORRUPT = ." corrupt=" . ." below=" . ;',
-        "T1",
-    ], "cells=0 corrupt=-1 below=7")
     streams_check("spool compaction", [
         ": T1  T-SPC STREAMS-SPOOL-COMPACTION-CONTEXT-SIZE 0 FILL  99 T-SPC _SSPCOM.PHASE !",
         "      7 T-SPC T{ _SSPCOM-DISPATCH-ROW }T",

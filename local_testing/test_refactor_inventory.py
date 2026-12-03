@@ -31,29 +31,6 @@ from refactor_inventory import (
     load_policy,
 )
 
-DORMANT_STREAMS_L13_MODULES = {
-    "tui/applets/streams/acquisition-authority.f",
-    "tui/applets/streams/apply-authority.f",
-    "tui/applets/streams/authority-root.f",
-    "tui/applets/streams/compaction.f",
-    "tui/applets/streams/index-keys.f",
-    "tui/applets/streams/index-record-agreement.f",
-    "tui/applets/streams/migration.f",
-    "tui/applets/streams/observation-construction.f",
-    "tui/applets/streams/persistence-adapter.f",
-    "tui/applets/streams/persistence-records.f",
-    "tui/applets/streams/query.f",
-    "tui/applets/streams/repository-refresh-owner.f",
-    "tui/applets/streams/repository.f",
-    "tui/applets/streams/runtime-owner.f",
-    "tui/applets/streams/semantic-record-agreement.f",
-    "tui/applets/streams/source-authority.f",
-}
-COMMITTED_STREAMS_COMPATIBILITY_ROOTS = (
-    "tui/applets/streams/streams.f",
-    "tui/applets/streams/streams-online.f",
-)
-STREAMS_SR1_CORE = "tui/applets/streams/flow-core.f"
 
 
 def _policy() -> dict:
@@ -136,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 784,
-        "resolved_require_occurrence_count": 2832,
-        "unique_resolved_edge_count": 2832,
+        "module_count": 768,
+        "resolved_require_occurrence_count": 2783,
+        "unique_resolved_edge_count": 2783,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -243,31 +220,6 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
     assert classify_module("new-product/widget.f", _policy())["class"] == (
         "unclassified"
     )
-
-
-def test_halted_streams_l13_modules_are_exact_and_dormant() -> None:
-    policy = _policy()
-    historical_rules = {
-        rule["module"]: rule
-        for rule in policy["ownership"]["exact"]
-        if rule.get("ownership_decision") == "historical-dormant-l13"
-    }
-    assert set(historical_rules) == DORMANT_STREAMS_L13_MODULES
-    assert all(
-        rule["class"] == "applet"
-        and rule["owner"] == "streams"
-        and rule["placement"] == "correct"
-        and rule["target"] == module
-        for module, rule in historical_rules.items()
-    )
-
-    for root in (
-        *COMMITTED_STREAMS_COMPATIBILITY_ROOTS,
-        STREAMS_SR1_CORE,
-    ):
-        closure = set(dependency_closure(SOURCE_ROOT, (root,)))
-        assert root in closure
-        assert DORMANT_STREAMS_L13_MODULES.isdisjoint(closure), root
 
 
 def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
@@ -691,7 +643,7 @@ def test_structure_and_complexity_ledger_is_source_anchored() -> None:
     target_landings = {item["id"]: item["target_landing"] for item in ledger}
     assert target_landings["library.metadata-mutation"] == "L12"
     assert "library.corpus-query" not in target_landings
-    assert target_landings["streams.observation-checkpoint"] == "L13"
+    assert target_landings["streams.observation-checkpoint"] == "SR6"
     assert target_landings["desk.host-catalogs"] == "deferred"
     assert {
         landing
@@ -724,20 +676,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "index_tree_count": 20,
         "purpose": "prove the live Library index geometry, amplification, and bounded working memory without aggregate target allocation",
     }
-    assert policy["scale_profiles"]["streams"]["workstation"] == {
-        "status": "historical-inactive",
-        "sources": 10000,
-        "observations": 1000000,
-        "retained_attempts": 2000000,
-        "purpose": "interactive Streams source, refresh, timeline, thread, and search qualification",
-    }
-    assert policy["scale_profiles"]["streams"]["large_host_model"] == {
-        "status": "historical-inactive",
-        "sources": 100000,
-        "observations": 10000000,
-        "retained_attempts": 20000000,
-        "purpose": "prove skewed source histories, deep continuation, amplification, and bounded working memory",
-    }
+    assert "streams" not in policy["scale_profiles"]
     assert {
         workload["id"]
         for workload in policy["scale_profiles"]["query_workloads"]
@@ -752,9 +691,7 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
         "interleaved_stores": 4,
         "hidden_process_global_current_store": False,
     }
-    assert policy["scale_profiles"]["streams_model_workload"]["status"] == (
-        "historical-inactive"
-    )
+    assert "streams_model_workload" not in policy["scale_profiles"]
     assert policy["scale_profiles"]["sr1_contract"] == {
         "status": "qualified-prototype-cell",
         "input_connectors": 1,
@@ -1000,16 +937,12 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
     assert "instance_workload" not in policy["scale_profiles"]
     assert all(
         "runtime_routes" not in profile
-        for applet in ("library", "streams")
-        for profile in policy["scale_profiles"][applet].values()
+        for profile in policy["scale_profiles"]["library"].values()
     )
     assert "high-degree" in policy["scale_profiles"][
         "library_model_workload"
     ][
         "relationship_distribution"
-    ]
-    assert "thread" in policy["scale_profiles"]["streams_model_workload"][
-        "query_shape"
     ]
     baseline = policy["hot_path_baseline"]
     assert "PERF-CYCLES" in baseline["existing_guest_counters"]

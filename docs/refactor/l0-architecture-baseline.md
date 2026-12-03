@@ -21,15 +21,12 @@ mutable symbols, declared capacities, and reviewed scale profiles.
 ## SR0/SR1 Streams reset amendment
 
 The 2026-07-25 Streams architectural reset supersedes the original
-observation-repository L13 direction without rewriting its evidence. Sixteen
-landed L13 production modules remain under their correct Streams applet owner
-but now carry the exact
-`ownership_decision: historical-dormant-l13`. Neither the committed
-older applet roots nor the replacement runtime may import any of them.
+observation-repository L13 direction. The sixteen landed L13 production
+modules, which no applet root or replacement runtime imported, were later
+removed with their tests; git history keeps them.
 
 The old Streams workstation and large-host observation profiles and their
-model workload remain numerically intact as `historical-inactive` evidence.
-They are not SR1 acceptance targets. SR1 instead proves exactly one
+model workload went with them. SR1 instead proves exactly one
 deterministic in-memory input connector, flow, transform, and output connector
 as one execution cell with one admission, a 4,096-byte maximum payload, a
 256-byte maximum connector operation, and no storage. Those are qualified
@@ -81,8 +78,7 @@ ledger consequently classifies:
 - the shared-document lens as transitional resource-session machinery whose
   neutral successor remains under interop;
 - the current Streams compatibility source/observation/store/refresh modules as
-  correctly applet-owned, while the sixteen rejected L13 repository modules
-  remain explicitly historical and dormant;
+  correctly applet-owned;
 - Agent authentication/settings widgets as misplaced Agent-applet widgets.
 
 Game is the explicit exception to final ownership settlement. `game/` retains
@@ -188,9 +184,8 @@ A separate source-anchored complexity ledger records the current structure,
 operation, complexity, scale failure, replacement requirement, and landing for
 13 major hot paths. Every claim names live Forth words that must still exist;
 the ratchet fails if prose drifts away from the source being described. Library
-entries target L12. The Streams checkpoint entry's L13 attribution is
-historical and its status is `superseded-compatibility`; it cannot authorize
-the cancelled repository design. Agent, Daybook, Pad, FExplorer, Grid,
+entries target L12. The Streams checkpoint entry targets SR6, where the
+checkpoint retires, and its status is `superseded-compatibility`. Agent, Daybook, Pad, FExplorer, Grid,
 Desk-catalog, runtime-registry, request-bus, and UIDL scale directions remain
 recorded but explicitly deferred.
 
@@ -209,8 +204,6 @@ the contract:
 | --- | --- | --- |
 | Library workstation | active | 100,000 documents, at least 1,000,000 revisions or relationships, and content beyond 64 KiB |
 | Library large host/model | active | 1,000,000 documents, 10,000,000 revisions, and 10,000,000 relationship edges |
-| Streams workstation | historical-inactive | 10,000 sources, 1,000,000 observations, and 2,000,000 retained attempts |
-| Streams large host/model | historical-inactive | 100,000 sources, 10,000,000 observations, and 20,000,000 retained attempts |
 | Streams SR1 | qualified prototype cell | one deterministic mock input, flow, transform, and output; one admission; payloads at most 4,096 bytes; connector operations at most 256 bytes; no storage |
 | Streams SR2 | complete deterministic qualification | bounded active-cell pool, separate payload/connection storage, named payload profiles, atomic prototype replacement, two-flow and two-connection isolation, larger-than-4-KiB body, saturation refusal, slow-peer cancellation, measured runtime cost, and cooperative HTTP |
 | Streams SR3 | complete deterministic durability | independently item/byte-bounded current-format spool, exact durable acceptance, delivery and receipt truth, cold recovery, SR2 composition, logical cleanup, and finite two-bank compaction |

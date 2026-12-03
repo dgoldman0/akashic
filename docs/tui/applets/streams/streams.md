@@ -111,9 +111,8 @@ current applet. Their correct forward ownership and sequencing are recorded in
 
 The former L13 scalable configured-source authority, four-index topology,
 retention policy, and cold one-way cutover are cancelled product work. Their
-historical design and salvage evidence remain in
-[`l13-authority-topology-retention.md`](l13-authority-topology-retention.md);
-do not finish or activate that cutover.
+modules and tests were removed; git history keeps the design and its salvage
+evidence.
 
 Normal launches start with no feed and recover the draft stored by the
 preceding launch. The host qualification harness alone injects a hand-authored
