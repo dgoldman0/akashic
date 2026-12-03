@@ -17564,7 +17564,9 @@ def test_runtime_orphan_workspaces_reuse_zeroed_storage_and_refuse_malformed_pai
     )
     groups = 2
     role_capacity = 4 * groups
-    role_workspace_bytes = role_capacity * 2 * 8 + groups * 2 * 8
+    # Each group keeps ten cells after the role entries: its descriptor
+    # facts, its standing bitmap check and its two cells of the bitmap index.
+    role_workspace_bytes = role_capacity * 2 * 8 + groups * 10 * 8
     auth_workspace_bytes = (
         range_workspace_bytes + claim_workspace_bytes + role_workspace_bytes
     )
@@ -90372,6 +90374,28 @@ def test_ext4_bitmap_service_is_private_acyclic_unit() -> None:
     assert "_EXT4-CRC-START" not in validate
     assert "_EXT4-CRC-ADD" not in validate
     assert "_EXT4-CRC@" not in validate
+    # The checksums are checked again unless the group's standing check
+    # holds the descriptor fields just read; a pass records them, and the
+    # allocation checks that read other groups' bitmaps run every time.
+    assert validate.index("_EXT4-LOAD-DESC") < validate.index(
+        "_EXT4-GV-FIELDS"
+    ) < validate.index("_EXT4-GV-STANDS? 0= IF") < validate.index(
+        "_EXT4-GV-FORGET"
+    ) < validate.index("_EXT4-BLOCK-BITMAP-CRC") < validate.index(
+        "_EXT4-INODE-BITMAP-CRC"
+    ) < validate.index("_EXT4-GV-RECORD") < validate.index(
+        "_EXT4-REQUIRE-ALLOCATED-BLOCK"
+    )
+    groups = word_body(facade_executable, "_EXT4-VALIDATE-GROUPS")
+    assert groups.index("0 _EXT4-GV-RECORDED !") < groups.index(" DO ")
+    assert groups.index("_EXT4-GL-RECORD") < groups.index(
+        "_EXT4-VG-CTX @ _EXT4-GV-KEEP 0"
+    )
+    assert word_body(facade_executable, "_EXT4-WRITE-WATCH").endswith(
+        ") 2DUP _EXT4-OF-NOTE 2DUP _EXT4-BK-NOTE _EXT4-GV-NOTE"
+    )
+    mount = word_body(facade_executable, "_EXT4-MOUNT-AUTHENTICATE")
+    assert mount.index("_EXT4-GV-DROP") < mount.index("_EXT4-READ-SECTORS")
     for policy in (
         ": _EXT4-REQUIRE-ALLOCATED-BLOCK",
         ": _EXT4-REQUIRE-ALLOCATED-RANGE",

@@ -236,16 +236,22 @@ VARIABLE _EXT4-SRW-BYTES
 \ a superblock copy, the copy with the descriptor and reserved descriptor
 \ blocks after it.  That is at most four intervals a group.  Each entry holds
 \ an interval's first block and, once the table is sorted, the greatest end
-\ of the intervals up to it.  After the entries, each group keeps its block
-\ bitmap's location and its descriptor's flags, two cells for every four
-\ entries.  A context with no groups reserves none.
+\ of the intervals up to it.  After the entries come ten cells for every
+\ four entries, one group's: its block bitmap's location and its
+\ descriptor's flags, two cells; the standing check of its bitmaps, six
+\ cells (_EXT4-GV-ENTRY); and its two bitmaps' cells in the index of
+\ bitmap blocks.  A context with no groups reserves none.
+10 CONSTANT _EXT4-ROLE-GROUP-CELLS
+
 : _EXT4-ROLE-WORKSPACE-CAPACITY  ( ctx -- capacity ior )
     DUP 0= IF DROP 0 VFS-E-INVALID EXIT THEN
     _EXT4-C.GROUPS + @ 4 _EXT4-UMUL? ;
 
 : _EXT4-ROLE-WORKSPACE-BYTES  ( capacity -- bytes ior )
     DUP 2 CELLS _EXT4-UMUL? ?DUP IF NIP NIP 0 SWAP EXIT THEN
-    SWAP 4 / 2 CELLS * _EXT4-UADD? ;
+    SWAP 4 / _EXT4-ROLE-GROUP-CELLS CELLS _EXT4-UMUL?
+    ?DUP IF NIP NIP 0 SWAP EXIT THEN
+    _EXT4-UADD? ;
 
 : _EXT4-ROLE-WORKSPACE?  ( ctx -- flag )
     DUP _EXT4-C.ROLE-TABLE + @
@@ -308,11 +314,16 @@ VARIABLE _EXT4-SRF-EPOCH
     DUP _EXT4-C.ROLE-CAPACITY + @ 4 /
     SWAP _EXT4-C.GROUPS + @ U< 0= ;
 
+\ The first cell after the static-role entries of CTX's workspace, where
+\ the groups' cells begin, and how many groups those cells hold.
+: _EXT4-ROLE-GROUP-BASE  ( ctx -- address )
+    DUP _EXT4-C.ROLE-TABLE + @
+    SWAP _EXT4-C.ROLE-CAPACITY + @ 2* CELLS + ;
+: _EXT4-ROLE-GROUP-ROOM  ( ctx -- groups )  _EXT4-C.ROLE-CAPACITY + @ 4 / ;
+
 \ A group's two cells of descriptor facts in CTX's role workspace.
 : _EXT4-SR-FACTS  ( group ctx -- address )
-    DUP _EXT4-C.ROLE-TABLE + @
-    SWAP _EXT4-C.ROLE-CAPACITY + @ 2* CELLS +
-    SWAP 2* CELLS + ;
+    _EXT4-ROLE-GROUP-BASE SWAP 2* CELLS + ;
 
 \ An empty interval meets no range, and one whose end wraps admits none.
 : _EXT4-SR-ADD  ( first count -- ior )
@@ -524,6 +535,195 @@ VARIABLE _EXT4-RAR-GROUP-BLOCKS
         NEGATE _EXT4-RAR-REMAIN +!
     REPEAT 0 ;
 
+VARIABLE _EXT4-CS-BASE
+VARIABLE _EXT4-CS-N
+VARIABLE _EXT4-CS-GAP
+VARIABLE _EXT4-CS-V
+VARIABLE _EXT4-CS-J
+
+: _EXT4-CS@  ( index -- value )  CELLS _EXT4-CS-BASE @ + @ ;
+: _EXT4-CS!  ( value index -- )  CELLS _EXT4-CS-BASE @ + ! ;
+
+\ Sort N cells at BASE into ascending unsigned order, by Shell sort with
+\ Knuth's gaps.  Fewer than two cells are already in order, and the first
+\ gap is one, so a pass over no cells would start past its limit, which a
+\ counted loop never meets.
+: _EXT4-SORT-CELLS  ( base n -- )
+    _EXT4-CS-N ! _EXT4-CS-BASE !
+    _EXT4-CS-N @ 2 U< IF EXIT THEN
+    1 BEGIN DUP 3 * 1+ _EXT4-CS-N @ U< WHILE 3 * 1+ REPEAT _EXT4-CS-GAP !
+    BEGIN _EXT4-CS-GAP @ WHILE
+        _EXT4-CS-N @ _EXT4-CS-GAP @ ?DO
+            I _EXT4-CS@ _EXT4-CS-V ! I _EXT4-CS-J !
+            BEGIN
+                _EXT4-CS-J @ _EXT4-CS-GAP @ U< 0= DUP IF
+                    DROP _EXT4-CS-J @ _EXT4-CS-GAP @ - _EXT4-CS@
+                    _EXT4-CS-V @ U>
+                THEN
+            WHILE
+                _EXT4-CS-J @ _EXT4-CS-GAP @ - _EXT4-CS@
+                _EXT4-CS-J @ _EXT4-CS!
+                _EXT4-CS-GAP @ NEGATE _EXT4-CS-J +!
+            REPEAT
+            _EXT4-CS-V @ _EXT4-CS-J @ _EXT4-CS!
+        LOOP
+        _EXT4-CS-GAP @ 3 / _EXT4-CS-GAP !
+    REPEAT ;
+
+\ ---------------------------------------------------------------------
+\  Standing bitmap checks
+\ ---------------------------------------------------------------------
+\
+\ A group validation checks the group's block and inode bitmaps against
+\ the checksums its descriptor stores, each unless a flag marks it
+\ uninitialized.  That check reads five fields of the descriptor, the two
+\ bitmaps' locations, the flags and the two stored checksums, then the
+\ bitmap blocks at those locations, and computes each checksum from the
+\ volume's seed over a span the mount's geometry fixes.  It reads nothing
+\ else, so its result stands while the descriptor holds the same five
+\ fields and no write has reached either bitmap block since the check
+\ passed: nothing else writes a mounted volume.  The rest of the group's
+\ validation runs every time: its descriptor's own checksum and bounds,
+\ its free counts, and the allocation of its bitmaps and inode table in
+\ the bitmap of the group that holds them, which under flex_bg is group 0's
+\ block bitmap, written by most transactions.
+\
+\ Each group keeps its standing check in the context's role workspace:
+\ whether it stands and the five fields it passed with.  The write watch
+\ ends the check of every group whose bitmap a write meets, finding them
+\ in an index of every group's two bitmap blocks sorted by block.  It
+\ keeps the checks of one context, from the end of a validation that
+\ checked and passed every group, and drops them for a write to another
+\ volume, for a mount, and when a group's bitmaps have moved.
+VARIABLE _EXT4-GV-CTX
+0 _EXT4-GV-CTX !
+VARIABLE _EXT4-GV-VOL
+VARIABLE _EXT4-GV-INDEX
+VARIABLE _EXT4-GV-COUNT
+VARIABLE _EXT4-GV-RECORDED
+VARIABLE _EXT4-GVF-BLOCK
+VARIABLE _EXT4-GVF-INODE
+VARIABLE _EXT4-GVF-FLAGS
+VARIABLE _EXT4-GVF-BCSUM
+VARIABLE _EXT4-GVF-ICSUM
+VARIABLE _EXT4-GVN-FIRST
+VARIABLE _EXT4-GVN-LAST
+VARIABLE _EXT4-GVN-AT
+VARIABLE _EXT4-GVN-HIGH
+VARIABLE _EXT4-GVK-AT
+
+\ GROUP's standing check in CTX's workspace, six cells: whether it stands,
+\ then the block and inode bitmaps' locations, the flags and the two
+\ stored checksums it passed with.
+: _EXT4-GV-ENTRY  ( group ctx -- address )
+    DUP _EXT4-ROLE-GROUP-BASE SWAP _EXT4-ROLE-GROUP-ROOM 2* CELLS +
+    SWAP 6 * CELLS + ;
+
+\ The index of bitmap blocks in CTX's workspace, two cells a group: each
+\ holds a bitmap's block in its high half and its group in its low half.
+: _EXT4-GV-INDEX-AT  ( ctx -- address )
+    DUP _EXT4-ROLE-GROUP-BASE SWAP _EXT4-ROLE-GROUP-ROOM 8 * CELLS + ;
+
+: _EXT4-GV-DROP  ( -- )  0 _EXT4-GV-CTX ! ;
+
+: _EXT4-GV-KEY@  ( index -- block )  CELLS _EXT4-GV-INDEX @ + @ 32 RSHIFT ;
+
+\ End the standing check of every group whose bitmap the write of COUNT
+\ sectors at LBA meets, and of every group for a write to another volume.
+: _EXT4-GV-NOTE  ( lba count -- )
+    _EXT4-GV-CTX @ 0= IF 2DROP EXIT THEN
+    _EXT4-IO-VOL @ _EXT4-GV-VOL @ <>
+    _EXT4-GV-CTX @ _EXT4-C.SPB + @ 0= OR IF 2DROP _EXT4-GV-DROP EXIT THEN
+    DUP 0= IF 2DROP EXIT THEN
+    OVER + 1- _EXT4-GV-CTX @ _EXT4-C.SPB + @ / _EXT4-GVN-LAST !
+    _EXT4-GV-CTX @ _EXT4-C.SPB + @ / _EXT4-GVN-FIRST !
+    \ The first entry whose block is not below the first block written.
+    0 _EXT4-GVN-AT ! _EXT4-GV-COUNT @ _EXT4-GVN-HIGH !
+    BEGIN _EXT4-GVN-AT @ _EXT4-GVN-HIGH @ U< WHILE
+        _EXT4-GVN-AT @ _EXT4-GVN-HIGH @ + 2/
+        DUP _EXT4-GV-KEY@ _EXT4-GVN-FIRST @ U< IF
+            1+ _EXT4-GVN-AT !
+        ELSE
+            _EXT4-GVN-HIGH !
+        THEN
+    REPEAT
+    BEGIN
+        _EXT4-GVN-AT @ _EXT4-GV-COUNT @ U< IF
+            _EXT4-GVN-AT @ _EXT4-GV-KEY@ _EXT4-GVN-LAST @ U> 0=
+        ELSE FALSE THEN
+    WHILE
+        0 _EXT4-GVN-AT @ CELLS _EXT4-GV-INDEX @ + @ 0xFFFFFFFF AND
+        _EXT4-GV-CTX @ _EXT4-GV-ENTRY !
+        1 _EXT4-GVN-AT +!
+    REPEAT ;
+
+\ The five fields the bitmap check reads, from the descriptor in C.DESC.
+: _EXT4-GV-FIELDS  ( ctx -- )
+    _EXT4-C.DESC +
+    DUP _EXT4-GD.BLOCK-BITMAP-LO + L@ _EXT4-GVF-BLOCK !
+    DUP _EXT4-GD.INODE-BITMAP-LO + L@ _EXT4-GVF-INODE !
+    DUP _EXT4-GD.FLAGS + W@ _EXT4-GVF-FLAGS !
+    DUP _EXT4-GD.BLOCK-CSUM-LO + W@
+    OVER _EXT4-GD.BLOCK-CSUM-HI + W@ 16 LSHIFT OR _EXT4-GVF-BCSUM !
+    DUP _EXT4-GD.INODE-CSUM-LO + W@
+    SWAP _EXT4-GD.INODE-CSUM-HI + W@ 16 LSHIFT OR _EXT4-GVF-ICSUM ! ;
+
+\ Whether GROUP's bitmap check stands for CTX with the fields just read.
+: _EXT4-GV-STANDS?  ( group ctx -- flag )
+    DUP _EXT4-GV-CTX @ <> IF 2DROP FALSE EXIT THEN
+    _EXT4-IO-VOL @ _EXT4-GV-VOL @ <> IF 2DROP FALSE EXIT THEN
+    _EXT4-GV-ENTRY
+    DUP @ 0= IF DROP FALSE EXIT THEN
+    CELL+ DUP @ _EXT4-GVF-BLOCK @ =
+    OVER CELL+ @ _EXT4-GVF-INODE @ = AND
+    OVER 2 CELLS + @ _EXT4-GVF-FLAGS @ = AND
+    OVER 3 CELLS + @ _EXT4-GVF-BCSUM @ = AND
+    SWAP 4 CELLS + @ _EXT4-GVF-ICSUM @ = AND ;
+
+\ End GROUP's standing check before its bitmaps are checked again.
+: _EXT4-GV-FORGET  ( group ctx -- )
+    DUP _EXT4-SR-HOLDS? 0= IF 2DROP EXIT THEN
+    _EXT4-GV-ENTRY 0 SWAP ! ;
+
+\ GROUP's bitmaps passed with the fields just read.  Bitmaps that moved
+\ while the watch keeps CTX's checks would leave its index stale, so every
+\ check ends then, until a validation of every group indexes them again.
+: _EXT4-GV-RECORD  ( group ctx -- )
+    DUP _EXT4-SR-HOLDS? 0= IF 2DROP EXIT THEN
+    DUP _EXT4-GV-CTX @ = IF
+        2DUP _EXT4-GV-ENTRY CELL+
+        DUP @ _EXT4-GVF-BLOCK @ <> SWAP CELL+ @ _EXT4-GVF-INODE @ <> OR IF
+            _EXT4-GV-DROP
+        THEN
+    THEN
+    _EXT4-GV-ENTRY >R
+    _EXT4-GVF-BLOCK @ R@ CELL+ !
+    _EXT4-GVF-INODE @ R@ 2 CELLS + !
+    _EXT4-GVF-FLAGS @ R@ 3 CELLS + !
+    _EXT4-GVF-BCSUM @ R@ 4 CELLS + !
+    _EXT4-GVF-ICSUM @ R@ 5 CELLS + !
+    -1 R> !
+    1 _EXT4-GV-RECORDED +! ;
+
+\ After a validation of CTX in which every group passed: when the watch
+\ keeps no checks of CTX and this validation checked every group's
+\ bitmaps, index their blocks and keep CTX's checks from now on.
+: _EXT4-GV-KEEP  ( ctx -- )
+    DUP _EXT4-GV-CTX @ = IF DROP EXIT THEN
+    DUP _EXT4-SR-HOLDS? 0= IF DROP EXIT THEN
+    _EXT4-GV-RECORDED @ OVER _EXT4-C.GROUPS + @ <> IF DROP EXIT THEN
+    DUP _EXT4-GV-INDEX-AT _EXT4-GVK-AT !
+    DUP _EXT4-C.GROUPS + @ 0 ?DO
+        I OVER _EXT4-GV-ENTRY CELL+
+        DUP @ 32 LSHIFT I OR _EXT4-GVK-AT @ !
+        CELL+ @ 32 LSHIFT I OR _EXT4-GVK-AT @ CELL+ !
+        2 CELLS _EXT4-GVK-AT +!
+    LOOP
+    DUP _EXT4-GV-INDEX-AT OVER _EXT4-C.GROUPS + @ 2*
+    2DUP _EXT4-SORT-CELLS _EXT4-GV-COUNT ! _EXT4-GV-INDEX !
+    _EXT4-IO-VOL @ _EXT4-GV-VOL !
+    _EXT4-GV-CTX ! ;
+
 VARIABLE _EXT4-BM-GROUP
 VARIABLE _EXT4-BM-CTX
 VARIABLE _EXT4-BM-STORED
@@ -542,31 +742,38 @@ VARIABLE _EXT4-BM-INODE-SPAN
     _EXT4-BM-CTX @ _EXT4-C.IPG + @ _EXT4-BM-CTX @ _EXT4-C.ISIZE + @ *
     _EXT4-BM-CTX @ _EXT4-C.BSIZE + @ 1- +
     _EXT4-BM-CTX @ _EXT4-C.BSIZE + @ / _EXT4-BM-INODE-SPAN !
-    _EXT4-GD-FLAGS @ _EXT4-BG-BLOCK-UNINIT AND 0= IF
-        _EXT4-BM-CTX @ _EXT4-C.DESC + DUP
-        _EXT4-GD.BLOCK-CSUM-LO + W@
-        SWAP _EXT4-GD.BLOCK-CSUM-HI + W@ 16 LSHIFT OR
-        _EXT4-BM-STORED !
-        _EXT4-BM-CTX @ _EXT4-C.DESC + _EXT4-GD.BLOCK-BITMAP-LO + L@
-        _EXT4-BM-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN
-        _EXT4-BM-CTX @ _EXT4-C.BLOCK + _EXT4-BM-CTX @
-        _EXT4-BLOCK-BITMAP-CRC ?DUP IF NIP EXIT THEN
-        _EXT4-BM-STORED @ <> IF
-            EXT4-D-BITMAP-CHECKSUM _EXT4-CORRUPT EXIT
+    \ The bitmaps' checksums are checked again unless their standing check
+    \ holds these fields and no write has reached either bitmap since.
+    _EXT4-BM-CTX @ _EXT4-GV-FIELDS
+    _EXT4-BM-GROUP @ _EXT4-BM-CTX @ _EXT4-GV-STANDS? 0= IF
+        _EXT4-BM-GROUP @ _EXT4-BM-CTX @ _EXT4-GV-FORGET
+        _EXT4-GD-FLAGS @ _EXT4-BG-BLOCK-UNINIT AND 0= IF
+            _EXT4-BM-CTX @ _EXT4-C.DESC + DUP
+            _EXT4-GD.BLOCK-CSUM-LO + W@
+            SWAP _EXT4-GD.BLOCK-CSUM-HI + W@ 16 LSHIFT OR
+            _EXT4-BM-STORED !
+            _EXT4-BM-CTX @ _EXT4-C.DESC + _EXT4-GD.BLOCK-BITMAP-LO + L@
+            _EXT4-BM-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN
+            _EXT4-BM-CTX @ _EXT4-C.BLOCK + _EXT4-BM-CTX @
+            _EXT4-BLOCK-BITMAP-CRC ?DUP IF NIP EXIT THEN
+            _EXT4-BM-STORED @ <> IF
+                EXT4-D-BITMAP-CHECKSUM _EXT4-CORRUPT EXIT
+            THEN
         THEN
-    THEN
-    _EXT4-GD-FLAGS @ _EXT4-BG-INODE-UNINIT AND 0= IF
-        _EXT4-BM-CTX @ _EXT4-C.DESC + DUP
-        _EXT4-GD.INODE-CSUM-LO + W@
-        SWAP _EXT4-GD.INODE-CSUM-HI + W@ 16 LSHIFT OR
-        _EXT4-BM-STORED !
-        _EXT4-BM-CTX @ _EXT4-C.DESC + _EXT4-GD.INODE-BITMAP-LO + L@
-        _EXT4-BM-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN
-        _EXT4-BM-CTX @ _EXT4-C.BLOCK + _EXT4-BM-CTX @
-        _EXT4-INODE-BITMAP-CRC ?DUP IF NIP EXIT THEN
-        _EXT4-BM-STORED @ <> IF
-            EXT4-D-BITMAP-CHECKSUM _EXT4-CORRUPT EXIT
+        _EXT4-GD-FLAGS @ _EXT4-BG-INODE-UNINIT AND 0= IF
+            _EXT4-BM-CTX @ _EXT4-C.DESC + DUP
+            _EXT4-GD.INODE-CSUM-LO + W@
+            SWAP _EXT4-GD.INODE-CSUM-HI + W@ 16 LSHIFT OR
+            _EXT4-BM-STORED !
+            _EXT4-BM-CTX @ _EXT4-C.DESC + _EXT4-GD.INODE-BITMAP-LO + L@
+            _EXT4-BM-CTX @ _EXT4-READ-BLOCK ?DUP IF EXIT THEN
+            _EXT4-BM-CTX @ _EXT4-C.BLOCK + _EXT4-BM-CTX @
+            _EXT4-INODE-BITMAP-CRC ?DUP IF NIP EXIT THEN
+            _EXT4-BM-STORED @ <> IF
+                EXT4-D-BITMAP-CHECKSUM _EXT4-CORRUPT EXIT
+            THEN
         THEN
+        _EXT4-BM-GROUP @ _EXT4-BM-CTX @ _EXT4-GV-RECORD
     THEN
     \ An uninitialized block bitmap has no authoritative ownership bits yet.
     \ Descriptor validation already bounds its reserved metadata locations.
@@ -589,6 +796,7 @@ VARIABLE _EXT4-VG-ADD
 : _EXT4-VALIDATE-GROUPS  ( ctx -- ior )
     _EXT4-VG-CTX !
     0 _EXT4-VG-FREE-BLOCKS ! 0 _EXT4-VG-FREE-INODES !
+    0 _EXT4-GV-RECORDED !
     _EXT4-GL-BEGIN
     _EXT4-VG-CTX @ _EXT4-C.GROUPS + @ 0 DO
         I _EXT4-VG-CTX @ _EXT4-VALIDATE-BITMAPS ?DUP IF
@@ -618,6 +826,7 @@ VARIABLE _EXT4-VG-ADD
         EXT4-D-GEOMETRY _EXT4-CORRUPT EXIT
     THEN
     _EXT4-VG-CTX @ _EXT4-GL-RECORD
+    _EXT4-VG-CTX @ _EXT4-GV-KEEP
     0 ;
 
 \ =====================================================================
@@ -3140,9 +3349,10 @@ VARIABLE _EXT4-OVS-END
     THEN ;
 
 \ The write watch (vfs-ext4-admission.f) counts writes for the orphan
-\ watch and the standing backup validation.
+\ watch and the standing backup validation, and ends the standing bitmap
+\ checks of the groups whose bitmaps a write meets.
 : _EXT4-WRITE-WATCH  ( lba count -- )
-    2DUP _EXT4-OF-NOTE _EXT4-BK-NOTE ;
+    2DUP _EXT4-OF-NOTE 2DUP _EXT4-BK-NOTE _EXT4-GV-NOTE ;
 ' _EXT4-WRITE-WATCH _EXT4-WRITE-WATCH-XT !
 
 \ Read one mapped orphan-file block and authenticate its physical-location-
@@ -12567,41 +12777,6 @@ VARIABLE _EXT4-BOP-N
     _EXT4-BOP-CTX @ _EXT4-C.J.WITNESS-GDT-SPAN + @ 1+
     _EXT4-OWN-NOTE ;
 
-VARIABLE _EXT4-CS-BASE
-VARIABLE _EXT4-CS-N
-VARIABLE _EXT4-CS-GAP
-VARIABLE _EXT4-CS-V
-VARIABLE _EXT4-CS-J
-
-: _EXT4-CS@  ( index -- value )  CELLS _EXT4-CS-BASE @ + @ ;
-: _EXT4-CS!  ( value index -- )  CELLS _EXT4-CS-BASE @ + ! ;
-
-\ Sort N cells at BASE into ascending unsigned order, by Shell sort with
-\ Knuth's gaps.  Fewer than two cells are already in order, and the first
-\ gap is one, so a pass over no cells would start past its limit, which a
-\ counted loop never meets.
-: _EXT4-SORT-CELLS  ( base n -- )
-    _EXT4-CS-N ! _EXT4-CS-BASE !
-    _EXT4-CS-N @ 2 U< IF EXIT THEN
-    1 BEGIN DUP 3 * 1+ _EXT4-CS-N @ U< WHILE 3 * 1+ REPEAT _EXT4-CS-GAP !
-    BEGIN _EXT4-CS-GAP @ WHILE
-        _EXT4-CS-N @ _EXT4-CS-GAP @ ?DO
-            I _EXT4-CS@ _EXT4-CS-V ! I _EXT4-CS-J !
-            BEGIN
-                _EXT4-CS-J @ _EXT4-CS-GAP @ U< 0= DUP IF
-                    DROP _EXT4-CS-J @ _EXT4-CS-GAP @ - _EXT4-CS@
-                    _EXT4-CS-V @ U>
-                THEN
-            WHILE
-                _EXT4-CS-J @ _EXT4-CS-GAP @ - _EXT4-CS@
-                _EXT4-CS-J @ _EXT4-CS!
-                _EXT4-CS-GAP @ NEGATE _EXT4-CS-J +!
-            REPEAT
-            _EXT4-CS-V @ _EXT4-CS-J @ _EXT4-CS!
-        LOOP
-        _EXT4-CS-GAP @ 3 / _EXT4-CS-GAP !
-    REPEAT ;
-
 \ Claim each listed xattr block once.  Its reference count must equal the
 \ inodes that name it.
 : _EXT4-BOP-CLAIM-EAS  ( -- ior )
@@ -19870,9 +20045,10 @@ VARIABLE _EXT4-XCP-END
         0 SWAP _EXT4-C.J.PROTOCOL-OWNERS + !
     THEN
     \ A mount reads its medium afresh, so it starts a new map epoch and a new
-    \ orphan watch count and drops the standing backup validation: nothing
-    \ an earlier mount validated, counted or compared stands for it.
-    1 _EXT4-MAP-EPOCH +! 1 _EXT4-OF-WRITES +! _EXT4-BKM-DROP
+    \ orphan watch count and drops the standing backup validation and bitmap
+    \ checks: nothing an earlier mount validated, counted or compared stands
+    \ for it.
+    1 _EXT4-MAP-EPOCH +! 1 _EXT4-OF-WRITES +! _EXT4-BKM-DROP _EXT4-GV-DROP
     DUP _EXT4-ATTACHED? 0= IF DROP EXT4-D-ATTACHMENT _EXT4-CORRUPT EXIT THEN
     DROP
     _EXT4-M-V @ V.VOLUME @ DUP VOL.SECTOR-SIZE _EXT4-SECTOR <> IF
@@ -20284,6 +20460,9 @@ VARIABLE _EXT4-SY-D
     ?DUP IF _EXT4-UM-QUARANTINE EXIT THEN
     0 _EXT4-UM-CTX @ _EXT4-C.J.WRITER-CURRENT + !
     0 _EXT4-UM-CTX @ _EXT4-C.READY + !
+    \ The context's arena may go once it is detached; its bitmap checks go
+    \ first, so the write watch never touches it again.
+    _EXT4-UM-CTX @ _EXT4-GV-CTX @ = IF _EXT4-GV-DROP THEN
     0 _EXT4-UM-V @ V.BCTX !
     0 ;
 

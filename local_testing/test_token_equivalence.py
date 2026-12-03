@@ -160,6 +160,8 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("_EXT4-DV-*", (VOLUME,), "the directory block checked last: its stored checksum and last record"),
     ("_EXT4-PS-*", (VOLUME,), "the driver's copies of the blocks it read last"),
     ("_EXT4-VIEWS", (VOLUME,), "the driver's views of the metadata blocks its checks read"),
+    ("_EXT4-GVF-*", (VOLUME,),
+     "the descriptor fields the group check read last: its bitmaps' places, flags and checksums"),
     ("_EXT4-JMM-*", (VOLUME,), "the key of the journal snapshot: the volume's journal tuple and sizes"),
     ("_EXT4-BKM-SPACE", (VOLUME,),
      "the backup check's copy of the primary superblock's fixed fields: each volume's own"),

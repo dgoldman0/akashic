@@ -1475,7 +1475,7 @@ standing plan. Mount finish drops the record, because
 the orphan plan moves to its runtime table there without a write, so the
 first transaction after a mount reloads in full.
 
-Inside a complete reload, three validations stand on narrower terms than
+Inside a complete reload, four validations stand on narrower terms than
 the epoch, because most writes that start a new epoch reach nothing they
 read. Each validation's result is a function of the blocks it reads and the
 fields it compares, so it stands while none of them has changed, and the
@@ -1523,10 +1523,32 @@ writes a mounted volume.
   orphan file used to prove its whole extent's allocation once for every
   block it read. Claim, release and audit scopes, the protocol scope, a
   transaction's images and the read gate always prove it.
+- The group validation checks each group's block and inode bitmaps against
+  the checksums its descriptor stores, each unless a flag marks it
+  uninitialized. That check reads five fields of the descriptor, the two
+  bitmaps' locations, its flags and the two stored checksums, and the two
+  bitmap blocks, so it stands while the descriptor holds the same fields
+  and no write has met either bitmap block since it passed
+  (`_EXT4-GV-STANDS?`). Each group keeps the fields it passed with in the
+  static-role workspace, and the write watch ends the check of every group
+  whose bitmap a write meets, finding them through an index of every
+  group's two bitmap blocks sorted by block (`_EXT4-GV-NOTE`). The checks
+  stand from the end of a validation that checked and passed every group of
+  the context; a mount, an unmount, a write to another volume and bitmaps
+  that moved drop them all. The rest of each group's validation runs every
+  time: the descriptor's own checksum and bounds, its free counts, and the
+  allocation of the group's bitmaps and inode table, which the bitmap of the
+  group that holds them answers. Under flex_bg that is group 0's block
+  bitmap, which most transactions write. One 20,000-byte Library save on
+  the 64 MiB user volume read groups 1 to 7's initialized block bitmaps 66
+  times each, since no write of the save reaches them; with the standing
+  checks its reloads read them no more, and the save's block reads fell
+  from 3,559 to 3,169.
 
 None of these changes what a validation checks when its inputs have
-changed: a write that reaches the orphan file, a backup, a primary location
-or a fixed field of the primary superblock brings back the full validation,
+changed: a write that reaches the orphan file, a backup, a primary location,
+a fixed field of the primary superblock or a group's bitmap, or a change to
+the descriptor fields a bitmap check read, brings back the full validation,
 and every home a checkpoint writes is still read back and compared whole.
 The journal map's workspace CRC32C, which each journal validation computes
 over the whole per-block map and its uniqueness table, is a check of the
@@ -1988,8 +2010,9 @@ checks read them in place of loading the group's descriptor. The facts keep
 their own epoch, since the intervals also need the journal's witness geometry
 and an allocation check can run before the journal is validated: a check
 that finds them out of date records them alone in one pass over the
-descriptors, and a pass that refuses leaves it loading the one it needs. Mount reserves the table with its claim workspace: four entries
-and two cells of descriptor facts a group.
+descriptors, and a pass that refuses leaves it loading the one it needs. Mount reserves the table with its claim workspace: four entries,
+two cells of descriptor facts, six cells of standing bitmap checks and two
+cells of their index a group.
 
 ### Progress and crash boundaries
 

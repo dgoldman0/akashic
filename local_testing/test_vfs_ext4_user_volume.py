@@ -1793,3 +1793,110 @@ def test_reloads_read_again_only_what_a_write_reached(
     stat = ext4._general_write_debugfs(left, "stat /doc.txt", jbd2_toolchain)
     assert re.search(r"Size: 2048\b", stat), stat
     left.unlink()
+
+
+# ---------------------------------------------------------------------
+#  Group checks read the bitmaps writes reached
+# ---------------------------------------------------------------------
+#
+# Every reload checks each group's bitmaps against the checksums its
+# descriptor stores.  Once a reload has checked every group, a group's
+# check stands until a write reaches one of its bitmaps or its descriptor's
+# fields change, so later reloads read again only the bitmaps writes
+# reached.  Inode loads read group 0's inode bitmap and the allocation
+# checks group 0's block bitmap for their own reasons, so the case watches
+# the other groups' bitmaps, which only the group checks read here.
+
+_GD_FLAGS = 0x12
+
+
+def _initialized_bitmaps(media: bytes) -> dict[int, list[int]]:
+    """Each group's bitmap blocks that its flags leave initialized, from
+    MEDIA's descriptor table: the block bitmap unless BLOCK_UNINIT, the
+    inode bitmap unless INODE_UNINIT."""
+    superblock = media[1024:2048]
+    blocks_count = struct.unpack_from("<I", superblock, 0x04)[0]
+    first = struct.unpack_from("<I", superblock, 0x14)[0]
+    per_group = struct.unpack_from("<I", superblock, 0x20)[0]
+    groups = -(-(blocks_count - first) // per_group)
+    table = (first + 1) * _BLOCK
+    bitmaps: dict[int, list[int]] = {}
+    for group in range(groups):
+        descriptor = media[table + 64 * group : table + 64 * (group + 1)]
+        block_bitmap, inode_bitmap = struct.unpack_from("<II", descriptor, 0)
+        flags = struct.unpack_from("<H", descriptor, _GD_FLAGS)[0]
+        bitmaps[group] = [
+            block
+            for block, uninit in (
+                (block_bitmap, _BG_BLOCK_UNINIT),
+                (inode_bitmap, _BG_INODE_UNINIT),
+            )
+            if not flags & uninit
+        ]
+    return bitmaps
+
+
+def test_group_checks_read_again_only_bitmaps_a_write_reached(
+    document_volume: bytes,  # noqa: F811
+) -> None:
+    """A reload reads a group's bitmaps again only after a write reached one.
+
+    The mount and the first write's reloads check every group's bitmaps.
+    The overwrites and syncs that follow write no bitmap, and their reloads
+    read none of the other groups' bitmaps.  A damaged copy of one of those
+    bitmaps, written through the driver's own block writer, ends that
+    group's standing check, so the next write's reload reads the bitmap
+    again and refuses the volume for its checksum.
+    """
+    bitmaps = _initialized_bitmaps(document_volume)
+    watched = {
+        block for group, blocks in bitmaps.items() if group for block in blocks
+    }
+    assert watched, bitmaps
+    damaged = next(
+        blocks[0]
+        for group, blocks in sorted(bitmaps.items())
+        if group and blocks
+    )
+
+    machine = rx.Machine(bytearray(document_volume))
+    reads = _record_reads(machine)
+    assert machine.up() == [0, 0, 0]
+    assert watched <= set(_blocks_read(reads)), sorted(
+        watched - set(_blocks_read(reads))
+    )
+    for line in _RELOAD_WORDS:
+        machine.line(line)
+    machine.line(
+        ": UV-DAMAGE SVT-V @ V.BCTX @ >R DUP R@ _EXT4-READ-BLOCK ?DUP IF "
+        '." [damage " . DROP R> DROP ." ]" EXIT THEN '
+        "R@ _EXT4-C.BLOCK + DUP C@ 1 XOR SWAP C! "
+        'R@ _EXT4-C.BLOCK + SWAP R> _EXT4-WRITE-BLOCK ." [damage " . ." ]" ;'
+    )
+    machine.line(
+        ": UV-DAMAGED 0 UV-FD @ VFS-SEEK? DROP UV-BUF 100 UV-FD @ VFS-WRITE? "
+        "DUP VFS-IOR-DETAIL EXT4-D-BITMAP-CHECKSUM = "
+        '." [damaged " . . . ." ]" ;'
+    )
+    assert machine.one('S" /doc.txt" UV-OPEN UV-FD !', "open") == ["0"]
+    assert machine.one("UV-WRITE", "write") == ["0", "100", "0"]
+    reads.clear()
+
+    steps = (
+        ("UV-WRITE", "write", ["0", "100", "0"]),
+        ("SVT-SYNC", "sync", ["0"]),
+        ("UV-WRITE", "write", ["0", "100", "0"]),
+        ("UV-WRITE", "write", ["0", "100", "0"]),
+    )
+    for text, tag, expected in steps:
+        assert machine.one(text, tag) == expected, text
+        touched = set(_blocks_read(reads))
+        assert not touched & watched, (text, sorted(touched & watched))
+        reads.clear()
+
+    assert machine.one(f"{damaged} UV-DAMAGE", "damage") == ["0"]
+    reads.clear()
+    checksum, ior, actual = machine.one("UV-DAMAGED", "damaged")
+    assert int(checksum) == -1 and int(ior) != 0, (checksum, ior, actual)
+    assert damaged in set(_blocks_read(reads)), damaged
+    machine.close()
