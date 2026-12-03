@@ -59,26 +59,30 @@ complete-event `STREAMS-FLOW-ADMIT` surface uses those same internal
 reserve/copy/commit operations; it is not a second body representation or
 alternate admission path.
 
-The current named profiles are:
+A cell takes the shape its caller gives it. `STREAMS-FLOW-WORKSPACE!` binds a
+flow to two distinct bound carriers and an operation span of at least one
+byte, and each connector's declared operation size must fit that span. The
+runtime names one size, `STREAMS-RUNTIME-SEGMENT-BYTES`: the 4,096 bytes a
+growing carrier starts from, a tuning value that bounds nothing. It names no
+payload or operation ceiling. A pool fits a request to a free cell by its
+carriers' budgets, which `STREAMS-PAYLOAD-BUDGET@` reports: what a growing
+carrier may reach, else what its segments hold. One pool can therefore bind
+cells of different shapes, and admitting a larger body does not enlarge every
+cell. The contracts bind two shapes of their own: a compact cell with one
+4,096-byte segment each way and a 256-byte operation span, and a standard
+cell with four such segments each way and 512 bytes.
 
-| Profile | Ingress | Egress | Connector operation |
-| --- | ---: | ---: | ---: |
-| Compact | 1 × 4,096-byte segment | 1 × 4,096-byte segment | 256 bytes |
-| Standard | 4 × 4,096-byte segments | 4 × 4,096-byte segments | 512 bytes |
-
-These are current runtime choices, not persistent formats or promises that
-later tuning must preserve. A mixed pool may bind compact and standard cells
-together, so admitting a larger bounded body does not enlarge every cell.
-Profile validation requires the declared segment count, uniform segment
-geometry, and exact operation capacity; the real supplied workspace is the
-limit rather than a second global payload ceiling.
+A flow's timeout is any positive number of milliseconds. Each ingress or
+egress reservation sets its deadline to the clock reading plus the timeout,
+and a reservation whose deadline would pass the largest signed cell is
+refused as `CAPACITY` before it changes the flow, so a deadline never wraps.
 
 ## Ownership and isolation
 
 Each carrier seals its segment-table address and every segment data/capacity
 pair separately from mutable used lengths. A monotonic carrier binding epoch
 changes whenever that geometry is initialized again. A flow snapshots both
-carrier epochs along with its profile and workspace addresses, and the pool
+carrier epochs along with its workspace addresses, and the pool
 snapshots the flow binding. Direct table mutation, later flow reset, or carrier
 retarget therefore invalidates the binding instead of silently changing an
 already sealed cell. Pool construction also rejects overlap among its own
@@ -105,13 +109,15 @@ only then makes the cell reusable.
 
 ## Measured live memory
 
-The runtime reports live workspace cost through
-`STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES`,
-`STREAMS-EXECUTION-FLOW-RUNTIME-BYTES`, and the pool runtime-byte accessors.
+The runtime reports workspace cost through
+`STREAMS-EXECUTION-FLOW-RUNTIME-BYTES` and the pool runtime-byte accessors.
 The count includes each flow, its two carrier descriptors, segment tables,
-payload byte regions, and operation workspace. The pool total additionally
-includes its descriptor and fixed entry array; shared connector descriptors
-are not charged repeatedly.
+payload byte regions, and operation workspace. A flow is measured as its cell
+stands when asked, so a carrier that has grown counts its new segments. The
+pool records each cell's count when it binds the cell, and its total adds its
+own descriptor and fixed entry array; shared connector descriptors are not
+charged repeatedly. The figures below measure cells that do not grow, for
+which the two measures agree.
 
 | Qualified shape | Live bytes |
 | --- | ---: |
@@ -152,7 +158,7 @@ the lease, wipes route-operation storage, and closes the port.
 
 The route and connection owner admit only complete non-overlapping caller
 geometry. Body limits, header arenas, receive/send scratch, route capacity,
-operation arenas, and execution profiles are supplied by the composition;
+operation arenas, and cell geometry are supplied by the composition;
 there is no process-global request, route, response, connection, admission, or
 4 KiB body ceiling.
 
@@ -201,12 +207,22 @@ truth, then adds:
 
 - exact compact and standard bounds, including a 16,384-byte ingress and its
   one-byte-over refusal;
+- carrier growth from one 4,096-byte segment to 1 MiB in sixteen appends;
+  refusal of the next byte, and of an append that a budget one byte short
+  cannot hold whole; the budget the carrier reports with and without growth;
+  a refusing grow callback; offered memory the carrier already holds; growth
+  settings refused for a short table, a budget below the segments, a context
+  without a callback, or a carrier past `READY`; and close releasing what
+  grew;
+- a timeout of the largest cell accepted, and a day-long timeout refused one
+  millisecond past the last clock reading whose deadline fits and admitted at
+  that reading;
 - fragmented direct ingress whose attempt remains unpublished until commit,
   plus abort, stale-generation, capacity, and cancellation rollback;
 - an 8,192-byte transform path producing an 8,195-byte egress;
 - segmented append, whole-payload digest, integrity failure, wipe, failed-copy
   scratch cleanup, and cross-segment rollback;
-- mixed-profile selection, exact measured memory, two simultaneous leases,
+- mixed-shape selection, exact measured memory, two simultaneous leases,
   full-pool/one-over refusal, no-fitting-cell refusal, and stale-lease
   rejection;
 - two interleaved flows and shared-connector callback re-entry; and

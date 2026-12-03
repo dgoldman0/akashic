@@ -31,14 +31,15 @@ owner of deliberately retained documents and corpus behavior.
 The storage-free SR2 runtime is the qualified implementation of that
 replacement direction. It provides caller-owned input, output, and
 bidirectional connectors; exact bounded event envelopes; external segmented
-payload carriers; named compact and standard workspaces; a measured
-mixed-profile execution pool; and separate ingress/egress attempt truth. The
-pool supplies multiple admission slots, refuses exact exhaustion, and admits
-larger bodies without putting a repeated payload buffer in every flow.
-Deterministic mocks qualify exact input → transform → output, two interleaved
-flows, shared-connector serialization, full/one-over refusal, cancellation,
-timeout, stale state, failed-before, failed-after-known-effect,
-indeterminate-effect, integrity, isolation, and exactly-once cleanup behavior.
+payload carriers that grow within a budget; cells whose geometry the caller
+supplies; a measured execution pool of mixed cell shapes; and separate
+ingress/egress attempt truth. The pool supplies multiple admission slots,
+refuses exact exhaustion, and admits larger bodies without putting a repeated
+payload buffer in every flow. Deterministic mocks qualify exact input →
+transform → output, two interleaved flows, shared-connector serialization,
+full/one-over refusal, cancellation, timeout, stale state, failed-before,
+failed-after-known-effect, indeterminate-effect, integrity, isolation, and
+exactly-once cleanup behavior.
 
 The cooperative HTTP composition admits fragmented requests, leases fitting
 runtime cells, transforms exact events, and sends each terminal egress through

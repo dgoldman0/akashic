@@ -96,17 +96,17 @@ copies it nor grants an operation.
 SR1 sealed the minimum connector, event, flow, attempt, ownership, and effect
 semantics against one prototype byte layout. The first SR2 landing has
 requalified those semantics after replacing that unreleased layout outright.
-The current runtime has external segmented carriers, named compact and
-standard workspaces, and a measured mixed-profile pool. It contains no
-alternate descriptor, ABI selector, adapter, migration, deprecation path, or
-old-layout reader.
+The current runtime has external segmented carriers that grow through their
+caller's callback within a budget, cells whose geometry the caller supplies,
+and a measured pool of mixed cell shapes. It contains no alternate descriptor,
+ABI selector, adapter, migration, deprecation path, or old-layout reader.
 
 One flow is still one active transfer cell, but it is no longer the system's
 only admission slot and it contains no inline body or operation buffer. Pool
 capacity is supplied by the caller; a fitting free cell is leased exactly,
-all-active exhaustion reports `FULL`, and a free pool with no fitting profile
-reports `CAPACITY`. Connector callbacks serialize at the shared connector
-descriptor. Protocol-specific extension, applet/Desk composition, and
+all-active exhaustion reports `FULL`, and a free pool whose cells cannot hold
+the request reports `CAPACITY`. Connector callbacks serialize at the shared
+connector descriptor. Protocol-specific extension, applet/Desk composition, and
 cross-owner capability schemas remain work for their named later milestones.
 
 ### Connector
@@ -168,19 +168,19 @@ resume, cancellation, timeout, and teardown must remain truthful whether
 physical network progression is serialized or concurrent.
 
 Streams now owns a caller-supplied bounded set of active transfer cells; the
-general web runtime will separately own its bounded route and connection
-state. Payload storage is external segmented carrier geometry rather than a
-fixed inline field in every cell. Pool capacity and measured memory cost are
-explicit, exhaustion refuses new work without retargeting an occupied cell,
-and one connector serializes its callbacks across sharing cells. Two
-interleaved mock flows, an 8,192-byte transform path, exact profile bounds,
-and a full two-cell pool plus one refused admission prove the runtime is
-neither a hidden singleton nor tied to the historical 4 KiB payload. The HTTP
-landings prove the corresponding framing, connection isolation, pressure,
-and cancellation properties. A durable queue is not simulated by keeping
-more live cells. The SR3 outbox supplies that durable authority, and its
-caller-owned dispatcher composes accepted work with fitting cells while
-preserving the two independent capacity boundaries.
+general web runtime will separately own its bounded route and connection state.
+Payload storage is external segmented carrier geometry rather than a fixed
+inline field in every cell. Pool capacity and measured memory cost are
+explicit, exhaustion refuses new work without retargeting an occupied cell, and
+one connector serializes its callbacks across sharing cells. Two interleaved
+mock flows, an 8,192-byte transform path, exact cell bounds, carrier growth to
+1 MiB within a budget, and a full two-cell pool plus one refused admission
+prove the runtime is neither a hidden singleton nor tied to the historical 4
+KiB payload. The HTTP landings prove the corresponding framing, connection
+isolation, pressure, and cancellation properties. A durable queue is not
+simulated by keeping more live cells. The SR3 outbox supplies that durable
+authority, and its caller-owned dispatcher composes accepted work with fitting
+cells while preserving the two independent capacity boundaries.
 
 ### Transfer attempt and delivery
 
@@ -269,13 +269,13 @@ and cleanup, and qualified framing, smuggling, route isolation, and
 simultaneous connection ownership. Listener acceptance and Desk service
 hosting remain outside that accepted-connection slice.
 
-The active-cell pool, payload profiles, clean descriptor replacement, and
-first cooperative route-to-response journey are complete. The closing landing
-carried that composition through two interleaved requests, a body larger than
-4,096 bytes without enlarging every cell, a slow or cancelled peer, pool
-exhaustion, and exact teardown within measured workspace memory. General code
-uses descriptor accessors and never persists raw runtime layouts. SR2 does not
-add a durable queue.
+The active-cell pool, growing payload carriers, clean descriptor replacement,
+and first cooperative route-to-response journey are complete. The closing
+landing carried that composition through two interleaved requests, a body
+larger than 4,096 bytes without enlarging every cell, a slow or cancelled peer,
+pool exhaustion, and exact teardown within measured workspace memory. General
+code uses descriptor accessors and never persists raw runtime layouts. SR2 does
+not add a durable queue.
 
 Routes, requests, responses, middleware, and template expansion remain general
 `web/` behavior. Streams owns the admitted route/connector, event flow,
@@ -420,13 +420,14 @@ HTTP-first and storage-light:
 
 SR2 landed in three reviewable stages. The pool/payload/cutover boundary, the
 cooperative HTTP journey, and the closing interleaving/pressure gate are
-complete. The route uses a named fitting profile; a 4,097-byte request crosses
-the first byte beyond the compact carrier while an interleaved small request
-remains in that cell, so the larger path does not enlarge every cell. Two active leases,
-one-over refusal, slow-peer cancellation, independent completion, and exact
-teardown are qualified. “Durably accepted” is now qualified for the standalone
-outbox and the composed SR2 output-to-outbox/runtime-dispatch journey, but not
-for the standalone HTTP route or a live applet journey.
+complete. The route leases a cell whose carriers fit the request; a 4,097-byte
+request crosses the first byte beyond a one-segment carrier while an
+interleaved small request remains in that cell, so the larger path does not
+enlarge every cell. Two active leases, one-over refusal, slow-peer
+cancellation, independent completion, and exact teardown are qualified.
+“Durably accepted” is now qualified for the standalone outbox and the composed
+SR2 output-to-outbox/runtime-dispatch journey, but not for the standalone HTTP
+route or a live applet journey.
 
 The in-memory/mock flow contract is now qualified before durable queues. The
 deterministic cooperative HTTP slice is also qualified before AT Protocol and
@@ -467,13 +468,12 @@ backpressure, retry, delivery, and cleanup semantics.
 The current SR2 runtime earns the bounded-runtime portion of
 `offline-contract`; the HTTP landings earn `protocol-framing`, deterministic
 cooperative transport, and the request/response form of `bidirectional-flow`.
-External segmented carriers, exact payload
-copy/digest/integrity, compact and standard profiles, a mixed measured pool,
-two interleaved flows, full/one-over and no-fitting-cell refusal,
-single-shot ownership, separate ingress and egress attempts, failure/effect
-distinctions, callback serialization and faults,
-timeout/deadline-overflow/stale handling, and exactly-once cleanup are
-qualified by
+External segmented carriers, exact payload copy/digest/integrity, carrier
+growth within a budget, caller-supplied cell geometry, a mixed measured pool,
+two interleaved flows, full/one-over and no-fitting-cell refusal, single-shot
+ownership, separate ingress and egress attempts, failure/effect distinctions,
+callback serialization and faults, timeout/deadline-overflow/stale handling,
+and exactly-once cleanup are qualified by
 [`test_streams_sr2_runtime.py`](../../../../local_testing/test_streams_sr2_runtime.py).
 [`test_streams_sr2_static.py`](../../../../local_testing/test_streams_sr2_static.py)
 qualifies the storage-free dependency closure, absence of top-level mutable

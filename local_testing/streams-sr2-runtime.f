@@ -639,6 +639,11 @@ VARIABLE _sr2r-expected-effect
     ['] _sr2r-cleanup _sr2r-bad SCON.CLEANUP-XT !
     _sr2r-bad STREAMS-CONNECTOR-SEAL ;
 
+\ A day's timeout, past any former ceiling, and the last clock reading
+\ whose deadline that day still fits in a cell.
+86400000 CONSTANT _SR2R-DAY-MS
+: _SR2R-LAST-DAY  ( -- ms ) _SFLOW-CELL-MAX _SR2R-DAY-MS - ;
+
 : _sr2r-test-exact-bounds  ( -- )
     STREAMS-CONNECTOR-SIZE 168 = _sr2r-assert
     STREAMS-EVENT-SIZE 376 = _sr2r-assert
@@ -670,23 +675,26 @@ VARIABLE _sr2r-expected-effect
 
     0x33 0 _sr2r-flow-b _sr2r-configure-flow
         STREAMS-FLOW-S-INVALID = _sr2r-assert
-    0x33 STREAMS-FLOW-TIMEOUT-MAX-MS 1+
-        _sr2r-flow-b _sr2r-configure-flow
-        STREAMS-FLOW-S-INVALID = _sr2r-assert
-    0x33 STREAMS-FLOW-TIMEOUT-MAX-MS
-        _sr2r-flow-b _sr2r-configure-flow
+    0x33 _SFLOW-CELL-MAX _sr2r-flow-b _sr2r-configure-flow
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    0x33 _SR2R-DAY-MS _sr2r-flow-b _sr2r-configure-flow
         STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-flow-b STREAMS-FLOW-VALID? _sr2r-assert
 
     S" edge" 0x3F _sr2r-event-c _sr2r-flow-b
         _sr2r-build-borrowed
         STREAMS-FLOW-S-OK = _sr2r-assert
-    _sr2r-event-c 7
-        _SFLOW-CELL-MAX STREAMS-FLOW-TIMEOUT-MAX-MS - 1+
+    _sr2r-event-c 7 _SR2R-LAST-DAY 1+
         _sr2r-flow-b STREAMS-FLOW-ADMIT
         STREAMS-FLOW-S-CAPACITY = _sr2r-assert
     _sr2r-event-c STREAMS-EVENT-VALID? _sr2r-assert
-    _sr2r-event-c STREAMS-EVENT-CLOSE
+    _sr2r-event-c 7 _SR2R-LAST-DAY
+        _sr2r-flow-b STREAMS-FLOW-ADMIT
+        STREAMS-FLOW-S-OK = _sr2r-assert
+    _sr2r-flow-b SFLOW.DEADLINE @ _SFLOW-CELL-MAX = _sr2r-assert
+    1 _SR2R-LAST-DAY 1+ _sr2r-flow-b STREAMS-FLOW-CANCEL
+        STREAMS-FLOW-S-CANCELLED = _sr2r-assert
+    1 _sr2r-flow-b STREAMS-FLOW-RETIRE
         STREAMS-FLOW-S-OK = _sr2r-assert
 
     0x40 _sr2r-event-a _sr2r-event-header
@@ -2140,6 +2148,9 @@ VARIABLE _sr2r-grow-gen
     _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-CAPACITY = _sr2r-assert
     _sr2r-grow-carrier SPAY.BYTE-U @ 15 _sr2r-grow-chunk * = _sr2r-assert
     _sr2r-grow-carrier SPAY.BYTE-CAP @ _sr2r-grow-mib 1- <= _sr2r-assert
+    \ The caller can name the refusal: the bytes held plus those refused,
+    \ against the budget the carrier reports while it grows.
+    _sr2r-grow-carrier STREAMS-PAYLOAD-BUDGET@ _sr2r-grow-mib 1- = _sr2r-assert
     _sr2r-grow-close
 
     \ An allocator that refuses leaves the carrier as it was: NOMEM.
@@ -2176,6 +2187,9 @@ VARIABLE _sr2r-grow-gen
         STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-OK = _sr2r-assert
     0 0 0 0 _sr2r-grow-carrier
         STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    \ Without growth the budget is what the segments hold.
+    _sr2r-grow-carrier STREAMS-PAYLOAD-BUDGET@
+        _sr2r-grow-carrier SPAY.BYTE-CAP @ = _sr2r-assert
     _sr2r-grow-carrier SPAY.GENERATION @ _sr2r-grow-carrier
         STREAMS-PAYLOAD-RESET STREAMS-PAYLOAD-S-OK = _sr2r-assert
     _sr2r-grow-gen !

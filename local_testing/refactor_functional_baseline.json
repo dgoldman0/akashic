@@ -175,7 +175,7 @@
           "id": "streams.sr2-storage-free-runtime",
           "coverage": "covered",
           "facets": ["interfaces", "providers", "failures", "journeys"],
-          "preserve": ["Caller-owned connector descriptors distinguish input, output and bidirectional direction while segmented event carriers make bounded payload ownership explicit", "A measured mixed-profile execution pool admits fitting transfer cells, refuses full and over-capacity work, serializes shared connector callbacks and detects cell retargeting or mutable-span crossover", "Exact input-to-transform-to-output truth, timeout, cancellation, connector failure, cleanup and payload integrity remain qualified without persistence, network transport or a general scheduler"],
+          "preserve": ["Caller-owned connector descriptors distinguish input, output and bidirectional direction while segmented event carriers make bounded payload ownership explicit", "A measured execution pool of mixed cell shapes admits fitting transfer cells, refuses full and over-capacity work, serializes shared connector callbacks and detects cell retargeting or mutable-span crossover", "Exact input-to-transform-to-output truth, timeout, cancellation, connector failure, cleanup and payload integrity remain qualified without persistence, network transport or a general scheduler"],
           "evidence": ["driver:local_testing/test_streams_sr2_runtime.py", "pytest:local_testing/test_streams_sr2_static.py::test_streams_sr2_runtime_dependency_closure_is_storage_free"]
         },
         {
