@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -22,7 +23,7 @@ from test_oauth2_p256_key import P256_JWK_DOUBLES  # noqa: E402
 
 
 PROFILE = "at-bidirectional-vertical"
-IMAGE = Path("/tmp/akashic-at-bidirectional-vertical.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-bidirectional-vertical.img"
 PASS_MARKER = "AT BIDIRECTIONAL VERTICAL PASS"
 BOOT_MARKER = "AT BIDIRECTIONAL USERLAND READY"
 MAX_PHASE_STEPS = 180_000_000

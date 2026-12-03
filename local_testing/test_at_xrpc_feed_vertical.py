@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,13 +23,17 @@ from test_oauth2_p256_key import P256_JWK_DOUBLES  # noqa: E402
 
 
 PROFILE = "at-xrpc-feed-vertical"
-IMAGE = Path("/tmp/akashic-at-xrpc-feed-vertical.img")
+IMAGE = Path(tempfile.gettempdir()) / "akashic-at-xrpc-feed-vertical.img"
 PASS_MARKER = "AT XRPC FEED VERTICAL PASS"
 MAX_PHASE_STEPS = 180_000_000
 EXT_MEM_SIZE = 128 << 20
 NUM_CORES = 1
 MODULE_BUNDLE_BYTES = 64 * 1024
-MODULE_PAIR_ITEM_BYTES = 32 * 1024
+# Up to three prepared modules share a bundle file, none of them larger
+# than MODULE_SHARED_ITEM_BYTES, so the image's files fit MP64FS's
+# 128-entry table; two to a bundle took 130 entries.
+MODULE_BUNDLE_ITEMS = 3
+MODULE_SHARED_ITEM_BYTES = 32 * 1024
 MODULE_STAGE_BYTES = 24 * 1024
 
 FEED_TARGET = SOURCE_ROOT / "atproto" / "get-author-feed.f"
@@ -200,10 +205,10 @@ def _module_bundles() -> tuple[ModuleBundle, ...]:
     for item in MODULE_ITEMS:
         payload = auth_read._load_bytes(item)  # noqa: SLF001
         if current and (
-            len(current) == 2
+            len(current) == MODULE_BUNDLE_ITEMS
             or current_bytes + len(payload) > MODULE_BUNDLE_BYTES
-            or max(len(part) for part in current) > MODULE_PAIR_ITEM_BYTES
-            or len(payload) > MODULE_PAIR_ITEM_BYTES
+            or max(len(part) for part in current) > MODULE_SHARED_ITEM_BYTES
+            or len(payload) > MODULE_SHARED_ITEM_BYTES
         ):
             groups.append(current)
             current = []
@@ -353,7 +358,8 @@ def _assert_static() -> None:
     assert EXT_MEM_SIZE == 128 << 20
     assert NUM_CORES == 1
     assert MODULE_BUNDLE_BYTES == 64 * 1024
-    assert MODULE_PAIR_ITEM_BYTES == 32 * 1024
+    assert MODULE_BUNDLE_ITEMS == 3
+    assert MODULE_SHARED_ITEM_BYTES == 32 * 1024
     assert MODULE_STAGE_BYTES == 24 * 1024
 
     for marker in (
