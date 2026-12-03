@@ -37,7 +37,11 @@ import pytest
 
 import test_vfs_ext4 as ext4
 import test_vfs_replace_ext4 as rx
-from test_vfs_ext4 import canonical_images, jbd2_toolchain  # noqa: F401
+from test_vfs_ext4 import (  # noqa: F401  (pytest fixtures)
+    canonical_images,
+    jbd2_toolchain,
+    writer_activation_fixture,
+)
 from test_vfs_replace_ext4 import document_volume  # noqa: F401
 
 _BLOCK = 1024
@@ -50,9 +54,9 @@ if CUT_STRIDE < 1:
 # The pattern seeds of the appends each case writes to /log.txt, 1 KiB each.
 SEEDS = (11, 23, 37, 53)
 
-# Words each case defines on its machine, one line each.  JL-UP mounts with
-# the deferred checkpoint on, binds a 16/16/2 writer in four times its least
-# arena and sets up the saves of /doc.txt and /new.txt; JL-LOG prints the transactions the writer keeps, its active
+# Words each case defines on its machine, one line each.  JL-UP mounts,
+# binds a 16/16/2 writer in four times its least arena and sets up the saves
+# of /doc.txt and /new.txt; JL-LOG prints the transactions the writer keeps, its active
 # overlay homes and the context's committed count.
 _WORDS = (
     "VARIABLE JL-FD",
@@ -66,7 +70,7 @@ _WORDS = (
         "SVT-WRITER @ 16 16 2 SVT-V @ EXT4-BIND-WRITER-ARENA? ;"
     ),
     (
-        ": JL-UP -1 _EXT4-DEFER-CHECKPOINT ! SVT-MOUNT "
+        ": JL-UP SVT-MOUNT "
         '?DUP IF ." [up " . ." ]" EXIT THEN JL-BIND '
         '?DUP IF ." [up " . ." ]" EXIT THEN SVT-INIT ." [up " . ." ]" ;'
     ),
@@ -105,8 +109,8 @@ def _content(appends: int) -> bytes:
 
 
 def _machine(volume: bytes) -> rx.Machine:
-    """A machine on VOLUME with the deferred checkpoint on and a writer
-    whose log keeps several transactions."""
+    """A machine on VOLUME with a writer whose log keeps several
+    transactions."""
     machine = rx.Machine(bytearray(volume))
     for word in _WORDS:
         machine.line(word)
@@ -456,3 +460,95 @@ def test_a_save_by_rename_over_a_file_starts_from_an_empty_journal(
         assert _host_log(machine.media, tmp_path, jbd2_toolchain) == b""
     finally:
         machine.close()
+
+
+# A writer on the staged-write fixture keeps three overwrites of
+# /fixture/payload.txt, four bytes each, through a 1/1/0 profile in four
+# times its least arena.
+_GATE_SETUP = (
+    "T-ARENA T-VOLUME EXT4-STAGED-WRITE-NEW CONSTANT _JG-IOR CONSTANT _JG-V",
+    "_JG-V _EXT4-CTX CONSTANT _JG-CTX",
+    ": _JG-NOW DROP 1700000000000 0 ;",
+    "' _JG-NOW 0 _JG-V EXT4-BIND-WRITE-CLOCK? CONSTANT _JG-CLOCK-IOR",
+    (
+        "1 1 0 _JG-V EXT4-WRITER-WORKSPACE-BYTES? "
+        "CONSTANT _JG-SIZE-IOR CONSTANT _JG-SIZE"
+    ),
+    "_JG-SIZE 4 * A-XMEM ARENA-NEW THROW CONSTANT _JG-ARENA",
+    "_JG-ARENA 1 1 0 _JG-V EXT4-BIND-WRITER-ARENA? CONSTANT _JG-BIND-IOR",
+    (
+        'S" /fixture/payload.txt" VFS-FF-READ VFS-FF-WRITE OR _JG-V '
+        "VFS-OPEN? CONSTANT _JG-OPEN-IOR CONSTANT _JG-FD"
+    ),
+    "CREATE _JG-BUF 64 ALLOT _JG-BUF 64 65 FILL",
+    (
+        ": _JG-PUT ( off -- ior ) _JG-FD VFS-SEEK? ?DUP IF EXIT THEN "
+        "_JG-BUF 4 _JG-FD VFS-WRITE? NIP ;"
+    ),
+    "0 _JG-PUT 8 _JG-PUT OR 16 _JG-PUT OR CONSTANT _JG-PUT-IOR",
+    "_JG-CTX _EXT4-C.J.WRITER + @ CONSTANT _JG-W",
+    (
+        "_JG-IOR 0= _JG-CLOCK-IOR 0= AND _JG-BIND-IOR 0= AND "
+        "_JG-OPEN-IOR 0= AND _JG-PUT-IOR 0= AND "
+        "_JG-W _EXT4-JWR.LOG-TX + @ 3 = AND "
+        "_JG-W _EXT4-JWR.COV-ACTIVE + @ 0> AND "
+        'IF ." JG-KEPT" THEN'
+    ),
+)
+
+_GATE_CHECK = (
+    "_JG-V EXT4-CHECKPOINT CONSTANT _JG-CP-IOR",
+    "_JG-W _EXT4-JWR.FAULT + @ CONSTANT _JG-FAULT",
+    "0 _JG-W _EXT4-JWR-COV-ENTRY @ CONSTANT _JG-HOME",
+    "_JG-HOME _JG-CTX _EXT4-FAULT-GATE CONSTANT _JG-GATE-HOME",
+    "0 _JG-CTX _EXT4-FAULT-GATE CONSTANT _JG-GATE-OTHER",
+    (
+        "_JG-CP-IOR 0<> _JG-CP-IOR _JG-FAULT = AND "
+        "_JG-W _EXT4-JWR.STATE + @ _EXT4-JWR-FAULTED = AND "
+        "_JG-W _EXT4-JWR.PHASE + @ _EXT4-JWP-CHECKPOINT-HOME-FLUSH = AND "
+        "_JG-W _EXT4-JWR.LOG-TX + @ 3 = AND "
+        "_JG-GATE-HOME _JG-FAULT = AND _JG-GATE-OTHER 0= AND "
+        'IF ." JG-GATED" THEN'
+    ),
+)
+
+
+def test_a_fault_in_a_checkpoint_of_kept_transactions_gates_their_homes(
+    writer_activation_fixture: dict[str, object],
+    jbd2_toolchain: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    """A checkpoint of three kept transactions whose home flush fails leaves
+    the writer faulted with every overlay home gated and every other block
+    readable, and the journal still holds the three, which recovery
+    replays."""
+    image = writer_activation_fixture["image"]
+    patches = writer_activation_fixture["source_patches"]
+    assert isinstance(image, Path)
+    output, trace, _ = ext4.run_recovery_forth(
+        image, tmp_path / "kept.img", list(_GATE_SETUP), patches=patches
+    )
+    ext4._assert_emitted(output, "JG-KEPT")
+    home_flush = sum(1 for kind, _, _ in trace if kind == "flush") + 1
+    faulted = tmp_path / "faulted.img"
+    output, _, _ = ext4.run_recovery_forth(
+        image,
+        faulted,
+        [*_GATE_SETUP, *_GATE_CHECK],
+        patches=patches,
+        flush_faults_by_ordinal={
+            home_flush: {
+                "stage": "flush",
+                "result": ext4.STORAGE_RESULT_FLUSH_FAILURE,
+                "command": ext4.STORAGE_CMD_FLUSH,
+            }
+        },
+    )
+    ext4._assert_emitted(output, "JG-GATED")
+    replayed = tmp_path / "replayed.img"
+    ext4._recover_with_e2fsck(faulted, replayed, jbd2_toolchain)
+    content = ext4._general_write_cat(
+        replayed, "/fixture/payload.txt", jbd2_toolchain
+    )
+    for offset in (0, 8, 16):
+        assert content[offset : offset + 4] == b"AAAA", content[:24]

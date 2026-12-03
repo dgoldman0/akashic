@@ -8045,10 +8045,17 @@ VARIABLE _EXT4-JHV-WRITER
 VARIABLE _EXT4-OVL-WRITER
 
 \ The committed image of BLOCK the context's current writer holds, or 0.
+\ A writer that faulted in a checkpoint serves none: the read gate answers
+\ the fault for every home its overlay holds, and the driver's own reads
+\ see the medium, which that checkpoint may have torn.
 : _EXT4-OV-LOOKUP  ( block ctx -- image|0 ior )
     DUP _EXT4-C.J.WRITER-CURRENT + @ 0= IF 2DROP 0 0 EXIT THEN
     _EXT4-C.J.WRITER + @ DUP _EXT4-OVL-WRITER ! 0= IF DROP 0 0 EXIT THEN
     _EXT4-OVL-WRITER @ _EXT4-JWR.COV-ACTIVE + @ 0= IF DROP 0 0 EXIT THEN
+    _EXT4-OVL-WRITER @ _EXT4-JWR.STATE + @ _EXT4-JWR-FAULTED =
+    _EXT4-OVL-WRITER @ _EXT4-JWR.PHASE + @ _EXT4-JWP-CHECKPOINT? AND IF
+        DROP 0 0 EXIT
+    THEN
     _EXT4-OVL-WRITER @ _EXT4-JWR-COV-FIND ?DUP IF NIP NIP 0 SWAP EXIT THEN
     0= IF DROP 0 0 EXIT THEN
     DUP _EXT4-OVL-WRITER @ _EXT4-JWR-COV-ENTRY CELL+ @
@@ -19403,11 +19410,28 @@ VARIABLE _EXT4-JLC-REVOKES
     _EXT4-JLOG-CHECKPOINT-BODY
     0 _EXT4-RB-MEDIA ! ;
 
+\ The kept log has room for the profile's largest transaction appended to
+\ it: overlay entries for its metadata, its binding record, and its ring
+\ blocks, which need no guard.
+: _EXT4-JWR-ROOM?  ( writer -- flag )
+    DUP _EXT4-JWR-COV-FREE OVER _EXT4-JWR.META-CAP + @ U< IF
+        DROP FALSE EXIT
+    THEN
+    DUP _EXT4-JWR-LOG-FREE
+    OVER _EXT4-JWR.META-CAP + @ 2 PICK _EXT4-JWR.REVOKE-CAP + @
+    _EXT4-JLOG-RECORD-MAX U< IF DROP FALSE EXIT THEN
+    DUP _EXT4-JWR.META-CAP + @ OVER _EXT4-JWR.REVOKE-CAP + @
+    2 PICK _EXT4-JWR.BSIZE + @ _EXT4-JTX-LOG-BLOCKS-FOR IF
+        2DROP FALSE EXIT
+    THEN
+    1- SWAP _EXT4-JWR.FREE + @ U> 0= ;
+
 VARIABLE _EXT4-JRT-WRITER
 VARIABLE _EXT4-JRT-CTX
 VARIABLE _EXT4-JRT-INDEX
 VARIABLE _EXT4-JRT-ENTRY
 VARIABLE _EXT4-JRT-UNION
+VARIABLE _EXT4-JRT-FULL
 
 : _EXT4-JRT-CELL,  ( x -- )  _EXT4-JRT-WRITER @ _EXT4-JLOG-CELL, ;
 
@@ -19451,6 +19475,10 @@ VARIABLE _EXT4-JRT-UNION
     1 _EXT4-JRT-WRITER @ _EXT4-JWR.LOG-TX + +!
     _EXT4-JRT-WRITER @ _EXT4-JTX-CLEAR-STAGED
     _EXT4-JWR-IDLE _EXT4-JRT-WRITER @ _EXT4-JWR.STATE + !
+    \ A log without room for another of the profile's largest transactions
+    \ is checkpointed before the callback returns, which rebuilds the
+    \ context from the medium; any other reloads through the overlay.
+    _EXT4-JRT-WRITER @ _EXT4-JWR-ROOM? 0= DUP _EXT4-JRT-FULL ! IF 0 EXIT THEN
     _EXT4-JRT-CTX @ _EXT4-IO-VFS @ _EXT4-RELOAD-RETAINED ?DUP IF EXIT THEN
     _EXT4-JRT-CTX @ _EXT4-ORPHAN-UNION-ID ?DUP IF NIP EXIT THEN
     _EXT4-JRT-UNION @ <> IF VFS-E-CORRUPT EXIT THEN
@@ -19464,14 +19492,17 @@ VARIABLE _EXT4-JRT-UNION
 \ and its staged tables are cleared, leaving the writer IDLE after its
 \ sentinel.  The context then reloads through the overlay, so its state is
 \ the committed one, and a generic transaction leaves the orphan union as
-\ it found it.  The operation's entry made room for the transaction; a
-\ failure after the commit latches the writer's fault.
+\ it found it.  When the log then lacks room for another of the profile's
+\ largest transactions, the whole log is checkpointed instead, so a kept log
+\ always has room for the next one; with the least workspace that is every
+\ transaction.  A failure after the commit latches the writer's fault.
 : _EXT4-JTX-RETAIN  ( transaction -- ior )
     DUP _EXT4-JRT-WRITER ! _EXT4-JWR-VALID? 0= IF VFS-E-INVALID EXIT THEN
     _EXT4-JRT-WRITER @ _EXT4-JWR.STATE + @
     _EXT4-JWR-COMMITTED <> IF VFS-E-BUSY EXIT THEN
     _EXT4-JRT-WRITER @ _EXT4-JWR.FAULT + @ IF VFS-E-BUSY EXIT THEN
     _EXT4-JRT-WRITER @ _EXT4-JWR.CP-MODE + @ IF VFS-E-INVALID EXIT THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR.COV-CAP + @ 0= IF VFS-E-INVALID EXIT THEN
     _EXT4-JRT-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JRT-CTX !
     _EXT4-IO-VFS @ DUP 0= IF DROP VFS-E-INVALID EXIT THEN
     _EXT4-CTX _EXT4-JRT-CTX @ <> IF VFS-E-INVALID EXIT THEN
@@ -19487,40 +19518,24 @@ VARIABLE _EXT4-JRT-UNION
         _EXT4-JWP-CHECKPOINT-PREFLIGHT _EXT4-JRT-WRITER @ _EXT4-JWR.PHASE + !
         _EXT4-JRT-WRITER @ _EXT4-JWR-LATCH-FAULT EXIT
     THEN
+    _EXT4-JRT-FULL @ IF _EXT4-JRT-WRITER @ _EXT4-JLOG-CHECKPOINT EXIT THEN
     0 ;
 
 \ Settle a committed transaction.  A generic one stays in the journal for a
-\ later checkpoint; an orphan-mode one, whose certificates bind it to its
-\ own checkpoint, is checkpointed now, alone in the journal.
-VARIABLE _EXT4-DEFER-CHECKPOINT
-0 _EXT4-DEFER-CHECKPOINT !
-
+\ later checkpoint.  An orphan-mode one, whose certificates bind it to its
+\ own checkpoint, is checkpointed now, alone in the journal, and so is every
+\ transaction of a writer in the mount arena, mount recovery's cleanup
+\ writer, which keeps no log.
 : _EXT4-JTX-SETTLE  ( transaction -- ior )
-    DUP _EXT4-JWR.CP-MODE + @ 0=
-    OVER _EXT4-JWR.COV-CAP + @ 0<> AND
-    _EXT4-DEFER-CHECKPOINT @ AND IF _EXT4-JTX-RETAIN EXIT THEN
-    _EXT4-JTX-CHECKPOINT ;
+    DUP _EXT4-JWR.CP-MODE + @ IF _EXT4-JTX-CHECKPOINT EXIT THEN
+    DUP _EXT4-JWR.COV-CAP + @ 0= IF _EXT4-JTX-CHECKPOINT EXIT THEN
+    _EXT4-JTX-RETAIN ;
 
 \ The context's writer keeps committed transactions in the journal.
 : _EXT4-CTX-LOG?  ( ctx -- flag )
     _EXT4-C.J.WRITER + @ ?DUP 0= IF FALSE EXIT THEN
     _EXT4-JWR.LOG-TX + @ 0<> ;
 
-\ The kept log has room for the profile's largest transaction appended to
-\ it: overlay entries for its metadata, its binding record, and its ring
-\ blocks, which need no guard.
-: _EXT4-JWR-ROOM?  ( writer -- flag )
-    DUP _EXT4-JWR-COV-FREE OVER _EXT4-JWR.META-CAP + @ U< IF
-        DROP FALSE EXIT
-    THEN
-    DUP _EXT4-JWR-LOG-FREE
-    OVER _EXT4-JWR.META-CAP + @ 2 PICK _EXT4-JWR.REVOKE-CAP + @
-    _EXT4-JLOG-RECORD-MAX U< IF DROP FALSE EXIT THEN
-    DUP _EXT4-JWR.META-CAP + @ OVER _EXT4-JWR.REVOKE-CAP + @
-    2 PICK _EXT4-JWR.BSIZE + @ _EXT4-JTX-LOG-BLOCKS-FOR IF
-        2DROP FALSE EXIT
-    THEN
-    1- SWAP _EXT4-JWR.FREE + @ U> 0= ;
 
 VARIABLE _EXT4-MOW-V
 VARIABLE _EXT4-MOW-CTX
@@ -19533,8 +19548,10 @@ VARIABLE _EXT4-MOW-SETTLE
 VARIABLE _EXT4-MOW-EMPTY
 
 \ Before an operation stages, the kept log is checkpointed when the
-\ operation needs an empty journal or the log lacks room for its largest
-\ transaction.
+\ operation needs an empty journal.  A kept log has room for the next
+\ transaction, since keeping one that leaves no room checkpoints the log;
+\ it lacks room only after that checkpoint refused to start, and then the
+\ next operation's entry checkpoints it.
 : _EXT4-MOW-MAKE-ROOM  ( writer -- ior )
     DUP _EXT4-JWR.LOG-TX + @ 0= IF DROP 0 EXIT THEN
     _EXT4-MOW-EMPTY @ 0= IF

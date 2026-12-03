@@ -1588,13 +1588,12 @@ not part of per-transaction space release.
 
 ## Kept transactions and the committed overlay
 
-A dedicated writer can keep each generic transaction in the journal after
-its commit instead of writing its metadata home before the callback returns.
+A dedicated writer keeps each generic transaction in the journal after its
+commit instead of writing its metadata home before the callback returns.
 Every callback still commits before it returns, so each completed mutation
-is durable; only the checkpoint waits. The private switch
-`_EXT4-DEFER-CHECKPOINT` turns this on, and it is off until the deferred
-checkpoint is qualified: with it off, every transaction is checkpointed as
-it commits, as the sections above describe.
+is durable; only the checkpoint waits. The checkpoint of one transaction the
+sections above describe serves orphan-mode transactions and the writers in
+the mount arena, mount recovery's cleanup writers, which keep no log.
 
 **The log.** The first transaction after an empty journal is emitted as
 above, with the guard `G` before it and the active primary naming it. A
@@ -1645,11 +1644,15 @@ reloads, rereads every home whole, and releases the journal exactly as a
 checkpoint of one transaction does.
 
 A checkpoint runs at `EXT4-CHECKPOINT`, at `VFS-SYNC` before it lands the
-journal, at unmount, and at the entry of an operation when the log lacks
-room for the profile's largest transaction (overlay entries, binding cells
-or ring blocks) or when the operation may stage an orphan-mode transaction:
-UNLINK, RMDIR, RENAME, a truncate across transactions, and a last RELEASE
-that drains a record. An orphan-mode transaction's certificates bind it to
+journal, at unmount, before a callback returns when the transaction it kept
+leaves the log without room for another of the profile's largest (overlay
+entries, binding cells or ring blocks), and at the entry of an operation
+that may stage an orphan-mode transaction: UNLINK, RMDIR, RENAME, a
+truncate across transactions, and a last RELEASE that drains a record. A
+writer bound to the least workspace therefore checkpoints every transaction
+before its callback returns, in the order a checkpoint of one transaction
+writes, while a larger arena keeps transactions until one of the other
+triggers. An orphan-mode transaction's certificates bind it to
 its own checkpoint, so it starts from an empty journal and is checkpointed
 as it commits; emission refuses one while transactions are kept. FSYNC keeps
 the log, since every completed mutation is already committed. Mount
@@ -1662,13 +1665,18 @@ block or an xattr block, and each of those carries its revoke.
 log: one transaction's overlay entries and binding record. A dedicated writer
 keeps its log in everything its arena holds beyond the tables, half of the
 rest in further overlay homes and half in binding cells, so a larger arena
-defers checkpoints longer.
+defers checkpoints longer. An operation's entry also checkpoints a log left
+without room, which happens only when the checkpoint that should have
+emptied it refused to start.
 
 A fault in a checkpoint of the kept log leaves the writer FAULTED with a
 checkpoint phase, and the read gate then answers the recorded fault for
 every home the overlay holds, since the checkpoint may have torn any of
-them. A fault outside a checkpoint gates every block only once the faulted
-transaction's commit has published, as before.
+them; the overlay serves nothing more, so the driver's own reads see the
+medium, as after a checkpoint fault of one transaction. A fault outside a
+checkpoint gates every block only once the faulted transaction's commit has
+published, as before, and the overlay keeps serving the kept transactions,
+which stay committed.
 
 ## Clean write-active deactivation and unmount
 

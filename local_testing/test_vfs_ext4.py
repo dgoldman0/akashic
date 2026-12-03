@@ -37356,8 +37356,8 @@ def _staged_cross_group_fault_write_lines(
                     ),
                     f"{prefix}-HOMES {expected_home_writes} =",
                     f"{prefix}-CTX _EXT4-C.J.COMMITTED + @ 1 =",
-                    f"{prefix}-WRITER _EXT4-JWR.META-ACTIVE + @ 4 =",
-                    f"{prefix}-WRITER _EXT4-JWR.DATA-ACTIVE + @ 1 =",
+                    f"{prefix}-WRITER _EXT4-JWR.COV-ACTIVE + @ 4 =",
+                    f"{prefix}-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                     f"{prefix}-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                     f"{prefix}-CTX _EXT4-C.RECOVERY + @ 0<>",
                     f"{prefix}-CTX _EXT4-C.J.WRITE-ACTIVE + @ 0<>",
@@ -41495,8 +41495,8 @@ def _staged_existing_extent_leaf_first_key_fault_lines(
                         "_FKT-WRITER _EXT4-JWR.FAULT + @ "
                         "VFS-IOR-FLAGS VFS-IOR-F-PARTIAL ="
                     ),
-                    "_FKT-WRITER _EXT4-JWR.META-ACTIVE + @ 5 =",
-                    "_FKT-WRITER _EXT4-JWR.DATA-ACTIVE + @ 1 =",
+                    "_FKT-WRITER _EXT4-JWR.COV-ACTIVE + @ 5 =",
+                    "_FKT-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                     "_FKT-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                     (
                         "_FKT-PROFILE-ARENA ARENA-USED "
@@ -41982,8 +41982,8 @@ def _staged_extent_root_growth_leaf_fault_lines(
                         "_RGL-WRITER _EXT4-JWR.FAULT + @ "
                         "VFS-IOR-FLAGS VFS-IOR-F-PARTIAL ="
                     ),
-                    "_RGL-WRITER _EXT4-JWR.META-ACTIVE + @ 5 =",
-                    "_RGL-WRITER _EXT4-JWR.DATA-ACTIVE + @ 1 =",
+                    "_RGL-WRITER _EXT4-JWR.COV-ACTIVE + @ 5 =",
+                    "_RGL-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                     "_RGL-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                     "_RGL-HOMES 3 =",
                     "_RGL-CTX _EXT4-C.J.COMMITTED + @ 1 =",
@@ -44386,8 +44386,8 @@ def test_staged_public_cross_tail_exact_committed_inode_tear_replays_final_state
                                 "_CTH-WRITER _EXT4-JWR.FAULT + @ "
                                 "VFS-IOR-FLAGS VFS-IOR-F-PARTIAL ="
                             ),
-                            "_CTH-WRITER _EXT4-JWR.META-ACTIVE + @ 4 =",
-                            "_CTH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 1 =",
+                            "_CTH-WRITER _EXT4-JWR.COV-ACTIVE + @ 4 =",
+                            "_CTH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_CTH-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             (
                                 "_CTH-PROFILE-ARENA ARENA-USED "
@@ -45844,8 +45844,8 @@ def test_staged_public_aligned_eof_growth_inode_tear_replays_commit(
                                 "_GCH-WRITER _EXT4-JWR.FAULT + @ "
                                 "VFS-IOR-FLAGS VFS-IOR-F-PARTIAL ="
                             ),
-                            "_GCH-WRITER _EXT4-JWR.META-ACTIVE + @ 4 =",
-                            "_GCH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 1 =",
+                            "_GCH-WRITER _EXT4-JWR.COV-ACTIVE + @ 4 =",
+                            "_GCH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_GCH-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_GCH-MAIN-AFTER _GCH-ARENA ARENA-USED =",
                             (
@@ -46770,8 +46770,8 @@ def test_staged_public_tail_append_inode_tear_replays_committed_eof(
                                 "_AC-WRITER _EXT4-JWR.FAULT + @ "
                                 "VFS-IOR-FLAGS VFS-IOR-F-PARTIAL ="
                             ),
-                            "_AC-WRITER _EXT4-JWR.META-ACTIVE + @ 1 =",
-                            "_AC-WRITER _EXT4-JWR.DATA-ACTIVE + @ 1 =",
+                            "_AC-WRITER _EXT4-JWR.COV-ACTIVE + @ 1 =",
+                            "_AC-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_AC-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_AC-MAIN-AFTER _AC-ARENA ARENA-USED =",
                             (
@@ -54772,7 +54772,7 @@ def test_staged_vfs_linear_htree_second_leaf_tear_replays_all_nine_homes(
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
                             "_CHT-WRITER _EXT4-JWR-VALID?",
-                            "_CHT-WRITER _EXT4-JWR.META-ACTIVE + @ 9 =",
+                            "_CHT-WRITER _EXT4-JWR.COV-ACTIVE + @ 9 =",
                             "_CHT-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_CHT-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_CHT-CTX _EXT4-C.J.HOME-WRITES + @ 6 =",
@@ -57904,7 +57904,7 @@ def test_staged_vfs_indexed_leaf_split_new_leaf_tear_replays_ten_homes(
                             "_EXT4-JWP-CHECKPOINT-HOME ="
                         ),
                         "_ISF-WRITER _EXT4-JWR-VALID?",
-                        "_ISF-WRITER _EXT4-JWR.META-ACTIVE + @ 10 =",
+                        "_ISF-WRITER _EXT4-JWR.COV-ACTIVE + @ 10 =",
                         "_ISF-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                         "_ISF-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                         "_ISF-CTX _EXT4-C.J.HOME-WRITES + @ 6 =",
@@ -58586,7 +58586,7 @@ def test_staged_vfs_indexed_create_selected_leaf_tear_replays_six_homes(
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
                             "_ICH-WRITER _EXT4-JWR-VALID?",
-                            "_ICH-WRITER _EXT4-JWR.META-ACTIVE + @ 6 =",
+                            "_ICH-WRITER _EXT4-JWR.COV-ACTIVE + @ 6 =",
                             "_ICH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_ICH-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_ICH-CTX _EXT4-C.J.HOME-WRITES + @ 2 =",
@@ -60526,7 +60526,7 @@ def test_staged_public_indexed_root_growth_node_tear_replays_all_eleven_homes(
                             "_EXT4-JWP-CHECKPOINT-HOME ="
                         ),
                         "_RGT-WRITER _EXT4-JWR-VALID?",
-                        "_RGT-WRITER _EXT4-JWR.META-ACTIVE + @ 11 =",
+                        "_RGT-WRITER _EXT4-JWR.COV-ACTIVE + @ 11 =",
                         "_RGT-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                         "_RGT-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                         "_RGT-CTX _EXT4-C.J.HOME-WRITES + @ 6 =",
@@ -65411,7 +65411,7 @@ def test_staged_vfs_mkdir_child_block_tear_replays_all_eight_homes(
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
                             "_MDH-WRITER _EXT4-JWR-VALID?",
-                            "_MDH-WRITER _EXT4-JWR.META-ACTIVE + @ 8 =",
+                            "_MDH-WRITER _EXT4-JWR.COV-ACTIVE + @ 8 =",
                             "_MDH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_MDH-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_MDH-HOME-WRITES 3 =",
@@ -70425,7 +70425,7 @@ def test_staged_vfs_empty_final_unlink_directory_tear_replays_release(
                                 "_EUH-WRITER _EXT4-JWR.PHASE + @ "
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
-                            "_EUH-WRITER _EXT4-JWR.META-ACTIVE + @ 6 =",
+                            "_EUH-WRITER _EXT4-JWR.COV-ACTIVE + @ 6 =",
                             "_EUH-HOMES 2 =",
                             "_EUH-CTX _EXT4-C.J.COMMITTED + @ 1 =",
                         ]
@@ -70895,7 +70895,9 @@ def test_staged_vfs_create_directory_tear_replays_all_six_homes(
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
                             "_CDH-WRITER _EXT4-JWR-VALID?",
-                            "_CDH-WRITER _EXT4-JWR.META-ACTIVE + @ 6 =",
+                            "_CDH-WRITER _EXT4-JWR.LOG-TX + @ 1 =",
+                            "_CDH-WRITER _EXT4-JWR.COV-ACTIVE + @ 6 =",
+                            "_CDH-WRITER _EXT4-JWR.META-ACTIVE + @ 0=",
                             "_CDH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_CDH-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_CDH-CTX _EXT4-C.J.HOME-WRITES + @ 2 =",
@@ -73021,7 +73023,7 @@ def test_staged_vfs_truncate_inode_home_tear_replays_both_homes(
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
                             "_TIH-WRITER _EXT4-JWR-VALID?",
-                            "_TIH-WRITER _EXT4-JWR.META-ACTIVE + @ 2 =",
+                            "_TIH-WRITER _EXT4-JWR.COV-ACTIVE + @ 2 =",
                             "_TIH-WRITER _EXT4-JWR.DATA-ACTIVE + @ 0=",
                             "_TIH-WRITER _EXT4-JWR.REVOKE-ACTIVE + @ 0=",
                             "_TIH-CTX _EXT4-C.J.HOME-WRITES + @ 1 =",
@@ -77327,7 +77329,7 @@ def test_staged_vfs_unlink_directory_home_tear_replays_both_homes(
                             ),
                             "_UH-WRITER _EXT4-JWR-VALID?",
                             (
-                                "_UH-WRITER _EXT4-JWR.META-ACTIVE + @ "
+                                "_UH-WRITER _EXT4-JWR.COV-ACTIVE + @ "
                                 "2 ="
                             ),
                             (
@@ -78642,7 +78644,7 @@ def test_staged_vfs_link_directory_tear_replays_both_homes(
                             ),
                             "_LH-WRITER _EXT4-JWR-VALID?",
                             (
-                                "_LH-WRITER _EXT4-JWR.META-ACTIVE + @ "
+                                "_LH-WRITER _EXT4-JWR.COV-ACTIVE + @ "
                                 "2 ="
                             ),
                             (
@@ -82287,7 +82289,7 @@ def test_staged_vfs_rename_directory_tear_replays_both_homes(
                                 "_RH-WRITER _EXT4-JWR.PHASE + @ "
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
-                            "_RH-WRITER _EXT4-JWR.META-ACTIVE + @ 2 =",
+                            "_RH-WRITER _EXT4-JWR.COV-ACTIVE + @ 2 =",
                             "_RH-HOMES 1 =",
                             "_RH-CTX _EXT4-C.J.COMMITTED + @ 1 =",
                             "_RH-CTX _EXT4-C.RECOVERY + @ 0<>",
@@ -85449,7 +85451,7 @@ def test_staged_vfs_rename_cross_parent_final_home_tear_replays_four_homes(
                                 "_RZ-WRITER _EXT4-JWR.PHASE + @ "
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
-                            "_RZ-WRITER _EXT4-JWR.META-ACTIVE + @ 4 =",
+                            "_RZ-WRITER _EXT4-JWR.COV-ACTIVE + @ 4 =",
                             "_RZ-HOMES 3 =",
                             "_RZ-CTX _EXT4-C.J.COMMITTED + @ 1 =",
                             "_RZ-CTX _EXT4-C.RECOVERY + @ 0<>",
@@ -87511,7 +87513,7 @@ def test_staged_vfs_rename_cross_parent_empty_directory_w23_replays_child(
                                 "_EXT4-JWP-CHECKPOINT-HOME ="
                             ),
                             (
-                                "_DRZ-WRITER _EXT4-JWR.META-ACTIVE + @ "
+                                "_DRZ-WRITER _EXT4-JWR.COV-ACTIVE + @ "
                                 "5 ="
                             ),
                             "_DRZ-CTX _EXT4-C.J.COMMITTED + @ 1 =",
