@@ -38,6 +38,8 @@ VARIABLE _sr3a-room-x
 VARIABLE _sr3a-room-seed
 VARIABLE _sr3a-room-expected
 VARIABLE _sr3a-room-needed
+VARIABLE _sr3a-no-space
+VARIABLE _sr3a-ram-write
 
 CREATE _sr3a-ops VFS-OPS-SIZE ALLOT
 CREATE _sr3a-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -259,10 +261,19 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     VFS-NAME-MAX SWAP VSF.NAMEMAX !
     0 ;
 
+\ While _sr3a-no-space is set, the fixture's volume refuses every write as
+\ full, as a volume another writer filled would.
+: _sr3a-write  ( buf len off inode vfs -- actual ior )
+    _sr3a-no-space @ IF 2DROP 2DROP DROP 0 VFS-E-NOSPC EXIT THEN
+    _sr3a-ram-write @ EXECUTE ;
+
 : _sr3a-setup-vfs  ( -- )
     VFS-RAM-OPS _sr3a-ops VFS-OPS-SIZE MOVE
     VFS-RAM-BINDING _sr3a-binding VFS-BINDING-DESC-SIZE MOVE
     _sr3a-ops _sr3a-binding VB.OPS !
+    _sr3a-ops VFS-OP-WRITE CELLS + @ _sr3a-ram-write !
+    ['] _sr3a-write _sr3a-ops VFS-OP-WRITE CELLS + !
+    0 _sr3a-no-space !
     ['] _sr3a-statfs _sr3a-ops VFS-OP-STATFS CELLS + !
     _sr3a-binding VB.CAPS @ VFS-CAP-STATFS OR _sr3a-binding VB.CAPS !
     _SSP-MAX-SIGNED _sr3a-volume-free !
@@ -425,7 +436,7 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     64 _sr3a-connector SOPCONN.REQUEST-BYTE-LIMIT !
     64 _sr3a-connector SOPCONN.RESPONSE-BYTE-LIMIT !
     64 _sr3a-connector SOPCONN.PAYLOAD-BYTE-LIMIT !
-    2 _sr3a-connector SOPCONN.QUEUE-ITEM-LIMIT !
+    3 _sr3a-connector SOPCONN.QUEUE-ITEM-LIMIT !
     128 _sr3a-connector SOPCONN.QUEUE-BYTE-LIMIT !
     3 _sr3a-connector SOPCONN.RETRY-LIMIT !
     10 _sr3a-connector SOPCONN.RETRY-DELAY-MS !
@@ -1007,7 +1018,15 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-FULL-BYTES _sr3a-status
     _sr3a-source-calls @ 0= _sr3a-assert
     _sr3a-result-b _sr3a-result-unchanged? _sr3a-assert
-    _sr3a-main-unchanged ;
+    _sr3a-main-unchanged
+    \ Reaching the user's byte cap needs room as the volume's room does,
+    \ naming the payload's bytes.
+    _sr3a-capacity-a
+        DUP SPOOLCAP.ROOM-NEEDED @ 1 = _sr3a-assert
+        DUP SPOOLCAP.ITEMS-NEEDED @ 0= _sr3a-assert
+        SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-BYTES-FULL
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED OR = _sr3a-assert ;
 
 : _sr3a-test-item-capacity  ( -- )
     ['] _sr3a-items-store-a-init _sr3a-open-fresh-a
@@ -1033,7 +1052,18 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-FULL-ITEMS _sr3a-status
     _sr3a-source-calls @ 0= _sr3a-assert
     _sr3a-result-b _sr3a-result-unchanged? _sr3a-assert
-    _sr3a-main-unchanged ;
+    _sr3a-main-unchanged
+    \ Reaching the user's item cap needs an item's room.  The one item is
+    \ unfinished, so nothing is due and the refusal stands with its need.
+    _sr3a-capacity-a
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+        DUP SPOOLCAP.ITEMS-NEEDED @ 1 = _sr3a-assert
+        SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-ITEMS-FULL
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED OR = _sr3a-assert
+    1000 _sr3a-attempt _sr3a-spool-a _sr3a-work-a
+        STREAMS-SPOOL-CLEANUP-CANDIDATE@
+        STREAMS-SPOOL-S-NOT-FOUND _sr3a-status ;
 
 : _sr3a-test-interrupted-publication  ( -- )
     ['] _sr3a-fault-store-a-init _sr3a-open-fresh-a
@@ -1305,6 +1335,32 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     0x74 _sr3a-room-case
     0x75 _sr3a-room-case
 
+    \ A volume that refuses a write as full, whatever filled it, makes room
+    \ needed as well, naming at least the payload; the next admission that
+    \ fits clears the need.
+    _SSP-MAX-SIGNED _sr3a-volume-free!
+    0x76 _sr3a-room-seed !
+    _sr3a-store-a _sr3a-store-bytes _sr3a-room-a !
+    _sr3a-remember-main
+    -1 _sr3a-no-space !
+    _SSP-MAX-SIGNED _sr3a-room-admit
+        STREAMS-SPOOL-S-NO-SPACE _sr3a-status
+    0 _sr3a-no-space !
+    _sr3a-result-b _sr3a-result-unchanged? _sr3a-assert
+    _sr3a-main-unchanged
+    _sr3a-store-a _sr3a-store-bytes _sr3a-room-a @ = _sr3a-assert
+    _sr3a-capacity-a
+        DUP SPOOLCAP.ROOM-NEEDED @ 4 = _sr3a-assert
+        DUP SPOOLCAP.ITEMS-NEEDED @ 0= _sr3a-assert
+        SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED = _sr3a-assert
+    _SSP-MAX-SIGNED _sr3a-room-admit
+        STREAMS-SPOOL-S-OK _sr3a-status
+    _sr3a-capacity-a
+        DUP SPOOLCAP.ITEM-COUNT @ 3 = _sr3a-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+        SPOOLCAP.FLAGS @ 0= _sr3a-assert
+
     \ A fresh descriptor reads the same volume and store: the room is what
     \ the volume reports now, and no need carries across the reopen.
     _sr3a-room-store-b-init STREAMS-SPOOL-S-OK _sr3a-status
@@ -1319,13 +1375,13 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3a-spool-b _sr3a-work-b STREAMS-SPOOL-OPEN
         STREAMS-SPOOL-S-OK _sr3a-status
     _sr3a-capacity-b
-        DUP SPOOLCAP.ITEM-COUNT @ 2 = _sr3a-assert
-        DUP SPOOLCAP.BYTE-COUNT @ 8 = _sr3a-assert
+        DUP SPOOLCAP.ITEM-COUNT @ 3 = _sr3a-assert
+        DUP SPOOLCAP.BYTE-COUNT @ 12 = _sr3a-assert
         DUP SPOOLCAP.STORE-BYTES @
             _sr3a-store-b _sr3a-store-bytes = _sr3a-assert
-        DUP SPOOLCAP.VOLUME-FREE @ _sr3a-volume-free@ = _sr3a-assert
-        DUP SPOOLCAP.ROOM @ 0= _sr3a-assert
-        SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+        DUP SPOOLCAP.VOLUME-FREE @ _SSP-MAX-SIGNED = _sr3a-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3a-assert
+        SPOOLCAP.ITEMS-NEEDED @ 0= _sr3a-assert
     _SSP-MAX-SIGNED _sr3a-volume-free!
     _sr3a-stack ;
 

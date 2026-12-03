@@ -620,9 +620,9 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
 
 : _sr3d-first-land  ( -- )
     _sr3d-bind-a STREAMS-SPOOL-S-ABSENT _sr3d-status
-    \ No user caps on the outbox: the volume's room bounds it.  Finished
-    \ attempts become due after 50 ms.
-    _sr3d-authority 0 0 50
+    \ The user caps the outbox at three items and sets no byte cap, leaving
+    \ bytes to the volume's room.  Finished attempts become due after 50 ms.
+    _sr3d-authority 3 0 50
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-PROVISION STREAMS-SPOOL-S-OK _sr3d-status
 
@@ -901,23 +901,22 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         STREAMS-SPOOL-CLEANUP-CANDIDATE@
         STREAMS-SPOOL-S-NOT-FOUND _sr3d-status
 
-    \ The volume runs short: the next admission is refused for room, and
-    \ room is needed until an admission fits.
-    0 _sr3d-volume-free !
+    \ The outbox is at the user's item cap: the next admission is refused,
+    \ and an item's room is needed until an admission fits.
     _sr3d-cleanup-request!
     _sr3d-store-a PSTORE-GENERATION@ _sr3d-old-generation !
     _sr3d-request _sr3d-result-cleanup
         _sr3d-current-spool @ _sr3d-current-work @
-        STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-FULL-BYTES _sr3d-status
+        STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-FULL-ITEMS _sr3d-status
     _sr3d-store-a PSTORE-GENERATION@
         _sr3d-old-generation @ = _sr3d-assert
     _sr3d-capacity@
         DUP SPOOLCAP.ITEM-COUNT @ 3 = _sr3d-assert
-        DUP SPOOLCAP.VOLUME-FREE @ 0= _sr3d-assert
-        DUP SPOOLCAP.ROOM @ 0= _sr3d-assert
-        DUP SPOOLCAP.ROOM-NEEDED @ 4 = _sr3d-assert
+        DUP SPOOLCAP.ITEMS-NEEDED @ 1 = _sr3d-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3d-assert
         SPOOLCAP.FLAGS @
-            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED = _sr3d-assert
+            STREAMS-SPOOL-CAPACITY-F-ITEMS-FULL
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED OR = _sr3d-assert
 
     \ While room is needed, the oldest safe finished attempt is due
     \ whatever its age; the older pinned indeterminate attempt is skipped,
@@ -986,9 +985,31 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         DUP SPOOLCAP.RECEIPT-BYTES @ 0= _sr3d-assert
         DUP SPOOLCAP.CLEANUP-FAILED-COUNT @ 0= _sr3d-assert
         DUP SPOOLCAP.UNCOMPACTED-CLEANUP-COUNT @ 1 = _sr3d-assert
-        SPOOLCAP.ROOM-NEEDED @ 4 = _sr3d-assert
+        SPOOLCAP.ITEMS-NEEDED @ 1 = _sr3d-assert
 
-    \ Room is still needed, so the next oldest safe attempt is due now.
+    \ The need stands until an admission fits, so the next oldest safe
+    \ attempt is due now.
+    330 _sr3d-ready
+        _sr3d-current-spool @ _sr3d-current-work @
+        STREAMS-SPOOL-CLEANUP-CANDIDATE@
+        STREAMS-SPOOL-S-OK _sr3d-status
+    _sr3d-ready SOPATT.ATTEMPT-ID
+        _sr3d-result-stale SPOOLRESULT.ATTEMPT-ID RID= _sr3d-assert
+
+    \ Under the cap now, the volume runs short: the admission is refused
+    \ for the volume's room, and that need replaces the item's.
+    0 _sr3d-volume-free !
+    _sr3d-request _sr3d-result-cleanup
+        _sr3d-current-spool @ _sr3d-current-work @
+        STREAMS-SPOOL-ADMIT STREAMS-SPOOL-S-FULL-BYTES _sr3d-status
+    _sr3d-capacity@
+        DUP SPOOLCAP.ITEM-COUNT @ 2 = _sr3d-assert
+        DUP SPOOLCAP.VOLUME-FREE @ 0= _sr3d-assert
+        DUP SPOOLCAP.ROOM @ 0= _sr3d-assert
+        DUP SPOOLCAP.ROOM-NEEDED @ 4 = _sr3d-assert
+        DUP SPOOLCAP.ITEMS-NEEDED @ 0= _sr3d-assert
+        SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED = _sr3d-assert
     330 _sr3d-ready
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-CLEANUP-CANDIDATE@
@@ -997,7 +1018,8 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
         _sr3d-result-stale SPOOLRESULT.ATTEMPT-ID RID= _sr3d-assert
 
     \ Once compaction has freed what the cleanup left, the volume has room
-    \ again: the admission fits and room is no longer needed.
+    \ again: the admission fits, the outbox is at its cap again, and room
+    \ is no longer needed.
     _SSP-MAX-SIGNED _sr3d-volume-free !
     _sr3d-request _sr3d-result-cleanup
         _sr3d-current-spool @ _sr3d-current-work @
@@ -1005,7 +1027,9 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
     _sr3d-capacity@
         DUP SPOOLCAP.ITEM-COUNT @ 3 = _sr3d-assert
         DUP SPOOLCAP.ROOM-NEEDED @ 0= _sr3d-assert
-        SPOOLCAP.FLAGS @ 0= _sr3d-assert
+        DUP SPOOLCAP.ITEMS-NEEDED @ 0= _sr3d-assert
+        SPOOLCAP.FLAGS @
+            STREAMS-SPOOL-CAPACITY-F-ITEMS-FULL = _sr3d-assert
 
     \ Without that need, the stale attempt stays until its configured age
     \ expires.  The indeterminate attempt remains pinned.

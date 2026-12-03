@@ -187,8 +187,9 @@ a refusal named, and one byte less refuses it.
 
 The capacity report names what a refusal needs. Beside the counts and the
 user's caps it carries the volume's free bytes, the store's committed bytes,
-the room one admission may take now, and, after a refusal for room, the bytes
-that admission needed. A connector's request, response, payload and receipt
+the room one admission may take now, and, after a refusal for room, what
+that admission needed: its growth or payload in bytes, or an item under the
+user's item cap. A connector's request, response, payload and receipt
 byte limits and a flow's payload and output limits are the user's as well, 0
 for none; without one, a transfer that brings stored bytes into memory, as
 dispatch does when it fills a cell, may take half the heap's free bytes at
@@ -266,16 +267,20 @@ operator-visible for reconciliation or an explicitly reviewed new action.
 
 ## Retention, cleanup, and finite storage
 
-Finished attempts stay while the volume has room for them. When an admission
-is refused for room, room is needed: the oldest finished attempt whose
-cleanup is safe becomes due whatever its age, and a cleanup must take it,
-while indeterminate, uncertain-effect and cleanup-failed attempts stay pinned
-for operator attention. Room stays needed until an admission fits or the
-spool reopens, as it does after compaction has freed what the cleanups left
-behind, so a caller retires the oldest eligible attempts, compacts, and
-admits again. Without that need a finished attempt is due only by the user's
-terminal age, when one is set. Indeterminate work is never silently expired
-as successful, failed-before, or absent.
+Finished attempts stay while the outbox has room for them. When an admission
+is refused because the outbox has reached the user's item or byte cap or the
+volume's room, or because the volume refused one of its writes as full,
+whatever filled it, room is needed: the oldest finished attempt whose cleanup
+is safe becomes due whatever its age, and a cleanup must take it, while
+indeterminate, uncertain-effect and cleanup-failed attempts stay pinned for
+operator attention. Pinned and unfinished work is never due, so when no
+finished attempt is safe the admission keeps refusing with its need named.
+Room stays needed until an admission fits or the spool reopens, as it does
+after compaction has freed what the cleanups left behind, so a caller
+retires the oldest eligible attempts, compacts where the volume was short,
+and admits again. Without that need a finished attempt is due only by the
+user's terminal age, when one is set. Indeterminate work is never silently
+expired as successful, failed-before, or absent.
 
 Cleanup is another committed state transition. It first removes the item and
 its secondary index entries from the current application root, decrements the

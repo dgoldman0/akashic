@@ -14,8 +14,9 @@
 \ The outbox holds what the volume has room for: an admission fits while
 \ the volume keeps room to compact the store afterwards ("The volume's
 \ room" below), and the user's item and byte caps, when set, bound it
-\ lower.  Finished attempts stay until an admission needs their room or
-\ the user's terminal age passes ("Terminal retention").
+\ lower.  Finished attempts stay until an admission needs their room,
+\ under either bound, or the user's terminal age passes ("Terminal
+\ retention").
 \ =====================================================================
 
 PROVIDED akashic-streams-spool
@@ -664,6 +665,8 @@ _SSPW-BASE-ROOT-OFF PERSIST-ROOT-VALUE-SIZE +
 _SSPW-ROOM-FREE-OFF 8 +
     CONSTANT _SSPW-ROOM-NEEDED-OFF
 _SSPW-ROOM-NEEDED-OFF 8 +
+    CONSTANT _SSPW-ITEMS-NEEDED-OFF
+_SSPW-ITEMS-NEEDED-OFF 8 +
     CONSTANT _SSPW-STATFS-OFF
 _SSPW-STATFS-OFF VFS-STATFS-SIZE +
     CONSTANT STREAMS-SPOOL-WORK-SIZE
@@ -847,9 +850,15 @@ PERSIST-RECORD-HEADER-SIZE +
 \ The volume's free bytes an admission measured at its start, -1 while no
 \ admission is under way or the volume gives no figure.
 : _SSPW.ROOM-FREE ( work -- a ) _SSPW-ROOM-FREE-OFF + ;
-\ The bytes the last admission the volume's room refused needed, 0 when
-\ none is outstanding.
+\ What the last admission refused for the outbox's room needed: bytes, for
+\ the volume's room, the user's byte cap or a write the volume refused as
+\ full, or an item, for the user's item cap.  Both 0 when none stands.
 : _SSPW.ROOM-NEEDED ( work -- a ) _SSPW-ROOM-NEEDED-OFF + ;
+: _SSPW.ITEMS-NEEDED ( work -- a ) _SSPW-ITEMS-NEEDED-OFF + ;
+
+\ Record what a refused admission needed, replacing any earlier need.
+: _SSPW-NEED!  ( bytes items work -- )
+    TUCK _SSPW.ITEMS-NEEDED ! _SSPW.ROOM-NEEDED ! ;
 : _SSPW.STATFS ( work -- statfs ) _SSPW-STATFS-OFF + ;
 
 : _SSPW-CONNECTOR-AUDIT-ENTRY  ( index work -- entry )
@@ -1517,7 +1526,7 @@ PERSIST-RECORD-HEADER-SIZE +
     R@ _SSPW.STATE @ _SSPW-STATE-ACTIVE = IF
         R> DROP STREAMS-SPOOL-S-BUSY EXIT
     THEN
-    0 R@ _SSPW.ROOM-NEEDED !
+    0 0 R@ _SSPW-NEED!
     _SSPW-STATE-REOPEN R@ _SSPW.STATE !
     \ Adopt the checked selected bank so the same current descriptor shape
     \ reopens after neutral two-bank compaction in either direction.
@@ -2327,7 +2336,7 @@ PERSIST-RECORD-HEADER-SIZE +
     DUP R@ _SSPW-STORE-BYTES _SSP-ROOM
     R@ _SSPW.REQUEST @ SPOOLREQ.PAYLOAD-U @ < IF
         DROP
-        R@ _SSPW.REQUEST @ SPOOLREQ.PAYLOAD-U @ R@ _SSPW.ROOM-NEEDED !
+        R@ _SSPW.REQUEST @ SPOOLREQ.PAYLOAD-U @ 0 R@ _SSPW-NEED!
         R> DROP STREAMS-SPOOL-S-FULL-BYTES EXIT
     THEN
     R@ _SSPW.ROOM-FREE !
@@ -2344,7 +2353,7 @@ PERSIST-RECORD-HEADER-SIZE +
     R@ _SSPW-STORE-BYTES _SSP-ROOM
     R@ _SSPW-PROPOSED-GROWTH
     2DUP < 0= IF 2DROP R> DROP STREAMS-SPOOL-S-OK EXIT THEN
-    DUP R@ _SSPW.ROOM-NEEDED !
+    DUP 0 R@ _SSPW-NEED!
     R@ _SSPW.REQUEST @ SPOOLREQ.PAYLOAD-U @ - < IF
         STREAMS-SPOOL-S-FULL-ITEMS
     ELSE
@@ -3617,6 +3626,7 @@ PERSIST-RECORD-HEADER-SIZE +
     R@ _SSPW.CURRENT-ROOT SOPROOT.ITEM-LIMIT @ IF
         R@ _SSPW.CURRENT-ROOT SOPROOT.ITEM-COUNT @
         R@ _SSPW.CURRENT-ROOT SOPROOT.ITEM-LIMIT @ >= IF
+            0 1 R@ _SSPW-NEED!
             R> DROP STREAMS-SPOOL-S-FULL-ITEMS EXIT
         THEN
     THEN
@@ -3629,6 +3639,7 @@ PERSIST-RECORD-HEADER-SIZE +
         R@ _SSPW.CURRENT-ROOT SOPROOT.PAYLOAD-BYTE-LIMIT @
         R@ _SSPW.CURRENT-ROOT SOPROOT.PAYLOAD-BYTES @ -
         > IF
+            R@ _SSPW.REQUEST @ SPOOLREQ.PAYLOAD-U @ 0 R@ _SSPW-NEED!
             R> DROP STREAMS-SPOOL-S-FULL-BYTES EXIT
         THEN
     THEN
@@ -3870,7 +3881,7 @@ PERSIST-RECORD-HEADER-SIZE +
     R@ _SSPW-PUBLISH
     DUP R@ _SSPW.TEMP-STATUS !
     R@ _SSPW.DURABLE @ IF
-        0 R@ _SSPW.ROOM-NEEDED !
+        0 0 R@ _SSPW-NEED!
         R@ _SSPW.ATTEMPT STREAMS-SPOOL-ADMISSION-NEW
             R@ _SSPW-RESULT!
     THEN
@@ -3917,6 +3928,12 @@ PERSIST-RECORD-HEADER-SIZE +
     DUP R@ _SSPW.RESULT !
     2DROP
     R@ ['] _SSPW-ADMIT-RUN _SSPW-WORK-CATCH
+    \ The volume refused a write as full, whatever filled it: room is
+    \ needed, at least the item's payload.
+    DUP STREAMS-SPOOL-S-NO-SPACE = IF
+        R@ _SSPW.REQUEST-SNAPSHOT SPOOLREQ.PAYLOAD-U @ 1 MAX
+            0 R@ _SSPW-NEED!
+    THEN
     -1 R@ _SSPW.ROOM-FREE !
     0 R@ _SSPW.REQUEST !
     0 R@ _SSPW.RESULT !
@@ -4765,9 +4782,10 @@ PERSIST-RECORD-HEADER-SIZE +
 \ the volume's free bytes now, -1 when its file system gives none;
 \ STORE-BYTES the store's committed active bytes; ROOM the bytes one
 \ admission may append now, (VOLUME-FREE - STORE-BYTES) / 2, the most a
-\ cell holds when the volume gives no figure.  ROOM-NEEDED is what the
-\ last admission the room refused needed, with the ROOM-NEEDED flag, so
-\ a refusal names what it needs against what there is.
+\ cell holds when the volume gives no figure.  ROOM-NEEDED and
+\ ITEMS-NEEDED are what the last admission refused for the outbox's room
+\ needed, in bytes or as an item, with the ROOM-NEEDED flag while either
+\ stands, so a refusal names what it needs against what there is.
  0 CONSTANT _SSPC-MAGIC-OFF
  8 CONSTANT _SSPC-FLAGS-OFF
 16 CONSTANT _SSPC-ITEM-LIMIT-OFF
@@ -4789,7 +4807,8 @@ PERSIST-RECORD-HEADER-SIZE +
 144 CONSTANT _SSPC-STORE-BYTES-OFF
 152 CONSTANT _SSPC-ROOM-OFF
 160 CONSTANT _SSPC-ROOM-NEEDED-OFF
-168 CONSTANT STREAMS-SPOOL-CAPACITY-SIZE
+168 CONSTANT _SSPC-ITEMS-NEEDED-OFF
+176 CONSTANT STREAMS-SPOOL-CAPACITY-SIZE
 
 : SPOOLCAP.MAGIC ( capacity -- a ) _SSPC-MAGIC-OFF + ;
 : SPOOLCAP.FLAGS ( capacity -- a ) _SSPC-FLAGS-OFF + ;
@@ -4818,6 +4837,7 @@ PERSIST-RECORD-HEADER-SIZE +
 : SPOOLCAP.STORE-BYTES ( capacity -- a ) _SSPC-STORE-BYTES-OFF + ;
 : SPOOLCAP.ROOM ( capacity -- a ) _SSPC-ROOM-OFF + ;
 : SPOOLCAP.ROOM-NEEDED ( capacity -- a ) _SSPC-ROOM-NEEDED-OFF + ;
+: SPOOLCAP.ITEMS-NEEDED ( capacity -- a ) _SSPC-ITEMS-NEEDED-OFF + ;
 
 : _SSP-CAPACITY-COUNTS-EXACT?  ( capacity -- flag )
     >R
@@ -4844,7 +4864,7 @@ PERSIST-RECORD-HEADER-SIZE +
         _SSP-CAP-REACHED? IF
         STREAMS-SPOOL-CAPACITY-F-BYTES-FULL OR
     THEN
-    R@ SPOOLCAP.ROOM-NEEDED @ 0> IF
+    R@ SPOOLCAP.ROOM-NEEDED @ 0> R@ SPOOLCAP.ITEMS-NEEDED @ 0> OR IF
         STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED OR
     THEN
     R> DROP ;
@@ -4867,6 +4887,7 @@ PERSIST-RECORD-HEADER-SIZE +
     DUP SPOOLCAP.TERMINAL-COUNT @ _SSP-NONNEG? 0= IF DROP 0 EXIT THEN
     DUP _SSP-CAPACITY-COUNTS-EXACT? 0= IF DROP 0 EXIT THEN
     DUP SPOOLCAP.ROOM-NEEDED @ _SSP-NONNEG? 0= IF DROP 0 EXIT THEN
+    DUP SPOOLCAP.ITEMS-NEEDED @ _SSP-NONNEG? 0= IF DROP 0 EXIT THEN
     DUP _SSP-CAPACITY-FLAGS OVER SPOOLCAP.FLAGS @ <> IF DROP 0 EXIT THEN
     DUP SPOOLCAP.INDETERMINATE-COUNT @ _SSP-NONNEG? 0=
         IF DROP 0 EXIT THEN
@@ -4938,6 +4959,7 @@ PERSIST-RECORD-HEADER-SIZE +
         R@ _SSPW.PAGE SPOOLCAP.STORE-BYTES @ _SSP-ROOM
         R@ _SSPW.PAGE SPOOLCAP.ROOM !
     R@ _SSPW.ROOM-NEEDED @ R@ _SSPW.PAGE SPOOLCAP.ROOM-NEEDED !
+    R@ _SSPW.ITEMS-NEEDED @ R@ _SSPW.PAGE SPOOLCAP.ITEMS-NEEDED !
     R@ _SSPW.PAGE _SSP-CAPACITY-FLAGS R@ _SSPW.PAGE SPOOLCAP.FLAGS !
     R@ _SSPW.PAGE STREAMS-SPOOL-CAPACITY-VALID? 0= IF
         R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
@@ -7190,11 +7212,14 @@ PERSIST-RECORD-HEADER-SIZE +
 \ Streams compaction publishes a copied live set.  Indeterminate effects and
 \ cleanup failures are pinned and cannot pass this surface.
 \
-\ Finished attempts stay while the volume has room for them.  When an
-\ admission finds the volume's room short, room is needed: the oldest safe
-\ attempt is due whatever its age, and a cleanup must take it, until an
-\ admission fits or the spool reopens, as it does after compaction frees
-\ what the cleanups left behind.  Without that need, an attempt is due only
+\ Finished attempts stay while the outbox has room for them.  When an
+\ admission is refused because the outbox has reached the user's item or
+\ byte cap, the volume's room, or the volume refused a write as full, room
+\ is needed: the oldest safe attempt is due whatever its age, and a
+\ cleanup must take it, until an admission fits or the spool reopens, as
+\ it does after compaction frees what the cleanups left behind.  Pinned
+\ and unfinished work is never due, so with none safe the admission keeps
+\ refusing with its need named.  Without that need, an attempt is due only
 \ by the user's terminal age, when one is set.
 
 : _SSPW-CLEANUP-SAFE?  ( attempt -- flag )
@@ -7205,7 +7230,7 @@ PERSIST-RECORD-HEADER-SIZE +
     SWAP SOPATT.EFFECT @ STREAMS-OPATT-EFFECT-UNCERTAIN <> AND ;
 
 : _SSPW-CLEANUP-PRESSURE?  ( work -- flag )
-    _SSPW.ROOM-NEEDED @ 0> ;
+    DUP _SSPW.ROOM-NEEDED @ 0> SWAP _SSPW.ITEMS-NEEDED @ 0> OR ;
 
 : _SSPW-CLEANUP-DUE?  ( work -- flag )
     >R

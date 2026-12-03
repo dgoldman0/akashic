@@ -665,6 +665,7 @@ def test_streams_sr3_limits_are_the_volume_and_the_users() -> None:
         "SPOOLCAP.STORE-BYTES",
         "SPOOLCAP.ROOM",
         "SPOOLCAP.ROOM-NEEDED",
+        "SPOOLCAP.ITEMS-NEEDED",
         "STREAMS-SPOOL-CAPACITY-F-ROOM-NEEDED",
     } <= spool
     assert "VFS-STATFS" in _forth_code(_source(OPERATIONAL_SPOOL))
