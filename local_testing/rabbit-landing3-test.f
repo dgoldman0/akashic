@@ -181,8 +181,9 @@ VARIABLE _RBT-L3-JMIN
     DROP
     RABBIT-U64-MAX _RBT-L3-JMIN !
     _RBT-L3-JWORLD @ L3W.JOURNAL-N @ 0 ?DO
+        \ Event sequences are unsigned; MIN compares signed cells.
         I _RBT-L3-JWORLD @ _RBT-L3-JOURNAL-NTH L3J.SEQ @
-        _RBT-L3-JMIN @ MIN _RBT-L3-JMIN !
+        _RBT-L3-JMIN @ 2DUP U< IF DROP ELSE NIP THEN _RBT-L3-JMIN !
     LOOP
     _RBT-L3-JMIN @ -1 ;
 
