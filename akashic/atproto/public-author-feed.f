@@ -4,6 +4,9 @@
 \ This provider owns one request, buffered response exchange, and KDOS TLS
 \ adapter per descriptor.  It performs wire admission only: callers decode
 \ and commit the retained response through a separate feed-model boundary.
+\ Each request's path and wire buffers are sized to it, and the response
+\ body grows to what it holds within the budget the caller sets at
+\ PAF-CONFIGURE.
 \ =====================================================================
 
 \ KDOS module identities are bounded to 23 bytes.  Keep this identifier
@@ -15,10 +18,12 @@ REQUIRE ../net/http-buffered.f
 REQUIRE ../net/transports/kdos-tls.f
 REQUIRE did.f
 
+\ An actor is a DID, at most 2 KiB, or a handle, a domain name.
 2048 CONSTANT PAF-ACTOR-CAPACITY
-7168 CONSTANT PAF-PATH-CAPACITY
-8192 CONSTANT PAF-REQUEST-CAPACITY
-262144 CONSTANT PAF-BODY-CAPACITY
+
+\ Room beside the path for the rest of the request line and the fixed
+\ headers the provider writes, which take 145 bytes.
+256 CONSTANT _PAF-HEAD-ROOM
 
 \ The posts a page may ask for: app.bsky.feed.getAuthorFeed's limit, from
 \ 1 to 100.  The caller chooses the page within it at PAF-CONFIGURE.
@@ -63,6 +68,7 @@ REQUIRE did.f
 11 CONSTANT PAF-CODE-CLEANUP
 12 CONSTANT PAF-CODE-CONTENT-ENCODING-DAMAGED
 13 CONSTANT PAF-CODE-LIMIT
+14 CONSTANT PAF-CODE-BUDGET
 
 -4701 CONSTANT PAF-XERR-INVALID
 -4702 CONSTANT PAF-XERR-UNSUPPORTED
@@ -76,7 +82,6 @@ REQUIRE did.f
 
 1 CONSTANT _PAF-F-CANCEL-CALLED
 2 CONSTANT _PAF-F-WIPE-CALLED
-4 CONSTANT _PAF-F-BODY-OWNED
 
 0x46415042 CONSTANT PAF-MAGIC  \ "BPAF" in memory
 
@@ -92,10 +97,13 @@ REQUIRE did.f
   72 CONSTANT _PAF-FLAGS
   80 CONSTANT _PAF-PATH-U
   88 CONSTANT _PAF-LIMIT
-  96 CONSTANT _PAF-ACTOR
-_PAF-ACTOR PAF-ACTOR-CAPACITY + CONSTANT _PAF-PATH
-_PAF-PATH PAF-PATH-CAPACITY + CONSTANT _PAF-WIRE
-_PAF-WIRE PAF-REQUEST-CAPACITY + CONSTANT _PAF-TRANSPORT
+  96 CONSTANT _PAF-BUDGET
+ 104 CONSTANT _PAF-PATH-A
+ 112 CONSTANT _PAF-PATH-CAP
+ 120 CONSTANT _PAF-WIRE-A
+ 128 CONSTANT _PAF-WIRE-CAP
+ 136 CONSTANT _PAF-ACTOR
+_PAF-ACTOR PAF-ACTOR-CAPACITY + CONSTANT _PAF-TRANSPORT
 _PAF-TRANSPORT KDOSTLS-SIZE + CONSTANT _PAF-REQUEST
 _PAF-REQUEST HTTP-REQUEST-SIZE + CONSTANT _PAF-EXCHANGE
 _PAF-EXCHANGE HTTP-BUFFERED-SIZE + CONSTANT PUBLIC-AUTHOR-FEED-SIZE
@@ -112,9 +120,12 @@ _PAF-EXCHANGE HTTP-BUFFERED-SIZE + CONSTANT PUBLIC-AUTHOR-FEED-SIZE
 : PAF.FLAGS          ( provider -- a ) _PAF-FLAGS + ;
 : PAF.PATH-U         ( provider -- a ) _PAF-PATH-U + ;
 : PAF.LIMIT          ( provider -- a ) _PAF-LIMIT + ;
+: PAF.BUDGET         ( provider -- a ) _PAF-BUDGET + ;
+: PAF.PATH-A         ( provider -- a ) _PAF-PATH-A + ;
+: PAF.PATH-CAP       ( provider -- a ) _PAF-PATH-CAP + ;
+: PAF.WIRE-A         ( provider -- a ) _PAF-WIRE-A + ;
+: PAF.WIRE-CAP       ( provider -- a ) _PAF-WIRE-CAP + ;
 : PAF.ACTOR          ( provider -- a ) _PAF-ACTOR + ;
-: PAF.PATH           ( provider -- a ) _PAF-PATH + ;
-: PAF.WIRE           ( provider -- a ) _PAF-WIRE + ;
 : PAF.TRANSPORT      ( provider -- transport ) _PAF-TRANSPORT + ;
 : PAF.PORT           ( provider -- port ) PAF.TRANSPORT KDOSTLS.PORT ;
 : PAF.REQUEST        ( provider -- request ) _PAF-REQUEST + ;
@@ -124,7 +135,7 @@ _PAF-EXCHANGE HTTP-BUFFERED-SIZE + CONSTANT PUBLIC-AUTHOR-FEED-SIZE
     DUP PAF.ACTOR SWAP PAF.ACTOR-U @ ;
 
 : PAF-PATH@  ( provider -- addr len )
-    DUP PAF.PATH SWAP PAF.PATH-U @ ;
+    DUP PAF.PATH-A @ SWAP PAF.PATH-U @ ;
 
 : PAF-BODY@  ( provider -- addr len )
     DUP PAF.BODY-A @ SWAP PAF.BODY-U @ ;
@@ -210,14 +221,16 @@ VARIABLE _PAFB-A
 VARIABLE _PAFB-U
 
 : _PAF-PATH-C!  ( c -- flag )
-    _PAFB-P @ PAF.PATH-U @ PAF-PATH-CAPACITY >= IF DROP 0 EXIT THEN
-    _PAFB-P @ PAF.PATH _PAFB-P @ PAF.PATH-U @ + C!
+    _PAFB-P @ PAF.PATH-U @ _PAFB-P @ PAF.PATH-CAP @ >= IF DROP 0 EXIT THEN
+    _PAFB-P @ PAF.PATH-A @ _PAFB-P @ PAF.PATH-U @ + C!
     1 _PAFB-P @ PAF.PATH-U +! -1 ;
 
 : _PAF-PATH-APPEND  ( addr len -- flag )
     _PAFB-U ! _PAFB-A !
-    _PAFB-P @ PAF.PATH-U @ _PAFB-U @ + PAF-PATH-CAPACITY > IF 0 EXIT THEN
-    _PAFB-A @ _PAFB-P @ PAF.PATH _PAFB-P @ PAF.PATH-U @ +
+    _PAFB-P @ PAF.PATH-U @ _PAFB-U @ + _PAFB-P @ PAF.PATH-CAP @ > IF
+        0 EXIT
+    THEN
+    _PAFB-A @ _PAFB-P @ PAF.PATH-A @ _PAFB-P @ PAF.PATH-U @ +
     _PAFB-U @ CMOVE
     _PAFB-U @ _PAFB-P @ PAF.PATH-U +! -1 ;
 
@@ -234,23 +247,50 @@ VARIABLE _PAFB-U
         THEN
     LOOP DROP -1 ;
 
+: _PAF-PATH-HEAD$   ( -- a u ) S" /xrpc/app.bsky.feed.getAuthorFeed?actor=" ;
+: _PAF-PATH-LIMIT$  ( -- a u ) S" &limit=" ;
+: _PAF-PATH-TAIL$   ( -- a u ) S" &filter=posts_no_replies&includePins=false" ;
+
+\ The most bytes the path takes: its fixed parts, three for each byte of
+\ the actor, which may be percent-encoded, and the page's digits.
+: _PAF-PATH-NEED  ( provider -- bytes )
+    DUP PAF.ACTOR-U @ 3 *
+    SWAP PAF.LIMIT @ NUM>STR NIP +
+    _PAF-PATH-HEAD$ NIP + _PAF-PATH-LIMIT$ NIP + _PAF-PATH-TAIL$ NIP + ;
+
+\ Wipe and free the request's path and wire buffers, and forget them.
+: _PAF-REQUEST-FREE  ( provider -- )
+    DUP PAF.REQUEST HREQ-CLEAR
+    DUP PAF.REQUEST HTTP-REQUEST-SIZE 0 FILL
+    DUP PAF.WIRE-A @ ?DUP IF
+        DUP 2 PICK PAF.WIRE-CAP @ 0 FILL FREE
+    THEN
+    DUP 0 SWAP PAF.WIRE-A ! DUP 0 SWAP PAF.WIRE-CAP !
+    DUP PAF.PATH-A @ ?DUP IF
+        DUP 2 PICK PAF.PATH-CAP @ 0 FILL FREE
+    THEN
+    DUP 0 SWAP PAF.PATH-A ! DUP 0 SWAP PAF.PATH-CAP !
+    0 SWAP PAF.PATH-U ! ;
+
 : _PAF-BUILD-PATH  ( provider -- flag )
-    DUP _PAFB-P ! DUP PAF.PATH PAF-PATH-CAPACITY 0 FILL
-    0 SWAP PAF.PATH-U !
-    S" /xrpc/app.bsky.feed.getAuthorFeed?actor=" _PAF-PATH-APPEND 0= IF 0 EXIT THEN
+    DUP _PAFB-P ! _PAF-PATH-NEED DUP ALLOCATE IF 2DROP 0 EXIT THEN
+    _PAFB-P @ PAF.PATH-A ! _PAFB-P @ PAF.PATH-CAP !
+    _PAFB-P @ PAF.PATH-A @ _PAFB-P @ PAF.PATH-CAP @ 0 FILL
+    0 _PAFB-P @ PAF.PATH-U !
+    _PAF-PATH-HEAD$ _PAF-PATH-APPEND 0= IF 0 EXIT THEN
     _PAF-ACTOR-ENCODE 0= IF 0 EXIT THEN
-    S" &limit=" _PAF-PATH-APPEND 0= IF 0 EXIT THEN
+    _PAF-PATH-LIMIT$ _PAF-PATH-APPEND 0= IF 0 EXIT THEN
     _PAFB-P @ PAF.LIMIT @ NUM>STR _PAF-PATH-APPEND 0= IF 0 EXIT THEN
-    S" &filter=posts_no_replies&includePins=false" _PAF-PATH-APPEND ;
+    _PAF-PATH-TAIL$ _PAF-PATH-APPEND ;
 
 VARIABLE _PAFR-P
 VARIABLE _PAFR-S
 
-: _PAF-BUILD-REQUEST  ( provider -- status )
+\ Write the request into its wire buffer.
+: _PAF-WRITE-REQUEST  ( provider -- status )
     _PAFR-P !
-    _PAFR-P @ PAF.WIRE PAF-REQUEST-CAPACITY
+    _PAFR-P @ PAF.WIRE-A @ _PAFR-P @ PAF.WIRE-CAP @
     _PAFR-P @ PAF.REQUEST HREQ-INIT DUP IF EXIT THEN DROP
-    _PAFR-P @ _PAF-BUILD-PATH 0= IF HREQ-S-CAPACITY EXIT THEN
     S" GET" _PAFR-P @ PAF-PATH@
     _PAFR-P @ PAF.REQUEST HREQ-BEGIN ?DUP IF EXIT THEN
     PAF-PUBLIC-HOST _PAFR-P @ PAF.REQUEST HREQ-HOST ?DUP IF EXIT THEN
@@ -262,22 +302,22 @@ VARIABLE _PAFR-S
     _PAFR-P @ PAF.REQUEST HREQ-CONNECTION-CLOSE ?DUP IF EXIT THEN
     _PAFR-P @ PAF.REQUEST HREQ-SEAL ;
 
+\ Build the path, then write the request into a buffer of the path's
+\ length and _PAF-HEAD-ROOM.
+: _PAF-BUILD-REQUEST  ( provider -- status )
+    DUP _PAF-REQUEST-FREE
+    DUP _PAF-BUILD-PATH 0= IF DROP HREQ-S-CAPACITY EXIT THEN
+    DUP PAF.PATH-U @ _PAF-HEAD-ROOM + DUP ALLOCATE IF
+        2DROP DROP HREQ-S-CAPACITY EXIT
+    THEN
+    2 PICK PAF.WIRE-A ! OVER PAF.WIRE-CAP !
+    _PAF-WRITE-REQUEST ;
+
 : _PAF-COOPERATIVE-PORT?  ( provider -- flag )
     PAF.PORT
     DUP NIO.OPEN-START-XT @ 0<>
     OVER NIO.OPEN-POLL-XT @ 0<> AND
     SWAP NIO.CANCEL-XT @ 0<> AND ;
-
-: _PAF-ALLOCATE-BODY  ( provider -- status )
-    DUP PAF.BODY-A @ IF DROP PAF-S-BUSY EXIT THEN
-    PAF-BODY-CAPACITY ALLOCATE DUP IF
-        >R 2DROP R> DROP PAF-S-CAPACITY EXIT
-    THEN DROP
-    DUP PAF-BODY-CAPACITY 0 FILL
-    OVER PAF.BODY-A !
-    0 OVER PAF.BODY-U !
-    DUP PAF.FLAGS DUP @ _PAF-F-BODY-OWNED OR SWAP !
-    DROP PAF-S-OK ;
 
 : _PAF-CLEAR-PRIMARY  ( provider -- )
     DUP 0 SWAP PAF.ERROR-KIND !
@@ -311,20 +351,16 @@ VARIABLE _PAFS-STATUS
         _PAFS-OP @ _PAFS-P @ _PAF-STEP-FAIL EXIT
     THEN
     _PAFS-P @ _PAF-CLEAR-PRIMARY
-    _PAFS-P @ _PAF-ALLOCATE-BODY DUP PAF-S-OK <> IF
-        DROP PAF-ERR-CAPACITY PAF-CODE-ALLOCATE PAF-XERR-CAPACITY
-        _PAFS-OP @ _PAFS-P @ _PAF-STEP-FAIL EXIT
-    THEN DROP
     _PAFS-P @ _PAF-BUILD-REQUEST DUP _PAFS-STATUS ! IF
         PAF-ERR-CAPACITY _PAFS-STATUS @ PAF-XERR-CAPACITY
         _PAFS-OP @ _PAFS-P @ _PAF-STEP-FAIL EXIT
     THEN
-    _PAFS-P @ PAF.BODY-A @ PAF-BODY-CAPACITY
-    _PAFS-P @ PAF.EXCHANGE HBUF-INIT HBUF-S-OK <> IF
+    _PAFS-P @ PAF.EXCHANGE HBUF-INIT-GROWING HBUF-S-OK <> IF
         PAF-ERR-CAPACITY PAF-CODE-ALLOCATE PAF-XERR-CAPACITY
         _PAFS-OP @ _PAFS-P @ _PAF-STEP-FAIL EXIT
     THEN
-    PAF-BODY-CAPACITY _PAFS-P @ PAF.EXCHANGE HBUF.PARSER HSTR-BODY-LIMIT!
+    _PAFS-P @ PAF.BUDGET @ _PAFS-P @ PAF.EXCHANGE HBUF-BUDGET!
+    _PAFS-P @ PAF.BUDGET @ _PAFS-P @ PAF.EXCHANGE HBUF.PARSER HSTR-BODY-LIMIT!
     -1 _PAFS-P @ PAF.EXCHANGE HBUF-GZIP!
     _PAFS-P @ PAF.REQUEST _PAFS-P @ PAF.PORT
     _PAFS-P @ PAF.EXCHANGE HBUF-START DUP _PAFS-STATUS !
@@ -415,6 +451,7 @@ VARIABLE _PAFMT-FOUND
         DUP _PAFS-OP @ XIOO.ERROR ! DROP
         PAF-STATE-FAILED _PAFS-P @ PAF.STATE ! XIO-STEP-FAILED EXIT
     THEN
+    _PAFS-P @ PAF.EXCHANGE HBUF.BODY-A @ _PAFS-P @ PAF.BODY-A !
     _PAFS-P @ PAF.EXCHANGE HBUF.BODY-U @ _PAFS-P @ PAF.BODY-U !
     _PAFS-P @ _PAFS-OP @ XIOO.RESULT !
     PAF-STATE-READY _PAFS-P @ PAF.STATE ! XIO-STEP-SUCCEEDED ;
@@ -477,13 +514,10 @@ VARIABLE _PAFW-OP
 VARIABLE _PAFW-P
 VARIABLE _PAFW-CLEANUP
 
+\ The exchange grew the body's buffer; it wipes and frees it.
 : _PAF-FREE-BODY  ( provider -- )
-    DUP PAF.BODY-A @ ?DUP IF
-        DUP PAF-BODY-CAPACITY 0 FILL FREE
-        0 OVER PAF.BODY-A !
-    THEN
-    DUP 0 SWAP PAF.BODY-U !
-    DUP PAF.FLAGS DUP @ _PAF-F-BODY-OWNED INVERT AND SWAP ! DROP ;
+    DUP PAF.EXCHANGE HBUF-BODY-FREE
+    DUP 0 SWAP PAF.BODY-A ! 0 SWAP PAF.BODY-U ! ;
 
 : PAF-XIO-WIPE  ( operation provider -- )
     _PAFW-P ! _PAFW-OP !
@@ -498,13 +532,8 @@ VARIABLE _PAFW-CLEANUP
         PAF-XERR-CLEANUP _PAFW-CLEANUP !
     THEN
     _PAFW-P @ _PAF-FREE-BODY
-    0 _PAFW-P @ PAF.EXCHANGE HBUF.BODY-A !
-    0 _PAFW-P @ PAF.EXCHANGE HBUF.BODY-CAP !
-    0 _PAFW-P @ PAF.EXCHANGE HBUF.BODY-U !
     _PAFW-P @ PAF.EXCHANGE HBUF.RECV HBUF-RECV-CAPACITY 0 FILL
-    _PAFW-P @ PAF.REQUEST HREQ-CLEAR
-    _PAFW-P @ PAF.PATH PAF-PATH-CAPACITY 0 FILL
-    0 _PAFW-P @ PAF.PATH-U !
+    _PAFW-P @ _PAF-REQUEST-FREE
     _PAFW-CLEANUP @ ?DUP IF
         DUP _PAFW-P @ PAF.CLEANUP-ERROR !
         _PAFW-P @ PAF.ERROR-KIND @ 0= IF
@@ -531,16 +560,12 @@ VARIABLE _PAFI-STATUS
         PAF-ERR-CONFIG _PAFI-STATUS @ _PAFI-P @ _PAF-ERROR!
         PAF-STATE-FAILED _PAFI-P @ PAF.STATE ! PAF-S-TRANSPORT EXIT
     THEN
-    _PAFI-P @ PAF.WIRE PAF-REQUEST-CAPACITY
-    _PAFI-P @ PAF.REQUEST HREQ-INIT DUP IF
-        PAF-ERR-CONFIG SWAP _PAFI-P @ _PAF-ERROR!
-        PAF-STATE-FAILED _PAFI-P @ PAF.STATE ! PAF-S-INVALID EXIT
-    THEN DROP
     PAF-STATE-IDLE _PAFI-P @ PAF.STATE ! PAF-S-OK ;
 
 VARIABLE _PAFCFG-A
 VARIABLE _PAFCFG-U
 VARIABLE _PAFCFG-L
+VARIABLE _PAFCFG-B
 VARIABLE _PAFCFG-P
 
 : PAF-DECONFIGURE  ( provider -- status )
@@ -554,9 +579,8 @@ VARIABLE _PAFCFG-P
     DUP PAF.ACTOR PAF-ACTOR-CAPACITY 0 FILL
     DUP 0 SWAP PAF.ACTOR-U !
     DUP 0 SWAP PAF.LIMIT !
-    DUP PAF.PATH PAF-PATH-CAPACITY 0 FILL
-    DUP 0 SWAP PAF.PATH-U !
-    DUP PAF.REQUEST HREQ-CLEAR
+    DUP 0 SWAP PAF.BUDGET !
+    DUP _PAF-REQUEST-FREE
     DUP 0 SWAP PAF.BODY-U !
     DUP 0 SWAP PAF.ERROR-KIND !
     DUP 0 SWAP PAF.ERROR-CODE !
@@ -565,9 +589,11 @@ VARIABLE _PAFCFG-P
     PAF-STATE-IDLE SWAP PAF.STATE ! PAF-S-OK ;
 
 \ Configure the feed of ACTOR, a DID or a handle, asking for LIMIT posts a
-\ page, from PAF-LIMIT-MIN to PAF-LIMIT-MAX.
-: PAF-CONFIGURE  ( actor-a actor-u limit provider -- status )
-    _PAFCFG-P ! _PAFCFG-L ! _PAFCFG-U ! _PAFCFG-A !
+\ page, from PAF-LIMIT-MIN to PAF-LIMIT-MAX, with a response body of at
+\ most BUDGET bytes as sent and as inflated; a BUDGET of 0 leaves the
+\ parser's default body limit and memory to bound it.
+: PAF-CONFIGURE  ( actor-a actor-u limit budget provider -- status )
+    _PAFCFG-P ! _PAFCFG-B ! _PAFCFG-L ! _PAFCFG-U ! _PAFCFG-A !
     _PAFCFG-P @ PAF-VALID? 0= IF PAF-S-INVALID EXIT THEN
     _PAFCFG-P @ PAF.CLEANUP-ERROR @ IF PAF-S-TRANSPORT EXIT THEN
     _PAFCFG-P @ PAF.STATE @ DUP PAF-STATE-IDLE =
@@ -582,9 +608,14 @@ VARIABLE _PAFCFG-P
         PAF-ERR-CONFIG PAF-CODE-LIMIT _PAFCFG-P @ _PAF-ERROR!
         PAF-S-INVALID EXIT
     THEN
+    _PAFCFG-B @ 0< IF
+        PAF-ERR-CONFIG PAF-CODE-BUDGET _PAFCFG-P @ _PAF-ERROR!
+        PAF-S-INVALID EXIT
+    THEN
     _PAFCFG-P @ PAF.ACTOR PAF-ACTOR-CAPACITY 0 FILL
     _PAFCFG-A @ _PAFCFG-P @ PAF.ACTOR _PAFCFG-U @ CMOVE
     _PAFCFG-U @ _PAFCFG-P @ PAF.ACTOR-U !
     _PAFCFG-L @ _PAFCFG-P @ PAF.LIMIT !
+    _PAFCFG-B @ _PAFCFG-P @ PAF.BUDGET !
     0 _PAFCFG-P @ PAF.ERROR-KIND ! 0 _PAFCFG-P @ PAF.ERROR-CODE !
     PAF-STATE-CONFIGURED _PAFCFG-P @ PAF.STATE ! PAF-S-OK ;

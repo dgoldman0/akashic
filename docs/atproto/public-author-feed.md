@@ -1,7 +1,7 @@
 # Public author-feed exchange
 
-`akashic/atproto/public-author-feed.f` is a bounded, per-instance provider for
-one credential-free Bluesky public author-feed request. It owns request
+`akashic/atproto/public-author-feed.f` is a per-instance provider for one
+credential-free Bluesky public author-feed request. It owns request
 construction, a KDOS TLS adapter, the cooperative buffered HTTP/XIO exchange,
 and the transient response allocation. It deliberately stops at wire admission:
 it does not decode JSON, mutate a feed model, commit Streams state, own an XIO
@@ -27,8 +27,11 @@ There is no `Authorization` header or credential input. The configured actor
 must be a valid DNS handle or a nonempty, syntactically bounded `did:plc` or
 `did:web` identifier. Query encoding is provider-owned and accepts only ASCII
 actor syntax before applying RFC 3986 unreserved-byte rules. Actor storage is
-2048 bytes, the encoded path is 7168 bytes, the complete request is 8192
-bytes, and the transient response body is capped at 256 KiB.
+2048 bytes, the longest DID. Each request's path and wire buffers are
+allocated at the size that request needs, the path at three bytes for each
+actor byte, which percent-encoding may take, and freed when the operation is
+wiped. The response body grows to what it holds, within the budget the caller
+gives at `PAF-CONFIGURE`.
 
 ## Trust
 
@@ -43,10 +46,15 @@ pinned this host would take the place of the root set for it.
 ## Lifecycle and XIO boundary
 
 Allocate `PUBLIC-AUTHOR-FEED-SIZE` bytes, call `PAF-INIT`, then call
-`PAF-CONFIGURE ( actor-a actor-u limit provider -- status )` with the actor
-and the page size, from `PAF-LIMIT-MIN` to `PAF-LIMIT-MAX`, getAuthorFeed's 1
-to 100; Streams asks for `STREAMS-PAGE-ITEMS`. Configure an external operation with these callbacks and the
-provider as its context:
+`PAF-CONFIGURE ( actor-a actor-u limit budget provider -- status )` with the
+actor, the page size, from `PAF-LIMIT-MIN` to `PAF-LIMIT-MAX`, getAuthorFeed's
+1 to 100, and the most bytes the response body may take, as sent and as
+inflated. A budget of 0 leaves the parser's default body limit, 64 MiB as
+sent, and memory to bound the body, and a budget below zero is refused with
+`PAF-CODE-BUDGET`. Streams asks for
+`STREAMS-PAGE-ITEMS` and gives half the heap's free bytes at each configure.
+Configure an external operation with these callbacks and the provider as its
+context:
 
 ```forth
 ['] PAF-XIO-START
@@ -66,15 +74,16 @@ fallback. A successful operation then retains the admitted bytes at
 `PAF-BODY@` until the owner calls `XIO-RESET`; decoding and committing those
 bytes belong to the caller. In-flight cancellation and abnormal transport or
 parser failure use XIO's exact-once cancel/wipe lifecycle and `NIO-CANCEL`.
-Wipe resets or zeros parser, request, path, and receive scratch. It zeros the
-transient body before freeing it, then clears the embedded response pointers.
+Wipe resets the parser, zeros the receive scratch, wipes and frees the path
+and wire buffers, and has the exchange wipe and free the body buffer it grew.
 
 The provider admits only HTTP 200 with exactly one `Content-Type` whose media
 type is `application/json` (case-insensitive, with optional safe parameters).
 `Content-Encoding` may be absent, exactly `identity`, or `gzip`, and duplicate
 encoding headers are rejected. A gzip body is inflated into the transient body
-as it arrives (see [http-buffered](../net/http-buffered.md)); the body as sent
-and as inflated each count against its 256 KiB, so a body past it fails with
+as it arrives, the buffer growing as it fills (see
+[http-buffered](../net/http-buffered.md)); the body as sent and as inflated
+each count against the budget, so a body past it fails with
 `PAF-CODE-BODY-OVERFLOW`, and a gzip body that is damaged, cut short or
 followed by more bytes fails with `PAF-CODE-CONTENT-ENCODING-DAMAGED`. HTTP,
 media, encoding, capacity, and transport failures
@@ -85,8 +94,9 @@ reconfiguration instead of claiming release.
 
 `PAF-DECONFIGURE` returns a status while moving an unpoisoned `IDLE`,
 `CONFIGURED`, or `RELEASED` provider with no live body to the defined idle
-state. It clears actor, path, request staging, flags, and ordinary error
-metadata while preserving the initialized transport descriptor; active,
+state. It clears the actor, page and budget, frees the path and wire
+buffers, and clears flags and ordinary error metadata while preserving the
+initialized transport descriptor; active,
 retained-body, failed, cancelled, and cleanup-poisoned providers refuse this
 transition.
 

@@ -22737,10 +22737,16 @@ VARIABLE _paf-depth
 CREATE _paf-provider PUBLIC-AUTHOR-FEED-SIZE ALLOT
 \ The page the contract asks for.
 8 CONSTANT _paf-limit
+\ The body budget it gives: one byte short of the bodies its overflow
+\ cases send, as sent and as inflated.
+262144 CONSTANT _paf-budget
 CREATE _paf-service XIO-SERVICE-SIZE ALLOT
 CREATE _paf-operation XIO-OP-SIZE ALLOT
 CREATE _paf-long-actor PAF-ACTOR-CAPACITY 1+ ALLOT
-CREATE _paf-sent PAF-REQUEST-CAPACITY ALLOT
+\ The bytes the fake port takes from one request; a longer one fails
+\ its send.
+8192 CONSTANT _paf-sent-capacity
+CREATE _paf-sent _paf-sent-capacity ALLOT
 CREATE _paf-expected 1024 ALLOT
 CREATE _paf-response 2048 ALLOT
 
@@ -22814,8 +22820,8 @@ CREATE _paf-gz-braces
     31 C, 139 C, 8 C, 0 C, 0 C, 0 C, 0 C, 0 C, 2 C, 255 C, 171 C, 174 C,
     5 C, 0 C, 67 C, 191 C, 166 C, 163 C, 2 C, 0 C, 0 C, 0 C,
 HERE _paf-gz-braces - CONSTANT _paf-gz-braces-u
-\ gzip of 262145 zero bytes, one past the body capacity: a head, 254
-\ zero bytes and a tail.
+\ gzip of 262145 zero bytes, one past the contract's body budget: a head,
+\ 254 zero bytes and a tail.
 CREATE _paf-gz-zeros
     31 C, 139 C, 8 C, 0 C, 0 C, 0 C, 0 C, 0 C, 2 C, 255 C, 237 C, 193 C,
     49 C, 1 C, 0 C, 0 C, 0 C, 194 C, 160 C, 245 C, 79 C, 237 C, 111 C, 6 C,
@@ -22824,9 +22830,23 @@ HERE 254 0 FILL 254 ALLOT
     206 C, 0 C, 131 C, 160 C, 128 C, 7 C, 1 C, 0 C, 4 C, 0 C,
 HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
 
+\ gzip of 65536 zero bytes, which outgrows the first buffer the exchange
+\ takes.
+CREATE _paf-gz-64k
+    31 C, 139 C, 8 C, 0 C, 0 C, 0 C, 0 C, 0 C, 2 C, 255 C, 237 C, 193 C,
+    1 C, 1 C, 0 C, 0 C, 0 C, 128 C, 144 C, 254 C, 175 C, 238 C, 8 C, 10 C,
+    0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C,
+    0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C,
+    0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C,
+    0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C,
+    0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C, 0 C,
+    0 C, 0 C, 0 C, 106 C, 235 C, 142 C, 151 C, 215 C, 0 C, 0 C, 1 C, 0 C,
+HERE _paf-gz-64k - CONSTANT _paf-gz-64k-u
+
 : _paf-body  ( -- a u )
     _paf-response-mode @ 11 = IF _paf-gz-braces _paf-gz-braces-u EXIT THEN
     _paf-response-mode @ 12 = IF _paf-gz-zeros _paf-gz-zeros-u EXIT THEN
+    _paf-response-mode @ 13 = IF _paf-gz-64k _paf-gz-64k-u EXIT THEN
     S" {}" ;
 
 : _paf-build-response  ( -- )
@@ -22886,7 +22906,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     DROP _paf-io-u ! _paf-io-a ! 1 _paf-send-calls +!
     _paf-io-mode @ 1 = IF 0 NIO-S-FAILED EXIT THEN
     _paf-io-u @ 11 MIN _paf-io-n !
-    _paf-sent-u @ _paf-io-n @ + PAF-REQUEST-CAPACITY > IF
+    _paf-sent-u @ _paf-io-n @ + _paf-sent-capacity > IF
         0 NIO-S-FAILED EXIT
     THEN
     _paf-io-a @ _paf-sent _paf-sent-u @ + _paf-io-n @ CMOVE
@@ -22910,7 +22930,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-cleanup-mode @ DUP 2 = SWAP 3 = OR IF -4741 THROW THEN ;
 
 : _paf-fake-install  ( -- )
-    _paf-sent PAF-REQUEST-CAPACITY 0 FILL 0 _paf-sent-u !
+    _paf-sent _paf-sent-capacity 0 FILL 0 _paf-sent-u !
     0 _paf-response-pos ! 0 _paf-open-starts ! 0 _paf-open-polls !
     0 _paf-send-calls ! 0 _paf-recv-calls !
     0 _paf-lower-cancels ! 0 _paf-lower-closes !
@@ -22961,7 +22981,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-operation XIOO.STATE @ XIO-STATE-RESET = _paf-assert ;
 : _paf-prepare  ( response-mode -- )
     _paf-response-mode !
-    S" did:web:example.com%3A8443" _paf-limit _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%3A8443" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
     PAF-S-OK = _paf-assert
     _paf-fake-install _paf-callback-counts-reset
     _paf-operation-configure ;
@@ -22978,47 +22998,54 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF.STATE @ PAF-STATE-IDLE = _paf-assert
     _paf-provider PAF-ACTOR@ NIP 0= _paf-assert
     _paf-provider PAF-PATH@ NIP 0= _paf-assert
-    _paf-provider PAF.REQUEST HREQ.BUFFER @ _paf-provider PAF.WIRE =
-        _paf-assert
-    _paf-provider PAF.REQUEST HREQ.CAPACITY @ PAF-REQUEST-CAPACITY =
-        _paf-assert
+    \ It holds no request buffers until it builds a request.
+    _paf-provider PAF.PATH-A @ 0= _paf-assert
+    _paf-provider PAF.WIRE-A @ 0= _paf-assert
+    _paf-provider PAF.REQUEST HREQ.BUFFER @ 0= _paf-assert
     _paf-provider PAF.TRANSPORT KDOSTLS-HOST PAF-PUBLIC-HOST
         STR-STR= _paf-assert
     _paf-provider PAF.TRANSPORT KDOSTLS.REMOTE-PORT @ 443 = _paf-assert
-    S" " _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:abc:" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:abc~" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:ab/c" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
-    S" did:plc:ab%XZcd" _paf-limit _paf-provider PAF-CONFIGURE
+    S" " _paf-limit _paf-budget _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:abc:" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:abc~" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:ab/c" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" did:plc:ab%XZcd" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
-    S" did:web:example.com%" _paf-limit _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
     _paf-long-actor PAF-ACTOR-CAPACITY 1+ [CHAR] a FILL
-    _paf-long-actor PAF-ACTOR-CAPACITY 1+ _paf-limit _paf-provider PAF-CONFIGURE
+    _paf-long-actor PAF-ACTOR-CAPACITY 1+ _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
-    S" alice.bsky.social" _paf-limit _paf-provider PAF-CONFIGURE PAF-S-OK = _paf-assert
+    S" alice.bsky.social" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE PAF-S-OK = _paf-assert
     \ A page outside getAuthorFeed's limit is refused.
-    S" alice.bsky.social" 0 _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
+    S" alice.bsky.social" 0 _paf-budget _paf-provider PAF-CONFIGURE PAF-S-INVALID = _paf-assert
     _paf-provider PAF.ERROR-CODE @ PAF-CODE-LIMIT = _paf-assert
-    S" alice.bsky.social" PAF-LIMIT-MAX 1+ _paf-provider PAF-CONFIGURE
+    S" alice.bsky.social" PAF-LIMIT-MAX 1+ _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-INVALID = _paf-assert
-    S" alice.bsky.social" PAF-LIMIT-MAX _paf-provider PAF-CONFIGURE
+    \ So is a body budget below zero.
+    S" alice.bsky.social" _paf-limit -1 _paf-provider PAF-CONFIGURE
+        PAF-S-INVALID = _paf-assert
+    _paf-provider PAF.ERROR-CODE @ PAF-CODE-BUDGET = _paf-assert
+    S" alice.bsky.social" PAF-LIMIT-MAX _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     S" did:plc:" _paf-long-actor SWAP CMOVE
     _paf-long-actor 8 + PAF-ACTOR-CAPACITY 8 - [CHAR] : FILL
     [CHAR] a _paf-long-actor PAF-ACTOR-CAPACITY 1- + C!
-    _paf-long-actor PAF-ACTOR-CAPACITY _paf-limit _paf-provider PAF-CONFIGURE
+    _paf-long-actor PAF-ACTOR-CAPACITY _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-provider _PAF-BUILD-REQUEST HREQ-S-OK = _paf-assert
     _paf-provider PAF.PATH-U @ 6000 > _paf-assert
-    _paf-provider PAF.PATH-U @ PAF-PATH-CAPACITY <= _paf-assert
-    _paf-provider PAF.REQUEST HREQ.LENGTH @ PAF-REQUEST-CAPACITY <= _paf-assert
+    _paf-provider PAF.PATH-U @ _paf-provider PAF.PATH-CAP @ <= _paf-assert
+    _paf-provider PAF.REQUEST HREQ.BUFFER @ _paf-provider PAF.WIRE-A @ =
+        _paf-assert
+    _paf-provider PAF.REQUEST HREQ.LENGTH @ _paf-provider PAF.WIRE-CAP @ <=
+        _paf-assert
     _paf-provider PAF.REQUEST HREQ.BUFFER @
     _paf-provider PAF.REQUEST HREQ.LENGTH @ S" Authorization"
         STR-STRI-CONTAINS 0= _paf-assert
     _paf-stack
-    S" did:web:example.com%3A8443" _paf-limit _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%3A8443" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-provider PAF-ACTOR@ S" did:web:example.com%3A8443"
         STR-STR= _paf-assert
@@ -23048,17 +23075,17 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF-ACTOR@ NIP 0= _paf-assert
     _paf-provider PAF.ACTOR PAF-ACTOR-CAPACITY _paf-zero? _paf-assert
     _paf-provider PAF-PATH@ NIP 0= _paf-assert
-    _paf-provider PAF.PATH PAF-PATH-CAPACITY _paf-zero? _paf-assert
-    _paf-provider PAF.REQUEST HREQ.BUFFER @ _paf-provider PAF.WIRE =
-        _paf-assert
-    _paf-provider PAF.REQUEST HREQ.CAPACITY @ PAF-REQUEST-CAPACITY =
-        _paf-assert
+    _paf-provider PAF.PATH-A @ 0= _paf-assert
+    _paf-provider PAF.PATH-CAP @ 0= _paf-assert
+    _paf-provider PAF.REQUEST HREQ.BUFFER @ 0= _paf-assert
+    _paf-provider PAF.REQUEST HREQ.CAPACITY @ 0= _paf-assert
     _paf-provider PAF.REQUEST HREQ.LENGTH @ 0= _paf-assert
     _paf-provider PAF.REQUEST HREQ.SENT @ 0= _paf-assert
     _paf-provider PAF.REQUEST HREQ.STATE @ HREQ-STATE-EMPTY = _paf-assert
     _paf-provider PAF.REQUEST HREQ.STATUS @ HREQ-S-OK = _paf-assert
     _paf-provider PAF.REQUEST HREQ.FLAGS @ 0= _paf-assert
-    _paf-provider PAF.WIRE PAF-REQUEST-CAPACITY _paf-zero? _paf-assert
+    _paf-provider PAF.WIRE-A @ 0= _paf-assert
+    _paf-provider PAF.WIRE-CAP @ 0= _paf-assert
     _paf-provider PAF.BODY-U @ 0= _paf-assert
     _paf-provider PAF.ERROR-KIND @ 0= _paf-assert
     _paf-provider PAF.ERROR-CODE @ 0= _paf-assert
@@ -23077,7 +23104,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
 
     \ Poison, body ownership, and terminal/in-flight states are fail-closed
     \ and must retain the complete configured staging surface.
-    S" alice.bsky.social" _paf-limit _paf-provider PAF-CONFIGURE
+    S" alice.bsky.social" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-provider _PAF-BUILD-REQUEST HREQ-S-OK = _paf-assert
     -4799 _paf-provider PAF.CLEANUP-ERROR !
@@ -23090,14 +23117,11 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
 
     _paf-response _paf-provider PAF.BODY-A !
     2 _paf-provider PAF.BODY-U !
-    _PAF-F-BODY-OWNED _paf-provider PAF.FLAGS !
     _paf-provider PAF-DECONFIGURE PAF-S-BUSY = _paf-assert
     _paf-provider PAF.STATE @ PAF-STATE-CONFIGURED = _paf-assert
     _paf-provider PAF.BODY-A @ _paf-response = _paf-assert
     _paf-provider PAF.BODY-U @ 2 = _paf-assert
-    _paf-provider PAF.FLAGS @ _PAF-F-BODY-OWNED = _paf-assert
     0 _paf-provider PAF.BODY-A ! 0 _paf-provider PAF.BODY-U !
-    0 _paf-provider PAF.FLAGS !
 
     _paf-provider PAF.PORT _paf-provider PAF.EXCHANGE HBUF.PORT !
     _paf-provider PAF-DECONFIGURE PAF-S-BUSY = _paf-assert
@@ -23115,7 +23139,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF-DECONFIGURE PAF-S-OK = _paf-assert
 
     \ Leave the provider configured for the remaining exchange contracts.
-    S" did:web:example.com%3A8443" _paf-limit _paf-provider PAF-CONFIGURE
+    S" did:web:example.com%3A8443" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-OK = _paf-assert
     _paf-stack ;
 
@@ -23130,7 +23154,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF.CLEANUP-ERROR @ 0= _paf-assert
     _paf-provider PAF.BODY-A @ 0= _paf-assert
     _paf-provider PAF.EXCHANGE HBUF.PORT @ 0= _paf-assert
-    _paf-provider PAF.WIRE PAF-REQUEST-CAPACITY _paf-zero? _paf-assert
+    _paf-provider PAF.WIRE-A @ 0= _paf-assert
     _paf-start-calls @ 1 = _paf-assert _paf-poll-calls @ 0= _paf-assert
     _paf-cancel-calls @ 1 = _paf-assert _paf-wipe-calls @ 1 = _paf-assert
     _paf-provider PAF.STATE @ PAF-STATE-RELEASED = _paf-assert
@@ -23193,7 +23217,8 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-provider PAF.EXCHANGE HBUF.BODY-A @ 0= _paf-assert
     _paf-provider PAF.EXCHANGE HBUF.BODY-CAP @ 0= _paf-assert
     _paf-provider PAF.PATH-U @ 0= _paf-assert
-    _paf-provider PAF.WIRE PAF-REQUEST-CAPACITY _paf-zero? _paf-assert
+    _paf-provider PAF.PATH-A @ 0= _paf-assert
+    _paf-provider PAF.WIRE-A @ 0= _paf-assert
     _paf-service _paf-operation XIO-RESET XIO-S-OK = _paf-assert
     _paf-wipe-calls @ 1 = _paf-assert
     _paf-operation _paf-provider PAF-XIO-WIPE
@@ -23217,10 +23242,21 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-wipe-calls @ 1 = _paf-assert _paf-provider PAF.BODY-A @ 0= _paf-assert
     _paf-stack ;
 
+\ A gzip body that outgrows the exchange's first buffer grows it, the
+\ inflater following the move, and arrives whole.
+: _paf-test-gzip-grows  ( -- )
+    13 _paf-prepare _paf-submit _paf-pump
+    _paf-operation XIOO.STATE @ XIO-STATE-SUCCEEDED = _paf-assert
+    _paf-provider PAF-BODY@ DUP 65536 = _paf-assert _paf-zero? _paf-assert
+    _paf-provider PAF.EXCHANGE HBUF-CODING@ HBUF-C-GZIP = _paf-assert
+    _paf-operation-reset
+    _paf-wipe-calls @ 1 = _paf-assert _paf-provider PAF.BODY-A @ 0= _paf-assert
+    _paf-stack ;
+
 : _paf-test-cancel  ( -- )
     0 _paf-prepare _paf-submit _paf-service XIO-TICK
     _paf-stack
-    _paf-provider PAF.BODY-A @ 0<> _paf-assert
+    _paf-provider PAF.STATE @ PAF-STATE-ACTIVE = _paf-assert
     _paf-service _paf-operation XIO-CANCEL XIO-S-OK = _paf-assert
     _paf-operation XIOO.STATE @ XIO-STATE-CANCELLED = _paf-assert
     _paf-operation XIOO.ERROR @ XIO-E-CANCELLED = _paf-assert
@@ -23297,7 +23333,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
         PAF-XERR-CLEANUP = _paf-assert
     _paf-lower-cancels @ 1 = _paf-assert _paf-lower-closes @ 0= _paf-assert
     _paf-operation-reset
-    S" did:plc:z72i7hdynmk6r22z27h6tvur" _paf-limit _paf-provider PAF-CONFIGURE
+    S" did:plc:z72i7hdynmk6r22z27h6tvur" _paf-limit _paf-budget _paf-provider PAF-CONFIGURE
         PAF-S-TRANSPORT = _paf-assert
     _paf-stack ;
 
@@ -23312,6 +23348,7 @@ HERE _paf-gz-zeros - CONSTANT _paf-gz-zeros-u
     _paf-test-success
     _paf-test-identity-success
     _paf-test-gzip-success
+    _paf-test-gzip-grows
     _paf-test-cancel
     _paf-test-rejections
     _paf-test-cleanup-failure

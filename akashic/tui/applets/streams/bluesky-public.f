@@ -10,6 +10,7 @@ PROVIDED akashic-streams-bsky
 
 REQUIRE streams.f
 REQUIRE ../../../atproto/public-author-feed.f
+REQUIRE ../../../utils/chunk-arena.f
 
 : _SBP-STATUS  ( paf-status -- provider-status )
     DUP PAF-S-OK = IF DROP SPUB-S-OK EXIT THEN
@@ -18,8 +19,13 @@ REQUIRE ../../../atproto/public-author-feed.f
     DUP PAF-S-CAPACITY = IF DROP SPUB-S-CAPACITY EXIT THEN
     DROP SPUB-S-TRANSPORT ;
 
+\ A response body may take up to half the heap's free bytes when a
+\ refresh configures the provider, as Streams' decoders take theirs.
+2 CONSTANT _SBP-BODY-SHARE
+
 : _SBP-CONFIGURE  ( actor-a actor-u paf -- status )
-    STREAMS-PAGE-ITEMS SWAP PAF-CONFIGURE _SBP-STATUS ;
+    >R STREAMS-PAGE-ITEMS CARENA-HEAP-FREE _SBP-BODY-SHARE / R>
+    PAF-CONFIGURE _SBP-STATUS ;
 
 : _SBP-DECONFIGURE  ( paf -- status )
     PAF-DECONFIGURE _SBP-STATUS ;

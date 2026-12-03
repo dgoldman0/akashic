@@ -9,6 +9,7 @@ with its caller.
 ```forth
 body-a body-capacity exchange HBUF-INIT
 exchange HBUF-INIT-GROWING
+bytes exchange HBUF-BUDGET!
 flag exchange HBUF-GZIP!
 request port exchange HBUF-START
 exchange HBUF-POLL
@@ -20,14 +21,17 @@ exchange HBUF-BODY-FREE
 ## Growing bodies
 
 `HBUF-INIT-GROWING` makes an exchange with no response buffer of the
-caller's. It grows one of its own to what an identity body holds: twice the
-size or the need, 4 KiB at least, with the body so far moved into it and the
-buffer it left wiped and freed, so only memory bounds the body. The buffer
+caller's. It grows one of its own to what the body holds, as sent or, for a
+gzip body, as inflated: twice the size or the need, 4 KiB at least, with the
+body so far moved into it and the buffer it left wiped and freed. A gzip
+body's inflater uses the buffer as its window and is told where the output
+moved (`INFL-MOVED`), so a move costs one copy and no second window.
+`bytes exchange HBUF-BUDGET!` sets the most bytes the body may take, as sent
+and as inflated, and the buffer never grows past it. A budget of 0, as
+`HBUF-INIT-GROWING` leaves it, sets none: the parser's body limit bounds the
+body as sent and memory bounds it as inflated. The buffer
 lasts across messages, keeping the largest size it reached, until
-`HBUF-BODY-FREE` wipes and frees it; call it before `HBUF-INIT` again. A gzip
-body does not grow the buffer, which is the inflater's window: it inflates
-into the buffer the exchange already holds, so a growing exchange serves
-identity bodies.
+`HBUF-BODY-FREE` wipes and frees it; call it before `HBUF-INIT` again.
 
 ## Gzip bodies
 
@@ -40,20 +44,20 @@ A response whose one `Content-Encoding` field is `gzip` or `x-gzip`, in any
 case, is inflated into the response buffer as it arrives, whatever its framing
 and however the port splits it. The buffer is the [inflater's](../utils/inflate.md)
 window, so a gzip body costs the exchange's 3,024-byte inflater record and no
-other memory. `HBUF-CODING@` then answers `HBUF-C-GZIP`, and `HBUF.BODY-U` is
+other memory beyond the buffer. `HBUF-CODING@` then answers `HBUF-C-GZIP`, and `HBUF.BODY-U` is
 the inflated length. Any other coding, two `Content-Encoding` fields, or a
 body the caller did not ask to inflate is kept as it came, `HBUF-C-IDENTITY`,
 for the caller to admit or refuse.
 
 The body as sent and the body as inflated each count against the buffer's
-capacity, so a small body cannot inflate past it and a body cannot be sent
-endlessly. The body must be exactly one whole gzip member. A body of no bytes,
+capacity, or a growing exchange's budget, so a small body cannot inflate past
+it and a body cannot be sent endlessly. The body must be exactly one whole gzip member. A body of no bytes,
 such as a `204` or `HEAD` response's, is empty. Otherwise the exchange fails
 with `HBUF-S-PROTOCOL`, cancels its port, and `HBUF-BODY-STATUS@` says why:
 
 | Status | Meaning |
 |---|---|
-| `HBUF-B-CAPACITY` | The body, as sent or as inflated, passed the buffer. |
+| `HBUF-B-CAPACITY` | The body, as sent or as inflated, passed the buffer or the budget, or the buffer could not grow. |
 | `HBUF-B-DAMAGED` | The inflater refused the member; `exchange HBUF.INFL INFL-REASON@` says why. |
 | `HBUF-B-TRAILING` | Bytes followed the member, such as a second member. |
 | `HBUF-B-CUT` | The body ended inside the member. |
