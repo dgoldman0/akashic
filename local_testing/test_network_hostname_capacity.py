@@ -10,11 +10,17 @@ from pathlib import Path
 
 
 LOCAL_TESTING = Path(__file__).resolve().parent
+if str(LOCAL_TESTING) not in sys.path:
+    sys.path.insert(0, str(LOCAL_TESTING))
+import akashic_path  # noqa: E402,F401  (puts the image tool on the path)
+from toolchain.image.megapad import MEGAPAD_ROOT  # noqa: E402
+
 ROOT = LOCAL_TESTING.parent
 HTTP_TARGET = ROOT / "akashic" / "net" / "http-target.f"
 HTTP_RESOURCE = ROOT / "akashic" / "net" / "http-resource.f"
 KDOS_TLS = ROOT / "akashic" / "net" / "transports" / "kdos-tls.f"
-MEGAPAD_NETWORKING = ROOT.parent / "megapad" / "networking.f"
+# MegaPad as the harness finds it: MEGAPAD_ROOT, else the sibling checkout.
+MEGAPAD_NETWORKING = MEGAPAD_ROOT / "networking.f"
 
 PASS_MARKER = "NETWORK HOSTNAME CAPACITY PASS"
 BOOT_MAX_STEPS = 180_000_000
