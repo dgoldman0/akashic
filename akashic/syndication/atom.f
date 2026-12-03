@@ -26,9 +26,9 @@ REQUIRE ../utils/string.f
 40 CONSTANT _ATOM-PERSON-URI
 56 CONSTANT ATOM-PERSON-SIZE
 
-: ATOM.PERSON.NAME   ( person -- a u ) _ATOM-PERSON-NAME + SYN-STR@ ;
-: ATOM.PERSON.EMAIL  ( person -- a u ) _ATOM-PERSON-EMAIL + SYN-STR@ ;
-: ATOM.PERSON.URI    ( person -- a u ) _ATOM-PERSON-URI + SYN-STR@ ;
+: ATOM.PERSON.NAME   ( person -- a u ) _ATOM-PERSON-NAME + CARENA-SPAN@ ;
+: ATOM.PERSON.EMAIL  ( person -- a u ) _ATOM-PERSON-EMAIL + CARENA-SPAN@ ;
+: ATOM.PERSON.URI    ( person -- a u ) _ATOM-PERSON-URI + CARENA-SPAN@ ;
 
   8 CONSTANT _ATOM-LINK-REL
  24 CONSTANT _ATOM-LINK-HREF
@@ -38,21 +38,21 @@ REQUIRE ../utils/string.f
  88 CONSTANT _ATOM-LINK-LENGTH
 104 CONSTANT ATOM-LINK-SIZE
 
-: ATOM.LINK.REL       ( link -- a u ) _ATOM-LINK-REL + SYN-STR@ ;
-: ATOM.LINK.HREF      ( link -- a u ) _ATOM-LINK-HREF + SYN-STR@ ;
-: ATOM.LINK.TYPE      ( link -- a u ) _ATOM-LINK-TYPE + SYN-STR@ ;
-: ATOM.LINK.HREFLANG  ( link -- a u ) _ATOM-LINK-HREFLANG + SYN-STR@ ;
-: ATOM.LINK.TITLE     ( link -- a u ) _ATOM-LINK-TITLE + SYN-STR@ ;
-: ATOM.LINK.LENGTH    ( link -- a u ) _ATOM-LINK-LENGTH + SYN-STR@ ;
+: ATOM.LINK.REL       ( link -- a u ) _ATOM-LINK-REL + CARENA-SPAN@ ;
+: ATOM.LINK.HREF      ( link -- a u ) _ATOM-LINK-HREF + CARENA-SPAN@ ;
+: ATOM.LINK.TYPE      ( link -- a u ) _ATOM-LINK-TYPE + CARENA-SPAN@ ;
+: ATOM.LINK.HREFLANG  ( link -- a u ) _ATOM-LINK-HREFLANG + CARENA-SPAN@ ;
+: ATOM.LINK.TITLE     ( link -- a u ) _ATOM-LINK-TITLE + CARENA-SPAN@ ;
+: ATOM.LINK.LENGTH    ( link -- a u ) _ATOM-LINK-LENGTH + CARENA-SPAN@ ;
 
  8 CONSTANT _ATOM-CAT-TERM
 24 CONSTANT _ATOM-CAT-SCHEME
 40 CONSTANT _ATOM-CAT-LABEL
 56 CONSTANT ATOM-CATEGORY-SIZE
 
-: ATOM.CATEGORY.TERM    ( category -- a u ) _ATOM-CAT-TERM + SYN-STR@ ;
-: ATOM.CATEGORY.SCHEME  ( category -- a u ) _ATOM-CAT-SCHEME + SYN-STR@ ;
-: ATOM.CATEGORY.LABEL   ( category -- a u ) _ATOM-CAT-LABEL + SYN-STR@ ;
+: ATOM.CATEGORY.TERM    ( category -- a u ) _ATOM-CAT-TERM + CARENA-SPAN@ ;
+: ATOM.CATEGORY.SCHEME  ( category -- a u ) _ATOM-CAT-SCHEME + CARENA-SPAN@ ;
+: ATOM.CATEGORY.LABEL   ( category -- a u ) _ATOM-CAT-LABEL + CARENA-SPAN@ ;
 
 \ ---------------------------------------------------------------------
 \ Entry and feed.
@@ -82,16 +82,16 @@ REQUIRE ../utils/string.f
 : ATOM.ENTRY.LINK-COUNT  ( entry -- a ) _ATOM-ENTRY-LINKS + SYN-LIST.COUNT ;
 : ATOM.ENTRY.CATEGORY-COUNT  ( entry -- a )
     _ATOM-ENTRY-CATEGORIES + SYN-LIST.COUNT ;
-: ATOM.ENTRY.ID         ( entry -- a u ) _ATOM-ENTRY-ID + SYN-STR@ ;
-: ATOM.ENTRY.TITLE      ( entry -- a u ) _ATOM-ENTRY-TITLE + SYN-STR@ ;
-: ATOM.ENTRY.UPDATED    ( entry -- a u ) _ATOM-ENTRY-UPDATED + SYN-STR@ ;
-: ATOM.ENTRY.PUBLISHED  ( entry -- a u ) _ATOM-ENTRY-PUBLISHED + SYN-STR@ ;
-: ATOM.ENTRY.SUMMARY    ( entry -- a u ) _ATOM-ENTRY-SUMMARY + SYN-STR@ ;
-: ATOM.ENTRY.CONTENT    ( entry -- a u ) _ATOM-ENTRY-CONTENT + SYN-STR@ ;
+: ATOM.ENTRY.ID         ( entry -- a u ) _ATOM-ENTRY-ID + CARENA-SPAN@ ;
+: ATOM.ENTRY.TITLE      ( entry -- a u ) _ATOM-ENTRY-TITLE + CARENA-SPAN@ ;
+: ATOM.ENTRY.UPDATED    ( entry -- a u ) _ATOM-ENTRY-UPDATED + CARENA-SPAN@ ;
+: ATOM.ENTRY.PUBLISHED  ( entry -- a u ) _ATOM-ENTRY-PUBLISHED + CARENA-SPAN@ ;
+: ATOM.ENTRY.SUMMARY    ( entry -- a u ) _ATOM-ENTRY-SUMMARY + CARENA-SPAN@ ;
+: ATOM.ENTRY.CONTENT    ( entry -- a u ) _ATOM-ENTRY-CONTENT + CARENA-SPAN@ ;
 : ATOM.ENTRY.CONTENT-TYPE  ( entry -- a u )
-    _ATOM-ENTRY-CONTENT-TYPE + SYN-STR@ ;
+    _ATOM-ENTRY-CONTENT-TYPE + CARENA-SPAN@ ;
 : ATOM.ENTRY.CONTENT-SRC  ( entry -- a u )
-    _ATOM-ENTRY-CONTENT-SRC + SYN-STR@ ;
+    _ATOM-ENTRY-CONTENT-SRC + CARENA-SPAN@ ;
 
 : ATOM.ENTRY.PERSON  ( index entry -- person | 0 )
     _ATOM-ENTRY-PERSONS + SYN-LIST-NTH ;
@@ -124,12 +124,12 @@ REQUIRE ../utils/string.f
 : ATOM.FEED.CATEGORY-COUNT  ( feed -- a )
     _ATOM-FEED-CATEGORIES + SYN-LIST.COUNT ;
 : ATOM.FEED.COUNT  ( feed -- a ) _ATOM-FEED-ENTRIES + SYN-LIST.COUNT ;
-: ATOM.FEED.ID        ( feed -- a u ) _ATOM-FEED-ID + SYN-STR@ ;
-: ATOM.FEED.TITLE     ( feed -- a u ) _ATOM-FEED-TITLE + SYN-STR@ ;
-: ATOM.FEED.UPDATED   ( feed -- a u ) _ATOM-FEED-UPDATED + SYN-STR@ ;
-: ATOM.FEED.SUBTITLE  ( feed -- a u ) _ATOM-FEED-SUBTITLE + SYN-STR@ ;
-: ATOM.FEED.RIGHTS    ( feed -- a u ) _ATOM-FEED-RIGHTS + SYN-STR@ ;
-: ATOM.FEED.LANG      ( feed -- a u ) _ATOM-FEED-LANG + SYN-STR@ ;
+: ATOM.FEED.ID        ( feed -- a u ) _ATOM-FEED-ID + CARENA-SPAN@ ;
+: ATOM.FEED.TITLE     ( feed -- a u ) _ATOM-FEED-TITLE + CARENA-SPAN@ ;
+: ATOM.FEED.UPDATED   ( feed -- a u ) _ATOM-FEED-UPDATED + CARENA-SPAN@ ;
+: ATOM.FEED.SUBTITLE  ( feed -- a u ) _ATOM-FEED-SUBTITLE + CARENA-SPAN@ ;
+: ATOM.FEED.RIGHTS    ( feed -- a u ) _ATOM-FEED-RIGHTS + CARENA-SPAN@ ;
+: ATOM.FEED.LANG      ( feed -- a u ) _ATOM-FEED-LANG + CARENA-SPAN@ ;
 : ATOM.FEED.PERSON  ( index feed -- person | 0 )
     _ATOM-FEED-PERSONS + SYN-LIST-NTH ;
 : ATOM.FEED.LINK  ( index feed -- link | 0 )
@@ -159,7 +159,7 @@ VARIABLE _ATOM-ENTRY-CUR-A
 VARIABLE _ATOM-ENTRY-CUR-U
 VARIABLE _ATOM-ENTRY-FLAGS
 VARIABLE _ATOM-TARGET
-CREATE _ATOM-TMP SYN-STR-SIZE ALLOT
+CREATE _ATOM-TMP CARENA-SPAN-SIZE ALLOT
 
 : _ATOM-CHILD  ( cursor-a cursor-u -- child-a child-u name-a name-u flag status )
     BEGIN
@@ -189,7 +189,7 @@ CREATE _ATOM-TMP SYN-STR-SIZE ALLOT
     IF SYN-S-OK ELSE SYN-S-MISSING THEN ;
 
 \ The value _ATOM-ATTR last put in _ATOM-TMP.
-: _ATOM-TMP$  ( -- a u ) _ATOM-TMP SYN-STR@ ;
+: _ATOM-TMP$  ( -- a u ) _ATOM-TMP CARENA-SPAN@ ;
 
 : _ATOM-ELEMENT-NS  ( element-a element-u -- status )
     S" xmlns" _ATOM-TMP _ATOM-ATTR

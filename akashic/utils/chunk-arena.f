@@ -42,6 +42,23 @@ PROVIDED akashic-chunk-arena
 : CARENA-HELD@    ( arena -- bytes ) CARENA.HELD @ ;
 : CARENA-BUDGET@  ( arena -- bytes ) CARENA.BUDGET @ ;
 
+\ A span field: two cells naming bytes an arena holds, their address and
+\ then their length.
+16 CONSTANT CARENA-SPAN-SIZE
+
+: CARENA-SPAN@  ( field -- a u ) DUP @ SWAP 8 + @ ;
+: CARENA-SPAN!  ( a u field -- ) TUCK 8 + ! ! ;
+
+\ The heap's free bytes, from which callers set budgets: extended
+\ memory's when the machine has it, else the bank-0 heap's.
+: CARENA-HEAP-FREE  ( -- bytes )
+    XMEM? IF XMEM-FREE ELSE HEAP-FREE-BYTES THEN ;
+
+\ A chunk size for arenas that are freed and taken again: chunks of one
+\ size refill the holes freed chunks leave whole, in an extended memory
+\ whose freed blocks do not merge.
+16384 CONSTANT CARENA-CHUNK
+
 \ An empty arena that may hold BUDGET bytes in chunks of CHUNK-U bytes.
 : CARENA-INIT  ( budget chunk-u arena -- )
     DUP CARENA-SIZE 0 FILL

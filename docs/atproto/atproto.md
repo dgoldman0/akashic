@@ -402,17 +402,20 @@ workspace, status, cleanup, and wire contract.
 `feed-model.f` is a Bluesky-specific adapter for the bounded
 author-feed/timeline response subset used by Streams. It is not a
 provider-neutral representation for RSS, Atom, Rabbit, or unrelated protocols.
-`BFM-DECODE-FEED ( json-a json-u feed -- status )` requires strict JSON in a
-document of at most `BFM-DOCUMENT-CAP`, then validates the bounded projection
-that Streams actually retains. It copies and JSON-unescapes those strings into
-caller-owned storage, accepts at most eight posts, and commits transactionally:
-a rejected response does not alter the destination feed.
+`BFM-DECODE-FEED ( json-a json-u feed -- status )` requires strict JSON, then
+validates the projection that Streams actually retains. It copies and
+JSON-unescapes those strings into the feed's own memory, a chunk arena that
+grows within a half of the heap's free bytes, so a page holds as many posts as
+the response carries and each string is as long as its text; past that budget
+the decode answers `BFM-S-CAPACITY`. It commits transactionally: a rejected
+response does not alter the destination feed's page.
 
 The adapter retains the stable AT URI, CID, author DID/handle/display name,
 post text, creation and indexing times, nonnegative counts, reply root and
 parent URIs, typed repost/pin reasons, and the opaque page cursor. Its retained
-text, display-name, handle, and DID buffers reflect the relevant app.bsky/AT
-Protocol bounds; AT URIs have an explicit 3,072-byte implementation bound. It
+text, display-name, handle, and DID checks keep the relevant app.bsky/AT
+Protocol bounds; AT URIs have an explicit 3,072-byte implementation bound. The
+cursor and the two times have no bound of their own. It
 also verifies that each post URI names `app.bsky.feed.post` under the reported
 author DID with a syntactically valid TID record key. CID, handle, and datetime
 format normalization outside that retained identity check is still trusted to
@@ -423,10 +426,11 @@ and viewer state. The explicit Bluesky provider composition preserves those
 boundaries; a successful projection decode is not presented as complete
 moderation or response validation.
 
-Call `BFM-FEED-INIT` on `BFM-FEED-SIZE` bytes before first use. Feed and item
-accessors (`BFM.ITEM.URI`, `BFM.ITEM.TEXT`, and peers) return views into that
-caller-owned model. `BFM.FEED.ITEM` returns zero for a negative, out-of-count,
-or out-of-capacity index. Capacity, missing-field, type, identity, and malformed
+Call `BFM-FEED-INIT` on `BFM-FEED-SIZE` bytes that hold no page before first
+use, and `BFM-FEED-FREE` to give a page's memory back before the record goes.
+Feed and item accessors (`BFM.ITEM.URI`, `BFM.ITEM.TEXT`, and peers) return
+views into the feed's page. `BFM.FEED.ITEM` returns zero for a negative or
+out-of-count index. Capacity, missing-field, type, identity, and malformed
 integer failures are explicit `BFM-S-*` statuses.
 
 ---
@@ -526,8 +530,9 @@ API is preserved in parallel.
 
 | Word | Stack | Purpose |
 |---|---|---|
-| `BFM-FEED-INIT` | `( feed -- )` | Clear caller-owned feed storage |
-| `BFM-DECODE-FEED` | `( json-a json-u feed -- status )` | Transactionally decode a bounded timeline page |
+| `BFM-FEED-INIT` | `( feed -- )` | Ready a feed record that holds no page |
+| `BFM-FEED-FREE` | `( feed -- )` | Give the feed's page back and leave it empty |
+| `BFM-DECODE-FEED` | `( json-a json-u feed -- status )` | Transactionally decode a timeline page sized to the response |
 | `BFM.FEED.COUNT` | `( feed -- a )` | Address of retained item count |
 | `BFM.FEED.ITEM` | `( index feed -- item \| 0 )` | Address a retained item with bounds checking |
 | `BFM.ITEM.URI` | `( item -- a u )` | Read the stable AT URI |
@@ -635,7 +640,8 @@ state belongs to the response/connector owner rather than XRPC globals.
 - **xrpc.f** — composes caller-owned HTTP target/request, AT OAuth
   client/profile policy, generic durable OAuth session, credential vault, and
   vault-backed P-256 DPoP proof owners.
-- **feed-model.f** — requires `json.f` and `string.f`; it performs no I/O.
+- **feed-model.f** — requires `json.f`, `string.f`, `memory-span.f` and
+  `chunk-arena.f`; it performs no I/O.
 - **public-author-feed.f** — requires external I/O, buffered HTTP, the KDOS TLS
   adapter, and `did.f`. Endpoint trust is contributed separately rather than
   loaded by the provider.

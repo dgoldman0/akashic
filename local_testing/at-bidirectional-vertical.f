@@ -87,6 +87,8 @@ VARIABLE _atbv-load-fd
 VARIABLE _atbv-load-depth
 
 VARIABLE _atbv-feed-owner
+\ The page the test asks the connector for.
+8 CONSTANT _ATBV-PAGE-ITEMS
 VARIABLE _atbv-feed-request
 VARIABLE _atbv-feed-body
 VARIABLE _atbv-feed-response
@@ -523,7 +525,7 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     S" GET /xrpc/app.bsky.feed.getAuthorFeed?actor=" _atbv-expected+
     S" did%3Aplc%3Aabcdefghijklmnopqrstuvwx" _atbv-expected+
     S" &limit=" _atbv-expected+
-    BFM-MAX-ITEMS NUM>STR _atbv-expected+
+    _ATBV-PAGE-ITEMS NUM>STR _atbv-expected+
     S" &filter=posts_with_replies&includePins=false HTTP/1.1"
         _atbv-expected+
     _atbv-crlf 2 _atbv-expected+
@@ -732,7 +734,7 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
 
     _ATXR-IAT
     S" did:plc:abcdefghijklmnopqrstuvwx"
-    BFM-MAX-ITEMS
+    _ATBV-PAGE-ITEMS
     0 0
     AT-GET-AUTHOR-FEED-FILTER-POSTS-WITH-REPLIES
     0

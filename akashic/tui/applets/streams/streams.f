@@ -58,6 +58,18 @@ BFM-TEXT-CAP CONSTANT _STM-DRAFT-CAP
 BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 96 CONSTANT _STM-QUERY-CAP
 
+\ The posts Streams asks a provider for in a timeline page.  The public
+\ provider's request (atproto/public-author-feed.f) asks for the same
+\ eight, and the timeline capability declares the page's list to hold at
+\ most this many.
+8 CONSTANT STREAMS-PAGE-ITEMS
+
+\ The bounds Streams' capabilities declare for a page's cursor and for a
+\ post's times.  The feed model keeps a cursor and times of any length;
+\ a longer one makes a capability's output fail its declared schema.
+4096 CONSTANT _STM-CAP-CURSOR-MAX
+64 CONSTANT _STM-CAP-DATETIME-MAX
+
 \ A post's card: its author and time, its text, and whether it replies.
 3 CONSTANT _STM-CARD-FIELDS
 \ A source's card: its label, its kind, format and revision, its endpoint,
@@ -955,8 +967,7 @@ VARIABLE _STM-SOD-STATUS
 \ The UI and capabilities only read the owned Bluesky timeline-page model.
 : _STM-ITEM-COUNT  ( -- n )
     _STM-FEED-READY @ 0= IF 0 EXIT THEN
-    _STM-FEED BFM.FEED.COUNT @ DUP 0< IF DROP 0 EXIT THEN
-    DUP BFM-MAX-ITEMS > IF DROP 0 THEN ;
+    _STM-FEED BFM.FEED.COUNT @ DUP 0< IF DROP 0 THEN ;
 : _STM-ITEM  ( index -- item ) _STM-FEED BFM.FEED.ITEM ;
 : _STM-URI  ( index -- addr len )
     DUP 0< OVER _STM-ITEM-COUNT >= OR IF DROP S" streams:item:unknown" EXIT THEN
@@ -1433,8 +1444,9 @@ VARIABLE _STM-ROW
 \ view.  A card is one post, its author and time, its text, and "reply"
 \ when it replies; links in the text are marked as links.
 
-\ A card's first line: the author, two spaces, and the time.
-BFM-HANDLE-CAP 2 + BFM-DATETIME-CAP + CONSTANT _STM-CARD-HEAD-CAP
+\ A card's first line: the author, two spaces, and the time, which the
+\ card shows to the length the capabilities declare for a time.
+BFM-HANDLE-CAP 2 + _STM-CAP-DATETIME-MAX + CONSTANT _STM-CARD-HEAD-CAP
 CREATE _STM-CARD-HEAD _STM-CARD-HEAD-CAP ALLOT
 VARIABLE _STM-CARD-HEAD-U
 
@@ -3720,6 +3732,7 @@ VARIABLE _STM-SHUTDOWN-BURROW-OK
     _STM-PROMPT @ ?DUP IF DUP PRM-WIPE PRM-FREE THEN
     _STM-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
     _STM-PANEL-FREE
+    _STM-FEED BFM-FEED-FREE
     _STM-DRAFT-STORE STREAMS-DRAFT-STORE.REPLACE VREPL-FINI DROP
     _STM-LOAD-SELECTED-URI BFM-URI-CAP 0 FILL
     0 _STM-LOAD-SELECTED-U ! 0 _STM-LOAD-SELECTED-I !
@@ -4792,7 +4805,7 @@ VARIABLE _STM-SS-S
     BFM-HANDLE-CAP _STM-HANDLE-SCHEMA _STM-STRING-SCHEMA!
     BFM-DISPLAY-CAP _STM-DISPLAY-SCHEMA _STM-STRING-SCHEMA!
     _STM-DRAFT-CAP _STM-TEXT-SCHEMA _STM-STRING-SCHEMA!
-    BFM-DATETIME-CAP _STM-DATETIME-SCHEMA _STM-STRING-SCHEMA!
+    _STM-CAP-DATETIME-MAX _STM-DATETIME-SCHEMA _STM-STRING-SCHEMA!
     _STM-QUERY-CAP _STM-QUERY-SCHEMA _STM-STRING-SCHEMA!
     STREAMS-PUBLIC-ACTOR-CAPACITY
         _STM-ACTOR-SCHEMA _STM-STRING-SCHEMA!
@@ -4807,7 +4820,7 @@ VARIABLE _STM-SS-S
     _STM-CURSOR-SCHEMA CS-INIT
     CV-T-NULL CS-TYPE-BIT CV-T-STRING CS-TYPE-BIT OR
         _STM-CURSOR-SCHEMA CS-ALLOW-MASK!
-    BFM-CURSOR-CAP _STM-CURSOR-SCHEMA CS-MAX-LEN!
+    _STM-CAP-CURSOR-MAX _STM-CURSOR-SCHEMA CS-MAX-LEN!
     _STM-NULLABLE-META-SCHEMA CS-INIT
     CV-T-NULL CS-TYPE-BIT CV-T-STRING CS-TYPE-BIT OR
         _STM-NULLABLE-META-SCHEMA CS-ALLOW-MASK!
@@ -4865,7 +4878,7 @@ VARIABLE _STM-SS-S
     _STM-ITEM-FIELDS 11 _STM-ITEM-SCHEMA _STM-MAP-SCHEMA!
     _STM-RESOURCE-LIST-SCHEMA CS-INIT
     CV-T-LIST _STM-RESOURCE-LIST-SCHEMA CS-ALLOW!
-    BFM-MAX-ITEMS _STM-RESOURCE-LIST-SCHEMA CS-MAX-LEN!
+    STREAMS-PAGE-ITEMS _STM-RESOURCE-LIST-SCHEMA CS-MAX-LEN!
     _STM-RESOURCE-SCHEMA _STM-RESOURCE-LIST-SCHEMA CS.ITEM !
 
     _STM-SOURCE-RESOURCE-LIST-SCHEMA CS-INIT

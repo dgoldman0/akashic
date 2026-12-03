@@ -68,12 +68,12 @@ VARIABLE _SX-SKIP-U
 : _SX-PUSH  ( name-a name-u -- status )
     DUP 0= IF 2DROP SYN-S-INVALID EXIT THEN
     _SX-DEPTH @ _SX-STACK _SX-SLICE _SX-ROOM ?DUP IF NIP NIP EXIT THEN
-    _SX-DEPTH @ _SX-SLOT SYN-STR!
+    _SX-DEPTH @ _SX-SLOT CARENA-SPAN!
     1 _SX-DEPTH +! SYN-S-OK ;
 
 : _SX-POP-MATCH?  ( name-a name-u -- flag )
     _SX-DEPTH @ 0= IF 2DROP 0 EXIT THEN
-    _SX-DEPTH @ 1- _SX-SLOT SYN-STR@ STR-STR=
+    _SX-DEPTH @ 1- _SX-SLOT CARENA-SPAN@ STR-STR=
     DUP IF -1 _SX-DEPTH +! THEN ;
 
 VARIABLE _SX-F3-C1
@@ -251,12 +251,12 @@ VARIABLE _SXT-VALUE-A
 : _SXT-ATTR-ADD  ( name-a name-u -- status )
     _SXT-NU ! _SXT-NA !
     _SXT-COUNT @ 0 ?DO
-        _SXT-NA @ _SXT-NU @ I _SXT-ATTR-SLOT SYN-STR@ STR-STR= IF
+        _SXT-NA @ _SXT-NU @ I _SXT-ATTR-SLOT CARENA-SPAN@ STR-STR= IF
             SYN-S-INVALID UNLOOP EXIT
         THEN
     LOOP
     _SXT-COUNT @ _SX-ATTRS _SX-SLICE _SX-ROOM ?DUP IF EXIT THEN
-    _SXT-NA @ _SXT-NU @ _SXT-COUNT @ _SXT-ATTR-SLOT SYN-STR!
+    _SXT-NA @ _SXT-NU @ _SXT-COUNT @ _SXT-ATTR-SLOT CARENA-SPAN!
     1 _SXT-COUNT +! SYN-S-OK ;
 
 : _SX-TAG-SYNTAX  ( tag-a tag-u type -- status )
@@ -335,9 +335,9 @@ VARIABLE _SXNS-TARGET-DEPTH
     THEN
     _SXNS-COUNT @ 1- _SXNS-I !
     BEGIN _SXNS-I @ 0< 0= WHILE
-        _SXNS-I @ _SXNS-SLOT SYN-STR@
+        _SXNS-I @ _SXNS-SLOT CARENA-SPAN@
         _SXNS-PA @ _SXNS-PU @ STR-STR= IF
-            _SXNS-I @ _SXNS-SLOT 16 + SYN-STR@ -1 EXIT
+            _SXNS-I @ _SXNS-SLOT 16 + CARENA-SPAN@ -1 EXIT
         THEN
         -1 _SXNS-I +!
     REPEAT
@@ -346,8 +346,8 @@ VARIABLE _SXNS-TARGET-DEPTH
 : _SXNS-ADD  ( prefix-a prefix-u uri-a uri-u level -- status )
     _SXNS-TARGET-DEPTH ! _SXNS-UU ! _SXNS-UA ! _SXNS-PU ! _SXNS-PA !
     _SXNS-COUNT @ _SXNS-TABLE _SXNS-RECORD _SX-ROOM ?DUP IF EXIT THEN
-    _SXNS-PA @ _SXNS-PU @ _SXNS-COUNT @ _SXNS-SLOT SYN-STR!
-    _SXNS-UA @ _SXNS-UU @ _SXNS-COUNT @ _SXNS-SLOT 16 + SYN-STR!
+    _SXNS-PA @ _SXNS-PU @ _SXNS-COUNT @ _SXNS-SLOT CARENA-SPAN!
+    _SXNS-UA @ _SXNS-UU @ _SXNS-COUNT @ _SXNS-SLOT 16 + CARENA-SPAN!
     _SXNS-TARGET-DEPTH @ _SXNS-COUNT @ _SXNS-SLOT 32 + !
     1 _SXNS-COUNT +! SYN-S-OK ;
 
@@ -511,16 +511,16 @@ VARIABLE _SXNA-I
         DUP IF >R 2DROP 2DROP 2DROP R> EXIT THEN DROP
         _SXNA-LU ! _SXNA-LA ! _SXNA-UU ! _SXNA-UA !
         _SXNA-COUNT @ 0 ?DO
-            _SXNA-UA @ _SXNA-UU @ I _SXNA-SLOT SYN-STR@ STR-STR=
-            _SXNA-LA @ _SXNA-LU @ I _SXNA-SLOT 16 + SYN-STR@ STR-STR=
+            _SXNA-UA @ _SXNA-UU @ I _SXNA-SLOT CARENA-SPAN@ STR-STR=
+            _SXNA-LA @ _SXNA-LU @ I _SXNA-SLOT 16 + CARENA-SPAN@ STR-STR=
             AND IF
                 2DROP SYN-S-INVALID UNLOOP EXIT
             THEN
         LOOP
         _SXNA-COUNT @ _SXNA-TABLE _SXNA-RECORD _SX-ROOM
             ?DUP IF NIP NIP EXIT THEN
-        _SXNA-UA @ _SXNA-UU @ _SXNA-COUNT @ _SXNA-SLOT SYN-STR!
-        _SXNA-LA @ _SXNA-LU @ _SXNA-COUNT @ _SXNA-SLOT 16 + SYN-STR!
+        _SXNA-UA @ _SXNA-UU @ _SXNA-COUNT @ _SXNA-SLOT CARENA-SPAN!
+        _SXNA-LA @ _SXNA-LU @ _SXNA-COUNT @ _SXNA-SLOT 16 + CARENA-SPAN!
         1 _SXNA-COUNT +!
     AGAIN ;
 
@@ -767,7 +767,7 @@ VARIABLE _SXE-DIGITS
 \ source's own length holds the text; what it leaves goes back.
 : SX-COPY-XML-TEXT  ( source-a source-u field -- status )
     _SXC-FIELD ! _SXC-SU ! _SXC-SA !
-    0 0 _SXC-FIELD @ SYN-STR!
+    0 0 _SXC-FIELD @ CARENA-SPAN!
     _SXC-SA @ _SXC-SU @ MU-SKIP-WS _SXC-SU ! _SXC-SA !
     BEGIN
         _SXC-SU @ 0> IF
@@ -808,7 +808,7 @@ VARIABLE _SXE-DIGITS
     REPEAT
     _SXC-D @ _SXC-N @ UTF8-VALID? 0= IF SYN-S-INVALID EXIT THEN
     _SXC-D @ _SXC-MAX @ _SXC-N @ SYN-ARENA @ CARENA-TRIM
-    _SXC-D @ _SXC-N @ _SXC-FIELD @ SYN-STR! SYN-S-OK ;
+    _SXC-D @ _SXC-N @ _SXC-FIELD @ CARENA-SPAN! SYN-S-OK ;
 
 \ The text of ELEMENT, into the arena and named in FIELD.
 : SX-ELEMENT-TEXT  ( element-a element-u field -- status )
@@ -821,5 +821,5 @@ VARIABLE _SXAC-FIELD
 : SX-ATTR-COPY  ( element-a element-u key-a key-u field -- found status )
     _SXAC-FIELD !
     SX-ATTR-SPAN DUP IF >R 2DROP DROP R> 0 SWAP EXIT THEN DROP
-    0= IF 2DROP 0 0 _SXAC-FIELD @ SYN-STR! 0 SYN-S-OK EXIT THEN
+    0= IF 2DROP 0 0 _SXAC-FIELD @ CARENA-SPAN! 0 SYN-S-OK EXIT THEN
     _SXAC-FIELD @ SX-COPY-XML-TEXT -1 SWAP ;

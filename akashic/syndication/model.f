@@ -11,8 +11,8 @@
 \ the strings they name and the lists they hold are carved from that arena
 \ as the document is read, so a field is as long as its text and a list as
 \ long as the document makes it; past the budget the decode answers
-\ SYN-S-CAPACITY and the caller frees the arena.  A string field is two
-\ cells, its bytes' address and length.  A list field is three cells, its
+\ SYN-S-CAPACITY and the caller frees the arena.  A string field is a
+\ span field (utils/chunk-arena.f), its bytes' address and length.  A list field is three cells, its
 \ first and last items and their count; each item's first cell names the
 \ next.  A feed's entries also get a table of their addresses once the
 \ decode ends, so SYN.FEED.ENTRY finds an entry at once.  Every retained
@@ -57,15 +57,10 @@ VARIABLE SYN-ARENA
     SYN-ARENA @ CARENA-ALLOT
     DUP IF 2DROP 0 SYN-S-CAPACITY THEN ;
 
-16 CONSTANT SYN-STR-SIZE
-
-: SYN-STR@  ( field -- a u ) DUP @ SWAP 8 + @ ;
-: SYN-STR!  ( a u field -- ) TUCK 8 + ! ! ;
-
 \ Copy U bytes at SOURCE into the arena and name them in FIELD.
 : SYN-STR-COPY  ( source u field -- status )
     >R DUP SYN-ALLOT ?DUP IF >R 2DROP DROP R> R> DROP EXIT THEN
-    SWAP 2DUP R> SYN-STR!
+    SWAP 2DUP R> CARENA-SPAN!
     MOVE SYN-S-OK ;
 
 24 CONSTANT SYN-LIST-SIZE
@@ -110,9 +105,9 @@ VARIABLE SYN-ARENA
 40 CONSTANT _SYN-AUTHOR-AVATAR
 56 CONSTANT SYN-AUTHOR-SIZE
 
-: SYN.AUTHOR.NAME    ( author -- a u ) _SYN-AUTHOR-NAME + SYN-STR@ ;
-: SYN.AUTHOR.URL     ( author -- a u ) _SYN-AUTHOR-URL + SYN-STR@ ;
-: SYN.AUTHOR.AVATAR  ( author -- a u ) _SYN-AUTHOR-AVATAR + SYN-STR@ ;
+: SYN.AUTHOR.NAME    ( author -- a u ) _SYN-AUTHOR-NAME + CARENA-SPAN@ ;
+: SYN.AUTHOR.URL     ( author -- a u ) _SYN-AUTHOR-URL + CARENA-SPAN@ ;
+: SYN.AUTHOR.AVATAR  ( author -- a u ) _SYN-AUTHOR-AVATAR + CARENA-SPAN@ ;
 
 \ ---------------------------------------------------------------------
 \ Attachment: required URL/MIME plus native optional metadata.  Duration
@@ -132,11 +127,11 @@ VARIABLE SYN-ARENA
 : SYN.ATTACHMENT.SIZE-IN-BYTES  ( attachment -- a )
     _SYN-ATTACHMENT-SIZE + ;
 : SYN.ATTACHMENT.DURATION  ( attachment -- a u )
-    _SYN-ATTACHMENT-DURATION + SYN-STR@ ;
-: SYN.ATTACHMENT.URL    ( attachment -- a u ) _SYN-ATTACHMENT-URL + SYN-STR@ ;
-: SYN.ATTACHMENT.MIME   ( attachment -- a u ) _SYN-ATTACHMENT-MIME + SYN-STR@ ;
+    _SYN-ATTACHMENT-DURATION + CARENA-SPAN@ ;
+: SYN.ATTACHMENT.URL    ( attachment -- a u ) _SYN-ATTACHMENT-URL + CARENA-SPAN@ ;
+: SYN.ATTACHMENT.MIME   ( attachment -- a u ) _SYN-ATTACHMENT-MIME + CARENA-SPAN@ ;
 : SYN.ATTACHMENT.TITLE  ( attachment -- a u )
-    _SYN-ATTACHMENT-TITLE + SYN-STR@ ;
+    _SYN-ATTACHMENT-TITLE + CARENA-SPAN@ ;
 
 \ A tag: its link and its text.
  8 CONSTANT _SYN-TAG-TEXT
@@ -167,23 +162,23 @@ VARIABLE SYN-ARENA
 : SYN.ENTRY.TAG-COUNT  ( entry -- a ) _SYN-ENTRY-TAGS + SYN-LIST.COUNT ;
 : SYN.ENTRY.ATTACHMENT-COUNT  ( entry -- a )
     _SYN-ENTRY-ATTACHMENTS + SYN-LIST.COUNT ;
-: SYN.ENTRY.ID       ( entry -- a u ) _SYN-ENTRY-ID + SYN-STR@ ;
-: SYN.ENTRY.URL      ( entry -- a u ) _SYN-ENTRY-URL + SYN-STR@ ;
-: SYN.ENTRY.TITLE    ( entry -- a u ) _SYN-ENTRY-TITLE + SYN-STR@ ;
-: SYN.ENTRY.SUMMARY  ( entry -- a u ) _SYN-ENTRY-SUMMARY + SYN-STR@ ;
+: SYN.ENTRY.ID       ( entry -- a u ) _SYN-ENTRY-ID + CARENA-SPAN@ ;
+: SYN.ENTRY.URL      ( entry -- a u ) _SYN-ENTRY-URL + CARENA-SPAN@ ;
+: SYN.ENTRY.TITLE    ( entry -- a u ) _SYN-ENTRY-TITLE + CARENA-SPAN@ ;
+: SYN.ENTRY.SUMMARY  ( entry -- a u ) _SYN-ENTRY-SUMMARY + CARENA-SPAN@ ;
 : SYN.ENTRY.CONTENT-TEXT  ( entry -- a u )
-    _SYN-ENTRY-CONTENT-TEXT + SYN-STR@ ;
+    _SYN-ENTRY-CONTENT-TEXT + CARENA-SPAN@ ;
 : SYN.ENTRY.CONTENT-HTML  ( entry -- a u )
-    _SYN-ENTRY-CONTENT-HTML + SYN-STR@ ;
-: SYN.ENTRY.PUBLISHED  ( entry -- a u ) _SYN-ENTRY-PUBLISHED + SYN-STR@ ;
-: SYN.ENTRY.MODIFIED   ( entry -- a u ) _SYN-ENTRY-MODIFIED + SYN-STR@ ;
+    _SYN-ENTRY-CONTENT-HTML + CARENA-SPAN@ ;
+: SYN.ENTRY.PUBLISHED  ( entry -- a u ) _SYN-ENTRY-PUBLISHED + CARENA-SPAN@ ;
+: SYN.ENTRY.MODIFIED   ( entry -- a u ) _SYN-ENTRY-MODIFIED + CARENA-SPAN@ ;
 
 : SYN.ENTRY.AUTHOR  ( index entry -- author | 0 )
     _SYN-ENTRY-AUTHORS + SYN-LIST-NTH ;
 
 : SYN.ENTRY.TAG  ( index entry -- a u )
     _SYN-ENTRY-TAGS + SYN-LIST-NTH
-    ?DUP IF _SYN-TAG-TEXT + SYN-STR@ ELSE 0 0 THEN ;
+    ?DUP IF _SYN-TAG-TEXT + CARENA-SPAN@ ELSE 0 0 THEN ;
 
 : SYN.ENTRY.ATTACHMENT  ( index entry -- attachment | 0 )
     _SYN-ENTRY-ATTACHMENTS + SYN-LIST-NTH ;
@@ -207,11 +202,11 @@ VARIABLE SYN-ARENA
 : SYN.FEED.VERSION  ( feed -- a ) _SYN-FEED-VERSION + ;
 : SYN.FEED.COUNT  ( feed -- a ) _SYN-FEED-ENTRIES + SYN-LIST.COUNT ;
 : SYN.FEED.AUTHOR-COUNT  ( feed -- a ) _SYN-FEED-AUTHORS + SYN-LIST.COUNT ;
-: SYN.FEED.TITLE  ( feed -- a u ) _SYN-FEED-TITLE + SYN-STR@ ;
-: SYN.FEED.HOME-URL  ( feed -- a u ) _SYN-FEED-HOME + SYN-STR@ ;
-: SYN.FEED.FEED-URL  ( feed -- a u ) _SYN-FEED-URL + SYN-STR@ ;
-: SYN.FEED.NEXT-URL  ( feed -- a u ) _SYN-FEED-NEXT + SYN-STR@ ;
-: SYN.FEED.DESCRIPTION  ( feed -- a u ) _SYN-FEED-DESCRIPTION + SYN-STR@ ;
+: SYN.FEED.TITLE  ( feed -- a u ) _SYN-FEED-TITLE + CARENA-SPAN@ ;
+: SYN.FEED.HOME-URL  ( feed -- a u ) _SYN-FEED-HOME + CARENA-SPAN@ ;
+: SYN.FEED.FEED-URL  ( feed -- a u ) _SYN-FEED-URL + CARENA-SPAN@ ;
+: SYN.FEED.NEXT-URL  ( feed -- a u ) _SYN-FEED-NEXT + CARENA-SPAN@ ;
+: SYN.FEED.DESCRIPTION  ( feed -- a u ) _SYN-FEED-DESCRIPTION + CARENA-SPAN@ ;
 
 : SYN.FEED.AUTHOR  ( index feed -- author | 0 )
     _SYN-FEED-AUTHORS + SYN-LIST-NTH ;

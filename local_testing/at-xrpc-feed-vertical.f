@@ -17,6 +17,8 @@ PROVIDED at-xrpc-feed-vert
 
 1024 CONSTANT _ATFV-RESPONSE-FRAMING-RESERVE
 32 CONSTANT _ATFV-POLL-LIMIT
+\ The page the test asks the connector for.
+8 CONSTANT _ATFV-PAGE-ITEMS
 1 CONSTANT _ATFV-FLOW-REVISION
 100 CONSTANT _ATFV-NOW
 26 CONSTANT _ATFV-CHALLENGE-BYTES
@@ -211,7 +213,7 @@ CREATE _atfv-quote 34 C,
     S" did%3Aplc%3Aabcdefghijklmnopqrstuvwx"
         _atfv-expected+
     S" &limit=" _atfv-expected+
-    BFM-MAX-ITEMS NUM>STR _atfv-expected+
+    _ATFV-PAGE-ITEMS NUM>STR _atfv-expected+
     S" &filter=posts_with_replies&includePins=false HTTP/1.1"
         _atfv-expected+
     _atfv-expected-crlf
@@ -537,7 +539,7 @@ VARIABLE _atfv-io-n
 
     _ATXR-IAT
     S" did:plc:abcdefghijklmnopqrstuvwx"
-    BFM-MAX-ITEMS
+    _ATFV-PAGE-ITEMS
     0 0
     AT-GET-AUTHOR-FEED-FILTER-POSTS-WITH-REPLIES
     0

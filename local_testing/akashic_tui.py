@@ -485,9 +485,6 @@ VARIABLE _boot-streams-status
     DUP 0< IF
         DROP _boot-streams-fd @ VFS-CLOSE BFM-S-INVALID EXIT
     THEN
-    DUP BFM-DOCUMENT-CAP > IF
-        DROP _boot-streams-fd @ VFS-CLOSE BFM-S-CAPACITY EXIT
-    THEN
     ALLOCATE IF
         DROP _boot-streams-fd @ VFS-CLOSE BFM-S-CAPACITY EXIT
     THEN
@@ -14544,6 +14541,7 @@ VARIABLE _stc-inst2-rev
 CREATE _stc-json 32768 ALLOT
 CREATE _stc-big _STM-DRAFT-CAP 1+ ALLOT
 CREATE _stc-literal-json 160 ALLOT
+CREATE _stc-lit-arena CARENA-SIZE ALLOT
 VARIABLE _stc-literal-a
 VARIABLE _stc-literal-u
 VARIABLE _stc-literal-json-u
@@ -14837,13 +14835,20 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-temp-feed @ BFM.FEED.COUNT @ 0= _stc-assert
     0 _stc-temp-feed @ BFM.FEED.ITEM 0= _stc-assert
 
-    \ The page boundary is exact, and a repeated full decode remains stable.
+    \ A page holds as many posts as the response carries, past the eight a
+    \ page asks for and across arena chunks, and a repeated full decode
+    \ remains stable.
     8 _stc-json-feed _stc-temp-feed @ BFM-S-OK _stc-decode-expect
     _stc-temp-feed @ BFM.FEED.COUNT @ 8 = _stc-assert
     7 _stc-temp-feed @ BFM.FEED.ITEM 0<> _stc-assert
     8 _stc-temp-feed @ BFM.FEED.ITEM 0= _stc-assert
-    8 _stc-json-feed _stc-temp-feed @ BFM-S-OK _stc-decode-expect
-    _stc-temp-feed @ BFM.FEED.COUNT @ 8 = _stc-assert
+    60 _stc-json-feed _stc-temp-feed @ BFM-S-OK _stc-decode-expect
+    _stc-temp-feed @ BFM.FEED.COUNT @ 60 = _stc-assert
+    59 _stc-temp-feed @ BFM.FEED.ITEM BFM.ITEM.TEXT
+        S" bounded model test" STR-STR= _stc-assert
+    60 _stc-temp-feed @ BFM.FEED.ITEM 0= _stc-assert
+    60 _stc-json-feed _stc-temp-feed @ BFM-S-OK _stc-decode-expect
+    _stc-temp-feed @ BFM.FEED.COUNT @ 60 = _stc-assert
 
     \ Install a recognizable prior value.  Every late failure below must
     \ leave all of it intact rather than publishing a partially decoded page.
@@ -14855,8 +14860,6 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-check-sentinel
     _stc-json-late-bad-cursor _stc-temp-feed @ BFM-S-TYPE _stc-decode-expect
     _stc-check-sentinel
-    9 _stc-json-feed _stc-temp-feed @ BFM-S-CAPACITY _stc-decode-expect
-    _stc-check-sentinel
     _stc-json-overlong-text _stc-temp-feed @ BFM-S-CAPACITY _stc-decode-expect
     _stc-check-sentinel
     _stc-json-mismatched-author _stc-temp-feed @ BFM-S-INVALID _stc-decode-expect
@@ -14866,20 +14869,24 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-json-wrong-feed _stc-temp-feed @ BFM-S-TYPE _stc-decode-expect
     _stc-check-sentinel
 
-    ( JSON literals are compared after checked semantic unescaping. )
+    ( JSON literals are compared after checked semantic unescaping, )
+    ( in the arena a decode would copy them into. )
+    4096 256 _stc-lit-arena CARENA-INIT
+    _stc-lit-arena _BFM-STAGE-ARENA !
     S" app.bsky.feed.\u0070ost" _stc-json-literal!
     _stc-literal-json _stc-literal-json-u @ _BFM-COPY-LITERAL
         BFM-S-OK = _stc-assert
-    _BFM-LITERAL-BUF _BFM-LITERAL-U @ S" app.bsky.feed.post"
+    _BFM-LITERAL CARENA-SPAN@ S" app.bsky.feed.post"
         STR-STR= _stc-assert
     S" app.bsky.feed.defs#reasonRe\u0070ost" _stc-json-literal!
     _stc-literal-json _stc-literal-json-u @ _BFM-COPY-LITERAL
         BFM-S-OK = _stc-assert
-    _BFM-LITERAL-BUF _BFM-LITERAL-U @
+    _BFM-LITERAL CARENA-SPAN@
         S" app.bsky.feed.defs#reasonRepost" STR-STR= _stc-assert
     S" app.bsky.feed.\u00zz" _stc-json-literal!
     _stc-literal-json _stc-literal-json-u @ _BFM-COPY-LITERAL
         BFM-S-INVALID = _stc-assert
+    _stc-lit-arena CARENA-FREE
 
     S" at://did:plc:test/app.bsky.feed.post/3testaaaaaaaa"
         _BFM-POST-URI? _stc-assert
@@ -14894,6 +14901,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     S" 1.5" _BFM-PARSE-UINT NIP BFM-S-INVALID = _stc-assert
     S" -1" _BFM-PARSE-UINT NIP BFM-S-INVALID = _stc-assert
     S" 9223372036854775808" _BFM-PARSE-UINT NIP BFM-S-CAPACITY = _stc-assert
+    _stc-temp-feed @ BFM-FEED-FREE
     _stc-temp-feed @ FREE
     _stc-stack
 
@@ -14930,7 +14938,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     1 _stc-list @ CV-LIST-NTH
         S" at://did:plc:rowan/app.bsky.feed.post/3rowanaaaaaaa"
         _stc-resource= _stc-assert
-    _stc-list @ CV-LEN@ BFM-MAX-ITEMS <= _stc-assert
+    _stc-list @ CV-LEN@ STREAMS-PAGE-ITEMS <= _stc-assert
     _stc-clear _stc-stack
 
     S" at://did:plc:rowan/app.bsky.feed.post/3rowanaaaaaaa"
@@ -14983,7 +14991,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     1 _stc-list @ CV-LIST-NTH
         S" at://did:plc:rowan/app.bsky.feed.post/3rowanaaaaaaa"
         _stc-resource= _stc-assert
-    _stc-list @ CV-LEN@ BFM-MAX-ITEMS <= _stc-assert
+    _stc-list @ CV-LEN@ STREAMS-PAGE-ITEMS <= _stc-assert
     _stc-clear _stc-stack
 
     S" identity" _stc-req @ CBR.ARGS CV-STRING! _stc-ok
@@ -14996,7 +15004,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     0 _stc-list @ CV-LIST-NTH
         S" at://did:plc:rowan/app.bsky.feed.post/3rowanaaaaaaa"
         _stc-resource= _stc-assert
-    _stc-list @ CV-LEN@ BFM-MAX-ITEMS <= _stc-assert
+    _stc-list @ CV-LEN@ STREAMS-PAGE-ITEMS <= _stc-assert
     _stc-clear _stc-stack
 
     \ The nonblocking UI search trims text, records truthful match state,
@@ -16271,7 +16279,7 @@ CREATE _ssc-json 8192 ALLOT
 CREATE _ssc-long _ssc-long-u ALLOT
 CREATE _ssc-bad-byte 1 ALLOT
 CREATE _ssc-view SYN-PROJECTION-SIZE ALLOT
-CREATE _ssc-field SYN-STR-SIZE ALLOT
+CREATE _ssc-field CARENA-SPAN-SIZE ALLOT
 CREATE _ssc-num 2 ALLOT
 CREATE _ssc-id 16 ALLOT
 
@@ -16795,7 +16803,7 @@ CREATE _ssc-cp 4 ALLOT
     _ssc-budget _ssc-work _ssc-fresh SYN-ARENA !
     S" &#1;" _ssc-field SX-COPY-XML-TEXT SYN-S-INVALID = _ssc-assert
     S" &#9;&#x1F6F0;" _ssc-field SX-COPY-XML-TEXT SYN-S-OK = _ssc-assert
-    _ssc-field SYN-STR@ 5 = _ssc-assert C@ 9 = _ssc-assert
+    _ssc-field CARENA-SPAN@ 5 = _ssc-assert C@ 9 = _ssc-assert
     _ssc-work CARENA-FREE ;
 
 : _ssc-check-xml-ns  ( -- )

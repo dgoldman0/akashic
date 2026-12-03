@@ -1,17 +1,29 @@
 \ =====================================================================
-\ feed-model.f - bounded owned app.bsky feed response model
+\ feed-model.f - app.bsky feed page model, sized to its content
 \ =====================================================================
-\ Decodes and validates the bounded subset of
-\ app.bsky.feed.defs#feedViewPost retained by the text-first Streams UI.
-\ This is not a complete Lexicon, label, or moderation validator.  Every
-\ retained string is copied and unescaped into caller-owned storage; no
-\ pointer into the HTTP response survives decoding.
+\ Decodes and validates the subset of app.bsky.feed.defs#feedViewPost
+\ retained by the text-first Streams UI.  This is not a complete Lexicon,
+\ label, or moderation validator.  Every retained string is copied and
+\ unescaped into the feed's own memory; no pointer into the HTTP response
+\ survives decoding.
+\
+\ A feed record owns one decoded page: its items, its cursor, and two
+\ chunk arenas (utils/chunk-arena.f).  BFM-DECODE-FEED reads a response
+\ into the stage arena, within a half of the heap's free bytes, and makes
+\ it the page only when the whole response decoded, so a failed decode
+\ leaves the page before it in place.  A page holds as many items as the
+\ response carries and each string is as long as its text; past the
+\ budget the decode answers BFM-S-CAPACITY.  The Lexicon's own bounds on
+\ the strings retained stay as checks.  BFM-FEED-INIT readies memory that
+\ holds no page, and BFM-FEED-FREE gives a page's memory back.
 \ =====================================================================
 
 PROVIDED akashic-atproto-feed-model
 
 REQUIRE ../utils/json.f
 REQUIRE ../utils/string.f
+REQUIRE ../utils/memory-span.f
+REQUIRE ../utils/chunk-arena.f
 REQUIRE ../text/utf8.f
 REQUIRE tid.f
 
@@ -21,87 +33,83 @@ REQUIRE tid.f
 3 CONSTANT BFM-S-MISSING
 4 CONSTANT BFM-S-TYPE
 
-\ This is a deliberately bounded Bluesky timeline-page adapter, not a
-\ provider-neutral social model.  The limits cover the app.bsky lexical
-\ bounds retained here while keeping each decoded page finite.
-8 CONSTANT BFM-MAX-ITEMS
-1048576 CONSTANT BFM-DOCUMENT-CAP
-4096 CONSTANT BFM-CURSOR-CAP
-3072 CONSTANT BFM-URI-CAP
-128 CONSTANT BFM-CID-CAP
-2048 CONSTANT BFM-DID-CAP
-256 CONSTANT BFM-HANDLE-CAP
-640 CONSTANT BFM-DISPLAY-CAP
-3000 CONSTANT BFM-TEXT-CAP
-64 CONSTANT BFM-DATETIME-CAP
+\ The bounds the formats set on the strings retained, kept as checks.
+3072 CONSTANT BFM-URI-CAP      \ an at:// post URI, from its DID, NSID, rkey
+128  CONSTANT BFM-CID-CAP      \ a CID string
+2048 CONSTANT BFM-DID-CAP      \ a DID, at most 2 KiB
+256  CONSTANT BFM-HANDLE-CAP   \ a handle, a domain name
+640  CONSTANT BFM-DISPLAY-CAP  \ an actor's displayName, maxLength 640
+3000 CONSTANT BFM-TEXT-CAP     \ an app.bsky.feed.post's text, maxLength 3000
 
-0 CONSTANT _BFI-FLAGS
-8 CONSTANT _BFI-LIKES
-16 CONSTANT _BFI-REPOSTS
-24 CONSTANT _BFI-REPLIES
-32 CONSTANT _BFI-URI-U
-40 CONSTANT _BFI-URI
-_BFI-URI BFM-URI-CAP + CONSTANT _BFI-CID-U
-_BFI-CID-U 8 + CONSTANT _BFI-CID
-_BFI-CID BFM-CID-CAP + CONSTANT _BFI-DID-U
-_BFI-DID-U 8 + CONSTANT _BFI-DID
-_BFI-DID BFM-DID-CAP + CONSTANT _BFI-HANDLE-U
-_BFI-HANDLE-U 8 + CONSTANT _BFI-HANDLE
-_BFI-HANDLE BFM-HANDLE-CAP + CONSTANT _BFI-DISPLAY-U
-_BFI-DISPLAY-U 8 + CONSTANT _BFI-DISPLAY
-_BFI-DISPLAY BFM-DISPLAY-CAP + CONSTANT _BFI-TEXT-U
-_BFI-TEXT-U 8 + CONSTANT _BFI-TEXT
-_BFI-TEXT BFM-TEXT-CAP + CONSTANT _BFI-CREATED-U
-_BFI-CREATED-U 8 + CONSTANT _BFI-CREATED
-_BFI-CREATED BFM-DATETIME-CAP + CONSTANT _BFI-INDEXED-U
-_BFI-INDEXED-U 8 + CONSTANT _BFI-INDEXED
-_BFI-INDEXED BFM-DATETIME-CAP + CONSTANT _BFI-ROOT-URI-U
-_BFI-ROOT-URI-U 8 + CONSTANT _BFI-ROOT-URI
-_BFI-ROOT-URI BFM-URI-CAP + CONSTANT _BFI-PARENT-URI-U
-_BFI-PARENT-URI-U 8 + CONSTANT _BFI-PARENT-URI
-_BFI-PARENT-URI BFM-URI-CAP + CONSTANT BFM-ITEM-SIZE
+\ A string whose format sets no bound; only the decode's budget bounds it.
+0x7FFFFFFFFFFFFFFF CONSTANT _BFM-UNBOUNDED
+
+\ An item: its flags and counts, then the strings it retains, each a span
+\ field (utils/chunk-arena.f) naming bytes in the page's arena.
+  0 CONSTANT _BFI-FLAGS
+  8 CONSTANT _BFI-LIKES
+ 16 CONSTANT _BFI-REPOSTS
+ 24 CONSTANT _BFI-REPLIES
+ 32 CONSTANT _BFI-URI
+ 48 CONSTANT _BFI-CID
+ 64 CONSTANT _BFI-DID
+ 80 CONSTANT _BFI-HANDLE
+ 96 CONSTANT _BFI-DISPLAY
+112 CONSTANT _BFI-TEXT
+128 CONSTANT _BFI-CREATED
+144 CONSTANT _BFI-INDEXED
+160 CONSTANT _BFI-ROOT-URI
+176 CONSTANT _BFI-PARENT-URI
+192 CONSTANT BFM-ITEM-SIZE
 
 1 CONSTANT BFM-F-REPLY
 2 CONSTANT BFM-F-REPOST
 4 CONSTANT BFM-F-PIN
 
-0 CONSTANT _BFF-COUNT
-8 CONSTANT _BFF-CURSOR-U
+\ A feed record: the page's item array and count, its cursor, the arena
+\ that holds them and the stage arena a decode fills.
+ 0 CONSTANT _BFF-ITEMS
+ 8 CONSTANT _BFF-COUNT
 16 CONSTANT _BFF-CURSOR
-_BFF-CURSOR BFM-CURSOR-CAP + CONSTANT _BFF-ITEMS
-_BFF-ITEMS BFM-MAX-ITEMS BFM-ITEM-SIZE * + CONSTANT BFM-FEED-SIZE
+32 CONSTANT _BFF-ARENA
+_BFF-ARENA CARENA-SIZE + CONSTANT _BFF-STAGE
+_BFF-STAGE CARENA-SIZE + CONSTANT BFM-FEED-SIZE
 
 : BFM.FEED.COUNT  ( feed -- a ) _BFF-COUNT + ;
-: BFM.FEED.CURSOR-U  ( feed -- a ) _BFF-CURSOR-U + ;
-: BFM.FEED.CURSOR  ( feed -- a ) _BFF-CURSOR + ;
-: _BFM-FEED-ITEM  ( index feed -- item )
-    SWAP BFM-ITEM-SIZE * _BFF-ITEMS + + ;
+: BFM.FEED.CURSOR  ( feed -- a ) _BFF-CURSOR + @ ;
+: BFM.FEED.CURSOR-U  ( feed -- a ) _BFF-CURSOR + 8 + ;
 
 : BFM.FEED.ITEM  ( index feed -- item | 0 )
     >R
-    DUP 0< OVER BFM-MAX-ITEMS >= OR IF DROP R> DROP 0 EXIT THEN
-    R@ BFM.FEED.COUNT @ DUP 0< OVER BFM-MAX-ITEMS > OR IF
-        DROP DROP R> DROP 0 EXIT
-    THEN
-    OVER <= IF DROP R> DROP 0 EXIT THEN
-    R> _BFM-FEED-ITEM ;
+    DUP 0< OVER R@ BFM.FEED.COUNT @ >= OR IF DROP R> DROP 0 EXIT THEN
+    BFM-ITEM-SIZE * R> _BFF-ITEMS + @ + ;
 
 : BFM.ITEM.FLAGS  ( item -- a ) _BFI-FLAGS + ;
 : BFM.ITEM.LIKES  ( item -- a ) _BFI-LIKES + ;
 : BFM.ITEM.REPOSTS  ( item -- a ) _BFI-REPOSTS + ;
 : BFM.ITEM.REPLIES  ( item -- a ) _BFI-REPLIES + ;
-: BFM.ITEM.URI  ( item -- a u ) DUP _BFI-URI + SWAP _BFI-URI-U + @ ;
-: BFM.ITEM.CID  ( item -- a u ) DUP _BFI-CID + SWAP _BFI-CID-U + @ ;
-: BFM.ITEM.DID  ( item -- a u ) DUP _BFI-DID + SWAP _BFI-DID-U + @ ;
-: BFM.ITEM.HANDLE  ( item -- a u ) DUP _BFI-HANDLE + SWAP _BFI-HANDLE-U + @ ;
-: BFM.ITEM.DISPLAY  ( item -- a u ) DUP _BFI-DISPLAY + SWAP _BFI-DISPLAY-U + @ ;
-: BFM.ITEM.TEXT  ( item -- a u ) DUP _BFI-TEXT + SWAP _BFI-TEXT-U + @ ;
-: BFM.ITEM.CREATED  ( item -- a u ) DUP _BFI-CREATED + SWAP _BFI-CREATED-U + @ ;
-: BFM.ITEM.INDEXED  ( item -- a u ) DUP _BFI-INDEXED + SWAP _BFI-INDEXED-U + @ ;
-: BFM.ITEM.ROOT-URI  ( item -- a u ) DUP _BFI-ROOT-URI + SWAP _BFI-ROOT-URI-U + @ ;
-: BFM.ITEM.PARENT-URI  ( item -- a u ) DUP _BFI-PARENT-URI + SWAP _BFI-PARENT-URI-U + @ ;
+: BFM.ITEM.URI  ( item -- a u ) _BFI-URI + CARENA-SPAN@ ;
+: BFM.ITEM.CID  ( item -- a u ) _BFI-CID + CARENA-SPAN@ ;
+: BFM.ITEM.DID  ( item -- a u ) _BFI-DID + CARENA-SPAN@ ;
+: BFM.ITEM.HANDLE  ( item -- a u ) _BFI-HANDLE + CARENA-SPAN@ ;
+: BFM.ITEM.DISPLAY  ( item -- a u ) _BFI-DISPLAY + CARENA-SPAN@ ;
+: BFM.ITEM.TEXT  ( item -- a u ) _BFI-TEXT + CARENA-SPAN@ ;
+: BFM.ITEM.CREATED  ( item -- a u ) _BFI-CREATED + CARENA-SPAN@ ;
+: BFM.ITEM.INDEXED  ( item -- a u ) _BFI-INDEXED + CARENA-SPAN@ ;
+: BFM.ITEM.ROOT-URI  ( item -- a u ) _BFI-ROOT-URI + CARENA-SPAN@ ;
+: BFM.ITEM.PARENT-URI  ( item -- a u ) _BFI-PARENT-URI + CARENA-SPAN@ ;
 
-: BFM-FEED-INIT  ( feed -- ) BFM-FEED-SIZE 0 FILL ;
+\ Ready FEED, memory that holds no page, as an empty page.
+: BFM-FEED-INIT  ( feed -- )
+    DUP BFM-FEED-SIZE 0 FILL
+    DUP _BFF-ARENA + 0 CARENA-CHUNK ROT CARENA-INIT
+    _BFF-STAGE + 0 CARENA-CHUNK ROT CARENA-INIT ;
+
+\ Give FEED's page back to the heap and leave it an empty page.
+: BFM-FEED-FREE  ( feed -- )
+    DUP _BFF-ARENA + CARENA-FREE
+    DUP _BFF-STAGE + CARENA-FREE
+    BFM-FEED-INIT ;
 
 VARIABLE _BFM-OA
 VARIABLE _BFM-OU
@@ -119,72 +127,69 @@ VARIABLE _BFM-IOR
     _BFM-IOR @ IF 0 0 0 BFM-S-INVALID EXIT THEN
     _BFM-VA @ _BFM-VU @ _BFM-FOUND @ BFM-S-OK ;
 
+\ The arena of the decode under way.
+VARIABLE _BFM-STAGE-ARENA
+
+: _BFM-ALLOT  ( u -- a status )
+    _BFM-STAGE-ARENA @ CARENA-ALLOT IF DROP 0 BFM-S-CAPACITY ELSE BFM-S-OK THEN ;
+
 VARIABLE _BFM-SA
 VARIABLE _BFM-SU
 VARIABLE _BFM-SD
 VARIABLE _BFM-SMAX
-VARIABLE _BFM-SLEN
+VARIABLE _BFM-SFIELD
 
 : _BFM-UNESCAPE-CALL  ( -- len ior )
-    _BFM-SA @ _BFM-SU @ _BFM-SD @ _BFM-SMAX @
+    _BFM-SA @ _BFM-SU @ _BFM-SD @ _BFM-SU @
     JSON-UNESCAPE-CHECKED ;
 
-: _BFM-COPY-STRING  ( value-a value-u destination max length-cell -- status )
-    _BFM-SLEN ! _BFM-SMAX ! _BFM-SD ! _BFM-SU ! _BFM-SA !
-    0 _BFM-SLEN @ !
+\ A JSON string value, unescaped into the stage arena and named in FIELD.
+\ An escape never yields more bytes than it spells, so the value's own
+\ length holds it, and what is left over goes back to the arena.  Longer
+\ than MAX, its format's bound, it is refused as capacity.
+: _BFM-COPY-STRING  ( value-a value-u max field -- status )
+    _BFM-SFIELD ! _BFM-SMAX ! _BFM-SU ! _BFM-SA !
+    0 0 _BFM-SFIELD @ CARENA-SPAN!
     _BFM-SA @ _BFM-SU @ JSON-STRING? 0= IF BFM-S-TYPE EXIT THEN
     _BFM-SA @ _BFM-SU @ JSON-GET-STRING _BFM-SU ! _BFM-SA !
-    ['] _BFM-UNESCAPE-CALL CATCH ?DUP IF
-        DROP BFM-S-CAPACITY EXIT
-    THEN
-    ?DUP IF
-        SWAP DROP JSON-E-OVERFLOW = IF
-            BFM-S-CAPACITY
-        ELSE
-            BFM-S-INVALID
-        THEN
-        EXIT
-    THEN
+    _BFM-SU @ _BFM-ALLOT ?DUP IF NIP EXIT THEN _BFM-SD !
+    ['] _BFM-UNESCAPE-CALL CATCH ?DUP IF DROP BFM-S-INVALID EXIT THEN
+    ?DUP IF 2DROP BFM-S-INVALID EXIT THEN
     DUP _BFM-SMAX @ > IF DROP BFM-S-CAPACITY EXIT THEN
-    DUP _BFM-SD @ SWAP UTF8-VALID? 0= IF
-        DROP BFM-S-INVALID EXIT
-    THEN
-    _BFM-SLEN @ ! BFM-S-OK ;
+    DUP _BFM-SD @ SWAP UTF8-VALID? 0= IF DROP BFM-S-INVALID EXIT THEN
+    _BFM-SD @ _BFM-SU @ 2 PICK _BFM-STAGE-ARENA @ CARENA-TRIM
+    _BFM-SD @ SWAP _BFM-SFIELD @ CARENA-SPAN! BFM-S-OK ;
 
 VARIABLE _BFM-ROA
 VARIABLE _BFM-ROU
 VARIABLE _BFM-RKA
 VARIABLE _BFM-RKU
-VARIABLE _BFM-RD
 VARIABLE _BFM-RMAX
-VARIABLE _BFM-RLEN
+VARIABLE _BFM-RFIELD
 
-: _BFM-REQUIRED-STRING
-    ( object-a object-u key-a key-u destination max length-cell -- status )
-    _BFM-RLEN ! _BFM-RMAX ! _BFM-RD !
+: _BFM-REQUIRED-STRING  ( object-a object-u key-a key-u max field -- status )
+    _BFM-RFIELD ! _BFM-RMAX !
     _BFM-RKU ! _BFM-RKA ! _BFM-ROU ! _BFM-ROA !
     _BFM-ROA @ _BFM-ROU @ _BFM-RKA @ _BFM-RKU @ _BFM-FIELD
     DUP IF >R 2DROP DROP R> EXIT THEN DROP
     0= IF 2DROP BFM-S-MISSING EXIT THEN
-    _BFM-RD @ _BFM-RMAX @ _BFM-RLEN @ _BFM-COPY-STRING ;
+    _BFM-RMAX @ _BFM-RFIELD @ _BFM-COPY-STRING ;
 
 VARIABLE _BFM-OOA
 VARIABLE _BFM-OOU
 VARIABLE _BFM-OKA
 VARIABLE _BFM-OKU
-VARIABLE _BFM-OD
 VARIABLE _BFM-OMAX
-VARIABLE _BFM-OLEN
+VARIABLE _BFM-OFIELD
 
-: _BFM-OPTIONAL-STRING
-    ( object-a object-u key-a key-u destination max length-cell -- status )
-    _BFM-OLEN ! _BFM-OMAX ! _BFM-OD !
+: _BFM-OPTIONAL-STRING  ( object-a object-u key-a key-u max field -- status )
+    _BFM-OFIELD ! _BFM-OMAX !
     _BFM-OKU ! _BFM-OKA ! _BFM-OOU ! _BFM-OOA !
-    0 _BFM-OLEN @ !
+    0 0 _BFM-OFIELD @ CARENA-SPAN!
     _BFM-OOA @ _BFM-OOU @ _BFM-OKA @ _BFM-OKU @ _BFM-FIELD
     DUP IF >R 2DROP DROP R> EXIT THEN DROP
     0= IF 2DROP BFM-S-OK EXIT THEN
-    _BFM-OD @ _BFM-OMAX @ _BFM-OLEN @ _BFM-COPY-STRING ;
+    _BFM-OMAX @ _BFM-OFIELD @ _BFM-COPY-STRING ;
 
 VARIABLE _BFM-NOA
 VARIABLE _BFM-NOU
@@ -242,13 +247,13 @@ VARIABLE _BFM-L-KU
 VARIABLE _BFM-L-EA
 VARIABLE _BFM-L-EU
 
+\ The literals compared ($type and reason types) are shorter than this;
+\ a longer value cannot equal one.
 128 CONSTANT _BFM-LITERAL-CAP
-CREATE _BFM-LITERAL-BUF _BFM-LITERAL-CAP ALLOT
-VARIABLE _BFM-LITERAL-U
+CREATE _BFM-LITERAL CARENA-SPAN-SIZE ALLOT
 
 : _BFM-COPY-LITERAL  ( value-a value-u -- status )
-    _BFM-LITERAL-BUF _BFM-LITERAL-CAP _BFM-LITERAL-U
-    _BFM-COPY-STRING ;
+    _BFM-LITERAL-CAP _BFM-LITERAL _BFM-COPY-STRING ;
 
 : _BFM-REQUIRED-LITERAL
     ( object-a object-u key-a key-u expected-a expected-u -- status )
@@ -258,8 +263,7 @@ VARIABLE _BFM-LITERAL-U
     DUP IF >R 2DROP DROP R> EXIT THEN DROP
     0= IF 2DROP BFM-S-MISSING EXIT THEN
     _BFM-COPY-LITERAL ?DUP IF EXIT THEN
-    _BFM-LITERAL-BUF _BFM-LITERAL-U @
-    _BFM-L-EA @ _BFM-L-EU @ STR-STR=
+    _BFM-LITERAL CARENA-SPAN@ _BFM-L-EA @ _BFM-L-EU @ STR-STR=
     IF BFM-S-OK ELSE BFM-S-INVALID THEN ;
 
 VARIABLE _BFM-ID-A
@@ -364,23 +368,20 @@ VARIABLE _BFM-RF-OA
 VARIABLE _BFM-RF-OU
 VARIABLE _BFM-RF-KA
 VARIABLE _BFM-RF-KU
-VARIABLE _BFM-RF-D
-VARIABLE _BFM-RF-MAX
-VARIABLE _BFM-RF-LEN
+VARIABLE _BFM-RF-FIELD
 VARIABLE _BFM-RF-A
 VARIABLE _BFM-RF-U
 
-: _BFM-REQUIRED-REF-URI
-    ( object-a object-u key-a key-u destination max length-cell -- status )
-    _BFM-RF-LEN ! _BFM-RF-MAX ! _BFM-RF-D !
+\ The post URI in the object at KEY, a strong reference, into FIELD.
+: _BFM-REQUIRED-REF-URI  ( object-a object-u key-a key-u field -- status )
+    _BFM-RF-FIELD !
     _BFM-RF-KU ! _BFM-RF-KA ! _BFM-RF-OU ! _BFM-RF-OA !
     _BFM-RF-OA @ _BFM-RF-OU @ _BFM-RF-KA @ _BFM-RF-KU @
     _BFM-OBJECT-FIELD DUP IF >R 2DROP R> EXIT THEN
     DROP _BFM-RF-U ! _BFM-RF-A !
-    _BFM-RF-A @ _BFM-RF-U @ S" uri"
-    _BFM-RF-D @ _BFM-RF-MAX @ _BFM-RF-LEN @
+    _BFM-RF-A @ _BFM-RF-U @ S" uri" BFM-URI-CAP _BFM-RF-FIELD @
     _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
-    _BFM-RF-D @ _BFM-RF-LEN @ @ _BFM-POST-URI?
+    _BFM-RF-FIELD @ CARENA-SPAN@ _BFM-POST-URI?
     IF BFM-S-OK ELSE BFM-S-INVALID THEN ;
 
 VARIABLE _BFM-REPLY-A
@@ -396,13 +397,9 @@ VARIABLE _BFM-REASON-U
     2DUP JSON-OBJECT? 0= IF 2DROP BFM-S-TYPE EXIT THEN
     _BFM-REPLY-U ! _BFM-REPLY-A !
     _BFM-REPLY-A @ _BFM-REPLY-U @ S" root"
-    _BFM-ITEM @ _BFI-ROOT-URI + BFM-URI-CAP
-    _BFM-ITEM @ _BFI-ROOT-URI-U +
-    _BFM-REQUIRED-REF-URI ?DUP IF EXIT THEN
+        _BFM-ITEM @ _BFI-ROOT-URI + _BFM-REQUIRED-REF-URI ?DUP IF EXIT THEN
     _BFM-REPLY-A @ _BFM-REPLY-U @ S" parent"
-    _BFM-ITEM @ _BFI-PARENT-URI + BFM-URI-CAP
-    _BFM-ITEM @ _BFI-PARENT-URI-U +
-    _BFM-REQUIRED-REF-URI ?DUP IF EXIT THEN
+        _BFM-ITEM @ _BFI-PARENT-URI + _BFM-REQUIRED-REF-URI ?DUP IF EXIT THEN
     BFM-F-REPLY _BFM-ITEM @ BFM.ITEM.FLAGS +!
     BFM-S-OK ;
 
@@ -417,19 +414,19 @@ VARIABLE _BFM-REASON-U
     DUP IF >R 2DROP DROP R> EXIT THEN DROP
     0= IF 2DROP BFM-S-MISSING EXIT THEN
     _BFM-COPY-LITERAL ?DUP IF EXIT THEN
-    _BFM-LITERAL-BUF _BFM-LITERAL-U @
+    _BFM-LITERAL CARENA-SPAN@
     S" app.bsky.feed.defs#reasonRepost" STR-STR= IF
         BFM-F-REPOST _BFM-ITEM @ BFM.ITEM.FLAGS +! BFM-S-OK EXIT
     THEN
-    _BFM-LITERAL-BUF _BFM-LITERAL-U @
+    _BFM-LITERAL CARENA-SPAN@
     S" app.bsky.feed.defs#reasonPin" STR-STR= IF
         BFM-F-PIN _BFM-ITEM @ BFM.ITEM.FLAGS +! BFM-S-OK EXIT
     THEN
     BFM-S-INVALID ;
 
+\ Decode one feedViewPost into ITEM, zeroed memory in the stage arena.
 : _BFM-DECODE-ITEM  ( item-json-a item-json-u item -- status )
     _BFM-ITEM ! _BFM-IU ! _BFM-IA !
-    _BFM-ITEM @ BFM-ITEM-SIZE 0 FILL
     _BFM-IA @ _BFM-IU @ JSON-OBJECT? 0= IF BFM-S-TYPE EXIT THEN
     _BFM-IA @ _BFM-IU @ S" post" _BFM-OBJECT-FIELD
     DUP IF >R 2DROP R> EXIT THEN DROP _BFM-POST-U ! _BFM-POST-A !
@@ -438,31 +435,27 @@ VARIABLE _BFM-REASON-U
     _BFM-POST-A @ _BFM-POST-U @ S" record" _BFM-OBJECT-FIELD
     DUP IF >R 2DROP R> EXIT THEN DROP _BFM-REC-U ! _BFM-REC-A !
 
-    _BFM-POST-A @ _BFM-POST-U @ S" uri"
-        _BFM-ITEM @ _BFI-URI + BFM-URI-CAP _BFM-ITEM @ _BFI-URI-U +
+    _BFM-POST-A @ _BFM-POST-U @ S" uri" BFM-URI-CAP _BFM-ITEM @ _BFI-URI +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
-    _BFM-POST-A @ _BFM-POST-U @ S" cid"
-        _BFM-ITEM @ _BFI-CID + BFM-CID-CAP _BFM-ITEM @ _BFI-CID-U +
+    _BFM-POST-A @ _BFM-POST-U @ S" cid" BFM-CID-CAP _BFM-ITEM @ _BFI-CID +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
-    _BFM-AUTH-A @ _BFM-AUTH-U @ S" did"
-        _BFM-ITEM @ _BFI-DID + BFM-DID-CAP _BFM-ITEM @ _BFI-DID-U +
+    _BFM-AUTH-A @ _BFM-AUTH-U @ S" did" BFM-DID-CAP _BFM-ITEM @ _BFI-DID +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
     _BFM-AUTH-A @ _BFM-AUTH-U @ S" handle"
-        _BFM-ITEM @ _BFI-HANDLE + BFM-HANDLE-CAP _BFM-ITEM @ _BFI-HANDLE-U +
+        BFM-HANDLE-CAP _BFM-ITEM @ _BFI-HANDLE +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
     _BFM-AUTH-A @ _BFM-AUTH-U @ S" displayName"
-        _BFM-ITEM @ _BFI-DISPLAY + BFM-DISPLAY-CAP _BFM-ITEM @ _BFI-DISPLAY-U +
+        BFM-DISPLAY-CAP _BFM-ITEM @ _BFI-DISPLAY +
         _BFM-OPTIONAL-STRING ?DUP IF EXIT THEN
     _BFM-REC-A @ _BFM-REC-U @ S" $type" S" app.bsky.feed.post"
         _BFM-REQUIRED-LITERAL ?DUP IF EXIT THEN
-    _BFM-REC-A @ _BFM-REC-U @ S" text"
-        _BFM-ITEM @ _BFI-TEXT + BFM-TEXT-CAP _BFM-ITEM @ _BFI-TEXT-U +
+    _BFM-REC-A @ _BFM-REC-U @ S" text" BFM-TEXT-CAP _BFM-ITEM @ _BFI-TEXT +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
     _BFM-REC-A @ _BFM-REC-U @ S" createdAt"
-        _BFM-ITEM @ _BFI-CREATED + BFM-DATETIME-CAP _BFM-ITEM @ _BFI-CREATED-U +
+        _BFM-UNBOUNDED _BFM-ITEM @ _BFI-CREATED +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
     _BFM-POST-A @ _BFM-POST-U @ S" indexedAt"
-        _BFM-ITEM @ _BFI-INDEXED + BFM-DATETIME-CAP _BFM-ITEM @ _BFI-INDEXED-U +
+        _BFM-UNBOUNDED _BFM-ITEM @ _BFI-INDEXED +
         _BFM-REQUIRED-STRING ?DUP IF EXIT THEN
     _BFM-ITEM @ BFM.ITEM.URI _BFM-ITEM @ BFM.ITEM.DID
         _BFM-POST-URI-AUTHOR? 0= IF BFM-S-INVALID EXIT THEN
@@ -477,62 +470,92 @@ VARIABLE _BFM-REASON-U
     _BFM-IA @ _BFM-IU @ _BFM-ITEM @ _BFM-DECODE-REASON ?DUP IF EXIT THEN
     BFM-S-OK ;
 
+\ The number of values in the JSON array at ARRAY.
+: _BFM-ARRAY-COUNT  ( array-a array-u -- n )
+    JSON-ENTER JSON-SKIP-WS 0 >R
+    BEGIN
+        DUP 0> IF OVER C@ 93 <> ELSE 0 THEN
+    WHILE
+        R> 1+ >R JSON-NEXT DROP
+    REPEAT
+    2DROP R> ;
+
 VARIABLE _BFM-DA
 VARIABLE _BFM-DU
-VARIABLE _BFM-DEST
 VARIABLE _BFM-FEED-A
 VARIABLE _BFM-FEED-U
 VARIABLE _BFM-CUR-A
 VARIABLE _BFM-CUR-U
-VARIABLE _BFM-COUNT
-VARIABLE _BFM-STATUS
+VARIABLE _BFM-I
+VARIABLE _BFM-NEW-ITEMS
+VARIABLE _BFM-NEW-COUNT
+CREATE _BFM-NEW-CURSOR CARENA-SPAN-SIZE ALLOT
 
-: _BFM-DECODE-INTO  ( json-a json-u feed -- status )
-    _BFM-DEST ! _BFM-DU ! _BFM-DA !
-    _BFM-DA @ _BFM-DU @ BFM-DOCUMENT-CAP JSON-VALID-LIMIT?
+\ Decode the response into the stage arena: an item for each value of its
+\ feed array, and its cursor.
+: _BFM-DECODE-INTO  ( json-a json-u -- status )
+    _BFM-DU ! _BFM-DA !
+    0 _BFM-NEW-ITEMS ! 0 _BFM-NEW-COUNT ! 0 0 _BFM-NEW-CURSOR CARENA-SPAN!
+    _BFM-DA @ _BFM-DU @ DUP JSON-VALID-LIMIT?
     0= IF BFM-S-INVALID EXIT THEN
     _BFM-DA @ _BFM-DU @ JSON-OBJECT? 0= IF BFM-S-TYPE EXIT THEN
     _BFM-DA @ _BFM-DU @ S" feed" _BFM-FIELD
     DUP IF >R 2DROP DROP R> EXIT THEN DROP
     0= IF 2DROP BFM-S-MISSING EXIT THEN
     2DUP JSON-ARRAY? 0= IF 2DROP BFM-S-TYPE EXIT THEN
-    JSON-ENTER _BFM-FEED-U ! _BFM-FEED-A !
-    0 _BFM-COUNT !
-    _BFM-FEED-A @ _BFM-FEED-U @ JSON-SKIP-WS _BFM-CUR-U ! _BFM-CUR-A !
-    BEGIN
-        _BFM-CUR-U @ 0> IF _BFM-CUR-A @ C@ 93 <> ELSE 0 THEN
-    WHILE
-        _BFM-COUNT @ BFM-MAX-ITEMS >= IF BFM-S-CAPACITY EXIT THEN
+    _BFM-FEED-U ! _BFM-FEED-A !
+    _BFM-FEED-A @ _BFM-FEED-U @ _BFM-ARRAY-COUNT _BFM-NEW-COUNT !
+    _BFM-NEW-COUNT @ BFM-ITEM-SIZE * _BFM-ALLOT ?DUP IF NIP EXIT THEN
+    _BFM-NEW-ITEMS !
+    _BFM-FEED-A @ _BFM-FEED-U @ JSON-ENTER JSON-SKIP-WS
+        _BFM-CUR-U ! _BFM-CUR-A !
+    0 _BFM-I !
+    BEGIN _BFM-I @ _BFM-NEW-COUNT @ < WHILE
         _BFM-CUR-A @ _BFM-CUR-U @ JSON-VALUE-SPAN
-        _BFM-COUNT @ _BFM-DEST @ _BFM-FEED-ITEM _BFM-DECODE-ITEM
-        DUP IF EXIT THEN DROP
-        1 _BFM-COUNT +!
+        _BFM-I @ BFM-ITEM-SIZE * _BFM-NEW-ITEMS @ + _BFM-DECODE-ITEM
+        ?DUP IF EXIT THEN
+        1 _BFM-I +!
         _BFM-CUR-A @ _BFM-CUR-U @ JSON-NEXT DROP
         _BFM-CUR-U ! _BFM-CUR-A !
     REPEAT
-    _BFM-COUNT @ _BFM-DEST @ BFM.FEED.COUNT !
-    _BFM-DA @ _BFM-DU @ S" cursor" _BFM-DEST @ BFM.FEED.CURSOR
-        BFM-CURSOR-CAP _BFM-DEST @ BFM.FEED.CURSOR-U _BFM-OPTIONAL-STRING ;
+    _BFM-DA @ _BFM-DU @ S" cursor" _BFM-UNBOUNDED _BFM-NEW-CURSOR
+        _BFM-OPTIONAL-STRING ;
 
-VARIABLE _BFM-TEMP
-VARIABLE _BFM-TEMP-IOR
+\ A decode may take up to a half of the heap's free bytes, leaving the
+\ rest to the system, as Streams' syndication decoder does.
+2 CONSTANT _BFM-BUDGET-SHARE
 
+VARIABLE _BFM-OWNER
+
+\ The stage holds a whole page: it becomes FEED's, and the page before it
+\ goes back to the heap.
+: _BFM-ADOPT  ( feed -- )
+    >R
+    R@ _BFF-ARENA + CARENA-FREE
+    R@ _BFF-STAGE + R@ _BFF-ARENA + CARENA-SIZE MOVE
+    0 CARENA-CHUNK R@ _BFF-STAGE + CARENA-INIT
+    _BFM-NEW-ITEMS @ R@ _BFF-ITEMS + !
+    _BFM-NEW-COUNT @ R@ BFM.FEED.COUNT !
+    _BFM-NEW-CURSOR CARENA-SPAN@ R> _BFF-CURSOR + CARENA-SPAN! ;
+
+\ Decode the getAuthorFeed or getTimeline response at JSON into FEED's
+\ page.  A response that is not a whole valid page, or that the budget
+\ cannot hold, leaves the page before it.
 : BFM-DECODE-FEED  ( json-a json-u feed -- status )
     DUP 0= IF DROP 2DROP BFM-S-INVALID EXIT THEN
-    >R
-    DUP 0< IF 2DROP R> DROP BFM-S-INVALID EXIT THEN
-    DUP BFM-DOCUMENT-CAP > IF 2DROP R> DROP BFM-S-CAPACITY EXIT THEN
-    OVER 0= IF 2DROP R> DROP BFM-S-INVALID EXIT THEN
-    BFM-FEED-SIZE ALLOCATE DUP IF
-        2DROP 2DROP R> DROP BFM-S-CAPACITY EXIT
-    THEN DROP _BFM-TEMP !
-    _BFM-TEMP @ BFM-FEED-INIT
-    _BFM-TEMP @ _BFM-DECODE-INTO _BFM-TEMP-IOR !
-    _BFM-TEMP-IOR @ BFM-S-OK = IF
-        _BFM-TEMP @ R@ BFM-FEED-SIZE CMOVE
+    _BFM-OWNER !
+    DUP 0< IF 2DROP BFM-S-INVALID EXIT THEN
+    OVER 0= IF 2DROP BFM-S-INVALID EXIT THEN
+    2DUP MSPAN-NONWRAPPING? 0= IF 2DROP BFM-S-INVALID EXIT THEN
+    2DUP _BFM-OWNER @ BFM-FEED-SIZE MSPAN-OVERLAP? IF
+        2DROP BFM-S-INVALID EXIT
     THEN
-    _BFM-TEMP @ BFM-FEED-SIZE 0 FILL _BFM-TEMP @ FREE
-    R> DROP _BFM-TEMP-IOR @ ;
+    _BFM-OWNER @ _BFF-STAGE + DUP _BFM-STAGE-ARENA ! DUP CARENA-FREE
+        CARENA-HEAP-FREE _BFM-BUDGET-SHARE / CARENA-CHUNK ROT CARENA-INIT
+    _BFM-DECODE-INTO ?DUP IF
+        _BFM-STAGE-ARENA @ CARENA-FREE EXIT
+    THEN
+    _BFM-OWNER @ _BFM-ADOPT BFM-S-OK ;
 
 \ The ordinary applet path invokes the decoder only on its owner context.
 \ GUARDED builds additionally serialize calls to this module, but the legacy

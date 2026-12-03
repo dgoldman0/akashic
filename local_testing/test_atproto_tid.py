@@ -39,6 +39,7 @@ EXPECTED_MODULES = (
     "utils/json.f",
     "utils/uint-range.f",
     "utils/memory-span.f",
+    "utils/chunk-arena.f",
     "utils/caller-span.f",
     "atproto/tid.f",
     "atproto/feed-model.f",
