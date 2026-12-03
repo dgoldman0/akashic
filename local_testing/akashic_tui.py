@@ -17571,7 +17571,8 @@ VARIABLE _slc-saved-revision
 
     _slc-service XIO-TICK
     _slc-open-starts @ 1 = _slc-assert
-    _slc-provider @ PAF.BODY-A @ 0<> _slc-assert
+    \ The refresh in flight holds its request; a body comes with a response.
+    _slc-provider @ PAF.WIRE-A @ 0<> _slc-assert
     _slc-inst @ STREAMS-SHUTDOWN-CB
     _slc-service-clear? _slc-assert
     _slc-lower-cancels @ 1 = _slc-assert
