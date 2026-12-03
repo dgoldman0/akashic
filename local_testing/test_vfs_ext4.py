@@ -8799,6 +8799,10 @@ def test_public_writer_profile_binds_dedicated_arena_atomically(
                 "CONSTANT _WBA-MEASURE-IOR CONSTANT _WBA-MEASURED"
             ),
             (
+                "3 1 _WBA-CTX _EXT4-C.BSIZE + @ _EXT4-JWR-RETAIN-MIN "
+                "CONSTANT _WBA-RETAIN-IOR CONSTANT _WBA-RETAINED"
+            ),
+            (
                 "_WBA-BYTES 1- A-XMEM ARENA-NEW THROW "
                 "CONSTANT _WBA-SHORT"
             ),
@@ -8868,7 +8872,8 @@ def test_public_writer_profile_binds_dedicated_arena_atomically(
             (
                 "_WBA-MOUNT-IOR 0= _WBA-QUERY-IOR 0= AND "
                 "_WBA-MEASURE-IOR 0= AND _WBA-BYTES 0> AND "
-                "_WBA-BYTES _WBA-MEASURED = AND "
+                "_WBA-RETAIN-IOR 0= AND "
+                "_WBA-BYTES _WBA-MEASURED _WBA-RETAINED + = AND "
                 "_WBA-SHORT-ATOMIC AND _WBA-NONFRESH-ATOMIC AND "
                 "_WBA-SAME-ATOMIC AND _WBA-OVERLAP-ATOMIC AND "
                 'IF ." EXT4-WRITER-PROFILE-PREBIND-ATOMIC" THEN'
@@ -8903,8 +8908,12 @@ def test_public_writer_profile_binds_dedicated_arena_atomically(
                 "_WBA-BIND-IOR 0= _WBA-WRITER _WBA-DEDICATED-BASE = AND "
                 "_WBA-DEDICATED-FRESH _WBA-DEDICATED-BASE = AND "
                 "_WBA-DEDICATED A.SIZE @ _WBA-BYTES U> AND "
-                "_WBA-BOUND-PTR _WBA-DEDICATED-BASE _WBA-BYTES + = AND "
-                "_WBA-DEDICATED ARENA-USED _WBA-BYTES = AND "
+                "_WBA-BOUND-PTR _WBA-DEDICATED-BASE "
+                "_WBA-DEDICATED A.SIZE @ + = AND "
+                "_WBA-DEDICATED ARENA-USED _WBA-DEDICATED A.SIZE @ = AND "
+                "_WBA-WRITER _EXT4-JWR.COV-CAP + @ 3 = AND "
+                "_WBA-WRITER _EXT4-JWR.LOG-CAP + @ 3 1 "
+                "_EXT4-JLOG-RECORD-MAX 3 + = AND "
                 "_WBA-MAIN ARENA-USED _WBA-MAIN-USED = AND "
                 "_WBA-CTX _EXT4-C.J.WRITER-STORE-KIND + @ "
                 "_EXT4-JWR-STORE-DEDICATED = AND "
@@ -88257,7 +88266,7 @@ def test_ext4_setattr_stages_one_authenticated_home(
     abort = run.index("_EXT4-JTX-ABORT")
     activate = run.index("_EXT4-JWR-ACTIVATE", abort)
     emit = run.index("_EXT4-JTX-EMIT", activate)
-    checkpoint = run.index("_EXT4-JTX-CHECKPOINT", emit)
+    checkpoint = run.index("_EXT4-JTX-SETTLE", emit)
     assert len(begins) == len(stages) == 2
     assert (
         begins[0]
@@ -88432,7 +88441,7 @@ def test_ext4_create_cross_phase_context_is_explicit_and_bounded() -> None:
         "_XC-HP-BEGIN-TX",
         "_EXT4-JTX-STAGE-NAMESPACE",
         "_EXT4-JTX-EMIT",
-        "_EXT4-JTX-CHECKPOINT",
+        "_EXT4-JTX-SETTLE",
         "_XC-SCRUB",
     )
     positions = tuple(insert.index(name) for name in lifecycle)
@@ -88769,7 +88778,7 @@ def test_ext4_unlink_and_rename_share_the_sealed_home_plan() -> None:
         run,
         (
             "_XC-PUBLISH-COMMITTED",
-            "_EXT4-JTX-CHECKPOINT",
+            "_EXT4-JTX-SETTLE",
             "_EXT4-REQUIRE-IDLE-WRITER",
             "_XC-DRAIN",
             "_XC-SCRUB",
@@ -89282,7 +89291,7 @@ def test_ext4_rename_moves_names_through_the_shared_removal_and_insert(
         "776 CONSTANT _EXT4-JWR.CP-ADD-CHILD-HOME",
         "784 CONSTANT _EXT4-JWR.CP-ADD-TARGET-SIZE-LO",
         "792 CONSTANT _EXT4-JWR.CP-ADD-TARGET-SIZE-HI",
-        "800 CONSTANT _EXT4-JWR-SIZE",
+        "800 CONSTANT _EXT4-JWR.CP-END",
     ):
         assert fragment in facade
     payload = word_body("_EXT4-JWR-CP-RENAME-PAYLOAD?")
@@ -91604,14 +91613,20 @@ def test_ext4_read_gate_arms_only_for_vfs_read_callbacks() -> None:
         "_EXT4-C.J.WRITER + @",
         "_EXT4-JWR-FAULTED <> IF 0 EXIT THEN",
         "_EXT4-JWP-CHECKPOINT? 0= IF _EXT4-FG-CTX @ "
-        "_EXT4-C.J.COMMITTED + @ 1 = IF _EXT4-FG-FAULT @ ELSE 0 THEN "
-        "EXIT THEN",
+        "_EXT4-C.J.COMMITTED + @ _EXT4-FG-WRITER @ _EXT4-JWR.LOG-TX + @ "
+        "U> IF _EXT4-FG-FAULT @ ELSE 0 THEN EXIT THEN",
         "_EXT4-JWR-SHAPE? 0= IF _EXT4-FG-FAULT @ EXIT THEN",
+        "_EXT4-JWR.LOG-TX + @ IF _EXT4-FG-BLOCK @ _EXT4-FG-WRITER @ "
+        "_EXT4-JWR-COV-FIND",
         "_EXT4-JWR.META-HASH",
         "_EXT4-JTX-HASH-FIND",
-        "_EXT4-JE-ACTIVE = IF _EXT4-FG-FAULT @ ELSE 0 THEN",
     ):
         assert fault_gate.count(fragment) == 1, fragment
+    # A checkpoint fault answers for the active homes of the overlay when
+    # the writer keeps transactions, and of the staged table otherwise.
+    assert fault_gate.count(
+        "_EXT4-JE-ACTIVE = IF _EXT4-FG-FAULT @ ELSE 0 THEN"
+    ) == 2
     assert "DATA" not in fault_gate
     assert facade.index(": _EXT4-JWR-LATCH-FAULT") < facade.index(
         ": _EXT4-FAULT-GATE"
@@ -91987,7 +92002,7 @@ def test_ext4_jbd2_map_service_is_private_acyclic_unit() -> None:
         "_EXT4-JOURNAL-MAP@": 3,
         "_EXT4-JOURNAL-MAP-UNIQUE?": 1,
         "_EXT4-JOURNAL-DATA?": 6,
-        "_EXT4-READ-JBLOCK": 27,
+        "_EXT4-READ-JBLOCK": 30,
         "_EXT4-WRITE-JBLOCK": 21,
         "_EXT4-JOURNAL-NEXT": 7,
         "_EXT4-JOURNAL-ADVANCE": 3,

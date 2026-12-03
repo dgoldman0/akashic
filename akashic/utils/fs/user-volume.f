@@ -69,6 +69,16 @@ VARIABLE _USERVOL-DATA     0 _USERVOL-DATA !
 \ The writer's clock: the machine's epoch in milliseconds.
 : _USERVOL-NOW  ( context -- epoch-ms ior )  DROP EPOCH@ 0 ;
 
+\ _USERVOL-ARENA-FOR ( bytes -- arena flag )
+\   The arena of a writer whose least workspace is BYTES.  The writer keeps
+\   committed transactions in the journal, with their metadata in memory,
+\   until a checkpoint writes them home, and it keeps them in whatever its
+\   arena holds beyond that least workspace.  The mount gives it as much
+\   again, or the least alone when the extended memory holds no more.
+: _USERVOL-ARENA-FOR  ( bytes -- arena flag )
+    DUP 2* A-XMEM ARENA-NEW 0= IF NIP 0 EXIT THEN DROP
+    A-XMEM ARENA-NEW ;
+
 \ _USERVOL-WRITER-WITH ( data -- ior )
 \   Bind the mounted writer to a workspace for DATA data blocks: the
 \   driver's refusal when the journal does not admit that profile,
@@ -77,7 +87,7 @@ VARIABLE _USERVOL-DATA     0 _USERVOL-DATA !
     >R
     USERVOL-META-CREDITS R@ USERVOL-REVOKE-CREDITS
         _USERVOL-V @ EXT4-WRITER-WORKSPACE-BYTES? ?DUP IF NIP R> DROP EXIT THEN
-    A-XMEM ARENA-NEW IF DROP R> DROP VFS-E-NOMEM EXIT THEN
+    _USERVOL-ARENA-FOR IF DROP R> DROP VFS-E-NOMEM EXIT THEN
     DUP _USERVOL-WRITER !
     USERVOL-META-CREDITS R> USERVOL-REVOKE-CREDITS
         _USERVOL-V @ EXT4-BIND-WRITER-ARENA?

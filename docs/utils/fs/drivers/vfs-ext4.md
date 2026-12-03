@@ -1586,6 +1586,90 @@ sequence wrap, without another arena allocation.
 Clean deactivation is the separate public-unmount operation described below,
 not part of per-transaction space release.
 
+## Kept transactions and the committed overlay
+
+A dedicated writer can keep each generic transaction in the journal after
+its commit instead of writing its metadata home before the callback returns.
+Every callback still commits before it returns, so each completed mutation
+is durable; only the checkpoint waits. The private switch
+`_EXT4-DEFER-CHECKPOINT` turns this on, and it is off until the deferred
+checkpoint is qualified: with it off, every transaction is checkpointed as
+it commits, as the sections above describe.
+
+**The log.** The first transaction after an empty journal is emitted as
+above, with the guard `G` before it and the active primary naming it. A
+transaction appended to kept ones leaves block 0 and `G` alone and starts at
+the previous transaction's sentinel `S`. Its body goes out with its first
+block, a descriptor or a revoke block, carrying byte zero cleared, then the
+commit preseed and a new zero sentinel, and one flush makes all of it
+durable. The first block then goes out valid, which changes only that byte,
+together with the valid commit, and a second flush makes the transaction
+durable: two flushes where the first transaction takes five. Until the valid
+first block lands, the scan finds no magic at `S` and the log ends before
+the transaction. A torn write of the first block or of the commit changes
+byte zero alone, so the log holds no transaction, an incomplete tail without
+its commit, which recovery discards, or the whole transaction. Recovery
+replays every committed transaction in sequence, as it always could, and so
+does the pinned e2fsck. An appended transaction reserves its ring blocks
+without a guard, and the ring's free count covers every kept transaction
+from `G` to the last sentinel.
+
+**The overlay.** The writer keeps in its dedicated arena the newest committed
+image of each home its kept transactions wrote, with the image's CRC32C, and
+a binding record for each kept transaction: its TID, start and sentinel, and
+the home and image CRC32C of each metadata block and the home of each revoke,
+in the order the log holds them. A revoke takes its home's image out of the
+overlay. Every block read of the mount serves the overlay's image of a home
+in place of the medium's, after the bounds check and the read gate and before
+the views and the proof scope, which hold only what the medium holds, and a
+reload's superblock read does the same. An image entering or leaving the
+overlay changes what a read of its home answers, so it is shown to the write
+watch and starts a new map epoch, as a write of the home is
+(`_EXT4-NOTE-SECTORS`); every validation the driver keeps therefore stands
+only while its blocks still read as they did. After each kept commit the
+context reloads through the overlay, so its superblock, counts and orphan
+union are the committed state, and that reload must leave the orphan union as
+it was, since a generic transaction changes no record.
+
+**The checkpoint.** One checkpoint writes every kept home. It shows the
+overlay's homes to the write watch and then reads only the medium: the
+pre-home reload, the complete log scan, which must count exactly the kept
+transactions, and a second scan in lockstep with the binding records, which
+requires each transaction's TID, each payload's home and CRC32C and each
+revoke in order, and its commit followed by the recorded sentinel. Block 0
+and `G` must still hold the active super the first kept transaction
+installed, the last sentinel must be zero, and each overlay image must keep
+its CRC32C and the recovery authority. The checkpoint then writes the
+overlay's images home in the order the log first named them, flushes,
+reloads, rereads every home whole, and releases the journal exactly as a
+checkpoint of one transaction does.
+
+A checkpoint runs at `EXT4-CHECKPOINT`, at `VFS-SYNC` before it lands the
+journal, at unmount, and at the entry of an operation when the log lacks
+room for the profile's largest transaction (overlay entries, binding cells
+or ring blocks) or when the operation may stage an orphan-mode transaction:
+UNLINK, RMDIR, RENAME, a truncate across transactions, and a last RELEASE
+that drains a record. An orphan-mode transaction's certificates bind it to
+its own checkpoint, so it starts from an empty journal and is checkpointed
+as it commits; emission refuses one while transactions are kept. FSYNC keeps
+the log, since every completed mutation is already committed. Mount
+recovery's cleanup writer, in the mount arena, keeps no log. Because a
+removal starts from an empty journal, a block freed while transactions are
+kept is a home they journaled only when it is an extent node, a pointer
+block or an xattr block, and each of those carries its revoke.
+
+`EXT4-WRITER-WORKSPACE-BYTES?` returns the transaction tables and the least
+log: one transaction's overlay entries and binding record. A dedicated writer
+keeps its log in everything its arena holds beyond the tables, half of the
+rest in further overlay homes and half in binding cells, so a larger arena
+defers checkpoints longer.
+
+A fault in a checkpoint of the kept log leaves the writer FAULTED with a
+checkpoint phase, and the read gate then answers the recorded fault for
+every home the overlay holds, since the checkpoint may have torn any of
+them. A fault outside a checkpoint gates every block only once the faulted
+transaction's commit has published, as before.
+
 ## Clean write-active deactivation and unmount
 
 Public unmount applies the writer state rather than silently discarding it:
@@ -3597,6 +3681,7 @@ EXT4-BIND-WRITER-ARENA?
   ( arena meta-cap data-cap revoke-cap vfs -- ior )
 EXT4-BIND-WRITE-CLOCK?
   ( now-ms-xt clock-context vfs -- ior )
+EXT4-CHECKPOINT           ( vfs -- ior )
 
 EXT4-BLOCK-SIZE@          ( vfs -- bytes )
 EXT4-BLOCK-COUNT@         ( vfs -- blocks )

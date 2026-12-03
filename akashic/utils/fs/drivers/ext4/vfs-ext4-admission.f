@@ -616,11 +616,20 @@ VARIABLE _EXT4-MAP-EPOCH
 VARIABLE _EXT4-WRITE-WATCH-XT
 0 _EXT4-WRITE-WATCH-XT !
 
-: _EXT4-WRITE-SECTORS  ( dma lba count -- ior )
+\ Show the sectors from LBA, COUNT of them, to everything that keeps what
+\ it read: a new map epoch, the views, the write watch and the proof scope.
+\ A write does so before it reaches the volume; so does a change to what a
+\ read of those sectors answers without a write, as when a committed image
+\ of a home enters or leaves the writer's overlay.
+: _EXT4-NOTE-SECTORS  ( lba count -- )
     1 _EXT4-MAP-EPOCH +!
     2DUP _EXT4-VIEWS-MEET
     _EXT4-WRITE-WATCH-XT @ ?DUP IF >R 2DUP R> EXECUTE THEN
     _EXT4-PS-CTX @ IF _EXT4-PS-DISCARD THEN
+    2DROP ;
+
+: _EXT4-WRITE-SECTORS  ( dma lba count -- ior )
+    2DUP _EXT4-NOTE-SECTORS
     DUP _EXT4-IO-EXPECTED !
     _EXT4-IO-VOL @ VOL-WRITE
     SWAP _EXT4-IO-COMPLETED ! _EXT4-MAP-IOR ;
@@ -769,9 +778,32 @@ VARIABLE _EXT4-RG-ARMED
 VARIABLE _EXT4-RG-XT
 0 _EXT4-RG-XT !
 
+\ The committed overlay.  A writer keeps committed transactions in the
+\ journal before their metadata reaches its homes, and the newest committed
+\ image of each such home in its overlay.  _EXT4-OV-XT holds the lookup
+\ vfs-ext4.f stores, ( block ctx -- image|0 ior ): the image the context's
+\ writer holds for BLOCK, or 0.  A read serves that image after the bounds
+\ check and the read gate, and before the views and the proof scope, which
+\ hold only what the medium holds.  A checkpoint's reads, which prove the
+\ medium itself, set _EXT4-RB-MEDIA and pass the overlay by.
+VARIABLE _EXT4-OV-XT
+0 _EXT4-OV-XT !
+VARIABLE _EXT4-RB-MEDIA
+0 _EXT4-RB-MEDIA !
+
+: _EXT4-OV-SERVE?  ( -- served? ior )
+    _EXT4-RB-MEDIA @ IF FALSE 0 EXIT THEN
+    _EXT4-OV-XT @ ?DUP 0= IF FALSE 0 EXIT THEN
+    >R _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ R> EXECUTE
+    ?DUP IF NIP FALSE SWAP EXIT THEN
+    DUP 0= IF 0 EXIT THEN
+    _EXT4-RB-CTX @ _EXT4-C.BLOCK + _EXT4-RB-CTX @ _EXT4-C.BSIZE + @ MOVE
+    _EXT4-RB-CTX @ _EXT4-IO-READ-EVIDENCE TRUE 0 ;
+
 \ Read BLOCK into the context's block buffer.  A VIEWED read is served by
 \ a view that holds the block, and keeps the block a media read takes in
-\ one; the bounds check and an armed read gate come first either way.
+\ one; the bounds check and an armed read gate come first either way, and
+\ the committed overlay next.
 : _EXT4-READ-BLOCK-VIA  ( block ctx viewed? -- ior )
     _EXT4-RB-VIEWED ! _EXT4-RB-CTX ! _EXT4-RB-BLOCK !
     _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ _EXT4-C.BLOCKS + @ >= IF
@@ -781,6 +813,7 @@ VARIABLE _EXT4-RG-XT
         _EXT4-RB-BLOCK @ _EXT4-RB-CTX @ _EXT4-RG-XT @ EXECUTE
         ?DUP IF EXIT THEN
     THEN
+    _EXT4-OV-SERVE? ?DUP IF NIP EXIT THEN IF 0 EXIT THEN
     _EXT4-RB-VIEWED @ IF
         _EXT4-VIEW-FIND ?DUP IF _EXT4-VIEW-SERVE 0 EXIT THEN
     THEN

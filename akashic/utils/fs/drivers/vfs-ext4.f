@@ -4774,6 +4774,7 @@ VARIABLE _EXT4-RW-GDT-BLOCK
 38 CONSTANT _EXT4-JWP-DEACTIVATE-GUARD-RETIRE
 39 CONSTANT _EXT4-JWP-DEACTIVATE-GUARD-FLUSH
 40 CONSTANT _EXT4-JWP-DEACTIVATE-FINAL-PROOF
+41 CONSTANT _EXT4-JWP-FIRST-BLOCK
 
 1 CONSTANT _EXT4-JE-ACTIVE
 2 CONSTANT _EXT4-JE-CANCELLED
@@ -4907,7 +4908,28 @@ VARIABLE _EXT4-RW-GDT-BLOCK
 776 CONSTANT _EXT4-JWR.CP-ADD-CHILD-HOME
 784 CONSTANT _EXT4-JWR.CP-ADD-TARGET-SIZE-LO
 792 CONSTANT _EXT4-JWR.CP-ADD-TARGET-SIZE-HI
-800 CONSTANT _EXT4-JWR-SIZE
+800 CONSTANT _EXT4-JWR.CP-END
+\ The committed log a dedicated writer keeps between checkpoints: the
+\ overlay of the newest committed image of each home (entries of home,
+\ state and image CRC32C, their hash, and the images), the binding record
+\ of each committed transaction in log order, the active journal super its
+\ first transaction installed, and the first block of an appended
+\ transaction until its body is durable.  A writer in the mount arena
+\ keeps none, and every one of these fields is zero.
+800 CONSTANT _EXT4-JWR.COV-CAP
+808 CONSTANT _EXT4-JWR.COV-SLOTS
+816 CONSTANT _EXT4-JWR.COV-ENTRIES
+824 CONSTANT _EXT4-JWR.COV-HASH
+832 CONSTANT _EXT4-JWR.COV-IMAGES
+840 CONSTANT _EXT4-JWR.COV-USED
+848 CONSTANT _EXT4-JWR.COV-ACTIVE
+856 CONSTANT _EXT4-JWR.LOG-CAP          \ binding record cells
+864 CONSTANT _EXT4-JWR.LOG-CELLS
+872 CONSTANT _EXT4-JWR.LOG-USED
+880 CONSTANT _EXT4-JWR.LOG-TX           \ committed transactions kept
+888 CONSTANT _EXT4-JWR.JSUPER
+896 CONSTANT _EXT4-JWR.FIRST-IMAGE
+904 CONSTANT _EXT4-JWR-SIZE
 
 \ CP fields after TARGET-ENTRIES are a mode-discriminated payload.  Deletion
 \ uses their inode-release meanings above; modern orphan insertion instead
@@ -5334,6 +5356,85 @@ VARIABLE _EXT4-JWM-COMPONENT
     ?DUP IF 0 SWAP EXIT THEN
     _EXT4-JWM-BYTES @ 0 ;
 
+\ The committed log's region follows the transaction tables: the active
+\ super and first-block images, the overlay's entries, hash and images,
+\ and the binding record cells.  A binding record is the transaction's TID,
+\ start and sentinel, its metadata and revoke counts, then (home, image
+\ CRC32C) for each metadata block and the home of each revoke, in the order
+\ the log holds them.  A writer that keeps no log has no region.
+5 CONSTANT _EXT4-JLOG-HEADER-CELLS
+
+VARIABLE _EXT4-JRB-COV
+VARIABLE _EXT4-JRB-LOG
+VARIABLE _EXT4-JRB-BSIZE
+VARIABLE _EXT4-JRB-SLOTS
+VARIABLE _EXT4-JRB-BYTES
+
+: _EXT4-JRB-ADD  ( bytes -- ior )
+    _EXT4-JRB-BYTES @ SWAP _EXT4-UADD?
+    DUP IF NIP EXIT THEN DROP _EXT4-JRB-BYTES ! 0 ;
+
+: _EXT4-JRB-ADD*  ( count unit -- ior )
+    _EXT4-UMUL? DUP IF NIP EXIT THEN DROP _EXT4-JRB-ADD ;
+
+\ The region's bytes; the overlay's hash slots are left in _EXT4-JRB-SLOTS.
+: _EXT4-JWR-RETAIN-BYTES  ( cov-cap log-cap block-size -- bytes ior )
+    _EXT4-JRB-BSIZE ! _EXT4-JRB-LOG ! _EXT4-JRB-COV !
+    0 _EXT4-JRB-BYTES ! 0 _EXT4-JRB-SLOTS !
+    _EXT4-JRB-COV @ 0< _EXT4-JRB-LOG @ 0< OR IF 0 VFS-E-INVALID EXIT THEN
+    _EXT4-JRB-COV @ 0= IF
+        _EXT4-JRB-LOG @ IF 0 VFS-E-INVALID EXIT THEN
+        0 0 EXIT
+    THEN
+    _EXT4-JRB-COV @ _EXT4-HASH-SLOTS DUP IF NIP 0 SWAP EXIT THEN DROP
+    _EXT4-JRB-SLOTS !
+    2 _EXT4-JRB-BSIZE @ _EXT4-JRB-ADD* ?DUP IF 0 SWAP EXIT THEN
+    _EXT4-JRB-COV @ _EXT4-JWR-IMAGE-ENTRY-CELLS CELLS _EXT4-JRB-ADD*
+    ?DUP IF 0 SWAP EXIT THEN
+    _EXT4-JRB-SLOTS @ 1 CELLS _EXT4-JRB-ADD* ?DUP IF 0 SWAP EXIT THEN
+    _EXT4-JRB-COV @ _EXT4-JRB-BSIZE @ _EXT4-JRB-ADD*
+    ?DUP IF 0 SWAP EXIT THEN
+    _EXT4-JRB-LOG @ 1 CELLS _EXT4-JRB-ADD* ?DUP IF 0 SWAP EXIT THEN
+    _EXT4-JRB-BYTES @ 0 ;
+
+\ The cells of one binding record at most.
+: _EXT4-JLOG-RECORD-MAX  ( meta-cap revoke-cap -- cells )
+    SWAP 2* + _EXT4-JLOG-HEADER-CELLS + ;
+
+\ The least region: an overlay for one transaction's metadata and one
+\ binding record.
+: _EXT4-JWR-RETAIN-MIN  ( meta-cap revoke-cap block-size -- bytes ior )
+    >R OVER 1 MAX -ROT _EXT4-JLOG-RECORD-MAX R> _EXT4-JWR-RETAIN-BYTES ;
+
+VARIABLE _EXT4-JRC-ROOM
+VARIABLE _EXT4-JRC-COV
+VARIABLE _EXT4-JRC-LOG
+VARIABLE _EXT4-JRC-BSIZE
+
+\ The overlay and binding capacities a region of ROOM bytes holds: the
+\ least region, then half of what remains in further overlay homes and the
+\ rest in binding cells.
+: _EXT4-JWR-RETAIN-CAPS
+  ( meta-cap revoke-cap block-size room -- cov-cap log-cap ior )
+    _EXT4-JRC-ROOM ! _EXT4-JRC-BSIZE !
+    2DUP _EXT4-JLOG-RECORD-MAX _EXT4-JRC-LOG !
+    DROP 1 MAX _EXT4-JRC-COV !
+    _EXT4-JRC-COV @ _EXT4-JRC-LOG @ _EXT4-JRC-BSIZE @
+    _EXT4-JWR-RETAIN-BYTES ?DUP IF NIP 0 0 ROT EXIT THEN
+    DUP _EXT4-JRC-ROOM @ U> IF DROP 0 0 VFS-E-NOMEM EXIT THEN
+    _EXT4-JRC-ROOM @ SWAP - 2/
+    _EXT4-JRC-BSIZE @ _EXT4-JWR-IMAGE-ENTRY-CELLS 2 + CELLS + /
+    _EXT4-JRC-COV +!
+    BEGIN
+        _EXT4-JRC-COV @ _EXT4-JRC-LOG @ _EXT4-JRC-BSIZE @
+        _EXT4-JWR-RETAIN-BYTES ?DUP IF NIP 0 0 ROT EXIT THEN
+        DUP _EXT4-JRC-ROOM @ U>
+    WHILE
+        DROP -1 _EXT4-JRC-COV +!
+    REPEAT
+    _EXT4-JRC-ROOM @ SWAP - 1 CELLS / _EXT4-JRC-LOG +!
+    _EXT4-JRC-COV @ _EXT4-JRC-LOG @ 0 ;
+
 : _EXT4-JWR-GEOMETRY?  ( ctx -- flag )
     DUP 0= IF DROP FALSE EXIT THEN
     DUP _EXT4-C.ARENA + @ 0= IF DROP FALSE EXIT THEN
@@ -5439,11 +5540,53 @@ VARIABLE _EXT4-JWS-MOUNT-SIZE
     _EXT4-JWS-MOUNT-BASE @ _EXT4-JWS-MOUNT-SIZE @
     MSPAN-OVERLAP? 0= ;
 
+\ A writer that keeps a committed log holds at least one transaction's
+\ overlay and binding record; its region's bytes join the tables'.
+: _EXT4-JWR-RETAIN-CAPS?  ( writer -- flag )
+    DUP _EXT4-JWR.COV-CAP + @ IF
+        DUP _EXT4-JWR.COV-CAP + @ OVER _EXT4-JWR.META-CAP + @ 1 MAX U<
+        OVER _EXT4-JWR.LOG-CAP + @
+        2 PICK _EXT4-JWR.META-CAP + @ 3 PICK _EXT4-JWR.REVOKE-CAP + @
+        _EXT4-JLOG-RECORD-MAX U< OR IF DROP FALSE EXIT THEN
+    THEN
+    DUP _EXT4-JWR.COV-CAP + @ OVER _EXT4-JWR.LOG-CAP + @
+    2 PICK _EXT4-JWR.BSIZE + @ _EXT4-JWR-RETAIN-BYTES
+    IF 2DROP FALSE EXIT THEN
+    SWAP _EXT4-JWR.COV-SLOTS + @ _EXT4-JRB-SLOTS @ <> IF
+        DROP FALSE EXIT
+    THEN
+    _EXT4-JWV-BYTES @ SWAP _EXT4-UADD? IF DROP FALSE EXIT THEN
+    _EXT4-JWV-BYTES ! TRUE ;
+
 : _EXT4-JWV-EXPECT  ( address -- )
     _EXT4-JWV-CURSOR @ <> IF 0 _EXT4-JWV-OK ! THEN ;
 
 : _EXT4-JWV-ADVANCE  ( count bytes-per-item -- )
     * _EXT4-JWV-CURSOR +! ;
+
+\ The committed log's region follows the transaction tables; a writer that
+\ keeps no log names none of it.
+: _EXT4-JWV-RETAIN  ( -- )
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-CAP + @ 0= IF
+        _EXT4-JWV-WRITER @ _EXT4-JWR.COV-SLOTS +
+        _EXT4-JWR-SIZE _EXT4-JWR.COV-SLOTS - _EXT4-BYTES-ZERO? 0= IF
+            0 _EXT4-JWV-OK !
+        THEN EXIT
+    THEN
+    _EXT4-JWV-WRITER @ _EXT4-JWR.JSUPER + @ _EXT4-JWV-EXPECT
+    1 _EXT4-JWV-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-JWV-ADVANCE
+    _EXT4-JWV-WRITER @ _EXT4-JWR.FIRST-IMAGE + @ _EXT4-JWV-EXPECT
+    1 _EXT4-JWV-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-JWV-ADVANCE
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-ENTRIES + @ _EXT4-JWV-EXPECT
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-CAP + @
+    _EXT4-JWR-IMAGE-ENTRY-CELLS CELLS _EXT4-JWV-ADVANCE
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-HASH + @ _EXT4-JWV-EXPECT
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-SLOTS + @ 1 CELLS _EXT4-JWV-ADVANCE
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-IMAGES + @ _EXT4-JWV-EXPECT
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-CAP + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-JWV-ADVANCE
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-CELLS + @ _EXT4-JWV-EXPECT
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-CAP + @ 1 CELLS _EXT4-JWV-ADVANCE ;
 
 : _EXT4-JWR-SHAPE?  ( writer -- flag )
     _EXT4-JWV-WRITER !
@@ -5483,6 +5626,7 @@ VARIABLE _EXT4-JWS-MOUNT-SIZE
     _EXT4-JWV-WRITER @ _EXT4-JWR.BSIZE + @
     _EXT4-JWR-MEASURE _EXT4-JWV-IOR ! _EXT4-JWV-BYTES !
     _EXT4-JWV-IOR @ IF FALSE EXIT THEN
+    _EXT4-JWV-WRITER @ _EXT4-JWR-RETAIN-CAPS? 0= IF FALSE EXIT THEN
     _EXT4-JWV-WRITER @ _EXT4-JWR.TOTAL + @
     _EXT4-JWV-BYTES @ <> IF FALSE EXIT THEN
     _EXT4-JWV-WRITER @ _EXT4-JWR.META-SLOTS + @
@@ -5526,6 +5670,7 @@ VARIABLE _EXT4-JWS-MOUNT-SIZE
     _EXT4-JWV-WRITER @ _EXT4-JWR.CP-DELETE-RANGES + @ _EXT4-JWV-EXPECT
     _EXT4-JWV-WRITER @ _EXT4-JWR.CP-DELETE-RANGE-CAP + @
     2 CELLS _EXT4-JWV-ADVANCE
+    _EXT4-JWV-RETAIN
     _EXT4-JWV-CURSOR @
     _EXT4-JWV-WRITER @ _EXT4-JWR.TOTAL + @
     _EXT4-JWV-WRITER @ + <> IF 0 _EXT4-JWV-OK ! THEN
@@ -5556,7 +5701,7 @@ VARIABLE _EXT4-JWS-MOUNT-SIZE
 : _EXT4-JWR-CLEAR-CP-AUTHORITY  ( writer -- )
     DUP _EXT4-JWR-ZERO-CP-DELETE-RANGES
     _EXT4-JWR.CP-MODE +
-    _EXT4-JWR-SIZE _EXT4-JWR.CP-MODE - 0 FILL ;
+    _EXT4-JWR.CP-END _EXT4-JWR.CP-MODE - 0 FILL ;
 
 : _EXT4-JWR-TRANSACTION-CLEAN?  ( writer -- flag )
     DUP _EXT4-JWR.META-CREDIT + @
@@ -5623,6 +5768,12 @@ VARIABLE _EXT4-JWV-RES-WRITER
     _EXT4-JWV-LOG-IOR ! _EXT4-JWV-LOG-EXPECTED !
     _EXT4-JWV-LOG-IOR @ 0= ;
 
+\ The ring blocks a transaction takes besides its descriptors, payloads and
+\ revokes: its commit, and the guard before it when it is the first the log
+\ holds.  A transaction appended to kept ones starts at their sentinel.
+: _EXT4-JWR-FIXED-LOG-BLOCKS  ( writer -- blocks )
+    _EXT4-JWR.LOG-TX + @ IF 1 ELSE 2 THEN ;
+
 : _EXT4-JWR-RESERVATION-COUNTS?
   ( meta-count revoke-count writer -- flag )
     _EXT4-JWV-RES-WRITER ! _EXT4-JWV-RES-REVOKE !
@@ -5635,7 +5786,8 @@ VARIABLE _EXT4-JWV-RES-WRITER
     _EXT4-JWV-RES-REVOKE @
     _EXT4-JWV-RES-WRITER @ _EXT4-JWR.BSIZE + @ 20 - 8 /
     _EXT4-JWV-CEIL/ _EXT4-JWV-LOG-ADD? 0= IF FALSE EXIT THEN
-    2 _EXT4-JWV-LOG-ADD? 0= IF FALSE EXIT THEN
+    _EXT4-JWV-RES-WRITER @ _EXT4-JWR-FIXED-LOG-BLOCKS
+    _EXT4-JWV-LOG-ADD? 0= IF FALSE EXIT THEN
     _EXT4-JWV-RES-WRITER @ _EXT4-JWR.LOG-RESERVED + @
     _EXT4-JWV-LOG-EXPECTED @ = ;
 
@@ -5654,6 +5806,7 @@ VARIABLE _EXT4-JWV-RES-WRITER
     SWAP _EXT4-JWP-GUARD-RETIRE <= AND ;
 
 : _EXT4-JWP-EMISSION?  ( phase -- flag )
+    DUP _EXT4-JWP-FIRST-BLOCK = IF DROP TRUE EXIT THEN
     DUP _EXT4-JWP-ORDERED-DATA >=
     SWAP _EXT4-JWP-COMMIT-FLUSH <= AND ;
 
@@ -5960,7 +6113,7 @@ VARIABLE _EXT4-JCA-QUERY-HOME
 \ The size every ADD seals for its target, zero in every other mode.
 : _EXT4-JWR-CP-ADD-SIZE-ZERO?  ( writer -- flag )
     _EXT4-JWR.CP-ADD-TARGET-SIZE-LO +
-    _EXT4-JWR-SIZE _EXT4-JWR.CP-ADD-TARGET-SIZE-LO -
+    _EXT4-JWR.CP-END _EXT4-JWR.CP-ADD-TARGET-SIZE-LO -
     _EXT4-BYTES-ZERO? ;
 
 \ A sealed size is a valid nonnegative 64-bit ext4 size.
@@ -6511,7 +6664,7 @@ VARIABLE _EXT4-JUA-CHILD-HOME
     _EXT4-JWR.CP-MODE + @
     DUP _EXT4-JCA-MODE ! _EXT4-JCPM-NONE = IF
         _EXT4-JCA-WRITER @ _EXT4-JWR.CP-EPOCH +
-        _EXT4-JWR-SIZE _EXT4-JWR.CP-EPOCH - _EXT4-BYTES-ZERO?
+        _EXT4-JWR.CP-END _EXT4-JWR.CP-EPOCH - _EXT4-BYTES-ZERO?
         _EXT4-JCA-WRITER @ _EXT4-JWR-CP-DELETE-RANGES-ZERO? AND EXIT
     THEN
     _EXT4-JCA-MODE @ _EXT4-JCPM-ORPHAN-ADD? IF
@@ -6721,6 +6874,72 @@ VARIABLE _EXT4-JUA-CHILD-HOME
     OVER _EXT4-JWR-COMMITTED = OR
     SWAP _EXT4-JWR-CHECKPOINTING = OR ;
 
+VARIABLE _EXT4-JWV-LOG-N
+VARIABLE _EXT4-JWV-JCTX
+
+\ The committed log's counts lie within their capacities, and a writer
+\ that keeps no transaction keeps no overlay entry or binding record.
+: _EXT4-JWV-RETAINED?  ( -- flag )
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-USED + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-CAP + @ U>
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-ACTIVE + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-USED + @ U> OR
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-USED + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-CAP + @ U> OR IF FALSE EXIT THEN
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-USED + @ 0<> EXIT
+    THEN
+    _EXT4-JWV-WRITER @ _EXT4-JWR.COV-USED + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-USED + @ OR 0= ;
+
+\ The first transaction of the writer's log: the first kept one, or else
+\ the one it holds.
+: _EXT4-JWV-FIRST-TID  ( -- tid )
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-CELLS + @ @ EXIT
+    THEN
+    _EXT4-JWV-WRITER @ _EXT4-JWR.TX-TID + @ ;
+
+\ The context's journal fields.  While the journal holds committed
+\ transactions, the kept ones and a committed one not yet kept, the context
+\ describes that log from the guard its first transaction installed, to the
+\ sentinel after its last; otherwise the journal is empty.
+: _EXT4-JWV-LOG-SHAPE?  ( -- flag )
+    _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JWV-JCTX !
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-TX + @
+    _EXT4-JWV-COMMITTED-SHAPE @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-RESERVED + @ 0<> AND IF 1+ THEN
+    DUP _EXT4-JWV-LOG-N ! 0= IF
+        _EXT4-JWV-JCTX @ _EXT4-C.J.START + @ 0= EXIT
+    THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.START + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.TAIL + @
+    _EXT4-JWV-JCTX @ _EXT4-JOURNAL-NEXT <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.SEQUENCE + @
+    _EXT4-JWV-FIRST-TID <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.HEAD + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.TAIL + @ <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.ANCHOR + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.TAIL + @ <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.CURSOR + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.HEAD + @ <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.COMMITTED + @
+    _EXT4-JWV-LOG-N @ <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.NEXT-SEQUENCE + @
+    _EXT4-JWV-WRITER @ _EXT4-JWR.NEXT-TID + @ 1+ 0xFFFFFFFF AND
+    <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.CLEANUP + @
+    _EXT4-JC-ACTIVE <> IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.WITNESS + @ DUP IF
+        _EXT4-JW-RECOVERY <> IF FALSE EXIT THEN
+        _EXT4-JWV-PHASE @
+        _EXT4-JWP-CHECKPOINT-WITNESS-CLEAR < IF FALSE EXIT THEN
+    ELSE
+        DROP
+    THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.J.PRIMARY-TORN + @ IF FALSE EXIT THEN
+    _EXT4-JWV-JCTX @ _EXT4-C.SUPER-TORN + @ 0= ;
+
 : _EXT4-JWR-RUNTIME?  ( writer -- flag )
     DUP _EXT4-JWV-WRITER !
     _EXT4-JWR.STATE + @ DUP _EXT4-JWV-STATE !
@@ -6807,45 +7026,8 @@ VARIABLE _EXT4-JUA-CHILD-HOME
         DROP FALSE EXIT
     THEN
     _EXT4-JWV-RING-CAP @ U> IF FALSE EXIT THEN
-    _EXT4-JWV-COMMITTED-SHAPE @ IF
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.START + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-START + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JOURNAL-NEXT
-        <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.SEQUENCE + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-TID + @ <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.HEAD + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-START + @ <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.ANCHOR + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-START + @ <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.CURSOR + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-CURSOR + @ <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.COMMITTED + @
-        1 <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @
-        _EXT4-C.J.NEXT-SEQUENCE + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-TID + @ 2 +
-        0xFFFFFFFF AND <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.CLEANUP + @
-        _EXT4-JC-ACTIVE <> IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @
-        _EXT4-C.J.WITNESS + @ DUP IF
-            _EXT4-JW-RECOVERY <> IF FALSE EXIT THEN
-            _EXT4-JWV-PHASE @
-            _EXT4-JWP-CHECKPOINT-WITNESS-CLEAR < IF FALSE EXIT THEN
-        ELSE
-            DROP
-        THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @
-        _EXT4-C.J.PRIMARY-TORN + @ IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.SUPER-TORN + @ IF
-            FALSE EXIT
-        THEN
-    ELSE
-        _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-C.J.START + @ IF
-            FALSE EXIT
-        THEN
-    THEN
+    _EXT4-JWV-RETAINED? 0= IF FALSE EXIT THEN
+    _EXT4-JWV-LOG-SHAPE? 0= IF FALSE EXIT THEN
     _EXT4-JWV-STATE @ _EXT4-JWR-IDLE = IF
         _EXT4-JWV-WRITER @ _EXT4-JWR-IDLE-CLEAN? EXIT
     THEN
@@ -6881,7 +7063,9 @@ VARIABLE _EXT4-JUA-CHILD-HOME
     THEN
     _EXT4-JWV-COMMITTED-SHAPE @ IF
         _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-RESERVED + @ 0= IF
-            FALSE EXIT
+            \ A checkpoint of the kept log holds no transaction of its own.
+            _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-TX + @ 0= IF FALSE EXIT THEN
+            _EXT4-JWV-WRITER @ _EXT4-JWR-TRANSACTION-CLEAN? EXIT
         THEN
         _EXT4-JWV-WRITER @ _EXT4-JWR-ACTUAL-RESERVATION? 0= IF
             FALSE EXIT
@@ -6890,8 +7074,10 @@ VARIABLE _EXT4-JUA-CHILD-HOME
         _EXT4-JWV-RING-POS? 0= IF FALSE EXIT THEN
         _EXT4-JWV-WRITER @ _EXT4-JWR.TX-CURSOR + @
         _EXT4-JWV-RING-POS? 0= IF FALSE EXIT THEN
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TAIL + @
-        _EXT4-JWV-WRITER @ _EXT4-JWR.TX-START + @ <> IF FALSE EXIT THEN
+        _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-TX + @ 0= IF
+            _EXT4-JWV-WRITER @ _EXT4-JWR.TAIL + @
+            _EXT4-JWV-WRITER @ _EXT4-JWR.TX-START + @ <> IF FALSE EXIT THEN
+        THEN
         _EXT4-JWV-WRITER @ _EXT4-JWR.TX-START + @
         _EXT4-JWV-WRITER @ _EXT4-JWR.LOG-RESERVED + @
         _EXT4-JWV-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JOURNAL-ADVANCE
@@ -6935,6 +7121,9 @@ VARIABLE _EXT4-JWN-BYTES
 VARIABLE _EXT4-JWN-IOR
 VARIABLE _EXT4-JWN-WRITER
 VARIABLE _EXT4-JWN-CURSOR
+VARIABLE _EXT4-JWN-COV
+VARIABLE _EXT4-JWN-LOG
+VARIABLE _EXT4-JWN-SLOTS
 
 : _EXT4-JWR-MATCH?  ( writer -- flag )
     DUP _EXT4-JWR-VALID? 0= IF DROP FALSE EXIT THEN
@@ -6970,6 +7159,25 @@ VARIABLE _EXT4-JWN-CURSOR
     DUP _EXT4-JWR.SCRATCH-B + @ OVER _EXT4-JWR.BSIZE + @ 0 FILL
     _EXT4-JWR-ZERO-CP-DELETE-RANGES ;
 
+\ Scrub the committed log: the overlay entries and images and the binding
+\ cells in use, the hash, and both images, when the log held anything.
+: _EXT4-JWR-ZERO-RETAINED  ( writer -- )
+    DUP _EXT4-JWR.COV-CAP + @ 0= IF DROP EXIT THEN
+    DUP _EXT4-JWR.LOG-USED + @ OVER _EXT4-JWR.COV-USED + @ OR
+    OVER _EXT4-JWR.LOG-TX + @ OR 0= IF DROP EXIT THEN
+    DUP _EXT4-JWR.COV-ENTRIES + @
+    OVER _EXT4-JWR.COV-USED + @ _EXT4-JWR-IMAGE-ENTRY-CELLS CELLS * 0 FILL
+    DUP _EXT4-JWR.COV-HASH + @ OVER _EXT4-JWR.COV-SLOTS + @ CELLS 0 FILL
+    DUP _EXT4-JWR.COV-IMAGES + @
+    OVER _EXT4-JWR.COV-USED + @ 2 PICK _EXT4-JWR.BSIZE + @ * 0 FILL
+    DUP _EXT4-JWR.LOG-CELLS + @ OVER _EXT4-JWR.LOG-USED + @ CELLS 0 FILL
+    DUP _EXT4-JWR.JSUPER + @ OVER _EXT4-JWR.BSIZE + @ 0 FILL
+    DUP _EXT4-JWR.FIRST-IMAGE + @ OVER _EXT4-JWR.BSIZE + @ 0 FILL
+    0 OVER _EXT4-JWR.COV-USED + !
+    0 OVER _EXT4-JWR.COV-ACTIVE + !
+    0 OVER _EXT4-JWR.LOG-USED + !
+    0 SWAP _EXT4-JWR.LOG-TX + ! ;
+
 : _EXT4-JWR-REBASE-IDLE  ( writer -- writer )
     DUP _EXT4-JWR-ZERO-OWNED
     DUP _EXT4-JWR-CLEAR-CP-AUTHORITY
@@ -6987,6 +7195,9 @@ VARIABLE _EXT4-JWN-CURSOR
     0 OVER _EXT4-JWR.TX-CURSOR + !
     0 OVER _EXT4-JWR.TX-TID + !
     0 OVER _EXT4-JWR.PHASE + !
+    \ A writer that keeps committed transactions keeps its place in the
+    \ ring after them; an empty journal starts the ring again.
+    DUP _EXT4-JWR.LOG-TX + @ IF EXIT THEN
     _EXT4-JWN-HEAD @ DUP 2 PICK _EXT4-JWR.HEAD + !
     OVER _EXT4-JWR.TAIL + !
     _EXT4-JWN-FREE @ OVER _EXT4-JWR.FREE + !
@@ -7005,6 +7216,7 @@ VARIABLE _EXT4-JWN-CURSOR
         VFS-E-INVALID EXIT
     THEN
     _EXT4-JWN-CTX @ _EXT4-C.BSIZE + @ _EXT4-JWN-BSIZE !
+    0 _EXT4-JWN-COV ! 0 _EXT4-JWN-LOG ! 0 _EXT4-JWN-SLOTS !
     _EXT4-JWN-META @ _EXT4-JWN-DATA @ _EXT4-JWN-REVOKE @
     _EXT4-JWN-BSIZE @
     _EXT4-JWR-MEASURE _EXT4-JWN-IOR ! _EXT4-JWN-BYTES !
@@ -7023,6 +7235,24 @@ VARIABLE _EXT4-JWN-CURSOR
             DROP VFS-E-INVALID EXIT
         THEN
     THEN _EXT4-JWN-HEAD ! 0 ;
+
+\ Lay the committed log's region out from the cursor, when the writer keeps
+\ one.
+: _EXT4-JWN-LAY  ( field bytes -- )
+    _EXT4-JWN-CURSOR @ ROT _EXT4-JWN-WRITER @ + ! _EXT4-JWN-CURSOR +! ;
+
+: _EXT4-JWN-LAY-RETAIN  ( -- )
+    _EXT4-JWN-COV @ 0= IF EXIT THEN
+    _EXT4-JWN-COV @ _EXT4-JWN-WRITER @ _EXT4-JWR.COV-CAP + !
+    _EXT4-JWN-SLOTS @ _EXT4-JWN-WRITER @ _EXT4-JWR.COV-SLOTS + !
+    _EXT4-JWN-LOG @ _EXT4-JWN-WRITER @ _EXT4-JWR.LOG-CAP + !
+    _EXT4-JWR.JSUPER _EXT4-JWN-BSIZE @ _EXT4-JWN-LAY
+    _EXT4-JWR.FIRST-IMAGE _EXT4-JWN-BSIZE @ _EXT4-JWN-LAY
+    _EXT4-JWR.COV-ENTRIES
+    _EXT4-JWN-COV @ _EXT4-JWR-IMAGE-ENTRY-CELLS CELLS * _EXT4-JWN-LAY
+    _EXT4-JWR.COV-HASH _EXT4-JWN-SLOTS @ CELLS _EXT4-JWN-LAY
+    _EXT4-JWR.COV-IMAGES _EXT4-JWN-COV @ _EXT4-JWN-BSIZE @ * _EXT4-JWN-LAY
+    _EXT4-JWR.LOG-CELLS _EXT4-JWN-LOG @ CELLS _EXT4-JWN-LAY ;
 
 \ Construct one complete writer layout at an already-owned exact span.  This
 \ word neither allocates nor publishes the context pointer.
@@ -7074,6 +7304,7 @@ VARIABLE _EXT4-JWN-CURSOR
     _EXT4-JWM-CP-RANGE-CAP @
     _EXT4-JWN-WRITER @ _EXT4-JWR.CP-DELETE-RANGE-CAP + !
     _EXT4-JWM-CP-RANGE-CAP @ 2 CELLS * _EXT4-JWN-CURSOR +!
+    _EXT4-JWN-LAY-RETAIN
     _EXT4-JWN-CURSOR @
     _EXT4-JWN-WRITER @ _EXT4-JWN-BYTES @ + <> IF
         0 _EXT4-JWN-WRITER @ _EXT4-JWR.MAGIC + !
@@ -7105,6 +7336,20 @@ VARIABLE _EXT4-JAL-IOR
     0 _EXT4-JAL-CTX @ _EXT4-C.J.WRITER-ARENA + !
     _EXT4-JAL-ALLOCATION @ ?DUP IF _EXT4-JWN-BYTES @ 0 FILL THEN
     _EXT4-JAL-ARENA @ _EXT4-JAL-MARK @ ARENA-ROLLBACK ;
+
+\ A dedicated writer keeps its committed log in everything its arena holds
+\ beyond the transaction tables.
+: _EXT4-JWR-SIZE-RETAIN  ( -- ior )
+    _EXT4-JAL-ARENA @ A.BASE @ _EXT4-JAL-ARENA @ A.SIZE @ +
+    _EXT4-JAL-MARK @ - _EXT4-JWN-BYTES @ -
+    DUP 0< IF DROP VFS-E-NOMEM EXIT THEN
+    >R _EXT4-JWN-META @ _EXT4-JWN-REVOKE @ _EXT4-JWN-BSIZE @ R>
+    _EXT4-JWR-RETAIN-CAPS ?DUP IF NIP NIP EXIT THEN
+    _EXT4-JWN-LOG ! _EXT4-JWN-COV !
+    _EXT4-JWN-COV @ _EXT4-JWN-LOG @ _EXT4-JWN-BSIZE @
+    _EXT4-JWR-RETAIN-BYTES ?DUP IF NIP EXIT THEN
+    _EXT4-JRB-SLOTS @ _EXT4-JWN-SLOTS !
+    _EXT4-JWN-BYTES +! 0 ;
 
 \ Allocate exactly once in an explicitly selected store.  The caller has
 \ already applied any dedicated-arena admission policy; this shared boundary
@@ -7148,6 +7393,9 @@ VARIABLE _EXT4-JAL-IOR
     DUP A.BASE @ OVER A.SIZE @ + _EXT4-JAL-MARK @ U< IF
         DROP 0 VFS-E-INVALID EXIT
     THEN DROP
+    _EXT4-JAL-KIND @ _EXT4-JWR-STORE-DEDICATED = IF
+        _EXT4-JWR-SIZE-RETAIN ?DUP IF 0 SWAP EXIT THEN
+    THEN
     _EXT4-JWN-BYTES @ 7 AND IF 0 VFS-E-CORRUPT EXIT THEN
     _EXT4-JAL-MARK @ _EXT4-JWN-BYTES @ MSPAN-NONWRAPPING? 0= IF
         0 VFS-E-NOMEM EXIT
@@ -7260,6 +7508,7 @@ VARIABLE _EXT4-JMR-WRITE-ACTIVE
         THEN
     THEN _EXT4-JMR-HEAD !
     _EXT4-JMR-WRITER @ _EXT4-JWR-ZERO-OWNED
+    _EXT4-JMR-WRITER @ _EXT4-JWR-ZERO-RETAINED
     _EXT4-JMR-WRITER @ _EXT4-JWR-CLEAR-CP-AUTHORITY
     0 _EXT4-JMR-WRITER @ _EXT4-JWR.FAULT + !
     0 _EXT4-JMR-WRITER @ _EXT4-JWR.META-CREDIT + !
@@ -7417,7 +7666,8 @@ VARIABLE _EXT4-JLG-ADD
         2DROP 0 VFS-E-INVALID EXIT
     THEN
     _EXT4-JLG-WRITER @ _EXT4-JWR.BSIZE + @
-    _EXT4-JTX-LOG-BLOCKS-FOR ;
+    _EXT4-JTX-LOG-BLOCKS-FOR DUP IF EXIT THEN
+    DROP 2 - _EXT4-JLG-WRITER @ _EXT4-JWR-FIXED-LOG-BLOCKS + 0 ;
 
 VARIABLE _EXT4-JPC-META
 VARIABLE _EXT4-JPC-DATA
@@ -7484,9 +7734,12 @@ VARIABLE _EXT4-EWB-REVOKE
 VARIABLE _EXT4-EWB-V
 VARIABLE _EXT4-EWB-CTX
 
-\ Return the exact storage required by one caller-selected capacity tuple,
-\ but only when that complete tuple also fits the authenticated journal's
-\ ring and advertised transaction limits.
+\ Return the least storage one caller-selected capacity tuple needs, but only
+\ when that complete tuple also fits the authenticated journal's ring and
+\ advertised transaction limits: the transaction tables, and a committed log
+\ that holds one transaction.  A writer keeps its committed log in whatever
+\ its arena holds beyond the tables, so a larger arena defers checkpoints
+\ longer.
 : EXT4-WRITER-WORKSPACE-BYTES?
   ( meta-cap data-cap revoke-cap vfs -- bytes ior )
     _EXT4-EWB-V ! _EXT4-EWB-REVOKE !
@@ -7503,7 +7756,9 @@ VARIABLE _EXT4-EWB-CTX
     _EXT4-EWB-META @ _EXT4-EWB-DATA @ _EXT4-EWB-REVOKE @
     _EXT4-EWB-CTX @ _EXT4-JTX-PREFLIGHT-JOURNAL
     ?DUP IF 0 SWAP EXIT THEN
-    _EXT4-JPC-BYTES @ 0 ;
+    _EXT4-EWB-META @ _EXT4-EWB-REVOKE @ _EXT4-JPC-BSIZE @
+    _EXT4-JWR-RETAIN-MIN ?DUP IF NIP 0 SWAP EXIT THEN
+    _EXT4-JPC-BYTES @ _EXT4-UADD? DUP IF NIP 0 SWAP THEN ;
 
 VARIABLE _EXT4-BWA-ARENA
 VARIABLE _EXT4-BWA-META
@@ -7699,7 +7954,8 @@ VARIABLE _EXT4-JB-IOR
     _EXT4-C.J.MAX-TRANSACTION + @ ?DUP IF
         \ s_max_transaction bounds JBD2 records; the private guard is not a
         \ record and therefore does not consume that advertised limit.
-        _EXT4-JB-LOG @ 1- SWAP U> IF 0 VFS-E-NOSPC EXIT THEN
+        _EXT4-JB-LOG @ _EXT4-JB-WRITER @ _EXT4-JWR-FIXED-LOG-BLOCKS 1- -
+        SWAP U> IF 0 VFS-E-NOSPC EXIT THEN
     THEN
     _EXT4-JB-WRITER @ _EXT4-JWR.CTX + @
     _EXT4-C.J.MAX-TRANS-DATA + @ ?DUP IF
@@ -7757,6 +8013,148 @@ VARIABLE _EXT4-JHV-WRITER
 : _EXT4-JWR-DATA-IMAGE  ( index writer -- image )
     DUP _EXT4-JWR.BSIZE + @ ROT *
     SWAP _EXT4-JWR.DATA-IMAGES + @ + ;
+
+\ ---------------------------------------------------------------------
+\  The committed overlay and binding records
+\ ---------------------------------------------------------------------
+\
+\ A dedicated writer keeps committed transactions in the journal until a
+\ checkpoint writes their metadata home.  Its overlay holds the newest
+\ committed image of each such home, entered in the order the log first
+\ names it, and every read of the mount serves that image in place of the
+\ home's media contents (vfs-ext4-admission.f).  Its binding records keep,
+\ for each committed transaction in log order, what the checkpoint's
+\ lockstep scan requires the log to hold.  An image entering or leaving the
+\ overlay changes what a read of its home answers, so it is shown to the
+\ write watch and starts a new map epoch, as a write of the home is.
+
+: _EXT4-JWR-COV-ENTRY  ( index writer -- entry )
+    _EXT4-JWR.COV-ENTRIES + @ _EXT4-JWR-IMAGE-ENTRY-CELLS
+    _EXT4-JTX-ENTRY ;
+
+: _EXT4-JWR-COV-IMAGE  ( index writer -- image )
+    DUP _EXT4-JWR.BSIZE + @ ROT *
+    SWAP _EXT4-JWR.COV-IMAGES + @ + ;
+
+\ HOME's overlay entry, active or cancelled.
+: _EXT4-JWR-COV-FIND  ( home writer -- index found? ior )
+    >R R@ _EXT4-JWR.COV-ENTRIES + @ _EXT4-JWR-IMAGE-ENTRY-CELLS
+    R@ _EXT4-JWR.COV-HASH + @ R@ _EXT4-JWR.COV-SLOTS + @
+    R> _EXT4-JWR.COV-USED + @ _EXT4-JTX-HASH-FIND ;
+
+VARIABLE _EXT4-OVL-WRITER
+
+\ The committed image of BLOCK the context's current writer holds, or 0.
+: _EXT4-OV-LOOKUP  ( block ctx -- image|0 ior )
+    DUP _EXT4-C.J.WRITER-CURRENT + @ 0= IF 2DROP 0 0 EXIT THEN
+    _EXT4-C.J.WRITER + @ DUP _EXT4-OVL-WRITER ! 0= IF DROP 0 0 EXIT THEN
+    _EXT4-OVL-WRITER @ _EXT4-JWR.COV-ACTIVE + @ 0= IF DROP 0 0 EXIT THEN
+    _EXT4-OVL-WRITER @ _EXT4-JWR-COV-FIND ?DUP IF NIP NIP 0 SWAP EXIT THEN
+    0= IF DROP 0 0 EXIT THEN
+    DUP _EXT4-OVL-WRITER @ _EXT4-JWR-COV-ENTRY CELL+ @
+    _EXT4-JE-ACTIVE <> IF DROP 0 0 EXIT THEN
+    _EXT4-OVL-WRITER @ _EXT4-JWR-COV-IMAGE 0 ;
+' _EXT4-OV-LOOKUP _EXT4-OV-XT !
+
+VARIABLE _EXT4-RSU-CTX
+
+\ The primary superblock as a reload reads it, through the overlay as every
+\ block read is: the overlay's image of the block that holds it, or the
+\ medium's sectors 2 and 3.
+: _EXT4-READ-SUPER  ( ctx -- ior )
+    _EXT4-RSU-CTX !
+    _EXT4-RB-MEDIA @ 0= IF
+        _EXT4-RSU-CTX @ _EXT4-PRIMARY-SUPER-BLOCK _EXT4-RSU-CTX @
+        _EXT4-OV-LOOKUP ?DUP IF NIP EXIT THEN
+        ?DUP IF
+            _EXT4-RSU-CTX @ _EXT4-PRIMARY-SUPER-OFF +
+            _EXT4-RSU-CTX @ _EXT4-C.SB + 1024 MOVE 0 EXIT
+        THEN
+    THEN
+    _EXT4-RSU-CTX @ _EXT4-C.SB + 2 2 _EXT4-READ-SECTORS ;
+
+\ Show HOME's sectors to everything that keeps what it read.
+: _EXT4-JWR-NOTE-HOME  ( home writer -- )
+    _EXT4-JWR.CTX + @ _EXT4-C.SPB + @ TUCK * SWAP _EXT4-NOTE-SECTORS ;
+
+\ Show every home the overlay holds, active or cancelled.
+: _EXT4-JWR-NOTE-COV  ( writer -- )
+    DUP _EXT4-JWR.COV-USED + @ 0 ?DO
+        I OVER _EXT4-JWR-COV-ENTRY @ OVER _EXT4-JWR-NOTE-HOME
+    LOOP DROP ;
+
+VARIABLE _EXT4-JCV-WRITER
+VARIABLE _EXT4-JCV-HOME
+VARIABLE _EXT4-JCV-IMAGE
+VARIABLE _EXT4-JCV-CRC
+VARIABLE _EXT4-JCV-INDEX
+
+\ Make IMAGE, whose CRC32C is CRC, HOME's committed image.
+: _EXT4-JWR-COV-PUT  ( image crc home writer -- ior )
+    _EXT4-JCV-WRITER ! _EXT4-JCV-HOME ! _EXT4-JCV-CRC !
+    _EXT4-JCV-IMAGE !
+    _EXT4-JCV-HOME @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-FIND
+    ?DUP IF NIP NIP EXIT THEN
+    IF
+        DUP _EXT4-JCV-INDEX !
+        _EXT4-JCV-WRITER @ _EXT4-JWR-COV-ENTRY CELL+ DUP @
+        _EXT4-JE-ACTIVE <> IF
+            _EXT4-JE-ACTIVE SWAP !
+            1 _EXT4-JCV-WRITER @ _EXT4-JWR.COV-ACTIVE + +!
+        ELSE
+            DROP
+        THEN
+    ELSE
+        DROP _EXT4-JCV-WRITER @ _EXT4-JWR.COV-USED + @ _EXT4-JCV-INDEX !
+        _EXT4-JCV-INDEX @
+        _EXT4-JCV-WRITER @ _EXT4-JWR.COV-CAP + @ U< 0= IF
+            VFS-E-NOSPC EXIT
+        THEN
+        _EXT4-JCV-HOME @ _EXT4-JCV-INDEX @
+        _EXT4-JCV-WRITER @ _EXT4-JWR.COV-HASH + @
+        _EXT4-JCV-WRITER @ _EXT4-JWR.COV-SLOTS + @
+        _EXT4-JTX-HASH-INSERT ?DUP IF EXIT THEN
+        _EXT4-JCV-INDEX @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-ENTRY
+        _EXT4-JCV-HOME @ OVER ! _EXT4-JE-ACTIVE SWAP CELL+ !
+        1 _EXT4-JCV-WRITER @ _EXT4-JWR.COV-USED + +!
+        1 _EXT4-JCV-WRITER @ _EXT4-JWR.COV-ACTIVE + +!
+    THEN
+    _EXT4-JCV-CRC @
+    _EXT4-JCV-INDEX @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-ENTRY 2 CELLS + !
+    _EXT4-JCV-IMAGE @
+    _EXT4-JCV-INDEX @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-IMAGE
+    _EXT4-JCV-WRITER @ _EXT4-JWR.BSIZE + @ MOVE
+    _EXT4-JCV-HOME @ _EXT4-JCV-WRITER @ _EXT4-JWR-NOTE-HOME 0 ;
+
+\ A committed revoke takes HOME's image out of the overlay: the block was
+\ freed, and its home keeps what the medium holds until it is reused.
+: _EXT4-JWR-COV-CANCEL  ( home writer -- ior )
+    _EXT4-JCV-WRITER ! _EXT4-JCV-HOME !
+    _EXT4-JCV-HOME @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-FIND
+    ?DUP IF NIP NIP EXIT THEN
+    0= IF DROP 0 EXIT THEN
+    DUP _EXT4-JCV-INDEX !
+    _EXT4-JCV-WRITER @ _EXT4-JWR-COV-ENTRY CELL+ DUP @
+    _EXT4-JE-ACTIVE <> IF DROP 0 EXIT THEN
+    _EXT4-JE-CANCELLED SWAP !
+    -1 _EXT4-JCV-WRITER @ _EXT4-JWR.COV-ACTIVE + +!
+    _EXT4-JCV-INDEX @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-IMAGE
+    _EXT4-JCV-WRITER @ _EXT4-JWR.BSIZE + @ 0 FILL
+    0 _EXT4-JCV-INDEX @ _EXT4-JCV-WRITER @ _EXT4-JWR-COV-ENTRY 2 CELLS + !
+    _EXT4-JCV-HOME @ _EXT4-JCV-WRITER @ _EXT4-JWR-NOTE-HOME 0 ;
+
+\ Append one cell to the binding records.
+: _EXT4-JLOG-CELL,  ( x writer -- )
+    DUP _EXT4-JWR.LOG-USED + @ CELLS OVER _EXT4-JWR.LOG-CELLS + @ +
+    ROT SWAP ! 1 SWAP _EXT4-JWR.LOG-USED + +! ;
+
+\ The free overlay entries and binding cells.
+: _EXT4-JWR-COV-FREE  ( writer -- n )
+    DUP _EXT4-JWR.COV-CAP + @ SWAP _EXT4-JWR.COV-USED + @ - ;
+
+: _EXT4-JWR-LOG-FREE  ( writer -- cells )
+    DUP _EXT4-JWR.LOG-CAP + @ SWAP _EXT4-JWR.LOG-USED + @ - ;
+
 
 VARIABLE _EXT4-JTV-WRITER
 VARIABLE _EXT4-JTV-ENTRIES
@@ -8361,9 +8759,88 @@ VARIABLE _EXT4-JSB-IOR
     0 _EXT4-JSB-REVOKE-INDEX !
     0 _EXT4-JSB-REVOKE-BOUND ! ;
 
+\ A checkpoint of a kept log binds the scan to the writer's binding records
+\ instead: each transaction in log order, with its TID, the home and image
+\ CRC32C of each metadata block in emission order, then each revoke, then
+\ its commit followed by the sentinel position the record names.
+VARIABLE _EXT4-JSB-LOGW
+0 _EXT4-JSB-LOGW !
+VARIABLE _EXT4-JSB-CELL
+VARIABLE _EXT4-JSB-META-LEFT
+VARIABLE _EXT4-JSB-REVOKE-LEFT
+VARIABLE _EXT4-JSB-SENTINEL
+VARIABLE _EXT4-JSB-OPEN
+VARIABLE _EXT4-JSB-TXS
+
+: _EXT4-JSCAN-BIND-LOG  ( writer -- )
+    _EXT4-JSB-LOGW ! 0 _EXT4-JSB-CELL ! 0 _EXT4-JSB-OPEN !
+    0 _EXT4-JSB-TXS ! 0 _EXT4-JSB-META-LEFT ! 0 _EXT4-JSB-REVOKE-LEFT ! ;
+
+: _EXT4-JSB-NEXT-CELL  ( -- x )
+    _EXT4-JSB-CELL @ CELLS _EXT4-JSB-LOGW @ _EXT4-JWR.LOG-CELLS + @ + @
+    1 _EXT4-JSB-CELL +! ;
+
+\ The scan has met a block of the current transaction; open its record.
+: _EXT4-JSB-OPEN-RECORD  ( -- ior )
+    _EXT4-JSB-OPEN @ IF 0 EXIT THEN
+    _EXT4-JSB-CELL @ _EXT4-JLOG-HEADER-CELLS +
+    _EXT4-JSB-LOGW @ _EXT4-JWR.LOG-USED + @ U> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JSB-NEXT-CELL _EXT4-JS-SEQUENCE @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JSB-NEXT-CELL DROP
+    _EXT4-JSB-NEXT-CELL _EXT4-JSB-SENTINEL !
+    _EXT4-JSB-NEXT-CELL _EXT4-JSB-META-LEFT !
+    _EXT4-JSB-NEXT-CELL _EXT4-JSB-REVOKE-LEFT !
+    _EXT4-JSB-CELL @ _EXT4-JSB-META-LEFT @ 2* +
+    _EXT4-JSB-REVOKE-LEFT @ +
+    _EXT4-JSB-LOGW @ _EXT4-JWR.LOG-USED + @ U> IF VFS-E-CORRUPT EXIT THEN
+    -1 _EXT4-JSB-OPEN ! 0 ;
+
+: _EXT4-JSB-LOG-METADATA  ( payload home -- ior )
+    _EXT4-JSB-HOME ! _EXT4-JSB-PAYLOAD !
+    _EXT4-JSB-OPEN-RECORD ?DUP IF EXIT THEN
+    _EXT4-JSB-META-LEFT @ 0= IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JSB-NEXT-CELL _EXT4-JSB-HOME @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JSB-PAYLOAD @ _EXT4-JSB-LOGW @ _EXT4-JTX-IMAGE-CRC
+    ?DUP IF NIP EXIT THEN
+    _EXT4-JSB-NEXT-CELL <> IF VFS-E-CORRUPT EXIT THEN
+    -1 _EXT4-JSB-META-LEFT +! 0 ;
+
+: _EXT4-JSB-LOG-REVOKE  ( home -- ior )
+    _EXT4-JSB-HOME !
+    _EXT4-JSB-OPEN-RECORD ?DUP IF EXIT THEN
+    _EXT4-JSB-META-LEFT @ _EXT4-JSB-REVOKE-LEFT @ 0= OR IF
+        VFS-E-CORRUPT EXIT
+    THEN
+    _EXT4-JSB-NEXT-CELL _EXT4-JSB-HOME @ <> IF VFS-E-CORRUPT EXIT THEN
+    -1 _EXT4-JSB-REVOKE-LEFT +! 0 ;
+
+\ A commit closes the current record: every block it names has appeared,
+\ and the log continues at the record's sentinel.
+: _EXT4-JSCAN-BIND-COMMIT  ( -- ior )
+    _EXT4-JSB-LOGW @ 0= IF 0 EXIT THEN
+    _EXT4-JSB-OPEN-RECORD ?DUP IF EXIT THEN
+    _EXT4-JSB-META-LEFT @ _EXT4-JSB-REVOKE-LEFT @ OR IF
+        VFS-E-CORRUPT EXIT
+    THEN
+    _EXT4-JS-POS @ _EXT4-JSB-SENTINEL @ <> IF VFS-E-CORRUPT EXIT THEN
+    0 _EXT4-JSB-OPEN ! 1 _EXT4-JSB-TXS +! 0 ;
+
+\ Withdraw the log binding, after a scan error too.  On success every
+\ record has been bound whole, once.
+: _EXT4-JSCAN-BIND-LOG-FINISH  ( scan-ior -- ior )
+    DUP 0= IF
+        _EXT4-JSB-OPEN @
+        _EXT4-JSB-CELL @ _EXT4-JSB-LOGW @ _EXT4-JWR.LOG-USED + @ <> OR
+        _EXT4-JSB-TXS @ _EXT4-JSB-LOGW @ _EXT4-JWR.LOG-TX + @ <> OR IF
+            DROP VFS-E-CORRUPT
+        THEN
+    THEN
+    0 _EXT4-JSB-LOGW ! ;
+
 \ Compare the logical, unescaped descriptor stream in the same deterministic
 \ order used by emission.  Cancelled retained entries never entered the log.
 : _EXT4-JSCAN-BIND-METADATA  ( payload home -- ior )
+    _EXT4-JSB-LOGW @ IF _EXT4-JSB-LOG-METADATA EXIT THEN
     _EXT4-JSB-HOME ! _EXT4-JSB-PAYLOAD !
     _EXT4-JSB-WRITER @ 0= IF 0 EXIT THEN
     BEGIN
@@ -8393,6 +8870,7 @@ VARIABLE _EXT4-JSB-IOR
 \ with the next admissible retained home rejects duplicates, omissions, and
 \ any reordered or substituted revoke identity without allocating a seen set.
 : _EXT4-JSCAN-BIND-REVOKE  ( home -- ior )
+    _EXT4-JSB-LOGW @ IF _EXT4-JSB-LOG-REVOKE EXIT THEN
     _EXT4-JSB-HOME !
     _EXT4-JSB-WRITER @ 0= IF 0 EXIT THEN
     _EXT4-JSB-HOME @ _EXT4-JSB-WRITER @ _EXT4-JTX-HOME? 0= IF
@@ -8556,7 +9034,7 @@ VARIABLE _EXT4-RAP-CTX
             DROP EXT4-D-JOURNAL _EXT4-UNSUPPORTED EXIT
         THEN
         _EXT4-JS-TX-REVOKES !
-        _EXT4-JSB-WRITER @ 0= IF 0 EXIT THEN
+        _EXT4-JSB-WRITER @ _EXT4-JSB-LOGW @ OR 0= IF 0 EXIT THEN
         16 _EXT4-JS-REVOKE-OFF !
         _EXT4-JS-REVOKE-COUNT @ 0 ?DO
             _EXT4-JS-CTX @ _EXT4-C.BLOCK +
@@ -8738,6 +9216,7 @@ VARIABLE _EXT4-RAP-CTX
                 EXT4-D-JOURNAL _EXT4-CORRUPT EXIT
             THEN
             1 _EXT4-JS-DONE +!
+            _EXT4-JSCAN-BIND-COMMIT ?DUP IF EXIT THEN
             _EXT4-JS-PASS @ _EXT4-JSCAN-PREFLIGHT = IF
                 _EXT4-JS-DONE @
                 _EXT4-JS-CTX @ _EXT4-C.J.COMMITTED + !
@@ -9162,7 +9641,9 @@ VARIABLE _EXT4-JWF-WRITER
 \ committed: its commit published and then failed the writer's own check,
 \ before any home was written, so the record cannot be trusted to name the
 \ homes a remount will replay.  A fault before the commit record gates
-\ nothing.
+\ nothing.  A writer that keeps committed transactions checkpoints them
+\ together from its overlay, so after a fault in that checkpoint every home
+\ the overlay holds as active answers the fault.
 VARIABLE _EXT4-FG-BLOCK
 VARIABLE _EXT4-FG-CTX
 VARIABLE _EXT4-FG-WRITER
@@ -9176,13 +9657,21 @@ VARIABLE _EXT4-FG-FAULT
     _EXT4-FG-WRITER @ _EXT4-JWR.FAULT + @ ?DUP 0= IF VFS-E-CORRUPT THEN
     _EXT4-FG-FAULT !
     _EXT4-FG-WRITER @ _EXT4-JWR.PHASE + @ _EXT4-JWP-CHECKPOINT? 0= IF
-        _EXT4-FG-CTX @ _EXT4-C.J.COMMITTED + @ 1 = IF
+        _EXT4-FG-CTX @ _EXT4-C.J.COMMITTED + @
+        _EXT4-FG-WRITER @ _EXT4-JWR.LOG-TX + @ U> IF
             _EXT4-FG-FAULT @
         ELSE
             0
         THEN EXIT
     THEN
     _EXT4-FG-WRITER @ _EXT4-JWR-SHAPE? 0= IF _EXT4-FG-FAULT @ EXIT THEN
+    _EXT4-FG-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        _EXT4-FG-BLOCK @ _EXT4-FG-WRITER @ _EXT4-JWR-COV-FIND
+        ?DUP IF DROP 2DROP _EXT4-FG-FAULT @ EXIT THEN
+        0= IF DROP 0 EXIT THEN
+        _EXT4-FG-WRITER @ _EXT4-JWR-COV-ENTRY CELL+ @
+        _EXT4-JE-ACTIVE = IF _EXT4-FG-FAULT @ ELSE 0 THEN EXIT
+    THEN
     _EXT4-FG-WRITER @ _EXT4-JWR.META-USED + @
     _EXT4-FG-WRITER @ _EXT4-JWR.META-CAP + @ U> IF _EXT4-FG-FAULT @ EXIT THEN
     _EXT4-FG-BLOCK @
@@ -9623,10 +10112,18 @@ VARIABLE _EXT4-JEP-SENTINEL
     _EXT4-JEP-CTX @ _EXT4-C.J.WRITE-ACTIVE + @ 0= IF
         VFS-E-INVALID EXIT
     THEN
-    _EXT4-JEP-CTX @ _EXT4-C.J.START + @ IF VFS-E-CORRUPT EXIT THEN
+    \ A transaction appended to kept ones finds their log, which the
+    \ writer's own check has matched to the context.  An orphan-mode
+    \ transaction's certificates bind it to its own checkpoint, so it
+    \ starts from an empty journal.
+    _EXT4-JEP-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        _EXT4-JEP-WRITER @ _EXT4-JWR.CP-MODE + @ IF VFS-E-BUSY EXIT THEN
+    ELSE
+        _EXT4-JEP-CTX @ _EXT4-C.J.START + @ IF VFS-E-CORRUPT EXIT THEN
+        _EXT4-JEP-CTX @ _EXT4-C.J.CLEANUP + @ IF VFS-E-BUSY EXIT THEN
+    THEN
     _EXT4-JEP-CTX @ _EXT4-C.J.WITNESS + @ IF VFS-E-BUSY EXIT THEN
-    _EXT4-JEP-CTX @ _EXT4-C.J.PRIMARY-TORN + @
-    _EXT4-JEP-CTX @ _EXT4-C.J.CLEANUP + @ OR IF VFS-E-BUSY EXIT THEN
+    _EXT4-JEP-CTX @ _EXT4-C.J.PRIMARY-TORN + @ IF VFS-E-BUSY EXIT THEN
     _EXT4-JEP-CTX @ _EXT4-C.SUPER-TORN + @ IF VFS-E-CORRUPT EXIT THEN
     _EXT4-IO-VFS @ DUP 0= IF DROP VFS-E-INVALID EXIT THEN
     DUP _EXT4-CTX _EXT4-JEP-CTX @ <> IF DROP VFS-E-INVALID EXIT THEN
@@ -9651,7 +10148,10 @@ VARIABLE _EXT4-JEP-SENTINEL
     _EXT4-JEP-WRITER @ _EXT4-JTX-LOG-BLOCKS
     _EXT4-JEP-IOR ! _EXT4-JEP-ACTUAL !
     _EXT4-JEP-IOR @ IF _EXT4-JEP-IOR @ EXIT THEN
-    _EXT4-JEP-ACTUAL @ 2 U< IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JEP-ACTUAL @
+    _EXT4-JEP-WRITER @ _EXT4-JWR-FIXED-LOG-BLOCKS U< IF
+        VFS-E-CORRUPT EXIT
+    THEN
     _EXT4-JEP-ACTUAL @
     _EXT4-JEP-WRITER @ _EXT4-JWR.LOG-RESERVED + @ U> IF
         VFS-E-CORRUPT EXIT
@@ -9663,6 +10163,14 @@ VARIABLE _EXT4-JEP-SENTINEL
         VFS-E-CORRUPT EXIT
     THEN
     0 _EXT4-JEP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JEP-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        _EXT4-JEP-CTX @ _EXT4-C.BLOCK +
+        _EXT4-JEP-WRITER @ _EXT4-JWR.JSUPER + @
+        _EXT4-JEP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
+            VFS-E-CORRUPT EXIT
+        THEN
+        0 EXIT
+    THEN
     _EXT4-JEP-CTX @ _EXT4-C.BLOCK + _EXT4-JEP-WRITER @
     _EXT4-JWR-ACTIVATION-PRIMARY? ?DUP IF NIP EXIT THEN 0= IF
         VFS-E-CORRUPT EXIT
@@ -9726,6 +10234,25 @@ VARIABLE _EXT4-JEM-SCAN
         1 _EXT4-JEM-SCAN +!
     REPEAT
     TRUE 0 ;
+
+\ A transaction appended to kept ones starts at their sentinel and leaves
+\ block 0 and the guard alone.  Its first block, a descriptor or a revoke
+\ block, goes out with byte zero cleared, so the log still ends before it,
+\ and FIRST-IMAGE keeps the valid block, which differs only in that byte,
+\ until the rest of the body is durable.
+VARIABLE _EXT4-JEM-FIRST-SAVED
+
+: _EXT4-JEM-WRITE-HEADER  ( -- ior )
+    _EXT4-JEM-WRITER @ _EXT4-JWR.LOG-TX + @ 0<>
+    _EXT4-JEM-CURSOR @ _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @ = AND IF
+        _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
+        _EXT4-JEM-WRITER @ _EXT4-JWR.FIRST-IMAGE + @
+        _EXT4-JEM-WRITER @ _EXT4-JWR.BSIZE + @ MOVE
+        0 _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @ C!
+        -1 _EXT4-JEM-FIRST-SAVED !
+    THEN
+    _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
+    _EXT4-JEM-CURSOR @ _EXT4-JEM-CTX @ _EXT4-WRITE-JBLOCK ;
 
 : _EXT4-JTX-EMIT-ORDERED-DATA  ( -- ior )
     FALSE _EXT4-JEM-FRESH !
@@ -9825,9 +10352,7 @@ VARIABLE _EXT4-JEM-SCAN
         _EXT4-JBD2-STAMP-BLOCK-CHECKSUM
         ?DUP IF _EXT4-JEM-FAULT EXIT THEN
         _EXT4-JWP-DESCRIPTOR _EXT4-JEM-WRITER @ _EXT4-JWR.PHASE + !
-        _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
-        _EXT4-JEM-CURSOR @ _EXT4-JEM-CTX @ _EXT4-WRITE-JBLOCK
-        ?DUP IF _EXT4-JEM-FAULT EXIT THEN
+        _EXT4-JEM-WRITE-HEADER ?DUP IF _EXT4-JEM-FAULT EXIT THEN
         _EXT4-JEM-ADVANCE
         _EXT4-JEM-BATCH-START @ _EXT4-JEM-SCAN !
         BEGIN
@@ -9892,9 +10417,7 @@ VARIABLE _EXT4-JEM-SCAN
         _EXT4-JBD2-STAMP-BLOCK-CHECKSUM
         ?DUP IF _EXT4-JEM-FAULT EXIT THEN
         _EXT4-JWP-REVOKE _EXT4-JEM-WRITER @ _EXT4-JWR.PHASE + !
-        _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
-        _EXT4-JEM-CURSOR @ _EXT4-JEM-CTX @ _EXT4-WRITE-JBLOCK
-        ?DUP IF _EXT4-JEM-FAULT EXIT THEN
+        _EXT4-JEM-WRITE-HEADER ?DUP IF _EXT4-JEM-FAULT EXIT THEN
         _EXT4-JEM-ADVANCE
     REPEAT
     0 ;
@@ -9992,6 +10515,18 @@ VARIABLE _EXT4-JEM-SCAN
     _EXT4-FLUSH ?DUP IF _EXT4-JEM-FAULT EXIT THEN
     0 ;
 
+\ Once the body is durable, the first block goes out valid; the commit
+\ that follows shares its flush.  A torn write of either changes byte zero
+\ alone, so the log then ends before the transaction, or holds an
+\ incomplete tail without its commit, or holds the whole transaction.
+: _EXT4-JTX-VALIDATE-FIRST  ( -- ior )
+    _EXT4-JEM-FIRST-SAVED @ 0= IF 0 EXIT THEN
+    _EXT4-JWP-FIRST-BLOCK _EXT4-JEM-WRITER @ _EXT4-JWR.PHASE + !
+    _EXT4-JEM-WRITER @ _EXT4-JWR.FIRST-IMAGE + @
+    _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
+    _EXT4-JEM-CTX @ _EXT4-WRITE-JBLOCK ?DUP IF _EXT4-JEM-FAULT EXIT THEN
+    0 ;
+
 : _EXT4-JTX-PUBLISH-COMMITTED  ( -- ior )
     _EXT4-JEM-WRITER @ _EXT4-JWR.LOG-RESERVED + @
     DUP _EXT4-JEM-OLD-RESERVED ! _EXT4-JEM-ACTUAL @ U< IF
@@ -10003,20 +10538,25 @@ VARIABLE _EXT4-JEM-SCAN
     _EXT4-JEM-SENTINEL @ DUP
     _EXT4-JEM-WRITER @ _EXT4-JWR.TX-CURSOR + !
     _EXT4-JEM-WRITER @ _EXT4-JWR.HEAD + !
-    _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
-    _EXT4-JEM-WRITER @ _EXT4-JWR.TAIL + !
     _EXT4-JEM-WRITER @ _EXT4-JWR.TX-TID + @ 1+
     0xFFFFFFFF AND _EXT4-JEM-WRITER @ _EXT4-JWR.NEXT-TID + !
-    _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
-    _EXT4-JEM-CTX @ _EXT4-JOURNAL-NEXT
-    _EXT4-JEM-CTX @ _EXT4-C.J.START + !
-    _EXT4-JEM-WRITER @ _EXT4-JWR.TX-TID + @
-    _EXT4-JEM-CTX @ _EXT4-C.J.SEQUENCE + !
-    _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @ DUP
-    _EXT4-JEM-CTX @ _EXT4-C.J.HEAD + !
-    _EXT4-JEM-CTX @ _EXT4-C.J.ANCHOR + !
+    \ The log starts at the first transaction's guard; an appended one
+    \ leaves its start, sequence and guard as they are.
+    _EXT4-JEM-WRITER @ _EXT4-JWR.LOG-TX + @ 0= IF
+        _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
+        _EXT4-JEM-WRITER @ _EXT4-JWR.TAIL + !
+        _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
+        _EXT4-JEM-CTX @ _EXT4-JOURNAL-NEXT
+        _EXT4-JEM-CTX @ _EXT4-C.J.START + !
+        _EXT4-JEM-WRITER @ _EXT4-JWR.TX-TID + @
+        _EXT4-JEM-CTX @ _EXT4-C.J.SEQUENCE + !
+        _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @ DUP
+        _EXT4-JEM-CTX @ _EXT4-C.J.HEAD + !
+        _EXT4-JEM-CTX @ _EXT4-C.J.ANCHOR + !
+    THEN
     _EXT4-JEM-SENTINEL @ _EXT4-JEM-CTX @ _EXT4-C.J.CURSOR + !
-    1 _EXT4-JEM-CTX @ _EXT4-C.J.COMMITTED + !
+    _EXT4-JEM-WRITER @ _EXT4-JWR.LOG-TX + @ 1+
+    _EXT4-JEM-CTX @ _EXT4-C.J.COMMITTED + !
     _EXT4-JEM-WRITER @ _EXT4-JWR.TX-TID + @ 2 +
     0xFFFFFFFF AND _EXT4-JEM-CTX @ _EXT4-C.J.NEXT-SEQUENCE + !
     _EXT4-JC-ACTIVE _EXT4-JEM-CTX @ _EXT4-C.J.CLEANUP + !
@@ -10034,14 +10574,21 @@ VARIABLE _EXT4-JEM-SCAN
     _EXT4-JEM-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JEM-CTX !
     _EXT4-JEP-ACTUAL @ _EXT4-JEM-ACTUAL !
     _EXT4-JEP-SENTINEL @ _EXT4-JEM-SENTINEL !
+    0 _EXT4-JEM-FIRST-SAVED !
     _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
-    _EXT4-JEM-CTX @ _EXT4-JOURNAL-NEXT _EXT4-JEM-CURSOR !
+    _EXT4-JEM-WRITER @ _EXT4-JWR.LOG-TX + @ 0= IF
+        _EXT4-JEM-CTX @ _EXT4-JOURNAL-NEXT
+    THEN _EXT4-JEM-CURSOR !
     _EXT4-JWR-EMITTING _EXT4-JEM-WRITER @ _EXT4-JWR.STATE + !
     _EXT4-JTX-EMIT-ORDERED-DATA ?DUP IF EXIT THEN
     _EXT4-JTX-EMIT-METADATA ?DUP IF EXIT THEN
     _EXT4-JTX-EMIT-REVOKES ?DUP IF EXIT THEN
     _EXT4-JTX-PRESEED-COMMIT-AND-SENTINEL ?DUP IF EXIT THEN
-    _EXT4-JTX-INSTALL-ACTIVE-SUPER ?DUP IF EXIT THEN
+    _EXT4-JEM-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        _EXT4-JTX-VALIDATE-FIRST ?DUP IF EXIT THEN
+    ELSE
+        _EXT4-JTX-INSTALL-ACTIVE-SUPER ?DUP IF EXIT THEN
+    THEN
     _EXT4-JTX-WRITE-COMMIT ?DUP IF EXIT THEN
     _EXT4-JTX-PUBLISH-COMMITTED ;
 
@@ -17247,7 +17794,7 @@ VARIABLE _EXT4-AUTH-EPOCH
 : _EXT4-RELOAD-AUTHENTICATED  ( ctx vfs -- ior )
     _EXT4-RS-V ! _EXT4-RS-CTX !
     0 _EXT4-AUTH-CTX !
-    _EXT4-RS-CTX @ _EXT4-C.SB + 2 2 _EXT4-READ-SECTORS ?DUP IF EXIT THEN
+    _EXT4-RS-CTX @ _EXT4-READ-SUPER ?DUP IF EXIT THEN
     _EXT4-RS-CTX @ _EXT4-RS-V @ _EXT4-VALIDATE-SUPER ?DUP IF EXIT THEN
     _EXT4-RS-CTX @ _EXT4-AUTHENTICATE-REST ?DUP IF EXIT THEN
     _EXT4-RS-CTX @ _EXT4-AUTH-KEEP 0 ;
@@ -18294,11 +18841,40 @@ VARIABLE _EXT4-JCP-ADD-OFF
     THEN
     0 ;
 
+\ Every home a checkpoint of the kept log wrote reached the medium exactly:
+\ each active overlay image, read back whole.
+: _EXT4-JLOG-REQUIRE-HOMES  ( -- ior )
+    0 _EXT4-JCE-META-INDEX !
+    BEGIN
+        _EXT4-JCE-META-INDEX @
+        _EXT4-JCP-WRITER @ _EXT4-JWR.COV-USED + @ U<
+    WHILE
+        _EXT4-JCE-META-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR-COV-ENTRY
+        DUP _EXT4-JCE-META-ENTRY ! CELL+ @ _EXT4-JE-ACTIVE = IF
+            _EXT4-JCE-META-ENTRY @ @ _EXT4-JCP-CTX @ _EXT4-READ-BLOCK
+            ?DUP IF EXIT THEN
+            _EXT4-JCE-META-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR-COV-IMAGE
+            DUP _EXT4-JCE-META-IMAGE !
+            _EXT4-JCP-WRITER @ _EXT4-JTX-IMAGE-CRC ?DUP IF NIP EXIT THEN
+            _EXT4-JCE-META-ENTRY @ 2 CELLS + @ <> IF VFS-E-CORRUPT EXIT THEN
+            _EXT4-JCP-CTX @ _EXT4-C.BLOCK + _EXT4-JCE-META-IMAGE @
+            _EXT4-JCP-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
+                VFS-E-CORRUPT EXIT
+            THEN
+        THEN
+        1 _EXT4-JCE-META-INDEX +!
+    REPEAT
+    0 ;
+
 : _EXT4-JCP-REQUIRE-POSTSTATE  ( -- ior )
     _EXT4-JCP-WRITER @ _EXT4-JWR.CP-MODE + @
     DUP _EXT4-JCPM-NONE = IF
         DROP
-        _EXT4-JCP-REQUIRE-RETAINED-META-HOMES ?DUP IF EXIT THEN
+        _EXT4-JCP-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+            _EXT4-JLOG-REQUIRE-HOMES ?DUP IF EXIT THEN
+        ELSE
+            _EXT4-JCP-REQUIRE-RETAINED-META-HOMES ?DUP IF EXIT THEN
+        THEN
         _EXT4-JCP-CTX @ _EXT4-C.O.ACTIVE + @ IF
             _EXT4-JCP-CTX @ _EXT4-JCP-V @ _EXT4-RETAINED-ORPHAN-UNION
         ELSE
@@ -18508,53 +19084,10 @@ VARIABLE _EXT4-JCP-ADD-OFF
     _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
     _EXT4-FLUSH ;
 
-\ Checkpoint one durable transaction, release its complete log reservation,
-\ and keep the mounted filesystem at a standard empty RECOVER-set journal.
-\ Any failure after publication enters CHECKPOINTING is quarantined for
-\ remount; same-session retry never guesses which prefix reached the medium.
-: _EXT4-JTX-CHECKPOINT  ( transaction -- ior )
-    DUP _EXT4-JCP-WRITER ! _EXT4-JWR-VALID? 0= IF
-        VFS-E-INVALID EXIT
-    THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.STATE + @
-    _EXT4-JWR-COMMITTED <> IF VFS-E-BUSY EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.FAULT + @ IF VFS-E-BUSY EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.CTX + @ DUP _EXT4-JCP-CTX !
-    DUP _EXT4-C.J.PROTOCOL-OWNERS + @ -1 <> IF
-        DROP VFS-E-CORRUPT EXIT
-    THEN
-    _EXT4-C.J.WRITER-CURRENT + @ 0= IF VFS-E-INVALID EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.READY + @ DUP _EXT4-JCP-ENTRY-READY !
-    DUP 0= SWAP -1 = OR 0= IF VFS-E-INVALID EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.RECOVERY + @ 0= IF VFS-E-INVALID EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.J.WRITE-ACTIVE + @ 0= IF
-        VFS-E-INVALID EXIT
-    THEN
-    _EXT4-IO-VFS @ DUP 0= IF DROP VFS-E-INVALID EXIT THEN
-    DUP _EXT4-JCP-V ! _EXT4-CTX _EXT4-JCP-CTX @ <> IF
-        VFS-E-INVALID EXIT
-    THEN
-    _EXT4-JCP-V @ _EXT4-ATTACHED? 0= IF VFS-E-STALE EXIT THEN
-    _EXT4-JCP-V @ V.VOLUME @ _EXT4-IO-VOL @ <> IF
-        VFS-E-INVALID EXIT
-    THEN
-    _EXT4-JCP-CTX @ _EXT4-RECOVERY-MEDIA ?DUP IF EXIT THEN
-    _EXT4-JWP-CHECKPOINT-PREFLIGHT
-    _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
-    _EXT4-JWR-CHECKPOINTING
-    _EXT4-JCP-WRITER @ _EXT4-JWR.STATE + !
-    _EXT4-JTX-CHECKPOINT-PREFLIGHT ?DUP IF _EXT4-JCP-FAULT EXIT THEN
-    _EXT4-JTX-CHECKPOINT-HOMES ?DUP IF _EXT4-JCP-FAULT EXIT THEN
-    _EXT4-JWP-CHECKPOINT-PROOF
-    _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
-    _EXT4-JCP-CTX @ _EXT4-JCP-V @ _EXT4-RELOAD-AUTHENTICATED
-    ?DUP IF _EXT4-JCP-FAULT EXIT THEN
-    _EXT4-JCP-REQUIRE-POSTSTATE ?DUP IF _EXT4-JCP-FAULT EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-VALIDATE-ROOT
-    ?DUP IF _EXT4-JCP-FAULT EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR-VALID? 0= IF
-        VFS-E-CORRUPT _EXT4-JCP-FAULT EXIT
-    THEN
+\ Release the journal once every home is durable and proved: reset block 0
+\ through the guard's anchor, keeping RECOVER set, authenticate the empty
+\ journal, and rebase the writer to it, IDLE, with an empty log.
+: _EXT4-JCP-RELEASE  ( -- ior )
     _EXT4-JWP-CHECKPOINT-RESET
     _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
     _EXT4-JCP-CTX @ _EXT4-RESET-JOURNAL
@@ -18625,14 +19158,395 @@ VARIABLE _EXT4-JCP-ADD-OFF
     _EXT4-JCP-ENTRY-READY @ _EXT4-JCP-CTX @ _EXT4-C.READY + !
     0 ;
 
+\ Checkpoint one durable transaction, release its complete log reservation,
+\ and keep the mounted filesystem at a standard empty RECOVER-set journal.
+\ Any failure after publication enters CHECKPOINTING is quarantined for
+\ remount; same-session retry never guesses which prefix reached the medium.
+\ The mount a checkpoint of _EXT4-JCP-WRITER runs on: published, ready or
+\ in recovery, write-active, and the I/O target's own.
+: _EXT4-JCP-ENTRY  ( -- ior )
+    _EXT4-JCP-WRITER @ _EXT4-JWR.CTX + @ DUP _EXT4-JCP-CTX !
+    DUP _EXT4-C.J.PROTOCOL-OWNERS + @ -1 <> IF
+        DROP VFS-E-CORRUPT EXIT
+    THEN
+    _EXT4-C.J.WRITER-CURRENT + @ 0= IF VFS-E-INVALID EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.READY + @ DUP _EXT4-JCP-ENTRY-READY !
+    DUP 0= SWAP -1 = OR 0= IF VFS-E-INVALID EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.RECOVERY + @ 0= IF VFS-E-INVALID EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.J.WRITE-ACTIVE + @ 0= IF
+        VFS-E-INVALID EXIT
+    THEN
+    _EXT4-IO-VFS @ DUP 0= IF DROP VFS-E-INVALID EXIT THEN
+    DUP _EXT4-JCP-V ! _EXT4-CTX _EXT4-JCP-CTX @ <> IF
+        VFS-E-INVALID EXIT
+    THEN
+    _EXT4-JCP-V @ _EXT4-ATTACHED? 0= IF VFS-E-STALE EXIT THEN
+    _EXT4-JCP-V @ V.VOLUME @ _EXT4-IO-VOL @ <> IF
+        VFS-E-INVALID EXIT
+    THEN
+    _EXT4-JCP-CTX @ _EXT4-RECOVERY-MEDIA ?DUP IF EXIT THEN
+    0 ;
+
+: _EXT4-JTX-CHECKPOINT  ( transaction -- ior )
+    DUP _EXT4-JCP-WRITER ! _EXT4-JWR-VALID? 0= IF
+        VFS-E-INVALID EXIT
+    THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.STATE + @
+    _EXT4-JWR-COMMITTED <> IF VFS-E-BUSY EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.FAULT + @ IF VFS-E-BUSY EXIT THEN
+    _EXT4-JCP-ENTRY ?DUP IF EXIT THEN
+    _EXT4-JWP-CHECKPOINT-PREFLIGHT
+    _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
+    _EXT4-JWR-CHECKPOINTING
+    _EXT4-JCP-WRITER @ _EXT4-JWR.STATE + !
+    _EXT4-JTX-CHECKPOINT-PREFLIGHT ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JTX-CHECKPOINT-HOMES ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JWP-CHECKPOINT-PROOF
+    _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
+    _EXT4-JCP-CTX @ _EXT4-JCP-V @ _EXT4-RELOAD-AUTHENTICATED
+    ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JCP-REQUIRE-POSTSTATE ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-VALIDATE-ROOT
+    ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR-VALID? 0= IF
+        VFS-E-CORRUPT _EXT4-JCP-FAULT EXIT
+    THEN
+    _EXT4-JCP-RELEASE ;
+
+
+\ ---------------------------------------------------------------------
+\  Checkpoint of the kept log
+\ ---------------------------------------------------------------------
+\
+\ A dedicated writer keeps each generic transaction in the journal after
+\ its commit, with its metadata in the overlay, and appends the next one
+\ after its sentinel.  One checkpoint then writes every kept home: it proves
+\ the log on the medium is exactly the kept one, transaction by transaction,
+\ writes the overlay's images home, proves them, and releases the journal
+\ as a checkpoint of one transaction does.  Every read it makes sees the
+\ medium, and the overlay's homes are shown to the write watch first, so no
+\ validation kept from reads through the overlay stands for the medium.
+
+VARIABLE _EXT4-JLC-WRITER
+VARIABLE _EXT4-JLC-RECORD
+VARIABLE _EXT4-JLC-INDEX
+VARIABLE _EXT4-JLC-CELL
+VARIABLE _EXT4-JLC-POS
+VARIABLE _EXT4-JLC-TID
+VARIABLE _EXT4-JLC-REVOKES
+
+\ The binding records describe one log: consecutive transactions from the
+\ guard, each starting at the sentinel before it, ending at the writer's
+\ head before its next TID.  Their revokes are left in _EXT4-JLC-REVOKES.
+: _EXT4-JLOG-RECORDS?  ( writer -- flag )
+    _EXT4-JLC-WRITER !
+    0 _EXT4-JLC-CELL ! 0 _EXT4-JLC-REVOKES !
+    _EXT4-JLC-WRITER @ _EXT4-JWR.TAIL + @ _EXT4-JLC-POS !
+    _EXT4-JLC-WRITER @ _EXT4-JWR.LOG-CELLS + @ @ _EXT4-JLC-TID !
+    _EXT4-JLC-WRITER @ _EXT4-JWR.LOG-TX + @ 0 ?DO
+        _EXT4-JLC-CELL @ _EXT4-JLOG-HEADER-CELLS +
+        _EXT4-JLC-WRITER @ _EXT4-JWR.LOG-USED + @ U> IF
+            UNLOOP FALSE EXIT
+        THEN
+        _EXT4-JLC-CELL @ CELLS
+        _EXT4-JLC-WRITER @ _EXT4-JWR.LOG-CELLS + @ + _EXT4-JLC-RECORD !
+        _EXT4-JLC-RECORD @ @ _EXT4-JLC-TID @ <>
+        _EXT4-JLC-RECORD @ CELL+ @ _EXT4-JLC-POS @ <> OR IF
+            UNLOOP FALSE EXIT
+        THEN
+        _EXT4-JLC-RECORD @ 2 CELLS + @ _EXT4-JLC-POS !
+        _EXT4-JLC-RECORD @ 3 CELLS + @ 2*
+        _EXT4-JLC-RECORD @ 4 CELLS + @ + _EXT4-JLOG-HEADER-CELLS +
+        _EXT4-JLC-CELL +!
+        _EXT4-JLC-RECORD @ 4 CELLS + @ _EXT4-JLC-REVOKES +!
+        _EXT4-JLC-TID @ 1+ 0xFFFFFFFF AND _EXT4-JLC-TID !
+    LOOP
+    _EXT4-JLC-CELL @ _EXT4-JLC-WRITER @ _EXT4-JWR.LOG-USED + @ =
+    _EXT4-JLC-POS @ _EXT4-JLC-WRITER @ _EXT4-JWR.HEAD + @ = AND
+    _EXT4-JLC-TID @ _EXT4-JLC-WRITER @ _EXT4-JWR.NEXT-TID + @ = AND ;
+
+\ Each active overlay image still has its CRC32C and preserves the
+\ recovery authority, as emission required of it.
+: _EXT4-JLOG-PREFLIGHT-IMAGES  ( -- ior )
+    0 _EXT4-JLC-INDEX !
+    BEGIN
+        _EXT4-JLC-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR.COV-USED + @ U<
+    WHILE
+        _EXT4-JLC-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR-COV-ENTRY
+        DUP CELL+ @ _EXT4-JE-ACTIVE = IF
+            >R
+            _EXT4-JLC-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR-COV-IMAGE
+            DUP _EXT4-JCP-WRITER @ _EXT4-JTX-IMAGE-CRC ?DUP IF
+                NIP NIP R> DROP EXIT
+            THEN
+            R@ 2 CELLS + @ <> IF DROP R> DROP VFS-E-CORRUPT EXIT THEN
+            R> @ _EXT4-JCP-CTX @ _EXT4-RECOVERY-AUTHORITY-PRESERVED?
+            ?DUP IF NIP EXIT THEN 0= IF VFS-E-CORRUPT EXIT THEN
+        ELSE
+            DROP
+        THEN
+        1 _EXT4-JLC-INDEX +!
+    REPEAT
+    0 ;
+
+: _EXT4-JLOG-PREFLIGHT  ( -- ior )
+    _EXT4-JCP-CTX @ _EXT4-JCP-V @ _EXT4-RELOAD-RETAINED ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-ORPHAN-UNION-ID ?DUP IF NIP EXIT THEN
+    _EXT4-JCP-UNION-ID !
+    _EXT4-JCP-CTX @ _EXT4-VALIDATE-ROOT ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR-VALID? 0= IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.COV-ENTRIES + @
+    _EXT4-JWR-IMAGE-ENTRY-CELLS
+    _EXT4-JCP-WRITER @ _EXT4-JWR.COV-HASH + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.COV-SLOTS + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.COV-USED + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.COV-ACTIVE + @
+    -1 _EXT4-JCP-WRITER @ _EXT4-JTX-TABLE-VALID? 0= IF
+        VFS-E-CORRUPT EXIT
+    THEN
+    _EXT4-JCP-WRITER @ _EXT4-JLOG-RECORDS? 0= IF VFS-E-CORRUPT EXIT THEN
+    \ Block 0 and the guard still hold the active super the first kept
+    \ transaction installed.
+    0 _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
+    _EXT4-JCP-WRITER @ _EXT4-JWR.JSUPER + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
+        VFS-E-CORRUPT EXIT
+    THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.TAIL + @
+    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
+    _EXT4-JCP-WRITER @ _EXT4-JWR.JSUPER + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
+        VFS-E-CORRUPT EXIT
+    THEN
+    8 _EXT4-JCP-CTX @ _EXT4-LOAD-INODE ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.INODE +
+    _EXT4-JCP-CTX @ _EXT4-C.TREE-BLOCK +
+    _EXT4-JCP-CTX @ _EXT4-C.ISIZE + @ CMOVE
+    _EXT4-JSCAN-PREFLIGHT _EXT4-JCP-CTX @ _EXT4-JSCAN ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JSCAN-BIND-LOG
+    _EXT4-JSCAN-BINDING _EXT4-JCP-CTX @ _EXT4-JSCAN
+    _EXT4-JSCAN-BIND-LOG-FINISH ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.HEAD + @
+    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
+    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @
+    _EXT4-BYTES-ZERO? 0= IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.J.COMMITTED + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.LOG-TX + @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.J.CURSOR + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.HEAD + @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.J.NEXT-SEQUENCE + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.NEXT-TID + @ 1+ 0xFFFFFFFF AND <> IF
+        VFS-E-CORRUPT EXIT
+    THEN
+    _EXT4-JCP-CTX @ _EXT4-C.J.REVOKE-COUNT + @
+    _EXT4-JLC-REVOKES @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JLOG-PREFLIGHT-IMAGES ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR-VALID? 0= IF VFS-E-CORRUPT EXIT THEN
+    0 ;
+
+\ Write each active overlay image home, in the order the log first named
+\ it, and make them durable together.
+: _EXT4-JLOG-HOMES  ( -- ior )
+    _EXT4-JWP-CHECKPOINT-HOME _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
+    0 _EXT4-JCP-WROTE ! 0 _EXT4-JCP-CTX @ _EXT4-C.J.HOME-WRITES + !
+    0 _EXT4-JLC-INDEX !
+    BEGIN
+        _EXT4-JLC-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR.COV-USED + @ U<
+    WHILE
+        _EXT4-JLC-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR-COV-ENTRY
+        DUP CELL+ @ _EXT4-JE-ACTIVE = IF
+            @ _EXT4-JLC-INDEX @ _EXT4-JCP-WRITER @ _EXT4-JWR-COV-IMAGE
+            SWAP _EXT4-JCP-CTX @ _EXT4-WRITE-BLOCK ?DUP IF EXIT THEN
+            1 _EXT4-JCP-WROTE +!
+            1 _EXT4-JCP-CTX @ _EXT4-C.J.HOME-WRITES + +!
+        ELSE
+            DROP
+        THEN
+        1 _EXT4-JLC-INDEX +!
+    REPEAT
+    _EXT4-JCP-WROTE @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.COV-ACTIVE + @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JWP-CHECKPOINT-HOME-FLUSH _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
+    _EXT4-FLUSH ;
+
+: _EXT4-JLOG-CHECKPOINT-BODY  ( -- ior )
+    _EXT4-JCP-WRITER @ _EXT4-JWR-NOTE-COV
+    _EXT4-JWP-CHECKPOINT-PREFLIGHT _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
+    _EXT4-JWR-CHECKPOINTING _EXT4-JCP-WRITER @ _EXT4-JWR.STATE + !
+    _EXT4-JLOG-PREFLIGHT ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JLOG-HOMES ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JWP-CHECKPOINT-PROOF _EXT4-JCP-WRITER @ _EXT4-JWR.PHASE + !
+    _EXT4-JCP-CTX @ _EXT4-JCP-V @ _EXT4-RELOAD-AUTHENTICATED
+    ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JCP-REQUIRE-POSTSTATE ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-VALIDATE-ROOT ?DUP IF _EXT4-JCP-FAULT EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR-VALID? 0= IF
+        VFS-E-CORRUPT _EXT4-JCP-FAULT EXIT
+    THEN
+    _EXT4-JCP-RELEASE ;
+
+\ Checkpoint every transaction WRITER keeps; nothing when it keeps none.
+\ Any failure after the checkpoint starts is quarantined for remount, as a
+\ checkpoint of one transaction is.
+: _EXT4-JLOG-CHECKPOINT  ( writer -- ior )
+    DUP _EXT4-JCP-WRITER ! _EXT4-JWR-VALID? 0= IF VFS-E-INVALID EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.STATE + @ _EXT4-JWR-IDLE <> IF
+        VFS-E-BUSY EXIT
+    THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.FAULT + @ IF VFS-E-BUSY EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.LOG-TX + @ 0= IF 0 EXIT THEN
+    _EXT4-JCP-ENTRY ?DUP IF EXIT THEN
+    -1 _EXT4-RB-MEDIA !
+    _EXT4-JLOG-CHECKPOINT-BODY
+    0 _EXT4-RB-MEDIA ! ;
+
+VARIABLE _EXT4-JRT-WRITER
+VARIABLE _EXT4-JRT-CTX
+VARIABLE _EXT4-JRT-INDEX
+VARIABLE _EXT4-JRT-ENTRY
+VARIABLE _EXT4-JRT-UNION
+
+: _EXT4-JRT-CELL,  ( x -- )  _EXT4-JRT-WRITER @ _EXT4-JLOG-CELL, ;
+
+: _EXT4-JTX-RETAIN-BODY  ( -- ior )
+    _EXT4-JRT-WRITER @ _EXT4-JWR.LOG-TX + @ 0= IF
+        _EXT4-JRT-WRITER @ _EXT4-JWR.SCRATCH-A + @
+        _EXT4-JRT-WRITER @ _EXT4-JWR.JSUPER + @
+        _EXT4-JRT-WRITER @ _EXT4-JWR.BSIZE + @ MOVE
+    THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR.TX-TID + @ _EXT4-JRT-CELL,
+    _EXT4-JRT-WRITER @ _EXT4-JWR.TX-START + @ _EXT4-JRT-CELL,
+    _EXT4-JRT-WRITER @ _EXT4-JWR.TX-CURSOR + @ _EXT4-JRT-CELL,
+    _EXT4-JRT-WRITER @ _EXT4-JWR.META-ACTIVE + @ _EXT4-JRT-CELL,
+    _EXT4-JRT-WRITER @ _EXT4-JWR.REVOKE-ACTIVE + @ _EXT4-JRT-CELL,
+    0 _EXT4-JRT-INDEX !
+    BEGIN
+        _EXT4-JRT-INDEX @ _EXT4-JRT-WRITER @ _EXT4-JWR.META-USED + @ U<
+    WHILE
+        _EXT4-JRT-INDEX @ _EXT4-JRT-WRITER @ _EXT4-JWR-META-ENTRY
+        DUP _EXT4-JRT-ENTRY ! CELL+ @ _EXT4-JE-ACTIVE = IF
+            _EXT4-JRT-ENTRY @ @ _EXT4-JRT-CELL,
+            _EXT4-JRT-ENTRY @ 2 CELLS + @ _EXT4-JRT-CELL,
+            _EXT4-JRT-INDEX @ _EXT4-JRT-WRITER @ _EXT4-JWR-META-IMAGE
+            _EXT4-JRT-ENTRY @ 2 CELLS + @ _EXT4-JRT-ENTRY @ @
+            _EXT4-JRT-WRITER @ _EXT4-JWR-COV-PUT ?DUP IF EXIT THEN
+        THEN
+        1 _EXT4-JRT-INDEX +!
+    REPEAT
+    0 _EXT4-JRT-INDEX !
+    BEGIN
+        _EXT4-JRT-INDEX @ _EXT4-JRT-WRITER @ _EXT4-JWR.REVOKE-USED + @ U<
+    WHILE
+        _EXT4-JRT-INDEX @ _EXT4-JRT-WRITER @ _EXT4-JWR-REVOKE-ENTRY
+        DUP _EXT4-JRT-ENTRY ! CELL+ @ _EXT4-JE-ACTIVE = IF
+            _EXT4-JRT-ENTRY @ @ _EXT4-JRT-CELL,
+            _EXT4-JRT-ENTRY @ @ _EXT4-JRT-WRITER @ _EXT4-JWR-COV-CANCEL
+            ?DUP IF EXIT THEN
+        THEN
+        1 _EXT4-JRT-INDEX +!
+    REPEAT
+    1 _EXT4-JRT-WRITER @ _EXT4-JWR.LOG-TX + +!
+    _EXT4-JRT-WRITER @ _EXT4-JTX-CLEAR-STAGED
+    _EXT4-JWR-IDLE _EXT4-JRT-WRITER @ _EXT4-JWR.STATE + !
+    _EXT4-JRT-CTX @ _EXT4-IO-VFS @ _EXT4-RELOAD-RETAINED ?DUP IF EXIT THEN
+    _EXT4-JRT-CTX @ _EXT4-ORPHAN-UNION-ID ?DUP IF NIP EXIT THEN
+    _EXT4-JRT-UNION @ <> IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JRT-CTX @ _EXT4-VALIDATE-ROOT ?DUP IF EXIT THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR-VALID? 0= IF VFS-E-CORRUPT EXIT THEN
+    0 ;
+
+\ Keep a committed generic transaction in the journal instead of
+\ checkpointing it.  Its binding record and metadata join the log in the
+\ order emission wrote them, each revoke takes its home out of the overlay,
+\ and its staged tables are cleared, leaving the writer IDLE after its
+\ sentinel.  The context then reloads through the overlay, so its state is
+\ the committed one, and a generic transaction leaves the orphan union as
+\ it found it.  The operation's entry made room for the transaction; a
+\ failure after the commit latches the writer's fault.
+: _EXT4-JTX-RETAIN  ( transaction -- ior )
+    DUP _EXT4-JRT-WRITER ! _EXT4-JWR-VALID? 0= IF VFS-E-INVALID EXIT THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR.STATE + @
+    _EXT4-JWR-COMMITTED <> IF VFS-E-BUSY EXIT THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR.FAULT + @ IF VFS-E-BUSY EXIT THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR.CP-MODE + @ IF VFS-E-INVALID EXIT THEN
+    _EXT4-JRT-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JRT-CTX !
+    _EXT4-IO-VFS @ DUP 0= IF DROP VFS-E-INVALID EXIT THEN
+    _EXT4-CTX _EXT4-JRT-CTX @ <> IF VFS-E-INVALID EXIT THEN
+    _EXT4-JRT-CTX @ _EXT4-ORPHAN-UNION-ID ?DUP IF NIP EXIT THEN
+    _EXT4-JRT-UNION !
+    _EXT4-JRT-WRITER @ _EXT4-JWR-COV-FREE
+    _EXT4-JRT-WRITER @ _EXT4-JWR.META-ACTIVE + @ U<
+    _EXT4-JRT-WRITER @ _EXT4-JWR-LOG-FREE
+    _EXT4-JRT-WRITER @ _EXT4-JWR.META-ACTIVE + @
+    _EXT4-JRT-WRITER @ _EXT4-JWR.REVOKE-ACTIVE + @
+    _EXT4-JLOG-RECORD-MAX U< OR IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JTX-RETAIN-BODY ?DUP IF
+        _EXT4-JWP-CHECKPOINT-PREFLIGHT _EXT4-JRT-WRITER @ _EXT4-JWR.PHASE + !
+        _EXT4-JRT-WRITER @ _EXT4-JWR-LATCH-FAULT EXIT
+    THEN
+    0 ;
+
+\ Settle a committed transaction.  A generic one stays in the journal for a
+\ later checkpoint; an orphan-mode one, whose certificates bind it to its
+\ own checkpoint, is checkpointed now, alone in the journal.
+VARIABLE _EXT4-DEFER-CHECKPOINT
+0 _EXT4-DEFER-CHECKPOINT !
+
+: _EXT4-JTX-SETTLE  ( transaction -- ior )
+    DUP _EXT4-JWR.CP-MODE + @ 0=
+    OVER _EXT4-JWR.COV-CAP + @ 0<> AND
+    _EXT4-DEFER-CHECKPOINT @ AND IF _EXT4-JTX-RETAIN EXIT THEN
+    _EXT4-JTX-CHECKPOINT ;
+
+\ The context's writer keeps committed transactions in the journal.
+: _EXT4-CTX-LOG?  ( ctx -- flag )
+    _EXT4-C.J.WRITER + @ ?DUP 0= IF FALSE EXIT THEN
+    _EXT4-JWR.LOG-TX + @ 0<> ;
+
+\ The kept log has room for the profile's largest transaction appended to
+\ it: overlay entries for its metadata, its binding record, and its ring
+\ blocks, which need no guard.
+: _EXT4-JWR-ROOM?  ( writer -- flag )
+    DUP _EXT4-JWR-COV-FREE OVER _EXT4-JWR.META-CAP + @ U< IF
+        DROP FALSE EXIT
+    THEN
+    DUP _EXT4-JWR-LOG-FREE
+    OVER _EXT4-JWR.META-CAP + @ 2 PICK _EXT4-JWR.REVOKE-CAP + @
+    _EXT4-JLOG-RECORD-MAX U< IF DROP FALSE EXIT THEN
+    DUP _EXT4-JWR.META-CAP + @ OVER _EXT4-JWR.REVOKE-CAP + @
+    2 PICK _EXT4-JWR.BSIZE + @ _EXT4-JTX-LOG-BLOCKS-FOR IF
+        2DROP FALSE EXIT
+    THEN
+    1- SWAP _EXT4-JWR.FREE + @ U> 0= ;
+
 VARIABLE _EXT4-MOW-V
 VARIABLE _EXT4-MOW-CTX
 VARIABLE _EXT4-MOW-ACTIVE
+\ An operation that may stage an orphan-mode transaction sets
+\ _EXT4-MOW-SETTLE before its entry, which then checkpoints the kept log so
+\ the operation starts from an empty journal.
+VARIABLE _EXT4-MOW-SETTLE
+0 _EXT4-MOW-SETTLE !
+VARIABLE _EXT4-MOW-EMPTY
+
+\ Before an operation stages, the kept log is checkpointed when the
+\ operation needs an empty journal or the log lacks room for its largest
+\ transaction.
+: _EXT4-MOW-MAKE-ROOM  ( writer -- ior )
+    DUP _EXT4-JWR.LOG-TX + @ 0= IF DROP 0 EXIT THEN
+    _EXT4-MOW-EMPTY @ 0= IF
+        DUP _EXT4-JWR-ROOM? IF DROP 0 EXIT THEN
+    THEN
+    _EXT4-JLOG-CHECKPOINT ;
 
 \ Admit a mounted mutation only over the orphan union a writer retains: the
 \ records of files removed while held open, which their last RELEASE drains.
 \ Legacy authority and the clear-pending endpoint remain recovery work.
 : _EXT4-MOW-ENTRY  ( -- ior )
+    _EXT4-MOW-SETTLE @ _EXT4-MOW-EMPTY ! 0 _EXT4-MOW-SETTLE !
     _EXT4-MOW-V @ 0= IF VFS-E-INVALID EXIT THEN
     _EXT4-MOW-V @ V.LIFECYCLE @ VFS-L-MOUNTED <> IF
         VFS-E-STALE EXIT
@@ -18649,10 +19563,14 @@ VARIABLE _EXT4-MOW-ACTIVE
     _EXT4-MOW-CTX @ _EXT4-C.J.WRITER-CURRENT + @ 0= IF
         VFS-E-STALE EXIT
     THEN
-    _EXT4-MOW-CTX @ _EXT4-C.J.START + @
-    _EXT4-MOW-CTX @ _EXT4-C.J.WITNESS + @ OR
+    \ A kept log is the journal's whole content, which the writer's own
+    \ check below matches to the context.
+    _EXT4-MOW-CTX @ _EXT4-CTX-LOG? 0= IF
+        _EXT4-MOW-CTX @ _EXT4-C.J.START + @
+        _EXT4-MOW-CTX @ _EXT4-C.J.CLEANUP + @ OR IF VFS-E-BUSY EXIT THEN
+    THEN
+    _EXT4-MOW-CTX @ _EXT4-C.J.WITNESS + @
     _EXT4-MOW-CTX @ _EXT4-C.J.PRIMARY-TORN + @ OR
-    _EXT4-MOW-CTX @ _EXT4-C.J.CLEANUP + @ OR
     _EXT4-MOW-CTX @ _EXT4-C.SUPER-TORN + @ OR IF
         VFS-E-BUSY EXIT
     THEN
@@ -18676,8 +19594,10 @@ VARIABLE _EXT4-MOW-ACTIVE
             DROP VFS-E-BUSY EXIT
         THEN
         DUP _EXT4-JWR.FAULT + @ IF DROP VFS-E-CORRUPT EXIT THEN
-        _EXT4-JWR-IDLE-CLEAN? 0= IF VFS-E-CORRUPT EXIT THEN
+        DUP _EXT4-JWR-IDLE-CLEAN? 0= IF DROP VFS-E-CORRUPT EXIT THEN
+        _EXT4-MOW-MAKE-ROOM ?DUP IF EXIT THEN
     ELSE
+        _EXT4-MOW-CTX @ _EXT4-CTX-LOG? IF VFS-E-CORRUPT EXIT THEN
         _EXT4-MOW-V @ V.FLAGS @ VFS-F-DIRTY AND IF
             VFS-E-BUSY EXIT
         THEN
@@ -20310,6 +21230,9 @@ VARIABLE _EXT4-UM-V
 VARIABLE _EXT4-UM-CTX
 VARIABLE _EXT4-UM-WRITER
 VARIABLE _EXT4-UM-STATE
+\ Unmount and SYNCFS checkpoint the kept log before they land the journal;
+\ FSYNC leaves it kept, since each completed mutation is already committed.
+VARIABLE _EXT4-UM-SETTLE
 
 : _EXT4-UM-QUARANTINE  ( ior -- ior )
     VFS-L-STALE _EXT4-UM-V @ V.LIFECYCLE ! ;
@@ -20360,7 +21283,11 @@ VARIABLE _EXT4-UM-STATE
         VFS-E-BUSY EXIT
     THEN
     _EXT4-UM-STATE @ _EXT4-JWR-COMMITTED = IF
-        _EXT4-UM-WRITER @ _EXT4-JTX-CHECKPOINT
+        _EXT4-UM-WRITER @ _EXT4-JTX-SETTLE
+        ?DUP IF _EXT4-UM-QUARANTINE EXIT THEN
+    THEN
+    _EXT4-UM-SETTLE @ IF
+        _EXT4-UM-WRITER @ _EXT4-JLOG-CHECKPOINT
         ?DUP IF _EXT4-UM-QUARANTINE EXIT THEN
     THEN
     _EXT4-UM-WRITER @ _EXT4-JWR.STATE + @ _EXT4-JWR-IDLE <> IF
@@ -20377,8 +21304,9 @@ VARIABLE _EXT4-SY-D
 
 \ Prepare the global writer at the same durability boundary used by unmount,
 \ but keep a live mounted instance published.  Every successful private write
-\ is already checkpointed; COMMITTED support is retained so FSYNC/SYNCFS also
-\ close a transaction produced by a lower-level private builder.
+\ is already committed.  SYNCFS checkpoints the transactions the writer keeps,
+\ as unmount does, while FSYNC leaves them kept; either settles a COMMITTED
+\ transaction a lower-level private builder left.
 : _EXT4-LIVE-SYNC-PREPARE  ( vfs -- ior )
     DUP _EXT4-SY-V ! 0= IF VFS-E-INVALID EXIT THEN
     _EXT4-SY-V @ V.LIFECYCLE @ VFS-L-MOUNTED <> IF VFS-E-STALE EXIT THEN
@@ -20390,10 +21318,12 @@ VARIABLE _EXT4-SY-D
     _EXT4-SY-V @ _EXT4-UM-V !
     _EXT4-SY-CTX @ _EXT4-UM-CTX !
     _EXT4-UM-PREPARE-WRITER ?DUP IF EXIT THEN
-    _EXT4-SY-CTX @ _EXT4-C.J.START + @
-    _EXT4-SY-CTX @ _EXT4-C.J.WITNESS + @ OR
+    _EXT4-SY-CTX @ _EXT4-CTX-LOG? 0= IF
+        _EXT4-SY-CTX @ _EXT4-C.J.START + @
+        _EXT4-SY-CTX @ _EXT4-C.J.CLEANUP + @ OR IF VFS-E-BUSY EXIT THEN
+    THEN
+    _EXT4-SY-CTX @ _EXT4-C.J.WITNESS + @
     _EXT4-SY-CTX @ _EXT4-C.J.PRIMARY-TORN + @ OR
-    _EXT4-SY-CTX @ _EXT4-C.J.CLEANUP + @ OR
     _EXT4-SY-CTX @ _EXT4-C.SUPER-TORN + @ OR IF
         VFS-E-BUSY EXIT
     THEN
@@ -20412,9 +21342,9 @@ VARIABLE _EXT4-SY-D
     THEN
     0 ;
 
-\ Per-file state is checkpointed synchronously, so FSYNC validates (and, for
-\ a lower-level retained COMMITTED transaction, completes) the writer without
-\ deactivating the filesystem-wide empty journal.
+\ Every completed mutation is committed, so FSYNC validates the writer (and
+\ settles a COMMITTED transaction a lower-level builder left) without
+\ checkpointing the kept log or deactivating the journal.
 : _EXT4-FSYNC  ( dentry vfs -- ior )
     _EXT4-SY-V ! _EXT4-SY-D !
     _EXT4-SY-D @ 0= _EXT4-SY-V @ 0= OR IF VFS-E-INVALID EXIT THEN
@@ -20422,12 +21352,14 @@ VARIABLE _EXT4-SY-D
         VFS-E-STALE EXIT
     THEN
     _EXT4-SY-D @ D.VNODE @ 0= IF VFS-E-STALE EXIT THEN
+    0 _EXT4-UM-SETTLE !
     _EXT4-SY-V @ _EXT4-LIVE-SYNC-PREPARE ;
 
 \ Generic VFS-SYNC clears VFS-F-DIRTY after this callback returns success.
 \ Therefore a live ext4 sync must first land the write-active empty journal at
 \ a clean endpoint, then republish READY/current ownership for later writes.
 : _EXT4-SYNCFS  ( vfs -- ior )
+    -1 _EXT4-UM-SETTLE !
     DUP _EXT4-LIVE-SYNC-PREPARE ?DUP IF NIP EXIT THEN _EXT4-SY-V !
     _EXT4-SY-CTX @ _EXT4-C.J.WRITE-ACTIVE + @ IF
         _EXT4-UM-WRITER @ DUP 0= IF DROP VFS-E-CORRUPT EXIT THEN
@@ -20440,8 +21372,24 @@ VARIABLE _EXT4-SY-D
     -1 _EXT4-SY-CTX @ _EXT4-C.READY + !
     0 ;
 
+\ EXT4-CHECKPOINT ( vfs -- ior )
+\   Write home every committed transaction the mount keeps in its journal
+\   and release the journal, leaving it write-active and empty.  The mount
+\   stays published; nothing is written when the journal keeps nothing.
+: EXT4-CHECKPOINT  ( vfs -- ior )
+    DUP _EXT4-SY-V ! 0= IF VFS-E-INVALID EXIT THEN
+    _EXT4-SY-V @ V.LIFECYCLE @ VFS-L-MOUNTED <> IF VFS-E-STALE EXIT THEN
+    _EXT4-SY-V @ V.BCTX @ DUP _EXT4-SY-CTX ! 0= IF VFS-E-STALE EXIT THEN
+    _EXT4-SY-V @ _EXT4-ATTACHED? 0= IF VFS-E-STALE EXIT THEN
+    _EXT4-SY-V @ _EXT4-READY? 0= IF VFS-E-STALE EXIT THEN
+    _EXT4-SY-V @ V.VOLUME @ _EXT4-IO-VOL !
+    _EXT4-SY-V @ _EXT4-IO-VFS !
+    _EXT4-SY-CTX @ _EXT4-C.J.WRITER + @ ?DUP 0= IF 0 EXIT THEN
+    _EXT4-JLOG-CHECKPOINT ;
+
 : _EXT4-UNMOUNT  ( flags vfs -- ior )
     _EXT4-UM-V ! DROP
+    -1 _EXT4-UM-SETTLE !
     _EXT4-UM-V @ V.BCTX @ DUP 0= IF DROP 0 EXIT THEN _EXT4-UM-CTX !
     _EXT4-UM-V @ V.VOLUME @ _EXT4-IO-VOL !
     _EXT4-UM-V @ _EXT4-IO-VFS !
@@ -22095,7 +23043,7 @@ VARIABLE _XW-IOR
 \ Write one transaction of the callback's span.  The first pass on a clean
 \ mount is staged and proved before the journal is activated, so a refusal
 \ leaves the volume untouched; the live pass then repeats it against the
-\ activated volume, emits it, and checkpoints it synchronously.
+\ activated volume, emits it, and settles it (_EXT4-JTX-SETTLE).
 : _XW-RUN  ( -- actual ior )
     _EXT4-WR-V @ _XW-V ! _EXT4-WR-VN @ _XW-VN !
     _EXT4-WR-SOURCE @ _XW-SOURCE ! _EXT4-WR-COUNT @ _XW-REQUEST !
@@ -22135,7 +23083,7 @@ VARIABLE _XW-IOR
     _XW-PASS ?DUP IF _XW-FAIL EXIT THEN
     _XW-TX @ _EXT4-JTX-EMIT ?DUP IF _XW-FAIL EXIT THEN
     _XW-COUNT @ _XW-ACTUAL !
-    _XW-TX @ _EXT4-JTX-CHECKPOINT ?DUP IF _XW-FAIL EXIT THEN
+    _XW-TX @ _EXT4-JTX-SETTLE ?DUP IF _XW-FAIL EXIT THEN
     _XW-WRITER @ _EXT4-JWR-VALID? 0= IF
         VFS-E-CORRUPT _XW-WRITER @ _EXT4-JWR-LATCH-FAULT _XW-FAIL EXIT
     THEN
@@ -22279,7 +23227,7 @@ VARIABLE _EXT4-DRO-IOR
         _EXT4-DRO-STAGE ?DUP IF EXIT THEN
         _EXT4-DRO-TX @ _EXT4-JTX-EMIT ?DUP IF EXIT THEN
         0 _EXT4-DRO-RECORD !
-        _EXT4-DRO-TX @ _EXT4-JTX-CHECKPOINT ?DUP IF EXIT THEN
+        _EXT4-DRO-TX @ _EXT4-JTX-SETTLE ?DUP IF EXIT THEN
         _EXT4-DRO-WRITER @ _EXT4-REQUIRE-IDLE-WRITER ?DUP IF EXIT THEN
         _EXT4-DRO-FIND ?DUP IF EXIT THEN
         _EXT4-DRO-RECORD @ 0=
@@ -22294,7 +23242,7 @@ VARIABLE _EXT4-DRO-IOR
     _EXT4-DRO-TX !
     _EXT4-DRO-TX @ _EXT4-JTX-STAGE-CLEAR-MODERN-ORPHAN-PRESENT ?DUP IF EXIT THEN
     _EXT4-DRO-TX @ _EXT4-JTX-EMIT ?DUP IF EXIT THEN
-    _EXT4-DRO-TX @ _EXT4-JTX-CHECKPOINT ?DUP IF EXIT THEN
+    _EXT4-DRO-TX @ _EXT4-JTX-SETTLE ?DUP IF EXIT THEN
     _EXT4-DRO-WRITER @ _EXT4-REQUIRE-IDLE-WRITER ?DUP IF EXIT THEN
     _EXT4-DRO-CTX @ _EXT4-AUTHENTICATED-EMPTY-ORPHAN-UNION? 0=
     _EXT4-DRO-CTX @ _EXT4-C.O.CLEAR-PENDING + @ OR IF
@@ -26362,6 +27310,7 @@ VARIABLE _XC-CHILD-CLAIMS
     _XC-DIRECTORY @ IF _XC-REMOVING @ IF -1 ELSE 1 THEN ELSE 0 THEN
     _XC-PARENT-LINKS !
     _XC-V @ _EXT4-MOW-V !
+    _XC-REMOVING @ _XC-RENAMING @ OR 0<> _EXT4-MOW-SETTLE !
     _EXT4-MOW-ENTRY ?DUP IF EXIT THEN
     _EXT4-MOW-CTX @ _XC-CTX !
     _EXT4-MOW-ACTIVE @ _XC-ACTIVE !
@@ -26574,7 +27523,7 @@ VARIABLE _XC-CHILD-CLAIMS
     _XC-WRITER @ _XC-CTX @ _EXT4-DRAIN-ORPHAN ;
 
 \ Plan, measure and seal the operation, activate a clean journal, then
-\ stage the live transaction, emit it, checkpoint it synchronously, and
+\ stage the live transaction, emit it, settle it (_EXT4-JTX-SETTLE), and
 \ drain the orphan a removal or a rename's victim leaves.
 : _XC-RUN  ( -- ior )
     0 _XC-WRITER ! 0 _XC-TX !
@@ -26598,7 +27547,7 @@ VARIABLE _XC-CHILD-CLAIMS
     ?DUP IF _XC-FAIL EXIT THEN
     _XC-TX @ _EXT4-JTX-EMIT ?DUP IF _XC-FAIL EXIT THEN
     _XC-PUBLISH-COMMITTED
-    _XC-TX @ _EXT4-JTX-CHECKPOINT
+    _XC-TX @ _EXT4-JTX-SETTLE
     ?DUP IF _XC-POSTCOMMIT-FAIL EXIT THEN
     _XC-WRITER @ _EXT4-REQUIRE-IDLE-WRITER
     ?DUP IF _XC-POSTCOMMIT-FAIL EXIT THEN
@@ -27143,6 +28092,8 @@ VARIABLE _XO-D-REVOKE
 \ that mount recovery completes.
 : _XT-MULTI  ( -- ior )
     _XW-WRITER @ _EXT4-JWR.META-CAP + @ 3 U< IF VFS-E-NOSPC EXIT THEN
+    \ Its insertion's certificate binds it to its own checkpoint.
+    _XW-WRITER @ _EXT4-JLOG-CHECKPOINT ?DUP IF EXIT THEN
     _XW-CTX @ _XT-V @ _EXT4-MEASURE-MODERN-ORPHAN-ADD NIP ?DUP IF EXIT THEN
     _XW-CTX @ _EXT4-REQUIRE-PROTOCOL-HOME-OWNERS ?DUP IF EXIT THEN
     _XW-INO @ _XW-CTX @ _EXT4-LOAD-INODE ?DUP IF EXIT THEN
@@ -27157,7 +28108,7 @@ VARIABLE _XO-D-REVOKE
     THEN
     _XT-ADD-PASS ?DUP IF _XT-FAIL EXIT THEN
     _XW-TX @ _EXT4-JTX-EMIT ?DUP IF _XT-FAIL EXIT THEN
-    _XW-TX @ _EXT4-JTX-CHECKPOINT ?DUP IF _XT-DURABLE-FAIL EXIT THEN
+    _XW-TX @ _EXT4-JTX-SETTLE ?DUP IF _XT-DURABLE-FAIL EXIT THEN
     _XW-WRITER @ _EXT4-REQUIRE-IDLE-WRITER ?DUP IF _XT-DURABLE-FAIL EXIT THEN
     _XW-INO @ _XW-WRITER @ _XW-CTX @ _EXT4-DRAIN-ORPHAN
     ?DUP IF _XT-DURABLE-FAIL EXIT THEN
@@ -27169,7 +28120,7 @@ VARIABLE _XO-D-REVOKE
 \ Truncate in one transaction when it fits.  The first pass on a clean
 \ mount is staged and proved before the journal is activated, so a refusal
 \ leaves the volume untouched; the live pass then repeats it against the
-\ activated volume, emits it, and checkpoints it synchronously.  A shrink
+\ activated volume, emits it, and settles it (_EXT4-JTX-SETTLE).  A shrink
 \ whose release does not fit continues across transactions.
 : _XT-RUN  ( -- ior )
     1 0 0 _XW-CTX @ _EXT4-JWR-ENSURE ?DUP IF NIP EXIT THEN
@@ -27185,7 +28136,7 @@ VARIABLE _XO-D-REVOKE
     THEN
     _XW-TX @ _EXT4-JTX-EMIT ?DUP IF _XT-FAIL EXIT THEN
     _XT-PUBLISH
-    _XW-TX @ _EXT4-JTX-CHECKPOINT ?DUP IF _XT-POSTCOMMIT-FAIL EXIT THEN
+    _XW-TX @ _EXT4-JTX-SETTLE ?DUP IF _XT-POSTCOMMIT-FAIL EXIT THEN
     _XW-WRITER @ _EXT4-JWR-VALID? 0= IF
         VFS-E-CORRUPT _XW-WRITER @ _EXT4-JWR-LATCH-FAULT
         _XT-POSTCOMMIT-FAIL EXIT
@@ -27240,6 +28191,7 @@ VARIABLE _EXT4-LR-IOR
 \ accounting, drain through the mount's writer.
 : _EXT4-LR-BODY  ( -- ior )
     _EXT4-LR-V @ _EXT4-MOW-V !
+    -1 _EXT4-MOW-SETTLE !
     _EXT4-MOW-ENTRY ?DUP IF EXIT THEN
     _EXT4-MOW-CTX @ _EXT4-LR-CTX !
     _EXT4-LR-CTX @ _EXT4-STAGED-WRITE-FS-QUALIFY ?DUP IF EXIT THEN
@@ -27713,7 +28665,7 @@ CREATE _XS-INODE-SNAPSHOT _EXT4-MAX-INODE ALLOT
     DUP IF NIP _XS-FAIL EXIT THEN DROP _XS-TX !
     _XS-TX @ _EXT4-JTX-STAGE-SETATTR ?DUP IF _XS-FAIL EXIT THEN
     _XS-TX @ _EXT4-JTX-EMIT ?DUP IF _XS-FAIL EXIT THEN
-    _XS-TX @ _EXT4-JTX-CHECKPOINT
+    _XS-TX @ _EXT4-JTX-SETTLE
     ?DUP IF _XS-POSTCOMMIT-FAIL EXIT THEN
     _XS-REQUIRE-IDLE ?DUP IF _XS-POSTCOMMIT-FAIL EXIT THEN
     0 _XS-V @ V.LAST-IOR !

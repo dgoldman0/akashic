@@ -72,6 +72,10 @@ facade's watch counts the writes that meet the orphan file or a backup, so a
 validation of either that no counted write has followed stands across
 epochs (see
 [the facade's reload text](../vfs-ext4.md#private-transaction-staging-and-durable-emission)).
+`_EXT4-NOTE-SECTORS ( lba count -- )` shows sectors to all of these, the
+epoch, the views, the watch and the proof scope, without a write; the
+facade calls it when a committed image of a home enters or leaves its
+overlay, which changes what a read of the home answers.
 `_EXT4-BYTES=?` and `_EXT4-BYTES-ZERO?` test whole aligned cells and use bytes
 only for an unaligned head, the tail, or two spans whose alignments differ.
 
@@ -85,14 +89,23 @@ unfinished, and every block after a commit that failed the writer's own check
 as it published (see
 [the facade's fault text](../vfs-ext4.md#private-transaction-staging-and-durable-emission)).
 Reads outside a read callback, the writer's and the mount's among them, never
-run the gate.
+run the gate. After the gate, `_EXT4-READ-BLOCK` asks the facade's committed
+overlay, whose lookup the facade stores in `_EXT4-OV-XT`,
+`( block ctx -- image|0 ior )`: a writer that keeps committed transactions in
+the journal holds the newest committed image of each of their homes, and the
+read serves that image before a view, a proof-scope copy or the medium (see
+[the facade's text](../vfs-ext4.md#kept-transactions-and-the-committed-overlay)).
+While `_EXT4-RB-MEDIA` is set, as it is through a checkpoint, reads pass the
+overlay by and see the medium.
 
-Most mutable scratch in this unit is private to admission. Eight cells remain
+Most mutable scratch in this unit is private to admission. Ten cells remain
 an intentional temporary cross-module surface: `_EXT4-IO-VFS` and
 `_EXT4-IO-VOL` identify the callback-selected checked I/O session, while
 `_EXT4-IO-EXPECTED` and `_EXT4-IO-COMPLETED` preserve write-attempt evidence
 consumed by later durability code. The facade's read callbacks set
-`_EXT4-RG-ARMED`, and the facade stores its gate in `_EXT4-RG-XT`. The
+`_EXT4-RG-ARMED`, and the facade stores its gate in `_EXT4-RG-XT`, its
+overlay lookup in `_EXT4-OV-XT`, and sets `_EXT4-RB-MEDIA` through a
+checkpoint. The
 descriptor unit reads `_EXT4-PS-GENERATION` so that a descriptor verified
 inside a scope is forgotten when the scope's copies are. The facade's validated
 maps, standing reloads, static-role table and primary-homes proof read
