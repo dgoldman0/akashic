@@ -3518,6 +3518,54 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     _LIBPIX-PACKS R@ _LIBPIX-PUT-STAGED
     R> DROP ;
 
+\ ---------------------------------------------------------------------
+\ The size packs are cut at
+\ ---------------------------------------------------------------------
+\ The size S follows what the Library holds, not the volume: a 64th of
+\ its texts' bytes, packed or loose, so the reserve it keeps, one spare
+\ of S beside the page pool, grows with the Library.  The number of
+\ packs is not steady: old packs keep the sizes they were cut at while S
+\ grows, so the count grows with the logarithm of the Library's growth,
+\ about 64 ln(T/T0) packs as its texts grow from T0 bytes to T.  On ext4
+\ that costs a few inodes; on MP64FS the floor still bounds it.
+\
+\ S has a floor from the volume's own facts, taken at each open and
+\ again as each pack is cut.  It is at least the volume's free bytes over
+\ its free file entries, so the packs cut from the bytes free fit the
+\ entries free: on MP64FS, whose table holds 128 entries, packs claimed
+\ whole use up those bytes no later than those entries.  Taking it again
+\ at each cut covers the bytes an open frees: packs that go during an
+\ open free their bytes and one entry each, and a size from the open's
+\ facts could cut those bytes into more packs than entries.  When few
+\ entries remain, the floor rises toward the free bytes, and the spare
+\ and the youngest pack can claim most of what is left.  S is also at least
+\ LIBPA-PACK-FLOOR-INODES times the volume's bytes per inode, so a full
+\ pack holds at least two loose texts' worth of bytes and a packing run
+\ is worth the file it makes.
+
+64 CONSTANT LIBPA-PACK-DIVISOR
+2 CONSTANT LIBPA-PACK-FLOOR-INODES
+
+: _LIBPA-PACK-FLOOR  ( loose-min free-bytes free-files -- floor )
+    1 MAX /  SWAP 0 MAX LIBPA-PACK-FLOOR-INODES * MAX ;
+
+\ Raise S to the floor the volume's facts give now, as a pack is about to
+\ be cut.  S never falls within an open; a volume where every text is
+\ loose cuts no pack.
+: _LIBPIX-PACK-FLOOR!  ( index-work -- status )
+    >R
+    R@ _LIBPIX-OBJECTS-STORE OBJS-LOOSE-MIN@ 0= IF
+        R> DROP LIBPA-S-OK EXIT
+    THEN
+    R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-VOLUME-ROOM
+    _LIBPA-PERSIST>STATUS ?DUP IF NIP NIP R> DROP EXIT THEN
+    R@ _LIBPIX-OBJECTS-STORE OBJS-LOOSE-MIN@ ROT ROT _LIBPA-PACK-FLOOR
+    DUP R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ > 0= IF
+        DROP R> DROP LIBPA-S-OK EXIT
+    THEN
+    R@ _LIBPIX-OBJECTS-STORE OBJS-LOOSE-MIN@ SWAP
+    R> _LIBPIX-OBJECTS-STORE OBJS-POLICY! _LIBPA-PERSIST>STATUS ;
+
 \ Whether a record of RECORD-U bytes fits the pack PACK-ROW describes.  A
 \ pack is cut at the store's pack size, or at its own size on a volume
 \ without sparse files, where it never grows; an empty one takes any
@@ -3548,6 +3596,7 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
 \ mutation under way.
 : _LIBPIX-SPARE-CREATE  ( index-work -- status )
     >R
+    R@ _LIBPIX-PACK-FLOOR! ?DUP IF R> DROP EXIT THEN
     R@ _LIBPIX-OBJECT-SEQUENCE-NEXT ?DUP IF NIP R> DROP EXIT THEN
     DUP R@ _LIBPIX-SPARE-SIZE
     R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-PACK-CREATE
@@ -3569,6 +3618,7 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R@ _LIBPIX.SPARE-PACK @ 0= IF
         R@ _LIBPIX-SPARE-CREATE ?DUP IF NIP R> DROP EXIT THEN
     THEN
+    R@ _LIBPIX-PACK-FLOOR! ?DUP IF NIP R> DROP EXIT THEN
     R@ _LIBPIX-OBJECTS-STORE OBJS-SPARSE? IF
         DROP 0
     ELSE
@@ -8570,6 +8620,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
 : _LIBPIX-PACKING-START  ( index-work -- status )
     >R
     R@ _LIBPIX-PACK-WANTED? 0= IF R> DROP LIBPA-S-NOT-FOUND EXIT THEN
+    R@ _LIBPIX-PACK-FLOOR! ?DUP IF R> DROP EXIT THEN
     R@ _LIBPIX-OBJECTS-STORE R@ _LIBPIX.OBJS-WORK OBJS-VOLUME-ROOM
     _LIBPA-PERSIST>STATUS ?DUP IF NIP NIP R> DROP EXIT THEN
     DROP R@ _LIBPIX-OBJECTS-STORE OBJS-PACK-SIZE@ < IF
@@ -8881,33 +8932,8 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     ROT ROT _LIBPIX-LEAVE ;
 
 \ ---------------------------------------------------------------------
-\ The size packs are cut at
+\ The size each open sets
 \ ---------------------------------------------------------------------
-\ The size S follows what the Library holds, not the volume: a 64th of
-\ its texts' bytes, packed or loose, so the reserve it keeps, one spare
-\ of S beside the page pool, grows with the Library.  The number of
-\ packs is not steady: old packs keep the sizes they were cut at while S
-\ grows, so the count grows with the logarithm of the Library's growth,
-\ about 64 ln(T/T0) packs as its texts grow from T0 bytes to T.  On ext4
-\ that costs a few inodes; on MP64FS the floor still bounds it.
-\
-\ S has a floor from the volume's own facts at each open.  It is at
-\ least the volume's free bytes over its free file entries, so the packs
-\ an open cuts from the bytes free when it opens fit the entries free
-\ then: on MP64FS, whose table holds 128 entries, packs claimed whole
-\ use up those bytes no later than those entries.  When few entries
-\ remain, the floor rises toward the free bytes, and the spare and the
-\ youngest pack can claim most of what is left.  S is also at least
-\ LIBPA-PACK-FLOOR-INODES times the volume's bytes per inode, so a full
-\ pack holds at least two loose texts' worth of bytes and a packing run
-\ is worth the file it makes.
-
-64 CONSTANT LIBPA-PACK-DIVISOR
-2 CONSTANT LIBPA-PACK-FLOOR-INODES
-
-: _LIBPA-PACK-FLOOR  ( loose-min free-bytes free-files -- floor )
-    1 MAX /  SWAP 0 MAX LIBPA-PACK-FLOOR-INODES * MAX ;
-
 \ The size packs are cut at, on a volume whose texts from LOOSE-MIN bytes
 \ get files of their own (OBJS-VOLUME-POLICY), for a Library whose texts
 \ hold TEXT-BYTES: OVERRIDE when it is set and at least the floor, else

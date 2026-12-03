@@ -45,6 +45,11 @@ VARIABLE _LP12-ram-create
 VARIABLE _LP12-icount0
 VARIABLE _LP12-refusals
 VARIABLE _LP12-entry-short
+\ The free bytes and free entries as the first file was made after the
+\ count was armed with -1.
+VARIABLE _LP12-made-bytes
+VARIABLE _LP12-made-files
+0 _LP12-made-files !
 VARIABLE _LP12-override
 VARIABLE _LP12-refused
 VARIABLE _LP12-spare-status
@@ -170,6 +175,9 @@ _LP12-text-max XBUF _LP12-got
 \ counted, and noted when a pack's size in bytes was still free: the
 \ entries ran out before the bytes.
 : _LP12-make  ( inode vfs -- ior )
+    _LP12-made-files @ 0< IF
+        _LP12-free-bytes _LP12-made-bytes ! _LP12-free-files _LP12-made-files !
+    THEN
     _LP12-in-use _LP12-files @ < IF _LP12-ram-create @ EXECUTE EXIT THEN
     2DROP 1 _LP12-refusals +!
     _LP12-quota @ _LP12-used @ - _LP12-objects OBJS-PACK-SIZE@ >= IF
@@ -621,6 +629,9 @@ _LP12-text-max XBUF _LP12-got
 \ copied, no spare is made, and the save runs on the space freed.
 : _LP12-RUN-FULL  ( -- )
     _LP12-begin
+    \ Packs of 2,048 bytes meet the floor the volume gives as each pack is
+    \ cut only with an entry for every kilobyte of its 64 MiB.
+    65536 _LP12-files !
     64 2048 _LP12-SHORT-U _LP12-setup
     1 _LP12-cur-a _LP12-create LIBPA-S-OK _LP12-status
     6 1 1 _LP12-cur-a _LP12-edits
@@ -806,8 +817,10 @@ _LP12-text-max XBUF _LP12-got
 \ run out, and no entry is refused while a pack's size in bytes is free.
 \ Once other files free 16 KiB, the next open cuts packs at the bytes
 \ free over the few entries free, and the spare grows to that size, or to
-\ the largest pack a drain could empty.  Every pack keeps its size and
-\ every version reads.
+\ the largest pack a drain could empty.  When other files then take all
+\ but two entries within the open, the next pack is cut at the floor the
+\ volume gives as it is made, its free bytes over those two entries, and
+\ the size follows.  Every pack keeps its size and every version reads.
 
 16500 CONSTANT _LP12-BIG-U
 
@@ -868,6 +881,25 @@ _LP12-text-max XBUF _LP12-got
     _LP12-entry-short @ 0= _LP12-assert
     _LP12-SHORT-U _LP12-u ! 5 1 DO 0 1 I _LP12-version? LOOP
     _LP12-BIG-U _LP12-u ! 0 1 5 _LP12-version?
+    \ Within the open, other files take all but two entries while 64 KiB
+    \ more is free.  The next pack is cut at the floor as it is made.
+    _LP12-blocks @ 16 + DUP _LP12-blocks ! _LP12-BLOCK * _LP12-quota !
+    _LP12-in-use 2 + _LP12-files !
+    _LP12-objects OBJS-PACK-SIZE@ _LP12-expect !
+    _LP12-free-bytes _LP12-free-files / _LP12-expect @ > _LP12-assert
+    -1 _LP12-made-files !
+    40 _LP12-cur-a _LP12-create LIBPA-S-OK _LP12-status
+    _LP12-work _LIBPIX.YOUNGEST-PACK @ DUP _LP12-seq @ <> _LP12-assert
+        _LP12-seq !
+    ." LIBRARY PACK L12 BOUND CUT " _LP12-made-files @ . _LP12-made-bytes @ .
+        _LP12-seq @ _LP12-pack-size@ . CR
+    _LP12-seq @ _LP12-pack-size@
+        _LP12-made-bytes @ _LP12-made-files @ 1 MAX / = _LP12-assert
+    _LP12-seq @ _LP12-pack-size@ _LP12-expect @ > _LP12-assert
+    _LP12-objects OBJS-PACK-SIZE@ _LP12-seq @ _LP12-pack-size@ = _LP12-assert
+    _LP12-entry-short @ 0= _LP12-assert
+    0 1 40 _LP12-version?
+    512 _LP12-files !
     _LP12-LONG-U _LP12-u !
     _LP12-rounds @ 0 ?DO 0 1 I 6 + _LP12-version? LOOP
     _LP12-cold-open LIBPA-S-OK _LP12-status
