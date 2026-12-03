@@ -18,6 +18,18 @@
 \ be RESET after CLOSE.  A nonzero release XT makes the binding one-shot:
 \ CLOSE wipes when requested, calls RELEASE exactly once, and then clears
 \ every live geometry and callback pointer even when RELEASE fails or throws.
+\
+\ Growth callback (STREAMS-PAYLOAD-GROWTH!):
+\   GROW  ( bytes grow-context -- address status )
+\
+\ A carrier may grow to what it carries.  When an append needs more room
+\ than its segments hold, GROW gives one more segment, twice the size of
+\ the last one or the bytes still needed if more, and never past the
+\ carrier's budget in all.  The carrier records it in the next entry of the
+\ caller's table, so its own memory stays the caller's.  Past the budget an
+\ append answers CAPACITY, and a GROW that refuses or throws answers NOMEM;
+\ either leaves the carrier as it was.  The caller frees what GROW gave
+\ when RELEASE runs, or keeps it with a geometry it may RESET.
 \ =====================================================================
 
 PROVIDED akashic-streams-payload-carrier
@@ -36,6 +48,7 @@ REQUIRE ../../../math/sha3.f
 4 CONSTANT STREAMS-PAYLOAD-S-STALE
 5 CONSTANT STREAMS-PAYLOAD-S-CLEANUP
 6 CONSTANT STREAMS-PAYLOAD-S-INTEGRITY
+7 CONSTANT STREAMS-PAYLOAD-S-NOMEM
 
 1 CONSTANT STREAMS-PAYLOAD-STATE-READY
 2 CONSTANT STREAMS-PAYLOAD-STATE-BUILDING
@@ -136,13 +149,21 @@ REQUIRE ../../../math/sha3.f
 112 CONSTANT _SPAY-DIGEST
 144 CONSTANT _SPAY-BINDING-EPOCH
 152 CONSTANT _SPAY-GEOMETRY-DIGEST
+\ The growth callback, 0 when the carrier does not grow.
+184 CONSTANT _SPAY-GROW-XT ( holds: xt( bytes context -- address status ) )
+192 CONSTANT _SPAY-GROW-CONTEXT
+200 CONSTANT _SPAY-BUDGET          \ the most bytes its segments may hold
+208 CONSTANT _SPAY-TABLE-CAP       \ the entries the caller's table holds
 \ Private, descriptor-owned call scratch.  Public calls clear it on return.
-184 CONSTANT _SPAY-ARG-A
-192 CONSTANT _SPAY-ARG-U
-200 CONSTANT _SPAY-ARG-OFFSET
-208 CONSTANT _SPAY-ARG-ORIGINAL-U
-216 CONSTANT _SPAY-ARG-GENERATION
-224 CONSTANT STREAMS-PAYLOAD-SIZE
+216 CONSTANT _SPAY-ARG-A
+224 CONSTANT _SPAY-ARG-U
+232 CONSTANT _SPAY-ARG-OFFSET
+240 CONSTANT _SPAY-ARG-ORIGINAL-U
+248 CONSTANT _SPAY-ARG-GENERATION
+256 CONSTANT _SPAY-ARG-NEED        \ growth: the bytes the room lacks
+264 CONSTANT _SPAY-ARG-GROWN-U     \ growth: the new segment's size
+272 CONSTANT _SPAY-ARG-GROWN-A     \ growth: the new segment's address
+280 CONSTANT STREAMS-PAYLOAD-SIZE
 
 : SPAY.MAGIC            ( payload -- a ) _SPAY-MAGIC-O + ;
 : SPAY.SIZE             ( payload -- a ) _SPAY-SIZE + ;
@@ -161,12 +182,19 @@ REQUIRE ../../../math/sha3.f
 : SPAY.DIGEST           ( payload -- digest ) _SPAY-DIGEST + ;
 : SPAY.BINDING-EPOCH    ( payload -- a ) _SPAY-BINDING-EPOCH + ;
 : SPAY.GEOMETRY-DIGEST  ( payload -- digest ) _SPAY-GEOMETRY-DIGEST + ;
+: SPAY.GROW-XT          ( payload -- a ) _SPAY-GROW-XT + ;
+: SPAY.GROW-CONTEXT     ( payload -- a ) _SPAY-GROW-CONTEXT + ;
+: SPAY.BUDGET           ( payload -- a ) _SPAY-BUDGET + ;
+: SPAY.TABLE-CAP        ( payload -- a ) _SPAY-TABLE-CAP + ;
 
 : _SPAY.ARG-A           ( payload -- a ) _SPAY-ARG-A + ;
 : _SPAY.ARG-U           ( payload -- a ) _SPAY-ARG-U + ;
 : _SPAY.ARG-OFFSET      ( payload -- a ) _SPAY-ARG-OFFSET + ;
 : _SPAY.ARG-ORIGINAL-U  ( payload -- a ) _SPAY-ARG-ORIGINAL-U + ;
 : _SPAY.ARG-GENERATION  ( payload -- a ) _SPAY-ARG-GENERATION + ;
+: _SPAY.ARG-NEED        ( payload -- a ) _SPAY-ARG-NEED + ;
+: _SPAY.ARG-GROWN-U     ( payload -- a ) _SPAY-ARG-GROWN-U + ;
+: _SPAY.ARG-GROWN-A     ( payload -- a ) _SPAY-ARG-GROWN-A + ;
 
 : _SPAY-SEGMENT  ( index payload -- segment )
     SPAY.SEGMENTS @ _SPAY-SEGMENT-AT ;
@@ -334,6 +362,23 @@ REQUIRE ../../../math/sha3.f
     LOOP
     DUP SPAY.DIGEST SHA3-256-END-COMPARE SWAP DROP ;
 
+\ The growth fields hold nothing, or a callback whose budget covers the
+\ segments and whose table holds every entry in use.
+: _SPAY-GROWTH?  ( payload -- flag )
+    DUP SPAY.GROW-XT @ 0= IF
+        DUP SPAY.GROW-CONTEXT @ 0=
+        OVER SPAY.BUDGET @ 0= AND
+        SWAP SPAY.TABLE-CAP @ 0= AND EXIT
+    THEN
+    DUP SPAY.BUDGET @ OVER SPAY.BYTE-CAP @ < 0=
+    SWAP DUP SPAY.TABLE-CAP @ SWAP SPAY.SEGMENT-N @ < 0= AND ;
+
+: _SPAY-NO-GROWTH?  ( payload -- flag )
+    DUP SPAY.GROW-XT @ 0=
+    OVER SPAY.GROW-CONTEXT @ 0= AND
+    OVER SPAY.BUDGET @ 0= AND
+    SWAP SPAY.TABLE-CAP @ 0= AND ;
+
 : _SPAY-LIVE-STATE?  ( state -- flag )
     DUP STREAMS-PAYLOAD-STATE-READY =
     OVER STREAMS-PAYLOAD-STATE-BUILDING = OR
@@ -376,6 +421,7 @@ REQUIRE ../../../math/sha3.f
     DUP SPAY.STATE @ _SPAY-LIVE-STATE? IF
         DUP _SPAY-LIVE-GEOMETRY? 0= IF DROP 0 EXIT THEN
         DUP _SPAY-GEOMETRY-EXACT? 0= IF DROP 0 EXIT THEN
+        DUP _SPAY-GROWTH? 0= IF DROP 0 EXIT THEN
         DUP SPAY.STATE @ STREAMS-PAYLOAD-STATE-READY = IF
             DUP SPAY.BYTE-U @ 0=
             OVER _SPAY-USED-ZERO? AND
@@ -399,6 +445,7 @@ REQUIRE ../../../math/sha3.f
         OVER SPAY.BYTE-U @ 0= AND
         OVER SPAY.DIGEST SHA3-256-LEN _SPAY-ZERO? AND
         OVER SPAY.GEOMETRY-DIGEST SHA3-256-LEN _SPAY-ZERO? AND
+        OVER _SPAY-NO-GROWTH? AND
         OVER SPAY.RELEASE-XT @ 0= AND
         SWAP SPAY.RELEASE-CONTEXT @ 0= AND EXIT
     THEN
@@ -410,11 +457,13 @@ REQUIRE ../../../math/sha3.f
         DUP SPAY.SEGMENT-N @ 0=
         OVER SPAY.BYTE-CAP @ 0= AND
         OVER SPAY.GEOMETRY-DIGEST SHA3-256-LEN _SPAY-ZERO? AND
+        OVER _SPAY-NO-GROWTH? AND
         OVER SPAY.RELEASE-XT @ 0= AND
         SWAP SPAY.RELEASE-CONTEXT @ 0= AND EXIT
     THEN
     DUP SPAY.RELEASE-XT @ IF DROP 0 EXIT THEN
     DUP _SPAY-LIVE-GEOMETRY? 0= IF DROP 0 EXIT THEN
+    DUP _SPAY-GROWTH? 0= IF DROP 0 EXIT THEN
     DUP _SPAY-GEOMETRY-EXACT?
     SWAP _SPAY-USED-ZERO? AND ;
 
@@ -527,11 +576,53 @@ REQUIRE ../../../math/sha3.f
     R@ SPAY.GEOMETRY-DIGEST R@ _SPAY-HASH-GEOMETRY
     R> DROP STREAMS-PAYLOAD-S-OK ;
 
+\ Let a READY carrier grow.  GROW-XT 0 with a context of 0 stops its
+\ growth.  Otherwise BUDGET must cover the segments it holds, and the
+\ caller's table must hold TABLE-CAPACITY entries, at least those in use,
+\ in memory apart from the descriptor and every segment.
+: STREAMS-PAYLOAD-GROWTH!
+  ( grow-xt grow-context budget table-capacity payload -- status )
+    >R
+    R@ _SPAY-HEADER? 0= IF 2DROP 2DROP R> DROP STREAMS-PAYLOAD-S-INVALID EXIT THEN
+    R@ SPAY.BUSY @ IF 2DROP 2DROP R> DROP STREAMS-PAYLOAD-S-BUSY EXIT THEN
+    R@ STREAMS-PAYLOAD-VALID? 0=
+    R@ SPAY.STATE @ STREAMS-PAYLOAD-STATE-READY <> OR IF
+        2DROP 2DROP R> DROP STREAMS-PAYLOAD-S-INVALID EXIT
+    THEN
+    3 PICK 0= IF
+        OR OR NIP IF R> DROP STREAMS-PAYLOAD-S-INVALID EXIT THEN
+        0 R@ SPAY.GROW-CONTEXT ! 0 R@ SPAY.BUDGET !
+        0 R@ SPAY.TABLE-CAP ! 0 R> SPAY.GROW-XT ! STREAMS-PAYLOAD-S-OK EXIT
+    THEN
+    DUP R@ SPAY.SEGMENT-N @ <
+    OVER STREAMS-PAYLOAD-SEGMENT-BYTES 0= OR
+    2 PICK R@ SPAY.BYTE-CAP @ < OR IF
+        2DROP 2DROP R> DROP STREAMS-PAYLOAD-S-INVALID EXIT
+    THEN
+    R@ SPAY.SEGMENTS @ OVER STREAMS-PAYLOAD-SEGMENT-BYTES
+    2DUP MSPAN-NONWRAPPING? 0= IF
+        2DROP 2DROP 2DROP R> DROP STREAMS-PAYLOAD-S-INVALID EXIT
+    THEN
+    2DUP R@ STREAMS-PAYLOAD-SIZE MSPAN-OVERLAP? IF
+        2DROP 2DROP 2DROP R> DROP STREAMS-PAYLOAD-S-INVALID EXIT
+    THEN
+    R@ DUP SPAY.SEGMENT-N @ 0 ?DO
+        2 PICK 2 PICK I 3 PICK _SPAY-SEGMENT
+        DUP SPSEG.DATA @ SWAP SPSEG.CAPACITY @ MSPAN-OVERLAP? IF
+            DROP 2DROP 2DROP 2DROP UNLOOP R> DROP
+            STREAMS-PAYLOAD-S-INVALID EXIT
+        THEN
+    LOOP
+    DROP 2DROP
+    R@ SPAY.TABLE-CAP ! R@ SPAY.BUDGET !
+    R@ SPAY.GROW-CONTEXT ! R> SPAY.GROW-XT ! STREAMS-PAYLOAD-S-OK ;
+
 : _SPAY-CLEAR-ARGS  ( payload -- )
     0 OVER _SPAY.ARG-A !
     0 OVER _SPAY.ARG-U !
     0 OVER _SPAY.ARG-OFFSET !
     0 OVER _SPAY.ARG-ORIGINAL-U !
+    0 OVER _SPAY.ARG-NEED ! 0 OVER _SPAY.ARG-GROWN-U ! 0 OVER _SPAY.ARG-GROWN-A !
     0 SWAP _SPAY.ARG-GENERATION ! ;
 
 : _SPAY-LEAVE  ( status payload -- status )
@@ -615,6 +706,62 @@ REQUIRE ../../../math/sha3.f
     LOOP
     DROP -1 ;
 
+\ Whether the span growth was given is memory a new segment may take:
+\ apart from the descriptor, the whole table, every segment and the bytes
+\ being appended.
+: _SPAY-GROWN-APART?  ( payload -- flag )
+    DUP _SPAY.ARG-GROWN-A @ 0= IF DROP 0 EXIT THEN
+    DUP _SPAY.ARG-GROWN-A @ OVER _SPAY.ARG-GROWN-U @
+        MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
+    DUP _SPAY.ARG-GROWN-A @ OVER _SPAY.ARG-GROWN-U @
+        2 PICK STREAMS-PAYLOAD-SIZE MSPAN-OVERLAP? IF DROP 0 EXIT THEN
+    DUP _SPAY.ARG-GROWN-A @ OVER _SPAY.ARG-GROWN-U @
+        2 PICK SPAY.SEGMENTS @
+        3 PICK SPAY.TABLE-CAP @ STREAMS-PAYLOAD-SEGMENT-BYTES
+        MSPAN-OVERLAP? IF DROP 0 EXIT THEN
+    DUP _SPAY.ARG-GROWN-A @ OVER _SPAY.ARG-GROWN-U @
+        2 PICK _SPAY.ARG-A @ 3 PICK _SPAY.ARG-ORIGINAL-U @
+        MSPAN-OVERLAP? IF DROP 0 EXIT THEN
+    DUP SPAY.SEGMENT-N @ 0 ?DO
+        DUP _SPAY.ARG-GROWN-A @ OVER _SPAY.ARG-GROWN-U @
+        I 3 PICK _SPAY-SEGMENT DUP SPSEG.DATA @ SWAP SPSEG.CAPACITY @
+        MSPAN-OVERLAP? IF DROP 0 UNLOOP EXIT THEN
+    LOOP
+    DROP -1 ;
+
+\ Ask GROW for the segment growth sized, and note what it gave, or 0 when
+\ it refused.
+: _SPAY-GROW-BODY  ( payload -- payload )
+    0 OVER _SPAY.ARG-GROWN-A !
+    DUP _SPAY.ARG-GROWN-U @ OVER SPAY.GROW-CONTEXT @
+    2 PICK SPAY.GROW-XT @ EXECUTE
+    IF DROP ELSE OVER _SPAY.ARG-GROWN-A ! THEN ;
+
+\ Give the append the room it lacks: one segment from GROW, twice the size
+\ of the last or the bytes still needed if more, within the budget.
+: _SPAY-GROW  ( payload -- status )
+    DUP SPAY.GROW-XT @ 0= IF DROP STREAMS-PAYLOAD-S-CAPACITY EXIT THEN
+    DUP _SPAY.ARG-U @ OVER SPAY.BYTE-CAP @ 2 PICK SPAY.BYTE-U @ - -
+        OVER _SPAY.ARG-NEED !
+    DUP SPAY.BUDGET @ OVER SPAY.BYTE-CAP @ -
+    DUP 2 PICK _SPAY.ARG-NEED @ < IF 2DROP STREAMS-PAYLOAD-S-CAPACITY EXIT THEN
+    OVER SPAY.SEGMENT-N @ 2 PICK SPAY.TABLE-CAP @ < 0= IF
+        2DROP STREAMS-PAYLOAD-S-CAPACITY EXIT
+    THEN
+    OVER SPAY.SEGMENT-N @ 1- 2 PICK _SPAY-SEGMENT SPSEG.CAPACITY @
+    OVER MIN 2* 2 PICK _SPAY.ARG-NEED @ MAX MIN
+    OVER _SPAY.ARG-GROWN-U !
+    DUP ['] _SPAY-GROW-BODY CATCH ?DUP IF 2DROP DROP STREAMS-PAYLOAD-S-NOMEM EXIT THEN
+    DROP DUP _SPAY.ARG-GROWN-A @ 0= IF DROP STREAMS-PAYLOAD-S-NOMEM EXIT THEN
+    DUP _SPAY-GROWN-APART? 0= IF DROP STREAMS-PAYLOAD-S-INVALID EXIT THEN
+    DUP _SPAY.ARG-GROWN-A @ OVER _SPAY.ARG-GROWN-U @
+    2 PICK SPAY.SEGMENT-N @ 3 PICK _SPAY-SEGMENT
+    STREAMS-PAYLOAD-SEGMENT-INIT ?DUP IF NIP EXIT THEN
+    1 OVER SPAY.SEGMENT-N +!
+    DUP _SPAY.ARG-GROWN-U @ OVER SPAY.BYTE-CAP +!
+    DUP SPAY.GEOMETRY-DIGEST OVER _SPAY-HASH-GEOMETRY
+    DROP STREAMS-PAYLOAD-S-OK ;
+
 : _SPAY-APPEND-BODY  ( payload -- status )
     DUP STREAMS-PAYLOAD-VALID? 0= IF
         DROP STREAMS-PAYLOAD-S-INVALID EXIT
@@ -639,7 +786,7 @@ REQUIRE ../../../math/sha3.f
     THEN
     DUP SPAY.BYTE-CAP @ OVER SPAY.BYTE-U @ -
         OVER _SPAY.ARG-U @ < IF
-        DROP STREAMS-PAYLOAD-S-CAPACITY EXIT
+        DUP _SPAY-GROW ?DUP IF NIP EXIT THEN
     THEN
     DUP SPAY.SEGMENT-N @ 0 ?DO
         DUP _SPAY.ARG-U @ 0= IF
@@ -1065,6 +1212,8 @@ REQUIRE ../../../math/sha3.f
     0 OVER SPAY.SEGMENTS !
     0 OVER SPAY.SEGMENT-N !
     0 OVER SPAY.BYTE-CAP !
+    0 OVER SPAY.GROW-XT ! 0 OVER SPAY.GROW-CONTEXT !
+    0 OVER SPAY.BUDGET ! 0 OVER SPAY.TABLE-CAP !
     DUP SPAY.GEOMETRY-DIGEST SHA3-256-LEN 0 FILL
     0 OVER SPAY.RELEASE-XT !
     0 SWAP SPAY.RELEASE-CONTEXT ! ;

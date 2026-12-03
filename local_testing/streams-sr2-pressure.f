@@ -727,8 +727,8 @@ VARIABLE _sr2p-meta-tag
         64 + 208 = _sr2p-assert
     STREAMS-HTTP-ROUTE-CONFIG-SIZE 80 = _sr2p-assert
     STREAMS-CONNECTOR-SIZE 2 * 336 = _sr2p-assert
-    7776 208 + 80 + 336 + 47000 +
-        55400 = _sr2p-assert ;
+    7776 208 + 80 + 336 + 47224 +
+        55624 = _sr2p-assert ;
 
 : _sr2p-reset-runtime-counters  ( -- )
     0 _sr2p-now !
@@ -761,13 +761,13 @@ VARIABLE _sr2p-meta-tag
     _sr2p-pool STREAMS-EXECUTION-POOL-ACTIVE@ 0=
         _sr2p-assert
     _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@
-        47000 = _sr2p-assert
+        47224 = _sr2p-assert
     STREAMS-RUNTIME-PROFILE-COMPACT
         STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        10848 = _sr2p-assert
+        10960 = _sr2p-assert
     STREAMS-RUNTIME-PROFILE-STANDARD
         STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        35824 = _sr2p-assert
+        35936 = _sr2p-assert
     _sr2p-compact-ingress SPAY.BYTE-CAP @ 4096 =
         _sr2p-assert
     _sr2p-standard-ingress SPAY.BYTE-CAP @ 16384 =
@@ -1657,7 +1657,7 @@ VARIABLE _sr2p-io-take
         ." pool-bytes "
         _sr2p-pool STREAMS-EXECUTION-POOL-RUNTIME-BYTES@ .
         ." connection-bytes " 7776 .
-        ." pressure-bytes " 55400 . CR
+        ." pressure-bytes " 55624 . CR
     _sr2p-fails @ 0= IF
         ." STREAMS SR2 HTTP PRESSURE PASS "
         _sr2p-checks @ . CR

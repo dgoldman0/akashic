@@ -631,19 +631,19 @@ VARIABLE _sr2r-expected-effect
     STREAMS-CONNECTOR-SIZE 168 = _sr2r-assert
     STREAMS-EVENT-SIZE 376 = _sr2r-assert
     STREAMS-ATTEMPT-SIZE 304 = _sr2r-assert
-    STREAMS-PAYLOAD-SIZE 224 = _sr2r-assert
+    STREAMS-PAYLOAD-SIZE 280 = _sr2r-assert
     STREAMS-FLOW-SIZE 1904 = _sr2r-assert
     STREAMS-EXECUTION-ENTRY-SIZE 96 = _sr2r-assert
     STREAMS-EXECUTION-POOL-SIZE 136 = _sr2r-assert
     STREAMS-RUNTIME-PROFILE-COMPACT
         STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        10848 = _sr2r-assert
+        10960 = _sr2r-assert
     STREAMS-RUNTIME-PROFILE-STANDARD
         STREAMS-EXECUTION-PROFILE-RUNTIME-BYTES
-        35824 = _sr2r-assert
+        35936 = _sr2r-assert
     136 96 2 * +
-    10848 +
-    35824 + 47000 = _sr2r-assert
+    10960 +
+    35936 + 47224 = _sr2r-assert
     STREAMS-RUNTIME-PROFILE-STANDARD
         STREAMS-RUNTIME-OPERATION-CAPACITY
         _sr2r-output-with-op-size
@@ -2036,6 +2036,145 @@ VARIABLE _sr2r-expected-effect
         STREAMS-FLOW-S-OK = _sr2r-assert
     _sr2r-stack ;
 
+\ ---------------------------------------------------------------------
+\ Growth: a carrier that starts with one 4 KiB segment grows through its
+\ caller's allocator to what it carries, within its budget.
+\ ---------------------------------------------------------------------
+
+32 CONSTANT _sr2r-grow-entries
+65536 CONSTANT _sr2r-grow-chunk
+1048576 CONSTANT _sr2r-grow-mib
+CREATE _sr2r-grow-carrier STREAMS-PAYLOAD-SIZE ALLOT
+CREATE _sr2r-grow-table _sr2r-grow-entries STREAMS-PAYLOAD-SEGMENT-SIZE * ALLOT
+CREATE _sr2r-grow-first 4096 ALLOT
+CREATE _sr2r-grow-tail 16 ALLOT
+VARIABLE _sr2r-grow-src
+VARIABLE _sr2r-grow-calls
+VARIABLE _sr2r-grow-refuse
+VARIABLE _sr2r-grow-bad
+VARIABLE _sr2r-grow-released
+VARIABLE _sr2r-grow-gen
+
+\ The caller's allocator: refuses on request, or answers memory the
+\ carrier already holds.
+: _sr2r-grow-alloc  ( bytes context -- address status )
+    DROP 1 _sr2r-grow-calls +!
+    _sr2r-grow-refuse @ IF DROP 0 -1 EXIT THEN
+    _sr2r-grow-bad @ IF DROP _sr2r-grow-carrier 0 EXIT THEN
+    ALLOCATE ;
+
+\ The caller's release frees every segment but the first, its own.
+: _sr2r-grow-release  ( segments count context -- error )
+    DROP 1 _sr2r-grow-released !
+    1 ?DO DUP I STREAMS-PAYLOAD-SEGMENT-SIZE * + SPSEG.DATA @ FREE LOOP
+    DROP 0 ;
+
+\ Bind the carrier to its one first segment, let it grow to BUDGET bytes,
+\ and start building.
+: _sr2r-grow-bind  ( budget -- )
+    _sr2r-grow-first 4096 _sr2r-grow-table STREAMS-PAYLOAD-SEGMENT-INIT
+        STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-table 1 1 0 ['] _sr2r-grow-release 0 _sr2r-grow-carrier
+        STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    ['] _sr2r-grow-alloc 0 ROT _sr2r-grow-entries _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-carrier SPAY.GENERATION @ _sr2r-grow-carrier
+        STREAMS-PAYLOAD-RESET STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-gen ! ;
+
+: _sr2r-grow-append  ( u -- status )
+    _sr2r-grow-src @ SWAP _sr2r-grow-gen @ _sr2r-grow-carrier
+    STREAMS-PAYLOAD-APPEND ;
+
+: _sr2r-grow-close  ( -- )
+    _sr2r-grow-gen @ _sr2r-grow-carrier STREAMS-PAYLOAD-CLOSE
+        STREAMS-PAYLOAD-S-OK = _sr2r-assert ;
+
+: _sr2r-test-carrier-growth  ( -- )
+    _sr2r-grow-chunk ALLOCATE 0= _sr2r-assert _sr2r-grow-src !
+    _sr2r-grow-src @ _sr2r-grow-chunk 0x5A FILL
+    _sr2r-grow-carrier STREAMS-PAYLOAD-SIZE 0 FILL
+    0 _sr2r-grow-refuse ! 0 _sr2r-grow-bad !
+
+    \ One MiB arrives in sixteen appends and fills its budget exactly.
+    0 _sr2r-grow-calls ! 0 _sr2r-grow-released !
+    _sr2r-grow-mib _sr2r-grow-bind
+    16 0 DO
+        _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    LOOP
+    _sr2r-grow-carrier SPAY.BYTE-U @ _sr2r-grow-mib = _sr2r-assert
+    _sr2r-grow-carrier SPAY.BYTE-CAP @ _sr2r-grow-mib = _sr2r-assert
+    _sr2r-grow-carrier SPAY.SEGMENT-N @ DUP _sr2r-grow-entries <= _sr2r-assert
+        1- _sr2r-grow-calls @ = _sr2r-assert
+    1 _sr2r-grow-append STREAMS-PAYLOAD-S-CAPACITY = _sr2r-assert
+    _sr2r-grow-carrier SPAY.BYTE-U @ _sr2r-grow-mib = _sr2r-assert
+    _sr2r-grow-gen @ _sr2r-grow-carrier STREAMS-PAYLOAD-SEAL
+        STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-gen @ _sr2r-grow-carrier STREAMS-PAYLOAD-EXACT? _sr2r-assert
+    _sr2r-grow-mib 16 - _sr2r-grow-tail 16 _sr2r-grow-gen @ _sr2r-grow-carrier
+        STREAMS-PAYLOAD-READ STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-tail C@ 0x5A = _sr2r-assert
+    _sr2r-grow-tail 15 + C@ 0x5A = _sr2r-assert
+    _sr2r-grow-close
+    _sr2r-grow-released @ _sr2r-assert
+    _sr2r-grow-carrier SPAY.SEGMENT-N @ 0= _sr2r-assert
+    _sr2r-grow-carrier SPAY.GROW-XT @ 0= _sr2r-assert
+
+    \ A budget one byte short refuses the last append whole.
+    _sr2r-grow-mib 1- _sr2r-grow-bind
+    15 0 DO
+        _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    LOOP
+    _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-CAPACITY = _sr2r-assert
+    _sr2r-grow-carrier SPAY.BYTE-U @ 15 _sr2r-grow-chunk * = _sr2r-assert
+    _sr2r-grow-carrier SPAY.BYTE-CAP @ _sr2r-grow-mib 1- <= _sr2r-assert
+    _sr2r-grow-close
+
+    \ An allocator that refuses leaves the carrier as it was: NOMEM.
+    _sr2r-grow-mib _sr2r-grow-bind
+    -1 _sr2r-grow-refuse !
+    _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-NOMEM = _sr2r-assert
+    _sr2r-grow-carrier SPAY.BYTE-U @ 0= _sr2r-assert
+    _sr2r-grow-carrier SPAY.SEGMENT-N @ 1 = _sr2r-assert
+    0 _sr2r-grow-refuse !
+    _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-close
+
+    \ Memory the carrier already holds is never taken as a segment.
+    _sr2r-grow-mib _sr2r-grow-bind
+    -1 _sr2r-grow-bad !
+    _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-INVALID = _sr2r-assert
+    _sr2r-grow-carrier SPAY.BYTE-U @ 0= _sr2r-assert
+    _sr2r-grow-carrier SPAY.SEGMENT-N @ 1 = _sr2r-assert
+    0 _sr2r-grow-bad !
+    _sr2r-grow-close
+
+    \ GROWTH! takes only what it can keep, and only while READY.
+    _sr2r-grow-first 4096 _sr2r-grow-table STREAMS-PAYLOAD-SEGMENT-INIT
+        STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-table 1 1 0 ['] _sr2r-grow-release 0 _sr2r-grow-carrier
+        STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    ['] _sr2r-grow-alloc 0 _sr2r-grow-mib 0 _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-INVALID = _sr2r-assert
+    ['] _sr2r-grow-alloc 0 100 _sr2r-grow-entries _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-INVALID = _sr2r-assert
+    0 5 0 0 _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-INVALID = _sr2r-assert
+    ['] _sr2r-grow-alloc 0 _sr2r-grow-mib _sr2r-grow-entries _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    0 0 0 0 _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-carrier SPAY.GENERATION @ _sr2r-grow-carrier
+        STREAMS-PAYLOAD-RESET STREAMS-PAYLOAD-S-OK = _sr2r-assert
+    _sr2r-grow-gen !
+    ['] _sr2r-grow-alloc 0 _sr2r-grow-mib _sr2r-grow-entries _sr2r-grow-carrier
+        STREAMS-PAYLOAD-GROWTH! STREAMS-PAYLOAD-S-INVALID = _sr2r-assert
+    _sr2r-grow-chunk _sr2r-grow-append STREAMS-PAYLOAD-S-CAPACITY = _sr2r-assert
+    _sr2r-grow-close
+
+    _sr2r-grow-src @ FREE
+    _sr2r-stack ;
+
 : _SR2R-RUN  ( -- )
     0 _sr2r-fails !
     0 _sr2r-checks !
@@ -2057,6 +2196,7 @@ VARIABLE _sr2r-expected-effect
     _sr2r-test-stale
     _sr2r-test-cleanup-and-throws
     _sr2r-test-segmented-carriers
+    _sr2r-test-carrier-growth
     _sr2r-test-carrier-binding
     _sr2r-test-alias-preflights
     _sr2r-test-between-call-tamper

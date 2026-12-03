@@ -36,6 +36,20 @@ digest calls revalidate integrity; close wipes when requested and performs an
 owned release exactly once. Failed appends and failed carrier-to-carrier copies
 restore the prior packed length and clear call scratch.
 
+A carrier can also grow to what it carries. `STREAMS-PAYLOAD-GROWTH!` gives a
+READY carrier a grow callback, `GROW ( bytes context -- address status )`, a
+byte budget, and the number of entries its caller's segment table holds. An
+append that needs more room than the segments hold asks the callback for one
+more segment, twice the size of the last one or the bytes still needed if
+more, never past the budget in all, and records it in the table's next entry,
+so the carrier's memory stays the caller's. Past the budget, or with the table
+full, the append answers `STREAMS-PAYLOAD-S-CAPACITY`; a callback that refuses
+or throws answers `STREAMS-PAYLOAD-S-NOMEM`, and memory the callback gives that
+meets the descriptor, the table, a segment or the appended bytes answers
+`STREAMS-PAYLOAD-S-INVALID`. Each leaves the carrier as it was. The caller's
+release frees what the callback gave. Thirty-two table entries of doubling
+segments from 4 KiB cover more bytes than the machine has memory.
+
 HTTP and other incremental producers reserve ingress with
 `STREAMS-FLOW-INGRESS-BEGIN`, append exact slices with
 `STREAMS-FLOW-INGRESS-APPEND`, and publish acceptance only through
@@ -101,12 +115,12 @@ are not charged repeatedly.
 
 | Qualified shape | Live bytes |
 | --- | ---: |
-| One compact cell | 10,848 |
-| One standard cell | 35,824 |
-| Two-entry pool with one compact and one standard cell | 47,000 |
+| One compact cell | 10,960 |
+| One standard cell | 35,936 |
+| Two-entry pool with one compact and one standard cell | 47,224 |
 | One connection-private HTTP bundle | 2,592 |
 | Three connection-private bundles in the pressure gate | 7,776 |
-| Pressure composition: pool, three bundles, shared router/config/connectors | 55,400 |
+| Pressure composition: pool, three bundles, shared router/config/connectors | 55,624 |
 
 The 1,904-byte flow descriptor contains event and attempt metadata but no
 inline body buffer and no inline connector-operation buffer. Capacity changes
