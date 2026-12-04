@@ -3200,9 +3200,10 @@ def test_a_user_volume_build_puts_samples_in_documents_and_shipped_files_on_the_
     without the user volume and in the documents place of one with it.  A
     profile's initial files are files it ships for its own code to read:
     with both volumes the system volume is the origin, and they stand there,
-    at their paths, where the Streams check reads its feed through its
-    origin, and nowhere on the boot volume.  So do the data files of the
-    modules in its closure, the global root set among them."""
+    at their paths, where the Streams check reads its feeds through its
+    origin, and nowhere on the boot volume.  A module it ships, such as the
+    recorded feed's binding, stands there in its token form.  So do the data
+    files of the modules in its closure, the global root set among them."""
 
     tool_dir = _pinned_ext4_tools()
     picture = akashic_tui.SAMPLE_DAMAGED_NAME
@@ -3218,20 +3219,29 @@ def test_a_user_volume_build_puts_samples_in_documents_and_shipped_files_on_the_
     }
     assert picture in _user_documents(akashic_tui.user_image_path(image), tool_dir)
 
-    (fixture, content), = PROFILES["desktop-apt1-streams"].initial_files
+    shipped = PROFILES["desktop-apt1-streams"].initial_files
+    data = tuple((path, content) for path, content in shipped
+                 if not path.endswith(".f"))
+    modules = tuple(path for path, _ in shipped if path.endswith(".f"))
+    assert data and modules
     image = build_image(
         "desktop-apt1-streams", tmp_path / "both" / "akashic.img",
         system_volume=True, user_volume=True,
     )
     boot = MP64FS(bytearray(image.read_bytes()))
     boot_names = {entry.name for entry in boot.list_files()}
-    assert PurePosixPath(fixture).name not in boot_names
+    for path, _ in shipped:
+        assert PurePosixPath(path).name not in boot_names
     assert PurePosixPath(WEB_ROOTS_BUNDLE).name not in boot_names
     held = _system_volume_files(
-        akashic_tui.system_image_path(image), (fixture, WEB_ROOTS_BUNDLE),
+        akashic_tui.system_image_path(image),
+        (*(path for path, _ in shipped), WEB_ROOTS_BUNDLE),
         tool_dir, tmp_path / "dump",
     )
-    assert held[fixture] == content
+    for path, content in data:
+        assert held[path] == content
+    for path in modules:
+        assert held[path]
     # The data file of a module in the closure stands there too: Desk reads
     # the global root set from its origin.
     assert held[WEB_ROOTS_BUNDLE] == (SOURCE_ROOT / WEB_ROOTS_BUNDLE).read_bytes()
