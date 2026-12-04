@@ -4,8 +4,11 @@
 \  This module owns HTTP request, redirect, response-admission, and result
 \  state.  A sealed specification owns the exact configured target, Accept
 \  value, redirect bound, target-to-port lease policy, and media-admission
-\  callback.  The resource copies that specification and borrows one
-\  caller-owned response buffer.
+\  callback.  The resource copies that specification.  Its body either
+\  borrows one caller-owned response buffer or, configured with no buffer,
+\  grows a buffer of its own to what the body holds within the budget the
+\  caller gives; the grown buffer lasts until the next start, cancel, wipe
+\  or deconfigure, which wipe and free it.
 \
 \  A bind callback receives the exact admitted target for every physical
 \  hop and returns a closed, detached, cooperatively driven NIO port.  A
@@ -31,11 +34,18 @@
 \
 \  A sealed success range, media mode, and redirect-authority callback make
 \  final response policy explicit.  Defaults preserve exact-200, required
-\  media, and same-origin redirects.  It deliberately rejects 304 until a
-\  retained-representation owner can bind conditional validators to an exact
-\  prior effective target.  Redirect bodies count against one total
-\  transfer-decoded body budget.  Chunked trailers and Trailer declarations
-\  are rejected because HSTR does not expose trailer fields for admission.
+\  media, and same-origin redirects.  Redirect bodies count against one
+\  total transfer-decoded body budget.  Chunked trailers and Trailer
+\  declarations are rejected because HSTR does not expose trailer fields for
+\  admission.
+\
+\  A caller that retains a representation binds its validators to the exact
+\  effective target they came from with HRES-CONDITION! before a start.
+\  The hop whose target is that one asks with If-None-Match and
+\  If-Modified-Since, and a 304 to that hop is the NOT-MODIFIED outcome,
+\  with no body and the validators it sent.  Any other 304 stays an HTTP
+\  outcome.  The condition borrows its three spans until the operation's
+\  result, and cancel, wipe and deconfigure forget it.
 \ =====================================================================
 
 PROVIDED akashic-http-resource
@@ -93,6 +103,7 @@ REQUIRE ../utils/memory-span.f
 14 CONSTANT HRES-O-CLEANUP
 15 CONSTANT HRES-O-FAULT
 16 CONSTANT HRES-O-TIMED-OUT
+17 CONSTANT HRES-O-NOT-MODIFIED
 
 0 CONSTANT HRES-MEDIA-REQUIRED
 1 CONSTANT HRES-MEDIA-IGNORED
@@ -402,6 +413,11 @@ VARIABLE _HRSAUTH-S
 2 CONSTANT _HRES-F-WIPE-CALLED
 4 CONSTANT _HRES-F-LEASE-ACTIVE
 8 CONSTANT _HRES-F-RELEASE-CALLED
+16 CONSTANT _HRES-F-CONDITIONAL  \ the current hop asked conditionally
+
+\ Where the body goes: the caller's buffer, or one the exchange grows.
+0 CONSTANT _HRES-BODY-CALLER
+1 CONSTANT _HRES-BODY-GROWS
 
 0x53455248 CONSTANT HRES-MAGIC  \ "HRES"
 
@@ -433,7 +449,14 @@ VARIABLE _HRSAUTH-S
 200 CONSTANT _HRES-EXCHANGE-STATUS
 208 CONSTANT _HRES-MEDIA-STATUS
 216 CONSTANT _HRES-LOWER-ERROR
-224 CONSTANT _HRES-SPEC
+224 CONSTANT _HRES-BODY-MODE
+232 CONSTANT _HRES-IF-ETAG-A
+240 CONSTANT _HRES-IF-ETAG-U
+248 CONSTANT _HRES-IF-DATE-A
+256 CONSTANT _HRES-IF-DATE-U
+264 CONSTANT _HRES-IF-URI-A
+272 CONSTANT _HRES-IF-URI-U
+280 CONSTANT _HRES-SPEC
 _HRES-SPEC HRES-SPEC-SIZE + CONSTANT _HRES-HOP-STATUS
 _HRES-HOP-STATUS HRES-HOP-MAX 8 * + CONSTANT _HRES-TARGETS
 _HRES-TARGETS HRES-HOP-MAX HTARGET-SIZE * + CONSTANT _HRES-WIRE
@@ -474,6 +497,13 @@ _HRES-MEDIA MTYPE-SIZE + CONSTANT HTTP-RESOURCE-SIZE
 : HRES.EXCHANGE-STATUS       ( resource -- a ) _HRES-EXCHANGE-STATUS + ;
 : HRES.MEDIA-STATUS          ( resource -- a ) _HRES-MEDIA-STATUS + ;
 : HRES.LOWER-ERROR           ( resource -- a ) _HRES-LOWER-ERROR + ;
+: HRES.BODY-MODE             ( resource -- a ) _HRES-BODY-MODE + ;
+: HRES.IF-ETAG-A             ( resource -- a ) _HRES-IF-ETAG-A + ;
+: HRES.IF-ETAG-U             ( resource -- a ) _HRES-IF-ETAG-U + ;
+: HRES.IF-DATE-A             ( resource -- a ) _HRES-IF-DATE-A + ;
+: HRES.IF-DATE-U             ( resource -- a ) _HRES-IF-DATE-U + ;
+: HRES.IF-URI-A              ( resource -- a ) _HRES-IF-URI-A + ;
+: HRES.IF-URI-U              ( resource -- a ) _HRES-IF-URI-U + ;
 : HRES.SPEC                  ( resource -- spec ) _HRES-SPEC + ;
 : HRES.HOP-STATUS            ( resource -- a ) _HRES-HOP-STATUS + ;
 : HRES.TARGETS               ( resource -- a ) _HRES-TARGETS + ;
@@ -524,11 +554,47 @@ _HRES-MEDIA MTYPE-SIZE + CONSTANT HTTP-RESOURCE-SIZE
 : HRES-EFFECTIVE-URI$  ( resource -- a u )
     HRES-EFFECTIVE-TARGET DUP 0= IF 0 EXIT THEN HTARGET-URI$ ;
 
-: HRES-BODY@  ( resource -- a u )
-    DUP HRES.BODY-A @ SWAP HRES.BODY-U @ ;
+\ Whether the body grows a buffer of its own rather than filling the
+\ caller's.
+: HRES-BODY-GROWS?  ( resource -- flag )
+    HRES.BODY-MODE @ _HRES-BODY-GROWS = ;
 
+: HRES-BODY@  ( resource -- a u )
+    DUP HRES-BODY-GROWS? IF
+        DUP HRES.EXCHANGE HBUF.BODY-A @
+    ELSE
+        DUP HRES.BODY-A @
+    THEN
+    SWAP HRES.BODY-U @ ;
+
+\ The memory that holds the body: the caller's buffer, or the one the
+\ exchange grew, none before the body comes.
 : HRES-BODY-STORAGE@  ( resource -- a capacity )
+    DUP HRES-BODY-GROWS? IF
+        HRES.EXCHANGE DUP HBUF.BODY-A @ SWAP HBUF.BODY-CAP @ EXIT
+    THEN
     DUP HRES.BODY-A @ SWAP HRES.BODY-CAP @ ;
+
+\ Wipe the body: the caller's buffer is filled with zeros, a grown one is
+\ wiped and freed.
+: _HRES-BODY-WIPE  ( resource -- )
+    DUP HRES-BODY-GROWS? IF HRES.EXCHANGE HBUF-BODY-FREE EXIT THEN
+    DUP HRES.BODY-A @ SWAP HRES.BODY-CAP @ 0 FILL ;
+
+\ A body's geometry: a caller's buffer of at most HRES-BODY-MAX, or no
+\ buffer and a positive budget for one that grows.
+: _HRES-BODY-SHAPE?  ( resource -- flag )
+    DUP HRES-BODY-GROWS? IF
+        DUP HRES.BODY-A @ 0= SWAP HRES.BODY-CAP @ 0> AND EXIT
+    THEN
+    DUP HRES.BODY-MODE @ _HRES-BODY-CALLER <> IF DROP 0 EXIT THEN
+    DUP HRES.BODY-A @ 0>
+    SWAP HRES.BODY-CAP @ DUP 0> SWAP HRES-BODY-MAX <= AND AND ;
+
+: _HRES-CONDITION-CLEAR  ( resource -- )
+    DUP 0 SWAP HRES.IF-ETAG-A ! DUP 0 SWAP HRES.IF-ETAG-U !
+    DUP 0 SWAP HRES.IF-DATE-A ! DUP 0 SWAP HRES.IF-DATE-U !
+    DUP 0 SWAP HRES.IF-URI-A ! 0 SWAP HRES.IF-URI-U ! ;
 
 : HRES-LOCATION@  ( resource -- a u present? )
     DUP HRES.LOCATION SWAP DUP HRES.LOCATION-U @
@@ -577,6 +643,13 @@ VARIABLE _HRRV-R
     _HRRV-R @ HRES.BODY-CAP @ > IF 0 EXIT THEN
     -1 ;
 
+\ Whether the operation ended in a 304 to its conditional hop.
+: HRES-NOT-MODIFIED?  ( resource -- flag )
+    DUP 0> 0= IF DROP 0 EXIT THEN
+    DUP HRES.MAGIC @ HRES-MAGIC <> IF DROP 0 EXIT THEN
+    DUP HRES.STATE @ HRES-STATE-RESULT =
+    SWAP HRES.OUTCOME @ HRES-O-NOT-MODIFIED = AND ;
+
 : HRES-VALID?  ( resource -- flag )
     DUP 0> 0= IF DROP 0 EXIT THEN
     DUP HTTP-RESOURCE-SIZE _HRES-SPAN? 0= IF DROP 0 EXIT THEN
@@ -585,8 +658,7 @@ VARIABLE _HRRV-R
         SWAP HRES-STATE-FAULT <= AND AND
     OVER HRES.STATE @ HRES-STATE-IDLE = IF NIP EXIT THEN
     OVER HRES.SPEC HRES-SPEC-VALID? AND
-    OVER HRES.BODY-A @ 0> AND
-    OVER HRES.BODY-CAP @ DUP 0> SWAP HRES-BODY-MAX <= AND AND
+    OVER _HRES-BODY-SHAPE? AND
     OVER HRES.REQUEST HREQ.BUFFER @ 2 PICK HRES.WIRE = AND
     OVER HRES.REQUEST HREQ.CAPACITY @ HRES-REQUEST-MAX = AND
     SWAP DROP ;
@@ -608,40 +680,56 @@ VARIABLE _HRCFG-CAP
 VARIABLE _HRCFG-R
 VARIABLE _HRCFG-STATUS
 
+\ The caller's buffer: at most HRES-BODY-MAX, apart from the resource and
+\ the specification.
+: _HRES-CALLER-BODY?  ( -- flag )
+    _HRCFG-CAP @ DUP 0> SWAP HRES-BODY-MAX <= AND 0= IF 0 EXIT THEN
+    _HRCFG-BODY @ _HRCFG-CAP @ _HRES-SPAN? 0= IF 0 EXIT THEN
+    _HRCFG-BODY @ _HRCFG-CAP @
+        _HRCFG-R @ HTTP-RESOURCE-SIZE _HRES-OVERLAP? IF 0 EXIT THEN
+    _HRCFG-BODY @ _HRCFG-CAP @
+        _HRCFG-SPEC @ HRES-SPEC-SIZE _HRES-OVERLAP? 0= ;
+
+\ BODY-A names the caller's buffer of BODY-CAP bytes.  A BODY-A of 0
+\ makes the body grow a buffer of its own, and BODY-CAP is then the most
+\ bytes the bodies of all hops may take, as sent or as inflated.
 : HRES-CONFIGURE  ( spec body-a body-cap resource -- status )
     _HRCFG-R ! _HRCFG-CAP ! _HRCFG-BODY ! _HRCFG-SPEC !
     _HRCFG-R @ 0> 0= IF HRES-S-INVALID EXIT THEN
     _HRCFG-R @ HRES.MAGIC @ HRES-MAGIC <> IF HRES-S-INVALID EXIT THEN
     _HRCFG-R @ HRES.STATE @ HRES-STATE-IDLE <> IF HRES-S-STATE EXIT THEN
     _HRCFG-SPEC @ HRES-SPEC-VALID? 0= IF HRES-S-INVALID EXIT THEN
-    _HRCFG-CAP @ DUP 0> SWAP HRES-BODY-MAX <= AND 0= IF
-        HRES-S-INVALID EXIT
+    _HRCFG-BODY @ IF
+        _HRES-CALLER-BODY? 0= IF HRES-S-INVALID EXIT THEN
+    ELSE
+        _HRCFG-CAP @ 0> 0= IF HRES-S-INVALID EXIT THEN
     THEN
-    _HRCFG-BODY @ _HRCFG-CAP @ _HRES-SPAN? 0= IF HRES-S-INVALID EXIT THEN
     _HRCFG-SPEC @ HRES-SPEC-SIZE
         _HRCFG-R @ HTTP-RESOURCE-SIZE _HRES-OVERLAP? IF
-        HRES-S-INVALID EXIT
-    THEN
-    _HRCFG-BODY @ _HRCFG-CAP @
-        _HRCFG-R @ HTTP-RESOURCE-SIZE _HRES-OVERLAP? IF
-        HRES-S-INVALID EXIT
-    THEN
-    _HRCFG-BODY @ _HRCFG-CAP @
-        _HRCFG-SPEC @ HRES-SPEC-SIZE _HRES-OVERLAP? IF
         HRES-S-INVALID EXIT
     THEN
 
     _HRCFG-SPEC @ _HRCFG-R @ HRES.SPEC HRES-SPEC-SIZE CMOVE
     _HRCFG-BODY @ _HRCFG-R @ HRES.BODY-A !
     _HRCFG-CAP @ _HRCFG-R @ HRES.BODY-CAP !
+    _HRCFG-BODY @ IF _HRES-BODY-CALLER ELSE _HRES-BODY-GROWS THEN
+        _HRCFG-R @ HRES.BODY-MODE !
+    _HRCFG-R @ _HRES-CONDITION-CLEAR
     _HRCFG-R @ HRES.WIRE HRES-REQUEST-MAX
         _HRCFG-R @ HRES.REQUEST HREQ-INIT DUP _HRCFG-STATUS !
     HREQ-S-OK <> IF
         _HRCFG-R @ HRES-INIT HRES-S-FAULT EXIT
     THEN
-    _HRCFG-BODY @ _HRCFG-CAP @ _HRCFG-R @ HRES.EXCHANGE HBUF-INIT
+    _HRCFG-BODY @ IF
+        _HRCFG-BODY @ _HRCFG-CAP @ _HRCFG-R @ HRES.EXCHANGE HBUF-INIT
+    ELSE
+        _HRCFG-R @ HRES.EXCHANGE HBUF-INIT-GROWING
+    THEN
     HBUF-S-OK <> IF
         _HRCFG-R @ HRES-INIT HRES-S-FAULT EXIT
+    THEN
+    _HRCFG-BODY @ 0= IF
+        _HRCFG-CAP @ _HRCFG-R @ HRES.EXCHANGE HBUF-BUDGET!
     THEN
     _HRCFG-CAP @ _HRCFG-R @ HRES.EXCHANGE HBUF.PARSER HSTR-BODY-LIMIT!
     _HRCFG-R @ HRES.TARGETS HRES-HOP-MAX HTARGET-SIZE * 0 FILL
@@ -651,6 +739,65 @@ VARIABLE _HRCFG-STATUS
     HRES-STATE-CONFIGURED _HRCFG-R @ HRES.STATE !
     HRES-PHASE-PREPARE _HRCFG-R @ HRES.PHASE !
     HRES-S-OK _HRCFG-R @ HRES.LAST-STATUS !
+    HRES-S-OK ;
+
+VARIABLE _HRCOND-R
+VARIABLE _HRCOND-EA
+VARIABLE _HRCOND-EU
+VARIABLE _HRCOND-DA
+VARIABLE _HRCOND-DU
+VARIABLE _HRCOND-UA
+VARIABLE _HRCOND-UU
+
+\ A span the condition borrows: none, or at most LIMIT bytes of a header
+\ field value apart from the resource and from the body, which the start
+\ wipes.
+: _HRES-CONDITION-SPAN?  ( a u limit -- flag )
+    OVER 0= IF DROP 2DROP -1 EXIT THEN
+    OVER < IF 2DROP 0 EXIT THEN
+    2DUP _HRES-FIELD-VALUE? 0= IF 2DROP 0 EXIT THEN
+    2DUP _HRCOND-R @ HTTP-RESOURCE-SIZE _HRES-OVERLAP? IF
+        2DROP 0 EXIT
+    THEN
+    _HRCOND-R @ HRES-BODY-STORAGE@ _HRES-OVERLAP? 0= ;
+
+\ Bind the next start's validators, an entity tag and an HTTP date, to
+\ the exact target URI, as HRES-EFFECTIVE-URI$ gave it, of the response
+\ they came from.  Either validator may be absent, with a length of 0;
+\ all three absent clears the condition.  The spans are borrowed until
+\ the operation's result.
+: HRES-CONDITION!
+  ( etag-a etag-u date-a date-u uri-a uri-u resource -- status )
+    _HRCOND-R ! _HRCOND-UU ! _HRCOND-UA ! _HRCOND-DU ! _HRCOND-DA !
+    _HRCOND-EU ! _HRCOND-EA !
+    _HRCOND-R @ HRES-VALID? 0= IF HRES-S-INVALID EXIT THEN
+    _HRCOND-R @ HRES.STATE @ DUP HRES-STATE-CONFIGURED =
+        SWAP HRES-STATE-RELEASED = OR 0= IF HRES-S-BUSY EXIT THEN
+    _HRCOND-EU @ 0< _HRCOND-DU @ 0< OR _HRCOND-UU @ 0< OR IF
+        HRES-S-INVALID EXIT
+    THEN
+    _HRCOND-EA @ _HRCOND-EU @ HRES-ETAG-MAX
+        _HRES-CONDITION-SPAN? 0= IF HRES-S-INVALID EXIT THEN
+    _HRCOND-DA @ _HRCOND-DU @ HRES-LAST-MODIFIED-MAX
+        _HRES-CONDITION-SPAN? 0= IF HRES-S-INVALID EXIT THEN
+    _HRCOND-UA @ _HRCOND-UU @ HTARGET-URI-CAPACITY
+        _HRES-CONDITION-SPAN? 0= IF HRES-S-INVALID EXIT THEN
+    \ Validators need the target they came from, and a target needs one.
+    _HRCOND-EU @ _HRCOND-DU @ OR 0<> _HRCOND-UU @ 0<> <> IF
+        HRES-S-INVALID EXIT
+    THEN
+    _HRCOND-R @ _HRES-CONDITION-CLEAR
+    _HRCOND-UU @ 0= IF HRES-S-OK EXIT THEN
+    _HRCOND-EU @ IF
+        _HRCOND-EA @ _HRCOND-R @ HRES.IF-ETAG-A !
+        _HRCOND-EU @ _HRCOND-R @ HRES.IF-ETAG-U !
+    THEN
+    _HRCOND-DU @ IF
+        _HRCOND-DA @ _HRCOND-R @ HRES.IF-DATE-A !
+        _HRCOND-DU @ _HRCOND-R @ HRES.IF-DATE-U !
+    THEN
+    _HRCOND-UA @ _HRCOND-R @ HRES.IF-URI-A !
+    _HRCOND-UU @ _HRCOND-R @ HRES.IF-URI-U !
     HRES-S-OK ;
 
 : _HRES-FLAG?  ( flag resource -- flag ) HRES.FLAGS @ AND 0<> ;
@@ -666,11 +813,12 @@ VARIABLE _HRPUB-D
 VARIABLE _HRPUB-R
 
 : _HRES-WIPE-UNPUBLISHED-BODY  ( resource -- )
-    DUP HRES.BODY-A @ OVER HRES.BODY-CAP @ 0 FILL
+    DUP _HRES-BODY-WIPE
     0 SWAP HRES.BODY-U ! ;
 
 : _HRES-SCRUB-SENSITIVE  ( resource -- )
     DUP _HRES-WIPE-UNPUBLISHED-BODY
+    DUP _HRES-CONDITION-CLEAR
     DUP HRES.REQUEST HREQ-CLEAR
     DUP HRES.EXCHANGE HBUF.PARSER HSTR-RESET
     DUP HRES.EXCHANGE HBUF.RECV HBUF-RECV-CAPACITY 0 FILL
@@ -780,6 +928,29 @@ VARIABLE _HRHOST-NU
 VARIABLE _HRREQ-R
 VARIABLE _HRREQ-STATUS
 
+\ Whether the current hop's target is the one the condition is bound to.
+: _HRES-CONDITION-HOP?  ( resource -- flag )
+    DUP HRES.IF-URI-U @ 0= IF DROP 0 EXIT THEN
+    DUP >R _HRES-CURRENT-TARGET HTARGET-URI$
+    R@ HRES.IF-URI-A @ R> HRES.IF-URI-U @ STR-STR= ;
+
+\ The validators, on the hop the condition is bound to.
+: _HRES-CONDITION-HEADERS  ( -- hreq-status )
+    _HRES-F-CONDITIONAL _HRREQ-R @ _HRES-FLAG-CLEAR
+    _HRREQ-R @ _HRES-CONDITION-HOP? 0= IF HREQ-S-OK EXIT THEN
+    _HRREQ-R @ HRES.IF-ETAG-U @ IF
+        S" If-None-Match"
+        _HRREQ-R @ HRES.IF-ETAG-A @ _HRREQ-R @ HRES.IF-ETAG-U @
+        _HRREQ-R @ HRES.REQUEST HREQ-HEADER ?DUP IF EXIT THEN
+    THEN
+    _HRREQ-R @ HRES.IF-DATE-U @ IF
+        S" If-Modified-Since"
+        _HRREQ-R @ HRES.IF-DATE-A @ _HRREQ-R @ HRES.IF-DATE-U @
+        _HRREQ-R @ HRES.REQUEST HREQ-HEADER ?DUP IF EXIT THEN
+    THEN
+    _HRES-F-CONDITIONAL _HRREQ-R @ _HRES-FLAG!
+    HREQ-S-OK ;
+
 : _HRES-BUILD-REQUEST  ( resource -- hreq-status )
     DUP _HRREQ-R ! HRES.REQUEST HREQ-CLEAR
     _HRREQ-R @ _HRES-HOST-BUILD 0= IF HREQ-S-CAPACITY EXIT THEN
@@ -792,6 +963,7 @@ VARIABLE _HRREQ-STATUS
         _HRREQ-R @ HRES.REQUEST HREQ-ACCEPT ?DUP IF EXIT THEN
     S" Accept-Encoding" S" gzip"
         _HRREQ-R @ HRES.REQUEST HREQ-HEADER ?DUP IF EXIT THEN
+    _HRES-CONDITION-HEADERS ?DUP IF EXIT THEN
     S" Akashic-HTTP-Resource/0.1"
         _HRREQ-R @ HRES.REQUEST HREQ-USER-AGENT ?DUP IF EXIT THEN
     _HRREQ-R @ HRES.REQUEST HREQ-CONNECTION-CLOSE ?DUP IF EXIT THEN
@@ -992,7 +1164,7 @@ VARIABLE _HRCLEAR-R
 
 : _HRES-CLEAR-OP  ( resource -- )
     DUP _HRCLEAR-R !
-    DUP HRES.BODY-A @ OVER HRES.BODY-CAP @ 0 FILL
+    DUP _HRES-BODY-WIPE
     DUP HRES.REQUEST HREQ-CLEAR
     DUP HRES.EXCHANGE HBUF-RESET
     DUP HRES.WIRE HRES-REQUEST-MAX 0 FILL
@@ -1033,6 +1205,18 @@ VARIABLE _HRPREP-R
 VARIABLE _HRPREP-REMAIN
 VARIABLE _HRPREP-STATUS
 
+\ A hop's exchange: the caller's buffer from its start, or a grown buffer
+\ of none yet, either within what the budget has left.
+: _HRES-PREPARE-BODY  ( -- hbuf-status )
+    _HRPREP-R @ _HRES-BODY-WIPE
+    _HRPREP-R @ HRES-BODY-GROWS? IF
+        _HRPREP-R @ HRES.EXCHANGE HBUF-INIT-GROWING
+        DUP HBUF-S-OK <> IF EXIT THEN
+        _HRPREP-REMAIN @ _HRPREP-R @ HRES.EXCHANGE HBUF-BUDGET! EXIT
+    THEN
+    _HRPREP-R @ HRES.BODY-A @ _HRPREP-REMAIN @
+        _HRPREP-R @ HRES.EXCHANGE HBUF-INIT ;
+
 : _HRES-PREPARE  ( resource -- status )
     DUP _HRPREP-R !
     DUP HRES.BODY-CAP @ SWAP HRES.BODY-CONSUMED @ -
@@ -1040,9 +1224,7 @@ VARIABLE _HRPREP-STATUS
         HRES-O-BODY-OVERFLOW HRES-D-BODY-BUDGET
             _HRPREP-R @ _HRES-PUBLISH EXIT
     THEN
-    _HRPREP-R @ HRES.BODY-A @ _HRPREP-R @ HRES.BODY-CAP @ 0 FILL
-    _HRPREP-R @ HRES.BODY-A @ _HRPREP-REMAIN @
-        _HRPREP-R @ HRES.EXCHANGE HBUF-INIT HBUF-S-OK <> IF
+    _HRES-PREPARE-BODY HBUF-S-OK <> IF
         HRES-D-REQUEST _HRPREP-R @ _HRES-FAULT EXIT
     THEN
     -1 _HRPREP-R @ HRES.EXCHANGE HBUF-GZIP!
@@ -1266,6 +1448,22 @@ VARIABLE _HRMEDIA-STATUS
     _HRFINAL-R @ HRES.EXCHANGE HBUF.BODY-U @ _HRFINAL-R @ HRES.BODY-U !
     HRES-O-OK 0 _HRFINAL-R @ _HRES-PUBLISH ;
 
+\ A 304 to the hop that asked conditionally: the representation the
+\ caller retains is current.  No body, no media; the validators the 304
+\ sends replace the ones it was asked with.
+: _HRES-ADMIT-NOT-MODIFIED  ( resource -- status )
+    DUP _HRFINAL-R ! HRES.MEDIA MTYPE-INIT
+    _HRFINAL-R @ _HRES-COPY-ETAG DUP _HRFINAL-DETAIL ! IF
+        HRES-O-HEADER _HRFINAL-DETAIL @
+            _HRFINAL-R @ _HRES-PUBLISH EXIT
+    THEN
+    _HRFINAL-R @ _HRES-COPY-LAST-MODIFIED DUP _HRFINAL-DETAIL ! IF
+        HRES-O-HEADER _HRFINAL-DETAIL @
+            _HRFINAL-R @ _HRES-PUBLISH EXIT
+    THEN
+    0 _HRFINAL-R @ HRES.BODY-U !
+    HRES-O-NOT-MODIFIED 0 _HRFINAL-R @ _HRES-PUBLISH ;
+
 VARIABLE _HRRED-R
 VARIABLE _HRRED-NEXT
 VARIABLE _HRRED-CURRENT
@@ -1410,6 +1608,10 @@ VARIABLE _HRADM-CODE
         HRES-O-CONTENT-ENCODING HRES-D-CONTENT-ENCODING-MISMATCH
             _HRADM-R @ _HRES-PUBLISH EXIT
     THEN
+    _HRADM-CODE @ 304 =
+    _HRES-F-CONDITIONAL _HRADM-R @ _HRES-FLAG? AND IF
+        _HRADM-R @ _HRES-ADMIT-NOT-MODIFIED EXIT
+    THEN
     _HRADM-CODE @ _HRADM-R @ _HRES-FINAL-STATUS? IF
         _HRADM-R @ _HRES-ADMIT-FINAL EXIT
     THEN
@@ -1535,7 +1737,8 @@ VARIABLE _HRCAN-STATUS
         THEN
         _HRCAN-R @ _HRES-RELEASE-DETACHED DUP HRES-S-OK <> IF EXIT THEN DROP
     THEN
-    _HRCAN-R @ HRES.BODY-A @ _HRCAN-R @ HRES.BODY-CAP @ 0 FILL
+    _HRCAN-R @ _HRES-BODY-WIPE
+    _HRCAN-R @ _HRES-CONDITION-CLEAR
     0 _HRCAN-R @ HRES.BODY-U !
     _HRCAN-R @ HRES.OUTCOME @ HRES-O-NONE = IF
         HRES-O-CANCELLED 0 _HRCAN-R @ _HRES-PRIMARY!
@@ -1549,7 +1752,8 @@ VARIABLE _HRWIPE-R
 
 : _HRES-WIPE-MATERIAL  ( resource -- )
     DUP _HRWIPE-R !
-    DUP HRES.BODY-A @ OVER HRES.BODY-CAP @ 0 FILL
+    DUP _HRES-BODY-WIPE
+    DUP _HRES-CONDITION-CLEAR
     DUP HRES.REQUEST HREQ-CLEAR
     DUP HRES.EXCHANGE HBUF-RESET
     DUP HRES.EXCHANGE HBUF.RECV HBUF-RECV-CAPACITY 0 FILL
@@ -1602,7 +1806,7 @@ VARIABLE _HRWIPE-R
     DUP HRES.ACTIVE-PORT @ OVER HRES.EXCHANGE HBUF.PORT @ OR IF
         DROP HRES-S-CLEANUP EXIT
     THEN
-    DUP HRES.BODY-A @ OVER HRES.BODY-CAP @ 0 FILL
+    DUP _HRES-BODY-WIPE
     HRES-INIT HRES-S-OK ;
 
 VARIABLE _HRXIO-OP

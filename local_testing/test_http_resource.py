@@ -98,8 +98,24 @@ def _assert_static_contracts() -> None:
         "HRES-BODY-STORAGE@",
         "HRES-MEDIA@",
         "HRES-D-REDIRECT-POLICY",
+        "HRES-BODY-GROWS?",
+        "HRES-CONDITION!",
+        "HRES-NOT-MODIFIED?",
+        "HRES-O-NOT-MODIFIED",
     ):
         assert word in source
+    configure = _word_body(source, "HRES-CONFIGURE")
+    assert "HBUF-INIT-GROWING" in configure
+    assert "HBUF-BUDGET!" in configure
+    request = _word_body(source, "_HRES-CONDITION-HEADERS")
+    assert "If-None-Match" in request
+    assert "If-Modified-Since" in request
+    assert "_HRES-CONDITION-HEADERS" in _word_body(
+        source, "_HRES-BUILD-REQUEST"
+    )
+    assert "_HRES-ADMIT-NOT-MODIFIED" in _word_body(
+        source, "_HRES-ADMIT-RESPONSE"
+    )
     assert "HTARGET-REDIRECT-RESOLVE" in target
     assert "HTARGET-REDIRECT-RESOLVE" in _word_body(
         source, "_HRES-ADMIT-REDIRECT"
@@ -125,6 +141,8 @@ def _assert_static_contracts() -> None:
         "mutated.example.test",
         "HRES-BODY-STORAGE@",
         "HRES-XERR-FAULT",
+        "_hrc-test-growing",
+        "_hrc-test-conditional",
         "HTTP RESOURCE CONTRACTS PASS",
     ):
         assert marker in fixture
@@ -134,6 +152,8 @@ def _assert_static_contracts() -> None:
         "media",
         "redirect",
         "same-origin",
+        "Conditional requests",
+        "grows",
     ):
         assert phrase in doc
 

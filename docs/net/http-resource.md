@@ -7,9 +7,15 @@ policy, header admission, opaque validators, and terminal acquisition outcome.
 It does not depend on KDOS, AT Protocol, Desk, Streams, trust anchors,
 credentials, or a payload decoder.
 
-The response body is caller-owned. The resource borrows that positive,
-bounded buffer while configured and wipes it on cancellation, release, and
-every outcome which is not admitted by the sealed final-status policy.
+The response body goes one of two ways, chosen at `HRES-CONFIGURE`. Given a
+buffer, the resource borrows that positive buffer of at most `HRES-BODY-MAX`
+bytes while configured. Given none, it grows a buffer of its own to what the
+body holds, twice the size or the need at each step, within a budget the
+caller sets; the budget may be any positive number of bytes, so a whole
+feed fits when memory allows. Either way the body is wiped on cancellation,
+release, and every outcome which is not admitted by the sealed final-status
+policy, and a grown buffer is also freed then and at the next start or
+deconfiguration.
 
 The copied target admits a DNS hostname through the complete generic
 `HTARGET-HOST-CAPACITY` bound. Request staging therefore reserves
@@ -125,6 +131,8 @@ CREATE body 131072 ALLOT
 
 resource HRES-INIT
 spec body 131072 resource HRES-CONFIGURE THROW
+\ Or, with no buffer, a body that grows within a budget of BYTES:
+\ spec 0 bytes resource HRES-CONFIGURE THROW
 
 resource HRES-START
 \ Poll HRES-POLL until it is not HRES-S-PENDING.
@@ -172,16 +180,43 @@ An admitted result provides:
 - in required mode, one owned, syntax-valid and caller-admitted `MTYPE` model;
 - in ignored mode, an intentionally absent media model;
 - optional singleton, nonempty `ETag` and `Last-Modified` copies;
-- the exact admitted caller-owned body; and
+- the exact admitted body, in the caller's buffer or the grown one; and
 - separate primary, transport/parser/policy/provider, and cleanup diagnostics.
 
 `HRES-BODY@` returns only the admitted body bytes. `HRES-BODY-STORAGE@`
-returns the complete borrowed response-buffer address and configured capacity.
-Protocol adapters which own mutable parser or scratch storage must use the
-storage view when proving complete ownership disjointness; checking only the
-used body bytes can miss an alias in the unused tail. Both views remain
-borrowed from the caller and are valid only while the configured resource and
-its body buffer remain alive.
+returns the complete memory that holds the body: the caller's buffer and its
+configured capacity, or the grown buffer and its size, none before a body
+arrives. `HRES-BODY-GROWS?` tells the two apart. Protocol adapters which own
+mutable parser or scratch storage must use the storage view when proving
+complete ownership disjointness; checking only the used body bytes can miss an
+alias in the unused tail. Both views are valid only while the configured
+resource and its body buffer remain alive, and a grown body only until the
+next start, cancel, wipe or deconfiguration.
+
+## Conditional requests
+
+An owner that retains a representation can ask whether it is still current.
+Before a start, it binds the validators of that representation to the exact
+effective URI they came from, as `HRES-EFFECTIVE-URI$` reported it:
+
+```forth
+etag-a etag-u date-a date-u uri-a uri-u resource HRES-CONDITION! THROW
+```
+
+Either validator may be absent with a length of zero; both absent with no URI
+clears the condition. The entity tag is at most `HRES-ETAG-MAX` bytes and the
+date at most `HRES-LAST-MODIFIED-MAX`, as the resource captures them, and all
+three are header field values. The resource borrows the three spans until the
+operation's result; cancel, wipe and deconfigure forget them, so an owner
+binds them again for each start.
+
+The hop whose canonical target equals the bound URI asks with
+`If-None-Match` and `If-Modified-Since`. Other hops, including the earlier
+hops of a redirect chain that ends at that target, ask unconditionally. A
+`304` to the conditional hop is the result `HRES-O-NOT-MODIFIED`, which
+`HRES-NOT-MODIFIED?` reports: no body, no media model, and the `ETag` and
+`Last-Modified` the 304 sent, which may update the retained ones. A `304` to
+any other hop remains an HTTP outcome.
 
 The consuming protocol adapter still owns payload syntax, charset policy, and
 any durable commit. Required media mode is appropriate when Content-Type is
@@ -191,9 +226,10 @@ when some other protocol rule authoritatively identifies the body.
 ## Admission policy
 
 Every request is an exact origin-form `GET` with canonical `Host` (including a
-non-default port), caller-bounded `Accept`, `Accept-Encoding: gzip`, a
-fixed user agent, and `Connection: close`. No authorization, cookie,
-conditional, or provider-specific header is accepted from configuration.
+non-default port), caller-bounded `Accept`, `Accept-Encoding: gzip`, the
+bound validators on the conditional hop, a fixed user agent, and
+`Connection: close`. No authorization, cookie, or provider-specific header is
+accepted from configuration.
 
 Only `301`, `302`, `303`, `307`, and `308` redirect.
 `HTARGET-REDIRECT-RESOLVE` canonicalizes an absolute HTTPS or
@@ -203,8 +239,8 @@ extra callback. Cross-origin candidates require the sealed authority callback,
 and every admitted hop receives a fresh bind. The configured redirect limit
 cannot exceed three. Network-path, path-relative, and query-only Location
 references are currently rejected rather than resolved ambiguously. `304` is
-deliberately an HTTP outcome, not success, until a retained-representation
-owner can bind validators to the exact prior effective URI.
+an HTTP outcome unless it answers the conditional hop (see "Conditional
+requests").
 
 Before any response is used, the resource rejects duplicate Content-Length,
 Content-Encoding, Location, ETag, or Last-Modified fields, Trailer
