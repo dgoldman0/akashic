@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing
 import re
+import sys
 import tempfile
 import time
 import traceback
@@ -430,6 +431,19 @@ def main() -> int:
         f"cold {cold_steps:,} steps/{cold_elapsed:.2f}s)"
     )
     return 0
+
+
+def test_composed(tmp_path: Path, monkeypatch) -> None:
+    """Run the composed gate's first boot and its fresh cold process."""
+    from contract_script import run_as_test
+
+    run_as_test(
+        sys.modules[__name__],
+        tmp_path,
+        monkeypatch,
+        "--image",
+        str(tmp_path / "streams-sr3-composed.img"),
+    )
 
 
 if __name__ == "__main__":

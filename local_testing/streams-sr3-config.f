@@ -32,6 +32,7 @@ CREATE _sr3c-connector-a STREAMS-OPCONN-SIZE 16 + ALLOT
 CREATE _sr3c-connector-b STREAMS-OPCONN-SIZE 16 + ALLOT
 CREATE _sr3c-connector-c STREAMS-OPCONN-SIZE 16 + ALLOT
 CREATE _sr3c-connector-snapshot STREAMS-OPCONN-SIZE ALLOT
+CREATE _sr3c-description 64 ALLOT
 
 CREATE _sr3c-flow-a STREAMS-OPFLOW-SIZE 16 + ALLOT
 CREATE _sr3c-flow-b STREAMS-OPFLOW-SIZE 16 + ALLOT
@@ -475,7 +476,9 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     -1 ['] SOPCONN.RETRY-LIMIT _sr3c-connector-field-invalid
     -1 ['] SOPCONN.RETRY-DELAY-MS _sr3c-connector-field-invalid
     -1 ['] SOPCONN.CONFIGURED-MS _sr3c-connector-field-invalid
-    1 ['] SOPCONN.FLAGS _sr3c-connector-field-invalid
+    \ Only an ingress connector refreshes when its owner opens.
+    STREAMS-OPCONN-F-REFRESH-ON-OPEN ['] SOPCONN.FLAGS
+        _sr3c-connector-field-invalid
 
     _SOPREC-MAX-SIGNED ['] SOPCONN.REVISION
         _sr3c-connector-field-valid
@@ -523,6 +526,71 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     1 _sr3c-connector-b SOPCONN.RESERVED C!
     _sr3c-connector-b STREAMS-OPCONN-SEAL
         STREAMS-OPREC-S-INVALID = _sr3c-assert
+    _sr3c-stack ;
+
+\ An ingress connector may refresh when its owner opens; no other flag,
+\ and no egress connector, may.  A description is three zero fields or a
+\ checked blob of at least its two lengths, and its bytes are two lengths,
+\ a label and an endpoint.
+: _sr3c-ingress-connector!  ( connector -- )
+    >R
+    R@ _sr3c-valid-connector!
+    STREAMS-OPCONN-DIRECTION-INGRESS R@ SOPCONN.DIRECTION !
+    0 R@ SOPCONN.QUEUE-ITEM-LIMIT !
+    0 R@ SOPCONN.QUEUE-BYTE-LIMIT !
+    STREAMS-OPCONN-IDEMPOTENCY-NONE R@ SOPCONN.IDEMPOTENCY-POLICY !
+    R@ STREAMS-OPCONN-SEAL STREAMS-OPREC-S-OK = _sr3c-assert
+    R> DROP ;
+
+: _sr3c-test-connector-description  ( -- )
+    _sr3c-connector-b _sr3c-ingress-connector!
+    STREAMS-OPCONN-F-REFRESH-ON-OPEN _sr3c-connector-b SOPCONN.FLAGS !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-OK = _sr3c-assert
+    2 _sr3c-connector-b SOPCONN.FLAGS !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+
+    \ No description: all three fields zero.
+    _sr3c-connector-b _sr3c-valid-connector!
+    _sr3c-connector-b SOPCONN.DESCRIPTION-U @ 0= _sr3c-assert
+    16 _sr3c-connector-b SOPCONN.DESCRIPTION-U !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+    _sr3c-connector-b _sr3c-valid-connector!
+    0x5A _sr3c-connector-b SOPCONN.DESCRIPTION-DIGEST C!
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+    _sr3c-connector-b _sr3c-valid-connector!
+    _sr3c-connector-b SOPCONN.DESCRIPTION-BLOB _sr3c-empty-blob!
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+    \ A blob shorter than the two lengths is no description.
+    _sr3c-connector-b _sr3c-valid-connector!
+    _sr3c-connector-b SOPCONN.DESCRIPTION-BLOB _sr3c-empty-blob!
+    0x5A _sr3c-connector-b SOPCONN.DESCRIPTION-DIGEST C!
+    8 _sr3c-connector-b SOPCONN.DESCRIPTION-U !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+
+    \ The description's bytes.
+    S" Feed" NIP S" https://x.test/f" NIP
+        STREAMS-OPCONN-DESCRIPTION-SIZE 36 = _sr3c-assert
+    _sr3c-description 64 0 FILL
+    S" Feed" S" https://x.test/f" _sr3c-description
+        STREAMS-OPCONN-DESCRIPTION!
+    _sr3c-description @ 4 = _sr3c-assert
+    _sr3c-description 8 + @ 16 = _sr3c-assert
+    _sr3c-description 36 STREAMS-OPCONN-DESCRIPTION@ _sr3c-assert
+    S" https://x.test/f" COMPARE 0= _sr3c-assert
+    S" Feed" COMPARE 0= _sr3c-assert
+    _sr3c-description 35 STREAMS-OPCONN-DESCRIPTION@
+        0= _sr3c-assert 2DROP 2DROP
+    _sr3c-description 8 STREAMS-OPCONN-DESCRIPTION@
+        0= _sr3c-assert 2DROP 2DROP
+    -1 _sr3c-description !
+    _sr3c-description 36 STREAMS-OPCONN-DESCRIPTION@
+        0= _sr3c-assert 2DROP 2DROP
     _sr3c-stack ;
 
 : _sr3c-test-flow-policies  ( -- )
@@ -906,6 +974,7 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
     _sr3c-test-connector-policies
     _sr3c-test-connector-lifecycle
     _sr3c-test-connector-bounds
+    _sr3c-test-connector-description
     _sr3c-test-flow-policies
     _sr3c-test-flow-lifecycle
     _sr3c-test-flow-bounds

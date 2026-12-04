@@ -105,6 +105,26 @@ declares no queue limits, receipt policy or idempotency contract. A flow's
 output connector is always an egress one, and no connector changes direction
 across revisions.
 
+An ingress connector may carry a description: one checked `PBLOB` in its
+record's reserved bytes holding a label and a URL, sized to them, and a flag
+that says the source refreshes when its owner opens. Its endpoint seal is
+then the SHA3-256 of the URL, so a changed URL is a new revision.
+`STREAMS-SPOOL-CONNECTOR-PUT` writes a description's blob and fills the
+record's description fields before it installs the record;
+`STREAMS-SPOOL-CONNECTOR@` reads a connector's record back,
+`STREAMS-SPOOL-CONNECTOR-NEXT` lists the connectors in identity order, and
+`STREAMS-SPOOL-BLOB-READ` reads a range of any checked blob the store holds,
+a description's or a checkpoint's. `STREAMS-SPOOL-CONNECTOR-REMOVE` removes
+an ingress connector that no flow names, with its subscription head and its
+departed rows, in transactions of a bounded number of rows each, and its head,
+usage and configuration rows last. A cold audit checks each description's
+blob as it checks a checkpoint's, and compaction carries it.
+
+The cold audit's span is the caller's. An open whose span cannot hold the
+audit of the store it finds is refused with `STREAMS-SPOOL-S-CAPACITY`, and
+`STREAMS-SPOOL-AUDIT-NEED@` then gives the span it needs, so an owner can grow
+its span with the store and open again.
+
 Connector and flow records are operational configuration, not authored
 documents. Checkpoints are continuation facts, not content history. Attempts
 and receipts are bounded delivery evidence, not a searchable publication
@@ -365,8 +385,8 @@ The current-shape codecs, the trees' authority, exact `PBLOB` snapshots,
 single-transaction admission, capacity boundaries, interrupted publication,
 and cold semantic/physical audits are implemented in the standalone
 operational spool. The focused admission gate, with the volume's room at
-its exact boundaries, passes 986 assertions in 1,417,699,627 guest steps and
-102.12 seconds; the record gate passes in 95,513,476 guest steps.
+its exact boundaries, passes 986 assertions in 1,418,797,366 guest steps and
+99.86 seconds; the record gate passes in 95,513,476 guest steps.
 
 ### Landing 2 — Recovery and delivery evidence — qualified
 
@@ -386,7 +406,7 @@ persists monotonic effect truth and deterministic receipts, streams the exact
 payload and remote evidence, safely requeues only the same attempt under exact
 idempotency, refuses stale configuration, and converts cold active work into
 visible indeterminate truth. The final focused delivery/recovery/cleanup gate
-passes 455 assertions in 1,150,260,673 guest steps and 89.76 seconds,
+passes 455 assertions in 1,151,374,954 guest steps and 87.74 seconds,
 including transaction cleanup on flow saturation, cross-record evidence-time
 refusal, convergence replay without reinvoking the receipt source, unsafe
 retry refusal, terminal cleanup, and final cold receipt preservation.
@@ -426,12 +446,13 @@ absent, two terminal attempts and 4,104 payload bytes retained, one zero-byte
 remote receipt, one cleanup-failed terminal, no active or ready work, and zero
 uncompacted cleanups.
 
-The composed gate passes its first boot in 777,475,503 guest steps and 43.18
-seconds, then its fresh cold process in 901,974,484 guest steps and 50.94
+The composed gate passes its first boot in 786,667,208 guest steps and 42.97
+seconds, then its fresh cold process in 923,140,025 guest steps and 50.94
 seconds, where it also checks the room its MP64FS volume reports at the cold
 reopen and after compaction, and reads a subscription's head and departed
-row after the cold audit and again after compaction. The subscription gate
-passes 181 assertions in 1,254,511,026 guest steps and 93.91 seconds. The
+row, and a described connector's label and URL, after the cold audit and
+again after compaction. The subscription gate passes 261 assertions in
+1,825,378,712 guest steps and 136.58 seconds. The
 structural gate passes 24 checks. Every linked gate ran sequentially with one
 guest core, 128 MiB of external memory, and its checked-in step ceiling:
 5,000,000,000 for admission, delivery and subscriptions, 4,000,000,000 for

@@ -65,6 +65,9 @@ REQUIRE ../../../utils/chunk-arena.f
 3 CONSTANT STREAMS-OPFLOW-LIFECYCLE-DRAINING
 4 CONSTANT STREAMS-OPFLOW-LIFECYCLE-RETIRED
 
+\ An ingress connector that refreshes whenever its owner opens.
+1 CONSTANT STREAMS-OPCONN-F-REFRESH-ON-OPEN
+
 1 CONSTANT STREAMS-OPCHECKPOINT-F-HAS-PRIOR
 
 \ How a subscription's last refresh ended: with content, or with the
@@ -117,6 +120,14 @@ REQUIRE ../../../utils/chunk-arena.f
     SOPREC.SEAL SHA3-256-END-COMPARE
     R> DROP ;
 
+\ A blob a record names: LENGTH bytes, a valid blob of that total, and
+\ their SHA3-256 DIGEST.
+: _SOPCFG-BLOB?  ( length blob digest -- flag )
+    RID-PRESENT? 0= IF 2DROP 0 EXIT THEN
+    DUP PBLOB-VALID? 0= IF 2DROP 0 EXIT THEN
+    OVER _SOPREC-NONNEG? 0= IF 2DROP 0 EXIT THEN
+    PBLOB-TOTAL@ = ;
+
 : _SOPCFG-COPY-VALID  ( source destination exact-u -- status )
     >R
     DUP 0= IF
@@ -142,6 +153,13 @@ REQUIRE ../../../utils/chunk-arena.f
 \ record carries no redirect count: whoever follows redirects for a
 \ connector kind detects a cycle and stops at the operation's timeout,
 \ and RFC 9110 sets no count.
+\
+\ A connector the user configures carries a description: the user's label
+\ for it and the text of the endpoint it reaches, a feed's URL, in one
+\ checked blob that the store writes beside the record.  The endpoint seal
+\ is then the SHA3-256 of that text, so a changed endpoint is a new
+\ revision.  A connector without one has all three description fields
+\ zero.
 
  64 CONSTANT _SOPC-CONNECTOR-ID
  96 CONSTANT _SOPC-ENDPOINT-ID
@@ -171,7 +189,10 @@ REQUIRE ../../../utils/chunk-arena.f
 360 CONSTANT _SOPC-HEALTH
 368 CONSTANT _SOPC-CONFIGURED-MS
 376 CONSTANT _SOPC-FLAGS
-384 CONSTANT _SOPC-RESERVED
+384 CONSTANT _SOPC-DESCRIPTION-DIGEST
+416 CONSTANT _SOPC-DESCRIPTION-U
+424 CONSTANT _SOPC-DESCRIPTION-BLOB
+496 CONSTANT _SOPC-RESERVED
 512 CONSTANT STREAMS-OPCONN-SIZE
 
 : SOPCONN.CONNECTOR-ID       ( connector -- rid )
@@ -221,7 +242,44 @@ REQUIRE ../../../utils/chunk-arena.f
 : SOPCONN.CONFIGURED-MS      ( connector -- a )
     _SOPC-CONFIGURED-MS + ;
 : SOPCONN.FLAGS              ( connector -- a ) _SOPC-FLAGS + ;
+: SOPCONN.DESCRIPTION-DIGEST ( connector -- digest )
+    _SOPC-DESCRIPTION-DIGEST + ;
+: SOPCONN.DESCRIPTION-U      ( connector -- a ) _SOPC-DESCRIPTION-U + ;
+: SOPCONN.DESCRIPTION-BLOB   ( connector -- blob )
+    _SOPC-DESCRIPTION-BLOB + ;
 : SOPCONN.RESERVED           ( connector -- a ) _SOPC-RESERVED + ;
+
+\ A description's bytes: the label's length and the endpoint's in two
+\ cells, then the label and the endpoint.
+16 CONSTANT STREAMS-OPCONN-DESCRIPTION-HEADER
+
+: STREAMS-OPCONN-DESCRIPTION-SIZE  ( label-u endpoint-u -- bytes )
+    + STREAMS-OPCONN-DESCRIPTION-HEADER + ;
+
+\ Write the description of LABEL and ENDPOINT at DESTINATION, which holds
+\ STREAMS-OPCONN-DESCRIPTION-SIZE bytes.
+: STREAMS-OPCONN-DESCRIPTION!
+  ( label-a label-u endpoint-a endpoint-u destination -- )
+    >R
+    DUP R@ 8 + !
+    2 PICK R@ !
+    2SWAP TUCK R@ STREAMS-OPCONN-DESCRIPTION-HEADER + SWAP MOVE
+    R@ STREAMS-OPCONN-DESCRIPTION-HEADER + + SWAP MOVE
+    R> DROP ;
+
+\ The label and endpoint of a description, or a flag of 0 when its bytes
+\ are not one.
+: STREAMS-OPCONN-DESCRIPTION@
+  ( description-a description-u -- label-a label-u endpoint-a endpoint-u flag )
+    DUP STREAMS-OPCONN-DESCRIPTION-HEADER < IF 2DROP 0 0 0 0 0 EXIT THEN
+    OVER @ 0< 2 PICK 8 + @ 0< OR IF 2DROP 0 0 0 0 0 EXIT THEN
+    OVER @ 2 PICK 8 + @ STREAMS-OPCONN-DESCRIPTION-SIZE OVER <> IF
+        2DROP 0 0 0 0 0 EXIT
+    THEN
+    DROP
+    DUP STREAMS-OPCONN-DESCRIPTION-HEADER + OVER @
+    ROT DUP 8 + @ SWAP STREAMS-OPCONN-DESCRIPTION-HEADER + 2 PICK +
+    SWAP -1 ;
 
 : STREAMS-OPCONN-HEADER-CLASSIFY
   ( connector-a connector-u -- status )
@@ -275,6 +333,25 @@ REQUIRE ../../../utils/chunk-arena.f
     SWAP SOPCONN.IDEMPOTENCY-POLICY @
         STREAMS-OPCONN-IDEMPOTENCY-NONE = AND ;
 
+\ A description is a checked blob of at least its two lengths; without
+\ one, its three fields are zero.
+: _SOPCONN-DESCRIPTION?  ( connector -- flag )
+    DUP SOPCONN.DESCRIPTION-U @ 0= IF
+        DUP SOPCONN.DESCRIPTION-DIGEST RID-ZERO?
+        SWAP SOPCONN.DESCRIPTION-BLOB PBLOB-SIZE _SOPREC-ZERO? AND EXIT
+    THEN
+    DUP SOPCONN.DESCRIPTION-U @ STREAMS-OPCONN-DESCRIPTION-HEADER < IF
+        DROP 0 EXIT
+    THEN
+    DUP SOPCONN.DESCRIPTION-U @ OVER SOPCONN.DESCRIPTION-BLOB
+        ROT SOPCONN.DESCRIPTION-DIGEST _SOPCFG-BLOB? ;
+
+\ Only an ingress connector refreshes when its owner opens.
+: _SOPCONN-FLAGS?  ( connector -- flag )
+    DUP SOPCONN.FLAGS @ DUP 0= IF 2DROP -1 EXIT THEN
+    STREAMS-OPCONN-F-REFRESH-ON-OPEN <> IF DROP 0 EXIT THEN
+    SOPCONN.DIRECTION @ STREAMS-OPCONN-DIRECTION-INGRESS = ;
+
 : _SOPCONN-SHAPE?  ( connector -- flag )
     DUP STREAMS-OPCONN-SIZE STREAMS-OPCONN-HEADER-CLASSIFY
         STREAMS-OPREC-S-OK <> IF DROP 0 EXIT THEN
@@ -324,7 +401,8 @@ REQUIRE ../../../utils/chunk-arena.f
         IF DROP 0 EXIT THEN
     DUP SOPCONN.CONFIGURED-MS @ _SOPREC-NONNEG? 0=
         IF DROP 0 EXIT THEN
-    DUP SOPCONN.FLAGS @ IF DROP 0 EXIT THEN
+    DUP _SOPCONN-FLAGS? 0= IF DROP 0 EXIT THEN
+    DUP _SOPCONN-DESCRIPTION? 0= IF DROP 0 EXIT THEN
     SOPCONN.RESERVED STREAMS-OPCONN-SIZE _SOPC-RESERVED -
         _SOPREC-ZERO? ;
 
@@ -635,12 +713,6 @@ REQUIRE ../../../utils/chunk-arena.f
     THEN
     SOPCHECKPOINT.ORDER @ 1 = ;
 
-: _SOPCHECKPOINT-BLOB?  ( length blob digest -- flag )
-    RID-PRESENT? 0= IF 2DROP 0 EXIT THEN
-    DUP PBLOB-VALID? 0= IF 2DROP 0 EXIT THEN
-    OVER _SOPREC-NONNEG? 0= IF 2DROP 0 EXIT THEN
-    PBLOB-TOTAL@ = ;
-
 : _SOPCHECKPOINT-SHAPE?  ( checkpoint -- flag )
     DUP STREAMS-OPCHECKPOINT-SIZE
         STREAMS-OPCHECKPOINT-HEADER-CLASSIFY
@@ -673,13 +745,13 @@ REQUIRE ../../../utils/chunk-arena.f
     DUP SOPCHECKPOINT.ITEM-COUNT @ STREAMS-OPLATEST-ENTRY-SIZE *
         OVER SOPCHECKPOINT.LATEST-U @ <> IF DROP 0 EXIT THEN
     DUP SOPCHECKPOINT.CURSOR-U @ OVER SOPCHECKPOINT.CURSOR-BLOB
-        2 PICK SOPCHECKPOINT.CURSOR-DIGEST _SOPCHECKPOINT-BLOB? 0=
+        2 PICK SOPCHECKPOINT.CURSOR-DIGEST _SOPCFG-BLOB? 0=
         IF DROP 0 EXIT THEN
     DUP SOPCHECKPOINT.TITLE-U @ OVER SOPCHECKPOINT.TITLE-BLOB
-        2 PICK SOPCHECKPOINT.TITLE-DIGEST _SOPCHECKPOINT-BLOB? 0=
+        2 PICK SOPCHECKPOINT.TITLE-DIGEST _SOPCFG-BLOB? 0=
         IF DROP 0 EXIT THEN
     DUP SOPCHECKPOINT.LATEST-U @ OVER SOPCHECKPOINT.LATEST-BLOB
-        2 PICK SOPCHECKPOINT.LATEST-DIGEST _SOPCHECKPOINT-BLOB? 0=
+        2 PICK SOPCHECKPOINT.LATEST-DIGEST _SOPCFG-BLOB? 0=
         IF DROP 0 EXIT THEN
     DUP _SOPCHECKPOINT-PRIOR? 0= IF DROP 0 EXIT THEN
     SOPCHECKPOINT.RESERVED
@@ -749,7 +821,11 @@ STREAMS-OPREC-HEADER-SIZE 64 <> [IF]
     _SOPCFG-GEOMETRY-ABORT
 [THEN]
 
-STREAMS-OPCONN-SIZE _SOPC-RESERVED - 128 <> [IF]
+STREAMS-OPCONN-SIZE _SOPC-RESERVED - 16 <> [IF]
+    _SOPCFG-GEOMETRY-ABORT
+[THEN]
+
+_SOPC-DESCRIPTION-BLOB PBLOB-SIZE + _SOPC-RESERVED <> [IF]
     _SOPCFG-GEOMETRY-ABORT
 [THEN]
 

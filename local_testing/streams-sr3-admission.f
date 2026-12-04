@@ -407,7 +407,7 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
 \   PAYLOAD-STREAM
 \       ( attempt-id sink-xt sink-context spool work -- status )
 : _sr3a-put-config-a  ( -- )
-    _sr3a-connector _sr3a-spool-a _sr3a-work-a
+    _sr3a-connector 0 0 _sr3a-spool-a _sr3a-work-a
         STREAMS-SPOOL-CONNECTOR-PUT
         STREAMS-SPOOL-S-OK _sr3a-status
     _sr3a-flow _sr3a-spool-a _sr3a-work-a

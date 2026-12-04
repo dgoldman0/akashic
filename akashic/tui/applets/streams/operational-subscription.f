@@ -26,17 +26,22 @@
 \
 \ This friend of operational-spool.f owns only the subscription meaning.
 \ Every mutable byte is the caller's: the commit descriptor, its tables,
-\ and the spool work.
+\ and the spool work.  A head's blobs are read with STREAMS-SPOOL-BLOB-READ.
+\
+\ Removing an ingress connector removes its subscription with it: the
+\ departed rows first, in transactions the page budget sizes, then the
+\ head, the configuration and its usage row together.  Until that last
+\ transaction the head stands, so a removal that stops partway leaves a
+\ smaller subscription that is still sound.
 \
 \ Public ABI:
 \   STREAMS-SPOOL-SUBSCRIPTION-INIT     ( commit -- status )
 \   STREAMS-SPOOL-SUBSCRIPTION-COMMIT   ( commit spool work -- status )
 \   STREAMS-SPOOL-SUBSCRIPTION@  ( connector head-dest spool work -- status )
-\   STREAMS-SPOOL-SUBSCRIPTION-BLOB-READ
-\     ( blob offset length destination spool work -- status )
 \   STREAMS-SPOOL-DEPARTED@
 \     ( connector item value-dest spool work -- status )
 \   STREAMS-SPOOL-DEPARTED-CLEANUP      ( spool work -- status )
+\   STREAMS-SPOOL-CONNECTOR-REMOVE  ( connector revision spool work -- status )
 \   STREAMS-SPOOL-LATEST-ENTRY  ( identity table count -- entry | 0 )
 \   STREAMS-SPOOL-LATEST-FIND   ( identity table count -- flag )
 \ =====================================================================
@@ -408,33 +413,6 @@ REQUIRE operational-spool.f
     R> DROP STREAMS-SPOOL-S-OK ;
 
 \ ---------------------------------------------------------------------
-\ Blobs from caller memory
-\ ---------------------------------------------------------------------
-
-: _SSPS-SPAN-COPY
-  ( logical-offset destination requested-u base -- actual-u status )
-    ROT >R ROT + SWAP R> SWAP
-    DUP >R MOVE R> PERSIST-S-OK ;
-
-\ Write U bytes at A as the work's blob and their digest at DIGEST.
-: _SSPS-WRITE-BLOB  ( a u digest work -- status )
-    >R
-    R@ _SSPW-HASH-INIT DUP IF >R _SSP-DROP3 R> R> DROP EXIT THEN DROP
-    ROT R@ _SSPW.SOURCE-CONTEXT !
-    ['] _SSPS-SPAN-COPY R@ _SSPW.SOURCE-XT !
-    SWAP
-    ['] _SSPW-TEE-SOURCE R@
-    R@ _SSPW.BLOB
-    R@ _SSPW.SPOOL @ _SSP-D.STORE @
-    R@ _SSPW.PSTORE-WORK @
-    R@ _SSPW.BLOB-WORK PBLOB-WRITE
-    _SSP-PERSIST>STATUS
-    DUP IF NIP R> DROP EXIT THEN DROP
-    R@ _SSPW.HASH SHA3-256-CONTEXT-FINAL _SSP-S3CTX>STATUS
-    0 R@ _SSPW.SOURCE-XT ! 0 R@ _SSPW.SOURCE-CONTEXT !
-    R> DROP ;
-
-\ ---------------------------------------------------------------------
 \ The head
 \ ---------------------------------------------------------------------
 
@@ -539,14 +517,14 @@ REQUIRE operational-spool.f
         R@ _SSPW.ATTEMPT SOPCHECKPOINT.TITLE-U !
     R@ _SSPS.COMMIT SPOOLSUB.TITLE-A @
     R@ _SSPS.COMMIT SPOOLSUB.TITLE-U @
-    R@ _SSPW.ATTEMPT SOPCHECKPOINT.TITLE-DIGEST R@ _SSPS-WRITE-BLOB
+    R@ _SSPW.ATTEMPT SOPCHECKPOINT.TITLE-DIGEST R@ _SSPW-WRITE-SPAN-BLOB
     DUP IF R> DROP EXIT THEN DROP
     R@ _SSPW.BLOB R@ _SSPW.ATTEMPT SOPCHECKPOINT.TITLE-BLOB
         PBLOB-COPY _SSP-PERSIST>STATUS
     DUP IF R> DROP EXIT THEN DROP
     R@ _SSPS.COMMIT SPOOLSUB.LATEST-A @
     R@ _SSPS.COMMIT SPOOLSUB.LATEST-U @
-    R@ _SSPW.ATTEMPT SOPCHECKPOINT.LATEST-DIGEST R@ _SSPS-WRITE-BLOB
+    R@ _SSPW.ATTEMPT SOPCHECKPOINT.LATEST-DIGEST R@ _SSPW-WRITE-SPAN-BLOB
     DUP IF R> DROP EXIT THEN DROP
     R@ _SSPW.BLOB R@ _SSPW.ATTEMPT SOPCHECKPOINT.LATEST-BLOB
         PBLOB-COPY _SSP-PERSIST>STATUS
@@ -569,7 +547,7 @@ REQUIRE operational-spool.f
         R@ _SSPW.ATTEMPT SOPCHECKPOINT.CURSOR-U !
     R@ _SSPS.COMMIT SPOOLSUB.CURSOR-A @
     R@ _SSPS.COMMIT SPOOLSUB.CURSOR-U @
-    R@ _SSPW.ATTEMPT SOPCHECKPOINT.CURSOR-DIGEST R@ _SSPS-WRITE-BLOB
+    R@ _SSPW.ATTEMPT SOPCHECKPOINT.CURSOR-DIGEST R@ _SSPW-WRITE-SPAN-BLOB
     DUP IF R> DROP EXIT THEN DROP
     R@ _SSPW.BLOB R@ _SSPW.ATTEMPT SOPCHECKPOINT.CURSOR-BLOB
         PBLOB-COPY _SSP-PERSIST>STATUS
@@ -733,51 +711,6 @@ REQUIRE operational-spool.f
     R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
     R> DROP ;
 
-: _SSPS-COPY-SINK  ( logical-offset payload-a payload-u work -- status )
-    >R
-    ROT R@ _SSPW.CHUNK-U @ - R@ _SSPW.CHUNK-A @ +
-    SWAP MOVE
-    R> DROP PERSIST-S-OK ;
-
-: _SSPS-BLOB-READ-RUN  ( work -- status )
-    >R
-    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
-    R@ _SSPW.SOURCE-CONTEXT @
-    R@ _SSPW.CHUNK-U @ R@ _SSPW.REMOTE-U @
-    ['] _SSPS-COPY-SINK R@
-    R@ _SSPW.SPOOL @ _SSP-D.STORE @
-    R@ _SSPW.PSTORE-WORK @
-    R@ _SSPW.BLOB-WORK PBLOB-READ-RANGE
-    _SSP-PERSIST>STATUS
-    R> DROP ;
-
-\ LENGTH bytes from OFFSET of one of a checkpoint's blobs, as
-\ STREAMS-SPOOL-SUBSCRIPTION@ gave it, into DESTINATION.
-: STREAMS-SPOOL-SUBSCRIPTION-BLOB-READ
-  ( blob offset length destination spool work -- status )
-    2DUP _SSP-BOUND? 0= IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
-    5 PICK PBLOB-VALID? 0= IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
-    4 PICK 0< 4 PICK 0< OR IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
-    4 PICK 4 PICK _SSP-ADD? 0= IF
-        DROP _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT
-    THEN
-    6 PICK PBLOB-TOTAL@ > IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
-    2 PICK 4 PICK 2 PICK _SSPW-SPAN-SAFE? 0= IF
-        _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT
-    THEN
-    3 PICK 0= IF _SSP-DROP6 STREAMS-SPOOL-S-OK EXIT THEN
-    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP6 R> EXIT THEN DROP
-    >R DROP
-    R@ _SSPW.CHUNK-A !
-    R@ _SSPW.REMOTE-U !
-    R@ _SSPW.CHUNK-U !
-    R@ _SSPW.SOURCE-CONTEXT !
-    R@ ['] _SSPS-BLOB-READ-RUN _SSPW-WORK-CATCH
-    0 R@ _SSPW.SOURCE-CONTEXT ! 0 R@ _SSPW.CHUNK-A !
-    0 R@ _SSPW.CHUNK-U ! 0 R@ _SSPW.REMOTE-U !
-    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
-    R> DROP ;
-
 : _SSPS-DEPARTED-READ-RUN  ( work -- status )
     >R
     R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
@@ -860,24 +793,33 @@ STREAMS-OPATT-SIZE 72 / CONSTANT _SSPS-CLEANUP-KEYS
     REPEAT
     R@ _SSPW.SCAN-ITEMS @ STREAMS-SPOOL-S-OK R> DROP ;
 
-: _SSPS-CLEANUP-TX  ( count work -- status )
+\ Delete the first COUNT collected keys while the transaction can take
+\ them; a transaction that cannot take the first refuses for capacity.
+: _SSPS-DELETE-COLLECTED  ( count work -- status )
     >R
-    R@ _SSPS-BEGIN DUP IF NIP R> DROP EXIT THEN DROP
-    -1 R@ _SSPW.ROOM-FREE !
     0
     BEGIN
         2DUP >
         1 STREAMS-OPROOT-TREE-SEEN R@ _SSPS-ROWS-ROOM? AND
     WHILE
         STREAMS-OPROOT-TREE-SEEN R@ _SSPS-FUTURE+
-        DUP IF NIP NIP R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+        DUP IF NIP NIP R> DROP EXIT THEN DROP
         DUP 72 * R@ _SSPW.ATTEMPT + STREAMS-OI-SEEN-KEY-SIZE
         STREAMS-OPROOT-TREE-SEEN R@ _SSPW-DELETE
-        DUP IF NIP NIP R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+        DUP IF NIP NIP R> DROP EXIT THEN DROP
         -1 R@ _SSPW.CURRENT-ROOT SOPROOT.SEEN-COUNT +!
         1+
     REPEAT
-    2DROP
+    NIP
+    0= IF STREAMS-SPOOL-S-CAPACITY ELSE STREAMS-SPOOL-S-OK THEN
+    R> DROP ;
+
+: _SSPS-CLEANUP-TX  ( count work -- status )
+    >R
+    R@ _SSPS-BEGIN DUP IF NIP R> DROP EXIT THEN DROP
+    -1 R@ _SSPW.ROOM-FREE !
+    R@ _SSPS-DELETE-COLLECTED
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
     R@ _SSPS-ADVANCE-ROOT
     R@ _SSPW-PUBLISH
     R> DROP ;
@@ -909,6 +851,177 @@ STREAMS-OPATT-SIZE 72 / CONSTANT _SSPS-CLEANUP-KEYS
     NIP
     DUP ['] _SSPS-CLEANUP-RUN _SSPW-WORK-CATCH
     OVER _SSPW.SPOOL @ ROT _SSPW-LEAVE ;
+
+\ ---------------------------------------------------------------------
+\ Removing an ingress connector with its subscription
+\ ---------------------------------------------------------------------
+
+\ The connector the removal names, ATTEMPT-ID: an ingress connector of
+\ exactly the expected revision.
+: _SSPS-REMOVE-AUTHORITY-TX  ( work -- status )
+    >R
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW-LOOKUP-CONNECTOR-TX
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.CONNECTOR SOPCONN.DIRECTION @
+        STREAMS-OPCONN-DIRECTION-INGRESS <> IF
+        R> DROP STREAMS-SPOOL-S-CONFLICT EXIT
+    THEN
+    R@ _SSPW.CONNECTOR SOPCONN.REVISION @
+        R@ _SSPW.EXPECTED-REVISION @ <> IF
+        R> DROP STREAMS-SPOOL-S-CONFLICT EXIT
+    THEN
+    R> DROP STREAMS-SPOOL-S-OK ;
+
+\ Whether a flow names the connector, as its input or its output.
+: _SSPS-CONNECTOR-IN-FLOW?  ( work -- flag status )
+    >R
+    STREAMS-OPROOT-TREE-FLOWS R@ _SSPW-CURSOR-BEGIN
+    DUP IF 0 SWAP R> DROP EXIT THEN DROP
+    BEGIN
+        STREAMS-OPROOT-TREE-FLOWS R@ _SSPW-CURSOR-NEXT
+        DUP STREAMS-SPOOL-S-NOT-FOUND = IF
+            DROP _SSP-DROP4 0 STREAMS-SPOOL-S-OK R> DROP EXIT
+        THEN
+        DUP IF >R _SSP-DROP4 0 R> R> DROP EXIT THEN DROP
+        2SWAP 2DROP R@ _SSPW-ROW-REF!
+        DUP IF 0 SWAP R> DROP EXIT THEN DROP
+        R@ _SSPW.RECORD-REF R@ _SSPW-READ-REF-CURRENT
+        DUP IF 0 SWAP R> DROP EXIT THEN DROP
+        R@ _SSPW.FLOW R@ _SSPW-PAYLOAD>FLOW
+        DUP IF 0 SWAP R> DROP EXIT THEN DROP
+        R@ _SSPW.FLOW SOPFLOW.INPUT-CONNECTOR-ID R@ _SSPW.ATTEMPT-ID RID=
+        R@ _SSPW.FLOW SOPFLOW.OUTPUT-CONNECTOR-ID R@ _SSPW.ATTEMPT-ID RID=
+        OR IF -1 STREAMS-SPOOL-S-OK R> DROP EXIT THEN
+    AGAIN ;
+
+\ The keys of up to _SSPS-CLEANUP-KEYS departed rows of the connector,
+\ into the attempt buffer.
+: _SSPS-COLLECT-CONNECTOR  ( work -- count status )
+    >R
+    0 R@ _SSPW.SCAN-ITEMS !
+    STREAMS-OPROOT-TREE-SEEN R@ _SSPW-CURSOR-BEGIN
+    DUP IF 0 SWAP R> DROP EXIT THEN DROP
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW.KEY
+        STREAMS-OI-SEEN-CONNECTOR-PREFIX _SSP-OI>STATUS
+    DUP IF 0 SWAP R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-SEEN-CONNECTOR-PREFIX-SIZE
+    STREAMS-OPROOT-TREE-SEEN R@ _SSPW-CURSOR-SEEK
+    BEGIN
+        DUP STREAMS-SPOOL-S-NOT-FOUND = IF
+            DROP _SSP-DROP4
+            R@ _SSPW.SCAN-ITEMS @ STREAMS-SPOOL-S-OK R> DROP EXIT
+        THEN
+        DUP IF >R _SSP-DROP4 0 R> R> DROP EXIT THEN DROP
+        2DROP
+        2DUP STREAMS-OI-SEEN-KEY-CONNECTOR@ DUP 0= IF
+            DROP 2DROP 0 STREAMS-SPOOL-S-CORRUPT R> DROP EXIT
+        THEN
+        R@ _SSPW.ATTEMPT-ID RID= 0=
+        R@ _SSPW.SCAN-ITEMS @ _SSPS-CLEANUP-KEYS >= OR IF
+            2DROP R@ _SSPW.SCAN-ITEMS @ STREAMS-SPOOL-S-OK R> DROP EXIT
+        THEN
+        DROP R@ _SSPW.ATTEMPT R@ _SSPW.SCAN-ITEMS @ 72 * +
+            STREAMS-OI-SEEN-KEY-SIZE MOVE
+        1 R@ _SSPW.SCAN-ITEMS +!
+        STREAMS-OPROOT-TREE-SEEN R@ _SSPW-CURSOR-NEXT
+    AGAIN ;
+
+: _SSPS-REMOVE-ROWS-TX  ( count work -- status )
+    >R
+    R@ _SSPS-BEGIN DUP IF NIP R> DROP EXIT THEN DROP
+    -1 R@ _SSPW.ROOM-FREE !
+    R@ _SSPS-REMOVE-AUTHORITY-TX
+    DUP IF NIP R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPS-DELETE-COLLECTED
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPS-ADVANCE-ROOT
+    R@ _SSPW-PUBLISH
+    R> DROP ;
+
+\ Delete the row of KEY in TREE, which must be there, within the budget.
+: _SSPS-DELETE-ROW  ( key-a key-u tree work -- status )
+    >R
+    1 OVER R@ _SSPS-ROWS-ROOM? 0= IF
+        _SSP-DROP3 R> DROP STREAMS-SPOOL-S-CAPACITY EXIT
+    THEN
+    DUP R@ _SSPS-FUTURE+
+    DUP IF >R _SSP-DROP3 R> R> DROP EXIT THEN DROP
+    R@ _SSPW-DELETE
+    R> DROP ;
+
+\ The last transaction: the head, if the subscription has one, the
+\ configuration and its usage row.
+: _SSPS-REMOVE-FINAL-TX  ( work -- status )
+    >R
+    R@ _SSPS-BEGIN DUP IF R> DROP EXIT THEN DROP
+    -1 R@ _SSPW.ROOM-FREE !
+    R@ _SSPS-REMOVE-AUTHORITY-TX
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW.KEY
+        STREAMS-OI-CHECKPOINT-KEY _SSP-OI>STATUS
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-CHECKPOINT-KEY-SIZE
+    STREAMS-OPROOT-TREE-CHECKPOINTS R@ _SSPW-GET-TX
+    DUP STREAMS-SPOOL-S-NOT-FOUND = IF
+        DROP 2DROP
+    ELSE
+        DUP IF >R 2DROP R> R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN
+        DROP 2DROP
+        R@ _SSPW.KEY STREAMS-OI-CHECKPOINT-KEY-SIZE
+        STREAMS-OPROOT-TREE-CHECKPOINTS R@ _SSPS-DELETE-ROW
+        DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+        -1 R@ _SSPW.CURRENT-ROOT SOPROOT.CHECKPOINT-COUNT +!
+    THEN
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW-BUILD-CONNECTOR-USAGE-KEY
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-CONNECTOR-USAGE-KEY-SIZE
+    STREAMS-OPROOT-TREE-USAGE R@ _SSPS-DELETE-ROW
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW.KEY
+        STREAMS-OI-CONNECTOR-CONFIG-KEY _SSP-OI>STATUS
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-CONNECTOR-CONFIG-KEY-SIZE
+    STREAMS-OPROOT-TREE-CONNECTORS R@ _SSPS-DELETE-ROW
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    -1 R@ _SSPW.CURRENT-ROOT SOPROOT.CONNECTOR-COUNT +!
+    R@ _SSPS-ADVANCE-ROOT
+    R@ _SSPW-PUBLISH
+    R> DROP ;
+
+: _SSPS-REMOVE-RUN  ( work -- status )
+    >R
+    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
+    R@ _SSPW.AUTHORITY-PRESENT @ 0= IF
+        R> DROP STREAMS-SPOOL-S-CONFLICT EXIT
+    THEN
+    R@ _SSPS-CONNECTOR-IN-FLOW?
+    DUP IF NIP R> DROP EXIT THEN DROP
+    IF R> DROP STREAMS-SPOOL-S-CONFLICT EXIT THEN
+    BEGIN
+        R@ _SSPS-COLLECT-CONNECTOR
+        DUP IF NIP R> DROP EXIT THEN DROP
+        DUP
+    WHILE
+        R@ _SSPS-REMOVE-ROWS-TX
+        DUP IF R> DROP EXIT THEN DROP
+    REPEAT
+    DROP
+    R@ _SSPS-REMOVE-FINAL-TX
+    R> DROP ;
+
+\ Remove an ingress CONNECTOR of exactly REVISION, with its subscription.
+\ A connector that a flow names, or an egress one, stays: CONFLICT.
+: STREAMS-SPOOL-CONNECTOR-REMOVE  ( connector revision spool work -- status )
+    2DUP _SSP-BOUND? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    3 PICK RID-PRESENT? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    2 PICK 0> 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP4 R> EXIT THEN DROP
+    >R DROP
+    R@ _SSPW.EXPECTED-REVISION !
+    R@ _SSPW.ATTEMPT-ID RID-COPY
+    R@ ['] _SSPS-REMOVE-RUN _SSPW-WORK-CATCH
+    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
+    R> DROP ;
 
 \ ---------------------------------------------------------------------
 \ Compile-time geometry guards

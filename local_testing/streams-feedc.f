@@ -181,7 +181,7 @@ VARIABLE _fcc-was
     1 _fcc-connector SOPCONN.ENABLED !
     STREAMS-OPCONN-HEALTH-HEALTHY _fcc-connector SOPCONN.HEALTH !
     _fcc-connector STREAMS-OPCONN-SEAL STREAMS-OPREC-S-OK = _fcc-assert
-    _fcc-connector _fcc-spool @ _fcc-work @
+    _fcc-connector 0 0 _fcc-spool @ _fcc-work @
         STREAMS-SPOOL-CONNECTOR-PUT STREAMS-SPOOL-S-OK _fcc-status ;
 
 : _fcc-head@  ( rid -- status )

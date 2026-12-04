@@ -396,13 +396,13 @@ STREAMS-OPATT-SIZE PBLOB-CHUNK-SIZE MAX
 
 : _sr3d-put-config  ( exact? -- )
     IF
-        _sr3d-exact-connector
+        _sr3d-exact-connector 0 0
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-CONNECTOR-PUT
             STREAMS-SPOOL-S-OK _sr3d-status
         _sr3d-exact-flow
     ELSE
-        _sr3d-unsafe-connector
+        _sr3d-unsafe-connector 0 0
         _sr3d-current-spool @ _sr3d-current-work @
         STREAMS-SPOOL-CONNECTOR-PUT
             STREAMS-SPOOL-S-OK _sr3d-status

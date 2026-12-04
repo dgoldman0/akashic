@@ -2769,6 +2769,87 @@ PERSIST-RECORD-HEADER-SIZE +
     IF STREAMS-SPOOL-S-OK ELSE STREAMS-SPOOL-S-CORRUPT THEN
     R> DROP ;
 
+\ A blob from caller memory: the source copies from the base the work's
+\ SOURCE-CONTEXT holds.
+: _SSPW-SPAN-COPY
+  ( logical-offset destination requested-u base -- actual-u status )
+    ROT >R ROT + SWAP R> SWAP
+    DUP >R MOVE R> PERSIST-S-OK ;
+
+\ Write U bytes at A as the work's blob, and their SHA3-256 at DIGEST.
+: _SSPW-WRITE-SPAN-BLOB  ( a u digest work -- status )
+    >R
+    R@ _SSPW-HASH-INIT DUP IF >R _SSP-DROP3 R> R> DROP EXIT THEN DROP
+    ROT R@ _SSPW.SOURCE-CONTEXT !
+    ['] _SSPW-SPAN-COPY R@ _SSPW.SOURCE-XT !
+    SWAP
+    ['] _SSPW-TEE-SOURCE R@
+    R@ _SSPW.BLOB
+    R@ _SSPW.SPOOL @ _SSP-D.STORE @
+    R@ _SSPW.PSTORE-WORK @
+    R@ _SSPW.BLOB-WORK PBLOB-WRITE
+    _SSP-PERSIST>STATUS
+    DUP IF NIP R> DROP EXIT THEN DROP
+    R@ _SSPW.HASH SHA3-256-CONTEXT-FINAL _SSP-S3CTX>STATUS
+    0 R@ _SSPW.SOURCE-XT ! 0 R@ _SSPW.SOURCE-CONTEXT !
+    R> DROP ;
+
+\ The copy sink: the range's first byte, CHUNK-U, lands at CHUNK-A.
+: _SSPW-COPY-SINK  ( logical-offset payload-a payload-u work -- status )
+    >R
+    ROT R@ _SSPW.CHUNK-U @ - R@ _SSPW.CHUNK-A @ +
+    SWAP MOVE
+    R> DROP PERSIST-S-OK ;
+
+\ LENGTH bytes of BLOB from OFFSET, as the current root holds them, into
+\ DESTINATION.
+: _SSPW-READ-RANGE-CURRENT
+  ( blob offset length destination work -- status )
+    >R
+    R@ _SSPW.CHUNK-A !
+    OVER R@ _SSPW.CHUNK-U !
+    ['] _SSPW-COPY-SINK R@
+    R@ _SSPW.SPOOL @ _SSP-D.STORE @
+    R@ _SSPW.PSTORE-WORK @
+    R@ _SSPW.BLOB-WORK PBLOB-READ-RANGE
+    _SSP-PERSIST>STATUS
+    0 R@ _SSPW.CHUNK-A ! 0 R@ _SSPW.CHUNK-U !
+    R> DROP ;
+
+: _SSPW-BLOB-READ-RUN  ( work -- status )
+    >R
+    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
+    R@ _SSPW.SOURCE-CONTEXT @ R@ _SSPW.REQUEST @ R@ _SSPW.REMOTE-U @
+    R@ _SSPW.RESULT @ R@ _SSPW-READ-RANGE-CURRENT
+    R> DROP ;
+
+\ LENGTH bytes from OFFSET of a blob that a record the spool gave holds,
+\ a checkpoint's or a connector's description, into DESTINATION.
+: STREAMS-SPOOL-BLOB-READ
+  ( blob offset length destination spool work -- status )
+    2DUP _SSP-BOUND? 0= IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
+    5 PICK PBLOB-VALID? 0= IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
+    4 PICK 0< 4 PICK 0< OR IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
+    4 PICK 4 PICK _SSP-ADD? 0= IF
+        DROP _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    6 PICK PBLOB-TOTAL@ > IF _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT THEN
+    2 PICK 4 PICK 2 PICK _SSPW-SPAN-SAFE? 0= IF
+        _SSP-DROP6 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    3 PICK 0= IF _SSP-DROP6 STREAMS-SPOOL-S-OK EXIT THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP6 R> EXIT THEN DROP
+    >R DROP
+    R@ _SSPW.RESULT !
+    R@ _SSPW.REMOTE-U !
+    R@ _SSPW.REQUEST !
+    R@ _SSPW.SOURCE-CONTEXT !
+    R@ ['] _SSPW-BLOB-READ-RUN _SSPW-WORK-CATCH
+    0 R@ _SSPW.SOURCE-CONTEXT ! 0 R@ _SSPW.REQUEST !
+    0 R@ _SSPW.REMOTE-U ! 0 R@ _SSPW.RESULT !
+    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
+    R> DROP ;
+
 : _SSPW-WRITE-AND-VERIFY-PAYLOAD  ( work -- status )
     >R
     R@ _SSPW-HASH-INIT DUP IF R> DROP EXIT THEN DROP
@@ -4217,6 +4298,21 @@ PERSIST-RECORD-HEADER-SIZE +
     STREAMS-OPROOT-TREE-USAGE R@ _SSPW-PUT
     R> DROP ;
 
+\ The description the caller gave, written as the record's blob, and the
+\ record sealed with its length, digest and blob.
+: _SSPW-DESCRIBE-CONNECTOR  ( work -- status )
+    >R
+    R@ _SSPW.REMOTE-U @ 0= IF R> DROP STREAMS-SPOOL-S-OK EXIT THEN
+    R@ _SSPW.RESULT @ R@ _SSPW.REMOTE-U @
+    R@ _SSPW.ATTEMPT SOPCONN.DESCRIPTION-DIGEST R@ _SSPW-WRITE-SPAN-BLOB
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.BLOB R@ _SSPW.ATTEMPT SOPCONN.DESCRIPTION-BLOB
+        PBLOB-COPY _SSP-PERSIST>STATUS
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.REMOTE-U @ R@ _SSPW.ATTEMPT SOPCONN.DESCRIPTION-U !
+    R@ _SSPW.ATTEMPT STREAMS-OPCONN-SEAL _SSP-OPREC>STATUS
+    R> DROP ;
+
 : _SSPW-APPEND-CONNECTOR-CONFIG  ( work -- status )
     >R
     R@ _SSPW.ATTEMPT STREAMS-OPCONN-SIZE
@@ -4281,6 +4377,8 @@ PERSIST-RECORD-HEADER-SIZE +
         STREAMS-SPOOL-S-CAPACITY R@ _SSPW-ABORT-ACTIVE
         R> DROP EXIT
     THEN
+    R@ _SSPW-DESCRIBE-CONNECTOR
+    DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
     R@ _SSPW-APPEND-CONNECTOR-CONFIG
     DUP IF R@ _SSPW-ABORT-ACTIVE R> DROP EXIT THEN DROP
     R@ _SSPW.RECORD-REF R@ _SSPW.VALUE
@@ -4404,21 +4502,47 @@ PERSIST-RECORD-HEADER-SIZE +
     R@ _SSPW-PUBLISH
     R> DROP ;
 
-: STREAMS-SPOOL-CONNECTOR-PUT  ( connector spool work -- status )
-    2 PICK STREAMS-OPCONN-SIZE STREAMS-OPCONN-VALID? 0= IF
-        _SSP-DROP3 STREAMS-SPOOL-S-INVALID EXIT
+\ A description a connector's record can take: none, or the label and
+\ endpoint text that STREAMS-OPCONN-DESCRIPTION! wrote, whose endpoint's
+\ SHA3-256 is the record's endpoint seal.
+: _SSPW-DESCRIPTION-OK?  ( connector description-a description-u -- flag )
+    DUP 0= IF 2DROP DROP -1 EXIT THEN
+    STREAMS-OPCONN-DESCRIPTION@ 0= IF 2DROP 2DROP DROP 0 EXIT THEN
+    2SWAP 2DROP
+    ROT SOPCONN.ENDPOINT-SEAL SHA3-256-HASH-COMPARE ;
+
+\ Install CONNECTOR's configuration, with its DESCRIPTION, or none for a
+\ length of 0.  The store writes the description as a blob and keeps its
+\ length, digest and blob in the record; the caller's record leaves those
+\ three fields zero.
+: STREAMS-SPOOL-CONNECTOR-PUT
+  ( connector description-a description-u spool work -- status )
+    4 PICK STREAMS-OPCONN-SIZE STREAMS-OPCONN-VALID? 0= IF
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    4 PICK SOPCONN.DESCRIPTION-U @ IF
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    4 PICK 4 PICK 4 PICK _SSPW-DESCRIPTION-OK? 0= IF
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
     THEN
     2DUP _SSP-BOUND? 0= IF
-        _SSP-DROP3 STREAMS-SPOOL-S-INVALID EXIT
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
     THEN
-    2 PICK STREAMS-OPCONN-SIZE 2 PICK _SSPW-SPAN-SAFE? 0= IF
-        _SSP-DROP3 STREAMS-SPOOL-S-INVALID EXIT
+    4 PICK STREAMS-OPCONN-SIZE 2 PICK _SSPW-SPAN-SAFE? 0= IF
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
     THEN
-    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP3 R> EXIT THEN DROP
+    2 PICK IF
+        3 PICK 3 PICK 2 PICK _SSPW-SPAN-SAFE? 0= IF
+            _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
+        THEN
+    THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP5 R> EXIT THEN DROP
     >R DROP
-    DUP R@ _SSPW.ATTEMPT STREAMS-OPCONN-SIZE MOVE
-    DROP
+    R@ _SSPW.REMOTE-U ! R@ _SSPW.RESULT !
+    R@ _SSPW.ATTEMPT STREAMS-OPCONN-SIZE MOVE
     R@ ['] _SSPW-CONNECTOR-INSTALL-RUN _SSPW-WORK-CATCH
+    0 R@ _SSPW.RESULT ! 0 R@ _SSPW.REMOTE-U !
     R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
     R> DROP ;
 
@@ -5042,6 +5166,18 @@ PERSIST-RECORD-HEADER-SIZE +
     _SSP-PERSIST>STATUS
     R> DROP ;
 
+: _SSPW-CURSOR-RESUME
+  ( key-a key-u tree-index work -- key-a key-u value-a value-u status )
+    >R
+    DUP 0< OVER _SSP-TREE-COUNT >= OR IF
+        _SSP-DROP3 0 0 0 0 STREAMS-SPOOL-S-INVALID R> DROP EXIT
+    THEN
+    DUP R@ _SSPW-ROOT
+    SWAP R@ _SSPW-TREE
+    R@ _SSPW.CURSOR R@ _SSPW.BTREE-WORK PBTREE-RESUME
+    _SSP-PERSIST>STATUS
+    R> DROP ;
+
 : _SSPW-ROW-REF!  ( value-a value-u work -- status )
     >R
     2DUP STREAMS-OI-ROW-VALUE-VALID? 0= IF
@@ -5065,20 +5201,49 @@ PERSIST-RECORD-HEADER-SIZE +
     DROP SWAP STREAMS-OPCHECKPOINT-SIZE MOVE
     R> DROP STREAMS-SPOOL-S-OK ;
 
-\ Whether the LENGTH bytes of BLOB hash to DIGEST.
-: _SSPW-VERIFY-BLOB-CURRENT  ( blob length digest work -- status )
-    >R
-    R@ _SSPW-HASH-INIT
-    DUP IF >R _SSP-DROP3 R> R> DROP EXIT THEN DROP
-    ROT ROT 0 SWAP
+\ Whether LENGTH bytes of BLOB from OFFSET hash to DIGEST.
+: _SSPW-VERIFY-RANGE-CURRENT  ( blob offset length digest work -- status )
+    DUP _SSPW-HASH-INIT
+    DUP IF >R 2DROP 2DROP DROP R> EXIT THEN DROP
+    SWAP >R >R
     ['] _SSPW-HASH-SINK R@
     R@ _SSPW.SPOOL @ _SSP-D.STORE @
     R@ _SSPW.PSTORE-WORK @
     R@ _SSPW.BLOB-WORK PBLOB-READ-RANGE
     _SSP-PERSIST>STATUS
+    R> R> ROT
+    DUP IF NIP NIP EXIT THEN DROP
+    SWAP _SSPW-HASH-VERIFY ;
+
+\ Whether the LENGTH bytes of BLOB hash to DIGEST.
+: _SSPW-VERIFY-BLOB-CURRENT  ( blob length digest work -- status )
+    >R >R 0 SWAP R> R> _SSPW-VERIFY-RANGE-CURRENT ;
+
+\ A connector's description is the bytes its record names: a label and an
+\ endpoint text whose SHA3-256 is the record's endpoint seal.
+: _SSPW-VERIFY-DESCRIPTION-CURRENT  ( connector work -- status )
+    >R
+    DUP SOPCONN.DESCRIPTION-U @ 0= IF
+        DROP R> DROP STREAMS-SPOOL-S-OK EXIT
+    THEN
+    DUP SOPCONN.DESCRIPTION-BLOB OVER SOPCONN.DESCRIPTION-U @
+        2 PICK SOPCONN.DESCRIPTION-DIGEST R@ _SSPW-VERIFY-BLOB-CURRENT
     DUP IF NIP R> DROP EXIT THEN DROP
-    R@ _SSPW-HASH-VERIFY
-    R> DROP ;
+    DUP SOPCONN.DESCRIPTION-BLOB 0 STREAMS-OPCONN-DESCRIPTION-HEADER
+        R@ _SSPW.VALUE R@ _SSPW-READ-RANGE-CURRENT
+    DUP IF NIP R> DROP EXIT THEN DROP
+    R@ _SSPW.VALUE @ R@ _SSPW.VALUE 8 + @
+    OVER 0< OVER 0< OR IF
+        _SSP-DROP3 R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
+    THEN
+    2DUP STREAMS-OPCONN-DESCRIPTION-SIZE
+        3 PICK SOPCONN.DESCRIPTION-U @ <> IF
+        _SSP-DROP3 R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
+    THEN
+    SWAP STREAMS-OPCONN-DESCRIPTION-HEADER +
+    SWAP 2 PICK SOPCONN.DESCRIPTION-BLOB ROT ROT
+    3 PICK SOPCONN.ENDPOINT-SEAL R@ _SSPW-VERIFY-RANGE-CURRENT
+    NIP R> DROP ;
 
 \ The checkpoint's cursor, newest title and latest items are the bytes
 \ it names.
@@ -5465,6 +5630,8 @@ PERSIST-RECORD-HEADER-SIZE +
             R@ _SSPW.ATTEMPT-ID RID= 0= IF
             R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
         THEN
+        R@ _SSPW.CONNECTOR R@ _SSPW-VERIFY-DESCRIPTION-CURRENT
+        DUP IF R> DROP EXIT THEN DROP
         R@ _SSPW.SCAN-ITEMS @ 1 _SSP-ADD?
         0= IF DROP R> DROP STREAMS-SPOOL-S-CORRUPT EXIT THEN
         R@ _SSPW.SCAN-ITEMS !
@@ -7859,6 +8026,111 @@ PERSIST-RECORD-HEADER-SIZE +
 
 : STREAMS-SPOOL-REBIND  ( spool work -- status )
     STREAMS-SPOOL-OPEN ;
+
+\ The audit span the store needs, after an open that refused for
+\ capacity: its cold audit's bytes for the pages and the connectors, flows
+\ and items that open found.  The owner gives the work a span that large
+\ and opens again, so the span grows with the store.
+: STREAMS-SPOOL-AUDIT-NEED@  ( work -- bytes status )
+    DUP STREAMS-SPOOL-WORK-VALID? 0= IF
+        DROP 0 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    >R
+    R@ _SSPW.AUDIT-MAP-U @
+    R@ _SSPW.CURRENT-ROOT SOPROOT.CONNECTOR-COUNT @
+    R@ _SSPW.CURRENT-ROOT SOPROOT.FLOW-COUNT @
+    R@ _SSPW.CURRENT-ROOT SOPROOT.ITEM-COUNT @
+    R> DROP STREAMS-SPOOL-COLD-AUDIT-BYTES? ;
+
+\ ---------------------------------------------------------------------
+\ Connector reads
+\ ---------------------------------------------------------------------
+
+\ The connector record a configuration row names, into RESULT.
+: _SSPW-CONNECTOR-ROW-RECORD  ( value-a value-u work -- status )
+    >R
+    R@ _SSPW-ROW-REF!
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.RECORD-REF R@ _SSPW-READ-REF-CURRENT
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.RESULT @ R@ _SSPW-PAYLOAD>CONNECTOR
+    R> DROP ;
+
+: _SSPW-CONNECTOR-READ-RUN  ( work -- status )
+    >R
+    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
+    R@ _SSPW.AUTHORITY-PRESENT @ 0= IF
+        R> DROP STREAMS-SPOOL-S-NOT-FOUND EXIT
+    THEN
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW.KEY
+        STREAMS-OI-CONNECTOR-CONFIG-KEY _SSP-OI>STATUS
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-CONNECTOR-CONFIG-KEY-SIZE
+    STREAMS-OPROOT-TREE-CONNECTORS R@ _SSPW-GET-CURRENT
+    DUP IF >R 2DROP R> R> DROP EXIT THEN DROP
+    R@ _SSPW-CONNECTOR-ROW-RECORD
+    R> DROP ;
+
+\ CONNECTOR's configuration as the store keeps it, with its description's
+\ length, digest and blob, or NOT-FOUND.
+: STREAMS-SPOOL-CONNECTOR@  ( connector destination spool work -- status )
+    2DUP _SSP-BOUND? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    3 PICK RID-PRESENT? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    2 PICK STREAMS-OPCONN-SIZE 2 PICK _SSPW-SPAN-SAFE? 0= IF
+        _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP4 R> EXIT THEN DROP
+    >R DROP
+    R@ _SSPW.RESULT !
+    R@ _SSPW.ATTEMPT-ID RID-COPY
+    R@ ['] _SSPW-CONNECTOR-READ-RUN _SSPW-WORK-CATCH
+    0 R@ _SSPW.RESULT !
+    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
+    R> DROP ;
+
+: _SSPW-CONNECTOR-NEXT-RUN  ( work -- status )
+    >R
+    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
+    R@ _SSPW.AUTHORITY-PRESENT @ 0= IF
+        R> DROP STREAMS-SPOOL-S-NOT-FOUND EXIT
+    THEN
+    STREAMS-OPROOT-TREE-CONNECTORS R@ _SSPW-CURSOR-BEGIN
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.ATTEMPT-ID RID-PRESENT? IF
+        R@ _SSPW.ATTEMPT-ID R@ _SSPW.KEY
+            STREAMS-OI-CONNECTOR-CONFIG-KEY _SSP-OI>STATUS
+        DUP IF R> DROP EXIT THEN DROP
+        R@ _SSPW.KEY STREAMS-OI-CONNECTOR-CONFIG-KEY-SIZE
+        STREAMS-OPROOT-TREE-CONNECTORS R@ _SSPW-CURSOR-RESUME
+    ELSE
+        STREAMS-OPROOT-TREE-CONNECTORS R@ _SSPW-CURSOR-NEXT
+    THEN
+    DUP IF >R _SSP-DROP4 R> R> DROP EXIT THEN DROP
+    2SWAP STREAMS-OI-CONNECTOR-CONFIG-KEY-VALID? 0= IF
+        2DROP R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
+    THEN
+    R@ _SSPW-CONNECTOR-ROW-RECORD
+    R> DROP ;
+
+\ The configuration of the first connector after AFTER in identity order,
+\ of the first of all for an AFTER of 0, or NOT-FOUND past the last.
+: STREAMS-SPOOL-CONNECTOR-NEXT  ( after destination spool work -- status )
+    2DUP _SSP-BOUND? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    2 PICK STREAMS-OPCONN-SIZE 2 PICK _SSPW-SPAN-SAFE? 0= IF
+        _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP4 R> EXIT THEN DROP
+    >R DROP
+    R@ _SSPW.RESULT !
+    DUP IF
+        R@ _SSPW.ATTEMPT-ID RID-COPY
+    ELSE
+        DROP R@ _SSPW.ATTEMPT-ID RID-CLEAR
+    THEN
+    R@ ['] _SSPW-CONNECTOR-NEXT-RUN _SSPW-WORK-CATCH
+    0 R@ _SSPW.RESULT !
+    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
+    R> DROP ;
 
 \ ---------------------------------------------------------------------
 \ Interpretation-time geometry refusal

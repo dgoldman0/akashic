@@ -379,7 +379,7 @@ VARIABLE _FCP-C
     DUP R> ! OVER R> !
     0 ROT ROT
     _FCP-C @ FEEDC.SPOOL @ _FCP-C @ FEEDC.SPOOL-WORK @
-    STREAMS-SPOOL-SUBSCRIPTION-BLOB-READ
+    STREAMS-SPOOL-BLOB-READ
     STREAMS-SPOOL-S-OK = IF FEEDC-S-OK ELSE FEEDC-S-FAILED THEN ;
 
 \ Read the subscription and, while the instance holds its last content's

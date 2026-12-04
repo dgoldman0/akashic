@@ -506,11 +506,11 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         STREAMS-OPREC-S-OK _sr3c-status ;
 
 : _sr3c-install-operational-config  ( -- )
-    _sr3c-local-opconn
+    _sr3c-local-opconn 0 0
         _sr3c-current-spool @ _sr3c-current-work @
         STREAMS-SPOOL-CONNECTOR-PUT
         STREAMS-SPOOL-S-OK _sr3c-status
-    _sr3c-remote-opconn
+    _sr3c-remote-opconn 0 0
         _sr3c-current-spool @ _sr3c-current-work @
         STREAMS-SPOOL-CONNECTOR-PUT
         STREAMS-SPOOL-S-OK _sr3c-status
@@ -532,6 +532,19 @@ STREAMS-OPCHECKPOINT-SIZE XBUF _sr3c-head
 STREAMS-OI-SEEN-VALUE-SIZE XBUF _sr3c-seen-value
 3 STREAMS-OPLATEST-ENTRY-SIZE * XBUF _sr3c-latest
 STREAMS-SPOOL-DEPARTED-ENTRY-SIZE XBUF _sr3c-departed
+STREAMS-OPCONN-SIZE XBUF _sr3c-feed-stored
+
+\ The feed connector's description: its label and its URL, whose SHA3-256
+\ is its endpoint seal.
+: _sr3c-feed-label  ( -- a u ) S" Example feed" ;
+: _sr3c-feed-url  ( -- a u ) S" https://example.test/feed" ;
+_sr3c-feed-label NIP _sr3c-feed-url NIP STREAMS-OPCONN-DESCRIPTION-SIZE
+    CONSTANT _sr3c-description-u
+_sr3c-description-u XBUF _sr3c-description
+
+: _sr3c-description!  ( -- )
+    _sr3c-feed-label _sr3c-feed-url _sr3c-description
+        STREAMS-OPCONN-DESCRIPTION! ;
 
 \ Item N's identity, its first byte N, and its fingerprint.
 : _sr3c-item!  ( n destination -- ) DUP 32 0x3C FILL C! ;
@@ -554,7 +567,7 @@ STREAMS-SPOOL-DEPARTED-ENTRY-SIZE XBUF _sr3c-departed
     _sr3c-feed-opconn STREAMS-OPCONN-INIT STREAMS-OPREC-S-OK _sr3c-status
     _sr3c-feed-id _sr3c-feed-opconn SOPCONN.CONNECTOR-ID RID-COPY
     _sr3c-local-endpoint _sr3c-feed-opconn SOPCONN.ENDPOINT-ID RID-COPY
-    _sr3c-local-seal _sr3c-feed-opconn SOPCONN.ENDPOINT-SEAL RID-COPY
+    _sr3c-feed-url _sr3c-feed-opconn SOPCONN.ENDPOINT-SEAL SHA3-256-HASH
     103 _sr3c-feed-opconn SOPCONN.PROTOCOL !
     203 _sr3c-feed-opconn SOPCONN.PROFILE !
     1 _sr3c-feed-opconn SOPCONN.REVISION !
@@ -569,7 +582,9 @@ STREAMS-SPOOL-DEPARTED-ENTRY-SIZE XBUF _sr3c-departed
     STREAMS-OPCONN-HEALTH-HEALTHY _sr3c-feed-opconn SOPCONN.HEALTH !
     1 _sr3c-feed-opconn SOPCONN.CONFIGURED-MS !
     _sr3c-feed-opconn STREAMS-OPCONN-SEAL STREAMS-OPREC-S-OK _sr3c-status
-    _sr3c-feed-opconn _sr3c-current-spool @ _sr3c-current-work @
+    _sr3c-description!
+    _sr3c-feed-opconn _sr3c-description _sr3c-description-u
+        _sr3c-current-spool @ _sr3c-current-work @
         STREAMS-SPOOL-CONNECTOR-PUT STREAMS-SPOOL-S-OK _sr3c-status ;
 
 \ A content refresh at NOW of the latest table, with DEPARTURES.
@@ -607,10 +622,21 @@ STREAMS-SPOOL-DEPARTED-ENTRY-SIZE XBUF _sr3c-departed
 : _sr3c-blob-read  ( blob length -- status )
     0 SWAP _sr3c-readback
         _sr3c-current-spool @ _sr3c-current-work @
-        STREAMS-SPOOL-SUBSCRIPTION-BLOB-READ ;
+        STREAMS-SPOOL-BLOB-READ ;
 
-\ The subscription as the two refreshes left it.
+\ The feed connector with its description, and the subscription as the
+\ two refreshes left it.
 : _sr3c-check-feed  ( -- )
+    _sr3c-description!
+    _sr3c-feed-id _sr3c-feed-stored
+        _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-CONNECTOR@ STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-feed-stored SOPCONN.DESCRIPTION-U @
+        _sr3c-description-u = _sr3c-assert
+    _sr3c-feed-stored SOPCONN.DESCRIPTION-BLOB _sr3c-description-u
+        _sr3c-blob-read STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-readback _sr3c-description-u
+        _sr3c-description _sr3c-description-u COMPARE 0= _sr3c-assert
     _sr3c-second-latest
     _sr3c-feed-id _sr3c-head _sr3c-current-spool @ _sr3c-current-work @
         STREAMS-SPOOL-SUBSCRIPTION@ STREAMS-SPOOL-S-OK _sr3c-status
