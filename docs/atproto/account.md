@@ -119,7 +119,11 @@ A session sealed before a restart is not reopened: the account's identity and
 record identifiers are not yet kept, so the person signs in again. Each
 sign-in makes a new key record and a new session record, and the vault keeps
 a revoked record as a tombstone, so records accumulate by two per sign-in.
-Handles that only DNS verifies need the DID until handle DNS is wired.
+Handles that only DNS verifies need the DID until handle DNS is wired: such a
+handle's HTTPS address answers that it has no document, so the sign-in stops
+with no account found, and its DID signs in without a verified handle. An
+exchange that ends without an answer the resolver can take fails the
+resolver's action, and the resolver falls back from there.
 
 ## Qualification
 
@@ -128,5 +132,7 @@ network, with the TLS adapter's port wired to a scripted server and
 deterministic proofs: a handle typed with an `@`, blanks and capitals; the
 nonce challenge on both PAR and token requests; three wrong pastes and the
 right one; a check, a renewal and a refused renewal; a denial; another
-account's grant; a DID as identifier; and signing out. Each stage stays
-within 180,000,000 steps. It passed in 55.9 seconds with a peak of 227 MiB.
+account's grant; a DID as identifier; signing out; a handle whose HTTPS
+address knows no account, stopped after one request; and a DID whose handle
+does not verify, as far as its link. Each stage stays within 180,000,000
+steps. It passed in 59.1 seconds with a peak of 228 MiB.
