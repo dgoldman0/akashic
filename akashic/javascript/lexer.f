@@ -33,15 +33,16 @@ REQUIRE heap.f
         _JS-LINE? OR R@ _JS-STEP
     AGAIN ;
 
+: _JS-LINE-COMMENT  ( ctx -- )
+    BEGIN DUP _JS-PEEK DUP -1 <> SWAP _JS-LINE? 0= AND
+    WHILE DUP _JS-STEP REPEAT DROP ;
+
 : _JS-TRIVIA  ( ctx -- line? )
     >R FALSE BEGIN R@ _JS-PEEK
         DUP _JS-SPACE? IF _JS-LINE? OR R@ _JS-STEP ELSE
             [CHAR] / <> IF R> DROP EXIT THEN
             R@ _JS-SECOND CASE
-                [CHAR] / OF
-                    BEGIN R@ _JS-PEEK DUP -1 <> SWAP _JS-LINE? 0= AND
-                    WHILE R@ _JS-STEP REPEAT
-                ENDOF
+                [CHAR] / OF R@ _JS-LINE-COMMENT ENDOF
                 [CHAR] * OF R@ _JS-BLOCK-COMMENT OR ENDOF
                 R> DROP DROP EXIT
             ENDCASE
@@ -91,6 +92,7 @@ REQUIRE heap.f
 \ Each token holds its operand and whether a line terminator preceded it.
 : _JS-LEX  ( ctx -- )
     DUP >R _JS-TOKEN
+    R@ _JS-PEEK [CHAR] # = R@ _JS-SECOND [CHAR] ! = AND IF R@ _JS-LINE-COMMENT THEN
     BEGIN R@ _JS-TRIVIA R@ _JS-PEEK -1 <> WHILE
         R@ _JS-PEEK DUP _JS-ID-START? IF DROP R@ _JS-IDENTIFIER ELSE
             DUP _JS-DIGIT? SWAP [CHAR] . = R@ _JS-SECOND _JS-DIGIT? AND OR

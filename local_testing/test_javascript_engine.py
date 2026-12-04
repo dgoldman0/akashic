@@ -204,3 +204,14 @@ def test_test262_const_without_initializer_is_a_parse_error(guest):
         assert evaluate_bytes(guest, b"const x = 4; x") == number(4)
     finally:
         run(guest, ["JA @ JS-CLOSE"])
+
+
+def test_test262_raw_hashbang(guest):
+    path = Path(__file__).parent / "fixtures/test262/test/language/comments/hashbang/not-empty.js"
+    run(guest, ["JA JOPEN"])
+    try:
+        assert evaluate_bytes(guest, path.read_bytes()) == UNDEFINED
+        assert evaluate_bytes(guest, b"#! run with Akashic\n1 + 2") == number(3)
+        assert evaluate_bytes(guest, b"\n#! too late\n1") == SYNTAX
+    finally:
+        run(guest, ["JA @ JS-CLOSE"])
