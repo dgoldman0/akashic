@@ -10,7 +10,9 @@
 \  wall clock, since proofs, tokens and the session's end are calendar
 \  instants.  The sheet (account-surface.f) shows the owner's phase, and
 \  Desk's prompt asks for the handle and for the address the browser
-\  ends on.
+\  ends on.  A sign-in starts only while Desk's network service runs and
+\  the machine's network has a gateway; otherwise the sheet says which at
+\  once, rather than after a request has waited out its time.
 \
 \  The owner steps in each of Desk's ticks.  The sheet carries no action
 \  out itself: what the person chose is done once it has closed, and the
@@ -48,6 +50,7 @@ DUP CONSTANT _DA-STOPPING   8 +     \ a cancel waits for its cleanup
 DUP CONSTANT _DA-RESTART    8 +     \ then sign in again, for a new link
 DUP CONSTANT _DA-LOCK-SEEN  8 +     \ the sheet closed once for the keyring
 DUP CONSTANT _DA-BOUND      8 +     \ the owner holds Desk's I/O service
+DUP CONSTANT _DA-REFUSED    8 +     \ why Desk refused the last attempt, or 0
 CONSTANT _DA-SIZE
 
 : _DA.ACCOUNT   ( da -- a ) _DA-ACCOUNT + ;
@@ -64,6 +67,7 @@ CONSTANT _DA-SIZE
 : _DA.RESTART   ( da -- a ) _DA-RESTART + ;
 : _DA.LOCK-SEEN ( da -- a ) _DA-LOCK-SEEN + ;
 : _DA.BOUND     ( da -- a ) _DA-BOUND + ;
+: _DA.REFUSED   ( da -- a ) _DA-REFUSED + ;
 
 \ What Desk's prompt asks for.
 0 CONSTANT _DA-Q-NONE
@@ -133,6 +137,15 @@ VARIABLE _DAN-VFS
     THEN
     _DAN-DA @ ;
 
+\ Why no request can go out now, or 0: Desk's external I/O service is not
+\ running, or the machine's network has no gateway, so that every public
+\ host would be sought on the local link and each request would wait out
+\ its time.  An attempt is refused at once for either.
+: _DA-NETWORK-REFUSAL  ( -- reason | 0 )
+    _DESK-XIO-READY? 0= IF ACS-R-NO-SERVICE EXIT THEN
+    GW-IP IP-ZERO? IF ACS-R-NO-ROUTE EXIT THEN
+    0 ;
+
 \ Lends the owner Desk's external I/O service, with the part as the owner
 \ the service knows, and the lease's HTTPS ports, once the service is up.
 : _DA-BIND  ( da -- )
@@ -162,12 +175,15 @@ VARIABLE _DAN-VFS
 VARIABLE _DAV-CHANGED
 : _DAV!  ( value addr -- )  2DUP @ <> IF -1 _DAV-CHANGED ! THEN ! ;
 
-\ Brings the sheet's view up to the owner; true when it moved.
+\ Brings the sheet's view up to the owner, and to Desk's refusal of the
+\ last attempt when it refused one; true when it moved.
 : _DA-VIEW-UPDATE  ( da -- changed? )
     0 _DAV-CHANGED !
-    DUP _DA.VIEW >R _DA.ACCOUNT
+    DUP _DA.VIEW >R
+    DUP _DA.REFUSED @ ?DUP 0= IF DUP _DA.ACCOUNT ATACCT-REASON@ THEN
+    R@ ACSV.REASON _DAV!
+    _DA.ACCOUNT
     DUP ATACCT-PHASE@ R@ ACSV.PHASE _DAV!
-    DUP ATACCT-REASON@ R@ ACSV.REASON _DAV!
     DUP ATACCT-SESSION-END@ R@ ACSV.END-MS _DAV!
     DUP ATACCT-HANDLE$ R@ ACSV.HANDLE-U _DAV! R@ ACSV.HANDLE-A _DAV!
     ATACCT-LINK$ R@ ACSV.LINK-U _DAV! R> ACSV.LINK-A _DAV!
@@ -219,20 +235,25 @@ VARIABLE _DAV-CHANGED
     DUP ALLOCATE IF DROP 2DROP R> DROP EXIT THEN
     DUP R@ _DA.ID-A !  SWAP DUP R> _DA.ID-U !  MOVE ;
 
-\ Starts a sign-in for A U, saying why one cannot start.
+\ Starts a sign-in for A U, saying why one cannot start.  Without a way
+\ out to the network the sheet says why at once, as the last attempt's
+\ reason.
 : _DA-BEGIN  ( a u da -- )
     DT-CLOCK-VALID? 0= IF
         DROP 2DROP S" Signing in needs the date and time, which are not set" _DA-ERROR EXIT
     THEN
-    DUP _DA-BIND
-    >R _DA-NOW R@ _DA.ACCOUNT ATACCT-BEGIN R> DROP
+    >R  0 R@ _DA.REFUSED !
+    _DA-NETWORK-REFUSAL ?DUP IF R> _DA.REFUSED ! 2DROP EXIT THEN
+    R@ _DA-BIND
+    _DA-NOW R@ _DA.ACCOUNT ATACCT-BEGIN
     CASE
         ATACCT-S-OK OF ENDOF
         ATACCT-S-NOMEM OF S" No memory is left for the sign-in" _DA-ERROR ENDOF
-        ATACCT-S-OFFLINE OF S" The network is unavailable" _DA-ERROR ENDOF
+        ATACCT-S-OFFLINE OF ACS-R-NO-SERVICE R@ _DA.REFUSED ! ENDOF
         ATACCT-S-BUSY OF S" The account is busy; try again in a moment" _DA-ERROR ENDOF
         >R S" That is not a handle or a DID" _DA-ERROR R>
-    ENDCASE ;
+    ENDCASE
+    R> DROP ;
 
 : _DA-SUBMIT  ( prompt -- )
     _DESK-ACCOUNT @ ?DUP 0= IF _DA-PROMPT-END EXIT THEN >R
@@ -271,9 +292,13 @@ VARIABLE _DAV-CHANGED
             -1 OVER _DA.STOPPING !  -1 SWAP _DA.REOPEN !
         ENDOF
         ACS-CHECK OF
-            DUP _DA-BIND
-            DUP _DA-NOW SWAP _DA.ACCOUNT ATACCT-CHECK ATACCT-S-OK <> IF
-                S" The session cannot be checked now" _DA-ERROR
+            _DA-NETWORK-REFUSAL ?DUP IF
+                ACS-REASON$ _DA-ERROR
+            ELSE
+                DUP _DA-BIND
+                DUP _DA-NOW SWAP _DA.ACCOUNT ATACCT-CHECK ATACCT-S-OK <> IF
+                    S" The session cannot be checked now" _DA-ERROR
+                THEN
             THEN
             -1 SWAP _DA.REOPEN !
         ENDOF

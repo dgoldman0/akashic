@@ -4969,12 +4969,16 @@ ACCOUNT_SIGNED_OUT = "Not signed in to Bluesky"
 ACCOUNT_SIGN_IN_ROW = "Sign in"
 ACCOUNT_HANDLE_LABEL = "Bluesky handle:"
 ACCOUNT_HANDLE_HINT = "alice.bsky.social, or a DID"
+ACCOUNT_HANDLE = "bsky.app"
+ACCOUNT_NO_ROUTE = "This machine is not connected to the internet."
+ACCOUNT_FINDING = "Finding the account and its server"
 STREAMS_SIGN_IN_HINT = "I sign in"
 
 
 class AccountJourney(_AppletJourney):
     """Desk with Streams: the Bluesky account's sheet, which Desk loads the
-    first time it is asked for, opened from Streams and again with Alt+B.
+    first time it is asked for, opened from Streams and again with Alt+B,
+    and a sign-in refused at once on a machine without a network.
 
     B opens Streams' Bluesky page, whose key line offers I to sign in.  I
     asks Desk, through the account service, for the account's sheet: Desk
@@ -4982,14 +4986,19 @@ class AccountJourney(_AppletJourney):
     dialog titled Bluesky saying that no account is signed in and offering
     Sign in.  Enter on it closes the sheet and Desk's prompt asks for the
     handle across the taskbar row, unmasked and empty, its field naming
-    what it takes.  Escape leaves the prompt, and the sheet opens again;
-    Escape closes it.  Alt+B then opens it at once from the part already
-    loaded, and Escape closes it again; a last Escape returns Streams to its
-    Timeline.  No network is used: nothing is typed into the prompt.
+    what it takes.  Escape leaves the prompt, and the sheet opens again.
+    Enter asks again, and a handle typed and entered is refused at once:
+    the machine has no network card, so its network has no gateway, and
+    the sheet opens again saying that the machine is not connected to the
+    internet, where an attempt would have gone on to find the account and
+    waited out its time.  Escape closes the sheet.  Alt+B then opens it at
+    once from the part already loaded, and Escape closes it again; a last
+    Escape returns Streams to its Timeline.  No request goes out.
     """
 
     focus_marker = STREAMS_ALONE_FOCUS_MARKER
-    (READY, BLUESKY, SHEET, PROMPT, BACK, CLOSED, AGAIN, SHUT, TIMELINE) = range(9)
+    (READY, BLUESKY, SHEET, PROMPT, BACK, ASKED, TYPED, REFUSED, CLOSED, AGAIN, SHUT,
+     TIMELINE) = range(12)
 
     @property
     def final_stage(self) -> int:
@@ -5000,7 +5009,7 @@ class AccountJourney(_AppletJourney):
         return (self.focus_marker, *self.ready_markers)
 
     def _desk_prompt_expected(self) -> bool:
-        return self.stage in (self.PROMPT, self.BACK)
+        return self.stage in (self.PROMPT, self.BACK, self.ASKED, self.TYPED, self.REFUSED)
 
     def _desk_prompt_held(self, projection) -> bool:
         return self._prompt(projection) is not None
@@ -5051,7 +5060,33 @@ class AccountJourney(_AppletJourney):
         if self.stage == self.BACK:
             if not self._sheet(projection):
                 return self._wait("the account's sheet again")
-            return self._step("account-sheet-again", "send_key", "escape", self.CLOSED,
+            return self._step("account-sheet-again", "send_key", "enter", self.ASKED,
+                              offer, generation, sender)
+        if self.stage == self.ASKED:
+            prompt = self._prompt(projection)
+            if (prompt is None or prompt.content.text
+                    or prompt.content.placeholder != ACCOUNT_HANDLE_HINT):
+                return self._wait(f"Desk's empty prompt {ACCOUNT_HANDLE_LABEL!r} again")
+            return self._step("account-handle-asked", "send_text", ACCOUNT_HANDLE,
+                              self.TYPED, offer, generation, sender)
+        if self.stage == self.TYPED:
+            prompt = self._prompt(projection)
+            if prompt is None:
+                raise PhysicalDesktopAcceptanceError("Desk's handle prompt closed early")
+            if prompt.content.text != ACCOUNT_HANDLE:
+                return self._wait("the typed handle")
+            return self._step("account-handle-typed", "send_key", "enter", self.REFUSED,
+                              offer, generation, sender)
+        if self.stage == self.REFUSED:
+            sheet = _overlay(projection, ACCOUNT_TITLE)
+            text = "" if sheet is None else _overlay_text(projection, sheet)
+            if ACCOUNT_FINDING in text:
+                raise PhysicalDesktopAcceptanceError(
+                    "the sign-in started on a machine without a way out to the network"
+                )
+            if not self._sheet(projection) or ACCOUNT_NO_ROUTE not in text:
+                return self._wait(f"the sheet saying {ACCOUNT_NO_ROUTE!r}")
+            return self._step("account-sign-in-refused", "send_key", "escape", self.CLOSED,
                               offer, generation, sender)
         if self.stage == self.CLOSED:
             if _overlay(projection, ACCOUNT_TITLE) is not None:

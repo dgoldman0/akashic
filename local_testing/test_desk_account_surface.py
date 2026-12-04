@@ -3,7 +3,8 @@
 
 The suite drives the sheet's list over a view it fills itself, as Desk's
 account part fills it from the owner, without a screen: the rows each
-phase shows and offers, the reason a signed-out account last stopped, the
+phase shows and offers, the reason a signed-out account last stopped,
+Desk's own among them, the
 browser link cut at the list's width and never broken at its punctuation,
 the account's handle and the session's end, the selection moving among
 the actions only, Enter choosing one, Escape choosing none, and the box
@@ -86,6 +87,28 @@ def test_signed_out_offers_sign_in_and_says_why_it_stopped(forth):
         "1 0 0",
         "The last attempt stopped:|",
         "The network failed, or the server did not answer in time.|",
+        "|",
+        "Sign in|",
+        "4 3 3",
+    ]
+
+
+def test_desks_refusals_say_why_no_attempt_went_out(forth):
+    # Desk refuses an attempt itself while its network service is not
+    # running or the machine's network has no way out; the sheet gives that
+    # as the last attempt's reason, at once.
+    rows = run(forth, [
+        "ATACCT-SIGNED-OUT SHEET ACS-R-NO-SERVICE KV ACSV.REASON ! MOVED ROWS.",
+        "ACS-R-NO-ROUTE KV ACSV.REASON ! MOVED ROWS.",
+    ])
+    assert rows == [
+        "The last attempt stopped:|",
+        "Desk's network service is not running.|",
+        "|",
+        "Sign in|",
+        "4 3 3",
+        "The last attempt stopped:|",
+        "This machine is not connected to the internet.|",
         "|",
         "Sign in|",
         "4 3 3",

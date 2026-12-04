@@ -698,8 +698,12 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   sheet closes once so that Desk asks for the passphrase, and opens again
   when the owner goes on or the passphrase is declined.  The owner's
   requests go through Desk's external I/O service, with the part as their
-  owner and a KDOS TLS lease of the part's own for HTTPS ports; without
-  the service, a sign-in says the network is unavailable.  The part reads
+  owner and a KDOS TLS lease of the part's own for HTTPS ports.  A sign-in
+  does not start while the service is not running or the machine's network
+  has no gateway, since every request would then wait out its time: the
+  sheet says at once, as the last attempt's reason, that Desk's network
+  service is not running or that the machine is not connected to the
+  internet.  A check of the session says the same in a notice.  The part reads
   the wall clock for the owner's calendar instants and does not sign in
   while the clock is not set.  At shutdown, once Desk has drained its
   external I/O, the part gives the owner up, before the keyring goes.

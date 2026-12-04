@@ -37,8 +37,13 @@
 \    ACS-SERVICE    ( instance -- close? )
 \    ACS-CHOSEN     ( instance -- action )
 \    ACS-HEIGHT-CHANGED? ( -- flag )
+\    ACS-REASON$    ( reason -- a u )  why an attempt stopped, or nothing
 \  The view: ACSV.PHASE, ACSV.REASON, ACSV.END-MS, ACSV.HANDLE-A,
-\  ACSV.HANDLE-U, ACSV.LINK-A and ACSV.LINK-U, ACSV-SIZE bytes.
+\  ACSV.HANDLE-U, ACSV.LINK-A and ACSV.LINK-U, ACSV-SIZE bytes.  The
+\  reason is the owner's, or one of Desk's own for an attempt it refuses
+\  before the owner starts it: ACS-R-NO-SERVICE, while Desk's network
+\  service is not running, and ACS-R-NO-ROUTE, while the machine's
+\  network has no way out to a public host.
 \  The actions: ACS-NONE, after Escape, then ACS-SIGN-IN, ACS-PASTE,
 \  ACS-NEW-LINK, ACS-CANCEL, ACS-CHECK and ACS-SIGN-OUT.
 \ =====================================================================
@@ -75,6 +80,11 @@ REQUIRE ../../../atproto/account-vocabulary.f
 : ACSV.HANDLE-U  ( view -- a ) _ACSV-HANDLE-U + ;
 : ACSV.LINK-A    ( view -- a ) _ACSV-LINK-A + ;
 : ACSV.LINK-U    ( view -- a ) _ACSV-LINK-U + ;
+
+\ Desk's own reasons, numbered apart from the owner's
+\ (account-vocabulary.f).
+64 CONSTANT ACS-R-NO-SERVICE
+65 CONSTANT ACS-R-NO-ROUTE
 
 0 CONSTANT ACS-NONE
 1 CONSTANT ACS-SIGN-IN
@@ -141,8 +151,10 @@ REQUIRE ../../../atproto/account-vocabulary.f
     ENDCASE ;
 
 \ Why the last attempt stopped, as the person reads it, or nothing.
-: _ACS-REASON$  ( reason -- a u )
+: ACS-REASON$  ( reason -- a u )
     CASE
+        ACS-R-NO-SERVICE OF S" Desk's network service is not running." ENDOF
+        ACS-R-NO-ROUTE OF S" This machine is not connected to the internet." ENDOF
         ATACCT-R-NOT-FOUND OF S" No account was found by that name." ENDOF
         ATACCT-R-SERVER OF
             S" The account's server refused the sign-in or answered wrongly." ENDOF
@@ -279,7 +291,7 @@ VARIABLE _ACF-A
     _ACW-S @ _ACS.VIEW @ ?DUP 0= IF EXIT THEN >R
     R@ ACSV.PHASE @ CASE
         ATACCT-SIGNED-OUT OF
-            R@ ACSV.REASON @ _ACS-REASON$ DUP IF
+            R@ ACSV.REASON @ ACS-REASON$ DUP IF
                 S" The last attempt stopped:" _ACS-PROSE _ACS-PROSE
             ELSE 2DROP THEN
         ENDOF
