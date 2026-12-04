@@ -1,7 +1,8 @@
 \ Bounded durable OAuth session composition lifecycle.
 \
-\ Load oauth2-session-deps.f, the runner-packaged production token-set body,
-\ the runner-packaged production session body, and then this fixture.
+\ Load oauth2-session-deps.f, oauth2-vault-double.f, the runner-packaged
+\ production token-set body, the runner-packaged production session body,
+\ and then this fixture.
 
 PROVIDED oauth2-session-test
 

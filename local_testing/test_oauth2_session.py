@@ -18,6 +18,7 @@ VAULT_SOURCE = ROOT / "akashic" / "security" / "credential-vault.f"
 DOC = ROOT / "docs" / "security" / "oauth2-session.md"
 VAULT_DOC = ROOT / "docs" / "security" / "credential-vault.md"
 DEPS = LOCAL_TESTING / "oauth2-session-deps.f"
+VAULT = LOCAL_TESTING / "oauth2-vault-double.f"
 FIXTURE = LOCAL_TESTING / "oauth2-session-test.f"
 PHASE_MAX_STEPS = 180_000_000
 
@@ -51,6 +52,7 @@ def _assert_static_contracts() -> None:
     doc = DOC.read_text(encoding="utf-8")
     vault_doc = VAULT_DOC.read_text(encoding="utf-8")
     deps = DEPS.read_text(encoding="utf-8")
+    vault = VAULT.read_text(encoding="utf-8")
     fixture = FIXTURE.read_text(encoding="utf-8")
     lowered = source.lower()
 
@@ -297,10 +299,11 @@ def _assert_static_contracts() -> None:
         "CVAULT-WITH",
         "consumer-result",
     ):
-        assert marker in deps
+        assert marker in vault
     assert (
-        "( expected-rid vault -- generation state status )" in deps
+        "( expected-rid vault -- generation state status )" in vault
     )
+    assert "PROVIDED akashic-cred-vault" not in deps
     for test_word in (
         "_O2ST-INITIAL-INSTALL",
         "_O2ST-REBOOT-AND-BINDING",
@@ -331,6 +334,7 @@ def _assert_static_contracts() -> None:
         (SOURCE, source),
         (TOKEN_SOURCE, token_source),
         (DEPS, deps),
+        (VAULT, vault),
         (FIXTURE, fixture),
     ):
         for line_number, line in enumerate(text.splitlines(), start=1):
@@ -370,6 +374,7 @@ def _run_lifecycle(timeout: float) -> int:
         "ENTER-USERLAND\n"
         '." OAUTH2 LOAD DEPS" CR TX-FLUSH\n'
         "REQUIRE local_testing/oauth2-session-deps.f\n"
+        "REQUIRE local_testing/oauth2-vault-double.f\n"
         '." OAUTH2 LOAD TOKEN" CR TX-FLUSH\n'
         "REQUIRE local_testing/o2s-token.f\n"
         '." OAUTH2 LOAD SESSION" CR TX-FLUSH\n'
@@ -403,6 +408,7 @@ def _run_lifecycle(timeout: float) -> int:
         ),
         initial_files=(
             ("local_testing/oauth2-session-deps.f", packed(DEPS)),
+            ("local_testing/oauth2-vault-double.f", packed(VAULT)),
             (
                 "local_testing/o2s-token.f",
                 packed(TOKEN_SOURCE, remove_requires=True),

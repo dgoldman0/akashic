@@ -22,7 +22,7 @@ IMAGE = Path(tempfile.gettempdir()) / "akashic-at-oauth-grant-contracts.img"
 SOURCE = ROOT / "akashic" / "atproto" / "oauth-grant.f"
 SESSION_SOURCE = ROOT / "akashic" / "security" / "oauth2" / "session.f"
 TOKEN_SET_SOURCE = ROOT / "akashic" / "security" / "oauth2" / "token-set.f"
-SESSION_DEPS = LOCAL_TESTING / "oauth2-session-deps.f"
+VAULT_DOUBLE = LOCAL_TESTING / "oauth2-vault-double.f"
 PROFILE_CONTRACT = LOCAL_TESTING / "at-oauth-prof-test.f"
 CONTRACT = LOCAL_TESTING / "at-oauth-grant-test.f"
 
@@ -30,14 +30,30 @@ PASS_MARKER = "AT OAUTH GRANT PASS"
 MAX_PHASE_STEPS = 180_000_000
 FINISH_STEPS = 20_000_000
 
-# Compile the production token-set and session modules.  Their deterministic
-# lower-stack fixture keeps this policy gate out of unrelated crypto/VFS
-# lifecycle work, which has its own exact session/vault qualification.
+# Compile the production platform, token-set and session modules.  The
+# credential vault is a double, which keeps this policy gate out of
+# unrelated crypto/VFS lifecycle work with its own exact session/vault
+# qualification; session.f and the grant adapter are staged without their
+# REQUIRE lines, so the real vault never enters the image.
 LOAD_STAGES = (
     (
-        "session-deps",
-        "local_testing/oauth2-session-deps.f",
-        "ATOG SESSION DEPS READY",
+        "memory-span",
+        "utils/memory-span.f",
+        "ATOG MEMORY SPAN READY",
+        120_000_000,
+    ),
+    (
+        "caller-span",
+        "utils/caller-span.f",
+        "ATOG CALLER SPAN READY",
+        120_000_000,
+    ),
+    ("guard", "concurrency/guard.f", "ATOG GUARD READY", 120_000_000),
+    ("rid", "runtime/identity.f", "ATOG RID READY", 120_000_000),
+    (
+        "vault-double",
+        "local_testing/oauth2-vault-double.f",
+        "ATOG VAULT DOUBLE READY",
         180_000_000,
     ),
     (
@@ -48,7 +64,7 @@ LOAD_STAGES = (
     ),
     (
         "session",
-        "security/oauth2/session.f",
+        "local_testing/o2g-session.f",
         "ATOG SESSION READY",
         180_000_000,
     ),
@@ -106,7 +122,7 @@ LOAD_STAGES = (
     ),
     (
         "grant-adapter",
-        "atproto/oauth-grant.f",
+        "local_testing/o2g-grant.f",
         "ATOG ADAPTER READY",
         180_000_000,
     ),
@@ -211,7 +227,10 @@ def _assert_static_contracts() -> None:
     assert len({marker for _, _, marker, _ in stages}) == len(stages)
     assert len(CONTRACT.name.encode("utf-8")) <= 23
     assert len(PROFILE_CONTRACT.name.encode("utf-8")) <= 23
-    assert len(SESSION_DEPS.name.encode("utf-8")) <= 23
+    assert len(VAULT_DOUBLE.name.encode("utf-8")) <= 23
+    assert "PROVIDED akashic-cred-vault" in VAULT_DOUBLE.read_text(
+        encoding="utf-8"
+    )
     assert TOKEN_SET_SOURCE.is_file()
 
     assert _requires(SOURCE) == [
@@ -434,8 +453,18 @@ def _run_lifecycle(timeout: float) -> int:
         )
     autoexec.append("_ATOGT-FINISH\nTX-FLUSH\n")
 
+    def packed(path: Path, *, remove_requires: bool = False) -> bytes:
+        return harness._minify_forth(
+            path.read_text(encoding="utf-8"),
+            remove_requires=remove_requires,
+        ).encode("utf-8")
+
     harness.PROFILES[PROFILE] = harness.Profile(
-        roots=("atproto/oauth-grant.f",),
+        roots=tuple(
+            module
+            for _, module, _, _ in LOAD_STAGES
+            if not module.startswith("local_testing/")
+        ),
         resources=(),
         autoexec="".join(autoexec),
         ready_markers=(PASS_MARKER,),
@@ -456,24 +485,17 @@ def _run_lifecycle(timeout: float) -> int:
             "? (not found)",
         ),
         initial_files=(
+            (f"local_testing/{VAULT_DOUBLE.name}", packed(VAULT_DOUBLE)),
             (
-                f"local_testing/{SESSION_DEPS.name}",
-                harness._minify_forth(
-                    SESSION_DEPS.read_text(encoding="utf-8")
-                ).encode("utf-8"),
+                "local_testing/o2g-session.f",
+                packed(SESSION_SOURCE, remove_requires=True),
             ),
             (
-                f"local_testing/{PROFILE_CONTRACT.name}",
-                harness._minify_forth(
-                    PROFILE_CONTRACT.read_text(encoding="utf-8")
-                ).encode("utf-8"),
+                "local_testing/o2g-grant.f",
+                packed(SOURCE, remove_requires=True),
             ),
-            (
-                f"local_testing/{CONTRACT.name}",
-                harness._minify_forth(
-                    CONTRACT.read_text(encoding="utf-8")
-                ).encode("utf-8"),
-            ),
+            (f"local_testing/{PROFILE_CONTRACT.name}", packed(PROFILE_CONTRACT)),
+            (f"local_testing/{CONTRACT.name}", packed(CONTRACT)),
         ),
         linked=False,
         include_large_sample=False,
