@@ -561,11 +561,12 @@ def _toolchain():
 
 def test_a_save_round_trips_on_an_ext4_user_volume(tmp_path: Path):
     """A game whose home lies on the ext4 user volume saves there.  The
-    host's e2fsck passes the image, and debugfs reads the save's encoding
-    back from it."""
+    host's e2fsck passes the image once its journal is replayed, as the
+    next mount replays it, and debugfs reads the save's encoding back from
+    it."""
     manifest, env, tools = _toolchain()
     import akashic_tui as tui
-    from test_user_volume import ARENA, Machine
+    from test_user_volume import ARENA, Machine, _replayed
 
     image = tmp_path / "user.img"
     tui._build_user_image(image, 64 << 20, (manifest, env, tools),
@@ -586,14 +587,15 @@ def test_a_save_round_trips_on_an_ext4_user_volume(tmp_path: Path):
     machine.run(f"{ctx} GLOAD-CLOSE  CTX @ GSAVE-FREE")
     assert machine.run("USERVOL-VFS VFS-SYNC") == (0,)
     image.write_bytes(machine.user.image_bytes)
+    replayed = _replayed(image)
     checked = subprocess.run(
-        [tools["e2fsck"]["path"], "-f", "-n", str(image)],
+        [tools["e2fsck"]["path"], "-f", "-n", str(replayed)],
         env=env, text=True, capture_output=True, check=False,
     )
     assert checked.returncode == 0, checked.stdout + checked.stderr
     read = subprocess.run(
         [tools["debugfs"]["path"], "-R", "cat /documents/night.sav",
-         str(image)],
+         str(replayed)],
         env=env, capture_output=True, check=False,
     )
     assert read.returncode == 0, read.stderr

@@ -38,6 +38,7 @@ LOCAL_TESTING = Path(__file__).resolve().parent
 sys.path.insert(0, str(LOCAL_TESTING))
 
 import akashic_tui as tui  # noqa: E402
+from test_user_volume import _replayed  # noqa: E402
 
 PROFILE = "library-pack-ext4-contracts"
 # A storage request's command: a write (shared/storage.py STORAGE_CMD_WRITE).
@@ -116,11 +117,17 @@ def _lines(printed: str, mark: str) -> list[str]:
 
 
 def _e2fsck(image: Path) -> subprocess.CompletedProcess[str]:
+    """The host's check of IMAGE as the next mount reads it, with the
+    journal a sync leaves committed replayed into a copy."""
     _manifest, env, tools = tui._system_volume_toolchain()
-    return subprocess.run(
-        [tools["e2fsck"]["path"], "-f", "-n", str(image)],
-        env=env, text=True, capture_output=True, check=False,
-    )
+    replayed = _replayed(image)
+    try:
+        return subprocess.run(
+            [tools["e2fsck"]["path"], "-f", "-n", str(replayed)],
+            env=env, text=True, capture_output=True, check=False,
+        )
+    finally:
+        replayed.unlink()
 
 
 def _sync(runtime) -> None:
