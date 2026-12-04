@@ -110,6 +110,30 @@ def test_settings_that_do_not_ask_leave_normal_mode(files) -> None:
     assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
 
 
+def _user_safe_mode(runtime: MegaForthRuntime) -> int:
+    """What the boot's user volume line reads: [user-volume] safe-mode in
+    system.toml, through the settings disk's SETDISK-BOOL?."""
+    return _results(
+        runtime,
+        'S" system.toml" SETDISK-READ ?DUP 0= IF OVER >R '
+        'S" user-volume.safe-mode" SETDISK-BOOL? R> FREE ELSE DROP 2DROP 0 THEN',
+    )[0]
+
+
+def test_the_settings_choose_the_user_volumes_journal_mode() -> None:
+    """The template mounts the user volume in normal mode; true asks for
+    safe mode, and the key asks nothing of Desk's own safe mode."""
+    table = SYSTEM_TOML.split("[user-volume]", 1)
+    assert len(table) == 2 and "safe-mode = false\n" in table[1]
+    runtime = _runtime(_settings_image({"system.toml": SYSTEM_TOML.encode()}))
+    assert _user_safe_mode(runtime) == 0
+    asked = table[0] + "[user-volume]" + table[1].replace(
+        "safe-mode = false\n", "safe-mode = true\n")
+    runtime = _runtime(_settings_image({"system.toml": asked.encode()}))
+    assert _user_safe_mode(runtime) != 0
+    assert _safe_mode(runtime) == 0
+
+
 def test_the_settings_say_whether_the_machine_may_reach_this_computer() -> None:
     """Local access, which the host's network refuses otherwise, is on only
     when system.toml says local-access = true; Desk then warns as it

@@ -14,6 +14,8 @@
 \  the outcome means for the places it declares on the volume.
 \
 \  Public API:
+\    USERVOL-SAFE-MODE!    ( flag -- )             The journal mode the next
+\                                                  mount starts in.
 \    USERVOL-MOUNT         ( arena-bytes -- ior )  Mount the user volume.
 \    USERVOL-VFS           ( -- vfs | 0 )          The mounted volume, or 0.
 \    USERVOL-DATA-CREDITS  ( -- n )                The mounted writer's data
@@ -26,6 +28,14 @@
 \  mount chooses from what the volume's journal admits and the extended
 \  memory holds.  Both stay with the mount, and a mount that fails gives
 \  both back, and the unit.
+\
+\  The volume mounts in normal mode, where a change becomes durable at the
+\  next sync, unless USERVOL-SAFE-MODE! asked for safe mode, where each
+\  change is durable when its call returns; the boot reads the choice
+\  from the settings disk.  Desk may change the mode later through the
+\  driver (EXT4-SET-SAFE-MODE?).  The volume settles, committing its
+\  changes and writing its journal home, when the places registry asks
+\  (PLACES-SETTLE), which Desk does once input has been quiet.
 \
 \  docs/utils/fs/user-volume.md describes the module and the volume.
 \ =====================================================================
@@ -58,8 +68,14 @@ VARIABLE _USERVOL-WRITER   0 _USERVOL-WRITER !
 VARIABLE _USERVOL-RECORD
 VARIABLE _USERVOL-V
 VARIABLE _USERVOL-DATA     0 _USERVOL-DATA !
+VARIABLE _USERVOL-SAFE     0 _USERVOL-SAFE !
 
 : USERVOL-VFS  ( -- vfs | 0 )  _USERVOL-VFS @ ;
+
+\ USERVOL-SAFE-MODE! ( flag -- )
+\   Mount in safe mode when FLAG is true, in normal mode, the default,
+\   when it is false.  It takes effect at the next USERVOL-MOUNT.
+: USERVOL-SAFE-MODE!  ( flag -- )  0<> _USERVOL-SAFE ! ;
 
 \ USERVOL-DATA-CREDITS ( -- n )
 \   The data blocks the mounted writer takes in one transaction; 0 while
@@ -150,9 +166,12 @@ VARIABLE _USERVOL-DATA     0 _USERVOL-DATA !
     ?DUP IF NIP _USERVOL-REFUSE EXIT THEN
     _USERVOL-V !
     _USERVOL-BIND ?DUP IF _USERVOL-REFUSE EXIT THEN
+    _USERVOL-SAFE @ _USERVOL-V @ EXT4-SET-SAFE-MODE?
+    ?DUP IF _USERVOL-REFUSE EXIT THEN
     \ A volume `user` attached to another instance keeps it.
     _USERVOL-V @ _USERVOL-RECORD @ PVOL-ATTACH ?DUP IF
         _USERVOL-RELEASE EXIT
     THEN
+    ['] EXT4-CHECKPOINT _USERVOL-RECORD @ PVOL-SETTLE!
     _USERVOL-V @ _USERVOL-VFS !
     0 ;

@@ -139,6 +139,8 @@ PLACES-VOLUME   ( name-a name-u -- volume ior )   find or create by name
 PVOL-ATTACH     ( vfs volume -- ior )
 PVOL-REFUSE     ( ior volume -- )
 PVOL-DETACH     ( volume -- )
+PVOL-SETTLE!    ( xt volume -- )                  xt: ( vfs -- ior )
+PLACES-SETTLE   ( -- ior )
 PLACES-DECLARE  ( name-a name-u folder-a folder-u access volume -- decl ior )
 PLACE-LABEL!    ( label-a label-u decl -- ior )
 PLACE-REQUIRED! ( flag decl -- )
@@ -156,7 +158,14 @@ PLACES-DEFAULT  ( -- set | 0 )
 
 The access is `PLACE-READ-ONLY` or `PLACE-WRITABLE`. A declared volume is
 unavailable until `PVOL-ATTACH`; `PVOL-REFUSE` records why a mount
-failed, and `PVOL-DETACH` returns a volume to missing. `PLACES-CHECK`
+failed, and `PVOL-DETACH` returns a volume to missing. The module that
+mounts a volume may give it a settle word with `PVOL-SETTLE!`, which makes
+every completed change durable and leaves nothing for the next mount to
+replay; `PLACES-SETTLE` runs each attached volume's, all of them whatever
+any answers, and returns the first failure's ior. The word belongs to the
+attached instance, so a detach or a refused mount clears it. The user
+volume's is ext4's `EXT4-CHECKPOINT`, and Desk settles the volumes once
+input has been quiet. `PLACES-CHECK`
 answers the first required place that is unavailable, with its status, or
 0 0. `PLSET-GRANT` refuses an access wider than the declaration's and a
 second grant of the same place. `PLSET-GRANT-IN` grants a place's

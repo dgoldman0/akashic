@@ -10,8 +10,9 @@ registry ([places.md](places.md)) as the volume `user`.
 ```forth
 REQUIRE utils/fs/user-volume.f
 
-USERVOL-MOUNT  ( arena-bytes -- ior )
-USERVOL-VFS    ( -- vfs | 0 )
+USERVOL-SAFE-MODE!  ( flag -- )
+USERVOL-MOUNT       ( arena-bytes -- ior )
+USERVOL-VFS         ( -- vfs | 0 )
 ```
 
 ## Mounting
@@ -59,6 +60,29 @@ A mount that fails gives back the writer's workspace, the instance with its
 arena, the volume and the unit, so a later call can try again. A volume
 `user` that another instance holds already keeps it, and the call answers
 `VFS-E-BUSY`, as it does once this module has mounted the volume.
+
+## Journal mode
+
+The volume mounts in normal mode, where each change becomes durable at the
+next sync, which every save takes, unless `USERVOL-SAFE-MODE!` asked for
+safe mode, where each change is durable when its call returns, at a cost in
+speed and in writes to the drive
+([vfs-ext4.md](drivers/vfs-ext4.md#normal-and-safe-modes)). The boot reads
+the choice from the settings disk's `system.toml` before it mounts the
+volume, since the volume mounts before Desk reads its settings:
+
+```toml
+[user-volume]
+safe-mode = false
+```
+
+A key that is missing, or is not a boolean, means normal mode. Desk owns
+any later change of the mode while the volume is mounted, through the
+driver's `EXT4-SET-SAFE-MODE?`, which takes effect at once; no Desk event
+changes it yet. The module registers the driver's `EXT4-CHECKPOINT` as the
+volume's settle word with the places registry (`PVOL-SETTLE!`), so Desk's
+`PLACES-SETTLE`, once input has been quiet, commits the volume's changes
+and writes its journal home.
 
 ## The volume's format
 

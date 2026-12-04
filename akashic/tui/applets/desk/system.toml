@@ -43,3 +43,13 @@ local-access = false
 # set aside when the Library opens, which it says on screen;
 # one that is not a whole number Desk names at its start.
 pack-size-bytes = 0
+
+# ---------------------------------------------------------
+#  User volume
+# ---------------------------------------------------------
+[user-volume]
+# Safe mode makes each change durable before its call
+# returns, at a cost in speed and in writes to the drive;
+# normal mode makes changes durable at each save, and Desk
+# writes them home once input has been quiet.
+safe-mode = false

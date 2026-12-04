@@ -83,6 +83,7 @@ REQUIRE ../../../net/web-roots.f
 REQUIRE ../../../net/external-io.f
 REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../../../utils/fs/held-files.f
+REQUIRE ../../../utils/fs/places.f
 REQUIRE schedule-broker.f
 REQUIRE ../../../interop/run-authority.f
 REQUIRE ../../../interop/sandbox-capability.f
@@ -3927,6 +3928,30 @@ VARIABLE _DDT-M
     DUP _DESK-DISPATCH-TASKBAR IF DROP -1 EXIT THEN
     _DESK-HOST AHOST-DISPATCH-MOUSE ;
 
+\ --- Quiet input ---
+\ Once input has been quiet for DESK-SETTLE-QUIET-MS, Desk settles the
+\ volumes once (places.f, PLACES-SETTLE): each makes its completed changes
+\ durable and writes its journal home, so a power cut while the user is
+\ away loses nothing and the next mount has nothing to replay.  The next
+\ input makes the following quiet period settle again.  What a settle
+\ answers is set aside: a refusal leaves the changes for the next settle
+\ or sync, and a failure once a commit or a checkpoint has started faults
+\ the volume, which answers the fault to the applet making the next
+\ change.
+VARIABLE DESK-SETTLE-QUIET-MS
+2000 DESK-SETTLE-QUIET-MS !
+VARIABLE _DESK-LAST-INPUT
+0 _DESK-LAST-INPUT !
+VARIABLE _DESK-SETTLED
+0 _DESK-SETTLED !
+
+: _DESK-INPUT-NOTE  ( -- )  MS@ _DESK-LAST-INPUT !  0 _DESK-SETTLED ! ;
+
+: _DESK-SETTLE-TICK  ( -- )
+    _DESK-SETTLED @ IF EXIT THEN
+    MS@ _DESK-LAST-INPUT @ - DESK-SETTLE-QUIET-MS @ < IF EXIT THEN
+    -1 _DESK-SETTLED !  PLACES-SETTLE DROP ;
+
 \ --- Event ---
 \
 \  Routes events to the focused sub-app.  If the sub-app calls
@@ -3935,6 +3960,7 @@ VARIABLE _DDT-M
 \  down the whole shell.
 : DESK-EVENT-CB  ( ev instance -- flag )
     _DESK-USE-STATE
+    _DESK-INPUT-NOTE
     _DESK-LAUNCHER-ID @ IF _DESK-LAUNCHER-EVENT _DESK-LAUNCHER-SERVICE EXIT THEN
     _DESK-SCREEN-ID @ IF _DESK-SCREEN-EVENT EXIT THEN
     _DESK-PROMPT @ ?DUP IF
@@ -3960,7 +3986,8 @@ VARIABLE _DDT-M
     _DESK-KEYRING-TICK
     _DESK-ACCOUNT-TICK
     _DESK-SCREENS-TICK
-    _DESK-HOST AHOST-TICK ;
+    _DESK-HOST AHOST-TICK
+    _DESK-SETTLE-TICK ;
 
 \ --- Service ---
 \ Work due between ticks: the requests applets queued, so that one an

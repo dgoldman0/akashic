@@ -19,31 +19,17 @@ REQUIRE ../utils/toml.f
 REQUIRE check-mode.f
 REQUIRE rich-terminal/frame-refresh.f
 
-\ DSET-BOOL? ( a u path-a path-u -- flag )
-\   Whether the setting at PATH in the system settings text at A U is the
-\   boolean true.  A setting that is missing, or is not a boolean, is
-\   false.  The TOML layer's error state and abort switch are left as they
-\   were, for whoever parses next.
-: DSET-BOOL?  ( a u path-a path-u -- flag )
-    TOML-ERR @ >R  TOML-ABORT-ON-ERROR @ >R  0 TOML-ABORT-ON-ERROR !
-    TOML-PATH? IF
-        2DUP TOML-BOOL? IF TOML-GET-BOOL TOML-OK? AND ELSE 2DROP 0 THEN
-    ELSE
-        2DROP 0
-    THEN
-    R> TOML-ABORT-ON-ERROR !  R> TOML-ERR ! ;
-
 \ DSET-SAFE-MODE? ( a u -- flag )
 \   Whether the system settings text at A U asks for safe mode:
 \   [desk.rich-terminal] safe-mode = true.
 : DSET-SAFE-MODE?  ( a u -- flag )
-    S" desk.rich-terminal.safe-mode" DSET-BOOL? ;
+    S" desk.rich-terminal.safe-mode" SETDISK-BOOL? ;
 
 \ DSET-LOCAL-ACCESS? ( a u -- flag )
 \   Whether the system settings text at A U lets the machine reach this
 \   computer and its local network: [desk.network] local-access = true.
 : DSET-LOCAL-ACCESS?  ( a u -- flag )
-    S" desk.network.local-access" DSET-BOOL? ;
+    S" desk.network.local-access" SETDISK-BOOL? ;
 
 \ DSET-LOCAL-ACCESS ( -- addr )
 \   Whether the last DSET-APPLY found local access on.

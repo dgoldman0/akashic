@@ -7,12 +7,15 @@
 \  write-protected, so only the host changes it, by rebuilding or editing
 \  the settings image.  KDOS opens its raw volume read-only
 \  (SETTINGS-OPEN).  This module mounts that volume for one read, and
-\  gives back the mount, its arena and the volume after it.
+\  gives back the mount, its arena and the volume after it.  The settings
+\  files are TOML, and SETDISK-BOOL? reads one boolean setting from a
+\  file's text, as Desk's system settings and the boot's user volume do.
 \ =====================================================================
 
 PROVIDED akashic-tui-settings-disk
 
 REQUIRE ../../utils/fs/drivers/vfs-mp64fs.f
+REQUIRE ../../utils/toml.f
 
 \ The mount's working storage, as the boot disk's mount takes, and the
 \ arena descriptor it lies under: four cells kept here, so that a read
@@ -67,3 +70,17 @@ VARIABLE _SDK-LEN
     _SDK-READ _SDK-RELEASE
     ?DUP IF 0 0 ROT EXIT THEN
     _SDK-BUF @ _SDK-LEN @ 0 ;
+
+\ SETDISK-BOOL? ( a u path-a path-u -- flag )
+\   Whether the setting at PATH in the settings text at A U is the
+\   boolean true.  A setting that is missing, or is not a boolean, is
+\   false.  The TOML layer's error state and abort switch are left as they
+\   were, for whoever parses next.
+: SETDISK-BOOL?  ( a u path-a path-u -- flag )
+    TOML-ERR @ >R  TOML-ABORT-ON-ERROR @ >R  0 TOML-ABORT-ON-ERROR !
+    TOML-PATH? IF
+        2DUP TOML-BOOL? IF TOML-GET-BOOL TOML-OK? AND ELSE 2DROP 0 THEN
+    ELSE
+        2DROP 0
+    THEN
+    R> TOML-ABORT-ON-ERROR !  R> TOML-ERR ! ;

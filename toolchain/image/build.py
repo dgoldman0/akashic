@@ -344,8 +344,12 @@ SYSTEM_VOLUME_BOOT_LINES = (
 # boot without its image, or with one the driver refuses, goes on, and Desk
 # starts in recovery because its home is missing.  The layout below is the
 # only place it is written: the boot lines declare it and the user image is
-# built with its folders.
+# built with its folders.  The volume mounts in the journal mode the
+# settings disk's system.toml asks for, [user-volume] safe-mode = true for
+# safe mode and normal mode otherwise; the boot reads the key itself,
+# since the volume mounts before Desk reads its settings.
 USER_VOLUME_MODULE = "utils/fs/user-volume.f"
+SETTINGS_DISK_MODULE = "tui/platform/settings-disk.f"
 USER_VOLUME_ARENA_BYTES = 524288
 USER_VOLUME_DEFAULT_MIB = 64
 USER_VOLUME_BLOCK_BYTES = 1024
@@ -376,8 +380,13 @@ def _user_volume_boot_lines(system_volume: bool) -> tuple[str, ...]:
     else:
         origin_volume = ['    S" boot" PLACES-VOLUME ABORT" PLACES FAIL volume"']
     return (
+        f"REQUIRE {SETTINGS_DISK_MODULE}",
         f"REQUIRE {USER_VOLUME_MODULE}",
+        ": _boot-user-safe-mode?  ( -- flag )",
+        '    S" system.toml" SETDISK-READ IF 2DROP FALSE EXIT THEN',
+        '    OVER >R S" user-volume.safe-mode" SETDISK-BOOL? R> FREE ;',
         ": _boot-user-volume  ( -- )",
+        "    _boot-user-safe-mode? USERVOL-SAFE-MODE!",
         f"    {USER_VOLUME_ARENA_BYTES} USERVOL-MOUNT ?DUP IF",
         '        ." USER VOLUME UNAVAILABLE ior=" . CR TX-FLUSH',
         "    ELSE",
@@ -2310,7 +2319,7 @@ def build(
     if uses_app_shell:
         platform_roots = (MP64FS_VFS_PLATFORM_MODULE,)
         if user_volume:
-            platform_roots += (USER_VOLUME_MODULE,)
+            platform_roots += (SETTINGS_DISK_MODULE, USER_VOLUME_MODULE)
         composition_roots = platform_roots + tuple(
             root
             for root in profile.roots

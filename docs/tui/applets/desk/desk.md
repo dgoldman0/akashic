@@ -834,6 +834,20 @@ services and names who each service is for. It is not a boundary against
 native code that names another instance as itself; the sandbox is that
 boundary.
 
+## Settling the volumes when input is quiet
+
+Once input has been quiet for `DESK-SETTLE-QUIET-MS`, 2,000 ms unless a
+composition sets it, Desk's tick settles the volumes once through the
+places registry (`PLACES-SETTLE`, [places.md](../../../utils/fs/places.md)):
+each attached volume with a settle word makes every completed change
+durable and writes its journal home, as the user volume's ext4 driver does
+with `EXT4-CHECKPOINT`. A power cut while the person is away then loses
+nothing, and the next mount has nothing to replay. Any input arms the next
+quiet period. Desk sets aside what a settle answers: a refusal leaves the
+changes for the next settle or sync, and a failure once a commit or a
+checkpoint has started faults the volume, which then answers that fault to
+the applet making the next change, and the applet reports it.
+
 ## Config Loading
 
 `DESK-LOAD-CONFIG ( addr len -- )` takes a TOML buffer and loads the theme.

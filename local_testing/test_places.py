@@ -456,6 +456,29 @@ def test_an_unavailable_place_says_why():
         NOVOLUME, "volume missing", 0, "-"])
 
 
+def test_settling_runs_each_attached_volumes_settle_word():
+    # Volumes are found newest first: vb, then va.  A volume without a
+    # settle word, or not attached, is passed by; a failure is answered
+    # after every other volume has settled; a detach takes the word away.
+    expect([
+        'VARIABLE SETTLED',
+        ': T-SETTLE-A  ( vfs -- ior )  VA @ = IF 1 SETTLED +! 0 ELSE -1 THEN ;',
+        ': T-SETTLE-B  ( vfs -- ior )  DROP 10 SETTLED +! VFS-E-IO ;',
+        ': T  0 SETTLED !',
+        '     PLACES-SETTLE R. SETTLED @ .',
+        "     ['] T-SETTLE-A PVA @ PVOL-SETTLE!",
+        '     PLACES-SETTLE R. SETTLED @ .',
+        "     ['] T-SETTLE-B PVB @ PVOL-SETTLE!",
+        '     PLACES-SETTLE R. SETTLED @ .',
+        '     VB @ PVB @ PVOL-ATTACH DROP',
+        '     PLACES-SETTLE R. SETTLED @ .',
+        '     PVB @ PVOL-DETACH  VB @ PVB @ PVOL-ATTACH DROP',
+        '     PLACES-SETTLE R. SETTLED @ .',
+        '     PVB @ PVOL-DETACH ;',
+        'T',
+    ], [0, 0, 0, 1, 0, 2, IO, 13, 0, 14])
+
+
 def test_a_missing_folder_and_the_required_check():
     expect([
         'VARIABLE D-GHOST  VARIABLE P-GHOST',

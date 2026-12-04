@@ -15,6 +15,7 @@ e2fsck passes and a second boot reads back.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -99,6 +100,22 @@ def _e2fsck(image: Path) -> subprocess.CompletedProcess[str]:
         [tools["e2fsck"]["path"], "-f", "-n", str(image)],
         env=env, text=True, capture_output=True, check=False,
     )
+
+
+def _replayed(image: Path) -> Path:
+    """A copy of IMAGE as the next mount reads it: the pinned e2fsck replays
+    the journal into it, answering 0, or 1 when it replayed something.  A
+    sync in normal mode commits the volume's changes to the journal and
+    leaves them there until a checkpoint writes them home."""
+    copy = image.with_name(f"{image.stem}-replayed{image.suffix}")
+    shutil.copyfile(image, copy)
+    manifest, env, tools = tui._system_volume_toolchain()
+    result = subprocess.run(
+        [tools["e2fsck"]["path"], "-E", "journal_only", "-y", str(copy)],
+        env=env, text=True, capture_output=True, check=False,
+    )
+    assert result.returncode in (0, 1), result.stdout + result.stderr
+    return copy
 
 
 def _debugfs_cat(image: Path, path: str) -> bytes:
@@ -200,15 +217,19 @@ def test_a_fresh_user_volume_attaches_and_takes_long_names(
     assert machine.run(f"T-DOC {LONG_PATH} T-SAVE") == (0,)
     crc, length, ior = machine.run(f"{LONG_PATH} T-READ")
     assert (length, ior) == (len(DOCUMENT), 0)
-    # The journal lands, and the host's check passes the volume.
+    # The sync commits both saves, and the host's check passes the volume
+    # once the journal is replayed, as the next mount replays it.
     assert machine.run("USERVOL-VFS VFS-SYNC") == (0,)
     image = tmp_path / "user.img"
     image.write_bytes(machine.user.image_bytes)
-    checked = _e2fsck(image)
+    replayed = _replayed(image)
+    checked = _e2fsck(replayed)
     assert checked.returncode == 0, checked.stdout + checked.stderr
-    assert _debugfs_cat(image, f"/documents/{LONG_NAME}") == DOCUMENT.encode()
     assert _debugfs_cat(
-        image, f"/documents/{LONG_FOLDER}/{LONG_NAME}"
+        replayed, f"/documents/{LONG_NAME}"
+    ) == DOCUMENT.encode()
+    assert _debugfs_cat(
+        replayed, f"/documents/{LONG_FOLDER}/{LONG_NAME}"
     ) == DOCUMENT.encode()
 
 
@@ -363,6 +384,13 @@ def test_a_boot_with_its_user_volume_attaches_and_declares_the_places(
         'S" documents" PLACES-DEFAULT PLSET-FIND PLACE-WRITABLE? '
         "PLACES-DEFAULT T-PACT PACT-ACTIVATE",
     ) == (TRUE, 0, 0, 0, TRUE, 0)
+    # The settings disk's system.toml asks for normal mode, which defers
+    # durability to each sync.
+    assert _evaluate(
+        runtime,
+        "USERVOL-VFS EXT4-SAFE-MODE? "
+        "USERVOL-VFS VFS-CAPS@ VFS-CAP-DURABLE-MUTATIONS AND 0<>",
+    ) == (1, 0, 0, 0)
 
 
 def test_a_boot_without_its_user_volume_starts_desk_in_recovery(
@@ -413,12 +441,17 @@ def test_a_document_pad_saves_passes_e2fsck_and_a_second_boot_reads_it(
     assert _evaluate(runtime, f"T-DOC {NAME_PATH} T-SAVE") == (0,)
     first = _evaluate(runtime, f"{NAME_PATH} T-READ")
     assert first[1:] == (len(DOCUMENT), 0)
-    # A clean stop lands the journal.
+    # The sync commits the save; with the journal replayed, as the second
+    # boot's mount replays it, the host's check passes the volume.
     assert _evaluate(runtime, "USERVOL-VFS VFS-SYNC") == (0,)
     del runtime
-    checked = _e2fsck(user)
+    replayed = _replayed(user)
+    checked = _e2fsck(replayed)
     assert checked.returncode == 0, checked.stdout + checked.stderr
-    assert _debugfs_cat(user, f"/documents/{LONG_NAME}") == DOCUMENT.encode()
+    assert _debugfs_cat(
+        replayed, f"/documents/{LONG_NAME}"
+    ) == DOCUMENT.encode()
+    replayed.unlink()
     # The second boot mounts the volume again and reads the document back.
     again = tui._boot_in_simulator(image, tui.PROFILES[PAD])
     assert "USER VOLUME ATTACHED" in _uart(again)

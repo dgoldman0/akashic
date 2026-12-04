@@ -1695,7 +1695,9 @@ which stay committed.
 A mount starts in safe mode, in which every mutating callback commits its
 transaction before it returns, as the sections above describe. Its owner may
 put it in normal mode, and back, at any time while it is mounted:
-`EXT4-SET-SAFE-MODE?` takes a flag.
+`EXT4-SET-SAFE-MODE?` takes a flag. The user volume mounts in normal mode
+unless the settings disk asks for safe mode
+([user-volume.md](../user-volume.md)), and Desk decides any later change.
 
 **The open transaction.** In normal mode each generic callback still stages,
 proves and aborts in its own operation transaction, so a refusal leaves
@@ -1771,6 +1773,8 @@ only in safe mode, is the next step's work
 **Settling.** The volume's owner may settle it while its user is away:
 `EXT4-CHECKPOINT` commits the open transaction and writes every kept one
 home, so a power cut then loses nothing and the next mount replays nothing.
+The user volume registers it with the places registry, and Desk calls the
+registry's `PLACES-SETTLE` once input has been quiet.
 
 ## Clean write-active deactivation and unmount
 

@@ -49,12 +49,13 @@ REQUIRE ../string.f
 \ =====================================================================
 
 \ A volume: its instance while attached, the reason its mount was
-\ refused, and its name after the fields.
+\ refused, the word that settles it, and its name after the fields.
 : _PV.NEXT     ( volume -- a ) ;
 : _PV.VFS      ( volume -- a )  8 + ;
 : _PV.REFUSAL  ( volume -- a ) 16 + ;
 : _PV.NAME-U   ( volume -- a ) 24 + ;
-: _PV.NAME     ( volume -- a ) 32 + ;
+: _PV.SETTLE   ( volume -- holds: xt( vfs -- ior ) ) 32 + ;
+: _PV.NAME     ( volume -- a ) 40 + ;
 
 \ A declared place: its name and then its folder follow the fields.  The
 \ label is a block of its own, since it may be set after the declaration.
@@ -145,9 +146,9 @@ VARIABLE _PL-CHANGES     0 _PL-CHANGES !
 : PLACES-VOLUME  ( name-a name-u -- volume ior )
     2DUP PLACE-NAME-VALID? 0= IF 2DROP 0 VFS-E-INVALID EXIT THEN
     2DUP _PL-VOLUME-FIND ?DUP IF NIP NIP 0 EXIT THEN
-    DUP 32 + ALLOCATE IF DROP 2DROP 0 VFS-E-NOMEM EXIT THEN
+    DUP 40 + ALLOCATE IF DROP 2DROP 0 VFS-E-NOMEM EXIT THEN
     >R                                          ( name-a name-u  R: volume )
-    0 R@ _PV.VFS !  0 R@ _PV.REFUSAL !
+    0 R@ _PV.VFS !  0 R@ _PV.REFUSAL !  0 R@ _PV.SETTLE !
     DUP R@ _PV.NAME-U !
     R@ _PV.NAME SWAP CMOVE
     _PL-VOLUMES @ R@ _PV.NEXT !  R@ _PL-VOLUMES !
@@ -168,18 +169,46 @@ VARIABLE _PL-CHANGES     0 _PL-CHANGES !
 \ PVOL-REFUSE ( ior volume -- )   The mount failed, for the reason IOR.
 : PVOL-REFUSE  ( ior volume -- )
     DUP 0= IF 2DROP EXIT THEN
-    0 OVER _PV.VFS !
+    0 OVER _PV.VFS !  0 OVER _PV.SETTLE !
     SWAP ?DUP 0= IF VFS-E-IO THEN SWAP _PV.REFUSAL !
     _PL-CHANGED ;
 
-\ PVOL-DETACH ( volume -- )   The volume is no longer mounted.
+\ PVOL-DETACH ( volume -- )   The volume is no longer mounted, and its
+\ settle word goes with the instance.
 : PVOL-DETACH  ( volume -- )
     DUP 0= IF DROP EXIT THEN
-    0 OVER _PV.VFS !  0 SWAP _PV.REFUSAL !
+    0 OVER _PV.VFS !  0 OVER _PV.SETTLE !  0 SWAP _PV.REFUSAL !
     _PL-CHANGED ;
 
 : PVOL-VFS   ( volume -- vfs | 0 )  _PV.VFS @ ;
 : PVOL-NAME  ( volume -- a u )  DUP _PV.NAME SWAP _PV.NAME-U @ ;
+
+\ PVOL-SETTLE! ( xt volume -- )
+\   The word, ( vfs -- ior ), that settles the volume while its user is
+\   away: it makes every completed change durable and leaves nothing for
+\   the next mount to replay, as ext4's EXT4-CHECKPOINT does.  0 for none.
+\   It belongs to the attached instance: a detach or a refused mount
+\   clears it, and the module that attaches the volume sets it again.
+: PVOL-SETTLE!  ( xt volume -- )
+    DUP 0= IF 2DROP EXIT THEN  _PV.SETTLE ! ;
+
+VARIABLE _PL-SETTLE-IOR
+
+\ PLACES-SETTLE ( -- ior )
+\   Settle every attached volume that has a settle word, all of them
+\   whatever any answers; the first failure's ior, or 0.  Desk calls it
+\   once input has been quiet for a while.
+: PLACES-SETTLE  ( -- ior )
+    0 _PL-SETTLE-IOR !
+    _PL-VOLUMES @
+    BEGIN DUP WHILE
+        DUP _PV.VFS @ 0<> OVER _PV.SETTLE @ 0<> AND IF
+            DUP _PV.VFS @ OVER _PV.SETTLE @ EXECUTE
+            ?DUP IF _PL-SETTLE-IOR @ 0= IF _PL-SETTLE-IOR ! ELSE DROP THEN THEN
+        THEN
+        _PV.NEXT @
+    REPEAT
+    DROP _PL-SETTLE-IOR @ ;
 
 \ =====================================================================
 \  Declarations
