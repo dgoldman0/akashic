@@ -91,7 +91,10 @@ owner reads no clock but the monotonic one for step deadlines; the caller
 passes calendar milliseconds, which proofs, tokens and the session's end are
 stamped with. While the keyring is locked, the sign-in waits with
 `ATACCT-R-LOCKED`: the vault asked the keyring for its key, and the keyring
-says it is wanted, which Desk answers with its passphrase prompt.
+says it is wanted, which Desk answers with its passphrase prompt. On a
+machine with no keyring yet the vault has no key to name, so the sign-in
+asks the keyring's resolver itself and waits the same way, and Desk has a
+passphrase chosen.
 
 Every network step is one external I/O operation, and each tick makes at
 most one durable vault write: a sealed write costs tens of millions of
@@ -129,10 +132,11 @@ resolver's action, and the resolver falls back from there.
 
 `local_testing/test_at_account_vertical.py` runs the owner over a scripted
 network, with the TLS adapter's port wired to a scripted server and
-deterministic proofs: a handle typed with an `@`, blanks and capitals; the
-nonce challenge on both PAR and token requests; three wrong pastes and the
+deterministic proofs: a handle typed with an `@`, blanks and capitals, on a
+machine with no keyring until the sign-in asks for one; the nonce challenge
+on both PAR and token requests; three wrong pastes and the
 right one; a check, a renewal and a refused renewal; a denial; another
 account's grant; a DID as identifier; signing out; a handle whose HTTPS
 address knows no account, stopped after one request; and a DID whose handle
 does not verify, as far as its link. Each stage stays within 180,000,000
-steps. It passed in 59.1 seconds with a peak of 228 MiB.
+steps. It passed in 59.3 seconds with a peak of 227 MiB.

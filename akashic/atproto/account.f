@@ -721,11 +721,18 @@ VARIABLE _ACS-A      \ the account a step is submitted for
 \ The first attempt makes the sign-in's DPoP key, its client selection and
 \ its authorization transaction; both attempts build and send the request.
 \ While the keyring is locked the attempt waits: the vault asked the
-\ keyring for its key, which tells Desk to ask for the passphrase.
+\ keyring for its key, which tells Desk to ask for the passphrase.  A
+\ machine with no keyring yet has no key for the vault to name, so the
+\ attempt asks the keyring's resolver itself, which tells Desk to have one
+\ set up, and waits the same way.
 : _AC-ASK  ( account -- )
     >R
     R@ ATACC.KEYRING @ KEYRING-STATE@ KEYRING-UNLOCKED <>
     R@ ATACC.REASON @ ATACCT-R-LOCKED = AND IF R> DROP EXIT THEN
+    R@ ATACC.KEYRING @ KEYRING-STATE@ KEYRING-ABSENT = IF
+        R@ ATACC.KEYRING @ >R R@ KEYRING-ID 0 0 R> KEYRING-RESOLVER DROP
+        ATACCT-R-LOCKED R> ATACC.REASON ! EXIT
+    THEN
     R@ _AC-VAULT-OPEN CVAULT-S-OK <> IF ATACCT-R-STORE R> _AC-FAIL EXIT THEN
     R@ ATACC.ATTEMPT @ 0= IF
         R@ ATACC.KEY-GEN @ 0= IF

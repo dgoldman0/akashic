@@ -402,6 +402,12 @@ VARIABLE _acv-answer-u
     _acv-service XIO-SERVICE-SIZE 0 FILL
     _acv-service XIO-SERVICE-INIT XIO-S-OK _acv-status
     ['] _acv-wire ACVT-WIRE-XT !
+    \ The machine signs in first with no keyring yet: the keyring is
+    \ opened again over a file that is not there.
+    _atxr-keyring @ KEYRING-FINI
+    S" /keyring-fresh" _atxr-place @ _atxr-keyring @ KEYRING-INIT
+        KEYRING-S-OK _acv-status
+    _atxr-keyring @ KEYRING-STATE@ KEYRING-ABSENT = _acv-assert
     _acv-vfs @ S" /acct" _atxr-keyring @ _acv-account ATACCT-INIT
         ATACCT-S-OK _acv-status
     _acv-service 1 1 0 ['] _acv-bind ['] _acv-release _acv-account
@@ -409,10 +415,27 @@ VARIABLE _acv-answer-u
     _acv-account ATACCT-PHASE@ ATACCT-SIGNED-OUT = _acv-assert
     _acv-stack ;
 
-\ A handle as a person types it finds the account and its server; the
-\ request meets the nonce challenge once; the link is the server's.
+\ The sign-in waits for the keyring, which it has asked for.
+: _acv-wants-keyring?  ( -- flag )
+    _acv-account ATACCT-REASON@ ATACCT-R-LOCKED =
+    _atxr-keyring @ KEYRING-WANTED? AND ;
+
+\ A handle as a person types it finds the account and its server; on a
+\ machine with no keyring yet it waits until one is set up; the request
+\ meets the nonce challenge once; the link is the server's.
 : _ACV-SIGN-IN-LINK  ( -- )
-    S"  @Alice.Example.com " _acv-begin
+    _acv-sign-in-counts
+    S"  @Alice.Example.com " _acv-now @ _acv-account ATACCT-BEGIN
+        ATACCT-S-OK _acv-status
+    ['] _acv-wants-keyring? _acv-until _acv-assert
+    _acv-account ATACCT-PHASE@ ATACCT-ASKING = _acv-assert
+    _atxr-passphrase _ATXR-KEYRING-ITERATIONS _atxr-keyring @
+        KEYRING-SETUP KEYRING-S-PENDING _acv-status
+    _atxr-keyring-run KEYRING-S-OK _acv-status
+    _atxr-keyring @ KEYRING-WANTED? 0= _acv-assert
+    ATACCT-WAITING _acv-run _acv-assert
+    _acv-par-count @ 2 = _acv-assert
+    _acv-state-u @ O2CODE-STATE-SIZE = _acv-assert
     _acv-account ATACCT-HANDLE$ S" alice.example.com" COMPARE 0= _acv-assert
     _acv-account ATACCT-DID$ _acv-did$ COMPARE 0= _acv-assert
     _acv-account ATACCT-LINK$

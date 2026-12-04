@@ -694,9 +694,11 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   opens again on what follows, and a pasted address that is not the
   sign-in's says so.
 - **Owner.** The owner's vault is in the folder `bluesky` of Desk's home,
-  under Desk's keyring.  While the owner waits for the locked keyring, the
-  sheet closes once so that Desk asks for the passphrase, and opens again
-  when the owner goes on or the passphrase is declined.  The owner's
+  under Desk's keyring.  While the owner waits for the locked keyring, or
+  for one to be set up on a machine that has none yet, the sheet closes
+  once so that Desk asks for the passphrase, a new one twice in the second
+  case, and opens again when the owner goes on or the passphrase is
+  declined.  The owner's
   requests go through Desk's external I/O service, with the part as their
   owner and a KDOS TLS lease of the part's own for HTTPS ports.  A sign-in
   does not start while the service is not running or the machine's network
