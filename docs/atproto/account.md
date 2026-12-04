@@ -1,0 +1,126 @@
+# Bluesky account owner
+
+`akashic/atproto/account.f` signs one person in to their Bluesky account,
+keeps the session, renews it and signs out. It is the AT OAuth profile's
+localhost client (see [oauth-client.md](oauth-client.md)): its `client_id` is
+`http://localhost?scope=atproto%20transition%3Ageneric`, its redirect is
+`http://127.0.0.1/`, and nothing is hosted. bsky.social accepts such a client
+(checked 2026-12-04). The owner composes the AT OAuth library: identity and
+discovery over HTTP resources, PAR with a durable P-256 DPoP key, the
+authorization link, the authorization transaction's callback checks, the
+token exchange and its refresh, grant admission, the durable session in the
+credential vault, and getSession over the XRPC exchange.
+
+## Signing in
+
+```forth
+ATACCT-BEGIN  ( identifier-a identifier-u now-ms account -- status )
+ATACCT-TICK   ( now-ms account -- changed? )
+ATACCT-LINK$  ( account -- a u )
+ATACCT-ANSWER ( a u now-ms account -- status )
+```
+
+`BEGIN` takes what the person typed: a handle, with or without its `@`, or a
+DID. Blanks around it are trimmed and a handle's letters are taken in lower
+case. The phases then follow as `TICK` steps them:
+
+| Phase | What happens |
+| --- | --- |
+| `ATACCT-FINDING` | The handle's `/.well-known/atproto-did`, the DID document, the PDS's protected-resource metadata and its authorization server's metadata are fetched and checked. DNS lookups of handles are answered as a transport without DNS, so a handle resolves through its HTTPS address; a DID works for any account. |
+| `ATACCT-ASKING` | A fresh DPoP key is made in the vault, the client selection is bound to it, and the pushed authorization request goes out. A first refusal carrying a DPoP nonce is the nonce challenge; the sole retry sends a fresh proof under it. |
+| `ATACCT-WAITING` | `LINK$` is the browser link. The request it names lasts as long as the server says (bsky.social: 299 seconds). |
+| `ATACCT-FINISHING` | The code is exchanged for DPoP-bound tokens (with the same one nonce retry), the session seals them in the vault, and getSession confirms them and the DID. |
+| `ATACCT-SIGNED-IN` | `HANDLE$`, `DID$` and `SESSION-END@` describe the account. |
+
+The person approves in a browser, anywhere, and the browser then goes to
+`http://127.0.0.1/?state=…&iss=…&code=…`. Nothing listens there, so the page
+does not load and its address stays in the address bar. The person pastes
+that whole address into `ANSWER`. Blanks are trimmed and the scheme may be
+left off; the address must be the redirect this sign-in sent, followed by its
+query, which goes to `O2CODE-ACCEPT-CALLBACK`. That checks the state and the
+issuer: an address that is not this sign-in's answers `ATACCT-S-ANSWER` and
+leaves the sign-in waiting, so the person can paste again; a denial ends it
+with `ATACCT-R-DECLINED`. The code alone is not taken, since that would need
+an entry that skips the state and issuer checks.
+
+## Checking, renewing and signing out
+
+```forth
+ATACCT-CHECK     ( now-ms account -- status )
+ATACCT-SIGN-OUT  ( account -- status )
+ATACCT-CANCEL    ( account -- idle? )
+```
+
+`CHECK` asks getSession again. When the access token has lapsed by the
+caller's clock, the refresh token renews it first, through the session's
+claim, expose and commit protocol and `AT-OAUTH-TOKEN-PREPARE-REFRESH`. The
+session lends the refresh token once; if the renewal then fails in any way,
+the account signs out with `ATACCT-R-RENEWAL`, as the protocol requires. An
+untrusted public client's session lasts at most two weeks: a check after
+`SESSION-END@` signs out with `ATACCT-R-ENDED`.
+
+Signing out wipes the session's sealed tokens and then revokes the DPoP key,
+so a token the server still holds, bound to that key, can no longer be used.
+A sign-in that fails after its key was made revokes the key the same way.
+Server-side revocation is not used.
+
+`CANCEL` stops the step under way: a sign-in is abandoned, a renewal whose
+token was already lent signs out, a claim not yet lent is aborted, and a
+check otherwise goes back to signed in.
+
+## The caller's part
+
+```forth
+ATACCT-INIT   ( vfs root-a root-u keyring account -- status )
+ATACCT-BIND!  ( service owner-id owner-gen bind-ctx bind-xt release-xt
+                account -- status )
+ATACCT-FINI   ( account -- status )
+```
+
+The caller lends a volume and folder for the vault, the keyring the vault's
+key comes from, its external I/O service with the owner identity the service
+checks, and an HTTPS port binding as the HTTP resource contract states it (a
+KDOS TLS lease's `KTLEASE-BIND` and `KTLEASE-RELEASE`, for example). The
+owner reads no clock but the monotonic one for step deadlines; the caller
+passes calendar milliseconds, which proofs, tokens and the session's end are
+stamped with. While the keyring is locked, the sign-in waits with
+`ATACCT-R-LOCKED`: the vault asked the keyring for its key, and the keyring
+says it is wanted, which Desk answers with its passphrase prompt.
+
+Every network step is one external I/O operation, and each tick makes at
+most one durable vault write: a sealed write costs tens of millions of
+instructions, and the caller's loop goes on between them. That is why
+signing out is a phase of its own (`ATACCT-SIGNING-OUT`) and a renewal claims
+and lends its token on separate ticks.
+
+The objects a sign-in works with live in one heap block, taken when the
+sign-in begins and kept while signed in; it is wiped before it is freed. The
+request and response arenas are the caller's bound for one exchange (8 KiB of
+request, 16 KiB of response); a resource's body grows within half the free
+heap.
+
+## Statuses and reasons
+
+`ATACCT-PHASE@` and `ATACCT-REASON@` say where the account is and why the
+last attempt stopped: `NOT-FOUND`, `SERVER`, `NETWORK`, `DECLINED`, `GRANT`
+(the server granted another account than the one asked for, or less than
+`atproto`), `RENEWAL`, `ANSWER`, `STORE`, `LOCKED`, `MEMORY` and `ENDED`.
+`ATACC.DETAIL` keeps the lower status of the last failure for diagnosis.
+
+## Not yet
+
+A session sealed before a restart is not reopened: the account's identity and
+record identifiers are not yet kept, so the person signs in again. Each
+sign-in makes a new key record and a new session record, and the vault keeps
+a revoked record as a tombstone, so records accumulate by two per sign-in.
+Handles that only DNS verifies need the DID until handle DNS is wired.
+
+## Qualification
+
+`local_testing/test_at_account_vertical.py` runs the owner over a scripted
+network, with the TLS adapter's port wired to a scripted server and
+deterministic proofs: a handle typed with an `@`, blanks and capitals; the
+nonce challenge on both PAR and token requests; three wrong pastes and the
+right one; a check, a renewal and a refused renewal; a denial; another
+account's grant; a DID as identifier; and signing out. Each stage stays
+within 180,000,000 steps. It passed in 55.9 seconds with a peak of 227 MiB.
