@@ -3,6 +3,7 @@ local_testing/*
 !local_testing/live_web.py
 !local_testing/live_multi_conn.py
 !local_testing/test_consensus.py
+!local_testing/test_javascript_engine.py
 !local_testing/test_consensus_5b.py
 !local_testing/test_gossip.py
 !local_testing/test_concurrency_integration.py
@@ -284,6 +285,7 @@ local_testing/fixtures/atproto/*
 !local_testing/fixtures/desk-gate0/**
 !local_testing/fixtures/slh-dsa/
 !local_testing/fixtures/slh-dsa/**
+!local_testing/fixtures/test262/
 
 # Generated system images and captures stay local.
 local_testing/out/

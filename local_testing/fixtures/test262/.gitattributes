@@ -1,0 +1,3 @@
+# Preserve the upstream source and license bytes.
+LICENSE whitespace=-blank-at-eol
+*.js whitespace=-blank-at-eof

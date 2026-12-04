@@ -17,3 +17,25 @@ Uroko, the emerging Leviathan language, and the LM1 chiplet can later run a whol
 ## First headless acceptance case
 
 Create two contexts and evaluate the same counter factory in each. The factory returns a function that increments a variable captured from its invocation. Call the first context's counter twice and obtain `1` and `2`. Call the second context's counter once and obtain `1`. Close the first context, then call the second context's counter again and obtain `2`. Each call is a separate script evaluation. This exercises compiled code, captured variables, independent globals and caller-controlled lifetime without selecting an application host.
+
+## Using the first implementation
+
+Load `javascript/engine.f` in an Akashic guest. `JS-OPEN ( -- ctx status )` creates a context. `JS-EVAL ( addr len ctx -- payload tag status )` runs a Script synchronously. `JS-CLOSE ( ctx -- )` releases the context and its values. Each open or evaluation returns `JS-OK` on success. This Forth session creates a counter and calls it twice.
+
+```forth
+REQUIRE javascript/engine.f
+VARIABLE COUNTERS
+JS-OPEN THROW COUNTERS !
+S" const make = n => () => ++n; const next = make(0);" COUNTERS @ JS-EVAL THROW 2DROP
+S" next()" COUNTERS @ JS-EVAL THROW DROP F64>S .   \ prints 1
+S" next()" COUNTERS @ JS-EVAL THROW DROP F64>S .   \ prints 2
+COUNTERS @ JS-CLOSE
+```
+
+The tag identifies the payload. `JS-NUMBER` carries the raw IEEE 754 binary64 bits, `JS-UNDEFINED` carries zero, and `JS-FUNCTION` carries an opaque reference valid until the next evaluation in that context or its close. A function bound in JavaScript remains callable by name across evaluations. An unsuccessful evaluation returns a zero payload and tag. Its status distinguishes syntax, reference, type and allocation errors, an operation that needs a further language feature, and an internal bytecode error.
+
+The supported Script grammar includes single-name `let` and `const` declarations, ASCII identifiers, decimal literals with fractions and exponents, grouping, numeric addition and subtraction, unary signs, prefix increment, expression-bodied arrow functions and calls. Arrows accept simple identifier parameters and capture their lexical environment. The lexer recognizes ASCII whitespace, both comment forms and line terminators for semicolon insertion. The initial global values include `undefined`, `NaN` and `Infinity`. Objects, strings, general assignment, control-flow statements and explicit host bindings are future work. In particular, adding a function to a value requires string conversion and returns `JS-E-UNSUPPORTED`.
+
+The compiler checks the whole script before adding any new global declarations. Its bytecode is a chain of instructions whose operands refer to context-owned names, values and function bodies. An execution error preserves changes made before it. The interpreter keeps suspended calls on the context heap. At the end of each evaluation the engine traces the globals and the result, keeping reachable closures and returning the rest to the guest allocator. Peak storage depends on the work performed in one evaluation.
+
+The tests in `local_testing/test_javascript_engine.py` run the two-context counter on both MegaPad's native simulator and its single-core instruction emulator. On the emulator the BIOS compiles the Forth library and the test reads the four answers from the serial port. The simulator also runs one upstream Test262 case from its original source bytes in ordinary Script mode. It requires a missing `const` initializer to produce a parse-time syntax error. The fixture and its license are in `local_testing/fixtures/test262/`. [Upstream case at the tested revision](https://github.com/tc39/test262/blob/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/statements/const/syntax/block-scope-syntax-const-declarations-without-initialiser.js)
