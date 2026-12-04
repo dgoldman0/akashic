@@ -80,6 +80,13 @@ audit retains exactly two terminal attempts, 4,104 payload bytes, one
 zero-byte remote receipt, one cleanup-failed terminal, and zero uncompacted
 cleanups.
 
+The spool also keeps the subscription checkpoints of ingress connectors:
+what each source last listed, so that a refresh can mark items new, changed
+or seen. The feed connector ([`feed-connector.md`](feed-connector.md))
+refreshes an RSS, Atom or JSON Feed source over the general HTTP resource
+exchange into such a checkpoint; its qualification runs offline over a
+scripted port.
+
 This completes SR3's deterministic offline boundary. The structural gate
 passes 24 checks; admission passes 986 assertions in 1,417,699,627 guest steps
 and 102.12 seconds; delivery/recovery/cleanup passes 455 assertions in
