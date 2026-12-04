@@ -37,8 +37,6 @@ import re
 from forth_snapshot import (
     SOURCE_ROOT,
     ForthSnapshot,
-    megapad_module_lines,
-    module_source_lines,
     run_file_tests,
     transcript_checks,
 )
@@ -317,32 +315,6 @@ def test_streams_remote_subscription_action_it_does_not_know():
         "T1",
     ], "cells=0 shape=0 below=7")
 
-
-AUTHENTICATED = ForthSnapshot(
-    (),
-    prelude=tuple(
-        megapad_module_lines("networking.f")
-        + module_source_lines(("tui/applets/streams/atproto-authenticated-provider.f",))
-    ) + DEPTH + (
-        "CREATE T-AUTH STREAMS-AT-AUTH-CONTEXT-SIZE ALLOT",
-    ),
-)
-
-authenticated_check, _, _ = transcript_checks(AUTHENTICATED.run)
-
-
-def test_streams_post_capture_of_an_unlisted_outcome():
-    lines = [": AT-TEXT-POST-CONNECTOR-CREATE-OUTCOME@  ( owner -- outcome status )",
-             "    DROP 99 AT-TEXT-POST-CONNECTOR-S-OK ;"]
-    lines += definition("tui/applets/streams/atproto-authenticated-provider.f",
-                        "_SATP-POST-CAPTURE")
-    authenticated_check("outcome 99", lines + [
-        ": T1  T-AUTH STREAMS-AT-AUTH-CONTEXT-SIZE 0 FILL",
-        "      7 T-AUTH T{ _SATP-POST-CAPTURE }T",
-        '      SAUTH-S-POST = ." post=" . SAUTH-S-INDETERMINATE = ." indeterminate=" .',
-        '      SAUTH-STATE-POST-UNCERTAIN = ." uncertain=" . ." below=" . ;',
-        "T1",
-    ], "cells=2 post=-1 indeterminate=-1 uncertain=-1 below=7")
 
 
 if __name__ == "__main__":

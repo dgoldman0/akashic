@@ -2,10 +2,17 @@
 
 **Prepared:** 2026-07-29; updated 2026-07-31
 
-**Status:** active for the broad six-landing program; the useful authenticated
-Streams applet slice is complete through `f4579b4`, which is now in `main`.
-The `sr4-bidirectional` branch and `akashic-sr4-active` checkout named below
-have since been retired.
+**Status:** active for the broad six-landing program. The authenticated
+Streams applet slice (`fdcd023`, `f4579b4`) was removed as Streams' sources
+moved to the SR3 store: its provider seam, the concrete account owner and
+their two gates took their sources from the source registry, which that move
+retires, and no shipped composition installed them. The account-owner slice and Bluesky
+sources on the runtime rebuild sign-in, the signed-in timeline and posting
+from git history, starting from the account descriptor, the exact-revision
+checks on refresh and publish, and the gates' cases. The AT connectors, the
+XRPC, OAuth and DPoP stack and their own gates remain. The
+`sr4-bidirectional` branch and `akashic-sr4-active` checkout named below have
+since been retired.
 Landings 1 and 2 remain complete, landings 3 and 4 remain broad programs in
 progress, landing 5 is not started, and landing 6 now has qualified applet and
 concrete-provider ingress-to-egress paths. The branch composes durable
@@ -1066,15 +1073,14 @@ delta. Do not run another suite or a test subagent concurrently.
 
 ## Exact next actions
 
-1. Treat `f4579b4` as closure of the useful authenticated applet and concrete
-   text-post slice; do not reopen datetime, TID, encoding, createRecord, the
-   provider seam, or applet lifecycle without a demonstrated defect.
-2. Choose the production account-selection/bootstrap owner outside Streams and
-   inject its factory through `STREAMS-ONLINE-ENTRY-WITH-PROVIDERS`; persisted
-   sources must retain only actor identity and an opaque account binding.
-3. Add one combined launched-Desk/TAP witness through the concrete provider,
-   visible source/refresh/publish actions, receipt state, close, and relaunch.
-   Keep exact single-core source-mode execution and checked-in limits.
+1. Do not reopen datetime, TID, encoding or createRecord without a
+   demonstrated defect.
+2. Build the account owner outside Streams, with sign-in, as its own slice;
+   Streams' sources keep only an actor identity and an opaque account
+   binding.
+3. Rebuild the signed-in timeline as an input connector beside the feeds,
+   with a launched-Desk witness of sign-in, refresh, close and relaunch, in
+   exact single-core source-mode execution and checked-in limits.
 4. Scope durable outbox/receipt retention and generic repository/blob output
    separately; do not turn the current immediate text-post path into an
    implicit general retry service.

@@ -180,9 +180,9 @@ def _assert_static_contracts() -> None:
     assert init.count("_STM-BURROW-INIT") == 1
     assert tick.count("_STM-BURROW-TICK") == 1
     assert close.count("_STM-BURROW-QUIESCE?") == 1
-    assert close.index("_STM-BURROW-QUIESCE?") < close.index("_STM-AUTH-QUIESCE?")
+    assert close.index("_STM-BURROW-QUIESCE?") < close.index("APP-CLOSE-D-ALLOW")
     assert shutdown.count("_STM-BURROW-RELEASE") == 1
-    assert shutdown.index("_STM-BURROW-RELEASE") < shutdown.index("_STM-AUTH-RELEASE")
+    assert shutdown.index("_STM-BURROW-RELEASE") < shutdown.index("_STM-CONFIGURED-RELEASE")
     assert "_STM-OWNER-TOUCH" not in invalidator
 
     # Visible control and status wiring is checked from the actual UIDL, not
