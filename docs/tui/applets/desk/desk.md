@@ -848,6 +848,16 @@ changes for the next settle or sync, and a failure once a commit or a
 checkpoint has started faults the volume, which then answers that fault to
 the applet making the next change, and the applet reports it.
 
+After each settle Desk asks the registry whether a volume's driver holds it
+in safe mode for the rest of the session (`PLACES-SAFE-WHY`): the ext4
+driver does once a check that only a bug, a dishonest device or another
+writer can fail has found corruption. Desk says so once, beside its own
+safe mode, in a warning notice that names the volume and the driver's
+reason and says that each change now reaches the drive before it returns.
+The notice is built in a heap block sized to its parts, which goes back
+once it is said; when memory cannot hold the block, a fixed notice says the
+same without the parts.
+
 ## Config Loading
 
 `DESK-LOAD-CONFIG ( addr len -- )` takes a TOML buffer and loads the theme.

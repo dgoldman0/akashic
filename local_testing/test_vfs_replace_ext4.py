@@ -216,6 +216,7 @@ class _Recorder:
     def __init__(self, media, misread: bytes | None) -> None:
         self.media = media
         self.misread = misread
+        self.misread_at: int | None = None
         self.writes: list[tuple[int, bytes, bytes]] = []
         self.flushes = 0
         self.requests: list[tuple[int, int, int]] = []
@@ -241,6 +242,10 @@ class _Recorder:
         # A medium that hands back another byte than the one written to it.
         if self.misread is not None and new == self.misread:
             self.media[offset] ^= 0x01
+        # One that does so at a chosen block, in its last byte, after every
+        # write that starts there.
+        if self.misread_at is not None and offset == self.misread_at:
+            self.media[offset + min(len(old), BLOCK) - 1] ^= 0x01
 
 
 class _MachineSide:
@@ -270,6 +275,9 @@ class _MachineSide:
             recorder.writes[writes:], recorder.flushes,
             recorder.requests[requests:],
         )
+
+    def misread_home(self, offset: int) -> None:
+        self.recorder.misread_at = offset
 
     def release(self) -> None:
         self.machine.release()
@@ -312,6 +320,14 @@ class Machine:
             self._clone = machine_backends.Clone(
                 lambda: _MachineSide("simulator", shared, misread)
             )
+
+    def misread_home(self, offset: int) -> None:
+        """From now on the medium hands back another last byte for the
+        block at byte OFFSET after each write that starts there."""
+        if self._clone is None:
+            self._side.misread_home(offset)
+        else:
+            self._clone.call("misread_home", offset)
 
     def watch(self, watcher) -> None:
         """Call WATCHER with the command, LBA and count of every request

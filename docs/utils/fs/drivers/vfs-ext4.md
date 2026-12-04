@@ -1761,14 +1761,22 @@ commits leaves the journal write-active with the flag clear.
 
 **Changing the mode.** Leaving normal mode commits the open transaction
 first, since safe mode never holds one; a commit that fails leaves the mode
-as it was. A check that fails on something only a bug or a dishonest device
-could cause may latch safe mode for the rest of the session, after
-committing, keeping the first reason it gives (`_EXT4-LATCH-SAFE`).
-`EXT4-SET-SAFE-MODE?` then refuses to leave safe mode with `VFS-E-BUSY`;
-`EXT4-LEAVE-SAFE-LATCH?` is the explicit override, and the reason stays
-readable through `EXT4-SAFE-MODE?`. Which checks latch it, and which run
-only in safe mode, is the next step's work
-([Possible safe mode](#possible-safe-mode)).
+as it was. Safe mode also runs the checks that can only find a bug, a
+device handing back other bytes than it was given, or another writer
+([Safe mode's checks](#safe-modes-checks)). A check of that kind that finds
+corruption, in either mode, latches safe mode for the rest of the session
+and keeps the first reason it gives (`_EXT4-ANOMALY`): `EXT4-WHY-READBACK`,
+`EXT4-WHY-LOG`, `EXT4-WHY-PROOF` or `EXT4-WHY-STATE`, which
+`EXT4-SAFE-WHY$` puts in words. `EXT4-SET-SAFE-MODE?` then refuses to leave
+safe mode with `VFS-E-BUSY`; `EXT4-LEAVE-SAFE-LATCH?` is the explicit
+override, and the reason stays readable through `EXT4-SAFE-MODE?`. Such a
+check runs inside a callback whose writer is busy, and one that fails after
+staging faults the writer, so the latch commits nothing: while the open
+transaction holds callbacks the instance keeps `VFS-F-DEFER-DURABLE`, and a
+sync answers the fault. A latch at a callback's edge (`_EXT4-LATCH-SAFE`)
+commits the open transaction first, and latches whatever the commit
+answers; the next mutation or sync of a latched mount commits a
+transaction the latch left open before anything else.
 
 **Settling.** The volume's owner may settle it while its user is away:
 `EXT4-CHECKPOINT` commits the open transaction and writes every kept one
@@ -3306,30 +3314,70 @@ internal slice is useful implementation evidence but is not public capability;
 an explicitly staged capability is public ABI but is still not complete profile
 conformance.
 
-## Possible safe mode
+## Safe mode's checks
 
-Some of the driver's checks can fail only when the driver has a bug, when the
-device hands back something other than what it was last given, or when
-another writer changes the volume during the mount. They include rereads that
-confirm a write landed, re-derivations of after-images the driver built
-itself, and cross-checks of a mapped range against the block bitmaps and
-static metadata once the mount has proved block ownership. Desk draws the same
+Some of the driver's checks can fail only when the driver has a bug, when
+the device hands back something other than what it was last given, or when
+another writer changes the volume during the mount. Desk draws the same
 line in its check mode (`akashic/tui/check-mode.f`): checks of new data, of
-state and of fit run in every mode, while checks that can find only a bug run
-when memory changes hands, and on every frame in safe mode.
+state and of fit run in every mode, while checks that can find only a bug
+run on every frame in safe mode. The driver runs its checks of that kind in
+safe mode only (`_EXT4-SAFE-CHECKS?`), chosen or latched, and normal mode
+keeps every check of what it reads from media, the journal's order and
+every crash-safety rule. Each was confirmed one by one:
 
-The driver follows it in part. A mount's owner chooses its mode, as Desk
-takes its own from the settings disk, and the driver keeps it in the mount
-with the first reason a failed check gives for latching safe mode
-([Normal and safe modes](#normal-and-safe-modes)). The modes differ so far in
-when a callback commits: normal mode keeps every check of what it reads from
-media, the journal's order and every crash-safety rule. The checks above
-still run in every mode; moving them to safe mode alone, and latching safe
-mode when one fails, is the next step. Much of the time a normal mode would save goes to work that
-repeats an earlier check, rereads blocks nothing has written since, or
-recomputes inputs that stay fixed for the whole mount, and that work can go
-from every mount with no loss of detection. The choice comes back once those
-repeats are gone and the cost of the checks that remain is measured.
+- **Rereads that confirm a write landed.** The first emission after an
+  empty journal reads block 0 and the guard back after their flush
+  (`_EXT4-JEM-REREAD-SUPER`); a clean-to-RECOVER activation reads back block
+  0, the guard and the ext4 superblock it wrote (`_EXT4-JAC-REREAD`); a
+  checkpoint reads every home it wrote back whole after the home flush
+  (`_EXT4-JLOG-REQUIRE-HOMES`, `_EXT4-JCP-REQUIRE-RETAINED-META-HOMES`). A
+  mismatch gives `EXT4-WHY-READBACK`.
+- **Rereads of the log the driver kept.** A transaction appended to kept
+  ones reads block 0 back before it is emitted, which still holds the
+  active super the first kept transaction installed. A checkpoint's first
+  scan of the journal runs in both modes: it proves the log a complete
+  committed prefix and gives the sequence and cursor the reset uses. Safe
+  mode then reads block 0 and the guard again, and the commit block of a
+  lone transaction, scans the log a second time in lockstep with the
+  writer's binding records or staged tables, and requires the sentinel
+  after it still zero (`_EXT4-JLOG-REREAD`, `_EXT4-JTX-CP-REREAD`). A
+  mismatch gives `EXT4-WHY-LOG`.
+- **Re-derivations of images the driver built.** A checkpoint's second
+  check of each image's CRC32C and recovery authority, which its emission
+  already required (`_EXT4-JLOG-PREFLIGHT-IMAGES`, and
+  `_EXT4-JTX-PREFLIGHT-IMAGES` in a lone transaction's checkpoint).
+- **A transaction's proofs of its map change, once the mount's ownership
+  proof stands.** A write's and a truncate's home-set proof and map check
+  (`_XW-PROVE`, `_XT-PROVE`) and a setattr's map check (`_XS-MAP-CHECK`)
+  run in safe mode, and in normal mode until the ownership proof stands
+  (`_EXT4-MAP-PROOFS?`): each block then has one owner, and only a bug in
+  staging could change a map by other blocks than the transaction
+  allocates and frees. A failure gives `EXT4-WHY-PROOF`.
+
+Some candidates stay in both modes. The ownership proof itself, and the
+map validations of a mount's reads, are checks of what the driver reads
+from media. A namespace operation's map check (`_XC-MAP-CHECK`) also
+compares a directory's block count with its claimed blocks, which the
+ownership proof decodes but does not compare, so it can find damage the
+medium held before the mount. The orphan-mode certificates (an UNLINK's or
+truncate's sealed prestate, the orphan block and legacy superblock checks
+of `_EXT4-JWR-ORPHAN-STAGED?`, a release pass's) rebuild after-images from
+the medium before the home writes, and some of them rebuild state, such as
+a deletion's freed runs, that the post-home proofs then consume; an
+orphan-mode transaction keeps its protocol whole. The landing's final
+reload and the reset's anchor checks publish the state the next step starts
+from, and a reload after a fold or a checkpoint republishes the context's
+state as well as checking it.
+
+A check that stays in both modes and finds corruption once the writer has
+staged and proved its transaction latches safe mode too: in the emission's
+preflight, which refuses before writing, or later, when the writer faults.
+The corruption then lies in state and images the driver built, in blocks it
+wrote, or in blocks it validated before (`_EXT4-JTX-EMIT`,
+`_EXT4-JWR-LATCH-FAULT`, `EXT4-WHY-STATE`). Corruption that staging finds
+while it reads the medium is the medium's, and refuses the callback
+without a latch.
 
 ## Deliberate remaining limits
 
@@ -3802,6 +3850,11 @@ EXT4-MODE-LATCHED         ( -- 2 )
 EXT4-SAFE-MODE?           ( vfs -- mode why ior )
 EXT4-SET-SAFE-MODE?       ( flag vfs -- ior )
 EXT4-LEAVE-SAFE-LATCH?    ( vfs -- ior )
+EXT4-WHY-READBACK         ( -- 1 )
+EXT4-WHY-LOG              ( -- 2 )
+EXT4-WHY-PROOF            ( -- 3 )
+EXT4-WHY-STATE            ( -- 4 )
+EXT4-SAFE-WHY$            ( why -- c-addr u )
 
 EXT4-BLOCK-SIZE@          ( vfs -- bytes )
 EXT4-BLOCK-COUNT@         ( vfs -- blocks )

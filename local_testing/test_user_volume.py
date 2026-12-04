@@ -385,12 +385,13 @@ def test_a_boot_with_its_user_volume_attaches_and_declares_the_places(
         "PLACES-DEFAULT T-PACT PACT-ACTIVATE",
     ) == (TRUE, 0, 0, 0, TRUE, 0)
     # The settings disk's system.toml asks for normal mode, which defers
-    # durability to each sync.
+    # durability to each sync, and no check holds the volume in safe mode.
     assert _evaluate(
         runtime,
         "USERVOL-VFS EXT4-SAFE-MODE? "
-        "USERVOL-VFS VFS-CAPS@ VFS-CAP-DURABLE-MUTATIONS AND 0<>",
-    ) == (1, 0, 0, 0)
+        "USERVOL-VFS VFS-CAPS@ VFS-CAP-DURABLE-MUTATIONS AND 0<> "
+        "PLACES-SAFE-WHY",
+    ) == (1, 0, 0, 0, 0, 0, 0)
 
 
 def test_a_boot_without_its_user_volume_starts_desk_in_recovery(

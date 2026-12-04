@@ -4732,6 +4732,51 @@ VARIABLE _EXT4-RW-GDT-BLOCK
 1 CONSTANT EXT4-MODE-NORMAL
 2 CONSTANT EXT4-MODE-LATCHED
 
+\ Some checks can fail only when the driver has a bug, the device hands
+\ back other bytes than it was given, or another writer changes the
+\ mounted volume: rereads that confirm a write landed, rereads of the log
+\ the driver kept, re-derivations of images it built, and a transaction's
+\ proofs of its map change once the mount's ownership proof stands.  Safe
+\ mode runs them, chosen or latched; normal mode keeps every check of
+\ what it reads from media and of the journal's order, and skips these.
+: _EXT4-SAFE-CHECKS?  ( ctx -- flag )
+    _EXT4-C.MODE + @ EXT4-MODE-NORMAL <> ;
+
+\ A transaction proves its map change, its home set and the blocks its
+\ maps gain and lose, unless the mount is in normal mode and its ownership
+\ proof stands: each block then has one owner, and only a bug in staging
+\ can change a map by other blocks than the transaction allocates and
+\ frees.
+: _EXT4-MAP-PROOFS?  ( ctx -- flag )
+    DUP _EXT4-SAFE-CHECKS? IF DROP TRUE EXIT THEN
+    _EXT4-C.OWNERSHIP + @ -1 <> ;
+
+\ Why a failed check latched safe mode (_EXT4-C.SAFE-WHY): a block the
+\ driver wrote read back with other bytes; the journal on the medium was
+\ not the log the driver kept; a transaction's proof of its map change
+\ failed; or a check of state the driver had written or derived failed,
+\ which faults the writer.
+1 CONSTANT EXT4-WHY-READBACK
+2 CONSTANT EXT4-WHY-LOG
+3 CONSTANT EXT4-WHY-PROOF
+4 CONSTANT EXT4-WHY-STATE
+
+\ EXT4-SAFE-WHY$ ( why -- c-addr u )
+\   What the reason WHY says, as a clause that follows "safe mode is on:".
+: EXT4-SAFE-WHY$  ( why -- c-addr u )
+    CASE
+        EXT4-WHY-READBACK OF
+            S" a block the volume wrote read back with other bytes" ENDOF
+        EXT4-WHY-LOG OF
+            S" the journal on the drive was not the one the volume wrote"
+        ENDOF
+        EXT4-WHY-PROOF OF
+            S" a change's proof of the blocks it maps failed" ENDOF
+        EXT4-WHY-STATE OF
+            S" a check of what the volume had just written failed" ENDOF
+        >R S" a check that only a fault can fail, failed" R>
+    ENDCASE ;
+
 0 CONSTANT _EXT4-JWR-IDLE
 1 CONSTANT _EXT4-JWR-STAGING
 2 CONSTANT _EXT4-JWR-ACTIVATING
@@ -9915,12 +9960,70 @@ VARIABLE _EXT4-RA-LOGICAL
     _EXT4-RA-CTX @ _EXT4-C.BLOCK +
     _EXT4-RA-LOGICAL @ _EXT4-RA-CTX @ _EXT4-WRITE-JBLOCK ;
 
+\ ---------------------------------------------------------------------
+\  Latching safe mode
+\ ---------------------------------------------------------------------
+\
+\ A check that can fail only on a bug, a device handing back other bytes
+\ than it was given, or another writer (_EXT4-SAFE-CHECKS?) latches the
+\ mount's safe mode for the rest of the session when it finds corruption,
+\ keeping the first reason, as check-mode.f's CHK-SAFE-ON keeps Desk's.
+\ Such checks run inside a callback whose writer is busy, and a failure
+\ after staging faults the writer, so none commits the open transaction:
+\ the instance keeps deferring durability while that transaction holds
+\ callbacks, and a sync answers the fault.  A latch at a callback's edge
+\ (_EXT4-LATCH-SAFE) commits it first.
+
+VARIABLE _EXT4-MF-CTX
+
+\ Publish on the instance an I/O step runs for, when it is CTX's, whether
+\ it defers durability: in normal mode, and in safe mode while the open
+\ transaction holds callbacks no commit has made durable.
+: _EXT4-MODE-FLAGS  ( ctx -- )
+    DUP _EXT4-MF-CTX ! 0= IF EXIT THEN
+    _EXT4-IO-VFS @ ?DUP 0= IF EXIT THEN
+    DUP _EXT4-CTX _EXT4-MF-CTX @ <> IF DROP EXIT THEN
+    V.FLAGS DUP @ VFS-F-DEFER-DURABLE INVERT AND
+    _EXT4-MF-CTX @ _EXT4-C.MODE + @ EXT4-MODE-NORMAL =
+    _EXT4-MF-CTX @ _EXT4-C.J.WRITER + @ ?DUP IF
+        _EXT4-JWR-OPEN-EMPTY? 0= OR
+    THEN
+    IF VFS-F-DEFER-DURABLE OR THEN SWAP ! ;
+
+\ Latch safe mode on CTX's mount for the rest of the session, keeping the
+\ first nonzero reason WHY.
+: _EXT4-LATCH-CTX  ( why ctx -- )
+    DUP 0= IF 2DROP EXIT THEN
+    DUP _EXT4-C.SAFE-WHY + @ 0= IF 2DUP _EXT4-C.SAFE-WHY + ! THEN NIP
+    EXT4-MODE-LATCHED OVER _EXT4-C.MODE + !
+    _EXT4-MODE-FLAGS ;
+
+\ The context of the instance the I/O step runs for, or 0.
+: _EXT4-IO-CTX  ( -- ctx | 0 )  _EXT4-IO-VFS @ DUP IF _EXT4-CTX THEN ;
+
+\ IOR came from a check that only a bug, a dishonest device or another
+\ writer can fail; when it reports corruption it latches safe mode on
+\ CTX's mount for the reason WHY.  IOR passes through.
+: _EXT4-ANOMALY  ( ior why ctx -- ior )
+    2 PICK VFS-IOR-REASON VFS-R-CORRUPT = IF
+        _EXT4-LATCH-CTX
+    ELSE
+        2DROP
+    THEN ;
+
 VARIABLE _EXT4-JWF-IOR
 VARIABLE _EXT4-JWF-WRITER
 
+\ Fault WRITER with IOR, keeping its first diagnosis.  A writer faults
+\ only once its transaction has been staged and proved, so corruption
+\ found then is in state the driver wrote or derived from its own writes:
+\ it latches safe mode on the mount the step runs for (EXT4-WHY-STATE,
+\ unless a check gave its reason first), whose context a damaged writer
+\ record cannot misname.
 : _EXT4-JWR-LATCH-FAULT  ( ior writer -- ior )
     _EXT4-JWF-WRITER ! _EXT4-JWF-IOR !
     _EXT4-JWF-IOR @ 0= IF 0 EXIT THEN
+    _EXT4-JWF-IOR @ EXT4-WHY-STATE _EXT4-IO-CTX _EXT4-ANOMALY DROP
     _EXT4-JWF-WRITER @ _EXT4-JWR.FAULT + @ 0= IF
         _EXT4-JWF-IOR @ _EXT4-JWF-WRITER @ _EXT4-JWR.FAULT + !
     THEN
@@ -10103,6 +10206,32 @@ VARIABLE _EXT4-JAC-WRITER
     \ read-only latch that would poison later private-writer use.
     ;
 
+: _EXT4-JAC-READBACK  ( -- ior )
+    VFS-E-CORRUPT EXT4-WHY-READBACK _EXT4-JAC-CTX @ _EXT4-ANOMALY ;
+
+\ The activation's writes read back as written: block 0 and the guard hold
+\ the stamped super, and the ext4 superblock is the dirty one it wrote,
+\ with RECOVER set.
+: _EXT4-JAC-REREAD  ( -- ior )
+    0 _EXT4-JAC-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JAC-CTX @ _EXT4-C.BLOCK + _EXT4-JAC-SUPER @
+    _EXT4-JAC-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
+        _EXT4-JAC-READBACK EXIT
+    THEN
+    _EXT4-JAC-GUARD @ _EXT4-JAC-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JAC-CTX @ _EXT4-C.BLOCK + _EXT4-JAC-SUPER @
+    _EXT4-JAC-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
+        _EXT4-JAC-READBACK EXIT
+    THEN
+    _EXT4-JAC-CTX @ _EXT4-C.SB + 2 2 _EXT4-READ-SECTORS ?DUP IF EXIT THEN
+    _EXT4-JAC-CTX @ _EXT4-C.SB + DUP _EXT4-SUPER-CHECKSUM?
+    ?DUP IF NIP NIP EXIT THEN 0= IF DROP _EXT4-JAC-READBACK EXIT THEN
+    DUP _EXT4-SB.INCOMPAT + L@ _EXT4-INCOMPAT-RECOVER AND 0= IF
+        DROP _EXT4-JAC-READBACK EXIT
+    THEN
+    _EXT4-SB.CHECKSUM + L@ _EXT4-AJS-NEW @ <> IF _EXT4-JAC-READBACK EXIT THEN
+    0 ;
+
 \ Perform the witnessed clean-journal activation using caller-owned block
 \ buffers.  The private writer supplies its retained scratch pair during
 \ ordinary mutation; mount-time orphan recovery borrows DIR-BLOCK/TREE-BLOCK,
@@ -10151,29 +10280,8 @@ VARIABLE _EXT4-JAC-WRITER
     ?DUP IF _EXT4-JAC-FAULT EXIT THEN
     _EXT4-FLUSH ?DUP IF _EXT4-JAC-FAULT EXIT THEN
     _EXT4-JWP-PROOF _EXT4-JAC-PHASE
-    0 _EXT4-JAC-CTX @ _EXT4-READ-JBLOCK
-    ?DUP IF _EXT4-JAC-FAULT EXIT THEN
-    _EXT4-JAC-CTX @ _EXT4-C.BLOCK + _EXT4-JAC-SUPER @
-    _EXT4-JAC-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT _EXT4-JAC-FAULT EXIT
-    THEN
-    _EXT4-JAC-GUARD @ _EXT4-JAC-CTX @ _EXT4-READ-JBLOCK
-    ?DUP IF _EXT4-JAC-FAULT EXIT THEN
-    _EXT4-JAC-CTX @ _EXT4-C.BLOCK + _EXT4-JAC-SUPER @
-    _EXT4-JAC-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT _EXT4-JAC-FAULT EXIT
-    THEN
-    _EXT4-JAC-CTX @ _EXT4-C.SB + 2 2 _EXT4-READ-SECTORS
-    ?DUP IF _EXT4-JAC-FAULT EXIT THEN
-    _EXT4-JAC-CTX @ _EXT4-C.SB + DUP _EXT4-SUPER-CHECKSUM?
-    ?DUP IF NIP NIP _EXT4-JAC-FAULT EXIT THEN 0= IF
-        DROP VFS-E-CORRUPT _EXT4-JAC-FAULT EXIT
-    THEN
-    DUP _EXT4-SB.INCOMPAT + L@ _EXT4-INCOMPAT-RECOVER AND 0= IF
-        DROP VFS-E-CORRUPT _EXT4-JAC-FAULT EXIT
-    THEN
-    _EXT4-SB.CHECKSUM + L@ _EXT4-AJS-NEW @ <> IF
-        VFS-E-CORRUPT _EXT4-JAC-FAULT EXIT
+    _EXT4-JAC-CTX @ _EXT4-SAFE-CHECKS? IF
+        _EXT4-JAC-REREAD ?DUP IF _EXT4-JAC-FAULT EXIT THEN
     THEN
     _EXT4-JWP-WITNESS-CLEAR _EXT4-JAC-PHASE
     _EXT4-JAC-SUPER @ _EXT4-ZERO-JOURNAL-WITNESS
@@ -10472,15 +10580,17 @@ VARIABLE _EXT4-JEP-SENTINEL
     _EXT4-JEP-WRITER @ _EXT4-JWR.TX-START + @ = IF
         VFS-E-CORRUPT EXIT
     THEN
-    0 _EXT4-JEP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
     _EXT4-JEP-WRITER @ _EXT4-JWR.LOG-TX + @ IF
+        \ Safe mode reads block 0 back: it still holds the active super the
+        \ first kept transaction installed, as nothing since writes it.
+        _EXT4-JEP-CTX @ _EXT4-SAFE-CHECKS? 0= IF 0 EXIT THEN
+        0 _EXT4-JEP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
         _EXT4-JEP-CTX @ _EXT4-C.BLOCK +
         _EXT4-JEP-WRITER @ _EXT4-JWR.JSUPER + @
-        _EXT4-JEP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-            VFS-E-CORRUPT EXIT
-        THEN
-        0 EXIT
+        _EXT4-JEP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? IF 0 EXIT THEN
+        VFS-E-CORRUPT EXT4-WHY-LOG _EXT4-JEP-CTX @ _EXT4-ANOMALY EXIT
     THEN
+    0 _EXT4-JEP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
     _EXT4-JEP-CTX @ _EXT4-C.BLOCK + _EXT4-JEP-WRITER @
     _EXT4-JWR-ACTIVATION-PRIMARY? ?DUP IF NIP EXIT THEN 0= IF
         VFS-E-CORRUPT EXIT
@@ -10759,6 +10869,15 @@ VARIABLE _EXT4-JEM-FIRST-SAVED
     _EXT4-FLUSH ?DUP IF _EXT4-JEM-FAULT EXIT THEN
     0 ;
 
+\ Journal block HOME, read back after the emission flushed the active
+\ super there, holds that image whole.
+: _EXT4-JEM-REREAD-SUPER  ( home -- ior )
+    _EXT4-JEM-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JEM-CTX @ _EXT4-C.BLOCK +
+    _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
+    _EXT4-JEM-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? IF 0 EXIT THEN
+    VFS-E-CORRUPT EXT4-WHY-READBACK _EXT4-JEM-CTX @ _EXT4-ANOMALY ;
+
 : _EXT4-JTX-INSTALL-ACTIVE-SUPER  ( -- ior )
     _EXT4-JWP-ACTIVE-GUARD-PRESEED
     _EXT4-JEM-WRITER @ _EXT4-JWR.PHASE + !
@@ -10796,20 +10915,11 @@ VARIABLE _EXT4-JEM-FIRST-SAVED
     0 _EXT4-JEM-CTX @ _EXT4-WRITE-JBLOCK
     ?DUP IF _EXT4-JEM-FAULT EXIT THEN
     _EXT4-FLUSH ?DUP IF _EXT4-JEM-FAULT EXIT THEN
-    0 _EXT4-JEM-CTX @ _EXT4-READ-JBLOCK
-    ?DUP IF _EXT4-JEM-FAULT EXIT THEN
-    _EXT4-JEM-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
-    _EXT4-JEM-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT _EXT4-JEM-FAULT EXIT
-    THEN
-    _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
-    _EXT4-JEM-CTX @ _EXT4-READ-JBLOCK
-    ?DUP IF _EXT4-JEM-FAULT EXIT THEN
-    _EXT4-JEM-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JEM-WRITER @ _EXT4-JWR.SCRATCH-A + @
-    _EXT4-JEM-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT _EXT4-JEM-FAULT EXIT
+    \ Safe mode reads block 0 and the guard back.
+    _EXT4-JEM-CTX @ _EXT4-SAFE-CHECKS? IF
+        0 _EXT4-JEM-REREAD-SUPER ?DUP IF _EXT4-JEM-FAULT EXIT THEN
+        _EXT4-JEM-WRITER @ _EXT4-JWR.TX-START + @
+        _EXT4-JEM-REREAD-SUPER ?DUP IF _EXT4-JEM-FAULT EXIT THEN
     THEN
     0 ;
 
@@ -10879,8 +10989,13 @@ VARIABLE _EXT4-JEM-FIRST-SAVED
     THEN
     0 ;
 
+\ The emission's preflight checks state and images the driver staged and
+\ wrote itself, and blocks it validated, so corruption it finds latches
+\ safe mode though it refuses before writing anything.
 : _EXT4-JTX-EMIT  ( transaction -- ior )
-    DUP _EXT4-JEM-WRITER ! _EXT4-JTX-PREFLIGHT ?DUP IF EXIT THEN
+    DUP _EXT4-JEM-WRITER ! _EXT4-JTX-PREFLIGHT ?DUP IF
+        EXT4-WHY-STATE _EXT4-IO-CTX _EXT4-ANOMALY EXIT
+    THEN
     _EXT4-JEM-WRITER @ _EXT4-JWR.CTX + @ _EXT4-JEM-CTX !
     _EXT4-JEP-ACTUAL @ _EXT4-JEM-ACTUAL !
     _EXT4-JEP-SENTINEL @ _EXT4-JEM-SENTINEL !
@@ -18891,6 +19006,9 @@ VARIABLE _EXT4-JCE-DATA-BLOCKS
 VARIABLE _EXT4-JCE-GROUP-INODES
 
 \ The staged home of the current entry reached the medium exactly.
+: _EXT4-JCP-READBACK  ( -- ior )
+    VFS-E-CORRUPT EXT4-WHY-READBACK _EXT4-JCP-CTX @ _EXT4-ANOMALY ;
+
 : _EXT4-JCE-REQUIRE-RETAINED  ( -- ior )
     _EXT4-JCE-META-ENTRY @ @ DUP 0< IF
         DROP VFS-E-CORRUPT EXIT
@@ -18908,16 +19026,18 @@ VARIABLE _EXT4-JCE-GROUP-INODES
     THEN
     _EXT4-JCP-CTX @ _EXT4-C.BLOCK + _EXT4-JCE-META-IMAGE @
     _EXT4-JCP-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT EXIT
+        _EXT4-JCP-READBACK EXIT
     THEN
     0 ;
 
-\ Every staged home reached the medium exactly.  A cancelled entry is a
-\ block the transaction edited and then freed, whose revoke took its
-\ after-image out of the transaction and left no home write: an ordinary
-\ transaction or a release pass, a deletion folded into one included, may
-\ hold one, and the other orphan modes never do.
+\ In safe mode every staged home reached the medium exactly: a reread
+\ that only a bug or a device handing back other bytes can fail.  A
+\ cancelled entry is a block the transaction edited and then freed, whose
+\ revoke took its after-image out of the transaction and left no home
+\ write: an ordinary transaction or a release pass, a deletion folded into
+\ one included, may hold one, and the other orphan modes never do.
 : _EXT4-JCP-REQUIRE-RETAINED-META-HOMES  ( -- ior )
+    _EXT4-JCP-CTX @ _EXT4-SAFE-CHECKS? 0= IF 0 EXIT THEN
     _EXT4-JCP-WRITER @ _EXT4-JTX-TABLES-VALID? 0= IF
         VFS-E-CORRUPT EXIT
     THEN
@@ -19239,9 +19359,10 @@ VARIABLE _EXT4-JCP-ADD-OFF
     THEN
     0 ;
 
-\ Every home a checkpoint of the kept log wrote reached the medium exactly:
-\ each active overlay image, read back whole.
+\ In safe mode every home a checkpoint of the kept log wrote reached the
+\ medium exactly: each active overlay image, read back whole.
 : _EXT4-JLOG-REQUIRE-HOMES  ( -- ior )
+    _EXT4-JCP-CTX @ _EXT4-SAFE-CHECKS? 0= IF 0 EXIT THEN
     0 _EXT4-JCE-META-INDEX !
     BEGIN
         _EXT4-JCE-META-INDEX @
@@ -19257,7 +19378,7 @@ VARIABLE _EXT4-JCP-ADD-OFF
             _EXT4-JCE-META-ENTRY @ 2 CELLS + @ <> IF VFS-E-CORRUPT EXIT THEN
             _EXT4-JCP-CTX @ _EXT4-C.BLOCK + _EXT4-JCE-META-IMAGE @
             _EXT4-JCP-CTX @ _EXT4-C.BSIZE + @ _EXT4-BYTES=? 0= IF
-                VFS-E-CORRUPT EXIT
+                _EXT4-JCP-READBACK EXIT
             THEN
         THEN
         1 _EXT4-JCE-META-INDEX +!
@@ -19374,6 +19495,45 @@ VARIABLE _EXT4-JCP-ADD-OFF
     DROP
     0 ;
 
+: _EXT4-JCP-LOG-ANOMALY  ( ior -- ior )
+    EXT4-WHY-LOG _EXT4-JCP-CTX @ _EXT4-ANOMALY ;
+
+\ Journal block LOGICAL holds the writer's image at BUFFER whole.
+: _EXT4-JCP-JBLOCK-IS?  ( buffer logical -- ior )
+    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF NIP EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.BLOCK + SWAP
+    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? IF 0 EXIT THEN
+    VFS-E-CORRUPT _EXT4-JCP-LOG-ANOMALY ;
+
+\ The transaction on the medium is the one the writer emitted: block 0 and
+\ the guard hold the active super it installed, its commit block is the
+\ one it wrote, a second scan in lockstep with the writer's metadata and
+\ revoke order finds each in place, and the sentinel after it is still
+\ zero.  The second pass cannot grant home-write authority merely because
+\ two valid but different transaction descriptions have the same shape.
+\ Only a bug, a device handing back other bytes or another writer fails
+\ this, so safe mode alone runs it.
+: _EXT4-JTX-CP-REREAD  ( -- ior )
+    _EXT4-JCP-WRITER @ _EXT4-JWR.SCRATCH-A + @ 0 _EXT4-JCP-JBLOCK-IS?
+    ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.SCRATCH-A + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.TX-START + @ _EXT4-JCP-JBLOCK-IS?
+    ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.SCRATCH-B + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.TX-START + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.LOG-RESERVED + @ 1-
+    _EXT4-JCP-CTX @ _EXT4-JOURNAL-ADVANCE _EXT4-JCP-JBLOCK-IS?
+    ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JSCAN-BIND-BEGIN
+    _EXT4-JSCAN-BINDING _EXT4-JCP-CTX @ _EXT4-JSCAN
+    _EXT4-JSCAN-BIND-FINISH ?DUP IF _EXT4-JCP-LOG-ANOMALY EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.TX-CURSOR + @
+    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
+    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @
+    _EXT4-BYTES-ZERO? IF 0 EXIT THEN
+    VFS-E-CORRUPT _EXT4-JCP-LOG-ANOMALY ;
+
 \ Reauthenticate both the persisted transaction and its retained checkpoint
 \ source before the first home write.  JSCAN proves the exact committed disk
 \ prefix; the bounded writer tables prove the home identities and images that
@@ -19385,47 +19545,18 @@ VARIABLE _EXT4-JCP-ADD-OFF
     _EXT4-JCP-WRITER @ _EXT4-JTX-TABLES-VALID? 0= IF
         VFS-E-CORRUPT EXIT
     THEN
-    0 _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.SCRATCH-A + @
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT EXIT
-    THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.TX-START + @
-    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.SCRATCH-A + @
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT EXIT
-    THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.TX-START + @
-    _EXT4-JCP-WRITER @ _EXT4-JWR.LOG-RESERVED + @ 1-
-    _EXT4-JCP-CTX @ _EXT4-JOURNAL-ADVANCE
-    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.SCRATCH-B + @
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT EXIT
-    THEN
     \ Root staging may use TREE-BLOCK.  Freeze inode 8 again before JSCAN and
     \ retained-image authority checks consume the retry-preservation proof.
     8 _EXT4-JCP-CTX @ _EXT4-LOAD-INODE ?DUP IF EXIT THEN
     _EXT4-JCP-CTX @ _EXT4-C.INODE +
     _EXT4-JCP-CTX @ _EXT4-C.TREE-BLOCK +
     _EXT4-JCP-CTX @ _EXT4-C.ISIZE + @ CMOVE
-    \ First prove an ordinary complete committed prefix, then repeat the same
-    \ bounded scan in lockstep with retained metadata and revoke order.  The
-    \ second pass cannot grant home-write authority merely because two valid
-    \ but different transaction descriptions happen to have the same shape.
+    \ First prove an ordinary complete committed prefix; safe mode then
+    \ binds it to what the writer emitted.
     _EXT4-JSCAN-PREFLIGHT _EXT4-JCP-CTX @ _EXT4-JSCAN ?DUP IF EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JSCAN-BIND-BEGIN
-    _EXT4-JSCAN-BINDING _EXT4-JCP-CTX @ _EXT4-JSCAN
-    _EXT4-JSCAN-BIND-FINISH ?DUP IF EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.TX-CURSOR + @
-    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @
-    _EXT4-BYTES-ZERO? 0= IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-SAFE-CHECKS? IF
+        _EXT4-JTX-CP-REREAD ?DUP IF EXIT THEN
+    THEN
     _EXT4-JCP-CTX @ _EXT4-C.J.COMMITTED + @ 1 <> IF
         VFS-E-CORRUPT EXIT
     THEN
@@ -19440,7 +19571,9 @@ VARIABLE _EXT4-JCP-ADD-OFF
     _EXT4-JCP-WRITER @ _EXT4-JWR.REVOKE-ACTIVE + @ <> IF
         VFS-E-CORRUPT EXIT
     THEN
-    _EXT4-JCP-WRITER @ _EXT4-JTX-PREFLIGHT-IMAGES ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-SAFE-CHECKS? IF
+        _EXT4-JCP-WRITER @ _EXT4-JTX-PREFLIGHT-IMAGES ?DUP IF EXIT THEN
+    THEN
     _EXT4-JCP-WRITER @ _EXT4-JWR.CP-MODE + @ DUP
     _EXT4-JCPM-ORPHAN-ADD? IF
         _EXT4-JCPM-ORPHAN-UNLINK-ADD? IF
@@ -19687,6 +19820,29 @@ VARIABLE _EXT4-JLC-REVOKES
     REPEAT
     0 ;
 
+\ The kept log on the medium is the one the writer wrote: block 0 and the
+\ guard still hold the active super the first kept transaction installed,
+\ a scan in lockstep with the binding records finds each kept transaction
+\ whole and in order, and the sentinel after the last is still zero.  The
+\ scan before it already found the log complete; only a bug, a device
+\ handing back other bytes or another writer fails this, so safe mode
+\ alone runs it.
+: _EXT4-JLOG-REREAD  ( -- ior )
+    _EXT4-JCP-WRITER @ _EXT4-JWR.JSUPER + @ 0 _EXT4-JCP-JBLOCK-IS?
+    ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.JSUPER + @
+    _EXT4-JCP-WRITER @ _EXT4-JWR.TAIL + @ _EXT4-JCP-JBLOCK-IS?
+    ?DUP IF EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JSCAN-BIND-LOG
+    _EXT4-JSCAN-BINDING _EXT4-JCP-CTX @ _EXT4-JSCAN
+    _EXT4-JSCAN-BIND-LOG-FINISH ?DUP IF _EXT4-JCP-LOG-ANOMALY EXIT THEN
+    _EXT4-JCP-WRITER @ _EXT4-JWR.HEAD + @
+    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
+    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @
+    _EXT4-BYTES-ZERO? IF 0 EXIT THEN
+    VFS-E-CORRUPT _EXT4-JCP-LOG-ANOMALY ;
+
 : _EXT4-JLOG-PREFLIGHT  ( -- ior )
     _EXT4-JCP-CTX @ _EXT4-JCP-V @ _EXT4-RELOAD-RETAINED ?DUP IF EXIT THEN
     _EXT4-JCP-CTX @ _EXT4-ORPHAN-UNION-ID ?DUP IF NIP EXIT THEN
@@ -19703,34 +19859,14 @@ VARIABLE _EXT4-JLC-REVOKES
         VFS-E-CORRUPT EXIT
     THEN
     _EXT4-JCP-WRITER @ _EXT4-JLOG-RECORDS? 0= IF VFS-E-CORRUPT EXIT THEN
-    \ Block 0 and the guard still hold the active super the first kept
-    \ transaction installed.
-    0 _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.JSUPER + @
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT EXIT
-    THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.TAIL + @
-    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.JSUPER + @
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @ _EXT4-BYTES=? 0= IF
-        VFS-E-CORRUPT EXIT
-    THEN
     8 _EXT4-JCP-CTX @ _EXT4-LOAD-INODE ?DUP IF EXIT THEN
     _EXT4-JCP-CTX @ _EXT4-C.INODE +
     _EXT4-JCP-CTX @ _EXT4-C.TREE-BLOCK +
     _EXT4-JCP-CTX @ _EXT4-C.ISIZE + @ CMOVE
     _EXT4-JSCAN-PREFLIGHT _EXT4-JCP-CTX @ _EXT4-JSCAN ?DUP IF EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JSCAN-BIND-LOG
-    _EXT4-JSCAN-BINDING _EXT4-JCP-CTX @ _EXT4-JSCAN
-    _EXT4-JSCAN-BIND-LOG-FINISH ?DUP IF EXIT THEN
-    _EXT4-JCP-WRITER @ _EXT4-JWR.HEAD + @
-    _EXT4-JCP-CTX @ _EXT4-READ-JBLOCK ?DUP IF EXIT THEN
-    _EXT4-JCP-CTX @ _EXT4-C.BLOCK +
-    _EXT4-JCP-WRITER @ _EXT4-JWR.BSIZE + @
-    _EXT4-BYTES-ZERO? 0= IF VFS-E-CORRUPT EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-SAFE-CHECKS? IF
+        _EXT4-JLOG-REREAD ?DUP IF EXIT THEN
+    THEN
     _EXT4-JCP-CTX @ _EXT4-C.J.COMMITTED + @
     _EXT4-JCP-WRITER @ _EXT4-JWR.LOG-TX + @ <> IF VFS-E-CORRUPT EXIT THEN
     _EXT4-JCP-CTX @ _EXT4-C.J.CURSOR + @
@@ -19741,7 +19877,9 @@ VARIABLE _EXT4-JLC-REVOKES
     THEN
     _EXT4-JCP-CTX @ _EXT4-C.J.REVOKE-COUNT + @
     _EXT4-JLC-REVOKES @ <> IF VFS-E-CORRUPT EXIT THEN
-    _EXT4-JLOG-PREFLIGHT-IMAGES ?DUP IF EXIT THEN
+    _EXT4-JCP-CTX @ _EXT4-SAFE-CHECKS? IF
+        _EXT4-JLOG-PREFLIGHT-IMAGES ?DUP IF EXIT THEN
+    THEN
     _EXT4-JCP-WRITER @ _EXT4-JWR-VALID? 0= IF VFS-E-CORRUPT EXIT THEN
     0 ;
 
@@ -20102,6 +20240,8 @@ VARIABLE _EXT4-JOC-IOR
             _EXT4-JOC-WRITER @ _EXT4-JWR-LATCH-FAULT
         THEN EXIT
     THEN
+    \ A latched mount stops deferring durability once nothing is open.
+    _EXT4-JOC-WRITER @ _EXT4-JWR.CTX + @ _EXT4-MODE-FLAGS
     0 ;
 
 \ Commit the open transaction, then checkpoint every committed transaction
@@ -20170,14 +20310,16 @@ VARIABLE _EXT4-MOW-EMPTY
 \ Before an operation stages, the open transaction commits and the kept
 \ log is checkpointed when the operation needs an empty journal.  An open
 \ transaction that could not take one more of the profile's largest
-\ operations commits first.  A kept log has room for the next
-\ transaction, since keeping one that leaves no room checkpoints the log;
-\ it lacks room only after that checkpoint refused to start, and then the
-\ next operation's entry checkpoints it.
+\ operations commits first, and so does one a latch left open, since safe
+\ mode never folds.  A kept log has room for the next transaction, since
+\ keeping one that leaves no room checkpoints the log; it lacks room only
+\ after that checkpoint refused to start, and then the next operation's
+\ entry checkpoints it.
 : _EXT4-MOW-MAKE-ROOM  ( writer -- ior )
     _EXT4-MOW-EMPTY @ IF _EXT4-JLOG-SETTLE EXIT THEN
     DUP _EXT4-JWR-OPEN-EMPTY? 0= IF
-        DUP _EXT4-JWR-GROW-ROOM? IF DROP 0 EXIT THEN
+        DUP _EXT4-JWR-GROW-ROOM?
+        OVER _EXT4-JWR.CTX + @ _EXT4-SAFE-CHECKS? 0= AND IF DROP 0 EXIT THEN
         DUP _EXT4-JOPEN-COMMIT ?DUP IF NIP EXIT THEN
     THEN
     DUP _EXT4-JWR.LOG-TX + @ 0= IF DROP 0 EXIT THEN
@@ -22060,10 +22202,12 @@ VARIABLE _EXT4-SY-D
 \ folds them into an open transaction that commits at the next FSYNC or
 \ SYNCFS, so the instance sets VFS-F-DEFER-DURABLE and keeps only
 \ VFS-CAP-ATOMIC-MUTATIONS.  Leaving normal mode commits the open
-\ transaction first, since safe mode never holds one.  A failed check may
-\ latch safe mode for the rest of the session (_EXT4-LATCH-SAFE); leaving
+\ transaction first, since safe mode never holds one.  Safe mode also runs
+\ the checks that can only find a bug, a dishonest device or another
+\ writer (_EXT4-SAFE-CHECKS?).  A check of that kind that finds corruption
+\ latches safe mode for the rest of the session (_EXT4-ANOMALY); leaving
 \ a latched safe mode takes EXT4-LEAVE-SAFE-LATCH?, and the first reason
-\ a check gave stays readable.
+\ a check gave stays readable (EXT4-SAFE-WHY$).
 
 VARIABLE _EXT4-SM-V
 VARIABLE _EXT4-SM-CTX
@@ -22080,9 +22224,7 @@ VARIABLE _EXT4-SM-CTX
 
 \ Publish MODE, and with it whether the instance defers durability.
 : _EXT4-SM-SET  ( mode -- )
-    DUP _EXT4-SM-CTX @ _EXT4-C.MODE + !
-    _EXT4-SM-V @ V.FLAGS DUP @ VFS-F-DEFER-DURABLE INVERT AND
-    ROT EXT4-MODE-NORMAL = IF VFS-F-DEFER-DURABLE OR THEN SWAP ! ;
+    _EXT4-SM-CTX @ _EXT4-C.MODE + !  _EXT4-SM-CTX @ _EXT4-MODE-FLAGS ;
 
 : _EXT4-SM-COMMIT  ( -- ior )
     _EXT4-SM-CTX @ _EXT4-C.J.WRITER + @ ?DUP 0= IF 0 EXIT THEN
@@ -22091,11 +22233,15 @@ VARIABLE _EXT4-SM-CTX
 \ EXT4-SAFE-MODE? ( vfs -- mode why ior )
 \   The mount's mode, EXT4-MODE-SAFE, EXT4-MODE-NORMAL or
 \   EXT4-MODE-LATCHED, and the first reason a failed check gave for
-\   latching safe mode, or 0.  The reason stays after an override.
+\   latching safe mode, one of EXT4-WHY-READBACK, -LOG, -PROOF and -STATE,
+\   or 0.  The reason stays after an override.  It answers for any mounted
+\   instance, one whose writer faulted included, since that fault is what
+\   a latch's reason explains.
 : EXT4-SAFE-MODE?  ( vfs -- mode why ior )
-    _EXT4-SM-ENTRY ?DUP IF 0 0 ROT EXIT THEN
-    _EXT4-SM-CTX @ _EXT4-C.MODE + @
-    _EXT4-SM-CTX @ _EXT4-C.SAFE-WHY + @ 0 ;
+    DUP 0= IF DROP 0 0 VFS-E-INVALID EXIT THEN
+    DUP V.LIFECYCLE @ VFS-L-MOUNTED <> IF DROP 0 0 VFS-E-STALE EXIT THEN
+    V.BCTX @ ?DUP 0= IF 0 0 VFS-E-STALE EXIT THEN
+    DUP _EXT4-C.MODE + @ SWAP _EXT4-C.SAFE-WHY + @ 0 ;
 
 \ EXT4-SET-SAFE-MODE? ( flag vfs -- ior )
 \   Put the mounted volume in safe mode when FLAG is true, committing its
@@ -22123,15 +22269,13 @@ VARIABLE _EXT4-SM-CTX
     EXT4-MODE-NORMAL _EXT4-SM-SET 0 ;
 
 \ Latch safe mode for the rest of the session, for the nonzero reason WHY,
-\ after committing the open transaction.  The first reason stays.  A
-\ commit that fails leaves the mode as it was and answers its ior.
+\ after committing the open transaction, and answer the commit's ior.
+\ The first reason stays.  The mode latches whatever the commit answers;
+\ while the open transaction still holds callbacks, the instance keeps
+\ deferring durability, and the next mutation or sync commits it first.
 : _EXT4-LATCH-SAFE  ( why vfs -- ior )
     _EXT4-SM-ENTRY ?DUP IF NIP EXIT THEN
-    _EXT4-SM-CTX @ _EXT4-C.SAFE-WHY + @ 0= IF
-        DUP _EXT4-SM-CTX @ _EXT4-C.SAFE-WHY + !
-    THEN DROP
-    _EXT4-SM-COMMIT ?DUP IF EXIT THEN
-    EXT4-MODE-LATCHED _EXT4-SM-SET 0 ;
+    _EXT4-SM-COMMIT SWAP _EXT4-SM-CTX @ _EXT4-LATCH-CTX ;
 
 : _EXT4-UNMOUNT  ( flags vfs -- ior )
     _EXT4-UM-V ! DROP
@@ -23679,10 +23823,11 @@ VARIABLE _XP-EXPECT
     _EXT4-NMC-CLOSE ;
 
 : _XW-PROVE  ( -- ior )
+    _XW-CTX @ _EXT4-MAP-PROOFS? 0= IF 0 EXIT THEN
     0 _XP-BASE !
     _XW-OVERWRITES @ _XN-EXISTING @ + _XP-EXPECT !
-    _XP-COLLECT ?DUP IF EXIT THEN
-    _XP-MAP-CHECK ;
+    _XP-COLLECT ?DUP 0= IF _XP-MAP-CHECK THEN
+    EXT4-WHY-PROOF _XW-CTX @ _EXT4-ANOMALY ;
 
 \ ---------------------------------------------------------------------
 \  Mounted write engine
@@ -28485,11 +28630,12 @@ VARIABLE _XT-NEW-FREE
 \ The freed runs, the zeroed tail and every edited tree node must be mapped
 \ exactly once by the target.
 : _XT-PROVE  ( -- ior )
+    _XW-CTX @ _EXT4-MAP-PROOFS? 0= IF 0 EXIT THEN
     _XR-FREED @ _XP-BASE !
     _XW-OVERWRITES @ _XN-EXISTING @ + _XR-DATA @ + _XR-NODES @ +
     _XP-EXPECT !
-    _XP-COLLECT ?DUP IF EXIT THEN
-    _XP-MAP-CHECK ;
+    _XP-COLLECT ?DUP 0= IF _XP-MAP-CHECK THEN
+    EXT4-WHY-PROOF _XW-CTX @ _EXT4-ANOMALY ;
 
 \ ---------------------------------------------------------------------
 \  Orphan release and a linked record's final cleanup
@@ -29331,11 +29477,12 @@ CREATE _XS-INODE-SNAPSHOT _EXT4-MAX-INODE ALLOT
     0 ;
 
 : _XS-MAP-CHECK  ( -- ior )
+    _XS-CTX @ _EXT4-MAP-PROOFS? 0= IF 0 EXIT THEN
     _XS-CTX @ _XS-WRITER @ _EXT4-NMC-BEGIN ?DUP IF EXIT THEN
     _XS-INO @ _XS-HOME @ _XS-OFF @ _EXT4-NMC-RETAINED _EXT4-NMC-OLD
     _EXT4-NMC-BITMAPS
     _XS-INO @ _XS-HOME @ _XS-OFF @ _EXT4-NMC-RETAINED _EXT4-NMC-NEW
-    _EXT4-NMC-END ;
+    _EXT4-NMC-END EXT4-WHY-PROOF _XS-CTX @ _EXT4-ANOMALY ;
 
 : _EXT4-JTX-STAGE-SETATTR  ( transaction -- ior )
     DUP _XS-WRITER ! _EXT4-JTX-MUTABLE? ?DUP IF EXIT THEN

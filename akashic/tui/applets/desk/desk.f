@@ -3947,10 +3947,54 @@ VARIABLE _DESK-SETTLED
 
 : _DESK-INPUT-NOTE  ( -- )  MS@ _DESK-LAST-INPUT !  0 _DESK-SETTLED ! ;
 
+\ A volume's driver may hold it in safe mode for the rest of the session
+\ once a check that only a bug or a dishonest device can fail has found
+\ corruption (places.f, PLACES-SAFE-WHY).  After each settle Desk looks,
+\ and says it once, beside its own safe mode: the volume's name and the
+\ driver's reason.  The notice is built in a heap block sized to its
+\ parts, which goes back once it is said, since the toast keeps its own
+\ copy; when memory cannot hold the block, a fixed notice says the same
+\ without the parts.
+10000 CONSTANT _DESK-VOLUME-NOTICE-MS
+VARIABLE _DESK-VOLUME-SAID
+0 _DESK-VOLUME-SAID !
+VARIABLE _DVN-A
+VARIABLE _DVN-U
+VARIABLE _DVN-WHY-A
+VARIABLE _DVN-WHY-U
+VARIABLE _DVN-VOL
+
+: _DESK-VOLUME-LEAD$  ( -- a u )  S" Volume " ;
+: _DESK-VOLUME-IS$  ( -- a u )  S"  is in safe mode: " ;
+: _DESK-VOLUME-TAIL$  ( -- a u )
+    S" . Each change now reaches the drive before it returns, and every check runs." ;
+: _DESK-VOLUME-SHORT$  ( -- a u )
+    S" A volume is in safe mode after a check failed: each change now reaches the drive before it returns." ;
+: _DVN+  ( a u -- )  _DVN-A @ _DVN-U @ + SWAP DUP _DVN-U +! MOVE ;
+
+: _DESK-SAY-VOLUME-SAFE  ( -- )
+    _DESK-VOLUME-SAID @ IF EXIT THEN
+    PLACES-SAFE-WHY DUP 0= IF DROP 2DROP EXIT THEN
+    _DVN-VOL ! _DVN-WHY-U ! _DVN-WHY-A !
+    -1 _DESK-VOLUME-SAID !
+    _DESK-VOLUME-LEAD$ NIP _DVN-VOL @ PVOL-NAME NIP +
+    _DESK-VOLUME-IS$ NIP + _DVN-WHY-U @ + _DESK-VOLUME-TAIL$ NIP +
+    DUP ALLOCATE IF
+        2DROP _DESK-VOLUME-SHORT$ _DESK-VOLUME-NOTICE-MS ASHELL-TOAST-WARNING
+        EXIT
+    THEN
+    _DVN-A ! DROP 0 _DVN-U !
+    _DESK-VOLUME-LEAD$ _DVN+  _DVN-VOL @ PVOL-NAME _DVN+
+    _DESK-VOLUME-IS$ _DVN+  _DVN-WHY-A @ _DVN-WHY-U @ _DVN+
+    _DESK-VOLUME-TAIL$ _DVN+
+    _DVN-A @ _DVN-U @ _DESK-VOLUME-NOTICE-MS ASHELL-TOAST-WARNING
+    _DVN-A @ FREE ;
+
 : _DESK-SETTLE-TICK  ( -- )
     _DESK-SETTLED @ IF EXIT THEN
     MS@ _DESK-LAST-INPUT @ - DESK-SETTLE-QUIET-MS @ < IF EXIT THEN
-    -1 _DESK-SETTLED !  PLACES-SETTLE DROP ;
+    -1 _DESK-SETTLED !  PLACES-SETTLE DROP
+    _DESK-SAY-VOLUME-SAFE ;
 
 \ --- Event ---
 \

@@ -92007,7 +92007,7 @@ def test_ext4_jbd2_map_service_is_private_acyclic_unit() -> None:
         "_EXT4-JOURNAL-MAP@": 3,
         "_EXT4-JOURNAL-MAP-UNIQUE?": 1,
         "_EXT4-JOURNAL-DATA?": 6,
-        "_EXT4-READ-JBLOCK": 30,
+        "_EXT4-READ-JBLOCK": 26,
         "_EXT4-WRITE-JBLOCK": 21,
         "_EXT4-JOURNAL-NEXT": 7,
         "_EXT4-JOURNAL-ADVANCE": 3,

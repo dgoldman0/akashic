@@ -48,8 +48,8 @@ pack-size-bytes = 0
 #  User volume
 # ---------------------------------------------------------
 [user-volume]
-# Safe mode makes each change durable before its call
-# returns, at a cost in speed and in writes to the drive;
-# normal mode makes changes durable at each save, and Desk
-# writes them home once input has been quiet.
+# Safe mode makes each change durable before it returns and
+# runs the driver's checks that can only find a bug, at a
+# cost in speed and in writes to the drive; normal mode
+# makes changes durable at each save.
 safe-mode = false

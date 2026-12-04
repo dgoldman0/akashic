@@ -49,13 +49,15 @@ REQUIRE ../string.f
 \ =====================================================================
 
 \ A volume: its instance while attached, the reason its mount was
-\ refused, the word that settles it, and its name after the fields.
+\ refused, the word that settles it, the word that says why its driver
+\ holds it in safe mode, and its name after the fields.
 : _PV.NEXT     ( volume -- a ) ;
 : _PV.VFS      ( volume -- a )  8 + ;
 : _PV.REFUSAL  ( volume -- a ) 16 + ;
 : _PV.NAME-U   ( volume -- a ) 24 + ;
 : _PV.SETTLE   ( volume -- holds: xt( vfs -- ior ) ) 32 + ;
-: _PV.NAME     ( volume -- a ) 40 + ;
+: _PV.SAFE-WHY ( volume -- holds: xt( vfs -- c-addr u ) ) 40 + ;
+: _PV.NAME     ( volume -- a ) 48 + ;
 
 \ A declared place: its name and then its folder follow the fields.  The
 \ label is a block of its own, since it may be set after the declaration.
@@ -146,9 +148,10 @@ VARIABLE _PL-CHANGES     0 _PL-CHANGES !
 : PLACES-VOLUME  ( name-a name-u -- volume ior )
     2DUP PLACE-NAME-VALID? 0= IF 2DROP 0 VFS-E-INVALID EXIT THEN
     2DUP _PL-VOLUME-FIND ?DUP IF NIP NIP 0 EXIT THEN
-    DUP 40 + ALLOCATE IF DROP 2DROP 0 VFS-E-NOMEM EXIT THEN
+    DUP 48 + ALLOCATE IF DROP 2DROP 0 VFS-E-NOMEM EXIT THEN
     >R                                          ( name-a name-u  R: volume )
     0 R@ _PV.VFS !  0 R@ _PV.REFUSAL !  0 R@ _PV.SETTLE !
+    0 R@ _PV.SAFE-WHY !
     DUP R@ _PV.NAME-U !
     R@ _PV.NAME SWAP CMOVE
     _PL-VOLUMES @ R@ _PV.NEXT !  R@ _PL-VOLUMES !
@@ -169,15 +172,16 @@ VARIABLE _PL-CHANGES     0 _PL-CHANGES !
 \ PVOL-REFUSE ( ior volume -- )   The mount failed, for the reason IOR.
 : PVOL-REFUSE  ( ior volume -- )
     DUP 0= IF 2DROP EXIT THEN
-    0 OVER _PV.VFS !  0 OVER _PV.SETTLE !
+    0 OVER _PV.VFS !  0 OVER _PV.SETTLE !  0 OVER _PV.SAFE-WHY !
     SWAP ?DUP 0= IF VFS-E-IO THEN SWAP _PV.REFUSAL !
     _PL-CHANGED ;
 
 \ PVOL-DETACH ( volume -- )   The volume is no longer mounted, and its
-\ settle word goes with the instance.
+\ settle and safe-mode words go with the instance.
 : PVOL-DETACH  ( volume -- )
     DUP 0= IF DROP EXIT THEN
-    0 OVER _PV.VFS !  0 OVER _PV.SETTLE !  0 SWAP _PV.REFUSAL !
+    0 OVER _PV.VFS !  0 OVER _PV.SETTLE !  0 OVER _PV.SAFE-WHY !
+    0 SWAP _PV.REFUSAL !
     _PL-CHANGED ;
 
 : PVOL-VFS   ( volume -- vfs | 0 )  _PV.VFS @ ;
@@ -209,6 +213,30 @@ VARIABLE _PL-SETTLE-IOR
         _PV.NEXT @
     REPEAT
     DROP _PL-SETTLE-IOR @ ;
+
+\ PVOL-SAFE-WHY! ( xt volume -- )
+\   The word, ( vfs -- c-addr u ), that says why the volume's driver holds
+\   it in safe mode for the rest of the session after a check failed, or
+\   answers 0 0 while it does not, as the user volume's reads ext4's
+\   EXT4-SAFE-MODE?.  0 for none.  It belongs to the attached instance as
+\   the settle word does.
+: PVOL-SAFE-WHY!  ( xt volume -- )
+    DUP 0= IF 2DROP EXIT THEN  _PV.SAFE-WHY ! ;
+
+\ PLACES-SAFE-WHY ( -- c-addr u volume | 0 0 0 )
+\   The first attached volume whose driver holds it in safe mode after a
+\   failed check, with the reason its safe-mode word gives.  Desk says it
+\   beside its own safe mode.
+: PLACES-SAFE-WHY  ( -- c-addr u volume | 0 0 0 )
+    _PL-VOLUMES @
+    BEGIN DUP WHILE
+        DUP _PV.VFS @ 0<> OVER _PV.SAFE-WHY @ 0<> AND IF
+            DUP >R DUP _PV.VFS @ SWAP _PV.SAFE-WHY @ EXECUTE
+            DUP IF R> EXIT THEN 2DROP R>
+        THEN
+        _PV.NEXT @
+    REPEAT
+    DROP 0 0 0 ;
 
 \ =====================================================================
 \  Declarations

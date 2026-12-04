@@ -1810,8 +1810,9 @@ holds `safe-mode` under `[user-volume]`, which the boot reads itself,
 through the settings disk's `SETDISK-BOOL?`, before it mounts the user
 volume, since the volume mounts before Desk reads its settings: true mounts
 the volume in safe mode, where each change is durable when its call
-returns, and false or absent in normal mode, where each save makes its
-changes durable ([user-volume.md](../utils/fs/user-volume.md#journal-mode)).
+returns and the driver runs the checks that can only find a bug, and false
+or absent in normal mode, where each save makes its changes durable
+([user-volume.md](../utils/fs/user-volume.md#journal-mode)).
 
 ### 9.2 The occasional full refresh
 

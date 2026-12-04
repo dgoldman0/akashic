@@ -33,9 +33,13 @@
 \  next sync, unless USERVOL-SAFE-MODE! asked for safe mode, where each
 \  change is durable when its call returns; the boot reads the choice
 \  from the settings disk.  Desk may change the mode later through the
-\  driver (EXT4-SET-SAFE-MODE?).  The volume settles, committing its
-\  changes and writing its journal home, when the places registry asks
-\  (PLACES-SETTLE), which Desk does once input has been quiet.
+\  driver (EXT4-SET-SAFE-MODE?).  A driver check that only a bug or a
+\  dishonest device can fail holds the volume in safe mode for the rest of
+\  the session, a mount's own recovery included, and the registry then
+\  answers why (PLACES-SAFE-WHY), which Desk says.  The volume settles,
+\  committing its changes and writing its journal home, when the places
+\  registry asks (PLACES-SETTLE), which Desk does once input has been
+\  quiet.
 \
 \  docs/utils/fs/user-volume.md describes the module and the volume.
 \ =====================================================================
@@ -147,6 +151,13 @@ VARIABLE _USERVOL-SAFE     0 _USERVOL-SAFE !
 \   leaves the volume missing; otherwise the reason the mount was
 \   refused, which the registry records.  VFS-E-BUSY when it is mounted
 \   already.
+\ Why the driver holds the volume in safe mode after a check failed, or
+\ 0 0 while it does not.
+: _USERVOL-SAFE-WHY  ( vfs -- c-addr u )
+    EXT4-SAFE-MODE? IF 2DROP 0 0 EXIT THEN
+    SWAP EXT4-MODE-LATCHED <> IF DROP 0 0 EXIT THEN
+    EXT4-SAFE-WHY$ ;
+
 : USERVOL-MOUNT  ( arena-bytes -- ior )
     _USERVOL-VFS @ IF DROP VFS-E-BUSY EXIT THEN
     S" user" PLACES-VOLUME ?DUP IF NIP NIP EXIT THEN _USERVOL-RECORD !
@@ -166,12 +177,16 @@ VARIABLE _USERVOL-SAFE     0 _USERVOL-SAFE !
     ?DUP IF NIP _USERVOL-REFUSE EXIT THEN
     _USERVOL-V !
     _USERVOL-BIND ?DUP IF _USERVOL-REFUSE EXIT THEN
+    \ A mount whose recovery found such a fault stays in safe mode, which
+    \ normal mode's request then answers busy.
     _USERVOL-SAFE @ _USERVOL-V @ EXT4-SET-SAFE-MODE?
+    DUP VFS-E-BUSY = _USERVOL-SAFE @ 0= AND IF DROP 0 THEN
     ?DUP IF _USERVOL-REFUSE EXIT THEN
     \ A volume `user` attached to another instance keeps it.
     _USERVOL-V @ _USERVOL-RECORD @ PVOL-ATTACH ?DUP IF
         _USERVOL-RELEASE EXIT
     THEN
     ['] EXT4-CHECKPOINT _USERVOL-RECORD @ PVOL-SETTLE!
+    ['] _USERVOL-SAFE-WHY _USERVOL-RECORD @ PVOL-SAFE-WHY!
     _USERVOL-V @ _USERVOL-VFS !
     0 ;

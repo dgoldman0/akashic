@@ -141,6 +141,8 @@ PVOL-REFUSE     ( ior volume -- )
 PVOL-DETACH     ( volume -- )
 PVOL-SETTLE!    ( xt volume -- )                  xt: ( vfs -- ior )
 PLACES-SETTLE   ( -- ior )
+PVOL-SAFE-WHY!  ( xt volume -- )                  xt: ( vfs -- c-addr u )
+PLACES-SAFE-WHY ( -- c-addr u volume | 0 0 0 )
 PLACES-DECLARE  ( name-a name-u folder-a folder-u access volume -- decl ior )
 PLACE-LABEL!    ( label-a label-u decl -- ior )
 PLACE-REQUIRED! ( flag decl -- )
@@ -165,7 +167,12 @@ replay; `PLACES-SETTLE` runs each attached volume's, all of them whatever
 any answers, and returns the first failure's ior. The word belongs to the
 attached instance, so a detach or a refused mount clears it. The user
 volume's is ext4's `EXT4-CHECKPOINT`, and Desk settles the volumes once
-input has been quiet. `PLACES-CHECK`
+input has been quiet. The module may also give it a word with
+`PVOL-SAFE-WHY!` that says why the volume's driver holds it in safe mode
+for the rest of the session after a check failed, or answers 0 0;
+`PLACES-SAFE-WHY` answers the first attached volume with such a reason,
+which Desk says on screen. It belongs to the attached instance as the
+settle word does. `PLACES-CHECK`
 answers the first required place that is unavailable, with its status, or
 0 0. `PLSET-GRANT` refuses an access wider than the declaration's and a
 second grant of the same place. `PLSET-GRANT-IN` grants a place's

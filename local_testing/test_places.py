@@ -479,6 +479,24 @@ def test_settling_runs_each_attached_volumes_settle_word():
     ], [0, 0, 0, 1, 0, 2, IO, 13, 0, 14])
 
 
+def test_a_volume_held_in_safe_mode_says_why():
+    # The first attached volume whose safe-mode word gives a reason is named
+    # with it; a volume whose word gives none, or that is not attached, is
+    # passed by; a detach takes the word away.
+    expect([
+        'VARIABLE HELD',
+        ': T-WHY-A  ( vfs -- c-addr u )  DROP HELD @ IF S" held" ELSE 0 0 THEN ;',
+        ': T-WHY-B  ( vfs -- c-addr u )  DROP S" detached" ;',
+        ': T  0 HELD !',
+        '     PLACES-SAFE-WHY . . .',
+        "     ['] T-WHY-A PVA @ PVOL-SAFE-WHY!  ['] T-WHY-B PVB @ PVOL-SAFE-WHY!",
+        '     PLACES-SAFE-WHY . . .',
+        '     -1 HELD !  PLACES-SAFE-WHY PVA @ = . TYPE SPACE',
+        '     PVA @ PVOL-DETACH  PLACES-SAFE-WHY . . .',
+        '     VA @ PVA @ PVOL-ATTACH DROP ;',
+        'T',
+    ], [0, 0, 0, 0, 0, 0, -1, "held", 0, 0, 0])
+
 def test_a_missing_folder_and_the_required_check():
     expect([
         'VARIABLE D-GHOST  VARIABLE P-GHOST',

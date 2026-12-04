@@ -11,7 +11,11 @@ open transaction's.  FSYNC and SYNCFS commit the open transaction as one
 JBD2 transaction and leave it in the journal, as Linux's fsync and syncfs
 commit the running transaction; EXT4-CHECKPOINT commits it and writes the
 journal home.  The instance then keeps VFS-CAP-ATOMIC-MUTATIONS and leaves
-VFS-CAP-DURABLE-MUTATIONS out.
+VFS-CAP-DURABLE-MUTATIONS out.  Safe mode also runs the checks that can
+only find a bug, a device handing back other bytes than it was given, or
+another writer, such as a checkpoint's reread of every home it wrote; one
+that finds corruption latches safe mode for the rest of the session with
+its reason, which a medium that misreads one block shows.
 
 The cases run on the 64 MiB fixture volume through test_vfs_replace_ext4.py's
 machine, which records every block a run writes, with a writer arena four
@@ -52,7 +56,8 @@ SEEDS = jl.SEEDS
 # each.  NM-MODE prints the mode's ior, why it is latched and the mode;
 # NM-OPEN the open transaction's active images and revokes and the
 # transactions the journal keeps; NM-CAPS whether the instance claims
-# durable and atomic mutations.
+# durable and atomic mutations; NM-IHOME the inode-table block that holds
+# /log.txt's inode.
 _WORDS = (
     "VARIABLE NM-FD",
     ': NM-MODE SVT-V @ EXT4-SAFE-MODE? ." [mode " . . . ." ]" ;',
@@ -60,6 +65,16 @@ _WORDS = (
     ': NM-LATCH SVT-V @ _EXT4-LATCH-SAFE ." [latch " . ." ]" ;',
     ': NM-LEAVE SVT-V @ EXT4-LEAVE-SAFE-LATCH? ." [leave " . ." ]" ;',
     ': NM-BUSY VFS-E-BUSY ." [busy " . ." ]" ;',
+    ': NM-CORRUPT VFS-E-CORRUPT ." [corrupt " . ." ]" ;',
+    (
+        ': NM-IHOME S" /log.txt" SVT-V @ VFS-RESOLVE IN.BID @ '
+        'SVT-V @ _EXT4-CTX _EXT4-LOAD-INODE ." [ihome " . '
+        '_EXT4-IR-BLOCK @ . ." ]" ;'
+    ),
+    (
+        ': NM-WHY 0 EXT4-SAFE-WHY$ NIP EXT4-WHY-STATE 1+ 1 DO '
+        'I EXT4-SAFE-WHY$ NIP 0<> AND LOOP ." [why " 0<> . ." ]" ;'
+    ),
     (
         ": NM-OPEN SVT-V @ _EXT4-CTX _EXT4-C.J.WRITER + @ "
         '." [open " DUP _EXT4-JWR.OOV-ACTIVE + @ . '
@@ -403,6 +418,57 @@ def test_the_mode_changes_while_the_volume_is_mounted(
         )
     finally:
         machine.close()
+
+
+def _misread_checkpoint(volume: bytes, *, normal: bool):
+    """Create /log.txt, append to it and checkpoint, on a medium that hands
+    back another last byte for the inode-table block holding /log.txt's
+    inode after each write of it.  The checkpoint writes that block home;
+    no reload reads it.  Returns what the checkpoint answered, the mode
+    record, and whether the medium holds the changed byte."""
+    machine = _machine(volume, normal=normal)
+    try:
+        # Every latch reason, and an unknown one, has words to say it.
+        assert machine.one("NM-WHY", "why") == ["-1"]
+        corrupt = machine.one("NM-CORRUPT", "corrupt")
+        assert machine.one("JL-MK", "mk") == ["0"]
+        assert machine.one("JL-OPEN", "open") == ["-1"]
+        loaded, home = machine.one("NM-IHOME", "ihome")
+        assert loaded == "0"
+        offset = int(home) * _BLOCK
+        machine.misread_home(offset)
+        _append(machine, SEEDS[0])
+        answered = machine.one("JL-CP", "cp")
+        mode = machine.one("NM-MODE", "mode")
+        written = [left for at, _, left in machine.writes if at == offset]
+        changed = bool(written) and (
+            machine.media[offset + _BLOCK - 1] != written[-1][_BLOCK - 1]
+        )
+        return answered, corrupt, mode, changed
+    finally:
+        machine.close()
+
+
+def test_safe_mode_reads_each_home_back_and_latches_on_a_misread(
+    document_volume: bytes,
+) -> None:
+    """Rereading a home after the checkpoint wrote it can only find a bug or
+    a device that hands back other bytes than it was given, so safe mode
+    alone runs it.  In safe mode the misread faults the checkpoint and
+    latches safe mode, with the read-back as its reason; normal mode never
+    reads the block back, and its checkpoint completes in normal mode."""
+    answered, corrupt, mode, changed = _misread_checkpoint(
+        document_volume, normal=False
+    )
+    assert changed
+    assert answered == corrupt
+    assert mode == ["0", "1", "2"]
+    answered, _, mode, changed = _misread_checkpoint(
+        document_volume, normal=True
+    )
+    assert changed
+    assert answered == ["0"]
+    assert mode == ["0", "0", "1"]
 
 
 def test_a_save_publishes_by_rename_and_syncs(

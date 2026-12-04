@@ -65,8 +65,9 @@ arena, the volume and the unit, so a later call can try again. A volume
 
 The volume mounts in normal mode, where each change becomes durable at the
 next sync, which every save takes, unless `USERVOL-SAFE-MODE!` asked for
-safe mode, where each change is durable when its call returns, at a cost in
-speed and in writes to the drive
+safe mode, where each change is durable when its call returns and the
+driver runs the checks that can only find a bug, at a cost in speed and in
+writes to the drive
 ([vfs-ext4.md](drivers/vfs-ext4.md#normal-and-safe-modes)). The boot reads
 the choice from the settings disk's `system.toml` before it mounts the
 volume, since the volume mounts before Desk reads its settings:
@@ -79,10 +80,16 @@ safe-mode = false
 A key that is missing, or is not a boolean, means normal mode. Desk owns
 any later change of the mode while the volume is mounted, through the
 driver's `EXT4-SET-SAFE-MODE?`, which takes effect at once; no Desk event
-changes it yet. The module registers the driver's `EXT4-CHECKPOINT` as the
-volume's settle word with the places registry (`PVOL-SETTLE!`), so Desk's
-`PLACES-SETTLE`, once input has been quiet, commits the volume's changes
-and writes its journal home.
+changes it yet. A driver check that only a bug, a dishonest device or
+another writer can fail holds the volume in safe mode for the rest of the
+session once it finds corruption, and a mount whose own recovery found such
+a fault stays in safe mode whatever the settings ask. The module registers
+the driver's `EXT4-CHECKPOINT` as the volume's settle word with the places
+registry (`PVOL-SETTLE!`), so Desk's `PLACES-SETTLE`, once input has been
+quiet, commits the volume's changes and writes its journal home, and a word
+that answers the driver's reason for holding it in safe mode
+(`PVOL-SAFE-WHY!`, from `EXT4-SAFE-MODE?` and `EXT4-SAFE-WHY$`), which Desk
+says on screen.
 
 ## The volume's format
 
