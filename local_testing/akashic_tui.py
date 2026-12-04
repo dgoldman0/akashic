@@ -13386,7 +13386,7 @@ DESKTOP_APT1_APPLETS = (
 # with Pad through Desk's own keyring screen and prompt (below).
 DESKTOP_APT1_CHECKS = (
     *DESKTOP_APT1_APPLETS, "small-terminal", "photo", "damaged", "sandbox",
-    "keyring", "account",
+    "keyring", "account", "paste",
 )
 DESKTOP_APT1_APPLET_PROFILES = tuple(
     f"desktop-apt1-{name}" for name in DESKTOP_APT1_CHECKS
@@ -13524,6 +13524,9 @@ PROFILES["desktop-apt1-keyring"] = replace(PROFILES["desktop-apt1-pad"])
 # Desk with Streams, for the journey through the Bluesky account's sheet,
 # which Desk loads the first time it is asked for.
 PROFILES["desktop-apt1-account"] = replace(PROFILES["desktop-apt1-streams"])
+
+# Desk with Pad, for a paste from the host's clipboard into Pad's editor.
+PROFILES["desktop-apt1-paste"] = replace(PROFILES["desktop-apt1-pad"])
 
 # A terminal with little room for retained text.  Pad's empty editor fits
 # it.  Its Open prompt, which leaves the whole screen to residual glyphs, and

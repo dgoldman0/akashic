@@ -4904,6 +4904,66 @@ class KeyringJourney(_AppletJourney):
         return self._done("keyring-started-over", offer)
 
 
+PASTE_TEXT = (
+    "Pasted from the host: http://127.0.0.1/?state=s1&iss=https%3A%2F%2Fexample.test&code=c1"
+)
+
+
+class PasteJourney(_AppletJourney):
+    """Desk with Pad: a line from the host's clipboard pasted into Pad's
+    empty editor as the viewer pastes it, through the ordinary text input
+    marked as a paste, which the rich terminal carries as TEXT events with
+    the paste flag.  Pad's editor holds the line whole, with its caret after
+    it, and CELL shows its start.
+    """
+
+    focus_marker = PAD_ALONE_FOCUS_MARKER
+    (READY, PASTED) = range(2)
+
+    @property
+    def final_stage(self) -> int:
+        return self.PASTED
+
+    @property
+    def final_cell_markers(self) -> tuple[str, ...]:
+        return (self.focus_marker, PASTE_TEXT[:32])
+
+    @staticmethod
+    def _editor(projection):
+        """Pad's editor: of its text areas, the one with keyboard focus."""
+
+        claims = _collection_claims_in(
+            projection, ControlKind.TEXT_AREA, _desk_content_bounds(projection)
+        )
+        focused = [claim for claim in claims if claim.state & ControlState.SELECTED]
+        return focused[0] if len(focused) == 1 else None
+
+    def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
+        if not self._admit(offer, generation, projection, sender):
+            return JourneyProgress()
+        claim = self._editor(projection)
+        if claim is None:
+            return self._wait("Pad's editor")
+        text = _claim_item_text(claim, 1) or ""
+        state = _text_area_pointer_state(claim)
+        if self.stage == self.READY:
+            if text:
+                raise PhysicalDesktopAcceptanceError(
+                    f"Pad did not start with an empty buffer: {text!r}"
+                )
+            return self._step("paste-pad-ready", "paste_text", PASTE_TEXT, self.PASTED,
+                              offer, generation, sender)
+        if not PASTE_TEXT.startswith(text):
+            raise PhysicalDesktopAcceptanceError(
+                f"Pad's pasted line diverged from the text sent: {text!r}"
+            )
+        if text != PASTE_TEXT or state.primary != (1, len(PASTE_TEXT)):
+            return self._wait(
+                f"the pasted line with the caret at its end: {text!r} at {state.primary!r}"
+            )
+        return self._done("paste-pad-pasted", offer)
+
+
 ACCOUNT_TITLE = "Bluesky"
 ACCOUNT_SIGNED_OUT = "Not signed in to Bluesky"
 ACCOUNT_SIGN_IN_ROW = "Sign in"
@@ -5042,6 +5102,7 @@ def applet_journey(
         "sandbox": SandboxJourney,
         "keyring": KeyringJourney,
         "account": AccountJourney,
+        "paste": PasteJourney,
     }
     if name not in journeys:
         raise ValueError(f"no journey for Desk with only {name!r}")

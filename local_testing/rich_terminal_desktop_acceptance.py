@@ -7823,6 +7823,12 @@ def _request_acceptance_input(
         params["key"] = value
     elif method == "send_text":
         params["text"] = value
+    elif method == "paste_text":
+        # A paste goes as the viewer sends one: the ordinary text input,
+        # marked as a paste.
+        rpc_method = "send_text"
+        params["text"] = value
+        params["paste"] = True
     elif method == "activate_pad_file_menu":
         if value != PAD_FILE_MENU_EVIDENCE:
             raise PhysicalDesktopAcceptanceError(
