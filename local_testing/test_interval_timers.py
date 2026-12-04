@@ -263,6 +263,11 @@ WALL_CLOCK_READS = {
     "akashic/tui/applets/agent/dispatch.f": (
         {"DT-NOW-MS": 1}, "a scheduled run's record says when it ran, read only once set",
     ),
+    "akashic/tui/applets/streams/streams.f": (
+        {"DT-NOW-MS": 1},
+        "a feed source's changes and refreshes are stamped with calendar instants, "
+        "which its cards and events show; fetch deadlines use MS@",
+    ),
     "akashic/utils/fs/user-volume.f": (
         {"EPOCH@": 1}, "the ext4 writer's clock stamps inode times, which are calendar instants",
     ),
