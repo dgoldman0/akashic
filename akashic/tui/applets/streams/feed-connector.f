@@ -50,6 +50,7 @@ REQUIRE ../../../syndication/json-feed.f
 REQUIRE ../../../syndication/rss.f
 REQUIRE ../../../syndication/atom.f
 REQUIRE ../../../utils/chunk-arena.f
+REQUIRE ../../../utils/merge-sort.f
 REQUIRE ../../../math/sha3.f
 REQUIRE flow-core.f
 REQUIRE operational-subscription.f
@@ -584,60 +585,12 @@ CREATE _FCX-LENGTH 8 ALLOT
     R> DROP SYN-S-OK ;
 
 \ ---------------------------------------------------------------------
-\ Sorting the items by identity: a stable bottom-up merge sort of their
-\ addresses, so the first of two items sharing an identity comes first.
+\ Sorting the items by identity: the stable sort keeps the first of two
+\ items sharing an identity first.
 \ ---------------------------------------------------------------------
 
 : _FEEDC-ID<=  ( item-a item-b -- flag )
     FEEDC-ITEM.IDENTITY 32 ROT FEEDC-ITEM.IDENTITY 32 COMPARE 0< 0= ;
-
-VARIABLE _FMS-W
-VARIABLE _FMS-I
-VARIABLE _FMS-L
-VARIABLE _FMS-M
-VARIABLE _FMS-H
-VARIABLE _FMS-A
-VARIABLE _FMS-B
-VARIABLE _FMS-K
-VARIABLE _FMS-O
-
-\ Merge SRC[L,M) and SRC[M,H) into DST[L,H).
-: _FEEDC-MERGE  ( src dst -- )
-    _FMS-B ! _FMS-A !
-    _FMS-L @ _FMS-I ! _FMS-M @ _FMS-K ! _FMS-L @
-    BEGIN DUP _FMS-H @ < WHILE
-        _FMS-I @ _FMS-M @ < IF
-            _FMS-K @ _FMS-H @ < IF
-                _FMS-I @ CELLS _FMS-A @ + @
-                _FMS-K @ CELLS _FMS-A @ + @ _FEEDC-ID<= 0=
-            ELSE 0 THEN
-        ELSE -1 THEN
-        IF
-            _FMS-K @ CELLS _FMS-A @ + @ 1 _FMS-K +!
-        ELSE
-            _FMS-I @ CELLS _FMS-A @ + @ 1 _FMS-I +!
-        THEN
-        OVER CELLS _FMS-B @ + !
-        1+
-    REPEAT DROP ;
-
-\ Sort N item addresses in INDEX, with SCRATCH of the same size.
-: _FEEDC-SORT  ( index scratch n -- )
-    >R OVER _FMS-O ! 1 _FMS-W !
-    BEGIN _FMS-W @ R@ < WHILE
-        0 _FMS-L !
-        BEGIN _FMS-L @ R@ < WHILE
-            _FMS-L @ _FMS-W @ + R@ MIN _FMS-M !
-            _FMS-M @ _FMS-W @ + R@ MIN _FMS-H !
-            2DUP _FEEDC-MERGE
-            _FMS-W @ 2* _FMS-L +!
-        REPEAT
-        SWAP
-        _FMS-W @ 2* _FMS-W !
-    REPEAT
-    \ The last pass's output is now first: move it home if it is not.
-    DROP DUP _FMS-O @ = IF DROP R> DROP EXIT THEN
-    _FMS-O @ R> CELLS MOVE ;
 
 \ ---------------------------------------------------------------------
 \ Building the refresh: latest items, marks, departures and returns
@@ -900,7 +853,7 @@ VARIABLE _FCB-NM
     _FCX-ITEMS !
     _FEEDC-TABLES ?DUP IF EXIT THEN
     _FEEDC-ITEMS-FILL ?DUP IF EXIT THEN
-    _FCX-INDEX @ _FCX-SCRATCH @ _FCX-N @ _FEEDC-SORT
+    _FCX-INDEX @ _FCX-SCRATCH @ _FCX-N @ ['] _FEEDC-ID<= MSORT
     _FEEDC-LATEST-BUILD ?DUP IF EXIT THEN
     _FEEDC-DEPARTURES-BUILD
     _FEEDC-TITLE
