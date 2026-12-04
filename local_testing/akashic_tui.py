@@ -270,6 +270,7 @@ from toolchain.image.build import (  # noqa: E402, F401  (tests read some throug
     MACHINE_BACKENDS,
     MEGAPAD_NETWORKING_BOOT_LINE,
     MEGAPAD_NETWORKING_CONSUMERS,
+    MEGAPAD_NETWORKING_LINK_LINE,
     MEGAPAD_RICH_TERMINAL_BOOT_LINE,
     MEGAPAD_RICH_TERMINAL_CONSUMERS,
     MEGAPAD_RICH_TERMINAL_MODULE,
@@ -23996,6 +23997,7 @@ def build_image(
     keep_module_source: bool = False,
     user_volume: bool = False,
     user_volume_mib: int = USER_VOLUME_DEFAULT_MIB,
+    network: bool = False,
 ) -> Path:
     """Build PROFILE_NAME's images with the image tool (toolchain.image
     .build.build), at OUTPUT or the profile's default path.
@@ -24004,7 +24006,9 @@ def build_image(
     SHADOW_CHECK, EVERY_FRAME_CHECKS and SAFE_MODE turn those checks on at
     boot.  The other options are build()'s.  These options default to off
     here.  The command line builds the shipping form for the profiles of
-    SHIPPING_FORM_PROFILES unless it is given --linked (:func:`build_form`).
+    SHIPPING_FORM_PROFILES unless it is given --linked (:func:`build_form`),
+    and serve given a network card (--nic) builds a machine that brings the
+    card's link up at boot (NETWORK).
     """
 
     profile, backend = _profile_backend(profile_name, backend)
@@ -24037,6 +24041,7 @@ def build_image(
         user_volume=user_volume,
         user_volume_mib=user_volume_mib,
         fresh_user_volume=True,
+        network=network,
     )
     return target
 
@@ -32215,6 +32220,9 @@ def main() -> int:
         keep_module_source=args.keep_module_source,
         user_volume=user_volume,
         user_volume_mib=args.user_volume_mib,
+        # A served machine with a network card brings its link up at boot;
+        # the smoke profiles that reach a network set their own addresses.
+        network=args.command == "serve" and getattr(args, "nic", None) is not None,
     )
     if args.command == "build":
         return 0

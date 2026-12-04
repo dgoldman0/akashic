@@ -234,6 +234,20 @@ MEGAPAD_NETWORKING_CONSUMERS = frozenset(
     }
 )
 MEGAPAD_NETWORKING_BOOT_LINE = "REQUIRE networking.f"
+# networking.f gives the machine an address and a name server of its own but
+# no gateway, so alone it reaches only its own subnet: a public host's name
+# is asked of 8.8.8.8 as though it were a neighbour, and nobody answers.  The
+# boot of a machine built with a network card (build's NETWORK) configures
+# the link on the line after the load, as MegaPad's own autoexec does: a
+# card whose link is up takes its address, gateway and name server from
+# DHCP.  Without a card, or with its link down, nothing is sent and the boot
+# goes straight on.  Other images leave the link alone: the emulator's card
+# reports its link up with nothing attached, and DHCP would wait out its
+# retries there at every boot.
+MEGAPAD_NETWORKING_LINK_LINE = (
+    ": _boot-net-link  ( -- )  NET-STATUS DUP 128 AND 0= IF DROP EXIT THEN"
+    "  4 AND IF DHCP-START DROP THEN ;  _boot-net-link"
+)
 # Data files a module reads from its origin at run time.  Every image whose
 # module closure holds the module carries them at these paths, beside the
 # profile's own resources: net/web-roots.f reads the pinned global TLS root
@@ -427,6 +441,23 @@ def _forth_line_contains_networking_load(
     return _forth_line_contains_module_load(tokens, command, "networking.f")
 
 
+def _after_networking_load(
+    lines: list[str], token_lines: list[tuple[str, ...]], index: int
+) -> int:
+    """INDEX, or past the networking load standing there and the link
+    configuration that follows it."""
+    if (
+        index < len(token_lines)
+        and len(token_lines[index]) == 2
+        and token_lines[index][0].upper() == "REQUIRE"
+        and token_lines[index][1].lower() == "networking.f"
+    ):
+        index += 1
+        if index < len(lines) and lines[index] == MEGAPAD_NETWORKING_LINK_LINE:
+            index += 1
+    return index
+
+
 def _without_places_boot_lines(lines: list[str]) -> list[str]:
     """LINES without the places declaration, wherever it stands."""
     block = list(PLACES_BOOT_LINES)
@@ -474,14 +505,7 @@ def _with_mp64fs_vfs_platform(
         for index, tokens in enumerate(token_lines)
         if len(tokens) == 1 and tokens[0].upper() == "ENTER-USERLAND"
     )
-    insert_index = userland_index + 1
-    if (
-        insert_index < len(token_lines)
-        and len(token_lines[insert_index]) == 2
-        and token_lines[insert_index][0].upper() == "REQUIRE"
-        and token_lines[insert_index][1].lower() == "networking.f"
-    ):
-        insert_index += 1
+    insert_index = _after_networking_load(lines, token_lines, userland_index + 1)
     lines[insert_index:insert_index] = [
         MP64FS_VFS_PLATFORM_BOOT_LINE, *places_lines
     ]
@@ -489,8 +513,10 @@ def _with_mp64fs_vfs_platform(
     return "\n".join(lines) + suffix
 
 
-def _with_megapad_networking(autoexec: str) -> str:
-    """Require canonical networking.f immediately after entering userland."""
+def _with_megapad_networking(autoexec: str, *, link: bool = False) -> str:
+    """Require canonical networking.f immediately after entering userland.
+    With LINK the machine has a network card, and the next line configures
+    its link (MEGAPAD_NETWORKING_LINK_LINE)."""
     lines = autoexec.splitlines()
     token_lines = [_forth_line_tokens(line) for line in lines]
     if any(
@@ -528,8 +554,21 @@ def _with_megapad_networking(autoexec: str) -> str:
                 "Networking profiles must load networking.f exactly once, "
                 "immediately after entering userland"
             )
+    else:
+        lines.insert(expected_index, MEGAPAD_NETWORKING_BOOT_LINE)
+    link_lines = [
+        index for index, line in enumerate(lines)
+        if line == MEGAPAD_NETWORKING_LINK_LINE
+    ]
+    if link_lines not in ([], [expected_index + 1]):
+        raise RuntimeError(
+            "Networking profiles must configure the link at most once, "
+            "immediately after loading networking.f"
+        )
+    if link and not link_lines:
+        lines.insert(expected_index + 1, MEGAPAD_NETWORKING_LINK_LINE)
+    elif networking_lines:
         return autoexec
-    lines.insert(expected_index, MEGAPAD_NETWORKING_BOOT_LINE)
     suffix = "\n" if autoexec.endswith("\n") else ""
     return "\n".join(lines) + suffix
 
@@ -589,14 +628,7 @@ def _with_megapad_rich_terminal(
             "Rich-terminal profiles must enter userland exactly once before "
             "loading rich-terminal.f"
         )
-    expected_index = userland_lines[0] + 1
-    if (
-        expected_index < len(token_lines)
-        and len(token_lines[expected_index]) == 2
-        and token_lines[expected_index][0].upper() == "REQUIRE"
-        and token_lines[expected_index][1] == "networking.f"
-    ):
-        expected_index += 1
+    expected_index = _after_networking_load(lines, token_lines, userland_lines[0] + 1)
     canonical_block = [
         MEGAPAD_RICH_TERMINAL_BOOT_LINE,
         (
@@ -2089,9 +2121,14 @@ def build(
     session_manifest: bool = False,
     built_from: Mapping[str, object] | None = None,
     session_facts: Mapping[str, object] | None = None,
+    network: bool = False,
 ) -> Path:
     """Build SPEC's boot image at TARGET and the images of its other disks
     beside it, for BACKEND.  NAME names the image in errors and the report.
+
+    NETWORK says the machine has a network card: a boot that loads
+    networking.f then brings the card's link up through DHCP
+    (MEGAPAD_NETWORKING_LINK_LINE).
 
     SAMPLES_FOR gives the files a person works with that the image carries
     (Samples), and ADJUST_AUTOEXEC adds a caller's lines to the boot script
@@ -2163,6 +2200,7 @@ def build(
                     system_volume=system_volume,
                     user_volume=user_volume,
                     user_volume_mib=user_volume_mib,
+                    network=network,
                 )
             token_files = _record_token_files(recorded, spec)
         if not token_files:
@@ -2412,7 +2450,7 @@ def build(
         autoexec, profile.general_xmem_reserve_bytes,
     )
     if requires_networking:
-        autoexec = _with_megapad_networking(autoexec)
+        autoexec = _with_megapad_networking(autoexec, link=network)
     if requires_rich_terminal:
         autoexec = _with_megapad_rich_terminal(
             autoexec, profile.rich_terminal

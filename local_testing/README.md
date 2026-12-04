@@ -922,7 +922,16 @@ harness injects the one canonical packed `networking.f` and loads it with
 KDOS `REQUIRE` immediately after `ENTER-USERLAND`. This avoids re-entering the
 BIOS loader while its KDOS autoboot buffer is still live. Parser-only and
 abstract-I/O profiles omit networking. The system module is neither renamed
-nor linked into an Akashic deployment chunk.
+nor linked into an Akashic deployment chunk. `networking.f` alone sets no
+gateway, so a public host would be sought on the local link and every
+request would wait out its time. A machine built with a network card,
+`serve --nic` or a configuration with its network on, therefore configures
+the link on the next line, as MegaPad's own `autoexec.f` does: a card whose
+link is up, as under `--nic slirp`, takes its address, gateway and name
+server from DHCP, and without one nothing is sent. Other images leave the
+link alone, since the emulator's card reports its link up with nothing
+attached and DHCP would wait out its retries at every boot; the smoke
+profiles that reach a network set their own addresses.
 
 The authoritative profile registry and each journey's assertions live in
 `akashic_tui.py`; `--help` lists the accepted profile names. Profiles are

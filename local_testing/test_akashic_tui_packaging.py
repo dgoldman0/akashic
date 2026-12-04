@@ -113,6 +113,7 @@ from akashic_tui import (  # noqa: E402
     LINK_CHUNK_BYTES,
     MEGAPAD_EVALUATE_SOURCE_MAX_BYTES,
     MEGAPAD_NETWORKING_BOOT_LINE,
+    MEGAPAD_NETWORKING_LINK_LINE,
     MEGAPAD_RICH_TERMINAL_BOOT_LINE,
     MEGAPAD_RICH_TERMINAL_CONSUMERS,
     MEGAPAD_RICH_TERMINAL_MODULE,
@@ -1766,6 +1767,38 @@ def test_networking_boot_load_follows_userland_entry() -> None:
         f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
         "REQUIRE app.f\n"
     )
+    assert _with_megapad_networking(integrated) == integrated
+
+
+def test_a_machine_with_a_network_card_brings_its_link_up_after_the_load() -> None:
+    autoexec = "\\ test autoexec\nENTER-USERLAND\nREQUIRE app.f\n"
+    integrated = _with_megapad_networking(autoexec, link=True)
+    assert integrated == (
+        "\\ test autoexec\n"
+        "ENTER-USERLAND\n"
+        f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
+        f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
+        "REQUIRE app.f\n"
+    )
+    assert _with_megapad_networking(integrated, link=True) == integrated
+    assert _with_megapad_networking(integrated) == integrated
+
+
+def test_networking_link_takes_dhcp_only_from_a_card_whose_link_is_up() -> None:
+    # networking.f leaves the gateway unset, so a machine with a network card
+    # configures its link as MegaPad's autoexec does; without a card, or
+    # with its link down, it sends nothing.
+    assert len(MEGAPAD_NETWORKING_LINK_LINE) <= 255
+    assert MEGAPAD_NETWORKING_LINK_LINE.split() == [
+        ":", "_boot-net-link", "(", "--", ")",
+        "NET-STATUS", "DUP", "128", "AND", "0=", "IF", "DROP", "EXIT", "THEN",
+        "4", "AND", "IF", "DHCP-START", "DROP", "THEN", ";",
+        "_boot-net-link",
+    ]
+    autoexec = (MEGAPAD_ROOT / "autoexec.f").read_text(encoding="utf-8")
+    assert "NET-STATUS DUP 128 AND 0= IF" in autoexec
+    assert "4 AND 0= IF EXIT THEN" in autoexec
+    assert "DHCP-START IF" in autoexec
 
 
 def test_existing_networking_boot_load_is_idempotent() -> None:
@@ -1775,6 +1808,12 @@ def test_existing_networking_boot_load_is_idempotent() -> None:
         "REQUIRE app.f\n"
     )
     assert _with_megapad_networking(autoexec) == autoexec
+    assert _with_megapad_networking(autoexec, link=True) == (
+        "ENTER-USERLAND\n"
+        f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
+        f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
+        "REQUIRE app.f\n"
+    )
 
 
 def test_existing_networking_boot_load_uses_forth_token_rules() -> None:
@@ -1784,6 +1823,32 @@ def test_existing_networking_boot_load_uses_forth_token_rules() -> None:
         "REQUIRE app.f\n"
     )
     assert _with_megapad_networking(autoexec) == autoexec
+    assert _with_megapad_networking(autoexec, link=True) == autoexec.replace(
+        "load\n", f"load\n{MEGAPAD_NETWORKING_LINK_LINE}\n", 1
+    )
+
+
+@pytest.mark.parametrize(
+    "autoexec",
+    (
+        (
+            "ENTER-USERLAND\n"
+            f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
+            "REQUIRE app.f\n"
+            f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
+        ),
+        (
+            "ENTER-USERLAND\n"
+            f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
+            f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
+            f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
+        ),
+    ),
+)
+def test_networking_link_rejects_unsafe_placement(autoexec: str) -> None:
+    for link in (False, True):
+        with pytest.raises(RuntimeError, match="configure the link at most once"):
+            _with_megapad_networking(autoexec, link=link)
 
 
 @pytest.mark.parametrize(
@@ -1833,6 +1898,7 @@ def test_rich_terminal_boot_load_follows_networking_and_owns_capacities() -> Non
     autoexec = (
         "ENTER-USERLAND\n"
         f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
+        f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
         "REQUIRE coldsrc.f\n"
     )
     integrated = _with_megapad_rich_terminal(
@@ -1841,6 +1907,7 @@ def test_rich_terminal_boot_load_follows_networking_and_owns_capacities() -> Non
     expected_prefix = (
         "ENTER-USERLAND\n"
         f"{MEGAPAD_NETWORKING_BOOT_LINE}\n"
+        f"{MEGAPAD_NETWORKING_LINK_LINE}\n"
         f"{MEGAPAD_RICH_TERMINAL_BOOT_LINE}\n"
         "8192 CONSTANT APT1-DESK-RX-CAPACITY\n"
         "917648 CONSTANT APT1-DESK-TX-CAPACITY\n"
@@ -4146,6 +4213,8 @@ def test_complete_desktop_uses_stored_checked_source_on_32_mib_mp64fs(
     )
     autoexec = filesystem.read_file("autoexec.f").decode("utf-8")
     assert "ENTER-USERLAND\nREQUIRE networking.f\n" in autoexec
+    # Built for a machine without a network card, it leaves the link alone.
+    assert MEGAPAD_NETWORKING_LINK_LINE not in autoexec
     assert "FSLOAD networking.f" not in autoexec
     first_chunk = COLD_SOURCE_CHUNK_TEMPLATE.format(index=0)
     assert autoexec.index("REQUIRE networking.f") < autoexec.index(

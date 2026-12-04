@@ -18,6 +18,7 @@ from akashic_path import AKASHIC_ROOT  # noqa: E402  (also puts the root on the 
 from toolchain.image import configuration as config  # noqa: E402
 from toolchain.image.__main__ import main  # noqa: E402
 from toolchain.image.build import (  # noqa: E402
+    MEGAPAD_NETWORKING_LINK_LINE,
     session_manifest_path,
     settings_image_path,
     user_image_path,
@@ -366,3 +367,6 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path):
     settings = MP64FS(bytearray(settings_image_path(image).read_bytes()))
     text = settings.read_file("system.toml").decode()
     assert tomllib.loads(text)["desk"]["network"]["local-access"] is True
+    # With its network on, the machine brings its card's link up at boot.
+    autoexec = MP64FS(bytearray(image.read_bytes())).read_file("autoexec.f").decode()
+    assert f"REQUIRE networking.f\n{MEGAPAD_NETWORKING_LINK_LINE}\n" in autoexec

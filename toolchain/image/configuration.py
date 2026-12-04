@@ -445,7 +445,8 @@ def build(
     user volume that is there is kept unless FRESH_USER_VOLUME asks for a
     new one.  BUILT_FROM, what the caller built from, such as its
     components' commits, goes into the manifest with the configuration's
-    own digests."""
+    own digests.  A machine with its network on brings the link up at
+    boot."""
 
     files = documents(configuration)
     return image_build.build(
@@ -461,6 +462,7 @@ def build(
         user_volume=True,
         user_volume_mib=configuration.user_mib,
         fresh_user_volume=fresh_user_volume,
+        network=configuration.network,
         session_manifest=True,
         built_from={
             **(built_from or {}),
