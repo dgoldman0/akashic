@@ -9,7 +9,10 @@ module runs on loopback with a certificate for "localhost" from a test root
 of the test's own.  The machine trusts that root for "localhost" alone.
 The guest opens the transport's port a poll at a time, sends one request,
 reads the reply and closes; one check closes a poll at a time and opens
-the port again for a second request, as the Agent's providers do.  The transport offers http/1.1 by ALPN: a TLS
+the port again for a second request, as the Agent's providers do.  A
+lease over the transport (net/transports/kdos-tls-lease.f) lends its port
+for one hop at a time, as an HTTP resource's bind and release callbacks
+take it.  The transport offers http/1.1 by ALPN: a TLS
 1.3 server must select it, while a TLS 1.2 server may leave ALPN out, and
 HTTPS then runs HTTP/1.1.  A TLS 1.3 server limited to secp256r1 answers
 the transport's x25519 share with a HelloRetryRequest, and the transport
@@ -194,7 +197,7 @@ def _bytes(name: str, data: bytes) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _autoexec(root_der: bytes, port: int, rounds: int) -> str:
+def _autoexec(root_der: bytes, port: int, rounds: int, lease: bool = False) -> str:
     return (
         "\\ autoexec.f - the KDOS TLS transport against this host's OpenSSL\n"
         "ENTER-USERLAND\n"
@@ -208,7 +211,8 @@ def _autoexec(root_der: bytes, port: int, rounds: int) -> str:
         "\n"
         "REQUIRE net/tls-trust-registry.f\n"
         "REQUIRE net/transports/kdos-tls.f\n"
-        "\n"
+        + ("REQUIRE net/transports/kdos-tls-lease.f\n" if lease else "")
+        + "\n"
         + _bytes("_tt-root", root_der)
         + f"{len(root_der)} CONSTANT _tt-root-u\n"
         + _bytes("_tt-request", REQUEST)
@@ -220,8 +224,7 @@ def _autoexec(root_der: bytes, port: int, rounds: int) -> str:
 VARIABLE _tt-reply-u
 CREATE _tt-gw 4 ALLOT
 10 64 0 1 _tt-gw IP!
-CREATE _tt-adapter KDOSTLS-SIZE ALLOT
-\ The opening phase and handshake state the last poll left, for a failure.
+""" + (_LEASE_ADAPTER if lease else "CREATE _tt-adapter KDOSTLS-SIZE ALLOT\n") + r"""\ The opening phase and handshake state the last poll left, for a failure.
 VARIABLE _tt-phase
 VARIABLE _tt-hs
 VARIABLE _tt-rbuf
@@ -344,22 +347,63 @@ VARIABLE _tt-sent
     _tt-adapter KDOSTLS.PORT NIO-CLOSE
     ." TLS TRANSPORT PASS" CR TX-FLUSH ;
 
-_tt-run
+""" + (_lease_run(port) if lease else "") + r"""_tt-run
 """)
 
 
-def _open(tmp_path, monkeypatch, server, rounds: int = 1):
+# With a lease, the transport is the lease's: its adapter comes from the
+# heap as the lease is made.
+_LEASE_ADAPTER = """CREATE _tt-lease KTLEASE-SIZE ALLOT
+CREATE _tt-target HTARGET-SIZE ALLOT
+: _tt-adapter  ( -- adapter ) _tt-lease KTL.ADAPTER @ ;
+"""
+
+
+def _lease_run(port: int) -> str:
+    """A run word, replacing the transport's, that opens each round's port
+    through the lease: bind, exchange, close, release, and free at the end.
+    While a hop holds the port, a second bind and the free wait."""
+
+    return r"""
+: _tt-run  ( -- )
+    _tt-lease KTLEASE-INIT DUP KTLEASE-S-OK <> IF S" lease" _tt-fail THEN DROP
+    0 ['] _tt-gateway? _tt-adapter KDOSTLS-ADDRESS-POLICY!
+    DUP KDOSTLS-E-OK <> IF S" policy" _tt-fail THEN DROP
+    _tt-target HTARGET-INIT
+    S" https://localhost:""" + str(port) + r"""/" _tt-target HTARGET-PARSE
+    DUP HTARGET-S-OK <> IF S" target" _tt-fail THEN DROP
+    _tt-rounds 0 ?DO
+        _tt-target _tt-lease KTLEASE-BIND
+        DUP KTLEASE-S-OK <> IF NIP S" bind" _tt-fail THEN DROP
+        _tt-adapter KDOSTLS.PORT <> IF 0 S" lent port" _tt-fail THEN
+        _tt-target _tt-lease KTLEASE-BIND
+        KTLEASE-S-BUSY <> IF DROP 0 S" second bind" _tt-fail THEN DROP
+        _tt-lease KTLEASE-FREE KTLEASE-S-BUSY <> IF 0 S" free" _tt-fail THEN
+        I _tt-exchange _tt-close-polled
+        _tt-adapter KDOSTLS.PORT _tt-lease KTLEASE-RELEASE
+        DUP KTLEASE-S-OK <> IF S" release" _tt-fail THEN DROP
+    LOOP
+    _tt-lease KTLEASE-FREE DUP KTLEASE-S-OK <> IF S" free" _tt-fail THEN DROP
+    ." TLS TRANSPORT PASS" CR TX-FLUSH ;
+"""
+
+
+def _open(tmp_path, monkeypatch, server, rounds: int = 1, lease: bool = False):
     """Run the guest against SERVER, ROUNDS requests each over a port it
-    opens, and answer whether it passed."""
+    opens, through a lease when LEASE, and answer whether it passed."""
 
     pytest.importorskip("_mp64_slirp")
     try:
         root_der = server.root.public_bytes(serialization.Encoding.DER)
         monkeypatch.setattr(harness, "OUTPUT_ROOT", tmp_path)
         monkeypatch.setitem(harness.PROFILES, PROFILE, harness.Profile(
-            roots=("net/transports/kdos-tls.f", "net/tls-trust-registry.f"),
+            roots=(
+                "net/transports/kdos-tls.f",
+                "net/tls-trust-registry.f",
+                *(("net/transports/kdos-tls-lease.f",) if lease else ()),
+            ),
             resources=(),
-            autoexec=_autoexec(root_der, server.port, rounds),
+            autoexec=_autoexec(root_der, server.port, rounds, lease),
             ready_markers=("TLS TRANSPORT PASS",),
             stable_markers=("TLS TRANSPORT PASS",),
             failure_markers=("TLS TRANSPORT FAIL",),
@@ -443,6 +487,19 @@ def test_transport_opens_again_after_a_close(tmp_path, monkeypatch):
     server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_2,
                      maximum=ssl.TLSVersion.TLSv1_3, connections=2)
     passed = _open(tmp_path, monkeypatch, server, rounds=2)
+    assert server.error is None, (server.error, server.trace)
+    assert server.requests == [REQUEST, REQUEST]
+    assert passed
+
+
+def test_lease_lends_its_port_for_one_hop_at_a_time(tmp_path, monkeypatch):
+    """A KDOS TLS lease lends its port to two hops in turn, as an HTTP
+    resource's bind and release take it: the port opens, carries its
+    request and closes, the lease takes it back, and a second bind or the
+    lease's free waits while a hop holds it."""
+    server = _Server(tmp_path, minimum=ssl.TLSVersion.TLSv1_2,
+                     maximum=ssl.TLSVersion.TLSv1_3, connections=2)
+    passed = _open(tmp_path, monkeypatch, server, rounds=2, lease=True)
     assert server.error is None, (server.error, server.trace)
     assert server.requests == [REQUEST, REQUEST]
     assert passed
