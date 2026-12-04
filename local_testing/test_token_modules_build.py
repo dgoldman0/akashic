@@ -34,6 +34,7 @@ from akashic_tui import (
     SOURCE_ROOT,
     _linked_autoexec,
     build_image,
+    dependency_closure,
     dependency_order,
 )
 from diskutil import FLAG_SYSTEM, FTYPE_FORTH, MP64FS
@@ -43,6 +44,17 @@ from shared.token_form import is_token_file, unpack_token_file
 from tests.token_module_cases import OTHER_SYSTEM, RECORDED_SOURCES, record
 
 PROFILE = "desktop-apt1-fexp"
+
+
+def _later_modules() -> set[str]:
+    """The modules the system loads after its boot (Desk's account part and
+    what it needs that the boot does not load), which the system volume
+    holds as source only."""
+
+    roots = (MP64FS_VFS_PLATFORM_MODULE, *PROFILES[PROFILE].roots)
+    return set(dependency_closure((*roots, *PROFILES[PROFILE].later_roots))) - set(
+        dependency_closure(roots)
+    )
 
 
 # ---- the builder's own part -------------------------------------------------
@@ -175,12 +187,18 @@ def test_a_token_system_volume_holds_token_files_alone_and_boots(
     boot = MP64FS(bytearray(image.read_bytes()))
     identity = boot_identity(boot.read_file("kdos.f"))
 
-    # The volume: one file for each module, at its path with a t added, and
-    # no source.  A module the boot loads before the mount is only named.
-    # Every other file is the module's token form, built for the system
-    # that this image's BIOS and KDOS make.
+    # The volume: one file for each module the boot loads, at its path with
+    # a t added, and no source of those.  A module the boot loads before
+    # the mount is only named.  Every other file is the module's token
+    # form, built for the system that this image's BIOS and KDOS make.  The
+    # modules the system loads later, which the recording boot never
+    # loads, are there as source.
     held = _volume_files(tool_dir, system, tmp_path / "dump")
-    assert sorted(held) == sorted(module + "t" for module in modules)
+    later = _later_modules()
+    assert later
+    for module in later:
+        assert held[module] == (SOURCE_ROOT / module).read_bytes(), module
+    assert sorted(held) == sorted({module + "t" for module in modules} | later)
     named_only = set()
     for module in modules:
         form = unpack_token_file(held[module + "t"])
@@ -241,10 +259,11 @@ def test_keeping_module_source_writes_it_beside_the_token_files(
     system = akashic_tui.system_image_path(image)
 
     held = _volume_files(tool_dir, system, tmp_path / "dump")
-    for module in modules:
+    later = _later_modules()
+    for module in (*modules, *later):
         assert held[module] == (SOURCE_ROOT / module).read_bytes(), module
     forms = {path: unpack_token_file(data) for path, data in held.items() if path.endswith("t")}
-    assert set(held) == set(modules) | set(forms)
+    assert set(held) == set(modules) | later | set(forms)
     assert 0 < len(forms) < len(modules)
     assert all(form.source_beside and form.records and form.boot_id for form in forms.values())
 
