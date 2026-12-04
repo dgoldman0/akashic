@@ -735,6 +735,11 @@ _ATODW-METADATA-WORK-OFF
         2DROP R> EXIT
     THEN
     DROP
+    \ A localhost client publishes no document.  Its metadata is the one
+    \ client admission derived from its address and has already checked.
+    1 PICK OAUTH2-CLIENT-VIEW-CLIENT-ID@ AT-OAUTH-LOCALHOST-ID? IF
+        2DROP AT-OAUTH-DEPLOYMENT-S-CLIENT-ID EXIT
+    THEN
 
     DUP _ATOD-WIPE
     9 PICK OVER _ATODW.DOCUMENT !

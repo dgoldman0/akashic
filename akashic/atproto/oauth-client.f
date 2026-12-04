@@ -799,6 +799,351 @@ REQUIRE oauth-profile.f
     ELSE AT-OAUTH-CLIENT-S-DPOP THEN ;
 
 \ =====================================================================
+\  Localhost clients
+\ =====================================================================
+\  The AT OAuth profile's localhost exception: a client_id of exactly
+\  "http://localhost", alone or followed by "?" and a query of
+\  redirect_uri (repeatable) and scope (once) parameters, names a public
+\  native client that publishes no document.  The authorization server
+\  derives the client's metadata from that address, and admission derives
+\  the same: the selected redirect must be a loopback redirect whose host
+\  and path a declared redirect names, ports ignored (with none declared,
+\  http://127.0.0.1/ and http://[::1]/), and every requested scope token
+\  must be declared (atproto alone when no scope is declared).  A loopback
+\  redirect is "http://", host 127.0.0.1 or [::1], an optional port from
+\  1 to 65535, and a path starting "/", with no query and no fragment.
+
+\ While the localhost policy runs, the HTTPS parser's cells carry its
+\ state: a byte source with a read position, the selected route, and the
+\ query parameter being read.
+: _ATOCW.LB-SRC-A    ( workspace -- address ) _ATOCW-URL-A + ;
+: _ATOCW.LB-SRC-U    ( workspace -- address ) _ATOCW-URL-U + ;
+: _ATOCW.LB-POS      ( workspace -- address ) _ATOCW-AUTH-END + ;
+: _ATOCW.LB-DECODE   ( workspace -- address ) _ATOCW-ALLOW-QUERY + ;
+: _ATOCW.LB-KIND     ( workspace -- address ) _ATOCW-HOST-U + ;
+: _ATOCW.LB-MATCH    ( workspace -- address ) _ATOCW-COLON + ;
+: _ATOCW.LB-COUNT    ( workspace -- address ) _ATOCW-PORT + ;
+: _ATOCW.LB-SCOPE-A  ( workspace -- address ) _ATOCW-CLIENT-HOST-A + ;
+: _ATOCW.LB-SCOPE-U  ( workspace -- address ) _ATOCW-CLIENT-HOST-U + ;
+: _ATOCW.LB-AT       ( workspace -- address ) _ATOCW-QUERY + ;
+: _ATOCW.LB-EQ       ( workspace -- address ) _ATOCW-PORT-EXPLICIT + ;
+: _ATOCW.LB-END      ( workspace -- address ) _ATOCW-HOST-A + ;
+
+4 CONSTANT _ATOC-LB-IPV4
+6 CONSTANT _ATOC-LB-IPV6
+
+\ Whether a client identifier takes the localhost exception.
+: AT-OAUTH-LOCALHOST-ID?  ( address length -- flag )
+    DUP 16 < IF 2DROP 0 EXIT THEN
+    OVER 16 S" http://localhost" COMPARE IF 2DROP 0 EXIT THEN
+    DUP 16 = IF 2DROP -1 EXIT THEN
+    DROP 16 + C@ [CHAR] ? = ;
+
+: _ATOC-HEX-VALUE  ( character -- value )
+    DUP _ATOC-DIGIT? IF [CHAR] 0 - EXIT THEN
+    _ATOC-LC [CHAR] a - 10 + ;
+
+: _ATOC-LB-SOURCE!  ( address length decode? workspace -- )
+    >R
+    R@ _ATOCW.LB-DECODE !
+    R@ _ATOCW.LB-SRC-U !
+    R@ _ATOCW.LB-SRC-A !
+    0 R> _ATOCW.LB-POS ! ;
+
+\ The source's next byte, or -1 at its end.  A query value is read
+\ form-decoded: "%XX" is one byte and "+" a space.  Its percent triplets
+\ were proven well formed before any value is read.
+: _ATOC-LB-NEXT  ( workspace -- byte|-1 )
+    DUP _ATOCW.LB-POS @ OVER _ATOCW.LB-SRC-U @ >= IF DROP -1 EXIT THEN
+    DUP _ATOCW.LB-SRC-A @ OVER _ATOCW.LB-POS @ + C@
+    OVER _ATOCW.LB-DECODE @ IF
+        DUP [CHAR] % = IF
+            DROP
+            DUP _ATOCW.LB-SRC-A @ OVER _ATOCW.LB-POS @ +
+            DUP 1+ C@ _ATOC-HEX-VALUE 16 *
+            SWAP 2 + C@ _ATOC-HEX-VALUE +
+            3 ROT _ATOCW.LB-POS +! EXIT
+        THEN
+        DUP [CHAR] + = IF DROP BL THEN
+    THEN
+    1 ROT _ATOCW.LB-POS +! ;
+
+: _ATOC-LB-PEEK  ( workspace -- byte|-1 )
+    DUP _ATOCW.LB-POS @ >R
+    DUP _ATOC-LB-NEXT
+    R> ROT _ATOCW.LB-POS ! ;
+
+\ Whether the source's next bytes are exactly the literal.
+: _ATOC-LB-LITERAL?  ( address length workspace -- flag )
+    >R
+    BEGIN DUP WHILE
+        OVER C@ R@ _ATOC-LB-NEXT <> IF 2DROP R> DROP 0 EXIT THEN
+        1 /STRING
+    REPEAT
+    2DROP R> DROP -1 ;
+
+: _ATOC-LB-HOST  ( workspace -- kind )
+    DUP _ATOCW.LB-POS @ >R
+    S" 127.0.0.1" 2 PICK _ATOC-LB-LITERAL? IF
+        DROP R> DROP _ATOC-LB-IPV4 EXIT
+    THEN
+    R> OVER _ATOCW.LB-POS !
+    S" [::1]" ROT _ATOC-LB-LITERAL? IF _ATOC-LB-IPV6 ELSE 0 THEN ;
+
+\ After ":", one to five digits naming a port from 1 to 65535.  The byte
+\ after the last digit stays unread.
+: _ATOC-LB-PORT?  ( workspace -- flag )
+    0 0 ROT
+    BEGIN DUP _ATOC-LB-PEEK DUP _ATOC-DIGIT? WHILE
+        [CHAR] 0 - >R
+        ROT 10 * R> + ROT 1+ ROT
+        DUP _ATOC-LB-NEXT DROP
+        OVER 5 > IF DROP 2DROP 0 EXIT THEN
+    REPEAT
+    2DROP
+    DUP 0= IF 2DROP 0 EXIT THEN
+    DROP DUP 1 >= SWAP 65535 <= AND ;
+
+\ "http://", a loopback host and an optional port, leaving the source at
+\ the path.  Answers the host's kind, or 0.
+: _ATOC-LB-AUTHORITY  ( workspace -- kind )
+    S" http://" 2 PICK _ATOC-LB-LITERAL? 0= IF DROP 0 EXIT THEN
+    DUP _ATOC-LB-HOST DUP 0= IF NIP EXIT THEN
+    SWAP DUP _ATOC-LB-PEEK [CHAR] : <> IF DROP EXIT THEN
+    DUP _ATOC-LB-NEXT DROP
+    _ATOC-LB-PORT? 0= IF DROP 0 THEN ;
+
+\ The path: "/", then URI bytes other than "?", each "%" opening a hex
+\ triplet, to the source's end.
+: _ATOC-LB-PATH?  ( workspace -- flag )
+    DUP _ATOC-LB-NEXT [CHAR] / <> IF DROP 0 EXIT THEN
+    0 SWAP
+    BEGIN DUP _ATOC-LB-NEXT DUP -1 <> WHILE
+        2 PICK IF
+            _ATOC-HEX? 0= IF 2DROP 0 EXIT THEN
+            SWAP 1- SWAP
+        ELSE
+            DUP [CHAR] ? = IF 2DROP DROP 0 EXIT THEN
+            DUP [CHAR] % = IF
+                DROP NIP 2 SWAP
+            ELSE
+                _ATOC-URI-BYTE? 0= IF 2DROP 0 EXIT THEN
+            THEN
+        THEN
+    REPEAT
+    2DROP 0= ;
+
+: _ATOC-LB-REDIRECT  ( workspace -- kind )
+    DUP _ATOC-LB-AUTHORITY DUP 0= IF NIP EXIT THEN
+    SWAP _ATOC-LB-PATH? 0= IF DROP 0 THEN ;
+
+\ Parse the selected redirect and keep its host kind and path for the
+\ comparisons with the declared redirects.
+: _ATOC-LB-SELECTED?  ( workspace -- flag )
+    DUP _ATOCW.REDIRECT-A @ OVER _ATOCW.REDIRECT-U @
+    0 3 PICK _ATOC-LB-SOURCE!
+    DUP _ATOC-LB-AUTHORITY DUP 0= IF NIP EXIT THEN
+    OVER _ATOCW.LB-KIND !
+    DUP _ATOCW.LB-SRC-A @ OVER _ATOCW.LB-POS @ + OVER _ATOCW.PATH-A !
+    DUP _ATOCW.LB-SRC-U @ OVER _ATOCW.LB-POS @ - OVER _ATOCW.PATH-U !
+    _ATOC-LB-PATH? ;
+
+\ Whether the declared redirect in the source names the selected host and
+\ path; ports are not compared.
+: _ATOC-LB-SAME-ROUTE?  ( workspace -- flag )
+    DUP _ATOC-LB-AUTHORITY OVER _ATOCW.LB-KIND @ <> IF DROP 0 EXIT THEN
+    DUP _ATOCW.PATH-A @ OVER _ATOCW.PATH-U @ 2 PICK
+        _ATOC-LB-LITERAL? 0= IF DROP 0 EXIT THEN
+    _ATOC-LB-NEXT -1 = ;
+
+: _ATOC-NQCHAR?  ( byte -- flag )
+    DUP 33 = IF DROP -1 EXIT THEN
+    DUP 35 >= OVER 91 <= AND IF DROP -1 EXIT THEN
+    DUP 93 >= SWAP 126 <= AND ;
+
+\ A declared scope: nonempty tokens of RFC 6749 NQCHAR bytes separated by
+\ single spaces.
+: _ATOC-LB-SCOPE-FORM?  ( workspace -- flag )
+    BL SWAP
+    BEGIN DUP _ATOC-LB-NEXT DUP -1 <> WHILE
+        DUP BL = IF
+            2 PICK BL = IF DROP 2DROP 0 EXIT THEN
+        ELSE
+            DUP _ATOC-NQCHAR? 0= IF DROP 2DROP 0 EXIT THEN
+        THEN
+        ROT DROP SWAP
+    REPEAT
+    2DROP BL <> ;
+
+\ Skip the source's token and the space after it.  False at the end.
+: _ATOC-LB-SKIP-TOKEN  ( workspace -- more? )
+    BEGIN
+        DUP _ATOC-LB-NEXT
+        DUP BL = IF 2DROP -1 EXIT THEN
+        -1 =
+    UNTIL
+    DROP 0 ;
+
+\ Whether the declared scope holds the token, comparing decoded bytes one
+\ token at a time.
+: _ATOC-LB-DECLARED?  ( token-a token-u workspace -- flag )
+    DUP _ATOCW.LB-SCOPE-A @ OVER _ATOCW.LB-SCOPE-U @
+    -1 3 PICK _ATOC-LB-SOURCE!
+    BEGIN
+        DUP _ATOCW.LB-POS @ >R
+        2 PICK 2 PICK 2 PICK _ATOC-LB-LITERAL? IF
+            DUP _ATOC-LB-PEEK DUP BL = SWAP -1 = OR IF
+                R> DROP DROP 2DROP -1 EXIT
+            THEN
+        THEN
+        R> OVER _ATOCW.LB-POS !
+        DUP _ATOC-LB-SKIP-TOKEN
+    0= UNTIL
+    DROP 2DROP 0 ;
+
+: _ATOC-TOKEN-U  ( address length -- token-length )
+    DUP >R
+    0 ?DO
+        DUP I + C@ BL = IF DROP I UNLOOP R> DROP EXIT THEN
+    LOOP
+    DROP R> ;
+
+\ Whether every requested scope token is declared.  With no scope in the
+\ identifier the client declares atproto alone.
+: _ATOC-LB-SCOPE?  ( workspace -- flag )
+    >R
+    R@ _ATOCW.ACTIVE @ OAUTH2-CLIENT-VIEW-SCOPE@
+    R@ _ATOCW.LB-SCOPE-U @ 0= IF
+        S" atproto" COMPARE 0= R> DROP EXIT
+    THEN
+    BEGIN DUP 0> WHILE
+        2DUP _ATOC-TOKEN-U
+        2 PICK OVER R@ _ATOC-LB-DECLARED? 0= IF
+            DROP 2DROP R> DROP 0 EXIT
+        THEN
+        1+ /STRING
+    REPEAT
+    2DROP R> DROP -1 ;
+
+\ The end of the parameter starting at INDEX: the next "&" or the end.
+: _ATOC-LB-PARAM-END  ( index workspace -- end )
+    >R
+    BEGIN
+        DUP R@ _ATOCW.CLIENT-ID-U @ < IF
+            DUP R@ _ATOCW.CLIENT-ID-A @ + C@ [CHAR] & <>
+        ELSE 0 THEN
+    WHILE 1+ REPEAT
+    R> DROP ;
+
+\ The first "=" from START before END, or -1.
+: _ATOC-LB-EQUALS  ( start end workspace -- index|-1 )
+    >R SWAP
+    BEGIN 2DUP > WHILE
+        DUP R@ _ATOCW.CLIENT-ID-A @ + C@ [CHAR] = = IF
+            NIP R> DROP EXIT
+        THEN
+        1+
+    REPEAT
+    2DROP R> DROP -1 ;
+
+\ Whether the current parameter's decoded name is exactly the literal.
+: _ATOC-LB-NAME?  ( address length workspace -- flag )
+    >R
+    R@ _ATOCW.CLIENT-ID-A @ R@ _ATOCW.LB-AT @ +
+    R@ _ATOCW.LB-EQ @ R@ _ATOCW.LB-AT @ -
+    -1 R@ _ATOC-LB-SOURCE!
+    R@ _ATOC-LB-LITERAL? IF R> _ATOC-LB-NEXT -1 = ELSE R> DROP 0 THEN ;
+
+\ Make the current parameter's value the decoded source.
+: _ATOC-LB-VALUE!  ( workspace -- )
+    >R
+    R@ _ATOCW.CLIENT-ID-A @ R@ _ATOCW.LB-EQ @ + 1+
+    R@ _ATOCW.LB-END @ R@ _ATOCW.LB-EQ @ - 1-
+    -1 R> _ATOC-LB-SOURCE! ;
+
+: _ATOC-LB-SCOPE-PARAM?  ( workspace -- flag )
+    DUP _ATOCW.LB-SCOPE-U @ IF DROP 0 EXIT THEN
+    DUP _ATOC-LB-VALUE!
+    DUP _ATOC-LB-SCOPE-FORM? 0= IF DROP 0 EXIT THEN
+    DUP _ATOCW.CLIENT-ID-A @ OVER _ATOCW.LB-EQ @ + 1+
+        OVER _ATOCW.LB-SCOPE-A !
+    DUP _ATOCW.LB-END @ OVER _ATOCW.LB-EQ @ - 1-
+        SWAP _ATOCW.LB-SCOPE-U !
+    -1 ;
+
+: _ATOC-LB-REDIRECT-PARAM?  ( workspace -- flag )
+    1 OVER _ATOCW.LB-COUNT +!
+    DUP _ATOC-LB-VALUE!
+    DUP _ATOC-LB-REDIRECT 0= IF DROP 0 EXIT THEN
+    DUP _ATOC-LB-VALUE!
+    DUP _ATOC-LB-SAME-ROUTE? IF -1 OVER _ATOCW.LB-MATCH ! THEN
+    DROP -1 ;
+
+\ One parameter: a scope or a redirect_uri with a nonempty value.
+: _ATOC-LB-PARAM?  ( workspace -- flag )
+    DUP _ATOCW.LB-AT @ OVER _ATOCW.LB-END @ 2 PICK _ATOC-LB-EQUALS
+    DUP 0< IF 2DROP 0 EXIT THEN
+    OVER _ATOCW.LB-EQ !
+    DUP _ATOCW.LB-END @ OVER _ATOCW.LB-EQ @ - 1- 1 < IF DROP 0 EXIT THEN
+    S" scope" 2 PICK _ATOC-LB-NAME? IF _ATOC-LB-SCOPE-PARAM? EXIT THEN
+    S" redirect_uri" 2 PICK _ATOC-LB-NAME? IF
+        _ATOC-LB-REDIRECT-PARAM? EXIT
+    THEN
+    DROP 0 ;
+
+\ Read the identifier's query, parameter by parameter.
+: _ATOC-LB-QUERY?  ( workspace -- flag )
+    DUP _ATOCW.CLIENT-ID-U @ 16 = IF DROP -1 EXIT THEN
+    17 OVER _ATOCW.LB-AT !
+    BEGIN
+        DUP _ATOCW.LB-AT @ OVER _ATOC-LB-PARAM-END OVER _ATOCW.LB-END !
+        DUP _ATOC-LB-PARAM? 0= IF DROP 0 EXIT THEN
+        DUP _ATOCW.LB-END @ OVER _ATOCW.CLIENT-ID-U @ <
+    WHILE
+        DUP _ATOCW.LB-END @ 1+ OVER _ATOCW.LB-AT !
+    REPEAT
+    DROP -1 ;
+
+: _ATOC-LB-ID-BYTES?  ( workspace -- flag )
+    DUP _ATOCW.CLIENT-ID-A @ SWAP _ATOCW.CLIENT-ID-U @
+    2DUP _ATOC-URI-BYTES? >R _ATOC-PERCENT-VALID? R> AND ;
+
+\ The selected route is read before the query so that each declared
+\ redirect can be matched against it.
+: _ATOC-LB-POLICY  ( workspace -- status )
+    DUP _ATOC-LB-ID-BYTES? 0= IF DROP AT-OAUTH-CLIENT-S-CLIENT-ID EXIT THEN
+    DUP _ATOC-LB-SELECTED? >R
+    DUP _ATOC-LB-QUERY? 0= IF
+        R> 2DROP AT-OAUTH-CLIENT-S-CLIENT-ID EXIT
+    THEN
+    R> 0= IF DROP AT-OAUTH-CLIENT-S-REDIRECT EXIT THEN
+    DUP _ATOCW.APPLICATION @
+    OAUTH2-CLIENT-CONFIG-APPLICATION-NATIVE <> IF
+        DROP AT-OAUTH-CLIENT-S-REDIRECT EXIT
+    THEN
+    DUP _ATOCW.LB-COUNT @ 0= IF
+        DUP _ATOCW.PATH-A @ OVER _ATOCW.PATH-U @ S" /" COMPARE 0=
+        OVER _ATOCW.LB-MATCH !
+    THEN
+    DUP _ATOCW.LB-MATCH @ 0= IF DROP AT-OAUTH-CLIENT-S-REDIRECT EXIT THEN
+    DUP _ATOC-SCOPE-POLICY ?DUP IF NIP EXIT THEN
+    DUP _ATOC-LB-SCOPE? 0= IF DROP AT-OAUTH-CLIENT-S-SCOPE EXIT THEN
+    DUP _ATOC-AUTH-POLICY ?DUP IF NIP EXIT THEN
+    _ATOC-DPOP-POLICY ;
+
+\ One candidate redirect for a localhost client: the identifier must be
+\ well formed and the candidate a loopback redirect of a native client.
+: _ATOC-LB-REDIRECT-POLICY  ( workspace -- status )
+    DUP _ATOC-LB-ID-BYTES? 0= IF DROP AT-OAUTH-CLIENT-S-CLIENT-ID EXIT THEN
+    DUP _ATOC-LB-QUERY? 0= IF DROP AT-OAUTH-CLIENT-S-CLIENT-ID EXIT THEN
+    DUP _ATOCW.APPLICATION @
+    OAUTH2-CLIENT-CONFIG-APPLICATION-NATIVE <> IF
+        DROP AT-OAUTH-CLIENT-S-REDIRECT EXIT
+    THEN
+    _ATOC-LB-SELECTED? IF AT-OAUTH-CLIENT-S-OK
+    ELSE AT-OAUTH-CLIENT-S-REDIRECT THEN ;
+
+\ =====================================================================
 \  Binding, policy execution, and public entry point
 \ =====================================================================
 
@@ -830,7 +1175,12 @@ REQUIRE oauth-profile.f
     2DROP
     R> ;
 
+: _ATOC-LOCALHOST?  ( workspace -- flag )
+    DUP _ATOCW.CLIENT-ID-A @ SWAP _ATOCW.CLIENT-ID-U @
+    AT-OAUTH-LOCALHOST-ID? ;
+
 : _ATOC-POLICY  ( workspace -- status )
+    DUP _ATOC-LOCALHOST? IF _ATOC-LB-POLICY EXIT THEN
     DUP _ATOC-CLIENT-ID? 0= IF
         DROP AT-OAUTH-CLIENT-S-CLIENT-ID EXIT
     THEN
@@ -881,6 +1231,7 @@ REQUIRE oauth-profile.f
     ['] _ATOC-VIEW-OP _ATOC-CALL3-CLEAN ;
 
 : _ATOC-REDIRECT-POLICY  ( workspace -- status )
+    DUP _ATOC-LOCALHOST? IF _ATOC-LB-REDIRECT-POLICY EXIT THEN
     DUP _ATOC-CLIENT-ID? 0= IF
         DROP AT-OAUTH-CLIENT-S-CLIENT-ID EXIT
     THEN

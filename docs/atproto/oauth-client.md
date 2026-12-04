@@ -116,9 +116,59 @@ The adapter enforces the selected values which can be proven locally:
 - `dpop_bound_access_tokens` is true. Both refresh-enabled and
   authentication-only selections are valid.
 
-The ordinary production profile intentionally does not implement the optional
-`http://localhost` development exception. Development support should be a
-separate, explicit policy so it cannot silently weaken production admission.
+These rules are for HTTPS client identifiers. A localhost client follows its
+own rules, below; the two kinds cannot be confused, because a localhost
+identifier is plain `http` on the host `localhost`, which the HTTPS rules
+refuse.
+
+## Localhost clients
+
+The AT OAuth profile lets a client that publishes no metadata document use a
+`client_id` with the origin `http://localhost`, its "Localhost Client
+Development" exception. Authorization servers may support it in production;
+bsky.social does (checked 2026-12-04). Streams' Bluesky account owner signs in
+as such a client, so nothing has to be hosted.
+
+```forth
+AT-OAUTH-LOCALHOST-ID?  ( address length -- flag )
+```
+
+answers whether an identifier takes this kind. Admission applies it in place
+of the HTTPS rules:
+
+- The identifier is exactly `http://localhost`, alone or followed by `?` and a
+  nonempty query. The query holds only `redirect_uri` parameters, any number,
+  and at most one `scope`, each with a nonempty value. Names and values are
+  form-decoded (`%XX` is a byte, `+` a space) before they are read, as the
+  authorization server reads them. Any other name, an empty parameter, a
+  fragment, or a malformed percent triplet refuses the identifier.
+- Each declared redirect is a loopback redirect: `http://`, the host
+  `127.0.0.1` or `[::1]`, an optional port from 1 to 65535, and a path that
+  starts with `/`, with no query and no fragment. Without a declared redirect
+  the client declares `http://127.0.0.1/` and `http://[::1]/`.
+- The selected redirect is a loopback redirect, and a declared one names the
+  same host and the same path. Ports are not compared, as the profile
+  requires.
+- The declared scope is RFC 6749 scope syntax; without one the client
+  declares `atproto` alone. Every requested scope token must be declared, and
+  the requested scope must still contain `atproto`.
+- The selection is native and public (`none`, no signing algorithm) and
+  declares DPoP-bound access tokens, as the server's derived metadata does.
+  That metadata always grants `authorization_code` and `refresh_token`, so
+  both refresh-enabled and authentication-only selections are valid.
+
+A localhost selection that fails these rules returns the same statuses as an
+HTTPS one: `CLIENT-ID` for the identifier and its query, `REDIRECT` for the
+selected redirect (including a web selection), `SCOPE`, `AUTH-METHOD` and
+`DPOP`. `AT-OAUTH-CLIENT-VIEW-REDIRECT-ADMIT` applies the loopback redirect
+rule to its candidate for a localhost selection.
+
+Admission is the whole binding for this kind: the authorization server
+derives the client's metadata from the same address, so there is no document
+to fetch or bind. `AT-OAUTH-DEPLOYMENT-WITH` refuses a localhost selection
+with `CLIENT-ID`.
+
+## Statuses
 
 Statuses distinguish invalid geometry, aliasing, invalid configuration,
 non-ready discovery profile, `client_id`, `redirect_uri`, scope,

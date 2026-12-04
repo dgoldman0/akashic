@@ -204,6 +204,18 @@ GROUP_STAGES = (
         "ATOC OWNERSHIP GROUP READY",
         180_000_000,
     ),
+    (
+        "localhost",
+        "_atoct-test-localhost",
+        "ATOC LOCALHOST GROUP READY",
+        180_000_000,
+    ),
+    (
+        "localhost-id",
+        "_atoct-test-localhost-id",
+        "ATOC LOCALHOST ID READY",
+        180_000_000,
+    ),
 )
 
 
@@ -369,6 +381,12 @@ def _assert_static_contracts() -> None:
         "_atoct-test-view-apis",
         "_atoct-work-zero?",
         "_atoct-inputs-unchanged?",
+        "AT-OAUTH-LOCALHOST-ID?",
+        "http://localhost?scope=atproto%20transition%3Ageneric",
+        "http://127.0.0.1:43210/callback",
+        "http://[::1]/",
+        "scop%65",
+        "transition%3Agenericx",
     ):
         assert marker in fixture
     assert not re.search(

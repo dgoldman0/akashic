@@ -808,6 +808,18 @@ CREATE _atodt-document-copy _ATODT-DOCUMENT-SIZE ALLOT
 : _atodt-test-client-application  ( -- )
     _atopt-profile-ready
 
+    \ A localhost client publishes no document, so no document binds it,
+    \ even one that names it.
+    _atodt-native-public-defaults
+    S" http://localhost" _atodt-config-client!
+    S" http://127.0.0.1/" _atodt-config-redirect!
+    S" http://localhost" _atodt-metadata-client!
+    S" http://127.0.0.1/" _atodt-metadata-redirect!
+    _atodt-config-build
+    _atodt-document-build
+    AT-OAUTH-DEPLOYMENT-S-CLIENT-ID
+        _atodt-expect-rejection
+
     _atodt-native-public-defaults
     S" https://other.example/oauth/client-metadata.json"
         _atodt-metadata-client!

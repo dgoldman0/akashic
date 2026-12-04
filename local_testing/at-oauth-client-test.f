@@ -994,6 +994,189 @@ CREATE _atoct-long-redirect
 
     _atoct-stack ;
 
+\ =====================================================================
+\  Localhost clients
+\ =====================================================================
+
+\ A native, public, DPoP-bound selection with the given identifier and
+\ redirect, requesting atproto.
+: _atoct-lh-config  ( client-a client-u redirect-a redirect-u -- )
+    _atoct-defaults
+    _atoct-redirect!
+    _atoct-client!
+    OAUTH2-CLIENT-CONFIG-F-NATIVE
+    OAUTH2-CLIENT-CONFIG-F-DPOP-BOUND OR _atoct-flags ! ;
+
+: _atoct-lh-expect  ( expected-status -- )
+    _atoct-config-build
+    _atoct-expect-admitted ;
+
+: _atoct-lh-reject  ( client-a client-u -- )
+    S" http://127.0.0.1/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-CLIENT-ID _atoct-lh-expect ;
+
+: _atoct-lh-view-callback  ( view context -- result )
+    DROP _atoct-view !
+    _atoct-fill-work
+    S" http://[::1]:9/x" _atoct-view @ _atoct-work
+    AT-OAUTH-CLIENT-VIEW-REDIRECT-ADMIT
+        AT-OAUTH-CLIENT-S-OK _atoct-status
+    _atoct-work-zero? _atoct-assert
+    _atoct-fill-work
+    S" https://127.0.0.1/" _atoct-view @ _atoct-work
+    AT-OAUTH-CLIENT-VIEW-REDIRECT-ADMIT
+        AT-OAUTH-CLIENT-S-REDIRECT _atoct-status
+    _atoct-work-zero? _atoct-assert
+    0 _atoct-view !
+    2468 ;
+
+: _atoct-test-localhost  ( -- )
+    _atopt-profile-ready
+    _atoct-profile-snapshot
+
+    \ The defaults: http://127.0.0.1/ and http://[::1]/, ports ignored.
+    S" http://localhost" S" http://127.0.0.1/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+    S" http://localhost" S" http://[::1]/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.1:43210/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+
+    \ Declared scope, with refresh; then a declared redirect matched with
+    \ its port ignored, and "+" read as a space.
+    S" http://localhost?scope=atproto%20transition%3Ageneric"
+    S" http://127.0.0.1/" _atoct-lh-config
+    S" atproto transition:generic" _atoct-scope!
+    _atoct-flags @ OAUTH2-CLIENT-CONFIG-F-REFRESH OR _atoct-flags !
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback&scope=atproto+transition:generic"
+    S" http://127.0.0.1:43210/callback" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+    S" http://localhost?redirect_uri=http://[::1]/a&redirect_uri=http%3A%2F%2F127.0.0.1%3A8080%2Fcb"
+    S" http://127.0.0.1/cb" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+    S" http://localhost?scop%65=transition%3Ageneric%20atproto"
+    S" http://127.0.0.1/" _atoct-lh-config
+    S" atproto transition:generic" _atoct-scope!
+    AT-OAUTH-CLIENT-S-OK _atoct-lh-expect
+
+    \ Selected redirects that no declared or default route names.
+    S" http://localhost" S" http://127.0.0.1/cb" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" https://127.0.0.1/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" http://localhost/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.1/?x=1" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.1" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.1:0/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.10/" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback"
+    S" http://127.0.0.1/other" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback"
+    S" http://[::1]/callback" _atoct-lh-config
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.1/" _atoct-lh-config
+    OAUTH2-CLIENT-CONFIG-F-DPOP-BOUND _atoct-flags !
+    AT-OAUTH-CLIENT-S-REDIRECT _atoct-lh-expect
+
+    \ Requested scope beyond the declared one, token by token.
+    S" http://localhost" S" http://127.0.0.1/" _atoct-lh-config
+    S" atproto transition:generic" _atoct-scope!
+    AT-OAUTH-CLIENT-S-SCOPE _atoct-lh-expect
+    S" http://localhost?scope=atproto" S" http://127.0.0.1/"
+        _atoct-lh-config
+    S" transition:generic" _atoct-scope!
+    AT-OAUTH-CLIENT-S-SCOPE _atoct-lh-expect
+    S" http://localhost?scope=atproto%20transition%3Ageneric"
+    S" http://127.0.0.1/" _atoct-lh-config
+    S" atproto transition:chat.bsky" _atoct-scope!
+    AT-OAUTH-CLIENT-S-SCOPE _atoct-lh-expect
+    S" http://localhost?scope=atproto%20transition%3Agenericx"
+    S" http://127.0.0.1/" _atoct-lh-config
+    S" atproto transition:generic" _atoct-scope!
+    AT-OAUTH-CLIENT-S-SCOPE _atoct-lh-expect
+
+    \ A localhost client is public and DPoP-bound.
+    S" http://localhost" S" http://127.0.0.1/" _atoct-lh-config
+    S" private_key_jwt" _atoct-method!
+    S" ES256" _atoct-algorithm!
+    AT-OAUTH-CLIENT-S-AUTH-METHOD _atoct-lh-expect
+    S" http://localhost" S" http://127.0.0.1/" _atoct-lh-config
+    OAUTH2-CLIENT-CONFIG-F-NATIVE _atoct-flags !
+    AT-OAUTH-CLIENT-S-DPOP _atoct-lh-expect
+    _atoct-profile-unchanged? _atoct-assert
+    _atoct-stack ;
+
+: _atoct-test-localhost-id  ( -- )
+    _atopt-profile-ready
+    _atoct-profile-snapshot
+
+    S" http://localhost" AT-OAUTH-LOCALHOST-ID? _atoct-assert
+    S" http://localhost?scope=atproto" AT-OAUTH-LOCALHOST-ID?
+        _atoct-assert
+    S" http://localhost/" AT-OAUTH-LOCALHOST-ID? 0= _atoct-assert
+    S" http://localhostx" AT-OAUTH-LOCALHOST-ID? 0= _atoct-assert
+    S" https://localhost" AT-OAUTH-LOCALHOST-ID? 0= _atoct-assert
+    S" http://local" AT-OAUTH-LOCALHOST-ID? 0= _atoct-assert
+
+    \ The query: known names, each with a value, scope once.
+    S" http://localhost?" _atoct-lh-reject
+    S" http://localhost?scope=atproto&" _atoct-lh-reject
+    S" http://localhost?foo=bar" _atoct-lh-reject
+    S" http://localhost?Scope=atproto" _atoct-lh-reject
+    S" http://localhost?scope=atproto&scope=atproto" _atoct-lh-reject
+    S" http://localhost?scope=" _atoct-lh-reject
+    S" http://localhost?=atproto" _atoct-lh-reject
+    S" http://localhost?scope" _atoct-lh-reject
+    S" http://localhost?scope=atproto%20%20x" _atoct-lh-reject
+    S" http://localhost?scope=%20atproto" _atoct-lh-reject
+    S" http://localhost?scope=atproto%22" _atoct-lh-reject
+    S" http://localhost?scope=atproto#frag" _atoct-lh-reject
+    S" http://localhost?scope=at%2" _atoct-lh-reject
+    S" http://localhost?scope=at%2Gx" _atoct-lh-reject
+
+    \ Declared redirects must be loopback redirects.
+    S" http://localhost?redirect_uri=https%3A%2F%2F127.0.0.1%2F"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2Flocalhost%2F"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%3A0%2F"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%3A65536%2F"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%3A123456%2F"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fa%3Fb"
+        _atoct-lh-reject
+    S" http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fa%25zz"
+        _atoct-lh-reject
+
+    \ Near misses take the HTTPS policy and fail it.
+    S" http://localhost:8080" _atoct-lh-reject
+    S" http://localhost/" _atoct-lh-reject
+    S" HTTP://LOCALHOST" _atoct-lh-reject
+    S" http://localhostx" _atoct-lh-reject
+    S" http://127.0.0.1" _atoct-lh-reject
+
+    \ One candidate redirect for a localhost selection.
+    S" http://localhost" S" http://127.0.0.1/" _atoct-lh-config
+    _atoct-config-build
+    _atoct-snapshot
+    _atoct-config ['] _atoct-lh-view-callback 0
+    OAUTH2-CLIENT-CONFIG-WITH
+        OAUTH2-CLIENT-CONFIG-S-OK _atoct-status
+    2468 = _atoct-assert
+    _atoct-inputs-unchanged? _atoct-assert
+    _atoct-stack ;
+
 : _ATOCT-INIT  ( -- )
     _ATOPT-INIT
     _atopt-build-identity

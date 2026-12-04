@@ -104,7 +104,10 @@ Before inspecting the document, the binder applies
 This retains the complete local policy documented for
 `atproto/oauth-client.f`: the client identifier, selected redirect, AT scope,
 public or confidential authentication selection, and DPoP declaration must
-already form an admissible AT client selection.
+already form an admissible AT client selection. A localhost selection
+(`AT-OAUTH-LOCALHOST-ID?`) is refused here with `CLIENT-ID`: such a client
+publishes no document, and admission has already bound it to the metadata
+the authorization server derives from its address.
 
 The decoded document must then satisfy all of the following:
 
