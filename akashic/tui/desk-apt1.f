@@ -654,10 +654,12 @@ _A1D-PHASE-COLD _A1D-PHASE !
 \ the first frame is built; they also set the full refresh's times.  While
 \ they let the machine reach this computer and its local network, Desk's
 \ first frame warns so, as it does when their Library pack size is not a
-\ whole number of bytes.  The composition gives the Library that size.
+\ whole number of bytes.  The composition gives the Library that size, and
+\ Desk how long input must be quiet before it settles the volumes.
 : _A1D-RUN-BODY  ( -- )
     DSET-APPLY
     DSET-PACK-SIZE-BYTES @ LIBRARY-PACK-SIZE-SETTING !
+    DSET-SETTLE-QUIET-MS @ ?DUP IF DESK-SETTLE-QUIET-MS ! THEN
     _A1D-SETUP
     DUP SCB-S-OK <> IF _A1D-STATUS-THROW THEN DROP
     DSET-LOCAL-ACCESS @ IF

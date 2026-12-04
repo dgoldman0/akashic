@@ -45,6 +45,15 @@ local-access = false
 pack-size-bytes = 0
 
 # ---------------------------------------------------------
+#  Volumes
+# ---------------------------------------------------------
+[desk.volumes]
+# Once input has been quiet this long, in milliseconds, Desk
+# writes every volume's completed changes home, so a power
+# cut while the machine is idle loses nothing.
+settle-quiet-ms = 2000
+
+# ---------------------------------------------------------
 #  User volume
 # ---------------------------------------------------------
 [user-volume]

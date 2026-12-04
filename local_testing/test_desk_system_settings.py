@@ -228,6 +228,32 @@ def test_a_pack_size_that_is_not_whole_bytes_is_named_at_desk_s_start(text) -> N
     assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
 
 
+def _settle_quiet(runtime: MegaForthRuntime) -> int:
+    return _results(runtime, "DSET-APPLY DSET-SETTLE-QUIET-MS @")[0]
+
+
+def test_the_settings_set_how_long_desk_waits_to_settle_the_volumes() -> None:
+    """[desk.volumes] settle-quiet-ms is read as Desk starts, and Desk's
+    composition gives it to Desk.  The template holds Desk's own 2,000 ms;
+    a setting that is missing, or is not a whole number of milliseconds
+    above zero, reads 0, which keeps Desk's default."""
+    runtime = _runtime(_settings_image({"system.toml": SYSTEM_TOML.encode()}))
+    assert _settle_quiet(runtime) == 2000
+    asked = SYSTEM_TOML.replace("settle-quiet-ms = 2000", "settle-quiet-ms = 750")
+    assert asked != SYSTEM_TOML
+    runtime = _runtime(_settings_image({"system.toml": asked.encode()}))
+    assert _settle_quiet(runtime) == 750
+    assert _safe_mode(runtime) == 0
+    for text in (
+        b"[desk.rich-terminal]\nsafe-mode = false\n",
+        b"[desk.volumes]\nsettle-quiet-ms = 0\n",
+        b"[desk.volumes]\nsettle-quiet-ms = \"soon\"\n",
+        b"[desk.volumes\nsettle-quiet-ms = 750\n",
+    ):
+        runtime = _runtime(_settings_image({"system.toml": text}))
+        assert _settle_quiet(runtime) == 0, text
+        assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
+
 def test_without_a_settings_disk_desk_reads_nothing() -> None:
     runtime = _runtime(None)
     assert _results(runtime, "S\" system.toml\" SETDISK-READ NIP NIP")[0] != 0

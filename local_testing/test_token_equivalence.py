@@ -106,6 +106,7 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("FD-POOL", BOTH, "the file descriptors: the place and length of the file opened last"),
     ("FR-LEN", BOTH, "FREAD's cell for the length asked for last"),
     ("FR-REM", BOTH, "FREAD's cell for the bytes that remained"),
+    ("FR-CHUNK", BOTH, "FREAD's cell for the bytes it copied from its first sector"),
     ("FR-POS", BOTH, "FREAD's cell for its place in the file"),
     # KDOS: the loader.
     ("_LD-RUN-SEC", BOTH, "the first sector of the run the loader read last"),
@@ -189,8 +190,9 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # agree, so they need not explain a byte: the group descriptor check ends on
 # the group it checked last, whose descriptor can be the same in both
 # volumes; the block checked last can be one whose bytes the two volumes
-# share; and FREAD's place is the whole sectors of the file it read last,
-# which two last files of nearly one size share; the bits left past the
+# share; and FREAD's place, its remainder and the bytes it copied from the
+# first sector follow the file it read last, which two last files of nearly
+# one size share; the bits left past the
 # whole bytes of the last bit run checked, at most seven, which two last
 # ranges can leave alike; and the lengths of the container the cold-source
 # loader read last, which agree when the two boot volumes end with
@@ -198,7 +200,8 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # the other with its token form.
 MAY_AGREE = frozenset({
     "_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*",
-    "FR-LEN", "_CSL-PAYLOAD-U", "_CSL-RAW-U", "_CSL-READ-U",
+    "FR-LEN", "FR-REM", "FR-CHUNK", "_CSL-PAYLOAD-U", "_CSL-RAW-U",
+    "_CSL-READ-U",
 })
 
 # Words whose data is set from a clock when their module loads.

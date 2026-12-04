@@ -836,8 +836,10 @@ boundary.
 
 ## Settling the volumes when input is quiet
 
-Once input has been quiet for `DESK-SETTLE-QUIET-MS`, 2,000 ms unless a
-composition sets it, Desk's tick settles the volumes once through the
+Once input has been quiet for `DESK-SETTLE-QUIET-MS`, 2,000 ms unless Desk's
+system settings set `settle-quiet-ms` under `[desk.volumes]`, which Desk's
+composition gives it (`tui/desk-system-settings.f`), Desk's tick settles the
+volumes once through the
 places registry (`PLACES-SETTLE`, [places.md](../../../utils/fs/places.md)):
 each attached volume with a settle word makes every completed change
 durable and writes its journal home, as the user volume's ext4 driver does

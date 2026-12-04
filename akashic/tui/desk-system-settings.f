@@ -9,7 +9,9 @@
 \  of the occasional full refresh (rich-terminal/frame-refresh.f), say
 \  whether the machine may reach this computer and its local network,
 \  which Desk then warns of, and may set the size the Library cuts its
-\  packs at, which Desk's composition (desk-apt1.f) gives the Library.
+\  packs at and how long input must be quiet before Desk settles the
+\  volumes, which Desk's composition (desk-apt1.f) gives the Library and
+\  Desk.
 \ =====================================================================
 
 PROVIDED akashic-tui-desk-system-settings
@@ -109,19 +111,29 @@ VARIABLE DSET-PACK-SIZE-VALID
 : DSET-PACK-SIZE-WARNING  ( -- a u )
     S" The Library's pack size setting is not a whole number of bytes; the Library sizes its packs itself." ;
 
+\ DSET-SETTLE-QUIET-MS ( -- addr )
+\   How long input must be quiet before Desk settles the volumes, as the
+\   last DSET-APPLY read it: [desk.volumes] settle-quiet-ms, or 0 when it
+\   is missing or is not a whole number of milliseconds above zero, which
+\   keeps Desk's own default.
+VARIABLE DSET-SETTLE-QUIET-MS
+0 DSET-SETTLE-QUIET-MS !
+
 \ DSET-APPLY ( -- )
 \   Read the system settings and act on them: set the full refresh's
 \   times, note in DSET-LOCAL-ACCESS whether local access is on, note the
 \   Library's pack size in DSET-PACK-SIZE-BYTES and in DSET-PACK-SIZE-VALID
-\   whether it was well formed, and turn safe mode on, with the system
-\   settings as its reason, when they ask for it.  Settings that are
+\   whether it was well formed, note the settle delay in
+\   DSET-SETTLE-QUIET-MS, and turn safe mode on, with the system settings
+\   as its reason, when they ask for it.  Settings that are
 \   absent or unreadable ask for nothing: they are outside data, not an
 \   anomaly.
 : DSET-APPLY  ( -- )
-    0 DSET-LOCAL-ACCESS !
+    0 DSET-LOCAL-ACCESS !  0 DSET-SETTLE-QUIET-MS !
     0 DSET-PACK-SIZE-BYTES !  -1 DSET-PACK-SIZE-VALID !
     S" system.toml" SETDISK-READ IF 2DROP EXIT THEN
     OVER >R 2DUP DSET-REFRESH 2DUP DSET-LOCAL-ACCESS? DSET-LOCAL-ACCESS !
     2DUP DSET-PACK-SIZE DSET-PACK-SIZE-VALID ! DSET-PACK-SIZE-BYTES !
+    2DUP S" desk.volumes.settle-quiet-ms" DSET-MS DSET-SETTLE-QUIET-MS !
     DSET-SAFE-MODE? R> FREE
     IF CHK-WHY-CONFIG CHK-SAFE-ON THEN ;
