@@ -282,23 +282,20 @@ A full HTTP server stack:
 
 ### Streams information integration
 
-Streams is a standalone Desk applet for integrating plural external information
-over time. Its first provider-neutral spine includes a bounded pointer-free
-source registry, crash-recoverable versioned source storage, a user-facing
-source manager, sanitized typed source capabilities, JSON Feed 1/1.1, RSS 2.0,
-and Atom 1.0 codecs that size their models to the document within the
-caller's memory budget, and inert watched-page normalization composed
-from reusable media-type and readable-text boundaries. Desk may expose only
-source identity and declared bounds to ordinary Agent Observe facets;
-endpoints and provider configuration remain private, and agentic mutation
-requires an explicitly reviewed operator facet. The standalone source manager
-calls the same revision-safe owner mutations directly under user control.
+Streams is a standalone Desk applet that follows the user's feeds. Each feed
+is a source: an input connector in the SR3 store, whose subscription
+checkpoint remembers what the feed last listed by item identity and content
+fingerprint. Refreshes run one at a time through Desk's external I/O service,
+and the Timeline lists the latest refresh's items newest first, marked New or
+Changed against what the source listed before. The JSON Feed 1/1.1, RSS 2.0
+and Atom 1.0 codecs size their models to the document within the caller's
+memory budget. Other applets and the Agent read sources and events through
+Desk's typed capabilities, which leave out each source's address. A Bluesky
+page shows one public author's posts, and a local draft keeps one unpublished
+post, until Bluesky authors become sources and posting moves to Pad. Watching
+web pages for changes is not part of this release.
 
-This is foundation rather than completed acquisition. Normal Streams still
-performs no startup network work, and configured RSS/Atom/JSON Feed/page or
-notification sources do not yet schedule fetches or retain observations.
-Observation storage, deduplication, rules, saved findings, outputs, Outbox, and
-Pad/Practice witnesses remain subsequent slices. See
+See
 [`docs/tui/applets/streams/information-integration.md`](docs/tui/applets/streams/information-integration.md)
 for the target boundary and
 [`docs/tui/applets/streams/streams.md`](docs/tui/applets/streams/streams.md) for

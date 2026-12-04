@@ -1,6 +1,0 @@
-Example service status
-Identity: page:text:status
-
-Café 東京 service
-Service state: degraded.
-Operators are investigating elevated request latency. 🛰️

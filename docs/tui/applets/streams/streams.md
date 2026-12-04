@@ -397,6 +397,8 @@ not coordinate unrelated applets. Streams accepts and stores no credential;
 authenticated AT Protocol operations and publication are not part of the
 current applet, and the account owner that will bring them is planned work.
 General caller-owned AT Protocol/PDS machinery belongs under `akashic/atproto/`.
+Watching a web page for changes is not part of this release; a later
+connector kind could bring it.
 
 `test_streams_applet.py` qualifies the applet over its feed sources: a
 Streams instance whose endpoint lends it a home folder and an external I/O

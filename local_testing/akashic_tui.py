@@ -52,44 +52,6 @@ STREAMS_TIMELINE_FIXTURE = (
 STREAMS_DESK_TIMELINE_FIXTURE = (
     AKASHIC_ROOT / "local_testing" / "fixtures" / "streams" / "desk-timeline.json"
 ).read_bytes()
-STREAMS_PAGE_HTML_BASE_FIXTURE = (
-    AKASHIC_ROOT / "local_testing" / "fixtures" / "streams" / "pages" / "base.html"
-).read_bytes()
-STREAMS_PAGE_HTML_NAV_FIXTURE = (
-    AKASHIC_ROOT
-    / "local_testing"
-    / "fixtures"
-    / "streams"
-    / "pages"
-    / "nav-change.html"
-).read_bytes()
-STREAMS_PAGE_HTML_CONTENT_FIXTURE = (
-    AKASHIC_ROOT
-    / "local_testing"
-    / "fixtures"
-    / "streams"
-    / "pages"
-    / "content-change.html"
-).read_bytes()
-STREAMS_PAGE_HTML_MALFORMED_FIXTURE = (
-    AKASHIC_ROOT
-    / "local_testing"
-    / "fixtures"
-    / "streams"
-    / "pages"
-    / "malformed.html"
-).read_bytes()
-STREAMS_PAGE_TEXT_BASE_FIXTURE = (
-    AKASHIC_ROOT / "local_testing" / "fixtures" / "streams" / "pages" / "base.txt"
-).read_bytes()
-STREAMS_PAGE_TEXT_CONTENT_FIXTURE = (
-    AKASHIC_ROOT
-    / "local_testing"
-    / "fixtures"
-    / "streams"
-    / "pages"
-    / "content-change.txt"
-).read_bytes()
 SYNDICATION_JSON_FEED_BASE_FIXTURE = (
     AKASHIC_ROOT
     / "local_testing"
