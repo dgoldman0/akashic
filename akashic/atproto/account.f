@@ -659,7 +659,15 @@ VARIABLE _ACS-A      \ the account a step is submitted for
         ATACCT-ASKING R@ ATACC.PHASE !
         0 R> ATACC.STEP ! EXIT
     THEN
-    R@ _AC.HRES R@ _AC.IDRESOLVER ATID-HRES-RESPONSE! DROP
+    \ An exchange that ended without an answer the resolver can take, as
+    \ when the server says it has no such document, fails the resolver's
+    \ action: the resolver then falls back as the identity core says,
+    \ rather than asking for the same document again.
+    R@ _AC.HRES HRES-RESULT-VALID? IF
+        R@ _AC.HRES R@ _AC.IDRESOLVER ATID-HRES-RESPONSE! DROP
+    ELSE
+        R@ _AC.IDRESOLVER ATID-ACTION-FAIL DROP
+    THEN
     R@ _AC-OP-END
     R> _AC-ID-NEXT ;
 

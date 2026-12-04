@@ -85,6 +85,10 @@ VARIABLE _acv-session-count
 VARIABLE _acv-unrouted
 \ 0 grants this account; 1 grants another account; 2 refuses renewals.
 VARIABLE _acv-token-mode
+\ The handle's HTTPS address: the GETs it answered, and whether it knows
+\ no account, as for a handle published only through DNS.
+VARIABLE _acv-handle-gets
+VARIABLE _acv-handle-missing
 
 : _acv-did$  ( -- a u )  S" did:plc:abcdefghijklmnopqrstuvwx" ;
 
@@ -144,7 +148,13 @@ VARIABLE _acv-token-mode
     _atopt-rbrace ;
 
 : _acv-route-handle  ( -- )
-    _atopt-reset-body _acv-did$ _atopt-text
+    1 _acv-handle-gets +!
+    _atopt-reset-body
+    _acv-handle-missing @ IF
+        S" 404 page not found" _atopt-text
+        S" HTTP/1.1 404 Not Found" S" text/plain" _acv-respond EXIT
+    THEN
+    _acv-did$ _atopt-text
     S" HTTP/1.1 200 OK" S" text/plain" _acv-respond ;
 
 : _acv-route-did  ( -- )
@@ -548,6 +558,27 @@ VARIABLE _acv-answer-u
     ATACCT-SIGNED-OUT _acv-run _acv-assert
     _acv-account ATACCT-REASON@ ATACCT-R-NONE = _acv-assert
     _acv-stack ;
+
+\ A handle whose HTTPS address knows no account stops the sign-in with no
+\ account found, its address asked once.
+: _ACV-UNKNOWN-HANDLE  ( -- )
+    -1 _acv-handle-missing !  0 _acv-handle-gets !
+    S" nobody.example.com" _acv-now @ _acv-account ATACCT-BEGIN
+        ATACCT-S-OK _acv-status
+    ATACCT-SIGNED-OUT _acv-run _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-NOT-FOUND = _acv-assert
+    _acv-handle-gets @ 1 = _acv-assert
+    _acv-stack ;
+
+\ A DID whose handle's HTTPS address knows no account goes on to the link
+\ without a verified handle; the person then declines in the browser.
+: _ACV-UNVERIFIED-DID  ( -- )
+    0 _acv-handle-gets !
+    _acv-did$ _acv-begin
+    _acv-account ATACCT-HANDLE$ NIP 0= _acv-assert
+    _acv-handle-gets @ 1 = _acv-assert
+    0 _acv-handle-missing !
+    _ACV-DECLINED ;
 
 : _ACV-FINISH  ( -- )
     _acv-account ATACCT-FINI ATACCT-S-OK _acv-status

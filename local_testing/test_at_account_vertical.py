@@ -217,6 +217,8 @@ RUNTIME_STAGES = (
     ("did-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT DID SIGNED IN"),
     ("sign-out", "_ACV-SIGN-OUT", "AT ACCOUNT SESSION WIPED"),
     ("signed-out", "_ACV-SIGNED-OUT", "AT ACCOUNT SIGNED OUT"),
+    ("unknown-handle", "_ACV-UNKNOWN-HANDLE", "AT ACCOUNT UNKNOWN HANDLE STOPPED"),
+    ("unverified-did", "_ACV-UNVERIFIED-DID", "AT ACCOUNT UNVERIFIED DID DECLINED"),
     ("finish", "_ACV-FINISH", PASS_MARKER),
 )
 
