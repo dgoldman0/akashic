@@ -1,0 +1,11 @@
+test/language/comments/hashbang/not-empty.js
+test/language/statements/const/syntax/block-scope-syntax-const-declarations-without-initialiser.js
+test/language/statements/let/global-use-before-initialization-in-declaration-statement.js
+test/language/expressions/arrow-function/expression-body-implicit-return.js
+test/language/expressions/assignment/target-cover-id.js
+test/language/expressions/multiplication/S11.5.1_A2.4_T1.js
+test/language/literals/string/S7.8.4_A5.1_T2.js
+test/language/expressions/call/scope-lex-close.js
+test/language/expressions/object/11.1.5-2gs.js
+test/language/expressions/array/11.1.4-0.js
+test/language/statements/for/S12.6.3_A12.1_T1.js
