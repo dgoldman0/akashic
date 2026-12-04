@@ -2974,6 +2974,18 @@ def test_desktop_apt1_system_volume_build_moves_the_modules_to_ext4(
     modules = dependency_order((MP64FS_VFS_PLATFORM_MODULE, *profile.roots))
     boot_modules = dependency_order((akashic_tui.SYSTEM_VOLUME_MODULE,))
     assert len(boot_modules) < 30 < len(modules)
+    # Desk's account part, which Desk loads the first time it is used, and
+    # what it needs beyond the boot's modules.
+    assert profile.later_roots == akashic_tui.DESK_LATER_ROOTS
+    later = tuple(
+        module
+        for module in dependency_order(
+            (MP64FS_VFS_PLATFORM_MODULE, *profile.roots, *profile.later_roots)
+        )
+        if module not in set(modules)
+    )
+    assert "tui/applets/desk/desk-account.f" in later
+    assert "atproto/account.f" in later
 
     target = tmp_path / "akashic-desktop-apt1.img"
     image = build_image("desktop-apt1", target, system_volume=True)
@@ -3032,15 +3044,23 @@ def test_desktop_apt1_system_volume_build_moves_the_modules_to_ext4(
     assert milestones == sorted(milestones)
     assert "[akashic boot] framework source" not in autoexec
     assert autoexec.count("[akashic boot] framework ready") == 1
+    # The boot loads none of the account part, which it names for Desk.
+    assert all(f"REQUIRE {module}\n" not in autoexec for module in later)
+    assert "' _boot-account-module DESK-ACCOUNT-MODULE!" in autoexec
 
-    # The system volume: every module of the closure, byte for byte, at
-    # its module path, and a size that follows from them.
-    held = _system_volume_files(system, modules, tool_dir, tmp_path / "dump")
-    for module in modules:
+    # The system volume: every module of the closure and of the account
+    # part, byte for byte, at its module path, and a size that follows
+    # from them.
+    held = _system_volume_files(
+        system, modules + later, tool_dir, tmp_path / "dump"
+    )
+    for module in modules + later:
         assert held[module] == (SOURCE_ROOT / module).read_bytes(), module
     assert system.stat().st_size == akashic_tui.system_volume_geometry(
-        tuple((SOURCE_ROOT / module).stat().st_size for module in modules),
-        len(akashic_tui._directories(set(modules))),
+        tuple(
+            (SOURCE_ROOT / module).stat().st_size for module in modules + later
+        ),
+        len(akashic_tui._directories(set(modules + later))),
         akashic_tui.SYSTEM_VOLUME_BLOCK_BYTES,
     )[0]
 

@@ -19,6 +19,7 @@
 </menu>
 <menu label=Bluesky>
 <item text=Bluesky_Page do=bluesky/>
+<item text=Sign_In do=sign-in/>
 <item text=Set_Public_Actor do=actor/>
 <item text=Refresh_Public_Feed do=refresh/>
 <item text=Open_Thread do=thread/>

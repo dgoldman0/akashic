@@ -263,6 +263,11 @@ WALL_CLOCK_READS = {
     "akashic/tui/applets/agent/dispatch.f": (
         {"DT-NOW-MS": 1}, "a scheduled run's record says when it ran, read only once set",
     ),
+    "akashic/tui/applets/desk/desk-account.f": (
+        {"DT-NOW-MS": 1},
+        "the Bluesky account's proofs, tokens and session end are calendar "
+        "instants, read only once the clock is set; its steps time out by MS@",
+    ),
     "akashic/tui/applets/streams/streams.f": (
         {"DT-NOW-MS": 1},
         "a feed source's changes and refreshes are stamped with calendar instants, "

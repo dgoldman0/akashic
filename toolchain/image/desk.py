@@ -386,6 +386,18 @@ def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
 _DESK_AGENT_SOURCE_BOOT = agent_source_boot()
 
 
+# Desk's Bluesky account part (akashic/tui/applets/desk/desk-account.f),
+# which Desk loads the first time the account is used.  A Desk image
+# carries it as a later root (ImageSpec.later_roots), and the composition
+# names it for Desk, which asks the module source whether it is there.
+DESK_ACCOUNT_PART = "tui/applets/desk/desk-account.f"
+DESK_LATER_ROOTS = (DESK_ACCOUNT_PART,)
+_DESK_ACCOUNT_MODULE = (
+    f': _boot-account-module  ( -- a u )  S" {DESK_ACCOUNT_PART}" ;\n'
+    "' _boot-account-module DESK-ACCOUNT-MODULE!\n"
+)
+
+
 def desktop_autoexec(
     applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
 ) -> str:
@@ -408,6 +420,7 @@ def desktop_autoexec(
         f"REQUIRE {root}\n"
         for root in desktop_roots(applets, rich=rich, providers=providers)
     )
+    parts.append(_DESK_ACCOUNT_MODULE)
     if agent:
         parts.append(agent_source_boot(providers) + "\n_boot-agent-source\n")
     parts.append("\n" + _DESK_PRACTICE_PROVISION)

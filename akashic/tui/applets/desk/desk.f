@@ -93,6 +93,7 @@ REQUIRE sandbox-surface.f
 REQUIRE schedule-surface.f
 REQUIRE keyring-surface.f
 REQUIRE install-surface.f
+REQUIRE ../../../atproto/account-service.f
 
 \ =====================================================================
 \  §1 — Host Slot Compatibility Views
@@ -323,7 +324,7 @@ _DESK-CURRENT-STATE CMP-CELL: _DTH-DESK-BG
 24 CONSTANT _DSS-OWNER-A      \ the only component lent it; 0 for any
 32 CONSTANT _DSS-OWNER-U
 40 CONSTANT _DSS-ENTRY-SIZE
-16 CONSTANT _DESK-SERVICE-CAPACITY
+24 CONSTANT _DESK-SERVICE-CAPACITY
 
 0 CONSTANT _DSS-S-OK
 1 CONSTANT _DSS-S-INVALID
@@ -407,6 +408,12 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-TOLD
 _DESK-CURRENT-STATE CMP-CELL: _DESK-PROMPT-MODE
 _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-FIRST-U
 _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-FIRST
+\ The Bluesky account: the service Desk lends Streams; whether its sheet
+\ was asked for (1, then 2 once the notice of the part's loading has been
+\ painted); and the account part's own state, once it has opened.
+_DESK-CURRENT-STATE ATAS-SIZE CMP-FIELD: _DESK-ACCOUNT-SERVICE
+_DESK-CURRENT-STATE CMP-CELL: _DESK-ACCOUNT-WANTED
+_DESK-CURRENT-STATE CMP-CELL: _DESK-ACCOUNT
 
 \ Completed-shell banks.  The text arena owns labels/titles/action IDs;
 \ observers never borrow slots.  A bank starts small and is replaced by one
@@ -841,14 +848,105 @@ VARIABLE _DLB-H
     THEN
     DROP ;
 
+\ --- The Bluesky account's part ---
+\
+\  Desk holds the Bluesky account owner (atproto/account.f) and its sheet
+\  in a part of its own, desk-account.f, which Desk loads the first time
+\  they are used: Alt+B, or Sign in in Streams, through the account
+\  service.  The composition names the part's module; KDOS's module
+\  loader loads it as a boot's REQUIRE does, and it stays loaded.  A
+\  system that does not carry the module says so.  Loading registers the
+\  part's entries, which Desk then calls:
+\    DACP-OPEN      ( -- )            show the sheet
+\    DACP-TICK      ( -- )            step the owner; follow sheet and prompts
+\    DACP-OVERLAY?  ( desc -- flag )  whether DESC is the sheet's
+\    DACP-BOX       ( desc -- row col h w )
+\    DACP-SERVICE   ( instance -- )   after each key and tick while open
+\    DACP-SUBMIT    ( prompt -- )     Desk's prompt answered for the part
+\    DACP-CANCEL    ( prompt -- )     Desk's prompt left unanswered
+\    DACP-FINI      ( -- )            Desk is shutting down
+ 0 CONSTANT DACP-OPEN
+ 8 CONSTANT DACP-TICK
+16 CONSTANT DACP-OVERLAY?
+24 CONSTANT DACP-BOX
+32 CONSTANT DACP-SERVICE
+40 CONSTANT DACP-SUBMIT
+48 CONSTANT DACP-CANCEL
+56 CONSTANT DACP-FINI
+64 CONSTANT DACP-SIZE
+
+VARIABLE _DESK-ACCOUNT-PART      0 _DESK-ACCOUNT-PART !
+VARIABLE _DESK-ACCOUNT-MODULE    0 _DESK-ACCOUNT-MODULE !
+
+\ DESK-ACCOUNT-PART! ( part -- )  The part registers its entries.
+: DESK-ACCOUNT-PART!  ( part -- )  _DESK-ACCOUNT-PART ! ;
+
+\ DESK-ACCOUNT-MODULE! ( xt -- )  XT ( -- a u ) names the part's module
+\ as REQUIRE takes it, from the module source's root; 0 names none.
+: DESK-ACCOUNT-MODULE!  ( xt -- )  _DESK-ACCOUNT-MODULE ! ;
+
+: _DESK-ACCOUNT-CALL  ( i*x entry -- j*x )  _DESK-ACCOUNT-PART @ + @ EXECUTE ;
+
+: _DESK-ACCOUNT-SHEET?  ( desc -- flag )
+    _DESK-ACCOUNT-PART @ IF DACP-OVERLAY? _DESK-ACCOUNT-CALL ELSE DROP 0 THEN ;
+
+\ Whether the module source finds PATH, asked as KDOS's loader asks it
+\ (MegaPad docs/module-source-contract.md), its directory left as it was.
+CREATE _DESK-MODULE-FILE /MODULE-FILE ALLOT
+VARIABLE _DMF-SOURCE
+VARIABLE _DMF-DIR
+: _DESK-MODULE-FOUND?  ( path-a path-u -- flag )
+    MODULE-SOURCE @ DUP _DMF-SOURCE !
+    DUP MS.DIR@ @ EXECUTE _DMF-DIR !
+    _DESK-MODULE-FILE /MODULE-FILE 0 FILL
+    _DESK-MODULE-FILE _DMF-SOURCE @ DUP MS.RESOLVE @ EXECUTE 0=
+    _DMF-DIR @ _DMF-SOURCE @ DUP MS.DIR! @ EXECUTE ;
+
+: _DESK-ACCOUNT-CARRIED?  ( -- flag )
+    _DESK-ACCOUNT-MODULE @ ?DUP 0= IF 0 EXIT THEN
+    EXECUTE _DESK-MODULE-FOUND? ;
+
+\ Loads the part through KDOS's module loader, as a boot's REQUIRE does.
+\ A load that fails is rolled back by the loader and leaves Desk without
+\ the part.
+VARIABLE _DAL-BUF
+VARIABLE _DAL-U
+: _DESK-ACCOUNT-LOAD  ( -- )
+    _DESK-ACCOUNT-MODULE @ ?DUP 0= IF EXIT THEN EXECUTE
+    DUP 8 + DUP _DAL-U ! ALLOCATE IF DROP 2DROP EXIT THEN _DAL-BUF !
+    S" REQUIRE " _DAL-BUF @ SWAP MOVE
+    _DAL-BUF @ 8 + SWAP MOVE
+    _DAL-BUF @ _DAL-U @ ['] EVALUATE CATCH IF 2DROP THEN
+    _DAL-BUF @ FREE  0 _DAL-BUF ! ;
+
+\ Asks for the sheet, which Desk's tick opens once no other screen or
+\ prompt is open.  Until the part has loaded, a notice says why the
+\ next moment pauses.
+: _DESK-ACCOUNT-ASK  ( -- )
+    _DESK-ACCOUNT-WANTED @ IF EXIT THEN
+    _DESK-ACCOUNT-PART @ 0= IF
+        _DESK-ACCOUNT-CARRIED? 0= IF
+            S" Bluesky sign-in is not part of this system" 2000
+            ASHELL-TOAST-WARNING EXIT
+        THEN
+        S" Loading Bluesky sign-in" 1600 ASHELL-TOAST
+    THEN
+    1 _DESK-ACCOUNT-WANTED !  ASHELL-DIRTY! ;
+
+\ The account service's request, from an applet's callback: Desk only
+\ notes it.
+: _DESK-ACCOUNT-REQUEST  ( desk-instance -- )
+    _DESK-USE-STATE _DESK-ACCOUNT-ASK ;
+
 \ An overlay of Desk's own takes its centred box above the tiles: the
-\ launcher's, or a sandbox screen's.
+\ launcher's, a sandbox screen's, or the Bluesky account's sheet.
 : _DESK-OVERLAY-BOX  ( desc -- row col h w true | false )
     DUP DESK-LAUNCHER-DESC = IF DROP _DESK-LAUNCHER-BOX TRUE EXIT THEN
     DUP SBXS-OVERLAY? IF SBXS-BOX TRUE EXIT THEN
     DUP SCHS-OVERLAY? IF SCHS-BOX TRUE EXIT THEN
     DUP KRS-OVERLAY? IF KRS-BOX TRUE EXIT THEN
     DUP KIS-OVERLAY? IF KIS-BOX TRUE EXIT THEN
+    DUP _DESK-ACCOUNT-SHEET? IF DACP-BOX _DESK-ACCOUNT-CALL TRUE EXIT THEN
     DROP FALSE ;
 
 VARIABLE _DPO-SA
@@ -1262,6 +1360,10 @@ VARIABLE _DSSA-ENTRY
     DROP
     _DESK-BUS @ ;
 
+: _DESK-SERVICE-ACCOUNT@  ( caller -- service | 0 )
+    DROP
+    _DESK-ACCOUNT-SERVICE ;
+
 \ The service that lends Daybook's document.
 : _DESK-DAYBOOK-SERVICE$  ( -- a u )  S" org.akashic.resource.daybook" ;
 
@@ -1345,9 +1447,10 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     >R >R DESK-CONTEXT _DESK-RREG @ R> R> _DESK-OWNERS ROWN-ATTACH ;
 
 : _DESK-DAYBOOK$  ( -- a u ) S" org.akashic.daybook" ;
+: _DESK-STREAMS$  ( -- a u ) S" org.akashic.streams" ;
 
-\ The Agent's services go only to the Agent, and Daybook's automations
-\ only to Daybook.  The shared runtime services stay open to any caller;
+\ The Agent's services go only to the Agent, Daybook's automations only
+\ to Daybook, and the Bluesky account's sign-in only to Streams.  The shared runtime services stay open to any caller;
 \ narrowing them is the Practice permission work's.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
@@ -1391,6 +1494,9 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     S" org.akashic.fs.held" _DESK-ANY ['] _DESK-SERVICE-HELD@
         _DESK-SERVICE+ DUP IF EXIT THEN DROP
     S" org.akashic.fs.places" _DESK-ANY ['] _DESK-SERVICE-PLACES@
+        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+    S" org.akashic.atproto.account" _DESK-STREAMS$
+        ['] _DESK-SERVICE-ACCOUNT@
         _DESK-SERVICE+ ;
 
 \ Whether CALLER, the runtime instance asking, may borrow ENTRY's service:
@@ -1587,13 +1693,17 @@ VARIABLE _DSBI-STATUS
 5 CONSTANT _DESK-PM-CHANGE-AGAIN
 6 CONSTANT _DESK-PM-START-OVER
 7 CONSTANT _DESK-PM-START-OVER-AGAIN
+\ The Bluesky account's part asks through the prompt (desk-account.f).
+8 CONSTANT _DESK-PM-ACCOUNT
 
 \ The fewest characters a new passphrase takes.
 8 CONSTANT _DESK-KEYRING-MIN-CHARS
 
 : _DESK-KEYRING$  ( -- a u ) S" /keyring.bin" ;
 
-: _DESK-KEYRING-PROMPT?  ( -- flag )  _DESK-PROMPT-MODE @ _DESK-PM-ASK <> ;
+: _DESK-KEYRING-PROMPT?  ( -- flag )
+    _DESK-PROMPT-MODE @ DUP _DESK-PM-ASK <> SWAP _DESK-PM-ACCOUNT <> AND ;
+: _DESK-ACCOUNT-PROMPT?  ( -- flag )  _DESK-PROMPT-MODE @ _DESK-PM-ACCOUNT = ;
 
 \ The first entry of a new passphrase is kept in a copy of its own size,
 \ wiped and freed here.
@@ -1732,6 +1842,7 @@ VARIABLE _DSBI-STATUS
 \ and a closed prompt holds no memory.  An empty request sends nothing;
 \ one the conversation has no memory for says so.
 : _DESK-AGENT-PROMPT-SUBMIT  ( prompt -- )
+    _DESK-ACCOUNT-PROMPT? IF DACP-SUBMIT _DESK-ACCOUNT-CALL EXIT THEN
     _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-SUBMIT EXIT THEN
     DUP PRM-GET-TEXT _DESK-AGENT-RUNTIME @ ARUNTIME-SEND
     SWAP PRM-WIPE
@@ -1745,6 +1856,7 @@ VARIABLE _DSBI-STATUS
     ASHELL-DIRTY! ;
 
 : _DESK-AGENT-PROMPT-CANCEL  ( prompt -- )
+    _DESK-ACCOUNT-PROMPT? IF DACP-CANCEL _DESK-ACCOUNT-CALL EXIT THEN
     _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-CANCEL EXIT THEN
     PRM-WIPE ASHELL-DIRTY! ;
 
@@ -1764,6 +1876,9 @@ VARIABLE _DSFA-SLOT
     DROP ;
 
 : _DESK-SHOW-AGENT-PROMPT  ( -- )
+    _DESK-ACCOUNT-PROMPT? IF
+        _DESK-AGENT-PROMPT @ ?DUP IF DACP-CANCEL _DESK-ACCOUNT-CALL THEN
+    THEN
     _DESK-KEYRING-PROMPT? IF
         _DESK-AGENT-PROMPT @ ?DUP IF _DESK-KEYRING-PROMPT-END THEN
     THEN
@@ -2118,6 +2233,7 @@ VARIABLE _DMC-CANDIDATE
     \ A scheduled run's document is attached through its owner.
     ['] _DESK-OWNER-ATTACH _DINI-INST @ _DESK-BROKER SBRK-OWNERS!
 
+    ['] _DESK-ACCOUNT-REQUEST _DINI-INST @ _DESK-ACCOUNT-SERVICE ATAS-INIT
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK <>
     ABORT" desk: service table setup failed"
     _DESK-ENDPOINT IENDPOINT-INIT
@@ -2184,6 +2300,9 @@ VARIABLE _DIFI-XIO-STATUS
     ABORT" desk: sandbox capability teardown failed"
     XIO-S-OK _DIFI-XIO-STATUS !
     _DESK-XIO-DRAIN ?DUP IF _DIFI-XIO-STATUS ! THEN
+    \ The account part gives its owner up once nothing is in flight, and
+    \ before the service and the keyring it borrows go.
+    _DESK-ACCOUNT-PART @ IF DACP-FINI _DESK-ACCOUNT-CALL THEN
     _DESK-XIO-FINI ?DUP IF
         _DIFI-XIO-STATUS @ XIO-S-OK = IF
             _DIFI-XIO-STATUS !
@@ -3092,6 +3211,9 @@ _DESK-LAUNCHER-DESC-SETUP
     _DESK-SCREEN-SLOT ?DUP 0= IF EXIT THEN
     DUP _SL-INST @ ?DUP 0= IF DROP EXIT THEN
     OVER _SL-DESC @ KRS-OVERLAY? IF NIP _DESK-KEYRING-SCREEN-SERVICE EXIT THEN
+    OVER _SL-DESC @ _DESK-ACCOUNT-SHEET? IF
+        NIP DACP-SERVICE _DESK-ACCOUNT-CALL EXIT
+    THEN
     OVER _SL-DESC @ KIS-OVERLAY? IF
         NIP KIS-SERVICE IF _DESK-SCREEN-CLOSE THEN EXIT
     THEN
@@ -3331,6 +3453,34 @@ VARIABLE _DESK-KEYRING-NOTE-U
         ENDOF
     ENDCASE ;
 
+\ --- The Bluesky account ---
+
+\ Whether no other screen or prompt is open.
+: _DESK-ACCOUNT-FREE?  ( -- flag )
+    _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF 0 EXIT THEN
+    _DESK-AGENT-PROMPT @ ?DUP IF PRM-ACTIVE? 0= ELSE -1 THEN ;
+
+\ Opens the sheet asked for, loading the part first: the tick after the
+\ notice was given, so that it is painted before the load.
+: _DESK-ACCOUNT-SHOW  ( -- )
+    _DESK-ACCOUNT-PART @ 0= IF
+        _DESK-ACCOUNT-WANTED @ 1 = IF 2 _DESK-ACCOUNT-WANTED ! EXIT THEN
+        _DESK-ACCOUNT-LOAD
+        _DESK-ACCOUNT-PART @ 0= IF
+            0 _DESK-ACCOUNT-WANTED !
+            S" Bluesky sign-in could not be loaded" 2000 ASHELL-TOAST-ERROR
+            EXIT
+        THEN
+    THEN
+    0 _DESK-ACCOUNT-WANTED !
+    DACP-OPEN _DESK-ACCOUNT-CALL ;
+
+: _DESK-ACCOUNT-TICK  ( -- )
+    _DESK-ACCOUNT-WANTED @ IF
+        _DESK-ACCOUNT-FREE? IF _DESK-ACCOUNT-SHOW THEN
+    THEN
+    _DESK-ACCOUNT-PART @ IF DACP-TICK _DESK-ACCOUNT-CALL THEN ;
+
 \ Opens the question before an install, which the applet builder holds
 \ until it is answered (install-surface.f).
 : _DESK-SHOW-INSTALL-QUESTION  ( -- )
@@ -3394,6 +3544,8 @@ VARIABLE _DESK-KEYRING-NOTE-U
         DROP _DESK-SHOW-SCHEDULE-PERMISSIONS -1 EXIT THEN
     DUP 107 _DESK-ALT? IF
         DROP _DESK-SHOW-KEYRING -1 EXIT THEN
+    DUP 98 _DESK-ALT? IF
+        DROP _DESK-ACCOUNT-ASK -1 EXIT THEN
     \ Alt+Q shuts Desk down, which asks first while a scheduled run is in
     \ flight or waiting.
     DUP 113 _DESK-ALT? IF DROP ASHELL-QUIT -1 EXIT THEN
@@ -3478,6 +3630,7 @@ VARIABLE _DDT-M
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO XIO-TICK THEN
     _DESK-SBOX-READY? IF _DESK-SANDBOX @ SBOX-CAPABILITY-TICK DROP THEN
     _DESK-KEYRING-TICK
+    _DESK-ACCOUNT-TICK
     _DESK-SCREENS-TICK
     _DESK-REMINDERS-TICK
     _DESK-HOST AHOST-TICK ;

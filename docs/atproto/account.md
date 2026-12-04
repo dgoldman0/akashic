@@ -70,6 +70,12 @@ check otherwise goes back to signed in.
 
 ## The caller's part
 
+Desk is the caller in the Desktop: it holds the owner in a part of its own
+that it loads the first time the account is asked for, with its sheet and
+prompts ([desk.md](../tui/applets/desk/desk.md)).  The statuses, phases and
+reasons below live in `atproto/account-vocabulary.f`, which account.f
+loads, so that what shows the account names them without the owner.
+
 ```forth
 ATACCT-INIT   ( vfs root-a root-u keyring account -- status )
 ATACCT-BIND!  ( service owner-id owner-gen bind-ctx bind-xt release-xt

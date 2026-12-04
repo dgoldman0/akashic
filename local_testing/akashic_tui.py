@@ -234,6 +234,7 @@ from toolchain.image.rich import (  # noqa: E402, F401  (tests read some through
 )
 from toolchain.image.desk import (  # noqa: E402, F401  (tests read some through the harness)
     DESK_APPLETS,
+    DESK_LATER_ROOTS,
     DESK_SYSTEM_SETTINGS,
     DeskApplet,
     RecordsSeed,
@@ -10618,6 +10619,7 @@ _ct-run
         roots=desktop_roots(DESK_APPLETS),
         resources=desktop_resources(DESK_APPLETS),
         autoexec=desktop_autoexec(DESK_APPLETS),
+        later_roots=DESK_LATER_ROOTS,
         ready_markers=desktop_ready_markers(DESK_APPLETS),
         stable_markers=desktop_stable_markers(DESK_APPLETS),
         linked=True,
@@ -13384,7 +13386,7 @@ DESKTOP_APT1_APPLETS = (
 # with Pad through Desk's own keyring screen and prompt (below).
 DESKTOP_APT1_CHECKS = (
     *DESKTOP_APT1_APPLETS, "small-terminal", "photo", "damaged", "sandbox",
-    "keyring",
+    "keyring", "account",
 )
 DESKTOP_APT1_APPLET_PROFILES = tuple(
     f"desktop-apt1-{name}" for name in DESKTOP_APT1_CHECKS
@@ -13518,6 +13520,10 @@ assert _DAYBOOK_AGENT_SOURCE_BOOT in PROFILES["desktop-apt1-agent"].autoexec
 
 # Desk with Pad, for the journey through Desk's keyring screen and prompt.
 PROFILES["desktop-apt1-keyring"] = replace(PROFILES["desktop-apt1-pad"])
+
+# Desk with Streams, for the journey through the Bluesky account's sheet,
+# which Desk loads the first time it is asked for.
+PROFILES["desktop-apt1-account"] = replace(PROFILES["desktop-apt1-streams"])
 
 # A terminal with little room for retained text.  Pad's empty editor fits
 # it.  Its Open prompt, which leaves the whole screen to residual glyphs, and
@@ -31259,7 +31265,7 @@ VARIABLE _dst-impostor
     _DESK-ANY ['] _dst-value@ _DESK-SERVICE+ _DSS-S-OK = _dst-assert ;
 
 : _dst-production-ids  ( -- )
-    _DESK-SERVICE-COUNT @ 14 = _dst-assert
+    _DESK-SERVICE-COUNT @ 17 = _dst-assert
     S" org.akashic.net.external-io" _DESK-SERVICE-FIND 0<> _dst-assert
     \ The sandbox is a capability now, not a service.
     S" org.akashic.sandbox.pure-compute" _DESK-SERVICE-FIND 0= _dst-assert
@@ -31278,7 +31284,10 @@ VARIABLE _dst-impostor
     S" org.akashic.resource.daybook" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.daybook.automations" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.runtime.resource-owners" _DESK-SERVICE-FIND 0<> _dst-assert
-    S" org.akashic.interop.endpoint" _DESK-SERVICE-FIND 0<> _dst-assert ;
+    S" org.akashic.interop.endpoint" _DESK-SERVICE-FIND 0<> _dst-assert
+    S" org.akashic.fs.held" _DESK-SERVICE-FIND 0<> _dst-assert
+    S" org.akashic.fs.places" _DESK-SERVICE-FIND 0<> _dst-assert
+    S" org.akashic.atproto.account" _DESK-SERVICE-FIND 0<> _dst-assert ;
 
 : _dst-current-services  ( -- )
     _DESK-XIO-INIT XIO-S-OK = _dst-assert
@@ -31451,25 +31460,24 @@ VARIABLE _dst-owner-reg
         _DSS-S-INVALID = _dst-assert
     _DESK-SERVICE-COUNT @ 1 = _dst-assert ;
 
+\ A one-letter id for each entry the table has room for, which the
+\ table borrows.
+: _dst-fill-id  ( i -- a u )
+    S" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" DROP + 1 ;
+
 : _dst-full  ( -- )
     _DESK-SERVICE-TABLE-INIT
-    S" fill-00" _dst-add-ok S" fill-01" _dst-add-ok
-    S" fill-02" _dst-add-ok S" fill-03" _dst-add-ok
-    S" fill-04" _dst-add-ok S" fill-05" _dst-add-ok
-    S" fill-06" _dst-add-ok S" fill-07" _dst-add-ok
-    S" fill-08" _dst-add-ok S" fill-09" _dst-add-ok
-    S" fill-10" _dst-add-ok S" fill-11" _dst-add-ok
-    S" fill-12" _dst-add-ok S" fill-13" _dst-add-ok
-    S" fill-14" _dst-add-ok S" fill-15" _dst-add-ok
+    _DESK-SERVICE-CAPACITY 52 <= _dst-assert
+    _DESK-SERVICE-CAPACITY 0 ?DO I _dst-fill-id _dst-add-ok LOOP
     _DESK-SERVICE-COUNT @ _DESK-SERVICE-CAPACITY = _dst-assert
-    S" fill-16" _DESK-ANY ['] _dst-value@ _DESK-SERVICE+
+    S" fill-over" _DESK-ANY ['] _dst-value@ _DESK-SERVICE+
         _DSS-S-FULL = _dst-assert
     _DESK-SERVICE-COUNT @ _DESK-SERVICE-CAPACITY = _dst-assert
-    S" fill-16" _DESK-SERVICE@ 0= _dst-assert ;
+    S" fill-over" _DESK-SERVICE@ 0= _dst-assert ;
 
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-SERVICE-COUNT @ 14 = _dst-assert
+    _DESK-SERVICE-COUNT @ 17 = _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _DESK-SERVICE-COUNT @ 0= _dst-assert
     _DESK-SERVICES _DSS-ENTRY-SIZE _DESK-SERVICE-CAPACITY *

@@ -264,8 +264,8 @@ the builder pointer is cleared before the catalog is freed.
 ## Desk-private service routing
 
 Desk's interoperability endpoint resolves services through an activation-local
-table in Desk component state. The table has a fixed capacity of 16 and Desk
-currently installs twelve entries. Each entry borrows an immutable exact service
+table in Desk component state. The table has a fixed capacity of 24 and Desk
+installs seventeen entries. Each entry borrows an immutable exact service
 ID and stores a getter XT; it does not cache or own the returned service. Lookups
 are exact byte matches, and an unknown ID returns `0`.
 
@@ -650,6 +650,60 @@ retries once the keyring is unlocked. Esc on the prompt stops Desk asking
 until something asks again. A damaged keyring brings no prompt: a notice
 says the file is damaged and that Alt+K can start over.
 
+## The Bluesky account
+
+Desk holds the person's Bluesky account: the owner
+([account.md](../../../atproto/account.md)), its sheet and its prompts.
+They live in a part of Desk's own, `desk-account.f`, which Desk loads the
+first time the account is asked for and then keeps.  No boot loads it: the
+owner brings about fifty modules, most of them the AT OAuth library with
+its P-256 and DPoP code, that a person who never signs in does not need.
+
+- **Asking.** Alt+B asks for the account's sheet, and so does Sign in in
+  Streams (I on its Bluesky page, or Sign In in its Bluesky menu), through
+  the account service Desk lends Streams alone
+  (`atproto/account-service.f`, id `org.akashic.atproto.account`).  The
+  service only carries the request; the sheet opens from Desk's tick once
+  no other screen or prompt is open.
+- **Loading.** The composition names the part's module
+  (`DESK-ACCOUNT-MODULE!`), and Desk asks the module source whether it
+  holds it, as KDOS's loader asks (MegaPad's module-source contract); a
+  system without it says that Bluesky sign-in is not part of it.  The first
+  time, a notice says that sign-in is loading, it is painted, and on the
+  next tick KDOS's module loader compiles the part as a boot's REQUIRE
+  does; a load that fails is rolled back by the loader and a notice says
+  so.  As it loads, the part registers its entries (`DESK-ACCOUNT-PART!`),
+  which Desk calls from its tick, its screen service, its overlay
+  placement and its prompt.  An image carries the part as a later root
+  (`ImageSpec.later_roots`): on the system volume, as source beside the
+  boot's modules, whose token forms the recording boot does not make for
+  it.  A linked image without the system volume does not carry it.
+- **Sheet.** `account-surface.f` is an overlay dialog titled Bluesky.  It
+  says what the account is doing and offers what that allows: Sign in when
+  signed out, with the reason the last attempt stopped; Cancel while a
+  step is under way; while the browser link waits, the link itself, cut at
+  the sheet's width so that it can be copied from the screen whole, then
+  Paste the address from the browser, Make a new link and Cancel; and when
+  signed in, the account's handle and the session's end, Check the session
+  now and Sign out.  Up/Down choose, Enter chooses, Esc closes; a sign-in
+  goes on while the sheet is closed.  The sheet grows with the link, and
+  Desk places it again.
+- **Prompts.** Sign in closes the sheet and Desk's prompt asks for the
+  handle, or a DID; Paste asks for the address the browser ends on.  Both
+  are unmasked, and the prompt is wiped once answered.  The sheet then
+  opens again on what follows, and a pasted address that is not the
+  sign-in's says so.
+- **Owner.** The owner's vault is in the folder `bluesky` of Desk's home,
+  under Desk's keyring.  While the owner waits for the locked keyring, the
+  sheet closes once so that Desk asks for the passphrase, and opens again
+  when the owner goes on or the passphrase is declined.  The owner's
+  requests go through Desk's external I/O service, with the part as their
+  owner and a KDOS TLS lease of the part's own for HTTPS ports; without
+  the service, a sign-in says the network is unavailable.  The part reads
+  the wall clock for the owner's calendar instants and does not sign in
+  while the clock is not set.  At shutdown, once Desk has drained its
+  external I/O, the part gives the owner up, before the keyring goes.
+
 ## Lending services
 
 Every lookup through the interoperability endpoint names the instance
@@ -760,12 +814,13 @@ All shortcuts require **Alt** modifier:
 | Alt+S | Open the sandbox module inspector |
 | Alt+P | Open the scheduled run permissions |
 | Alt+K | Open the keyring: set up, unlock, lock, change its passphrase or start over |
+| Alt+B | Open the Bluesky account: sign in, check the session or sign out |
 | Alt+Q | Shut Desk down, asking first while a scheduled run is in flight or waiting |
 
 Inside the launcher: Up/Down, PgUp/PgDn, Home/End move; Enter, a press on
 the selected row, or an OPEN item event focuses or launches; Esc closes it.
 The modal consumes input without blocking Desk ticks. The sandbox,
-schedule and keyring screens behave the same way.
+schedule, keyring and Bluesky account screens behave the same way.
 
 Alt+Arrow, Alt+Del, Alt+End, and Alt+PgDn are reserved by&nbsp;the shell
 cursor and never reach desk’s event handler.

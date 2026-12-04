@@ -103,6 +103,13 @@ class ImageSpec:
     resources: tuple[str, ...]
     autoexec: str
     linked: bool = False
+    # Modules the system loads after its boot, the first time they are
+    # used, such as Desk's Bluesky account part: with the system volume
+    # their closure goes onto it beside the boot's, and the boot loads
+    # none of them.  A boot volume holds only what its boot loads, so a
+    # build without the system volume does not carry them, and the system
+    # says that it has no such part.
+    later_roots: tuple[str, ...] = ()
     # A profile that stages its Akashic modules as initial files, not
     # roots, declares here whether they consume KDOS networking; the image
     # then carries MegaPad's networking.f, required after ENTER-USERLAND.
@@ -1658,6 +1665,7 @@ def _build_system_image(
     loaded_before: frozenset[str] = frozenset(),
     extra_sources: tuple[str, ...] = (),
     extra_files: dict[str, bytes] | None = None,
+    later: tuple[str, ...] = (),
 ) -> dict[str, object]:
     """Write the system volume to TARGET: an ext4 image that holds each of
     MODULES as a plain file at its module path, the repository's text
@@ -1677,6 +1685,11 @@ def _build_system_image(
     edits its own modules, on which KDOS checks each token file against its
     source and loads the source of a module that was edited.
 
+    LATER are modules the system loads after its boot, which the boot that
+    records token forms does not load: the volume holds them as source in
+    every form, and KDOS's loader, which looks for a token form first,
+    loads that source.
+
     TOOLCHAIN (:func:`_system_volume_toolchain`) makes it, with the
     arguments, feature set and fixed time of the ext4 fixtures' profile.  The
     volume's identity follows from its content, so the same modules give the
@@ -1692,6 +1705,7 @@ def _build_system_image(
     from shared.token_form import pack_module_name_file
 
     texts = {module: (SOURCE_ROOT / module).read_bytes() for module in modules}
+    later_texts = {module: (SOURCE_ROOT / module).read_bytes() for module in later}
     # Each module's token form, or the file that names a module loaded
     # before the volume is mounted.  Both stand at the module's path with a
     # t added.
@@ -1717,6 +1731,7 @@ def _build_system_image(
     extra_files = dict(extra_files or {})
     held = {
         **{module: texts[module] for module in source_modules},
+        **later_texts,
         **{path: (SOURCE_ROOT / path).read_bytes() for path in extra_sources},
         **extra_files,
         **{
@@ -1761,7 +1776,7 @@ def _build_system_image(
         volume_bytes,
         toolchain,
         directories=directories,
-        source_paths=(*source_modules, *extra_sources),
+        source_paths=(*source_modules, *later, *extra_sources),
         staged={
             **extra_files,
             **{
@@ -1777,8 +1792,9 @@ def _build_system_image(
         "block_bytes": block_bytes,
         "files": len(held),
         "file_bytes": sum(sizes),
-        "source_files": len(source_modules),
-        "source_bytes": sum(len(texts[module]) for module in source_modules),
+        "source_files": len(source_modules) + len(later),
+        "source_bytes": sum(len(texts[module]) for module in source_modules)
+        + sum(map(len, later_texts.values())),
         "token_files": len(token_forms),
         "token_bytes": sum(map(len, token_forms.values())),
         "name_files": len(name_files),
@@ -2238,6 +2254,15 @@ def build(
         else dependency_closure(composition_roots)
     )
     akashic_modules = modules
+    # What the system loads after its boot, on the system volume only.
+    later_modules: tuple[str, ...] = ()
+    if system_volume and profile.later_roots:
+        booted = set(modules)
+        later_modules = tuple(
+            module
+            for module in dependency_closure(composition_roots + profile.later_roots)
+            if module not in booted
+        )
     # What the boot volume deploys: the profile's modules, or what mounts
     # the system volume that holds them.
     deployed_modules = akashic_modules
@@ -2451,7 +2476,7 @@ def build(
     image_paths = paths | initial_paths
     directories = _directories(image_paths)
     _validate_module_ids(
-        tuple(dict.fromkeys((*deployed_modules, *modules))),
+        tuple(dict.fromkeys((*deployed_modules, *modules, *later_modules))),
         profile.initial_files
         + profile.cold_source_initial_files
         + generated_validation_files,
@@ -2615,6 +2640,7 @@ def build(
             loaded_before=frozenset(deployed_modules),
             extra_sources=origin_resources,
             extra_files=origin_files,
+            later=later_modules,
         )
         if system_volume
         else None
@@ -2661,6 +2687,7 @@ def build(
         f"Built {name} image: {target}\n"
         f"  {len(modules)} modules"
         f"{' on the system volume, ' + str(len(deployed_modules)) + ' to mount it' if system_volume else ''}"
+        f"{f', {len(later_modules)} more loaded when first used' if later_modules else ''}"
         f"{f' linked in {len(linked_chunks)} chunks' if profile.linked else ''}, "
         f"{cold_source_summary}"
         f"{'MegaPad networking, ' if requires_networking else ''}"

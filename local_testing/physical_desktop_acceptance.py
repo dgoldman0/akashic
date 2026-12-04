@@ -117,7 +117,8 @@ APPLET_KIND = "physical-desk-single-applet-check"
 # well inside the outer watchdog, so the runner still writes its diagnostics.
 APPLET_TIMEOUT_SECONDS = 300
 APPLETS = ("pad", "fexp", "daybook", "streams", "agent", "soundlab", "observatory",
-           "folio", "small-terminal", "photo", "damaged", "sandbox", "keyring")
+           "folio", "small-terminal", "photo", "damaged", "sandbox", "keyring",
+           "account")
 # The journey through the command runs the Desktop fantasy-engine ships,
 # copied under a name of the journey's own so that its terminal takes the
 # journey's size.

@@ -50,6 +50,7 @@ REQUIRE ../../../utils/datetime.f
 REQUIRE public-provider.f
 REQUIRE draft-store.f
 REQUIRE feed-sources.f
+REQUIRE ../../../atproto/account-service.f
 
 \ The Burrow extension is deliberately preloaded by Rabbit-capable product
 \ profiles.  The canonical Desktop can still compile the ordinary Streams
@@ -1508,9 +1509,9 @@ _STM-BURROW-BUILD? [IF]
             S" R refresh | arrows select | / search | S sources | B Bluesky | C draft"
         ENDOF
         >R _STM-LIVE-AVAILABLE? IF
-            S" A actor | R refresh | arrows select | T thread | / search | C draft | Esc timeline"
+            S" A actor | I sign in | R refresh | arrows select | T thread | / search | C draft | Esc timeline"
         ELSE
-            S" offline | arrows select | T thread | / search | C draft | Esc timeline"
+            S" offline | I sign in | arrows select | T thread | / search | C draft | Esc timeline"
         THEN R>
     ENDCASE
     _STM-DW @ 4 - _STM-NONNEG MIN 1 2 DRW-TEXT
@@ -2081,6 +2082,15 @@ VARIABLE _STM-ACTOR-SET-STATUS
     _STM-DRAFT-REV @ IF _STM-DRAFT-BUF _STM-DRAFT-U @ ELSE 0 0 THEN
     _STM-SHOW-PROMPT ;
 
+\ Sign in asks Desk to show the Bluesky account's sheet, through the
+\ account service Desk lends Streams; Desk holds the account.
+: _STM-SIGN-IN  ( -- )
+    ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE ?DUP IF
+        ATAS-OPEN
+    ELSE
+        S" Signing in to Bluesky needs Desk" 2600 ASHELL-TOAST-WARNING
+    THEN ;
+
 : _STM-BEGIN-ACTOR  ( -- )
     _STM-LIVE-AVAILABLE? 0= IF
         S" Public feeds require the Desk external-I/O service"
@@ -2308,6 +2318,8 @@ VARIABLE _STM-BUI-CHANGED
                     [CHAR] C OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
                     [CHAR] a OF _STM-BEGIN-ACTOR -1 EXIT ENDOF
                     [CHAR] A OF _STM-BEGIN-ACTOR -1 EXIT ENDOF
+                    [CHAR] i OF _STM-SIGN-IN -1 EXIT ENDOF
+                    [CHAR] I OF _STM-SIGN-IN -1 EXIT ENDOF
                     [CHAR] r OF _STM-PUBLIC-REFRESH-ACTION -1 EXIT ENDOF
                     [CHAR] R OF _STM-PUBLIC-REFRESH-ACTION -1 EXIT ENDOF
                     [CHAR] s OF _STM-OPEN-SOURCES -1 EXIT ENDOF
@@ -2373,6 +2385,8 @@ VARIABLE _STM-BUI-CHANGED
 : _STM-DO-COMPOSE  ( elem -- ) DROP _STM-BEGIN-DRAFT ;
 : _STM-DO-ACTOR  ( elem -- ) DROP _STM-BEGIN-ACTOR ;
 : _STM-DO-REFRESH  ( elem -- ) DROP _STM-PUBLIC-REFRESH-ACTION ;
+: _STM-DO-SIGN-IN  ( elem -- ) DROP _STM-SIGN-IN ;
+
 : _STM-DO-ABOUT  ( elem -- )
     DROP S" Streams - your feeds, their new items, and the Bluesky page"
     2600 ASHELL-TOAST ;
@@ -2888,6 +2902,7 @@ VARIABLE _STM-TERMINAL-STATE
     S" search" ['] _STM-DO-SEARCH UTUI-DO!
     S" compose" ['] _STM-DO-COMPOSE UTUI-DO!
     S" actor" ['] _STM-DO-ACTOR UTUI-DO!
+    S" sign-in" ['] _STM-DO-SIGN-IN UTUI-DO!
     S" refresh" ['] _STM-DO-REFRESH UTUI-DO!
     S" about" ['] _STM-DO-ABOUT UTUI-DO!
     _STM-UPDATE-STATUS ;

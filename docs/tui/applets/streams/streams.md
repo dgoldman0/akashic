@@ -339,9 +339,13 @@ The Timeline's events and the Bluesky page's posts are card lists as well.
 Web links in a post's text and an event's link are marked as links
 (`SYN-SCAN-URLS`), so CELL draws them in the palette's link look and a rich
 terminal receives them as `LINK` style runs. On the Bluesky page, `A` sets the
-public actor, `R` refreshes the page, `T` or Enter opens the selected post's
-Context, `/` searches the retained posts, and `C` edits the draft, which shows
-below the posts. Streams' selected post stays the truth: the shown list
+public actor, `I` signs in, `R` refreshes the page, `T` or Enter opens the
+selected post's Context, `/` searches the retained posts, and `C` edits the
+draft, which shows below the posts.  Sign in, there or in the Bluesky menu,
+asks Desk for the Bluesky account's sheet through the account service Desk
+lends Streams (`atproto/account-service.f`); Desk holds the account and its
+sign-in ([desk.md](../desk/desk.md)), and Streams without Desk says that
+signing in needs it. Streams' selected post stays the truth: the shown list
 follows it, and reports a new selection or an open back, so arrow keys, Page
 Up and Down, Home and End, a press, the wheel, and a renderer's `SELECT`,
 `OPEN` and `SCROLL` events all move the same selection. Each list keeps its

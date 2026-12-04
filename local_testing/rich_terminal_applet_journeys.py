@@ -4904,6 +4904,115 @@ class KeyringJourney(_AppletJourney):
         return self._done("keyring-started-over", offer)
 
 
+ACCOUNT_TITLE = "Bluesky"
+ACCOUNT_SIGNED_OUT = "Not signed in to Bluesky"
+ACCOUNT_SIGN_IN_ROW = "Sign in"
+ACCOUNT_HANDLE_LABEL = "Bluesky handle:"
+ACCOUNT_HANDLE_HINT = "alice.bsky.social, or a DID"
+STREAMS_SIGN_IN_HINT = "I sign in"
+
+
+class AccountJourney(_AppletJourney):
+    """Desk with Streams: the Bluesky account's sheet, which Desk loads the
+    first time it is asked for, opened from Streams and again with Alt+B.
+
+    B opens Streams' Bluesky page, whose key line offers I to sign in.  I
+    asks Desk, through the account service, for the account's sheet: Desk
+    loads its account part, which no boot loads, and opens the sheet, a
+    dialog titled Bluesky saying that no account is signed in and offering
+    Sign in.  Enter on it closes the sheet and Desk's prompt asks for the
+    handle across the taskbar row, unmasked and empty, its field naming
+    what it takes.  Escape leaves the prompt, and the sheet opens again;
+    Escape closes it.  Alt+B then opens it at once from the part already
+    loaded, and Escape closes it again; a last Escape returns Streams to its
+    Timeline.  No network is used: nothing is typed into the prompt.
+    """
+
+    focus_marker = STREAMS_ALONE_FOCUS_MARKER
+    (READY, BLUESKY, SHEET, PROMPT, BACK, CLOSED, AGAIN, SHUT, TIMELINE) = range(9)
+
+    @property
+    def final_stage(self) -> int:
+        return self.TIMELINE
+
+    @property
+    def final_cell_markers(self) -> tuple[str, ...]:
+        return (self.focus_marker, *self.ready_markers)
+
+    def _desk_prompt_expected(self) -> bool:
+        return self.stage in (self.PROMPT, self.BACK)
+
+    def _desk_prompt_held(self, projection) -> bool:
+        return self._prompt(projection) is not None
+
+    @staticmethod
+    def _prompt(projection):
+        """Desk's prompt asking for the handle across the taskbar row."""
+
+        row = (0, projection.rows - 1, projection.cols, projection.rows)
+        prompt = _prompt_claim(projection, ACCOUNT_HANDLE_LABEL, row)
+        if prompt is not None and prompt.content.masked:
+            raise PhysicalDesktopAcceptanceError("Desk's handle prompt is masked")
+        return prompt
+
+    @staticmethod
+    def _sheet(projection) -> bool:
+        """Whether the sheet shows the account signed out, offering Sign in."""
+
+        sheet = _overlay(projection, ACCOUNT_TITLE)
+        if sheet is None:
+            return False
+        text = _overlay_text(projection, sheet)
+        return ACCOUNT_SIGNED_OUT in text and ACCOUNT_SIGN_IN_ROW in text
+
+    def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
+        if not self._admit(offer, generation, projection, sender):
+            return JourneyProgress()
+        if self.stage == self.READY:
+            return self._step("account-streams-ready", "send_key", "b", self.BLUESKY,
+                              offer, generation, sender)
+        if self.stage == self.BLUESKY:
+            if STREAMS_SIGN_IN_HINT not in projection.text:
+                return self._wait(f"Streams' Bluesky page offering {STREAMS_SIGN_IN_HINT!r}")
+            return self._step("account-bluesky-page", "send_key", "i", self.SHEET,
+                              offer, generation, sender)
+        if self.stage == self.SHEET:
+            if not self._sheet(projection):
+                return self._wait("the account's sheet, loaded on first use")
+            return self._step("account-sheet-loaded", "send_key", "enter", self.PROMPT,
+                              offer, generation, sender)
+        if self.stage == self.PROMPT:
+            prompt = self._prompt(projection)
+            if (prompt is None or prompt.content.text
+                    or prompt.content.placeholder != ACCOUNT_HANDLE_HINT):
+                return self._wait(f"Desk's empty prompt {ACCOUNT_HANDLE_LABEL!r}")
+            return self._step("account-handle-prompt", "send_key", "escape", self.BACK,
+                              offer, generation, sender)
+        if self.stage == self.BACK:
+            if not self._sheet(projection):
+                return self._wait("the account's sheet again")
+            return self._step("account-sheet-again", "send_key", "escape", self.CLOSED,
+                              offer, generation, sender)
+        if self.stage == self.CLOSED:
+            if _overlay(projection, ACCOUNT_TITLE) is not None:
+                return self._wait("the account's sheet closed")
+            return self._step("account-sheet-closed", "send_key", "alt+b", self.AGAIN,
+                              offer, generation, sender)
+        if self.stage == self.AGAIN:
+            if not self._sheet(projection):
+                return self._wait("the account's sheet from Alt+B")
+            return self._step("account-sheet-alt-b", "send_key", "escape", self.SHUT,
+                              offer, generation, sender)
+        if self.stage == self.SHUT:
+            if _overlay(projection, ACCOUNT_TITLE) is not None:
+                return self._wait("the account's sheet closed again")
+            return self._step("account-sheet-shut", "send_key", "escape", self.TIMELINE,
+                              offer, generation, sender)
+        if not all(marker in projection.text for marker in self.ready_markers):
+            return self._wait("Streams' Timeline again")
+        return self._done("account-streams-timeline", offer)
+
+
 def applet_journey(
     name: str,
     ready_markers: tuple[str, ...],
@@ -4932,6 +5041,7 @@ def applet_journey(
         "damaged": DamagedPictureJourney,
         "sandbox": SandboxJourney,
         "keyring": KeyringJourney,
+        "account": AccountJourney,
     }
     if name not in journeys:
         raise ValueError(f"no journey for Desk with only {name!r}")
