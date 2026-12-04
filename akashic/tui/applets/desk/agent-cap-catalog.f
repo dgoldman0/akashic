@@ -206,11 +206,11 @@ VARIABLE _DACI-C
         CAP-E-OBSERVE DACAND-OBSERVE-FLAGS IRES-VFS-URI-MAX
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         8 _DACAND!
-    S" org.akashic.streams" S" streams.source.query"
+    S" org.akashic.streams" S" streams.connector.query"
         CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         9 _DACAND!
-    S" org.akashic.streams" S" streams.source.read"
+    S" org.akashic.streams" S" streams.connector.read"
         CAP-E-OBSERVE DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         DACAND-P-READ DACAND-P-ASSIST OR DACAND-P-LIBRARY-BURROW OR
         10 _DACAND!

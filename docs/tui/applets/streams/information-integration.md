@@ -437,7 +437,8 @@ route or a live applet journey.
 
 The in-memory/mock flow contract is now qualified before durable queues. The
 deterministic cooperative HTTP slice is also qualified before AT Protocol and
-Bluesky restructuring. Applet/Desk hosting, listener/TLS composition, live
+Bluesky restructuring. Applet and Desk hosting are qualified offline for feed
+sources, over scripted and recorded ports; listener/TLS composition, live
 connectivity, and hardware parity remain unqualified. HTTP output, AT Protocol
 restructuring, and Library/draft migration must not be combined in one landing.
 
@@ -499,17 +500,24 @@ cross-request cleanup.
 SR3 earns the operational-durability portion of `offline-contract`.
 [`test_streams_sr3_static.py`](../../../../local_testing/test_streams_sr3_static.py)
 passes 24 structural checks. The focused admission gate passes 986 assertions
-in 1,417,699,627 guest steps and 102.12 seconds, and the focused
-delivery/recovery/cleanup gate passes 455 assertions in 1,150,260,673 guest
-steps and 89.76 seconds. The subscription gate passes 181 assertions in
-1,254,511,026 guest steps and 93.91 seconds. The composed gate passes its
-first boot in 777,475,503 guest steps and 43.18 seconds, then a fresh cold
-process in 901,974,484 guest steps and 50.94 seconds. That journey advances from nonempty bank 0 and empty bank 1 through
+in 1,418,797,366 guest steps and 99.86 seconds, and the focused
+delivery/recovery/cleanup gate passes 455 assertions in 1,151,374,954 guest
+steps and 87.74 seconds. The subscription gate passes 261 assertions in
+1,825,378,712 guest steps and 136.58 seconds. The composed gate passes its
+first boot in 786,667,208 guest steps and 42.97 seconds, then a fresh cold
+process in 923,140,025 guest steps and 50.94 seconds. That journey advances
+from nonempty bank 0 and empty bank 1 through
 bounded rebuild, publish, mirror, and cleanup; cold reopen selects nonempty
 bank 1 after both old-bank files report zero physical bytes and validates the
 exact surviving live set. The linked gates run sequentially with one guest
 core, 128 MiB of external memory, and their checked-in step ceilings.
 
-`streams.f` wiring, applet capabilities, Desk hosting, live HTTP/TLS, live
-connectivity, hardware parity, and SR6 production workload/profile
-qualification remain unearned.
+Streams' feed sources earn the applet's wiring for feeds: `streams.f` keeps
+its sources as connectors in the SR3 store, the connector and event
+capabilities expose them, and Desk hosts their refreshes through its external
+I/O service ([`streams.md`](streams.md)).
+[`test_streams_applet.py`](../../../../local_testing/test_streams_applet.py)
+qualifies the applet over a scripted port, and Desk with Streams alone
+refreshes a recorded feed through Desk's service. The wiring of Bluesky
+sources, output capabilities, live HTTP/TLS, live connectivity, hardware
+parity, and SR6 production workload/profile qualification remain unearned.

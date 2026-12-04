@@ -514,6 +514,20 @@ def test_smoke_rejects_module_loader_failures(message: str) -> None:
     assert _has_forth_error(message) == [message]
 
 
+@pytest.mark.parametrize(
+    "message",
+    (
+        "*** BUS FAULT @ 0001F000 SEP=03 T=00 ERR=01",
+        "*** PRIVILEGE FAULT @ 00000040 PC=00012345 CORE=00",
+        "*** ALIGNMENT FAULT @ 00012341 PC=00012345 CORE=00",
+        "*** ILLEGAL INSTRUCTION PC=00012345 CORE=00",
+        "*** DIVIDE BY ZERO PC=00012345 CORE=00",
+    ),
+)
+def test_smoke_rejects_machine_faults(message: str) -> None:
+    assert _has_forth_error(f"ok\n{message}\nok") == [message]
+
+
 def test_app_shell_is_vfs_abstract_and_mp64fs_is_platform_composition() -> None:
     shell = (SOURCE_ROOT / APP_SHELL_MODULE).read_text(encoding="utf-8")
     platform = (SOURCE_ROOT / MP64FS_VFS_PLATFORM_MODULE).read_text(
@@ -1628,17 +1642,7 @@ def test_ordinary_streams_excludes_public_network_composition() -> None:
     assert not _requires_megapad_networking(closure)
 
 
-def test_watched_page_composes_reusable_non_networking_boundaries() -> None:
-    closure = dependency_closure(("tui/applets/streams/page-snapshot.f",))
-    modules = set(closure)
-    assert {
-        "markup/readable-text.f",
-        "net/media-type.f",
-        "math/sha3.f",
-        "tui/applets/streams/page-snapshot.f",
-    } <= modules
-    assert not _requires_megapad_networking(closure)
-
+def test_readable_text_and_media_types_stay_reusable_boundaries() -> None:
     for reusable_root in ("markup/readable-text.f", "net/media-type.f"):
         reusable = set(dependency_closure((reusable_root,)))
         assert all(not module.startswith("tui/") for module in reusable)
@@ -1728,33 +1732,27 @@ def test_desk_library_burrow_profile_is_product_composed() -> None:
     } <= closure
 
 
-def test_streams_vertical_binds_both_reviewed_live_providers() -> None:
+def test_streams_vertical_binds_its_reviewed_feed_host() -> None:
     profile = PROFILES["desktop-streams-vertical"]
-    reviewed_url = (
-        "https://foo-dogsquared.github.io/"
-        "hugo-theme-more-contentful/feed.rss"
-    )
+    reviewed_host = "foo-dogsquared.github.io"
     assert profile.requires_network
     # The vertical supplies no trust of its own and leaves the registry open:
     # Desk registers the global root set from its origin and freezes it.
     assert "MTRUST-REGISTER" not in profile.autoexec
     assert "MTRUST-FREEZE" not in profile.autoexec
     assert "net/web-roots.f" in dependency_closure(profile.roots)
-    assert (
-        "STREAMS-ONLINE-ENTRY-WITH-CONFIGURED" in profile.autoexec
+    assert "STREAMS-ONLINE-ENTRY-WITH-BINDING" in profile.autoexec
+    assert "' _dsv-bind _dsv-binding STREAMS-FEED-BINDING-BIND + !" in (
+        profile.autoexec
     )
-    assert (
-        "STREAMS-CONFIGURED-SYNDICATION-NEW-AUTHORIZED"
-        in profile.autoexec
-    )
-    assert reviewed_url in profile.autoexec
+    assert reviewed_host in profile.autoexec
     for module in (
         "tui/applets/streams/streams.f",
         "tui/applets/streams/streams-online.f",
-        "tui/applets/streams/syndication-http.f",
+        "net/transports/kdos-tls-lease.f",
         "atproto/public-author-feed.f",
     ):
-        assert reviewed_url not in (SOURCE_ROOT / module).read_text(
+        assert reviewed_host not in (SOURCE_ROOT / module).read_text(
             encoding="utf-8"
         )
 

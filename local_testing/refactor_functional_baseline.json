@@ -115,8 +115,8 @@
       "active_landings": ["L2", "L3", "L4", "L9", "SR1", "SR2", "SR3", "SR4", "SR5", "SR6"],
       "uidl_surface": {
         "path": "akashic/tui/applets/streams/streams.uidl",
-        "menus": ["File", "Feed", "Sources", "Burrow", "Post", "Help"],
-        "actions": ["about", "actor", "burrow-start", "burrow-stop", "burrows", "compose", "quit", "refresh", "search", "source-add-feed", "source-add-page", "source-refresh", "source-remove", "source-toggle", "sources", "thread", "timeline"],
+        "menus": ["File", "Timeline", "Sources", "Bluesky", "Burrow", "Post", "Help"],
+        "actions": ["about", "actor", "bluesky", "burrow-start", "burrow-stop", "burrows", "compose", "quit", "refresh", "refresh-all", "search", "source-add-feed", "source-on-open", "source-refresh", "source-remove", "source-rename", "source-toggle", "sources", "thread", "timeline"],
         "shortcuts": {"burrows": "Ctrl+B", "compose": "Ctrl+N", "quit": "Ctrl+Q", "search": "Ctrl+F", "sources": "Ctrl+S", "thread": "Ctrl+T", "timeline": "Ctrl+L"},
         "element_ids": ["mbar", "sbar", "sbar-account", "sbar-burrow", "sbar-state", "sbar-view", "streams-body"]
       },
@@ -124,19 +124,19 @@
         {
           "path": "akashic/tui/applets/streams/streams.f",
           "word": "_STM-PANEL-HANDLE",
-          "sha256": "cc7da1ff8b4aaf1ee56c45f0f42484c0927b75aeaf92e9ba09bf2187515743d3",
-          "bindings": ["Up, Down, PageUp, PageDown, Home, End -> the shown cards: posts, a context, sources or Burrows", "Space in Sources -> switch the selected source on or off, as its card's check box does", "Pointer and item events over the shown cards -> select, open or check a card", "Enter in Sources -> toggle source", "Enter outside Sources -> open thread", "Escape -> timeline", "f/F in Sources -> add syndication source", "p/P in Sources -> add watched page", "e/E in Sources -> toggle source", "r/R in Sources -> refresh source", "d/D in Sources -> remove source", "t/T outside Sources -> open thread", "/ outside Sources -> search", "c/C outside Sources -> create draft", "a/A outside Sources -> set public actor", "r/R outside Sources -> refresh the public feed", "s/S outside Sources -> source manager"]
+          "sha256": "fa8fad89871502b4ff4ed8433367c533e6417cb34fa60dbbb4a81b861d2f7e4c",
+          "bindings": ["Up, Down, PageUp, PageDown, Home, End -> the shown cards: items, posts, a context, sources or Burrows", "Space in Sources -> switch the selected source on or off, as its card's check box does", "Pointer and item events over the shown cards -> select, open or check a card", "Enter in Sources -> toggle source", "Enter on the Bluesky page or a context -> open thread", "Escape in a context -> the Bluesky page; elsewhere -> the Timeline", "f/F in Sources -> add a feed", "e/E in Sources -> toggle source", "r/R in Sources -> refresh the selected source", "o/O in Sources -> refresh when Streams opens, or not", "n/N in Sources -> rename the selected source", "d/D in Sources -> remove source", "r/R in the Timeline -> refresh every enabled source", "/ in the Timeline -> search items", "s/S in the Timeline -> source manager", "b/B in the Timeline -> the Bluesky page", "c/C in the Timeline -> create draft", "t/T on the Bluesky page or a context -> open thread", "/ on the Bluesky page or a context -> search posts", "c/C on the Bluesky page or a context -> create draft", "a/A on the Bluesky page or a context -> set public actor", "r/R on the Bluesky page or a context -> refresh the public feed", "s/S on the Bluesky page or a context -> source manager"]
         }
       ],
-      "capability_surface": {"path": "akashic/tui/applets/streams/streams.f", "literal_prefix": "streams.", "ids": ["streams.draft.create", "streams.draft.current", "streams.draft.read", "streams.draft.replace", "streams.draft.validate", "streams.feed.read", "streams.feed.refresh", "streams.item.read", "streams.search.local", "streams.selection.current", "streams.source.query", "streams.source.read", "streams.source.refresh", "streams.source.set-enabled", "streams.thread.read"]},
+      "capability_surface": {"path": "akashic/tui/applets/streams/streams.f", "literal_prefix": "streams.", "ids": ["streams.connector.configure", "streams.connector.query", "streams.connector.read", "streams.connector.refresh", "streams.connector.set-enabled", "streams.draft.create", "streams.draft.current", "streams.draft.read", "streams.draft.replace", "streams.draft.validate", "streams.event.query", "streams.event.read", "streams.event.search", "streams.feed.read", "streams.feed.refresh", "streams.item.read", "streams.search.local", "streams.selection.current", "streams.thread.read"]},
       "source_contracts": [
         {
           "path": "akashic/tui/applets/streams/streams.f",
-          "required_literals": ["org.akashic.streams", "STREAMS-ENTRY", "STREAMS-RUN", "streams.selection.current", "streams.item.read", "streams.thread.read", "streams.feed.read", "streams.search.local", "streams.draft.create", "streams.draft.read", "streams.draft.replace", "streams.draft.validate", "streams.draft.current", "streams.feed.refresh", "streams.source.query", "streams.source.read", "streams.source.set-enabled", "streams.source.refresh"]
+          "required_literals": ["org.akashic.streams", "STREAMS-ENTRY", "STREAMS-RUN", "streams.selection.current", "streams.item.read", "streams.thread.read", "streams.feed.read", "streams.search.local", "streams.draft.create", "streams.draft.read", "streams.draft.replace", "streams.draft.validate", "streams.draft.current", "streams.feed.refresh", "streams.connector.query", "streams.connector.read", "streams.connector.configure", "streams.connector.set-enabled", "streams.connector.refresh", "streams.event.query", "streams.event.read", "streams.event.search"]
         },
         {
           "path": "akashic/tui/applets/streams/streams-online.f",
-          "required_literals": ["STREAMS-ONLINE-ENTRY", "STREAMS-ONLINE-ENTRY-WITH-CONFIGURED"]
+          "required_literals": ["STREAMS-ONLINE-ENTRY", "STREAMS-ONLINE-ENTRY-WITH-BINDING", "STREAMS-FEED-BINDING-STATE!"]
         }
       ],
       "behaviors": [
@@ -145,31 +145,31 @@
           "coverage": "partial",
           "prerequisite_ids": ["streams.prerelease-replacement"],
           "facets": ["actions", "journeys"],
-          "preserve": ["Timeline, retained search and partial-thread navigation", "Local draft create, read, edit, validate and cancel without implicit publication", "Source manager creation, independent selection, enable/disable, exact confirmed removal and public or configured manual refresh"],
-          "evidence": ["profile:streams", "profile:streams-contracts", "profile:streams-source-ui-contracts", "profile:desktop-streams"]
+          "preserve": ["The Timeline of every source's last refresh, newest first, marked New or Changed, with local item search; the Bluesky page's retained search and partial-thread navigation", "Local draft create, read, edit, validate and cancel without implicit publication", "Source manager: add a feed, rename it, enable or disable it, set it to refresh when Streams opens, refresh one or all, and remove it after exact confirmation"],
+          "evidence": ["profile:streams", "profile:streams-contracts", "profile:desktop-streams", "driver:local_testing/test_streams_applet.py"]
         },
         {
           "id": "streams.capabilities-and-providers",
           "coverage": "covered",
           "facets": ["interfaces", "providers", "failures"],
-          "preserve": ["All fifteen current capability IDs, schemas, effects, target rules and handlers", "Offline entry plus explicit Bluesky and configured syndication compositions", "JSON Feed, RSS and Atom decoding; configured HTTP authorization, redirects, media and request bounds; explicit XIO trust boundary"],
-          "evidence": ["profile:streams-contracts", "profile:streams-source-owner-contracts", "profile:streams-xio-contracts", "profile:streams-syndec-contracts", "profile:streams-syndication-http-contracts", "profile:syndication-contracts", "profile:media-type-contracts", "profile:readable-text-contracts", "profile:streams-page-contracts"]
+          "preserve": ["All nineteen current capability IDs, schemas, effects, target rules and handlers", "Offline entry plus explicit Bluesky and feed-binding compositions", "JSON Feed, RSS and Atom decoding through the feed connector; bounded HTTP resources, conditional requests and redirects; explicit XIO trust boundary"],
+          "evidence": ["profile:streams-contracts", "profile:streams-xio-contracts", "profile:syndication-contracts", "profile:media-type-contracts", "profile:readable-text-contracts", "driver:local_testing/test_streams_feed_connector.py", "driver:local_testing/test_streams_applet.py"]
         },
         {
           "id": "streams.observation-truth-and-recovery",
           "coverage": "partial",
           "prerequisite_ids": ["streams.prerelease-replacement"],
           "facets": ["persistence", "failures"],
-          "preserve": ["Accepted attempts, success, unchanged, revision, terminal failure and recovered-indeterminate truth", "Deduplication, retained last-good observations and exact stale/cancel/transport/HTTP/decode distinctions", "Source, observation and draft replacement recovery; corrupt/future/blocked records do not become writable authority"],
-          "evidence": ["profile:streams-draft-contracts", "profile:streams-persistence-contracts", "profile:streams-source-registry-contracts", "profile:streams-source-store-contracts", "profile:streams-observation-contracts", "profile:streams-observation-store-contracts", "profile:streams-refresh-owner-contracts"]
+          "preserve": ["Each refresh's subscription checkpoint: the latest items, New, Changed and Seen against them and the departed rows, one atomic publication, and a failure that leaves the checkpoint as it was", "Described connector records: exact revisions, removal with their checkpoints, and descriptions carried through cold audit and compaction", "Draft replacement recovery; corrupt/future/blocked records do not become writable authority"],
+          "evidence": ["profile:streams-draft-contracts", "profile:streams-persistence-contracts", "driver:local_testing/test_streams_sr3_subscription.py", "driver:local_testing/test_streams_feed_sources.py"]
         },
         {
           "id": "streams.desk-manual-refresh",
           "coverage": "partial",
           "prerequisite_ids": ["streams.prerelease-replacement"],
           "facets": ["providers", "journeys", "persistence", "failures"],
-          "preserve": ["Offline refusal and typed/UI manual refresh through the real Desk XIO service", "Accepted, busy, success, unchanged and accepted-to-indeterminate recovery", "Desk source/draft persistence across close and relaunch; ordinary Agent sees only sanitized source query/read capabilities"],
-          "evidence": ["profile:streams-manual-refresh-contracts", "profile:desktop-streams", "profile:desktop-agent-hardening"]
+          "preserve": ["Offline refusal, and UI and typed refreshes of feed sources through the real Desk XIO service, one fetch at a time", "Refresh when Streams opens for the sources set to it; closing Streams cancels a fetch under way", "Desk source/draft persistence across close and relaunch; ordinary Agent sees only sanitized connector query/read capabilities"],
+          "evidence": ["profile:desktop-streams", "profile:desktop-agent-hardening", "driver:local_testing/test_streams_applet.py"]
         },
         {
           "id": "streams.sr2-storage-free-runtime",
@@ -193,7 +193,7 @@
           "evidence": ["driver:local_testing/test_streams_sr3_config_records.py", "driver:local_testing/test_streams_sr3_records.py", "driver:local_testing/test_streams_sr3_admission.py", "driver:local_testing/test_streams_sr3_delivery.py", "driver:local_testing/test_streams_sr3_composed.py", "pytest:local_testing/test_streams_sr3_static.py::test_streams_sr3_compaction_closure_is_neutral_and_current_only"]
         }
       ],
-      "supplemental_evidence": ["profile:streams-live-public", "profile:streams-configured-refresh-live"],
+      "supplemental_evidence": ["profile:streams-live-public"],
       "prerequisites": [
         {
           "id": "streams.prerelease-replacement",

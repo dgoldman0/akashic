@@ -5,8 +5,8 @@ One RAM volume holds /records/own.  Where a check needs a home, the
 registry's default set makes a place over that folder the home, as the
 shipping form gives each applet a folder of its own under records, and a
 Streams instance with no endpoint takes it.  The applet binds the folder
-once as it opens (utils/fs/place-folder.f) and opens its draft, source
-and observation stores there.  Nothing lands at the volume's root.
+once as it opens (utils/fs/place-folder.f) and opens its draft and its
+sources' SR3 store there.  Nothing lands at the volume's root.
 
 Every check runs on a fresh native machine (native_forth.py) and prints
 its results after a `RESULT:` marker.
@@ -44,18 +44,15 @@ APPLET = NativeForth(("tui/applets/streams/streams.f",), prelude=VOLUME + (
     ': T-STATE  ( -- )',
     '    _STM-STATE-SIZE ALLOCATE THROW DUP _STM-STATE-SIZE 0 FILL',
     '    _STM-CURRENT-STATE !  FI _STM-CURRENT-INSTANCE ! ;',
-    # Bind the home and open the three stores as the init callback does,
-    # and show where each store keeps its file.
+    # Bind the home and open the draft and the sources' store as the init
+    # callback does, and show where each keeps its files.
     ': T-OPEN  ( -- )',
     '    _STM-HOME-BIND',
     '    _STM-FOLDER _STM-FOLDER-U @ TYPE SPACE  _STM-FOLDER-VFS @ VA @ = .',
     '    _STM-DRAFT-STORAGE-INIT SDSTORE-S-ABSENT = .',
     '    _STM-DRAFT-STORE STREAMS-DRAFT-STORE-PATH$ TYPE SPACE',
-    '    _STM-SOURCE-STORAGE-INIT SSSTORE-S-ABSENT = .',
-    '    _STM-SOURCE-STORE STREAMS-SOURCE-STORE-PATH$ TYPE SPACE',
-    '    _STM-CONFIGURED-INIT SREF-S-OK = .',
-    '    _STM-CONFIGURED-REFRESH SREF.STORE',
-    '        STREAMS-OBSERVATION-STORE-PATH$ TYPE SPACE ;',
+    '    _STM-FEEDS-OPEN  _STM-FEEDS-STATUS @ .',
+    '    4 0 DO  I _STM-FEEDS _FSRC-PATH$ TYPE SPACE  LOOP ;',
 ))
 
 def result(suite, lines, max_steps=4_000_000_000):
@@ -73,42 +70,50 @@ def expect(suite, lines, wanted):
     assert got == " ".join(str(item) for item in wanted), got
 
 
-STORE_PATHS = [
-    "/records/own/streams-draft.bin",
-    "/records/own/streams-sources.bin",
-    "/records/own/streams-observation.bin",
+DRAFT_PATH = "/records/own/streams-draft.bin"
+FEED_STORE_PATHS = [
+    "/records/own/streams-ops-p",
+    "/records/own/streams-ops-s",
+    "/records/own/streams-ops-ra",
+    "/records/own/streams-ops-rb",
 ]
 
 
 def test_the_applet_opens_its_stores_in_its_home_folder():
-    """Each store opens on the home's instance at its file in the home's
-    folder; a saved draft lands there and not at the volume's root."""
+    """The draft and the sources' store open on the home's instance at
+    their files in the home's folder: the store is made there as Streams
+    first opens, and a saved draft lands there, not at the volume's root."""
     expect(APPLET, [
         ': T  PLACE-WRITABLE T-HOME  T-STATE  T-OPEN',
         '     S" hi" 1 _STM-DRAFT-STORE STREAMS-DRAFT-STORE-SAVE',
         '         SDSTORE-S-OK = .',
         '     S" /records/own/streams-draft.bin" FOUND.',
         '     S" /streams-draft.bin" FOUND.',
+        '     S" /records/own/streams-ops-p" FOUND.',
+        '     S" /streams-ops-p" FOUND.',
+        '     _STM-FEEDS FEEDSRC-CLOSE .',
         '     DEPTH . ;',
         'T',
-    ], ["/records/own", -1,
-        -1, STORE_PATHS[0], -1, STORE_PATHS[1], -1, STORE_PATHS[2],
-        -1, -1, 0, 0])
+    ], ["/records/own", -1, -1, DRAFT_PATH, 0, *FEED_STORE_PATHS,
+        -1, -1, 0, -1, 0, 0, 0])
 
 
 def test_a_read_only_home_opens_the_stores_for_reading():
-    """Bound for reading, the stores open in the same folder and a save
-    answers read-only, leaving no file behind."""
+    """Bound for reading, the draft opens in the same folder and a save
+    answers read-only, leaving no file behind; the sources' store, absent
+    and not to be made there, stays blocked."""
     expect(APPLET, [
         ': T  PLACE-READ-ONLY T-HOME  T-STATE  T-OPEN',
         '     S" hi" 1 _STM-DRAFT-STORE STREAMS-DRAFT-STORE-SAVE',
         '         SDSTORE-S-READ-ONLY = .',
         '     S" /records/own/streams-draft.bin" FOUND.',
+        '     S" /records/own/streams-ops-p" FOUND.',
+        '     _STM-FEEDS FEEDSRC-STATE@ FEEDSRC-STATE-BLOCKED = .',
+        '     _STM-FEEDS FEEDSRC-CLOSE .',
         '     DEPTH . ;',
         'T',
-    ], ["/records/own", -1,
-        -1, STORE_PATHS[0], -1, STORE_PATHS[1], -1, STORE_PATHS[2],
-        -1, 0, 0])
+    ], ["/records/own", -1, -1, DRAFT_PATH, 4, *FEED_STORE_PATHS,
+        -1, 0, 0, -1, 0, 0])
 
 
 def test_without_a_home_every_store_stays_blocked():
@@ -116,8 +121,8 @@ def test_without_a_home_every_store_stays_blocked():
         ': T  0 PLACES-DEFAULT!  T-STATE',
         '     _STM-HOME-BIND  _STM-FOLDER-VFS @ .  _STM-FOLDER-U @ .',
         '     _STM-DRAFT-STORAGE-INIT SDSTORE-S-INVALID = .',
-        '     _STM-SOURCE-STORAGE-INIT SSSTORE-S-INVALID = .',
-        '     _STM-CONFIGURED-INIT SREF-S-INVALID = .',
+        '     _STM-FEEDS-OPEN _STM-FEEDS-OPEN? 0= .',
+        '     _STM-FEEDS-STATUS @ FEEDSRC-S-STATE = .',
         '     DEPTH . ;',
         'T',
     ], [0, 0, -1, -1, -1, 0])

@@ -3,19 +3,25 @@
 <menu label=File>
 <item text=Quit do=quit key=Ctrl+Q/>
 </menu>
-<menu label=Feed>
+<menu label=Timeline>
 <item text=Timeline do=timeline/>
-<item text=Search_Retained_Feed do=search key=Ctrl+F/>
-<item text=Set_Public_Actor do=actor/>
-<item text=Refresh_Public_Feed do=refresh/>
+<item text=Refresh_All_Sources do=refresh-all/>
+<item text=Search do=search key=Ctrl+F/>
 </menu>
 <menu label=Sources>
 <item text=Manage_Sources do=sources key=Ctrl+S/>
-<item text=Add_Syndication_Source do=source-add-feed/>
-<item text=Add_Watched_Page do=source-add-page/>
+<item text=Add_Feed do=source-add-feed/>
 <item text=Refresh_Selected_Source do=source-refresh/>
 <item text=Toggle_Selected_Source do=source-toggle/>
+<item text=Refresh_When_Streams_Opens do=source-on-open/>
+<item text=Rename_Selected_Source do=source-rename/>
 <item text=Remove_Selected_Source do=source-remove/>
+</menu>
+<menu label=Bluesky>
+<item text=Bluesky_Page do=bluesky/>
+<item text=Set_Public_Actor do=actor/>
+<item text=Refresh_Public_Feed do=refresh/>
+<item text=Open_Thread do=thread/>
 </menu>
 <menu label=Burrow>
 <item text=Burrow_Status do=burrows key=Ctrl+B/>
@@ -23,7 +29,6 @@
 <item text=Stop_or_Retry_Burrow do=burrow-stop/>
 </menu>
 <menu label=Post>
-<item text=Open_Thread do=thread/>
 <item text=Create_Local_Draft do=compose key=Ctrl+N/>
 </menu>
 <menu label=Help>

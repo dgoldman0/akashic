@@ -408,7 +408,7 @@ def _assert_static() -> None:
         "AT-AUTHOR-FEED-CONNECTOR-PUBLISH",
         "STREAMS-AT-AUTHOR-FEED-PRESENT",
         "STREAMS-DESC APP.INIT-XT @ EXECUTE",
-        "STREAMS-SOURCE-STORAGE-READY? 0=",
+        "_STM-FEEDS-OPEN? 0=",
         "authenticated-retained",
         "_atfv-compact",
     ):
@@ -503,7 +503,7 @@ def _run_vertical(timeout: float) -> int:
         linked=False,
         megapad_networking=NEEDS_NETWORKING,
         include_large_sample=False,
-        total_sectors=8192,
+        total_sectors=16384,
     )
     image_path = harness.build_image(PROFILE, IMAGE)
     profile = harness.PROFILES[PROFILE]

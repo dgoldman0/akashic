@@ -126,30 +126,6 @@ SYNDICATION_ATOM_UPDATE_FIXTURE = (
 SYNDICATION_XML_MALFORMED_FIXTURE = (
     AKASHIC_ROOT / "local_testing" / "fixtures" / "syndication" / "malformed.xml"
 ).read_bytes()
-DESK_GATE0_FIXTURE_ROOT = (
-    AKASHIC_ROOT / "local_testing" / "fixtures" / "desk-gate0"
-)
-DESK_GATE0_SOURCE_VALID_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "source-v1-valid.bin"
-).read_bytes()
-DESK_GATE0_SOURCE_CORRUPT_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "source-v1-corrupt.bin"
-).read_bytes()
-DESK_GATE0_SOURCE_FUTURE_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "source-v2-future.bin"
-).read_bytes()
-DESK_GATE0_OBSERVATION_VALID_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "observation-v1-valid.bin"
-).read_bytes()
-DESK_GATE0_OBSERVATION_CORRUPT_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "observation-v1-corrupt.bin"
-).read_bytes()
-DESK_GATE0_OBSERVATION_FUTURE_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "observation-v2-future.bin"
-).read_bytes()
-DESK_GATE0_DRAFT_LEGACY_FIXTURE = (
-    DESK_GATE0_FIXTURE_ROOT / "draft-v1-legacy-r7.bin"
-).read_bytes()
 
 CODEX_AUTH_CHECKPOINT_FORMAT = "akashic-local-codex-auth-checkpoint"
 
@@ -465,6 +441,16 @@ def _practice_head_snapshot(generation: int) -> bytes:
     checksum_data = bytes(snapshot[:40] + snapshot[48:])
     struct.pack_into("<Q", snapshot, 40, _practice_crc32(checksum_data))
     return bytes(snapshot)
+
+
+# Desk with Streams alone: the sources' fetches lease a port that answers
+# with the recorded RSS feed, lent before Streams' init opens its sources.
+_STREAMS_RECORDED_INIT = r"""REQUIRE local_testing/streams-recorded.f
+: _boot-streams-recorded-init  ( instance -- )
+    S" /testing/streams/feed.xml" 2 PICK STREAMS-RECORDED-BIND
+    _boot-streams-init ;
+' _boot-streams-recorded-init _boot-streams-desc APP.INIT-XT !
+"""
 
 
 def streams_fixture_init(path: str) -> str:
@@ -13075,7 +13061,7 @@ _boot-streams-desc STREAMS-ENTRY
         + r"""." [akashic] starting streams" CR
 _boot-streams-desc ASHELL-RUN
 """,
-        ready_markers=("STREAMS", "T thread", "Injected fixtures"),
+        ready_markers=("STREAMS", "B Bluesky"),
         stable_markers=("STREAMS", "Injected fixtures", "cached restart"),
         linked=True,
         initial_files=(("testing/streams/timeline.json", STREAMS_TIMELINE_FIXTURE),),
@@ -13510,11 +13496,25 @@ _DESKTOP_APT1_ALONE = {
         (replace(
             desk_applet("streams"),
             tile=True,
-            setup=streams_fixture_init("/testing/streams/desk-timeline.json"),
-            ready=("STREAMS", "T thread"),
-            stable=("STREAMS", "T thread"),
+            # The Bluesky page holds the fixed timeline, and the sources
+            # refresh through a binding that answers with a recorded feed.
+            setup=streams_fixture_init("/testing/streams/desk-timeline.json")
+            + _STREAMS_RECORDED_INIT,
+            ready=("STREAMS", "B Bluesky"),
+            stable=("STREAMS", "B Bluesky"),
         ),),
-        (("testing/streams/desk-timeline.json", STREAMS_DESK_TIMELINE_FIXTURE),),
+        (
+            ("testing/streams/desk-timeline.json", STREAMS_DESK_TIMELINE_FIXTURE),
+            ("testing/streams/feed.xml", SYNDICATION_RSS_BASE_FIXTURE),
+            (
+                "local_testing/streams-recorded.f",
+                _minify_forth(
+                    (AKASHIC_ROOT / "local_testing" / "streams-recorded.f").read_text(
+                        encoding="utf-8"
+                    )
+                ).encode("utf-8"),
+            ),
+        ),
     ),
     "soundlab": (
         (replace(
@@ -14575,7 +14575,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-ev _STM-PANEL WDG-HANDLE _stc-assert ;
 : _stc-top  ( list -- n )  LST-SCROLL-INFO DROP NIP ;
 : _stc-shown  ( list -- n )  LST-SCROLL-INFO NIP NIP ;
-: _stc-timeline-top  ( -- n )  _STM-TIMELINE-LIST @ _stc-top ;
+: _stc-timeline-top  ( -- n )  _STM-BLUESKY-LIST @ _stc-top ;
 : _stc-thread-top  ( -- n )  _STM-THREAD-LIST @ _stc-top ;
 : _stc-zeroed?  ( addr len -- flag )
     0 ?DO
@@ -14911,7 +14911,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     ['] _STM-PROMPT-CANCEL OVER PRM-ON-CANCEL
     DROP _stc-stack
     1 0 40 80 RGN-NEW _STM-PANEL-INIT 80 _STM-DW !
-    _STM-TIMELINE-LIST @ 0<> _stc-assert
+    _STM-BLUESKY-LIST @ 0<> _stc-assert
     _STM-THREAD-LIST @ 0<> _stc-assert _stc-stack
 
     \ Aggregate capabilities expose ordered resource identities.  The full
@@ -15010,7 +15010,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     \ The nonblocking UI search trims text, records truthful match state,
     \ selects the first result, and scrolls a compact viewport to it.
     7 _STM-DH ! 0 _STM-SELECTED ! _STM-CARDS-SYNC
-    _STM-TIMELINE-LIST @ LST-COUNT 2 = _stc-assert
+    _STM-BLUESKY-LIST @ LST-COUNT 2 = _stc-assert
     _stc-timeline-top 0= _stc-assert
     _STM-BEGIN-SEARCH
     _STM-PROMPT @ PRM-ACTIVE? _stc-assert
@@ -15027,14 +15027,14 @@ CREATE _stc-ev 3 CELLS ALLOT
 
     ( A compact timeline reserves the draft rows before counting cards. )
     ( A zero-card body must not paint through the draft footer. )
-    0 _STM-TIMELINE-LIST @ LST-SCROLL-SET _stc-timeline-top 0= _stc-assert
+    0 _STM-BLUESKY-LIST @ LST-SCROLL-SET _stc-timeline-top 0= _stc-assert
     1 _STM-DRAFT-REV ! _STM-CARDS-SYNC
-    _STM-TIMELINE-RGN @ RGN-H 1 = _stc-assert
-    _STM-TIMELINE-LIST @ _stc-shown 0= _stc-assert
+    _STM-BLUESKY-RGN @ RGN-H 1 = _stc-assert
+    _STM-BLUESKY-LIST @ _stc-shown 0= _stc-assert
     _stc-timeline-top _STM-SELECTED @ = _stc-assert
     0 _STM-DRAFT-REV ! _STM-CARDS-SYNC
-    _STM-TIMELINE-RGN @ RGN-H 4 = _stc-assert
-    _STM-TIMELINE-LIST @ _stc-shown 1 = _stc-assert
+    _STM-BLUESKY-RGN @ RGN-H 4 = _stc-assert
+    _STM-BLUESKY-LIST @ _stc-shown 1 = _stc-assert
     _stc-timeline-top _STM-SELECTED @ = _stc-assert _stc-stack
 
     \ Repeating a search that resolves to the same resource is not an owner
@@ -15086,8 +15086,8 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-rev-advanced
     _STM-ITEM-COUNT 8 = _stc-assert
     11 _STM-DH ! 2 _STM-SELECTED ! _STM-CARDS-SYNC
-    _STM-TIMELINE-LIST @ LST-COUNT 8 = _stc-assert
-    4 _STM-TIMELINE-LIST @ LST-SCROLL-SET _stc-timeline-top 4 = _stc-assert
+    _STM-BLUESKY-LIST @ LST-COUNT 8 = _stc-assert
+    4 _STM-BLUESKY-LIST @ LST-SCROLL-SET _stc-timeline-top 4 = _stc-assert
     _stc-rev-capture _STM-OPEN-THREAD _STM-CARDS-SYNC
     _STM-VIEW @ _STM-V-THREAD = _stc-assert
     _STM-THREAD-ROOT$ _stc-a-root$ STR-STR= _stc-assert
@@ -15184,7 +15184,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-THREAD-COUNT 2 = _stc-assert _stc-rev-advanced
     _stc-json-without-a _stc-inst @ STREAMS-LOAD-FEED-JSON
         BFM-S-OK = _stc-assert
-    _STM-VIEW @ _STM-V-TIMELINE = _stc-assert
+    _STM-VIEW @ _STM-V-BLUESKY = _stc-assert
     _STM-THREAD-ROOT-U @ 0= _stc-assert
     _STM-THREAD-LIST @ LST-COUNT 0= _stc-assert
     _stc-thread-top 0= _stc-assert _stc-rev-advanced
@@ -15348,9 +15348,9 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-rev-stable _stc-stack
 
     0 _STM-FEED-READY !
-    _STM-V-TIMELINE _STM-VIEW !
+    _STM-V-BLUESKY _STM-VIEW !
     _STM-OPEN-THREAD
-    _STM-VIEW @ _STM-V-TIMELINE = _stc-assert
+    _STM-VIEW @ _STM-V-BLUESKY = _stc-assert
     _stc-rev-stable
     _stc-req @ _stc-inst @ _STM-CAP-SELECTION-H CBUS-S-OK = _stc-assert
     _stc-req @ CBR.RESULT CV-TYPE@ CV-T-NULL = _stc-assert
@@ -15427,7 +15427,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-inst2 @ CINST.REVISION @ 2 = _stc-assert
     _stc-inst2 @ _STM-ACTIVATE
     1 0 40 80 RGN-NEW _STM-PANEL-INIT
-    _STM-TIMELINE-LIST @ 0<> _stc-assert
+    _STM-BLUESKY-LIST @ 0<> _stc-assert
     _STM-ITEM-COUNT 1 = _stc-assert
     0 _STM-ITEM BFM.ITEM.HANDLE S" test.invalid" STR-STR= _stc-assert
     _STM-DRAFT-REV @ 0= _stc-assert
@@ -15503,7 +15503,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-PROMPT @ DUP PRM-WIPE PRM-FREE
     _STM-PROMPT-RGN @ RGN-FREE
     0 _STM-PROMPT ! 0 _STM-PROMPT-RGN !
-    _STM-PANEL-FREE _STM-TIMELINE-LIST @ 0= _stc-assert
+    _STM-PANEL-FREE _STM-BLUESKY-LIST @ 0= _stc-assert
     _stc-stack
     STREAMS-COMP-DESC COMP.STATE-FINI-XT @ ['] _STM-STATE-FINI =
         _stc-assert
@@ -15849,341 +15849,6 @@ _rtc-run
     stable_markers=("READABLE TEXT CONTRACTS PASS",),
     failure_markers=("READABLE TEXT CONTRACTS FAIL", "RTC assertion"),
     include_large_sample=False,
-)
-
-PROFILES["streams-page-contracts"] = Profile(
-    roots=("tui/applets/streams/page-snapshot.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - bounded watched-page normalization contracts
-ENTER-USERLAND
--1 CONSTANT GUARDED
-REQUIRE tui/applets/streams/page-snapshot.f
-
-CREATE _spc-page  STREAMS-PAGE-SNAPSHOT-SIZE ALLOT
-CREATE _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE ALLOT
-CREATE _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE ALLOT
-CREATE _spc-digest SHA3-256-LEN ALLOT
-CREATE _spc-snapshot-digest SHA3-256-LEN ALLOT
-CREATE _spc-snapshot-expected
-    0x54 C, 0xfc C, 0xf5 C, 0xcc C, 0xe9 C, 0xce C, 0x01 C, 0x6c C,
-    0x0b C, 0xd3 C, 0x53 C, 0x3c C, 0xdf C, 0x37 C, 0xf2 C, 0x39 C,
-    0x40 C, 0xde C, 0x26 C, 0x1e C, 0xc8 C, 0x15 C, 0x50 C, 0xb2 C,
-    0x49 C, 0x43 C, 0xdf C, 0xaa C, 0x2e C, 0xae C, 0x7d C, 0x8b C,
-CREATE _spc-over   STREAMS-PAGE-TEXT-MAX 1+ ALLOT
-CREATE _spc-media 64 ALLOT
-CREATE _spc-media-over MTYPE-VALUE-MAX 1+ ALLOT
-
-VARIABLE _spc-fails
-VARIABLE _spc-checks
-VARIABLE _spc-depth
-VARIABLE _spc-media-u
-VARIABLE _spc-fd
-VARIABLE _spc-load-a
-VARIABLE _spc-load-u
-VARIABLE _spc-html-base-a
-VARIABLE _spc-html-base-u
-VARIABLE _spc-html-nav-a
-VARIABLE _spc-html-nav-u
-VARIABLE _spc-html-content-a
-VARIABLE _spc-html-content-u
-VARIABLE _spc-html-bad-a
-VARIABLE _spc-html-bad-u
-VARIABLE _spc-text-base-a
-VARIABLE _spc-text-base-u
-VARIABLE _spc-text-content-a
-VARIABLE _spc-text-content-u
-
-: _spc-media-add  ( a u -- )
-    DUP >R _spc-media _spc-media-u @ + SWAP CMOVE
-    R> _spc-media-u +! ;
-
-: _spc-media-char  ( c -- )
-    _spc-media _spc-media-u @ + C! 1 _spc-media-u +! ;
-
-: _spc-media$  ( -- a u )
-    0 _spc-media-u !
-    S" TEXT/HTML; CHARSET=" _spc-media-add
-    34 _spc-media-char S" UTF-8" _spc-media-add 34 _spc-media-char
-    _spc-media _spc-media-u @ ;
-
-: _spc-base$  ( -- a u )
-    S" <!doctype html><html><head><title>Status</title><style>.x{}</style><script>if (a < b) x();</script></head><body><header><nav>Old links</nav></header><main><h1>Service</h1><p>State: nominal.</p></main><footer>12:00</footer></body></html>" ;
-
-: _spc-nav$  ( -- a u )
-    S" <!doctype html><html><head><title>Status</title><style>.y{}</style><script>different();</script></head><body><header><nav>New links</nav></header><main><h1>Service</h1><p>State: nominal.</p></main><footer>12:05</footer></body></html>" ;
-
-: _spc-change$  ( -- a u )
-    S" <!doctype html><html><head><title>Status</title></head><body><main><h1>Service</h1><p>State: degraded.</p></main></body></html>" ;
-
-: _spc-bad$  ( -- a u )
-    S" <html><body><main><p>Bad<div>nest</p></div></main></body></html>" ;
-
-: _spc-entity$  ( -- a u )
-    S" <p>A &amp; B &#x1F6F0; &lt;x&gt; &nbsp; z</p>" ;
-
-: _spc-unknown$  ( -- a u ) S" <p>&copy;</p>" ;
-: _spc-badnum$   ( -- a u ) S" <p>&#x110000;</p>" ;
-: _spc-overflow$ ( -- a u ) S" <p>&#18446744073709551617;</p>" ;
-
-: _spc-assert  ( flag -- )
-    1 _spc-checks +!
-    0= IF 1 _spc-fails +! ." SPC assertion " _spc-checks @ . CR THEN ;
-
-: _spc-stack  ( -- )
-    DEPTH _spc-depth @ = _spc-assert ;
-
-: _spc-load  ( name-a name-u -- document-a document-u found? )
-    DUP 0= OVER 23 > OR IF 2DROP 0 0 0 EXIT THEN
-    NAMEBUF 24 0 FILL NAMEBUF SWAP CMOVE
-    FIND-BY-NAME DUP -1 = IF DROP 0 0 0 EXIT THEN
-    OPEN-BY-SLOT DUP 0= IF DROP 0 0 0 EXIT THEN
-    DUP _spc-fd ! FSIZE DUP _spc-load-u !
-    DUP 0= OVER 0< OR OVER STREAMS-PAGE-RAW-MAX > OR IF
-        DROP _spc-fd @ FCLOSE 0 0 0 EXIT
-    THEN
-    ALLOCATE DUP IF
-        2DROP _spc-fd @ FCLOSE 0 0 0 EXIT
-    THEN
-    DROP _spc-load-a !
-    _spc-load-a @ _spc-load-u @ _spc-fd @ FREAD
-        _spc-load-u @ <> IF
-        _spc-fd @ FCLOSE _spc-load-a @ FREE 0 0 0 EXIT
-    THEN
-    _spc-fd @ FCLOSE
-    _spc-load-a @ _spc-load-u @ -1 ;
-
-: _spc-load-fixtures  ( -- )
-    S" base.html" _spc-load _spc-assert
-        _spc-html-base-u ! _spc-html-base-a !
-    S" nav-change.html" _spc-load _spc-assert
-        _spc-html-nav-u ! _spc-html-nav-a !
-    S" content-change.html" _spc-load _spc-assert
-        _spc-html-content-u ! _spc-html-content-a !
-    S" malformed.html" _spc-load _spc-assert
-        _spc-html-bad-u ! _spc-html-bad-a !
-    S" base.txt" _spc-load _spc-assert
-        _spc-text-base-u ! _spc-text-base-a !
-    S" content-change.txt" _spc-load _spc-assert
-        _spc-text-content-u ! _spc-text-content-a ! ;
-
-: _spc-free-fixtures  ( -- )
-    _spc-html-base-a @ FREE _spc-html-nav-a @ FREE
-    _spc-html-content-a @ FREE _spc-html-bad-a @ FREE
-    _spc-text-base-a @ FREE _spc-text-content-a @ FREE ;
-
-: _spc-zeroed?  ( a u -- flag )
-    0 ?DO DUP I + C@ IF DROP 0 UNLOOP EXIT THEN LOOP DROP -1 ;
-
-: _spc-tamper-cell  ( value offset -- )
-    _spc-page _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-page2 + !
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-VALID? 0= _spc-assert _spc-stack ;
-
-: _spc-tamper-byte  ( offset -- )
-    _spc-page _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-page2 + DUP C@ 1+ SWAP C!
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-VALID? 0= _spc-assert _spc-stack ;
-
-: _spc-run  ( -- )
-    0 _spc-fails ! 0 _spc-checks ! DEPTH _spc-depth !
-
-    _spc-load-fixtures _spc-stack
-
-    STREAMS-PAGE-RAW-MAX 131072 = _spc-assert _spc-stack
-    STREAMS-PAGE-TEXT-MAX 8192 = _spc-assert _spc-stack
-    STREAMS-PAGE-MEDIA-MAX 1024 = _spc-assert _spc-stack
-    STREAMS-PAGE-SNAPSHOT-SIZE 8336 = _spc-assert _spc-stack
-    STREAMS-PAGE-SNAPSHOT-V1 1 = _spc-assert _spc-stack
-    SPAGE-MEDIA-TEXT-PLAIN 1 = _spc-assert _spc-stack
-    SPAGE-MEDIA-TEXT-HTML 2 = _spc-assert _spc-stack
-    SPAGE-S-OK 0 = _spc-assert _spc-stack
-    SPAGE-S-INVALID 1 = _spc-assert _spc-stack
-    SPAGE-S-CAPACITY 2 = _spc-assert _spc-stack
-    SPAGE-S-UNSUPPORTED 3 = _spc-assert _spc-stack
-
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE 0xA5 FILL
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-INIT
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE _spc-zeroed?
-        _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-VALID? 0= _spc-assert _spc-stack
-    0 STREAMS-PAGE-SNAPSHOT-INIT _spc-stack
-    -1 STREAMS-PAGE-SNAPSHOT-INIT _spc-stack
-    0 STREAMS-PAGE-SNAPSHOT-VALID? 0= _spc-assert _spc-stack
-    -1 STREAMS-PAGE-SNAPSHOT-VALID? 0= _spc-assert _spc-stack
-
-    _spc-base$ S" text/html" -1 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert _spc-stack
-    -1 1 S" text/html" _spc-page STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert _spc-stack
-    _spc-base$ -1 1 _spc-page STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert _spc-stack
-
-    _spc-base$ S" text/html" _spc-page STREAMS-PAGE-NORMALIZE
-        SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-VALID? _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-TEXT$
-        S" Status Service State: nominal." COMPARE 0= _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-SIZE _spc-snapshot-digest
-        SHA3-256-HASH
-    _spc-snapshot-digest _spc-snapshot-expected SHA3-256-COMPARE
-        _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-MEDIA@
-        SPAGE-MEDIA-TEXT-HTML = _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-MEDIA$
-        S" text/html" COMPARE 0= _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-RAW-SIZE@
-        _spc-base$ NIP = _spc-assert _spc-stack
-
-    0 0 _spc-tamper-cell
-    2 8 _spc-tamper-cell
-    99 16 _spc-tamper-cell
-    STREAMS-PAGE-RAW-MAX 1+ 24 _spc-tamper-cell
-    STREAMS-PAGE-TEXT-MAX 1+ 32 _spc-tamper-cell
-    1 40 _spc-tamper-cell
-    48 _spc-tamper-byte
-    80 _spc-tamper-byte
-    112 _spc-tamper-byte
-    144 _spc-tamper-byte
-    _spc-page STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-LEN CMOVE
-
-    _spc-nav$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-VALID? _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-COMPARE _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-RAW-DIGEST
-        _spc-page STREAMS-PAGE-SNAPSHOT-RAW-DIGEST
-        SHA3-256-COMPARE 0= _spc-assert _spc-stack
-
-    _spc-change$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-COMPARE 0= _spc-assert _spc-stack
-
-    _spc-entity$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-TEXT$
-        S" A & B 🛰 <x> z" COMPARE 0= _spc-assert _spc-stack
-    _spc-page2 _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-unknown$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-UNSUPPORTED = _spc-assert _spc-stack
-    _spc-badnum$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert _spc-stack
-    _spc-overflow$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert _spc-stack
-    _spc-bad$ S" text/html" _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE
-        _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE COMPARE 0=
-        _spc-assert _spc-stack
-
-    _spc-page _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-bad$ S" text/html" _spc-page STREAMS-PAGE-NORMALIZE
-        SPAGE-S-INVALID = _spc-assert
-    _spc-page STREAMS-PAGE-SNAPSHOT-SIZE
-        _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE COMPARE 0=
-        _spc-assert _spc-stack
-
-    _spc-base$ _spc-media$ _spc-page2 STREAMS-PAGE-NORMALIZE
-        SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE
-        _spc-page STREAMS-PAGE-SNAPSHOT-SIZE COMPARE 0=
-        _spc-assert _spc-stack
-
-    _spc-page2 _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-base$ S" text/html;charset=utf-8;charset=utf-8" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-UNSUPPORTED =
-        _spc-assert _spc-stack
-    _spc-base$ S" text/html;charset=us-ascii" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-UNSUPPORTED =
-        _spc-assert _spc-stack
-    _spc-base$ S" text/html;profile=x" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-UNSUPPORTED =
-        _spc-assert _spc-stack
-    _spc-base$ S" text/html;charset =utf-8" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-INVALID =
-        _spc-assert _spc-stack
-    _spc-base$ S" application/xhtml+xml" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-UNSUPPORTED =
-        _spc-assert _spc-stack
-    _spc-media-over MTYPE-VALUE-MAX 1+ 120 FILL
-    _spc-base$ _spc-media-over MTYPE-VALUE-MAX 1+ _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-CAPACITY =
-        _spc-assert _spc-stack
-    _spc-base$ 0 STREAMS-PAGE-MEDIA-MAX 1+ _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-CAPACITY =
-        _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE
-        _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE COMPARE 0=
-        _spc-assert _spc-stack
-    _spc-page _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-base$ DROP STREAMS-PAGE-RAW-MAX 1+ S" text/html" _spc-page
-        STREAMS-PAGE-NORMALIZE SPAGE-S-CAPACITY = _spc-assert _spc-stack
-    _spc-over STREAMS-PAGE-TEXT-MAX 1+ 120 FILL
-    _spc-over STREAMS-PAGE-TEXT-MAX 1+ S" text/plain" _spc-page
-        STREAMS-PAGE-NORMALIZE SPAGE-S-CAPACITY = _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-SIZE
-        _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE COMPARE 0=
-        _spc-assert _spc-stack
-
-    _spc-html-base-a @ _spc-html-base-u @ S" text/html" _spc-page
-        STREAMS-PAGE-NORMALIZE SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-LEN CMOVE
-    _spc-html-nav-a @ _spc-html-nav-u @ S" text/html" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-COMPARE _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-RAW-DIGEST
-        _spc-page STREAMS-PAGE-SNAPSHOT-RAW-DIGEST
-        SHA3-256-COMPARE 0= _spc-assert _spc-stack
-
-    _spc-html-content-a @ _spc-html-content-u @ S" text/html" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-COMPARE 0= _spc-assert _spc-stack
-    _spc-page2 _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE CMOVE
-    _spc-html-bad-a @ _spc-html-bad-u @ S" text/html" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-INVALID = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-SIZE
-        _spc-backup STREAMS-PAGE-SNAPSHOT-SIZE COMPARE 0=
-        _spc-assert _spc-stack
-
-    _spc-text-base-a @ _spc-text-base-u @ S" text/plain" _spc-page
-        STREAMS-PAGE-NORMALIZE SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-MEDIA@
-        SPAGE-MEDIA-TEXT-PLAIN = _spc-assert _spc-stack
-    _spc-page STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-LEN CMOVE
-    _spc-text-content-a @ _spc-text-content-u @ S" text/plain" _spc-page2
-        STREAMS-PAGE-NORMALIZE SPAGE-S-OK = _spc-assert _spc-stack
-    _spc-page2 STREAMS-PAGE-SNAPSHOT-NORMALIZED-DIGEST
-        _spc-digest SHA3-256-COMPARE 0= _spc-assert _spc-stack
-
-    _spc-free-fixtures _spc-stack
-
-    _spc-fails @ 0= IF
-        ." STREAMS PAGE CONTRACTS PASS " _spc-checks @ .
-    ELSE
-        ." STREAMS PAGE CONTRACTS FAIL " _spc-fails @ . ." / "
-            _spc-checks @ .
-    THEN CR ;
-
-_spc-run
-""",
-    ready_markers=("STREAMS PAGE CONTRACTS PASS",),
-    stable_markers=("STREAMS PAGE CONTRACTS PASS",),
-    failure_markers=("STREAMS PAGE CONTRACTS FAIL", "SPC assertion"),
-    include_large_sample=False,
-    initial_files=(
-        ("base.html", STREAMS_PAGE_HTML_BASE_FIXTURE),
-        ("nav-change.html", STREAMS_PAGE_HTML_NAV_FIXTURE),
-        ("content-change.html", STREAMS_PAGE_HTML_CONTENT_FIXTURE),
-        ("malformed.html", STREAMS_PAGE_HTML_MALFORMED_FIXTURE),
-        ("base.txt", STREAMS_PAGE_TEXT_BASE_FIXTURE),
-        ("content-change.txt", STREAMS_PAGE_TEXT_CONTENT_FIXTURE),
-    ),
 )
 
 PROFILES["syndication-contracts"] = Profile(
@@ -21111,9 +20776,9 @@ VARIABLE _dah-hrun
         _dah-tfacet @ _dah-entry-trusted-target? 0= IF 0 EXIT THEN
     \ This journey keeps a live Streams target resident.  Its exact
     \ observation pair is therefore mandatory in every non-chat facet.
-    S" streams.source.query" S" org.akashic.streams"
+    S" streams.connector.query" S" org.akashic.streams"
         _dah-tfacet @ _dah-entry-trusted-target? 0= IF 0 EXIT THEN
-    S" streams.source.read" S" org.akashic.streams"
+    S" streams.connector.read" S" org.akashic.streams"
         _dah-tfacet @ _dah-entry-trusted-target? ;
 
 : _dah-review-targets?  ( facet -- flag )
@@ -21163,11 +20828,11 @@ VARIABLE _dah-hrun
     S" grid.source" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS IRES-VFS-URI-MAX _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
-    S" streams.source.query" CAP-E-OBSERVE
+    S" streams.connector.query" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact?
         0= IF 0 EXIT THEN
-    S" streams.source.read" CAP-E-OBSERVE
+    S" streams.connector.read" CAP-E-OBSERVE
         DACAND-OBSERVE-FLAGS DACAND-RESULT-ANY
         _dah-eft @ _dah-entry-exact? ;
 
@@ -21761,7 +21426,7 @@ _boot-practice-provision
 \ Streams is production-empty and launcher-only: no feed fixture, draft
 \ seed, or startup tile is installed by this profile.  Its launcher entry
 \ still uses the production online composition, so a launched instance owns
-\ both the public AT Protocol and configured syndication provider seams.
+\ the public AT Protocol provider and the feed binding seams.
 CREATE _boot-streams-desc APP-DESC ALLOT
 _boot-streams-desc STREAMS-ONLINE-ENTRY
 _boot-streams-desc
@@ -21787,7 +21452,7 @@ PROFILES["desktop-library-burrow"] = Profile(
         "tui/applets/desk/desk.f",
         "tui/applets/library/library.f",
         # This root and its boot REQUIRE must precede streams.f.  Streams
-        # deliberately selects the 19-capability extension build only when
+        # deliberately selects the 23-capability extension build only when
         # the Rabbit capability count is already present at load time.
         "tui/applets/streams/rabbit-capabilities.f",
         "tui/applets/streams/streams.f",
@@ -21991,36 +21656,25 @@ _STREAMS_VERTICAL_FEED_URL = (
     "hugo-theme-more-contentful/feed.rss"
 )
 _STREAMS_VERTICAL_ACTOR = "did:plc:z72i7hdynmk6r22z27h6tvur"
-# The vertical's narrow syndication policy.  It registers no trust and does not
-# freeze the registry: Desk registers the machine's global root set from its
-# origin while the registry is open and freezes it itself, and the public
-# hosts verify against that set.
+# The vertical's narrow feed binding: the default KDOS TLS lease, which
+# connects only to the reviewed feed's host on 443.  It registers no trust:
+# Desk registers the machine's global root set from its origin while the
+# registry is open and freezes it itself, and the public hosts verify
+# against that set.
 _STREAMS_VERTICAL_COMPOSITION = r"""
-VARIABLE _dsv-source
 VARIABLE _dsv-target
 
-: _dsv-syndication-authorized?
-  ( exact-source canonical-target context -- allowed? )
-    DROP _dsv-target ! _dsv-source !
-    _dsv-source @ STREAMS-SOURCE-VALID? 0= IF 0 EXIT THEN
-    _dsv-target @ HTARGET-VALID? 0= IF 0 EXIT THEN
-    _dsv-source @ SSOURCE.KIND @ SSOURCE-KIND-SYNDICATION <>
-        IF 0 EXIT THEN
-    _dsv-source @ SSOURCE.FORMAT @
-        DUP SSOURCE-FORMAT-AUTO =
-        SWAP SSOURCE-FORMAT-RSS = OR 0= IF 0 EXIT THEN
-    _dsv-source @ STREAMS-SOURCE-ENDPOINT$
-        S" https://foo-dogsquared.github.io/hugo-theme-more-contentful/feed.rss"
-        STR-STR= 0= IF 0 EXIT THEN
-    _dsv-target @ HTARGET-HOST$
-        S" foo-dogsquared.github.io" STR-STRI=
-    _dsv-target @ HTARGET-PORT@ 443 = AND
-    _dsv-target @ HTARGET-REQUEST-TARGET$
-        S" /hugo-theme-more-contentful/feed.rss" STR-STR= AND ;
+: _dsv-bind  ( target lease -- port status )
+    OVER _dsv-target !
+    _dsv-target @ HTARGET-HOST$ S" foo-dogsquared.github.io" STR-STRI=
+    _dsv-target @ HTARGET-PORT@ 443 = AND 0= IF
+        2DROP 0 KTLEASE-S-INVALID EXIT
+    THEN
+    KTLEASE-BIND ;
 
-: _dsv-syndication-factory  ( -- provider status )
-    ['] _dsv-syndication-authorized? 0
-        STREAMS-CONFIGURED-SYNDICATION-NEW-AUTHORIZED ;
+CREATE _dsv-binding STREAMS-FEED-BINDING-SIZE ALLOT
+STREAMS-ONLINE-FEED-BINDING _dsv-binding STREAMS-FEED-BINDING-SIZE MOVE
+' _dsv-bind _dsv-binding STREAMS-FEED-BINDING-BIND + !
 """
 
 PROFILES["desktop-streams-vertical"] = Profile(
@@ -22039,8 +21693,8 @@ PROFILES["desktop-streams-vertical"] = Profile(
         )
         .replace(
             "_boot-streams-desc STREAMS-ONLINE-ENTRY",
-            "['] _dsv-syndication-factory _boot-streams-desc "
-            "STREAMS-ONLINE-ENTRY-WITH-CONFIGURED",
+            "_dsv-binding _boot-streams-desc "
+            "STREAMS-ONLINE-ENTRY-WITH-BINDING",
             1,
         )
         .replace(
@@ -22059,82 +21713,6 @@ PROFILES["desktop-streams-vertical"] = Profile(
     requires_network=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop-streams"].total_sectors,
-)
-
-PROFILES["streams-multiprotocol-composition"] = Profile(
-    roots=("tui/applets/streams/streams-online.f",),
-    resources=(),
-    autoexec=(
-        r"""\ autoexec.f - deterministic Streams multiprotocol composition
-ENTER-USERLAND
-." [akashic] loading Streams multiprotocol composition" CR
-REQUIRE tui/applets/streams/streams-online.f
-"""
-        + _STREAMS_VERTICAL_COMPOSITION
-        + r"""
-VARIABLE _dsvc-fails
-VARIABLE _dsvc-checks
-VARIABLE _dsvc-provider
-CREATE _dsvc-source STREAMS-SOURCE-SIZE ALLOT
-
-: _dsvc-assert  ( flag -- )
-    1 _dsvc-checks +! 0= IF
-        1 _dsvc-fails +! ." STREAMS MULTIPROTOCOL ASSERT "
-        _dsvc-checks @ . CR
-    THEN ;
-
-: _dsvc-run  ( -- )
-    0 _dsvc-fails ! 0 _dsvc-checks ! 0 _dsvc-provider !
-
-    _dsv-syndication-factory
-    DUP SCONF-S-OK = _dsvc-assert DROP
-    DUP _dsvc-provider ! SCONF-VALID? _dsvc-assert
-    _dsvc-source STREAMS-SOURCE-INIT
-    S" Reviewed vertical RSS" _dsvc-source STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _dsvc-assert
-    S" https://foo-dogsquared.github.io/hugo-theme-more-contentful/feed.rss"
-        _dsvc-source STREAMS-SOURCE-ENDPOINT!
-        SSREG-S-OK = _dsvc-assert
-    SSOURCE-KIND-SYNDICATION _dsvc-source SSOURCE.KIND !
-    SSOURCE-FORMAT-RSS _dsvc-source SSOURCE.FORMAT !
-    1 _dsvc-source SSOURCE.REVISION !
-    _dsvc-source STREAMS-SOURCE-VALID? _dsvc-assert
-    _dsvc-source _dsvc-provider @ SCONF-CONFIGURE
-        SCONF-S-OK = _dsvc-assert
-    _dsvc-provider @ SCONF-REQUESTED$
-        S" https://foo-dogsquared.github.io/hugo-theme-more-contentful/feed.rss"
-        STR-STR= _dsvc-assert
-    _dsvc-provider @ SCONF-RELEASE SCONF-S-OK = _dsvc-assert
-    0 _dsvc-provider !
-
-    STREAMS-BLUESKY-PUBLIC-NEW
-    DUP SPUB-S-OK = _dsvc-assert DROP
-    DUP _dsvc-provider ! SPUB-VALID? _dsvc-assert
-    S" did:plc:z72i7hdynmk6r22z27h6tvur" _dsvc-provider @
-        SPUB-CONFIGURE SPUB-S-OK = _dsvc-assert
-    _dsvc-provider @ SPUB-FREE SPUB-S-OK = _dsvc-assert
-    0 _dsvc-provider !
-
-    _dsvc-fails @ 0= IF
-        ." STREAMS MULTIPROTOCOL COMPOSITION PASS "
-        _dsvc-checks @ . CR
-    ELSE
-        ." STREAMS MULTIPROTOCOL COMPOSITION FAIL "
-        _dsvc-fails @ . ." /" _dsvc-checks @ . CR
-    THEN ;
-
-_dsvc-run
-"""
-    ),
-    ready_markers=("STREAMS MULTIPROTOCOL COMPOSITION PASS",),
-    stable_markers=("STREAMS MULTIPROTOCOL COMPOSITION PASS",),
-    linked=True,
-    failure_markers=(
-        "STREAMS MULTIPROTOCOL ASSERT",
-        "STREAMS MULTIPROTOCOL COMPOSITION FAIL",
-    ),
-    include_large_sample=False,
-    total_sectors=PROFILES["desktop"].total_sectors,
 )
 
 PROFILES["desktop-local-applet"] = Profile(
@@ -23369,1223 +22947,6 @@ _paf-run
     include_large_sample=False,
 )
 
-PROFILES["streams-source-owner-contracts"] = Profile(
-    roots=("utils/fs/vfs.f", "tui/applets/streams/streams.f"),
-    resources=(),
-    autoexec=r"""\ autoexec.f - Streams source owner and capability contracts
-ENTER-USERLAND
-." [akashic] loading Streams source owner contracts" CR
-REQUIRE utils/fs/vfs.f
-REQUIRE tui/applets/streams/streams.f
-""" + TEST_ROOT_PLACE + r"""
-VARIABLE _soc-fails
-VARIABLE _soc-checks
-VARIABLE _soc-depth
-VARIABLE _soc-prior-places
-VARIABLE _soc-vfs
-VARIABLE _soc-i1
-VARIABLE _soc-i2
-VARIABLE _soc-i3
-VARIABLE _soc-i4
-VARIABLE _soc-i5
-VARIABLE _soc-i6
-VARIABLE _soc-i7
-VARIABLE _soc-i8
-VARIABLE _soc-req
-VARIABLE _soc-reg
-VARIABLE _soc-bus
-VARIABLE _soc-resource-value
-VARIABLE _soc-live-rid
-VARIABLE _soc-fd
-VARIABLE _soc-data-a
-VARIABLE _soc-data-u
-VARIABLE _soc-path-a
-VARIABLE _soc-path-u
-VARIABLE _soc-record-u
-VARIABLE _soc-record-status
-VARIABLE _soc-owner-revision
-VARIABLE _soc-set-rid
-VARIABLE _soc-set-revision
-VARIABLE _soc-set-enabled
-VARIABLE _soc-old-field-schema
-VARIABLE _soc-old-write-xt
-VARIABLE _soc-registry-generation
-VARIABLE _soc-auth
-VARIABLE _soc-agent-invocation
-VARIABLE _soc-agent-flags
-
-CREATE _soc-candidate STREAMS-SOURCE-SIZE ALLOT
-CREATE _soc-read STREAMS-SOURCE-SIZE ALLOT
-CREATE _soc-rid RID-SIZE ALLOT
-CREATE _soc-caller-rid RID-SIZE ALLOT
-CREATE _soc-rref RREF-SIZE ALLOT
-CREATE _soc-registry-snapshot STREAMS-SOURCE-REGISTRY-SIZE ALLOT
-CREATE _soc-ops VFS-OPS-SIZE ALLOT
-CREATE _soc-vfs-binding VFS-BINDING-DESC-SIZE ALLOT
-CREATE _soc-binding AUTH-BINDING-SIZE ALLOT
-CREATE _soc-grant AUTH-GRANT-SIZE ALLOT
-
-: _soc-assert  ( flag -- )
-    1 _soc-checks +! 0= IF
-        1 _soc-fails +! ." SOC ASSERT " _soc-checks @ . CR
-    THEN ;
-
-: _soc-stack  ( -- ) DEPTH _soc-depth @ = _soc-assert ;
-: _soc-ok  ( status -- ) STREAMS-SOURCE-S-OK = _soc-assert ;
-: _soc-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _soc-request-new  ( -- )
-    _soc-req @ ?DUP IF CBR-FREE THEN
-    CBR-NEW DUP 0= _soc-assert DROP _soc-req ! ;
-: _soc-agent-envelope!  ( capability instance -- )
-    >R
-    _soc-req @ CBR.CAP !
-    CPRINC-AGENT _soc-req @ CBR.PRINCIPAL !
-    77 _soc-req @ CBR.EPOCH !
-    7301 _soc-req @ CBR.CONTEXT-ID !
-    1 _soc-req @ CBR.CONTEXT-GEN !
-    R@ CINST.ID @ _soc-req @ CBR.TARGET-ID !
-    R@ CINST.GENERATION @ _soc-req @ CBR.TARGET-GEN !
-    R@ CINST.REVISION @ _soc-req @ CBR.EXPECT-REV !
-    1 _soc-agent-invocation +!
-    _soc-agent-invocation @ _soc-req @ CBR.INVOCATION-ID _soc-id!
-    7101 _soc-req @ CBR.PRACTICE-ID _soc-id!
-    7201 _soc-req @ CBR.MANDATE-ID _soc-id!
-    R> DROP ;
-: _soc-agent-authorize!  ( capability instance grant-flags -- )
-    _soc-agent-flags ! _soc-agent-envelope!
-    _soc-req @ CBR-ARGS-SEAL! CBUS-S-OK = _soc-assert
-    _soc-req @ _soc-binding CBR-AUTH-BIND! AUTH-S-OK = _soc-assert
-    _soc-grant AGR-INIT
-    _soc-binding _soc-grant AGR-BIND! AUTH-S-OK = _soc-assert
-    _soc-agent-flags @ _soc-grant AGR.FLAGS !
-    MS@ 10000 + _soc-grant AGR.EXPIRES !
-    _soc-req @ CBR.HANDLE IH-INIT
-    _soc-grant _soc-req @ CBR.HANDLE _soc-auth @ AHT-ISSUE
-        AUTH-S-OK = _soc-assert ;
-: _soc-agent-dispatch  ( capability instance grant-flags -- status )
-    _soc-agent-authorize!
-    _soc-req @ _soc-bus @ CBUS-DISPATCH ;
-: _soc-owner-revision!  ( instance -- )
-    CINST.REVISION @ _soc-owner-revision ! ;
-: _soc-owner-stable?  ( instance -- flag )
-    CINST.REVISION @ _soc-owner-revision @ = ;
-
-: _soc-zeroed?  ( address length -- flag )
-    0 ?DO
-        DUP I + C@ IF DROP 0 UNLOOP EXIT THEN
-    LOOP DROP -1 ;
-
-: _soc-crec-header-crc  ( record -- crc32 )
-    CRC32-BEGIN
-    DUP CREC-H-HEADER-CRC CRC32-ADD
-    CREC-H-FLAGS + 8 CRC32-ADD
-    CRC32-END ;
-
-: _soc-source-cap-scratch-clean?  ( instance -- flag )
-    _STM-ACTIVATE
-    _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-REGISTRY-SIZE
-        _soc-zeroed?
-    _STM-SOURCE-CANDIDATE STREAMS-SOURCE-SIZE _soc-zeroed? AND
-    _STM-SOURCE-RREF RREF-SIZE _soc-zeroed? AND
-    _STM-SOURCE-RESULT-CANDIDATE CV-SIZE _soc-zeroed? AND
-    _STM-SOURCE-RESULT-DEST @ 0= AND
-    _STM-CV-IOR @ 0= AND
-    _STM-CV-SOURCE @ 0= AND
-    _STM-CV-SOURCE-VALUE @ 0= AND
-    _STM-CAP-SOURCE @ 0= AND
-    _STM-CAP-SOURCE-ENABLED @ 0= AND
-    _STM-CAP-SOURCE-STATUS @ 0= AND ;
-
-: _soc-registry-snapshot!  ( instance -- )
-    _STM-ACTIVATE
-    _STM-SOURCE-REGISTRY _soc-registry-snapshot
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-    _STM-SOURCE-REGISTRY SSREG.GENERATION @
-        _soc-registry-generation ! ;
-
-: _soc-registry-unchanged?  ( instance -- flag )
-    _STM-ACTIVATE
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-SIZE
-        _soc-registry-snapshot STREAMS-SOURCE-REGISTRY-SIZE COMPARE 0=
-    _STM-SOURCE-REGISTRY SSREG.GENERATION @
-        _soc-registry-generation @ = AND ;
-
-: _soc-slot  ( key-a key-u index map -- child )
-    CV-MAP-SLOT! DUP 0= _soc-assert DROP ;
-
-: _soc-set-enabled-args  ( rid revision enabled? -- )
-    _soc-set-enabled ! _soc-set-revision ! _soc-set-rid !
-    2 _soc-req @ CBR.ARGS CV-MAP! 0= _soc-assert
-    _soc-rref RREF-INIT
-    _soc-set-rid @ _soc-rref RREF.ID RID-COPY
-    _soc-set-revision @ _soc-rref RREF.REVISION !
-    S" resource" 0 _soc-req @ CBR.ARGS _soc-slot
-        _soc-rref SWAP IRES-RREF! IRES-S-OK = _soc-assert
-    S" enabled" 1 _soc-req @ CBR.ARGS _soc-slot
-        _soc-set-enabled @ SWAP CV-BOOL! ;
-
-: _soc-result-sentinel!  ( -- )
-    S" result sentinel" _soc-req @ CBR.RESULT CV-STRING!
-        0= _soc-assert ;
-
-: _soc-result-sentinel?  ( -- flag )
-    _soc-req @ CBR.RESULT DUP CV-TYPE@ CV-T-STRING <> IF
-        DROP 0 EXIT
-    THEN
-    DUP CV-DATA@ SWAP CV-LEN@ S" result sentinel" STR-STR= ;
-
-: _soc-clear-request  ( -- )
-    _soc-req @ CBR.ARGS CV-FREE
-    _soc-req @ CBR.RESULT CV-FREE ;
-
-: _soc-target!  ( instance -- )
-    >R
-    R@ CINST.ID @ _soc-req @ CBR.TARGET-ID !
-    R> CINST.GENERATION @ _soc-req @ CBR.TARGET-GEN ! ;
-
-: _soc-dispatch  ( capability instance -- )
-    _soc-target!
-    _soc-req @ CBR.CAP !
-    CPRINC-USER _soc-req @ CBR.PRINCIPAL !
-    _soc-req @ _soc-bus @ CBUS-POST CBUS-S-OK = _soc-assert
-    1 _soc-bus @ CBUS-PUMP 1 = _soc-assert ;
-
-: _soc-zero-write  ( buffer length offset inode vfs -- actual ior )
-    2DROP 2DROP DROP 0 0 ;
-
-: _soc-fault-on  ( -- )
-    _soc-ops VFS-OP-WRITE CELLS +
-    DUP @ _soc-old-write-xt !
-    ['] _soc-zero-write SWAP ! ;
-
-: _soc-fault-off  ( -- )
-    _soc-old-write-xt @ _soc-ops VFS-OP-WRITE CELLS + ! ;
-
-: _soc-candidate-init  ( -- )
-    _soc-candidate STREAMS-SOURCE-INIT
-    SSOURCE-KIND-SYNDICATION _soc-candidate SSOURCE.KIND !
-    SSOURCE-FORMAT-RSS _soc-candidate SSOURCE.FORMAT !
-    S" Example feed" _soc-candidate STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _soc-assert
-    S" https://example.test/feed.xml" _soc-candidate
-        STREAMS-SOURCE-ENDPOINT! SSREG-S-OK = _soc-assert ;
-
-: _soc-init  ( instance -- )
-    DUP _soc-owner-revision!
-    DUP STREAMS-INIT-CB
-    DUP STREAMS-SOURCE-STORAGE-READY? _soc-assert
-    DUP _soc-owner-stable? _soc-assert
-    DROP ;
-
-: _soc-read-i1  ( -- )
-    _soc-rid _soc-read _soc-i1 @ STREAMS-SOURCE-READ-OWNER _soc-ok ;
-: _soc-read-i2  ( -- )
-    _soc-rid _soc-read _soc-i2 @ STREAMS-SOURCE-READ-OWNER _soc-ok ;
-: _soc-read-i3  ( -- )
-    _soc-rid _soc-read _soc-i3 @ STREAMS-SOURCE-READ-OWNER _soc-ok ;
-
-: _soc-result-field  ( key-a key-u -- value )
-    _soc-req @ CBR.RESULT CV-MAP-FIND ;
-
-: _soc-put  ( data-a data-u path-a path-u -- )
-    _soc-path-u ! _soc-path-a ! _soc-data-u ! _soc-data-a !
-    _soc-path-a @ _soc-path-u @ _soc-vfs @ VFS-RESOLVE IF
-        _soc-path-a @ _soc-path-u @ _soc-vfs @ VFS-RM
-            0= _soc-assert
-    THEN
-    _soc-path-a @ _soc-path-u @ _soc-vfs @ VFS-CREATE
-        DUP 0<> _soc-assert DUP 0= IF DROP EXIT THEN DROP
-    _soc-path-a @ _soc-path-u @ _soc-vfs @ VFS-OPEN DUP _soc-fd !
-        0<> _soc-assert
-    _soc-fd @ 0= IF EXIT THEN
-    _soc-data-a @ _soc-data-u @ _soc-fd @ VFS-WRITE-EXACT
-        0= _soc-assert
-    _soc-fd @ VFS-CLOSE
-    _soc-vfs @ VFS-SYNC 0= _soc-assert ;
-
-: _soc-encode-current  ( instance -- )
-    _STM-ACTIVATE
-    _STM-SOURCE-REGISTRY _STM-SOURCE-STORE
-        _STREAMS-SOURCE-STORE-ENCODE-INTO
-        _soc-record-status ! _soc-record-u !
-    _soc-record-status @ SSSTORE-S-OK = _soc-assert ;
-
-: _soc-record  ( -- record )
-    _STM-SOURCE-STORE STREAMS-SOURCE-STORE.SCRATCH ;
-
-: _soc-install-corrupt  ( instance -- )
-    _soc-encode-current
-    _soc-record DUP C@ 1 XOR SWAP C!
-    _soc-record _soc-record-u @ _STM-SOURCE-STORE
-        STREAMS-SOURCE-STORE-PATH$ _soc-put ;
-
-: _soc-install-future  ( instance -- )
-    _soc-encode-current
-    STREAMS-SOURCE-STORE-FORMAT-V1 1+
-        _soc-record CREC-H-FORMAT + !
-    _soc-record _soc-crec-header-crc
-        _soc-record CREC-H-HEADER-CRC + !
-    _soc-record _soc-record-u @ _STM-SOURCE-STORE
-        STREAMS-SOURCE-STORE-PATH$ _soc-put ;
-
-: _soc-blocked-create  ( instance expected-store-status -- )
-    >R DUP STREAMS-SOURCE-STORAGE-READY? 0= _soc-assert
-    DUP STREAMS-SOURCE-STORAGE-STATUS@ R> = _soc-assert
-    DUP _STM-ACTIVATE
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-VALID? 0= _soc-assert
-    _soc-candidate-init
-    _soc-rid RID-SIZE 165 FILL
-    DUP _soc-candidate _soc-rid ROT STREAMS-SOURCE-CREATE-OWNER
-        STREAMS-SOURCE-S-BLOCKED = _soc-assert
-    DUP CINST.REVISION @ 1 = _soc-assert
-    DUP STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-BLOCKED = SWAP 0= AND _soc-assert
-    DROP ;
-
-: _soc-run  ( -- )
-    0 _soc-fails ! 0 _soc-checks ! DEPTH _soc-depth !
-    1048576 A-XMEM ARENA-NEW DUP 0= _soc-assert DROP
-    VFS-RAM-OPS _soc-ops VFS-OPS-SIZE CMOVE
-    VFS-RAM-BINDING _soc-vfs-binding VFS-BINDING-DESC-SIZE CMOVE
-    _soc-ops _soc-vfs-binding VB.OPS !
-    _soc-vfs-binding 0 VFS-NEW ?DUP IF THROW THEN
-        DUP 0<> _soc-assert _soc-vfs !
-    _soc-vfs @ S" soc" _t-default-home _soc-prior-places !
-    _STREAMS-COMP-SETUP
-    _STM-CAP-COUNT 15 = _soc-assert
-    STREAMS-COMP-DESC COMP.CAPS-N @ 15 = _soc-assert
-    STREAMS-CAP-SOURCE-QUERY CAP-DESC-VALID? _soc-assert
-    STREAMS-CAP-SOURCE-READ CAP-DESC-VALID? _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP-DESC-VALID? _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP-DESC-VALID? _soc-assert
-    STREAMS-CAP-SOURCE-QUERY CAP.EFFECTS @ CAP-E-OBSERVE = _soc-assert
-    STREAMS-CAP-SOURCE-READ CAP.EFFECTS @ CAP-E-OBSERVE = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.EFFECTS @
-        CAP-E-MUTATE CAP-E-PERSIST OR = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.EFFECTS @
-        CAP-E-PERSIST CAP-E-EXTERNAL OR = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.ID-A @
-        STREAMS-CAP-SOURCE-REFRESH CAP.ID-U @
-        S" streams.source.refresh" STR-STR= _soc-assert
-    S" streams.source.refresh" STREAMS-COMP-DESC COMP-CAP-FIND
-        STREAMS-CAP-SOURCE-REFRESH = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.KIND @
-        CAP-K-COMMAND = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.IN-SCHEMA @
-        _STM-SOURCE-REFRESH-IN-SCHEMA = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.OUT-SCHEMA @
-        _STM-SOURCE-REFRESH-ACK-SCHEMA = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.HANDLER-XT @
-        ['] _STM-CAP-SOURCE-REFRESH-H = _soc-assert
-    STREAMS-CAP-SOURCE-REFRESH CAP.FLAGS @
-        CAP-F-NEEDS-TARGET = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.ID-A @
-        STREAMS-CAP-SOURCE-SET-ENABLED CAP.ID-U @
-        S" streams.source.set-enabled" STR-STR= _soc-assert
-    S" streams.source.set-enabled" STREAMS-COMP-DESC COMP-CAP-FIND
-        STREAMS-CAP-SOURCE-SET-ENABLED = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.KIND @
-        CAP-K-COMMAND = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.IN-SCHEMA @
-        _STM-SOURCE-SET-ENABLED-SCHEMA = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.OUT-SCHEMA @
-        _STM-SOURCE-READ-SCHEMA = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.HANDLER-XT @
-        ['] _STM-CAP-SOURCE-SET-ENABLED-H = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.FLAGS @
-        CAP-F-NEEDS-TARGET = _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP.EFFECTS @
-        CAP-E-OBSERVE CAP-E-NAVIGATE OR CAP-E-DESTRUCTIVE OR
-        CAP-E-EXTERNAL OR AND 0= _soc-assert
-    _STM-SOURCE-SET-ENABLED-SCHEMA CS.FIELD-N @ 2 = _soc-assert
-    _STM-SOURCE-SET-ENABLED-SCHEMA CS.MAX-LEN @ 2 = _soc-assert
-    _STM-SOURCE-SET-ENABLED-SCHEMA CS.TYPE-MASK @
-        CV-T-MAP CS-TYPE-BIT = _soc-assert
-    _STM-SOURCE-SET-ENABLED-FIELDS DUP CSF.KEY-A @
-        SWAP CSF.KEY-U @ S" resource" STR-STR= _soc-assert
-    _STM-SOURCE-SET-ENABLED-FIELDS CSF.SCHEMA @
-        _STM-RESOURCE-SCHEMA = _soc-assert
-    _STM-SOURCE-SET-ENABLED-FIELDS CSF.FLAGS @
-        CSF-F-REQUIRED = _soc-assert
-    _STM-SOURCE-SET-ENABLED-FIELDS CS-FIELD-SIZE +
-        DUP CSF.KEY-A @ SWAP CSF.KEY-U @
-        S" enabled" STR-STR= _soc-assert
-    _STM-SOURCE-SET-ENABLED-FIELDS CS-FIELD-SIZE + CSF.SCHEMA @
-        _STM-BOOL-SCHEMA = _soc-assert
-    _STM-SOURCE-SET-ENABLED-FIELDS CS-FIELD-SIZE + CSF.FLAGS @
-        CSF-F-REQUIRED = _soc-assert
-    _STM-SOURCE-READ-SCHEMA CS.FIELD-N @ 14 = _soc-assert
-    STREAMS-CAP-SOURCE-QUERY CAP.EFFECTS @
-        CAP-E-MUTATE CAP-E-PERSIST OR CAP-E-DESTRUCTIVE OR
-        CAP-E-EXTERNAL OR AND 0= _soc-assert
-    STREAMS-CAP-SOURCE-READ CAP.EFFECTS @
-        CAP-E-MUTATE CAP-E-PERSIST OR CAP-E-DESTRUCTIVE OR
-        CAP-E-EXTERNAL OR AND 0= _soc-assert
-    CBR-NEW DUP 0= _soc-assert DROP _soc-req !
-
-    \ A direct CINST is uninitialized, not a fabricated empty registry.
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i1 !
-    _soc-i1 @ STREAMS-SOURCE-STORAGE-READY? 0= _soc-assert
-    _soc-i1 @ STREAMS-SOURCE-STORAGE-STATUS@
-        SSSTORE-S-INVALID = _soc-assert
-    _soc-i1 @ STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-BLOCKED = SWAP 0= AND _soc-assert
-    _soc-i1 @ _soc-init
-    _soc-i1 @ STREAMS-SOURCE-STORAGE-STATUS@
-        SSSTORE-S-ABSENT = _soc-assert
-    _soc-i1 @ STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-OK = SWAP 0= AND _soc-assert
-    _soc-i1 @ CINST.REVISION @ 1 = _soc-assert
-
-    \ Create ignores the caller RID, assigns an opaque owner RID, persists
-    \ generation one, and touches the direct owner only after commit.
-    _soc-candidate-init
-    _soc-caller-rid RID-SIZE 165 FILL
-    _soc-caller-rid _soc-candidate STREAMS-SOURCE-ID!
-        SSREG-S-OK = _soc-assert
-    _soc-candidate _soc-rid _soc-i1 @ STREAMS-SOURCE-CREATE-OWNER _soc-ok
-    _soc-rid RID-PRESENT? _soc-assert
-    _soc-rid _soc-caller-rid RID= 0= _soc-assert
-    _soc-candidate SSOURCE.ID _soc-caller-rid RID= _soc-assert
-    _soc-i1 @ CINST.REVISION @ 2 = _soc-assert
-    _soc-i1 @ STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-OK = SWAP 1 = AND _soc-assert
-    _soc-read-i1
-    _soc-read SSOURCE.REVISION @ 1 = _soc-assert
-    _soc-read SSOURCE.ID _soc-rid RID= _soc-assert
-    _soc-read STREAMS-SOURCE-LABEL$ S" Example feed" STR-STR= _soc-assert
-    _soc-read STREAMS-SOURCE-ENDPOINT$
-        S" https://example.test/feed.xml" STR-STR= _soc-assert
-
-    \ Cold lifecycle recovery reads the exact committed source without
-    \ changing the second component's owner revision.
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i2 !
-    _soc-i2 @ _soc-init
-    _soc-i2 @ STREAMS-SOURCE-STORAGE-STATUS@
-        SSSTORE-S-OK = _soc-assert
-    _soc-i2 @ CINST.REVISION @ 1 = _soc-assert
-    _soc-read-i2
-    _soc-read SSOURCE.REVISION @ 1 = _soc-assert
-    _soc-read SSOURCE.ID _soc-rid RID= _soc-assert
-
-    \ A successful exact replace commits through instance two.
-    S" Updated label" _soc-read STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _soc-assert
-    _soc-read 1 _soc-i2 @ STREAMS-SOURCE-REPLACE-OWNER _soc-ok
-    _soc-i2 @ CINST.REVISION @ 2 = _soc-assert
-    _soc-read-i2
-    _soc-read SSOURCE.REVISION @ 2 = _soc-assert
-    _soc-read STREAMS-SOURCE-LABEL$ S" Updated label" STR-STR= _soc-assert
-
-    \ Instance one's stale store generation conflicts at SAVE.  Its live
-    \ registry, source revision, label, and owner revision remain unchanged.
-    _soc-read-i1
-    S" Stale writer" _soc-read STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _soc-assert
-    _soc-i1 @ _soc-owner-revision!
-    _soc-read 1 _soc-i1 @ STREAMS-SOURCE-REPLACE-OWNER
-        STREAMS-SOURCE-S-CONFLICT = _soc-assert
-    _soc-i1 @ _soc-owner-stable? _soc-assert
-    _soc-read-i1
-    _soc-read SSOURCE.REVISION @ 1 = _soc-assert
-    _soc-read STREAMS-SOURCE-LABEL$ S" Example feed" STR-STR= _soc-assert
-
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i3 !
-    _soc-i3 @ _soc-init
-    _soc-read-i3
-    _soc-read SSOURCE.REVISION @ 2 = _soc-assert
-    _soc-read STREAMS-SOURCE-LABEL$ S" Updated label" STR-STR= _soc-assert
-
-    \ Domain-stale replacement is rejected before persistence and leaves the
-    \ current source and both revision domains unchanged.
-    _soc-i3 @ _soc-owner-revision!
-    S" Domain stale" _soc-read STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _soc-assert
-    1 _soc-read SSOURCE.REVISION !
-    _soc-read 1 _soc-i3 @ STREAMS-SOURCE-REPLACE-OWNER
-        STREAMS-SOURCE-S-STALE = _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-read-i3
-    _soc-read SSOURCE.REVISION @ 2 = _soc-assert
-    _soc-read STREAMS-SOURCE-LABEL$ S" Updated label" STR-STR= _soc-assert
-
-    \ Owner-state/descriptor spans are never accepted as input or output.
-    _soc-i3 @ _STM-ACTIVATE
-    0 _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH SSOURCE.ID _soc-live-rid !
-    _soc-candidate-init
-    _soc-candidate _soc-live-rid @ _soc-i3 @ STREAMS-SOURCE-CREATE-OWNER
-        STREAMS-SOURCE-S-INVALID = _soc-assert
-    _soc-live-rid @ _soc-rid RID= _soc-assert
-    _soc-candidate _soc-candidate SSOURCE.ID _soc-i3 @
-        STREAMS-SOURCE-CREATE-OWNER STREAMS-SOURCE-S-INVALID = _soc-assert
-    _soc-rid _STM-SOURCE-STORE _soc-i3 @ STREAMS-SOURCE-READ-OWNER
-        STREAMS-SOURCE-S-INVALID = _soc-assert
-    _soc-rid _soc-i3 @ _soc-i3 @ STREAMS-SOURCE-READ-OWNER
-        STREAMS-SOURCE-S-INVALID = _soc-assert
-    _STM-SOURCE-CANDIDATE-REGISTRY _soc-rid _soc-i3 @
-        STREAMS-SOURCE-CREATE-OWNER STREAMS-SOURCE-S-INVALID = _soc-assert
-    0 _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH
-        2 _soc-i3 @ STREAMS-SOURCE-REPLACE-OWNER
-        STREAMS-SOURCE-S-INVALID = _soc-assert
-    _soc-i3 @ STREAMS-SOURCE-STORAGE-READY? _soc-assert
-    _soc-i3 @ STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-OK = SWAP 1 = AND _soc-assert
-    _soc-read-i3
-    _soc-read SSOURCE.REVISION @ 2 = _soc-assert
-    _soc-read STREAMS-SOURCE-LABEL$ S" Updated label" STR-STR= _soc-assert
-
-    \ Observe query/read return exact semantic RREFs and a projection that
-    \ excludes endpoint and provider configuration.
-    _soc-req @ CBR.ARGS CV-NULL!
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-QUERY-H
-        CBUS-S-OK = _soc-assert
-    _soc-req @ CBR.RESULT STREAMS-CAP-SOURCE-QUERY CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    _soc-req @ CBR.RESULT CV-LEN@ 1 = _soc-assert
-    0 _soc-req @ CBR.RESULT CV-LIST-NTH _soc-resource-value !
-    _soc-resource-value @ _soc-rref IRES-RREF@
-        IRES-S-OK = _soc-assert
-    _soc-rref RREF.ID _soc-rid RID= _soc-assert
-    _soc-rref RREF.REVISION @ 2 = _soc-assert
-    _soc-resource-value @ DUP CV-DATA@ SWAP CV-LEN@
-        _soc-req @ CBR.ARGS CV-RESOURCE! 0= _soc-assert
-    _soc-req @ CBR.RESULT CV-FREE
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-READ-H
-        CBUS-S-OK = _soc-assert
-    _soc-req @ CBR.RESULT STREAMS-CAP-SOURCE-READ CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    S" label" _soc-result-field DUP CV-DATA@ SWAP CV-LEN@
-        S" Updated label" STR-STR= _soc-assert
-    S" revision" _soc-result-field CV-DATA@ 2 = _soc-assert
-    S" resource" _soc-result-field _soc-rref IRES-RREF@
-        IRES-S-OK = _soc-assert
-    S" endpoint" _soc-result-field 0= _soc-assert
-    S" config" _soc-result-field 0= _soc-assert
-    _soc-req @ CBR.ARGS CV-FREE _soc-req @ CBR.RESULT CV-FREE
-
-    \ Exact stale semantic revision is rejected; revision zero resolves the
-    \ current source without mutating either revision domain.
-    1 _soc-rref RREF.REVISION !
-    _soc-rref _soc-req @ CBR.ARGS IRES-RREF! IRES-S-OK = _soc-assert
-    _soc-i3 @ _soc-owner-revision!
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-READ-H
-        CBUS-S-STALE-REVISION = _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-req @ CBR.ARGS CV-FREE
-    0 _soc-rref RREF.REVISION !
-    _soc-rref _soc-req @ CBR.ARGS IRES-RREF! IRES-S-OK = _soc-assert
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-READ-H
-        CBUS-S-OK = _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-req @ CBR.ARGS CV-FREE _soc-req @ CBR.RESULT CV-FREE
-
-    \ Stale removal is inert.  The typed set-enabled command requires an
-    \ exact positive semantic RREF and preserves caller/live/owner state on
-    \ revision-zero, stale, redundant, and output-schema failures.
-    _soc-i3 @ _soc-owner-revision!
-    _soc-rid 1 _soc-i3 @ STREAMS-SOURCE-REMOVE-OWNER
-        STREAMS-SOURCE-S-STALE = _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-
-    _soc-rid 2 0 _soc-set-enabled-args
-    S" enabled" _soc-req @ CBR.ARGS CV-MAP-FIND
-        DUP 0<> _soc-assert 1 SWAP CV-INT!
-    _soc-req @ CBR.ARGS _STM-SOURCE-SET-ENABLED-SCHEMA
-        CS-VALIDATE-DEEP CS-E-TYPE = _soc-assert
-    _soc-clear-request _soc-stack
-
-    _soc-rid 2 0 _soc-set-enabled-args
-    1 _soc-req @ CBR.ARGS CV-MAP-NTH CV-MAP-KEY
-        S" extra" ROT CV-STRING! 0= _soc-assert
-    _soc-req @ CBR.ARGS _STM-SOURCE-SET-ENABLED-SCHEMA
-        CS-VALIDATE-DEEP CS-E-UNKNOWN = _soc-assert
-    _soc-clear-request _soc-stack
-
-    _soc-rid 0 0 _soc-set-enabled-args
-    _soc-req @ CBR.ARGS _STM-SOURCE-SET-ENABLED-SCHEMA
-        CS-VALIDATE-DEEP 0= _soc-assert
-    _soc-result-sentinel!
-    _soc-i3 @ _soc-registry-snapshot!
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-SET-ENABLED-H
-        CBUS-S-INVALID = _soc-assert
-    _soc-result-sentinel? _soc-assert
-    _soc-i3 @ _soc-registry-unchanged? _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-i3 @ _soc-source-cap-scratch-clean? _soc-assert
-    _soc-clear-request _soc-stack
-
-    _soc-rid 1 0 _soc-set-enabled-args
-    _soc-result-sentinel!
-    _soc-i3 @ _soc-registry-snapshot!
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-SET-ENABLED-H
-        CBUS-S-STALE-REVISION = _soc-assert
-    _soc-result-sentinel? _soc-assert
-    _soc-i3 @ _soc-registry-unchanged? _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-i3 @ _soc-source-cap-scratch-clean? _soc-assert
-    _soc-clear-request _soc-stack
-
-    _soc-rid 2 -1 _soc-set-enabled-args
-    _soc-result-sentinel!
-    _soc-i3 @ _soc-registry-snapshot!
-    _soc-i3 @ _STM-ACTIVATE _STM-PANEL WDG-CLEAN
-    0 _ASHELL-DIRTY !
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-SET-ENABLED-H
-        CBUS-S-INVALID = _soc-assert
-    _soc-result-sentinel? _soc-assert
-    _soc-i3 @ _soc-registry-unchanged? _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-i3 @ _soc-source-cap-scratch-clean? _soc-assert
-    _STM-PANEL WDG-DIRTY? 0= _soc-assert
-    _ASHELL-DIRTY @ 0= _soc-assert
-    _soc-clear-request _soc-stack
-
-    \ Force the preallocated sanitized result to fail its deep schema before
-    \ persistence; restoring the field schema leaves the descriptor intact.
-    _soc-rid 2 0 _soc-set-enabled-args
-    _soc-result-sentinel!
-    _soc-i3 @ _soc-registry-snapshot!
-    _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 13 * + CSF.SCHEMA
-        DUP @ _soc-old-field-schema !
-    _STM-BOOL-SCHEMA SWAP !
-    _soc-req @ _soc-i3 @ _STM-CAP-SOURCE-SET-ENABLED-H
-        CBUS-S-FAILED = _soc-assert
-    _soc-old-field-schema @
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 13 * + CSF.SCHEMA !
-    _soc-result-sentinel? _soc-assert
-    _soc-i3 @ _soc-registry-unchanged? _soc-assert
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-i3 @ _soc-source-cap-scratch-clean? _soc-assert
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP-DESC-VALID? _soc-assert
-    _soc-clear-request _soc-stack
-
-    \ Dispatch the real mutation through the owner bus.  The source and
-    \ registry revisions advance during the save-before-live commit; only
-    \ then does the bus advance the component revision exactly once.
-    CREG-NEW DUP 0= _soc-assert DROP _soc-reg !
-    STREAMS-COMP-DESC _soc-reg @ CREG-TYPE+ 0= _soc-assert
-    _soc-i3 @ _soc-reg @ CREG-INST+ 0= _soc-assert
-    _soc-reg @ 0 CBUS-NEW DUP 0= _soc-assert DROP _soc-bus !
-    _soc-rid 2 0 _soc-set-enabled-args
-    _soc-req @ CBR.ARGS STREAMS-CAP-SOURCE-SET-ENABLED CAP.IN-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    _soc-owner-revision @ _soc-req @ CBR.EXPECT-REV !
-    _soc-i3 @ _STM-ACTIVATE _STM-PANEL WDG-CLEAN
-    0 _ASHELL-DIRTY !
-    STREAMS-CAP-SOURCE-SET-ENABLED _soc-i3 @ _soc-dispatch
-    _soc-req @ CBR.STATUS @ CBUS-S-OK = _soc-assert
-    _STM-PANEL WDG-DIRTY? _soc-assert
-    _ASHELL-DIRTY @ 0<> _soc-assert
-    _soc-i3 @ CINST.REVISION @ _soc-owner-revision @ 1+ = _soc-assert
-    _soc-i3 @ CINST.REVISION @ _soc-req @ CBR.ACTUAL-REV @ = _soc-assert
-    _soc-req @ CBR.RESULT STREAMS-CAP-SOURCE-SET-ENABLED CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    S" revision" _soc-result-field CV-DATA@ 3 = _soc-assert
-    S" enabled" _soc-result-field DUP CV-TYPE@ CV-T-BOOL = _soc-assert
-        CV-DATA@ 0= _soc-assert
-    S" resource" _soc-result-field _soc-rref IRES-RREF@
-        IRES-S-OK = _soc-assert
-    _soc-rref RREF.ID _soc-rid RID= _soc-assert
-    _soc-rref RREF.REVISION @ 3 = _soc-assert
-    S" endpoint" _soc-result-field 0= _soc-assert
-    S" config" _soc-result-field 0= _soc-assert
-    _soc-read-i3
-    _soc-read SSOURCE.REVISION @ 3 = _soc-assert
-    _soc-read SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0= _soc-assert
-    _soc-i3 @ _soc-source-cap-scratch-clean? _soc-assert
-    _soc-clear-request _soc-stack
-
-    \ The direct owner method remains idempotent, while a real direct owner
-    \ transition still persists and touches its component exactly once.
-    _soc-i3 @ _soc-owner-revision!
-    _soc-rid 3 0 _soc-i3 @ STREAMS-SOURCE-ENABLE-OWNER _soc-ok
-    _soc-i3 @ _soc-owner-stable? _soc-assert
-    _soc-rid 3 -1 _soc-i3 @ STREAMS-SOURCE-ENABLE-OWNER _soc-ok
-    _soc-i3 @ CINST.REVISION @ _soc-owner-revision @ 1+ = _soc-assert
-    _soc-read-i3
-    _soc-read SSOURCE.REVISION @ 4 = _soc-assert
-    _soc-read SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0<> _soc-assert
-
-    \ A contained source-store write failure happens after result
-    \ preallocation but before live/caller publication.  It preserves every
-    \ live byte, the caller sentinel and component revision, wipes private
-    \ candidate scratch, and leaves the previous durable record recoverable.
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i7 !
-    _soc-i7 @ _soc-init
-    _soc-rid 4 0 _soc-set-enabled-args
-    _soc-result-sentinel!
-    _soc-i7 @ _soc-owner-revision!
-    _soc-i7 @ _soc-registry-snapshot!
-    _soc-fault-on
-    _soc-req @ _soc-i7 @ _STM-CAP-SOURCE-SET-ENABLED-H
-        CBUS-S-FAILED = _soc-assert
-    _soc-fault-off
-    _soc-i7 @ _soc-owner-stable? _soc-assert
-    _soc-i7 @ _soc-registry-unchanged? _soc-assert
-    _soc-result-sentinel? _soc-assert
-    _soc-i7 @ _soc-source-cap-scratch-clean? _soc-assert
-    _soc-i7 @ STREAMS-SOURCE-STORAGE-READY? 0= _soc-assert
-    _soc-i7 @ STREAMS-SOURCE-STORAGE-STATUS@
-        SSSTORE-S-IO = _soc-assert
-    _soc-clear-request _soc-stack
-
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i8 !
-    _soc-i8 @ _soc-init
-    _soc-rid _soc-read _soc-i8 @ STREAMS-SOURCE-READ-OWNER _soc-ok
-    _soc-read SSOURCE.REVISION @ 4 = _soc-assert
-    _soc-read SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0<> _soc-assert
-
-    \ Removal commits the next generation, advances the direct owner once,
-    \ and cold lifecycle recovery sees the committed empty registry.
-    _soc-i3 @ _soc-owner-revision!
-    _soc-rid 4 _soc-i3 @ STREAMS-SOURCE-REMOVE-OWNER _soc-ok
-    _soc-i3 @ CINST.REVISION @ _soc-owner-revision @ 1+ = _soc-assert
-    _soc-i3 @ STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-OK = SWAP 0= AND _soc-assert
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i4 !
-    _soc-i4 @ _soc-init
-    _soc-i4 @ STREAMS-SOURCE-STORAGE-STATUS@
-        SSSTORE-S-OK = _soc-assert
-    _soc-i4 @ STREAMS-SOURCES-COUNT@
-        STREAMS-SOURCE-S-OK = SWAP 0= AND _soc-assert
-
-    \ Build one fresh source on the recovered-empty owner, then prove the
-    \ exact capabilities through an actual Agent principal and owner table.
-    _soc-candidate-init
-    _soc-candidate _soc-rid _soc-i4 @ STREAMS-SOURCE-CREATE-OWNER _soc-ok
-    _soc-i4 @ CINST.REVISION @ 2 = _soc-assert
-    _soc-rid _soc-read _soc-i4 @ STREAMS-SOURCE-READ-OWNER _soc-ok
-    _soc-read SSOURCE.REVISION @ 1 = _soc-assert
-
-    _soc-i4 @ _soc-reg @ CREG-INST+ 0= _soc-assert
-    77 305419896 AHT-NEW DUP 0= _soc-assert DROP _soc-auth !
-    _soc-auth @ _soc-bus @ CBUS-AUTHORITY!
-    8000 _soc-agent-invocation !
-
-    \ Observe operations use one-use Mandate-auto grants and allocate no Turn.
-    _soc-request-new
-    _soc-req @ CBR.ARGS CV-NULL!
-    STREAMS-CAP-SOURCE-QUERY _soc-i4 @ AGR-F-MANDATE-AUTO
-        _soc-agent-dispatch CBUS-S-OK = _soc-assert
-    _soc-req @ CBR.PRINCIPAL @ CPRINC-AGENT = _soc-assert
-    _soc-req @ CBR.TURN @ 0= _soc-assert
-    _soc-req @ CBR.RESULT STREAMS-CAP-SOURCE-QUERY CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    _soc-req @ CBR.RESULT CV-LEN@ 1 = _soc-assert
-    0 _soc-req @ CBR.RESULT CV-LIST-NTH _soc-rref IRES-RREF@
-        IRES-S-OK = _soc-assert
-    _soc-rref RREF.ID _soc-rid RID= _soc-assert
-    _soc-rref RREF.REVISION @ 1 = _soc-assert
-
-    _soc-request-new
-    _soc-rref RREF-INIT
-    _soc-rid _soc-rref RREF.ID RID-COPY
-    1 _soc-rref RREF.REVISION !
-    _soc-rref _soc-req @ CBR.ARGS IRES-RREF! IRES-S-OK = _soc-assert
-    STREAMS-CAP-SOURCE-READ _soc-i4 @ AGR-F-MANDATE-AUTO
-        _soc-agent-dispatch CBUS-S-OK = _soc-assert
-    _soc-req @ CBR.PRINCIPAL @ CPRINC-AGENT = _soc-assert
-    _soc-req @ CBR.TURN @ 0= _soc-assert
-    _soc-req @ CBR.RESULT STREAMS-CAP-SOURCE-READ CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    S" revision" _soc-result-field CV-DATA@ 1 = _soc-assert
-    S" endpoint" _soc-result-field 0= _soc-assert
-    S" config" _soc-result-field 0= _soc-assert
-
-    \ Mutation is neither ambient nor Mandate-auto. Failed gates leave both
-    \ semantic and component revisions byte-stable.
-    _soc-i4 @ _soc-owner-revision!
-    _soc-i4 @ _soc-registry-snapshot!
-
-    _soc-request-new
-    _soc-rid 1 0 _soc-set-enabled-args
-    STREAMS-CAP-SOURCE-SET-ENABLED _soc-i4 @ _soc-agent-envelope!
-    _soc-req @ _soc-bus @ CBUS-DISPATCH
-        CBUS-S-NEEDS-APPROVAL = _soc-assert
-    _soc-i4 @ _soc-owner-stable? _soc-assert
-    _soc-i4 @ _soc-registry-unchanged? _soc-assert
-
-    _soc-request-new
-    _soc-rid 1 0 _soc-set-enabled-args
-    STREAMS-CAP-SOURCE-SET-ENABLED _soc-i4 @ AGR-F-MANDATE-AUTO
-        _soc-agent-dispatch CBUS-S-DENIED = _soc-assert
-    _soc-i4 @ _soc-owner-stable? _soc-assert
-    _soc-i4 @ _soc-registry-unchanged? _soc-assert
-
-    \ A reviewed grant binds the canonical operand; changing a still-valid
-    \ bool after issue consumes and denies the grant before owner entry.
-    _soc-request-new
-    _soc-rid 1 0 _soc-set-enabled-args
-    STREAMS-CAP-SOURCE-SET-ENABLED _soc-i4 @ AGR-F-REVIEWED-COMMIT
-        _soc-agent-authorize!
-    S" enabled" _soc-req @ CBR.ARGS CV-MAP-FIND
-        DUP 0<> _soc-assert -1 SWAP CV-BOOL!
-    _soc-req @ CBR-ARGS-SEAL-MATCH? 0= _soc-assert
-    _soc-req @ _soc-bus @ CBUS-DISPATCH CBUS-S-DENIED = _soc-assert
-    _soc-i4 @ _soc-owner-stable? _soc-assert
-    _soc-i4 @ _soc-registry-unchanged? _soc-assert
-
-    \ A fresh reviewed invocation commits exactly once.
-    _soc-request-new
-    _soc-rid 1 0 _soc-set-enabled-args
-    STREAMS-CAP-SOURCE-SET-ENABLED _soc-i4 @ AGR-F-REVIEWED-COMMIT
-        _soc-agent-dispatch CBUS-S-OK = _soc-assert
-    _soc-req @ CBR.PRINCIPAL @ CPRINC-AGENT = _soc-assert
-    _soc-i4 @ CINST.REVISION @ 3 = _soc-assert
-    _soc-req @ CBR.ACTUAL-REV @ 3 = _soc-assert
-    _soc-req @ CBR.TURN @ DUP 0<> _soc-assert
-    DUP PTURN.STATE @ PTURN-S-COMMITTED = _soc-assert
-    DUP PTURN.OBSERVED-REVISION @ 2 = _soc-assert
-    DUP PTURN.COMMITTED-REVISION @ 3 = _soc-assert
-    PTURN.GRANT-ID RID-PRESENT? _soc-assert
-    _soc-req @ CBR.RESULT STREAMS-CAP-SOURCE-SET-ENABLED CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP 0= _soc-assert
-    S" revision" _soc-result-field CV-DATA@ 2 = _soc-assert
-    S" enabled" _soc-result-field CV-DATA@ 0= _soc-assert
-    S" endpoint" _soc-result-field 0= _soc-assert
-    S" config" _soc-result-field 0= _soc-assert
-    _soc-rid _soc-read _soc-i4 @ STREAMS-SOURCE-READ-OWNER _soc-ok
-    _soc-read SSOURCE.REVISION @ 2 = _soc-assert
-    _soc-read SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0= _soc-assert
-
-    \ Matching the new component revision reaches the consumed-handle gate;
-    \ the same reviewed authority cannot replay.
-    3 _soc-req @ CBR.EXPECT-REV !
-    _soc-req @ _soc-bus @ CBUS-DISPATCH
-        CBUS-S-CONSUMED-AUTHORITY = _soc-assert
-    _soc-i4 @ CINST.REVISION @ 3 = _soc-assert
-    _soc-rid _soc-read _soc-i4 @ STREAMS-SOURCE-READ-OWNER _soc-ok
-    _soc-read SSOURCE.REVISION @ 2 = _soc-assert
-
-    \ Corrupt and future-format source evidence both block lifecycle
-    \ mutation.  Neither state publishes a fresh generation-zero registry.
-    _soc-i4 @ _soc-install-corrupt
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i5 !
-    _soc-i5 @ STREAMS-INIT-CB
-    _soc-i5 @ SSSTORE-S-CORRUPT _soc-blocked-create
-
-    _soc-i4 @ _soc-install-future
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _soc-assert DROP _soc-i6 !
-    _soc-i6 @ STREAMS-INIT-CB
-    _soc-i6 @ SSSTORE-S-UNSUPPORTED _soc-blocked-create
-
-    _soc-bus @ CBUS-FREE
-    _soc-auth @ AHT-FREE
-    _soc-i3 @ _soc-reg @ CREG-INST- 0= _soc-assert
-    _soc-i4 @ _soc-reg @ CREG-INST- 0= _soc-assert
-    _soc-reg @ CREG-FREE
-    _soc-req @ CBR-FREE
-    _soc-i1 @ CINST-FREE _soc-i2 @ CINST-FREE
-    _soc-i3 @ CINST-FREE _soc-i4 @ CINST-FREE
-    _soc-i5 @ CINST-FREE _soc-i6 @ CINST-FREE
-    _soc-i7 @ CINST-FREE _soc-i8 @ CINST-FREE
-    _soc-prior-places @ S" soc" _t-default-restore
-    _soc-vfs @ VFS-DESTROY
-    _soc-stack
-    _soc-fails @ 0= IF
-        ." STREAMS SOURCE OWNER CONTRACTS PASS " _soc-checks @ .
-    ELSE
-        ." STREAMS SOURCE OWNER CONTRACTS FAIL " _soc-fails @ . ." / "
-            _soc-checks @ .
-    THEN CR ;
-
-_soc-run
-""",
-    ready_markers=("STREAMS SOURCE OWNER CONTRACTS PASS",),
-    stable_markers=("STREAMS SOURCE OWNER CONTRACTS PASS",),
-    failure_markers=("STREAMS SOURCE OWNER CONTRACTS FAIL", "SOC ASSERT"),
-    linked=True,
-    include_large_sample=False,
-)
-
-PROFILES["streams-observation-state-compile"] = Profile(
-    roots=("tui/applets/streams/observation-state.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - Streams observation checkpoint compile
-ENTER-USERLAND
-." [akashic] loading Streams observation state" CR
-REQUIRE tui/applets/streams/observation-state.f
-." STREAMS OBSERVATION STATE COMPILE PASS" CR
-""",
-    ready_markers=("STREAMS OBSERVATION STATE COMPILE PASS",),
-    stable_markers=("STREAMS OBSERVATION STATE COMPILE PASS",),
-    failure_markers=("exception", "EVALUATE depth limit exceeded"),
-    linked=True,
-    include_large_sample=False,
-)
-
-PROFILES["streams-observation-contracts"] = Profile(
-    roots=("tui/applets/streams/observation-state.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - Streams observation checkpoint contracts
-ENTER-USERLAND
-REQUIRE tui/applets/streams/observation-state.f
-." [akashic] loading Streams observation contracts" CR
-REQUIRE local_testing/streams-observation.f
-_octx-run
-""",
-    ready_markers=("STREAMS OBSERVATION CONTRACTS PASS",),
-    stable_markers=("STREAMS OBSERVATION CONTRACTS PASS",),
-    failure_markers=(
-        "STREAMS OBSERVATION CONTRACTS FAIL",
-        "OCTX ASSERT",
-        "OCTX STACK",
-        "exception",
-    ),
-    linked=True,
-    include_large_sample=False,
-    link_chunk_bytes=64 * 1024,
-    initial_files=(
-        (
-            "local_testing/streams-observation.f",
-            (AKASHIC_ROOT / "local_testing" / "streams-observation.f").read_bytes(),
-        ),
-    ),
-)
-
-PROFILES["streams-source-registry-contracts"] = Profile(
-    roots=("tui/applets/streams/source-registry.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - bounded Streams source-registry contracts
-ENTER-USERLAND
-." [akashic] loading Streams source-registry contracts" CR
-REQUIRE tui/applets/streams/source-registry.f
-
-VARIABLE _srgc-fails
-VARIABLE _srgc-checks
-VARIABLE _srgc-depth
-VARIABLE _srgc-reg-memory
-VARIABLE _srgc-registry
-VARIABLE _srgc-reg-snapshot
-VARIABLE _srgc-source
-VARIABLE _srgc-copy
-VARIABLE _srgc-source-snapshot
-VARIABLE _srgc-over
-VARIABLE _srgc-build-source
-VARIABLE _srgc-build-number
-VARIABLE _srgc-byte
-
-CREATE _srgc-rid RID-SIZE ALLOT
-CREATE _srgc-bad 1 ALLOT
-
-: _srgc-assert  ( flag -- )
-    1 _srgc-checks +! 0= IF
-        1 _srgc-fails +! ." SRGC ASSERT " _srgc-checks @ . CR
-    THEN ;
-: _srgc-stack  ( -- ) DEPTH _srgc-depth @ = _srgc-assert ;
-: _srgc-allocate  ( size variable -- )
-    >R ALLOCATE
-    ABORT" STREAMS SOURCE REGISTRY CONTRACTS FAIL allocation"
-    R> ! ;
-: _srgc-free  ( variable -- )
-    DUP @ ?DUP IF FREE 0 SWAP ! ELSE DROP THEN ;
-: _srgc-filled?  ( a u byte -- flag )
-    _srgc-byte ! 0 ?DO
-        DUP I + C@ _srgc-byte @ <> IF DROP 0 UNLOOP EXIT THEN
-    LOOP DROP -1 ;
-: _srgc-zero?  ( a u -- flag ) 0 _srgc-filled? ;
-: _srgc-source=  ( source-a source-b -- flag )
-    STREAMS-SOURCE-SIZE SWAP STREAMS-SOURCE-SIZE COMPARE 0= ;
-: _srgc-registry=  ( registry-a registry-b -- flag )
-    STREAMS-SOURCE-REGISTRY-SIZE SWAP
-        STREAMS-SOURCE-REGISTRY-SIZE COMPARE 0= ;
-: _srgc-reg-snapshot!  ( -- )
-    _srgc-registry @ _srgc-reg-snapshot @
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE ;
-: _srgc-reg-unchanged?  ( -- flag )
-    _srgc-registry @ _srgc-reg-snapshot @ _srgc-registry= ;
-: _srgc-source-snapshot!  ( -- )
-    _srgc-source @ _srgc-source-snapshot @ STREAMS-SOURCE-SIZE CMOVE ;
-: _srgc-source-unchanged?  ( -- flag )
-    _srgc-source @ _srgc-source-snapshot @ _srgc-source= ;
-
-: _srgc-label$  ( -- a u ) S" Streams ☂ café" ;
-: _srgc-endpoint$  ( -- a u ) S" https://例.example/路?q=café" ;
-: _srgc-config$  ( -- a u ) S" λ=config; mode=exact; café" ;
-: _srgc-renamed$  ( -- a u ) S" Renamed 🛰 source" ;
-
-: _srgc-rid!  ( number -- )
-    _srgc-rid RID-SIZE 0 FILL _srgc-rid C! ;
-: _srgc-build  ( number source -- )
-    _srgc-build-source ! _srgc-build-number !
-    _srgc-build-source @ STREAMS-SOURCE-INIT
-    _srgc-build-number @ _srgc-rid!
-    _srgc-rid _srgc-build-source @ STREAMS-SOURCE-ID!
-        SSREG-S-OK = _srgc-assert
-    SSOURCE-KIND-SYNDICATION _srgc-build-source @ SSOURCE.KIND !
-    SSOURCE-FORMAT-JSON-FEED _srgc-build-source @ SSOURCE.FORMAT !
-    _srgc-label$ _srgc-build-source @ STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _srgc-assert
-    _srgc-endpoint$ _srgc-build-source @ STREAMS-SOURCE-ENDPOINT!
-        SSREG-S-OK = _srgc-assert
-    _srgc-config$ _srgc-build-source @ STREAMS-SOURCE-CONFIG!
-        SSREG-S-OK = _srgc-assert
-    _srgc-build-source @ _SSOURCE-CONFIG-VALID? _srgc-assert ;
-
-: _srgc-label-tail-zero?  ( source -- flag )
-    _srgc-build-source !
-    _srgc-build-source @ SSOURCE.LABEL
-        _srgc-build-source @ SSOURCE.LABEL-U @ +
-    STREAMS-SOURCE-LABEL-MAX
-        _srgc-build-source @ SSOURCE.LABEL-U @ - _srgc-zero? ;
-: _srgc-endpoint-tail-zero?  ( source -- flag )
-    _srgc-build-source !
-    _srgc-build-source @ SSOURCE.ENDPOINT
-        _srgc-build-source @ SSOURCE.ENDPOINT-U @ +
-    STREAMS-SOURCE-ENDPOINT-MAX
-        _srgc-build-source @ SSOURCE.ENDPOINT-U @ - _srgc-zero? ;
-: _srgc-config-tail-zero?  ( source -- flag )
-    _srgc-build-source !
-    _srgc-build-source @ SSOURCE.CONFIG
-        _srgc-build-source @ SSOURCE.CONFIG-U @ +
-    STREAMS-SOURCE-CONFIG-MAX
-        _srgc-build-source @ SSOURCE.CONFIG-U @ - _srgc-zero? ;
-
-: _srgc-test-setters  ( -- )
-    1 _srgc-source @ _srgc-build
-    _srgc-source-snapshot!
-    \ Public owned strings can be fed back to the same setter.  MOVE must
-    \ preserve the exact prefix before the fixed tail is cleared.
-    _srgc-source @ STREAMS-SOURCE-LABEL$
-        _srgc-source @ STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _srgc-assert
-    _srgc-source @ STREAMS-SOURCE-ENDPOINT$
-        _srgc-source @ STREAMS-SOURCE-ENDPOINT!
-        SSREG-S-OK = _srgc-assert
-    _srgc-source @ STREAMS-SOURCE-CONFIG$
-        _srgc-source @ STREAMS-SOURCE-CONFIG!
-        SSREG-S-OK = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert
-    _srgc-source @ STREAMS-SOURCE-LABEL$ _srgc-label$ COMPARE 0=
-        _srgc-assert
-    _srgc-source @ STREAMS-SOURCE-ENDPOINT$ _srgc-endpoint$ COMPARE 0=
-        _srgc-assert
-    _srgc-source @ STREAMS-SOURCE-CONFIG$ _srgc-config$ COMPARE 0=
-        _srgc-assert
-    _srgc-source @ _srgc-label-tail-zero? _srgc-assert
-    _srgc-source @ _srgc-endpoint-tail-zero? _srgc-assert
-    _srgc-source @ _srgc-config-tail-zero? _srgc-assert
-
-    \ Invalid and over-bound setter calls preserve every source byte.
-    _srgc-over @ STREAMS-SOURCE-ENDPOINT-MAX 1+ 65 FILL
-    255 _srgc-bad C! _srgc-source-snapshot!
-    _srgc-over @ STREAMS-SOURCE-LABEL-MAX 1+
-        _srgc-source @ STREAMS-SOURCE-LABEL!
-        SSREG-S-CAPACITY = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert
-    _srgc-bad 1 _srgc-source @ STREAMS-SOURCE-LABEL!
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert
-    _srgc-over @ STREAMS-SOURCE-ENDPOINT-MAX 1+
-        _srgc-source @ STREAMS-SOURCE-ENDPOINT!
-        SSREG-S-CAPACITY = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert
-    _srgc-bad 1 _srgc-source @ STREAMS-SOURCE-ENDPOINT!
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert
-    _srgc-over @ STREAMS-SOURCE-CONFIG-MAX 1+
-        _srgc-source @ STREAMS-SOURCE-CONFIG!
-        SSREG-S-CAPACITY = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert
-    _srgc-bad 1 _srgc-source @ STREAMS-SOURCE-CONFIG!
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-source-unchanged? _srgc-assert _srgc-stack ;
-
-: _srgc-test-invalid-create  ( -- )
-    _srgc-reg-snapshot!
-    SSOURCE-KIND-PAGE _srgc-source @ SSOURCE.KIND !
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    SSOURCE-KIND-SYNDICATION _srgc-source @ SSOURCE.KIND !
-    STREAMS-SOURCE-LABEL-MAX 1+
-        _srgc-source @ SSOURCE.LABEL-U !
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-label$ _srgc-source @ STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _srgc-assert _srgc-stack ;
-
-: _srgc-test-alias-boundaries  ( -- )
-    \ Exact adjacency is safe and reaches semantic duplicate checking.
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-SIZE -
-        STREAMS-SOURCE-SIZE CMOVE
-    _srgc-reg-snapshot!
-    _srgc-registry @ STREAMS-SOURCE-SIZE -
-        _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-DUPLICATE = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-REGISTRY-SIZE +
-        STREAMS-SOURCE-SIZE CMOVE
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-SIZE +
-        _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-DUPLICATE = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-
-    \ One-byte overlap before the header, within the header, and at the
-    \ final registry byte is rejected before candidate bytes are examined.
-    _srgc-registry @ STREAMS-SOURCE-SIZE - 1+
-        _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-registry @ _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-SIZE + 1-
-        _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-
-    1 _srgc-rid!
-    _srgc-rid _srgc-registry @ STREAMS-SOURCE-SIZE -
-        _srgc-registry @ STREAMS-SOURCE-READ
-        SSREG-S-OK = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-rid _srgc-registry @ STREAMS-SOURCE-REGISTRY-SIZE +
-        _srgc-registry @ STREAMS-SOURCE-READ
-        SSREG-S-OK = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-rid _srgc-registry @ 1-
-        _srgc-registry @ STREAMS-SOURCE-READ
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-rid _srgc-registry @ STREAMS-SOURCE-REGISTRY-SIZE + 1-
-        _srgc-registry @ STREAMS-SOURCE-READ
-        SSREG-S-INVALID = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert _srgc-stack ;
-
-: _srgc-test-lifecycle  ( -- )
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-INIT
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-VALID? _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 0= _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-COUNT 0= _srgc-assert
-    _srgc-test-invalid-create
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 1 = _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-COUNT 1 = _srgc-assert
-    0 _srgc-registry @ STREAMS-SOURCE-NTH DUP 0<> _srgc-assert
-    DUP STREAMS-SOURCE-VALID? _srgc-assert
-    DUP SSOURCE.REVISION @ 1 = _srgc-assert
-    STREAMS-SOURCE-LABEL$ _srgc-label$ COMPARE 0= _srgc-assert
-
-    _srgc-reg-snapshot!
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-DUPLICATE = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-test-alias-boundaries
-
-    \ A no-op ENABLE changes neither optimistic revision domain.
-    1 _srgc-rid!
-    _srgc-rid 1 -1 _srgc-registry @ STREAMS-SOURCE-ENABLE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 1 = _srgc-assert
-    0 _srgc-registry @ STREAMS-SOURCE-NTH SSOURCE.REVISION @ 1 =
-        _srgc-assert
-    _srgc-rid 1 0 _srgc-registry @ STREAMS-SOURCE-ENABLE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 2 = _srgc-assert
-    0 _srgc-registry @ STREAMS-SOURCE-NTH SSOURCE.REVISION @ 2 =
-        _srgc-assert
-    _srgc-rid 2 0 _srgc-registry @ STREAMS-SOURCE-ENABLE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 2 = _srgc-assert
-
-    _srgc-rid _srgc-copy @ _srgc-registry @ STREAMS-SOURCE-READ
-        SSREG-S-OK = _srgc-assert
-    _srgc-copy @ SSOURCE.REVISION @ 2 = _srgc-assert
-    _srgc-renamed$ _srgc-copy @ STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _srgc-assert
-    _srgc-copy @ 2 _srgc-registry @ STREAMS-SOURCE-REPLACE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 3 = _srgc-assert
-    0 _srgc-registry @ STREAMS-SOURCE-NTH DUP SSOURCE.REVISION @ 3 =
-        _srgc-assert
-    STREAMS-SOURCE-LABEL$ _srgc-renamed$ COMPARE 0= _srgc-assert
-
-    \ Duplicate and stale failures preserve the complete registry.
-    _srgc-reg-snapshot!
-    _srgc-copy @ 2 _srgc-registry @ STREAMS-SOURCE-REPLACE
-        SSREG-S-STALE = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-rid 2 -1 _srgc-registry @ STREAMS-SOURCE-ENABLE
-        SSREG-S-STALE = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-    _srgc-rid 2 _srgc-registry @ STREAMS-SOURCE-REMOVE
-        SSREG-S-STALE = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-
-    _srgc-rid 3 _srgc-registry @ STREAMS-SOURCE-REMOVE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 4 = _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-COUNT 0= _srgc-assert
-    _srgc-registry @ SSREG.RECORDS STREAMS-SOURCE-SIZE _srgc-zero?
-        _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-VALID? _srgc-assert
-    _srgc-stack ;
-
-: _srgc-test-capacity  ( -- )
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-INIT
-    17 1 DO
-        I _srgc-source @ _srgc-build
-        _srgc-source @ _srgc-registry @ STREAMS-SOURCE-CREATE
-            SSREG-S-OK = _srgc-assert
-    LOOP
-    _srgc-registry @ STREAMS-SOURCE-COUNT STREAMS-SOURCE-MAX =
-        _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ STREAMS-SOURCE-MAX =
-        _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-VALID? _srgc-assert
-    17 _srgc-source @ _srgc-build _srgc-reg-snapshot!
-    _srgc-source @ _srgc-registry @ STREAMS-SOURCE-CREATE
-        SSREG-S-FULL = _srgc-assert
-    _srgc-reg-unchanged? _srgc-assert
-
-    8 _srgc-rid!
-    _srgc-rid 1 _srgc-registry @ STREAMS-SOURCE-REMOVE
-        SSREG-S-OK = _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-COUNT 15 = _srgc-assert
-    _srgc-registry @ SSREG.GENERATION @ 17 = _srgc-assert
-    _srgc-rid _srgc-registry @ STREAMS-SOURCE-FIND 0= _srgc-assert
-    9 _srgc-rid!
-    7 _srgc-registry @ STREAMS-SOURCE-NTH SSOURCE.ID
-        _srgc-rid RID= _srgc-assert
-    _srgc-registry @ SSREG.RECORDS 15 STREAMS-SOURCE-SIZE * +
-        STREAMS-SOURCE-SIZE _srgc-zero? _srgc-assert
-    _srgc-registry @ STREAMS-SOURCE-REGISTRY-VALID? _srgc-assert
-    _srgc-stack ;
-
-: _srgc-run  ( -- )
-    0 _srgc-fails ! 0 _srgc-checks ! DEPTH _srgc-depth !
-    STREAMS-SOURCE-REGISTRY-SIZE STREAMS-SOURCE-SIZE 2 * +
-        _srgc-reg-memory _srgc-allocate
-    _srgc-reg-memory @ STREAMS-SOURCE-SIZE + _srgc-registry !
-    STREAMS-SOURCE-REGISTRY-SIZE _srgc-reg-snapshot _srgc-allocate
-    STREAMS-SOURCE-SIZE _srgc-source _srgc-allocate
-    STREAMS-SOURCE-SIZE _srgc-copy _srgc-allocate
-    STREAMS-SOURCE-SIZE _srgc-source-snapshot _srgc-allocate
-    STREAMS-SOURCE-ENDPOINT-MAX 1+ _srgc-over _srgc-allocate
-    _srgc-test-setters _srgc-test-lifecycle _srgc-test-capacity
-    _srgc-over _srgc-free _srgc-source-snapshot _srgc-free
-    _srgc-copy _srgc-free _srgc-source _srgc-free
-    _srgc-reg-snapshot _srgc-free _srgc-reg-memory _srgc-free
-    _srgc-stack
-    _srgc-fails @ 0= IF
-        ." STREAMS SOURCE REGISTRY CONTRACTS PASS " _srgc-checks @ . CR
-    ELSE
-        ." STREAMS SOURCE REGISTRY CONTRACTS FAIL " _srgc-fails @ .
-            ." / " _srgc-checks @ . CR
-    THEN ;
-
-_srgc-run
-""",
-    ready_markers=("STREAMS SOURCE REGISTRY CONTRACTS PASS",),
-    stable_markers=("STREAMS SOURCE REGISTRY CONTRACTS PASS",),
-    failure_markers=("STREAMS SOURCE REGISTRY CONTRACTS FAIL", "SRGC ASSERT"),
-    linked=True,
-    include_large_sample=False,
-)
-
 PROFILES["vfs-fixed-snapshot-contracts"] = Profile(
     roots=("utils/fs/vfs-fixed-snapshot.f",),
     resources=(),
@@ -25409,603 +23770,6 @@ _vfac-run
 )
 
 
-PROFILES["observation-store-adapter-compile"] = Profile(
-    roots=("tui/applets/streams/observation-store.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - observation store adapter compile
-ENTER-USERLAND
-REQUIRE tui/applets/streams/observation-store.f
-." OBSERVATION STORE ADAPTER COMPILE PASS" CR
-""",
-    ready_markers=("OBSERVATION STORE ADAPTER COMPILE PASS",),
-    stable_markers=("OBSERVATION STORE ADAPTER COMPILE PASS",),
-    failure_markers=("exception", "Module not found"),
-    linked=True,
-    include_large_sample=False,
-)
-
-PROFILES["streams-source-store-contracts"] = Profile(
-    roots=("tui/applets/streams/source-store.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - durable Streams source-store contracts
-ENTER-USERLAND
-." [akashic] loading Streams source-store contracts" CR
-REQUIRE tui/applets/streams/source-store.f
-
-VARIABLE _ssoc-fails
-VARIABLE _ssoc-checks
-VARIABLE _ssoc-depth
-VARIABLE _ssoc-vfs
-VARIABLE _ssoc-registry-one
-VARIABLE _ssoc-registry-two
-VARIABLE _ssoc-destination
-VARIABLE _ssoc-source
-VARIABLE _ssoc-store-a
-VARIABLE _ssoc-store-cold
-VARIABLE _ssoc-store-probe
-VARIABLE _ssoc-store-case
-VARIABLE _ssoc-byte
-VARIABLE _ssoc-data-a
-VARIABLE _ssoc-data-u
-VARIABLE _ssoc-path-a
-VARIABLE _ssoc-path-u
-VARIABLE _ssoc-fd
-VARIABLE _ssoc-record-u
-VARIABLE _ssoc-status
-VARIABLE _ssoc-expected
-VARIABLE _ssoc-case-store
-VARIABLE _ssoc-alias
-VARIABLE _ssoc-alias-snapshot
-VARIABLE _ssoc-span-a
-VARIABLE _ssoc-span-u
-VARIABLE _ssoc-span-snapshot
-
-STREAMS-SOURCE-STORE-SIZE STREAMS-SOURCE-REGISTRY-SIZE + 16 +
-    CONSTANT _SSOC-ALIAS-SIZE
-
-CREATE _ssoc-rid RID-SIZE ALLOT
-
-: _ssoc-assert  ( flag -- )
-    1 _ssoc-checks +! 0= IF
-        1 _ssoc-fails +! ." SSOC ASSERT " _ssoc-checks @ . CR
-    THEN ;
-: _ssoc-stack  ( -- ) DEPTH _ssoc-depth @ = _ssoc-assert ;
-: _ssoc-crec-header-crc  ( record -- crc32 )
-    CRC32-BEGIN
-    DUP CREC-H-HEADER-CRC CRC32-ADD
-    CREC-H-FLAGS + 8 CRC32-ADD
-    CRC32-END ;
-: _ssoc-allocate  ( size variable -- )
-    >R ALLOCATE ABORT" STREAMS SOURCE STORE CONTRACTS FAIL allocation"
-    R> ! ;
-: _ssoc-free  ( variable -- )
-    DUP @ ?DUP IF FREE 0 SWAP ! ELSE DROP THEN ;
-: _ssoc-filled?  ( a u byte -- flag )
-    _ssoc-byte ! 0 ?DO
-        DUP I + C@ _ssoc-byte @ <> IF DROP 0 UNLOOP EXIT THEN
-    LOOP DROP -1 ;
-: _ssoc-registry=  ( registry-a registry-b -- flag )
-    STREAMS-SOURCE-REGISTRY-SIZE SWAP
-        STREAMS-SOURCE-REGISTRY-SIZE COMPARE 0= ;
-: _ssoc-destination-fill  ( -- )
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE 90 FILL ;
-: _ssoc-destination-unchanged?  ( -- flag )
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE 90 _ssoc-filled? ;
-: _ssoc-alias-snapshot!  ( -- )
-    _ssoc-alias @ _ssoc-alias-snapshot @ _SSOC-ALIAS-SIZE CMOVE ;
-: _ssoc-alias-unchanged?  ( -- flag )
-    _ssoc-alias @ _SSOC-ALIAS-SIZE
-        _ssoc-alias-snapshot @ _SSOC-ALIAS-SIZE COMPARE 0= ;
-: _ssoc-span-snapshot!  ( a u -- )
-    _ssoc-span-u ! _ssoc-span-a !
-    _ssoc-span-a @ _ssoc-span-snapshot @ _ssoc-span-u @ CMOVE ;
-: _ssoc-span-unchanged?  ( a u -- flag )
-    DUP >R _ssoc-span-snapshot @ R> COMPARE 0= ;
-
-: _ssoc-record  ( store -- record )
-    STREAMS-SOURCE-STORE.SCRATCH ;
-: _ssoc-encoding-record  ( -- record )
-    _ssoc-store-a @ _ssoc-record ;
-: _ssoc-alias-record  ( -- record )
-    _ssoc-alias @ _ssoc-record ;
-: _ssoc-dirty-scratch  ( store -- )
-    _ssoc-record STREAMS-SOURCE-STORE-RECORD-MAX 77 FILL
-    _VREPL-CHECK-BUFFER _VREPL-CHECK-SIZE 78 FILL ;
-: _ssoc-dirty-record  ( store -- )
-    _ssoc-record STREAMS-SOURCE-STORE-RECORD-MAX 77 FILL ;
-: _ssoc-record-zero?  ( store -- flag )
-    _ssoc-record STREAMS-SOURCE-STORE-RECORD-MAX 0 _ssoc-filled? ;
-: _ssoc-vrepl-scratch-zero?  ( -- flag )
-    _VREPL-CHECK-BUFFER _VREPL-CHECK-SIZE 0 _ssoc-filled? ;
-: _ssoc-scratch-zero?  ( store -- flag )
-    _ssoc-record-zero? _ssoc-vrepl-scratch-zero? AND ;
-
-: _ssoc-artifacts-clean?  ( store -- flag )
-    _ssoc-case-store !
-    _ssoc-case-store @ STREAMS-SOURCE-STORE.REPLACE VREPL-STAGE$
-        _ssoc-vfs @ VFS-RESOLVE 0=
-    _ssoc-case-store @ STREAMS-SOURCE-STORE.REPLACE VREPL-BACKUP$
-        _ssoc-vfs @ VFS-RESOLVE 0= AND
-    _ssoc-case-store @ STREAMS-SOURCE-STORE.REPLACE VREPL-MARKER$
-        _ssoc-vfs @ VFS-RESOLVE 0= AND ;
-: _ssoc-stage-backup-absent?  ( store -- flag )
-    _ssoc-case-store !
-    _ssoc-case-store @ STREAMS-SOURCE-STORE.REPLACE VREPL-STAGE$
-        _ssoc-vfs @ VFS-RESOLVE 0=
-    _ssoc-case-store @ STREAMS-SOURCE-STORE.REPLACE VREPL-BACKUP$
-        _ssoc-vfs @ VFS-RESOLVE 0= AND ;
-: _ssoc-marker-present?  ( store -- flag )
-    STREAMS-SOURCE-STORE.REPLACE VREPL-MARKER$
-        _ssoc-vfs @ VFS-RESOLVE 0<> ;
-
-: _ssoc-put  ( data-a data-u path-a path-u -- )
-    _ssoc-path-u ! _ssoc-path-a ! _ssoc-data-u ! _ssoc-data-a !
-    _ssoc-path-a @ _ssoc-path-u @ _ssoc-vfs @ VFS-RESOLVE IF
-        _ssoc-path-a @ _ssoc-path-u @ _ssoc-vfs @ VFS-RM
-            0= _ssoc-assert
-    THEN
-    _ssoc-path-a @ _ssoc-path-u @ _ssoc-vfs @ VFS-CREATE
-        DUP 0<> _ssoc-assert DUP 0= IF DROP EXIT THEN DROP
-    _ssoc-path-a @ _ssoc-path-u @ _ssoc-vfs @ VFS-OPEN DUP _ssoc-fd !
-        0<> _ssoc-assert
-    _ssoc-fd @ 0= IF EXIT THEN
-    _ssoc-data-a @ _ssoc-data-u @ _ssoc-fd @ VFS-WRITE-EXACT
-        0= _ssoc-assert
-    _ssoc-fd @ VFS-CLOSE
-    _ssoc-vfs @ VFS-SYNC 0= _ssoc-assert ;
-: _ssoc-put-target  ( data-a data-u store -- )
-    >R R@ STREAMS-SOURCE-STORE-PATH$ _ssoc-put R> DROP ;
-
-: _ssoc-store-init  ( store -- )
-    _ssoc-vfs @ SWAP STREAMS-SOURCE-STORE-INIT
-        SSSTORE-S-OK = _ssoc-assert ;
-
-: _ssoc-build-registries  ( -- )
-    _ssoc-registry-one @ STREAMS-SOURCE-REGISTRY-INIT
-    _ssoc-source @ STREAMS-SOURCE-INIT
-    _ssoc-rid RID-SIZE 0 FILL 42 _ssoc-rid C!
-    _ssoc-rid _ssoc-source @ STREAMS-SOURCE-ID!
-        SSREG-S-OK = _ssoc-assert
-    SSOURCE-KIND-SYNDICATION _ssoc-source @ SSOURCE.KIND !
-    SSOURCE-FORMAT-JSON-FEED _ssoc-source @ SSOURCE.FORMAT !
-    S" Durable ☂ café" _ssoc-source @ STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _ssoc-assert
-    S" https://例.example/feed/路" _ssoc-source @
-        STREAMS-SOURCE-ENDPOINT! SSREG-S-OK = _ssoc-assert
-    S" λ=durable; café" _ssoc-source @ STREAMS-SOURCE-CONFIG!
-        SSREG-S-OK = _ssoc-assert
-    _ssoc-source @ _ssoc-registry-one @ STREAMS-SOURCE-CREATE
-        SSREG-S-OK = _ssoc-assert
-    _ssoc-registry-one @ SSREG.GENERATION @ 1 = _ssoc-assert
-
-    _ssoc-registry-one @ _ssoc-registry-two @
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-    _ssoc-rid 1 0 _ssoc-registry-two @ STREAMS-SOURCE-ENABLE
-        SSREG-S-OK = _ssoc-assert
-    _ssoc-registry-two @ SSREG.GENERATION @ 2 = _ssoc-assert
-    _ssoc-registry-two @ STREAMS-SOURCE-REGISTRY-VALID? _ssoc-assert ;
-
-: _ssoc-encode-two  ( store -- )
-    DUP >R _ssoc-registry-two @ SWAP _STREAMS-SOURCE-STORE-ENCODE-INTO
-        _ssoc-status ! _ssoc-record-u !
-    _ssoc-status @ SSSTORE-S-OK = _ssoc-assert
-    _ssoc-record-u @ STREAMS-SOURCE-STORE-RECORD-MAX = _ssoc-assert
-    R> _ssoc-record STREAMS-SOURCE-STORE-HEADER-SIZE +
-        _SSSTORE-UNUSED-SLOTS-ZERO? _ssoc-assert ;
-
-: _ssoc-load-blocked  ( expected-status store -- )
-    _ssoc-case-store ! _ssoc-expected !
-    _ssoc-destination-fill _ssoc-case-store @ _ssoc-dirty-scratch
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE
-        _ssoc-case-store @ STREAMS-SOURCE-STORE-LOAD
-        _ssoc-expected @ = _ssoc-assert
-    _ssoc-destination-unchanged? _ssoc-assert
-    _ssoc-case-store @ STREAMS-SOURCE-STORE-BLOCKED? _ssoc-assert
-    _ssoc-case-store @ STREAMS-SOURCE-STORE.LAST-STATUS @
-        _ssoc-expected @ = _ssoc-assert
-    _ssoc-case-store @ _ssoc-scratch-zero? _ssoc-assert ;
-
-\ A source store in a read-only place loads what is there and refuses to
-\ save with SSSTORE-S-READ-ONLY, leaving no file behind.
-: _ssoc-test-read-only  ( -- )
-    _ssoc-store-a @ _ssoc-store-init
-    -1 _ssoc-store-a @ STREAMS-SOURCE-STORE-READ-ONLY!
-        SSSTORE-S-OK = _ssoc-assert
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-a @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-ABSENT = _ssoc-assert
-    _ssoc-registry-one @ 0 _ssoc-store-a @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-READ-ONLY = _ssoc-assert
-    _ssoc-store-a @ STREAMS-SOURCE-STORE-BLOCKED? 0= _ssoc-assert
-    _ssoc-store-a @ _ssoc-artifacts-clean? _ssoc-assert
-    STREAMS-SOURCE-STORE-TARGET$ _ssoc-vfs @ VFS-RESOLVE 0= _ssoc-assert
-    0 _ssoc-store-a @ STREAMS-SOURCE-STORE-READ-ONLY!
-        SSSTORE-S-OK = _ssoc-assert ;
-
-: _ssoc-test-basic  ( -- )
-    _ssoc-store-a @ _ssoc-store-init
-    _ssoc-destination-fill _ssoc-store-a @ _ssoc-dirty-scratch
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-a @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-ABSENT = _ssoc-assert
-    _ssoc-destination-unchanged? _ssoc-assert
-    _ssoc-store-a @ STREAMS-SOURCE-STORE-BLOCKED? 0= _ssoc-assert
-    _ssoc-store-a @ STREAMS-SOURCE-STORE.LAST-STATUS @
-        SSSTORE-S-ABSENT = _ssoc-assert
-    _ssoc-store-a @ _ssoc-scratch-zero? _ssoc-assert
-    _ssoc-store-a @ _ssoc-artifacts-clean? _ssoc-assert
-
-    \ A fresh generation-zero in-memory registry becomes generation one
-    \ through CREATE and is the only candidate accepted with expected zero.
-    _ssoc-store-a @ _ssoc-dirty-scratch
-    _ssoc-registry-one @ 0 _ssoc-store-a @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-OK = _ssoc-assert
-    _ssoc-store-a @ _ssoc-scratch-zero? _ssoc-assert
-    _ssoc-store-a @ _ssoc-artifacts-clean? _ssoc-assert
-    _ssoc-store-a @ STREAMS-SOURCE-STORE-BLOCKED? 0= _ssoc-assert
-
-    _ssoc-store-cold @ _ssoc-store-init
-    _ssoc-store-a @ _ssoc-record STREAMS-SOURCE-STORE-RECORD-MAX 71 FILL
-    _ssoc-destination-fill _ssoc-store-cold @ _ssoc-dirty-scratch
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-cold @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-OK = _ssoc-assert
-    _ssoc-destination @ _ssoc-registry-one @ _ssoc-registry=
-        _ssoc-assert
-    _ssoc-store-cold @ _ssoc-scratch-zero? _ssoc-assert
-    _ssoc-store-a @ _ssoc-record STREAMS-SOURCE-STORE-RECORD-MAX 71
-        _ssoc-filled? _ssoc-assert
-    _ssoc-store-a @ STREAMS-SOURCE-STORE-SCRATCH-WIPE
-    _ssoc-store-cold @ _ssoc-artifacts-clean? _ssoc-assert
-
-    \ A stale expected generation changes neither target nor candidate and
-    \ does not poison the descriptor for the correctly sequenced next save.
-    _ssoc-registry-one @ _ssoc-destination @
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-    _ssoc-store-cold @ _ssoc-dirty-scratch
-    _ssoc-registry-one @ 0 _ssoc-store-cold @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-CONFLICT = _ssoc-assert
-    _ssoc-registry-one @ _ssoc-destination @ _ssoc-registry=
-        _ssoc-assert
-    _ssoc-store-cold @ STREAMS-SOURCE-STORE-BLOCKED? 0= _ssoc-assert
-    _ssoc-store-cold @ _ssoc-scratch-zero? _ssoc-assert
-    _ssoc-store-cold @ _ssoc-artifacts-clean? _ssoc-assert
-
-    _ssoc-store-probe @ _ssoc-store-init _ssoc-destination-fill
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-probe @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-OK = _ssoc-assert
-    _ssoc-destination @ _ssoc-registry-one @ _ssoc-registry=
-        _ssoc-assert
-    _ssoc-store-probe @ _ssoc-scratch-zero? _ssoc-assert
-
-    _ssoc-store-cold @ _ssoc-dirty-scratch
-    _ssoc-registry-two @ 1 _ssoc-store-cold @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-OK = _ssoc-assert
-    _ssoc-store-cold @ _ssoc-scratch-zero? _ssoc-assert
-    _ssoc-store-cold @ _ssoc-artifacts-clean? _ssoc-assert
-    _ssoc-store-probe @ _ssoc-store-init _ssoc-destination-fill
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-probe @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-OK = _ssoc-assert
-    _ssoc-destination @ _ssoc-registry-two @ _ssoc-registry=
-        _ssoc-assert
-    _ssoc-store-probe @ _ssoc-scratch-zero? _ssoc-assert _ssoc-stack ;
-
-: _ssoc-test-corrupt  ( -- )
-    _ssoc-store-a @ _ssoc-encode-two
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-HEADER-SIZE +
-        DUP C@ 1 XOR SWAP C!
-    _ssoc-encoding-record _ssoc-record-u @
-        _ssoc-store-a @ _ssoc-put-target
-    _ssoc-store-case @ _ssoc-store-init
-    SSSTORE-S-CORRUPT _ssoc-store-case @ _ssoc-load-blocked
-    _ssoc-store-case @ _ssoc-artifacts-clean? _ssoc-assert
-    _ssoc-store-case @ _ssoc-dirty-record
-    _ssoc-registry-two @ 1 _ssoc-store-case @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-CORRUPT = _ssoc-assert
-    _ssoc-store-case @ _ssoc-record-zero? _ssoc-assert _ssoc-stack ;
-
-: _ssoc-test-noncanonical-unused  ( -- )
-    \ Even with both CRCs recomputed, bytes hidden outside COUNT are not a
-    \ canonical V1 record and must fail closed without replacing evidence.
-    _ssoc-registry-one @ _ssoc-store-a @
-        _STREAMS-SOURCE-STORE-ENCODE-INTO
-        _ssoc-status ! _ssoc-record-u !
-    _ssoc-status @ SSSTORE-S-OK = _ssoc-assert
-    91 _ssoc-encoding-record STREAMS-SOURCE-STORE-HEADER-SIZE +
-        SSREG.RECORDS STREAMS-SOURCE-SIZE + C!
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-HEADER-SIZE +
-        STREAMS-SOURCE-REGISTRY-SIZE
-        CRC32 _ssoc-encoding-record CREC-H-PAYLOAD-CRC + !
-    _ssoc-encoding-record _ssoc-crec-header-crc
-        _ssoc-encoding-record CREC-H-HEADER-CRC + !
-    _ssoc-encoding-record _ssoc-record-u @
-        _ssoc-store-a @ _ssoc-put-target
-    _ssoc-store-case @ _ssoc-store-init
-    SSSTORE-S-CORRUPT _ssoc-store-case @ _ssoc-load-blocked
-    _ssoc-store-case @ _ssoc-artifacts-clean? _ssoc-assert
-    _ssoc-stack ;
-
-: _ssoc-test-future  ( -- )
-    _ssoc-store-a @ _ssoc-encode-two
-    2 _ssoc-encoding-record CREC-H-FORMAT + !
-    _ssoc-encoding-record _ssoc-crec-header-crc
-        _ssoc-encoding-record CREC-H-HEADER-CRC + !
-    _ssoc-encoding-record _ssoc-record-u @
-        _ssoc-store-a @ _ssoc-put-target
-    _ssoc-store-case @ _ssoc-store-init
-    SSSTORE-S-UNSUPPORTED _ssoc-store-case @ _ssoc-load-blocked
-    _ssoc-store-case @ _ssoc-artifacts-clean? _ssoc-assert
-    _ssoc-store-case @ _ssoc-dirty-record
-    _ssoc-registry-two @ 1 _ssoc-store-case @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-UNSUPPORTED = _ssoc-assert
-    _ssoc-store-case @ _ssoc-record-zero? _ssoc-assert _ssoc-stack ;
-
-: _ssoc-test-recovery  ( -- )
-    \ A valid target plus a corrupt durable intent marker is ambiguous.
-    \ RECOVER and all later operations preserve both pieces of evidence.
-    _ssoc-store-a @ _ssoc-encode-two
-    _ssoc-encoding-record _ssoc-record-u @
-        _ssoc-store-a @ _ssoc-put-target
-    S" bad" _ssoc-store-a @ STREAMS-SOURCE-STORE.REPLACE VREPL-MARKER$
-        _ssoc-put
-    _ssoc-store-case @ _ssoc-store-init
-    _ssoc-store-case @ _ssoc-dirty-scratch
-    _ssoc-store-case @ STREAMS-SOURCE-STORE-RECOVER
-        SSSTORE-S-RECOVERY = _ssoc-assert
-    _ssoc-store-case @ STREAMS-SOURCE-STORE-BLOCKED? _ssoc-assert
-    _ssoc-store-case @ STREAMS-SOURCE-STORE.LAST-STATUS @
-        SSSTORE-S-RECOVERY = _ssoc-assert
-    _ssoc-store-case @ _ssoc-scratch-zero? _ssoc-assert
-    _ssoc-store-case @ _ssoc-stage-backup-absent? _ssoc-assert
-    _ssoc-store-case @ _ssoc-marker-present? _ssoc-assert
-    _ssoc-destination-fill _ssoc-store-case @ _ssoc-dirty-record
-    _ssoc-destination @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-case @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-RECOVERY = _ssoc-assert
-    _ssoc-destination-unchanged? _ssoc-assert
-    _ssoc-store-case @ _ssoc-record-zero? _ssoc-assert
-    _ssoc-store-case @ _ssoc-dirty-record
-    _ssoc-registry-two @ 1 _ssoc-store-case @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-RECOVERY = _ssoc-assert
-    _ssoc-store-case @ _ssoc-record-zero? _ssoc-assert
-    _ssoc-store-case @ _ssoc-marker-present? _ssoc-assert _ssoc-stack ;
-
-: _ssoc-test-alias-preflight  ( -- )
-    \ The half-open predicate accepts exact adjacency and rejects a one-byte
-    \ overlap in either direction.  Wrapping spans are never dereferenced.
-    1000 10 1010 5 _SSSTORE-RANGES-OVERLAP? 0= _ssoc-assert
-    1000 11 1010 5 _SSSTORE-RANGES-OVERLAP? _ssoc-assert
-    1010 5 1000 11 _SSSTORE-RANGES-OVERLAP? _ssoc-assert
-    -8 16 _SSSTORE-SPAN-VALID? 0= _ssoc-assert
-    _ssoc-stack
-
-    \ Each initialized descriptor owns its codec scratch.  A target or caller
-    \ I/O span inside that same descriptor rejects before INIT, LOAD, or SAVE
-    \ can clear the aliased record bytes.
-    _ssoc-store-a @ _ssoc-dirty-record
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-RECORD-MAX
-        _ssoc-span-snapshot!
-    _ssoc-encoding-record 16 _ssoc-vfs @ _ssoc-store-a @
-        STREAMS-SOURCE-STORE-INIT-AT SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-RECORD-MAX
-        _ssoc-span-unchanged? _ssoc-assert
-    _ssoc-encoding-record STREAMS-SOURCE-REGISTRY-SIZE _ssoc-store-a @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-RECORD-MAX
-        _ssoc-span-unchanged? _ssoc-assert
-    _ssoc-encoding-record 0 _ssoc-store-a @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-RECORD-MAX
-        _ssoc-span-unchanged? _ssoc-assert
-
-    \ INIT's descriptor and target may not alias its public-wrapper argument
-    \ cells.  Reject before the guard and preserve both the private target
-    \ spelling and an otherwise writable destination descriptor.
-    _SSSI-VFS 8 88 FILL
-    _SSSI-VFS 8 _ssoc-span-snapshot!
-    S" /private-descriptor.bin" _ssoc-vfs @ _SSSI-VFS
-        STREAMS-SOURCE-STORE-INIT-AT SSSTORE-S-INVALID = _ssoc-assert
-    _SSSI-VFS 8 _ssoc-span-unchanged? _ssoc-assert
-    _ssoc-store-case @ STREAMS-SOURCE-STORE-SIZE 55 FILL
-    _SSSI-VFS 8 88 FILL
-    _SSSI-VFS 8 _ssoc-span-snapshot!
-    _SSSI-VFS 8 _ssoc-vfs @ _ssoc-store-case @
-        STREAMS-SOURCE-STORE-INIT-AT SSSTORE-S-INVALID = _ssoc-assert
-    _SSSI-VFS 8 _ssoc-span-unchanged? _ssoc-assert
-    _ssoc-store-case @ STREAMS-SOURCE-STORE-SIZE 55 _ssoc-filled?
-        _ssoc-assert
-
-    \ An INIT target inside its destination descriptor is rejected before
-    \ FILL.  The complete descriptor and target spelling remain unchanged.
-    _ssoc-alias @ _SSOC-ALIAS-SIZE 66 FILL
-    S" /bad" _ssoc-alias @ 8 + SWAP CMOVE
-    _ssoc-alias-snapshot!
-    _ssoc-alias @ 8 + 4 _ssoc-vfs @ _ssoc-alias @
-        STREAMS-SOURCE-STORE-INIT-AT SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-unchanged? _ssoc-assert
-
-    \ A target and later I/O buffer beginning exactly at the descriptor end
-    \ are safe.  The first SAVE proves that adjacency reaches real I/O rather
-    \ than merely passing an internal predicate.
-    _ssoc-alias @ _SSOC-ALIAS-SIZE 0 FILL
-    S" /ss-alias.bin" DUP _ssoc-path-u !
-        _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE + SWAP CMOVE
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE + _ssoc-path-u @
-        _ssoc-vfs @ _ssoc-alias @ STREAMS-SOURCE-STORE-INIT-AT
-        SSSTORE-S-OK = _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-VALID? _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE +
-        STREAMS-SOURCE-REGISTRY-SIZE 90 FILL
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE +
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-ABSENT = _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE +
-        STREAMS-SOURCE-REGISTRY-SIZE 90 _ssoc-filled? _ssoc-assert
-    _ssoc-registry-one @ _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE +
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE + 0 _ssoc-alias @
-        STREAMS-SOURCE-STORE-SAVE SSSTORE-S-OK = _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE +
-        _ssoc-registry-one @ _ssoc-registry= _ssoc-assert
-    _ssoc-alias @ _ssoc-artifacts-clean? _ssoc-assert
-
-    \ Full and one-byte overlaps with the live descriptor reject without
-    \ changing the descriptor, candidate/output bytes, or durable target.
-    _ssoc-alias-snapshot!
-    _ssoc-alias @ STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-unchanged? _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-unchanged? _ssoc-assert
-    _ssoc-alias @ 0 _ssoc-alias @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-unchanged? _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SIZE + 1-
-        0 _ssoc-alias @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-unchanged? _ssoc-assert
-    _ssoc-alias @ _ssoc-artifacts-clean? _ssoc-assert
-
-    \ Codec-scratch aliases are rejected in the public wrapper before its
-    \ ordinary privacy wipe.  This exception is what preserves aliased caller
-    \ data byte-for-byte on both LOAD and SAVE failures.
-    _ssoc-alias @ _ssoc-dirty-record
-    _ssoc-alias-record STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX 77 _ssoc-filled?
-        _ssoc-assert
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX 77 _ssoc-filled?
-        _ssoc-assert
-    _ssoc-registry-two @ _ssoc-alias-record
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-    _ssoc-alias-record 1 _ssoc-alias @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-record _ssoc-registry-two @ _ssoc-registry= _ssoc-assert
-    _ssoc-alias @ _ssoc-dirty-record
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        1 _ssoc-alias @ STREAMS-SOURCE-STORE-SAVE
-        SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX 77 _ssoc-filled?
-        _ssoc-assert
-
-    \ A one-byte scratch overlap protects the caller's entire declared span,
-    \ including bytes beyond scratch that wrapper globals would otherwise
-    \ mutate.  Exercise both output and fixed-size registry input contracts.
-    _ssoc-alias @ _ssoc-dirty-record
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-span-snapshot!
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-span-unchanged? _ssoc-assert
-    SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-span-snapshot!
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        1 _ssoc-alias @ STREAMS-SOURCE-STORE-SAVE
-    _ssoc-alias-record STREAMS-SOURCE-STORE-RECORD-MAX + 1-
-        STREAMS-SOURCE-REGISTRY-SIZE _ssoc-span-unchanged? _ssoc-assert
-    SSSTORE-S-INVALID = _ssoc-assert
-
-    \ The classifier is itself protected, as are the complete dependency
-    \ scratch regions reached by registry validation and durable replacement.
-    _SSSTORE-PRIVATE-RANGES 1 _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _SSSTORE-PRIVATE-RANGE-N 8 _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _SSRV-R STREAMS-SOURCE-REGISTRY-SIZE
-        _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _VREPL-CHECK-BUFFER _VREPL-CHECK-SIZE
-        _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-
-    \ A corruption path still validates bounded UTF-8 before it can report
-    \ CORRUPT.  A caller span beginning inside validator scratch must reject
-    \ before the validator, preserving the complete span.  Keeping the span
-    \ above Bank 0 also avoids using the live return stack as caller storage.
-    _ssoc-store-a @ _ssoc-encode-two
-    255 _ssoc-encoding-record STREAMS-SOURCE-STORE-HEADER-SIZE +
-        _SSR-RECORDS + _SSO-LABEL + C!
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-HEADER-SIZE +
-        STREAMS-SOURCE-REGISTRY-SIZE
-        CRC32 _ssoc-encoding-record CREC-H-PAYLOAD-CRC + !
-    _ssoc-encoding-record _ssoc-crec-header-crc
-        _ssoc-encoding-record CREC-H-HEADER-CRC + !
-    _ssoc-encoding-record STREAMS-SOURCE-STORE-RECORD-MAX
-        _ssoc-alias @ _ssoc-put-target
-    _UV-A STREAMS-SOURCE-REGISTRY-SIZE
-        _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _UV-A STREAMS-SOURCE-REGISTRY-SIZE _ssoc-span-snapshot!
-    _UV-A STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD
-    _UV-A STREAMS-SOURCE-REGISTRY-SIZE
-        _ssoc-span-unchanged? _ssoc-assert
-    SSSTORE-S-INVALID = _ssoc-assert
-    _CRC-PRIVATE-BEGIN 1 _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _CRC-HARDWARE-OWNED 8 _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _SHA3-PRIVATE-BEGIN 1 _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _SHA3-COMPARE-DIGEST SHA3-256-LEN
-        _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-
-    \ The VFS library's private state and operation scratch are part of the
-    \ nested mutation boundary too.  A valid store must reject that complete
-    \ destination before resolution, wrapper arguments, or cleanup can touch
-    \ it.
-    _VFS-PRIVATE-BEGIN STREAMS-SOURCE-REGISTRY-SIZE
-        _SSSTORE-PRIVATE-ALIASES? _ssoc-assert
-    _VFS-PRIVATE-BEGIN STREAMS-SOURCE-REGISTRY-SIZE _ssoc-span-snapshot!
-    _VFS-PRIVATE-BEGIN STREAMS-SOURCE-REGISTRY-SIZE _ssoc-alias @
-        STREAMS-SOURCE-STORE-LOAD
-    _VFS-PRIVATE-BEGIN STREAMS-SOURCE-REGISTRY-SIZE
-        _ssoc-span-unchanged? _ssoc-assert
-    SSSTORE-S-INVALID = _ssoc-assert
-    _ssoc-alias @ STREAMS-SOURCE-STORE-SCRATCH-WIPE
-    _ssoc-alias @ STREAMS-SOURCE-STORE-BLOCKED? 0= _ssoc-assert
-    _ssoc-alias @ _ssoc-artifacts-clean? _ssoc-assert _ssoc-stack ;
-
-: _ssoc-run  ( -- )
-    0 _ssoc-fails ! 0 _ssoc-checks ! DEPTH _ssoc-depth !
-    STREAMS-SOURCE-REGISTRY-SIZE _ssoc-registry-one _ssoc-allocate
-    STREAMS-SOURCE-REGISTRY-SIZE _ssoc-registry-two _ssoc-allocate
-    STREAMS-SOURCE-REGISTRY-SIZE _ssoc-destination _ssoc-allocate
-    STREAMS-SOURCE-SIZE _ssoc-source _ssoc-allocate
-    STREAMS-SOURCE-STORE-SIZE _ssoc-store-a _ssoc-allocate
-    STREAMS-SOURCE-STORE-SIZE _ssoc-store-cold _ssoc-allocate
-    STREAMS-SOURCE-STORE-SIZE _ssoc-store-probe _ssoc-allocate
-    STREAMS-SOURCE-STORE-SIZE _ssoc-store-case _ssoc-allocate
-    _SSOC-ALIAS-SIZE _ssoc-alias _ssoc-allocate
-    _SSOC-ALIAS-SIZE _ssoc-alias-snapshot _ssoc-allocate
-    STREAMS-SOURCE-STORE-RECORD-MAX _ssoc-span-snapshot _ssoc-allocate
-    524288 A-XMEM ARENA-NEW DUP 0= _ssoc-assert DROP
-    VFS-RAM-BINDING 0 VFS-NEW ?DUP IF THROW THEN
-        DUP _ssoc-vfs ! 0<> _ssoc-assert
-    _ssoc-build-registries
-    _ssoc-test-read-only
-    _ssoc-test-basic _ssoc-test-corrupt _ssoc-test-noncanonical-unused
-    _ssoc-test-future _ssoc-test-recovery _ssoc-test-alias-preflight
-    _ssoc-vfs @ VFS-DESTROY
-    _ssoc-store-case _ssoc-free _ssoc-store-probe _ssoc-free
-    _ssoc-store-cold _ssoc-free _ssoc-store-a _ssoc-free
-    _ssoc-span-snapshot _ssoc-free
-    _ssoc-alias-snapshot _ssoc-free _ssoc-alias _ssoc-free
-    _ssoc-source _ssoc-free _ssoc-destination _ssoc-free
-    _ssoc-registry-two _ssoc-free _ssoc-registry-one _ssoc-free
-    _ssoc-stack
-    _ssoc-fails @ 0= IF
-        ." STREAMS SOURCE STORE CONTRACTS PASS " _ssoc-checks @ . CR
-    ELSE
-        ." STREAMS SOURCE STORE CONTRACTS FAIL " _ssoc-fails @ .
-            ." / " _ssoc-checks @ . CR
-    THEN ;
-
-_ssoc-run
-""",
-    ready_markers=("STREAMS SOURCE STORE CONTRACTS PASS",),
-    stable_markers=("STREAMS SOURCE STORE CONTRACTS PASS",),
-    failure_markers=("STREAMS SOURCE STORE CONTRACTS FAIL", "SSOC ASSERT"),
-    linked=True,
-    include_large_sample=False,
-)
-
 # File Explorer's sample picture and Markdown guide.
 SAMPLE_PICTURE_NAME = "sunset.qoi"
 SAMPLE_PICTURE = _desktop_sample(SAMPLE_PICTURE_NAME)
@@ -26316,6 +24080,12 @@ def _has_forth_error(raw: str) -> list[str]:
             r"module not found|path component not found)"
         ),
         re.compile(r"(?m)^\s*\?\s*$"),
+        # The BIOS reports a machine fault and recovers through ABORT, so a
+        # run that goes on afterwards has lost the state it was building.
+        re.compile(
+            r"\*\*\* (BUS FAULT|PRIVILEGE FAULT|ALIGNMENT FAULT|"
+            r"ILLEGAL INSTRUCTION|DIVIDE BY ZERO)\b"
+        ),
     )
     return [line for line in raw.splitlines() if any(p.search(line) for p in patterns)]
 
@@ -30377,6 +28147,28 @@ def smoke(
             draft_bytes = draft_text.encode("utf-8")
             source_url = "https://example.test/desk-feed.json"
             source_bytes = source_url.encode("ascii")
+            source_label = "example.test"
+            # The sources' SR3 store: its page, segment and two root files.
+            store_files = (
+                "streams-ops-p", "streams-ops-s", "streams-ops-ra", "streams-ops-rb",
+            )
+
+            def store_bytes() -> bytes | None:
+                """The store's files, once it has its page and segment files
+                and the root its first publication wrote; the other root
+                file appears with a later publication."""
+                live = MP64FS(bytearray(session.system.storage._image_data))
+                parts = {}
+                for name in store_files:
+                    try:
+                        parts[name] = live.read_file(name)
+                    except FileNotFoundError:
+                        pass
+                if not {"streams-ops-p", "streams-ops-s"} <= parts.keys():
+                    return None
+                if not parts.keys() & {"streams-ops-ra", "streams-ops-rb"}:
+                    return None
+                return b"".join(parts.values())
 
             # The production Desk profile has neither an injected timeline nor
             # a preseeded draft. Streams is discoverable but consumes no
@@ -30388,22 +28180,13 @@ def smoke(
                 )
                 return
             live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                live_fs.read_file("streams-draft.bin")
-            except FileNotFoundError:
-                pass
-            else:
+            for name in ("streams-draft.bin", *store_files):
+                try:
+                    live_fs.read_file(name)
+                except FileNotFoundError:
+                    continue
                 journey_errors.append(
-                    "desktop-streams began with a preseeded production draft"
-                )
-                return
-            try:
-                live_fs.read_file("streams-sources.bin")
-            except FileNotFoundError:
-                pass
-            else:
-                journey_errors.append(
-                    "desktop-streams began with a preseeded source registry"
+                    f"desktop-streams began with a preseeded {name}"
                 )
                 return
 
@@ -30426,8 +28209,8 @@ def smoke(
             ):
                 return
             if not wait_screen(
-                "No feed is loaded",
-                "Desk Streams did not begin with an empty production feed",
+                "No sources yet",
+                "Desk Streams did not open on an empty Timeline",
             ):
                 return
             empty_streams = session.snapshot().text()
@@ -30446,10 +28229,15 @@ def smoke(
                     "an absent Streams draft was materialized merely by opening it"
                 )
                 return
+            if store_bytes() is None:
+                journey_errors.append(
+                    "Desk Streams did not make its sources' store as it opened"
+                )
+                return
 
             # Exercise the real UIDL/Desk source manager rather than only its
-            # owner helpers: open, create without fetching, toggle, and later
-            # recover and remove the exact persisted source.
+            # owner helpers: open, add without fetching, toggle, and later
+            # find the exact stored source again and remove it.
             session.send_key("ctrl+s")
             if not wait_screen(
                 "No sources configured",
@@ -30465,30 +28253,25 @@ def smoke(
             session.send_text(source_url)
             session.send_key("enter")
             if not wait_screen(
-                "Syndication feed",
-                "Desk Streams did not render the newly configured feed source",
+                f"[x] {source_label}",
+                "Desk Streams did not render the new, enabled feed source",
                 step_budget=1_200_000_000,
                 wall_timeout=30.0,
             ):
                 return
-            if "[x] Syndication feed" not in session.snapshot().text():
-                journey_errors.append(
-                    "new Desk Streams source did not begin enabled"
-                )
-                return
             created_source_view = session.snapshot().text()
             if (
-                "Syndication feed" not in created_source_view
-                or "revision 1" not in created_source_view
+                "revision 1" not in created_source_view
+                or "never refreshed" not in created_source_view
             ):
                 journey_errors.append(
-                    "Desk Streams did not render the created source revision"
+                    "Desk Streams did not render the new source's revision and state"
                 )
                 return
             session.send_key("e")
             if not wait_screen(
-                "[ ] Syndication feed",
-                "Desk Streams did not disable the selected exact source revision",
+                f"[ ] {source_label}",
+                "Desk Streams did not disable the selected source",
             ):
                 return
             if "revision 2" not in session.snapshot().text():
@@ -30496,42 +28279,17 @@ def smoke(
                     "Desk Streams did not render the toggled source revision"
                 )
                 return
-
-            live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                saved_source_record = live_fs.read_file("streams-sources.bin")
-            except FileNotFoundError:
+            saved_store = store_bytes()
+            if saved_store is None or source_bytes not in saved_store:
                 journey_errors.append(
-                    "Desk Streams did not create its durable source registry"
-                )
-                return
-            if (
-                len(saved_source_record) != 36_712
-                or saved_source_record[:8] != b"AKSSS001"
-                or int.from_bytes(saved_source_record[8:16], "little") != 1
-                or int.from_bytes(saved_source_record[16:24], "little") != 64
-                or int.from_bytes(saved_source_record[24:32], "little") != 2
-                or int.from_bytes(saved_source_record[32:40], "little") != 36_648
-                or int.from_bytes(saved_source_record[88:96], "little") != 2
-                or int.from_bytes(saved_source_record[96:104], "little") != 1
-                or int.from_bytes(saved_source_record[136:144], "little") != 2
-                or int.from_bytes(saved_source_record[144:152], "little") != 1
-                or int.from_bytes(saved_source_record[152:160], "little") != 1
-                or int.from_bytes(saved_source_record[160:168], "little") != 0
-                or int.from_bytes(saved_source_record[232:240], "little")
-                != len(source_bytes)
-                or saved_source_record[344 : 344 + len(source_bytes)]
-                != source_bytes
-            ):
-                journey_errors.append(
-                    "Desk Streams persisted a noncanonical source create/toggle record"
+                    "Desk Streams did not store the feed's URL in its sources' store"
                 )
                 return
 
             session.send_key("esc")
             if not wait_screen(
-                "No feed is loaded",
-                "Desk Streams did not return from Sources to Timeline",
+                "No items yet",
+                "Desk Streams did not return from Sources to the Timeline",
             ):
                 return
 
@@ -30549,10 +28307,12 @@ def smoke(
                 wall_timeout=20.0,
             ):
                 return
-            if draft_text not in session.snapshot().text():
-                journey_errors.append(
-                    "Desk Streams did not render the exact Unicode draft"
-                )
+            # The draft is a Bluesky post's: its view shows it.
+            session.send_key("b")
+            if not wait_screen(
+                draft_text,
+                "Desk Streams did not render the exact Unicode draft",
+            ):
                 return
 
             live_fs = MP64FS(bytearray(session.system.storage._image_data))
@@ -30601,10 +28361,16 @@ def smoke(
             ):
                 return
             if not wait_screen(
-                draft_text,
-                "relaunched Desk Streams did not recover the exact Unicode draft",
+                "No items yet",
+                "relaunched Desk Streams did not open on its Timeline",
                 step_budget=800_000_000,
                 wall_timeout=20.0,
+            ):
+                return
+            session.send_key("b")
+            if not wait_screen(
+                draft_text,
+                "relaunched Desk Streams did not recover the exact Unicode draft",
             ):
                 return
             recovered = session.snapshot().text()
@@ -30632,37 +28398,19 @@ def smoke(
                 "relaunched Desk Streams did not recover the configured source",
             ):
                 return
-            if "[ ] Syndication feed" not in session.snapshot().text():
-                journey_errors.append(
-                    "relaunched Desk Streams lost the source enabled state"
-                )
-                return
             recovered_source_view = session.snapshot().text()
             if (
-                "Syndication feed" not in recovered_source_view
+                f"[ ] {source_label}" not in recovered_source_view
                 or "revision 2" not in recovered_source_view
             ):
                 journey_errors.append(
-                    "relaunched Desk Streams lost the source card revision"
-                )
-                return
-            live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                recovered_source_record = live_fs.read_file("streams-sources.bin")
-            except FileNotFoundError:
-                journey_errors.append(
-                    "relaunch removed the durable Streams source registry"
-                )
-                return
-            if recovered_source_record != saved_source_record:
-                journey_errors.append(
-                    "Streams activation rewrote the recovered source registry"
+                    "relaunched Desk Streams lost the source's state or revision"
                 )
                 return
 
             session.send_key("d")
             if not wait_screen(
-                "Remove the selected source?",
+                "Remove the selected source and what it holds?",
                 "Desk Streams did not ask before removing the source",
             ):
                 return
@@ -30674,27 +28422,13 @@ def smoke(
                 "Desk Streams did not remove the confirmed exact source",
             ):
                 return
-            live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                removed_source_record = live_fs.read_file("streams-sources.bin")
-            except FileNotFoundError:
-                journey_errors.append(
-                    "source removal discarded the durable source registry"
-                )
-                return
-            if (
-                len(removed_source_record) != 36_712
-                or removed_source_record[:8] != b"AKSSS001"
-                or int.from_bytes(removed_source_record[24:32], "little") != 3
-                or int.from_bytes(removed_source_record[88:96], "little") != 3
-                or int.from_bytes(removed_source_record[96:104], "little") != 0
-                or any(removed_source_record[104:])
-            ):
-                journey_errors.append(
-                    "Desk Streams persisted a noncanonical source removal record"
-                )
-                return
             session.send_key("esc")
+            if not wait_screen(
+                "No sources yet",
+                "Desk Streams did not return to an empty Timeline",
+            ):
+                return
+            session.send_key("b")
             wait_screen(
                 draft_text,
                 "Desk Streams did not preserve its draft after source removal",
@@ -31631,6 +29365,13 @@ def smoke(
                                     )
 
         if initial_ready and profile_name == "streams":
+            # Streams opens on its Timeline; the injected posts are the
+            # Bluesky page's.
+            session.send_key("b")
+            wait_screen(
+                "Injected fixtures",
+                "Streams did not open its Bluesky page",
+            )
             session.send_key("down")
             settle_input("Streams did not settle its timeline selection")
             session.send_key("ctrl+t")
@@ -31672,6 +29413,11 @@ def smoke(
                 wait_screen_gone(
                     "Retained timeline context (partial)",
                     "Streams did not return from context to the timeline",
+                )
+                session.send_key("b")
+                wait_screen(
+                    "T thread",
+                    "Streams did not return to its Bluesky page",
                 )
             session.send_key("ctrl+f")
             if wait_screen(
@@ -33110,291 +30856,6 @@ def accept_physical_desktop(
     return True
 
 
-PROFILES["streams-source-ui-contracts"] = Profile(
-    roots=("utils/fs/vfs.f", "tui/applets/streams/streams.f"),
-    resources=("tui/applets/streams/streams.uidl",),
-    autoexec=r"""\ autoexec.f - focused standalone Streams source UI contracts
-ENTER-USERLAND
-." [akashic] loading Streams source UI contracts" CR
-REQUIRE utils/fs/vfs.f
-REQUIRE tui/applets/streams/streams.f
-""" + TEST_ROOT_PLACE + r"""
-VARIABLE _suc-fails
-VARIABLE _suc-checks
-VARIABLE _suc-depth
-VARIABLE _suc-prior-places
-VARIABLE _suc-vfs
-VARIABLE _suc-i1
-VARIABLE _suc-i2
-VARIABLE _suc-i3
-VARIABLE _suc-owner-revision
-
-CREATE _suc-over STREAMS-SOURCE-ENDPOINT-MAX 1+ ALLOT
-CREATE _suc-evs 31 ALLOT
-
-: _suc-assert  ( flag -- )
-    1 _suc-checks +! 0= IF
-        1 _suc-fails +! ." SUC ASSERT " _suc-checks @ . CR
-    THEN ;
-: _suc-stack  ( -- ) DEPTH _suc-depth @ = _suc-assert ;
-: _suc-top  ( list -- n )  LST-SCROLL-INFO DROP NIP ;
-: _suc-zero?  ( addr len -- flag )
-    0 ?DO
-        DUP I + C@ IF DROP 0 UNLOOP EXIT THEN
-    LOOP DROP -1 ;
-: _suc-scratch-zero?  ( -- flag )
-    _STM-SOURCE-UI-CANDIDATE STREAMS-SOURCE-SIZE _suc-zero?
-    _STM-SOURCE-UI-RID RID-SIZE _suc-zero? AND ;
-: _suc-pending-zero?  ( -- flag )
-    _STM-SOURCE-PENDING-RID RID-SIZE _suc-zero?
-    _STM-SOURCE-PENDING-REVISION @ 0= AND
-    _STM-SOURCE-PENDING-ARMED @ 0= AND ;
-: _suc-owner-capture  ( -- )
-    _suc-i1 @ CINST.REVISION @ _suc-owner-revision ! ;
-: _suc-owner-stable  ( -- )
-    _suc-i1 @ CINST.REVISION @ _suc-owner-revision @ = _suc-assert ;
-: _suc-owner-advanced  ( -- )
-    _suc-i1 @ CINST.REVISION @ _suc-owner-revision @ 1+ = _suc-assert
-    _suc-owner-capture ;
-: _suc-source  ( index -- source|0 )
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH ;
-: _suc-count=  ( expected -- flag )
-    >R _suc-i1 @ STREAMS-SOURCES-COUNT@
-    STREAMS-SOURCE-S-OK = SWAP R> = AND ;
-: _suc-ev  ( -- event )  _suc-evs 7 + -8 AND ;
-\ A key for the dialog Streams shows; true when a dialog took it.
-: _suc-key  ( key -- handled? )
-    KEY-T-SPECIAL _suc-ev ! _suc-ev 8 + ! 0 _suc-ev 16 + !
-    _suc-ev DLG-HOST-EVENT ;
-\ Streams asks whether to remove the selected source.
-: _suc-asks-remove?  ( -- flag )
-    DLG-SHOWN ?DUP 0= IF 0 EXIT THEN
-    0 DLG-PARAGRAPH S" Remove the selected source?" STR-STR= ;
-\ Answer Remove: Cancel is the default, and Left selects Remove.
-: _suc-remove  ( -- )
-    KEY-LEFT _suc-key _suc-assert KEY-ENTER _suc-key _suc-assert
-    DLG-SHOWN 0= _suc-assert ;
-
-: _suc-test-view-isolation  ( -- )
-    _suc-i1 @ _STM-ACTIVATE
-    _STM-VIEW @ _STM-V-TIMELINE = _suc-assert
-    _suc-owner-capture
-    1 0 24 80 RGN-NEW _STM-PANEL-INIT
-    8 _STM-TIMELINE-LIST @ LST-ROWS! 1 _STM-TIMELINE-LIST @ LST-SCROLL-SET
-    8 _STM-THREAD-LIST @ LST-ROWS! 2 _STM-THREAD-LIST @ LST-SCROLL-SET
-    3 _STM-SELECTED !
-    S" retained-context" DUP _STM-THREAD-ROOT-U !
-        _STM-THREAD-ROOT-BUF SWAP MOVE
-    S" local-draft" DUP _STM-DRAFT-U ! _STM-DRAFT-BUF SWAP MOVE
-    7 _STM-DRAFT-REV !
-    _STM-V-THREAD _STM-VIEW !
-
-    _STM-OPEN-SOURCES
-    _STM-VIEW @ _STM-V-SOURCES = _suc-assert
-    _STM-SELECTED @ 3 = _suc-assert
-    _STM-TIMELINE-LIST @ _suc-top 1 = _suc-assert
-    _STM-THREAD-LIST @ _suc-top 2 = _suc-assert
-    _STM-THREAD-ROOT$ S" retained-context" STR-STR= _suc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" local-draft" STR-STR= _suc-assert
-    _STM-DRAFT-REV @ 7 = _suc-assert
-    _suc-owner-stable
-
-    _STM-OPEN-TIMELINE
-    _STM-VIEW @ _STM-V-TIMELINE = _suc-assert
-    _STM-SELECTED @ 3 = _suc-assert
-    _STM-TIMELINE-LIST @ _suc-top 1 = _suc-assert
-    _STM-THREAD-LIST @ _suc-top 0= _suc-assert
-    _STM-THREAD-LIST @ LST-COUNT 0= _suc-assert
-    _STM-THREAD-ROOT-U @ 0= _suc-assert
-    _STM-THREAD-ROOT-BUF BFM-URI-CAP _suc-zero? _suc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" local-draft" STR-STR= _suc-assert
-    _STM-DRAFT-REV @ 7 = _suc-assert
-    _suc-owner-stable
-    _STM-OPEN-SOURCES _suc-owner-stable
-    _STM-PANEL-FREE _suc-stack ;
-
-: _suc-test-url-admission  ( -- )
-    S" https://example.test/feed.xml" _STM-SOURCE-URL-VALID? _suc-assert
-    S" https://example.test/page?q=1" _STM-SOURCE-URL-VALID? _suc-assert
-    S" http://example.test/feed.xml" _STM-SOURCE-URL-VALID? 0= _suc-assert
-    S" https:///missing-host" _STM-SOURCE-URL-VALID? 0= _suc-assert
-    S" https://user:secret@example.test/feed" _STM-SOURCE-URL-VALID?
-        0= _suc-assert
-    S" https://example.test/a b" _STM-SOURCE-URL-VALID? 0= _suc-assert
-    S" https://example.test/a#fragment" _STM-SOURCE-URL-VALID?
-        0= _suc-assert
-    _suc-over STREAMS-SOURCE-ENDPOINT-MAX 1+ 65 FILL
-    _suc-over STREAMS-SOURCE-ENDPOINT-MAX 1+
-        _STM-SOURCE-URL-VALID? 0= _suc-assert
-    _suc-stack ;
-
-: _suc-test-create  ( -- )
-    _suc-i1 @ _STM-ACTIVATE _STM-OPEN-SOURCES
-    _STM-VIEW @ _STM-V-SOURCES = _suc-assert
-    _STM-SOURCE-STORAGE-STATUS$
-        S" Sources ready / first change creates local store"
-        STR-STR= _suc-assert
-    _suc-pending-zero? _suc-assert
-    _suc-scratch-zero? _suc-assert
-    _suc-owner-capture
-
-    \ Rejected endpoints never reach the durable owner.
-    S" http://example.test/feed.xml" SSOURCE-KIND-SYNDICATION
-        _STM-APPLY-SOURCE-CREATE
-    _suc-owner-stable 0 _suc-count= _suc-assert
-    _suc-scratch-zero? _suc-assert
-
-    S" https://example.test/feed.xml" SSOURCE-KIND-SYNDICATION
-        _STM-APPLY-SOURCE-CREATE
-    _suc-owner-advanced 1 _suc-count= _suc-assert
-    _STM-SOURCE-SELECTED @ 0= _suc-assert
-    0 _suc-source DUP 0<> _suc-assert
-    DUP SSOURCE.KIND @ SSOURCE-KIND-SYNDICATION = _suc-assert
-    DUP SSOURCE.FORMAT @ SSOURCE-FORMAT-AUTO = _suc-assert
-    DUP SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0<> _suc-assert
-    DUP SSOURCE.REVISION @ 1 = _suc-assert
-    DUP STREAMS-SOURCE-LABEL$ S" Syndication feed" STR-STR= _suc-assert
-    STREAMS-SOURCE-ENDPOINT$ S" https://example.test/feed.xml"
-        STR-STR= _suc-assert
-    _STM-SOURCE-STORAGE-STATUS$
-        S" Sources stored locally / no fetch started" STR-STR= _suc-assert
-    _STM-REQUEST-GENERATION @ 0= _suc-assert
-    _STM-FEED-READY @ 0= _suc-assert
-    _suc-scratch-zero? _suc-assert
-
-    S" https://example.test/page" SSOURCE-KIND-PAGE
-        _STM-APPLY-SOURCE-CREATE
-    _suc-owner-advanced 2 _suc-count= _suc-assert
-    _STM-SOURCE-SELECTED @ 1 = _suc-assert
-    1 _suc-source DUP 0<> _suc-assert
-    DUP SSOURCE.KIND @ SSOURCE-KIND-PAGE = _suc-assert
-    DUP SSOURCE.FORMAT @ SSOURCE-FORMAT-AUTO = _suc-assert
-    DUP SSOURCE.REVISION @ 1 = _suc-assert
-    DUP STREAMS-SOURCE-LABEL$ S" Watched page" STR-STR= _suc-assert
-    STREAMS-SOURCE-ENDPOINT$ S" https://example.test/page"
-        STR-STR= _suc-assert
-    \ Each source is a card: its kind, format and revision on one line,
-    \ and its refresh and latest observation on two more.
-    0 _suc-source _STM-SOURCE-KIND-LINE$
-        S" syndication / auto  revision 1" STR-STR= _suc-assert
-    1 _suc-source _STM-SOURCE-KIND-LINE$
-        S" watched-page / auto  revision 1" STR-STR= _suc-assert
-    0 _suc-source _STM-SOURCE-LATEST-LINE$
-        S" no retained observations" STR-STR= _suc-assert
-    \ A selection past the last source comes back to it.
-    5 _STM-SOURCE-SELECTED ! _STM-SOURCE-CLAMP
-    _STM-SOURCE-SELECTED @ 1 = _suc-assert
-    _STM-SOURCE-SHOWN 2 = _suc-assert
-    _suc-scratch-zero? _suc-assert _suc-stack ;
-
-: _suc-test-selection-and-toggle  ( -- )
-    \ A cold second instance gets its own UI selection while recovering the
-    \ same exact durable registry.
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _suc-assert DROP _suc-i2 !
-    _suc-i2 @ STREAMS-INIT-CB
-    _suc-i2 @ _STM-ACTIVATE
-    _STM-SOURCE-SELECTED @ 0= _suc-assert
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT 2 = _suc-assert
-    _suc-i1 @ _STM-ACTIVATE
-    _STM-SOURCE-SELECTED @ 1 = _suc-assert
-
-    _suc-owner-capture _STM-SOURCE-TOGGLE _suc-owner-advanced
-    1 _suc-source DUP SSOURCE.REVISION @ 2 = _suc-assert
-    SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0= _suc-assert
-    _STM-REQUEST-GENERATION @ 0= _suc-assert
-    _STM-FEED-READY @ 0= _suc-assert
-    _suc-scratch-zero? _suc-assert _suc-stack ;
-
-: _suc-test-confirmed-remove  ( -- )
-    \ Cancel, the default, keeps the source.
-    _suc-owner-capture
-    _STM-BEGIN-SOURCE-REMOVE
-    _STM-SOURCE-PENDING-ARMED @ 0<> _suc-assert
-    _STM-SOURCE-PENDING-RID RID-PRESENT? _suc-assert
-    _STM-SOURCE-PENDING-REVISION @ 2 = _suc-assert
-    _suc-asks-remove? _suc-assert
-    KEY-ENTER _suc-key _suc-assert DLG-SHOWN 0= _suc-assert
-    _suc-owner-stable 2 _suc-count= _suc-assert
-    _suc-pending-zero? _suc-assert
-
-    \ Arm page revision 2, then emulate a concurrent exact owner update.
-    _STM-BEGIN-SOURCE-REMOVE
-    _STM-SOURCE-PENDING-REVISION @ 2 = _suc-assert
-    _STM-SOURCE-PENDING-RID 2 -1 _suc-i1 @
-        STREAMS-SOURCE-ENABLE-OWNER
-        STREAMS-SOURCE-S-OK = _suc-assert
-    _suc-owner-advanced
-    _suc-remove
-    _suc-owner-stable 2 _suc-count= _suc-assert
-    _suc-pending-zero? _suc-assert
-
-    \ Re-arm the exact page revision, move visible selection to the feed,
-    \ then prove confirmation still removes only the captured identity.
-    1 _STM-SOURCE-SELECTED !
-    _STM-BEGIN-SOURCE-REMOVE
-    _STM-SOURCE-PENDING-REVISION @ 3 = _suc-assert
-    0 _STM-SOURCE-SELECTED !
-    _suc-remove
-    _suc-owner-advanced 1 _suc-count= _suc-assert
-    _STM-SOURCE-SELECTED @ 0= _suc-assert
-    0 _suc-source DUP SSOURCE.KIND @ SSOURCE-KIND-SYNDICATION =
-        _suc-assert
-    SSOURCE.REVISION @ 1 = _suc-assert
-    _suc-pending-zero? _suc-assert
-    _STM-REQUEST-GENERATION @ 0= _suc-assert
-    _STM-FEED-READY @ 0= _suc-assert _suc-stack ;
-
-: _suc-test-fail-closed-status  ( -- )
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _suc-assert DROP _suc-i3 !
-    _suc-i3 @ _STM-ACTIVATE
-    _STM-SP-BLOCKED _STM-SOURCE-PERSIST-MODE !
-    SSSTORE-S-CORRUPT _STM-SOURCE-STORE-STATUS !
-    _STM-OPEN-SOURCES
-    _STM-SOURCE-STORAGE-STATUS$
-        S" Source storage corrupt; changes disabled" STR-STR= _suc-assert
-    _suc-i3 @ CINST.REVISION @ _suc-owner-revision !
-    _STM-BEGIN-SOURCE-SYNDICATION
-    _suc-i3 @ CINST.REVISION @ _suc-owner-revision @ = _suc-assert
-    _STM-PROMPT-MODE @ _STM-PM-NONE = _suc-assert
-    _suc-pending-zero? _suc-assert
-    _suc-scratch-zero? _suc-assert _suc-stack ;
-
-: _suc-run  ( -- )
-    0 _suc-fails ! 0 _suc-checks ! DEPTH _suc-depth !
-    1048576 A-XMEM ARENA-NEW DUP 0= _suc-assert DROP
-    VFS-RAM-BINDING 0 VFS-NEW ?DUP IF THROW THEN
-        DUP 0<> _suc-assert _suc-vfs !
-    _suc-vfs @ S" suc" _t-default-home _suc-prior-places !
-    _STREAMS-COMP-SETUP
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _suc-assert DROP _suc-i1 !
-    _suc-i1 @ STREAMS-INIT-CB
-    _suc-i1 @ STREAMS-SOURCE-STORAGE-READY? _suc-assert
-    _suc-i1 @ CINST.REVISION @ 1 = _suc-assert
-    _suc-test-view-isolation
-    _suc-test-url-admission
-    _suc-test-create
-    _suc-test-selection-and-toggle
-    _suc-test-confirmed-remove
-    _suc-test-fail-closed-status
-    _suc-i1 @ CINST-FREE _suc-i2 @ CINST-FREE _suc-i3 @ CINST-FREE
-    _suc-prior-places @ S" suc" _t-default-restore
-    _suc-vfs @ VFS-DESTROY
-    _suc-stack
-    _suc-fails @ 0= IF
-        ." STREAMS SOURCE UI CONTRACTS PASS " _suc-checks @ .
-    ELSE
-        ." STREAMS SOURCE UI CONTRACTS FAIL " _suc-fails @ . ." / "
-            _suc-checks @ .
-    THEN CR ;
-
-_suc-run
-""",
-    ready_markers=("STREAMS SOURCE UI CONTRACTS PASS",),
-    stable_markers=("STREAMS SOURCE UI CONTRACTS PASS",),
-    failure_markers=("STREAMS SOURCE UI CONTRACTS FAIL", "SUC ASSERT"),
-    linked=True,
-)
-
 
 PROFILES["http-target-contracts"] = Profile(
     roots=("net/http-target.f", "net/public-address.f"),
@@ -33738,73 +31199,6 @@ _hrc-run
 )
 
 
-PROFILES["streams-observation-store-contracts"] = Profile(
-    roots=("tui/applets/streams/observation-store.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - durable Streams observation-store contracts
-ENTER-USERLAND
-REQUIRE tui/applets/streams/observation-store.f
-." [akashic] loading Streams observation-store contracts" CR
-REQUIRE local_testing/streams-obs-store.f
-_ostc-run
-""",
-    ready_markers=("STREAMS OBSERVATION STORE CONTRACTS PASS",),
-    stable_markers=("STREAMS OBSERVATION STORE CONTRACTS PASS",),
-    failure_markers=(
-        "STREAMS OBSERVATION STORE CONTRACTS FAIL",
-        "OSTC ASSERT",
-        "OSTC STACK",
-        "exception",
-    ),
-    linked=True,
-    include_large_sample=False,
-    initial_files=(
-        (
-            "local_testing/streams-obs-store.f",
-            (
-                AKASHIC_ROOT / "local_testing" / "streams-observation-store.f"
-            ).read_bytes(),
-        ),
-    ),
-)
-
-
-PROFILES["desk-gate0-baseline"] = Profile(
-    roots=("tui/applets/streams/streams.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - retained Desk Gate 0 baseline records
-ENTER-USERLAND
-REQUIRE tui/applets/streams/streams.f
-." [akashic] loading retained Desk Gate 0 baseline" CR
-REQUIRE local_testing/desk-gate0.f
-_dg0-run
-""",
-    ready_markers=("DESK GATE0 BASELINE PASS",),
-    stable_markers=("DESK GATE0 BASELINE PASS",),
-    failure_markers=(
-        "DESK GATE0 BASELINE FAIL",
-        "DESK GATE0 ASSERT",
-        "exception",
-    ),
-    linked=True,
-    include_large_sample=False,
-    initial_files=(
-        (
-            "local_testing/desk-gate0.f",
-            (
-                AKASHIC_ROOT / "local_testing" / "desk-gate0-baseline.f"
-            ).read_bytes(),
-        ),
-        ("gate0/s-valid.bin", DESK_GATE0_SOURCE_VALID_FIXTURE),
-        ("gate0/s-corrupt.bin", DESK_GATE0_SOURCE_CORRUPT_FIXTURE),
-        ("gate0/s-future.bin", DESK_GATE0_SOURCE_FUTURE_FIXTURE),
-        ("gate0/o-valid.bin", DESK_GATE0_OBSERVATION_VALID_FIXTURE),
-        ("gate0/o-corrupt.bin", DESK_GATE0_OBSERVATION_CORRUPT_FIXTURE),
-        ("gate0/o-future.bin", DESK_GATE0_OBSERVATION_FUTURE_FIXTURE),
-        ("gate0/d-legacy.bin", DESK_GATE0_DRAFT_LEGACY_FIXTURE),
-        ("streams-sources.bin", DESK_GATE0_SOURCE_VALID_FIXTURE),
-    ),
-)
 
 
 PROFILES["desk-service-table-contracts"] = Profile(
@@ -34237,513 +31631,11 @@ _dst-run
 )
 
 
-PROFILES["streams-syndec-contracts"] = Profile(
-    roots=("tui/applets/streams/syndication-decode.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - retained syndication decoder contracts
-ENTER-USERLAND
-REQUIRE tui/applets/streams/syndication-decode.f
-." [akashic] loading Streams syndication decoder contracts" CR
-REQUIRE local_testing/streams-syndec.f
-_sdt-begin
-_sdt-check-json
-_sdt-check-rss
-_sdt-check-atom
-_sdt-check-rejections
-_sdt-check-many
-_sdt-finish
-""",
-    ready_markers=("STREAMS SYNDEC CONTRACTS PASS",),
-    stable_markers=("STREAMS SYNDEC CONTRACTS PASS",),
-    failure_markers=(
-        "STREAMS SYNDEC CONTRACTS FAIL",
-        "SDT ASSERT",
-        "SDT STACK",
-        "exception",
-        "EVALUATE depth limit exceeded",
-    ),
-    linked=True,
-    include_large_sample=False,
-    initial_files=(
-        (
-            "local_testing/streams-syndec.f",
-            (AKASHIC_ROOT / "local_testing" / "streams-syndec.f").read_bytes(),
-        ),
-        ("jsonfeed-base.json", SYNDICATION_JSON_FEED_BASE_FIXTURE),
-        ("rss-base.xml", SYNDICATION_RSS_BASE_FIXTURE),
-        ("atom-base.xml", SYNDICATION_ATOM_BASE_FIXTURE),
-        ("malformed.json", SYNDICATION_JSON_FEED_MALFORMED_FIXTURE),
-    ),
-)
 
 
-PROFILES["streams-configured-provider-compile"] = Profile(
-    roots=("tui/applets/streams/syndication-http.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - configured syndication compile gate
-ENTER-USERLAND
-REQUIRE tui/applets/streams/syndication-http.f
-." STREAMS CONFIGURED PROVIDER COMPILE PASS" CR
-""",
-    ready_markers=("STREAMS CONFIGURED PROVIDER COMPILE PASS",),
-    stable_markers=("STREAMS CONFIGURED PROVIDER COMPILE PASS",),
-    failure_markers=("exception", "EVALUATE depth limit exceeded"),
-    linked=True,
-    include_large_sample=False,
-)
 
 
-PROFILES["streams-refresh-owner-compile"] = Profile(
-    roots=("tui/applets/streams/refresh-owner.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - durable configured refresh-owner compile gate
-ENTER-USERLAND
-REQUIRE tui/applets/streams/refresh-owner.f
-." STREAMS REFRESH OWNER COMPILE PASS" CR
-""",
-    ready_markers=("STREAMS REFRESH OWNER COMPILE PASS",),
-    stable_markers=("STREAMS REFRESH OWNER COMPILE PASS",),
-    failure_markers=("exception", "EVALUATE depth limit exceeded"),
-    linked=True,
-    link_chunk_bytes=64 * 1024,
-    include_large_sample=False,
-)
 
-
-PROFILES["streams-syndication-http-contracts"] = Profile(
-    roots=("tui/applets/streams/syndication-http.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - configured syndication authorization contracts
-ENTER-USERLAND
-." [akashic] loading configured syndication authorization contracts" CR
-REQUIRE tui/applets/streams/syndication-http.f
-REQUIRE local_testing/streams-syn-http.f
-_shac-run
-""",
-    ready_markers=("STREAMS SYNDICATION HTTP CONTRACTS PASS",),
-    stable_markers=("STREAMS SYNDICATION HTTP CONTRACTS PASS",),
-    failure_markers=(
-        "STREAMS SYNDICATION HTTP CONTRACTS FAIL",
-        "SHAC ASSERT",
-        "SHAC STACK",
-        "exception",
-        "EVALUATE depth limit exceeded",
-    ),
-    linked=True,
-    include_large_sample=False,
-    initial_files=(
-        (
-            "local_testing/streams-syn-http.f",
-            (
-                AKASHIC_ROOT / "local_testing" / "streams-syndication-http.f"
-            ).read_bytes(),
-        ),
-    ),
-)
-
-
-PROFILES["streams-refresh-owner-contracts"] = Profile(
-    roots=(
-        "tui/applets/streams/refresh-owner.f",
-    ),
-    resources=(),
-    autoexec=r"""\ autoexec.f - durable configured refresh-owner contracts
-ENTER-USERLAND
-REQUIRE tui/applets/streams/refresh-owner.f
-." [akashic] loading Streams refresh-owner contracts" CR
-REQUIRE local_testing/streams-refresh-owner.f
-_srtc-begin
-_srtc-test-absent-init
-_srtc-test-policy-bounds
-_srtc-test-first-success
-_srtc-test-preaccept-failure
-_srtc-test-unchanged
-_srtc-test-cleanup-suppresses-success
-_srtc-test-restart-and-revision
-_srtc-test-transport-failure
-_srtc-test-semantic-failure
-_srtc-test-decode-failure
-_srtc-test-source-stale
-_srtc-test-xio-generation-stale
-_srtc-test-explicit-cancel
-_srtc-test-cancel-after-success
-_srtc-test-release
-_srtc-test-boot-recovery
-_srtc-test-factory-absent-release
-_srtc-test-service-absent-release
-_srtc-test-factory-failure-release
-_srtc-test-persist-block-metadata
-_srtc-finish
-""",
-    ready_markers=("STREAMS REFRESH OWNER CONTRACTS PASS",),
-    stable_markers=("STREAMS REFRESH OWNER CONTRACTS PASS",),
-    failure_markers=(
-        "STREAMS REFRESH OWNER CONTRACTS FAIL",
-        "SRTC ASSERT",
-        "SRTC STACK",
-        "exception",
-        "EVALUATE depth limit exceeded",
-    ),
-    linked=True,
-    include_large_sample=False,
-    initial_files=(
-        (
-            "local_testing/streams-refresh-owner.f",
-            (AKASHIC_ROOT / "local_testing" / "streams-refresh-owner.f").read_bytes(),
-        ),
-        ("jsonfeed-base.json", SYNDICATION_JSON_FEED_BASE_FIXTURE),
-        ("jsonfeed-update.json", SYNDICATION_JSON_FEED_UPDATE_FIXTURE),
-        ("malformed.json", SYNDICATION_JSON_FEED_MALFORMED_FIXTURE),
-    ),
-    # Twenty cases over a 128 KiB checkpoint: about 144 s on the emulator
-    # (927 million steps, measured 2026-11-24), past the 120 s default.
-    smoke_timeout=300.0,
-)
-
-
-PROFILES["streams-manual-refresh-contracts"] = Profile(
-    roots=(
-        "tui/applets/desk/desk.f",
-        "tui/applets/streams/streams.f",
-    ),
-    resources=("tui/applets/streams/streams.uidl",),
-    autoexec=r"""\ autoexec.f - applet-level manual source refresh contracts
-ENTER-USERLAND
-." [akashic] loading Streams manual-refresh integration contracts" CR
-REQUIRE tui/applets/desk/desk.f
-REQUIRE tui/applets/streams/streams.f
-REQUIRE local_testing/smrc-contracts.f
-_smrc-run
-""",
-    ready_markers=("STREAMS MANUAL REFRESH CONTRACTS PASS",),
-    stable_markers=("STREAMS MANUAL REFRESH CONTRACTS PASS",),
-    failure_markers=(
-        "STREAMS MANUAL REFRESH CONTRACTS FAIL",
-        "SMRC ASSERT",
-        "SMRC STACK",
-        "exception",
-        "EVALUATE depth limit exceeded",
-    ),
-    linked=True,
-    link_chunk_bytes=192 * 1024,
-    include_large_sample=False,
-    # The disk holds the linked code of all of Desk and Streams.  With the
-    # Daybook scheduler and the media layer both in Desk's closure, 4 MiB
-    # no longer holds it.
-    total_sectors=16384,
-    initial_files=(
-        (
-            "local_testing/smrc-contracts.f",
-            (
-                TEST_ROOT_PLACE
-                + (
-                    AKASHIC_ROOT / "local_testing" / "streams-manual-refresh.f"
-                ).read_text(encoding="utf-8")
-            ).encode("utf-8"),
-        ),
-        ("manual-feed.json", SYNDICATION_JSON_FEED_BASE_FIXTURE),
-    ),
-)
-
-
-PROFILES["streams-configured-refresh-live"] = Profile(
-    roots=(
-        "net/tls-trust-registry.f",
-        "tui/applets/streams/refresh-owner.f",
-        "tui/applets/streams/syndication-http.f",
-        "tui/platform/mp64fs-vfs.f",
-        "net/web-roots.f",
-    ),
-    resources=(),
-    autoexec=r"""\ autoexec.f - live exact-host configured refresh qualification
-ENTER-USERLAND
-." [akashic] loading live configured Streams refresh" CR TX-FLUSH
-REQUIRE net/tls-trust-registry.f
-REQUIRE tui/applets/streams/refresh-owner.f
-REQUIRE tui/applets/streams/syndication-http.f
-REQUIRE tui/platform/mp64fs-vfs.f
-REQUIRE net/web-roots.f
-
-VARIABLE _lrc-checks
-VARIABLE _lrc-depth
-VARIABLE _lrc-run-ior
-VARIABLE _lrc-cleanup-fails
-VARIABLE _lrc-vfs
-VARIABLE _lrc-service-live
-VARIABLE _lrc-durable
-VARIABLE _lrc-changed
-VARIABLE _lrc-status
-VARIABLE _lrc-deadline
-VARIABLE _lrc-first-count
-VARIABLE _lrc-first-generation
-VARIABLE _lrc-auth-source
-VARIABLE _lrc-auth-target
-VARIABLE _lrc-auth-policy
-
-CREATE _lrc-service XIO-SERVICE-SIZE ALLOT
-CREATE _lrc-owner STREAMS-REFRESH-OWNER-SIZE ALLOT
-CREATE _lrc-source STREAMS-SOURCE-SIZE ALLOT
-
-0x53594E444C495645 CONSTANT _LRC-POLICY  \ "SYNDLIVE"
-
-: _lrc-assert  ( flag -- )
-    1 _lrc-checks +! 0= IF
-        ." STREAMS CONFIGURED REFRESH LIVE ASSERT " _lrc-checks @ . CR
-        -1 THROW
-    THEN ;
-
-: _lrc-stack  ( -- )
-    DEPTH _lrc-depth @ <> IF
-        ." STREAMS CONFIGURED REFRESH LIVE STACK expected=" _lrc-depth @ .
-        ."  actual=" DEPTH . ."  cells=" .S CR TX-FLUSH
-    THEN
-    DEPTH _lrc-depth @ = _lrc-assert ;
-
-\ The machine's global root set, read from the image's root through a place
-\ over the boot volume, as Desk reads it from its origin.
-: _lrc-roots  ( -- )
-    S" boot" PLACES-VOLUME 0= _lrc-assert
-    >R S" files" S" /" PLACE-WRITABLE R> PLACES-DECLARE 0= _lrc-assert
-    PLSET-NEW 0= _lrc-assert >R
-    PLACE-WRITABLE SWAP R> PLSET-GRANT 0= _lrc-assert
-    WEB-ROOTS-REGISTER MTRUST-S-OK = _lrc-assert ;
-
-: _lrc-authorize  ( exact-source canonical-target context -- allowed? )
-    _lrc-auth-policy ! _lrc-auth-target ! _lrc-auth-source !
-    _lrc-auth-policy @ _LRC-POLICY <> IF 0 EXIT THEN
-    _lrc-auth-source @ STREAMS-SOURCE-SIZE
-        _lrc-source STREAMS-SOURCE-SIZE COMPARE IF
-        0 EXIT
-    THEN
-    _lrc-auth-target @ HTARGET-VALID? 0= IF 0 EXIT THEN
-    _lrc-auth-target @ HTARGET-HOST$ S" foo-dogsquared.github.io" STR-STRI=
-    _lrc-auth-target @ HTARGET-PORT@ 443 = AND ;
-
-: _lrc-factory  ( -- provider status )
-    ['] _lrc-authorize _LRC-POLICY
-        STREAMS-CONFIGURED-SYNDICATION-NEW-AUTHORIZED ;
-
-: _lrc-source-init  ( -- )
-    _lrc-source STREAMS-SOURCE-INIT
-    7401 _lrc-source SSOURCE.ID !
-    S" More Contentful RSS feed" _lrc-source STREAMS-SOURCE-LABEL!
-        SSREG-S-OK = _lrc-assert
-    S" https://foo-dogsquared.github.io/hugo-theme-more-contentful/feed.rss"
-        _lrc-source STREAMS-SOURCE-ENDPOINT!
-        SSREG-S-OK = _lrc-assert
-    SSOURCE-KIND-SYNDICATION _lrc-source SSOURCE.KIND !
-    SSOURCE-FORMAT-RSS _lrc-source SSOURCE.FORMAT !
-    1 _lrc-source SSOURCE.REVISION !
-    _lrc-source STREAMS-SOURCE-VALID? _lrc-assert ;
-
-: _lrc-head  ( -- head|0 )
-    _lrc-source SSOURCE.ID
-        _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT OCHK-SOURCE-FIND ;
-
-: _lrc-pump  ( -- )
-    0 _lrc-changed ! SREF-S-OK _lrc-status !
-    MS@ 75000 + _lrc-deadline !
-    BEGIN
-        _lrc-service XIO-TICK
-        _lrc-source 9301 1 _lrc-owner STREAMS-REFRESH-OWNER-TICK
-            _lrc-status ! _lrc-changed !
-        YIELD?
-        _lrc-changed @ MS@ _lrc-deadline @ >= OR
-    UNTIL
-    _lrc-changed @ _lrc-assert
-    _lrc-status @ SREF-S-OK <> IF
-        ." STREAMS CONFIGURED REFRESH LIVE TICK FAIL status="
-            _lrc-status @ .
-        ."  phase=" _lrc-owner SREF.PHASE @ .
-        ."  owner-status=" _lrc-owner SREF.LAST-STATUS @ .
-        ."  error=" _lrc-owner SREF.LAST-ERROR @ .
-        ."  store=" _lrc-owner SREF.STORE-STATUS @ .
-        ."  revisions=" _lrc-source SSOURCE.REVISION @ .
-        ." /" _lrc-owner SREF.SOURCE SSOURCE.REVISION @ .
-        _lrc-head ?DUP IF ." /" OCS.SOURCE-REVISION @ . ELSE ." /0" THEN
-        ."  generations="
-            _lrc-owner SREF.REQUEST-GENERATION @ .
-        ." /" _lrc-owner SREF.LIVE @ OCHK.GENERATION @ .
-        ." /" _lrc-owner SREF.CANDIDATE @ OCHK.GENERATION @ .
-        ."  source-compare="
-            _lrc-source STREAMS-SOURCE-SIZE
-            _lrc-owner SREF.SOURCE STREAMS-SOURCE-SIZE COMPARE .
-        ."  xio=" _lrc-owner SREF.XIO-OP XIOO.STATE @ .
-        ." /" _lrc-owner SREF.XIO-OP XIOO.ERROR @ .
-        ." /" _lrc-owner SREF.XIO-OP XIOO.CLEANUP-ERROR @ .
-        ."  xio-id=" _lrc-owner SREF.XIO-OP XIOO.OWNER-ID @ .
-        ." /" _lrc-owner SREF.XIO-OP XIOO.OWNER-GENERATION @ .
-        ." /" _lrc-owner SREF.XIO-OP XIOO.REQUEST-GENERATION @ .
-        _lrc-owner SREF.PROVIDER @ ?DUP IF
-            ."  provider=" DUP SCONF-OUTCOME .
-            ." /" DUP SCONF-DETAIL .
-            ." /" DUP SCONF-CLEANUP-ERROR@ .
-            SCONF.CONTEXT @ DUP _SCS.C.RESOURCE @
-            ."  hres=" DUP HRES-STATE@ .
-            ." /" DUP HRES-OUTCOME@ .
-            ." /" DUP HRES-DETAIL@ .
-            ." /" HRES-CLEANUP@ .
-            _SCS.C.TLS @
-            ."  tls=" DUP KDOSTLS.STATE @ .
-            ." /" DUP KDOSTLS.LAST-ERROR @ .
-            ." /" DUP KDOSTLS.NATIVE-ERROR @ .
-            ." /" KDOSTLS.CLEANUP-ERROR @ .
-        THEN CR TX-FLUSH
-    THEN
-    _lrc-status @ SREF-S-OK = _lrc-assert ;
-
-: _lrc-durable-accepted?  ( -- flag )
-    _lrc-durable @ STREAMS-OBSERVATION-CHECKPOINT-SIZE
-        _lrc-owner SREF.STORE STREAMS-OBSERVATION-STORE-LOAD
-        OSTORE-S-OK <> IF 0 EXIT THEN
-    _lrc-source SSOURCE.ID _lrc-durable @ OCHK-SOURCE-FIND
-    DUP 0= IF DROP 0 EXIT THEN
-    OCS.STATE @ OCHK-ATTEMPT-ACCEPTED = ;
-
-: _lrc-durable=live?  ( -- flag )
-    _lrc-durable @ STREAMS-OBSERVATION-CHECKPOINT-SIZE
-        _lrc-owner SREF.STORE STREAMS-OBSERVATION-STORE-LOAD
-        OSTORE-S-OK <> IF 0 EXIT THEN
-    _lrc-durable @ STREAMS-OBSERVATION-CHECKPOINT-SIZE
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT
-        STREAMS-OBSERVATION-CHECKPOINT-SIZE COMPARE 0= ;
-
-: _lrc-refresh-once  ( -- )
-    _lrc-source 9301 1 _lrc-owner STREAMS-REFRESH-OWNER-START
-        DUP _lrc-status ! SREF-S-OK <> IF
-            ." STREAMS CONFIGURED REFRESH LIVE START FAIL status="
-                _lrc-status @ .
-            ."  phase=" _lrc-owner SREF.PHASE @ .
-            ."  owner-status=" _lrc-owner SREF.LAST-STATUS @ .
-            ."  error=" _lrc-owner SREF.LAST-ERROR @ .
-            _lrc-owner SREF.PROVIDER @ ?DUP IF
-                ."  provider-outcome=" DUP SCONF-OUTCOME .
-                ."  detail=" SCONF-DETAIL .
-            THEN CR TX-FLUSH
-        THEN
-    _lrc-status @ SREF-S-OK = _lrc-assert
-    _lrc-owner STREAMS-REFRESH-OWNER-PHASE@
-        SREF-PHASE-ACTIVE = _lrc-assert
-    _lrc-head DUP 0<> _lrc-assert
-    OCS.STATE @ OCHK-ATTEMPT-ACCEPTED = _lrc-assert
-    _lrc-durable-accepted? _lrc-assert
-    _lrc-pump
-    _lrc-owner STREAMS-REFRESH-OWNER-PHASE@
-        SREF-PHASE-SUCCEEDED = _lrc-assert
-    _lrc-head DUP 0<> _lrc-assert
-    DUP OCS.STATE @ OCHK-ATTEMPT-SUCCEEDED = _lrc-assert
-    OCS.OUTCOME @ OCHK-O-OK = _lrc-assert
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.OBSERVATION-COUNT @ DUP 0> _lrc-assert
-    8 <= _lrc-assert
-    _lrc-owner SREF.XIO-OP XIOO.STATE @ XIO-STATE-RESET = _lrc-assert
-    _lrc-service XIO-ACTIVE? 0= _lrc-assert
-    _lrc-service XIOS.RETAINED @ 0= _lrc-assert
-    _lrc-durable=live? _lrc-assert ;
-
-: _lrc-exercise  ( -- )
-    DEPTH _lrc-depth !
-    _lrc-roots
-    MTRUST-FREEZE DUP _lrc-status ! MTRUST-S-OK <> IF
-        ." STREAMS CONFIGURED REFRESH LIVE TRUST FAIL status=" _lrc-status @ .
-        ."  detail=" MTRUST-LAST-DETAIL@ . CR TX-FLUSH
-        0 _lrc-assert
-    THEN
-    MTRUST-FROZEN? _lrc-assert
-    MTRUST-COUNT@ 1 = _lrc-assert
-
-    10 64 0 2 IP-SET
-    10 64 0 1 GW-IP IP!
-    255 255 255 0 NET-MASK IP!
-    8 8 8 8 DNS-SERVER-IP IP!
-
-    \ Match the owner contracts' bounded eight-MiB RAM VFS arena.  The live
-    \ gate persists both alternating checkpoint slots and their transactional
-    \ staging files, so a smaller test arena would qualify storage pressure
-    \ rather than the configured refresh lifecycle.
-    8388608 A-XMEM ARENA-NEW DUP IF 2DROP -4105 THROW THEN DROP
-    VFS-RAM-BINDING 0 VFS-NEW ?DUP IF THROW THEN
-        DUP _lrc-vfs ! 0= IF -4106 THROW THEN
-    _lrc-service XIO-SERVICE-INIT XIO-S-OK = _lrc-assert
-    -1 _lrc-service-live !
-    _lrc-source-init
-    STREAMS-OBSERVATION-CHECKPOINT-SIZE ALLOCATE
-        DUP IF 2DROP -4107 THROW THEN DROP _lrc-durable !
-    STREAMS-OBSERVATION-STORE-TARGET$
-    _lrc-vfs @ 0 _lrc-service ['] _lrc-factory _lrc-owner
-        STREAMS-REFRESH-OWNER-INIT SREF-S-OK = _lrc-assert
-    _lrc-owner STREAMS-REFRESH-OWNER-AVAILABLE? _lrc-assert
-
-    _lrc-refresh-once
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.OBSERVATION-COUNT @ _lrc-first-count !
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.GENERATION @ _lrc-first-generation !
-
-    _lrc-owner STREAMS-REFRESH-OWNER-RELEASE SREF-S-OK = _lrc-assert
-    STREAMS-OBSERVATION-STORE-TARGET$
-    _lrc-vfs @ 0 _lrc-service ['] _lrc-factory _lrc-owner
-        STREAMS-REFRESH-OWNER-INIT SREF-S-OK = _lrc-assert
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT OCHK-VALID? _lrc-assert
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.OBSERVATION-COUNT @ _lrc-first-count @ = _lrc-assert
-    _lrc-owner STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.GENERATION @ _lrc-first-generation @ = _lrc-assert
-    _lrc-durable=live? _lrc-assert
-    _lrc-stack ;
-
-: _lrc-cleanup  ( -- )
-    _lrc-owner STREAMS-REFRESH-OWNER-VALID? IF
-        _lrc-owner STREAMS-REFRESH-OWNER-RELEASE SREF-S-OK <> IF
-            1 _lrc-cleanup-fails +!
-        THEN
-    THEN
-    _lrc-service-live @ IF
-        _lrc-service XIO-SERVICE-FINI XIO-S-OK <> IF
-            1 _lrc-cleanup-fails +!
-        ELSE
-            0 _lrc-service-live !
-        THEN
-    THEN
-    _lrc-vfs @ ?DUP IF VFS-DESTROY 0 _lrc-vfs ! THEN
-    _lrc-durable @ ?DUP IF
-        DUP STREAMS-OBSERVATION-CHECKPOINT-SIZE 0 FILL FREE
-        0 _lrc-durable !
-    THEN ;
-
-: _lrc-run  ( -- )
-    0 _lrc-checks ! 0 _lrc-cleanup-fails ! 0 _lrc-run-ior !
-    0 _lrc-vfs ! 0 _lrc-service-live ! 0 _lrc-durable !
-    _lrc-owner STREAMS-REFRESH-OWNER-SIZE 0 FILL
-    ['] _lrc-exercise CATCH _lrc-run-ior !
-    _lrc-cleanup
-    _lrc-run-ior @ 0= _lrc-cleanup-fails @ 0= AND IF
-        ." STREAMS CONFIGURED REFRESH LIVE PASS " _lrc-checks @ . CR TX-FLUSH
-    ELSE
-        ." STREAMS CONFIGURED REFRESH LIVE FAIL exercise="
-            _lrc-run-ior @ . ."  cleanup=" _lrc-cleanup-fails @ . CR
-        ." phase=" _lrc-owner SREF.PHASE @ .
-        ."  status=" _lrc-owner SREF.LAST-STATUS @ .
-        ."  error=" _lrc-owner SREF.LAST-ERROR @ .
-        ."  native=" TLS-CONNECT-LAST-ERROR @ .
-        ." /" TLS-CERT-LAST-ERROR @ . CR TX-FLUSH ABORT
-    THEN ;
-
-_lrc-run
-""",
-    ready_markers=("STREAMS CONFIGURED REFRESH LIVE PASS",),
-    stable_markers=("STREAMS CONFIGURED REFRESH LIVE PASS",),
-    failure_markers=(
-        "STREAMS CONFIGURED REFRESH LIVE ASSERT",
-        "STREAMS CONFIGURED REFRESH LIVE FAIL",
-        "exception",
-        "EVALUATE depth limit exceeded",
-    ),
-    linked=True,
-    link_chunk_bytes=64 * 1024,
-    requires_network=True,
-    include_large_sample=False,
-)
 
 
 PROFILES["gate2a-contracts"] = Profile(

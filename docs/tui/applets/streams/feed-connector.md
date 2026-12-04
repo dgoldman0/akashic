@@ -131,9 +131,10 @@ whose window then moves by a hundred items, which takes several
 transactions of departures; a refresh refused for room with its bytes named
 and departed rows retired after it; the items' events; and a cold reopen
 whose unconditional refresh finds nothing new. It passes 270 checks in
-3,741,228,523 guest steps and 192.95 seconds, within its 5,000,000,000-step
+3,744,580,085 guest steps and 192.83 seconds, within its 5,000,000,000-step
 ceiling.
 
-The Streams applet does not use the connector yet: its configured sources
-still refresh through the older provider and refresh owner, which the move
-of feed sources onto the runtime replaces.
+Streams' feed sources ([`feed-sources.md`](feed-sources.md)) refresh
+through the connector: each source makes its connector at its first refresh,
+and the owner runs the sources' fetches one at a time on the external I/O
+service of the applet's host.

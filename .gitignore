@@ -183,18 +183,9 @@ local_testing/*
 !local_testing/library-index-keys.f
 !local_testing/interop-construction-contracts.f
 !local_testing/hres-contracts.f
-!local_testing/streams-observation.f
-!local_testing/streams-observation-store.f
-!local_testing/streams-syndec.f
-!local_testing/streams-syndication-http.f
-!local_testing/streams-refresh-owner.f
-!local_testing/streams-manual-refresh.f
 !local_testing/streams-sr2-runtime.f
 !local_testing/test_streams_sr2_runtime.py
 !local_testing/test_streams_sr2_static.py
-!local_testing/desk-gate0-baseline.f
-!local_testing/generate_desk_gate0_fixtures.py
-!local_testing/test_desk_gate0_baseline.py
 !local_testing/generate_ext4_profile_fixtures.py
 !local_testing/test_ext4_profile.py
 !local_testing/test_vfs_ext4.py
@@ -258,8 +249,6 @@ local_testing/fixtures/atproto/*
 !local_testing/fixtures/streams/**
 !local_testing/fixtures/syndication/
 !local_testing/fixtures/syndication/**
-!local_testing/fixtures/desk-gate0/
-!local_testing/fixtures/desk-gate0/**
 !local_testing/fixtures/slh-dsa/
 !local_testing/fixtures/slh-dsa/**
 !local_testing/fixtures/test262/

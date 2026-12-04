@@ -18,8 +18,8 @@ the place is writable, and hands the store that folder or a path
 composed under it; the store writes by path inside it, as the
 persistence and replacement libraries below it take an instance and a
 path.  Those store modules are named below.  The repositories spell no
-path from the volume's root, and no other applet module opens one of
-Streams' stores at its default in the volume's root.  KDOS names ignore
+path from the volume's root, and no other applet module opens Streams'
+draft store at its default in the volume's root.  KDOS names ignore
 case, so the checks do too, and they read code, not comments.
 """
 
@@ -46,19 +46,17 @@ PATH_WRITES = re.compile(
 LAYOUT_STORES = {
     "library/repository.f",
     "streams/draft-store.f",
-    "streams/observation-store.f",
-    "streams/source-store.f",
 }
 
 # The repositories, which compose every path of their layout under the
 # folder they are given.
 REPOSITORIES = ("library/repository.f",)
 
-# A Streams store's default in the volume's root: the plain INIT and the
+# The draft store's default in the volume's root: the plain INIT and the
 # target it opens.
 ROOT_DEFAULTS = re.compile(
     r"(?<![A-Za-z0-9_?!@$./-])"
-    r"STREAMS-(?:DRAFT|SOURCE|OBSERVATION)-STORE-(?:INIT|TARGET\$)"
+    r"STREAMS-DRAFT-STORE-(?:INIT|TARGET\$)"
     r"(?![A-Za-z0-9_?!@$./-])",
     re.IGNORECASE,
 )
@@ -113,9 +111,8 @@ def test_the_patterns_read_code_and_whole_names() -> None:
     assert path_writes("REQUIRE ../../../utils/fs/vfs-copy.f") == []
 
     assert lines_naming(ROOT_DEFAULTS, "vfs s STREAMS-DRAFT-STORE-INIT") != []
-    assert lines_naming(ROOT_DEFAULTS, "streams-source-store-target$ v s") != []
-    assert lines_naming(ROOT_DEFAULTS, "a u v s STREAMS-SOURCE-STORE-INIT-AT") == []
-    assert lines_naming(ROOT_DEFAULTS, "STREAMS-OBSERVATION-STORE-NAME$") == []
+    assert lines_naming(ROOT_DEFAULTS, "streams-draft-store-target$ v s") != []
+    assert lines_naming(ROOT_DEFAULTS, "a u v s STREAMS-DRAFT-STORE-INIT-AT") == []
     assert lines_naming(ROOT_DEFAULTS, "\\ not STREAMS-DRAFT-STORE-INIT") == []
 
     assert lines_naming(ROOT_LITERAL, ": P  S\" /library/root-0\" ;") != []

@@ -221,20 +221,33 @@ STREAMS_CARDS = (
     ("kai.test  2026-07-14T10:31:00-04:00", STREAMS_OTHER_TEXT, ""),
 )
 STREAMS_CONTEXT_MARKER = "Retained timeline context (partial)"
+# Streams opens on its Timeline, empty before any source.
+STREAMS_EMPTY_TIMELINE = "No sources yet"
 # A feed source the journey adds in Streams' Sources view: its card's
-# fields, enabled at revision 1 and then switched off at revision 2.  The
-# fourth says how its last refresh went, which depends on the refreshes
-# Desk composes, not on the card.
+# fields, labelled with its host and enabled at revision 1, then after a
+# refresh of the recorded feed Desk composes, and switched off at
+# revision 2.  The fourth field says how its last refresh went.
 STREAMS_NO_SOURCES = "No sources configured"
 STREAMS_FEED_PROMPT = "HTTPS feed URL:"
 STREAMS_FEED_URL = "https://example.test/streams/feed.xml"
+STREAMS_SOURCE_LABEL = "example.test"
 STREAMS_SOURCE_CARD = (
-    "Syndication feed",
-    "syndication / auto  revision 1",
+    STREAMS_SOURCE_LABEL,
+    "feed  revision 1",
     STREAMS_FEED_URL,
-    "last ",
-    "no retained observations",
+    "never refreshed",
+    "no items yet",
 )
+STREAMS_REFRESHED_CARD = (
+    STREAMS_SOURCE_LABEL,
+    "feed  revision 1",
+    STREAMS_FEED_URL,
+    "refreshed  2 items  2 new  0 changed",
+    "latest Café 東京 status",
+)
+# The recorded feed's items as the Timeline's events open: marked New,
+# from the source.
+STREAMS_EVENT_HEAD = "New  " + STREAMS_SOURCE_LABEL
 
 
 def _source_card_reads(fields: tuple[str, ...], card: tuple[str, ...]) -> bool:
@@ -2852,26 +2865,29 @@ class DamagedPictureJourney(_AppletJourney):
 
 
 class StreamsAloneJourney(_AppletJourney):
-    """Desk with Streams and a fixed feed: select a reply and open its
-    context, through item events on Streams' cards, then add a feed source
-    and switch it off through its card's check box.
+    """Desk with Streams, a fixed Bluesky page and a recorded feed: open
+    the Bluesky page, select a reply and open its context through item
+    events on Streams' cards, then add a feed source, refresh it, switch it
+    off through its card's check box, and find its items on the Timeline.
 
-    The timeline is a CARDS item view of three text fields per post: its
-    author and time, its text, and "reply" when it replies.  The web link
-    in the first post's text is a LINK style run.  A SELECT on the reply's
-    card selects it; an OPEN on it opens its context, a second CARDS view
-    holding only the thread's two posts with the reply selected.  CELL shows
-    the cards throughout.
+    Streams opens on its Timeline, empty before any source; B opens the
+    Bluesky page.  The page is a CARDS item view of three text fields per
+    post: its author and time, its text, and "reply" when it replies.  The
+    web link in the first post's text is a LINK style run.  A SELECT on the
+    reply's card selects it; an OPEN on it opens its context, a second
+    CARDS view holding only the thread's two posts with the reply
+    selected.  CELL shows the cards throughout.
 
     S opens the Sources view, empty at first; F asks for a feed's address
     in a prompt.  The new source is a checkable card, checked because it
-    is enabled; a CHECK on it disables it, at its next revision.  Escape
-    returns to the timeline.
+    is enabled; R refreshes it through the recorded feed, and its card says
+    how; a CHECK on it disables it, at its next revision.  Escape returns
+    to the Timeline, whose cards are the feed's items, marked New.
     """
 
     focus_marker = STREAMS_ALONE_FOCUS_MARKER
-    (READY, SELECTED, OPENED, SOURCES, PROMPT, TYPED, SOURCE, UNCHECKED,
-     BACK) = range(9)
+    (READY, BLUESKY, SELECTED, OPENED, SOURCES, PROMPT, TYPED, SOURCE,
+     REFRESHED, UNCHECKED, BACK) = range(11)
 
     @property
     def final_stage(self) -> int:
@@ -2879,7 +2895,7 @@ class StreamsAloneJourney(_AppletJourney):
 
     @property
     def final_cell_markers(self) -> tuple[str, ...]:
-        return (self.focus_marker, STREAMS_REPLY_TEXT)
+        return (self.focus_marker, STREAMS_EVENT_HEAD)
 
     @staticmethod
     def _sources(projection, bounds):
@@ -2899,10 +2915,19 @@ class StreamsAloneJourney(_AppletJourney):
     def _source_steps(self, offer, generation, projection, sender, bounds) -> JourneyProgress:
         if self.stage == self.BACK:
             cards = self._cards(projection)
-            if cards is None or self._posts(cards) != list(STREAMS_CARDS):
-                return self._wait("the timeline after Escape")
-            _require_cell_text_in(offer, STREAMS_REPLY_TEXT, bounds, _WHERE)
-            return self._done("streams-timeline-again", offer)
+            if cards is None or any(
+                item.state & ItemState.CHECKABLE for item in cards.content.items
+            ):
+                return self._wait("the Timeline after Escape")
+            heads = [item.fields[0].text for item in cards.content.items]
+            if len(heads) != 2 or not all(
+                head.startswith(STREAMS_EVENT_HEAD) for head in heads
+            ):
+                raise PhysicalDesktopAcceptanceError(
+                    f"Streams' Timeline cards open with {heads!r}"
+                )
+            _require_cell_text_in(offer, STREAMS_EVENT_HEAD, bounds, _WHERE)
+            return self._done("streams-timeline-events", offer)
         prompt = _prompt_claim(projection, STREAMS_FEED_PROMPT, bounds)
         if self.stage == self.SOURCES:
             if not _residual_contains(projection, STREAMS_NO_SOURCES, bounds):
@@ -2942,20 +2967,29 @@ class StreamsAloneJourney(_AppletJourney):
                 raise PhysicalDesktopAcceptanceError(
                     "Streams' new source did not begin enabled"
                 )
-            _require_cell_text_in(offer, "[x] Syndication feed", bounds, _WHERE)
-            return self._step("streams-source-added", "item_check",
+            _require_cell_text_in(offer, "[x] " + STREAMS_SOURCE_LABEL, bounds, _WHERE)
+            return self._step("streams-source-added", "send_key", "r",
+                              self.REFRESHED, offer, generation, sender)
+        if self.stage == self.REFRESHED:
+            if not fields[3].startswith("refreshed"):
+                return self._wait("the source's refresh of the recorded feed")
+            if not _source_card_reads(fields, STREAMS_REFRESHED_CARD):
+                raise PhysicalDesktopAcceptanceError(
+                    f"Streams' refreshed source card reads {fields!r}"
+                )
+            return self._step("streams-source-refreshed", "item_check",
                               sources.value(item.item_key), self.UNCHECKED, offer,
                               generation, sender)
         if item.state & ItemState.CHECKED:
             return self._wait("the source switched off by its check box")
-        switched = (STREAMS_SOURCE_CARD[0],
-                    STREAMS_SOURCE_CARD[1].replace("revision 1", "revision 2"),
-                    *STREAMS_SOURCE_CARD[2:])
+        switched = (STREAMS_REFRESHED_CARD[0],
+                    STREAMS_REFRESHED_CARD[1].replace("revision 1", "revision 2"),
+                    *STREAMS_REFRESHED_CARD[2:])
         if not _source_card_reads(fields, switched):
             raise PhysicalDesktopAcceptanceError(
                 f"Streams' switched-off source card reads {fields!r}"
             )
-        _require_cell_text_in(offer, "[ ] Syndication feed", bounds, _WHERE)
+        _require_cell_text_in(offer, "[ ] " + STREAMS_SOURCE_LABEL, bounds, _WHERE)
         return self._step("streams-source-switched-off", "send_key", "escape",
                           self.BACK, offer, generation, sender)
 
@@ -3019,6 +3053,11 @@ class StreamsAloneJourney(_AppletJourney):
         bounds = _desk_content_bounds(projection)
         if self.stage >= self.SOURCES:
             return self._source_steps(offer, generation, projection, sender, bounds)
+        if self.stage == self.READY:
+            if not _residual_contains(projection, STREAMS_EMPTY_TIMELINE, bounds):
+                return self._wait("Streams' empty Timeline")
+            return self._step("streams-timeline-empty", "send_key", "b",
+                              self.BLUESKY, offer, generation, sender)
         cards = self._cards(projection)
         if cards is None:
             return self._wait("Streams' cards")
@@ -3031,9 +3070,9 @@ class StreamsAloneJourney(_AppletJourney):
             ),
             None,
         )
-        if self.stage == self.READY:
+        if self.stage == self.BLUESKY:
             if context:
-                raise PhysicalDesktopAcceptanceError("Streams started in a context")
+                raise PhysicalDesktopAcceptanceError("Streams opened a context")
             self._check_timeline(cards)
             _require_cell_text_in(offer, STREAMS_REPLY_TEXT, bounds, _WHERE)
             _require_cell_text_in(offer, STREAMS_LINK, bounds, _WHERE)

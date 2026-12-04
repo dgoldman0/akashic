@@ -88,16 +88,16 @@ EXPECTED_FACETS: Final = {
     "CHAT": frozenset(),
     "READ": frozenset(
         {
-            "streams.source.query",
-            "streams.source.read",
+            "streams.connector.query",
+            "streams.connector.read",
             "library.status",
             "streams.burrow.status",
         }
     ),
     "ASSIST": frozenset(
         {
-            "streams.source.query",
-            "streams.source.read",
+            "streams.connector.query",
+            "streams.connector.read",
             "library.status",
             "library.document.create",
             "library.collection.create",
@@ -106,8 +106,8 @@ EXPECTED_FACETS: Final = {
     ),
     "OPERATOR": frozenset(
         {
-            "streams.source.query",
-            "streams.source.read",
+            "streams.connector.query",
+            "streams.connector.read",
             "library.status",
             "library.document.create",
             "library.collection.create",

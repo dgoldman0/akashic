@@ -103,7 +103,11 @@ from rich_terminal_applet_journeys import (
     STREAMS_NO_SOURCES,
     STREAMS_REPLY_TEXT,
     STREAMS_ROOT_TEXT,
+    STREAMS_EMPTY_TIMELINE,
+    STREAMS_EVENT_HEAD,
+    STREAMS_REFRESHED_CARD,
     STREAMS_SOURCE_CARD,
+    STREAMS_SOURCE_LABEL,
     FEXP_PHOTO,
     FEXP_PHOTO_FACTS,
     FEXP_PHOTO_SIZE,
@@ -158,7 +162,7 @@ COLS = acceptance_runner.CANONICAL_DESKTOP_COLS
 ROWS = acceptance_runner.CANONICAL_DESKTOP_ROWS
 PAD_READY = ("Selection", "Untitled")
 DAYBOOK_READY = ("Entry",)
-STREAMS_READY = ("STREAMS", "T thread")
+STREAMS_READY = ("STREAMS", "B Bluesky")
 EDITOR_ROW = 4
 EDITOR_COL = 5
 PROMPT_ROW = 82
@@ -1031,6 +1035,39 @@ def _streams_frame(cards, *, context: bool = False):
     return replace(_screen(rows, ()), semantic_item_view_claims=(cards,))
 
 
+def _timeline_frame(cards=None):
+    """Streams' Timeline: empty before any source, else the events' CARDS."""
+
+    rows = {
+        1: "  STREAMS",
+        2: "  R refresh | arrows select | / search | S sources | B Bluesky | C draft",
+        ROWS - 1: "[1:Streams*]",
+    }
+    if cards is None:
+        rows[4] = "  " + STREAMS_EMPTY_TIMELINE + ". Press S, then F to add a feed."
+    return replace(_screen(rows, ()), semantic_item_view_claims=(cards,) if cards else ())
+
+
+EVENTS_ID = 30_004
+
+
+def _events_cards(heads):
+    items = tuple(
+        ViewItem(row + 1, 0, row, 0,
+                 ItemState.SELECTED if row == 0 else ItemState(0), ItemRole.ITEM,
+                 (ItemField(head), ItemField(f"Item {row}"),
+                  ItemField(f"https://example.test/item/{row}")))
+        for row, head in enumerate(heads)
+    )
+    return acceptance_runner._SemanticItemViewClaim(
+        ControlIdentity(1, 1, EVENTS_ID), 0, 3, COLS, ROWS - 4,
+        ItemViewContent(
+            1, ItemViewRole.CARDS, ItemViewFlag(0),
+            (ItemColumn(ItemColumnKind.TEXT),) * 3, len(items), 0, len(items), items,
+        ),
+    )
+
+
 def _streams_offer(*, context: bool = False):
     placements = [(5, 3, STREAMS_ROOT_TEXT), (8, 3, STREAMS_REPLY_TEXT)]
     if context:
@@ -1044,6 +1081,9 @@ def test_streams_alone_selects_and_opens_a_reply_through_its_cards() -> None:
     timeline = _streams_offer()
     context = _streams_offer(context=True)
     steps = (
+        (_cell_offer(1, ()), _timeline_frame()),
+        # The B has not reached Streams yet.
+        (_cell_offer(1, ()), _timeline_frame()),
         (timeline, _streams_frame(_streams_cards(STREAMS_CARDS, 0, TIMELINE_ID))),
         # The SELECT has not reached Streams yet.
         (timeline, _streams_frame(_streams_cards(STREAMS_CARDS, 0, TIMELINE_ID))),
@@ -1059,6 +1099,8 @@ def test_streams_alone_selects_and_opens_a_reply_through_its_cards() -> None:
     )
     results = _run(journey, steps)
     assert [(result.milestone, sent) for result, sent in results] == [
+        ("streams-timeline-empty", [("send_key", "b")]),
+        (None, []),
         ("streams-cards-shown", [("item_select", f"1,1,{TIMELINE_ID},2")]),
         (None, []),
         ("streams-reply-selected", [("item_open", f"1,1,{TIMELINE_ID},2")]),
@@ -1071,12 +1113,12 @@ def test_streams_alone_selects_and_opens_a_reply_through_its_cards() -> None:
 SOURCES_ID = 30_003
 
 
-def _source_cards(*, checked: bool, revision: int):
-    """Streams' one source card, a checkable card checked when CHECKED."""
+def _source_cards(*, checked: bool, revision: int, refreshed: bool = False):
+    """Streams' one source card, a checkable card checked when CHECKED, as
+    it reads before or after its refresh."""
 
-    fields = list(STREAMS_SOURCE_CARD)
+    fields = list(STREAMS_REFRESHED_CARD if refreshed else STREAMS_SOURCE_CARD)
     fields[1] = fields[1].replace("revision 1", f"revision {revision}")
-    fields[3] = "last never refreshed"
     state = ItemState.SELECTED | ItemState.CHECKABLE
     if checked:
         state |= ItemState.CHECKED
@@ -1094,22 +1136,23 @@ def _source_cards(*, checked: bool, revision: int):
 def _sources_frame(*, cards=None, prompt=None, empty: bool = False):
     rows = {
         1: "  STREAMS",
-        2: "  F feed | P page | B auth AT | R refresh | E toggle",
+        2: "  F feed | R refresh | E toggle | O on open | N name | D remove | Esc timeline",
         ROWS - 1: "[1:Streams*]",
     }
     if empty:
-        rows[4] = "  " + STREAMS_NO_SOURCES + ". F feed | P page | B authenticated AT."
+        rows[4] = "  " + STREAMS_NO_SOURCES + ". F adds a feed."
     frame = replace(_screen(rows, ()), semantic_item_view_claims=(cards,) if cards else ())
     return _held(frame, prompt) if prompt else frame
 
 
-def test_streams_alone_adds_a_source_and_switches_it_off_by_its_check_box() -> None:
+def test_streams_alone_adds_refreshes_and_switches_off_a_source() -> None:
     journey = StreamsAloneJourney(STREAMS_READY)
     journey._lineage = journey._offer_lineage(_cell_offer(1, ()), 9)
     journey.stage = StreamsAloneJourney.SOURCES
     blank = _cell_offer(1, ())
-    checked = _cell_offer(1, ((3, 1, "[x] Syndication feed"),))
-    unchecked = _cell_offer(1, ((3, 1, "[ ] Syndication feed"),))
+    checked = _cell_offer(1, ((3, 1, "[x] " + STREAMS_SOURCE_LABEL),))
+    unchecked = _cell_offer(1, ((3, 1, "[ ] " + STREAMS_SOURCE_LABEL),))
+    heads = (STREAMS_EVENT_HEAD + "  Wed, 03 Dec 2026", STREAMS_EVENT_HEAD)
     prompt_row = ROWS - 2
     steps = (
         (blank, _sources_frame(empty=True)),
@@ -1119,12 +1162,20 @@ def test_streams_alone_adds_a_source_and_switches_it_off_by_its_check_box() -> N
         (blank, _sources_frame(
             prompt=_prompt(STREAMS_FEED_PROMPT, STREAMS_FEED_URL, row=prompt_row))),
         (checked, _sources_frame(cards=_source_cards(checked=True, revision=1))),
-        # The CHECK has not reached Streams yet.
+        # The refresh has not ended yet.
         (checked, _sources_frame(cards=_source_cards(checked=True, revision=1))),
-        (unchecked, _sources_frame(cards=_source_cards(checked=False, revision=2))),
+        (checked, _sources_frame(
+            cards=_source_cards(checked=True, revision=1, refreshed=True))),
+        # The CHECK has not reached Streams yet.
+        (checked, _sources_frame(
+            cards=_source_cards(checked=True, revision=1, refreshed=True))),
+        (unchecked, _sources_frame(
+            cards=_source_cards(checked=False, revision=2, refreshed=True))),
         # Escape has not reached Streams yet.
-        (unchecked, _sources_frame(cards=_source_cards(checked=False, revision=2))),
-        (_streams_offer(), _streams_frame(_streams_cards(STREAMS_CARDS, 0, TIMELINE_ID))),
+        (unchecked, _sources_frame(
+            cards=_source_cards(checked=False, revision=2, refreshed=True))),
+        (_cell_offer(1, ((3, 1, STREAMS_EVENT_HEAD),)),
+         _timeline_frame(_events_cards(heads))),
     )
     results = _run(journey, steps)
     assert [(result.milestone, sent) for result, sent in results] == [
@@ -1132,14 +1183,16 @@ def test_streams_alone_adds_a_source_and_switches_it_off_by_its_check_box() -> N
         ("streams-feed-prompt", [("send_text", STREAMS_FEED_URL)]),
         (None, []),
         ("streams-feed-typed", [("send_key", "enter")]),
-        ("streams-source-added", [("item_check", f"1,1,{SOURCES_ID},1")]),
+        ("streams-source-added", [("send_key", "r")]),
+        (None, []),
+        ("streams-source-refreshed", [("item_check", f"1,1,{SOURCES_ID},1")]),
         (None, []),
         ("streams-source-switched-off", [("send_key", "escape")]),
         (None, []),
-        ("streams-timeline-again", []),
+        ("streams-timeline-events", []),
     ]
     assert results[-1][0].complete
-    assert journey.final_cell_markers == ("[1:Streams*]", STREAMS_REPLY_TEXT)
+    assert journey.final_cell_markers == ("[1:Streams*]", STREAMS_EVENT_HEAD)
 
 
 def test_streams_alone_refuses_a_source_card_that_reads_wrong() -> None:
@@ -1149,14 +1202,14 @@ def test_streams_alone_refuses_a_source_card_that_reads_wrong() -> None:
     journey = StreamsAloneJourney(STREAMS_READY)
     journey._lineage = journey._offer_lineage(_cell_offer(1, ()), 9)
     journey.stage = StreamsAloneJourney.SOURCE
-    offer = _cell_offer(1, ((3, 1, "[x] Syndication feed"),))
+    offer = _cell_offer(1, ((3, 1, "[x] " + STREAMS_SOURCE_LABEL),))
     off = _sources_frame(cards=_source_cards(checked=False, revision=1))
     with pytest.raises(PhysicalDesktopAcceptanceError, match="begin enabled"):
         journey.after_present(offer, 9, off, sender)
     later = _sources_frame(cards=_source_cards(checked=True, revision=2))
     with pytest.raises(PhysicalDesktopAcceptanceError, match="new source card reads"):
         journey.after_present(offer, 9, later, sender)
-    stale = _cell_offer(1, ((3, 1, "[x] Syndication feed"),
+    stale = _cell_offer(1, ((3, 1, "[x] " + STREAMS_SOURCE_LABEL),
                             (ROWS - 2, 1, STREAMS_FEED_PROMPT + " " + STREAMS_FEED_URL)))
     added = _sources_frame(cards=_source_cards(checked=True, revision=1))
     with pytest.raises(PhysicalDesktopAcceptanceError, match="closed feed prompt"):
@@ -1169,6 +1222,7 @@ def test_streams_alone_requires_the_link_run_and_a_select_that_stays() -> None:
 
     journey = StreamsAloneJourney(STREAMS_READY)
     journey._lineage = journey._offer_lineage(_cell_offer(1, ()), 9)
+    journey.stage = StreamsAloneJourney.BLUESKY
     unlinked = _streams_frame(_streams_cards(STREAMS_CARDS, 0, TIMELINE_ID, link=False))
     with pytest.raises(PhysicalDesktopAcceptanceError, match="web link"):
         journey.after_present(_streams_offer(), 9, unlinked, sender)

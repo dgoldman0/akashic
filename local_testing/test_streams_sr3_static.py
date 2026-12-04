@@ -808,9 +808,13 @@ def test_streams_sr3_operational_contract_is_linked_and_complete() -> None:
         "sr2 and deterministic offline sr3 operational durability are complete"
         in normalized_integration
     )
-    assert "offline sr3 operational durability" in normalized_streams
-    assert "applet and live-system composition remain unearned" in (
-        normalized_streams
+    assert (
+        "feed sources and their events run on the sr3 store"
+        in normalized_streams
+    )
+    assert (
+        "live http/tls connectivity and hardware parity remain unearned"
+        in normalized_streams
     )
     assert "one bounded durable egress outbox" in normalized_sr3
     assert "current root and semantic codecs" in normalized_sr3
@@ -845,6 +849,7 @@ def test_streams_sr3_operational_contract_is_linked_and_complete() -> None:
         "runtime composition and physical compaction remain",
         "the spool is still standalone",
         "does not complete sr3",
+        "applet and live-system composition remain unearned",
     ):
         assert stale not in normalized_streams
     for document in (

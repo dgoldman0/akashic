@@ -168,9 +168,9 @@ def _assert_static_contracts() -> None:
         "STREAMS-BURROW-APPLET-CAPABILITY-COUNT CAP-DESC * MOVE"
         in burrow_cap_setup
     )
-    assert "_STM-BURROW-BUILD? [IF] 19 [ELSE] 15 [THEN]" in streams
-    assert "STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 15 * +" in streams
-    assert "STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 18 * +" in streams
+    assert "_STM-BURROW-BUILD? [IF] 23 [ELSE] 19 [THEN]" in streams
+    assert "STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 19 * +" in streams
+    assert "STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 22 * +" in streams
 
     init = _word_body(streams, "STREAMS-INIT-CB")
     tick = _word_body(streams, "STREAMS-TICK-CB")
@@ -182,7 +182,7 @@ def _assert_static_contracts() -> None:
     assert close.count("_STM-BURROW-QUIESCE?") == 1
     assert close.index("_STM-BURROW-QUIESCE?") < close.index("APP-CLOSE-D-ALLOW")
     assert shutdown.count("_STM-BURROW-RELEASE") == 1
-    assert shutdown.index("_STM-BURROW-RELEASE") < shutdown.index("_STM-CONFIGURED-RELEASE")
+    assert shutdown.index("_STM-BURROW-RELEASE") < shutdown.index("_STM-FEEDS-RELEASE")
     assert "_STM-OWNER-TOUCH" not in invalidator
 
     # Visible control and status wiring is checked from the actual UIDL, not

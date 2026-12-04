@@ -109,7 +109,7 @@ def _assert_static_contracts() -> None:
     assert "4 CONSTANT STREAMS-BURROW-CAPABILITY-COUNT" in rabbit
     assert "[DEFINED] STREAMS-BURROW-CAPABILITY-COUNT [IF]" in streams
     assert "CONSTANT _STM-BURROW-BUILD?" in streams
-    assert "_STM-BURROW-BUILD? [IF] 19 [ELSE] 15 [THEN]" in streams
+    assert "_STM-BURROW-BUILD? [IF] 23 [ELSE] 19 [THEN]" in streams
     for word in (
         "STREAMS-BURROW-COMPOSITION-STATE!",
         "STREAMS-INIT-CB",
@@ -131,7 +131,7 @@ def _assert_static_contracts() -> None:
         "STREAMS-SHUTDOWN-CB",
         "CINST-FREE",
         "HEAP-FREE-BYTES _SBL-HEAP-BASELINE @ =",
-        "STREAMS-COMP-DESC COMP.CAPS-N @ 19 =",
+        "STREAMS-COMP-DESC COMP.CAPS-N @ 23 =",
     ):
         assert marker in fixture
     for phase, _, _ in CONTRACT_STAGES:
@@ -169,7 +169,7 @@ def _autoexec() -> str:
     lines = [
         "\\ autoexec.f - real Streams Burrow lifecycle callbacks\n",
         "ENTER-USERLAND\n",
-        # The order is semantic: Streams selects its full 19-cap build only
+        # The order is semantic: Streams selects its full 23-cap build only
         # when the Rabbit extension has already defined its capability count.
         "REQUIRE tui/applets/streams/rabbit-capabilities.f\n",
         "REQUIRE tui/applets/streams/streams.f\n",

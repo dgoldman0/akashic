@@ -48,15 +48,12 @@ binds that folder once when it opens (`PFOLDER-BIND`) and composes the path
 under it. `STREAMS-DRAFT-STORE-INIT ( vfs store -- status )` selects
 `/streams-draft.bin` in the volume's root, the default the store's own
 contracts use; in the linked build Streams' home is that root, so its draft
-keeps that path. The source and observation stores follow the same pattern
-with `streams-sources.bin` and `streams-observation.bin`, the observation
-path reaching its store through `STREAMS-REFRESH-OWNER-INIT`.
+keeps that path. The sources' SR3 store opens in the same folder
+([`feed-sources.md`](feed-sources.md)).
 `STREAMS-DRAFT-STORE-READ-ONLY! ( flag store -- status )` marks the store's
 replacement read-only, as Streams does when its home is a read-only place:
-the store loads, and a save answers `SDSTORE-S-READ-ONLY`. Streams marks its
-source store (`STREAMS-SOURCE-STORE-READ-ONLY!`) and, through
-`STREAMS-REFRESH-OWNER-INIT`'s access argument, its observation store
-(`STREAMS-OBSERVATION-STORE-READ-ONLY!`) the same way.
+the store loads, and a save answers `SDSTORE-S-READ-ONLY`. The sources' store
+follows the home's access the same way.
 `STREAMS-DRAFT-STORE-PATH$` reports the configured target. No new caller
 should adopt either initializer as a general text-storage contract.
 

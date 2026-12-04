@@ -477,14 +477,13 @@ VARIABLE _atfv-io-n
     DUP 0= _atxr-assert DROP
     DUP _atfv-instance !
     \ This witness supplies its own authenticated connector.  The vertical
-    \ declares no places, so the instance has no home and the unrelated
-    \ configured-source repository and legacy public refresher stay in
-    \ their supported offline mode instead of opening on the auth fixture's
-    \ private vault VFS.
+    \ declares no places, so the instance has no home: its feed sources stay
+    \ closed and the legacy public refresher offline, instead of opening on
+    \ the auth fixture's private vault VFS.
     STREAMS-DESC APP.INIT-XT @ EXECUTE
     _atfv-instance @ CINST-STATE 0<> _atxr-assert
     _atfv-instance @ _STM-ACTIVATE
-    _atfv-instance @ STREAMS-SOURCE-STORAGE-READY? 0= _atxr-assert
+    _STM-FEEDS-OPEN? 0= _atxr-assert
     STREAMS-DESC APP.SHUTDOWN-XT @
         ['] STREAMS-SHUTDOWN-CB = _atxr-assert
     STREAMS-COMP-DESC COMP.STATE-FINI-XT @

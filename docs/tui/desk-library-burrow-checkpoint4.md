@@ -81,7 +81,7 @@ generation.
 | Access preset | Exact live rows | Tool budget | Required operations |
 | --- | ---: | ---: | --- |
 | Chat only | 0 | 0 | none |
-| Practice read only | 4 | 4 | `streams.source.query`, `streams.source.read`, `library.status`, `streams.burrow.status` |
+| Practice read only | 4 | 4 | `streams.connector.query`, `streams.connector.read`, `library.status`, `streams.burrow.status` |
 | Practice assist | 6 | 8 | the four read rows plus `library.document.create` and `library.collection.create` |
 | Practice Library Burrow | 9 | 12 | the six assist rows plus `streams.burrow.create`, `streams.burrow.start`, and `streams.burrow.stop` |
 
@@ -98,7 +98,7 @@ inspection:
 
 - `library.document.query` and `library.document.read` are absent from every
   ordinary Agent facet;
-- `streams.draft.publish` and `streams.source.refresh` are absent from this
+- `streams.draft.publish` and `streams.connector.refresh` are absent from this
   focused composition;
 - Assist lacks Burrow create, start, and stop;
 - Read lacks both Library creates and all Burrow mutations; and

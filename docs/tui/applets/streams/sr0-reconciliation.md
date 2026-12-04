@@ -156,8 +156,17 @@ network authority.
 | `page-snapshot.f` | Keep as an optional bounded acquisition/transform, not storage or event core |
 | `source-registry.f` | Recast stable identity, revision, bounds, and span validation as connector configuration; drop input-only/observation assumptions |
 
-Notification test payloads do not imply a production provider. There is
-currently no output connector, delivery ledger, or outbox implementation.
+Notification test payloads do not imply a production provider.
+
+These dispositions are settled for feeds. The feed connector
+([`feed-connector.md`](feed-connector.md)) and the feed sources
+([`feed-sources.md`](feed-sources.md)) took the place of `syndication-http.f`,
+`configured-provider.f`, `syndication-decode.f` and `source-registry.f`, which
+were removed with the source store, the refresh owner and the observation
+checkpoint and store. `page-snapshot.f` went with the source registry: watched
+pages had no refresh path and no data depended on them. `public-provider.f`
+stays until Bluesky authors become sources. The SR3 spool's outbox is the
+delivery ledger; no output connector uses it yet.
 
 ## L13 landed code disposition
 
@@ -229,6 +238,11 @@ historical evidence. Before eventual compatibility-reader removal, ask only
 whether the user has a real external prototype image or copy outside this
 workspace. If none exists, retire the old draft/source/observation formats
 without building a migration framework.
+
+No real Streams data exists outside the workspace, so the source and
+observation formats retired with their readers, their Gate 0 fixtures and the
+Gate 0 record when Streams' feed sources moved to the SR3 store. The draft
+format stays until posting moves to Pad.
 
 ## Directional capability families
 

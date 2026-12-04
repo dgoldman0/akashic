@@ -1,12 +1,21 @@
 \ =====================================================================
-\ streams.f - bounded information-integration applet
+\ streams.f - feed sources and their events, beside the Bluesky page
 \ =====================================================================
-\ Streams owns durable source configuration alongside its existing bounded
-\ feed page, local context, search, and drafts.  Source discovery is sanitized;
-\ source configuration never starts acquisition by itself.  When explicitly
-\ composed with Desk it may submit public Bluesky author-feed work through
-\ Desk's serialized external-I/O service.  It never starts network work
-\ during initialization or from an Observe surface.
+\ Streams keeps its user's feed sources in the SR3 store in its home's
+\ folder (feed-sources.f): each is an input connector whose subscription
+\ remembers what its feed last listed.  The Timeline shows the items of
+\ every source's last refresh, newest first, marked New or Changed against
+\ what the source listed before.  Refreshes run through Desk's external
+\ I/O service one at a time, when the user asks or, for a source set to
+\ refresh when Streams opens, as it opens; closing Streams cancels a fetch
+\ under way.  The composition lends the HTTPS ports a fetch leases
+\ (streams-online.f); the ordinary entry lends none, so its sources show
+\ what they last held and do not refresh.
+\
+\ The public Bluesky author page, its local context and search, and the
+\ local draft keep their own views until Bluesky authors become sources.
+\ Streams starts network work only when its user asks or set a source to
+\ refresh as Streams opens, and never from an Observe surface.
 \ =====================================================================
 
 PROVIDED akashic-tui-streams
@@ -36,10 +45,11 @@ REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/schema-common.f
 REQUIRE ../../../net/external-io.f
 REQUIRE ../../../math/random.f
+REQUIRE ../../../math/sha3.f
+REQUIRE ../../../utils/datetime.f
 REQUIRE public-provider.f
 REQUIRE draft-store.f
-REQUIRE source-store.f
-REQUIRE refresh-owner.f
+REQUIRE feed-sources.f
 
 \ The Burrow extension is deliberately preloaded by Rabbit-capable product
 \ profiles.  The canonical Desktop can still compile the ordinary Streams
@@ -69,9 +79,10 @@ BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 
 \ A post's card: its author and time, its text, and whether it replies.
 3 CONSTANT _STM-CARD-FIELDS
-\ A source's card: its label, its kind, format and revision, its endpoint,
-\ its last refresh, and its latest observation.  Its check box says
-\ whether it is enabled.
+\ An event's card: its mark, source and time, its title, and its link.
+3 CONSTANT _STM-EVENT-FIELDS
+\ A source's card: its label, its kind and settings, its URL, its last
+\ refresh, and its newest title.  Its check box says whether it is enabled.
 5 CONSTANT _STM-SOURCE-FIELDS
 \ A Burrow's card: the Burrow, its state, its collection, its scope, its
 \ profile, its peers and services, and its cleanup and last result.
@@ -81,13 +92,16 @@ BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 1 CONSTANT _STM-PM-SEARCH
 2 CONSTANT _STM-PM-DRAFT
 3 CONSTANT _STM-PM-ACTOR
-4 CONSTANT _STM-PM-SOURCE-SYNDICATION
-5 CONSTANT _STM-PM-SOURCE-PAGE
+4 CONSTANT _STM-PM-SOURCE-URL
+5 CONSTANT _STM-PM-SOURCE-LABEL
 
-0 CONSTANT _STM-V-TIMELINE
+\ The views: the Bluesky page and a post's context, the Timeline of the
+\ sources' events, the sources, and the Burrows.
+0 CONSTANT _STM-V-BLUESKY
 1 CONSTANT _STM-V-THREAD
-2 CONSTANT _STM-V-SOURCES
-3 CONSTANT _STM-V-BURROW
+2 CONSTANT _STM-V-TIMELINE
+3 CONSTANT _STM-V-SOURCES
+4 CONSTANT _STM-V-BURROW
 
 \ A zero-filled CINST is deliberately volatile for direct component tests and
 \ embedding contexts that have not run the app lifecycle.  Normal app init
@@ -95,28 +109,6 @@ BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 0 CONSTANT _STM-DP-VOLATILE
 1 CONSTANT _STM-DP-READY
 2 CONSTANT _STM-DP-BLOCKED
-
-\ Source persistence is deliberately independent from draft persistence.
-\ A zero-filled component instance is not an initialized source owner; only
-\ lifecycle recovery can move the source registry to READY.
-0 CONSTANT _STM-SP-VOLATILE
-1 CONSTANT _STM-SP-READY
-2 CONSTANT _STM-SP-BLOCKED
-
-\ Public owner-method statuses.  Keep registry-domain and persistence-domain
-\ failures distinct even though their lower-level numeric values overlap.
-0  CONSTANT STREAMS-SOURCE-S-OK
-1  CONSTANT STREAMS-SOURCE-S-INVALID
-2  CONSTANT STREAMS-SOURCE-S-NOT-FOUND
-3  CONSTANT STREAMS-SOURCE-S-FULL
-4  CONSTANT STREAMS-SOURCE-S-DUPLICATE
-5  CONSTANT STREAMS-SOURCE-S-STALE
-6  CONSTANT STREAMS-SOURCE-S-CAPACITY
-7  CONSTANT STREAMS-SOURCE-S-UNSUPPORTED
-8  CONSTANT STREAMS-SOURCE-S-BLOCKED
-9  CONSTANT STREAMS-SOURCE-S-CONFLICT
-10 CONSTANT STREAMS-SOURCE-S-BUSY
-11 CONSTANT STREAMS-SOURCE-S-STORAGE
 
 0 CONSTANT _STM-LIVE-OFFLINE
 1 CONSTANT _STM-LIVE-NEEDS-ACTOR
@@ -153,8 +145,12 @@ _STM-CURRENT-STATE CMP-CELL: _STM-PROMPT-MODE
 _STM-CURRENT-STATE _STM-PROMPT-CAP CMP-FIELD: _STM-PROMPT-BUF
 _STM-CURRENT-STATE CMP-CELL: _STM-VIEW
 _STM-CURRENT-STATE CMP-CELL: _STM-SELECTED
-_STM-CURRENT-STATE CMP-CELL: _STM-TIMELINE-LIST
-_STM-CURRENT-STATE CMP-CELL: _STM-TIMELINE-RGN
+_STM-CURRENT-STATE CMP-CELL: _STM-BLUESKY-LIST
+_STM-CURRENT-STATE CMP-CELL: _STM-BLUESKY-RGN
+_STM-CURRENT-STATE CMP-CELL: _STM-EVENTS-LIST
+_STM-CURRENT-STATE CMP-CELL: _STM-EVENTS-RGN
+_STM-CURRENT-STATE CMP-CELL: _STM-EVENT-SELECTED
+_STM-CURRENT-STATE LST-COLUMN-SIZE _STM-EVENT-FIELDS * CMP-FIELD: _STM-EVENT-COLUMNS
 _STM-CURRENT-STATE CMP-CELL: _STM-THREAD-LIST
 _STM-CURRENT-STATE CMP-CELL: _STM-THREAD-RGN
 _STM-CURRENT-STATE LST-COLUMN-SIZE _STM-CARD-FIELDS * CMP-FIELD: _STM-CARD-COLUMNS
@@ -166,9 +162,9 @@ _STM-CURRENT-STATE BFM-URI-CAP CMP-FIELD: _STM-THREAD-ROOT-BUF
 _STM-CURRENT-STATE _STM-QUERY-CAP CMP-FIELD: _STM-SEARCH-BUF
 _STM-CURRENT-STATE CMP-CELL: _STM-SEARCH-U
 _STM-CURRENT-STATE CMP-CELL: _STM-SEARCH-MATCH-N
-\ The home's folder, which holds the draft, source and observation stores:
-\ its instance and volume path, bound once as the instance opens, and the
-\ volume path of one store's file in it, composed as that store opens.
+\ The home's folder, which holds the draft and the sources' store: its
+\ instance and volume path, bound once as the instance opens, and the
+\ volume path of the draft's file in it, composed as the draft opens.
 _STM-CURRENT-STATE CMP-CELL: _STM-FOLDER-VFS
 _STM-CURRENT-STATE CMP-CELL: _STM-FOLDER-U
 _STM-CURRENT-STATE VFS-PATH-MAX CMP-FIELD: _STM-FOLDER
@@ -179,15 +175,16 @@ _STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-REV
 _STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-PERSIST-MODE
 _STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-STORE-STATUS
 _STM-CURRENT-STATE STREAMS-DRAFT-STORE-SIZE CMP-FIELD: _STM-DRAFT-STORE
-_STM-CURRENT-STATE CMP-CELL: _STM-SOURCE-PERSIST-MODE
-_STM-CURRENT-STATE CMP-CELL: _STM-SOURCE-STORE-STATUS
-_STM-CURRENT-STATE STREAMS-SOURCE-STORE-SIZE CMP-FIELD: _STM-SOURCE-STORE
-_STM-CURRENT-STATE STREAMS-SOURCE-REGISTRY-SIZE CMP-FIELD: _STM-SOURCE-REGISTRY
-\ Candidate storage is instance-relative so two live Streams instances never
-\ share uncommitted source configuration.  Owner dispatch remains serialized.
-_STM-CURRENT-STATE STREAMS-SOURCE-REGISTRY-SIZE CMP-FIELD: _STM-SOURCE-CANDIDATE-REGISTRY
-_STM-CURRENT-STATE STREAMS-SOURCE-SIZE CMP-FIELD: _STM-SOURCE-CANDIDATE
-_STM-CURRENT-STATE RREF-SIZE CMP-FIELD: _STM-SOURCE-RREF
+\ The feed sources: their owner, how its store opened, the composition's
+\ binding table and the binding lent to this instance, and whether the
+\ sources can refresh.
+_STM-CURRENT-STATE FEEDSRC-SIZE CMP-FIELD: _STM-FEEDS
+_STM-CURRENT-STATE CMP-CELL: _STM-FEEDS-STATUS
+_STM-CURRENT-STATE CMP-CELL: _STM-FEED-BINDING
+_STM-CURRENT-STATE CMP-CELL: _STM-FEED-LEASE
+_STM-CURRENT-STATE CMP-CELL: _STM-FEED-ONLINE
+\ A capability's resource reference, parsed or being written.
+_STM-CURRENT-STATE RREF-SIZE CMP-FIELD: _STM-CAP-RREF
 _STM-CURRENT-STATE CMP-CELL: _STM-SOURCE-SELECTED
 _STM-CURRENT-STATE RID-SIZE CMP-FIELD: _STM-SOURCE-PENDING-RID
 _STM-CURRENT-STATE CMP-CELL: _STM-SOURCE-PENDING-REVISION
@@ -208,9 +205,6 @@ _STM-CURRENT-STATE CMP-CELL: _STM-LIVE-STATUS
 _STM-CURRENT-STATE CMP-CELL: _STM-LIVE-ERROR
 _STM-CURRENT-STATE CMP-CELL: _STM-ACTOR-U
 _STM-CURRENT-STATE STREAMS-PUBLIC-ACTOR-CAPACITY CMP-FIELD: _STM-ACTOR-BUF
-_STM-CURRENT-STATE CMP-CELL: _STM-CONFIGURED-FACTORY-XT
-_STM-CURRENT-STATE CMP-CELL: _STM-CONFIGURED-INIT-STATUS
-_STM-CURRENT-STATE STREAMS-REFRESH-OWNER-SIZE CMP-FIELD: _STM-CONFIGURED-REFRESH
 _STM-BURROW-BUILD? [IF]
 \ Burrow product storage is supplied by the composition.  Streams owns the
 \ activation-local manager and its UI scratch, while the declaration/replay
@@ -234,16 +228,6 @@ _STM-CURRENT-STATE CMP-CELL: _STM-BURROW-UI-SEQUENCE
 [THEN]
 CMP-LAYOUT-SIZE CONSTANT _STM-STATE-SIZE
 
-\ Source UI construction is serialized by the ordinary app event loop.  The
-\ owner API rejects state-aliasing candidates, so this bounded module scratch
-\ is used for one synchronous CREATE and is wiped on every return path.
-CREATE _STM-SOURCE-UI-CANDIDATE STREAMS-SOURCE-SIZE ALLOT
-CREATE _STM-SOURCE-UI-RID RID-SIZE ALLOT
-
-: _STM-SOURCE-UI-SCRATCH-WIPE  ( -- )
-    _STM-SOURCE-UI-CANDIDATE STREAMS-SOURCE-SIZE 0 FILL
-    _STM-SOURCE-UI-RID RID-SIZE 0 FILL ;
-
 : _STM-ACTIVATE  ( instance -- )
     DUP _STM-CURRENT-INSTANCE ! CINST-STATE _STM-CURRENT-STATE ! ;
 
@@ -253,14 +237,44 @@ CREATE _STM-SOURCE-UI-RID RID-SIZE ALLOT
     _STM-CURRENT-STATE ! _STM-PUBLIC-FACTORY-XT !
     R> _STM-CURRENT-STATE ! SPUB-S-OK ;
 
-: STREAMS-CONFIGURED-FACTORY-STATE!  ( factory-xt state -- ior )
-    DUP 0= IF 2DROP SCONF-S-INVALID EXIT THEN
+\ A feed binding lends the sources' fetches their HTTPS ports.  The
+\ composition (streams-online.f) gives Streams a table of four tokens that
+\ stays unchanged while any instance runs:
+\   NEW      ( -- context status )             a binding for one instance
+\   BIND     ( target context -- port status )  the HTTP resource's bind
+\   RELEASE  ( port context -- status )         and release callbacks
+\   FREE     ( context -- status )             gives the binding back and
+\                                               refuses while a fetch
+\                                               holds its port
+\ Status 0 is success.
+( kind: feed-binding-new xt( -- context: addr status: n ) )
+( kind: feed-binding-bind xt( target: addr context: addr -- port: addr status: n ) )
+( kind: feed-binding-release xt( port: addr context: addr -- status: n ) )
+( kind: feed-binding-free xt( context: addr -- status: n ) )
+ 0 CONSTANT STREAMS-FEED-BINDING-NEW  ( holds: feed-binding-new )
+ 8 CONSTANT STREAMS-FEED-BINDING-BIND  ( holds: feed-binding-bind )
+16 CONSTANT STREAMS-FEED-BINDING-RELEASE  ( holds: feed-binding-release )
+24 CONSTANT STREAMS-FEED-BINDING-FREE  ( holds: feed-binding-free )
+32 CONSTANT STREAMS-FEED-BINDING-SIZE
+
+: STREAMS-FEED-BINDING-STATE!  ( binding state -- status )
+    DUP 0= IF 2DROP FEEDSRC-S-INVALID EXIT THEN
     _STM-CURRENT-STATE @ >R
-    _STM-CURRENT-STATE ! _STM-CONFIGURED-FACTORY-XT !
-    R> _STM-CURRENT-STATE ! SCONF-S-OK ;
+    _STM-CURRENT-STATE ! _STM-FEED-BINDING !
+    R> _STM-CURRENT-STATE ! FEEDSRC-S-OK ;
 
 : _STM-OWNER-TOUCH  ( -- )
     _STM-CURRENT-INSTANCE @ ?DUP IF CINST-TOUCH THEN ;
+
+\ The source and event cards changed in place, such as a card's last
+\ refresh or an event's mark: their lists read them again (LST-REFRESH).
+: _STM-FEED-CARDS-REFRESH  ( -- )
+    _STM-SOURCES-LIST @ ?DUP IF LST-REFRESH THEN
+    _STM-EVENTS-LIST @ ?DUP IF LST-REFRESH THEN ;
+
+\ A change to the sources: their cards, and the instance's model.
+: _STM-FEEDS-TOUCH  ( -- )
+    _STM-FEED-CARDS-REFRESH _STM-OWNER-TOUCH ;
 
 : _STM-SELECTED-OWNER!  ( index -- )
     DUP _STM-SELECTED @ <> IF
@@ -358,226 +372,78 @@ VARIABLE _STM-DSI-STATUS
     _STM-DRAFT-STORE-STATUS @ ;
 
 \ ---------------------------------------------------------------------
-\ Durable source-registry owner seam
+\ Feed sources
 \ ---------------------------------------------------------------------
-\ The live registry is never mutated in place.  Every owner mutation copies
-\ it to the instance-local candidate, applies one checked domain operation,
-\ persists expected generation N -> N+1, and publishes that candidate to
-\ live state only after the replacement store commits.
-\ The physical target is singleton per VFS.  If two live instances share one
-\ VFS, the later writer receives CONFLICT and retains its old live snapshot;
-\ this seam does not silently reload or merge configuration after conflict.
+\ The sources live in the SR3 store in the home's folder, kept by the feed
+\ sources owner (feed-sources.f) in the instance's state; their events are
+\ the items of their last refreshes.  A home that is missing or does not
+\ bind leaves the owner closed: the views say so and every change is
+\ refused.
 
-: _STM-SOURCE-CANDIDATES-WIPE  ( -- )
-    _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-REGISTRY-SIZE 0 FILL
-    _STM-SOURCE-CANDIDATE STREAMS-SOURCE-SIZE 0 FILL
-    _STM-SOURCE-RREF RREF-SIZE 0 FILL ;
+\ The clock reading a change or a refresh records: the wall clock's
+\ milliseconds once it is set, else 0, which leaves items first listed at
+\ that reading in their feeds' order.
+: _STM-NOW-MS  ( -- ms )
+    DT-CLOCK-VALID? IF DT-NOW-MS ELSE 0 THEN ;
 
-: _STM-SOURCE-BLOCK!  ( store-status -- )
-    _STM-SOURCE-STORE-STATUS !
-    _STM-SP-BLOCKED _STM-SOURCE-PERSIST-MODE ! ;
+: _STM-FEEDS-OPEN?  ( -- flag )
+    _STM-FEEDS FEEDSRC-STATE@ FEEDSRC-STATE-OPEN = ;
 
-VARIABLE _STM-SSI-STATUS
+: _STM-SOURCE-COUNT  ( -- count )
+    _STM-FEEDS-OPEN? IF _STM-FEEDS FEEDSRC-COUNT@ ELSE 0 THEN ;
 
-: _STM-SOURCE-STORAGE-INIT-BODY  ( -- )
-    STREAMS-SOURCE-STORE-NAME$ _STM-STORE-PATH$ DUP 0= IF
-        2DROP SSSTORE-S-INVALID _STM-SOURCE-BLOCK! EXIT
+: _STM-SOURCE-CLAMP  ( -- )
+    _STM-SOURCE-COUNT DUP 0= IF DROP 0 _STM-SOURCE-SELECTED ! EXIT THEN
+    1- _STM-SOURCE-SELECTED @ 0 MAX MIN _STM-SOURCE-SELECTED ! ;
+
+: _STM-SOURCE-SELECTED@  ( -- source|0 )
+    _STM-SOURCE-CLAMP _STM-SOURCE-COUNT 0= IF 0 EXIT THEN
+    _STM-SOURCE-SELECTED @ _STM-FEEDS FEEDSRC-SOURCE ;
+
+: _STM-EVENT-COUNT  ( -- count )
+    _STM-FEEDS-OPEN? IF _STM-FEEDS FEEDSRC-EVENT-COUNT@ ELSE 0 THEN ;
+
+: _STM-EVENT-CLAMP  ( -- )
+    _STM-EVENT-COUNT DUP 0= IF DROP 0 _STM-EVENT-SELECTED ! EXIT THEN
+    1- _STM-EVENT-SELECTED @ 0 MAX MIN _STM-EVENT-SELECTED ! ;
+
+\ Event K, newest first: its source and its item, or 0 0.
+: _STM-EVENT  ( k -- source|0 item|0 )
+    _STM-FEEDS FEEDSRC-EVENT
+    OVER 0< IF 2DROP 0 0 EXIT THEN
+    SWAP _STM-FEEDS FEEDSRC-SOURCE SWAP ;
+
+\ What the sources' store and refreshes are doing, for the status bar.
+: _STM-FEEDS-STATUS$  ( -- addr len )
+    _STM-FEEDS-OPEN? 0= IF
+        _STM-FOLDER-VFS @ 0= IF S" Sources need a home folder" EXIT THEN
+        S" Source storage unavailable; changes disabled" EXIT
     THEN
-    _STM-FOLDER-VFS @ _STM-SOURCE-STORE STREAMS-SOURCE-STORE-INIT-AT
-        DUP _STM-SSI-STATUS !
-    SSSTORE-S-OK <> IF
-        _STM-SSI-STATUS @ _STM-SOURCE-BLOCK! EXIT
+    _STM-FEEDS FEEDSRC-ACTIVE@ 0>= IF S" Refreshing a source" EXIT THEN
+    _STM-FEEDS FEEDSRC-IDLE? 0= IF S" Refresh queued" EXIT THEN
+    _STM-HOME-READ-ONLY? IF S" Sources read-only here" EXIT THEN
+    _STM-FEED-ONLINE @ 0= IF
+        S" Offline / sources show what they last held" EXIT
     THEN
-    _STM-HOME-READ-ONLY? _STM-SOURCE-STORE STREAMS-SOURCE-STORE-READ-ONLY!
-        DUP _STM-SSI-STATUS !
-    SSSTORE-S-OK <> IF
-        _STM-SSI-STATUS @ _STM-SOURCE-BLOCK! EXIT
-    THEN
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-SIZE
-        _STM-SOURCE-STORE STREAMS-SOURCE-STORE-LOAD
-        DUP _STM-SSI-STATUS !
-    SSSTORE-S-OK = IF
-        _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-VALID? 0= IF
-            SSSTORE-S-CORRUPT _STM-SOURCE-BLOCK! EXIT
-        THEN
-        SSSTORE-S-OK _STM-SOURCE-STORE-STATUS !
-        _STM-SP-READY _STM-SOURCE-PERSIST-MODE ! EXIT
-    THEN
-    _STM-SSI-STATUS @ SSSTORE-S-ABSENT = IF
-        \ Only a proven-absent store authorizes creation of a fresh
-        \ generation-zero registry.  Every uncertain state remains invalid.
-        _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-INIT
-        SSSTORE-S-ABSENT _STM-SOURCE-STORE-STATUS !
-        _STM-SP-READY _STM-SOURCE-PERSIST-MODE ! EXIT
-    THEN
-    _STM-SSI-STATUS @ _STM-SOURCE-BLOCK! ;
+    S" Sources ready / R refresh" ;
 
-: _STM-SOURCE-STORAGE-INIT  ( -- status )
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-SIZE 0 FILL
-    _STM-SOURCE-STORE STREAMS-SOURCE-STORE-SIZE 0 FILL
-    _STM-SOURCE-CANDIDATES-WIPE
-    SSSTORE-S-INVALID _STM-SOURCE-BLOCK!
-    ['] _STM-SOURCE-STORAGE-INIT-BODY CATCH ?DUP IF
-        DROP
-        \ LOAD is transactional, so an exception cannot justify publishing
-        \ either the scratch destination or a manufactured empty registry.
-        _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-SIZE 0 FILL
-        _STM-SOURCE-CANDIDATES-WIPE
-        SSSTORE-S-IO _STM-SOURCE-BLOCK!
-    THEN
-    _STM-SOURCE-STORE-STATUS @ ;
-
-: _STM-SOURCE-READY?  ( -- flag )
-    _STM-SOURCE-PERSIST-MODE @ _STM-SP-READY =
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-REGISTRY-VALID? AND
-    _STM-SOURCE-STORE STREAMS-SOURCE-STORE-VALID? AND
-    _STM-SOURCE-STORE STREAMS-SOURCE-STORE-BLOCKED? 0= AND ;
-
-: _STM-SSREG>PUBLIC  ( registry-status -- owner-status )
+\ Tell the user why the sources refused a change or a refresh.
+: _STM-FEEDS-REFUSAL  ( status -- )
     CASE
-        SSREG-S-OK OF STREAMS-SOURCE-S-OK ENDOF
-        SSREG-S-INVALID OF STREAMS-SOURCE-S-INVALID ENDOF
-        SSREG-S-NOT-FOUND OF STREAMS-SOURCE-S-NOT-FOUND ENDOF
-        SSREG-S-FULL OF STREAMS-SOURCE-S-FULL ENDOF
-        SSREG-S-DUPLICATE OF STREAMS-SOURCE-S-DUPLICATE ENDOF
-        SSREG-S-STALE OF STREAMS-SOURCE-S-STALE ENDOF
-        SSREG-S-CAPACITY OF STREAMS-SOURCE-S-CAPACITY ENDOF
-        SSREG-S-UNSUPPORTED OF STREAMS-SOURCE-S-UNSUPPORTED ENDOF
-        STREAMS-SOURCE-S-INVALID SWAP
-    ENDCASE ;
-
-: _STM-SSSTORE>PUBLIC  ( store-status -- owner-status )
-    CASE
-        SSSTORE-S-OK OF STREAMS-SOURCE-S-OK ENDOF
-        SSSTORE-S-CONFLICT OF STREAMS-SOURCE-S-CONFLICT ENDOF
-        SSSTORE-S-BUSY OF STREAMS-SOURCE-S-BUSY ENDOF
-        SSSTORE-S-CAPACITY OF STREAMS-SOURCE-S-CAPACITY ENDOF
-        SSSTORE-S-INVALID OF STREAMS-SOURCE-S-INVALID ENDOF
-        STREAMS-SOURCE-S-STORAGE SWAP
-    ENDCASE ;
-
-VARIABLE _STM-SSAVE-EXPECTED
-VARIABLE _STM-SOURCE-COMMIT-CHANGED
-
-: _STM-SOURCE-SAVE-CALL  ( -- )
-    _STM-SOURCE-CANDIDATE-REGISTRY _STM-SSAVE-EXPECTED @
-        _STM-SOURCE-STORE STREAMS-SOURCE-STORE-SAVE
-        _STM-SOURCE-STORE-STATUS ! ;
-
-: _STM-SOURCE-COMMIT-CANDIDATE  ( -- owner-status )
-    0 _STM-SOURCE-COMMIT-CHANGED !
-    _STM-SOURCE-READY? 0= IF STREAMS-SOURCE-S-BLOCKED EXIT THEN
-    _STM-SOURCE-REGISTRY SSREG.GENERATION @ _STM-SSAVE-EXPECTED !
-    _STM-SOURCE-CANDIDATE-REGISTRY SSREG.GENERATION @
-        _STM-SSAVE-EXPECTED @ = IF
-        \ The only successful no-op today is ENABLE to its current value.
-        STREAMS-SOURCE-S-OK EXIT
-    THEN
-    _STM-SOURCE-CANDIDATE-REGISTRY SSREG.GENERATION @
-        _STM-SSAVE-EXPECTED @ 1+ <> IF
-        STREAMS-SOURCE-S-INVALID EXIT
-    THEN
-    SSSTORE-S-IO _STM-SOURCE-STORE-STATUS !
-    ['] _STM-SOURCE-SAVE-CALL CATCH ?DUP IF
-        DROP SSSTORE-S-IO _STM-SOURCE-BLOCK!
-        STREAMS-SOURCE-S-STORAGE EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-OK = IF
-        _STM-SOURCE-CANDIDATE-REGISTRY _STM-SOURCE-REGISTRY
-            STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-        -1 _STM-SOURCE-COMMIT-CHANGED !
-        STREAMS-SOURCE-S-OK EXIT
-    THEN
-    _STM-SOURCE-STORE STREAMS-SOURCE-STORE-BLOCKED? IF
-        _STM-SP-BLOCKED _STM-SOURCE-PERSIST-MODE !
-    THEN
-    _STM-SOURCE-STORE-STATUS @ _STM-SSSTORE>PUBLIC ;
-
-\ Direct user methods own their component-revision update.  Capability bus
-\ handlers must call the no-touch core above because CBUS touches successful
-\ mutating/destructive capabilities after output-schema validation.
-: _STM-SOURCE-COMMIT-DIRECT  ( -- owner-status )
-    _STM-SOURCE-COMMIT-CANDIDATE
-    DUP STREAMS-SOURCE-S-OK =
-    _STM-SOURCE-COMMIT-CHANGED @ AND IF _STM-OWNER-TOUCH THEN ;
-
-: _STM-SOURCE-BEGIN-CANDIDATE  ( -- owner-status )
-    _STM-SOURCE-READY? 0= IF STREAMS-SOURCE-S-BLOCKED EXIT THEN
-    _STM-SOURCE-REGISTRY _STM-SOURCE-CANDIDATE-REGISTRY
-        STREAMS-SOURCE-REGISTRY-SIZE CMOVE
-    STREAMS-SOURCE-S-OK ;
-
-16 CONSTANT _STM-SOURCE-RID-ATTEMPTS
-
-: _STM-SOURCE-GENERATE-RID  ( -- flag )
-    _STM-SOURCE-RID-ATTEMPTS 0 ?DO
-        _STM-SOURCE-CANDIDATE SSOURCE.ID RID-SIZE RNG-BYTES
-        _STM-SOURCE-CANDIDATE SSOURCE.ID RID-PRESENT? IF
-            _STM-SOURCE-CANDIDATE SSOURCE.ID
-                _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-FIND
-                0= IF -1 UNLOOP EXIT THEN
-        THEN
-    LOOP
-    _STM-SOURCE-CANDIDATE SSOURCE.ID RID-CLEAR
-    0 ;
-
-\ Public direct methods below are owner-thread methods.  They activate the
-\ addressed instance, perform no acquisition or network work, and return an
-\ explicit status.  READ returns the complete owner configuration; future
-\ Observe capabilities must construct a separate sanitized projection.
-
-: STREAMS-SOURCE-STORAGE-STATUS@  ( instance -- store-status )
-    DUP 0= IF DROP SSSTORE-S-INVALID EXIT THEN
-    _STM-ACTIVATE
-    _STM-SOURCE-PERSIST-MODE @ _STM-SP-VOLATILE = IF
-        SSSTORE-S-INVALID EXIT
-    THEN
-    _STM-SOURCE-STORE STREAMS-SOURCE-STORE-VALID? 0= IF
-        SSSTORE-S-INVALID EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ ;
-
-: STREAMS-SOURCE-STORAGE-READY?  ( instance -- flag )
-    DUP 0= IF DROP 0 EXIT THEN _STM-ACTIVATE _STM-SOURCE-READY? ;
-
-: STREAMS-SOURCES-COUNT@  ( instance -- count owner-status )
-    DUP 0= IF DROP 0 STREAMS-SOURCE-S-INVALID EXIT THEN
-    _STM-ACTIVATE
-    _STM-SOURCE-READY? 0= IF 0 STREAMS-SOURCE-S-BLOCKED EXIT THEN
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT STREAMS-SOURCE-S-OK ;
-
-VARIABLE _STM-SRANGE-A1
-VARIABLE _STM-SRANGE-U1
-VARIABLE _STM-SRANGE-A2
-VARIABLE _STM-SRANGE-U2
-
-: _STM-SOURCE-SPAN-VALID?  ( a u -- flag )
-    DUP 0= IF 2DROP -1 EXIT THEN
-    OVER 0= IF 2DROP 0 EXIT THEN
-    MSPAN-NONWRAPPING? ;
-
-: _STM-SOURCE-RANGES-OVERLAP?  ( a1 u1 a2 u2 -- flag )
-    _STM-SRANGE-U2 ! _STM-SRANGE-A2 !
-    _STM-SRANGE-U1 ! _STM-SRANGE-A1 !
-    _STM-SRANGE-A1 @ _STM-SRANGE-U1 @ _STM-SOURCE-SPAN-VALID? 0= IF
-        0 EXIT
-    THEN
-    _STM-SRANGE-A2 @ _STM-SRANGE-U2 @ _STM-SOURCE-SPAN-VALID? 0= IF
-        0 EXIT
-    THEN
-    _STM-SRANGE-A1 @ _STM-SRANGE-U1 @
-        _STM-SRANGE-A2 @ _STM-SRANGE-U2 @ MSPAN-OVERLAP? ;
-
-: _STM-SOURCE-OWNER-OUTPUT-SAFE?  ( address length instance -- flag )
-    >R
-    2DUP _STM-SOURCE-SPAN-VALID? 0= IF
-        2DROP R> DROP 0 EXIT
-    THEN
-    2DUP _STM-CURRENT-STATE @ _STM-STATE-SIZE
-        _STM-SOURCE-RANGES-OVERLAP? IF
-        2DROP R> DROP 0 EXIT
-    THEN
-    R> COMP-INST _STM-SOURCE-RANGES-OVERLAP? 0= ;
+        FEEDSRC-S-INVALID OF S" Enter an HTTPS feed URL" ENDOF
+        FEEDSRC-S-READ-ONLY OF S" Sources are read-only here" ENDOF
+        FEEDSRC-S-STATE OF
+            S" Sources are unavailable, or that source is refreshing"
+        ENDOF
+        FEEDSRC-S-NOMEM OF S" Not enough memory for that change" ENDOF
+        FEEDSRC-S-STORE OF S" Source storage failed; nothing changed" ENDOF
+        FEEDSRC-S-NOT-FOUND OF S" That source is gone" ENDOF
+        FEEDSRC-S-OFFLINE OF S" Sources cannot refresh here" ENDOF
+        FEEDSRC-S-DISABLED OF S" Enable the source to refresh it" ENDOF
+        FEEDSRC-S-BUSY OF S" A refresh is still cleaning up" ENDOF
+        S" The sources refused that" ROT
+    ENDCASE
+    2800 ASHELL-TOAST-WARNING ;
 
 \ ---------------------------------------------------------------------
 \ Caller-sized Burrow composition
@@ -675,251 +541,14 @@ VARIABLE _STM-BC-PREV-STATE
 
 [THEN]
 
-VARIABLE _STM-SOR-ID
-VARIABLE _STM-SOR-DESTINATION
-VARIABLE _STM-SOR-INSTANCE
-
-: STREAMS-SOURCE-READ-OWNER  ( rid destination instance -- owner-status )
-    _STM-SOR-INSTANCE ! _STM-SOR-DESTINATION ! _STM-SOR-ID !
-    _STM-SOR-INSTANCE @ 0= IF STREAMS-SOURCE-S-INVALID EXIT THEN
-    _STM-SOR-INSTANCE @ _STM-ACTIVATE
-    _STM-SOURCE-READY? 0= IF STREAMS-SOURCE-S-BLOCKED EXIT THEN
-    _STM-SOR-DESTINATION @ STREAMS-SOURCE-SIZE _STM-SOR-INSTANCE @
-        _STM-SOURCE-OWNER-OUTPUT-SAFE? 0= IF
-        STREAMS-SOURCE-S-INVALID EXIT
-    THEN
-    _STM-SOR-ID @ _STM-SOR-DESTINATION @ _STM-SOURCE-REGISTRY
-        STREAMS-SOURCE-READ _STM-SSREG>PUBLIC ;
-
-VARIABLE _STM-SOC-CANDIDATE
-VARIABLE _STM-SOC-RESULT-ID
-VARIABLE _STM-SOC-INSTANCE
-VARIABLE _STM-SOC-STATUS
-
-: _STM-SOURCE-CREATE-OUTPUT-SAFE?  ( -- flag )
-    _STM-SOC-RESULT-ID @ RID-SIZE _STM-SOC-INSTANCE @
-        _STM-SOURCE-OWNER-OUTPUT-SAFE? 0= IF 0 EXIT THEN
-    _STM-SOC-RESULT-ID @ RID-SIZE
-        _STM-SOC-CANDIDATE @ STREAMS-SOURCE-SIZE
-        _STM-SOURCE-RANGES-OVERLAP? 0= ;
-
-: STREAMS-SOURCE-CREATE-OWNER
-  ( candidate result-rid instance -- owner-status )
-    _STM-SOC-INSTANCE ! _STM-SOC-RESULT-ID ! _STM-SOC-CANDIDATE !
-    _STM-SOC-INSTANCE @ 0=
-    _STM-SOC-CANDIDATE @ 0= OR
-    _STM-SOC-RESULT-ID @ 0= OR IF STREAMS-SOURCE-S-INVALID EXIT THEN
-    _STM-SOC-INSTANCE @ _STM-ACTIVATE
-    _STM-SOC-CANDIDATE @ STREAMS-SOURCE-SIZE _STM-SOC-INSTANCE @
-        _STM-SOURCE-OWNER-OUTPUT-SAFE? 0= IF
-        STREAMS-SOURCE-S-INVALID EXIT
-    THEN
-    _STM-SOURCE-CREATE-OUTPUT-SAFE? 0= IF
-        STREAMS-SOURCE-S-INVALID EXIT
-    THEN
-    _STM-SOC-RESULT-ID @ RID-CLEAR
-    _STM-SOURCE-BEGIN-CANDIDATE DUP IF
-        _STM-SOURCE-CANDIDATES-WIPE EXIT
-    THEN DROP
-    _STM-SOC-CANDIDATE @ _STM-SOURCE-CANDIDATE
-        STREAMS-SOURCE-SIZE CMOVE
-    \ The owner, not provider text or endpoint bytes, assigns identity.
-    _STM-SOURCE-CANDIDATE SSOURCE.ID RID-CLEAR
-    _STM-SOURCE-GENERATE-RID 0= IF
-        _STM-SOURCE-CANDIDATES-WIPE STREAMS-SOURCE-S-CAPACITY EXIT
-    THEN
-    _STM-SOURCE-CANDIDATE _STM-SOURCE-CANDIDATE-REGISTRY
-        STREAMS-SOURCE-CREATE DUP _STM-SOC-STATUS !
-    SSREG-S-OK <> IF
-        _STM-SOURCE-CANDIDATES-WIPE
-        _STM-SOC-STATUS @ _STM-SSREG>PUBLIC EXIT
-    THEN
-    _STM-SOURCE-COMMIT-DIRECT DUP _STM-SOC-STATUS !
-    STREAMS-SOURCE-S-OK = IF
-        _STM-SOURCE-CANDIDATE SSOURCE.ID
-            _STM-SOC-RESULT-ID @ RID-COPY
-    THEN
-    _STM-SOURCE-CANDIDATES-WIPE _STM-SOC-STATUS @ ;
-
-VARIABLE _STM-SOP-CANDIDATE
-VARIABLE _STM-SOP-EXPECTED
-VARIABLE _STM-SOP-INSTANCE
-VARIABLE _STM-SOP-STATUS
-
-: STREAMS-SOURCE-REPLACE-OWNER
-  ( candidate expected-revision instance -- owner-status )
-    _STM-SOP-INSTANCE ! _STM-SOP-EXPECTED ! _STM-SOP-CANDIDATE !
-    _STM-SOP-INSTANCE @ 0= _STM-SOP-CANDIDATE @ 0= OR IF
-        STREAMS-SOURCE-S-INVALID EXIT
-    THEN
-    _STM-SOP-INSTANCE @ _STM-ACTIVATE
-    _STM-SOP-CANDIDATE @ STREAMS-SOURCE-SIZE _STM-SOP-INSTANCE @
-        _STM-SOURCE-OWNER-OUTPUT-SAFE? 0= IF
-        STREAMS-SOURCE-S-INVALID EXIT
-    THEN
-    _STM-SOURCE-BEGIN-CANDIDATE DUP IF
-        _STM-SOURCE-CANDIDATES-WIPE EXIT
-    THEN DROP
-    _STM-SOP-CANDIDATE @ _STM-SOURCE-CANDIDATE
-        STREAMS-SOURCE-SIZE CMOVE
-    _STM-SOURCE-CANDIDATE _STM-SOP-EXPECTED @
-        _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-REPLACE
-        DUP _STM-SOP-STATUS !
-    SSREG-S-OK <> IF
-        _STM-SOURCE-CANDIDATES-WIPE
-        _STM-SOP-STATUS @ _STM-SSREG>PUBLIC EXIT
-    THEN
-    _STM-SOURCE-COMMIT-DIRECT _STM-SOP-STATUS !
-    _STM-SOURCE-CANDIDATES-WIPE _STM-SOP-STATUS @ ;
-
-VARIABLE _STM-SOE-ID
-VARIABLE _STM-SOE-EXPECTED
-VARIABLE _STM-SOE-ENABLED
-VARIABLE _STM-SOE-INSTANCE
-VARIABLE _STM-SOE-STATUS
-
-: STREAMS-SOURCE-ENABLE-OWNER
-  ( rid expected-revision enabled? instance -- owner-status )
-    _STM-SOE-INSTANCE ! _STM-SOE-ENABLED !
-    _STM-SOE-EXPECTED ! _STM-SOE-ID !
-    _STM-SOE-INSTANCE @ 0= IF STREAMS-SOURCE-S-INVALID EXIT THEN
-    _STM-SOE-INSTANCE @ _STM-ACTIVATE
-    _STM-SOURCE-BEGIN-CANDIDATE DUP IF
-        _STM-SOURCE-CANDIDATES-WIPE EXIT
-    THEN DROP
-    _STM-SOE-ID @ _STM-SOE-EXPECTED @ _STM-SOE-ENABLED @
-        _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-ENABLE
-        DUP _STM-SOE-STATUS !
-    SSREG-S-OK <> IF
-        _STM-SOURCE-CANDIDATES-WIPE
-        _STM-SOE-STATUS @ _STM-SSREG>PUBLIC EXIT
-    THEN
-    _STM-SOURCE-COMMIT-DIRECT _STM-SOE-STATUS !
-    _STM-SOURCE-CANDIDATES-WIPE _STM-SOE-STATUS @ ;
-
-VARIABLE _STM-SOD-ID
-VARIABLE _STM-SOD-EXPECTED
-VARIABLE _STM-SOD-INSTANCE
-VARIABLE _STM-SOD-STATUS
-
-: STREAMS-SOURCE-REMOVE-OWNER
-  ( rid expected-revision instance -- owner-status )
-    _STM-SOD-INSTANCE ! _STM-SOD-EXPECTED ! _STM-SOD-ID !
-    _STM-SOD-INSTANCE @ 0= IF STREAMS-SOURCE-S-INVALID EXIT THEN
-    _STM-SOD-INSTANCE @ _STM-ACTIVATE
-    _STM-SOURCE-BEGIN-CANDIDATE DUP IF
-        _STM-SOURCE-CANDIDATES-WIPE EXIT
-    THEN DROP
-    _STM-SOD-ID @ _STM-SOD-EXPECTED @
-        _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-REMOVE
-        DUP _STM-SOD-STATUS !
-    SSREG-S-OK <> IF
-        _STM-SOURCE-CANDIDATES-WIPE
-        _STM-SOD-STATUS @ _STM-SSREG>PUBLIC EXIT
-    THEN
-    _STM-SOURCE-COMMIT-DIRECT _STM-SOD-STATUS !
-    _STM-SOURCE-CANDIDATES-WIPE _STM-SOD-STATUS @ ;
-
 \ ---------------------------------------------------------------------
-\ Standalone source-management helpers
+\ Standalone helpers: a pending removal, the draft, the Bluesky page
 \ ---------------------------------------------------------------------
 
 : _STM-SOURCE-PENDING-WIPE  ( -- )
     _STM-SOURCE-PENDING-RID RID-SIZE 0 FILL
     0 _STM-SOURCE-PENDING-REVISION !
     0 _STM-SOURCE-PENDING-ARMED ! ;
-
-: _STM-SOURCE-SELECTED@  ( -- source|0 )
-    _STM-SOURCE-READY? 0= IF 0 EXIT THEN
-    _STM-SOURCE-SELECTED @ _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH ;
-
-: _STM-SOURCE-STORAGE-STATUS$  ( -- addr len )
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-READ-ONLY =
-    _STM-HOME-READ-ONLY? OR IF
-        S" Sources read-only here; changes disabled" EXIT
-    THEN
-    _STM-SOURCE-READY? IF
-        _STM-SOURCE-STORE-STATUS @ SSSTORE-S-CONFLICT = IF
-            S" Sources changed elsewhere; reopen before editing" EXIT
-        THEN
-        _STM-SOURCE-STORE-STATUS @ SSSTORE-S-BUSY = IF
-            S" Source storage busy; changes paused" EXIT
-        THEN
-        _STM-SOURCE-STORE-STATUS @ SSSTORE-S-ABSENT = IF
-            S" Sources ready / first change creates local store"
-        ELSE _STM-SOURCE-STORE-STATUS @ SSSTORE-S-OK = IF
-            S" Sources stored locally / no fetch started"
-        ELSE
-            S" Source changes unavailable; reopen Streams"
-        THEN THEN EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-CORRUPT = IF
-        S" Source storage corrupt; changes disabled" EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-UNSUPPORTED = IF
-        S" Source format unsupported; changes disabled" EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-RECOVERY = IF
-        S" Source recovery uncertain; changes disabled" EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-BUSY = IF
-        S" Source storage busy; changes disabled" EXIT
-    THEN
-    _STM-SOURCE-STORE-STATUS @ SSSTORE-S-IO = IF
-        S" Source storage unavailable; changes disabled" EXIT
-    THEN
-    S" Source storage unavailable; changes disabled" ;
-
-: _STM-SOURCE-OWNER-ERROR-TOAST  ( owner-status -- )
-    DUP STREAMS-SOURCE-S-BLOCKED = IF
-        DROP _STM-SOURCE-STORAGE-STATUS$ 3000 ASHELL-TOAST-ERROR EXIT
-    THEN
-    DUP STREAMS-SOURCE-S-CONFLICT = IF
-        DROP S" Sources changed elsewhere; reopen Streams before editing"
-        3200 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP STREAMS-SOURCE-S-STALE = IF
-        DROP S" Selected source changed; action was not applied"
-        2800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP STREAMS-SOURCE-S-FULL =
-    OVER STREAMS-SOURCE-S-CAPACITY = OR IF
-        DROP S" Streams already has the maximum 16 sources"
-        2600 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP STREAMS-SOURCE-S-BUSY = IF
-        DROP S" Source storage is busy; action was not applied"
-        2600 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP STREAMS-SOURCE-S-STORAGE = IF
-        DROP S" Source storage failed; action was not applied"
-        2800 ASHELL-TOAST-ERROR EXIT
-    THEN
-    DROP S" Source settings were invalid; action was not applied"
-    2800 ASHELL-TOAST-ERROR ;
-
-: _STM-SOURCE-URL-CHAR?  ( char -- flag )
-    DUP 33 < OVER 126 > OR
-    OVER 35 = OR       \ fragment spelling is never sent on HTTP
-    OVER 64 = OR       \ reject URL userinfo/embedded credentials
-    SWAP 92 = OR 0= ;  \ reject backslash authority ambiguity
-
-: _STM-SOURCE-URL-VALID?  ( addr len -- flag )
-    DUP 8 <= OVER STREAMS-SOURCE-ENDPOINT-MAX > OR IF
-        2DROP 0 EXIT
-    THEN
-    2DUP UTF8-VALID? 0= IF 2DROP 0 EXIT THEN
-    2DUP S" https://" STR-STARTS? 0= IF 2DROP 0 EXIT THEN
-    \ Store only a conservative, printable ASCII HTTPS spelling.  Provider
-    \ admission still owns full URL parsing before any future acquisition.
-    0 ?DO
-        DUP I + C@ _STM-SOURCE-URL-CHAR? 0= IF
-            DROP 0 UNLOOP EXIT
-        THEN
-    LOOP
-    DUP 8 + C@ DUP [CHAR] / = OVER [CHAR] ? = OR
-        SWAP [CHAR] # = OR IF DROP 0 EXIT THEN
-    DROP -1 ;
 
 : _STM-DRAFT-BLOCKED-TEXT  ( -- addr len )
     _STM-DRAFT-STORE-STATUS @ SDSTORE-S-READ-ONLY = IF
@@ -1117,15 +746,19 @@ _STM-BURROW-BUILD? [IF]
 : _STM-SET-VIEW-LABEL  ( -- )
     _STM-E-SBAR-VIEW @ ?DUP IF
         S" text"
-        _STM-VIEW @ _STM-V-BURROW = IF
-            S" Burrows"
-        ELSE _STM-VIEW @ _STM-V-SOURCES = IF
-            S" Sources"
-        ELSE
-            _STM-VIEW @ _STM-V-THREAD = IF S" Context" ELSE S" Timeline" THEN
-        THEN THEN
+        _STM-VIEW @ CASE
+            _STM-V-BURROW OF S" Burrows" ENDOF
+            _STM-V-SOURCES OF S" Sources" ENDOF
+            _STM-V-THREAD OF S" Context" ENDOF
+            _STM-V-BLUESKY OF S" Bluesky" ENDOF
+            S" Timeline" ROT
+        ENDCASE
         UTUI-SET-ATTR
     THEN ;
+
+\ Whether the shown view lists posts: the Bluesky page or a context.
+: _STM-POST-VIEW?  ( -- flag )
+    _STM-VIEW @ DUP _STM-V-BLUESKY = SWAP _STM-V-THREAD = OR ;
 
 : _STM-LIVE-AVAILABLE?  ( -- flag )
     _STM-XIO-SERVICE @ 0<> _STM-PUBLIC-PROVIDER @ 0<> AND ;
@@ -1185,33 +818,6 @@ _STM-BURROW-BUILD? [IF]
     THEN
     S" Actor ready / R refresh" ;
 
-: _STM-CONFIGURED-STATUS$  ( -- addr len )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF
-        _STM-CONFIGURED-INIT-STATUS @ SREF-S-CAPACITY = IF
-            S" Configured acquisition initialization ran out of capacity"
-            EXIT
-        THEN
-        _STM-CONFIGURED-INIT-STATUS @ SREF-S-STORAGE = IF
-            S" Observation storage initialization failed" EXIT
-        THEN
-        _STM-CONFIGURED-INIT-STATUS @ SREF-S-OK <> IF
-            S" Configured source acquisition is unavailable" EXIT
-        THEN
-        _STM-SOURCE-STORAGE-STATUS$ EXIT
-    THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-PHASE@ CASE
-        SREF-PHASE-OFFLINE OF S" Configured source acquisition is offline" ENDOF
-        SREF-PHASE-ACTIVE OF S" Refreshing exact configured source" ENDOF
-        SREF-PHASE-SUCCEEDED OF S" Source refresh complete / observations retained" ENDOF
-        SREF-PHASE-FAILED OF S" Source refresh failed / last-good observations kept" ENDOF
-        SREF-PHASE-CANCELLED OF S" Source refresh cancelled / observations kept" ENDOF
-        SREF-PHASE-STALE OF S" Stale source refresh discarded" ENDOF
-        SREF-PHASE-RECOVERED OF S" Interrupted refresh recovered as indeterminate" ENDOF
-        SREF-PHASE-BLOCKED OF S" Observation storage is blocked" ENDOF
-        SREF-PHASE-CLEANUP OF S" Source cleanup failed / success was not published" ENDOF
-        _STM-SOURCE-STORAGE-STATUS$ ROT
-    ENDCASE ;
-
 : _STM-UPDATE-ACCOUNT  ( -- )
     _STM-E-SBAR-ACCOUNT @ ?DUP IF
         S" text"
@@ -1238,8 +844,8 @@ _STM-BURROW-BUILD? [IF]
         S" text"
         _STM-VIEW @ _STM-V-BURROW = IF
             _STM-BURROW-STATUS$
-        ELSE _STM-VIEW @ _STM-V-SOURCES = IF
-            _STM-CONFIGURED-STATUS$
+        ELSE _STM-POST-VIEW? 0= IF
+            _STM-FEEDS-STATUS$
         ELSE _STM-LIVE-STATUS @ _STM-LIVE-ACTIVE = IF
             _STM-LIVE-STATUS$
         ELSE _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = IF
@@ -1282,13 +888,18 @@ _STM-BURROW-BUILD? [IF]
         2200 ASHELL-TOAST-WARNING EXIT
     THEN
     _STM-V-THREAD _STM-VIEW ! _STM-SET-VIEW-LABEL _STM-INVALIDATE ;
+: _STM-OPEN-BLUESKY  ( -- )
+    _STM-V-BLUESKY _STM-VIEW ! _STM-THREAD-CLEAR
+    _STM-SET-VIEW-LABEL _STM-INVALIDATE ;
+
 : _STM-OPEN-TIMELINE  ( -- )
-    _STM-V-TIMELINE _STM-VIEW ! _STM-THREAD-CLEAR
+    _STM-V-TIMELINE _STM-VIEW !
+    _STM-EVENT-CLAMP
     _STM-SET-VIEW-LABEL _STM-INVALIDATE ;
 
 : _STM-OPEN-SOURCES  ( -- )
     _STM-V-SOURCES _STM-VIEW !
-    _STM-SOURCE-PENDING-WIPE
+    _STM-SOURCE-PENDING-WIPE _STM-SOURCE-CLAMP
     _STM-SET-VIEW-LABEL _STM-INVALIDATE ;
 
 : _STM-OPEN-BURROWS  ( -- )
@@ -1304,7 +915,7 @@ VARIABLE _STM-DW
 VARIABLE _STM-DH
 VARIABLE _STM-ROW
 
-3 CONSTANT _STM-TIMELINE-FIRST-ROW
+3 CONSTANT _STM-BLUESKY-FIRST-ROW
 5 CONSTANT _STM-THREAD-FIRST-ROW
 
 \ --- Cards ---
@@ -1386,7 +997,7 @@ VARIABLE _STM-CARD-HEAD-U
 \   of the timeline and a context, to the draft, which keeps its own.
 : _STM-CARD-ROWS  ( first-row -- rows )
     _STM-DH @ SWAP -
-    _STM-VIEW @ _STM-V-SOURCES < IF
+    _STM-POST-VIEW? IF
         _STM-DRAFT-REV @ IF 3 - THEN
     THEN
     _STM-NONNEG ;
@@ -1427,7 +1038,7 @@ VARIABLE _STM-CP-LIST
     253 234 0 DRW-STYLE! DRW-STYLE-SAVE
     _STM-PANEL-RGN @ WDG-DRAW-IN ;
 
-: _STM-DRAW-TIMELINE  ( -- )
+: _STM-DRAW-BLUESKY  ( -- )
     _STM-ITEM-COUNT 0= IF
         244 234 0 DRW-STYLE!
         _STM-LIVE-AVAILABLE? IF
@@ -1437,7 +1048,7 @@ VARIABLE _STM-CP-LIST
         THEN
         4 2 DRW-TEXT EXIT
     THEN
-    _STM-TIMELINE-LIST @ _STM-DRAW-CARDS ;
+    _STM-BLUESKY-LIST @ _STM-DRAW-CARDS ;
 
 : _STM-DRAW-THREAD  ( -- )
     244 234 0 DRW-STYLE! S" Retained timeline context (partial)" 3 2 DRW-TEXT
@@ -1446,11 +1057,11 @@ VARIABLE _STM-CP-LIST
     _STM-THREAD-LIST @ _STM-DRAW-CARDS ;
 
 3 CONSTANT _STM-SOURCE-FIRST-ROW
+3 CONSTANT _STM-EVENT-FIRST-ROW
 
-\ One line of a source's or a Burrow's card, composed for the list to
-\ draw or publish at once.  The longest is "latest " and an observation's
-\ title.
-OCHK-TITLE-MAX 64 + CONSTANT _STM-LINE-CAP
+\ One line of a card, composed for the list to draw or publish at once.
+\ The list clips a line to its width, which no screen makes this long.
+512 CONSTANT _STM-LINE-CAP
 CREATE _STM-LINE _STM-LINE-CAP ALLOT
 VARIABLE _STM-LINE-U
 
@@ -1461,153 +1072,122 @@ VARIABLE _STM-LINE-U
 : _STM-LINE-NUM+  ( n -- )  NUM>STR _STM-LINE+ ;
 : _STM-LINE$  ( -- addr len )  _STM-LINE _STM-LINE-U @ ;
 
-: _STM-CONFIGURED-CHECKPOINT  ( -- checkpoint|0 )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF 0 EXIT THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-PHASE@
-        SREF-PHASE-BLOCKED = IF 0 EXIT THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-CHECKPOINT ;
+\ --- Sources' cards ---
 
-VARIABLE _STM-SOURCE-ATTEMPT-SOURCE
+CREATE _STM-STAMP 24 ALLOT
 
-: _STM-SOURCE-ATTEMPT-HEAD  ( source -- head|0 )
-    DUP _STM-SOURCE-ATTEMPT-SOURCE !
-    _STM-CONFIGURED-CHECKPOINT DUP 0= IF 2DROP 0 EXIT THEN
-    >R SSOURCE.ID R> OCHK-SOURCE-FIND
-    DUP 0= IF EXIT THEN
-    DUP OCS.SOURCE-REVISION @
-        _STM-SOURCE-ATTEMPT-SOURCE @ SSOURCE.REVISION @ = IF EXIT THEN
-    DROP 0 ;
+\ A clock reading as "2026-12-03 22:15" (UTC), or 0 0 for none.
+: _STM-STAMP$  ( epoch-ms -- addr len )
+    DUP 0> 0= IF DROP 0 0 EXIT THEN
+    1000 / _STM-STAMP 24 DT-RFC3339-UTC-S IF DROP 0 0 EXIT THEN
+    DROP BL _STM-STAMP 10 + C! _STM-STAMP 16 ;
 
-: _STM-ATTEMPT-STATE$  ( head|0 -- addr len )
-    DUP 0= IF DROP S" never refreshed" EXIT THEN
-    OCS.STATE @ CASE
-        OCHK-ATTEMPT-ACCEPTED OF S" accepted" ENDOF
-        OCHK-ATTEMPT-SUCCEEDED OF S" succeeded" ENDOF
-        OCHK-ATTEMPT-FAILED OF S" failed" ENDOF
-        OCHK-ATTEMPT-CANCELLED OF S" cancelled" ENDOF
-        OCHK-ATTEMPT-INDETERMINATE OF S" indeterminate" ENDOF
-        S" unknown" ROT
-    ENDCASE ;
-
-: _STM-SOURCE-ACQUISITION-STATE$  ( source -- addr len )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? IF
-        _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-PHASE@
-            SREF-PHASE-BLOCKED = IF DROP S" blocked" EXIT THEN
-        _STM-SOURCE-ATTEMPT-HEAD _STM-ATTEMPT-STATE$ EXIT
-    THEN
-    _STM-CONFIGURED-INIT-STATUS @ SREF-S-OK <> IF
-        DROP S" unavailable" EXIT
-    THEN
-    _STM-SOURCE-ATTEMPT-HEAD _STM-ATTEMPT-STATE$ ;
-
-CREATE _STM-OBS-SOURCE-ID RID-SIZE ALLOT
-VARIABLE _STM-OBS-CHECKPOINT
-VARIABLE _STM-OBS-BEST
-VARIABLE _STM-OBS-BEST-SEQUENCE
-
-: _STM-SOURCE-LATEST-OBSERVATION  ( source -- observation|0 )
-    SSOURCE.ID _STM-OBS-SOURCE-ID RID-COPY
-    _STM-CONFIGURED-CHECKPOINT DUP 0= IF DROP 0 EXIT THEN
-    _STM-OBS-CHECKPOINT ! 0 _STM-OBS-BEST ! 0 _STM-OBS-BEST-SEQUENCE !
-    _STM-OBS-CHECKPOINT @ OCHK.OBSERVATION-COUNT @ 0 ?DO
-        I _STM-OBS-CHECKPOINT @ OCHK-OBSERVATION-NTH ?DUP IF
-            DUP OCO.SOURCE-ID _STM-OBS-SOURCE-ID RID= IF
-                DUP OCO.SEQUENCE @ _STM-OBS-BEST-SEQUENCE @ > IF
-                    DUP _STM-OBS-BEST !
-                    DUP OCO.SEQUENCE @ _STM-OBS-BEST-SEQUENCE !
-                THEN
-            THEN
-            DROP
-        THEN
-    LOOP
-    _STM-OBS-BEST @ ;
-
-: _STM-SOURCE-KIND-NAME$  ( kind -- addr len )
-    CASE
-        SSOURCE-KIND-SYNDICATION OF S" syndication" ENDOF
-        SSOURCE-KIND-PAGE OF S" watched-page" ENDOF
-        SSOURCE-KIND-NOTIFICATION OF S" notification" ENDOF
-        SSOURCE-KIND-BLUESKY-PUBLIC OF S" bluesky-public" ENDOF
-        SSOURCE-KIND-ATPROTO-AUTHENTICATED OF
-            S" atproto-authenticated"
-        ENDOF
-        S" unknown" ROT
-    ENDCASE ;
-
-: _STM-SOURCE-FORMAT-NAME$  ( format -- addr len )
-    CASE
-        SSOURCE-FORMAT-AUTO OF S" auto" ENDOF
-        SSOURCE-FORMAT-RSS OF S" rss" ENDOF
-        SSOURCE-FORMAT-ATOM OF S" atom" ENDOF
-        SSOURCE-FORMAT-JSON-FEED OF S" json-feed" ENDOF
-        SSOURCE-FORMAT-HTML OF S" html" ENDOF
-        SSOURCE-FORMAT-TEXT OF S" text" ENDOF
-        SSOURCE-FORMAT-NTFY-JSON OF S" ntfy-json" ENDOF
-        SSOURCE-FORMAT-ATPROTO-JSON OF S" atproto-json" ENDOF
-        S" unknown" ROT
-    ENDCASE ;
-
-: _STM-SOURCE-CLAMP  ( -- )
-    _STM-SOURCE-READY? 0= IF 0 _STM-SOURCE-SELECTED ! EXIT THEN
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT DUP 0= IF
-        DROP 0 _STM-SOURCE-SELECTED ! EXIT
-    THEN
-    1- _STM-SOURCE-SELECTED @ _STM-NONNEG MIN _STM-SOURCE-SELECTED ! ;
-
-\ _STM-SOURCE-SHOWN ( -- count )   The sources the Sources view lists.
-: _STM-SOURCE-SHOWN  ( -- count )
-    _STM-SOURCE-READY? IF _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT ELSE 0 THEN ;
-
+\ A source's kind and settings: a feed, its revision, and whether it
+\ refreshes when Streams opens.
 : _STM-SOURCE-KIND-LINE$  ( source -- addr len )
     0 _STM-LINE-U !
-    DUP SSOURCE.KIND @ _STM-SOURCE-KIND-NAME$ _STM-LINE+
-    S"  / " _STM-LINE+
-    DUP SSOURCE.FORMAT @ _STM-SOURCE-FORMAT-NAME$ _STM-LINE+
-    S"   revision " _STM-LINE+
-    SSOURCE.REVISION @ _STM-LINE-NUM+ _STM-LINE$ ;
-
-\ The last refresh, with the counts of one that succeeded.
-: _STM-SOURCE-LAST-LINE$  ( source -- addr len )
-    0 _STM-LINE-U !
-    S" last " _STM-LINE+
-    DUP _STM-SOURCE-ACQUISITION-STATE$ _STM-LINE+
-    DUP _STM-SOURCE-ATTEMPT-HEAD ?DUP IF
-        DUP OCS.STATE @ OCHK-ATTEMPT-SUCCEEDED = IF
-            S"   new " _STM-LINE+ DUP OCS.NEW-COUNT @ _STM-LINE-NUM+
-            S"   revised " _STM-LINE+ DUP OCS.REVISED-COUNT @ _STM-LINE-NUM+
-            S"   unchanged " _STM-LINE+ DUP OCS.UNCHANGED-COUNT @ _STM-LINE-NUM+
-        THEN
-        DROP
-    THEN
-    DROP _STM-LINE$ ;
-
-: _STM-SOURCE-LATEST-LINE$  ( source -- addr len )
-    _STM-SOURCE-LATEST-OBSERVATION ?DUP 0= IF
-        S" no retained observations" EXIT
-    THEN
-    0 _STM-LINE-U ! S" latest " _STM-LINE+
-    _STM-CONFIGURED-CHECKPOINT OCHK-OBSERVATION-TITLE$ _STM-LINE+
+    S" feed  revision " _STM-LINE+
+    DUP FSRC-REVISION _STM-LINE-NUM+
+    FSRC-REFRESH-ON-OPEN? IF S"   refreshes when Streams opens" _STM-LINE+ THEN
     _STM-LINE$ ;
 
+VARIABLE _STM-SC-NEW
+VARIABLE _STM-SC-CHANGED
+
+\ How many of the items a source's last content refresh listed are new,
+\ and how many changed.
+: _STM-SOURCE-MARKS  ( source -- new changed )
+    0 _STM-SC-NEW ! 0 _STM-SC-CHANGED !
+    FSRC.FEED @ ?DUP IF
+        DUP FEEDC-ITEM-COUNT@ 0 ?DO
+            I OVER FEEDC-ITEM FEEDC-ITEM.MARK @
+            DUP FEEDC-MARK-NEW = IF 1 _STM-SC-NEW +! THEN
+            FEEDC-MARK-CHANGED = IF 1 _STM-SC-CHANGED +! THEN
+        LOOP
+        DROP
+    THEN
+    _STM-SC-NEW @ _STM-SC-CHANGED @ ;
+
+\ Why a fetch failed, from the HTTP resource's outcome.
+: _STM-FETCH-FAILURE$  ( outcome -- addr len )
+    CASE
+        HRES-O-HTTP OF S" failed: the server refused the feed" ENDOF
+        HRES-O-REDIRECT-LIMIT OF S" failed: too many redirects" ENDOF
+        HRES-O-REDIRECT-LOOP OF S" failed: a redirect loop" ENDOF
+        HRES-O-REDIRECT-INVALID OF S" failed: a bad redirect" ENDOF
+        HRES-O-MEDIA OF S" failed: not a feed" ENDOF
+        HRES-O-BODY-OVERFLOW OF S" failed: the feed is too large" ENDOF
+        HRES-O-TRANSPORT OF S" failed: no connection" ENDOF
+        HRES-O-CANCELLED OF S" cancelled" ENDOF
+        HRES-O-TIMED-OUT OF S" failed: timed out" ENDOF
+        S" failed: fetch error" ROT
+    ENDCASE ;
+
+VARIABLE _STM-SL-SOURCE
+
+\ How a source's last refresh went: this session's, or else the one its
+\ subscription holds.
+: _STM-SOURCE-LAST-LINE$  ( index -- addr len )
+    0 _STM-LINE-U !
+    DUP _STM-FEEDS FEEDSRC-ACTIVE@ = IF DROP S" refreshing" EXIT THEN
+    _STM-FEEDS FEEDSRC-SOURCE DUP 0= IF DROP 0 0 EXIT THEN
+    _STM-SL-SOURCE !
+    _STM-SL-SOURCE @ FSRC-PENDING? IF S" refresh queued" EXIT THEN
+    _STM-SL-SOURCE @ FSRC.LAST-OUTCOME @
+    DUP FEEDC-O-NONE = IF
+        DROP _STM-SL-SOURCE @ FSRC.HEAD-PRESENT @ 0= IF
+            S" never refreshed" EXIT
+        THEN
+        S" last refreshed " _STM-LINE+
+        _STM-SL-SOURCE @ FSRC.COMMITTED-MS @ _STM-STAMP$ _STM-LINE+
+        S"   " _STM-LINE+ _STM-SL-SOURCE @ FSRC.ITEM-COUNT @ _STM-LINE-NUM+
+        S"  items" _STM-LINE+ _STM-LINE$ EXIT
+    THEN
+    DUP FEEDC-O-CONTENT = IF
+        DROP S" refreshed  " _STM-LINE+
+        _STM-SL-SOURCE @ FSRC.ITEM-COUNT @ _STM-LINE-NUM+ S"  items  " _STM-LINE+
+        _STM-SL-SOURCE @ _STM-SOURCE-MARKS SWAP
+        _STM-LINE-NUM+ S"  new  " _STM-LINE+
+        _STM-LINE-NUM+ S"  changed" _STM-LINE+ _STM-LINE$ EXIT
+    THEN
+    DUP FEEDC-O-NOT-MODIFIED = IF DROP S" refreshed  unchanged" EXIT THEN
+    DUP FEEDC-O-CAPACITY = IF
+        DROP S" store full: needs " _STM-LINE+
+        _STM-SL-SOURCE @ FSRC.LAST-DETAIL @ _STM-LINE-NUM+
+        S"  bytes" _STM-LINE+ _STM-LINE$ EXIT
+    THEN
+    DUP FEEDC-O-MEMORY = IF DROP S" the feed is too large for memory" EXIT THEN
+    DUP FEEDC-O-MEDIA = IF DROP S" failed: not a feed" EXIT THEN
+    DUP FEEDC-O-DECODE = IF DROP S" failed: unreadable feed" EXIT THEN
+    DUP FEEDC-O-STORE = IF DROP S" failed: the store refused it" EXIT THEN
+    DUP FEEDC-O-HTTP = IF
+        DROP _STM-SL-SOURCE @ FSRC.LAST-DETAIL @ _STM-FETCH-FAILURE$ EXIT
+    THEN
+    FEEDSRC-O-START = IF S" failed: could not start" EXIT THEN
+    S" failed" ;
+
+: _STM-SOURCE-LATEST-LINE$  ( source -- addr len )
+    FSRC-TITLE$ DUP 0= IF 2DROP S" no items yet" EXIT THEN
+    0 _STM-LINE-U ! S" latest " _STM-LINE+ _STM-LINE+ _STM-LINE$ ;
+
 \ The source list's callbacks may run while another instance is active.
-\ A row is the registry's Nth source, and its check box is its enabled
-\ flag; checking it selects the source and asks the owner to switch it.
+\ A row is the owner's Nth source, and its check box is its enabled flag;
+\ checking it selects the source and asks the owner to switch it.
 : _STM-SOURCE-FIELD  ( row column list -- addr len )
     LST-CONTEXT@ _STM-ACTIVATE
-    SWAP _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH
-    DUP 0= IF 2DROP 0 0 EXIT THEN
+    OVER _STM-FEEDS FEEDSRC-SOURCE DUP 0= IF DROP 2DROP 0 0 EXIT THEN
     SWAP CASE
-        0 OF STREAMS-SOURCE-LABEL$ ENDOF
-        1 OF _STM-SOURCE-KIND-LINE$ ENDOF
-        2 OF STREAMS-SOURCE-ENDPOINT$ ENDOF
-        3 OF _STM-SOURCE-LAST-LINE$ ENDOF
-        >R _STM-SOURCE-LATEST-LINE$ R>
+        0 OF NIP FSRC-LABEL$ ENDOF
+        1 OF NIP _STM-SOURCE-KIND-LINE$ ENDOF
+        2 OF NIP FSRC-URL$ ENDOF
+        3 OF DROP _STM-SOURCE-LAST-LINE$ ENDOF
+        >R NIP _STM-SOURCE-LATEST-LINE$ R>
     ENDCASE ;
 
 : _STM-SOURCE-ROW-FLAGS  ( row list -- flags )
     LST-CONTEXT@ _STM-ACTIVATE
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH DUP 0= IF EXIT THEN
-    SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND IF
+    _STM-FEEDS FEEDSRC-SOURCE DUP 0= IF EXIT THEN
+    FSRC-ENABLED? IF
         LST-ROW-CHECKABLE LST-ROW-CHECKED OR
     ELSE
         LST-ROW-CHECKABLE
@@ -1618,7 +1198,7 @@ VARIABLE _STM-OBS-BEST-SEQUENCE
     DUP _STM-SOURCE-SELECTED @ = IF DROP EXIT THEN
     _STM-SOURCE-SELECTED ! _STM-INVALIDATE ;
 
-DEFER _STM-SOURCE-TOGGLE-D
+DEFER _STM-SOURCE-TOGGLE-D  ( -- )
 
 : _STM-SOURCE-ROW-CHECKED  ( row list -- )
     LST-CONTEXT@ _STM-ACTIVATE
@@ -1635,18 +1215,76 @@ DEFER _STM-SOURCE-TOGGLE-D
     ['] _STM-SOURCE-ROW-CHECKED OVER LST-ON-CHECK ;
 
 : _STM-DRAW-SOURCES  ( -- )
-    _STM-SOURCE-READY? 0= IF
+    _STM-FEEDS-OPEN? 0= IF
         81 234 CELL-A-BOLD DRW-STYLE!
-        S" Source changes are fail-closed." 3 2 DRW-TEXT
+        S" Sources are unavailable." 3 2 DRW-TEXT
         244 234 0 DRW-STYLE!
-        _STM-SOURCE-STORAGE-STATUS$ 5 4 DRW-TEXT EXIT
+        _STM-FEEDS-STATUS$ 5 4 DRW-TEXT EXIT
     THEN
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT 0= IF
+    _STM-SOURCE-COUNT 0= IF
         244 234 0 DRW-STYLE!
-        S" No sources configured. F feed | P page."
-        4 2 DRW-TEXT EXIT
+        S" No sources configured. F adds a feed." 4 2 DRW-TEXT EXIT
     THEN
     _STM-SOURCES-LIST @ _STM-DRAW-CARDS ;
+
+\ --- Events' cards ---
+\ The Timeline is a card list of the events, newest first.  An event's
+\ card is its mark and its source's label and time, its title, and its
+\ link, marked as a link.
+
+\ An item's mark as its card shows it: New, Changed, or nothing.
+: _STM-MARK$  ( mark -- addr len )
+    DUP FEEDC-MARK-NEW = IF DROP S" New" EXIT THEN
+    FEEDC-MARK-CHANGED = IF S" Changed" ELSE 0 0 THEN ;
+
+: _STM-EVENT-HEAD$  ( source item -- addr len )
+    0 _STM-LINE-U !
+    DUP FEEDC-ITEM.MARK @ _STM-MARK$
+    DUP IF _STM-LINE+ S"   " _STM-LINE+ ELSE 2DROP THEN
+    SWAP FSRC-LABEL$ _STM-LINE+
+    FEEDC-ITEM.TIME$ DUP IF S"   " _STM-LINE+ _STM-LINE+ ELSE 2DROP THEN
+    _STM-LINE$ ;
+
+\ The events list's callbacks may run while another instance is active.
+: _STM-EVENT-FIELD  ( row column list -- addr len )
+    LST-CONTEXT@ _STM-ACTIVATE
+    SWAP _STM-EVENT DUP 0= IF 2DROP DROP 0 0 EXIT THEN
+    ROT CASE
+        0 OF _STM-EVENT-HEAD$ ENDOF
+        1 OF NIP FEEDC-ITEM.TITLE$ DUP 0= IF 2DROP S" (untitled)" THEN ENDOF
+        >R NIP FEEDC-ITEM.LINK$ R>
+    ENDCASE ;
+
+: _STM-EVENT-STYLE  ( text-a text-u map row column list -- styled? )
+    DROP NIP 2 = IF SYN-SCAN-URLS -1 ELSE 2DROP DROP 0 THEN ;
+
+: _STM-EVENT-PICKED  ( row list -- )
+    LST-CONTEXT@ _STM-ACTIVATE
+    DUP _STM-EVENT-SELECTED @ = IF DROP EXIT THEN
+    _STM-EVENT-SELECTED ! _STM-INVALIDATE ;
+
+\ _STM-EVENT-CARDS-NEW ( rgn -- list )   The event cards in RGN.
+: _STM-EVENT-CARDS-NEW  ( rgn -- list )
+    ['] _STM-CARD-KEY ['] _STM-EVENT-FIELD LST-NEW
+    _STM-CURRENT-INSTANCE @ OVER LST-CONTEXT!
+    _STM-EVENT-COLUMNS _STM-EVENT-FIELDS 2 PICK LST-COLUMNS!
+    LST-CARDS LST-UNTRUSTED OR OVER LST-MODE!
+    ['] _STM-EVENT-STYLE OVER LST-STYLE!
+    ['] _STM-EVENT-PICKED OVER LST-ON-SELECT ;
+
+: _STM-DRAW-EVENTS  ( -- )
+    _STM-EVENT-COUNT 0= IF
+        244 234 0 DRW-STYLE!
+        _STM-FEEDS-OPEN? 0= IF
+            _STM-FEEDS-STATUS$
+        ELSE _STM-SOURCE-COUNT 0= IF
+            S" No sources yet. Press S, then F to add a feed."
+        ELSE
+            S" No items yet. Press R to refresh your sources."
+        THEN THEN
+        4 2 DRW-TEXT EXIT
+    THEN
+    _STM-EVENTS-LIST @ _STM-DRAW-CARDS ;
 
 _STM-BURROW-BUILD? [IF]
 
@@ -1809,9 +1447,9 @@ _STM-BURROW-BUILD? [IF]
 \   Bring the shown view's list up to the model: its place, its rows, and
 \   the selected post, source or Burrow.  The other lists keep their views.
 : _STM-CARDS-SYNC  ( -- )
-    _STM-VIEW @ _STM-V-TIMELINE = IF
-        _STM-TIMELINE-LIST @ ?DUP 0= IF EXIT THEN
-        _STM-TIMELINE-FIRST-ROW OVER _STM-CARDS-PLACE >R
+    _STM-VIEW @ _STM-V-BLUESKY = IF
+        _STM-BLUESKY-LIST @ ?DUP 0= IF EXIT THEN
+        _STM-BLUESKY-FIRST-ROW OVER _STM-CARDS-PLACE >R
         _STM-ITEM-COUNT OVER _STM-CARDS-ROWS R> OR >R
         _STM-SELECTED @ SWAP R> _STM-CARDS-FOLLOW EXIT
     THEN
@@ -1822,12 +1460,20 @@ _STM-BURROW-BUILD? [IF]
         _STM-SELECTED @ _STM-THREAD-POSITION 0= IF DROP -1 THEN
         SWAP R> _STM-CARDS-FOLLOW EXIT
     THEN
+    _STM-VIEW @ _STM-V-TIMELINE = IF
+        _STM-EVENTS-LIST @ ?DUP 0= IF EXIT THEN
+        _STM-EVENT-FIRST-ROW OVER _STM-CARDS-PLACE >R
+        _STM-EVENT-COUNT OVER _STM-CARDS-ROWS R> OR >R
+        _STM-EVENT-CLAMP
+        _STM-EVENT-COUNT IF _STM-EVENT-SELECTED @ ELSE -1 THEN
+        SWAP R> _STM-CARDS-FOLLOW EXIT
+    THEN
     _STM-VIEW @ _STM-V-SOURCES = IF
         _STM-SOURCES-LIST @ ?DUP 0= IF EXIT THEN
         _STM-SOURCE-FIRST-ROW OVER _STM-CARDS-PLACE >R
-        _STM-SOURCE-SHOWN OVER _STM-CARDS-ROWS R> OR >R
+        _STM-SOURCE-COUNT OVER _STM-CARDS-ROWS R> OR >R
         _STM-SOURCE-CLAMP
-        _STM-SOURCE-SHOWN IF _STM-SOURCE-SELECTED @ ELSE -1 THEN
+        _STM-SOURCE-COUNT IF _STM-SOURCE-SELECTED @ ELSE -1 THEN
         SWAP R> _STM-CARDS-FOLLOW EXIT
     THEN
     _STM-BURROW-CARDS-SYNC ;
@@ -1835,8 +1481,9 @@ _STM-BURROW-BUILD? [IF]
 \ _STM-CARDS-SHOWN ( -- list|0 )   The shown view's list, when it has cards.
 : _STM-CARDS-SHOWN  ( -- list|0 )
     _STM-VIEW @ CASE
-        _STM-V-TIMELINE OF _STM-TIMELINE-LIST @ ENDOF
+        _STM-V-BLUESKY OF _STM-BLUESKY-LIST @ ENDOF
         _STM-V-THREAD OF _STM-THREAD-LIST @ ENDOF
+        _STM-V-TIMELINE OF _STM-EVENTS-LIST @ ENDOF
         _STM-V-SOURCES OF _STM-SOURCES-LIST @ ENDOF
         _STM-V-BURROW OF _STM-BURROW-CARDS ENDOF
         >R 0 R>
@@ -1850,24 +1497,31 @@ _STM-BURROW-BUILD? [IF]
     255 24 CELL-A-BOLD DRW-STYLE! 32 0 0 1 _STM-DW @ DRW-FILL-RECT
     S" STREAMS" 0 2 DRW-TEXT
     244 234 0 DRW-STYLE!
-    _STM-VIEW @ _STM-V-BURROW = IF
-        S" arrows select | G start | X stop/retry | Esc timeline"
-    ELSE _STM-VIEW @ _STM-V-SOURCES = IF
-        S" F feed | P page | R refresh | E toggle | D remove | Esc timeline"
-    ELSE _STM-LIVE-AVAILABLE? IF
-        S" A actor | R refresh | arrows select | T thread | / search | C draft | S sources"
-    ELSE
-        S" offline | arrows select | T thread | / search | C draft | S sources"
-    THEN THEN THEN
+    _STM-VIEW @ CASE
+        _STM-V-BURROW OF
+            S" arrows select | G start | X stop/retry | Esc timeline"
+        ENDOF
+        _STM-V-SOURCES OF
+            S" F feed | R refresh | E toggle | O on open | N name | D remove | Esc timeline"
+        ENDOF
+        _STM-V-TIMELINE OF
+            S" R refresh | arrows select | / search | S sources | B Bluesky | C draft"
+        ENDOF
+        >R _STM-LIVE-AVAILABLE? IF
+            S" A actor | R refresh | arrows select | T thread | / search | C draft | Esc timeline"
+        ELSE
+            S" offline | arrows select | T thread | / search | C draft | Esc timeline"
+        THEN R>
+    ENDCASE
     _STM-DW @ 4 - _STM-NONNEG MIN 1 2 DRW-TEXT
-    _STM-VIEW @ _STM-V-BURROW = IF
-        _STM-DRAW-BURROWS
-    ELSE _STM-VIEW @ _STM-V-SOURCES = IF
-        _STM-DRAW-SOURCES
-    ELSE
-        _STM-VIEW @ _STM-V-THREAD = IF _STM-DRAW-THREAD ELSE _STM-DRAW-TIMELINE THEN
-    THEN THEN
-    _STM-VIEW @ _STM-V-SOURCES < _STM-DRAFT-REV @ AND IF
+    _STM-VIEW @ CASE
+        _STM-V-BURROW OF _STM-DRAW-BURROWS ENDOF
+        _STM-V-SOURCES OF _STM-DRAW-SOURCES ENDOF
+        _STM-V-TIMELINE OF _STM-DRAW-EVENTS ENDOF
+        _STM-V-THREAD OF _STM-DRAW-THREAD ENDOF
+        _STM-DRAW-BLUESKY
+    ENDCASE
+    _STM-POST-VIEW? _STM-DRAFT-REV @ AND IF
         81 234 CELL-A-BOLD DRW-STYLE!
         S" Draft r" _STM-DH @ 3 - 2 DRW-TEXT
         _STM-DRAFT-REV @ NUM>STR _STM-DH @ 3 - 9 DRW-TEXT
@@ -2092,140 +1746,132 @@ VARIABLE _STM-SHOW-IU
     _STM-SHOW-LA @ _STM-SHOW-LU @
     _STM-SHOW-IA @ _STM-SHOW-IU @ _STM-PROMPT @ PRM-SHOW ;
 
-VARIABLE _STM-SOURCE-UI-A
-VARIABLE _STM-SOURCE-UI-U
-VARIABLE _STM-SOURCE-UI-KIND
-VARIABLE _STM-SOURCE-UI-STATUS
-VARIABLE _STM-SOURCE-UI-REVISION
-VARIABLE _STM-SOURCE-UI-ENABLED
-
 : _STM-SOURCE-ENSURE-MANAGEMENT-VIEW  ( -- )
     _STM-VIEW @ _STM-V-SOURCES <> IF _STM-OPEN-SOURCES THEN ;
 
-: _STM-SOURCE-CREATE-LABEL!  ( kind source -- status )
-    SWAP DUP SSOURCE-KIND-SYNDICATION = IF
-        DROP
-        S" Syndication feed" ROT STREAMS-SOURCE-LABEL!
-    ELSE SSOURCE-KIND-PAGE = IF
-        S" Watched page" ROT STREAMS-SOURCE-LABEL!
-    ELSE
-        DROP SSREG-S-UNSUPPORTED
-    THEN
-    THEN ;
-
-: _STM-APPLY-SOURCE-CREATE  ( addr len kind -- )
-    _STM-SOURCE-UI-KIND !
-    STR-TRIM _STM-SOURCE-UI-U ! _STM-SOURCE-UI-A !
-    _STM-SOURCE-UI-SCRATCH-WIPE
-    _STM-SOURCE-READY? 0= IF
-        STREAMS-SOURCE-S-BLOCKED _STM-SOURCE-OWNER-ERROR-TOAST EXIT
-    THEN
-    _STM-SOURCE-UI-A @ _STM-SOURCE-UI-U @
-        _STM-SOURCE-URL-VALID? 0= IF
-        S" Enter a printable HTTPS URL of at most 1024 bytes"
-        2800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    _STM-SOURCE-UI-CANDIDATE STREAMS-SOURCE-INIT
-    _STM-SOURCE-UI-KIND @ _STM-SOURCE-UI-CANDIDATE SSOURCE.KIND !
-    SSOURCE-FORMAT-AUTO _STM-SOURCE-UI-CANDIDATE SSOURCE.FORMAT !
-    _STM-SOURCE-UI-KIND @ _STM-SOURCE-UI-CANDIDATE
-        _STM-SOURCE-CREATE-LABEL!
-        DUP SSREG-S-OK <> IF
-        DROP _STM-SOURCE-UI-SCRATCH-WIPE
-        STREAMS-SOURCE-S-INVALID _STM-SOURCE-OWNER-ERROR-TOAST EXIT
-    THEN DROP
-    _STM-SOURCE-UI-A @ _STM-SOURCE-UI-U @ _STM-SOURCE-UI-CANDIDATE
-        STREAMS-SOURCE-ENDPOINT!
-        DUP SSREG-S-OK <> IF
-        DROP _STM-SOURCE-UI-SCRATCH-WIPE
-        STREAMS-SOURCE-S-INVALID _STM-SOURCE-OWNER-ERROR-TOAST EXIT
-    THEN DROP
-    _STM-SOURCE-UI-CANDIDATE _STM-SOURCE-UI-RID
-        _STM-CURRENT-INSTANCE @ STREAMS-SOURCE-CREATE-OWNER
-        DUP _STM-SOURCE-UI-STATUS !
-    STREAMS-SOURCE-S-OK = IF
-        _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT 1- _STM-NONNEG
-            _STM-SOURCE-SELECTED !
-        _STM-SOURCE-UI-KIND @ SSOURCE-KIND-SYNDICATION = IF
-            S" Syndication source saved; no fetch was started"
-        ELSE
-            S" Watched-page source saved; no fetch was started"
-        THEN
-        2600 ASHELL-TOAST
-    ELSE
-        _STM-SOURCE-UI-STATUS @ _STM-SOURCE-OWNER-ERROR-TOAST
-    THEN
-    _STM-SOURCE-UI-SCRATCH-WIPE ;
-
-: _STM-SOURCE-CAN-ADD?  ( -- flag )
-    _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
-    _STM-SOURCE-READY? 0= IF
-        STREAMS-SOURCE-S-BLOCKED _STM-SOURCE-OWNER-ERROR-TOAST 0 EXIT
-    THEN
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT STREAMS-SOURCE-MAX >= IF
-        STREAMS-SOURCE-S-FULL _STM-SOURCE-OWNER-ERROR-TOAST 0 EXIT
-    THEN
+\ Whether the sources take changes now; tells the user when they do not.
+: _STM-SOURCE-CAN-CHANGE?  ( -- flag )
+    _STM-FEEDS-OPEN? 0= IF FEEDSRC-S-STATE _STM-FEEDS-REFUSAL 0 EXIT THEN
+    _STM-HOME-READ-ONLY? IF FEEDSRC-S-READ-ONLY _STM-FEEDS-REFUSAL 0 EXIT THEN
     -1 ;
 
-: _STM-BEGIN-SOURCE-SYNDICATION  ( -- )
-    _STM-SOURCE-CAN-ADD? 0= IF EXIT THEN
-    _STM-PM-SOURCE-SYNDICATION S" HTTPS feed URL:" 0 0
-        _STM-SHOW-PROMPT ;
+: _STM-SOURCE-SELECTED-OR-SAY  ( -- source|0 )
+    _STM-SOURCE-SELECTED@ DUP 0= IF
+        S" No source is selected" 1800 ASHELL-TOAST-WARNING
+    THEN ;
 
-: _STM-BEGIN-SOURCE-PAGE  ( -- )
-    _STM-SOURCE-CAN-ADD? 0= IF EXIT THEN
-    _STM-PM-SOURCE-PAGE S" HTTPS page URL:" 0 0
-        _STM-SHOW-PROMPT ;
+\ The host of URL, a new source's first label: the text after "https://"
+\ up to its path, query or fragment, or else the whole URL.
+: _STM-URL-HOST-END  ( addr len -- len' )
+    DUP 0 ?DO
+        OVER I + C@
+        DUP [CHAR] / = OVER [CHAR] ? = OR SWAP [CHAR] # = OR IF
+            2DROP I UNLOOP EXIT
+        THEN
+    LOOP
+    NIP ;
+
+: _STM-URL-HOST$  ( url-a url-u -- addr len )
+    2DUP S" https://" STR-STARTSI? 0= IF EXIT THEN
+    OVER 8 + OVER 8 - _STM-URL-HOST-END
+    DUP 0= IF DROP EXIT THEN
+    NIP SWAP 8 + SWAP ;
+
+: _STM-BEGIN-SOURCE-ADD  ( -- )
+    _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
+    _STM-SOURCE-CAN-CHANGE? 0= IF EXIT THEN
+    _STM-PM-SOURCE-URL S" HTTPS feed URL:" 0 0 _STM-SHOW-PROMPT ;
+
+VARIABLE _STM-SA-A
+VARIABLE _STM-SA-U
+
+\ Add a feed at URL, labelled with its host; a refresh is the user's.
+: _STM-APPLY-SOURCE-ADD  ( addr len -- )
+    STR-TRIM _STM-SA-U ! _STM-SA-A !
+    _STM-SOURCE-CAN-CHANGE? 0= IF EXIT THEN
+    _STM-SA-U @ 0= IF FEEDSRC-S-INVALID _STM-FEEDS-REFUSAL EXIT THEN
+    _STM-SA-A @ _STM-SA-U @ _STM-URL-HOST$ _STM-SA-A @ _STM-SA-U @
+        0 _STM-NOW-MS _STM-FEEDS FEEDSRC-ADD
+    ?DUP IF NIP _STM-FEEDS-REFUSAL EXIT THEN
+    _STM-SOURCE-SELECTED ! _STM-FEEDS-TOUCH
+    S" Feed added; press R to refresh it" 2600 ASHELL-TOAST ;
 
 : _STM-SOURCE-TOGGLE  ( -- )
     _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
-    _STM-SOURCE-UI-SCRATCH-WIPE
-    _STM-SOURCE-READY? 0= IF
-        STREAMS-SOURCE-S-BLOCKED _STM-SOURCE-OWNER-ERROR-TOAST EXIT
-    THEN
-    _STM-SOURCE-SELECTED@ DUP 0= IF
-        DROP S" No source is selected" 1800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP SSOURCE.ID _STM-SOURCE-UI-RID RID-COPY
-    DUP SSOURCE.REVISION @ _STM-SOURCE-UI-REVISION !
-    SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0=
-        _STM-SOURCE-UI-ENABLED !
-    _STM-SOURCE-UI-RID _STM-SOURCE-UI-REVISION @
-        _STM-SOURCE-UI-ENABLED @
-        _STM-CURRENT-INSTANCE @ STREAMS-SOURCE-ENABLE-OWNER
-        DUP _STM-SOURCE-UI-STATUS !
-    STREAMS-SOURCE-S-OK = IF
-        _STM-SOURCE-UI-ENABLED @ IF
-            S" Source enabled; no fetch was started"
-        ELSE
-            S" Source disabled"
-        THEN
-        2200 ASHELL-TOAST
-        _STM-SOURCE-CLAMP
+    _STM-SOURCE-CAN-CHANGE? 0= IF EXIT THEN
+    _STM-SOURCE-SELECTED-OR-SAY ?DUP 0= IF EXIT THEN
+    FSRC-ENABLED? 0= _STM-NOW-MS _STM-SOURCE-SELECTED @ _STM-FEEDS FEEDSRC-ENABLE!
+    ?DUP IF _STM-FEEDS-REFUSAL _STM-INVALIDATE EXIT THEN
+    _STM-SOURCE-SELECTED@ FSRC-ENABLED? IF
+        S" Source enabled"
     ELSE
-        _STM-SOURCE-UI-STATUS @ _STM-SOURCE-OWNER-ERROR-TOAST
+        S" Source disabled"
     THEN
-    _STM-SOURCE-UI-SCRATCH-WIPE _STM-INVALIDATE ;
+    2000 ASHELL-TOAST _STM-FEEDS-TOUCH _STM-INVALIDATE ;
 ' _STM-SOURCE-TOGGLE IS _STM-SOURCE-TOGGLE-D
+
+VARIABLE _STM-SE-LA
+VARIABLE _STM-SE-LU
+VARIABLE _STM-SE-ROO
+
+\ Give the selected source LABEL and its refresh-on-open setting, at its
+\ next revision, keeping its URL.
+: _STM-SOURCE-EDIT  ( label-a label-u refresh-on-open? -- status )
+    _STM-SE-ROO ! _STM-SE-LU ! _STM-SE-LA !
+    _STM-SOURCE-SELECTED@ DUP 0= IF DROP FEEDSRC-S-NOT-FOUND EXIT THEN
+    >R _STM-SE-LA @ _STM-SE-LU @ R> FSRC-URL$ _STM-SE-ROO @
+    _STM-NOW-MS _STM-SOURCE-SELECTED @ _STM-FEEDS FEEDSRC-EDIT ;
+
+: _STM-SOURCE-ON-OPEN-TOGGLE  ( -- )
+    _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
+    _STM-SOURCE-CAN-CHANGE? 0= IF EXIT THEN
+    _STM-SOURCE-SELECTED-OR-SAY ?DUP 0= IF EXIT THEN
+    DUP FSRC-LABEL$ ROT FSRC-REFRESH-ON-OPEN? 0= _STM-SOURCE-EDIT
+    ?DUP IF _STM-FEEDS-REFUSAL _STM-INVALIDATE EXIT THEN
+    _STM-SOURCE-SELECTED@ FSRC-REFRESH-ON-OPEN? IF
+        S" The source refreshes when Streams opens"
+    ELSE
+        S" The source refreshes when asked"
+    THEN
+    2400 ASHELL-TOAST _STM-FEEDS-TOUCH _STM-INVALIDATE ;
+
+: _STM-BEGIN-SOURCE-RENAME  ( -- )
+    _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
+    _STM-SOURCE-CAN-CHANGE? 0= IF EXIT THEN
+    _STM-SOURCE-SELECTED-OR-SAY ?DUP 0= IF EXIT THEN
+    >R _STM-PM-SOURCE-LABEL S" Source label:" R> FSRC-LABEL$
+    _STM-SHOW-PROMPT ;
+
+: _STM-APPLY-SOURCE-RENAME  ( addr len -- )
+    STR-TRIM DUP 0= IF
+        2DROP S" A source needs a label" 2200 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _STM-SOURCE-CAN-CHANGE? 0= IF 2DROP EXIT THEN
+    _STM-SOURCE-SELECTED-OR-SAY ?DUP 0= IF 2DROP EXIT THEN
+    FSRC-REFRESH-ON-OPEN? _STM-SOURCE-EDIT
+    ?DUP IF _STM-FEEDS-REFUSAL EXIT THEN
+    _STM-FEEDS-TOUCH S" Source renamed" 1800 ASHELL-TOAST ;
 
 \ Removing a source asks first.  The question is about the source
 \ selected when it opened, at its revision then: a later selection does
-\ not change which source goes, and the owner refuses one that changed
-\ meanwhile.
+\ not change which source goes, and one changed meanwhile stays.
 : _STM-APPLY-SOURCE-REMOVE  ( -- )
     _STM-SOURCE-PENDING-ARMED @ 0= IF
         S" Source removal was not armed" 2000 ASHELL-TOAST-WARNING EXIT
     THEN
-    _STM-SOURCE-PENDING-RID _STM-SOURCE-PENDING-REVISION @
-        _STM-CURRENT-INSTANCE @ STREAMS-SOURCE-REMOVE-OWNER
-        DUP _STM-SOURCE-UI-STATUS !
-    STREAMS-SOURCE-S-OK = IF
-        _STM-SOURCE-PENDING-WIPE _STM-SOURCE-CLAMP
-        S" Source removed" 2000 ASHELL-TOAST
-    ELSE
-        _STM-SOURCE-PENDING-WIPE
-        _STM-SOURCE-UI-STATUS @ _STM-SOURCE-OWNER-ERROR-TOAST
-    THEN ;
+    _STM-SOURCE-PENDING-RID _STM-FEEDS FEEDSRC-FIND
+    DUP 0< IF
+        DROP _STM-SOURCE-PENDING-WIPE FEEDSRC-S-NOT-FOUND _STM-FEEDS-REFUSAL EXIT
+    THEN
+    DUP _STM-FEEDS FEEDSRC-SOURCE FSRC-REVISION
+        _STM-SOURCE-PENDING-REVISION @ <> IF
+        DROP _STM-SOURCE-PENDING-WIPE
+        S" Selected source changed; it was kept" 2800 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _STM-FEEDS FEEDSRC-REMOVE _STM-SOURCE-PENDING-WIPE
+    ?DUP IF _STM-FEEDS-REFUSAL EXIT THEN
+    _STM-SOURCE-CLAMP _STM-EVENT-CLAMP _STM-FEEDS-TOUCH
+    S" Source removed" 2000 ASHELL-TOAST ;
 
 : _STM-SOURCE-REMOVE-CONFIRMED  ( confirmed? context -- )
     DROP IF _STM-APPLY-SOURCE-REMOVE ELSE _STM-SOURCE-PENDING-WIPE THEN
@@ -2234,20 +1880,49 @@ VARIABLE _STM-SOURCE-UI-ENABLED
 : _STM-BEGIN-SOURCE-REMOVE  ( -- )
     _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
     _STM-SOURCE-PENDING-WIPE
-    _STM-SOURCE-READY? 0= IF
-        STREAMS-SOURCE-S-BLOCKED _STM-SOURCE-OWNER-ERROR-TOAST EXIT
-    THEN
-    _STM-SOURCE-SELECTED@ DUP 0= IF
-        DROP S" No source is selected" 1800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP SSOURCE.ID _STM-SOURCE-PENDING-RID RID-COPY
-    SSOURCE.REVISION @ _STM-SOURCE-PENDING-REVISION !
+    _STM-SOURCE-CAN-CHANGE? 0= IF EXIT THEN
+    _STM-SOURCE-SELECTED-OR-SAY ?DUP 0= IF EXIT THEN
+    DUP FSRC-ID _STM-SOURCE-PENDING-RID RID-COPY
+    FSRC-REVISION _STM-SOURCE-PENDING-REVISION !
     -1 _STM-SOURCE-PENDING-ARMED !
-    S" Remove the selected source?" S" Remove"
+    S" Remove the selected source and what it holds?" S" Remove"
         ['] _STM-SOURCE-REMOVE-CONFIRMED 0 DLG-CONFIRM 0= IF
         _STM-SOURCE-PENDING-WIPE
         S" The source was kept" 1800 ASHELL-TOAST
     THEN ;
+
+: _STM-SOURCE-REFRESH-ACTION  ( -- )
+    _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
+    _STM-SOURCE-SELECTED-OR-SAY 0= IF EXIT THEN
+    _STM-SOURCE-SELECTED @ _STM-FEEDS FEEDSRC-REFRESH
+    ?DUP IF _STM-FEEDS-REFUSAL _STM-INVALIDATE EXIT THEN
+    _STM-FEED-CARDS-REFRESH
+    S" Refresh queued" 1800 ASHELL-TOAST _STM-INVALIDATE ;
+
+VARIABLE _STM-RA-COUNT
+VARIABLE _STM-RA-STATUS
+
+\ Queue a refresh of every enabled source.
+: _STM-REFRESH-ALL-ACTION  ( -- )
+    0 _STM-RA-COUNT ! FEEDSRC-S-DISABLED _STM-RA-STATUS !
+    _STM-SOURCE-COUNT 0 ?DO
+        I _STM-FEEDS FEEDSRC-SOURCE FSRC-ENABLED? IF
+            I _STM-FEEDS FEEDSRC-REFRESH DUP _STM-RA-STATUS !
+            0= IF 1 _STM-RA-COUNT +! THEN
+        THEN
+    LOOP
+    _STM-RA-COUNT @ IF
+        _STM-FEED-CARDS-REFRESH
+        S" Refreshing your sources" 1800 ASHELL-TOAST _STM-INVALIDATE EXIT
+    THEN
+    _STM-SOURCE-COUNT 0= IF
+        S" No sources yet. Press S, then F to add a feed."
+        2400 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _STM-RA-STATUS @ FEEDSRC-S-DISABLED = IF
+        S" No source is enabled" 2400 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _STM-RA-STATUS @ _STM-FEEDS-REFUSAL ;
 
 VARIABLE _STM-SUB-A
 VARIABLE _STM-SUB-U
@@ -2258,6 +1933,43 @@ VARIABLE _STM-ACTOR-SET-STATUS
 : _STM-SEARCH-CLEAR  ( -- )
     0 _STM-SEARCH-U ! 0 _STM-SEARCH-MATCH-N !
     _STM-SEARCH-BUF _STM-QUERY-CAP 0 FILL ;
+
+\ Whether event K's title, link or body holds QUERY, ignoring case.
+: _STM-EVENT-MATCH?  ( k query-a query-u -- flag )
+    _STM-MU ! _STM-MA !
+    _STM-EVENT NIP DUP 0= IF EXIT THEN
+    DUP FEEDC-ITEM.TITLE$ _STM-MA @ _STM-MU @ STR-STRI-CONTAINS IF
+        DROP -1 EXIT
+    THEN
+    DUP FEEDC-ITEM.LINK$ _STM-MA @ _STM-MU @ STR-STRI-CONTAINS IF
+        DROP -1 EXIT
+    THEN
+    FEEDC-ITEM.BODY$ _STM-MA @ _STM-MU @ STR-STRI-CONTAINS ;
+
+\ Select the first event the search buffer's query finds.
+: _STM-SEARCH-EVENTS  ( -- )
+    0 _STM-SEARCH-MATCH-N ! -1 _STM-SEARCH-FIRST !
+    _STM-EVENT-COUNT 0 ?DO
+        I _STM-SEARCH-BUF _STM-SEARCH-U @ _STM-EVENT-MATCH? IF
+            _STM-SEARCH-FIRST @ 0< IF I _STM-SEARCH-FIRST ! THEN
+            1 _STM-SEARCH-MATCH-N +!
+        THEN
+    LOOP
+    _STM-SEARCH-MATCH-N @ 0= IF
+        _STM-EVENT-COUNT 0= IF
+            S" No items are available to search"
+        ELSE
+            S" No items match; selection unchanged"
+        THEN
+        2200 ASHELL-TOAST EXIT
+    THEN
+    _STM-SEARCH-FIRST @ _STM-EVENT-SELECTED !
+    _STM-SEARCH-MATCH-N @ 1 = IF
+        S" Found 1 item; selected it"
+    ELSE
+        S" Found items; selected the first"
+    THEN
+    1900 ASHELL-TOAST ;
 
 : _STM-APPLY-SEARCH  ( addr len -- )
     STR-TRIM _STM-SUB-U ! _STM-SUB-A !
@@ -2276,6 +1988,7 @@ VARIABLE _STM-ACTOR-SET-STATUS
     _STM-SUB-A @ _STM-SEARCH-BUF _STM-SUB-U @ MOVE
     _STM-SEARCH-BUF _STM-SEARCH-U @ +
         _STM-QUERY-CAP _STM-SEARCH-U @ - 0 FILL
+    _STM-VIEW @ _STM-V-TIMELINE = IF _STM-SEARCH-EVENTS EXIT THEN
     0 _STM-SEARCH-MATCH-N ! -1 _STM-SEARCH-FIRST !
     _STM-ITEM-COUNT 0 ?DO
         I _STM-SEARCH-BUF _STM-SEARCH-U @ _STM-MATCH? IF
@@ -2292,7 +2005,7 @@ VARIABLE _STM-ACTOR-SET-STATUS
         2200 ASHELL-TOAST EXIT
     THEN
     _STM-SEARCH-FIRST @ _STM-SELECTED-OWNER!
-    _STM-V-TIMELINE _STM-VIEW ! _STM-THREAD-CLEAR
+    _STM-V-BLUESKY _STM-VIEW ! _STM-THREAD-CLEAR
     _STM-SEARCH-MATCH-N @ 1 = IF
         S" Found 1 retained item; selected it"
     ELSE
@@ -2332,17 +2045,14 @@ VARIABLE _STM-ACTOR-SET-STATUS
                 2400 ASHELL-TOAST-WARNING
             THEN
         ENDOF
-        _STM-PM-SOURCE-SYNDICATION OF
-            _STM-SUB-A @ _STM-SUB-U @ SSOURCE-KIND-SYNDICATION
-                _STM-APPLY-SOURCE-CREATE
+        _STM-PM-SOURCE-URL OF
+            _STM-SUB-A @ _STM-SUB-U @ _STM-APPLY-SOURCE-ADD
         ENDOF
-        _STM-PM-SOURCE-PAGE OF
-            _STM-SUB-A @ _STM-SUB-U @ SSOURCE-KIND-PAGE
-                _STM-APPLY-SOURCE-CREATE
+        _STM-PM-SOURCE-LABEL OF
+            _STM-SUB-A @ _STM-SUB-U @ _STM-APPLY-SOURCE-RENAME
         ENDOF
     ENDCASE
     _STM-SOURCE-PENDING-WIPE
-    _STM-SOURCE-UI-SCRATCH-WIPE
     PRM-WIPE
     _STM-E-BODY @ ?DUP IF UTUI-FOCUS! THEN
     _STM-INVALIDATE ;
@@ -2350,12 +2060,17 @@ VARIABLE _STM-ACTOR-SET-STATUS
 : _STM-PROMPT-CANCEL  ( prompt -- )
     _STM-E-SBAR @ ?DUP IF UIDL-MARK! THEN
     PRM-WIPE _STM-PM-NONE _STM-PROMPT-MODE !
-    _STM-SOURCE-PENDING-WIPE _STM-SOURCE-UI-SCRATCH-WIPE
+    _STM-SOURCE-PENDING-WIPE
     _STM-E-BODY @ ?DUP IF UTUI-FOCUS! THEN
     _STM-INVALIDATE ;
 
 : _STM-BEGIN-SEARCH  ( -- )
-    _STM-PM-SEARCH S" Search retained posts:"
+    _STM-PM-SEARCH
+    _STM-VIEW @ _STM-V-TIMELINE = IF
+        S" Search items:"
+    ELSE
+        S" Search retained posts:"
+    THEN
     _STM-SEARCH-BUF _STM-SEARCH-U @ _STM-SHOW-PROMPT ;
 
 : _STM-BEGIN-DRAFT  ( -- )
@@ -2395,55 +2110,6 @@ VARIABLE _STM-ACTOR-SET-STATUS
     ELSE
         S" Public feed refresh could not start" 2400 ASHELL-TOAST-ERROR
     THEN ;
-
-VARIABLE _STM-SOURCE-REFRESH-BEFORE
-VARIABLE _STM-SOURCE-REFRESH-STATUS
-
-: _STM-SOURCE-REFRESH-START-CORE  ( source -- status )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF
-        DROP SREF-S-UNAVAILABLE EXIT
-    THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.GENERATION @ _STM-SOURCE-REFRESH-BEFORE !
-    _STM-CURRENT-INSTANCE @ CINST.ID @
-    _STM-CURRENT-INSTANCE @ CINST.GENERATION @
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-START
-    DUP _STM-SOURCE-REFRESH-STATUS ! ;
-
-: _STM-SOURCE-REFRESH-CHANGED?  ( -- flag )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF 0 EXIT THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-CHECKPOINT
-        OCHK.GENERATION @ _STM-SOURCE-REFRESH-BEFORE @ <> ;
-
-: _STM-SOURCE-REFRESH-ACTION  ( -- )
-    _STM-SOURCE-ENSURE-MANAGEMENT-VIEW
-    _STM-SOURCE-SELECTED@ DUP 0= IF
-        DROP S" No source is selected" 1800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP STREAMS-REFRESH-SOURCE-SUPPORTED? 0= IF
-        DROP S" Only enabled syndication sources can be refreshed"
-        2800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    _STM-SOURCE-REFRESH-START-CORE
-    _STM-SOURCE-REFRESH-CHANGED? IF _STM-OWNER-TOUCH _STM-INVALIDATE THEN
-    DUP SREF-S-OK = IF
-        DROP S" Syndication refresh accepted" 2200 ASHELL-TOAST EXIT
-    THEN
-    DUP SREF-S-UNAVAILABLE = IF
-        DROP S" Configured syndication is offline" 2400 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP SREF-S-BUSY = IF
-        DROP S" External I/O is already busy" 2200 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP SREF-S-BLOCKED = OVER SREF-S-STORAGE = OR IF
-        DROP S" Observation storage is blocked; source was not fetched"
-        2800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    DUP SREF-S-INVALID = IF
-        DROP S" Source or reviewed host authorization was rejected"
-        2800 ASHELL-TOAST-ERROR EXIT
-    THEN
-    DROP S" Syndication refresh could not start" 2400 ASHELL-TOAST-ERROR ;
 
 _STM-BURROW-BUILD? [IF]
 
@@ -2581,12 +2247,19 @@ VARIABLE _STM-BUI-CHANGED
                         2200 ASHELL-TOAST
                 ELSE _STM-VIEW @ _STM-V-SOURCES = IF
                     _STM-SOURCE-TOGGLE
-                ELSE
+                ELSE _STM-POST-VIEW? IF
                     _STM-OPEN-THREAD
-                THEN THEN
+                THEN THEN THEN
                 -1 EXIT
             ENDOF
-            KEY-ESC OF _STM-OPEN-TIMELINE -1 EXIT ENDOF
+            KEY-ESC OF
+                _STM-VIEW @ _STM-V-THREAD = IF
+                    _STM-OPEN-BLUESKY
+                ELSE
+                    _STM-OPEN-TIMELINE
+                THEN
+                -1 EXIT
+            ENDOF
         ENDCASE 0 EXIT
     THEN
     DUP @ KEY-T-CHAR = IF
@@ -2601,16 +2274,30 @@ VARIABLE _STM-BUI-CHANGED
                 ENDCASE
             ELSE _STM-VIEW @ _STM-V-SOURCES = IF
                 CASE
-                    [CHAR] f OF _STM-BEGIN-SOURCE-SYNDICATION -1 EXIT ENDOF
-                    [CHAR] F OF _STM-BEGIN-SOURCE-SYNDICATION -1 EXIT ENDOF
-                    [CHAR] p OF _STM-BEGIN-SOURCE-PAGE -1 EXIT ENDOF
-                    [CHAR] P OF _STM-BEGIN-SOURCE-PAGE -1 EXIT ENDOF
+                    [CHAR] f OF _STM-BEGIN-SOURCE-ADD -1 EXIT ENDOF
+                    [CHAR] F OF _STM-BEGIN-SOURCE-ADD -1 EXIT ENDOF
                     [CHAR] e OF _STM-SOURCE-TOGGLE -1 EXIT ENDOF
                     [CHAR] E OF _STM-SOURCE-TOGGLE -1 EXIT ENDOF
                     [CHAR] r OF _STM-SOURCE-REFRESH-ACTION -1 EXIT ENDOF
                     [CHAR] R OF _STM-SOURCE-REFRESH-ACTION -1 EXIT ENDOF
+                    [CHAR] o OF _STM-SOURCE-ON-OPEN-TOGGLE -1 EXIT ENDOF
+                    [CHAR] O OF _STM-SOURCE-ON-OPEN-TOGGLE -1 EXIT ENDOF
+                    [CHAR] n OF _STM-BEGIN-SOURCE-RENAME -1 EXIT ENDOF
+                    [CHAR] N OF _STM-BEGIN-SOURCE-RENAME -1 EXIT ENDOF
                     [CHAR] d OF _STM-BEGIN-SOURCE-REMOVE -1 EXIT ENDOF
                     [CHAR] D OF _STM-BEGIN-SOURCE-REMOVE -1 EXIT ENDOF
+                ENDCASE
+            ELSE _STM-VIEW @ _STM-V-TIMELINE = IF
+                CASE
+                    [CHAR] r OF _STM-REFRESH-ALL-ACTION -1 EXIT ENDOF
+                    [CHAR] R OF _STM-REFRESH-ALL-ACTION -1 EXIT ENDOF
+                    [CHAR] / OF _STM-BEGIN-SEARCH -1 EXIT ENDOF
+                    [CHAR] s OF _STM-OPEN-SOURCES -1 EXIT ENDOF
+                    [CHAR] S OF _STM-OPEN-SOURCES -1 EXIT ENDOF
+                    [CHAR] b OF _STM-OPEN-BLUESKY -1 EXIT ENDOF
+                    [CHAR] B OF _STM-OPEN-BLUESKY -1 EXIT ENDOF
+                    [CHAR] c OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
+                    [CHAR] C OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
                 ENDCASE
             ELSE
                 CASE
@@ -2626,7 +2313,7 @@ VARIABLE _STM-BUI-CHANGED
                     [CHAR] s OF _STM-OPEN-SOURCES -1 EXIT ENDOF
                     [CHAR] S OF _STM-OPEN-SOURCES -1 EXIT ENDOF
                 ENDCASE
-            THEN THEN
+            THEN THEN THEN
             0 EXIT
         THEN
     THEN DROP 0 ;
@@ -2637,39 +2324,47 @@ VARIABLE _STM-BUI-CHANGED
     DUP _STM-PANEL-RGN ! _STM-PANEL 33 ROT
     ['] _STM-PANEL-DRAW ['] _STM-PANEL-HANDLE WDG-INIT
     _STM-CARD-COLUMNS-INIT
-    _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-TIMELINE-RGN !
-        _STM-CARDS-NEW _STM-TIMELINE-LIST !
+    _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-BLUESKY-RGN !
+        _STM-CARDS-NEW _STM-BLUESKY-LIST !
     _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-THREAD-RGN !
         _STM-CARDS-NEW _STM-THREAD-LIST !
+    _STM-EVENT-COLUMNS _STM-EVENT-FIELDS _STM-TEXT-COLUMNS
+    _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-EVENTS-RGN !
+        _STM-EVENT-CARDS-NEW _STM-EVENTS-LIST !
     _STM-SOURCE-COLUMNS _STM-SOURCE-FIELDS _STM-TEXT-COLUMNS
     _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-SOURCES-RGN !
         _STM-SOURCE-CARDS-NEW _STM-SOURCES-LIST !
     _STM-BURROW-CARDS-NEW ;
 
 : _STM-PANEL-FREE  ( -- )
-    _STM-TIMELINE-LIST @ ?DUP IF LST-FREE THEN
-    _STM-TIMELINE-RGN @ ?DUP IF RGN-FREE THEN
+    _STM-BLUESKY-LIST @ ?DUP IF LST-FREE THEN
+    _STM-BLUESKY-RGN @ ?DUP IF RGN-FREE THEN
     _STM-THREAD-LIST @ ?DUP IF LST-FREE THEN
     _STM-THREAD-RGN @ ?DUP IF RGN-FREE THEN
+    _STM-EVENTS-LIST @ ?DUP IF LST-FREE THEN
+    _STM-EVENTS-RGN @ ?DUP IF RGN-FREE THEN
     _STM-SOURCES-LIST @ ?DUP IF LST-FREE THEN
     _STM-SOURCES-RGN @ ?DUP IF RGN-FREE THEN
     _STM-BURROW-CARDS-FREE
     _STM-PANEL-RGN @ ?DUP IF RGN-FREE THEN
     0 _STM-SOURCES-LIST ! 0 _STM-SOURCES-RGN !
-    0 _STM-TIMELINE-LIST ! 0 _STM-TIMELINE-RGN !
+    0 _STM-EVENTS-LIST ! 0 _STM-EVENTS-RGN !
+    0 _STM-BLUESKY-LIST ! 0 _STM-BLUESKY-RGN !
     0 _STM-THREAD-LIST ! 0 _STM-THREAD-RGN ! 0 _STM-PANEL-RGN ! ;
 
 : _STM-DO-QUIT  ( elem -- ) DROP ASHELL-QUIT ;
 : _STM-DO-TIMELINE  ( elem -- ) DROP _STM-OPEN-TIMELINE ;
+: _STM-DO-BLUESKY  ( elem -- ) DROP _STM-OPEN-BLUESKY ;
+: _STM-DO-REFRESH-ALL  ( elem -- ) DROP _STM-REFRESH-ALL-ACTION ;
 : _STM-DO-SOURCES  ( elem -- ) DROP _STM-OPEN-SOURCES ;
 : _STM-DO-BURROWS  ( elem -- ) DROP _STM-OPEN-BURROWS ;
 : _STM-DO-BURROW-START  ( elem -- )
     DROP _STM-BURROW-START-ACTION ;
 : _STM-DO-BURROW-STOP  ( elem -- )
     DROP _STM-BURROW-STOP-ACTION ;
-: _STM-DO-SOURCE-SYNDICATION  ( elem -- )
-    DROP _STM-BEGIN-SOURCE-SYNDICATION ;
-: _STM-DO-SOURCE-PAGE  ( elem -- ) DROP _STM-BEGIN-SOURCE-PAGE ;
+: _STM-DO-SOURCE-ADD  ( elem -- ) DROP _STM-BEGIN-SOURCE-ADD ;
+: _STM-DO-SOURCE-ON-OPEN  ( elem -- ) DROP _STM-SOURCE-ON-OPEN-TOGGLE ;
+: _STM-DO-SOURCE-RENAME  ( elem -- ) DROP _STM-BEGIN-SOURCE-RENAME ;
 : _STM-DO-SOURCE-REFRESH  ( elem -- ) DROP _STM-SOURCE-REFRESH-ACTION ;
 : _STM-DO-SOURCE-TOGGLE  ( elem -- ) DROP _STM-SOURCE-TOGGLE ;
 : _STM-DO-SOURCE-REMOVE  ( elem -- ) DROP _STM-BEGIN-SOURCE-REMOVE ;
@@ -2679,7 +2374,7 @@ VARIABLE _STM-BUI-CHANGED
 : _STM-DO-ACTOR  ( elem -- ) DROP _STM-BEGIN-ACTOR ;
 : _STM-DO-REFRESH  ( elem -- ) DROP _STM-PUBLIC-REFRESH-ACTION ;
 : _STM-DO-ABOUT  ( elem -- )
-    DROP S" Streams - bounded source, reading, and draft workbench"
+    DROP S" Streams - your feeds, their new items, and the Bluesky page"
     2600 ASHELL-TOAST ;
 
 \ ---------------------------------------------------------------------
@@ -2780,22 +2475,75 @@ VARIABLE _STM-BURROW-QUIESCE-STATUS
     THEN
     _STM-LIVE-NEEDS-ACTOR _STM-LIVE-STATUS ! ;
 
-VARIABLE _STM-CONFIGURED-INIT-SERVICE
+: _STM-FEEDS-OPEN-BODY  ( -- )
+    _STM-FOLDER _STM-FOLDER-U @ _STM-FOLDER-VFS @ _STM-HOME-READ-ONLY?
+    _STM-FEEDS FEEDSRC-OPEN _STM-FEEDS-STATUS ! ;
 
-: _STM-CONFIGURED-INIT  ( -- status )
-    0 _STM-CONFIGURED-INIT-SERVICE !
-    S" org.akashic.net.external-io"
-        _STM-CURRENT-INSTANCE @ CINST-SERVICE
-        _STM-CONFIGURED-INIT-SERVICE !
-    STREAMS-OBSERVATION-STORE-NAME$ _STM-STORE-PATH$
-    _STM-FOLDER-VFS @ _STM-HOME-READ-ONLY? _STM-CONFIGURED-INIT-SERVICE @
-        _STM-CONFIGURED-FACTORY-XT @ _STM-CONFIGURED-REFRESH
-        STREAMS-REFRESH-OWNER-INIT
-    DUP _STM-CONFIGURED-INIT-STATUS ! ;
+\ Open the sources' store in the home's folder.  An exception while it
+\ opens leaves the owner blocked; closing it still gives back what it
+\ took.
+: _STM-FEEDS-OPEN  ( -- )
+    _STM-FEEDS FEEDSRC-INIT
+    FEEDSRC-S-STATE _STM-FEEDS-STATUS !
+    _STM-FOLDER-VFS @ 0= IF EXIT THEN
+    ['] _STM-FEEDS-OPEN-BODY CATCH IF
+        FEEDSRC-S-STORE _STM-FEEDS-STATUS !
+    THEN ;
 
-: _STM-CONFIGURED-RELEASE  ( -- detached? )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF -1 EXIT THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-RELEASE SREF-S-OK = ;
+VARIABLE _STM-FO-SERVICE
+
+\ The composition's binding: a new binding, and giving one back.
+: _STM-FEED-BINDING-NEW  ( -- context status )
+    _STM-FEED-BINDING @ STREAMS-FEED-BINDING-NEW + @ EXECUTE ;
+: _STM-FEED-BINDING-FREE  ( context -- status )
+    _STM-FEED-BINDING @ STREAMS-FEED-BINDING-FREE + @ EXECUTE ;
+
+\ Lend the sources a binding and Desk's external I/O service, when the
+\ composition installed a binding and Desk offers the service, and queue
+\ the sources set to refresh as Streams opens.
+: _STM-FEEDS-ONLINE  ( -- )
+    0 _STM-FEED-ONLINE ! 0 _STM-FEED-LEASE !
+    _STM-FEEDS-STATUS @ FEEDSRC-S-OK <> IF EXIT THEN
+    _STM-FEED-BINDING @ 0= IF EXIT THEN
+    S" org.akashic.net.external-io" _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    DUP _STM-FO-SERVICE ! 0= IF EXIT THEN
+    _STM-FEED-BINDING-NEW IF DROP EXIT THEN
+    _STM-FEED-LEASE !
+    _STM-FEED-LEASE @
+        _STM-FEED-BINDING @ STREAMS-FEED-BINDING-BIND + @
+        _STM-FEED-BINDING @ STREAMS-FEED-BINDING-RELEASE + @
+        _STM-FEEDS FEEDSRC-BINDING! DROP
+    _STM-FO-SERVICE @
+        _STM-CURRENT-INSTANCE @ CINST.ID @
+        _STM-CURRENT-INSTANCE @ CINST.GENERATION @
+        _STM-FEEDS FEEDSRC-SERVICE! DROP
+    -1 _STM-FEED-ONLINE !
+    _STM-FEEDS FEEDSRC-REFRESH-ON-OPEN DROP _STM-FEED-CARDS-REFRESH ;
+
+\ Advance the refreshes; a fetch that ended or started changes the views.
+: _STM-FEEDS-TICK  ( -- )
+    _STM-FEED-ONLINE @ 0= IF EXIT THEN
+    _STM-NOW-MS _STM-FEEDS FEEDSRC-TICK IF
+        _STM-EVENT-CLAMP _STM-SOURCE-CLAMP
+        _STM-FEEDS-TOUCH _STM-INVALIDATE
+    THEN ;
+
+\ Stop refreshing as Streams closes: true once no fetch holds the
+\ external I/O service.
+: _STM-FEEDS-QUIESCE?  ( -- clean? )
+    _STM-FEEDS FEEDSRC-CANCEL ;
+
+\ Close the sources' store and give the binding back.  False while a
+\ cancelled fetch still cleans up; the caller asks again.
+: _STM-FEEDS-RELEASE  ( -- detached? )
+    _STM-FEEDS FEEDSRC-VALID? IF
+        _STM-FEEDS FEEDSRC-CLOSE FEEDSRC-S-BUSY = IF 0 EXIT THEN
+    THEN
+    _STM-FEED-LEASE @ ?DUP IF
+        _STM-FEED-BINDING-FREE IF 0 EXIT THEN
+        0 _STM-FEED-LEASE !
+    THEN
+    0 _STM-FEED-ONLINE ! -1 ;
 
 : _STM-XIO-RESET-TERMINAL  ( -- status )
     _STM-XIO-SERVICE @ 0= IF XIO-S-INVALID EXIT THEN
@@ -2860,7 +2608,7 @@ VARIABLE _STM-FINI-PREV-STATE
         _STM-FINI-PREV-STATE @ _STM-CURRENT-STATE !
         _STM-E-CLEANUP THROW
     THEN
-    _STM-CONFIGURED-RELEASE 0= IF
+    _STM-FEEDS-RELEASE 0= IF
         _STM-FINI-PREV-STATE @ _STM-CURRENT-STATE !
         _STM-E-CLEANUP THROW
     THEN
@@ -2885,16 +2633,16 @@ VARIABLE _STM-LOAD-OLD-STATUS
 : _STM-THREAD-RECONCILE  ( -- )
     _STM-VIEW @ _STM-V-THREAD <> IF EXIT THEN
     _STM-THREAD-ROOT-U @ 0= IF
-        _STM-V-TIMELINE _STM-VIEW ! _STM-THREAD-CLEAR EXIT
+        _STM-V-BLUESKY _STM-VIEW ! _STM-THREAD-CLEAR EXIT
     THEN
     _STM-THREAD-COUNT 0= IF
-        _STM-V-TIMELINE _STM-VIEW ! _STM-THREAD-CLEAR EXIT
+        _STM-V-BLUESKY _STM-VIEW ! _STM-THREAD-CLEAR EXIT
     THEN
     _STM-SELECTED @ _STM-THREAD-POSITION NIP IF EXIT THEN
     0 _STM-THREAD-NTH IF
         _STM-SELECTED !
     ELSE
-        DROP _STM-V-TIMELINE _STM-VIEW ! _STM-THREAD-CLEAR
+        DROP _STM-V-BLUESKY _STM-VIEW ! _STM-THREAD-CLEAR
     THEN ;
 
 : _STM-LOAD-FEED-JSON-CORE  ( json-a json-u -- status )
@@ -3084,25 +2832,26 @@ VARIABLE _STM-TERMINAL-STATE
 : STREAMS-INIT-CB  ( instance -- )
     _STM-ACTIVATE
     0 _STM-PANEL-RGN ! 0 _STM-PROMPT ! 0 _STM-PROMPT-RGN !
-    0 _STM-TIMELINE-LIST ! 0 _STM-TIMELINE-RGN !
+    0 _STM-BLUESKY-LIST ! 0 _STM-BLUESKY-RGN !
     0 _STM-THREAD-LIST ! 0 _STM-THREAD-RGN !
     0 _STM-SOURCES-LIST ! 0 _STM-SOURCES-RGN !
+    0 _STM-EVENTS-LIST ! 0 _STM-EVENTS-RGN !
     _STM-PM-NONE _STM-PROMPT-MODE !
     _STM-V-TIMELINE _STM-VIEW !
     0 _STM-SELECTED ! _STM-THREAD-CLEAR
-    0 _STM-SOURCE-SELECTED !
+    0 _STM-SOURCE-SELECTED ! 0 _STM-EVENT-SELECTED !
     _STM-BURROW-INIT DROP
-    _STM-SOURCE-PENDING-WIPE _STM-SOURCE-UI-SCRATCH-WIPE
+    _STM-SOURCE-PENDING-WIPE
     0 _STM-SEARCH-U ! 0 _STM-SEARCH-MATCH-N !
     _STM-HOME-BIND
     _STM-DRAFT-STORAGE-INIT DROP
-    _STM-SOURCE-STORAGE-INIT DROP
+    _STM-FEEDS-OPEN
     0 _STM-FEED-READY ! BFM-S-MISSING _STM-FEED-STATUS !
     _STM-SOURCE-NONE _STM-FEED-SOURCE !
     _STM-FEED-AUTH-CLEAR
     _STM-FEED BFM-FEED-INIT
     _STM-LIVE-INIT
-    _STM-CONFIGURED-INIT DROP
+    _STM-FEEDS-ONLINE
     S" streams-body" UTUI-BY-ID _STM-E-BODY !
     S" sbar" UTUI-BY-ID _STM-E-SBAR !
     S" sbar-account" UTUI-BY-ID _STM-E-SBAR-ACCOUNT !
@@ -3123,12 +2872,15 @@ VARIABLE _STM-TERMINAL-STATE
     THEN
     S" quit" ['] _STM-DO-QUIT UTUI-DO!
     S" timeline" ['] _STM-DO-TIMELINE UTUI-DO!
+    S" bluesky" ['] _STM-DO-BLUESKY UTUI-DO!
+    S" refresh-all" ['] _STM-DO-REFRESH-ALL UTUI-DO!
     S" sources" ['] _STM-DO-SOURCES UTUI-DO!
     S" burrows" ['] _STM-DO-BURROWS UTUI-DO!
     S" burrow-start" ['] _STM-DO-BURROW-START UTUI-DO!
     S" burrow-stop" ['] _STM-DO-BURROW-STOP UTUI-DO!
-    S" source-add-feed" ['] _STM-DO-SOURCE-SYNDICATION UTUI-DO!
-    S" source-add-page" ['] _STM-DO-SOURCE-PAGE UTUI-DO!
+    S" source-add-feed" ['] _STM-DO-SOURCE-ADD UTUI-DO!
+    S" source-on-open" ['] _STM-DO-SOURCE-ON-OPEN UTUI-DO!
+    S" source-rename" ['] _STM-DO-SOURCE-RENAME UTUI-DO!
     S" source-refresh" ['] _STM-DO-SOURCE-REFRESH UTUI-DO!
     S" source-toggle" ['] _STM-DO-SOURCE-TOGGLE UTUI-DO!
     S" source-remove" ['] _STM-DO-SOURCE-REMOVE UTUI-DO!
@@ -3157,29 +2909,9 @@ VARIABLE _STM-TERMINAL-STATE
         UTUI-ELEM-RGN _STM-PROMPT @ PRM-SET-BOUNDS
     THEN
     _STM-PROMPT @ WDG-DRAW ;
-VARIABLE _STM-CONFIGURED-TICK-CHANGED
-VARIABLE _STM-CONFIGURED-TICK-STATUS
-
-: _STM-CONFIGURED-CURRENT-SOURCE  ( -- source|0 )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF 0 EXIT THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-SOURCE
-        DUP 0= IF EXIT THEN
-    SSOURCE.ID _STM-SOURCE-REGISTRY STREAMS-SOURCE-FIND ;
-
-: _STM-CONFIGURED-TICK  ( -- )
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF EXIT THEN
-    _STM-CONFIGURED-CURRENT-SOURCE
-    _STM-CURRENT-INSTANCE @ CINST.ID @
-    _STM-CURRENT-INSTANCE @ CINST.GENERATION @
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-TICK
-    _STM-CONFIGURED-TICK-STATUS ! _STM-CONFIGURED-TICK-CHANGED !
-    _STM-CONFIGURED-TICK-CHANGED @ IF
-        _STM-OWNER-TOUCH _STM-INVALIDATE
-    THEN ;
-
 : STREAMS-TICK-CB  ( instance -- )
     _STM-ACTIVATE
-    _STM-BURROW-TICK _STM-CONFIGURED-TICK
+    _STM-BURROW-TICK _STM-FEEDS-TICK
     _STM-LIVE-CONSUME-TERMINAL ;
 
 : STREAMS-REQUEST-CLOSE-CB  ( reason instance -- decision )
@@ -3194,17 +2926,21 @@ VARIABLE _STM-CONFIGURED-TICK-STATUS
         S" Burrow cleanup is still retained; close was cancelled"
         3000 ASHELL-TOAST-WARNING APP-CLOSE-D-CANCEL EXIT
     THEN
+    _STM-FEEDS-QUIESCE? 0= IF
+        S" A source's fetch is still cleaning up; close was cancelled"
+        3000 ASHELL-TOAST-WARNING APP-CLOSE-D-CANCEL EXIT
+    THEN
     APP-CLOSE-D-ALLOW ;
 
 VARIABLE _STM-SHUTDOWN-LIVE-OK
-VARIABLE _STM-SHUTDOWN-CONFIGURED-OK
+VARIABLE _STM-SHUTDOWN-FEEDS-OK
 VARIABLE _STM-SHUTDOWN-BURROW-OK
 
 : STREAMS-SHUTDOWN-CB  ( instance -- )
     _STM-ACTIVATE
     _STM-BURROW-RELEASE _STM-SHUTDOWN-BURROW-OK !
     _STM-SHUTDOWN-BURROW-OK @ 0= IF _STM-E-CLEANUP THROW THEN
-    _STM-CONFIGURED-RELEASE _STM-SHUTDOWN-CONFIGURED-OK !
+    _STM-FEEDS-RELEASE _STM-SHUTDOWN-FEEDS-OK !
     _STM-LIVE-RELEASE _STM-SHUTDOWN-LIVE-OK !
     _STM-E-BODY @ ?DUP IF 0 SWAP UTUI-WIDGET-SET THEN
     _STM-PROMPT @ ?DUP IF DUP PRM-WIPE PRM-FREE THEN
@@ -3214,11 +2950,11 @@ VARIABLE _STM-SHUTDOWN-BURROW-OK
     _STM-DRAFT-STORE STREAMS-DRAFT-STORE.REPLACE VREPL-FINI DROP
     _STM-LOAD-SELECTED-URI BFM-URI-CAP 0 FILL
     0 _STM-LOAD-SELECTED-U ! 0 _STM-LOAD-SELECTED-I !
-    _STM-SOURCE-PENDING-WIPE _STM-SOURCE-UI-SCRATCH-WIPE
+    _STM-SOURCE-PENDING-WIPE
     0 _STM-ROOT-MATCH-A ! 0 _STM-ROOT-MATCH-U !
     0 _STM-CV-THREAD-ROOT-A ! 0 _STM-CV-THREAD-ROOT-U !
     _STM-SHUTDOWN-BURROW-OK @ 0=
-    _STM-SHUTDOWN-CONFIGURED-OK @ 0= OR
+    _STM-SHUTDOWN-FEEDS-OK @ 0= OR
     _STM-SHUTDOWN-LIVE-OK @ 0= OR IF _STM-E-CLEANUP THROW THEN ;
 
 \ ---------------------------------------------------------------------
@@ -3270,17 +3006,24 @@ CREATE _STM-DRAFT-REPLACE-SCHEMA CS-SIZE ALLOT
 CREATE _STM-DRAFT-REPLACE-FIELDS 3 CS-FIELD-SIZE * ALLOT
 CREATE _STM-REFRESH-ACK-SCHEMA CS-SIZE ALLOT
 CREATE _STM-REFRESH-ACK-FIELDS 4 CS-FIELD-SIZE * ALLOT
-CREATE _STM-SOURCE-RESOURCE-LIST-SCHEMA CS-SIZE ALLOT
-CREATE _STM-SOURCE-READ-SCHEMA CS-SIZE ALLOT
-CREATE _STM-SOURCE-READ-FIELDS 14 CS-FIELD-SIZE * ALLOT
-CREATE _STM-SOURCE-SET-ENABLED-SCHEMA CS-SIZE ALLOT
-CREATE _STM-SOURCE-SET-ENABLED-FIELDS 2 CS-FIELD-SIZE * ALLOT
-CREATE _STM-SOURCE-REFRESH-IN-SCHEMA CS-SIZE ALLOT
-CREATE _STM-SOURCE-REFRESH-IN-FIELDS 2 CS-FIELD-SIZE * ALLOT
-CREATE _STM-SOURCE-REFRESH-ACK-SCHEMA CS-SIZE ALLOT
-CREATE _STM-SOURCE-REFRESH-ACK-FIELDS 5 CS-FIELD-SIZE * ALLOT
+\ Text whose length the store or the feed sets, and any whole number.
+CREATE _STM-ANY-TEXT-SCHEMA CS-SIZE ALLOT
+CREATE _STM-INT-SCHEMA CS-SIZE ALLOT
+\ Connectors and events: resource lists with as many as the store holds.
+CREATE _STM-CONNECTOR-LIST-SCHEMA CS-SIZE ALLOT
+CREATE _STM-CONNECTOR-SCHEMA CS-SIZE ALLOT
+CREATE _STM-CONNECTOR-FIELDS 12 CS-FIELD-SIZE * ALLOT
+CREATE _STM-CONFIGURE-SCHEMA CS-SIZE ALLOT
+CREATE _STM-CONFIGURE-FIELDS 4 CS-FIELD-SIZE * ALLOT
+CREATE _STM-SET-ENABLED-SCHEMA CS-SIZE ALLOT
+CREATE _STM-SET-ENABLED-FIELDS 2 CS-FIELD-SIZE * ALLOT
+CREATE _STM-EVENT-LIST-SCHEMA CS-SIZE ALLOT
+CREATE _STM-EVENT-SCHEMA CS-SIZE ALLOT
+CREATE _STM-EVENT-FIELDS-SCHEMA 9 CS-FIELD-SIZE * ALLOT
+CREATE _STM-EVENT-SEARCH-SCHEMA CS-SIZE ALLOT
+CREATE _STM-EVENT-SEARCH-FIELDS 3 CS-FIELD-SIZE * ALLOT
 
-_STM-BURROW-BUILD? [IF] 19 [ELSE] 15 [THEN]
+_STM-BURROW-BUILD? [IF] 23 [ELSE] 19 [THEN]
 CONSTANT _STM-CAP-COUNT
 CREATE STREAMS-CAPS _STM-CAP-COUNT CAP-DESC * ALLOT
 : STREAMS-CAP-SELECTION STREAMS-CAPS ;
@@ -3294,15 +3037,19 @@ CREATE STREAMS-CAPS _STM-CAP-COUNT CAP-DESC * ALLOT
 : STREAMS-CAP-DRAFT-VALIDATE STREAMS-CAPS CAP-DESC 8 * + ;
 : STREAMS-CAP-DRAFT-CURRENT STREAMS-CAPS CAP-DESC 9 * + ;
 : STREAMS-CAP-FEED-REFRESH STREAMS-CAPS CAP-DESC 10 * + ;
-: STREAMS-CAP-SOURCE-QUERY STREAMS-CAPS CAP-DESC 11 * + ;
-: STREAMS-CAP-SOURCE-READ STREAMS-CAPS CAP-DESC 12 * + ;
-: STREAMS-CAP-SOURCE-SET-ENABLED STREAMS-CAPS CAP-DESC 13 * + ;
-: STREAMS-CAP-SOURCE-REFRESH STREAMS-CAPS CAP-DESC 14 * + ;
+: STREAMS-CAP-CONNECTOR-QUERY STREAMS-CAPS CAP-DESC 11 * + ;
+: STREAMS-CAP-CONNECTOR-READ STREAMS-CAPS CAP-DESC 12 * + ;
+: STREAMS-CAP-CONNECTOR-CONFIGURE STREAMS-CAPS CAP-DESC 13 * + ;
+: STREAMS-CAP-CONNECTOR-SET-ENABLED STREAMS-CAPS CAP-DESC 14 * + ;
+: STREAMS-CAP-CONNECTOR-REFRESH STREAMS-CAPS CAP-DESC 15 * + ;
+: STREAMS-CAP-EVENT-QUERY STREAMS-CAPS CAP-DESC 16 * + ;
+: STREAMS-CAP-EVENT-READ STREAMS-CAPS CAP-DESC 17 * + ;
+: STREAMS-CAP-EVENT-SEARCH STREAMS-CAPS CAP-DESC 18 * + ;
 _STM-BURROW-BUILD? [IF]
-: STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 15 * + ;
-: STREAMS-CAP-BURROW-STATUS STREAMS-CAPS CAP-DESC 16 * + ;
-: STREAMS-CAP-BURROW-START STREAMS-CAPS CAP-DESC 17 * + ;
-: STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 18 * + ;
+: STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 19 * + ;
+: STREAMS-CAP-BURROW-STATUS STREAMS-CAPS CAP-DESC 20 * + ;
+: STREAMS-CAP-BURROW-START STREAMS-CAPS CAP-DESC 21 * + ;
+: STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 22 * + ;
 [THEN]
 
 VARIABLE _STM-CAP-REQ
@@ -3355,178 +3102,225 @@ VARIABLE _STM-CV-POS
 : _STM-CV-FINISH  ( value -- status )
     _STM-CV-IOR @ IF CV-FREE CBUS-S-FAILED ELSE DROP CBUS-S-OK THEN ;
 
-VARIABLE _STM-CV-SOURCE
-VARIABLE _STM-CV-SOURCE-VALUE
+\ A connector or an event as a resource: an id at a revision.
+: _STM-CV-RREF!  ( id revision value -- )
+    _STM-CV-IOR @ IF 2DROP DROP EXIT THEN
+    >R _STM-CAP-RREF RREF-INIT
+    _STM-CAP-RREF RREF.REVISION ! _STM-CAP-RREF RREF.ID RID-COPY
+    _STM-CAP-RREF R> IRES-RREF! ?DUP IF _STM-CV-FAIL! THEN ;
 
-: _STM-CV-SOURCE-RESOURCE!  ( source value -- )
-    _STM-CV-SOURCE-VALUE ! _STM-CV-SOURCE !
-    _STM-CV-IOR @ IF EXIT THEN
-    _STM-SOURCE-RREF RREF-INIT
-    _STM-CV-SOURCE @ SSOURCE.ID _STM-SOURCE-RREF RREF.ID RID-COPY
-    _STM-CV-SOURCE @ SSOURCE.REVISION @
-        _STM-SOURCE-RREF RREF.REVISION !
-    _STM-SOURCE-RREF _STM-CV-SOURCE-VALUE @ IRES-RREF!
-        ?DUP IF _STM-CV-FAIL! THEN ;
+\ SOURCE's resource: its connector id at its revision.
+: _STM-CV-CONNECTOR-RESOURCE!  ( source value -- )
+    >R DUP FSRC-ID SWAP FSRC-REVISION R> _STM-CV-RREF! ;
 
-: _STM-SOURCE-KIND$  ( source -- a u )
-    SSOURCE.KIND @ CASE
-        SSOURCE-KIND-SYNDICATION OF S" syndication" ENDOF
-        SSOURCE-KIND-PAGE OF S" page" ENDOF
-        SSOURCE-KIND-NOTIFICATION OF S" notification" ENDOF
-        SSOURCE-KIND-BLUESKY-PUBLIC OF S" bluesky-public" ENDOF
-        SSOURCE-KIND-ATPROTO-AUTHENTICATED OF
-            S" atproto-authenticated"
-        ENDOF
+\ An event's identity: the SHA3-256 of its source's connector id and its
+\ item's identity, so two sources that list one item give two events.
+CREATE _STM-EVENT-KEY RID-SIZE 2 * ALLOT
+CREATE _STM-EVENT-HASH RID-SIZE ALLOT
+
+: _STM-EVENT-ID!  ( source item destination -- )
+    >R
+    FEEDC-ITEM.IDENTITY _STM-EVENT-KEY RID-SIZE + RID-SIZE MOVE
+    FSRC-ID _STM-EVENT-KEY RID-SIZE MOVE
+    _STM-EVENT-KEY RID-SIZE 2 * R> SHA3-256-HASH ;
+
+\ Event K's resource: its identity at its source's content refresh, so a
+\ later content refresh makes the reference stale.
+: _STM-CV-EVENT-RESOURCE!  ( k value -- )
+    >R _STM-EVENT OVER 0= IF
+        2DROP R> DROP IRES-S-INVALID _STM-CV-FAIL! EXIT
+    THEN
+    OVER SWAP _STM-EVENT-HASH _STM-EVENT-ID!
+    _STM-EVENT-HASH SWAP FSRC.ORDER @ R> _STM-CV-RREF! ;
+
+\ What a source is doing: refreshing, queued, or idle.
+: _STM-SOURCE-STATE$  ( index -- addr len )
+    DUP _STM-FEEDS FEEDSRC-ACTIVE@ = IF DROP S" refreshing" EXIT THEN
+    _STM-FEEDS FEEDSRC-SOURCE FSRC-PENDING? IF S" queued" ELSE S" idle" THEN ;
+
+\ A refresh's outcome by name.
+: _STM-OUTCOME$  ( outcome -- addr len )
+    CASE
+        FEEDC-O-NONE OF S" none" ENDOF
+        FEEDC-O-CONTENT OF S" content" ENDOF
+        FEEDC-O-NOT-MODIFIED OF S" not-modified" ENDOF
+        FEEDC-O-HTTP OF S" fetch" ENDOF
+        FEEDC-O-MEDIA OF S" media" ENDOF
+        FEEDC-O-DECODE OF S" decode" ENDOF
+        FEEDC-O-CAPACITY OF S" capacity" ENDOF
+        FEEDC-O-STORE OF S" store" ENDOF
+        FEEDC-O-MEMORY OF S" memory" ENDOF
+        FEEDSRC-O-START OF S" start" ENDOF
         S" unknown" ROT
     ENDCASE ;
 
-: _STM-SOURCE-FORMAT$  ( source -- a u )
-    SSOURCE.FORMAT @ CASE
-        SSOURCE-FORMAT-AUTO OF S" auto" ENDOF
-        SSOURCE-FORMAT-RSS OF S" rss" ENDOF
-        SSOURCE-FORMAT-ATOM OF S" atom" ENDOF
-        SSOURCE-FORMAT-JSON-FEED OF S" json-feed" ENDOF
-        SSOURCE-FORMAT-HTML OF S" html" ENDOF
-        SSOURCE-FORMAT-TEXT OF S" text" ENDOF
-        SSOURCE-FORMAT-NTFY-JSON OF S" ntfy-json" ENDOF
-        SSOURCE-FORMAT-ATPROTO-JSON OF S" atproto-json" ENDOF
-        S" unknown" ROT
-    ENDCASE ;
+\ An item's mark by name.
+: _STM-MARK-NAME$  ( mark -- addr len )
+    DUP FEEDC-MARK-NEW = IF DROP S" new" EXIT THEN
+    FEEDC-MARK-CHANGED = IF S" changed" ELSE S" seen" THEN ;
 
-: _STM-SOURCE-REFRESH-POLICY$  ( source -- a u )
-    SSOURCE.REFRESH-POLICY @ SSOURCE-REFRESH-INTERVAL = IF
-        S" interval"
-    ELSE
-        S" manual"
-    THEN ;
+\ A connector's view: the source's fields, or what they will be once a
+\ change commits, so that a change's result is built and checked before
+\ the store commits and needs nothing after.  The view holds no URL: an
+\ Observe reader learns a source's label, never its endpoint.
+CREATE _STM-CVV-ID RID-SIZE ALLOT
+VARIABLE _STM-CVV-REVISION
+VARIABLE _STM-CVV-LABEL-A
+VARIABLE _STM-CVV-LABEL-U
+VARIABLE _STM-CVV-ENABLED
+VARIABLE _STM-CVV-ON-OPEN
+VARIABLE _STM-CVV-STATE-A
+VARIABLE _STM-CVV-STATE-U
+VARIABLE _STM-CVV-OUTCOME
+VARIABLE _STM-CVV-DETAIL
+VARIABLE _STM-CVV-REFRESHED
+VARIABLE _STM-CVV-COUNT
+VARIABLE _STM-CVV-TITLE-A
+VARIABLE _STM-CVV-TITLE-U
 
-: _STM-CV-SOURCE!  ( source value -- )
-    _STM-CV-DEST ! _STM-CV-SOURCE !
-    14 _STM-CV-DEST @ _STM-CV-MAP!
-    S" resource" 0 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SWAP _STM-CV-SOURCE-RESOURCE!
-    S" revision" 1 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.REVISION @ SWAP _STM-CV-INT!
-    S" label" 2 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CHILD !
-    _STM-CV-SOURCE @ STREAMS-SOURCE-LABEL$
-        _STM-CV-CHILD @ _STM-CV-STRING!
-    S" kind" 3 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CHILD !
-    _STM-CV-SOURCE @ _STM-SOURCE-KIND$
-        _STM-CV-CHILD @ _STM-CV-STRING!
-    S" format" 4 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CHILD !
-    _STM-CV-SOURCE @ _STM-SOURCE-FORMAT$
-        _STM-CV-CHILD @ _STM-CV-STRING!
-    S" enabled" 5 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0<>
-        SWAP _STM-CV-BOOL!
-    S" refresh_policy" 6 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CHILD !
-    _STM-CV-SOURCE @ _STM-SOURCE-REFRESH-POLICY$
-        _STM-CV-CHILD @ _STM-CV-STRING!
-    S" interval_ms" 7 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.INTERVAL-MS @ SWAP _STM-CV-INT!
-    S" redirect_max" 8 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.REDIRECT-MAX @ SWAP _STM-CV-INT!
-    S" response_max" 9 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.RESPONSE-MAX @ SWAP _STM-CV-INT!
-    S" page_max" 10 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.PAGE-MAX @ SWAP _STM-CV-INT!
-    S" observation_max" 11 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.OBSERVATION-MAX @ SWAP _STM-CV-INT!
-    S" retained_revision_max" 12 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ SSOURCE.REVISION-MAX @ SWAP _STM-CV-INT!
-    S" acquisition_state" 13 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-SOURCE @ _STM-SOURCE-ACQUISITION-STATE$
-        ROT _STM-CV-STRING! ;
+: _STM-CVV-FROM  ( index -- )
+    DUP _STM-SOURCE-STATE$ _STM-CVV-STATE-U ! _STM-CVV-STATE-A !
+    _STM-FEEDS FEEDSRC-SOURCE >R
+    R@ FSRC-ID _STM-CVV-ID RID-COPY
+    R@ FSRC-REVISION _STM-CVV-REVISION !
+    R@ FSRC-LABEL$ _STM-CVV-LABEL-U ! _STM-CVV-LABEL-A !
+    R@ FSRC-ENABLED? _STM-CVV-ENABLED !
+    R@ FSRC-REFRESH-ON-OPEN? _STM-CVV-ON-OPEN !
+    R@ FSRC.LAST-OUTCOME @ _STM-CVV-OUTCOME !
+    R@ FSRC.LAST-DETAIL @ _STM-CVV-DETAIL !
+    R@ FSRC.COMMITTED-MS @ _STM-CVV-REFRESHED !
+    R@ FSRC.ITEM-COUNT @ _STM-CVV-COUNT !
+    R> FSRC-TITLE$ _STM-CVV-TITLE-U ! _STM-CVV-TITLE-A ! ;
 
-: _STM-CV-SOURCE-QUERY!  ( value -- )
+\ The view of a new connector ID with LABEL, refreshing on open when ON-OPEN?.
+: _STM-CVV-NEW  ( id label-a label-u on-open? -- )
+    _STM-CVV-ON-OPEN ! _STM-CVV-LABEL-U ! _STM-CVV-LABEL-A !
+    _STM-CVV-ID RID-COPY
+    1 _STM-CVV-REVISION ! -1 _STM-CVV-ENABLED !
+    S" idle" _STM-CVV-STATE-U ! _STM-CVV-STATE-A !
+    FEEDC-O-NONE _STM-CVV-OUTCOME ! 0 _STM-CVV-DETAIL !
+    0 _STM-CVV-REFRESHED ! 0 _STM-CVV-COUNT !
+    0 _STM-CVV-TITLE-A ! 0 _STM-CVV-TITLE-U ! ;
+
+: _STM-CV-TEXT-FIELD!  ( addr len key-a key-u index map -- )
+    _STM-CV-SLOT _STM-CV-STRING! ;
+
+: _STM-CV-CONNECTOR-VIEW!  ( value -- )
+    _STM-CV-DEST !
+    12 _STM-CV-DEST @ _STM-CV-MAP!
+    _STM-CVV-ID _STM-CVV-REVISION @
+        S" resource" 0 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-RREF!
+    _STM-CVV-REVISION @
+        S" revision" 1 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-INT!
+    _STM-CVV-LABEL-A @ _STM-CVV-LABEL-U @
+        S" label" 2 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    S" feed" S" kind" 3 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CVV-ENABLED @
+        S" enabled" 4 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-BOOL!
+    _STM-CVV-ON-OPEN @
+        S" refresh_on_open" 5 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-BOOL!
+    _STM-CVV-STATE-A @ _STM-CVV-STATE-U @
+        S" state" 6 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CVV-OUTCOME @ _STM-OUTCOME$
+        S" last_outcome" 7 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CVV-DETAIL @
+        S" last_detail" 8 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-INT!
+    _STM-CVV-REFRESHED @
+        S" refreshed_at_ms" 9 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-INT!
+    _STM-CVV-COUNT @
+        S" item_count" 10 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-INT!
+    _STM-CVV-TITLE-A @ _STM-CVV-TITLE-U @
+        S" latest_title" 11 _STM-CV-DEST @ _STM-CV-TEXT-FIELD! ;
+
+: _STM-CV-CONNECTOR-QUERY!  ( value -- )
     _STM-CV-LIST !
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT
-        _STM-CV-LIST @ _STM-CV-LIST!
-    _STM-SOURCE-REGISTRY STREAMS-SOURCE-COUNT 0 ?DO
+    _STM-SOURCE-COUNT _STM-CV-LIST @ _STM-CV-LIST!
+    _STM-SOURCE-COUNT 0 ?DO
         _STM-CV-IOR @ IF LEAVE THEN
-        I _STM-SOURCE-REGISTRY STREAMS-SOURCE-NTH
-            I _STM-CV-LIST @ CV-LIST-NTH
-            _STM-CV-SOURCE-RESOURCE!
+        I _STM-FEEDS FEEDSRC-SOURCE
+            I _STM-CV-LIST @ CV-LIST-NTH _STM-CV-CONNECTOR-RESOURCE!
     LOOP ;
 
-\ Mutating source results are built and deep-validated away from the
-\ caller-owned result.  Persistence can therefore fail without exposing a
-\ partial projection, and a successful store commit needs no later allocation.
-CREATE _STM-SOURCE-RESULT-CANDIDATE CV-SIZE ALLOT
-_STM-SOURCE-RESULT-CANDIDATE CV-INIT
-VARIABLE _STM-SOURCE-RESULT-DEST
+VARIABLE _STM-CV-EV-SOURCE
+VARIABLE _STM-CV-EV-ITEM
 
-: _STM-SOURCE-RESULT-DISCARD  ( -- )
-    _STM-SOURCE-RESULT-CANDIDATE CV-FREE
-    0 _STM-SOURCE-RESULT-DEST ! ;
+: _STM-CV-EVENT!  ( k value -- )
+    _STM-CV-DEST ! DUP _STM-CV-INDEX !
+    _STM-EVENT _STM-CV-EV-ITEM ! _STM-CV-EV-SOURCE !
+    9 _STM-CV-DEST @ _STM-CV-MAP!
+    _STM-CV-INDEX @
+        S" resource" 0 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-EVENT-RESOURCE!
+    _STM-CV-EV-SOURCE @
+        S" source" 1 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CONNECTOR-RESOURCE!
+    _STM-CV-EV-SOURCE @ FSRC-LABEL$
+        S" source_label" 2 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CV-EV-ITEM @ FEEDC-ITEM.MARK @ _STM-MARK-NAME$
+        S" mark" 3 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CV-EV-ITEM @ FEEDC-ITEM.TITLE$
+        S" title" 4 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CV-EV-ITEM @ FEEDC-ITEM.LINK$
+        S" link" 5 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CV-EV-ITEM @ FEEDC-ITEM.TIME$
+        S" published" 6 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    _STM-CV-EV-ITEM @ FEEDC-ITEM.FIRST-MS @
+        S" first_listed_ms" 7 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-INT!
+    _STM-CV-EV-ITEM @ FEEDC-ITEM.BODY$
+        S" body" 8 _STM-CV-DEST @ _STM-CV-TEXT-FIELD! ;
 
-: _STM-SOURCE-RESULT-BUILD  ( source -- status )
-    _STM-SOURCE-RESULT-DISCARD
+: _STM-CV-EVENT-QUERY!  ( value -- )
+    _STM-CV-LIST !
+    _STM-EVENT-COUNT _STM-CV-LIST @ _STM-CV-LIST!
+    _STM-EVENT-COUNT 0 ?DO
+        _STM-CV-IOR @ IF LEAVE THEN
+        I I _STM-CV-LIST @ CV-LIST-NTH _STM-CV-EVENT-RESOURCE!
+    LOOP ;
+
+VARIABLE _STM-ES-N
+
+: _STM-CV-EVENT-SEARCH!  ( query-a query-u value -- )
+    _STM-CV-DEST ! _STM-QU ! _STM-QA !
+    0 _STM-ES-N !
+    _STM-EVENT-COUNT 0 ?DO
+        I _STM-QA @ _STM-QU @ _STM-EVENT-MATCH? IF 1 _STM-ES-N +! THEN
+    LOOP
+    3 _STM-CV-DEST @ _STM-CV-MAP!
+    _STM-QA @ _STM-QU @ S" query" 0 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    S" latest-refresh" S" scope" 1 _STM-CV-DEST @ _STM-CV-TEXT-FIELD!
+    S" items" 2 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-LIST !
+    _STM-ES-N @ _STM-CV-LIST @ _STM-CV-LIST!
+    0 _STM-CV-POS !
+    _STM-EVENT-COUNT 0 ?DO
+        _STM-CV-IOR @ IF LEAVE THEN
+        I _STM-QA @ _STM-QU @ _STM-EVENT-MATCH? IF
+            I _STM-CV-POS @ _STM-CV-LIST @ CV-LIST-NTH _STM-CV-EVENT-RESOURCE!
+            1 _STM-CV-POS +!
+        THEN
+    LOOP ;
+
+\ A connector's result is built and checked away from the caller's, so a
+\ change that the store then refuses exposes nothing, and one it commits
+\ needs no allocation after.
+CREATE _STM-CAP-RESULT-CANDIDATE CV-SIZE ALLOT
+_STM-CAP-RESULT-CANDIDATE CV-INIT
+
+: _STM-CAP-RESULT-DISCARD  ( -- )
+    _STM-CAP-RESULT-CANDIDATE CV-FREE ;
+
+: _STM-CAP-RESULT-BUILD  ( -- status )
+    _STM-CAP-RESULT-DISCARD
     _STM-CV-BEGIN
-    _STM-SOURCE-RESULT-CANDIDATE _STM-CV-SOURCE!
-    _STM-SOURCE-RESULT-CANDIDATE _STM-CV-FINISH ?DUP IF EXIT THEN
-    _STM-SOURCE-RESULT-CANDIDATE _STM-SOURCE-READ-SCHEMA
+    _STM-CAP-RESULT-CANDIDATE _STM-CV-CONNECTOR-VIEW!
+    _STM-CAP-RESULT-CANDIDATE _STM-CV-FINISH ?DUP IF EXIT THEN
+    _STM-CAP-RESULT-CANDIDATE _STM-CONNECTOR-SCHEMA
         CS-VALIDATE-DEEP ?DUP IF
-        DROP _STM-SOURCE-RESULT-DISCARD CBUS-S-FAILED EXIT
+        DROP _STM-CAP-RESULT-DISCARD CBUS-S-FAILED EXIT
     THEN
     CBUS-S-OK ;
 
-: _STM-SOURCE-RESULT-PUBLISH  ( result -- )
-    _STM-SOURCE-RESULT-DEST !
-    _STM-SOURCE-RESULT-DEST @ CV-FREE
-    _STM-SOURCE-RESULT-CANDIDATE
-        _STM-SOURCE-RESULT-DEST @ CV-SIZE CMOVE
-    _STM-SOURCE-RESULT-CANDIDATE CV-INIT
-    0 _STM-SOURCE-RESULT-DEST ! ;
-
-CREATE _STM-SOURCE-REFRESH-RESULT-CANDIDATE CV-SIZE ALLOT
-_STM-SOURCE-REFRESH-RESULT-CANDIDATE CV-INIT
-VARIABLE _STM-SOURCE-REFRESH-RESULT-DEST
-VARIABLE _STM-SOURCE-REFRESH-RESULT-SOURCE
-VARIABLE _STM-SOURCE-REFRESH-RESULT-GENERATION
-
-: _STM-SOURCE-REFRESH-RESULT-DISCARD  ( -- )
-    _STM-SOURCE-REFRESH-RESULT-CANDIDATE CV-FREE
-    0 _STM-SOURCE-REFRESH-RESULT-DEST !
-    0 _STM-SOURCE-REFRESH-RESULT-SOURCE !
-    0 _STM-SOURCE-REFRESH-RESULT-GENERATION ! ;
-
-: _STM-CV-SOURCE-REFRESH-ACK!  ( source request-generation value -- )
-    _STM-CV-DEST ! _STM-SOURCE-REFRESH-RESULT-GENERATION !
-    _STM-SOURCE-REFRESH-RESULT-SOURCE !
-    5 _STM-CV-DEST @ _STM-CV-MAP!
-    S" resource" 0 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-SOURCE-REFRESH-RESULT-SOURCE @ SWAP
-        _STM-CV-SOURCE-RESOURCE!
-    S" source_revision" 1 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-SOURCE-REFRESH-RESULT-SOURCE @ SSOURCE.REVISION @
-        SWAP _STM-CV-INT!
-    S" accepted" 2 _STM-CV-DEST @ _STM-CV-SLOT
-        -1 SWAP _STM-CV-BOOL!
-    S" request_generation" 3 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-SOURCE-REFRESH-RESULT-GENERATION @ SWAP _STM-CV-INT!
-    S" state" 4 _STM-CV-DEST @ _STM-CV-SLOT
-        S" accepted" ROT _STM-CV-STRING! ;
-
-: _STM-SOURCE-REFRESH-RESULT-BUILD  ( source request-generation -- status )
-    _STM-SOURCE-REFRESH-RESULT-DISCARD
-    _STM-CV-BEGIN
-    _STM-SOURCE-REFRESH-RESULT-CANDIDATE _STM-CV-SOURCE-REFRESH-ACK!
-    _STM-SOURCE-REFRESH-RESULT-CANDIDATE _STM-CV-FINISH
-        ?DUP IF EXIT THEN
-    _STM-SOURCE-REFRESH-RESULT-CANDIDATE
-        _STM-SOURCE-REFRESH-ACK-SCHEMA CS-VALIDATE-DEEP ?DUP IF
-        DROP _STM-SOURCE-REFRESH-RESULT-DISCARD CBUS-S-FAILED EXIT
-    THEN
-    CBUS-S-OK ;
-
-: _STM-SOURCE-REFRESH-RESULT-PUBLISH  ( result -- )
-    _STM-SOURCE-REFRESH-RESULT-DEST !
-    _STM-SOURCE-REFRESH-RESULT-DEST @ CV-FREE
-    _STM-SOURCE-REFRESH-RESULT-CANDIDATE
-        _STM-SOURCE-REFRESH-RESULT-DEST @ CV-SIZE CMOVE
-    _STM-SOURCE-REFRESH-RESULT-CANDIDATE CV-INIT
-    0 _STM-SOURCE-REFRESH-RESULT-DEST ! ;
+: _STM-CAP-RESULT-PUBLISH  ( result -- )
+    DUP CV-FREE
+    _STM-CAP-RESULT-CANDIDATE SWAP CV-SIZE CMOVE
+    _STM-CAP-RESULT-CANDIDATE CV-INIT ;
 
 : _STM-CV-ITEM!  ( index value -- )
     _STM-CV-IOR @ IF 2DROP EXIT THEN
@@ -3998,227 +3792,214 @@ VARIABLE _STM-DRAFT-RESULT-DEST
     THEN
     _STM-CV-FINISH ;
 
-VARIABLE _STM-CAP-SOURCE
-VARIABLE _STM-CAP-SOURCE-ENABLED
-VARIABLE _STM-CAP-SOURCE-STATUS
-
-: _STM-CAP-SOURCE-QUERY-H  ( request instance -- status )
-    _STM-ACTIVATE _STM-CAP-REQ !
-    _STM-SOURCE-READY? 0= IF CBUS-S-FAILED EXIT THEN
-    _STM-CV-BEGIN
-    _STM-CAP-REQ @ CBR.RESULT DUP
-        _STM-CV-SOURCE-QUERY! _STM-CV-FINISH ;
-
-: _STM-CAP-SOURCE-READ-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-SOURCE-READY? 0= IF CBUS-S-FAILED EXIT THEN
-    _STM-CAP-ARGS @ _STM-SOURCE-RREF IRES-RREF@
-        IRES-S-OK <> IF CBUS-S-INVALID EXIT THEN
-    _STM-SOURCE-RREF RREF.ID _STM-SOURCE-REGISTRY STREAMS-SOURCE-FIND
-        DUP 0= IF DROP CBUS-S-NOT-FOUND EXIT THEN
-        _STM-CAP-SOURCE !
-    _STM-SOURCE-RREF RREF.REVISION @ ?DUP IF
-        _STM-CAP-SOURCE @ SSOURCE.REVISION @ <> IF
+\ A connector resource argument: the source it names at its revision.
+\ Revision 0 names the current revision, which EXACT? refuses.
+: _STM-CAP-CONNECTOR  ( value exact? -- index status )
+    >R
+    _STM-CAP-RREF IRES-RREF@ IRES-S-OK <> IF
+        R> DROP -1 CBUS-S-INVALID EXIT
+    THEN
+    R> _STM-CAP-RREF RREF.REVISION @ 0= AND IF -1 CBUS-S-INVALID EXIT THEN
+    _STM-CAP-RREF RREF.ID _STM-FEEDS FEEDSRC-FIND
+    DUP 0< IF CBUS-S-NOT-FOUND EXIT THEN
+    _STM-CAP-RREF RREF.REVISION @ ?DUP IF
+        OVER _STM-FEEDS FEEDSRC-SOURCE FSRC-REVISION <> IF
             CBUS-S-STALE-REVISION EXIT
         THEN
     THEN
-    _STM-CV-BEGIN
-    _STM-CAP-SOURCE @ _STM-CAP-REQ @ CBR.RESULT _STM-CV-SOURCE!
-    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
-
-: _STM-CAP-SOURCE-MUTATION-CLEAN  ( -- )
-    _STM-SOURCE-RESULT-DISCARD
-    _STM-SOURCE-CANDIDATES-WIPE
-    0 _STM-CV-IOR !
-    0 _STM-CV-SOURCE !
-    0 _STM-CV-SOURCE-VALUE !
-    0 _STM-CAP-SOURCE !
-    0 _STM-CAP-SOURCE-ENABLED !
-    0 _STM-CAP-SOURCE-STATUS ! ;
-
-: _STM-CAP-SOURCE-FAIL  ( bus-status -- bus-status )
-    >R _STM-CAP-SOURCE-MUTATION-CLEAN R> ;
-
-: _STM-SSREG>CBUS  ( registry-status -- bus-status )
-    CASE
-        SSREG-S-INVALID OF CBUS-S-INVALID ENDOF
-        SSREG-S-NOT-FOUND OF CBUS-S-NOT-FOUND ENDOF
-        SSREG-S-STALE OF CBUS-S-STALE-REVISION ENDOF
-        CBUS-S-FAILED SWAP
-    ENDCASE ;
-
-: _STM-CAP-SOURCE-SET-ENABLED-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-CAP-SOURCE-MUTATION-CLEAN
-    _STM-SOURCE-READY? 0= IF
-        CBUS-S-FAILED _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-CAP-ARGS @ DUP CV-TYPE@ CV-T-MAP <> IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN DROP
-    S" resource" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-SOURCE-RREF IRES-RREF@ IRES-S-OK <> IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-SOURCE-RREF RREF.REVISION @ 0> 0= IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-SOURCE-RREF RREF.ID _STM-SOURCE-REGISTRY STREAMS-SOURCE-FIND
-        DUP 0= IF
-        DROP CBUS-S-NOT-FOUND _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-CAP-SOURCE !
-    _STM-CAP-SOURCE @ SSOURCE.REVISION @
-        _STM-SOURCE-RREF RREF.REVISION @ <> IF
-        CBUS-S-STALE-REVISION _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    S" enabled" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    DUP CV-TYPE@ CV-T-BOOL <> IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    CV-DATA@ 0<> _STM-CAP-SOURCE-ENABLED !
-    \ A successful command must represent one semantic source change.  The
-    \ direct owner ENABLE remains idempotent, but the typed command rejects a
-    \ redundant request before building or persisting a candidate so the bus
-    \ never advances the component revision for a no-op.
-    _STM-CAP-SOURCE @ SSOURCE.FLAGS @ SSOURCE-F-ENABLED AND 0<>
-        _STM-CAP-SOURCE-ENABLED @ = IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-SOURCE-BEGIN-CANDIDATE DUP IF
-        DROP CBUS-S-FAILED _STM-CAP-SOURCE-FAIL EXIT
-    THEN DROP
-    _STM-SOURCE-RREF RREF.ID
-        _STM-SOURCE-RREF RREF.REVISION @
-        _STM-CAP-SOURCE-ENABLED @
-        _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-ENABLE
-        DUP _STM-CAP-SOURCE-STATUS !
-    SSREG-S-OK <> IF
-        _STM-CAP-SOURCE-STATUS @ _STM-SSREG>CBUS
-            _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-SOURCE-RREF RREF.ID
-        _STM-SOURCE-CANDIDATE-REGISTRY STREAMS-SOURCE-FIND
-        DUP 0= IF
-        DROP CBUS-S-FAILED _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-CAP-SOURCE !
-    _STM-CAP-SOURCE @ _STM-SOURCE-RESULT-BUILD ?DUP IF
-        _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-SOURCE-COMMIT-CANDIDATE
-        DUP _STM-CAP-SOURCE-STATUS !
-    STREAMS-SOURCE-S-OK <> IF
-        CBUS-S-FAILED _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    \ The no-op path was rejected above.  Treat a future domain regression
-    \ that reports success without a store/live transition as an invalid
-    \ command rather than letting the bus manufacture a revision change.
-    _STM-SOURCE-COMMIT-CHANGED @ 0= IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-FAIL EXIT
-    THEN
-    _STM-CAP-REQ @ CBR.RESULT _STM-SOURCE-RESULT-PUBLISH
-    _STM-CAP-SOURCE-MUTATION-CLEAN
-    \ Request-bus owner commit advances the component revision, but it does
-    \ not know which applet surface projects the changed resource.  Dirty the
-    \ Sources view only after persistence and caller-result publication.
-    _STM-INVALIDATE
     CBUS-S-OK ;
 
-VARIABLE _STM-CAP-SOURCE-REFRESH-GENERATION
-VARIABLE _STM-CAP-SOURCE-REFRESH-STATUS
-VARIABLE _STM-CAP-SOURCE-REFRESH-CHANGED
+\ An event resource argument: the event it names, at its source's content
+\ refresh when its revision is not 0.
+: _STM-CAP-EVENT  ( value -- k status )
+    _STM-CAP-RREF IRES-RREF@ IRES-S-OK <> IF -1 CBUS-S-INVALID EXIT THEN
+    _STM-EVENT-COUNT 0 ?DO
+        I _STM-EVENT _STM-EVENT-HASH _STM-EVENT-ID!
+        _STM-EVENT-HASH RID-SIZE _STM-CAP-RREF RREF.ID RID-SIZE COMPARE 0= IF
+            I _STM-EVENT DROP FSRC.ORDER @
+            _STM-CAP-RREF RREF.REVISION @ ?DUP IF
+                <> IF I CBUS-S-STALE-REVISION UNLOOP EXIT THEN
+            ELSE
+                DROP
+            THEN
+            I CBUS-S-OK UNLOOP EXIT
+        THEN
+    LOOP
+    -1 CBUS-S-NOT-FOUND ;
 
-: _STM-SREF>CBUS  ( refresh-status -- bus-status )
+: _STM-FEEDSRC>CBUS  ( feeds-status -- bus-status )
     CASE
-        SREF-S-INVALID OF CBUS-S-INVALID ENDOF
-        SREF-S-UNAVAILABLE OF CBUS-S-NOT-FOUND ENDOF
-        SREF-S-BUSY OF CBUS-S-BUSY ENDOF
-        SREF-S-STALE OF CBUS-S-STALE-REVISION ENDOF
-        SREF-S-CANCELLED OF CBUS-S-CANCELLED ENDOF
+        FEEDSRC-S-INVALID OF CBUS-S-INVALID ENDOF
+        FEEDSRC-S-NOT-FOUND OF CBUS-S-NOT-FOUND ENDOF
+        FEEDSRC-S-STATE OF CBUS-S-BUSY ENDOF
+        FEEDSRC-S-BUSY OF CBUS-S-BUSY ENDOF
+        FEEDSRC-S-READ-ONLY OF CBUS-S-DENIED ENDOF
+        FEEDSRC-S-NOMEM OF CBUS-S-NOMEM ENDOF
+        FEEDSRC-S-OFFLINE OF CBUS-S-NOT-FOUND ENDOF
+        FEEDSRC-S-DISABLED OF CBUS-S-INVALID ENDOF
         CBUS-S-FAILED SWAP
     ENDCASE ;
 
-: _STM-CAP-SOURCE-REFRESH-CLEAN  ( -- )
-    _STM-SOURCE-REFRESH-RESULT-DISCARD
-    0 _STM-CAP-SOURCE !
-    0 _STM-CAP-SOURCE-REFRESH-GENERATION !
-    0 _STM-CAP-SOURCE-REFRESH-STATUS !
-    0 _STM-CAP-SOURCE-REFRESH-CHANGED ! ;
+: _STM-CAP-CONNECTOR-QUERY-H  ( request instance -- status )
+    _STM-ACTIVATE _STM-CAP-REQ !
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CV-BEGIN
+    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-CONNECTOR-QUERY! _STM-CV-FINISH ;
 
-: _STM-CAP-SOURCE-REFRESH-FAIL  ( bus-status -- bus-status )
-    >R _STM-CAP-SOURCE-REFRESH-CLEAN R> ;
-
-: _STM-CAP-SOURCE-REFRESH-H  ( request instance -- status )
+: _STM-CAP-CONNECTOR-READ-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-CAP-SOURCE-REFRESH-CLEAN
-    _STM-SOURCE-READY? 0= IF
-        CBUS-S-FAILED _STM-CAP-SOURCE-REFRESH-FAIL EXIT
-    THEN
-    _STM-CAP-ARGS @ DUP CV-TYPE@ CV-T-MAP <> IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
-    THEN DROP
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ 0 _STM-CAP-CONNECTOR ?DUP IF NIP EXIT THEN
+    _STM-CVV-FROM
+    _STM-CV-BEGIN
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-CONNECTOR-VIEW!
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
+VARIABLE _STM-CAP-INDEX
+VARIABLE _STM-CM-ENABLED
+
+\ A command's result, once its change committed: the candidate becomes the
+\ request's result, and the views show the change.
+: _STM-CAP-COMMITTED  ( -- status )
+    _STM-CAP-REQ @ CBR.RESULT _STM-CAP-RESULT-PUBLISH
+    _STM-FEED-CARDS-REFRESH _STM-INVALIDATE CBUS-S-OK ;
+
+: _STM-CAP-SET-ENABLED-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-CAP-RESULT-DISCARD
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
     S" resource" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+        DROP CBUS-S-INVALID EXIT
     THEN
-    _STM-SOURCE-RREF IRES-RREF@ IRES-S-OK <> IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    -1 _STM-CAP-CONNECTOR ?DUP IF NIP EXIT THEN _STM-CAP-INDEX !
+    S" enabled" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
+        DROP CBUS-S-INVALID EXIT
     THEN
-    _STM-SOURCE-RREF RREF.REVISION @ 0> 0= IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    DUP CV-TYPE@ CV-T-BOOL <> IF DROP CBUS-S-INVALID EXIT THEN
+    CV-DATA@ 0<> _STM-CM-ENABLED !
+    \ One command makes one change: asking for the source's current
+    \ setting changes nothing, so the bus must not count it as a change.
+    _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-SOURCE FSRC-ENABLED?
+        _STM-CM-ENABLED @ = IF CBUS-S-INVALID EXIT THEN
+    _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-ACTIVE@ = IF CBUS-S-BUSY EXIT THEN
+    _STM-CAP-INDEX @ _STM-CVV-FROM
+    1 _STM-CVV-REVISION +! _STM-CM-ENABLED @ _STM-CVV-ENABLED !
+    _STM-CM-ENABLED @ 0= IF S" idle" _STM-CVV-STATE-U ! _STM-CVV-STATE-A ! THEN
+    _STM-CAP-RESULT-BUILD ?DUP IF EXIT THEN
+    _STM-CM-ENABLED @ _STM-NOW-MS _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-ENABLE!
+    ?DUP IF _STM-CAP-RESULT-DISCARD _STM-FEEDSRC>CBUS EXIT THEN
+    _STM-CAP-COMMITTED ;
+
+VARIABLE _STM-CC-LA
+VARIABLE _STM-CC-LU
+VARIABLE _STM-CC-UA
+VARIABLE _STM-CC-UU
+VARIABLE _STM-CC-ON-OPEN
+CREATE _STM-CC-ID RID-SIZE ALLOT
+
+\ The string argument KEY, and whether it is one.
+: _STM-CAP-ARG$  ( key-a key-u -- addr len ok? )
+    _STM-CAP-ARGS @ CV-MAP-FIND
+    DUP 0= IF 0 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP 0 0 0 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ -1 ;
+
+: _STM-CAP-CONFIGURE-ADD  ( -- status )
+    _STM-CC-ID RID-SIZE RNG-BYTES
+    _STM-CC-ID RID-PRESENT? 0= IF 1 _STM-CC-ID C! THEN
+    _STM-CC-ID _STM-CC-LA @ _STM-CC-LU @ _STM-CC-ON-OPEN @ _STM-CVV-NEW
+    _STM-CAP-RESULT-BUILD ?DUP IF EXIT THEN
+    _STM-CC-LA @ _STM-CC-LU @ _STM-CC-UA @ _STM-CC-UU @ _STM-CC-ON-OPEN @
+        _STM-NOW-MS _STM-CC-ID _STM-FEEDS FEEDSRC-ADD-AS
+    ?DUP IF NIP _STM-CAP-RESULT-DISCARD _STM-FEEDSRC>CBUS EXIT THEN
+    DROP _STM-CAP-COMMITTED ;
+
+: _STM-CAP-CONFIGURE-EDIT  ( index -- status )
+    _STM-CAP-INDEX !
+    _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-ACTIVE@ = IF CBUS-S-BUSY EXIT THEN
+    _STM-CAP-INDEX @ _STM-CVV-FROM
+    1 _STM-CVV-REVISION +!
+    _STM-CC-LA @ _STM-CVV-LABEL-A ! _STM-CC-LU @ _STM-CVV-LABEL-U !
+    _STM-CC-ON-OPEN @ _STM-CVV-ON-OPEN !
+    _STM-CAP-RESULT-BUILD ?DUP IF EXIT THEN
+    _STM-CC-LA @ _STM-CC-LU @ _STM-CC-UA @ _STM-CC-UU @ _STM-CC-ON-OPEN @
+        _STM-NOW-MS _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-EDIT
+    ?DUP IF _STM-CAP-RESULT-DISCARD _STM-FEEDSRC>CBUS EXIT THEN
+    _STM-CAP-COMMITTED ;
+
+\ Configure a connector: add one when RESOURCE is null, else give the
+\ exact revision it names its next one.  The label names it to readers;
+\ the URL is its feed's, which its record seals.
+: _STM-CAP-CONFIGURE-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-CAP-RESULT-DISCARD
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    S" label" _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    STR-TRIM _STM-CC-LU ! _STM-CC-LA !
+    _STM-CC-LU @ 0= IF CBUS-S-INVALID EXIT THEN
+    S" url" _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    STR-TRIM _STM-CC-UU ! _STM-CC-UA !
+    S" refresh_on_open" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
+        DROP CBUS-S-INVALID EXIT
     THEN
-    S" expected_revision" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    DUP CV-TYPE@ CV-T-BOOL <> IF DROP CBUS-S-INVALID EXIT THEN
+    CV-DATA@ 0<> _STM-CC-ON-OPEN !
+    S" resource" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
+        DROP CBUS-S-INVALID EXIT
     THEN
-    DUP CV-TYPE@ CV-T-INT <> IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    DUP CV-TYPE@ CV-T-NULL = IF DROP _STM-CAP-CONFIGURE-ADD EXIT THEN
+    -1 _STM-CAP-CONNECTOR ?DUP IF NIP EXIT THEN
+    _STM-CAP-CONFIGURE-EDIT ;
+
+\ Queue a refresh of the exact connector revision named.
+: _STM-CAP-REFRESH-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-CAP-RESULT-DISCARD
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ -1 _STM-CAP-CONNECTOR ?DUP IF NIP EXIT THEN
+    _STM-CAP-INDEX !
+    _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-SOURCE FSRC-ENABLED? 0= IF
+        CBUS-S-INVALID EXIT
     THEN
-    CV-DATA@ DUP 0> 0= IF
-        DROP CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
-    THEN _STM-CAP-EXPECTED !
-    _STM-SOURCE-RREF RREF.REVISION @ _STM-CAP-EXPECTED @ <> IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    _STM-FEED-ONLINE @ 0= IF CBUS-S-NOT-FOUND EXIT THEN
+    _STM-CAP-INDEX @ _STM-CVV-FROM
+    _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-ACTIVE@ <> IF
+        S" queued" _STM-CVV-STATE-U ! _STM-CVV-STATE-A !
     THEN
-    _STM-SOURCE-RREF RREF.ID _STM-SOURCE-REGISTRY STREAMS-SOURCE-FIND
-        DUP 0= IF
-        DROP CBUS-S-NOT-FOUND _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    _STM-CAP-RESULT-BUILD ?DUP IF EXIT THEN
+    _STM-CAP-INDEX @ _STM-FEEDS FEEDSRC-REFRESH
+    ?DUP IF _STM-CAP-RESULT-DISCARD _STM-FEEDSRC>CBUS EXIT THEN
+    _STM-CAP-COMMITTED ;
+
+: _STM-CAP-EVENT-QUERY-H  ( request instance -- status )
+    _STM-ACTIVATE _STM-CAP-REQ !
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CV-BEGIN
+    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-EVENT-QUERY! _STM-CV-FINISH ;
+
+: _STM-CAP-EVENT-READ-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ _STM-CAP-EVENT ?DUP IF NIP EXIT THEN
+    _STM-CV-BEGIN
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-EVENT!
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
+: _STM-CAP-EVENT-SEARCH-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ DUP CV-TYPE@ CV-T-STRING <> IF
+        DROP CBUS-S-INVALID EXIT
     THEN
-    _STM-CAP-SOURCE !
-    _STM-CAP-SOURCE @ SSOURCE.REVISION @ _STM-CAP-EXPECTED @ <> IF
-        CBUS-S-STALE-REVISION _STM-CAP-SOURCE-REFRESH-FAIL EXIT
+    DUP CV-LEN@ DUP 0< OVER _STM-QUERY-CAP > OR IF
+        2DROP CBUS-S-INVALID EXIT
     THEN
-    _STM-CAP-SOURCE @ STREAMS-REFRESH-SOURCE-SUPPORTED? 0= IF
-        CBUS-S-INVALID _STM-CAP-SOURCE-REFRESH-FAIL EXIT
-    THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-VALID? 0= IF
-        CBUS-S-NOT-FOUND _STM-CAP-SOURCE-REFRESH-FAIL EXIT
-    THEN
-    _STM-CONFIGURED-REFRESH STREAMS-REFRESH-OWNER-REQUEST-GENERATION@
-        DUP CV-CELL-MAX >= IF
-        DROP CBUS-S-FAILED _STM-CAP-SOURCE-REFRESH-FAIL EXIT
-    THEN
-    1+ DUP _STM-CAP-SOURCE-REFRESH-GENERATION !
-    _STM-CAP-SOURCE @ SWAP _STM-SOURCE-REFRESH-RESULT-BUILD
-        ?DUP IF _STM-CAP-SOURCE-REFRESH-FAIL EXIT THEN
-    _STM-CAP-SOURCE @ _STM-SOURCE-REFRESH-START-CORE
-        DUP _STM-CAP-SOURCE-REFRESH-STATUS ! DROP
-    _STM-SOURCE-REFRESH-CHANGED?
-        DUP _STM-CAP-SOURCE-REFRESH-CHANGED ! DROP
-    \ A synchronously terminalized submission still represents a durably
-    \ accepted attempt.  Return its start acknowledgement so the request bus
-    \ advances the owner revision; the retained attempt reports the failure.
-    _STM-CAP-SOURCE-REFRESH-CHANGED @ IF
-        _STM-CAP-REQ @ CBR.RESULT _STM-SOURCE-REFRESH-RESULT-PUBLISH
-        _STM-INVALIDATE
-        _STM-CAP-SOURCE-REFRESH-CLEAN
-        CBUS-S-OK EXIT
-    THEN
-    _STM-CAP-SOURCE-REFRESH-STATUS @ _STM-SREF>CBUS
-        _STM-CAP-SOURCE-REFRESH-FAIL ;
+    _STM-CAP-U ! CV-DATA@ _STM-CAP-A !
+    _STM-CAP-A @ _STM-CAP-U @ UTF8-VALID? 0= IF CBUS-S-INVALID EXIT THEN
+    _STM-CV-BEGIN
+    _STM-CAP-A @ _STM-CAP-U @ _STM-CAP-REQ @ CBR.RESULT
+        _STM-CV-EVENT-SEARCH!
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
 
 : _STM-CAP-COMMON  ( cap -- )
     DUP CAP-DESC-INIT CAP-F-NEEDS-TARGET SWAP CAP.FLAGS ! ;
@@ -4359,74 +4140,87 @@ VARIABLE _STM-SS-S
     STREAMS-PAGE-ITEMS _STM-RESOURCE-LIST-SCHEMA CS-MAX-LEN!
     _STM-RESOURCE-SCHEMA _STM-RESOURCE-LIST-SCHEMA CS.ITEM !
 
-    _STM-SOURCE-RESOURCE-LIST-SCHEMA CS-INIT
-    CV-T-LIST _STM-SOURCE-RESOURCE-LIST-SCHEMA CS-ALLOW!
-    STREAMS-SOURCE-MAX _STM-SOURCE-RESOURCE-LIST-SCHEMA CS-MAX-LEN!
-    _STM-RESOURCE-SCHEMA _STM-SOURCE-RESOURCE-LIST-SCHEMA CS.ITEM !
+    _STM-ANY-TEXT-SCHEMA CS-INIT
+    CV-T-STRING _STM-ANY-TEXT-SCHEMA CS-ALLOW!
+    _STM-INT-SCHEMA CS-INIT
+    CV-T-INT _STM-INT-SCHEMA CS-ALLOW!
+
+    _STM-CONNECTOR-LIST-SCHEMA CS-INIT
+    CV-T-LIST _STM-CONNECTOR-LIST-SCHEMA CS-ALLOW!
+    _STM-RESOURCE-SCHEMA _STM-CONNECTOR-LIST-SCHEMA CS.ITEM !
+    _STM-EVENT-LIST-SCHEMA CS-INIT
+    CV-T-LIST _STM-EVENT-LIST-SCHEMA CS-ALLOW!
+    _STM-RESOURCE-SCHEMA _STM-EVENT-LIST-SCHEMA CS.ITEM !
 
     S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS _STM-SCHEMA-FIELD!
+        _STM-CONNECTOR-FIELDS _STM-SCHEMA-FIELD!
     S" revision" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
-    S" label" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    S" label" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
     S" kind" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 3 * + _STM-SCHEMA-FIELD!
-    S" format" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 4 * + _STM-SCHEMA-FIELD!
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 3 * + _STM-SCHEMA-FIELD!
     S" enabled" _STM-BOOL-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 5 * + _STM-SCHEMA-FIELD!
-    S" refresh_policy" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 6 * + _STM-SCHEMA-FIELD!
-    S" interval_ms" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 7 * + _STM-SCHEMA-FIELD!
-    S" redirect_max" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 8 * + _STM-SCHEMA-FIELD!
-    S" response_max" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 9 * + _STM-SCHEMA-FIELD!
-    S" page_max" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 10 * + _STM-SCHEMA-FIELD!
-    S" observation_max" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 11 * + _STM-SCHEMA-FIELD!
-    S" retained_revision_max" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 12 * + _STM-SCHEMA-FIELD!
-    S" acquisition_state" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-READ-FIELDS CS-FIELD-SIZE 13 * + _STM-SCHEMA-FIELD!
-    _STM-SOURCE-READ-FIELDS 14 _STM-SOURCE-READ-SCHEMA
-        _STM-MAP-SCHEMA!
-
-    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-SET-ENABLED-FIELDS _STM-SCHEMA-FIELD!
-    S" enabled" _STM-BOOL-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-SET-ENABLED-FIELDS CS-FIELD-SIZE +
-        _STM-SCHEMA-FIELD!
-    _STM-SOURCE-SET-ENABLED-FIELDS 2
-        _STM-SOURCE-SET-ENABLED-SCHEMA _STM-MAP-SCHEMA!
-
-    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-IN-FIELDS _STM-SCHEMA-FIELD!
-    S" expected_revision" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-IN-FIELDS CS-FIELD-SIZE +
-        _STM-SCHEMA-FIELD!
-    _STM-SOURCE-REFRESH-IN-FIELDS 2
-        _STM-SOURCE-REFRESH-IN-SCHEMA _STM-MAP-SCHEMA!
-
-    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-ACK-FIELDS _STM-SCHEMA-FIELD!
-    S" source_revision" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-ACK-FIELDS CS-FIELD-SIZE +
-        _STM-SCHEMA-FIELD!
-    S" accepted" _STM-BOOL-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-ACK-FIELDS CS-FIELD-SIZE 2 * +
-        _STM-SCHEMA-FIELD!
-    S" request_generation" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-ACK-FIELDS CS-FIELD-SIZE 3 * +
-        _STM-SCHEMA-FIELD!
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 4 * + _STM-SCHEMA-FIELD!
+    S" refresh_on_open" _STM-BOOL-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 5 * + _STM-SCHEMA-FIELD!
     S" state" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-SOURCE-REFRESH-ACK-FIELDS CS-FIELD-SIZE 4 * +
-        _STM-SCHEMA-FIELD!
-    _STM-SOURCE-REFRESH-ACK-FIELDS 5
-        _STM-SOURCE-REFRESH-ACK-SCHEMA _STM-MAP-SCHEMA!
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 6 * + _STM-SCHEMA-FIELD!
+    S" last_outcome" _STM-META-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 7 * + _STM-SCHEMA-FIELD!
+    S" last_detail" _STM-INT-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 8 * + _STM-SCHEMA-FIELD!
+    S" refreshed_at_ms" _STM-COUNT-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 9 * + _STM-SCHEMA-FIELD!
+    S" item_count" _STM-COUNT-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 10 * + _STM-SCHEMA-FIELD!
+    S" latest_title" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-CONNECTOR-FIELDS CS-FIELD-SIZE 11 * + _STM-SCHEMA-FIELD!
+    _STM-CONNECTOR-FIELDS 12 _STM-CONNECTOR-SCHEMA _STM-MAP-SCHEMA!
+
+    S" resource" _STM-NULLABLE-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-CONFIGURE-FIELDS _STM-SCHEMA-FIELD!
+    S" label" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-CONFIGURE-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    S" url" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-CONFIGURE-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
+    S" refresh_on_open" _STM-BOOL-SCHEMA CSF-F-REQUIRED
+        _STM-CONFIGURE-FIELDS CS-FIELD-SIZE 3 * + _STM-SCHEMA-FIELD!
+    _STM-CONFIGURE-FIELDS 4 _STM-CONFIGURE-SCHEMA _STM-MAP-SCHEMA!
+
+    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-SET-ENABLED-FIELDS _STM-SCHEMA-FIELD!
+    S" enabled" _STM-BOOL-SCHEMA CSF-F-REQUIRED
+        _STM-SET-ENABLED-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    _STM-SET-ENABLED-FIELDS 2 _STM-SET-ENABLED-SCHEMA _STM-MAP-SCHEMA!
+
+    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA _STM-SCHEMA-FIELD!
+    S" source" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    S" source_label" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
+    S" mark" _STM-META-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 3 * + _STM-SCHEMA-FIELD!
+    S" title" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 4 * + _STM-SCHEMA-FIELD!
+    S" link" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 5 * + _STM-SCHEMA-FIELD!
+    S" published" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 6 * + _STM-SCHEMA-FIELD!
+    S" first_listed_ms" _STM-COUNT-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 7 * + _STM-SCHEMA-FIELD!
+    S" body" _STM-ANY-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-FIELDS-SCHEMA CS-FIELD-SIZE 8 * + _STM-SCHEMA-FIELD!
+    _STM-EVENT-FIELDS-SCHEMA 9 _STM-EVENT-SCHEMA _STM-MAP-SCHEMA!
+
+    S" query" _STM-QUERY-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-SEARCH-FIELDS _STM-SCHEMA-FIELD!
+    S" scope" _STM-META-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-SEARCH-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    S" items" _STM-EVENT-LIST-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-SEARCH-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
+    _STM-EVENT-SEARCH-FIELDS 3 _STM-EVENT-SEARCH-SCHEMA _STM-MAP-SCHEMA!
 
     S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
         _STM-FEED-FIELDS _STM-SCHEMA-FIELD!
@@ -4621,56 +4415,98 @@ _STM-BURROW-BUILD? [IF]
     ['] _STM-CAP-FEED-REFRESH-H
         STREAMS-CAP-FEED-REFRESH CAP.HANDLER-XT !
 
-    STREAMS-CAP-SOURCE-QUERY CAP-K-RESOURCE
-    S" streams.source.query" S" List sources"
-        S" Return the bounded configured-source resource identities without fetching"
+    STREAMS-CAP-CONNECTOR-QUERY CAP-K-RESOURCE
+    S" streams.connector.query" S" List sources"
+        S" Return the feed sources' connector resources without fetching"
     _STM-CAP-META
-    _STM-NULL-SCHEMA STREAMS-CAP-SOURCE-QUERY CAP.IN-SCHEMA !
-    _STM-SOURCE-RESOURCE-LIST-SCHEMA
-        STREAMS-CAP-SOURCE-QUERY CAP.OUT-SCHEMA !
-    CAP-E-OBSERVE STREAMS-CAP-SOURCE-QUERY CAP.EFFECTS !
+    _STM-NULL-SCHEMA STREAMS-CAP-CONNECTOR-QUERY CAP.IN-SCHEMA !
+    _STM-CONNECTOR-LIST-SCHEMA STREAMS-CAP-CONNECTOR-QUERY CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE STREAMS-CAP-CONNECTOR-QUERY CAP.EFFECTS !
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
-        STREAMS-CAP-SOURCE-QUERY CAP.FLAGS !
-    ['] _STM-CAP-SOURCE-QUERY-H
-        STREAMS-CAP-SOURCE-QUERY CAP.HANDLER-XT !
+        STREAMS-CAP-CONNECTOR-QUERY CAP.FLAGS !
+    ['] _STM-CAP-CONNECTOR-QUERY-H
+        STREAMS-CAP-CONNECTOR-QUERY CAP.HANDLER-XT !
 
-    STREAMS-CAP-SOURCE-READ CAP-K-RESOURCE
-    S" streams.source.read" S" Read source"
-        S" Read an exact sanitized source revision without endpoint, provider configuration, or network work"
+    STREAMS-CAP-CONNECTOR-READ CAP-K-RESOURCE
+    S" streams.connector.read" S" Read source"
+        S" Read a feed source's label, settings and last refresh, without its URL or a fetch"
     _STM-CAP-META
-    _STM-RESOURCE-SCHEMA STREAMS-CAP-SOURCE-READ CAP.IN-SCHEMA !
-    _STM-SOURCE-READ-SCHEMA STREAMS-CAP-SOURCE-READ CAP.OUT-SCHEMA !
-    CAP-E-OBSERVE STREAMS-CAP-SOURCE-READ CAP.EFFECTS !
+    _STM-RESOURCE-SCHEMA STREAMS-CAP-CONNECTOR-READ CAP.IN-SCHEMA !
+    _STM-CONNECTOR-SCHEMA STREAMS-CAP-CONNECTOR-READ CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE STREAMS-CAP-CONNECTOR-READ CAP.EFFECTS !
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
-        STREAMS-CAP-SOURCE-READ CAP.FLAGS !
-    ['] _STM-CAP-SOURCE-READ-H
-        STREAMS-CAP-SOURCE-READ CAP.HANDLER-XT !
+        STREAMS-CAP-CONNECTOR-READ CAP.FLAGS !
+    ['] _STM-CAP-CONNECTOR-READ-H
+        STREAMS-CAP-CONNECTOR-READ CAP.HANDLER-XT !
 
-    STREAMS-CAP-SOURCE-SET-ENABLED CAP-K-COMMAND
-    S" streams.source.set-enabled" S" Set source enabled"
-        S" Enable or disable one exact configured-source revision without fetching"
+    STREAMS-CAP-CONNECTOR-CONFIGURE CAP-K-COMMAND
+    S" streams.connector.configure" S" Configure source"
+        S" Add a feed source, or give an exact source revision a new label, URL or refresh-on-open setting"
     _STM-CAP-META
-    _STM-SOURCE-SET-ENABLED-SCHEMA
-        STREAMS-CAP-SOURCE-SET-ENABLED CAP.IN-SCHEMA !
-    _STM-SOURCE-READ-SCHEMA
-        STREAMS-CAP-SOURCE-SET-ENABLED CAP.OUT-SCHEMA !
+    _STM-CONFIGURE-SCHEMA STREAMS-CAP-CONNECTOR-CONFIGURE CAP.IN-SCHEMA !
+    _STM-CONNECTOR-SCHEMA STREAMS-CAP-CONNECTOR-CONFIGURE CAP.OUT-SCHEMA !
     CAP-E-MUTATE CAP-E-PERSIST OR
-        STREAMS-CAP-SOURCE-SET-ENABLED CAP.EFFECTS !
-    ['] _STM-CAP-SOURCE-SET-ENABLED-H
-        STREAMS-CAP-SOURCE-SET-ENABLED CAP.HANDLER-XT !
+        STREAMS-CAP-CONNECTOR-CONFIGURE CAP.EFFECTS !
+    ['] _STM-CAP-CONFIGURE-H
+        STREAMS-CAP-CONNECTOR-CONFIGURE CAP.HANDLER-XT !
 
-    STREAMS-CAP-SOURCE-REFRESH CAP-K-COMMAND
-    S" streams.source.refresh" S" Refresh source"
-        S" Durably accept one exact configured syndication-source revision for cooperative refresh"
+    STREAMS-CAP-CONNECTOR-SET-ENABLED CAP-K-COMMAND
+    S" streams.connector.set-enabled" S" Set source enabled"
+        S" Enable or disable an exact feed source revision without fetching"
     _STM-CAP-META
-    _STM-SOURCE-REFRESH-IN-SCHEMA
-        STREAMS-CAP-SOURCE-REFRESH CAP.IN-SCHEMA !
-    _STM-SOURCE-REFRESH-ACK-SCHEMA
-        STREAMS-CAP-SOURCE-REFRESH CAP.OUT-SCHEMA !
+    _STM-SET-ENABLED-SCHEMA STREAMS-CAP-CONNECTOR-SET-ENABLED CAP.IN-SCHEMA !
+    _STM-CONNECTOR-SCHEMA STREAMS-CAP-CONNECTOR-SET-ENABLED CAP.OUT-SCHEMA !
+    CAP-E-MUTATE CAP-E-PERSIST OR
+        STREAMS-CAP-CONNECTOR-SET-ENABLED CAP.EFFECTS !
+    ['] _STM-CAP-SET-ENABLED-H
+        STREAMS-CAP-CONNECTOR-SET-ENABLED CAP.HANDLER-XT !
+
+    STREAMS-CAP-CONNECTOR-REFRESH CAP-K-COMMAND
+    S" streams.connector.refresh" S" Refresh source"
+        S" Queue a fetch of an exact enabled feed source revision through Desk's external I/O"
+    _STM-CAP-META
+    _STM-RESOURCE-SCHEMA STREAMS-CAP-CONNECTOR-REFRESH CAP.IN-SCHEMA !
+    _STM-CONNECTOR-SCHEMA STREAMS-CAP-CONNECTOR-REFRESH CAP.OUT-SCHEMA !
     CAP-E-PERSIST CAP-E-EXTERNAL OR
-        STREAMS-CAP-SOURCE-REFRESH CAP.EFFECTS !
-    ['] _STM-CAP-SOURCE-REFRESH-H
-        STREAMS-CAP-SOURCE-REFRESH CAP.HANDLER-XT !
+        STREAMS-CAP-CONNECTOR-REFRESH CAP.EFFECTS !
+    ['] _STM-CAP-REFRESH-H
+        STREAMS-CAP-CONNECTOR-REFRESH CAP.HANDLER-XT !
+
+    STREAMS-CAP-EVENT-QUERY CAP-K-RESOURCE
+    S" streams.event.query" S" List items"
+        S" Return the event resources of every source's last refresh, newest first"
+    _STM-CAP-META
+    _STM-NULL-SCHEMA STREAMS-CAP-EVENT-QUERY CAP.IN-SCHEMA !
+    _STM-EVENT-LIST-SCHEMA STREAMS-CAP-EVENT-QUERY CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE STREAMS-CAP-EVENT-QUERY CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+        STREAMS-CAP-EVENT-QUERY CAP.FLAGS !
+    ['] _STM-CAP-EVENT-QUERY-H
+        STREAMS-CAP-EVENT-QUERY CAP.HANDLER-XT !
+
+    STREAMS-CAP-EVENT-READ CAP-K-RESOURCE
+    S" streams.event.read" S" Read item"
+        S" Read an item from a source's last refresh: its mark, title, link, time and body"
+    _STM-CAP-META
+    _STM-RESOURCE-SCHEMA STREAMS-CAP-EVENT-READ CAP.IN-SCHEMA !
+    _STM-EVENT-SCHEMA STREAMS-CAP-EVENT-READ CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE STREAMS-CAP-EVENT-READ CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+        STREAMS-CAP-EVENT-READ CAP.FLAGS !
+    ['] _STM-CAP-EVENT-READ-H
+        STREAMS-CAP-EVENT-READ CAP.HANDLER-XT !
+
+    STREAMS-CAP-EVENT-SEARCH CAP-K-RESOURCE
+    S" streams.event.search" S" Search items"
+        S" Find items of the sources' last refreshes by title, link and body"
+    _STM-CAP-META
+    _STM-QUERY-SCHEMA STREAMS-CAP-EVENT-SEARCH CAP.IN-SCHEMA !
+    _STM-EVENT-SEARCH-SCHEMA STREAMS-CAP-EVENT-SEARCH CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE STREAMS-CAP-EVENT-SEARCH CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+        STREAMS-CAP-EVENT-SEARCH CAP.FLAGS !
+    ['] _STM-CAP-EVENT-SEARCH-H
+        STREAMS-CAP-EVENT-SEARCH CAP.HANDLER-XT !
     _STM-BURROW-CAP-SETUP ;
 
 CREATE _STREAMS-COMP-DESC-RAW COMP-DESC 7 + ALLOT
@@ -4683,7 +4519,7 @@ VARIABLE _STM-COMP-SETUP-DESC
 : STREAMS-COMP-SETUP  ( comp-desc -- )
     _STM-COMP-SETUP-DESC !
     _STM-CAP-SETUP _STM-COMP-SETUP-DESC @ COMP-DESC-INIT
-    \ Streams keeps its drafts, sources and observations in its home.
+    \ Streams keeps its draft and its sources' store in its home.
     PLACES-NEED-HOME _STM-COMP-SETUP-DESC @ COMP.PLACE-NEEDS !
     S" org.akashic.streams"
         _STM-COMP-SETUP-DESC @ COMP.ID-U !

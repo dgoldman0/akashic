@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 773,
-        "resolved_require_occurrence_count": 2804,
-        "unique_resolved_edge_count": 2804,
+        "module_count": 764,
+        "resolved_require_occurrence_count": 2762,
+        "unique_resolved_edge_count": 2762,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -214,7 +214,7 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
     assert by_path["tui/game/board.f"]["ownership_decision"] == "settled"
     assert by_path["game/ecs.f"]["target"] == "game/ecs.f"
     assert by_path["tui/game/board.f"]["target"] == "tui/game/board.f"
-    assert by_path["tui/applets/streams/observation-state.f"]["class"] == (
+    assert by_path["tui/applets/streams/feed-sources.f"]["class"] == (
         "applet"
     )
     assert classify_module("new-product/widget.f", _policy())["class"] == (
@@ -565,8 +565,6 @@ def test_capacity_ledger_is_live_and_distinguishes_scope() -> None:
     assert capacities
     assert all(capacity["matches"] for capacity in capacities)
     assert {capacity["scope"] for capacity in capacities} >= {
-        "aggregate-corpus",
-        "whole-corpus-buffer",
         "whole-document-buffer",
         "working-set",
         "instance-pool",
@@ -583,13 +581,7 @@ def test_capacity_ledger_is_live_and_distinguishes_scope() -> None:
         for capacity in _policy()["capacities"]
         if capacity.get("status") == "compatibility"
     }
-    assert compatibility_ids == {
-        "streams.sources",
-        "streams.observations",
-        "streams.keys",
-        "streams.checkpoint-bytes",
-        "streams.source-registry",
-    }
+    assert compatibility_ids == set()
     qualified_sr2_runtime_ids = {
         capacity["id"]
         for capacity in _policy()["capacities"]
@@ -608,7 +600,6 @@ def test_structure_and_complexity_ledger_is_source_anchored() -> None:
     assert all(item["evidence_symbols"] for item in ledger)
     assert {item["id"].split(".", 1)[0] for item in ledger} >= {
         "library",
-        "streams",
         "agent",
         "daybook",
         "pad",
@@ -622,24 +613,10 @@ def test_structure_and_complexity_ledger_is_source_anchored() -> None:
     assert all("O(" in item["current_complexity"] for item in ledger)
     statuses = {item["id"]: item.get("status", "open") for item in ledger}
     assert statuses["library.metadata-mutation"] == "resolved"
-    assert statuses["streams.observation-checkpoint"] == (
-        "superseded-compatibility"
-    )
-    checkpoint = next(
-        item
-        for item in ledger
-        if item["id"] == "streams.observation-checkpoint"
-    )
-    assert checkpoint["replacement_requirement"] == (
-        "retain only as frozen compatibility evidence until SR6 retirement; "
-        "derive any future operational persistence from the SR2 flow and "
-        "delivery semantics in SR3, never from the superseded observation "
-        "corpus"
-    )
+    assert "streams.observation-checkpoint" not in statuses
     target_landings = {item["id"]: item["target_landing"] for item in ledger}
     assert target_landings["library.metadata-mutation"] == "L12"
     assert "library.corpus-query" not in target_landings
-    assert target_landings["streams.observation-checkpoint"] == "SR6"
     assert target_landings["desk.host-catalogs"] == "deferred"
     assert {
         landing
