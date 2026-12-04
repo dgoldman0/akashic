@@ -139,7 +139,7 @@ PSEG-WORK-SIZE XBUF _sr3c-segment-size-work
 VARIABLE _sr3c-compaction-steps
 
 4194304 PERSIST-PAGE-FILE-SIZE /
-    2 1 3 STREAMS-SPOOL-COLD-AUDIT-BYTES?
+    3 1 3 STREAMS-SPOOL-COLD-AUDIT-BYTES?
 STREAMS-SPOOL-S-OK <> [IF]
     ." STREAMS SR3 COMPOSED AUDIT GEOMETRY" CR ABORT
 [THEN]
@@ -182,6 +182,7 @@ CREATE _sr3c-current-id RID-SIZE ALLOT
 CREATE _sr3c-delivered-id RID-SIZE ALLOT
 CREATE _sr3c-failure-id RID-SIZE ALLOT
 CREATE _sr3c-large-id RID-SIZE ALLOT
+CREATE _sr3c-feed-id RID-SIZE ALLOT
 
 CREATE _sr3c-statfs VFS-STATFS-SIZE ALLOT
 CREATE _sr3c-small-delivered 9 ALLOT
@@ -419,6 +420,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     0x51 _sr3c-producer-input-id _sr3c-rid-fill
     0x52 _sr3c-producer-input-endpoint _sr3c-rid-fill
     0x53 _sr3c-producer-flow-id _sr3c-rid-fill
+    0x61 _sr3c-feed-id _sr3c-rid-fill
     _sr3c-delivered-id RID-CLEAR
     _sr3c-failure-id RID-CLEAR
     _sr3c-large-id RID-CLEAR
@@ -516,6 +518,125 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         _sr3c-current-spool @ _sr3c-current-work @
         STREAMS-SPOOL-FLOW-PUT
         STREAMS-SPOOL-S-OK _sr3c-status ;
+
+\ ---------------------------------------------------------------------
+\ A feed subscription beside the outbox: an ingress connector whose two
+\ refreshes leave a head with three latest items and one departed row,
+\ which the cold audit reads and compaction carries.
+\ ---------------------------------------------------------------------
+
+CREATE _sr3c-item 32 ALLOT
+STREAMS-OPCONN-SIZE XBUF _sr3c-feed-opconn
+STREAMS-SPOOL-SUBSCRIPTION-SIZE XBUF _sr3c-subscription
+STREAMS-OPCHECKPOINT-SIZE XBUF _sr3c-head
+STREAMS-OI-SEEN-VALUE-SIZE XBUF _sr3c-seen-value
+3 STREAMS-OPLATEST-ENTRY-SIZE * XBUF _sr3c-latest
+STREAMS-SPOOL-DEPARTED-ENTRY-SIZE XBUF _sr3c-departed
+
+\ Item N's identity, its first byte N, and its fingerprint.
+: _sr3c-item!  ( n destination -- ) DUP 32 0x3C FILL C! ;
+: _sr3c-fingerprint!  ( n destination -- ) DUP 32 0x0E FILL C! ;
+
+\ Latest entry INDEX: item N, first listed at MS.
+: _sr3c-latest!  ( n ms index -- )
+    STREAMS-OPLATEST-ENTRY-SIZE * _sr3c-latest + >R
+    R@ STREAMS-OPLATEST-FIRST-MS + !
+    DUP R@ STREAMS-OPLATEST-FINGERPRINT + _sr3c-fingerprint!
+    R> STREAMS-OPLATEST-ITEM + _sr3c-item! ;
+
+: _sr3c-first-latest  ( -- )
+    1 1000 0 _sr3c-latest! 2 1000 1 _sr3c-latest! 3 1000 2 _sr3c-latest! ;
+
+: _sr3c-second-latest  ( -- )
+    2 1000 0 _sr3c-latest! 3 1000 1 _sr3c-latest! 4 1500 2 _sr3c-latest! ;
+
+: _sr3c-install-feed  ( -- )
+    _sr3c-feed-opconn STREAMS-OPCONN-INIT STREAMS-OPREC-S-OK _sr3c-status
+    _sr3c-feed-id _sr3c-feed-opconn SOPCONN.CONNECTOR-ID RID-COPY
+    _sr3c-local-endpoint _sr3c-feed-opconn SOPCONN.ENDPOINT-ID RID-COPY
+    _sr3c-local-seal _sr3c-feed-opconn SOPCONN.ENDPOINT-SEAL RID-COPY
+    103 _sr3c-feed-opconn SOPCONN.PROTOCOL !
+    203 _sr3c-feed-opconn SOPCONN.PROFILE !
+    1 _sr3c-feed-opconn SOPCONN.REVISION !
+    STREAMS-OPCONN-DIRECTION-INGRESS _sr3c-feed-opconn SOPCONN.DIRECTION !
+    STREAMS-OPCONN-ENDPOINT-PINNED
+        _sr3c-feed-opconn SOPCONN.ENDPOINT-POLICY !
+    100 _sr3c-feed-opconn SOPCONN.CONNECT-TIMEOUT-MS !
+    1000 _sr3c-feed-opconn SOPCONN.OPERATION-TIMEOUT-MS !
+    100 _sr3c-feed-opconn SOPCONN.IDLE-TIMEOUT-MS !
+    STREAMS-OPCONN-LIFECYCLE-ACTIVE _sr3c-feed-opconn SOPCONN.LIFECYCLE !
+    1 _sr3c-feed-opconn SOPCONN.ENABLED !
+    STREAMS-OPCONN-HEALTH-HEALTHY _sr3c-feed-opconn SOPCONN.HEALTH !
+    1 _sr3c-feed-opconn SOPCONN.CONFIGURED-MS !
+    _sr3c-feed-opconn STREAMS-OPCONN-SEAL STREAMS-OPREC-S-OK _sr3c-status
+    _sr3c-feed-opconn _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-CONNECTOR-PUT STREAMS-SPOOL-S-OK _sr3c-status ;
+
+\ A content refresh at NOW of the latest table, with DEPARTURES.
+: _sr3c-subscribe  ( now cursor-a cursor-u title-a title-u departures -- )
+    >R
+    _sr3c-subscription STREAMS-SPOOL-SUBSCRIPTION-INIT
+        STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-subscription SPOOLSUB.TITLE-U !
+    _sr3c-subscription SPOOLSUB.TITLE-A !
+    _sr3c-subscription SPOOLSUB.CURSOR-U !
+    _sr3c-subscription SPOOLSUB.CURSOR-A !
+    _sr3c-subscription SPOOLSUB.NOW-MS !
+    _sr3c-feed-id _sr3c-subscription SPOOLSUB.CONNECTOR-ID RID-COPY
+    1 _sr3c-subscription SPOOLSUB.REVISION !
+    STREAMS-OPCHECKPOINT-OUTCOME-CONTENT
+        _sr3c-subscription SPOOLSUB.OUTCOME !
+    _sr3c-latest _sr3c-subscription SPOOLSUB.LATEST-A !
+    3 STREAMS-OPLATEST-ENTRY-SIZE * _sr3c-subscription SPOOLSUB.LATEST-U !
+    _sr3c-departed _sr3c-subscription SPOOLSUB.DEPARTED-A !
+    R> _sr3c-subscription SPOOLSUB.DEPARTED-N !
+    _sr3c-subscription _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-SUBSCRIPTION-COMMIT STREAMS-SPOOL-S-OK _sr3c-status ;
+
+\ Items 1, 2 and 3; then 2, 3 and 4, with item 1 gone.
+: _sr3c-feed-refreshes  ( -- )
+    _sr3c-first-latest
+    1000 S" etag-1" S" First" 0 _sr3c-subscribe
+    _sr3c-second-latest
+    1 _sr3c-departed STREAMS-SPOOL-DEPARTED-ITEM + _sr3c-item!
+    1 _sr3c-departed STREAMS-SPOOL-DEPARTED-FINGERPRINT + _sr3c-fingerprint!
+    1000 _sr3c-departed STREAMS-SPOOL-DEPARTED-FIRST-MS + !
+    1000 _sr3c-departed STREAMS-SPOOL-DEPARTED-LAST-MS + !
+    1500 S" etag-2" S" Second" 1 _sr3c-subscribe ;
+
+: _sr3c-blob-read  ( blob length -- status )
+    0 SWAP _sr3c-readback
+        _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-SUBSCRIPTION-BLOB-READ ;
+
+\ The subscription as the two refreshes left it.
+: _sr3c-check-feed  ( -- )
+    _sr3c-second-latest
+    _sr3c-feed-id _sr3c-head _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-SUBSCRIPTION@ STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-head SOPCHECKPOINT.ORDER @ 2 = _sr3c-assert
+    _sr3c-head SOPCHECKPOINT.ITEM-COUNT @ 3 = _sr3c-assert
+    _sr3c-head SOPCHECKPOINT.CONTENT-MS @ 1500 = _sr3c-assert
+    _sr3c-head SOPCHECKPOINT.CURSOR-BLOB 6 _sr3c-blob-read
+        STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-readback 6 S" etag-2" COMPARE 0= _sr3c-assert
+    _sr3c-head SOPCHECKPOINT.TITLE-BLOB 6 _sr3c-blob-read
+        STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-readback 6 S" Second" COMPARE 0= _sr3c-assert
+    _sr3c-head SOPCHECKPOINT.LATEST-BLOB
+        3 STREAMS-OPLATEST-ENTRY-SIZE * _sr3c-blob-read
+        STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-readback 3 STREAMS-OPLATEST-ENTRY-SIZE *
+        _sr3c-latest OVER COMPARE 0= _sr3c-assert
+    1 _sr3c-item _sr3c-item!
+    _sr3c-feed-id _sr3c-item _sr3c-seen-value
+        _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-DEPARTED@ STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-seen-value STREAMS-OI-SEEN-VALUE-LAST-MS@ 1000 = _sr3c-assert
+    2 _sr3c-item _sr3c-item!
+    _sr3c-feed-id _sr3c-item _sr3c-seen-value
+        _sr3c-current-spool @ _sr3c-current-work @
+        STREAMS-SPOOL-DEPARTED@ STREAMS-SPOOL-S-NOT-FOUND _sr3c-status ;
 
 : _sr3c-connector-identity  ( id endpoint connector -- )
     >R
@@ -1650,6 +1771,9 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
         STREAMS-SPOOL-S-OK _sr3c-status
     _sr3c-setup-operational-config
     _sr3c-install-operational-config
+    _sr3c-install-feed
+    _sr3c-feed-refreshes
+    _sr3c-check-feed
     _sr3c-setup-runtime
 
     _sr3c-small-delivered 9 0x61 1000
@@ -1716,6 +1840,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
 
 : _sr3c-cold-journey  ( -- )
     _sr3c-spool-bind STREAMS-SPOOL-S-OK _sr3c-status
+    _sr3c-check-feed
     _sr3c-check-volume-room _sr3c-room-before !
     \ The bridge receives fresh runtime descriptors and current semantic
     \ config; no runtime address was recovered from disk.
@@ -1729,6 +1854,7 @@ STREAMS-EXECUTION-POOL-SIZE XBUF _sr3c-pool
     _sr3c-logical-cleanup
     _sr3c-compact-live-set
     _sr3c-check-compacted-live-set
+    _sr3c-check-feed
     \ Compaction gives the old bank's bytes back to the volume.
     _sr3c-check-volume-room _sr3c-room-before @ > _sr3c-assert
     _sr3c-remote-starts @ 1 = _sr3c-assert

@@ -49,6 +49,7 @@ CREATE _sr3q-key-b PBTREE-KEY-MAX ALLOT
 CREATE _sr3q-key-snapshot PBTREE-KEY-MAX ALLOT
 CREATE _sr3q-alias-key PBTREE-KEY-MAX ALLOT
 CREATE _sr3q-row STREAMS-OI-ROW-VALUE-SIZE ALLOT
+CREATE _sr3q-seen STREAMS-OI-SEEN-VALUE-SIZE ALLOT
 CREATE _sr3q-ref PERSIST-REF-SIZE ALLOT
 CREATE _sr3q-ref-snapshot PERSIST-REF-SIZE ALLOT
 CREATE _sr3q-idempotency-value STREAMS-OI-IDEMPOTENCY-VALUE-SIZE ALLOT
@@ -191,7 +192,7 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     STREAMS-OPROOT-SIZE PERSIST-PAGE-PAYLOAD-SIZE =
         _sr3q-assert
     STREAMS-OPROOT-SIZE 4032 = _sr3q-assert
-    STREAMS-OPROOT-TREE-COUNT 8 = _sr3q-assert
+    STREAMS-OPROOT-TREE-COUNT 9 = _sr3q-assert
     STREAMS-OI-TREE-COUNT STREAMS-OPROOT-TREE-COUNT =
         _sr3q-assert
 
@@ -199,10 +200,12 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     STREAMS-OI-CONNECTOR-CONFIG-PREFIX-SIZE 1 = _sr3q-assert
     STREAMS-OI-FLOW-CONFIG-KEY-SIZE 33 = _sr3q-assert
     STREAMS-OI-FLOW-CONFIG-PREFIX-SIZE 1 = _sr3q-assert
-    STREAMS-OI-CHECKPOINT-KEY-SIZE 65 = _sr3q-assert
-    STREAMS-OI-CHECKPOINT-CONNECTOR-PREFIX-SIZE 33 =
-        _sr3q-assert
+    STREAMS-OI-CHECKPOINT-KEY-SIZE 33 = _sr3q-assert
     STREAMS-OI-CHECKPOINT-FAMILY-PREFIX-SIZE 1 = _sr3q-assert
+    STREAMS-OI-SEEN-KEY-SIZE 65 = _sr3q-assert
+    STREAMS-OI-SEEN-CONNECTOR-PREFIX-SIZE 33 = _sr3q-assert
+    STREAMS-OI-SEEN-FAMILY-PREFIX-SIZE 1 = _sr3q-assert
+    STREAMS-OI-SEEN-VALUE-SIZE 48 = _sr3q-assert
     STREAMS-OI-ATTEMPT-KEY-SIZE 33 = _sr3q-assert
     STREAMS-OI-ATTEMPT-PREFIX-SIZE 1 = _sr3q-assert
     STREAMS-OI-DISPATCH-READY-KEY-SIZE 41 = _sr3q-assert
@@ -253,6 +256,7 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
         STREAMS-OPROOT-TREE-IDEMPOTENCY = _sr3q-assert
     STREAMS-OI-TREE-OPERATIONAL-USAGE
         STREAMS-OPROOT-TREE-USAGE = _sr3q-assert
+    STREAMS-OI-TREE-SEEN STREAMS-OPROOT-TREE-SEEN = _sr3q-assert
 
     STREAMS-OI-TREE-CONNECTOR-CONFIG _sr3q-tree-roundtrip
     STREAMS-OI-TREE-FLOW-CONFIG _sr3q-tree-roundtrip
@@ -262,6 +266,7 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     STREAMS-OI-TREE-TERMINAL-RETENTION _sr3q-tree-roundtrip
     STREAMS-OI-TREE-IDEMPOTENCY _sr3q-tree-roundtrip
     STREAMS-OI-TREE-OPERATIONAL-USAGE _sr3q-tree-roundtrip
+    STREAMS-OI-TREE-SEEN _sr3q-tree-roundtrip
     -1 STREAMS-OI-TREE-VALID? 0= _sr3q-assert
     STREAMS-OI-TREE-COUNT STREAMS-OI-TREE-VALID? 0=
         _sr3q-assert
@@ -310,6 +315,9 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
         _sr3q-assert
     STREAMS-OI-F-FLOW-USAGE STREAMS-OI-FAMILY-VALID?
         _sr3q-assert
+    STREAMS-OI-F-SEEN STREAMS-OI-FAMILY-VALID? _sr3q-assert
+    STREAMS-OI-F-SEEN STREAMS-OI-FAMILY-TREE
+        STREAMS-OI-TREE-SEEN = _sr3q-assert
     0 STREAMS-OI-FAMILY-VALID? 0= _sr3q-assert
     _sr3q-stack ;
 
@@ -530,12 +538,6 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     _sr3q-key-a STREAMS-OI-CHECKPOINT-FAMILY-PREFIX-SIZE
         STREAMS-OI-CHECKPOINT-FAMILY-PREFIX-VALID? _sr3q-assert
     _sr3q-rid-c _sr3q-key-a
-        STREAMS-OI-CHECKPOINT-CONNECTOR-PREFIX
-        STREAMS-OI-S-OK = _sr3q-assert
-    _sr3q-key-a STREAMS-OI-CHECKPOINT-CONNECTOR-PREFIX-SIZE
-        STREAMS-OI-CHECKPOINT-CONNECTOR-PREFIX-VALID?
-        _sr3q-assert
-    _sr3q-rid-c _sr3q-rid-d _sr3q-key-a
         STREAMS-OI-CHECKPOINT-KEY
         STREAMS-OI-S-OK = _sr3q-assert
     _sr3q-key-a STREAMS-OI-CHECKPOINT-KEY-SIZE
@@ -543,9 +545,6 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     _sr3q-key-a STREAMS-OI-CHECKPOINT-KEY-SIZE
         STREAMS-OI-CHECKPOINT-KEY-CONNECTOR@
         _sr3q-rid-c RID= _sr3q-assert
-    _sr3q-key-a STREAMS-OI-CHECKPOINT-KEY-SIZE
-        STREAMS-OI-CHECKPOINT-KEY-FLOW@
-        _sr3q-rid-d RID= _sr3q-assert
     _sr3q-key-a STREAMS-OI-CHECKPOINT-KEY-SIZE
         STREAMS-OI-KEY-TREE STREAMS-OI-TREE-CHECKPOINT =
         _sr3q-assert
@@ -555,6 +554,43 @@ CREATE _sr3q-root-c STREAMS-OPROOT-SIZE ALLOT
     _sr3q-key-a STREAMS-OI-CHECKPOINT-KEY-SIZE
         _sr3q-row STREAMS-OI-ROW-VALUE-SIZE
         STREAMS-OI-KEY-VALUE-VALID? _sr3q-assert
+
+    _sr3q-rid-c _sr3q-key-a STREAMS-OI-SEEN-CONNECTOR-PREFIX
+        STREAMS-OI-S-OK = _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-CONNECTOR-PREFIX-SIZE
+        STREAMS-OI-SEEN-CONNECTOR-PREFIX-VALID? _sr3q-assert
+    _sr3q-rid-c _sr3q-rid-d _sr3q-key-a STREAMS-OI-SEEN-KEY
+        STREAMS-OI-S-OK = _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        STREAMS-OI-SEEN-KEY-VALID? _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        STREAMS-OI-SEEN-KEY-CONNECTOR@ _sr3q-rid-c RID= _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        STREAMS-OI-SEEN-KEY-ITEM@ _sr3q-rid-d RID= _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        STREAMS-OI-KEY-TREE STREAMS-OI-TREE-SEEN = _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        STREAMS-OI-KEY-SCOPE STREAMS-OI-SCOPE-SEEN = _sr3q-assert
+    _sr3q-rid-e 100 200 _sr3q-seen STREAMS-OI-SEEN-VALUE
+        STREAMS-OI-S-OK = _sr3q-assert
+    _sr3q-seen STREAMS-OI-SEEN-VALUE-SIZE
+        STREAMS-OI-SEEN-VALUE-VALID? _sr3q-assert
+    _sr3q-seen STREAMS-OI-SEEN-VALUE-FIRST-MS@ 100 = _sr3q-assert
+    _sr3q-seen STREAMS-OI-SEEN-VALUE-LAST-MS@ 200 = _sr3q-assert
+    _sr3q-seen STREAMS-OI-SEEN-VALUE-FINGERPRINT
+        _sr3q-rid-e RID= _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        _sr3q-seen STREAMS-OI-SEEN-VALUE-SIZE
+        STREAMS-OI-KEY-VALUE-VALID? _sr3q-assert
+    _sr3q-key-a STREAMS-OI-SEEN-KEY-SIZE
+        _sr3q-row STREAMS-OI-ROW-VALUE-SIZE
+        STREAMS-OI-KEY-VALUE-VALID? 0= _sr3q-assert
+    _sr3q-rid-e 300 200 _sr3q-seen STREAMS-OI-SEEN-VALUE
+        STREAMS-OI-S-INVALID = _sr3q-assert
+    _sr3q-rid-e -1 200 _sr3q-seen STREAMS-OI-SEEN-VALUE
+        STREAMS-OI-S-INVALID = _sr3q-assert
+    0 100 200 _sr3q-seen STREAMS-OI-SEEN-VALUE
+        STREAMS-OI-S-INVALID = _sr3q-assert
     _sr3q-stack ;
 
 : _sr3q-test-attempt-and-order-keys  ( -- )

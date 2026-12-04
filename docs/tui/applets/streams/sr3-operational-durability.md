@@ -5,7 +5,8 @@ for its deterministic offline operational-durability boundary
 
 **Scope:** one bounded durable egress outbox over the neutral persistence
 substrate, with exact payload snapshots, restart and delivery truth, receipts,
-and finite retention
+and finite retention, and beside it the subscription checkpoints of ingress
+connectors
 
 **Qualified predecessor:**
 [`sr2-runtime-shape.md`](sr2-runtime-shape.md)
@@ -30,6 +31,12 @@ outbox. It is not a document repository, an observation corpus, an archive,
 or a general workflow database. An ingress queue may later use the same
 contract, but it is not required to prove this first slice and must not be
 simulated by changing the meaning of the egress records.
+
+Ingress connectors keep continuation facts in the same store. Each has one
+subscription checkpoint, which remembers what its source last listed so that
+the next refresh can tell new items from changed, unchanged and returning
+ones. A checkpoint holds the items' identities and fingerprints, not their
+content: it is neither an ingress queue nor an observation corpus.
 
 The durable spool and the active-cell pool are separate authorities:
 
@@ -88,9 +95,15 @@ The current durable model has the following semantic families:
 | --- | --- |
 | Connector configuration | Stable connector identity, positive configuration revision, direction, protocol/profile and one pinned endpoint identity/seal, the user's optional byte and queue limits, retry and timeout policy, declared idempotency contract, lifecycle policy, and an opaque credential reference rather than secret bytes; no allowlist mode is admitted without a durable allowlist authority |
 | Flow configuration | Stable flow identity and positive revision, exact connector identities/revisions, one bounded route/transform description, enable state, and admitted operational policy |
-| Checkpoint | Connector/flow identity and revision, protocol-specific cursor/resume/subscription value, ordering fact, and the last committed checkpoint identity |
+| Checkpoint | One ingress connector's identity and the revision it refreshed under; the content refresh number and the identity of the previous content's checkpoint; when the last refresh and the last content refresh committed, and whether the last refresh brought content or the source's "not modified"; and three checked `PBLOB`s with their lengths and digests: the protocol's resume cursor (for a feed, its validators and the effective URI they came from), the newest item's title, and the latest items, each item's identity digest, fingerprint and first-listed time, in increasing identity order |
+| Departed item | The connector and item identity digests as its key; the item's fingerprint and when content refreshes first and last listed it |
 | Outbox attempt | Stable attempt, event, connector, flow, correlation, and idempotency identities; admitted connector/flow revisions, endpoint seal, protocol/profile/media, and receipt policy/limit; payload length, SHA3-256 digest, and `PBLOB`; distinct accepted and current-ready ordering; dispatch/retry counts; current transfer/effect truth; and an optional receipt identity plus checked record reference |
 | Receipt | Stable receipt and attempt identities; request seal and payload length/digest; connector/flow identities and revisions; protocol/profile; acknowledgement/delivery identities and times; bounded protocol result; and optional remote receipt/correlation bytes bound by their exact lengths, a digest, and one checked `PBLOB` containing receipt bytes followed by correlation bytes |
+
+An ingress connector feeds a subscription rather than the outbox: it
+declares no queue limits, receipt policy or idempotency contract. A flow's
+output connector is always an egress one, and no connector changes direction
+across revisions.
 
 Connector and flow records are operational configuration, not authored
 documents. Checkpoints are continuation facts, not content history. Attempts
@@ -107,10 +120,11 @@ appropriate. The root also names the exact index roots, current counters,
 capacity policy, retention state, and store identity needed to validate the
 complete authority.
 
-The one egress-outbox index set has eight bound physical trees: connector
-configuration, flow configuration, checkpoints, attempt directory, shared
-ready/active dispatch ordering, terminal retention ordering, idempotency, and
-shared operational usage. The usage tree has distinct key families. A
+The store has nine bound physical trees: the one egress-outbox index set,
+which is connector configuration, flow configuration, checkpoints, attempt
+directory, shared ready/active dispatch ordering, terminal retention
+ordering, idempotency, and shared operational usage, and the departed items
+of subscriptions. The usage tree has distinct key families. A
 connector row carries its retained item count and retained payload bytes; a
 flow row carries its active count. The application root separately carries
 the global item/payload totals and retained receipt count/bytes. Usage-tree
@@ -139,7 +153,11 @@ limit. A retained attempt or checkpoint, and a temporarily stale flow
 reference, may name a positive revision less than or equal to the current
 same-ID configuration: a lower revision is valid historical/stale truth that
 hot authorization refuses, while a revision above the current configuration
-is an impossible future reference and therefore corruption. Unknown kinds,
+is an impossible future reference and therefore corruption. Every
+checkpoint must name an ingress connector and read its three blobs back to
+their lengths and digests; every departed row must name a connector that has
+a checkpoint, and the rows must number exactly the root's departed-item
+count. Unknown kinds,
 unknown shapes, malformed lengths, nonzero reserved
 fields, invalid enum values, counter/index disagreement, bad blob
 descriptors, corrupt checked records, and invalid references fail closed as
@@ -296,6 +314,35 @@ cleanup-failed terminal count, and the exact uncompacted-cleanup count. Reclaim 
 separately. Storage damage, unknown format, uncertain publication, and cleanup
 uncertainty remain distinct from ordinary full capacity.
 
+## Subscription checkpoints
+
+A refresh of an ingress connector publishes the subscription's next
+checkpoint in one transaction. Its latest blob replaces the previous one,
+the items it no longer lists become departed rows, and an item listed again
+loses its row, so a row exists only for an item the source has dropped. The
+writes therefore follow a feed's size and churn rather than its history: a
+refresh that lists the same items rewrites only the head and its blobs.
+
+A refresh may name more departures than one transaction's page budget takes.
+The commit then writes them first, in transactions of their own. Until the
+head commits, the previous latest blob still lists those items, and readers
+resolve an identity against the latest blob before the rows, so a refresh
+that stops partway leaves the subscription as it was. A returning item whose
+row the budget leaves in place stays shadowed by the latest blob until a
+later departure overwrites the row or cleanup removes it.
+
+A source that answers "not modified" changes no items. The head records the
+refresh's time and the validators the answer carried, and keeps its order,
+title and latest items.
+
+A refresh's blobs come under the admission's room rule: past the room, the
+refresh is refused before it writes, with the bytes it needed recorded as
+the outbox's need is. While room is needed, departed rows are due, the
+longest unseen first, and `STREAMS-SPOOL-DEPARTED-CLEANUP` removes a batch of
+them in one transaction; the latest refresh's items are never due.
+Compaction copies each head with its three blobs, and every departed row,
+into the new bank.
+
 ## Reviewable landing sequence
 
 SR3 is divided into three informative landings. Each landing advanced the one
@@ -314,12 +361,12 @@ records, unknown shape, and no partial payload/attempt visibility.
 This landing may report only durable local acceptance. It does not claim
 dispatch, remote delivery, automatic retry, receipts, or completed retention.
 
-The current-shape codecs, eight-tree authority, exact `PBLOB` snapshots,
+The current-shape codecs, the trees' authority, exact `PBLOB` snapshots,
 single-transaction admission, capacity boundaries, interrupted publication,
 and cold semantic/physical audits are implemented in the standalone
 operational spool. The focused admission gate, with the volume's room at
-its exact boundaries, passes 938 assertions in 1,316,382,451 guest steps and
-104.25 seconds; the record gate passes in 95,145,939 guest steps.
+its exact boundaries, passes 986 assertions in 1,417,699,627 guest steps and
+102.12 seconds; the record gate passes in 95,513,476 guest steps.
 
 ### Landing 2 — Recovery and delivery evidence — qualified
 
@@ -339,7 +386,7 @@ persists monotonic effect truth and deterministic receipts, streams the exact
 payload and remote evidence, safely requeues only the same attempt under exact
 idempotency, refuses stale configuration, and converts cold active work into
 visible indeterminate truth. The final focused delivery/recovery/cleanup gate
-passes 441 assertions in 1,112,604,063 guest steps and 89.89 seconds,
+passes 455 assertions in 1,150,260,673 guest steps and 89.76 seconds,
 including transaction cleanup on flow saturation, cross-record evidence-time
 refusal, convergence replay without reinvoking the receipt source, unsafe
 retry refusal, terminal cleanup, and final cold receipt preservation.
@@ -379,20 +426,23 @@ absent, two terminal attempts and 4,104 payload bytes retained, one zero-byte
 remote receipt, one cleanup-failed terminal, no active or ready work, and zero
 uncompacted cleanups.
 
-The composed gate passes its first boot in 675,096,344 guest steps and 39.07
-seconds, then its fresh cold process in 749,238,858 guest steps and 45.39
+The composed gate passes its first boot in 777,475,503 guest steps and 43.18
+seconds, then its fresh cold process in 901,974,484 guest steps and 50.94
 seconds, where it also checks the room its MP64FS volume reports at the cold
-reopen and after compaction. The structural gate passes 23 checks. Every
-linked gate ran sequentially with one guest core, 128 MiB of external memory,
-and its checked-in step ceiling: 5,000,000,000 for admission and delivery,
-4,000,000,000 for the composed gate.
+reopen and after compaction, and reads a subscription's head and departed
+row after the cold audit and again after compaction. The subscription gate
+passes 181 assertions in 1,254,511,026 guest steps and 93.91 seconds. The
+structural gate passes 24 checks. Every linked gate ran sequentially with one
+guest core, 128 MiB of external memory, and its checked-in step ceiling:
+5,000,000,000 for admission, delivery and subscriptions, 4,000,000,000 for
+the composed gate.
 
 ## Sequential qualification plan
 
 Qualification proceeds from cheap structural evidence to focused linked
 emulator evidence. Test suites are never run in parallel.
 
-All five stages below are qualified.
+All six stages below are qualified.
 
 1. Host/static checks cover dependency closure, current-shape-only codecs,
    pointer-free records, exact constants, and no observation-repository
@@ -405,11 +455,17 @@ All five stages below are qualified.
    visible indeterminate work, plus cleanup in oldest-safe order while room
    is needed, the terminal age otherwise, pinned uncertainty, exact
    counter/index deletion, and cold reduced-live-set reconciliation.
-4. The composed SR2-to-outbox restart gate covers independent runtime
+4. The focused subscription gate covers content refreshes with new,
+   changed, departed and returning items, a "not modified" refresh, refusals
+   of malformed tables, stale revisions and egress connectors, a departure
+   larger than one transaction, room pressure with the longest unseen rows
+   retired first, and a cold reopen that audits the result.
+5. The composed SR2-to-outbox restart gate covers independent runtime
    and durable capacity pressure, the room an MP64FS volume reports across a
    cold reopen and after compaction, terminal cleanup, reclaim, and finite
-   physical compaction.
-5. The architecture inventory and milestone closeout checks run after the
+   physical compaction, with a subscription's head and departed row read
+   after the cold audit and again after compaction.
+6. The architecture inventory and milestone closeout checks run after the
    focused gates pass.
 
 Each linked gate uses one worker, checked-in step and memory ceilings, bounded

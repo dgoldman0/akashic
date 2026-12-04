@@ -77,6 +77,7 @@ FIRST_AUTOEXEC = rf"""\ autoexec.f - first composed SR2/SR3 boot
 ENTER-USERLAND
 REQUIRE tui/applets/streams/operational-dispatch.f
 REQUIRE tui/applets/streams/operational-compaction.f
+REQUIRE tui/applets/streams/operational-subscription.f
 REQUIRE tui/applets/streams/heap-cell.f
 REQUIRE utils/fs/drivers/vfs-mp64fs.f
 REQUIRE {GUEST_FIXTURE}
@@ -105,6 +106,7 @@ def _cold_autoexec(
 ENTER-USERLAND
 REQUIRE tui/applets/streams/operational-dispatch.f
 REQUIRE tui/applets/streams/operational-compaction.f
+REQUIRE tui/applets/streams/operational-subscription.f
 REQUIRE tui/applets/streams/heap-cell.f
 REQUIRE utils/fs/drivers/vfs-mp64fs.f
 REQUIRE {GUEST_FIXTURE}
@@ -129,6 +131,7 @@ def _profile() -> Profile:
         roots=(
             "tui/applets/streams/operational-dispatch.f",
             "tui/applets/streams/operational-compaction.f",
+            "tui/applets/streams/operational-subscription.f",
             "tui/applets/streams/heap-cell.f",
             "utils/fs/drivers/vfs-mp64fs.f",
         ),

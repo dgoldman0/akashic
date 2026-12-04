@@ -26,6 +26,7 @@ OPERATIONAL_CONFIG_RECORDS = (
 )
 OPERATIONAL_SPOOL = "tui/applets/streams/operational-spool.f"
 OPERATIONAL_COMPACTION = "tui/applets/streams/operational-compaction.f"
+OPERATIONAL_SUBSCRIPTION = "tui/applets/streams/operational-subscription.f"
 OPERATIONAL_DISPATCH = "tui/applets/streams/operational-dispatch.f"
 EXECUTION_POOL = "tui/applets/streams/execution-pool.f"
 SHA3_CONTEXT = "math/sha3-context.f"
@@ -39,6 +40,7 @@ CURRENT_SR3_MODULES = (
     *OPERATIONAL_MODULES,
     OPERATIONAL_COMPACTION,
     OPERATIONAL_DISPATCH,
+    OPERATIONAL_SUBSCRIPTION,
 )
 
 REPOSITORY_ROOT = SOURCE_ROOT.parent
@@ -145,6 +147,9 @@ def test_streams_sr3_cold_audit_loops_do_not_borrow_return_stack() -> None:
             OPERATIONAL_COMPACTION
         ),
         "streams/operational-dispatch.f": _source(OPERATIONAL_DISPATCH),
+        "streams/operational-subscription.f": _source(
+            OPERATIONAL_SUBSCRIPTION
+        ),
         "persist-reclaim-test.f": (
             LOCAL_TESTING / "persist-reclaim-test.f"
         ).read_text(encoding="utf-8"),
@@ -334,6 +339,25 @@ def test_streams_sr3_compaction_is_entirely_caller_owned() -> None:
     }
 
     assert owned == {}
+
+
+def test_streams_sr3_subscription_is_entirely_caller_owned() -> None:
+    definitions = _lexical_definitions(_source(OPERATIONAL_SUBSCRIPTION))
+    owned = {
+        kind: definitions[kind]
+        for kind in MUTABLE_DEFINITION_KINDS
+        if definitions[kind]
+    }
+
+    assert owned == {}
+    closure = set(
+        dependency_closure(SOURCE_ROOT, (OPERATIONAL_SUBSCRIPTION,))
+    )
+    assert {
+        module
+        for module in closure
+        if module.startswith("tui/applets/streams/")
+    } == {*OPERATIONAL_MODULES, OPERATIONAL_SUBSCRIPTION}
 
 
 def test_streams_sr3_geometry_guards_abort_during_interpretation() -> None:
@@ -706,7 +730,7 @@ def test_streams_sr3_configuration_embeds_no_secret_or_runtime_handle() -> None:
     }
 
 
-def test_streams_sr3_root_and_index_agree_on_exactly_eight_trees() -> None:
+def test_streams_sr3_root_and_index_agree_on_exactly_nine_trees() -> None:
     record_constants = _integer_constants(OPERATIONAL_RECORDS)
     index_constants = _integer_constants(OPERATIONAL_INDEX)
     record_trees = {
@@ -718,6 +742,7 @@ def test_streams_sr3_root_and_index_agree_on_exactly_eight_trees() -> None:
         "terminal": record_constants["STREAMS-OPROOT-TREE-TERMINAL"],
         "idempotency": record_constants["STREAMS-OPROOT-TREE-IDEMPOTENCY"],
         "usage": record_constants["STREAMS-OPROOT-TREE-USAGE"],
+        "seen": record_constants["STREAMS-OPROOT-TREE-SEEN"],
     }
     index_trees = {
         "connector": index_constants["STREAMS-OI-TREE-CONNECTOR-CONFIG"],
@@ -730,12 +755,13 @@ def test_streams_sr3_root_and_index_agree_on_exactly_eight_trees() -> None:
         ],
         "idempotency": index_constants["STREAMS-OI-TREE-IDEMPOTENCY"],
         "usage": index_constants["STREAMS-OI-TREE-OPERATIONAL-USAGE"],
+        "seen": index_constants["STREAMS-OI-TREE-SEEN"],
     }
 
-    assert record_constants["STREAMS-OPROOT-TREE-COUNT"] == 8
-    assert index_constants["STREAMS-OI-TREE-COUNT"] == 8
+    assert record_constants["STREAMS-OPROOT-TREE-COUNT"] == 9
+    assert index_constants["STREAMS-OI-TREE-COUNT"] == 9
     assert record_trees == index_trees
-    assert set(record_trees.values()) == set(range(8))
+    assert set(record_trees.values()) == set(range(9))
     scopes = {
         value
         for name, value in index_constants.items()
@@ -746,9 +772,9 @@ def test_streams_sr3_root_and_index_agree_on_exactly_eight_trees() -> None:
         for name, value in index_constants.items()
         if name.startswith("STREAMS-OI-F-")
     }
-    assert len(scopes) == 8
+    assert len(scopes) == 9
     assert 0 not in scopes
-    assert len(families) == 10
+    assert len(families) == 11
     assert 0 not in families
 
 

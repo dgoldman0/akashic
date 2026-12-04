@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 769,
-        "resolved_require_occurrence_count": 2785,
-        "unique_resolved_edge_count": 2785,
+        "module_count": 770,
+        "resolved_require_occurrence_count": 2786,
+        "unique_resolved_edge_count": 2786,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -788,6 +788,12 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
                 "no automatic indeterminate-effect retry without a safe "
                 "declared idempotency contract"
             ),
+            "subscription": (
+                "an ingress connector's checkpoint keeps its cursor, newest "
+                "title and latest content refresh's items beside its head, "
+                "and departed items as rows written only when items leave "
+                "or return; each refresh is one publication"
+            ),
             "qualification": [
                 "current configuration and operational record codecs",
                 (
@@ -805,6 +811,12 @@ def test_scale_profiles_and_measurement_gaps_are_explicit() -> None:
                 (
                     "bounded live-set compaction, old-bank removal, "
                     "selected-bank reopen, and cold physical audit"
+                ),
+                (
+                    "subscription refreshes with new, changed, departed and "
+                    "returning items, an unchanged answer, a departure past "
+                    "one transaction, room refusal, longest-unseen "
+                    "retirement, and a cold audit"
                 ),
             ],
             "cutover_rule": (

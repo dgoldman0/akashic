@@ -81,11 +81,12 @@ zero-byte remote receipt, one cleanup-failed terminal, and zero uncompacted
 cleanups.
 
 This completes SR3's deterministic offline boundary. The structural gate
-passes 23 checks; admission passes 938 assertions in 1,316,382,451 guest steps
-and 104.25 seconds; delivery/recovery/cleanup passes 441 assertions in
-1,112,604,063 guest steps and 89.89 seconds; and the composed first and cold
-boots pass in 675,096,344 guest steps and 39.07 seconds, then 749,238,858
-guest steps and 45.39 seconds. These linked gates ran sequentially with one
+passes 24 checks; admission passes 986 assertions in 1,417,699,627 guest steps
+and 102.12 seconds; delivery/recovery/cleanup passes 455 assertions in
+1,150,260,673 guest steps and 89.76 seconds; subscriptions pass 181 assertions in
+1,254,511,026 guest steps and 93.91 seconds; and the composed first and cold
+boots pass in 777,475,503 guest steps and 43.18 seconds, then 901,974,484
+guest steps and 50.94 seconds. These linked gates ran sequentially with one
 guest core, 128 MiB of external memory, and their checked-in step ceilings. `streams.f` still does not require
 the operational modules, no applet capability exposes them, Desk does not host
 them, and live HTTP/TLS, live connectivity, hardware parity, and SR6 production

@@ -120,14 +120,18 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
         STREAMS-OPREC-S-OK = _sr3c-assert
     _sr3c-rid-a R@ SOPCHECKPOINT.CHECKPOINT-ID RID-COPY
     _sr3c-rid-b R@ SOPCHECKPOINT.CONNECTOR-ID RID-COPY
-    _sr3c-rid-c R@ SOPCHECKPOINT.FLOW-ID RID-COPY
     _sr3c-rid-d R@ SOPCHECKPOINT.CURSOR-DIGEST RID-COPY
+    _sr3c-rid-c R@ SOPCHECKPOINT.TITLE-DIGEST RID-COPY
+    _sr3c-rid-e R@ SOPCHECKPOINT.LATEST-DIGEST RID-COPY
     2 R@ SOPCHECKPOINT.CONNECTOR-REVISION !
-    3 R@ SOPCHECKPOINT.FLOW-REVISION !
     1 R@ SOPCHECKPOINT.RECORD-REVISION !
     1 R@ SOPCHECKPOINT.ORDER !
     500 R@ SOPCHECKPOINT.COMMITTED-MS !
+    500 R@ SOPCHECKPOINT.CONTENT-MS !
+    STREAMS-OPCHECKPOINT-OUTCOME-CONTENT R@ SOPCHECKPOINT.OUTCOME !
     R@ SOPCHECKPOINT.CURSOR-BLOB _sr3c-empty-blob!
+    R@ SOPCHECKPOINT.TITLE-BLOB _sr3c-empty-blob!
+    R@ SOPCHECKPOINT.LATEST-BLOB _sr3c-empty-blob!
     R@ STREAMS-OPCHECKPOINT-SEAL
         STREAMS-OPREC-S-OK = _sr3c-assert
     R> DROP ;
@@ -212,7 +216,8 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
 : _sr3c-test-geometry-and-defaults  ( -- )
     STREAMS-OPCONN-SIZE 512 = _sr3c-assert
     STREAMS-OPFLOW-SIZE 512 = _sr3c-assert
-    STREAMS-OPCHECKPOINT-SIZE 448 = _sr3c-assert
+    STREAMS-OPCHECKPOINT-SIZE 576 = _sr3c-assert
+    STREAMS-OPLATEST-ENTRY-SIZE 72 = _sr3c-assert
     STREAMS-OPCONN-SIZE PERSIST-PAGE-PAYLOAD-SIZE <= _sr3c-assert
     STREAMS-OPFLOW-SIZE PERSIST-PAGE-PAYLOAD-SIZE <= _sr3c-assert
     STREAMS-OPCHECKPOINT-SIZE PERSIST-PAGE-PAYLOAD-SIZE <= _sr3c-assert
@@ -307,15 +312,33 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
         _sr3c-rid-a RID= _sr3c-assert
     _sr3c-checkpoint-a SOPCHECKPOINT.CONNECTOR-ID
         _sr3c-rid-b RID= _sr3c-assert
-    _sr3c-checkpoint-a SOPCHECKPOINT.FLOW-ID
-        _sr3c-rid-c RID= _sr3c-assert
+    _sr3c-checkpoint-a SOPCHECKPOINT.ITEM-COUNT @ 0= _sr3c-assert
     _sr3c-stack ;
 
 : _sr3c-test-connector-policies  ( -- )
     STREAMS-OPCONN-DIRECTION-EGRESS ['] SOPCONN.DIRECTION
         _sr3c-connector-field-valid
-    1 ['] SOPCONN.DIRECTION _sr3c-connector-field-invalid
+    0 ['] SOPCONN.DIRECTION _sr3c-connector-field-invalid
     3 ['] SOPCONN.DIRECTION _sr3c-connector-field-invalid
+    \ An ingress connector keeps no queue, receipt or idempotency.
+    _sr3c-connector-b _sr3c-valid-connector!
+    STREAMS-OPCONN-DIRECTION-INGRESS _sr3c-connector-b SOPCONN.DIRECTION !
+    0 _sr3c-connector-b SOPCONN.QUEUE-ITEM-LIMIT !
+    0 _sr3c-connector-b SOPCONN.QUEUE-BYTE-LIMIT !
+    STREAMS-OPCONN-RECEIPT-NONE _sr3c-connector-b SOPCONN.RECEIPT-POLICY !
+    0 _sr3c-connector-b SOPCONN.RECEIPT-BYTE-LIMIT !
+    STREAMS-OPCONN-IDEMPOTENCY-NONE
+        _sr3c-connector-b SOPCONN.IDEMPOTENCY-POLICY !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-OK = _sr3c-assert
+    1 _sr3c-connector-b SOPCONN.QUEUE-ITEM-LIMIT !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+    0 _sr3c-connector-b SOPCONN.QUEUE-ITEM-LIMIT !
+    STREAMS-OPCONN-IDEMPOTENCY-EXACT
+        _sr3c-connector-b SOPCONN.IDEMPOTENCY-POLICY !
+    _sr3c-connector-b STREAMS-OPCONN-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
 
     STREAMS-OPCONN-ENDPOINT-PINNED ['] SOPCONN.ENDPOINT-POLICY
         _sr3c-connector-field-valid
@@ -603,6 +626,12 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
         RID-ZERO? _sr3c-assert
     _sr3c-checkpoint-a SOPCHECKPOINT.FLAGS @ 0= _sr3c-assert
     _sr3c-checkpoint-a SOPCHECKPOINT.ORDER @ 1 = _sr3c-assert
+    _sr3c-checkpoint-a SOPCHECKPOINT.TITLE-BLOB PBLOB-TOTAL@
+        0= _sr3c-assert
+    _sr3c-checkpoint-a SOPCHECKPOINT.LATEST-BLOB PBLOB-TOTAL@
+        0= _sr3c-assert
+    _sr3c-checkpoint-a SOPCHECKPOINT.OUTCOME @
+        STREAMS-OPCHECKPOINT-OUTCOME-CONTENT = _sr3c-assert
     _sr3c-stack ;
 
 : _sr3c-test-checkpoint-prior-chain  ( -- )
@@ -651,23 +680,48 @@ CREATE _sr3c-checkpoint-snapshot STREAMS-OPCHECKPOINT-SIZE ALLOT
 : _sr3c-test-checkpoint-bounds  ( -- )
     ['] SOPCHECKPOINT.CHECKPOINT-ID _sr3c-checkpoint-rid-invalid
     ['] SOPCHECKPOINT.CONNECTOR-ID _sr3c-checkpoint-rid-invalid
-    ['] SOPCHECKPOINT.FLOW-ID _sr3c-checkpoint-rid-invalid
     ['] SOPCHECKPOINT.CURSOR-DIGEST _sr3c-checkpoint-rid-invalid
+    ['] SOPCHECKPOINT.TITLE-DIGEST _sr3c-checkpoint-rid-invalid
+    ['] SOPCHECKPOINT.LATEST-DIGEST _sr3c-checkpoint-rid-invalid
 
     0 ['] SOPCHECKPOINT.CONNECTOR-REVISION
-        _sr3c-checkpoint-field-invalid
-    0 ['] SOPCHECKPOINT.FLOW-REVISION
         _sr3c-checkpoint-field-invalid
     0 ['] SOPCHECKPOINT.RECORD-REVISION
         _sr3c-checkpoint-field-invalid
     0 ['] SOPCHECKPOINT.ORDER _sr3c-checkpoint-field-invalid
-    -1 ['] SOPCHECKPOINT.COMMITTED-MS
+    -1 ['] SOPCHECKPOINT.CONTENT-MS
         _sr3c-checkpoint-field-invalid
     -1 ['] SOPCHECKPOINT.CURSOR-U _sr3c-checkpoint-field-invalid
+    -1 ['] SOPCHECKPOINT.TITLE-U _sr3c-checkpoint-field-invalid
+    -1 ['] SOPCHECKPOINT.ITEM-COUNT _sr3c-checkpoint-field-invalid
+    0 ['] SOPCHECKPOINT.OUTCOME _sr3c-checkpoint-field-invalid
+    3 ['] SOPCHECKPOINT.OUTCOME _sr3c-checkpoint-field-invalid
     _SOPREC-MAX-SIGNED ['] SOPCHECKPOINT.RECORD-REVISION
         _sr3c-checkpoint-field-valid
-    _SOPREC-MAX-SIGNED ['] SOPCHECKPOINT.COMMITTED-MS
-        _sr3c-checkpoint-field-valid
+
+    \ A content refresh is committed when it is read; a refresh the
+    \ source answered "not modified" may be later than the content.
+    _sr3c-checkpoint-b _sr3c-valid-checkpoint!
+    600 _sr3c-checkpoint-b SOPCHECKPOINT.COMMITTED-MS !
+    _sr3c-checkpoint-b STREAMS-OPCHECKPOINT-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+    STREAMS-OPCHECKPOINT-OUTCOME-NOT-MODIFIED
+        _sr3c-checkpoint-b SOPCHECKPOINT.OUTCOME !
+    _sr3c-checkpoint-b STREAMS-OPCHECKPOINT-SEAL
+        STREAMS-OPREC-S-OK = _sr3c-assert
+    400 _sr3c-checkpoint-b SOPCHECKPOINT.COMMITTED-MS !
+    _sr3c-checkpoint-b STREAMS-OPCHECKPOINT-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+
+    \ The latest blob holds exactly ITEM-COUNT entries.
+    _sr3c-checkpoint-b _sr3c-valid-checkpoint!
+    1 _sr3c-checkpoint-b SOPCHECKPOINT.ITEM-COUNT !
+    _sr3c-checkpoint-b STREAMS-OPCHECKPOINT-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
+    _sr3c-checkpoint-b _sr3c-valid-checkpoint!
+    1 _sr3c-checkpoint-b SOPCHECKPOINT.TITLE-U !
+    _sr3c-checkpoint-b STREAMS-OPCHECKPOINT-SEAL
+        STREAMS-OPREC-S-INVALID = _sr3c-assert
 
     _sr3c-checkpoint-b _sr3c-valid-checkpoint!
     1 _sr3c-checkpoint-b SOPCHECKPOINT.CURSOR-U !

@@ -498,12 +498,13 @@ cross-request cleanup.
 
 SR3 earns the operational-durability portion of `offline-contract`.
 [`test_streams_sr3_static.py`](../../../../local_testing/test_streams_sr3_static.py)
-passes 23 structural checks. The focused admission gate passes 938 assertions
-in 1,316,382,451 guest steps and 104.25 seconds, and the focused
-delivery/recovery/cleanup gate passes 441 assertions in 1,112,604,063 guest
-steps and 89.89 seconds. The composed gate passes its first boot in
-675,096,344 guest steps and 39.07 seconds, then a fresh cold process in
-749,238,858 guest steps and 45.39 seconds. That journey advances from nonempty bank 0 and empty bank 1 through
+passes 24 structural checks. The focused admission gate passes 986 assertions
+in 1,417,699,627 guest steps and 102.12 seconds, and the focused
+delivery/recovery/cleanup gate passes 455 assertions in 1,150,260,673 guest
+steps and 89.76 seconds. The subscription gate passes 181 assertions in
+1,254,511,026 guest steps and 93.91 seconds. The composed gate passes its
+first boot in 777,475,503 guest steps and 43.18 seconds, then a fresh cold
+process in 901,974,484 guest steps and 50.94 seconds. That journey advances from nonempty bank 0 and empty bank 1 through
 bounded rebuild, publish, mirror, and cleanup; cold reopen selects nonempty
 bank 1 after both old-bank files report zero physical bytes and validates the
 exact surviving live set. The linked gates run sequentially with one guest
