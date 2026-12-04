@@ -98,6 +98,8 @@ def _assert_source_contracts() -> None:
         "O2TREQ-WITH-PROVENANCE",
         "O2TREQ-TERMINAL",
         "O2TREQ-ABANDON",
+        "O2TREQ-CAPTURE-REFRESH",
+        "O2TREQ-KIND@",
     ):
         assert word in source
 
@@ -167,6 +169,9 @@ def _assert_source_contracts() -> None:
         "_o2tqt-test-capture-and-alias",
         "_o2tqt-test-build-and-sole-retry",
         "_o2tqt-test-terminal-and-abandon",
+        "_o2tqt-test-refresh",
+        "O2TREQ-CAPTURE-REFRESH",
+        "O2TREQ-KIND-REFRESH",
         "O2CODE-PHASE-SPENT",
         "O2TREQ-S-CALLBACK",
         "O2TREQ-S-BUSY",

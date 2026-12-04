@@ -250,17 +250,20 @@ VARIABLE _attt-response-a
     _atopt-rbrace
     _atopt-body-u @ 26 = _attt-assert ;
 
-: _attt-build-challenge-server  ( -- )
+: _attt-challenge-server-with  ( nonce-line-a nonce-line-u -- )
     _attt-build-challenge-body
     _o2hpt-server-reset
     S" HTTP/1.1 400 Bad Request" _o2hpt-server-line,
     S" Content-Type: application/json" _o2hpt-server-line,
     S" Content-Encoding: identity" _o2hpt-server-line,
-    S" DPoP-Nonce: token-nonce-2" _o2hpt-server-line,
+    _o2hpt-server-line,
     S" Content-Length: 26" _o2hpt-server-line,
     S" Connection: close" _o2hpt-server-line,
     _o2hpt-server-crlf,
     _atopt-body _atopt-body-u @ _o2hpt-server, ;
+
+: _attt-build-challenge-server  ( -- )
+    S" DPoP-Nonce: token-nonce-2" _attt-challenge-server-with ;
 
 : _attt-build-success-body  ( -- )
     _atopt-reset-body
@@ -291,8 +294,9 @@ VARIABLE _attt-response-a
     _o2hpt-server-crlf,
     _atopt-body _atopt-body-u @ _o2hpt-server, ;
 
-: _attt-exchange  ( expected-attempt -- )
-    >R
+\ Drive the selected sealed post through the deterministic transport to
+\ its result.
+: _attt-pump  ( -- )
     _o2hpt-transport-reset
     64 _o2hpt-recv-limit !
     _o2hpt-port _attt-post OAUTH2-HTTP-POST-START
@@ -320,7 +324,10 @@ VARIABLE _attt-response-a
     _attt-post OAUTH2-HTTP-POST-DPOP-SENT?
     _attt-assert
     _attt-post OAUTH2-HTTP-POST-AUTHORIZATION-SENT?
-    0= _attt-assert
+    0= _attt-assert ;
+
+: _attt-exchange  ( expected-attempt -- )
+    >R _attt-pump
     R> _attt-correlation-attempt? _attt-assert ;
 
 : _attt-body-is-current?  ( -- flag )
@@ -538,6 +545,223 @@ VARIABLE _attt-response-a
     _O2PKD-DPOP-IAT @ _ATTT-RETRY-IAT = _attt-assert
     _O2PKD-DPOP-NONCE-A @ _O2PKD-DPOP-NONCE-U @
     S" token-nonce-2" STR-STR= _attt-assert
+    _attt-stack ;
+
+\ =====================================================================
+\  Refresh: a lent refresh token through the same exchange
+\ =====================================================================
+\  These stages run while the code exchange's retry waits for its answer,
+\  with a request, nonce owner, post and arenas of their own, and leave
+\  that retry selected again.  The session's lending and commit are the
+\  account owner's and are qualified there.
+
+CREATE _attt-rrequest-store O2TREQ-SIZE 7 + ALLOT
+CREATE _attt-rnonce-store OAUTH2-DPOP-NONCE-SIZE 7 + ALLOT
+CREATE _attt-rpost-store OAUTH2-HTTP-POST-SIZE 7 + ALLOT
+CREATE _attt-rhttp-store _O2HPT-REQUEST-CAPACITY 7 + ALLOT
+CREATE _attt-rform-store _O2HPT-FORM-CAPACITY 7 + ALLOT
+CREATE _attt-rresponse-store _O2HPT-RESPONSE-CAPACITY 7 + ALLOT
+CREATE _attt-correlation O2CODE-STATE-SIZE ALLOT
+
+: _attt-rrequest  ( -- request ) _attt-rrequest-store 7 + -8 AND ;
+: _attt-rnonce  ( -- nonce-owner ) _attt-rnonce-store 7 + -8 AND ;
+: _attt-rpost  ( -- post ) _attt-rpost-store 7 + -8 AND ;
+: _attt-rhttp  ( -- address ) _attt-rhttp-store 7 + -8 AND ;
+: _attt-rform  ( -- address ) _attt-rform-store 7 + -8 AND ;
+: _attt-rresponse  ( -- address ) _attt-rresponse-store 7 + -8 AND ;
+
+: _attt-select-refresh  ( -- )
+    _attt-rpost _attt-post-a !
+    _attt-rhttp _attt-request-a !
+    _attt-rform _attt-form-a !
+    _attt-rresponse _attt-response-a ! ;
+
+: _attt-refresh-post-fresh  ( -- )
+    _attt-rpost OAUTH2-HTTP-POST-SIZE 0 FILL
+    _attt-rhttp _O2HPT-REQUEST-CAPACITY 0 FILL
+    _attt-rform _O2HPT-FORM-CAPACITY 0 FILL
+    _attt-rresponse _O2HPT-RESPONSE-CAPACITY 0 FILL ;
+
+: _attt-rrequest-phase?  ( expected -- )
+    >R
+    _attt-rrequest O2TREQ-PHASE@
+    O2TREQ-S-OK _attt-status
+    R> = _attt-assert ;
+
+: _attt-refresh-correlation?  ( expected-attempt -- flag )
+    >R
+    _attt-post OAUTH2-HTTP-POST-CORRELATION@
+    IF
+        DUP O2CODE-STATE-SIZE 1+ <> IF
+            2DROP R> DROP 0 EXIT
+        THEN
+        DROP
+        DUP O2CODE-STATE-SIZE
+        _attt-correlation O2CODE-STATE-SIZE STR-STR=
+        SWAP O2CODE-STATE-SIZE + C@
+        R> = AND
+    ELSE
+        2DROP R> DROP 0
+    THEN ;
+
+: _attt-refresh-build  ( iat expected-attempt -- )
+    >R
+    _attt-input-build
+    _attt-rrequest _attt-input AT-OAUTH-TOKEN-P256-I.TOKEN-REQUEST !
+    _attt-rnonce _attt-input AT-OAUTH-TOKEN-P256-I.NONCE-OWNER !
+    _attt-p256-work-fill
+    _attt-input _attt-p256-work
+    AT-OAUTH-TOKEN-P256-BUILD
+    AT-OAUTH-TOKEN-S-OK _attt-status
+    _attt-p256-work-zero? _attt-assert
+    _attt-post OAUTH2-HTTP-POST-STATE@
+    OAUTH2-HTTP-POST-STATE-SEALED = _attt-assert
+    R> _attt-refresh-correlation? _attt-assert ;
+
+: _attt-build-refresh-body  ( -- )
+    _atopt-reset-body
+    _atopt-lbrace
+    S" access_token" _atopt-key
+    S" access-refreshed" _atopt-string
+    _atopt-comma
+    S" token_type" _atopt-key
+    S" DPoP" _atopt-string
+    _atopt-comma
+    S" scope" _atopt-key
+    S" atproto" _atopt-string
+    _atopt-comma
+    S" sub" _atopt-key
+    S" did:plc:abcdefghijklmnopqrstuvwx" _atopt-string
+    _atopt-comma
+    S" refresh_token" _atopt-key
+    S" refresh-vertical-2" _atopt-string
+    _atopt-rbrace
+    _atopt-body-u @ 151 = _attt-assert ;
+
+: _attt-build-refresh-server  ( -- )
+    _attt-build-refresh-body
+    _o2hpt-server-reset
+    S" HTTP/1.1 200 OK" _o2hpt-server-line,
+    S" Content-Type: application/json" _o2hpt-server-line,
+    S" Content-Encoding: identity" _o2hpt-server-line,
+    S" DPoP-Nonce: refresh-nonce-3" _o2hpt-server-line,
+    S" Content-Length: 151" _o2hpt-server-line,
+    S" Connection: close" _o2hpt-server-line,
+    _o2hpt-server-crlf,
+    _atopt-body _atopt-body-u @ _o2hpt-server, ;
+
+: _attt-refresh-grant-callback  ( grant context -- callback-result )
+    1 _attt-callback-count +!
+    _ATTT-GRANT-CONTEXT = _attt-assert
+    DUP O2SESSION-G.ACCESS-A @ OVER O2SESSION-G.ACCESS-U @
+    S" access-refreshed" COMPARE 0= _attt-assert
+    DUP O2SESSION-G.REFRESH-A @ OVER O2SESSION-G.REFRESH-U @
+    S" refresh-vertical-2" COMPARE 0= _attt-assert
+    O2SESSION-G.FLAGS @ O2SESSION-GRANT-F-REFRESH AND 0<> _attt-assert
+    _ATTT-GRANT-RESULT ;
+
+: _attt-refresh-nonce-three
+  ( nonce-a nonce-u generation context -- result )
+    7402 = _attt-assert
+    3 = _attt-assert
+    S" refresh-nonce-3" STR-STR= _attt-assert
+    7403 ;
+
+: _ATTT-REFRESH-PREPARE  ( -- )
+    _attt-rrequest O2TREQ-SIZE 0 FILL
+    _attt-rrequest O2TREQ-INIT?
+    O2TREQ-S-OK _attt-status
+    _attt-rnonce OAUTH2-DPOP-NONCE-SIZE 0 FILL
+    S" https://auth.example" S" refresh-nonce-1"
+    _attt-rnonce OAUTH2-DPOP-NONCE-INIT
+    OAUTH2-DPOP-NONCE-S-OK _attt-status
+    _attt-correlation O2CODE-STATE-SIZE [CHAR] q FILL
+    _attt-select-refresh
+    _attt-refresh-post-fresh
+
+    _attt-token-work-fill
+    S" refresh-vertical-1" _attt-correlation
+    _atoct-config _atopt-profile _attt-rrequest _attt-token-work
+    AT-OAUTH-TOKEN-PREPARE-REFRESH
+    AT-OAUTH-TOKEN-S-OK _attt-status
+    _attt-token-work-zero? _attt-assert
+    O2TREQ-PHASE-READY _attt-rrequest-phase?
+    _attt-rrequest O2TREQ-KIND@
+    O2TREQ-S-OK _attt-status
+    O2TREQ-KIND-REFRESH = _attt-assert
+    _attt-stack ;
+
+\ The first refresh attempt carries the token and client_id alone and
+\ meets a nonce challenge.
+: _ATTT-REFRESH-CHALLENGE  ( -- )
+    _O2PKD-RESET
+    _ATTT-FIRST-IAT O2TREQ-ATTEMPT-FIRST _attt-refresh-build
+    O2TREQ-PHASE-FIRST-AWAITING _attt-rrequest-phase?
+    _O2PKD-DPOP-NONCE-A @ _O2PKD-DPOP-NONCE-U @
+    S" refresh-nonce-1" STR-STR= _attt-assert
+    _O2PKD-DPOP-HTU-A @ _O2PKD-DPOP-HTU-U @
+    S" https://auth.example/token" STR-STR= _attt-assert
+
+    S" DPoP-Nonce: refresh-nonce-2" _attt-challenge-server-with
+    _attt-pump
+    O2TREQ-ATTEMPT-FIRST _attt-refresh-correlation? _attt-assert
+    _attt-post OAUTH2-HTTP-POST-HTTP-STATUS@ 400 = _attt-assert
+    S" grant_type=refresh_token" _attt-sent-has? _attt-assert
+    S" refresh_token=refresh-vertical-1" _attt-sent-has? _attt-assert
+    S" client_id=https%3A%2F%2Fclient.example%2Foauth%2Fclient-metadata.json"
+    _attt-sent-has? _attt-assert
+    S" code_verifier=" _attt-sent-has? 0= _attt-assert
+    S" redirect_uri=" _attt-sent-has? 0= _attt-assert
+
+    _attt-token-work-fill
+    _atoct-config _atopt-profile _attt-rrequest _attt-post _attt-rnonce
+    _attt-token-work
+    AT-OAUTH-TOKEN-ACCEPT-NONCE-CHALLENGE
+    AT-OAUTH-TOKEN-S-OK _attt-status
+    _attt-token-work-zero? _attt-assert
+    O2TREQ-PHASE-RETRY-READY _attt-rrequest-phase?
+    _attt-stack ;
+
+\ The sole retry resends the captured token with the challenge's nonce,
+\ and its answer is admitted in refresh mode with the rotated token.
+: _ATTT-REFRESH-SUCCESS  ( -- )
+    _attt-post OAUTH2-HTTP-POST-WIPE
+    OAUTH2-HTTP-POST-S-OK _attt-status
+    _attt-refresh-post-fresh
+    _ATTT-RETRY-IAT O2TREQ-ATTEMPT-RETRY _attt-refresh-build
+    O2TREQ-PHASE-RETRY-AWAITING _attt-rrequest-phase?
+    _O2PKD-DPOP-NONCE-A @ _O2PKD-DPOP-NONCE-U @
+    S" refresh-nonce-2" STR-STR= _attt-assert
+
+    _attt-build-refresh-server
+    _attt-pump
+    O2TREQ-ATTEMPT-RETRY _attt-refresh-correlation? _attt-assert
+    _attt-post OAUTH2-HTTP-POST-HTTP-STATUS@ 200 = _attt-assert
+    S" refresh_token=refresh-vertical-1" _attt-sent-has? _attt-assert
+
+    0 _attt-callback-count !
+    _attt-token-work-fill
+    123000 _atoct-config _atopt-profile _attt-rrequest _attt-post
+    _attt-rnonce ['] _attt-refresh-grant-callback _ATTT-GRANT-CONTEXT
+    _attt-token-work
+    AT-OAUTH-TOKEN-ACCEPT-SUCCESS
+    AT-OAUTH-TOKEN-S-OK _attt-status
+    _ATTT-GRANT-RESULT = _attt-assert
+    _attt-callback-count @ 1 = _attt-assert
+    _attt-token-work-zero? _attt-assert
+    O2TREQ-PHASE-TERMINAL _attt-rrequest-phase?
+    ['] _attt-refresh-nonce-three 7402 S" https://auth.example"
+    _attt-rnonce OAUTH2-DPOP-NONCE-WITH
+    OAUTH2-DPOP-NONCE-S-OK _attt-status
+    7403 = _attt-assert
+
+    _attt-post OAUTH2-HTTP-POST-WIPE
+    OAUTH2-HTTP-POST-S-OK _attt-status
+    _attt-rnonce OAUTH2-DPOP-NONCE-WIPE
+    OAUTH2-DPOP-NONCE-S-OK _attt-status
+    _attt-rrequest O2TREQ-CLEAR?
+    O2TREQ-S-OK _attt-status
+    _attt-select-retry
     _attt-stack ;
 
 : _ATTT-SUCCESS-WITH  ( callback context -- )

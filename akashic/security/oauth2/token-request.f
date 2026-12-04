@@ -1,8 +1,9 @@
 \ =====================================================================
-\  token-request.f - Protected OAuth authorization-code request owner
+\  token-request.f - Protected OAuth token request owner
 \ =====================================================================
-\  This generic, address-free object copies one consumed O2CODE grant and
-\  retains the exact caller-selected token HTU.  A higher composition borrows
+\  This generic, address-free object copies one consumed O2CODE grant, or
+\  one refresh token a session lent once, and retains the exact
+\  caller-selected token HTU.  A higher composition borrows
 \  those bytes synchronously to build a first request, may claim exactly one
 \  retry, and later borrows nonsecret provenance to bind a response.
 \
@@ -49,6 +50,11 @@ REQUIRE authorization-code.f
 1 CONSTANT O2TREQ-ATTEMPT-FIRST
 2 CONSTANT O2TREQ-ATTEMPT-RETRY
 
+\ The grant a live request carries: an authorization code with its PKCE
+\ verifier, or a refresh token.
+1 CONSTANT O2TREQ-KIND-CODE
+2 CONSTANT O2TREQ-KIND-REFRESH
+
 HTARGET-URI-CAPACITY CONSTANT O2TREQ-HTU-CAPACITY
 
 \ =====================================================================
@@ -65,7 +71,8 @@ HTARGET-URI-CAPACITY CONSTANT O2TREQ-HTU-CAPACITY
 40 CONSTANT _O2TRQ-ISSUER-U
 48 CONSTANT _O2TRQ-CODE-U
 56 CONSTANT _O2TRQ-HTU-U
-64 CONSTANT _O2TRQ-HEADER-SIZE
+64 CONSTANT _O2TRQ-KIND
+72 CONSTANT _O2TRQ-HEADER-SIZE
 
 _O2TRQ-HEADER-SIZE CONSTANT _O2TRQ-BINDING-OFF
 _O2TRQ-BINDING-OFF O2CODE-BINDING-CAPACITY +
@@ -91,6 +98,7 @@ _O2TRQ-HTU-OFF O2TREQ-HTU-CAPACITY +
 : _O2TRQ.ISSUER-U  ( object -- field ) _O2TRQ-ISSUER-U + ;
 : _O2TRQ.CODE-U  ( object -- field ) _O2TRQ-CODE-U + ;
 : _O2TRQ.HTU-U  ( object -- field ) _O2TRQ-HTU-U + ;
+: _O2TRQ.KIND  ( object -- field ) _O2TRQ-KIND + ;
 
 : _O2TRQ.BINDING  ( object -- address ) _O2TRQ-BINDING-OFF + ;
 : _O2TRQ.ISSUER  ( object -- address ) _O2TRQ-ISSUER-OFF + ;
@@ -162,6 +170,9 @@ _O2TRQ-HTU-OFF O2TREQ-HTU-CAPACITY +
         _O2TRQ-BOUNDED-LENGTH? 0= IF DROP 0 EXIT THEN
     DUP _O2TRQ.CODE-U @ O2CODE-CODE-CAPACITY
         _O2TRQ-BOUNDED-LENGTH? 0= IF DROP 0 EXIT THEN
+    DUP _O2TRQ.KIND @ DUP 0< SWAP O2TREQ-KIND-REFRESH > OR IF
+        DROP 0 EXIT
+    THEN
     _O2TRQ.HTU-U @ O2TREQ-HTU-CAPACITY
     _O2TRQ-BOUNDED-LENGTH? ;
 
@@ -171,9 +182,11 @@ _O2TRQ-HTU-OFF O2TREQ-HTU-CAPACITY +
     OVER _O2TRQ.BINDING-U @ 0= AND
     OVER _O2TRQ.ISSUER-U @ 0= AND
     OVER _O2TRQ.CODE-U @ 0= AND
+    OVER _O2TRQ.KIND @ 0= AND
     SWAP _O2TRQ.HTU-U @ 0= AND ;
 
 : _O2TRQ-LIVE-SHAPE?  ( object -- flag )
+    DUP _O2TRQ.KIND @ 0= IF DROP 0 EXIT THEN
     DUP _O2TRQ.BINDING-U @ O2CODE-BINDING-CAPACITY
         _O2TRQ-REQUIRED-LENGTH? 0= IF DROP 0 EXIT THEN
     DUP _O2TRQ.ISSUER-U @ O2CODE-ISSUER-CAPACITY
@@ -363,6 +376,7 @@ _O2TRQ-HTU-OFF O2TREQ-HTU-CAPACITY +
         R@ _O2TRQ.CODE R@ _O2TRQ.CODE-U
         _O2TRQ-COPY-TEXT
     1 PICK 1 PICK R@ _O2TRQ.VERIFIER _O2TRQ-COPY-BYTES
+    O2TREQ-KIND-CODE R@ _O2TRQ.KIND !
     O2TREQ-PHASE-READY R@ _O2TRQ.PHASE !
     R> DROP
     _O2TRQ-DROP12
@@ -393,10 +407,72 @@ _O2TRQ-HTU-OFF O2TREQ-HTU-CAPACITY +
     R> DROP ;
 
 \ =====================================================================
+\  Capture of one refresh grant
+\ =====================================================================
+\  A durable session lends its refresh token exactly once, then may not
+\  lend it again.  Capturing it here lets the request's single retry
+\  resend the same token after a DPoP nonce challenge.  The caller
+\  supplies the issuer and binding the session is bound to, and a fresh
+\  O2CODE-STATE-SIZE correlation value that ties the response to this
+\  request as an authorization code's state does.
+
+: _O2TRQ-DROP10  ( x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 -- )
+    2DROP 2DROP 2DROP 2DROP 2DROP ;
+
+\ One source of a refresh capture: 1 to CAPACITY bytes, admitted, and
+\ apart from the object.
+: _O2TRQ-SOURCE-STATUS  ( address length capacity object -- status )
+    >R
+    OVER 0> 0= IF 2DROP DROP R> DROP O2TREQ-S-CAPACITY EXIT THEN
+    OVER U< IF 2DROP R> DROP O2TREQ-S-CAPACITY EXIT THEN
+    2DUP _O2TRQ-ADMIT-SPAN ?DUP IF NIP NIP R> DROP EXIT THEN
+    R> O2TREQ-SIZE MSPAN-OVERLAP?
+    IF O2TREQ-S-ALIAS ELSE O2TREQ-S-OK THEN ;
+
+: O2TREQ-CAPTURE-REFRESH
+  \ ( token-htu token-htu-u binding binding-u issuer issuer-u correlation
+  \   refresh refresh-u object -- status )
+    DUP _O2TRQ-OBJECT-STATUS ?DUP IF >R _O2TRQ-DROP10 R> EXIT THEN
+    DUP _O2TRQ.BORROWED @ IF _O2TRQ-DROP10 O2TREQ-S-BUSY EXIT THEN
+    DUP _O2TRQ.PHASE @ O2TREQ-PHASE-EMPTY <> IF
+        _O2TRQ-DROP10 O2TREQ-S-PHASE EXIT
+    THEN
+    9 PICK 9 PICK O2TREQ-HTU-CAPACITY 3 PICK _O2TRQ-SOURCE-STATUS
+    ?DUP IF >R _O2TRQ-DROP10 R> EXIT THEN
+    7 PICK 7 PICK O2CODE-BINDING-CAPACITY 3 PICK _O2TRQ-SOURCE-STATUS
+    ?DUP IF >R _O2TRQ-DROP10 R> EXIT THEN
+    5 PICK 5 PICK O2CODE-ISSUER-CAPACITY 3 PICK _O2TRQ-SOURCE-STATUS
+    ?DUP IF >R _O2TRQ-DROP10 R> EXIT THEN
+    3 PICK O2CODE-STATE-SIZE DUP 3 PICK _O2TRQ-SOURCE-STATUS
+    ?DUP IF >R _O2TRQ-DROP10 R> EXIT THEN
+    2 PICK 2 PICK O2CODE-CODE-CAPACITY 3 PICK _O2TRQ-SOURCE-STATUS
+    ?DUP IF >R _O2TRQ-DROP10 R> EXIT THEN
+    >R
+    R@ _O2TRQ.CODE R@ _O2TRQ.CODE-U _O2TRQ-COPY-TEXT
+    R@ _O2TRQ.STATE O2CODE-STATE-SIZE MOVE
+    R@ _O2TRQ.ISSUER R@ _O2TRQ.ISSUER-U _O2TRQ-COPY-TEXT
+    R@ _O2TRQ.BINDING R@ _O2TRQ.BINDING-U _O2TRQ-COPY-TEXT
+    R@ _O2TRQ.HTU R@ _O2TRQ.HTU-U _O2TRQ-COPY-TEXT
+    O2CODE-ISSUER-REQUIRED R@ _O2TRQ.ISSUER-REQUIRED !
+    O2TREQ-KIND-REFRESH R@ _O2TRQ.KIND !
+    O2TREQ-PHASE-READY R> _O2TRQ.PHASE !
+    O2TREQ-S-OK ;
+
+\ The grant kind of a live request, or 0 when it is empty or terminal.
+: O2TREQ-KIND@  ( object -- kind status )
+    DUP _O2TRQ-OBJECT-STATUS ?DUP IF >R DROP 0 R> EXIT THEN
+    _O2TRQ.KIND @ O2TREQ-S-OK ;
+
+\ =====================================================================
 \  Guarded build loan and the sole retry transition
 \ =====================================================================
 
 -17431 CONSTANT _O2TRQ-E-CALLBACK-STACK
+
+\ A refresh grant has no PKCE verifier.
+: _O2TRQ-VERIFIER-U  ( object -- length )
+    _O2TRQ.KIND @ O2TREQ-KIND-REFRESH =
+    IF 0 ELSE O2CODE-VERIFIER-SIZE THEN ;
 
 : _O2TRQ-ATTEMPT@  ( object -- attempt )
     _O2TRQ.PHASE @
@@ -450,7 +526,7 @@ _O2TRQ-HTU-OFF O2TREQ-HTU-CAPACITY +
     R@ _O2TRQ.CODE
     R@ _O2TRQ.CODE-U @
     R@ _O2TRQ.VERIFIER
-    O2CODE-VERIFIER-SIZE
+    R@ _O2TRQ-VERIFIER-U
     R@ _O2TRQ.HTU
     R@ _O2TRQ.HTU-U @
     R@ _O2TRQ-ATTEMPT@

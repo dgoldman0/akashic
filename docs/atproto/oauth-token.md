@@ -1,14 +1,43 @@
-# AT Protocol public authorization-code token exchange
+# AT Protocol public token exchange
 
 `akashic/atproto/oauth-token.f` is the thin AT Protocol policy adapter around
-the generic protected authorization-code token-request owner, generic OAuth
-form POST owner, authorization-server DPoP nonce owner, strict OAuth error
-decoder, and AT token-grant admission boundary.
+the generic protected token-request owner, generic OAuth form POST owner,
+authorization-server DPoP nonce owner, strict OAuth error decoder, and AT
+token-grant admission boundary.
 
 The adapter owns no transport, TLS connection, deadline, clock, DPoP key,
-proof construction, persistent session, refresh exchange, confidential-client
-assertion, XRPC request, repository state, or Streams state. It handles the
-public-client authorization-code exchange only.
+proof construction, persistent session, session mutation,
+confidential-client assertion, XRPC request, repository state, or Streams
+state. It handles the public client's authorization-code exchange and its
+refresh exchange.
+
+## Refresh
+
+```forth
+AT-OAUTH-TOKEN-PREPARE-REFRESH
+  ( refresh-a refresh-u correlation config profile token-request workspace
+    -- status )
+```
+
+A durable session lends its refresh token once, inside
+`O2SESSION-REFRESH-EXPOSE`. `PREPARE-REFRESH` admits the same public client
+and ready profile as `PREPARE` and captures that token with
+`O2TREQ-CAPTURE-REFRESH`, together with the configuration's binding, the
+profile's issuer and token HTU, and the caller's fresh
+`O2CODE-STATE-SIZE` correlation value. It then checks the captured request's
+provenance exactly as `PREPARE` does and abandons it on any mismatch.
+`refresh` must be nonempty and `correlation` exactly `O2CODE-STATE-SIZE`
+admitted bytes; neither may overlap the workspace, and the request must be an
+empty `O2TREQ` apart from the configuration and profile.
+
+The other operations then take the refresh request unchanged. `BUILD` sends
+`grant_type=refresh_token`, `refresh_token` and `client_id`, with no redirect
+and no verifier. `ACCEPT-NONCE-CHALLENGE` claims the single retry, which
+resends the captured token under the new nonce. `ACCEPT-SUCCESS` admits the
+response with `AT-OAUTH-GRANT-MODE-REFRESH`, which requires a replacement
+refresh token, and the callback is where the caller commits it with
+`O2SESSION-REFRESH-COMMIT`. A refused or uncertain refresh is the caller's to
+resolve; the session protocol forbids lending the old token again.
 
 ## Public API
 

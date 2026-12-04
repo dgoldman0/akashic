@@ -1,18 +1,20 @@
 \ =====================================================================
-\  oauth-token.f - AT public authorization-code token exchange
+\  oauth-token.f - AT public token exchange: authorization code and refresh
 \ =====================================================================
 \  This thin AT-specific adapter joins one immutable public-client
 \  selection and ready profile to the generic protected token-request,
 \  OAuth form POST, issuer-bound DPoP nonce, OAuth error, and AT grant
-\  owners.  It performs no transport, proof construction, clock sampling,
-\  persistence, refresh, confidential-client authentication, XRPC, or
-\  Streams work.
+\  owners, for an authorization code or a refresh token a session lent.
+\  It performs no transport, proof construction, clock sampling,
+\  persistence, session mutation, confidential-client authentication,
+\  XRPC, or Streams work.
 \
 \  Public API:
 \    AT-OAUTH-TOKEN-WORKSPACE-SIZE
 \    AT-OAUTH-TOKEN-WORKSPACE-CLEAR
 \    AT-OAUTH-TOKEN-STATUS-VALID?
 \    AT-OAUTH-TOKEN-PREPARE
+\    AT-OAUTH-TOKEN-PREPARE-REFRESH
 \    AT-OAUTH-TOKEN-BUILD
 \    AT-OAUTH-TOKEN-ACCEPT-NONCE-CHALLENGE
 \    AT-OAUTH-TOKEN-ACCEPT-SUCCESS
@@ -880,6 +882,22 @@ CONSTANT AT-OAUTH-TOKEN-WORKSPACE-SIZE
     R@ _ATOT-BUILD-LOAN-PROVENANCE
     R> _ATOT-PREPARE-RETURN ;
 
+\ Capture the grant the operation names: the O2CODE transaction's code,
+\ or, with no transaction, the refresh token staged in the workspace with
+\ its correlation value.  The session it came from is bound to the current
+\ configuration and the ready profile's issuer, which the capture records.
+: _ATOT-CAPTURE  ( htu-a htu-u workspace -- request-status )
+    >R
+    R@ _ATOTW.AUTHORIZATION @ ?DUP IF
+        R@ _ATOTW.REQUEST @ O2TREQ-CAPTURE R> DROP EXIT
+    THEN
+    R@ _ATOTW.ACTIVE @ OAUTH2-CLIENT-VIEW-BINDING@
+    R@ _ATOTW.PROFILE @ AT-OAUTH-PROFILE-ISSUER@ DROP
+    R@ _ATOTW.STATE-A @
+    R@ _ATOTW.CODE-A @ R@ _ATOTW.CODE-U @
+    R@ _ATOTW.REQUEST @ O2TREQ-CAPTURE-REFRESH
+    R> DROP ;
+
 : _ATOT-PREPARE-ABANDON  ( status workspace -- status )
     >R
     R@ _ATOTW.REQUEST @ O2TREQ-ABANDON DROP
@@ -910,9 +928,7 @@ CONSTANT AT-OAUTH-TOKEN-WORKSPACE-SIZE
         R> DROP 2DROP AT-OAUTH-TOKEN-S-TARGET EXIT
     THEN
     HTARGET-HTU$
-    R@ _ATOTW.AUTHORIZATION @
-    R@ _ATOTW.REQUEST @
-    O2TREQ-CAPTURE
+    R@ _ATOT-CAPTURE
     DUP O2TREQ-S-OK <> IF
         _ATOT-REQUEST>STATUS
         R> DROP >R 2DROP R> EXIT
@@ -994,6 +1010,40 @@ CONSTANT AT-OAUTH-TOKEN-WORKSPACE-SIZE
     OAUTH2-HTTP-POST-FIELD
     _ATOT-POST>STATUS ;
 
+\ Whether the request carries a refresh grant rather than a code.
+: _ATOT-REFRESH?  ( workspace -- flag )
+    _ATOTW.REQUEST @ O2TREQ-KIND@ DROP O2TREQ-KIND-REFRESH = ;
+
+\ The grant's form fields, in order.  An authorization code goes with its
+\ redirect and PKCE verifier; a refresh token goes alone.
+: _ATOT-CODE-FIELDS  ( workspace -- status )
+    >R
+    S" grant_type" S" authorization_code" R@ _ATOT-FIELD
+    ?DUP IF R> DROP EXIT THEN
+    S" code" R@ _ATOTW.CODE-A @ R@ _ATOTW.CODE-U @ R@ _ATOT-FIELD
+    ?DUP IF R> DROP EXIT THEN
+    S" redirect_uri" R@ _ATOTW.ACTIVE @ OAUTH2-CLIENT-VIEW-REDIRECT-URI@
+    R@ _ATOT-FIELD
+    ?DUP IF R> DROP EXIT THEN
+    S" client_id" R@ _ATOTW.ACTIVE @ OAUTH2-CLIENT-VIEW-CLIENT-ID@
+    R@ _ATOT-FIELD
+    ?DUP IF R> DROP EXIT THEN
+    S" code_verifier" R@ _ATOTW.VERIFIER-A @ R@ _ATOTW.VERIFIER-U @
+    R> _ATOT-FIELD ;
+
+: _ATOT-REFRESH-FIELDS  ( workspace -- status )
+    >R
+    S" grant_type" S" refresh_token" R@ _ATOT-FIELD
+    ?DUP IF R> DROP EXIT THEN
+    S" refresh_token" R@ _ATOTW.CODE-A @ R@ _ATOTW.CODE-U @
+    R@ _ATOT-FIELD
+    ?DUP IF R> DROP EXIT THEN
+    S" client_id" R@ _ATOTW.ACTIVE @ OAUTH2-CLIENT-VIEW-CLIENT-ID@
+    R> _ATOT-FIELD ;
+
+: _ATOT-GRANT-FIELDS  ( workspace -- status )
+    DUP _ATOT-REFRESH? IF _ATOT-REFRESH-FIELDS ELSE _ATOT-CODE-FIELDS THEN ;
+
 : _ATOT-BUILD-RETURN
   ( fifteen build-loan values status workspace -- callback-result )
     >R
@@ -1023,28 +1073,7 @@ CONSTANT AT-OAUTH-TOKEN-WORKSPACE-SIZE
     _ATOT-POST>STATUS
     ?DUP IF R> _ATOT-BUILD-RETURN EXIT THEN
 
-    S" grant_type" S" authorization_code"
-    R@ _ATOT-FIELD
-    ?DUP IF R> _ATOT-BUILD-RETURN EXIT THEN
-
-    S" code"
-    R@ _ATOTW.CODE-A @ R@ _ATOTW.CODE-U @
-    R@ _ATOT-FIELD
-    ?DUP IF R> _ATOT-BUILD-RETURN EXIT THEN
-
-    S" redirect_uri"
-    R@ _ATOTW.ACTIVE @ OAUTH2-CLIENT-VIEW-REDIRECT-URI@
-    R@ _ATOT-FIELD
-    ?DUP IF R> _ATOT-BUILD-RETURN EXIT THEN
-
-    S" client_id"
-    R@ _ATOTW.ACTIVE @ OAUTH2-CLIENT-VIEW-CLIENT-ID@
-    R@ _ATOT-FIELD
-    ?DUP IF R> _ATOT-BUILD-RETURN EXIT THEN
-
-    S" code_verifier"
-    R@ _ATOTW.VERIFIER-A @ R@ _ATOTW.VERIFIER-U @
-    R@ _ATOT-FIELD
+    R@ _ATOT-GRANT-FIELDS
     ?DUP IF R> _ATOT-BUILD-RETURN EXIT THEN
 
     R@ _ATOTW.DPOP-A @ R@ _ATOTW.DPOP-U @
@@ -1154,6 +1183,101 @@ CONSTANT AT-OAUTH-TOKEN-WORKSPACE-SIZE
     _ATOT-7DUP _ATOT-BUILD-POST-ARENAS
     ?DUP IF _ATOT-RETURN7 EXIT THEN
     ['] _ATOT-BUILD-OP _ATOT-BUILD-CALL ;
+
+\ =====================================================================
+\  PREPARE-REFRESH: the same admission over a lent refresh token
+\ =====================================================================
+\  A durable session lends its refresh token once, inside
+\  O2SESSION-REFRESH-EXPOSE.  This captures it, with the caller's fresh
+\  O2CODE-STATE-SIZE correlation value, into a protected token request
+\  bound to the current public client and ready profile.  BUILD then
+\  sends grant_type=refresh_token, the token and client_id; the single
+\  retry after a DPoP nonce challenge resends the captured token; and
+\  ACCEPT-SUCCESS admits the response in the AT refresh mode, which
+\  requires the replacement refresh token.
+
+: _ATOT-REFRESH-GEOMETRY
+  \ ( refresh-a refresh-u correlation config profile request workspace
+  \   -- status )
+    DUP AT-OAUTH-TOKEN-WORKSPACE-SIZE _ATOT-FIXED-STATUS
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+    3 PICK OAUTH2-CLIENT-CONFIG-SIZE _ATOT-FIXED-STATUS
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+    2 PICK AT-OAUTH-PROFILE-SIZE _ATOT-FIXED-STATUS
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+    1 PICK O2TREQ-SIZE _ATOT-FIXED-STATUS
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+    6 PICK 6 PICK _ATOT-REQUIRED-SPAN-STATUS
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+    4 PICK O2CODE-STATE-SIZE _ATOT-REQUIRED-SPAN-STATUS
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+
+    3 PICK OAUTH2-CLIENT-CONFIG-SIZE
+    2 PICK AT-OAUTH-TOKEN-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    2 PICK AT-OAUTH-PROFILE-SIZE
+    2 PICK AT-OAUTH-TOKEN-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    1 PICK O2TREQ-SIZE
+    2 PICK AT-OAUTH-TOKEN-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    6 PICK 6 PICK
+    2 PICK AT-OAUTH-TOKEN-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    4 PICK O2CODE-STATE-SIZE
+    2 PICK AT-OAUTH-TOKEN-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    1 PICK O2TREQ-SIZE
+    5 PICK OAUTH2-CLIENT-CONFIG-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    1 PICK O2TREQ-SIZE
+    4 PICK AT-OAUTH-PROFILE-SIZE MSPAN-OVERLAP? IF
+        AT-OAUTH-TOKEN-S-ALIAS _ATOT-RETURN7 EXIT
+    THEN
+    AT-OAUTH-TOKEN-S-OK _ATOT-RETURN7 ;
+
+: _ATOT-REFRESH-OP
+  \ ( refresh-a refresh-u correlation config profile request workspace
+  \   -- status )
+    DUP >R
+    R@ _ATOT-WIPE
+    2 PICK R@ _ATOTW.PROFILE !
+    1 PICK R@ _ATOTW.REQUEST !
+    6 PICK R@ _ATOTW.CODE-A !
+    5 PICK R@ _ATOTW.CODE-U !
+    4 PICK R@ _ATOTW.STATE-A !
+
+    3 PICK
+    ['] _ATOT-PREPARE-WITH-CONFIG
+    R@
+    OAUTH2-CLIENT-CONFIG-WITH
+    DUP OAUTH2-CLIENT-CONFIG-S-OK <> IF
+        _ATOT-CONFIG>STATUS
+        SWAP DROP
+        R@ _ATOT-WIPE
+        R> DROP
+        >R _ATOT-DROP7 R> EXIT
+    THEN
+    DROP
+    DUP AT-OAUTH-TOKEN-STATUS-VALID? 0= IF
+        DROP AT-OAUTH-TOKEN-S-INTERNAL
+    THEN
+    R@ _ATOT-WIPE
+    R> DROP
+    >R _ATOT-DROP7 R> ;
+
+: AT-OAUTH-TOKEN-PREPARE-REFRESH
+  \ ( refresh-a refresh-u correlation config profile request workspace
+  \   -- status )
+    _ATOT-7DUP _ATOT-REFRESH-GEOMETRY
+    ?DUP IF _ATOT-RETURN7 EXIT THEN
+    ['] _ATOT-REFRESH-OP _ATOT-BUILD-CALL ;
 
 \ =====================================================================
 \  Retained-response provenance and response policy
@@ -1423,10 +1547,16 @@ CONSTANT AT-OAUTH-TOKEN-WORKSPACE-SIZE
 \  ACCEPT-SUCCESS
 \ =====================================================================
 
+\ A refresh response must carry the replacement refresh token; an initial
+\ one may omit it.
+: _ATOT-GRANT-MODE  ( workspace -- mode )
+    _ATOT-REFRESH?
+    IF AT-OAUTH-GRANT-MODE-REFRESH ELSE AT-OAUTH-GRANT-MODE-INITIAL THEN ;
+
 : _ATOT-SUCCESS-GRANT  ( workspace -- status )
     >R
     R@ _ATOTW.POST @ OAUTH2-HTTP-POST-BODY@
-    AT-OAUTH-GRANT-MODE-INITIAL
+    R@ _ATOT-GRANT-MODE
     R@ _ATOTW.BASE-MS @
     R@ _ATOTW.PROFILE @
     R@ _ATOTW.CALLBACK @

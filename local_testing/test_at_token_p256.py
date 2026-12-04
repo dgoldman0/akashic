@@ -194,6 +194,24 @@ RUNTIME_STAGES = (
         MAX_PHASE_STEPS,
     ),
     (
+        "refresh-prepare",
+        "_ATTT-REFRESH-PREPARE",
+        "AT TOKEN REFRESH PREPARE READY",
+        MAX_PHASE_STEPS,
+    ),
+    (
+        "refresh-challenge",
+        "_ATTT-REFRESH-CHALLENGE",
+        "AT TOKEN REFRESH CHALLENGE READY",
+        MAX_PHASE_STEPS,
+    ),
+    (
+        "refresh-success",
+        "_ATTT-REFRESH-SUCCESS",
+        "AT TOKEN REFRESH SUCCESS READY",
+        MAX_PHASE_STEPS,
+    ),
+    (
         "session-setup",
         "_ATSI-SETUP",
         "AT SESSION SETUP READY",
@@ -470,16 +488,35 @@ def _assert_static_contracts() -> None:
     assert "_ATOTW.CORRELATION _ATOT-CORRELATION-SIZE" in (
         build_callback
     )
-    for field in (
+    code_fields = _word_body(raw_token, "_ATOT-CODE-FIELDS")
+    fields = (
         'S" grant_type" S" authorization_code"',
         'S" code"',
         'S" redirect_uri"',
         'S" client_id"',
         'S" code_verifier"',
-    ):
-        assert field in build_callback
+    )
+    positions = [code_fields.index(field) for field in fields]
+    assert positions == sorted(positions)
+    refresh_fields = _word_body(raw_token, "_ATOT-REFRESH-FIELDS")
+    fields = (
+        'S" grant_type" S" refresh_token"',
+        'S" refresh_token" R@ _ATOTW.CODE-A @',
+        'S" client_id"',
+    )
+    positions = [refresh_fields.index(field) for field in fields]
+    assert positions == sorted(positions)
+    for absent in ('S" code_verifier"', 'S" redirect_uri"'):
+        assert absent not in refresh_fields
     assert build_callback.index("OAUTH2-HTTP-POST-BEGIN") < (
-        build_callback.index("OAUTH2-HTTP-POST-SEAL")
+        build_callback.index("_ATOT-GRANT-FIELDS")
+    ) < build_callback.index("OAUTH2-HTTP-POST-SEAL")
+    assert "AT-OAUTH-GRANT-MODE-REFRESH" in _word_body(
+        raw_token, "_ATOT-GRANT-MODE"
+    )
+    refresh_prepare = _word_body(raw_token, "AT-OAUTH-TOKEN-PREPARE-REFRESH")
+    assert refresh_prepare.index("_ATOT-REFRESH-GEOMETRY") < (
+        refresh_prepare.index("_ATOT-REFRESH-OP")
     )
     correlation = _word_body(raw_token, "_ATOT-CORRELATION-STATUS")
     assert "_ATOTW.CORRELATION _ATOT-CORRELATION-SIZE" in correlation
@@ -559,12 +596,13 @@ def _assert_static_contracts() -> None:
     ):
         assert marker in fixture
     assert _word_count(fixture, "AT-OAUTH-TOKEN-PREPARE") == 1
-    assert _word_count(fixture, "AT-OAUTH-TOKEN-P256-BUILD") == 1
+    assert _word_count(fixture, "AT-OAUTH-TOKEN-P256-BUILD") == 2
     assert _word_count(fixture, "_attt-build-p256") == 3
     assert _word_count(
         fixture, "AT-OAUTH-TOKEN-ACCEPT-NONCE-CHALLENGE"
-    ) == 1
-    assert _word_count(fixture, "AT-OAUTH-TOKEN-ACCEPT-SUCCESS") == 1
+    ) == 2
+    assert _word_count(fixture, "AT-OAUTH-TOKEN-ACCEPT-SUCCESS") == 2
+    assert _word_count(fixture, "AT-OAUTH-TOKEN-PREPARE-REFRESH") == 1
     assert _word_count(fixture, "_attt-exchange") == 3
     assert not re.search(
         r"(?i)(?<![A-Za-z0-9_-])(?:\?DO|DO|\+LOOP|LOOP)"

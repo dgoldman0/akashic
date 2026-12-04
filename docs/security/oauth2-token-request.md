@@ -1,18 +1,50 @@
-# OAuth authorization-code token-request owner
+# OAuth token-request owner
 
 `security/oauth2/token-request.f` is the provider-neutral protected owner for
-one authorization-code token request and its single permitted retry. It sits
-between the one-shot `O2CODE-WITH-GRANT` loan and a higher request
-composition. It does not build a form, drive HTTP, parse an OAuth response,
-manage a DPoP nonce, decode tokens, install a session, or apply AT Protocol
-policy.
+one token request and its single permitted retry: an authorization-code
+request, between the one-shot `O2CODE-WITH-GRANT` loan and a higher request
+composition, or a refresh request, holding the refresh token a durable
+session lent once. It does not build a form, drive HTTP, parse an OAuth
+response, manage a DPoP nonce, decode tokens, install a session, or apply AT
+Protocol policy.
 
-The complete `O2TREQ-SIZE` object is fixed-size and address-free. It copies
-the authorization transaction's exact configuration binding, issuer and
-issuer-required policy, state, authorization code, and PKCE verifier. It also
-copies the exact token-endpoint HTU selected by the caller. The HTU storage
-uses `HTARGET-URI-CAPACITY`; all grant fields use the corresponding symbolic
-`O2CODE-*` capacities.
+The complete `O2TREQ-SIZE` object is fixed-size and address-free. For a code,
+it copies the authorization transaction's exact configuration binding, issuer
+and issuer-required policy, state, authorization code, and PKCE verifier. It
+also copies the exact token-endpoint HTU selected by the caller. The HTU
+storage uses `HTARGET-URI-CAPACITY`; all grant fields use the corresponding
+symbolic `O2CODE-*` capacities.
+
+## Refresh grants
+
+```forth
+O2TREQ-KIND-CODE
+O2TREQ-KIND-REFRESH
+
+O2TREQ-CAPTURE-REFRESH
+  ( token-htu token-htu-u binding binding-u issuer issuer-u correlation
+    refresh refresh-u object -- status )
+
+O2TREQ-KIND@  ( object -- kind status )
+```
+
+A durable session lends its refresh token once and may not lend it again,
+because a request carrying it may already have left. A refresh request still
+needs one retry, after a DPoP nonce challenge proves the server refused the
+proof rather than the token. `O2TREQ-CAPTURE-REFRESH` therefore copies the
+lent token into the code field, with the binding and issuer the session is
+bound to, the token HTU, and a fresh `O2CODE-STATE-SIZE` correlation value
+the caller generates; it stands where an authorization code's state stands
+and ties the response to this request. Issuer return is recorded as
+required. The object must be `EMPTY`; every source is 1 byte up to its field's
+capacity (`O2CODE-CODE-CAPACITY` for the token, exactly
+`O2CODE-STATE-SIZE` for the correlation), admitted, and apart from the
+object. Success publishes `READY`.
+
+From there the lifecycle, loans, retry, termination and abandonment are the
+same as a code's. The build loan's `code code-u` is the refresh token and its
+verifier is empty. `O2TREQ-KIND@` answers the kind of a live request and 0 for
+an empty or terminal one.
 
 ## Lifecycle
 
