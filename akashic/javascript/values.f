@@ -24,6 +24,9 @@ REQUIRE bigint.f
 19 CONSTANT _JS-FN-SYMBOL
 20 CONSTANT _JS-FN-SYMBOL-VALUE
 21 CONSTANT _JS-FN-SYMBOL-TEXT
+22 CONSTANT _JS-FN-PROTOTYPE
+23 CONSTANT _JS-FN-FUNCTION-TEXT
+24 CONSTANT _JS-FN-EVAL
 
 : _JS-BOOL  ( flag ctx -- value )
     JS-BOOLEAN SWAP _JS-NODE TUCK _JS-DATA ! ;
@@ -185,9 +188,13 @@ REQUIRE bigint.f
     2DUP _JS-OWN ?DUP IF >R 2DROP R> ELSE R@ _JS-NEW-PROP THEN
     _JS-PROP-SLOT ! R> DROP ;
 : _JS-PLAIN  ( tag ctx -- object )
-    DUP >R _JS-NODE R> _JS-GOBJECT @ ?DUP IF _JS-E @ OVER _JS-E ! THEN ;
+    DUP >R _JS-NODE DUP _JS-TAG JS-FUNCTION = IF R@ _JS-FPROTO @ ?DUP IF
+        OVER _JS-E ! R> DROP EXIT THEN THEN
+    R> _JS-GOBJECT @ ?DUP IF _JS-E @ OVER _JS-E ! THEN ;
 : _JS-NAMED!  ( value obj addr len ctx -- )
     DUP >R _JS-COPY-NAME SWAP R> _JS-PROP! ;
+: _JS-OWN-NAME!  ( value obj addr len ctx -- )
+    DUP >R _JS-COPY-NAME SWAP R> _JS-NEW-PROP _JS-C ! ;
 
 \ Realm-owned intrinsic constructors keep their identity when a script replaces
 \ a global binding. Create the error prototypes when the realm first needs them.
@@ -204,7 +211,7 @@ REQUIRE bigint.f
     2DUP SWAP _JS-F ! 2DUP S" constructor" R@ _JS-NAMED!
     2DUP SWAP S" prototype" R@ _JS-NAMED!
     3 PICK OVER S" name" R@ _JS-NAMED! S" " R@ _JS-COPY-NAME OVER S" message" R@ _JS-NAMED!
-    DROP NIP DUP _JS-FN-ERROR SWAP _JS-DATA ! TUCK S" name" R> _JS-NAMED! ;
+    DROP NIP DUP _JS-FN-ERROR SWAP _JS-DATA ! TUCK S" name" R> _JS-OWN-NAME! ;
 
 : _JS-INTRINSIC  ( name ctx -- ctor|0 )
     >R DUP _JS-ERROR-FIELD DUP 0= IF 2DROP R> DROP 0 EXIT THEN

@@ -72,7 +72,8 @@ REQUIRE ../numeric/decimal.f
 : _JS-CTORS      ( ctx -- addr )  28 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
 : _JS-WELL-KNOWN ( ctx -- addr )  _JS-CTORS JS-SYMBOL 1+ CELLS + ;
-: _JS-BUCKETS    ( ctx -- addr )  _JS-WELL-KNOWN CELL+ ;
+: _JS-FPROTO     ( ctx -- addr )  _JS-WELL-KNOWN CELL+ ;
+: _JS-BUCKETS    ( ctx -- addr )  _JS-FPROTO CELL+ ;
 32 CONSTANT _JS-BUCKET-COUNT
 : _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
 : _JS-WS         ( ctx -- ws )  _JS-NAMES _JS-BUCKET-COUNT CELLS + ;

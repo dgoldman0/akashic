@@ -55,6 +55,9 @@ REQUIRE ../text/utf8.f
 : _JS-SECOND  ( ctx -- ch )
     DUP _JS-CURSOR @ SWAP _JS-END @ OVER - 2 U< IF DROP -1 ELSE 1+ C@ THEN ;
 : _JS-STEP  ( ctx -- )  _JS-CURSOR 1 SWAP +! ;
+: _JS-SCALAR  ( ctx -- cp width )
+    DUP _JS-CURSOR @ SWAP _JS-END @ OVER - OVER >R UTF8-DECODE DROP R> - ;
+: _JS-UNICODE-LINE?  ( cp -- flag )  DUP 0x2028 = SWAP 0x2029 = OR ;
 : _JS-DIGITS  ( ctx -- )
     BEGIN DUP _JS-PEEK _JS-DIGIT? WHILE DUP _JS-STEP REPEAT DROP ;
 
@@ -63,15 +66,19 @@ REQUIRE ../text/utf8.f
     BEGIN R@ _JS-PEEK DUP -1 = IF JS-E-SYNTAX THROW THEN
         DUP [CHAR] * = R@ _JS-SECOND [CHAR] / = AND IF
             DROP 2 R> _JS-CURSOR +! EXIT THEN
-        _JS-LINE? OR R@ _JS-STEP
+        DUP 127 > IF DROP R@ _JS-SCALAR R@ _JS-CURSOR +! _JS-UNICODE-LINE?
+        ELSE _JS-LINE? R@ _JS-STEP THEN OR
     AGAIN ;
 
 : _JS-LINE-COMMENT  ( ctx -- )
-    BEGIN DUP _JS-PEEK DUP -1 <> SWAP _JS-LINE? 0= AND
-    WHILE DUP _JS-STEP REPEAT DROP ;
+    BEGIN DUP _JS-PEEK DUP -1 = OVER _JS-LINE? OR IF 2DROP EXIT THEN
+        127 > IF DUP _JS-SCALAR SWAP _JS-UNICODE-LINE? IF 2DROP EXIT THEN
+            OVER _JS-CURSOR +! ELSE DUP _JS-STEP THEN AGAIN ;
 
 : _JS-TRIVIA  ( ctx -- line? )
     >R FALSE BEGIN R@ _JS-PEEK
+        DUP 127 > IF DROP R@ _JS-SCALAR OVER _JS-NUMERIC-SPACE? 0= IF 2DROP R> DROP EXIT THEN
+            R@ _JS-CURSOR +! _JS-UNICODE-LINE? OR ELSE
         DUP _JS-SPACE? IF _JS-LINE? OR R@ _JS-STEP ELSE
             [CHAR] / <> IF R> DROP EXIT THEN
             R@ _JS-SECOND CASE
@@ -79,7 +86,7 @@ REQUIRE ../text/utf8.f
                 [CHAR] * OF R@ _JS-BLOCK-COMMENT OR ENDOF
                 R> DROP DROP EXIT
             ENDCASE
-        THEN
+        THEN THEN
     AGAIN ;
 
 : _JS-LISTED?  ( name addr len -- flag )
@@ -222,6 +229,13 @@ REQUIRE ../text/utf8.f
         0x3FF AND 0xDC00 OR SWAP 2 + SWAP THEN
     OVER W! 2 + ;
 
+: _JS-UTF8-STRING  ( addr bytes ctx -- string )
+    OVER 2* SWAP _JS-STRING-SPACE >R OVER + SWAP R@ _JS-HEADER +
+    BEGIN 2 PICK 2 PICK U> WHILE OVER C@ DUP 128 U< IF
+        _JS-PUT-CP SWAP 1+ SWAP ELSE DROP >R 2DUP SWAP OVER - UTF8-DECODE DROP
+        ROT DROP SWAP R> SWAP _JS-PUT-CP THEN
+    REPEAT NIP NIP R@ _JS-HEADER + - R@ _JS-DATA ! R> ;
+
 : _JS-QUOTED-TOKEN  ( ctx -- str kind )
     DUP >R _JS-QUOTE-END IF R@ _JS-CURSOR @ 1+ OVER 1+ R@ _JS-CURSOR !
         TUCK - R> _JS-COPY-NAME _JS-QUOTED EXIT THEN
@@ -260,7 +274,7 @@ REQUIRE ../text/utf8.f
 : _JS-LEX  ( ctx -- )
     DUP >R _JS-TOKEN
     R@ _JS-PEEK [CHAR] # = R@ _JS-SECOND [CHAR] ! = AND IF R@ _JS-LINE-COMMENT THEN
-    BEGIN R@ _JS-TRIVIA R@ _JS-PEEK -1 <> WHILE
+    BEGIN R@ _JS-TRIVIA R@ _JS-PEEK -1 <> WHILE R@ _JS-CURSOR @
         R@ _JS-PEEK DUP _JS-ID-START? IF DROP R@ _JS-IDENTIFIER ELSE
             DUP _JS-DIGIT? SWAP [CHAR] . = R@ _JS-SECOND _JS-DIGIT? AND OR
             IF R@ _JS-DECIMAL ELSE
@@ -268,5 +282,6 @@ REQUIRE ../text/utf8.f
                 IF R@ _JS-QUOTED-TOKEN ELSE R@ _JS-PUNCT THEN
             THEN
         THEN
-        R@ _JS-TEMP DUP >R _JS-B !  R@ _JS-DATA !  R> TUCK SWAP ! _JS-A
+        R@ _JS-TEMP R@ _JS-CURSOR @ OVER _JS-C ! DUP >R _JS-B !
+        R@ _JS-AUX ! R@ _JS-DATA ! R> TUCK SWAP ! _JS-A
     REPEAT DROP 0 SWAP ! R> DROP ;

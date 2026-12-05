@@ -135,11 +135,11 @@ def test_embedding_result_tags_and_empty_script(guest):
         "JA JOPEN", "0 0 JA @ JS-EVAL REPORT",
         script("const id = n => n;"),
         'S" id" JA @ JS-EVAL THROW JS-FUNCTION = SWAP 0<> AND . CR',
-        script("id + 1"),
+        script("id + 1 === 'n => n1'"),
         'S" id(7)" JA @ JS-EVAL THROW DROP F64>S . CR',
         "JA @ JS-CLOSE",
     ])
-    assert rows == [UNDEFINED, UNDEFINED, "-1", "0 0 5", "7"]
+    assert rows == [UNDEFINED, UNDEFINED, "-1", "1 4 0", "7"]
 
 
 def test_parse_errors_have_no_effect_and_runtime_errors_preserve_prior_effects(guest):
@@ -484,6 +484,34 @@ def test_symbol_identity_property_keys_and_conversion_hints(fresh_context):
         function strict(x) { 'use strict'; x = 9; return arguments[0]; }
         function shadow(arguments) { return arguments; }
         capture(2)() === 14 && strict(4) === 4 && shadow(3) === 3;
+    """) == "1 4 0"
+
+
+def test_function_source_survives_its_input_buffer(fresh_context):
+    realm = fresh_context
+    source = "function kept /* é */ (x) { return () => x; }"
+    assert evaluate_bytes(realm, source.encode()) == UNDEFINED
+    assert evaluate_bytes(realm, f"String(kept) === '{source}' && kept(4).toString() === '() => x'".encode()) == "1 4 0"
+    assert evaluate_bytes(realm, b"String(Number) === 'function Number() { [native code] }'") == "1 4 0"
+
+
+def test_direct_indirect_and_nested_eval(fresh_context):
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"""
+        var x = 2, indirect = eval;
+        function local(x) {
+            eval('var fromEval = x + 1; let privateName = 9;');
+            return fromEval + eval("eval('x')") + indirect('x');
+        }
+        local(5) === 13 && typeof privateName === 'undefined' && typeof fromEval === 'undefined'
+          && eval(5) === 5 && eval('') === undefined;
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"""
+        'use strict';
+        function local() { eval('var privateVar = 1;'); return typeof privateVar; }
+        var seen = 0;
+        try { eval('seen = 5; let ='); } catch (e) { if (e instanceof SyntaxError) seen += 1; }
+        seen === 1 && local() === 'undefined' && eval("40\\u2028+\\u00a02") === 42;
     """) == "1 4 0"
 
 

@@ -46,6 +46,10 @@ The two long arithmetic files have a budget of 20 million guest steps per execut
 
 Run `20261204-195341.687-17e9` passed 77 of 88 files, 152 of 174 executions and all 21 local checks. The two operator-order files verify that multiplication attempts numeric conversion on the left before coercing the right, while addition obtains both primitives first. Other passing cases cover computed Symbol keys, method receivers and arguments, primitive return values, and exceptions for boxed Symbols mixed with BigInts.
 
+## Script evaluation and function source
+
+Run `20261204-195937.685-2928` passed 82 files, 162 required executions and all 23 local checks. Both whitespace cases evaluated their strings inside the guest, including nonbreaking space and Unicode line and paragraph separators. The three function-conversion cases exercised the ordinary prototype method and guest overrides.
+
 ## Reproducing the results
 
 The fixture directories have the same Git tree IDs as the pinned upstream directories, `7493a1afc7638f843670046b676974e73553f5dc` for addition and `19b2315e4ba0df3b4488505be7183ea16209fc3d` for multiplication. These IDs cover every filename and its contents.
