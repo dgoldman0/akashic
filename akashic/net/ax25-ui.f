@@ -6,6 +6,8 @@ PROVIDED akashic-ax25-ui
 
 7 CONSTANT AX25-ADDRESS-SIZE
 256 CONSTANT AX25-UI-N1
+\ Four address fields, control, extended PID and maximum information.
+4 AX25-ADDRESS-SIZE * 3 + AX25-UI-N1 + CONSTANT AX25-UI-MAX-BYTES
 6 CELLS CONSTANT AX25-UI-SIZE
 : AX25.PATH ( ui -- a ) ;
 : AX25.COUNT ( ui -- a ) CELL+ ;

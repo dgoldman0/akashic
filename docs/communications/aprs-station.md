@@ -37,9 +37,55 @@ The station uses nonnegative Unix seconds for durable deadlines. The caller supp
 3. Feed each incoming frame descriptor and current Unix time to `STATION-RECEIVE`. Its result contains the local identity and status. An already-committed arrival can return its identity along with an output-port error. A peer retry can then request its acknowledgement again. Unaddressed frames and other APRS data types return zero identity and leave the original bytes with the frame owner.
 4. A transport with its own write boundary can use `STATION-PREPARE` and `STATION-HANDOFF`. Prepare returns the local identity, attempt number and borrowed bytes. Confirm after the sink accepts the complete frame. A failure of uncertain extent leaves the attempt open. Callers must copy borrowed output before reusing the station.
 
-The Fantasy Engine command `python3 -m fantasy_engine.aprs_station` mounts a dedicated MegaPad disk image and exercises these guest interfaces. Its `send` and `receive` commands exchange binary KISS data frames. The mailbox commands display the callsigns, text, original frame, times and attempt history. The operator sequence is in Fantasy Engine’s `docs/amateur-radio.md`.
+## Operate a station on KDOS
+
+Load `radio/kiss-station.f` for a station on an Akashic byte port. Load `radio/station-console.f` for a dedicated station volume and the inbox, outbox and message displays. The following example assumes that `station-vfs` returns a mounted writable Akashic filesystem and `station-bytes` returns the station's storage allowance in bytes. The mounting code chooses the disk and filesystem driver. Give one station exclusive use of the four mailbox files while it is open.
+
+```forth
+REQUIRE radio/kiss-station.f
+REQUIRE radio/station-console.f
+GUARD station-guard
+station-vfs station-bytes station-guard -1 SMB-OPEN THROW CONSTANT my-box
+CREATE my-path 2 AX25-ADDRESS-SIZE * ALLOT
+S" APRS" 0 -1 my-path AX25-ADDRESS! THROW
+S" N0CALL" 14 0 my-path AX25-ADDRESS-SIZE + AX25-ADDRESS! THROW
+my-path 2 0 0 600 my-box SMB-DELIVERY 6 KST-NEW THROW CONSTANT my-link
+```
+
+The last flag to `SMB-OPEN` permits provisioning the mailbox files. Use zero to require an existing published mailbox. The file names are `/mail.pages`, `/mail.segment`, `/mail.a` and `/mail.b`. Opening the volume preserves previously published messages and their attempts. Binding a different callsign to an owned mailbox returns a conflict. `KST-NEW` takes the AX.25 route and address count, a KISS logical port from 0 to 15, a source identifier, the duplicate-retention interval in seconds, the mailbox and a channel lock number. Here the station is N0CALL-14 on logical port 0, with a 600-second duplicate window.
+
+Queue a message with the guest clock set. `STATION-QUEUE-TEXT` takes the creation and expiry instants in Unix seconds and a retry interval in seconds. It returns a durable local number.
+
+```forth
+: queue-example ( -- id )
+    DT-CLOCK-VALID? 0= IF -24 THROW THEN
+    S" NOCALL" S" Testing" DT-NOW-S DUP 600 + 30
+    my-link KST-STATION STATION-QUEUE-TEXT THROW ;
+queue-example .
+my-box SMB-OUTBOX. THROW
+1 my-box SMB-SHOW THROW
+my-box SMB-USAGE.
+```
+
+`SMB-INBOX.` and `SMB-OUTBOX.` print one row per message. `SMB-SHOW` reads an individual envelope, prints the sender, addressee, text, message number and exact frame bytes, and lists the recorded attempts. `SMB-USAGE.` reports page bytes, segment bytes, reserved root bytes and the volume allowance. Page bytes include superseded index pages.
+
+For equipment that speaks KISS over a serial line, load `net/transports/serial-console.f`. Dedicate that UART to the modem while attached. Direct operator text to a separate terminal or disconnect the modem before printing on the same line. A different open `NET-IO-PORT` can be attached through the same station interface.
+
+```forth
+REQUIRE net/transports/serial-console.f
+NET-IO-PORT-SIZE ALLOCATE THROW CONSTANT modem-port
+modem-port SERIAL-CONSOLE-BIND THROW
+modem-port NIO-OPEN THROW
+modem-port my-link KST-ATTACH THROW
+```
+
+Schedule `0 my-link KST-POLL` to receive addressed messages and expire overdue mail. Supply a true flag when transmission is enabled. One poll can receive one frame and advance one write. It returns a byte-port status and a separate station or storage error. A pending port has more work to do on a later poll. An invalid guest wall clock returns an error before doing durable work. For a controlled clock, `KST-POLL-AT` accepts the Unix time and the monotonic arrival timestamp in nanoseconds. A durable attempt becomes submitted only after the port accepts its last byte. A disconnect mid-frame leaves the attempt unknown. A retry starts at a new KISS frame delimiter. Only the addressed peer's receipt acknowledges the message.
+
+Detach with `0 my-link KST-ATTACH THROW`. The caller closes its transport with `modem-port NIO-CLOSE` and releases its aligned record with `modem-port FREE`. Release the link with `my-link KST-FREE`, then the station volume with `my-box SMB-FREE`, before unmounting the filesystem.
 
 ## Qualification
+
+The standalone disk test builds a 4 MiB MP64FS image with the 52 Akashic source modules needed by the station, monitor, serial transport and filesystem. MegaPad’s simulator boots the image. The KDOS boot script mounts the volume, creates the mailbox, queues and displays an addressed message, reads four signed PCM samples from a WAV file and checks the two endpoints of that sample range. It then attaches the serial port and sends the queued frame. The check compares its complete KISS transmission with independently specified bytes. The operation runs from the image’s boot script. [Standalone disk regression](../../local_testing/test_radio_station_boot.py)
 
 Two independently initialized guests exchanged the published text and acknowledgement through their KISS codecs. The sender queued the text offline, the first acknowledgement was discarded, and both guests reopened from the four persisted files. The receiver retained one message. The sender retained two attempts, the first with unknown outcome and the second with a confirmed local handoff, followed by the matching peer acknowledgement. The same text and reply crossed the two native software modems at 48,000 samples per second using the packet monitor’s frame descriptors.
 

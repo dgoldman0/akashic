@@ -64,7 +64,7 @@ On one instruction-emulated 100 MHz MP64 core, the candidate completed every 10 
 
 At a 1 ms cadence, 2,525 of 10,360 blocks at 48 kHz exceeded their individual budgets. Carrying unfinished work forward produced 3,262 late callbacks and peak lateness of 158.20 microseconds. At 44.1 kHz only the 22 callbacks delivering a frame exceeded budget across the two recordings. All eight runs recovered all eleven packets at the reference sample indices. Each recording covered 5.18 seconds at 48 kHz or 5.19 seconds at 44.1 kHz, including a frame with a 256-byte information field.
 
-Fantasy Engine commit `f10cca4` contains the receiver workload, the per-callback cycle trace and the complete results in `docs/amateur-radio.md`. Selector run `20261205-071922.896-4798` measured Akashic `de685f84` with MegaPad `95d0c6a3`. The 10 ms cadence set the block size for live-input qualification.
+Fantasy Engine commit `f10cca4` contains the receiver workload, the per-callback cycle trace and the complete results in the qualification record, now maintained at `dev/radio/qualification.md`. Selector run `20261205-071922.896-4798` measured Akashic `de685f84` with MegaPad `95d0c6a3`. The 10 ms cadence set the block size for live-input qualification.
 
 ### Clocked software input
 

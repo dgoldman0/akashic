@@ -13,7 +13,20 @@ PRELUDE = (
 )
 
 
-class MailVolume:
+class DurableGuest:
+    def durable_call(self, word, *args, results=1):
+        previous = self.g.call_steps
+        self.g.call_steps = 10_000_000
+        try:
+            return self.g.call(word, *args, results=results)
+        finally:
+            self.g.call_steps = previous
+
+    def span(self, data):
+        return self.g.put(data), len(data)
+
+
+class MailVolume(DurableGuest):
     def __init__(self, *, files=None, limit=4 << 20, roots=(), record_size=512):
         self.g = g = Guest("net/delivery/mailbox.f", *roots, prelude=PRELUDE)
         arena, err = g.call("ARENA-NEW", 4 << 20, g.call("A-XMEM"), results=2)
@@ -54,14 +67,3 @@ class MailVolume:
 
     def call(self, word, *args, results=1):
         return self.durable_call("DELIVERY-"+word, *args, self.d, results=results)
-
-    def durable_call(self, word, *args, results=1):
-        previous = self.g.call_steps
-        self.g.call_steps = 10_000_000
-        try:
-            return self.g.call(word, *args, results=results)
-        finally:
-            self.g.call_steps = previous
-
-    def span(self, data):
-        return self.g.put(data), len(data)

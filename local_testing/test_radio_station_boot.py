@@ -1,0 +1,95 @@
+"""Cold-load the Akashic radio sources from a standalone KDOS boot disk."""
+import io
+import signal
+import struct
+import wave
+
+from akashic_path import AKASHIC_ROOT
+from toolchain.image.build import ImageSpec, build
+from simulator.image_bootstrap import prepare_image_bootstrap
+from simulator.platform import create_address_space
+from simulator.runtime import MegaForthRuntime
+from simulator.storage import HostedStorageService
+
+
+ROOTS = ("radio/monitor-file.f", "radio/kiss-station.f", "radio/station-console.f",
+         "net/transports/serial-console.f", "utils/fs/drivers/vfs-mp64fs.f")
+
+ACTIONS = """\
+CREATE radio-bd /BLOCK-DEVICE ALLOT
+CREATE radio-volume /VOLUME ALLOT
+radio-bd BD-OPEN THROW
+radio-bd radio-volume VOL-RAW THROW
+262144 A-XMEM ARENA-NEW THROW radio-volume VMP-NEW THROW CONSTANT radio-vfs
+GUARD radio-guard
+radio-vfs 4194304 radio-guard -1 SMB-OPEN THROW CONSTANT radio-box
+CREATE radio-route 2 AX25-ADDRESS-SIZE * ALLOT
+S" APRS" 0 -1 radio-route AX25-ADDRESS! THROW
+S" N0CALL" 14 0 radio-route AX25-ADDRESS-SIZE + AX25-ADDRESS! THROW
+radio-route 2 0 0 600 radio-box SMB-DELIVERY 6 KST-NEW THROW CONSTANT radio-link
+: radio-queue ( -- id )
+    S" NOCALL" S" Cold boot" S" A1" 10 610 30 radio-link KST-STATION STATION-QUEUE THROW ;
+radio-queue radio-box SMB-SHOW THROW
+8000 AX25-UI-MAX-BYTES 32 17 PMON-NEW THROW CONSTANT radio-monitor
+S" /radio.wav" radio-vfs 91 radio-monitor PMON-INSPECT-FILE THROW
+: radio-file-check ( -- )
+    0 4 91 radio-monitor PMON-RX-HISTORY HISTORY-SPAN HISTORY-DATA <> IF -24 THROW THEN
+    4 <> IF -24 THROW THEN DUP W@ 32768 <> IF -24 THROW THEN 6 + W@ 32767 <> IF -24 THROW THEN ;
+radio-file-check
+radio-monitor PMON-FREE
+NET-IO-PORT-SIZE ALLOCATE THROW CONSTANT radio-serial
+radio-serial SERIAL-CONSOLE-BIND THROW
+radio-serial NIO-OPEN THROW
+radio-serial radio-link KST-ATTACH THROW
+11 11000 -1 radio-link KST-POLL-AT THROW NIO-S-OK <> THROW
+0 radio-link KST-ATTACH THROW
+radio-serial NIO-CLOSE
+radio-serial FREE
+radio-link KST-FREE
+radio-box SMB-FREE
+CR ." RADIO DISK COMPLETE" CR TX-FLUSH
+"""
+
+
+def test_disk_boot_loads_sources_and_runs_the_radio_operator(tmp_path):
+    def timed_out(signum, frame):
+        raise TimeoutError("standalone radio image exceeded 60 seconds")
+
+    previous = signal.signal(signal.SIGALRM, timed_out)
+    signal.alarm(60)
+    try:
+        pcm = io.BytesIO()
+        with wave.open(pcm, "wb") as writer:
+            writer.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            writer.writeframes(struct.pack("<4h", -32768, -1, 0, 32767))
+        autoexec = "ENTER-USERLAND\n" + "".join(f"REQUIRE {root}\n" for root in ROOTS) + ACTIONS
+        profile = ImageSpec(roots=ROOTS, resources=(), autoexec=autoexec, include_large_sample=False,
+                            initial_files=(("radio.wav", pcm.getvalue()),))
+        image = build(profile, tmp_path / "radio.img", name="radio-station", backend="emulator")
+        memory = create_address_space(external_size=32 << 20, hbw_size=1 << 20)
+        storage = HostedStorageService(image_path=image)
+        runtime = MegaForthRuntime(memory=memory, storage=storage, execution_backend="native")
+        try:
+            boot = prepare_image_bootstrap(memory=memory, storage=storage, runtime=runtime,
+                                           session=False, semantic_step_budget=30_000_000)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as exc:
+            uart = bytes(runtime.uart_output[-1600:])
+            location = {}
+            for name in (b"EVAL-LINE", b"EVAL-THROW", b"LD-CUR", b"LD-LEN"):
+                word = runtime.find(name)
+                if word is not None and word.body_address is not None:
+                    location[name] = memory.read64(word.body_address)
+            line = memory.read_bytes(location.get(b"LD-CUR", 0), min(location.get(b"LD-LEN", 0), 250))
+            raise AssertionError(f"Radio boot failed at {line!r}, {location}, UART {uart!r}") from exc
+        uart = boot.runtime.drain_uart_output()
+        assert b"N0CALL-14 > NOCALL Cold boot {A1" in uart, uart[-1500:]
+        frame = bytes.fromhex("82a0a4a64040e09c60868298987d03f0") + b":NOCALL   :Cold boot{A1"
+        assert b"\xc0\x00" + frame + b"\xc0" in uart, uart[-1500:]
+        assert b"RADIO DISK COMPLETE" in uart, uart[-1500:]
+        assert not boot.runtime.main_context.data.depth()
+        print(f"Radio boot script completed in {boot.autoexec_semantic_steps:,} guest operations.")
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
