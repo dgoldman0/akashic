@@ -128,7 +128,7 @@ def measure_stress(name: str, count: int | None) -> dict:
     runtime = machine()
     open_realm(runtime, False)
     _, before = forth(runtime, "XMEM-HERE @ U. CR")
-    steps, report = evaluate(runtime, template.replace("N", str(count)).encode(), 2_000_000_000)
+    steps, report = evaluate(runtime, template.replace("N", str(count)).encode(), 10_000_000_000)
     _, after = forth(runtime, "XMEM-HERE @ U. CR")
     if steps is None or not after.split()[0].isdigit():
         print(f"{name} N={count}: failed: {report[-300:]}", flush=True)

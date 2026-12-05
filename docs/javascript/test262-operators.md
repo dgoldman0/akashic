@@ -80,4 +80,4 @@ From the fantasy-engine checkout, run the complete operator selection in the Jav
 AKASHIC_TEST262_GROUP=operators python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine
 ```
 
-Set `AKASHIC_TEST262_GROUP=number` to run the 18 numeric edge cases. Omitting the variable runs the starter selection. Each selection also runs the local engine and harness checks.
+Set `AKASHIC_TEST262_GROUP=number` to run the 18 numeric edge cases or `starter` for the starter selection. Omitting the variable runs every accepted group: the 98 files of the starter and operator selections, 193 executions in all. Each selection also runs the local engine and harness checks and the engine's stress checks.

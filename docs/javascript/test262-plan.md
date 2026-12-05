@@ -46,5 +46,7 @@ All 21 executions used the guest Forth compiler and bytecode interpreter through
 The same run passed the original 11 Akashic regressions, including the counter on the instruction emulator, and four additional host and language regression checks. From the fantasy-engine checkout, run the affected guest unit in the branch workspace with
 
 ```sh
-python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine
+AKASHIC_TEST262_GROUP=starter python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine
 ```
+
+Without the variable the unit runs every accepted group, this selection and the [operator milestone](test262-operators.md) together.

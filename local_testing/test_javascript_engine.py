@@ -13,6 +13,13 @@ from native_forth import NativeForth
 
 FIXTURES = Path(__file__).parent / "fixtures/test262"
 CASE_LISTS = Path(__file__).parents[1] / "docs/javascript"
+STRESS_STEPS = {
+    "additions": 7_100_000_000,
+    "string": 40_000_000,
+    "properties": 770_000_000,
+    "closures": 530_000_000,
+    "recursion": 200_000_000,
+}
 OPERATOR_STEP_LIMITS = {
     "test/language/expressions/addition/bigint-arithmetic.js": 20_000_000,
     "test/language/expressions/multiplication/bigint-arithmetic.js": 20_000_000,
@@ -252,15 +259,31 @@ def test_hashbang_ends_at_the_first_line_terminator(guest):
 
 
 
+# Ordinary runs guard every accepted group. AKASHIC_TEST262_GROUP picks one.
+TEST262_GROUPS = {
+    "all": ("test262-starter.txt", "test262-operators.txt"),
+    "starter": ("test262-starter.txt",),
+    "number": ("test262-operators.txt",),
+    "operators": ("test262-operators.txt",),
+}
+
+
+def selected_paths(group):
+    if group not in TEST262_GROUPS:
+        raise ValueError(f"Unknown Test262 group {group!r}. Choose {', '.join(TEST262_GROUPS)}.")
+    paths = []
+    for listing in TEST262_GROUPS[group]:
+        for path in (CASE_LISTS / listing).read_text().splitlines():
+            # The A4 series in both pinned directories covers binary64 arithmetic.
+            if group == "number" and "_A4_" not in Path(path).name:
+                continue
+            if path not in paths:
+                paths.append(path)
+    return paths
+
+
 def selected_cases():
-    group = os.environ.get("AKASHIC_TEST262_GROUP", "starter")
-    if group not in {"starter", "number", "operators"}:
-        raise ValueError(f"Unknown Test262 group {group!r}. Choose starter, number or operators.")
-    selection = CASE_LISTS / ("test262-starter.txt" if group == "starter" else "test262-operators.txt")
-    for path in selection.read_text().splitlines():
-        # The A4 series in both pinned directories covers binary64 arithmetic.
-        if group == "number" and "_A4_" not in Path(path).name:
-            continue
+    for path in selected_paths(os.environ.get("AKASHIC_TEST262_GROUP", "all")):
         source = (FIXTURES / path).read_bytes()
         metadata = source.split(b"/*---", 1)[1].split(b"---*/", 1)[0]
         flags = re.search(rb"^flags: (.*)$", metadata, re.MULTILINE)
@@ -559,6 +582,78 @@ def test_property_descriptors_inherited_accessors_and_exceptions(fresh_context):
     assert evaluate_bytes(realm, b"try { Object.defineProperty(c, 'fixed', {value: 12}); } catch(e) { e instanceof TypeError }") == "1 4 0"
     assert evaluate_bytes(realm, b"try { Object.defineProperty(c, 'bad', {get: 1}); } catch(e) { e instanceof TypeError }") == "1 4 0"
     assert evaluate_bytes(realm, b"try { Object.defineProperty(Number, 'MAX_VALUE', {value: 1}); } catch(e) { e instanceof TypeError }") == "1 4 0"
+
+
+def xmem_here(guest):
+    return int(run(guest, ["XMEM-HERE @ U. CR"])[0])
+
+
+# Each stress script's step ceiling is about 1.3 times the steps
+# measure_javascript.py --stress counted for it. The machine has 16 MiB of
+# extended memory, and XMEM-HERE shows how much fresh memory a script took.
+def test_a_million_additions_take_no_fresh_memory(fresh_context):
+    # A number fills one cell and a variable reference two operand cells, so
+    # the loop's only garbage is each iteration's block environment.
+    before = xmem_here(fresh_context)
+    source = b"var sum = 0; for (var i = 0; i < 1000000; i++) { sum = sum + i; } sum"
+    assert evaluate_bytes(fresh_context, source, STRESS_STEPS["additions"]) == number(499999500000)
+    assert xmem_here(fresh_context) - before < 1 << 20
+
+
+def test_a_long_string_build_reclaims_its_intermediate_strings(fresh_context):
+    # The 4,000 strings it builds total about 32 MB, twice the machine's memory.
+    before = xmem_here(fresh_context)
+    source = b"var s = ''; for (var i = 0; i < 4000; i++) { s += 'ab'; } s.length === 8000 && s[7999] === 'b'"
+    assert evaluate_bytes(fresh_context, source, STRESS_STEPS["string"]) == "1 4 0"
+    assert xmem_here(fresh_context) - before < 4 << 20
+
+
+def test_property_churn_and_a_large_object(fresh_context):
+    # One object gains 2,000 properties, read back through its hash index,
+    # and 20,000 short-lived objects each gain three.
+    before = xmem_here(fresh_context)
+    source = b"""
+        var o = {};
+        for (var i = 0; i < 2000; i++) { o['k' + i] = i; }
+        var total = 0;
+        for (var j = 0; j < 2000; j++) { total = total + o['k' + j]; }
+        for (var c = 0; c < 20000; c++) { var p = {a: c, b: 1}; p.d = p.a + p.b; total = total + p.d; }
+        total;
+    """
+    assert evaluate_bytes(fresh_context, source, STRESS_STEPS["properties"]) == number(202009000)
+    assert xmem_here(fresh_context) - before < 2 << 20
+
+
+def test_a_closure_heavy_loop_collects_its_environments(fresh_context):
+    before = xmem_here(fresh_context)
+    source = b"""
+        var total = 0;
+        for (var i = 0; i < 20000; i++) {
+            var add = function (x) { return function (y) { return x + y; }; };
+            total = total + add(i)(1);
+        }
+        total;
+    """
+    assert evaluate_bytes(fresh_context, source, STRESS_STEPS["closures"]) == number(200010000)
+    assert xmem_here(fresh_context) - before < 1 << 20
+
+
+def test_deep_recursion_ends_in_a_range_error(fresh_context):
+    # Each call takes a frame and an activation until memory runs out. The
+    # handler, or JS-EVAL when none catches it, collects the abandoned
+    # activations before it builds the RangeError, and the context stays usable.
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"""
+        function down(n) { return down(n + 1) + 1; }
+        var caught = false;
+        try { down(0); } catch (e) { caught = e instanceof RangeError; }
+        caught;
+    """, STRESS_STEPS["recursion"]) == "1 4 0"
+    assert evaluate_bytes(realm, b"down(0)", STRESS_STEPS["recursion"]) == "0 0 8"
+    assert run(realm, ["JA @ JS-ERROR-PHASE . CR"]) == ["2"]
+    address, units = map(int, run(realm, ["JA @ JERROR-NAME SWAP U. U. CR"])[0].split())
+    assert realm.runtime.memory.read_bytes(address, 2 * units).decode("utf-16-le") == "RangeError"
+    assert evaluate_bytes(realm, b"caught && 1 + 1") == number(2)
 
 
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
