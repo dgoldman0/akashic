@@ -82,6 +82,8 @@ the reported position of the gap, recovery after reset and whole-frame retry
 with a larger destination. Keep the source bytes, expected values and chunk
 schedule with the tests.
 
+**Implemented in the guest.** Bounded recording replay, timed sample blocks, incremental bit I/O, the X-25 frame check and a whole-frame port now have working Akashic interfaces. The guest regression exercises byte-exact replay, split delivery, two independent readers, a missing sample interval and a stalled packet consumer. [Foundation interfaces and reproduction](foundation.md)
+
 ## Stage 2. Primary packet radio
 
 The first station-to-station exchange uses an AX.25 unnumbered information
@@ -257,7 +259,6 @@ licensed control operator determines which operations the station may perform.
    profile. An operator can use the offline Practice while field verification
    for their equipment is pending.
 
-The first implementation commit can start with the Stage 1 recording reader,
-frame clock and split-block fixtures. Receiver precision, the first physical
-radio and the arrangement of the station views can each be settled at the
-stage where someone can measure or operate the alternatives.
+The next implementation step is the Stage 2 AX.25 frame and offline packet
+exchange. Receiver precision, physical radio selection and station views each
+have a later stage with fixtures or equipment to qualify the choice.

@@ -1,15 +1,14 @@
 # akashic-audio-wav — WAV/RIFF Encoder & Decoder for KDOS / Megapad-64
 
-Read and write Microsoft WAV files (RIFF container, PCM payload).
-The BMP of audio — simplest useful container format.  In-memory only;
-the caller handles file I/O if desired.
+Encode normalized floating-point audio, decode integer PCM into an audio buffer,
+or replay the original PCM bytes in caller-sized blocks from memory or a file.
 
 ```forth
 REQUIRE audio/wav.f
 ```
 
 `PROVIDED akashic-audio-wav`
-Dependencies: `fp16-ext.f`, `audio/pcm.f`, `audio/pcm-fp16.f`
+The in-memory codec loads `fp16-ext.f`, `audio/pcm.f`, `audio/pcm-fp16.f` and `audio/wav-source.f`.
 
 ---
 
@@ -32,9 +31,9 @@ Dependencies: `fp16-ext.f`, `audio/pcm.f`, `audio/pcm-fp16.f`
 | Principle | Detail |
 |---|---|
 | **Cursor-based I/O** | Follows the `bmp.f` pattern: `_WAV-BUF`/`_WAV-POS` cursor with `_WAV-B!`/`_WAV-W!`/`_WAV-D!` writers. |
-| **FP16 ↔ PCM16** | Encoding accepts the Akashic 16-bit-storage FP16 convention and emits signed 16-bit WAV PCM. Decoding accepts integer PCM8/16/32 and emits FP16 storage. |
-| **In-memory** | No file I/O — `WAV-ENCODE`/`WAV-DECODE` work on byte buffers.  Pair with `FWRITE`/`FREAD` if needed. |
-| **Variable-based state** | Scratch via `VARIABLE`s — not re-entrant. |
+| **FP16 ↔ PCM16** | Encoding accepts the Akashic 16-bit-storage FP16 convention and emits signed 16-bit WAV PCM. Decoding accepts integer PCM8/16/24/32 and emits FP16 storage. |
+| **Bounded replay** | `WAV-SOURCE-READ` reads whole frames directly into a caller-sized window from any Akashic media source. |
+| **Reader state** | Each streaming reader owns its cursor, parsed format and header scratch. The in-memory codec uses its existing shared codec state. |
 | **Prefix convention** | Public: `WAV-`.  Internal: `_WAV-`. |
 
 ---
@@ -81,8 +80,7 @@ Decode WAV bytes into a new FP16 PCM buffer. Returns 0 on malformed input or
 an unsupported layout. If output allocation fails, the allocator's nonzero
 `ior` is propagated with catchable `THROW`.
 
-- Validates the canonical 44-byte RIFF/WAVE/fmt/data layout, redundant byte
-  rate/block-align fields, declared sizes, frame alignment, and input bounds.
+- Walks RIFF chunks, checks the PCM format, byte rate, block alignment and declared extents, and locates the data payload.
 - Allocates a PCM buffer with the decoded rate, channels, and frame count.
 - Output is always 16-bit FP16, regardless of source depth.
 
@@ -92,9 +90,11 @@ an unsupported layout. If output allocation fails, the allocator's nonzero
 WAV-INFO  ( in-addr in-len -- rate bits chans frames | 0 )
 ```
 
-Read header fields without loading sample data. Returns 0 on error. This is a
-deliberately bounded canonical-layout parser, not a general RIFF chunk walker;
-extended `fmt ` chunks and pre-data metadata chunks are rejected.
+Read header fields without loading sample data. The codec accepts ancillary
+chunks and uses the actual data offset. A malformed, unsupported or empty
+recording returns zero. The underlying streaming reader can replay an empty
+recording and report end of input through its separate count and status.
+[Bounded recording reader](../communications/foundation.md#read-a-recording-into-a-bounded-window)
 
 ---
 
@@ -149,8 +149,13 @@ Signed clamping uses `<` / `>` because KDOS `MAX`/`MIN` are unsigned.
 | Depth | Formula |
 |---|---|
 | 8-bit | Below center: `(u8 − 128) / 128`; at/above center: `(u8 − 128) / 127`. Thus 0, 128, 255 map exactly to −1, 0, +1. |
-| 16-bit | `(s16 / 2) / 16384` — halved first to keep FP16 exponents in safe range |
-| 32-bit | `(s32 >> 16) / 2 / 16384` |
+| 16-bit | Signed integer scaled by 2⁻¹⁵ and rounded to binary16. |
+| 24-bit | Signed integer scaled by 2⁻²³ and rounded to binary16. |
+| 32-bit | Signed integer scaled by 2⁻³¹ and rounded to binary16. |
+
+The signed conversions round once, with ties to even, including subnormal
+samples. The shared audio conversion words are `PCM-S16>FP16` and
+`PCM-S32>FP16`. The decoder left-aligns 24-bit values in the 32-bit input.
 
 ---
 

@@ -12,6 +12,7 @@
 \ Public API:
 \   PCM-FP16>S16  ( fp16 -- s16 )  normalized FP16 to signed PCM16
 \   PCM-S16>FP16  ( s16 -- fp16 )  signed/raw PCM16 to normalized FP16
+\   PCM-S32>FP16  ( s32 -- fp16 )  signed/raw PCM32 to normalized FP16
 
 REQUIRE ../math/fp16-ext.f
 REQUIRE ../math/fp32.f
@@ -37,18 +38,22 @@ PROVIDED akashic-audio-pcm-fp16
     DUP -32768 < IF DROP -32768 THEN
     DUP  32767 > IF DROP  32767 THEN ;
 
-\ PCM-S16>FP16 — Convert signed integer PCM16 to normalized FP16.
-\ The input may be sign-extended or an unsigned 16-bit value from W@;
-\ masking then sign-extending makes both representations unambiguous.
-: PCM-S16>FP16  ( s16 -- fp16 )
-    0xFFFF AND
-    DUP 0x8000 AND IF 0xFFFFFFFFFFFF0000 OR THEN
-    \ FP32>FP16 currently flushes half subnormals and does not round the
-    \ positive rail up to 1, so preserve those three PCM landmarks
-    \ explicitly.  Every other magnitude produces a normal half value.
-    DUP 32767 = IF DROP FP16-POS-ONE EXIT THEN
-    DUP     1 = IF DROP 0x0200 EXIT THEN
-    DUP    -1 = IF DROP 0x8200 EXIT THEN
-    INT>FP32
-    0x38000000 FP32-MUL       \ exact binary32 scale 2^-15
-    FP32>FP16 ;
+\ Round an unsigned magnitude after a right shift of at least one bit.
+\ Including the retained low bit in the bias makes an exact tie even.
+: _PCM-ROUND-SHIFT  ( magnitude shift -- rounded )
+    >R DUP R@ RSHIFT 1 AND + 1 R@ 1- LSHIFT 1- + R> RSHIFT ;
+
+: _PCM-MAG32>FP16  ( magnitude -- fp16 )
+    \ PCM32 has 31 fractional bits. A binary16 subnormal has 24, so
+    \ seven discarded bits suffice through the first normal binade.
+    \ Each doubling above that binade adds a shift and one exponent field.
+    DUP 18 RSHIFT 7 SWAP
+    BEGIN DUP WHILE 1 RSHIFT SWAP 1+ SWAP REPEAT DROP
+    DUP 7 - 10 LSHIFT >R _PCM-ROUND-SHIFT R> + ;
+
+: PCM-S32>FP16  ( s32 -- fp16 )
+    0xFFFFFFFF AND DUP 0x80000000 AND IF
+        0x100000000 SWAP - _PCM-MAG32>FP16 0x8000 OR
+    ELSE _PCM-MAG32>FP16 THEN ;
+
+: PCM-S16>FP16  ( s16 -- fp16 )  16 LSHIFT PCM-S32>FP16 ;

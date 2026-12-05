@@ -85,29 +85,31 @@ PROVIDED akashic-channel
 \   Example:   6 1 CELLS 8 CHANNEL work-queue
 \              6 1 CELLS 4 CHANNEL results
 
+: CHAN-BYTES  ( element-bytes capacity -- bytes | 0 )
+    OVER 0> OVER 0> AND 0= IF 2DROP 0 EXIT THEN
+    0x7FFFFFFFFFFFFFFF _CHAN-FIXED-SIZE - OVER / 2 PICK < IF 2DROP 0 EXIT THEN
+    * _CHAN-FIXED-SIZE + ;
+
+: _CHAN-FITS?  ( addr bytes needed -- flag )
+    DUP 0= IF DROP 2DROP 0 EXIT THEN
+    >R DUP 0< OVER R> U< OR IF 2DROP 0 EXIT THEN
+    OVER 0= 2 PICK 7 AND OR IF 2DROP 0 EXIT THEN
+    OVER + U> 0= ;
+
+: CHAN-INIT  ( lock# element-bytes capacity addr bytes -- ior )
+    \ Initialize idle, cell-aligned storage supplied by the caller.
+    2DUP 5 PICK 5 PICK CHAN-BYTES _CHAN-FITS? 5 PICK 7 U> 0= AND 0= IF
+        2DROP 2DROP DROP -24 EXIT
+    THEN
+    DROP >R R@ _CHAN-FIXED-SIZE 0 FILL
+    R@ _CHAN-CAP ! R@ _CHAN-ESIZE ! R@ _CHAN-LOCK# !
+    -1 R> _CHAN-EVT-NF ! 0 ;
+
 : CHANNEL  ( lock# elem-size capacity "name" -- )
-    HERE >R
-    ROT ,              \ +0   lock#
-    0 ,                \ +8   closed = 0 (open)
-    SWAP ,             \ +16  elem-size
-    DUP ,              \ +24  capacity (keep on stack for ALLOT)
-    0 ,                \ +32  head = 0
-    0 ,                \ +40  tail = 0
-    0 ,                \ +48  count = 0
-    \ evt-not-full: initially SET (buffer is not full at creation)
-    -1 ,               \ +56  flag = SET
-    0 ,                \ +64  wait-count = 0
-    0 ,                \ +72  waiter-0 = none
-    0 ,                \ +80  waiter-1 = none
-    \ evt-not-empty: initially UNSET (buffer is empty at creation)
-    0 ,                \ +88  flag = UNSET
-    0 ,                \ +96  wait-count = 0
-    0 ,                \ +104 waiter-0 = none
-    0 ,                \ +112 waiter-1 = none
-    \ Data area: capacity × elem-size bytes
-    R@ _CHAN-ESIZE @ * \ capacity × elem-size
-    ALLOT
-    R> CONSTANT ;
+    2DUP CHAN-BYTES DUP 0= IF -24 THROW THEN
+    3 PICK 7 U> IF -24 THROW THEN
+    HERE NEGATE 7 AND ALLOT HERE >R DUP ALLOT
+    R@ SWAP CHAN-INIT THROW R> CONSTANT ;
 
 \ =====================================================================
 \  Query
@@ -215,9 +217,9 @@ PROVIDED akashic-channel
 \   THROWs -1 if the channel is closed.
 
 : CHAN-SEND  ( val ch -- )
-    DUP CHAN-CLOSED? IF  2DROP -1 THROW  THEN
     BEGIN
         DUP _CHAN-LOCK
+        DUP CHAN-CLOSED? IF DUP _CHAN-UNLOCK 2DROP -1 THROW THEN
         DUP _CHAN-FULL? 0= IF           \ room available (under lock)
             SWAP OVER _CHAN-PUSH-CELL    \ push val
             DUP _CHAN-UNLOCK
@@ -249,8 +251,8 @@ PROVIDED akashic-channel
             _CHAN-EVT-NF EVT-SET          \ wake senders
             EXIT                          \ ( val )
         THEN
+        DUP CHAN-CLOSED? IF DUP _CHAN-UNLOCK DROP 0 EXIT THEN
         DUP _CHAN-UNLOCK
-        DUP CHAN-CLOSED? IF  DROP 0 EXIT  THEN   \ closed + empty
         DUP _CHAN-EVT-NE EVT-WAIT         \ wait for data
         DUP _CHAN-EVT-NE EVT-RESET        \ clear for next cycle
     AGAIN ;
@@ -263,18 +265,34 @@ PROVIDED akashic-channel
 \   Try to send without blocking.
 \   Returns TRUE (-1) if sent, FALSE (0) if full or closed.
 
-: CHAN-TRY-SEND  ( val ch -- flag )
-    DUP CHAN-CLOSED? IF  2DROP 0 EXIT  THEN
+0 CONSTANT CHAN-OK
+1 CONSTANT CHAN-WOULD-BLOCK
+2 CONSTANT CHAN-END
+3 CONSTANT CHAN-NEED-SPACE
+
+: CHAN-OFFER  ( val ch -- status )
     DUP _CHAN-LOCK
-    DUP _CHAN-FULL? IF
-        DUP _CHAN-UNLOCK
-        2DROP 0                          \ full → false
-    ELSE
-        SWAP OVER _CHAN-PUSH-CELL
-        DUP _CHAN-UNLOCK
-        _CHAN-EVT-NE EVT-SET
-        -1                               \ success → true
-    THEN ;
+    DUP CHAN-CLOSED? IF DUP _CHAN-UNLOCK 2DROP CHAN-END EXIT THEN
+    DUP _CHAN-FULL? IF DUP _CHAN-UNLOCK 2DROP CHAN-WOULD-BLOCK EXIT THEN
+    SWAP OVER _CHAN-PUSH-CELL
+    DUP _CHAN-UNLOCK _CHAN-EVT-NE EVT-SET CHAN-OK ;
+
+: CHAN-TRY-SEND  ( val ch -- flag )  CHAN-OFFER CHAN-OK = ;
+
+: CHAN-TAKE-FIT  ( limit size-xt: xt( value -- size ) ch -- value required status )
+    \ SIZE-XT ( value -- size ) reads immutable metadata under the lock.
+    \ It must finish without waiting or reentering the channel.
+    >R R@ _CHAN-LOCK
+    R@ _CHAN-EMPTY? IF
+        2DROP 0 0 R@ CHAN-CLOSED? IF CHAN-END ELSE CHAN-WOULD-BLOCK THEN
+        R> _CHAN-UNLOCK EXIT
+    THEN
+    R@ _CHAN-HEAD @ R@ _CHAN-ESIZE @ * R@ _CHAN-DATA + @
+    SWAP CATCH ?DUP IF R> _CHAN-UNLOCK THROW THEN
+    DUP 0< IF R> _CHAN-UNLOCK -24 THROW THEN
+    2DUP U< IF NIP 0 SWAP CHAN-NEED-SPACE R> _CHAN-UNLOCK EXIT THEN
+    NIP R@ _CHAN-POP-CELL SWAP
+    R@ _CHAN-UNLOCK R> _CHAN-EVT-NF EVT-SET CHAN-OK ;
 
 \ =====================================================================
 \  CHAN-TRY-RECV — Non-Blocking 1-Cell Receive
@@ -305,9 +323,9 @@ PROVIDED akashic-channel
 \   Blocks if the buffer is full.  THROWs -1 if closed.
 
 : CHAN-SEND-BUF  ( addr ch -- )
-    DUP CHAN-CLOSED? IF  2DROP -1 THROW  THEN
     BEGIN
         DUP _CHAN-LOCK
+        DUP CHAN-CLOSED? IF DUP _CHAN-UNLOCK 2DROP -1 THROW THEN
         DUP _CHAN-FULL? 0= IF
             SWAP OVER _CHAN-PUSH-BUF
             DUP _CHAN-UNLOCK
@@ -339,8 +357,8 @@ PROVIDED akashic-channel
             NIP _CHAN-EVT-NF EVT-SET
             -1 EXIT                       \ success
         THEN
+        DUP CHAN-CLOSED? IF DUP _CHAN-UNLOCK 2DROP 0 EXIT THEN
         DUP _CHAN-UNLOCK
-        DUP CHAN-CLOSED? IF  2DROP 0 EXIT  THEN   \ closed + empty
         DUP _CHAN-EVT-NE EVT-WAIT
         DUP _CHAN-EVT-NE EVT-RESET
     AGAIN ;

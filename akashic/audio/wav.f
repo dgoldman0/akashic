@@ -5,7 +5,7 @@
 \ The BMP of audio — simplest useful container format.
 \
 \ Encoding converts a 16-bit-storage FP16 PCM buffer (samples in [-1, 1])
-\ to signed 16-bit WAV PCM.  Decoding accepts 8-, 16-, and 32-bit integer
+\ to signed 16-bit WAV PCM.  Decoding accepts 8-, 16-, 24-, and 32-bit integer
 \ WAV PCM and always produces 16-bit-storage FP16 PCM.
 \ Decoding reverses the process: raw samples → FP16 PCM buffer.
 \
@@ -38,6 +38,7 @@
 REQUIRE ../math/fp16-ext.f
 REQUIRE pcm.f
 REQUIRE pcm-fp16.f
+REQUIRE wav-source.f
 
 PROVIDED akashic-audio-wav
 
@@ -76,7 +77,6 @@ VARIABLE _WAV-POS       \ write cursor byte offset
 
 VARIABLE _WAV-IN        \ input buffer address
 VARIABLE _WAV-RPOS      \ read cursor byte offset
-VARIABLE _WAV-IN-LEN    \ input buffer length
 
 : _WAV-RB@  ( -- byte )
     _WAV-IN @ _WAV-RPOS @ + C@
@@ -108,8 +108,6 @@ VARIABLE _WAV-I         \ loop counter
 VARIABLE _WAV-J         \ inner loop counter
 VARIABLE _WAV-OUT       \ output buffer address
 VARIABLE _WAV-CAP       \ output buffer capacity
-VARIABLE _WAV-RIFF-SIZE
-VARIABLE _WAV-FMT-SIZE
 VARIABLE _WAV-BRATE
 VARIABLE _WAV-BALIGN
 VARIABLE _WAV-FBYTES
@@ -253,107 +251,23 @@ VARIABLE _WAV-MUL-LIMIT
         128 - INT>FP16 127 INT>FP16 FP16-DIV
     THEN ;
 
-: _WAV-32>FP16  ( s32 -- fp16 )
-    \ Shift down to 16-bit range then convert
-    16 RSHIFT
-    DUP 0x8000 AND IF 0xFFFFFFFFFFFF0000 OR THEN
-    2 /
-    INT>FP16
-    16384 INT>FP16 FP16-DIV ;
-
 \ =====================================================================
 \  WAV-INFO — Read header fields without loading data
 \ =====================================================================
 \  ( in-addr in-len -- rate bits chans frames | 0 )
-\  Returns 0 on error.  This parser intentionally accepts only the
-\  canonical 44-byte PCM layout emitted by WAV-ENCODE; it rejects malformed
-\  sizes and headers rather than reading beyond the supplied input buffer.
-
-: _WAV-VALID-BITS?  ( bits -- flag )
-    DUP 8 = IF DROP -1 EXIT THEN
-    DUP 16 = IF DROP -1 EXIT THEN
-    32 = ;
+\  Use the same source parser as bounded replay. These two records belong
+\  to the existing guarded, in-memory codec.
+HERE NEGATE 7 AND ALLOT HERE MEDSRC-SIZE ALLOT CONSTANT _WAV-MEDIA
+HERE NEGATE 7 AND ALLOT HERE WAV-READER-SIZE ALLOT CONSTANT _WAV-READER
 
 : WAV-INFO  ( in-addr in-len -- rate bits chans frames | 0 )
-    DUP _WAV-IN-LEN !
-    \ Need at least 44 bytes
-    WAV-HDR-SIZE < IF DROP 0 EXIT THEN
-
-    _WAV-IN !
-    0 _WAV-RPOS !
-
-    \ Check "RIFF" magic (bytes 0–3)
-    _WAV-RD@                           \ read 4 bytes as u32-LE
-    0x46464952 <> IF 0 EXIT THEN       \ 'R','I','F','F' in LE
-
-    \ RIFF payload size (file size minus the first 8 bytes)
-    _WAV-RD@ _WAV-RIFF-SIZE !
-    _WAV-RIFF-SIZE @ 36 < IF 0 EXIT THEN
-    _WAV-RIFF-SIZE @ 8 + _WAV-IN-LEN @ > IF 0 EXIT THEN
-
-    \ Check "WAVE" (bytes 8–11)
-    _WAV-RD@
-    0x45564157 <> IF 0 EXIT THEN       \ 'W','A','V','E' in LE
-
-    \ Check "fmt " (bytes 12–15)
-    _WAV-RD@
-    0x20746D66 <> IF 0 EXIT THEN       \ 'f','m','t',' ' in LE
-
-    \ Canonical PCM fmt chunk is exactly 16 bytes
-    _WAV-RD@ _WAV-FMT-SIZE !
-    _WAV-FMT-SIZE @ 16 <> IF 0 EXIT THEN
-
-    \ format tag (bytes 20–21), must be 1 (PCM)
-    _WAV-RW@ 1 <> IF 0 EXIT THEN
-
-    \ channels (bytes 22–23)
-    _WAV-RW@ _WAV-CHANS !
-    _WAV-CHANS @ 1 < IF 0 EXIT THEN
-
-    \ sample rate (bytes 24–27)
-    _WAV-RD@ _WAV-RATE !
-    _WAV-RATE @ 1 < IF 0 EXIT THEN
-
-    \ byte rate + block align (bytes 28–33)
-    _WAV-RD@ _WAV-BRATE !
-    _WAV-RW@ _WAV-BALIGN !
-
-    \ bits per sample (bytes 34–35)
-    _WAV-RW@ _WAV-BITS !
-    _WAV-BITS @ _WAV-VALID-BITS? 0= IF 0 EXIT THEN
-
-    \ Cross-check the redundant format fields before reading payload.
-    _WAV-CHANS @ _WAV-BITS @ 8 / * _WAV-FBYTES !
-    _WAV-FBYTES @ 1 < IF 0 EXIT THEN
-    _WAV-FBYTES @ _WAV-U16-MAX > IF 0 EXIT THEN
-    _WAV-BALIGN @ _WAV-FBYTES @ <> IF 0 EXIT THEN
-    _WAV-RATE @ _WAV-U32-MAX _WAV-FBYTES @ / > IF 0 EXIT THEN
-    _WAV-BRATE @ _WAV-RATE @ _WAV-FBYTES @ * <> IF 0 EXIT THEN
-
-    \ Check "data" (bytes 36–39)
-    _WAV-RD@
-    0x61746164 <> IF 0 EXIT THEN       \ 'd','a','t','a' in LE
-
-    \ data size (bytes 40–43)
-    _WAV-RD@ _WAV-DSIZ !
-
-    \ A zero-frame file is indistinguishable from this word's scalar error
-    \ return, so reject it explicitly.  Validate every declared byte before
-    \ deriving a frame count or letting WAV-DECODE advance its reader.
-    _WAV-DSIZ @ 1 < IF 0 EXIT THEN
-    _WAV-DSIZ @ _WAV-IN-LEN @ WAV-HDR-SIZE - > IF 0 EXIT THEN
-    _WAV-DSIZ @ _WAV-U32-MAX 36 - > IF 0 EXIT THEN
-    _WAV-RIFF-SIZE @ _WAV-DSIZ @ 36 + < IF 0 EXIT THEN
-    _WAV-DSIZ @ _WAV-FBYTES @ MOD 0<> IF 0 EXIT THEN
-
-    \ Compute frame count = data_size / (channels × (bits/8))
-    _WAV-DSIZ @ _WAV-FBYTES @ / _WAV-FRAMES !
-
-    \ Return results
-    _WAV-RATE @
-    _WAV-BITS @
-    _WAV-CHANS @
-    _WAV-FRAMES @ ;
+    OVER 0= IF 2DROP 0 EXIT THEN
+    2DUP URANGE-VALID? 0= IF 2DROP 0 EXIT THEN
+    _WAV-MEDIA MEDSRC-MEMORY
+    _WAV-MEDIA 0 _WAV-READER WAV-SOURCE-OPEN IF 0 EXIT THEN
+    _WAV-READER WAV-FRAMES@ 0= IF 0 EXIT THEN
+    _WAV-READER SAMPLE.RATE @ _WAV-READER SAMPLE.ENCODING @
+    _WAV-READER SAMPLE.CHANNELS @ _WAV-READER WAV-FRAMES@ ;
 
 \ =====================================================================
 \  WAV-DECODE — Decode WAV bytes into a new PCM buffer
@@ -373,10 +287,10 @@ VARIABLE _WAV-MUL-LIMIT
     _WAV-BITS !
     _WAV-RATE !
 
-    \ Set up read cursor at byte 44 (start of sample data)
+    \ Start at the data chunk located by the shared parser.
     DROP                           \ drop in-len
-    _WAV-IN !                      \ in-addr already set by WAV-INFO, but reset
-    WAV-HDR-SIZE _WAV-RPOS !
+    _WAV-IN !                      \ base of the in-memory input
+    _WAV-READER WAV-DATA-OFFSET@ _WAV-RPOS !
 
     \ Allocate output PCM buffer (FP16 = 16-bit)
     _WAV-FRAMES @ _WAV-RATE @ 16 _WAV-CHANS @ PCM-ALLOC
@@ -390,9 +304,11 @@ VARIABLE _WAV-MUL-LIMIT
                 DROP _WAV-RB@ _WAV-8>FP16
             ELSE DUP 16 = IF
                 DROP _WAV-RW@ PCM-S16>FP16
+            ELSE DUP 24 = IF
+                DROP _WAV-RW@ _WAV-RB@ 16 LSHIFT OR 8 LSHIFT PCM-S32>FP16
             ELSE
-                DROP _WAV-RD@ _WAV-32>FP16
-            THEN THEN
+                DROP _WAV-RD@ PCM-S32>FP16
+            THEN THEN THEN
 
             \ Write FP16 sample to output buffer
             J I _WAV-SRC @ PCM-SAMPLE!

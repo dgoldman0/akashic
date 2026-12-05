@@ -90,6 +90,10 @@ Create a named bounded channel.
 
 ---
 
+### Caller-provided storage
+
+`CHAN-BYTES ( element-bytes capacity -- bytes | 0 )` gives the storage required for a positive element size and capacity. `CHAN-INIT ( lock# element-bytes capacity storage bytes -- ior )` initializes idle, cell-aligned storage with the same layout and events as the defining word. Invalid dimensions, a wrapping span, a short buffer or a lock number outside 0–7 returns `-24` before initialization.
+
 ## 1-Cell Send & Receive
 
 ### `CHAN-SEND`
@@ -171,6 +175,12 @@ THEN
 ```
 
 ---
+
+### Transferring a cell conditionally
+
+`CHAN-OFFER ( value channel -- status )` checks the closed flag and the available space under the queue lock. It returns `CHAN-OK`, `CHAN-WOULD-BLOCK` or `CHAN-END`. The flag-returning `CHAN-TRY-SEND` uses the same operation.
+
+`CHAN-TAKE-FIT ( limit size-xt channel -- value required status )` calls the supplied size word with the oldest value while holding the lock. The word must return a nonnegative size and finish without waiting or reentering the channel. If it throws, the channel releases the lock and preserves the item. A value that exceeds the unsigned limit returns `0 required CHAN-NEED-SPACE` and stays first in line. An empty queue returns zero for the value and size with either `CHAN-WOULD-BLOCK` or `CHAN-END`. A successful take returns the value, its size and `CHAN-OK`.
 
 ## Addr-Based Send & Receive
 
