@@ -49,5 +49,5 @@ GUARD-BLOCKING _ain-guard
 
 : AUDIO-IN-READ ( addr room stream block -- ior )
     AUDIO-IN-STATUS 128 AND 0= IF 2DROP 2DROP -21 EXIT THEN
-    2 PICK 0> 0= IF 2DROP 2DROP -24 EXIT THEN
+    3 PICK 0= 3 PICK 0> 0= OR IF 2DROP 2DROP -24 EXIT THEN
     ['] _AIN-READ _ain-guard WITH-GUARD ;

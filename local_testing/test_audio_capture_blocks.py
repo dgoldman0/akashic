@@ -20,6 +20,9 @@ def test_capture_publishes_only_complete_blocks_and_marks_gaps_and_clock_changes
     assert take(16) == 1
     one = device.attach(48000, 1, 8)
     assert device.offer(one, 0, b"abcdefgh", 1000)
+    original = g.read(0, 8)
+    assert g.call("AUDIO-IN-READ", 0, 8, stream, block) == -24
+    assert g.read(0, 8) == original
     assert take(6) == -18
     assert g.call("AUDIO-IN-READ", stream, 8, stream, block) == -24
     assert take(16) == 0
