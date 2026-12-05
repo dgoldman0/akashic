@@ -46,7 +46,9 @@ The lexer reads ASCII identifiers, decimal and base-prefixed numbers, quoted str
 
 `Object(value)` preserves object identity and boxes primitive values in their realm. Boolean and String support function calls and construction. A String object exposes its UTF-16 length and indexed code units as read-only properties.
 
-A `BigInt` holds a signed integer whose storage grows with its magnitude. The engine reads decimal, binary, octal and hexadecimal integer literals with the `n` suffix. It adds, subtracts and multiplies pairs of BigInts exactly. Mixing a BigInt and a Number in these arithmetic operations throws a `TypeError`. `BigInt(value)` accepts integral numbers and integer strings, `Object(value)` boxes a BigInt, and `toString(radix)` formats it in bases 2 through 36.
+Each `BigInt` owns a signed integer record on the guest heap. Its size follows the value’s magnitude. The engine and Akashic’s floating-point decimal converter use the same arithmetic. [Akashic signed integers](../numeric/bigint.md)
+
+The engine reads decimal, binary, octal and hexadecimal integer literals with the `n` suffix. It adds, subtracts and multiplies pairs of BigInts exactly. Mixing a BigInt and a Number in these arithmetic operations throws a `TypeError`. `BigInt(value)` accepts integral numbers and integer strings, `Object(value)` boxes a BigInt, and `toString(radix)` formats it in bases 2 through 36.
 
 A headless `Date` uses UTC. Calling `Date()` formats the guest wall clock, and `new Date()` samples that clock. The constructor also accepts a single numeric timestamp in milliseconds, an object that converts to a number, or another Date. The engine clips timestamps to the ECMAScript range and formats invalid dates as `Invalid Date`. String date parsing and the multi-argument calendar constructor remain open.
 

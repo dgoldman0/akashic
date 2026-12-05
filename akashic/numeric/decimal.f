@@ -2,7 +2,7 @@
 \  numeric/decimal.f - Decimal text for FP32 and FP64 values
 \ =====================================================================
 \  Every binary floating-point value is a finite decimal fraction, so
-\  these words work exactly, on a small big-integer core:
+\  these words use exact integer arithmetic:
 \
 \    NDEC-FORMAT  the shortest decimal that reads back as the same
 \                 value, laid out like Python's repr: 0.1, 1e-05,
@@ -27,7 +27,6 @@
 \
 \  Prefix: NDEC-  public API
 \          _NDEC- internal helpers
-\          _NDB-  big integers
 \          _NDF-  workspace frame fields
 \
 \  Load with:   REQUIRE numeric/decimal.f
@@ -36,129 +35,34 @@
 PROVIDED akashic-numeric-decimal
 
 REQUIRE array.f
+REQUIRE bigint.f
 
 \ =====================================================================
 \  Big integers
 \ =====================================================================
-\  A big integer is a limb count, then up to _NDB-CAP limbs of 32 bits,
-\  least significant first, one per cell.  32-bit limbs keep every
-\  product, and every division by a number below 2^30, inside one cell.
-\  The largest number built here is below 2^3800, 119 limbs: a parsed
-\  value's 800 digits, shifted to leave 54 quotient bits over 10^1124.
+\ Parsing keeps 800 significant digits. Shifting the resulting integer
+\ against 10^1124 to form a 54-bit quotient needs at most 119 limbs.
+128 CONSTANT _NDEC-LIMB-CAP
+_NDEC-LIMB-CAP NBI-BYTES CONSTANT _NDEC-BIG-BYTES
 
-128 CONSTANT _NDB-CAP
-_NDB-CAP 1 + CELLS CONSTANT _NDB-BYTES
-
-: _NDB-LIMB  ( i b -- addr )  SWAP 1 + CELLS + ;
-
-\ Limb i of b, or 0 above its top.
-: _NDB@  ( i b -- u )
-    2DUP @ < IF _NDB-LIMB @ ELSE 2DROP 0 THEN ;
-
-\ Drop zero limbs from the top.
-: _NDB-TRIM  ( b -- )
-    BEGIN DUP @ DUP IF CELLS OVER + @ 0= THEN WHILE -1 OVER +! REPEAT DROP ;
-
-: _NDB-SET  ( u b -- )
-    2 OVER !
-    OVER 0xFFFFFFFF AND OVER 8 + !
-    SWAP 32 RSHIFT OVER 16 + !
-    _NDB-TRIM ;
-
-: _NDB-COPY  ( src dst -- )  OVER @ 1 + CELLS CMOVE ;
-
-\ b as a cell, when it has at most two limbs.
-: _NDB-CELL  ( b -- u )  0 OVER _NDB@ 1 ROT _NDB@ 32 LSHIFT OR ;
-
-\ b = b * k + c, for k and c below 2^32.
-: _NDB-MULADD  ( k c b -- )
-    >R
-    R@ 8 + DUP R@ @ CELLS + SWAP ?DO
-        OVER I @ * +
-        DUP 0xFFFFFFFF AND I !
-        32 RSHIFT
-    8 +LOOP
-    NIP ?DUP IF R@ @ 1 + DUP R@ ! CELLS R@ + ! THEN
-    R> DROP ;
-
-\ b = floor(b / d), and r = b mod d, for d below 2^30.
-: _NDB-DIVMOD  ( d b -- r )
-    DUP >R @ CELLS R@ + 0 SWAP
-    BEGIN DUP R@ > WHILE
-        DUP @ ROT 32 LSHIFT OR 2 PICK /MOD 2 PICK ! SWAP 8 -
-    REPEAT
-    DROP NIP R> _NDB-TRIM ;
-
-\ -1, 0, or 1 as a is below, equal to, or above b.
-: _NDB-CMP  ( a b -- n )
-    OVER @ OVER @ 2DUP <> IF < IF 2DROP -1 ELSE 2DROP 1 THEN EXIT THEN
-    DROP
-    BEGIN DUP WHILE
-        >R OVER R@ CELLS + @ OVER R@ CELLS + @
-        2DUP <> IF < IF R> DROP 2DROP -1 ELSE R> DROP 2DROP 1 THEN EXIT THEN
-        2DROP R> 1 -
-    REPEAT
-    DROP 2DROP 0 ;
-
-\ a = a + b.
-: _NDB-ADD  ( a b -- )
-    0 2 PICK @ 2 PICK @ MAX 0 ?DO
-        I 3 PICK _NDB@ I 3 PICK _NDB@ + +
-        DUP 0xFFFFFFFF AND 3 PICK I 1 + CELLS + !
-        32 RSHIFT
-    LOOP
-    >R OVER @ OVER @ MAX 2 PICK ! R>
-    ?DUP IF 2 PICK @ 1 + DUP 4 PICK ! CELLS 3 PICK + ! THEN
-    2DROP ;
-
-\ a = a - b, for a >= b.
-: _NDB-SUB  ( a b -- )
-    0 2 PICK @ 0 ?DO
-        2 PICK I 1 + CELLS + DUP @
-        I 4 PICK _NDB@ - ROT -
-        DUP 0< IF 0x100000000 + SWAP ! 1 ELSE SWAP ! 0 THEN
-    LOOP
-    2DROP _NDB-TRIM ;
-
-\ b = b * 2^s.
-: _NDB-SHL  ( s b -- )
-    DUP @ 0= IF 2DROP EXIT THEN
-    >R 32 /MOD
-    0 R@ @ 2 PICK + 1 + CELLS R@ + !
-    R@ @ BEGIN DUP WHILE 1 -
-        DUP 1 + CELLS R@ + @ 3 PICK LSHIFT
-        OVER 3 PICK + 1 + CELLS R@ +
-        OVER 0xFFFFFFFF AND OVER !
-        8 + SWAP 32 RSHIFT OVER @ OR SWAP !
-    REPEAT DROP
-    R@ 8 + DUP 2 PICK CELLS + SWAP ?DO 0 I ! 8 +LOOP
-    R@ @ + 1 + R@ ! DROP
-    R> _NDB-TRIM ;
-
-\ b = floor(b / 2).
-: _NDB-HALVE  ( b -- )
-    DUP @ 0 ?DO
-        I OVER _NDB@ 1 RSHIFT
-        I 1 + 2 PICK _NDB@ 1 AND 31 LSHIFT OR
-        I 2 PICK _NDB-LIMB !
-    LOOP
-    _NDB-TRIM ;
-
-\ Bits in b; 0 for zero.
-: _NDB-BITS  ( b -- n )
-    DUP @ DUP 0= IF NIP EXIT THEN
-    DUP 1 - 32 * -ROT CELLS + @
-    BEGIN DUP WHILE 1 RSHIFT SWAP 1 + SWAP REPEAT DROP ;
+: _NDEC-FIT  ( ok? -- )  0= IF NUM-E-SPACE THROW THEN ;
+: _NDEC-SET  ( u n -- )  _NDEC-LIMB-CAP NBI-U! _NDEC-FIT ;
+: _NDEC-COPY  ( src dst -- )  _NDEC-LIMB-CAP NBI-COPY? _NDEC-FIT ;
+: _NDEC-ADD  ( a b -- )  OVER _NDEC-LIMB-CAP NBI-ADD? _NDEC-FIT ;
+: _NDEC-SUB  ( a b -- )  OVER _NDEC-LIMB-CAP NBI-SUB? _NDEC-FIT ;
+: _NDEC-SHL  ( bits n -- )  _NDEC-LIMB-CAP NBI-SHL? _NDEC-FIT ;
+: _NDEC-MULADD  ( k c n -- )  _NDEC-LIMB-CAP NBI-MULADD? _NDEC-FIT ;
+: _NDEC-CELL  ( n -- u )  0 OVER NBI-LIMB@ 1 ROT NBI-LIMB@ 32 LSHIFT OR ;
 
 \ b = b * 10^k.
-: _NDB-POW10  ( k b -- )
-    SWAP BEGIN DUP 9 >= WHILE 1000000000 0 3 PICK _NDB-MULADD 9 - REPEAT
-    1 SWAP 0 ?DO 10 * LOOP 0 ROT _NDB-MULADD ;
+: _NDEC-POW10  ( k b -- )
+    SWAP BEGIN DUP 9 >= WHILE 1000000000 0 3 PICK _NDEC-MULADD 9 - REPEAT
+    1 SWAP 0 ?DO 10 * LOOP 0 ROT _NDEC-MULADD ;
 
 \ b = b * 5^k.
-: _NDB-POW5  ( k b -- )
-    SWAP BEGIN DUP 13 >= WHILE 1220703125 0 3 PICK _NDB-MULADD 13 - REPEAT
-    1 SWAP 0 ?DO 5 * LOOP 0 ROT _NDB-MULADD ;
+: _NDEC-POW5  ( k b -- )
+    SWAP BEGIN DUP 13 >= WHILE 1220703125 0 3 PICK _NDEC-MULADD 13 - REPEAT
+    1 SWAP 0 ?DO 5 * LOOP 0 ROT _NDEC-MULADD ;
 
 \ =====================================================================
 \  Workspace frame
@@ -182,17 +86,17 @@ _NDB-CAP 1 + CELLS CONSTANT _NDB-BYTES
 128 CONSTANT _NDF-DIGITS     \ up to 800 digit characters
 928 CONSTANT _NDF-BIGS       \ five big integers
 
-_NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
+_NDF-BIGS 5 _NDEC-BIG-BYTES * + CONSTANT NDEC-WS-BYTES
 
 \ Significant digits a parse keeps.  A value's exact expansion has at
 \ most 767, so any further digit only breaks a tie.
 800 CONSTANT _NDEC-MAX-DIGITS
 
 : _NDF-R   ( frame -- b )  _NDF-BIGS + ;
-: _NDF-S   ( frame -- b )  _NDF-BIGS + _NDB-BYTES + ;
-: _NDF-MP  ( frame -- b )  _NDF-BIGS + _NDB-BYTES 2 * + ;
-: _NDF-MM  ( frame -- b )  _NDF-BIGS + _NDB-BYTES 3 * + ;
-: _NDF-T   ( frame -- b )  _NDF-BIGS + _NDB-BYTES 4 * + ;
+: _NDF-S   ( frame -- b )  _NDF-BIGS + _NDEC-BIG-BYTES + ;
+: _NDF-MP  ( frame -- b )  _NDF-BIGS + _NDEC-BIG-BYTES 2 * + ;
+: _NDF-MM  ( frame -- b )  _NDF-BIGS + _NDEC-BIG-BYTES 3 * + ;
+: _NDF-T   ( frame -- b )  _NDF-BIGS + _NDEC-BIG-BYTES 4 * + ;
 
 : _NDF-DIGIT  ( i frame -- addr )  _NDF-DIGITS + + ;
 
@@ -289,16 +193,16 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
 \ The exact digits of the finite, nonzero value with fields be and f.
 : _NDEC-EXACT  ( be f frame -- )
     >R
-    R@ _NDEC-M-E SWAP R@ _NDF-R _NDB-SET
+    R@ _NDEC-M-E SWAP R@ _NDF-R _NDEC-SET
     DUP 0< IF
-        DUP NEGATE R@ _NDF-R _NDB-POW5
+        DUP NEGATE R@ _NDF-R _NDEC-POW5
     ELSE
-        R@ _NDF-R _NDB-SHL 0
+        R@ _NDF-R _NDEC-SHL 0
     THEN
     \ nine digits at a time, least significant first, ending at 792
     792 R@ _NDF-DIGIT
     BEGIN R@ _NDF-R @ WHILE
-        9 - 1000000000 R@ _NDF-R _NDB-DIVMOD OVER SWAP _NDEC-GROUP
+        9 - 1000000000 R@ _NDF-R NBI-DIVMOD? _NDEC-FIT OVER SWAP _NDEC-GROUP
     REPEAT
     BEGIN DUP C@ [CHAR] 0 = WHILE 1 + REPEAT
     792 R@ _NDF-DIGIT OVER -
@@ -406,25 +310,25 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
     2DUP 0= SWAP 1 > AND 1 AND
     -ROT R@ _NDEC-M-E
     OVER 1 AND 0= R@ _NDF-EVEN + !
-    SWAP R@ _NDF-R _NDB-SET
-    1 R@ _NDF-S _NDB-SET  1 R@ _NDF-MP _NDB-SET  1 R@ _NDF-MM _NDB-SET
+    SWAP R@ _NDF-R _NDEC-SET
+    1 R@ _NDF-S _NDEC-SET  1 R@ _NDF-MP _NDEC-SET  1 R@ _NDF-MM _NDEC-SET
     DUP 0 MAX
-    DUP R@ _NDF-MM _NDB-SHL
-    DUP 3 PICK + R@ _NDF-MP _NDB-SHL
-    1 + 2 PICK + R@ _NDF-R _NDB-SHL
-    NEGATE 0 MAX 1 + + R@ _NDF-S _NDB-SHL
+    DUP R@ _NDF-MM _NDEC-SHL
+    DUP 3 PICK + R@ _NDF-MP _NDEC-SHL
+    1 + 2 PICK + R@ _NDF-R _NDEC-SHL
+    NEGATE 0 MAX 1 + + R@ _NDF-S _NDEC-SHL
     R> DROP ;
 
 \ Is R/S at or past the interval's high end?
 : _NDEC-HIGH?  ( frame -- flag )
-    >R R@ _NDF-R R@ _NDF-T _NDB-COPY  R@ _NDF-T R@ _NDF-MP _NDB-ADD
-    R@ _NDF-T R@ _NDF-S _NDB-CMP
+    >R R@ _NDF-R R@ _NDF-T _NDEC-COPY  R@ _NDF-T R@ _NDF-MP _NDEC-ADD
+    R@ _NDF-T R@ _NDF-S NBI-CMP
     R@ _NDF-EVEN + @ IF 0>= ELSE 0> THEN
     R> DROP ;
 
 \ Is R/S at or below the interval's low end?
 : _NDEC-LOW?  ( frame -- flag )
-    >R R@ _NDF-R R@ _NDF-MM _NDB-CMP
+    >R R@ _NDF-R R@ _NDF-MM NBI-CMP
     R@ _NDF-EVEN + @ IF 0> 0= ELSE 0< THEN
     R> DROP ;
 
@@ -436,21 +340,21 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
     1292913986 * DUP 0< IF NEGATE 32 RSHIFT NEGATE ELSE 4294967295 + 32 RSHIFT THEN
     1 -
     DUP 0< IF
-        DUP NEGATE DUP R@ _NDF-R _NDB-POW10
-        DUP R@ _NDF-MP _NDB-POW10 R@ _NDF-MM _NDB-POW10
+        DUP NEGATE DUP R@ _NDF-R _NDEC-POW10
+        DUP R@ _NDF-MP _NDEC-POW10 R@ _NDF-MM _NDEC-POW10
     ELSE
-        DUP R@ _NDF-S _NDB-POW10
+        DUP R@ _NDF-S _NDEC-POW10
     THEN
-    BEGIN R@ _NDEC-HIGH? WHILE 10 0 R@ _NDF-S _NDB-MULADD 1 + REPEAT
+    BEGIN R@ _NDEC-HIGH? WHILE 10 0 R@ _NDF-S _NDEC-MULADD 1 + REPEAT
     R> DROP ;
 
 \ The next digit of R/S; R keeps the remainder.
 : _NDEC-NEXT  ( frame -- d )
     >R
-    10 0 R@ _NDF-R _NDB-MULADD  10 0 R@ _NDF-MP _NDB-MULADD
-    10 0 R@ _NDF-MM _NDB-MULADD
-    0 BEGIN R@ _NDF-R R@ _NDF-S _NDB-CMP 0>= WHILE
-        R@ _NDF-R R@ _NDF-S _NDB-SUB 1 +
+    10 0 R@ _NDF-R _NDEC-MULADD  10 0 R@ _NDF-MP _NDEC-MULADD
+    10 0 R@ _NDF-MM _NDEC-MULADD
+    0 BEGIN R@ _NDF-R R@ _NDF-S NBI-CMP 0>= WHILE
+        R@ _NDF-R R@ _NDF-S _NDEC-SUB 1 +
     REPEAT
     R> DROP ;
 
@@ -460,8 +364,8 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
     >R
     2DUP AND IF
         2DROP
-        R@ _NDF-R R@ _NDF-T _NDB-COPY  1 R@ _NDF-T _NDB-SHL
-        R@ _NDF-T R@ _NDF-S _NDB-CMP
+        R@ _NDF-R R@ _NDF-T _NDEC-COPY  1 R@ _NDF-T _NDEC-SHL
+        R@ _NDF-T R@ _NDF-S NBI-CMP
         DUP 0= IF DROP DUP 1 AND ELSE 0> THEN IF 1 + THEN
         -1
     ELSE
@@ -552,7 +456,7 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
         DROP R@ _NDF-INFRAC + @ IF -1 R@ _NDF-E + +! THEN R> DROP EXIT
     THEN
     R@ _NDF-DL + @ _NDEC-MAX-DIGITS < IF
-        10 SWAP R@ _NDF-R _NDB-MULADD
+        10 SWAP R@ _NDF-R _NDEC-MULADD
         1 R@ _NDF-DL + +!
         R@ _NDF-INFRAC + @ IF -1 R@ _NDF-E + +! THEN
     ELSE
@@ -604,13 +508,13 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
     R@ _NDF-STICKY + @ 0=
     R@ _NDF-R @ 3 < AND
     R@ _NDF-E + @ ABS R@ _NDEC-P10MAX <= AND
-    DUP IF DROP R@ _NDF-R _NDB-CELL 1 R@ _NDF-FRAC + @ 1 + LSHIFT U< THEN
+    DUP IF DROP R@ _NDF-R _NDEC-CELL 1 R@ _NDF-FRAC + @ 1 + LSHIFT U< THEN
     R> DROP ;
 
 \ One correctly rounded multiply or divide, to nearest even.
 : _NDEC-FAST  ( frame -- bits )
     >R FPCSR@ DUP -8 AND FPCSR!
-    R@ _NDF-R _NDB-CELL R@ _NDEC>FLOAT
+    R@ _NDF-R _NDEC-CELL R@ _NDEC>FLOAT
     R@ _NDF-E + @ DUP ABS R@ _NDEC-POW10F
     SWAP 0< IF R@ _NDEC-DIV ELSE R@ _NDEC-MUL THEN
     SWAP FPCSR@ -8 AND SWAP 7 AND OR FPCSR!
@@ -619,14 +523,14 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
 \ q = floor(R/S) and whether a remainder is left, for R/S below
 \ 2^(FRAC+2); R keeps the remainder and S is spent.
 : _NDEC-DIVIDE  ( frame -- q rest )
-    >R R@ _NDF-FRAC + @ 1 + DUP R@ _NDF-S _NDB-SHL
+    >R R@ _NDF-FRAC + @ 1 + DUP R@ _NDF-S _NDEC-SHL
     0 SWAP
     BEGIN DUP 0>= WHILE
-        R@ _NDF-R R@ _NDF-S _NDB-CMP 0>= IF
-            R@ _NDF-R R@ _NDF-S _NDB-SUB
+        R@ _NDF-R R@ _NDF-S NBI-CMP 0>= IF
+            R@ _NDF-R R@ _NDF-S _NDEC-SUB
             SWAP 1 2 PICK LSHIFT OR SWAP
         THEN
-        R@ _NDF-S _NDB-HALVE
+        R@ _NDF-S NBI-HALVE!
         1 -
     REPEAT DROP
     R@ _NDF-R @ 0<>
@@ -637,20 +541,20 @@ _NDF-BIGS 5 _NDB-BYTES * + CONSTANT NDEC-WS-BYTES
 \ floor(value * 2^(FRAC+1-x)), whose low bit is the rounding bit.
 : _NDEC-SLOW  ( frame -- bits )
     >R
-    1 R@ _NDF-S _NDB-SET
-    R@ _NDF-E + @ DUP 0< IF NEGATE R@ _NDF-S ELSE R@ _NDF-R THEN _NDB-POW10
-    R@ _NDF-R _NDB-BITS R@ _NDF-S _NDB-BITS -
+    1 R@ _NDF-S _NDEC-SET
+    R@ _NDF-E + @ DUP 0< IF NEGATE R@ _NDF-S ELSE R@ _NDF-R THEN _NDEC-POW10
+    R@ _NDF-R NBI-BITS R@ _NDF-S NBI-BITS -
     DUP 0< IF
-        R@ _NDF-R R@ _NDF-T _NDB-COPY  DUP NEGATE R@ _NDF-T _NDB-SHL
-        R@ _NDF-T R@ _NDF-S _NDB-CMP 0< IF 1 - THEN
+        R@ _NDF-R R@ _NDF-T _NDEC-COPY  DUP NEGATE R@ _NDF-T _NDEC-SHL
+        R@ _NDF-T R@ _NDF-S NBI-CMP 0< IF 1 - THEN
     ELSE
-        R@ _NDF-S R@ _NDF-T _NDB-COPY  DUP R@ _NDF-T _NDB-SHL
-        R@ _NDF-R R@ _NDF-T _NDB-CMP 0< IF 1 - THEN
+        R@ _NDF-S R@ _NDF-T _NDEC-COPY  DUP R@ _NDF-T _NDEC-SHL
+        R@ _NDF-R R@ _NDF-T NBI-CMP 0< IF 1 - THEN
     THEN
     DUP R@ _NDF-BIAS + @ > IF DROP R@ _NDEC-INF R> DROP EXIT THEN
     1 R@ _NDF-BIAS + @ - MAX
     R@ _NDF-FRAC + @ 1 + OVER -
-    DUP 0< IF NEGATE R@ _NDF-S ELSE R@ _NDF-R THEN _NDB-SHL
+    DUP 0< IF NEGATE R@ _NDF-S ELSE R@ _NDF-R THEN _NDEC-SHL
     R@ _NDEC-DIVIDE R@ _NDF-STICKY + @ OR
     SWAP DUP 1 RSHIFT SWAP 1 AND
     IF SWAP IF 1 + ELSE DUP 1 AND IF 1 + THEN THEN ELSE NIP THEN

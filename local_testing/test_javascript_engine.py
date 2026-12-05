@@ -444,7 +444,12 @@ def test_bigint_carries_products_and_primitive_conversions(fresh_context):
     realm = fresh_context
     x = (1 << 148) - 1
     y = (1 << 93) + 11
+    wide = (1 << 4608) - 1
     for expression in (
+        f"0x{wide:x}n + 1n === 0x{wide + 1:x}n && 1n - 0x{wide:x}n === -0x{wide - 1:x}n",
+        f"-0x{wide:x}n * 3n === -0x{3 * wide:x}n",
+        f"BigInt(-1.25e+20) === {-int(1.25e20)}n && BigInt(-1) === -1n",
+        "try { BigInt(1.25); } catch (e) { e instanceof RangeError }",
         f"{x}n + 1n === {x + 1}n",
         f"-{x}n + {y}n === {y - x}n",
         f"-{x}n * -{y}n === {x * y}n",

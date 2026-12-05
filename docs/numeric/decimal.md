@@ -6,7 +6,7 @@ Converts FP32 and FP64 values to decimal text and back, exactly.
 REQUIRE numeric/decimal.f
 ```
 
-`PROVIDED akashic-numeric-decimal`. Requires `numeric/array.f`.
+`PROVIDED akashic-numeric-decimal`. Requires `numeric/array.f` and the [signed integer library](bigint.md).
 
 The module holds no state. Text goes to, or comes from, a caller's buffer,
 and scratch comes from a caller workspace, so any core may use the words.
@@ -17,7 +17,7 @@ and scratch comes from a caller workspace, so any core may use the words.
 
 | Word | Stack | Result |
 |---|---|---|
-| `NDEC-WS-BYTES` | `( -- bytes )` | Workspace the words need (about 6 KiB) |
+| `NDEC-WS-BYTES` | `( -- bytes )` | Workspace the words need (6,088 bytes) |
 | `NDEC-FORMAT` | `( bits fmt addr cap ws -- len status )` | The shortest decimal that reads back as the same value |
 | `NDEC-FIXED` | `( bits fmt places addr cap ws -- len status )` | The value rounded to `places` decimal places, ties to even |
 | `NDEC-PARSE` | `( addr len fmt ws -- bits status )` | Decimal text read as the nearest value, ties to even |
@@ -71,9 +71,9 @@ When the text did not fit, `len` is still its full length, and the first
 `cap` characters are written, so a caller can retry with a buffer of `len`.
 A refused call returns `len` 0, or `bits` 0.
 
-## Cost
+## Workspace
 
-Emulator cycles for typical FP64 calls: formatting `0.1` about 26 K,
-a 17-digit value 130–170 K, and a value near the extremes of the range about
-400 K; `NDEC-FIXED` to two places about 25 K; parsing `3.14159` about 12 K,
-17 digits about 190 K, and `1e-300` about 1.4 M.
+The workspace uses 928 bytes for the conversion state and digits and 5,160
+bytes for five signed integer records of 128 limbs each. The widest
+intermediate during decimal parsing needs at most 119 limbs. These sizes
+come from the floating-point formats and the 800 retained digits.
