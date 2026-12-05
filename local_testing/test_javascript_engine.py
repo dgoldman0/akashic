@@ -85,7 +85,7 @@ def test_independent_contexts_and_closures_survive_their_creating_call(guest):
     assert rows == [UNDEFINED, UNDEFINED, *map(number, [1, 2, 1, 2])]
 
 
-def test_counter_contract_on_the_instruction_emulator():
+def test_counter_and_number_builtins_on_the_instruction_emulator():
     # The BIOS compiles the library on one emulated CPU, including the same
     # REQUIRE closure as the simulator. Read the answers from its UART.
     snapshot = ForthSnapshot(("javascript/engine.f",), prelude=PRELUDE, build_steps=180_000_000)
@@ -96,10 +96,13 @@ def test_counter_contract_on_the_instruction_emulator():
         f'S" {COUNTER_FACTORY}" JB @ JS-EVAL THROW 2DROP',
         "JA @ NEXT-ANSWER JA @ NEXT-ANSWER JB @ NEXT-ANSWER",
         "JA @ JS-CLOSE JB @ NEXT-ANSWER",
+        'S" isNaN(undefined) && +new Number(6) === 6 ? Number.MIN_VALUE : 0" '
+        'JB @ JS-EVAL THROW DROP ." number-bits=" U. CR',
         'S" missing" JB @ JS-EVAL ." status=" . 2DROP CR JB @ JS-CLOSE',
     ]
     transcript = program_output(snapshot.run(lines, max_steps=5_000_000), lines)
     assert re.findall(r"answer=(\d+)", transcript) == ["1", "2", "1", "2"], transcript
+    assert re.findall(r"number-bits=(\d+)", transcript) == ["1"], transcript
     assert re.findall(r"status=(\d+)", transcript) == ["2"], transcript
 
 
@@ -239,10 +242,13 @@ def test_hashbang_ends_at_the_first_line_terminator(guest):
 
 def selected_cases():
     group = os.environ.get("AKASHIC_TEST262_GROUP", "starter")
-    if group not in {"starter", "operators"}:
-        raise ValueError(f"Unknown Test262 group {group!r}. Choose starter or operators.")
-    selection = CASE_LISTS / f"test262-{group}.txt"
+    if group not in {"starter", "number", "operators"}:
+        raise ValueError(f"Unknown Test262 group {group!r}. Choose starter, number or operators.")
+    selection = CASE_LISTS / ("test262-starter.txt" if group == "starter" else "test262-operators.txt")
     for path in selection.read_text().splitlines():
+        # The A4 series in both pinned directories covers binary64 arithmetic.
+        if group == "number" and "_A4_" not in Path(path).name:
+            continue
         source = (FIXTURES / path).read_bytes()
         metadata = source.split(b"/*---", 1)[1].split(b"---*/", 1)[0]
         flags = re.search(rb"^flags: (.*)$", metadata, re.MULTILINE)
@@ -334,6 +340,77 @@ def test_array_updates_string_units_and_function_receivers(fresh_context):
         var fact = function inner(n) { return n < 2 ? 1 : n * inner(n - 1); };
         fact(5) + (typeof inner === 'undefined' ? 1 : 0);
     """) == number(121)
+
+
+def test_number_constants_and_constructor(fresh_context):
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"var Number; var isNaN; typeof Number === 'function' && isNaN()") == "1 4 0"
+    for name, value in {
+        "MAX_VALUE": float.fromhex("0x1.fffffffffffffp1023"),
+        "MIN_VALUE": 2.0**-1074, "EPSILON": 2.0**-52,
+        "MAX_SAFE_INTEGER": 2**53 - 1, "MIN_SAFE_INTEGER": -(2**53 - 1),
+        "POSITIVE_INFINITY": float("inf"), "NEGATIVE_INFINITY": float("-inf"),
+        "NaN": float("nan"),
+    }.items():
+        assert evaluate_bytes(realm, f"Number.{name}".encode()) == number(value), name
+    assert evaluate_bytes(realm, b"""
+        var box = new Number(-0);
+        Number() === 0 && Number.isNaN(Number(undefined)) && !Number.isNaN(box)
+          && typeof box === "object" && box instanceof Number && box.constructor === Number
+          && 1 / box.valueOf() === -Infinity && Number.prototype.valueOf() === 0
+          && (42).valueOf() === 42 && box.toString() === "0" && (7).toString(10.9) === "7"
+          && Number.name === "Number" && Number.length === 1 && isNaN.length === 1;
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"Number.MIN_VALUE = 7; Number.MIN_VALUE") == number(2.0**-1074)
+    assert evaluate_bytes(realm, b'"use strict"; Number.MAX_VALUE = 0;') == TYPE
+    assert evaluate_bytes(realm, b"new isNaN(0)") == TYPE
+    assert evaluate_bytes(realm, b"try { (1).toString(1); } catch (e) { e instanceof RangeError }") == "1 4 0"
+    assert evaluate_bytes(realm, b"var f = Number.prototype.valueOf; f()") == TYPE
+    assert evaluate_bytes(realm, b"var plainValue = ({}).valueOf; plainValue()") == TYPE
+    assert evaluate_bytes(realm, b"var saved = Number; Number = null; (new saved(4)).valueOf() + (2).valueOf()") == number(6)
+
+
+def test_string_numeric_grammar_and_nan_predicates(fresh_context):
+    realm = fresh_context
+    for literal, value in [
+        ("''", 0), ("'\\uFEFF\\u2028-0\\u2009'", -0.0), ("'+.25e1'", 2.5),
+        ("'+Infinity'", float("inf")), ("'-Infinity'", float("-inf")),
+        ("'0b101'", 5), ("'0O17'", 15), ("'0x20000000000003'", 2**53 + 4),
+        ("'0x20000000000001'", 2**53), ("'0x2000000000000101'", float(0x2000000000000101)),
+        ("'0x1" + "0" * 256 + "'", float("inf")),
+    ]:
+        assert evaluate_bytes(realm, f"Number({literal})".encode()) == number(value), literal
+    for literal in ("'inf'", "'inFiniTy'", "'1\\0'", "'0x'", "'-0x1'", "'0o8'",
+                    "'0b12'", "'1_0'", "'\\u00851'", "'0x1" + "0" * 256 + "z'"):
+        assert evaluate_bytes(realm, f"isNaN({literal})".encode()) == "1 4 0", literal
+    assert evaluate_bytes(realm, b"""
+        isNaN() && !isNaN(null) && !isNaN(true) && !isNaN(' 4 ')
+          && isNaN('x') && !Number.isNaN('x') && Number.isNaN(NaN);
+    """) == "1 4 0"
+
+
+def test_numeric_conversion_runs_guest_methods_in_order(fresh_context):
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"""
+        var trace = '';
+        var x = { valueOf: function() {
+            trace += 'v';
+            this.toString = function() { trace += 's'; return '12'; };
+            return this;
+        }};
+        Number(x) === 12 && trace === 'vs' && !Number.isNaN(x) && trace === 'vs';
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"""
+        var b = new Number(4);
+        b.valueOf = function() { return Number({valueOf: function() { return 5; }}); };
+        var caught = false;
+        try { isNaN({valueOf: function() { throw b; }}); }
+        catch (e) { caught = e === b; }
+        caught && b + 2 === 7 && 3 * b === 15 && +b === 5 && String(b) === '4'
+          && b == 5 && '5' == b && b !== 5 && b != null && b != [] && b == b
+          && isNaN({}) && Number({valueOf: null, toString: function() {return '8';}}) === 8;
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"Number({valueOf: function(){return this;}, toString: 0})") == TYPE
 
 
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):

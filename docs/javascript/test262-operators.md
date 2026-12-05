@@ -2,7 +2,7 @@
 
 The next milestone covers every test in the addition and multiplication directories at Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. The two families exercise the same operand evaluation machinery. Addition also chooses between numeric addition and string concatenation after converting its operands. Of the 88 official files, one multiplication case already belongs to the starter set, so this selection adds 87 files. [Case list](test262-operators.txt) · [Upstream addition](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/expressions/addition) · [Upstream multiplication](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/expressions/multiplication)
 
-## Guest results
+## Initial guest results
 
 Project test run `20261204-191046.481-a247` exercised the engine from Akashic commit `7ba2cada` on the native MegaPad simulator at `95d0c6a3`. Each execution used a fresh guest context. Test262 requires ordinary and strict Script mode for 86 files and ordinary mode alone for the two files marked `noStrict`, one in each family. A file passes when its assertions succeed in every required mode.
 
@@ -16,11 +16,21 @@ Both operators passed the two cases that read an undeclared operand (`A2.1_T2` a
 
 Of the 75 failing files, 49 finished with an uncaught `ReferenceError`, 15 reached an operation the engine reports as unsupported, and 11 containing `BigInt` literals raised a parse-time `SyntaxError`. All 15 local engine and harness checks passed. In the separate starter run `20261204-191231.839-a6cd`, all 11 official starter files passed their 21 executions. [Starter milestone](test262-plan.md)
 
-## Next implementation step
+## Number and numeric conversion
 
-Start with the JavaScript `Number` built-in, its numeric constants and the global `isNaN` function. All 18 files in the two `A4` groups read properties of `Number`, and five also call `isNaN`. All 18 stopped with a `ReferenceError`. Supplying those built-ins will let the guest check signed zero, overflow, underflow and infinity against the values named in the tests. [Multiplication overflow case](../../local_testing/fixtures/test262/test/language/expressions/multiplication/S11.5.1_A4_T6.js)
+The 18 files in the two `A4` groups previously stopped at an unresolved reference. They now pass all 36 executions. The guest distinguishes positive and negative zero by taking their reciprocals, multiplies the smallest positive number by factors on either side of one half, and checks arithmetic at the largest finite number. These cases use the guest's `Number` constants and global `isNaN`. [Signed-zero addition](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A4_T5.js) · [Subnormal multiplication](../../local_testing/fixtures/test262/test/language/expressions/multiplication/S11.5.1_A4_T7.js)
 
-Both families also need ordinary object-to-primitive conversion. For example, adding one to an object whose `valueOf()` returns one should produce two. Other cases check when to try `toString()` and which exceptions propagate. The full selection also exercises boxed primitives, `Symbol` and `BigInt`. [Object conversion case](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A2.2_T1.js)
+| Family | Passing files / official files | Passing executions / required executions |
+| --- | ---: | ---: |
+| Addition | 21 / 48 | 41 / 95 |
+| Multiplication | 22 / 40 | 43 / 79 |
+| Total | 43 / 88 | 84 / 174 |
+
+The complete selection gained 30 passing files. Beyond the 18 arithmetic edge cases, 12 more passed through number conversion, including cases where a guest method supplies the operand or throws an exception. Every file passed or failed consistently across its required modes. [Object conversion case](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A2.2_T1.js)
+
+The 18-file numeric check ran in `20261204-192751.773-cf83` and the complete operator selection in `20261204-192817.196-d0b5`, on MegaPad `95d0c6a3`. The 11 official starter files passed all 21 executions in `20261204-192956.927-d4fe`. All three selections passed the 18 local engine and harness checks. The starter run also verified the numeric built-ins on the instruction emulator. After checking `isNaN(undefined)` and converting a boxed six, the guest returned the binary64 bit pattern `0x0000000000000001` for `Number.MIN_VALUE` over its serial port.
+
+Of the 45 remaining files, 18 construct a Boolean or String object. Implementing `new Boolean(value)` and `new String(value)` with their primitive conversion methods would let those files exercise their mixed operands. Other remaining cases use `eval`, the `Object` constructor, `Symbol` or `BigInt`. [Boxed Boolean operands](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A3.1_T1.1.js) · [Boxed String operands](../../local_testing/fixtures/test262/test/language/expressions/multiplication/S11.5.1_A3_T1.3.js)
 
 ## Reproducing the results
 
@@ -32,4 +42,4 @@ From the fantasy-engine checkout, run the complete operator selection in the Jav
 AKASHIC_TEST262_GROUP=operators python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine
 ```
 
-The command reports failure until every selected file passes. Omitting `AKASHIC_TEST262_GROUP` runs the starter selection. Both commands run the local engine and harness checks.
+The command reports failure until every selected file passes. Set `AKASHIC_TEST262_GROUP=number` to run the 18 numeric edge cases. Omitting the variable runs the starter selection. Each selection also runs the local engine and harness checks.

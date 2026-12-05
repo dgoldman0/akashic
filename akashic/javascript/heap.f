@@ -67,8 +67,9 @@ REQUIRE ../numeric/decimal.f
 : _JS-SCRATCH    ( ctx -- addr )  25 CELLS + ;
 : _JS-ERRORS     ( ctx -- addr )  26 CELLS + ;
 : _JS-ACTIVE     ( ctx -- addr )  27 CELLS + ;
-: _JS-WS         ( ctx -- ws )  28 CELLS + ;
-28 CELLS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
+: _JS-NUMBER-CTOR ( ctx -- addr )  28 CELLS + ;
+: _JS-WS         ( ctx -- ws )  29 CELLS + ;
+29 CELLS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 220 CONSTANT _JS-ENVIRONMENT
 221 CONSTANT _JS-BINDING
@@ -141,7 +142,7 @@ REQUIRE ../numeric/decimal.f
 
 \ Bindings link to the next binding in A, their name in B and value in C.
 \ DATA bit 0 means immutable, bit 1 initialized and bit 2 a read-only
-\ property of the global object, whose writes a non-strict Script ignores.
+\ data property, whose writes a non-strict Script ignores.
 : _JS-FIND  ( name first -- binding|0 )
     BEGIN DUP WHILE
         2DUP _JS-B @ _JS-NAME= IF NIP EXIT THEN _JS-A @
@@ -185,7 +186,7 @@ REQUIRE ../numeric/decimal.f
 : _JS-COLLECT  ( ctx -- )
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
     R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
-    R@ _JS-ERRORS @ R@ _JS-MARK
+    R@ _JS-ERRORS @ R@ _JS-MARK  R@ _JS-NUMBER-CTOR @ R@ _JS-MARK
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
         DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
