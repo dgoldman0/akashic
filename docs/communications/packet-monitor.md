@@ -30,6 +30,24 @@ Allocate `OBSERVATION-BYTES ( payload-length -- bytes )` for each observation th
 
 ## 3. Operate the monitor
 
+On KDOS, load `radio/monitor-file.f` to inspect a mounted recording. In the following example `station-volume` supplies the open Akashic filesystem. The arguments to `PMON-NEW` select the sample rate in frames per second, the largest accepted frame in bytes, retained samples per direction and samples per working block. Use the recording's rate. The last argument before the monitor in `PMON-INSPECT-FILE` is the source clock identifier.
+
+```forth
+REQUIRE radio/monitor-file.f
+48000 287 96000 480 PMON-NEW THROW CONSTANT station-monitor
+0 1 station-monitor PMON-ORIGIN!
+S" /received.wav" station-volume 1 station-monitor PMON-INSPECT-FILE THROW
+station-monitor PMON-FREE
+```
+
+The monitor opens the file through the supplied filesystem, decodes complete blocks and prints each frame's addresses when available, port, clock, completion sample and exact octets. Choose a fresh clock identifier when starting another recording whose sample indices start again at zero. `PMON-REPLAY-FILE` accepts an observation consumer and context before the monitor, so an application can keep or process the frame itself. Its consumer takes `( observation context -- ior )`. File replay stamps observations with the guest uptime at the start of replay, in nanoseconds with millisecond resolution. The clock identifier and sample position describe the recorded signal.
+
+For a byte stream of PCM, `PMON-FEED ( data bytes first clock monitor -- ior )` starts a block. For the MegaPad capture device, `PMON-CAPTURE ( monitor -- ior )` takes the next available block and returns one when the device is empty. `PMON-RX-NEXT ( stamp-ns monitor -- observation-or-zero ior )` continues the active block. A zero observation marks completion. `PMON-DRAIN` delivers every observation to a consumer in the guest. A caller keeps borrowed input valid until the block is complete. A consumer error leaves the remainder available to drain. `PMON-RX-CANCEL` abandons it and resets the demodulator.
+
+`PMON-TX-START ( frame bytes lead-flags trail-flags amplitude first clock monitor -- ior )` copies the frame. `PMON-TX-NEXT ( stamp-ns monitor -- sample-block-or-zero observation-or-zero ior )` generates one block and returns the transmit observation when modulation ends. `PMON-RENDER ( stamp-ns consumer context monitor -- observation ior )` runs the loop in KDOS, lending generated blocks to `( block context -- ior )`. Select a file or playback device in the consumer. The observation identifies the last generated sample. A sink error can be followed by `PMON-TX-CANCEL`. Neither replay nor waveform generation selects a radio transmitter.
+
+Each monitor owns independent receive and transmit histories. `PMON-RX-HISTORY` and `PMON-TX-HISTORY` lend them to the sample-history API. `PMON-EXTERNAL ( bytes count direction port source stamp-ns monitor -- observation ior )` records a frame with no sample position. Operations on an instance are serialized. A block or observation consumer copies the data it needs to retain before the next publication. Separate stations can use separate instances.
+
 Expose the headless guest operations and a way to inspect a saved exchange with its files closed and reopened. Show direction, addresses where the frame format supplies them, port, timing provenance and the complete frame in hexadecimal. Allow a selected contiguous clip to be replayed as an ordinary WAV file. A discontinuous clip exposes individual spans and their coordinates. Defer meter passes, file writes and independent decoding to the consumer. The previously measured guest receiver had about 0.30 ms spare on its most expensive 10 ms live-input block; any new sustained timing claim needs a new measurement.
 
 ## 4. Qualify a two-way exchange
