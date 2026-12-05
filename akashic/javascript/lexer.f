@@ -1,6 +1,7 @@
 \ Tokenize the supported ECMAScript source grammar before execution.
 PROVIDED akashic-js-lexer
 REQUIRE heap.f
+REQUIRE ../text/utf8.f
 
 128 CONSTANT _JS-ID
 129 CONSTANT _JS-LITERAL
@@ -9,6 +10,38 @@ REQUIRE heap.f
 132 CONSTANT _JS-ARROW
 133 CONSTANT _JS-INC
 134 CONSTANT _JS-RESERVED
+135 CONSTANT _JS-VAR
+136 CONSTANT _JS-FUNCTION
+137 CONSTANT _JS-RETURN
+138 CONSTANT _JS-IF
+139 CONSTANT _JS-ELSE
+140 CONSTANT _JS-FOR
+141 CONSTANT _JS-WHILE
+142 CONSTANT _JS-BREAK
+143 CONSTANT _JS-THROW
+144 CONSTANT _JS-TRY
+145 CONSTANT _JS-CATCH
+146 CONSTANT _JS-SWITCH
+147 CONSTANT _JS-CASE
+148 CONSTANT _JS-DEFAULT
+149 CONSTANT _JS-NEW
+150 CONSTANT _JS-THIS
+151 CONSTANT _JS-INSTANCEOF
+152 CONSTANT _JS-TYPEOF
+153 CONSTANT _JS-TRUE
+154 CONSTANT _JS-FALSE
+155 CONSTANT _JS-NULL
+156 CONSTANT _JS-WORD-AND
+157 CONSTANT _JS-WORD-OR
+158 CONSTANT _JS-EQ
+159 CONSTANT _JS-NE
+160 CONSTANT _JS-STRICT-EQ
+161 CONSTANT _JS-STRICT-NE
+162 CONSTANT _JS-PLUS-SET
+163 CONSTANT _JS-LE
+164 CONSTANT _JS-GE
+165 CONSTANT _JS-QUOTED
+166 CONSTANT _JS-ESCAPED
 
 : _JS-DIGIT?  ( ch -- flag )  [CHAR] 0 [CHAR] 9 1+ WITHIN ;
 : _JS-ID-START?  ( ch -- flag )
@@ -51,18 +84,66 @@ REQUIRE heap.f
 
 : _JS-LISTED?  ( name addr len -- flag )
     ROT >R BEGIN DUP WHILE
-        2DUP BL SCAN 2OVER 2 PICK - R@ _JS-TEXT COMPARE 0= IF
+        2DUP BL SCAN 2OVER 2 PICK - R@ -ROT _JS-SPELLS? IF
             2DROP 2DROP R> DROP TRUE EXIT THEN
         2SWAP 2DROP DUP IF 1- SWAP 1+ SWAP THEN
     REPEAT 2DROP R> DROP FALSE ;
 
 : _JS-WORD-KIND  ( name -- kind )
-    DUP S" let" _JS-LISTED? IF DROP _JS-LET EXIT THEN
-    DUP S" const" _JS-LISTED? IF DROP _JS-CONST EXIT THEN
-    DUP S" break case catch class continue debugger default delete do else enum export extends" _JS-LISTED?
-    OVER S" false finally for function if import in instanceof new null return super switch" _JS-LISTED? OR
-    SWAP S" this throw true try typeof var void while with yield await" _JS-LISTED? OR
-    IF _JS-RESERVED ELSE _JS-ID THEN ;
+    DUP _JS-DATA @ 4 U< IF DROP _JS-ID EXIT THEN
+    DUP _JS-HEADER + W@ CASE
+        [CHAR] b OF
+            DUP S" break" _JS-SPELLS? IF DROP _JS-BREAK EXIT THEN
+        ENDOF
+        [CHAR] c OF
+            DUP S" const" _JS-SPELLS? IF DROP _JS-CONST EXIT THEN
+            DUP S" catch" _JS-SPELLS? IF DROP _JS-CATCH EXIT THEN
+            DUP S" case" _JS-SPELLS? IF DROP _JS-CASE EXIT THEN
+        ENDOF
+        [CHAR] d OF
+            DUP S" default" _JS-SPELLS? IF DROP _JS-DEFAULT EXIT THEN
+        ENDOF
+        [CHAR] e OF
+            DUP S" else" _JS-SPELLS? IF DROP _JS-ELSE EXIT THEN
+        ENDOF
+        [CHAR] f OF
+            DUP S" function" _JS-SPELLS? IF DROP _JS-FUNCTION EXIT THEN
+            DUP S" for" _JS-SPELLS? IF DROP _JS-FOR EXIT THEN
+            DUP S" false" _JS-SPELLS? IF DROP _JS-FALSE EXIT THEN
+        ENDOF
+        [CHAR] i OF
+            DUP S" if" _JS-SPELLS? IF DROP _JS-IF EXIT THEN
+            DUP S" instanceof" _JS-SPELLS? IF DROP _JS-INSTANCEOF EXIT THEN
+        ENDOF
+        [CHAR] l OF
+            DUP S" let" _JS-SPELLS? IF DROP _JS-LET EXIT THEN
+        ENDOF
+        [CHAR] n OF
+            DUP S" new" _JS-SPELLS? IF DROP _JS-NEW EXIT THEN
+            DUP S" null" _JS-SPELLS? IF DROP _JS-NULL EXIT THEN
+        ENDOF
+        [CHAR] r OF
+            DUP S" return" _JS-SPELLS? IF DROP _JS-RETURN EXIT THEN
+        ENDOF
+        [CHAR] s OF
+            DUP S" switch" _JS-SPELLS? IF DROP _JS-SWITCH EXIT THEN
+        ENDOF
+        [CHAR] t OF
+            DUP S" throw" _JS-SPELLS? IF DROP _JS-THROW EXIT THEN
+            DUP S" try" _JS-SPELLS? IF DROP _JS-TRY EXIT THEN
+            DUP S" this" _JS-SPELLS? IF DROP _JS-THIS EXIT THEN
+            DUP S" typeof" _JS-SPELLS? IF DROP _JS-TYPEOF EXIT THEN
+            DUP S" true" _JS-SPELLS? IF DROP _JS-TRUE EXIT THEN
+        ENDOF
+        [CHAR] v OF
+            DUP S" var" _JS-SPELLS? IF DROP _JS-VAR EXIT THEN
+        ENDOF
+        [CHAR] w OF
+            DUP S" while" _JS-SPELLS? IF DROP _JS-WHILE EXIT THEN
+        ENDOF
+    ENDCASE
+    S" class continue debugger delete do enum export extends finally import in super void with yield await"
+    _JS-LISTED? IF _JS-RESERVED ELSE _JS-ID THEN ;
 
 : _JS-IDENTIFIER  ( ctx -- operand kind )
     DUP >R _JS-CURSOR @
@@ -82,12 +163,72 @@ REQUIRE heap.f
     R@ _JS-CURSOR @ OVER - NUM-FP64 R@ _JS-WS NDEC-PARSE IF JS-E-SYNTAX THROW THEN
     R> _JS-NUM _JS-LITERAL ;
 
+: _JS-QUOTE-END  ( ctx -- closing-quote-address )
+    DUP _JS-END @ SWAP _JS-CURSOR @ DUP C@ >R 1+
+    BEGIN 2DUP U> WHILE
+        DUP C@ DUP R@ = IF DROP NIP R> DROP EXIT THEN
+        [CHAR] \ = IF 1+ THEN 1+
+    REPEAT JS-E-SYNTAX THROW ;
+
+: _JS-HEX-UNIT  ( digits ctx -- n )
+    SWAP 0 SWAP 0 ?DO
+        OVER _JS-PEEK DUP _JS-DIGIT? IF [CHAR] 0 - ELSE
+            32 OR [CHAR] a - DUP 6 U< 0= IF JS-E-SYNTAX THROW THEN 10 +
+        THEN SWAP 4 LSHIFT OR OVER _JS-STEP
+    LOOP NIP ;
+
+: _JS-ESC-CODE  ( ctx -- cp|-1 )
+    DUP _JS-STEP DUP _JS-PEEK OVER _JS-STEP CASE
+        [CHAR] u OF 4 SWAP _JS-HEX-UNIT ENDOF
+        [CHAR] x OF 2 SWAP _JS-HEX-UNIT ENDOF
+        [CHAR] 0 OF _JS-PEEK _JS-DIGIT? IF JS-E-SYNTAX THROW THEN 0 ENDOF
+        [CHAR] n OF DROP 10 ENDOF     [CHAR] r OF DROP 13 ENDOF
+        [CHAR] t OF DROP 9 ENDOF      [CHAR] b OF DROP 8 ENDOF
+        [CHAR] f OF DROP 12 ENDOF     [CHAR] v OF DROP 11 ENDOF
+        10 OF DROP -1 ENDOF
+        13 OF DUP _JS-PEEK 10 = IF DUP _JS-STEP THEN DROP -1 ENDOF
+        DUP _JS-DIGIT? IF JS-E-SYNTAX THROW THEN NIP DUP
+    ENDCASE ;
+
+: _JS-SOURCE-CP  ( ctx -- cp )
+    DUP >R _JS-CURSOR @ R@ _JS-END @ OVER - UTF8-DECODE DROP R> _JS-CURSOR ! ;
+
+: _JS-PUT-CP  ( dst cp -- dst' )
+    DUP 0xFFFF U> IF 0x10000 - DUP 10 RSHIFT 0xD800 OR 2 PICK W!
+        0x3FF AND 0xDC00 OR SWAP 2 + SWAP THEN
+    OVER W! 2 + ;
+
+: _JS-QUOTED-TOKEN  ( ctx -- str kind )
+    DUP >R _JS-QUOTE-END DUP R@ _JS-CURSOR @ - 2* R@ _JS-STRING-SPACE
+    _JS-QUOTED OVER _JS-HEADER + R@ _JS-STEP
+    BEGIN R@ _JS-CURSOR @ 4 PICK U< WHILE
+        R@ _JS-PEEK DUP _JS-LINE? IF JS-E-SYNTAX THROW THEN
+        [CHAR] \ = IF NIP _JS-ESCAPED SWAP R@ _JS-ESC-CODE
+        ELSE R@ _JS-SOURCE-CP THEN
+        DUP -1 = IF DROP ELSE _JS-PUT-CP THEN
+    REPEAT
+    2 PICK _JS-HEADER + - 2 PICK _JS-DATA ! ROT DROP R> _JS-STEP ;
+
 : _JS-PUNCT  ( ctx -- operand kind )
     DUP >R _JS-PEEK R@ _JS-STEP
+    DUP 127 U> IF JS-E-SYNTAX THROW THEN
     DUP [CHAR] = = R@ _JS-PEEK [CHAR] > = AND IF DROP R> _JS-STEP 0 _JS-ARROW EXIT THEN
     DUP [CHAR] + = R@ _JS-PEEK [CHAR] + = AND IF DROP R> _JS-STEP 0 _JS-INC EXIT THEN
-    DUP [CHAR] - = R> _JS-PEEK [CHAR] - = AND IF JS-E-SYNTAX THROW THEN
-    DUP 0< OVER 127 > OR OVER 0= OR IF JS-E-SYNTAX THROW THEN 0 SWAP ;
+    DUP [CHAR] = = OVER [CHAR] ! = OR R@ _JS-PEEK [CHAR] = = AND IF
+        R@ _JS-STEP [CHAR] = = IF _JS-EQ ELSE _JS-NE THEN
+        R@ _JS-PEEK [CHAR] = = IF R@ _JS-STEP 2 + THEN
+    ELSE
+        DUP R@ _JS-PEEK = IF
+            DUP [CHAR] & = IF DROP _JS-WORD-AND R@ _JS-STEP THEN
+            DUP [CHAR] | = IF DROP _JS-WORD-OR R@ _JS-STEP THEN
+        THEN
+        R@ _JS-PEEK [CHAR] = = IF
+            DUP [CHAR] + = IF DROP _JS-PLUS-SET R@ _JS-STEP ELSE
+            DUP [CHAR] < = IF DROP _JS-LE R@ _JS-STEP ELSE
+            DUP [CHAR] > = IF DROP _JS-GE R@ _JS-STEP THEN THEN THEN
+        THEN
+    THEN R> DROP
+    DUP 0< OVER 0= OR IF JS-E-SYNTAX THROW THEN 0 SWAP ;
 
 \ Each token holds its operand and whether a line terminator preceded it.
 : _JS-LEX  ( ctx -- )
@@ -96,7 +237,10 @@ REQUIRE heap.f
     BEGIN R@ _JS-TRIVIA R@ _JS-PEEK -1 <> WHILE
         R@ _JS-PEEK DUP _JS-ID-START? IF DROP R@ _JS-IDENTIFIER ELSE
             DUP _JS-DIGIT? SWAP [CHAR] . = R@ _JS-SECOND _JS-DIGIT? AND OR
-            IF R@ _JS-DECIMAL ELSE R@ _JS-PUNCT THEN
+            IF R@ _JS-DECIMAL ELSE
+                R@ _JS-PEEK DUP [CHAR] ' = SWAP [CHAR] " = OR
+                IF R@ _JS-QUOTED-TOKEN ELSE R@ _JS-PUNCT THEN
+            THEN
         THEN
-        R@ _JS-NODE DUP >R _JS-B !  R@ _JS-DATA !  R> TUCK SWAP ! _JS-A
+        R@ _JS-TEMP DUP >R _JS-B !  R@ _JS-DATA !  R> TUCK SWAP ! _JS-A
     REPEAT DROP 0 SWAP ! R> DROP ;

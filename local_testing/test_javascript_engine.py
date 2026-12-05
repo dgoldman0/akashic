@@ -10,10 +10,20 @@ from forth_snapshot import ForthSnapshot, program_output
 from native_forth import NativeForth
 
 
+FIXTURES = Path(__file__).parent / "fixtures/test262"
+SELECTION = Path(__file__).parents[1] / "docs/javascript/test262-starter.txt"
+
+
 PRELUDE = (
     "VARIABLE JA VARIABLE JB",
     ': JOPEN JS-OPEN ABORT" context allocation failed" SWAP ! ;',
     ": REPORT ROT U. SWAP . . CR ;",
+)
+TEST262_HOST = (
+    ': JPRINT >R IF @ ELSE DROP 0 THEN R> JS>STRING JS-STRING-DATA ." js-print "',
+    "  0 ?DO DUP I 2* + W@ U. LOOP DROP CR 0 ;",
+    ': JERROR-NAME DUP >R JS-EXCEPTION JS-OBJECT <> ABORT" expected an Error object"',
+    '  S" constructor" R@ _JS-NAMED@ S" name" R> _JS-NAMED@ JS-STRING-DATA ;',
 )
 COUNTER_FACTORY = "const counter = n => () => ++n; const next = counter(0);"
 
@@ -23,7 +33,7 @@ def guest():
     return NativeForth(
         ("javascript/engine.f",),
         external_size=16 << 20,
-        prelude=PRELUDE,
+        prelude=PRELUDE + TEST262_HOST,
     ).shared()
 
 
@@ -42,7 +52,13 @@ def evaluate_bytes(guest, source):
     address = int(run(guest, [f"{len(source)} ALLOCATE THROW U. CR"])[0])
     try:
         guest.runtime.memory.write_bytes(address, source)
-        return run(guest, [f"{address} {len(source)} JA @ JS-EVAL REPORT"])[0]
+        *messages, result = run(guest, [f"{address} {len(source)} JA @ JS-EVAL REPORT"])
+        for message in messages:
+            label, *units = message.split()
+            assert label == "js-print", message
+            print(b"".join(int(unit).to_bytes(2, "little") for unit in units)
+                  .decode("utf-16-le", errors="surrogatepass"))
+        return result
     finally:
         run(guest, [f"{address} FREE"])
 
@@ -183,9 +199,13 @@ def test_memory_failure_and_close_return_guest_storage(guest):
     rows = run(guest, [
         ": JS-AVAILABLE XMEM-LIMIT @ XMEM-HERE @ - XMEM-FL @",
         "  BEGIN DUP WHILE DUP @ ROT + SWAP CELL+ @ REPEAT DROP ;",
-        ": JS-RELEASE-HELD BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP ;",
+        # Taking each entire free extent exhausts the allocator without
+        # fragmenting the shared machine's heap for subsequent contexts.
+        ": JS-HOLD-ALL 0 BEGIN XMEM-FL @ ?DUP WHILE",
+        "  @ DUP XMEM-ALLOT? THROW TUCK ! TUCK CELL+ ! REPEAT ;",
+        ": JS-RELEASE-HELD BEGIN DUP WHILE DUP CELL+ @ SWAP DUP @ XMEM-FREE-BLOCK REPEAT DROP ;",
         ": JS-EXHAUSTED XMEM-LIMIT @ >R XMEM-HERE @ XMEM-LIMIT !",
-        "  0 BEGIN 64 ALLOCATE 0= WHILE TUCK ! REPEAT DROP >R",
+        "  JS-HOLD-ALL >R",
         "  JS-EVAL R> JS-RELEASE-HELD R> XMEM-LIMIT ! ;",
         "JS-AVAILABLE JA JOPEN",
         script("const f = n => () => ++n; const next = f(6);"),
@@ -197,7 +217,7 @@ def test_memory_failure_and_close_return_guest_storage(guest):
 
 
 def test_test262_const_without_initializer_is_a_parse_error(guest):
-    path = Path(__file__).parent / "fixtures/test262/block-scope-syntax-const-declarations-without-initialiser.js"
+    path = FIXTURES / "test/language/statements/const/syntax/block-scope-syntax-const-declarations-without-initialiser.js"
     run(guest, ["JA JOPEN"])
     try:
         assert evaluate_bytes(guest, path.read_bytes()) == SYNTAX
@@ -206,12 +226,116 @@ def test_test262_const_without_initializer_is_a_parse_error(guest):
         run(guest, ["JA @ JS-CLOSE"])
 
 
-def test_test262_raw_hashbang(guest):
-    path = Path(__file__).parent / "fixtures/test262/test/language/comments/hashbang/not-empty.js"
+def test_hashbang_ends_at_the_first_line_terminator(guest):
     run(guest, ["JA JOPEN"])
     try:
-        assert evaluate_bytes(guest, path.read_bytes()) == UNDEFINED
         assert evaluate_bytes(guest, b"#! run with Akashic\n1 + 2") == number(3)
         assert evaluate_bytes(guest, b"\n#! too late\n1") == SYNTAX
     finally:
         run(guest, ["JA @ JS-CLOSE"])
+
+
+
+def selected_cases():
+    for path in SELECTION.read_text().splitlines():
+        source = (FIXTURES / path).read_bytes()
+        metadata = source.split(b"/*---", 1)[1].split(b"---*/", 1)[0]
+        flags = re.search(rb"^flags: (.*)$", metadata, re.MULTILINE)
+        assert b"includes:" not in metadata, f"additional harness files required by {path}"
+        if flags:
+            assert flags[1] == b"[raw]" and b"negative:" not in metadata
+            yield pytest.param(path, "raw", (0, 0), id=f"{path}-raw")
+            continue
+        negative = re.search(rb"^negative:\s+phase: (\w+)\s+type: (\w+)", metadata, re.MULTILINE)
+        assert bool(negative) == (b"negative:" in metadata)
+        expected = (0, 0) if not negative else (
+            {b"SyntaxError": 1, b"ReferenceError": 2}[negative[2]],
+            {b"parse": 1, b"runtime": 2}[negative[1]],
+        )
+        for mode in ("ordinary", "strict"):
+            yield pytest.param(path, mode, expected, id=f"{path}-{mode}")
+
+
+@pytest.fixture
+def fresh_context(guest):
+    run(guest, ["JA JOPEN"])
+    try:
+        run(guest, ["""' JPRINT S" print" JA @ JS-BIND-HOST THROW"""])
+        assert evaluate_bytes(guest, b"$262 = { global: this };").split()[-1] == "0"
+        yield guest
+    finally:
+        run(guest, ["JA @ JS-CLOSE"])
+
+
+def load_harness(guest):
+    for name in ("assert", "sta"):
+        result = evaluate_bytes(guest, (FIXTURES / f"harness/{name}.js").read_bytes())
+        assert result.split()[-1] == "0", f"Test262 harness/{name}.js failed to initialize: {result}"
+
+
+@pytest.fixture
+def realm(fresh_context, mode):
+    if mode != "raw":
+        load_harness(fresh_context)
+    return fresh_context
+
+
+@pytest.mark.parametrize("path,mode,expected", selected_cases())
+def test_test262_script(realm, path, mode, expected):
+    source = (FIXTURES / path).read_bytes()
+    if mode == "strict":
+        source = b'"use strict";\n' + source
+    result = evaluate_bytes(realm, source)
+    phase = run(realm, ["JA @ JS-ERROR-PHASE . CR"])[0]
+    assert (int(result.split()[-1]), int(phase)) == expected
+    if expected[0]:
+        span = run(realm, ["JA @ JERROR-NAME SWAP U. U. CR"])[0]
+        address, units = map(int, span.split())
+        name = realm.runtime.memory.read_bytes(address, 2 * units).decode("utf-16-le")
+        assert name == {1: "SyntaxError", 2: "ReferenceError"}[expected[0]]
+
+
+def test_harness_assertions_and_script_modes(fresh_context, capsys):
+    realm = fresh_context
+    load_harness(realm)
+    assert evaluate_bytes(realm, b'print("guest output"); $262.global === this') == "1 4 0"
+    assert capsys.readouterr().out == "guest output\n"
+    assert evaluate_bytes(realm, b"assert.sameValue(1, 1)") == UNDEFINED
+    assert evaluate_bytes(realm, b"assert.sameValue(1, 2)") == "0 0 7"
+    assert run(realm, ["JA @ JS-ERROR-PHASE . CR"]) == ["2"]
+    assert evaluate_bytes(realm, b"""
+        var caught = 0;
+        try { assert.sameValue(1, 2); }
+        catch (error) { if (error instanceof Test262Error && error.message.length > 0) caught = 1; }
+        caught;
+    """) == number(1)
+    assert evaluate_bytes(realm, b"looseWrite = 7; globalThis.looseWrite") == number(7)
+    assert evaluate_bytes(realm, b'"use strict"; strictWrite = 7;') == REFERENCE
+    assert evaluate_bytes(realm, b"typeof strictWrite === 'undefined' ? 1 : 0") == number(1)
+
+
+def test_array_updates_string_units_and_function_receivers(fresh_context):
+    assert evaluate_bytes(fresh_context, """
+        var letters = 'é𐐀';
+        var a = [, letters];
+        a[3] = 'tail';
+        a.length = 2;
+        var holder = {items: a, read: function() { return this.items[1]; }};
+        holder.read()[1] === '\\uD801' && letters.length === 3
+            && a[0] === undefined && a[3] === undefined && a.length === 2;
+    """.encode()) == "1 4 0"
+    assert evaluate_bytes(fresh_context, b"try { a.length = 1.5 } catch(e) { e instanceof RangeError }") == "1 4 0"
+    assert evaluate_bytes(fresh_context, b"""
+        var fact = function inner(n) { return n < 2 ? 1 : n * inner(n - 1); };
+        fact(5) + (typeof inner === 'undefined' ? 1 : 0);
+    """) == number(121)
+
+
+def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
+    run(fresh_context, [
+        ': JSECOND >R 2 <> ABORT" host argument count" CELL+ @',
+        '  S" 1" R> JS-EVAL JS-E-ACTIVE <> ABORT" nested evaluation" 2DROP ;',
+        """' JSECOND S" second" JA @ JS-BIND-HOST THROW""",
+    ])
+    assert evaluate_bytes(fresh_context, b"second(3, 7) + 1") == number(8)
+    assert evaluate_bytes(fresh_context, b"1 + 2") == number(3)

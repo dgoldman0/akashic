@@ -1,6 +1,6 @@
 # JavaScript in Akashic
 
-Akashic will provide a general-purpose ECMAScript engine that a Forth program can embed. Its first client is a headless program. Desk, File Explorer and a future browser can each use the same library. Choosing which application first needs scripting can wait until there is a concrete use for it.
+Akashic provides a growing general-purpose ECMAScript engine that a Forth program can embed. Its first client is a headless program. Desk, File Explorer and a future browser can each use the same library. Choosing which application first needs scripting can wait until there is a concrete use for it.
 
 ## The embedding contract
 
@@ -10,7 +10,7 @@ The engine owns JavaScript values and their lifetimes within a context. The call
 
 ## Execution and language semantics
 
-The first implementation will compile source to bytecode and interpret it in guest Forth on MegaPad. This gives Akashic a working implementation on the machine it already targets. ECMAScript defines the observable language behavior, including binary64 `Number` arithmetic and UTF-16 string semantics. We will add language features incrementally, record the supported subset and use the relevant Test262 cases as their prerequisites become available.
+The engine compiles source to bytecode and interprets it in guest Forth on MegaPad. This gives Akashic a working implementation on the machine it already targets. ECMAScript defines the observable language behavior, including binary64 `Number` arithmetic and UTF-16 string semantics. We will add language features incrementally, record the supported subset and use the relevant Test262 cases as their prerequisites become available.
 
 Uroko, the emerging Leviathan language, and the LM1 chiplet can later run a whole JavaScript job when the target supports its value, memory and control-flow requirements. Dispatching individual property accesses or calls across the chiplet boundary would split the object graph and add communication to ordinary execution. A second execution target must run the same programs against the same embedding contract. Its cost and benefit can be measured against the guest Forth implementation.
 
@@ -32,12 +32,22 @@ S" next()" COUNTERS @ JS-EVAL THROW DROP F64>S .   \ prints 2
 COUNTERS @ JS-CLOSE
 ```
 
-The tag identifies the payload. `JS-NUMBER` carries the raw IEEE 754 binary64 bits, `JS-UNDEFINED` carries zero, and `JS-FUNCTION` carries an opaque reference valid until the next evaluation in that context or its close. A function bound in JavaScript remains callable by name across evaluations. An unsuccessful evaluation returns a zero payload and tag. Its status distinguishes syntax, reference, type and allocation errors, an operation that needs a further language feature, and an internal bytecode error.
+The tag identifies the result. A number carries its IEEE 754 binary64 bits, a boolean carries zero or one, and null and undefined each carry zero with distinct tags. A string, function, array or object carries a reference borrowed until the next evaluation or the close of its context. `JS-STRING-DATA ( string -- addr units )` exposes a string's UTF-16 code units. A binding in JavaScript keeps its value across evaluations.
 
-The supported Script grammar includes single-name `let` and `const` declarations, ASCII identifiers, decimal literals with fractions and exponents, grouping, numeric addition and subtraction, unary signs, prefix increment, expression-bodied arrow functions and calls. Arrows accept simple identifier parameters and capture their lexical environment. The lexer recognizes ASCII whitespace, both comment forms and line terminators for semicolon insertion. The initial global values include `undefined`, `NaN` and `Infinity`. Objects, strings, general assignment, control-flow statements and explicit host bindings are future work. In particular, adding a function to a value requires string conversion and returns `JS-E-UNSUPPORTED`.
+An unsuccessful evaluation returns a zero payload and tag. `JS-ERROR-PHASE ( ctx -- phase )` reports `JS-PARSE` or `JS-RUNTIME` for a language error. `JS-EXCEPTION ( ctx -- payload tag )` retrieves the thrown value, including the guest error object for a syntax, reference, type or range error. Allocation failure, an unsupported operation and an internal bytecode fault have separate status codes. A successful evaluation clears the error phase.
 
-The compiler checks the whole script before adding any new global declarations. Its bytecode is a chain of instructions whose operands refer to context-owned names, values and function bodies. An execution error preserves changes made before it. The interpreter keeps suspended calls on the context heap. At the end of each evaluation the engine traces the globals and the result, keeping reachable closures and returning the rest to the guest allocator. Peak storage depends on the work performed in one evaluation.
+## Language coverage
 
-The tests in `local_testing/test_javascript_engine.py` run the two-context counter on both MegaPad's native simulator and its single-core instruction emulator. On the emulator the BIOS compiles the Forth library and the test reads the four answers from the serial port. The simulator also runs one upstream Test262 case from its original source bytes in ordinary Script mode. It requires a missing `const` initializer to produce a parse-time syntax error. The fixture and its license are in `local_testing/fixtures/test262/`. [Upstream case at the tested revision](https://github.com/tc39/test262/blob/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/statements/const/syntax/block-scope-syntax-const-declarations-without-initialiser.js)
+Scripts can declare `var`, `let` and `const` bindings, define and call ordinary functions and arrows, and capture lexical variables. An expression can read or assign an identifier or property, use arithmetic and comparisons, short-circuit with `&&` or `||`, and choose a value with `?:`. A method call supplies its receiver as `this`. Constructors can initialize own properties, and `instanceof` follows the prototype chain.
 
-Scripts also accept a hashbang comment at the start of the source. The raw Test262 case runs directly in a fresh context, and a companion check evaluates an expression on the following line. The first conformance milestone selects 11 upstream files and specifies the required runs for each. [First Test262 milestone](test262-plan.md)
+The lexer reads ASCII identifiers, decimal numbers, quoted strings, comments and an initial hashbang. Strings store UTF-16 code units and can contain NUL. Object literals create ordinary data properties. Array literals preserve holes, indexed writes grow the length, and shrinking the length removes higher indices. Blocks, `if`, `while`, three-clause `for` with a `var` or expression initializer, `switch`, `break`, `return` and `try`/`catch` provide synchronous control flow. A script or function can select strict mode with a directive. Standard built-ins are partial. General object-to-primitive conversion, lexical declarations in a `for` initializer, modules, promises and the standard collection libraries are further work.
+
+## Host functions and storage
+
+A Forth embedder can install a synchronous function with `JS-BIND-HOST ( xt name-addr name-len ctx -- status )`. Its callback receives `( argv argc ctx -- value )`. Each cell of `argv` holds a guest value reference in argument order. `JS-VALUE` exposes its payload and tag, and `JS>STRING` converts a supported primitive to a guest string. A callback can return one of its arguments or return zero for undefined. Its arguments remain live throughout the call. The caller can start another evaluation in the same context once the current evaluation returns. An attempt during the callback returns `JS-E-ACTIVE`.
+
+The compiler checks the whole script and prepares its global declarations before publishing them. Runtime errors preserve earlier effects in that script. Each context owns the bytecode, environments, values and suspended calls. The parser and interpreter keep their temporary stacks in guest memory. Temporary pages return to the allocator at the end of the evaluation. The collector traces the globals, result, intrinsic constructors and pending exception, reuses vacant slots and releases wholly vacant pages. Closing the context releases all its pages.
+
+## Verification
+
+The first Test262 milestone runs 11 upstream files on the native MegaPad simulator. Each run gets a fresh context. The ten ordinary scripts also run in strict mode and use the original upstream assertion code. The two-context counter additionally runs on MegaPad's instruction emulator, where the BIOS compiles the Forth library and reports the four answers over the serial port. The case list, per-mode outcomes and reproduction command are in the [milestone record](test262-plan.md).

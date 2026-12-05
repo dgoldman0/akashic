@@ -9,13 +9,21 @@ REQUIRE ../numeric/decimal.f
 4 CONSTANT JS-E-MEMORY
 5 CONSTANT JS-E-UNSUPPORTED
 6 CONSTANT JS-E-INTERNAL
+7 CONSTANT JS-E-THROWN
+8 CONSTANT JS-E-RANGE
+9 CONSTANT JS-E-ACTIVE
 
 0 CONSTANT JS-UNDEFINED
 1 CONSTANT JS-NUMBER
 2 CONSTANT JS-FUNCTION
+3 CONSTANT JS-STRING
+4 CONSTANT JS-BOOLEAN
+5 CONSTANT JS-NULL
+6 CONSTANT JS-OBJECT
+7 CONSTANT JS-ARRAY
 
-\ The allocation list and the marking worklist have separate links.
-\ A through C are the only traced fields. DATA holds bits or a count.
+\ A reclaimed slot and a node on the marking worklist have separate links.
+\ A through F are traced. DATA holds bits, flags or a count.
 : _JS-GRAY-LINK  ( node -- addr )  CELL+ ;
 : _JS-MARKED     ( node -- addr )  2 CELLS + ;
 : _JS-KIND       ( node -- addr )  3 CELLS + ;
@@ -23,7 +31,11 @@ REQUIRE ../numeric/decimal.f
 : _JS-B          ( node -- addr )  5 CELLS + ;
 : _JS-C          ( node -- addr )  6 CELLS + ;
 : _JS-DATA       ( node -- addr )  7 CELLS + ;
-8 CELLS CONSTANT _JS-HEADER
+: _JS-D          ( node -- addr )  8 CELLS + ;
+: _JS-E          ( node -- addr )  9 CELLS + ;
+: _JS-F          ( node -- addr )  10 CELLS + ;
+: _JS-AUX        ( node -- addr )  11 CELLS + ;
+12 CELLS CONSTANT _JS-HEADER
 
 \ A context owns its heap, global environment, last result and scratch.
 \ Compilation and execution each use an explicit work stack.
@@ -41,31 +53,91 @@ REQUIRE ../numeric/decimal.f
 : _JS-ENV        ( ctx -- addr )  12 CELLS + ;
 : _JS-PC         ( ctx -- addr )  13 CELLS + ;
 : _JS-FRAME      ( ctx -- addr )  14 CELLS + ;
-: _JS-WS         ( ctx -- ws )  15 CELLS + ;
-15 CELLS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
+: _JS-GOBJECT    ( ctx -- addr )  15 CELLS + ;
+: _JS-EXCEPTION  ( ctx -- addr )  16 CELLS + ;
+: JS-ERROR-PHASE ( ctx -- phase )  17 CELLS + @ ;
+: _JS-PHASE      ( ctx -- addr )  17 CELLS + ;
+: _JS-SCOPE      ( ctx -- addr )  18 CELLS + ;
+: _JS-OWNER      ( ctx -- addr )  19 CELLS + ;
+: _JS-BREAK-TARGET ( ctx -- addr )  20 CELLS + ;
+: _JS-STRICT     ( ctx -- addr )  21 CELLS + ;
+: _JS-LVALUE     ( ctx -- addr )  22 CELLS + ;
+: _JS-HANDLERS   ( ctx -- addr )  23 CELLS + ;
+: _JS-FREE-LINKS ( ctx -- addr )  24 CELLS + ;
+: _JS-SCRATCH    ( ctx -- addr )  25 CELLS + ;
+: _JS-ERRORS     ( ctx -- addr )  26 CELLS + ;
+: _JS-ACTIVE     ( ctx -- addr )  27 CELLS + ;
+: _JS-WS         ( ctx -- ws )  28 CELLS + ;
+28 CELLS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
-3 CONSTANT _JS-NAME
-4 CONSTANT _JS-ENVIRONMENT
-5 CONSTANT _JS-BINDING
-6 CONSTANT _JS-LINK
+220 CONSTANT _JS-ENVIRONMENT
+221 CONSTANT _JS-BINDING
+222 CONSTANT _JS-LINK
+223 CONSTANT _JS-REFERENCE
+224 CONSTANT _JS-CODE
 
+\ The context obtains storage from KDOS in pages. Slots of the same size
+\ share a page, so a collection can return an empty page in one operation.
+: _JS-PAGE-SPACE  ( minimum -- base bytes )
+    DUP 4096 MAX DUP ALLOCATE IF 2DROP DUP ALLOCATE IF JS-E-MEMORY THROW THEN
+    ELSE ROT DROP THEN SWAP ;
+: _JS-P-END   ( page -- addr )  2 CELLS + ;
+: _JS-P-SIZE  ( page -- addr )  3 CELLS + ;
+: _JS-P-FREE  ( page -- addr )  4 CELLS + ;
+: _JS-P-LIVE  ( page -- addr )  5 CELLS + ;
+6 CELLS CONSTANT _JS-P-HEADER
+
+: _JS-GROW-PAGE  ( size ctx -- page )
+    >R DUP _JS-P-HEADER + _JS-PAGE-SPACE OVER + OVER _JS-P-END !
+    TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
+    0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R> ! ;
+: _JS-PAGE-FOR  ( size ctx -- page )
+    DUP >R @ BEGIN DUP WHILE
+        2DUP _JS-P-SIZE @ = IF DUP _JS-P-FREE @ IF NIP R> DROP EXIT THEN
+            DUP CELL+ @ 2 PICK + OVER _JS-P-END @ U> 0= IF NIP R> DROP EXIT THEN THEN
+        @ REPEAT DROP R> _JS-GROW-PAGE ;
 : _JS-ALLOC  ( extra kind ctx -- node )
-    >R >R DUP 0x7FFFFFFFFFFFFFF0 _JS-HEADER - U> IF
-        JS-E-MEMORY THROW THEN
-    _JS-HEADER + ALLOCATE IF JS-E-MEMORY THROW THEN
-    DUP _JS-HEADER 0 FILL  R> OVER _JS-KIND !
-    R@ @ OVER !  DUP R> ! ;
+    >R SWAP DUP 0x7FFFFFFFFFFFF000 _JS-HEADER - U> IF JS-E-MEMORY THROW THEN
+    _JS-HEADER + 31 + -32 AND R> _JS-PAGE-FOR DUP _JS-P-FREE @ ?DUP IF
+        TUCK @ SWAP _JS-P-FREE ! ELSE DUP CELL+ @ SWAP DUP _JS-P-SIZE @ SWAP CELL+ +! THEN
+    DUP _JS-HEADER 0 FILL TUCK _JS-KIND ! ;
 
 : _JS-NODE  ( kind ctx -- node )  0 -ROT _JS-ALLOC ;
+
+\ Tokens, continuations and VM stack entries expire together at the end of
+\ JS-EVAL. A page holds a link, a next-slot pointer and its end address.
+\ When a whole page will not fit, request room for one slot.
+: _JS-SCRATCH-PAGE  ( ctx -- page )
+    >R _JS-HEADER 3 CELLS + _JS-PAGE-SPACE OVER + OVER _JS-P-END !
+    DUP 3 CELLS + OVER CELL+ !
+    R@ _JS-SCRATCH @ OVER ! DUP R> _JS-SCRATCH ! ;
+: _JS-TEMP  ( kind ctx -- node )
+    DUP _JS-SCRATCH @ ?DUP IF
+        DUP CELL+ @ _JS-HEADER + OVER 2 CELLS + @ U> IF DROP _JS-SCRATCH-PAGE ELSE NIP THEN
+    ELSE _JS-SCRATCH-PAGE THEN
+    DUP CELL+ @ SWAP CELL+ _JS-HEADER SWAP +!
+    DUP _JS-HEADER 0 FILL TUCK _JS-KIND ! ;
+: _JS-RELEASE-SCRATCH  ( ctx -- )
+    _JS-SCRATCH DUP @ 0 ROT ! BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP ;
 : _JS-NUM  ( bits ctx -- number )  JS-NUMBER SWAP _JS-NODE TUCK _JS-DATA ! ;
 : _JS-TAG  ( value -- tag )  DUP IF _JS-KIND @ ELSE DROP JS-UNDEFINED THEN ;
 
 : _JS-TEXT  ( name -- addr len )  DUP _JS-HEADER + SWAP _JS-DATA @ ;
 : _JS-NAME=  ( name1 name2 -- flag )  >R _JS-TEXT R> _JS-TEXT COMPARE 0= ;
 
-: _JS-COPY-NAME  ( addr len ctx -- name )
-    OVER _JS-NAME ROT _JS-ALLOC >R
-    DUP R@ _JS-DATA !  R@ _JS-HEADER + SWAP CMOVE  R> ;
+: _JS-STRING-SPACE  ( bytes ctx -- str )
+    OVER JS-STRING ROT _JS-ALLOC TUCK _JS-DATA ! ;
+
+\ Identifiers and property keys use the same UTF-16 units as string values.
+: _JS-COPY-NAME  ( ascii len ctx -- str )
+    OVER 2* SWAP _JS-STRING-SPACE >R R@ _JS-HEADER + SWAP
+    0 ?DO OVER I + C@ OVER I 2* + W! LOOP 2DROP R> ;
+
+: _JS-SPELLS?  ( str ascii len -- flag )
+    2 PICK _JS-DATA @ OVER 2* <> IF 2DROP DROP FALSE EXIT THEN
+    ROT _JS-HEADER + -ROT 0 ?DO
+        OVER I 2* + W@ OVER I + C@ <> IF 2DROP FALSE UNLOOP EXIT THEN
+    LOOP 2DROP TRUE ;
 
 \ Bindings link to the next binding in A, their name in B and value in C.
 \ DATA bit 0 means immutable, bit 1 initialized and bit 2 a read-only
@@ -83,6 +155,13 @@ REQUIRE ../numeric/decimal.f
 : _JS-PREPEND  ( node head-addr -- )
     2DUP @ SWAP _JS-A ! ! ;
 
+\ Parser continuations and operand stack entries have disjoint lifetimes.
+\ Reuse their links until this evaluation finishes.
+: _JS-WORK-LINK  ( ctx -- link )
+    DUP _JS-FREE-LINKS @ ?DUP IF DUP _JS-A @ ROT _JS-FREE-LINKS !
+    ELSE _JS-LINK SWAP _JS-TEMP THEN ;
+: _JS-RECYCLE  ( link ctx -- )  _JS-FREE-LINKS _JS-PREPEND ;
+
 : _JS-ADD-BINDING  ( name flags head-addr ctx -- binding )
     _JS-BINDING SWAP _JS-NODE >R
     R@ SWAP _JS-PREPEND  R@ _JS-DATA !  R@ _JS-B !  R> ;
@@ -90,23 +169,32 @@ REQUIRE ../numeric/decimal.f
 : _JS-MARK  ( node ctx -- )
     OVER 0= IF 2DROP EXIT THEN
     OVER _JS-MARKED @ IF 2DROP EXIT THEN
-    OVER _JS-MARKED TRUE SWAP !  _JS-GRAY
+    OVER _JS-MARKED TRUE SWAP !
+    OVER _JS-KIND @ DUP JS-NUMBER = SWAP JS-STRING JS-NULL 1+ WITHIN OR IF 2DROP EXIT THEN
+    _JS-GRAY
     2DUP @ SWAP _JS-GRAY-LINK ! ! ;
+
+: _JS-SWEEP-PAGE  ( page -- live )
+    >R 0 R@ _JS-P-LIVE ! 0 R@ _JS-P-FREE ! R@ _JS-P-HEADER +
+    BEGIN DUP R@ CELL+ @ U< WHILE
+        DUP _JS-MARKED @ IF 0 OVER _JS-MARKED ! 1 R@ _JS-P-LIVE +! ELSE
+            0 OVER _JS-KIND ! R@ _JS-P-FREE @ OVER ! DUP R@ _JS-P-FREE ! THEN
+        R@ _JS-P-SIZE @ +
+    REPEAT DROP R> _JS-P-LIVE @ ;
 
 : _JS-COLLECT  ( ctx -- )
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
+    R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
+    R@ _JS-ERRORS @ R@ _JS-MARK
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
-        DUP _JS-A @ R@ _JS-MARK  DUP _JS-B @ R@ _JS-MARK
-        _JS-C @ R@ _JS-MARK
+        DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-C @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-D @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-E @ ?DUP IF R@ _JS-MARK THEN  _JS-F @ ?DUP IF R@ _JS-MARK THEN
     REPEAT
     R> BEGIN DUP @ ?DUP WHILE
-        DUP _JS-MARKED @ IF
-            FALSE OVER _JS-MARKED ! NIP
-        ELSE
-            DUP @ 2 PICK ! FREE
-        THEN
+        DUP _JS-SWEEP-PAGE IF NIP ELSE DUP @ 2 PICK ! FREE THEN
     REPEAT DROP ;
 
 : JS-CLOSE  ( ctx -- )
-    DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;
+    DUP _JS-RELEASE-SCRATCH DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;
