@@ -140,6 +140,8 @@ point. Register guest fixtures with Fantasy Engine’s test selector so a
 second checkout can reproduce the result.
 [Dire Wolf generator](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/gen_packets.c) · [Dire Wolf decoder](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/atest.c) · [Dire Wolf KISS interface](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/kiss_frame.c)
 
+**Offline packet exchange qualified.** Two independently booted Leviathan stations delivered all ten addressed frames in each direction under both clean and seeded +18 dB conditions, at 44.1 and 48 kHz. Dire Wolf decoded the same four noisy captures with repair disabled. A private serial TNC exchanged binary frames in both directions, and both guest rate conversions delivered their packets. The Akashic implementation is in `35bb7165`. Fantasy Engine's qualification and frozen fixture identities are in `b381e584` on `amateur-radio-channel`. The hosted cost comparison covers scalar arithmetic and operand transfer to the tile engine. The MP64 instruction-cycle measurement is open. [Guest interfaces and measurements](packet-radio.md)
+
 ## Stage 3. High-level communications
 
 **Links on a shared channel.** Add connected AX.25 for an ordered exchange

@@ -37,3 +37,9 @@ The 48-to-44.1 kHz conversion measured −0.004 dB at 2,200 Hz and −67.2 dB at
 ## Storage
 
 At 48 kHz the detector holds 40 four-component sample contributions in a 1,280-byte ring. The receiver record occupies 256 bytes and the transmitter record 144 bytes. With a 300-byte receive buffer and a 480-sample PCM window, the detector, packet and PCM storage occupy 2,796 bytes. Its sample-stream and sample-block descriptors add 208 bytes, bringing the total to 3,004 bytes before the frame queue and published packet storage. At 44.1 kHz the 37-sample ring occupies 1,184 bytes. The separate 64-tap, 32-phase converter uses 16,424 bytes of shareable coefficients and header, plus 536 bytes of private history and clock state per stream. The optional serial adapter uses the ordinary NIO record on a binary-dedicated guest console.
+
+## Execution cost
+
+A hosted measurement processes 48 samples after warming the transmitter, detector and converter on the same first 768 samples of packet audio. With the native semantic executor, the transmitter used 10,630 dispatcher steps, the receiver 41,678 and the 48-to-44.1 kHz converter 93,418. These correspond to 221, 868 and 1,946 hosted operations per input sample, rounded to the nearest whole operation. The elapsed time represented by 48 input samples is one millisecond at 48 kHz.
+
+A separate computation compared the guest's scalar 64-tap dot product with two signed 32-lane tile dot products. Both produced the same signed result for the measured coefficient row and a circular history wrapping at sample 19. The scalar calculation took 1,780 hosted operations. Packing the two cell vectors, issuing both tile operations and combining the results took 2,798. The scalar implementation serves the present storage layout. Prepacked coefficient banks and a packed history would change that comparison. Physical execution cost requires the MP64 instruction-emulator cycle measurement.

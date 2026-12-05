@@ -68,3 +68,38 @@ def test_pending_output_and_independent_ring():
     assert g.call("RATE-FIR-NEXT", fir, results=2)[1]
     assert g.call("RATE-FIR-PUT", 200, fir)
     assert [g.call("RATE-FIR-NEXT", fir, results=2)[1] for _ in range(4)] == [-1, -1, -1, 0]
+
+
+def test_tile_dot_with_operand_transfer():
+    # Compare exactly one 64-tap output with a circular history that wraps.
+    # Both timed words receive the same coefficient row and two history spans.
+    g = Guest("signal/rate-fir.f", "math/simd.f", prelude=(
+        "128 HBW-ALLOT CONSTANT t-coefs",
+        "128 HBW-ALLOT CONSTANT t-history",
+        ": t-pack SWAP 0 ?DO OVER I CELLS + @ OVER I 2* + W! LOOP 2DROP ;",
+        ": t-tile >R OVER 64 t-coefs t-pack",
+        "  DUP R@ CELLS + 64 R@ - t-history t-pack R@ 64 R> - 2* t-history + t-pack DROP",
+        "  I16-MODE t-coefs t-history TILE-DOT t-coefs 64 + t-history 64 + TILE-DOT + ;",
+        ": t-scalar >R 2DUP R@ CELLS + 64 R@ - _RF-DOT -ROT",
+        "  SWAP 64 R@ - CELLS + SWAP R> _RF-DOT + ;",
+    ))
+    bank_size = g.call("RATE-BANK-BYTES", 64, 32)
+    bank = g.reserve(bank_size)
+    assert g.call("RATE-BANK-INIT", 48000, 44100, 64, 32, bank, bank_size) == 0
+    row = g.call("_RB-ROW", 17, bank)
+    # t-pack converts a cell vector into two adjacent 32-lane signed tiles.
+    # Costs include that conversion on every output and the reduction of both tiles.
+    import struct
+    data = [round(18000*math.sin(2*math.pi*i*2200/48000)) for i in range(64)]
+    weights = struct.unpack("<64q", g.read(row, 64*8))
+    assert all(-32768 <= v <= 32767 for v in weights)
+    history = g.put(struct.pack("<64q", *data))
+    head = 19
+    expected = sum(v*data[(head+i)%64] for i, v in enumerate(weights))
+    counts = {}
+    for word in ("t-scalar", "t-tile"):
+        before = g.steps
+        assert g.call(word, row, history, head) == expected
+        counts[word] = g.steps-before
+    if directory := os.environ.get("AKASHIC_RADIO_REPORT_DIR"):
+        Path(directory, "fir-tile.json").write_text(json.dumps(counts, indent=2)+"\n")

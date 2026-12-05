@@ -41,3 +41,24 @@ def test_silence_gap_drops_partial_and_acquires_next():
     assert m.receive(signal[:middle]) == []
     assert m.receive(signal[middle:], gap=13) == []
     assert [p for p, _ in m.receive(signal)] == [b"sample clock continuity"]
+
+
+def test_profile_on_the_hosted_machine():
+    import json
+    import os
+    from pathlib import Path
+    from packet_radio_guest import Guest
+    from packet_modem_profile import ROOTS, WORK, profile_setup
+
+    report = {}
+    for name, prepare, word in WORK:
+        g = Guest(*ROOTS, prelude=profile_setup())
+        for init in prepare:
+            g.call(init, results=0)
+        before = g.steps
+        g.call(word, results=0)
+        steps = g.steps-before
+        assert steps > 48
+        report[name] = dict(samples=48, semantic_steps=steps, per_sample=steps/48)
+    if directory := os.environ.get("AKASHIC_RADIO_REPORT_DIR"):
+        Path(directory, "hosted-steps.json").write_text(json.dumps(report, indent=2)+"\n")
