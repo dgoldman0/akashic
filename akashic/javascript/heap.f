@@ -123,6 +123,10 @@ REQUIRE ../numeric/decimal.f
 : _JS-DEPTH!  ( offset array -- )  DUP CELL+ @ ROT + SWAP ! ;
 : _JS-RELEASE-ARRAY  ( array -- )  DUP CELL+ @ FREE 3 CELLS 0 FILL ;
 \ An array keeps its first block between evaluations and returns a larger one.
+\ A frame record holds seven cells and a try handler five; engine.f gives
+\ their fields.
+7 CELLS CONSTANT _JS-FRAME-BYTES
+5 CELLS CONSTANT _JS-HANDLER-BYTES
 : _JS-RESET-ARRAY  ( array -- )
     DUP 2 CELLS + @ OVER CELL+ @ - _JS-PAGE-BYTES 16 - U> IF _JS-RELEASE-ARRAY EXIT THEN
     DUP CELL+ @ SWAP ! ;
@@ -264,10 +268,12 @@ REQUIRE ../numeric/decimal.f
     _JS-BINDING SWAP _JS-NODE >R
     R@ SWAP _JS-PREPEND  R@ _JS-DATA !  R@ _JS-B !  R> ;
 
-\ Immediates and numbers own no storage. Strings and BigInts hold no values.
+\ Immediates and numbers own no storage, and a reference's kind bits are not
+\ part of its node address. Strings and BigInts hold no values.
 : _JS-MARK  ( value ctx -- )
     OVER 256 U< IF 2DROP EXIT THEN
     OVER _JS-NUM-BIAS U< 0= IF 2DROP EXIT THEN
+    SWAP -4 AND SWAP
     OVER _JS-MARKED @ IF 2DROP EXIT THEN
     OVER _JS-MARKED TRUE SWAP !
     OVER _JS-KIND @ DUP JS-STRING = SWAP JS-BIGINT = OR IF 2DROP EXIT THEN
@@ -282,22 +288,48 @@ REQUIRE ../numeric/decimal.f
         R@ _JS-P-SIZE @ +
     REPEAT DROP R> _JS-P-LIVE @ ;
 
+: _JS-MARK-SPAN  ( from to ctx -- )
+    >R BEGIN 2DUP U< WHILE OVER @ R@ _JS-MARK SWAP CELL+ SWAP REPEAT 2DROP R> DROP ;
+\ A frame's pc, environment, target and callee are values or nodes. A
+\ handler's catch target and environment are nodes.
+: _JS-MARK-ACTIVATIONS  ( ctx -- )
+    >R R@ _JS-FRAMES CELL+ @ BEGIN DUP R@ _JS-FRAMES @ U< WHILE
+        DUP @ R@ _JS-MARK  DUP CELL+ @ R@ _JS-MARK
+        DUP 4 CELLS + @ R@ _JS-MARK  DUP 6 CELLS + @ R@ _JS-MARK
+        _JS-FRAME-BYTES + REPEAT DROP
+    R@ _JS-HANDLERS CELL+ @ BEGIN DUP R@ _JS-HANDLERS @ U< WHILE
+        DUP @ R@ _JS-MARK  DUP CELL+ @ R@ _JS-MARK
+        _JS-HANDLER-BYTES + REPEAT DROP R> DROP ;
+
+\ The roots are the realm, the result and pending exception, the running
+\ program and its pc, environment, operand cells, frames and handlers.
+\ Between collections a context may allocate as many bytes as were live
+\ after the last one, and at least _JS-MIN-BUDGET.
+262144 CONSTANT _JS-MIN-BUDGET
 : _JS-COLLECT  ( ctx -- )
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
     R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
-    R@ _JS-ERRORS @ R@ _JS-MARK
+    R@ _JS-ERRORS @ R@ _JS-MARK  R@ _JS-PROGRAM @ R@ _JS-MARK
+    R@ _JS-DECLS @ R@ _JS-MARK  R@ _JS-PC @ R@ _JS-MARK  R@ _JS-ENV @ R@ _JS-MARK
     R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
+    R@ _JS-STACK CELL+ @ R@ _JS-STACK @ R@ _JS-MARK-SPAN  R@ _JS-MARK-ACTIVATIONS
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
         DUP _JS-A @ R@ _JS-MARK  DUP _JS-B @ R@ _JS-MARK  DUP _JS-C @ R@ _JS-MARK
         DUP _JS-D @ R@ _JS-MARK  DUP _JS-E @ R@ _JS-MARK  _JS-F @ R@ _JS-MARK
     REPEAT
     R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
-    R@ BEGIN DUP @ ?DUP WHILE
-        DUP _JS-SWEEP-PAGE IF NIP DUP _JS-P-ROOM? OVER _JS-P-CLASS @ _JS-BUCKET-COUNT < AND
+    0 R@ BEGIN DUP @ ?DUP WHILE
+        DUP _JS-SWEEP-PAGE ?DUP IF OVER _JS-P-SIZE @ * 3 ROLL + -ROT
+            NIP DUP _JS-P-ROOM? OVER _JS-P-CLASS @ _JS-BUCKET-COUNT < AND
             IF DUP R@ _JS-INDEX-PAGE THEN
         ELSE DUP @ 2 PICK ! FREE THEN
-    REPEAT DROP R> DROP ;
+    REPEAT DROP
+    0 R@ _JS-ALLOCATED ! _JS-MIN-BUDGET MAX R> _JS-BUDGET ! ;
+\ The interpreter collects only between instructions, after a jump or a
+\ call, when every value it holds lies in a root.
+: _JS-SAFEPOINT  ( ctx -- )
+    DUP _JS-ALLOCATED @ OVER _JS-BUDGET @ U< IF DROP EXIT THEN _JS-COLLECT ;
 
 : JS-CLOSE  ( ctx -- )
     DUP _JS-RELEASE-SCRATCH DUP _JS-STACK _JS-RELEASE-ARRAY
