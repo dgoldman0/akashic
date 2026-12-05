@@ -34,7 +34,7 @@ REQUIRE heap.f
 : _JS-RADIX-TAKE  ( digit width state -- )
     >R BEGIN DUP WHILE 1- 2DUP RSHIFT 1 AND R@ _JS-RADIX-BIT REPEAT 2DROP R> DROP ;
 : _JS-RADIX-NUM  ( addr units width ctx -- bits )
-    _JS-LINK SWAP _JS-TEMP >R ( addr units width )
+    _JS-LINK SWAP _JS-NODE >R ( addr units width )
     OVER 2 = IF 2DROP DROP R> DROP _JS-QNAN EXIT THEN
     -ROT 2* OVER + SWAP 4 + SWAP ( width cursor end )
     BEGIN 2DUP U< WHILE

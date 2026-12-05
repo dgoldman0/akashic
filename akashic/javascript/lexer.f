@@ -155,7 +155,7 @@ REQUIRE ../text/utf16.f
     _JS-LISTED? IF _JS-RESERVED ELSE _JS-ID THEN ;
 
 : _JS-INTERN-NAME  ( addr len ctx -- operand kind )
-    >R OVER C@ OVER + 2 PICK 2 PICK + 1- C@ 3 * + _JS-BUCKET-COUNT 1- AND
+    >R OVER C@ OVER + 2 PICK 2 PICK + 1- C@ 3 * + _JS-NAME-BUCKETS 1- AND
     CELLS R@ _JS-NAMES + DUP @ BEGIN DUP WHILE
         DUP _JS-B @ 4 PICK 4 PICK _JS-SPELLS? IF
             NIP NIP NIP DUP _JS-B @ SWAP _JS-DATA @ R> DROP EXIT THEN _JS-A @

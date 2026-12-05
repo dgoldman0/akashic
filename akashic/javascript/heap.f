@@ -45,7 +45,8 @@ REQUIRE ../numeric/decimal.f
 12 CELLS CONSTANT _JS-HEADER
 
 \ A context owns its heap, global environment, last result and scratch.
-\ Compilation and execution each use an explicit work stack.
+\ The compiler's registers run from CURSOR to TASKS and from SCOPE to
+\ LVALUE; nested eval saves and restores both blocks.
 : _JS-GLOBAL     ( ctx -- addr )  CELL+ ;
 : _JS-RESULT     ( ctx -- addr )  2 CELLS + ;
 : _JS-GRAY       ( ctx -- addr )  3 CELLS + ;
@@ -56,92 +57,134 @@ REQUIRE ../numeric/decimal.f
 : _JS-TAIL       ( ctx -- addr )  8 CELLS + ;
 : _JS-DECLS      ( ctx -- addr )  9 CELLS + ;
 : _JS-TASKS      ( ctx -- addr )  10 CELLS + ;
-: _JS-STACK      ( ctx -- addr )  11 CELLS + ;
-: _JS-ENV        ( ctx -- addr )  12 CELLS + ;
-: _JS-PC         ( ctx -- addr )  13 CELLS + ;
-: _JS-FRAME      ( ctx -- addr )  14 CELLS + ;
-: _JS-GOBJECT    ( ctx -- addr )  15 CELLS + ;
-: _JS-EXCEPTION  ( ctx -- addr )  16 CELLS + ;
-: JS-ERROR-PHASE ( ctx -- phase )  17 CELLS + @ ;
-: _JS-PHASE      ( ctx -- addr )  17 CELLS + ;
-: _JS-SCOPE      ( ctx -- addr )  18 CELLS + ;
-: _JS-OWNER      ( ctx -- addr )  19 CELLS + ;
-: _JS-BREAK-TARGET ( ctx -- addr )  20 CELLS + ;
-: _JS-STRICT     ( ctx -- addr )  21 CELLS + ;
-: _JS-LVALUE     ( ctx -- addr )  22 CELLS + ;
-: _JS-HANDLERS   ( ctx -- addr )  23 CELLS + ;
-: _JS-FREE-LINKS ( ctx -- addr )  24 CELLS + ;
-: _JS-SCRATCH    ( ctx -- addr )  25 CELLS + ;
-: _JS-ERRORS     ( ctx -- addr )  26 CELLS + ;
-: _JS-ACTIVE     ( ctx -- addr )  27 CELLS + ;
-: _JS-CTORS      ( ctx -- addr )  28 CELLS + ;
+: _JS-ENV        ( ctx -- addr )  11 CELLS + ;
+: _JS-PC         ( ctx -- addr )  12 CELLS + ;
+: _JS-GOBJECT    ( ctx -- addr )  13 CELLS + ;
+: _JS-EXCEPTION  ( ctx -- addr )  14 CELLS + ;
+: JS-ERROR-PHASE ( ctx -- phase )  15 CELLS + @ ;
+: _JS-PHASE      ( ctx -- addr )  15 CELLS + ;
+: _JS-SCOPE      ( ctx -- addr )  16 CELLS + ;
+: _JS-OWNER      ( ctx -- addr )  17 CELLS + ;
+: _JS-BREAK-TARGET ( ctx -- addr )  18 CELLS + ;
+: _JS-STRICT     ( ctx -- addr )  19 CELLS + ;
+: _JS-LVALUE     ( ctx -- addr )  20 CELLS + ;
+: _JS-FREE-LINKS ( ctx -- addr )  21 CELLS + ;
+: _JS-SCRATCH    ( ctx -- addr )  22 CELLS + ;
+: _JS-ERRORS     ( ctx -- addr )  23 CELLS + ;
+: _JS-ACTIVE     ( ctx -- addr )  24 CELLS + ;
+\ The operand stack, call frames and try handlers are arrays, each recorded
+\ as its cursor, base and end.
+: _JS-STACK      ( ctx -- array )  25 CELLS + ;
+: _JS-FRAMES     ( ctx -- array )  28 CELLS + ;
+: _JS-HANDLERS   ( ctx -- array )  31 CELLS + ;
+: _JS-ALLOCATED  ( ctx -- addr )  34 CELLS + ;
+: _JS-BUDGET     ( ctx -- addr )  35 CELLS + ;
+: _JS-CALLING    ( ctx -- addr )  36 CELLS + ;
+: _JS-EXHAUSTED  ( ctx -- addr )  37 CELLS + ;
+: _JS-HAS-ACCESSORS ( ctx -- addr )  38 CELLS + ;
+: _JS-CTORS      ( ctx -- addr )  39 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
 : _JS-WELL-KNOWN ( ctx -- addr )  _JS-CTORS JS-SYMBOL 1+ CELLS + ;
 : _JS-FPROTO     ( ctx -- addr )  _JS-WELL-KNOWN CELL+ ;
 : _JS-DCTOR      ( ctx -- addr )  _JS-FPROTO CELL+ ;
 : _JS-BUCKETS    ( ctx -- addr )  _JS-DCTOR CELL+ ;
-32 CONSTANT _JS-BUCKET-COUNT
-: _JS-HAS-ACCESSORS ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
-: _JS-NAMES      ( ctx -- addr )  _JS-HAS-ACCESSORS CELL+ ;
-: _JS-WS         ( ctx -- ws )  _JS-NAMES _JS-BUCKET-COUNT CELLS + ;
+17 CONSTANT _JS-BUCKET-COUNT
+32 CONSTANT _JS-NAME-BUCKETS
+: _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
+: _JS-WS         ( ctx -- ws )  _JS-NAMES _JS-NAME-BUCKETS CELLS + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
+
+\ Storage comes from KDOS in blocks whose sizes are powers of two from
+\ 4 KiB, because the extended-memory heap never joins free blocks: a freed
+\ page serves the next page, and a larger block splits into whole pages.
+\ Requesting a block's size less 16 bytes fills it, since ALLOCATE adds a
+\ size prefix and rounds to 16 bytes.
+4096 CONSTANT _JS-PAGE-BYTES
+: _JS-POW2-BLOCK  ( bytes -- block )
+    _JS-PAGE-BYTES BEGIN 2DUP U> WHILE 2* REPEAT NIP ;
+: _JS-BLOCK  ( block -- addr )
+    16 - ALLOCATE IF DROP JS-E-MEMORY THROW THEN ;
+
+\ Saved depths are offsets from an array's base, because growth moves it.
+\ Growth doubles the block or takes what is needed, whichever is larger.
+\ An array that cannot grow reports exhausted stack space, which the
+\ interpreter raises as a RangeError.
+10 CONSTANT _JS-E-EXHAUSTED
+: _JS-GROW  ( need array -- )
+    >R R@ @ R@ CELL+ @ - TUCK + 16 +
+    R@ 2 CELLS + @ R@ CELL+ @ - 16 + 2* MAX _JS-POW2-BLOCK 16 -
+    DUP ALLOCATE IF DROP 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
+    R@ CELL+ @ OVER 3 PICK CMOVE R@ CELL+ @ FREE
+    DUP R@ CELL+ ! TUCK + R@ 2 CELLS + ! + R> ! ;
+: _JS-ROOM  ( bytes array -- addr )
+    2DUP @ + OVER 2 CELLS + @ U> IF 2DUP _JS-GROW THEN
+    DUP @ -ROT +! ;
+: _JS-DEPTH  ( array -- offset )  DUP @ SWAP CELL+ @ - ;
+: _JS-DEPTH!  ( offset array -- )  DUP CELL+ @ ROT + SWAP ! ;
+: _JS-RELEASE-ARRAY  ( array -- )  DUP CELL+ @ FREE 3 CELLS 0 FILL ;
+\ An array keeps its first block between evaluations and returns a larger one.
+: _JS-RESET-ARRAY  ( array -- )
+    DUP 2 CELLS + @ OVER CELL+ @ - _JS-PAGE-BYTES 16 - U> IF _JS-RELEASE-ARRAY EXIT THEN
+    DUP CELL+ @ SWAP ! ;
 
 220 CONSTANT _JS-ENVIRONMENT
 221 CONSTANT _JS-BINDING
 222 CONSTANT _JS-LINK
-223 CONSTANT _JS-REFERENCE
 224 CONSTANT _JS-CODE
 
-\ The context obtains storage from KDOS in pages. Slots of the same size
-\ share a page, so a collection can return an empty page in one operation.
-: _JS-PAGE-SPACE  ( minimum preferred -- base bytes )
-    OVER MAX DUP ALLOCATE IF 2DROP DUP ALLOCATE IF JS-E-MEMORY THROW THEN
-    ELSE ROT DROP THEN SWAP ;
+\ A page holds slots of one class. Its header links it among the context's
+\ pages, then holds its next unused slot, end, slot size, free slots, live
+\ count, the next page of its class with room, and its class.
 : _JS-P-END   ( page -- addr )  2 CELLS + ;
 : _JS-P-SIZE  ( page -- addr )  3 CELLS + ;
 : _JS-P-FREE  ( page -- addr )  4 CELLS + ;
 : _JS-P-LIVE  ( page -- addr )  5 CELLS + ;
 : _JS-P-NEXT  ( page -- addr )  6 CELLS + ;
-7 CELLS CONSTANT _JS-P-HEADER
+: _JS-P-CLASS ( page -- addr )  7 CELLS + ;
+8 CELLS CONSTANT _JS-P-HEADER
 
-\ Bucket chains contain pages with free slots. Slot sizes that hash to the
-\ same bucket share its list. The collector still visits every allocated page.
-: _JS-SIZE-BUCKET  ( size ctx -- addr )
-    _JS-BUCKETS SWAP 5 RSHIFT _JS-BUCKET-COUNT 1- AND CELLS + ;
+\ A node's size rounds up to a slot class: 32-byte steps to 256 bytes, then
+\ four classes per doubling. Classes below _JS-BUCKET-COUNT share 4 KiB
+\ pages; a larger node gets a block of its own.
+: _JS-SLOT  ( bytes -- slot class )
+    DUP 257 U< IF 31 + -32 AND DUP 5 RSHIFT EXIT THEN
+    9 SWAP 512 BEGIN 2DUP U> WHILE 2* ROT 4 + -ROT REPEAT
+    3 RSHIFT TUCK 1- + OVER NEGATE AND TUCK SWAP / 5 - ROT + ;
+
+\ A class's bucket lists its pages with free slots. The collector still
+\ visits every page.
 : _JS-INDEX-PAGE  ( page ctx -- )
-    OVER _JS-P-SIZE @ SWAP _JS-SIZE-BUCKET
-    2DUP @ SWAP _JS-P-NEXT ! ! ;
+    OVER _JS-P-CLASS @ CELLS SWAP _JS-BUCKETS + 2DUP @ SWAP _JS-P-NEXT ! ! ;
 : _JS-P-ROOM?  ( page -- flag )
     DUP _JS-P-FREE @ IF DROP TRUE EXIT THEN
     DUP CELL+ @ OVER _JS-P-SIZE @ + SWAP _JS-P-END @ U> 0= ;
-
-: _JS-GROW-PAGE  ( size preferred ctx -- page )
-    >R OVER _JS-P-HEADER + SWAP _JS-PAGE-SPACE OVER + OVER _JS-P-END !
-    TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
-    0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R@ ! DUP R> _JS-INDEX-PAGE ;
-: _JS-PAGE-FOR  ( size ctx -- page )
-    >R 4096 OVER R@ _JS-SIZE-BUCKET BEGIN DUP @ ?DUP WHILE
-        DUP _JS-P-ROOM? IF
-            DUP _JS-P-SIZE @ 4 PICK = IF NIP NIP NIP R> DROP EXIT THEN NIP _JS-P-NEXT
-        ELSE DUP _JS-P-SIZE @ 4 PICK = IF DUP _JS-P-END @ OVER - 2* 65536 MIN
-            3 ROLL MAX -ROT THEN _JS-P-NEXT @ OVER ! THEN
-    REPEAT DROP R> _JS-GROW-PAGE ;
+: _JS-GROW-PAGE  ( slot class block ctx -- page )
+    >R DUP _JS-BLOCK TUCK + 16 - OVER _JS-P-END !
+    TUCK _JS-P-CLASS ! TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
+    0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R> ! ;
+: _JS-PAGE-FOR  ( slot class ctx -- page )
+    >R DUP _JS-BUCKET-COUNT < IF
+        DUP CELLS R@ _JS-BUCKETS + BEGIN DUP @ ?DUP WHILE
+            DUP _JS-P-ROOM? IF NIP NIP NIP R> DROP EXIT THEN
+            _JS-P-NEXT @ OVER ! REPEAT DROP
+        _JS-PAGE-BYTES R@ _JS-GROW-PAGE DUP R> _JS-INDEX-PAGE EXIT THEN
+    OVER _JS-P-HEADER + 16 + _JS-POW2-BLOCK ROT DROP
+    DUP _JS-P-HEADER - 16 - -ROT R> _JS-GROW-PAGE ;
 : _JS-ALLOC  ( extra kind ctx -- node )
     >R SWAP DUP 0x7FFFFFFFFFFFF000 _JS-HEADER - U> IF JS-E-MEMORY THROW THEN
-    _JS-HEADER + 31 + -32 AND R> _JS-PAGE-FOR DUP _JS-P-FREE @ ?DUP IF
+    _JS-HEADER + _JS-SLOT OVER R@ _JS-ALLOCATED +! R> _JS-PAGE-FOR
+    DUP _JS-P-FREE @ ?DUP IF
         TUCK @ SWAP _JS-P-FREE ! ELSE DUP CELL+ @ SWAP DUP _JS-P-SIZE @ SWAP CELL+ +! THEN
     DUP _JS-HEADER 0 FILL TUCK _JS-KIND ! ;
 
 : _JS-NODE  ( kind ctx -- node )  0 -ROT _JS-ALLOC ;
 
-\ Tokens, continuations and VM stack entries expire together at the end of
-\ JS-EVAL. A page holds a link, a next-slot pointer and its end address.
-\ When a whole page will not fit, request room for one slot.
+\ Compiler temporaries live in scratch pages, which return to KDOS when
+\ their compilation ends. A page holds a link, a next-slot pointer and its
+\ end address.
 : _JS-SCRATCH-PAGE  ( ctx -- page )
-    >R _JS-HEADER 3 CELLS + R@ _JS-SCRATCH @ ?DUP IF DUP _JS-P-END @ SWAP - 2* 65536 MIN
-        ELSE 4096 THEN _JS-PAGE-SPACE OVER + OVER _JS-P-END !
-    DUP 3 CELLS + OVER CELL+ !
-    R@ _JS-SCRATCH @ OVER ! DUP R> _JS-SCRATCH ! ;
+    >R _JS-PAGE-BYTES DUP _JS-BLOCK TUCK + 16 - OVER _JS-P-END !
+    DUP 3 CELLS + OVER CELL+ !  R@ _JS-SCRATCH @ OVER ! DUP R> _JS-SCRATCH ! ;
 : _JS-TEMP  ( kind ctx -- node )
     DUP _JS-SCRATCH @ ?DUP IF
         DUP CELL+ @ _JS-HEADER + OVER 2 CELLS + @ U> IF DROP _JS-SCRATCH-PAGE ELSE NIP THEN
@@ -251,9 +294,12 @@ REQUIRE ../numeric/decimal.f
     REPEAT
     R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
     R@ BEGIN DUP @ ?DUP WHILE
-        DUP _JS-SWEEP-PAGE IF NIP DUP _JS-P-ROOM? IF DUP R@ _JS-INDEX-PAGE THEN
+        DUP _JS-SWEEP-PAGE IF NIP DUP _JS-P-ROOM? OVER _JS-P-CLASS @ _JS-BUCKET-COUNT < AND
+            IF DUP R@ _JS-INDEX-PAGE THEN
         ELSE DUP @ 2 PICK ! FREE THEN
     REPEAT DROP R> DROP ;
 
 : JS-CLOSE  ( ctx -- )
-    DUP _JS-RELEASE-SCRATCH DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;
+    DUP _JS-RELEASE-SCRATCH DUP _JS-STACK _JS-RELEASE-ARRAY
+    DUP _JS-FRAMES _JS-RELEASE-ARRAY DUP _JS-HANDLERS _JS-RELEASE-ARRAY
+    DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;
