@@ -24,6 +24,11 @@ REQUIRE ../numeric/decimal.f
 8 CONSTANT JS-BIGINT
 9 CONSTANT JS-SYMBOL
 
+\ Property binding flags supplement the initialized and read-only bits.
+16 CONSTANT _JS-ACCESSOR
+32 CONSTANT _JS-NONCONFIG
+64 CONSTANT _JS-NONENUM
+
 \ A reclaimed slot and a node on the marking worklist have separate links.
 \ A through F are traced. DATA holds bits, flags or a count.
 : _JS-GRAY-LINK  ( node -- addr )  CELL+ ;
@@ -76,7 +81,8 @@ REQUIRE ../numeric/decimal.f
 : _JS-DCTOR      ( ctx -- addr )  _JS-FPROTO CELL+ ;
 : _JS-BUCKETS    ( ctx -- addr )  _JS-DCTOR CELL+ ;
 32 CONSTANT _JS-BUCKET-COUNT
-: _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
+: _JS-HAS-ACCESSORS ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
+: _JS-NAMES      ( ctx -- addr )  _JS-HAS-ACCESSORS CELL+ ;
 : _JS-WS         ( ctx -- ws )  _JS-NAMES _JS-BUCKET-COUNT CELLS + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
@@ -150,7 +156,8 @@ REQUIRE ../numeric/decimal.f
 : _JS-TEXT  ( name -- addr len )  DUP _JS-HEADER + SWAP _JS-DATA @ ;
 : _JS-NAME=  ( name1 name2 -- flag )
     2DUP = IF 2DROP TRUE EXIT THEN
-    2DUP _JS-TAG JS-STRING <> SWAP _JS-TAG JS-STRING <> OR IF 2DROP FALSE EXIT THEN
+    2DUP _JS-KIND @ JS-SYMBOL = SWAP _JS-KIND @ JS-SYMBOL = OR IF 2DROP FALSE EXIT THEN
+    2DUP _JS-DATA @ SWAP _JS-DATA @ <> IF 2DROP FALSE EXIT THEN
     >R _JS-TEXT R> _JS-TEXT COMPARE 0= ;
 
 : _JS-STRING-SPACE  ( bytes ctx -- str )

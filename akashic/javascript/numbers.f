@@ -2,14 +2,19 @@
 PROVIDED akashic-js-numbers
 REQUIRE values.f
 
+: _JS-READONLY-PROP  ( value key object configurable? ctx -- )
+    >R IF 7 _JS-NONENUM OR ELSE 7 _JS-NONENUM OR _JS-NONCONFIG OR THEN
+    SWAP _JS-D R> _JS-ADD-BINDING _JS-C ! ;
 : _JS-FIXED-PROP  ( value key object ctx -- )
-    >R _JS-D 7 SWAP R> _JS-ADD-BINDING _JS-C ! ;
+    FALSE SWAP _JS-READONLY-PROP ;
 : _JS-FIXED-NAME  ( value object addr len ctx -- )
     DUP >R _JS-COPY-NAME SWAP R> _JS-FIXED-PROP ;
+: _JS-METADATA!  ( value object addr len ctx -- )
+    DUP >R _JS-COPY-NAME SWAP TRUE R> _JS-READONLY-PROP ;
 : _JS-NATIVE-FUNCTION  ( kind arity addr len ctx -- fn )
     >R R@ _JS-COPY-NAME JS-FUNCTION R@ _JS-PLAIN
-    2DUP S" name" R@ _JS-FIXED-NAME NIP
-    SWAP S>F64 R@ _JS-NUM OVER S" length" R@ _JS-FIXED-NAME
+    2DUP S" name" R@ _JS-METADATA! NIP
+    SWAP S>F64 R@ _JS-NUM OVER S" length" R@ _JS-METADATA!
     TUCK _JS-DATA ! R> DROP ;
 : _JS-NATIVE-METHOD  ( object kind arity addr len ctx -- )
     DUP >R _JS-NATIVE-FUNCTION S" name" R@ _JS-COPY-NAME OVER _JS-OWN _JS-C @ ROT R> _JS-PROP! ;

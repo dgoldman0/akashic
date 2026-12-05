@@ -1,6 +1,22 @@
 # Test262 addition and multiplication in Akashic
 
-The next milestone covers every test in the addition and multiplication directories at Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. The two families exercise the same operand evaluation machinery. Addition also chooses between numeric addition and string concatenation after converting its operands. Of the 88 official files, one multiplication case already belongs to the starter set, so this selection adds 87 files. [Case list](test262-operators.txt) · [Upstream addition](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/expressions/addition) · [Upstream multiplication](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/expressions/multiplication)
+This milestone covers every test in the addition and multiplication directories at Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. The two families exercise the same operand evaluation machinery. Addition also chooses between numeric addition and string concatenation after converting its operands. Of the 88 official files, one multiplication case already belongs to the starter set, so this selection adds 87 files. [Case list](test262-operators.txt) · [Upstream addition](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/expressions/addition) · [Upstream multiplication](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test/language/expressions/multiplication)
+
+## Accepted guest result
+
+Akashic passed all 88 official files and all 174 required executions on the native MegaPad simulator at `95d0c6a3` in project run `20261204-201314.936-4f56`. The same run passed all 25 local checks, including the counter and numeric built-in check on the instruction emulator. The unit took 86.6 seconds and peaked at 166 MiB.
+
+| Operator | Official files passing | Required executions passing |
+| --- | ---: | ---: |
+| Addition | 48 of 48 | 95 of 95 |
+| Multiplication | 40 of 40 | 79 of 79 |
+| Total | 88 of 88 | 174 of 174 |
+
+Each file runs as one complete Script in each required mode, using the pinned upstream assertions. Both `bigint-arithmetic.js` files have a ceiling of 20 million guest steps per execution. They contain 306 addition assertions and 153 multiplication assertions. Both `bigint-toprimitive.js` files have a ceiling of 10 million steps and each contains 44 assertions about conversion methods, return values and exceptions. The other 84 files use the five-million-step ceiling.
+
+Each conformance execution starts on a fresh machine and in a fresh realm, so earlier files cannot consume its harness-loading budget through their allocation history. A separate local check calls a retained closure across 200 evaluations on one machine and verifies that temporary code storage is reused. In a sweep that reused the machine across cases, one harness load exhausted its step budget after many realm lifetimes. Sustained allocator performance across that workload remains open.
+
+The closing run `20261204-201530.768-5669` passed all 21 executions of the 11-file starter set, the same 25 local checks and the architecture inventory. The sandbox structure check reused its matching pass from `20261204-200906.641-4427`, recorded with Akashic `45e7904a` plus working changes, fantasy-engine `36780570`, LM1 `800cf80c` and MegaPad `95d0c6a3`.
 
 ## Initial guest results
 
@@ -30,7 +46,7 @@ The complete selection gained 30 passing files. Beyond the 18 arithmetic edge ca
 
 The 18-file numeric check ran in `20261204-192751.773-cf83` and the complete operator selection in `20261204-192817.196-d0b5`, on MegaPad `95d0c6a3`. The 11 official starter files passed all 21 executions in `20261204-192956.927-d4fe`. All three selections passed the 18 local engine and harness checks. The starter run also verified the numeric built-ins on the instruction emulator. After checking `isNaN(undefined)` and converting a boxed six, the guest returned the binary64 bit pattern `0x0000000000000001` for `Number.MIN_VALUE` over its serial port.
 
-Of the 45 remaining files, 18 construct a Boolean or String object. Implementing `new Boolean(value)` and `new String(value)` with their primitive conversion methods would let those files exercise their mixed operands. Other remaining cases use `eval`, the `Object` constructor, `Symbol` or `BigInt`. [Boxed Boolean operands](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A3.1_T1.1.js) · [Boxed String operands](../../local_testing/fixtures/test262/test/language/expressions/multiplication/S11.5.1_A3_T1.3.js)
+At that stage, 18 of the 45 remaining files needed the Boolean or String constructor, and other cases depended on `eval`, the `Object` constructor, `Symbol` or `BigInt`. [Boxed Boolean operands](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A3.1_T1.1.js) · [Boxed String operands](../../local_testing/fixtures/test262/test/language/expressions/multiplication/S11.5.1_A3_T1.3.js)
 
 ## Primitive wrappers
 
@@ -40,7 +56,7 @@ Run `20261204-193556.237-e4f3` passed 63 of 88 files in all required modes, acco
 
 Run `20261204-194528.677-ff93` passed 66 of 88 files and 130 of 174 executions. Both mixed BigInt/Number files and the BigInt string-concatenation file passed. The two larger arithmetic scripts, with 306 addition assertions and 153 multiplication assertions, reached the simulator's five-million-step limit in both modes. All 20 local checks passed, including the signed 242-bit product and its decimal spelling. The starter and architecture checks ran in `20261204-194646.550-053f`.
 
-The two long arithmetic files have a budget of 20 million guest steps per execution. Run `20261204-194741.514-07d2` passed the multiplication script in both modes, taking the total to 67 files and 132 executions. The addition script reached the new limit. Other files retain the five-million-step budget.
+The two long arithmetic files have a budget of 20 million guest steps per execution. Run `20261204-194741.514-07d2` passed the multiplication script in both modes, taking the total to 67 files and 132 executions. The addition script reached the new limit. The other files used the five-million-step budget in that run.
 
 ## Symbol conversion and property keys
 
@@ -64,4 +80,4 @@ From the fantasy-engine checkout, run the complete operator selection in the Jav
 AKASHIC_TEST262_GROUP=operators python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine
 ```
 
-The command reports failure until every selected file passes. Set `AKASHIC_TEST262_GROUP=number` to run the 18 numeric edge cases. Omitting the variable runs the starter selection. Each selection also runs the local engine and harness checks.
+Set `AKASHIC_TEST262_GROUP=number` to run the 18 numeric edge cases. Omitting the variable runs the starter selection. Each selection also runs the local engine and harness checks.

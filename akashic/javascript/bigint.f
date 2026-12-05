@@ -24,7 +24,18 @@ REQUIRE number-text.f
         I 3 PICK _JS-LIMB DUP @ 3 PICK * ROT +
         DUP 0xFFFFFFFF AND ROT ! 32 RSHIFT
     LOOP NIP ?DUP IF OVER _JS-DATA @ 2 PICK _JS-LIMB ! 1 OVER _JS-DATA +! THEN DROP ;
+: _JS-HEX-LIMB  ( addr digits -- u )
+    OVER + SWAP 0 -ROT BEGIN 2DUP U> WHILE
+        DUP C@ _JS-RADIX-DIGIT DUP 16 U< 0= IF JS-E-SYNTAX THROW THEN
+        3 ROLL 4 LSHIFT OR -ROT 1+
+    REPEAT 2DROP ;
+: _JS-BIG-HEX  ( addr digits ctx -- big )
+    >R DUP 7 + 8 / R> _JS-BIG-SPACE DUP _JS-DATA @ 0 ?DO
+        OVER I 8 * - 8 MIN 3 PICK 3 PICK + I 8 * - OVER - SWAP _JS-HEX-LIMB
+        I 2 PICK _JS-LIMB !
+    LOOP NIP NIP _JS-BIG-TRIM ;
 : _JS-BIG-PARSE  ( addr digits radix ctx -- big )
+    OVER 16 = IF NIP _JS-BIG-HEX EXIT THEN
     >R OVER 7 + 8 / R> _JS-BIG-SPACE >R 0 R@ _JS-DATA !
     -ROT OVER + SWAP BEGIN 2DUP U> WHILE
         DUP C@ _JS-RADIX-DIGIT DUP 4 PICK U< 0= IF JS-E-SYNTAX THROW THEN

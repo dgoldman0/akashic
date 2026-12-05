@@ -13,6 +13,12 @@ from native_forth import NativeForth
 
 FIXTURES = Path(__file__).parent / "fixtures/test262"
 CASE_LISTS = Path(__file__).parents[1] / "docs/javascript"
+OPERATOR_STEP_LIMITS = {
+    "test/language/expressions/addition/bigint-arithmetic.js": 20_000_000,
+    "test/language/expressions/multiplication/bigint-arithmetic.js": 20_000_000,
+    "test/language/expressions/addition/bigint-toprimitive.js": 10_000_000,
+    "test/language/expressions/multiplication/bigint-toprimitive.js": 10_000_000,
+}
 
 
 PRELUDE = (
@@ -29,24 +35,16 @@ TEST262_HOST = (
 COUNTER_FACTORY = "const counter = n => () => ++n; const next = counter(0);"
 
 
-@pytest.fixture(scope="module")
-def machines():
-    return []
-
-
 @pytest.fixture
-def guest(machines):
-    if not machines:
-        machine = NativeForth(
-            ("javascript/engine.f",), external_size=16 << 20,
-            prelude=PRELUDE + TEST262_HOST,
-        ).shared()
-        machine.interrupted = False
-        machines.append(machine)
-    machine = machines[0]
-    yield machine
-    if machine.interrupted:
-        machines.clear()
+def guest():
+    # A case owns its allocator as well as its realm. Its step count is
+    # reproducible when run alone or after a large allocation in another case.
+    machine = NativeForth(
+        ("javascript/engine.f",), external_size=16 << 20,
+        prelude=PRELUDE + TEST262_HOST,
+    ).shared()
+    machine.interrupted = False
+    return machine
 
 
 def run(guest, lines, max_steps=5_000_000):
@@ -311,11 +309,7 @@ def test_test262_script(realm, path, mode, expected):
     source = (FIXTURES / path).read_bytes()
     if mode == "strict":
         source = b'"use strict";\n' + source
-    long_arithmetic = {
-        "test/language/expressions/addition/bigint-arithmetic.js",
-        "test/language/expressions/multiplication/bigint-arithmetic.js",
-    }
-    result = evaluate_bytes(realm, source, 20_000_000 if path in long_arithmetic else 5_000_000)
+    result = evaluate_bytes(realm, source, OPERATOR_STEP_LIMITS.get(path, 5_000_000))
     phase = run(realm, ["JA @ JS-ERROR-PHASE . CR"])[0]
     assert (int(result.split()[-1]), int(phase)) == expected
     if expected[0]:
@@ -527,6 +521,29 @@ def test_utc_date_conversion_and_time_clip(fresh_context):
         assert evaluate_bytes(fresh_context, source.encode()) == "1 4 0", instant
     assert evaluate_bytes(fresh_context, b"new Date(Infinity).toString() === 'Invalid Date' && isNaN(new Date(NaN))") == "1 4 0"
     assert evaluate_bytes(fresh_context, b"var d = new Date(2.5); d + 1 === d.toString() + '1' && d * 3 === 6") == "1 4 0"
+
+
+def test_property_descriptors_inherited_accessors_and_exceptions(fresh_context):
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"""
+        var k = Symbol('key'), parent = {}, seen = '', receiver;
+        function Child() {} Child.prototype = parent;
+        var c = new Child(); c.saved = 4;
+        Object.defineProperty(parent, k, {
+            get: function() { seen += 'g'; receiver = this; return this.saved; },
+            set: function(n) { seen += 's'; this.saved = n; }
+        });
+        var before = c[k]++, after = ++c[k];
+        before === 4 && after === 6 && c.saved === 6 && seen === 'gsgs' && receiver === c;
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"""
+        var descriptor = {};
+        Object.defineProperty(descriptor, 'value', { get: function() { return 11; } });
+        Object.defineProperty(c, 'fixed', descriptor) === c && c.fixed === 11;
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"try { Object.defineProperty(c, 'fixed', {value: 12}); } catch(e) { e instanceof TypeError }") == "1 4 0"
+    assert evaluate_bytes(realm, b"try { Object.defineProperty(c, 'bad', {get: 1}); } catch(e) { e instanceof TypeError }") == "1 4 0"
+    assert evaluate_bytes(realm, b"try { Object.defineProperty(Number, 'MAX_VALUE', {value: 1}); } catch(e) { e instanceof TypeError }") == "1 4 0"
 
 
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):

@@ -11,7 +11,7 @@ REQUIRE ../utils/datetime.f
     DUP _JS-FN-DATE-VALUE 0 S" getTime" R@ _JS-NATIVE-METHOD
     DUP _JS-FN-DATE-TEXT 0 S" toString" R@ _JS-NATIVE-METHOD
     _JS-FN-DATE-PRIM 1 S" [Symbol.toPrimitive]" R@ _JS-NATIVE-FUNCTION
-    R@ _JS-TO-PRIM-KEY ROT R@ _JS-FIXED-PROP DUP R> _JS-DCTOR ! ;
+    R@ _JS-TO-PRIM-KEY ROT TRUE R@ _JS-READONLY-PROP DUP R> _JS-DCTOR ! ;
 : _JS-DATE-VALUE  ( object -- number )
     DUP _JS-TAG JS-OBJECT <> IF JS-E-TYPE THROW THEN _JS-B @ DUP 0= IF JS-E-TYPE THROW THEN ;
 : _JS-TIME-CLIP  ( bits -- bits' )

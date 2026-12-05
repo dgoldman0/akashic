@@ -31,6 +31,7 @@ REQUIRE bigint.f
 26 CONSTANT _JS-FN-DATE-VALUE
 27 CONSTANT _JS-FN-DATE-TEXT
 28 CONSTANT _JS-FN-DATE-PRIM
+29 CONSTANT _JS-FN-DEFINE-PROPERTY
 
 : _JS-BOOL  ( flag ctx -- value )
     JS-BOOLEAN SWAP _JS-NODE TUCK _JS-DATA ! ;
@@ -199,6 +200,9 @@ REQUIRE bigint.f
     DUP >R _JS-COPY-NAME SWAP R> _JS-PROP! ;
 : _JS-OWN-NAME!  ( value obj addr len ctx -- )
     DUP >R _JS-COPY-NAME SWAP R> _JS-NEW-PROP _JS-C ! ;
+: _JS-LITERAL-PROP!  ( value key obj ctx -- )
+    >R 2DUP _JS-OWN ?DUP IF NIP NIP ELSE R@ _JS-NEW-PROP THEN
+    2 OVER _JS-DATA ! _JS-C ! R> DROP ;
 
 \ Realm-owned intrinsic constructors keep their identity when a script replaces
 \ a global binding. Create the error prototypes when the realm first needs them.
