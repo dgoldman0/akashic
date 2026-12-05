@@ -7,6 +7,9 @@ PRELUDE = (
     "GUARD MAIL-GUARD",
     ": MAIL-EQUAL DROP COMPARE 0= ;",
     ": MAIL-EQUAL-XT ['] MAIL-EQUAL ;",
+    "VARIABLE MAIL-FAULT-POINT",
+    ": MAIL-FAULT 2DROP MAIL-FAULT-POINT @ = IF PERSIST-S-FAULT ELSE 0 THEN ;",
+    ": MAIL-FAULT-XT ['] MAIL-FAULT ;",
 )
 
 
@@ -27,11 +30,11 @@ class MailVolume:
             assert g.call("VFS-CLOSE?", fd) == 0
         self.store, self.work = g.record("PSTORE-SIZE"), g.record("PSTORE-WORK-SIZE")
         self.d = g.record("DELIVERY-SIZE")
-        buffer = g.reserve(record_size+128)
-        assert g.call("PSTORE-WORK-INIT", buffer, record_size+128, self.work) == 0
+        buffer = g.reserve(record_size + 128)
+        assert g.call("PSTORE-WORK-INIT", buffer, record_size + 128, self.work) == 0
         paths = [v for pair in self.paths for v in pair]
-        assert g.call("PSTORE-INIT", *paths, g.put(b"Akashic station mailbox".ljust(32,b" ")),
-                      record_size, self.vfs, 0, 0, g.call("MAIL-GUARD"), 0, 0, self.store) == 0
+        assert g.call("PSTORE-INIT", *paths, g.put(b"Akashic station mailbox".ljust(32, b" ")),
+                      record_size, self.vfs, 0, 0, g.call("MAIL-GUARD"), g.call("MAIL-FAULT-XT"), 0, self.store) == 0
         assert g.call("PSTORE-PROVISION", self.store, self.work) == 0
         assert g.call("PSTORE-OPEN", self.store, self.work) == (0 if files else 1)
         assert g.call("DELIVERY-OPEN", self.store, self.work, limit, self.d) == 0
@@ -39,7 +42,7 @@ class MailVolume:
     def files(self):
         g = self.g
         result = {}
-        for name, (a,n) in zip(FILES, self.paths):
+        for name, (a, n) in zip(FILES, self.paths):
             fd = g.call("VFS-OPEN", a, n, self.vfs)
             if fd:
                 size = g.call("VFS-SIZE", fd)

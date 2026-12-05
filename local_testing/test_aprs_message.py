@@ -49,8 +49,8 @@ def test_malformed_input_preserves_previous_view(guest):
 def test_unrepresentable_message_preserves_output(guest):
     g = guest
     msg, out = g.record("APRS-MESSAGE-SIZE"), g.put(b"!"*84)
-    for kind, body, number in [(0,b"ack1",b""), (0,b"~",b""), (1,b"text",b"1"), (2,b"",b""), (9,b"",b"1")]:
+    for kind, body, number in [(0, b"ack1", b""), (0, b"~", b""), (1, b"text", b"1"), (2, b"", b""), (9, b"", b"1")]:
         g.call("APRS-MESSAGE!", kind, g.put(b"X"), 1, g.put(body), len(body), g.put(number),
                len(number), msg, results=0)
-        assert g.call("APRS-MESSAGE-ENCODE", msg, out, 84, results=2) == (0,-24)
+        assert g.call("APRS-MESSAGE-ENCODE", msg, out, 84, results=2) == (0, -24)
         assert g.read(out, 84) == b"!"*84

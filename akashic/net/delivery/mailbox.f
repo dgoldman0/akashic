@@ -115,7 +115,7 @@ PROVIDED akashic-delivery-mailbox
     0= IF R> DROP 0 PERSIST-S-INVALID EXIT THEN
     ['] _DM-QUEUE -1 R@ _DI-TRANSACT R> _DM-RESULT ;
 
-: DELIVERY-RECEIVE ( key n payload n now remember-until same-envelope-xt context d -- id status )
+: DELIVERY-RECEIVE ( key n payload n now remember-until same: delivery-equal context d -- id status )
     >R R@ _DI.CONTEXT ! R@ _DI.COMPARE ! R@ _DI.UNTIL ! R@ _DI.NOW ! R@ _DI.DATA$ 2! R@ _DI.KEY$ 2!
     R@ _DM-ARGS? R@ _DI.COMPARE @ 0<> AND 0= IF R> DROP 0 PERSIST-S-INVALID EXIT THEN
     ['] _DM-RECEIVE -1 R@ _DI-TRANSACT R> _DM-RESULT ;

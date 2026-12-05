@@ -3,10 +3,13 @@
 REQUIRE ../../persistence/btree.f
 PROVIDED akashic-delivery-index
 
+( kind: delivery-action xt( delivery -- ) )
+( kind: delivery-equal xt( previous: span incoming: span context -- same: flag ) )
+
 : _DI.STORE ( d -- a ) ;
 : _DI.WORK ( d -- a ) CELL+ ;
 : _DI.LIMIT ( d -- a ) 2 CELLS + ;
-: _DI.ACTION ( d -- a ) 3 CELLS + ;
+: _DI.ACTION ( d -- holds: delivery-action ) 3 CELLS + ;
 : _DI.DIRTY ( d -- a ) 4 CELLS + ;
 : _DI.ID ( d -- a ) 5 CELLS + ;
 : _DI.NOW ( d -- a ) 6 CELLS + ;
@@ -14,7 +17,7 @@ PROVIDED akashic-delivery-index
 : _DI.INTERVAL ( d -- a ) 8 CELLS + ;
 : _DI.KEY$ ( d -- pair ) 9 CELLS + ;
 : _DI.DATA$ ( d -- pair ) 11 CELLS + ;
-: _DI.COMPARE ( d -- a ) 13 CELLS + ;
+: _DI.COMPARE ( d -- holds: delivery-equal ) 13 CELLS + ;
 : _DI.EVENT ( d -- a ) 14 CELLS + ;
 : _DI.NUMBER ( d -- a ) 15 CELLS + ;
 : _DI.KEY ( d -- a ) 16 CELLS + ;
@@ -77,7 +80,7 @@ PROVIDED akashic-delivery-index
 : _DI-RUN ( d -- )
     DUP _DI-LOAD DUP DUP _DI.ACTION @ EXECUTE
     DUP _DI.DIRTY @ IF _DI-SAVE ELSE DROP THEN ;
-: _DI-TRANSACT ( xt write? d -- status )
+: _DI-TRANSACT ( action: delivery-action write? d -- status )
     >R SWAP R@ _DI.ACTION ! 0 R@ _DI.DIRTY !
     IF R@ _DI-PAIR PSTORE-BEGIN ELSE R@ _DI-PAIR PSTORE-BEGIN-READ THEN
     ?DUP IF R> DROP EXIT THEN

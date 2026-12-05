@@ -191,6 +191,8 @@ message and withhold the application-level acknowledgement. Cross-check the
 connected exchange with an independent peer and decode the APRS position,
 telemetry and text examples from the published specification.
 
+**Addressed text and durable delivery qualified in software.** A headless station queues an APRS message while disconnected, carries it over either the native modem or a KISS frame port, and keeps its inbox and outbox on Akashic’s transactional store. The lost-acknowledgement trial recovered one inbox entry and both send attempts across cold restart. A full receiver disk withheld its acknowledgement until space returned. The station operator can inspect messages and attempts in a dedicated MegaPad disk image. Position reports, telemetry and connected AX.25 remain planned. [Station interfaces and qualification](aprs-station.md)
+
 Further modes enter one at a time, with an independent recording or peer
 and a reason to build the underlying primitive. The following choices stay
 open through this stage.

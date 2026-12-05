@@ -1,0 +1,46 @@
+# Addressed APRS messaging
+
+A station can queue text while its modem is disconnected. When a frame port becomes available, it sends an AX.25 unnumbered information frame and records each handoff. A numbered APRS acknowledgement from the addressed station completes the exchange. The same station accepts frames from the Bell 202 software modem, a KISS terminal node controller or the packet monitor’s retained observations. A composition explicitly chooses which frames to feed into the station. Opening a recording for inspection has no transmission side effect.
+
+## The message on the wire
+
+The AX.25 source identifies the sender, including its station suffix. The AX.25 destination can be `APRS`. The intended recipient appears inside the information field, padded to nine bytes. For example, N0CALL-14 can send `:NOCALL   :Testing{003` and NOCALL can answer `:N0CALL-14:ack003`. The station matches the source and case-sensitive message number and checks the incoming addressee against its own callsign. Two stations may use the same number independently. [APRS Protocol Reference 1.0.1, chapter 14](https://www.aprs.org/doc/APRS101.PDF#page=81)
+
+`net/aprs/message.f` provides `APRS-MESSAGE-DECODE`, which returns a view of the supplied information bytes, and `APRS-MESSAGE-ENCODE`, which writes into a caller-sized buffer. The view contains the addressee, text, optional number and kind. The codec supports up to 67 printable text characters and one to five alphanumeric characters in a number. It recognizes the `ack` and `rej` forms. An unnumbered text with precisely the spelling of a protocol receipt is ambiguous on the wire and its encoder returns an error. An explicit number makes that text representable. A short output reports the required length and preserves the caller’s buffer.
+
+## Durable delivery
+
+`net/delivery/mailbox.f` takes an open Akashic persistence store, its authority workspace, a volume allowance in bytes and caller-owned `DELIVERY-SIZE` bytes of aligned memory. The store owns four caller-selected filesystem paths for pages, segments and two alternating publication roots. Its segment record allowance must accommodate the application’s largest envelope. Each operation runs on a serialized mailbox descriptor. An application can bind an opaque owner identity to prevent another endpoint from adopting the mailbox. [Transactional storage](../persistence/storage.md)
+
+A new inbox or outbox item gets a positive local identity. Its checked segment retains the original envelope. A copy-on-write B+tree indexes local identities, mailbox order, incoming and outgoing peer correlations, retry times, expiry times and individual attempts. Each mutation publishes the changed keys and application root together. Both mailbox cursors seek directly after the previous local identity. Separate deadline indexes let an offline station expire a short-lived message even while earlier messages await a modem.
+
+| Guest operation | Result available to a caller |
+| --- | --- |
+| `DELIVERY-NEXT-IN` and `DELIVERY-NEXT-OUT` | Pass zero to start or the previous identity to continue. A zero result ends the mailbox. |
+| `DELIVERY-PAYLOAD` and `DELIVERY-STATUS` | The stored envelope, state, number of attempts, state time or next deadline, and expiry. Copy the borrowed envelope before the next store operation. For an inbox entry, the two times are its acceptance time and the end of its duplicate window. |
+| `DELIVERY-ATTEMPT` | The start, local confirmation time and outcome of one numbered handoff. An unknown outcome has no confirmation time. |
+| `DELIVERY-DUE` and `DELIVERY-EXPIRING` | The earliest eligible local identity at the supplied time for an online or offline station. |
+| `DELIVERY-USAGE` | Committed page bytes, committed segment bytes, the allowance for two root slots, and the configured byte limit. |
+
+The sender commits a claimed attempt as **unknown** before the frame leaves the mailbox. A confirmed local handoff changes that attempt to **submitted**. A definite local refusal has its own status. An interrupted or partially written transport keeps the unknown outcome. After restart the original retry deadline and on-air number still apply. A peer receipt can settle a previously submitted or still-unknown attempt. A repeated receipt leaves the original settlement time in place.
+
+The first numbered arrival commits an inbox entry before the station offers an acknowledgement. Within the configured window, another copy with the same sender, number and information field receives another acknowledgement. A different repeater path still identifies the same message. If the sender reuses a live number for different content, the receiver reports a conflict and withholds the acknowledgement. Unnumbered text creates an entry on each arrival. If storage fails or publication returns an error, the receiver withholds the acknowledgement. A later retry can recover an entry that became durable just before the error.
+
+The station uses nonnegative Unix seconds for durable deadlines. The caller supplies the retry interval and expiry when queuing a message. The receiver measures its duplicate window from first acceptance. The sender reserves an outgoing number for that peer through expiry plus one retry interval, including after acknowledgement. A deployment should choose retention to cover its peers’ retry lifetimes. The mailbox currently allocates checked pages and segment records at the high-water mark. Its usage therefore includes superseded index pages. A long-running station therefore needs space for index changes as well as message contents. Mailbox compaction remains open.
+
+## Attach a station
+
+`radio/station.f` combines the delivery mailbox with the codecs and a whole-frame port. Allocate `STATION-SIZE` bytes and call `STATION-OPEN` with the AX.25 path, address count, logical port identifier, observation source identifier, initialized output FIFO, duplicate retention in seconds and open delivery descriptor. The path starts with the AX.25 destination and local source. The station copies it and binds the source callsign to the durable mailbox. Return any armed output slot before reinitializing a station.
+
+1. Queue addressed text with `STATION-QUEUE-TEXT`. It assigns a five-character base-36 number and skips numbers reserved for that peer. `STATION-QUEUE` accepts an explicitly chosen number. Both return the durable local identity.
+2. Lend the station one frame descriptor and its payload storage using `STATION-OUTPUT!`, including the monotonic arrival timestamp to stamp on the offered frame. Call `STATION-SERVICE` with the current Unix time to process one eligible item. A successful offer transfers ownership to the output FIFO. The station requires another slot for the next offer. With no slot or a closed port it services expiry.
+3. Feed each incoming frame descriptor and current Unix time to `STATION-RECEIVE`. Its result contains the local identity and status. An already-committed arrival can return its identity along with an output-port error. A peer retry can then request its acknowledgement again. Unaddressed frames and other APRS data types return zero identity and leave the original bytes with the frame owner.
+4. A transport with its own write boundary can use `STATION-PREPARE` and `STATION-HANDOFF`. Prepare returns the local identity, attempt number and borrowed bytes. Confirm after the sink accepts the complete frame. A failure of uncertain extent leaves the attempt open. Callers must copy borrowed output before reusing the station.
+
+The Fantasy Engine command `python3 -m fantasy_engine.aprs_station` mounts a dedicated MegaPad disk image and exercises these guest interfaces. Its `send` and `receive` commands exchange binary KISS data frames. The mailbox commands display the callsigns, text, original frame, times and attempt history. The operator sequence is in Fantasy Engine’s `docs/amateur-radio.md`.
+
+## Qualification
+
+Two independently initialized guests exchanged the published text and acknowledgement through their KISS codecs. The sender queued the text offline, the first acknowledgement was discarded, and both guests reopened from the four persisted files. The receiver retained one message. The sender retained two attempts, the first with unknown outcome and the second with a confirmed local handoff, followed by the matching peer acknowledgement. The same text and reply crossed the two native software modems at 48,000 samples per second using the packet monitor’s frame descriptors.
+
+Separate operator runs reopened real MP64FS station images. Filling the receiver image’s free sectors prevented an acknowledgement and left its inbox empty. After space was released, a retry committed the message and produced its reply. A fault injected immediately after inbox-root publication also withheld the first acknowledgement. After restart, the existing entry supplied the next reply. These checks exercise software links and filesystem recovery. The physical audio and radio-frequency paths remain open qualifications.
