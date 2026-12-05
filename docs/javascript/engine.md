@@ -44,6 +44,8 @@ The lexer reads ASCII identifiers, decimal numbers, quoted strings, comments and
 
 `Number(value)` converts a value to a binary64 number. Calling `Number()` returns positive zero, while `Number(undefined)` returns `NaN`. Numeric strings may use decimal, binary, octal or hexadecimal notation. The constructor form, `new Number(value)`, stores the number in an object. Its `valueOf()` method retrieves the number and its `toString()` method produces decimal text. The constructor exposes all eight numeric constants, including `Number.MIN_VALUE`, the smallest positive subnormal. Global `isNaN(value)` converts its argument before testing it. `Number.isNaN(value)` tests the original value, so only the global function returns true for the string `'abc'`. [ECMAScript Number objects](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number-objects) · [Global isNaN](https://tc39.es/ecma262/multipage/global-object.html#sec-isnan-number)
 
+`Object(value)` preserves object identity and boxes primitive values in their realm. Boolean and String support function calls and construction. A String object exposes its UTF-16 length and indexed code units as read-only properties.
+
 For ordinary objects, numeric conversion tries `valueOf()` first and looks up `toString()` if the first method returns an object or is unavailable. The reverse order applies to `String(object)`. These calls run in the guest, including their side effects and exceptions. Addition and multiplication evaluate both operands before converting the left one and then the right one. Standard built-ins are partial. Array and function default string conversion, nondecimal number formatting and `Symbol.toPrimitive` remain open.
 
 ## Host functions and storage

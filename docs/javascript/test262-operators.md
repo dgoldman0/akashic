@@ -32,6 +32,10 @@ The 18-file numeric check ran in `20261204-192751.773-cf83` and the complete ope
 
 Of the 45 remaining files, 18 construct a Boolean or String object. Implementing `new Boolean(value)` and `new String(value)` with their primitive conversion methods would let those files exercise their mixed operands. Other remaining cases use `eval`, the `Object` constructor, `Symbol` or `BigInt`. [Boxed Boolean operands](../../local_testing/fixtures/test262/test/language/expressions/addition/S11.6.1_A3.1_T1.1.js) · [Boxed String operands](../../local_testing/fixtures/test262/test/language/expressions/multiplication/S11.5.1_A3_T1.3.js)
 
+## Primitive wrappers
+
+Run `20261204-193556.237-e4f3` passed 63 of 88 files in all required modes, accounting for 124 of 174 executions. The 20 additional files use Boolean and String objects or construct ordinary objects through `Object`. Run `20261204-193731.721-e91c` passed the starter selection, the 19 local checks and both architecture checks.
+
 ## Reproducing the results
 
 The fixture directories have the same Git tree IDs as the pinned upstream directories, `7493a1afc7638f843670046b676974e73553f5dc` for addition and `19b2315e4ba0df3b4488505be7183ea16209fc3d` for multiplication. These IDs cover every filename and its contents.

@@ -413,6 +413,20 @@ def test_numeric_conversion_runs_guest_methods_in_order(fresh_context):
     assert evaluate_bytes(realm, b"Number({valueOf: function(){return this;}, toString: 0})") == TYPE
 
 
+def test_primitive_wrappers_keep_values_and_realm_prototypes(fresh_context):
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"""
+        var b = new Boolean(false), s = new String('ab');
+        Object(b) === b && new Object(s) === s && Object(true) instanceof Boolean
+          && Object(4) instanceof Number && Object('ab') instanceof String
+          && b instanceof Object && Boolean(b) && !b.valueOf() && b.toString() === 'false'
+          && s.length === 2 && s[1] === 'b' && s.valueOf() === 'ab'
+          && 'xy'.toString() === 'xy' && Object(null).toString() === '[object Object]';
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b'"use strict"; s[0] = "x"') == TYPE
+    assert evaluate_bytes(realm, b"var saved = String; String = null; 'xy'.constructor === saved") == "1 4 0"
+
+
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
     run(fresh_context, [
         ': JSECOND >R 2 <> ABORT" host argument count" CELL+ @',

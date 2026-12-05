@@ -15,12 +15,14 @@ REQUIRE values.f
     DUP >R _JS-NATIVE-FUNCTION S" name" R@ _JS-COPY-NAME OVER _JS-OWN _JS-C @ ROT R> _JS-PROP! ;
 : _JS-NUMBER-CONSTANT  ( ctor bits addr len ctx -- ctor )
     DUP >R _JS-COPY-NAME SWAP R@ _JS-NUM SWAP 2 PICK R> _JS-FIXED-PROP ;
+: _JS-LINK-PROTO  ( ctor proto ctx -- ctor proto )
+    >R 2DUP SWAP _JS-F ! 2DUP S" constructor" R@ _JS-NAMED!
+    2DUP SWAP S" prototype" R> _JS-FIXED-NAME ;
 
 : _JS-MAKE-NUMBER  ( ctx -- ctor )
     >R _JS-FN-NUMBER 1 S" Number" R@ _JS-NATIVE-FUNCTION
-    JS-OBJECT R@ _JS-PLAIN 2DUP SWAP _JS-F !
+    JS-OBJECT R@ _JS-PLAIN R@ _JS-LINK-PROTO
     0 R@ _JS-NUM OVER _JS-A !
-    2DUP S" constructor" R@ _JS-NAMED! 2DUP SWAP S" prototype" R@ _JS-FIXED-NAME
     DUP _JS-FN-NUMBER-VALUE 0 S" valueOf" R@ _JS-NATIVE-METHOD
     _JS-FN-NUMBER-TEXT 1 S" toString" R@ _JS-NATIVE-METHOD
     DUP _JS-FN-NUMBER-ISNAN 1 S" isNaN" R@ _JS-NATIVE-METHOD
@@ -33,10 +35,6 @@ REQUIRE values.f
     0x433FFFFFFFFFFFFF S" MAX_SAFE_INTEGER"  R@ _JS-NUMBER-CONSTANT
     0xC33FFFFFFFFFFFFF S" MIN_SAFE_INTEGER"  R> _JS-NUMBER-CONSTANT ;
 
-: _JS-NUMBER-INTRINSIC  ( ctx -- ctor )
-    DUP _JS-NUMBER-CTOR @ ?DUP IF NIP EXIT THEN
-    DUP _JS-MAKE-NUMBER TUCK SWAP _JS-NUMBER-CTOR ! ;
-
-: _JS-THIS-NUMBER  ( receiver -- number )
-    DUP _JS-TAG JS-OBJECT = IF _JS-A @ THEN
-    DUP _JS-TAG JS-NUMBER <> IF JS-E-TYPE THROW THEN ;
+: _JS-WRAPPER-VALUE  ( receiver expected-tag -- primitive )
+    >R DUP _JS-TAG JS-OBJECT = IF _JS-A @ THEN
+    DUP _JS-TAG R> <> IF JS-E-TYPE THROW THEN ;

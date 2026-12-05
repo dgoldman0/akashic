@@ -67,9 +67,10 @@ REQUIRE ../numeric/decimal.f
 : _JS-SCRATCH    ( ctx -- addr )  25 CELLS + ;
 : _JS-ERRORS     ( ctx -- addr )  26 CELLS + ;
 : _JS-ACTIVE     ( ctx -- addr )  27 CELLS + ;
-: _JS-NUMBER-CTOR ( ctx -- addr )  28 CELLS + ;
-: _JS-WS         ( ctx -- ws )  29 CELLS + ;
-29 CELLS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
+: _JS-CTORS      ( ctx -- addr )  28 CELLS + ;
+: _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
+: _JS-WS         ( ctx -- ws )  _JS-CTORS JS-ARRAY 1+ CELLS + ;
+0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 220 CONSTANT _JS-ENVIRONMENT
 221 CONSTANT _JS-BINDING
@@ -186,7 +187,8 @@ REQUIRE ../numeric/decimal.f
 : _JS-COLLECT  ( ctx -- )
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
     R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
-    R@ _JS-ERRORS @ R@ _JS-MARK  R@ _JS-NUMBER-CTOR @ R@ _JS-MARK
+    R@ _JS-ERRORS @ R@ _JS-MARK
+    R@ DUP _JS-WS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
         DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
