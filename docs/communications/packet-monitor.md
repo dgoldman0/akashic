@@ -24,6 +24,10 @@ Keep the complete frame bytes with the existing descriptor's port, source and mo
 
 A caller selects a half-open interval on one stream and clock. Store recorded spans as lossless PCM, together with rate, absolute start and end, any internal gaps and any unavailable part of the requested window. A saved gap has a length and a position. Playback into the modem resumes at the next recorded index so an interrupted partial packet is discarded. A packet with expired audio remains inspectable. A station can retain clips from both directions independently even when the two clocks use the same numerical indices.
 
+### Retain a frame in guest memory
+
+Allocate `OBSERVATION-BYTES ( payload-length -- bytes )` for each observation the station keeps. `PACKET-OBSERVE ( frame direction storage room -- required ior )` accepts `PACKET-TX` or `PACKET-RX`. It copies the descriptor and its payload into one aligned allocation and redirects `FRAME.DATA` to the owned bytes. Its other frame fields retain their original values. `OBS.DIRECTION @` gives the local direction. A short buffer returns the required size and −18 with the destination intact. Independent records can outlive the same reusable queue descriptor. Unsupported frame types can still be retained as raw bytes.
+
 ## 3. Operate the monitor
 
 Expose the headless guest operations and a way to inspect a saved exchange with its files closed and reopened. Show direction, addresses where the frame format supplies them, port, timing provenance and the complete frame in hexadecimal. Allow a selected contiguous clip to be replayed as an ordinary WAV file. A discontinuous clip exposes individual spans and their coordinates. Defer meter passes, file writes and independent decoding to the consumer. The previously measured guest receiver had about 0.30 ms spare on its most expensive 10 ms live-input block; any new sustained timing claim needs a new measurement.
