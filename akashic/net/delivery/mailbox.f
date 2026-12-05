@@ -231,3 +231,6 @@ PROVIDED akashic-delivery-mailbox
     ['] _DM-EARLIEST CATCH DUP IF >R DROP 2DROP 0 R> THEN ;
 : DELIVERY-DUE ( now d -- id-or-zero status ) 2 SWAP _DM-FIRST ;
 : DELIVERY-EXPIRING ( now d -- id-or-zero status ) 7 SWAP _DM-FIRST ;
+
+\ The open store publishes a new generation after a durable mutation.
+: DELIVERY-GENERATION@ ( d -- generation ) _DI.STORE @ PSTORE-GENERATION@ ;

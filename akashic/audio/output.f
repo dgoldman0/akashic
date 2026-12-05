@@ -325,23 +325,35 @@ VARIABLE _AOUT-DEADLINE
 \ submit it synchronously.  The caller may reuse addr after this word
 \ returns.  timeout-ms bounds guard acquisition and post-command status
 \ polling separately; it cannot interrupt a synchronous MMIO command/sink.
-: AUDIO-OUT-SUBMIT-S16  ( addr frames rate chans timeout-ms -- status )
+: _AOUT-S16-CALL  ( addr frames rate chans timeout-ms body-xt -- status )
+    >R
     COREID 0<> IF
-        DROP 2DROP 2DROP AUDIO-OUT-S-CORE EXIT
+        DROP 2DROP 2DROP R> DROP AUDIO-OUT-S-CORE EXIT
     THEN
     DUP 0< IF
-        DROP 2DROP 2DROP AUDIO-OUT-S-INVALID EXIT
+        DROP 2DROP 2DROP R> DROP AUDIO-OUT-S-INVALID EXIT
     THEN
     >R
     _aout-guard R@ GUARD-ACQUIRE-TIMEOUT 0= IF
-        R> DROP 2DROP 2DROP AUDIO-OUT-S-BUSY EXIT
+        R> DROP 2DROP 2DROP R> DROP AUDIO-OUT-S-BUSY EXIT
     THEN
     R> _AOUT-TIMEOUT !
     _AOUT-CHANS !
     _AOUT-RATE !
     _AOUT-FRAMES !
     _AOUT-SRC !
-    ['] _AOUT-S16-BODY _AOUT-CALL-LOCKED ;
+    R> _AOUT-CALL-LOCKED ;
+
+: AUDIO-OUT-SUBMIT-S16  ( addr frames rate chans timeout-ms -- status )
+    ['] _AOUT-S16-BODY _AOUT-S16-CALL ;
+
+\ Test sink availability and ownership under the same guard as submission.
+\ Packet audio must finish its previous waveform before another can start.
+: _AOUT-PLAY-BODY ( -- status )
+    AUDIO-OUT-SINK? 0= IF AUDIO-OUT-S-UNSUPPORTED EXIT THEN
+    AUDIO-OUT-PLAYING? IF AUDIO-OUT-S-BUSY EXIT THEN _AOUT-S16-BODY ;
+: AUDIO-OUT-TRY-PLAY-S16 ( addr frames rate chans timeout-ms -- status )
+    ['] _AOUT-PLAY-BODY _AOUT-S16-CALL ;
 
 \ AUDIO-OUT-SUBMIT-FP16
 \ Accept a 16-bit mono/stereo PCM descriptor whose sample slots contain

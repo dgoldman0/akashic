@@ -92,6 +92,45 @@ Schedule `0 my-link KST-POLL` to receive addressed messages and expire overdue m
 
 Detach with `0 my-link KST-ATTACH THROW`. The caller closes its transport with `modem-port NIO-CLOSE` and releases its aligned record with `modem-port FREE`. Release the link with `my-link KST-FREE`, then the station volume with `my-box SMB-FREE`, before unmounting the filesystem.
 
+## Operate the audio station on KDOS
+
+Load `radio/audio-station.f` to use the ordinary MegaPad audio input and
+managed PCM playback device. The caller supplies a mounted mailbox and
+lends the station exclusive use of an idle packet monitor. The monitor
+sets the rate, per-direction history, largest accepted frame and working
+block size. The following words use the same route and open mailbox as
+the serial example. A key ends the cooperative service loop.
+
+~~~forth
+REQUIRE radio/audio-station.f
+48000 AX25-UI-MAX-BYTES 96000 480 PMON-NEW THROW CONSTANT air-monitor
+my-path 2 0 0 600 my-box SMB-DELIVERY 6 air-monitor AST-NEW THROW CONSTANT air-link
+: operating? ( context -- flag ) DROP KEY? 0= ;
+: operate ( -- ) -1 ['] operating? 0 air-link AST-RUN THROW ;
+~~~
+
+Queue mail through `air-link AST-STATION`. Each poll drains one captured
+block, handles every recovered message, and renders at most one block of
+outgoing audio. The link retains replies in arrival order while alternating
+them with due outgoing mail. Its idle check uses the mailbox's published
+generation and the guest clock, so new mail can wake it within the same
+second. The sender assembles one continuous waveform per packet and
+submits it through the audio driver's guarded, non-replacing playback
+operation. A busy player retains its current waveform. A capture-only
+output keeps queued messages eligible until a managed sink is available.
+The device's acceptance confirms local handoff. A matching peer receipt
+settles the message.
+
+`AST-POLL` returns transport status and a separate error. `AST-POLL-AT`
+takes explicit Unix seconds and a monotonic stamp in nanoseconds.
+`AST-MODEM!` sets the leading and trailing flag counts, amplitude and
+generated-sample clock on an idle link. The initial settings are twelve
+opening flags, three closing flags, peak 12,000 and clock 1. Receive-only
+operation takes zero in place of the transmit flag. `AST-DISCARDS`
+reports the count and last reason for malformed or conflicting incoming
+packets. Output-driver failures return minus 256 minus the driver's
+status. Call `AST-FREE` before releasing the monitor or mailbox.
+
 ## Qualification
 
 The standalone disk test builds a 4 MiB MP64FS image with the Akashic sources for the station, monitor, recording codec, serial transport and filesystem. MegaPad’s simulator boots the image. The KDOS boot script mounts the volume, creates the mailbox, queues and displays an addressed message, reads four signed PCM samples from a WAV file and checks the two endpoints of that sample range. The script saves those samples with three pending sample positions, releases the monitor, and reopens the archive from the mounted disk to check both intervals. It then attaches the serial port and sends the queued frame. The check compares its complete KISS transmission with independently specified bytes. The operation runs from the image’s boot script. [Standalone disk regression](../../local_testing/test_radio_station_boot.py)

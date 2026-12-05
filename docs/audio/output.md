@@ -135,3 +135,10 @@ The emulator snapshots guest PCM before invoking an optional host sink. A
 physical implementation should preserve the same ownership and register
 semantics while replacing that snapshot path with bounded DMA and an audio
 transport such as I2S/codec hardware.
+
+Streaming clients that have assembled a complete waveform can call
+`AUDIO-OUT-TRY-PLAY-S16 ( addr frames rate chans timeout-ms -- status )`.
+The driver checks the managed-sink capability and the playing flag under
+the submission guard. A capture-only device returns unsupported and an
+occupied player returns busy. The caller retains its buffer in both cases.
+An accepted waveform uses the ordinary checked DMA submission path.

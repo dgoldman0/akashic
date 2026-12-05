@@ -12,7 +12,7 @@ from simulator.runtime import MegaForthRuntime
 from simulator.storage import HostedStorageService
 
 
-ROOTS = ("radio/clip-file.f", "radio/monitor-file.f", "radio/kiss-station.f", "radio/station-console.f",
+ROOTS = ("radio/audio-station.f", "radio/clip-file.f", "radio/monitor-file.f", "radio/kiss-station.f", "radio/station-console.f",
          "net/transports/serial-console.f", "utils/fs/drivers/vfs-mp64fs.f")
 
 ACTIONS = """\
@@ -59,6 +59,15 @@ radio-serial radio-link KST-ATTACH THROW
 radio-serial NIO-CLOSE
 radio-serial FREE
 radio-link KST-FREE
+8000 AX25-UI-MAX-BYTES 8000 160 PMON-NEW THROW CONSTANT air-monitor
+radio-route 2 0 0 600 radio-box SMB-DELIVERY 6 air-monitor AST-NEW THROW CONSTANT air-link
+: air-pending ( generation -- continue? ) AUDIO-OUT-GENERATION = ;
+: air-run ( -- )
+    AUDIO-OUT-SINK? 0= IF -21 THROW THEN
+    -1 ['] air-pending AUDIO-OUT-GENERATION air-link AST-RUN THROW ;
+DT-NOW-MS 30000 + EPOCH!
+air-run
+air-link AST-FREE air-monitor PMON-FREE
 radio-box SMB-FREE
 CR ." RADIO DISK COMPLETE" CR TX-FLUSH
 """
@@ -80,6 +89,11 @@ def test_disk_boot_loads_sources_and_runs_the_radio_operator(tmp_path):
                             initial_files=(("radio.wav", pcm.getvalue()),))
         image = build(profile, tmp_path / "radio.img", name="radio-station", backend="emulator")
         memory = create_address_space(external_size=32 << 20, hbw_size=1 << 20, initial_epoch_ms=11_000)
+        submitted = []
+        device = memory.mmio.audio
+        device.on_submit = lambda pcm, rate, channels: submitted.append((bytes(pcm), rate, channels))
+        device.on_playing = lambda: False
+        device.on_stop = lambda: None
         storage = HostedStorageService(image_path=image)
         runtime = MegaForthRuntime(memory=memory, storage=storage, execution_backend="native")
         try:
@@ -101,6 +115,8 @@ def test_disk_boot_loads_sources_and_runs_the_radio_operator(tmp_path):
         frame = bytes.fromhex("82a0a4a64040e09c60868298987d03f0") + b":NOCALL   :Cold boot{A1"
         assert b"\xc0\x00" + frame + b"\xc0" in uart, uart[-1500:]
         assert b"RADIO DISK COMPLETE" in uart, uart[-1500:]
+        (audio, rate, channels), = submitted
+        assert (rate, channels) == (8000, 1) and len(audio) > 1000 and any(audio)
         assert not boot.runtime.main_context.data.depth()
         print(f"Radio boot script completed in {boot.autoexec_semantic_steps:,} guest operations.")
     finally:

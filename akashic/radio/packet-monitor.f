@@ -90,6 +90,9 @@ PROVIDED akashic-radio-packet-monitor
     R@ _PM.RX FRAME-BUFFER-READY? IF R> _PM-RX-OBS ELSE DROP R> DROP 0 THEN ;
 : PMON-RX-NEXT ( stamp m -- observation-or-zero ior )
     ['] _PM-RX-NEXT CATCH DUP IF >R 2DROP 0 R> THEN ;
+: PMON-RX-ACTIVE? ( m -- flag ) _PM.INPUT @ 0<> ;
+: PMON-TX-ACTIVE? ( m -- flag ) _PM.SENDING @ 0<> ;
+: PMON-FRAME-ROOM@ ( m -- bytes ) _PM.ROOM @ ;
 : PMON-RX-CANCEL ( m -- )
     0 OVER _PM.INPUT ! _PM.RX AFSK-RX-RESET ;
 

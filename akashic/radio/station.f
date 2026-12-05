@@ -186,3 +186,6 @@ PROVIDED akashic-radio-station
 : STATION-RECEIVE ( frame now st -- local-id-or-zero ior )
     DUP >R 0 R@ _ST.ID ! ['] _ST-INCOMING CATCH DUP IF >R DROP 2DROP R> THEN
     R> _ST.ID @ SWAP ;
+
+: STATION-GENERATION@ ( st -- generation ) _ST.MAIL @ DELIVERY-GENERATION@ ;
+: STATION-ORIGIN@ ( st -- port source ) DUP _ST.PORT @ SWAP _ST.SOURCE @ ;
