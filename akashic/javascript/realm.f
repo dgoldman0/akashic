@@ -1,6 +1,6 @@
 \ Realm initialization and lookup of JavaScript globals and properties.
 PROVIDED akashic-js-realm
-REQUIRE wrappers.f
+REQUIRE date.f
 
 : _JS-GLOBAL-PROP  ( value flags ascii len ctx -- )
     DUP >R _JS-COPY-NAME SWAP R@ _JS-GOBJECT @ _JS-D R> _JS-ADD-BINDING _JS-C ! ;
@@ -29,6 +29,7 @@ REQUIRE wrappers.f
     DUP S" Boolean" _JS-SPELLS? IF DROP JS-BOOLEAN R> _JS-CTOR EXIT THEN
     DUP S" BigInt" _JS-SPELLS? IF DROP JS-BIGINT R> _JS-CTOR EXIT THEN
     DUP S" Symbol" _JS-SPELLS? IF DROP JS-SYMBOL R> _JS-CTOR EXIT THEN
+    DUP S" Date" _JS-SPELLS? IF DROP R> _JS-DATE-CTOR EXIT THEN
     DUP S" Object" _JS-SPELLS? IF DROP JS-OBJECT R> _JS-CTOR EXIT THEN
     R> _JS-INTRINSIC ;
 : _JS-GLOBAL-BINDING  ( key ctx -- binding|0 )

@@ -515,6 +515,20 @@ def test_direct_indirect_and_nested_eval(fresh_context):
     """) == "1 4 0"
 
 
+def test_utc_date_conversion_and_time_clip(fresh_context):
+    for instant, spelling in [
+        ("0", "Thu Jan 01 1970 00:00:00"), ("-1", "Wed Dec 31 1969 23:59:59"),
+        ("951782400000", "Tue Feb 29 2000 00:00:00"),
+        ("-8640000000000000", "Tue Apr 20 -271821 00:00:00"),
+        ("8640000000000000", "Sat Sep 13 275760 00:00:00"),
+    ]:
+        text = spelling + " GMT+0000 (Coordinated Universal Time)"
+        source = f"var d = new Date({instant}); String(d) === '{text}' && +new Date(d) === {instant}"
+        assert evaluate_bytes(fresh_context, source.encode()) == "1 4 0", instant
+    assert evaluate_bytes(fresh_context, b"new Date(Infinity).toString() === 'Invalid Date' && isNaN(new Date(NaN))") == "1 4 0"
+    assert evaluate_bytes(fresh_context, b"var d = new Date(2.5); d + 1 === d.toString() + '1' && d * 3 === 6") == "1 4 0"
+
+
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
     run(fresh_context, [
         ': JSECOND >R 2 <> ABORT" host argument count" CELL+ @',
