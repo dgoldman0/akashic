@@ -40,7 +40,7 @@ STRESS = {
     "string": (4_000, "var s = ''; for (var i = 0; i < N; i++) { s += 'ab'; } s.length"),
     "properties": (2_000, "var o = {}; for (var i = 0; i < N; i++) { o['k' + i] = i; }"
                    " var t = 0; for (var j = 0; j < N; j++) { t = t + o['k' + j]; }"
-                   " for (var c = 0; c < N; c++) { var p = {a: c, b: 1}; p.d = p.a + p.b; t = t + p.d; } t"),
+                   " for (var c = 0; c < 10 * N; c++) { var p = {a: c, b: 1}; p.d = p.a + p.b; t = t + p.d; } t"),
     "closures": (20_000, "var total = 0; for (var i = 0; i < N; i++) {"
                  " var add = function (x) { return function (y) { return x + y; }; };"
                  " total = total + add(i)(1); } total"),
@@ -130,6 +130,9 @@ def measure_stress(name: str, count: int | None) -> dict:
     _, before = forth(runtime, "XMEM-HERE @ U. CR")
     steps, report = evaluate(runtime, template.replace("N", str(count)).encode(), 2_000_000_000)
     _, after = forth(runtime, "XMEM-HERE @ U. CR")
+    if steps is None or not after.split()[0].isdigit():
+        print(f"{name} N={count}: failed: {report[-300:]}", flush=True)
+        return {"count": count, "steps": None, "report": report[-400:]}
     grown = int(after.split()[0]) - int(before.split()[0])
     print(f"{name} N={count}: {steps if steps is not None else 'failed'} steps, "
           f"XMEM-HERE +{grown:,} bytes, {report[-160:]}", flush=True)

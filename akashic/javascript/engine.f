@@ -479,8 +479,29 @@ REQUIRE ../text/utf16.f
             OVER _JS-OBJECT? IF SWAP THEN DROP _JS-TAG
             DUP JS-NULL <> SWAP JS-UNDEFINED <> AND EXIT THEN THEN
     2DROP FALSE ;
+\ Two numbers need no conversion or type dispatch: their result follows from
+\ the binary64 operation alone.
+: _JS-NUMBERS?  ( left right -- flag )
+    _JS-NUM-BIAS U< 0= SWAP _JS-NUM-BIAS U< 0= AND ;
+: _JS-NUMBER-OP  ( left right op ctx -- )
+    >R >R _JS-UNBOX SWAP _JS-UNBOX SWAP R> CASE
+        _JO-ADD OF F64+ _JS-BOX ENDOF
+        _JO-LT OF F64< R@ _JS-BOOL ENDOF
+        _JO-SUB OF F64- _JS-BOX ENDOF
+        _JO-MUL OF F64* _JS-BOX ENDOF
+        _JO-DIV OF F64/ _JS-BOX ENDOF
+        _JO-GT OF SWAP F64< R@ _JS-BOOL ENDOF
+        _JO-LE OF F64<= R@ _JS-BOOL ENDOF
+        _JO-GE OF SWAP F64<= R@ _JS-BOOL ENDOF
+        _JO-STRICTEQ OF F64= R@ _JS-BOOL ENDOF
+        _JO-EQ OF F64= R@ _JS-BOOL ENDOF
+        _JO-STRICTNE OF F64= 0= R@ _JS-BOOL ENDOF
+        _JO-NE OF F64= 0= R@ _JS-BOOL ENDOF
+        JS-E-INTERNAL THROW
+    ENDCASE R> _JS-PUSH ;
 : _JS-BINARY  ( op ctx -- )
     >R R@ _JS-POP-VALUE R@ _JS-POP-VALUE SWAP ROT ( left right op )
+    DUP _JO-INSTANCEOF <> IF 2 PICK 2 PICK _JS-NUMBERS? IF R> _JS-NUMBER-OP EXIT THEN THEN
     2 PICK 2 PICK 2 PICK _JS-BINARY-CONVERTS? IF
         DUP _JO-CONVERTED-BINARY R@ _JS-NEXT-OP _JS-DATA !
         DUP _JO-ADD = OVER _JO-EQ = OR OVER _JO-NE = OR IF DROP
