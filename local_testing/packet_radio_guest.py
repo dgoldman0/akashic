@@ -1,11 +1,19 @@
 """Call the public packet-radio words on a freshly booted MegaPad guest."""
 
-from native_forth import NativeForth
+from native_forth import NativeForth, SOURCE_ROOT, load_sources, module_source
 
 
 class Guest:
-    def __init__(self, *roots, prelude=()):
-        self.machine = NativeForth(roots, prelude=prelude, load_steps=5_000_000).machine()
+    def __init__(self, *roots, prelude=(), booted=None):
+        program = NativeForth(roots, prelude=prelude, load_steps=5_000_000)
+        if booted is None:
+            self.machine = program.machine()
+        else:
+            self.machine = booted
+            sources = [(module, module_source(SOURCE_ROOT/module)) for module in program.modules]
+            if prelude:
+                sources.append(("prelude", ("\n".join(prelude)+"\n").encode()))
+            load_sources(booted, sources, program.load_steps)
         self.steps = 0
 
     def call(self, word, *args, results=1):
