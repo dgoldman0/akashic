@@ -1,37 +1,28 @@
-# akashic-audio-pcm-fp16 — FP16 / Signed PCM16 Conversion
+# Signed PCM and normalized binary16 audio
 
-Canonical scalar conversion policy for the Akashic synthesis format:
-normalized IEEE FP16 samples stored in 16-bit PCM slots.  File codecs and
-audio devices can share these words without depending on one another.
+Akashic stores normalized IEEE binary16 samples in 16-bit synthesis buffers. Audio codecs and device drivers share these scalar conversions at their integer PCM boundaries.
 
 ```forth
 REQUIRE audio/pcm-fp16.f
 ```
 
-The module declares both the FP16 helper and FP32 arithmetic dependencies it
-uses internally; callers do not need to preload another audio module.
-
-## API
+## Convert a synthesis sample to signed PCM16
 
 ```forth
 PCM-FP16>S16  ( fp16 -- s16 )
 ```
 
-Converts normalized FP16 to signed PCM16. Interior samples use the exactly
-representable FP16 scale `32768`; explicit endpoint policy maps `+1.0` to
-`32767` and `-1.0` to `-32768`. Finite values outside that range saturate. Infinities
-also saturate; NaN maps to `0` so an invalid synthesis value cannot become a
-full-scale device or file sample.
+Interior samples use the exactly representable scale 32,768. Positive full scale maps to 32,767 and negative full scale maps to −32,768. Finite values outside that range and infinities saturate. NaN maps to silence.
+
+## Convert signed PCM to a synthesis sample
 
 ```forth
 PCM-S16>FP16  ( s16 -- fp16 )
+PCM-S32>FP16  ( s32 -- fp16 )
 ```
 
-Converts signed PCM16 to normalized FP16. The input may be sign-extended or
-the raw unsigned value returned by `W@`; the word canonicalizes the low 16
-bits before conversion. It converts before dividing by `32768`, preserving
-the exact `±1` PCM landmarks as FP16 subnormals instead of rounding them to
-silence.
+Each word takes the low 16 or 32 bits as a signed two’s-complement sample. A raw little-endian load and a sign-extended value therefore give the same result. The scales are 2⁻¹⁵ and 2⁻³¹ respectively. A signed 24-bit sample can use the 32-bit word after an eight-bit left shift.
 
-These conversions are intentionally scalar and pure. Buffer traversal,
-channel layout, and ownership remain the responsibility of `audio/pcm.f`.
+The conversion rounds directly to the nearest binary16 value, with ties to even. For PCM16 the two samples adjacent to zero become binary16 subnormals `0x0200` and `0x8200`. For PCM32 one binary16 subnormal step corresponds to 128 integer input steps. Positive inputs 64 and 65 therefore round to binary16 bit patterns `0x0000` and `0x0001`. Negative values that round to zero retain their sign.
+
+The conversion returns a single sample. Programs that need the original integer values can replay complete frames directly into an integer buffer. [Bounded recording reader](../communications/foundation.md#read-a-recording-into-a-bounded-window)

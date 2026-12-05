@@ -29,7 +29,7 @@ The stream and block are separate cell-aligned records. The caller keeps the bor
 | `WAV-SOURCE-READ` | `dest room block reader -- frames ior` | Fill the caller’s window with complete frames, publish their metadata and advance the cursor. The destination, block and reader occupy disjoint storage. |
 | `WAV-SOURCE-SEEK` | `frame reader -- ior` | Reposition to a frame or to the end. A seek in the same recording preserves its UTC anchor. |
 
-Allocate `WAV-READER-SIZE` bytes for each reader. Its first field is the complete sample-stream record. After a successful open, the reader can take a UTC anchor or report its format with the same words as a live producer. The RIFF reader checks chunk extents and padding, the PCM tag, the frame alignment, the byte rate and the payload length. It skips ancillary chunks by offset. A final odd-sized data chunk can end immediately after its last sample. An empty recording opens and immediately reports end of input.
+Allocate `WAV-READER-SIZE` bytes for each reader. Its first field is the complete sample-stream record. After a successful open, the reader can take a UTC anchor or report its format with the same words as a live producer. The RIFF reader checks chunk extents and padding, the PCM tag, the frame alignment, the byte rate and the payload length. It skips ancillary chunks by offset. Classic RIFF uses 32-bit chunk lengths. Headerless replay uses the media source’s full extent. A final odd-sized data chunk can end immediately after its last sample. An empty recording opens and immediately reports end of input.
 
 For example, `window 3840 block reader WAV-SOURCE-READ` returns up to 1,920 signed 16-bit mono frames. At 48,000 frames per second this covers 40 milliseconds. Process those frames before reusing the window. A successful read of zero frames marks the end. A window too small for one remaining frame returns `0 WAV-E-SPACE`. A failed device read passes back its error and preserves the cursor and the previous block. Treat the requested destination bytes as unspecified after an I/O error.
 
@@ -65,3 +65,19 @@ The producer and consumer agree how to return storage, for example to their buff
 ## Reproduce the Foundation checks
 
 From the fantasy-engine checkout run `python3 -m fantasy_engine.testing run --workspace <workspace> test_communications_foundation`. The guest checks use fixed sample values, explicit bit and sample schedules, a real file on Akashic’s virtual filesystem, the in-memory duplex byte port and an independent binary16 and CRC reference. A separate resource test exposes one day of generated PCM by offset and reads one full minute using a 3,840-byte window. The bounded generated source tests streaming volume. The file fixture tests file replay and sample identity. [Guest fixtures](../../local_testing/test_communications_foundation.py)
+
+
+### Qualification on 4 December 2026
+
+The Foundation implementation is Akashic commit `95d99ee1`. Its 44 guest cases passed. On the 48,000-frame-per-second mono fixture, adjacent integer samples 30,000 and 30,001 remained distinct under all three block schedules. The separate volume test consumed 5,760,000 bytes from the day-long generated source, then sought directly to its last frame, index 4,147,199,999. The AX.25 fixture produced the independently calculated frame-check octets `00 33` for the payload and header in the test.
+
+The selection tool matched the committed inputs to Foundation run `20261204-221421.113-a1d7` and instruction-emulator channel run `20261204-221320.222-9ef8`. Both used Akashic `a936acbf+changes`, fantasy-engine `36780570`, LM1 `800cf80c` and MegaPad `95d0c6a3`. Run `20261204-221859.274-af7a` passed the packaging, interval-timer and multicore-profile files on the implementation commit. The multicore run included the existing audio contract.
+
+Across the closing selections, 17 test files ran and passed. Three further files matched passes from earlier in this round. The release checks in run `20261204-222100.393-b52e` exercised the Forth language checker, dependency inventory and caller boundaries. The sandbox-structure file matched run `20261204-221214.419-9b4a` on the same pre-commit sources and toolchain as the Foundation and channel records above. The separate data-graphics series and Sound Lab waveform files passed in run `20261204-222402.679-bd06`, with the implementation commit and documentation edits present.
+
+| Physical viewer regression | Acknowledged frames | Scripted inputs | Elapsed | Peak aggregate memory |
+|---|---:|---:|---:|---:|
+| Sound Lab in Desk | 6 | 5 | 33.0 s | 1.21 GiB |
+| Shipping Desktop | 55 | 57 | 132.1 s | 1.29 GiB |
+
+Both journeys used the native MegaPad simulator, token modules on the system volume, the user volume and the X11 viewer. Both supervisors reported success and both user volumes passed the filesystem check. The final Sound Lab capture shows the rendered 880 Hz waveform. The final Desktop capture shows the followed Forth source link open in Pad. The source bindings, frame manifests, supervisor and volume reports, and final capture from each run are retained in `~/.cache/fantasy-engine/notes/radio-foundation-20261204/{soundlab,desktop}/` on the qualification machine. Radio hardware and over-the-air operation have their own qualification stages in the [Amateur Radio plan](AMATEUR-RADIO-PLAN.md).
