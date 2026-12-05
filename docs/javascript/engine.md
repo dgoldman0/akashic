@@ -51,3 +51,5 @@ The compiler checks the whole script and prepares its global declarations before
 ## Verification
 
 The first Test262 milestone runs 11 upstream files on the native MegaPad simulator. Each run gets a fresh context. The ten ordinary scripts also run in strict mode and use the original upstream assertion code. The two-context counter additionally runs on MegaPad's instruction emulator, where the BIOS compiles the Forth library and reports the four answers over the serial port. The case list, per-mode outcomes and reproduction command are in the [milestone record](test262-plan.md).
+
+The next selection covers both complete Test262 families for addition and multiplication. It tests how operands are evaluated and converted, how `+` chooses between arithmetic and string concatenation, and how both operators handle numeric limits. The [operator baseline](test262-operators.md) records which cases pass and how to run the full selection.

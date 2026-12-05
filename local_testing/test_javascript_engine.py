@@ -1,6 +1,7 @@
 """Execute JavaScript source inside a headless Akashic guest."""
 
 from pathlib import Path
+import os
 import re
 import struct
 
@@ -11,7 +12,7 @@ from native_forth import NativeForth
 
 
 FIXTURES = Path(__file__).parent / "fixtures/test262"
-SELECTION = Path(__file__).parents[1] / "docs/javascript/test262-starter.txt"
+CASE_LISTS = Path(__file__).parents[1] / "docs/javascript"
 
 
 PRELUDE = (
@@ -237,22 +238,26 @@ def test_hashbang_ends_at_the_first_line_terminator(guest):
 
 
 def selected_cases():
-    for path in SELECTION.read_text().splitlines():
+    group = os.environ.get("AKASHIC_TEST262_GROUP", "starter")
+    if group not in {"starter", "operators"}:
+        raise ValueError(f"Unknown Test262 group {group!r}. Choose starter or operators.")
+    selection = CASE_LISTS / f"test262-{group}.txt"
+    for path in selection.read_text().splitlines():
         source = (FIXTURES / path).read_bytes()
         metadata = source.split(b"/*---", 1)[1].split(b"---*/", 1)[0]
         flags = re.search(rb"^flags: (.*)$", metadata, re.MULTILINE)
         assert b"includes:" not in metadata, f"additional harness files required by {path}"
+        modes = ("ordinary", "strict")
         if flags:
-            assert flags[1] == b"[raw]" and b"negative:" not in metadata
-            yield pytest.param(path, "raw", (0, 0), id=f"{path}-raw")
-            continue
+            modes = {b"[raw]": ("raw",), b"[noStrict]": ("ordinary",),
+                     b"[onlyStrict]": ("strict",)}[flags[1].strip()]
         negative = re.search(rb"^negative:\s+phase: (\w+)\s+type: (\w+)", metadata, re.MULTILINE)
         assert bool(negative) == (b"negative:" in metadata)
         expected = (0, 0) if not negative else (
             {b"SyntaxError": 1, b"ReferenceError": 2}[negative[2]],
             {b"parse": 1, b"runtime": 2}[negative[1]],
         )
-        for mode in ("ordinary", "strict"):
+        for mode in modes:
             yield pytest.param(path, mode, expected, id=f"{path}-{mode}")
 
 
