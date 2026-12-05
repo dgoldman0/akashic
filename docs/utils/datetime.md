@@ -7,7 +7,7 @@ and exact bounded UTC formatting. Load it with:
 REQUIRE datetime.f
 ```
 
-The supported civil interval is `1970-01-01T00:00:00Z` through
+The checked epoch-second and formatting words cover `1970-01-01T00:00:00Z` through
 `9999-12-31T23:59:59Z`, corresponding to Unix epoch seconds
 `0..253402300799`. Units are part of every public word name; the module never
 silently guesses whether a scalar is seconds or milliseconds.
@@ -51,6 +51,18 @@ arithmetic. Failure results are zero-filled before the status: `0 status`, or
 Monday 1 through Sunday 7. Given UTC seconds it names the UTC day; given
 local seconds (a local date and time encoded with `DT-YMD>EPOCH-S`) it names
 the local day.
+
+## Signed Unix days
+
+`DT-DAYS>YMD ( epoch-days -- year month day )` converts any signed cell of
+days from 1970-01-01 to a proleptic Gregorian date. Years use astronomical
+numbering, with year zero before year one. `DT-DAYS>WEEKDAY ( epoch-days --
+weekday )` returns the ISO weekday of the same date, from Monday 1 to Sunday 7.
+
+`DT-EPOCH-MS>DAY ( epoch-ms -- ms-of-day epoch-days )` splits a signed Unix
+timestamp at UTC midnight. For example, −1 millisecond gives 86,399,999
+milliseconds into day −1, Wednesday 1969-12-31. The JavaScript engine uses
+these three words for the full range of its Date values.
 
 ## Exact formatters
 

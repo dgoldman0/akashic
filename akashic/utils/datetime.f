@@ -5,7 +5,8 @@
 \  mutable module state, and bounded formatters qualify the caller's full
 \  destination span before publishing an exact, non-truncated result.
 \
-\  Supported civil range: 1970-01-01 through 9999-12-31 UTC.
+\  Checked epoch-second and text interfaces cover 1970-01-01 through
+\  9999-12-31 UTC. Epoch-day arithmetic accepts a signed cell.
 \
 \  DT-NOW-MS and DT-NOW-S read the wall clock, which names a calendar
 \  instant only once DT-CLOCK-VALID? is true and can jump whenever it is
@@ -80,49 +81,31 @@ PROVIDED akashic-datetime
     2 PICK 2 PICK _DT-MONTH-DAYS >
     >R 2DROP R> 0= ;
 
-\ Howard Hinnant's civil-date transform, specialized to nonnegative Unix
-\ days.  Recomputing the small pure intermediates keeps the implementation
-\ state-free and constant-time without caller workspace.
-: _DT-ERA  ( days -- era )
-    719468 + 146097 / ;
+\ Day zero is 1970-01-01. In Howard Hinnant's Gregorian transform an
+\ era has 146097 days, and March 1 of year zero is 719468 days earlier.
+\ Reduce before adding the origin offset so both signed-cell limits fit.
+: _DT-MARCH-ERA  ( epoch-days -- day-of-era era )
+    146097 /MOD >R 719468 + 146097 /MOD R> + ;
 
-: _DT-DAY-OF-ERA  ( days -- day-of-era )
-    DUP 719468 + SWAP _DT-ERA 146097 * - ;
+: _DT-YEAR-OF-ERA  ( day-of-era -- year-of-era )
+    DUP >R DUP 1460 / - R@ 36524 / + R> 146096 / - 365 / ;
 
-: _DT-YEAR-OF-ERA  ( days -- year-of-era )
-    _DT-DAY-OF-ERA
-    DUP >R
-    DUP 1460 / -
-    R@ 36524 / +
-    R> 146096 / -
-    365 / ;
+: _DT-DAYS-BEFORE-YEAR  ( year-of-era -- days )
+    DUP 365 * OVER 4 / + SWAP 100 / - ;
 
-: _DT-CIVIL-YEAR  ( days -- year )
-    DUP _DT-YEAR-OF-ERA SWAP _DT-ERA 400 * + ;
+: DT-DAYS>YMD  ( epoch-days -- year month day )
+    _DT-MARCH-ERA 400 * >R
+    DUP _DT-YEAR-OF-ERA DUP R> + >R _DT-DAYS-BEFORE-YEAR -
+    DUP 5 * 2 + 153 /                ( day-of-year March-based-month )
+    TUCK 153 * 2 + 5 / - 1+          ( March-based-month day-of-month )
+    R> -ROT >R
+    DUP 10 < IF 3 + ELSE 9 - SWAP 1+ SWAP THEN R> ;
 
-: _DT-DAY-OF-YEAR  ( days -- day-of-year )
-    DUP _DT-YEAR-OF-ERA
-    DUP 365 * OVER 4 / +
-    SWAP 100 / -
-    SWAP _DT-DAY-OF-ERA SWAP - ;
+\ ISO weekday, Monday 1 to Sunday 7. The remainder is in -6..6.
+: DT-DAYS>WEEKDAY  ( epoch-days -- weekday )  7 MOD 10 + 7 MOD 1+ ;
 
-: _DT-MARCH-MONTH  ( days -- march-month )
-    _DT-DAY-OF-YEAR 5 * 2 + 153 / ;
-
-: _DT-DAYS>YMD  ( days -- year month day )
-    DUP _DT-CIVIL-YEAR
-    OVER _DT-MARCH-MONTH
-    DUP 10 < IF 3 + ELSE 9 - THEN
-    DUP 2 <= IF SWAP 1+ SWAP THEN
-    2 PICK _DT-DAY-OF-YEAR
-    3 PICK _DT-MARCH-MONTH 153 * 2 + 5 / - 1+
-    >R ROT DROP R> ;
-
-: _DT-YEAR-DAY>ERA-DAY  ( year-of-era day-of-year -- day-of-era )
-    >R
-    DUP 365 * OVER 4 / +
-    SWAP 100 / -
-    R> + ;
+: DT-EPOCH-MS>DAY  ( epoch-ms -- ms-of-day epoch-days )
+    86400000 /MOD OVER 0< IF 1- SWAP 86400000 + SWAP THEN ;
 
 : _DT-YMD>DAYS  ( year month day -- days )
     1- >R
@@ -131,7 +114,7 @@ PROVIDED akashic-datetime
     2 PICK OVER 400 * -
     2 PICK DUP 2 > IF 3 - ELSE 9 + THEN
     153 * 2 + 5 / R> +
-    _DT-YEAR-DAY>ERA-DAY
+    SWAP _DT-DAYS-BEFORE-YEAR +
     SWAP 146097 * + 719468 -
     >R 2DROP R> ;
 
@@ -139,7 +122,7 @@ PROVIDED akashic-datetime
     DUP _DT-EPOCH-S-VALID? 0= IF
         DROP 0 0 0 DT-S-RANGE EXIT
     THEN
-    _DT-SECONDS-PER-DAY / _DT-DAYS>YMD DT-S-OK ;
+    _DT-SECONDS-PER-DAY / DT-DAYS>YMD DT-S-OK ;
 
 \ ISO 8601 weekday of the day containing epoch-s: Monday 1 ... Sunday 7.
 \ 1970-01-01 was a Thursday.  Local seconds give the local weekday.
@@ -147,7 +130,7 @@ PROVIDED akashic-datetime
     DUP _DT-EPOCH-S-VALID? 0= IF
         DROP 0 DT-S-RANGE EXIT
     THEN
-    _DT-SECONDS-PER-DAY / 3 + 7 MOD 1+ DT-S-OK ;
+    _DT-SECONDS-PER-DAY / DT-DAYS>WEEKDAY DT-S-OK ;
 
 : DT-YMD>EPOCH-S  ( year month day -- epoch-s status )
     2 PICK _DT-YEAR-VALID? 0= IF
@@ -172,7 +155,7 @@ PROVIDED akashic-datetime
 
 : _DT-WRITE-DATE  ( epoch-s destination -- )
     >R
-    _DT-SECONDS-PER-DAY / _DT-DAYS>YMD
+    _DT-SECONDS-PER-DAY / DT-DAYS>YMD
     ROT R@ _DT-PUT-4
     SWAP R@ 5 + _DT-PUT-2
     R@ 8 + _DT-PUT-2

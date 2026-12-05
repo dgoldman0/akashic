@@ -17,10 +17,6 @@ REQUIRE ../utils/datetime.f
 : _JS-TIME-CLIP  ( bits -- bits' )
     DUP 0x7FFFFFFFFFFFFFFF AND 8640000000000000 S>F64 SWAP F64< OVER _JS-NAN? OR
     IF DROP _JS-QNAN ELSE F64>S S>F64 THEN ;
-: _JS-FLOOR/MOD  ( n divisor -- remainder quotient )
-    DUP >R /MOD OVER 0< IF 1- SWAP R@ + SWAP THEN R> DROP ;
-: _JS-DATE-YMD  ( days -- year month day )
-    146097 _JS-FLOOR/MOD 400 * >R _DT-DAYS>YMD ROT R> + -ROT ;
 : _JS-DATE-COPY  ( dst addr bytes -- dst' )
     2 PICK OVER + >R ROT SWAP CMOVE R> ;
 : _JS-DATE-CHAR  ( dst char -- dst' )  OVER C! 1+ ;
@@ -32,14 +28,14 @@ REQUIRE ../utils/datetime.f
 : _JS-DATE-ABBR  ( dst index table -- dst' )
     SWAP 3 * + 3 _JS-DATE-COPY BL _JS-DATE-CHAR ;
 : _JS-DATE-CALENDAR  ( dst days -- dst' )
-    2DUP 4 + 7 _JS-FLOOR/MOD DROP S" SunMonTueWedThuFriSat" DROP _JS-DATE-ABBR
-    ROT DROP SWAP _JS-DATE-YMD ( dst year month day )
+    2DUP DT-DAYS>WEEKDAY 7 MOD S" SunMonTueWedThuFriSat" DROP _JS-DATE-ABBR
+    ROT DROP SWAP DT-DAYS>YMD ( dst year month day )
     >R 1- ROT SWAP S" JanFebMarAprMayJunJulAugSepOctNovDec" DROP _JS-DATE-ABBR
     R> _JS-DATE-2 BL _JS-DATE-CHAR SWAP DUP 0< IF SWAP [CHAR] - _JS-DATE-CHAR SWAP NEGATE THEN
     4 _JS-DATE-DIGITS BL _JS-DATE-CHAR ;
 : _JS-DATE-TEXT  ( number ctx -- string )
     >R _JS-DATA @ DUP _JS-NAN? IF DROP S" Invalid Date" R> _JS-COPY-NAME EXIT THEN
-    F64>S 86400000 _JS-FLOOR/MOD
+    F64>S DT-EPOCH-MS>DAY
     72 _JS-LINK R@ _JS-ALLOC _JS-HEADER + DUP >R SWAP _JS-DATE-CALENDAR
     SWAP 1000 / 3600 /MOD ROT SWAP _JS-DATE-2 [CHAR] : _JS-DATE-CHAR
     SWAP 60 /MOD ROT SWAP _JS-DATE-2 [CHAR] : _JS-DATE-CHAR SWAP _JS-DATE-2

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date, timedelta
 import re
 import sys
 from pathlib import Path
@@ -105,6 +106,34 @@ def test_datetime_source_contract() -> None:
         assert not forbidden_line_parsers.search(_forth_code(module_source))
         _assert_physical_comments(ROOT / "akashic" / module, module_source)
     _assert_physical_comments(FIXTURE, fixture)
+
+
+def test_signed_epoch_days_and_milliseconds():
+    from native_forth import NativeForth
+
+    forth = NativeForth(("utils/datetime.f",), external_size=4 << 20).shared()
+    days = [-(1 << 63), -100_000_000, -719529, -719528, -719469, -719468,
+            -146098, -146097, -146096, -1, 0, 1, 11016, 11017, 11018,
+            146096, 146097, 146098, 100_000_000, (1 << 63) - 1]
+    for year in (1, 4, 100, 400, 1900, 2000, 2100, 2400, 9999):
+        for month, day in ((1, 1), (2, 28), (3, 1), (12, 31)):
+            days.append((date(year, month, day) - date(1970, 1, 1)).days)
+    expected = []
+    program = []
+    for n in days:
+        era, offset = divmod(n, 146097)
+        d = date(1970, 1, 1) + timedelta(days=offset)
+        expected.append(f"{d.year + era * 400} {d.month} {d.day} {d.isoweekday()}")
+        program.append(f"{n} DT-DAYS>YMD ROT . SWAP . . {n} DT-DAYS>WEEKDAY . CR")
+    for ms in (-(1 << 63), -86400001, -86400000, -1, 0, 1, 86399999, 86400000, (1 << 63) - 1):
+        days, remainder = divmod(ms, 86_400_000)
+        expected.append(f"{remainder} {days}")
+        program.append(f"{ms} DT-EPOCH-MS>DAY SWAP . . CR")
+    program += ["0 DT-EPOCH-S>YMD . ROT . SWAP . . CR", "-1 DT-EPOCH-S>YMD . ROT . SWAP . . CR",
+                "9999 12 31 DT-YMD>EPOCH-S . . CR", "253402300799 DT-WEEKDAY . . CR", "DEPTH . CR"]
+    expected += ["0 1970 1 1", "4 0 0 0", "0 253402214400", "0 5", "0"]
+    rows = forth.run(program, 500_000).decode().splitlines()
+    assert [row.strip() for row in rows if row.strip()] == expected
 
 
 def _autoexec() -> str:
