@@ -145,6 +145,7 @@ PROVIDED akashic-radio-station
 : STATION-PREPARE ( now online? st -- id attempt wire n ior )
     DUP >R ['] _ST-PREPARE CATCH ?DUP IF >R DROP 2DROP 0 0 0 0 R> R> DROP EXIT THEN
     R@ _ST.ID @ R@ _ST.ATTEMPT @ R> _ST.RAW 2@ 0 ;
+: STATION-CHECK-CLAIM ( id attempt now st -- expires-or-zero status ) _ST.MAIL @ DELIVERY-CHECK-CLAIM ;
 : STATION-HANDOFF ( id attempt now accepted? st -- ior )
     _ST.MAIL @ DELIVERY-HANDOFF ;
 : _ST-RECORD-OFFER ( port-status st -- ior )

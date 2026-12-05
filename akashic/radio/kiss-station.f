@@ -25,7 +25,10 @@ STATION-FRAME-MAX 1+ 2* 2 + CONSTANT _KST-WIRE-ROOM
 : _KST-ENCODE ( raw n k -- )
     >R R@ _KS.PORT @ R@ _KS.WIRE _KST-WIRE-ROOM KISS-ENCODE THROW
     R@ _KS.WIRE SWAP R> _KS.TX KISS-TX-START THROW ;
-: _KST-WRITE ( k -- nio-status ) DUP _KS.NIO @ SWAP _KS.TX KISS-WRITE ;
+: _KST-WRITE ( now k -- nio-status )
+    >R R@ _KS.TX KISS-TX-REMAINING$ DROP R@ _KS.WIRE = IF
+        R@ _LINK-CLAIM-LIVE? 0= IF R> DROP NIO-S-PENDING EXIT THEN ELSE DROP THEN
+    R@ _KS.NIO @ R> _KS.TX KISS-WRITE ;
 : _KST-DECODER ( k -- )
     >R R@ _KS.PACKET AX25-UI-MAX-BYTES R@ _KS.WINDOW AX25-UI-MAX-BYTES R> _KS.RX KISS-RX-INIT THROW ;
 : _KST-OPEN ( path count port source duplicate-seconds mailbox lock# k -- )

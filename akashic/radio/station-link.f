@@ -7,7 +7,7 @@ REQUIRE ../net/io-port.f
 PROVIDED akashic-radio-station-link
 
 ( kind: station-start xt( data bytes link -- ) )
-( kind: station-write xt( link -- nio-status ) )
+( kind: station-write xt( now link -- nio-status ) )
 : _LK.START ( l -- holds: station-start ) STATION-SIZE + ;
 : _LK.WRITE ( l -- holds: station-write ) _LK.START CELL+ ;
 : _LK.STATE ( l -- a ) _LK.START 2 CELLS + ;
@@ -17,7 +17,9 @@ PROVIDED akashic-radio-station-link
 : _LK.TAIL ( l -- a ) _LK.START 6 CELLS + ;
 : _LK.LAST-REPLY ( l -- a ) _LK.START 7 CELLS + ;
 : _LK.ACCEPTED ( l -- a ) _LK.START 8 CELLS + ;
-: _LK.SLOT ( l -- frame ) _LK.START 9 CELLS + ;
+: _LK.CHECK-GEN ( l -- a ) _LK.START 9 CELLS + ;
+: _LK.EXPIRES ( l -- a ) _LK.START 10 CELLS + ;
+: _LK.SLOT ( l -- frame ) _LK.START 11 CELLS + ;
 : _LK.PORT ( l -- port ) _LK.SLOT FRAME-DESC-SIZE + ;
 1 FRAME-PORT-BYTES CONSTANT _LINK-SLOT-BYTES
 : _LK.BUFFER ( l -- a ) _LK.PORT _LINK-SLOT-BYTES + ;
@@ -62,8 +64,16 @@ PROVIDED akashic-radio-station-link
 : _LINK-CLAIM ( now l -- )
     >R -1 R@ STATION-PREPARE THROW
     2 PICK IF R@ _LINK-START R@ _LK.ATTEMPT ! R@ _LK.ID !
-        0 R@ _LK.LAST-REPLY ! _LINK-SENDING R@ _LK.STATE !
+        0 R@ _LK.EXPIRES ! 0 R@ _LK.LAST-REPLY ! _LINK-SENDING R@ _LK.STATE !
     ELSE 2DROP 2DROP THEN R> DROP ;
+\ Before the first irreversible write, recheck when the mailbox changes or
+\ the claim reaches its deadline. A valid claim needs no page read per poll.
+: _LINK-CLAIM-LIVE? ( now l -- flag )
+    >R R@ _LK.STATE @ _LINK-SENDING <> IF DROP R> DROP -1 EXIT THEN
+    R@ STATION-GENERATION@ DUP R@ _LK.CHECK-GEN @ = 2 PICK R@ _LK.EXPIRES @ < AND IF
+        2DROP R> DROP -1 EXIT THEN R@ _LK.CHECK-GEN !
+    R@ _LK.ID @ R@ _LK.ATTEMPT @ ROT R@ STATION-CHECK-CLAIM THROW DUP R@ _LK.EXPIRES !
+    0<> DUP 0= IF 0 R@ _LK.STATE ! THEN R> DROP ;
 : _LINK-FINISH ( l -- )
     >R R@ _LK.ID @ R@ _LK.ATTEMPT @ R@ _LK.ACCEPTED @ -1 R@ STATION-HANDOFF THROW
     0 R> _LK.STATE ! ;
@@ -75,7 +85,7 @@ PROVIDED akashic-radio-station-link
         THEN
     THEN R@ _LK.STATE @ 0= IF DROP R> DROP NIO-S-PENDING EXIT THEN
     R@ _LK.STATE @ _LINK-CONFIRMING <> IF
-        R@ DUP _LK.WRITE @ EXECUTE ?DUP IF NIP R> DROP EXIT THEN
+        DUP R@ DUP _LK.WRITE @ EXECUTE ?DUP IF NIP R> DROP EXIT THEN
         R@ _LK.STATE @ _LINK-REPLYING = IF R@ _LINK-POP 0 R> _LK.STATE ! DROP NIO-S-OK EXIT THEN
         DUP R@ _LK.ACCEPTED ! _LINK-CONFIRMING R@ _LK.STATE !
     THEN DROP R> _LINK-FINISH NIO-S-OK ;

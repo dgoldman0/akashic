@@ -97,3 +97,31 @@ def test_detached_expiry_and_invalid_port():
     assert station.poll(16) == (4, 0)
     assert station.call("STATUS", 1, results=5) == (5, 0, 16, 15, 0)
     assert station.g.call("KST-NEW", station.path, 2, 16, 7, 600, station.d, 6, results=2) == (0, -24)
+
+
+def test_expiry_at_a_blocked_serial_port_depends_on_whether_a_byte_was_sent():
+    for prefill in (b"old", b""):
+        sender = Link(b"N0CALL", 14)
+        g = sender.g
+        peer = short_port(g, sender.link, prefill=prefill)
+        assert sender.queue(expires=12) == (1, 0)
+        assert sender.poll(11) == (4, 0)
+        buf = g.reserve(3)
+        assert g.call("NIO-RECV", buf, 3, peer, results=2) == (3, 0)
+        wire = bytearray(g.read(buf, 3))
+        if prefill:
+            assert wire == prefill
+            assert sender.poll(12) == (4, 0)
+            assert g.call("NIO-RECV", buf, 3, peer, results=2) == (0, 0)
+            assert sender.call("STATUS", 1, results=5)[:2] == (5, 1)
+            assert sender.call("ATTEMPT", 1, 1, results=4) == (11, 12, 7, 0)
+        else:
+            request = kiss(packet(b"N0CALL", b":NOCALL   :Testing{003", 14))
+            while len(wire) < len(request):
+                status, err = sender.poll(12)
+                assert err == 0
+                n, err = g.call("NIO-RECV", buf, 3, peer, results=2)
+                assert err == 0 and n > 0
+                wire += g.read(buf, n)
+            assert wire == request and status == 0
+            assert sender.call("ATTEMPT", 1, 1, results=4) == (11, 12, 2, 0)

@@ -154,8 +154,8 @@ PROVIDED akashic-delivery-mailbox
 
 : _DM-LOG@ ( d -- )
     >R R@ _DM-LOGKEY R@ _DI-GET THROW 3 CELLS _DM-CHECK-LENGTH R> _DI.LOG 3 CELLS MOVE ;
-: _DM-FINISH ( d -- )
-    >R R@ _DM-LOG@ R@ _DI.LOG @ R@ _DI.NOW @ > IF PERSIST-S-INVALID THROW THEN
+: _DM-FINISH-LOADED ( d -- )
+    >R R@ _DI.LOG @ R@ _DI.NOW @ > IF PERSIST-S-INVALID THROW THEN
     R@ _DI.LOG 2 CELLS + @ DELIVERY-UNKNOWN <> IF
         R@ _DI.LOG 2 CELLS + @ R> _DI.EVENT @ <> IF PERSIST-S-CONFLICT THROW THEN EXIT
     THEN R@ _DI.NOW @ R@ _DI.LOG CELL+ ! R@ _DI.EVENT @ R@ _DI.LOG 2 CELLS + !
@@ -165,6 +165,22 @@ PROVIDED akashic-delivery-mailbox
     IF R@ _DI.EVENT @ R@ _DM-STATE! ELSE
         R@ _DI.EVENT @ DELIVERY-REFUSED <> IF R> DROP EXIT THEN
     THEN R> _DM-WRITE ;
+
+: _DM-FINISH ( d -- ) DUP _DM-LOG@ _DM-FINISH-LOADED ;
+\ Revalidate a frame waiting for an audio device or another atomic sink.
+\ An expired or superseded claim that never reached that sink can be closed
+\ as locally refused. A prior peer settlement remains authoritative.
+: _DM-CHECK-CLAIM ( d -- )
+    >R R@ _DM-READ
+    R@ _DM-STATE@ DELIVERY-UNKNOWN = R@ _DM.ATTEMPTS @ R@ _DI.NUMBER @ = AND IF
+        R@ _DI.NOW @ R@ _DM.EXPIRY @ < IF R@ _DM.EXPIRY @ R> _DI.UNTIL ! EXIT THEN
+        DELIVERY-EXPIRED R@ _DM-END
+    THEN R@ _DM-LOG@ R@ _DI.LOG 2 CELLS + @ DELIVERY-UNKNOWN = IF
+        DELIVERY-REFUSED R@ _DI.EVENT ! R@ _DM-FINISH-LOADED THEN 0 R> _DI.UNTIL ! ;
+: DELIVERY-CHECK-CLAIM ( id attempt now d -- expires-or-zero status )
+    >R DUP 0< 2 PICK 0> 0= OR IF DROP 2DROP R> DROP 0 PERSIST-S-INVALID EXIT THEN
+    R@ _DI.NOW ! R@ _DI.NUMBER ! R@ _DI.ID !
+    ['] _DM-CHECK-CLAIM -1 R@ _DI-TRANSACT DUP IF 0 SWAP ELSE R@ _DI.UNTIL @ SWAP THEN R> DROP ;
 
 : DELIVERY-HANDOFF ( id attempt now accepted? d -- status )
     >R IF DELIVERY-SUBMITTED ELSE DELIVERY-REFUSED THEN R@ _DI.EVENT !

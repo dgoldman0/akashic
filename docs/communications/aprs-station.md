@@ -131,6 +131,8 @@ reports the count and last reason for malformed or conflicting incoming
 packets. Output-driver failures return minus 256 minus the driver's
 status. Call `AST-FREE` before releasing the monitor or mailbox.
 
+While an output device is busy, a locally claimed message can expire or receive its peer’s acknowledgement. The station checks the claim at its deadline and when the mailbox generation changes. If no audio has been submitted and no serial byte has left, it drops the pending waveform or serial frame and records the attempt as locally refused. A serial write that has already emitted a prefix completes the same frame. A failed write of uncertain extent keeps its original unknown outcome.
+
 ## Qualification
 
 The standalone disk test builds a 4 MiB MP64FS image with the Akashic sources for the station, monitor, recording codec, serial transport and filesystem. MegaPad’s simulator boots the image. The KDOS boot script mounts the volume, creates the mailbox, queues and displays an addressed message, reads four signed PCM samples from a WAV file and checks the two endpoints of that sample range. The script saves those samples with three pending sample positions, releases the monitor, and reopens the archive from the mounted disk to check both intervals. It then attaches the serial port and sends the queued frame. The check compares its complete KISS transmission with independently specified bytes. The operation runs from the image’s boot script. [Standalone disk regression](../../local_testing/test_radio_station_boot.py)

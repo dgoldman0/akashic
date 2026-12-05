@@ -34,6 +34,7 @@ PROVIDED akashic-kiss
     >R 2DUP R@ KISS-TX-SIZE FRAME-BUFFER-FITS? 0= IF 2DROP R> DROP -24 EXIT THEN
     R@ CELL+ ! R@ ! 0 R> 2 CELLS + ! 0 ;
 
+: KISS-TX-REMAINING$ ( tx -- wire bytes ) DUP @ SWAP CELL+ @ ;
 : KISS-WRITE ( port tx -- nio-status )
     DUP 2 CELLS + @ ?DUP IF >R 2DROP R> EXIT THEN
     DUP CELL+ @ 0= IF 2DROP NIO-S-OK EXIT THEN

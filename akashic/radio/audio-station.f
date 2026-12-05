@@ -39,8 +39,10 @@ PROVIDED akashic-radio-audio-station
 : _AST-BLOCK ( block l -- )
     >R DUP SAMPLE.DATA @ SWAP SAMPLE.BYTES @
     DUP AUDIO-OUT-MAX-BYTES R@ _AS.PCM RTAB-COUNT@ - U> IF -18 THROW THEN R> _AS.PCM BBUF-APPEND ;
-: _AST-WRITE ( l -- nio-status )
-    >R R@ _AS.READY @ 0= IF
+: _AST-WRITE ( now l -- nio-status )
+    >R R@ _LINK-CLAIM-LIVE? 0= IF
+        R@ AST-MONITOR PMON-TX-CANCEL 0 R@ _AS.READY ! 0 R@ _AS.PCM RTAB.COUNT !
+        R> DROP NIO-S-PENDING EXIT THEN R@ _AS.READY @ 0= IF
         R@ _AS.STAMP @ R@ AST-MONITOR PMON-TX-NEXT THROW
         SWAP ?DUP IF R@ _AST-BLOCK THEN 0= IF R> DROP NIO-S-PENDING EXIT THEN
         -1 R@ _AS.READY !
