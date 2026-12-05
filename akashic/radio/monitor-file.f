@@ -1,28 +1,13 @@
 \ Replay a recording from the caller's mounted filesystem. File and reader
 \ state belongs to this call. The monitor and consumer belong to the caller.
 REQUIRE packet-monitor.f
-REQUIRE ../media/vfs-source.f
+REQUIRE ../audio/wav-file-source.f
 REQUIRE packet-display.f
 PROVIDED akashic-radio-monitor-file
 
-: _PMF.SOURCE ( f -- source ) WAV-READER-SIZE + ;
-: _PMF.CLOCK ( f -- a ) _PMF.SOURCE MEDSRC-VFS-SIZE + ;
-: _PMF.CONSUMER ( f -- a ) _PMF.CLOCK CELL+ ;
-: _PMF.CONTEXT ( f -- a ) _PMF.CLOCK 2 CELLS + ;
-: _PMF.MONITOR ( f -- a ) _PMF.CLOCK 3 CELLS + ;
-0 _PMF.MONITOR CELL+ CONSTANT _PMF-SIZE
-
-: _PMF-PLAY ( path len vfs clock xt context monitor f -- )
-    >R R@ _PMF.MONITOR ! R@ _PMF.CONTEXT ! R@ _PMF.CONSUMER ! R@ _PMF.CLOCK !
-    R@ _PMF.SOURCE MEDSRC-VFS-OPEN THROW
-    R@ _PMF.SOURCE R@ _PMF.CLOCK @ R@ WAV-SOURCE-OPEN THROW
-    R@ MS@ 1000000 * R@ _PMF.CONSUMER @ R@ _PMF.CONTEXT @ R@ _PMF.MONITOR @ PMON-REPLAY THROW
-    R> DROP ;
 : PMON-REPLAY-FILE ( path len vfs clock xt context monitor -- ior )
-    _PMF-SIZE ALLOCATE ?DUP IF >R 2DROP 2DROP 2DROP 2DROP R> EXIT THEN
-    DUP >R _PMF-SIZE 0 FILL R@ ['] _PMF-PLAY CATCH DUP IF
-        >R 2DROP 2DROP 2DROP 2DROP R> THEN
-    R@ _PMF.SOURCE MEDSRC-RELEASE R> FREE ;
+    >R 2>R WAV-VFS-OPEN ?DUP IF NIP 2R> 2DROP R> DROP EXIT THEN
+    MS@ 1000000 * 2R> R> 4 PICK >R PMON-REPLAY R> WAV-VFS-CLOSE ;
 
 : _PMF-.OBS ( obs ui -- ior )
     >R DUP OBS.DIRECTION @ PACKET-TX = IF ." TX " ELSE ." RX " THEN

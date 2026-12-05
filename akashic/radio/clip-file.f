@@ -2,6 +2,7 @@
 \ publish once. Opening verifies every member before returning the handle.
 \ Callbacks borrow observations only until they return.
 REQUIRE clip-parse.f
+REQUIRE clip-samples.f
 REQUIRE ../media/zip-stored-reader.f
 REQUIRE ../media/zip-stored-writer.f
 REQUIRE ../audio/wav-pcm16-header.f
@@ -40,7 +41,7 @@ PROVIDED akashic-radio-clip-file
     ['] _CF-WRITE CATCH DUP IF >R 2DROP R> THEN
     R@ _PC.ZIP @ DUP ZIPW-FREE FREE 0 R> _PC.ZIP ! ;
 : PCLIP-SAVE-AS ( path n vfs c -- ior )
-    DUP _PC.ZIP @ OVER _PC.MON @ OR IF 2DROP 2DROP -29 EXIT THEN
+    DUP _PC-BUSY? IF 2DROP 2DROP -29 EXIT THEN
     ['] _CF-PRODUCE SWAP VFS-PUBLISH-NEW ;
 : _CF-HISTORY ( path n vfs first end clock direction obs|0 monitor c -- )
     DUP >R _PC-SELECT R> PCLIP-SAVE-AS THROW ;
@@ -98,25 +99,19 @@ PROVIDED akashic-radio-clip-file
     ['] _PC-NEW CATCH ?DUP IF >R DROP 2DROP 0 R> EXIT THEN
     DUP >R ['] _CF-OPEN CATCH ?DUP IF >R 2DROP 2DROP R> R> PCLIP-CLOSE 0 SWAP EXIT THEN R> 0 ;
 
-\ Replay on a fresh decoder with the recorded clock and absolute indices.
-\ PMON observes discontinuities between data rows and resets its demodulator.
-\ Packet-only archives have no sample clock and return -24 from this word.
-: _CF-PLAY-ROW ( block-bytes row c -- )
-    >R DUP R@ _PC.ROW ! _PR.KIND @ HISTORY-DATA <> IF DROP R> DROP EXIT THEN 0
-    BEGIN DUP R@ _PC.ROW @ _PR.FRAMES @ 2* U< WHILE
-        2DUP SWAP R@ _PC.ROW @ R@ _PC-PCM DUP >R
-        2 PICK 2/ 2R@ DROP _PC.ROW @ _PR.FIRST @ + 2R@ DROP _PC.CLOCK @ 2R@ DROP _PC.MON @ PMON-FEED THROW
-        R> + R@ _PC.STAMP @ R@ _PC.XT @ R@ _PC.CONTEXT @ R@ _PC.MON @ PMON-DRAIN THROW
-    REPEAT 2DROP R> DROP ;
+\ A fresh modem observes discontinuities between data spans on the recorded clock.
+: _CF-DECODE ( pcm|0 first frames kind clip context -- ior )
+    >R DROP HISTORY-DATA <> IF DROP 2DROP R> DROP 0 EXIT THEN
+    2* SWAP R@ _PC.CLOCK @ R@ _PC.MON @ PMON-FEED ?DUP IF R> DROP EXIT THEN
+    R@ _PC.STAMP @ R@ _PC.XT @ R@ _PC.CONTEXT @ R> _PC.MON @ PMON-DRAIN ;
 : _CF-PLAY ( stamp xt ctx frame-room block-frames c -- )
     >R 3 PICK 0= IF -24 THROW THEN DUP 0> 0= OVER 0x3FFFFFFFFFFFFFFF U> OR IF -24 THROW THEN
     R@ _PC.RATE @ DUP 0= IF -24 THROW THEN 2 PICK 2 PICK DUP PMON-NEW THROW
     DUP R@ _PC.MON ! R@ _PC.PORT @ R@ _PC.SOURCE @ ROT PMON-ORIGIN! NIP
-    2* -ROT R@ _PC.CONTEXT ! R@ _PC.XT ! SWAP R@ _PC.STAMP !
-    0 BEGIN DUP R@ PCLIP-SPANS U< WHILE OVER OVER R@ _PC-NTH R@ _CF-PLAY-ROW 1+ REPEAT
-    2DROP R> DROP ;
+    >R 2R@ DROP _PC.CONTEXT ! 2R@ DROP _PC.XT ! 2R@ DROP _PC.STAMP !
+    R> ['] _CF-DECODE R@ R> _CV-RUN THROW ;
 : PCLIP-REPLAY-WITH ( stamp consumer-xt context frame-room block-frames c -- ior )
-    DUP _PC.MON @ OVER _PC.ZIP @ OR IF 2DROP 2DROP 2DROP -29 EXIT THEN
+    DUP _PC-BUSY? IF 2DROP 2DROP 2DROP -29 EXIT THEN
     DUP >R ['] _CF-PLAY CATCH DUP IF >R 2DROP 2DROP 2DROP R> THEN
     R@ _PC.MON @ PMON-FREE 0 R> _PC.MON ! ;
 

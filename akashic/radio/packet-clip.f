@@ -29,7 +29,8 @@ PROVIDED akashic-radio-packet-clip
 : _PC.CONTEXT ( record -- a ) 17 CELLS + ;
 : _PC.PARSE ( c -- a ) 18 CELLS + ;
 : _PC.CRC ( c -- a ) 19 CELLS + ;
-: _PC.ROWS ( c -- table ) 20 CELLS + ;
+: _PC.VISITING ( c -- a ) 20 CELLS + ;
+: _PC.ROWS ( c -- table ) 21 CELLS + ;
 : _PC.METER ( c -- m ) _PC.ROWS RTAB-SIZE + ;
 : _PC.FILE ( c -- source ) _PC.METER S16-METER-SIZE + ;
 : _PC.TEXT ( c -- b ) _PC.FILE MEDSRC-VFS-SIZE + ;
@@ -57,6 +58,7 @@ PROVIDED akashic-radio-packet-clip
 : _PR.SHA ( r -- a ) 11 CELLS + ;
 0 _PR.SHA SHA256-LEN + CONSTANT _PR-SIZE
 
+: _PC-BUSY? ( c -- flag ) DUP _PC.VISITING @ OVER _PC.MON @ OR SWAP _PC.ZIP @ OR ;
 : PCLIP-RANGE ( c -- first end ) DUP _PC.FIRST @ SWAP _PC.END @ ;
 : PCLIP-STREAM ( c -- direction clock rate port source )
     >R R@ _PC.DIR @ R@ _PC.CLOCK @ R@ _PC.RATE @ R@ _PC.PORT @ R> _PC.SOURCE @ ;

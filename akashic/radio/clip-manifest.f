@@ -3,6 +3,7 @@
 REQUIRE packet-clip.f
 REQUIRE ../utils/json-writer.f
 REQUIRE ../utils/fmt.f
+REQUIRE ../utils/byte-decimal.f
 PROVIDED akashic-radio-clip-manifest
 
 : _CM-MARK ( char c -- ) _PC.TEXT BBUF-BYTE ;
@@ -15,20 +16,16 @@ PROVIDED akashic-radio-clip-manifest
 : _CM-NEXT ( key n c -- ) >R 44 R@ _CM-MARK R> _CM-KEY ;
 : _CM-NULL ( c -- ) S" null" ROT _CM-LIT ;
 
-: _CM-MAG ( low32 high b -- )
-    >R 10 /MOD >R 32 LSHIFT OR 10 /MOD R>
-    2DUP OR IF R@ RECURSE ELSE 2DROP THEN 48 + R> BBUF-BYTE ;
-: _CM-UNUM ( u b -- ) >R DUP 0xFFFFFFFF AND SWAP 32 RSHIFT R> _CM-MAG ;
-: _CM-NUM ( u c -- ) _PC.TEXT _CM-UNUM ;
+: _CM-NUM ( u c -- ) _PC.TEXT BBUF-UDEC ;
 : _CM-MOMENT ( limb c -- )
     >R DUP @ SWAP CELL+ @ DUP 0< IF 45 R@ _CM-MARK
         NEGATE OVER IF 1- SWAP 0x100000000 SWAP - SWAP THEN THEN
-    R> _PC.TEXT _CM-MAG ;
+    R> _PC.TEXT BBUF-MAGNITUDE ;
 : _CM-DIR$ ( direction -- a n ) IF S" tx" ELSE S" rx" THEN ;
 : _CM-NAME ( index c -- a n )
     _PC.NAME >R 0 R@ RTAB.COUNT ! S" span-" R@ BBUF-APPEND
     DUP 1000 U< IF 48 R@ BBUF-BYTE THEN DUP 100 U< IF 48 R@ BBUF-BYTE THEN
-    DUP 10 U< IF 48 R@ BBUF-BYTE THEN R@ _CM-UNUM S" .wav" R@ BBUF-APPEND R> BBUF$ ;
+    DUP 10 U< IF 48 R@ BBUF-BYTE THEN R@ BBUF-UDEC S" .wav" R@ BBUF-APPEND R> BBUF$ ;
 : _CM-HEX ( a n c -- )
     >R 34 R@ _CM-MARK DUP 2* R@ _PC.TEXT BBUF-SPACE FMT->HEX DROP 34 R> _CM-MARK ;
 : _CM-OPT ( x present c -- ) >R IF R> _CM-NUM ELSE DROP R> _CM-NULL THEN ;

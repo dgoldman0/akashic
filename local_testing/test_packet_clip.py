@@ -78,6 +78,40 @@ def test_lossless_history_with_wrapped_audio_hole_and_unavailable_edges():
     assert g.call("PCLIP-EXPORT-WAV", *path(g, "/part.wav"), v, 3, clip) == 0
     with wave.open(io.BytesIO(contents(g, "/part.wav", v))) as wav:
         assert wav.readframes(4) == raw
+
+    # A sample consumer can see gaps and the original positions without a packet decoder.
+    for name, code in (
+        ("visitor-stop", ": visitor-stop 2DROP 2DROP 2DROP -91 ;"),
+        ("visitor-row", ": visitor-row ( pcm first frames kind clip table -- ior )"
+         " >R DROP ROT R@ BBUF-UDEC 32 R@ BBUF-BYTE SWAP R@ BBUF-UDEC 32 R@ BBUF-BYTE"
+         " R@ BBUF-UDEC 32 R@ BBUF-BYTE IF 49 ELSE 48 THEN R@ BBUF-BYTE 10 R> BBUF-BYTE 0 ;"),
+        ("visitor-xt", ": visitor-stop-xt ['] visitor-stop ; : visitor-xt ['] visitor-row ;"),
+    ):
+        g.machine.evaluate(code.encode(), source_name=name, step_budget=g.call_steps)
+    table = g.record("BBUF-SIZE")
+    g.call("FILL", table, g.call("BBUF-SIZE"), 0, results=0)
+    try:
+        assert g.call("PCLIP-VISIT-SAMPLES", 2, g.call("visitor-stop-xt"), table, clip) == -91
+        assert g.call("PCLIP-VISIT-SAMPLES", 2, g.call("visitor-xt"), table, clip) == 0
+        a, n = g.call("BBUF$", table, results=2)
+        assert g.read(a, n).decode().splitlines() == [
+            "1 2 2 0", "3 2 0 1", "5 2 1 0", "7 2 0 1", "9 2 0 1", "11 2 3 0"]
+    finally:
+        g.call("BBUF-FREE", table, results=0)
+        g.call("FREE", table, results=0)
+
+    assert g.call("VFS-MKDIR", *path(g, "pieces"), v) == 0
+    target = (*path(g, "/pieces"), v)
+    install(g, "/pieces/span-0003.wav", v, b"occupied")
+    cursor, err = g.call("PCLIP-EXPORT-DIR", *target, clip, results=2)
+    assert cursor == 2 and err != 0 and contents(g, "/pieces/span-0003.wav", v) == b"occupied"
+    assert g.call("VFS-RM", *path(g, "/pieces/span-0003.wav"), v) == 0
+    cursor, done, err = g.call("PCLIP-EXPORT-STEP", *target, cursor, clip, results=3)
+    assert (cursor, done, err) == (4, 0, 0)
+    cursor, done, err = g.call("PCLIP-EXPORT-STEP", *target, cursor, clip, results=3)
+    assert done and err == 0
+    assert b"pending 11 to 13 " in contents(g, "/pieces/recording.txt", v)
+
     assert g.call("PCLIP-SPANS", clip) == 5
     assert g.call("PCLIP-RANGE", clip, results=2) == (1, 13)
     assert g.call("PCLIP-SAVE-AS", *path(g, "/again"), v, clip) == 0
@@ -202,3 +236,70 @@ def test_consumer_failure_releases_the_decoder_for_a_fresh_replay():
         assert g.call("PCLIP-REPLAY-WITH", 120, xt, status, 32, 61, clip) == status
         assert g.call("@", g.call("clip-calls")) == count
     g.call("PCLIP-CLOSE", clip, results=0)
+
+
+def test_watch_preserves_overlapping_requests_and_retries_before_replacing_history():
+    g = Guest("radio/monitor-record.f")
+    v = make_volume(g)
+    m, err = g.call("PMON-NEW", 48000, 128, 16, 8, results=2)
+    assert err == 0
+    watch, err = g.call("PWATCH-NEW", *path(g, "/"), v, 6, 2, m, results=2)
+    assert err == 0
+    try:
+        for first, end in [(3, 12), (0, 3), (2, 8)]:
+            assert g.call("PWATCH-RANGE", first, end, 7, watch) == 0
+        assert g.call("PWATCH-RANGE", 2, 2, 7, watch) != 0
+        collision = "/window-7-0-3.pktclip"
+        install(g, collision, v, b"original")
+        stream, block = g.record("SAMPLE-STREAM-SIZE"), g.record("SAMPLE-BLOCK-SIZE")
+        def offer(clock, first, count):
+            assert g.call("SAMPLE-INIT", 16, 1, 0, 48000, clock, stream) == 0
+            assert g.call("SAMPLE-PUBLISH", g.put(bytes(2*count)), 2*count, first, stream, block) == 0
+            return g.call("PWATCH-BLOCK", block, 123, watch)
+
+        assert offer(7, 0, 8) != 0
+        assert contents(g, collision, v) == b"original"
+        assert g.call("PWATCH-COUNT", watch) == 0
+        assert g.call("VFS-RM", *path(g, collision), v) == 0
+        assert g.call("PWATCH-RESUME", watch) == 0
+        assert g.call("PWATCH-COUNT", watch) == 2
+        assert offer(9, 100, 3) == 0
+        assert g.call("PWATCH-COUNT", watch) == 3
+        with zipfile.ZipFile(io.BytesIO(contents(g, "/window-7-3-12.pktclip", v))) as z:
+            spans = json.loads(z.read("manifest.json"))["spans"]
+            assert [(s["first"], s["frames"], s["kind"]) for s in spans] == [(3, 5, "data"), (8, 4, "pending")]
+        assert g.call("PWATCH-RANGE", 100, 105, 9, watch) == 0
+        assert g.call("PWATCH-FLUSH", watch) == 0
+        assert g.call("PWATCH-COUNT", watch) == 4
+    finally:
+        g.call("PWATCH-FREE", watch, results=0)
+        g.call("PMON-FREE", m, results=0)
+
+
+def test_native_listen_flushes_a_requested_range_when_the_operator_stops():
+    g = Guest("radio/monitor-record.f", prelude=(
+        ": listen-more ( budget -- flag ) DUP @ IF -1 SWAP +! -1 ELSE DROP 0 THEN ;",
+        ": listen-predicate ['] listen-more ;",
+    ))
+    device = g.machine.memory.mmio.audio_input
+    clock = device.attach(48000, 1, 8)
+    volume = make_volume(g)
+    m, err = g.call("PMON-NEW", 48000, 128, 8, 4, results=2)
+    assert err == 0
+    watch, err = g.call("PWATCH-NEW", *path(g, "/"), volume, 4, 2, m, results=2)
+    assert err == 0
+    try:
+        assert g.call("PWATCH-RANGE", 0, 6, clock, watch) == 0
+        assert device.offer(clock, 0, bytes(8), 123)
+        budget = g.reserve(8)
+        g.call("!", 2, budget, results=0)
+        assert g.call("PWATCH-LISTEN", g.call("listen-predicate"), budget, watch) == 0
+        g.call("FREE", budget, results=0)
+        assert g.call("PWATCH-COUNT", watch) == 1
+        with zipfile.ZipFile(io.BytesIO(contents(g, f"/window-{clock}-0-6.pktclip", volume))) as z:
+            assert [(s["kind"], s["frames"]) for s in json.loads(z.read("manifest.json"))["spans"]] == [
+                ("data", 4), ("pending", 2)]
+    finally:
+        g.call("PWATCH-FREE", watch, results=0)
+        g.call("PMON-FREE", m, results=0)
+        device.detach(clock)

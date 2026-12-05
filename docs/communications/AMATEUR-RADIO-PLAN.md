@@ -148,6 +148,8 @@ second checkout can reproduce the result.
 
 **Two-way packet monitor qualified in software.** Akashic and Dire Wolf each recovered the same 32-byte request and 37-byte reply from the saved clips at 48 kHz. A 960-sample input gap interrupted the request. Replay preserved the gap and delivered the following reply at its original completion sample. Akashic runs the headless monitor and owns recording creation, inspection, WAV extraction and gap-aware modem replay on a mounted volume. KDOS reopened and re-exported all four reference archives with their original sample bytes, packet metadata and exact statistics. Fantasy Engine retains the four bench recordings and the independent modem measurements under `dev/radio/evidence/`. [Monitor design and guest interfaces](packet-monitor.md)
 
+**Native station and recorder.** KDOS services addressed APRS text, retries and acknowledgements through a serial KISS modem or a managed audio device. Two guests exchanged a message and acknowledgement through private clocked audio ports. The headless recorder schedules packet and manual windows, retains the outgoing clock at a restart, and publishes a WAV for each measured span with a text report. A standalone disk boot exercises the station and recorder on the mounted filesystem. Physical audio, transmitter keying and sustained recording under load still require qualification. [Station operation](aprs-station.md) · [Recorder operation](packet-monitor.md)
+
 ## Stage 3. High-level communications
 
 **Links on a shared channel.** Add connected AX.25 for an ordered exchange
@@ -269,6 +271,4 @@ licensed control operator determines which operations the station may perform.
    profile. An operator can use the offline Practice while field verification
    for their equipment is pending.
 
-The next implementation step is the Stage 2 AX.25 frame and offline packet
-exchange. Receiver precision, physical radio selection and station views each
-have a later stage with fixtures or equipment to qualify the choice.
+The primary AX.25 exchange and native addressed-message station have passed their software checks. Physical equipment qualification and the Stage 3 connected-link procedures have separate acceptance criteria above.
