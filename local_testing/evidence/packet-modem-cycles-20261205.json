@@ -1,0 +1,17 @@
+{
+  "transmitter": {
+    "samples": 48,
+    "cycles": 33027,
+    "per_sample": 688.0625
+  },
+  "receiver": {
+    "samples": 48,
+    "cycles": 128549,
+    "per_sample": 2678.1041666666665
+  },
+  "resampler": {
+    "samples": 48,
+    "cycles": 271056,
+    "per_sample": 5647.0
+  }
+}

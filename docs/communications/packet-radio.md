@@ -40,6 +40,18 @@ At 48 kHz the detector holds 40 four-component sample contributions in a 1,280-b
 
 ## Execution cost
 
-A hosted measurement processes 48 samples after warming the transmitter, detector and converter on the same first 768 samples of packet audio. With the native semantic executor, the transmitter used 10,630 dispatcher steps, the receiver 41,678 and the 48-to-44.1 kHz converter 93,418. These correspond to 221, 868 and 1,946 hosted operations per input sample, rounded to the nearest whole operation. The elapsed time represented by 48 input samples is one millisecond at 48 kHz.
+At 48,000 samples per second, 48 PCM samples span one millisecond. A 100 MHz MP64 core has 100,000 cycles in that interval. The instruction emulator measured each operation on one core after 768 warm-up samples of the same AX.25 transmission. The guest compiled the modem libraries with the production JIT and read its cycle counter around each operation. The transmitter generated 48 samples. The receiver consumed a prepared block, and the converter consumed 48 input samples and drained the resulting outputs.
 
-A separate computation compared the guest's scalar 64-tap dot product with two signed 32-lane tile dot products. Both produced the same signed result for the measured coefficient row and a circular history wrapping at sample 19. The scalar calculation took 1,780 hosted operations. Packing the two cell vectors, issuing both tile operations and combining the results took 2,798. The scalar implementation serves the present storage layout. Prepacked coefficient banks and a packed history would change that comparison. Physical execution cost requires the MP64 instruction-emulator cycle measurement.
+| Operation | Guest cycles for 48 samples | Cycles per sample | Time at 100 MHz |
+| --- | ---: | ---: | ---: |
+| Transmit at 48 kHz | 33,027 | 688.06 | 0.330 ms |
+| Receive at 48 kHz | 128,549 | 2,678.10 | 1.285 ms |
+| Convert 48 kHz to 44.1 kHz | 271,056 | 5,647.00 | 2.711 ms |
+
+The transmitter used about a third of the block budget. Receiving the block took 28,549 cycles over budget. That excess represents 22.2% of the measured receive cost, before reserving time for other station work. The converter was timed separately and is optional when the modem and audio device use the same rate. These measurements cover one block. Sustained reception on live audio remains unqualified.
+
+Fantasy Engine selector run `20261205-063126.634-b5fe` passed at the checked-in limits on Akashic `6635d730`, MegaPad `95d0c6a3` and Fantasy Engine `ac317547`. The unit took 2.4 seconds of host time and peaked at 218 MiB. [Guest counter readings](../../local_testing/evidence/packet-modem-cycles-20261205.json)
+
+On the same workload, the hosted semantic executor used 10,630 dispatcher steps for transmission, 41,678 for reception and 93,418 for conversion. These correspond to 221, 868 and 1,946 hosted operations per PCM sample, respectively. [Shared benchmark workload](../../local_testing/packet_modem_profile.py)
+
+A separate computation compared the guest's scalar 64-tap dot product with two signed 32-lane tile dot products. Both produced the same signed result for the measured coefficient row and a circular history wrapping at sample 19. The scalar calculation took 1,780 hosted operations. Packing the two cell vectors, issuing both tile operations and combining the results took 2,798. The scalar implementation serves the present storage layout. Prepacked coefficient banks and a packed history would change that comparison.
