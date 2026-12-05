@@ -70,4 +70,20 @@ The first Test262 milestone runs 11 upstream files on the native MegaPad simulat
 
 Five stress checks hold the core to bounded memory on the simulator's 16 MiB machine. One million additions in one script finish with XMEM-HERE 0.3 MB higher. A string built by 4,000 appends, whose intermediate strings total about 32 MB, ends 2.2 MB higher. One object gaining 2,000 properties and 20,000 short-lived objects gaining three each end 1.2 MB higher, and 20,000 iterations that each build two closures end 0.3 MB higher. Unbounded recursion ends in a `RangeError` the script catches; uncaught, `JS-EVAL` returns `JS-E-RANGE` with that error as its exception, and the context remains usable. `local_testing/measure_javascript.py` counts the guest steps of these scripts and of the Test262 selections.
 
+The table compares the engine before this core, at Akashic `7a910967`, with the engine at `e9b09d16`, both on MegaPad `95d0c6a3`. Memory is the rise of XMEM-HERE during the evaluation; the earlier engine ran each failing script until it had taken the machine's free 8.3 MB.
+
+| Script | Guest steps, 7a910967 | Guest steps, e9b09d16 |
+| --- | ---: | ---: |
+| 21 starter executions | 8.87M | 9.76M |
+| 174 operator executions | 230.2M | 238.7M |
+| Loading the Test262 harness into a realm | 2.87M | 3.10M |
+| 10,000 additions | 101.6M, 6.8 MB | 54.2M, 0.27 MB |
+| 1,000,000 additions | JS-E-MEMORY after 125.2M | 5,415M, 0.27 MB |
+| 4,000 string appends | JS-E-MEMORY after 14.9M | 29.6M, 2.2 MB |
+| 500 properties and 500 short-lived objects | 92.9M, 2.0 MB | 49.4M, 0.42 MB |
+| 20,000 iterations building two closures | JS-E-MEMORY after 75.8M | 402.5M, 0.29 MB |
+| Unbounded recursion | JS-E-MEMORY after 69.8M | RangeError caught after 149.3M |
+
+The loops take between half and three quarters of their former steps. The Test262 executions spend most of theirs compiling: compiling `harness/assert.js` without running it takes 2.39M of the 3.10M steps that load the harness, against 2.24M before, because every identifier is now hashed with FNV-1a and every node is sized to its class. A loop iteration still costs a few thousand steps, most of them in looking up variables by name.
+
 The engine passes all 48 addition files and all 40 multiplication files at the pinned Test262 revision. Their 174 required executions cover operand evaluation and conversion, arithmetic and string concatenation, and numeric limits. The milestone record gives the results by family, simulator step limits and reproduction command. [Operator milestone](test262-operators.md)
