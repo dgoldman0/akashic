@@ -39,11 +39,20 @@ The station uses nonnegative Unix seconds for durable deadlines. The caller supp
 
 ## Operate a station on KDOS
 
-Load `radio/kiss-station.f` for a station on an Akashic byte port. Load `radio/station-console.f` for a dedicated station volume and the inbox, outbox and message displays. The following example assumes that `station-vfs` returns a mounted writable Akashic filesystem and `station-bytes` returns the station's storage allowance in bytes. The mounting code chooses the disk and filesystem driver. Give one station exclusive use of the four mailbox files while it is open.
+Load `radio/kiss-station.f` for a station on an Akashic byte port. Load `radio/station-console.f` for a dedicated station volume and the inbox, outbox and message displays. A station accepts any mounted writable Akashic filesystem and a storage allowance in bytes. This example opens the boot unit as an MP64FS volume and lends the driver a 256 KiB arena. It uses the reported disk geometry for the allowance. On a shared volume, supply the portion assigned to the station. Give one station exclusive use of the four mailbox files while it is open.
 
 ```forth
 REQUIRE radio/kiss-station.f
 REQUIRE radio/station-console.f
+REQUIRE utils/fs/drivers/vfs-mp64fs.f
+/BLOCK-DEVICE ALLOCATE THROW CONSTANT station-bd
+/VOLUME ALLOCATE THROW CONSTANT station-volume
+station-bd /BLOCK-DEVICE 0 FILL
+station-volume /VOLUME 0 FILL
+station-bd BD-OPEN THROW
+station-bd station-volume VOL-RAW THROW
+262144 A-XMEM ARENA-NEW THROW station-volume VMP-NEW THROW CONSTANT station-vfs
+: station-bytes ( -- bytes ) station-volume VOL.SECTORS station-volume VOL.SECTOR-SIZE * ;
 GUARD station-guard
 station-vfs station-bytes station-guard -1 SMB-OPEN THROW CONSTANT my-box
 CREATE my-path 2 AX25-ADDRESS-SIZE * ALLOT
@@ -79,7 +88,7 @@ modem-port NIO-OPEN THROW
 modem-port my-link KST-ATTACH THROW
 ```
 
-Schedule `0 my-link KST-POLL` to receive addressed messages and expire overdue mail. Supply a true flag when transmission is enabled. One poll can receive one frame and advance one write. It returns a byte-port status and a separate station or storage error. A pending port has more work to do on a later poll. An invalid guest wall clock returns an error before doing durable work. For a controlled clock, `KST-POLL-AT` accepts the Unix time and the monotonic arrival timestamp in nanoseconds. A durable attempt becomes submitted only after the port accepts its last byte. A disconnect mid-frame leaves the attempt unknown. A retry starts at a new KISS frame delimiter. Only the addressed peer's receipt acknowledges the message.
+Schedule `0 my-link KST-POLL` to receive addressed messages and expire overdue mail. Supply a true flag when transmission is enabled. One poll can receive one frame and advance one write. It returns a byte-port status and a separate station or storage error. Poll again when the port reports pending. On end of stream, cancellation or transport failure, detach the affected port. Offline polling continues to expire overdue mail. An invalid guest wall clock returns an error before doing durable work. For a controlled clock, `KST-POLL-AT` accepts the Unix time and the monotonic arrival timestamp in nanoseconds. A durable attempt becomes submitted only after the port accepts its last byte. A disconnect mid-frame leaves the attempt unknown. A retry starts at a new KISS frame delimiter. Only the addressed peer's receipt acknowledges the message.
 
 Detach with `0 my-link KST-ATTACH THROW`. The caller closes its transport with `modem-port NIO-CLOSE` and releases its aligned record with `modem-port FREE`. Release the link with `my-link KST-FREE`, then the station volume with `my-box SMB-FREE`, before unmounting the filesystem.
 

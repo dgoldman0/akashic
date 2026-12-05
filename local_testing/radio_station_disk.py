@@ -36,6 +36,8 @@ class DiskStation(DurableGuest):
         self.g = g = GuestSession.open(AKASHIC_ROOT / "akashic", MEGAPAD, roots, booted=machine,
                                        prelude=("GUARD STATION-DISK-GUARD",))
         bd, vol = g.record("/BLOCK-DEVICE"), g.record("/VOLUME")
+        g.call("FILL", bd, g.call("/BLOCK-DEVICE"), 0, results=0)
+        g.call("FILL", vol, g.call("/VOLUME"), 0, results=0)
         assert g.call("BD-OPEN", bd) == 0
         assert g.call("VOL-RAW", bd, vol) == 0
         arena, err = g.call("ARENA-NEW", 256 << 10, g.call("A-XMEM"), results=2)

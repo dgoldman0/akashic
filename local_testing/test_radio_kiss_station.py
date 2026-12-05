@@ -90,6 +90,9 @@ def test_short_write_disconnect_retry_and_peer_acknowledgement():
 def test_detached_expiry_and_invalid_port():
     station = Link(b"N0CALL", 14)
     assert station.queue(expires=15) == (1, 0)
+    assert station.durable_call("KST-POLL", -1, station.link, results=2) == (2, -24)
+    assert station.g.machine.drain_uart_output() == b""
+    assert station.call("STATUS", 1, results=5) == (0, 0, 10, 15, 0)
     assert station.g.call("KST-ATTACH", 0, station.link) == 0
     assert station.poll(16) == (4, 0)
     assert station.call("STATUS", 1, results=5) == (5, 0, 16, 15, 0)

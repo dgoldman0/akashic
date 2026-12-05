@@ -16,13 +16,16 @@ ROOTS = ("radio/monitor-file.f", "radio/kiss-station.f", "radio/station-console.
          "net/transports/serial-console.f", "utils/fs/drivers/vfs-mp64fs.f")
 
 ACTIONS = """\
-CREATE radio-bd /BLOCK-DEVICE ALLOT
-CREATE radio-volume /VOLUME ALLOT
+/BLOCK-DEVICE ALLOCATE THROW CONSTANT radio-bd
+/VOLUME ALLOCATE THROW CONSTANT radio-volume
+radio-bd /BLOCK-DEVICE 0 FILL
+radio-volume /VOLUME 0 FILL
 radio-bd BD-OPEN THROW
 radio-bd radio-volume VOL-RAW THROW
 262144 A-XMEM ARENA-NEW THROW radio-volume VMP-NEW THROW CONSTANT radio-vfs
 GUARD radio-guard
-radio-vfs 4194304 radio-guard -1 SMB-OPEN THROW CONSTANT radio-box
+radio-vfs radio-volume VOL.SECTORS radio-volume VOL.SECTOR-SIZE *
+radio-guard -1 SMB-OPEN THROW CONSTANT radio-box
 CREATE radio-route 2 AX25-ADDRESS-SIZE * ALLOT
 S" APRS" 0 -1 radio-route AX25-ADDRESS! THROW
 S" N0CALL" 14 0 radio-route AX25-ADDRESS-SIZE + AX25-ADDRESS! THROW
@@ -41,7 +44,7 @@ NET-IO-PORT-SIZE ALLOCATE THROW CONSTANT radio-serial
 radio-serial SERIAL-CONSOLE-BIND THROW
 radio-serial NIO-OPEN THROW
 radio-serial radio-link KST-ATTACH THROW
-11 11000 -1 radio-link KST-POLL-AT THROW NIO-S-OK <> THROW
+-1 radio-link KST-POLL THROW NIO-S-OK <> THROW
 0 radio-link KST-ATTACH THROW
 radio-serial NIO-CLOSE
 radio-serial FREE
@@ -66,7 +69,7 @@ def test_disk_boot_loads_sources_and_runs_the_radio_operator(tmp_path):
         profile = ImageSpec(roots=ROOTS, resources=(), autoexec=autoexec, include_large_sample=False,
                             initial_files=(("radio.wav", pcm.getvalue()),))
         image = build(profile, tmp_path / "radio.img", name="radio-station", backend="emulator")
-        memory = create_address_space(external_size=32 << 20, hbw_size=1 << 20)
+        memory = create_address_space(external_size=32 << 20, hbw_size=1 << 20, initial_epoch_ms=11_000)
         storage = HostedStorageService(image_path=image)
         runtime = MegaForthRuntime(memory=memory, storage=storage, execution_backend="native")
         try:
