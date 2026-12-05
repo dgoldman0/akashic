@@ -145,10 +145,18 @@ REQUIRE ../text/utf8.f
     S" class continue debugger delete do enum export extends finally import in super void with yield await"
     _JS-LISTED? IF _JS-RESERVED ELSE _JS-ID THEN ;
 
+: _JS-INTERN-NAME  ( addr len ctx -- operand kind )
+    >R OVER C@ OVER + 2 PICK 2 PICK + 1- C@ 3 * + _JS-BUCKET-COUNT 1- AND
+    CELLS R@ _JS-NAMES + DUP @ BEGIN DUP WHILE
+        DUP _JS-B @ 4 PICK 4 PICK _JS-SPELLS? IF
+            NIP NIP NIP DUP _JS-B @ SWAP _JS-DATA @ R> DROP EXIT THEN _JS-A @
+    REPEAT DROP -ROT R@ _JS-COPY-NAME DUP _JS-WORD-KIND
+    _JS-LINK R@ _JS-TEMP >R 2 PICK @ R@ _JS-A ! R@ 3 PICK !
+    OVER R@ _JS-B ! DUP R> _JS-DATA ! ROT DROP R> DROP ;
 : _JS-IDENTIFIER  ( ctx -- operand kind )
     DUP >R _JS-CURSOR @
     BEGIN R@ _JS-PEEK _JS-ID-PART? WHILE R@ _JS-STEP REPEAT
-    R@ _JS-CURSOR @ OVER - R> _JS-COPY-NAME DUP _JS-WORD-KIND ;
+    R@ _JS-CURSOR @ OVER - R> _JS-INTERN-NAME ;
 
 : _JS-LITERAL-END  ( ctx -- )
     _JS-PEEK _JS-ID-PART? IF JS-E-SYNTAX THROW THEN ;

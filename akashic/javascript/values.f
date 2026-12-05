@@ -21,6 +21,9 @@ REQUIRE bigint.f
 16 CONSTANT _JS-FN-BIGINT
 17 CONSTANT _JS-FN-BIGINT-VALUE
 18 CONSTANT _JS-FN-BIGINT-TEXT
+19 CONSTANT _JS-FN-SYMBOL
+20 CONSTANT _JS-FN-SYMBOL-VALUE
+21 CONSTANT _JS-FN-SYMBOL-TEXT
 
 : _JS-BOOL  ( flag ctx -- value )
     JS-BOOLEAN SWAP _JS-NODE TUCK _JS-DATA ! ;
@@ -48,6 +51,15 @@ REQUIRE bigint.f
     >R 2DUP _JS-DATA @ SWAP _JS-DATA @ + R> _JS-STRING-SPACE >R
     OVER _JS-TEXT R@ _JS-HEADER + SWAP CMOVE
     _JS-TEXT ROT _JS-DATA @ R@ _JS-HEADER + + SWAP CMOVE R> ;
+
+: _JS-SYMBOL  ( description|0 ctx -- symbol )
+    JS-SYMBOL SWAP _JS-NODE TUCK _JS-A ! ;
+: _JS-TO-PRIM-KEY  ( ctx -- symbol )
+    DUP _JS-WELL-KNOWN @ ?DUP IF NIP EXIT THEN
+    >R S" Symbol.toPrimitive" R@ _JS-COPY-NAME R@ _JS-SYMBOL DUP R> _JS-WELL-KNOWN ! ;
+: _JS-SYMBOL-TEXT  ( symbol ctx -- string )
+    >R _JS-A @ S" Symbol(" R@ _JS-COPY-NAME SWAP ?DUP IF R@ _JS-STRING+ THEN
+    S" )" R@ _JS-COPY-NAME R> _JS-STRING+ ;
 
 \ Print the significant decimal digits computed by Akashic's binary64 formatter.
 \ The decimal point position selects ECMAScript's fixed or exponential spelling.
@@ -111,6 +123,7 @@ REQUIRE bigint.f
         JS-BOOLEAN OF _JS-TRUTH IF S" true" ELSE S" false" THEN ENDOF
         JS-STRING OF R> DROP EXIT ENDOF JS-NUMBER OF _JS-DATA @ R> _JS-NUM-TEXT EXIT ENDOF
         JS-BIGINT OF 10 R> _JS-BIG-TEXT EXIT ENDOF
+        JS-SYMBOL OF JS-E-TYPE THROW ENDOF
         JS-E-UNSUPPORTED THROW
     ENDCASE R> _JS-COPY-NAME ;
 : _JS-AS-NUM  ( value ctx -- bits )
@@ -119,16 +132,19 @@ REQUIRE bigint.f
         JS-BOOLEAN OF DROP _JS-TRUTH IF 0x3FF0000000000000 ELSE 0 THEN ENDOF
         JS-STRING OF _JS-STRING-NUM ENDOF JS-UNDEFINED OF 2DROP _JS-QNAN ENDOF
         JS-BIGINT OF JS-E-TYPE THROW ENDOF
+        JS-SYMBOL OF JS-E-TYPE THROW ENDOF
         JS-E-UNSUPPORTED THROW
     ENDCASE ;
 : _JS-TYPE-NAME  ( value ctx -- string )
     >R _JS-TAG CASE JS-UNDEFINED OF S" undefined" ENDOF JS-STRING OF S" string" ENDOF
         JS-NUMBER OF S" number" ENDOF JS-BOOLEAN OF S" boolean" ENDOF
-        JS-BIGINT OF S" bigint" ENDOF JS-FUNCTION OF S" function" ENDOF >R S" object" R> ENDCASE R> _JS-COPY-NAME ;
+        JS-BIGINT OF S" bigint" ENDOF JS-SYMBOL OF S" symbol" ENDOF
+        JS-FUNCTION OF S" function" ENDOF >R S" object" R> ENDCASE R> _JS-COPY-NAME ;
 
 \ Object D owns the property list and E the prototype. Numeric array indices
 \ are canonical decimal names in the range admitted by ECMAScript.
 : _JS-INDEX  ( key -- u|-1 )
+    DUP _JS-TAG JS-STRING <> IF DROP -1 EXIT THEN
     _JS-TEXT DUP 0= OVER 20 U> OR IF 2DROP -1 EXIT THEN
     DUP 2 > IF OVER W@ [CHAR] 0 = IF 2DROP -1 EXIT THEN THEN
     0 -ROT 2/ 0 ?DO DUP I 2* + W@ [CHAR] 0 - DUP 10 U< 0= IF
@@ -145,6 +161,8 @@ REQUIRE bigint.f
     BEGIN DUP WHILE 2DUP _JS-OWN ?DUP IF >R 2DROP R> EXIT THEN _JS-E @ REPEAT NIP ;
 : _JS-NEW-PROP  ( key obj ctx -- binding )
     >R _JS-D 2 SWAP R> _JS-ADD-BINDING ;
+: _JS-PROP-SLOT  ( binding -- addr )
+    DUP _JS-F @ ?DUP IF NIP THEN _JS-C ;
 : _JS-ARRAY-LENGTH!  ( value array ctx -- )
     SWAP >R _JS-AS-NUM DUP 0 F64< OVER 0x41EFFFFFFFE00000 SWAP F64< OR
     IF JS-E-RANGE THROW THEN
@@ -165,7 +183,7 @@ REQUIRE bigint.f
     2DUP _JS-PROPERTY-BINDING ?DUP IF _JS-DATA @ 4 AND IF
         R@ _JS-STRICT @ IF JS-E-TYPE THROW THEN 2DROP DROP R> DROP EXIT THEN THEN
     2DUP _JS-OWN ?DUP IF >R 2DROP R> ELSE R@ _JS-NEW-PROP THEN
-    _JS-C ! R> DROP ;
+    _JS-PROP-SLOT ! R> DROP ;
 : _JS-PLAIN  ( tag ctx -- object )
     DUP >R _JS-NODE R> _JS-GOBJECT @ ?DUP IF _JS-E @ OVER _JS-E ! THEN ;
 : _JS-NAMED!  ( value obj addr len ctx -- )

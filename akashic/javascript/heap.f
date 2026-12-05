@@ -22,6 +22,7 @@ REQUIRE ../numeric/decimal.f
 6 CONSTANT JS-OBJECT
 7 CONSTANT JS-ARRAY
 8 CONSTANT JS-BIGINT
+9 CONSTANT JS-SYMBOL
 
 \ A reclaimed slot and a node on the marking worklist have separate links.
 \ A through F are traced. DATA holds bits, flags or a count.
@@ -70,9 +71,11 @@ REQUIRE ../numeric/decimal.f
 : _JS-ACTIVE     ( ctx -- addr )  27 CELLS + ;
 : _JS-CTORS      ( ctx -- addr )  28 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
-: _JS-BUCKETS    ( ctx -- addr )  _JS-CTORS JS-BIGINT 1+ CELLS + ;
+: _JS-WELL-KNOWN ( ctx -- addr )  _JS-CTORS JS-SYMBOL 1+ CELLS + ;
+: _JS-BUCKETS    ( ctx -- addr )  _JS-WELL-KNOWN CELL+ ;
 32 CONSTANT _JS-BUCKET-COUNT
-: _JS-WS         ( ctx -- ws )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
+: _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
+: _JS-WS         ( ctx -- ws )  _JS-NAMES _JS-BUCKET-COUNT CELLS + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 220 CONSTANT _JS-ENVIRONMENT
@@ -83,8 +86,8 @@ REQUIRE ../numeric/decimal.f
 
 \ The context obtains storage from KDOS in pages. Slots of the same size
 \ share a page, so a collection can return an empty page in one operation.
-: _JS-PAGE-SPACE  ( minimum -- base bytes )
-    DUP 4096 MAX DUP ALLOCATE IF 2DROP DUP ALLOCATE IF JS-E-MEMORY THROW THEN
+: _JS-PAGE-SPACE  ( minimum preferred -- base bytes )
+    OVER MAX DUP ALLOCATE IF 2DROP DUP ALLOCATE IF JS-E-MEMORY THROW THEN
     ELSE ROT DROP THEN SWAP ;
 : _JS-P-END   ( page -- addr )  2 CELLS + ;
 : _JS-P-SIZE  ( page -- addr )  3 CELLS + ;
@@ -104,15 +107,16 @@ REQUIRE ../numeric/decimal.f
     DUP _JS-P-FREE @ IF DROP TRUE EXIT THEN
     DUP CELL+ @ OVER _JS-P-SIZE @ + SWAP _JS-P-END @ U> 0= ;
 
-: _JS-GROW-PAGE  ( size ctx -- page )
-    >R DUP _JS-P-HEADER + _JS-PAGE-SPACE OVER + OVER _JS-P-END !
+: _JS-GROW-PAGE  ( size preferred ctx -- page )
+    >R OVER _JS-P-HEADER + SWAP _JS-PAGE-SPACE OVER + OVER _JS-P-END !
     TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
     0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R@ ! DUP R> _JS-INDEX-PAGE ;
 : _JS-PAGE-FOR  ( size ctx -- page )
-    >R DUP R@ _JS-SIZE-BUCKET BEGIN DUP @ ?DUP WHILE
+    >R 4096 OVER R@ _JS-SIZE-BUCKET BEGIN DUP @ ?DUP WHILE
         DUP _JS-P-ROOM? IF
-            DUP _JS-P-SIZE @ 3 PICK = IF NIP NIP R> DROP EXIT THEN NIP _JS-P-NEXT
-        ELSE _JS-P-NEXT @ OVER ! THEN
+            DUP _JS-P-SIZE @ 4 PICK = IF NIP NIP NIP R> DROP EXIT THEN NIP _JS-P-NEXT
+        ELSE DUP _JS-P-SIZE @ 4 PICK = IF DUP _JS-P-END @ OVER - 2* 65536 MIN
+            3 ROLL MAX -ROT THEN _JS-P-NEXT @ OVER ! THEN
     REPEAT DROP R> _JS-GROW-PAGE ;
 : _JS-ALLOC  ( extra kind ctx -- node )
     >R SWAP DUP 0x7FFFFFFFFFFFF000 _JS-HEADER - U> IF JS-E-MEMORY THROW THEN
@@ -126,7 +130,8 @@ REQUIRE ../numeric/decimal.f
 \ JS-EVAL. A page holds a link, a next-slot pointer and its end address.
 \ When a whole page will not fit, request room for one slot.
 : _JS-SCRATCH-PAGE  ( ctx -- page )
-    >R _JS-HEADER 3 CELLS + _JS-PAGE-SPACE OVER + OVER _JS-P-END !
+    >R _JS-HEADER 3 CELLS + R@ _JS-SCRATCH @ ?DUP IF DUP _JS-P-END @ SWAP - 2* 65536 MIN
+        ELSE 4096 THEN _JS-PAGE-SPACE OVER + OVER _JS-P-END !
     DUP 3 CELLS + OVER CELL+ !
     R@ _JS-SCRATCH @ OVER ! DUP R> _JS-SCRATCH ! ;
 : _JS-TEMP  ( kind ctx -- node )
@@ -141,7 +146,10 @@ REQUIRE ../numeric/decimal.f
 : _JS-TAG  ( value -- tag )  DUP IF _JS-KIND @ ELSE DROP JS-UNDEFINED THEN ;
 
 : _JS-TEXT  ( name -- addr len )  DUP _JS-HEADER + SWAP _JS-DATA @ ;
-: _JS-NAME=  ( name1 name2 -- flag )  >R _JS-TEXT R> _JS-TEXT COMPARE 0= ;
+: _JS-NAME=  ( name1 name2 -- flag )
+    2DUP = IF 2DROP TRUE EXIT THEN
+    2DUP _JS-TAG JS-STRING <> SWAP _JS-TAG JS-STRING <> OR IF 2DROP FALSE EXIT THEN
+    >R _JS-TEXT R> _JS-TEXT COMPARE 0= ;
 
 : _JS-STRING-SPACE  ( bytes ctx -- str )
     OVER JS-STRING ROT _JS-ALLOC TUCK _JS-DATA ! ;
@@ -152,6 +160,7 @@ REQUIRE ../numeric/decimal.f
     0 ?DO OVER I + C@ OVER I 2* + W! LOOP 2DROP R> ;
 
 : _JS-SPELLS?  ( str ascii len -- flag )
+    2 PICK _JS-TAG JS-STRING <> IF 2DROP DROP FALSE EXIT THEN
     2 PICK _JS-DATA @ OVER 2* <> IF 2DROP DROP FALSE EXIT THEN
     ROT _JS-HEADER + -ROT 0 ?DO
         OVER I 2* + W@ OVER I + C@ <> IF 2DROP FALSE UNLOOP EXIT THEN

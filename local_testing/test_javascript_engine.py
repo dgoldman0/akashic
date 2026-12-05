@@ -466,6 +466,27 @@ def test_bigint_carries_products_and_primitive_conversions(fresh_context):
         assert evaluate_bytes(realm, expression.encode()) == "1 4 0", expression
 
 
+def test_symbol_identity_property_keys_and_conversion_hints(fresh_context):
+    realm = fresh_context
+    assert evaluate_bytes(realm, b"""
+        var a = Symbol('x'), b = Symbol('x'), trace = '';
+        var key = { [Symbol.toPrimitive]: function(hint) { trace += hint; return a; } };
+        var obj = { [key]: 2, x: 8, [b]: 3 };
+        var n = { [Symbol.toPrimitive]: function(hint) { trace += hint; return 4; } };
+        obj[key] + n === 6 && 2 * n === 8 && String(n) === '4'
+          && trace === 'stringstringdefaultnumberstring' && obj[b] === 3 && obj.x === 8
+          && a !== b && String(a) === 'Symbol(x)' && Object(a).valueOf() === a
+          && typeof a === 'symbol' && Object(a) instanceof Symbol;
+    """) == "1 4 0"
+    assert evaluate_bytes(realm, b"try { new String(a); } catch (e) { e instanceof TypeError }") == "1 4 0"
+    assert evaluate_bytes(realm, b"""
+        function capture(x) { arguments[0] = 7; return () => arguments[0] + x; }
+        function strict(x) { 'use strict'; x = 9; return arguments[0]; }
+        function shadow(arguments) { return arguments; }
+        capture(2)() === 14 && strict(4) === 4 && shadow(3) === 3;
+    """) == "1 4 0"
+
+
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
     run(fresh_context, [
         ': JSECOND >R 2 <> ABORT" host argument count" CELL+ @',

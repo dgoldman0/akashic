@@ -32,7 +32,7 @@ S" next()" COUNTERS @ JS-EVAL THROW DROP F64>S .   \ prints 2
 COUNTERS @ JS-CLOSE
 ```
 
-The tag identifies the result. A number carries its IEEE 754 binary64 bits, a boolean carries zero or one, and null and undefined each carry zero with distinct tags. A string, BigInt, function, array or object carries a reference borrowed until the next evaluation or the close of its context. `JS-STRING-DATA ( string -- addr units )` exposes a string's UTF-16 code units. A binding in JavaScript keeps its value across evaluations.
+The tag identifies the result. A number carries its IEEE 754 binary64 bits, a boolean carries zero or one, and null and undefined each carry zero with distinct tags. A string, BigInt, Symbol, function, array or object carries a reference borrowed until the next evaluation or the close of its context. `JS-STRING-DATA ( string -- addr units )` exposes a string's UTF-16 code units. A binding in JavaScript keeps its value across evaluations.
 
 An unsuccessful evaluation returns a zero payload and tag. `JS-ERROR-PHASE ( ctx -- phase )` reports `JS-PARSE` or `JS-RUNTIME` for a language error. `JS-EXCEPTION ( ctx -- payload tag )` retrieves the thrown value, including the guest error object for a syntax, reference, type or range error. Allocation failure, an unsupported operation and an internal bytecode fault have separate status codes. A successful evaluation clears the error phase.
 
@@ -48,7 +48,7 @@ The lexer reads ASCII identifiers, decimal numbers, quoted strings, comments and
 
 A `BigInt` holds a signed integer whose storage grows with its magnitude. The engine reads decimal, binary, octal and hexadecimal integer literals with the `n` suffix. It adds, subtracts and multiplies pairs of BigInts exactly. Mixing a BigInt and a Number in these arithmetic operations throws a `TypeError`. `BigInt(value)` accepts integral numbers and integer strings, `Object(value)` boxes a BigInt, and `toString(radix)` formats it in bases 2 through 36.
 
-For ordinary objects, numeric conversion tries `valueOf()` first and looks up `toString()` if the first method returns an object or is unavailable. The reverse order applies to `String(object)`. These calls run in the guest, including their side effects and exceptions. Addition and multiplication evaluate both operands before converting the left one and then the right one. Standard built-ins are partial. Array and function default string conversion, nondecimal number formatting and `Symbol.toPrimitive` remain open.
+For ordinary objects, numeric conversion tries `valueOf()` first and looks up `toString()` if the first method returns an object or is unavailable. The reverse order applies to `String(object)`. These calls run in the guest, including their side effects and exceptions. Addition and multiplication evaluate both operands before converting the left one and then the right one. An object can define its conversion method at `Symbol.toPrimitive`. It receives the original object as `this` and the hint `'default'`, `'number'` or `'string'`. Symbols have unique identity and serve as property keys, including in computed object literals. Ordinary functions can access their `arguments` object, and arrows inherit the enclosing function’s arguments. Array and function default string conversion and nondecimal Number formatting remain open.
 
 ## Host functions and storage
 
