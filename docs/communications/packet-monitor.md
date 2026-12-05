@@ -10,6 +10,14 @@ Choose retention from the station's memory and the interval of interest. Two sec
 
 A shared signed-PCM meter takes a chosen measurement window in any block sizes. Report the number of observed samples, maximum absolute amplitude, root mean square, signed mean and number at either numerical rail. Missing samples contribute to none of those statistics. Preserve integer precision through accumulation and give the caller the exact sums for independent checking. A caller can compare the emitted and received waveforms with identical units.
 
+### Guest interfaces
+
+`signal/sample-history.f` stores two bytes of PCM per frame, one presence bit per frame rounded up to a byte, and a five-cell header. Size the block with `HISTORY-BYTES ( frames -- bytes )`. Initialize it with `HISTORY-INIT ( frames storage room -- ior )`. Give `HISTORY-PUSH ( block history -- ior )` a published mono PCM16 sample block. A format change on the same clock or a repeated interval returns −24 and preserves the old history. The caller serializes access to each history.
+
+`HISTORY-SPAN ( first limit clock history -- addr count status )` returns a nonempty prefix of a valid request. A data span borrows packed PCM until the next write. Other statuses identify a gap, an expired interval, a future interval or a different clock. Advance by the returned count, including at ring wrap. `HISTORY.FIRST` and `HISTORY.END` hold the retained half-open interval. Sample indices and clock identifiers are unsigned cells.
+
+`signal/levels.f` takes a caller-owned record of `S16-METER-SIZE` bytes. Clear it with `S16-METER-RESET`, then call `S16-METER-ADD ( data frames meter -- ior )` on each data span. `S16.COUNT`, `S16.PEAK` and `S16.RAILS` each name a cell. `S16.SUM` and `S16.SUMSQ` each name two cells representing the exact integer as low + high × 2³². `S16-METER-MEAN` and `S16-METER-RMS` return binary32 values in sample units and return zero for an empty measurement. The signed count can accommodate over six million years of continuous 48 kHz samples.
+
 ## 2. Associate packets and clips
 
 Keep the complete frame bytes with the existing descriptor's port, source and monotonic arrival time. Record transmit or receive from the local station's perspective. The native transmitter can identify the last sample it generated. The native receiver supplies the sample at which it completed the frame. Label each event accordingly. KISS carries a frame and port; an external modem observation can have no corresponding sample index. Copy owned observation data before returning a borrowed buffer to its producer.

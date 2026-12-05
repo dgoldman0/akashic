@@ -1,0 +1,132 @@
+\ Retain a caller-sized window of mono PCM16 on one source clock.
+\ Samples and a one-bit presence map occupy the same allocation as the header.
+REQUIRE sample-block.f
+PROVIDED akashic-sample-history
+
+: HISTORY.CAPACITY ( h -- a ) ;
+: HISTORY.CLOCK    ( h -- a ) CELL+ ;
+: HISTORY.RATE     ( h -- a ) 2 CELLS + ;
+: HISTORY.FIRST    ( h -- a ) 3 CELLS + ;
+: HISTORY.END      ( h -- a ) 4 CELLS + ;
+5 CELLS CONSTANT _SH-HEADER
+: _SH-DATA ( h -- a ) _SH-HEADER + ;
+: _SH-MAP ( h -- a ) DUP @ 2* SWAP _SH-DATA + ;
+0 CONSTANT HISTORY-DATA
+1 CONSTANT HISTORY-GAP
+2 CONSTANT HISTORY-EXPIRED
+3 CONSTANT HISTORY-PENDING
+4 CONSTANT HISTORY-OTHER-CLOCK
+
+: HISTORY-BYTES ( frames -- bytes | 0 )
+    DUP 0> 0= OVER 0x3FFFFFFFFFFFFFFF U> OR IF DROP 0 EXIT THEN
+    DUP 7 + 3 RSHIFT SWAP 2* + _SH-HEADER + DUP 0< IF DROP 0 THEN ;
+
+: _SH-RECORD? ( address bytes -- flag )
+    OVER 0= 2 PICK 7 AND OR IF 2DROP 0 EXIT THEN URANGE-VALID? ;
+
+: HISTORY-INIT ( frames history room -- ior )
+    >R OVER HISTORY-BYTES DUP 0= 2 PICK _SH-HEADER _SH-RECORD? 0= OR
+    OVER R@ U> OR R> 0< OR IF DROP 2DROP -24 EXIT THEN
+    OVER SWAP URANGE-VALID? 0= IF 2DROP -24 EXIT THEN
+    DUP _SH-HEADER 0 FILL ! 0 ;
+
+: _SH-MAX ( u v -- max ) 2DUP U< IF NIP ELSE DROP THEN ;
+: _SH-MIN ( u v -- min ) 2DUP U< IF DROP ELSE NIP THEN ;
+: _SH-SLOT ( index capacity -- slot )
+    OVER 0< IF >R DUP 1 AND SWAP 1 RSHIFT R@ MOD 2* + R> THEN MOD ;
+
+: _SH-BIT! ( slot present? map -- )
+    >R SWAP DUP 7 AND 1 SWAP LSHIFT SWAP 3 RSHIFT R> + >R
+    SWAP IF R@ C@ OR ELSE INVERT R@ C@ AND THEN R> C! ;
+
+: _SH-FRINGE ( slot count present? map -- )
+    2>R OVER + SWAP BEGIN 2DUP U> WHILE DUP 2R@ _SH-BIT! 1+ REPEAT
+    2DROP 2R> 2DROP ;
+
+: _SH-MARK ( slot count present? h -- )
+    _SH-MAP 2>R
+    OVER NEGATE 7 AND OVER MIN             ( slot count leading )
+    2 PICK OVER 2R@ _SH-FRINGE
+    TUCK - >R + R>                         ( aligned-slot remaining )
+    DUP 3 RSHIFT                           ( slot remaining whole-bytes )
+    2 PICK 3 RSHIFT 2R@ NIP + OVER 2R@ DROP 255 AND FILL
+    3 LSHIFT TUCK - >R + R> 2R> _SH-FRINGE ;
+
+: _SH-PART ( src-or-zero slot count h -- )
+    >R 2DUP 4 PICK 0<> R@ _SH-MARK
+    2 PICK IF SWAP 2* R> _SH-DATA + SWAP 2* MOVE
+    ELSE 2DROP DROP R> DROP THEN ;
+
+: _SH-WRITE ( src-or-zero index count h -- )
+    >R DUP 0= IF DROP 2DROP R> DROP EXIT THEN
+    SWAP R@ @ _SH-SLOT SWAP                ( src slot count )
+    R@ @ 2 PICK - OVER MIN                 ( src slot count first-part )
+    3 PICK 3 PICK 2 PICK R@ _SH-PART
+    TUCK - DUP 0= IF 2DROP 2DROP R> DROP EXIT THEN
+    >R NIP OVER IF 2* + ELSE DROP THEN 0 R> R> _SH-PART ;
+
+: _SH-FORMAT? ( block -- flag )
+    DUP SAMPLE.ENCODING @ SAMPLE-S16LE = OVER SAMPLE.RATE @ 0> AND
+    OVER SAMPLE.CHANNELS @ 1 = AND OVER SAMPLE.LAYOUT @ SAMPLE-REAL = AND
+    OVER SAMPLE.STRIDE @ 2 = AND OVER SAMPLE.DATA @ 0<> AND
+    OVER SAMPLE.FRAMES @ DUP 0> SWAP 0x3FFFFFFFFFFFFFFF U> 0= AND AND
+    OVER SAMPLE.FRAMES @ 2* 2 PICK SAMPLE.BYTES @ = AND
+    OVER SAMPLE.FIRST @ 2 PICK SAMPLE.FRAMES @ URANGE-VALID? AND
+    OVER SAMPLE.MISSED @ ROT SAMPLE.FIRST @ U> 0= AND ;
+
+: _SH-SAME? ( block h -- flag )
+    DUP HISTORY.RATE @ 0<> >R HISTORY.CLOCK @ SWAP SAMPLE.CLOCK @ = R> AND ;
+
+: _SH-ACCEPT? ( block h -- flag )
+    DUP _SH-HEADER _SH-RECORD? 0= IF 2DROP 0 EXIT THEN
+    OVER SAMPLE-BLOCK-SIZE _SH-RECORD? 0= IF 2DROP 0 EXIT THEN
+    DUP @ HISTORY-BYTES DUP 0= IF DROP 2DROP 0 EXIT THEN
+    2 PICK SAMPLE.DATA @ 3 PICK SAMPLE.BYTES @ 3 PICK 3 PICK 6 PICK SAMPLE-BUFFERS?
+    NIP 0= IF 2DROP 0 EXIT THEN
+    OVER _SH-FORMAT? 0= IF 2DROP 0 EXIT THEN
+    2DUP _SH-SAME? IF
+        2DUP HISTORY.RATE @ SWAP SAMPLE.RATE @ = >R
+        HISTORY.END @ SWAP SAMPLE.FIRST @ U> 0= R> AND
+    ELSE 2DROP -1 THEN ;
+
+: HISTORY-PUSH ( block h -- ior )
+    2DUP _SH-ACCEPT? 0= IF 2DROP -24 EXIT THEN
+    2DUP _SH-SAME? 0= IF
+        OVER SAMPLE.FIRST @ 2 PICK SAMPLE.MISSED @ -
+        OVER HISTORY.FIRST OVER SWAP ! OVER HISTORY.END !
+        OVER SAMPLE.RATE @ OVER HISTORY.RATE !
+        OVER SAMPLE.CLOCK @ OVER HISTORY.CLOCK !
+    THEN
+    >R DUP SAMPLE.FIRST @ OVER SAMPLE.FRAMES @ +
+    DUP R@ @ U> IF R@ @ - R@ HISTORY.FIRST @ _SH-MAX R@ HISTORY.FIRST ! ELSE DROP THEN
+    R@ HISTORY.FIRST @ R@ HISTORY.END @ _SH-MAX OVER SAMPLE.FIRST @
+    2DUP U< IF OVER - 0 -ROT R@ _SH-WRITE ELSE 2DROP THEN
+    DUP SAMPLE.FRAMES @ R@ @ MIN           ( block kept )
+    OVER SAMPLE.FRAMES @ OVER -            ( block kept skipped )
+    2 PICK SAMPLE.DATA @ OVER 2* + SWAP 3 PICK SAMPLE.FIRST @ + ROT
+    R@ _SH-WRITE DUP SAMPLE.FIRST @ SWAP SAMPLE.FRAMES @ + R> HISTORY.END ! 0 ;
+
+: _SH-PRESENT? ( slot map -- flag )
+    OVER 3 RSHIFT + C@ SWAP 7 AND RSHIFT 1 AND ;
+
+: _SH-RUN ( slot count map -- frames present? )
+    >R OVER R@ _SH-PRESENT? >R             ( slot count ) ( R: map present )
+    OVER + OVER BEGIN 2DUP U> WHILE
+        DUP 2R@ DROP _SH-PRESENT? R@ <> IF NIP SWAP - R> R> DROP EXIT THEN
+        1+
+    REPEAT NIP SWAP - R> R> DROP ;
+
+: HISTORY-SPAN ( index limit clock h -- addr count status )
+    DUP _SH-HEADER _SH-RECORD? 0= IF 2DROP 2DROP 0 0 -24 EXIT THEN
+    >R 2 PICK 2 PICK URANGE-VALID? 0= 2 PICK 0> 0= OR IF
+        DROP 2DROP R> DROP 0 0 -24 EXIT THEN
+    R@ HISTORY.CLOCK @ <> R@ HISTORY.RATE @ 0= OR IF
+        NIP 0 SWAP R> DROP HISTORY-OTHER-CLOCK EXIT THEN
+    OVER R@ HISTORY.FIRST @ U< IF
+        SWAP R> HISTORY.FIRST @ SWAP - _SH-MIN 0 SWAP HISTORY-EXPIRED EXIT THEN
+    OVER R@ HISTORY.END @ U< 0= IF NIP 0 SWAP R> DROP HISTORY-PENDING EXIT THEN
+    R@ HISTORY.END @ 2 PICK - _SH-MIN
+    SWAP R@ @ _SH-SLOT SWAP                ( slot limit )
+    R@ @ 2 PICK - MIN OVER SWAP R@ _SH-MAP _SH-RUN
+    IF SWAP 2* R> _SH-DATA + SWAP HISTORY-DATA
+    ELSE NIP 0 SWAP R> DROP HISTORY-GAP THEN ;

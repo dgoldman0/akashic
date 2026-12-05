@@ -1,6 +1,7 @@
 \ Linear interpolation of the signed Q15 sine at 256 equal phase intervals.
 \ One turn spans 2^32 phase units. Each interval stores the intercept
 \ scaled by 2^24 and the signed change to the next knot.
+REQUIRE pcm16.f
 PROVIDED akashic-phase-q15
 
 : _PHASE-KNOT, ( amplitude -- ) , 0 , ;
@@ -39,4 +40,3 @@ _PHASE-BUILD-LINES
 : PHASE-COS-Q15 ( phase -- amplitude ) 0x40000000 + PHASE-SIN-Q15 ;
 : PHASE-STEP ( hertz sample-rate -- increment ) >R 32 LSHIFT R> / ;
 : PHASE-ADVANCE ( phase step -- phase' ) + 0xFFFFFFFF AND ;
-: PCM16-LE@ ( address -- sample ) W@ 32768 XOR 32768 - ;
