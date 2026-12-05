@@ -1,0 +1,30 @@
+# Two-way packet monitor
+
+A station operator can select a sent or received AX.25 packet, inspect the bytes and callsigns, and replay the audio around it. When the receiver loses a packet, the recording also lets the operator select the affected time interval without a decoded frame. The monitor runs headlessly. A guest modem, a recording and a KISS terminal node controller can all contribute observations.
+
+## 1. Retain samples on the source clock
+
+Give each monitored stream its own caller-sized rolling history. The primary modem supplies mono, signed 16-bit little-endian PCM. Preserve every sample bit and the source rate, clock identifier and frame indices. Retain elapsed sample positions across a gap. A lookup distinguishes recorded audio, known missing frames, and a range outside retention. A clock restart begins a new history. A recording that crosses a restart describes each clock separately.
+
+Choose retention from the station's memory and the interval of interest. Two seconds at 48,000 frames per second requires 192,000 bytes for sample values, plus history bookkeeping. Handle blocks larger than the ring and ranges that cross its end. The producer's work per block is bounded by the supplied storage. Export and analysis run under the consumer's control after the samples have been secured.
+
+A shared signed-PCM meter takes a chosen measurement window in any block sizes. Report the number of observed samples, maximum absolute amplitude, root mean square, signed mean and number at either numerical rail. Missing samples contribute to none of those statistics. Preserve integer precision through accumulation and give the caller the exact sums for independent checking. A caller can compare the emitted and received waveforms with identical units.
+
+## 2. Associate packets and clips
+
+Keep the complete frame bytes with the existing descriptor's port, source and monotonic arrival time. Record transmit or receive from the local station's perspective. The native transmitter can identify the last sample it generated. The native receiver supplies the sample at which it completed the frame. Label each event accordingly. KISS carries a frame and port; an external modem observation can have no corresponding sample index. Copy owned observation data before returning a borrowed buffer to its producer.
+
+A caller selects a half-open interval on one stream and clock. Store recorded spans as lossless PCM, together with rate, absolute start and end, any internal gaps and any unavailable part of the requested window. A saved gap has a length and a position. Playback into the modem resumes at the next recorded index so an interrupted partial packet is discarded. A packet with expired audio remains inspectable. A station can retain clips from both directions independently even when the two clocks use the same numerical indices.
+
+## 3. Operate the monitor
+
+Expose the headless guest operations and a way to inspect a saved exchange with its files closed and reopened. Show direction, addresses where the frame format supplies them, port, timing provenance and the complete frame in hexadecimal. Allow a selected contiguous clip to be replayed as an ordinary WAV file. A discontinuous clip exposes individual spans and their coordinates. Defer meter passes, file writes and independent decoding to the consumer. The previously measured guest receiver had about 0.30 ms spare on its most expensive 10 ms live-input block; any new sustained timing claim needs a new measurement.
+
+## 4. Qualify a two-way exchange
+
+1. Generate a binary UI request on Akashic and retain its transmitted waveform. Deliver it to a private Dire Wolf modem with frame repair disabled. Read the actual received bytes over its KISS serial endpoint before sending a distinct addressed reply.
+2. Play the modem's reply on a private virtual audio graph into the ordinary MegaPad input device. Receive it through Akashic's timed sample reader, modem and frame queue. Preserve both packet observations and both selected clips. Decode each saved complete clip with Akashic and independently with Dire Wolf, and compare every frame octet at both ends.
+3. Interrupt a packet inside its audio data. Verify the recorded gap, exclusion of missing samples from the measurements, rejection of that frame on replay, and intact delivery of the following frame. Exercise retention wrap, a new clock, an unsampled KISS observation and a short destination separately.
+4. Record the component revisions, independent modem identity, sample rate, frame and clip identities, and the checks performed. This exchange qualifies software interoperability. Clocked playback directly from the guest, sustained monitor timing, and a physical cable loopback each have a separate qualification.
+
+The first consumer is packet radio. The sample history and meter can also serve a level display or inspection of the 1,200 and 2,200 Hz modem tones. Higher-level packet interpretation can consume the same observations when the station work reaches it.

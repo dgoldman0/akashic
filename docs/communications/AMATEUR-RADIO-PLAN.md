@@ -146,6 +146,8 @@ second checkout can reproduce the result.
 
 **Live software input measured.** At 48 kHz the hosted station delivered each packet from a separately clocked virtual audio source. One minute met all 6,000 deadlines. Over ten minutes five of 60,000 blocks finished late, and all 200 packets arrived intact with zero capture overruns. An induced gap discarded the interrupted packet and the next complete packet arrived intact. Fantasy Engine `7be5413` records the measurements. A second ten-minute run met all 60,000 deadlines on byte-identical captured audio. Its slowest block finished in 9.310 ms. Fantasy Engine `e06aa37` retains the host timing trace. The two trials establish a clean ten-minute run and leave repeatability and physical analog input open. [Clocked receiver results](packet-radio.md#clocked-software-input)
 
+The [two-way packet monitor](packet-monitor.md) builds on the primary station. It retains transmitted and received audio, associates a packet with its source clock when available, and uses a request and reply with Dire Wolf to qualify replay.
+
 ## Stage 3. High-level communications
 
 **Links on a shared channel.** Add connected AX.25 for an ordered exchange
