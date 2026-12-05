@@ -6,22 +6,23 @@ REQUIRE sample-block.f
 REQUIRE ../net/hdlc.f
 PROVIDED akashic-afsk1200-rx
 
-: _AR.RATE ( r -- a ) HDLC-RX-SIZE + ;
-: _AR.RING ( r -- a ) _AR.RATE CELL+ ;
-: _AR.BYTES ( r -- a ) _AR.RATE 2 CELLS + ;
-: _AR.MARK-STEP ( r -- a ) _AR.RATE 3 CELLS + ;
-: _AR.SPACE-STEP ( r -- a ) _AR.RATE 4 CELLS + ;
-: _AR.CURSOR ( r -- a ) _AR.RATE 5 CELLS + ;
-: _AR.MARK ( r -- a ) _AR.RATE 6 CELLS + ;
-: _AR.SPACE ( r -- a ) _AR.RATE 7 CELLS + ;
-: _AR.MARK-IQ ( r -- a ) _AR.RATE 8 CELLS + ;
-: _AR.SPACE-IQ ( r -- a ) _AR.RATE 10 CELLS + ;
-: _AR.TONE ( r -- a ) _AR.RATE 12 CELLS + ;
-: _AR.SYMBOL ( r -- a ) _AR.RATE 13 CELLS + ;
-: _AR.LAST ( r -- a ) _AR.RATE 14 CELLS + ;
-: _AR.TIMED ( r -- a ) _AR.RATE 15 CELLS + ;
-: AFSK-RX-CLOCK ( r -- a ) _AR.RATE 16 CELLS + ;
-: AFSK-RX-NEXT ( r -- a ) _AR.RATE 17 CELLS + ;
+\ Resolve the byte offset from the receiver base when each field is compiled.
+: _AR.RATE ( r -- a ) [ HDLC-RX-SIZE ] LITERAL + ;
+: _AR.RING ( r -- a ) [ HDLC-RX-SIZE CELL+ ] LITERAL + ;
+: _AR.BYTES ( r -- a ) [ HDLC-RX-SIZE 2 CELLS + ] LITERAL + ;
+: _AR.MARK-STEP ( r -- a ) [ HDLC-RX-SIZE 3 CELLS + ] LITERAL + ;
+: _AR.SPACE-STEP ( r -- a ) [ HDLC-RX-SIZE 4 CELLS + ] LITERAL + ;
+: _AR.CURSOR ( r -- a ) [ HDLC-RX-SIZE 5 CELLS + ] LITERAL + ;
+: _AR.MARK ( r -- a ) [ HDLC-RX-SIZE 6 CELLS + ] LITERAL + ;
+: _AR.SPACE ( r -- a ) [ HDLC-RX-SIZE 7 CELLS + ] LITERAL + ;
+: _AR.MARK-IQ ( r -- a ) [ HDLC-RX-SIZE 8 CELLS + ] LITERAL + ;
+: _AR.SPACE-IQ ( r -- a ) [ HDLC-RX-SIZE 10 CELLS + ] LITERAL + ;
+: _AR.TONE ( r -- a ) [ HDLC-RX-SIZE 12 CELLS + ] LITERAL + ;
+: _AR.SYMBOL ( r -- a ) [ HDLC-RX-SIZE 13 CELLS + ] LITERAL + ;
+: _AR.LAST ( r -- a ) [ HDLC-RX-SIZE 14 CELLS + ] LITERAL + ;
+: _AR.TIMED ( r -- a ) [ HDLC-RX-SIZE 15 CELLS + ] LITERAL + ;
+: AFSK-RX-CLOCK ( r -- a ) [ HDLC-RX-SIZE 16 CELLS + ] LITERAL + ;
+: AFSK-RX-NEXT ( r -- a ) [ HDLC-RX-SIZE 17 CELLS + ] LITERAL + ;
 HDLC-RX-SIZE 18 CELLS + CONSTANT AFSK-RX-SIZE
 
 : AFSK-RX-RING-BYTES ( rate -- bytes | 0 )
@@ -47,21 +48,26 @@ HDLC-RX-SIZE 18 CELLS + CONSTANT AFSK-RX-SIZE
 : _AFSK-MIX+ ( value slot sum -- )
     >R 2DUP @ - R> +! ! ;
 
-: _AFSK-IQ ( sample phase slot sums -- )
-    3 PICK 3 PICK PHASE-SIN-Q15 * 32768 / 2 PICK 2 PICK _AFSK-MIX+
-    >R >R PHASE-COS-Q15 * 32768 / R> CELL+ R> CELL+ _AFSK-MIX+ ;
-
 : _AFSK-ENERGY ( sums -- squared )
     DUP @ DUP * SWAP CELL+ @ DUP * + ;
 
+: _AFSK-IQ ( sample phase slot sums -- energy )
+    \ Both quadratures use this ring slot and the adjacent pair of running sums.
+    2>R 2DUP PHASE-SIN-Q15 * 32768 / 2R@ _AFSK-MIX+
+    PHASE-COS-Q15 * 32768 / 2R> DUP >R SWAP CELL+ SWAP CELL+ _AFSK-MIX+
+    R> _AFSK-ENERGY ;
+
+: _AFSK-PHASE@+ ( step phase-cell -- previous )
+    DUP @ >R SWAP R@ PHASE-ADVANCE SWAP ! R> ;
+
+: _AFSK-SLOT@+ ( r -- slot )
+    DUP _AR.CURSOR >R R@ @ OVER _AR.RING @ OVER + -ROT ( slot r byte-offset )
+    4 CELLS + DUP ROT _AR.BYTES @ = IF DROP 0 THEN R> ! ;
+
 : _AFSK-DETECT ( sample r -- tone )
-    >R R@ _AR.RING @ R@ _AR.CURSOR @ + ( sample slot )
-    OVER R@ _AR.MARK @ 2 PICK R@ _AR.MARK-IQ _AFSK-IQ
-    2 CELLS + R@ _AR.SPACE @ SWAP R@ _AR.SPACE-IQ _AFSK-IQ
-    R@ _AR.MARK @ R@ _AR.MARK-STEP @ PHASE-ADVANCE R@ _AR.MARK !
-    R@ _AR.SPACE @ R@ _AR.SPACE-STEP @ PHASE-ADVANCE R@ _AR.SPACE !
-    R@ _AR.CURSOR @ 4 CELLS + DUP R@ _AR.BYTES @ = IF DROP 0 THEN R@ _AR.CURSOR !
-    R@ _AR.MARK-IQ _AFSK-ENERGY R> _AR.SPACE-IQ _AFSK-ENERGY > ;
+    >R R@ _AFSK-SLOT@+ 2DUP ( sample slot sample slot )
+    R@ _AR.MARK-STEP @ R@ _AR.MARK _AFSK-PHASE@+ SWAP R@ _AR.MARK-IQ _AFSK-IQ
+    -ROT 2 CELLS + R@ _AR.SPACE-STEP @ R@ _AR.SPACE _AFSK-PHASE@+ SWAP R> _AR.SPACE-IQ _AFSK-IQ > ;
 
 : _AFSK-RX-SAMPLE ( sample r -- ready? )
     DUP >R _AFSK-DETECT DUP R@ _AR.TONE @ <> IF

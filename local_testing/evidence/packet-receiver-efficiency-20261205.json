@@ -1,0 +1,83 @@
+{
+  "guest_core": "MP64",
+  "clock_hz": 100000000,
+  "pcm_rate_hz": 48000,
+  "warmup_samples": 768,
+  "timed_samples": 48,
+  "block_budget_cycles": 100000,
+  "variants": [
+    {
+      "description": "original",
+      "guest_cycles": 128549,
+      "hosted_operations": 41678
+    },
+    {
+      "description": "compiled_field_offsets",
+      "guest_cycles": 111218,
+      "hosted_operations": 34006
+    },
+    {
+      "description": "reuse_receiver_addresses",
+      "guest_cycles": 109250,
+      "hosted_operations": 32854
+    },
+    {
+      "description": "half_wave_knots",
+      "guest_cycles": 108674,
+      "hosted_operations": 30454
+    },
+    {
+      "description": "precomputed_full_wave_coefficients",
+      "guest_cycles": 97162,
+      "hosted_operations": 28542
+    }
+  ],
+  "original_block_validator_including_wrapper_cycles": 2048,
+  "oscillator_checks": {
+    "phases": 2565,
+    "functions": 2
+  },
+  "receiver_checkpoints": [
+    {
+      "rate": 4401,
+      "state_comparisons": 24,
+      "received": []
+    },
+    {
+      "rate": 8000,
+      "state_comparisons": 28,
+      "received": [
+        4511
+      ]
+    },
+    {
+      "rate": 11025,
+      "state_comparisons": 32,
+      "received": [
+        5772
+      ]
+    },
+    {
+      "rate": 44100,
+      "state_comparisons": 73,
+      "received": [
+        19554
+      ]
+    },
+    {
+      "rate": 48000,
+      "state_comparisons": 78,
+      "received": [
+        21177
+      ]
+    },
+    {
+      "rate": 96000,
+      "state_comparisons": 138,
+      "received": [
+        41176
+      ]
+    }
+  ],
+  "receiver_index_convention": "received lists the next unconsumed sample after each delivered frame"
+}

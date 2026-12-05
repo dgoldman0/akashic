@@ -40,7 +40,7 @@ At 48 kHz the detector holds 40 four-component sample contributions in a 1,280-b
 
 ## Execution cost
 
-At 48,000 samples per second, 48 PCM samples span one millisecond. A 100 MHz MP64 core has 100,000 cycles in that interval. The instruction emulator measured each operation on one core after 768 warm-up samples of the same AX.25 transmission. The guest compiled the modem libraries with the production JIT and read its cycle counter around each operation. The transmitter generated 48 samples. The receiver consumed a prepared block, and the converter consumed 48 input samples and drained the resulting outputs.
+At 48,000 samples per second, 48 PCM samples span one millisecond. A 100 MHz MP64 core has 100,000 cycles in that interval. The original packet-modem qualification measured each operation on one emulated core after 768 warm-up samples of the same AX.25 transmission. The guest compiled the modem libraries with the production JIT and read its cycle counter around each operation. The transmitter generated 48 samples. The receiver consumed a prepared block, and the converter consumed 48 input samples and drained the resulting outputs.
 
 | Operation | Guest cycles for 48 samples | Cycles per sample | Time at 100 MHz |
 | --- | ---: | ---: | ---: |
@@ -52,6 +52,8 @@ The transmitter used about a third of the block budget. Receiving the block took
 
 Fantasy Engine selector run `20261205-063126.634-b5fe` passed at the checked-in limits on Akashic `6635d730`, MegaPad `95d0c6a3` and Fantasy Engine `ac317547`. The unit took 2.4 seconds of host time and peaked at 218 MiB. [Guest counter readings](../../local_testing/evidence/packet-modem-cycles-20261205.json)
 
-On the same workload, the hosted semantic executor used 10,630 dispatcher steps for transmission, 41,678 for reception and 93,418 for conversion. These correspond to 221, 868 and 1,946 hosted operations per PCM sample, respectively. [Shared benchmark workload](../../local_testing/packet_modem_profile.py)
+On the receiver-efficiency review branch, compiling the receiver's field offsets, reusing its phase and ring addresses, and precomputing the oscillator interpolation coefficients reduced the same receive block to 97,162 cycles. The table of coefficients costs 3,576 additional bytes shared across streams. The measured margin is 28.38 microseconds at 100 MHz. [Comparison and packet checks](../../local_testing/evidence/packet-receiver-efficiency-20261205.md)
+
+On the original workload and implementation, the hosted semantic executor used 10,630 dispatcher steps for transmission, 41,678 for reception and 93,418 for conversion. These correspond to 221, 868 and 1,946 hosted operations per PCM sample, respectively. [Shared benchmark workload](../../local_testing/packet_modem_profile.py)
 
 A separate computation compared the guest's scalar 64-tap dot product with two signed 32-lane tile dot products. Both produced the same signed result for the measured coefficient row and a circular history wrapping at sample 19. The scalar calculation took 1,780 hosted operations. Packing the two cell vectors, issuing both tile operations and combining the results took 2,798. The scalar implementation serves the present storage layout. Prepacked coefficient banks and a packed history would change that comparison.
