@@ -89,9 +89,9 @@ REQUIRE ../numeric/decimal.f
 : _JS-DCTOR      ( ctx -- addr )  _JS-FPROTO CELL+ ;
 : _JS-BUCKETS    ( ctx -- addr )  _JS-DCTOR CELL+ ;
 17 CONSTANT _JS-BUCKET-COUNT
-32 CONSTANT _JS-NAME-BUCKETS
+\ The compiler's name table: its slots, probe mask and entry count.
 : _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
-: _JS-WS         ( ctx -- ws )  _JS-NAMES _JS-NAME-BUCKETS CELLS + ;
+: _JS-WS         ( ctx -- ws )  _JS-NAMES 3 CELLS + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from
@@ -220,10 +220,27 @@ REQUIRE ../numeric/decimal.f
     DUP _JS-NUM-BIAS U< IF _JS-KIND @ EXIT THEN DROP JS-NUMBER ;
 
 : _JS-TEXT  ( name -- addr len )  DUP _JS-HEADER + SWAP _JS-DATA @ ;
+
+\ Names hash with 64-bit FNV-1a over their UTF-16 code units; an ASCII
+\ spelling hashes alike over its bytes. A string caches its hash in AUX
+\ with the top bit set, and a Symbol hashes its identity.
+0xCBF29CE484222325 CONSTANT _JS-FNV-BASIS
+0x100000001B3 CONSTANT _JS-FNV-PRIME
+: _JS-FNV-ASCII  ( addr len -- hash )
+    _JS-FNV-BASIS -ROT OVER + SWAP ?DO I C@ XOR _JS-FNV-PRIME * LOOP
+    0x8000000000000000 OR ;
+: _JS-FNV-UNITS  ( addr bytes -- hash )
+    _JS-FNV-BASIS -ROT OVER + SWAP ?DO I W@ XOR _JS-FNV-PRIME * 2 +LOOP
+    0x8000000000000000 OR ;
+: _JS-HASH  ( key -- hash )
+    DUP _JS-KIND @ JS-STRING <> IF 0x9E3779B97F4A7C15 * EXIT THEN
+    DUP _JS-AUX @ ?DUP IF NIP EXIT THEN
+    DUP _JS-TEXT _JS-FNV-UNITS TUCK SWAP _JS-AUX ! ;
 : _JS-NAME=  ( name1 name2 -- flag )
     2DUP = IF 2DROP TRUE EXIT THEN
     2DUP _JS-KIND @ JS-SYMBOL = SWAP _JS-KIND @ JS-SYMBOL = OR IF 2DROP FALSE EXIT THEN
     2DUP _JS-DATA @ SWAP _JS-DATA @ <> IF 2DROP FALSE EXIT THEN
+    2DUP _JS-AUX @ SWAP _JS-AUX @ 2DUP AND IF <> IF 2DROP FALSE EXIT THEN ELSE 2DROP THEN
     >R _JS-TEXT R> _JS-TEXT COMPARE 0= ;
 
 : _JS-STRING-SPACE  ( bytes ctx -- str )
@@ -244,7 +261,20 @@ REQUIRE ../numeric/decimal.f
 \ Bindings link to the next binding in A, their name in B and value in C.
 \ DATA bit 0 means immutable, bit 1 initialized and bit 2 a read-only
 \ data property, whose writes a non-strict Script ignores.
-: _JS-FIND  ( name first -- binding|0 )
+\ A binding list's head is its first binding or, once the list grows past
+\ eight entries, an index node. The index keeps the list in A, the number
+\ of names entered in DATA and its probe mask in AUX; the probe table of
+\ binding addresses follows its header.
+225 CONSTANT _JS-TABLE
+: _JS-INDEXED?  ( head -- flag )  DUP IF _JS-KIND @ _JS-TABLE = THEN ;
+: _JS-FIRST  ( head -- binding|0 )  DUP _JS-INDEXED? IF _JS-A @ THEN ;
+: _JS-PROBE  ( name index -- slot )
+    >R DUP _JS-HASH 32 RSHIFT
+    BEGIN R@ _JS-AUX @ AND DUP CELLS R@ _JS-HEADER + + DUP @ ?DUP WHILE
+        _JS-B @ 3 PICK _JS-NAME= IF NIP NIP R> DROP EXIT THEN
+        DROP 1+ REPEAT NIP NIP R> DROP ;
+: _JS-FIND  ( name head -- binding|0 )
+    DUP _JS-INDEXED? IF _JS-PROBE @ EXIT THEN
     BEGIN DUP WHILE
         2DUP _JS-B @ _JS-NAME= IF NIP EXIT THEN _JS-A @
     REPEAT NIP ;
@@ -267,6 +297,32 @@ REQUIRE ../numeric/decimal.f
 : _JS-ADD-BINDING  ( name flags head-addr ctx -- binding )
     _JS-BINDING SWAP _JS-NODE >R
     R@ SWAP _JS-PREPEND  R@ _JS-DATA !  R@ _JS-B !  R> ;
+
+\ Object properties and environment bindings keep an index once their
+\ list passes eight entries. A newer binding of a name shadows an older one
+\ in the list, and so in the index; the table doubles at three-quarters
+\ full.
+: _JS-LONG?  ( first -- flag )
+    9 0 DO DUP 0= IF DROP FALSE UNLOOP EXIT THEN _JS-A @ LOOP DROP TRUE ;
+: _JS-INDEX-FILL  ( index -- )
+    DUP _JS-A @ BEGIN DUP WHILE
+        2DUP _JS-B @ SWAP _JS-PROBE DUP @ IF DROP ELSE OVER SWAP ! 1 2 PICK _JS-DATA +! THEN
+        _JS-A @ REPEAT 2DROP ;
+: _JS-NEW-INDEX  ( first capacity ctx -- index )
+    >R DUP CELLS _JS-TABLE R> _JS-ALLOC 2DUP _JS-HEADER + SWAP CELLS 0 FILL
+    TUCK SWAP 1- SWAP _JS-AUX ! TUCK _JS-A ! DUP _JS-INDEX-FILL ;
+: _JS-INDEX-ADD  ( binding index ctx -- index' )
+    >R OVER _JS-B @ OVER _JS-PROBE DUP @ 0= IF 1 2 PICK _JS-DATA +! THEN ROT SWAP !
+    DUP _JS-DATA @ 4 * OVER _JS-AUX @ 1+ 3 * U< IF R> DROP EXIT THEN
+    DUP _JS-A @ SWAP _JS-AUX @ 1+ 2* R> _JS-NEW-INDEX ;
+: _JS-LINK-ENTRY  ( binding head-addr ctx -- )
+    >R DUP @ _JS-INDEXED? IF
+        2DUP @ _JS-A _JS-PREPEND TUCK @ R> _JS-INDEX-ADD SWAP ! EXIT THEN
+    TUCK _JS-PREPEND DUP @ _JS-LONG? IF DUP @ 32 R> _JS-NEW-INDEX SWAP ! EXIT THEN
+    R> 2DROP ;
+: _JS-ADD-ENTRY  ( name flags head-addr ctx -- binding )
+    DUP >R _JS-BINDING SWAP _JS-NODE >R
+    SWAP R@ _JS-DATA ! SWAP R@ _JS-B ! R> SWAP OVER SWAP R> _JS-LINK-ENTRY ;
 
 \ Immediates and numbers own no storage, and a reference's kind bits are not
 \ part of its node address. Strings and BigInts hold no values.
@@ -332,6 +388,6 @@ REQUIRE ../numeric/decimal.f
     DUP _JS-ALLOCATED @ OVER _JS-BUDGET @ U< IF DROP EXIT THEN _JS-COLLECT ;
 
 : JS-CLOSE  ( ctx -- )
-    DUP _JS-RELEASE-SCRATCH DUP _JS-STACK _JS-RELEASE-ARRAY
+    DUP _JS-RELEASE-SCRATCH DUP _JS-NAMES @ FREE DUP _JS-STACK _JS-RELEASE-ARRAY
     DUP _JS-FRAMES _JS-RELEASE-ARRAY DUP _JS-HANDLERS _JS-RELEASE-ARRAY
     DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;

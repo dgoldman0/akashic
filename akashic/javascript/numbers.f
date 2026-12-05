@@ -4,7 +4,7 @@ REQUIRE values.f
 
 : _JS-READONLY-PROP  ( value key object configurable? ctx -- )
     >R IF 7 _JS-NONENUM OR ELSE 7 _JS-NONENUM OR _JS-NONCONFIG OR THEN
-    SWAP _JS-D R> _JS-ADD-BINDING _JS-C ! ;
+    SWAP _JS-D R> _JS-ADD-ENTRY _JS-C ! ;
 : _JS-FIXED-PROP  ( value key object ctx -- )
     FALSE SWAP _JS-READONLY-PROP ;
 : _JS-FIXED-NAME  ( value object addr len ctx -- )

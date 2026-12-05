@@ -168,7 +168,7 @@ REQUIRE bigint.f
 : _JS-PROPERTY-BINDING  ( key obj -- binding|0 )
     BEGIN DUP WHILE 2DUP _JS-OWN ?DUP IF >R 2DROP R> EXIT THEN _JS-E @ REPEAT NIP ;
 : _JS-NEW-PROP  ( key obj ctx -- binding )
-    >R _JS-D 2 SWAP R> _JS-ADD-BINDING ;
+    >R _JS-D 2 SWAP R> _JS-ADD-ENTRY ;
 : _JS-PROP-SLOT  ( binding -- addr )
     DUP _JS-F @ ?DUP IF NIP THEN _JS-C ;
 : _JS-ARRAY-LENGTH!  ( value array ctx -- )
@@ -176,7 +176,7 @@ REQUIRE bigint.f
     IF JS-E-RANGE THROW THEN
     DUP F64>S DUP S>F64 ROT F64= 0= IF JS-E-RANGE THROW THEN
     DUP R@ _JS-DATA @ U< IF
-        R@ _JS-D BEGIN DUP @ ?DUP WHILE
+        R@ _JS-D DUP @ _JS-FIRST OVER ! BEGIN DUP @ ?DUP WHILE
             DUP _JS-B @ _JS-INDEX DUP -1 <> IF 3 PICK U< 0= ELSE DROP FALSE THEN
             IF _JS-A @ OVER ! ELSE NIP _JS-A THEN
         REPEAT DROP

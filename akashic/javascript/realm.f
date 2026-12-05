@@ -3,7 +3,7 @@ PROVIDED akashic-js-realm
 REQUIRE date.f
 
 : _JS-GLOBAL-PROP  ( value flags ascii len ctx -- )
-    DUP >R _JS-COPY-NAME SWAP R@ _JS-GOBJECT @ _JS-D R> _JS-ADD-BINDING _JS-C ! ;
+    DUP >R _JS-COPY-NAME SWAP R@ _JS-GOBJECT @ _JS-D R> _JS-ADD-ENTRY _JS-C ! ;
 : _JS-OPEN-GLOBAL  ( ctx -- )
     >R JS-OBJECT R@ _JS-NODE JS-OBJECT R@ _JS-NODE TUCK _JS-E !
     DUP R@ _JS-GOBJECT ! _JS-ENVIRONMENT R@ _JS-NODE TUCK _JS-C !
@@ -35,7 +35,7 @@ REQUIRE date.f
     R> _JS-INTRINSIC ;
 : _JS-GLOBAL-BINDING  ( key ctx -- binding|0 )
     >R DUP R@ _JS-GOBJECT @ _JS-OWN ?DUP IF NIP R> DROP EXIT THEN
-    DUP R@ _JS-GLOBAL-INTRINSIC ?DUP IF SWAP 2 R@ _JS-GOBJECT @ _JS-D R@ _JS-ADD-BINDING
+    DUP R@ _JS-GLOBAL-INTRINSIC ?DUP IF SWAP 2 R@ _JS-GOBJECT @ _JS-D R@ _JS-ADD-ENTRY
         TUCK _JS-C ! ELSE DROP 0 THEN R> DROP ;
 
 : _JS-OBJECT-METHOD  ( key object-prototype ctx -- binding|0 )

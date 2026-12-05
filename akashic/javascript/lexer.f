@@ -154,14 +154,39 @@ REQUIRE ../text/utf16.f
     S" class continue debugger delete do enum export extends finally import in super void with yield await"
     _JS-LISTED? IF _JS-RESERVED ELSE _JS-ID THEN ;
 
+\ The name table gives each spelling in a compilation one string and its
+\ word kind. Its slots hold the two cells; it doubles at three-quarters full.
+: _JS-NAME-SLOT  ( addr len hash names -- slot )
+    >R 32 RSHIFT
+    BEGIN R@ CELL+ @ AND DUP 2* CELLS R@ @ + DUP @ ?DUP WHILE
+        4 PICK 4 PICK _JS-SPELLS? IF NIP NIP NIP R> DROP EXIT THEN
+        DROP 1+ REPEAT NIP NIP NIP R> DROP ;
+: _JS-NAMES-EMPTY  ( hash table mask -- slot )
+    ROT 32 RSHIFT BEGIN OVER AND DUP 2* CELLS 3 PICK + DUP @ WHILE DROP 1+ REPEAT
+    NIP NIP NIP ;
+: _JS-NAMES-MOVE  ( old capacity table mask -- )
+    2SWAP 2* CELLS OVER + SWAP ?DO
+        I @ ?DUP IF _JS-HASH 2 PICK 2 PICK _JS-NAMES-EMPTY
+            I @ OVER ! I CELL+ @ SWAP CELL+ ! THEN
+    2 CELLS +LOOP 2DROP ;
+: _JS-NAMES-GROW  ( ctx -- )
+    >R R@ _JS-NAMES @ DUP IF R@ _JS-NAMES CELL+ @ 1+ ELSE 0 THEN
+    DUP 2* 128 MAX DUP 2* CELLS 16 + _JS-POW2-BLOCK _JS-BLOCK
+    2DUP SWAP 2* CELLS 0 FILL SWAP 1-
+    2DUP R@ _JS-NAMES CELL+ ! R@ _JS-NAMES !
+    3 PICK >R _JS-NAMES-MOVE R> FREE R> DROP ;
+: _JS-NAMES-ROOM  ( ctx -- )
+    DUP _JS-NAMES @ IF
+        DUP _JS-NAMES 2 CELLS + @ 4 * OVER _JS-NAMES CELL+ @ 1+ 3 * U< IF DROP EXIT THEN THEN
+    _JS-NAMES-GROW ;
+: _JS-NEW-NAME  ( addr len hash ctx -- name kind )
+    >R -ROT R> _JS-COPY-NAME TUCK _JS-AUX ! DUP _JS-WORD-KIND ;
 : _JS-INTERN-NAME  ( addr len ctx -- operand kind )
-    >R OVER C@ OVER + 2 PICK 2 PICK + 1- C@ 3 * + _JS-NAME-BUCKETS 1- AND
-    CELLS R@ _JS-NAMES + DUP @ BEGIN DUP WHILE
-        DUP _JS-B @ 4 PICK 4 PICK _JS-SPELLS? IF
-            NIP NIP NIP DUP _JS-B @ SWAP _JS-DATA @ R> DROP EXIT THEN _JS-A @
-    REPEAT DROP -ROT R@ _JS-COPY-NAME DUP _JS-WORD-KIND
-    _JS-LINK R@ _JS-TEMP >R 2 PICK @ R@ _JS-A ! R@ 3 PICK !
-    OVER R@ _JS-B ! DUP R> _JS-DATA ! ROT DROP R> DROP ;
+    >R R@ _JS-NAMES-ROOM
+    2DUP _JS-FNV-ASCII 2 PICK 2 PICK 2 PICK R@ _JS-NAMES _JS-NAME-SLOT
+    DUP @ IF NIP NIP NIP DUP @ SWAP CELL+ @ R> DROP EXIT THEN
+    SWAP 2SWAP ROT R@ _JS-NEW-NAME ROT >R OVER R@ ! DUP R> CELL+ !
+    1 R@ _JS-NAMES 2 CELLS + +! R> DROP ;
 : _JS-IDENTIFIER  ( ctx -- operand kind )
     DUP >R _JS-END @ R@ _JS-CURSOR @
     BEGIN 2DUP U> IF DUP C@ _JS-ID-PART? ELSE FALSE THEN WHILE 1+ REPEAT NIP

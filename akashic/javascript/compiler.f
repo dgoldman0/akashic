@@ -515,7 +515,7 @@ REQUIRE lexer.f
 
 \ Tokens, parser tasks and the name table expire with their compilation.
 : _JS-END-COMPILE  ( ctx -- )
-    DUP _JS-RELEASE-SCRATCH DUP _JS-NAMES _JS-NAME-BUCKETS CELLS 0 FILL
+    DUP _JS-RELEASE-SCRATCH DUP _JS-NAMES @ FREE DUP _JS-NAMES 3 CELLS 0 FILL
     0 OVER _JS-FREE-LINKS ! 0 OVER _JS-TOKEN ! 0 OVER _JS-TASKS ! 0 SWAP _JS-TAIL ! ;
 
 : _JS-COMPILE  ( ctx -- )
