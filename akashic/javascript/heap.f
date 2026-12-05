@@ -21,6 +21,7 @@ REQUIRE ../numeric/decimal.f
 5 CONSTANT JS-NULL
 6 CONSTANT JS-OBJECT
 7 CONSTANT JS-ARRAY
+8 CONSTANT JS-BIGINT
 
 \ A reclaimed slot and a node on the marking worklist have separate links.
 \ A through F are traced. DATA holds bits, flags or a count.
@@ -69,7 +70,9 @@ REQUIRE ../numeric/decimal.f
 : _JS-ACTIVE     ( ctx -- addr )  27 CELLS + ;
 : _JS-CTORS      ( ctx -- addr )  28 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
-: _JS-WS         ( ctx -- ws )  _JS-CTORS JS-ARRAY 1+ CELLS + ;
+: _JS-BUCKETS    ( ctx -- addr )  _JS-CTORS JS-BIGINT 1+ CELLS + ;
+32 CONSTANT _JS-BUCKET-COUNT
+: _JS-WS         ( ctx -- ws )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 220 CONSTANT _JS-ENVIRONMENT
@@ -87,17 +90,30 @@ REQUIRE ../numeric/decimal.f
 : _JS-P-SIZE  ( page -- addr )  3 CELLS + ;
 : _JS-P-FREE  ( page -- addr )  4 CELLS + ;
 : _JS-P-LIVE  ( page -- addr )  5 CELLS + ;
-6 CELLS CONSTANT _JS-P-HEADER
+: _JS-P-NEXT  ( page -- addr )  6 CELLS + ;
+7 CELLS CONSTANT _JS-P-HEADER
+
+\ Bucket chains contain pages with free slots. Slot sizes that hash to the
+\ same bucket share its list. The collector still visits every allocated page.
+: _JS-SIZE-BUCKET  ( size ctx -- addr )
+    _JS-BUCKETS SWAP 5 RSHIFT _JS-BUCKET-COUNT 1- AND CELLS + ;
+: _JS-INDEX-PAGE  ( page ctx -- )
+    OVER _JS-P-SIZE @ SWAP _JS-SIZE-BUCKET
+    2DUP @ SWAP _JS-P-NEXT ! ! ;
+: _JS-P-ROOM?  ( page -- flag )
+    DUP _JS-P-FREE @ IF DROP TRUE EXIT THEN
+    DUP CELL+ @ OVER _JS-P-SIZE @ + SWAP _JS-P-END @ U> 0= ;
 
 : _JS-GROW-PAGE  ( size ctx -- page )
     >R DUP _JS-P-HEADER + _JS-PAGE-SPACE OVER + OVER _JS-P-END !
     TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
-    0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R> ! ;
+    0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R@ ! DUP R> _JS-INDEX-PAGE ;
 : _JS-PAGE-FOR  ( size ctx -- page )
-    DUP >R @ BEGIN DUP WHILE
-        2DUP _JS-P-SIZE @ = IF DUP _JS-P-FREE @ IF NIP R> DROP EXIT THEN
-            DUP CELL+ @ 2 PICK + OVER _JS-P-END @ U> 0= IF NIP R> DROP EXIT THEN THEN
-        @ REPEAT DROP R> _JS-GROW-PAGE ;
+    >R DUP R@ _JS-SIZE-BUCKET BEGIN DUP @ ?DUP WHILE
+        DUP _JS-P-ROOM? IF
+            DUP _JS-P-SIZE @ 3 PICK = IF NIP NIP R> DROP EXIT THEN NIP _JS-P-NEXT
+        ELSE _JS-P-NEXT @ OVER ! THEN
+    REPEAT DROP R> _JS-GROW-PAGE ;
 : _JS-ALLOC  ( extra kind ctx -- node )
     >R SWAP DUP 0x7FFFFFFFFFFFF000 _JS-HEADER - U> IF JS-E-MEMORY THROW THEN
     _JS-HEADER + 31 + -32 AND R> _JS-PAGE-FOR DUP _JS-P-FREE @ ?DUP IF
@@ -188,16 +204,18 @@ REQUIRE ../numeric/decimal.f
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
     R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
     R@ _JS-ERRORS @ R@ _JS-MARK
-    R@ DUP _JS-WS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
+    R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
         DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
         DUP _JS-C @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-D @ ?DUP IF R@ _JS-MARK THEN
         DUP _JS-E @ ?DUP IF R@ _JS-MARK THEN  _JS-F @ ?DUP IF R@ _JS-MARK THEN
     REPEAT
-    R> BEGIN DUP @ ?DUP WHILE
-        DUP _JS-SWEEP-PAGE IF NIP ELSE DUP @ 2 PICK ! FREE THEN
-    REPEAT DROP ;
+    R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
+    R@ BEGIN DUP @ ?DUP WHILE
+        DUP _JS-SWEEP-PAGE IF NIP DUP _JS-P-ROOM? IF DUP R@ _JS-INDEX-PAGE THEN
+        ELSE DUP @ 2 PICK ! FREE THEN
+    REPEAT DROP R> DROP ;
 
 : JS-CLOSE  ( ctx -- )
     DUP _JS-RELEASE-SCRATCH DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;

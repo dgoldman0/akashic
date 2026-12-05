@@ -36,6 +36,12 @@ Of the 45 remaining files, 18 construct a Boolean or String object. Implementing
 
 Run `20261204-193556.237-e4f3` passed 63 of 88 files in all required modes, accounting for 124 of 174 executions. The 20 additional files use Boolean and String objects or construct ordinary objects through `Object`. Run `20261204-193731.721-e91c` passed the starter selection, the 19 local checks and both architecture checks.
 
+## BigInt arithmetic
+
+Run `20261204-194528.677-ff93` passed 66 of 88 files and 130 of 174 executions. Both mixed BigInt/Number files and the BigInt string-concatenation file passed. The two larger arithmetic scripts, with 306 addition assertions and 153 multiplication assertions, reached the simulator's five-million-step limit in both modes. All 20 local checks passed, including the signed 242-bit product and its decimal spelling. The starter and architecture checks ran in `20261204-194646.550-053f`.
+
+The two long arithmetic files have a budget of 20 million guest steps per execution. Run `20261204-194741.514-07d2` passed the multiplication script in both modes, taking the total to 67 files and 132 executions. The addition script reached the new limit. Other files retain the five-million-step budget.
+
 ## Reproducing the results
 
 The fixture directories have the same Git tree IDs as the pinned upstream directories, `7493a1afc7638f843670046b676974e73553f5dc` for addition and `19b2315e4ba0df3b4488505be7183ea16209fc3d` for multiplication. These IDs cover every filename and its contents.

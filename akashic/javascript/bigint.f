@@ -1,0 +1,104 @@
+\ Immutable signed integers. Each little-endian limb contains 32 value bits,
+\ so a product, an existing limb and a carry fit together in a MegaPad cell.
+PROVIDED akashic-js-bigint
+REQUIRE number-text.f
+
+: _JS-LIMB  ( index big -- addr )  _JS-HEADER + SWAP CELLS + ;
+: _JS-BIG@  ( big index -- u )
+    2DUP SWAP _JS-DATA @ U< IF SWAP _JS-LIMB @ ELSE 2DROP 0 THEN ;
+: _JS-BIG-SPACE  ( count ctx -- big )
+    >R DUP CELLS JS-BIGINT R> _JS-ALLOC
+    2DUP _JS-DATA ! TUCK _JS-HEADER + SWAP CELLS 0 FILL ;
+: _JS-BIG-TRIM  ( big -- big )
+    DUP _JS-DATA @ BEGIN DUP IF 2DUP 1- _JS-BIG@ 0= ELSE FALSE THEN WHILE 1- REPEAT
+    DUP 0= IF 0 2 PICK _JS-AUX ! THEN OVER _JS-DATA ! ;
+: _JS-BIG-COPY  ( big ctx -- copy )
+    OVER _JS-DATA @ SWAP _JS-BIG-SPACE
+    OVER _JS-HEADER + OVER _JS-HEADER + 2 PICK _JS-DATA @ CELLS CMOVE
+    SWAP _JS-AUX @ OVER _JS-AUX ! ;
+: _JS-BIG-NEGATE  ( big ctx -- negative )
+    _JS-BIG-COPY DUP _JS-DATA @ IF DUP _JS-AUX DUP @ INVERT SWAP ! THEN ;
+
+: _JS-BIG-DIGIT!  ( big radix digit -- )
+    2 PICK _JS-DATA @ 0 ?DO
+        I 3 PICK _JS-LIMB DUP @ 3 PICK * ROT +
+        DUP 0xFFFFFFFF AND ROT ! 32 RSHIFT
+    LOOP NIP ?DUP IF OVER _JS-DATA @ 2 PICK _JS-LIMB ! 1 OVER _JS-DATA +! THEN DROP ;
+: _JS-BIG-PARSE  ( addr digits radix ctx -- big )
+    >R OVER 7 + 8 / R> _JS-BIG-SPACE >R 0 R@ _JS-DATA !
+    -ROT OVER + SWAP BEGIN 2DUP U> WHILE
+        DUP C@ _JS-RADIX-DIGIT DUP 4 PICK U< 0= IF JS-E-SYNTAX THROW THEN
+        R@ 4 PICK ROT _JS-BIG-DIGIT! 1+
+    REPEAT 2DROP DROP R> ;
+: _JS-BIG-MAG-CMP  ( a b -- sign )
+    2DUP _JS-DATA @ SWAP _JS-DATA @ SWAP - ?DUP IF NIP NIP EXIT THEN
+    DUP _JS-DATA @ BEGIN DUP WHILE 1-
+        2 PICK OVER _JS-BIG@ 2 PICK 2 PICK _JS-BIG@ - ?DUP IF NIP NIP NIP EXIT THEN
+    REPEAT DROP 2DROP 0 ;
+: _JS-BIG-CMP  ( a b -- sign )
+    2DUP _JS-AUX @ SWAP _JS-AUX @ SWAP - ?DUP IF NIP NIP EXIT THEN
+    OVER _JS-AUX @ >R _JS-BIG-MAG-CMP R> IF NEGATE THEN ;
+: _JS-BIG-MAG-ADD  ( a b ctx -- z )
+    >R 2DUP _JS-DATA @ SWAP _JS-DATA @ MAX 1+ R> _JS-BIG-SPACE
+    0 OVER _JS-DATA @ 0 ?DO
+        3 PICK I _JS-BIG@ + 2 PICK I _JS-BIG@ +
+        DUP 0xFFFFFFFF AND I 3 PICK _JS-LIMB ! 32 RSHIFT
+    LOOP DROP NIP NIP _JS-BIG-TRIM ;
+: _JS-BIG-MAG-SUB  ( larger smaller ctx -- z )
+    >R OVER _JS-DATA @ R> _JS-BIG-SPACE
+    0 OVER _JS-DATA @ 0 ?DO
+        3 PICK I _JS-BIG@ + 2 PICK I _JS-BIG@ -
+        DUP 0xFFFFFFFF AND I 3 PICK _JS-LIMB ! 0<
+    LOOP DROP NIP NIP _JS-BIG-TRIM ;
+: _JS-BIG-ADD  ( a b ctx -- z )
+    >R 2DUP _JS-AUX @ SWAP _JS-AUX @ = IF
+        OVER _JS-AUX @ -ROT R> _JS-BIG-MAG-ADD
+    ELSE 2DUP _JS-BIG-MAG-CMP 0< IF SWAP THEN
+        OVER _JS-AUX @ -ROT R> _JS-BIG-MAG-SUB THEN
+    DUP _JS-DATA @ IF TUCK _JS-AUX ! ELSE NIP THEN ;
+: _JS-BIG-MUL  ( a b ctx -- z )
+    >R 2DUP _JS-DATA @ SWAP _JS-DATA @ + R> _JS-BIG-SPACE
+    2 PICK _JS-DATA @ 0 ?DO
+        2 PICK I _JS-BIG@ 0 3 PICK _JS-DATA @ 0 ?DO
+            3 PICK I _JS-BIG@ 2 PICK * +
+            J I + 3 PICK _JS-LIMB DUP @ ROT +
+            DUP 0xFFFFFFFF AND ROT ! 32 RSHIFT
+        LOOP I 4 PICK _JS-DATA @ + 3 PICK _JS-LIMB ! DROP
+    LOOP -ROT _JS-AUX @ SWAP _JS-AUX @ XOR OVER _JS-AUX ! _JS-BIG-TRIM ;
+
+: _JS-BIG-SMALL/  ( work radix -- remainder )
+    OVER _JS-DATA @ 0 SWAP BEGIN DUP WHILE 1-
+        DUP 4 PICK _JS-LIMB ROT 32 LSHIFT OVER @ OR 3 PICK /MOD
+        ROT ! SWAP
+    REPEAT DROP NIP SWAP _JS-BIG-TRIM DROP ;
+: _JS-BIG-TEXT  ( big radix ctx -- string )
+    >R OVER _JS-DATA @ 0= IF 2DROP S" 0" R> _JS-COPY-NAME EXIT THEN
+    SWAP R@ _JS-BIG-COPY DUP _JS-DATA @ 32 * 1+ 2* R> _JS-STRING-SPACE
+    DUP _JS-TEXT + 2 PICK _JS-AUX @ >R ( radix work string cursor )
+    BEGIN 2 PICK _JS-DATA @ WHILE
+        2 PICK 4 PICK _JS-BIG-SMALL/ DUP 10 < IF [CHAR] 0 ELSE [CHAR] a 10 - THEN +
+        SWAP 2 - TUCK W!
+    REPEAT R> IF 2 - [CHAR] - OVER W! THEN
+    2SWAP 2DROP ( string cursor )
+    OVER _JS-TEXT + OVER - DUP 3 PICK _JS-DATA ! 2 PICK _JS-HEADER + SWAP CMOVE ;
+
+: _JS-BIG-SET-BIT  ( pos big -- )
+    OVER 5 RSHIFT SWAP _JS-LIMB SWAP 31 AND 1 SWAP LSHIFT OVER @ OR SWAP ! ;
+: _JS-BIG-FROM-NUM  ( bits ctx -- big )
+    >R DUP 2* 0= IF DROP 0 R> _JS-BIG-SPACE EXIT THEN
+    DUP 52 RSHIFT 2047 AND DUP 2047 = IF JS-E-RANGE THROW THEN
+    1023 - DUP 0< IF JS-E-RANGE THROW THEN
+    DUP 5 RSHIFT 1+ R> _JS-BIG-SPACE 2 PICK 0< OVER _JS-AUX !
+    -ROT SWAP 0xFFFFFFFFFFFFF AND 0x10000000000000 OR SWAP 52 -
+    53 0 DO OVER I RSHIFT 1 AND IF DUP I + DUP 0< IF JS-E-RANGE THROW THEN
+        3 PICK _JS-BIG-SET-BIT THEN LOOP 2DROP ;
+: _JS-BIG-FROM-STRING  ( string ctx -- big )
+    >R _JS-TEXT _JS-TRIM-NUMBER 2/ DUP 0= IF 2DROP 0 R> _JS-BIG-SPACE EXIT THEN
+    2DUP _JS-RADIX-WIDTH ?DUP IF 1 SWAP LSHIFT -ROT 2 - SWAP 4 + SWAP FALSE
+    ELSE 10 -ROT OVER W@ DUP [CHAR] + = OVER [CHAR] - = OR IF
+        [CHAR] - = -ROT 1- SWAP 2 + SWAP ROT ELSE DROP FALSE THEN THEN
+    OVER 0= IF JS-E-SYNTAX THROW THEN
+    OVER _JS-LINK R@ _JS-ALLOC _JS-HEADER + ( radix units count neg buffer )
+    2 PICK 0 ?DO 3 PICK I 2* + W@ DUP 127 > IF JS-E-SYNTAX THROW THEN OVER I + C! LOOP
+    3 ROLL DROP ROT 3 ROLL R> _JS-BIG-PARSE
+    DUP _JS-DATA @ IF TUCK _JS-AUX ! ELSE NIP THEN ;

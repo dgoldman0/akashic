@@ -1,6 +1,6 @@
 \ Guest values and property lookup. Strings store little-endian UTF-16 code units.
 PROVIDED akashic-js-values
-REQUIRE number-text.f
+REQUIRE bigint.f
 
 \ Function DATA identifies the native implementation. Zero denotes guest code.
 1 CONSTANT _JS-FN-STRING
@@ -18,6 +18,9 @@ REQUIRE number-text.f
 13 CONSTANT _JS-FN-BOOLEAN-TEXT
 14 CONSTANT _JS-FN-STRING-VALUE
 15 CONSTANT _JS-FN-OBJECT
+16 CONSTANT _JS-FN-BIGINT
+17 CONSTANT _JS-FN-BIGINT-VALUE
+18 CONSTANT _JS-FN-BIGINT-TEXT
 
 : _JS-BOOL  ( flag ctx -- value )
     JS-BOOLEAN SWAP _JS-NODE TUCK _JS-DATA ! ;
@@ -29,12 +32,14 @@ REQUIRE number-text.f
         JS-UNDEFINED OF DROP FALSE ENDOF JS-NULL OF DROP FALSE ENDOF
         JS-BOOLEAN OF _JS-DATA @ 0<> ENDOF JS-STRING OF _JS-DATA @ 0<> ENDOF
         JS-NUMBER OF _JS-DATA @ DUP _JS-NAN? IF DROP FALSE ELSE 2* 0<> THEN ENDOF
+        JS-BIGINT OF _JS-DATA @ 0<> ENDOF
         NIP TRUE SWAP
     ENDCASE ;
 : _JS-STRICT=  ( left right -- flag )
     2DUP _JS-TAG SWAP _JS-TAG <> IF 2DROP FALSE EXIT THEN
     DUP _JS-TAG CASE
         JS-NUMBER OF _JS-DATA @ SWAP _JS-DATA @ F64= ENDOF
+        JS-BIGINT OF _JS-BIG-CMP 0= ENDOF
         JS-STRING OF _JS-NAME= ENDOF JS-BOOLEAN OF _JS-TRUTH SWAP _JS-TRUTH = ENDOF
         JS-NULL OF 2DROP TRUE ENDOF >R = R>
     ENDCASE ;
@@ -105,6 +110,7 @@ REQUIRE number-text.f
         JS-UNDEFINED OF DROP S" undefined" ENDOF JS-NULL OF DROP S" null" ENDOF
         JS-BOOLEAN OF _JS-TRUTH IF S" true" ELSE S" false" THEN ENDOF
         JS-STRING OF R> DROP EXIT ENDOF JS-NUMBER OF _JS-DATA @ R> _JS-NUM-TEXT EXIT ENDOF
+        JS-BIGINT OF 10 R> _JS-BIG-TEXT EXIT ENDOF
         JS-E-UNSUPPORTED THROW
     ENDCASE R> _JS-COPY-NAME ;
 : _JS-AS-NUM  ( value ctx -- bits )
@@ -112,12 +118,13 @@ REQUIRE number-text.f
         JS-NUMBER OF DROP _JS-DATA @ ENDOF JS-NULL OF 2DROP 0 ENDOF
         JS-BOOLEAN OF DROP _JS-TRUTH IF 0x3FF0000000000000 ELSE 0 THEN ENDOF
         JS-STRING OF _JS-STRING-NUM ENDOF JS-UNDEFINED OF 2DROP _JS-QNAN ENDOF
+        JS-BIGINT OF JS-E-TYPE THROW ENDOF
         JS-E-UNSUPPORTED THROW
     ENDCASE ;
 : _JS-TYPE-NAME  ( value ctx -- string )
     >R _JS-TAG CASE JS-UNDEFINED OF S" undefined" ENDOF JS-STRING OF S" string" ENDOF
         JS-NUMBER OF S" number" ENDOF JS-BOOLEAN OF S" boolean" ENDOF
-        JS-FUNCTION OF S" function" ENDOF >R S" object" R> ENDCASE R> _JS-COPY-NAME ;
+        JS-BIGINT OF S" bigint" ENDOF JS-FUNCTION OF S" function" ENDOF >R S" object" R> ENDCASE R> _JS-COPY-NAME ;
 
 \ Object D owns the property list and E the prototype. Numeric array indices
 \ are canonical decimal names in the range admitted by ECMAScript.

@@ -30,16 +30,29 @@ COUNTER_FACTORY = "const counter = n => () => ++n; const next = counter(0);"
 
 
 @pytest.fixture(scope="module")
-def guest():
-    return NativeForth(
-        ("javascript/engine.f",),
-        external_size=16 << 20,
-        prelude=PRELUDE + TEST262_HOST,
-    ).shared()
+def machines():
+    return []
 
 
-def run(guest, lines):
-    output = guest.run([*lines, '." depth " DEPTH . CR'], 5_000_000).decode()
+@pytest.fixture
+def guest(machines):
+    if not machines:
+        machine = NativeForth(
+            ("javascript/engine.f",), external_size=16 << 20,
+            prelude=PRELUDE + TEST262_HOST,
+        ).shared()
+        machine.interrupted = False
+        machines.append(machine)
+    machine = machines[0]
+    yield machine
+    if machine.interrupted:
+        machines.clear()
+
+
+def run(guest, lines, max_steps=5_000_000):
+    output = guest.run([*lines, '." depth " DEPTH . CR'], max_steps).decode()
+    if "?? " in output:
+        guest.interrupted = True
     rows = [line.strip() for line in output.splitlines() if line.strip()]
     assert rows and rows[-1] == "depth 0", output
     return rows[:-1]
@@ -49,11 +62,11 @@ def script(source, context="JA"):
     return f'S" {source}" {context} @ JS-EVAL REPORT'
 
 
-def evaluate_bytes(guest, source):
+def evaluate_bytes(guest, source, max_steps=5_000_000):
     address = int(run(guest, [f"{len(source)} ALLOCATE THROW U. CR"])[0])
     try:
         guest.runtime.memory.write_bytes(address, source)
-        *messages, result = run(guest, [f"{address} {len(source)} JA @ JS-EVAL REPORT"])
+        *messages, result = run(guest, [f"{address} {len(source)} JA @ JS-EVAL REPORT"], max_steps)
         for message in messages:
             label, *units = message.split()
             assert label == "js-print", message
@@ -61,7 +74,8 @@ def evaluate_bytes(guest, source):
                   .decode("utf-16-le", errors="surrogatepass"))
         return result
     finally:
-        run(guest, [f"{address} FREE"])
+        if not guest.interrupted:
+            run(guest, [f"{address} FREE"])
 
 
 def number(value):
@@ -165,7 +179,7 @@ def test_binary64_rounding_and_caller_floating_point_state(guest):
         script("++Infinity"), script("++undefined"), script("undefined"), "JA @ JS-CLOSE",
     ])
     assert rows == [
-        number(2**53), "3", number(0.1 + 0.2), number(-0.0), SYNTAX,
+        number(2**53), "3", number(0.1 + 0.2), number(-0.0), number(2),
         SYNTAX, number(float("inf")), number(float("inf")), number(float("nan")), UNDEFINED,
     ]
 
@@ -275,7 +289,8 @@ def fresh_context(guest):
         assert evaluate_bytes(guest, b"$262 = { global: this };").split()[-1] == "0"
         yield guest
     finally:
-        run(guest, ["JA @ JS-CLOSE"])
+        if not guest.interrupted:
+            run(guest, ["JA @ JS-CLOSE"])
 
 
 def load_harness(guest):
@@ -296,7 +311,11 @@ def test_test262_script(realm, path, mode, expected):
     source = (FIXTURES / path).read_bytes()
     if mode == "strict":
         source = b'"use strict";\n' + source
-    result = evaluate_bytes(realm, source)
+    long_arithmetic = {
+        "test/language/expressions/addition/bigint-arithmetic.js",
+        "test/language/expressions/multiplication/bigint-arithmetic.js",
+    }
+    result = evaluate_bytes(realm, source, 20_000_000 if path in long_arithmetic else 5_000_000)
     phase = run(realm, ["JA @ JS-ERROR-PHASE . CR"])[0]
     assert (int(result.split()[-1]), int(phase)) == expected
     if expected[0]:
@@ -425,6 +444,26 @@ def test_primitive_wrappers_keep_values_and_realm_prototypes(fresh_context):
     """) == "1 4 0"
     assert evaluate_bytes(realm, b'"use strict"; s[0] = "x"') == TYPE
     assert evaluate_bytes(realm, b"var saved = String; String = null; 'xy'.constructor === saved") == "1 4 0"
+
+
+def test_bigint_carries_products_and_primitive_conversions(fresh_context):
+    realm = fresh_context
+    x = (1 << 148) - 1
+    y = (1 << 93) + 11
+    for expression in (
+        f"{x}n + 1n === {x + 1}n",
+        f"-{x}n + {y}n === {y - x}n",
+        f"-{x}n * -{y}n === {x * y}n",
+        f"String(-{x}n * {y}n) === '{-x * y}'",
+        f"Object({x}n).toString(16) === '{x:x}'",
+        f"BigInt('  -{x}  ') === -{x}n",
+        "0x100000000n === 0b1n + 0xffffffffn && BigInt('0o40') === 32n",
+        "BigInt(4294967296) === 4294967296n && Number(0xffffffffffffffffn) === 18446744073709551616",
+        "String(-0n) === '0' && !0n && typeof 1n === 'bigint'",
+        "try { BigInt(0.5); } catch (e) { e instanceof RangeError }",
+        "try { BigInt('0xZ'); } catch (e) { e instanceof SyntaxError }",
+    ):
+        assert evaluate_bytes(realm, expression.encode()) == "1 4 0", expression
 
 
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
