@@ -50,6 +50,41 @@ Each monitor owns independent receive and transmit histories. `PMON-RX-HISTORY` 
 
 Expose the headless guest operations and a way to inspect a saved exchange with its files closed and reopened. Show direction, addresses where the frame format supplies them, port, timing provenance and the complete frame in hexadecimal. Allow a selected contiguous clip to be replayed as an ordinary WAV file. A discontinuous clip exposes individual spans and their coordinates. Defer meter passes, file writes and independent decoding to the consumer. The previously measured guest receiver had about 0.30 ms spare on its most expensive 10 ms live-input block; any new sustained timing claim needs a new measurement.
 
+### Save and reopen a packet recording on KDOS
+
+Load `radio/clip-file.f` for recordings on a mounted Akashic filesystem. The optional `radio/clip-console.f` adds a console report and ordinary WAV extraction. An application holding a live monitor can save receive or transmit history directly to a new filename. It supplies a half-open sample interval, the source clock, the direction, and either a retained observation or zero. Keep that monitor's history stable until the synchronous save returns. A serial modem can instead save its unsampled observation with `PCLIP-SAVE-PACKET ( path len vfs observation -- ior )`.
+
+This example saves samples 16,000 through 23,999 on receive clock 2, including any holes, and reopens the archive. The station supplies the open filesystem and its live monitor. The callback prints the completion sample of each frame that a fresh decoder recovers.
+
+```forth
+REQUIRE radio/clip-console.f
+: station-replayed ( observation context -- ior )
+    DROP FRAME.SAMPLE-INDEX @ U. CR 0 ;
+: station-save-window ( -- )
+    S" /window.pktclip" station-volume 16000 24000 2 PACKET-RX 0 station-monitor PCLIP-SAVE-HISTORY THROW ;
+station-save-window
+S" /window.pktclip" station-volume PCLIP-OPEN THROW CONSTANT saved-window
+saved-window PCLIP-INSPECT
+: station-replay-window ( -- )
+    MS@ 1000000 * ['] station-replayed 0 480 saved-window PCLIP-REPLAY THROW ;
+station-replay-window
+saved-window PCLIP-CLOSE
+```
+
+| Guest operation | Result |
+| --- | --- |
+| `PCLIP-RANGE`, `PCLIP-STREAM` | The requested endpoints, then the local direction, clock, rate in frames per second, port and source. A zero rate identifies a packet-only recording. Clock zero is a valid sampled clock. |
+| `PCLIP-OBSERVATION`, `PCLIP-STATIONS` | The owned frame descriptor, or zero when no packet was selected, and the saved sender and destination strings. A null station label returns a zero address and length. These values stay valid until close. |
+| `PCLIP-SPANS`, `PCLIP-SPAN ( index clip -- first frames kind )` | The row count and each row's absolute start, length and availability. Data, missing samples, expired history, future samples and a different clock have distinct values. |
+| `PCLIP-LEVELS` | The signed-PCM meter for the measured samples. It contains the exact sum and sum of squares. The console also shows the mean and RMS in sample units. |
+| `PCLIP-EXPORT-WAV ( path len vfs index clip -- ior )` | A mono PCM16 WAV for a selected data row, at its original rate. Selecting an unavailable row returns an error before creating a file. |
+| `PCLIP-SAVE-AS ( path len vfs clip -- ior )` | A complete new archive for a verified recording. Both archive and WAV publication refuse an existing destination. A failed producer closes and removes its staging file. |
+| `PCLIP-REPLAY-WITH ( stamp xt context frame-room block-frames clip -- ior )` | Replay with the caller's maximum decoded frame size in bytes. `PCLIP-REPLAY` supplies the station's default AX.25 UI frame size. Both create a separate decoder, use the original sample positions and return the consumer's error. An unsampled modem observation returns −24. |
+
+The v1 archive uses a single-disk stored ZIP with a UTF-8 `manifest.json`. Each contiguous run of measured samples has one RIFF/WAVE member named for its row, such as `span-0003.wav`. Adjacent pieces of a wrapped history share one member. The manifest records exact integer statistics, the raw frame in hexadecimal, and a SHA-256 digest over each span's PCM bytes. Unavailable rows record their positions and lengths. A packet from an external modem can carry an arrival time with null clock and sample fields.
+
+Opening checks the directory against its local members, requires the spans to cover the stated interval in order, and verifies each WAV's format, ZIP CRC, PCM digest and measured statistics before returning a handle. The reader streams PCM through a 4 KiB window. Available memory bounds the manifest and row index, and RIFF bounds the size of an individual WAV. ZIP64 carries larger archive offsets and directory counts. The input file stays open until `PCLIP-CLOSE`. Serialize operations on one handle and keep its source file stable while it is open.
+
 ## 4. Qualify a two-way exchange
 
 1. Generate a binary UI request on Akashic and retain its transmitted waveform. Deliver it to a private Dire Wolf modem with frame repair disabled. Read the actual received bytes over its KISS serial endpoint before sending a distinct addressed reply.
@@ -57,6 +92,6 @@ Expose the headless guest operations and a way to inspect a saved exchange with 
 3. Interrupt a packet inside its audio data. Verify the recorded gap, exclusion of missing samples from the measurements, rejection of that frame on replay, and intact delivery of the following frame. Exercise retention wrap, a new clock, an unsampled KISS observation and a short destination separately.
 4. Record the component revisions, independent modem identity, sample rate, frame and clip identities, and the checks performed. This exchange qualifies software interoperability. Clocked playback directly from the guest, sustained monitor timing, and a physical cable loopback each have a separate qualification.
 
-**Software qualification completed.** Akashic commits `d090ca4c` and `a06600a9` supply the histories, signed meters and owned packet observations. The KDOS monitor generates and receives packets and inspects WAV files on a mounted volume. The external bench retains the original gap-bearing ZIP recordings and their JSON manifests under Fantasy Engine’s `dev/radio/evidence/`. Packing and unpacking those archives still requires the bench tools. Its retained request and reply decoded byte for byte with both independent implementations. In the interrupted recording, replay found the following reply at sample 44,641 and the meter counted only the 47,521 recorded samples. The software check used private audio ports. Sustained monitor deadlines, clocked guest output and analog loopback remain open.
+**Software qualification completed.** Akashic commits `d090ca4c` and `a06600a9` supply the histories, signed meters and owned packet observations. KDOS generates and receives packets and reads and writes gap-bearing recordings on a mounted volume. Fantasy Engine retains the four original reference archives in its radio evidence directory. The guest reopened and re-exported all four with the same samples, metadata and statistics. Akashic replay completed the request at sample 21,520 and the clean reply at sample 45,361. The original independent modem also decoded the same frame bytes. In the interrupted recording, replay found the following reply at sample 44,641 and the meter counted only the 47,521 recorded samples. The software check used private audio ports. Sustained monitor deadlines, clocked guest output and analog loopback remain open.
 
 The first consumer is packet radio. The sample history and meter can also serve a level display or inspection of the 1,200 and 2,200 Hz modem tones. Higher-level packet interpretation can consume the same observations when the station work reaches it.

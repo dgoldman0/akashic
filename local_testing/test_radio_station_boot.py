@@ -12,7 +12,7 @@ from simulator.runtime import MegaForthRuntime
 from simulator.storage import HostedStorageService
 
 
-ROOTS = ("radio/monitor-file.f", "radio/kiss-station.f", "radio/station-console.f",
+ROOTS = ("radio/clip-file.f", "radio/monitor-file.f", "radio/kiss-station.f", "radio/station-console.f",
          "net/transports/serial-console.f", "utils/fs/drivers/vfs-mp64fs.f")
 
 ACTIONS = """\
@@ -39,7 +39,17 @@ S" /radio.wav" radio-vfs 91 radio-monitor PMON-INSPECT-FILE THROW
     0 4 91 radio-monitor PMON-RX-HISTORY HISTORY-SPAN HISTORY-DATA <> IF -24 THROW THEN
     4 <> IF -24 THROW THEN DUP W@ 32768 <> IF -24 THROW THEN 6 + W@ 32767 <> IF -24 THROW THEN ;
 radio-file-check
+: radio-save-clip ( -- )
+    S" /rx.pktclip" radio-vfs 0 7 91 PACKET-RX 0 radio-monitor PCLIP-SAVE-HISTORY THROW ;
+radio-save-clip
 radio-monitor PMON-FREE
+S" /rx.pktclip" radio-vfs PCLIP-OPEN THROW CONSTANT radio-clip
+: radio-clip-check ( -- )
+    radio-clip PCLIP-SPANS 2 <> IF -24 THROW THEN
+    0 radio-clip PCLIP-SPAN HISTORY-DATA <> IF -24 THROW THEN 4 <> SWAP 0<> OR IF -24 THROW THEN
+    1 radio-clip PCLIP-SPAN HISTORY-PENDING <> IF -24 THROW THEN 3 <> SWAP 4 <> OR IF -24 THROW THEN ;
+radio-clip-check
+radio-clip PCLIP-CLOSE
 NET-IO-PORT-SIZE ALLOCATE THROW CONSTANT radio-serial
 radio-serial SERIAL-CONSOLE-BIND THROW
 radio-serial NIO-OPEN THROW

@@ -59,6 +59,8 @@ PROVIDED akashic-radio-packet-monitor
     DUP >R _PM-SIZE 0 FILL R@ ['] _PM-OPEN CATCH ?DUP IF
         >R DROP 2DROP 2DROP R> R> PMON-FREE 0 SWAP EXIT THEN R> 0 ;
 : PMON-ORIGIN! ( port source m -- ) >R R@ _PM.SOURCE ! R> _PM.PORT ! ;
+: PMON-ORIGIN@ ( m -- port source ) DUP _PM.PORT @ SWAP _PM.SOURCE @ ;
+: PMON-RATE@ ( m -- rate ) _PM.RATE @ ;
 : PMON-RX-HISTORY ( m -- history ) _PM.RX-HISTORY @ ;
 : PMON-TX-HISTORY ( m -- history ) _PM.TX-HISTORY @ ;
 
