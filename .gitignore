@@ -4,6 +4,7 @@ local_testing/*
 !local_testing/live_multi_conn.py
 !local_testing/test_consensus.py
 !local_testing/test_javascript_engine.py
+!local_testing/measure_javascript.py
 !local_testing/test_consensus_5b.py
 !local_testing/test_gossip.py
 !local_testing/test_concurrency_integration.py

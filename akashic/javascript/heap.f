@@ -150,8 +150,27 @@ REQUIRE ../numeric/decimal.f
     DUP _JS-HEADER 0 FILL TUCK _JS-KIND ! ;
 : _JS-RELEASE-SCRATCH  ( ctx -- )
     _JS-SCRATCH DUP @ 0 ROT ! BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP ;
-: _JS-NUM  ( bits ctx -- number )  JS-NUMBER SWAP _JS-NODE TUCK _JS-DATA ! ;
-: _JS-TAG  ( value -- tag )  DUP IF _JS-KIND @ ELSE DROP JS-UNDEFINED THEN ;
+
+\ A value is one cell. A heap value is its node's address, which lies below
+\ 2^49. A Number holds its binary64 bits plus 2^49, with every NaN in the
+\ canonical quiet form, so each number cell is at least 2^49 and no number
+\ wraps below it. undefined is zero. null and the Booleans are immediates
+\ below 256 whose bits 5 to 7 give the tag and whose bit 3 is the truth.
+\ An immediate's two low bits are clear, as a node address's are.
+0x0002000000000000 CONSTANT _JS-NUM-BIAS
+0x7FF8000000000000 CONSTANT _JS-QNAN
+0x7FF0000000000000 CONSTANT _JS-INFINITY
+128 CONSTANT _JS-V-FALSE
+136 CONSTANT _JS-V-TRUE
+160 CONSTANT _JS-V-NULL
+: _JS-BOX  ( bits -- number )
+    DUP 0x7FFFFFFFFFFFFFFF AND 0x7FF0000000000000 U> IF DROP _JS-QNAN THEN
+    _JS-NUM-BIAS + ;
+: _JS-UNBOX  ( number -- bits )  _JS-NUM-BIAS - ;
+: _JS-NUM  ( bits ctx -- number )  DROP _JS-BOX ;
+: _JS-TAG  ( value -- tag )
+    DUP 256 U< IF 5 RSHIFT EXIT THEN
+    DUP _JS-NUM-BIAS U< IF _JS-KIND @ EXIT THEN DROP JS-NUMBER ;
 
 : _JS-TEXT  ( name -- addr len )  DUP _JS-HEADER + SWAP _JS-DATA @ ;
 : _JS-NAME=  ( name1 name2 -- flag )
@@ -202,11 +221,13 @@ REQUIRE ../numeric/decimal.f
     _JS-BINDING SWAP _JS-NODE >R
     R@ SWAP _JS-PREPEND  R@ _JS-DATA !  R@ _JS-B !  R> ;
 
-: _JS-MARK  ( node ctx -- )
-    OVER 0= IF 2DROP EXIT THEN
+\ Immediates and numbers own no storage. Strings and BigInts hold no values.
+: _JS-MARK  ( value ctx -- )
+    OVER 256 U< IF 2DROP EXIT THEN
+    OVER _JS-NUM-BIAS U< 0= IF 2DROP EXIT THEN
     OVER _JS-MARKED @ IF 2DROP EXIT THEN
     OVER _JS-MARKED TRUE SWAP !
-    OVER _JS-KIND @ DUP JS-NUMBER = SWAP JS-STRING JS-NULL 1+ WITHIN OR IF 2DROP EXIT THEN
+    OVER _JS-KIND @ DUP JS-STRING = SWAP JS-BIGINT = OR IF 2DROP EXIT THEN
     _JS-GRAY
     2DUP @ SWAP _JS-GRAY-LINK ! ! ;
 
@@ -225,9 +246,8 @@ REQUIRE ../numeric/decimal.f
     R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
-        DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
-        DUP _JS-C @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-D @ ?DUP IF R@ _JS-MARK THEN
-        DUP _JS-E @ ?DUP IF R@ _JS-MARK THEN  _JS-F @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-A @ R@ _JS-MARK  DUP _JS-B @ R@ _JS-MARK  DUP _JS-C @ R@ _JS-MARK
+        DUP _JS-D @ R@ _JS-MARK  DUP _JS-E @ R@ _JS-MARK  _JS-F @ R@ _JS-MARK
     REPEAT
     R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
     R@ BEGIN DUP @ ?DUP WHILE

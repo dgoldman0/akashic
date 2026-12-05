@@ -58,6 +58,8 @@ For ordinary objects, numeric conversion tries `valueOf()` first and looks up `t
 
 A Forth embedder can install a synchronous function with `JS-BIND-HOST ( xt name-addr name-len ctx -- status )`. Its callback receives `( argv argc ctx -- value )`. Each cell of `argv` holds a guest value reference in argument order. `JS-VALUE` exposes its payload and tag, and `JS>STRING` converts a supported primitive to a guest string. A callback can return one of its arguments or return zero for undefined. Its arguments remain live throughout the call. The caller can start another evaluation in the same context once the current evaluation returns. An attempt during the callback returns `JS-E-ACTIVE`.
 
+Each guest value occupies one cell. A number holds its binary64 bits offset by 2^49, with every NaN in one canonical form, and undefined, null and the Booleans are small constants, so none of these values takes heap storage. A string, BigInt, Symbol, function, array or object value is the address of its node on the context's heap. Zero is undefined, as a host callback's return value requires.
+
 The compiler checks the whole script and prepares its global declarations before publishing them. Runtime errors preserve earlier effects in that script. Each context owns the bytecode, environments, values and suspended calls. The parser and interpreter keep their temporary stacks in guest memory. Temporary pages return to the allocator at the end of the evaluation. The collector traces the globals, result, intrinsic constructors and pending exception, reuses vacant slots and releases wholly vacant pages. Closing the context releases all its pages.
 
 ## Verification

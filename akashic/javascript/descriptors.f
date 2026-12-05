@@ -8,7 +8,7 @@ REQUIRE realm.f
     _JS-DATA >R SWAP IF R@ @ OR ELSE INVERT R@ @ AND THEN R> ! ;
 : _JS-SAME-VALUE?  ( a b -- flag )
     2DUP _JS-TAG JS-NUMBER = SWAP _JS-TAG JS-NUMBER = AND IF
-        _JS-DATA @ SWAP _JS-DATA @ 2DUP = IF 2DROP TRUE ELSE _JS-NAN? SWAP _JS-NAN? AND THEN
+        _JS-UNBOX SWAP _JS-UNBOX 2DUP = IF 2DROP TRUE ELSE _JS-NAN? SWAP _JS-NAN? AND THEN
     ELSE _JS-STRICT= THEN ;
 : _JS-DESC-NAME  ( index -- addr bytes )
     CASE 0 OF S" enumerable" ENDOF 1 OF S" configurable" ENDOF 2 OF S" value" ENDOF
