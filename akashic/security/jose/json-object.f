@@ -62,6 +62,7 @@ PROVIDED akashic-jose-jsonobj
 
 REQUIRE ../../utils/memory-span.f
 REQUIRE ../../utils/caller-span.f
+REQUIRE ../../text/utf16.f
 
 \ =====================================================================
 \  Public status, type, and bound vocabulary
@@ -590,7 +591,7 @@ CONSTANT JOSE-JSON-OBJECT-WORKSPACE-SIZE
             DROP
             OVER _JJW.TMP2 !
             DUP _JJW.TMP2 @
-            DUP 0xD800 >= SWAP 0xDBFF <= AND IF
+            UTF16-HIGH? IF
                 DUP _JJO-LEFT 2 < IF
                     DROP JOSE-JSON-S-UTF8 EXIT
                 THEN
@@ -604,15 +605,14 @@ CONSTANT JOSE-JSON-OBJECT-WORKSPACE-SIZE
                     >R 2DROP R> EXIT
                 THEN
                 DROP
-                DUP 0xDC00 >= OVER 0xDFFF <= AND 0= IF
+                DUP UTF16-LOW? 0= IF
                     2DROP JOSE-JSON-S-UTF8 EXIT
                 THEN
-                OVER _JJW.TMP2 @ 0xD800 - 1024 *
-                SWAP 0xDC00 - + 0x10000 +
+                OVER _JJW.TMP2 @ SWAP UTF16-JOIN
                 _JJO-EMIT-FROM-WORK
             ELSE
                 DUP _JJW.TMP2 @
-                DUP 0xDC00 >= SWAP 0xDFFF <= AND IF
+                UTF16-LOW? IF
                     DROP JOSE-JSON-S-UTF8 EXIT
                 THEN
                 DUP _JJW.TMP2 @ OVER _JJO-EMIT-CP NIP

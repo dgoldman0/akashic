@@ -11,6 +11,7 @@
 PROVIDED akashic-json
 
 REQUIRE ../text/utf8.f
+REQUIRE ../text/utf16.f
 REQUIRE string.f
 REQUIRE ../concurrency/guard.f
 
@@ -507,7 +508,7 @@ CREATE _JU-UTF8 4 ALLOT
                 DROP 1 _JU-ADV _JU-HEX4 0= IF
                     DROP JSON-E-UNEXPECTED _JU-ERROR EXIT
                 THEN
-                DUP 0xD800 >= OVER 0xDBFF <= AND IF
+                DUP UTF16-HIGH? IF
                     _JU-HIGH !
                     _JU-LEN @ 6 < IF JSON-E-UNEXPECTED _JU-ERROR EXIT THEN
                     _JU-SRC @ C@ 92 <> _JU-SRC @ 1+ C@ 117 <> OR IF
@@ -516,12 +517,12 @@ CREATE _JU-UTF8 4 ALLOT
                     2 _JU-ADV _JU-HEX4 0= IF
                         DROP JSON-E-UNEXPECTED _JU-ERROR EXIT
                     THEN
-                    DUP 0xDC00 < OVER 0xDFFF > OR IF
+                    DUP UTF16-LOW? 0= IF
                         DROP JSON-E-UNEXPECTED _JU-ERROR EXIT
                     THEN
-                    0xDC00 - _JU-HIGH @ 0xD800 - 1024 * + 0x10000 +
+                    _JU-HIGH @ SWAP UTF16-JOIN
                 ELSE
-                    DUP 0xDC00 >= OVER 0xDFFF <= AND IF
+                    DUP UTF16-LOW? IF
                         DROP JSON-E-UNEXPECTED _JU-ERROR EXIT
                     THEN
                 THEN

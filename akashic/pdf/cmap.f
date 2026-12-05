@@ -54,6 +54,7 @@ PROVIDED akashic-pdf-cmap
 
 REQUIRE lexer.f
 REQUIRE filter.f
+REQUIRE ../text/utf16.f
 
 \ The record: three buffers, the entries, the characters of destinations
 \ longer than one, and the codespace ranges; the longest code the entries
@@ -116,9 +117,9 @@ VARIABLE _PDCM-N   VARIABLE _PDCM-HIGH
     0 _PDCM-N !  0 _PDCM-HIGH !
     1 RSHIFT 0 ?DO
         _PDCM-SCR I 2* + DUP C@ 8 LSHIFT SWAP 1+ C@ OR
-        DUP 0xD800 0xDC00 WITHIN IF _PDCM-HIGH ! ELSE
-            DUP 0xDC00 0xE000 WITHIN _PDCM-HIGH @ 0<> AND IF
-                0xDC00 - _PDCM-HIGH @ 0xD800 - 10 LSHIFT + 0x10000 +
+        DUP UTF16-HIGH? IF _PDCM-HIGH ! ELSE
+            DUP UTF16-LOW? _PDCM-HIGH @ 0<> AND IF
+                _PDCM-HIGH @ SWAP UTF16-JOIN
             THEN
             0 _PDCM-HIGH !  _PDCM-CHAR+
         THEN

@@ -51,7 +51,8 @@ section 9.10.2) when the map holds the code. Otherwise:
   `uXXXX` to `uXXXXXX`. The Symbol font's Delta, Omega and mu are the Greek
   letters, as Adobe's mapping of its encoding has them.
 - A composite font's code is its character when its encoding is a UCS-2
-  or UTF-16 CMap.
+  or UTF-16 CMap. A valid UTF-16 pair occupies four bytes. An isolated
+  surrogate produces U+FFFD and the next code unit starts its own character.
 - A code with no character is U+FFFD.
 
 `PDF-FONT-TEXT+` writes the characters as UTF-8: a ligature U+FB00 to

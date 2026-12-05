@@ -268,6 +268,9 @@ def test_unicode_and_named_cmaps(fonts):
     assert fonts.load(composite(b"/UniJIS-UTF16-V")) == OK
     assert fonts.codes(b"\xd8\x3d\xde\x00\x30\x42") == [(0xD83DDE00, 4), (0x3042, 2)]
     assert fonts.text(0xD83DDE00) == "\U0001F600" and fonts.text(0x3042) == "あ"
+    assert fonts.codes(b"\xd8\x3d\x00A") == [(0xD83D, 2), (0x41, 2)]
+    assert fonts.text(0xD83D) == "\ufffd" and fonts.text(0x41) == "A"
+    assert fonts.text(0xD83D0041) == "\ufffd"
     assert fonts.style() & VERTICAL
     fonts.done()
     tounicode = (b"begincmap 2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange\n"

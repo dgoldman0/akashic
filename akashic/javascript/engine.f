@@ -2,6 +2,7 @@
 PROVIDED akashic-js-engine
 REQUIRE compiler.f
 REQUIRE descriptors.f
+REQUIRE ../text/utf16.f
 
 : _JS-PUSH  ( value ctx -- )
     DUP >R _JS-WORK-LINK TUCK _JS-B ! R> _JS-STACK _JS-PREPEND ;
@@ -334,9 +335,9 @@ REQUIRE descriptors.f
 \ compiler registers separate from the suspended caller, including on error.
 : _JS-EVAL-BYTES  ( string ctx -- addr bytes )
     >R _JS-TEXT DUP 2/ 3 * _JS-LINK R> _JS-ALLOC _JS-HEADER + DUP >R -ROT
-    BEGIN DUP WHILE OVER W@ DUP 0xD800 0xDC00 WITHIN 2 PICK 2 > AND IF
-        2 PICK 2 + W@ DUP 0xDC00 0xE000 WITHIN IF
-            0xDC00 - SWAP 0xD800 - 10 LSHIFT + 0x10000 + -ROT 2 - SWAP 2 + SWAP ROT
+    BEGIN DUP WHILE OVER W@ DUP UTF16-HIGH? 2 PICK 2 > AND IF
+        2 PICK 2 + W@ DUP UTF16-LOW? IF
+            UTF16-JOIN -ROT 2 - SWAP 2 + SWAP ROT
         ELSE DROP THEN THEN
         3 ROLL UTF8-ENCODE -ROT 2 - SWAP 2 + SWAP
     REPEAT 2DROP R> TUCK - ;

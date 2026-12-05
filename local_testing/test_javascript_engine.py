@@ -355,6 +355,16 @@ def test_array_updates_string_units_and_function_receivers(fresh_context):
     """) == number(121)
 
 
+def test_string_surrogate_units_and_nested_source(fresh_context):
+    source = r"""
+        var pair = '\ud83d\ude00', high = '\ud800', low = '\udfff';
+        pair === '😀' && pair.length === 2 && high.length === 1 && low.length === 1 &&
+        pair[0] === '\ud83d' && pair[1] === '\ude00' && high !== low &&
+        eval("'😀'") === pair && eval("'\\ud800'") === high;
+    """
+    assert evaluate_bytes(fresh_context, source.encode()) == "1 4 0"
+
+
 def test_number_constants_and_constructor(fresh_context):
     realm = fresh_context
     assert evaluate_bytes(realm, b"var Number; var isNaN; typeof Number === 'function' && isNaN()") == "1 4 0"

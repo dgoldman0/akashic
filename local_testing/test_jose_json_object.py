@@ -57,7 +57,8 @@ def _assert_source_contracts() -> None:
     assert requires == [
         "../../utils/memory-span.f",
         "../../utils/caller-span.f",
-    ], "strict JSON mechanics require overlap checks and caller qualification"
+        "../../text/utf16.f",
+    ], "strict JSON uses caller-span checks and state-free UTF-16 arithmetic"
 
     for forbidden in (
         "atproto",
@@ -131,8 +132,8 @@ def _assert_source_contracts() -> None:
     raw_utf8 = _word_body(source, "_JJO-RAW-UTF8")
     assert "_JJO-RAW-UTF8" in string
     assert "_JJO-HEX4" in escape
-    assert "0xD800" in escape and "0xDBFF" in escape
-    assert "0xDC00" in escape and "0xDFFF" in escape
+    for word in ("UTF16-HIGH?", "UTF16-LOW?", "UTF16-JOIN"):
+        assert word in escape
     for boundary in ("0xC2", "0xE0", "0xED", "0xF0", "0xF4"):
         assert boundary in raw_utf8
 
@@ -296,11 +297,7 @@ def _assert_source_contracts() -> None:
         assert f"{field} !" in injected_throw
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--timeout", type=float, default=180.0)
-    args = parser.parse_args()
-
+def run_contracts(image_path: Path, timeout: float) -> bool:
     _assert_source_contracts()
     harness.PROFILES[PROFILE] = harness.Profile(
         roots=("security/jose/json-object.f",),
@@ -324,17 +321,27 @@ def main() -> int:
         include_large_sample=False,
         total_sectors=2048,
     )
-    image = harness.build_image(PROFILE, IMAGE)
-    ok = harness.smoke(
+    image = harness.build_image(PROFILE, image_path)
+    return harness.smoke(
         PROFILE,
         image,
         cols=120,
         rows=44,
         max_steps=900_000_000,
-        timeout=args.timeout,
+        timeout=timeout,
         ext_mem_mib=128,
     )
-    return 0 if ok else 1
+
+
+def test_linked_contracts(tmp_path):
+    assert run_contracts(tmp_path / IMAGE.name, 180.0)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--timeout", type=float, default=180.0)
+    args = parser.parse_args()
+    return 0 if run_contracts(IMAGE, args.timeout) else 1
 
 
 if __name__ == "__main__":

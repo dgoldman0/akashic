@@ -2,6 +2,7 @@
 PROVIDED akashic-js-lexer
 REQUIRE bigint.f
 REQUIRE ../text/utf8.f
+REQUIRE ../text/utf16.f
 
 128 CONSTANT _JS-ID
 129 CONSTANT _JS-LITERAL
@@ -226,8 +227,7 @@ REQUIRE ../text/utf8.f
     DUP >R _JS-CURSOR @ R@ _JS-END @ OVER - UTF8-DECODE DROP R> _JS-CURSOR ! ;
 
 : _JS-PUT-CP  ( dst cp -- dst' )
-    DUP 0xFFFF U> IF 0x10000 - DUP 10 RSHIFT 0xD800 OR 2 PICK W!
-        0x3FF AND 0xDC00 OR SWAP 2 + SWAP THEN
+    DUP 0xFFFF U> IF UTF16-SPLIT >R OVER W! 2 + R> THEN
     OVER W! 2 + ;
 
 : _JS-UTF8-STRING  ( addr bytes ctx -- string )

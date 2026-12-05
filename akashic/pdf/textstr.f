@@ -26,6 +26,7 @@ PROVIDED akashic-pdf-textstr
 
 REQUIRE filter.f
 REQUIRE text-tables.f
+REQUIRE ../text/utf16.f
 
 \ A character's UTF-8 bytes at A: how many.
 : _PDTS-UTF8  ( cp a -- n )
@@ -65,14 +66,14 @@ VARIABLE _PDTS-LE   \ whether the UTF-16 is little-endian
 : _PDTS-UNIT  ( unit -- ok? )
     DUP 0x1B = IF DROP _PDTS-ESC @ 0= _PDTS-ESC ! -1 EXIT THEN
     _PDTS-ESC @ IF DROP -1 EXIT THEN
-    DUP 0xDC00 0xE000 WITHIN IF
+    DUP UTF16-LOW? IF
         _PDTS-HIGH @ ?DUP IF
-            0 _PDTS-HIGH !  0xD800 - 10 LSHIFT SWAP 0xDC00 - + 0x10000 +
+            0 _PDTS-HIGH !  SWAP UTF16-JOIN
         ELSE DROP 0xFFFD THEN
         _PDTS-CP+ EXIT
     THEN
     _PDTS-UNPAIRED 0= IF DROP 0 EXIT THEN
-    DUP 0xD800 0xDC00 WITHIN IF _PDTS-HIGH ! -1 EXIT THEN
+    DUP UTF16-HIGH? IF _PDTS-HIGH ! -1 EXIT THEN
     _PDTS-CP+ ;
 
 \ UTF-16 after its byte order mark.
