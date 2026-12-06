@@ -84,3 +84,53 @@ describing the accepted candidate. Multiple Practices, catalog/path design,
 selection UI, entry-lens restoration, and richer inspection remain later
 focused work; the prototype does not retain an obsolete parallel generation
 implementation or a legacy compatibility path.
+
+## Direction: several Practices at once
+
+Not built. Desk holds one activation at a time; this section sets the
+direction for the several Practices left to later work above.
+
+- Closing a Practice ends its session and everything it started: the applet
+  instances it opened, the Streams connectors that monitor for it, and any
+  service it hosts. Monitoring that has to continue belongs to a Practice
+  that stays open.
+- A Practice decides how it presents itself. It can show its applets, or an
+  integrated view of its own with the applets running unseen beneath it. The
+  system always lists the Practices that are running, so each one can be
+  found and closed.
+- Each Practice runs its own instances of the applets it uses. Separate
+  instances keep one Practice's records, connectors and grants out of
+  another's reach by construction, at the cost of the memory each instance
+  holds. Machine services, such as the external-I/O gate Desk hosts, stay
+  single and serialize their users.
+- A device that serves one holder at a time, such as an audio input or a
+  core set aside for a receiver, belongs to one Practice until that Practice
+  releases it. A second Practice that asks for it is refused visibly.
+- Every request between components carries its Practice's identity, and a
+  request that crosses Practices is refused. Scheduled-action permissions
+  already refuse another Practice's ([schedule permission](schedule-permission.md));
+  the request bus and the other capability paths take the same check.
+- Each Practice runs within memory and processor budgets, so a Practice in
+  the background cannot starve the one in front.
+
+Already in place: each activation keeps its records in the home of its own
+place set, starts a fresh epoch and root Context, and restores no grants,
+handles, queues or runtime pointers from its head; consequential operations
+name exact targets, never focus or selection, so the Practice in front cannot
+steer one in the background; and ending an activation releases the places it
+gave its component instances.
+
+To build: several activations in Desk with their lifecycle and switching;
+the catalog, selection and entry-view restoration; per-Practice applet
+instances; Practice identity and the cross-Practice refusal on every request
+path; arbitration of exclusive devices; per-Practice budgets; and a system
+view of the running Practices.
+
+The two risks to design against are leakage, where one Practice's records or
+authority reach another, and unseen action, where a Practice in the
+background acts without the user noticing. Separate instances and
+Practice-tagged requests answer the first; the list of running Practices and
+the rule that closing a Practice ends everything it started answer the
+second. The built-in head validator checks structure alone, so a Practice
+whose head comes from elsewhere should run only behind a validator backed by
+a trust anchor.
