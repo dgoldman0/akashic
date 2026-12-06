@@ -57,3 +57,28 @@ def test_full_station_volume_withholds_ack_until_space_returns(tmp_path):
     response, status, err = restored.tick(11, request)
     assert (status, err) == (0, 0) and response.endswith(b":N0CALL-12:ack003\xc0")
     assert restored.console("SMB-INBOX.")[0].split()[:4] == ["1", "received", "attempts", "0"]
+
+
+def test_console_policy_removes_finished_mail_and_reports_the_space(tmp_path):
+    image = tmp_path / "station.img"
+    make_disk(image, 1)
+    station = DiskStation(image, b"A", create=True)
+    assert station.durable_call("SMB-POLICY", 30, station.box, station.station) == 0
+    assert station.durable_call("STATION-QUEUE-TEXT", *station.span(b"B"), *station.span(b"test"),
+                                17, 117, 30, station.station, results=2) == (1, 0)
+    request = b"\xc0\x00" + bytes.fromhex("82a0a4a64040e09c60868298987903f0") + b":A        :Testing{003\xc0"
+    assert station.tick(18, request)[2] == 0
+    assert station.tick(118)[2] == 0
+    assert [row.split()[:2] for row in station.console("SMB-OUTBOX.")] == [["1", "expired"]]
+    # Received mail stays; sent mail goes thirty seconds after it finished.
+    assert station.tick(147)[1:] == (4, 0)
+    assert len(station.console("SMB-OUTBOX.")) == 1
+    assert station.tick(148)[1:] == (4, 0)
+    assert station.console("SMB-OUTBOX.") == []
+    assert [row.split()[:2] for row in station.console("SMB-INBOX.")] == [["2", "received"]]
+    assert station.console("SMB-REMOVE", 2) == []
+    assert station.console("SMB-INBOX.") == []
+    usage = station.console("SMB-USAGE.")[1].split()
+    assert usage[:2] == ["retired", "pages"] and usage[6:8] == ["removed", "2"]
+    reopened = DiskStation(image, b"A")
+    assert reopened.console("SMB-USAGE.")[1].split()[6:8] == ["removed", "2"]

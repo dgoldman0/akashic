@@ -98,8 +98,9 @@ def test_disk_boot_loads_sources_and_runs_the_radio_operator(tmp_path):
         storage = HostedStorageService(image_path=image)
         runtime = MegaForthRuntime(memory=memory, storage=storage, execution_backend="native")
         try:
+            # The autoexec's allowance, about 1.3 times the 43.07 million steps measured.
             boot = prepare_image_bootstrap(memory=memory, storage=storage, runtime=runtime,
-                                           session=False, semantic_step_budget=30_000_000)
+                                           session=False, semantic_step_budget=56_000_000)
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException as exc:

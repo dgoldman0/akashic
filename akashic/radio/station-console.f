@@ -1,6 +1,7 @@
 \ Inspect an APRS mailbox on the operator's text console. All reads use
 \ the published delivery interface. Each detail view owns its decode scratch.
 REQUIRE station-volume.f
+REQUIRE station.f
 REQUIRE packet-display.f
 REQUIRE ../net/aprs/message.f
 PROVIDED akashic-radio-station-console
@@ -42,5 +43,18 @@ PROVIDED akashic-radio-station-console
 : SMB-INBOX. ( box -- status ) ['] DELIVERY-NEXT-IN _SMC-ROWS ;
 : SMB-OUTBOX. ( box -- status ) ['] DELIVERY-NEXT-OUT _SMC-ROWS ;
 : SMB-USAGE. ( box -- )
-    SMB-DELIVERY DELIVERY-USAGE 2SWAP SWAP ." page bytes " U. ." segment bytes " U.
-    SWAP ." root reserve " U. ." volume allowance " U. CR ;
+    SMB-DELIVERY DUP DELIVERY-USAGE 2SWAP SWAP ." page bytes " U. ." segment bytes " U.
+    SWAP ." root reserve " U. ." volume allowance " U. CR
+    DUP DELIVERY-REUSE@ SWAP ." retired pages " U. ." reusable pages " U.
+    DELIVERY-REMOVED THROW SWAP ." removed " U. ." removed bytes " U. CR ;
+: SMB-REMOVE ( id box -- status ) SMB-DELIVERY DELIVERY-REMOVE ;
+
+\ The recommended policy for a station: finished sent messages go AGE
+\ seconds after their last transition, received mail stays until the
+\ operator removes it, and a full volume refuses new mail by withholding
+\ the acknowledgement. Upkeep runs once a second with eight steps.
+1 CONSTANT SMB-TIDY-SECONDS
+8 CONSTANT SMB-TIDY-STEPS
+: SMB-POLICY ( age box station -- ior )
+    >R SMB-DELIVERY 0 SWAP DELIVERY-RETENTION! ?DUP IF R> DROP EXIT THEN
+    SMB-TIDY-SECONDS SMB-TIDY-STEPS R> STATION-TIDY! ;

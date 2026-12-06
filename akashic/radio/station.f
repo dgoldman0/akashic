@@ -25,7 +25,10 @@ PROVIDED akashic-radio-station
 : _ST.SERIAL ( s -- a ) 18 CELLS + ;
 : _ST.DISCARDS ( s -- a ) 19 CELLS + ;
 : _ST.REASON ( s -- a ) 20 CELLS + ;
-: _ST.UI ( s -- ui ) 21 CELLS + ;
+: _ST.TIDY-EVERY ( s -- a ) 21 CELLS + ;
+: _ST.TIDY-STEPS ( s -- a ) 22 CELLS + ;
+: _ST.TIDIED ( s -- a ) 23 CELLS + ;
+: _ST.UI ( s -- ui ) 24 CELLS + ;
 : _ST.OLD ( s -- ui ) _ST.UI AX25-UI-SIZE + ;
 : _ST.MSG ( s -- msg ) _ST.OLD AX25-UI-SIZE + ;
 : _ST.PATH ( s -- a ) _ST.MSG APRS-MESSAGE-SIZE + ;
@@ -63,7 +66,7 @@ AX25-PATH-MAX AX25-ADDRESS-SIZE * 2 + APRS-MESSAGE-MAX + CONSTANT STATION-FRAME-
     R@ _ST.PEER R@ _ST.LOCAL ROT MOVE
     R@ _ST.MAIL ! R@ _ST.WINDOW ! R@ _ST.QUEUE ! R@ _ST.SOURCE ! R@ _ST.PORT !
     DUP R@ _ST.COUNT ! AX25-ADDRESS-SIZE * R@ _ST.PATH SWAP MOVE 0 R@ _ST.SLOT !
-    0 R@ _ST.DISCARDS ! 0 R> _ST.REASON ! ;
+    0 R@ _ST.DISCARDS ! 0 R@ _ST.REASON ! 0 R@ _ST.TIDY-EVERY ! -1 R> _ST.TIDIED ! ;
 : STATION-OPEN ( path count port source output-port duplicate-seconds delivery st -- ior )
     ['] _ST-OPEN CATCH DUP IF >R 2DROP 2DROP 2DROP 2DROP R> THEN ;
 
@@ -198,6 +201,19 @@ AX25-PATH-MAX AX25-ADDRESS-SIZE * 2 + APRS-MESSAGE-MAX + CONSTANT STATION-FRAME-
 : STATION-RECEIVE ( frame now st -- local-id-or-zero ior )
     DUP >R 0 R@ _ST.ID ! ['] _ST-INCOMING CATCH DUP IF >R DROP 2DROP R> THEN
     R> _ST.ID @ SWAP ;
+
+\ Upkeep paced by the caller: at most once every EVERY seconds (zero for
+\ never), one retention commit and one maintenance commit of STEPS steps.
+\ The links call it from their polls; it returns at once between turns.
+: STATION-TIDY! ( every steps st -- ior )
+    >R DUP 1 DELIVERY-STEPS-MAX 1+ WITHIN 0= 2 PICK 0< OR IF 2DROP R> DROP -24 EXIT THEN
+    R@ _ST.TIDY-STEPS ! R@ _ST.TIDY-EVERY ! -1 R> _ST.TIDIED ! 0 ;
+: STATION-TIDY ( now st -- ior )
+    >R R@ _ST.TIDY-EVERY @ 0= IF DROP R> DROP 0 EXIT THEN
+    R@ _ST.TIDIED @ DUP 0< IF DROP ELSE
+        OVER SWAP - R@ _ST.TIDY-EVERY @ < IF DROP R> DROP 0 EXIT THEN THEN
+    DUP R@ _ST.TIDIED ! R@ _ST.MAIL @ DELIVERY-PRUNE NIP ?DUP IF R> DROP EXIT THEN
+    R@ _ST.TIDY-STEPS @ R> _ST.MAIL @ DELIVERY-MAINTAIN NIP ;
 
 : STATION-GENERATION@ ( st -- generation ) _ST.MAIL @ DELIVERY-GENERATION@ ;
 : STATION-ORIGIN@ ( st -- port source ) DUP _ST.PORT @ SWAP _ST.SOURCE @ ;

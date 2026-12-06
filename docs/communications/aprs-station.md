@@ -21,12 +21,20 @@ A new inbox or outbox item gets a positive local identity. Its checked segment r
 | `DELIVERY-ATTEMPT` | The start, local confirmation time and outcome of one numbered handoff. An unknown outcome has no confirmation time. |
 | `DELIVERY-DUE` and `DELIVERY-EXPIRING` | The earliest eligible local identity at the supplied time for an online or offline station. |
 | `DELIVERY-USAGE` | Committed page bytes, committed segment bytes, the allowance for two root slots, and the configured byte limit. |
+| `DELIVERY-REUSE@` | Index pages retired by earlier commits that a root slot can still reach, and pages ready for reuse. Both lie inside the page bytes that usage reports. |
+| `DELIVERY-REMOVE` | Removes an inbox entry, or a sent message once it finished, with its list entry and attempts. A message still in delivery is refused with a conflict. |
+| `DELIVERY-REMOVED` | How many entries were removed and the segment bytes their records still hold. |
+| `DELIVERY-RETENTION!` | Sets the caller's retention policy: the age in seconds after which a finished sent message goes, or -1 to keep them, and how many received messages stay, or 0 for no limit. An opened mailbox keeps everything until its caller sets a policy. |
+| `DELIVERY-PRUNE` | One retention commit at the supplied time. It removes an ended correlation lease, or else the oldest finished sent message past its age, or else the oldest received message beyond the limit, and counts 1. When nothing is due it counts 0 and writes nothing. |
+| `DELIVERY-MAINTAIN` | One maintenance commit of 1 to `DELIVERY-STEPS-MAX` reclamation steps while retired pages wait, and no commit when none do. It returns the pages still retired. |
 
 The sender commits a claimed attempt as **unknown** before the frame leaves the mailbox. A confirmed local handoff changes that attempt to **submitted**. A definite local refusal has its own status. An interrupted or partially written transport keeps the unknown outcome. After restart the original retry deadline and on-air number still apply. A peer receipt can settle a previously submitted or still-unknown attempt. A repeated receipt leaves the original settlement time in place.
 
 The first numbered arrival commits an inbox entry before the station offers an acknowledgement. Within the configured window, another copy with the same sender, number and information field receives another acknowledgement. A different repeater path still identifies the same message. If the sender reuses a live number for different content, the receiver withholds the acknowledgement and counts the frame as a discard with the conflict status. Unnumbered text creates an entry on each arrival. If storage fails or publication returns an error, the receiver withholds the acknowledgement. A later retry can recover an entry that became durable just before the error.
 
-The station uses nonnegative Unix seconds for durable deadlines. The caller supplies the retry interval and expiry when queuing a message. The receiver measures its duplicate window from first acceptance. The sender reserves an outgoing number for that peer through expiry plus one retry interval, including after acknowledgement. A deployment should choose retention to cover its peers’ retry lifetimes. The mailbox currently allocates checked pages and segment records at the high-water mark. Its usage therefore includes superseded index pages. A long-running station therefore needs space for index changes as well as message contents. Mailbox compaction remains open.
+The station uses nonnegative Unix seconds for durable deadlines. The caller supplies the retry interval and expiry when queuing a message. The receiver measures its duplicate window from first acceptance. The sender reserves an outgoing number for that peer through expiry plus one retry interval, including after acknowledgement. A deployment should choose retention to cover its peers’ retry lifetimes. Removing an entry keeps its correlation lease until the lease ends, so a peer's retry inside the duplicate window is still recognized and an outgoing number stays reserved. `DELIVERY-PRUNE` drops a lease once it ends.
+
+Each commit retires the index pages it replaces and runs one reclamation step, and the mailbox reuses a page once neither root slot can reach it, so the page file follows the live index rather than every past version of it. Small commits retire pages faster than one step a commit reclaims them, so a long-running station adds maintenance commits with `DELIVERY-MAINTAIN` while it is idle. After a cold open, the mailbox audits both root slots before its first write reuses a page. A removed entry leaves its record in the segment file, and `DELIVERY-REMOVED` reports that space. Compacting the segment file remains open.
 
 ## Attach a station
 
@@ -36,6 +44,7 @@ The station uses nonnegative Unix seconds for durable deadlines. The caller supp
 2. Lend the station one frame descriptor and its payload storage using `STATION-OUTPUT!`, including the monotonic arrival timestamp to stamp on the offered frame. Call `STATION-SERVICE` with the current Unix time to process one eligible item. A successful offer transfers ownership to the output FIFO. The station requires another slot for the next offer. With no slot or a closed port it services expiry.
 3. Feed each incoming frame descriptor and current Unix time to `STATION-RECEIVE`. Its result contains the local identity and status. An already-committed arrival can return its identity along with an output-port error. A peer retry can then request its acknowledgement again. Unaddressed frames and other APRS data types return zero identity and leave the original bytes with the frame owner. So do frames the station cannot use: other AX.25 frame types, malformed APRS messages and conflicting reuse of a message number. `STATION-DISCARDS ( st -- count last-reason )` reports how many arrived and the status of the last one.
 4. A transport with its own write boundary can use `STATION-PREPARE` and `STATION-HANDOFF`. Prepare returns the local identity, attempt number and borrowed bytes. Confirm after the sink accepts the complete frame. A failure of uncertain extent leaves the attempt open. Callers must copy borrowed output before reusing the station.
+5. Pace the mailbox's upkeep with `STATION-TIDY! ( every steps st -- ior )`. At most once every EVERY seconds, `STATION-TIDY ( now st -- ior )` runs one retention commit and one maintenance commit of STEPS steps. Zero seconds, the state after `STATION-OPEN`, turns upkeep off. The KISS and audio links call `STATION-TIDY` from their polls when they have nothing else to do.
 
 ## Operate a station on KDOS
 
@@ -76,7 +85,13 @@ my-box SMB-OUTBOX. THROW
 my-box SMB-USAGE.
 ```
 
-`SMB-INBOX.` and `SMB-OUTBOX.` print one row per message. `SMB-SHOW` reads an individual envelope, prints the sender, addressee, text, message number and exact frame bytes, and lists the recorded attempts. `SMB-USAGE.` reports page bytes, segment bytes, reserved root bytes and the volume allowance. Page bytes include superseded index pages.
+`SMB-INBOX.` and `SMB-OUTBOX.` print one row per message. `SMB-SHOW` reads an individual envelope, prints the sender, addressee, text, message number and exact frame bytes, and lists the recorded attempts. `SMB-USAGE.` reports page bytes, segment bytes, reserved root bytes and the volume allowance, then the retired and reusable index pages and the count and segment bytes of removed entries. `SMB-REMOVE ( id box -- status )` removes one entry.
+
+`SMB-POLICY ( age box station -- ior )` sets the recommended policy for a station: a finished sent message goes AGE seconds after its last transition, received mail stays until the operator removes it, and a full volume refuses new mail by withholding the acknowledgement. Upkeep then runs at most once a second with eight reclamation steps. Here sent mail goes after a day.
+
+```forth
+86400 my-box my-link KST-STATION SMB-POLICY THROW
+```
 
 For equipment that speaks KISS over a serial line, load `net/transports/serial-console.f`. Dedicate that UART to the modem while attached. Direct operator text to a separate terminal or disconnect the modem before printing on the same line. A different open `NET-IO-PORT` can be attached through the same station interface.
 

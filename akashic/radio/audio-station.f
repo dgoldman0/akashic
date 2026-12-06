@@ -93,7 +93,8 @@ PROVIDED akashic-radio-audio-station
 : _AST-POLL ( unix-seconds stamp-ns transmit? l -- nio-status )
     >R 2 PICK 0< IF -24 THROW THEN 0<> DUP R@ _AS.ENABLED !
     0= IF R@ AST-STOP-TX THEN R@ _AS.STAMP ! R@ _AS.NOW !
-    R@ _AST-RECEIVE R> _AST-SERVICE DUP NIO-S-PENDING = IF DROP ELSE NIP THEN ;
+    R@ _AST-RECEIVE R@ _AST-SERVICE DUP NIO-S-PENDING = IF R@ _AS.NOW @ R@ STATION-TIDY THROW DROP
+    ELSE NIP THEN R> DROP ;
 : AST-POLL-AT ( unix-seconds stamp-ns transmit? l -- nio-status ior )
     ['] _AST-POLL CATCH DUP IF >R 2DROP 2DROP NIO-S-FAILED R> THEN ;
 : AST-POLL ( transmit? l -- nio-status ior )

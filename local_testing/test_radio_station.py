@@ -3,7 +3,9 @@ from radio_station_endpoint import Endpoint, ax25_call, packet
 
 
 def test_storage_pressure_offline_expiry_and_unaddressed_frames():
-    a, b = Endpoint(b"N0CALL", 14), Endpoint(b"NOCALL", limit=12*1024)
+    # Room to bind the station and keep a commit's reclaim headroom, but not
+    # to store a message.
+    a, b = Endpoint(b"N0CALL", 14), Endpoint(b"NOCALL", limit=52*1024)
     assert a.queue_text(b"NOCALL", b"longer lived", b"A", expires=300) == (1, 0)
     assert a.queue_text(number=b"B", expires=15) == (2, 0)
     assert a.station("SERVICE", 16, results=3) == (2, 0, 0)
@@ -109,3 +111,25 @@ def test_heard_path_of_eight_repeaters_and_unusable_frames():
         assert b.receive(raw, 31) == (0, 0)
     assert b.station("DISCARDS", results=2) == (2, -24)
     assert b.take() is None and b.call("COUNTS", results=3) == (1, 0, 0)
+
+
+def test_station_upkeep_runs_at_the_callers_pace():
+    a, b = Endpoint(b"N0CALL", 1), Endpoint(b"NOCALL")
+    most = a.g.call("DELIVERY-STEPS-MAX")
+    for every, steps in ((-1, 1), (1, 0), (1, most + 1)):
+        assert a.station("TIDY!", every, steps) == -24
+    assert a.queue_text(number=b"7") == (1, 0)
+    a.arm()
+    assert a.station("SERVICE", 10, results=3) == (1, 1, 0)
+    b.arm()
+    assert b.receive(a.take(), 11) == (1, 0)
+    assert a.receive(b.take(), 12) == (1, 0)
+    assert a.call("STATUS", 1, results=5)[:2] == (3, 1)
+    assert a.call("RETENTION!", 5, 0) == 0
+    # Without a pace, upkeep never runs.
+    generation = a.station("GENERATION@")
+    assert a.station("TIDY", 100) == 0 and a.station("GENERATION@") == generation
+    assert a.station("TIDY!", 30, most) == 0
+    assert a.station("TIDY", 16) == 0 and a.call("COUNTS", results=3) == (0, 1, 0)
+    assert a.station("TIDY", 17) == 0 and a.call("COUNTS", results=3) == (0, 1, 0)
+    assert a.station("TIDY", 46) == 0 and a.call("COUNTS", results=3) == (0, 0, 0)

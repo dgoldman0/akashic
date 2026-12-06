@@ -14,9 +14,11 @@ PRELUDE = (
 
 
 class DurableGuest:
+    # A durable call's allowance, about 1.3 times the largest measured
+    # (16.09 million steps, a station tidy of DELIVERY-STEPS-MAX steps).
     def durable_call(self, word, *args, results=1):
         previous = self.g.call_steps
-        self.g.call_steps = 10_000_000
+        self.g.call_steps = 21_000_000
         try:
             return self.g.call(word, *args, results=results)
         finally:
