@@ -164,14 +164,15 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-DEPTH!  ( offset array -- )  DUP CELL+ @ ROT + SWAP ! ;
 : _JS-RELEASE-ARRAY  ( array ctx -- )
     OVER CELL+ @ IF OVER CELL+ @ 2 PICK _JS-ARRAY-BLOCK ROT _JS-GIVE ELSE DROP THEN 3 CELLS 0 FILL ;
-\ An array keeps its first block between evaluations and returns a larger one.
+\ An array keeps its block between evaluations, and JS-CLOSE returns it.
+\ KDOS gives the first free block that fits and never joins free blocks, so
+\ a returned block would be cut up by the next smaller requests and growing
+\ again would take fresh memory every time.
 \ A frame record holds seven cells and a try handler five; engine.f gives
 \ their fields.
 7 CELLS CONSTANT _JS-FRAME-BYTES
 5 CELLS CONSTANT _JS-HANDLER-BYTES
-: _JS-RESET-ARRAY  ( array ctx -- )
-    OVER 2 CELLS + @ 2 PICK CELL+ @ - _JS-PAGE-BYTES 16 - U> IF _JS-RELEASE-ARRAY EXIT THEN
-    DROP DUP CELL+ @ SWAP ! ;
+: _JS-RESET-ARRAY  ( array -- )  DUP CELL+ @ SWAP ! ;
 
 220 CONSTANT _JS-ENVIRONMENT
 221 CONSTANT _JS-BINDING
