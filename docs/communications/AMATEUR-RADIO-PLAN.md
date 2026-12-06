@@ -208,15 +208,28 @@ Export on-air contacts by default. A lesson can export its practice log
 separately, with replay and bench observations identified. [ADIF specifications](https://www.adif.org/)
 
 Practice binds the station’s stable resource references and narrows the
-authority available on activation. A station service owns radio settings and
-live connections, and the logbook and messaging components own their durable
-records. Recordings belong in a selected place with a retention budget, so
-File Explorer can open them and the operator can decide what to keep.
-Desk hosts ordinary applets and realizes the Practice’s entry views. An
-integrated station view or separate monitor and logbook views can use the
-same services. Today Akashic persists one accepted Practice head, and the
-release plan assigns enrollment and entry views to Part 5. Use one configured
-image for the first station. [Practice ownership](../runtime/practice.md) · [Places](../utils/fs/places.md) · [Applet descriptors](../tui/app-desc.md)
+authority available on activation. The station uses the ecosystem’s ordinary
+applets and adds no radio applet of its own. Its live traffic runs through
+Streams: each radio port is an input and output connector, like a WebSocket
+or firehose subscription, and Streams owns its events, acknowledgements,
+retries and delivery as it does for every connector. Library keeps the
+logbook and the traffic the operator saves, Pad writes messages and
+bulletins, and Daybook schedules nets and satellite passes. Recordings belong
+in a selected place with a retention budget, so File Explorer can open them
+and the operator can decide what to keep. Desk hosts the applets and realizes
+the Practice’s entry views, and the Practice decides whether the operator
+sees those applets or an integrated station view of its own over them.
+[Streams ownership](../tui/applets/streams/information-integration.md) · [Practice ownership](../runtime/practice.md) · [Places](../utils/fs/places.md) · [Applet descriptors](../tui/app-desc.md)
+
+While the station Practice is open, Streams keeps running. Minimizing it
+releases its view and keeps its runtime, and the receiver has processor time
+of its own, because audio blocks arrive every few milliseconds. Closing the
+Practice ends the station’s session and its monitoring; the outbox and the
+log stay in their stores for the next session. The station works the same
+whether one Practice or several can run at once. Today Akashic persists one
+accepted Practice head, and the release plan assigns enrollment and entry
+views to Part 5. Use one configured image for the first station. Outside
+Desk, a headless station keeps its own durable mailbox and its text consoles.
 
 Open live equipment in receive mode. To transmit, the operator selects the
 station, port, mode, destination and exact message under an applicable station
@@ -244,8 +257,8 @@ licensed control operator determines which operations the station may perform.
    Check that the exported contacts and UTC times survive import by an
    independent log reader. Revoke transmit authority on a queued test item
    and verify zero submissions to the simulated modem. Run Desk with the
-   station applet, verify the character-cell view, then run the shipping
-   Desktop journey.
+   station Practice’s applets, verify the character-cell view, then run
+   the shipping Desktop journey.
 2. **At the bench.** Prefer a KISS modem if one is available, since it tests
    the packet service before a continuous audio device is ready. A sound
    interface on a transceiver can qualify the native modem instead. Record
