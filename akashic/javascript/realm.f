@@ -40,9 +40,11 @@ VARIABLE _JS-GLOBALS  0 _JS-GLOBALS !
     BL WORD C@ 1+ ALLOT ;
 : _JS-GLOBAL-ENTRY  ( name -- entry|0 )
     _JS-GLOBALS @ BEGIN DUP WHILE 2DUP 3 CELLS + COUNT _JS-SPELLS? IF NIP EXIT THEN @ REPEAT NIP ;
-: _JS-MAKE-GLOBAL  ( entry ctx -- value|0 )
-    >R DUP 2 CELLS + @ R@ _JS-REALM-SLOT DUP @ IF 2DROP R> DROP 0 EXIT THEN
+: _JS-GLOBAL-VALUE  ( entry ctx -- value )
+    >R DUP 2 CELLS + @ R@ _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP R> DROP EXIT THEN
     SWAP CELL+ @ R@ SWAP EXECUTE TUCK SWAP ! R> DROP ;
+: _JS-MAKE-GLOBAL  ( entry ctx -- value|0 )
+    OVER 2 CELLS + @ OVER _JS-REALM-SLOT @ IF 2DROP 0 EXIT THEN _JS-GLOBAL-VALUE ;
 : _JS-GLOBAL-BINDING  ( key ctx -- binding|0 )
     >R DUP R@ _JS-GOBJECT @ _JS-OWN ?DUP IF NIP R> DROP EXIT THEN
     DUP _JS-GLOBAL-ENTRY ?DUP IF R@ _JS-MAKE-GLOBAL ?DUP IF
@@ -61,19 +63,26 @@ VARIABLE _JS-GLOBALS  0 _JS-GLOBALS !
 : _JS-G-OBJECT   ( ctx -- ctor )  JS-OBJECT SWAP _JS-CTOR ;
 : _JS-G-ISNAN    ( ctx -- fn )  _JR-ISNAN SWAP _JS-NATIVE-FUNCTION ;
 : _JS-G-EVAL     ( ctx -- fn )  _JR-EVAL SWAP _JS-NATIVE-FUNCTION ;
-: _JS-G-ERROR    ( addr len ctx -- ctor )  DUP >R _JS-COPY-NAME R> _JS-INTRINSIC ;
-: _JS-G-ERROR0   ( ctx -- ctor )  >R S" Error" R> _JS-G-ERROR ;
-: _JS-G-SYNTAX   ( ctx -- ctor )  >R S" SyntaxError" R> _JS-G-ERROR ;
-: _JS-G-REFERENCE  ( ctx -- ctor )  >R S" ReferenceError" R> _JS-G-ERROR ;
-: _JS-G-TYPE     ( ctx -- ctor )  >R S" TypeError" R> _JS-G-ERROR ;
-: _JS-G-RANGE    ( ctx -- ctor )  >R S" RangeError" R> _JS-G-ERROR ;
 ' _JS-G-NUMBER _JS-GLOBAL: Number      ' _JS-G-STRING _JS-GLOBAL: String
 ' _JS-G-BOOLEAN _JS-GLOBAL: Boolean    ' _JS-G-BIGINT _JS-GLOBAL: BigInt
 ' _JS-G-SYMBOL _JS-GLOBAL: Symbol      ' _JS-G-OBJECT _JS-GLOBAL: Object
 ' _JS-G-ISNAN _JS-GLOBAL: isNaN        ' _JS-G-EVAL _JS-GLOBAL: eval
-' _JS-DATE-CTOR _JS-GLOBAL: Date       ' _JS-G-ERROR0 _JS-GLOBAL: Error
-' _JS-G-SYNTAX _JS-GLOBAL: SyntaxError  ' _JS-G-REFERENCE _JS-GLOBAL: ReferenceError
-' _JS-G-TYPE _JS-GLOBAL: TypeError     ' _JS-G-RANGE _JS-GLOBAL: RangeError
+' _JS-DATE-CTOR _JS-GLOBAL: Date
+
+\ The realm's error constructors, in slots of their own so the engine reaches
+\ them whatever a script does to the globals: Error, EvalError, RangeError,
+\ ReferenceError, SyntaxError, TypeError and URIError, by index. errors.f
+\ supplies the maker ( index ctx -- ctor ) and the globals.
+VARIABLE _JS-ERROR-MAKER
+_JS-SLOT: _JS-RS-ERRORS  6 _JS-SLOT-COUNT +!
+: _JS-ERROR-CTOR  ( index ctx -- ctor )
+    2DUP SWAP _JS-RS-ERRORS + SWAP _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP NIP EXIT THEN
+    >R _JS-ERROR-MAKER @ EXECUTE DUP R> ! ;
+\ The error the engine raises for a status.
+: _JS-STANDARD-ERROR  ( status ctx -- object )
+    >R CASE JS-E-SYNTAX OF 4 ENDOF JS-E-TYPE OF 5 ENDOF JS-E-REFERENCE OF 3 ENDOF
+        JS-E-RANGE OF 2 ENDOF JS-E-INTERNAL THROW ENDCASE
+    R@ _JS-ERROR-CTOR _JS-F @ JS-OBJECT R> _JS-PLAIN TUCK _JS-E ! _JS-ERROR-OBJECT OVER _JS-AUX ! ;
 
 \ A read or HasProperty walks the prototype chain, where an own binding or a
 \ virtual property, such as the length of an array used as a prototype,

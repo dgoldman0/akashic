@@ -26,14 +26,19 @@ REQUIRE ../text/utf16.f
     >R SWAP R@ _JS-PUSH 2 + R> _JS-PUSH ;
 : _JS-POP-REF  ( ctx -- a b )
     DUP _JS-POP DUP _JS-REF? 0= IF JS-E-REFERENCE THROW THEN SWAP _JS-POP SWAP ;
+: _JS-INHERITED?  ( name ctx -- flag )  _JS-GOBJECT @ _JS-E @ _JS-CHAIN? ;
+\ A name that no environment binds can still be a property the global object
+\ inherits, which reads as a property of the global object.
+: _JS-INHERITED@  ( name ctx -- value )
+    >R DUP R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN R@ _JS-GOBJECT @ R> _JS-PROP@ ;
 : _JS-REF-GET  ( a b ctx -- value )
     >R DUP 2 AND IF 2 - SWAP R> _JS-PROP@ EXIT THEN
-    DROP DUP 0= IF JS-E-REFERENCE THROW THEN
+    OVER 0= IF NIP 1- R> _JS-INHERITED@ EXIT THEN DROP
     DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ R> DROP ;
 : _JS-POP-VALUE  ( ctx -- value )
     DUP _JS-POP DUP _JS-REF? IF OVER _JS-POP SWAP ROT _JS-REF-GET EXIT THEN NIP ;
 : _JS-READ-NAME  ( name ctx -- value )
-    _JS-LOOK DUP 0= IF JS-E-REFERENCE THROW THEN
+    2DUP _JS-LOOK ?DUP 0= IF _JS-INHERITED@ EXIT THEN NIP NIP
     DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ ;
 
 : _JS-SET-BINDING  ( value binding ctx -- )
@@ -45,7 +50,8 @@ REQUIRE ../text/utf16.f
         DUP _JS-TAG JS-NULL = SWAP 0= OR R@ _JS-STRICT @ OR IF JS-E-TYPE THROW THEN
         2DROP R> DROP EXIT THEN R> _JS-PROP! EXIT THEN
     1- OVER ?DUP IF NIP NIP R> _JS-SET-BINDING EXIT THEN
-    NIP R@ _JS-STRICT @ IF JS-E-REFERENCE THROW THEN R@ _JS-GOBJECT @ R> _JS-PROP! ;
+    NIP R@ _JS-STRICT @ IF DUP R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN THEN
+    R@ _JS-GOBJECT @ R> _JS-PROP! ;
 : _JS-INITIALIZE  ( name ctx -- )
     >R R@ _JS-LOOK DUP 0= IF JS-E-INTERNAL THROW THEN R@ _JS-POP-VALUE SWAP
     DUP _JS-DATA @ 2 AND IF R> _JS-SET-BINDING EXIT THEN
@@ -181,7 +187,8 @@ REQUIRE ../text/utf16.f
 : _JS-ENTER-ENV  ( parent ctx -- env )
     >R _JS-ENVIRONMENT R@ _JS-NODE TUCK _JS-A ! DUP R> _JS-ENV ! ;
 : _JS-BIND-ARG  ( value formal ctx -- prev-formal )
-    >R DUP _JS-A @ SWAP _JS-B @ 266 R@ _JS-ENV @ _JS-B R> _JS-ADD-ENTRY _JS-C ROT SWAP ! ;
+    >R DUP _JS-A @ SWAP DUP _JS-DATA @ 1 AND IF DROP NIP R> DROP EXIT THEN
+    _JS-B @ 266 R@ _JS-ENV @ _JS-B R> _JS-ADD-ENTRY _JS-C ROT SWAP ! ;
 : _JS-BIND-ARGS  ( argc formals ctx -- )
     >R DUP _JS-PARAM-COUNT ROT SWAP - ( formals excess )
     BEGIN DUP 0> WHILE R@ _JS-POP DROP 1- REPEAT
@@ -286,10 +293,6 @@ REQUIRE ../text/utf16.f
     DUP _JS-DATA @ 0= IF _JS-A @ _JS-E @ _JS-TEXT R> _JS-UTF8-STRING EXIT THEN
     S" function " R@ _JS-COPY-NAME SWAP _JS-DATA @ _JS-REC-NAME R@ _JS-COPY-NAME R@ _JS-STRING+
     S" () { [native code] }" R@ _JS-COPY-NAME R> _JS-STRING+ ;
-: _JS-NATIVE-ERROR  ( argc object ctx -- )
-    >R _JS-ERROR-OBJECT OVER _JS-AUX ! SWAP BEGIN DUP 1 > WHILE R@ _JS-POP DROP 1- REPEAT
-    IF R@ _JS-POP ?DUP IF R@ _JS-TO-STRING OVER S" message" R@ _JS-METHOD-PROP! THEN THEN
-    R@ _JS-POP-CALLEE R> _JS-PUSH ;
 
 \ Each cell in argv is a guest value reference. Arguments appear in source
 \ order. They stay on the operand stack during the call, which keeps them
@@ -313,8 +316,8 @@ REQUIRE ../text/utf16.f
     REPEAT 2DROP R> DROP ;
 : _JS-MAP-ARGUMENTS  ( arguments code ctx -- )
     >R _JS-B @ DUP _JS-PARAM-COUNT SWAP BEGIN DUP WHILE SWAP 1- SWAP
-        DUP _JS-B @ R@ _JS-ENV @ _JS-B @ _JS-FIND
-        2 PICK S>F64 R@ _JS-NUM-TEXT 4 PICK _JS-OWN ?DUP IF _JS-F ! ELSE DROP THEN
+        DUP _JS-DATA @ 1 AND 0= IF DUP _JS-B @ R@ _JS-ENV @ _JS-B @ _JS-FIND
+            2 PICK S>F64 R@ _JS-NUM-TEXT 4 PICK _JS-OWN ?DUP IF _JS-F ! ELSE DROP THEN THEN
         _JS-A @ REPEAT 2DROP DROP R> DROP ;
 : _JS-CALL-GUEST  ( argc function this ctx -- )
     >R OVER _JS-C @ 2 PICK _JS-A @ _JS-C @ R@ _JS-ENTER-SCOPE ( argc fn this env )
@@ -435,8 +438,6 @@ REQUIRE ../text/utf16.f
     _JS-HINT-NUMBER ['] _JS-FINISH-NUM-TEXT R> _JS-CONVERT-ARG ;
 : _JN-OBJ-VALUE  ( argc construct? fn this ctx -- )
     DUP >R _JS-THIS-ARG DROP R@ _JS-TO-OBJECT R> _JS-PUSH ;
-: _JN-ERROR  ( argc construct? fn this ctx -- )
-    >R ROT 0= IF DROP R@ _JS-CONSTRUCT ELSE NIP THEN R> _JS-NATIVE-ERROR ;
 : _JN-EVAL  ( argc construct? fn this ctx -- )  >R 2DROP DROP R> _JS-EVAL-CALL ;
 : _JN-HOST  ( argc construct? fn this ctx -- )  >R DROP NIP R> _JS-CALL-HOST ;
 ' _JN-NUMBER _JR-NUMBER !            ' _JN-STRING _JR-STRING !
@@ -453,9 +454,7 @@ REQUIRE ../text/utf16.f
 ' _JN-STR-VALUE _JR-STR-VALUEOF !    ' _JN-STR-VALUE _JR-STR-TOSTRING !
 ' _JN-NUM-VALUE _JR-NUM-VALUEOF !    ' _JN-NUM-TEXT _JR-NUM-TOSTRING !
 ' _JN-OBJ-VALUE _JR-OBJ-VALUEOF !
-' _JN-ERROR _JR-ERROR !              ' _JN-ERROR _JR-SYNTAX-ERROR !
-' _JN-ERROR _JR-REFERENCE-ERROR !    ' _JN-ERROR _JR-TYPE-ERROR !
-' _JN-ERROR _JR-RANGE-ERROR !        ' _JN-EVAL _JR-EVAL !
+' _JN-EVAL _JR-EVAL !
 ' _JN-HOST _JR-HOST !
 
 \ Entering a guest function allocates its activation. Failure there is
@@ -499,13 +498,15 @@ REQUIRE ../text/utf16.f
 : _JS-READ-REF  ( a b ctx -- )
     >R DUP 2 AND IF 2 - SWAP R> _JS-READ-PROPERTY EXIT THEN
     OVER ?DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND IF
-        NIP NIP R@ _JS-GOBJECT @ SWAP R> _JS-GETTER EXIT THEN DROP THEN
+        NIP NIP R@ _JS-GOBJECT @ SWAP R> _JS-GETTER EXIT THEN DROP
+    ELSE DUP 1- R@ _JS-INHERITED? IF NIP 1- R@ _JS-GOBJECT @ R> _JS-READ-PROPERTY EXIT THEN THEN
     R@ _JS-REF-GET R> _JS-PUSH ;
 \ Strict code writes a name through its current binding, since a getter may
 \ have deleted the configurable global property the reference found.
 : _JS-FRESH-BINDING  ( a b ctx -- a' b )
     >R DUP 2 AND 0= R@ _JS-STRICT @ AND IF OVER ?DUP IF _JS-DATA @ 296 AND 0= IF
-        NIP DUP 1- R@ _JS-LOOK DUP 0= IF JS-E-REFERENCE THROW THEN SWAP THEN THEN THEN R> DROP ;
+        NIP DUP 1- R@ _JS-LOOK DUP 0= IF OVER 1- R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN THEN
+        SWAP THEN THEN THEN R> DROP ;
 : _JS-PUT-REF  ( value a b ctx -- )
     DUP >R _JS-FRESH-BINDING R>
     DUP _JS-HAS-ACCESSORS @ 0= IF _JS-WRITE EXIT THEN
@@ -625,7 +626,7 @@ REQUIRE ../text/utf16.f
 \ typeof reads an unresolvable name as undefined.
 : _JS-TYPEOF  ( ctx -- )
     >R R@ _JS-POP DUP _JS-REF? IF R@ _JS-POP SWAP
-        DUP 2 AND 0= 2 PICK 0= AND IF 2DROP 0 ELSE
+        DUP 2 AND 0= 2 PICK 0= AND IF DUP 1- R@ _JS-INHERITED? 0= ELSE FALSE THEN IF 2DROP 0 ELSE
             R@ _JS-HAS-ACCESSORS @ IF _JO-TYPEOF R@ _JS-NEXT-OP DROP R> _JS-READ-REF EXIT THEN
             R@ _JS-REF-GET THEN THEN
     R@ _JS-TYPE-NAME R> _JS-PUSH ;
@@ -684,7 +685,7 @@ REQUIRE ../text/utf16.f
     NIP R> _JS-ENV ! ;
 
 \ Each opcode indexes the word that runs its instruction.
-128 CONSTANT _JS-OPCODES
+160 CONSTANT _JS-OPCODES
 CREATE _JS-OPS ( holds: xt( instruction ctx -- ) )  _JS-OPCODES CELLS ALLOT
 _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JS-OP!  ( xt opcode -- )  CELLS _JS-OPS + ! ;
@@ -813,8 +814,9 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-CALL  ( instruction ctx -- )  >R _JS-DATA @ FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
 : _JX-NEW  ( instruction ctx -- )  >R _JS-DATA @ TRUE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
 : _JX-RETURN  ( instruction ctx -- )  NIP _JS-RETURN-FROM ;
-: _JX-COMPLETE  ( instruction ctx -- )
-    NIP >R R@ _JS-POP-VALUE R@ _JS-TOP-FRAME ?DUP IF 4 CELLS + ELSE R@ _JS-RESULT THEN ! R> DROP ;
+: _JS-COMPLETION  ( ctx -- addr )
+    DUP _JS-TOP-FRAME ?DUP IF NIP 4 CELLS + ELSE _JS-RESULT THEN ;
+: _JX-COMPLETE  ( instruction ctx -- )  NIP >R R@ _JS-POP-VALUE R> _JS-COMPLETION ! ;
 : _JX-EVAL-END  ( instruction ctx -- )
     NIP >R R@ _JS-TOP-FRAME 4 CELLS + DUP @ 0 ROT ! R@ _JS-PUSH R> _JS-RETURN-FROM ;
 : _JX-OBJECT  ( instruction ctx -- )  NIP >R JS-OBJECT R@ _JS-PLAIN R> _JS-PUSH ;
@@ -859,6 +861,18 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-ENDTRY  ( instruction ctx -- )  NIP _JS-POP-HANDLER ;
 : _JX-THROW  ( instruction ctx -- )
     NIP DUP _JS-POP-VALUE SWAP _JS-EXCEPTION ! JS-E-THROWN THROW ;
+\ A hop to a finally block crosses as a break with the value on top of the
+\ operand stack, then pushes the value and its continuation.
+: _JX-TO-FINALLY  ( instruction ctx -- )
+    >R R@ _JS-POP OVER R@ _JS-DO-BREAK R@ _JS-PUSH _JS-D @ R> _JS-PUSH ;
+\ A finally block in Script or eval code (DATA 1) sets the completion value
+\ aside above its continuation and restores it at the end; elsewhere that
+\ cell is undefined. The end then performs the continuation, if any.
+: _JX-FINALLY  ( instruction ctx -- )
+    >R _JS-DATA @ IF R@ _JS-COMPLETION DUP @ 0 ROT ! ELSE 0 THEN R> _JS-PUSH ;
+: _JX-ENDFINALLY  ( instruction ctx -- )
+    >R R@ _JS-POP SWAP _JS-DATA @ IF R@ _JS-COMPLETION ! ELSE DROP THEN
+    R@ _JS-POP ?DUP IF R> _JS-DISPATCH EXIT THEN R> _JS-POP DROP ;
 : _JX-PRIMITIVE  ( instruction ctx -- )
     >R DUP _JS-B @ SWAP _JS-DATA @ R> _JS-PRIMITIVE ;
 : _JX-ORDINARY  ( instruction ctx -- )
@@ -907,6 +921,8 @@ _JS-BINARY-OPS
 ' _JX-ENTER _JO-ENTER _JS-OP!               ' _JX-LEAVE _JO-LEAVE _JS-OP!
 ' _JX-BREAK _JO-BREAK _JS-OP!               ' _JX-TRY _JO-TRY _JS-OP!
 ' _JX-ENDTRY _JO-ENDTRY _JS-OP!             ' _JX-THROW _JO-THROW _JS-OP!
+' _JX-TO-FINALLY _JO-TO-FINALLY _JS-OP!     ' _JX-FINALLY _JO-FINALLY _JS-OP!
+' _JX-ENDFINALLY _JO-ENDFINALLY _JS-OP!
 ' _JX-PRIMITIVE _JO-PRIMITIVE _JS-OP!       ' _JX-ORDINARY _JO-ORDINARY _JS-OP!
 ' _JX-GOT-EXOTIC _JO-GOT-EXOTIC _JS-OP!     ' _JX-GOT-METHOD _JO-GOT-METHOD _JS-OP!
 ' _JX-UPDATE-NUMERIC _JO-UPDATE-NUMERIC _JS-OP!

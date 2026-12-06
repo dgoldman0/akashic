@@ -97,6 +97,9 @@ REQUIRE lexer.f
 123 CONSTANT _JO-NATIVE-ARG
 124 CONSTANT _JO-LENGTH-UINT32
 125 CONSTANT _JO-LENGTH-NUMBER
+126 CONSTANT _JO-TO-FINALLY
+127 CONSTANT _JO-FINALLY
+128 CONSTANT _JO-ENDFINALLY
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -148,11 +151,16 @@ REQUIRE lexer.f
 53 CONSTANT _JP-SUBSTMT
 54 CONSTANT _JP-FORIN-END
 55 CONSTANT _JP-FORIN-LOOP-END
+56 CONSTANT _JP-FINALLY
+57 CONSTANT _JP-FINALLY-END
 
 \ Flow frames: a loop takes continue as well as break; a labelled statement
-\ other than a loop takes only break to its label; a switch takes break.
+\ other than a loop takes only break to its label; a switch takes break. A
+\ try statement with a finally clause has a frame that break, continue and
+\ return pass through, until its finally block begins.
 226 CONSTANT _JS-LOOP-KIND
 227 CONSTANT _JS-LABEL-KIND
+228 CONSTANT _JS-FINALLY-KIND
 
 : _JS-TOKEN-KIND  ( token -- kind )  ?DUP IF _JS-KIND @ ELSE 0 THEN ;
 : _JS-NEXT-KIND  ( ctx -- kind )  _JS-TOKEN @ _JS-TOKEN-KIND ;
@@ -272,8 +280,14 @@ REQUIRE lexer.f
         >R DROP 2DROP R> R> DROP EXIT
     THEN R> _JS-SCOPE-ADD ;
 
+\ A sloppy function that is neither an arrow nor a method may repeat a
+\ parameter name; the last one binds, so an earlier one is marked (flag 1)
+\ and takes no binding when called.
 : _JS-PARAM  ( code ctx -- )
-    DUP >R _JS-TAKE-NAME R@ _JS-STRICT @ IF DUP _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN THEN OVER _JS-B @ OVER SWAP _JS-FIND IF JS-E-SYNTAX THROW THEN
+    DUP >R _JS-TAKE-NAME R@ _JS-STRICT @ IF DUP _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN THEN
+    OVER _JS-B @ OVER SWAP _JS-FIND ?DUP IF
+        R@ _JS-STRICT @ 3 PICK _JS-DATA @ 18 AND OR IF JS-E-SYNTAX THROW THEN
+        DUP _JS-DATA @ 1 OR SWAP _JS-DATA ! THEN
     DUP 10 R@ _JS-DECLARE DROP 8 2 PICK _JS-B R> _JS-ADD-BINDING 2DROP ;
 : _JS-PARAMS  ( code ctx -- )
     DUP >R _JS-NEXT-KIND _JS-ID = IF R> _JS-PARAM EXIT THEN
@@ -321,6 +335,14 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         NIP DUP _JS-TOKEN-KIND [CHAR] ; = IF _JS-A @ THEN
     REPEAT DROP R> DROP ;
 
+\ Strict code holds a function's own name and parameters to strict rules:
+\ neither may be eval or arguments, and no parameter name repeats. A method's
+\ name is a property key, not a binding.
+: _JS-STRICT-PARAMS  ( code -- )
+    DUP _JS-DATA @ 16 AND 0= IF DUP _JS-D @ ?DUP IF _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN THEN THEN
+    _JS-B @ BEGIN ?DUP WHILE DUP _JS-DATA @ 1 AND IF JS-E-SYNTAX THROW THEN
+        DUP _JS-B @ _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN _JS-A @ REPEAT ;
+
 \ A function descriptor owns its code in A, reverse parameters in B, scope in C
 \ and optional name in D. The flags select strict calls, arrows and the
 \ self binding of a named function expression.
@@ -341,6 +363,7 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         SWAP _JS-DATA @ OR IF JS-E-SYNTAX THROW THEN THEN
     [CHAR] { R@ _JS-ACCEPT IF
         R@ _JS-DIRECTIVES R@ _JS-STRICT @ OVER _JS-DATA @ OR OVER _JS-DATA !
+        R@ _JS-STRICT @ IF DUP _JS-STRICT-PARAMS THEN
         _JO-LITERAL R@ _JS-EMIT-LATER [CHAR] } _JP-STMTS R@ _JS-PLAN
     ELSE DUP _JS-DATA @ 2 AND 0= IF JS-E-SYNTAX THROW THEN
         1 R@ _JS-EXPR THEN DROP R> DROP ;
@@ -638,8 +661,12 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     8 AND 0= IF _JO-LITERAL R@ _JS-OP _JS-B @ _JO-INIT R@ _JS-NAME-OP
     ELSE DROP THEN R> DROP ;
 
+\ A function declared directly in a catch block may not take the name of the
+\ catch parameter (flag 128).
 : _JS-FN-DECL  ( function-token ctx -- )
-    >R R@ _JS-TAKE-NAME DUP 8 R@ _JS-DECLARE SWAP
+    >R R@ _JS-TAKE-NAME DUP R@ _JS-SCOPE @ _JS-B @ _JS-FIND ?DUP IF
+        _JS-DATA @ 128 AND IF JS-E-SYNTAX THROW THEN THEN
+    DUP 8 R@ _JS-DECLARE SWAP
     0 R@ _JS-FUNCTION-CODE TUCK SWAP _JS-C ! SWAP _JS-AUX @ OVER _JS-AUX !
     DUP R@ _JS-FN-START _JS-C @ DUP _JS-A @ _JS-VAR-SCOPE SWAP _JS-A ! R> DROP ;
 
@@ -747,12 +774,37 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     _JS-BREAK-TARGET @ BEGIN DUP WHILE
         DUP _JS-KIND @ DUP _JS-LOOP-KIND = SWAP _JS-LINK = 3 PICK 0= AND OR IF NIP EXIT THEN
         _JS-A @ REPEAT JS-E-SYNTAX THROW ;
+\ A break from try depth FROM to LABEL in FRAME drops the handlers and
+\ operand cells between them and returns to the frame's scope.
+: _JS-BREAK-NODE  ( label frame from ctx -- instruction )
+    >R OVER _JS-GRAY-LINK @ - SWAP _JS-C @ ROT
+    _JO-BREAK R> _JS-NODE TUCK _JS-B ! TUCK _JS-C ! TUCK _JS-DATA ! ;
+\ A hop to a finally block carries the value on top of the operand stack
+\ there as a break would, then pushes it with its continuation (D).
+: _JS-HOP-NODE  ( frame from ctx -- instruction )
+    >R OVER _JS-B @ -ROT R> _JS-BREAK-NODE _JO-TO-FINALLY OVER _JS-KIND ! ;
+\ The innermost finally frame from FRAME out to TARGET, or 0.
+: _JS-NEXT-FINALLY  ( target frame -- target frame|0 )
+    BEGIN DUP WHILE 2DUP = IF DROP 0 EXIT THEN
+        DUP _JS-KIND @ _JS-FINALLY-KIND = IF EXIT THEN _JS-A @ REPEAT ;
+\ A break or continue to LABEL in TARGET, or a return (LABEL and TARGET 0),
+\ that leaves finally blocks hops to each in turn, innermost first; the last
+\ one's continuation completes the exit. A break carries undefined.
+: _JS-EXIT  ( label target ctx -- )
+    >R DUP R@ _JS-BREAK-TARGET @ _JS-NEXT-FINALLY NIP
+    ?DUP 0= IF OVER IF R@ _JS-TRY-DEPTH @ R@ _JS-BREAK-NODE R> _JS-IN-LIST
+        ELSE 2DROP _JO-RETURN R> _JS-OP THEN EXIT THEN
+    2 PICK IF 0 _JO-LITERAL R@ _JS-OPERAND THEN
+    DUP R@ _JS-TRY-DEPTH @ R@ _JS-HOP-NODE DUP R@ _JS-IN-LIST
+    BEGIN 2 PICK 2 PICK _JS-A @ _JS-NEXT-FINALLY NIP ?DUP WHILE
+        ROT _JS-GRAY-LINK @ OVER SWAP R@ _JS-HOP-NODE ROT OVER SWAP _JS-D !
+    REPEAT
+    SWAP _JS-GRAY-LINK @ 3 PICK IF _JS-RESIDUE-UNIT + 2SWAP ROT R@ _JS-BREAK-NODE
+    ELSE DROP NIP NIP _JO-RETURN R@ _JS-NODE THEN SWAP _JS-D ! R> DROP ;
 : _JS-COMPILE-JUMP  ( continue? ctx -- )
     >R DUP R@ _JS-SAME-LINE-ID? IF R@ _JS-TAKE-NAME R@ _JS-NAMED-TARGET
     ELSE R@ _JS-NEAREST-TARGET THEN
-    SWAP IF DUP _JS-E @ ELSE DUP _JS-B @ THEN
-    _JO-BREAK R@ _JS-EMIT TUCK _JS-B ! OVER _JS-C @ OVER _JS-C !
-    R@ _JS-TRY-DEPTH @ ROT _JS-GRAY-LINK @ - SWAP _JS-DATA ! R> _JS-STMT-END ;
+    SWAP IF DUP _JS-E @ ELSE DUP _JS-B @ THEN SWAP R@ _JS-EXIT R> _JS-STMT-END ;
 
 \ L: S. A loop takes its pending labels; any other statement gets a frame that
 \ break L leaves. A label may not repeat within the statement it labels.
@@ -772,15 +824,55 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     >R DUP _JS-E @ R@ _JS-JUMP DUP _JS-B @ R@ _JS-MARK-LABEL
     _JS-A @ R> _JS-BREAK-TARGET ! ;
 
+\ At the top level a loop, if, switch or try statement completes with
+\ undefined unless a statement inside it leaves a value; so does a catch block.
+: _JS-RESET-COMPLETION  ( ctx -- )
+    DUP _JS-OWNER @ IF DROP EXIT THEN 0 _JO-LITERAL 2 PICK _JS-OPERAND _JO-COMPLETE SWAP _JS-OP ;
+\ Which clauses a try statement has, read ahead from its block's first token.
+: _JS-NESTING  ( kind -- n )
+    DUP [CHAR] { = OVER [CHAR] ( = OR OVER [CHAR] [ = OR IF DROP 1 EXIT THEN
+    DUP [CHAR] } = OVER [CHAR] ) = OR SWAP [CHAR] ] = OR IF -1 ELSE 0 THEN ;
+: _JS-SKIP-GROUP  ( token -- token' )
+    0 SWAP BEGIN DUP 0= IF JS-E-SYNTAX THROW THEN
+        DUP _JS-KIND @ _JS-NESTING ROT + SWAP _JS-A @ OVER 0= UNTIL NIP ;
+: _JS-TRY-CLAUSES  ( token -- catch? finally? )
+    DUP _JS-TOKEN-KIND [CHAR] { <> IF JS-E-SYNTAX THROW THEN
+    _JS-SKIP-GROUP DUP _JS-TOKEN-KIND _JS-CATCH = DUP IF SWAP _JS-A @
+        DUP _JS-TOKEN-KIND [CHAR] ( = IF _JS-SKIP-GROUP THEN
+        DUP _JS-TOKEN-KIND [CHAR] { <> IF JS-E-SYNTAX THROW THEN _JS-SKIP-GROUP SWAP THEN
+    SWAP _JS-TOKEN-KIND _JS-FINALLY = 2DUP OR 0= IF JS-E-SYNTAX THROW THEN ;
+\ A finally clause pushes its handler, whose target is the frame's E, first.
 : _JS-COMPILE-TRY  ( ctx -- )
-    >R 1 R@ _JS-TRY-DEPTH +! R@ _JS-LABEL DUP _JO-TRY R@ _JS-OPERAND _JP-TRY-END R@ _JS-PLAN
+    >R R@ _JS-TOKEN @ _JS-TRY-CLAUSES IF
+        _JS-FINALLY-KIND R@ _JS-NEW-FLOW R@ _JS-LABEL OVER _JS-E !
+        DUP _JS-E @ _JO-TRY R@ _JS-OPERAND 1 R@ _JS-TRY-DEPTH +! _JP-FINALLY R@ _JS-PLAN THEN
+    IF 1 R@ _JS-TRY-DEPTH +! R@ _JS-LABEL DUP _JO-TRY R@ _JS-OPERAND _JP-TRY-END R@ _JS-PLAN THEN
     [CHAR] { R@ _JS-EXPECT R> _JS-BLOCK-STMTS ;
+\ catch (e) binds the exception in the block's scope; catch without a
+\ binding drops it.
 : _JS-COMPILE-CATCH  ( catch-label ctx -- )
     >R -1 R@ _JS-TRY-DEPTH +! _JO-ENDTRY R@ _JS-OP R@ _JS-LABEL DUP R@ _JS-JUMP _JP-LABEL R@ _JS-PLAN
-    R@ _JS-MARK-LABEL _JS-CATCH R@ _JS-EXPECT [CHAR] ( R@ _JS-EXPECT
-    R@ _JS-BLOCK DROP R@ _JS-TAKE-NAME DUP 128 R@ _JS-DECLARE DROP
-    _JO-INIT R@ _JS-NAME-OP [CHAR] ) R@ _JS-EXPECT [CHAR] { R@ _JS-EXPECT
+    R@ _JS-MARK-LABEL _JS-CATCH R@ _JS-EXPECT R@ _JS-BLOCK DROP
+    [CHAR] ( R@ _JS-ACCEPT IF R@ _JS-TAKE-NAME DUP 128 R@ _JS-DECLARE DROP
+        _JO-INIT R@ _JS-NAME-OP [CHAR] ) R@ _JS-EXPECT ELSE _JO-DROP R@ _JS-OP THEN
+    R@ _JS-RESET-COMPLETION [CHAR] { R@ _JS-EXPECT
     _JP-BLOCK-END R@ _JS-JOB [CHAR] } _JP-STMTS R> _JS-PLAN ;
+\ Every way out of the try block and catch clause reaches the finally block
+\ with a value and a continuation above the try statement's operand cells:
+\ undefined twice on completion, the exception and a THROW instruction when
+\ one escapes, and a break, continue or return's from _JS-EXIT. The block
+\ runs with the completion value set aside; its end restores that value and
+\ takes the continuation, unless the block itself left.
+: _JS-FINALLY-START  ( frame ctx -- )
+    >R _JO-ENDTRY R@ _JS-OP -1 R@ _JS-TRY-DEPTH +!
+    0 _JO-LITERAL R@ _JS-OPERAND 0 _JO-LITERAL R@ _JS-OPERAND DUP _JS-B @ R@ _JS-JUMP
+    DUP _JS-E @ R@ _JS-MARK-LABEL _JO-THROW R@ _JS-NODE _JO-LITERAL R@ _JS-OPERAND
+    DUP _JS-B @ R@ _JS-MARK-LABEL _JO-FINALLY R@ _JS-EMIT R@ _JS-OWNER @ 0= 1 AND SWAP _JS-DATA !
+    _JS-A @ R@ _JS-BREAK-TARGET ! 3 _JS-RESIDUE-UNIT * R@ _JS-TRY-DEPTH +!
+    _JS-FINALLY R@ _JS-EXPECT 0 _JP-FINALLY-END R@ _JS-PLAN [CHAR] { R@ _JS-EXPECT R> _JS-BLOCK-STMTS ;
+: _JS-FINALLY-END  ( arg ctx -- )
+    NIP >R _JO-ENDFINALLY R@ _JS-EMIT R@ _JS-OWNER @ 0= 1 AND SWAP _JS-DATA !
+    3 _JS-RESIDUE-UNIT * NEGATE R> _JS-TRY-DEPTH +! ;
 
 \ Each switch clause has a test entry and a body entry. A completed body
 \ jumps to the next body, bypassing its test, as required for fall-through.
@@ -811,10 +903,6 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     >R R@ _JS-NEXT-KIND DUP _JS-CASE = OVER _JS-DEFAULT = OR SWAP [CHAR] } = OR IF
         _JP-CLAUSE R> _JS-PLAN ELSE _JP-SWITCH-END R@ _JS-PLAN _JP-STMT R> _JS-JOB THEN ;
 
-\ At the top level a loop, if, switch or try statement completes with
-\ undefined unless a statement inside it leaves a value.
-: _JS-RESET-COMPLETION  ( ctx -- )
-    DUP _JS-OWNER @ IF DROP EXIT THEN 0 _JO-LITERAL 2 PICK _JS-OPERAND _JO-COMPLETE SWAP _JS-OP ;
 : _JS-STMT  ( ctx -- )
     DUP >R _JS-NEXT-KIND CASE
         [CHAR] ; OF R@ _JS-TAKE DROP ENDOF
@@ -892,7 +980,7 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     >R R@ _JS-RVALUE DUP _JS-B @ OVER _JS-C @ R@ _JS-NAME-AS DUP _JS-B @ SWAP _JS-DATA @ R> _JS-NAME-OP ;
 : _JQ-DECL-END  ( flags ctx -- )
     >R [CHAR] , R@ _JS-ACCEPT IF R> _JS-DECL-ITEM ELSE DROP R> _JS-STMT-END THEN ;
-: _JQ-RETURN  ( arg ctx -- )  NIP >R R@ _JS-STMT-END R@ _JS-RVALUE _JO-RETURN R> _JS-OP ;
+: _JQ-RETURN  ( arg ctx -- )  NIP >R R@ _JS-STMT-END R@ _JS-RVALUE 0 0 R> _JS-EXIT ;
 : _JQ-THROW  ( arg ctx -- )  NIP >R R@ _JS-STMT-END R@ _JS-RVALUE _JO-THROW R> _JS-OP ;
 : _JQ-BLOCK-END  ( arg ctx -- )  NIP _JS-BLOCK-END ;
 : _JQ-LABEL  ( label ctx -- )  TUCK _JS-MARK-LABEL _JS-NONREF ;
@@ -954,6 +1042,7 @@ _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
 ' _JS-FOR-BODY _JP-FOR-UPDATE _JS-ACTION!   ' _JQ-WHILE-COND _JP-WHILE-COND _JS-ACTION!
 ' _JS-LOOP-END _JP-LOOP-END _JS-ACTION!     ' _JS-COMPILE-CATCH _JP-TRY-END _JS-ACTION!
 ' _JQ-SWITCH-BEGIN _JP-SWITCH-BEGIN _JS-ACTION!
+' _JS-FINALLY-START _JP-FINALLY _JS-ACTION! ' _JS-FINALLY-END _JP-FINALLY-END _JS-ACTION!
 ' _JS-SWITCH-CLAUSE _JP-CLAUSE _JS-ACTION!  ' _JS-CASE-BODY _JP-CASE-BODY _JS-ACTION!
 ' _JS-CLAUSE-STMTS _JP-SWITCH-END _JS-ACTION!
 

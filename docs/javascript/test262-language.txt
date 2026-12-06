@@ -27,3 +27,4 @@ test/language/statements/labeled/
 test/language/statements/do-while/
 test/language/statements/for/
 test/language/statements/switch/
+test/language/statements/try/

@@ -56,6 +56,7 @@ REQUIRE ../text/utf16.f
 177 CONSTANT _JS-IN
 178 CONSTANT _JS-VOID
 179 CONSTANT _JS-WITH
+180 CONSTANT _JS-FINALLY
 
 : _JS-DIGIT?  ( ch -- flag )  [CHAR] 0 [CHAR] 9 1+ WITHIN ;
 : _JS-ID-START?  ( ch -- flag )
@@ -135,6 +136,7 @@ REQUIRE ../text/utf16.f
             DUP S" function" _JS-SPELLS? IF DROP _JS-FUNCTION EXIT THEN
             DUP S" for" _JS-SPELLS? IF DROP _JS-FOR EXIT THEN
             DUP S" false" _JS-SPELLS? IF DROP _JS-FALSE EXIT THEN
+            DUP S" finally" _JS-SPELLS? IF DROP _JS-FINALLY EXIT THEN
         ENDOF
         [CHAR] i OF
             DUP S" if" _JS-SPELLS? IF DROP _JS-IF EXIT THEN
@@ -170,7 +172,7 @@ REQUIRE ../text/utf16.f
             DUP S" with" _JS-SPELLS? IF DROP _JS-WITH EXIT THEN
         ENDOF
     ENDCASE
-    S" class debugger enum export extends finally import super yield await"
+    S" class debugger enum export extends import super yield await"
     _JS-LISTED? IF _JS-RESERVED ELSE _JS-ID THEN ;
 
 \ The name table gives each spelling in a compilation one string and its

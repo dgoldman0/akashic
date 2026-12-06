@@ -1,6 +1,6 @@
 \ The Math object: binary64 kernels behind numeric natives.
 PROVIDED akashic-js-math
-REQUIRE objects.f
+REQUIRE errors.f
 
 \ A converting native converts its receiver and arguments in order, each as
 \ its signature says, and then runs its kernel. A primitive converts at once;

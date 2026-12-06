@@ -5,3 +5,5 @@ test/built-ins/Function/
 test/built-ins/Math/
 test/built-ins/String/
 test/built-ins/Array/
+test/built-ins/Error/
+test/built-ins/NativeErrors/

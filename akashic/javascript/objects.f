@@ -170,9 +170,11 @@ REQUIRE library.f
                 SWAP 1+ SWAP _JS-DATA ! ELSE 2DROP THEN
             ELSE DROP THEN THEN
     THEN DUP 48 _JS-ASKS? IF TRUE R@ _JS-HAS-ACCESSORS ! THEN R> _JS-INSTALL-DESC DROP ;
-: _JS-CREATE-DATA  ( value key obj ctx -- )
-    >R _JS-LINK R@ _JS-NODE TUCK _JS-A ! TUCK _JS-C ! TUCK _JS-D ! 2831 OVER _JS-DATA !
-    R> _JS-DEFINE-OWN ;
+\ CreateDataProperty defines an enumerable, writable and configurable value
+\ (descriptor bits 2831); a method's property is not enumerable (2575).
+: _JS-CREATE-PROP  ( value key obj bits ctx -- )
+    >R _JS-LINK R@ _JS-NODE TUCK _JS-DATA ! TUCK _JS-A ! TUCK _JS-C ! TUCK _JS-D ! R> _JS-DEFINE-OWN ;
+: _JS-CREATE-DATA  ( value key obj ctx -- )  2831 SWAP _JS-CREATE-PROP ;
 
 \ Object.prototype.toString's built-in tag.
 : _JS-BUILTIN-TAG  ( object ctx -- string )
@@ -196,6 +198,7 @@ REQUIRE library.f
     >R 2 PICK -ROT SWAP ROT R@ _JS-DESC-STATE R> _JS-DEFINE-OWN ;
 : _JI-CREATE-DATA  ( object key value ctx -- object )
     >R SWAP DUP _JS-TAG JS-NUMBER = IF R@ _JS-TO-STRING THEN SWAP 2 PICK -ROT SWAP ROT R> _JS-CREATE-DATA ;
+: _JI-CREATE-METHOD  ( object key value ctx -- object )  >R SWAP 2 PICK 2575 R> _JS-CREATE-PROP ;
 : _JI-NEW-LIST  ( ctx -- list )  _JS-NEW-LIST ;
 : _JI-NEW-RECORD  ( ctx -- record )  JS-OBJECT SWAP _JS-NODE ;
 : _JI-NEW-OBJECT  ( ctx -- object )  JS-OBJECT SWAP _JS-PLAIN ;
@@ -222,6 +225,7 @@ _JS-NF-CTOR _JS-NF-OWN-OBJECT OR 0 _JS-NATIVE: _JR-BOUND-NEW
 ' _JI-GET-OWN 2 _JS-IK-PURE _JS-INTRINSIC: GetOwnPropertyDescriptor
 ' _JI-DEFINE-OWN 3 _JS-IK-PURE _JS-INTRINSIC: DefineOwnProperty
 ' _JI-CREATE-DATA 3 _JS-IK-PURE _JS-INTRINSIC: CreateDataProperty
+' _JI-CREATE-METHOD 3 _JS-IK-PURE _JS-INTRINSIC: CreateMethodProperty
 ' _JI-NEW-LIST 0 _JS-IK-PURE _JS-INTRINSIC: NewList
 ' _JI-NEW-RECORD 0 _JS-IK-PURE _JS-INTRINSIC: NewRecord
 ' _JI-NEW-OBJECT 0 _JS-IK-PURE _JS-INTRINSIC: NewObject

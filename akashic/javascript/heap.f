@@ -70,21 +70,20 @@ REQUIRE ../numeric/decimal.f
 : _JS-LVALUE     ( ctx -- addr )  20 CELLS + ;
 : _JS-FREE-LINKS ( ctx -- addr )  21 CELLS + ;
 : _JS-SCRATCH    ( ctx -- addr )  22 CELLS + ;
-: _JS-ERRORS     ( ctx -- addr )  23 CELLS + ;
-: _JS-ACTIVE     ( ctx -- addr )  24 CELLS + ;
+: _JS-ACTIVE     ( ctx -- addr )  23 CELLS + ;
 \ The operand stack, call frames and try handlers are arrays, each recorded
 \ as its cursor, base and end.
-: _JS-STACK      ( ctx -- array )  25 CELLS + ;
-: _JS-FRAMES     ( ctx -- array )  28 CELLS + ;
-: _JS-HANDLERS   ( ctx -- array )  31 CELLS + ;
-: _JS-ALLOCATED  ( ctx -- addr )  34 CELLS + ;
-: _JS-BUDGET     ( ctx -- addr )  35 CELLS + ;
-: _JS-CALLING    ( ctx -- addr )  36 CELLS + ;
-: _JS-EXHAUSTED  ( ctx -- addr )  37 CELLS + ;
-: _JS-HAS-ACCESSORS ( ctx -- addr )  38 CELLS + ;
+: _JS-STACK      ( ctx -- array )  24 CELLS + ;
+: _JS-FRAMES     ( ctx -- array )  27 CELLS + ;
+: _JS-HANDLERS   ( ctx -- array )  30 CELLS + ;
+: _JS-ALLOCATED  ( ctx -- addr )  33 CELLS + ;
+: _JS-BUDGET     ( ctx -- addr )  34 CELLS + ;
+: _JS-CALLING    ( ctx -- addr )  35 CELLS + ;
+: _JS-EXHAUSTED  ( ctx -- addr )  36 CELLS + ;
+: _JS-HAS-ACCESSORS ( ctx -- addr )  37 CELLS + ;
 \ Each field below adds one constant offset, computed from the field before
 \ it when the module loads.
-: _JS-CTORS      ( ctx -- addr )  39 CELLS + ;
+: _JS-CTORS      ( ctx -- addr )  38 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
 : _JS-FPROTO     ( ctx -- addr )  [ 0 _JS-CTORS JS-SYMBOL 1+ CELLS + ] LITERAL + ;
 : _JS-DCTOR      ( ctx -- addr )  [ 0 _JS-FPROTO CELL+ ] LITERAL + ;
@@ -425,7 +424,7 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-COLLECT  ( ctx -- )
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
     R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
-    R@ _JS-ERRORS @ R@ _JS-MARK  R@ _JS-PROGRAM @ R@ _JS-MARK
+    R@ _JS-PROGRAM @ R@ _JS-MARK
     R@ _JS-DECLS @ R@ _JS-MARK  R@ _JS-PC @ R@ _JS-MARK  R@ _JS-ENV @ R@ _JS-MARK
     R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
     R@ DUP _JS-CTX-SIZE + _JS-SLOT-COUNT @ CELLS OVER + SWAP ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
