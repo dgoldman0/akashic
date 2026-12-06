@@ -144,23 +144,23 @@ VARIABLE _dh-injected-throw
     \ but not the bigger table its registration needs.
     _DESK-REGISTRY @ CREG.INST-CAP @ _DESK-REGISTRY @ CREG.INST-N !
     0 XMEM-FL !
-    COMP-INST ALLOCATE DUP 0= _dh-assert DROP DUP _dh-probe ! FREE
-    XMEM-LIMIT @ XMEM-HERE !
+    COMP-INST ALLOCATE DUP 0= _dh-assert DROP DUP _dh-probe !
+    XMEM-LIMIT @ XMEM-HERE ! FREE
     _dh-call-app-try ;
 : _dh-xmem-fault  ( -- )
     0 XMEM-FL !
-    COMP-INST ALLOCATE DUP 0= _dh-assert DROP DUP _dh-probe ! FREE
-    XMEM-LIMIT @ XMEM-HERE !
+    COMP-INST ALLOCATE DUP 0= _dh-assert DROP DUP _dh-probe !
+    XMEM-LIMIT @ XMEM-HERE ! FREE
     _dh-call-app-try ;
 : _dh-uctx-fault  ( -- )
     0 XMEM-FL !
     COMP-INST ALLOCATE DUP 0= _dh-assert DROP _dh-probe !
     AHS-SIZE ALLOCATE DUP 0= _dh-assert DROP _dh-probe2 !
-    \ The free list is first fit, and a freed block goes to its head: the
-    \ slot's block is freed first, so the instance takes its own block and
-    \ does not split the slot's.
-    _dh-probe2 @ FREE _dh-probe @ FREE
+    \ Pin the top first, so the freed probes are listed rather than given
+    \ back.  They lie side by side and join into one block, which first fit
+    \ splits into the instance's size and the slot's.
     XMEM-LIMIT @ XMEM-HERE !
+    _dh-probe2 @ FREE _dh-probe @ FREE
     _dh-call-app-try ;
 
 VARIABLE _dh-fi

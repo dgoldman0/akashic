@@ -93,8 +93,10 @@ def test_complete_desk_cold_source_setup_fits_selected_external_memory():
     assert values("_A1D-UNINSTALL") == (0,)
     # Everything taken from the memory source is given back.
     assert values("_A1D-MEMORY MSRC-HELD@") == (0,)
+    # Uninstalling takes no new memory, and what it frees at the top goes
+    # back to the allocator, so the top can only come down.
     released = values("XMEM-HERE @ XMEM-LIMIT @")
-    assert released == after
+    assert released[0] <= after[0] and released[1] == after[1]
     assert values("_A1D-PHASE @ _A1D-PHASE-COLD =") == ((1 << 64) - 1,)
     print("DESK SERIES STORAGE " + json.dumps({
         "external_mib": packaging.DESKTOP_APT1_EXT_MEM_MIB,

@@ -93,9 +93,9 @@ BOTH = (LINKED, VOLUME)
 STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     # KDOS: the allocator.
     ("XMEM-HERE", BOTH,
-     "the allocator's high-water mark: a source load's buffers are larger than a token load's"),
+     "the allocator's top: a source load's buffers are larger than a token load's"),
     ("XMEM-FLOOR", BOTH,
-     "a copy of that mark, taken when a module reserved a buffer during the load"),
+     "a copy of that top, taken when a module reserved a buffer during the load"),
     # KDOS: the boot volume.  The two images hold other files on it.
     ("BOOT-BD", BOTH, "the boot disk's record of its last request: the sector of another file"),
     ("FSCRATCH", BOTH, "MP64FS's one-sector scratch: the sector read last"),
@@ -330,7 +330,7 @@ def snapshot(image: Path, *, wall: float = 840.0) -> Snapshot:
             ranges=ranges,
             bytes={region: span(*bounds) for region, bounds in ranges.items()},
             # What the allocator had handed out: external memory below the
-            # userland dictionary, and from its limit to the high-water mark.
+            # userland dictionary, and from its limit to the allocator's top.
             allocated=(
                 (EXT_MEM_BASE, variable("U-DICT-BASE")),
                 (variable("U-DICT-LIMIT"), variable("XMEM-HERE")),
@@ -611,7 +611,7 @@ def test_a_cell_is_an_address_only_where_both_values_were_allocated() -> None:
     source, tokens = _pair({**_SAME, "C": bytes(8) + inside_a + bytes(8)},
                            {**_SAME, "C": bytes(8) + inside_b + bytes(8)})
     assert compare(source, tokens, LINKED, state=(), clock=()).failures == []
-    # One value past the high-water mark, or in the dictionary, is no
+    # One value past the allocator's top, or in the dictionary, is no
     # address the load allocated.
     for outside in (0x8200000, _BASE + 8, 0x90000000):
         source, tokens = _pair({**_SAME, "T": inside_a + bytes(8)},
