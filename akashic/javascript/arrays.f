@@ -2,18 +2,13 @@
 PROVIDED akashic-js-arrays
 REQUIRE iteration.f
 
-\ The top ARGC operand cells become an array's elements.
-: _JS-ELEMENTS!  ( argc array ctx -- )
-    >R SWAP DUP CELLS NEGATE R@ _JS-STACK @ + SWAP 0
-    BEGIN 2DUP > WHILE 2 PICK OVER CELLS + @ OVER R@ _JS-INDEX-KEY 5 PICK R@ _JS-CREATE-DATA 1+ REPEAT
-    DROP CELLS NEGATE R@ _JS-STACK +! 2DROP R> DROP ;
 \ Array(len) makes an array of that length, refusing one that is not a
 \ uint32; Array(item) and Array(items...) make an array of the items.
 : _JN-ARRAY  ( argc construct? fn this ctx -- )
     >R 2DROP DROP JS-ARRAY R@ _JS-PLAIN OVER 1 = IF NIP R@ _JS-POP DUP _JS-TAG JS-NUMBER = IF
             _JS-UNBOX DUP _JS-TO-UINT32 DUP U>F64 ROT F64= 0= IF JS-E-RANGE THROW THEN OVER _JS-DATA !
         ELSE 0 R@ _JS-INDEX-KEY 2 PICK R@ _JS-CREATE-DATA THEN
-    ELSE TUCK R@ _JS-ELEMENTS! THEN R@ _JS-POP-CALLEE R> _JS-PUSH ;
+    ELSE TUCK R@ _JS-TAKE-ELEMENTS THEN R@ _JS-POP-CALLEE R> _JS-PUSH ;
 : _JN-IS-ARRAY  ( argc construct? fn this ctx -- )
     >R 1 R@ _JS-ARGS NIP _JS-TAG JS-ARRAY = R> _JS-PUSH-FLAG ;
 _JS-NF-CTOR _JS-NF-OWN-OBJECT OR 1 _JS-NATIVE: _JR-ARRAY Array  ' _JN-ARRAY _JR-ARRAY !

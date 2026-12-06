@@ -26,9 +26,7 @@ REQUIRE interpreter.f
     TRUE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
 \ @CallSpread(f, this, list) calls f with the elements of a library array.
 : _JX-CALL-SPREAD  ( instruction ctx -- )
-    NIP DUP _JS-POP DUP _JS-DATA @ DUP >R 0 ?DO
-        I S>F64 2 PICK _JS-NUM-TEXT OVER 3 PICK _JS-PROP@ 2 PICK _JS-PUSH LOOP DROP
-    R> SWAP >R DUP R@ _JS-SWAP-CALLEE FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
+    NIP >R R@ _JS-POP R@ _JS-PUSH-LIST DUP R@ _JS-SWAP-CALLEE FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
 \ A library helper is a hidden function each context makes once.
 : _JS-LIBRARY-FN  ( entry ctx -- fn )
     >R DUP _JS-IE-ARITY @ R@ _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP R> DROP EXIT THEN

@@ -67,6 +67,7 @@ REQUIRE ../text/utf16.f
 \ A keyword spelled with an escape is no keyword: it serves only as a
 \ property name.
 185 CONSTANT _JS-ESCAPED-WORD
+186 CONSTANT _JS-ELLIPSIS
 
 : _JS-DIGIT?  ( ch -- flag )  [CHAR] 0 [CHAR] 9 1+ WITHIN ;
 : _JS-ID-START?  ( ch -- flag )
@@ -412,16 +413,22 @@ REQUIRE ../text/utf16.f
         R@ _JS-LEX-SUBST @ IF -ROT R@ _JS-SUBSTITUTION ROT THEN
     ENDCASE R> DROP ;
 
+\ A dot starts a number before a digit and an ellipsis before two more dots.
+: _JS-DOT  ( ctx -- operand kind )
+    DUP _JS-SECOND _JS-DIGIT? IF _JS-DECIMAL EXIT THEN
+    DUP _JS-SECOND [CHAR] . = IF DUP _JS-CURSOR @ 2 + OVER _JS-END @ U< IF
+        DUP _JS-CURSOR @ 2 + C@ [CHAR] . = IF 3 SWAP _JS-CURSOR +! 0 _JS-ELLIPSIS EXIT THEN THEN THEN
+    _JS-PUNCT ;
 \ Each token holds its operand and whether a line terminator preceded it.
 : _JS-LEX  ( ctx -- )
     DUP >R _JS-TOKEN 0 R@ _JS-LEX-SUBST !
     R@ _JS-PEEK [CHAR] # = R@ _JS-SECOND [CHAR] ! = AND IF R@ _JS-LINE-COMMENT THEN
     BEGIN R@ _JS-TRIVIA R@ _JS-PEEK -1 <> WHILE R@ _JS-CURSOR @
         R@ _JS-PEEK DUP _JS-ID-START? IF DROP R@ _JS-IDENTIFIER ELSE
-            DUP _JS-DIGIT? SWAP [CHAR] . = R@ _JS-SECOND _JS-DIGIT? AND OR
-            IF R@ _JS-DECIMAL ELSE
-                R@ _JS-PEEK DUP [CHAR] ' = SWAP [CHAR] " = OR
-                IF R@ _JS-QUOTED-TOKEN ELSE R@ _JS-PUNCT THEN
+            DUP _JS-DIGIT? IF DROP R@ _JS-DECIMAL ELSE
+                DUP [CHAR] . = IF DROP R@ _JS-DOT ELSE
+                    DUP [CHAR] ' = SWAP [CHAR] " = OR
+                    IF R@ _JS-QUOTED-TOKEN ELSE R@ _JS-PUNCT THEN THEN
             THEN
         THEN
         R@ _JS-TEMP R@ _JS-CURSOR @ OVER _JS-C ! DUP >R _JS-B !

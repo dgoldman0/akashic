@@ -379,6 +379,25 @@ S"   return list;" JS+
 S" })" JS+
 
 \ Object's library functions.
+\ CopyDataProperties: a spread in an object literal copies the source's own
+\ enumerable properties, defining each on the target.
+0 2 _JS-LIBRARY: _JR-COPY-DATA CopyDataProperties
+S" (function (target, source) {" JS+
+S"   if (source === undefined || source === null) return;" JS+
+S"   var from = @ToObject(source); var keys = @OwnKeys(from, 3);" JS+
+S"   for (var i = 0; i < keys.length; i++) {" JS+
+S"     var key = keys[i];" JS+
+S"     if (@IsEnumerableOwn(from, key)) @CreateDataProperty(target, key, from[key]);" JS+
+S"   }" JS+
+S" })" JS+
+\ Its function lives in the iteration node's node of hidden functions (B).
+: _JS-COPY-DATA-FN  ( ctx -- fn )
+    DUP [ 0 _JS-E ] LITERAL SWAP _JS-ITER-PART DUP _JS-B @ ?DUP IF NIP NIP EXIT THEN
+    >R _JR-COPY-DATA SWAP _JS-NATIVE-FUNCTION DUP R> _JS-B ! ;
+: _JX-COPY-DATA  ( instruction ctx -- )
+    NIP >R R@ _JS-POP 0 R@ _JS-COPY-DATA-FN R@ _JS-PUSH-CALLEE
+    R@ _JS-STACK @ 3 CELLS - @ R@ _JS-PUSH R@ _JS-PUSH 2 FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
+' _JX-COPY-DATA _JO-COPY-DATA _JS-OP!
 0 2 _JS-LIBRARY: _JR-O-ASSIGN assign
 S" (function (target, firstSource) {" JS+
 S"   var to = @ToObject(target);" JS+

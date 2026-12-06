@@ -142,6 +142,7 @@ S" })" JS+
     >R R@ _JS-POP _JS-TRUTH IF R@ _JS-POP DROP _JS-B @ R> _JS-PC ! EXIT THEN
     _JS-C @ R@ _JS-POP R> _JS-READ-PROPERTY ;
 : _JX-ITER-VALUE  ( instruction ctx -- )  NIP >R _JS-V-FALSE 3 R@ _JS-ITER-CELL ! R> DROP ;
+: _JX-SPREAD-APPEND  ( instruction ctx -- )  NIP >R R@ _JS-POP 4 R@ _JS-ITER-CELL @ R> _JS-APPEND-TO ;
 \ Closing calls the helper with the iterator; the next instruction drops
 \ what it returns, or the undefined a close that is not due leaves.
 : _JS-CLOSE-ITERATOR  ( iterator throw? ctx -- )
@@ -158,4 +159,4 @@ S" })" JS+
 ' _JX-ITER-GOT _JO-ITER-GOT _JS-OP!         ' _JX-ITER-NEXT _JO-ITER-NEXT _JS-OP!
 ' _JX-ITER-RESULT _JO-ITER-RESULT _JS-OP!   ' _JX-ITER-DONE _JO-ITER-DONE _JS-OP!
 ' _JX-ITER-VALUE _JO-ITER-VALUE _JS-OP!     ' _JX-ITER-CLOSE _JO-ITER-CLOSE _JS-OP!
-' _JX-ITER-RETURN _JO-ITER-RETURN _JS-OP!
+' _JX-ITER-RETURN _JO-ITER-RETURN _JS-OP!  ' _JX-SPREAD-APPEND _JO-SPREAD-APPEND _JS-OP!

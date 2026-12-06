@@ -116,6 +116,11 @@ REQUIRE lexer.f
 142 CONSTANT _JO-ITER-CLOSE
 143 CONSTANT _JO-ITER-RETURN
 144 CONSTANT _JO-SET-UNDER
+145 CONSTANT _JO-SPREAD-APPEND
+146 CONSTANT _JO-LIST-OF
+147 CONSTANT _JO-CALL-LIST
+148 CONSTANT _JO-NEW-LIST
+149 CONSTANT _JO-COPY-DATA
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -176,6 +181,9 @@ REQUIRE lexer.f
 64 CONSTANT _JP-FOROF-END
 65 CONSTANT _JP-FOROF-LOOP-END
 66 CONSTANT _JP-FOROF-LHS
+67 CONSTANT _JP-ARRAY-SPREAD
+68 CONSTANT _JP-SPREAD-ARG
+69 CONSTANT _JP-OBJ-SPREAD
 
 \ Flow frames: a loop takes continue as well as break; a labelled statement
 \ other than a loop takes only break to its label; a switch takes break. A
@@ -255,7 +263,7 @@ REQUIRE lexer.f
 : _JS-ARROW-AHEAD?  ( token -- flag )
     DUP _JS-TOKEN-KIND _JS-ID = IF _JS-A @ _JS-TOKEN-KIND _JS-ARROW = EXIT THEN
     DUP _JS-TOKEN-KIND [CHAR] ( <> IF DROP FALSE EXIT THEN
-    DUP _JS-A @ BEGIN DUP _JS-TOKEN-KIND DUP _JS-ID = SWAP [CHAR] , = OR
+    DUP _JS-A @ BEGIN DUP _JS-TOKEN-KIND DUP _JS-ID = OVER [CHAR] , = OR SWAP _JS-ELLIPSIS = OR
     WHILE _JS-A @ REPEAT
     DUP _JS-TOKEN-KIND [CHAR] = = IF DROP _JS-SKIP-GROUP ELSE NIP
         DUP _JS-TOKEN-KIND [CHAR] ) <> IF DROP FALSE EXIT THEN _JS-A @ THEN
@@ -394,17 +402,18 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
 : _JS-SCOPE-BLOCK  ( flags ctx -- scope )
     >R DUP 1 AND IF _JO-ENTER-VAR ELSE _JO-ENTER THEN SWAP R@ _JS-SCOPE @ R@ _JS-NEW-SCOPE
     DUP R@ _JS-SCOPE ! SWAP R@ _JS-EMIT 2DUP _JS-B ! OVER _JS-F ! R> DROP ;
-\ After the parameters: a list with a default (flag 32) may not repeat a
-\ name, and its function's body may not hold a use strict directive; the
-\ body declares its vars and functions in a scope of its own.
+\ After the parameters: a list with a default (flag 32) or a rest parameter
+\ (64) may not repeat a name, and its function's body may not hold a use
+\ strict directive; after a default the body declares its vars and functions
+\ in a scope of its own.
 : _JS-FN-BODY  ( code ctx -- )
-    >R DUP _JS-DATA @ 32 AND IF DUP _JS-B @ BEGIN ?DUP WHILE
+    >R DUP _JS-DATA @ 96 AND IF DUP _JS-B @ BEGIN ?DUP WHILE
         DUP _JS-DATA @ 1 AND IF JS-E-SYNTAX THROW THEN _JS-A @ REPEAT THEN
     DUP _JS-DATA @ 2 AND IF R@ _JS-TAKE DUP _JS-KIND @ _JS-ARROW <>
         SWAP _JS-DATA @ OR IF JS-E-SYNTAX THROW THEN THEN
     [CHAR] { R@ _JS-ACCEPT IF
         R@ _JS-STRICT @ 0 R@ _JS-STRICT ! R@ _JS-DIRECTIVES R@ _JS-STRICT @
-        DUP 3 PICK _JS-DATA @ 32 AND 0<> AND IF JS-E-SYNTAX THROW THEN OR R@ _JS-STRICT !
+        DUP 3 PICK _JS-DATA @ 96 AND 0<> AND IF JS-E-SYNTAX THROW THEN OR R@ _JS-STRICT !
         R@ _JS-STRICT @ OVER _JS-DATA @ OR OVER _JS-DATA !
         R@ _JS-STRICT @ IF DUP _JS-STRICT-PARAMS THEN _JO-LITERAL R@ _JS-EMIT-LATER
         DUP _JS-DATA @ 32 AND IF 1 R@ _JS-SCOPE-BLOCK _JP-BODY-END R@ _JS-PLAN THEN
@@ -419,8 +428,15 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
 : _JS-FIRST-DEFAULT  ( code -- )
     DUP _JS-DATA @ 32 AND IF DROP EXIT THEN
     DUP _JS-B @ _JS-PARAM-COUNT 32 LSHIFT 32 OR SWAP _JS-DATA +! ;
+\ A rest parameter ends the list and takes no default; after a default the
+\ code at the top initializes it as it does the others.
+: _JS-REST-PARAM  ( code ctx -- )
+    >R DUP _JS-DATA DUP @ 64 OR SWAP ! DUP R@ _JS-PARAM OVER _JS-DATA @ 32 AND IF
+        _JS-B @ DUP _JO-READ R@ _JS-NAME-OP _JO-RAW R@ _JS-OP _JO-INIT R@ _JS-NAME-OP ELSE DROP THEN
+    [CHAR] ) R@ _JS-EXPECT R> _JS-FN-BODY ;
 : _JS-PARAM-NEXT  ( code ctx -- )
     >R BEGIN [CHAR] ) R@ _JS-ACCEPT IF R> _JS-FN-BODY EXIT THEN
+        _JS-ELLIPSIS R@ _JS-ACCEPT IF R> _JS-REST-PARAM EXIT THEN
         DUP R@ _JS-PARAM [CHAR] = R@ _JS-ACCEPT IF
             OVER _JS-FIRST-DEFAULT DUP _JS-DATA DUP @ -3 AND SWAP ! _JS-B @
             DUP _JO-READ R@ _JS-NAME-OP _JO-RAW R@ _JS-OP
@@ -603,15 +619,39 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     CASE _JS-WORD-AND OF _JO-FALSEKEEP ENDOF _JS-WORD-OR OF _JO-TRUEKEEP ENDOF
         _JO-NOTNULLKEEP SWAP ENDCASE ;
 
+\ GetIterator, and one step that leaves the next value or jumps to DONE once
+\ the iterator is exhausted.
+: _JS-GET-ITERATOR  ( ctx -- )
+    >R _JO-ITER-METHOD R@ _JS-OP _JO-ITER-CALL R@ _JS-OP S" next" R@ _JS-COPY-NAME _JO-ITER-GOT R> _JS-OPERAND ;
+: _JS-ITER-STEP  ( done ctx -- )
+    >R _JO-ITER-NEXT R@ _JS-OP S" done" R@ _JS-COPY-NAME _JO-ITER-RESULT R@ _JS-OPERAND
+    _JO-ITER-DONE R@ _JS-OPERAND S" value" R@ _JS-COPY-NAME R@ _JS-LAST _JS-C ! _JO-ITER-VALUE R> _JS-OP ;
+\ A spread element appends each value of its iterable to the array or list
+\ below the iterator record.
+: _JS-SPREAD-LOOP  ( ctx -- )
+    >R R@ _JS-GET-ITERATOR R@ _JS-LABEL DUP R@ _JS-MARK-LABEL R@ _JS-LABEL DUP R@ _JS-ITER-STEP
+    _JO-SPREAD-APPEND R@ _JS-OP SWAP R@ _JS-JUMP R@ _JS-MARK-LABEL
+    _JO-DROP R@ _JS-OP _JO-DROP R@ _JS-OP _JO-DROP R> _JS-OP ;
+\ A spread argument gathers the arguments before it into a list, which the
+\ frame then marks (C); later arguments append to it, and the call or new
+\ takes the list's elements as its arguments.
 : _JS-END-ARGS  ( frame ctx -- )
-    >R DUP _JS-DATA @ R@ _JS-EMIT OVER _JS-B @ OVER _JS-AUX !
+    >R DUP _JS-C @ IF _JS-DATA @ CASE _JO-CALL OF _JO-CALL-LIST ENDOF _JO-NEW OF _JO-NEW-LIST ENDOF
+            JS-E-SYNTAX THROW ENDCASE R@ _JS-OP R> _JS-NONREF EXIT THEN
+    DUP _JS-DATA @ R@ _JS-EMIT OVER _JS-B @ OVER _JS-AUX !
     _JS-DATA SWAP _JS-AUX @ SWAP ! R> _JS-NONREF ;
 : _JS-ARG  ( frame ctx -- )
     >R [CHAR] ) R@ _JS-ACCEPT IF R> _JS-END-ARGS EXIT THEN
+    _JS-ELLIPSIS R@ _JS-ACCEPT IF DUP _JS-C @ 0= IF
+            DUP _JS-AUX @ _JO-LIST-OF R@ _JS-EMIT _JS-DATA ! 1 OVER _JS-C ! THEN
+        _JP-SPREAD-ARG R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
     1 OVER _JS-AUX +! _JP-ARG-END R@ _JS-PLAN 1 R> _JS-EXPR ;
-: _JS-ARG-END  ( frame ctx -- )
-    >R R@ _JS-RVALUE [CHAR] , R@ _JS-ACCEPT IF _JP-ARG R> _JS-PLAN EXIT THEN
+: _JS-ARG-NEXT  ( frame ctx -- )
+    >R [CHAR] , R@ _JS-ACCEPT IF _JP-ARG R> _JS-PLAN EXIT THEN
     [CHAR] ) R@ _JS-EXPECT R> _JS-END-ARGS ;
+: _JS-ARG-END  ( frame ctx -- )
+    >R R@ _JS-RVALUE DUP _JS-C @ IF _JO-APPEND R@ _JS-OP THEN R> _JS-ARG-NEXT ;
+: _JS-SPREAD-ARG  ( frame ctx -- )  >R R@ _JS-RVALUE R@ _JS-SPREAD-LOOP R> _JS-ARG-NEXT ;
 
 \ x = function () {} names the function x when the right operand compiled to
 \ one instruction, an unnamed function, and the target is a name.
@@ -718,6 +758,7 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 : _JS-ARRAY-ITEM  ( ctx -- )
     >R [CHAR] ] R@ _JS-ACCEPT IF R> _JS-NONREF EXIT THEN
     [CHAR] , R@ _JS-ACCEPT IF _JO-HOLE R@ _JS-OP _JP-ARRAY R> _JS-JOB EXIT THEN
+    _JS-ELLIPSIS R@ _JS-ACCEPT IF _JP-ARRAY-SPREAD R@ _JS-JOB 1 R> _JS-EXPR EXIT THEN
     _JP-ARRAY-END R@ _JS-JOB 1 R> _JS-EXPR ;
 \ An object literal item is key: value, a shorthand name, a method, or a get
 \ or set accessor. A key is a name, a string, a number or [computed]; a number
@@ -772,8 +813,12 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     DUP _JS-DATA @ R@ _JS-NEXT-KIND [CHAR] ( = OR IF
         DUP _JS-A @ OVER _JS-AUX @ 0 3 ROLL _JS-DATA @ R> _JS-LITERAL-METHOD EXIT THEN
     _JS-A @ 0 R@ _JS-ITEM-FRAME [CHAR] : R@ _JS-EXPECT _JP-OBJ-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+\ ...source copies the source's own enumerable properties into the literal.
+: _JS-OBJ-SPREAD  ( literal ctx -- )
+    >R R@ _JS-RVALUE _JO-COPY-DATA R@ _JS-OP _JO-DROP R@ _JS-OP R> _JS-OBJ-NEXT ;
 : _JS-OBJ-ITEM  ( literal ctx -- )
     >R [CHAR] } R@ _JS-ACCEPT IF _JS-B @ R@ _JS-NO-IN ! R> _JS-NONREF EXIT THEN
+    _JS-ELLIPSIS R@ _JS-ACCEPT IF _JP-OBJ-SPREAD R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
     R@ _JS-TOKEN @ _JS-AUX @ R@ _JS-ACCESSOR-KIND DUP IF R@ _JS-TAKE DROP THEN
     [CHAR] [ R@ _JS-ACCEPT IF _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-AUX ! TUCK _JS-A !
         _JP-OBJ-KEY R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
@@ -950,15 +995,12 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 \ the loop itself closes the iterator at L's break label.
 : _JS-FOROF-END  ( record ctx -- )
     >R [CHAR] ) R@ _JS-EXPECT R@ _JS-RVALUE DUP _JS-DATA @ 0 2 WITHIN IF R@ _JS-BLOCK-END THEN
-    _JO-ITER-METHOD R@ _JS-OP _JO-ITER-CALL R@ _JS-OP S" next" R@ _JS-COPY-NAME _JO-ITER-GOT R@ _JS-OPERAND
-    3 _JS-RESIDUE-UNIT * R@ _JS-TRY-DEPTH +!
+    R@ _JS-GET-ITERATOR 3 _JS-RESIDUE-UNIT * R@ _JS-TRY-DEPTH +!
     R@ _JS-PENDING-LABELS @ 0 R@ _JS-PENDING-LABELS ! _JS-FINALLY-KIND R@ _JS-NEW-FLOW
     SWAP R@ _JS-PENDING-LABELS ! R@ _JS-LABEL OVER _JS-E !
     DUP _JS-E @ _JO-TRY R@ _JS-OPERAND 1 R@ _JS-TRY-DEPTH +! R@ _JS-LOOP-FLOW TUCK _JS-AUX !
-    R@ _JS-LABEL DUP 2 PICK _JS-E ! R@ _JS-MARK-LABEL R@ _JS-LABEL OVER _JS-F !
-    _JO-ITER-NEXT R@ _JS-OP S" done" R@ _JS-COPY-NAME _JO-ITER-RESULT R@ _JS-OPERAND
-    _JO-ITER-DONE R@ _JS-EMIT OVER _JS-F @ OVER _JS-B ! S" value" R@ _JS-COPY-NAME SWAP _JS-C !
-    _JO-ITER-VALUE R@ _JS-OP SWAP R@ _JS-FOROF-TARGET
+    R@ _JS-LABEL DUP 2 PICK _JS-E ! R@ _JS-MARK-LABEL R@ _JS-LABEL 2DUP SWAP _JS-F ! R@ _JS-ITER-STEP
+    SWAP R@ _JS-FOROF-TARGET
     _JP-FOROF-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R> _JS-PLAN ;
 \ After the body: the finally block, which closes the iterator unless the
 \ exception came from its own steps; a break's close; the exhausted exit;
@@ -1222,9 +1264,10 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     NIP >R R@ _JS-RVALUE _JO-PRECALL R@ _JS-OP [CHAR] ( R@ _JS-ACCEPT IF _JO-NEW R> _JS-CALL-ARGS
     ELSE _JO-NEW R@ _JS-OP R> _JS-NONREF THEN ;
 : _JQ-ARRAY  ( arg ctx -- )  NIP _JS-ARRAY-ITEM ;
-: _JQ-ARRAY-END  ( arg ctx -- )
-    NIP >R R@ _JS-RVALUE _JO-APPEND R@ _JS-OP [CHAR] , R@ _JS-ACCEPT IF _JP-ARRAY R> _JS-JOB
-    ELSE [CHAR] ] R@ _JS-EXPECT R> _JS-NONREF THEN ;
+: _JS-ARRAY-NEXT  ( ctx -- )
+    >R [CHAR] , R@ _JS-ACCEPT IF _JP-ARRAY R> _JS-JOB ELSE [CHAR] ] R@ _JS-EXPECT R> _JS-NONREF THEN ;
+: _JQ-ARRAY-END  ( arg ctx -- )  NIP >R R@ _JS-RVALUE _JO-APPEND R@ _JS-OP R> _JS-ARRAY-NEXT ;
+: _JQ-ARRAY-SPREAD  ( arg ctx -- )  NIP >R R@ _JS-RVALUE R@ _JS-SPREAD-LOOP R> _JS-ARRAY-NEXT ;
 : _JQ-OBJ  ( literal ctx -- )  _JS-OBJ-ITEM ;
 \ key: function () {} names the function from the key.
 : _JQ-OBJ-END  ( literal ctx -- )
@@ -1306,6 +1349,8 @@ _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
 ' _JS-CLAUSE-STMTS _JP-SWITCH-END _JS-ACTION!
 ' _JS-FOROF-END _JP-FOROF-END _JS-ACTION!   ' _JS-FOROF-LOOP-END _JP-FOROF-LOOP-END _JS-ACTION!
 ' _JS-FOROF-LHS _JP-FOROF-LHS _JS-ACTION!
+' _JQ-ARRAY-SPREAD _JP-ARRAY-SPREAD _JS-ACTION!  ' _JS-SPREAD-ARG _JP-SPREAD-ARG _JS-ACTION!
+' _JS-OBJ-SPREAD _JP-OBJ-SPREAD _JS-ACTION!
 
 \ Tokens, parser tasks and the name table expire with their compilation.
 : _JS-END-COMPILE  ( ctx -- )

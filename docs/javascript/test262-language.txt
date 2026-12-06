@@ -37,3 +37,7 @@ test/language/expressions/object/
 test/language/computed-property-names/
 test/language/statements/for-of/
 test/language/arguments-object/
+test/language/expressions/array/
+test/language/expressions/call/
+test/language/expressions/new/
+test/language/rest-parameters/

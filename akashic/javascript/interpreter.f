@@ -123,8 +123,10 @@ REQUIRE ../text/utf16.f
     >R 1 CELLS _JS-ENVIRONMENT R@ _JS-ALLOC R@ _JS-ENV @ OVER _JS-A !
     DUP 3 PICK _JS-C ! TUCK _JS-B 262 SWAP R@ _JS-ADD-BINDING
     ROT OVER _JS-C ! SWAP _JS-HEADER + ! R> DROP ;
-\ A function's length counts its parameters before the first default.
-: _JS-EXPECTED-ARGS  ( code -- n )  DUP _JS-DATA @ 32 RSHIFT ?DUP IF NIP 1- ELSE _JS-B @ _JS-PARAM-COUNT THEN ;
+\ A function's length counts its parameters before the first default or a
+\ rest parameter.
+: _JS-EXPECTED-ARGS  ( code -- n )
+    DUP _JS-DATA @ 32 RSHIFT ?DUP IF NIP 1- EXIT THEN DUP _JS-B @ _JS-PARAM-COUNT SWAP _JS-DATA @ 64 AND IF 1- THEN ;
 \ A function has its length, then its name, each read-only and non-enumerable,
 \ then, if it can construct, a prototype whose constructor is the function.
 : _JS-CLOSURE  ( code ctx -- function )
@@ -311,10 +313,10 @@ REQUIRE ../text/utf16.f
 \ %ArrayIteratorPrototype% (B), %StringIteratorPrototype% (C), the function
 \ that is both Array.prototype.values and its Symbol.iterator (D), a node of
 \ the hidden library functions the engine's own instructions call (E:
-\ IteratorClose in A), and a node of the keys of an iterator result (F: value
-\ in A, done in B). Every arguments object has the values function as its
-\ own Symbol.iterator; the iteration module supplies its word. A context's
-\ record grows by one cell for all of them.
+\ IteratorClose in A, CopyDataProperties in B), and a node of the keys of an
+\ iterator result (F: value in A, done in B). Every arguments object has the
+\ values function as its own Symbol.iterator; the iteration module supplies
+\ its word. A context's record grows by one cell for all of them.
 _JS-SLOT: _JS-RS-ITERATION
 : _JS-ITERATION  ( ctx -- node )
     _JS-RS-ITERATION OVER _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP EXIT THEN
@@ -344,6 +346,19 @@ _JS-SLOT: _JS-RS-ITERATION
         DUP _JS-DATA @ 1 AND 0= IF DUP _JS-B @ R@ _JS-ENV @ _JS-B @ _JS-FIND
             2 PICK S>F64 R@ _JS-NUM-TEXT 4 PICK _JS-OWN ?DUP IF _JS-F ! ELSE DROP THEN THEN
         _JS-A @ REPEAT 2DROP DROP R> DROP ;
+\ An array's next element; the top N operand cells, in order, become an
+\ array's next elements.
+: _JS-APPEND-TO  ( value array ctx -- )
+    >R DUP _JS-DATA @ DUP 1+ 2 PICK _JS-DATA ! S>F64 R@ _JS-NUM-TEXT SWAP R> _JS-LITERAL-PROP! ;
+: _JS-TAKE-ELEMENTS  ( n array ctx -- )
+    ROT DUP >R CELLS OVER _JS-STACK @ SWAP -
+    R@ 0 ?DO DUP I CELLS + @ 3 PICK 3 PICK _JS-APPEND-TO LOOP
+    DROP R> CELLS NEGATE SWAP _JS-STACK +! DROP ;
+\ A rest parameter (code flag 64) receives the arguments past the others as
+\ a new array, which takes their place on the operand stack.
+: _JS-REST-ARGS  ( argc code ctx -- argc' )
+    >R _JS-B @ _JS-PARAM-COUNT 1- SWAP BEGIN 2DUP > WHILE 0 R@ _JS-PUSH 1+ REPEAT
+    OVER - JS-ARRAY R@ _JS-PLAIN TUCK R@ _JS-TAKE-ELEMENTS R> _JS-PUSH 1+ ;
 : _JS-CALL-GUEST  ( argc function this ctx -- )
     >R OVER _JS-C @ 2 PICK _JS-A @ _JS-C @ R@ _JS-ENTER-SCOPE ( argc fn this env )
     1 OVER _JS-AUX !
@@ -352,8 +367,9 @@ _JS-SLOT: _JS-RS-ITERATION
         OVER DUP 0= SWAP _JS-V-NULL = OR IF SWAP DROP R@ _JS-GOBJECT @ SWAP
         ELSE OVER _JS-OBJECT? 0= IF SWAP R@ _JS-TO-OBJECT SWAP THEN THEN THEN _JS-C !
     _JS-A @ DUP _JS-A @ R@ _JS-PC ! 2DUP R@ _JS-ARGUMENTS -ROT
+    DUP _JS-DATA @ 64 AND IF TUCK R@ _JS-REST-ARGS SWAP THEN
     SWAP OVER _JS-B @ R@ _JS-BIND-ARGS SWAP ?DUP IF
-        OVER _JS-DATA @ 32 AND R@ _JS-STRICT @ OR IF DROP ELSE OVER R@ _JS-MAP-ARGUMENTS THEN THEN
+        OVER _JS-DATA @ 96 AND R@ _JS-STRICT @ OR IF DROP ELSE OVER R@ _JS-MAP-ARGUMENTS THEN THEN
     R@ _JS-POP-CALLEE R@ _JS-STACK _JS-DEPTH R@ _JS-TOP-FRAME 3 CELLS + !
     _JS-C @ R> _JS-INSTANTIATE ;
 
@@ -678,8 +694,7 @@ _JS-SLOT: _JS-RS-ITERATION
     R> _JS-LENGTH-BITS! ;
 \ An array literal defines its elements, so a setter or read-only element a
 \ prototype holds does not stand in their way.
-: _JS-ADD-ELEMENT  ( value ctx -- )
-    >R R@ _JS-TOP DUP _JS-DATA @ DUP 1+ 2 PICK _JS-DATA ! S>F64 R@ _JS-NUM-TEXT SWAP R> _JS-LITERAL-PROP! ;
+: _JS-ADD-ELEMENT  ( value ctx -- )  DUP _JS-TOP SWAP _JS-APPEND-TO ;
 \ A try handler records its catch target, environment, operand and frame
 \ depths and strictness, one cell each.
 : _JS-TRY-HANDLER  ( target ctx -- )
@@ -839,6 +854,13 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-PRECALL  ( instruction ctx -- )  NIP _JS-PRECALL ;
 : _JX-GOT-CALLEE  ( instruction ctx -- )  >R _JS-B @ R@ _JS-POP R> _JS-PUSH-CALLEE ;
 : _JX-CALL  ( instruction ctx -- )  >R _JS-DATA @ FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
+\ A spread call's arguments: the elements of the list it built, pushed.
+: _JS-PUSH-LIST  ( list ctx -- n )
+    OVER _JS-DATA @ DUP >R 0 ?DO I S>F64 OVER _JS-NUM-TEXT 2 PICK 2 PICK _JS-PROP@ OVER _JS-PUSH LOOP 2DROP R> ;
+: _JX-LIST-OF  ( instruction ctx -- )
+    >R _JS-DATA @ JS-ARRAY R@ _JS-NODE TUCK R@ _JS-TAKE-ELEMENTS R> _JS-PUSH ;
+: _JX-CALL-LIST  ( instruction ctx -- )  NIP >R R@ _JS-POP R@ _JS-PUSH-LIST FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
+: _JX-NEW-LIST  ( instruction ctx -- )  NIP >R R@ _JS-POP R@ _JS-PUSH-LIST TRUE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
 : _JX-NEW  ( instruction ctx -- )  >R _JS-DATA @ TRUE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
 : _JX-RETURN  ( instruction ctx -- )  NIP _JS-RETURN-FROM ;
 : _JS-COMPLETION  ( ctx -- addr )
@@ -953,6 +975,8 @@ _JS-BINARY-OPS
 ' _JX-VALUE _JO-VALUE _JS-OP!               ' _JX-INIT _JO-INIT _JS-OP!
 ' _JX-SET _JO-SET _JS-OP!                   ' _JX-INC _JO-INC _JS-OP!
 ' _JX-SET-UNDER _JO-SET-UNDER _JS-OP!
+' _JX-LIST-OF _JO-LIST-OF _JS-OP!       ' _JX-CALL-LIST _JO-CALL-LIST _JS-OP!
+' _JX-NEW-LIST _JO-NEW-LIST _JS-OP!
 ' _JX-POSTINC _JO-POSTINC _JS-OP!           ' _JX-DUP _JO-DUP _JS-OP!
 ' _JX-DROP _JO-DROP _JS-OP!                 ' _JX-NOT _JO-NOT _JS-OP!
 ' _JX-POS _JO-POS _JS-OP!                   ' _JX-NEG _JO-NEG _JS-OP!
