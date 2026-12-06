@@ -2,13 +2,16 @@
 PROVIDED akashic-js-number-text
 REQUIRE heap.f
 
-: _JS-NUMERIC-SPACE?  ( unit -- flag )
+: _JS-WHITE-SPACE?  ( unit -- flag )
     DUP 9 14 WITHIN OVER BL = OR OVER 0xA0 = OR OVER 0x1680 = OR
     OVER 0x2000 0x200B WITHIN OR OVER 0x2028 = OR OVER 0x2029 = OR
     OVER 0x202F = OR OVER 0x205F = OR OVER 0x3000 = OR SWAP 0xFEFF = OR ;
-: _JS-TRIM-NUMBER  ( addr bytes -- addr' bytes' )
-    BEGIN DUP IF OVER W@ _JS-NUMERIC-SPACE? ELSE FALSE THEN WHILE 2 - SWAP 2 + SWAP REPEAT
-    BEGIN DUP IF 2DUP + 2 - W@ _JS-NUMERIC-SPACE? ELSE FALSE THEN WHILE 2 - REPEAT ;
+\ White space and line terminators trimmed from either end of UTF-16 text.
+: _JS-TRIM-LEAD  ( addr bytes -- addr' bytes' )
+    BEGIN DUP IF OVER W@ _JS-WHITE-SPACE? ELSE FALSE THEN WHILE 2 - SWAP 2 + SWAP REPEAT ;
+: _JS-TRIM-TAIL  ( addr bytes -- addr bytes' )
+    BEGIN DUP IF 2DUP + 2 - W@ _JS-WHITE-SPACE? ELSE FALSE THEN WHILE 2 - REPEAT ;
+: _JS-TRIM-SPACE  ( addr bytes -- addr' bytes' )  _JS-TRIM-LEAD _JS-TRIM-TAIL ;
 
 : _JS-RADIX-WIDTH  ( addr units -- bits-per-digit|0 )
     2 < IF DROP 0 EXIT THEN DUP W@ [CHAR] 0 <> IF DROP 0 EXIT THEN
@@ -44,7 +47,7 @@ REQUIRE heap.f
     REPEAT 2DROP DROP R> _JS-RADIX-ROUND ;
 
 : _JS-STRING-NUM  ( str ctx -- bits )
-    >R _JS-TEXT _JS-TRIM-NUMBER 2/ DUP 0= IF 2DROP R> DROP 0 EXIT THEN
+    >R _JS-TEXT _JS-TRIM-SPACE 2/ DUP 0= IF 2DROP R> DROP 0 EXIT THEN
     2DUP _JS-RADIX-WIDTH ?DUP IF R> _JS-RADIX-NUM EXIT THEN
     DUP _JS-LINK R@ _JS-ALLOC _JS-HEADER +
     OVER 0 ?DO 2 PICK I 2* + W@ DUP 127 U> IF

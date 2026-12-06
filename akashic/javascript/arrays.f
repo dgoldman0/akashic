@@ -1,6 +1,6 @@
 \ Arrays: the constructor, Array.prototype and their methods.
 PROVIDED akashic-js-arrays
-REQUIRE math.f
+REQUIRE strings.f
 
 \ The top ARGC operand cells become an array's elements.
 : _JS-ELEMENTS!  ( argc array ctx -- )

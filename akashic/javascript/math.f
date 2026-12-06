@@ -2,39 +2,86 @@
 PROVIDED akashic-js-math
 REQUIRE objects.f
 
-\ A numeric native converts its arguments to numbers in order, an object
-\ through the guest's toPrimitive, valueOf or toString, then runs its kernel
-\ on binary64 bits. The record's source cells hold the kernel and its
-\ argument count N: ( b1 .. bN ctx -- bits ), or for N = -1
-\ ( argc ctx -- bits ) reading the converted numbers on the operand stack.
+\ A converting native converts its receiver and arguments in order, each as
+\ its signature says, and then runs its kernel. A primitive converts at once;
+\ an object converts through the guest's toPrimitive, valueOf or toString,
+\ and the conversion resumes with the next slot when that returns. The
+\ record's source cells hold the kernel and the signature, a counted string:
+\ its first character is the kernel's style and the second the receiver's
+\ conversion; each later one converts an argument, and a final * repeats the
+\ code before it for every further argument. Without *, the native takes
+\ exactly as many arguments as it has codes.
+\   -  as given             T  RequireObjectCoercible, then ToString
+\   S  ToString             s  ToString unless undefined
+\   I  ToIntegerOrInfinity  i  ToIntegerOrInfinity unless undefined
+\   N  ToNumber             P  ToNumber, then a code point or RangeError
+\ Style B kernels work on binary64 bits, ( b1 .. bn ctx -- bits ), and style
+\ V kernels on values, ( this a1 .. an ctx -- value ). A kernel with * runs
+\ as ( argc ctx -- bits|value ) and reads its arguments on the operand stack,
+\ the receiver two cells below the first.
 : _JS-ARGC!  ( argc n ctx -- )
     >R BEGIN 2DUP < WHILE 0 R@ _JS-PUSH SWAP 1+ SWAP REPEAT
     BEGIN 2DUP > WHILE R@ _JS-POP DROP SWAP 1- SWAP REPEAT 2DROP R> DROP ;
 : _JS-POP-BITS  ( n ctx -- b1 .. bn )
     _JS-STACK OVER CELLS NEGATE OVER +! @ SWAP 0 ?DO DUP I CELLS + @ _JS-UNBOX SWAP LOOP DROP ;
-: _JS-NUMERIC-RUN  ( record n ctx -- )
-    >R SWAP _JS-REC-SOURCE DUP @ SWAP CELL+ @ 0< IF
-        OVER R@ ROT EXECUTE SWAP CELLS NEGATE R@ _JS-STACK +!
-    ELSE R@ SWAP >R _JS-POP-BITS R> R@ SWAP EXECUTE THEN
-    R@ _JS-NUM R@ _JS-POP-CALLEE R> _JS-PUSH ;
-: _JS-ARG-ADDR  ( n i ctx -- addr )  >R - CELLS R> _JS-STACK @ SWAP - ;
-: _JS-NUMERIC-STEP  ( record n i ctx -- )
-    >R BEGIN 2DUP > WHILE
-        2DUP R@ _JS-ARG-ADDR DUP @ DUP _JS-TAG JS-NUMBER = IF 2DROP 1+ ELSE
-            DUP _JS-OBJECT? IF NIP _JO-NUMERIC-ARG R@ _JS-NEXT-OP
-                3 PICK 32 LSHIFT 3 PICK OR OVER _JS-AUX ! 4 PICK SWAP _JS-DATA !
-                _JS-HINT-NUMBER R> _JS-QUEUE-PRIMITIVE DROP 2DROP EXIT THEN
-            R@ _JS-AS-NUM R@ _JS-NUM SWAP ! 1+ THEN
-    REPEAT DROP R> _JS-NUMERIC-RUN ;
-: _JX-NUMERIC-ARG  ( instruction ctx -- )
-    >R R@ _JS-POP R@ _JS-AS-NUM R@ _JS-NUM OVER _JS-AUX @ DUP 32 RSHIFT SWAP 0xFFFFFFFF AND
-    2DUP R@ _JS-ARG-ADDR 3 ROLL SWAP ! ROT _JS-DATA @ -ROT 1+ R> _JS-NUMERIC-STEP ;
-' _JX-NUMERIC-ARG _JO-NUMERIC-ARG _JS-OP!
-: _JN-NUMERIC  ( argc construct? fn this ctx -- )
-    >R DROP NIP _JS-DATA @ DUP _JS-REC-SOURCE CELL+ @ DUP 0< IF DROP SWAP
-    ELSE ROT OVER R@ _JS-ARGC! THEN 0 R> _JS-NUMERIC-STEP ;
-: _JS-NUMERIC:  ( kernel count length "record" "name" -- )
-    0 SWAP _JS-NATIVE: ['] _JN-NUMERIC _JS-LAST-RECORD @ ! _JS-LAST-RECORD @ _JS-REC-SOURCE TUCK CELL+ ! ! ;
+\ A variadic kernel reads the top ARGC operand cells.
+: _JS-ARGS-BASE  ( argc ctx -- addr )  _JS-STACK @ SWAP CELLS - ;
+: _JS-SIG  ( record -- sig )  _JS-REC-SOURCE CELL+ @ ;
+: _JS-SIG-VARIADIC?  ( sig -- flag )  COUNT + 1- C@ [CHAR] * = ;
+: _JS-SIG-ARGS  ( sig -- n )  DUP C@ 2 - SWAP _JS-SIG-VARIADIC? IF 1- THEN ;
+\ Slot 0 is the receiver and slot I the Ith argument.
+: _JS-SLOT-CODE  ( sig i -- code )  OVER _JS-SIG-ARGS MIN 2 + + C@ ;
+: _JS-SLOT-ADDR  ( argc i ctx -- addr )
+    >R ?DUP IF - 1+ ELSE 2 + THEN CELLS NEGATE R> _JS-STACK @ + ;
+: _JS-STRING-CODE?  ( code -- flag )  DUP [CHAR] T = OVER [CHAR] S = OR SWAP [CHAR] s = OR ;
+: _JS-CODE-POINT?  ( bits -- flag )
+    DUP F64TRUNC OVER F64= 0= IF DROP FALSE EXIT THEN
+    DUP 0< IF 2* 0= EXIT THEN 0x4131000000000000 F64< ;
+\ An object's primitive converts as if the argument had been given.
+: _JS-AFTER-PRIMITIVE  ( code -- code' )
+    DUP [CHAR] T = OVER [CHAR] s = OR IF DROP [CHAR] S EXIT THEN
+    DUP [CHAR] i = IF DROP [CHAR] I THEN ;
+: _JS-CONVERT-PRIM  ( value code ctx -- value' )
+    >R CASE
+        [CHAR] T OF DUP _JS-NULLISH? IF JS-E-TYPE THROW THEN R@ _JS-TO-STRING ENDOF
+        [CHAR] S OF R@ _JS-TO-STRING ENDOF
+        [CHAR] s OF DUP IF R@ _JS-TO-STRING THEN ENDOF
+        [CHAR] I OF R@ _JS-AS-NUM _JS-INTEGER R@ _JS-NUM ENDOF
+        [CHAR] i OF DUP IF R@ _JS-AS-NUM _JS-INTEGER R@ _JS-NUM THEN ENDOF
+        [CHAR] N OF R@ _JS-AS-NUM R@ _JS-NUM ENDOF
+        [CHAR] P OF R@ _JS-AS-NUM DUP _JS-CODE-POINT? 0= IF JS-E-RANGE THROW THEN R@ _JS-NUM ENDOF
+    ENDCASE R> DROP ;
+: _JS-RUN-BITS  ( argc kernel variadic? ctx -- number )
+    >R IF OVER R@ ROT EXECUTE SWAP CELLS NEGATE R@ _JS-STACK +!
+    ELSE R@ SWAP >R _JS-POP-BITS R> R@ SWAP EXECUTE THEN R> _JS-NUM ;
+: _JS-RUN-VALUES  ( argc kernel variadic? ctx -- value )
+    >R IF OVER R@ ROT EXECUTE SWAP CELLS NEGATE R@ _JS-STACK +!
+    ELSE OVER 0 R@ _JS-SLOT-ADDR @ -ROT R@ SWAP >R _JS-POP-ARGS R> R@ SWAP EXECUTE THEN R> DROP ;
+: _JS-NATIVE-RUN  ( record argc ctx -- )
+    >R SWAP DUP _JS-REC-SOURCE @ SWAP _JS-SIG DUP _JS-SIG-VARIADIC? SWAP 1+ C@
+    [CHAR] B = IF R@ _JS-RUN-BITS ELSE R@ _JS-RUN-VALUES THEN
+    R@ _JS-POP-CALLEE R> _JS-PUSH ;
+: _JS-NATIVE-STEP  ( record argc i ctx -- )
+    >R BEGIN 2DUP < 0= WHILE
+        2 PICK _JS-SIG OVER _JS-SLOT-CODE DUP [CHAR] - = IF DROP ELSE
+            2 PICK 2 PICK R@ _JS-SLOT-ADDR DUP @ _JS-OBJECT? IF
+                @ SWAP _JS-STRING-CODE? IF _JS-HINT-STRING ELSE _JS-HINT-NUMBER THEN
+                _JO-NATIVE-ARG R@ _JS-NEXT-OP 4 PICK 32 LSHIFT 4 PICK OR OVER _JS-AUX !
+                5 PICK SWAP _JS-DATA ! R> _JS-QUEUE-PRIMITIVE DROP 2DROP EXIT THEN
+            DUP @ ROT R@ _JS-CONVERT-PRIM SWAP ! THEN 1+
+    REPEAT DROP R> _JS-NATIVE-RUN ;
+: _JX-NATIVE-ARG  ( instruction ctx -- )
+    >R R@ _JS-POP OVER _JS-AUX @ DUP 32 RSHIFT SWAP 0xFFFFFFFF AND
+    3 PICK _JS-DATA @ DUP _JS-SIG 2 PICK _JS-SLOT-CODE _JS-AFTER-PRIMITIVE 4 PICK SWAP R@ _JS-CONVERT-PRIM
+    3 PICK 3 PICK R@ _JS-SLOT-ADDR ! >R 2SWAP 2DROP R> -ROT 1+ R> _JS-NATIVE-STEP ;
+' _JX-NATIVE-ARG _JO-NATIVE-ARG _JS-OP!
+: _JN-CONVERTING  ( argc construct? fn this ctx -- )
+    >R ROT DROP SWAP _JS-DATA @ ROT
+    OVER _JS-SIG DUP _JS-SIG-VARIADIC? IF DROP ELSE _JS-SIG-ARGS TUCK R@ _JS-ARGC! THEN
+    ROT OVER 0 R@ _JS-SLOT-ADDR ! 0 R> _JS-NATIVE-STEP ;
+: _JS-CONVERTING:  ( kernel length "record" "name" "signature" -- )
+    0 SWAP _JS-NATIVE: ['] _JN-CONVERTING _JS-LAST-RECORD @ !
+    _JS-LAST-RECORD @ _JS-REC-SOURCE TUCK ! HERE BL WORD C@ 1+ ALLOT SWAP CELL+ ! ;
 
 \ Kernels on binary64 bits.
 0x7FF0000000000000 CONSTANT _JS-F64-INF
@@ -378,8 +425,6 @@ _JS-SLOT: _JS-RS-RANDOM
     DUP _JS-RS-RANDOM SWAP _JS-REALM-SLOT DUP @ IF NIP @ _JS-HEADER + EXIT THEN
     8 ROT _JS-STRING-SPACE TUCK SWAP ! _JS-HEADER +
     DT-NOW-MS 0x9E3779B97F4A7C15 * 1 OR OVER ! ;
-\ A variadic kernel reads the top ARGC operand cells.
-: _JS-ARGS-BASE  ( argc ctx -- addr )  _JS-STACK @ SWAP CELLS - ;
 \ Math.hypot: an infinity wins over NaN; the sum of squares is scaled by the
 \ largest magnitude.
 : _JM-ANY-INF  ( base argc -- flag )
@@ -440,25 +485,25 @@ _JS-SLOT: _JS-RS-RANDOM
 : _JK-TAN  ( x ctx -- r )  DROP _JM-TAN ;
 : _JK-TANH  ( x ctx -- r )  DROP _JM-TANH ;
 : _JK-TRUNC  ( x ctx -- r )  DROP F64TRUNC ;
-' _JK-ABS 1 1 _JS-NUMERIC: _JR-M-ABS abs        ' _JK-ACOS 1 1 _JS-NUMERIC: _JR-M-ACOS acos
-' _JK-ACOSH 1 1 _JS-NUMERIC: _JR-M-ACOSH acosh  ' _JK-ASIN 1 1 _JS-NUMERIC: _JR-M-ASIN asin
-' _JK-ASINH 1 1 _JS-NUMERIC: _JR-M-ASINH asinh  ' _JK-ATAN 1 1 _JS-NUMERIC: _JR-M-ATAN atan
-' _JK-ATANH 1 1 _JS-NUMERIC: _JR-M-ATANH atanh  ' _JK-ATAN2 2 2 _JS-NUMERIC: _JR-M-ATAN2 atan2
-' _JK-CBRT 1 1 _JS-NUMERIC: _JR-M-CBRT cbrt     ' _JK-CEIL 1 1 _JS-NUMERIC: _JR-M-CEIL ceil
-' _JK-CLZ32 1 1 _JS-NUMERIC: _JR-M-CLZ32 clz32  ' _JK-COS 1 1 _JS-NUMERIC: _JR-M-COS cos
-' _JK-COSH 1 1 _JS-NUMERIC: _JR-M-COSH cosh     ' _JK-EXP 1 1 _JS-NUMERIC: _JR-M-EXP exp
-' _JK-EXPM1 1 1 _JS-NUMERIC: _JR-M-EXPM1 expm1  ' _JK-FLOOR 1 1 _JS-NUMERIC: _JR-M-FLOOR floor
-' _JK-FROUND 1 1 _JS-NUMERIC: _JR-M-FROUND fround
-' _JK-F16ROUND 1 1 _JS-NUMERIC: _JR-M-F16ROUND f16round
-' _JK-HYPOT -1 2 _JS-NUMERIC: _JR-M-HYPOT hypot  ' _JK-IMUL 2 2 _JS-NUMERIC: _JR-M-IMUL imul
-' _JK-LOG 1 1 _JS-NUMERIC: _JR-M-LOG log        ' _JK-LOG1P 1 1 _JS-NUMERIC: _JR-M-LOG1P log1p
-' _JK-LOG10 1 1 _JS-NUMERIC: _JR-M-LOG10 log10  ' _JK-LOG2 1 1 _JS-NUMERIC: _JR-M-LOG2 log2
-' _JK-MAX -1 2 _JS-NUMERIC: _JR-M-MAX max       ' _JK-MIN -1 2 _JS-NUMERIC: _JR-M-MIN min
-' _JK-POW 2 2 _JS-NUMERIC: _JR-M-POW pow        ' _JK-RANDOM 0 0 _JS-NUMERIC: _JR-M-RANDOM random
-' _JK-ROUND 1 1 _JS-NUMERIC: _JR-M-ROUND round  ' _JK-SIGN 1 1 _JS-NUMERIC: _JR-M-SIGN sign
-' _JK-SIN 1 1 _JS-NUMERIC: _JR-M-SIN sin        ' _JK-SINH 1 1 _JS-NUMERIC: _JR-M-SINH sinh
-' _JK-SQRT 1 1 _JS-NUMERIC: _JR-M-SQRT sqrt     ' _JK-TAN 1 1 _JS-NUMERIC: _JR-M-TAN tan
-' _JK-TANH 1 1 _JS-NUMERIC: _JR-M-TANH tanh     ' _JK-TRUNC 1 1 _JS-NUMERIC: _JR-M-TRUNC trunc
+' _JK-ABS 1 _JS-CONVERTING: _JR-M-ABS abs B-N        ' _JK-ACOS 1 _JS-CONVERTING: _JR-M-ACOS acos B-N
+' _JK-ACOSH 1 _JS-CONVERTING: _JR-M-ACOSH acosh B-N  ' _JK-ASIN 1 _JS-CONVERTING: _JR-M-ASIN asin B-N
+' _JK-ASINH 1 _JS-CONVERTING: _JR-M-ASINH asinh B-N  ' _JK-ATAN 1 _JS-CONVERTING: _JR-M-ATAN atan B-N
+' _JK-ATANH 1 _JS-CONVERTING: _JR-M-ATANH atanh B-N  ' _JK-ATAN2 2 _JS-CONVERTING: _JR-M-ATAN2 atan2 B-NN
+' _JK-CBRT 1 _JS-CONVERTING: _JR-M-CBRT cbrt B-N     ' _JK-CEIL 1 _JS-CONVERTING: _JR-M-CEIL ceil B-N
+' _JK-CLZ32 1 _JS-CONVERTING: _JR-M-CLZ32 clz32 B-N  ' _JK-COS 1 _JS-CONVERTING: _JR-M-COS cos B-N
+' _JK-COSH 1 _JS-CONVERTING: _JR-M-COSH cosh B-N     ' _JK-EXP 1 _JS-CONVERTING: _JR-M-EXP exp B-N
+' _JK-EXPM1 1 _JS-CONVERTING: _JR-M-EXPM1 expm1 B-N  ' _JK-FLOOR 1 _JS-CONVERTING: _JR-M-FLOOR floor B-N
+' _JK-FROUND 1 _JS-CONVERTING: _JR-M-FROUND fround B-N
+' _JK-F16ROUND 1 _JS-CONVERTING: _JR-M-F16ROUND f16round B-N
+' _JK-HYPOT 2 _JS-CONVERTING: _JR-M-HYPOT hypot B-N*  ' _JK-IMUL 2 _JS-CONVERTING: _JR-M-IMUL imul B-NN
+' _JK-LOG 1 _JS-CONVERTING: _JR-M-LOG log B-N        ' _JK-LOG1P 1 _JS-CONVERTING: _JR-M-LOG1P log1p B-N
+' _JK-LOG10 1 _JS-CONVERTING: _JR-M-LOG10 log10 B-N  ' _JK-LOG2 1 _JS-CONVERTING: _JR-M-LOG2 log2 B-N
+' _JK-MAX 2 _JS-CONVERTING: _JR-M-MAX max B-N*       ' _JK-MIN 2 _JS-CONVERTING: _JR-M-MIN min B-N*
+' _JK-POW 2 _JS-CONVERTING: _JR-M-POW pow B-NN        ' _JK-RANDOM 0 _JS-CONVERTING: _JR-M-RANDOM random B-
+' _JK-ROUND 1 _JS-CONVERTING: _JR-M-ROUND round B-N  ' _JK-SIGN 1 _JS-CONVERTING: _JR-M-SIGN sign B-N
+' _JK-SIN 1 _JS-CONVERTING: _JR-M-SIN sin B-N        ' _JK-SINH 1 _JS-CONVERTING: _JR-M-SINH sinh B-N
+' _JK-SQRT 1 _JS-CONVERTING: _JR-M-SQRT sqrt B-N     ' _JK-TAN 1 _JS-CONVERTING: _JR-M-TAN tan B-N
+' _JK-TANH 1 _JS-CONVERTING: _JR-M-TANH tanh B-N     ' _JK-TRUNC 1 _JS-CONVERTING: _JR-M-TRUNC trunc B-N
 
 CREATE _JS-MATH-METHODS
     _JR-M-ABS , _JR-M-ACOS , _JR-M-ACOSH , _JR-M-ASIN , _JR-M-ASINH , _JR-M-ATAN , _JR-M-ATANH ,

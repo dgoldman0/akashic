@@ -4,7 +4,7 @@ This milestone runs 27 whole upstream directories of operator and statement test
 
 ## Accepted guest result
 
-Run `20261205-231323.338-0145` passed every required execution of the 1,198 files the engine runs, 2,219 executions in all, together with the other milestones and the local and stress checks, on MegaPad `95d0c6a3`. The unit took 439.5 seconds and peaked at 201 MiB.
+Run `20261206-000732.814-4675` passed every required execution of the 1,199 files the engine runs, 2,221 executions in all, together with the other milestones and the local and stress checks, on MegaPad `95d0c6a3`. The unit took 502.5 seconds and peaked at 209 MiB.
 
 | Directory below `test/language/` | Files run | Files excluded | Executions |
 | --- | ---: | ---: | ---: |
@@ -31,12 +31,12 @@ Run `20261205-231323.338-0145` passed every required execution of the 1,198 file
 | `expressions/unsigned-right-shift` | 44 | 1 | 87 |
 | `expressions/void` | 9 | 0 | 18 |
 | `statements/continue` | 22 | 2 | 44 |
-| `statements/do-while` | 31 | 5 | 61 |
+| `statements/do-while` | 32 | 4 | 63 |
 | `statements/for` | 88 | 297 | 171 |
 | `statements/labeled` | 10 | 14 | 16 |
 | `statements/switch` | 61 | 50 | 120 |
 
-The other 581 files need something the engine does not have yet. Each one is excluded by a rule that names it: a Test262 feature tag the file declares, such as `destructuring-binding` (286 files) or the class features (103), a flag such as `async`, or the file itself with its reason. The `with` statement accounts for 62 files, and 26 test BigInt remainder, shifts or bitwise operators. Of the 38 that waited for the `Math`, `Object`, `Function`, `Array` and `String` built-ins, 35 now run; one waits for `JSON`, one for `String.prototype.split` and one for `parseInt`. A rule that names a file or path must still select a listed file, so a rule left behind after its feature lands fails the unit.
+The other 580 files need something the engine does not have yet. Each one is excluded by a rule that names it: a Test262 feature tag the file declares, such as `destructuring-binding` (286 files) or the class features (103), a flag such as `async`, or the file itself with its reason. The `with` statement accounts for 62 files, and 26 test BigInt remainder, shifts or bitwise operators. Of the 38 that waited for the `Math`, `Object`, `Function`, `Array` and `String` built-ins, 36 now run; one waits for `JSON` and one for `parseInt`. A rule that names a file or path must still select a listed file, so a rule left behind after its feature lands fails the unit.
 
 Twelve shift files that iterate over many operand pairs need between 32 and 36 million guest steps each. They run with budgets of their own, 47 million steps, beside the 5 million that every other execution keeps.
 

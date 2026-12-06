@@ -3,3 +3,4 @@
 test/built-ins/Object/
 test/built-ins/Function/
 test/built-ins/Math/
+test/built-ins/String/

@@ -49,6 +49,8 @@ OPERATOR_STEP_LIMITS = {
     "test/built-ins/Math/pow/applying-the-exp-operator_A23.js": 13_000_000,
     "test/built-ins/Math/random/S15.8.2.14_A1.js": 19_000_000,
     "test/built-ins/Math/round/S15.8.2.15_A6.js": 66_000_000,
+    # Builds a 10,000-unit string one unit at a time, copying it each time.
+    "test/built-ins/String/prototype/repeat/repeat-string-n-times.js": 300_000_000,
 }
 
 

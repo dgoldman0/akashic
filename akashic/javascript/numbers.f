@@ -19,6 +19,9 @@ REQUIRE values.f
 : _JS-NATIVE-METHOD  ( object record ctx -- )
     >R DUP _JS-REC-NAME R@ _JS-COPY-NAME SWAP R@ _JS-NATIVE-FUNCTION -ROT SWAP
     _JS-ATTR-METHOD R> _JS-OWN-PROP! ;
+\ A table of records, ending in zero, becomes methods of OBJECT.
+: _JS-METHODS  ( object table ctx -- )
+    >R BEGIN DUP @ ?DUP WHILE 2 PICK SWAP R@ _JS-NATIVE-METHOD CELL+ REPEAT 2DROP R> DROP ;
 : _JS-NUMBER-CONSTANT  ( ctor bits addr len ctx -- ctor )
     DUP >R _JS-COPY-NAME SWAP R@ _JS-NUM SWAP 2 PICK R> _JS-FIXED-PROP ;
 : _JS-LINK-PROTO  ( ctor proto ctx -- ctor proto )
