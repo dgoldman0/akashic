@@ -2,6 +2,7 @@
 PROVIDED akashic-js-engine
 REQUIRE compiler.f
 REQUIRE descriptors.f
+REQUIRE arithmetic.f
 REQUIRE ../text/utf16.f
 
 \ The operand stack is an array of value cells.
@@ -70,6 +71,24 @@ REQUIRE ../text/utf16.f
         OVER _JS-HEADER + I 2* + W@ OVER _JS-HEADER + I 2* + W@ -
         DUP IF NIP NIP UNLOOP EXIT THEN DROP LOOP
     _JS-DATA @ SWAP _JS-DATA @ SWAP - ;
+: _JS-NUMBER-BINARY  ( lbits rbits op -- bits )
+    CASE _JO-MOD OF _JS-F64-REM ENDOF _JO-POW OF _JS-F64-POW ENDOF _JO-DIV OF F64/ ENDOF
+        >R R@ _JS-INT-BINARY R> ENDCASE ;
+\ BigInt exponentiation multiplies by repeated squaring. Division, remainder,
+\ shifts and the bitwise operators on BigInts need operations Akashic's
+\ bigint library does not have yet; >>> has no BigInt form.
+: _JS-BIG-POW  ( base exponent ctx -- result )
+    >R DUP _JS-AUX @ 0< IF JS-E-RANGE THROW THEN
+    DUP _JS-AUX NBI-LIMBS 1 > IF JS-E-RANGE THROW THEN
+    _JS-AUX DUP NBI-LIMBS IF 0 SWAP NBI-LIMB@ ELSE DROP 0 THEN
+    0x3FF0000000000000 R@ _JS-BIG-FROM-NUM -ROT
+    BEGIN DUP WHILE
+        DUP 1 AND IF ROT 2 PICK R@ _JS-BIG-MUL -ROT THEN
+        1 RSHIFT DUP IF SWAP DUP R@ _JS-BIG-MUL SWAP THEN
+    REPEAT 2DROP R> DROP ;
+: _JS-BIG-BINARY  ( left right op ctx -- result )
+    >R CASE _JO-POW OF R@ _JS-BIG-POW ENDOF _JO-SHR OF JS-E-TYPE THROW ENDOF
+        JS-E-UNSUPPORTED THROW ENDCASE R> DROP ;
 : _JS-BINARY-VALUES  ( left right op ctx -- )
     >R CASE
         _JO-ADD OF R@ _JS-ADD-VALUES ENDOF
@@ -88,14 +107,13 @@ REQUIRE ../text/utf16.f
                 -ROT SWAP R@ _JS-AS-NUM SWAP R@ _JS-AS-NUM ROT THEN
             CASE _JO-LT OF F64< ENDOF _JO-GT OF SWAP F64< ENDOF
                 _JO-LE OF F64<= ENDOF _JO-GE OF SWAP F64<= ENDOF JS-E-INTERNAL THROW ENDCASE R@ _JS-BOOL
-        ELSE -ROT SWAP R@ _JS-AS-NUM SWAP R@ _JS-AS-NUM ROT CASE
-            _JO-DIV OF F64/ ENDOF
-            JS-E-INTERNAL THROW ENDCASE R@ _JS-NUM THEN 0
+        ELSE 2 PICK 2 PICK _JS-BOTH-BIG? IF R@ _JS-BIG-BINARY ELSE
+            -ROT SWAP R@ _JS-AS-NUM SWAP R@ _JS-AS-NUM ROT _JS-NUMBER-BINARY R@ _JS-NUM THEN THEN 0
     ENDCASE R> _JS-PUSH ;
 
 : _JS-CLOSURE  ( code ctx -- function )
     >R JS-FUNCTION R@ _JS-PLAIN >R DUP R@ _JS-A ! R> SWAP
-    DUP _JS-DATA @ 2 AND 0= IF
+    DUP _JS-DATA @ 18 AND 0= IF
         OVER JS-OBJECT R@ _JS-PLAIN 2DUP S" constructor" R@ _JS-NAMED!
         SWAP S" prototype" R@ _JS-NAMED! THEN
     _JS-D @ ?DUP IF OVER S" name" R@ _JS-OWN-NAME! THEN
@@ -129,7 +147,7 @@ REQUIRE ../text/utf16.f
     _JS-LINK R@ _JS-TEMP OVER R@ _JS-DECL-HEAD
     DUP @ 3 PICK _JS-B @ SWAP _JS-FIND ?DUP IF NIP ELSE
         OVER _JS-DATA ! _JS-BINDING R@ _JS-NODE
-        2 PICK _JS-B @ OVER _JS-B ! 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR THEN OVER _JS-DATA !
+        2 PICK _JS-B @ OVER _JS-B ! 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR _JS-NONCONFIG OR THEN OVER _JS-DATA !
     THEN OVER _JS-B !
     SWAP _JS-C @ ?DUP IF R@ _JS-CLOSURE OVER _JS-C ! THEN R> DROP ;
 : _JS-INSTANTIATE-GLOBALS  ( scope ctx -- )
@@ -179,7 +197,7 @@ REQUIRE ../text/utf16.f
     DUP 2 AND IF DROP EXIT THEN NIP 1- S" eval" _JS-SPELLS? IF _JS-EVAL-THIS ELSE 0 THEN ;
 : _JS-CONSTRUCT  ( function ctx -- object )
     >R DUP _JS-DATA @ CASE
-        0 OF DUP _JS-A @ _JS-DATA @ 2 AND IF JS-E-TYPE THROW THEN ENDOF
+        0 OF DUP _JS-A @ _JS-DATA @ 18 AND IF JS-E-TYPE THROW THEN ENDOF
         _JS-FN-ERROR OF ENDOF  _JS-FN-NUMBER OF ENDOF  _JS-FN-DATE OF ENDOF
         _JS-FN-STRING OF ENDOF  _JS-FN-BOOLEAN OF ENDOF  _JS-FN-OBJECT OF ENDOF
         JS-E-TYPE THROW
@@ -429,7 +447,13 @@ REQUIRE ../text/utf16.f
     OVER ?DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND IF
         NIP NIP R@ _JS-GOBJECT @ SWAP R> _JS-GETTER EXIT THEN DROP THEN
     R@ _JS-REF-GET R> _JS-PUSH ;
+\ Strict code writes a name through its current binding, since a getter may
+\ have deleted the configurable global property the reference found.
+: _JS-FRESH-BINDING  ( a b ctx -- a' b )
+    >R DUP 2 AND 0= R@ _JS-STRICT @ AND IF OVER ?DUP IF _JS-DATA @ 40 AND 0= IF
+        NIP DUP 1- R@ _JS-LOOK DUP 0= IF JS-E-REFERENCE THROW THEN SWAP THEN THEN THEN R> DROP ;
 : _JS-PUT-REF  ( value a b ctx -- )
+    DUP >R _JS-FRESH-BINDING R>
     DUP _JS-HAS-ACCESSORS @ 0= IF _JS-WRITE EXIT THEN
     >R DUP 2 AND IF 2DUP 2 - SWAP R@ _JS-ACCESS-BINDING
     ELSE OVER DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF DROP 0 THEN THEN THEN
@@ -471,8 +495,10 @@ REQUIRE ../text/utf16.f
         DUP _JS-B @ SWAP _JS-DATA @ IF S" valueOf" ELSE S" toString" THEN
         R@ _JS-TRY-METHOD
     ELSE DROP THEN R> DROP ;
+: _JS-NUMERIC-OP?  ( op -- flag )
+    DUP _JO-SUB _JO-DIV 1+ WITHIN SWAP _JO-MOD _JO-BITXOR 1+ WITHIN OR ;
 : _JS-BINARY-CONVERTS?  ( left right op -- flag )
-    DUP _JO-ADD _JO-DIV 1+ WITHIN OVER _JO-LT _JO-GE 1+ WITHIN OR IF
+    DUP _JO-ADD _JO-DIV 1+ WITHIN OVER _JO-LT _JO-GE 1+ WITHIN OR OVER _JS-NUMERIC-OP? OR IF
         DROP _JS-OBJECT? SWAP _JS-OBJECT? OR EXIT THEN
     DUP _JO-EQ = SWAP _JO-NE = OR IF
         2DUP _JS-OBJECT? SWAP _JS-OBJECT? <> IF
@@ -497,7 +523,7 @@ REQUIRE ../text/utf16.f
         _JO-EQ OF F64= R@ _JS-BOOL ENDOF
         _JO-STRICTNE OF F64= 0= R@ _JS-BOOL ENDOF
         _JO-NE OF F64= 0= R@ _JS-BOOL ENDOF
-        JS-E-INTERNAL THROW
+        >R R@ _JS-NUMBER-BINARY _JS-BOX R>
     ENDCASE R> _JS-PUSH ;
 : _JS-BINARY  ( op ctx -- )
     >R R@ _JS-POP-VALUE R@ _JS-POP-VALUE SWAP ROT ( left right op )
@@ -507,25 +533,32 @@ REQUIRE ../text/utf16.f
         DUP _JO-ADD = OVER _JO-EQ = OR OVER _JO-NE = OR IF DROP
             _JS-HINT-DEFAULT R@ _JS-QUEUE-PRIMITIVE _JS-HINT-DEFAULT
         ELSE SWAP _JS-HINT-NUMBER R@ _JS-QUEUE-PRIMITIVE
-            _JO-SUB _JO-DIV 1+ WITHIN IF _JO-LEFT-NUMERIC R@ _JS-NEXT-OP DROP THEN _JS-HINT-NUMBER THEN
+            _JS-NUMERIC-OP? IF _JO-LEFT-NUMERIC R@ _JS-NEXT-OP DROP THEN _JS-HINT-NUMBER THEN
         R> _JS-PRIMITIVE EXIT THEN
     R> _JS-BINARY-VALUES ;
 : _JS-UNARY-NUM  ( op ctx -- )
     >R R@ _JS-POP-VALUE DUP _JS-OBJECT? IF
         SWAP R@ _JS-NEXT-OP DROP _JS-HINT-NUMBER R> _JS-PRIMITIVE EXIT THEN
-    DUP _JS-TAG JS-BIGINT = IF SWAP _JO-NEG <> IF JS-E-TYPE THROW THEN R@ _JS-BIG-NEGATE
-    ELSE R@ _JS-AS-NUM SWAP _JO-NEG = IF 0x8000000000000000 XOR THEN R@ _JS-NUM THEN R> _JS-PUSH ;
+    DUP _JS-TAG JS-BIGINT = IF SWAP CASE _JO-NEG OF R@ _JS-BIG-NEGATE ENDOF
+        _JO-BITNOT OF R@ _JS-BIG-NEGATE 0xBFF0000000000000 R@ _JS-BIG-FROM-NUM R@ _JS-BIG-ADD ENDOF
+        JS-E-TYPE THROW ENDCASE
+    ELSE R@ _JS-AS-NUM SWAP CASE _JO-NEG OF 0x8000000000000000 XOR ENDOF
+        _JO-BITNOT OF _JS-TO-INT32 INVERT S>F64 ENDOF ENDCASE R@ _JS-NUM THEN R> _JS-PUSH ;
 
+\ A property access on null or undefined throws before its key converts.
 : _JS-PROPERTY-KEY  ( ctx -- )
-    >R R@ _JS-POP-VALUE DUP _JS-OBJECT? IF
+    >R R@ _JS-POP-VALUE R@ _JS-TOP DUP 0= SWAP _JS-V-NULL = OR IF JS-E-TYPE THROW THEN
+    DUP _JS-OBJECT? IF
         _JO-KEY R@ _JS-NEXT-OP DROP _JS-HINT-STRING R> _JS-PRIMITIVE EXIT THEN
     DUP _JS-TAG JS-SYMBOL <> IF R@ _JS-TO-STRING THEN R> _JS-PUSH ;
 \ An update pending a conversion keeps its reference in B and C.
-: _JS-WRITE-INCREMENT  ( postfix? a b primitive ctx -- )
-    >R DUP _JS-TAG JS-BIGINT = IF DUP 0x3FF0000000000000 R@ _JS-BIG-FROM-NUM R@ _JS-BIG-ADD
-    ELSE R@ _JS-AS-NUM DUP R@ _JS-NUM SWAP 0x3FF0000000000000 F64+ R@ _JS-NUM THEN
-    4 PICK IF OVER ELSE DUP THEN R@ _JS-PUSH NIP >R ROT DROP R> -ROT R> _JS-PUT-REF ;
-: _JS-UPDATE  ( postfix? ctx -- )
+\ An update's flags: 1 postfix, 2 decrement.
+: _JS-STEP-BITS  ( flags -- bits )  2 AND IF 0xBFF0000000000000 ELSE 0x3FF0000000000000 THEN ;
+: _JS-WRITE-INCREMENT  ( flags a b primitive ctx -- )
+    >R DUP _JS-TAG JS-BIGINT = IF DUP 4 PICK _JS-STEP-BITS R@ _JS-BIG-FROM-NUM R@ _JS-BIG-ADD
+    ELSE R@ _JS-AS-NUM DUP R@ _JS-NUM SWAP 4 PICK _JS-STEP-BITS F64+ R@ _JS-NUM THEN
+    4 PICK 1 AND IF OVER ELSE DUP THEN R@ _JS-PUSH NIP >R ROT DROP R> -ROT R> _JS-PUT-REF ;
+: _JS-UPDATE  ( flags ctx -- )
     >R R@ _JS-POP-REF R@ _JS-HAS-ACCESSORS @ 0= IF 2DUP R@ _JS-REF-GET DUP _JS-OBJECT? 0= IF
         R> _JS-WRITE-INCREMENT EXIT THEN DROP THEN
     _JO-UPDATE-NUMERIC R@ _JS-NEXT-OP >R ROT R@ _JS-DATA ! 2DUP R@ _JS-C ! R@ _JS-B !
@@ -585,7 +618,7 @@ REQUIRE ../text/utf16.f
     REPEAT NIP R> _JS-ENV ! ;
 
 \ Each opcode indexes the word that runs its instruction.
-96 CONSTANT _JS-OPCODES
+128 CONSTANT _JS-OPCODES
 CREATE _JS-OPS ( holds: xt( instruction ctx -- ) )  _JS-OPCODES CELLS ALLOT
 _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JS-OP!  ( xt opcode -- )  CELLS _JS-OPS + ! ;
@@ -607,8 +640,72 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-INIT  ( instruction ctx -- )  SWAP _JS-B @ SWAP _JS-INITIALIZE ;
 : _JX-SET  ( instruction ctx -- )
     NIP >R R@ _JS-POP-VALUE R@ _JS-POP-REF ROT DUP R@ _JS-PUSH -ROT R> _JS-PUT-REF ;
-: _JX-INC  ( instruction ctx -- )  NIP FALSE SWAP _JS-UPDATE ;
-: _JX-POSTINC  ( instruction ctx -- )  NIP TRUE SWAP _JS-UPDATE ;
+: _JX-INC  ( instruction ctx -- )  NIP 0 SWAP _JS-UPDATE ;
+: _JX-POSTINC  ( instruction ctx -- )  NIP 1 SWAP _JS-UPDATE ;
+: _JX-DEC  ( instruction ctx -- )  NIP 2 SWAP _JS-UPDATE ;
+: _JX-POSTDEC  ( instruction ctx -- )  NIP 3 SWAP _JS-UPDATE ;
+: _JX-BITNOT  ( instruction ctx -- )  NIP _JO-BITNOT SWAP _JS-UNARY-NUM ;
+: _JX-VOID  ( instruction ctx -- )  NIP >R R@ _JS-POP-VALUE DROP 0 R> _JS-PUSH ;
+: _JX-NIPREF  ( instruction ctx -- )
+    NIP >R R@ _JS-POP R@ _JS-POP DROP R@ _JS-POP DROP R> _JS-PUSH ;
+: _JS-NULLISH?  ( value -- flag )  DUP 0= SWAP _JS-V-NULL = OR ;
+: _JX-NOTNULLKEEP  ( instruction ctx -- )
+    >R R@ _JS-TOP _JS-NULLISH? IF DROP R@ _JS-POP DROP ELSE _JS-B @ R@ _JS-PC ! THEN R> DROP ;
+\ An optional chain's test pops the value, or the call entry, it tests and
+\ leaves the chain when that value is null or undefined.
+: _JX-OPTIONAL  ( instruction ctx -- )
+    >R R@ _JS-TOP _JS-NULLISH? IF DUP _JS-DATA @ BEGIN DUP WHILE R@ _JS-POP DROP 1- REPEAT DROP
+        _JS-B @ R@ _JS-PC ! ELSE DROP THEN R> DROP ;
+\ A for loop with lexical declarations gives each iteration a copy of its
+\ bindings, so a closure keeps the values of the iteration that made it.
+: _JX-COPY-ENV  ( instruction ctx -- )
+    NIP >R R@ _JS-ENV @ DUP _JS-A @ R@ _JS-ENTER-ENV OVER _JS-D @ OVER _JS-D !
+    SWAP _JS-B @ _JS-FIRST BEGIN DUP WHILE
+        DUP _JS-B @ OVER _JS-DATA @ 3 PICK _JS-B R@ _JS-ADD-ENTRY OVER _JS-C @ SWAP _JS-C !
+        _JS-A @ REPEAT 2DROP R> DROP ;
+
+\ HasProperty through the prototype chain, counting the length of arrays and
+\ strings, string indices and the realm's lazily made globals and methods.
+: _JS-HAS-PROPERTY  ( key obj ctx -- flag )
+    >R DUP _JS-TAG JS-ARRAY = IF OVER S" length" _JS-SPELLS? IF 2DROP R> DROP TRUE EXIT THEN THEN
+    DUP _JS-STRING-VALUE ?DUP IF 2 PICK SWAP _JS-STRING-FIELD? IF 2DROP R> DROP TRUE EXIT THEN THEN
+    DUP R@ _JS-GOBJECT @ = IF OVER R@ _JS-GLOBAL-BINDING IF 2DROP R> DROP TRUE EXIT THEN THEN
+    R> _JS-REALM-PROPERTY 0<> ;
+107 CONSTANT _JO-IN-KEYED
+\ key in object: the right operand must be an object; then the key becomes
+\ a property key, which may run its toString.
+: _JX-IN  ( instruction ctx -- )
+    NIP >R R@ _JS-POP-VALUE R@ _JS-POP-VALUE SWAP DUP _JS-OBJECT? 0= IF JS-E-TYPE THROW THEN
+    R@ _JS-PUSH _JO-IN-KEYED R@ _JS-NEXT-OP DROP _JS-HINT-STRING R> _JS-PRIMITIVE ;
+: _JX-IN-KEYED  ( instruction ctx -- )
+    NIP >R R@ _JS-POP DUP _JS-TAG JS-SYMBOL <> IF R@ _JS-TO-STRING THEN
+    R@ _JS-POP R@ _JS-HAS-PROPERTY R@ _JS-BOOL R> _JS-PUSH ;
+
+\ delete removes an own configurable property and reports success; strict
+\ code throws TypeError where it fails. A name can be deleted only as a
+\ configurable property of the global object.
+: _JS-REINDEX  ( index -- )
+    DUP _JS-AUX @ 1+ CELLS OVER _JS-HEADER + SWAP 0 FILL 0 OVER _JS-DATA ! _JS-INDEX-FILL ;
+: _JS-UNLINK  ( binding head-addr -- )
+    DUP @ _JS-INDEXED? IF @ DUP >R _JS-A ELSE 0 >R THEN
+    BEGIN DUP @ WHILE
+        2DUP @ = IF SWAP _JS-A @ SWAP ! R> ?DUP IF _JS-REINDEX THEN EXIT THEN
+        @ _JS-A REPEAT 2DROP R> DROP ;
+: _JS-DELETE-OWN  ( key object ctx -- flag )
+    >R DUP _JS-TAG JS-ARRAY = IF OVER S" length" _JS-SPELLS? IF 2DROP R> DROP FALSE EXIT THEN THEN
+    DUP _JS-STRING-VALUE ?DUP IF 2 PICK SWAP _JS-STRING-FIELD? IF 2DROP R> DROP FALSE EXIT THEN THEN
+    TUCK _JS-OWN ?DUP 0= IF DROP R> DROP TRUE EXIT THEN
+    DUP _JS-DATA @ _JS-NONCONFIG AND IF 2DROP R> DROP FALSE EXIT THEN
+    SWAP _JS-D _JS-UNLINK R> DROP TRUE ;
+: _JX-DELETE  ( instruction ctx -- )
+    NIP >R R@ _JS-POP DUP _JS-REF? 0= IF DROP _JS-V-TRUE R> _JS-PUSH EXIT THEN
+    R@ _JS-POP SWAP DUP 2 AND IF
+        2 - SWAP R@ _JS-TO-OBJECT R@ _JS-DELETE-OWN
+        DUP 0= R@ _JS-STRICT @ AND IF JS-E-TYPE THROW THEN
+    ELSE 1- OVER 0= IF 2DROP TRUE ELSE
+        R@ _JS-GOBJECT @ _JS-OWN OVER = IF DUP _JS-B @ R@ _JS-GOBJECT @ R@ _JS-DELETE-OWN NIP
+        ELSE DROP FALSE THEN THEN THEN
+    R@ _JS-BOOL R> _JS-PUSH ;
 : _JX-DUP  ( instruction ctx -- )
     NIP >R R@ _JS-TOP DUP _JS-REF? IF R@ _JS-STACK @ 2 CELLS - @ R@ _JS-PUSH THEN R> _JS-PUSH ;
 : _JX-DROP  ( instruction ctx -- )  NIP _JS-POP-VALUE DROP ;
@@ -636,6 +733,16 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
     NIP >R R@ _JS-POP R@ _JS-POP-VALUE SWAP R> _JS-PUSH-PROP-REF ;
 : _JX-DEFINE-KEY  ( instruction ctx -- )
     NIP >R R@ _JS-POP-VALUE R@ _JS-POP R@ _JS-TOP R> _JS-LITERAL-PROP! ;
+\ An object literal's get or set installs one half of an accessor property and
+\ keeps the other half that the same key already has.
+: _JS-LITERAL-ACCESSOR!  ( function key object setter? ctx -- )
+    >R -ROT 2DUP _JS-OWN ?DUP IF NIP NIP ELSE R@ _JS-NEW-PROP THEN
+    DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF 0 OVER _JS-D ! 0 OVER _JS-E ! 0 OVER _JS-C ! THEN
+    _JS-ACCESSOR 2 OR OVER _JS-DATA ! TRUE R> _JS-HAS-ACCESSORS !
+    SWAP IF _JS-E ELSE _JS-D THEN ! ;
+: _JX-DEFINE-ACCESSOR  ( instruction ctx -- )
+    >R R@ _JS-POP OVER _JS-B @ ?DUP 0= IF R@ _JS-POP THEN
+    ROT _JS-DATA @ R@ _JS-TOP SWAP R> _JS-LITERAL-ACCESSOR! ;
 : _JX-DEFINE  ( instruction ctx -- )
     >R _JS-B @ R@ _JS-POP-VALUE SWAP R@ _JS-TOP R> _JS-LITERAL-PROP! ;
 : _JX-APPEND  ( instruction ctx -- )  NIP >R R@ _JS-POP-VALUE R> _JS-ADD-ELEMENT ;
@@ -685,7 +792,8 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
     >R _JS-DATA @ R@ _JS-POP R@ _JS-POP SWAP ROT R> _JS-BINARY-VALUES ;
 
 : _JS-BINARY-OPS  ( -- )
-    _JO-GE 1+ _JO-ADD DO ['] _JX-BINARY I _JS-OP! LOOP ['] _JX-BINARY _JO-INSTANCEOF _JS-OP! ;
+    _JO-GE 1+ _JO-ADD DO ['] _JX-BINARY I _JS-OP! LOOP ['] _JX-BINARY _JO-INSTANCEOF _JS-OP!
+    _JO-BITXOR 1+ _JO-MOD DO ['] _JX-BINARY I _JS-OP! LOOP ;
 _JS-BINARY-OPS
 ' _JX-NOP _JO-NOP _JS-OP!                   ' _JX-LITERAL _JO-LITERAL _JS-OP!
 ' _JX-READ _JO-READ _JS-OP!                 ' _JX-READ-VALUE _JO-READ-VALUE _JS-OP!
@@ -720,6 +828,12 @@ _JS-BINARY-OPS
 ' _JX-LEFT-NUMERIC _JO-LEFT-NUMERIC _JS-OP!
 ' _JX-CONVERTED-ARG _JO-CONVERTED-ARG _JS-OP!
 ' _JX-CONVERTED-BINARY _JO-CONVERTED-BINARY _JS-OP!
+' _JX-IN _JO-IN _JS-OP!                     ' _JX-IN-KEYED _JO-IN-KEYED _JS-OP!
+' _JX-BITNOT _JO-BITNOT _JS-OP!             ' _JX-VOID _JO-VOID _JS-OP!
+' _JX-DELETE _JO-DELETE _JS-OP!             ' _JX-DEC _JO-DEC _JS-OP!
+' _JX-POSTDEC _JO-POSTDEC _JS-OP!           ' _JX-OPTIONAL _JO-OPTIONAL _JS-OP!
+' _JX-NIPREF _JO-NIPREF _JS-OP!             ' _JX-NOTNULLKEEP _JO-NOTNULLKEEP _JS-OP!
+' _JX-COPY-ENV _JO-COPY-ENV _JS-OP!       ' _JX-DEFINE-ACCESSOR _JO-DEFINE-ACCESSOR _JS-OP!
 
 : _JS-EXECUTE  ( ctx -- )
     >R BEGIN R@ _JS-PC @ ?DUP WHILE DUP _JS-A @ R@ _JS-PC ! R@ _JS-DISPATCH REPEAT R> DROP ;
@@ -744,7 +858,7 @@ _JS-BINARY-OPS
 \ one evaluation.
 : _JS-CLEAR-WORK  ( ctx -- )
     DUP _JS-NAMES @ FREE DUP _JS-NAMES 3 CELLS 0 FILL
-    DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL
+    DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL DUP _JS-UNARY-END 5 CELLS 0 FILL
     DUP _JS-STACK _JS-RESET-ARRAY DUP _JS-FRAMES _JS-RESET-ARRAY
     _JS-HANDLERS _JS-RESET-ARRAY ;
 : JS-VALUE  ( value -- payload tag )

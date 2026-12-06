@@ -38,11 +38,24 @@ REQUIRE ../text/utf16.f
 159 CONSTANT _JS-NE
 160 CONSTANT _JS-STRICT-EQ
 161 CONSTANT _JS-STRICT-NE
-162 CONSTANT _JS-PLUS-SET
+162 CONSTANT _JS-OP-SET
 163 CONSTANT _JS-LE
 164 CONSTANT _JS-GE
 165 CONSTANT _JS-QUOTED
 166 CONSTANT _JS-ESCAPED
+167 CONSTANT _JS-DEC
+168 CONSTANT _JS-SHL
+169 CONSTANT _JS-SAR
+170 CONSTANT _JS-SHR
+171 CONSTANT _JS-POW
+172 CONSTANT _JS-COALESCE
+173 CONSTANT _JS-OPTIONAL
+174 CONSTANT _JS-DO
+175 CONSTANT _JS-CONTINUE
+176 CONSTANT _JS-DELETE
+177 CONSTANT _JS-IN
+178 CONSTANT _JS-VOID
+179 CONSTANT _JS-WITH
 
 : _JS-DIGIT?  ( ch -- flag )  [CHAR] 0 [CHAR] 9 1+ WITHIN ;
 : _JS-ID-START?  ( ch -- flag )
@@ -108,9 +121,12 @@ REQUIRE ../text/utf16.f
             DUP S" const" _JS-SPELLS? IF DROP _JS-CONST EXIT THEN
             DUP S" catch" _JS-SPELLS? IF DROP _JS-CATCH EXIT THEN
             DUP S" case" _JS-SPELLS? IF DROP _JS-CASE EXIT THEN
+            DUP S" continue" _JS-SPELLS? IF DROP _JS-CONTINUE EXIT THEN
         ENDOF
         [CHAR] d OF
             DUP S" default" _JS-SPELLS? IF DROP _JS-DEFAULT EXIT THEN
+            DUP S" do" _JS-SPELLS? IF DROP _JS-DO EXIT THEN
+            DUP S" delete" _JS-SPELLS? IF DROP _JS-DELETE EXIT THEN
         ENDOF
         [CHAR] e OF
             DUP S" else" _JS-SPELLS? IF DROP _JS-ELSE EXIT THEN
@@ -123,6 +139,7 @@ REQUIRE ../text/utf16.f
         [CHAR] i OF
             DUP S" if" _JS-SPELLS? IF DROP _JS-IF EXIT THEN
             DUP S" instanceof" _JS-SPELLS? IF DROP _JS-INSTANCEOF EXIT THEN
+            DUP S" in" _JS-SPELLS? IF DROP _JS-IN EXIT THEN
         ENDOF
         [CHAR] l OF
             DUP S" let" _JS-SPELLS? IF DROP _JS-LET EXIT THEN
@@ -146,12 +163,14 @@ REQUIRE ../text/utf16.f
         ENDOF
         [CHAR] v OF
             DUP S" var" _JS-SPELLS? IF DROP _JS-VAR EXIT THEN
+            DUP S" void" _JS-SPELLS? IF DROP _JS-VOID EXIT THEN
         ENDOF
         [CHAR] w OF
             DUP S" while" _JS-SPELLS? IF DROP _JS-WHILE EXIT THEN
+            DUP S" with" _JS-SPELLS? IF DROP _JS-WITH EXIT THEN
         ENDOF
     ENDCASE
-    S" class continue debugger delete do enum export extends finally import in super void with yield await"
+    S" class debugger enum export extends finally import super yield await"
     _JS-LISTED? IF _JS-RESERVED ELSE _JS-ID THEN ;
 
 \ The name table gives each spelling in a compilation one string and its
@@ -275,26 +294,36 @@ REQUIRE ../text/utf16.f
     REPEAT
     2 PICK _JS-HEADER + - 2 PICK _JS-DATA ! ROT DROP R> _JS-STEP ;
 
+: _JS-TAKE?  ( ch ctx -- flag )
+    TUCK _JS-PEEK = IF _JS-STEP TRUE ELSE DROP FALSE THEN ;
+\ A compound assignment is one _JS-OP-SET token whose operand is the kind of
+\ its operator.
+: _JS-SET-OR  ( kind ctx -- operand kind )
+    [CHAR] = SWAP _JS-TAKE? IF _JS-OP-SET ELSE 0 SWAP THEN ;
 : _JS-PUNCT  ( ctx -- operand kind )
     DUP >R _JS-PEEK R@ _JS-STEP
-    DUP 127 U> IF JS-E-SYNTAX THROW THEN
-    DUP [CHAR] = = R@ _JS-PEEK [CHAR] > = AND IF DROP R> _JS-STEP 0 _JS-ARROW EXIT THEN
-    DUP [CHAR] + = R@ _JS-PEEK [CHAR] + = AND IF DROP R> _JS-STEP 0 _JS-INC EXIT THEN
-    DUP [CHAR] = = OVER [CHAR] ! = OR R@ _JS-PEEK [CHAR] = = AND IF
-        R@ _JS-STEP [CHAR] = = IF _JS-EQ ELSE _JS-NE THEN
-        R@ _JS-PEEK [CHAR] = = IF R@ _JS-STEP 2 + THEN
-    ELSE
-        DUP R@ _JS-PEEK = IF
-            DUP [CHAR] & = IF DROP _JS-WORD-AND R@ _JS-STEP THEN
-            DUP [CHAR] | = IF DROP _JS-WORD-OR R@ _JS-STEP THEN
-        THEN
-        R@ _JS-PEEK [CHAR] = = IF
-            DUP [CHAR] + = IF DROP _JS-PLUS-SET R@ _JS-STEP ELSE
-            DUP [CHAR] < = IF DROP _JS-LE R@ _JS-STEP ELSE
-            DUP [CHAR] > = IF DROP _JS-GE R@ _JS-STEP THEN THEN THEN
-        THEN
-    THEN R> DROP
-    DUP 0< OVER 0= OR IF JS-E-SYNTAX THROW THEN 0 SWAP ;
+    DUP 127 U> OVER 0= OR IF JS-E-SYNTAX THROW THEN
+    CASE
+        [CHAR] = OF [CHAR] > R@ _JS-TAKE? IF 0 _JS-ARROW ELSE [CHAR] = R@ _JS-TAKE? IF
+            [CHAR] = R@ _JS-TAKE? IF _JS-STRICT-EQ ELSE _JS-EQ THEN 0 SWAP
+            ELSE 0 [CHAR] = THEN THEN ENDOF
+        [CHAR] ! OF [CHAR] = R@ _JS-TAKE? IF
+            [CHAR] = R@ _JS-TAKE? IF _JS-STRICT-NE ELSE _JS-NE THEN ELSE [CHAR] ! THEN 0 SWAP ENDOF
+        [CHAR] + OF [CHAR] + R@ _JS-TAKE? IF 0 _JS-INC ELSE [CHAR] + R@ _JS-SET-OR THEN ENDOF
+        [CHAR] - OF [CHAR] - R@ _JS-TAKE? IF 0 _JS-DEC ELSE [CHAR] - R@ _JS-SET-OR THEN ENDOF
+        [CHAR] * OF [CHAR] * R@ _JS-TAKE? IF _JS-POW ELSE [CHAR] * THEN R@ _JS-SET-OR ENDOF
+        [CHAR] < OF [CHAR] < R@ _JS-TAKE? IF _JS-SHL R@ _JS-SET-OR ELSE
+            [CHAR] = R@ _JS-TAKE? IF 0 _JS-LE ELSE 0 [CHAR] < THEN THEN ENDOF
+        [CHAR] > OF [CHAR] > R@ _JS-TAKE? IF [CHAR] > R@ _JS-TAKE? IF _JS-SHR ELSE _JS-SAR THEN
+            R@ _JS-SET-OR ELSE [CHAR] = R@ _JS-TAKE? IF 0 _JS-GE ELSE 0 [CHAR] > THEN THEN ENDOF
+        [CHAR] & OF [CHAR] & R@ _JS-TAKE? IF _JS-WORD-AND ELSE [CHAR] & THEN R@ _JS-SET-OR ENDOF
+        [CHAR] | OF [CHAR] | R@ _JS-TAKE? IF _JS-WORD-OR ELSE [CHAR] | THEN R@ _JS-SET-OR ENDOF
+        [CHAR] ? OF [CHAR] ? R@ _JS-TAKE? IF _JS-COALESCE R@ _JS-SET-OR ELSE
+            R@ _JS-PEEK [CHAR] . = R@ _JS-SECOND _JS-DIGIT? 0= AND IF
+                R@ _JS-STEP 0 _JS-OPTIONAL ELSE 0 [CHAR] ? THEN THEN ENDOF
+        DUP [CHAR] / = OVER [CHAR] % = OR OVER [CHAR] ^ = OR
+        IF DUP R@ _JS-SET-OR ROT ELSE 0 OVER ROT THEN
+    ENDCASE R> DROP ;
 
 \ Each token holds its operand and whether a line terminator preceded it.
 : _JS-LEX  ( ctx -- )

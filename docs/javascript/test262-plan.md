@@ -49,4 +49,4 @@ The same run passed the original 11 Akashic regressions, including the counter o
 AKASHIC_TEST262_GROUP=starter python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine
 ```
 
-Without the variable the unit runs every accepted group, this selection and the [operator milestone](test262-operators.md) together.
+Without the variable the unit runs every accepted group: this selection, the [operator milestone](test262-operators.md) and the [language directories](test262-language.md). Each execution still begins from a fresh machine and realm; the unit builds that state once and runs each execution in a forked copy of it, as the language milestone describes.

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Count the guest steps Akashic's JavaScript engine takes.
 
-A Test262 execution runs as test_javascript_engine runs it: a fresh
-machine with 16 MiB of extended memory, a fresh realm with the Test262 host
-bindings and the pinned harness loaded as guest JavaScript.  Its figure is
-the steps of the test file's own JS-EVAL.  Harness loading is reported
-apart, summed over the selection.
+A Test262 execution runs as test_javascript_engine runs it: in a forked
+copy of a machine with 16 MiB of extended memory whose fresh realm has the
+Test262 host bindings and the pinned harness loaded as guest JavaScript.
+Its figure is the steps of the test file's own JS-EVAL.  Loading a realm
+with the harness is reported once.
 
 A stress script runs in a fresh realm without the harness.  Its figure is
 the steps of its JS-EVAL, and the growth of XMEM-HERE across that
 evaluation shows how much fresh memory it took from the allocator.
 
 Usage:
-  measure_javascript.py [--group starter|number|operators|all]
+  measure_javascript.py [--group starter|number|operators|language|all]
                         [--stress NAME[=COUNT] ...] [--json PATH]
 """
 
@@ -93,32 +93,24 @@ def open_realm(runtime, harness: bool) -> int:
     return total
 
 
-def cases(group: str):
-    os.environ["AKASHIC_TEST262_GROUP"] = group
-    import test_javascript_engine as tje
-    for param in tje.selected_cases():
-        path, mode, expected = param.values
-        yield path, mode, expected, tje.OPERATOR_STEP_LIMITS.get(path, 5_000_000)
-
-
 def measure_group(group: str) -> dict:
+    """Each execution's steps, from the same forked realm images the unit uses."""
+    import test_javascript_engine as tje
+    images = tje.RealmImages()
     rows = {}
-    harness_steps = 0
-    for path, mode, expected, budget in cases(group):
-        runtime = machine()
-        harness_steps += open_realm(runtime, mode != "raw")
-        source = (FIXTURES / path).read_bytes()
-        if mode == "strict":
-            source = b'"use strict";\n' + source
-        steps, report = evaluate(runtime, source, budget)
-        status = int(report.split()[-1]) if steps is not None else None
-        rows[f"{path}-{mode}"] = {"steps": steps, "status": status,
-                                  "expected": expected[0], "report": report[-120:]}
-        print(f"{steps if steps is not None else 'failed':>12} {status} {path}-{mode}", flush=True)
-    passed = sum(1 for row in rows.values() if row["status"] == row["expected"])
-    total = sum(row["steps"] or 0 for row in rows.values())
+    for param in tje.selected_cases(group):
+        path, mode, includes, expected = param.values
+        report = images.execute(path, mode, includes, tje.OPERATOR_STEP_LIMITS.get(path, 5_000_000))
+        status = int(report["result"].split()[-1])
+        ok = status == 0 if expected[0] is None else (report["name"], report["phase"]) == expected
+        rows[f"{path}-{mode}"] = {"steps": report["steps"], "status": status, "ok": ok}
+        print(f"{report['steps']:>12} {status} {path}-{mode}", flush=True)
+    runtime = machine()
+    harness_steps = open_realm(runtime, True)
+    passed = sum(1 for row in rows.values() if row["ok"])
+    total = sum(row["steps"] for row in rows.values())
     print(f"{group}: {passed}/{len(rows)} executions as expected, "
-          f"{total:,} case steps, {harness_steps:,} realm and harness steps")
+          f"{total:,} case steps; a realm with the harness takes {harness_steps:,} steps to load")
     return {"executions": rows, "case_steps": total, "harness_steps": harness_steps}
 
 
@@ -141,12 +133,12 @@ def measure_stress(name: str, count: int | None) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--group", choices=("starter", "number", "operators", "all"))
+    parser.add_argument("--group", choices=("starter", "number", "operators", "language", "all"))
     parser.add_argument("--stress", action="append", default=[], metavar="NAME[=COUNT]")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     report = {}
-    groups = ("starter", "operators") if args.group == "all" else (args.group,) if args.group else ()
+    groups = ("starter", "operators", "language") if args.group == "all" else (args.group,) if args.group else ()
     for group in groups:
         report[group] = measure_group(group)
     for item in args.stress:

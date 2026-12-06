@@ -1,0 +1,29 @@
+# Upstream directories at the pinned revision; each runs whole, apart from
+# the exclusions in test262-exclusions.txt.
+test/language/expressions/modulus/
+test/language/expressions/exponentiation/
+test/language/expressions/prefix-increment/
+test/language/expressions/prefix-decrement/
+test/language/expressions/postfix-increment/
+test/language/expressions/postfix-decrement/
+test/language/expressions/compound-assignment/
+test/language/expressions/logical-assignment/
+test/language/expressions/bitwise-and/
+test/language/expressions/bitwise-or/
+test/language/expressions/bitwise-xor/
+test/language/expressions/bitwise-not/
+test/language/expressions/left-shift/
+test/language/expressions/right-shift/
+test/language/expressions/unsigned-right-shift/
+test/language/expressions/comma/
+test/language/expressions/delete/
+test/language/expressions/in/
+test/language/expressions/void/
+test/language/expressions/conditional/
+test/language/expressions/optional-chaining/
+test/language/expressions/coalesce/
+test/language/statements/continue/
+test/language/statements/labeled/
+test/language/statements/do-while/
+test/language/statements/for/
+test/language/statements/switch/

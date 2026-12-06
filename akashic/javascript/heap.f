@@ -91,7 +91,14 @@ REQUIRE ../numeric/decimal.f
 17 CONSTANT _JS-BUCKET-COUNT
 \ The compiler's name table: its slots, probe mask and entry count.
 : _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
-: _JS-WS         ( ctx -- ws )  _JS-NAMES 3 CELLS + ;
+\ Compiler registers for one expression or statement: the last unary
+\ operator, && or || and ?? compiled, and labels awaiting their statement.
+: _JS-UNARY-END  ( ctx -- addr )  _JS-NAMES 3 CELLS + ;
+: _JS-LOGIC-END  ( ctx -- addr )  _JS-UNARY-END CELL+ ;
+: _JS-COALESCE-END ( ctx -- addr )  _JS-LOGIC-END CELL+ ;
+: _JS-PENDING-LABELS ( ctx -- addr )  _JS-COALESCE-END CELL+ ;
+: _JS-NO-IN      ( ctx -- addr )  _JS-PENDING-LABELS CELL+ ;
+: _JS-WS         ( ctx -- ws )  _JS-NO-IN CELL+ ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from

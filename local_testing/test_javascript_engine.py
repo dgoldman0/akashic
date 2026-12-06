@@ -1,6 +1,9 @@
 """Execute JavaScript source inside a headless Akashic guest."""
 
 from pathlib import Path
+import contextlib
+import io
+import json
 import os
 import re
 import struct
@@ -8,7 +11,7 @@ import struct
 import pytest
 
 from forth_snapshot import ForthSnapshot, program_output
-from native_forth import NativeForth
+from native_forth import NativeForth, SimulatorError, StackError
 
 
 FIXTURES = Path(__file__).parent / "fixtures/test262"
@@ -25,6 +28,18 @@ OPERATOR_STEP_LIMITS = {
     "test/language/expressions/multiplication/bigint-arithmetic.js": 20_000_000,
     "test/language/expressions/addition/bigint-toprimitive.js": 10_000_000,
     "test/language/expressions/multiplication/bigint-toprimitive.js": 10_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T1.js": 47_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T2.js": 47_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T3.js": 47_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T4.js": 47_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T1.js": 47_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T2.js": 47_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T3.js": 47_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T4.js": 47_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T1.js": 47_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T2.js": 47_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js": 47_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js": 47_000_000,
 }
 
 
@@ -67,20 +82,39 @@ def script(source, context="JA"):
     return f'S" {source}" {context} @ JS-EVAL REPORT'
 
 
-def evaluate_bytes(guest, source, max_steps=5_000_000):
+def evaluate_counted(guest, source, max_steps=5_000_000):
+    """Evaluate SOURCE in context JA and return its guest steps, the REPORT
+    line and the text it printed. The steps are those of JS-EVAL alone."""
+    runtime = guest.runtime
     address = int(run(guest, [f"{len(source)} ALLOCATE THROW U. CR"])[0])
     try:
-        guest.runtime.memory.write_bytes(address, source)
-        *messages, result = run(guest, [f"{address} {len(source)} JA @ JS-EVAL REPORT"], max_steps)
+        runtime.memory.write_bytes(address, source)
+        try:
+            steps = runtime.evaluate(f"{address} {len(source)} JA @ JS-EVAL\n".encode(),
+                                     source_name="program", step_budget=max_steps).semantic_steps
+            runtime.evaluate(b"REPORT\n", source_name="report", step_budget=1_000_000)
+        except (SimulatorError, StackError) as error:
+            guest.interrupted = True
+            tail = runtime.drain_uart_output().decode(errors="replace")[-2000:]
+            raise AssertionError(f"{type(error).__name__}: {error}\n{tail}") from error
+        *messages, result = [line.strip() for line in runtime.drain_uart_output().decode().splitlines()
+                             if line.strip()]
+        printed = []
         for message in messages:
             label, *units = message.split()
             assert label == "js-print", message
-            print(b"".join(int(unit).to_bytes(2, "little") for unit in units)
-                  .decode("utf-16-le", errors="surrogatepass"))
-        return result
+            printed.append(b"".join(int(unit).to_bytes(2, "little") for unit in units)
+                           .decode("utf-16-le", errors="surrogatepass"))
+        return steps, result, "".join(line + "\n" for line in printed)
     finally:
         if not guest.interrupted:
             run(guest, [f"{address} FREE"])
+
+
+def evaluate_bytes(guest, source, max_steps=5_000_000):
+    _, result, printed = evaluate_counted(guest, source, max_steps)
+    print(printed, end="")
+    return result
 
 
 def number(value):
@@ -259,87 +293,246 @@ def test_hashbang_ends_at_the_first_line_terminator(guest):
 
 
 
-# Ordinary runs guard every accepted group. AKASHIC_TEST262_GROUP picks one.
+# Ordinary runs guard every accepted group. AKASHIC_TEST262_GROUP picks one
+# group, or a path prefix such as test/language/expressions/modulus/ that
+# selects the matching files of every group.
 TEST262_GROUPS = {
-    "all": ("test262-starter.txt", "test262-operators.txt"),
+    "all": ("test262-starter.txt", "test262-operators.txt", "test262-language.txt"),
     "starter": ("test262-starter.txt",),
     "number": ("test262-operators.txt",),
     "operators": ("test262-operators.txt",),
+    "language": ("test262-language.txt",),
 }
+EXCLUSIONS = CASE_LISTS / "test262-exclusions.txt"
+
+
+def listed_paths(listing):
+    """A case list names files, or whole upstream directories ending in /."""
+    for line in (CASE_LISTS / listing).read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if line.endswith("/"):
+            yield from sorted(str(path.relative_to(FIXTURES)) for path in (FIXTURES / line).rglob("*.js")
+                              if "_FIXTURE" not in path.name)
+        else:
+            yield line
 
 
 def selected_paths(group):
-    if group not in TEST262_GROUPS:
-        raise ValueError(f"Unknown Test262 group {group!r}. Choose {', '.join(TEST262_GROUPS)}.")
+    if group in TEST262_GROUPS:
+        listings, prefix = TEST262_GROUPS[group], ""
+    elif "/" in group:
+        listings, prefix = TEST262_GROUPS["all"], group
+    else:
+        raise ValueError(f"Unknown Test262 group {group!r}. Choose {', '.join(TEST262_GROUPS)} or a path prefix.")
     paths = []
-    for listing in TEST262_GROUPS[group]:
-        for path in (CASE_LISTS / listing).read_text().splitlines():
+    for listing in listings:
+        for path in listed_paths(listing):
             # The A4 series in both pinned directories covers binary64 arithmetic.
             if group == "number" and "_A4_" not in Path(path).name:
                 continue
-            if path not in paths:
+            if path.startswith(prefix) and path not in paths:
                 paths.append(path)
     return paths
 
 
-def selected_cases():
-    for path in selected_paths(os.environ.get("AKASHIC_TEST262_GROUP", "all")):
+def metadata(source):
+    """The flags, includes, features and negative expectation of a test file."""
+    text = source.split(b"/*---", 1)[1].split(b"---*/", 1)[0].decode()
+
+    def items(key):
+        inline = re.search(rf"^{key}:\s*\[(.*?)\]", text, re.MULTILINE | re.DOTALL)
+        if inline:
+            return [item.strip() for item in inline[1].split(",") if item.strip()]
+        block = re.search(rf"^{key}:\s*\n((?:[ \t]+-.*\n?)+)", text, re.MULTILINE)
+        return [line.strip()[1:].strip() for line in block[1].splitlines()] if block else []
+
+    negative = re.search(r"^negative:\s+phase: (\w+)\s+type: (\w+)", text, re.MULTILINE)
+    assert bool(negative) == ("negative:" in text)
+    return items("flags"), items("includes"), items("features"), negative
+
+
+def exclusion_rules():
+    """Each rule names what a test needs and the engine lacks.
+
+    A rule matches a Test262 feature tag, a flag, an include, a path prefix
+    or one file. Its reason follows the colon."""
+    rules = []
+    for line in EXCLUSIONS.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        rule, reason = line.split(": ", 1)
+        kind, target = rule.split(" ", 1)
+        assert kind in ("feature", "flag", "include", "path", "file") and reason.strip(), line
+        rules.append((kind, target, reason))
+    return rules
+
+
+def exclusion(path, flags, includes, features, rules):
+    for kind, target, reason in rules:
+        if ((kind == "feature" and target in features) or (kind == "flag" and target in flags)
+                or (kind == "include" and target in includes)
+                or (kind == "path" and path.startswith(target)) or (kind == "file" and path == target)):
+            return f"{kind} {target}: {reason}"
+    return None
+
+
+def selected_cases(group=None, excluded=None):
+    """Every execution the group requires, apart from listed exclusions.
+
+    EXCLUDED, when given, collects each excluded path with its rule."""
+    rules = exclusion_rules()
+    for path in selected_paths(group or os.environ.get("AKASHIC_TEST262_GROUP", "all")):
         source = (FIXTURES / path).read_bytes()
-        metadata = source.split(b"/*---", 1)[1].split(b"---*/", 1)[0]
-        flags = re.search(rb"^flags: (.*)$", metadata, re.MULTILINE)
-        assert b"includes:" not in metadata, f"additional harness files required by {path}"
+        flags, includes, features, negative = metadata(source)
+        reason = exclusion(path, flags, includes, features, rules)
+        if reason:
+            if excluded is not None:
+                excluded[path] = reason
+            continue
         modes = ("ordinary", "strict")
-        if flags:
-            modes = {b"[raw]": ("raw",), b"[noStrict]": ("ordinary",),
-                     b"[onlyStrict]": ("strict",)}[flags[1].strip()]
-        negative = re.search(rb"^negative:\s+phase: (\w+)\s+type: (\w+)", metadata, re.MULTILINE)
-        assert bool(negative) == (b"negative:" in metadata)
-        expected = (0, 0) if not negative else (
-            {b"SyntaxError": 1, b"ReferenceError": 2}[negative[2]],
-            {b"parse": 1, b"runtime": 2}[negative[1]],
-        )
+        if "raw" in flags:
+            modes = ("raw",)
+        elif "noStrict" in flags:
+            modes = ("ordinary",)
+        elif "onlyStrict" in flags:
+            modes = ("strict",)
+        # A negative test names the error and the phase that reports it.
+        expected = (None, 0) if not negative else (negative[2], {"parse": 1, "runtime": 2}[negative[1]])
         for mode in modes:
-            yield pytest.param(path, mode, expected, id=f"{path}-{mode}")
+            yield pytest.param(path, mode, tuple(includes), expected, id=f"{path}-{mode}")
 
 
 @pytest.fixture
 def fresh_context(guest):
     run(guest, ["JA JOPEN"])
     try:
-        run(guest, ["""' JPRINT S" print" JA @ JS-BIND-HOST THROW"""])
-        assert evaluate_bytes(guest, b"$262 = { global: this };").split()[-1] == "0"
+        open_test262_realm(guest)
         yield guest
     finally:
         if not guest.interrupted:
             run(guest, ["JA @ JS-CLOSE"])
 
 
-def load_harness(guest):
-    for name in ("assert", "sta"):
-        result = evaluate_bytes(guest, (FIXTURES / f"harness/{name}.js").read_bytes())
-        assert result.split()[-1] == "0", f"Test262 harness/{name}.js failed to initialize: {result}"
+def open_test262_realm(guest):
+    run(guest, ["""' JPRINT S" print" JA @ JS-BIND-HOST THROW"""])
+    assert evaluate_bytes(guest, b"$262 = { global: this };").split()[-1] == "0"
 
 
-@pytest.fixture
-def realm(fresh_context, mode):
-    if mode != "raw":
-        load_harness(fresh_context)
-    return fresh_context
+def load_harness(guest, names=("assert.js", "sta.js")):
+    for name in names:
+        result = evaluate_bytes(guest, (FIXTURES / "harness" / name).read_bytes(), 50_000_000)
+        assert result.split()[-1] == "0", f"Test262 harness/{name} failed to initialize: {result}"
 
 
-@pytest.mark.parametrize("path,mode,expected", selected_cases())
-def test_test262_script(realm, path, mode, expected):
-    source = (FIXTURES / path).read_bytes()
-    if mode == "strict":
-        source = b'"use strict";\n' + source
-    result = evaluate_bytes(realm, source, OPERATOR_STEP_LIMITS.get(path, 5_000_000))
-    phase = run(realm, ["JA @ JS-ERROR-PHASE . CR"])[0]
-    assert (int(result.split()[-1]), int(phase)) == expected
-    if expected[0]:
-        span = run(realm, ["JA @ JERROR-NAME SWAP U. U. CR"])[0]
-        address, units = map(int, span.split())
-        name = realm.runtime.memory.read_bytes(address, 2 * units).decode("utf-16-le")
-        assert name == {1: "SyntaxError", 2: "ReferenceError"}[expected[0]]
+class RealmImages:
+    """Machines whose realms are ready for Test262 executions.
+
+    Every execution needs a fresh machine with a fresh realm, its host
+    bindings and, outside raw mode, the harness. That state is the same each
+    time, so it is built once per set of harness files, and each execution
+    runs in a forked copy of this process: the child starts from a
+    copy-on-write image of exactly that state and reports through a pipe.
+    One child runs at a time. A few images stay loaded, the most recently
+    used first.
+    """
+
+    KEEP = 4
+
+    def __init__(self):
+        self.images = {}
+        self.failures = {}
+
+    def image(self, harness):
+        """The loaded machine for HARNESS; a failed build fails every later use."""
+        if harness in self.failures:
+            raise AssertionError(self.failures[harness])
+        machine = self.images.pop(harness, None)
+        if machine is None:
+            try:
+                machine = NativeForth(("javascript/engine.f",), external_size=16 << 20,
+                                      prelude=PRELUDE + TEST262_HOST).shared()
+                machine.interrupted = False
+                run(machine, ["JA JOPEN"])
+                open_test262_realm(machine)
+                load_harness(machine, harness)
+            except AssertionError as error:
+                self.failures[harness] = f"realm image {harness} failed: {error}"[:4000]
+                raise
+            while len(self.images) >= self.KEEP:
+                self.images.pop(next(iter(self.images)))
+        self.images[harness] = machine
+        return machine
+
+    def execute(self, path, mode, includes, max_steps):
+        """Run one execution; return its REPORT line, error phase, error name and output."""
+        harness = () if mode == "raw" else ("assert.js", "sta.js", *includes)
+        machine = self.image(harness)
+        source = (FIXTURES / path).read_bytes()
+        if mode == "strict":
+            source = b'"use strict";\n' + source
+        reader, writer = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(reader)
+            try:
+                payload = json.dumps(self.child(machine, source, max_steps)).encode()
+            except BaseException as error:  # reported to the parent, which fails the test
+                payload = json.dumps({"failure": f"{type(error).__name__}: {error}"}).encode()
+            while payload:
+                payload = payload[os.write(writer, payload):]
+            os._exit(0)
+        os.close(writer)
+        chunks = []
+        while chunk := os.read(reader, 1 << 16):
+            chunks.append(chunk)
+        os.close(reader)
+        os.waitpid(pid, 0)
+        assert chunks, f"the execution of {path} ended without a report"
+        report = json.loads(b"".join(chunks))
+        assert "failure" not in report, f"{path}-{mode}: {report.get('failure')}"
+        return report
+
+    @staticmethod
+    def child(machine, source, max_steps):
+        steps, result, printed = evaluate_counted(machine, source, max_steps)
+        phase = int(run(machine, ["JA @ JS-ERROR-PHASE . CR"])[0])
+        name = None
+        if int(result.split()[-1]) and phase:
+            payload, tag = map(int, run(machine, ["JA @ JS-EXCEPTION SWAP U. . CR"])[0].split())
+            name = f"tag {tag}"
+            if tag == 6:
+                address, units = map(int, run(machine, ["JA @ JERROR-NAME SWAP U. U. CR"])[0].split())
+                name = machine.runtime.memory.read_bytes(address, 2 * units).decode("utf-16-le")
+        return {"steps": steps, "result": result, "phase": phase, "name": name, "printed": printed}
+
+
+@pytest.fixture(scope="module")
+def realm_images():
+    return RealmImages()
+
+
+@pytest.mark.parametrize("path,mode,includes,expected", selected_cases())
+def test_test262_script(realm_images, path, mode, includes, expected):
+    report = realm_images.execute(path, mode, includes, OPERATOR_STEP_LIMITS.get(path, 5_000_000))
+    print(report["printed"], end="")
+    status = int(report["result"].split()[-1])
+    detail = (f"{path}-{mode}: status {status} phase {report['phase']} name {report['name']}"
+              f" steps {report['steps']} printed {report['printed'][-200:]!r}")
+    if expected[0] is None:
+        assert (status, report["phase"]) == (0, 0), detail
+    else:
+        assert status and (report["name"], report["phase"]) == expected, detail
+
+
+def test_test262_exclusions_name_listed_files():
+    """A file or path exclusion names something a case list selects, so a
+    rule left behind after its feature lands shows up here."""
+    listed = selected_paths("all")
+    for kind, target, reason in exclusion_rules():
+        if kind in ("file", "path"):
+            assert any(path == target or (kind == "path" and path.startswith(target))
+                       for path in listed), f"{kind} {target} selects no listed file"
 
 
 def test_harness_assertions_and_script_modes(fresh_context, capsys):
