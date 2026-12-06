@@ -20,12 +20,12 @@ Create two contexts and evaluate the same counter factory in each. The factory r
 
 ## Using the first implementation
 
-Load `javascript/engine.f` in an Akashic guest. `JS-OPEN ( -- ctx status )` creates a context. `JS-EVAL ( addr len ctx -- payload tag status )` runs a Script synchronously. `JS-CLOSE ( ctx -- )` releases the context and its values. Each open or evaluation returns `JS-OK` on success. This Forth session creates a counter and calls it twice.
+Load `javascript/engine.f` in an Akashic guest. `JS-OPEN ( budget -- ctx status )` creates a context that may hold at most `budget` bytes of memory. `JS-EVAL ( addr len ctx -- payload tag status )` runs a Script synchronously. `JS-CLOSE ( ctx -- )` releases the context and its values. Each open or evaluation returns `JS-OK` on success. This Forth session creates a counter with a 1 MiB budget and calls it twice.
 
 ```forth
 REQUIRE javascript/engine.f
 VARIABLE COUNTERS
-JS-OPEN THROW COUNTERS !
+1048576 JS-OPEN THROW COUNTERS !
 S" const make = n => () => ++n; const next = make(0);" COUNTERS @ JS-EVAL THROW 2DROP
 S" next()" COUNTERS @ JS-EVAL THROW DROP F64>S .   \ prints 1
 S" next()" COUNTERS @ JS-EVAL THROW DROP F64>S .   \ prints 2
@@ -68,13 +68,21 @@ Every block the context takes from KDOS is a power of two from 4 KiB, because KD
 
 The collector runs during an evaluation as well as at its end. After a jump or a call it collects once the bytes allocated since the last collection exceed the bytes live after it, and at least 256 KiB. At that point every value the interpreter holds lies in a root: the globals, intrinsic constructors, result and pending exception, the running program, its environment and operand cells, each call frame's saved instruction, environment, callee and pending result, and each try handler. Marking works through an explicit gray list. The sweep reuses vacant slots and releases wholly vacant pages, and closing the context releases all its pages.
 
+## Memory budget
+
+The embedder gives each context a budget in bytes when it opens it, and the engine has no default of its own. The budget counts every byte the context holds from KDOS between `JS-OPEN` and `JS-CLOSE`: the context record, the heap pages, the operand, frame and handler arrays, and the compiler's scratch pages and name table while a compilation holds them. A budget too small for a new context makes `JS-OPEN` fail with `JS-E-MEMORY`, and the failed open holds nothing.
+
+A block that would take the context past its budget is refused. Growing the operand stack, the frames or the try handlers then raises a `RangeError` the script can catch, as does allocating a function's activation while entering it. Any other refused allocation ends the evaluation with `JS-E-MEMORY`. Either way the context stays usable, and the next evaluation starts with the memory its live data needs. When KDOS runs out of memory before the budget does, the same two outcomes follow.
+
+Collection keeps the budget in view. After each collection the context may allocate the larger of its live bytes and 256 KiB before the next one, but never more than half the room left in its budget, so garbage cannot crowd out live data that fits. The collector runs only at safe points, after a jump or a call, when every value lies in a root. An allocation between two safe points that would pass the budget is refused even when garbage could have made room for it: concatenating two large strings, building a large literal or compiling a large script in one step can end an evaluation that the same data spread over a loop would complete. KDOS does not join freed blocks, so a stack array that doubles leaves its smaller blocks free behind it, and the memory high-water mark can rise up to about twice the budget while the context never holds more than the budget at once.
+
 Deep recursion ends in a `RangeError` the script can catch. Failing to grow the operand, frame or handler array, or to allocate a function's activation while entering it, counts as exhausting the call stack. The handler collects the abandoned activations before it builds the error, and so does `JS-EVAL` when no handler catches it. Any other allocation failure ends the evaluation with `JS-E-MEMORY`.
 
 ## Verification
 
 The first Test262 milestone runs 11 upstream files on the native MegaPad simulator. Each run gets a fresh context. The ten ordinary scripts also run in strict mode and use the original upstream assertion code. The two-context counter additionally runs on MegaPad's instruction emulator, where the BIOS compiles the Forth library and reports the four answers over the serial port. The case list, per-mode outcomes and reproduction command are in the [milestone record](test262-plan.md).
 
-Five stress checks hold the core to bounded memory on the simulator's 16 MiB machine. One million additions in one script finish with XMEM-HERE 0.3 MB higher. A string built by 4,000 appends, whose intermediate strings total about 32 MB, ends 2.2 MB higher. One object gaining 2,000 properties and 20,000 short-lived objects gaining three each end 1.2 MB higher, and 20,000 iterations that each build two closures end 0.3 MB higher. Unbounded recursion ends in a `RangeError` the script catches; uncaught, `JS-EVAL` returns `JS-E-RANGE` with that error as its exception, and the context remains usable. `local_testing/measure_javascript.py` counts the guest steps of these scripts and of the Test262 selections.
+Five stress checks hold the core to bounded memory on the simulator's 16 MiB machine, each with a 12 MiB budget unless stated. One million additions in one script finish with XMEM-HERE 0.3 MB higher. A string built by 4,000 appends, whose intermediate strings total about 32 MB, ends 2.2 MB higher. One object gaining 2,000 properties and 20,000 short-lived objects gaining three each end 1.2 MB higher, and 20,000 iterations that each build two closures end 0.3 MB higher. Unbounded recursion in a context with a 2 MiB budget ends in a `RangeError` the script catches after 96.8M steps, with the memory high-water mark 2.1 MB higher, where it took all 8.3 MB free before the budget existed; a second exhaustion leaves free memory exactly where the first left it. Uncaught, `JS-EVAL` returns `JS-E-RANGE` with that error as its exception, and the context remains usable. Separate checks show that a budget too small for a context holds nothing, that a string outgrowing a 1 MiB budget ends only its own evaluation, that about 10 MB of short-lived objects pass through a 1 MiB budget, and that closing a context returns every byte it held. `local_testing/measure_javascript.py` counts the guest steps of these scripts and of the Test262 selections.
 
 The table compares the engine before this core, at Akashic `7a910967`, with the engine at `e9b09d16`, both on MegaPad `95d0c6a3`. Memory is the rise of XMEM-HERE during the evaluation; the earlier engine ran each failing script until it had taken the machine's free 8.3 MB.
 

@@ -21,7 +21,7 @@ STRESS_STEPS = {
     "string": 40_000_000,
     "properties": 770_000_000,
     "closures": 530_000_000,
-    "recursion": 200_000_000,
+    "recursion": 126_000_000,
 }
 OPERATOR_STEP_LIMITS = {
     "test/language/expressions/addition/bigint-arithmetic.js": 20_000_000,
@@ -43,9 +43,16 @@ OPERATOR_STEP_LIMITS = {
 }
 
 
+# The embedder gives each context its memory budget; these tests allow 12 MiB
+# unless a check needs a smaller one. JS-AVAILABLE counts free XMEM: the
+# untouched tail and every block on the free list.
 PRELUDE = (
     "VARIABLE JA VARIABLE JB",
-    ': JOPEN JS-OPEN ABORT" context allocation failed" SWAP ! ;',
+    "12582912 CONSTANT JBUDGET",
+    ': JOPEN-WITH SWAP JS-OPEN ABORT" context allocation failed" SWAP ! ;',
+    ": JOPEN JBUDGET SWAP JOPEN-WITH ;",
+    ": JS-AVAILABLE XMEM-LIMIT @ XMEM-HERE @ - XMEM-FL @",
+    "  BEGIN DUP WHILE DUP @ ROT + SWAP CELL+ @ REPEAT DROP ;",
     ": REPORT ROT U. SWAP . . CR ;",
 )
 TEST262_HOST = (
@@ -254,8 +261,6 @@ def test_line_terminators_comments_and_heap_backed_nesting(guest):
 
 def test_memory_failure_and_close_return_guest_storage(guest):
     rows = run(guest, [
-        ": JS-AVAILABLE XMEM-LIMIT @ XMEM-HERE @ - XMEM-FL @",
-        "  BEGIN DUP WHILE DUP @ ROT + SWAP CELL+ @ REPEAT DROP ;",
         # Taking each entire free extent exhausts the allocator without
         # fragmenting the shared machine's heap for subsequent contexts.
         ": JS-HOLD-ALL 0 BEGIN XMEM-FL @ ?DUP WHILE",
@@ -832,21 +837,66 @@ def test_a_closure_heavy_loop_collects_its_environments(fresh_context):
 
 
 def test_deep_recursion_ends_in_a_range_error(fresh_context):
-    # Each call takes a frame and an activation until memory runs out. The
-    # handler, or JS-EVAL when none catches it, collects the abandoned
-    # activations before it builds the RangeError, and the context stays usable.
+    # Each call takes a frame and an activation until the 2 MiB budget is
+    # spent, long before the machine's free memory runs out. The handler, or
+    # JS-EVAL when none catches it, collects the abandoned activations before
+    # it builds the RangeError, the stack arrays shrink back when the
+    # evaluation ends, and the context stays usable.
     realm = fresh_context
-    assert evaluate_bytes(realm, b"""
-        function down(n) { return down(n + 1) + 1; }
-        var caught = false;
-        try { down(0); } catch (e) { caught = e instanceof RangeError; }
-        caught;
-    """, STRESS_STEPS["recursion"]) == "1 4 0"
+    run(realm, ["JA @ JS-CLOSE 2097152 JA JOPEN-WITH"])
+    open_test262_realm(realm)
+    assert evaluate_bytes(realm, b"function down(n) { return down(n + 1) + 1; } var caught = false;") == UNDEFINED
+    recursion = b"try { down(0); } catch (e) { caught = e instanceof RangeError; } caught;"
+    before = xmem_here(realm)
+    assert evaluate_bytes(realm, recursion, STRESS_STEPS["recursion"]) == "1 4 0"
+    # The context never holds more than its budget. KDOS does not join freed
+    # blocks, so the doubling stack arrays leave smaller free blocks behind,
+    # and the high-water mark can rise up to about twice the budget.
+    assert xmem_here(realm) - before < 4 << 20
+    # A second exhaustion leaves free memory exactly where the first left it.
+    available = int(run(realm, ["JS-AVAILABLE U. CR"])[0])
+    assert evaluate_bytes(realm, recursion, STRESS_STEPS["recursion"]) == "1 4 0"
+    assert int(run(realm, ["JS-AVAILABLE U. CR"])[0]) == available
     assert evaluate_bytes(realm, b"down(0)", STRESS_STEPS["recursion"]) == "0 0 8"
     assert run(realm, ["JA @ JS-ERROR-PHASE . CR"]) == ["2"]
     address, units = map(int, run(realm, ["JA @ JERROR-NAME SWAP U. U. CR"])[0].split())
     assert realm.runtime.memory.read_bytes(address, 2 * units).decode("utf-16-le") == "RangeError"
     assert evaluate_bytes(realm, b"caught && 1 + 1") == number(2)
+
+
+def test_a_budget_too_small_for_a_context_holds_nothing(guest):
+    # One budget cannot cover the context record, another not its first
+    # heap page; each open fails with JS-E-MEMORY and returns what it took.
+    rows = run(guest, [
+        "JS-AVAILABLE 64 JS-OPEN . . JS-AVAILABLE = . CR",
+        "JS-AVAILABLE 8192 JS-OPEN . . JS-AVAILABLE = . CR",
+    ])
+    assert rows == ["4 0 -1", "4 0 -1"]
+
+
+def test_an_allocation_over_the_budget_ends_only_its_evaluation(guest):
+    # A string that doubles each time outgrows a 1 MiB budget: JS-EVAL
+    # returns JS-E-MEMORY, the next evaluation runs normally, and closing
+    # the context returns every byte it held.
+    rows = run(guest, [
+        "JS-AVAILABLE 1048576 JA JOPEN-WITH",
+        script("var s = 'ab'; var rounds = 0; while (true) { s = s + s; rounds++; }"),
+        script("rounds > 10 && s.length > 1000 ? 1 + 1 : 0"),
+        "JA @ JS-CLOSE JS-AVAILABLE = . CR",
+    ], 50_000_000)
+    assert rows == ["0 0 4", number(2), "-1"]
+
+
+def test_garbage_many_times_the_budget_collects_within_it(guest):
+    # About 10 MB of short-lived objects and arrays pass through a 1 MiB
+    # budget: collection keeps half the remaining room in view, so only
+    # live data counts against the budget.
+    rows = run(guest, [
+        "1048576 JA JOPEN-WITH",
+        script("var t = 0; for (var i = 0; i < 20000; i++) { var p = {a: i, b: [i, i]}; t = t + p.b[1]; } t"),
+        "JA @ _JS-HELD @ 1048576 > . CR JA @ JS-CLOSE",
+    ], 2_000_000_000)
+    assert rows == [number(199990000), "0"]
 
 
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):

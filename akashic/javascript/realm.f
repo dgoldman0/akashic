@@ -14,9 +14,14 @@ REQUIRE date.f
     _JS-INFINITY R@ _JS-NUM 7 _JS-NONCONFIG OR _JS-NONENUM OR S" Infinity" R@ _JS-GLOBAL-PROP
     R@ _JS-GOBJECT @ 10 S" globalThis" R> _JS-GLOBAL-PROP ;
 
-: JS-OPEN  ( -- ctx status )
-    _JS-CTX-SIZE ALLOCATE IF DROP 0 JS-E-MEMORY EXIT THEN
-    DUP _JS-CTX-SIZE 0 FILL DUP >R _JS-WS
+\ The context record's share of KDOS memory: ALLOCATE adds an 8-byte prefix
+\ and rounds to 16 bytes. The budget counts it with every later block.
+_JS-CTX-SIZE 7 + -8 AND 8 + 15 + -16 AND CONSTANT _JS-CTX-BYTES
+: JS-OPEN  ( budget -- ctx status )
+    DUP _JS-CTX-BYTES U< IF DROP 0 JS-E-MEMORY EXIT THEN
+    _JS-CTX-SIZE ALLOCATE IF 2DROP 0 JS-E-MEMORY EXIT THEN
+    DUP _JS-CTX-SIZE 0 FILL TUCK _JS-LIMIT ! _JS-CTX-BYTES OVER _JS-HELD !
+    DUP >R _JS-WS
     DUP NWS-SIZE + 63 + -64 AND NDEC-WS-BYTES ROT NWS-INIT IF
         R> FREE 0 JS-E-MEMORY EXIT THEN
     _JS-MIN-BUDGET R@ _JS-BUDGET !

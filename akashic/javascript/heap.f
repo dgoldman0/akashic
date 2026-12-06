@@ -82,23 +82,28 @@ REQUIRE ../numeric/decimal.f
 : _JS-CALLING    ( ctx -- addr )  36 CELLS + ;
 : _JS-EXHAUSTED  ( ctx -- addr )  37 CELLS + ;
 : _JS-HAS-ACCESSORS ( ctx -- addr )  38 CELLS + ;
+\ Each field below adds one constant offset, computed from the field before
+\ it when the module loads.
 : _JS-CTORS      ( ctx -- addr )  39 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
-: _JS-WELL-KNOWN ( ctx -- addr )  _JS-CTORS JS-SYMBOL 1+ CELLS + ;
-: _JS-FPROTO     ( ctx -- addr )  _JS-WELL-KNOWN CELL+ ;
-: _JS-DCTOR      ( ctx -- addr )  _JS-FPROTO CELL+ ;
-: _JS-BUCKETS    ( ctx -- addr )  _JS-DCTOR CELL+ ;
+: _JS-WELL-KNOWN ( ctx -- addr )  [ 0 _JS-CTORS JS-SYMBOL 1+ CELLS + ] LITERAL + ;
+: _JS-FPROTO     ( ctx -- addr )  [ 0 _JS-WELL-KNOWN CELL+ ] LITERAL + ;
+: _JS-DCTOR      ( ctx -- addr )  [ 0 _JS-FPROTO CELL+ ] LITERAL + ;
+: _JS-BUCKETS    ( ctx -- addr )  [ 0 _JS-DCTOR CELL+ ] LITERAL + ;
 17 CONSTANT _JS-BUCKET-COUNT
 \ The compiler's name table: its slots, probe mask and entry count.
-: _JS-NAMES      ( ctx -- addr )  _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ;
+: _JS-NAMES      ( ctx -- addr )  [ 0 _JS-BUCKETS _JS-BUCKET-COUNT CELLS + ] LITERAL + ;
 \ Compiler registers for one expression or statement: the last unary
 \ operator, && or || and ?? compiled, and labels awaiting their statement.
-: _JS-UNARY-END  ( ctx -- addr )  _JS-NAMES 3 CELLS + ;
-: _JS-LOGIC-END  ( ctx -- addr )  _JS-UNARY-END CELL+ ;
-: _JS-COALESCE-END ( ctx -- addr )  _JS-LOGIC-END CELL+ ;
-: _JS-PENDING-LABELS ( ctx -- addr )  _JS-COALESCE-END CELL+ ;
-: _JS-NO-IN      ( ctx -- addr )  _JS-PENDING-LABELS CELL+ ;
-: _JS-WS         ( ctx -- ws )  _JS-NO-IN CELL+ ;
+: _JS-UNARY-END  ( ctx -- addr )  [ 0 _JS-NAMES 3 CELLS + ] LITERAL + ;
+: _JS-LOGIC-END  ( ctx -- addr )  [ 0 _JS-UNARY-END CELL+ ] LITERAL + ;
+: _JS-COALESCE-END ( ctx -- addr )  [ 0 _JS-LOGIC-END CELL+ ] LITERAL + ;
+: _JS-PENDING-LABELS ( ctx -- addr )  [ 0 _JS-COALESCE-END CELL+ ] LITERAL + ;
+: _JS-NO-IN      ( ctx -- addr )  [ 0 _JS-PENDING-LABELS CELL+ ] LITERAL + ;
+\ The bytes the context holds from KDOS and the budget its embedder set.
+: _JS-HELD       ( ctx -- addr )  [ 0 _JS-NO-IN CELL+ ] LITERAL + ;
+: _JS-LIMIT      ( ctx -- addr )  [ 0 _JS-HELD CELL+ ] LITERAL + ;
+: _JS-WS         ( ctx -- ws )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from
@@ -109,34 +114,44 @@ REQUIRE ../numeric/decimal.f
 4096 CONSTANT _JS-PAGE-BYTES
 : _JS-POW2-BLOCK  ( bytes -- block )
     _JS-PAGE-BYTES BEGIN 2DUP U> WHILE 2* REPEAT NIP ;
-: _JS-BLOCK  ( block -- addr )
-    16 - ALLOCATE IF DROP JS-E-MEMORY THROW THEN ;
+\ Every block counts against the context's budget while the context holds
+\ it. A block the budget or KDOS cannot give is JS-E-MEMORY.
+: _JS-ROOM-FOR?  ( bytes ctx -- flag )  DUP _JS-HELD @ ROT + SWAP _JS-LIMIT @ U> 0= ;
+: _JS-TAKE  ( block ctx -- addr )
+    2DUP _JS-ROOM-FOR? 0= IF 2DROP JS-E-MEMORY THROW THEN
+    OVER 16 - ALLOCATE IF DROP 2DROP JS-E-MEMORY THROW THEN -ROT _JS-HELD +! ;
+: _JS-GIVE  ( addr block ctx -- )  SWAP NEGATE SWAP _JS-HELD +! FREE ;
 
 \ Saved depths are offsets from an array's base, because growth moves it.
 \ Growth doubles the block or takes what is needed, whichever is larger.
 \ An array that cannot grow reports exhausted stack space, which the
 \ interpreter raises as a RangeError.
 10 CONSTANT _JS-E-EXHAUSTED
-: _JS-GROW  ( need array -- )
-    >R R@ @ R@ CELL+ @ - TUCK + 16 +
-    R@ 2 CELLS + @ R@ CELL+ @ - 16 + 2* MAX _JS-POW2-BLOCK 16 -
-    DUP ALLOCATE IF DROP 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
-    R@ CELL+ @ OVER 3 PICK CMOVE R@ CELL+ @ FREE
-    DUP R@ CELL+ ! TUCK + R@ 2 CELLS + ! + R> ! ;
-: _JS-ROOM  ( bytes array -- addr )
-    2DUP @ + OVER 2 CELLS + @ U> IF 2DUP _JS-GROW THEN
-    DUP @ -ROT +! ;
+: _JS-ARRAY-BLOCK  ( array -- block )  DUP 2 CELLS + @ SWAP CELL+ @ - 16 + ;
+: _JS-GROWN-BLOCK  ( need array -- block )
+    DUP @ OVER CELL+ @ - ROT + 16 + SWAP _JS-ARRAY-BLOCK 2* MAX _JS-POW2-BLOCK ;
+: _JS-GROW  ( need array ctx -- )
+    >R TUCK _JS-GROWN-BLOCK DUP R@ _JS-ROOM-FOR? 0= IF 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
+    DUP 16 - ALLOCATE IF DROP 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
+    OVER R@ _JS-HELD +! 2 PICK DUP @ OVER CELL+ @ - SWAP
+    DUP CELL+ @ 3 PICK 3 PICK CMOVE
+    DUP CELL+ @ IF DUP CELL+ @ OVER _JS-ARRAY-BLOCK R@ _JS-GIVE THEN DROP
+    ROT 2 PICK + 16 - 3 PICK 2 CELLS + ! OVER + 2 PICK ! SWAP CELL+ ! R> DROP ;
+: _JS-ROOM  ( bytes array ctx -- addr )
+    >R 2DUP @ + OVER 2 CELLS + @ U> IF 2DUP R@ _JS-GROW THEN
+    DUP @ -ROT +! R> DROP ;
 : _JS-DEPTH  ( array -- offset )  DUP @ SWAP CELL+ @ - ;
 : _JS-DEPTH!  ( offset array -- )  DUP CELL+ @ ROT + SWAP ! ;
-: _JS-RELEASE-ARRAY  ( array -- )  DUP CELL+ @ FREE 3 CELLS 0 FILL ;
+: _JS-RELEASE-ARRAY  ( array ctx -- )
+    OVER CELL+ @ IF OVER CELL+ @ 2 PICK _JS-ARRAY-BLOCK ROT _JS-GIVE ELSE DROP THEN 3 CELLS 0 FILL ;
 \ An array keeps its first block between evaluations and returns a larger one.
 \ A frame record holds seven cells and a try handler five; engine.f gives
 \ their fields.
 7 CELLS CONSTANT _JS-FRAME-BYTES
 5 CELLS CONSTANT _JS-HANDLER-BYTES
-: _JS-RESET-ARRAY  ( array -- )
-    DUP 2 CELLS + @ OVER CELL+ @ - _JS-PAGE-BYTES 16 - U> IF _JS-RELEASE-ARRAY EXIT THEN
-    DUP CELL+ @ SWAP ! ;
+: _JS-RESET-ARRAY  ( array ctx -- )
+    OVER 2 CELLS + @ 2 PICK CELL+ @ - _JS-PAGE-BYTES 16 - U> IF _JS-RELEASE-ARRAY EXIT THEN
+    DROP DUP CELL+ @ SWAP ! ;
 
 220 CONSTANT _JS-ENVIRONMENT
 221 CONSTANT _JS-BINDING
@@ -169,8 +184,9 @@ REQUIRE ../numeric/decimal.f
 : _JS-P-ROOM?  ( page -- flag )
     DUP _JS-P-FREE @ IF DROP TRUE EXIT THEN
     DUP CELL+ @ OVER _JS-P-SIZE @ + SWAP _JS-P-END @ U> 0= ;
+: _JS-PAGE-BLOCK  ( page -- block )  DUP _JS-P-END @ SWAP - 16 + ;
 : _JS-GROW-PAGE  ( slot class block ctx -- page )
-    >R DUP _JS-BLOCK TUCK + 16 - OVER _JS-P-END !
+    >R DUP R@ _JS-TAKE TUCK + 16 - OVER _JS-P-END !
     TUCK _JS-P-CLASS ! TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
     0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R> ! ;
 : _JS-PAGE-FOR  ( slot class ctx -- page )
@@ -194,7 +210,7 @@ REQUIRE ../numeric/decimal.f
 \ their compilation ends. A page holds a link, a next-slot pointer and its
 \ end address.
 : _JS-SCRATCH-PAGE  ( ctx -- page )
-    >R _JS-PAGE-BYTES DUP _JS-BLOCK TUCK + 16 - OVER _JS-P-END !
+    >R _JS-PAGE-BYTES DUP R@ _JS-TAKE TUCK + 16 - OVER _JS-P-END !
     DUP 3 CELLS + OVER CELL+ !  R@ _JS-SCRATCH @ OVER ! DUP R> _JS-SCRATCH ! ;
 : _JS-TEMP  ( kind ctx -- node )
     DUP _JS-SCRATCH @ ?DUP IF
@@ -203,7 +219,14 @@ REQUIRE ../numeric/decimal.f
     DUP CELL+ @ SWAP CELL+ _JS-HEADER SWAP +!
     DUP _JS-HEADER 0 FILL TUCK _JS-KIND ! ;
 : _JS-RELEASE-SCRATCH  ( ctx -- )
-    _JS-SCRATCH DUP @ 0 ROT ! BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP ;
+    >R R@ _JS-SCRATCH DUP @ 0 ROT ! BEGIN DUP WHILE
+        DUP @ SWAP DUP _JS-PAGE-BLOCK R@ _JS-GIVE REPEAT DROP R> DROP ;
+\ The compiler's name table is a block of two-cell slots.
+: _JS-NAMES-BLOCK  ( capacity -- block )  2* CELLS 16 + _JS-POW2-BLOCK ;
+: _JS-RELEASE-TABLE  ( table capacity ctx -- )
+    2 PICK IF >R _JS-NAMES-BLOCK R> _JS-GIVE ELSE 2DROP DROP THEN ;
+: _JS-RELEASE-NAMES  ( ctx -- )
+    >R R@ _JS-NAMES @ R@ _JS-NAMES CELL+ @ 1+ R@ _JS-RELEASE-TABLE R> _JS-NAMES 3 CELLS 0 FILL ;
 
 \ A value is one cell. A heap value is its node's address, which lies below
 \ 2^49. A Number holds its binary64 bits plus 2^49, with every NaN in the
@@ -386,15 +409,15 @@ REQUIRE ../numeric/decimal.f
         DUP _JS-SWEEP-PAGE ?DUP IF OVER _JS-P-SIZE @ * 3 ROLL + -ROT
             NIP DUP _JS-P-ROOM? OVER _JS-P-CLASS @ _JS-BUCKET-COUNT < AND
             IF DUP R@ _JS-INDEX-PAGE THEN
-        ELSE DUP @ 2 PICK ! FREE THEN
+        ELSE DUP @ 2 PICK ! DUP _JS-PAGE-BLOCK R@ _JS-GIVE THEN
     REPEAT DROP
-    0 R@ _JS-ALLOCATED ! _JS-MIN-BUDGET MAX R> _JS-BUDGET ! ;
+    0 R@ _JS-ALLOCATED ! _JS-MIN-BUDGET MAX R@ _JS-LIMIT @ R@ _JS-HELD @ - 2/ MIN R> _JS-BUDGET ! ;
 \ The interpreter collects only between instructions, after a jump or a
 \ call, when every value it holds lies in a root.
 : _JS-SAFEPOINT  ( ctx -- )
     DUP _JS-ALLOCATED @ OVER _JS-BUDGET @ U< IF DROP EXIT THEN _JS-COLLECT ;
 
 : JS-CLOSE  ( ctx -- )
-    DUP _JS-RELEASE-SCRATCH DUP _JS-NAMES @ FREE DUP _JS-STACK _JS-RELEASE-ARRAY
-    DUP _JS-FRAMES _JS-RELEASE-ARRAY DUP _JS-HANDLERS _JS-RELEASE-ARRAY
+    DUP _JS-RELEASE-SCRATCH DUP _JS-RELEASE-NAMES DUP _JS-STACK OVER _JS-RELEASE-ARRAY
+    DUP _JS-FRAMES OVER _JS-RELEASE-ARRAY DUP _JS-HANDLERS OVER _JS-RELEASE-ARRAY
     DUP @ BEGIN DUP WHILE DUP @ SWAP FREE REPEAT DROP FREE ;

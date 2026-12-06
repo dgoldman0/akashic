@@ -81,8 +81,12 @@ def evaluate(runtime, source: bytes, budget: int):
     return steps, report.strip()
 
 
-def open_realm(runtime, harness: bool) -> int:
-    forth(runtime, "JA JOPEN")
+# The unit gives the recursion check a 2 MiB budget; the others use JBUDGET.
+STRESS_BUDGETS = {"recursion": 2 << 20}
+
+
+def open_realm(runtime, harness: bool, budget: int | None = None) -> int:
+    forth(runtime, f"{budget} JA JOPEN-WITH" if budget else "JA JOPEN")
     forth(runtime, """' JPRINT S" print" JA @ JS-BIND-HOST THROW""")
     total, _ = evaluate(runtime, b"$262 = { global: this };", 5_000_000)
     if harness:
@@ -118,7 +122,7 @@ def measure_stress(name: str, count: int | None) -> dict:
     default, template = STRESS[name]
     count = default if count is None else count
     runtime = machine()
-    open_realm(runtime, False)
+    open_realm(runtime, False, STRESS_BUDGETS.get(name))
     _, before = forth(runtime, "XMEM-HERE @ U. CR")
     steps, report = evaluate(runtime, template.replace("N", str(count)).encode(), 10_000_000_000)
     _, after = forth(runtime, "XMEM-HERE @ U. CR")

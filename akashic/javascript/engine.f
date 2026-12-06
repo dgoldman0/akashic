@@ -7,8 +7,8 @@ REQUIRE ../text/utf16.f
 
 \ The operand stack is an array of value cells.
 : _JS-PUSH  ( value ctx -- )
-    _JS-STACK DUP @ OVER 2 CELLS + @ U< 0= IF 1 CELLS OVER _JS-GROW THEN
-    DUP @ ROT OVER ! CELL+ SWAP ! ;
+    DUP _JS-STACK DUP @ OVER 2 CELLS + @ U< 0= IF 1 CELLS OVER 3 PICK _JS-GROW THEN
+    NIP DUP @ ROT OVER ! CELL+ SWAP ! ;
 : _JS-POP  ( ctx -- value )
     _JS-STACK DUP @ 1 CELLS - 2DUP SWAP CELL+ @ < IF JS-E-INTERNAL THROW THEN
     TUCK SWAP ! @ ;
@@ -180,7 +180,7 @@ REQUIRE ../text/utf16.f
 : _JS-TOP-FRAME  ( ctx -- frame|0 )
     _JS-FRAMES DUP @ SWAP CELL+ @ OVER = IF DROP 0 ELSE _JS-FRAME-BYTES - THEN ;
 : _JS-SAVE-CALL  ( ctx -- frame )
-    >R _JS-FRAME-BYTES R@ _JS-FRAMES _JS-ROOM
+    >R _JS-FRAME-BYTES R@ _JS-FRAMES R@ _JS-ROOM
     R@ _JS-PC @ OVER !  R@ _JS-ENV @ OVER CELL+ !
     R@ _JS-HANDLERS _JS-DEPTH OVER 2 CELLS + !
     R@ _JS-STACK _JS-DEPTH OVER 3 CELLS + !  0 OVER 4 CELLS + !
@@ -594,7 +594,7 @@ REQUIRE ../text/utf16.f
 \ A try handler records its catch target, environment, operand and frame
 \ depths and strictness, one cell each.
 : _JS-TRY-HANDLER  ( target ctx -- )
-    >R _JS-HANDLER-BYTES R@ _JS-HANDLERS _JS-ROOM TUCK !
+    >R _JS-HANDLER-BYTES R@ _JS-HANDLERS R@ _JS-ROOM TUCK !
     R@ _JS-ENV @ OVER CELL+ !  R@ _JS-STACK _JS-DEPTH OVER 2 CELLS + !
     R@ _JS-FRAMES _JS-DEPTH OVER 3 CELLS + !  R> _JS-STRICT @ SWAP 4 CELLS + ! ;
 : _JS-TOP-HANDLER  ( ctx -- handler|0 )
@@ -857,10 +857,10 @@ _JS-BINARY-OPS
 \ The compiler's registers and the operand, frame and handler entries last
 \ one evaluation.
 : _JS-CLEAR-WORK  ( ctx -- )
-    DUP _JS-NAMES @ FREE DUP _JS-NAMES 3 CELLS 0 FILL
+    DUP _JS-RELEASE-NAMES
     DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL DUP _JS-UNARY-END 5 CELLS 0 FILL
-    DUP _JS-STACK _JS-RESET-ARRAY DUP _JS-FRAMES _JS-RESET-ARRAY
-    _JS-HANDLERS _JS-RESET-ARRAY ;
+    DUP _JS-STACK OVER _JS-RESET-ARRAY DUP _JS-FRAMES OVER _JS-RESET-ARRAY
+    DUP _JS-HANDLERS SWAP _JS-RESET-ARRAY ;
 : JS-VALUE  ( value -- payload tag )
     DUP _JS-TAG CASE
         JS-NUMBER OF _JS-UNBOX JS-NUMBER ENDOF
