@@ -126,6 +126,9 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 \ A built-in function's length and name stay virtual, read from its record,
 \ until a change makes them real properties.
 16 CONSTANT _JS-META-OWN
+\ An Array or String iterator carries a mark for its internal slots.
+32 CONSTANT _JS-ARRAY-ITER
+64 CONSTANT _JS-STRING-ITER
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from
 \ 4 KiB, because the extended-memory heap never joins free blocks: a freed

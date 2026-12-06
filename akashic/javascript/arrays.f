@@ -1,6 +1,6 @@
 \ Arrays: the constructor, Array.prototype and their methods.
 PROVIDED akashic-js-arrays
-REQUIRE strings.f
+REQUIRE iteration.f
 
 \ The top ARGC operand cells become an array's elements.
 : _JS-ELEMENTS!  ( argc array ctx -- )
@@ -32,14 +32,10 @@ _JS-NF-CTOR _JS-NF-OWN-OBJECT OR 1 _JS-NATIVE: _JR-ARRAY Array  ' _JN-ARRAY _JR-
 \ A relative index: a negative one counts back from LEN; the result lies in
 \ [0, LEN].
 : _JI-RELATIVE  ( n len ctx -- index )  >R _JS-UNBOX F64>S _JS-RELATIVE S>F64 R> _JS-NUM ;
-: _JI-UNSUPPORTED  ( ctx -- )  DROP JS-E-UNSUPPORTED THROW ;
-: _JI-SYM-ITERATOR  ( ctx -- symbol )  >R _JS-RS-SYM-ITERATOR S" Symbol.iterator" R> _JS-WELL-KNOWN-SYMBOL ;
 ' _JI-SYM-SPECIES 0 _JS-IK-PURE _JS-INTRINSIC: SymbolSpecies
 ' _JI-SYM-SPREADABLE 0 _JS-IK-PURE _JS-INTRINSIC: SymbolIsConcatSpreadable
 ' _JI-ARRAY-CREATE 1 _JS-IK-PURE _JS-INTRINSIC: ArrayCreate
 ' _JI-RELATIVE 2 _JS-IK-PURE _JS-INTRINSIC: RelativeIndex
-' _JI-UNSUPPORTED 0 _JS-IK-PURE _JS-INTRINSIC: Unsupported
-' _JI-SYM-ITERATOR 0 _JS-IK-PURE _JS-INTRINSIC: SymbolIterator
 
 \ ArraySpeciesCreate: an array, or what the constructor of an original array
 \ names through Symbol.species.
@@ -109,7 +105,18 @@ S"   if (items !== undefined && items !== null) {" JS+
 S"     var usingIterator = items[@SymbolIterator()];" JS+
 S"     if (usingIterator !== undefined && usingIterator !== null) {" JS+
 S"       if (!@IsCallable(usingIterator)) throw @TypeError();" JS+
-S"       @Unsupported();" JS+
+S"       var A = @IsConstructor(C) ? @Construct(C) : @ArrayCreate(0);" JS+
+S"       var iterator = @Call(usingIterator, items);" JS+
+S"       if (!@IsObject(iterator)) throw @TypeError();" JS+
+S"       var nextMethod = iterator.next;" JS+
+S"       for (var k = 0; ; k++) {" JS+
+S"         var next = @Call(nextMethod, iterator);" JS+
+S"         if (!@IsObject(next)) throw @TypeError();" JS+
+S"         if (next.done) { A.length = k; return A; }" JS+
+S"         var value = next.value;" JS+
+S"         try { @CreateDataProperty(A, k, mapping ? @Call(mapfn, thisArg, value, k) : value); }" JS+
+S"         catch (e) { @Call(@IteratorCloser(), undefined, iterator, true); throw e; }" JS+
+S"       }" JS+
 S"     }" JS+
 S"   }" JS+
 S"   var arrayLike = @ToObject(items);" JS+
@@ -530,9 +537,9 @@ S" })" JS+
 
 CREATE _JS-ARRAY-STATICS  _JR-A-FROM , _JR-A-ISARRAY , _JR-A-OF , 0 ,
 CREATE _JS-ARRAY-PROTO-METHODS
-    _JR-AP-AT , _JR-AP-CONCAT , _JR-AP-COPYWITHIN , _JR-AP-EVERY , _JR-AP-FILL , _JR-AP-FILTER ,
+    _JR-AP-AT , _JR-AP-CONCAT , _JR-AP-COPYWITHIN , _JR-AP-ENTRIES , _JR-AP-EVERY , _JR-AP-FILL , _JR-AP-FILTER ,
     _JR-AP-FIND , _JR-AP-FINDINDEX , _JR-AP-FINDLAST , _JR-AP-FINDLASTINDEX , _JR-AP-FLAT ,
-    _JR-AP-FLATMAP , _JR-AP-FOREACH , _JR-AP-INCLUDES , _JR-AP-INDEXOF , _JR-AP-JOIN ,
+    _JR-AP-FLATMAP , _JR-AP-FOREACH , _JR-AP-INCLUDES , _JR-AP-INDEXOF , _JR-AP-JOIN , _JR-AP-KEYS ,
     _JR-AP-LASTINDEXOF , _JR-AP-MAP , _JR-AP-POP , _JR-AP-PUSH , _JR-AP-REDUCE , _JR-AP-REDUCERIGHT ,
     _JR-AP-REVERSE , _JR-AP-SHIFT , _JR-AP-SLICE , _JR-AP-SOME , _JR-AP-SORT , _JR-AP-SPLICE ,
     _JR-AP-TOLOCALESTRING , _JR-AP-TOREVERSED , _JR-AP-TOSORTED , _JR-AP-TOSPLICED , _JR-AP-TOSTRING ,
@@ -542,7 +549,7 @@ CREATE _JS-ARRAY-PROTO-METHODS
 : _JS-MAKE-ARRAY  ( ctx -- proto )
     >R JS-ARRAY R@ _JS-NODE R@ _JS-OBJECT-PROTO OVER _JS-E ! DUP _JS-RS-ARRAY-PROTO R@ _JS-REALM-SLOT !
     _JR-ARRAY R@ _JS-NATIVE-FUNCTION SWAP R@ _JS-LINK-PROTO
-    DUP _JS-ARRAY-PROTO-METHODS R@ _JS-METHODS
+    DUP _JS-ARRAY-PROTO-METHODS R@ _JS-METHODS DUP R@ _JS-ARRAY-VALUES!
     R@ _JS-UNSCOPABLES R@ _JI-SYM-UNSCOPABLES ROT TRUE R@ _JS-READONLY-PROP
     DUP _JS-ARRAY-STATICS R@ _JS-METHODS
     JS-ARRAY R@ _JS-CTOR-SLOT !

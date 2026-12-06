@@ -80,6 +80,9 @@ OPERATOR_STEP_LIMITS = {
     "test/built-ins/Object/internals/DefineOwnProperty/nan-equivalence-define-own-property-reconfigure.js": 19_000_000,
     # Checks the cause property of all seven error constructors four ways.
     "test/built-ins/NativeErrors/cause_property_native_error.js": 11_000_000,
+    # Calls each Array.prototype method as a plain function, compiling the
+    # library source of every one.
+    "test/built-ins/Array/prototype/methods-called-as-functions.js": 19_800_000,
 }
 
 

@@ -106,6 +106,16 @@ REQUIRE lexer.f
 132 CONSTANT _JO-TEMPLATE-OBJECT
 133 CONSTANT _JO-ENTER-VAR
 134 CONSTANT _JO-SET-PROTO
+135 CONSTANT _JO-ITER-METHOD
+136 CONSTANT _JO-ITER-CALL
+137 CONSTANT _JO-ITER-GOT
+138 CONSTANT _JO-ITER-NEXT
+139 CONSTANT _JO-ITER-RESULT
+140 CONSTANT _JO-ITER-DONE
+141 CONSTANT _JO-ITER-VALUE
+142 CONSTANT _JO-ITER-CLOSE
+143 CONSTANT _JO-ITER-RETURN
+144 CONSTANT _JO-SET-UNDER
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -163,6 +173,9 @@ REQUIRE lexer.f
 61 CONSTANT _JP-BODY-END
 62 CONSTANT _JP-TEMPLATE-SPAN
 63 CONSTANT _JP-TAG-SPAN
+64 CONSTANT _JP-FOROF-END
+65 CONSTANT _JP-FOROF-LOOP-END
+66 CONSTANT _JP-FOROF-LHS
 
 \ Flow frames: a loop takes continue as well as break; a labelled statement
 \ other than a loop takes only break to its label; a switch takes break. A
@@ -519,8 +532,14 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 : _JS-IE-KIND  ( entry -- addr )  CELL+ ;
 : _JS-IE-XT  ( entry -- addr )  2 CELLS + ;
 : _JS-IE-ARITY  ( entry -- addr )  3 CELLS + ;
+: _JS-INTRINSIC-BODY  ( xt arity kind "name" -- )  , SWAP , , BL WORD C@ 1+ ALLOT ;
 : _JS-INTRINSIC:  ( xt arity kind "name" -- )
-    HERE _JS-INTRINSICS @ , _JS-INTRINSICS ! , SWAP , , BL WORD C@ 1+ ALLOT ;
+    HERE _JS-INTRINSICS @ , _JS-INTRINSICS ! _JS-INTRINSIC-BODY ;
+\ Finding an intrinsic walks the list from its newest entry. One that only
+\ library code written later calls joins the end instead, so compiling any
+\ other library function passes it by.
+: _JS-LAST-INTRINSIC  ( -- entry )  _JS-INTRINSICS BEGIN DUP @ WHILE @ REPEAT ;
+: _JS-LATE-INTRINSIC:  ( xt arity kind "name" -- )  HERE 0 , >R _JS-INTRINSIC-BODY R> _JS-LAST-INTRINSIC ! ;
 : _JS-INTRINSIC-ENTRY  ( name -- entry )
     _JS-INTRINSICS @ BEGIN DUP WHILE 2DUP 4 CELLS + COUNT _JS-SPELLS? IF NIP EXIT THEN @ REPEAT
     JS-E-INTERNAL THROW ;
@@ -865,8 +884,100 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     >R DUP _JS-D @ IF R@ _JS-BLOCK-END THEN
     DUP _JS-E @ R@ _JS-JUMP DUP _JS-B @ R@ _JS-MARK-LABEL _JO-DROP R@ _JS-OP
     _JS-RESIDUE-UNIT NEGATE R@ _JS-TRY-DEPTH +! _JS-A @ R> _JS-BREAK-TARGET ! ;
+\ for (target of e) S: the head is a for-of when a declaration's name, or a
+\ name, this or a group followed by member accesses and calls, comes before
+\ an unescaped of.
+: _JS-OF?  ( token -- flag )
+    DUP _JS-TOKEN-KIND _JS-ID <> IF DROP FALSE EXIT THEN
+    DUP _JS-C @ OVER _JS-AUX @ - 2 <> IF DROP FALSE EXIT THEN _JS-B @ S" of" _JS-SPELLS? ;
+: _JS-SKIP-TARGET  ( token -- token'|0 )
+    DUP _JS-TOKEN-KIND DUP _JS-ID = SWAP _JS-THIS = OR IF _JS-A @ ELSE
+        DUP _JS-TOKEN-KIND _JS-NESTING 1 <> IF DROP 0 EXIT THEN _JS-SKIP-GROUP THEN
+    BEGIN DUP _JS-TOKEN-KIND CASE
+        [CHAR] . OF _JS-A @ ?DUP 0= IF 0 EXIT THEN _JS-A @ ENDOF
+        [CHAR] [ OF _JS-SKIP-GROUP ENDOF
+        [CHAR] ( OF _JS-SKIP-GROUP ENDOF
+        DROP EXIT
+    ENDCASE AGAIN ;
+: _JS-FOR-OF?  ( ctx -- flag )
+    _JS-TOKEN @ DUP _JS-TOKEN-KIND DUP _JS-VAR = OVER _JS-LET = OR SWAP _JS-CONST = OR IF
+        _JS-A @ DUP _JS-TOKEN-KIND _JS-ID <> IF DROP FALSE EXIT THEN _JS-A @
+    ELSE _JS-SKIP-TARGET THEN _JS-OF? ;
+\ The head's record keeps the name (B) and kind (DATA: 8 var, 0 let, 1
+\ const, -1 a name, -2 another target). let and const evaluate the
+\ expression in a block that holds their name uninitialized. Another
+\ target's code comes first and runs after each step: the head jumps past it
+\ to the expression (E), it starts at C, and it ends by jumping to the body
+\ (D). An unescaped async cannot be the target's name.
+: _JS-COMPILE-FOR-OF  ( ctx -- )
+    >R _JS-LINK R@ _JS-TEMP R@ _JS-NEXT-KIND CASE
+        _JS-VAR OF R@ _JS-TAKE DROP 8 ENDOF  _JS-LET OF R@ _JS-TAKE DROP 0 ENDOF
+        _JS-CONST OF R@ _JS-TAKE DROP 1 ENDOF
+        R@ _JS-TOKEN @ DUP _JS-TOKEN-KIND _JS-ID = IF _JS-A @ _JS-OF? ELSE DROP FALSE THEN
+        IF -1 ELSE -2 THEN SWAP
+    ENDCASE OVER _JS-DATA !
+    DUP _JS-DATA @ -2 = IF
+        R@ _JS-LABEL DUP R@ _JS-JUMP OVER _JS-E ! R@ _JS-LABEL DUP R@ _JS-MARK-LABEL OVER _JS-C !
+        _JP-FOROF-LHS R@ _JS-PLAN 16 R> _JS-EXPR EXIT THEN
+    DUP _JS-DATA @ -1 = IF R@ _JS-TOKEN @ DUP _JS-C @ OVER _JS-AUX @ - 5 = SWAP _JS-B @ S" async" _JS-SPELLS? AND
+        IF JS-E-SYNTAX THROW THEN THEN
+    R@ _JS-TAKE-NAME OVER _JS-B ! DUP _JS-DATA @ DUP 0< IF
+        DROP DUP _JS-B @ R@ _JS-STRICT @ IF DUP _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN THEN
+        R@ _JS-USES-ARGUMENTS
+    ELSE OVER _JS-B @ SWAP DUP 8 = IF R@ _JS-DECLARE DROP ELSE
+        R@ _JS-BLOCK DROP R@ _JS-DECLARE DROP THEN THEN
+    R@ _JS-TAKE DROP _JP-FOROF-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-FOROF-LHS  ( record ctx -- )
+    >R R@ _JS-NEED-REF _JO-SET-UNDER R@ _JS-OP R@ _JS-NONREF
+    R@ _JS-LABEL DUP R@ _JS-JUMP OVER _JS-D ! DUP _JS-E @ R@ _JS-MARK-LABEL
+    R@ _JS-TAKE DROP _JP-FOROF-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+\ After each step the value goes to the target: a name, a new binding in a
+\ block entered for each iteration (the loop frame's D), or another
+\ target's code.
+: _JS-FOROF-TARGET  ( frame record ctx -- frame )
+    >R DUP _JS-DATA @ CASE
+        -2 OF DUP _JS-C @ R@ _JS-JUMP _JS-D @ R@ _JS-MARK-LABEL ENDOF
+        -1 OF _JS-B @ _JO-READ R@ _JS-NAME-OP _JO-SET-UNDER R@ _JS-OP ENDOF
+        8 OF _JS-B @ _JO-READ R@ _JS-NAME-OP _JO-SET-UNDER R@ _JS-OP ENDOF
+        DROP R@ _JS-BLOCK DROP DUP _JS-B @ TUCK SWAP _JS-DATA @ R@ _JS-DECLARE DROP
+        _JO-INIT R@ _JS-NAME-OP 1 OVER _JS-D ! 0
+    ENDCASE R> DROP ;
+\ The iterator record's three operand cells sit below a finally frame (F),
+\ whose handler closes the iterator when an exception leaves the body and
+\ whose block break, continue and return pass through when they leave the
+\ loop. Inside it the loop frame (L) keeps its continue label (E), the label
+\ an exhausted iterator jumps to (F) and the finally frame (AUX); a break of
+\ the loop itself closes the iterator at L's break label.
+: _JS-FOROF-END  ( record ctx -- )
+    >R [CHAR] ) R@ _JS-EXPECT R@ _JS-RVALUE DUP _JS-DATA @ 0 2 WITHIN IF R@ _JS-BLOCK-END THEN
+    _JO-ITER-METHOD R@ _JS-OP _JO-ITER-CALL R@ _JS-OP S" next" R@ _JS-COPY-NAME _JO-ITER-GOT R@ _JS-OPERAND
+    3 _JS-RESIDUE-UNIT * R@ _JS-TRY-DEPTH +!
+    R@ _JS-PENDING-LABELS @ 0 R@ _JS-PENDING-LABELS ! _JS-FINALLY-KIND R@ _JS-NEW-FLOW
+    SWAP R@ _JS-PENDING-LABELS ! R@ _JS-LABEL OVER _JS-E !
+    DUP _JS-E @ _JO-TRY R@ _JS-OPERAND 1 R@ _JS-TRY-DEPTH +! R@ _JS-LOOP-FLOW TUCK _JS-AUX !
+    R@ _JS-LABEL DUP 2 PICK _JS-E ! R@ _JS-MARK-LABEL R@ _JS-LABEL OVER _JS-F !
+    _JO-ITER-NEXT R@ _JS-OP S" done" R@ _JS-COPY-NAME _JO-ITER-RESULT R@ _JS-OPERAND
+    _JO-ITER-DONE R@ _JS-EMIT OVER _JS-F @ OVER _JS-B ! S" value" R@ _JS-COPY-NAME SWAP _JS-C !
+    _JO-ITER-VALUE R@ _JS-OP SWAP R@ _JS-FOROF-TARGET
+    _JP-FOROF-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R> _JS-PLAN ;
+\ After the body: the finally block, which closes the iterator unless the
+\ exception came from its own steps; a break's close; the exhausted exit;
+\ and the record's cells dropped.
+: _JS-FOROF-FINALLY  ( frame ctx -- )
+    >R DUP _JS-E @ R@ _JS-MARK-LABEL _JO-THROW R@ _JS-NODE _JO-LITERAL R@ _JS-OPERAND
+    _JS-B @ R@ _JS-MARK-LABEL _JO-FINALLY R@ _JS-EMIT R@ _JS-OWNER @ 0= 1 AND SWAP _JS-DATA !
+    _JO-ITER-CLOSE R@ _JS-OP _JO-DROP R@ _JS-OP
+    _JO-ENDFINALLY R@ _JS-EMIT R@ _JS-OWNER @ 0= 1 AND SWAP _JS-DATA ! R> DROP ;
+: _JS-FOROF-LOOP-END  ( frame ctx -- )
+    >R DUP _JS-D @ IF R@ _JS-BLOCK-END THEN DUP _JS-E @ R@ _JS-JUMP
+    -1 R@ _JS-TRY-DEPTH +! DUP _JS-AUX @ R@ _JS-FOROF-FINALLY R@ _JS-LABEL SWAP
+    DUP _JS-B @ R@ _JS-MARK-LABEL _JO-ENDTRY R@ _JS-OP _JO-ITER-RETURN R@ _JS-OP _JO-DROP R@ _JS-OP
+    OVER R@ _JS-JUMP DUP _JS-F @ R@ _JS-MARK-LABEL _JO-ENDTRY R@ _JS-OP
+    SWAP R@ _JS-MARK-LABEL _JO-DROP R@ _JS-OP _JO-DROP R@ _JS-OP _JO-DROP R@ _JS-OP
+    3 _JS-RESIDUE-UNIT * NEGATE R@ _JS-TRY-DEPTH +! _JS-AUX @ _JS-A @ R> _JS-BREAK-TARGET ! ;
 : _JS-COMPILE-FOR  ( ctx -- )
-    >R [CHAR] ( R@ _JS-EXPECT R@ _JS-FOR-IN? IF R> _JS-COMPILE-FOR-IN EXIT THEN R@ _JS-NEXT-KIND DUP _JS-LET = SWAP _JS-CONST = OR IF
+    >R [CHAR] ( R@ _JS-EXPECT R@ _JS-FOR-IN? IF R> _JS-COMPILE-FOR-IN EXIT THEN
+    R@ _JS-FOR-OF? IF R> _JS-COMPILE-FOR-OF EXIT THEN R@ _JS-NEXT-KIND DUP _JS-LET = SWAP _JS-CONST = OR IF
         R@ _JS-BLOCK DROP _JP-BLOCK-END R@ _JS-JOB R@ _JS-LOOP-FLOW 1 OVER _JS-AUX !
     ELSE R@ _JS-LOOP-FLOW THEN
     R@ _JS-LABEL OVER _JS-D ! R@ _JS-LABEL OVER _JS-E !
@@ -1193,6 +1304,8 @@ _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
 ' _JS-TEMPLATE-SPAN _JP-TEMPLATE-SPAN _JS-ACTION!  ' _JS-TAG-SPAN _JP-TAG-SPAN _JS-ACTION!
 ' _JS-SWITCH-CLAUSE _JP-CLAUSE _JS-ACTION!  ' _JS-CASE-BODY _JP-CASE-BODY _JS-ACTION!
 ' _JS-CLAUSE-STMTS _JP-SWITCH-END _JS-ACTION!
+' _JS-FOROF-END _JP-FOROF-END _JS-ACTION!   ' _JS-FOROF-LOOP-END _JP-FOROF-LOOP-END _JS-ACTION!
+' _JS-FOROF-LHS _JP-FOROF-LHS _JS-ACTION!
 
 \ Tokens, parser tasks and the name table expire with their compilation.
 : _JS-END-COMPILE  ( ctx -- )

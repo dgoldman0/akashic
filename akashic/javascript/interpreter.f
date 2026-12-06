@@ -306,12 +306,36 @@ REQUIRE ../text/utf16.f
     >R _JS-B @ _JS-UNBOX OVER R@ _JS-HOST-ARGV SWAP >R OVER R> R@ SWAP _JS-HOST-EXECUTE
     SWAP 2 + CELLS NEGATE R@ _JS-STACK +! R> _JS-PUSH ;
 
+\ The iteration intrinsics are made the first time a context needs each and
+\ kept in one node, which one realm slot holds: %IteratorPrototype% (A),
+\ %ArrayIteratorPrototype% (B), %StringIteratorPrototype% (C), the function
+\ that is both Array.prototype.values and its Symbol.iterator (D), a node of
+\ the hidden library functions the engine's own instructions call (E:
+\ IteratorClose in A), and a node of the keys of an iterator result (F: value
+\ in A, done in B). Every arguments object has the values function as its
+\ own Symbol.iterator; the iteration module supplies its word. A context's
+\ record grows by one cell for all of them.
+_JS-SLOT: _JS-RS-ITERATION
+: _JS-ITERATION  ( ctx -- node )
+    _JS-RS-ITERATION OVER _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP EXIT THEN
+    >R _JS-LINK SWAP _JS-NODE DUP R> ! ;
+\ The node the iteration node's field at OFFSET holds, made on first use.
+: _JS-ITER-PART  ( offset ctx -- node )
+    TUCK _JS-ITERATION + DUP @ ?DUP IF NIP NIP EXIT THEN >R _JS-LINK SWAP _JS-NODE DUP R> ! ;
+0 0 _JS-NATIVE: _JR-AP-VALUES values
+: _JS-ARRAY-VALUES  ( ctx -- fn )
+    DUP _JS-ITERATION _JS-D @ ?DUP IF NIP EXIT THEN
+    >R _JR-AP-VALUES R@ _JS-NATIVE-FUNCTION DUP R> _JS-ITERATION _JS-D ! ;
+: _JS-ARGS-ITERATOR!  ( object ctx -- )
+    >R R@ _JS-ARRAY-VALUES _JS-RS-SYM-ITERATOR S" Symbol.iterator" R@ _JS-WELL-KNOWN-SYMBOL ROT
+    _JS-ATTR-METHOD R> _JS-OWN-PROP! ;
 : _JS-ARGUMENTS  ( argc code ctx -- object|0 )
     >R DUP _JS-DATA @ 8 AND 0= IF 2DROP R> DROP 0 EXIT THEN
     S" arguments" R@ _JS-COPY-NAME SWAP _JS-B @ OVER SWAP _JS-FIND IF
         2DROP R> DROP 0 EXIT THEN
     266 R@ _JS-ENV @ _JS-B R@ _JS-ADD-ENTRY JS-OBJECT R@ _JS-PLAIN TUCK SWAP _JS-C !
     _JS-ARGS-OBJECT OVER _JS-AUX ! OVER S>F64 R@ _JS-NUM OVER S" length" R@ _JS-METHOD-PROP!
+    DUP R@ _JS-ARGS-ITERATOR!
     R@ _JS-STACK @ ROT BEGIN DUP WHILE 1- SWAP 1 CELLS - SWAP
         OVER @ OVER S>F64 R@ _JS-NUM-TEXT 4 PICK R@ _JS-LITERAL-PROP!
     REPEAT 2DROP R> DROP ;
@@ -737,6 +761,8 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
     >R _JS-C @ DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ R> _JS-PUSH ;
 : _JX-SET  ( instruction ctx -- )
     NIP >R R@ _JS-POP-VALUE R@ _JS-POP-REF ROT DUP R@ _JS-PUSH -ROT R> _JS-PUT-REF ;
+\ A value below a reference: for-of's target takes its value this way.
+: _JX-SET-UNDER  ( instruction ctx -- )  NIP >R R@ _JS-POP-REF R@ _JS-POP-VALUE -ROT R> _JS-PUT-REF ;
 : _JX-INC  ( instruction ctx -- )  NIP 0 SWAP _JS-UPDATE ;
 : _JX-POSTINC  ( instruction ctx -- )  NIP 1 SWAP _JS-UPDATE ;
 : _JX-DEC  ( instruction ctx -- )  NIP 2 SWAP _JS-UPDATE ;
@@ -926,6 +952,7 @@ _JS-BINARY-OPS
 ' _JX-GETPROP-VALUE _JO-GETPROP-VALUE _JS-OP!
 ' _JX-VALUE _JO-VALUE _JS-OP!               ' _JX-INIT _JO-INIT _JS-OP!
 ' _JX-SET _JO-SET _JS-OP!                   ' _JX-INC _JO-INC _JS-OP!
+' _JX-SET-UNDER _JO-SET-UNDER _JS-OP!
 ' _JX-POSTINC _JO-POSTINC _JS-OP!           ' _JX-DUP _JO-DUP _JS-OP!
 ' _JX-DROP _JO-DROP _JS-OP!                 ' _JX-NOT _JO-NOT _JS-OP!
 ' _JX-POS _JO-POS _JS-OP!                   ' _JX-NEG _JO-NEG _JS-OP!

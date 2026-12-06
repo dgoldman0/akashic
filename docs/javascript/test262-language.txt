@@ -35,3 +35,5 @@ test/language/statements/function/
 test/language/expressions/arrow-function/
 test/language/expressions/object/
 test/language/computed-property-names/
+test/language/statements/for-of/
+test/language/arguments-object/

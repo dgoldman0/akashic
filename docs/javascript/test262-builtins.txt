@@ -7,3 +7,6 @@ test/built-ins/String/
 test/built-ins/Array/
 test/built-ins/Error/
 test/built-ins/NativeErrors/
+test/built-ins/ArrayIteratorPrototype/
+test/built-ins/StringIteratorPrototype/
+test/built-ins/Iterator/prototype/Symbol.iterator/
