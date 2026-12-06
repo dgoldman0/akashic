@@ -2,7 +2,7 @@
 
 This milestone covers 11 upstream Test262 files for Akashic's headless JavaScript engine. The first file exercises the lexer's handling of a leading `#!` line in raw mode. The last program uses a loop, a branch, assignment and string conversion together. The paths in the case list are relative to Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. [Case list](test262-starter.txt) · [Upstream test tree](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test)
 
-Run `20261204-181023.203-090c` passed Akashic's existing 11 regression tests on the tree committed as `f9b1a514`, using MegaPad `95d0c6a3`. They cover the embedding contract, including context isolation and memory recovery. One of them already exercises the missing `const` initializer from the proposed selection in ordinary Script mode. The milestone result and its required modes are recorded below. [Akashic regression tests](../../local_testing/test_javascript_engine.py)
+Akashic's own regression tests cover the embedding contract, including context isolation and memory recovery, and one of them exercises the missing `const` initializer from this selection in ordinary Script mode. The milestone's required modes and results follow. [Akashic regression tests](../../local_testing/test_javascript_engine.py)
 
 ## Runner requirements
 
@@ -23,9 +23,9 @@ Run `20261204-181023.203-090c` passed Akashic's existing 11 regression tests on 
 
 Each file passes when the guest produces the specified completion in every required mode. For a negative file, the runner reads the guest exception's constructor name and checks the phase reported by the evaluator. A separate legal declaration exercises the successful path beside the missing-initializer case. The runner also checks that an assertion with unequal numbers throws a guest `Test262Error`, that strict mode rejects an undeclared write and that ordinary mode exposes that write on the global object.
 
-## Recorded results
+## Results
 
-Run `20261204-190549.715-95c5` exercised the 11 files at the pinned revision on MegaPad `95d0c6a3`. The table gives each path below `test/language/` and its guest completion. “Normal” means the program finished with no uncaught exception. A parse or runtime error is the expected passing outcome for the two negative cases.
+The table gives each of the 11 files by its path below `test/language/`, with its guest completion at the pinned revision. “Normal” means the program finished with no uncaught exception. A parse or runtime error is the expected passing outcome for the two negative cases.
 
 | Upstream file | Ordinary Script | Strict Script | Raw Script |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Run `20261204-190549.715-95c5` exercised the 11 files at the pinned revision on 
 
 All 21 executions used the guest Forth compiler and bytecode interpreter through `JS-EVAL`. The test host installed `print` and `$262.global` in fresh contexts. The selected files use synchronous global scripts. Facilities for modules, asynchronous agents and cross-realm tests remain outside this milestone. The simulator uses the original upstream fixture and harness bytes from the [fixture directory](../../local_testing/fixtures/test262/). Only the strict variant prepends the required directive.
 
-The same run passed the original 11 Akashic regressions, including the counter on the instruction emulator, and four additional host and language regression checks. From the fantasy-engine checkout, run the affected guest unit in the branch workspace with
+From the fantasy-engine checkout, run the affected guest unit in the branch workspace with
 
 ```sh
 AKASHIC_TEST262_GROUP=starter python3 -m fantasy_engine.testing run --workspace /dev/shm/akashic-javascript test_javascript_engine

@@ -4,7 +4,7 @@ This milestone runs the upstream `Object`, `Function`, `Math`, `String`, `Array`
 
 ## Accepted guest result
 
-Run `20261206-020545.952-a3fc` passed every required execution of the 7,382 files the engine runs, 14,625 executions in all, together with the starter, operator and language milestones and the local and stress checks, 17,226 Test262 executions in the default unit, on MegaPad `95d0c6a3`. The unit took 747.4 seconds and peaked at 228 MiB.
+The engine passes every required execution of the 7,487 files it runs, 14,825 executions in all.
 
 | Directory below `test/built-ins/` | Files run | Files excluded | Executions |
 | --- | ---: | ---: | ---: |
