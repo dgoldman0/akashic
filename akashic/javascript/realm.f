@@ -87,11 +87,15 @@ _JS-SLOT: _JS-RS-ERRORS  6 _JS-SLOT-COUNT +!
 \ A read or HasProperty walks the prototype chain, where an own binding or a
 \ virtual property, such as the length of an array used as a prototype,
 \ shadows what lies further up.
-: _JS-CHAIN@  ( key obj ctx -- value )
+\ A read answered by a binding finds its value, or the binding itself when it
+\ is an accessor, whose getter gives the value.
+: _JS-ANSWER  ( binding -- value FALSE | binding TRUE )
+    DUP _JS-DATA @ _JS-ACCESSOR AND IF TRUE EXIT THEN _JS-PROP-SLOT @ FALSE ;
+: _JS-CHAIN-FIND  ( key obj ctx -- value FALSE | binding TRUE )
     >R BEGIN DUP WHILE
-        2DUP _JS-OWN ?DUP IF NIP NIP _JS-PROP-SLOT @ R> DROP EXIT THEN
-        2DUP _JS-VIRTUAL ?DUP IF R@ _JS-VIRTUAL-DESC DROP R> DROP EXIT THEN
-        _JS-E @ REPEAT 2DROP R> DROP 0 ;
+        2DUP _JS-OWN ?DUP IF NIP NIP R> DROP _JS-ANSWER EXIT THEN
+        2DUP _JS-VIRTUAL ?DUP IF R@ _JS-VIRTUAL-DESC DROP R> DROP FALSE EXIT THEN
+        _JS-E @ REPEAT 2DROP R> DROP 0 FALSE ;
 : _JS-CHAIN-BINDING  ( key obj -- binding|0 )
     BEGIN DUP WHILE
         2DUP _JS-OWN ?DUP IF NIP NIP EXIT THEN 2DUP _JS-VIRTUAL IF 2DROP 0 EXIT THEN
@@ -100,20 +104,24 @@ _JS-SLOT: _JS-RS-ERRORS  6 _JS-SLOT-COUNT +!
     BEGIN DUP WHILE
         2DUP _JS-OWN IF 2DROP TRUE EXIT THEN 2DUP _JS-VIRTUAL IF 2DROP TRUE EXIT THEN
         _JS-E @ REPEAT 2DROP FALSE ;
-: _JS-PROP@  ( key obj ctx -- value )
+\ What a read of KEY from OBJ finds, in one walk: its value, or the accessor
+\ binding whose getter gives the value.
+: _JS-PROP-FIND  ( key obj ctx -- value FALSE | binding TRUE )
     >R DUP _JS-TAG DUP JS-NULL = SWAP JS-UNDEFINED = OR IF JS-E-TYPE THROW THEN
     DUP _JS-TAG JS-ARRAY = IF OVER S" length" _JS-SPELLS? IF
-        NIP _JS-DATA @ S>F64 R> _JS-NUM EXIT THEN THEN
+        NIP _JS-DATA @ S>F64 R> _JS-NUM FALSE EXIT THEN THEN
     DUP _JS-STRING-VALUE ?DUP IF 2 PICK S" length" _JS-SPELLS? IF
-        NIP NIP _JS-DATA @ 2/ S>F64 R> _JS-NUM EXIT THEN
+        NIP NIP _JS-DATA @ 2/ S>F64 R> _JS-NUM FALSE EXIT THEN
         2 PICK _JS-INDEX 2DUP SWAP _JS-DATA @ 2/ U< IF
             2* SWAP _JS-HEADER + + NIP NIP 2 R@ _JS-STRING-SPACE TUCK _JS-HEADER + SWAP W@ SWAP W!
-            R> DROP EXIT THEN 2DROP THEN
-    DUP _JS-TAG JS-FUNCTION = IF 2DUP _JS-VIRTUAL ?DUP IF R@ _JS-VIRTUAL-DESC DROP R> DROP EXIT THEN THEN
+            R> DROP FALSE EXIT THEN 2DROP THEN
+    DUP _JS-TAG JS-FUNCTION = IF 2DUP _JS-VIRTUAL ?DUP IF R@ _JS-VIRTUAL-DESC DROP R> DROP FALSE EXIT THEN THEN
     DUP _JS-OBJECT? 0= IF _JS-TAG R@ _JS-CTOR _JS-F @ THEN
     DUP R@ _JS-GOBJECT @ = IF OVER R@ _JS-GLOBAL-BINDING ?DUP IF
-        NIP NIP _JS-C @ R> DROP EXIT THEN THEN
-    R> _JS-CHAIN@ ;
+        NIP NIP R> DROP _JS-ANSWER EXIT THEN THEN
+    R> _JS-CHAIN-FIND ;
+\ A property's value without its getter: an accessor reads as undefined.
+: _JS-PROP@  ( key obj ctx -- value )  _JS-PROP-FIND IF _JS-PROP-SLOT @ THEN ;
 : _JS-NAMED@  ( obj addr len ctx -- value )
     DUP >R _JS-COPY-NAME SWAP R> _JS-PROP@ ;
 

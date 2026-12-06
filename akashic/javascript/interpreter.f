@@ -27,19 +27,24 @@ REQUIRE ../text/utf16.f
 : _JS-POP-REF  ( ctx -- a b )
     DUP _JS-POP DUP _JS-REF? 0= IF JS-E-REFERENCE THROW THEN SWAP _JS-POP SWAP ;
 : _JS-INHERITED?  ( name ctx -- flag )  _JS-GOBJECT @ _JS-E @ _JS-CHAIN? ;
-\ A name that no environment binds can still be a property the global object
+\ What a read of KEY from RECEIVER finds: its value, or the receiver and the
+\ accessor binding whose getter gives the value.
+: _JS-FIND-FROM  ( key receiver ctx -- value FALSE | receiver binding TRUE )
+    >R TUCK R> _JS-PROP-FIND IF TRUE ELSE NIP FALSE THEN ;
+\ What a read of a name finds through the binding it resolves to, whose
+\ getter, if it is an accessor, takes the global object as its receiver. A
+\ name that no environment binds can still be a property the global object
 \ inherits, which reads as a property of the global object.
-: _JS-INHERITED@  ( name ctx -- value )
-    >R DUP R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN R@ _JS-GOBJECT @ R> _JS-PROP@ ;
-: _JS-REF-GET  ( a b ctx -- value )
-    >R DUP 2 AND IF 2 - SWAP R> _JS-PROP@ EXIT THEN
-    OVER 0= IF NIP 1- R> _JS-INHERITED@ EXIT THEN DROP
-    DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ R> DROP ;
+: _JS-NAME-FIND  ( binding|0 name ctx -- value FALSE | receiver binding TRUE )
+    >R OVER IF DROP DUP _JS-DATA @ DUP _JS-ACCESSOR AND IF DROP R> _JS-GOBJECT @ SWAP TRUE EXIT THEN
+        2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ R> DROP FALSE EXIT THEN
+    NIP DUP R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN R@ _JS-GOBJECT @ R> _JS-FIND-FROM ;
+: _JS-REF-FIND  ( a b ctx -- value FALSE | receiver binding TRUE )
+    >R DUP 2 AND IF 2 - SWAP R> _JS-FIND-FROM EXIT THEN 1- R> _JS-NAME-FIND ;
+\ A reference's value without its getter: an accessor reads as undefined.
+: _JS-REF-GET  ( a b ctx -- value )  _JS-REF-FIND IF NIP _JS-PROP-SLOT @ THEN ;
 : _JS-POP-VALUE  ( ctx -- value )
     DUP _JS-POP DUP _JS-REF? IF OVER _JS-POP SWAP ROT _JS-REF-GET EXIT THEN NIP ;
-: _JS-READ-NAME  ( name ctx -- value )
-    2DUP _JS-LOOK ?DUP 0= IF _JS-INHERITED@ EXIT THEN NIP NIP
-    DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ ;
 
 : _JS-SET-BINDING  ( value binding ctx -- )
     >R DUP _JS-DATA @ DUP 2 AND 0= IF JS-E-REFERENCE THROW THEN
@@ -520,11 +525,10 @@ _JS-SLOT: _JS-RS-ITERATION
     DUP CELL+ @ R@ _JS-ENV !  DUP @ R@ _JS-PC !
     DUP 5 CELLS + @ R@ _JS-STRICT !  R@ _JS-FRAMES !  R> _JS-PUSH ;
 
-\ The accessor a read or write of KEY meets first along the prototype chain;
-\ a data property, virtual ones such as a string's length included, hides
-\ any accessor beyond it.
+\ The accessor a write of KEY meets first along the prototype chain; a data
+\ property, virtual ones such as a string's length included, hides any
+\ accessor beyond it.
 : _JS-ACCESS-BINDING  ( key receiver ctx -- binding|0 )
-    DUP _JS-HAS-ACCESSORS @ 0= IF 2DROP DROP 0 EXIT THEN
     >R DUP _JS-OBJECT? 0= IF
         DUP _JS-TAG JS-STRING = IF 2DUP _JS-STRING-FIELD? IF 2DROP R> DROP 0 EXIT THEN THEN
         _JS-TAG DUP JS-NULL = OVER JS-UNDEFINED = OR IF
@@ -533,15 +537,11 @@ _JS-SLOT: _JS-RS-ITERATION
 : _JS-GETTER  ( receiver binding ctx -- )
     >R _JS-D @ ?DUP IF R@ _JS-PUSH-CALLEE 0 FALSE R> _JS-INVOKE
     ELSE DROP 0 R> _JS-PUSH THEN ;
+\ A read searches once and calls the getter of an accessor it finds.
 : _JS-READ-PROPERTY  ( key receiver ctx -- )
-    >R 2DUP R@ _JS-ACCESS-BINDING ?DUP IF ROT DROP R> _JS-GETTER
-    ELSE R@ _JS-PROP@ R> _JS-PUSH THEN ;
+    >R TUCK R@ _JS-PROP-FIND IF R> _JS-GETTER ELSE NIP R> _JS-PUSH THEN ;
 : _JS-READ-REF  ( a b ctx -- )
-    >R DUP 2 AND IF 2 - SWAP R> _JS-READ-PROPERTY EXIT THEN
-    OVER ?DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND IF
-        NIP NIP R@ _JS-GOBJECT @ SWAP R> _JS-GETTER EXIT THEN DROP
-    ELSE DUP 1- R@ _JS-INHERITED? IF NIP 1- R@ _JS-GOBJECT @ R> _JS-READ-PROPERTY EXIT THEN THEN
-    R@ _JS-REF-GET R> _JS-PUSH ;
+    >R R@ _JS-REF-FIND IF R> _JS-GETTER ELSE R> _JS-PUSH THEN ;
 \ Strict code writes a name through its current binding, since a getter may
 \ have deleted the configurable global property the reference found.
 : _JS-FRESH-BINDING  ( a b ctx -- a' b )
@@ -562,9 +562,9 @@ _JS-SLOT: _JS-RS-ITERATION
     >R DUP _JS-TAG JS-FUNCTION <> IF DROP R> _JS-PUSH EXIT THEN
     R@ _JS-PUSH-CALLEE 0 FALSE R> _JS-INVOKE ;
 : _JS-TRY-METHOD  ( object addr len ctx -- )
-    >R R@ _JS-COPY-NAME OVER 2DUP R@ _JS-ACCESS-BINDING ?DUP IF
-        >R 2DROP R> _JO-GOT-METHOD R@ _JS-NEXT-OP 2 PICK SWAP _JS-B ! R> _JS-GETTER
-    ELSE R@ _JS-PROP@ R> _JS-GOT-METHOD THEN ;
+    >R R@ _JS-COPY-NAME OVER R@ _JS-PROP-FIND IF
+        _JO-GOT-METHOD R@ _JS-NEXT-OP 2 PICK SWAP _JS-B ! R> _JS-GETTER
+    ELSE R> _JS-GOT-METHOD THEN ;
 : _JS-ORDINARY-PRIMITIVE  ( object hint ctx -- )
     >R _JS-HINT-STRING =
     _JO-SECOND-METHOD R@ _JS-NEXT-OP 2 PICK OVER _JS-B ! OVER SWAP _JS-DATA !
@@ -581,10 +581,10 @@ _JS-SLOT: _JS-RS-ITERATION
     1 FALSE R> _JS-INVOKE ;
 : _JS-PRIMITIVE  ( value hint ctx -- )
     >R OVER _JS-OBJECT? 0= IF DROP R> _JS-PUSH EXIT THEN
-    R@ _JS-TO-PRIM-KEY 2 PICK 2DUP R@ _JS-ACCESS-BINDING ?DUP IF
-        >R 2DROP R> -ROT _JO-GOT-EXOTIC R@ _JS-NEXT-OP TUCK _JS-DATA !
+    R@ _JS-TO-PRIM-KEY 2 PICK R@ _JS-PROP-FIND IF
+        -ROT _JO-GOT-EXOTIC R@ _JS-NEXT-OP TUCK _JS-DATA !
         OVER SWAP _JS-B ! SWAP R> _JS-GETTER
-    ELSE R@ _JS-PROP@ R> _JS-EXOTIC THEN ;
+    ELSE R> _JS-EXOTIC THEN ;
 : _JS-SECOND-METHOD  ( instruction ctx -- )
     >R R@ _JS-TOP _JS-OBJECT? IF R@ _JS-POP DROP
         _JO-PRIMITIVE-DONE R@ _JS-NEXT-OP DROP
@@ -654,11 +654,15 @@ _JS-SLOT: _JS-RS-ITERATION
     >R DUP _JS-TAG JS-BIGINT = IF DUP 4 PICK _JS-STEP-BITS R@ _JS-BIG-FROM-NUM R@ _JS-BIG-ADD
     ELSE R@ _JS-AS-NUM DUP R@ _JS-NUM SWAP 4 PICK _JS-STEP-BITS F64+ R@ _JS-NUM THEN
     4 PICK 1 AND IF OVER ELSE DUP THEN R@ _JS-PUSH NIP >R ROT DROP R> -ROT R> _JS-PUT-REF ;
+\ An update whose value comes from a getter or needs a conversion continues
+\ in an UPDATE-NUMERIC instruction that keeps its flags and reference.
+: _JS-UPDATE-LATER  ( flags a b ctx -- )
+    >R _JO-UPDATE-NUMERIC R@ _JS-NEXT-OP >R ROT R@ _JS-DATA ! R@ _JS-C ! R> _JS-B ! R> DROP ;
 : _JS-UPDATE  ( flags ctx -- )
-    >R R@ _JS-POP-REF R@ _JS-HAS-ACCESSORS @ 0= IF 2DUP R@ _JS-REF-GET DUP _JS-OBJECT? 0= IF
-        R> _JS-WRITE-INCREMENT EXIT THEN DROP THEN
-    _JO-UPDATE-NUMERIC R@ _JS-NEXT-OP >R ROT R@ _JS-DATA ! 2DUP R@ _JS-C ! R@ _JS-B !
-    R> DROP R> _JS-READ-REF ;
+    >R R@ _JS-POP-REF 2DUP R@ _JS-REF-FIND IF
+        R@ SWAP >R SWAP >R _JS-UPDATE-LATER R> R> R> _JS-GETTER EXIT THEN
+    DUP _JS-OBJECT? 0= IF R> _JS-WRITE-INCREMENT EXIT THEN
+    R@ SWAP >R _JS-UPDATE-LATER R> R> _JS-PUSH ;
 : _JS-UPDATE-NUMERIC  ( instruction ctx -- )
     >R _JO-UPDATED R@ _JS-NEXT-OP _JS-B ! R@ _JS-POP _JS-HINT-NUMBER R> _JS-PRIMITIVE ;
 : _JS-UPDATED  ( instruction ctx -- )
@@ -668,15 +672,14 @@ _JS-SLOT: _JS-RS-ITERATION
 : _JS-TYPEOF  ( ctx -- )
     >R R@ _JS-POP DUP _JS-REF? IF R@ _JS-POP SWAP
         DUP 2 AND 0= 2 PICK 0= AND IF DUP 1- R@ _JS-INHERITED? 0= ELSE FALSE THEN IF 2DROP 0 ELSE
-            R@ _JS-HAS-ACCESSORS @ IF _JO-TYPEOF R@ _JS-NEXT-OP DROP R> _JS-READ-REF EXIT THEN
-            R@ _JS-REF-GET THEN THEN
+            R@ _JS-REF-FIND IF _JO-TYPEOF R@ _JS-NEXT-OP DROP R> _JS-GETTER EXIT THEN THEN THEN
     R@ _JS-TYPE-NAME R> _JS-PUSH ;
 \ A call's receiver is a property reference's base, or undefined.
 : _JS-PRECALL  ( ctx -- )
     >R R@ _JS-POP DUP _JS-REF? 0= IF 0 R@ _JS-PUSH R> _JS-PUSH EXIT THEN
-    R@ _JS-POP SWAP 2DUP _JS-CALLEE-THIS R@ _JS-HAS-ACCESSORS @ IF
-        _JO-GOT-CALLEE R@ _JS-NEXT-OP _JS-B ! R> _JS-READ-REF EXIT THEN
-    R@ _JS-PUSH R@ _JS-REF-GET R> _JS-PUSH ;
+    R@ _JS-POP SWAP 2DUP _JS-CALLEE-THIS -ROT R@ _JS-REF-FIND IF
+        ROT _JO-GOT-CALLEE R@ _JS-NEXT-OP _JS-B ! R> _JS-GETTER EXIT THEN
+    SWAP R@ _JS-PUSH R> _JS-PUSH ;
 
 \ An array's length set to an object: ArraySetLength converts the object
 \ twice, for ToUint32 and then for ToNumber, each through its primitive in
@@ -738,8 +741,7 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-LITERAL  ( instruction ctx -- )  SWAP _JS-B @ SWAP _JS-PUSH ;
 : _JX-READ  ( instruction ctx -- )  SWAP _JS-B @ SWAP _JS-PUSH-NAME-REF ;
 : _JX-READ-VALUE  ( instruction ctx -- )
-    >R _JS-B @ R@ _JS-HAS-ACCESSORS @ IF DUP R@ _JS-LOOK SWAP 1+ R> _JS-READ-REF EXIT THEN
-    R@ _JS-READ-NAME R> _JS-PUSH ;
+    >R _JS-B @ DUP R@ _JS-LOOK SWAP R@ _JS-NAME-FIND IF R> _JS-GETTER ELSE R> _JS-PUSH THEN ;
 : _JX-GETPROP-VALUE  ( instruction ctx -- )
     >R _JS-B @ R@ _JS-POP-VALUE R> _JS-READ-PROPERTY ;
 : _JX-VALUE  ( instruction ctx -- )
