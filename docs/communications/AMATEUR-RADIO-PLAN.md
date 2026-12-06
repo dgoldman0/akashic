@@ -20,6 +20,16 @@ new device interface, Fantasy Engine supplies the repeatable machine setup,
 and the Amateur Radio Practice will bring the qualified capabilities together
 for an operator.
 
+The libraries come first. The signal blocks in `akashic/signal/` and the
+audio library's oscillators, filters, mixers and transforms become one
+signal library that radio, Sound Lab and Observatory share, and further
+modes and protocols build on it. Radio front ends stay simple: an IQ sample
+input, which MegaPad would provide as a device, for software-defined
+receivers, and a rig-control library that sets a transceiver's frequency and
+mode and keys its transmitter. Carrying the rich terminal over a radio link,
+with pages travelling as structure, is a later idea rather than base
+functionality.
+
 ## What the existing system supplies
 
 The starting revisions are Akashic `c05d3a1e`, MegaPad `95d0c6a3` and
