@@ -53,6 +53,10 @@ OPERATOR_STEP_LIMITS = {
     "test/built-ins/Math/round/S15.8.2.15_A6.js": 66_000_000,
     # Builds a 10,000-unit string one unit at a time, copying it each time.
     "test/built-ins/String/prototype/repeat/repeat-string-n-times.js": 300_000_000,
+    # Runs propertyHelper.js's attribute checks on six bound functions in about
+    # 5M steps, so growth in compile work every file shares takes it over the
+    # default.
+    "test/built-ins/Function/prototype/bind/instance-name-non-string.js": 6_500_000,
     # Array methods over a few hundred elements or a sparse array-like, or many
     # sorts, at several thousand guest steps per element.
     "test/built-ins/Array/prototype/Symbol.unscopables/value.js": 9_000_000,
