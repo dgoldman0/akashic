@@ -1,0 +1,5 @@
+# Upstream directories at the pinned revision; each runs whole, apart from
+# the exclusions in test262-exclusions.txt.
+test/built-ins/Object/
+test/built-ins/Function/
+test/built-ins/Math/

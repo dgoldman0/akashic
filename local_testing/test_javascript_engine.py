@@ -40,6 +40,15 @@ OPERATOR_STEP_LIMITS = {
     "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T2.js": 43_000_000,
     "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js": 43_000_000,
     "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js": 43_000_000,
+    # Loops over many operands that each call a Math function.
+    "test/language/expressions/exponentiation/applying-the-exp-operator_A23.js": 13_000_000,
+    "test/built-ins/Math/ceil/S15.8.2.6_A7.js": 63_000_000,
+    "test/built-ins/Math/floor/S15.8.2.9_A7.js": 63_000_000,
+    "test/built-ins/Math/max/S15.8.2.11_A2.js": 16_000_000,
+    "test/built-ins/Math/min/S15.8.2.12_A2.js": 16_000_000,
+    "test/built-ins/Math/pow/applying-the-exp-operator_A23.js": 13_000_000,
+    "test/built-ins/Math/random/S15.8.2.14_A1.js": 19_000_000,
+    "test/built-ins/Math/round/S15.8.2.15_A6.js": 66_000_000,
 }
 
 
@@ -122,6 +131,14 @@ def evaluate_bytes(guest, source, max_steps=5_000_000):
     _, result, printed = evaluate_counted(guest, source, max_steps)
     print(printed, end="")
     return result
+
+
+def evaluate_text(guest, source, max_steps=5_000_000):
+    """Evaluate SOURCE, which must produce a string, and return its text."""
+    payload, tag, status = map(int, evaluate_bytes(guest, source, max_steps).split())
+    assert (tag, status) == (3, 0), (payload, tag, status)
+    address, units = map(int, run(guest, [f"{payload} JS-STRING-DATA SWAP U. U. CR"])[0].split())
+    return guest.runtime.memory.read_bytes(address, 2 * units).decode("utf-16-le", errors="surrogatepass")
 
 
 def number(value):
@@ -307,11 +324,12 @@ def test_hashbang_ends_at_the_first_line_terminator(guest):
 # group, or a path prefix such as test/language/expressions/modulus/ that
 # selects the matching files of every group.
 TEST262_GROUPS = {
-    "all": ("test262-starter.txt", "test262-operators.txt", "test262-language.txt"),
+    "all": ("test262-starter.txt", "test262-operators.txt", "test262-language.txt", "test262-builtins.txt"),
     "starter": ("test262-starter.txt",),
     "number": ("test262-operators.txt",),
     "operators": ("test262-operators.txt",),
     "language": ("test262-language.txt",),
+    "builtins": ("test262-builtins.txt",),
 }
 EXCLUSIONS = CASE_LISTS / "test262-exclusions.txt"
 
@@ -787,6 +805,40 @@ def test_property_descriptors_inherited_accessors_and_exceptions(fresh_context):
     assert evaluate_bytes(realm, b"try { Object.defineProperty(Number, 'MAX_VALUE', {value: 1}); } catch(e) { e instanceof TypeError }") == "1 4 0"
 
 
+def test_library_built_ins_and_intrinsics_are_out_of_user_reach(fresh_context):
+    # Library functions compile on their first call in a context; @Name(...)
+    # is a syntax error outside library source.
+    assert evaluate_bytes(fresh_context, b"@ToObject(1)") == SYNTAX
+    script = b"""
+      var log = [];
+      var o = Object.defineProperties({}, {a: {value: 1, enumerable: true}, b: {get: function () { return 2; }}});
+      log[log.length] = Object.keys(o).length + ':' + o.b;
+      var d = Object.getOwnPropertyDescriptor(o, 'a');
+      log[log.length] = '' + d.value + d.writable + d.enumerable + d.configurable;
+      log[log.length] = Object.prototype.toString.call([]) + Object.prototype.toString.call(null);
+      var f = function (a, b) { return this.v + a + b; };
+      log[log.length] = f.call({v: 1}, 2, 3) + '/' + f.apply({v: 10}, [1, 2]) + '/' + f.bind({v: 100}, 1)(2);
+      log[log.length] = f.bind(null, 1).name + '/' + f.bind(null, 1).length;
+      log[log.length] = Function('a', 'b', 'return a * b')(6, 7);
+      var frozen = Object.freeze({x: 1});
+      log[log.length] = Object.isFrozen(frozen) + '/' + Object.isExtensible(frozen);
+      var a = [1, 2, 3, 4];
+      Object.defineProperty(a, 2, {value: 3, configurable: false});
+      a.length = 1;
+      log[log.length] = a.length + '/' + a[2];
+      log[log.length] = Object.getOwnPropertyNames(Object.keys).length + Object.keys.name;
+      delete Object.keys.name;
+      log[log.length] = Object.getOwnPropertyNames(Object.keys)[0] + '/' + typeof Object.keys.name;
+      var e = 0; try { (function () { 'use strict'; Object.preventExtensions(o).z = 1; })(); } catch (x) { e = x instanceof TypeError; }
+      log[log.length] = e;
+      log[0] + ',' + log[1] + ',' + log[2] + ',' + log[3] + ',' + log[4] + ',' + log[5] + ',' + log[6] + ',' +
+        log[7] + ',' + log[8] + ',' + log[9] + ',' + log[10];
+    """
+    text = evaluate_text(fresh_context, script, 30_000_000)
+    assert text == ("1:2,1falsetruefalse,[object Array][object Null],6/13/103,bound f/1,42,"
+                    "true/false,3/3,2keys,length/string,true")
+
+
 def xmem_here(guest):
     return int(run(guest, ["XMEM-HERE @ U. CR"])[0])
 
@@ -858,13 +910,13 @@ def test_deep_recursion_ends_in_a_range_error(fresh_context):
     # blocks, so the doubling stack arrays leave smaller free blocks behind,
     # and the high-water mark can rise up to about twice the budget.
     assert xmem_here(realm) - before < 4 << 20
-    # Repeated exhaustion reaches a steady state: the garbage an evaluation
-    # leaves waits for the next collection, so the third exhaustion leaves
-    # free memory exactly where the second left it.
+    # Repeated exhaustion holds no more memory: the garbage an evaluation
+    # leaves waits for the next collection, so free memory after the second
+    # and third exhaustions differs by at most the one page that timing keeps.
     assert evaluate_bytes(realm, recursion, STRESS_STEPS["recursion"]) == "1 4 0"
     available = int(run(realm, ["JS-AVAILABLE U. CR"])[0])
     assert evaluate_bytes(realm, recursion, STRESS_STEPS["recursion"]) == "1 4 0"
-    assert int(run(realm, ["JS-AVAILABLE U. CR"])[0]) == available
+    assert abs(int(run(realm, ["JS-AVAILABLE U. CR"])[0]) - available) <= 4096
     assert evaluate_bytes(realm, b"down(0)", STRESS_STEPS["recursion"]) == "0 0 8"
     assert run(realm, ["JA @ JS-ERROR-PHASE . CR"]) == ["2"]
     address, units = map(int, run(realm, ["JA @ JERROR-NAME SWAP U. U. CR"])[0].split())

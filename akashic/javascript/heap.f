@@ -86,8 +86,7 @@ REQUIRE ../numeric/decimal.f
 \ it when the module loads.
 : _JS-CTORS      ( ctx -- addr )  39 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
-: _JS-WELL-KNOWN ( ctx -- addr )  [ 0 _JS-CTORS JS-SYMBOL 1+ CELLS + ] LITERAL + ;
-: _JS-FPROTO     ( ctx -- addr )  [ 0 _JS-WELL-KNOWN CELL+ ] LITERAL + ;
+: _JS-FPROTO     ( ctx -- addr )  [ 0 _JS-CTORS JS-SYMBOL 1+ CELLS + ] LITERAL + ;
 : _JS-DCTOR      ( ctx -- addr )  [ 0 _JS-FPROTO CELL+ ] LITERAL + ;
 : _JS-BUCKETS    ( ctx -- addr )  [ 0 _JS-DCTOR CELL+ ] LITERAL + ;
 17 CONSTANT _JS-BUCKET-COUNT
@@ -104,8 +103,29 @@ REQUIRE ../numeric/decimal.f
 \ The bytes the context holds from KDOS and the budget its embedder set.
 : _JS-HELD       ( ctx -- addr )  [ 0 _JS-TRY-DEPTH CELL+ ] LITERAL + ;
 : _JS-LIMIT      ( ctx -- addr )  [ 0 _JS-HELD CELL+ ] LITERAL + ;
-: _JS-WS         ( ctx -- ws )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
+\ Set while the compiler reads library source, the only code that may call
+\ an engine intrinsic with @Name(...).
+: _JS-LIBRARY    ( ctx -- addr )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
+: _JS-WS         ( ctx -- ws )  [ 0 _JS-LIBRARY CELL+ ] LITERAL + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
+\ Realm slots follow the context record: one cell each for an intrinsic
+\ object, well-known symbol or library function that a context makes once
+\ and keeps. Modules declare their slots as they load; the collector marks
+\ every slot.
+VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
+: _JS-SLOT:  ( "name" -- )  _JS-SLOT-COUNT @ CONSTANT 1 _JS-SLOT-COUNT +! ;
+: _JS-REALM-SLOT  ( index ctx -- addr )  _JS-CTX-SIZE + SWAP CELLS + ;
+: _JS-CTX-ALL  ( -- bytes )  _JS-CTX-SIZE _JS-SLOT-COUNT @ CELLS + ;
+\ An object's flags live in AUX: it refuses new properties, and an array's
+\ length is read-only.
+1 CONSTANT _JS-NOEXT
+2 CONSTANT _JS-LEN-FIXED
+\ Objects made as an arguments object or an error carry a mark for their tag.
+4 CONSTANT _JS-ARGS-OBJECT
+8 CONSTANT _JS-ERROR-OBJECT
+\ A built-in function's length and name stay virtual, read from its record,
+\ until a change makes them real properties.
+16 CONSTANT _JS-META-OWN
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from
 \ 4 KiB, because the extended-memory heap never joins free blocks: a freed
@@ -402,11 +422,13 @@ REQUIRE ../numeric/decimal.f
     R@ _JS-ERRORS @ R@ _JS-MARK  R@ _JS-PROGRAM @ R@ _JS-MARK
     R@ _JS-DECLS @ R@ _JS-MARK  R@ _JS-PC @ R@ _JS-MARK  R@ _JS-ENV @ R@ _JS-MARK
     R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
+    R@ DUP _JS-CTX-SIZE + _JS-SLOT-COUNT @ CELLS OVER + SWAP ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
     R@ _JS-STACK CELL+ @ R@ _JS-STACK @ R@ _JS-MARK-SPAN  R@ _JS-MARK-ACTIVATIONS
     BEGIN R@ _JS-GRAY @ ?DUP WHILE
         DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
-        DUP _JS-A @ R@ _JS-MARK  DUP _JS-B @ R@ _JS-MARK  DUP _JS-C @ R@ _JS-MARK
-        DUP _JS-D @ R@ _JS-MARK  DUP _JS-E @ R@ _JS-MARK  _JS-F @ R@ _JS-MARK
+        DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-C @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-D @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-E @ ?DUP IF R@ _JS-MARK THEN  _JS-F @ ?DUP IF R@ _JS-MARK THEN
     REPEAT
     R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
     0 R@ BEGIN DUP @ ?DUP WHILE

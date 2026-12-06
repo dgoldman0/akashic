@@ -8,7 +8,7 @@ REQUIRE date.f
     >R JS-OBJECT R@ _JS-NODE JS-OBJECT R@ _JS-NODE TUCK _JS-E !
     DUP R@ _JS-GOBJECT ! _JS-ENVIRONMENT R@ _JS-NODE TUCK _JS-C !
     1 OVER _JS-DATA ! 1 OVER _JS-AUX ! R@ _JS-GLOBAL !
-    JS-FUNCTION R@ _JS-PLAIN _JS-FN-PROTOTYPE OVER _JS-DATA ! R@ _JS-FPROTO !
+    JS-FUNCTION R@ _JS-PLAIN _JR-FPROTO OVER _JS-DATA ! R@ _JS-FPROTO !
     0 7 _JS-NONCONFIG OR _JS-NONENUM OR S" undefined" R@ _JS-GLOBAL-PROP
     _JS-QNAN R@ _JS-NUM 7 _JS-NONCONFIG OR _JS-NONENUM OR S" NaN" R@ _JS-GLOBAL-PROP
     _JS-INFINITY R@ _JS-NUM 7 _JS-NONCONFIG OR _JS-NONENUM OR S" Infinity" R@ _JS-GLOBAL-PROP
@@ -16,49 +16,67 @@ REQUIRE date.f
 
 \ The context record's share of KDOS memory: ALLOCATE adds an 8-byte prefix
 \ and rounds to 16 bytes. The budget counts it with every later block.
-_JS-CTX-SIZE 7 + -8 AND 8 + 15 + -16 AND CONSTANT _JS-CTX-BYTES
+: _JS-CTX-BYTES  ( -- bytes )  _JS-CTX-ALL 7 + -8 AND 8 + 15 + -16 AND ;
+\ Opening a context finishes by making the methods of Object.prototype and
+\ Function.prototype, which every property lookup can reach.
+VARIABLE _JS-REALM-INIT  ' DROP _JS-REALM-INIT !
+: _JS-OPEN-REALM  ( ctx -- )  DUP _JS-OPEN-GLOBAL _JS-REALM-INIT @ EXECUTE ;
 : JS-OPEN  ( budget -- ctx status )
     DUP _JS-CTX-BYTES U< IF DROP 0 JS-E-MEMORY EXIT THEN
-    _JS-CTX-SIZE ALLOCATE IF 2DROP 0 JS-E-MEMORY EXIT THEN
-    DUP _JS-CTX-SIZE 0 FILL TUCK _JS-LIMIT ! _JS-CTX-BYTES OVER _JS-HELD !
+    _JS-CTX-ALL ALLOCATE IF 2DROP 0 JS-E-MEMORY EXIT THEN
+    DUP _JS-CTX-ALL 0 FILL TUCK _JS-LIMIT ! _JS-CTX-BYTES OVER _JS-HELD !
     DUP >R _JS-WS
     DUP NWS-SIZE + 63 + -64 AND NDEC-WS-BYTES ROT NWS-INIT IF
         R> FREE 0 JS-E-MEMORY EXIT THEN
-    R@ ['] _JS-OPEN-GLOBAL CATCH ?DUP IF NIP R> JS-CLOSE 0 SWAP EXIT THEN
+    R@ ['] _JS-OPEN-REALM CATCH ?DUP IF NIP R> JS-CLOSE 0 SWAP EXIT THEN
     0 R@ _JS-THRESHOLD! R> JS-OK ;
 
-: _JS-GLOBAL-INTRINSIC  ( name ctx -- value|0 )
-    >R DUP S" Number" _JS-SPELLS? IF DROP JS-NUMBER R> _JS-CTOR EXIT THEN
-    DUP S" isNaN" _JS-SPELLS? IF DROP _JS-FN-ISNAN 1 S" isNaN" R> _JS-NATIVE-FUNCTION EXIT THEN
-    DUP S" eval" _JS-SPELLS? IF DROP _JS-FN-EVAL 1 S" eval" R> _JS-NATIVE-FUNCTION EXIT THEN
-    DUP S" String" _JS-SPELLS? IF DROP JS-STRING R> _JS-CTOR EXIT THEN
-    DUP S" Boolean" _JS-SPELLS? IF DROP JS-BOOLEAN R> _JS-CTOR EXIT THEN
-    DUP S" BigInt" _JS-SPELLS? IF DROP JS-BIGINT R> _JS-CTOR EXIT THEN
-    DUP S" Symbol" _JS-SPELLS? IF DROP JS-SYMBOL R> _JS-CTOR EXIT THEN
-    DUP S" Date" _JS-SPELLS? IF DROP R> _JS-DATE-CTOR EXIT THEN
-    DUP S" Object" _JS-SPELLS? IF DROP JS-OBJECT R> _JS-CTOR EXIT THEN
-    R> _JS-INTRINSIC ;
+\ A global the realm makes on first use: a link, its maker ( ctx -- value ),
+\ its realm slot and its name. The slot keeps what was made, so a deleted
+\ global stays deleted and the engine still reaches the intrinsic.
+VARIABLE _JS-GLOBALS  0 _JS-GLOBALS !
+: _JS-GLOBAL:  ( maker "name" -- )
+    HERE _JS-GLOBALS @ , _JS-GLOBALS ! , _JS-SLOT-COUNT @ , 1 _JS-SLOT-COUNT +!
+    BL WORD C@ 1+ ALLOT ;
+: _JS-GLOBAL-ENTRY  ( name -- entry|0 )
+    _JS-GLOBALS @ BEGIN DUP WHILE 2DUP 3 CELLS + COUNT _JS-SPELLS? IF NIP EXIT THEN @ REPEAT NIP ;
+: _JS-MAKE-GLOBAL  ( entry ctx -- value|0 )
+    >R DUP 2 CELLS + @ R@ _JS-REALM-SLOT DUP @ IF 2DROP R> DROP 0 EXIT THEN
+    SWAP CELL+ @ R@ SWAP EXECUTE TUCK SWAP ! R> DROP ;
 : _JS-GLOBAL-BINDING  ( key ctx -- binding|0 )
     >R DUP R@ _JS-GOBJECT @ _JS-OWN ?DUP IF NIP R> DROP EXIT THEN
-    DUP R@ _JS-GLOBAL-INTRINSIC ?DUP IF SWAP 2 R@ _JS-GOBJECT @ _JS-D R@ _JS-ADD-ENTRY
-        TUCK _JS-C ! ELSE DROP 0 THEN R> DROP ;
+    DUP _JS-GLOBAL-ENTRY ?DUP IF R@ _JS-MAKE-GLOBAL ?DUP IF
+        SWAP _JS-ATTR-METHOD R@ _JS-GOBJECT @ _JS-D R@ _JS-ADD-ENTRY TUCK _JS-C !
+        R> DROP EXIT THEN THEN
+    DROP 0 R> DROP ;
+\ Enumerating the global object's keys first makes every global.
+: _JS-MAKE-GLOBALS  ( ctx -- )
+    >R _JS-GLOBALS @ BEGIN DUP WHILE
+        DUP 3 CELLS + COUNT R@ _JS-COPY-NAME R@ _JS-GLOBAL-BINDING DROP @ REPEAT DROP R> DROP ;
+: _JS-G-NUMBER   ( ctx -- ctor )  JS-NUMBER SWAP _JS-CTOR ;
+: _JS-G-STRING   ( ctx -- ctor )  JS-STRING SWAP _JS-CTOR ;
+: _JS-G-BOOLEAN  ( ctx -- ctor )  JS-BOOLEAN SWAP _JS-CTOR ;
+: _JS-G-BIGINT   ( ctx -- ctor )  JS-BIGINT SWAP _JS-CTOR ;
+: _JS-G-SYMBOL   ( ctx -- ctor )  JS-SYMBOL SWAP _JS-CTOR ;
+: _JS-G-OBJECT   ( ctx -- ctor )  JS-OBJECT SWAP _JS-CTOR ;
+: _JS-G-ISNAN    ( ctx -- fn )  _JR-ISNAN SWAP _JS-NATIVE-FUNCTION ;
+: _JS-G-EVAL     ( ctx -- fn )  _JR-EVAL SWAP _JS-NATIVE-FUNCTION ;
+: _JS-G-ERROR    ( addr len ctx -- ctor )  DUP >R _JS-COPY-NAME R> _JS-INTRINSIC ;
+: _JS-G-ERROR0   ( ctx -- ctor )  >R S" Error" R> _JS-G-ERROR ;
+: _JS-G-SYNTAX   ( ctx -- ctor )  >R S" SyntaxError" R> _JS-G-ERROR ;
+: _JS-G-REFERENCE  ( ctx -- ctor )  >R S" ReferenceError" R> _JS-G-ERROR ;
+: _JS-G-TYPE     ( ctx -- ctor )  >R S" TypeError" R> _JS-G-ERROR ;
+: _JS-G-RANGE    ( ctx -- ctor )  >R S" RangeError" R> _JS-G-ERROR ;
+' _JS-G-NUMBER _JS-GLOBAL: Number      ' _JS-G-STRING _JS-GLOBAL: String
+' _JS-G-BOOLEAN _JS-GLOBAL: Boolean    ' _JS-G-BIGINT _JS-GLOBAL: BigInt
+' _JS-G-SYMBOL _JS-GLOBAL: Symbol      ' _JS-G-OBJECT _JS-GLOBAL: Object
+' _JS-G-ISNAN _JS-GLOBAL: isNaN        ' _JS-G-EVAL _JS-GLOBAL: eval
+' _JS-DATE-CTOR _JS-GLOBAL: Date       ' _JS-G-ERROR0 _JS-GLOBAL: Error
+' _JS-G-SYNTAX _JS-GLOBAL: SyntaxError  ' _JS-G-REFERENCE _JS-GLOBAL: ReferenceError
+' _JS-G-TYPE _JS-GLOBAL: TypeError     ' _JS-G-RANGE _JS-GLOBAL: RangeError
 
-: _JS-OBJECT-METHOD  ( key object-prototype ctx -- binding|0 )
-    >R
-    OVER S" valueOf" _JS-SPELLS? IF
-        DUP _JS-FN-OBJECT-VALUE 0 S" valueOf"
-    ELSE OVER S" toString" _JS-SPELLS? IF
-        DUP _JS-FN-OBJECT-TEXT 0 S" toString"
-    ELSE 2DROP R> DROP 0 EXIT THEN THEN
-    R@ _JS-NATIVE-METHOD _JS-OWN R> DROP ;
-: _JS-REALM-PROPERTY  ( key object ctx -- binding|0 )
-    >R BEGIN DUP WHILE
-        2DUP _JS-OWN ?DUP IF NIP NIP R> DROP EXIT THEN
-        DUP R@ _JS-FPROTO @ = IF OVER S" toString" _JS-SPELLS? IF
-            DUP _JS-FN-FUNCTION-TEXT 0 S" toString" R@ _JS-NATIVE-METHOD
-            _JS-OWN R> DROP EXIT THEN THEN
-        DUP R@ _JS-GOBJECT @ _JS-E @ = IF R> _JS-OBJECT-METHOD EXIT THEN
-        _JS-E @ REPEAT NIP R> DROP ;
+\ Every object reaches Object.prototype, whose methods exist from the start.
+: _JS-REALM-PROPERTY  ( key object ctx -- binding|0 )  DROP _JS-PROPERTY-BINDING ;
 : _JS-PROP@  ( key obj ctx -- value )
     >R DUP _JS-TAG DUP JS-NULL = SWAP JS-UNDEFINED = OR IF JS-E-TYPE THROW THEN
     DUP _JS-TAG JS-ARRAY = IF OVER S" length" _JS-SPELLS? IF
@@ -68,6 +86,7 @@ _JS-CTX-SIZE 7 + -8 AND 8 + 15 + -16 AND CONSTANT _JS-CTX-BYTES
         2 PICK _JS-INDEX 2DUP SWAP _JS-DATA @ 2/ U< IF
             2* SWAP _JS-HEADER + + NIP NIP 2 R@ _JS-STRING-SPACE TUCK _JS-HEADER + SWAP W@ SWAP W!
             R> DROP EXIT THEN 2DROP THEN
+    DUP _JS-TAG JS-FUNCTION = IF 2DUP _JS-VIRTUAL ?DUP IF R@ _JS-VIRTUAL-DESC DROP R> DROP EXIT THEN THEN
     DUP _JS-OBJECT? 0= IF _JS-TAG R@ _JS-CTOR _JS-F @ THEN
     DUP R@ _JS-GOBJECT @ = IF OVER R@ _JS-GLOBAL-BINDING ?DUP IF
         NIP NIP _JS-C @ R> DROP EXIT THEN THEN

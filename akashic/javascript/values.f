@@ -2,36 +2,69 @@
 PROVIDED akashic-js-values
 REQUIRE bigint.f
 
-\ Function DATA identifies the native implementation. Zero denotes guest code.
-1 CONSTANT _JS-FN-STRING
-2 CONSTANT _JS-FN-ERROR
-3 CONSTANT _JS-FN-HOST
-4 CONSTANT _JS-FN-NUMBER
-5 CONSTANT _JS-FN-ISNAN
-6 CONSTANT _JS-FN-NUMBER-ISNAN
-7 CONSTANT _JS-FN-NUMBER-VALUE
-8 CONSTANT _JS-FN-NUMBER-TEXT
-9 CONSTANT _JS-FN-OBJECT-VALUE
-10 CONSTANT _JS-FN-OBJECT-TEXT
-11 CONSTANT _JS-FN-BOOLEAN
-12 CONSTANT _JS-FN-BOOLEAN-VALUE
-13 CONSTANT _JS-FN-BOOLEAN-TEXT
-14 CONSTANT _JS-FN-STRING-VALUE
-15 CONSTANT _JS-FN-OBJECT
-16 CONSTANT _JS-FN-BIGINT
-17 CONSTANT _JS-FN-BIGINT-VALUE
-18 CONSTANT _JS-FN-BIGINT-TEXT
-19 CONSTANT _JS-FN-SYMBOL
-20 CONSTANT _JS-FN-SYMBOL-VALUE
-21 CONSTANT _JS-FN-SYMBOL-TEXT
-22 CONSTANT _JS-FN-PROTOTYPE
-23 CONSTANT _JS-FN-FUNCTION-TEXT
-24 CONSTANT _JS-FN-EVAL
-25 CONSTANT _JS-FN-DATE
-26 CONSTANT _JS-FN-DATE-VALUE
-27 CONSTANT _JS-FN-DATE-TEXT
-28 CONSTANT _JS-FN-DATE-PRIM
-29 CONSTANT _JS-FN-DEFINE-PROPERTY
+\ A native record describes a built-in function: the word that runs it,
+\ ( argc construct? function receiver ctx -- ), its flags, its length, the
+\ address and length of a library function's source, and its name. A
+\ function object's DATA holds its record, or zero for guest code. Each
+\ record's word is stored once the word exists.
+1 CONSTANT _JS-NF-CTOR
+2 CONSTANT _JS-NF-LIBRARY
+4 CONSTANT _JS-NF-OWN-OBJECT
+: _JS-REC-FLAGS   ( record -- addr )  CELL+ ;
+: _JS-REC-LENGTH  ( record -- addr )  2 CELLS + ;
+: _JS-REC-SOURCE  ( record -- addr )  3 CELLS + ;
+: _JS-REC-NAME    ( record -- addr len )  5 CELLS + COUNT ;
+VARIABLE _JS-LAST-RECORD
+: _JS-NATIVE:  ( flags length "record" "name" -- )
+    CREATE HERE _JS-LAST-RECORD ! 0 , SWAP , , 0 , 0 , BL WORD C@ 1+ ALLOT ;
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-STRING String
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-ERROR Error
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-SYNTAX-ERROR SyntaxError
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-REFERENCE-ERROR ReferenceError
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-TYPE-ERROR TypeError
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-RANGE-ERROR RangeError
+0 0 _JS-NATIVE: _JR-HOST
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-NUMBER Number
+0 1 _JS-NATIVE: _JR-ISNAN isNaN
+0 1 _JS-NATIVE: _JR-NUMBER-ISNAN isNaN
+0 0 _JS-NATIVE: _JR-NUM-VALUEOF valueOf
+0 1 _JS-NATIVE: _JR-NUM-TOSTRING toString
+0 0 _JS-NATIVE: _JR-OBJ-VALUEOF valueOf
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-BOOLEAN Boolean
+0 0 _JS-NATIVE: _JR-BOOL-VALUEOF valueOf
+0 0 _JS-NATIVE: _JR-BOOL-TOSTRING toString
+0 0 _JS-NATIVE: _JR-STR-VALUEOF valueOf
+0 0 _JS-NATIVE: _JR-STR-TOSTRING toString
+_JS-NF-CTOR 1 _JS-NATIVE: _JR-OBJECT Object
+0 1 _JS-NATIVE: _JR-BIGINT BigInt
+0 0 _JS-NATIVE: _JR-BIG-VALUEOF valueOf
+0 0 _JS-NATIVE: _JR-BIG-TOSTRING toString
+0 0 _JS-NATIVE: _JR-SYMBOL Symbol
+0 0 _JS-NATIVE: _JR-SYM-VALUEOF valueOf
+0 0 _JS-NATIVE: _JR-SYM-TOSTRING toString
+0 1 _JS-NATIVE: _JR-SYM-TOPRIM [Symbol.toPrimitive]
+0 0 _JS-NATIVE: _JR-FPROTO
+0 0 _JS-NATIVE: _JR-FN-TOSTRING toString
+0 1 _JS-NATIVE: _JR-EVAL eval
+_JS-NF-CTOR 7 _JS-NATIVE: _JR-DATE Date
+0 0 _JS-NATIVE: _JR-DATE-VALUEOF valueOf
+0 0 _JS-NATIVE: _JR-DATE-GETTIME getTime
+0 0 _JS-NATIVE: _JR-DATE-TOSTRING toString
+0 1 _JS-NATIVE: _JR-DATE-TOPRIM [Symbol.toPrimitive]
+
+\ Property keys every function carries are made once per context.
+_JS-SLOT: _JS-RS-LENGTH
+_JS-SLOT: _JS-RS-NAME
+_JS-SLOT: _JS-RS-PROTOTYPE
+_JS-SLOT: _JS-RS-CONSTRUCTOR
+_JS-SLOT: _JS-RS-EMPTY
+: _JS-SLOT-KEY  ( addr len slot ctx -- key )
+    TUCK _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP NIP NIP EXIT THEN >R _JS-COPY-NAME DUP R> ! ;
+: _JS-LENGTH-KEY  ( ctx -- key )  >R S" length" _JS-RS-LENGTH R> _JS-SLOT-KEY ;
+: _JS-NAME-KEY  ( ctx -- key )  >R S" name" _JS-RS-NAME R> _JS-SLOT-KEY ;
+: _JS-PROTOTYPE-KEY  ( ctx -- key )  >R S" prototype" _JS-RS-PROTOTYPE R> _JS-SLOT-KEY ;
+: _JS-CONSTRUCTOR-KEY  ( ctx -- key )  >R S" constructor" _JS-RS-CONSTRUCTOR R> _JS-SLOT-KEY ;
+: _JS-EMPTY-STRING  ( ctx -- string )  >R S" " _JS-RS-EMPTY R> _JS-SLOT-KEY ;
 
 : _JS-BOOL  ( flag ctx -- value )
     DROP IF _JS-V-TRUE ELSE _JS-V-FALSE THEN ;
@@ -62,9 +95,26 @@ REQUIRE bigint.f
 
 : _JS-SYMBOL  ( description|0 ctx -- symbol )
     JS-SYMBOL SWAP _JS-NODE TUCK _JS-A ! ;
+\ The well-known symbols, made once per context; each slot holds the symbol
+\ whose description names it.
+_JS-SLOT: _JS-RS-SYM-ASYNC-ITERATOR
+_JS-SLOT: _JS-RS-SYM-HAS-INSTANCE
+_JS-SLOT: _JS-RS-SYM-SPREADABLE
+_JS-SLOT: _JS-RS-SYM-ITERATOR
+_JS-SLOT: _JS-RS-SYM-MATCH
+_JS-SLOT: _JS-RS-SYM-MATCH-ALL
+_JS-SLOT: _JS-RS-SYM-REPLACE
+_JS-SLOT: _JS-RS-SYM-SEARCH
+_JS-SLOT: _JS-RS-SYM-SPECIES
+_JS-SLOT: _JS-RS-SYM-SPLIT
+_JS-SLOT: _JS-RS-SYM-TO-PRIMITIVE
+_JS-SLOT: _JS-RS-SYM-TO-STRING-TAG
+_JS-SLOT: _JS-RS-SYM-UNSCOPABLES
+: _JS-WELL-KNOWN-SYMBOL  ( slot addr len ctx -- symbol )
+    >R ROT R@ _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+    -ROT R@ _JS-COPY-NAME R@ _JS-SYMBOL DUP ROT ! R> DROP ;
 : _JS-TO-PRIM-KEY  ( ctx -- symbol )
-    DUP _JS-WELL-KNOWN @ ?DUP IF NIP EXIT THEN
-    >R S" Symbol.toPrimitive" R@ _JS-COPY-NAME R@ _JS-SYMBOL DUP R> _JS-WELL-KNOWN ! ;
+    >R _JS-RS-SYM-TO-PRIMITIVE S" Symbol.toPrimitive" R> _JS-WELL-KNOWN-SYMBOL ;
 : _JS-SYMBOL-TEXT  ( symbol ctx -- string )
     >R _JS-A @ S" Symbol(" R@ _JS-COPY-NAME SWAP ?DUP IF R@ _JS-STRING+ THEN
     S" )" R@ _JS-COPY-NAME R> _JS-STRING+ ;
@@ -175,36 +225,105 @@ REQUIRE bigint.f
     OVER S" length" _JS-SPELLS? IF 2DROP TRUE EXIT THEN
     _JS-DATA @ 2/ SWAP _JS-INDEX SWAP U< ;
 : _JS-OWN  ( name obj -- binding|0 )  _JS-D @ _JS-FIND ;
+\ Virtual own properties: an array's length (1); a String object's length (2)
+\ and indices (3); a built-in function's length (4) and name (5).
+: _JS-VIRTUAL  ( key obj -- kind )
+    DUP _JS-TAG JS-ARRAY = IF DROP S" length" _JS-SPELLS? IF 1 ELSE 0 THEN EXIT THEN
+    DUP _JS-TAG JS-FUNCTION = IF
+        DUP _JS-DATA @ 0= SWAP _JS-AUX @ _JS-META-OWN AND OR IF DROP 0 EXIT THEN
+        DUP S" length" _JS-SPELLS? IF DROP 4 EXIT THEN S" name" _JS-SPELLS? IF 5 ELSE 0 THEN EXIT THEN
+    _JS-STRING-VALUE ?DUP 0= IF DROP 0 EXIT THEN
+    OVER S" length" _JS-SPELLS? IF 2DROP 2 EXIT THEN
+    _JS-DATA @ 2/ SWAP _JS-INDEX SWAP U< IF 3 ELSE 0 THEN ;
+: _JS-STRING-UNIT  ( index string ctx -- str )
+    >R _JS-HEADER + SWAP 2* + W@ 2 R@ _JS-STRING-SPACE TUCK _JS-HEADER + W! R> DROP ;
+\ A virtual property's value and binding flags.
+: _JS-VIRTUAL-DESC  ( key obj kind ctx -- value flags )
+    >R DUP 1 = IF DROP NIP DUP _JS-DATA @ S>F64 R@ _JS-NUM SWAP _JS-AUX @ _JS-LEN-FIXED AND
+        IF 102 ELSE 98 THEN R> DROP EXIT THEN
+    DUP 4 = IF DROP NIP _JS-DATA @ _JS-REC-LENGTH @ S>F64 R> _JS-NUM 71 EXIT THEN
+    DUP 5 = IF DROP NIP _JS-DATA @ _JS-REC-NAME R> _JS-COPY-NAME 71 EXIT THEN
+    2 = IF NIP _JS-STRING-VALUE _JS-DATA @ 2/ S>F64 R> _JS-NUM 102 EXIT THEN
+    _JS-STRING-VALUE SWAP _JS-INDEX SWAP R> _JS-STRING-UNIT 38 ;
 : _JS-PROPERTY-BINDING  ( key obj -- binding|0 )
     BEGIN DUP WHILE 2DUP _JS-OWN ?DUP IF >R 2DROP R> EXIT THEN _JS-E @ REPEAT NIP ;
 : _JS-NEW-PROP  ( key obj ctx -- binding )
     >R _JS-D 2 SWAP R> _JS-ADD-ENTRY ;
+\ Attribute sets: a method is writable and configurable but not enumerable;
+\ fixed metadata is also read-only; a constant is neither writable nor
+\ configurable.
+66 CONSTANT _JS-ATTR-METHOD
+71 CONSTANT _JS-ATTR-FIXED
+103 CONSTANT _JS-ATTR-CONST
+: _JS-OWN-PROP!  ( value key object flags ctx -- )
+    >R SWAP _JS-D R> _JS-ADD-ENTRY _JS-C ! ;
+\ A binding that becomes the oldest of its list.
+: _JS-APPEND-ENTRY  ( name flags head-addr ctx -- binding )
+    DUP >R _JS-BINDING SWAP _JS-NODE ROT OVER _JS-DATA ! ROT OVER _JS-B !
+    OVER DUP @ _JS-INDEXED? IF @ _JS-A THEN BEGIN DUP @ WHILE @ _JS-A REPEAT OVER SWAP !
+    OVER @ _JS-INDEXED? IF DUP 2 PICK @ R@ _JS-INDEX-ADD ROT !
+    ELSE OVER @ _JS-LONG? IF OVER @ 32 R@ _JS-NEW-INDEX ROT ! ELSE NIP THEN THEN R> DROP ;
+\ A built-in function's length and name become real, oldest properties, in
+\ the order a built-in function is given them.
+: _JS-OWN-META  ( fn ctx -- )
+    >R DUP _JS-AUX @ _JS-META-OWN AND IF DROP R> DROP EXIT THEN
+    DUP _JS-AUX DUP @ _JS-META-OWN OR SWAP !
+    DUP _JS-DATA @ _JS-REC-NAME R@ _JS-COPY-NAME
+    R@ _JS-NAME-KEY _JS-ATTR-FIXED 3 PICK _JS-D R@ _JS-APPEND-ENTRY _JS-C !
+    DUP _JS-DATA @ _JS-REC-LENGTH @ S>F64 R@ _JS-NUM
+    R@ _JS-LENGTH-KEY _JS-ATTR-FIXED 3 PICK _JS-D R@ _JS-APPEND-ENTRY _JS-C ! DROP R> DROP ;
 : _JS-PROP-SLOT  ( binding -- addr )
     DUP _JS-F @ ?DUP IF NIP THEN _JS-C ;
+\ ArraySetLength once the new length is known: elements at or above it go,
+\ from the top down, until a non-configurable one stops the deletion above
+\ itself. FALSE when one did.
+: _JS-TRUNCATE  ( newlen array -- flag )
+    OVER >R DUP >R _JS-D @ _JS-FIRST BEGIN ?DUP WHILE
+        DUP _JS-DATA @ _JS-NONCONFIG AND IF
+            DUP _JS-B @ _JS-INDEX DUP -1 <> IF 1+ ROT MAX SWAP ELSE DROP THEN THEN
+        _JS-A @ REPEAT
+    R@ _JS-D DUP @ _JS-FIRST OVER ! BEGIN DUP @ ?DUP WHILE
+        DUP _JS-B @ _JS-INDEX DUP -1 <> IF 3 PICK U< 0= ELSE DROP FALSE THEN
+        IF _JS-A @ OVER ! ELSE NIP _JS-A THEN REPEAT DROP
+    DUP R> _JS-DATA ! R> = ;
+: _JS-REFUSE  ( ctx -- )  _JS-STRICT @ IF JS-E-TYPE THROW THEN ;
+\ Setting an array's length: a read-only length refuses before converting.
 : _JS-ARRAY-LENGTH!  ( value array ctx -- )
-    SWAP >R _JS-AS-NUM DUP 0 F64< OVER 0x41EFFFFFFFE00000 SWAP F64< OR
-    IF JS-E-RANGE THROW THEN
+    >R DUP _JS-AUX @ _JS-LEN-FIXED AND IF 2DROP R> _JS-REFUSE EXIT THEN
+    SWAP R@ _JS-AS-NUM DUP 0 F64< OVER 0x41EFFFFFFFE00000 SWAP F64< OR IF JS-E-RANGE THROW THEN
     DUP F64>S DUP S>F64 ROT F64= 0= IF JS-E-RANGE THROW THEN
-    DUP R@ _JS-DATA @ U< IF
-        R@ _JS-D DUP @ _JS-FIRST OVER ! BEGIN DUP @ ?DUP WHILE
-            DUP _JS-B @ _JS-INDEX DUP -1 <> IF 3 PICK U< 0= ELSE DROP FALSE THEN
-            IF _JS-A @ OVER ! ELSE NIP _JS-A THEN
-        REPEAT DROP
-    THEN R> _JS-DATA ! ;
+    SWAP _JS-TRUNCATE 0= IF R> _JS-REFUSE ELSE R> DROP THEN ;
+\ A new own property: refused on a non-extensible object, and on an array
+\ at or past a read-only length; an index past the length extends it.
+: _JS-ADD-OWN  ( key obj ctx -- binding|0 )
+    >R DUP _JS-AUX @ _JS-NOEXT AND IF 2DROP R> _JS-REFUSE 0 EXIT THEN
+    DUP _JS-TAG JS-ARRAY = IF OVER _JS-INDEX DUP -1 <> IF
+        OVER _JS-DATA @ OVER U> 0= IF
+            OVER _JS-AUX @ _JS-LEN-FIXED AND IF DROP 2DROP R> _JS-REFUSE 0 EXIT THEN
+            1+ OVER _JS-DATA ! ELSE DROP THEN
+        ELSE DROP THEN THEN
+    R> _JS-NEW-PROP ;
 : _JS-PROP!  ( value key obj ctx -- )
     >R DUP _JS-STRING-VALUE ?DUP IF 2 PICK SWAP _JS-STRING-FIELD? IF
-        R@ _JS-STRICT @ IF JS-E-TYPE THROW THEN 2DROP DROP R> DROP EXIT THEN THEN
+        2DROP DROP R> _JS-REFUSE EXIT THEN THEN
     DUP _JS-TAG JS-ARRAY = IF
-        OVER S" length" _JS-SPELLS? IF NIP R> _JS-ARRAY-LENGTH! EXIT THEN
-        OVER _JS-INDEX DUP -1 <> IF 1+ OVER _JS-DATA @ MAX OVER _JS-DATA !
-        ELSE DROP THEN THEN
+        OVER S" length" _JS-SPELLS? IF NIP R> _JS-ARRAY-LENGTH! EXIT THEN THEN
+    DUP _JS-TAG JS-FUNCTION = IF 2DUP _JS-VIRTUAL IF 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
     2DUP _JS-PROPERTY-BINDING ?DUP IF _JS-DATA @ 4 AND IF
-        R@ _JS-STRICT @ IF JS-E-TYPE THROW THEN 2DROP DROP R> DROP EXIT THEN THEN
-    2DUP _JS-OWN ?DUP IF >R 2DROP R> ELSE R@ _JS-NEW-PROP THEN
-    _JS-PROP-SLOT ! R> DROP ;
+        2DROP DROP R> _JS-REFUSE EXIT THEN THEN
+    2DUP _JS-OWN ?DUP IF >R 2DROP R> _JS-PROP-SLOT ! R> DROP EXIT THEN
+    R@ _JS-ADD-OWN ?DUP IF _JS-PROP-SLOT ! ELSE DROP THEN R> DROP ;
+\ The Array module makes Array.prototype, with its constructor, the first
+\ time a context needs it.
+_JS-SLOT: _JS-RS-ARRAY-PROTO
+: _JS-OBJECT-PROTO  ( ctx -- proto )  _JS-GOBJECT @ _JS-E @ ;
+VARIABLE _JS-MAKE-ARRAY-PROTO  ' _JS-OBJECT-PROTO _JS-MAKE-ARRAY-PROTO !
+: _JS-ARRAY-PROTO  ( ctx -- proto )
+    _JS-RS-ARRAY-PROTO OVER _JS-REALM-SLOT @ ?DUP IF NIP EXIT THEN _JS-MAKE-ARRAY-PROTO @ EXECUTE ;
 : _JS-PLAIN  ( tag ctx -- object )
     DUP >R _JS-NODE DUP _JS-TAG JS-FUNCTION = IF R@ _JS-FPROTO @ ?DUP IF
         OVER _JS-E ! R> DROP EXIT THEN THEN
+    DUP _JS-TAG JS-ARRAY = IF R> _JS-ARRAY-PROTO OVER _JS-E ! EXIT THEN
     R> _JS-GOBJECT @ ?DUP IF _JS-E @ OVER _JS-E ! THEN ;
 : _JS-NAMED!  ( value obj addr len ctx -- )
     DUP >R _JS-COPY-NAME SWAP R> _JS-PROP! ;
@@ -213,34 +332,3 @@ REQUIRE bigint.f
 : _JS-LITERAL-PROP!  ( value key obj ctx -- )
     >R 2DUP _JS-OWN ?DUP IF NIP NIP ELSE R@ _JS-NEW-PROP THEN
     2 OVER _JS-DATA ! _JS-C ! R> DROP ;
-
-\ Realm-owned intrinsic constructors keep their identity when a script replaces
-\ a global binding. Create the error prototypes when the realm first needs them.
-: _JS-ERROR-FIELD  ( name -- byte-offset|0 )
-    DUP S" Error" _JS-SPELLS? IF DROP 0 _JS-A EXIT THEN
-    DUP S" SyntaxError" _JS-SPELLS? IF DROP 0 _JS-B EXIT THEN
-    DUP S" ReferenceError" _JS-SPELLS? IF DROP 0 _JS-C EXIT THEN
-    DUP S" TypeError" _JS-SPELLS? IF DROP 0 _JS-D EXIT THEN
-    S" RangeError" _JS-SPELLS? IF 0 _JS-E ELSE 0 THEN ;
-
-: _JS-MAKE-ERROR-CTOR  ( name parent-ctor ctx -- ctor )
-    >R JS-FUNCTION R@ _JS-PLAIN JS-OBJECT R@ _JS-PLAIN ( name parent fn proto )
-    2 PICK ?DUP IF DUP 3 PICK _JS-E ! _JS-F @ OVER _JS-E ! THEN
-    2DUP SWAP _JS-F ! 2DUP S" constructor" R@ _JS-NAMED!
-    2DUP SWAP S" prototype" R@ _JS-NAMED!
-    3 PICK OVER S" name" R@ _JS-NAMED! S" " R@ _JS-COPY-NAME OVER S" message" R@ _JS-NAMED!
-    DROP NIP DUP _JS-FN-ERROR SWAP _JS-DATA ! TUCK S" name" R> _JS-OWN-NAME! ;
-
-: _JS-INTRINSIC  ( name ctx -- ctor|0 )
-    >R DUP _JS-ERROR-FIELD DUP 0= IF 2DROP R> DROP 0 EXIT THEN
-    R@ _JS-ERRORS @ 0= IF _JS-LINK R@ _JS-NODE
-        S" Error" R@ _JS-COPY-NAME 0 R@ _JS-MAKE-ERROR-CTOR OVER _JS-A !
-        R@ _JS-ERRORS ! THEN
-    R@ _JS-ERRORS @ + DUP @ ?DUP IF NIP NIP R> DROP EXIT THEN
-    SWAP R@ _JS-ERRORS @ _JS-A @ R@ _JS-MAKE-ERROR-CTOR TUCK SWAP ! R> DROP ;
-
-: _JS-STANDARD-ERROR  ( status ctx -- object )
-    >R CASE JS-E-SYNTAX OF S" SyntaxError" ENDOF JS-E-TYPE OF S" TypeError" ENDOF
-        JS-E-REFERENCE OF S" ReferenceError" ENDOF JS-E-RANGE OF S" RangeError" ENDOF
-        JS-E-INTERNAL THROW ENDCASE
-    R@ _JS-COPY-NAME R@ _JS-INTRINSIC _JS-F @ JS-OBJECT R> _JS-PLAIN TUCK _JS-E ! ;

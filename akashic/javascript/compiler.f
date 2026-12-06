@@ -87,6 +87,14 @@ REQUIRE lexer.f
 113 CONSTANT _JO-READ-GLOBAL-VALUE
 114 CONSTANT _JO-READ-CACHED
 115 CONSTANT _JO-READ-CACHED-VALUE
+116 CONSTANT _JO-INTRINSIC
+117 CONSTANT _JO-CALL-WITH
+118 CONSTANT _JO-CONSTRUCT-WITH
+119 CONSTANT _JO-LIBFN
+120 CONSTANT _JO-CALL-SPREAD
+121 CONSTANT _JO-FORIN-START
+122 CONSTANT _JO-FORIN-NEXT
+123 CONSTANT _JO-NUMERIC-ARG
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -136,6 +144,8 @@ REQUIRE lexer.f
 51 CONSTANT _JP-LABELLED-END
 52 CONSTANT _JP-OBJ-METHOD-END
 53 CONSTANT _JP-SUBSTMT
+54 CONSTANT _JP-FORIN-END
+55 CONSTANT _JP-FORIN-LOOP-END
 
 \ Flow frames: a loop takes continue as well as break; a labelled statement
 \ other than a loop takes only break to its label; a switch takes break.
@@ -366,6 +376,40 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         R> DROP EXIT THEN _JS-F @ REPEAT 2DROP R> DROP ;
 
 
+\ An argument list's frame holds the instruction to emit in DATA, an operand
+\ that is not a value in B, for the instruction's AUX, which the collector
+\ does not trace, and the argument count in AUX.
+: _JS-OPERAND-ARGS  ( operand op ctx -- )
+    >R [CHAR] ) R@ _JS-ACCEPT IF R@ _JS-EMIT _JS-AUX ! R> _JS-NONREF EXIT THEN
+    _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-B ! _JP-ARG R> _JS-PLAN ;
+: _JS-CALL-ARGS  ( op ctx -- )  0 -ROT _JS-OPERAND-ARGS ;
+\ Library code calls engine intrinsics as @Name(args). An entry links to the
+\ next and holds its kind, its word or record, its argument count (or a
+\ realm slot for a library helper) and its name.
+0 CONSTANT _JS-IK-PURE
+1 CONSTANT _JS-IK-ACTIVE
+2 CONSTANT _JS-IK-CALL
+3 CONSTANT _JS-IK-CONSTRUCT
+4 CONSTANT _JS-IK-LIBFN
+5 CONSTANT _JS-IK-SPREAD
+VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
+: _JS-IE-KIND  ( entry -- addr )  CELL+ ;
+: _JS-IE-XT  ( entry -- addr )  2 CELLS + ;
+: _JS-IE-ARITY  ( entry -- addr )  3 CELLS + ;
+: _JS-INTRINSIC:  ( xt arity kind "name" -- )
+    HERE _JS-INTRINSICS @ , _JS-INTRINSICS ! , SWAP , , BL WORD C@ 1+ ALLOT ;
+: _JS-INTRINSIC-ENTRY  ( name -- entry )
+    _JS-INTRINSICS @ BEGIN DUP WHILE 2DUP 4 CELLS + COUNT _JS-SPELLS? IF NIP EXIT THEN @ REPEAT
+    JS-E-INTERNAL THROW ;
+: _JS-INTRINSIC-OP  ( kind -- op )
+    CASE _JS-IK-CALL OF _JO-CALL-WITH ENDOF _JS-IK-CONSTRUCT OF _JO-CONSTRUCT-WITH ENDOF
+        _JS-IK-SPREAD OF _JO-CALL-SPREAD ENDOF _JO-INTRINSIC SWAP ENDCASE ;
+: _JS-INTRINSIC-CALL  ( ctx -- )
+    >R R@ _JS-LIBRARY @ 0= IF JS-E-SYNTAX THROW THEN
+    R@ _JS-TAKE-NAME _JS-INTRINSIC-ENTRY [CHAR] ( R@ _JS-EXPECT
+    DUP _JS-IE-KIND @ _JS-IK-LIBFN = IF
+        0 _JO-LITERAL R@ _JS-OPERAND _JO-LIBFN R@ _JS-EMIT _JS-AUX ! _JO-CALL R> _JS-CALL-ARGS EXIT THEN
+    DUP _JS-IE-KIND @ _JS-INTRINSIC-OP R> _JS-OPERAND-ARGS ;
 : _JS-UNARY-OP  ( kind -- op )
     CASE [CHAR] + OF _JO-POS ENDOF [CHAR] - OF _JO-NEG ENDOF [CHAR] ! OF _JO-NOT ENDOF
         [CHAR] ~ OF _JO-BITNOT ENDOF _JS-TYPEOF OF _JO-TYPEOF ENDOF _JS-VOID OF _JO-VOID ENDOF
@@ -392,6 +436,7 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         _JS-NULL OF DROP _JO-NULL R@ _JS-OP R@ _JS-NONREF ENDOF
         _JS-THIS OF DROP _JO-THIS R@ _JS-OP R@ _JS-NONREF ENDOF
         _JS-NEW OF DROP _JP-NEW-END R@ _JS-JOB 17 R@ _JS-EXPR ENDOF
+        [CHAR] @ OF DROP R@ _JS-INTRINSIC-CALL ENDOF
         _JS-UNARY-OP NIP _JP-BIN-END R@ _JS-PLAN 14 R@ _JS-EXPR 0
     ENDCASE R> DROP ;
 
@@ -412,11 +457,9 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     CASE _JS-WORD-AND OF _JO-FALSEKEEP ENDOF _JS-WORD-OR OF _JO-TRUEKEEP ENDOF
         _JO-NOTNULLKEEP SWAP ENDCASE ;
 
-: _JS-CALL-ARGS  ( op ctx -- )
-    >R [CHAR] ) R@ _JS-ACCEPT IF R@ _JS-OP R> _JS-NONREF EXIT THEN
-    _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! _JP-ARG R> _JS-PLAN ;
 : _JS-END-ARGS  ( frame ctx -- )
-    >R DUP _JS-DATA @ R@ _JS-EMIT _JS-DATA SWAP _JS-AUX @ SWAP ! R> _JS-NONREF ;
+    >R DUP _JS-DATA @ R@ _JS-EMIT OVER _JS-B @ OVER _JS-AUX !
+    _JS-DATA SWAP _JS-AUX @ SWAP ! R> _JS-NONREF ;
 : _JS-ARG  ( frame ctx -- )
     >R [CHAR] ) R@ _JS-ACCEPT IF R> _JS-END-ARGS EXIT THEN
     1 OVER _JS-AUX +! _JP-ARG-END R@ _JS-PLAN 1 R> _JS-EXPR ;
@@ -611,8 +654,42 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     DUP R> _JS-BREAK-TARGET ! ;
 : _JS-FLOW-FRAME  ( ctx -- frame )  _JS-LINK SWAP _JS-NEW-FLOW ;
 : _JS-LOOP-FLOW  ( ctx -- frame )  _JS-LOOP-KIND SWAP _JS-NEW-FLOW ;
+\ A for-in loop keeps its iterator on the operand stack, and a switch its
+\ discriminant. The try-depth register counts such cells from bit 32, so a
+\ break or continue drops the ones it leaves.
+4294967296 CONSTANT _JS-RESIDUE-UNIT
+: _JS-FOR-IN?  ( ctx -- flag )
+    _JS-TOKEN @ DUP _JS-TOKEN-KIND DUP _JS-VAR = OVER _JS-LET = OR SWAP _JS-CONST = OR IF _JS-A @ THEN
+    DUP _JS-TOKEN-KIND _JS-ID = IF _JS-A @ _JS-TOKEN-KIND _JS-IN = ELSE DROP FALSE THEN ;
+\ for (var x in o), (let x in o), (const x in o) and (x in o). A record keeps
+\ the name in B and the declaration in DATA: -1 none, 8 var, 0 let, 1 const.
+: _JS-COMPILE-FOR-IN  ( ctx -- )
+    >R R@ _JS-NEXT-KIND CASE
+        _JS-VAR OF R@ _JS-TAKE DROP 8 ENDOF  _JS-LET OF R@ _JS-TAKE DROP 0 ENDOF
+        _JS-CONST OF R@ _JS-TAKE DROP 1 ENDOF  -1 SWAP ENDCASE
+    R@ _JS-TAKE-NAME _JS-IN R@ _JS-EXPECT OVER 8 = IF DUP 8 R@ _JS-DECLARE DROP THEN
+    _JS-LINK R@ _JS-TEMP TUCK _JS-B ! TUCK _JS-DATA ! _JP-FORIN-END R@ _JS-PLAN 0 R> _JS-EXPR ;
+\ Each iteration takes the next key, then assigns it through a reference or,
+\ for let and const, binds it in a new environment of the loop's block.
+: _JS-FORIN-NEXT  ( frame depth ctx -- )
+    >R _JO-FORIN-NEXT R@ _JS-EMIT TUCK _JS-DATA ! SWAP _JS-B @ SWAP _JS-B ! R> DROP ;
+: _JS-FORIN-END  ( record ctx -- )
+    >R [CHAR] ) R@ _JS-EXPECT R@ _JS-RVALUE _JO-FORIN-START R@ _JS-OP
+    _JS-RESIDUE-UNIT R@ _JS-TRY-DEPTH +! R@ _JS-LOOP-FLOW
+    R@ _JS-LABEL DUP 2 PICK _JS-E ! R@ _JS-MARK-LABEL
+    OVER _JS-DATA @ DUP 0< SWAP 8 = OR IF
+        OVER _JS-B @ _JO-READ R@ _JS-NAME-OP DUP 3 R@ _JS-FORIN-NEXT
+        _JO-SET R@ _JS-OP _JO-DROP R@ _JS-OP
+    ELSE DUP 1 R@ _JS-FORIN-NEXT R@ _JS-BLOCK DROP
+        OVER _JS-B @ 2 PICK _JS-DATA @ R@ _JS-DECLARE DROP OVER _JS-B @ _JO-INIT R@ _JS-NAME-OP
+        1 OVER _JS-D ! THEN
+    NIP _JP-FORIN-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R> _JS-PLAN ;
+: _JS-FORIN-LOOP-END  ( frame ctx -- )
+    >R DUP _JS-D @ IF R@ _JS-BLOCK-END THEN
+    DUP _JS-E @ R@ _JS-JUMP DUP _JS-B @ R@ _JS-MARK-LABEL _JO-DROP R@ _JS-OP
+    _JS-RESIDUE-UNIT NEGATE R@ _JS-TRY-DEPTH +! _JS-A @ R> _JS-BREAK-TARGET ! ;
 : _JS-COMPILE-FOR  ( ctx -- )
-    >R [CHAR] ( R@ _JS-EXPECT R@ _JS-NEXT-KIND DUP _JS-LET = SWAP _JS-CONST = OR IF
+    >R [CHAR] ( R@ _JS-EXPECT R@ _JS-FOR-IN? IF R> _JS-COMPILE-FOR-IN EXIT THEN R@ _JS-NEXT-KIND DUP _JS-LET = SWAP _JS-CONST = OR IF
         R@ _JS-BLOCK DROP _JP-BLOCK-END R@ _JS-JOB R@ _JS-LOOP-FLOW 1 OVER _JS-AUX !
     ELSE R@ _JS-LOOP-FLOW THEN
     R@ _JS-LABEL OVER _JS-D ! R@ _JS-LABEL OVER _JS-E !
@@ -711,7 +788,7 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     R@ _JS-NEXT-KIND [CHAR] } = IF
         R@ _JS-TAKE DROP DUP _JS-F @ ?DUP IF R@ _JS-JUMP THEN
         DUP _JS-E @ ?DUP IF R@ _JS-MARK-LABEL THEN
-        DUP _JS-B @ R@ _JS-MARK-LABEL _JO-DROP R@ _JS-OP
+        DUP _JS-B @ R@ _JS-MARK-LABEL _JO-DROP R@ _JS-OP _JS-RESIDUE-UNIT NEGATE R@ _JS-TRY-DEPTH +!
         _JS-A @ R@ _JS-BREAK-TARGET ! R> _JS-BLOCK-END EXIT THEN
     R@ _JS-LABEL OVER _JS-D ! R@ _JS-LABEL OVER _JS-AUX !
     R@ _JS-TAKE _JS-KIND @ CASE
@@ -838,7 +915,8 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     _JP-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R> _JS-PLAN ;
 : _JQ-SWITCH-BEGIN  ( arg ctx -- )
     NIP >R [CHAR] ) R@ _JS-EXPECT [CHAR] { R@ _JS-EXPECT
-    R@ _JS-RVALUE R@ _JS-BLOCK DROP R@ _JS-FLOW-FRAME _JP-CLAUSE R> _JS-PLAN ;
+    R@ _JS-RVALUE R@ _JS-BLOCK DROP _JS-RESIDUE-UNIT R@ _JS-TRY-DEPTH +!
+    R@ _JS-FLOW-FRAME _JP-CLAUSE R> _JS-PLAN ;
 
 \ Each parser action indexes the word that performs it.
 64 CONSTANT _JS-ACTION-COUNT
@@ -849,6 +927,7 @@ _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
     SWAP DUP _JS-ACTION-COUNT U< 0= IF JS-E-INTERNAL THROW THEN
     CELLS _JS-ACTIONS + @ ?DUP 0= IF JS-E-INTERNAL THROW THEN EXECUTE ;
 ' _JS-STMT-LIST _JP-STMTS _JS-ACTION!       ' _JQ-STMT _JP-STMT _JS-ACTION!
+' _JS-FORIN-END _JP-FORIN-END _JS-ACTION!  ' _JS-FORIN-LOOP-END _JP-FORIN-LOOP-END _JS-ACTION!
 ' _JS-SUBSTMT _JP-SUBSTMT _JS-ACTION!       ' _JQ-EXPR _JP-EXPR _JS-ACTION!
 ' _JS-REST _JP-REST _JS-ACTION!             ' _JS-EXPECT _JP-EXPECT _JS-ACTION!
 ' _JS-OP _JP-EMIT _JS-ACTION!               ' _JS-OPERATOR-END _JP-BIN-END _JS-ACTION!
