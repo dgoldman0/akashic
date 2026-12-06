@@ -1,9 +1,9 @@
 # Akashic communications and the Amateur Radio Practice
 
 Base plan adopted 2026-12-04. The stage order, library ownership and first
-packet exchange are settled. This work has its own development track alongside
-the five Practices in Fantasy Engine’s first-release plan
-(`fantasy-engine/dev/PLAN.md`, decision 26).
+packet exchange are settled. Radio is a development track of its own, outside
+Fantasy Engine's first release; `fantasy-engine/dev/ideas/amateur-radio.md`
+records the track.
 
 An operator should be able to take Leviathan to a station, receive a packet,
 inspect what the other station sent, reply and find the contact in the log
@@ -140,15 +140,7 @@ point. Register guest fixtures with Fantasy Engine’s test selector so a
 second checkout can reproduce the result.
 [Dire Wolf generator](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/gen_packets.c) · [Dire Wolf decoder](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/atest.c) · [Dire Wolf KISS interface](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/kiss_frame.c)
 
-**Offline packet exchange qualified.** Two independently booted Leviathan stations delivered all ten addressed frames in each direction under both clean and seeded +18 dB conditions, at 44.1 and 48 kHz. Dire Wolf decoded the same four noisy captures with repair disabled. A private serial TNC exchanged binary frames in both directions, and both guest rate conversions delivered their packets. The Akashic implementation is in `35bb7165`. Fantasy Engine's qualification and frozen fixture identities are in `b381e584` on `amateur-radio-channel`. The hosted cost comparison covers scalar arithmetic and operand transfer to the tile engine. On one emulated 100 MHz MP64 core, transmitting 48 samples took 0.330 ms and receiving them took 1.285 ms. The samples span 1 ms at 48 kHz. Those figures describe the original modem. [Guest interfaces and measurements](packet-radio.md)
-
-**Sustained guest reception measured.** Receiver candidate `de685f84` met every 10 ms callback deadline on one 100 MHz MP64 core through clean and noisy packet streams at 44.1 and 48 kHz, including delivery to the frame consumer. The narrowest margin was 280.97 microseconds at 48 kHz. A 1 ms cadence missed deadlines at both rates. The 10 ms measurements set the cadence for the live-input check. Fantasy Engine `f10cca4` retains the recordings' identities and cycle traces. [Sustained receive timing](packet-radio.md#sustained-receive-timing)
-
-**Live software input measured.** At 48 kHz the hosted station delivered each packet from a separately clocked virtual audio source. One minute met all 6,000 deadlines. Over ten minutes five of 60,000 blocks finished late, and all 200 packets arrived intact with zero capture overruns. An induced gap discarded the interrupted packet and the next complete packet arrived intact. Fantasy Engine `7be5413` records the measurements. A second ten-minute run met all 60,000 deadlines on byte-identical captured audio. Its slowest block finished in 9.310 ms. Fantasy Engine `e06aa37` retains the host timing trace. The two trials establish a clean ten-minute run and leave repeatability and physical analog input open. [Clocked receiver results](packet-radio.md#clocked-software-input)
-
-**Two-way packet monitor qualified in software.** Akashic and Dire Wolf each recovered the same 32-byte request and 37-byte reply from the saved clips at 48 kHz. A 960-sample input gap interrupted the request. Replay preserved the gap and delivered the following reply at its original completion sample. Akashic runs the headless monitor and owns recording creation, inspection, WAV extraction and gap-aware modem replay on a mounted volume. KDOS reopened and re-exported all four reference archives with their original sample bytes, packet metadata and exact statistics. Fantasy Engine retains the four bench recordings and the independent modem measurements under `dev/radio/evidence/`. [Monitor design and guest interfaces](packet-monitor.md)
-
-**Native station and recorder.** KDOS services addressed APRS text, retries and acknowledgements through a serial KISS modem or a managed audio device. Two guests exchanged a message and acknowledgement through private clocked audio ports. The headless recorder schedules packet and manual windows, retains the outgoing clock at a restart, and publishes a WAV for each measured span with a text report. A standalone disk boot exercises the station and recorder on the mounted filesystem. Physical audio, transmitter keying and sustained recording under load still require qualification. [Station operation](aprs-station.md) · [Recorder operation](packet-monitor.md)
+Physical audio, transmitter keying and sustained recording under load remain to be qualified. The guides describe what each built piece does and how it was checked: [packet radio](packet-radio.md), [packet monitor](packet-monitor.md) and [APRS station](aprs-station.md). Fantasy Engine's `dev/radio/qualification.md` records the cross-machine checks and their runs.
 
 ## Stage 3. High-level communications
 
@@ -192,8 +184,6 @@ unsent. If the receiver’s volume fills, it must report failure to store the
 message and withhold the application-level acknowledgement. Cross-check the
 connected exchange with an independent peer and decode the APRS position,
 telemetry and text examples from the published specification.
-
-**Addressed text and durable delivery qualified in software.** A headless station queues an APRS message while disconnected, carries it over either the native modem or a KISS frame port, and keeps its inbox and outbox on Akashic’s transactional store. The lost-acknowledgement trial recovered one inbox entry and both send attempts across cold restart. A full receiver disk withheld its acknowledgement until space returned. The station operator can inspect messages and attempts in a dedicated MegaPad disk image. Position reports, telemetry and connected AX.25 remain planned. [Station interfaces and qualification](aprs-station.md)
 
 Further modes enter one at a time, with an independent recording or peer
 and a reason to build the underlying primitive. The following choices stay
