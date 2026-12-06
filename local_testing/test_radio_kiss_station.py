@@ -125,3 +125,26 @@ def test_expiry_at_a_blocked_serial_port_depends_on_whether_a_byte_was_sent():
                 wire += g.read(buf, n)
             assert wire == request and status == 0
             assert sender.call("ATTEMPT", 1, 1, results=4) == (11, 12, 2, 0)
+
+
+
+def test_unusable_frames_neither_fail_the_poll_nor_skip_its_transmit_turn():
+    sender = Link(b"N0CALL", 14)
+    g = sender.g
+    assert sender.queue() == (1, 0)
+    connected = ax25_call(b"N0CALL", 14) + ax25_call(b"NOCALL", last=True) + b"\x00\xf0hello"
+    g.machine.inject_uart_input(kiss(connected))
+    assert sender.poll(11) == (0, 0)
+    assert g.machine.drain_uart_output() == kiss(packet(b"N0CALL", b":NOCALL   :Testing{003", 14))
+    assert sender.call("ATTEMPT", 1, 1, results=4) == (11, 11, 2, 0)
+    oversize = b"\xc0\x30" + bytes(range(1, 0xc0)) * 2 + b"\xc0"
+    g.machine.inject_uart_input(kiss(packet(b"NOCALL", b":N0CALL-14:bad{123456"))
+                                + b"\xc0\x30\xdb\x33\xc0" + b"\xc0\x31cmd\xc0" + oversize
+                                + kiss(packet(b"NOCALL", b":N0CALL-14:hello{7")))
+    for _ in range(8):
+        status, err = sender.poll(12)
+        assert err == 0 and status in (0, 4)
+    assert g.call("STATION-DISCARDS", sender.station, results=2) == (2, -24)
+    assert g.call("KST-RX-DISCARDS", sender.link, results=2) == (2, 1)
+    assert sender.call("COUNTS", results=3) == (1, 1, 0)
+    assert g.machine.drain_uart_output() == kiss(packet(b"N0CALL", b":NOCALL   :ack7", 14))

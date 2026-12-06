@@ -1,14 +1,16 @@
 \ Caller-owned assembly space for one incoming frame. A complete frame
 \ remains borrowed by its consumer until FRAME-BUFFER-RESET. Exceeding the
-\ supplied capacity discards the entire candidate until its next boundary.
+\ supplied capacity discards the entire candidate until its next boundary;
+\ FRAME-BUFFER-OVERSIZE@ counts those candidates.
 REQUIRE ../utils/uint-range.f
 PROVIDED akashic-frame-buffer
 
-4 CELLS CONSTANT FRAME-BUFFER-SIZE
+5 CELLS CONSTANT FRAME-BUFFER-SIZE
 : FB.DATA     ( b -- a ) ;
 : FB.CAPACITY ( b -- a ) CELL+ ;
 : FB.LENGTH   ( b -- a ) 2 CELLS + ;
 : FB.STATE    ( b -- a ) 3 CELLS + ;
+: FB.OVERSIZE ( b -- a ) 4 CELLS + ;
 0 CONSTANT FB-COLLECT
 1 CONSTANT FB-READY
 2 CONSTANT FB-DISCARD
@@ -29,12 +31,14 @@ PROVIDED akashic-frame-buffer
 
 : FRAME-BUFFER-INIT ( data capacity b -- ior )
     >R 2DUP R@ FRAME-BUFFER-SIZE FRAME-BUFFER-FITS? 0= IF 2DROP R> DROP -24 EXIT THEN
-    R@ FB.CAPACITY ! R@ FB.DATA ! R> FRAME-BUFFER-RESET 0 ;
+    R@ FB.CAPACITY ! R@ FB.DATA ! 0 R@ FB.OVERSIZE ! R> FRAME-BUFFER-RESET 0 ;
 
 : FRAME-BUFFER-BYTE ( byte b -- )
     DUP FB.STATE @ IF 2DROP EXIT THEN
-    DUP FB.LENGTH @ OVER FB.CAPACITY @ = IF FB-DISCARD SWAP FB.STATE ! DROP EXIT THEN
+    DUP FB.LENGTH @ OVER FB.CAPACITY @ = IF
+        1 OVER FB.OVERSIZE +! FB-DISCARD SWAP FB.STATE ! DROP EXIT THEN
     >R R@ FB.DATA @ R@ FB.LENGTH @ + C! 1 R> FB.LENGTH +! ;
+: FRAME-BUFFER-OVERSIZE@ ( b -- count ) FB.OVERSIZE @ ;
 
 : FRAME-BUFFER@ ( b -- addr bytes ) DUP FB.DATA @ SWAP FB.LENGTH @ ;
 : FRAME-BUFFER-READY? ( b -- flag ) FB.STATE @ FB-READY = ;

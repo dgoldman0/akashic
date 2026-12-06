@@ -1,13 +1,16 @@
-\ AX.25 v2.2 unnumbered information frames, from destination address
-\ through information. Encoding writes into caller storage. Decoding
-\ publishes a view of immutable input only after all fields validate.
+\ AX.25 unnumbered information frames, from destination address through
+\ information. Encoding writes into caller storage. Decoding publishes a
+\ view of immutable input only after all fields validate.
 REQUIRE frame-buffer.f
 PROVIDED akashic-ax25-ui
 
 7 CONSTANT AX25-ADDRESS-SIZE
 256 CONSTANT AX25-UI-N1
-\ Four address fields, control, extended PID and maximum information.
-4 AX25-ADDRESS-SIZE * 3 + AX25-UI-N1 + CONSTANT AX25-UI-MAX-BYTES
+\ APRS keeps the AX.25 v2.0 address field: destination, source and up to
+\ eight repeaters. AX.25 v2.2 allows two repeaters; a v2.2 path fits.
+10 CONSTANT AX25-PATH-MAX
+\ A full address field, control, extended PID and maximum information.
+AX25-PATH-MAX AX25-ADDRESS-SIZE * 3 + AX25-UI-N1 + CONSTANT AX25-UI-MAX-BYTES
 6 CELLS CONSTANT AX25-UI-SIZE
 : AX25.PATH ( ui -- a ) ;
 : AX25.COUNT ( ui -- a ) CELL+ ;
@@ -58,7 +61,7 @@ PROVIDED akashic-ax25-ui
 
 : _AX25-PID-SIZE ( pid -- n ) 255 U> IF 2 ELSE 1 THEN ;
 : _AX25-PATH? ( path count -- flag )
-    DUP 2 5 WITHIN 0= IF 2DROP 0 EXIT THEN
+    DUP 2 AX25-PATH-MAX 1+ WITHIN 0= IF 2DROP 0 EXIT THEN
     2DUP 7 * FRAME-SPAN? 0= IF 2DROP 0 EXIT THEN
     0 ?DO DUP _AX25-VALID-ADDRESS? 0= IF DROP 0 UNLOOP EXIT THEN 7 + LOOP DROP -1 ;
 
@@ -90,7 +93,7 @@ PROVIDED akashic-ax25-ui
     OVER AX25.INFO @ SWAP ROT AX25.LENGTH @ MOVE R> 0 ;
 
 : _AX25-PATH-COUNT ( wire bytes -- count | 0 )
-    7 / 4 MIN 0 ?DO
+    7 / AX25-PATH-MAX MIN 0 ?DO
         DUP _AX25-VALID-ADDRESS? 0= IF DROP 0 UNLOOP EXIT THEN
         DUP 6 + C@ 1 AND IF DROP I 1+ UNLOOP EXIT THEN 7 +
     LOOP DROP 0 ;

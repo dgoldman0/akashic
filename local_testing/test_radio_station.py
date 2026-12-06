@@ -42,7 +42,8 @@ def test_auto_number_rejection_and_unnumbered_delivery():
     assert b.call("NEXT-IN", 0, results=2) == (1, 0)
     assert b.call("NEXT-IN", 1, results=2) == (2, 0)
     assert b.call("NEXT-IN", 2, results=2) == (0, 0)
-    assert b.receive(packet(b"N0CALL", b":NOCALL   :bad{123456", 1), 14) == (0, -24)
+    assert b.receive(packet(b"N0CALL", b":NOCALL   :bad{123456", 1), 14) == (0, 0)
+    assert b.station("DISCARDS", results=2) == (1, -24)
     assert b.call("COUNTS", results=3) == (2, 0, 0)
 
 
@@ -58,7 +59,8 @@ def test_duplicate_via_different_repeater_and_occupied_output():
     stored, n, status = b.call("PAYLOAD", 1, results=3)
     assert status == 0 and b.g.read(stored, n) == raw
     b.arm()
-    assert b.receive(repeated.replace(b"either", b"other!"), 71) == (0, 7)
+    assert b.receive(repeated.replace(b"either", b"other!"), 71) == (0, 0)
+    assert b.station("DISCARDS", results=2) == (1, 7)
     assert b.take() is None
     assert a.queue_text(b"NOCALL", b"short output", b"1") == (1, 0)
     a.arm(room=4)
@@ -90,3 +92,20 @@ def test_refused_rebind_preserves_the_station_and_armed_output():
     assert a.queue_text() == (1, 0)
     assert a.station("SERVICE", 10, results=3) == (1, 1, 0)
     assert a.take() == packet(b"N0CALL", b":NOCALL   :Testing{003", 14)
+
+
+def test_heard_path_of_eight_repeaters_and_unusable_frames():
+    b = Endpoint(b"NOCALL")
+    digis = b"".join(ax25_call(b"DIGI%d" % n, n, high=True) for n in range(1, 8))
+    far = (ax25_call(b"APRS", high=True) + ax25_call(b"N0CALL", 1) + digis
+           + ax25_call(b"DIGI8", 8, last=True, high=True) + b"\x03\xf0:NOCALL   :far away{9")
+    b.arm()
+    assert b.receive(far, 30) == (1, 0)
+    assert b.take() == packet(b"NOCALL", b":N0CALL-1 :ack9")
+    connected = ax25_call(b"NOCALL") + ax25_call(b"N0CALL", 1, last=True) + b"\x00\xf0hello"
+    eleven = far[:-21] + bytes([far[-21] & 0xFE]) + ax25_call(b"DIGI9", 9, last=True) + far[-20:]
+    b.arm()
+    for raw, reason in ((connected, -24), (eleven, -24)):
+        assert b.receive(raw, 31) == (0, 0)
+    assert b.station("DISCARDS", results=2) == (2, -24)
+    assert b.take() is None and b.call("COUNTS", results=3) == (1, 0, 0)

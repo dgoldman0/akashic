@@ -21,11 +21,8 @@ PROVIDED akashic-radio-audio-station
 : _AS.SECOND ( l -- a ) _AS.PCM BBUF-SIZE + ;
 : _AS.GEN ( l -- a ) _AS.SECOND CELL+ ;
 : _AS.ONLINE ( l -- a ) _AS.SECOND 2 CELLS + ;
-: _AS.DROPS ( l -- a ) _AS.SECOND 3 CELLS + ;
-: _AS.REASON ( l -- a ) _AS.SECOND 4 CELLS + ;
-0 _AS.REASON CELL+ CONSTANT _AST-SIZE
+0 _AS.ONLINE CELL+ CONSTANT _AST-SIZE
 : AST-MONITOR ( l -- monitor ) _AS.MON @ ;
-: AST-DISCARDS ( l -- count last-reason ) DUP _AS.DROPS @ SWAP _AS.REASON @ ;
 
 : AST-MODEM! ( lead-flags trailing-flags amplitude tx-clock l -- ior )
     >R R@ _LK.STATE @ IF 2DROP 2DROP R> DROP -29 EXIT THEN
@@ -72,8 +69,7 @@ PROVIDED akashic-radio-audio-station
     ?DUP IF DUP AST-STOP-TX DUP AST-MONITOR PMON-RX-CANCEL DUP _AS.PCM BBUF-FREE FREE THEN ;
 
 : _AST-DELIVER ( obs l -- ior )
-    >R R@ _AS.NOW @ R@ _AS.STAMP @ R@ _AS.ENABLED @ R@ _LINK-RECEIVE NIP
-    DUP -24 = OVER PERSIST-S-CONFLICT = OR IF R@ _AS.REASON ! 1 R@ _AS.DROPS +! 0 THEN R> DROP ;
+    >R R@ _AS.NOW @ R@ _AS.STAMP @ R@ _AS.ENABLED @ R> _LINK-RECEIVE NIP ;
 : _AST-RECEIVE ( l -- nio-status )
     >R R@ AST-MONITOR PMON-RX-ACTIVE? 0= IF
         R@ AST-MONITOR PMON-CAPTURE DUP 1 = IF DROP R> DROP NIO-S-PENDING EXIT THEN

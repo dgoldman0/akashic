@@ -93,6 +93,9 @@ PROVIDED akashic-radio-packet-monitor
 : PMON-RX-ACTIVE? ( m -- flag ) _PM.INPUT @ 0<> ;
 : PMON-TX-ACTIVE? ( m -- flag ) _PM.SENDING @ 0<> ;
 : PMON-FRAME-ROOM@ ( m -- bytes ) _PM.ROOM @ ;
+\ Received frames lost to a failed check, and frames longer than the room.
+: PMON-RX-DISCARDS ( m -- failed oversize )
+    _PM.RX DUP HDLC-RX-FAILED@ SWAP FRAME-BUFFER-OVERSIZE@ ;
 : PMON-RX-CANCEL ( m -- )
     0 OVER _PM.INPUT ! _PM.RX AFSK-RX-RESET ;
 

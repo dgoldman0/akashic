@@ -49,6 +49,27 @@ def test_address_and_frame(g):
             assert g.read(decoded, 48) == before
 
 
+def test_eight_repeaters_and_the_address_limit(g):
+    names = [("APRS", 0, True), ("N0CALL", 15, False)] + [("DIGI%d" % n, n, True) for n in range(1, 9)]
+    path = g.reserve(7 * 11)
+    for i, (call, ssid, high) in enumerate(names + [("DIGI9", 9, True)]):
+        assert g.call("AX25-ADDRESS!", g.put(call.encode()), len(call), ssid, high, path + 7*i) == 0
+    assert g.call("AX25-PATH-MAX") == 10
+    ui, decoded = g.record("AX25-UI-SIZE"), g.record("AX25-UI-SIZE")
+    g.call("AX25-UI!", path, 10, 3, 240, g.put(b"far"), 3, ui, results=0)
+    expected = b"".join(address(c, s, h, last=i == 9) for i, (c, s, h) in enumerate(names)) + b"\x03\xf0far"
+    out = g.reserve(len(expected))
+    assert g.call("AX25-UI-ENCODE", ui, out, len(expected), results=2) == (len(expected), 0)
+    assert g.read(out, len(expected)) == expected
+    assert g.call("AX25-UI-DECODE", out, len(expected), decoded) == 0
+    assert g.call("@", decoded + 8) == 10
+    g.call("AX25-UI!", path, 11, 3, 240, g.put(b"far"), 3, ui, results=0)
+    assert g.call("AX25-UI-ENCODE", ui, out, len(expected), results=2) == (0, -24)
+    eleven = expected[:69] + bytes([expected[69] & 0xFE]) + address("DIGI9", 9, True, last=True) + b"\x03\xf0far"
+    assert g.call("AX25-UI-DECODE", g.put(eleven), len(eleven), decoded) == -24
+    assert g.call("AX25-UI-MAX-BYTES") == 10 * 7 + 3 + 256
+
+
 def kiss_encode(g, data, port):
     addr = g.put(data)
     n = g.call("KISS-WIRE-BYTES", addr, len(data), port)
@@ -77,6 +98,8 @@ def test_stream_resynchronizes_and_retains_next_frame(g, chunk):
             frames.append((g.call("@", g.call("KISS.PORT", rx)), g.read(*g.call("FRAME-BUFFER@", rx, results=2))))
             g.call("KISS-RELEASE", rx, results=0)
     assert frames == [(12, raw), (1, b"B")]
+    # The command frame and the broken escape are malformed, "long!" is oversized.
+    assert g.call("KISS-RX-DISCARDS", rx, results=2) == (2, 1)
 
 
 def test_split_nio_write_and_disconnect(g):
