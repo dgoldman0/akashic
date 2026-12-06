@@ -933,6 +933,8 @@ _JS-BINARY-OPS
     >R DUP _JS-E-EXHAUSTED = IF DROP JS-E-RANGE THEN
     DUP JS-E-SYNTAX JS-E-TYPE 1+ WITHIN OVER JS-E-RANGE = OR IF
         DUP R@ ['] _JS-REMEMBER-ERROR CATCH ?DUP IF >R 2DROP DROP R> THEN THEN R> DROP ;
+\ An evaluation ends with a collection when its allocations since the last
+\ one pass the threshold the safe points use, or when it ran out of memory.
 : JS-EVAL  ( addr len ctx -- payload tag status )
     DUP _JS-ACTIVE @ IF 2DROP DROP 0 0 JS-E-ACTIVE EXIT THEN
     TRUE OVER _JS-ACTIVE !
@@ -944,5 +946,6 @@ _JS-BINARY-OPS
             R@ _JS-EXHAUSTED @ IF 0 R@ _JS-EXHAUSTED ! R@ _JS-CLEAR-WORK R@ _JS-COLLECT THEN
             R@ _JS-EXPOSE-ERROR THEN
     ELSE 2DROP JS-E-MEMORY THEN
-    R@ _JS-CLEAR-WORK R@ _JS-RELEASE-SCRATCH R@ _JS-COLLECT
+    R@ _JS-CLEAR-WORK R@ _JS-RELEASE-SCRATCH
+    DUP JS-E-MEMORY = IF R@ _JS-COLLECT ELSE R@ _JS-SAFEPOINT THEN
     0 R@ _JS-ACTIVE ! R> _JS-RESULT @ R> FPCSR! JS-VALUE ROT ;

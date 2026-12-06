@@ -391,8 +391,11 @@ REQUIRE ../numeric/decimal.f
 \ The roots are the realm, the result and pending exception, the running
 \ program and its pc, environment, operand cells, frames and handlers.
 \ Between collections a context may allocate as many bytes as were live
-\ after the last one, and at least _JS-MIN-BUDGET.
+\ after the last one, and at least _JS-MIN-BUDGET, but never more than half
+\ the room its budget has left.
 262144 CONSTANT _JS-MIN-BUDGET
+: _JS-THRESHOLD!  ( live ctx -- )
+    >R _JS-MIN-BUDGET MAX R@ _JS-LIMIT @ R@ _JS-HELD @ - 2/ MIN R> _JS-BUDGET ! ;
 : _JS-COLLECT  ( ctx -- )
     >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
     R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
@@ -412,7 +415,7 @@ REQUIRE ../numeric/decimal.f
             IF DUP R@ _JS-INDEX-PAGE THEN
         ELSE DUP @ 2 PICK ! DUP _JS-PAGE-BLOCK R@ _JS-GIVE THEN
     REPEAT DROP
-    0 R@ _JS-ALLOCATED ! _JS-MIN-BUDGET MAX R@ _JS-LIMIT @ R@ _JS-HELD @ - 2/ MIN R> _JS-BUDGET ! ;
+    0 R@ _JS-ALLOCATED ! R> _JS-THRESHOLD! ;
 \ The interpreter collects only between instructions, after a jump or a
 \ call, when every value it holds lies in a root.
 : _JS-SAFEPOINT  ( ctx -- )

@@ -232,16 +232,21 @@ def test_binary64_rounding_and_caller_floating_point_state(guest):
 
 def test_caller_can_overwrite_source_and_temporary_code_is_reclaimed(guest):
     # Feed a writable guest buffer, then destroy its contents before calling.
+    # Each c() leaves its compiled script behind as garbage, which an
+    # evaluation collects at its end only once the allocation threshold is
+    # reached. In a 128 KiB budget that threshold is half the room left, so
+    # the first collection comes within the first 100 evaluations; after it
+    # the heap's high-water mark stays put, and closing returns every byte.
     rows = run(guest, [
-        "JA JOPEN",
+        "JS-AVAILABLE 131072 JA JOPEN-WITH",
         "CREATE JS-SOURCE 96 ALLOT",
         'S" const keep = x => () => ++x; const c = keep(3);" TUCK JS-SOURCE SWAP CMOVE',
         "JS-SOURCE SWAP JA @ JS-EVAL REPORT JS-SOURCE 96 0 FILL", script("c()"),
         ': REPEAT-JS 100 0 DO S" c()" JA @ JS-EVAL THROW 2DROP LOOP ;',
         "REPEAT-JS XMEM-HERE @ REPEAT-JS XMEM-HERE @ = . CR",
-        script("c()"), "JA @ JS-CLOSE",
+        script("c()"), "JA @ JS-CLOSE JS-AVAILABLE = . CR",
     ])
-    assert rows == [UNDEFINED, number(4), "-1", number(205)]
+    assert rows == [UNDEFINED, number(4), "-1", number(205), "-1"]
 
 
 def test_line_terminators_comments_and_heap_backed_nesting(guest):
@@ -853,7 +858,10 @@ def test_deep_recursion_ends_in_a_range_error(fresh_context):
     # blocks, so the doubling stack arrays leave smaller free blocks behind,
     # and the high-water mark can rise up to about twice the budget.
     assert xmem_here(realm) - before < 4 << 20
-    # A second exhaustion leaves free memory exactly where the first left it.
+    # Repeated exhaustion reaches a steady state: the garbage an evaluation
+    # leaves waits for the next collection, so the third exhaustion leaves
+    # free memory exactly where the second left it.
+    assert evaluate_bytes(realm, recursion, STRESS_STEPS["recursion"]) == "1 4 0"
     available = int(run(realm, ["JS-AVAILABLE U. CR"])[0])
     assert evaluate_bytes(realm, recursion, STRESS_STEPS["recursion"]) == "1 4 0"
     assert int(run(realm, ["JS-AVAILABLE U. CR"])[0]) == available
