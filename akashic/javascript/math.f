@@ -137,7 +137,6 @@ REQUIRE errors.f
 0x3BA3198A2E037073 CONSTANT _JM-PIO2-2T
 0x3BA3198A2E000000 CONSTANT _JM-PIO2-3
 0x397B839A252049C1 CONSTANT _JM-PIO2-3T
-0x401921FB54442D18 CONSTANT _JM-TWO-PI
 0x3FD555555555550D CONSTANT _JM-AT0
 0xBFC999999998EBC4 CONSTANT _JM-AT1
 0x3FC24924920083FF CONSTANT _JM-AT2
@@ -228,31 +227,165 @@ CREATE _JM-ATANLO  0x3C7A2B7F222F65E2 , 0x3C81A62633145C07 , 0x3C7007887AF0CBBD 
     TUCK F64* F64+ ;
 ' _JM-POW-REAL _JS-POW-REAL !
 
-\ Trigonometry. rem_pio2 gives n and y = y0 + y1 with x = n pi/2 + y and
-\ |y| <= pi/4, subtracting pi/2 in parts of 33 bits until no significant
-\ bits cancel. Beyond 2^20 pi/2 it first takes the exact remainder by the
-\ binary64 nearest 2 pi, which keeps the result in range at lower accuracy.
+\ Trigonometry, as fdlibm in FreeBSD's msun. rem_pio2 gives n and
+\ y = y0 + y1 with x = n pi/2 + y and |y| about pi/4 or less; callers keep
+\ |x| <= pi/4 for themselves. Up to 9 pi/4 one subtraction of k pi/2 in two
+\ parts gives 85 good bits, except where x shares its high word with k pi/2.
+\ Up to 2^20 pi/2 the medium path subtracts pi/2 in parts of 33 bits until
+\ no significant bits cancel. Beyond that __kernel_rem_pio2 takes x times
+\ the bits of 2/pi that matter.
+: _JM-IX  ( x -- ix )  32 RSHIFT 0x7FFFFFFF AND ;
 : _JM-EXPONENT  ( x -- e )  52 RSHIFT 0x7FF AND ;
+: _JM-NEAR  ( x k -- n y0 y1 )
+    DUP >R S>F64 TUCK _JM-PIO2-1 F64* F64- SWAP _JM-PIO2-1T F64* 2DUP F64-
+    ROT OVER F64- ROT F64- R> -ROT ;
+\ The k of an argument up to 9 pi/4 that one subtraction reduces, or 0.
+: _JM-NEAR-K  ( ix -- k )
+    DUP 0x400F6A7A > IF
+        DUP 0x401C463B > IF DROP 0 EXIT THEN
+        DUP 0x4015FDBC > IF 0x401921FB = IF 0 ELSE 4 THEN EXIT THEN
+        0x4012D97C = IF 0 ELSE 3 THEN EXIT THEN
+    DUP 0xFFFFF AND 0x921FB = IF DROP 0 EXIT THEN
+    0x4002D97C > IF 2 ELSE 1 THEN ;
 : _JM-ROUND1  ( x fn -- fn r w )
     TUCK _JM-PIO2-1 _JM-NEG ROT F64FMA OVER _JM-PIO2-1T F64* ;
 : _JM-ROUND  ( fn r part tail -- fn r' w' )
     >R >R OVER R> F64* 2DUP F64- ROT OVER F64- ROT F64- 2 PICK R> F64* SWAP F64- ;
-: _JM-REM-PIO2  ( x -- n y0 y1 )
-    DUP _JM-ABS _JM-PIO4-HI F64< IF 0 SWAP 0 EXIT THEN
-    DUP _JM-ABS 0x413921FB54442D18 F64< 0= IF _JM-TWO-PI _JS-F64-REM THEN
+: _JM-MEDIUM  ( x -- n y0 y1 )
     DUP _JM-EXPONENT >R DUP _JM-INVPIO2 F64* F64ROUND _JM-ROUND1
     2DUP F64- _JM-EXPONENT R@ SWAP - 16 > IF
         DROP _JM-PIO2-2 _JM-PIO2-2T _JM-ROUND
         2DUP F64- _JM-EXPONENT R@ SWAP - 49 > IF DROP _JM-PIO2-3 _JM-PIO2-3T _JM-ROUND THEN
     THEN R> DROP
     2DUP F64- ROT OVER F64- ROT F64- ROT F64>S -ROT ;
-\ The sine and cosine of y0 + y1 for |y0| <= pi/4.
-: _JM-KSIN  ( x y -- r )
-    OVER DUP F64* DUP DUP F64*
-    OVER _JM-S6 F64* _JM-S5 F64+ OVER F64* 2 PICK F64* NIP
+
+\ __kernel_rem_pio2 cuts x into 24-bit pieces x[] and multiplies them by
+\ the 24-bit chunks of 2/pi from the one that x's exponent needs, keeping n
+\ mod 8 and the fraction y0 + y1. Where the fraction comes out zero to the
+\ last chunk, x lies so close to a multiple of pi/2 that it takes more
+\ chunks. Its arrays have fdlibm's 20 cells, which every binary64 x fits.
+CREATE _JM-2/PI
+    0xA2F983 , 0x6E4E44 , 0x1529FC , 0x2757D1 , 0xF534DD , 0xC0DB62 , 0x95993C , 0x439041 ,
+    0xFE5163 , 0xABDEBB , 0xC561B7 , 0x246E3A , 0x424DD2 , 0xE00649 , 0x2EEA09 , 0xD1921C ,
+    0xFE1DEB , 0x1CB129 , 0xA73EE8 , 0x8235F5 , 0x2EBB44 , 0x84E99C , 0x7026B4 , 0x5F7E41 ,
+    0x3991D6 , 0x398353 , 0x39F49C , 0x845F8B , 0xBDF928 , 0x3B1FF8 , 0x97FFDE , 0x05980F ,
+    0xEF2F11 , 0x8B5A0A , 0x6D1F6D , 0x367ECF , 0x27CB09 , 0xB74F46 , 0x3F669E , 0x5FEA2D ,
+    0x7527BA , 0xC7EBE5 , 0xF17B3D , 0x0739F7 , 0x8A5292 , 0xEA6BFB , 0x5FB11F , 0x8D5D08 ,
+    0x560330 , 0x46FC7B , 0x6BABF0 , 0xCFBC20 , 0x9AF436 , 0x1DA9E3 , 0x91615E , 0xE61B08 ,
+    0x659985 , 0x5F14A0 , 0x68408D , 0xFFD880 , 0x4D7327 , 0x310606 , 0x1556CA , 0x73A8C9 ,
+    0x60E27B , 0xC08C6B ,
+\ pi/2 in parts of 24 bits; binary64 results use the first five.
+CREATE _JM-PIO2-PARTS
+    0x3FF921FB40000000 , 0x3E74442D00000000 , 0x3CF8469880000000 ,
+    0x3B78CC5160000000 , 0x39F01B8380000000 ,
+4 CONSTANT _JM-RP-JK
+0x4170000000000000 CONSTANT _JM-TWO24
+0x3E70000000000000 CONSTANT _JM-TWON24
+CREATE _JM-RP-X  3 CELLS ALLOT
+CREATE _JM-RP-F  20 CELLS ALLOT
+CREATE _JM-RP-Q  20 CELLS ALLOT
+CREATE _JM-RP-FQ  20 CELLS ALLOT
+CREATE _JM-RP-IQ  20 CELLS ALLOT
+VARIABLE _JM-RP-JX  VARIABLE _JM-RP-JV  VARIABLE _JM-RP-JZ
+VARIABLE _JM-RP-Q0  VARIABLE _JM-RP-N  VARIABLE _JM-RP-IH
+: _JM-X[]  ( i -- addr )  CELLS _JM-RP-X + ;
+: _JM-F[]  ( i -- addr )  CELLS _JM-RP-F + ;
+: _JM-Q[]  ( i -- addr )  CELLS _JM-RP-Q + ;
+: _JM-FQ[]  ( i -- addr )  CELLS _JM-RP-FQ + ;
+: _JM-IQ[]  ( i -- addr )  CELLS _JM-RP-IQ + ;
+\ f[i] is chunk jv - jx + i of 2/pi, or zero before the first.
+: _JM-RP-F!  ( i -- )
+    DUP _JM-RP-JV @ + _JM-RP-JX @ - DUP 0< IF DROP 0 ELSE CELLS _JM-2/PI + @ S>F64 THEN
+    SWAP _JM-F[] ! ;
+\ q[i] is the sum of x[j] f[jx + i - j].
+: _JM-RP-Q!  ( i -- )
+    0 OVER _JM-RP-JX @ + _JM-RP-JX @ 1+ 0 DO
+        DUP I - _JM-F[] @ I _JM-X[] @ F64* ROT F64+ SWAP
+    LOOP DROP SWAP _JM-Q[] ! ;
+\ iq[] takes the 24-bit chunks of q[] from the lowest, and z the rest.
+: _JM-RP-DISTILL  ( -- z )
+    _JM-RP-JZ @ DUP _JM-Q[] @ SWAP 0 ?DO
+        DUP _JM-TWON24 F64* F64TRUNC TUCK _JM-TWO24 F64* F64- F64>S I _JM-IQ[] !
+        _JM-RP-JZ @ I - 1- _JM-Q[] @ F64+
+    LOOP ;
+\ n takes the integer part mod 8, and z keeps the fraction.
+: _JM-RP-WHOLE  ( z -- z' )
+    _JM-RP-Q0 @ _JM-SCALB DUP 0x3FC0000000000000 F64* F64FLOOR 0x4020000000000000 F64* F64-
+    DUP F64>S DUP _JM-RP-N ! S>F64 F64- ;
+\ ih is nonzero when the fraction is at least one half: 1 when the chunks
+\ show it, 2 when z does.
+: _JM-RP-IH!  ( z -- z )
+    0 _JM-RP-IH ! _JM-RP-JZ @ 1- _JM-IQ[] _JM-RP-Q0 @
+    DUP 0> IF 24 SWAP - OVER @ OVER RSHIFT DUP _JM-RP-N +! SWAP LSHIFT NEGATE OVER +!
+        @ 23 _JM-RP-Q0 @ - RSHIFT _JM-RP-IH ! EXIT THEN
+    IF DROP DUP _JM-HALF F64< 0= IF 2 _JM-RP-IH ! THEN EXIT THEN
+    @ 23 RSHIFT _JM-RP-IH ! ;
+\ A fraction of one half or more becomes 1 - fraction, and n rounds up.
+: _JM-RP-COMPLEMENT  ( z -- z' )
+    1 _JM-RP-N +! FALSE _JM-RP-JZ @ 0 ?DO
+        I _JM-IQ[] DUP @ ROT IF 0xFFFFFF SWAP - SWAP ! TRUE
+        ELSE ?DUP IF 0x1000000 SWAP - SWAP ! TRUE ELSE DROP FALSE THEN THEN
+    LOOP
+    _JM-RP-Q0 @ DUP 1 = IF 0x7FFFFF ELSE DUP 2 = IF 0x3FFFFF ELSE -1 THEN THEN NIP
+    _JM-RP-JZ @ 1- _JM-IQ[] DUP @ ROT AND SWAP !
+    _JM-RP-IH @ 2 = IF
+        SWAP _JM-ONE SWAP F64- SWAP IF _JM-ONE _JM-RP-Q0 @ _JM-SCALB F64- THEN
+    ELSE DROP THEN ;
+: _JM-RP-SHORT?  ( z -- z flag )
+    DUP _JM-ZERO? 0= IF FALSE EXIT THEN
+    0 _JM-RP-JZ @ _JM-RP-JK ?DO I _JM-IQ[] @ OR LOOP 0= ;
+: _JM-RP-MORE  ( -- )
+    1 BEGIN _JM-RP-JK OVER - _JM-IQ[] @ 0= WHILE 1+ REPEAT
+    _JM-RP-JZ @ + DUP 1+ _JM-RP-JZ @ 1+ ?DO I _JM-RP-JX @ + _JM-RP-F! I _JM-RP-Q! LOOP
+    _JM-RP-JZ ! ;
+\ Drop zero chunks from the end, or give z's bits a chunk or two.
+: _JM-RP-CHOP  ( z -- )
+    DUP _JM-ZERO? IF DROP
+        BEGIN -1 _JM-RP-JZ +! -24 _JM-RP-Q0 +! _JM-RP-JZ @ _JM-IQ[] @ UNTIL EXIT THEN
+    _JM-RP-Q0 @ NEGATE _JM-SCALB DUP _JM-TWO24 F64< IF F64>S _JM-RP-JZ @ _JM-IQ[] ! EXIT THEN
+    DUP _JM-TWON24 F64* F64TRUNC TUCK _JM-TWO24 F64* F64- F64>S _JM-RP-JZ @ _JM-IQ[] !
+    1 _JM-RP-JZ +! 24 _JM-RP-Q0 +! F64>S _JM-RP-JZ @ _JM-IQ[] ! ;
+: _JM-RP-FLOAT  ( -- )
+    _JM-ONE _JM-RP-Q0 @ _JM-SCALB -1 _JM-RP-JZ @ DO
+        DUP I _JM-IQ[] @ S>F64 F64* I _JM-Q[] ! _JM-TWON24 F64*
+    -1 +LOOP DROP ;
+\ fq[jz - i] is the sum of PIo2[k] q[i + k].
+: _JM-RP-TIMES  ( -- )
+    -1 _JM-RP-JZ @ DO
+        0 _JM-RP-JZ @ I - _JM-RP-JK MIN 1+ 0 DO
+            I CELLS _JM-PIO2-PARTS + @ J I + _JM-Q[] @ F64* F64+
+        LOOP _JM-RP-JZ @ I - _JM-FQ[] !
+    -1 +LOOP ;
+: _JM-RP-Y  ( -- y0 y1 )
+    0 -1 _JM-RP-JZ @ DO I _JM-FQ[] @ F64+ -1 +LOOP
+    0 _JM-FQ[] @ OVER F64- _JM-RP-JZ @ 1+ 1 ?DO I _JM-FQ[] @ F64+ LOOP
+    _JM-RP-IH @ IF _JM-NEG SWAP _JM-NEG SWAP THEN ;
+: _JM-KERNEL-REM-PIO2  ( e0 nx -- n y0 y1 )
+    1- _JM-RP-JX ! DUP 3 - 24 / 0 MAX _JM-RP-JV ! _JM-RP-JV @ 1+ 24 * - _JM-RP-Q0 !
+    _JM-RP-JX @ _JM-RP-JK + 1+ 0 DO I _JM-RP-F! LOOP
+    _JM-RP-JK 1+ 0 DO I _JM-RP-Q! LOOP _JM-RP-JK _JM-RP-JZ !
+    BEGIN _JM-RP-DISTILL _JM-RP-WHOLE _JM-RP-IH!
+        _JM-RP-IH @ IF _JM-RP-COMPLEMENT THEN
+        _JM-RP-SHORT? WHILE DROP _JM-RP-MORE REPEAT
+    _JM-RP-CHOP _JM-RP-FLOAT _JM-RP-TIMES _JM-RP-Y _JM-RP-N @ 7 AND -ROT ;
+\ x's significand as a number from 2^23 to 2^24, in three pieces of 24 bits.
+: _JM-REM-LARGE  ( x -- n y0 y1 )
+    DUP >R _JM-EXPONENT 1046 - R@ 0x000FFFFFFFFFFFFF AND 0x4160000000000000 OR
+    2 0 DO DUP F64TRUNC DUP I _JM-X[] ! F64- _JM-TWO24 F64* LOOP 2 _JM-X[] !
+    3 BEGIN DUP 1- _JM-X[] @ _JM-ZERO? WHILE 1- REPEAT
+    _JM-KERNEL-REM-PIO2 R> 0< IF ROT NEGATE ROT _JM-NEG ROT _JM-NEG THEN ;
+: _JM-REM-PIO2  ( x -- n y0 y1 )
+    DUP _JM-IX DUP 0x413921FB < 0= IF DROP _JM-REM-LARGE EXIT THEN
+    _JM-NEAR-K ?DUP IF OVER 0< IF NEGATE THEN _JM-NEAR EXIT THEN
+    _JM-MEDIUM ;
+\ The sine and cosine of y0 + y1 for |y0| <= pi/4; the sine ignores y1 when
+\ iy is zero, for an argument that needed no reduction.
+: _JM-KSIN  ( x y iy -- r )
+    >R OVER DUP F64* DUP DUP F64*
+    OVER _JM-S6 F64* _JM-S5 F64+ >R 2DUP F64* R> F64* NIP
     OVER _JM-S4 F64* _JM-S3 F64+ 2 PICK F64* _JM-S2 F64+ F64+
     3 PICK 2 PICK F64*
-    3 PICK _JM-ZERO? IF >R F64* _JM-S1 F64+ R> F64* NIP F64+ EXIT THEN
+    R> 0= IF >R F64* _JM-S1 F64+ R> F64* NIP F64+ EXIT THEN
     2DUP F64* 4 PICK _JM-HALF F64* SWAP F64- 3 PICK F64* 4 PICK F64- SWAP _JM-S1 F64* F64-
     NIP NIP NIP F64- ;
 : _JM-KCOS  ( x y -- r )
@@ -261,22 +394,58 @@ CREATE _JM-ATANLO  0x3C7A2B7F222F65E2 , 0x3C81A62633145C07 , 0x3C7007887AF0CBBD 
     OVER _JM-C3 F64* _JM-C2 F64+ 2 PICK F64* _JM-C1 F64+ 2 PICK F64* F64+
     OVER F64* 2SWAP F64* F64- SWAP _JM-HALF F64*
     _JM-ONE OVER F64- _JM-ONE OVER F64- ROT F64- ROT F64+ F64+ ;
+\ The tangent of y0 + y1 for |y0| <= pi/4 is x + r with r from an odd
+\ polynomial; above 0.6744 it comes from tan(pi/4 - |y|). iy is 1 for the
+\ tangent and -1 for minus the cotangent.
+0x3FD5555555555563 CONSTANT _JM-T0
+0x3FC111111110FE7A CONSTANT _JM-T1
+0x3FABA1BA1BB341FE CONSTANT _JM-T2
+0x3F9664F48406D637 CONSTANT _JM-T3
+0x3F8226E3E96E8493 CONSTANT _JM-T4
+0x3F6D6D22C9560328 CONSTANT _JM-T5
+0x3F57DBC8FEE08315 CONSTANT _JM-T6
+0x3F4344D8F2F26501 CONSTANT _JM-T7
+0x3F3026F71A8D1068 CONSTANT _JM-T8
+0x3F147E88A03792A6 CONSTANT _JM-T9
+0x3F12B80F32F0A7E9 CONSTANT _JM-T10
+0xBEF375CBDB605373 CONSTANT _JM-T11
+0x3EFB2A7074BF7AD4 CONSTANT _JM-T12
+0x3C81A62633145C07 CONSTANT _JM-PIO4-LO
+: _JM-TAN-R  ( x y -- x r )
+    OVER DUP F64* DUP DUP F64*
+    DUP _JM-T11 F64* _JM-T9 F64+ OVER F64* _JM-T7 F64+ OVER F64* _JM-T5 F64+
+    OVER F64* _JM-T3 F64+ OVER F64* _JM-T1 F64+
+    OVER _JM-T12 F64* _JM-T10 F64+ 2 PICK F64* _JM-T8 F64+ 2 PICK F64* _JM-T6 F64+
+    2 PICK F64* _JM-T4 F64+ 2 PICK F64* _JM-T2 F64+ 3 PICK F64*
+    ROT DROP F64+ OVER 4 PICK F64* TUCK F64* 3 PICK F64+ ROT F64* ROT F64+
+    SWAP _JM-T0 F64* F64+ ;
+: _JM-KTAN-BIG  ( x y iy -- r )
+    2 PICK 0< DUP >R IF ROT _JM-NEG ROT _JM-NEG ROT THEN S>F64 >R
+    _JM-PIO4-LO SWAP F64- SWAP _JM-PIO4-HI SWAP F64- F64+
+    0 _JM-TAN-R 2DUP F64+ DUP DUP F64* SWAP R@ F64+ F64/ SWAP F64- F64-
+    _JM-TWO F64* R> SWAP F64- R> IF _JM-NEG THEN ;
+: _JM-KTAN  ( x y iy -- r )
+    2 PICK _JM-IX 0x3FE59428 < 0= IF _JM-KTAN-BIG EXIT THEN
+    >R _JM-TAN-R 2DUP F64+ R> 1 = IF NIP NIP EXIT THEN
+    DUP _JM-HIGH ROT OVER 4 PICK F64- F64-
+    ROT _JM-ONE _JM-NEG SWAP F64/ DUP _JM-HIGH
+    DUP 4 PICK F64* _JM-ONE F64+ OVER 4 PICK F64* F64+ ROT F64* F64+ NIP NIP NIP ;
 : _JM-SIN  ( x -- r )
     DUP _JM-SPECIAL? IF DUP _JM-INF? IF DROP _JS-QNAN THEN EXIT THEN
-    DUP _JM-ABS 0x3E40000000000000 F64< IF EXIT THEN
+    DUP _JM-IX 0x3FE921FB > 0= IF DUP _JM-IX 0x3E500000 < IF EXIT THEN 0 0 _JM-KSIN EXIT THEN
     _JM-REM-PIO2 ROT 3 AND CASE
-        0 OF _JM-KSIN ENDOF 1 OF _JM-KCOS ENDOF 2 OF _JM-KSIN _JM-NEG ENDOF
+        0 OF 1 _JM-KSIN ENDOF 1 OF _JM-KCOS ENDOF 2 OF 1 _JM-KSIN _JM-NEG ENDOF
         >R _JM-KCOS _JM-NEG R> ENDCASE ;
 : _JM-COS  ( x -- r )
     DUP _JM-SPECIAL? IF DUP _JM-INF? IF DROP _JS-QNAN THEN EXIT THEN
-    DUP _JM-ABS 0x3E40000000000000 F64< IF DROP _JM-ONE EXIT THEN
+    DUP _JM-IX 0x3FE921FB > 0= IF DUP _JM-IX 0x3E46A09E < IF DROP _JM-ONE EXIT THEN 0 _JM-KCOS EXIT THEN
     _JM-REM-PIO2 ROT 3 AND CASE
-        0 OF _JM-KCOS ENDOF 1 OF _JM-KSIN _JM-NEG ENDOF 2 OF _JM-KCOS _JM-NEG ENDOF
-        >R _JM-KSIN R> ENDCASE ;
+        0 OF _JM-KCOS ENDOF 1 OF 1 _JM-KSIN _JM-NEG ENDOF 2 OF _JM-KCOS _JM-NEG ENDOF
+        >R 1 _JM-KSIN R> ENDCASE ;
 : _JM-TAN  ( x -- r )
     DUP _JM-SPECIAL? IF DUP _JM-INF? IF DROP _JS-QNAN THEN EXIT THEN
-    DUP _JM-ABS 0x3E30000000000000 F64< IF EXIT THEN
-    _JM-REM-PIO2 2DUP _JM-KSIN -ROT _JM-KCOS ROT 1 AND IF SWAP F64/ _JM-NEG ELSE F64/ THEN ;
+    DUP _JM-IX 0x3FE921FB > 0= IF DUP _JM-IX 0x3E400000 < IF EXIT THEN 0 1 _JM-KTAN EXIT THEN
+    _JM-REM-PIO2 ROT 1 AND 2* 1 SWAP - _JM-KTAN ;
 \ atan reduces |x| into four intervals around 0.5, 1, 1.5 and infinity.
 : _JM-ATAN-POLY  ( t -- t*(s1+s2) )
     DUP DUP F64* DUP DUP F64*

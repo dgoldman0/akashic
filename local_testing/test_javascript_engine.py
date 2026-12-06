@@ -2,9 +2,11 @@
 
 from pathlib import Path
 import contextlib
+import decimal
 import io
 import json
 import os
+import random
 import re
 import struct
 
@@ -658,6 +660,100 @@ def test_number_constants_and_constructor(fresh_context):
     assert evaluate_bytes(realm, b"var f = Number.prototype.valueOf; f()") == TYPE
     assert evaluate_bytes(realm, b"var plainValue = ({}).valueOf; plainValue()") == TYPE
     assert evaluate_bytes(realm, b"var saved = Number; Number = null; (new saved(4)).valueOf() + (2).valueOf()") == number(6)
+
+
+def machin_half_pi():
+    """pi/2 to 430 digits by Machin's formula, enough to reduce the largest
+    double and keep 60 digits of what remains."""
+    with decimal.localcontext() as context:
+        context.prec = 430
+
+        def arccot(n):
+            term = total = decimal.Decimal(1) / n
+            k, sign, limit = 1, 1, decimal.Decimal(10) ** -425
+            while term > limit:
+                term /= n * n
+                k, sign = k + 2, -sign
+                total += sign * term / k
+            return total
+
+        return 2 * (4 * arccot(5) - arccot(239))
+
+
+def correctly_rounded_trigonometry(xs, half_pi):
+    """sin, cos and tan of each binary64 in XS, correctly rounded: the decimal
+    module holds each argument exactly, takes away the nearest multiple of
+    pi/2 and sums the Taylor series of the remainder to 60 digits."""
+    results = []
+    for x in xs:
+        with decimal.localcontext() as context:
+            context.prec = 430
+            exact = decimal.Decimal(x)
+            quadrant = (exact / half_pi).to_integral_value(decimal.ROUND_HALF_EVEN)
+            y = exact - quadrant * half_pi
+            context.prec = 60
+            series = []
+            for total, k in ((+y, 1), (decimal.Decimal(1), 0)):
+                term = total
+                while True:
+                    term = -term * y * y / ((k + 1) * (k + 2))
+                    k += 2
+                    if total + term == total:
+                        break
+                    total += term
+                series.append(total)
+            sine, cosine = [(series[0], series[1]), (series[1], -series[0]),
+                            (-series[0], -series[1]), (-series[1], series[0])][int(quadrant) % 4]
+            results.append((float(sine), float(cosine), float(sine / cosine)))
+    return results
+
+
+def double(bits):
+    return struct.unpack("<d", struct.pack("<Q", bits))[0]
+
+
+def test_sine_cosine_and_tangent_of_large_arguments(guest):
+    # Past 2^20 pi/2 the reduction multiplies the argument by the bits of
+    # 2/pi it needs, as fdlibm's __kernel_rem_pio2 does. Each result must lie
+    # within one ulp of the correctly rounded value, the bound fdlibm keeps.
+    # The arguments: the doubles nearest k pi/2 and two either side, from
+    # small k to the largest double; 6381956970095103 * 2^797, which lies
+    # within 2^-60 of a multiple of pi/2; the largest doubles; one double from
+    # each binade from 2^20 up; and the edges of the reduction's ranges;
+    # each with both signs.
+    half_pi = machin_half_pi()
+    xs = [6381956970095103 * 2.0**797]
+    with decimal.localcontext() as context:
+        context.prec = 430
+        for k in [*range(1, 9), 2**20, 2**20 + 1, *(2**e // 3 * 2 + 1 for e in range(24, 1024, 37))]:
+            bits = struct.unpack("<Q", struct.pack("<d", float(k * half_pi)))[0]
+            xs += [double(bits + d) for d in range(-2, 3)]
+    xs += [double(0x7FEFFFFFFFFFFFFF - i) for i in range(8)]
+    rng = random.Random(20261206)
+    xs += [double((e + 1023) << 52 | rng.getrandbits(52)) for e in range(20, 1024)]
+    xs += [double(edge + d) for edge in (0x413921FB00000000, 0x413921FB54442D18) for d in (-1, 0, 1)]
+    xs += [-x for x in xs]
+    address = int(run(guest, [f"{8 * len(xs)} ALLOCATE THROW U. CR"])[0])
+    results = int(run(guest, [f"{24 * len(xs)} ALLOCATE THROW U. CR"])[0])
+    guest.runtime.memory.write_bytes(address, struct.pack(f"<{len(xs)}d", *xs))
+    run(guest, [
+        ": TRIG-EACH ( args out n -- ) 0 ?DO OVER I CELLS + @ DUP _JM-SIN 2 PICK I 3 * CELLS + !",
+        "  DUP _JM-COS 2 PICK I 3 * 1+ CELLS + ! _JM-TAN OVER I 3 * 2 + CELLS + ! LOOP 2DROP ;",
+        f"0 FPCSR! {address} {results} {len(xs)} TRIG-EACH",
+    ], 100_000_000)
+    got = struct.unpack(f"<{3 * len(xs)}q", guest.runtime.memory.read_bytes(results, 24 * len(xs)))
+    run(guest, [f"{address} FREE {results} FREE"])
+
+    def ordinal(bits):
+        return bits if bits >= 0 else -(bits & (1 << 63) - 1)
+
+    far = []
+    for i, (x, expected) in enumerate(zip(xs, correctly_rounded_trigonometry(xs, half_pi))):
+        for name, value, bits in zip(("sin", "cos", "tan"), expected, got[3 * i:3 * i + 3]):
+            want = struct.unpack("<q", struct.pack("<d", value))[0]
+            if abs(ordinal(bits) - ordinal(want)) > 1:
+                far.append(f"{name}({x.hex()}) = {double(bits % 2**64).hex()}, want {value.hex()}")
+    assert len(xs) == 2418 and not far, far[:10]
 
 
 def test_string_numeric_grammar_and_nan_predicates(fresh_context):
