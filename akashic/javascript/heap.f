@@ -105,7 +105,8 @@ REQUIRE ../numeric/decimal.f
 \ Set while the compiler reads library source, the only code that may call
 \ an engine intrinsic with @Name(...).
 : _JS-LIBRARY    ( ctx -- addr )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
-: _JS-WS         ( ctx -- ws )  [ 0 _JS-LIBRARY CELL+ ] LITERAL + ;
+: _JS-LEX-SUBST  ( ctx -- addr )  [ 0 _JS-LIBRARY CELL+ ] LITERAL + ;
+: _JS-WS         ( ctx -- ws )  [ 0 _JS-LEX-SUBST CELL+ ] LITERAL + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
 \ Realm slots follow the context record: one cell each for an intrinsic
 \ object, well-known symbol or library function that a context makes once

@@ -57,6 +57,13 @@ REQUIRE ../text/utf16.f
 178 CONSTANT _JS-VOID
 179 CONSTANT _JS-WITH
 180 CONSTANT _JS-FINALLY
+\ Template parts: a whole template without substitutions, its head up to
+\ the first ${, the tail after the last substitution, and a middle between
+\ two. The kinds differ by 1 for an open end and 2 for a middle or tail.
+181 CONSTANT _JS-TEMPLATE
+182 CONSTANT _JS-TEMPLATE-HEAD
+183 CONSTANT _JS-TEMPLATE-TAIL
+184 CONSTANT _JS-TEMPLATE-MIDDLE
 
 : _JS-DIGIT?  ( ch -- flag )  [CHAR] 0 [CHAR] 9 1+ WITHIN ;
 : _JS-ID-START?  ( ch -- flag )
@@ -248,16 +255,24 @@ REQUIRE ../text/utf16.f
         IF ROT DROP FALSE -ROT THEN 1+
     REPEAT JS-E-SYNTAX THROW ;
 
+: _JS-HEX-DIGIT  ( ch -- n|-1 )
+    DUP _JS-DIGIT? IF [CHAR] 0 - EXIT THEN 32 OR [CHAR] a - DUP 6 U< IF 10 + ELSE DROP -1 THEN ;
 : _JS-HEX-UNIT  ( digits ctx -- n )
-    SWAP 0 SWAP 0 ?DO
-        OVER _JS-PEEK DUP _JS-DIGIT? IF [CHAR] 0 - ELSE
-            32 OR [CHAR] a - DUP 6 U< 0= IF JS-E-SYNTAX THROW THEN 10 +
-        THEN SWAP 4 LSHIFT OR OVER _JS-STEP
-    LOOP NIP ;
+    SWAP 0 SWAP 0 ?DO OVER _JS-PEEK _JS-HEX-DIGIT DUP 0< IF JS-E-SYNTAX THROW THEN
+        SWAP 4 LSHIFT OR OVER _JS-STEP LOOP NIP ;
+\ \u{...} names a code point up to 10FFFF with one or more hex digits.
+: _JS-BRACED-CODE  ( ctx -- cp )
+    DUP _JS-STEP 0 0 BEGIN 2 PICK _JS-PEEK DUP [CHAR] } <> WHILE
+        _JS-HEX-DIGIT DUP 0< IF JS-E-SYNTAX THROW THEN ROT 4 LSHIFT OR
+        DUP 0x10FFFF > IF JS-E-SYNTAX THROW THEN SWAP 1+ 2 PICK _JS-STEP REPEAT
+    DROP 0= IF JS-E-SYNTAX THROW THEN SWAP _JS-STEP ;
+
+: _JS-SOURCE-CP  ( ctx -- cp )
+    DUP >R _JS-CURSOR @ R@ _JS-END @ OVER - UTF8-DECODE DROP R> _JS-CURSOR ! ;
 
 : _JS-ESC-CODE  ( ctx -- cp|-1 )
     DUP _JS-STEP DUP _JS-PEEK OVER _JS-STEP CASE
-        [CHAR] u OF 4 SWAP _JS-HEX-UNIT ENDOF
+        [CHAR] u OF DUP _JS-PEEK [CHAR] { = IF _JS-BRACED-CODE ELSE 4 SWAP _JS-HEX-UNIT THEN ENDOF
         [CHAR] x OF 2 SWAP _JS-HEX-UNIT ENDOF
         [CHAR] 0 OF _JS-PEEK _JS-DIGIT? IF JS-E-SYNTAX THROW THEN 0 ENDOF
         [CHAR] n OF DROP 10 ENDOF     [CHAR] r OF DROP 13 ENDOF
@@ -265,11 +280,10 @@ REQUIRE ../text/utf16.f
         [CHAR] f OF DROP 12 ENDOF     [CHAR] v OF DROP 11 ENDOF
         10 OF DROP -1 ENDOF
         13 OF DUP _JS-PEEK 10 = IF DUP _JS-STEP THEN DROP -1 ENDOF
-        DUP _JS-DIGIT? IF JS-E-SYNTAX THROW THEN NIP DUP
+        DUP _JS-DIGIT? IF JS-E-SYNTAX THROW THEN
+        DUP 128 U< IF NIP DUP ELSE DROP -1 OVER _JS-CURSOR +! _JS-SOURCE-CP
+            DUP _JS-UNICODE-LINE? IF DROP -1 THEN DUP THEN
     ENDCASE ;
-
-: _JS-SOURCE-CP  ( ctx -- cp )
-    DUP >R _JS-CURSOR @ R@ _JS-END @ OVER - UTF8-DECODE DROP R> _JS-CURSOR ! ;
 
 : _JS-PUT-CP  ( dst cp -- dst' )
     DUP 0xFFFF U> IF UTF16-SPLIT >R OVER W! 2 + R> THEN
@@ -294,6 +308,58 @@ REQUIRE ../text/utf16.f
         DUP -1 = IF DROP ELSE _JS-PUT-CP THEN
     REPEAT
     2 PICK _JS-HEADER + - 2 PICK _JS-DATA ! ROT DROP R> _JS-STEP ;
+
+\ A template part runs from the cursor, after its opening backtick or the
+\ brace that closes a substitution, to a backtick or ${. Its raw text keeps
+\ escapes and reads CR LF and CR as LF.
+: _JS-TEMPLATE-END  ( ctx -- addr )
+    DUP _JS-END @ SWAP _JS-CURSOR @ BEGIN 2DUP U> WHILE
+        DUP C@ CASE
+            [CHAR] ` OF NIP EXIT ENDOF
+            [CHAR] $ OF DUP 1+ 2 PICK U< IF DUP 1+ C@ [CHAR] { = IF NIP EXIT THEN THEN 1+ ENDOF
+            [CHAR] \ OF 2 + ENDOF
+            SWAP 1+ SWAP
+        ENDCASE
+    REPEAT JS-E-SYNTAX THROW ;
+: _JS-LF-ONLY  ( string -- string )
+    DUP _JS-HEADER + DUP 2 PICK _JS-DATA @ + >R DUP
+    BEGIN OVER R@ U< WHILE
+        SWAP DUP W@ SWAP 2 + SWAP
+        DUP 13 = IF DROP DUP R@ U< IF DUP W@ 10 = IF 2 + THEN THEN 10 THEN
+        ROT TUCK W! 2 +
+    REPEAT R> DROP NIP OVER _JS-HEADER + - OVER _JS-DATA ! ;
+\ Its cooked text reads escapes as a string does and CR LF and CR as LF. An
+\ escape a template cannot cook, such as \1 or a short \x, makes it 0,
+\ which only a tagged template accepts.
+: _JS-COOKED  ( end ctx -- string|0 )
+    >R DUP R@ _JS-CURSOR @ - 2* R@ _JS-STRING-SPACE DUP _JS-HEADER +
+    BEGIN R@ _JS-CURSOR @ 3 PICK U< WHILE
+        R@ _JS-PEEK CASE
+            [CHAR] \ OF R@ ['] _JS-ESC-CODE CATCH IF 2DROP 2DROP R> DROP 0 EXIT THEN ENDOF
+            13 OF R@ _JS-STEP R@ _JS-PEEK 10 = IF R@ _JS-STEP THEN 10 ENDOF
+            R@ _JS-SOURCE-CP SWAP
+        ENDCASE DUP -1 = IF DROP ELSE _JS-PUT-CP THEN
+    REPEAT OVER _JS-HEADER + - OVER _JS-DATA ! NIP R> DROP ;
+\ The token's operand holds the cooked text (B) and the raw (C).
+: _JS-TEMPLATE-PART  ( middle? ctx -- operand kind )
+    >R R@ _JS-TEMPLATE-END
+    R@ _JS-CURSOR @ OVER OVER - R@ _JS-UTF8-STRING _JS-LF-ONLY
+    OVER R@ _JS-COOKED _JS-LINK R@ _JS-TEMP TUCK _JS-B ! TUCK _JS-C !
+    SWAP DUP C@ [CHAR] ` <> TUCK - 1+ R@ _JS-CURSOR !
+    NEGATE ROT IF 2 + THEN _JS-TEMPLATE + R> DROP ;
+\ Inside a substitution the lexer counts the braces it opens (the DATA of
+\ the innermost substitution's link), so the brace that closes the
+\ substitution resumes the template. _JS-PUNCT asks only for a template
+\ part or, inside a substitution, a brace.
+: _JS-SUBSTITUTION  ( operand kind ctx -- operand' kind' )
+    >R CASE
+        [CHAR] { OF R@ _JS-LEX-SUBST @ ?DUP IF 1 SWAP _JS-DATA +! THEN [CHAR] { ENDOF
+        [CHAR] } OF R@ _JS-LEX-SUBST @ DUP IF DUP _JS-DATA @ IF -1 SWAP _JS-DATA +! [CHAR] }
+            ELSE 2DROP TRUE R@ _JS-TEMPLATE-PART THEN ELSE DROP [CHAR] } THEN ENDOF
+        DUP
+    ENDCASE
+    DUP _JS-TEMPLATE-HEAD = IF _JS-LINK R@ _JS-TEMP R@ _JS-LEX-SUBST @ OVER _JS-A ! R@ _JS-LEX-SUBST ! THEN
+    DUP _JS-TEMPLATE-TAIL = IF R@ _JS-LEX-SUBST @ _JS-A @ R@ _JS-LEX-SUBST ! THEN R> DROP ;
 
 : _JS-TAKE?  ( ch ctx -- flag )
     TUCK _JS-PEEK = IF _JS-STEP TRUE ELSE DROP FALSE THEN ;
@@ -322,13 +388,15 @@ REQUIRE ../text/utf16.f
         [CHAR] ? OF [CHAR] ? R@ _JS-TAKE? IF _JS-COALESCE R@ _JS-SET-OR ELSE
             R@ _JS-PEEK [CHAR] . = R@ _JS-SECOND _JS-DIGIT? 0= AND IF
                 R@ _JS-STEP 0 _JS-OPTIONAL ELSE 0 [CHAR] ? THEN THEN ENDOF
+        [CHAR] ` OF FALSE R@ _JS-TEMPLATE-PART R@ _JS-SUBSTITUTION ENDOF
         DUP [CHAR] / = OVER [CHAR] % = OR OVER [CHAR] ^ = OR
         IF DUP R@ _JS-SET-OR ROT ELSE 0 OVER ROT THEN
+        R@ _JS-LEX-SUBST @ IF -ROT R@ _JS-SUBSTITUTION ROT THEN
     ENDCASE R> DROP ;
 
 \ Each token holds its operand and whether a line terminator preceded it.
 : _JS-LEX  ( ctx -- )
-    DUP >R _JS-TOKEN
+    DUP >R _JS-TOKEN 0 R@ _JS-LEX-SUBST !
     R@ _JS-PEEK [CHAR] # = R@ _JS-SECOND [CHAR] ! = AND IF R@ _JS-LINE-COMMENT THEN
     BEGIN R@ _JS-TRIVIA R@ _JS-PEEK -1 <> WHILE R@ _JS-CURSOR @
         R@ _JS-PEEK DUP _JS-ID-START? IF DROP R@ _JS-IDENTIFIER ELSE

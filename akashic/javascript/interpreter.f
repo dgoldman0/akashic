@@ -117,18 +117,19 @@ REQUIRE ../text/utf16.f
             -ROT SWAP R@ _JS-AS-NUM SWAP R@ _JS-AS-NUM ROT _JS-NUMBER-BINARY R@ _JS-NUM THEN THEN 0
     ENDCASE R> _JS-PUSH ;
 
-\ A named function expression sees its own name in an environment of one slot.
+\ A named function expression sees its own name in an environment of one slot;
+\ assigning to the name does nothing in sloppy code (flag 4).
 : _JS-SELF-ENV  ( function name ctx -- )
     >R 1 CELLS _JS-ENVIRONMENT R@ _JS-ALLOC R@ _JS-ENV @ OVER _JS-A !
-    DUP 3 PICK _JS-C ! TUCK _JS-B 259 SWAP R@ _JS-ADD-BINDING
+    DUP 3 PICK _JS-C ! TUCK _JS-B 262 SWAP R@ _JS-ADD-BINDING
     ROT OVER _JS-C ! SWAP _JS-HEADER + ! R> DROP ;
-: _JS-PARAM-COUNT  ( formal -- n )
-    0 SWAP BEGIN DUP WHILE _JS-A @ SWAP 1+ SWAP REPEAT DROP ;
+\ A function's length counts its parameters before the first default.
+: _JS-EXPECTED-ARGS  ( code -- n )  DUP _JS-DATA @ 32 RSHIFT ?DUP IF NIP 1- ELSE _JS-B @ _JS-PARAM-COUNT THEN ;
 \ A function has its length, then its name, each read-only and non-enumerable,
 \ then, if it can construct, a prototype whose constructor is the function.
 : _JS-CLOSURE  ( code ctx -- function )
     >R JS-FUNCTION R@ _JS-PLAIN 2DUP _JS-A !
-    OVER _JS-B @ _JS-PARAM-COUNT S>F64 R@ _JS-NUM OVER R@ _JS-LENGTH-KEY SWAP _JS-ATTR-FIXED R@ _JS-OWN-PROP!
+    OVER _JS-EXPECTED-ARGS S>F64 R@ _JS-NUM OVER R@ _JS-LENGTH-KEY SWAP _JS-ATTR-FIXED R@ _JS-OWN-PROP!
     OVER _JS-D @ ?DUP 0= IF R@ _JS-EMPTY-STRING THEN OVER R@ _JS-NAME-KEY SWAP _JS-ATTR-FIXED R@ _JS-OWN-PROP!
     OVER _JS-DATA @ 18 AND 0= IF
         JS-OBJECT R@ _JS-PLAIN OVER R@ _JS-CONSTRUCTOR-KEY 2 PICK _JS-ATTR-METHOD R@ _JS-OWN-PROP!
@@ -187,8 +188,8 @@ REQUIRE ../text/utf16.f
 : _JS-ENTER-ENV  ( parent ctx -- env )
     >R _JS-ENVIRONMENT R@ _JS-NODE TUCK _JS-A ! DUP R> _JS-ENV ! ;
 : _JS-BIND-ARG  ( value formal ctx -- prev-formal )
-    >R DUP _JS-A @ SWAP DUP _JS-DATA @ 1 AND IF DROP NIP R> DROP EXIT THEN
-    _JS-B @ 266 R@ _JS-ENV @ _JS-B R> _JS-ADD-ENTRY _JS-C ROT SWAP ! ;
+    >R DUP _JS-A @ SWAP DUP _JS-DATA @ DUP 1 AND IF 2DROP NIP R> DROP EXIT THEN
+    256 OR SWAP _JS-B @ SWAP R@ _JS-ENV @ _JS-B R> _JS-ADD-ENTRY _JS-C ROT SWAP ! ;
 : _JS-BIND-ARGS  ( argc formals ctx -- )
     >R DUP _JS-PARAM-COUNT ROT SWAP - ( formals excess )
     BEGIN DUP 0> WHILE R@ _JS-POP DROP 1- REPEAT
@@ -328,7 +329,7 @@ REQUIRE ../text/utf16.f
         ELSE OVER _JS-OBJECT? 0= IF SWAP R@ _JS-TO-OBJECT SWAP THEN THEN THEN _JS-C !
     _JS-A @ DUP _JS-A @ R@ _JS-PC ! 2DUP R@ _JS-ARGUMENTS -ROT
     SWAP OVER _JS-B @ R@ _JS-BIND-ARGS SWAP ?DUP IF
-        R@ _JS-STRICT @ IF DROP ELSE OVER R@ _JS-MAP-ARGUMENTS THEN THEN
+        OVER _JS-DATA @ 32 AND R@ _JS-STRICT @ OR IF DROP ELSE OVER R@ _JS-MAP-ARGUMENTS THEN THEN
     R@ _JS-POP-CALLEE R@ _JS-STACK _JS-DEPTH R@ _JS-TOP-FRAME 3 CELLS + !
     _JS-C @ R> _JS-INSTANTIATE ;
 
@@ -855,6 +856,16 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
     >R R@ _JS-TOP _JS-TRUTH IF DROP R@ _JS-POP DROP ELSE _JS-B @ R@ _JS-PC ! THEN R> DROP ;
 : _JX-ENTER  ( instruction ctx -- )
     >R _JS-B @ R@ _JS-ENV @ OVER R@ _JS-ENTER-SCOPE DROP R> _JS-INSTANTIATE ;
+\ A function body after parameters with defaults has an environment of its
+\ own that takes the var declarations made in it (AUX 1).
+: _JX-ENTER-VAR  ( instruction ctx -- )
+    >R _JS-B @ R@ _JS-ENV @ OVER R@ _JS-ENTER-SCOPE 1 SWAP _JS-AUX ! R> _JS-INSTANTIATE ;
+\ A parameter's argument, read from its binding before the binding is
+\ initialized; a default replaces undefined only.
+: _JX-RAW  ( instruction ctx -- )
+    NIP >R R@ _JS-POP-REF DROP DUP 0= IF JS-E-INTERNAL THROW THEN _JS-C @ R> _JS-PUSH ;
+: _JX-DEFINED-KEEP  ( instruction ctx -- )
+    >R R@ _JS-TOP IF _JS-B @ R@ _JS-PC ! ELSE DROP R@ _JS-POP DROP THEN R> DROP ;
 : _JX-LEAVE  ( instruction ctx -- )  NIP _JS-ENV DUP @ _JS-A @ SWAP ! ;
 : _JX-BREAK  ( instruction ctx -- )  _JS-DO-BREAK ;
 : _JX-TRY  ( instruction ctx -- )  SWAP _JS-B @ SWAP _JS-TRY-HANDLER ;
@@ -923,6 +934,8 @@ _JS-BINARY-OPS
 ' _JX-ENDTRY _JO-ENDTRY _JS-OP!             ' _JX-THROW _JO-THROW _JS-OP!
 ' _JX-TO-FINALLY _JO-TO-FINALLY _JS-OP!     ' _JX-FINALLY _JO-FINALLY _JS-OP!
 ' _JX-ENDFINALLY _JO-ENDFINALLY _JS-OP!
+' _JX-RAW _JO-RAW _JS-OP!                   ' _JX-DEFINED-KEEP _JO-DEFINED-KEEP _JS-OP!
+' _JX-ENTER-VAR _JO-ENTER-VAR _JS-OP!
 ' _JX-PRIMITIVE _JO-PRIMITIVE _JS-OP!       ' _JX-ORDINARY _JO-ORDINARY _JS-OP!
 ' _JX-GOT-EXOTIC _JO-GOT-EXOTIC _JS-OP!     ' _JX-GOT-METHOD _JO-GOT-METHOD _JS-OP!
 ' _JX-UPDATE-NUMERIC _JO-UPDATE-NUMERIC _JS-OP!

@@ -76,6 +76,8 @@ OPERATOR_STEP_LIMITS = {
     "test/built-ins/Array/prototype/sort/stability-513-elements.js": 280_000_000,
     "test/built-ins/Array/prototype/toSorted/comparefn-controls-sort.js": 11_000_000,
     "test/built-ins/Array/prototype/toSorted/comparefn-default.js": 7_000_000,
+    # Defines and redefines a property for each ordered pair of nine NaN values.
+    "test/built-ins/Object/internals/DefineOwnProperty/nan-equivalence-define-own-property-reconfigure.js": 19_000_000,
     # Checks the cause property of all seven error constructors four ways.
     "test/built-ins/NativeErrors/cause_property_native_error.js": 11_000_000,
 }

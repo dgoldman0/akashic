@@ -108,6 +108,22 @@ REQUIRE library.f
         OVER IF DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF DUP _JS-DATA DUP @ 4 OR SWAP ! THEN THEN
         _JS-A @ REPEAT
     IF DUP _JS-TAG JS-ARRAY = IF DUP _JS-AUX DUP @ _JS-LEN-FIXED OR SWAP ! THEN THEN DROP ;
+\ A tagged template's first argument: a frozen array of the cooked strings
+\ whose raw property holds a frozen array of the raw ones. The site's
+\ TEMPLATE-OBJECT instruction makes it once and keeps it (C); its B lists
+\ the parts in order, each a link holding the cooked string (B) and raw (C).
+: _JS-TEMPLATE-ARRAY  ( parts raw? ctx -- array )
+    >R JS-ARRAY R@ _JS-PLAIN ROT BEGIN ?DUP WHILE
+        DUP 3 PICK IF _JS-C ELSE _JS-B THEN @
+        2 PICK DUP _JS-DATA @ DUP 1+ 2 PICK _JS-DATA ! S>F64 R@ _JS-NUM-TEXT SWAP R@ _JS-LITERAL-PROP!
+        _JS-A @ REPEAT NIP R> DROP ;
+: _JX-TEMPLATE-OBJECT  ( instruction ctx -- )
+    >R DUP _JS-C @ ?DUP IF NIP R> _JS-PUSH EXIT THEN
+    DUP _JS-B @ FALSE R@ _JS-TEMPLATE-ARRAY OVER _JS-B @ TRUE R@ _JS-TEMPLATE-ARRAY
+    DUP TRUE R@ _JS-SET-INTEGRITY S" raw" R@ _JS-COPY-NAME 2 PICK _JS-ATTR-CONST R@ _JS-OWN-PROP!
+    DUP TRUE R@ _JS-SET-INTEGRITY TUCK SWAP _JS-C ! R> _JS-PUSH ;
+' _JX-TEMPLATE-OBJECT _JO-TEMPLATE-OBJECT _JS-OP!
+
 : _JS-TEST-INTEGRITY  ( obj frozen? ctx -- flag )
     >R OVER _JS-EXTENSIBLE? IF 2DROP R> DROP FALSE EXIT THEN
     OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN R> DROP

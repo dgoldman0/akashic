@@ -104,6 +104,9 @@ REQUIRE interpreter.f
     >R R@ _JS-AS-NUM _JS-INTEGER DUP 0 F64< IF DROP 0 THEN
     DUP 0x433FFFFFFFFFFFFF F64< 0= IF DROP 0x433FFFFFFFFFFFFF THEN R> _JS-NUM ;
 ' _JI-TO-STRING 1 _JS-IK-ACTIVE _JS-INTRINSIC: ToString
+\ A template substitution's value becomes a string as ToString makes it.
+: _JX-TO-STRING  ( instruction ctx -- )  NIP >R R@ _JS-POP-VALUE R> _JI-TO-STRING ;
+' _JX-TO-STRING _JO-TO-STRING _JS-OP!
 ' _JI-TO-KEY 1 _JS-IK-ACTIVE _JS-INTRINSIC: ToPropertyKey
 ' _JI-TO-OBJECT 1 _JS-IK-PURE _JS-INTRINSIC: ToObject
 ' _JI-CALLABLE 1 _JS-IK-PURE _JS-INTRINSIC: IsCallable

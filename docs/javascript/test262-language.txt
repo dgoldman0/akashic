@@ -28,3 +28,8 @@ test/language/statements/do-while/
 test/language/statements/for/
 test/language/statements/switch/
 test/language/statements/try/
+test/language/expressions/template-literal/
+test/language/expressions/tagged-template/
+test/language/expressions/function/
+test/language/statements/function/
+test/language/expressions/arrow-function/
