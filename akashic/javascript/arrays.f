@@ -132,6 +132,8 @@ S"   for (var k = 0; k < len; k++) @CreateDataProperty(A, k, arguments[k]);" JS+
 S"   A.length = len;" JS+
 S"   return A;" JS+
 S" })" JS+
+S" get [Symbol.species]" 0 0 _JS-NAMED-LIBRARY: _JR-A-SPECIES
+S" (function () { return this; })" JS+
 
 
 0 1 _JS-LIBRARY: _JR-AP-PUSH push
@@ -529,6 +531,9 @@ S" })" JS+
         2DUP _JS-WORD-LENGTH 2 PICK OVER R@ _JS-COPY-NAME _JS-V-TRUE SWAP 5 PICK R@ _JS-LITERAL-PROP!
         1+ TUCK - >R + R>
     REPEAT 2DROP R> DROP ;
+\ A getter-only accessor property, configurable and not enumerable.
+: _JS-GETTER-PROP  ( getter key object ctx -- )
+    >R _JS-D _JS-ACCESSOR 2 OR _JS-NONENUM OR SWAP R@ _JS-ADD-ENTRY _JS-D ! TRUE R> _JS-HAS-ACCESSORS ! ;
 
 CREATE _JS-ARRAY-STATICS  _JR-A-FROM , _JR-A-ISARRAY , _JR-A-OF , 0 ,
 CREATE _JS-ARRAY-PROTO-METHODS
@@ -540,13 +545,15 @@ CREATE _JS-ARRAY-PROTO-METHODS
     _JR-AP-TOLOCALESTRING , _JR-AP-TOREVERSED , _JR-AP-TOSORTED , _JR-AP-TOSPLICED , _JR-AP-TOSTRING ,
     _JR-AP-UNSHIFT , _JR-AP-WITH , 0 ,
 \ Array.prototype is itself an array. It and the constructor are made the first
-\ time a context needs either.
+\ time a context needs either. Array's Symbol.species getter is an accessor, so
+\ from then on the context looks for a setter before each property write.
 : _JS-MAKE-ARRAY  ( ctx -- proto )
     >R JS-ARRAY R@ _JS-NODE R@ _JS-OBJECT-PROTO OVER _JS-E ! DUP _JS-RS-ARRAY-PROTO R@ _JS-REALM-SLOT !
     _JR-ARRAY R@ _JS-NATIVE-FUNCTION SWAP R@ _JS-LINK-PROTO
     DUP _JS-ARRAY-PROTO-METHODS R@ _JS-METHODS DUP R@ _JS-ARRAY-VALUES!
     R@ _JS-UNSCOPABLES R@ _JI-SYM-UNSCOPABLES ROT TRUE R@ _JS-READONLY-PROP
     DUP _JS-ARRAY-STATICS R@ _JS-METHODS
+    _JR-A-SPECIES R@ _JS-NATIVE-FUNCTION R@ _JI-SYM-SPECIES 2 PICK R@ _JS-GETTER-PROP
     JS-ARRAY R@ _JS-CTOR-SLOT !
     _JS-RS-ARRAY-PROTO R> _JS-REALM-SLOT @ ;
 ' _JS-MAKE-ARRAY _JS-MAKE-ARRAY-PROTO !

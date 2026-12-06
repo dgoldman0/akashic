@@ -69,6 +69,10 @@ REQUIRE interpreter.f
 \ A library record keeps its source after its name, appended line by line.
 : _JS-LIBRARY:  ( flags length "record" "name" -- )
     SWAP _JS-NF-LIBRARY OR SWAP _JS-NATIVE: ['] _JS-LIB-INVOKE _JS-LAST-RECORD @ ! ;
+\ A library record whose name, such as get [Symbol.species], is a string.
+: _JS-NAMED-LIBRARY:  ( addr len flags length "record" -- )
+    CREATE HERE _JS-LAST-RECORD ! ['] _JS-LIB-INVOKE , SWAP _JS-NF-LIBRARY OR , , 0 , 0 ,
+    DUP C, HERE SWAP DUP ALLOT CMOVE ;
 : JS+  ( addr len -- )
     _JS-LAST-RECORD @ _JS-REC-SOURCE DUP @ 0= IF HERE OVER ! THEN CELL+ >R
     TUCK HERE SWAP CMOVE DUP ALLOT 10 C, 1+ R> +! ;

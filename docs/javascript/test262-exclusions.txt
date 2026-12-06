@@ -696,10 +696,6 @@ file test/built-ins/String/prototype/normalize/return-normalized-string-using-de
 file test/built-ins/String/prototype/normalize/return-normalized-string.js: Unicode normalization beyond Latin-1 (needs the Unicode normalization tables; later)
 file test/built-ins/String/S15.5.5.1_A4_T1.js: the with statement (legacy; not planned)
 
-file test/built-ins/Array/Symbol.species/length.js: Array's Symbol.species getter (deferred: as an accessor it turns on accessor checks for every read in a context that has an array)
-file test/built-ins/Array/Symbol.species/return-value.js: Array's Symbol.species getter (deferred: as an accessor it turns on accessor checks for every read in a context that has an array)
-file test/built-ins/Array/Symbol.species/symbol-species-name.js: Array's Symbol.species getter (deferred: as an accessor it turns on accessor checks for every read in a context that has an array)
-file test/built-ins/Array/Symbol.species/symbol-species.js: Array's Symbol.species getter (deferred: as an accessor it turns on accessor checks for every read in a context that has an array)
 file test/built-ins/Array/isArray/15.4.3.2-1-11.js: JSON (stage 3)
 file test/built-ins/Array/prototype/every/15.4.4.16-1-13.js: JSON (stage 3)
 file test/built-ins/Array/prototype/every/15.4.4.16-5-17.js: JSON (stage 3)
