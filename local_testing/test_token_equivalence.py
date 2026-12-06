@@ -94,7 +94,7 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     # KDOS: the allocator.
     ("XMEM-HERE", BOTH,
      "the allocator's high-water mark: a source load's buffers are larger than a token load's"),
-    ("XMEM-FLOOR", (LINKED,),
+    ("XMEM-FLOOR", BOTH,
      "a copy of that mark, taken when a module reserved a buffer during the load"),
     # KDOS: the boot volume.  The two images hold other files on it.
     ("BOOT-BD", BOTH, "the boot disk's record of its last request: the sector of another file"),
@@ -104,7 +104,7 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("FS-DIR", BOTH,
      "the boot volume's directory, read into memory: each file's sectors, length, time and checksum"),
     ("FD-POOL", BOTH, "the file descriptors: the place and length of the file opened last"),
-    ("FR-LEN", (LINKED,), "FREAD's cell for the length asked for last"),
+    ("FR-LEN", BOTH, "FREAD's cell for the length asked for last"),
     ("FR-REM", BOTH, "FREAD's cell for the bytes that remained"),
     ("FR-POS", BOTH, "FREAD's cell for its place in the file"),
     # KDOS: the loader.
@@ -133,10 +133,10 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     # Akashic: the cold-source loader's record of the container loaded last.
     ("_CSL-HEADER", BOTH, "that container's header: its sizes and checksum"),
     ("_CSL-FILE-U", BOTH, "its length"),
-    ("_CSL-PAYLOAD-U", (LINKED,), "its payload's length"),
-    ("_CSL-RAW-U", (LINKED,), "its content's length"),
+    ("_CSL-PAYLOAD-U", BOTH, "its payload's length"),
+    ("_CSL-RAW-U", BOTH, "its content's length"),
     ("_CSL-CRC", BOTH, "its content's checksum"),
-    ("_CSL-READ-U", (LINKED,), "the bytes read from it"),
+    ("_CSL-READ-U", BOTH, "the bytes read from it"),
     # Akashic: the ext4 driver.  The two boots mount different volumes, one
     # of source files and one of token files, and each routine of the driver
     # keeps what it worked on last in cells named with the routine's prefix.
