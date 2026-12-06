@@ -17,29 +17,29 @@ from native_forth import NativeForth, SimulatorError, StackError
 FIXTURES = Path(__file__).parent / "fixtures/test262"
 CASE_LISTS = Path(__file__).parents[1] / "docs/javascript"
 STRESS_STEPS = {
-    "additions": 7_100_000_000,
-    "string": 40_000_000,
-    "properties": 770_000_000,
-    "closures": 530_000_000,
-    "recursion": 126_000_000,
+    "additions": 5_040_000_000,
+    "string": 34_000_000,
+    "properties": 512_000_000,
+    "closures": 492_000_000,
+    "recursion": 116_000_000,
 }
 OPERATOR_STEP_LIMITS = {
     "test/language/expressions/addition/bigint-arithmetic.js": 20_000_000,
     "test/language/expressions/multiplication/bigint-arithmetic.js": 20_000_000,
     "test/language/expressions/addition/bigint-toprimitive.js": 10_000_000,
     "test/language/expressions/multiplication/bigint-toprimitive.js": 10_000_000,
-    "test/language/expressions/left-shift/S11.7.1_A4_T1.js": 47_000_000,
-    "test/language/expressions/left-shift/S11.7.1_A4_T2.js": 47_000_000,
-    "test/language/expressions/left-shift/S11.7.1_A4_T3.js": 47_000_000,
-    "test/language/expressions/left-shift/S11.7.1_A4_T4.js": 47_000_000,
-    "test/language/expressions/right-shift/S11.7.2_A4_T1.js": 47_000_000,
-    "test/language/expressions/right-shift/S11.7.2_A4_T2.js": 47_000_000,
-    "test/language/expressions/right-shift/S11.7.2_A4_T3.js": 47_000_000,
-    "test/language/expressions/right-shift/S11.7.2_A4_T4.js": 47_000_000,
-    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T1.js": 47_000_000,
-    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T2.js": 47_000_000,
-    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js": 47_000_000,
-    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js": 47_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T1.js": 43_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T2.js": 43_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T3.js": 43_000_000,
+    "test/language/expressions/left-shift/S11.7.1_A4_T4.js": 43_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T1.js": 43_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T2.js": 43_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T3.js": 43_000_000,
+    "test/language/expressions/right-shift/S11.7.2_A4_T4.js": 43_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T1.js": 43_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T2.js": 43_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js": 43_000_000,
+    "test/language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js": 43_000_000,
 }
 
 

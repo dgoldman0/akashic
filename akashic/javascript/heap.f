@@ -100,8 +100,9 @@ REQUIRE ../numeric/decimal.f
 : _JS-COALESCE-END ( ctx -- addr )  [ 0 _JS-LOGIC-END CELL+ ] LITERAL + ;
 : _JS-PENDING-LABELS ( ctx -- addr )  [ 0 _JS-COALESCE-END CELL+ ] LITERAL + ;
 : _JS-NO-IN      ( ctx -- addr )  [ 0 _JS-PENDING-LABELS CELL+ ] LITERAL + ;
+: _JS-TRY-DEPTH  ( ctx -- addr )  [ 0 _JS-NO-IN CELL+ ] LITERAL + ;
 \ The bytes the context holds from KDOS and the budget its embedder set.
-: _JS-HELD       ( ctx -- addr )  [ 0 _JS-NO-IN CELL+ ] LITERAL + ;
+: _JS-HELD       ( ctx -- addr )  [ 0 _JS-TRY-DEPTH CELL+ ] LITERAL + ;
 : _JS-LIMIT      ( ctx -- addr )  [ 0 _JS-HELD CELL+ ] LITERAL + ;
 : _JS-WS         ( ctx -- ws )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE

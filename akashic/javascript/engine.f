@@ -111,6 +111,11 @@ REQUIRE ../text/utf16.f
             -ROT SWAP R@ _JS-AS-NUM SWAP R@ _JS-AS-NUM ROT _JS-NUMBER-BINARY R@ _JS-NUM THEN THEN 0
     ENDCASE R> _JS-PUSH ;
 
+\ A named function expression sees its own name in an environment of one slot.
+: _JS-SELF-ENV  ( function name ctx -- )
+    >R 1 CELLS _JS-ENVIRONMENT R@ _JS-ALLOC R@ _JS-ENV @ OVER _JS-A !
+    DUP 3 PICK _JS-C ! TUCK _JS-B 259 SWAP R@ _JS-ADD-BINDING
+    ROT OVER _JS-C ! SWAP _JS-HEADER + ! R> DROP ;
 : _JS-CLOSURE  ( code ctx -- function )
     >R JS-FUNCTION R@ _JS-PLAIN >R DUP R@ _JS-A ! R> SWAP
     DUP _JS-DATA @ 18 AND 0= IF
@@ -118,10 +123,14 @@ REQUIRE ../text/utf16.f
         SWAP S" prototype" R@ _JS-NAMED! THEN
     _JS-D @ ?DUP IF OVER S" name" R@ _JS-OWN-NAME! THEN
     R@ _JS-ENV @ OVER _JS-C !
-    DUP _JS-A @ DUP _JS-DATA @ 4 AND IF
-        _JS-D @ _JS-ENVIRONMENT R@ _JS-NODE R@ _JS-ENV @ OVER _JS-A !
-        DUP 3 PICK _JS-C ! _JS-B 3 SWAP R@ _JS-ADD-BINDING OVER SWAP _JS-C !
-    ELSE DROP THEN R> DROP ;
+    DUP _JS-A @ DUP _JS-DATA @ 4 AND IF _JS-D @ OVER SWAP R@ _JS-SELF-ENV ELSE DROP THEN R> DROP ;
+\ An environment holds one slot for each binding its scope declares. The
+\ slots repeat bindings its list holds, so the collector does not visit them.
+: _JS-ENTER-SCOPE  ( parent scope ctx -- env )
+    >R DUP _JS-DATA @ 8 RSHIFT CELLS DUP _JS-ENVIRONMENT R@ _JS-ALLOC
+    TUCK _JS-HEADER + SWAP 0 FILL TUCK _JS-D ! TUCK _JS-A ! DUP R> _JS-ENV ! ;
+: _JS-SLOT!  ( binding template ctx -- )
+    >R _JS-AUX @ 2DUP SWAP _JS-AUX ! CELLS R> _JS-ENV @ _JS-HEADER + + ! ;
 : _JS-DECL-HEAD  ( template ctx -- headaddr )
     >R _JS-DATA @ 8 AND R@ _JS-ENV @ SWAP IF
         BEGIN DUP _JS-AUX @ 0= WHILE _JS-A @ REPEAT
@@ -133,10 +142,14 @@ REQUIRE ../text/utf16.f
         DUP _JS-B @ R@ _JS-GOBJECT @ _JS-OWN ?DUP IF _JS-DATA @
             OVER _JS-DATA @ 8 AND 0= IF 12 AND IF JS-E-SYNTAX THROW THEN ELSE DROP THEN THEN
         _JS-A @ REPEAT DROP R> DROP ;
+\ A binding made in an environment's own list is declarative (flag 256) and
+\ fills its slot; a var of eval code or of a Script lands elsewhere.
 : _JS-INSTANTIATE  ( scope ctx -- )
     >R DUP R@ _JS-ENV @ _JS-D ! _JS-B @ BEGIN DUP WHILE
-        DUP R@ _JS-DECL-HEAD  OVER _JS-B @ OVER @ _JS-FIND ?DUP IF NIP ELSE
-            OVER _JS-B @ 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR THEN ROT R@ _JS-ADD-ENTRY THEN
+        DUP R@ _JS-DECL-HEAD OVER _JS-B @ OVER @ _JS-FIND ?DUP 0= IF
+            OVER _JS-B @ 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR THEN
+            2 PICK R@ _JS-ENV @ _JS-B = IF 256 OR THEN 2 PICK R@ _JS-ADD-ENTRY THEN
+        SWAP R@ _JS-ENV @ _JS-B = IF 2DUP SWAP R@ _JS-SLOT! THEN
         OVER _JS-C @ ?DUP IF R@ _JS-CLOSURE OVER _JS-C ! THEN DROP
         _JS-A @ REPEAT DROP R> DROP ;
 
@@ -147,7 +160,7 @@ REQUIRE ../text/utf16.f
     _JS-LINK R@ _JS-TEMP OVER R@ _JS-DECL-HEAD
     DUP @ 3 PICK _JS-B @ SWAP _JS-FIND ?DUP IF NIP ELSE
         OVER _JS-DATA ! _JS-BINDING R@ _JS-NODE
-        2 PICK _JS-B @ OVER _JS-B ! 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR _JS-NONCONFIG OR THEN OVER _JS-DATA !
+        2 PICK _JS-B @ OVER _JS-B ! 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR _JS-NONCONFIG OR ELSE 256 OR THEN OVER _JS-DATA !
     THEN OVER _JS-B !
     SWAP _JS-C @ ?DUP IF R@ _JS-CLOSURE OVER _JS-C ! THEN R> DROP ;
 : _JS-INSTANTIATE-GLOBALS  ( scope ctx -- )
@@ -163,7 +176,7 @@ REQUIRE ../text/utf16.f
 : _JS-ENTER-ENV  ( parent ctx -- env )
     >R _JS-ENVIRONMENT R@ _JS-NODE TUCK _JS-A ! DUP R> _JS-ENV ! ;
 : _JS-BIND-ARG  ( value formal ctx -- prev-formal )
-    >R DUP _JS-A @ SWAP _JS-B @ 10 R@ _JS-ENV @ _JS-B R> _JS-ADD-ENTRY _JS-C ROT SWAP ! ;
+    >R DUP _JS-A @ SWAP _JS-B @ 266 R@ _JS-ENV @ _JS-B R> _JS-ADD-ENTRY _JS-C ROT SWAP ! ;
 : _JS-PARAM-COUNT  ( formal -- n )
     0 SWAP BEGIN DUP WHILE _JS-A @ SWAP 1+ SWAP REPEAT DROP ;
 : _JS-BIND-ARGS  ( argc formals ctx -- )
@@ -344,7 +357,7 @@ REQUIRE ../text/utf16.f
     >R DUP _JS-DATA @ 8 AND 0= IF 2DROP R> DROP 0 EXIT THEN
     S" arguments" R@ _JS-COPY-NAME SWAP _JS-B @ OVER SWAP _JS-FIND IF
         2DROP R> DROP 0 EXIT THEN
-    10 R@ _JS-ENV @ _JS-B R@ _JS-ADD-ENTRY JS-OBJECT R@ _JS-PLAIN TUCK SWAP _JS-C !
+    266 R@ _JS-ENV @ _JS-B R@ _JS-ADD-ENTRY JS-OBJECT R@ _JS-PLAIN TUCK SWAP _JS-C !
     OVER S>F64 R@ _JS-NUM OVER S" length" R@ _JS-NAMED!
     R@ _JS-STACK @ ROT BEGIN DUP WHILE 1- SWAP 1 CELLS - SWAP
         OVER @ OVER S>F64 R@ _JS-NUM-TEXT 4 PICK R@ _JS-PROP!
@@ -355,7 +368,7 @@ REQUIRE ../text/utf16.f
         2 PICK S>F64 R@ _JS-NUM-TEXT 4 PICK _JS-OWN ?DUP IF _JS-F ! ELSE DROP THEN
         _JS-A @ REPEAT 2DROP DROP R> DROP ;
 : _JS-CALL-GUEST  ( argc function this ctx -- )
-    >R OVER _JS-C @ R@ _JS-ENTER-ENV ( argc fn this env )
+    >R OVER _JS-C @ 2 PICK _JS-A @ _JS-C @ R@ _JS-ENTER-SCOPE ( argc fn this env )
     1 OVER _JS-AUX !
     2 PICK _JS-A @ _JS-DATA @ DUP 1 AND R@ _JS-STRICT !
     2 AND 0= OVER _JS-DATA ! OVER 0= R@ _JS-STRICT @ 0= AND IF
@@ -398,7 +411,7 @@ REQUIRE ../text/utf16.f
     OVER _JS-DATA @ 0= IF OVER _JS-B @ _JS-B @ BEGIN DUP WHILE
         DUP _JS-DATA @ 8 AND IF DUP _JS-B @ 2 PICK _JS-CHECK-EVAL-VAR THEN _JS-A @ REPEAT DROP THEN
     R@ _JS-SAVE-CALL DROP
-    R@ _JS-ENTER-ENV OVER _JS-DATA @ DUP R@ _JS-STRICT ! SWAP _JS-AUX !
+    OVER _JS-B @ R@ _JS-ENTER-SCOPE OVER _JS-DATA @ DUP R@ _JS-STRICT ! SWAP _JS-AUX !
     DUP _JS-A @ R@ _JS-PC ! _JS-B @ R> _JS-INSTANTIATE ;
 : _JS-DEFINE-CALL  ( argc ctx -- )
     >R BEGIN DUP 3 > WHILE R@ _JS-POP DROP 1- REPEAT
@@ -450,7 +463,7 @@ REQUIRE ../text/utf16.f
 \ Strict code writes a name through its current binding, since a getter may
 \ have deleted the configurable global property the reference found.
 : _JS-FRESH-BINDING  ( a b ctx -- a' b )
-    >R DUP 2 AND 0= R@ _JS-STRICT @ AND IF OVER ?DUP IF _JS-DATA @ 40 AND 0= IF
+    >R DUP 2 AND 0= R@ _JS-STRICT @ AND IF OVER ?DUP IF _JS-DATA @ 296 AND 0= IF
         NIP DUP 1- R@ _JS-LOOK DUP 0= IF JS-E-REFERENCE THROW THEN SWAP THEN THEN THEN R> DROP ;
 : _JS-PUT-REF  ( value a b ctx -- )
     DUP >R _JS-FRESH-BINDING R>
@@ -610,12 +623,14 @@ REQUIRE ../text/utf16.f
     R@ _JS-EXHAUSTED @ IF 0 R@ _JS-EXHAUSTED ! R@ _JS-COLLECT THEN
     DUP JS-E-THROWN = IF DROP R@ _JS-EXCEPTION @ ELSE R@ _JS-STANDARD-ERROR THEN
     0 R@ _JS-EXCEPTION ! R> _JS-PUSH ;
+\ break and continue drop the try handlers they leave, counted at compile
+\ time (DATA), and return to the environment of their target's scope, or of
+\ its nearest enclosing scope that has one.
 : _JS-DO-BREAK  ( instruction ctx -- )
-    >R DUP _JS-B @ R@ _JS-PC ! _JS-C @ R@ _JS-ENV @
-    BEGIN 2DUP _JS-D @ <> WHILE
-        DUP 0= IF JS-E-INTERNAL THROW THEN _JS-A @
-        R@ _JS-TOP-HANDLER ?DUP IF CELL+ @ OVER = IF R@ _JS-POP-HANDLER THEN THEN
-    REPEAT NIP R> _JS-ENV ! ;
+    >R DUP _JS-DATA @ BEGIN DUP WHILE R@ _JS-POP-HANDLER 1- REPEAT DROP
+    DUP _JS-B @ R@ _JS-PC ! _JS-C @ BEGIN DUP _JS-DATA @ 8 AND WHILE _JS-A @ REPEAT
+    R@ _JS-ENV @ BEGIN 2DUP _JS-D @ <> WHILE DUP 0= IF JS-E-INTERNAL THROW THEN _JS-A @ REPEAT
+    NIP R> _JS-ENV ! ;
 
 \ Each opcode indexes the word that runs its instruction.
 128 CONSTANT _JS-OPCODES
@@ -638,6 +653,35 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-VALUE  ( instruction ctx -- )
     NIP >R R@ _JS-POP DUP _JS-REF? IF R@ _JS-POP SWAP R> _JS-READ-REF EXIT THEN R> _JS-PUSH ;
 : _JX-INIT  ( instruction ctx -- )  SWAP _JS-B @ SWAP _JS-INITIALIZE ;
+\ A resolved name finds its binding HOPS environments out, in SLOT.
+: _JS-SLOT-BINDING  ( slotref ctx -- binding )
+    _JS-ENV @ OVER 32 RSHIFT 0 ?DO _JS-A @ LOOP SWAP 0xFFFFFFFF AND CELLS + _JS-HEADER + @ ;
+: _JX-READ-SLOT  ( instruction ctx -- )
+    >R DUP _JS-AUX @ R@ _JS-SLOT-BINDING R@ _JS-PUSH _JS-B @ 1+ R> _JS-PUSH ;
+: _JX-READ-SLOT-VALUE  ( instruction ctx -- )
+    >R _JS-AUX @ R@ _JS-SLOT-BINDING DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN
+    _JS-C @ R> _JS-PUSH ;
+: _JX-INIT-SLOT  ( instruction ctx -- )
+    >R _JS-AUX @ R@ _JS-SLOT-BINDING R@ _JS-POP-VALUE SWAP
+    DUP _JS-DATA @ 2 AND IF R> _JS-SET-BINDING EXIT THEN
+    DUP _JS-DATA DUP @ 2 OR SWAP ! _JS-C ! R> DROP ;
+\ A global name starts at the global environment. A binding that can never
+\ move, a global let or const or a var or function declaration, is cached in
+\ the instruction (C) after the first lookup.
+: _JS-GLOBAL-LOOK  ( name ctx -- binding|0 )
+    >R DUP R@ _JS-GLOBAL @ _JS-B @ _JS-FIND ?DUP IF NIP ELSE R@ _JS-GLOBAL-BINDING THEN R> DROP ;
+: _JS-CACHE?  ( binding -- flag )  _JS-DATA @ DUP 288 AND 0<> SWAP _JS-ACCESSOR AND 0= AND ;
+: _JS-CACHE-GLOBAL  ( instruction binding kind -- instruction binding )
+    >R DUP IF DUP _JS-CACHE? IF 2DUP SWAP _JS-C ! OVER R@ SWAP _JS-KIND ! THEN THEN R> DROP ;
+: _JX-READ-GLOBAL  ( instruction ctx -- )
+    >R DUP _JS-B @ R@ _JS-GLOBAL-LOOK _JO-READ-CACHED _JS-CACHE-GLOBAL
+    R@ _JS-PUSH _JS-B @ 1+ R> _JS-PUSH ;
+: _JX-READ-GLOBAL-VALUE  ( instruction ctx -- )
+    >R DUP _JS-B @ R@ _JS-GLOBAL-LOOK _JO-READ-CACHED-VALUE _JS-CACHE-GLOBAL
+    SWAP _JS-B @ 1+ R> _JS-READ-REF ;
+: _JX-READ-CACHED  ( instruction ctx -- )  >R DUP _JS-C @ R@ _JS-PUSH _JS-B @ 1+ R> _JS-PUSH ;
+: _JX-READ-CACHED-VALUE  ( instruction ctx -- )
+    >R _JS-C @ DUP _JS-DATA @ 2 AND 0= IF JS-E-REFERENCE THROW THEN _JS-C @ R> _JS-PUSH ;
 : _JX-SET  ( instruction ctx -- )
     NIP >R R@ _JS-POP-VALUE R@ _JS-POP-REF ROT DUP R@ _JS-PUSH -ROT R> _JS-PUT-REF ;
 : _JX-INC  ( instruction ctx -- )  NIP 0 SWAP _JS-UPDATE ;
@@ -659,9 +703,10 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 \ A for loop with lexical declarations gives each iteration a copy of its
 \ bindings, so a closure keeps the values of the iteration that made it.
 : _JX-COPY-ENV  ( instruction ctx -- )
-    NIP >R R@ _JS-ENV @ DUP _JS-A @ R@ _JS-ENTER-ENV OVER _JS-D @ OVER _JS-D !
+    NIP >R R@ _JS-ENV @ DUP _JS-A @ OVER _JS-D @ R@ _JS-ENTER-SCOPE
     SWAP _JS-B @ _JS-FIRST BEGIN DUP WHILE
-        DUP _JS-B @ OVER _JS-DATA @ 3 PICK _JS-B R@ _JS-ADD-ENTRY OVER _JS-C @ SWAP _JS-C !
+        DUP _JS-B @ OVER _JS-DATA @ 3 PICK _JS-B R@ _JS-ADD-ENTRY
+        OVER _JS-C @ OVER _JS-C ! OVER _JS-AUX @ 2DUP SWAP _JS-AUX ! CELLS 3 PICK _JS-HEADER + + !
         _JS-A @ REPEAT 2DROP R> DROP ;
 
 \ HasProperty through the prototype chain, counting the length of arrays and
@@ -759,7 +804,7 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-FALSEKEEP  ( instruction ctx -- )
     >R R@ _JS-TOP _JS-TRUTH IF DROP R@ _JS-POP DROP ELSE _JS-B @ R@ _JS-PC ! THEN R> DROP ;
 : _JX-ENTER  ( instruction ctx -- )
-    >R R@ _JS-ENV @ R@ _JS-ENTER-ENV DROP _JS-B @ R> _JS-INSTANTIATE ;
+    >R _JS-B @ R@ _JS-ENV @ OVER R@ _JS-ENTER-SCOPE DROP R> _JS-INSTANTIATE ;
 : _JX-LEAVE  ( instruction ctx -- )  NIP _JS-ENV DUP @ _JS-A @ SWAP ! ;
 : _JX-BREAK  ( instruction ctx -- )  _JS-DO-BREAK ;
 : _JX-TRY  ( instruction ctx -- )  SWAP _JS-B @ SWAP _JS-TRY-HANDLER ;
@@ -834,6 +879,10 @@ _JS-BINARY-OPS
 ' _JX-POSTDEC _JO-POSTDEC _JS-OP!           ' _JX-OPTIONAL _JO-OPTIONAL _JS-OP!
 ' _JX-NIPREF _JO-NIPREF _JS-OP!             ' _JX-NOTNULLKEEP _JO-NOTNULLKEEP _JS-OP!
 ' _JX-COPY-ENV _JO-COPY-ENV _JS-OP!       ' _JX-DEFINE-ACCESSOR _JO-DEFINE-ACCESSOR _JS-OP!
+' _JX-READ-SLOT _JO-READ-SLOT _JS-OP!       ' _JX-READ-SLOT-VALUE _JO-READ-SLOT-VALUE _JS-OP!
+' _JX-INIT-SLOT _JO-INIT-SLOT _JS-OP!       ' _JX-READ-GLOBAL _JO-READ-GLOBAL _JS-OP!
+' _JX-READ-GLOBAL-VALUE _JO-READ-GLOBAL-VALUE _JS-OP!
+' _JX-READ-CACHED _JO-READ-CACHED _JS-OP!   ' _JX-READ-CACHED-VALUE _JO-READ-CACHED-VALUE _JS-OP!
 
 : _JS-EXECUTE  ( ctx -- )
     >R BEGIN R@ _JS-PC @ ?DUP WHILE DUP _JS-A @ R@ _JS-PC ! R@ _JS-DISPATCH REPEAT R> DROP ;
@@ -850,7 +899,7 @@ _JS-BINARY-OPS
 1 CONSTANT JS-PARSE
 2 CONSTANT JS-RUNTIME
 : _JS-EVALUATE  ( ctx -- )
-    >R JS-PARSE R@ _JS-PHASE ! R@ _JS-LEX R@ _JS-COMPILE
+    >R JS-PARSE R@ _JS-PHASE ! R@ _JS-LEX R@ _JS-COMPILE R@ _JS-DECLS @ R@ _JS-RESOLVE-GLOBAL
     R@ _JS-DECLS @ R@ _JS-CHECK-GLOBALS R@ _JS-GLOBAL @ R@ _JS-ENV !
     R@ _JS-DECLS @ R@ _JS-INSTANTIATE-GLOBALS R@ _JS-END-COMPILE JS-RUNTIME R@ _JS-PHASE !
     R@ _JS-RUN 0 R> _JS-PHASE ! ;
@@ -858,7 +907,7 @@ _JS-BINARY-OPS
 \ one evaluation.
 : _JS-CLEAR-WORK  ( ctx -- )
     DUP _JS-RELEASE-NAMES
-    DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL DUP _JS-UNARY-END 5 CELLS 0 FILL
+    DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL DUP _JS-UNARY-END 6 CELLS 0 FILL
     DUP _JS-STACK OVER _JS-RESET-ARRAY DUP _JS-FRAMES OVER _JS-RESET-ARRAY
     DUP _JS-HANDLERS SWAP _JS-RESET-ARRAY ;
 : JS-VALUE  ( value -- payload tag )

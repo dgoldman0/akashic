@@ -80,6 +80,13 @@ REQUIRE lexer.f
 105 CONSTANT _JO-NOTNULLKEEP
 106 CONSTANT _JO-COPY-ENV
 108 CONSTANT _JO-DEFINE-ACCESSOR
+109 CONSTANT _JO-READ-SLOT
+110 CONSTANT _JO-READ-SLOT-VALUE
+111 CONSTANT _JO-INIT-SLOT
+112 CONSTANT _JO-READ-GLOBAL
+113 CONSTANT _JO-READ-GLOBAL-VALUE
+114 CONSTANT _JO-READ-CACHED
+115 CONSTANT _JO-READ-CACHED-VALUE
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -189,10 +196,49 @@ REQUIRE lexer.f
     DUP _JS-TOKEN-KIND [CHAR] ) <> IF DROP FALSE EXIT THEN
     _JS-A @ _JS-TOKEN-KIND _JS-ARROW = ;
 
-: _JS-NEW-SCOPE  ( function? parent ctx -- scope )
+\ A scope's DATA holds its flags (1 a function's or script's var scope, 2 one
+\ that sloppy direct eval can extend, 4 a function expression's own name)
+\ and, from bit 8, how many bindings it has, one slot each in its run-time
+\ environment. Its AUX lists the names compiled in it that await resolution.
+: _JS-NEW-SCOPE  ( flags parent ctx -- scope )
     _JS-ENVIRONMENT SWAP _JS-NODE >R R@ _JS-A ! R@ _JS-DATA ! R> ;
 : _JS-VAR-SCOPE  ( scope -- scope )
-    BEGIN DUP _JS-DATA @ 0= WHILE _JS-A @ REPEAT ;
+    BEGIN DUP _JS-DATA @ 1 AND 0= WHILE _JS-A @ REPEAT ;
+\ A new binding takes the next slot of its scope's environment.
+: _JS-SCOPE-ADD  ( name flags scope ctx -- binding )
+    OVER _JS-DATA @ 8 RSHIFT >R 256 2 PICK _JS-DATA +!
+    SWAP _JS-B SWAP _JS-ADD-BINDING R> OVER _JS-AUX ! ;
+\ A name awaits the end of the scope it was compiled in.
+: _JS-PENDING  ( instruction ctx -- )
+    >R _JS-LINK R@ _JS-TEMP TUCK _JS-B ! R> _JS-SCOPE @ _JS-AUX _JS-PREPEND ;
+: _JS-NAME-OP  ( name op ctx -- )
+    >R R@ _JS-EMIT TUCK _JS-B ! R@ _JS-STRICT @ OVER _JS-DATA ! R> _JS-PENDING ;
+\ When a scope ends, each name it declares becomes a slot access, hops
+\ environments out (AUX holds hops << 32 | slot); any other name moves to
+\ the enclosing scope one environment further out. A name passing through a
+\ scope that sloppy direct eval can extend stays a lookup.
+: _JS-SLOT-KIND  ( kind -- kind' )
+    CASE _JO-READ OF _JO-READ-SLOT ENDOF _JO-READ-VALUE OF _JO-READ-SLOT-VALUE ENDOF
+        _JO-INIT OF _JO-INIT-SLOT ENDOF JS-E-INTERNAL THROW ENDCASE ;
+: _JS-RESOLVE-ONE  ( entry scope ctx -- )
+    >R OVER _JS-B @ _JS-B @ OVER _JS-B @ _JS-FIND ?DUP IF
+        NIP _JS-AUX @ OVER _JS-DATA @ 32 LSHIFT OR OVER _JS-B @ _JS-AUX !
+        _JS-B @ DUP _JS-KIND @ _JS-SLOT-KIND SWAP _JS-KIND ! R> DROP EXIT THEN
+    DUP _JS-DATA @ 2 AND IF 2DROP R> DROP EXIT THEN
+    DUP _JS-DATA @ 8 AND 0= IF 1 2 PICK _JS-DATA +! THEN
+    _JS-A @ ?DUP 0= IF DROP R> DROP EXIT THEN _JS-AUX _JS-PREPEND R> DROP ;
+: _JS-RESOLVE-SCOPE  ( scope ctx -- )
+    >R DUP _JS-AUX @ 0 2 PICK _JS-AUX ! BEGIN ?DUP WHILE
+        DUP _JS-A @ SWAP 2 PICK R@ _JS-RESOLVE-ONE REPEAT DROP R> DROP ;
+\ A name that reaches a Script's top scope is global: it skips the
+\ environments compilation proved cannot hold it. Eval code's names stay
+\ lookups through the caller's environments.
+: _JS-GLOBAL-KIND  ( kind -- kind' )
+    CASE _JO-READ OF _JO-READ-GLOBAL ENDOF _JO-READ-VALUE OF _JO-READ-GLOBAL-VALUE ENDOF
+        DUP ENDCASE ;
+: _JS-RESOLVE-GLOBAL  ( scope ctx -- )
+    DROP _JS-AUX DUP @ 0 ROT ! BEGIN ?DUP WHILE
+        DUP _JS-B @ DUP _JS-KIND @ _JS-GLOBAL-KIND SWAP _JS-KIND ! _JS-A @ REPEAT ;
 \ A var declaration passes through the blocks between it and its function. It
 \ conflicts with a lexical declaration of its name in any of them, before or
 \ after it, so each block keeps the names passing through in E. A catch
@@ -200,7 +246,7 @@ REQUIRE lexer.f
 : _JS-PASSING?  ( name scope -- flag )
     _JS-E @ BEGIN DUP WHILE 2DUP _JS-B @ _JS-NAME= IF 2DROP TRUE EXIT THEN _JS-A @ REPEAT 2DROP FALSE ;
 : _JS-VAR-THROUGH  ( name scope ctx -- )
-    >R BEGIN DUP _JS-DATA @ 0= WHILE
+    >R BEGIN DUP _JS-DATA @ 1 AND 0= WHILE
         2DUP _JS-B @ _JS-FIND ?DUP IF _JS-DATA @ 128 AND 0= IF JS-E-SYNTAX THROW THEN THEN
         _JS-LINK R@ _JS-NODE 2 PICK OVER _JS-B ! OVER _JS-E @ OVER _JS-A ! OVER _JS-E !
         _JS-A @ REPEAT 2DROP R> DROP ;
@@ -212,11 +258,11 @@ REQUIRE lexer.f
     DUP _JS-B @ 3 PICK SWAP _JS-FIND ?DUP IF
         DUP _JS-DATA @ 8 AND 3 PICK 8 AND AND 0= IF JS-E-SYNTAX THROW THEN
         >R DROP 2DROP R> R> DROP EXIT
-    THEN _JS-B R> _JS-ADD-BINDING ;
+    THEN R> _JS-SCOPE-ADD ;
 
 : _JS-PARAM  ( code ctx -- )
     DUP >R _JS-TAKE-NAME R@ _JS-STRICT @ IF DUP _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN THEN OVER _JS-B @ OVER SWAP _JS-FIND IF JS-E-SYNTAX THROW THEN
-    8 2 PICK _JS-B R> _JS-ADD-BINDING 2DROP ;
+    DUP 10 R@ _JS-DECLARE DROP 8 2 PICK _JS-B R> _JS-ADD-BINDING 2DROP ;
 : _JS-PARAMS  ( code ctx -- )
     DUP >R _JS-NEXT-KIND _JS-ID = IF R> _JS-PARAM EXIT THEN
     [CHAR] ( R@ _JS-EXPECT
@@ -266,6 +312,8 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
 \ A function descriptor owns its code in A, reverse parameters in B, scope in C
 \ and optional name in D. The flags select strict calls, arrows and the
 \ self binding of a named function expression.
+: _JS-NAME-SCOPE  ( name ctx -- )
+    >R 4 R@ _JS-SCOPE @ R@ _JS-NEW-SCOPE DUP R@ _JS-SCOPE ! 3 SWAP R> _JS-SCOPE-ADD DROP ;
 : _JS-FN-START  ( code ctx -- )
     >R _JS-LINK R@ _JS-TEMP
     R@ _JS-TAIL @ OVER _JS-A !  R@ _JS-SCOPE @ OVER _JS-B !
@@ -274,7 +322,8 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     _JP-FN-END R@ _JS-PLAN
     R@ _JS-OWNER @ OVER _JS-F !
     DUP R@ _JS-OWNER ! DUP _JS-A R@ _JS-TAIL !
-    1 0 R@ _JS-NEW-SCOPE DUP R@ _JS-SCOPE ! OVER _JS-C !
+    DUP _JS-DATA @ 4 AND IF DUP _JS-D @ R@ _JS-NAME-SCOPE THEN
+    1 R@ _JS-SCOPE @ R@ _JS-NEW-SCOPE DUP R@ _JS-SCOPE ! OVER _JS-C !
     0 R@ _JS-BREAK-TARGET ! DUP R@ _JS-PARAMS
     DUP _JS-DATA @ 2 AND IF R@ _JS-TAKE DUP _JS-KIND @ _JS-ARROW <>
         SWAP _JS-DATA @ OR IF JS-E-SYNTAX THROW THEN THEN
@@ -283,8 +332,13 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         _JO-LITERAL R@ _JS-EMIT-LATER [CHAR] } _JP-STMTS R@ _JS-PLAN
     ELSE DUP _JS-DATA @ 2 AND 0= IF JS-E-SYNTAX THROW THEN
         1 R@ _JS-EXPR THEN DROP R> DROP ;
+\ Once a function's names are resolved its scope drops the link to its
+\ defining scope, which only compilation needs, so a closure does not keep
+\ that Script's scope templates alive.
 : _JS-FN-END  ( frame ctx -- )
     >R R@ _JS-RVALUE _JO-RETURN R@ _JS-OP
+    R@ _JS-SCOPE @ DUP R@ _JS-RESOLVE-SCOPE DUP _JS-A @ 0 ROT _JS-A !
+    DUP _JS-DATA @ 4 AND IF DUP R@ _JS-RESOLVE-SCOPE 0 SWAP _JS-A ! ELSE DROP THEN
     R@ _JS-OWNER @ DUP _JS-F 0 SWAP ! DUP _JS-AUX DUP @ 0 ROT !
     R@ _JS-CURSOR @ OVER - DUP _JS-LINK R@ _JS-ALLOC
     2DUP _JS-DATA ! DUP 4 ROLL _JS-E ! _JS-HEADER + SWAP CMOVE
@@ -302,9 +356,15 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     >R _JS-B @ _JO-LITERAL R@ _JS-OPERAND R> _JS-NONREF ;
 
 : _JS-USES-ARGUMENTS  ( name ctx -- )
-    SWAP DUP S" arguments" _JS-SPELLS? SWAP S" eval" _JS-SPELLS? OR 0= IF DROP EXIT THEN
-    _JS-OWNER @ BEGIN DUP WHILE DUP _JS-DATA @ 2 AND 0= IF
-        _JS-DATA DUP @ 8 OR SWAP ! EXIT THEN _JS-F @ REPEAT DROP ;
+    >R DUP S" eval" _JS-SPELLS? R@ _JS-STRICT @ 0= AND IF
+        R@ _JS-SCOPE @ _JS-VAR-SCOPE _JS-DATA DUP @ 2 OR SWAP ! THEN
+    DUP S" arguments" _JS-SPELLS? OVER S" eval" _JS-SPELLS? OR 0= IF DROP R> DROP EXIT THEN
+    R@ _JS-OWNER @ BEGIN DUP WHILE DUP _JS-DATA @ 2 AND 0= IF
+        DUP _JS-DATA DUP @ 8 OR SWAP !
+        OVER S" arguments" _JS-SPELLS? IF _JS-C @ 2DUP _JS-B @ _JS-FIND IF 2DROP
+            ELSE 10 SWAP R@ _JS-SCOPE-ADD DROP THEN ELSE 2DROP THEN
+        R> DROP EXIT THEN _JS-F @ REPEAT 2DROP R> DROP ;
+
 
 : _JS-UNARY-OP  ( kind -- op )
     CASE [CHAR] + OF _JO-POS ENDOF [CHAR] - OF _JO-NEG ENDOF [CHAR] ! OF _JO-NOT ENDOF
@@ -317,8 +377,7 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         0 2 R@ _JS-FUNCTION-CODE R@ _JS-TOKEN @ _JS-AUX @ OVER _JS-AUX !
         DUP _JO-FUNCTION R@ _JS-OPERAND R> _JS-FN-START EXIT THEN
     R@ _JS-TAKE DUP _JS-KIND @ CASE
-        _JS-ID OF _JS-B @ DUP R@ _JS-USES-ARGUMENTS _JO-READ R@ _JS-EMIT TUCK _JS-B !
-            R@ _JS-STRICT @ SWAP _JS-DATA ! R@ _JS-REF-RESULT ENDOF
+        _JS-ID OF _JS-B @ DUP R@ _JS-USES-ARGUMENTS _JO-READ R@ _JS-NAME-OP R@ _JS-REF-RESULT ENDOF
         _JS-LITERAL OF R@ _JS-LITERAL-PREFIX ENDOF
         _JS-QUOTED OF R@ _JS-LITERAL-PREFIX ENDOF
         _JS-ESCAPED OF R@ _JS-LITERAL-PREFIX ENDOF
@@ -506,14 +565,18 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     2 PICK R@ _JS-NEXT-KIND [CHAR] ( = OR IF NIP SWAP R> _JS-LITERAL-METHOD EXIT THEN
     2SWAP 2DROP [CHAR] : R@ _JS-ACCEPT IF NIP _JP-OBJ-END R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
     SWAP DUP _JS-KIND @ _JS-ID <> IF JS-E-SYNTAX THROW THEN
-    _JS-B @ DUP R@ _JS-USES-ARGUMENTS _JO-READ R@ _JS-EMIT TUCK _JS-B !
-    R@ _JS-STRICT @ SWAP _JS-DATA ! R@ _JS-REF-RESULT _JP-OBJ-END R> _JS-PLAN ;
+    _JS-B @ DUP R@ _JS-USES-ARGUMENTS _JO-READ R@ _JS-NAME-OP R@ _JS-REF-RESULT _JP-OBJ-END R> _JS-PLAN ;
 
+\ A block scope keeps its ENTER in F. A block that declares nothing makes no
+\ environment: its ENTER becomes a NOP, it emits no LEAVE, and its scope
+\ carries flag 8, so names and jumps count environments past it.
 : _JS-BLOCK  ( ctx -- scope )
     >R 0 R@ _JS-SCOPE @ R@ _JS-NEW-SCOPE DUP R@ _JS-SCOPE !
-    DUP _JO-ENTER R> _JS-OPERAND ;
+    _JO-ENTER R@ _JS-EMIT 2DUP _JS-B ! OVER _JS-F ! R> DROP ;
 : _JS-BLOCK-END  ( ctx -- )
-    DUP _JS-SCOPE DUP @ _JS-A @ SWAP ! _JO-LEAVE SWAP _JS-OP ;
+    >R R@ _JS-SCOPE @ DUP _JS-DATA @ 8 RSHIFT 0= IF DUP _JS-DATA DUP @ 8 OR SWAP !
+        _JO-NOP OVER _JS-F @ _JS-KIND ! TRUE ELSE FALSE THEN
+    OVER R@ _JS-RESOLVE-SCOPE SWAP _JS-A @ R@ _JS-SCOPE ! IF R> DROP ELSE _JO-LEAVE R> _JS-OP THEN ;
 : _JS-BLOCK-STMTS  ( ctx -- )
     >R R@ _JS-BLOCK DROP _JP-BLOCK-END R@ _JS-JOB [CHAR] } _JP-STMTS R> _JS-PLAN ;
 : _JS-EXPR-END  ( ctx -- )
@@ -527,19 +590,22 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
         _JO-INIT OVER _JS-DATA ! _JP-PROP R@ _JS-PLAN 1 R> _JS-EXPR EXIT
     THEN
     DUP 1 AND IF JS-E-SYNTAX THROW THEN
-    8 AND 0= IF _JO-LITERAL R@ _JS-OP _JS-B @ _JO-INIT R@ _JS-OPERAND
+    8 AND 0= IF _JO-LITERAL R@ _JS-OP _JS-B @ _JO-INIT R@ _JS-NAME-OP
     ELSE DROP THEN R> DROP ;
 
 : _JS-FN-DECL  ( function-token ctx -- )
     >R R@ _JS-TAKE-NAME DUP 8 R@ _JS-DECLARE SWAP
-    0 R@ _JS-FUNCTION-CODE TUCK SWAP _JS-C ! SWAP _JS-AUX @ OVER _JS-AUX ! R> _JS-FN-START ;
+    0 R@ _JS-FUNCTION-CODE TUCK SWAP _JS-C ! SWAP _JS-AUX @ OVER _JS-AUX !
+    DUP R@ _JS-FN-START _JS-C @ DUP _JS-A @ _JS-VAR-SCOPE SWAP _JS-A ! R> DROP ;
 
 \ A flow frame holds the enclosing frame in A, its break label in B, the scope
 \ to leave in C and its labels in DATA. A loop's continue label is E; a for
 \ loop with lexical declarations copies its environment for each iteration
 \ (AUX). A switch keeps its clause labels in D, E, F and AUX.
+\ A flow frame also records the try depth where it starts, in the gray-link
+\ cell, which compiler scratch never uses.
 : _JS-NEW-FLOW  ( kind ctx -- frame )
-    >R R@ _JS-TEMP R@ _JS-BREAK-TARGET @ OVER _JS-A !
+    >R R@ _JS-TEMP R@ _JS-TRY-DEPTH @ OVER _JS-GRAY-LINK ! R@ _JS-BREAK-TARGET @ OVER _JS-A !
     R@ _JS-LABEL OVER _JS-B ! R@ _JS-SCOPE @ OVER _JS-C !
     R@ _JS-PENDING-LABELS @ OVER _JS-DATA ! 0 R@ _JS-PENDING-LABELS !
     DUP R> _JS-BREAK-TARGET ! ;
@@ -606,7 +672,8 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     >R DUP R@ _JS-SAME-LINE-ID? IF R@ _JS-TAKE-NAME R@ _JS-NAMED-TARGET
     ELSE R@ _JS-NEAREST-TARGET THEN
     SWAP IF DUP _JS-E @ ELSE DUP _JS-B @ THEN
-    _JO-BREAK R@ _JS-EMIT TUCK _JS-B ! SWAP _JS-C @ SWAP _JS-C ! R> _JS-STMT-END ;
+    _JO-BREAK R@ _JS-EMIT TUCK _JS-B ! OVER _JS-C @ OVER _JS-C !
+    R@ _JS-TRY-DEPTH @ ROT _JS-GRAY-LINK @ - SWAP _JS-DATA ! R> _JS-STMT-END ;
 
 \ L: S. A loop takes its pending labels; any other statement gets a frame that
 \ break L leaves. A label may not repeat within the statement it labels.
@@ -627,13 +694,13 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     _JS-A @ R> _JS-BREAK-TARGET ! ;
 
 : _JS-COMPILE-TRY  ( ctx -- )
-    >R R@ _JS-LABEL DUP _JO-TRY R@ _JS-OPERAND _JP-TRY-END R@ _JS-PLAN
+    >R 1 R@ _JS-TRY-DEPTH +! R@ _JS-LABEL DUP _JO-TRY R@ _JS-OPERAND _JP-TRY-END R@ _JS-PLAN
     [CHAR] { R@ _JS-EXPECT R> _JS-BLOCK-STMTS ;
 : _JS-COMPILE-CATCH  ( catch-label ctx -- )
-    >R _JO-ENDTRY R@ _JS-OP R@ _JS-LABEL DUP R@ _JS-JUMP _JP-LABEL R@ _JS-PLAN
+    >R -1 R@ _JS-TRY-DEPTH +! _JO-ENDTRY R@ _JS-OP R@ _JS-LABEL DUP R@ _JS-JUMP _JP-LABEL R@ _JS-PLAN
     R@ _JS-MARK-LABEL _JS-CATCH R@ _JS-EXPECT [CHAR] ( R@ _JS-EXPECT
     R@ _JS-BLOCK DROP R@ _JS-TAKE-NAME DUP 128 R@ _JS-DECLARE DROP
-    _JO-INIT R@ _JS-OPERAND [CHAR] ) R@ _JS-EXPECT [CHAR] { R@ _JS-EXPECT
+    _JO-INIT R@ _JS-NAME-OP [CHAR] ) R@ _JS-EXPECT [CHAR] { R@ _JS-EXPECT
     _JP-BLOCK-END R@ _JS-JOB [CHAR] } _JP-STMTS R> _JS-PLAN ;
 
 \ Each switch clause has a test entry and a body entry. A completed body
@@ -743,7 +810,7 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
     >R R@ _JS-RVALUE ?DUP IF _JO-DEFINE R@ _JS-OPERAND ELSE _JO-DEFINE-KEY R@ _JS-OP THEN R> _JS-OBJ-NEXT ;
 : _JQ-EXPR-END  ( arg ctx -- )  NIP _JS-EXPR-END ;
 : _JQ-PROP  ( frame ctx -- )
-    >R R@ _JS-RVALUE DUP _JS-B @ OVER _JS-C @ R@ _JS-NAME-AS DUP _JS-B @ SWAP _JS-DATA @ R> _JS-OPERAND ;
+    >R R@ _JS-RVALUE DUP _JS-B @ OVER _JS-C @ R@ _JS-NAME-AS DUP _JS-B @ SWAP _JS-DATA @ R> _JS-NAME-OP ;
 : _JQ-DECL-END  ( flags ctx -- )
     >R [CHAR] , R@ _JS-ACCEPT IF R> _JS-DECL-ITEM ELSE DROP R> _JS-STMT-END THEN ;
 : _JQ-RETURN  ( arg ctx -- )  NIP >R R@ _JS-STMT-END R@ _JS-RVALUE _JO-RETURN R> _JS-OP ;
@@ -811,11 +878,11 @@ _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
 
 \ Tokens, parser tasks and the name table expire with their compilation.
 : _JS-END-COMPILE  ( ctx -- )
-    DUP _JS-UNARY-END 5 CELLS 0 FILL DUP _JS-RELEASE-SCRATCH DUP _JS-RELEASE-NAMES
+    DUP _JS-UNARY-END 6 CELLS 0 FILL DUP _JS-RELEASE-SCRATCH DUP _JS-RELEASE-NAMES
     0 OVER _JS-FREE-LINKS ! 0 OVER _JS-TOKEN ! 0 OVER _JS-TASKS ! 0 SWAP _JS-TAIL ! ;
 
 : _JS-COMPILE  ( ctx -- )
-    DUP _JS-UNARY-END 5 CELLS 0 FILL DUP >R _JS-PROGRAM R@ _JS-TAIL !
+    DUP _JS-UNARY-END 6 CELLS 0 FILL DUP >R _JS-PROGRAM R@ _JS-TAIL !
     1 0 R@ _JS-NEW-SCOPE DUP R@ _JS-SCOPE ! R@ _JS-DECLS !
     R@ _JS-DIRECTIVES 0 _JP-STMTS R@ _JS-PLAN
     BEGIN R@ _JS-TASKS @ ?DUP WHILE
