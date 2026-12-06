@@ -109,7 +109,7 @@ PROVIDED akashic-radio-clip-file
     R@ _PC.RATE @ DUP 0= IF -24 THROW THEN 2 PICK 2 PICK DUP PMON-NEW THROW
     DUP R@ _PC.MON ! R@ _PC.PORT @ R@ _PC.SOURCE @ ROT PMON-ORIGIN! NIP
     >R 2R@ DROP _PC.CONTEXT ! 2R@ DROP _PC.XT ! 2R@ DROP _PC.STAMP !
-    R> ['] _CF-DECODE R@ R> _CV-RUN THROW ;
+    R> ['] _CF-DECODE R@ R> _PCV-RUN THROW ;
 : PCLIP-REPLAY-WITH ( stamp consumer-xt context frame-room block-frames c -- ior )
     DUP _PC-BUSY? IF 2DROP 2DROP 2DROP -29 EXIT THEN
     DUP >R ['] _CF-PLAY CATCH DUP IF >R 2DROP 2DROP 2DROP R> THEN
