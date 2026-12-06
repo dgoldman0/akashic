@@ -827,8 +827,20 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JX-KEY  ( instruction ctx -- )  NIP _JS-PROPERTY-KEY ;
 : _JX-PROPERTY  ( instruction ctx -- )
     NIP >R R@ _JS-POP R@ _JS-POP-VALUE SWAP R> _JS-PUSH-PROP-REF ;
+\ SetFunctionName from a property key after a prefix such as "get ": a
+\ symbol gives its description in brackets, or nothing without one.
+: _JS-KEY-NAMES  ( fn key addr len ctx -- )
+    >R R@ _JS-COPY-NAME SWAP DUP _JS-TAG JS-SYMBOL = IF _JS-A @ ?DUP IF
+            S" [" R@ _JS-COPY-NAME SWAP R@ _JS-STRING+ S" ]" R@ _JS-COPY-NAME R@ _JS-STRING+
+        ELSE R@ _JS-EMPTY-STRING THEN THEN
+    R@ _JS-STRING+ SWAP R@ _JS-NAME-KEY SWAP _JS-OWN ?DUP IF _JS-C ! ELSE DROP THEN R> DROP ;
 : _JX-DEFINE-KEY  ( instruction ctx -- )
-    NIP >R R@ _JS-POP-VALUE R@ _JS-POP R@ _JS-TOP R> _JS-LITERAL-PROP! ;
+    >R _JS-DATA @ R@ _JS-POP-VALUE R@ _JS-POP ROT IF 2DUP 0 0 R@ _JS-KEY-NAMES THEN
+    R@ _JS-TOP R> _JS-LITERAL-PROP! ;
+\ __proto__: value in a literal takes an object or null as the prototype.
+: _JX-SET-PROTO  ( instruction ctx -- )
+    NIP >R R@ _JS-POP-VALUE DUP _JS-OBJECT? IF R@ _JS-TOP _JS-E ! ELSE
+        _JS-V-NULL = IF 0 R@ _JS-TOP _JS-E ! THEN THEN R> DROP ;
 \ An object literal's get or set installs one half of an accessor property and
 \ keeps the other half that the same key already has.
 : _JS-LITERAL-ACCESSOR!  ( function key object setter? ctx -- )
@@ -837,7 +849,8 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
     _JS-ACCESSOR 2 OR OVER _JS-DATA ! TRUE R> _JS-HAS-ACCESSORS !
     SWAP IF _JS-E ELSE _JS-D THEN ! ;
 : _JX-DEFINE-ACCESSOR  ( instruction ctx -- )
-    >R R@ _JS-POP OVER _JS-B @ ?DUP 0= IF R@ _JS-POP THEN
+    >R R@ _JS-POP OVER _JS-B @ ?DUP 0= IF R@ _JS-POP 2DUP 4 PICK _JS-DATA @ IF S" set " ELSE S" get " THEN
+        R@ _JS-KEY-NAMES THEN
     ROT _JS-DATA @ R@ _JS-TOP SWAP R> _JS-LITERAL-ACCESSOR! ;
 : _JX-DEFINE  ( instruction ctx -- )
     >R _JS-B @ R@ _JS-POP-VALUE SWAP R@ _JS-TOP R> _JS-LITERAL-PROP! ;
@@ -935,6 +948,7 @@ _JS-BINARY-OPS
 ' _JX-TO-FINALLY _JO-TO-FINALLY _JS-OP!     ' _JX-FINALLY _JO-FINALLY _JS-OP!
 ' _JX-ENDFINALLY _JO-ENDFINALLY _JS-OP!
 ' _JX-RAW _JO-RAW _JS-OP!                   ' _JX-DEFINED-KEEP _JO-DEFINED-KEEP _JS-OP!
+' _JX-SET-PROTO _JO-SET-PROTO _JS-OP!
 ' _JX-ENTER-VAR _JO-ENTER-VAR _JS-OP!
 ' _JX-PRIMITIVE _JO-PRIMITIVE _JS-OP!       ' _JX-ORDINARY _JO-ORDINARY _JS-OP!
 ' _JX-GOT-EXOTIC _JO-GOT-EXOTIC _JS-OP!     ' _JX-GOT-METHOD _JO-GOT-METHOD _JS-OP!

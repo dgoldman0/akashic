@@ -1,6 +1,6 @@
 # Test262 language directories in Akashic
 
-This milestone runs 33 whole upstream directories of operator and statement tests at Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. They cover the operators and statements ordinary scripts use: arithmetic remainder and exponentiation, bitwise operators and shifts, prefix and postfix updates, compound and logical assignment, comma, `delete`, `in`, `void`, the conditional operator, optional chaining and nullish coalescing, the `continue`, labelled, `do`-`while`, `for`, `switch` and `try` statements, template literals and tagged templates, and function expressions, declarations and arrow functions. The case list names the directories, and the fixtures are the upstream files byte for byte. [Case list](test262-language.txt) · [Exclusions](test262-exclusions.txt)
+This milestone runs 35 whole upstream directories of operator and statement tests at Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. They cover the operators and statements ordinary scripts use: arithmetic remainder and exponentiation, bitwise operators and shifts, prefix and postfix updates, compound and logical assignment, comma, `delete`, `in`, `void`, the conditional operator, optional chaining and nullish coalescing, the `continue`, labelled, `do`-`while`, `for`, `switch` and `try` statements, template literals and tagged templates, function expressions, declarations and arrow functions, and object literals with computed property names. The case list names the directories, and the fixtures are the upstream files byte for byte. [Case list](test262-language.txt) · [Exclusions](test262-exclusions.txt)
 
 ## Accepted guest result
 
@@ -22,7 +22,7 @@ Run `20261206-020545.952-a3fc` passed every required execution of the 1,298 file
 | `expressions/left-shift` | 41 | 4 | 81 |
 | `expressions/logical-assignment` | 57 | 24 | 90 |
 | `expressions/modulus` | 36 | 4 | 71 |
-| `expressions/optional-chaining` | 23 | 15 | 46 |
+| `expressions/optional-chaining` | 24 | 14 | 48 |
 | `expressions/postfix-decrement` | 32 | 5 | 59 |
 | `expressions/postfix-increment` | 33 | 5 | 60 |
 | `expressions/prefix-decrement` | 29 | 5 | 52 |
@@ -34,6 +34,7 @@ Run `20261206-020545.952-a3fc` passed every required execution of the 1,298 file
 | `expressions/tagged-template` | 24 | 3 | 44 |
 | `expressions/function` | 65 | 199 | 93 |
 | `expressions/arrow-function` | 134 | 209 | 234 |
+| `expressions/object` | 322 | 848 | 614 |
 | `statements/continue` | 22 | 2 | 44 |
 | `statements/do-while` | 32 | 4 | 63 |
 | `statements/for` | 88 | 297 | 171 |
@@ -41,8 +42,9 @@ Run `20261206-020545.952-a3fc` passed every required execution of the 1,298 file
 | `statements/switch` | 61 | 50 | 120 |
 | `statements/try` | 99 | 102 | 189 |
 | `statements/function` | 221 | 230 | 352 |
+| `computed-property-names` | 13 | 35 | 26 |
 
-The other 1,323 files need something the engine does not have yet. Each one is excluded by a rule that names it: a Test262 feature tag the file declares, such as `destructuring-binding` (936 files) or the class features (110), a flag such as `async`, or the file itself with its reason. Destructuring accounts for 941 files in all, classes for 123 and the `with` statement for 82, and 26 test BigInt remainder, shifts or bitwise operators. Of the 38 that waited for the `Math`, `Object`, `Function`, `Array` and `String` built-ins, 36 now run; one waits for `JSON` and one for `parseInt`. A rule that names a file or path must still select a listed file, so a rule left behind after its feature lands fails the unit.
+The other 2,202 files need something the engine does not have yet. Each one is excluded by a rule that names it: a Test262 feature tag the file declares, such as `destructuring-binding` (1,312 files) or the class features (132), a flag such as `async`, or the file itself with its reason. Destructuring accounts for 1,317 files in all, classes for 176 and the `with` statement for 83, and 26 test BigInt remainder, shifts or bitwise operators. Of the 38 that waited for the `Math`, `Object`, `Function`, `Array` and `String` built-ins, 36 now run; one waits for `JSON` and one for `parseInt`. A rule that names a file or path must still select a listed file, so a rule left behind after its feature lands fails the unit.
 
 Twelve shift files that iterate over many operand pairs need between 32 and 36 million guest steps each. They run with budgets of their own, 47 million steps, beside the 5 million that every other execution keeps.
 

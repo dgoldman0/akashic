@@ -105,6 +105,7 @@ REQUIRE lexer.f
 131 CONSTANT _JO-TO-STRING
 132 CONSTANT _JO-TEMPLATE-OBJECT
 133 CONSTANT _JO-ENTER-VAR
+134 CONSTANT _JO-SET-PROTO
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -552,7 +553,8 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
             DUP _JO-FUNCTION R@ _JS-OPERAND R@ _JS-FN-START ENDOF
         [CHAR] ( OF DROP R@ _JS-NO-IN @ _JP-PAREN-END R@ _JS-PLAN 0 R@ _JS-NO-IN ! 0 R@ _JS-EXPR ENDOF
         [CHAR] [ OF DROP _JO-ARRAY R@ _JS-OP _JP-ARRAY R@ _JS-JOB ENDOF
-        [CHAR] { OF DROP _JO-OBJECT R@ _JS-OP _JP-OBJ R@ _JS-JOB ENDOF
+        [CHAR] { OF DROP _JO-OBJECT R@ _JS-OP _JS-LINK R@ _JS-TEMP R@ _JS-NO-IN @ OVER _JS-B ! 0 R@ _JS-NO-IN !
+            _JP-OBJ R@ _JS-PLAN ENDOF
         _JS-TRUE OF DROP _JO-TRUE R@ _JS-OP R@ _JS-NONREF ENDOF
         _JS-FALSE OF DROP _JO-FALSE R@ _JS-OP R@ _JS-NONREF ENDOF
         _JS-NULL OF DROP _JO-NULL R@ _JS-OP R@ _JS-NONREF ENDOF
@@ -594,10 +596,10 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 
 \ x = function () {} names the function x when the right operand compiled to
 \ one instruction, an unnamed function, and the target is a name.
-: _JS-NAME-AS  ( name before ctx -- )
-    >R @ DUP 0= IF 2DROP R> DROP EXIT THEN
-    DUP _JS-A R@ _JS-TAIL @ <> OVER _JS-KIND @ _JO-FUNCTION <> OR IF 2DROP R> DROP EXIT THEN
-    _JS-B @ DUP _JS-D @ IF 2DROP R> DROP EXIT THEN _JS-D ! R> DROP ;
+: _JS-LONE-FUNCTION  ( before ctx -- code|0 )
+    >R @ DUP IF DUP _JS-A R@ _JS-TAIL @ <> OVER _JS-KIND @ _JO-FUNCTION <> OR IF DROP 0
+        ELSE _JS-B @ DUP _JS-D @ IF DROP 0 THEN THEN THEN R> DROP ;
+: _JS-NAME-AS  ( name before ctx -- )  _JS-LONE-FUNCTION ?DUP IF _JS-D ! ELSE DROP THEN ;
 : _JS-NAME-FUNCTION  ( frame ctx -- )
     >R DUP _JS-D @ DUP _JS-KIND @ _JO-READ <> IF 2DROP R> DROP EXIT THEN
     _JS-B @ SWAP _JS-B @ R> _JS-NAME-AS ;
@@ -704,39 +706,64 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 : _JS-LITERAL-NAME  ( token ctx -- key|0 )
     >R DUP _JS-KIND @ _JS-LITERAL = IF _JS-B @ _JO-LITERAL R@ _JS-OPERAND _JO-KEY R> _JS-OP 0 EXIT THEN
     _JS-B @ DUP _JS-TAG JS-STRING <> IF JS-E-SYNTAX THROW THEN R> DROP ;
+\ get or set before a key makes an accessor; spelled with an escape, its
+\ source runs longer than three bytes and it is a plain name.
 : _JS-ACCESSOR-KIND  ( ctx -- 0|1|2 )
     _JS-TOKEN @ DUP _JS-TOKEN-KIND _JS-ID <> IF DROP 0 EXIT THEN
     DUP _JS-A @ _JS-TOKEN-KIND DUP [CHAR] : = OVER [CHAR] ( = OR OVER [CHAR] , = OR SWAP [CHAR] } = OR
-    IF DROP 0 EXIT THEN
+    IF DROP 0 EXIT THEN DUP _JS-C @ OVER _JS-AUX @ - 3 <> IF DROP 0 EXIT THEN
     _JS-B @ DUP S" get" _JS-SPELLS? IF DROP 1 EXIT THEN S" set" _JS-SPELLS? IF 2 ELSE 0 THEN ;
+\ A literal's frame records in DATA whether a __proto__: value item has come,
+\ a second one being an error, and in B the enclosing for head's ban on in,
+\ which the literal lifts until its end. For the item being compiled it
+\ holds the static key or 0 (C), the link before the value (D) and, in E, 1
+\ for __proto__: value, which sets the object's prototype instead.
+: _JS-ITEM-FRAME  ( literal key ctx -- literal )
+    >R OVER _JS-C ! R> _JS-TAIL @ OVER _JS-D ! 0 OVER _JS-E ! ;
+: _JS-PROPERTY-VALUE  ( literal key ctx -- )
+    >R TUCK R@ _JS-ITEM-FRAME SWAP ?DUP IF S" __proto__" _JS-SPELLS? IF
+            DUP _JS-DATA @ IF JS-E-SYNTAX THROW THEN 1 OVER _JS-DATA ! 1 OVER _JS-E ! THEN THEN
+    _JP-OBJ-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+\ An accessor's name: its key after "get " or "set ".
+: _JS-PREFIXED  ( addr len key ctx -- string )
+    >R DUP _JS-DATA @ 2 PICK 2* + R> _JS-STRING-SPACE >R
+    R@ _JS-HEADER + 2 PICK 0 ?DO 3 PICK I + C@ OVER W! 2 + LOOP
+    OVER _JS-HEADER + SWAP ROT _JS-DATA @ CMOVE 2DROP R> ;
 \ A method (kind 0) or accessor (1 get, 2 set) compiles as a function that has
-\ no prototype and cannot construct. A method takes its key as its name.
-: _JS-LITERAL-METHOD  ( start key kind ctx -- )
-    >R 2DUP _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-B ! _JP-OBJ-METHOD-END R@ _JS-PLAN
-    IF DROP 0 THEN 16 R@ _JS-FUNCTION-CODE TUCK _JS-AUX !
-    DUP _JO-FUNCTION R@ _JS-OPERAND R> _JS-FN-START ;
-: _JS-OBJ-NEXT  ( ctx -- )
-    >R [CHAR] , R@ _JS-ACCEPT IF _JP-OBJ R> _JS-JOB EXIT THEN [CHAR] } R@ _JS-EXPECT R> _JS-NONREF ;
+\ no prototype and cannot construct. A method takes its key as its name, an
+\ accessor get or set and its key; a computed key names it when defined.
+: _JS-LITERAL-METHOD  ( literal start key kind ctx -- )
+    >R 2DUP _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-B ! 4 ROLL OVER _JS-A !
+    DUP _JP-OBJ-METHOD-END R@ _JS-PLAN -ROT
+    ?DUP IF OVER IF 1 = IF S" get " ELSE S" set " THEN ROT R@ _JS-PREFIXED ELSE DROP THEN THEN
+    16 R@ _JS-FUNCTION-CODE TUCK SWAP _JS-C ! TUCK _JS-AUX ! DUP _JO-FUNCTION R@ _JS-OPERAND R> _JS-FN-START ;
+: _JS-OBJ-NEXT  ( literal ctx -- )
+    >R [CHAR] , R@ _JS-ACCEPT IF _JP-OBJ R> _JS-PLAN EXIT THEN _JS-B @ R@ _JS-NO-IN !
+    [CHAR] } R@ _JS-EXPECT R> _JS-NONREF ;
+\ A getter takes no parameter and a setter one (the method frame keeps the
+\ code in C). A DEFINE-KEY with DATA 1 names its function value from the key.
 : _JS-OBJ-METHOD-END  ( frame ctx -- )
-    >R DUP _JS-DATA @ IF _JO-DEFINE-ACCESSOR R@ _JS-EMIT OVER _JS-B @ OVER _JS-B !
-        SWAP _JS-DATA @ 1- SWAP _JS-DATA !
-    ELSE _JS-B @ ?DUP IF _JO-DEFINE R@ _JS-OPERAND ELSE _JO-DEFINE-KEY R@ _JS-OP THEN THEN
-    R> _JS-OBJ-NEXT ;
+    >R DUP _JS-DATA @ IF DUP _JS-C @ _JS-B @ _JS-PARAM-COUNT OVER _JS-DATA @ 1- <> IF JS-E-SYNTAX THROW THEN
+        _JO-DEFINE-ACCESSOR R@ _JS-EMIT OVER _JS-B @ OVER _JS-B !
+        OVER _JS-DATA @ 1- SWAP _JS-DATA !
+    ELSE DUP _JS-B @ ?DUP IF _JO-DEFINE R@ _JS-OPERAND ELSE 1 _JO-DEFINE-KEY R@ _JS-EMIT _JS-DATA ! THEN THEN
+    _JS-A @ R> _JS-OBJ-NEXT ;
 : _JS-OBJ-KEY  ( frame ctx -- )
     >R [CHAR] ] R@ _JS-EXPECT R@ _JS-RVALUE _JO-KEY R@ _JS-OP
     DUP _JS-DATA @ R@ _JS-NEXT-KIND [CHAR] ( = OR IF
-        DUP _JS-AUX @ 0 ROT _JS-DATA @ R> _JS-LITERAL-METHOD EXIT THEN
-    DROP [CHAR] : R@ _JS-EXPECT 0 _JP-OBJ-END R@ _JS-PLAN 1 R> _JS-EXPR ;
-: _JS-OBJ-ITEM  ( ctx -- )
-    >R [CHAR] } R@ _JS-ACCEPT IF R> _JS-NONREF EXIT THEN
+        DUP _JS-A @ OVER _JS-AUX @ 0 3 ROLL _JS-DATA @ R> _JS-LITERAL-METHOD EXIT THEN
+    _JS-A @ 0 R@ _JS-ITEM-FRAME [CHAR] : R@ _JS-EXPECT _JP-OBJ-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-OBJ-ITEM  ( literal ctx -- )
+    >R [CHAR] } R@ _JS-ACCEPT IF _JS-B @ R@ _JS-NO-IN ! R> _JS-NONREF EXIT THEN
     R@ _JS-TOKEN @ _JS-AUX @ R@ _JS-ACCESSOR-KIND DUP IF R@ _JS-TAKE DROP THEN
-    [CHAR] [ R@ _JS-ACCEPT IF _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-AUX !
+    [CHAR] [ R@ _JS-ACCEPT IF _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-AUX ! TUCK _JS-A !
         _JP-OBJ-KEY R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
     R@ _JS-TAKE DUP R@ _JS-LITERAL-NAME
     2 PICK R@ _JS-NEXT-KIND [CHAR] ( = OR IF NIP SWAP R> _JS-LITERAL-METHOD EXIT THEN
-    2SWAP 2DROP [CHAR] : R@ _JS-ACCEPT IF NIP _JP-OBJ-END R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
-    SWAP DUP _JS-KIND @ _JS-ID <> IF JS-E-SYNTAX THROW THEN
-    _JS-B @ DUP R@ _JS-USES-ARGUMENTS _JO-READ R@ _JS-NAME-OP R@ _JS-REF-RESULT _JP-OBJ-END R> _JS-PLAN ;
+    2SWAP 2DROP [CHAR] : R@ _JS-ACCEPT IF NIP R> _JS-PROPERTY-VALUE EXIT THEN
+    SWAP DUP _JS-KIND @ _JS-ID <> IF JS-E-SYNTAX THROW THEN _JS-B @ R@ _JS-CHECK-NAME
+    DUP R@ _JS-USES-ARGUMENTS _JO-READ R@ _JS-NAME-OP R@ _JS-REF-RESULT
+    R@ _JS-ITEM-FRAME _JP-OBJ-END R> _JS-PLAN ;
 
 \ A block scope keeps its ENTER in F. A block that declares nothing makes no
 \ environment: its ENTER becomes a NOP, it emits no LEAVE, and its scope
@@ -1087,9 +1114,13 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 : _JQ-ARRAY-END  ( arg ctx -- )
     NIP >R R@ _JS-RVALUE _JO-APPEND R@ _JS-OP [CHAR] , R@ _JS-ACCEPT IF _JP-ARRAY R> _JS-JOB
     ELSE [CHAR] ] R@ _JS-EXPECT R> _JS-NONREF THEN ;
-: _JQ-OBJ  ( arg ctx -- )  NIP _JS-OBJ-ITEM ;
-: _JQ-OBJ-END  ( key ctx -- )
-    >R R@ _JS-RVALUE ?DUP IF _JO-DEFINE R@ _JS-OPERAND ELSE _JO-DEFINE-KEY R@ _JS-OP THEN R> _JS-OBJ-NEXT ;
+: _JQ-OBJ  ( literal ctx -- )  _JS-OBJ-ITEM ;
+\ key: function () {} names the function from the key.
+: _JQ-OBJ-END  ( literal ctx -- )
+    >R R@ _JS-RVALUE DUP _JS-E @ IF _JO-SET-PROTO R@ _JS-OP ELSE
+        DUP _JS-C @ ?DUP IF OVER _JS-D @ 2DUP R@ _JS-NAME-AS DROP _JO-DEFINE R@ _JS-OPERAND
+        ELSE DUP _JS-D @ R@ _JS-LONE-FUNCTION 0<> 1 AND _JO-DEFINE-KEY R@ _JS-EMIT _JS-DATA ! THEN THEN
+    R> _JS-OBJ-NEXT ;
 : _JQ-EXPR-END  ( arg ctx -- )  NIP _JS-EXPR-END ;
 : _JQ-PROP  ( frame ctx -- )
     >R R@ _JS-RVALUE DUP _JS-B @ OVER _JS-C @ R@ _JS-NAME-AS DUP _JS-B @ SWAP _JS-DATA @ R> _JS-NAME-OP ;

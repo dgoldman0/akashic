@@ -7,16 +7,22 @@ file test/language/expressions/arrow-function/syntax/arrowparameters-cover-initi
 feature object-rest: object rest and spread properties (stage 3)
 feature Symbol.iterator: iterators and for-of (stage 3)
 feature class: classes (stage 4)
+path test/language/computed-property-names/class/: classes (stage 4)
 feature class-fields-private: classes (stage 4)
 feature class-fields-private-in: classes (stage 4)
 feature class-static-block: classes (stage 4)
 feature class-static-methods-private: classes (stage 4)
 feature class-methods-private: classes (stage 4)
+file test/language/computed-property-names/to-name-side-effects/class.js: classes (stage 4)
+file test/language/computed-property-names/to-name-side-effects/numbers-class.js: classes (stage 4)
 file test/language/expressions/arrow-function/lexical-super-call-from-within-constructor.js: classes (stage 4)
 file test/language/expressions/arrow-function/lexical-super-property-from-within-constructor.js: classes (stage 4)
 file test/language/expressions/arrow-function/lexical-super-property.js: classes (stage 4)
 file test/language/expressions/arrow-function/lexical-supercall-from-immediately-invoked-arrow.js: classes (stage 4)
 feature generators: generators (stage 4)
+file test/language/computed-property-names/object/method/generator.js: generators (stage 4)
+file test/language/expressions/object/cpn-obj-lit-computed-property-name-from-generator-function-declaration.js: generators (stage 4)
+file test/language/expressions/object/cpn-obj-lit-computed-property-name-from-yield-expression.js: generators (stage 4)
 feature async-functions: async functions and Promise jobs (stage 4)
 feature async-iteration: async iteration and Promise jobs (stage 4)
 flag async: Promise jobs run by the embedder (stage 4)
@@ -120,6 +126,7 @@ file test/language/expressions/delete/11.4.1-4.a-5.js: the with statement (legac
 file test/language/expressions/delete/11.4.1-4.a-6.js: the with statement (legacy; not planned)
 file test/language/expressions/function/unscopables-with-in-nested-fn.js: the with statement (legacy; not planned)
 file test/language/expressions/function/unscopables-with.js: the with statement (legacy; not planned)
+file test/language/expressions/object/prop-def-id-eval-error.js: the with statement (legacy; not planned)
 file test/language/expressions/postfix-decrement/S11.3.2_A5_T1.js: the with statement (legacy; not planned)
 file test/language/expressions/postfix-decrement/S11.3.2_A5_T2.js: the with statement (legacy; not planned)
 file test/language/expressions/postfix-decrement/S11.3.2_A5_T3.js: the with statement (legacy; not planned)
@@ -196,11 +203,20 @@ file test/language/expressions/arrow-function/syntax/arrowparameters-bindingiden
 file test/language/expressions/arrow-function/syntax/arrowparameters-cover-formalparameters-yield.js: yield and await as identifiers in sloppy code
 file test/language/expressions/in/rhs-yield-absent-non-strict.js: yield and await as identifiers in sloppy code
 file test/language/expressions/in/rhs-yield-present.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/accessor-name-computed-yield-id.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/identifier-shorthand-await-strict-mode.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/method-definition/name-param-id-yield.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/method-definition/name-param-init-yield.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/method-definition/name-prop-name-yield-id.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/yield-non-strict-access.js: yield and await as identifiers in sloppy code
+file test/language/expressions/object/yield-non-strict-syntax.js: yield and await as identifiers in sloppy code
 file test/language/statements/labeled/value-await-non-module-escaped.js: yield and await as identifiers in sloppy code
 file test/language/statements/labeled/value-await-non-module.js: yield and await as identifiers in sloppy code
 file test/language/statements/labeled/value-yield-non-strict-escaped.js: yield and await as identifiers in sloppy code
 file test/language/statements/labeled/value-yield-non-strict.js: yield and await as identifiers in sloppy code
 
+file test/language/expressions/object/let-non-strict-access.js: let as an identifier in sloppy code
+file test/language/expressions/object/let-non-strict-syntax.js: let as an identifier in sloppy code
 file test/language/statements/for/head-lhs-let.js: let as an identifier in sloppy code
 file test/language/statements/for/let-block-with-newline.js: let as an identifier in sloppy code
 file test/language/statements/for/let-identifier-with-newline.js: let as an identifier in sloppy code
@@ -218,16 +234,13 @@ file test/language/statements/labeled/S12.12_A1_T1.js: for-in and for-of (stage 
 file test/language/expressions/delete/11.4.1-5-a-28-s.js: RegExp (stage 4)
 file test/language/expressions/delete/S11.4.1_A5.js: RegExp (stage 4)
 
+file test/language/expressions/object/cpn-obj-lit-computed-property-name-from-async-arrow-function-expression.js: async functions (stage 4)
 file test/language/statements/for/head-init-async-of.js: async functions (stage 4)
 file test/language/statements/switch/scope-lex-async-function.js: async functions (stage 4)
 
 file test/language/statements/switch/scope-lex-async-generator.js: generators (stage 4)
 file test/language/statements/switch/scope-lex-generator.js: generators (stage 4)
 
-file test/language/expressions/optional-chaining/optional-chain-prod-identifiername.js: Unicode escapes in identifiers and strings
-file test/language/statements/function/S13_A7_T1.js: Unicode escapes in identifiers and strings
-file test/language/statements/function/S14_A5_T1.js: Unicode escapes in identifiers and strings
-file test/language/statements/function/S14_A5_T2.js: Unicode escapes in identifiers and strings
 
 file test/language/expressions/optional-chaining/optional-call-preserves-this.js: a parenthesized optional chain called as a function keeps its receiver
 
@@ -247,6 +260,8 @@ file test/language/expressions/arrow-function/syntax/arrowparameters-cover-rest-
 file test/language/expressions/arrow-function/syntax/arrowparameters-cover-rest-lineterminator-concisebody-functionbody.js: spread and rest (stage 3)
 file test/language/expressions/function/scope-param-rest-elem-var-close.js: spread and rest (stage 3)
 file test/language/expressions/function/scope-param-rest-elem-var-open.js: spread and rest (stage 3)
+file test/language/expressions/object/scope-meth-param-rest-elem-var-close.js: spread and rest (stage 3)
+file test/language/expressions/object/scope-meth-param-rest-elem-var-open.js: spread and rest (stage 3)
 file test/language/expressions/optional-chaining/optional-chain-prod-arguments.js: spread and rest (stage 3)
 file test/language/statements/function/scope-param-rest-elem-var-close.js: spread and rest (stage 3)
 file test/language/statements/function/scope-param-rest-elem-var-open.js: spread and rest (stage 3)
@@ -585,7 +600,17 @@ file test/language/expressions/delete/11.4.1-4.a-10.js: JSON (stage 3)
 file test/language/statements/switch/S12.11_A1_T4.js: global functions parseInt, parseFloat, isFinite and URI coding (later)
 file test/language/expressions/arrow-function/eval-var-scope-syntax-err.js: a var that direct eval in a parameter default declares under a parameter's name (later)
 file test/language/expressions/function/eval-var-scope-syntax-err.js: a var that direct eval in a parameter default declares under a parameter's name (later)
+file test/language/expressions/object/method-definition/meth-eval-var-scope-syntax-err.js: a var that direct eval in a parameter default declares under a parameter's name (later)
 file test/language/statements/function/eval-var-scope-syntax-err.js: a var that direct eval in a parameter default declares under a parameter's name (later)
+file test/language/computed-property-names/object/accessor/getter-super.js: super (stage 4, with classes)
+file test/language/computed-property-names/object/accessor/setter-super.js: super (stage 4, with classes)
+file test/language/computed-property-names/object/method/super.js: super (stage 4, with classes)
+file test/language/expressions/object/cpn-obj-lit-computed-property-name-from-integer-separators.js: numeric separators (later)
+file test/language/expressions/object/getter-super-prop.js: super (stage 4, with classes)
+file test/language/expressions/object/method-definition/name-super-prop-body.js: super (stage 4, with classes)
+file test/language/expressions/object/method-definition/name-super-prop-param.js: super (stage 4, with classes)
+file test/language/expressions/object/method.js: super (stage 4, with classes)
+file test/language/expressions/object/setter-super-prop.js: super (stage 4, with classes)
 file test/built-ins/Math/sqrt/results.js: compiling its 2,000 decimal literals takes over 400 million guest steps (decimal literal conversion speed)
 
 file test/built-ins/Function/prototype/bind/instance-construct-newtarget-boundtarget-bound.js: new.target (stage 4)
