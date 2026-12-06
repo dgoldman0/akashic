@@ -4,7 +4,7 @@ This milestone runs 27 whole upstream directories of operator and statement test
 
 ## Accepted guest result
 
-Run `20261206-000732.814-4675` passed every required execution of the 1,199 files the engine runs, 2,221 executions in all, together with the other milestones and the local and stress checks, on MegaPad `95d0c6a3`. The unit took 502.5 seconds and peaked at 209 MiB.
+Run `20261206-010920.450-2218` passed every required execution of the 1,199 files the engine runs, 2,221 executions in all, together with the other milestones and the local and stress checks, on MegaPad `95d0c6a3`. The unit took 769.7 seconds and peaked at 226 MiB.
 
 | Directory below `test/language/` | Files run | Files excluded | Executions |
 | --- | ---: | ---: | ---: |

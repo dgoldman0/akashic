@@ -195,7 +195,7 @@ REQUIRE library.f
 : _JI-DEFINE-OWN  ( object key desc ctx -- object )
     >R 2 PICK -ROT SWAP ROT R@ _JS-DESC-STATE R> _JS-DEFINE-OWN ;
 : _JI-CREATE-DATA  ( object key value ctx -- object )
-    >R 2 PICK -ROT SWAP ROT R> _JS-CREATE-DATA ;
+    >R SWAP DUP _JS-TAG JS-NUMBER = IF R@ _JS-TO-STRING THEN SWAP 2 PICK -ROT SWAP ROT R> _JS-CREATE-DATA ;
 : _JI-NEW-LIST  ( ctx -- list )  _JS-NEW-LIST ;
 : _JI-NEW-RECORD  ( ctx -- record )  JS-OBJECT SWAP _JS-NODE ;
 : _JI-NEW-OBJECT  ( ctx -- object )  JS-OBJECT SWAP _JS-PLAIN ;

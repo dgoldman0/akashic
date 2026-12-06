@@ -176,12 +176,11 @@ REQUIRE ../text/utf16.f
 \ The name table gives each spelling in a compilation one string and its
 \ word kind. Its slots hold the two cells; it doubles at three-quarters full.
 : _JS-NAME-SLOT  ( addr len hash names -- slot )
-    >R 32 RSHIFT
-    BEGIN R@ CELL+ @ AND DUP 2* CELLS R@ @ + DUP @ ?DUP WHILE
+    >R BEGIN R@ CELL+ @ AND DUP 2* CELLS R@ @ + DUP @ ?DUP WHILE
         4 PICK 4 PICK _JS-SPELLS? IF NIP NIP NIP R> DROP EXIT THEN
         DROP 1+ REPEAT NIP NIP NIP R> DROP ;
 : _JS-NAMES-EMPTY  ( hash table mask -- slot )
-    ROT 32 RSHIFT BEGIN OVER AND DUP 2* CELLS 3 PICK + DUP @ WHILE DROP 1+ REPEAT
+    ROT BEGIN OVER AND DUP 2* CELLS 3 PICK + DUP @ WHILE DROP 1+ REPEAT
     NIP NIP NIP ;
 : _JS-NAMES-MOVE  ( old capacity table mask -- )
     2SWAP 2* CELLS OVER + SWAP ?DO

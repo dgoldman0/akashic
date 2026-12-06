@@ -274,10 +274,12 @@ _JS-SLOT: _JS-RS-SYM-UNSCOPABLES
     R@ _JS-LENGTH-KEY _JS-ATTR-FIXED 3 PICK _JS-D R@ _JS-APPEND-ENTRY _JS-C ! DROP R> DROP ;
 : _JS-PROP-SLOT  ( binding -- addr )
     DUP _JS-F @ ?DUP IF NIP THEN _JS-C ;
-\ ArraySetLength once the new length is known: elements at or above it go,
-\ from the top down, until a non-configurable one stops the deletion above
-\ itself. FALSE when one did.
+\ ArraySetLength once the new length is known: a longer length is only
+\ recorded; for a shorter one, elements at or above it go, from the top
+\ down, until a non-configurable one stops the deletion above itself.
+\ FALSE when one did.
 : _JS-TRUNCATE  ( newlen array -- flag )
+    2DUP _JS-DATA @ U< 0= IF _JS-DATA ! TRUE EXIT THEN
     OVER >R DUP >R _JS-D @ _JS-FIRST BEGIN ?DUP WHILE
         DUP _JS-DATA @ _JS-NONCONFIG AND IF
             DUP _JS-B @ _JS-INDEX DUP -1 <> IF 1+ ROT MAX SWAP ELSE DROP THEN THEN
@@ -288,11 +290,16 @@ _JS-SLOT: _JS-RS-SYM-UNSCOPABLES
     DUP R> _JS-DATA ! R> = ;
 : _JS-REFUSE  ( ctx -- )  _JS-STRICT @ IF JS-E-TYPE THROW THEN ;
 \ Setting an array's length: a read-only length refuses before converting.
-: _JS-ARRAY-LENGTH!  ( value array ctx -- )
-    >R DUP _JS-AUX @ _JS-LEN-FIXED AND IF 2DROP R> _JS-REFUSE EXIT THEN
-    SWAP R@ _JS-AS-NUM DUP 0 F64< OVER 0x41EFFFFFFFE00000 SWAP F64< OR IF JS-E-RANGE THROW THEN
+\ The interpreter converts an object value in the guest through the hook.
+: _JS-LENGTH-BITS!  ( bits array ctx -- )
+    >R SWAP DUP 0 F64< OVER 0x41EFFFFFFFE00000 SWAP F64< OR IF JS-E-RANGE THROW THEN
     DUP F64>S DUP S>F64 ROT F64= 0= IF JS-E-RANGE THROW THEN
     SWAP _JS-TRUNCATE 0= IF R> _JS-REFUSE ELSE R> DROP THEN ;
+VARIABLE _JS-LENGTH-OBJECT
+: _JS-ARRAY-LENGTH!  ( value array ctx -- )
+    >R DUP _JS-AUX @ _JS-LEN-FIXED AND IF 2DROP R> _JS-REFUSE EXIT THEN
+    OVER _JS-OBJECT? IF R> _JS-LENGTH-OBJECT @ EXECUTE EXIT THEN
+    SWAP R@ _JS-AS-NUM SWAP R> _JS-LENGTH-BITS! ;
 \ A new own property: refused on a non-extensible object, and on an array
 \ at or past a read-only length; an index past the length extends it.
 : _JS-ADD-OWN  ( key obj ctx -- binding|0 )

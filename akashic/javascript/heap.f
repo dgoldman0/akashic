@@ -274,7 +274,8 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 
 \ Names hash with 64-bit FNV-1a over their UTF-16 code units; an ASCII
 \ spelling hashes alike over its bytes. A string caches its hash in AUX
-\ with the top bit set, and a Symbol hashes its identity.
+\ with the top bit set, and a Symbol hashes its identity. Tables probe from
+\ the hash's low bits: for short names its bits above 32 take few values.
 0xCBF29CE484222325 CONSTANT _JS-FNV-BASIS
 0x100000001B3 CONSTANT _JS-FNV-PRIME
 : _JS-FNV-ASCII  ( addr len -- hash )
@@ -320,7 +321,7 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-INDEXED?  ( head -- flag )  DUP IF _JS-KIND @ _JS-TABLE = THEN ;
 : _JS-FIRST  ( head -- binding|0 )  DUP _JS-INDEXED? IF _JS-A @ THEN ;
 : _JS-PROBE  ( name index -- slot )
-    >R DUP _JS-HASH 32 RSHIFT
+    >R DUP _JS-HASH
     BEGIN R@ _JS-AUX @ AND DUP CELLS R@ _JS-HEADER + + DUP @ ?DUP WHILE
         _JS-B @ 3 PICK _JS-NAME= IF NIP NIP R> DROP EXIT THEN
         DROP 1+ REPEAT NIP NIP R> DROP ;
@@ -366,10 +367,15 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
     >R OVER _JS-B @ OVER _JS-PROBE DUP @ 0= IF 1 2 PICK _JS-DATA +! THEN ROT SWAP !
     DUP _JS-DATA @ 4 * OVER _JS-AUX @ 1+ 3 * U< IF R> DROP EXIT THEN
     DUP _JS-A @ SWAP _JS-AUX @ 1+ 2* R> _JS-NEW-INDEX ;
+\ A list that has lost its index, as when an array's length cuts it, can be
+\ long when it gains one again; its table starts under three-quarters full.
+: _JS-INDEX-CAPACITY  ( first -- capacity )
+    0 SWAP BEGIN ?DUP WHILE SWAP 1+ SWAP _JS-A @ REPEAT
+    32 BEGIN 2DUP 3 * SWAP 4 * U< WHILE 2* REPEAT NIP ;
 : _JS-LINK-ENTRY  ( binding head-addr ctx -- )
     >R DUP @ _JS-INDEXED? IF
         2DUP @ _JS-A _JS-PREPEND TUCK @ R> _JS-INDEX-ADD SWAP ! EXIT THEN
-    TUCK _JS-PREPEND DUP @ _JS-LONG? IF DUP @ 32 R> _JS-NEW-INDEX SWAP ! EXIT THEN
+    TUCK _JS-PREPEND DUP @ _JS-LONG? IF DUP @ DUP _JS-INDEX-CAPACITY R> _JS-NEW-INDEX SWAP ! EXIT THEN
     R> 2DROP ;
 : _JS-ADD-ENTRY  ( name flags head-addr ctx -- binding )
     DUP >R _JS-BINDING SWAP _JS-NODE >R

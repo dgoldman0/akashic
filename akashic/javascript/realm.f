@@ -75,8 +75,22 @@ VARIABLE _JS-GLOBALS  0 _JS-GLOBALS !
 ' _JS-G-SYNTAX _JS-GLOBAL: SyntaxError  ' _JS-G-REFERENCE _JS-GLOBAL: ReferenceError
 ' _JS-G-TYPE _JS-GLOBAL: TypeError     ' _JS-G-RANGE _JS-GLOBAL: RangeError
 
-\ Every object reaches Object.prototype, whose methods exist from the start.
-: _JS-REALM-PROPERTY  ( key object ctx -- binding|0 )  DROP _JS-PROPERTY-BINDING ;
+\ A read or HasProperty walks the prototype chain, where an own binding or a
+\ virtual property, such as the length of an array used as a prototype,
+\ shadows what lies further up.
+: _JS-CHAIN@  ( key obj ctx -- value )
+    >R BEGIN DUP WHILE
+        2DUP _JS-OWN ?DUP IF NIP NIP _JS-PROP-SLOT @ R> DROP EXIT THEN
+        2DUP _JS-VIRTUAL ?DUP IF R@ _JS-VIRTUAL-DESC DROP R> DROP EXIT THEN
+        _JS-E @ REPEAT 2DROP R> DROP 0 ;
+: _JS-CHAIN-BINDING  ( key obj -- binding|0 )
+    BEGIN DUP WHILE
+        2DUP _JS-OWN ?DUP IF NIP NIP EXIT THEN 2DUP _JS-VIRTUAL IF 2DROP 0 EXIT THEN
+        _JS-E @ REPEAT NIP ;
+: _JS-CHAIN?  ( key obj -- flag )
+    BEGIN DUP WHILE
+        2DUP _JS-OWN IF 2DROP TRUE EXIT THEN 2DUP _JS-VIRTUAL IF 2DROP TRUE EXIT THEN
+        _JS-E @ REPEAT 2DROP FALSE ;
 : _JS-PROP@  ( key obj ctx -- value )
     >R DUP _JS-TAG DUP JS-NULL = SWAP JS-UNDEFINED = OR IF JS-E-TYPE THROW THEN
     DUP _JS-TAG JS-ARRAY = IF OVER S" length" _JS-SPELLS? IF
@@ -90,8 +104,7 @@ VARIABLE _JS-GLOBALS  0 _JS-GLOBALS !
     DUP _JS-OBJECT? 0= IF _JS-TAG R@ _JS-CTOR _JS-F @ THEN
     DUP R@ _JS-GOBJECT @ = IF OVER R@ _JS-GLOBAL-BINDING ?DUP IF
         NIP NIP _JS-C @ R> DROP EXIT THEN THEN
-    R@ _JS-REALM-PROPERTY
-    DUP IF _JS-PROP-SLOT @ THEN R> DROP ;
+    R> _JS-CHAIN@ ;
 : _JS-NAMED@  ( obj addr len ctx -- value )
     DUP >R _JS-COPY-NAME SWAP R> _JS-PROP@ ;
 

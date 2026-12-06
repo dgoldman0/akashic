@@ -309,7 +309,7 @@ REQUIRE ../text/utf16.f
     266 R@ _JS-ENV @ _JS-B R@ _JS-ADD-ENTRY JS-OBJECT R@ _JS-PLAIN TUCK SWAP _JS-C !
     _JS-ARGS-OBJECT OVER _JS-AUX ! OVER S>F64 R@ _JS-NUM OVER S" length" R@ _JS-METHOD-PROP!
     R@ _JS-STACK @ ROT BEGIN DUP WHILE 1- SWAP 1 CELLS - SWAP
-        OVER @ OVER S>F64 R@ _JS-NUM-TEXT 4 PICK R@ _JS-PROP!
+        OVER @ OVER S>F64 R@ _JS-NUM-TEXT 4 PICK R@ _JS-LITERAL-PROP!
     REPEAT 2DROP R> DROP ;
 : _JS-MAP-ARGUMENTS  ( arguments code ctx -- )
     >R _JS-B @ DUP _JS-PARAM-COUNT SWAP BEGIN DUP WHILE SWAP 1- SWAP
@@ -480,12 +480,16 @@ REQUIRE ../text/utf16.f
     DUP CELL+ @ R@ _JS-ENV !  DUP @ R@ _JS-PC !
     DUP 5 CELLS + @ R@ _JS-STRICT !  R@ _JS-FRAMES !  R> _JS-PUSH ;
 
+\ The accessor a read or write of KEY meets first along the prototype chain;
+\ a data property, virtual ones such as a string's length included, hides
+\ any accessor beyond it.
 : _JS-ACCESS-BINDING  ( key receiver ctx -- binding|0 )
     DUP _JS-HAS-ACCESSORS @ 0= IF 2DROP DROP 0 EXIT THEN
     >R DUP _JS-OBJECT? 0= IF
+        DUP _JS-TAG JS-STRING = IF 2DUP _JS-STRING-FIELD? IF 2DROP R> DROP 0 EXIT THEN THEN
         _JS-TAG DUP JS-NULL = OVER JS-UNDEFINED = OR IF
         2DROP R> DROP 0 EXIT THEN R@ _JS-CTOR _JS-F @ THEN R> DROP
-    _JS-PROPERTY-BINDING DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF DROP 0 THEN THEN ;
+    _JS-CHAIN-BINDING DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF DROP 0 THEN THEN ;
 : _JS-GETTER  ( receiver binding ctx -- )
     >R _JS-D @ ?DUP IF R@ _JS-PUSH-CALLEE 0 FALSE R> _JS-INVOKE
     ELSE DROP 0 R> _JS-PUSH THEN ;
@@ -632,8 +636,24 @@ REQUIRE ../text/utf16.f
         _JO-GOT-CALLEE R@ _JS-NEXT-OP _JS-B ! R> _JS-READ-REF EXIT THEN
     R@ _JS-PUSH R@ _JS-REF-GET R> _JS-PUSH ;
 
+\ An array's length set to an object: ArraySetLength converts the object
+\ twice, for ToUint32 and then for ToNumber, each through its primitive in
+\ the guest, and sets the length when both agree and it is still writable.
+: _JS-LENGTH-FROM-OBJECT  ( object array ctx -- )
+    >R _JO-LENGTH-UINT32 R@ _JS-NEXT-OP TUCK _JS-B ! OVER SWAP _JS-C !
+    _JS-HINT-NUMBER R> _JS-QUEUE-PRIMITIVE ;
+' _JS-LENGTH-FROM-OBJECT _JS-LENGTH-OBJECT !
+: _JX-LENGTH-UINT32  ( instruction ctx -- )
+    >R R@ _JS-POP R@ _JS-AS-NUM _JS-TO-UINT32 _JO-LENGTH-NUMBER R@ _JS-NEXT-OP TUCK _JS-DATA !
+    OVER _JS-B @ SWAP _JS-B ! _JS-C @ _JS-HINT-NUMBER R> _JS-QUEUE-PRIMITIVE ;
+: _JX-LENGTH-NUMBER  ( instruction ctx -- )
+    >R R@ _JS-POP R@ _JS-AS-NUM OVER _JS-DATA @ U>F64 OVER F64= 0= IF JS-E-RANGE THROW THEN
+    SWAP _JS-B @ DUP _JS-AUX @ _JS-LEN-FIXED AND IF 2DROP R> _JS-REFUSE EXIT THEN
+    R> _JS-LENGTH-BITS! ;
+\ An array literal defines its elements, so a setter or read-only element a
+\ prototype holds does not stand in their way.
 : _JS-ADD-ELEMENT  ( value ctx -- )
-    >R R@ _JS-TOP DUP _JS-DATA @ S>F64 R@ _JS-NUM-TEXT SWAP R> _JS-PROP! ;
+    >R R@ _JS-TOP DUP _JS-DATA @ DUP 1+ 2 PICK _JS-DATA ! S>F64 R@ _JS-NUM-TEXT SWAP R> _JS-LITERAL-PROP! ;
 \ A try handler records its catch target, environment, operand and frame
 \ depths and strictness, one cell each.
 : _JS-TRY-HANDLER  ( target ctx -- )
@@ -743,9 +763,8 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 \ HasProperty through the prototype chain, counting the length of arrays and
 \ strings, string indices and the realm's lazily made globals and methods.
 : _JS-HAS-PROPERTY  ( key obj ctx -- flag )
-    >R 2DUP _JS-VIRTUAL IF 2DROP R> DROP TRUE EXIT THEN
-    DUP R@ _JS-GOBJECT @ = IF OVER R@ _JS-GLOBAL-BINDING IF 2DROP R> DROP TRUE EXIT THEN THEN
-    R> _JS-REALM-PROPERTY 0<> ;
+    >R DUP R@ _JS-GOBJECT @ = IF OVER R@ _JS-GLOBAL-BINDING IF 2DROP R> DROP TRUE EXIT THEN THEN
+    R> DROP _JS-CHAIN? ;
 107 CONSTANT _JO-IN-KEYED
 \ key in object: the right operand must be an object; then the key becomes
 \ a property key, which may run its toString.
@@ -895,6 +914,7 @@ _JS-BINARY-OPS
 ' _JX-PRIMITIVE-DONE _JO-PRIMITIVE-DONE _JS-OP!
 ' _JX-LEFT-NUMERIC _JO-LEFT-NUMERIC _JS-OP!
 ' _JX-CONVERTED-ARG _JO-CONVERTED-ARG _JS-OP!
+' _JX-LENGTH-UINT32 _JO-LENGTH-UINT32 _JS-OP!   ' _JX-LENGTH-NUMBER _JO-LENGTH-NUMBER _JS-OP!
 ' _JX-CONVERTED-BINARY _JO-CONVERTED-BINARY _JS-OP!
 ' _JX-IN _JO-IN _JS-OP!                     ' _JX-IN-KEYED _JO-IN-KEYED _JS-OP!
 ' _JX-BITNOT _JO-BITNOT _JS-OP!             ' _JX-VOID _JO-VOID _JS-OP!

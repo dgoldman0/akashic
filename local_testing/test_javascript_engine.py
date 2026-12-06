@@ -51,6 +51,25 @@ OPERATOR_STEP_LIMITS = {
     "test/built-ins/Math/round/S15.8.2.15_A6.js": 66_000_000,
     # Builds a 10,000-unit string one unit at a time, copying it each time.
     "test/built-ins/String/prototype/repeat/repeat-string-n-times.js": 300_000_000,
+    # Array methods over a few hundred elements or a sparse array-like, or many
+    # sorts, at several thousand guest steps per element.
+    "test/built-ins/Array/prototype/Symbol.unscopables/value.js": 9_000_000,
+    "test/built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-sparse-object.js": 190_000_000,
+    "test/built-ins/Array/prototype/copyWithin/coerced-values-start-change-start.js": 70_000_000,
+    "test/built-ins/Array/prototype/copyWithin/coerced-values-start-change-target.js": 70_000_000,
+    "test/built-ins/Array/prototype/copyWithin/non-negative-out-of-bounds-target-and-start.js": 8_000_000,
+    "test/built-ins/Array/prototype/flatMap/array-like-objects.js": 120_000_000,
+    "test/built-ins/Array/prototype/join/number-elements.js": 63_000_000,
+    "test/built-ins/Array/prototype/lastIndexOf/15.4.4.15-3-16.js": 29_000_000,
+    "test/built-ins/Array/prototype/sort/S15.4.4.11_A2.1_T1.js": 9_000_000,
+    "test/built-ins/Array/prototype/sort/S15.4.4.11_A2.1_T2.js": 12_000_000,
+    "test/built-ins/Array/prototype/sort/S15.4.4.11_A2.2_T1.js": 10_000_000,
+    "test/built-ins/Array/prototype/sort/S15.4.4.11_A2.2_T2.js": 14_000_000,
+    "test/built-ins/Array/prototype/sort/precise-getter-appends-elements.js": 7_000_000,
+    "test/built-ins/Array/prototype/sort/precise-getter-increases-length.js": 7_000_000,
+    "test/built-ins/Array/prototype/sort/stability-513-elements.js": 280_000_000,
+    "test/built-ins/Array/prototype/toSorted/comparefn-controls-sort.js": 11_000_000,
+    "test/built-ins/Array/prototype/toSorted/comparefn-default.js": 7_000_000,
 }
 
 
