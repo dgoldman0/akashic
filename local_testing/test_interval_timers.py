@@ -266,6 +266,16 @@ WALL_CLOCK_READS = {
     "akashic/utils/fs/user-volume.f": (
         {"EPOCH@": 1}, "the ext4 writer's clock stamps inode times, which are calendar instants",
     ),
+    "akashic/radio/audio-station.f": (
+        {"DT-NOW-S": 1},
+        "the station's durable mailbox keeps receipt, expiry and next-attempt "
+        "instants that outlast a restart; sample timing uses MS@",
+    ),
+    "akashic/radio/kiss-station.f": (
+        {"DT-NOW-S": 1},
+        "the station's durable mailbox keeps receipt, expiry and next-attempt "
+        "instants that outlast a restart; frame timing uses MS@",
+    ),
     "akashic/node/node.f": ({"DT-NOW-S": 1}, "block timestamp"),
     "akashic/web/response.f": ({"DT-NOW-S": 1}, "HTTP Date header"),
     "akashic/web/server.f": ({"DT-NOW-S": 1}, "log stamp"),
