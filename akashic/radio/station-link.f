@@ -23,7 +23,9 @@ PROVIDED akashic-radio-station-link
 : _LK.PORT ( l -- port ) _LK.SLOT FRAME-DESC-SIZE + ;
 1 FRAME-PORT-BYTES CONSTANT _LINK-SLOT-BYTES
 : _LK.BUFFER ( l -- a ) _LK.PORT _LINK-SLOT-BYTES + ;
-0 _LK.BUFFER STATION-FRAME-MAX + 7 + -8 AND CONSTANT STATION-LINK-SIZE
+\ The aligned end less the start field's address is a byte count, not an address, to the checker;
+\ adding the station record in front gives the same value as the end itself.
+0 _LK.BUFFER STATION-FRAME-MAX + 7 + -8 AND 0 _LK.START - STATION-SIZE + CONSTANT STATION-LINK-SIZE
 1 CONSTANT _LINK-REPLYING
 2 CONSTANT _LINK-SENDING
 3 CONSTANT _LINK-CONFIRMING
