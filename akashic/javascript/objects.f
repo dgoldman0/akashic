@@ -380,15 +380,19 @@ S" })" JS+
 
 \ Object's library functions.
 \ CopyDataProperties: a spread in an object literal copies the source's own
-\ enumerable properties, defining each on the target.
-0 2 _JS-LIBRARY: _JR-COPY-DATA CopyDataProperties
-S" (function (target, source) {" JS+
-S"   if (source === undefined || source === null) return;" JS+
+\ enumerable properties, defining each on the target; a rest property in a
+\ pattern copies those whose keys the pattern's other properties did not
+\ take, which are the own keys of the record EXCLUDED.
+0 3 _JS-LIBRARY: _JR-COPY-DATA CopyDataProperties
+S" (function (target, source, excluded) {" JS+
+S"   if (source === undefined || source === null) return target;" JS+
 S"   var from = @ToObject(source); var keys = @OwnKeys(from, 3);" JS+
 S"   for (var i = 0; i < keys.length; i++) {" JS+
 S"     var key = keys[i];" JS+
+S"     if (excluded && @HasOwnProperty(excluded, key)) continue;" JS+
 S"     if (@IsEnumerableOwn(from, key)) @CreateDataProperty(target, key, from[key]);" JS+
 S"   }" JS+
+S"   return target;" JS+
 S" })" JS+
 \ Its function lives in the iteration node's node of hidden functions (B).
 : _JS-COPY-DATA-FN  ( ctx -- fn )

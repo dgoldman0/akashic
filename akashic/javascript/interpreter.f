@@ -725,7 +725,7 @@ _JS-SLOT: _JS-RS-ITERATION
     NIP R> _JS-ENV ! ;
 
 \ Each opcode indexes the word that runs its instruction.
-160 CONSTANT _JS-OPCODES
+176 CONSTANT _JS-OPCODES
 CREATE _JS-OPS ( holds: xt( instruction ctx -- ) )  _JS-OPCODES CELLS ALLOT
 _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JS-OP!  ( xt opcode -- )  CELLS _JS-OPS + ! ;

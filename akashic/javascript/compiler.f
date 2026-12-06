@@ -121,6 +121,16 @@ REQUIRE lexer.f
 147 CONSTANT _JO-CALL-LIST
 148 CONSTANT _JO-NEW-LIST
 149 CONSTANT _JO-COPY-DATA
+150 CONSTANT _JO-DSTEP-NEXT
+151 CONSTANT _JO-DSTEP-DONE
+152 CONSTANT _JO-DSTEP-VALUE
+153 CONSTANT _JO-PAT-FINISH
+154 CONSTANT _JO-PAT-THROW-CLOSE
+155 CONSTANT _JO-PAT-OBJECT
+156 CONSTANT _JO-GETV
+157 CONSTANT _JO-GETV-KEYED
+158 CONSTANT _JO-LIST-KEY
+159 CONSTANT _JO-OBJ-REST
 
 1 CONSTANT _JP-EXPR
 3 CONSTANT _JP-REST
@@ -184,6 +194,27 @@ REQUIRE lexer.f
 67 CONSTANT _JP-ARRAY-SPREAD
 68 CONSTANT _JP-SPREAD-ARG
 69 CONSTANT _JP-OBJ-SPREAD
+70 CONSTANT _JP-APAT-ELEM
+71 CONSTANT _JP-APAT-NEXT
+72 CONSTANT _JP-APAT-REST-END
+73 CONSTANT _JP-ARRAY-REST-TARGET
+74 CONSTANT _JP-OPAT-PROP
+75 CONSTANT _JP-OPAT-KEY
+76 CONSTANT _JP-OPAT-NEXT
+77 CONSTANT _JP-OPAT-REST-END
+78 CONSTANT _JP-OBJ-REST-TARGET
+79 CONSTANT _JP-PAT-TARGET-END
+80 CONSTANT _JP-PAT-DEFAULT-END
+81 CONSTANT _JP-PAT-NESTED-END
+82 CONSTANT _JP-PAT-RESTORE
+83 CONSTANT _JP-DECL-PATTERN
+84 CONSTANT _JP-ASSIGN-PATTERN
+85 CONSTANT _JP-FOROF-PATTERN
+86 CONSTANT _JP-CATCH-BODY
+87 CONSTANT _JP-PATTERN-PARAM
+88 CONSTANT _JP-PARAM-PAT-DEFAULT
+89 CONSTANT _JP-PARAM-PATTERN-END
+90 CONSTANT _JP-ASSIGN-START
 
 \ Flow frames: a loop takes continue as well as break; a labelled statement
 \ other than a loop takes only break to its label; a switch takes break. A
@@ -260,11 +291,15 @@ REQUIRE lexer.f
         DUP _JS-KIND @ _JS-NESTING ROT + SWAP _JS-A @ OVER 0= UNTIL NIP ;
 \ Arrow parameters: a name, or a parenthesized list before =>; a list whose
 \ names run into a default is read to its closing parenthesis.
+\ Past one item of what may be an arrow's parameter list: a name, a comma,
+\ an ellipsis or a bracketed pattern (FALSE at anything else).
+: _JS-ARROW-ITEM  ( token -- token' flag )
+    DUP _JS-TOKEN-KIND DUP [CHAR] [ = OVER [CHAR] { = OR IF DROP _JS-SKIP-GROUP TRUE EXIT THEN
+    DUP _JS-ID = OVER [CHAR] , = OR SWAP _JS-ELLIPSIS = OR IF _JS-A @ TRUE ELSE FALSE THEN ;
 : _JS-ARROW-AHEAD?  ( token -- flag )
     DUP _JS-TOKEN-KIND _JS-ID = IF _JS-A @ _JS-TOKEN-KIND _JS-ARROW = EXIT THEN
     DUP _JS-TOKEN-KIND [CHAR] ( <> IF DROP FALSE EXIT THEN
-    DUP _JS-A @ BEGIN DUP _JS-TOKEN-KIND DUP _JS-ID = OVER [CHAR] , = OR SWAP _JS-ELLIPSIS = OR
-    WHILE _JS-A @ REPEAT
+    DUP _JS-A @ BEGIN _JS-ARROW-ITEM 0= UNTIL
     DUP _JS-TOKEN-KIND [CHAR] = = IF DROP _JS-SKIP-GROUP ELSE NIP
         DUP _JS-TOKEN-KIND [CHAR] ) <> IF DROP FALSE EXIT THEN _JS-A @ THEN
     _JS-TOKEN-KIND _JS-ARROW = ;
@@ -339,9 +374,11 @@ REQUIRE lexer.f
 \ initialized (2) unless a default precedes or is its own, which leaves it
 \ to the code at the top of the function. A sloppy function that is neither
 \ an arrow nor a method may repeat a parameter name; the last one binds, so
-\ an earlier one is marked (flag 1) and takes no binding when called.
+\ an earlier one is marked (flag 1) and takes no binding when called. Past
+\ a default or pattern a list refuses a name it already binds.
 : _JS-PARAM  ( code ctx -- formal )
     DUP >R _JS-TAKE-NAME R@ _JS-STRICT @ IF DUP _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN THEN
+    OVER _JS-DATA @ 96 AND IF DUP R@ _JS-SCOPE @ _JS-B @ _JS-FIND IF JS-E-SYNTAX THROW THEN THEN
     OVER _JS-B @ OVER SWAP _JS-FIND ?DUP IF
         R@ _JS-STRICT @ 3 PICK _JS-DATA @ 18 AND OR IF JS-E-SYNTAX THROW THEN
         DUP _JS-DATA @ 1 OR SWAP _JS-DATA ! THEN
@@ -426,17 +463,22 @@ CREATE _JS-PRECS  192 ALLOT  _JS-PRECS 192 0 FILL
 \ list's closing parenthesis. The code records the
 \ count of parameters before the first default, plus one, from bit 32.
 : _JS-FIRST-DEFAULT  ( code -- )
-    DUP _JS-DATA @ 32 AND IF DROP EXIT THEN
-    DUP _JS-B @ _JS-PARAM-COUNT 32 LSHIFT 32 OR SWAP _JS-DATA +! ;
+    DUP _JS-DATA @ 32 RSHIFT IF DROP EXIT THEN
+    DUP _JS-B @ _JS-PARAM-COUNT 32 LSHIFT 32 OR OVER _JS-DATA @ OR SWAP _JS-DATA ! ;
 \ A rest parameter ends the list and takes no default; after a default the
-\ code at the top initializes it as it does the others.
+\ code at the top initializes it as it does the others, and a pattern takes
+\ its array as a pattern parameter takes its argument.
 : _JS-REST-PARAM  ( code ctx -- )
-    >R DUP _JS-DATA DUP @ 64 OR SWAP ! DUP R@ _JS-PARAM OVER _JS-DATA @ 32 AND IF
+    >R DUP _JS-DATA DUP @ 64 OR SWAP ! R@ _JS-NEXT-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF
+        R@ _JS-TOKEN @ _JS-SKIP-GROUP _JS-TOKEN-KIND [CHAR] ) <> IF JS-E-SYNTAX THROW THEN
+        _JP-PATTERN-PARAM R> _JS-PLAN EXIT THEN
+    DUP R@ _JS-PARAM OVER _JS-DATA @ 32 AND IF
         _JS-B @ DUP _JO-READ R@ _JS-NAME-OP _JO-RAW R@ _JS-OP _JO-INIT R@ _JS-NAME-OP ELSE DROP THEN
     [CHAR] ) R@ _JS-EXPECT R> _JS-FN-BODY ;
 : _JS-PARAM-NEXT  ( code ctx -- )
     >R BEGIN [CHAR] ) R@ _JS-ACCEPT IF R> _JS-FN-BODY EXIT THEN
         _JS-ELLIPSIS R@ _JS-ACCEPT IF R> _JS-REST-PARAM EXIT THEN
+        R@ _JS-NEXT-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF _JP-PATTERN-PARAM R> _JS-PLAN EXIT THEN
         DUP R@ _JS-PARAM [CHAR] = R@ _JS-ACCEPT IF
             OVER _JS-FIRST-DEFAULT DUP _JS-DATA DUP @ -3 AND SWAP ! _JS-B @
             DUP _JO-READ R@ _JS-NAME-OP _JO-RAW R@ _JS-OP
@@ -574,6 +616,11 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
         _JS-DELETE OF _JO-DELETE ENDOF _JS-INC OF _JO-INC ENDOF _JS-DEC OF _JO-DEC ENDOF
         JS-E-SYNTAX THROW
     ENDCASE ;
+\ A bracketed group that = follows, where an assignment may start (the
+\ expression's minimum precedence, in the task on top, below 2), is an
+\ assignment pattern.
+: _JS-PATTERN-HERE?  ( token ctx -- flag )
+    _JS-TASKS @ _JS-B @ 31 AND 2 < IF _JS-SKIP-GROUP _JS-TOKEN-KIND [CHAR] = = ELSE DROP FALSE THEN ;
 : _JS-PREFIX  ( ctx -- )
     DUP >R _JS-TOKEN @ _JS-ARROW-AHEAD? IF
         0 2 R@ _JS-FUNCTION-CODE R@ _JS-TOKEN @ _JS-AUX @ OVER _JS-AUX !
@@ -587,9 +634,11 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
             DUP IF 4 ELSE 0 THEN R@ _JS-FUNCTION-CODE TUCK _JS-AUX !
             DUP _JO-FUNCTION R@ _JS-OPERAND R@ _JS-FN-START ENDOF
         [CHAR] ( OF DROP R@ _JS-NO-IN @ _JP-PAREN-END R@ _JS-PLAN 0 R@ _JS-NO-IN ! 0 R@ _JS-EXPR ENDOF
-        [CHAR] [ OF DROP _JO-ARRAY R@ _JS-OP _JP-ARRAY R@ _JS-JOB ENDOF
-        [CHAR] { OF DROP _JO-OBJECT R@ _JS-OP _JS-LINK R@ _JS-TEMP R@ _JS-NO-IN @ OVER _JS-B ! 0 R@ _JS-NO-IN !
-            _JP-OBJ R@ _JS-PLAN ENDOF
+        [CHAR] [ OF DUP R@ _JS-PATTERN-HERE? IF R@ _JS-TOKEN ! 0 _JP-ASSIGN-START R@ _JS-PLAN ELSE
+            DROP _JO-ARRAY R@ _JS-OP _JP-ARRAY R@ _JS-JOB THEN ENDOF
+        [CHAR] { OF DUP R@ _JS-PATTERN-HERE? IF R@ _JS-TOKEN ! 0 _JP-ASSIGN-START R@ _JS-PLAN ELSE
+            DROP _JO-OBJECT R@ _JS-OP _JS-LINK R@ _JS-TEMP R@ _JS-NO-IN @ OVER _JS-B ! 0 R@ _JS-NO-IN !
+            _JP-OBJ R@ _JS-PLAN THEN ENDOF
         _JS-TRUE OF DROP _JO-TRUE R@ _JS-OP R@ _JS-NONREF ENDOF
         _JS-FALSE OF DROP _JO-FALSE R@ _JS-OP R@ _JS-NONREF ENDOF
         _JS-NULL OF DROP _JO-NULL R@ _JS-OP R@ _JS-NONREF ENDOF
@@ -862,7 +911,187 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 : _JS-EXPR-END  ( ctx -- )
     DUP >R _JS-STMT-END R@ _JS-RVALUE R@ _JS-OWNER @ IF _JO-DROP ELSE _JO-COMPLETE THEN R> _JS-OP ;
 
+\ Destructuring. A pattern's code takes the value on top of the operand
+\ stack. KIND is the flags a declaration gives each name it binds (8 var, 0
+\ let, 1 const), or -1 for an assignment pattern, whose targets may be any
+\ reference and are evaluated before the value each takes. A pattern's frame
+\ (a link) keeps KIND in DATA; an array pattern the label of its handler in
+\ B; an object pattern 1 in D, 1 in B when it has a rest property, and in C
+\ the static key of the property being compiled, or 0 for a computed key,
+\ which waits on the operand stack.
+\ One step of an array pattern gives the next value, or undefined once the
+\ iterator is done (MODE 0); in MODE 1 a done iterator jumps to LABEL with
+\ nothing. D cells lie above the iterator record.
+\ A pattern parameter's names (kind 8 with bit 32) may not repeat any
+\ parameter's name.
+8 4294967296 OR CONSTANT _JS-PARAM-KIND
+: _JS-PAT-DECLARE  ( name kind ctx -- )
+    >R DUP 32 RSHIFT IF OVER R@ _JS-SCOPE @ _JS-B @ _JS-FIND IF JS-E-SYNTAX THROW THEN 0xFFFFFFFF AND THEN
+    R> _JS-DECLARE DROP ;
+: _JS-DSTEP  ( label d mode ctx -- )
+    >R _JO-DSTEP-NEXT R@ _JS-EMIT TUCK _JS-C ! 2DUP _JS-DATA ! 2 PICK OVER _JS-B !
+    S" done" R@ _JS-COPY-NAME _JO-ITER-RESULT R@ _JS-OPERAND
+    _JO-DSTEP-DONE R@ _JS-EMIT OVER _JS-C @ OVER _JS-C ! 2 PICK OVER _JS-DATA ! 3 PICK OVER _JS-B !
+    S" value" R@ _JS-COPY-NAME SWAP _JS-D ! DROP _JO-DSTEP-VALUE R@ _JS-EMIT _JS-DATA ! R> 2DROP ;
+\ The value an element or property takes, D cells above what its pattern keeps.
+: _JS-PAT-GET  ( d frame ctx -- )
+    >R DUP _JS-D @ 0= IF DROP R@ _JS-LABEL TUCK SWAP 0 R@ _JS-DSTEP R> _JS-MARK-LABEL EXIT THEN
+    _JS-C @ ?DUP IF _JO-GETV R@ _JS-OPERAND ELSE _JO-GETV-KEYED R@ _JS-OP THEN R> _JS-LAST _JS-DATA ! ;
+\ Reading tokens again: the compiler reads a pattern's tokens from START
+\ once more and then resumes at the token and source position it had reached.
+: _JS-REPLAY  ( start ctx -- )
+    >R _JS-LINK R@ _JS-TEMP R@ _JS-TOKEN @ OVER _JS-B ! R@ _JS-CURSOR @ OVER _JS-C !
+    _JP-PAT-RESTORE R@ _JS-PLAN R> _JS-TOKEN ! ;
+: _JS-PAT-RESTORE  ( record ctx -- )  >R DUP _JS-B @ R@ _JS-TOKEN ! _JS-C @ R> _JS-CURSOR ! ;
+\ A value's store: a binding initializes its name; an assignment sets the
+\ reference below the value and drops the result. A default replaces an
+\ undefined value, an anonymous function taking the target's name.
+: _JS-PAT-STORE  ( name kind ctx -- )
+    >R 0< IF DROP _JO-SET R@ _JS-OP _JO-DROP R> _JS-OP EXIT THEN _JO-INIT R> _JS-NAME-OP ;
+: _JS-PAT-DEFAULT  ( name kind ctx -- )
+    >R _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! TUCK _JS-B ! R@ _JS-LABEL OVER _JS-C !
+    DUP _JS-C @ _JO-DEFINED-KEEP R@ _JS-OPERAND R@ _JS-TAIL @ OVER _JS-D !
+    _JP-PAT-DEFAULT-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-PAT-DEFAULT-END  ( record ctx -- )
+    >R R@ _JS-RVALUE DUP _JS-B @ ?DUP IF OVER _JS-D @ R@ _JS-NAME-AS THEN
+    DUP _JS-C @ R@ _JS-MARK-LABEL DUP _JS-B @ SWAP _JS-DATA @ R> _JS-PAT-STORE ;
+: _JS-PAT-FINISH  ( name kind ctx -- )
+    >R [CHAR] = R@ _JS-ACCEPT IF R> _JS-PAT-DEFAULT ELSE R> _JS-PAT-STORE THEN ;
+\ ...target of an array pattern collects the values left in a new array.
+: _JS-REST-ARRAY  ( d ctx -- )
+    >R _JO-ARRAY R@ _JS-OP R@ _JS-LABEL DUP R@ _JS-MARK-LABEL R@ _JS-LABEL
+    DUP 3 PICK 1+ 1 R@ _JS-DSTEP _JO-APPEND R@ _JS-OP SWAP R@ _JS-JUMP R> _JS-MARK-LABEL DROP ;
+\ An array pattern iterates its value and closes the iterator at its end,
+\ unless it is done; its handler closes the iterator when an exception
+\ leaves an element, unless the iterator's own step raised it, and throws
+\ the exception again.
+: _JS-APAT  ( kind ctx -- )
+    >R R@ _JS-TAKE DROP R@ _JS-GET-ITERATOR _JS-LINK R@ _JS-TEMP TUCK _JS-DATA !
+    R@ _JS-LABEL DUP _JO-TRY R@ _JS-OPERAND OVER _JS-B ! 1 R@ _JS-TRY-DEPTH +! _JP-APAT-ELEM R> _JS-PLAN ;
+: _JS-APAT-END  ( frame ctx -- )
+    >R _JO-ENDTRY R@ _JS-OP -1 R@ _JS-TRY-DEPTH +! _JO-PAT-FINISH R@ _JS-OP _JO-DROP R@ _JS-OP
+    R@ _JS-LABEL DUP R@ _JS-JUMP SWAP _JS-B @ R@ _JS-MARK-LABEL
+    _JO-PAT-THROW-CLOSE R@ _JS-OP _JO-DROP R@ _JS-OP _JO-THROW R@ _JS-OP
+    R@ _JS-MARK-LABEL _JO-DROP R@ _JS-OP _JO-DROP R@ _JS-OP _JO-DROP R> _JS-OP ;
+\ An object pattern requires an object-coercible value, which stays below
+\ its properties' values; with a rest property a record below it collects
+\ the keys the other properties took.
+: _JS-REST-AHEAD?  ( token -- flag )
+    0 SWAP BEGIN DUP WHILE
+        DUP _JS-KIND @ DUP _JS-ELLIPSIS = 3 PICK 0= AND IF 2DROP DROP TRUE EXIT THEN
+        _JS-NESTING ROT + DUP 0< IF 2DROP FALSE EXIT THEN SWAP _JS-A @ REPEAT 2DROP FALSE ;
+: _JS-OPAT  ( kind ctx -- )
+    >R R@ _JS-TAKE DROP _JS-LINK R@ _JS-TEMP TUCK _JS-DATA ! 1 OVER _JS-D !
+    R@ _JS-TOKEN @ _JS-REST-AHEAD? 1 AND OVER _JS-B ! _JO-PAT-OBJECT R@ _JS-EMIT OVER _JS-B @ SWAP _JS-DATA !
+    _JP-OPAT-PROP R> _JS-PLAN ;
+: _JS-OPAT-END  ( frame ctx -- )  >R _JO-DROP R@ _JS-OP _JS-B @ IF _JO-DROP R@ _JS-OP THEN R> DROP ;
+: _JS-PATTERN  ( kind ctx -- )  DUP _JS-NEXT-KIND [CHAR] [ = IF _JS-APAT ELSE _JS-OPAT THEN ;
+\ A nested pattern where an element or property value stands: in an
+\ assignment, a bracketed group followed by a comma, closing bracket or =,
+\ since anything else makes it part of a reference.
+: _JS-NESTED?  ( frame ctx -- flag )
+    _JS-TOKEN @ DUP _JS-TOKEN-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR 0= IF 2DROP FALSE EXIT THEN
+    SWAP _JS-DATA @ 0< 0= IF DROP TRUE EXIT THEN
+    _JS-SKIP-GROUP _JS-TOKEN-KIND DUP [CHAR] , = OVER [CHAR] ] = OR OVER [CHAR] } = OR SWAP [CHAR] = = OR ;
+\ A nested pattern takes the element's value; with a default, the default's
+\ code comes first and the pattern's tokens are read again after it.
+: _JS-PAT-NESTED  ( frame ctx -- )
+    >R 0 OVER R@ _JS-PAT-GET _JS-DATA @ R@ _JS-TOKEN @ DUP _JS-SKIP-GROUP
+    DUP _JS-TOKEN-KIND [CHAR] = <> IF 2DROP R> _JS-PATTERN EXIT THEN
+    R@ _JS-TOKEN ! R@ _JS-TAKE DROP _JS-LINK R@ _JS-TEMP TUCK _JS-B ! TUCK _JS-DATA ! R@ _JS-LABEL OVER _JS-C !
+    DUP _JS-C @ _JO-DEFINED-KEEP R@ _JS-OPERAND _JP-PAT-NESTED-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-PAT-NESTED-END  ( record ctx -- )
+    >R R@ _JS-RVALUE DUP _JS-C @ R@ _JS-MARK-LABEL DUP _JS-DATA @ SWAP _JS-B @ R@ _JS-REPLAY R> _JS-PATTERN ;
+\ An element or property value: a nested pattern, a name a declaration
+\ binds, or an assignment's target, which is evaluated first.
+: _JS-PAT-ELEMENT  ( frame ctx -- )
+    >R DUP R@ _JS-NESTED? IF R> _JS-PAT-NESTED EXIT THEN
+    DUP _JS-DATA @ 0< IF _JP-PAT-TARGET-END R@ _JS-PLAN 16 R> _JS-EXPR EXIT THEN
+    R@ _JS-TAKE-NAME DUP 2 PICK _JS-DATA @ R@ _JS-PAT-DECLARE
+    0 2 PICK R@ _JS-PAT-GET SWAP _JS-DATA @ R> _JS-PAT-FINISH ;
+: _JS-PAT-TARGET-END  ( frame ctx -- )
+    >R R@ _JS-NEED-REF R@ _JS-LAST DUP _JS-KIND @ _JO-READ = IF _JS-B @ ELSE DROP 0 THEN
+    2 ROT R@ _JS-PAT-GET R@ _JS-NONREF -1 R> _JS-PAT-FINISH ;
+: _JS-APAT-REST  ( frame ctx -- )
+    >R DUP _JP-APAT-REST-END R@ _JS-PLAN
+    DUP R@ _JS-NESTED? IF 0 R@ _JS-REST-ARRAY _JS-DATA @ R> _JS-PATTERN EXIT THEN
+    DUP _JS-DATA @ 0< IF _JP-ARRAY-REST-TARGET R@ _JS-PLAN 16 R> _JS-EXPR EXIT THEN
+    R@ _JS-TAKE-NAME TUCK SWAP _JS-DATA @ R@ _JS-PAT-DECLARE 0 R@ _JS-REST-ARRAY _JO-INIT R> _JS-NAME-OP ;
+: _JS-APAT-ELEM  ( frame ctx -- )
+    >R [CHAR] ] R@ _JS-ACCEPT IF R> _JS-APAT-END EXIT THEN
+    [CHAR] , R@ _JS-ACCEPT IF 0 OVER R@ _JS-PAT-GET _JO-DROP R@ _JS-OP _JP-APAT-ELEM R> _JS-PLAN EXIT THEN
+    _JS-ELLIPSIS R@ _JS-ACCEPT IF R> _JS-APAT-REST EXIT THEN
+    DUP _JP-APAT-NEXT R@ _JS-PLAN R> _JS-PAT-ELEMENT ;
+: _JS-APAT-NEXT  ( frame ctx -- )
+    >R [CHAR] , R@ _JS-ACCEPT IF _JP-APAT-ELEM R> _JS-PLAN EXIT THEN [CHAR] ] R@ _JS-EXPECT R> _JS-APAT-END ;
+: _JS-ARRAY-REST-TARGET  ( frame ctx -- )
+    NIP >R R@ _JS-NEED-REF 2 R@ _JS-REST-ARRAY R@ _JS-NONREF _JO-SET R@ _JS-OP _JO-DROP R> _JS-OP ;
+: _JS-APAT-REST-END  ( frame ctx -- )  >R [CHAR] ] R@ _JS-EXPECT R> _JS-APAT-END ;
+\ After each property a rest property's list takes its key, and a computed
+\ key leaves the operand stack.
+: _JS-OPAT-NEXT  ( frame ctx -- )
+    >R DUP _JS-B @ IF DUP _JS-C @ _JO-LIST-KEY R@ _JS-OPERAND ELSE DUP _JS-C @ 0= IF _JO-DROP R@ _JS-OP THEN THEN
+    [CHAR] , R@ _JS-ACCEPT IF _JP-OPAT-PROP R> _JS-PLAN EXIT THEN [CHAR] } R@ _JS-EXPECT R> _JS-OPAT-END ;
+: _JS-OPAT-KEY  ( frame ctx -- )
+    >R [CHAR] ] R@ _JS-EXPECT R@ _JS-RVALUE _JO-KEY R@ _JS-OP [CHAR] : R@ _JS-EXPECT
+    DUP _JP-OPAT-NEXT R@ _JS-PLAN R> _JS-PAT-ELEMENT ;
+\ A shorthand property is a name followed by a comma, closing brace or =.
+: _JS-SHORTHAND?  ( token -- flag )
+    DUP _JS-TOKEN-KIND _JS-ID <> IF DROP FALSE EXIT THEN
+    _JS-A @ _JS-TOKEN-KIND DUP [CHAR] , = OVER [CHAR] } = OR SWAP [CHAR] = = OR ;
+\ ...target of an object pattern takes a new object with the own enumerable
+\ properties the others did not name.
+: _JS-OPAT-REST  ( frame ctx -- )
+    >R DUP _JP-OPAT-REST-END R@ _JS-PLAN
+    DUP _JS-DATA @ 0< IF _JP-OBJ-REST-TARGET R@ _JS-PLAN 16 R> _JS-EXPR EXIT THEN
+    R@ _JS-TAKE-NAME TUCK SWAP _JS-DATA @ R@ _JS-PAT-DECLARE _JO-OBJ-REST R@ _JS-OP _JO-INIT R> _JS-NAME-OP ;
+: _JS-OPAT-PROP  ( frame ctx -- )
+    >R [CHAR] } R@ _JS-ACCEPT IF R> _JS-OPAT-END EXIT THEN
+    _JS-ELLIPSIS R@ _JS-ACCEPT IF R> _JS-OPAT-REST EXIT THEN
+    [CHAR] [ R@ _JS-ACCEPT IF 0 OVER _JS-C ! _JP-OPAT-KEY R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
+    R@ _JS-TOKEN @ _JS-SHORTHAND? IF R@ _JS-TOKEN @ _JS-B @ OVER _JS-C !
+    ELSE R@ _JS-TAKE R@ _JS-LITERAL-NAME OVER _JS-C ! [CHAR] : R@ _JS-EXPECT THEN
+    DUP _JP-OPAT-NEXT R@ _JS-PLAN R> _JS-PAT-ELEMENT ;
+: _JS-OBJ-REST-TARGET  ( frame ctx -- )
+    NIP >R R@ _JS-NEED-REF R@ _JS-NONREF _JO-OBJ-REST R@ _JS-EMIT 2 SWAP _JS-DATA !
+    _JO-SET R@ _JS-OP _JO-DROP R> _JS-OP ;
+: _JS-OPAT-REST-END  ( frame ctx -- )  >R [CHAR] } R@ _JS-EXPECT R> _JS-OPAT-END ;
+\ var, let or const with a pattern: the initializer's code comes first and
+\ the pattern's tokens are read again after it.
+\ A pattern parameter binds a hidden formal, %n for its position, and the
+\ code at the top of the function destructures its argument, or its default
+\ when that is undefined, into the function's variables. A list with one
+\ is not simple (flag 32).
+: _JS-HIDDEN-PARAM  ( code ctx -- formal )
+    >R DUP _JS-B @ _JS-PARAM-COUNT [CHAR] 0 + 4 R@ _JS-STRING-SPACE TUCK _JS-HEADER + 2 + W!
+    [CHAR] % OVER _JS-HEADER + W!
+    DUP 10 R@ _JS-DECLARE DROP OVER _JS-DATA @ 32 AND IF 8 ELSE 10 THEN 2 PICK _JS-B R> _JS-ADD-BINDING NIP ;
+: _JS-PATTERN-PARAM  ( code ctx -- )
+    >R DUP _JS-DATA DUP @ 32 OR SWAP ! DUP R@ _JS-HIDDEN-PARAM _JS-B @ _JO-READ R@ _JS-NAME-OP _JO-RAW R@ _JS-OP
+    R@ _JS-TOKEN @ DUP _JS-SKIP-GROUP DUP _JS-TOKEN-KIND [CHAR] = <> IF
+        2DROP _JP-PARAM-PATTERN-END R@ _JS-PLAN _JS-PARAM-KIND R> _JS-PATTERN EXIT THEN
+    R@ _JS-TOKEN ! R@ _JS-TAKE DROP OVER _JS-FIRST-DEFAULT
+    _JS-LINK R@ _JS-TEMP TUCK _JS-B ! TUCK _JS-DATA ! R@ _JS-LABEL OVER _JS-C !
+    DUP _JS-C @ _JO-DEFINED-KEEP R@ _JS-OPERAND _JP-PARAM-PAT-DEFAULT R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-PARAM-PAT-DEFAULT  ( record ctx -- )
+    >R R@ _JS-RVALUE DUP _JS-C @ R@ _JS-MARK-LABEL DUP _JS-DATA @ _JP-PARAM-PATTERN-END R@ _JS-PLAN
+    _JS-B @ R@ _JS-REPLAY _JS-PARAM-KIND R> _JS-PATTERN ;
+: _JS-DECL-PATTERN  ( flags ctx -- )
+    >R DUP _JP-DECL-END R@ _JS-PLAN R@ _JS-TOKEN @ DUP _JS-SKIP-GROUP R@ _JS-TOKEN !
+    [CHAR] = R@ _JS-EXPECT _JS-LINK R@ _JS-TEMP TUCK _JS-B ! TUCK _JS-DATA !
+    _JP-DECL-PATTERN R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-DECL-PATTERN-END  ( record ctx -- )
+    >R R@ _JS-RVALUE DUP _JS-DATA @ SWAP _JS-B @ R@ _JS-REPLAY R> _JS-PATTERN ;
+\ [targets] = value and {targets} = value: the value's code comes first, then
+\ the pattern's, which leaves the value as the expression's.
+: _JS-ASSIGN-PATTERN  ( ctx -- )
+    >R R@ _JS-TOKEN @ DUP _JS-SKIP-GROUP R@ _JS-TOKEN ! R@ _JS-TAKE DROP
+    _JP-ASSIGN-PATTERN R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-ASSIGN-PATTERN-END  ( start ctx -- )
+    >R R@ _JS-RVALUE R@ _JS-NONREF _JO-DUP R@ _JS-OP R@ _JS-REPLAY -1 R> _JS-PATTERN ;
+
 : _JS-DECL-ITEM  ( flags ctx -- )
+    DUP _JS-NEXT-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF _JS-DECL-PATTERN EXIT THEN
     >R DUP R@ _JS-TAKE-NAME OVER R@ _JS-DECLARE ( flags flags binding )
     ROT _JP-DECL-END R@ _JS-PLAN SWAP
     [CHAR] = R@ _JS-ACCEPT IF
@@ -901,23 +1130,32 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 4294967296 CONSTANT _JS-RESIDUE-UNIT
 : _JS-FOR-IN?  ( ctx -- flag )
     _JS-TOKEN @ DUP _JS-TOKEN-KIND DUP _JS-VAR = OVER _JS-LET = OR SWAP _JS-CONST = OR IF _JS-A @ THEN
+    DUP _JS-TOKEN-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF _JS-SKIP-GROUP _JS-TOKEN-KIND _JS-IN = EXIT THEN
     DUP _JS-TOKEN-KIND _JS-ID = IF _JS-A @ _JS-TOKEN-KIND _JS-IN = ELSE DROP FALSE THEN ;
-\ for (var x in o), (let x in o), (const x in o) and (x in o). A record keeps
-\ the name in B and the declaration in DATA: -1 none, 8 var, 0 let, 1 const.
+\ for (var x in o), (let x in o), (const x in o) and (x in o), or a pattern
+\ in place of x. A record keeps the name in B, or the pattern's first token
+\ in F, and the declaration in DATA: -1 none, 8 var, 0 let, 1 const.
 : _JS-COMPILE-FOR-IN  ( ctx -- )
     >R R@ _JS-NEXT-KIND CASE
         _JS-VAR OF R@ _JS-TAKE DROP 8 ENDOF  _JS-LET OF R@ _JS-TAKE DROP 0 ENDOF
         _JS-CONST OF R@ _JS-TAKE DROP 1 ENDOF  -1 SWAP ENDCASE
+    R@ _JS-NEXT-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF
+        R@ _JS-TOKEN @ DUP _JS-SKIP-GROUP R@ _JS-TOKEN ! _JS-IN R@ _JS-EXPECT
+        _JS-LINK R@ _JS-TEMP TUCK _JS-F ! TUCK _JS-DATA ! _JP-FORIN-END R@ _JS-PLAN 0 R> _JS-EXPR EXIT THEN
     R@ _JS-TAKE-NAME _JS-IN R@ _JS-EXPECT OVER 8 = IF DUP 8 R@ _JS-DECLARE DROP THEN
     _JS-LINK R@ _JS-TEMP TUCK _JS-B ! TUCK _JS-DATA ! _JP-FORIN-END R@ _JS-PLAN 0 R> _JS-EXPR ;
 \ Each iteration takes the next key, then assigns it through a reference or,
-\ for let and const, binds it in a new environment of the loop's block.
+\ for let and const, binds it in a new environment of the loop's block; a
+\ pattern's tokens are read again there to take the key.
 : _JS-FORIN-NEXT  ( frame depth ctx -- )
     >R _JO-FORIN-NEXT R@ _JS-EMIT TUCK _JS-DATA ! SWAP _JS-B @ SWAP _JS-B ! R> DROP ;
 : _JS-FORIN-END  ( record ctx -- )
     >R [CHAR] ) R@ _JS-EXPECT R@ _JS-RVALUE _JO-FORIN-START R@ _JS-OP
     _JS-RESIDUE-UNIT R@ _JS-TRY-DEPTH +! R@ _JS-LOOP-FLOW
     R@ _JS-LABEL DUP 2 PICK _JS-E ! R@ _JS-MARK-LABEL
+    OVER _JS-F @ IF DUP 1 R@ _JS-FORIN-NEXT OVER _JS-DATA @ 0 2 WITHIN IF R@ _JS-BLOCK DROP 1 OVER _JS-D ! THEN
+        _JP-FORIN-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R@ _JS-PLAN
+        DUP _JS-DATA @ SWAP _JS-F @ R@ _JS-REPLAY R> _JS-PATTERN EXIT THEN
     OVER _JS-DATA @ DUP 0< SWAP 8 = OR IF
         OVER _JS-B @ _JO-READ R@ _JS-NAME-OP DUP 3 R@ _JS-FORIN-NEXT
         _JO-SET R@ _JS-OP _JO-DROP R@ _JS-OP
@@ -946,11 +1184,14 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     ENDCASE AGAIN ;
 : _JS-FOR-OF?  ( ctx -- flag )
     _JS-TOKEN @ DUP _JS-TOKEN-KIND DUP _JS-VAR = OVER _JS-LET = OR SWAP _JS-CONST = OR IF
-        _JS-A @ DUP _JS-TOKEN-KIND _JS-ID <> IF DROP FALSE EXIT THEN _JS-A @
+        _JS-A @ DUP _JS-TOKEN-KIND DUP _JS-ID = IF DROP _JS-A @ ELSE
+            _JS-NESTING 1 = IF _JS-SKIP-GROUP ELSE DROP FALSE EXIT THEN THEN
     ELSE _JS-SKIP-TARGET THEN _JS-OF? ;
-\ The head's record keeps the name (B) and kind (DATA: 8 var, 0 let, 1
-\ const, -1 a name, -2 another target). let and const evaluate the
-\ expression in a block that holds their name uninitialized. Another
+\ The head's record keeps the name (B), or a declaration's pattern (F), and
+\ kind (DATA: 8 var, 0 let, 1 const, -1 a name, -2 another target). let and
+\ const with a name evaluate the expression in a block that holds the name
+\ uninitialized; a declaration's pattern is read again after each step.
+\ Another
 \ target's code comes first and runs after each step: the head jumps past it
 \ to the expression (E), it starts at C, and it ends by jumping to the body
 \ (D). An unescaped async cannot be the target's name.
@@ -963,7 +1204,12 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     ENDCASE OVER _JS-DATA !
     DUP _JS-DATA @ -2 = IF
         R@ _JS-LABEL DUP R@ _JS-JUMP OVER _JS-E ! R@ _JS-LABEL DUP R@ _JS-MARK-LABEL OVER _JS-C !
+        R@ _JS-TOKEN @ DUP _JS-TOKEN-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF _JS-SKIP-GROUP _JS-OF? ELSE DROP FALSE THEN IF
+            _JP-FOROF-PATTERN R@ _JS-PLAN -1 R> _JS-PATTERN EXIT THEN
         _JP-FOROF-LHS R@ _JS-PLAN 16 R> _JS-EXPR EXIT THEN
+    R@ _JS-NEXT-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF
+        R@ _JS-TOKEN @ DUP _JS-SKIP-GROUP R@ _JS-TOKEN ! OVER _JS-F !
+        R@ _JS-TAKE DROP _JP-FOROF-END R@ _JS-PLAN 1 R> _JS-EXPR EXIT THEN
     DUP _JS-DATA @ -1 = IF R@ _JS-TOKEN @ DUP _JS-C @ OVER _JS-AUX @ - 5 = SWAP _JS-B @ S" async" _JS-SPELLS? AND
         IF JS-E-SYNTAX THROW THEN THEN
     R@ _JS-TAKE-NAME OVER _JS-B ! DUP _JS-DATA @ DUP 0< IF
@@ -972,21 +1218,25 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     ELSE OVER _JS-B @ SWAP DUP 8 = IF R@ _JS-DECLARE DROP ELSE
         R@ _JS-BLOCK DROP R@ _JS-DECLARE DROP THEN THEN
     R@ _JS-TAKE DROP _JP-FOROF-END R@ _JS-PLAN 1 R> _JS-EXPR ;
-: _JS-FOROF-LHS  ( record ctx -- )
-    >R R@ _JS-NEED-REF _JO-SET-UNDER R@ _JS-OP R@ _JS-NONREF
-    R@ _JS-LABEL DUP R@ _JS-JUMP OVER _JS-D ! DUP _JS-E @ R@ _JS-MARK-LABEL
+: _JS-FOROF-PATTERN  ( record ctx -- )
+    >R R@ _JS-LABEL DUP R@ _JS-JUMP OVER _JS-D ! DUP _JS-E @ R@ _JS-MARK-LABEL
     R@ _JS-TAKE DROP _JP-FOROF-END R@ _JS-PLAN 1 R> _JS-EXPR ;
+: _JS-FOROF-LHS  ( record ctx -- )
+    >R R@ _JS-NEED-REF _JO-SET-UNDER R@ _JS-OP R@ _JS-NONREF R> _JS-FOROF-PATTERN ;
 \ After each step the value goes to the target: a name, a new binding in a
-\ block entered for each iteration (the loop frame's D), or another
+\ block entered for each iteration (the loop frame's D), a declaration's
+\ pattern, read again in such a block for let and const, or another
 \ target's code.
-: _JS-FOROF-TARGET  ( frame record ctx -- frame )
-    >R DUP _JS-DATA @ CASE
+: _JS-FOROF-TARGET  ( frame record ctx -- )
+    >R DUP _JS-F @ IF DUP _JS-DATA @ 8 <> IF R@ _JS-BLOCK DROP 1 2 PICK _JS-D ! THEN
+        NIP DUP _JS-DATA @ SWAP _JS-F @ R@ _JS-REPLAY R> _JS-PATTERN EXIT THEN
+    DUP _JS-DATA @ CASE
         -2 OF DUP _JS-C @ R@ _JS-JUMP _JS-D @ R@ _JS-MARK-LABEL ENDOF
         -1 OF _JS-B @ _JO-READ R@ _JS-NAME-OP _JO-SET-UNDER R@ _JS-OP ENDOF
         8 OF _JS-B @ _JO-READ R@ _JS-NAME-OP _JO-SET-UNDER R@ _JS-OP ENDOF
         DROP R@ _JS-BLOCK DROP DUP _JS-B @ TUCK SWAP _JS-DATA @ R@ _JS-DECLARE DROP
         _JO-INIT R@ _JS-NAME-OP 1 OVER _JS-D ! 0
-    ENDCASE R> DROP ;
+    ENDCASE R> 2DROP ;
 \ The iterator record's three operand cells sit below a finally frame (F),
 \ whose handler closes the iterator when an exception leaves the body and
 \ whose block break, continue and return pass through when they leave the
@@ -994,14 +1244,13 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
 \ an exhausted iterator jumps to (F) and the finally frame (AUX); a break of
 \ the loop itself closes the iterator at L's break label.
 : _JS-FOROF-END  ( record ctx -- )
-    >R [CHAR] ) R@ _JS-EXPECT R@ _JS-RVALUE DUP _JS-DATA @ 0 2 WITHIN IF R@ _JS-BLOCK-END THEN
+    >R [CHAR] ) R@ _JS-EXPECT R@ _JS-RVALUE DUP _JS-DATA @ 0 2 WITHIN OVER _JS-F @ 0= AND IF R@ _JS-BLOCK-END THEN
     R@ _JS-GET-ITERATOR 3 _JS-RESIDUE-UNIT * R@ _JS-TRY-DEPTH +!
     R@ _JS-PENDING-LABELS @ 0 R@ _JS-PENDING-LABELS ! _JS-FINALLY-KIND R@ _JS-NEW-FLOW
     SWAP R@ _JS-PENDING-LABELS ! R@ _JS-LABEL OVER _JS-E !
     DUP _JS-E @ _JO-TRY R@ _JS-OPERAND 1 R@ _JS-TRY-DEPTH +! R@ _JS-LOOP-FLOW TUCK _JS-AUX !
     R@ _JS-LABEL DUP 2 PICK _JS-E ! R@ _JS-MARK-LABEL R@ _JS-LABEL 2DUP SWAP _JS-F ! R@ _JS-ITER-STEP
-    SWAP R@ _JS-FOROF-TARGET
-    _JP-FOROF-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R> _JS-PLAN ;
+    DUP _JP-FOROF-LOOP-END R@ _JS-PLAN 0 _JP-SUBSTMT R@ _JS-PLAN SWAP R> _JS-FOROF-TARGET ;
 \ After the body: the finally block, which closes the iterator unless the
 \ exception came from its own steps; a break's close; the exhausted exit;
 \ and the record's cells dropped.
@@ -1143,15 +1392,19 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
         DUP _JS-E @ _JO-TRY R@ _JS-OPERAND 1 R@ _JS-TRY-DEPTH +! _JP-FINALLY R@ _JS-PLAN THEN
     IF 1 R@ _JS-TRY-DEPTH +! R@ _JS-LABEL DUP _JO-TRY R@ _JS-OPERAND _JP-TRY-END R@ _JS-PLAN THEN
     [CHAR] { R@ _JS-EXPECT R> _JS-BLOCK-STMTS ;
-\ catch (e) binds the exception in the block's scope; catch without a
-\ binding drops it.
+\ catch (e) binds the exception in the block's scope, catch (pattern)
+\ destructures it there, and catch without a binding drops it.
+: _JS-CATCH-BODY  ( ctx -- )
+    >R R@ _JS-RESET-COMPLETION [CHAR] { R@ _JS-EXPECT _JP-BLOCK-END R@ _JS-JOB [CHAR] } _JP-STMTS R> _JS-PLAN ;
+: _JQ-CATCH-BODY  ( arg ctx -- )  NIP >R [CHAR] ) R@ _JS-EXPECT R> _JS-CATCH-BODY ;
 : _JS-COMPILE-CATCH  ( catch-label ctx -- )
     >R -1 R@ _JS-TRY-DEPTH +! _JO-ENDTRY R@ _JS-OP R@ _JS-LABEL DUP R@ _JS-JUMP _JP-LABEL R@ _JS-PLAN
     R@ _JS-MARK-LABEL _JS-CATCH R@ _JS-EXPECT R@ _JS-BLOCK DROP
-    [CHAR] ( R@ _JS-ACCEPT IF R@ _JS-TAKE-NAME DUP 128 R@ _JS-DECLARE DROP
+    [CHAR] ( R@ _JS-ACCEPT IF R@ _JS-NEXT-KIND DUP [CHAR] [ = SWAP [CHAR] { = OR IF
+            _JP-CATCH-BODY R@ _JS-JOB 0 R> _JS-PATTERN EXIT THEN
+        R@ _JS-TAKE-NAME DUP 128 R@ _JS-DECLARE DROP
         _JO-INIT R@ _JS-NAME-OP [CHAR] ) R@ _JS-EXPECT ELSE _JO-DROP R@ _JS-OP THEN
-    R@ _JS-RESET-COMPLETION [CHAR] { R@ _JS-EXPECT
-    _JP-BLOCK-END R@ _JS-JOB [CHAR] } _JP-STMTS R> _JS-PLAN ;
+    R> _JS-CATCH-BODY ;
 \ Every way out of the try block and catch clause reaches the finally block
 \ with a value and a continuation above the try statement's operand cells:
 \ undefined twice on completion, the exception and a THROW instruction when
@@ -1309,7 +1562,7 @@ VARIABLE _JS-INTRINSICS  0 _JS-INTRINSICS !
     R@ _JS-FLOW-FRAME _JP-CLAUSE R> _JS-PLAN ;
 
 \ Each parser action indexes the word that performs it.
-80 CONSTANT _JS-ACTION-COUNT
+96 CONSTANT _JS-ACTION-COUNT
 CREATE _JS-ACTIONS ( holds: xt( arg ctx -- ) )  _JS-ACTION-COUNT CELLS ALLOT
 _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
 : _JS-ACTION!  ( xt action -- )  CELLS _JS-ACTIONS + ! ;
@@ -1351,6 +1604,18 @@ _JS-ACTIONS _JS-ACTION-COUNT CELLS 0 FILL
 ' _JS-FOROF-LHS _JP-FOROF-LHS _JS-ACTION!
 ' _JQ-ARRAY-SPREAD _JP-ARRAY-SPREAD _JS-ACTION!  ' _JS-SPREAD-ARG _JP-SPREAD-ARG _JS-ACTION!
 ' _JS-OBJ-SPREAD _JP-OBJ-SPREAD _JS-ACTION!
+' _JS-APAT-ELEM _JP-APAT-ELEM _JS-ACTION!   ' _JS-APAT-NEXT _JP-APAT-NEXT _JS-ACTION!
+' _JS-APAT-REST-END _JP-APAT-REST-END _JS-ACTION!   ' _JS-ARRAY-REST-TARGET _JP-ARRAY-REST-TARGET _JS-ACTION!
+' _JS-OPAT-PROP _JP-OPAT-PROP _JS-ACTION!   ' _JS-OPAT-KEY _JP-OPAT-KEY _JS-ACTION!
+' _JS-OPAT-NEXT _JP-OPAT-NEXT _JS-ACTION!   ' _JS-OPAT-REST-END _JP-OPAT-REST-END _JS-ACTION!
+' _JS-OBJ-REST-TARGET _JP-OBJ-REST-TARGET _JS-ACTION!   ' _JS-PAT-TARGET-END _JP-PAT-TARGET-END _JS-ACTION!
+' _JS-PAT-DEFAULT-END _JP-PAT-DEFAULT-END _JS-ACTION!   ' _JS-PAT-NESTED-END _JP-PAT-NESTED-END _JS-ACTION!
+' _JS-PAT-RESTORE _JP-PAT-RESTORE _JS-ACTION!   ' _JS-DECL-PATTERN-END _JP-DECL-PATTERN _JS-ACTION!
+' _JS-ASSIGN-PATTERN-END _JP-ASSIGN-PATTERN _JS-ACTION!   ' _JS-FOROF-PATTERN _JP-FOROF-PATTERN _JS-ACTION!
+' _JQ-CATCH-BODY _JP-CATCH-BODY _JS-ACTION!   ' _JS-PATTERN-PARAM _JP-PATTERN-PARAM _JS-ACTION!
+' _JS-PARAM-PAT-DEFAULT _JP-PARAM-PAT-DEFAULT _JS-ACTION!   ' _JS-PARAM-SEP _JP-PARAM-PATTERN-END _JS-ACTION!
+: _JQ-ASSIGN-START  ( arg ctx -- )  NIP _JS-ASSIGN-PATTERN ;
+' _JQ-ASSIGN-START _JP-ASSIGN-START _JS-ACTION!
 
 \ Tokens, parser tasks and the name table expire with their compilation.
 : _JS-END-COMPILE  ( ctx -- )

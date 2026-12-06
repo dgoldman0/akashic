@@ -160,3 +160,50 @@ S" })" JS+
 ' _JX-ITER-RESULT _JO-ITER-RESULT _JS-OP!   ' _JX-ITER-DONE _JO-ITER-DONE _JS-OP!
 ' _JX-ITER-VALUE _JO-ITER-VALUE _JS-OP!     ' _JX-ITER-CLOSE _JO-ITER-CLOSE _JS-OP!
 ' _JX-ITER-RETURN _JO-ITER-RETURN _JS-OP!  ' _JX-SPREAD-APPEND _JO-SPREAD-APPEND _JS-OP!
+
+\ Destructuring. An array pattern keeps the iterator record below the cells
+\ its elements push (DATA counts them); the record's flag is null once the
+\ iterator is done, so later steps give undefined (C 0) or jump to B (C 1)
+\ without a call. The done key is B of the result instruction, the value key
+\ D of the done one.
+: _JX-DSTEP-NEXT  ( instruction ctx -- )
+    >R DUP _JS-DATA @ DUP 2 + R@ _JS-ITER-CELL DUP @ _JS-V-NULL = IF
+        2DROP DUP _JS-C @ 0= IF 0 R@ _JS-PUSH THEN _JS-B @ R> _JS-PC ! EXIT THEN
+    _JS-V-TRUE SWAP ! NIP DUP 3 + R@ _JS-ITER-CELL @ SWAP 1+ R@ _JS-ITER-CELL @
+    R@ _JS-PUSH-CALLEE 0 FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
+: _JX-DSTEP-DONE  ( instruction ctx -- )
+    >R R@ _JS-POP _JS-TRUTH IF R@ _JS-POP DROP _JS-V-NULL OVER _JS-DATA @ 2 + R@ _JS-ITER-CELL !
+        DUP _JS-C @ 0= IF 0 R@ _JS-PUSH THEN _JS-B @ R> _JS-PC ! EXIT THEN
+    _JS-D @ R@ _JS-POP R> _JS-READ-PROPERTY ;
+: _JX-DSTEP-VALUE  ( instruction ctx -- )  >R _JS-DATA @ 3 + _JS-V-FALSE SWAP R> _JS-ITER-CELL ! ;
+\ The pattern's end closes an iterator that is not done; its handler closes
+\ one whose own step did not raise the exception below which it lies.
+: _JX-PAT-FINISH  ( instruction ctx -- )
+    NIP >R 2 R@ _JS-ITER-CELL @ _JS-V-NULL = IF 0 R> _JS-PUSH EXIT THEN 3 R@ _JS-ITER-CELL @ FALSE R> _JS-CLOSE-ITERATOR ;
+: _JX-PAT-THROW-CLOSE  ( instruction ctx -- )
+    NIP >R 3 R@ _JS-ITER-CELL @ _JS-V-FALSE <> IF 0 R> _JS-PUSH EXIT THEN 4 R@ _JS-ITER-CELL @ TRUE R> _JS-CLOSE-ITERATOR ;
+\ An object pattern's value must be coercible to an object; with a rest
+\ property (DATA 1) an empty record goes below it, whose own properties are
+\ the keys taken, a number key as its string. Each
+\ property's value is GetV of its static key (B) or of the computed key
+\ below; DATA counts the cells above the key or value.
+: _JX-PAT-OBJECT  ( instruction ctx -- )
+    >R R@ _JS-TOP DUP 0= SWAP _JS-V-NULL = OR IF JS-E-TYPE THROW THEN
+    _JS-DATA @ IF R@ _JS-POP JS-OBJECT R@ _JS-NODE R@ _JS-PUSH R@ _JS-PUSH THEN R> DROP ;
+: _JX-GETV  ( instruction ctx -- )  >R DUP _JS-B @ SWAP _JS-DATA @ 1+ R@ _JS-ITER-CELL @ R> _JS-READ-PROPERTY ;
+: _JX-GETV-KEYED  ( instruction ctx -- )
+    >R _JS-DATA @ DUP 1+ R@ _JS-ITER-CELL @ SWAP 2 + R@ _JS-ITER-CELL @ R> _JS-READ-PROPERTY ;
+: _JX-LIST-KEY  ( instruction ctx -- )
+    >R _JS-B @ ?DUP 0= IF R@ _JS-POP THEN DUP _JS-TAG JS-NUMBER = IF R@ _JS-TO-STRING THEN
+    0 SWAP 2 R@ _JS-ITER-CELL @ R> _JS-CREATE-DATA ;
+\ The rest property's object: CopyDataProperties from the value, without
+\ the keys the record holds.
+: _JX-OBJ-REST  ( instruction ctx -- )
+    >R _JS-DATA @ JS-OBJECT R@ _JS-PLAIN SWAP 0 R@ _JS-COPY-DATA-FN R@ _JS-PUSH-CALLEE
+    SWAP R@ _JS-PUSH DUP 4 + R@ _JS-ITER-CELL @ R@ _JS-PUSH 6 + R@ _JS-ITER-CELL @ R@ _JS-PUSH
+    3 FALSE R@ _JS-INVOKE R> _JS-SAFEPOINT ;
+' _JX-DSTEP-NEXT _JO-DSTEP-NEXT _JS-OP!     ' _JX-DSTEP-DONE _JO-DSTEP-DONE _JS-OP!
+' _JX-DSTEP-VALUE _JO-DSTEP-VALUE _JS-OP!   ' _JX-PAT-FINISH _JO-PAT-FINISH _JS-OP!
+' _JX-PAT-THROW-CLOSE _JO-PAT-THROW-CLOSE _JS-OP!   ' _JX-PAT-OBJECT _JO-PAT-OBJECT _JS-OP!
+' _JX-GETV _JO-GETV _JS-OP!   ' _JX-GETV-KEYED _JO-GETV-KEYED _JS-OP!
+' _JX-LIST-KEY _JO-LIST-KEY _JS-OP!   ' _JX-OBJ-REST _JO-OBJ-REST _JS-OP!

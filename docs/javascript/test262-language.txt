@@ -41,3 +41,9 @@ test/language/expressions/array/
 test/language/expressions/call/
 test/language/expressions/new/
 test/language/rest-parameters/
+test/language/expressions/assignment/
+test/language/statements/variable/
+test/language/statements/let/
+test/language/statements/const/
+test/language/statements/for-in/
+test/language/destructuring/

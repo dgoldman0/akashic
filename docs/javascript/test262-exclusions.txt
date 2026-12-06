@@ -2,9 +2,6 @@
 # need: a feature tag, flag or include they declare, a path prefix, or one
 # file. The reason after the colon names the missing facility and the stage
 # that brings it.
-feature destructuring-binding: destructuring (stage 3)
-file test/language/expressions/arrow-function/syntax/arrowparameters-cover-initialize-2.js: destructuring (stage 3)
-feature object-rest: object rest and spread properties (stage 3)
 feature class: classes (stage 4)
 path test/language/computed-property-names/class/: classes (stage 4)
 feature class-fields-private: classes (stage 4)
@@ -227,7 +224,6 @@ file test/language/statements/switch/syntax/redeclaration/function-name-redeclar
 file test/language/statements/switch/syntax/redeclaration/function-name-redeclaration-attempt-with-var.js: block-level function declarations as lexical bindings (Annex B)
 file test/language/statements/switch/syntax/redeclaration/var-name-redeclaration-attempt-with-function.js: block-level function declarations as lexical bindings (Annex B)
 
-file test/language/expressions/optional-chaining/iteration-statement-for-in.js: for-in and for-of (stage 3)
 
 file test/language/expressions/delete/11.4.1-5-a-28-s.js: RegExp (stage 4)
 file test/language/expressions/delete/S11.4.1_A5.js: RegExp (stage 4)
@@ -242,10 +238,6 @@ file test/language/statements/switch/scope-lex-generator.js: generators (stage 4
 
 file test/language/expressions/optional-chaining/optional-call-preserves-this.js: a parenthesized optional chain called as a function keeps its receiver
 
-file test/language/statements/for/head-let-destructuring.js: destructuring (stage 3)
-file test/language/statements/try/scope-catch-block-lex-open.js: destructuring (stage 3)
-file test/language/statements/try/scope-catch-param-lex-open.js: destructuring (stage 3)
-file test/language/statements/try/scope-catch-param-var-none.js: destructuring (stage 3)
 
 file test/language/expressions/arrow-function/lexical-new.target-closure-returned.js: new.target (stage 4)
 file test/language/expressions/arrow-function/lexical-new.target.js: new.target (stage 4)
@@ -518,7 +510,6 @@ file test/built-ins/Object/seal/seal-asyncfunction.js: async functions (stage 4)
 
 file test/built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js: carriage returns kept in function source text (later)
 
-file test/built-ins/Object/setPrototypeOf/bigint.js: destructuring (stage 3)
 
 
 file test/built-ins/Function/15.3.5-1gs.js: function caller and arguments properties (legacy; not planned)
@@ -703,8 +694,6 @@ file test/built-ins/String/prototype/localeCompare/15.5.4.9_CE.js: Unicode norma
 file test/built-ins/String/prototype/normalize/return-normalized-string-from-coerced-form.js: Unicode normalization beyond Latin-1 (needs the Unicode normalization tables; later)
 file test/built-ins/String/prototype/normalize/return-normalized-string-using-default-parameter.js: Unicode normalization beyond Latin-1 (needs the Unicode normalization tables; later)
 file test/built-ins/String/prototype/normalize/return-normalized-string.js: Unicode normalization beyond Latin-1 (needs the Unicode normalization tables; later)
-file test/built-ins/String/prototype/isWellFormed/to-string-primitive.js: destructuring (stage 3)
-file test/built-ins/String/prototype/toWellFormed/to-string-primitive.js: destructuring (stage 3)
 file test/built-ins/String/S15.5.5.1_A4_T1.js: the with statement (legacy; not planned)
 
 file test/built-ins/Array/Symbol.species/length.js: Array's Symbol.species getter (deferred: as an accessor it turns on accessor checks for every read in a context that has an array)
@@ -794,31 +783,106 @@ file test/language/arguments-object/10.6-14-c-4-s.js: the arguments object's cal
 file test/language/arguments-object/10.6-2gs.js: the arguments object's callee property (later)
 file test/language/arguments-object/S10.6_A3_T1.js: the arguments object's callee property (later)
 file test/language/arguments-object/S10.6_A4.js: the arguments object's callee property (later)
-file test/language/arguments-object/unmapped/via-params-dstr.js: destructuring (stage 3)
-file test/language/statements/for-of/body-dstr-assign-error.js: destructuring (stage 3)
-file test/language/statements/for-of/body-dstr-assign.js: destructuring (stage 3)
-file test/language/statements/for-of/head-let-destructuring.js: destructuring (stage 3)
-file test/language/statements/for-of/head-var-bound-names-dup.js: destructuring (stage 3)
-file test/language/statements/for-of/scope-body-lex-close.js: destructuring (stage 3)
-file test/language/statements/for-of/scope-body-lex-open.js: destructuring (stage 3)
-file test/language/statements/for-of/scope-body-var-none.js: destructuring (stage 3)
-file test/language/statements/for-of/scope-head-lex-close.js: destructuring (stage 3)
-file test/language/statements/for-of/scope-head-var-none.js: destructuring (stage 3)
 file test/language/statements/for-of/head-var-bound-names-let.js: let as an identifier in sloppy code
 file test/language/statements/for-of/let-block-with-newline.js: let as an identifier in sloppy code
 file test/language/statements/for-of/let-identifier-with-newline.js: let as an identifier in sloppy code
 file test/language/statements/for-of/iterator-next-result-type.js: RegExp (stage 4)
-file test/language/expressions/function/scope-param-rest-elem-var-close.js: destructuring (stage 3)
-file test/language/expressions/function/scope-param-rest-elem-var-open.js: destructuring (stage 3)
-file test/language/statements/function/scope-param-rest-elem-var-close.js: destructuring (stage 3)
-file test/language/statements/function/scope-param-rest-elem-var-open.js: destructuring (stage 3)
-file test/language/expressions/arrow-function/scope-param-rest-elem-var-close.js: destructuring (stage 3)
-file test/language/expressions/arrow-function/scope-param-rest-elem-var-open.js: destructuring (stage 3)
-file test/language/expressions/object/scope-meth-param-rest-elem-var-close.js: destructuring (stage 3)
-file test/language/expressions/object/scope-meth-param-rest-elem-var-open.js: destructuring (stage 3)
-file test/language/rest-parameters/array-pattern.js: destructuring (stage 3)
-file test/language/rest-parameters/object-pattern.js: destructuring (stage 3)
-file test/built-ins/Array/prototype/toLocaleString/invoke-element-tolocalestring.js: destructuring (stage 3)
 file test/language/expressions/call/eval-strictness-inherit-non-strict.js: the with statement (legacy; not planned)
 file test/language/expressions/call/with-base-obj.js: the with statement (legacy; not planned)
 file test/language/rest-parameters/with-new-target.js: new.target (stage 4)
+file test/language/destructuring/binding/syntax/destructuring-array-parameters-function-arguments-length.js: generators (stage 4)
+file test/language/destructuring/binding/syntax/destructuring-object-parameters-function-arguments-length.js: generators (stage 4)
+file test/language/expressions/arrow-function/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/arrow-function/dstr/dflt-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/arrow-function/dstr/dflt-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/arrow-function/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/assignment/assignment-operator-calls-putvalue-lref--rval-.js: the with statement (legacy; not planned)
+file test/language/expressions/assignment/destructuring/iterator-destructuring-property-reference-target-evaluation-order.js: converting a computed key when assigning rather than when evaluating the reference (later)
+file test/language/expressions/assignment/destructuring/keyed-destructuring-property-reference-target-evaluation-order.js: converting a computed key when assigning rather than when evaluating the reference (later)
+file test/language/expressions/assignment/dstr/array-elem-init-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/array-elem-nested-array-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/array-elem-nested-obj-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/array-elem-target-yield-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/array-rest-nested-array-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/array-rest-nested-obj-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/array-rest-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/obj-id-identifier-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/obj-id-init-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/obj-prop-elem-init-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/obj-prop-elem-target-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/obj-prop-nested-array-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/dstr/obj-prop-nested-obj-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/expressions/assignment/fn-name-lhs-cover.js: a parenthesized target that leaves an anonymous function unnamed (later)
+file test/language/expressions/assignment/S11.13.1_A5_T1.js: the with statement (legacy; not planned)
+file test/language/expressions/assignment/S11.13.1_A5_T2.js: the with statement (legacy; not planned)
+file test/language/expressions/assignment/S11.13.1_A5_T3.js: the with statement (legacy; not planned)
+file test/language/expressions/assignment/S11.13.1_A6_T3.js: the with statement (legacy; not planned)
+file test/language/expressions/assignment/target-member-computed-reference.js: converting a computed key when assigning rather than when evaluating the reference (later)
+file test/language/expressions/assignment/target-member-computed-reference-null.js: converting a computed key when assigning rather than when evaluating the reference (later)
+file test/language/expressions/assignment/target-member-computed-reference-undefined.js: converting a computed key when assigning rather than when evaluating the reference (later)
+file test/language/expressions/assignment/target-super-computed-reference.js: super (stage 4, with classes)
+file test/language/expressions/assignment/target-super-computed-reference-null.js: super (stage 4, with classes)
+file test/language/expressions/assignment/target-super-identifier-reference-null.js: super (stage 4, with classes)
+file test/language/expressions/function/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/function/dstr/dflt-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/function/dstr/dflt-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/function/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/object/dstr/meth-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/object/dstr/meth-dflt-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/object/dstr/meth-dflt-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/expressions/object/dstr/meth-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/const/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/const/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for/dstr/const-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for/dstr/const-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for/dstr/let-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for/dstr/let-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for/dstr/var-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for/dstr/var-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-in/head-const-bound-names-fordecl-tdz.js: a for-in head's names uninitialized while its expression runs (later)
+file test/language/statements/for-in/head-let-bound-names-fordecl-tdz.js: a for-in head's names uninitialized while its expression runs (later)
+file test/language/statements/for-in/head-lhs-cover.js: for-in targets other than a name or pattern (later)
+file test/language/statements/for-in/head-lhs-let.js: let as an identifier in sloppy code
+file test/language/statements/for-in/head-lhs-member.js: for-in targets other than a name or pattern (later)
+file test/language/statements/for-in/head-var-bound-names-let.js: let as an identifier in sloppy code
+file test/language/statements/for-in/identifier-let-allowed-as-lefthandside-expression-not-strict.js: let as an identifier in sloppy code
+file test/language/statements/for-in/let-block-with-newline.js: let as an identifier in sloppy code
+file test/language/statements/for-in/let-identifier-with-newline.js: let as an identifier in sloppy code
+file test/language/statements/for-in/scope-body-lex-open.js: the separate scope a for-in or for-of head gives its expression and pattern (later)
+file test/language/statements/for-in/scope-head-lex-close.js: the separate scope a for-in or for-of head gives its expression and pattern (later)
+file test/language/statements/for-in/scope-head-lex-open.js: the separate scope a for-in or for-of head gives its expression and pattern (later)
+file test/language/statements/for-of/dstr/array-elem-init-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/array-elem-nested-array-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/array-elem-nested-obj-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/array-elem-target-yield-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/array-rest-nested-array-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/array-rest-nested-obj-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/array-rest-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/const-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-of/dstr/const-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-of/dstr/let-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-of/dstr/let-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-of/dstr/obj-id-identifier-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/obj-id-init-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/obj-prop-elem-init-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/obj-prop-elem-target-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/obj-prop-nested-array-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/obj-prop-nested-obj-yield-ident-valid.js: yield and await as identifiers in sloppy code
+file test/language/statements/for-of/dstr/var-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-of/dstr/var-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/for-of/scope-body-lex-open.js: the separate scope a for-in or for-of head gives its expression and pattern (later)
+file test/language/statements/for-of/scope-head-lex-close.js: the separate scope a for-in or for-of head gives its expression and pattern (later)
+file test/language/statements/function/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/function/dstr/dflt-ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/function/dstr/dflt-obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/function/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/let/block-local-closure-set-before-initialization.js: a closure's write to a let binding before its initialization (later)
+file test/language/statements/let/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/let/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/let/syntax/escaped-let.js: let as an identifier in sloppy code
+file test/language/statements/try/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/try/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/try/scope-catch-block-lex-open.js: a catch parameter's scope apart from its block (later)
+file test/language/statements/variable/binding-resolution.js: the with statement (legacy; not planned)
+file test/language/statements/variable/dstr/ary-ptrn-elem-id-init-fn-name-class.js: classes (stage 4)
+file test/language/statements/variable/dstr/obj-ptrn-id-init-fn-name-class.js: classes (stage 4)
