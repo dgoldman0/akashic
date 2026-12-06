@@ -1,0 +1,29 @@
+{
+  "e2fsck": {
+    "output": "Warning: skipping journal recovery because doing a read-only filesystem check.\nPass 1: Checking inodes, blocks, and sizes\nPass 2: Checking directory structure\nPass 3: Checking directory connectivity\nPass 4: Checking reference counts\nPass 5: Checking group summary information\nAKASHIC-USER: 66/4096 files (1.5% non-contiguous), 6584/65536 blocks\ne2fsck 1.47.0 (5-Feb-2023)\n",
+    "returncode": 0
+  },
+  "image": "/dev/shm/akashic-radio-live-input/desktop/physical-desktop-pdjpzp0b/desktop-user.img",
+  "image_bytes": 67108864,
+  "journal": {
+    "needs_recovery": true,
+    "start": "0"
+  },
+  "paths": {
+    "/documents/large.txt": {
+      "bytes": null,
+      "debugfs": [
+        "/documents/large.txt: File not found by ext2_lookup "
+      ],
+      "expected": "absent",
+      "found": "absent"
+    },
+    "/documents/notes.txt": {
+      "bytes": 2976,
+      "debugfs": [],
+      "expected": "4ac5dee396d2f542e739e8e1afb751718eccf5fed2b43fd7ba78190f1c27e762",
+      "found": "4ac5dee396d2f542e739e8e1afb751718eccf5fed2b43fd7ba78190f1c27e762"
+    }
+  },
+  "problems": []
+}

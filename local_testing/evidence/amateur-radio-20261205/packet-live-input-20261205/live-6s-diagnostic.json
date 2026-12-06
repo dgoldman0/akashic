@@ -1,0 +1,113 @@
+{
+  "blocks": 594,
+  "capture_gap_frames": 2880,
+  "clean_pass": false,
+  "clock_restarts": 0,
+  "completion_ns": {
+    "maximum": 78753634,
+    "mean": 2160132,
+    "p99": 3074104
+  },
+  "duration_s": 6,
+  "expected_packet_sha256": "35828c4b384026c4097b98c06056d2f7b28b419da2156fec211d64c71e0f4e15",
+  "first_10ms_misses": [
+    [
+      100,
+      77189769,
+      78753634
+    ],
+    [
+      101,
+      68762205,
+      70120866
+    ]
+  ],
+  "frames_per_block": 480,
+  "gaps": [
+    [
+      48960,
+      2880
+    ]
+  ],
+  "graph_xrun_ticks": 0,
+  "handoff_ns": {
+    "graph_to_native_send": {
+      "maximum": 434821,
+      "mean": 145708,
+      "p99": 327192
+    },
+    "reader_to_guest": {
+      "maximum": 77067387,
+      "mean": 366563,
+      "p99": 269821
+    },
+    "service_cpu": {
+      "maximum": 3848258,
+      "mean": 1575187,
+      "p99": 2569922
+    },
+    "socket_to_reader": {
+      "maximum": 200106,
+      "mean": 67825,
+      "p99": 172176
+    }
+  },
+  "interrupted": true,
+  "late_handoffs": [
+    {
+      "block": 100,
+      "completion_ns": 78753634,
+      "graph_to_native_send": 88822,
+      "reader_to_guest": 77067387,
+      "service_cpu": 1561189,
+      "service_off_cpu_ns": 2676,
+      "socket_to_reader": 33560
+    },
+    {
+      "block": 101,
+      "completion_ns": 70120866,
+      "graph_to_native_send": 70929,
+      "reader_to_guest": 68647019,
+      "service_cpu": 1358013,
+      "service_off_cpu_ns": 648,
+      "socket_to_reader": 44257
+    }
+  ],
+  "missed_10ms_deadlines": 2,
+  "packet_delivery_sample_limits": [
+    171360
+  ],
+  "packet_match": true,
+  "packets_expected": 1,
+  "packets_received": 1,
+  "packets_sent": 2,
+  "pcm_sha256": "1efc1d0933d8495e3345a10e33d903008aa2fe8bb91e9998df9b3b3232fd957c",
+  "processed_through": 288000,
+  "queue_capacity_frames": 960,
+  "queue_peak_frames": 960,
+  "rate_hz": 48000,
+  "received_packet_sha256": "35828c4b384026c4097b98c06056d2f7b28b419da2156fec211d64c71e0f4e15",
+  "service_ns": {
+    "maximum": 3852055,
+    "mean": 1580036,
+    "p99": 2573641
+  },
+  "station_mailbox_replies": 6,
+  "trace_columns_ns": [
+    "wait",
+    "service",
+    "completion",
+    "graph_to_native_send",
+    "socket_to_reader",
+    "reader_to_guest",
+    "service_cpu"
+  ],
+  "trace_sha256": "5bdea7909e7949cdc15a9d88598224136495753270df15a1724e46af407e784b",
+  "transmitted_packet_sha256": "4634e376f9e4b29cebdd80af710e2443f3a11ff147fda8f13bbb7d50fefd5383",
+  "transport_dropped_frames": 0,
+  "wake_ns": {
+    "maximum": 77189769,
+    "mean": 580096,
+    "p99": 615438
+  }
+}

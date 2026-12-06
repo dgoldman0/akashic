@@ -2,8 +2,7 @@
 
 Base plan adopted 2026-12-04. The stage order, library ownership and first
 packet exchange are settled. Radio is a development track of its own, outside
-Fantasy Engine's first release; `fantasy-engine/dev/ideas/amateur-radio.md`
-records the track.
+Fantasy Engine's first release.
 
 An operator should be able to take Leviathan to a station, receive a packet,
 inspect what the other station sent, reply and find the contact in the log
@@ -150,7 +149,7 @@ point. Register guest fixtures with Fantasy Engine’s test selector so a
 second checkout can reproduce the result.
 [Dire Wolf generator](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/gen_packets.c) · [Dire Wolf decoder](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/atest.c) · [Dire Wolf KISS interface](https://raw.githubusercontent.com/wb2osz/direwolf/1.7/src/kiss_frame.c)
 
-Physical audio, transmitter keying and sustained recording under load remain to be qualified. The guides describe what each built piece does and how it was checked: [packet radio](packet-radio.md), [packet monitor](packet-monitor.md) and [APRS station](aprs-station.md). Fantasy Engine's `dev/radio/qualification.md` records the cross-machine checks and their runs.
+Physical audio, transmitter keying and sustained recording under load remain to be qualified. The guides describe what each built piece does and how it was checked: [packet radio](packet-radio.md), [packet monitor](packet-monitor.md) and [APRS station](aprs-station.md). [The amateur radio records](../../local_testing/evidence/amateur-radio-20261205.md) hold the cross-machine checks and their runs.
 
 ## Stage 3. High-level communications
 

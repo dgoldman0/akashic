@@ -1,0 +1,900 @@
+{
+  "core_hz": 100000000,
+  "counter_bracket_cycles": 25,
+  "inputs": [
+    {
+      "long_frame_start": 154667,
+      "long_seed": 262204,
+      "long_snr_db": 18.000005775682425,
+      "mode": "clean",
+      "packet_sha256": "a02c4789bec3f6811931fdcdf2eeb2072d7238153f3038f8c15795b5cc20b14c",
+      "pcm_sha256": "b1cb19d342f458bf0b797dd76398195c1c36be445e9b1623be845d1c38d7ffed",
+      "rate": 48000,
+      "reference_pcm_sha256": "0bfbb2aabaf1f3e887e1fc5d17c0e4a4a9d1e92b00903bdbc6fe11235c069377",
+      "reference_seed": 262202,
+      "reference_snr_db": 17.999991470336248,
+      "trailing_pad_samples": 3
+    },
+    {
+      "long_frame_start": 154667,
+      "long_seed": 262204,
+      "long_snr_db": 18.000005775682425,
+      "mode": "noise",
+      "packet_sha256": "a02c4789bec3f6811931fdcdf2eeb2072d7238153f3038f8c15795b5cc20b14c",
+      "pcm_sha256": "e35119f6aa42e8693d2720042ebe584f73be542d4baf277fcff1b84ad4779f7a",
+      "rate": 48000,
+      "reference_pcm_sha256": "0bfbb2aabaf1f3e887e1fc5d17c0e4a4a9d1e92b00903bdbc6fe11235c069377",
+      "reference_seed": 262202,
+      "reference_snr_db": 17.999991470336248,
+      "trailing_pad_samples": 3
+    },
+    {
+      "long_frame_start": 142118,
+      "long_seed": 262204,
+      "long_snr_db": 17.99999890269467,
+      "mode": "clean",
+      "packet_sha256": "a02c4789bec3f6811931fdcdf2eeb2072d7238153f3038f8c15795b5cc20b14c",
+      "pcm_sha256": "36acf37dc5c382a88f003f999bcdd784a16f620830ef443754126011b3f94fd0",
+      "rate": 44100,
+      "reference_pcm_sha256": "3f4a0b3ccc18f7e7941102bc18dab3984b7f2713fdd77efe39d3229a9f836333",
+      "reference_seed": 262202,
+      "reference_snr_db": 18.000002395729254,
+      "trailing_pad_samples": 415
+    },
+    {
+      "long_frame_start": 142118,
+      "long_seed": 262204,
+      "long_snr_db": 17.99999890269467,
+      "mode": "noise",
+      "packet_sha256": "a02c4789bec3f6811931fdcdf2eeb2072d7238153f3038f8c15795b5cc20b14c",
+      "pcm_sha256": "576cfa5ba35c12a392efe21fe14b19c1e9621d9364184fc8bd88eb43db48ba16",
+      "rate": 44100,
+      "reference_pcm_sha256": "3f4a0b3ccc18f7e7941102bc18dab3984b7f2713fdd77efe39d3229a9f836333",
+      "reference_seed": 262202,
+      "reference_snr_db": 18.000002395729254,
+      "trailing_pad_samples": 415
+    }
+  ],
+  "runs": [
+    {
+      "blocks": 5180,
+      "blocks_over_budget": 1262,
+      "budget_cycles": 100000,
+      "delivery_blocks_over_budget": 11,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 101044,
+      "late_with_carry": 1627,
+      "longest_late_streak": 14,
+      "mean_cycles": 99479.10386100387,
+      "meets_every_deadline": false,
+      "mode": "clean",
+      "ordinary_blocks_over_budget": 1251,
+      "ordinary_worst_cycles": 101397,
+      "p99_cycles": 101368,
+      "packets": [
+        {
+          "block": 308,
+          "cycles": 114501,
+          "frame": 0,
+          "octets": 31,
+          "sample": 14817
+        },
+        {
+          "block": 630,
+          "cycles": 114501,
+          "frame": 1,
+          "octets": 31,
+          "sample": 30256
+        },
+        {
+          "block": 952,
+          "cycles": 114501,
+          "frame": 2,
+          "octets": 31,
+          "sample": 45736
+        },
+        {
+          "block": 1275,
+          "cycles": 114645,
+          "frame": 3,
+          "octets": 31,
+          "sample": 61217
+        },
+        {
+          "block": 1597,
+          "cycles": 115030,
+          "frame": 4,
+          "octets": 31,
+          "sample": 76656
+        },
+        {
+          "block": 1918,
+          "cycles": 114501,
+          "frame": 5,
+          "octets": 31,
+          "sample": 92096
+        },
+        {
+          "block": 2240,
+          "cycles": 114501,
+          "frame": 6,
+          "octets": 31,
+          "sample": 107536
+        },
+        {
+          "block": 2562,
+          "cycles": 115030,
+          "frame": 7,
+          "octets": 31,
+          "sample": 122976
+        },
+        {
+          "block": 2883,
+          "cycles": 114501,
+          "frame": 8,
+          "octets": 31,
+          "sample": 138416
+        },
+        {
+          "block": 3206,
+          "cycles": 114501,
+          "frame": 9,
+          "octets": 31,
+          "sample": 153898
+        },
+        {
+          "block": 5163,
+          "cycles": 115820,
+          "frame": 10,
+          "octets": 272,
+          "sample": 247867
+        }
+      ],
+      "peak_debt_block": 5163,
+      "peak_debt_cycles": 15820,
+      "period_ms": 1,
+      "rate": 48000,
+      "samples": 248640,
+      "total_cycles": 515301758,
+      "trace_offset_bytes": 0,
+      "trace_sha256": "dc1765664b686b1077ed73a60493997047fa0fa97d23963bf41f84c28210698f",
+      "worst_block": 5163,
+      "worst_cycles": 115820
+    },
+    {
+      "blocks": 518,
+      "blocks_over_budget": 0,
+      "budget_cycles": 1000000,
+      "delivery_blocks_over_budget": 0,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 950999,
+      "late_with_carry": 0,
+      "longest_late_streak": 0,
+      "mean_cycles": 956667.0386100386,
+      "meets_every_deadline": true,
+      "mode": "clean",
+      "ordinary_blocks_over_budget": 0,
+      "ordinary_worst_cycles": 959162,
+      "p99_cycles": 967658,
+      "packets": [
+        {
+          "block": 30,
+          "cycles": 971903,
+          "frame": 0,
+          "octets": 31,
+          "sample": 14817
+        },
+        {
+          "block": 63,
+          "cycles": 965751,
+          "frame": 1,
+          "octets": 31,
+          "sample": 30256
+        },
+        {
+          "block": 95,
+          "cycles": 967658,
+          "frame": 2,
+          "octets": 31,
+          "sample": 45736
+        },
+        {
+          "block": 127,
+          "cycles": 968209,
+          "frame": 3,
+          "octets": 31,
+          "sample": 61217
+        },
+        {
+          "block": 159,
+          "cycles": 970401,
+          "frame": 4,
+          "octets": 31,
+          "sample": 76656
+        },
+        {
+          "block": 191,
+          "cycles": 971730,
+          "frame": 5,
+          "octets": 31,
+          "sample": 92096
+        },
+        {
+          "block": 224,
+          "cycles": 965751,
+          "frame": 6,
+          "octets": 31,
+          "sample": 107536
+        },
+        {
+          "block": 256,
+          "cycles": 967051,
+          "frame": 7,
+          "octets": 31,
+          "sample": 122976
+        },
+        {
+          "block": 288,
+          "cycles": 967139,
+          "frame": 8,
+          "octets": 31,
+          "sample": 138416
+        },
+        {
+          "block": 320,
+          "cycles": 968787,
+          "frame": 9,
+          "octets": 31,
+          "sample": 153898
+        },
+        {
+          "block": 516,
+          "cycles": 967207,
+          "frame": 10,
+          "octets": 272,
+          "sample": 247867
+        }
+      ],
+      "peak_debt_block": null,
+      "peak_debt_cycles": 0,
+      "period_ms": 10,
+      "rate": 48000,
+      "samples": 248640,
+      "total_cycles": 495553526,
+      "trace_offset_bytes": 82880,
+      "trace_sha256": "a16b818d240a3e090fa5d7b052d5635b2c304dc27707bcdf4353bd9dee6064b7",
+      "worst_block": 30,
+      "worst_cycles": 971903
+    },
+    {
+      "blocks": 5180,
+      "blocks_over_budget": 1263,
+      "budget_cycles": 100000,
+      "delivery_blocks_over_budget": 11,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 101485,
+      "late_with_carry": 1635,
+      "longest_late_streak": 13,
+      "mean_cycles": 99482.39092664093,
+      "meets_every_deadline": false,
+      "mode": "noise",
+      "ordinary_blocks_over_budget": 1252,
+      "ordinary_worst_cycles": 101685,
+      "p99_cycles": 101368,
+      "packets": [
+        {
+          "block": 308,
+          "cycles": 114501,
+          "frame": 0,
+          "octets": 31,
+          "sample": 14817
+        },
+        {
+          "block": 630,
+          "cycles": 114501,
+          "frame": 1,
+          "octets": 31,
+          "sample": 30256
+        },
+        {
+          "block": 952,
+          "cycles": 114501,
+          "frame": 2,
+          "octets": 31,
+          "sample": 45736
+        },
+        {
+          "block": 1275,
+          "cycles": 114501,
+          "frame": 3,
+          "octets": 31,
+          "sample": 61216
+        },
+        {
+          "block": 1597,
+          "cycles": 115030,
+          "frame": 4,
+          "octets": 31,
+          "sample": 76656
+        },
+        {
+          "block": 1918,
+          "cycles": 114501,
+          "frame": 5,
+          "octets": 31,
+          "sample": 92096
+        },
+        {
+          "block": 2240,
+          "cycles": 114501,
+          "frame": 6,
+          "octets": 31,
+          "sample": 107536
+        },
+        {
+          "block": 2562,
+          "cycles": 115030,
+          "frame": 7,
+          "octets": 31,
+          "sample": 122976
+        },
+        {
+          "block": 2883,
+          "cycles": 114501,
+          "frame": 8,
+          "octets": 31,
+          "sample": 138416
+        },
+        {
+          "block": 3206,
+          "cycles": 114501,
+          "frame": 9,
+          "octets": 31,
+          "sample": 153898
+        },
+        {
+          "block": 5163,
+          "cycles": 115820,
+          "frame": 10,
+          "octets": 272,
+          "sample": 247866
+        }
+      ],
+      "peak_debt_block": 5163,
+      "peak_debt_cycles": 15820,
+      "period_ms": 1,
+      "rate": 48000,
+      "samples": 248640,
+      "total_cycles": 515318785,
+      "trace_offset_bytes": 91168,
+      "trace_sha256": "af5ba55adb962779062bb3f401859dff3e461fdc81b359d1bf78fa0fa466c274",
+      "worst_block": 5163,
+      "worst_cycles": 115820
+    },
+    {
+      "blocks": 518,
+      "blocks_over_budget": 0,
+      "budget_cycles": 1000000,
+      "delivery_blocks_over_budget": 0,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 951440,
+      "late_with_carry": 0,
+      "longest_late_streak": 0,
+      "mean_cycles": 956699.9092664092,
+      "meets_every_deadline": true,
+      "mode": "noise",
+      "ordinary_blocks_over_budget": 0,
+      "ordinary_worst_cycles": 959652,
+      "p99_cycles": 967658,
+      "packets": [
+        {
+          "block": 30,
+          "cycles": 971903,
+          "frame": 0,
+          "octets": 31,
+          "sample": 14817
+        },
+        {
+          "block": 63,
+          "cycles": 965751,
+          "frame": 1,
+          "octets": 31,
+          "sample": 30256
+        },
+        {
+          "block": 95,
+          "cycles": 967658,
+          "frame": 2,
+          "octets": 31,
+          "sample": 45736
+        },
+        {
+          "block": 127,
+          "cycles": 968209,
+          "frame": 3,
+          "octets": 31,
+          "sample": 61216
+        },
+        {
+          "block": 159,
+          "cycles": 970401,
+          "frame": 4,
+          "octets": 31,
+          "sample": 76656
+        },
+        {
+          "block": 191,
+          "cycles": 971730,
+          "frame": 5,
+          "octets": 31,
+          "sample": 92096
+        },
+        {
+          "block": 224,
+          "cycles": 965751,
+          "frame": 6,
+          "octets": 31,
+          "sample": 107536
+        },
+        {
+          "block": 256,
+          "cycles": 967051,
+          "frame": 7,
+          "octets": 31,
+          "sample": 122976
+        },
+        {
+          "block": 288,
+          "cycles": 967139,
+          "frame": 8,
+          "octets": 31,
+          "sample": 138416
+        },
+        {
+          "block": 320,
+          "cycles": 968787,
+          "frame": 9,
+          "octets": 31,
+          "sample": 153898
+        },
+        {
+          "block": 516,
+          "cycles": 967207,
+          "frame": 10,
+          "octets": 272,
+          "sample": 247866
+        }
+      ],
+      "peak_debt_block": null,
+      "peak_debt_cycles": 0,
+      "period_ms": 10,
+      "rate": 48000,
+      "samples": 248640,
+      "total_cycles": 495570553,
+      "trace_offset_bytes": 174048,
+      "trace_sha256": "b88e1b5c03670bc7f23c9735242210f0e0c7ab13c2f3d4a75bc992509e520246",
+      "worst_block": 30,
+      "worst_cycles": 971903
+    },
+    {
+      "blocks": 5190,
+      "blocks_over_budget": 11,
+      "budget_cycles": 100000,
+      "delivery_blocks_over_budget": 11,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 93132,
+      "late_with_carry": 11,
+      "longest_late_streak": 1,
+      "mean_cycles": 91863.5894026975,
+      "meets_every_deadline": false,
+      "mode": "clean",
+      "ordinary_blocks_over_budget": 0,
+      "ordinary_worst_cycles": 94658,
+      "p99_cycles": 94226,
+      "packets": [
+        {
+          "block": 308,
+          "cycles": 106685,
+          "frame": 0,
+          "octets": 31,
+          "sample": 13614
+        },
+        {
+          "block": 630,
+          "cycles": 106832,
+          "frame": 1,
+          "octets": 31,
+          "sample": 27800
+        },
+        {
+          "block": 952,
+          "cycles": 107792,
+          "frame": 2,
+          "octets": 31,
+          "sample": 42024
+        },
+        {
+          "block": 1275,
+          "cycles": 106829,
+          "frame": 3,
+          "octets": 31,
+          "sample": 56247
+        },
+        {
+          "block": 1597,
+          "cycles": 107214,
+          "frame": 4,
+          "octets": 31,
+          "sample": 70432
+        },
+        {
+          "block": 1918,
+          "cycles": 106685,
+          "frame": 5,
+          "octets": 31,
+          "sample": 84618
+        },
+        {
+          "block": 2240,
+          "cycles": 106832,
+          "frame": 6,
+          "octets": 31,
+          "sample": 98805
+        },
+        {
+          "block": 2562,
+          "cycles": 107214,
+          "frame": 7,
+          "octets": 31,
+          "sample": 112991
+        },
+        {
+          "block": 2883,
+          "cycles": 106685,
+          "frame": 8,
+          "octets": 31,
+          "sample": 127175
+        },
+        {
+          "block": 3206,
+          "cycles": 106829,
+          "frame": 9,
+          "octets": 31,
+          "sample": 141399
+        },
+        {
+          "block": 5164,
+          "cycles": 106900,
+          "frame": 10,
+          "octets": 272,
+          "sample": 227746
+        }
+      ],
+      "peak_debt_block": 952,
+      "peak_debt_cycles": 7792,
+      "period_ms": 1,
+      "rate": 44100,
+      "samples": 228879,
+      "total_cycles": 476772029,
+      "trace_offset_bytes": 182336,
+      "trace_sha256": "9d39ca3de5fade530a31a652337d7cc6350b53d42cfdff369f594ed6eb140ced",
+      "worst_block": 952,
+      "worst_cycles": 107792
+    },
+    {
+      "blocks": 519,
+      "blocks_over_budget": 0,
+      "budget_cycles": 1000000,
+      "delivery_blocks_over_budget": 0,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 874694,
+      "late_with_carry": 0,
+      "longest_late_streak": 0,
+      "mean_cycles": 880511.8940269749,
+      "meets_every_deadline": true,
+      "mode": "clean",
+      "ordinary_blocks_over_budget": 0,
+      "ordinary_worst_cycles": 883215,
+      "p99_cycles": 891608,
+      "packets": [
+        {
+          "block": 30,
+          "cycles": 895841,
+          "frame": 0,
+          "octets": 31,
+          "sample": 13614
+        },
+        {
+          "block": 63,
+          "cycles": 889689,
+          "frame": 1,
+          "octets": 31,
+          "sample": 27800
+        },
+        {
+          "block": 95,
+          "cycles": 891452,
+          "frame": 2,
+          "octets": 31,
+          "sample": 42024
+        },
+        {
+          "block": 127,
+          "cycles": 892003,
+          "frame": 3,
+          "octets": 31,
+          "sample": 56247
+        },
+        {
+          "block": 159,
+          "cycles": 894195,
+          "frame": 4,
+          "octets": 31,
+          "sample": 70432
+        },
+        {
+          "block": 191,
+          "cycles": 895956,
+          "frame": 5,
+          "octets": 31,
+          "sample": 84618
+        },
+        {
+          "block": 224,
+          "cycles": 889689,
+          "frame": 6,
+          "octets": 31,
+          "sample": 98805
+        },
+        {
+          "block": 256,
+          "cycles": 890845,
+          "frame": 7,
+          "octets": 31,
+          "sample": 112991
+        },
+        {
+          "block": 288,
+          "cycles": 890789,
+          "frame": 8,
+          "octets": 31,
+          "sample": 127175
+        },
+        {
+          "block": 320,
+          "cycles": 892722,
+          "frame": 9,
+          "octets": 31,
+          "sample": 141399
+        },
+        {
+          "block": 516,
+          "cycles": 891608,
+          "frame": 10,
+          "octets": 272,
+          "sample": 227746
+        }
+      ],
+      "peak_debt_block": null,
+      "peak_debt_cycles": 0,
+      "period_ms": 10,
+      "rate": 44100,
+      "samples": 228879,
+      "total_cycles": 456985673,
+      "trace_offset_bytes": 265376,
+      "trace_sha256": "bfe547359ea1a6afd779049fdbcd9fbdc3be594298124f1e2067b903380dbce7",
+      "worst_block": 191,
+      "worst_cycles": 895956
+    },
+    {
+      "blocks": 5190,
+      "blocks_over_budget": 11,
+      "budget_cycles": 100000,
+      "delivery_blocks_over_budget": 11,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 93573,
+      "late_with_carry": 11,
+      "longest_late_streak": 1,
+      "mean_cycles": 91865.24007707128,
+      "meets_every_deadline": false,
+      "mode": "noise",
+      "ordinary_blocks_over_budget": 0,
+      "ordinary_worst_cycles": 94960,
+      "p99_cycles": 94226,
+      "packets": [
+        {
+          "block": 308,
+          "cycles": 106685,
+          "frame": 0,
+          "octets": 31,
+          "sample": 13614
+        },
+        {
+          "block": 630,
+          "cycles": 106832,
+          "frame": 1,
+          "octets": 31,
+          "sample": 27800
+        },
+        {
+          "block": 952,
+          "cycles": 107792,
+          "frame": 2,
+          "octets": 31,
+          "sample": 42023
+        },
+        {
+          "block": 1275,
+          "cycles": 106829,
+          "frame": 3,
+          "octets": 31,
+          "sample": 56247
+        },
+        {
+          "block": 1597,
+          "cycles": 107214,
+          "frame": 4,
+          "octets": 31,
+          "sample": 70432
+        },
+        {
+          "block": 1918,
+          "cycles": 106685,
+          "frame": 5,
+          "octets": 31,
+          "sample": 84619
+        },
+        {
+          "block": 2240,
+          "cycles": 106832,
+          "frame": 6,
+          "octets": 31,
+          "sample": 98805
+        },
+        {
+          "block": 2562,
+          "cycles": 107214,
+          "frame": 7,
+          "octets": 31,
+          "sample": 112990
+        },
+        {
+          "block": 2883,
+          "cycles": 106685,
+          "frame": 8,
+          "octets": 31,
+          "sample": 127175
+        },
+        {
+          "block": 3206,
+          "cycles": 106829,
+          "frame": 9,
+          "octets": 31,
+          "sample": 141400
+        },
+        {
+          "block": 5164,
+          "cycles": 106900,
+          "frame": 10,
+          "octets": 272,
+          "sample": 227746
+        }
+      ],
+      "peak_debt_block": 952,
+      "peak_debt_cycles": 7792,
+      "period_ms": 1,
+      "rate": 44100,
+      "samples": 228879,
+      "total_cycles": 476780596,
+      "trace_offset_bytes": 273680,
+      "trace_sha256": "a4c731f59f0bfa15bb486e7e64f01b3aca2539a59ff6111a7d7333c1005c76bc",
+      "worst_block": 952,
+      "worst_cycles": 107792
+    },
+    {
+      "blocks": 519,
+      "blocks_over_budget": 0,
+      "budget_cycles": 1000000,
+      "delivery_blocks_over_budget": 0,
+      "final_debt_cycles": 0,
+      "first_block_cycles": 876502,
+      "late_with_carry": 0,
+      "longest_late_streak": 0,
+      "mean_cycles": 880528.4007707129,
+      "meets_every_deadline": true,
+      "mode": "noise",
+      "ordinary_blocks_over_budget": 0,
+      "ordinary_worst_cycles": 883244,
+      "p99_cycles": 891608,
+      "packets": [
+        {
+          "block": 30,
+          "cycles": 895841,
+          "frame": 0,
+          "octets": 31,
+          "sample": 13614
+        },
+        {
+          "block": 63,
+          "cycles": 889689,
+          "frame": 1,
+          "octets": 31,
+          "sample": 27800
+        },
+        {
+          "block": 95,
+          "cycles": 891452,
+          "frame": 2,
+          "octets": 31,
+          "sample": 42023
+        },
+        {
+          "block": 127,
+          "cycles": 892003,
+          "frame": 3,
+          "octets": 31,
+          "sample": 56247
+        },
+        {
+          "block": 159,
+          "cycles": 894195,
+          "frame": 4,
+          "octets": 31,
+          "sample": 70432
+        },
+        {
+          "block": 191,
+          "cycles": 895668,
+          "frame": 5,
+          "octets": 31,
+          "sample": 84619
+        },
+        {
+          "block": 224,
+          "cycles": 889689,
+          "frame": 6,
+          "octets": 31,
+          "sample": 98805
+        },
+        {
+          "block": 256,
+          "cycles": 890845,
+          "frame": 7,
+          "octets": 31,
+          "sample": 112990
+        },
+        {
+          "block": 288,
+          "cycles": 890789,
+          "frame": 8,
+          "octets": 31,
+          "sample": 127175
+        },
+        {
+          "block": 320,
+          "cycles": 892722,
+          "frame": 9,
+          "octets": 31,
+          "sample": 141400
+        },
+        {
+          "block": 516,
+          "cycles": 891608,
+          "frame": 10,
+          "octets": 272,
+          "sample": 227746
+        }
+      ],
+      "peak_debt_block": null,
+      "peak_debt_cycles": 0,
+      "period_ms": 10,
+      "rate": 44100,
+      "samples": 228879,
+      "total_cycles": 456994240,
+      "trace_offset_bytes": 356720,
+      "trace_sha256": "9b8e6b71ca65e2940968eaeb30e7b969362cbaa16f259d2c42c35ae919482d1a",
+      "worst_block": 30,
+      "worst_cycles": 895841
+    }
+  ]
+}

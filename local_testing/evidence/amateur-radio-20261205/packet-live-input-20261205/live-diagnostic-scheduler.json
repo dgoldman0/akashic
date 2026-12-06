@@ -1,0 +1,100 @@
+{
+  "kernel": "6.8.0-147-generic",
+  "architecture": "x86_64",
+  "pipewire": [
+    "pipewire",
+    "Compiled with libpipewire 1.0.5",
+    "Linked with libpipewire 1.0.5"
+  ],
+  "threads": {
+    "station": [
+      {
+        "thread": "python3",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      },
+      {
+        "thread": "python3",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      }
+    ],
+    "capture": [
+      {
+        "thread": "mp64-pw-capture",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      },
+      {
+        "thread": "pw-data-loop",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      }
+    ],
+    "pipewire": [
+      {
+        "thread": "pipewire",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      },
+      {
+        "thread": "pw-data-loop",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      }
+    ],
+    "pw-cat": [
+      {
+        "thread": "pw-cat",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      },
+      {
+        "thread": "module-rt",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 0,
+        "reset_on_fork": false
+      },
+      {
+        "thread": "pw-data-loop",
+        "policy": "SCHED_OTHER",
+        "nice": 0,
+        "rt_priority": 0,
+        "allowed_cpus": 16,
+        "policy_id": 1073741824,
+        "reset_on_fork": true
+      }
+    ]
+  }
+}

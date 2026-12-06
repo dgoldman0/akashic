@@ -1,0 +1,85 @@
+{
+  "action_delay_seconds": 0.75,
+  "akashic": {
+    "head": "dae9389e5fa2383153c1654ea210c97469d5206b",
+    "root": "/dev/shm/akashic-radio-live-input/akashic",
+    "status": "",
+    "tree": "55e35cd3b40edc4e58036be6192b447dc330def0"
+  },
+  "backend": "simulator",
+  "every_frame_checks": false,
+  "executor": "native",
+  "fallback_fonts": [
+    {
+      "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+      "sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf",
+      "sha256": "436900d5ad77d33e4234247f3076eaecd25b92b9bea0519514f684140e3566a7"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+      "sha256": "504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+      "sha256": "24b615ceb7d50a2c09060664ca9e24a160c9beb6bfca0563e8359369a4bc0993"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+      "sha256": "876598db5f1e3bef2bc77c4d94c5b0d5d2c1620be4878a06f18fb5434e331688"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/noto/NotoSansMath-Regular.ttf",
+      "sha256": "8242bd1e55368b27e32455260754cf9aa58f3ad7ea80664b66c21f1b09910d6c"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+      "sha256": "93cdc4ee9aa40e2afceecc63da0ca05ec7aab4bec991ece51a6b52389f48a477"
+    }
+  ],
+  "font": "/dev/shm/akashic-radio-live-input/akashic/assets/fonts/DejaVuSansMono.ttf",
+  "font_sha256": "b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c582",
+  "font_size": 18,
+  "full_cores": null,
+  "hold_seconds": 10,
+  "keep_module_source": false,
+  "kind": "canonical-physical-desktop-acceptance",
+  "launcher_sha256": "a2984afd0f68aec0be68abe73016e4ac290764cb0b754b9fb63012af9ff58064",
+  "linked": false,
+  "megapad": {
+    "head": "f7175a25dcd274207caf675b0e184e88410db3f5",
+    "root": "/dev/shm/akashic-radio-live-input/megapad",
+    "status": "",
+    "tree": "12835a356c680e7dfd071c1327873270759af403"
+  },
+  "native_extension": "/dev/shm/akashic-radio-live-input/megapad/_megaforth_native.cpython-313-x86_64-linux-gnu.so",
+  "native_sha256": "33fd69d8be9cab77fd9fff9d8b294d246512de8111d55c5ca4ecebf262d07627",
+  "profile": "desktop-apt1",
+  "safe_mode": false,
+  "screen_profile": false,
+  "settings_safe_mode": false,
+  "shadow_check": false,
+  "socket": "/dev/shm/rich-physical-desktop-4mg8auhq/session.sock",
+  "style_fonts": {
+    "bold": {
+      "path": "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+      "sha256": "3a3c502eeff669a231549e80df9f7c49de109bafe303170409e905d0b31a38fe"
+    },
+    "bold_italic": {
+      "path": "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-BoldOblique.ttf",
+      "sha256": "a5251173370e30760e6919711dcd33e149d216ca4814eb74332bda03fcc7e834"
+    },
+    "italic": {
+      "path": "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
+      "sha256": "3d7955616e69721f7edb8e1b7a580f8fbd7d737111c6b54266ddc1d9ef13202f"
+    }
+  },
+  "system_volume": true,
+  "terminal_link_pace": null,
+  "token_modules": true,
+  "user_volume": true,
+  "user_volume_mib": 64,
+  "watchdog_seconds": 900
+}

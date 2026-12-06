@@ -1,0 +1,11 @@
+{
+  "elapsed_seconds": 134.29077597614378,
+  "kind": "canonical-physical-desktop-acceptance, modules from the system volume, modules from their token forms, a 64 MiB user volume",
+  "note": "One canonical client/server process group, no test workers; outer budget includes image build.",
+  "peak_aggregate_rss_bytes": 1381670912,
+  "returncode": 0,
+  "rss_stop_bytes": 3758096384,
+  "socket_directory": "/dev/shm/rich-physical-desktop-940mkg0v",
+  "stop_reason": null,
+  "watchdog_seconds": 900
+}

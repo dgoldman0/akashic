@@ -1,0 +1,22 @@
+{
+  "block_samples": 480,
+  "completion_sample": 93200,
+  "core_hz": 100000000,
+  "measurements": [
+    {
+      "first_sample": 92640,
+      "input_publish_cycles": 5353,
+      "input_through_consumer_cycles": 962103,
+      "publish_cycles": 1596,
+      "window": "payload"
+    },
+    {
+      "first_sample": 93120,
+      "input_publish_cycles": 5353,
+      "input_through_consumer_cycles": 969956,
+      "publish_cycles": 1596,
+      "window": "delivery"
+    }
+  ],
+  "rate_hz": 48000
+}

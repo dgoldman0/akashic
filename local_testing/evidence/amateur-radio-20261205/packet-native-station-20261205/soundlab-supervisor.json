@@ -1,0 +1,11 @@
+{
+  "elapsed_seconds": 33.692461422178894,
+  "kind": "physical-desk-single-applet-check: soundlab, modules from the system volume, modules from their token forms, a 64 MiB user volume",
+  "note": "One canonical client/server process group, no test workers; outer budget includes image build.",
+  "peak_aggregate_rss_bytes": 1301749760,
+  "returncode": 0,
+  "rss_stop_bytes": 3758096384,
+  "socket_directory": "/dev/shm/rich-physical-desktop-xcjzppb7",
+  "stop_reason": null,
+  "watchdog_seconds": 900
+}
