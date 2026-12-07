@@ -40,10 +40,11 @@ REQUIRE library.f
     DUP _JS-PROP-SLOT @ SWAP _JS-DATA @ R> _JS-FROM-DATA ;
 
 \ OrdinaryOwnPropertyKeys: integer indices in ascending order, then the other
-\ string keys, then symbols, each in creation order. A scratch record holds the
-\ object (A), the result (B), the bindings in creation order (C) with their
-\ count (DATA), the index pairs (D) and WHICH (AUX): 1 strings, 2 symbols, 4
-\ enumerable keys only. No collection runs while it is in use.
+\ string keys, then symbols, each in creation order. A record holds the object
+\ (A), the result (B), a node whose space lists the bindings in creation order
+\ (C) with their count (DATA), a node whose space holds the index pairs (D)
+\ and WHICH (AUX): 1 strings, 2 symbols, 4 enumerable keys only. Its fields
+\ are values, so a collection while it is in use keeps all three nodes.
 : _JS-OK-PAIR  ( pairs i -- addr )  4 LSHIFT + ;
 : _JS-SORT-PAIRS  ( pairs n -- )
     DUP 2 < IF 2DROP EXIT THEN
@@ -57,11 +58,11 @@ REQUIRE library.f
     DUP @ 1+ 2DUP SWAP ! 1- 4 LSHIFT + CELL+ TUCK CELL+ ! ! ;
 : _JS-OK-ORDER  ( record ctx -- )
     >R DUP _JS-A @ _JS-D @ _JS-FIRST 0 OVER BEGIN ?DUP WHILE SWAP 1+ SWAP _JS-A @ REPEAT
-    DUP 3 PICK _JS-DATA ! DUP 1+ CELLS _JS-LINK R> _JS-ALLOC _JS-HEADER + DUP 4 PICK _JS-C !
+    DUP 3 PICK _JS-DATA ! DUP 1+ CELLS _JS-LINK R> _JS-ALLOC DUP 4 PICK _JS-C ! _JS-HEADER +
     SWAP BEGIN DUP WHILE 1- 2 PICK OVER CELLS 3 PICK + ! ROT _JS-A @ -ROT REPEAT 2DROP 2DROP ;
 : _JS-OK-PAIRS  ( record ctx -- )
-    >R DUP _JS-DATA @ 2* 1+ CELLS _JS-LINK R> _JS-ALLOC _JS-HEADER + 0 OVER !
-    2DUP SWAP _JS-D ! SWAP DUP _JS-C @ SWAP _JS-DATA @
+    >R DUP _JS-DATA @ 2* 1+ CELLS _JS-LINK R> _JS-ALLOC 2DUP SWAP _JS-D ! _JS-HEADER + 0 OVER !
+    SWAP DUP _JS-C @ _JS-HEADER + SWAP _JS-DATA @
     0 ?DO DUP I CELLS + @ DUP _JS-B @ _JS-INDEX DUP -1 = IF 2DROP ELSE SWAP 3 PICK _JS-PAIR-ADD THEN LOOP
     DROP DUP CELL+ SWAP @ _JS-SORT-PAIRS ;
 : _JS-OK-WANT?  ( binding record -- flag )
@@ -71,7 +72,7 @@ REQUIRE library.f
     OVER _JS-A @ _JS-STRING-VALUE ?DUP 0= IF 2DROP EXIT THEN _JS-DATA @ 2/
     0 ?DO I OVER _JS-INDEX-KEY 2 PICK 2 PICK _JS-OK-EMIT LOOP 2DROP ;
 : _JS-OK-INDEX-KEYS  ( record ctx -- )
-    OVER _JS-D @ DUP CELL+ SWAP @
+    OVER _JS-D @ _JS-HEADER + DUP CELL+ SWAP @
     0 ?DO DUP I _JS-OK-PAIR CELL+ @
         DUP 4 PICK _JS-OK-WANT? IF _JS-B @ 3 PICK 3 PICK _JS-OK-EMIT ELSE DROP THEN LOOP DROP 2DROP ;
 : _JS-OK-LENGTH  ( record ctx -- )
@@ -80,7 +81,7 @@ REQUIRE library.f
     OVER _JS-LENGTH-KEY 3 PICK 3 PICK _JS-OK-EMIT
     4 = IF DUP _JS-NAME-KEY -ROT _JS-OK-EMIT ELSE 2DROP THEN ;
 : _JS-OK-NAMED  ( record ctx symbols? -- )
-    2 PICK _JS-C @ 3 PICK _JS-DATA @ 0 ?DO
+    2 PICK _JS-C @ _JS-HEADER + 3 PICK _JS-DATA @ 0 ?DO
         DUP I CELLS + @ DUP _JS-B @ DUP _JS-TAG JS-SYMBOL = 4 PICK = IF
             DUP _JS-INDEX -1 = IF SWAP 5 PICK _JS-OK-WANT? IF 4 PICK 4 PICK _JS-OK-EMIT ELSE DROP THEN
             ELSE 2DROP THEN

@@ -102,9 +102,12 @@ REQUIRE ../numeric/decimal.f
 \ The bytes the context holds from KDOS and the budget its embedder set.
 : _JS-HELD       ( ctx -- addr )  [ 0 _JS-TRY-DEPTH CELL+ ] LITERAL + ;
 : _JS-LIMIT      ( ctx -- addr )  [ 0 _JS-HELD CELL+ ] LITERAL + ;
+\ While the context runs a program, the return-stack pointer of the
+\ evaluation that runs it; zero otherwise, and while a compilation runs.
+: _JS-STACK-ROOTS ( ctx -- addr )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
 \ Set while the compiler reads library source, the only code that may call
 \ an engine intrinsic with @Name(...).
-: _JS-LIBRARY    ( ctx -- addr )  [ 0 _JS-LIMIT CELL+ ] LITERAL + ;
+: _JS-LIBRARY    ( ctx -- addr )  [ 0 _JS-STACK-ROOTS CELL+ ] LITERAL + ;
 : _JS-LEX-SUBST  ( ctx -- addr )  [ 0 _JS-LIBRARY CELL+ ] LITERAL + ;
 : _JS-WS         ( ctx -- ws )  [ 0 _JS-LEX-SUBST CELL+ ] LITERAL + ;
 0 _JS-WS NWS-SIZE + 63 + NDEC-WS-BYTES + CONSTANT _JS-CTX-SIZE
@@ -139,11 +142,11 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-POW2-BLOCK  ( bytes -- block )
     _JS-PAGE-BYTES BEGIN 2DUP U> WHILE 2* REPEAT NIP ;
 \ Every block counts against the context's budget while the context holds
-\ it. A block the budget or KDOS cannot give is JS-E-MEMORY.
+\ it. A block the budget or KDOS cannot give is zero.
 : _JS-ROOM-FOR?  ( bytes ctx -- flag )  DUP _JS-HELD @ ROT + SWAP _JS-LIMIT @ U> 0= ;
-: _JS-TAKE  ( block ctx -- addr )
-    2DUP _JS-ROOM-FOR? 0= IF 2DROP JS-E-MEMORY THROW THEN
-    OVER 16 - ALLOCATE IF DROP 2DROP JS-E-MEMORY THROW THEN -ROT _JS-HELD +! ;
+: _JS-TRY-TAKE  ( block ctx -- addr|0 )
+    2DUP _JS-ROOM-FOR? 0= IF 2DROP 0 EXIT THEN
+    OVER 16 - ALLOCATE IF DROP 2DROP 0 EXIT THEN -ROT _JS-HELD +! ;
 : _JS-GIVE  ( addr block ctx -- )  SWAP NEGATE SWAP _JS-HELD +! FREE ;
 
 \ Saved depths are offsets from an array's base, because growth moves it.
@@ -154,16 +157,6 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-ARRAY-BLOCK  ( array -- block )  DUP 2 CELLS + @ SWAP CELL+ @ - 16 + ;
 : _JS-GROWN-BLOCK  ( need array -- block )
     DUP @ OVER CELL+ @ - ROT + 16 + SWAP _JS-ARRAY-BLOCK 2* MAX _JS-POW2-BLOCK ;
-: _JS-GROW  ( need array ctx -- )
-    >R TUCK _JS-GROWN-BLOCK DUP R@ _JS-ROOM-FOR? 0= IF 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
-    DUP 16 - ALLOCATE IF DROP 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
-    OVER R@ _JS-HELD +! 2 PICK DUP @ OVER CELL+ @ - SWAP
-    DUP CELL+ @ 3 PICK 3 PICK CMOVE
-    DUP CELL+ @ IF DUP CELL+ @ OVER _JS-ARRAY-BLOCK R@ _JS-GIVE THEN DROP
-    ROT 2 PICK + 16 - 3 PICK 2 CELLS + ! OVER + 2 PICK ! SWAP CELL+ ! R> DROP ;
-: _JS-ROOM  ( bytes array ctx -- addr )
-    >R 2DUP @ + OVER 2 CELLS + @ U> IF 2DUP R@ _JS-GROW THEN
-    DUP @ -ROT +! R> DROP ;
 : _JS-DEPTH  ( array -- offset )  DUP @ SWAP CELL+ @ - ;
 : _JS-DEPTH!  ( offset array -- )  DUP CELL+ @ ROT + SWAP ! ;
 : _JS-RELEASE-ARRAY  ( array ctx -- )
@@ -210,18 +203,171 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
     DUP _JS-P-FREE @ IF DROP TRUE EXIT THEN
     DUP CELL+ @ OVER _JS-P-SIZE @ + SWAP _JS-P-END @ U> 0= ;
 : _JS-PAGE-BLOCK  ( page -- block )  DUP _JS-P-END @ SWAP - 16 + ;
-: _JS-GROW-PAGE  ( slot class block ctx -- page )
-    >R DUP R@ _JS-TAKE TUCK + 16 - OVER _JS-P-END !
+
+\ A value is one cell. A heap value is its node's address, which lies below
+\ 2^49. A Number holds its binary64 bits plus 2^49, with every NaN in the
+\ canonical quiet form, so each number cell is at least 2^49 and no number
+\ wraps below it. undefined is zero. null and the Booleans are immediates
+\ below 256 whose bits 5 to 7 give the tag and whose bit 3 is the truth.
+\ An immediate's two low bits are clear, as a node address's are.
+0x0002000000000000 CONSTANT _JS-NUM-BIAS
+0x7FF8000000000000 CONSTANT _JS-QNAN
+0x7FF0000000000000 CONSTANT _JS-INFINITY
+128 CONSTANT _JS-V-FALSE
+136 CONSTANT _JS-V-TRUE
+160 CONSTANT _JS-V-NULL
+: _JS-BOX  ( bits -- number )
+    DUP 0x7FFFFFFFFFFFFFFF AND 0x7FF0000000000000 U> IF DROP _JS-QNAN THEN
+    _JS-NUM-BIAS + ;
+: _JS-UNBOX  ( number -- bits )  _JS-NUM-BIAS - ;
+: _JS-NUM  ( bits ctx -- number )  DROP _JS-BOX ;
+: _JS-TAG  ( value -- tag )
+    DUP 256 U< IF 5 RSHIFT EXIT THEN
+    DUP _JS-NUM-BIAS U< IF _JS-KIND @ EXIT THEN DROP JS-NUMBER ;
+
+\ Immediates and numbers own no storage, and a reference's kind bits are not
+\ part of its node address. Strings and BigInts hold no values.
+: _JS-MARK  ( value ctx -- )
+    OVER 256 U< IF 2DROP EXIT THEN
+    OVER _JS-NUM-BIAS U< 0= IF 2DROP EXIT THEN
+    SWAP -4 AND SWAP
+    OVER _JS-MARKED @ IF 2DROP EXIT THEN
+    OVER _JS-MARKED TRUE SWAP !
+    OVER _JS-KIND @ DUP JS-STRING = SWAP JS-BIGINT = OR IF 2DROP EXIT THEN
+    _JS-GRAY
+    2DUP @ SWAP _JS-GRAY-LINK ! ! ;
+
+: _JS-SWEEP-PAGE  ( page -- live )
+    >R 0 R@ _JS-P-LIVE ! 0 R@ _JS-P-FREE ! R@ _JS-P-HEADER +
+    BEGIN DUP R@ CELL+ @ U< WHILE
+        DUP _JS-MARKED @ IF 0 OVER _JS-MARKED ! 1 R@ _JS-P-LIVE +! ELSE
+            0 OVER _JS-KIND ! R@ _JS-P-FREE @ OVER ! DUP R@ _JS-P-FREE ! THEN
+        R@ _JS-P-SIZE @ +
+    REPEAT DROP R> _JS-P-LIVE @ ;
+
+: _JS-MARK-SPAN  ( from to ctx -- )
+    >R BEGIN 2DUP U< WHILE OVER @ R@ _JS-MARK SWAP CELL+ SWAP REPEAT 2DROP R> DROP ;
+\ A frame's pc, environment, target and callee are values or nodes. A
+\ handler's catch target and environment are nodes.
+: _JS-MARK-ACTIVATIONS  ( ctx -- )
+    >R R@ _JS-FRAMES CELL+ @ BEGIN DUP R@ _JS-FRAMES @ U< WHILE
+        DUP @ R@ _JS-MARK  DUP CELL+ @ R@ _JS-MARK
+        DUP 4 CELLS + @ R@ _JS-MARK  DUP 6 CELLS + @ R@ _JS-MARK
+        _JS-FRAME-BYTES + REPEAT DROP
+    R@ _JS-HANDLERS CELL+ @ BEGIN DUP R@ _JS-HANDLERS @ U< WHILE
+        DUP @ R@ _JS-MARK  DUP CELL+ @ R@ _JS-MARK
+        _JS-HANDLER-BYTES + REPEAT DROP R> DROP ;
+
+\ A collection outside the safe points takes as roots, besides, every node
+\ that a cell on the data or return stack points into. The node a cell
+\ points into is a slot below its page's next unused one, which holds a
+\ node while its kind is set: the sweep clears the kind of every slot it
+\ frees.
+: _JS-SLOT-AT  ( addr page -- node|0 )
+    DUP _JS-P-HEADER + ROT OVER - ROT _JS-P-SIZE @ OVER SWAP MOD - +
+    DUP _JS-KIND @ 0= IF DROP 0 THEN ;
+: _JS-HEAP-NODE  ( addr ctx -- node|0 )
+    @ BEGIN DUP WHILE
+        2DUP DUP _JS-P-HEADER + SWAP CELL+ @ WITHIN IF _JS-SLOT-AT EXIT THEN
+        @ REPEAT NIP ;
+\ The lowest page and the end of the highest bound the cells worth a search.
+: _JS-HEAP-SPAN  ( ctx -- low high )
+    >R 0x7FFFFFFFFFFFFFFF 0 R> @ BEGIN ?DUP WHILE
+        ROT OVER MIN -ROT DUP _JS-P-END @ ROT MAX SWAP @ REPEAT ;
+: _JS-MARK-CELLS  ( low high from to ctx -- low high )
+    >R BEGIN 2DUP U< WHILE
+        OVER @ 4 PICK 4 PICK WITHIN IF OVER @ R@ _JS-HEAP-NODE ?DUP IF R@ _JS-MARK THEN THEN
+        SWAP CELL+ SWAP REPEAT 2DROP R> DROP ;
+\ The data stack is searched whole, with a cell or two past its base, so
+\ the span holds every item whichever cell SP@ names; the return stack as
+\ far as the evaluation running the program.
+: _JS-MARK-STACKS  ( ctx -- )
+    >R R@ _JS-HEAP-SPAN SP@ DEPTH 2 + CELLS OVER + R@ _JS-MARK-CELLS
+    RP@ R@ _JS-STACK-ROOTS @ CELL+ R@ _JS-MARK-CELLS 2DROP R> DROP ;
+
+\ The roots are the realm, the result and pending exception, the running
+\ program and its pc, environment, operand cells, frames and handlers.
+\ Between collections a context may allocate as many bytes as were live
+\ after the last one, and at least _JS-MIN-BUDGET.
+262144 CONSTANT _JS-MIN-BUDGET
+: _JS-THRESHOLD!  ( live ctx -- )  SWAP _JS-MIN-BUDGET MAX SWAP _JS-BUDGET ! ;
+: _JS-COLLECT  ( ctx -- )
+    >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
+    R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
+    R@ _JS-PROGRAM @ R@ _JS-MARK
+    R@ _JS-DECLS @ R@ _JS-MARK  R@ _JS-PC @ R@ _JS-MARK  R@ _JS-ENV @ R@ _JS-MARK
+    R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
+    R@ DUP _JS-CTX-SIZE + _JS-SLOT-COUNT @ CELLS OVER + SWAP ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
+    R@ _JS-STACK CELL+ @ R@ _JS-STACK @ R@ _JS-MARK-SPAN  R@ _JS-MARK-ACTIVATIONS
+    BEGIN R@ _JS-GRAY @ ?DUP WHILE
+        DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
+        DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-C @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-D @ ?DUP IF R@ _JS-MARK THEN
+        DUP _JS-E @ ?DUP IF R@ _JS-MARK THEN  _JS-F @ ?DUP IF R@ _JS-MARK THEN
+    REPEAT
+    R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
+    0 R@ BEGIN DUP @ ?DUP WHILE
+        DUP _JS-SWEEP-PAGE ?DUP IF OVER _JS-P-SIZE @ * 3 ROLL + -ROT
+            NIP DUP _JS-P-ROOM? OVER _JS-P-CLASS @ _JS-BUCKET-COUNT < AND
+            IF DUP R@ _JS-INDEX-PAGE THEN
+        ELSE DUP @ 2 PICK ! DUP _JS-PAGE-BLOCK R@ _JS-GIVE THEN
+    REPEAT DROP
+    0 R@ _JS-ALLOCATED ! R> _JS-THRESHOLD! ;
+\ Past the threshold the interpreter collects between instructions, after a
+\ jump or a call, when every value it holds lies in a root.
+: _JS-SAFEPOINT  ( ctx -- )
+    DUP _JS-ALLOCATED @ OVER _JS-BUDGET @ U< IF DROP EXIT THEN _JS-COLLECT ;
+
+\ When the budget or KDOS cannot give a block, a running program collects
+\ once, with the stacks as roots besides, and asks again; a block still not
+\ to be had is refused. A compilation does not collect so, since its
+\ temporaries are no roots: one that runs out starts again instead.
+: _JS-RESCUE  ( ctx -- flag )
+    DUP _JS-STACK-ROOTS @ 0= IF DROP FALSE EXIT THEN
+    DUP _JS-MARK-STACKS _JS-COLLECT TRUE ;
+: _JS-GET-BLOCK  ( block ctx -- addr|0 )
+    2DUP _JS-TRY-TAKE ?DUP IF NIP NIP EXIT THEN
+    DUP _JS-RESCUE IF _JS-TRY-TAKE ELSE 2DROP 0 THEN ;
+: _JS-TAKE  ( block ctx -- addr )  _JS-GET-BLOCK DUP 0= IF JS-E-MEMORY THROW THEN ;
+
+: _JS-GROW  ( need array ctx -- )
+    >R TUCK _JS-GROWN-BLOCK DUP R@ _JS-GET-BLOCK ?DUP 0= IF 2DROP R> DROP _JS-E-EXHAUSTED THROW THEN
+    2 PICK DUP @ OVER CELL+ @ - SWAP
+    DUP CELL+ @ 3 PICK 3 PICK CMOVE
+    DUP CELL+ @ IF DUP CELL+ @ OVER _JS-ARRAY-BLOCK R@ _JS-GIVE THEN DROP
+    ROT 2 PICK + 16 - 3 PICK 2 CELLS + ! OVER + 2 PICK ! SWAP CELL+ ! R> DROP ;
+: _JS-ROOM  ( bytes array ctx -- addr )
+    >R 2DUP @ + OVER 2 CELLS + @ U> IF 2DUP R@ _JS-GROW THEN
+    DUP @ -ROT +! R> DROP ;
+
+: _JS-GROW-PAGE  ( slot class block ctx -- page|0 )
+    >R DUP R@ _JS-TRY-TAKE ?DUP 0= IF 2DROP DROP R> DROP 0 EXIT THEN
+    TUCK + 16 - OVER _JS-P-END !
     TUCK _JS-P-CLASS ! TUCK _JS-P-SIZE ! DUP _JS-P-HEADER + OVER CELL+ !
     0 OVER _JS-P-FREE ! R@ @ OVER ! DUP R> ! ;
+\ A new page for a slot of the class: a page of a bucket's class holds its
+\ slots and joins the bucket; a larger slot has a block to itself.
+: _JS-NEW-PAGE  ( slot class ctx -- page|0 )
+    >R DUP _JS-BUCKET-COUNT < IF
+        _JS-PAGE-BYTES R@ _JS-GROW-PAGE DUP IF DUP R@ _JS-INDEX-PAGE THEN R> DROP EXIT THEN
+    OVER _JS-P-HEADER + 16 + _JS-POW2-BLOCK ROT DROP
+    DUP _JS-P-HEADER - 16 - -ROT R> _JS-GROW-PAGE ;
+\ With no new page to be had, a running program rescues once. The collection
+\ lists in a bucket only pages with room, so the first page of the class's
+\ bucket serves; failing that, a new page after all.
+: _JS-RESCUE-PAGE  ( slot class ctx -- page )
+    >R 2DUP R@ _JS-NEW-PAGE ?DUP IF NIP NIP R> DROP EXIT THEN
+    R@ _JS-RESCUE 0= IF 2DROP R> DROP JS-E-MEMORY THROW THEN
+    DUP _JS-BUCKET-COUNT < IF DUP CELLS R@ _JS-BUCKETS + @ ?DUP IF NIP NIP R> DROP EXIT THEN THEN
+    R> _JS-NEW-PAGE DUP 0= IF JS-E-MEMORY THROW THEN ;
+\ A page with room for a slot of the class: the first its bucket lists,
+\ which drops each full page it passes, or else a new one.
 : _JS-PAGE-FOR  ( slot class ctx -- page )
     >R DUP _JS-BUCKET-COUNT < IF
         DUP CELLS R@ _JS-BUCKETS + BEGIN DUP @ ?DUP WHILE
             DUP _JS-P-ROOM? IF NIP NIP NIP R> DROP EXIT THEN
             _JS-P-NEXT @ OVER ! REPEAT DROP
-        _JS-PAGE-BYTES R@ _JS-GROW-PAGE DUP R> _JS-INDEX-PAGE EXIT THEN
-    OVER _JS-P-HEADER + 16 + _JS-POW2-BLOCK ROT DROP
-    DUP _JS-P-HEADER - 16 - -ROT R> _JS-GROW-PAGE ;
+    THEN R> _JS-RESCUE-PAGE ;
 : _JS-ALLOC  ( extra kind ctx -- node )
     >R SWAP DUP 0x7FFFFFFFFFFFF000 _JS-HEADER - U> IF JS-E-MEMORY THROW THEN
     _JS-HEADER + _JS-SLOT OVER R@ _JS-ALLOCATED +! R> _JS-PAGE-FOR
@@ -252,27 +398,6 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
     2 PICK IF >R _JS-NAMES-BLOCK R> _JS-GIVE ELSE 2DROP DROP THEN ;
 : _JS-RELEASE-NAMES  ( ctx -- )
     >R R@ _JS-NAMES @ R@ _JS-NAMES CELL+ @ 1+ R@ _JS-RELEASE-TABLE R> _JS-NAMES 3 CELLS 0 FILL ;
-
-\ A value is one cell. A heap value is its node's address, which lies below
-\ 2^49. A Number holds its binary64 bits plus 2^49, with every NaN in the
-\ canonical quiet form, so each number cell is at least 2^49 and no number
-\ wraps below it. undefined is zero. null and the Booleans are immediates
-\ below 256 whose bits 5 to 7 give the tag and whose bit 3 is the truth.
-\ An immediate's two low bits are clear, as a node address's are.
-0x0002000000000000 CONSTANT _JS-NUM-BIAS
-0x7FF8000000000000 CONSTANT _JS-QNAN
-0x7FF0000000000000 CONSTANT _JS-INFINITY
-128 CONSTANT _JS-V-FALSE
-136 CONSTANT _JS-V-TRUE
-160 CONSTANT _JS-V-NULL
-: _JS-BOX  ( bits -- number )
-    DUP 0x7FFFFFFFFFFFFFFF AND 0x7FF0000000000000 U> IF DROP _JS-QNAN THEN
-    _JS-NUM-BIAS + ;
-: _JS-UNBOX  ( number -- bits )  _JS-NUM-BIAS - ;
-: _JS-NUM  ( bits ctx -- number )  DROP _JS-BOX ;
-: _JS-TAG  ( value -- tag )
-    DUP 256 U< IF 5 RSHIFT EXIT THEN
-    DUP _JS-NUM-BIAS U< IF _JS-KIND @ EXIT THEN DROP JS-NUMBER ;
 
 : _JS-TEXT  ( name -- addr len )  DUP _JS-HEADER + SWAP _JS-DATA @ ;
 
@@ -384,74 +509,6 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-ADD-ENTRY  ( name flags head-addr ctx -- binding )
     DUP >R _JS-BINDING SWAP _JS-NODE >R
     SWAP R@ _JS-DATA ! SWAP R@ _JS-B ! R> SWAP OVER SWAP R> _JS-LINK-ENTRY ;
-
-\ Immediates and numbers own no storage, and a reference's kind bits are not
-\ part of its node address. Strings and BigInts hold no values.
-: _JS-MARK  ( value ctx -- )
-    OVER 256 U< IF 2DROP EXIT THEN
-    OVER _JS-NUM-BIAS U< 0= IF 2DROP EXIT THEN
-    SWAP -4 AND SWAP
-    OVER _JS-MARKED @ IF 2DROP EXIT THEN
-    OVER _JS-MARKED TRUE SWAP !
-    OVER _JS-KIND @ DUP JS-STRING = SWAP JS-BIGINT = OR IF 2DROP EXIT THEN
-    _JS-GRAY
-    2DUP @ SWAP _JS-GRAY-LINK ! ! ;
-
-: _JS-SWEEP-PAGE  ( page -- live )
-    >R 0 R@ _JS-P-LIVE ! 0 R@ _JS-P-FREE ! R@ _JS-P-HEADER +
-    BEGIN DUP R@ CELL+ @ U< WHILE
-        DUP _JS-MARKED @ IF 0 OVER _JS-MARKED ! 1 R@ _JS-P-LIVE +! ELSE
-            0 OVER _JS-KIND ! R@ _JS-P-FREE @ OVER ! DUP R@ _JS-P-FREE ! THEN
-        R@ _JS-P-SIZE @ +
-    REPEAT DROP R> _JS-P-LIVE @ ;
-
-: _JS-MARK-SPAN  ( from to ctx -- )
-    >R BEGIN 2DUP U< WHILE OVER @ R@ _JS-MARK SWAP CELL+ SWAP REPEAT 2DROP R> DROP ;
-\ A frame's pc, environment, target and callee are values or nodes. A
-\ handler's catch target and environment are nodes.
-: _JS-MARK-ACTIVATIONS  ( ctx -- )
-    >R R@ _JS-FRAMES CELL+ @ BEGIN DUP R@ _JS-FRAMES @ U< WHILE
-        DUP @ R@ _JS-MARK  DUP CELL+ @ R@ _JS-MARK
-        DUP 4 CELLS + @ R@ _JS-MARK  DUP 6 CELLS + @ R@ _JS-MARK
-        _JS-FRAME-BYTES + REPEAT DROP
-    R@ _JS-HANDLERS CELL+ @ BEGIN DUP R@ _JS-HANDLERS @ U< WHILE
-        DUP @ R@ _JS-MARK  DUP CELL+ @ R@ _JS-MARK
-        _JS-HANDLER-BYTES + REPEAT DROP R> DROP ;
-
-\ The roots are the realm, the result and pending exception, the running
-\ program and its pc, environment, operand cells, frames and handlers.
-\ Between collections a context may allocate as many bytes as were live
-\ after the last one, and at least _JS-MIN-BUDGET, but never more than half
-\ the room its budget has left.
-262144 CONSTANT _JS-MIN-BUDGET
-: _JS-THRESHOLD!  ( live ctx -- )
-    >R _JS-MIN-BUDGET MAX R@ _JS-LIMIT @ R@ _JS-HELD @ - 2/ MIN R> _JS-BUDGET ! ;
-: _JS-COLLECT  ( ctx -- )
-    >R R@ _JS-GLOBAL @ R@ _JS-MARK  R@ _JS-RESULT @ R@ _JS-MARK
-    R@ _JS-GOBJECT @ R@ _JS-MARK  R@ _JS-EXCEPTION @ R@ _JS-MARK
-    R@ _JS-PROGRAM @ R@ _JS-MARK
-    R@ _JS-DECLS @ R@ _JS-MARK  R@ _JS-PC @ R@ _JS-MARK  R@ _JS-ENV @ R@ _JS-MARK
-    R@ DUP _JS-BUCKETS OVER _JS-CTORS ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
-    R@ DUP _JS-CTX-SIZE + _JS-SLOT-COUNT @ CELLS OVER + SWAP ?DO I @ OVER _JS-MARK 1 CELLS +LOOP DROP
-    R@ _JS-STACK CELL+ @ R@ _JS-STACK @ R@ _JS-MARK-SPAN  R@ _JS-MARK-ACTIVATIONS
-    BEGIN R@ _JS-GRAY @ ?DUP WHILE
-        DUP _JS-GRAY-LINK @ R@ _JS-GRAY !
-        DUP _JS-A @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-B @ ?DUP IF R@ _JS-MARK THEN
-        DUP _JS-C @ ?DUP IF R@ _JS-MARK THEN  DUP _JS-D @ ?DUP IF R@ _JS-MARK THEN
-        DUP _JS-E @ ?DUP IF R@ _JS-MARK THEN  _JS-F @ ?DUP IF R@ _JS-MARK THEN
-    REPEAT
-    R@ _JS-BUCKETS _JS-BUCKET-COUNT CELLS 0 FILL
-    0 R@ BEGIN DUP @ ?DUP WHILE
-        DUP _JS-SWEEP-PAGE ?DUP IF OVER _JS-P-SIZE @ * 3 ROLL + -ROT
-            NIP DUP _JS-P-ROOM? OVER _JS-P-CLASS @ _JS-BUCKET-COUNT < AND
-            IF DUP R@ _JS-INDEX-PAGE THEN
-        ELSE DUP @ 2 PICK ! DUP _JS-PAGE-BLOCK R@ _JS-GIVE THEN
-    REPEAT DROP
-    0 R@ _JS-ALLOCATED ! R> _JS-THRESHOLD! ;
-\ The interpreter collects only between instructions, after a jump or a
-\ call, when every value it holds lies in a root.
-: _JS-SAFEPOINT  ( ctx -- )
-    DUP _JS-ALLOCATED @ OVER _JS-BUDGET @ U< IF DROP EXIT THEN _JS-COLLECT ;
 
 : JS-CLOSE  ( ctx -- )
     DUP _JS-RELEASE-SCRATCH DUP _JS-RELEASE-NAMES DUP _JS-STACK OVER _JS-RELEASE-ARRAY

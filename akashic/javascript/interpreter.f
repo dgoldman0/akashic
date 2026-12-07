@@ -182,10 +182,11 @@ REQUIRE ../text/utf16.f
         2 PICK _JS-B @ OVER _JS-B ! 2 PICK _JS-DATA @ DUP 8 AND IF 2 OR _JS-NONCONFIG OR ELSE 256 OR THEN OVER _JS-DATA !
     THEN OVER _JS-B !
     SWAP _JS-C @ ?DUP IF R@ _JS-CLOSURE OVER _JS-C ! THEN R> DROP ;
-: _JS-INSTANTIATE-GLOBALS  ( scope ctx -- )
+: _JS-PREPARE-GLOBALS  ( scope ctx -- updates )
     >R _JS-B @ 0 SWAP BEGIN DUP WHILE
-        DUP R@ _JS-PREPARE-GLOBAL ROT OVER _JS-A ! SWAP _JS-A @ REPEAT DROP
-    BEGIN DUP WHILE
+        DUP R@ _JS-PREPARE-GLOBAL ROT OVER _JS-A ! SWAP _JS-A @ REPEAT DROP R> DROP ;
+: _JS-PUBLISH-GLOBALS  ( updates ctx -- )
+    >R BEGIN DUP WHILE
         DUP _JS-B @ OVER _JS-DATA @ ?DUP IF OVER SWAP R@ _JS-LINK-ENTRY THEN
         OVER _JS-C @ ?DUP IF OVER _JS-C ! THEN DROP _JS-A @ REPEAT DROP
     R@ _JS-DECLS @ R> _JS-GLOBAL @ _JS-D ! ;
@@ -378,8 +379,7 @@ _JS-SLOT: _JS-RS-ITERATION
     R@ _JS-POP-CALLEE R@ _JS-STACK _JS-DEPTH R@ _JS-TOP-FRAME 3 CELLS + !
     _JS-C @ R> _JS-INSTANTIATE ;
 
-\ Nested Script compilation borrows the active realm's heap and keeps its
-\ compiler registers separate from the suspended caller, including on error.
+\ Nested Script compilation borrows the active realm's heap.
 : _JS-EVAL-BYTES  ( string ctx -- addr bytes )
     >R _JS-TEXT DUP 2/ 3 * _JS-LINK R> _JS-ALLOC _JS-HEADER + DUP >R -ROT
     BEGIN DUP WHILE OVER W@ DUP UTF16-HIGH? 2 PICK 2 > AND IF
@@ -393,12 +393,23 @@ _JS-SLOT: _JS-RS-ITERATION
     R@ _JS-EVAL-BYTES OVER R@ _JS-CURSOR ! + R@ _JS-END !
     R@ _JS-LEX R@ _JS-COMPILE _JO-EVAL-END R@ _JS-OP _JS-LINK R@ _JS-NODE
     R@ _JS-PROGRAM @ OVER _JS-A ! R@ _JS-DECLS @ OVER _JS-B ! R> _JS-STRICT @ OVER _JS-DATA ! ;
-: _JS-NESTED-CODE  ( string strict? ctx -- script )
+\ A compilation nested in a run, by COMPILE, keeps the
+\ suspended caller's compiler registers in a node and its stack roots on the
+\ return stack, and puts both back whatever the outcome; a run never compiles
+\ in library mode. One that runs out of memory starts once more after the
+\ run collects with the stacks as roots.
+: _JS-ASIDE-ONCE  ( a b compile: xt( a b ctx -- script ) ctx -- script|0 status )
     DUP >R 12 CELLS _JS-LINK R@ _JS-ALLOC _JS-HEADER +
     R@ _JS-CURSOR OVER 7 CELLS CMOVE R@ _JS-SCOPE OVER 7 CELLS + 5 CELLS CMOVE
-    >R ['] _JS-COMPILE-EVAL CATCH R> R> ( script 0 | str strict ctx err , save ctx )
-    DUP _JS-END-COMPILE
-    2DUP _JS-CURSOR 7 CELLS CMOVE _JS-SCOPE SWAP 7 CELLS + SWAP 5 CELLS CMOVE THROW ;
+    R@ _JS-STACK-ROOTS @ 0 R@ _JS-STACK-ROOTS ! >R >R SWAP CATCH ?DUP IF NIP NIP NIP 0 SWAP ELSE 0 THEN
+    R> R> R> TUCK _JS-STACK-ROOTS ! 0 OVER _JS-LIBRARY ! DUP _JS-END-COMPILE
+    2DUP _JS-CURSOR 7 CELLS CMOVE _JS-SCOPE SWAP 7 CELLS + SWAP 5 CELLS CMOVE ;
+: _JS-ASIDE  ( a b compile: xt( a b ctx -- script ) ctx -- script )
+    >R 2 PICK 2 PICK 2 PICK R@ _JS-ASIDE-ONCE ?DUP IF
+        DUP JS-E-MEMORY <> R@ _JS-STACK-ROOTS @ 0= OR IF THROW THEN
+        2DROP R@ _JS-RESCUE DROP R@ _JS-ASIDE-ONCE THROW
+    ELSE NIP NIP NIP THEN R> DROP ;
+: _JS-NESTED-CODE  ( string strict? ctx -- script )  ['] _JS-COMPILE-EVAL SWAP _JS-ASIDE ;
 : _JS-CHECK-EVAL-VAR  ( name env -- )
     BEGIN 2DUP _JS-B @ _JS-FIND ?DUP IF _JS-DATA @ 8 AND 0= IF JS-E-SYNTAX THROW THEN THEN
         DUP _JS-AUX @ IF 2DROP EXIT THEN _JS-A @ AGAIN ;
@@ -1037,17 +1048,28 @@ _JS-BINARY-OPS
 
 1 CONSTANT JS-PARSE
 2 CONSTANT JS-RUNTIME
-: _JS-EVALUATE  ( ctx -- )
-    >R JS-PARSE R@ _JS-PHASE ! R@ _JS-LEX R@ _JS-COMPILE R@ _JS-DECLS @ R@ _JS-RESOLVE-GLOBAL
-    R@ _JS-DECLS @ R@ _JS-CHECK-GLOBALS R@ _JS-GLOBAL @ R@ _JS-ENV !
-    R@ _JS-DECLS @ R@ _JS-INSTANTIATE-GLOBALS R@ _JS-END-COMPILE JS-RUNTIME R@ _JS-PHASE !
-    R@ _JS-RUN 0 R> _JS-PHASE ! ;
 \ The compiler's registers and the operand, frame and handler entries last
 \ one evaluation.
 : _JS-CLEAR-WORK  ( ctx -- )
     DUP _JS-RELEASE-NAMES
     DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL DUP _JS-UNARY-END 6 CELLS 0 FILL
     DUP _JS-STACK _JS-RESET-ARRAY DUP _JS-FRAMES _JS-RESET-ARRAY _JS-HANDLERS _JS-RESET-ARRAY ;
+\ Compiling a script prepares its global declarations without publishing
+\ any, so a compilation that runs out of memory starts once more from the
+\ same source after the context collects. The program then runs with the
+\ stacks as roots for a collection outside the safe points.
+: _JS-PREPARE  ( ctx -- updates )
+    >R R@ _JS-LEX R@ _JS-COMPILE R@ _JS-DECLS @ R@ _JS-RESOLVE-GLOBAL
+    R@ _JS-DECLS @ R@ _JS-CHECK-GLOBALS R@ _JS-GLOBAL @ R@ _JS-ENV !
+    R@ _JS-DECLS @ R> _JS-PREPARE-GLOBALS ;
+: _JS-EVALUATE  ( ctx -- )
+    >R JS-PARSE R@ _JS-PHASE ! R@ _JS-END @ R@ _JS-CURSOR @
+    R@ ['] _JS-PREPARE CATCH ?DUP IF NIP DUP JS-E-MEMORY <> IF THROW THEN DROP
+        R@ _JS-END-COMPILE R@ _JS-CLEAR-WORK R@ _JS-COLLECT
+        R@ _JS-CURSOR ! R@ _JS-END ! R@ _JS-PREPARE
+    ELSE NIP NIP THEN
+    R@ _JS-PUBLISH-GLOBALS R@ _JS-END-COMPILE JS-RUNTIME R@ _JS-PHASE !
+    RP@ R@ _JS-STACK-ROOTS ! R@ _JS-RUN 0 R> _JS-PHASE ! ;
 : JS-VALUE  ( value -- payload tag )
     DUP _JS-TAG CASE
         JS-NUMBER OF _JS-UNBOX JS-NUMBER ENDOF
@@ -1080,7 +1102,7 @@ _JS-BINARY-OPS
     0 R@ _JS-EXHAUSTED !
     2DUP MSPAN-NONWRAPPING? IF
         OVER R@ _JS-CURSOR ! + R@ _JS-END !
-        R@ ['] _JS-EVALUATE CATCH DUP IF NIP 0 R@ _JS-RESULT !
+        R@ ['] _JS-EVALUATE CATCH 0 R@ _JS-STACK-ROOTS ! DUP IF NIP 0 R@ _JS-RESULT !
             R@ _JS-EXHAUSTED @ IF 0 R@ _JS-EXHAUSTED ! R@ _JS-CLEAR-WORK R@ _JS-COLLECT THEN
             R@ _JS-EXPOSE-ERROR THEN
     ELSE 2DROP JS-E-MEMORY THEN

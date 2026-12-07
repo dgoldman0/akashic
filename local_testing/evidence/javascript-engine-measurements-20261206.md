@@ -33,3 +33,37 @@ Resolving names at compile time takes the loops further. The second table compar
 The 2,169 language executions take 2,350M steps against 2,388M before. A loop iteration that adds to a global still costs about 3,900 steps, most of them in dispatching and running its eighteen instructions.
 
 With the standard library, measured the same way on MegaPad `95d0c6a3`, the 2,219 language executions take 1,654M steps and loading the harness 2.34M, against 2,350M for 2,169 executions and 3.01M with resolved names: evaluations no longer end with a full collection. One million additions still take 3,875M steps, while 4,000 string appends take 29.6M against 25.9M, 2,000 properties and 20,000 short-lived objects 410.6M against 393.9M and unbounded recursion within a 2 MiB budget 91.8M against 89.2M, since every collection now marks the realm's `Object` and `Function` built-ins; 20,000 closure pairs take 344.5M against 378.3M. Probing property indexes from the low bits of the hash brings the 2,000 properties and 20,000 short-lived objects to 300.1M steps. With the `Array` built-ins the 2,221 language executions take 1,677.7M against 1,669.6M, those that make an array paying for `Array`, and opening a context takes 57,100 steps.
+
+## Collection where a block is refused, 2026-12-06
+
+This change collects where a context's budget or KDOS refuses a block, and no longer shrinks the allowance between collections as the budget fills. The figures compare it with its parent, Akashic `ec51830c`, both on MegaPad `36536664`; the parent's figures on MegaPad `95d0c6a3` are the same step for step.
+
+Before the change, the allowance between collections was at most half the room the budget had left, so near the budget the context collected ever more often. In the unit's deep recursion check, a 2 MiB context in a Test262 realm, those late collections marked the whole live recursion and freed nothing, and their number followed the room left at exhaustion. With `heap.f` instrumented to log array growth and collections, the first exhaustion took these guest steps with no, one and two unused cells added to the context record:
+
+| Unused cells | Before | After |
+| ---: | ---: | ---: |
+| 0 | 109,264,685 | 35,267,517 |
+| 1 | 137,966,974 | 35,267,617 |
+| 2 | 137,967,434 | 35,267,717 |
+
+Uninstrumented, the check's three exhaustions take 35,245,456, 35,599,932 and 35,699,806 steps, where the first two took 109,240,278 and 96,771,927; the memory high-water mark stays where the first exhaustion left it, as before.
+
+`measure_javascript.py` before and after:
+
+| Measurement | ec51830c | This change |
+| --- | ---: | ---: |
+| 9,057 language executions | 6,074,033,190 | 6,081,957,006 |
+| Loading the Test262 harness into a realm | 2,337,178 | 2,339,596 |
+| Opening a context | 57,085 | 57,293 |
+| A collection in a fresh context | 32,052 | 32,032 |
+| 1,000,000 additions | 3,876,076,169 | 3,876,076,384 |
+| 4,000 string appends | 29,622,544 | 29,742,349 |
+| 2,000 properties and 20,000 short-lived objects | 300,009,274 | 300,092,463 |
+| 20,000 iterations building two closures | 347,643,727 | 347,938,167 |
+| Unbounded recursion within a 2 MiB budget | 92,019,898 | 35,287,674 |
+
+The language executions take 0.13% more: 9,055 grew, by 477 steps at the median and by at most 18,171, for `language/expressions/right-shift/S11.7.2_A4_T2.js` and its 60 KB of source, and two fell. The stress checks' memory rises are unchanged. `built-ins/Function/prototype/bind/instance-name-non-string.js` takes 5,013,736 steps ordinary and 5,023,817 strict (5,009,324 and 5,019,387 before), `built-ins/Array/prototype/sort/precise-setter-appends-elements.js` 4,787,366 and 4,794,610 (4,785,769 and 4,793,051), and `language/expressions/addition/S11.6.1_A1.js` 676,863 and 681,566 (675,393 and 680,096).
+
+The unit's new check, in which a 128 KiB budget refuses blocks while strings, objects, arrays and key lists are built and while `eval` compiles, takes 31,026,389 steps against its ceiling of 41M.
+
+Two debug copies of the engine forced the new paths through the unit's Test262 executions, each with 400M steps, whose outcomes had to match the unit's expectations. The first refused every other block take of a running program, so page and array takes went through a collection with the stacks as roots, and refused the first block take of every compilation, so each compilation started again; none of every 20th execution, 1,203 in all, differed. The second also collected with the stacks as roots at every 97th allocation of a running program; none of every 40th execution, 602 in all, differed. In both copies 28 property-write checks gave the engine's own results.

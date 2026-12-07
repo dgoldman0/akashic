@@ -283,13 +283,14 @@ def test_binary64_rounding_and_caller_floating_point_state(guest):
 
 def test_caller_can_overwrite_source_and_temporary_code_is_reclaimed(guest):
     # Feed a writable guest buffer, then destroy its contents before calling.
-    # Each c() leaves its compiled script behind as garbage, which an
-    # evaluation collects at its end only once the allocation threshold is
-    # reached. In a 128 KiB budget that threshold is half the room left, so
-    # the first collection comes within the first 100 evaluations; after it
-    # the heap's high-water mark stays put, and closing returns every byte.
+    # Each c() leaves its compiled script behind as garbage. A 64 KiB budget
+    # lies below the 256 KiB allocation threshold, so the context collects
+    # when a compilation or a run needs a block the budget refuses, and a
+    # compilation that ran out starts again. The first collection comes within
+    # the first 100 evaluations; after it the heap's high-water mark stays put,
+    # and closing returns every byte.
     rows = run(guest, [
-        "JS-AVAILABLE 131072 JA JOPEN-WITH",
+        "JS-AVAILABLE 65536 JA JOPEN-WITH",
         "CREATE JS-SOURCE 96 ALLOT",
         'S" const keep = x => () => ++x; const c = keep(3);" TUCK JS-SOURCE SWAP CMOVE',
         "JS-SOURCE SWAP JA @ JS-EVAL REPORT JS-SOURCE 96 0 FILL", script("c()"),
@@ -1082,14 +1083,32 @@ def test_an_allocation_over_the_budget_ends_only_its_evaluation(guest):
 
 def test_garbage_many_times_the_budget_collects_within_it(guest):
     # About 10 MB of short-lived objects and arrays pass through a 1 MiB
-    # budget: collection keeps half the remaining room in view, so only
-    # live data counts against the budget.
+    # budget: the context collects once its allocations since the last
+    # collection pass the threshold, and where the budget refuses a block, so
+    # only live data counts against the budget.
     rows = run(guest, [
         "1048576 JA JOPEN-WITH",
         script("var t = 0; for (var i = 0; i < 20000; i++) { var p = {a: i, b: [i, i]}; t = t + p.b[1]; } t"),
         "JA @ _JS-HELD @ 1048576 > . CR JA @ JS-CLOSE",
     ], 2_000_000_000)
     assert rows == [number(199990000), "0"]
+
+
+def test_a_block_the_budget_refuses_is_had_after_one_collection(guest):
+    # A 128 KiB budget lies below the 256 KiB allocation threshold, so each
+    # collection here runs where the budget refused a block: while strings,
+    # objects, arrays and key lists are being built, with values the
+    # interpreter holds only on the Forth stacks, and in eval's compilations,
+    # which start again. The results show that nothing live was lost.
+    rows = run(guest, [
+        "131072 JA JOPEN-WITH",
+        script("var t = 0; var s = ''; for (var i = 0; i < 600; i++) { var p = {a: i, b: [i, 'x' + i], c: {d: i}};"
+               " s = (s + p.b[1]).slice(-40); t = t + p.c.d; } t === 179700 && s.length === 40 ? 1 : 0"),
+        script("var keys = 0; for (var j = 0; j < 300; j++) { var o = {x: 1, y: 2, z: [j]}; keys = keys + Object.keys(o).length; } keys"),
+        script("var u = 0; for (var k = 0; k < 200; k++) { u = u + eval('k + 1'); } u"),
+        "JA @ _JS-HELD @ 131072 > . CR JA @ JS-CLOSE",
+    ], 41_000_000)
+    assert rows == [number(1), number(900), number(20100), "0"]
 
 
 def test_host_receives_ordered_arguments_and_preserves_its_active_context(fresh_context):
