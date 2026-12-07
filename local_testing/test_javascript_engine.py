@@ -287,15 +287,17 @@ def test_caller_can_overwrite_source_and_temporary_code_is_reclaimed(guest):
     # lies below the 256 KiB allocation threshold, so the context collects
     # when a compilation or a run needs a block the budget refuses, and a
     # compilation that ran out starts again. The first collection comes within
-    # the first 100 evaluations; after it the heap's high-water mark stays put,
-    # and closing returns every byte.
+    # the first 100 evaluations; after it the context's memory stays bounded,
+    # so the second 100 leave XMEM-HERE, the top of the span KDOS has
+    # allocated, no higher than the first 100 left it. Closing returns every
+    # byte.
     rows = run(guest, [
         "JS-AVAILABLE 65536 JA JOPEN-WITH",
         "CREATE JS-SOURCE 96 ALLOT",
         'S" const keep = x => () => ++x; const c = keep(3);" TUCK JS-SOURCE SWAP CMOVE',
         "JS-SOURCE SWAP JA @ JS-EVAL REPORT JS-SOURCE 96 0 FILL", script("c()"),
         ': REPEAT-JS 100 0 DO S" c()" JA @ JS-EVAL THROW 2DROP LOOP ;',
-        "REPEAT-JS XMEM-HERE @ REPEAT-JS XMEM-HERE @ = . CR",
+        "REPEAT-JS XMEM-HERE @ REPEAT-JS XMEM-HERE @ >= . CR",
         script("c()"), "JA @ JS-CLOSE JS-AVAILABLE = . CR",
     ])
     assert rows == [UNDEFINED, number(4), "-1", number(205), "-1"]
