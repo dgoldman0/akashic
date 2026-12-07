@@ -80,10 +80,9 @@ REQUIRE ../numeric/decimal.f
 : _JS-BUDGET     ( ctx -- addr )  34 CELLS + ;
 : _JS-CALLING    ( ctx -- addr )  35 CELLS + ;
 : _JS-EXHAUSTED  ( ctx -- addr )  36 CELLS + ;
-: _JS-HAS-ACCESSORS ( ctx -- addr )  37 CELLS + ;
 \ Each field below adds one constant offset, computed from the field before
 \ it when the module loads.
-: _JS-CTORS      ( ctx -- addr )  38 CELLS + ;
+: _JS-CTORS      ( ctx -- addr )  37 CELLS + ;
 : _JS-CTOR-SLOT  ( tag ctx -- addr )  _JS-CTORS SWAP CELLS + ;
 : _JS-FPROTO     ( ctx -- addr )  [ 0 _JS-CTORS JS-SYMBOL 1+ CELLS + ] LITERAL + ;
 : _JS-DCTOR      ( ctx -- addr )  [ 0 _JS-FPROTO CELL+ ] LITERAL + ;

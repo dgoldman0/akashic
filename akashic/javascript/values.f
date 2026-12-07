@@ -240,8 +240,11 @@ _JS-SLOT: _JS-RS-SYM-UNSCOPABLES
     DUP 5 = IF DROP NIP _JS-DATA @ _JS-REC-NAME R> _JS-COPY-NAME 71 EXIT THEN
     2 = IF NIP _JS-STRING-VALUE _JS-DATA @ 2/ S>F64 R> _JS-NUM 102 EXIT THEN
     _JS-STRING-VALUE SWAP _JS-INDEX SWAP R> _JS-STRING-UNIT 38 ;
-: _JS-PROPERTY-BINDING  ( key obj -- binding|0 )
-    BEGIN DUP WHILE 2DUP _JS-OWN ?DUP IF >R 2DROP R> EXIT THEN _JS-E @ REPEAT NIP ;
+\ What a write of KEY meets along OBJ's prototype chain, in one walk: the
+\ first own binding of KEY and the object that holds it. Virtual properties
+\ do not stop the walk.
+: _JS-WRITE-FIND  ( key obj -- binding|0 owner|0 )
+    BEGIN DUP WHILE 2DUP _JS-OWN ?DUP IF ROT DROP SWAP EXIT THEN _JS-E @ REPEAT NIP 0 ;
 : _JS-NEW-PROP  ( key obj ctx -- binding )
     >R _JS-D 2 SWAP R> _JS-ADD-ENTRY ;
 \ Attribute sets: a method is writable and configurable but not enumerable;
@@ -305,16 +308,20 @@ VARIABLE _JS-LENGTH-OBJECT
             1+ OVER _JS-DATA ! ELSE DROP THEN
         ELSE DROP THEN THEN
     R> _JS-NEW-PROP ;
-: _JS-PROP!  ( value key obj ctx -- )
-    >R DUP _JS-STRING-VALUE ?DUP IF 2 PICK SWAP _JS-STRING-FIELD? IF
-        2DROP DROP R> _JS-REFUSE EXIT THEN THEN
-    DUP _JS-TAG JS-ARRAY = IF
-        OVER S" length" _JS-SPELLS? IF NIP R> _JS-ARRAY-LENGTH! EXIT THEN THEN
-    DUP _JS-TAG JS-FUNCTION = IF 2DUP _JS-VIRTUAL IF 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
-    2DUP _JS-PROPERTY-BINDING ?DUP IF _JS-DATA @ 4 AND IF
-        2DROP DROP R> _JS-REFUSE EXIT THEN THEN
-    2DUP _JS-OWN ?DUP IF >R 2DROP R> _JS-PROP-SLOT ! R> DROP EXIT THEN
-    R@ _JS-ADD-OWN ?DUP IF _JS-PROP-SLOT ! ELSE DROP THEN R> DROP ;
+\ A data write given what the search met. A string's field, a built-in
+\ function's virtual property and a read-only binding refuse it, an array's
+\ length sets the length, an own binding takes the value, and otherwise a
+\ new own property does, if the object admits one.
+: _JS-PROP-SET  ( value key obj binding owner ctx -- )
+    >R 2 PICK _JS-STRING-VALUE ?DUP IF 4 PICK SWAP _JS-STRING-FIELD? IF
+        2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
+    2 PICK _JS-TAG JS-ARRAY = IF
+        3 PICK S" length" _JS-SPELLS? IF 2DROP NIP R> _JS-ARRAY-LENGTH! EXIT THEN THEN
+    2 PICK _JS-TAG JS-FUNCTION = IF 3 PICK 3 PICK _JS-VIRTUAL IF 2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
+    OVER IF OVER _JS-DATA @ 4 AND IF 2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
+    2 PICK = IF NIP NIP _JS-PROP-SLOT ! R> DROP EXIT THEN
+    DROP R@ _JS-ADD-OWN ?DUP IF _JS-PROP-SLOT ! ELSE DROP THEN R> DROP ;
+: _JS-PROP!  ( value key obj ctx -- )  >R 2DUP _JS-WRITE-FIND R> _JS-PROP-SET ;
 \ The Array module makes Array.prototype, with its constructor, the first
 \ time a context needs it.
 _JS-SLOT: _JS-RS-ARRAY-PROTO

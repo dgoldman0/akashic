@@ -186,7 +186,7 @@ REQUIRE library.f
                 DUP _JS-AUX @ _JS-LEN-FIXED AND IF JS-E-TYPE THROW THEN
                 SWAP 1+ SWAP _JS-DATA ! ELSE 2DROP THEN
             ELSE DROP THEN THEN
-    THEN DUP 48 _JS-ASKS? IF TRUE R@ _JS-HAS-ACCESSORS ! THEN R> _JS-INSTALL-DESC DROP ;
+    THEN R> _JS-INSTALL-DESC DROP ;
 \ CreateDataProperty defines an enumerable, writable and configurable value
 \ (descriptor bits 2831); a method's property is not enumerable (2575).
 : _JS-CREATE-PROP  ( value key obj bits ctx -- )

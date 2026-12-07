@@ -50,13 +50,6 @@ REQUIRE ../text/utf16.f
     >R DUP _JS-DATA @ DUP 2 AND 0= IF JS-E-REFERENCE THROW THEN
     DUP 4 AND IF DROP 2DROP R> _JS-STRICT @ IF JS-E-TYPE THROW THEN EXIT THEN
     1 AND IF JS-E-TYPE THROW THEN _JS-C ! R> DROP ;
-: _JS-WRITE  ( value a b ctx -- )
-    >R DUP 2 AND IF 2 - SWAP DUP _JS-OBJECT? 0= IF
-        DUP _JS-TAG JS-NULL = SWAP 0= OR R@ _JS-STRICT @ OR IF JS-E-TYPE THROW THEN
-        2DROP R> DROP EXIT THEN R> _JS-PROP! EXIT THEN
-    1- OVER ?DUP IF NIP NIP R> _JS-SET-BINDING EXIT THEN
-    NIP R@ _JS-STRICT @ IF DUP R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN THEN
-    R@ _JS-GOBJECT @ R> _JS-PROP! ;
 : _JS-INITIALIZE  ( name ctx -- )
     >R R@ _JS-LOOK DUP 0= IF JS-E-INTERNAL THROW THEN R@ _JS-POP-VALUE SWAP
     DUP _JS-DATA @ 2 AND IF R> _JS-SET-BINDING EXIT THEN
@@ -536,15 +529,35 @@ _JS-SLOT: _JS-RS-ITERATION
     DUP CELL+ @ R@ _JS-ENV !  DUP @ R@ _JS-PC !
     DUP 5 CELLS + @ R@ _JS-STRICT !  R@ _JS-FRAMES !  R> _JS-PUSH ;
 
-\ The accessor a write of KEY meets first along the prototype chain; a data
-\ property, virtual ones such as a string's length included, hides any
-\ accessor beyond it.
-: _JS-ACCESS-BINDING  ( key receiver ctx -- binding|0 )
-    >R DUP _JS-OBJECT? 0= IF
-        DUP _JS-TAG JS-STRING = IF 2DUP _JS-STRING-FIELD? IF 2DROP R> DROP 0 EXIT THEN THEN
-        _JS-TAG DUP JS-NULL = OVER JS-UNDEFINED = OR IF
-        2DROP R> DROP 0 EXIT THEN R@ _JS-CTOR _JS-F @ THEN R> DROP
-    _JS-CHAIN-BINDING DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF DROP 0 THEN THEN ;
+\ A write through a reference searches the prototype chain once. An accessor
+\ it meets takes the write through its setter, unless a virtual property, such
+\ as an array's length or a string's index, lies before it along the chain;
+\ an accessor without a setter refuses the write. Any other write is a data
+\ write with what the search met.
+: _JS-VIRTUAL-BEFORE?  ( key from upto -- flag )
+    >R BEGIN DUP R@ <> WHILE 2DUP _JS-VIRTUAL IF 2DROP R> DROP TRUE EXIT THEN _JS-E @ REPEAT
+    2DROP R> DROP FALSE ;
+: _JS-SET-VIA  ( value receiver binding ctx -- )
+    >R _JS-E @ ?DUP IF R@ _JS-PUSH-CALLEE R@ _JS-PUSH _JO-DROP R@ _JS-NEXT-OP DROP 1 FALSE R> _JS-INVOKE
+    ELSE 2DROP R> _JS-REFUSE THEN ;
+\ Whether the binding a search from FROM met is an accessor that takes the write.
+: _JS-SETTER-BINDING?  ( key from binding owner -- flag )
+    OVER IF OVER _JS-DATA @ _JS-ACCESSOR AND IF NIP _JS-VIRTUAL-BEFORE? 0= EXIT THEN THEN
+    2DROP 2DROP FALSE ;
+\ A primitive base writes only through a setter its prototype chain holds;
+\ any other write raises TypeError for null, undefined or strict code. A
+\ string's own fields come first along its chain.
+: _JS-PUT-PRIMITIVE  ( value base key ctx -- )
+    >R OVER _JS-TAG DUP JS-NULL = SWAP JS-UNDEFINED = OR IF JS-E-TYPE THROW THEN
+    OVER _JS-TAG JS-STRING = IF 2DUP SWAP _JS-STRING-FIELD? IF 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
+    OVER _JS-TAG R@ _JS-CTOR _JS-F @ 2DUP _JS-WRITE-FIND
+    2OVER 2OVER _JS-SETTER-BINDING? IF DROP NIP NIP R> _JS-SET-VIA EXIT THEN
+    2DROP 2DROP 2DROP R> _JS-REFUSE ;
+: _JS-PUT-PROPERTY  ( value base key ctx -- )
+    >R OVER _JS-OBJECT? 0= IF R> _JS-PUT-PRIMITIVE EXIT THEN
+    DUP 2 PICK _JS-WRITE-FIND 2 PICK 4 PICK 3 PICK 3 PICK _JS-SETTER-BINDING? IF
+        DROP NIP R> _JS-SET-VIA EXIT THEN
+    >R >R SWAP R> R> R> _JS-PROP-SET ;
 : _JS-GETTER  ( receiver binding ctx -- )
     >R _JS-D @ ?DUP IF R@ _JS-PUSH-CALLEE 0 FALSE R> _JS-INVOKE
     ELSE DROP 0 R> _JS-PUSH THEN ;
@@ -559,16 +572,18 @@ _JS-SLOT: _JS-RS-ITERATION
     >R DUP 2 AND 0= R@ _JS-STRICT @ AND IF OVER ?DUP IF _JS-DATA @ 296 AND 0= IF
         NIP DUP 1- R@ _JS-LOOK DUP 0= IF OVER 1- R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN THEN
         SWAP THEN THEN THEN R> DROP ;
+\ A name's binding takes the write; one that is an accessor, a global
+\ object's, takes it through its setter, with the global object as the
+\ receiver. A name without a binding writes the global object's property,
+\ which strict code must find.
 : _JS-PUT-REF  ( value a b ctx -- )
     DUP >R _JS-FRESH-BINDING R>
-    DUP _JS-HAS-ACCESSORS @ 0= IF _JS-WRITE EXIT THEN
-    >R DUP 2 AND IF 2DUP 2 - SWAP R@ _JS-ACCESS-BINDING
-    ELSE OVER DUP IF DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF DROP 0 THEN THEN THEN
-    ?DUP IF _JS-E @ ?DUP IF SWAP 2 AND 0= IF NIP R@ _JS-GOBJECT @ SWAP THEN
-        R@ _JS-PUSH-CALLEE R@ _JS-PUSH
-        _JO-DROP R@ _JS-NEXT-OP DROP 1 FALSE R> _JS-INVOKE
-        ELSE 2DROP DROP R> _JS-STRICT @ IF JS-E-TYPE THROW THEN THEN
-    ELSE R> _JS-WRITE THEN ;
+    OVER 2 AND IF >R 2 - R> _JS-PUT-PROPERTY EXIT THEN
+    >R 1- OVER ?DUP IF NIP NIP DUP _JS-DATA @ _JS-ACCESSOR AND IF
+            R@ _JS-GOBJECT @ SWAP R> _JS-SET-VIA EXIT THEN
+        R> _JS-SET-BINDING EXIT THEN
+    NIP R@ _JS-STRICT @ IF DUP R@ _JS-INHERITED? 0= IF JS-E-REFERENCE THROW THEN THEN
+    R@ _JS-GOBJECT @ R> _JS-PROP! ;
 : _JS-GOT-METHOD  ( object method ctx -- )
     >R DUP _JS-TAG JS-FUNCTION <> IF DROP R> _JS-PUSH EXIT THEN
     R@ _JS-PUSH-CALLEE 0 FALSE R> _JS-INVOKE ;
@@ -907,7 +922,7 @@ _JS-OPS _JS-OPCODES CELLS 0 FILL
 : _JS-LITERAL-ACCESSOR!  ( function key object setter? ctx -- )
     >R -ROT 2DUP _JS-OWN ?DUP IF NIP NIP ELSE R@ _JS-NEW-PROP THEN
     DUP _JS-DATA @ _JS-ACCESSOR AND 0= IF 0 OVER _JS-D ! 0 OVER _JS-E ! 0 OVER _JS-C ! THEN
-    _JS-ACCESSOR 2 OR OVER _JS-DATA ! TRUE R> _JS-HAS-ACCESSORS !
+    _JS-ACCESSOR 2 OR OVER _JS-DATA ! R> DROP
     SWAP IF _JS-E ELSE _JS-D THEN ! ;
 : _JX-DEFINE-ACCESSOR  ( instruction ctx -- )
     >R R@ _JS-POP OVER _JS-B @ ?DUP 0= IF R@ _JS-POP 2DUP 4 PICK _JS-DATA @ IF S" set " ELSE S" get " THEN

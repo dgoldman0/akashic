@@ -91,3 +91,18 @@ Whole files, ordinary and strict:
 | `language/expressions/addition/S11.6.1_A2.2_T1.js` | 1,274,493 / 1,281,029 | 1,275,682 / 1,282,218 | 1,257,011 / 1,263,547 |
 
 The 9,057 language executions take 6,064,209,781 steps against 6,081,957,006 (-0.29%): none grew, 6,518 fell, by 634 steps at the median, 305 of them by more than 1%, and `language/statements/try/S12.14_A7_T3.js` the most, by 39,509 of 1,688,876. Loading the harness takes 2,333,810 steps against 2,339,596; opening a context, a fresh collection and the stress checks take what they took, apart from a few hundred steps fewer for the property and recursion checks.
+
+## Property writes with one search, 2026-12-06
+
+This change makes a property write search the prototype chain once and drops the context's has-accessors flag. The figures compare it with its parent, Akashic `9abff4f7`, both on MegaPad `36536664`. Each loop of 2,000 iterations ran in one context, before and after the context made `Array`, whose `Symbol.species` getter is an accessor; before this change that getter made every later write look for a setter:
+
+| Loop | Before `Array`, 9abff4f7 | Before `Array`, this change | After `Array`, 9abff4f7 | After `Array`, this change |
+| --- | ---: | ---: | ---: | ---: |
+| `w.a = i` in global code | 7,913,156 | 7,875,156 | 8,341,388 | 7,871,388 |
+| `w.a = i` in a function | 8,110,561 | 8,072,561 | 8,541,035 | 8,071,035 |
+| `t = t + o.a` in global code | 8,999,463 | 8,999,463 | 9,139,261 | 8,991,261 |
+| `t = t + o.a` in a function | 9,258,576 | 9,258,576 | 9,407,121 | 9,259,121 |
+
+In the same context, 28 checks of writes gave the same results before and after: setters reached on the receiver, through `Object.create` and through a constructor's prototype; getter-only accessors and read-only properties along the chain, in ordinary and strict code; a setter on `Object.prototype` for `length` behind an array's virtual length and one on `Array.prototype` for an index; a string's length and other properties and a setter on `String.prototype`; a global accessor written by name; a built-in function's `name`; frozen and non-extensible objects; an object given 100 properties; an array's length and elements; writes to numbers, `null` and `undefined`; and compound assignment through an accessor.
+
+`built-ins/Function/prototype/bind/instance-name-non-string.js` takes 4,962,330 steps ordinary and 4,972,411 strict (5,012,484 and 5,022,565 before), and `built-ins/Array/prototype/sort/precise-setter-appends-elements.js` 4,728,129 and 4,735,373 (4,785,542 and 4,792,786); `language/expressions/addition/S11.6.1_A1.js` and `S11.6.1_A2.2_T1.js` take what they took. The 9,057 language executions take 6,054,936,306 steps against 6,064,209,781 (-0.15%): 3,529 fell, `language/statements/try/S12.14_A12_T3.js` the most, by 135,394 of 3,715,049, and 311 grew, by at most 968, for `language/expressions/assignment/11.13.1-4-6-s.js`, whose `Function.length = 42` now walks the prototype chain before the virtual length refuses it. Loading the harness takes 2,328,974 steps against 2,333,810, and 2,000 properties with 20,000 short-lived objects 294,382,545 against 300,092,043 (-1.9%); opening a context, a fresh collection and the other stress checks take what they took, and an open context holds 16 bytes less.

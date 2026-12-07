@@ -533,7 +533,7 @@ S" })" JS+
     REPEAT 2DROP R> DROP ;
 \ A getter-only accessor property, configurable and not enumerable.
 : _JS-GETTER-PROP  ( getter key object ctx -- )
-    >R _JS-D _JS-ACCESSOR 2 OR _JS-NONENUM OR SWAP R@ _JS-ADD-ENTRY _JS-D ! TRUE R> _JS-HAS-ACCESSORS ! ;
+    >R _JS-D _JS-ACCESSOR 2 OR _JS-NONENUM OR SWAP R> _JS-ADD-ENTRY _JS-D ! ;
 
 CREATE _JS-ARRAY-STATICS  _JR-A-FROM , _JR-A-ISARRAY , _JR-A-OF , 0 ,
 CREATE _JS-ARRAY-PROTO-METHODS
