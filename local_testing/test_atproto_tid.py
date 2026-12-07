@@ -34,6 +34,7 @@ EXPECTED_MODULES = (
     "concurrency/semaphore.f",
     "concurrency/guard.f",
     "text/utf8.f",
+    "text/utf16.f",
     "utils/string.f",
     "utils/json.f",
     "utils/uint-range.f",

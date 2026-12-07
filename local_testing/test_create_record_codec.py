@@ -55,6 +55,7 @@ EXPECTED_MODULES = (
     "concurrency/guard.f",
     "text/utf8.f",
     "utils/json-writer.f",
+    "text/utf16.f",
     "security/jose/json-object.f",
     "atproto/did.f",
     "atproto/nsid.f",

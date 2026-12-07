@@ -276,6 +276,14 @@ WALL_CLOCK_READS = {
         "the station's durable mailbox keeps receipt, expiry and next-attempt "
         "instants that outlast a restart; frame timing uses MS@",
     ),
+    "akashic/javascript/interpreter.f": (
+        {"DT-NOW-MS": 2}, "new Date() and Date() read the current calendar instant",
+    ),
+    "akashic/javascript/math.f": (
+        {"DT-NOW-MS": 1},
+        "Math.random seeds its generator once from a value that differs between "
+        "boots, which uptime would not",
+    ),
     "akashic/node/node.f": ({"DT-NOW-S": 1}, "block timestamp"),
     "akashic/web/response.f": ({"DT-NOW-S": 1}, "HTTP Date header"),
     "akashic/web/server.f": ({"DT-NOW-S": 1}, "log stamp"),
