@@ -1068,7 +1068,8 @@ _JS-BINARY-OPS
 : _JS-CLEAR-WORK  ( ctx -- )
     DUP _JS-RELEASE-NAMES
     DUP _JS-CURSOR 9 CELLS 0 FILL DUP _JS-SCOPE 6 CELLS 0 FILL DUP _JS-UNARY-END 6 CELLS 0 FILL
-    DUP _JS-STACK _JS-RESET-ARRAY DUP _JS-FRAMES _JS-RESET-ARRAY _JS-HANDLERS _JS-RESET-ARRAY ;
+    DUP _JS-STACK OVER _JS-RESET-ARRAY DUP _JS-FRAMES OVER _JS-RESET-ARRAY
+    DUP _JS-HANDLERS SWAP _JS-RESET-ARRAY ;
 \ Compiling a script prepares its global declarations without publishing
 \ any, so a compilation that runs out of memory starts once more from the
 \ same source after the context collects. The program then runs with the

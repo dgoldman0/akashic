@@ -1028,7 +1028,8 @@ def test_deep_recursion_ends_in_a_range_error(fresh_context):
     # Each call takes a frame and an activation until the 2 MiB budget is
     # spent, long before the machine's free memory runs out. The handler, or
     # JS-EVAL when none catches it, collects the abandoned activations before
-    # it builds the RangeError, and the context stays usable.
+    # it builds the RangeError, the stack arrays shrink back when the
+    # evaluation ends, and the context stays usable.
     realm = fresh_context
     run(realm, ["JA @ JS-CLOSE 2097152 JA JOPEN-WITH"])
     open_test262_realm(realm)
@@ -1036,7 +1037,7 @@ def test_deep_recursion_ends_in_a_range_error(fresh_context):
     # S" keeps the source in a BIOS buffer, so between these evaluations only
     # the context takes memory from KDOS.
     recursion = [script("try { down(0); } catch (e) { caught = e instanceof RangeError; } caught;")]
-    collected = ["JA @ _JS-COLLECT JS-AVAILABLE U. CR"]
+    collected = ["JA @ _JS-COLLECT JA @ _JS-HELD @ U. JS-AVAILABLE U. CR"]
     before = xmem_here(realm)
     assert run(realm, recursion, STRESS_STEPS["recursion"]) == ["1 4 0"]
     # The context never holds more than its budget, and the frame blocks that
@@ -1045,14 +1046,19 @@ def test_deep_recursion_ends_in_a_range_error(fresh_context):
     # allows twice that.
     here = xmem_here(realm)
     assert here - before < 4 << 20
-    # The context keeps the frame block it grew, so repeated exhaustion takes
-    # no fresh memory, and once a collection has taken the garbage, free
-    # memory is the same after every exhaustion.
-    available = run(realm, collected)
+    # The evaluation returns the 512 KiB frame block the recursion grew, so
+    # once a collection has taken the garbage the context holds less than
+    # that block. KDOS joins the returned block with the free blocks beside
+    # it or gives it back to its tail, so each later exhaustion grows the
+    # stack into the same memory: it leaves XMEM-HERE where the first left
+    # it, and after a collection the context holds, and the machine has
+    # free, what they did after the first.
+    held_available = run(realm, collected)
+    assert int(held_available[0].split()[0]) < 512 << 10
     for _ in range(2):
         assert run(realm, recursion, STRESS_STEPS["recursion"]) == ["1 4 0"]
         assert xmem_here(realm) == here
-        assert run(realm, collected) == available
+        assert run(realm, collected) == held_available
     assert evaluate_bytes(realm, b"down(0)", STRESS_STEPS["recursion"]) == "0 0 8"
     assert run(realm, ["JA @ JS-ERROR-PHASE . CR"]) == ["2"]
     address, units = map(int, run(realm, ["JA @ JERROR-NAME SWAP U. U. CR"])[0].split())

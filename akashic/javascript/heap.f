@@ -136,8 +136,8 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 128 CONSTANT _JS-UNMADE
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from
-\ 4 KiB, because the extended-memory heap never joins free blocks: a freed
-\ page serves the next page, and a larger block splits into whole pages.
+\ 4 KiB, so a freed page serves the next page and a larger block splits
+\ into whole pages.
 \ Requesting a block's size less 16 bytes fills it, since ALLOCATE adds a
 \ size prefix and rounds to 16 bytes.
 4096 CONSTANT _JS-PAGE-BYTES
@@ -163,15 +163,18 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 : _JS-DEPTH!  ( offset array -- )  DUP CELL+ @ ROT + SWAP ! ;
 : _JS-RELEASE-ARRAY  ( array ctx -- )
     OVER CELL+ @ IF OVER CELL+ @ 2 PICK _JS-ARRAY-BLOCK ROT _JS-GIVE ELSE DROP THEN 3 CELLS 0 FILL ;
-\ An array keeps its block between evaluations, and JS-CLOSE returns it.
-\ KDOS gives the first free block that fits and never joins free blocks, so
-\ a returned block would be cut up by the next smaller requests and growing
-\ again would take fresh memory every time.
+\ Between evaluations an array keeps a block of one page and returns a
+\ larger one it grew, so a context holds no stack it no longer uses, and
+\ the next evaluation grows it from a page again.  KDOS joins the returned
+\ block with the free blocks beside it, or gives it back to its tail, so
+\ growing again takes the same memory.
 \ A frame record holds seven cells and a try handler five; engine.f gives
 \ their fields.
 7 CELLS CONSTANT _JS-FRAME-BYTES
 5 CELLS CONSTANT _JS-HANDLER-BYTES
-: _JS-RESET-ARRAY  ( array -- )  DUP CELL+ @ SWAP ! ;
+: _JS-RESET-ARRAY  ( array ctx -- )
+    OVER 2 CELLS + @ 2 PICK CELL+ @ - _JS-PAGE-BYTES 16 - U> IF _JS-RELEASE-ARRAY EXIT THEN
+    DROP DUP CELL+ @ SWAP ! ;
 
 220 CONSTANT _JS-ENVIRONMENT
 221 CONSTANT _JS-BINDING
