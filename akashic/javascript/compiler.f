@@ -282,13 +282,24 @@ REQUIRE lexer.f
     DUP _JS-STRICT @ IF _JS-LAST DUP _JS-KIND @ _JO-READ = IF
         _JS-B @ _JS-RESTRICTED-NAME? IF JS-E-SYNTAX THROW THEN ELSE DROP THEN ELSE DROP THEN ;
 
-\ The token after the bracketed group that TOKEN opens.
-: _JS-NESTING  ( kind -- n )
-    DUP [CHAR] { = OVER [CHAR] ( = OR OVER [CHAR] [ = OR IF DROP 1 EXIT THEN
-    DUP [CHAR] } = OVER [CHAR] ) = OR SWAP [CHAR] ] = OR IF -1 ELSE 0 THEN ;
-: _JS-SKIP-GROUP  ( token -- token' )
-    0 SWAP BEGIN DUP 0= IF JS-E-SYNTAX THROW THEN
-        DUP _JS-KIND @ _JS-NESTING ROT + SWAP _JS-A @ OVER 0= UNTIL NIP ;
+\ Each token kind's bracket: 1 opens and 255 closes, whatever the shape.
+CREATE _JS-BRACKETS  256 ALLOT  _JS-BRACKETS 256 0 FILL
+: _JS-BRACKET!  ( bracket kind -- )  _JS-BRACKETS + C! ;
+1 CHAR ( _JS-BRACKET!  1 CHAR [ _JS-BRACKET!  1 CHAR { _JS-BRACKET!
+255 CHAR ) _JS-BRACKET!  255 CHAR ] _JS-BRACKET!  255 CHAR } _JS-BRACKET!
+: _JS-NESTING  ( kind -- n )  _JS-BRACKETS + C@ DUP 255 = IF DROP -1 THEN ;
+\ The token after the group an opening bracket starts, which the closing
+\ bracket that brings the count of open brackets back to zero ends. A scan
+\ records in D of each opener it passes the token after that opener's
+\ group, so no group is scanned twice; E links the openers still open.
+: _JS-SKIP-GROUP  ( opener -- token' )
+    DUP _JS-D @ ?DUP IF NIP EXIT THEN
+    DUP DUP _JS-A @ BEGIN DUP 0= IF JS-E-SYNTAX THROW THEN
+        DUP _JS-KIND @ _JS-BRACKETS + C@ ?DUP IF
+            1 = IF DUP _JS-D @ ?DUP IF NIP ELSE 2DUP _JS-E ! NIP DUP _JS-A @ THEN
+            ELSE _JS-A @ 2DUP SWAP _JS-D ! OVER 3 PICK = IF NIP NIP EXIT THEN SWAP _JS-E @ SWAP THEN
+        ELSE _JS-A @ THEN
+    AGAIN ;
 \ Arrow parameters: a name, or a parenthesized list before =>; a list whose
 \ names run into a default is read to its closing parenthesis.
 \ Past one item of what may be an arrow's parameter list: a name, a comma,

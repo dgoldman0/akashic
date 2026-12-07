@@ -67,3 +67,27 @@ The language executions take 0.13% more: 9,055 grew, by 477 steps at the median 
 The unit's new check, in which a 128 KiB budget refuses blocks while strings, objects, arrays and key lists are built and while `eval` compiles, takes 31,026,389 steps against its ceiling of 41M.
 
 Two debug copies of the engine forced the new paths through the unit's Test262 executions, each with 400M steps, whose outcomes had to match the unit's expectations. The first refused every other block take of a running program, so page and array takes went through a collection with the stacks as roots, and refused the first block take of every compilation, so each compilation started again; none of every 20th execution, 1,203 in all, differed. The second also collected with the stacks as roots at every 97th allocation of a running program; none of every 40th execution, 602 in all, differed. In both copies 28 property-write checks gave the engine's own results.
+
+## Bracket groups found once, 2026-12-06
+
+This change records, in each opening bracket's token, the token after its group, so that no group is scanned twice, and classifies tokens with a 256-byte table. The figures compare it with its parent, Akashic `bb340a55`, and with `ec51830c` before that, all on MegaPad `36536664`. Each snippet ran twice in one context with the Test262 harness, the first run paying first-use costs:
+
+| Snippet | ec51830c | bb340a55 | This change |
+| --- | ---: | ---: | ---: |
+| `({a: 1});` | 17,676 / 18,035 | 17,835 / 18,232 | 17,280 / 17,677 |
+| A literal nested six deep | 184,696 / 87,172 | 185,285 / 87,463 | 176,848 / 79,026 |
+| Eight object literals that each hold a function | 260,538 / 254,890 | 260,883 / 255,311 | 258,371 / 252,799 |
+| An array literal of 20 numbers | 144,284 / 143,644 | 144,499 / 143,935 | 142,727 / 142,163 |
+| Nested array literals and array and object patterns | 1,119,844 / 289,300 | 1,121,233 / 289,863 | 1,112,302 / 284,636 |
+| An expression of 300 additions, 606 tokens | 1,577,699 / 1,573,523 | 1,578,680 / 1,574,466 | 1,578,680 / 1,574,466 |
+
+Whole files, ordinary and strict:
+
+| File | ec51830c | bb340a55 | This change |
+| --- | ---: | ---: | ---: |
+| `language/expressions/addition/S11.6.1_A1.js` | 675,393 / 680,096 | 676,863 / 681,566 | 676,863 / 681,566 |
+| `built-ins/Function/prototype/bind/instance-name-non-string.js` | 5,009,324 / 5,019,387 | 5,013,736 / 5,023,817 | 5,012,484 / 5,022,565 |
+| `built-ins/Array/prototype/sort/precise-setter-appends-elements.js` | 4,785,769 / 4,793,051 | 4,787,366 / 4,794,610 | 4,785,542 / 4,792,786 |
+| `language/expressions/addition/S11.6.1_A2.2_T1.js` | 1,274,493 / 1,281,029 | 1,275,682 / 1,282,218 | 1,257,011 / 1,263,547 |
+
+The 9,057 language executions take 6,064,209,781 steps against 6,081,957,006 (-0.29%): none grew, 6,518 fell, by 634 steps at the median, 305 of them by more than 1%, and `language/statements/try/S12.14_A7_T3.js` the most, by 39,509 of 1,688,876. Loading the harness takes 2,333,810 steps against 2,339,596; opening a context, a fresh collection and the stress checks take what they took, apart from a few hundred steps fewer for the property and recursion checks.

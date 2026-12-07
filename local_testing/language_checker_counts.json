@@ -1,7 +1,7 @@
 {
  "measured": "Akashic's library group, with GUARDED undefined, on MegaPad 3653666484aa216caa782f3fe2a5ef70d1baa428",
- "definitions": 47447,
- "inferred": 46238,
+ "definitions": 47448,
+ "inferred": 46239,
  "counts": {
   "finding: return stack: I reads a cell parked by >R, not a loop index": 3,
   "finding: return stack: R> takes a DO loop's control cells": 1,
