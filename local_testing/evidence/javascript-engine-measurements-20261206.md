@@ -106,3 +106,46 @@ This change makes a property write search the prototype chain once and drops the
 In the same context, 28 checks of writes gave the same results before and after: setters reached on the receiver, through `Object.create` and through a constructor's prototype; getter-only accessors and read-only properties along the chain, in ordinary and strict code; a setter on `Object.prototype` for `length` behind an array's virtual length and one on `Array.prototype` for an index; a string's length and other properties and a setter on `String.prototype`; a global accessor written by name; a built-in function's `name`; frozen and non-extensible objects; an object given 100 properties; an array's length and elements; writes to numbers, `null` and `undefined`; and compound assignment through an accessor.
 
 `built-ins/Function/prototype/bind/instance-name-non-string.js` takes 4,962,330 steps ordinary and 4,972,411 strict (5,012,484 and 5,022,565 before), and `built-ins/Array/prototype/sort/precise-setter-appends-elements.js` 4,728,129 and 4,735,373 (4,785,542 and 4,792,786); `language/expressions/addition/S11.6.1_A1.js` and `S11.6.1_A2.2_T1.js` take what they took. The 9,057 language executions take 6,054,936,306 steps against 6,064,209,781 (-0.15%): 3,529 fell, `language/statements/try/S12.14_A12_T3.js` the most, by 135,394 of 3,715,049, and 311 grew, by at most 968, for `language/expressions/assignment/11.13.1-4-6-s.js`, whose `Function.length = 42` now walks the prototype chain before the virtual length refuses it. Loading the harness takes 2,328,974 steps against 2,333,810, and 2,000 properties with 20,000 short-lived objects 294,382,545 against 300,092,043 (-1.9%); opening a context, a fresh collection and the other stress checks take what they took, and an open context holds 16 bytes less.
+
+## Built-in methods made on first touch, 2026-12-06
+
+This change leaves the methods of `Object`, `Object.prototype` and `Function.prototype` unmade until a script first touches their object. The figures compare it with its parent, Akashic `031ad9c4`, both on MegaPad `36536664`.
+
+| Measurement | 031ad9c4 | This change |
+| --- | ---: | ---: |
+| Opening a context, guest steps | 57,293 | 11,121 |
+| A collection in a fresh context, guest steps | 32,032 | 8,611 |
+| Bytes a fresh context holds | 31,856 | 15,472 |
+| Its pages and live nodes | 6 and 121 | 2 and 27 |
+
+The first touch now pays for the methods. Each line below ran twice in a fresh context, the first run paying first-use costs:
+
+| Snippet | 031ad9c4 | This change |
+| --- | ---: | ---: |
+| `[];`, which makes `Array` | 103,029 / 7,569 | 103,701 / 7,569 |
+| `''.at;`, which makes `String` | 72,267 / 11,970 | 72,939 / 11,562 |
+| `({}).hasOwnProperty;` | 17,506 / 16,701 | 25,376 / 16,633 |
+| `Object.keys;` | 17,249 / 14,476 | 51,846 / 14,440 |
+| `(function () {}).call;` | 25,807 / 23,917 | 30,666 / 24,321 |
+| `String({});` | 243,132 / 34,696 | 251,716 / 34,521 |
+
+Twenty-seven checks, each in a fresh context, gave the same results before and after: the own property names of the three objects and their counts, the descriptors of their methods, `in`, `hasOwnProperty` and `propertyIsEnumerable` before any method is made, a method replaced, deleted, made enumerable or redefined, a property defined on `Object`, the objects frozen, sealed and made non-extensible and the integrity tests on them, for-in over objects and functions, `Function.prototype.call` and `bind`, and `Object.prototype.toString` reached through an array whose `join` is not callable.
+
+| File, ordinary / strict | 031ad9c4 | This change |
+| --- | ---: | ---: |
+| `built-ins/Function/prototype/bind/instance-name-non-string.js` | 4,962,330 / 4,972,411 | 4,604,027 / 4,614,108 |
+| `built-ins/Array/prototype/sort/precise-setter-appends-elements.js` | 4,728,129 / 4,735,373 | 4,756,327 / 4,764,093 |
+| `language/expressions/addition/S11.6.1_A1.js` | 676,863 / 681,566 | 676,338 / 681,041 |
+| `language/expressions/addition/S11.6.1_A2.2_T1.js` | 1,257,011 / 1,263,547 | 1,264,483 / 1,271,019 |
+
+The 9,057 language executions take 6,026,327,744 steps against 6,054,936,306 (-0.47%). 6,750 fell, by 47.5M in all, since each collection marks fewer nodes: `language/statements/try/S12.14_A12_T3.js` the most, by 1,905,293 of 3,596,700. 993 grew, by 18.9M in all, those that touch the methods paying for them: `language/statements/for-of/dstr/obj-rest-order.js` the most, by 55,946 of 3,277,334. Loading the harness takes 2,320,721 steps against 2,328,974.
+
+| Stress check | 031ad9c4 | This change |
+| --- | ---: | ---: |
+| 1,000,000 additions | 3,876,076,384, 16,384 bytes | 3,876,076,384, 16,384 bytes |
+| 4,000 string appends | 29,742,349, 2,248,704 bytes | 26,491,047, 2,240,512 bytes |
+| 2,000 properties and 20,000 short-lived objects | 294,382,545, 1,196,032 bytes | 283,256,479, 1,191,936 bytes |
+| 20,000 iterations building two closures | 347,938,167, 282,624 bytes | 345,710,965, 294,912 bytes |
+| Unbounded recursion within a 2 MiB budget | 35,287,069, 2,056,192 bytes | 35,569,070, 2,076,672 bytes |
+
+The bytes are each check's rise of XMEM-HERE. A fresh context holds less, so the recursion runs deeper before its budget is spent; the unit's deep recursion check reaches its first exhaustion in 35,493,972 steps against 35,244,851.

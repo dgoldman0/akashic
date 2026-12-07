@@ -22,6 +22,14 @@ REQUIRE values.f
 \ A table of records, ending in zero, becomes methods of OBJECT.
 : _JS-METHODS  ( object table ctx -- )
     >R BEGIN DUP @ ?DUP WHILE 2 PICK SWAP R@ _JS-NATIVE-METHOD CELL+ REPEAT 2DROP R> DROP ;
+\ A built-in object whose methods wait for its first touch, and the making
+\ of them, after the properties the object already has.
+: _JS-UNMADE!  ( object table -- )
+    _JS-NUM-BIAS + OVER _JS-B ! _JS-AUX DUP @ _JS-UNMADE OR SWAP ! ;
+: _JS-MEMBERS!  ( object ctx -- )
+    >R DUP _JS-AUX DUP @ _JS-UNMADE INVERT AND SWAP !
+    DUP _JS-B @ _JS-UNBOX 0 2 PICK _JS-B ! R> _JS-METHODS ;
+' _JS-MEMBERS! _JS-MEMBER-MAKER !
 : _JS-NUMBER-CONSTANT  ( ctor bits addr len ctx -- ctor )
     DUP >R _JS-COPY-NAME SWAP R@ _JS-NUM SWAP 2 PICK R> _JS-FIXED-PROP ;
 : _JS-LINK-PROTO  ( ctor proto ctx -- ctor proto )

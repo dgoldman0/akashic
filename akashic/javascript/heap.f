@@ -131,6 +131,9 @@ VARIABLE _JS-SLOT-COUNT  0 _JS-SLOT-COUNT !
 \ An Array or String iterator carries a mark for its internal slots.
 32 CONSTANT _JS-ARRAY-ITER
 64 CONSTANT _JS-STRING-ITER
+\ A built-in object whose methods a context makes on first touch keeps the
+\ table of their records, as a number, in B until it makes them.
+128 CONSTANT _JS-UNMADE
 
 \ Storage comes from KDOS in blocks whose sizes are powers of two from
 \ 4 KiB, because the extended-memory heap never joins free blocks: a freed

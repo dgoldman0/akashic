@@ -220,21 +220,42 @@ _JS-SLOT: _JS-RS-SYM-UNSCOPABLES
     OVER S" length" _JS-SPELLS? IF 2DROP TRUE EXIT THEN
     _JS-DATA @ 2/ SWAP _JS-INDEX SWAP U< ;
 : _JS-OWN  ( name obj -- binding|0 )  _JS-D @ _JS-FIND ;
+: _JS-PROP-SLOT  ( binding -- addr )
+    DUP _JS-F @ ?DUP IF NIP THEN _JS-C ;
 \ Virtual own properties: an array's length (1); a String object's length (2)
-\ and indices (3); a built-in function's length (4) and name (5).
-: _JS-VIRTUAL  ( key obj -- kind )
-    DUP _JS-TAG JS-ARRAY = IF DROP S" length" _JS-SPELLS? IF 1 ELSE 0 THEN EXIT THEN
-    DUP _JS-TAG JS-FUNCTION = IF
-        DUP _JS-DATA @ 0= SWAP _JS-AUX @ _JS-META-OWN AND OR IF DROP 0 EXIT THEN
-        DUP S" length" _JS-SPELLS? IF DROP 4 EXIT THEN S" name" _JS-SPELLS? IF 5 ELSE 0 THEN EXIT THEN
-    _JS-STRING-VALUE ?DUP 0= IF DROP 0 EXIT THEN
+\ and indices (3); a built-in function's length (4) and name (5); a method of
+\ a built-in object whose methods are not made yet (6).
+: _JS-MEMBER-KIND  ( key obj -- kind )
+    _JS-B @ _JS-UNBOX BEGIN DUP @ ?DUP WHILE
+        _JS-REC-NAME 3 PICK -ROT _JS-SPELLS? IF 2DROP 6 EXIT THEN CELL+ REPEAT 2DROP 0 ;
+: _JS-STRING-KIND  ( key value -- kind )
+    DUP _JS-TAG JS-STRING <> IF 2DROP 0 EXIT THEN
     OVER S" length" _JS-SPELLS? IF 2DROP 2 EXIT THEN
     _JS-DATA @ 2/ SWAP _JS-INDEX SWAP U< IF 3 ELSE 0 THEN ;
+: _JS-VIRTUAL  ( key obj -- kind )
+    DUP _JS-TAG CASE
+        JS-ARRAY OF DROP S" length" _JS-SPELLS? IF 1 ELSE 0 THEN ENDOF
+        JS-FUNCTION OF
+            DUP _JS-AUX @ _JS-UNMADE AND IF 2DUP _JS-MEMBER-KIND ?DUP IF NIP NIP EXIT THEN THEN
+            DUP _JS-DATA @ 0= SWAP _JS-AUX @ _JS-META-OWN AND OR IF DROP 0 ELSE
+                DUP S" length" _JS-SPELLS? IF DROP 4 ELSE S" name" _JS-SPELLS? IF 5 ELSE 0 THEN THEN
+            THEN ENDOF
+        JS-OBJECT OF DUP _JS-AUX @ _JS-UNMADE AND IF _JS-MEMBER-KIND ELSE _JS-A @ _JS-STRING-KIND THEN ENDOF
+        JS-STRING OF _JS-STRING-KIND ENDOF
+        >R 2DROP 0 R>
+    ENDCASE ;
 : _JS-STRING-UNIT  ( index string ctx -- str )
     >R _JS-HEADER + SWAP 2* + W@ 2 R@ _JS-STRING-SPACE TUCK _JS-HEADER + W! R> DROP ;
-\ A virtual property's value and binding flags.
+\ The numbers module supplies the word ( obj ctx -- ) that makes the
+\ methods of a built-in object whose methods are not made yet.
+VARIABLE _JS-MEMBER-MAKER ( holds: xt( obj ctx -- ) )
+: _JS-MAKE-MEMBERS  ( obj ctx -- )
+    OVER _JS-AUX @ _JS-UNMADE AND IF _JS-MEMBER-MAKER @ EXECUTE ELSE 2DROP THEN ;
+\ A virtual property's value and binding flags; a method not made yet is
+\ made, with its object's other methods.
 : _JS-VIRTUAL-DESC  ( key obj kind ctx -- value flags )
-    >R DUP 1 = IF DROP NIP DUP _JS-DATA @ S>F64 R@ _JS-NUM SWAP _JS-AUX @ _JS-LEN-FIXED AND
+    >R DUP 6 = IF DROP DUP R@ _JS-MAKE-MEMBERS _JS-OWN DUP _JS-PROP-SLOT @ SWAP _JS-DATA @ R> DROP EXIT THEN
+    DUP 1 = IF DROP NIP DUP _JS-DATA @ S>F64 R@ _JS-NUM SWAP _JS-AUX @ _JS-LEN-FIXED AND
         IF 102 ELSE 98 THEN R> DROP EXIT THEN
     DUP 4 = IF DROP NIP _JS-DATA @ _JS-REC-LENGTH @ S>F64 R> _JS-NUM 71 EXIT THEN
     DUP 5 = IF DROP NIP _JS-DATA @ _JS-REC-NAME R> _JS-COPY-NAME 71 EXIT THEN
@@ -270,8 +291,6 @@ _JS-SLOT: _JS-RS-SYM-UNSCOPABLES
     R@ _JS-NAME-KEY _JS-ATTR-FIXED 3 PICK _JS-D R@ _JS-APPEND-ENTRY _JS-C !
     DUP _JS-DATA @ _JS-REC-LENGTH @ S>F64 R@ _JS-NUM
     R@ _JS-LENGTH-KEY _JS-ATTR-FIXED 3 PICK _JS-D R@ _JS-APPEND-ENTRY _JS-C ! DROP R> DROP ;
-: _JS-PROP-SLOT  ( binding -- addr )
-    DUP _JS-F @ ?DUP IF NIP THEN _JS-C ;
 \ ArraySetLength once the new length is known: a longer length is only
 \ recorded; for a shorter one, elements at or above it go, from the top
 \ down, until a non-configurable one stops the deletion above itself.
@@ -309,18 +328,22 @@ VARIABLE _JS-LENGTH-OBJECT
         ELSE DROP THEN THEN
     R> _JS-NEW-PROP ;
 \ A data write given what the search met. A string's field, a built-in
-\ function's virtual property and a read-only binding refuse it, an array's
-\ length sets the length, an own binding takes the value, and otherwise a
-\ new own property does, if the object admits one.
+\ function's virtual length or name and a read-only binding refuse it, an
+\ array's length sets the length, an own binding takes the value, and
+\ otherwise a new own property does, if the object admits one, once the
+\ object's methods are made.
 : _JS-PROP-SET  ( value key obj binding owner ctx -- )
     >R 2 PICK _JS-STRING-VALUE ?DUP IF 4 PICK SWAP _JS-STRING-FIELD? IF
         2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
     2 PICK _JS-TAG JS-ARRAY = IF
         3 PICK S" length" _JS-SPELLS? IF 2DROP NIP R> _JS-ARRAY-LENGTH! EXIT THEN THEN
-    2 PICK _JS-TAG JS-FUNCTION = IF 3 PICK 3 PICK _JS-VIRTUAL IF 2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
+    2 PICK _JS-TAG JS-FUNCTION = IF 3 PICK 3 PICK _JS-VIRTUAL DUP 6 <> AND IF
+        2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
     OVER IF OVER _JS-DATA @ 4 AND IF 2DROP 2DROP DROP R> _JS-REFUSE EXIT THEN THEN
     2 PICK = IF NIP NIP _JS-PROP-SLOT ! R> DROP EXIT THEN
-    DROP R@ _JS-ADD-OWN ?DUP IF _JS-PROP-SLOT ! ELSE DROP THEN R> DROP ;
+    DROP DUP _JS-AUX @ _JS-UNMADE AND IF
+        DUP R@ _JS-MAKE-MEMBERS 2DUP _JS-OWN ?DUP IF NIP NIP _JS-PROP-SLOT ! R> DROP EXIT THEN THEN
+    R@ _JS-ADD-OWN ?DUP IF _JS-PROP-SLOT ! ELSE DROP THEN R> DROP ;
 : _JS-PROP!  ( value key obj ctx -- )  >R 2DUP _JS-WRITE-FIND R> _JS-PROP-SET ;
 \ The Array module makes Array.prototype, with its constructor, the first
 \ time a context needs it.

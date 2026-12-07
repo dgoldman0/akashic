@@ -44,7 +44,9 @@ REQUIRE library.f
 \ (A), the result (B), a node whose space lists the bindings in creation order
 \ (C) with their count (DATA), a node whose space holds the index pairs (D)
 \ and WHICH (AUX): 1 strings, 2 symbols, 4 enumerable keys only. Its fields
-\ are values, so a collection while it is in use keeps all three nodes.
+\ are values, so a collection while it is in use keeps all three nodes. A
+\ built-in object's methods, never enumerable, are made only for a list that
+\ takes keys that are not enumerable.
 : _JS-OK-PAIR  ( pairs i -- addr )  4 LSHIFT + ;
 : _JS-SORT-PAIRS  ( pairs n -- )
     DUP 2 < IF 2DROP EXIT THEN
@@ -88,7 +90,7 @@ REQUIRE library.f
         ELSE 2DROP THEN
     LOOP 2DROP 2DROP ;
 : _JS-OWN-KEYS  ( obj which ctx -- list )
-    >R OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN
+    >R OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN DUP 4 AND 0= IF OVER R@ _JS-MAKE-MEMBERS THEN
     _JS-LINK R@ _JS-NODE TUCK _JS-AUX ! TUCK _JS-A ! R@ _JS-NEW-LIST OVER _JS-B !
     DUP R@ _JS-OK-ORDER DUP R@ _JS-OK-PAIRS
     DUP _JS-AUX @ 1 AND IF
@@ -102,7 +104,7 @@ REQUIRE library.f
 : _JS-EXTENSIBLE?  ( obj -- flag )  _JS-AUX @ _JS-NOEXT AND 0= ;
 : _JS-PREVENT  ( obj -- )  _JS-AUX DUP @ _JS-NOEXT OR SWAP ! ;
 : _JS-SET-INTEGRITY  ( obj frozen? ctx -- )
-    >R OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN
+    >R OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN OVER R@ _JS-MAKE-MEMBERS
     OVER _JS-TAG JS-FUNCTION = IF OVER _JS-DATA @ IF OVER R@ _JS-OWN-META THEN THEN R> DROP
     OVER _JS-PREVENT OVER _JS-D @ _JS-FIRST BEGIN ?DUP WHILE
         DUP _JS-DATA DUP @ _JS-NONCONFIG OR SWAP !
@@ -127,7 +129,7 @@ REQUIRE library.f
 
 : _JS-TEST-INTEGRITY  ( obj frozen? ctx -- flag )
     >R OVER _JS-EXTENSIBLE? IF 2DROP R> DROP FALSE EXIT THEN
-    OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN R> DROP
+    OVER R@ _JS-GOBJECT @ = IF R@ _JS-MAKE-GLOBALS THEN OVER R> _JS-MAKE-MEMBERS
     OVER _JS-TAG JS-FUNCTION = IF OVER _JS-DATA @ IF OVER _JS-AUX @ _JS-META-OWN AND 0= IF
         2DROP FALSE EXIT THEN THEN THEN
     OVER _JS-TAG JS-ARRAY = OVER AND IF OVER _JS-AUX @ _JS-LEN-FIXED AND 0= IF 2DROP FALSE EXIT THEN THEN
@@ -171,10 +173,11 @@ REQUIRE library.f
     OVER 8 _JS-ASKS? 2 PICK 2048 _JS-ASKS? 0= AND IF
         OVER _JS-A @ _JS-AUX DUP @ _JS-LEN-FIXED OR SWAP ! THEN
     NIP 0= IF JS-E-TYPE THROW THEN R> DROP ;
-\ DefineOwnProperty: virtual properties, then refusal on a non-extensible
-\ object or past a read-only array length, then ValidateAndApply.
+\ DefineOwnProperty: the target's methods are made, then virtual properties,
+\ then refusal on a non-extensible object or past a read-only array length,
+\ then ValidateAndApply.
 : _JS-DEFINE-OWN  ( state ctx -- )
-    >R DUP _JS-C @ OVER _JS-A @ _JS-VIRTUAL
+    >R DUP _JS-A @ R@ _JS-MAKE-MEMBERS DUP _JS-C @ OVER _JS-A @ _JS-VIRTUAL
     DUP 3 > IF DROP DUP _JS-A @ R@ _JS-OWN-META 0 THEN ?DUP IF
         DUP 1 = IF DROP R> _JS-DEFINE-LENGTH EXIT THEN
         >R DUP _JS-C @ OVER _JS-A @ R> R@ _JS-VIRTUAL-DESC
@@ -564,11 +567,16 @@ S"   }" JS+
 S"   return @CreateDynamicFunction(P, @ToString(bodyText));" JS+
 S" })" JS+
 
-\ Opening a context makes Object.prototype's and Function.prototype's methods
-\ and both constructors, which their prototypes name. Function.prototype's
-\ length and name are real properties, since every function inherits them.
+\ Opening a context makes both constructors, which their prototypes name.
+\ Function.prototype's length and name are real properties, since every
+\ function inherits them. The methods of Object, Object.prototype and
+\ Function.prototype wait for their objects' first touch. %Object.prototype.
+\ toString%, which only library code calls, is a function of its own,
+\ made on its first call.
 _JS-SLOT: _JS-RS-OBJ-TOSTRING
-: _JI-OBJ-TOSTRING  ( ctx -- fn )  _JS-RS-OBJ-TOSTRING SWAP _JS-REALM-SLOT @ ;
+: _JI-OBJ-TOSTRING  ( ctx -- fn )
+    _JS-RS-OBJ-TOSTRING OVER _JS-REALM-SLOT DUP @ ?DUP IF NIP NIP EXIT THEN
+    >R _JR-OP-TOSTRING SWAP _JS-NATIVE-FUNCTION DUP R> ! ;
 ' _JI-OBJ-TOSTRING 0 _JS-IK-PURE _JS-INTRINSIC: ObjectProtoToString
 CREATE _JS-OBJECT-PROTO-METHODS  _JR-OP-HASOWN , _JR-OP-ISPROTO , _JR-OP-ENUMERABLE ,
     _JR-OP-LOCALE , _JR-OP-TOSTRING , _JR-OBJ-VALUEOF , 0 ,
@@ -579,11 +587,9 @@ CREATE _JS-OBJECT-STATICS  _JR-O-ASSIGN , _JR-O-CREATE , _JR-O-DEFPROPS , _JR-O-
 CREATE _JS-FUNCTION-PROTO-METHODS  _JR-FP-APPLY , _JR-FP-BIND , _JR-FP-CALL , _JR-FN-TOSTRING , 0 ,
 : _JS-OPEN-OBJECTS  ( ctx -- )
     >R _JR-OBJECT R@ _JS-NATIVE-FUNCTION R@ _JS-OBJECT-PROTO R@ _JS-LINK-PROTO
-    _JS-OBJECT-PROTO-METHODS R@ _JS-METHODS
-    DUP _JS-OBJECT-STATICS R@ _JS-METHODS JS-OBJECT R@ _JS-CTOR-SLOT !
-    S" toString" R@ _JS-COPY-NAME R@ _JS-OBJECT-PROTO _JS-OWN _JS-C @ _JS-RS-OBJ-TOSTRING R@ _JS-REALM-SLOT !
+    _JS-OBJECT-PROTO-METHODS _JS-UNMADE! DUP _JS-OBJECT-STATICS _JS-UNMADE! JS-OBJECT R@ _JS-CTOR-SLOT !
     R@ _JS-FPROTO @ R@ _JS-OWN-META _JR-FUNCTION R@ _JS-NATIVE-FUNCTION R@ _JS-FPROTO @ R@ _JS-LINK-PROTO
-    _JS-FUNCTION-PROTO-METHODS R@ _JS-METHODS JS-FUNCTION R@ _JS-CTOR-SLOT ! R> DROP ;
+    _JS-FUNCTION-PROTO-METHODS _JS-UNMADE! JS-FUNCTION R@ _JS-CTOR-SLOT ! R> DROP ;
 ' _JS-OPEN-OBJECTS _JS-REALM-INIT !
 : _JS-G-FUNCTION  ( ctx -- ctor )  JS-FUNCTION SWAP _JS-CTOR-SLOT @ ;
 ' _JS-G-FUNCTION _JS-GLOBAL: Function
@@ -599,7 +605,7 @@ CREATE _JS-FUNCTION-PROTO-METHODS  _JR-FP-APPLY , _JR-FP-BIND , _JR-FP-CALL , _J
     >R 2 PICK OVER R@ _JS-ENUMERABLE-OWN? 0= IF 2DROP DROP R> DROP FALSE EXIT THEN
     R> _JS-SHADOWED? 0= ;
 : _JS-FORIN-LEVEL  ( list obj p ctx -- )
-    >R DUP 1 R@ _JS-OWN-KEYS 0 BEGIN 2DUP SWAP _JS-DATA @ < WHILE
+    >R DUP 5 R@ _JS-OWN-KEYS 0 BEGIN 2DUP SWAP _JS-DATA @ < WHILE
         2DUP SWAP R@ _JS-LIST@ DUP 5 PICK 5 PICK R@ _JS-FORIN-WANT?
         IF 5 PICK R@ _JS-LIST-PUSH ELSE DROP THEN 1+ REPEAT
     2DROP 2DROP DROP R> DROP ;
