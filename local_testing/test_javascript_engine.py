@@ -23,7 +23,7 @@ STRESS_STEPS = {
     "string": 34_000_000,
     "properties": 512_000_000,
     "closures": 492_000_000,
-    "recursion": 116_000_000,
+    "recursion": 46_500_000,
 }
 OPERATOR_STEP_LIMITS = {
     "test/language/expressions/addition/bigint-arithmetic.js": 20_000_000,
