@@ -315,21 +315,32 @@ _DESK-CURRENT-STATE CMP-CELL: _DTH-DESK-BG
 
 12 CONSTANT _DESK-HOTBAR-PINS
 
-\ Desk owns a deliberately small service namespace.  Entries borrow their
-\ immutable ID strings and late-bind each service through a getter so owner
-\ availability changes are observed without rebuilding the table.
+\ Desk's service registry.  Entries borrow their immutable ID strings and
+\ late-bind each service through a getter so owner availability changes are
+\ observed without rebuilding the registry.  An entry names the component
+\ the service belongs to, whose trusted built-in may always borrow it, or
+\ none for Desk's own services; a shared entry goes to every caller.
  0 CONSTANT _DSS-ID-A
  8 CONSTANT _DSS-ID-U
 16 CONSTANT _DSS-GET-XT
-24 CONSTANT _DSS-OWNER-A      \ the only component lent it; 0 for any
+24 CONSTANT _DSS-OWNER-A      \ the component it belongs to; 0 for Desk's own
 32 CONSTANT _DSS-OWNER-U
-40 CONSTANT _DSS-ENTRY-SIZE
-24 CONSTANT _DESK-SERVICE-CAPACITY
+40 CONSTANT _DSS-FLAGS
+48 CONSTANT _DSS-ENTRY-SIZE
+
+1 CONSTANT _DSS-F-SHARED      \ lent to every caller
+
+\ A lending rule lends a service to one more component.
+ 0 CONSTANT _DSL-SERVICE-A
+ 8 CONSTANT _DSL-SERVICE-U
+16 CONSTANT _DSL-COMPONENT-A
+24 CONSTANT _DSL-COMPONENT-U
+32 CONSTANT _DSL-SIZE
 
 0 CONSTANT _DSS-S-OK
 1 CONSTANT _DSS-S-INVALID
 2 CONSTANT _DSS-S-DUPLICATE
-3 CONSTANT _DSS-S-FULL
+3 CONSTANT _DSS-S-NOMEM
 
 \ Generic runtime and interoperability ownership.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-REGISTRY
@@ -363,9 +374,11 @@ _DESK-CURRENT-STATE SBRK-SIZE CMP-FIELD: _DESK-BROKER
 \ The resource owners the running applets publish, which a scheduled
 \ run's document is read through.
 _DESK-CURRENT-STATE ROWN-SIZE CMP-FIELD: _DESK-OWNERS
-_DESK-CURRENT-STATE _DSS-ENTRY-SIZE _DESK-SERVICE-CAPACITY *
-    CMP-FIELD: _DESK-SERVICES
-_DESK-CURRENT-STATE CMP-CELL: _DESK-SERVICE-COUNT
+\ The service registry and the lending rules, record tables that grow with
+\ what they hold, so memory bounds them, not a count.
+_DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-SERVICES
+_DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-LENDING
+: _DESK-SERVICE-COUNT  ( -- a ) _DESK-SERVICES RTAB.COUNT ;
 _DESK-CURRENT-STATE IENDPOINT-SIZE CMP-FIELD: _DESK-ENDPOINT
 \ The installed apps' descriptors, in a record table of addresses that
 \ doubles as apps are installed, so only memory bounds how many.
@@ -1282,73 +1295,176 @@ VARIABLE _DTC-DESC
     LOOP
     _DTC-FOUND @ ;
 
-\ The table contains only routing metadata.  Service ownership and lifetime
-\ remain with Desk; getters make those lifetimes visible at lookup time.
-\ An entry may name the one component it is lent to: only an instance of
-\ that component's trusted built-in descriptor may borrow it through the
-\ endpoint.  Applets share one address space, so this keeps each to its own
-\ services; it is not a boundary against native code, which the sandbox
-\ is.
+\ The registry contains only routing metadata.  Service ownership and
+\ lifetime remain with whoever registered the entry; getters make those
+\ lifetimes visible at lookup time.  An entry that is not shared goes only
+\ to an instance of the trusted built-in descriptor of the component the
+\ service belongs to, or of a component a lending rule lends it to.
+\ Applets share one address space, so this keeps each to its own services;
+\ it is not a boundary against native code, which the sandbox is.
 : _DESK-SERVICE-ENTRY  ( index -- entry )
-    _DSS-ENTRY-SIZE * _DESK-SERVICES + ;
+    _DESK-SERVICES _DSS-ENTRY-SIZE RTAB-NTH ;
+
+: _DESK-LENDING-RULE  ( index -- rule )
+    _DESK-LENDING _DSL-SIZE RTAB-NTH ;
 
 VARIABLE _DSSF-ID-A
 VARIABLE _DSSF-ID-U
 VARIABLE _DSSF-ENTRY
 
-: _DESK-SERVICE-FIND  ( id-a id-u -- entry | 0 )
+\ The index of the entry whose ID matches exactly, or -1.
+: _DESK-SERVICE-INDEX  ( id-a id-u -- index | -1 )
     _DSSF-ID-U ! _DSSF-ID-A !
     _DESK-SERVICE-COUNT @ 0 ?DO
-        I _DESK-SERVICE-ENTRY DUP _DSSF-ENTRY ! DROP
+        I _DESK-SERVICE-ENTRY _DSSF-ENTRY !
         _DSSF-ID-A @ _DSSF-ID-U @
         _DSSF-ENTRY @ _DSS-ID-A + @
         _DSSF-ENTRY @ _DSS-ID-U + @ STR-STR= IF
-            _DSSF-ENTRY @ UNLOOP EXIT
+            I UNLOOP EXIT
         THEN
     LOOP
-    0 ;
+    -1 ;
+
+: _DESK-SERVICE-FIND  ( id-a id-u -- entry | 0 )
+    _DESK-SERVICE-INDEX DUP 0< IF DROP 0 EXIT THEN
+    _DESK-SERVICE-ENTRY ;
 
 VARIABLE _DSSA-ID-A
 VARIABLE _DSSA-ID-U
 VARIABLE _DSSA-OWNER-A
 VARIABLE _DSSA-OWNER-U
+VARIABLE _DSSA-FLAGS
 VARIABLE _DSSA-GET-XT
 VARIABLE _DSSA-ENTRY
 
-\ No owner: an entry any caller may borrow.
-: _DESK-ANY  ( -- 0 0 ) 0 0 ;
+\ Whether a string is named whole or not at all: an address with a
+\ positive length, or 0 0.
+: _DESK-WHOLE-OR-NONE?  ( a u -- flag )
+    DUP 0< IF 2DROP 0 EXIT THEN
+    0= SWAP 0= = ;
 
-\ Adds the service ID names, which GETTER-XT ( caller -- service | 0 )
-\ gets for the runtime instance asking, lent only to the component OWNER
-\ names, or to any caller when OWNER is _DESK-ANY.
-: _DESK-SERVICE+  ( id-a id-u owner-a owner-u getter-xt -- status )
-    _DSSA-GET-XT ! _DSSA-OWNER-U ! _DSSA-OWNER-A ! _DSSA-ID-U ! _DSSA-ID-A !
+: _DESK-SERVICE-PUT  ( id-a id-u owner-a owner-u flags getter-xt -- status )
+    _DSSA-GET-XT ! _DSSA-FLAGS ! _DSSA-OWNER-U ! _DSSA-OWNER-A !
+    _DSSA-ID-U ! _DSSA-ID-A !
     _DSSA-ID-A @ 0= _DSSA-ID-U @ 0> 0= OR
     _DSSA-GET-XT @ 0= OR IF _DSS-S-INVALID EXIT THEN
-    _DSSA-OWNER-A @ 0= _DSSA-OWNER-U @ 0= <>
-    _DSSA-OWNER-U @ 0< OR IF _DSS-S-INVALID EXIT THEN
+    _DSSA-OWNER-A @ _DSSA-OWNER-U @ _DESK-WHOLE-OR-NONE? 0= IF
+        _DSS-S-INVALID EXIT
+    THEN
     _DSSA-ID-A @ _DSSA-ID-U @ _DESK-SERVICE-FIND IF
         _DSS-S-DUPLICATE EXIT
     THEN
-    _DESK-SERVICE-COUNT @ _DESK-SERVICE-CAPACITY >= IF
-        _DSS-S-FULL EXIT
-    THEN
-    _DESK-SERVICE-COUNT @ _DESK-SERVICE-ENTRY DUP _DSSA-ENTRY !
-    _DSS-ENTRY-SIZE 0 FILL
+    _DESK-SERVICES _DSS-ENTRY-SIZE RTAB-RESERVE IF _DSS-S-NOMEM EXIT THEN
+    _DESK-SERVICE-COUNT @ _DESK-SERVICES _DSS-ENTRY-SIZE RTAB-INSERT
+    _DSSA-ENTRY !
     _DSSA-ID-A @ _DSSA-ENTRY @ _DSS-ID-A + !
     _DSSA-ID-U @ _DSSA-ENTRY @ _DSS-ID-U + !
     _DSSA-GET-XT @ _DSSA-ENTRY @ _DSS-GET-XT + !
     _DSSA-OWNER-A @ _DSSA-ENTRY @ _DSS-OWNER-A + !
     _DSSA-OWNER-U @ _DSSA-ENTRY @ _DSS-OWNER-U + !
-    1 _DESK-SERVICE-COUNT +!
+    _DSSA-FLAGS @ _DSSA-ENTRY @ _DSS-FLAGS + !
     _DSS-S-OK ;
 
+\ No component: a service of Desk's own, lent only by rule.
+: _DESK-OWN  ( -- 0 0 ) 0 0 ;
+
+\ Adds the service ID names, which GETTER-XT ( caller -- service | 0 )
+\ gets for the runtime instance asking.  It belongs to the component OWNER
+\ names, whose trusted built-in may borrow it, or to Desk for _DESK-OWN;
+\ the lending rules lend it to further components.  Refuses an ID already
+\ there, and answers _DSS-S-NOMEM when the registry cannot grow.
+: _DESK-SERVICE+  ( id-a id-u owner-a owner-u getter-xt -- status )
+    0 SWAP _DESK-SERVICE-PUT ;
+
+\ Adds the service ID names, lent to every caller.
+: _DESK-SERVICE-SHARED+  ( id-a id-u getter-xt -- status )
+    >R _DESK-OWN _DSS-F-SHARED R> _DESK-SERVICE-PUT ;
+
+\ Removes the entry ID names, if there is one, wiping its record.
+: _DESK-SERVICE-  ( id-a id-u -- )
+    _DESK-SERVICE-INDEX DUP 0< IF DROP EXIT THEN
+    _DESK-SERVICES _DSS-ENTRY-SIZE RTAB-DELETE ;
+
+VARIABLE _DLA-SERVICE-A
+VARIABLE _DLA-SERVICE-U
+VARIABLE _DLA-COMPONENT-A
+VARIABLE _DLA-COMPONENT-U
+VARIABLE _DLA-RULE
+
+\ Lends the service SERVICE names to the component COMPONENT names, as
+\ well as to the component it belongs to.  The rule borrows both strings.
+\ Refuses a rule already there, and answers _DSS-S-NOMEM when the rules
+\ cannot grow.
+: _DESK-LEND+  ( service-a service-u component-a component-u -- status )
+    _DLA-COMPONENT-U ! _DLA-COMPONENT-A ! _DLA-SERVICE-U ! _DLA-SERVICE-A !
+    _DLA-SERVICE-A @ 0= _DLA-SERVICE-U @ 0> 0= OR
+    _DLA-COMPONENT-A @ 0= OR _DLA-COMPONENT-U @ 0> 0= OR IF
+        _DSS-S-INVALID EXIT
+    THEN
+    _DESK-LENDING RTAB-COUNT@ 0 ?DO
+        I _DESK-LENDING-RULE _DLA-RULE !
+        _DLA-SERVICE-A @ _DLA-SERVICE-U @
+        _DLA-RULE @ _DSL-SERVICE-A + @ _DLA-RULE @ _DSL-SERVICE-U + @
+        STR-STR=
+        _DLA-COMPONENT-A @ _DLA-COMPONENT-U @
+        _DLA-RULE @ _DSL-COMPONENT-A + @ _DLA-RULE @ _DSL-COMPONENT-U + @
+        STR-STR= AND IF
+            _DSS-S-DUPLICATE UNLOOP EXIT
+        THEN
+    LOOP
+    _DESK-LENDING _DSL-SIZE RTAB-RESERVE IF _DSS-S-NOMEM EXIT THEN
+    _DESK-LENDING RTAB-COUNT@ _DESK-LENDING _DSL-SIZE RTAB-INSERT
+    _DLA-RULE !
+    _DLA-SERVICE-A @ _DLA-RULE @ _DSL-SERVICE-A + !
+    _DLA-SERVICE-U @ _DLA-RULE @ _DSL-SERVICE-U + !
+    _DLA-COMPONENT-A @ _DLA-RULE @ _DSL-COMPONENT-A + !
+    _DLA-COMPONENT-U @ _DLA-RULE @ _DSL-COMPONENT-U + !
+    _DSS-S-OK ;
+
+\ Empties the registry and the lending rules, wiping and freeing their
+\ records.
 : _DESK-SERVICE-TABLE-INIT  ( -- )
-    _DESK-SERVICES _DSS-ENTRY-SIZE _DESK-SERVICE-CAPACITY * 0 FILL
-    0 _DESK-SERVICE-COUNT ! ;
+    _DESK-SERVICES _DSS-ENTRY-SIZE RTAB-FREE
+    _DESK-LENDING _DSL-SIZE RTAB-FREE ;
 
 : _DESK-SERVICE-TABLE-FINI  ( -- )
     _DESK-SERVICE-TABLE-INIT ;
+
+VARIABLE _DLN-DESC
+VARIABLE _DLN-ENTRY
+VARIABLE _DLN-RULE
+
+\ Whether a lending rule lends _DLN-ENTRY's service to the component whose
+\ trusted built-in descriptor is _DLN-DESC.
+: _DESK-LENT-BY-RULE?  ( -- flag )
+    _DESK-LENDING RTAB-COUNT@ 0 ?DO
+        I _DESK-LENDING-RULE _DLN-RULE !
+        _DLN-RULE @ _DSL-SERVICE-A + @ _DLN-RULE @ _DSL-SERVICE-U + @
+        _DLN-ENTRY @ _DSS-ID-A + @ _DLN-ENTRY @ _DSS-ID-U + @
+        STR-STR= IF
+            _DLN-RULE @ _DSL-COMPONENT-A + @
+            _DLN-RULE @ _DSL-COMPONENT-U + @
+            _DESK-TRUSTED-COMP _DLN-DESC @ = IF -1 UNLOOP EXIT THEN
+        THEN
+    LOOP
+    0 ;
+
+\ Whether CALLER, the runtime instance asking, may borrow ENTRY's service:
+\ any caller when the entry is shared; otherwise an instance of the trusted
+\ built-in descriptor of the component the service belongs to, or of a
+\ component a lending rule lends it to.  A descriptor that only claims a
+\ component's id is not that component, and no instance has descriptor 0,
+\ the answer when no built-in is trusted for the id.
+: _DESK-LENDS?  ( caller entry -- flag )
+    DUP _DSS-FLAGS + @ _DSS-F-SHARED AND IF 2DROP -1 EXIT THEN
+    OVER 0= IF 2DROP 0 EXIT THEN
+    _DLN-ENTRY ! CINST-DESC DUP _DLN-DESC !
+    0= IF 0 EXIT THEN
+    _DLN-ENTRY @ _DSS-OWNER-U + @ IF
+        _DLN-ENTRY @ _DSS-OWNER-A + @ _DLN-ENTRY @ _DSS-OWNER-U + @
+        _DESK-TRUSTED-COMP _DLN-DESC @ = IF -1 EXIT THEN
+    THEN
+    _DESK-LENT-BY-RULE? ;
 
 : _DESK-SERVICE-XIO@  ( caller -- service | 0 )
     DROP
@@ -1475,66 +1591,66 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 : _DESK-DAYBOOK$  ( -- a u ) S" org.akashic.daybook" ;
 : _DESK-STREAMS$  ( -- a u ) S" org.akashic.streams" ;
 
-\ The Agent's services go only to the Agent, Daybook's automations only
-\ to Daybook, and the Bluesky account's sign-in only to Streams.  The shared runtime services stay open to any caller;
-\ narrowing them is the Practice permission work's.
+\ Who Desk lends its own services to beyond itself: the resource owner
+\ directory to Library, which publishes its documents' owner there, and
+\ the Bluesky account's sign-in to Streams.
+: _DESK-LENDING-SETUP  ( -- status )
+    S" org.akashic.runtime.resource-owners" _DESK-LIBRARY$ _DESK-LEND+
+        ?DUP IF EXIT THEN
+    S" org.akashic.atproto.account" _DESK-STREAMS$ _DESK-LEND+ ;
+
+\ The registry at activation.  The shared runtime services stay open to
+\ every caller; narrowing them is the Practice permission work's.  The
+\ Agent's services belong to the Agent and Daybook's automations to
+\ Daybook, whose parts Desk still hosts.  The resource owner directory and
+\ the Bluesky account's sign-in are Desk's own, lent by rule.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
-    S" org.akashic.net.external-io" _DESK-ANY ['] _DESK-SERVICE-XIO@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+    S" org.akashic.net.external-io" ['] _DESK-SERVICE-XIO@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.agent.runtime" _DESK-AGENT$
         ['] _DESK-SERVICE-AGENT-RUNTIME@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.agent.tool-gateway" _DESK-AGENT$
         ['] _DESK-SERVICE-TOOL-GATEWAY@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.agent.provider-source" _DESK-AGENT$
         ['] _DESK-SERVICE-PROVIDER-SOURCE@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.agent.access-profile" _DESK-AGENT$
         ['] _DESK-SERVICE-ACCESS-PROFILE@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.agent.dispatch" _DESK-AGENT$
         ['] _DESK-SERVICE-AGENT-DISPATCH@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.runtime.registry" _DESK-ANY ['] _DESK-SERVICE-REGISTRY@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.runtime.context" _DESK-ANY ['] _DESK-SERVICE-CONTEXT@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.runtime.resource-registry" _DESK-ANY
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    S" org.akashic.runtime.registry" ['] _DESK-SERVICE-REGISTRY@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.runtime.context" ['] _DESK-SERVICE-CONTEXT@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.runtime.resource-registry"
         ['] _DESK-SERVICE-RESOURCE-REGISTRY@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.interop.request-bus" _DESK-ANY
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.interop.request-bus"
         ['] _DESK-SERVICE-REQUEST-BUS@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.resource.daybook" _DESK-ANY ['] _DESK-SERVICE-DAYBOOK@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.resource.daybook" ['] _DESK-SERVICE-DAYBOOK@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.daybook.automations" _DESK-DAYBOOK$
         ['] _DESK-SERVICE-REMINDERS@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.runtime.resource-owners" _DESK-LIBRARY$
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    S" org.akashic.runtime.resource-owners" _DESK-OWN
         ['] _DESK-SERVICE-OWNERS@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.interop.endpoint" _DESK-ANY ['] _DESK-SERVICE-ENDPOINT@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.fs.held" _DESK-ANY ['] _DESK-SERVICE-HELD@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.fs.places" _DESK-ANY ['] _DESK-SERVICE-PLACES@
-        _DESK-SERVICE+ DUP IF EXIT THEN DROP
-    S" org.akashic.atproto.account" _DESK-STREAMS$
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    S" org.akashic.interop.endpoint" ['] _DESK-SERVICE-ENDPOINT@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.fs.held" ['] _DESK-SERVICE-HELD@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.fs.places" ['] _DESK-SERVICE-PLACES@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.atproto.account" _DESK-OWN
         ['] _DESK-SERVICE-ACCOUNT@
-        _DESK-SERVICE+ ;
-
-\ Whether CALLER, the runtime instance asking, may borrow ENTRY's service:
-\ any caller when the entry names no owner, otherwise only an instance of
-\ the owner's trusted built-in descriptor.  A descriptor that only claims
-\ the owner's id is not the owner, and no instance has descriptor 0, the
-\ answer when no built-in is trusted for the id.
-: _DESK-LENDS?  ( caller entry -- flag )
-    DUP _DSS-OWNER-A + @ 0= IF 2DROP -1 EXIT THEN
-    OVER 0= IF 2DROP 0 EXIT THEN
-    DUP _DSS-OWNER-A + @ SWAP _DSS-OWNER-U + @ _DESK-TRUSTED-COMP
-    SWAP CINST-DESC = ;
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    _DESK-LENDING-SETUP ;
 
 : _DESK-ENDPOINT-SERVICE  ( id-a id-u caller desk-instance -- service | 0 )
     _DESK-USE-STATE

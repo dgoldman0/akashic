@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Desk's service table and its lending, as a test.
+"""Desk's service registry and its lending, as a test.
 
 The ``desk-service-table-contracts`` profile in akashic_tui.py loads Desk and
-checks, in about 120 assertions, the services Desk lends through its
+checks, in about 150 assertions, the services Desk lends through its
 interoperability endpoint: the seventeen production entries, getters that
-answer at lookup time, the services lent to one trusted component alone (the
-Agent's to the Agent, Daybook's automations to Daybook, the resource owners
-to Library, the Bluesky account to Streams) and refused to a component that
-only claims the id, exact and unique ids, a full table that refuses, a
-teardown that wipes every entry, and the sandbox policy Desk takes from its
-caller.  This file runs that profile with the limits ``akashic_tui.py smoke
+answer at lookup time, the services that belong to a component going to its
+trusted built-in (the Agent's to the Agent, Daybook's automations to
+Daybook), Desk's own lent by rule (the resource owners to Library, the
+Bluesky account to Streams), each refused to a component that only claims
+the id, exact and unique ids, a registry that grows past the 24 entries the
+fixed table held and removes an entry in place, lending rules that add a
+component and outlive their entry, a teardown that wipes and frees both, and
+the sandbox policy Desk takes from its caller.  This file runs that profile with the limits ``akashic_tui.py smoke
 --profile desk-service-table-contracts`` uses, so the test selection tool
 runs it whenever Desk or a module it loads changes.  The harness writes its
 captures under ``OUTPUT_ROOT``, which this test points at its own temporary

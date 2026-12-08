@@ -16,7 +16,7 @@
       "addressability_issue_count": 0,
       "marker_issue_count": 0,
       "graph_sha256": "ec8891b702fdc25a9d8145c1968022a7167524fe5f24f010326305d69e28e5e3",
-      "state_sha256": "af6ed2315b55c28e67c41c19ba741ae51e74688c3fa6068a1bdc386aa51bb66f",
+      "state_sha256": "627eaeb011398eb815d7403ed5e52361a32a45f8d0f17adbba5ee8ffeda2421e",
       "placement_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "unresolved_sha256": "de942c1ce2da83f37f4659f7c59e070e2a667c3be235ecdebba848893d432140",
       "cycles": [],
@@ -659,14 +659,6 @@
       "module": "tui/applets/pad/pad.f",
       "symbol": "_PAD-MAX-BUFS",
       "value": 16,
-      "scope": "instance-pool",
-      "scale_axis": "simultaneous-instances"
-    },
-    {
-      "id": "desk.services",
-      "module": "tui/applets/desk/desk.f",
-      "symbol": "_DESK-SERVICE-CAPACITY",
-      "value": 24,
       "scope": "instance-pool",
       "scale_axis": "simultaneous-instances"
     },

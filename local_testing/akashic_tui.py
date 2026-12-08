@@ -31235,7 +31235,7 @@ _hrc-run
 PROFILES["desk-service-table-contracts"] = Profile(
     roots=("tui/applets/desk/desk.f",),
     resources=(),
-    autoexec=r"""\ autoexec.f - Desk-private bounded service table contracts
+    autoexec=r"""\ autoexec.f - Desk-private service registry and lending contracts
 ENTER-USERLAND
 ." [akashic] loading Desk service table contracts" CR
 REQUIRE tui/applets/desk/desk.f
@@ -31334,7 +31334,7 @@ VARIABLE _dst-impostor
     _dst-agent @ CINST-SERVICE ;
 
 : _dst-add-ok  ( id-a id-u -- )
-    _DESK-ANY ['] _dst-value@ _DESK-SERVICE+ _DSS-S-OK = _dst-assert ;
+    ['] _dst-value@ _DESK-SERVICE-SHARED+ _DSS-S-OK = _dst-assert ;
 
 : _dst-production-ids  ( -- )
     _DESK-SERVICE-COUNT @ 17 = _dst-assert
@@ -31520,7 +31520,9 @@ VARIABLE _dst-owner-reg
     41 _dst-dynamic !
     S" duplicate" _dst-add-ok
     _DESK-SERVICE-COUNT @ 1 = _dst-assert
-    S" duplicate" _DESK-ANY ['] _dst-value@ _DESK-SERVICE+
+    S" duplicate" ['] _dst-value@ _DESK-SERVICE-SHARED+
+        _DSS-S-DUPLICATE = _dst-assert
+    S" duplicate" _DESK-OWN ['] _dst-value@ _DESK-SERVICE+
         _DSS-S-DUPLICATE = _dst-assert
     _DESK-SERVICE-COUNT @ 1 = _dst-assert
     S" duplicate" _dst-service 41 = _dst-assert
@@ -31528,8 +31530,8 @@ VARIABLE _dst-owner-reg
     S" duplicate" _dst-service 42 = _dst-assert
     S" Duplicate" _dst-service 0= _dst-assert
     S" duplicate-extra" _dst-service 0= _dst-assert
-    0 1 _DESK-ANY ['] _dst-value@ _DESK-SERVICE+ _DSS-S-INVALID = _dst-assert
-    S" invalid-getter" _DESK-ANY 0 _DESK-SERVICE+ _DSS-S-INVALID = _dst-assert
+    0 1 ['] _dst-value@ _DESK-SERVICE-SHARED+ _DSS-S-INVALID = _dst-assert
+    S" invalid-getter" 0 _DESK-SERVICE-SHARED+ _DSS-S-INVALID = _dst-assert
     \ An owner is named whole or not at all.
     S" half-owner" 0 1 ['] _dst-value@ _DESK-SERVICE+
         _DSS-S-INVALID = _dst-assert
@@ -31539,28 +31541,83 @@ VARIABLE _dst-owner-reg
         _DSS-S-INVALID = _dst-assert
     _DESK-SERVICE-COUNT @ 1 = _dst-assert ;
 
-\ A one-letter id for each entry the table has room for, which the
-\ table borrows.
+\ A one-letter id for each of 52 entries, which the registry borrows.
 : _dst-fill-id  ( i -- a u )
     S" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" DROP + 1 ;
 
-: _dst-full  ( -- )
+\ The registry grows with its entries, here to 52, more than twice the 24
+\ the fixed table held.  Removing one from the middle keeps the others in
+\ their order and wipes the record it gives up.
+: _dst-growth  ( -- )
     _DESK-SERVICE-TABLE-INIT
-    _DESK-SERVICE-CAPACITY 52 <= _dst-assert
-    _DESK-SERVICE-CAPACITY 0 ?DO I _dst-fill-id _dst-add-ok LOOP
-    _DESK-SERVICE-COUNT @ _DESK-SERVICE-CAPACITY = _dst-assert
-    S" fill-over" _DESK-ANY ['] _dst-value@ _DESK-SERVICE+
-        _DSS-S-FULL = _dst-assert
-    _DESK-SERVICE-COUNT @ _DESK-SERVICE-CAPACITY = _dst-assert
-    S" fill-over" _dst-service 0= _dst-assert ;
+    43 _dst-dynamic !
+    52 0 DO I _dst-fill-id _dst-add-ok LOOP
+    _DESK-SERVICE-COUNT @ 52 = _dst-assert
+    0 _dst-fill-id _dst-service 43 = _dst-assert
+    51 _dst-fill-id _dst-service 43 = _dst-assert
+    25 _dst-fill-id _DESK-SERVICE-
+    _DESK-SERVICE-COUNT @ 51 = _dst-assert
+    25 _dst-fill-id _dst-service 0= _dst-assert
+    24 _dst-fill-id _dst-service 43 = _dst-assert
+    26 _dst-fill-id _dst-service 43 = _dst-assert
+    25 _DESK-SERVICE-ENTRY _DSS-ID-A + @ 26 _dst-fill-id DROP = _dst-assert
+    51 _DESK-SERVICE-ENTRY _DSS-ENTRY-SIZE _dst-zero? _dst-assert
+    \ Removing an id that is not there changes nothing.
+    S" absent" _DESK-SERVICE-
+    _DESK-SERVICE-COUNT @ 51 = _dst-assert ;
+
+CREATE _dst-rule-service 8 ALLOT
+: _dst-rule-value@  ( caller -- value ) DROP _dst-rule-service ;
+
+\ Lending rules.  A service of Desk's own goes to no component until a
+\ rule lends it, then to that component's trusted built-in alone; a
+\ service of a component goes to it and to what a rule adds; a rule for a
+\ component with no trusted built-in lends to nothing; and a rule outlives
+\ its service's entry.
+: _dst-rules  ( -- )
+    _DESK-SERVICE-TABLE-INIT
+    S" test.own" _DESK-OWN ['] _dst-rule-value@ _DESK-SERVICE+
+        _DSS-S-OK = _dst-assert
+    S" test.own" _dst-agent @ CINST-SERVICE 0= _dst-assert
+    S" test.own" _dst-daybook @ CINST-SERVICE 0= _dst-assert
+    S" test.own" _dst-desk @ CINST-SERVICE 0= _dst-assert
+    S" test.own" 0 _DESK-ENDPOINT IEND-SERVICE 0= _dst-assert
+    S" test.own" S" org.akashic.agent" _DESK-LEND+ _DSS-S-OK = _dst-assert
+    S" test.own" S" org.akashic.agent" _DESK-LEND+
+        _DSS-S-DUPLICATE = _dst-assert
+    S" test.own" _dst-agent @ CINST-SERVICE _dst-rule-service = _dst-assert
+    S" test.own" _dst-impostor @ CINST-SERVICE 0= _dst-assert
+    S" test.own" _dst-daybook @ CINST-SERVICE 0= _dst-assert
+    S" test.daybook" S" org.akashic.daybook" ['] _dst-rule-value@
+        _DESK-SERVICE+ _DSS-S-OK = _dst-assert
+    S" test.daybook" _dst-daybook @ CINST-SERVICE
+        _dst-rule-service = _dst-assert
+    S" test.daybook" _dst-agent @ CINST-SERVICE 0= _dst-assert
+    S" test.daybook" S" org.akashic.agent" _DESK-LEND+
+        _DSS-S-OK = _dst-assert
+    S" test.daybook" _dst-agent @ CINST-SERVICE
+        _dst-rule-service = _dst-assert
+    S" test.daybook" _dst-library @ CINST-SERVICE 0= _dst-assert
+    S" test.daybook" _dst-impostor @ CINST-SERVICE 0= _dst-assert
+    S" test.own" S" org.example.unknown" _DESK-LEND+ _DSS-S-OK = _dst-assert
+    S" test.own" _dst-streams @ CINST-SERVICE 0= _dst-assert
+    \ A rule names both strings whole.
+    0 0 S" org.akashic.agent" _DESK-LEND+ _DSS-S-INVALID = _dst-assert
+    S" test.own" 0 0 _DESK-LEND+ _DSS-S-INVALID = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 3 = _dst-assert
+    S" test.own" _DESK-SERVICE-
+    S" test.own" _dst-agent @ CINST-SERVICE 0= _dst-assert
+    S" test.own" _DESK-OWN ['] _dst-rule-value@ _DESK-SERVICE+
+        _DSS-S-OK = _dst-assert
+    S" test.own" _dst-agent @ CINST-SERVICE _dst-rule-service = _dst-assert ;
 
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     _DESK-SERVICE-COUNT @ 17 = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert
     _DESK-SERVICE-TABLE-FINI
-    _DESK-SERVICE-COUNT @ 0= _dst-assert
-    _DESK-SERVICES _DSS-ENTRY-SIZE _DESK-SERVICE-CAPACITY *
-        _dst-zero? _dst-assert
+    _DESK-SERVICES RTAB-SIZE _dst-zero? _dst-assert
+    _DESK-LENDING RTAB-SIZE _dst-zero? _dst-assert
     S" org.akashic.runtime.registry" _dst-service 0= _dst-assert ;
 
 : _dst-setup  ( -- )
@@ -31653,7 +31710,8 @@ VARIABLE _dst-owner-reg
     _dst-lending _dst-stack
     _dst-owner-policy _dst-stack
     _dst-uniqueness _dst-stack
-    _dst-full _dst-stack
+    _dst-growth _dst-stack
+    _dst-rules _dst-stack
     _dst-teardown-wipe _dst-stack
     _dst-cleanup _dst-stack
     _dst-fails @ 0= IF

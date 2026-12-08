@@ -264,24 +264,28 @@ the builder pointer is cleared before the catalog is freed.
 ## Desk-private service routing
 
 Desk's interoperability endpoint resolves services through an activation-local
-table in Desk component state. The table has a fixed capacity of 24 and Desk
-installs seventeen entries. Each entry borrows an immutable exact service
-ID and stores a getter XT; it does not cache or own the returned service. Lookups
-are exact byte matches, and an unknown ID returns `0`.
+registry in Desk component state, a record table that grows with its entries,
+so memory bounds it rather than a count. Desk installs seventeen entries; an
+entry it cannot add because memory ran out stops its activation with that
+reason. Each entry borrows an immutable exact service ID and stores a getter
+XT; it does not cache or own the returned service. Lookups are exact byte
+matches, and an unknown ID returns `0`. An entry removed by its ID leaves the
+others in their order and its record wiped.
 
 Getters evaluate owner availability at lookup time. An unbound external-I/O
 service, absent Agent composition, or inactive/unowned Daybook resource
-therefore returns `0` without changing the table. The Daybook getter lends the owner's `ROFFER`, which pairs that named resource's exact RID
+therefore returns `0` without changing the registry. The Daybook getter lends the owner's `ROFFER`, which pairs that named resource's exact RID
 with its owning pool. There is no separate global resource-pool service. The
-table is private lifecycle-routing metadata, not a general `interop/` registry:
+registry is private lifecycle-routing metadata, not a general `interop/` registry:
 discovery confers no authority, and each domain owner retains its own semantics
 and validation.
 
-Desk fills the table after constructing its service owners and before publishing
-the endpoint. During dispatch-quiesced teardown it zeroes every entry after
-request cancellation and before deactivating or freeing those owners. A
-retained endpoint can consequently expose neither a stale getter nor a freed
-service, and the existing owner dependency order remains unchanged.
+Desk fills the registry and its lending rules after constructing its service
+owners and before publishing the endpoint. During dispatch-quiesced teardown
+it wipes and frees both after request cancellation and before deactivating or
+freeing those owners. A retained endpoint can consequently expose neither a
+stale getter nor a freed service, and the existing owner dependency order
+remains unchanged.
 
 ## Shared sandbox capability
 
@@ -739,14 +743,23 @@ its P-256 and DPoP code, that a person who never signs in does not need.
 
 Every lookup through the interoperability endpoint names the instance
 asking: `CINST-SERVICE` passes the instance it is given, and a resource
-session passes the instance that opens it. An entry in Desk's service table
-may name the one component it is lent to. Desk then lends it only to an
-instance whose descriptor is that component's trusted built-in descriptor,
-the one `_DESK-TRUSTED-COMP` finds, never to a descriptor that only claims
-the id:
-- `org.akashic.agent.*` goes to `org.akashic.agent`;
-- `org.akashic.daybook.automations` goes to `org.akashic.daybook`;
-- `org.akashic.runtime.resource-owners` goes to `org.akashic.library.applet`.
+session passes the instance that opens it. An entry in Desk's registry is
+shared, lent to every child, or belongs to a component or to Desk itself.
+Desk lends an entry that is not shared first by its owner and then by its
+lending rules: an instance gets it when its descriptor is the trusted
+built-in descriptor of the component the service belongs to, or of a
+component a rule lends it to. The trusted descriptor is the one
+`_DESK-TRUSTED-COMP` finds, never a descriptor that only claims the id, and
+a rule that names a component with no trusted built-in lends to nobody:
+- `org.akashic.agent.*` belong to `org.akashic.agent`;
+- `org.akashic.daybook.automations` belongs to `org.akashic.daybook`;
+- `org.akashic.runtime.resource-owners` is Desk's own, lent by rule to
+  `org.akashic.library.applet`;
+- `org.akashic.atproto.account` is Desk's own, lent by rule to
+  `org.akashic.streams`.
+
+A rule names a service by its ID and holds while the entry comes and goes.
+The rules grow with what they hold, as the registry does.
 
 A lookup that names no instance gets only what any child may. The shared
 runtime services, such as the root Context, stay open to every child;
