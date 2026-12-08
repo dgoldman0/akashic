@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Qualify the Bluesky account owner: a localhost OAuth client's sign-in,
 check, renewal and sign-out, and a saved session opened again across a
-restart, end to end over a scripted network."""
+restart, and a handle that only DNS verifies, end to end over a scripted
+network."""
 
 from __future__ import annotations
 
@@ -37,7 +38,9 @@ ACCOUNT = SOURCE_ROOT / "atproto" / "account.f"
 CONTRACT = LOCAL_TESTING / "at-account-vertical.f"
 
 REPLACED_CRYPTO_MODULES = auth_read.REPLACED_CRYPTO_MODULES
-REPLACED_TRANSPORT_MODULES = frozenset({"net/transports/kdos-tls.f"})
+REPLACED_TRANSPORT_MODULES = frozenset(
+    {"net/transports/kdos-tls.f", "net/transports/kdos-dns.f"}
+)
 
 # The KDOS TLS adapter's shape, with no TLS: configuring an adapter wires
 # its port to the fixture's scripted network, so every HTTPS hop the owner
@@ -64,6 +67,43 @@ VARIABLE ACVT-WIRE-XT
     NIP NIP NIP KDOSTLS.PORT ACVT-WIRE-XT @ EXECUTE KDOSTLS-E-OK ;
 """
 
+# The KDOS DNS adapter's shape, with no network: a query is answered at
+# once by the fixture's scripted name server, in the adapter's arena.
+DNS_DOUBLE = """
+PROVIDED akashic-kdos-dns
+0 CONSTANT KDOSDNS-S-OK
+8 CONSTANT KDOSDNS-S-PENDING
+9 CONSTANT KDOSDNS-S-TIMEOUT
+65535 CONSTANT KDOSDNS-RESPONSE-MAX
+24 CONSTANT KDOSDNS-SIZE
+VARIABLE ACVT-DNS-XT
+: KDOSDNS-INIT  ( arena-a arena-u adapter -- status )
+    >R R@ KDOSDNS-SIZE 0 FILL R@ 8 + ! R> ! KDOSDNS-S-OK ;
+: KDOSDNS-START  ( query-a query-u server-ip adapter -- status )
+    NIP >R R@ @ ACVT-DNS-XT @ EXECUTE R> 16 + ! KDOSDNS-S-PENDING ;
+: KDOSDNS-POLL  ( adapter -- status )
+    16 + @ IF KDOSDNS-S-OK ELSE KDOSDNS-S-TIMEOUT THEN ;
+: KDOSDNS-CANCEL  ( adapter -- status )  DROP KDOSDNS-S-OK ;
+: KDOSDNS-WIPE  ( adapter -- status )  KDOSDNS-SIZE 0 FILL KDOSDNS-S-OK ;
+: KDOSDNS-RESPONSE$  ( adapter -- a u status )
+    DUP @ SWAP 16 + @ KDOSDNS-S-OK ;
+"""
+
+SEAMS = {
+    "net/transports/kdos-tls.f": (
+        "scripted-transport-seam",
+        "local_testing/acv-net.f",
+        "AT ACCOUNT TRANSPORT SEAM READY",
+        TRANSPORT_DOUBLE,
+    ),
+    "net/transports/kdos-dns.f": (
+        "scripted-dns-seam",
+        "local_testing/acv-dns.f",
+        "AT ACCOUNT DNS SEAM READY",
+        DNS_DOUBLE,
+    ),
+}
+
 RAW_MODULES = dependency_order(
     SOURCE_ROOT,
     (
@@ -79,21 +119,22 @@ def _module_items() -> tuple[auth_read.LoadItem, ...]:
     items: list[auth_read.LoadItem] = []
     sequence = 0
     crypto_seam_inserted = False
-    transport_seam_inserted = False
+    seams_inserted = set()
     for module in RAW_MODULES:
         if module in REPLACED_CRYPTO_MODULES:
             continue
         if module in REPLACED_TRANSPORT_MODULES:
+            name, guest, marker, inline = SEAMS[module]
             items.append(
                 auth_read.LoadItem(
-                    name="scripted-transport-seam",
-                    guest="local_testing/acv-net.f",
-                    marker="AT ACCOUNT TRANSPORT SEAM READY",
-                    inline=TRANSPORT_DOUBLE,
+                    name=name,
+                    guest=guest,
+                    marker=marker,
+                    inline=inline,
                     remove_requires=False,
                 )
             )
-            transport_seam_inserted = True
+            seams_inserted.add(module)
             continue
         if module == "security/oauth2/key-p256.f":
             items.append(
@@ -116,7 +157,7 @@ def _module_items() -> tuple[auth_read.LoadItem, ...]:
             )
         )
     assert crypto_seam_inserted
-    assert transport_seam_inserted
+    assert seams_inserted == REPLACED_TRANSPORT_MODULES
     return tuple(items)
 
 
@@ -227,6 +268,7 @@ RUNTIME_STAGES = (
     ("ended", "_ACV-ENDED", "AT ACCOUNT ENDED SESSION WIPED"),
     ("ended-out", "_ACV-ENDED-OUT", "AT ACCOUNT ENDED SIGNED OUT"),
     ("unknown-handle", "_ACV-UNKNOWN-HANDLE", "AT ACCOUNT UNKNOWN HANDLE STOPPED"),
+    ("dns-handle", "_ACV-DNS-HANDLE", "AT ACCOUNT DNS HANDLE DECLINED"),
     ("unverified-did", "_ACV-UNVERIFIED-DID", "AT ACCOUNT UNVERIFIED DID DECLINED"),
     ("out-link", "_ACV-LINK", "AT ACCOUNT FOURTH LINK READY"),
     ("out-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT FOURTH SIGNED IN"),
@@ -267,6 +309,7 @@ def _assert_static() -> None:
     assert "atproto/oauth-token-p256.f" in RAW_MODULES
     assert "atproto/xrpc-exchange.f" in RAW_MODULES
     assert "net/transports/kdos-tls.f" in RAW_MODULES
+    assert "net/transports/kdos-dns.f" in RAW_MODULES
     assert REPLACED_CRYPTO_MODULES < set(RAW_MODULES)
     assert NUM_CORES == 1
     assert EXT_MEM_SIZE == 128 << 20
@@ -292,6 +335,9 @@ def _assert_static() -> None:
         "CVAULT-REVOKE",
         "AT-GETSESSION-ADMIT",
         "XIO-SUBMIT",
+        "ATID-DNS-QUERY-BUILD",
+        "ATID-DNS-RESPONSE!",
+        "KDOSDNS-START",
     ):
         assert marker in account
     assert "DT-NOW-MS" not in _forth_code(account)

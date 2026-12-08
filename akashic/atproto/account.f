@@ -54,6 +54,7 @@ REQUIRE xrpc-exchange.f
 REQUIRE get-session-response.f
 REQUIRE ../net/external-io.f
 REQUIRE ../net/http-resource.f
+REQUIRE ../net/transports/kdos-dns.f
 REQUIRE ../utils/chunk-arena.f
 REQUIRE ../security/passphrase-keyring.f
 REQUIRE ../security/credential-vault.f
@@ -119,7 +120,8 @@ REQUIRE account-vocabulary.f
 256 CONSTANT _ATACC-OPEN        \ opening: 0 open, 1 key, 2 session, 3 abort
 264 CONSTANT _ATACC-THEN-CHECK  \ a check asked for while opening
 272 CONSTANT _ATACC-ISSUER-U
-280 CONSTANT ATACCT-SIZE
+280 CONSTANT _ATACC-DNS         \ a DNS exchange's heap block, while one runs
+288 CONSTANT ATACCT-SIZE
 
 : ATACC.MAGIC        ( account -- field ) _ATACC-MAGIC + ;
 : ATACC.PHASE        ( account -- field ) _ATACC-PHASE + ;
@@ -156,6 +158,7 @@ REQUIRE account-vocabulary.f
 : ATACC.OPEN         ( account -- field ) _ATACC-OPEN + ;
 : ATACC.THEN-CHECK   ( account -- field ) _ATACC-THEN-CHECK + ;
 : ATACC.ISSUER-U     ( account -- field ) _ATACC-ISSUER-U + ;
+: ATACC.DNS          ( account -- field ) _ATACC-DNS + ;
 
 \ =====================================================================
 \  The heap block a sign-in and a session use
@@ -853,6 +856,7 @@ VARIABLE _ACR-U
 2 CONSTANT _ACS-PAR       \ the pushed authorization request
 3 CONSTANT _ACS-TOKEN     \ a token request: a code, or a renewal
 4 CONSTANT _ACS-SESSION   \ getSession, through the XRPC exchange
+5 CONSTANT _ACS-DNS       \ a DNS exchange the identity resolver asked for
 
 \ The post's operation callbacks: lease a port for its target, start it,
 \ poll it to its result; give the port back when it is wiped.
@@ -882,6 +886,45 @@ VARIABLE _ACR-U
         0 OVER ATACC.PORT !
     THEN
     DROP ;
+
+\ A DNS exchange's adapter and response arena come from the heap for the
+\ exchange alone, since a response may take the largest message DNS
+\ allows; the machine's name server answers it.
+KDOSDNS-SIZE 7 + -8 AND CONSTANT _ACD-ADAPTER-SPAN
+_ACD-ADAPTER-SPAN KDOSDNS-RESPONSE-MAX + 8 + CONSTANT _ACD-SIZE
+
+: _AC-DNS-ADAPTER  ( block -- adapter )  7 + -8 AND ;
+: _AC-DNS-ARENA  ( block -- arena )  _AC-DNS-ADAPTER _ACD-ADAPTER-SPAN + ;
+
+: _AC-DNS-STEP  ( dns-status account -- step-status )
+    OVER KDOSDNS-S-PENDING = IF 2DROP XIO-STEP-PENDING EXIT THEN
+    OVER KDOSDNS-S-OK = IF 2DROP XIO-STEP-SUCCEEDED EXIT THEN
+    ATACC.DETAIL ! XIO-STEP-FAILED ;
+
+: _AC-DNS-XSTART  ( operation account -- step-status )
+    NIP >R
+    _ACD-SIZE ALLOCATE IF DROP R> DROP XIO-STEP-FAILED EXIT THEN
+    DUP _AC-DNS-ARENA KDOSDNS-RESPONSE-MAX 2 PICK _AC-DNS-ADAPTER KDOSDNS-INIT
+    ?DUP IF R@ ATACC.DETAIL ! FREE R> DROP XIO-STEP-FAILED EXIT THEN
+    R@ ATACC.DNS !
+    R@ _AC.IDRESOLVER ATID-DNS-QUERY$
+    ?DUP IF NIP NIP R@ ATACC.DETAIL ! R> DROP XIO-STEP-FAILED EXIT THEN
+    DNS-SERVER-IP R@ ATACC.DNS @ _AC-DNS-ADAPTER KDOSDNS-START
+    R> _AC-DNS-STEP ;
+
+: _AC-DNS-XPOLL  ( operation account -- step-status )
+    NIP DUP ATACC.DNS @ _AC-DNS-ADAPTER KDOSDNS-POLL SWAP _AC-DNS-STEP ;
+
+: _AC-DNS-XCANCEL  ( operation account -- )
+    NIP ATACC.DNS @ ?DUP IF _AC-DNS-ADAPTER KDOSDNS-CANCEL DROP THEN ;
+
+\ The exchange's block goes back once its adapter is wiped; an adapter
+\ whose cleanup is uncertain keeps its block, which still names it.
+: _AC-DNS-XWIPE  ( operation account -- )
+    NIP DUP ATACC.DNS @ ?DUP IF
+        DUP _AC-DNS-ADAPTER KDOSDNS-WIPE KDOSDNS-S-OK = IF FREE ELSE DROP THEN
+    THEN
+    0 SWAP ATACC.DNS ! ;
 
 \ Configure and submit the step's operation.
 : _AC-SUBMIT  ( context start poll cancel wipe account -- flag )
@@ -945,17 +988,34 @@ VARIABLE _ACR-U
 \  Finding: identity, then the authorization server
 \ =====================================================================
 
-\ The identity's next action: a GET, the profile's start, or failure.
-\ The resolver's DNS actions are answered as a transport that has none,
-\ so handles resolve through their HTTPS well-known address.
+\ A DNS query with a fresh transaction ID; when entropy or the query
+\ fails, so does the action, and the resolver tries the handle's HTTPS
+\ address instead.
+: _AC-DNS-QUERY  ( account -- )
+    >R
+    R@ _AC.RAW 2 ENTROPY-FILL ENTROPY-S-OK = IF
+        R@ _AC.RAW C@ 8 LSHIFT R@ _AC.RAW 1+ C@ OR
+        R@ _AC.IDRESOLVER ATID-DNS-QUERY-BUILD ATID-S-OK = IF R> DROP EXIT THEN
+    THEN
+    R> _AC.IDRESOLVER ATID-ACTION-FAIL DROP ;
+
+: _AC-DNS-SEND  ( account -- )
+    >R _ACS-DNS R@ ATACC.STEP !
+    R@ ['] _AC-DNS-XSTART ['] _AC-DNS-XPOLL ['] _AC-DNS-XCANCEL
+    ['] _AC-DNS-XWIPE R@ _AC-SUBMIT
+    0= IF ATACCT-R-NETWORK R@ _AC-FAIL THEN
+    R> DROP ;
+
+\ The identity's next action: a DNS exchange for a handle's _atproto
+\ record, a GET, the profile's start, or failure.
 : _AC-ID-NEXT  ( account -- )
     >R
-    BEGIN
+    R@ _AC.IDRESOLVER ATID-ACTION@ DROP
+    DUP ATID-A-DNS-QUERY = IF
+        DROP R@ _AC-DNS-QUERY
         R@ _AC.IDRESOLVER ATID-ACTION@ DROP
-        DUP ATID-A-DNS-QUERY = OVER ATID-A-DNS-EXCHANGE = OR
-    WHILE
-        DROP R@ _AC.IDRESOLVER ATID-ACTION-FAIL DROP
-    REPEAT
+    THEN
+    DUP ATID-A-DNS-EXCHANGE = IF DROP R> _AC-DNS-SEND EXIT THEN
     DUP ATID-A-HANDLE-HTTPS = OVER ATID-A-DID-DOCUMENT = OR IF
         DROP
         R@ _AC.IDRESOLVER ATID-HTTP-TARGET@ DROP
@@ -993,6 +1053,25 @@ VARIABLE _ACR-U
         THEN
     THEN
     R> DROP ;
+
+\ A DNS exchange has ended: its response goes to the resolver.  When the
+\ exchange failed, or the resolver could not take the response, the
+\ action fails and the resolver tries the handle's HTTPS address.
+: _AC-DNS-DONE  ( account -- )
+    >R
+    R@ _AC.OP XIOO.STATE @ XIO-STATE-SUCCEEDED = IF
+        R@ ATACC.DNS @ _AC-DNS-ADAPTER KDOSDNS-RESPONSE$
+        KDOSDNS-S-OK = IF
+            R@ _AC.IDRESOLVER ATID-DNS-RESPONSE! DROP
+        ELSE
+            2DROP
+        THEN
+    THEN
+    R@ _AC.IDRESOLVER ATID-ACTION@ DROP ATID-A-DNS-EXCHANGE = IF
+        R@ _AC.IDRESOLVER ATID-ACTION-FAIL DROP
+    THEN
+    R@ _AC-OP-END
+    R> _AC-ID-NEXT ;
 
 \ A GET has ended: hand it to the resolver or the profile and go on.
 : _AC-GET-DONE  ( account -- )
@@ -1514,6 +1593,7 @@ VARIABLE _ACX-U
             _ACS-PAR OF _AC-PAR-DONE ENDOF
             _ACS-TOKEN OF _AC-TOKEN-DONE ENDOF
             _ACS-SESSION OF _AC-SESSION-DONE ENDOF
+            _ACS-DNS OF _AC-DNS-DONE ENDOF
             NIP
         ENDCASE
         -1 EXIT

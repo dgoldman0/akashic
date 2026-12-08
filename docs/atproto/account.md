@@ -28,7 +28,7 @@ case. The phases then follow as `TICK` steps them:
 
 | Phase | What happens |
 | --- | --- |
-| `ATACCT-FINDING` | The handle's `/.well-known/atproto-did`, the DID document, the PDS's protected-resource metadata and its authorization server's metadata are fetched and checked. DNS lookups of handles are answered as a transport without DNS, so a handle resolves through its HTTPS address; a DID works for any account. |
+| `ATACCT-FINDING` | The handle's `_atproto` DNS TXT record is asked of the machine's name server, and its `/.well-known/atproto-did` is fetched when DNS has no record or fails; then the DID document, the PDS's protected-resource metadata and its authorization server's metadata are fetched and checked. A DID works for any account. |
 | `ATACCT-ASKING` | A fresh DPoP key is made in the vault, the client selection is bound to it, and the pushed authorization request goes out. A first refusal carrying a DPoP nonce is the nonce challenge; the sole retry sends a fresh proof under it. |
 | `ATACCT-WAITING` | `LINK$` is the browser link. The request it names lasts as long as the server says (bsky.social: 299 seconds). |
 | `ATACCT-FINISHING` | The code is exchanged for DPoP-bound tokens (with the same one nonce retry), the session seals them in the vault, and getSession confirms them and the DID. |
@@ -136,8 +136,12 @@ machine with no keyring yet the vault has no key to name, so the sign-in
 asks the keyring's resolver itself and waits the same way, and Desk has a
 passphrase chosen.
 
-Every network step is one external I/O operation, and each tick makes at
-most one durable vault write: a sealed write costs tens of millions of
+Every network step is one external I/O operation: a handle's DNS query
+through KDOS's DNS adapter to the name server the machine's network
+configuration names, whose adapter and response arena come from the heap
+for that exchange alone, since a response may take the largest message DNS
+allows; every other request over HTTPS. Each tick makes at most one durable
+vault write: a sealed write costs tens of millions of
 instructions, and the caller's loop goes on between them. That is why
 signing out is a phase of its own (`ATACCT-SIGNING-OUT`) and a renewal claims
 and lends its token on separate ticks.
@@ -165,11 +169,6 @@ sign-in. The vault has no delete by design: a tombstone keeps an old record
 from being taken for the current one, and a record identifier is never used
 again. A sign-in uses a DPoP key of its own, as a session's key should not
 outlive the session.
-Handles that only DNS verifies need the DID until handle DNS is wired: such a
-handle's HTTPS address answers that it has no document, so the sign-in stops
-with no account found, and its DID signs in without a verified handle. An
-exchange that ends without an answer the resolver can take fails the
-resolver's action, and the resolver falls back from there.
 
 ## Qualification
 
@@ -179,7 +178,9 @@ deterministic proofs: a handle typed with an `@`, blanks and capitals, on a
 machine with no keyring until the sign-in asks for one; the nonce challenge
 on both PAR and token requests; three wrong pastes and the
 right one; a check, a renewal and a refused renewal; a denial; another
-account's grant; a DID as identifier; the record written once the sign-in
+account's grant; a DID as identifier; a handle that only DNS verifies, as
+bsky.app is, which signs in by handle with no HTTPS request for it, the
+name server scripted too; the record written once the sign-in
 is confirmed; a restart with the keyring locked, which shows the saved
 account at once and waits for the keyring, then opens the session with no
 request; the first check after it, which finds the account again from its
@@ -190,5 +191,5 @@ stopped after one request; a DID whose handle does not verify, as far as
 its link; and signing out of a session saved before a restart and not yet
 opened, which removes the record at once and wipes the session once the
 keyring is unlocked, after which the account set up again finds nothing
-saved. Each stage stays within 180,000,000 steps. It passed in 86.2 seconds
-with a peak of 226 MiB.
+saved. Each stage stays within 180,000,000 steps. It passed in 90.8 seconds
+with a peak of 227 MiB.

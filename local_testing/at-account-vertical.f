@@ -93,6 +93,12 @@ VARIABLE _acv-token-mode
 \ no account, as for a handle published only through DNS.
 VARIABLE _acv-handle-gets
 VARIABLE _acv-handle-missing
+\ The scripted name server: 0 knows no record (NXDOMAIN); 1 answers each
+\ _atproto query with the account's DID.  The queries it answered.
+VARIABLE _acv-dns-mode
+VARIABLE _acv-dns-queries
+VARIABLE _acv-dns-a
+VARIABLE _acv-dns-u
 \ Every request the scripted server answered, and a count to compare.
 VARIABLE _acv-requests
 VARIABLE _acv-mark
@@ -271,6 +277,26 @@ VARIABLE _acv-end
     _atopt-reset-body
     S" HTTP/1.1 404 Not Found" S" text/plain" _acv-respond ;
 
+\ The scripted name server's answer to a query, in the adapter's arena:
+\ the query's header and question, as a response, then a TXT record for
+\ the question's name when it knows one.
+: _acv-dns-txt$  ( -- a u )  S" did=did:plc:abcdefghijklmnopqrstuvwx" ;
+: _acv-dns-c,  ( byte -- )  _acv-dns-a @ _acv-dns-u @ + C!  1 _acv-dns-u +! ;
+
+: _acv-dns  ( query-a query-u arena -- response-u )
+    1 _acv-dns-queries +!
+    _acv-dns-a !  DUP _acv-dns-u !  _acv-dns-a @ SWAP MOVE
+    _acv-dns-a @ 2 + DUP C@ 128 OR SWAP C!
+    _acv-dns-mode @ 0= IF 131 _acv-dns-a @ 3 + C!  _acv-dns-u @ EXIT THEN
+    128 _acv-dns-a @ 3 + C!  1 _acv-dns-a @ 7 + C!
+    192 _acv-dns-c, 12 _acv-dns-c,  0 _acv-dns-c, 16 _acv-dns-c,
+    0 _acv-dns-c, 1 _acv-dns-c,
+    0 _acv-dns-c, 0 _acv-dns-c, 1 _acv-dns-c, 44 _acv-dns-c,
+    0 _acv-dns-c, _acv-dns-txt$ NIP 1+ _acv-dns-c,
+    _acv-dns-txt$ NIP _acv-dns-c,
+    _acv-dns-txt$ _acv-dns-a @ _acv-dns-u @ + SWAP DUP _acv-dns-u +! MOVE
+    _acv-dns-u @ ;
+
 \ The port's callbacks: open at once, take the request whole, answer it
 \ when it is first read.
 : _acv-open-start  ( context -- io-status )
@@ -411,6 +437,7 @@ VARIABLE _acv-answer-u
     _acv-service XIO-SERVICE-SIZE 0 FILL
     _acv-service XIO-SERVICE-INIT XIO-S-OK _acv-status
     ['] _acv-wire ACVT-WIRE-XT !
+    ['] _acv-dns ACVT-DNS-XT !  0 _acv-dns-mode !
     \ The machine signs in first with no keyring yet: the keyring is
     \ opened again over a file that is not there.
     _atxr-keyring @ KEYRING-FINI
@@ -715,10 +742,24 @@ VARIABLE _acv-answer-u
     _acv-handle-gets @ 1 = _acv-assert
     _acv-stack ;
 
+\ A handle that only DNS verifies, as bsky.app is: its HTTPS address knows
+\ no account, and its _atproto record names the DID, so it signs in by
+\ handle with no HTTPS request for it.  The person then declines.
+: _ACV-DNS-HANDLE  ( -- )
+    -1 _acv-handle-missing !  1 _acv-dns-mode !
+    0 _acv-handle-gets !  0 _acv-dns-queries !
+    S" alice.example.com" _acv-begin
+    _acv-account ATACCT-HANDLE$ S" alice.example.com" COMPARE 0= _acv-assert
+    _acv-account ATACCT-DID$ _acv-did$ COMPARE 0= _acv-assert
+    _acv-handle-gets @ 0= _acv-assert
+    _acv-dns-queries @ 1 = _acv-assert
+    0 _acv-handle-missing !  0 _acv-dns-mode !
+    _ACV-DECLINED ;
+
 \ A DID whose handle's HTTPS address knows no account goes on to the link
 \ without a verified handle; the person then declines in the browser.
 : _ACV-UNVERIFIED-DID  ( -- )
-    0 _acv-handle-gets !
+    -1 _acv-handle-missing !  0 _acv-handle-gets !
     _acv-did$ _acv-begin
     _acv-account ATACCT-HANDLE$ NIP 0= _acv-assert
     _acv-handle-gets @ 1 = _acv-assert
