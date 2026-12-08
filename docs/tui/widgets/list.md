@@ -24,14 +24,19 @@ When any column has a label, the region's first row shows the labels and
 the rows start below it, except in card mode.
 
 An optional row callback, `( index widget -- flags )`, marks rows with
-`LST-ROW-SECTION`, `LST-ROW-CHECKABLE` and `LST-ROW-CHECKED`.  When the first
+`LST-ROW-SECTION`, `LST-ROW-CHECKABLE`, `LST-ROW-CHECKED` and
+`LST-ROW-INERT`.  When the first
 row is a section heading, the list is in sections: each heading starts a
 section, shows its first field in bold across the row, and is never
 selected, and the rows under it are indented two cells.  A section flag on
 a later row of a list whose first row is not a heading is ignored.  A
 checkable row shows `[ ]` or `[x]` before its first column.  The list
 reports a check to its check callback and leaves the row's state to the
-caller, which changes its data and returns the new flags.
+caller, which changes its data and returns the new flags.  An inert row is
+drawn as any row but is never selected, opened or checked: the keys move
+the selection past it, and a press or a renderer's item event on it
+chooses nothing.  It suits text set among a list's choices, such as a
+sheet's prose above its actions.
 
 In `LST-CARDS` mode each row is a card: its first field one cell in, and
 each other field on lines of its own, three cells in.  Each field is at

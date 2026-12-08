@@ -20,18 +20,21 @@
 \  left-aligned and number columns right-aligned, one cell apart.
 \
 \  An optional row callback, ( index widget -- flags ), marks rows with
-\  LST-ROW-SECTION, LST-ROW-CHECKABLE and LST-ROW-CHECKED.  When the first
-\  row is a section heading the list is in sections: a heading starts each
-\  section, is drawn in bold across the row, and is never selected, and
-\  the rows under it are indented.  A checkable row shows a check box
-\  before its first column; the list reports a check to its check
-\  callback and leaves the row's state to the caller.
+\  LST-ROW-SECTION, LST-ROW-CHECKABLE, LST-ROW-CHECKED and LST-ROW-INERT.
+\  When the first row is a section heading the list is in sections: a
+\  heading starts each section, is drawn in bold across the row, and is
+\  never selected, and the rows under it are indented.  A checkable row
+\  shows a check box before its first column; the list reports a check to
+\  its check callback and leaves the row's state to the caller.  An inert
+\  row is drawn as any row and is never selected, opened or checked, as
+\  text set among a list's choices is.
 \
-\  Up/Down/PgUp/PgDn/Home/End move the selection past headings, Enter
-\  opens it, Space checks it, a press selects the row under it, opens it
-\  if it is already selected, or checks it on its check box, and the wheel
-\  scrolls three screen rows.  A renderer's item events select, open and
-\  check rows by key.
+\  Up/Down/PgUp/PgDn/Home/End move the selection past headings and inert
+\  rows, Enter opens it, Space checks it, a press selects the row under
+\  it, opens it if it is already selected, or checks it on its check box,
+\  and the wheel scrolls three screen rows.  A press or a renderer's item
+\  event on a heading or an inert row chooses nothing.  A renderer's item
+\  events select, open and check rows by key.
 \
 \  In LST-LOG mode the list is a read-only log, such as a conversation:
 \  no row is ever selected, so presses and item events choose nothing, and
@@ -163,6 +166,7 @@ USCOL-IV-WRAP   CONSTANT LST-COLUMN-WRAP
 1 CONSTANT LST-ROW-SECTION      \ a heading that starts a section
 2 CONSTANT LST-ROW-CHECKABLE    \ the row has a check box
 4 CONSTANT LST-ROW-CHECKED      \ its check box is checked
+8 CONSTANT LST-ROW-INERT        \ the selection passes over it
 
 VARIABLE _LST-NEXT-INSTANCE
 0 _LST-NEXT-INSTANCE !
@@ -230,6 +234,11 @@ VARIABLE _LST-NEXT-INSTANCE
 
 : _LST-SECTION?  ( index widget -- flag )
     _LST-FLAGS LST-ROW-SECTION AND 0<> ;
+
+\ _LST-PASSED? ( index widget -- flag )   Does the selection pass over the
+\   row: a heading, or an inert row?
+: _LST-PASSED?  ( index widget -- flag )
+    _LST-FLAGS LST-ROW-SECTION LST-ROW-INERT OR AND 0<> ;
 
 \ _LST-SECTIONED? ( widget -- flag )   Is the first row a section heading?
 : _LST-SECTIONED?  ( widget -- flag )
@@ -585,14 +594,14 @@ VARIABLE _LST-AT-LINE
 VARIABLE _LST-SK-DIR
 
 \ _LST-SEEK ( index dir widget -- index|-1 )
-\   The first row from INDEX, stepping by DIR, that is not a heading.
+\   The first row from INDEX, stepping by DIR, that the selection takes.
 : _LST-SEEK  ( index dir widget -- index|-1 )
     >R _LST-SK-DIR !
     BEGIN
         DUP 0< OVER R@ _LST-O-COUNT + @ < 0= OR IF
             DROP R> DROP -1 EXIT
         THEN
-        DUP R@ _LST-SECTION? 0= IF R> DROP EXIT THEN
+        DUP R@ _LST-PASSED? 0= IF R> DROP EXIT THEN
         _LST-SK-DIR @ +
     AGAIN ;
 
@@ -607,14 +616,14 @@ VARIABLE _LST-S-SEL
 \ _LST-SCAN-SEL ( widget -- )
 \   Work out the selection the rows leave, as _LST-S-SEL, without moving
 \   it: none in a log, with no rows or after LST-DESELECT, else the
-\   selected row within the rows and off a heading.
+\   selected row within the rows and off a heading or an inert row.
 : _LST-SCAN-SEL  ( widget -- )
     DUP _LST-O-COUNT + @ 0 MAX 0= OVER _LST-LOG? OR
     OVER _LST-O-NONE + @ OR IF
         DROP -1 _LST-S-SEL ! EXIT
     THEN
     DUP _LST-O-SEL + @ OVER _LST-O-COUNT + @ 1- MIN 0 MAX   ( w sel )
-    2DUP SWAP _LST-SECTION? IF 1 2 PICK _LST-SEEK-NEAR THEN
+    2DUP SWAP _LST-PASSED? IF 1 2 PICK _LST-SEEK-NEAR THEN
     _LST-S-SEL ! DROP ;
 
 \ _LST-SETTLE ( widget -- )
@@ -971,12 +980,13 @@ VARIABLE _LST-FK-KEY
     LOOP
     DROP -1 ;
 
-\ A heading is never selected, opened or checked, and a log chooses nothing.
+\ A heading or an inert row is never selected, opened or checked, and a
+\ log chooses nothing.
 : _LST-ITEM-EVENT  ( widget -- consumed? )
     DUP _LST-LOG? IF DROP -1 EXIT THEN
     KEY-MOUSE-ITEM-KEY @ OVER _LST-FIND-KEY
     DUP 0< IF 2DROP -1 EXIT THEN
-    2DUP SWAP _LST-SECTION? IF 2DROP -1 EXIT THEN
+    2DUP SWAP _LST-PASSED? IF 2DROP -1 EXIT THEN
     KEY-MOUSE-ITEM-ACTION @ CASE
         KEY-ITEM-SELECT OF OVER _LST-SELECT-ROW! ENDOF
         KEY-ITEM-OPEN OF OVER _LST-SELECT-ROW! DUP _LST-OPEN ENDOF
@@ -1007,7 +1017,7 @@ VARIABLE _LST-HND-COL    \ column of a press, relative to the region
             DUP 0< IF DROP -1 EXIT THEN      \ the header row
             _LST-HND-W @ _LST-ITEM-AT          \ row index
             DUP _LST-HND-W @ _LST-O-COUNT + @ < IF
-                DUP _LST-HND-W @ _LST-SECTION? IF DROP -1 EXIT THEN
+                DUP _LST-HND-W @ _LST-PASSED? IF DROP -1 EXIT THEN
                 DUP _LST-HND-W @ _LST-BOX-HIT? IF
                     _LST-HND-W @ _LST-CHECK -1 EXIT
                 THEN
@@ -1443,7 +1453,8 @@ VARIABLE _LST-CF-KEEP
     _LST-O-OPEN-XT + ! ;
 
 \ LST-ROW-FLAGS! ( xt widget -- )   Row callback ( index widget -- flags ),
-\   LST-ROW-SECTION, LST-ROW-CHECKABLE and LST-ROW-CHECKED, or 0 for none.
+\   LST-ROW-SECTION, LST-ROW-CHECKABLE, LST-ROW-CHECKED and LST-ROW-INERT,
+\   or 0 for none.
 : LST-ROW-FLAGS!  ( xt widget -- )
     TUCK _LST-O-ROW-XT + ! DUP _LST-SETTLE WDG-DIRTY ;
 

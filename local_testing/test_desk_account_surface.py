@@ -47,7 +47,8 @@ VARIABLE KRGN
     KS _ACS-SIZE 0 FILL  KV ACSV-SIZE 0 FILL  KV ACSV.PHASE !
     KRGN @ 0= IF 0 0 12 64 RGN-NEW KRGN ! THEN
     KRGN @ ['] _ACS-KEY ['] _ACS-FIELD LST-NEW
-    ['] _ACS-OPENED OVER LST-ON-OPEN  LST-UNTRUSTED OVER LST-MODE!
+    ['] _ACS-OPENED OVER LST-ON-OPEN  ['] _ACS-ROW-FLAGS OVER LST-ROW-FLAGS!
+    LST-UNTRUSTED OVER LST-MODE!
     _ACS-COLUMNS 1 2 PICK LST-COLUMNS!
     KS OVER LST-CONTEXT!  KS _ACS.LIST !  KRGN @ KS _ACS.LIST-RGN !
     KV 0 KI ACS-BIND ;
@@ -87,6 +88,12 @@ VARIABLE PBOX
 : PRESS  ( code -- )
     KEY-T-SPECIAL EV ! EV 8 + ! 0 EV 16 + ! EV KI _ACS-EVENT . ;
 : CHOSEN.  ( -- ) KI ACS-SERVICE . KI ACS-CHOSEN . CR ;
+\ A left press at ROW, column 3, handed to the list as Desk's host would.
+CREATE MEV 24 ALLOT
+: CLICK  ( row -- )
+    16 LSHIFT 3 OR MEV 16 + !  KEY-MOUSE-LEFT MEV 8 + !  KEY-T-MOUSE MEV !
+    MEV KS _ACS.LIST @ WDG-HANDLE . ;
+: SELECTED.  ( -- ) KS _ACS.LIST @ LST-SELECTED . CR ;
 """
 
 SUITE = NativeForth(
@@ -247,6 +254,20 @@ def test_keys_move_among_the_actions_and_enter_chooses(forth):
         "-1 10", "-1 -1 -1 12", "-1 11", "0 0", "-1", "-1 3", "0",
         "0 0", "-1 4",
     ]
+
+
+def test_the_text_rows_never_take_the_highlight(forth):
+    rows = run(forth, [
+        "ATACCT-WAITING SHEET LINK$ KV ACSV.LINK-U ! KV ACSV.LINK-A ! MOVED",
+        # A plain press on the link's rows and on the prose is taken, and
+        # the highlight stays on the first action, row 10.
+        "4 CLICK SELECTED. 0 CLICK SELECTED.",
+        # Home and PgUp pass over the text rows too.
+        "KEY-DOWN PRESS CR KEY-HOME KS _ACS.LIST @ _LST-KEYS . SELECTED.",
+        # A press on an action selects it, and a second press opens it.
+        "11 CLICK SELECTED. 11 CLICK CR CHOSEN.",
+    ])
+    assert rows == ["-1 10", "-1 10", "-1", "-1 10", "-1 11", "-1", "-1 3"]
 
 
 def test_escape_closes_choosing_nothing(forth):

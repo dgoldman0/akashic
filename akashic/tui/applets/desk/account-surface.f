@@ -25,8 +25,10 @@
 \  list's width, and the browser link, cut at that width and not at its
 \  punctuation.  Each of the link's rows but the last fills the list from
 \  frame to frame, as text cut at a panel's width does on a terminal, so
-\  that a copy from the screen takes the link whole, as one line.  Up and
-\  Down move among the actions only, and Enter chooses one.  The sheet's
+\  that a copy from the screen takes the link whole, as one line.  The
+\  text rows are inert: the selection, a press and a renderer's item
+\  events pass over them, so Up and Down move among the actions only, and
+\  Enter chooses one.  The sheet's
 \  height follows its rows: Desk places it again when
 \  ACS-HEIGHT-CHANGED? says so.
 \
@@ -396,6 +398,10 @@ VARIABLE _ACR-U
     DUP ACS-NONE = IF DROP R> DROP EXIT THEN
     R@ _ACS.CHOSEN !  -1 R> _ACS.DONE ! ;
 
+\ The text rows are inert: only the actions take the selection.
+: _ACS-ROW-FLAGS  ( index widget -- flags )
+    LST-CONTEXT@ _ACS.FIRST @ < IF LST-ROW-INERT ELSE 0 THEN ;
+
 \ Enter on an action's row, or an OPEN on it, chooses its action, and the
 \ sheet closes.
 : _ACS-OPENED  ( index widget -- )  LST-CONTEXT@ _ACS-CHOOSE ;
@@ -466,6 +472,7 @@ CREATE _ACS-COLUMNS LST-COLUMN-SIZE ALLOT
     R@ _ACS.E-LIST @ UTUI-ELEM-RGN RGN-NEW DUP R@ _ACS.LIST-RGN !
     ['] _ACS-KEY ['] _ACS-FIELD LST-NEW
     ['] _ACS-OPENED OVER LST-ON-OPEN
+    ['] _ACS-ROW-FLAGS OVER LST-ROW-FLAGS!
     LST-UNTRUSTED OVER LST-MODE!
     DUP R@ _ACS.LIST !
     _ACS-COLUMNS 1 ROT LST-COLUMNS!

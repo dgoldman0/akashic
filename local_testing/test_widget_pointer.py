@@ -189,6 +189,32 @@ def test_list_press_selects_the_row_under_it() -> None:
     assert values == [2, 0, 2, -1, 2, -1, 1, -1]
 
 
+def test_list_selection_passes_over_inert_rows() -> None:
+    values = _numbers(
+        _list(5)
+        + [
+            # The second row is inert, as text among a list's choices is.
+            ": _LFL  ( index widget -- flags )  DROP 1 = IF LST-ROW-INERT ELSE 0 THEN ;",
+            "' _LFL _LW @ LST-ROW-FLAGS!",
+            "KEY-MOUSE-LEFT 2 3 _LW @ _PT",
+            "_LW @ LST-SELECTED",
+            # A press on the inert row is taken and selects nothing.
+            "KEY-MOUSE-LEFT 1 3 _LW @ _PT",
+            "_LW @ LST-SELECTED",
+            # Up from the third row goes past it to the first.
+            "KEY-UP _LW @ _LST-KEYS",
+            "_LW @ LST-SELECTED",
+            # A selection set on it settles on the row after it.
+            "1 _LW @ LST-SELECT",
+            "_LW @ LST-SELECTED",
+        ]
+        + _report(7)
+    )
+
+    # Printed in reverse stack order.
+    assert values == [2, 0, -1, 2, -1, 2, -1]
+
+
 def test_list_selection_scrolls_only_as_far_as_it_must() -> None:
     values = _numbers(
         _list(2)
