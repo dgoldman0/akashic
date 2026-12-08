@@ -20088,18 +20088,23 @@ VARIABLE _aac-volume VARIABLE _aac-set VARIABLE _aac-place
     CBUS-S-FAILED = _aac-assert
     [CHAR] a _aac-text _aac-text-u 1- + C! ;
 
+\ Folders of 250-byte names, each inside the last, as many as it takes for
+\ a path through them to pass a path buffer; the deepest is left current.
+: _aac-deep-folders  ( -- flag )
+    -1 _FEXP-PATH-CAP 251 / 1+ 0 ?DO
+        _aac-long-name 250 _aac-vfs @ VFS-MKDIR 0= AND
+        _aac-long-name 250 _aac-vfs @ VFS-CD? 0= AND
+    LOOP ;
+
 : _aac-path-integrity  ( -- )
     \ An entry whose path is longer than a path buffer cannot be selected.
     \ The selection is refused, not cut short, so neither capability can
     \ read a truncated or foreign path; both report that nothing is
-    \ selected.  A name is at most 255 bytes, so the path runs through two
-    \ long directory names.
+    \ selected.  A name is at most 255 bytes, so the path runs through as
+    \ many long folder names as the buffer's size takes.
     S" /aac-boundary.txt" _aac-select
     _aac-long-name _FEXP-PATH-CAP 1+ [CHAR] n FILL
-    _aac-long-name 250 _aac-vfs @ VFS-MKDIR 0= _aac-assert
-    _aac-long-name 250 _aac-vfs @ VFS-CD? 0= _aac-assert
-    _aac-long-name 250 _aac-vfs @ VFS-MKDIR 0= _aac-assert
-    _aac-long-name 250 _aac-vfs @ VFS-CD? 0= _aac-assert
+    _aac-deep-folders _aac-assert
     S" deep-file.txt" _aac-vfs @ VFS-MKFILE DUP 0<> _aac-assert
     S" /" _aac-vfs @ VFS-CD? 0= _aac-assert
     ?DUP IF
