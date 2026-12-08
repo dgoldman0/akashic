@@ -4,9 +4,10 @@
 \ two-byte term, every document holding the pair; for a longer term, every
 \ document holding its trigrams.  An edit's removed pieces take effect at
 \ once, a tombstone leaves nothing to find, and pages turn both ways
-\ across waiting and merged documents.  A merge step that fails at its
-\ publication leaves the roots the warm reload and a cold open accept,
-\ and the merge goes on from the pair it had reached.
+\ across waiting and merged documents.  A merge changes nothing a search
+\ returns, so it keeps the logical generation a client holds.  A merge
+\ step that fails at its publication leaves the roots the warm reload and
+\ a cold open accept, and the merge goes on from the pair it had reached.
 
 PROVIDED akashic-library-search-l12-contracts
 
@@ -21,6 +22,7 @@ VARIABLE _LSE-syncs
 VARIABLE _LSE-target
 VARIABLE _LSE-steps
 VARIABLE _LSE-expect-n
+VARIABLE _LSE-generation
 
 CREATE _LSE-ops VFS-OPS-SIZE ALLOT
 CREATE _LSE-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -257,8 +259,12 @@ CREATE _LSE-want _LSE-rows-max CELLS ALLOT
 
 : _LSE-pending  ( -- runs ) _LSE-work LIBPA-SEARCH-PENDING@ ;
 
-\ Merge until no run waits, as idle upkeep does.
+: _LSE-logical  ( -- generation ) _LSE-work LIBPA-INDEX-LOGICAL-GENERATION@ ;
+
+\ Merge until no run waits, as idle upkeep does; the logical generation
+\ stays where it was.
 : _LSE-merge-all  ( -- )
+    _LSE-logical _LSE-generation !
     0 _LSE-steps !
     BEGIN _LSE-pending 0> _LSE-steps @ 200 < AND WHILE
         _LSE-adapter _LSE-work LIBPA-SEARCH-MERGE-STEP
@@ -266,6 +272,7 @@ CREATE _LSE-want _LSE-rows-max CELLS ALLOT
         1 _LSE-steps +!
     REPEAT
     _LSE-pending 0= _LSE-assert
+    _LSE-logical _LSE-generation @ = _LSE-assert
     ." LIBRARY SEARCH L12 MERGE STEPS " _LSE-steps @ . CR ;
 
 : _LSE-documents  ( -- )
@@ -362,11 +369,13 @@ CREATE _LSE-want _LSE-rows-max CELLS ALLOT
 \ stay as they were, warm and cold, the searches answer as before, and
 \ the step then succeeds.
 : _LSE-crash-step  ( k -- )
+    _LSE-logical _LSE-generation !
     _LSE-arm
     _LSE-adapter _LSE-work LIBPA-SEARCH-MERGE-STEP LIBPA-S-FAULT _LSE-status
     0 _LSE-armed !
     _LSE-cold-agrees
     _LSE-adapter _LSE-work LIBPA-SEARCH-MERGE-STEP LIBPA-S-OK _LSE-status
+    _LSE-logical _LSE-generation @ = _LSE-assert
     _LSE-stack ;
 
 : _LSE-crashes  ( -- )

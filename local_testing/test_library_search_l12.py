@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Contracts for the Library's search index: the candidates of terms of
 every length, the same with the documents' runs waiting and merged, edits
-whose removed pieces take effect at once, pages turned both ways, and
-merge steps that fail at their publication and then go on.  Each part
-runs on a machine of its own within the usual budget."""
+whose removed pieces take effect at once, pages turned both ways, merges
+that keep the logical generation, and merge steps that fail at their
+publication and then go on.  Each part runs on a machine of its own within
+the usual budget."""
 
 from __future__ import annotations
 

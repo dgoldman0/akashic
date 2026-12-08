@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Upkeep contracts for the Library service: compaction in steps once the
-segment holds as many dead bytes as live ones."""
+segment holds as many dead bytes as live ones, and merges of the search
+index's waiting runs that keep the logical generation."""
 
 from __future__ import annotations
 

@@ -210,7 +210,10 @@ for the next logical generation to reach both root slots, pages the
 mutation itself issued and replaced are free at once, and each staged step
 takes one reclaim step that makes fenced pages reusable before the file
 grows, so pages are reused rather than appended. There is no arbitrary fixed
-row-count staging limit.
+row-count staging limit. Upkeep's commits, packing, settling and the search
+merge's steps, change no row a reader sees and publish without a new logical
+generation, so upkeep never moves the generation a client holds as its
+optimistic lock; what they retire waits for the next client mutation.
 
 Other bounded surfaces remain intentional:
 
@@ -252,7 +255,9 @@ run by its run and the others by the blocks, so an edit's removed pieces stop
 matching at once. Merge steps fold the runs into the blocks during upkeep,
 and after a save while more runs wait than four times the binary logarithm
 of the index's rows, at least sixteen. Each merge step is one staged
-mutation, so a crash leaves either the step done or the runs as they were.
+mutation, so a crash leaves either the step done or the runs as they were,
+and it keeps the logical generation, since a search finds the same documents
+either way.
 
 Requests can filter lifecycle, kind, media, and exact collection RID. Browse,
 collection, and history pages use stable semantic keysets. Corpus and

@@ -2,13 +2,16 @@
 \ the document's record dead in the segment; once the dead bytes reach the
 \ live ones, LIBRARY-SERVICE-MAINTAIN compacts in steps, one call a step,
 \ and the segment keeps no dead bytes.  While no compaction is due it
-\ merges the search index's waiting runs, a step a call.  The repository
-\ and service fixtures are the service contracts'.
+\ merges the search index's waiting runs, a step a call, and keeps the
+\ logical generation a client holds, so the client's next replace is not
+\ refused for upkeep it did not ask for.  The repository and service
+\ fixtures are the service contracts'.
 
 PROVIDED akashic-library-upkeep-l12-contracts
 
 VARIABLE _LU12-steps
 VARIABLE _LU12-tail
+VARIABLE _LU12-generation
 
 : _LU12-index  ( -- index-work ) _LR12-work-a LIBRARY-REPOSITORY-INDEX-WORK@ ;
 
@@ -83,8 +86,9 @@ VARIABLE _LU12-tail
     _LU12-tail@ _LU12-tail @ < _LS12-assert
     _LU12-due? 0= _LS12-assert
     \ With no compaction due, upkeep merges the waiting runs until none is
-    \ left.
+    \ left, and the logical generation stays where it was.
     _LR12-work-a LIBRARY-REPOSITORY-SEARCH-PENDING@ 0> _LS12-assert
+    _LS12-work LIBRARY-SERVICE-LOGICAL-GENERATION@ _LU12-generation !
     0 _LU12-steps !
     BEGIN
         _LR12-work-a LIBRARY-REPOSITORY-SEARCH-PENDING@ 0>
@@ -95,6 +99,8 @@ VARIABLE _LU12-tail
         1 _LU12-steps +!
     REPEAT
     _LR12-work-a LIBRARY-REPOSITORY-SEARCH-PENDING@ 0= _LS12-assert
+    _LS12-work LIBRARY-SERVICE-LOGICAL-GENERATION@
+        _LU12-generation @ = _LS12-assert
     _LS12-work LIBRARY-SERVICE-COMPACTION-STATE@
         PCOMPACT-STATE-BUILDING <> _LS12-assert
     \ The document reads back after the compaction.

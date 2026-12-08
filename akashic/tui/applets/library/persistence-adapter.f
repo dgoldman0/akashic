@@ -3282,6 +3282,28 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     0 R@ _LIBPIX.STAGING-ACTIVE !
     R> DROP ;
 
+\ Publish the staged rows without a new logical generation, for rows no
+\ reader sees: packing and settling, and the merge steps that fold the
+\ search index's runs into its blocks.  A client passes the logical
+\ generation back as its optimistic lock, so upkeep between two of its
+\ calls leaves the second call's lock good.  What such a commit retires
+\ waits, as every retirement does, until both root slots hold the next
+\ logical generation.
+: _LIBPIX-STAGE-QUIET-PUBLISH  ( index-work -- status )
+    >R
+    R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE <> IF
+        R> DROP LIBPA-S-BUSY EXIT
+    THEN
+    R@ _LIBPIX-STAGING-ROOTS-ADVANCE
+    DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _LIBPIX-STAGING>ROOTS
+    DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
+    R@ _LIBPIX-MUTATION-RESET
+    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    R@ _LIBPIX-PUBLISH-RUN
+    0 R@ _LIBPIX.STAGING-ACTIVE !
+    R> DROP ;
+
 : _LIBPIX-STAGE-DISCARD  ( primary-status index-work -- final-status )
     >R
     R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE = IF
@@ -5891,7 +5913,9 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
 : _LIBPIX-MERGE-DUE?  ( index-work -- flag )
     DUP _LIBPIX-MERGE-PENDING @ SWAP _LIBPIX-MERGE-BOUND > ;
 
-\ One merge step as a mutation of its own: nothing when no run waits.
+\ One merge step as a mutation of its own: nothing when no run waits.  A
+\ search finds the same documents before and after it, so the step
+\ publishes quietly and keeps the logical generation.
 : _LIBPIX-MERGE-STEP-RUN  ( index-work -- status )
     >R
     R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
@@ -5913,7 +5937,7 @@ PBLOB-CHUNK-SIZE LIBPI-MEMBERSHIP-KEY-SIZE /
     THEN
     ?DUP IF R> DROP EXIT THEN
     R@ _LIBPIX-MERGE-ROW-PUT ?DUP IF R> DROP EXIT THEN
-    R@ _LIBPIX-STAGE-FINAL-PUBLISH
+    R@ _LIBPIX-STAGE-QUIET-PUBLISH
     R> DROP ;
 
 \ After a save, while more runs wait than the bound: merge steps worth
@@ -7384,23 +7408,6 @@ OBJS-CHUNK-SIZE _LIBPIX-PRUNE-ROW-SIZE / CONSTANT _LIBPIX-HISTORY-SCRATCH-MAX
 \ unlinking a file that is already gone counts as done.  Settling changes
 \ no row a reader sees, so its commit keeps the logical generation.
 
-\ Publish the staged rows without a new logical generation, for rows no
-\ reader sees.
-: _LIBPIX-STAGE-QUIET-PUBLISH  ( index-work -- status )
-    >R
-    R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE <> IF
-        R> DROP LIBPA-S-BUSY EXIT
-    THEN
-    R@ _LIBPIX-STAGING-ROOTS-ADVANCE
-    DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
-    R@ _LIBPIX-STAGING>ROOTS
-    DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
-    R@ _LIBPIX-MUTATION-RESET
-    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
-    R@ _LIBPIX-PUBLISH-RUN
-    0 R@ _LIBPIX.STAGING-ACTIVE !
-    R> DROP ;
-
 \ One pending row as a settle batch keeps it: its key and its location.
 LIBPI-PENDING-KEY-SIZE OBJS-LOC-SIZE + CONSTANT _LIBPIX-PENDING-ITEM-SIZE
 OBJS-CHUNK-SIZE _LIBPIX-PENDING-ITEM-SIZE / CONSTANT _LIBPIX-PENDING-BATCH
@@ -8257,6 +8264,12 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     THEN
     R> _LIBPIX-DRAIN-FINISH ;
 
+\ One step of the drain under way, in a commit of its own.  A drain
+\ changes nothing a reader sees, yet it publishes a logical generation:
+\ what a commit retires waits for the next logical generation, and a full
+\ volume's round frees it with a fence commit (_LIBPIX-RECLAIM-TRY), which
+\ publishes none of its own.  A drain that kept the generation would leave
+\ its pages waiting for the next client mutation.
 : _LIBPIX-DRAIN-BATCH  ( index-work -- status )
     >R
     R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN

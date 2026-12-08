@@ -121,9 +121,13 @@ publication advances the logical generation. Pages the mutation issued and
 replaced are free at once, since no durable root names them; pages from
 before it that it replaced become reusable once both root slots hold its
 logical generation, and each staged step makes such pages reusable before the
-file grows. The page file therefore grows with what the corpus keeps
-plus one mutation's working pages, not with every save. This avoids both
-corpus-proportional memory and an arbitrary fixed mutation row limit.
+file grows. Upkeep's commits, packing, settling and the search merge's
+steps, change no row a reader sees and keep the logical generation, so the
+pages they replace wait for the next client mutation to publish one. The
+page file therefore grows with what the corpus keeps, one mutation's working
+pages and the pages upkeep replaced since the last client mutation, not with
+every save. This avoids both corpus-proportional memory and an arbitrary
+fixed mutation row limit.
 
 ## Durable owner
 
@@ -320,7 +324,10 @@ two, or more bytes all find every document that contains them. A save writes
 only its document's run, the pieces it holds now and those the merged blocks
 hold for it; searches read waiting runs beside the blocks, so an edit's
 removed text stops matching at once. Upkeep merges the runs into the blocks,
-and saves merge too once more runs wait than the index's size allows.
+and saves merge too once more runs wait than the index's size allows. A merge
+changes nothing a search returns, so it keeps the logical generation: a
+client that passes back the generation its last call reported is not refused
+for upkeep that ran between its calls.
 
 Corpus and collection pages are ordered by creation sequence and RID; history
 is ordered by revision and RID. Continuations contain those semantic boundary
