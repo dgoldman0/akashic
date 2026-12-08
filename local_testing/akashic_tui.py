@@ -26015,8 +26015,11 @@ def smoke(
                     step_budget=800_000_000,
                     wall_timeout=20.0,
                 ):
+                    # The Agent's own state: Desk shows [Agent: ready] on
+                    # the taskbar only when its entries leave room, which
+                    # this journey's six applets do not.
                     wait_screen(
-                        "[Agent: ready]",
+                        "Ready",
                         "approved scoped write did not return its tool result",
                         step_budget=2_000_000_000,
                         wall_timeout=60.0,
