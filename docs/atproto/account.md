@@ -9,7 +9,9 @@ localhost client (see [oauth-client.md](oauth-client.md)): its `client_id` is
 discovery over HTTP resources, PAR with a durable P-256 DPoP key, the
 authorization link, the authorization transaction's callback checks, the
 token exchange and its refresh, grant admission, the durable session in the
-credential vault, and getSession over the XRPC exchange.
+credential vault, and getSession over the XRPC exchange. A signed-in account
+keeps a record in its folder, so that after a restart it opens its session
+again with nothing asked but the keyring's passphrase.
 
 ## Signing in
 
@@ -31,6 +33,7 @@ case. The phases then follow as `TICK` steps them:
 | `ATACCT-WAITING` | `LINK$` is the browser link. The request it names lasts as long as the server says (bsky.social: 299 seconds). |
 | `ATACCT-FINISHING` | The code is exchanged for DPoP-bound tokens (with the same one nonce retry), the session seals them in the vault, and getSession confirms them and the DID. |
 | `ATACCT-SIGNED-IN` | `HANDLE$`, `DID$` and `SESSION-END@` describe the account. |
+| `ATACCT-OPENING` | A session saved before a restart is opened from the vault; see "Across a restart". |
 
 The person approves in a browser, anywhere, and the browser then goes to
 `http://127.0.0.1/?state=…&iss=…&code=…`. Nothing listens there, so the page
@@ -67,6 +70,43 @@ Server-side revocation is not used.
 `CANCEL` stops the step under way: a sign-in is abandoned, a renewal whose
 token was already lent signs out, a claim not yet lent is aborted, and a
 check otherwise goes back to signed in.
+
+## Across a restart
+
+Once getSession has confirmed a sign-in, the account writes a record in its
+folder, the file `account`, replaced whole through a checked replacement
+([vfs-replace.md](../utils/fs/vfs-replace.md)): the DID and handle, the
+session's end, the vault records of the DPoP key and the session, the issuer
+of the authorization server that granted it, and that server's last DPoP
+nonce. The tokens and the key stay sealed in the vault. The record is plain:
+a handle and a DID are public names, and the record identifiers already name
+the vault's files. The nonce is kept because a token request needs one from
+the server it goes to; a stale one draws the server's nonce challenge, and
+the sole retry carries the fresh nonce.
+
+`ATACCT-INIT` reads the record. With one, the account starts in
+`ATACCT-OPENING`: `HANDLE$`, `DID$` and `SESSION-END@` describe it at once,
+and its ticks open the session from the vault, a vault read each, the DPoP
+key and then the session. Opening needs the keyring alone, not the network.
+While the keyring is locked, opening waits with `ATACCT-R-LOCKED`, as a
+sign-in does, and the vault's asking has marked the keyring wanted. Then the
+account is signed in. A renewal claimed before the restart is given back,
+since no token was lent; one whose refresh token was already lent signs out
+with `ATACCT-R-RENEWAL`. A session whose records are gone or were sealed
+under another keyring, as after the keyring was started over, is lost: the
+account signs out with `ATACCT-R-LOST`. Another vault failure leaves the
+account opening with `ATACCT-R-STORE` until a check asks again.
+
+A check asked for while the session opens follows the opening. The first
+check of an opened session finds the account again from its DID: the DID
+document and its handle, the PDS's metadata and the authorization server's,
+whose issuer must still be the one that granted the session, or the session
+is lost. A handle that changed is written to the record.
+
+Signing out removes the record first, so a restart finds no session. A
+session not yet opened is then opened, waiting for the keyring if it must,
+so that its sealed tokens can be wiped and its key revoked; one that cannot
+be opened is left in the vault as it is.
 
 ## The caller's part
 
@@ -113,15 +153,18 @@ heap.
 `ATACCT-PHASE@` and `ATACCT-REASON@` say where the account is and why the
 last attempt stopped: `NOT-FOUND`, `SERVER`, `NETWORK`, `DECLINED`, `GRANT`
 (the server granted another account than the one asked for, or less than
-`atproto`), `RENEWAL`, `ANSWER`, `STORE`, `LOCKED`, `MEMORY` and `ENDED`.
+`atproto`), `RENEWAL`, `ANSWER`, `STORE`, `LOCKED`, `MEMORY`, `ENDED` and
+`LOST` (a session saved before a restart could not be opened).
 `ATACC.DETAIL` keeps the lower status of the last failure for diagnosis.
 
 ## Not yet
 
-A session sealed before a restart is not reopened: the account's identity and
-record identifiers are not yet kept, so the person signs in again. Each
-sign-in makes a new key record and a new session record, and the vault keeps
-a revoked record as a tombstone, so records accumulate by two per sign-in.
+Each sign-in makes a new key record and a new session record, and the vault
+keeps a revoked record as a tombstone, so records accumulate by two per
+sign-in. The vault has no delete by design: a tombstone keeps an old record
+from being taken for the current one, and a record identifier is never used
+again. A sign-in uses a DPoP key of its own, as a session's key should not
+outlive the session.
 Handles that only DNS verifies need the DID until handle DNS is wired: such a
 handle's HTTPS address answers that it has no document, so the sign-in stops
 with no account found, and its DID signs in without a verified handle. An
@@ -136,7 +179,16 @@ deterministic proofs: a handle typed with an `@`, blanks and capitals, on a
 machine with no keyring until the sign-in asks for one; the nonce challenge
 on both PAR and token requests; three wrong pastes and the
 right one; a check, a renewal and a refused renewal; a denial; another
-account's grant; a DID as identifier; signing out; a handle whose HTTPS
-address knows no account, stopped after one request; and a DID whose handle
-does not verify, as far as its link. Each stage stays within 180,000,000
-steps. It passed in 59.3 seconds with a peak of 227 MiB.
+account's grant; a DID as identifier; the record written once the sign-in
+is confirmed; a restart with the keyring locked, which shows the saved
+account at once and waits for the keyring, then opens the session with no
+request; the first check after it, which finds the account again from its
+DID and renews the lapsed token; a restart with the keyring unlocked, which
+opens without asking; a check after the session's two weeks, which signs
+out and removes the record; a handle whose HTTPS address knows no account,
+stopped after one request; a DID whose handle does not verify, as far as
+its link; and signing out of a session saved before a restart and not yet
+opened, which removes the record at once and wipes the session once the
+keyring is unlocked, after which the account set up again finds nothing
+saved. Each stage stays within 180,000,000 steps. It passed in 86.2 seconds
+with a peak of 226 MiB.

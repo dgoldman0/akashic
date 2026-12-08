@@ -684,8 +684,10 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   step is under way; while the browser link waits, the link itself, cut at
   the full width of the sheet's list, then Paste the address from the
   browser, Make a new link and Cancel; and when
-  signed in, the account's handle and the session's end, Check the session
-  now and Sign out.  Up/Down choose, Enter chooses, Esc closes; a sign-in
+  signed in, the account's handle, or its DID when it has no verified
+  handle, the session's end and why the last check stopped, if it did,
+  with Check the session now and Sign out, which a session being opened
+  after a restart offers too.  Up/Down choose, Enter chooses, Esc closes; a sign-in
   goes on while the sheet is closed.  The sheet grows with the link, and
   Desk places it again.  Each of the link's rows but the last reaches the
   frame, as text cut at a panel's width does on a terminal, and the rows of
@@ -710,9 +712,16 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   sheet says at once, as the last attempt's reason, that Desk's network
   service is not running or that the machine is not connected to the
   internet.  A check of the session says the same in a notice.  The part reads
-  the wall clock for the owner's calendar instants and does not sign in
-  while the clock is not set.  At shutdown, once Desk has drained its
-  external I/O, the part gives the owner up, before the keyring goes.
+  the wall clock for the owner's calendar instants and does not sign in or
+  check while the clock is not set.  At shutdown, once Desk has drained its
+  external I/O, the part gives the owner up, before the keyring goes; the
+  session stays saved.
+- **After a restart.**  The part loads on first use, as before.  The owner
+  finds its record and opens the saved session once the keyring is
+  unlocked, so Desk asks for the passphrase, and Desk checks the session
+  as soon as it opens, when the clock is set and the network allows.  The
+  person sees the account signed in again with nothing asked but the
+  passphrase.
 
 ## Lending services
 

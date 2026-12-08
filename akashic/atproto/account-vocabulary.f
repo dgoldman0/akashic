@@ -25,6 +25,7 @@ PROVIDED akashic-at-acct-vocab
 5 CONSTANT ATACCT-SIGNED-IN
 6 CONSTANT ATACCT-CHECKING
 7 CONSTANT ATACCT-SIGNING-OUT   \ wiping the session, then the key
+8 CONSTANT ATACCT-OPENING       \ opening a session saved before a restart
 
 \ Why the last attempt stopped, or what a waiting step waits for.
 0  CONSTANT ATACCT-R-NONE
@@ -39,3 +40,4 @@ PROVIDED akashic-at-acct-vocab
 9  CONSTANT ATACCT-R-LOCKED      \ waiting for the keyring's passphrase
 10 CONSTANT ATACCT-R-MEMORY      \ no memory
 11 CONSTANT ATACCT-R-ENDED       \ the two-week session ended
+12 CONSTANT ATACCT-R-LOST        \ a saved session could not be opened

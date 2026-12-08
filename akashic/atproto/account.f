@@ -20,13 +20,20 @@
 \  refresh protocol requires.  Signing out wipes the session and revokes
 \  the DPoP key, so tokens bound to it can no longer be used.
 \
+\  A signed-in account keeps a record in its folder: its DID and handle,
+\  the session's end, and what opening the vault's records again needs.
+\  After a restart ATACCT-INIT finds the record and the account opens its
+\  session from the vault, once the keyring is unlocked; the next check
+\  finds the account's servers again from its DID.
+\
 \  Every network step is one external I/O operation, stepped by
 \  ATACCT-TICK from the caller's loop.  The caller lends its I/O service
 \  and owner identity, an HTTPS port binding (as the HTTP resource
 \  contract states it), the keyring the vault's key comes from, and a
 \  folder for the vault.  The caller also reads the clocks: NOW is
 \  milliseconds of calendar time, which tokens, proofs and the session's
-\  end are stamped with.  The owner keeps no state outside its object.
+\  end are stamped with.  The owner keeps no state outside its object
+\  and its folder.
 \
 \  Public API:
 \    ATACCT-SIZE  ATACCT-INIT  ATACCT-BIND!  ATACCT-FINI
@@ -54,6 +61,7 @@ REQUIRE ../security/oauth2/session.f
 REQUIRE ../security/oauth2/key-p256.f
 REQUIRE ../math/entropy.f
 REQUIRE ../security/jose/base64url.f
+REQUIRE ../utils/fs/vfs-replace.f
 REQUIRE account-vocabulary.f
 
 \ The localhost client: its identifier declares the scope it asks for,
@@ -107,7 +115,11 @@ REQUIRE account-vocabulary.f
 224 CONSTANT _ATACC-VAULT-OPEN
 232 CONSTANT _ATACC-DETAIL      \ the lower status of the last failure
 240 CONSTANT _ATACC-KEY-GEN     \ the DPoP key's vault generation
-248 CONSTANT ATACCT-SIZE
+248 CONSTANT _ATACC-SAVED       \ the record: 0 none, 1 saved, 2 to save
+256 CONSTANT _ATACC-OPEN        \ opening: 0 open, 1 key, 2 session, 3 abort
+264 CONSTANT _ATACC-THEN-CHECK  \ a check asked for while opening
+272 CONSTANT _ATACC-ISSUER-U
+280 CONSTANT ATACCT-SIZE
 
 : ATACC.MAGIC        ( account -- field ) _ATACC-MAGIC + ;
 : ATACC.PHASE        ( account -- field ) _ATACC-PHASE + ;
@@ -140,6 +152,10 @@ REQUIRE account-vocabulary.f
 : ATACC.VAULT-OPEN   ( account -- field ) _ATACC-VAULT-OPEN + ;
 : ATACC.DETAIL       ( account -- field ) _ATACC-DETAIL + ;
 : ATACC.KEY-GEN      ( account -- field ) _ATACC-KEY-GEN + ;
+: ATACC.SAVED        ( account -- field ) _ATACC-SAVED + ;
+: ATACC.OPEN         ( account -- field ) _ATACC-OPEN + ;
+: ATACC.THEN-CHECK   ( account -- field ) _ATACC-THEN-CHECK + ;
+: ATACC.ISSUER-U     ( account -- field ) _ATACC-ISSUER-U + ;
 
 \ =====================================================================
 \  The heap block a sign-in and a session use
@@ -156,6 +172,12 @@ REQUIRE account-vocabulary.f
 256   CONSTANT _ACB-HANDLE-CAP
 2048  CONSTANT _ACB-DID-CAP
 1024  CONSTANT _ACB-URI-CAP
+
+\ The account's record: a header, then the DID, the handle, the issuer
+\ and the authorization server's last DPoP nonce.
+128 CONSTANT _ACR-HEADER
+_ACR-HEADER _ACB-DID-CAP + _ACB-HANDLE-CAP + O2CODE-ISSUER-CAPACITY +
+OAUTH2-DPOP-NONCE-CAPACITY + CONSTANT _ACR-CAP
 
 \ The XRPC request arena holds the head with its DPoP proof; a longer
 \ access token makes the exchange build the head in a buffer of its own.
@@ -217,6 +239,10 @@ DUP CONSTANT _ACB-CORR       O2CODE-STATE-SIZE + _ACB-ALIGN
 DUP CONSTANT _ACB-RAW        32 + _ACB-ALIGN
 DUP CONSTANT _ACB-HANDLE     _ACB-HANDLE-CAP + _ACB-ALIGN
 DUP CONSTANT _ACB-DID        _ACB-DID-CAP + _ACB-ALIGN
+DUP CONSTANT _ACB-ISSUER     O2CODE-ISSUER-CAPACITY + _ACB-ALIGN
+DUP CONSTANT _ACB-REPL       VREPL-SIZE + _ACB-ALIGN
+DUP CONSTANT _ACB-PATH       VFS-PATH-MAX + _ACB-ALIGN
+DUP CONSTANT _ACB-RECORD     _ACR-CAP + _ACB-ALIGN
 CONSTANT _ACB-SIZE
 
 : _AC-PART  ( account offset -- address )  SWAP ATACC.BLOCK @ + ;
@@ -259,6 +285,10 @@ CONSTANT _ACB-SIZE
 : _AC.RAW         ( account -- a ) _ACB-RAW _AC-PART ;
 : _AC.HANDLE      ( account -- a ) _ACB-HANDLE _AC-PART ;
 : _AC.DID         ( account -- a ) _ACB-DID _AC-PART ;
+: _AC.ISSUER      ( account -- a ) _ACB-ISSUER _AC-PART ;
+: _AC.REPL        ( account -- a ) _ACB-REPL _AC-PART ;
+: _AC.PATH        ( account -- a ) _ACB-PATH _AC-PART ;
+: _AC.RECORD      ( account -- a ) _ACB-RECORD _AC-PART ;
 
 \ =====================================================================
 \  Object life
@@ -271,18 +301,6 @@ VARIABLE _ACS-A      \ the account a step is submitted for
 : ATACCT-VALID?  ( account -- flag )
     DUP 0= IF EXIT THEN
     ATACC.MAGIC @ _ATACC-MAGIC-VALUE = ;
-
-\ Set up a signed-out account over a folder for its vault, a keyring the
-\ vault's key comes from, and the volume that holds them both.
-: ATACCT-INIT  ( vfs root-a root-u keyring account -- status )
-    DUP 0= IF 2DROP 2DROP DROP ATACCT-S-INVALID EXIT THEN
-    >R
-    R@ ATACCT-SIZE 0 FILL
-    R@ ATACC.KEYRING !
-    R@ ATACC.ROOT-U ! R@ ATACC.ROOT-A !
-    R@ ATACC.VFS !
-    _ATACC-MAGIC-VALUE R> ATACC.MAGIC !
-    ATACCT-S-OK ;
 
 \ Lend the owner its external I/O service with the identity that service
 \ checks, and the HTTPS port binding its requests lease ports through.
@@ -343,6 +361,13 @@ VARIABLE _ACS-A      \ the account a step is submitted for
     OVER R> !
     SWAP MOVE -1 ;
 
+\ Durable numbers are big-endian, as in the vault's records.
+: _AC-BE64!  ( u a -- )
+    8 0 DO  OVER 56 I 8 * - RSHIFT 255 AND  OVER I + C!  LOOP 2DROP ;
+
+: _AC-BE64@  ( a -- u )
+    0 SWAP 8 0 DO  SWAP 8 LSHIFT OVER I + C@ OR SWAP  LOOP DROP ;
+
 \ A fresh correlation value: 32 bytes of entropy in base64url.
 : _AC-CORRELATION  ( account -- flag )
     >R
@@ -351,6 +376,204 @@ VARIABLE _ACS-A      \ the account a step is submitted for
     R@ _AC.RAW 32 0 FILL
     R> DROP
     JOSE-B64URL-S-OK = SWAP O2CODE-STATE-SIZE = AND ;
+
+\ =====================================================================
+\  The account's record
+\ =====================================================================
+\  A signed-in account keeps a plain file, "account" in its folder,
+\  replaced whole through a checked replacement: the DID and handle, the
+\  session's end, the vault records of the DPoP key and the session, the
+\  authorization server's issuer and its last DPoP nonce.  The tokens and
+\  the key stay sealed in the vault; a handle and a DID are public names,
+\  and the record identifiers already name the vault's files.  The nonce
+\  is kept because a token request needs one from the server it goes to:
+\  a stale one draws the server's nonce challenge, whose sole retry
+\  carries a fresh one.  Numbers are big-endian 64-bit cells:
+\
+\    0 magic "ATACSAV1"   8 version 1   16 total size   24 session end
+\    32 DID length   40 handle length   48 issuer length   56 nonce length
+\    64 DPoP key record   96 session record   128 the values, in order
+
+0x4154414353415631 CONSTANT _ACR-MAGIC
+1 CONSTANT _ACR-VERSION
+ 8 CONSTANT _ACR-VERSION-AT
+16 CONSTANT _ACR-TOTAL
+24 CONSTANT _ACR-END
+32 CONSTANT _ACR-DID-U
+40 CONSTANT _ACR-HANDLE-U
+48 CONSTANT _ACR-ISSUER-U
+56 CONSTANT _ACR-NONCE-U
+64 CONSTANT _ACR-KEY-RID
+96 CONSTANT _ACR-SESSION-RID
+
+VARIABLE _ACR-AT     \ where the next value goes, or comes from
+VARIABLE _ACR-U
+
+: _ACR@  ( offset account -- u )  _AC.RECORD + _AC-BE64@ ;
+: _ACR!  ( u offset account -- )  _AC.RECORD + _AC-BE64! ;
+
+\ The record's path: the account's folder and "/account".
+: _AC-RECORD-PATH  ( account -- a u ok? )
+    >R
+    R@ ATACC.ROOT-U @ DUP _ACR-U !
+    9 + VFS-PATH-MAX > IF R> _AC.PATH 0 0 EXIT THEN
+    R@ ATACC.ROOT-A @ R@ _AC.PATH _ACR-U @ MOVE
+    _ACR-U @ IF
+        R@ _AC.PATH _ACR-U @ + 1- C@ [CHAR] / = IF -1 _ACR-U +! THEN
+    THEN
+    S" /account" R@ _AC.PATH _ACR-U @ + SWAP DUP _ACR-U +! MOVE
+    R> _AC.PATH _ACR-U @ -1 ;
+
+\ The block's replacement, pointed at the record; false when it cannot be.
+: _AC-REPL-START  ( account -- ok? )
+    >R
+    R@ _AC.REPL VREPL-SIZE 0 FILL
+    R@ ATACC.VFS @ R@ _AC.REPL VREPL-INIT VREPL-S-OK <> IF R> DROP 0 EXIT THEN
+    R@ _AC-RECORD-PATH 0= IF 2DROP R> _AC.REPL VREPL-FINI DROP 0 EXIT THEN
+    R@ _AC.REPL VREPL-DERIVE-PATHS! VREPL-S-OK <> IF
+        R> _AC.REPL VREPL-FINI DROP 0 EXIT
+    THEN
+    R> DROP -1 ;
+
+: _AC-RECORD-PUT  ( a u account -- )
+    _AC.RECORD _ACR-AT @ + SWAP DUP _ACR-AT +! MOVE ;
+
+\ The nonce owner's borrow: the nonce goes into the record.
+: _AC-NONCE-PUT  ( nonce-a nonce-u generation account -- nonce-u )
+    NIP OVER >R _AC-RECORD-PUT R> ;
+
+\ The record, made in the block: its length, or 0 when the server's
+\ nonce cannot be borrowed.
+: _AC-RECORD-MAKE  ( account -- u )
+    >R
+    R@ _AC.RECORD _ACR-HEADER 0 FILL
+    _ACR-HEADER _ACR-AT !
+    R@ _AC.DID R@ ATACC.DID-U @ R@ _AC-RECORD-PUT
+    R@ _AC.HANDLE R@ ATACC.HANDLE-U @ R@ _AC-RECORD-PUT
+    R@ _AC.ISSUER R@ ATACC.ISSUER-U @ R@ _AC-RECORD-PUT
+    ['] _AC-NONCE-PUT R@ R@ _AC.ISSUER R@ ATACC.ISSUER-U @ R@ _AC.NONCE
+    OAUTH2-DPOP-NONCE-WITH
+    OAUTH2-DPOP-NONCE-S-OK <> OVER 0= OR IF DROP R> DROP 0 EXIT THEN
+    _ACR-NONCE-U R@ _ACR!
+    _ACR-MAGIC 0 R@ _ACR!
+    _ACR-VERSION _ACR-VERSION-AT R@ _ACR!
+    _ACR-AT @ _ACR-TOTAL R@ _ACR!
+    R@ ATACC.SESSION-END @ _ACR-END R@ _ACR!
+    R@ ATACC.DID-U @ _ACR-DID-U R@ _ACR!
+    R@ ATACC.HANDLE-U @ _ACR-HANDLE-U R@ _ACR!
+    R@ ATACC.ISSUER-U @ _ACR-ISSUER-U R@ _ACR!
+    R@ _AC.KEY-RID R@ _AC.RECORD _ACR-KEY-RID + RID-SIZE MOVE
+    R@ _AC.SESSION-RID R@ _AC.RECORD _ACR-SESSION-RID + RID-SIZE MOVE
+    R> DROP _ACR-AT @ ;
+
+\ Write the record.  When it cannot be written the session goes on, and
+\ a restart signs the account out.
+: _AC-RECORD-SAVE  ( account -- )
+    >R
+    R@ _AC-RECORD-MAKE ?DUP IF
+        R@ _AC-REPL-START IF
+            R@ _AC.RECORD SWAP R@ _AC.REPL VREPL-REPLACE
+            R@ _AC.REPL VREPL-FINI DROP
+            DUP VREPL-S-OK <> IF DUP R@ ATACC.DETAIL ! THEN
+            VREPL-S-OK = IF 1 ELSE 0 THEN
+        ELSE
+            DROP 0
+        THEN
+    ELSE
+        0
+    THEN
+    R> ATACC.SAVED ! ;
+
+\ Whether the U bytes read are a whole record of this version.
+: _AC-RECORD-SOUND?  ( u account -- flag )
+    >R
+    0 R@ _ACR@ _ACR-MAGIC =
+    _ACR-VERSION-AT R@ _ACR@ _ACR-VERSION = AND
+    _ACR-TOTAL R@ _ACR@ 2 PICK = AND
+    _ACR-DID-U R@ _ACR@ 1 _ACB-DID-CAP 1+ WITHIN AND
+    _ACR-HANDLE-U R@ _ACR@ _ACB-HANDLE-CAP 1+ U< AND
+    _ACR-ISSUER-U R@ _ACR@ 1 O2CODE-ISSUER-CAPACITY 1+ WITHIN AND
+    _ACR-NONCE-U R@ _ACR@ 1 OAUTH2-DPOP-NONCE-CAPACITY 1+ WITHIN AND
+    DUP IF
+        SWAP _ACR-HEADER _ACR-DID-U R@ _ACR@ + _ACR-HANDLE-U R@ _ACR@ +
+        _ACR-ISSUER-U R@ _ACR@ + _ACR-NONCE-U R@ _ACR@ + = AND
+    ELSE
+        NIP
+    THEN
+    R> DROP ;
+
+\ The record's next value, LENGTH bytes, copied to DST.
+: _AC-RECORD-NEXT  ( dst length account -- )
+    _AC.RECORD _ACR-AT @ + ROT ROT DUP _ACR-AT +! MOVE ;
+
+\ The record read, checked whole, into the account's parts; the nonce
+\ stays in the record until the session is open.
+: _AC-RECORD-TAKE  ( u account -- ok? )
+    2DUP _AC-RECORD-SOUND? 0= IF 2DROP 0 EXIT THEN
+    NIP >R
+    _ACR-HEADER _ACR-AT !
+    _ACR-DID-U R@ _ACR@ DUP R@ ATACC.DID-U !
+        R@ _AC.DID SWAP R@ _AC-RECORD-NEXT
+    _ACR-HANDLE-U R@ _ACR@ DUP R@ ATACC.HANDLE-U !
+        R@ _AC.HANDLE SWAP R@ _AC-RECORD-NEXT
+    _ACR-ISSUER-U R@ _ACR@ DUP R@ ATACC.ISSUER-U !
+        R@ _AC.ISSUER SWAP R@ _AC-RECORD-NEXT
+    _ACR-END R@ _ACR@ R@ ATACC.SESSION-END !
+    R@ _AC.RECORD _ACR-KEY-RID + R@ _AC.KEY-RID RID-SIZE MOVE
+    R@ _AC.RECORD _ACR-SESSION-RID + R@ _AC.SESSION-RID RID-SIZE MOVE
+    R> DROP -1 ;
+
+\ Read the record into the block, after settling a replacement a restart
+\ cut short; true when it holds a saved session.
+: _AC-RECORD-LOAD  ( account -- ok? )
+    >R
+    R@ _AC-REPL-START 0= IF R> DROP 0 EXIT THEN
+    R@ _AC.REPL VREPL-RECOVER
+    R@ _AC.REPL VREPL-FINI DROP
+    DUP VREPL-S-OK = OVER VREPL-S-ROLLED-BACK = OR
+    SWAP VREPL-S-COMMITTED-CLEANUP = OR 0= IF R> DROP 0 EXIT THEN
+    R@ _AC-RECORD-PATH 0= IF 2DROP R> DROP 0 EXIT THEN
+    VFS-FF-READ R@ ATACC.VFS @ VFS-OPEN? IF DROP R> DROP 0 EXIT THEN
+    DUP VFS-SIZE DUP _ACR-HEADER < OVER _ACR-CAP > OR IF
+        DROP VFS-CLOSE? DROP R> DROP 0 EXIT
+    THEN
+    R@ _AC.RECORD OVER 3 PICK VFS-READ-EXACT
+    ROT VFS-CLOSE? DROP
+    IF DROP R> DROP 0 EXIT THEN
+    R> _AC-RECORD-TAKE ;
+
+\ Remove the record: the account is no longer kept.
+: _AC-RECORD-REMOVE  ( account -- )
+    DUP _AC-RECORD-PATH IF ROT ATACC.VFS @ VFS-RM DROP ELSE 2DROP DROP THEN ;
+
+\ The record's handle and nonce, as last written or read.
+: _AC-RECORD-HANDLE$  ( account -- a u )
+    >R R@ _AC.RECORD _ACR-HEADER + _ACR-DID-U R@ _ACR@ +
+    _ACR-HANDLE-U R> _ACR@ ;
+
+: _AC-RECORD-NONCE$  ( account -- a u )
+    >R R@ _AC.RECORD _ACR-HEADER +
+    _ACR-DID-U R@ _ACR@ + _ACR-HANDLE-U R@ _ACR@ + _ACR-ISSUER-U R@ _ACR@ +
+    _ACR-NONCE-U R> _ACR@ ;
+
+\ Set up an account over a folder for its vault and record, a keyring the
+\ vault's key comes from, and the volume that holds them.  When the
+\ folder holds a session saved before a restart, the account opens it in
+\ its next ticks; otherwise it is signed out.
+: ATACCT-INIT  ( vfs root-a root-u keyring account -- status )
+    DUP 0= IF 2DROP 2DROP DROP ATACCT-S-INVALID EXIT THEN
+    >R
+    R@ ATACCT-SIZE 0 FILL
+    R@ ATACC.KEYRING !
+    R@ ATACC.ROOT-U ! R@ ATACC.ROOT-A !
+    R@ ATACC.VFS !
+    _ATACC-MAGIC-VALUE R@ ATACC.MAGIC !
+    R@ _AC-BLOCK-TAKE 0= IF R> DROP ATACCT-S-NOMEM EXIT THEN
+    R@ _AC-RECORD-LOAD IF
+        1 R@ ATACC.SAVED !  1 R@ ATACC.OPEN !
+        ATACCT-OPENING R> ATACC.PHASE !  ATACCT-S-OK EXIT
+    THEN
+    R> _AC-BLOCK-DROP ATACCT-S-OK ;
 
 \ =====================================================================
 \  The vault, the DPoP key, the client and the session
@@ -426,29 +649,153 @@ VARIABLE _ACS-A      \ the account a step is submitted for
         R@ _AC.CINPUT OAUTH2-CLIENT-CONFIG-I.FLAGS !
     R@ _AC.CINPUT R> _AC.CONFIG OAUTH2-CLIENT-CONFIG-INIT ;
 
-\ The durable session over the vault, bound to the client and the ready
-\ profile's issuer.
-: _AC-SESSION-INIT  ( account -- session-status )
+\ The durable session over the vault: its record, bound to the client and
+\ to the issuer of the authorization server that granted it.
+: _AC-SESSION-CONFIG  ( account -- session-status )
     >R
-    R@ _AC.SESSION-RID R@ _AC.VAULT CVAULT-RID-NEW CVAULT-S-OK <> IF
-        R> DROP O2SESSION-S-INTERNAL EXIT
-    THEN
     R@ _AC.SCONFIG O2SESSION-CONFIG-CLEAR DROP
     R@ _AC.VAULT R@ _AC.SCONFIG O2SESSION-C.VAULT !
     R@ _AC.SESSION-RID R@ _AC.SCONFIG O2SESSION-C.RID !
     R@ _AC.BINDING R@ _AC.SCONFIG O2SESSION-C.BINDING-A !
     OAUTH2-P256-KEY-BINDING-SIZE R@ _AC.SCONFIG O2SESSION-C.BINDING-U !
-    R@ _AC.PROFILE AT-OAUTH-PROFILE-ISSUER@ DROP
-        R@ _AC.SCONFIG O2SESSION-C.ISSUER-U !
-        R@ _AC.SCONFIG O2SESSION-C.ISSUER-A !
+    R@ _AC.ISSUER R@ _AC.SCONFIG O2SESSION-C.ISSUER-A !
+    R@ ATACC.ISSUER-U @ R@ _AC.SCONFIG O2SESSION-C.ISSUER-U !
     R@ _AC.SCONFIG R> _AC.SESSION O2SESSION-INIT ;
 
+\ A sign-in's session: a new record, under the ready profile's issuer.
+: _AC-SESSION-INIT  ( account -- session-status )
+    >R
+    R@ _AC.SESSION-RID R@ _AC.VAULT CVAULT-RID-NEW CVAULT-S-OK <> IF
+        R> DROP O2SESSION-S-INTERNAL EXIT
+    THEN
+    R@ _AC.PROFILE AT-OAUTH-PROFILE-ISSUER@ DROP
+    DUP O2CODE-ISSUER-CAPACITY > IF 2DROP R> DROP O2SESSION-S-CAPACITY EXIT THEN
+    DUP R@ ATACC.ISSUER-U ! R@ _AC.ISSUER SWAP MOVE
+    R> _AC-SESSION-CONFIG ;
+
+\ =====================================================================
+\  Opening a session saved before a restart
+\ =====================================================================
+\  One vault read a tick: the DPoP key, then the session.  Opening needs
+\  the keyring alone: while the keyring is locked it waits, as a sign-in
+\  does, for the passphrase the vault's asking brings.  A session whose
+\  records are gone, or were sealed under another keyring, is lost.  A
+\  renewal claimed before the restart is given back; one whose refresh
+\  token was already lent may not lend it again, and signs out.
+
+0 CONSTANT _ACO-ON        \ the step went on
+1 CONSTANT _ACO-WAIT      \ it waits for the keyring
+2 CONSTANT _ACO-LOST      \ the saved session cannot be opened
+3 CONSTANT _ACO-STORE     \ the vault failed; tried again when asked
+4 CONSTANT _ACO-EXPOSED   \ open, but its refresh token was lent
+
+: _AC-GONE-KEY?  ( key-status -- flag )
+    DUP OAUTH2-P256-KEY-S-ABSENT = OVER OAUTH2-P256-KEY-S-REVOKED = OR
+    OVER OAUTH2-P256-KEY-S-AUTH = OR OVER OAUTH2-P256-KEY-S-FORMAT = OR
+    OVER OAUTH2-P256-KEY-S-KEY = OR OVER OAUTH2-P256-KEY-S-MISMATCH = OR
+    SWAP OAUTH2-P256-KEY-S-CORRUPT = OR ;
+
+: _AC-GONE-SESSION?  ( session-status -- flag )
+    DUP O2SESSION-S-ABSENT = OVER O2SESSION-S-REVOKED = OR
+    OVER O2SESSION-S-AUTH = OR OVER O2SESSION-S-FORMAT = OR
+    SWAP O2SESSION-S-CORRUPT = OR ;
+
+\ A failed step's outcome.  The vault answers locked while the keyring is
+\ unlocked when the record was sealed under another keyring.
+: _AC-OPEN-OUTCOME  ( locked? gone? account -- outcome )
+    ROT IF
+        NIP ATACC.KEYRING @ KEYRING-STATE@ KEYRING-UNLOCKED =
+        IF _ACO-LOST ELSE _ACO-WAIT THEN EXIT
+    THEN
+    DROP IF _ACO-LOST ELSE _ACO-STORE THEN ;
+
+\ The DPoP key from its record, and the client selection bound to it.
+: _AC-OPEN-KEY  ( account -- outcome )
+    >R
+    R@ ATACC.KEYRING @ KEYRING-STATE@ KEYRING-ABSENT = IF R> DROP _ACO-LOST EXIT THEN
+    R@ _AC-VAULT-OPEN CVAULT-S-OK <> IF R> DROP _ACO-STORE EXIT THEN
+    R@ _AC.WORK OAUTH2-P256-KEY-DPOP-WORKSPACE-SIZE 0 FILL
+    R@ _AC.KEY-RID R@ _AC.VAULT R@ _AC.SLOT R@ _AC.WORK
+    OAUTH2-P256-KEY-SLOT-LOAD-DPOP
+    DUP OAUTH2-P256-KEY-S-OK <> IF
+        NIP DUP OAUTH2-P256-KEY-S-LOCKED = SWAP _AC-GONE-KEY?
+        R> _AC-OPEN-OUTCOME EXIT
+    THEN
+    DROP R@ ATACC.KEY-GEN !
+    R@ _AC.BINDING OAUTH2-P256-KEY-BINDING-CLEAR DROP
+    0 R@ _AC.SLOT R@ _AC.BINDING OAUTH2-P256-KEY-BINDING-INIT
+    OAUTH2-P256-KEY-S-OK <> IF R> DROP _ACO-STORE EXIT THEN
+    R@ _AC-CONFIG-BUILD OAUTH2-CLIENT-CONFIG-S-OK <> IF R> DROP _ACO-STORE EXIT THEN
+    2 R> ATACC.OPEN ! _ACO-ON ;
+
+\ The nonce the record kept, for the token requests that follow.
+: _AC-NONCE-RESTORE  ( account -- ok? )
+    >R
+    R@ _AC.NONCE OAUTH2-DPOP-NONCE-SIZE 0 FILL
+    R@ _AC.ISSUER R@ ATACC.ISSUER-U @ R@ _AC-RECORD-NONCE$ R> _AC.NONCE
+    OAUTH2-DPOP-NONCE-INIT OAUTH2-DPOP-NONCE-S-OK = ;
+
+\ The session from its record, under the issuer that granted it.
+: _AC-OPEN-SESSION  ( account -- outcome )
+    >R
+    R@ _AC.SESSION O2SESSION-VALID? 0= IF
+        R@ _AC-SESSION-CONFIG O2SESSION-S-OK <> IF R> DROP _ACO-STORE EXIT THEN
+    THEN
+    R@ _AC.SESSION O2SESSION-OPEN
+    DUP O2SESSION-S-OK <> IF
+        NIP NIP DUP O2SESSION-S-LOCKED = SWAP _AC-GONE-SESSION?
+        R> _AC-OPEN-OUTCOME EXIT
+    THEN
+    DROP SWAP R@ ATACC.SESSION-GEN !
+    R@ _AC.TREQ O2TREQ-INIT
+    R@ _AC-NONCE-RESTORE 0= IF DROP 0 R> ATACC.OPEN ! _ACO-LOST EXIT THEN
+    DUP O2SESSION-PHASE-REFRESH-CLAIMED = IF DROP 3 R> ATACC.OPEN ! _ACO-ON EXIT THEN
+    0 R> ATACC.OPEN !
+    O2SESSION-PHASE-REFRESH-EXPOSED = IF _ACO-EXPOSED ELSE _ACO-ON THEN ;
+
+\ A renewal claimed before the restart: nothing was lent, so it goes back.
+: _AC-OPEN-ABORT  ( account -- outcome )
+    >R
+    R@ ATACC.SESSION-GEN @ R@ _AC.SESSION O2SESSION-REFRESH-ABORT
+    O2SESSION-S-OK <> IF DROP R> DROP _ACO-STORE EXIT THEN
+    R@ ATACC.SESSION-GEN !  0 R> ATACC.OPEN ! _ACO-ON ;
+
+: _AC-OPEN-STEP  ( account -- outcome )
+    DUP ATACC.OPEN @ CASE
+        1 OF _AC-OPEN-KEY ENDOF
+        2 OF _AC-OPEN-SESSION ENDOF
+        3 OF _AC-OPEN-ABORT ENDOF
+        >R DROP _ACO-ON R>
+    ENDCASE ;
+
+\ Waiting for the keyring, a step goes on only once it is unlocked.
+: _AC-KEYRING-WAIT?  ( account -- flag )
+    DUP ATACC.REASON @ ATACCT-R-LOCKED =
+    SWAP ATACC.KEYRING @ KEYRING-STATE@ KEYRING-UNLOCKED <> AND ;
+
+\ Signing out of a session not yet opened opens it first, so that its
+\ tokens can be wiped; it waits for the keyring.  A session that cannot
+\ be opened is left in the vault as it is.
+: _AC-OPEN-OUT  ( account -- )
+    >R
+    R@ _AC-KEYRING-WAIT? IF R> DROP EXIT THEN
+    R@ _AC-OPEN-STEP
+    DUP _ACO-WAIT = IF DROP ATACCT-R-LOCKED R> ATACC.REASON ! EXIT THEN
+    ATACCT-R-NONE R@ ATACC.REASON !
+    DUP _ACO-LOST = SWAP _ACO-STORE = OR IF 0 R@ ATACC.OPEN ! THEN
+    R> DROP ;
+
 \ One durable step of signing out per tick, since each seals or revokes a
-\ vault record: wipe the session's sealed tokens, then revoke the DPoP
-\ key so a token still bound to it cannot be used again, then give the
-\ block back.
+\ vault record: remove the account's record, so that a restart finds no
+\ session; open a session not yet opened; wipe the session's sealed
+\ tokens, then revoke the DPoP key so a token still bound to it cannot be
+\ used again, then give the block back.
 : _AC-SIGN-OUT-NEXT  ( account -- )
     >R
+    R@ ATACC.SAVED @ IF
+        R@ _AC-RECORD-REMOVE  0 R> ATACC.SAVED ! EXIT
+    THEN
+    R@ ATACC.OPEN @ IF R> _AC-OPEN-OUT EXIT THEN
     R@ ATACC.VAULT-OPEN @ IF
         R@ ATACC.SESSION-GEN @ ?DUP IF
             R@ _AC.SESSION O2SESSION-LOGOUT 2DROP
@@ -469,7 +816,7 @@ VARIABLE _ACS-A      \ the account a step is submitted for
     >R R@ ATACC.REASON !
     0 R@ ATACC.STEP ! 0 R@ ATACC.AFTER ! 0 R@ ATACC.ATTEMPT !
     0 R@ ATACC.LINK-U ! 0 R@ ATACC.HANDLE-U ! 0 R@ ATACC.DID-U !
-    0 R@ ATACC.NONCE-U ! 0 R@ ATACC.SESSION-END !
+    0 R@ ATACC.NONCE-U ! 0 R@ ATACC.SESSION-END ! 0 R@ ATACC.THEN-CHECK !
     R@ ATACC.BLOCK @ IF ATACCT-SIGNING-OUT ELSE ATACCT-SIGNED-OUT THEN
     R> ATACC.PHASE ! ;
 
@@ -619,7 +966,7 @@ VARIABLE _ACS-A      \ the account a step is submitted for
     R@ _AC.IDRESULT ATID-HANDLE@ ATID-S-OK = IF
         R@ _AC.HANDLE _ACB-HANDLE-CAP R@ ATACC.HANDLE-U _AC-COPY DROP
     ELSE
-        2DROP
+        2DROP 0 R@ ATACC.HANDLE-U !
     THEN
     R@ _AC.IDRESULT ATID-DID@ DROP
         R@ _AC.DID _ACB-DID-CAP R@ ATACC.DID-U _AC-COPY DROP
@@ -628,6 +975,23 @@ VARIABLE _ACS-A      \ the account a step is submitted for
     AT-OAUTH-PROFILE-S-OK <> IF ATACCT-R-NOT-FOUND R> _AC-FAIL EXIT THEN
     R@ _AC.PROFILE AT-OAUTH-PROFILE-RESOURCE-METADATA-TARGET@ DROP
     0 R@ _AC-GET 0= IF ATACCT-R-NETWORK R@ _AC-FAIL THEN
+    R> DROP ;
+
+\ Found again for a check after a restart: the authorization server must
+\ be the one that granted the session, else the session is lost; a
+\ handle that changed is saved.
+: _AC-FOUND-AGAIN  ( account -- )
+    >R
+    0 R@ ATACC.STEP !
+    R@ _AC.PROFILE AT-OAUTH-PROFILE-ISSUER@ DROP
+    R@ _AC.ISSUER R@ ATACC.ISSUER-U @ COMPARE IF
+        ATACCT-R-LOST R> _AC-SIGNED-OUT EXIT
+    THEN
+    R@ ATACC.SAVED @ 1 = IF
+        R@ _AC.HANDLE R@ ATACC.HANDLE-U @ R@ _AC-RECORD-HANDLE$ COMPARE IF
+            2 R@ ATACC.SAVED !
+        THEN
+    THEN
     R> DROP ;
 
 \ A GET has ended: hand it to the resolver or the profile and go on.
@@ -656,6 +1020,7 @@ VARIABLE _ACS-A      \ the account a step is submitted for
         R@ _AC.PROFILE AT-OAUTH-PROFILE-READY? 0= IF
             ATACCT-R-NOT-FOUND R> _AC-FAIL EXIT
         THEN
+        R@ ATACC.PHASE @ ATACCT-CHECKING = IF R> _AC-FOUND-AGAIN EXIT THEN
         ATACCT-ASKING R@ ATACC.PHASE !
         0 R> ATACC.STEP ! EXIT
     THEN
@@ -1012,6 +1377,7 @@ VARIABLE _ACX-U
     R@ _AC-OP-END
     R@ _AC.XRPC AT-XRPC-EXCHANGE-UNBIND DROP
     IF
+        R@ ATACC.PHASE @ ATACCT-FINISHING = IF 2 R@ ATACC.SAVED ! THEN
         0 R@ ATACC.STEP ! 0 R@ ATACC.AFTER !
         ATACCT-R-NONE R@ ATACC.REASON !
         ATACCT-SIGNED-IN R> ATACC.PHASE ! EXIT
@@ -1066,9 +1432,23 @@ VARIABLE _ACX-U
     THEN
     R> _AC-TOKEN-SEND ;
 
-\ A check's next step: confirm, lend the claimed token, resend after the
-\ nonce challenge, or decide whether the access token has lapsed.
+\ A check of a session opened after a restart first finds the account
+\ again from its DID: the DID document, the PDS and its authorization
+\ server, whose issuer must still be the session's.
+: _AC-FIND-AGAIN  ( account -- )
+    >R
+    R@ _AC.PROFILE AT-OAUTH-PROFILE-INIT DROP
+    R@ _AC.IDRESULT ATID-RESULT-INIT DROP
+    R@ _AC.IDRESOLVER ATID-RESOLVER-CLEAR DROP
+    R@ _AC.DID R@ ATACC.DID-U @ R@ _AC.IDRESULT R@ _AC.IDRESOLVER ATID-BEGIN-DID
+    ATID-S-OK <> IF ATACCT-R-NOT-FOUND R> _AC-FAIL EXIT THEN
+    R> _AC-ID-NEXT ;
+
+\ A check's next step: find the account again, confirm, lend the claimed
+\ token, resend after the nonce challenge, or decide whether the access
+\ token has lapsed.
 : _AC-CHECK-NEXT  ( account -- )
+    DUP _AC.PROFILE AT-OAUTH-PROFILE-READY? 0= IF _AC-FIND-AGAIN EXIT THEN
     DUP ATACC.AFTER @ -1 = IF _AC-CONFIRM EXIT THEN
     DUP ATACC.AFTER @ 1 = IF _AC-EXPOSE-SEND EXIT THEN
     DUP _AC.TREQ O2TREQ-PHASE@ DROP O2TREQ-PHASE-RETRY-READY = IF
@@ -1082,6 +1462,39 @@ VARIABLE _ACX-U
     DUP O2TREQ-PHASE-EMPTY = IF DROP _AC-FINISH-START EXIT THEN
     O2TREQ-PHASE-RETRY-READY = IF _AC-TOKEN-SEND EXIT THEN
     _AC-CONFIRM ;
+
+\ A check begins: after the session's two weeks it signs out instead.
+: _AC-CHECK-START  ( account -- )
+    DUP ATACC.NOW @ OVER ATACC.SESSION-END @ >= IF
+        ATACCT-R-ENDED SWAP _AC-SIGNED-OUT EXIT
+    THEN
+    0 OVER ATACC.STEP ! 0 OVER ATACC.AFTER ! ATACCT-R-NONE OVER ATACC.REASON !
+    ATACCT-CHECKING SWAP ATACC.PHASE ! ;
+
+\ Opening, a step a tick.  Waiting for the keyring, it goes on once the
+\ keyring is unlocked; after a vault failure it waits until a check asks
+\ again.  Once open the account is signed in, or checked at once when a
+\ check was asked while it opened.
+: _AC-OPEN-TICK  ( account -- changed? )
+    >R
+    R@ ATACC.REASON @ ATACCT-R-STORE = IF R> DROP 0 EXIT THEN
+    R@ _AC-KEYRING-WAIT? IF R> DROP 0 EXIT THEN
+    R@ _AC-OPEN-STEP CASE
+        _ACO-ON OF
+            ATACCT-R-NONE R@ ATACC.REASON !
+            R@ ATACC.OPEN @ 0= IF
+                ATACCT-SIGNED-IN R@ ATACC.PHASE !
+                R@ ATACC.THEN-CHECK @ IF
+                    0 R@ ATACC.THEN-CHECK !  R@ _AC-CHECK-START
+                THEN
+            THEN
+        ENDOF
+        _ACO-WAIT OF ATACCT-R-LOCKED R@ ATACC.REASON ! ENDOF
+        _ACO-STORE OF ATACCT-R-STORE R@ ATACC.REASON ! ENDOF
+        _ACO-EXPOSED OF ATACCT-R-RENEWAL R@ _AC-SIGNED-OUT ENDOF
+        _ACO-LOST OF 0 R@ ATACC.OPEN ! ATACCT-R-LOST R@ _AC-SIGNED-OUT ENDOF
+    ENDCASE
+    R> DROP -1 ;
 
 \ =====================================================================
 \  The public words
@@ -1106,6 +1519,10 @@ VARIABLE _ACX-U
         -1 EXIT
     THEN
     DUP ATACC.PHASE @ ATACCT-SIGNING-OUT = IF _AC-SIGN-OUT-NEXT -1 EXIT THEN
+    DUP ATACC.PHASE @ ATACCT-OPENING = IF _AC-OPEN-TICK EXIT THEN
+    DUP ATACC.PHASE @ ATACCT-SIGNED-IN = OVER ATACC.SAVED @ 2 = AND IF
+        _AC-RECORD-SAVE -1 EXIT
+    THEN
     DUP ATACC.STEP @ IF DROP 0 EXIT THEN
     DUP _AC-SERVICE-FREE? 0= IF DROP 0 EXIT THEN
     DUP ATACC.PHASE @ CASE
@@ -1153,16 +1570,24 @@ VARIABLE _ACX-U
     ATACCT-S-OK ;
 
 \ Check a signed-in account: renew its access token when it has lapsed,
-\ then ask getSession.  After the session's two weeks it signs out.
+\ then ask getSession.  After the session's two weeks it signs out.  A
+\ check asked while a saved session opens follows the opening, and one
+\ that a vault failure stopped tries it again.
 : ATACCT-CHECK  ( now-ms account -- status )
     DUP ATACCT-VALID? 0= IF 2DROP ATACCT-S-INVALID EXIT THEN
-    DUP ATACC.PHASE @ ATACCT-SIGNED-IN <> IF 2DROP ATACCT-S-BUSY EXIT THEN
+    DUP _AC-BOUND? 0= IF 2DROP ATACCT-S-OFFLINE EXIT THEN
     TUCK ATACC.NOW !
-    DUP ATACC.NOW @ OVER ATACC.SESSION-END @ >= IF
-        ATACCT-R-ENDED SWAP _AC-SIGNED-OUT ATACCT-S-OK EXIT
+    DUP ATACC.PHASE @ ATACCT-OPENING = IF
+        -1 OVER ATACC.THEN-CHECK !
+        DUP ATACC.REASON @ ATACCT-R-STORE = IF
+            ATACCT-R-NONE SWAP ATACC.REASON !
+        ELSE
+            DROP
+        THEN
+        ATACCT-S-OK EXIT
     THEN
-    0 OVER ATACC.STEP ! 0 OVER ATACC.AFTER ! ATACCT-R-NONE OVER ATACC.REASON !
-    ATACCT-CHECKING SWAP ATACC.PHASE ! ATACCT-S-OK ;
+    DUP ATACC.PHASE @ ATACCT-SIGNED-IN <> IF DROP ATACCT-S-BUSY EXIT THEN
+    _AC-CHECK-START ATACCT-S-OK ;
 
 \ Sign out, or abandon a sign-in.  Refused while a step runs: cancel
 \ first.
@@ -1177,6 +1602,7 @@ VARIABLE _ACX-U
 \ otherwise goes back to signed in.
 : ATACCT-CANCEL  ( account -- idle? )
     DUP ATACCT-VALID? 0= IF DROP -1 EXIT THEN
+    DUP ATACC.PHASE @ ATACCT-OPENING = IF 0 SWAP ATACC.THEN-CHECK ! -1 EXIT THEN
     DUP ATACC.RUNNING @ IF
         DUP _AC.OP XIOO.STATE @ XIO-STATE-ACTIVE = IF
             DUP ATACC.SERVICE @ OVER _AC.OP XIO-CANCEL DROP

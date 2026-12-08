@@ -12,11 +12,11 @@
 \    finding, asking,
 \    finishing, checking       Cancel
 \    waiting                   Paste the address, Make a new link, Cancel
-\    signed in                 Check the session now, Sign out
+\    signed in, opening        Check the session now, Sign out
 \
 \  The sheet shows the view Desk's account part keeps current each tick
-\  (ACSV-SIZE): the owner's phase and reason, its handle, its link and
-\  when its session ends.  It acts on nothing itself: the part calls
+\  (ACSV-SIZE): the owner's phase and reason, its handle and DID, its link
+\  and when its session ends.  It acts on nothing itself: the part calls
 \  ACS-SERVICE after each key and each tick, and once it says to close,
 \  carries out ACS-CHOSEN, asking for a handle or an address in Desk's
 \  prompt.  Escape closes the sheet; a sign-in under way goes on.
@@ -41,7 +41,8 @@
 \    ACS-HEIGHT-CHANGED? ( -- flag )
 \    ACS-REASON$    ( reason -- a u )  why an attempt stopped, or nothing
 \  The view: ACSV.PHASE, ACSV.REASON, ACSV.END-MS, ACSV.HANDLE-A,
-\  ACSV.HANDLE-U, ACSV.LINK-A and ACSV.LINK-U, ACSV-SIZE bytes.  The
+\  ACSV.HANDLE-U, ACSV.LINK-A, ACSV.LINK-U, ACSV.DID-A and ACSV.DID-U,
+\  ACSV-SIZE bytes.  The
 \  reason is the owner's, or one of Desk's own for an attempt it refuses
 \  before the owner starts it: ACS-R-NO-SERVICE, while Desk's network
 \  service is not running, and ACS-R-NO-ROUTE, while the machine's
@@ -60,6 +61,7 @@ REQUIRE ../../widgets/list.f
 REQUIRE ../../../utils/string.f
 REQUIRE ../../../utils/datetime.f
 REQUIRE ../../../atproto/handle.f
+REQUIRE ../../../atproto/did.f
 REQUIRE ../../../atproto/account-vocabulary.f
 
 \ =====================================================================
@@ -73,7 +75,9 @@ REQUIRE ../../../atproto/account-vocabulary.f
 32 CONSTANT _ACSV-HANDLE-U
 40 CONSTANT _ACSV-LINK-A
 48 CONSTANT _ACSV-LINK-U
-56 CONSTANT ACSV-SIZE
+56 CONSTANT _ACSV-DID-A
+64 CONSTANT _ACSV-DID-U
+72 CONSTANT ACSV-SIZE
 
 : ACSV.PHASE     ( view -- a ) _ACSV-PHASE + ;
 : ACSV.REASON    ( view -- a ) _ACSV-REASON + ;
@@ -82,6 +86,8 @@ REQUIRE ../../../atproto/account-vocabulary.f
 : ACSV.HANDLE-U  ( view -- a ) _ACSV-HANDLE-U + ;
 : ACSV.LINK-A    ( view -- a ) _ACSV-LINK-A + ;
 : ACSV.LINK-U    ( view -- a ) _ACSV-LINK-U + ;
+: ACSV.DID-A     ( view -- a ) _ACSV-DID-A + ;
+: ACSV.DID-U     ( view -- a ) _ACSV-DID-U + ;
 
 \ Desk's own reasons, numbered apart from the owner's
 \ (account-vocabulary.f).
@@ -115,6 +121,13 @@ REQUIRE ../../../atproto/account-vocabulary.f
                 >R ACS-NONE R>
             ENDCASE
         ENDOF
+        ATACCT-OPENING OF
+            CASE
+                0 OF ACS-CHECK ENDOF
+                1 OF ACS-SIGN-OUT ENDOF
+                >R ACS-NONE R>
+            ENDCASE
+        ENDOF
         ATACCT-SIGNING-OUT OF DROP ACS-NONE ENDOF
         >R 0= IF ACS-CANCEL ELSE ACS-NONE THEN R>
     ENDCASE ;
@@ -123,6 +136,7 @@ REQUIRE ../../../atproto/account-vocabulary.f
     CASE
         ATACCT-WAITING OF 3 ENDOF
         ATACCT-SIGNED-IN OF 2 ENDOF
+        ATACCT-OPENING OF 2 ENDOF
         ATACCT-SIGNING-OUT OF 0 ENDOF
         >R 1 R>
     ENDCASE ;
@@ -149,6 +163,7 @@ REQUIRE ../../../atproto/account-vocabulary.f
         ATACCT-SIGNED-IN OF S" Signed in to Bluesky" ENDOF
         ATACCT-CHECKING OF S" Checking the session" ENDOF
         ATACCT-SIGNING-OUT OF S" Signing out" ENDOF
+        ATACCT-OPENING OF S" Opening the saved session" ENDOF
         >R 0 0 R>
     ENDCASE ;
 
@@ -171,6 +186,8 @@ REQUIRE ../../../atproto/account-vocabulary.f
         ATACCT-R-LOCKED OF S" The keyring is locked." ENDOF
         ATACCT-R-MEMORY OF S" Not enough memory was left for the sign-in." ENDOF
         ATACCT-R-ENDED OF S" The two-week session ended." ENDOF
+        ATACCT-R-LOST OF
+            S" The session saved before the restart could not be opened, so it was signed out." ENDOF
         >R 0 0 R>
     ENDCASE ;
 
@@ -180,8 +197,9 @@ REQUIRE ../../../atproto/account-vocabulary.f
 \  State
 \ =====================================================================
 
-\ The sentence that names the account: the longest handle and the rest.
-AT-HANDLE-LENGTH-MAX 48 + CONSTANT _ACS-LINE-MAX
+\ The sentence that names the account: the longest handle or DID, and the
+\ rest.
+AT-HANDLE-LENGTH-MAX DID-LENGTH-MAX MAX 48 + CONSTANT _ACS-LINE-MAX
 
   0 CONSTANT _ACS-VIEW
   8 CONSTANT _ACS-STYLE
@@ -224,12 +242,18 @@ _ACS-LINE-AT _ACS-LINE-MAX + CONSTANT _ACS-SIZE
 : _ACS-MONTH$  ( month -- a u )
     1- 0 MAX 11 MIN 3 * S" JanFebMarAprMayJunJulAugSepOctNovDec" DROP + 3 ;
 
-\ "Signed in as @HANDLE until 18 Dec." in the sheet's sentence; the
-\ date is the session's end, in UTC.
+\ "Signed in as @HANDLE until 18 Dec." in the sheet's sentence, or the
+\ DID for an account with no verified handle; the date is the session's
+\ end, in UTC.
 : _ACS-SIGNED-IN-LINE  ( s -- )
     >R 0 R@ _ACS.LINE-U !
-    S" Signed in as @" R@ _ACS-SAY+
-    R@ _ACS.VIEW @ DUP ACSV.HANDLE-A @ SWAP ACSV.HANDLE-U @ R@ _ACS-SAY+
+    S" Signed in as " R@ _ACS-SAY+
+    R@ _ACS.VIEW @ DUP ACSV.HANDLE-U @ IF
+        S" @" R@ _ACS-SAY+
+        DUP ACSV.HANDLE-A @ SWAP ACSV.HANDLE-U @ R@ _ACS-SAY+
+    ELSE
+        DUP ACSV.DID-A @ SWAP ACSV.DID-U @ R@ _ACS-SAY+
+    THEN
     R@ _ACS.VIEW @ ACSV.END-MS @ 1000 / DT-EPOCH-S>YMD
     DT-STATUS-VALID? IF
         S"  until " R@ _ACS-SAY+
@@ -292,6 +316,12 @@ VARIABLE _ACF-A
         2DUP _ACS-BREAK >R  2 PICK SWAP _ACS-K-TEXT _ACS-ROW  R> /STRING
     REPEAT 2DROP ;
 
+\ The account's sentence, then why its last step stopped, if one did.
+: _ACS-ACCOUNT-ROWS  ( view -- )
+    _ACW-S @ DUP _ACS-SIGNED-IN-LINE
+    DUP _ACS.LINE SWAP _ACS.LINE-U @ _ACS-PROSE
+    ACSV.REASON @ ACS-REASON$ ?DUP IF _ACS-PROSE ELSE DROP THEN ;
+
 : _ACS-BODY  ( -- )
     _ACW-S @ _ACS.VIEW @ ?DUP 0= IF EXIT THEN >R
     R@ ACSV.PHASE @ CASE
@@ -307,10 +337,8 @@ VARIABLE _ACF-A
             S" The browser then shows a page that does not load. Copy its whole address, then choose Paste."
             _ACS-PROSE
         ENDOF
-        ATACCT-SIGNED-IN OF
-            _ACW-S @ DUP _ACS-SIGNED-IN-LINE
-            DUP _ACS.LINE SWAP _ACS.LINE-U @ _ACS-PROSE
-        ENDOF
+        ATACCT-SIGNED-IN OF R@ _ACS-ACCOUNT-ROWS ENDOF
+        ATACCT-OPENING OF R@ _ACS-ACCOUNT-ROWS ENDOF
     ENDCASE
     R> DROP ;
 

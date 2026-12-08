@@ -14,6 +14,10 @@
 \  the machine's network has a gateway; otherwise the sheet says which at
 \  once, rather than after a request has waited out its time.
 \
+\  A session saved before a restart opens as the part loads, once the
+\  keyring is unlocked, and Desk then checks it when the network allows,
+\  so that after a restart only the passphrase is asked.
+\
 \  The owner steps in each of Desk's ticks.  The sheet carries no action
 \  out itself: what the person chose is done once it has closed, and the
 \  sheet opens again on what follows.  While the owner waits for the
@@ -186,6 +190,7 @@ VARIABLE _DAV-CHANGED
     DUP ATACCT-PHASE@ R@ ACSV.PHASE _DAV!
     DUP ATACCT-SESSION-END@ R@ ACSV.END-MS _DAV!
     DUP ATACCT-HANDLE$ R@ ACSV.HANDLE-U _DAV! R@ ACSV.HANDLE-A _DAV!
+    DUP ATACCT-DID$ R@ ACSV.DID-U _DAV! R@ ACSV.DID-A _DAV!
     ATACCT-LINK$ R@ ACSV.LINK-U _DAV! R> ACSV.LINK-A _DAV!
     _DAV-CHANGED @ ;
 
@@ -292,14 +297,17 @@ VARIABLE _DAV-CHANGED
             -1 OVER _DA.STOPPING !  -1 SWAP _DA.REOPEN !
         ENDOF
         ACS-CHECK OF
-            _DA-NETWORK-REFUSAL ?DUP IF
+            DT-CLOCK-VALID? 0= IF
+                S" Checking the session needs the date and time, which are not set"
+                _DA-ERROR
+            ELSE _DA-NETWORK-REFUSAL ?DUP IF
                 ACS-REASON$ _DA-ERROR
             ELSE
                 DUP _DA-BIND
                 DUP _DA-NOW SWAP _DA.ACCOUNT ATACCT-CHECK ATACCT-S-OK <> IF
                     S" The session cannot be checked now" _DA-ERROR
                 THEN
-            THEN
+            THEN THEN
             -1 SWAP _DA.REOPEN !
         ENDOF
         ACS-SIGN-OUT OF
@@ -341,9 +349,19 @@ VARIABLE _DAV-CHANGED
 \  Desk's entries
 \ =====================================================================
 
+\ A session saved before a restart is checked once it opens, when the
+\ clock is set and the network allows; the check asks for the keyring's
+\ passphrase if opening has not already.
+: _DA-CHECK-SAVED  ( da -- )
+    DUP _DA.ACCOUNT ATACCT-PHASE@ ATACCT-OPENING <> IF DROP EXIT THEN
+    DT-CLOCK-VALID? 0= IF DROP EXIT THEN
+    _DA-NETWORK-REFUSAL IF DROP EXIT THEN
+    DUP _DA-BIND
+    _DA-NOW SWAP _DA.ACCOUNT ATACCT-CHECK DROP ;
+
 : _DA-OPEN  ( -- )
     _DESK-ACCOUNT @ 0= IF
-        _DA-NEW ?DUP 0= IF EXIT THEN _DESK-ACCOUNT !
+        _DA-NEW ?DUP 0= IF EXIT THEN DUP _DESK-ACCOUNT ! _DA-CHECK-SAVED
     THEN
     _DESK-ACCOUNT @ _DA-SHOW ;
 

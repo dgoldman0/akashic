@@ -8,7 +8,11 @@
 \ one), a token request that also meets the challenge, and getSession.  It
 \ then checks the session, renews a lapsed access token, loses a refused
 \ renewal, sees a denial and another account's grant refused, and signs
-\ out.  Every name, token and key is synthetic.  The transport seam wires
+\ out.  Signed in again, it is given up and set up anew over the same
+\ folder, as across a restart: it opens the saved session once the keyring
+\ is unlocked, finds the account's servers again for a renewal, signs out
+\ when the session's two weeks are over, and signs out of a session it has
+\ not yet opened.  Every name, token and key is synthetic.  The transport seam wires
 \ each TLS adapter's port to the scripted server below; the crypto seam
 \ makes deterministic proofs.
 
@@ -89,6 +93,11 @@ VARIABLE _acv-token-mode
 \ no account, as for a handle published only through DNS.
 VARIABLE _acv-handle-gets
 VARIABLE _acv-handle-missing
+\ Every request the scripted server answered, and a count to compare.
+VARIABLE _acv-requests
+VARIABLE _acv-mark
+\ The session's end before a restart.
+VARIABLE _acv-end
 
 : _acv-did$  ( -- a u )  S" did:plc:abcdefghijklmnopqrstuvwx" ;
 
@@ -244,7 +253,7 @@ VARIABLE _acv-handle-missing
     S" pds-nonce-1" _acv-nonce! _acv-ok-json ;
 
 : _acv-route  ( -- )
-    -1 _acv-routed !
+    -1 _acv-routed !  1 _acv-requests +!
     S" GET /.well-known/atproto-did " _acv-has? IF _acv-route-handle EXIT THEN
     S" GET /did:plc:" _acv-has? IF _acv-route-did EXIT THEN
     S" GET /.well-known/oauth-protected-resource " _acv-has? IF
@@ -568,18 +577,131 @@ VARIABLE _acv-answer-u
     ATACCT-SIGNED-IN _acv-run _acv-assert
     _acv-stack ;
 
-\ Signed in, the person signs out: the sheet's view goes at once, the
-\ session's tokens next, then the key.
-: _ACV-SIGN-OUT  ( -- )
+\ Whether the account's record is in its folder.
+: _acv-record?  ( -- flag )
+    S" /acct/account" VFS-FF-READ _acv-vfs @ VFS-OPEN? IF DROP 0 EXIT THEN
+    VFS-CLOSE? DROP -1 ;
+
+\ The sign-in's record is written in the tick after getSession confirms.
+: _acv-saved?  ( -- flag )  _acv-account ATACC.SAVED @ 1 = ;
+
+: _ACV-SAVED  ( -- )
+    ['] _acv-saved? _acv-until _acv-assert
+    _acv-record? _acv-assert
+    _acv-account ATACCT-SESSION-END@ _acv-end !
+    _acv-stack ;
+
+\ A restart: the owner is given up and set up again over the same folder.
+: _acv-again  ( -- )
+    _acv-account ATACCT-FINI ATACCT-S-OK _acv-status
+    _acv-vfs @ S" /acct" _atxr-keyring @ _acv-account ATACCT-INIT
+        ATACCT-S-OK _acv-status
+    _acv-service 1 1 0 ['] _acv-bind ['] _acv-release _acv-account
+        ATACCT-BIND! ATACCT-S-OK _acv-status ;
+
+\ After a reboot the keyring is locked.  The account finds its saved
+\ session, shows it at once, and waits for the keyring it has asked for.
+: _ACV-RESTART  ( -- )
+    _atxr-keyring @ KEYRING-LOCK
+    _acv-again
+    _acv-account ATACCT-PHASE@ ATACCT-OPENING = _acv-assert
+    _acv-account ATACCT-HANDLE$ S" alice.example.com" COMPARE 0= _acv-assert
+    _acv-account ATACCT-DID$ _acv-did$ COMPARE 0= _acv-assert
+    _acv-account ATACCT-SESSION-END@ _acv-end @ = _acv-assert
+    ['] _acv-wants-keyring? _acv-until _acv-assert
+    _acv-account ATACCT-PHASE@ ATACCT-OPENING = _acv-assert
+    _acv-stack ;
+
+\ Unlocked, the session opens from the vault with no request.
+: _ACV-REOPENED  ( -- )
+    _acv-requests @ _acv-mark !
+    _atxr-unlock
+    ATACCT-SIGNED-IN _acv-run _acv-assert
+    _acv-requests @ _acv-mark @ = _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-NONE = _acv-assert
+    _acv-stack ;
+
+\ Its access token has lapsed: a check finds the account again from its
+\ DID (its document, its handle, the PDS's and the authorization server's
+\ metadata), then renews the token with the saved refresh token.
+: _ACV-REOPEN-CLAIM  ( -- )
+    0 _acv-refresh-count ! 0 _acv-refresh-1-seen ! 0 _acv-session-count !
+    _acv-requests @ _acv-mark !
+    _acv-now @ 901000 + _acv-now !
+    _acv-now @ _acv-account ATACCT-CHECK ATACCT-S-OK _acv-status
+    ['] _acv-claimed? _acv-until _acv-assert
+    _acv-requests @ _acv-mark @ - 4 = _acv-assert
+    _acv-stack ;
+
+: _ACV-REOPEN-COMMIT  ( -- )
+    ['] _acv-committed? _acv-until _acv-assert
+    _acv-refresh-count @ 1 = _acv-assert
+    _acv-refresh-1-seen @ 1 = _acv-assert
+    _acv-stack ;
+
+: _ACV-REOPEN-CONFIRM  ( -- )
+    ATACCT-SIGNED-IN _acv-run _acv-assert
+    _acv-session-count @ 1 = _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-NONE = _acv-assert
+    _acv-account ATACCT-HANDLE$ S" alice.example.com" COMPARE 0= _acv-assert
+    _acv-account ATACC.SAVED @ 1 = _acv-assert
+    _acv-stack ;
+
+\ A restart with the keyring unlocked opens the session without asking.
+: _ACV-RESTART-2  ( -- )
+    _acv-again
+    _acv-account ATACCT-PHASE@ ATACCT-OPENING = _acv-assert
+    ATACCT-SIGNED-IN _acv-run _acv-assert
+    _atxr-keyring @ KEYRING-WANTED? 0= _acv-assert
+    _acv-stack ;
+
+\ After its two weeks a check signs the session out, its record first.
+: _ACV-ENDED  ( -- )
+    _acv-account ATACCT-SESSION-END@ _acv-now !
+    _acv-now @ _acv-account ATACCT-CHECK ATACCT-S-OK _acv-status
+    _acv-account ATACCT-PHASE@ ATACCT-SIGNING-OUT = _acv-assert
+    ['] _acv-wiped? _acv-until _acv-assert
+    _acv-record? 0= _acv-assert
+    _acv-stack ;
+
+: _ACV-ENDED-OUT  ( -- )
+    ATACCT-SIGNED-OUT _acv-run _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-ENDED = _acv-assert
+    _acv-stack ;
+
+\ Signing out of a session saved before a restart and not yet opened:
+\ the account and its record go at once, then the session is opened, so
+\ that its tokens can be wiped, once the keyring is unlocked.
+: _ACV-RESTART-OUT  ( -- )
+    _atxr-keyring @ KEYRING-LOCK
+    _acv-again
+    _acv-account ATACCT-PHASE@ ATACCT-OPENING = _acv-assert
     _acv-account ATACCT-SIGN-OUT ATACCT-S-OK _acv-status
     _acv-account ATACCT-PHASE@ ATACCT-SIGNING-OUT = _acv-assert
     _acv-account ATACCT-HANDLE$ NIP 0= _acv-assert
-    ['] _acv-wiped? _acv-until _acv-assert
+    ['] _acv-wants-keyring? _acv-until _acv-assert
+    _acv-record? 0= _acv-assert
     _acv-stack ;
 
-: _ACV-SIGNED-OUT  ( -- )
+\ Opened and its tokens wiped; the key goes next.
+: _acv-logged-out?  ( -- flag )
+    _acv-account ATACCT-PHASE@ ATACCT-SIGNING-OUT =
+    _acv-account ATACC.OPEN @ 0= AND
+    _acv-account ATACC.SESSION-GEN @ 0= AND
+    _acv-account ATACC.KEY-GEN @ 0<> AND ;
+
+: _ACV-RESTART-WIPED  ( -- )
+    _atxr-unlock
+    ['] _acv-logged-out? _acv-until _acv-assert
+    _acv-stack ;
+
+\ Signed out; set up again, the account finds nothing saved.
+: _ACV-RESTART-SIGNED-OUT  ( -- )
     ATACCT-SIGNED-OUT _acv-run _acv-assert
     _acv-account ATACCT-REASON@ ATACCT-R-NONE = _acv-assert
+    _acv-again
+    _acv-account ATACCT-PHASE@ ATACCT-SIGNED-OUT = _acv-assert
+    _acv-account ATACC.BLOCK @ 0= _acv-assert
     _acv-stack ;
 
 \ A handle whose HTTPS address knows no account stops the sign-in with no

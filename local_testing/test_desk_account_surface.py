@@ -6,7 +6,9 @@ account part fills it from the owner, without a screen: the rows each
 phase shows and offers, the reason a signed-out account last stopped,
 Desk's own among them, the
 browser link cut at the list's width and never broken at its punctuation,
-the account's handle and the session's end, the selection moving among
+the account's handle, or its DID, and the session's end, a saved session
+opening and why it waits, why a signed-in account's last check stopped,
+the selection moving among
 the actions only, Enter choosing one, Escape choosing none, and the box
 growing with what the sheet shows.  The sheet is also painted from its own
 UIDL document, as Desk opens it, and MegaPad's viewer marks the link on the
@@ -37,6 +39,7 @@ VARIABLE KRGN
 : LINK$  ( -- a u )
     S" https://bsky.social/oauth/authorize?client_id=http%3A%2F%2Flocalhost&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Areq-0123456789abcdef" ;
 : HANDLE$  ( -- a u ) S" alice.example.com" ;
+: DID$  ( -- a u ) S" did:plc:abcdefghijklmnopqrstuvwx" ;
 \ The sheet over a fresh view in PHASE, with its list, as Desk binds it:
 \ a list 64 cells wide, whose text takes all 64.
 : SHEET  ( phase -- )
@@ -188,6 +191,39 @@ def test_signed_in_names_the_account_and_the_session_end(forth):
         "Check the session now|",
         "Sign out|",
         "4 2 2",
+    ]
+
+
+def test_opening_names_the_saved_account_and_why_it_waits(forth):
+    rows = run(forth, [
+        "ATACCT-OPENING SHEET HANDLE$ KV ACSV.HANDLE-U ! KV ACSV.HANDLE-A !",
+        "1797586200000 KV ACSV.END-MS ! ATACCT-R-LOCKED KV ACSV.REASON !",
+        "MOVED ROWS. KS _ACS-VIEW-PHASE _ACS-PHASE$ TYPE CR",
+    ])
+    assert rows == [
+        "Signed in as @alice.example.com until 18 Dec.|",
+        "The keyring is locked.|",
+        "|",
+        "Check the session now|",
+        "Sign out|",
+        "5 3 3",
+        "Opening the saved session",
+    ]
+
+
+def test_signed_in_names_a_did_and_says_why_the_last_check_stopped(forth):
+    rows = run(forth, [
+        "ATACCT-SIGNED-IN SHEET DID$ KV ACSV.DID-U ! KV ACSV.DID-A !",
+        "1797586200000 KV ACSV.END-MS ! ATACCT-R-NETWORK KV ACSV.REASON !",
+        "MOVED ROWS.",
+    ])
+    assert rows == [
+        "Signed in as did:plc:abcdefghijklmnopqrstuvwx until 18 Dec.|",
+        "The network failed, or the server did not answer in time.|",
+        "|",
+        "Check the session now|",
+        "Sign out|",
+        "5 3 3",
     ]
 
 

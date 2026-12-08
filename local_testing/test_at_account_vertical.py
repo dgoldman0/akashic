@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Qualify the Bluesky account owner: a localhost OAuth client's sign-in,
-check, renewal and sign-out, end to end over a scripted network."""
+check, renewal and sign-out, and a saved session opened again across a
+restart, end to end over a scripted network."""
 
 from __future__ import annotations
 
@@ -215,10 +216,24 @@ RUNTIME_STAGES = (
     ("other-account", "_ACV-OTHER-ACCOUNT", "AT ACCOUNT OTHER REFUSED"),
     ("did-link", "_ACV-DID-LINK", "AT ACCOUNT DID LINK READY"),
     ("did-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT DID SIGNED IN"),
-    ("sign-out", "_ACV-SIGN-OUT", "AT ACCOUNT SESSION WIPED"),
-    ("signed-out", "_ACV-SIGNED-OUT", "AT ACCOUNT SIGNED OUT"),
+    ("saved", "_ACV-SAVED", "AT ACCOUNT SAVED"),
+    ("restart", "_ACV-RESTART", "AT ACCOUNT RESTART WAITS FOR KEYRING"),
+    ("reopened", "_ACV-REOPENED", "AT ACCOUNT REOPENED"),
+    ("reopen-claim", "_ACV-REOPEN-CLAIM", "AT ACCOUNT REOPEN RENEWAL CLAIMED"),
+    ("reopen-send", "_ACV-RENEW-SEND", "AT ACCOUNT REOPEN RENEWAL SENT"),
+    ("reopen-commit", "_ACV-REOPEN-COMMIT", "AT ACCOUNT REOPEN RENEWAL COMMITTED"),
+    ("reopen-confirm", "_ACV-REOPEN-CONFIRM", "AT ACCOUNT REOPEN CONFIRMED"),
+    ("restart-unlocked", "_ACV-RESTART-2", "AT ACCOUNT REOPENED UNLOCKED"),
+    ("ended", "_ACV-ENDED", "AT ACCOUNT ENDED SESSION WIPED"),
+    ("ended-out", "_ACV-ENDED-OUT", "AT ACCOUNT ENDED SIGNED OUT"),
     ("unknown-handle", "_ACV-UNKNOWN-HANDLE", "AT ACCOUNT UNKNOWN HANDLE STOPPED"),
     ("unverified-did", "_ACV-UNVERIFIED-DID", "AT ACCOUNT UNVERIFIED DID DECLINED"),
+    ("out-link", "_ACV-LINK", "AT ACCOUNT FOURTH LINK READY"),
+    ("out-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT FOURTH SIGNED IN"),
+    ("out-saved", "_ACV-SAVED", "AT ACCOUNT FOURTH SAVED"),
+    ("restart-out", "_ACV-RESTART-OUT", "AT ACCOUNT SIGN OUT WAITS FOR KEYRING"),
+    ("restart-wiped", "_ACV-RESTART-WIPED", "AT ACCOUNT SAVED SESSION WIPED"),
+    ("restart-signed-out", "_ACV-RESTART-SIGNED-OUT", "AT ACCOUNT NOTHING SAVED"),
     ("finish", "_ACV-FINISH", PASS_MARKER),
 )
 
@@ -270,6 +285,10 @@ def _assert_static() -> None:
         "AT-OAUTH-TOKEN-PREPARE-REFRESH",
         "O2SESSION-REFRESH-EXPOSE",
         "O2SESSION-LOGOUT",
+        "O2SESSION-OPEN",
+        "OAUTH2-P256-KEY-SLOT-LOAD-DPOP",
+        "VREPL-REPLACE",
+        "VREPL-RECOVER",
         "CVAULT-REVOKE",
         "AT-GETSESSION-ADMIT",
         "XIO-SUBMIT",
@@ -283,6 +302,9 @@ def _assert_static() -> None:
         "ATACCT-ANSWER",
         "ATACCT-CHECK",
         "ATACCT-SIGN-OUT",
+        "ATACCT-OPENING",
+        "ATACCT-R-ENDED",
+        "KEYRING-LOCK",
         "ATACCT-S-ANSWER",
         "ATACCT-R-DECLINED",
         "ATACCT-R-RENEWAL",
