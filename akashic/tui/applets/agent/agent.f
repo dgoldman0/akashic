@@ -754,7 +754,12 @@ VARIABLE _AGVE-B
 : _AG-INPUT-REVIEWABLE?  ( gateway -- flag )
     _AG-INPUT-MODE _AG-INPUT-READY = ;
 
+\ The tool request under review.  The gateway holds it for approval first,
+\ and the runtime offers it for review only once the transcript that led
+\ to it is durable.  Until then an answer would find nothing to resolve,
+\ so no review exists for the Agent to ask.
 : _AG-REVIEW-REQUEST  ( -- request | 0 )
+    _AG-RUNTIME @ ARUNTIME.STATUS @ ARUN-S-APPROVAL <> IF 0 EXIT THEN
     _AG-RUNTIME @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
         DUP ATOOLG.STATE @ ATOOLG-S-APPROVAL = IF
             ATOOLG.REQUEST @
