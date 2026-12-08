@@ -8,12 +8,11 @@ The view's model is `akashic/tui/applets/agent/scheduled-runs.f`
 ## Using it
 
 Each run is a card, newest first:
-- Its title is its schedule's title, from the request the run kept. A run
-  whose request and transcript the store let go, for room or past its keep
-  setting, kept only its row, and its title says "Run 3 (transcript not
-  kept)".
+- Its title is its schedule's title, which the store keeps for every run.
+  A run whose file let its request and transcript go for room on the
+  volume says "Run 3 (transcript not kept)".
 - Its detail says when the run was accepted, how it ended, and the model it
-  ran on, when the run kept its request. For example: `2026-10-10 12:00 UTC
+  ran on. For example: `2026-10-10 12:00 UTC
   stopped for review: asked to use a tool  gpt-slow`. A run still going
   says `running`. A run accepted while the clock was not set says
   `time unknown`.

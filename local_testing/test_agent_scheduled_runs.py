@@ -4,8 +4,9 @@
 The suite reuses the dispatch suite's runtime, provider, run store and
 authority, and runs scheduled runs through a real dispatcher before
 reading them back through the view: rows newest first, titles and
-details, staleness, transcripts opened and closed, runs past the keep
-setting, and what the view says when it has nothing to show.
+details, staleness, transcripts opened and closed, runs whose files let
+their transcripts go for room, and what the view says when it has nothing
+to show.
 """
 
 from __future__ import annotations
@@ -22,6 +23,19 @@ PRELUDE = DISPATCH_PRELUDE + r"""
 CREATE VW-RAW ASRV-SIZE 7 + ALLOT  VW-RAW 7 + -8 AND CONSTANT VW
 : VIEW  ( -- ) VW ASRV-FREE DS VW ASRV-INIT VW ASRV-REBUILD ;
 : TITLE.  ( i -- ) VW ASRV-TITLE TYPE ;
+\ Lets the oldest ended runs whose files keep their transcript go, as a
+\ volume with no room would, until N are left: the status.
+: KEEP  ( n -- status )
+    BEGIN
+        0 DS ADISP-STORE ADST-COUNT@ 0 ?DO
+            I DS ADISP-STORE ADST-NTH
+            DUP ADST-R.PHASE @ ADST-ENDED = SWAP ADST-KEPT? AND IF 1+ THEN
+        LOOP
+        OVER >
+    WHILE
+        0 DS ADISP-STORE _ADST-LET-GO 0= IF DROP 1 EXIT THEN
+    REPEAT
+    DROP 0 ;
 : DETAIL.  ( i -- ) VW ASRV-DETAIL TYPE ;
 : NOTE.  ( -- ) VW ASRV-NOTE TYPE ;
 \ Three runs as generations go: one completed, one stopped for review, and
@@ -116,14 +130,14 @@ def test_a_transcript_opens_and_closes(forth):
     assert rows[2].split() == [str(NONE), str(NONE), str(NONE), "0"]
 
 
-def test_a_run_past_the_keep_setting(forth):
+def test_a_run_whose_file_let_its_transcript_go(forth):
     rows = run(forth, [
-        "THREE 8 STEPS 0 DS ADISP-STORE ADST-KEEP! . VIEW 2 TITLE. CR",
+        "THREE 8 STEPS 0 KEEP . VIEW 2 TITLE. CR",
         "2 DETAIL. CR",
         "2 VW ASRV-OPEN . VW ASRV-SHOWN . CR",
     ])
     assert rows[0] == "0 Run 1 (transcript not kept)"
-    assert rows[1] == "2026-10-10 12:00 UTC  completed"
+    assert rows[1] == "2026-10-10 12:00 UTC  completed  gpt-slow"
     assert rows[2].split() == [str(NONE), "0"]
 
 
@@ -133,7 +147,7 @@ def test_what_the_view_says_without_rows(forth):
         "VW ASRV-FREE 0 VW ASRV-INIT VW ASRV-REBUILD VW ASRV-COUNT@ . VW ASRV-STALE? . NOTE. CR",
         "FRESH VIEW NOTE. CR",
         # A record that cannot be read.
-        "DS ADISP-FINI TBUF 16 0 FILL 16 TLEN ! D-PATH T-PUT-AT RT @ TV-PLACE DS ADISP-INIT DROP "
+        "DS ADISP-FINI D-DAMAGE RT @ TV-PLACE DS ADISP-INIT DROP "
         "VIEW VW ASRV-COUNT@ . NOTE. CR",
         # The clock not set when the run was accepted.
         "FRESH 0 EPOCH-SET 1 1 R-OCC GO DROP 8 STEPS VIEW 0 DETAIL. CR",
@@ -192,7 +206,7 @@ def test_text_fills_the_room_it_asks_for(forth):
     rows = run(forth, [
         # Of the runs that ended, the newest keeps its transcript, and the
         # oldest only its row.  Each text is asked of a view with no room.
-        "THREE 8 STEPS 1 DS ADISP-STORE ADST-KEEP! . CR",
+        "THREE 8 STEPS 1 KEEP . CR",
         "VIEW 0 VW ASRV-DETAIL FILLS-ROOM? . VIEW 1 VW ASRV-DETAIL FILLS-ROOM? . "
         "VIEW 2 VW ASRV-DETAIL FILLS-ROOM? . VIEW 2 VW ASRV-TITLE FILLS-ROOM? . CR",
         # A shorter text takes the room a longer one left.
@@ -213,7 +227,7 @@ def test_text_and_transcripts_without_memory(forth):
         "0 DETAIL. CR",
         # With no memory at all: no text and no transcript.
         "VIEW STARVE 0 VW ASRV-DETAIL NIP . 2 VW ASRV-OPEN . VW ASRV-SHOWN . FEED CR",
-        "0 DS ADISP-STORE ADST-KEEP! . VIEW STARVE 2 VW ASRV-TITLE NIP . FEED 2 TITLE. CR",
+        "0 KEEP . VIEW STARVE 2 VW ASRV-TITLE NIP . FEED 2 TITLE. CR",
     ])
     assert rows[1].split() == [str(NOMEM), "-1", "-1"]
     assert rows[2] == rows[0] == "2026-10-10 12:00 UTC  running  gpt-slow"
@@ -225,7 +239,7 @@ def test_the_view_gives_back_all_it_takes(forth):
     rows = run(forth, [
         # Of the runs that ended, the newest keeps its transcript, and the
         # oldest only its row.
-        "THREE 8 STEPS 1 DS ADISP-STORE ADST-KEEP! . CR",
+        "THREE 8 STEPS 1 KEEP . CR",
         "VW ASRV-FREE AVAILABLE DS VW ASRV-INIT VW ASRV-REBUILD",
         # A short text, then a longer one that grows the buffer.
         "2 TITLE. CR 1 DETAIL. CR",

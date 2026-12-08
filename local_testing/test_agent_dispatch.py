@@ -98,12 +98,21 @@ RT @ ARUNTIME-RECONNECT DROP PUMP
 
 \ The dispatcher over the RAM filesystem.
 CREATE DS-RAW ADISP-SIZE 7 + ALLOT  DS-RAW 7 + -8 AND CONSTANT DS
-: D-PATH  ( -- a u ) S" /agent-dispatch.bin" ;
-: D-WIPE  ( -- )
-    D-PATH T-RM
+: D-FOLDER  ( -- a u ) S" /agent-runs" ;
+\ Removes the file of the run with serial N and a replacement's companions
+\ of it.
+: D-WIPE1  ( n -- )
+    DUP DS ADISP-STORE _ADST-RUN-PATH$ T-RM
+    DS ADISP-STORE _ADST-RUN-PATH$ TV-PLACE -1 DS ADISP-STORE _ADST.REPL
+        PLACE-VREPL! DROP
     DS ADISP-STORE _ADST.REPL VREPL-STAGE$ T-RM
     DS ADISP-STORE _ADST.REPL VREPL-BACKUP$ T-RM
     DS ADISP-STORE _ADST.REPL VREPL-MARKER$ T-RM ;
+: D-WIPE  ( -- ) 17 1 DO I D-WIPE1 LOOP D-FOLDER T-RM ;
+\ A file in the store's folder that is no run's, under run 1's name.
+: D-DAMAGE  ( -- )
+    S" agent-runs" TV @ VFS-MKDIR DROP TBUF 16 0 FILL 16 TLEN !
+    S" /agent-runs/r1" T-PUT-AT ;
 : STEP  ( -- ) PUMP DS ADISP-PUMP ;
 : STEPS  ( n -- ) 0 ?DO STEP LOOP ;
 \ Pumps the runtime alone, as if the dispatcher were not looking.
@@ -210,7 +219,8 @@ FAKE-G AGENT-TOOL-GATEWAY-SIZE 0 FILL
     DROP NIP ROT DROP + 10 ;
 \ RUN's transcript decoded, and its status.
 : DECODE  ( run -- conversation status )
-    ADST-TRANSCRIPT$ ATHREAD-DECODE NIP ;
+    DS ADISP-STORE ADST-TRANSCRIPT@ DROP OVER >R ATHREAD-DECODE NIP
+    R> ?DUP IF FREE THEN ;
 \ Desk stops without closing anything: the run in flight is left so.  A
 \ restarted Desk's provider has none of the old run's events.
 : CRASH  ( -- )
@@ -228,8 +238,8 @@ FAKE-G AGENT-TOOL-GATEWAY-SIZE 0 FILL
     4 PUMPS
     ARUN-S-IDLE RT @ ARUNTIME.STATUS !
     DS ADISP-SIZE 0 FILL T-OPS-RESET
-    DS ADISP-STORE ADST-SIZE 0 FILL TV-PLACE D-PATH DS ADISP-STORE ADST-INIT DROP D-WIPE
-    DS ADISP-STORE ADST-SIZE 0 FILL
+    DS ADISP-STORE ADST-SIZE 0 FILL TV-PLACE D-FOLDER DS ADISP-STORE ADST-INIT DROP
+    D-WIPE DS ADISP-STORE ADST-FINI DROP
     RT @ TV-PLACE DS ADISP-INIT DROP
     16384 OUT-U ! NEWS$ OPS! 300000 A-TIME ! 4096 A-DISC ! ;
 """
@@ -675,7 +685,7 @@ def test_a_run_starts_with_its_reference(forth):
 
 def test_a_store_that_cannot_be_used(forth):
     rows = run(forth, [
-        "FRESH DS ADISP-FINI TBUF 16 0 FILL 16 TLEN ! D-PATH T-PUT-AT "
+        "FRESH DS ADISP-FINI D-DAMAGE "
         "RT @ TV-PLACE DS ADISP-INIT . 1 1 R-OCC GO . ANS. RUNS . AM-LIVE? . AM-FREE CR",
     ])
     assert ints(rows[0]) == [4, S_ENDED, BLOCKED, R_AGENT_UNAVAILABLE, 0, -1]

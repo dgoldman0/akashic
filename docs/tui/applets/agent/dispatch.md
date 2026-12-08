@@ -153,8 +153,9 @@ ADISP-BUSY?   ( dispatch -- flag )
 ADISP-PUMP    ( dispatch -- )
 ```
 
-`ADISP-INIT` configures a dispatcher for a runtime, with its run store at
-`/agent-dispatch.bin` in the place. It opens the store, and it ends as
+`ADISP-INIT` configures a dispatcher for a runtime, with its run store in
+the folder `/agent-runs` of the place, a file for each run. It opens the
+store, and it ends as
 interrupted any run the store shows still in flight: the Agent was running
 it when it last stopped. The status is the store's (`ADST-S-`). The
 dispatcher works whatever state the store is in, so a store that cannot be

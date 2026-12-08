@@ -290,6 +290,21 @@ holder binds its home's folder once when it opens and composes each
 file's path under it, so the persistence and replacement libraries below
 keep taking an instance and a path.
 
+A store that keeps one file for each of its records finds them by listing
+its folder, with `utils/fs/place-list.f`:
+
+```forth
+PLACE-LIST  ( path-a path-u place xt data -- ior )
+```
+
+`PLACE-LIST` calls `xt ( name-a name-u type data -- more? )` with each
+entry of the folder the path names in the place, its name, its type
+(`VFS-T-FILE`, `VFS-T-DIR` and so on) and `data`, until `xt` answers
+false. The walk is one VFS transaction, so it sees the folder as it is at
+one moment; `xt` gets the name in the volume's memory, valid for the
+call, and must not use the volume. A folder that is not there lists
+nothing. The Agent's run store lists its runs this way.
+
 ### The resource form
 
 A file handed from one applet to another is `vfs://<place>/<path>`. The

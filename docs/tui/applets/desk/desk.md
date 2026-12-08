@@ -524,7 +524,8 @@ dispatch-quiesced teardown, after the Daybook document owner.
 A Daybook schedule may run the Agent. Desk hosts the two pieces that do
 it, in its component state, once the Agent runtime exists:
 - the Agent's [dispatcher](../agent/dispatch.md), over that runtime, with
-  its run store at `/agent-dispatch.bin` in the Agent's home;
+  its run store in the folder `/agent-runs` of the Agent's home, a file
+  for each run;
 - the [schedule broker](schedule-broker.md), over the Practice's
   permissions at `/schedule-perms.bin` in Desk's home, with the dispatcher as its
   [handler](schedule-broker.md#the-agent-as-the-handler).

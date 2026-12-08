@@ -374,8 +374,11 @@ VARIABLE _ADSM-R    \ the response the summary goes into
             DROP ?DUP IF FREE THEN                       ( run )
             R@ _ADISP.OUTCOME @ R@ _ADISP.REASON @ R@ _ADISP.REPLY-U @
             _ADISP-NOW 4 ROLL R@ ADISP-STORE ADST-FINISH
-            \ The disk or memory failing now may not fail next time.
-            DUP ADST-S-IO = SWAP ADST-S-NOMEM = OR IF R> DROP EXIT THEN
+            \ The disk, memory or the volume's room failing now may not
+            \ fail next time.
+            DUP ADST-S-IO = OVER ADST-S-NOMEM = OR SWAP ADST-S-FULL = OR IF
+                R> DROP EXIT
+            THEN
         THEN
     THEN
     R@ _ADISP.CONV @ ACONV-FREE 0 R@ _ADISP.CONV !
@@ -400,7 +403,8 @@ VARIABLE _ADSM-R    \ the response the summary goes into
 \  Lifecycle
 \ =====================================================================
 
-: _ADISP-PATH$  ( -- address length ) S" /agent-dispatch.bin" ;
+\ The folder that keeps the runs' files, in the Agent's home.
+: _ADISP-FOLDER$  ( -- address length ) S" /agent-runs" ;
 
 \ Configures DISPATCH, ADISP-SIZE cell-aligned bytes, for RUNTIME with its
 \ run store in PLACE, and opens the store, ending as interrupted any run it
@@ -413,7 +417,7 @@ VARIABLE _ADSM-R    \ the response the summary goes into
     2 PICK 0= IF 2DROP DROP ADST-S-INVALID EXIT THEN
     DUP ADISP-SIZE 0 FILL
     >R
-    _ADISP-PATH$ R@ ADISP-STORE ADST-INIT ?DUP IF
+    _ADISP-FOLDER$ R@ ADISP-STORE ADST-INIT ?DUP IF
         NIP R> ADISP-SIZE 0 FILL EXIT
     THEN
     R@ _ADISP.RUNTIME !
@@ -619,8 +623,14 @@ VARIABLE _ADSM-R    \ the response the summary goes into
 \ starts it in a conversation of its own.
 : _ADISP-LAUNCH  ( dispatch -- status )
     >R
-    R@ _ADISP.REQUEST @ _ADISP-NOW R@ ADISP-STORE ADST-ACCEPT IF
-        DROP SACT-R-AGENT-UNAVAILABLE R> _ADISP-REFUSE EXIT
+    R@ _ADISP.REQUEST @ _ADISP-NOW R@ ADISP-STORE ADST-ACCEPT ?DUP IF
+        \ A run with no room to be recorded is out of room, as the
+        \ person sees it; any other refusal leaves the Agent unavailable.
+        NIP DUP ADST-S-FULL = SWAP ADST-S-NOMEM = OR IF
+            SACT-R-CAPACITY
+        ELSE
+            SACT-R-AGENT-UNAVAILABLE
+        THEN R> _ADISP-REFUSE EXIT
     THEN                                             ( run )
     R@ _ADISP.REQUEST @ SDSP-R.KEY R@ _ADISP.KEY 32 MOVE
     ADST-R.SERIAL @ ADISP-RUN-BASE + R@ _ADISP.RUN-ID !

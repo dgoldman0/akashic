@@ -125,13 +125,10 @@ REQUIRE ../../../utils/string.f
 
 : _ASRV$  ( view -- address length ) DUP _ASRV.BUF @ SWAP _ASRV.LEN @ ;
 
-\ The request a run kept, or 0 once the run let it go.
-: _ASRV-REQUEST  ( run -- request|0 ) ADST-REQUEST$ DROP ;
-
-\ Row INDEX's title: its schedule's, or, for a run that kept only its
-\ row, "Run" and its serial.
+\ Row INDEX's title: its schedule's, or, for a run whose file let its
+\ request and transcript go, "Run" and its serial.
 : ASRV-TITLE  ( index view -- address length )
-    TUCK _ASRV-RUN DUP _ASRV-REQUEST ?DUP IF NIP NIP SDSP-TITLE$ EXIT THEN
+    TUCK _ASRV-RUN DUP ADST-KEPT? IF NIP ADST-TITLE$ EXIT THEN
     ADST-R.SERIAL @ NUM>STR ROT >R                   ( a u ; R: view )
     \ The serial, and 4 bytes before it and 22 after.
     DUP 26 + R@ _ASRV-ROOM IF 2DROP R> DROP 0 0 EXIT THEN
@@ -162,9 +159,8 @@ REQUIRE ../../../utils/string.f
 \ Why it ended so, or 0 0: a run in flight has no reason yet.
 : _ASRV-REASON$  ( run -- address length ) ADST-R.REASON @ SACT-REASON$ ;
 
-\ The model, when the run kept its request, or 0 0.
-: _ASRV-MODEL$  ( run -- address length )
-    _ASRV-REQUEST ?DUP IF SDSP-OPERANDS$ DROP SACT-MODEL$ ELSE 0 0 THEN ;
+\ The model the run ran on.
+: _ASRV-MODEL$  ( run -- address length ) ADST-MODEL$ ;
 
 \ A part's length with the two bytes before it, when it has any.
 : _ASRV-PART  ( u -- u' ) DUP IF 2 + THEN ;
@@ -174,7 +170,7 @@ REQUIRE ../../../utils/string.f
     >R 2 PICK IF R@ _ASRV+ R> _ASRV+ EXIT THEN 2DROP 2DROP R> DROP ;
 
 \ Row INDEX's detail: when, how it ended or that it is running, and the
-\ model when the run kept its request.
+\ model.
 : ASRV-DETAIL  ( index view -- address length )
     TUCK _ASRV-RUN SWAP >R                           ( run ; R: view )
     \ The time, at most an RFC 3339 instant's length, and the parts.  A
@@ -203,13 +199,23 @@ REQUIRE ../../../utils/string.f
 \  Transcripts
 \ ---------------------------------------------------------------------
 
-\ Opens row INDEX's transcript, in place of any shown before.
+VARIABLE _ASRV-TA
+VARIABLE _ASRV-TU
+
+\ Opens row INDEX's transcript, in place of any shown before.  An ended
+\ run's is read from its file now, into a copy the view wipes and frees
+\ once it has decoded it.
 : ASRV-OPEN  ( index view -- status )
     OVER 0< OVER ASRV-COUNT@ 3 PICK > 0= OR IF 2DROP ASRV-S-NONE EXIT THEN
     DUP ASRV-STALE? IF 2DROP ASRV-S-NONE EXIT THEN
-    TUCK _ASRV-RUN ADST-TRANSCRIPT$                  ( view address length )
+    TUCK _ASRV-RUN OVER _ASRV-STORE ADST-TRANSCRIPT@  ( view address length status )
+    ?DUP IF
+        NIP NIP NIP ADST-S-NOMEM = IF ASRV-S-NOMEM ELSE ASRV-S-INVALID THEN EXIT
+    THEN
     DUP 0= IF 2DROP DROP ASRV-S-NONE EXIT THEN
+    2DUP _ASRV-TU ! _ASRV-TA !
     ATHREAD-DECODE NIP                               ( view conversation status )
+    _ASRV-TA @ _ASRV-TU @ 0 FILL _ASRV-TA @ FREE
     ?DUP IF
         NIP NIP ATHREAD-S-NOMEM = IF ASRV-S-NOMEM ELSE ASRV-S-INVALID THEN EXIT
     THEN
