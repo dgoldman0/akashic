@@ -891,16 +891,29 @@ VARIABLE _DESK-ACCOUNT-MODULE    0 _DESK-ACCOUNT-MODULE !
     _DESK-ACCOUNT-PART @ IF DACP-OVERLAY? _DESK-ACCOUNT-CALL ELSE DROP 0 THEN ;
 
 \ Whether the module source finds PATH, asked as KDOS's loader asks it
-\ (MegaPad docs/module-source-contract.md), its directory left as it was.
+\ (MegaPad docs/module-source-contract.md): while MODULE-TOKENS is set,
+\ the path's token form first, the path with a t added, then the path
+\ itself; its directory is left as it was.
 CREATE _DESK-MODULE-FILE /MODULE-FILE ALLOT
+CREATE _DESK-MODULE-TPATH 264 ALLOT
 VARIABLE _DMF-SOURCE
 VARIABLE _DMF-DIR
+VARIABLE _DMF-FOUND
+: _DESK-MODULE-RESOLVE?  ( path-a path-u -- flag )
+    _DESK-MODULE-FILE /MODULE-FILE 0 FILL
+    _DESK-MODULE-FILE _DMF-SOURCE @ DUP MS.RESOLVE @ EXECUTE 0= ;
 : _DESK-MODULE-FOUND?  ( path-a path-u -- flag )
     MODULE-SOURCE @ DUP _DMF-SOURCE !
     DUP MS.DIR@ @ EXECUTE _DMF-DIR !
-    _DESK-MODULE-FILE /MODULE-FILE 0 FILL
-    _DESK-MODULE-FILE _DMF-SOURCE @ DUP MS.RESOLVE @ EXECUTE 0=
-    _DMF-DIR @ _DMF-SOURCE @ DUP MS.DIR! @ EXECUTE ;
+    0 _DMF-FOUND !
+    MODULE-TOKENS @ 0<> OVER 256 < AND IF
+        2DUP _DESK-MODULE-TPATH SWAP MOVE
+        116 _DESK-MODULE-TPATH 2 PICK + C!
+        _DESK-MODULE-TPATH OVER 1+ _DESK-MODULE-RESOLVE? _DMF-FOUND !
+    THEN
+    _DMF-FOUND @ IF 2DROP ELSE _DESK-MODULE-RESOLVE? _DMF-FOUND ! THEN
+    _DMF-DIR @ _DMF-SOURCE @ DUP MS.DIR! @ EXECUTE
+    _DMF-FOUND @ ;
 
 : _DESK-ACCOUNT-CARRIED?  ( -- flag )
     _DESK-ACCOUNT-MODULE @ ?DUP 0= IF 0 EXIT THEN
