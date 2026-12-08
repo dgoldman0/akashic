@@ -410,6 +410,16 @@ service. The status field reads `[Practice: recovery]`.
 `local_testing/test_desk_recovery.py` checks the composition on a volume
 whose home holds no Practice head.
 
+## The Practice's policy
+
+When it activates the Practice, Desk loads the policy its head pins
+([practice-policy.md](../../../runtime/practice-policy.md)) from the place
+that holds the head, and keeps it for the activation as
+`DESK-PRACTICE-POLICY`. When the head names no policy, or no slot holds
+the record it names whole, Desk has none, and its status field reads
+`[Practice: policy]`; recovery and fallback, which come first, say so
+instead. In recovery there is no head and so no policy.
+
 ## Desk-hosted activation-local Daybook owner
 
 On a healthy Practice activation, Desk creates one resource registry and hosts

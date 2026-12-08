@@ -226,8 +226,9 @@ the view follows it. A provider of its own shows the view as before.
 
 ## Desk Access Profiles
 
-`tui/applets/agent/access-profile.f` owns the profile record, structural
-validation, and stable selector vocabulary used by Agent's controls.
+`interop/access-profile.f` owns the profile record, structural validation,
+and stable selector vocabulary used by Agent's controls; a Practice's policy
+holds its presets as data (`runtime/practice-policy.f`).
 `tui/applets/desk/agent-access-policy.f` owns the exact `desk.*` identities,
 budgets, and effects. Desk injects both its constructor and exact validator
 into each runtime. Selection is staged in runtime-owned memory and copied into

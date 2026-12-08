@@ -1,24 +1,25 @@
 \ =====================================================================
-\  access-profile.f - Agent access-profile contract
+\  access-profile.f - Access profiles for an agent's runs
 \ =====================================================================
-\  An access profile is policy metadata, not authority.  The record and its
-\  structural invariants belong to Agent.  Hosts inject concrete selection
-\  policy and compile a validated profile into per-run authority; target
-\  owners still require and consume sealed one-use grants.
+\  An access profile is policy metadata, not authority.  This module owns
+\  the record and its structural invariants.  A Practice's policy holds
+\  its presets as data (runtime/practice-policy.f), the host compiles a
+\  validated profile into per-run authority, and target owners still
+\  require and consume sealed one-use grants.
 \ =====================================================================
 
-PROVIDED akashic-agent-access-profile
+PROVIDED akashic-interop-aap
 
-REQUIRE ../../../interop/mandate.f
-REQUIRE ../../../text/utf8.f
+REQUIRE mandate.f
+REQUIRE ../text/utf8.f
 
 0 CONSTANT AAP-S-OK
 1 CONSTANT AAP-S-INVALID
 2 CONSTANT AAP-S-BUSY
 3 CONSTANT AAP-S-UNAVAILABLE
 
-\ Stable Agent UI selector vocabulary.  A host decides which exact profile,
-\ budgets, and effects each selector constructs.
+\ Stable Agent UI selector vocabulary.  A Practice's policy decides which
+\ exact profile, budgets, and effects each selector constructs.
 1 CONSTANT AAP-PRESET-CHAT-ONLY
 2 CONSTANT AAP-PRESET-PRACTICE-READ
 3 CONSTANT AAP-PRESET-PRACTICE-ASSIST

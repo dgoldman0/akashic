@@ -49,7 +49,7 @@ from .closure import (
     module_key,
     normalize_module as _shared_normalize_module,
 )
-from .desk import DESK_SYSTEM_SETTINGS, SETTINGS_DISK_SECTORS, _with_practice_home_guard
+from .desk import DESK_SYSTEM_SETTINGS, SETTINGS_DISK_SECTORS
 from .forth import (
     _coalesce_audited_forth_lines,
     _forth_line_contains_module_load,
@@ -2300,8 +2300,6 @@ def build(
             if user_volume
             else PLACES_BOOT_LINES,
         )
-        if user_volume:
-            autoexec = _with_practice_home_guard(autoexec)
     modules = (
         dependency_order(composition_roots)
         if profile.linked

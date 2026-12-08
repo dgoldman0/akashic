@@ -28,6 +28,7 @@ from native_forth import NativeForth  # noqa: E402
 
 ROOTS = (
     "runtime/practice-activation.f",
+    "runtime/practice-development.f",
     "tui/app-desc.f",
     "tui/applets/daybook/shared-document.f",
 )

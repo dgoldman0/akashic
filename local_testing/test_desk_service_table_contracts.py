@@ -10,7 +10,8 @@ Daybook), Desk's own lent by rule (the resource owners to Library, the
 Bluesky account to Streams), each refused to a component that only claims
 the id, exact and unique ids, a registry that grows past the 24 entries the
 fixed table held and removes an entry in place, lending rules that add a
-component and outlive their entry, a teardown that wipes and frees both, and
+component and outlive their entry, the status Desk shows without the
+policy its Practice's head pins, a teardown that wipes and frees both, and
 the sandbox policy Desk takes from its caller.  This file runs that profile with the limits ``akashic_tui.py smoke
 --profile desk-service-table-contracts`` uses, so the test selection tool
 runs it whenever Desk or a module it loads changes.  The harness writes its

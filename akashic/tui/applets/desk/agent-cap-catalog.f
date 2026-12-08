@@ -12,7 +12,7 @@
 
 PROVIDED akashic-desk-agent-caps
 
-REQUIRE ../agent/access-profile.f
+REQUIRE ../../../interop/access-profile.f
 REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../../../interop/resource.f
 REQUIRE ../../../text/utf8.f

@@ -32,33 +32,8 @@ REQUIRE interop/resource-session.f
 
 \ Provision the same healthy, durable Practice head used by the desktop.
 \ Existing media is never rewritten by this development-image step.
-CREATE _dsc-practice-head PHEAD-SIZE ALLOT
-CREATE _dsc-practice-out PHEAD-SIZE ALLOT
-CREATE _dsc-practice-store PHEADVFS-SIZE ALLOT
-
-: _dsc-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-
-: _dsc-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-
-: _dsc-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _dsc-practice-slot?
-    S" /practice-head-b.bin" _dsc-practice-slot? OR ;
-
-: _dsc-practice-provision  ( -- )
-    _dsc-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _dsc-practice-store PHEADVFS-INIT
-        PHEADVFS-S-OK <> ABORT" Practice store init failed"
-    _dsc-practice-out _dsc-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY <> ABORT" blank Practice did not enter recovery"
-    _dsc-practice-head PHEAD-INIT
-    1 _dsc-practice-head PHEAD.ID _dsc-practice-id!
-    2 _dsc-practice-head PHEAD.CURRENT-ROOT _dsc-practice-id!
-    _dsc-practice-head _dsc-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK <> ABORT" Practice provision failed" ;
-
-_dsc-practice-provision
+REQUIRE runtime/practice-development.f
+PLACES-DEFAULT PRACTICE-DEV-PROVISION 0<> ABORT" Practice provision failed"
 
 \ The probe owns only its result counters.  Every resource object below is
 \ discovered or constructed through public runtime contracts.
@@ -305,6 +280,7 @@ def test_desk_shared_document_contract(tmp_path: Path) -> None:
         roots=(
             "tui/applets/desk/desk.f",
             "interop/resource-session.f",
+            "runtime/practice-development.f",
         ),
         resources=(),
         autoexec=AUTOEXEC,

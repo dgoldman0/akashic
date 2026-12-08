@@ -234,6 +234,7 @@ from toolchain.image.rich import (  # noqa: E402, F401  (tests read some through
 )
 from toolchain.image.desk import (  # noqa: E402, F401  (tests read some through the harness)
     DESK_APPLETS,
+    DESK_DEVELOPMENT_PRACTICE,
     DESK_LATER_ROOTS,
     DESK_SYSTEM_SETTINGS,
     DeskApplet,
@@ -20232,7 +20233,7 @@ _aac-run
 
 PROFILES["agent-access"] = Profile(
     roots=(
-        "tui/applets/agent/access-profile.f",
+        "interop/access-profile.f",
         "tui/applets/agent/tool-gateway.f",
         "tui/applets/desk/agent-access-policy.f",
         "tui/applets/desk/agent-cap-catalog.f",
@@ -20241,7 +20242,7 @@ PROFILES["agent-access"] = Profile(
     autoexec=r"""\ autoexec.f - access preset and exact target-pin contracts
 ENTER-USERLAND
 ." [akashic] loading Agent access contracts" CR
-REQUIRE tui/applets/agent/access-profile.f
+REQUIRE interop/access-profile.f
 REQUIRE tui/applets/agent/tool-gateway.f
 REQUIRE tui/applets/desk/agent-access-policy.f
 REQUIRE tui/applets/desk/agent-cap-catalog.f
@@ -21398,6 +21399,7 @@ PROFILES["desktop-streams"] = Profile(
     roots=(
         "tui/applets/desk/desk.f",
         "tui/applets/streams/streams-online.f",
+        "runtime/practice-development.f",
     ),
     resources=(
         "tui/applets/desk/desk.toml",
@@ -21409,30 +21411,8 @@ ENTER-USERLAND
 REQUIRE tui/applets/desk/desk.f
 REQUIRE tui/applets/streams/streams-online.f
 
-\ Provision a normal Practice head on genuinely blank qualification media.
-CREATE _boot-practice-head PHEAD-SIZE ALLOT
-CREATE _boot-practice-out PHEAD-SIZE ALLOT
-CREATE _boot-practice-store PHEADVFS-SIZE ALLOT
-: _boot-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _boot-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _boot-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _boot-practice-slot?
-    S" /practice-head-b.bin" _boot-practice-slot? OR ;
-: _boot-practice-provision  ( -- )
-    _boot-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _boot-practice-store PHEADVFS-INIT
-        PHEADVFS-S-OK <> ABORT" Practice store init failed"
-    _boot-practice-out _boot-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY <> ABORT" blank Practice did not enter recovery"
-    _boot-practice-head PHEAD-INIT
-    1 _boot-practice-head PHEAD.ID _boot-practice-id!
-    2 _boot-practice-head PHEAD.CURRENT-ROOT _boot-practice-id!
-    _boot-practice-head _boot-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK <> ABORT" Practice provision failed" ;
-_boot-practice-provision
-
+REQUIRE runtime/practice-development.f
+""" + _DESK_PRACTICE_PROVISION + r"""
 \ Streams is production-empty and launcher-only: no feed fixture, draft
 \ seed, or startup tile is installed by this profile.  Its launcher entry
 \ still uses the production online composition, so a launched instance owns
@@ -21468,6 +21448,7 @@ PROFILES["desktop-library-burrow"] = Profile(
         "tui/applets/streams/streams.f",
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
+        "runtime/practice-development.f",
     ),
     resources=(
         "tui/applets/desk/desk.toml",
@@ -21487,32 +21468,8 @@ REQUIRE tui/applets/agent/providers/devtools/scripted.f
 REQUIRE local_testing/streams-burrow-prov.f
 REQUIRE local_testing/desk-library-burrow.f
 
-\ Provision a normal Practice head only on genuinely blank qualification
-\ media.  Invalid existing slots remain Desk recovery work, as in the
-\ canonical Desktop profile.
-CREATE _boot-practice-head PHEAD-SIZE ALLOT
-CREATE _boot-practice-out PHEAD-SIZE ALLOT
-CREATE _boot-practice-store PHEADVFS-SIZE ALLOT
-: _boot-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _boot-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _boot-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _boot-practice-slot?
-    S" /practice-head-b.bin" _boot-practice-slot? OR ;
-: _boot-practice-provision  ( -- )
-    _boot-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _boot-practice-store PHEADVFS-INIT
-        PHEADVFS-S-OK <> ABORT" Practice store init failed"
-    _boot-practice-out _boot-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY <> ABORT" blank Practice did not enter recovery"
-    _boot-practice-head PHEAD-INIT
-    1 _boot-practice-head PHEAD.ID _boot-practice-id!
-    2 _boot-practice-head PHEAD.CURRENT-ROOT _boot-practice-id!
-    _boot-practice-head _boot-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK <> ABORT" Practice provision failed" ;
-_boot-practice-provision
-
+REQUIRE runtime/practice-development.f
+""" + _DESK_PRACTICE_PROVISION + r"""
 DESK-LIBRARY-BURROW-CONFIGURE
 ." [akashic] starting Desk Library Burrow product" CR
 DESK-LIBRARY-BURROW-RUN
@@ -21556,6 +21513,7 @@ PROFILES["desktop-library-burrow-capstone"] = Profile(
         "tui/applets/streams/rabbit-library-profile.f",
         "net/transports/memory-duplex.f",
         "tui/applets/streams/rabbit-connector.f",
+        "runtime/practice-development.f",
     ),
     resources=(
         "tui/applets/desk/desk.toml",
@@ -21584,29 +21542,8 @@ _BOOT-COLD-SOURCE c5-slrabbit.f.src
 _BOOT-COLD-SOURCE c5-dlcap.f.src
 ." DESK LIBRARY RABBIT LOAD C5 CAPSTONE PASS" CR TX-FLUSH
 
-CREATE _boot-practice-head PHEAD-SIZE ALLOT
-CREATE _boot-practice-out PHEAD-SIZE ALLOT
-CREATE _boot-practice-store PHEADVFS-SIZE ALLOT
-: _boot-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _boot-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _boot-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _boot-practice-slot?
-    S" /practice-head-b.bin" _boot-practice-slot? OR ;
-: _boot-practice-provision  ( -- )
-    _boot-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _boot-practice-store PHEADVFS-INIT
-        PHEADVFS-S-OK <> ABORT" Practice store init failed"
-    _boot-practice-out _boot-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY <> ABORT" blank Practice did not enter recovery"
-    _boot-practice-head PHEAD-INIT
-    1 _boot-practice-head PHEAD.ID _boot-practice-id!
-    2 _boot-practice-head PHEAD.CURRENT-ROOT _boot-practice-id!
-    _boot-practice-head _boot-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK <> ABORT" Practice provision failed" ;
-_boot-practice-provision
-." DESK LIBRARY RABBIT PRACTICE PASS" CR TX-FLUSH
+REQUIRE runtime/practice-development.f
+""" + _DESK_PRACTICE_PROVISION + r"""." DESK LIBRARY RABBIT PRACTICE PASS" CR TX-FLUSH
 
 DESK-LIBRARY-BURROW-CONFIGURE
 ." [akashic] starting Desk Library Rabbit capstone" CR
@@ -21691,6 +21628,7 @@ PROFILES["desktop-streams-vertical"] = Profile(
     roots=(
         "tui/applets/desk/desk.f",
         "tui/applets/streams/streams-online.f",
+        "runtime/practice-development.f",
     ),
     resources=PROFILES["desktop-streams"].resources,
     autoexec=(
@@ -31611,6 +31549,21 @@ CREATE _dst-rule-service 8 ALLOT
         _DSS-S-OK = _dst-assert
     S" test.own" _dst-agent @ CINST-SERVICE _dst-rule-service = _dst-assert ;
 
+\ Without the policy its head pins, Desk says so where its Agent's state
+\ shows, and has no policy to give.
+: _dst-policy-status  ( -- )
+    PPOLVFS-S-MISSING _DESK-POLICY-STATUS !
+    _DESK-AGENT-VALUE
+    _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
+    _DAGS-VA @ _DAGS-VU @ S" policy" STR-STR= _dst-assert
+    DESK-PRACTICE-POLICY 0= _dst-assert
+    PPOLVFS-S-NONE _DESK-POLICY-STATUS !
+    _DESK-AGENT-VALUE
+    _DAGS-VA @ _DAGS-VU @ S" policy" STR-STR= _dst-assert
+    PPOLVFS-S-OK _DESK-POLICY-STATUS !
+    _DESK-AGENT-VALUE
+    _DAGS-LA @ _DAGS-LU @ S" Agent" STR-STR= _dst-assert ;
+
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     _DESK-SERVICE-COUNT @ 17 = _dst-assert
@@ -31712,6 +31665,7 @@ CREATE _dst-rule-service 8 ALLOT
     _dst-uniqueness _dst-stack
     _dst-growth _dst-stack
     _dst-rules _dst-stack
+    _dst-policy-status _dst-stack
     _dst-teardown-wipe _dst-stack
     _dst-cleanup _dst-stack
     _dst-fails @ 0= IF

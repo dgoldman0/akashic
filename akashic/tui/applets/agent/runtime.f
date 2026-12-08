@@ -9,7 +9,7 @@ REQUIRE provider-choice.f
 REQUIRE conversation.f
 REQUIRE conversation-store.f
 REQUIRE tool-gateway.f
-REQUIRE access-profile.f
+REQUIRE ../../../interop/access-profile.f
 REQUIRE ../../../utils/fmt.f
 
 0 CONSTANT ARUN-S-IDLE

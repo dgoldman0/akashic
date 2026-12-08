@@ -1274,8 +1274,9 @@ lifecycle.
 The default Desk Practice validator is structural. CRC and record validation
 detect corruption and torn envelopes, but do not authenticate a hostile
 replacement or validate a manifest/schema object graph. The development image
-may provision a blank Practice only when both slots are genuinely absent; this
-is bootstrap fixture behavior, not secure Practice enrollment. The current
+may provision the development Practice (`runtime/practice-development.f`: its
+policy, then the head that pins it) only when both head slots are genuinely
+absent; this is bootstrap fixture behavior, not secure Practice enrollment. The current
 recovery profile proves fail-closed startup, not an inspection or repair
 console.
 

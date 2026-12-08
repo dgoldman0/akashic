@@ -234,28 +234,8 @@ _lt-run-case
 _LC-FULL-PROFILE 0= IF _lf-quarantine-case THEN
 
 \ Provision the blank Practice store required by a real Desk instance.
-CREATE _lc-practice-head PHEAD-SIZE ALLOT
-CREATE _lc-practice-out PHEAD-SIZE ALLOT
-CREATE _lc-practice-store PHEADVFS-SIZE ALLOT
-: _lc-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _lc-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _lc-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _lc-practice-slot?
-    S" /practice-head-b.bin" _lc-practice-slot? OR ;
-: _lc-practice-provision  ( -- )
-    _lc-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _lc-practice-store PHEADVFS-INIT
-        PHEADVFS-S-OK = _lc-assert
-    _lc-practice-out _lc-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY = _lc-assert
-    _lc-practice-head PHEAD-INIT
-    1 _lc-practice-head PHEAD.ID _lc-practice-id!
-    2 _lc-practice-head PHEAD.CURRENT-ROOT _lc-practice-id!
-    _lc-practice-head _lc-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK = _lc-assert ;
-_lc-practice-provision
+REQUIRE runtime/practice-development.f
+PLACES-DEFAULT PRACTICE-DEV-PROVISION 0= _lc-assert
 ." LC-M2-PROVISION" CR
 
 \ Real child with inline UIDL: request-close and shutdown must both see
@@ -660,7 +640,7 @@ def _register_profiles() -> None:
         linked=True,
     )
     harness.PROFILES[DESK_PROFILE] = harness.Profile(
-        roots=("tui/applets/desk/desk.f",),
+        roots=("tui/applets/desk/desk.f", "runtime/practice-development.f"),
         resources=(),
         autoexec=DESK_AUTOEXEC,
         ready_markers=("APPLET CLOSE PASS",),

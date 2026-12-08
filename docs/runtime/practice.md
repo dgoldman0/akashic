@@ -59,6 +59,14 @@ export root, retention policy, and activation policy. This is not a
 multi-Practice catalog, naming UI, layout store, domain database, or general
 resource browser.
 
+The head's grant root pins the Practice's policy, its rules for what may
+act: the SHA3-256 digest of the policy record kept in `/practice-policy-a.bin`
+and `/practice-policy-b.bin` beside the head ([practice-policy.md](practice-policy.md)).
+A change writes the new record into the slot the accepted one is not in and
+then publishes a head that names its digest, so every change to the rules is
+a new head revision, and a record changed beside the head is refused. Desk
+loads the policy when it activates the Practice and says when it has none.
+
 The store delegates only two-slot generation ordering and inactive publication
 to `utils/generation-pair.f`. Practice still owns its exact record bytes,
 paths, semantic head validation, status translation, fallback evidence, and

@@ -41,6 +41,7 @@
 \    DESK-PRACTICE     ( -- head | 0 )  Active validated Practice head
 \    DESK-CONTEXT      ( -- ctx | 0 )   Active root Context
 \    DESK-RECOVERY?    ( -- flag )      Practice in recovery: places read-only, no Agent or sandbox
+\    DESK-PRACTICE-POLICY ( -- record | 0 ) The policy the head pins, when Desk has it
 \    DESK-CATALOG      ( -- catalog|0 ) Installed app catalog
 \    DESK-TRY-LAUNCH   ( desc -- id ior ) Transactional sub-app launch
 \    DESK-QUEUE-BUILTIN ( desc flags -- ) Bind built-in before run
@@ -72,6 +73,7 @@ REQUIRE ../../../utils/toml.f
 REQUIRE ../../../liraq/uidl.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../runtime/practice-activation.f
+REQUIRE ../../../runtime/vfs-practice-policy.f
 REQUIRE ../../../runtime/resource-registry.f
 REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../interop/endpoint.f
@@ -403,6 +405,10 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROVIDER
 _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-RUNTIME
 _DESK-CURRENT-STATE CMP-CELL: _DESK-TOOL-GATEWAY
 _DESK-CURRENT-STATE PACT-SIZE CMP-FIELD: _DESK-PRACTICE-ACTIVATION
+\ The policy the Practice's head pins (runtime/vfs-practice-policy.f), and
+\ how loading it went.
+_DESK-CURRENT-STATE PPOLVFS-SIZE CMP-FIELD: _DESK-PRACTICE-POLICY
+_DESK-CURRENT-STATE CMP-CELL: _DESK-POLICY-STATUS
 _DESK-CURRENT-STATE CFACET-SIZE CMP-FIELD: _DESK-AGENT-FACET
 _DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AGENT-MANDATE
 _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT
@@ -534,6 +540,27 @@ VARIABLE _DXIO-RESET-STATUS
 
 : DESK-RECOVERY?  ( -- flag )
     _DESK-PRACTICE-ACTIVATION PACT-RECOVERY? ;
+
+\ The policy the Practice's head pins, or 0 when Desk has none: in
+\ recovery, or when the head names none, or no slot holds the record it
+\ names whole.  The status field says when Desk has none.
+: DESK-PRACTICE-POLICY  ( -- record | 0 )
+    _DESK-POLICY-STATUS @ PPOLVFS-S-OK = IF
+        _DESK-PRACTICE-POLICY PPOLVFS-RECORD
+    ELSE
+        0
+    THEN ;
+
+\ Loads the policy the active head pins, from the place that holds the
+\ head.  In recovery there is no head, and so no policy.
+: _DESK-POLICY-LOAD  ( -- )
+    PPOLVFS-S-NONE _DESK-POLICY-STATUS !
+    DESK-PRACTICE ?DUP 0= IF EXIT THEN
+    _DESK-PRACTICE-ACTIVATION PACT-STORE PHEADVFS.PLACE @
+        _DESK-PRACTICE-POLICY PPOLVFS-INIT
+    ?DUP IF _DESK-POLICY-STATUS ! DROP EXIT THEN
+    PHEAD.GRANT-ROOT _DESK-PRACTICE-POLICY PPOLVFS-LOAD
+        _DESK-POLICY-STATUS ! ;
 
 \ Desk's own stores keep each component's records in that component's
 \ home (PACT-STORE-PLACES), the folder its own instances are given: the
@@ -2591,6 +2618,10 @@ VARIABLE _DAGS-LABEL-W VARIABLE _DAGS-W VARIABLE _DAGS-COL
         S" Practice" _DAGS-LU ! _DAGS-LA !
         S" fallback" ASHELL-SEVERITY-WARNING _DAGS! EXIT
     THEN
+    _DESK-POLICY-STATUS @ PPOLVFS-S-OK <> IF
+        S" Practice" _DAGS-LU ! _DAGS-LA !
+        S" policy" ASHELL-SEVERITY-WARNING _DAGS! EXIT
+    THEN
     _DESK-AGENT-RUNTIME @ 0= IF
         S" unavailable" ASHELL-SEVERITY-NEUTRAL _DAGS! EXIT
     THEN
@@ -3045,6 +3076,7 @@ VARIABLE _DSG-N
     _DESK-PRACTICE-ACTIVATION PACT-ACTIVATE
     DUP PACT-S-OK <> SWAP PACT-S-RECOVERY <> AND
     ABORT" desk: Practice activation failed"
+    _DESK-POLICY-LOAD
     \ In recovery the activation has narrowed every place to read-only.
     \ Desk composes its stores and applets over them as ever, and each
     \ store that cannot write says why; the Agent and the sandbox stay off.
@@ -3865,6 +3897,7 @@ VARIABLE _DSD-IOR
     _DESK-INTEROP-FINI ;
 
 : _DSD-PRACTICE-FINI  ( -- )
+    _DESK-PRACTICE-POLICY PPOLVFS-CLOSE
     _DESK-PRACTICE-ACTIVATION PACT-DEACTIVATE ;
 
 : _DSD-HOST-FINI  ( -- )
@@ -4028,6 +4061,7 @@ GUARD _desk-guard
 ' DESK-PRACTICE     CONSTANT _desk-practice-xt
 ' DESK-CONTEXT      CONSTANT _desk-context-xt
 ' DESK-RECOVERY?    CONSTANT _desk-recovery-xt
+' DESK-PRACTICE-POLICY CONSTANT _desk-ppolicy-xt
 ' DESK-CATALOG      CONSTANT _desk-catalog-xt
 ' DESK-QUEUE-BUILTIN CONSTANT _desk-queuebuiltin-xt
 ' DESK-PACKAGE-RESOLVER! CONSTANT _desk-package-resolver-xt
@@ -4059,6 +4093,7 @@ GUARD _desk-guard
 : DESK-PRACTICE     _desk-practice-xt     _desk-guard WITH-GUARD ;
 : DESK-CONTEXT      _desk-context-xt      _desk-guard WITH-GUARD ;
 : DESK-RECOVERY?    _desk-recovery-xt     _desk-guard WITH-GUARD ;
+: DESK-PRACTICE-POLICY _desk-ppolicy-xt _desk-guard WITH-GUARD ;
 : DESK-CATALOG      _desk-catalog-xt      _desk-guard WITH-GUARD ;
 : DESK-QUEUE-BUILTIN _desk-queuebuiltin-xt _desk-guard WITH-GUARD ;
 : DESK-PACKAGE-RESOLVER! _desk-package-resolver-xt _desk-guard WITH-GUARD ;

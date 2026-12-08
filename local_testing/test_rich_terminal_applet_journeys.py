@@ -1871,6 +1871,7 @@ def test_every_single_applet_profile_has_a_journey() -> None:
         }.get(name, ())
         assert profile.roots == (
             "tui/desk-apt1.f",
+            akashic_tui.DESK_DEVELOPMENT_PRACTICE,
             *(akashic_tui.desk_applet(applet).module for applet in applets),
             *provider,
         )

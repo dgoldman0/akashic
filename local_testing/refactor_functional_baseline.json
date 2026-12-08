@@ -239,7 +239,7 @@
         {"path": "akashic/tui/applets/agent/providers/openai/responses.f", "required_literals": ["CBUS-RESULT-BEARING?", "IVJSON-ENCODE-GROWN"]},
         {"path": "akashic/tui/applets/agent/providers/openai/source.f", "required_literals": ["org.akashic.agent.source.openai"]},
         {"path": "akashic/tui/applets/agent/providers/codex/source.f", "required_literals": ["org.akashic.agent.source.codex"]},
-        {"path": "akashic/tui/applets/agent/access-profile.f", "required_literals": ["AAP-PRESET-CHAT-ONLY", "AAP-PRESET-PRACTICE-READ", "AAP-PRESET-PRACTICE-ASSIST", "AAP-PRESET-PRACTICE-LIBRARY-BURROW", "AAP-VALID?"]},
+        {"path": "akashic/interop/access-profile.f", "required_literals": ["AAP-PRESET-CHAT-ONLY", "AAP-PRESET-PRACTICE-READ", "AAP-PRESET-PRACTICE-ASSIST", "AAP-PRESET-PRACTICE-LIBRARY-BURROW", "AAP-VALID?"]},
         {"path": "akashic/tui/applets/desk/agent-access-policy.f", "required_literals": ["desk.chat-only", "desk.practice-read", "desk.practice-assist", "desk.practice-library-burrow", "DAP-PROFILE-VALID?", "DAP-RUNTIME-POLICY", "DAP-RUNTIME-VALID?"]},
         {"path": "akashic/tui/applets/desk/agent-cap-catalog.f", "required_literals": ["DESK-AGENT-CANDIDATES", "DESK-AGENT-CANDIDATES-VALID?", "library.status", "library.document.create", "library.collection.create", "streams.burrow.create", "streams.burrow.status", "streams.burrow.start", "streams.burrow.stop"]}
       ],

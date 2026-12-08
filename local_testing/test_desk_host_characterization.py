@@ -42,27 +42,8 @@ VARIABLE _dh-depth
 
 \ A healthy blank Practice is the only persistence prerequisite of a real
 \ Desk instance.  Existing media is never rewritten.
-CREATE _dh-practice-head PHEAD-SIZE ALLOT
-CREATE _dh-practice-out PHEAD-SIZE ALLOT
-CREATE _dh-practice-store PHEADVFS-SIZE ALLOT
-: _dh-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _dh-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _dh-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _dh-practice-slot?
-    S" /practice-head-b.bin" _dh-practice-slot? OR ;
-: _dh-practice-provision  ( -- )
-    _dh-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _dh-practice-store PHEADVFS-INIT PHEADVFS-S-OK = _dh-assert
-    _dh-practice-out _dh-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY = _dh-assert
-    _dh-practice-head PHEAD-INIT
-    1 _dh-practice-head PHEAD.ID _dh-practice-id!
-    2 _dh-practice-head PHEAD.CURRENT-ROOT _dh-practice-id!
-    _dh-practice-head _dh-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK = _dh-assert ;
-_dh-practice-provision
+REQUIRE runtime/practice-development.f
+PLACES-DEFAULT PRACTICE-DEV-PROVISION 0= _dh-assert
 ." DH-M2-PROVISION" CR
 
 VARIABLE _dh-desk
@@ -504,7 +485,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=480.0)
     args = parser.parse_args()
     harness.PROFILES[PROFILE] = harness.Profile(
-        roots=("tui/applets/desk/desk.f",),
+        roots=("tui/applets/desk/desk.f", "runtime/practice-development.f"),
         resources=(),
         autoexec=AUTOEXEC,
         ready_markers=("DESK HOST CHARACTERIZATION PASS",),

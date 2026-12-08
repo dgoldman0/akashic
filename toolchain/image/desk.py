@@ -172,52 +172,15 @@ AGENT_PROVIDERS = {
 DEFAULT_AGENT_PROVIDERS = ("scripted",)
 _DESK_AGENT_PROVIDER = AGENT_PROVIDERS["scripted"].module
 
-_DESK_PRACTICE_PROVISION = r"""\ Development-image installation step: provision only genuinely blank media.
-\ Existing but invalid slots are deliberately left for Desk recovery.
-CREATE _boot-practice-head PHEAD-SIZE ALLOT
-CREATE _boot-practice-out PHEAD-SIZE ALLOT
-CREATE _boot-practice-store PHEADVFS-SIZE ALLOT
-: _boot-practice-id!  ( value id -- ) DUP RID-CLEAR ! ;
-: _boot-practice-slot?  ( path-a path-u -- flag )
-    VFS-FF-READ PLACES-DEFAULT PLSET-HOME PLACE-OPEN
-    IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _boot-practice-present?  ( -- flag )
-    S" /practice-head-a.bin" _boot-practice-slot?
-    S" /practice-head-b.bin" _boot-practice-slot? OR ;
+_DESK_PRACTICE_PROVISION = r"""\ Development-image installation step: the development Practice, its policy
+\ and the head that pins it (runtime/practice-development.f), written only
+\ into a home that is there and holds no head.  A damaged head is left for
+\ Desk's recovery, and a missing home is not blank media.
 : _boot-practice-provision  ( -- )
-    _boot-practice-present? IF EXIT THEN
-    PLACES-DEFAULT PLSET-HOME _boot-practice-store PHEADVFS-INIT
-        PHEADVFS-S-OK <> ABORT" Practice store init failed"
-    _boot-practice-out _boot-practice-store PHEADVFS-LOAD
-        PHEADVFS-S-RECOVERY <> ABORT" blank Practice did not enter recovery"
-    _boot-practice-head PHEAD-INIT
-    1 _boot-practice-head PHEAD.ID _boot-practice-id!
-    2 _boot-practice-head PHEAD.CURRENT-ROOT _boot-practice-id!
-    _boot-practice-head _boot-practice-store PHEADVFS-REINITIALIZE
-        PHEADVFS-S-OK <> ABORT" Practice provision failed" ;
+    PLACES-DEFAULT PRACTICE-DEV-PROVISION
+    0<> ABORT" Practice provision failed" ;
 _boot-practice-provision
 """
-# A build whose home can be missing, as one with the user volume, provisions
-# only a home that is there: a missing one is not blank media, and Desk
-# starts in recovery and says why (docs/utils/fs/places.md).
-_DESK_PRACTICE_PROVISION_HEAD = (
-    ": _boot-practice-provision  ( -- )\n"
-    "    _boot-practice-present? IF EXIT THEN\n"
-)
-_DESK_PRACTICE_PROVISION_HOME_GUARD = (
-    ": _boot-practice-provision  ( -- )\n"
-    "    PLACES-DEFAULT PLSET-HOME PLACE-STATUS IF EXIT THEN\n"
-    "    _boot-practice-present? IF EXIT THEN\n"
-)
-
-
-def _with_practice_home_guard(autoexec: str) -> str:
-    """AUTOEXEC with Desk's Practice provisioning left out while the home
-    is unavailable.  An autoexec without that provisioning is unchanged."""
-
-    return autoexec.replace(
-        _DESK_PRACTICE_PROVISION_HEAD, _DESK_PRACTICE_PROVISION_HOME_GUARD
-    )
 
 
 # Records an applet starts with (RecordsSeed), seeded at boot where Desk will
@@ -334,6 +297,7 @@ def desktop_roots(
     agent = any(applet.name == "agent" for applet in applets)
     return (
         desk,
+        DESK_DEVELOPMENT_PRACTICE,
         *(applet.module for applet in applets),
         *((AGENT_PROVIDERS[name].module for name in providers) if agent else ()),
     )
@@ -380,6 +344,10 @@ def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
         "    R> DESK-AGENT-SOURCE! ;"
     )
 
+
+# The Practice development images start with, which their boot provisions
+# into a blank home.
+DESK_DEVELOPMENT_PRACTICE = "runtime/practice-development.f"
 
 # The scripted provider's boot, which focused profiles replace with their
 # own.

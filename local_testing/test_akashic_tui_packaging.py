@@ -1700,6 +1700,8 @@ def test_desk_library_burrow_profile_is_product_composed() -> None:
         streams,
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
+        # The development Practice its boot provisions.
+        "runtime/practice-development.f",
     )
     assert profile.resources == (
         "tui/applets/desk/desk.toml",

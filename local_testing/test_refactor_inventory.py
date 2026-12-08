@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 770,
-        "resolved_require_occurrence_count": 2808,
-        "unique_resolved_edge_count": 2808,
+        "module_count": 773,
+        "resolved_require_occurrence_count": 2828,
+        "unique_resolved_edge_count": 2828,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -194,10 +194,8 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
     assert by_path["tui/applets/agent/runtime.f"]["class"] == "applet"
     assert by_path["tui/applets/agent/runtime.f"]["owner"] == "agent"
     assert by_path["tui/applets/agent/runtime.f"]["placement"] == "correct"
-    assert by_path["tui/applets/agent/access-profile.f"]["owner"] == "agent"
-    assert by_path["tui/applets/agent/access-profile.f"]["placement"] == (
-        "correct"
-    )
+    assert by_path["interop/access-profile.f"]["class"] == "independent"
+    assert by_path["interop/access-profile.f"]["placement"] == "correct"
     assert by_path["tui/applets/agent/service.f"]["owner"] == "agent"
     assert by_path["tui/applets/desk/agent-access-policy.f"]["owner"] == (
         "desk"
@@ -225,14 +223,6 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
 def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     policy = _policy()
     assert policy["public_applet_seams"] == [
-        {
-            "from": "tui/applets/desk/agent-cap-catalog.f",
-            "to": "tui/applets/agent/access-profile.f",
-            "purpose": (
-                "Desk-owned capability selection policy uses Agent's public "
-                "access-profile selector contract."
-            ),
-        },
         {
             "from": "tui/applets/desk/agent-access-policy.f",
             "to": "tui/applets/agent/service.f",
@@ -285,9 +275,7 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     desk_catalog = classify_module(
         "tui/applets/desk/agent-cap-catalog.f", policy
     )
-    agent_access = classify_module(
-        "tui/applets/agent/access-profile.f", policy
-    )
+    access_profile = classify_module("interop/access-profile.f", policy)
     agent_service = classify_module("tui/applets/agent/service.f", policy)
     agent_runtime = classify_module("tui/applets/agent/runtime.f", policy)
     desk = classify_module("tui/applets/desk/desk.f", policy)
@@ -299,9 +287,9 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     )
     assert _dependency_violation(
         "tui/applets/desk/agent-cap-catalog.f",
-        "tui/applets/agent/access-profile.f",
+        "interop/access-profile.f",
         desk_catalog,
-        agent_access,
+        access_profile,
         policy,
     ) is None
     assert _dependency_violation(
