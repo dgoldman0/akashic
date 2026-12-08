@@ -13387,7 +13387,7 @@ DESKTOP_APT1_APPLETS = (
 # with Pad through Desk's own keyring screen and prompt (below).
 DESKTOP_APT1_CHECKS = (
     *DESKTOP_APT1_APPLETS, "small-terminal", "photo", "damaged", "sandbox",
-    "keyring", "account", "paste",
+    "keyring", "account", "account-signin", "paste",
 )
 DESKTOP_APT1_APPLET_PROFILES = tuple(
     f"desktop-apt1-{name}" for name in DESKTOP_APT1_CHECKS
@@ -13528,6 +13528,31 @@ PROFILES["desktop-apt1-account"] = replace(PROFILES["desktop-apt1-streams"])
 
 # Desk with Pad, for a paste from the host's clipboard into Pad's editor.
 PROFILES["desktop-apt1-paste"] = replace(PROFILES["desktop-apt1-pad"])
+
+# Desk with Streams, for the journey that signs in to Bluesky over a
+# recorded network (local_testing/account-recorded.f), which the
+# composition lends Desk's account before the account is first used.
+_ACCOUNT_RECORDED_INIT = (
+    "REQUIRE local_testing/account-recorded.f\nACCOUNT-RECORDED-NET\n"
+)
+PROFILES["desktop-apt1-account-signin"] = replace(
+    PROFILES["desktop-apt1-streams"],
+    autoexec=PROFILES["desktop-apt1-streams"].autoexec.replace(
+        _STREAMS_RECORDED_INIT, _STREAMS_RECORDED_INIT + _ACCOUNT_RECORDED_INIT, 1
+    ),
+    initial_files=(
+        *PROFILES["desktop-apt1-streams"].initial_files,
+        (
+            "local_testing/account-recorded.f",
+            _minify_forth(
+                (AKASHIC_ROOT / "local_testing" / "account-recorded.f").read_text(
+                    encoding="utf-8"
+                )
+            ).encode("utf-8"),
+        ),
+    ),
+)
+assert _ACCOUNT_RECORDED_INIT in PROFILES["desktop-apt1-account-signin"].autoexec
 
 # A terminal with little room for retained text.  Pad's empty editor fits
 # it.  Its Open prompt, which leaves the whole screen to residual glyphs, and

@@ -4,7 +4,9 @@
 \  One caller-owned owner binds a durable OAuth session to caller-provided
 \  request and response arenas, copies one exact PDS XRPC target, borrows an
 \  optional stable JSON procedure body, builds the sealed request through
-\  xrpc.f, and drives it over KDOS TLS with HBUF.
+\  xrpc.f, and drives it with HBUF over KDOS TLS, or over the HTTPS ports a
+\  caller's binding leases (AT-XRPC-EXCHANGE-PORTS!), as the HTTP resource
+\  takes them.
 \
 \  The target copied here is the single authority for the TLS host, HTTP
 \  Host header, request target, and DPoP htu.  Redirects are deliberately
@@ -150,7 +152,11 @@ CONSTANT AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
 168 CONSTANT _ATXE-PAYLOAD-U
 176 CONSTANT _ATXE-HEAD-A
 184 CONSTANT _ATXE-HEAD-CAP
-192 CONSTANT _ATXE-HEADER-SIZE
+192 CONSTANT _ATXE-BIND-CTX     \ the caller's port binding, or 0
+200 CONSTANT _ATXE-BIND-XT
+208 CONSTANT _ATXE-RELEASE-XT
+216 CONSTANT _ATXE-LEASED       \ the port it lent this request, or 0
+224 CONSTANT _ATXE-HEADER-SIZE
 
 _ATXE-HEADER-SIZE CONSTANT _ATXE-TARGET-OFF
 _ATXE-TARGET-OFF HTARGET-SIZE +
@@ -201,12 +207,20 @@ CONSTANT AT-XRPC-EXCHANGE-SIZE
 : ATXE.METHOD         ( owner -- field ) _ATXE-METHOD + ;
 : ATXE.PAYLOAD-A      ( owner -- field ) _ATXE-PAYLOAD-A + ;
 : ATXE.PAYLOAD-U      ( owner -- field ) _ATXE-PAYLOAD-U + ;
+: ATXE.BIND-CTX       ( owner -- field ) _ATXE-BIND-CTX + ;
+: ATXE.BIND-XT        ( owner -- field ) _ATXE-BIND-XT + ;
+: ATXE.RELEASE-XT     ( owner -- field ) _ATXE-RELEASE-XT + ;
+: ATXE.LEASED         ( owner -- field ) _ATXE-LEASED + ;
 
 : ATXE.TARGET         ( owner -- target ) _ATXE-TARGET-OFF + ;
 : ATXE.PROXY          ( owner -- address ) _ATXE-PROXY-OFF + ;
 : ATXE.PDS            ( owner -- address ) _ATXE-PDS-OFF + ;
 : ATXE.TRANSPORT      ( owner -- adapter ) _ATXE-TRANSPORT-OFF + ;
-: ATXE.PORT           ( owner -- port ) ATXE.TRANSPORT KDOSTLS.PORT ;
+\ The port a request goes over: the one the caller's binding lent, or the
+\ exchange's own KDOS TLS adapter's.
+: ATXE.PORT  ( owner -- port )
+    DUP ATXE.LEASED @ ?DUP IF NIP EXIT THEN
+    ATXE.TRANSPORT KDOSTLS.PORT ;
 : ATXE.REQUEST        ( owner -- request ) _ATXE-REQUEST-OFF + ;
 : ATXE.EXCHANGE       ( owner -- exchange ) _ATXE-EXCHANGE-OFF + ;
 : ATXE.NONCE          ( owner -- nonce ) _ATXE-NONCE-OFF + ;
@@ -414,6 +428,25 @@ CONSTANT AT-XRPC-EXCHANGE-SIZE
         0 0 AT-XRPC-EXCHANGE-S-CONFIG EXIT
     THEN
     DROP AT-XRPC-EXCHANGE-S-OK ;
+
+\ Lease each request's HTTPS port from the caller, as the HTTP resource
+\ does: BIND-XT ( target context -- port status ) lends a connected port
+\ for the request's target, and RELEASE-XT ( port context -- status )
+\ takes it back once the request is over.  0 0 0 goes back to the
+\ exchange's own KDOS TLS adapter.  Taken only while no request is
+\ prepared or under way.
+: AT-XRPC-EXCHANGE-PORTS!  ( context bind-xt release-xt owner -- status )
+    DUP AT-XRPC-EXCHANGE-VALID? 0= IF
+        2DROP 2DROP AT-XRPC-EXCHANGE-S-INVALID EXIT
+    THEN
+    DUP ATXE.STATE @ DUP AT-XRPC-EXCHANGE-STATE-IDLE =
+    SWAP AT-XRPC-EXCHANGE-STATE-BOUND = OR 0= IF
+        2DROP 2DROP AT-XRPC-EXCHANGE-S-BUSY EXIT
+    THEN
+    >R
+    2DUP 0= SWAP 0= <> IF 2DROP DROP R> DROP AT-XRPC-EXCHANGE-S-INVALID EXIT THEN
+    R@ ATXE.RELEASE-XT ! R@ ATXE.BIND-XT ! R> ATXE.BIND-CTX !
+    AT-XRPC-EXCHANGE-S-OK ;
 
 : AT-XRPC-EXCHANGE-PORT  ( owner -- port | 0 )
     DUP AT-XRPC-EXCHANGE-VALID? 0= IF DROP 0 EXIT THEN
@@ -724,12 +757,14 @@ VARIABLE _ATXEP-X
     _ATXEP-PAYLOAD-U @ _ATXEP-X @ ATXE.PAYLOAD-U !
     _ATXEP-IAT @ _ATXEP-X @ ATXE.IAT !
 
-    _ATXEP-X @ ATXE.TARGET HTARGET-HOST$
-    _ATXEP-X @ ATXE.TARGET HTARGET-PORT@
-    _ATXEP-X @ ATXE.TRANSPORT KDOSTLS-CONFIGURE
-    KDOSTLS-E-OK <> IF
-        _ATXEP-X @ _ATXE-CLEAR-PREPARED
-        AT-XRPC-EXCHANGE-S-TLS EXIT
+    _ATXEP-X @ ATXE.BIND-XT @ 0= IF
+        _ATXEP-X @ ATXE.TARGET HTARGET-HOST$
+        _ATXEP-X @ ATXE.TARGET HTARGET-PORT@
+        _ATXEP-X @ ATXE.TRANSPORT KDOSTLS-CONFIGURE
+        KDOSTLS-E-OK <> IF
+            _ATXEP-X @ _ATXE-CLEAR-PREPARED
+            AT-XRPC-EXCHANGE-S-TLS EXIT
+        THEN
     THEN
     0 _ATXEP-X @ ATXE.BODY-U !
     0 _ATXEP-X @ ATXE.HTTP-CODE !
@@ -992,6 +1027,23 @@ VARIABLE _ATXES-STATUS
     AT-XRPC-EXCHANGE-STATE-FAILED _ATXES-X @ ATXE.STATE !
     DROP XIO-STEP-FAILED ;
 
+\ A port leased from the caller's binding for this request, when the
+\ caller gave one: the binding answers the target with a port and a
+\ status, as it answers the HTTP resource.
+: _ATXE-LEASE  ( owner -- status )
+    DUP ATXE.BIND-XT @ 0= IF DROP AT-XRPC-EXCHANGE-S-OK EXIT THEN
+    DUP ATXE.LEASED @ IF DROP AT-XRPC-EXCHANGE-S-OK EXIT THEN
+    >R R@ ATXE.TARGET R@ ATXE.BIND-CTX @ R@ ATXE.BIND-XT @ EXECUTE
+    IF DROP R> DROP AT-XRPC-EXCHANGE-S-TRANSPORT EXIT THEN
+    DUP 0= IF DROP R> DROP AT-XRPC-EXCHANGE-S-TRANSPORT EXIT THEN
+    R> ATXE.LEASED ! AT-XRPC-EXCHANGE-S-OK ;
+
+\ The leased port goes back to the caller's binding.
+: _ATXE-RELEASE  ( owner -- )
+    DUP ATXE.LEASED @ ?DUP 0= IF DROP EXIT THEN
+    OVER ATXE.BIND-CTX @ 2 PICK ATXE.RELEASE-XT @ EXECUTE DROP
+    0 SWAP ATXE.LEASED ! ;
+
 : _ATXE-COOPERATIVE-PORT?  ( owner -- flag )
     ATXE.PORT
     DUP NIO.OPEN-START-XT @ 0<>
@@ -1119,6 +1171,10 @@ VARIABLE _ATXES-STATUS
         AT-XRPC-EXCHANGE-XERR-INVALID
         _ATXES-OP @ _ATXES-X @ _ATXE-STEP-FAIL EXIT
     THEN
+    _ATXES-X @ _ATXE-LEASE ?DUP IF
+        AT-XRPC-EXCHANGE-XERR-TRANSPORT
+        _ATXES-OP @ _ATXES-X @ _ATXE-STEP-FAIL EXIT
+    THEN
     _ATXES-X @ _ATXE-COOPERATIVE-PORT? 0= IF
         AT-XRPC-EXCHANGE-S-TRANSPORT
         AT-XRPC-EXCHANGE-XERR-TRANSPORT
@@ -1234,6 +1290,8 @@ VARIABLE _ATXEW-CLEANUP
     _ATXEW-X @ ATXE.EXCHANGE HBUF-RESET
     _ATXEW-X @ ATXE.EXCHANGE HBUF.PORT @ IF
         AT-XRPC-EXCHANGE-XERR-CLEANUP _ATXEW-CLEANUP !
+    ELSE
+        _ATXEW-X @ _ATXE-RELEASE
     THEN
     _ATXEW-X @ ATXE.EXCHANGE HBUF.RECV HBUF-RECV-CAPACITY 0 FILL
     _ATXEW-X @ _ATXE-CLEAR-REQUEST

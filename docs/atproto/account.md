@@ -4,8 +4,20 @@
 keeps the session, renews it and signs out. It is the AT OAuth profile's
 localhost client (see [oauth-client.md](oauth-client.md)): its `client_id` is
 `http://localhost?scope=atproto%20transition%3Ageneric`, its redirect is
-`http://127.0.0.1/`, and nothing is hosted. bsky.social accepts such a client
-(checked 2026-12-04). The owner composes the AT OAuth library: identity and
+`http://127.0.0.1/`, and nothing is hosted.
+
+Such a client is the AT Protocol OAuth specification's development
+exception, set out in its "Localhost Client Development" section: a
+`client_id` of `http://localhost` stands for a client with no metadata
+document, whose redirects go to the loopback address. The specification
+offers it for development, and bsky.social accepts it (checked 2026-12-04):
+its consent page names the client `http://localhost` and marks it
+unverified. A server that stopped accepting it would need the client's
+metadata document hosted at an HTTPS address, and the only way in with
+nothing hosted would then be an app password, which the specification plans
+to retire.
+
+The owner composes the AT OAuth library: identity and
 discovery over HTTP resources, PAR with a durable P-256 DPoP key, the
 authorization link, the authorization transaction's callback checks, the
 token exchange and its refresh, grant admission, the durable session in the
@@ -126,7 +138,10 @@ ATACCT-FINI   ( account -- status )
 The caller lends a volume and folder for the vault, the keyring the vault's
 key comes from, its external I/O service with the owner identity the service
 checks, and an HTTPS port binding as the HTTP resource contract states it (a
-KDOS TLS lease's `KTLEASE-BIND` and `KTLEASE-RELEASE`, for example). The
+KDOS TLS lease's `KTLEASE-BIND` and `KTLEASE-RELEASE`, for example). Every
+request goes out through that binding: the resources and posts take it, and
+the XRPC exchange behind getSession leases its port from it too
+(`AT-XRPC-EXCHANGE-PORTS!`). The
 owner reads no clock but the monotonic one for step deadlines; the caller
 passes calendar milliseconds, which proofs, tokens and the session's end are
 stamped with. While the keyring is locked, the sign-in waits with
@@ -163,6 +178,19 @@ last attempt stopped: `NOT-FOUND`, `SERVER`, `NETWORK`, `DECLINED`, `GRANT`
 
 ## Not yet
 
+Signing in needs a browser beside the machine: the person opens the link
+there and brings the address the browser ends on back. On the PC, MegaPad's
+viewer copies the link from the screen and pastes the address into Desk's
+prompt. A device has no browser beside it, so sign-in on hardware waits for
+a browser inside the machine, whose redirect to `127.0.0.1` then lands on
+the device itself.
+
+Signing out does not ask the server to revoke the session. bsky.social
+publishes a revocation endpoint in its authorization server's metadata
+(checked 2026-12-08), but the OAuth library keeps no `revocation_endpoint`
+and builds no revocation request yet. Revoking the DPoP key keeps the
+server's tokens, which are bound to it, from being used from this machine.
+
 Each sign-in makes a new key record and a new session record, and the vault
 keeps a revoked record as a tombstone, so records accumulate by two per
 sign-in. The vault has no delete by design: a tombstone keeps an old record
@@ -191,5 +219,13 @@ stopped after one request; a DID whose handle does not verify, as far as
 its link; and signing out of a session saved before a restart and not yet
 opened, which removes the record at once and wipes the session once the
 keyring is unlocked, after which the account set up again finds nothing
-saved. Each stage stays within 180,000,000 steps. It passed in 90.8 seconds
+saved. Each stage stays within 180,000,000 steps. It passed in 91.2 seconds
 with a peak of 227 MiB.
+
+Desk with Streams signs in end to end in the `account-signin` journey
+(`physical_desktop_acceptance.py --applet account-signin`), over a recorded
+network the composition lends Desk's account (`local_testing/
+account-recorded.f`): Alt+B, a handle typed, a new keyring's passphrase
+twice, the link read from the sheet's rows, the browser's address pasted,
+and the sheet saying the account is signed in until the session's end. It
+passed in 128.6 seconds with a peak of 1,370 MiB.

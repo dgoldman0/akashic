@@ -1857,9 +1857,10 @@ def test_every_single_applet_profile_has_a_journey() -> None:
         # The sandbox check is Desk with the Agent, whose scripted provider
         # asks the sandbox, and Probe, which its autoexec defines.  The
         # keyring check is Desk with Pad, since the keyring is Desk's own,
-        # and the account check Desk with Streams, which asks for it.
+        # and the account checks Desk with Streams, which asks for it.
         applets = {"small-terminal": ("pad",), "keyring": ("pad",), "photo": ("fexp",),
-                   "account": ("streams",), "paste": ("pad",),
+                   "account": ("streams",), "account-signin": ("streams",),
+                   "paste": ("pad",),
                    "damaged": ("fexp",),
                    "observatory": ("observatory", "worlds"),
                    "sandbox": ("agent",)}.get(name, (name,))

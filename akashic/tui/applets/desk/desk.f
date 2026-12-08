@@ -885,6 +885,19 @@ VARIABLE _DESK-ACCOUNT-MODULE    0 _DESK-ACCOUNT-MODULE !
 \ as REQUIRE takes it, from the module source's root; 0 names none.
 : DESK-ACCOUNT-MODULE!  ( xt -- )  _DESK-ACCOUNT-MODULE ! ;
 
+\ DESK-ACCOUNT-NET! ( net -- )  The composition may lend the account a
+\ way to the network of its own, in place of the part's KDOS TLS lease:
+\ a DANET-SIZE record of a context, the HTTP resource's bind and release
+\ callbacks over it, and ( context -- reason|0 ), why no request can go
+\ out now.  0, the default, lends none.
+ 0 CONSTANT DANET-CONTEXT
+ 8 CONSTANT DANET-BIND
+16 CONSTANT DANET-RELEASE
+24 CONSTANT DANET-REFUSAL
+32 CONSTANT DANET-SIZE
+VARIABLE _DESK-ACCOUNT-NET       0 _DESK-ACCOUNT-NET !
+: DESK-ACCOUNT-NET!  ( net -- )  _DESK-ACCOUNT-NET ! ;
+
 : _DESK-ACCOUNT-CALL  ( i*x entry -- j*x )  _DESK-ACCOUNT-PART @ + @ EXECUTE ;
 
 : _DESK-ACCOUNT-SHEET?  ( desc -- flag )

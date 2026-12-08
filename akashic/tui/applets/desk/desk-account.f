@@ -12,7 +12,9 @@
 \  Desk's prompt asks for the handle and for the address the browser
 \  ends on.  A sign-in starts only while Desk's network service runs and
 \  the machine's network has a gateway; otherwise the sheet says which at
-\  once, rather than after a request has waited out its time.
+\  once, rather than after a request has waited out its time.  A
+\  composition that lends the account a network of its own
+\  (DESK-ACCOUNT-NET!) binds its ports and says whether it can reach out.
 \
 \  A session saved before a restart opens as the part loads, once the
 \  keyring is unlocked, and Desk then checks it when the network allows,
@@ -144,18 +146,28 @@ VARIABLE _DAN-VFS
 \ Why no request can go out now, or 0: Desk's external I/O service is not
 \ running, or the machine's network has no gateway, so that every public
 \ host would be sought on the local link and each request would wait out
-\ its time.  An attempt is refused at once for either.
+\ its time.  An attempt is refused at once for either.  A network the
+\ composition lent says for itself.
 : _DA-NETWORK-REFUSAL  ( -- reason | 0 )
     _DESK-XIO-READY? 0= IF ACS-R-NO-SERVICE EXIT THEN
+    _DESK-ACCOUNT-NET @ ?DUP IF
+        DUP DANET-CONTEXT + @ SWAP DANET-REFUSAL + @ EXECUTE EXIT
+    THEN
     GW-IP IP-ZERO? IF ACS-R-NO-ROUTE EXIT THEN
     0 ;
 
 \ Lends the owner Desk's external I/O service, with the part as the owner
-\ the service knows, and the lease's HTTPS ports, once the service is up.
+\ the service knows, and HTTPS ports, once the service is up: the network
+\ the composition lent, or the part's own lease.
 : _DA-BIND  ( da -- )
     DUP _DA.BOUND @ IF DROP EXIT THEN
     _DESK-XIO-READY? 0= IF DROP EXIT THEN
-    >R _DESK-EXTERNAL-IO R@ 1 R@ _DA.LEASE ['] KTLEASE-BIND ['] KTLEASE-RELEASE
+    >R _DESK-EXTERNAL-IO R@ 1
+    _DESK-ACCOUNT-NET @ ?DUP IF
+        DUP DANET-CONTEXT + @ OVER DANET-BIND + @ ROT DANET-RELEASE + @
+    ELSE
+        R@ _DA.LEASE ['] KTLEASE-BIND ['] KTLEASE-RELEASE
+    THEN
     R@ _DA.ACCOUNT ATACCT-BIND! 0= R> _DA.BOUND ! ;
 
 \ Forgets what the person typed.

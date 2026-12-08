@@ -707,9 +707,15 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   case, and opens again when the owner goes on or the passphrase is
   declined.  The owner's
   requests go through Desk's external I/O service, with the part as their
-  owner and a KDOS TLS lease of the part's own for HTTPS ports.  A sign-in
-  does not start while the service is not running or the machine's network
-  has no gateway, since every request would then wait out its time: the
+  owner and a KDOS TLS lease of the part's own for HTTPS ports.  A
+  composition may lend the account a network of its own with
+  `DESK-ACCOUNT-NET!`, a record of a context, the HTTP resource's bind and
+  release callbacks and a word that says why no request can go out now;
+  the part then binds the owner's ports through it, as Desk with Streams'
+  sign-in journey does over a recorded network.  A sign-in
+  does not start while the service is not running or, over the part's own
+  lease, the machine's network has no gateway, since every request would
+  then wait out its time: the
   sheet says at once, as the last attempt's reason, that Desk's network
   service is not running or that the machine is not connected to the
   internet.  A check of the session says the same in a notice.  The part reads
