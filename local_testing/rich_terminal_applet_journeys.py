@@ -5139,6 +5139,13 @@ ACCOUNT_WAITING = "Waiting for the browser"
 ACCOUNT_ADDRESS_LABEL = "Address from the browser:"
 ACCOUNT_ADDRESS_HINT = "paste the whole address"
 ACCOUNT_SIGNED_IN = "Signed in as @alice.example.com until "
+ACCOUNT_SIGN_OUT_ROW = "Sign out"
+# What the sheet says after signing out: the recorded authorization server
+# publishes no revocation endpoint.
+ACCOUNT_SIGNED_OUT_HERE = (
+    "Signed out on this machine. The account's server offers no way to end"
+    " the session from here."
+)
 # The request the recorded network names in its answer to the pushed
 # request carries the request's state, as the link shows it encoded.
 ACCOUNT_REQUEST_URI = "request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A"
@@ -5163,13 +5170,17 @@ class AccountSignInJourney(_AppletJourney):
     redirect with the request's state, the issuer and a code.  Paste the
     address is the action selected, Enter asks for the address, it is
     pasted as the viewer pastes the host's clipboard and entered, and the
-    sheet says the account is signed in, with the session's end.  Escape
-    closes it, on Streams' Timeline.
+    sheet says the account is signed in, with the session's end.  Down
+    selects Sign out and Enter chooses it: the recorded authorization
+    server publishes no revocation endpoint, so the account wipes the
+    session on the machine without asking it, and the sheet opens again
+    saying the account is not signed in and that the server offers no way
+    to end the session.  Escape closes it, on Streams' Timeline.
     """
 
     focus_marker = STREAMS_ALONE_FOCUS_MARKER
     (READY, SHEET, PROMPT, TYPED, KEY_FIRST, KEY_FIRST_TYPED, KEY_AGAIN, KEY_AGAIN_TYPED,
-     LINK, ADDRESS, PASTED, SIGNED_IN, CLOSED) = range(13)
+     LINK, ADDRESS, PASTED, SIGNED_IN, SIGN_OUT, SIGNED_OUT, CLOSED) = range(15)
 
     @property
     def final_stage(self) -> int:
@@ -5205,6 +5216,18 @@ class AccountSignInJourney(_AppletJourney):
                 f"Desk's prompt {label!r} is {'' if prompt.content.masked else 'not '}masked"
             )
         return prompt
+
+    @staticmethod
+    def _selected_row(projection, sheet) -> str | None:
+        """The row selected in the list inside the sheet, or None."""
+
+        for view in projection.semantic_item_view_claims:
+            if (sheet.left <= view.left and view.right <= sheet.right
+                    and sheet.top <= view.top and view.bottom <= sheet.bottom):
+                selected = view.selected
+                if selected is not None:
+                    return selected.fields[0].text
+        return None
 
     @staticmethod
     def _rows(projection, sheet) -> list[str]:
@@ -5319,7 +5342,20 @@ class AccountSignInJourney(_AppletJourney):
             text = "" if sheet is None else _overlay_text(projection, sheet)
             if ACCOUNT_SIGNED_IN not in text:
                 return self._wait(f"the sheet saying {ACCOUNT_SIGNED_IN!r}")
-            return self._step("account-signin-signed-in", "send_key", "escape", self.CLOSED,
+            return self._step("account-signin-signed-in", "send_key", "down", self.SIGN_OUT,
+                              offer, generation, sender)
+        if self.stage == self.SIGN_OUT:
+            sheet = _overlay(projection, ACCOUNT_TITLE)
+            if sheet is None or self._selected_row(projection, sheet) != ACCOUNT_SIGN_OUT_ROW:
+                return self._wait(f"{ACCOUNT_SIGN_OUT_ROW!r} selected in the sheet")
+            return self._step("account-signin-sign-out", "send_key", "enter", self.SIGNED_OUT,
+                              offer, generation, sender)
+        if self.stage == self.SIGNED_OUT:
+            sheet = _overlay(projection, ACCOUNT_TITLE)
+            text = "" if sheet is None else " ".join(_overlay_text(projection, sheet).split())
+            if ACCOUNT_SIGNED_OUT not in text or ACCOUNT_SIGNED_OUT_HERE not in text:
+                return self._wait(f"the sheet saying {ACCOUNT_SIGNED_OUT_HERE!r}")
+            return self._step("account-signin-signed-out", "send_key", "escape", self.CLOSED,
                               offer, generation, sender)
         if _overlay(projection, ACCOUNT_TITLE) is not None:
             return self._wait("the account's sheet closed")

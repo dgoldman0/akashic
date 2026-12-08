@@ -681,7 +681,9 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   does not carry it.
 - **Sheet.** `account-surface.f` is an overlay dialog titled Bluesky.  It
   says what the account is doing and offers what that allows: Sign in when
-  signed out, with the reason the last attempt stopped; Cancel while a
+  signed out, with the reason the last attempt stopped or, after the
+  person signed out, what the account's server did with the request to
+  end the session; Cancel while a
   step is under way; while the browser link waits, the link itself, cut at
   the full width of the sheet's list, then Paste the address from the
   browser, Make a new link and Cancel; and when
@@ -718,7 +720,10 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   then wait out its time: the
   sheet says at once, as the last attempt's reason, that Desk's network
   service is not running or that the machine is not connected to the
-  internet.  A check of the session says the same in a notice.  The part reads
+  internet.  A check of the session says the same in a notice.  Sign out
+  asks the account's server to end the session only while the clock is set
+  and a request can go out; otherwise the sheet says the server was not
+  asked, and the session is wiped on the machine either way.  The part reads
   the wall clock for the owner's calendar instants and does not sign in or
   check while the clock is not set.  At shutdown, once Desk has drained its
   external I/O, the part gives the owner up, before the keyring goes; the

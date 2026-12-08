@@ -17,8 +17,10 @@
 \
 \  Signed in, a check renews the access token when it has lapsed and asks
 \  getSession again; a renewal that fails signs out, as the session's
-\  refresh protocol requires.  Signing out wipes the session and revokes
-\  the DPoP key, so tokens bound to it can no longer be used.
+\  refresh protocol requires.  Signing out asks the session's server to
+\  revoke its access token when the server publishes a way to, then wipes
+\  the session and revokes the DPoP key, so tokens bound to it can no
+\  longer be used, whatever the server answered.
 \
 \  A signed-in account keeps a record in its folder: its DID and handle,
 \  the session's end, and what opening the vault's records again needs.
@@ -50,6 +52,7 @@ REQUIRE oauth-profile-hres.f
 REQUIRE oauth-par-p256.f
 REQUIRE oauth-authorization.f
 REQUIRE oauth-token-p256.f
+REQUIRE oauth-revocation.f
 REQUIRE xrpc-exchange.f
 REQUIRE get-session-response.f
 REQUIRE ../net/external-io.f
@@ -121,7 +124,9 @@ REQUIRE account-vocabulary.f
 264 CONSTANT _ATACC-THEN-CHECK  \ a check asked for while opening
 272 CONSTANT _ATACC-ISSUER-U
 280 CONSTANT _ATACC-DNS         \ a DNS exchange's heap block, while one runs
-288 CONSTANT ATACCT-SIZE
+288 CONSTANT _ATACC-REVOKE      \ signing out at the server: 0 no, 1 ask, 2 retry
+296 CONSTANT _ATACC-REVOKE-UNTIL \ when asking the server gives up, in MS@ time
+304 CONSTANT ATACCT-SIZE
 
 : ATACC.MAGIC        ( account -- field ) _ATACC-MAGIC + ;
 : ATACC.PHASE        ( account -- field ) _ATACC-PHASE + ;
@@ -159,6 +164,8 @@ REQUIRE account-vocabulary.f
 : ATACC.THEN-CHECK   ( account -- field ) _ATACC-THEN-CHECK + ;
 : ATACC.ISSUER-U     ( account -- field ) _ATACC-ISSUER-U + ;
 : ATACC.DNS          ( account -- field ) _ATACC-DNS + ;
+: ATACC.REVOKE       ( account -- field ) _ATACC-REVOKE + ;
+: ATACC.REVOKE-UNTIL ( account -- field ) _ATACC-REVOKE-UNTIL + ;
 
 \ =====================================================================
 \  The heap block a sign-in and a session use
@@ -197,6 +204,7 @@ O2CODE-WORKSPACE-SIZE MAX
 OAUTH2-P256-KEY-DPOP-WORKSPACE-SIZE MAX
 AT-GETSESSION-WORKSPACE-SIZE MAX
 AT-OAUTH-CLIENT-WORKSPACE-SIZE MAX
+AT-OAUTH-REVOKE-WORKSPACE-SIZE MAX
     CONSTANT _ACB-WORK-SIZE
 
 : _ACB-ALIGN  ( offset -- offset' )  7 + -8 AND ;
@@ -224,6 +232,7 @@ DUP CONSTANT _ACB-SESSION-RID RID-SIZE + _ACB-ALIGN
 DUP CONSTANT _ACB-WORK       _ACB-WORK-SIZE + _ACB-ALIGN
 DUP CONSTANT _ACB-PINPUT     AT-OAUTH-PAR-P256-INPUT-SIZE + _ACB-ALIGN
 DUP CONSTANT _ACB-TINPUT     AT-OAUTH-TOKEN-P256-INPUT-SIZE + _ACB-ALIGN
+DUP CONSTANT _ACB-RINPUT     AT-OAUTH-REVOKE-INPUT-SIZE + _ACB-ALIGN
 DUP CONSTANT _ACB-LINK       AT-OAUTH-AUTHORIZATION-URL-CAPACITY + _ACB-ALIGN
 DUP CONSTANT _ACB-OP         XIO-OP-SIZE + _ACB-ALIGN
 DUP CONSTANT _ACB-HSPEC      HRES-SPEC-SIZE + _ACB-ALIGN
@@ -270,6 +279,7 @@ CONSTANT _ACB-SIZE
 : _AC.WORK        ( account -- a ) _ACB-WORK _AC-PART ;
 : _AC.PINPUT      ( account -- a ) _ACB-PINPUT _AC-PART ;
 : _AC.TINPUT      ( account -- a ) _ACB-TINPUT _AC-PART ;
+: _AC.RINPUT      ( account -- a ) _ACB-RINPUT _AC-PART ;
 : _AC.LINK        ( account -- a ) _ACB-LINK _AC-PART ;
 : _AC.OP          ( account -- a ) _ACB-OP _AC-PART ;
 : _AC.HSPEC       ( account -- a ) _ACB-HSPEC _AC-PART ;
@@ -788,31 +798,6 @@ VARIABLE _ACR-U
     DUP _ACO-LOST = SWAP _ACO-STORE = OR IF 0 R@ ATACC.OPEN ! THEN
     R> DROP ;
 
-\ One durable step of signing out per tick, since each seals or revokes a
-\ vault record: remove the account's record, so that a restart finds no
-\ session; open a session not yet opened; wipe the session's sealed
-\ tokens, then revoke the DPoP key so a token still bound to it cannot be
-\ used again, then give the block back.
-: _AC-SIGN-OUT-NEXT  ( account -- )
-    >R
-    R@ ATACC.SAVED @ IF
-        R@ _AC-RECORD-REMOVE  0 R> ATACC.SAVED ! EXIT
-    THEN
-    R@ ATACC.OPEN @ IF R> _AC-OPEN-OUT EXIT THEN
-    R@ ATACC.VAULT-OPEN @ IF
-        R@ ATACC.SESSION-GEN @ ?DUP IF
-            R@ _AC.SESSION O2SESSION-LOGOUT 2DROP
-            0 R@ ATACC.SESSION-GEN ! R> DROP EXIT
-        THEN
-        R@ ATACC.KEY-GEN @ ?DUP IF
-            R@ _AC.KEY-RID SWAP R@ _AC.VAULT CVAULT-REVOKE 2DROP
-            0 R@ ATACC.KEY-GEN ! R> DROP EXIT
-        THEN
-    THEN
-    0 R@ ATACC.SESSION-GEN ! 0 R@ ATACC.KEY-GEN !
-    R@ _AC-BLOCK-DROP
-    ATACCT-SIGNED-OUT R> ATACC.PHASE ! ;
-
 \ Signed out, for REASON: what the sheet shows goes at once, and the
 \ vault's records go over the next ticks.
 : _AC-SIGNED-OUT  ( reason account -- )
@@ -820,6 +805,7 @@ VARIABLE _ACR-U
     0 R@ ATACC.STEP ! 0 R@ ATACC.AFTER ! 0 R@ ATACC.ATTEMPT !
     0 R@ ATACC.LINK-U ! 0 R@ ATACC.HANDLE-U ! 0 R@ ATACC.DID-U !
     0 R@ ATACC.NONCE-U ! 0 R@ ATACC.SESSION-END ! 0 R@ ATACC.THEN-CHECK !
+    0 R@ ATACC.REVOKE ! 0 R@ ATACC.REVOKE-UNTIL !
     R@ ATACC.BLOCK @ IF ATACCT-SIGNING-OUT ELSE ATACCT-SIGNED-OUT THEN
     R> ATACC.PHASE ! ;
 
@@ -857,6 +843,7 @@ VARIABLE _ACR-U
 3 CONSTANT _ACS-TOKEN     \ a token request: a code, or a renewal
 4 CONSTANT _ACS-SESSION   \ getSession, through the XRPC exchange
 5 CONSTANT _ACS-DNS       \ a DNS exchange the identity resolver asked for
+6 CONSTANT _ACS-REVOKE    \ the session's access token, revoked at its server
 
 \ The post's operation callbacks: lease a port for its target, start it,
 \ poll it to its result; give the port back when it is wiped.
@@ -926,7 +913,10 @@ _ACD-ADAPTER-SPAN KDOSDNS-RESPONSE-MAX + 8 + CONSTANT _ACD-SIZE
     THEN
     0 SWAP ATACC.DNS ! ;
 
-\ Configure and submit the step's operation.
+VARIABLE _ACS-UNTIL  \ a deadline the next submit takes, or 0 for a step's
+
+\ Configure and submit the step's operation.  Its deadline is a step's
+\ time from now, unless the caller set _ACS-UNTIL.
 : _AC-SUBMIT  ( context start poll cancel wipe account -- flag )
     _ACS-A !
     _ACS-A @ _AC.OP XIO-OP-INIT
@@ -934,7 +924,7 @@ _ACD-ADAPTER-SPAN KDOSDNS-RESPONSE-MAX + 8 + CONSTANT _ACD-SIZE
     >R >R >R >R >R
     _ACS-A @ ATACC.SERVICE @ _ACS-A @ ATACC.OWNER-ID @
     _ACS-A @ ATACC.OWNER-GEN @ _ACS-A @ ATACC.REQUEST-GEN @
-    MS@ ATACCT-STEP-MS +
+    _ACS-UNTIL @ ?DUP 0= IF MS@ ATACCT-STEP-MS + THEN  0 _ACS-UNTIL !
     R> R> R> R> R>
     _ACS-A @ _AC.OP XIO-OP-CONFIGURE
     ?DUP 0= IF _ACS-A @ ATACC.SERVICE @ _ACS-A @ _AC.OP XIO-SUBMIT THEN
@@ -1582,6 +1572,128 @@ VARIABLE _ACX-U
     R> DROP -1 ;
 
 \ =====================================================================
+\  Signing out: the server first, then this machine
+\ =====================================================================
+\  When the person signs out of a session, its server is first asked to
+\  revoke the session's access token (RFC 7009), as the reference client
+\  does, when the profile found in this run names a revocation endpoint.
+\  It is best effort: one request, and the sole retry a nonce challenge
+\  allows, all within one step's time from when the asking began.  The
+\  session is then wiped and its key revoked whatever the server
+\  answered, and the reason says what the server did.
+
+\ The asking is over, for REASON; the post and its arenas, which carried
+\ the token, are wiped.
+: _AC-REVOKE-END  ( reason account -- )
+    >R R@ ATACC.REASON !  0 R@ ATACC.REVOKE !  0 R@ ATACC.STEP !
+    R> _AC-POST-FRESH ;
+
+: _AC-REVOKE-INPUT  ( account -- )
+    >R
+    R@ _AC.RINPUT AT-OAUTH-REVOKE-INPUT-CLEAR DROP
+    R@ _AC-NOW-S R@ _AC.RINPUT AT-OAUTH-REVOKE-I.IAT !
+    R@ _AC.VAULT R@ _AC.RINPUT AT-OAUTH-REVOKE-I.VAULT !
+    R@ _AC.CONFIG R@ _AC.RINPUT AT-OAUTH-REVOKE-I.CONFIG !
+    R@ _AC.PROFILE R@ _AC.RINPUT AT-OAUTH-REVOKE-I.PROFILE !
+    R@ _AC.SESSION R@ _AC.RINPUT AT-OAUTH-REVOKE-I.SESSION !
+    R@ _AC.NONCE R@ _AC.RINPUT AT-OAUTH-REVOKE-I.NONCE-OWNER !
+    R@ _AC.POST R@ _AC.RINPUT AT-OAUTH-REVOKE-I.POST !
+    R@ _AC.PREQ R@ _AC.RINPUT AT-OAUTH-REVOKE-I.REQUEST-A !
+    _ACB-REQUEST-CAP R@ _AC.RINPUT AT-OAUTH-REVOKE-I.REQUEST-CAP !
+    R@ _AC.PFORM R@ _AC.RINPUT AT-OAUTH-REVOKE-I.FORM-A !
+    _ACB-FORM-CAP R@ _AC.RINPUT AT-OAUTH-REVOKE-I.FORM-CAP !
+    R@ _AC.PRSP R@ _AC.RINPUT AT-OAUTH-REVOKE-I.RESPONSE-A !
+    _ACB-RESPONSE-CAP R> _AC.RINPUT AT-OAUTH-REVOKE-I.RESPONSE-CAP ! ;
+
+\ The next request, or the end of the asking: with no session or key left
+\ to ask with, no port binding, or no profile found in this run, the
+\ server is not asked; a server that publishes no revocation endpoint
+\ cannot be.  While another operation holds the I/O service the request
+\ waits, until the time is spent.
+: _AC-REVOKE-SEND  ( account -- )
+    >R
+    R@ ATACC.REVOKE-UNTIL @ 0= IF
+        MS@ ATACCT-STEP-MS + R@ ATACC.REVOKE-UNTIL !
+    THEN
+    R@ ATACC.VAULT-OPEN @ 0= R@ ATACC.SESSION-GEN @ 0= OR
+    R@ ATACC.KEY-GEN @ 0= OR R@ _AC-BOUND? 0= OR
+    R@ _AC.PROFILE AT-OAUTH-PROFILE-READY? 0= OR IF
+        ATACCT-R-OUT-UNASKED R> _AC-REVOKE-END EXIT
+    THEN
+    R@ _AC.PROFILE AT-OAUTH-PROFILE-REVOCATION-TARGET@ NIP
+    AT-OAUTH-PROFILE-S-OK <> IF ATACCT-R-OUT-NO-ENDPOINT R> _AC-REVOKE-END EXIT THEN
+    \ Time spent before a first request means the server was not asked;
+    \ before the retry, that it refused the first.
+    MS@ R@ ATACC.REVOKE-UNTIL @ - 0< 0= IF
+        R@ ATACC.REVOKE @ 1 = IF ATACCT-R-OUT-UNASKED ELSE ATACCT-R-OUT-REFUSED THEN
+        R> _AC-REVOKE-END EXIT
+    THEN
+    R@ _AC-SERVICE-FREE? 0= IF R> DROP EXIT THEN
+    R@ _AC-POST-FRESH
+    R@ _AC-REVOKE-INPUT
+    R@ _AC.WORK _ACB-WORK-SIZE 0 FILL
+    R@ _AC.RINPUT R@ _AC.WORK AT-OAUTH-REVOKE-BUILD
+    DUP R@ ATACC.DETAIL !
+    IF ATACCT-R-OUT-UNASKED R> _AC-REVOKE-END EXIT THEN
+    _ACS-REVOKE R@ ATACC.STEP !
+    R@ ATACC.REVOKE-UNTIL @ _ACS-UNTIL !
+    R@ ['] _AC-POST-XSTART ['] _AC-POST-XPOLL ['] _AC-POST-XCANCEL
+    ['] _AC-POST-XWIPE R@ _AC-SUBMIT
+    0= IF ATACCT-R-OUT-UNASKED R@ _AC-REVOKE-END THEN
+    R> DROP ;
+
+\ The request has ended.  A first nonce challenge leaves the sole retry,
+\ under the server's new nonce, to the next tick; any other end is the
+\ outcome.
+: _AC-REVOKE-DONE  ( account -- )
+    >R
+    R@ _AC.OP XIOO.STATE @ XIO-STATE-SUCCEEDED = IF
+        R@ _AC.POST R@ _AC.PROFILE R@ _AC.NONCE AT-OAUTH-REVOKE-ACCEPT
+    ELSE
+        AT-OAUTH-REVOKE-O-UNANSWERED
+    THEN
+    R@ _AC-OP-END
+    CASE
+        AT-OAUTH-REVOKE-O-REVOKED OF ATACCT-R-OUT-REVOKED ENDOF
+        AT-OAUTH-REVOKE-O-CHALLENGE OF
+            R@ ATACC.REVOKE @ 1 = IF
+                2 R@ ATACC.REVOKE !  0 R@ ATACC.STEP !  R> DROP EXIT
+            THEN
+            ATACCT-R-OUT-REFUSED
+        ENDOF
+        AT-OAUTH-REVOKE-O-REFUSED OF ATACCT-R-OUT-REFUSED ENDOF
+        >R ATACCT-R-OUT-UNANSWERED R>
+    ENDCASE
+    R> _AC-REVOKE-END ;
+
+\ One step of signing out per tick, since each seals or revokes a vault
+\ record or asks the server: remove the account's record, so that a
+\ restart finds no session; open a session not yet opened; ask its
+\ server to revoke it, when the person signed out; wipe the session's
+\ sealed tokens, then revoke the DPoP key so a token still bound to it
+\ cannot be used again, then give the block back.
+: _AC-SIGN-OUT-NEXT  ( account -- )
+    >R
+    R@ ATACC.SAVED @ IF
+        R@ _AC-RECORD-REMOVE  0 R> ATACC.SAVED ! EXIT
+    THEN
+    R@ ATACC.OPEN @ IF R> _AC-OPEN-OUT EXIT THEN
+    R@ ATACC.REVOKE @ IF R> _AC-REVOKE-SEND EXIT THEN
+    R@ ATACC.VAULT-OPEN @ IF
+        R@ ATACC.SESSION-GEN @ ?DUP IF
+            R@ _AC.SESSION O2SESSION-LOGOUT 2DROP
+            0 R@ ATACC.SESSION-GEN ! R> DROP EXIT
+        THEN
+        R@ ATACC.KEY-GEN @ ?DUP IF
+            R@ _AC.KEY-RID SWAP R@ _AC.VAULT CVAULT-REVOKE 2DROP
+            0 R@ ATACC.KEY-GEN ! R> DROP EXIT
+        THEN
+    THEN
+    0 R@ ATACC.SESSION-GEN ! 0 R@ ATACC.KEY-GEN !
+    R@ _AC-BLOCK-DROP
+    ATACCT-SIGNED-OUT R> ATACC.PHASE ! ;
+
+\ =====================================================================
 \  The public words
 \ =====================================================================
 
@@ -1600,6 +1712,7 @@ VARIABLE _ACX-U
             _ACS-TOKEN OF _AC-TOKEN-DONE ENDOF
             _ACS-SESSION OF _AC-SESSION-DONE ENDOF
             _ACS-DNS OF _AC-DNS-DONE ENDOF
+            _ACS-REVOKE OF _AC-REVOKE-DONE ENDOF
             NIP
         ENDCASE
         -1 EXIT
@@ -1676,11 +1789,20 @@ VARIABLE _ACX-U
     _AC-CHECK-START ATACCT-S-OK ;
 
 \ Sign out, or abandon a sign-in.  Refused while a step runs: cancel
-\ first.
-: ATACCT-SIGN-OUT  ( account -- status )
-    DUP ATACCT-VALID? 0= IF DROP ATACCT-S-INVALID EXIT THEN
-    DUP ATACC.RUNNING @ IF DROP ATACCT-S-BUSY EXIT THEN
-    ATACCT-R-NONE SWAP _AC-SIGNED-OUT ATACCT-S-OK ;
+\ first.  With SERVER? true, a session's server is asked to end it before
+\ it is wiped here; the caller passes false when no request can go out,
+\ and the reason then says the server was not asked.
+: ATACCT-SIGN-OUT  ( server? account -- status )
+    DUP ATACCT-VALID? 0= IF 2DROP ATACCT-S-INVALID EXIT THEN
+    DUP ATACC.RUNNING @ IF 2DROP ATACCT-S-BUSY EXIT THEN
+    DUP ATACC.PHASE @ ATACCT-SIGNING-OUT = IF 2DROP ATACCT-S-OK EXIT THEN
+    >R
+    R@ ATACC.SESSION-GEN @ 0<> R@ ATACC.OPEN @ 0<> OR 0= IF
+        DROP ATACCT-R-NONE R> _AC-SIGNED-OUT ATACCT-S-OK EXIT
+    THEN
+    DUP 0= IF ATACCT-R-OUT-UNASKED ELSE ATACCT-R-NONE THEN R@ _AC-SIGNED-OUT
+    IF 1 R@ ATACC.REVOKE ! THEN
+    R> DROP ATACCT-S-OK ;
 
 \ Stop the step under way.  True once no operation holds the I/O
 \ service; until its cleanup has run the caller asks again.  A sign-in
@@ -1699,6 +1821,7 @@ VARIABLE _ACX-U
             DUP _AC.XRPC AT-XRPC-EXCHANGE-UNBIND DROP
         THEN
         DUP _AC-OP-END
+        DUP ATACC.STEP @ _ACS-REVOKE = IF ATACCT-R-OUT-UNANSWERED OVER _AC-REVOKE-END THEN
     THEN
     DUP ATACC.PHASE @ DUP ATACCT-SIGNED-IN = OVER ATACCT-SIGNED-OUT = OR
     SWAP ATACCT-SIGNING-OUT = OR IF DROP -1 EXIT THEN

@@ -21,7 +21,8 @@ The owner composes the AT OAuth library: identity and
 discovery over HTTP resources, PAR with a durable P-256 DPoP key, the
 authorization link, the authorization transaction's callback checks, the
 token exchange and its refresh, grant admission, the durable session in the
-credential vault, and getSession over the XRPC exchange. A signed-in account
+credential vault, getSession over the XRPC exchange, and the token's
+revocation at the server when the person signs out. A signed-in account
 keeps a record in its folder, so that after a restart it opens its session
 again with nothing asked but the keyring's passphrase.
 
@@ -62,7 +63,7 @@ an entry that skips the state and issuer checks.
 
 ```forth
 ATACCT-CHECK     ( now-ms account -- status )
-ATACCT-SIGN-OUT  ( account -- status )
+ATACCT-SIGN-OUT  ( server? account -- status )
 ATACCT-CANCEL    ( account -- idle? )
 ```
 
@@ -74,10 +75,31 @@ the account signs out with `ATACCT-R-RENEWAL`, as the protocol requires. An
 untrusted public client's session lasts at most two weeks: a check after
 `SESSION-END@` signs out with `ATACCT-R-ENDED`.
 
-Signing out wipes the session's sealed tokens and then revokes the DPoP key,
-so a token the server still holds, bound to that key, can no longer be used.
-A sign-in that fails after its key was made revokes the key the same way.
-Server-side revocation is not used.
+Signing out first asks the session's server to revoke its access token, as
+the AT Protocol reference client does: a form POST of the token and the
+`client_id` to the revocation endpoint (RFC 7009) that the authorization
+server's metadata names, with a DPoP proof under the server's nonce and no
+Authorization header ([oauth-revocation.md](oauth-revocation.md)). It is
+best effort. An answer that is a nonce challenge gets the sole retry under
+the new nonce, and the asking gives up once a step's time, 30 seconds, has
+passed since it began. The session's sealed tokens are then wiped and the
+DPoP key revoked, whatever the server answered, so a token the server still
+holds, bound to that key, can no longer be used from this machine. RFC 7009
+lets a server that revokes an access token keep its refresh token; a public
+client's refresh token is bound to the same key (RFC 9449), so it cannot be
+used from here either.
+
+The reason then says what the server did: `OUT-REVOKED` when it answered
+200, which RFC 7009 gives for a token it revoked and for one it no longer
+held; `OUT-REFUSED` for any other answer; `OUT-UNANSWERED` when no answer
+came; `OUT-NO-ENDPOINT` when its metadata names no revocation endpoint; and
+`OUT-UNASKED` when it was not asked, because the caller passed false for
+`SERVER?` (Desk does while the clock is not set or no request can go out),
+the session was opened after a restart and this run has not found its
+servers again, or the request could not be made. The owner's own
+sign-outs, after a refused renewal, at the session's end or for a lost
+session, do not ask the server, and a sign-in that fails after its key was
+made revokes the key without asking it.
 
 `CANCEL` stops the step under way: a sign-in is abandoned, a renewal whose
 token was already lent signs out, a claim not yet lent is aborted, and a
@@ -118,7 +140,8 @@ is lost. A handle that changed is written to the record.
 Signing out removes the record first, so a restart finds no session. A
 session not yet opened is then opened, waiting for the keyring if it must,
 so that its sealed tokens can be wiped and its key revoked; one that cannot
-be opened is left in the vault as it is.
+be opened is left in the vault as it is. Its server is not asked, since no
+check has found it again.
 
 ## The caller's part
 
@@ -173,8 +196,11 @@ heap.
 last attempt stopped: `NOT-FOUND`, `SERVER`, `NETWORK`, `DECLINED`, `GRANT`
 (the server granted another account than the one asked for, or less than
 `atproto`), `RENEWAL`, `ANSWER`, `STORE`, `LOCKED`, `MEMORY`, `ENDED` and
-`LOST` (a session saved before a restart could not be opened).
-`ATACC.DETAIL` keeps the lower status of the last failure for diagnosis.
+`LOST` (a session saved before a restart could not be opened). After the
+person signs out of a session, the reason says what its server did:
+`OUT-REVOKED`, `OUT-REFUSED`, `OUT-UNANSWERED`, `OUT-NO-ENDPOINT` or
+`OUT-UNASKED` (see above). `ATACC.DETAIL` keeps the lower status of the
+last failure for diagnosis.
 
 ## Not yet
 
@@ -184,12 +210,6 @@ viewer copies the link from the screen and pastes the address into Desk's
 prompt. A device has no browser beside it, so sign-in on hardware waits for
 a browser inside the machine, whose redirect to `127.0.0.1` then lands on
 the device itself.
-
-Signing out does not ask the server to revoke the session. bsky.social
-publishes a revocation endpoint in its authorization server's metadata
-(checked 2026-12-08), but the OAuth library keeps no `revocation_endpoint`
-and builds no revocation request yet. Revoking the DPoP key keeps the
-server's tokens, which are bound to it, from being used from this machine.
 
 Each sign-in makes a new key record and a new session record, and the vault
 keeps a revoked record as a tombstone, so records accumulate by two per
@@ -218,14 +238,23 @@ out and removes the record; a handle whose HTTPS address knows no account,
 stopped after one request; a DID whose handle does not verify, as far as
 its link; and signing out of a session saved before a restart and not yet
 opened, which removes the record at once and wipes the session once the
-keyring is unlocked, after which the account set up again finds nothing
-saved. Each stage stays within 180,000,000 steps. It passed in 91.2 seconds
-with a peak of 227 MiB.
+keyring is unlocked without asking the server, after which the account set
+up again finds nothing saved. Signing out of a signed-in session asks its
+server first: after a nonce challenge the server takes the retry, both
+requests carrying the access token, the `client_id` and a proof made for
+the endpoint with no `ath`, sent before the session is wiped; a server that
+refuses with 503 and one that closes the connection without an answer are
+each asked once, and signing out goes on; a server whose metadata names no
+revocation endpoint is not asked. Each stage stays within 180,000,000
+steps. It passed in 141.3 seconds with a peak of 227 MiB.
 
 Desk with Streams signs in end to end in the `account-signin` journey
 (`physical_desktop_acceptance.py --applet account-signin`), over a recorded
 network the composition lends Desk's account (`local_testing/
 account-recorded.f`): Alt+B, a handle typed, a new keyring's passphrase
 twice, the link read from the sheet's rows, the browser's address pasted,
-and the sheet saying the account is signed in until the session's end. It
-passed in 128.6 seconds with a peak of 1,370 MiB.
+the sheet saying the account is signed in until the session's end, then
+Sign out, which the recorded authorization server, publishing no
+revocation endpoint, is not asked about, and the sheet saying the account
+is signed out on this machine and that the server offers no way to end the
+session. It passed in 142.5 seconds with a peak of 1,371 MiB.

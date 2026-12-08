@@ -26,6 +26,7 @@ listed JSON type:
 | `authorization_endpoint` | nonempty string |
 | `token_endpoint` | nonempty string |
 | `pushed_authorization_request_endpoint` | nonempty string |
+| `revocation_endpoint` | nonempty string |
 | `require_pushed_authorization_requests` | boolean |
 | `response_types_supported` | array of nonempty strings |
 | `grant_types_supported` | array of nonempty strings |
@@ -74,6 +75,8 @@ OAUTH2-METADATA-AUTHORIZATION-ENDPOINT@
                                      ( metadata -- a u status )
 OAUTH2-METADATA-TOKEN-ENDPOINT@    ( metadata -- a u status )
 OAUTH2-METADATA-PAR-ENDPOINT@      ( metadata -- a u status )
+OAUTH2-METADATA-REVOCATION-ENDPOINT@
+                                     ( metadata -- a u status )
 
 OAUTH2-METADATA-TOKEN-AUTH-COUNT@  ( metadata -- count status )
 OAUTH2-METADATA-TOKEN-AUTH@        ( index metadata -- a u status )
@@ -123,6 +126,7 @@ remains caller-owned and may be cleared or discarded directly.
 | `OAUTH2-METADATA-P-AUTHORIZATION-RESPONSE-ISS` | `authorization_response_iss_parameter_supported` |
 | `OAUTH2-METADATA-P-REQUIRE-REQUEST-URI-REGISTRATION` | `require_request_uri_registration` |
 | `OAUTH2-METADATA-P-CLIENT-ID-METADATA-DOCUMENT` | `client_id_metadata_document_supported` |
+| `OAUTH2-METADATA-P-REVOCATION-ENDPOINT` | `revocation_endpoint` |
 
 `OAUTH2-METADATA-FLAGS@` reports validated values without imposing client
 policy:

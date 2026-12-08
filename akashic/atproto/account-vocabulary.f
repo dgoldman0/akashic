@@ -41,3 +41,10 @@ PROVIDED akashic-at-acct-vocab
 10 CONSTANT ATACCT-R-MEMORY      \ no memory
 11 CONSTANT ATACCT-R-ENDED       \ the two-week session ended
 12 CONSTANT ATACCT-R-LOST        \ a saved session could not be opened
+\ What signing out found at the session's server; this machine wipes the
+\ session and revokes its key whatever the server did.
+13 CONSTANT ATACCT-R-OUT-REVOKED      \ the server took the revocation
+14 CONSTANT ATACCT-R-OUT-REFUSED      \ the server refused it
+15 CONSTANT ATACCT-R-OUT-UNANSWERED   \ no answer came in a step's time
+16 CONSTANT ATACCT-R-OUT-NO-ENDPOINT  \ the server publishes no endpoint
+17 CONSTANT ATACCT-R-OUT-UNASKED      \ the server was not asked

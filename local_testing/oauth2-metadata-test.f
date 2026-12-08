@@ -96,6 +96,10 @@ CREATE _o2mdt-work     OAUTH2-METADATA-WORKSPACE-SIZE ALLOT
     S" pushed_authorization_request_endpoint" _o2mdt-key
     S" https://auth.example/par" _o2mdt-string ;
 
+: _o2mdt-revocation  ( -- )
+    S" revocation_endpoint" _o2mdt-key
+    S" https://auth.example/revoke" _o2mdt-string ;
+
 : _o2mdt-response-code  ( -- )
     S" response_types_supported" _o2mdt-key
     _o2mdt-lbracket
@@ -146,6 +150,7 @@ CREATE _o2mdt-work     OAUTH2-METADATA-WORKSPACE-SIZE ALLOT
     _o2mdt-authorization _o2mdt-comma
     _o2mdt-token _o2mdt-comma
     _o2mdt-par _o2mdt-comma
+    _o2mdt-revocation _o2mdt-comma
     S" require_pushed_authorization_requests" _o2mdt-key
         S" true" _o2mdt-text _o2mdt-comma
     _o2mdt-response-code _o2mdt-comma
@@ -239,6 +244,10 @@ CREATE _o2mdt-work     OAUTH2-METADATA-WORKSPACE-SIZE ALLOT
         OAUTH2-METADATA-S-OK _o2mdt-status
         S" https://auth.example/token" 2SWAP
         COMPARE 0= _o2mdt-assert
+    _o2mdt-result OAUTH2-METADATA-REVOCATION-ENDPOINT@
+        OAUTH2-METADATA-S-OK _o2mdt-status
+        S" https://auth.example/revoke" 2SWAP
+        COMPARE 0= _o2mdt-assert
 
     _o2mdt-result OAUTH2-METADATA-TOKEN-AUTH-COUNT@
         OAUTH2-METADATA-S-OK _o2mdt-status
@@ -289,6 +298,9 @@ CREATE _o2mdt-work     OAUTH2-METADATA-WORKSPACE-SIZE ALLOT
     _o2mdt-result OAUTH2-METADATA-TOKEN-ENDPOINT@
         OAUTH2-METADATA-S-MISSING _o2mdt-status
         OR 0= _o2mdt-assert
+    _o2mdt-result OAUTH2-METADATA-REVOCATION-ENDPOINT@
+        OAUTH2-METADATA-S-MISSING _o2mdt-status
+        OR 0= _o2mdt-assert
     S" none" _o2mdt-result
         OAUTH2-METADATA-TOKEN-AUTH-METHOD?
         OAUTH2-METADATA-S-MISSING _o2mdt-status
@@ -327,6 +339,18 @@ CREATE _o2mdt-work     OAUTH2-METADATA-WORKSPACE-SIZE ALLOT
     S" token_endpoint" _o2mdt-key S" null" _o2mdt-text
     _o2mdt-rbrace
     OAUTH2-METADATA-S-TYPE _o2mdt-expect-failure
+
+    _o2mdt-reset _o2mdt-lbrace
+    _o2mdt-issuer _o2mdt-comma
+    S" revocation_endpoint" _o2mdt-key S" 7" _o2mdt-text
+    _o2mdt-rbrace
+    OAUTH2-METADATA-S-TYPE _o2mdt-expect-failure
+
+    _o2mdt-reset _o2mdt-lbrace
+    _o2mdt-issuer _o2mdt-comma
+    S" revocation_endpoint" _o2mdt-key 0 0 _o2mdt-string
+    _o2mdt-rbrace
+    OAUTH2-METADATA-S-VALUE _o2mdt-expect-failure
 
     _o2mdt-reset _o2mdt-lbrace
     _o2mdt-issuer _o2mdt-comma

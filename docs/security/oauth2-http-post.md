@@ -66,8 +66,9 @@ body, nonce, HTTP, and semantic-result accessors in `RESULT` or quarantined
 
 ## Lifecycle
 
-Start either a PAR-style operation, whose expected success status is `201`,
-or a token-style operation, whose expected status is `200`:
+Start a PAR-style operation, whose expected success status is `201`, a
+token-style operation, whose expected status is `200`, or a token
+revocation (RFC 7009), whose expected status is also `200`:
 
 ```forth
 OAUTH2-HTTP-POST-KIND-TOKEN post OAUTH2-HTTP-POST-BEGIN
@@ -166,6 +167,11 @@ valid singleton `application/json` content type; media parameter names must
 be unique case-insensitively. Expected status publishes `O-SUCCESS`, while
 `400` or `401` publishes `O-OAUTH-ERROR`. Other statuses remain `O-HTTP`;
 3xx is retained as a redirect result but is never followed.
+
+A revocation's `200` is the exception: RFC 7009 conveys the whole answer in
+the status, so once the headers pass hardening, `200` publishes
+`O-SUCCESS` whatever the body holds, including nothing, and whatever its
+media type. Its `400` and `401` are OAuth-error candidates as above.
 
 This layer validates the media envelope, not the JSON schema. PAR, token, and
 OAuth error decoders consume the retained body separately.

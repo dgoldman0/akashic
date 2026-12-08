@@ -18,7 +18,10 @@
 \
 \  A session saved before a restart opens as the part loads, once the
 \  keyring is unlocked, and Desk then checks it when the network allows,
-\  so that after a restart only the passphrase is asked.
+\  so that after a restart only the passphrase is asked.  Signing out
+\  asks the account's server to end the session when the clock is set
+\  and the network allows; the session is wiped on the machine either
+\  way.
 \
 \  The owner steps in each of Desk's ticks.  The sheet carries no action
 \  out itself: what the person chose is done once it has closed, and the
@@ -323,7 +326,9 @@ VARIABLE _DAV-CHANGED
             -1 SWAP _DA.REOPEN !
         ENDOF
         ACS-SIGN-OUT OF
-            DUP _DA.ACCOUNT ATACCT-SIGN-OUT ATACCT-S-OK <> IF
+            DUP _DA-BIND
+            DT-CLOCK-VALID? _DA-NETWORK-REFUSAL 0= AND
+            OVER _DA.ACCOUNT ATACCT-SIGN-OUT ATACCT-S-OK <> IF
                 S" The account is busy; try again in a moment" _DA-ERROR
             THEN
             -1 SWAP _DA.REOPEN !

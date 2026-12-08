@@ -98,6 +98,13 @@ Each endpoint must independently parse as an admitted HTTPS target. OAuth does
 not require the authorization, token, and PAR endpoints to share the issuer's
 origin, so this layer does not impose that restriction.
 
+The token revocation endpoint (RFC 7009) is optional: the AT Protocol OAuth
+specification does not name it, and bsky.social publishes one (checked
+2026-12-08). A server that publishes `revocation_endpoint` has it parsed as
+the required endpoints are, and one that does not parse fails the profile
+with `S-ENDPOINT`. A server that publishes none leaves the profile ready
+without one.
+
 ## Accessors
 
 Identity accessors become available after `BEGIN`:
@@ -115,8 +122,10 @@ binding:
 - `AT-OAUTH-PROFILE-AUTHORIZATION-SERVER-METADATA-TARGET@`
 
 The authorization, token, and PAR target accessors become available only in
-`READY`. All returned strings and targets are borrowed from the profile and
-remain valid until reinitialization or wipe.
+`READY`, as does `AT-OAUTH-PROFILE-REVOCATION-TARGET@`, which answers 0 and
+`AT-OAUTH-PROFILE-S-ABSENT` when the server publishes no revocation endpoint.
+All returned strings and targets are borrowed from the profile and remain
+valid until reinitialization or wipe.
 
 ## HTTP-resource composition
 

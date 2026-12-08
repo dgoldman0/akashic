@@ -568,6 +568,12 @@ def _assert_source_contracts() -> None:
     assert "400" in _word_body(source, "_O2HP-OAUTH-CANDIDATE?")
     assert "401" in _word_body(source, "_O2HP-OAUTH-CANDIDATE?")
     assert "OAUTH2-HTTP-POST-D-BODY-EMPTY" in admit
+    assert admit.index("_O2HP-HEADER-HARDEN") < admit.index(
+        "OAUTH2-HTTP-POST-KIND-REVOCATION"
+    )
+    assert admit.index("OAUTH2-HTTP-POST-KIND-REVOCATION") < admit.index(
+        "_O2HP-OAUTH-CANDIDATE?"
+    )
     assert "_O2HP-MEDIA-DETAIL" in admit
 
     terminal = _word_body(source, "_O2HP-HANDLE-HBUF-TERMINAL")
@@ -595,11 +601,13 @@ def _assert_source_contracts() -> None:
         "_o2hpt-test-http-outcomes",
         "_o2hpt-test-media-outcomes",
         "_o2hpt-test-nonce-outcomes",
+        "_o2hpt-test-revocation",
         "_o2hpt-test-descriptor-invariants",
         "_o2hpt-test-alias-and-cancel",
         "_o2hpt-test-partial-send",
         "_o2hpt-test-cleanup-finalize",
         "OAUTH2-HTTP-POST-KIND-TOKEN",
+        "OAUTH2-HTTP-POST-KIND-REVOCATION",
         'S" grant_type"',
         'S" authorization_code"',
         'S" code"',

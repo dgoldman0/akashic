@@ -12,9 +12,12 @@
 \ folder, as across a restart: it opens the saved session once the keyring
 \ is unlocked, finds the account's servers again for a renewal, signs out
 \ when the session's two weeks are over, and signs out of a session it has
-\ not yet opened.  Every name, token and key is synthetic.  The transport seam wires
-\ each TLS adapter's port to the scripted server below; the crypto seam
-\ makes deterministic proofs.
+\ not yet opened.  Signing out of a session asks the server to revoke its
+\ access token first: after a nonce challenge the server takes it; it
+\ refuses; it closes the connection without an answer; and a server that
+\ publishes no revocation endpoint is not asked.  Every name, token and
+\ key is synthetic.  The transport seam wires each TLS adapter's port to
+\ the scripted server below; the crypto seam makes deterministic proofs.
 
 REQUIRE at-xrpc-auth-read-test.f
 
@@ -104,6 +107,14 @@ VARIABLE _acv-requests
 VARIABLE _acv-mark
 \ The session's end before a restart.
 VARIABLE _acv-end
+\ The revocation endpoint: 0 meets a first request with a nonce challenge
+\ and takes the retry; 1 refuses with 503; 2 closes the connection with
+\ no answer.  The requests it saw, whether each was as the reference
+\ client sends one, and whether the metadata leaves the endpoint out.
+VARIABLE _acv-revoke-mode
+VARIABLE _acv-revoke-count
+VARIABLE _acv-revoke-ok
+VARIABLE _acv-no-revocation
 
 : _acv-did$  ( -- a u )  S" did:plc:abcdefghijklmnopqrstuvwx" ;
 
@@ -189,8 +200,14 @@ VARIABLE _acv-end
 : _acv-route-rmeta  ( -- )
     _atopt-rmeta-defaults _atopt-build-rmeta _acv-ok-json ;
 
+\ The authorization server publishes a revocation endpoint, as bsky.social
+\ does, unless a stage leaves it out.
 : _acv-route-asmeta  ( -- )
-    _atopt-as-defaults _atopt-build-asmeta _acv-ok-json ;
+    _atopt-as-defaults
+    _acv-no-revocation @ 0= IF
+        S" https://auth.example/revoke" _atopt-revocation-u ! _atopt-revocation-a !
+    THEN
+    _atopt-build-asmeta _acv-ok-json ;
 
 \ The authorization transaction's state, from the request's form.
 : _acv-capture-state  ( -- )
@@ -258,6 +275,39 @@ VARIABLE _acv-end
     _atopt-rbrace
     S" pds-nonce-1" _acv-nonce! _acv-ok-json ;
 
+\ A revocation request as the reference client sends one: the session's
+\ access token and the client in the form, a DPoP proof made for the
+\ endpoint under NONCE with no ath, and no Authorization, while the
+\ session is still held.  The crypto seam keeps the last proof's input.
+: _acv-revoke-request?  ( nonce-a nonce-u -- flag )
+    _O2PKD-DPOP-NONCE-A @ _O2PKD-DPOP-NONCE-U @ COMPARE 0=
+    S" token=access-1&client_id=http%3A%2F%2Flocalhost%3Fscope%3Datproto%2520transition%253Ageneric"
+    _acv-has? AND
+    S" DPoP: deterministic-dpop-proof" _acv-has? AND
+    S" Authorization:" _acv-has? 0= AND
+    _O2PKD-DPOP-HTM-A @ _O2PKD-DPOP-HTM-U @ S" POST" COMPARE 0= AND
+    _O2PKD-DPOP-HTU-A @ _O2PKD-DPOP-HTU-U @ S" https://auth.example/revoke"
+    COMPARE 0= AND
+    _O2PKD-DPOP-TOKEN-U @ 0= AND
+    _acv-account ATACC.SESSION-GEN @ 0<> AND ;
+
+\ The first request carries the nonce the token's grant left; a retry,
+\ the one the challenge set.
+: _acv-route-revoke  ( -- )
+    1 _acv-revoke-count +!
+    _acv-revoke-count @ 1 = IF S" token-nonce-2" ELSE S" revoke-nonce-1" THEN
+    _acv-revoke-request? 0= IF 0 _acv-revoke-ok ! THEN
+    _atopt-reset-body
+    _acv-revoke-mode @ 2 = IF 0 _acv-rsp-u ! 0 _acv-rsp-pos ! EXIT THEN
+    _acv-revoke-mode @ 1 = IF
+        S" HTTP/1.1 503 Service Unavailable" S" text/plain" _acv-respond EXIT
+    THEN
+    _acv-revoke-count @ 1 = IF
+        S" use_dpop_nonce" _acv-error-body S" revoke-nonce-1" _acv-nonce!
+        S" HTTP/1.1 400 Bad Request" S" application/json" _acv-respond EXIT
+    THEN
+    S" HTTP/1.1 200 OK" S" application/json" _acv-respond ;
+
 : _acv-route  ( -- )
     -1 _acv-routed !  1 _acv-requests +!
     S" GET /.well-known/atproto-did " _acv-has? IF _acv-route-handle EXIT THEN
@@ -270,6 +320,7 @@ VARIABLE _acv-end
     THEN
     S" POST /par " _acv-has? IF _acv-route-par EXIT THEN
     S" POST /token " _acv-has? IF _acv-route-token EXIT THEN
+    S" POST /revoke " _acv-has? IF _acv-route-revoke EXIT THEN
     S" GET /xrpc/com.atproto.server.getSession " _acv-has? IF
         _acv-route-session EXIT
     THEN
@@ -438,6 +489,7 @@ VARIABLE _acv-answer-u
     _acv-service XIO-SERVICE-INIT XIO-S-OK _acv-status
     ['] _acv-wire ACVT-WIRE-XT !
     ['] _acv-dns ACVT-DNS-XT !  0 _acv-dns-mode !
+    0 _acv-revoke-mode !  0 _acv-revoke-count !  0 _acv-no-revocation !
     \ The machine signs in first with no keyring yet: the keyring is
     \ opened again over a file that is not there.
     _atxr-keyring @ KEYRING-FINI
@@ -703,7 +755,8 @@ VARIABLE _acv-answer-u
     _atxr-keyring @ KEYRING-LOCK
     _acv-again
     _acv-account ATACCT-PHASE@ ATACCT-OPENING = _acv-assert
-    _acv-account ATACCT-SIGN-OUT ATACCT-S-OK _acv-status
+    0 _acv-revoke-count !
+    -1 _acv-account ATACCT-SIGN-OUT ATACCT-S-OK _acv-status
     _acv-account ATACCT-PHASE@ ATACCT-SIGNING-OUT = _acv-assert
     _acv-account ATACCT-HANDLE$ NIP 0= _acv-assert
     ['] _acv-wants-keyring? _acv-until _acv-assert
@@ -722,14 +775,90 @@ VARIABLE _acv-answer-u
     ['] _acv-logged-out? _acv-until _acv-assert
     _acv-stack ;
 
-\ Signed out; set up again, the account finds nothing saved.
+\ Signed out; its server was not asked, since this run never found it.
+\ Set up again, the account finds nothing saved.
 : _ACV-RESTART-SIGNED-OUT  ( -- )
     ATACCT-SIGNED-OUT _acv-run _acv-assert
-    _acv-account ATACCT-REASON@ ATACCT-R-NONE = _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-OUT-UNASKED = _acv-assert
+    _acv-revoke-count @ 0= _acv-assert
     _acv-again
     _acv-account ATACCT-PHASE@ ATACCT-SIGNED-OUT = _acv-assert
     _acv-account ATACC.BLOCK @ 0= _acv-assert
     _acv-stack ;
+
+\ Signing out of a session asks its server first, before the session is
+\ wiped here.  The asking is over once no request runs or is left.
+: _acv-asked?  ( -- flag )
+    _acv-account ATACC.REVOKE @ 0= _acv-account ATACCT-BUSY? 0= AND ;
+
+: _acv-sign-out  ( mode -- )
+    _acv-revoke-mode !  0 _acv-revoke-count !  -1 _acv-revoke-ok !
+    -1 _acv-account ATACCT-SIGN-OUT ATACCT-S-OK _acv-status
+    _acv-account ATACCT-PHASE@ ATACCT-SIGNING-OUT = _acv-assert
+    ['] _acv-asked? _acv-until _acv-assert
+    _acv-account ATACCT-PHASE@ ATACCT-SIGNING-OUT = _acv-assert
+    _acv-account ATACC.SESSION-GEN @ 0<> _acv-assert ;
+
+\ The first request meets the nonce challenge; the retry under the new
+\ nonce is taken.  Both carried the token, the client and the proof.
+: _ACV-REVOKED  ( -- )
+    0 _acv-sign-out
+    _acv-revoke-count @ 2 = _acv-assert
+    _acv-revoke-ok @ _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-OUT-REVOKED = _acv-assert
+    _acv-stack ;
+
+\ Then the session is wiped and the key revoked, as without the server.
+: _acv-out-done  ( reason -- )
+    ['] _acv-wiped? _acv-until _acv-assert
+    _acv-account ATACCT-REASON@ = _acv-assert ;
+
+: _ACV-REVOKED-WIPED  ( -- )  ATACCT-R-OUT-REVOKED _acv-out-done _acv-stack ;
+
+: _acv-signed-out  ( reason -- )
+    ATACCT-SIGNED-OUT _acv-run _acv-assert
+    _acv-account ATACCT-REASON@ = _acv-assert
+    _acv-record? 0= _acv-assert
+    _acv-account ATACC.BLOCK @ 0= _acv-assert ;
+
+: _ACV-REVOKED-OUT  ( -- )  ATACCT-R-OUT-REVOKED _acv-signed-out _acv-stack ;
+
+\ A server that refuses is asked once; signing out goes on.
+: _ACV-REVOKE-REFUSED  ( -- )
+    1 _acv-sign-out
+    _acv-revoke-count @ 1 = _acv-assert
+    _acv-revoke-ok @ _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-OUT-REFUSED = _acv-assert
+    _acv-stack ;
+
+: _ACV-REFUSED-WIPED  ( -- )  ATACCT-R-OUT-REFUSED _acv-out-done _acv-stack ;
+: _ACV-REFUSED-SIGNED-OUT  ( -- )  ATACCT-R-OUT-REFUSED _acv-signed-out _acv-stack ;
+
+\ A server that closes the connection without an answer: signing out goes
+\ on, and says no answer came.
+: _ACV-REVOKE-SILENT  ( -- )
+    2 _acv-sign-out
+    _acv-revoke-count @ 1 = _acv-assert
+    _acv-revoke-ok @ _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-OUT-UNANSWERED = _acv-assert
+    0 _acv-revoke-mode !
+    _acv-stack ;
+
+: _ACV-SILENT-WIPED  ( -- )  ATACCT-R-OUT-UNANSWERED _acv-out-done _acv-stack ;
+: _ACV-SILENT-SIGNED-OUT  ( -- )  ATACCT-R-OUT-UNANSWERED _acv-signed-out _acv-stack ;
+
+\ A server whose metadata names no revocation endpoint is not asked.
+: _ACV-NE-LINK  ( -- )  -1 _acv-no-revocation !  _ACV-LINK ;
+
+: _ACV-NO-ENDPOINT  ( -- )
+    0 _acv-sign-out
+    _acv-revoke-count @ 0= _acv-assert
+    _acv-account ATACCT-REASON@ ATACCT-R-OUT-NO-ENDPOINT = _acv-assert
+    0 _acv-no-revocation !
+    _acv-stack ;
+
+: _ACV-NE-WIPED  ( -- )  ATACCT-R-OUT-NO-ENDPOINT _acv-out-done _acv-stack ;
+: _ACV-NE-SIGNED-OUT  ( -- )  ATACCT-R-OUT-NO-ENDPOINT _acv-signed-out _acv-stack ;
 
 \ A handle whose HTTPS address knows no account stops the sign-in with no
 \ account found, its address asked once.

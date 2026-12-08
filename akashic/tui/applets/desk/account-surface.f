@@ -48,7 +48,10 @@
 \  reason is the owner's, or one of Desk's own for an attempt it refuses
 \  before the owner starts it: ACS-R-NO-SERVICE, while Desk's network
 \  service is not running, and ACS-R-NO-ROUTE, while the machine's
-\  network has no way out to a public host.
+\  network has no way out to a public host.  After the person signs out,
+\  the reason says what the account's server did with the request to
+\  end the session, and the sheet says it as it is, not as an attempt
+\  that stopped.
 \  The actions: ACS-NONE, after Escape, then ACS-SIGN-IN, ACS-PASTE,
 \  ACS-NEW-LINK, ACS-CANCEL, ACS-CHECK and ACS-SIGN-OUT.
 \ =====================================================================
@@ -190,8 +193,22 @@ REQUIRE ../../../atproto/account-vocabulary.f
         ATACCT-R-ENDED OF S" The two-week session ended." ENDOF
         ATACCT-R-LOST OF
             S" The session saved before the restart could not be opened, so it was signed out." ENDOF
+        ATACCT-R-OUT-REVOKED OF
+            S" Signed out. The account's server accepted the request to end the session." ENDOF
+        ATACCT-R-OUT-REFUSED OF
+            S" Signed out on this machine. The account's server refused the request to end the session." ENDOF
+        ATACCT-R-OUT-UNANSWERED OF
+            S" Signed out on this machine. The account's server did not answer the request to end the session." ENDOF
+        ATACCT-R-OUT-NO-ENDPOINT OF
+            S" Signed out on this machine. The account's server offers no way to end the session from here." ENDOF
+        ATACCT-R-OUT-UNASKED OF
+            S" Signed out on this machine. The account's server was not asked to end the session." ENDOF
         >R 0 0 R>
     ENDCASE ;
+
+\ Whether REASON tells what signing out found at the server.
+: _ACS-OUT-REASON?  ( reason -- flag )
+    ATACCT-R-OUT-REVOKED ATACCT-R-OUT-UNASKED 1+ WITHIN ;
 
 : _ACS-HINT$  ( -- a u ) S" Up/Down choose  Enter select  Esc close" ;
 
@@ -329,7 +346,10 @@ VARIABLE _ACF-A
     R@ ACSV.PHASE @ CASE
         ATACCT-SIGNED-OUT OF
             R@ ACSV.REASON @ ACS-REASON$ DUP IF
-                S" The last attempt stopped:" _ACS-PROSE _ACS-PROSE
+                R@ ACSV.REASON @ _ACS-OUT-REASON? 0= IF
+                    S" The last attempt stopped:" _ACS-PROSE
+                THEN
+                _ACS-PROSE
             ELSE 2DROP THEN
         ENDOF
         ATACCT-WAITING OF

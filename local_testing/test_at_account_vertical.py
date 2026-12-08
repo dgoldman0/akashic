@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Qualify the Bluesky account owner: a localhost OAuth client's sign-in,
-check, renewal and sign-out, and a saved session opened again across a
-restart, and a handle that only DNS verifies, end to end over a scripted
-network."""
+check, renewal and sign-out, a saved session opened again across a
+restart, a handle that only DNS verifies, and signing out at the server,
+end to end over a scripted network."""
 
 from __future__ import annotations
 
@@ -276,6 +276,26 @@ RUNTIME_STAGES = (
     ("restart-out", "_ACV-RESTART-OUT", "AT ACCOUNT SIGN OUT WAITS FOR KEYRING"),
     ("restart-wiped", "_ACV-RESTART-WIPED", "AT ACCOUNT SAVED SESSION WIPED"),
     ("restart-signed-out", "_ACV-RESTART-SIGNED-OUT", "AT ACCOUNT NOTHING SAVED"),
+    ("revoke-link", "_ACV-LINK", "AT ACCOUNT REVOKE LINK READY"),
+    ("revoke-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT REVOKE SIGNED IN"),
+    ("revoked", "_ACV-REVOKED", "AT ACCOUNT REVOKED AT THE SERVER"),
+    ("revoked-wiped", "_ACV-REVOKED-WIPED", "AT ACCOUNT REVOKED SESSION WIPED"),
+    ("revoked-out", "_ACV-REVOKED-OUT", "AT ACCOUNT REVOKED SIGNED OUT"),
+    ("refusing-link", "_ACV-LINK", "AT ACCOUNT REFUSING LINK READY"),
+    ("refusing-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT REFUSING SIGNED IN"),
+    ("revoke-refused", "_ACV-REVOKE-REFUSED", "AT ACCOUNT REVOCATION REFUSED"),
+    ("revoke-refused-wiped", "_ACV-REFUSED-WIPED", "AT ACCOUNT REFUSED SESSION WIPED"),
+    ("revoke-refused-out", "_ACV-REFUSED-SIGNED-OUT", "AT ACCOUNT REFUSED SIGNED OUT"),
+    ("silent-link", "_ACV-LINK", "AT ACCOUNT SILENT LINK READY"),
+    ("silent-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT SILENT SIGNED IN"),
+    ("revoke-silent", "_ACV-REVOKE-SILENT", "AT ACCOUNT REVOCATION UNANSWERED"),
+    ("silent-wiped", "_ACV-SILENT-WIPED", "AT ACCOUNT SILENT SESSION WIPED"),
+    ("silent-out", "_ACV-SILENT-SIGNED-OUT", "AT ACCOUNT SILENT SIGNED OUT"),
+    ("no-endpoint-link", "_ACV-NE-LINK", "AT ACCOUNT NO ENDPOINT LINK READY"),
+    ("no-endpoint-sign-in", "_ACV-DID-SIGN-IN", "AT ACCOUNT NO ENDPOINT SIGNED IN"),
+    ("no-endpoint", "_ACV-NO-ENDPOINT", "AT ACCOUNT NO ENDPOINT NOT ASKED"),
+    ("no-endpoint-wiped", "_ACV-NE-WIPED", "AT ACCOUNT NO ENDPOINT SESSION WIPED"),
+    ("no-endpoint-out", "_ACV-NE-SIGNED-OUT", "AT ACCOUNT NO ENDPOINT SIGNED OUT"),
     ("finish", "_ACV-FINISH", PASS_MARKER),
 )
 
@@ -307,6 +327,7 @@ def _assert_static() -> None:
 
     assert "atproto/account.f" in RAW_MODULES
     assert "atproto/oauth-token-p256.f" in RAW_MODULES
+    assert "atproto/oauth-revocation.f" in RAW_MODULES
     assert "atproto/xrpc-exchange.f" in RAW_MODULES
     assert "net/transports/kdos-tls.f" in RAW_MODULES
     assert "net/transports/kdos-dns.f" in RAW_MODULES
@@ -329,6 +350,9 @@ def _assert_static() -> None:
         "O2SESSION-REFRESH-EXPOSE",
         "O2SESSION-LOGOUT",
         "O2SESSION-OPEN",
+        "AT-OAUTH-REVOKE-BUILD",
+        "AT-OAUTH-REVOKE-ACCEPT",
+        "AT-OAUTH-PROFILE-REVOCATION-TARGET@",
         "OAUTH2-P256-KEY-SLOT-LOAD-DPOP",
         "VREPL-REPLACE",
         "VREPL-RECOVER",
@@ -359,6 +383,13 @@ def _assert_static() -> None:
         "grant_type=refresh_token",
         "invalid_grant",
         "access_denied",
+        "POST /revoke ",
+        "ATACCT-R-OUT-REVOKED",
+        "ATACCT-R-OUT-REFUSED",
+        "ATACCT-R-OUT-UNANSWERED",
+        "ATACCT-R-OUT-NO-ENDPOINT",
+        "ATACCT-R-OUT-UNASKED",
+        "_O2PKD-DPOP-HTU-A",
     ):
         assert marker in fixture
     assert not re.search(

@@ -8,6 +8,7 @@ Desk's own among them, the
 browser link cut at the list's width and never broken at its punctuation,
 the account's handle, or its DID, and the session's end, a saved session
 opening and why it waits, why a signed-in account's last check stopped,
+what the account's server did when the person signed out,
 the selection moving among
 the actions only, Enter choosing one, Escape choosing none, and the box
 growing with what the sheet shows.  The sheet is also painted from its own
@@ -149,6 +150,36 @@ def test_desks_refusals_say_why_no_attempt_went_out(forth):
         "|",
         "Sign in|",
         "4 3 3",
+    ]
+
+
+def test_after_signing_out_says_what_the_server_did(forth):
+    # Signing out asks the account's server to end the session; the sheet
+    # then says what the server did, as it is, not as an attempt that
+    # stopped, and offers a sign-in again.
+    rows = run(forth, [
+        "ATACCT-SIGNED-OUT SHEET ATACCT-R-OUT-REVOKED KV ACSV.REASON ! MOVED ROWS.",
+        "ATACCT-R-OUT-REFUSED KV ACSV.REASON ! MOVED ROWS.",
+        "ATACCT-R-OUT-UNANSWERED KV ACSV.REASON ! MOVED ROWS.",
+        "ATACCT-R-OUT-NO-ENDPOINT KV ACSV.REASON ! MOVED ROWS.",
+        "ATACCT-R-OUT-UNASKED KV ACSV.REASON ! MOVED ROWS.",
+    ])
+    said = (
+        ("Signed out. The account's server accepted the request to end",
+         "the session."),
+        ("Signed out on this machine. The account's server refused the",
+         "request to end the session."),
+        ("Signed out on this machine. The account's server did not answer",
+         "the request to end the session."),
+        ("Signed out on this machine. The account's server offers no way",
+         "to end the session from here."),
+        ("Signed out on this machine. The account's server was not asked",
+         "to end the session."),
+    )
+    assert rows == [
+        row
+        for first, second in said
+        for row in (f"{first}|", f"{second}|", "|", "Sign in|", "4 3 3")
     ]
 
 

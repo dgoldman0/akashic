@@ -230,6 +230,7 @@ def _assert_static_contracts() -> None:
         "AT-OAUTH-PROFILE-AUTHORIZATION-TARGET@",
         "AT-OAUTH-PROFILE-TOKEN-TARGET@",
         "AT-OAUTH-PROFILE-PAR-TARGET@",
+        "AT-OAUTH-PROFILE-REVOCATION-TARGET@",
     )
     for word in public_words:
         assert word in source
@@ -277,6 +278,9 @@ def _assert_static_contracts() -> None:
         'S" none"',
         "http://login.example/authorize",
         "https://tokens.example/exchange",
+        "https://revoke.example/oauth/revoke",
+        "http://auth.example/revoke",
+        "AT-OAUTH-PROFILE-S-ABSENT",
         "AT-OAUTH-PROFILE-S-ALIAS",
         "AT-OAUTH-PROFILE-S-INVALID",
         "AT-OAUTH-PROFILE-PHASE-FAILED",

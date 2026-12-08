@@ -119,6 +119,45 @@ PROVIDED akashic-o2http-admit
     _o2hpt-nonce-absent? _o2hpt-assert
     _o2hpt-admission-reset ;
 
+\ A revocation is an operation of its own that expects 200, and its answer
+\ is the status alone: a 200 succeeds with an empty body or one that is not
+\ JSON, a 400 stays an OAuth error and a 503 an HTTP outcome.
+: _o2hpt-test-revocation  ( -- )
+    _o2hpt-configure-lean
+    OAUTH2-HTTP-POST-KIND-REVOCATION _o2hpt-post OAUTH2-HTTP-POST-BEGIN
+        OAUTH2-HTTP-POST-S-OK _o2hpt-status
+    _o2hpt-post OAUTH2-HTTP-POST-VALID? _o2hpt-assert
+    S" token" S" access-1" _o2hpt-post OAUTH2-HTTP-POST-FIELD
+        OAUTH2-HTTP-POST-S-OK _o2hpt-status
+    S" proof-value" 0 0 _o2hpt-post OAUTH2-HTTP-POST-SEAL
+        OAUTH2-HTTP-POST-S-OK _o2hpt-status
+    _o2hpt-admission-reset
+
+    _o2hpt-build-empty-json-server
+    _o2hpt-admit-server
+    OAUTH2-HTTP-POST-O-SUCCESS OAUTH2-HTTP-POST-D-NONE 200
+        _o2hpt-semantic
+    _o2hpt-admission-reset
+
+    _o2hpt-build-text-server
+    _o2hpt-admit-server
+    OAUTH2-HTTP-POST-O-SUCCESS OAUTH2-HTTP-POST-D-NONE 200
+        _o2hpt-semantic
+    _o2hpt-admission-reset
+
+    S" HTTP/1.1 400 Bad Request" _o2hpt-build-json-server
+    _o2hpt-admit-server
+    OAUTH2-HTTP-POST-O-OAUTH-ERROR OAUTH2-HTTP-POST-D-NONE 400
+        _o2hpt-semantic
+    _o2hpt-admission-reset
+
+    S" HTTP/1.1 503 Service Unavailable" _o2hpt-build-header-only-server
+    _o2hpt-admit-server
+    OAUTH2-HTTP-POST-O-HTTP
+        OAUTH2-HTTP-POST-D-UNEXPECTED-HTTP 503
+        _o2hpt-semantic
+    _o2hpt-admission-reset ;
+
 : _o2hpt-test-framing  ( -- )
     _o2hpt-build-framing-server
     _o2hpt-admission-reset
@@ -141,6 +180,7 @@ PROVIDED akashic-o2http-admit
     _o2hpt-test-http-outcomes
     _o2hpt-test-media-outcomes
     _o2hpt-test-nonce-outcomes
+    _o2hpt-test-revocation
     ." OAUTH2 HTTP POST STAGE admission" CR TX-FLUSH
     _o2hpt-test-framing
     ." OAUTH2 HTTP POST STAGE framing" CR TX-FLUSH

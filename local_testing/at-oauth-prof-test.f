@@ -21,6 +21,9 @@ VARIABLE _atopt-token-a
 VARIABLE _atopt-token-u
 VARIABLE _atopt-par-a
 VARIABLE _atopt-par-u
+\ The optional revocation endpoint; a zero length publishes none.
+VARIABLE _atopt-revocation-a
+VARIABLE _atopt-revocation-u
 VARIABLE _atopt-par-required
 VARIABLE _atopt-request-uri-mode
 VARIABLE _atopt-signing-none
@@ -228,6 +231,7 @@ CREATE _atopt-body _ATOPT-BODY-CAPACITY ALLOT
         _atopt-token-u ! _atopt-token-a !
     S" https://auth.example/par"
         _atopt-par-u ! _atopt-par-a !
+    0 _atopt-revocation-a ! 0 _atopt-revocation-u !
     -1 _atopt-par-required !
     0 _atopt-request-uri-mode !
     0 _atopt-signing-none !
@@ -304,6 +308,11 @@ CREATE _atopt-body _ATOPT-BODY-CAPACITY ALLOT
     _atopt-json-authorization _atopt-comma
     _atopt-json-token _atopt-comma
     _atopt-json-par _atopt-comma
+    _atopt-revocation-u @ IF
+        S" revocation_endpoint" _atopt-key
+        _atopt-revocation-a @ _atopt-revocation-u @ _atopt-string
+        _atopt-comma
+    THEN
     S" require_pushed_authorization_requests" _atopt-key
     _atopt-par-required @ _atopt-bool _atopt-comma
     _atopt-json-response-code _atopt-comma
@@ -499,6 +508,9 @@ CREATE _atopt-body _ATOPT-BODY-CAPACITY ALLOT
         HTARGET-URI$
         S" https://auth.example/par" 2SWAP
         COMPARE 0= _atopt-assert
+    _atopt-profile AT-OAUTH-PROFILE-REVOCATION-TARGET@
+        AT-OAUTH-PROFILE-S-ABSENT _atopt-status
+        0= _atopt-assert
 
     _atopt-profile-to-as
     _atopt-as-defaults
@@ -541,6 +553,8 @@ CREATE _atopt-body _ATOPT-BODY-CAPACITY ALLOT
         _atopt-token-u ! _atopt-token-a !
     S" https://par.example/request"
         _atopt-par-u ! _atopt-par-a !
+    S" https://revoke.example/oauth/revoke"
+        _atopt-revocation-u ! _atopt-revocation-a !
     _atopt-build-asmeta _atopt-parse-asmeta
     _atopt-asmeta _atopt-profile
     AT-OAUTH-PROFILE-AUTHORIZATION-SERVER!
@@ -560,6 +574,25 @@ CREATE _atopt-body _ATOPT-BODY-CAPACITY ALLOT
         HTARGET-URI$
         S" https://par.example/request" 2SWAP
         COMPARE 0= _atopt-assert
+    _atopt-profile AT-OAUTH-PROFILE-REVOCATION-TARGET@
+        AT-OAUTH-PROFILE-S-OK _atopt-status
+        HTARGET-URI$
+        S" https://revoke.example/oauth/revoke" 2SWAP
+        COMPARE 0= _atopt-assert
+    _atopt-profile AT-OAUTH-PROFILE-READY? _atopt-assert
+
+    _atopt-profile-to-as
+    _atopt-as-defaults
+    S" http://auth.example/revoke"
+        _atopt-revocation-u ! _atopt-revocation-a !
+    _atopt-build-asmeta _atopt-parse-asmeta
+    _atopt-asmeta _atopt-profile
+    AT-OAUTH-PROFILE-AUTHORIZATION-SERVER!
+        AT-OAUTH-PROFILE-S-ENDPOINT _atopt-status
+    AT-OAUTH-PROFILE-S-ENDPOINT _atopt-failed-status
+    _atopt-profile AT-OAUTH-PROFILE-REVOCATION-TARGET@
+        AT-OAUTH-PROFILE-S-ENDPOINT _atopt-status
+        0= _atopt-assert
 
     _atopt-profile-to-as
     _atopt-as-defaults
@@ -632,7 +665,9 @@ CREATE _atopt-body _ATOPT-BODY-CAPACITY ALLOT
         AT-OAUTH-PROFILE-S-OK _atopt-status
     AT-OAUTH-PROFILE-S-PLATFORM
         AT-OAUTH-PROFILE-STATUS-VALID? _atopt-assert
-    AT-OAUTH-PROFILE-S-PLATFORM 1+
+    AT-OAUTH-PROFILE-S-ABSENT
+        AT-OAUTH-PROFILE-STATUS-VALID? _atopt-assert
+    AT-OAUTH-PROFILE-S-ABSENT 1+
         AT-OAUTH-PROFILE-STATUS-VALID? 0= _atopt-assert
     AT-OAUTH-PROFILE-PHASE-FAILED
         AT-OAUTH-PROFILE-PHASE-VALID? _atopt-assert
