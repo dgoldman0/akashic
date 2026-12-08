@@ -31251,23 +31251,27 @@ CREATE _dst-partial-raw SBOX-LIMITS-SIZE 7 + ALLOT
     LOOP
     DROP ;
 
-: _dst-value@  ( -- value ) _dst-dynamic @ ;
+\ A getter: Desk passes it the instance asking, which these entries ignore.
+: _dst-value@  ( caller -- value ) DROP _dst-dynamic @ ;
 
 : _dst-service  ( id-a id-u -- service | 0 )
     _dst-desk @ CINST-SERVICE ;
 
-\ The trusted Agent, Daybook and Library, as Desk's built-in constructor
-\ list names them, and an impostor that claims the Agent's id.
+\ The trusted Agent, Daybook, Library and Streams, as Desk's built-in
+\ constructor list names them, and an impostor that claims the Agent's id.
 CREATE _dst-agent-comp COMP-DESC ALLOT
 CREATE _dst-daybook-comp COMP-DESC ALLOT
 CREATE _dst-library-comp COMP-DESC ALLOT
+CREATE _dst-streams-comp COMP-DESC ALLOT
 CREATE _dst-impostor-comp COMP-DESC ALLOT
 CREATE _dst-agent-app APP-DESC ALLOT
 CREATE _dst-daybook-app APP-DESC ALLOT
 CREATE _dst-library-app APP-DESC ALLOT
+CREATE _dst-streams-app APP-DESC ALLOT
 VARIABLE _dst-agent
 VARIABLE _dst-daybook
 VARIABLE _dst-library
+VARIABLE _dst-streams
 VARIABLE _dst-impostor
 
 : _dst-comp  ( id-a id-u desc -- )
@@ -31282,18 +31286,23 @@ VARIABLE _dst-impostor
     S" org.akashic.agent" _dst-agent-comp _dst-comp
     S" org.akashic.daybook" _dst-daybook-comp _dst-comp
     S" org.akashic.library.applet" _dst-library-comp _dst-comp
+    S" org.akashic.streams" _dst-streams-comp _dst-comp
     S" org.akashic.agent" _dst-impostor-comp _dst-comp
     _dst-agent-app APP-DESC-INIT _dst-agent-comp _dst-agent-app APP.COMP-DESC !
     _dst-daybook-app APP-DESC-INIT
         _dst-daybook-comp _dst-daybook-app APP.COMP-DESC !
     _dst-library-app APP-DESC-INIT
         _dst-library-comp _dst-library-app APP.COMP-DESC !
+    _dst-streams-app APP-DESC-INIT
+        _dst-streams-comp _dst-streams-app APP.COMP-DESC !
     _dst-agent-app 0 _DESK-QUEUE-BUILTIN-RAW
     _dst-daybook-app 0 _DESK-QUEUE-BUILTIN-RAW
     _dst-library-app 0 _DESK-QUEUE-BUILTIN-RAW
+    _dst-streams-app 0 _DESK-QUEUE-BUILTIN-RAW
     _dst-agent-comp _dst-inst _dst-agent !
     _dst-daybook-comp _dst-inst _dst-daybook !
     _dst-library-comp _dst-inst _dst-library !
+    _dst-streams-comp _dst-inst _dst-streams !
     _dst-impostor-comp _dst-inst _dst-impostor ! ;
 
 : _dst-agent-service  ( id-a id-u -- service | 0 )
@@ -31400,8 +31409,9 @@ VARIABLE _dst-impostor
         0= _dst-assert ;
 
 \ The Agent's services go to the trusted Agent alone, Daybook's
-\ automations to the trusted Daybook alone, and the resource owners to the
-\ trusted Library alone; the shared runtime services go to any component.
+\ automations to the trusted Daybook alone, the resource owners to the
+\ trusted Library alone, and the Bluesky account's sign-in to the trusted
+\ Streams alone; the shared runtime services go to any component.
 : _dst-lending  ( -- )
     S" org.akashic.agent.runtime" _dst-desk @ CINST-SERVICE 0= _dst-assert
     S" org.akashic.agent.runtime" _dst-daybook @ CINST-SERVICE 0= _dst-assert
@@ -31439,6 +31449,12 @@ VARIABLE _dst-impostor
         0= _dst-assert
     S" org.akashic.runtime.resource-owners" _dst-desk @ CINST-SERVICE
         0= _dst-assert
+    S" org.akashic.atproto.account" _dst-streams @ CINST-SERVICE
+        _DESK-ACCOUNT-SERVICE = _dst-assert
+    S" org.akashic.atproto.account" _dst-agent @ CINST-SERVICE 0= _dst-assert
+    S" org.akashic.atproto.account" _dst-library @ CINST-SERVICE
+        0= _dst-assert
+    S" org.akashic.atproto.account" _dst-desk @ CINST-SERVICE 0= _dst-assert
     S" org.akashic.runtime.registry" _dst-impostor @ CINST-SERVICE
         _dst-registry = _dst-assert
     S" org.akashic.net.external-io" _dst-daybook @ CINST-SERVICE
@@ -31482,11 +31498,11 @@ VARIABLE _dst-owner-reg
     S" duplicate" _DESK-ANY ['] _dst-value@ _DESK-SERVICE+
         _DSS-S-DUPLICATE = _dst-assert
     _DESK-SERVICE-COUNT @ 1 = _dst-assert
-    S" duplicate" _DESK-SERVICE@ 41 = _dst-assert
+    S" duplicate" _dst-service 41 = _dst-assert
     42 _dst-dynamic !
-    S" duplicate" _DESK-SERVICE@ 42 = _dst-assert
-    S" Duplicate" _DESK-SERVICE@ 0= _dst-assert
-    S" duplicate-extra" _DESK-SERVICE@ 0= _dst-assert
+    S" duplicate" _dst-service 42 = _dst-assert
+    S" Duplicate" _dst-service 0= _dst-assert
+    S" duplicate-extra" _dst-service 0= _dst-assert
     0 1 _DESK-ANY ['] _dst-value@ _DESK-SERVICE+ _DSS-S-INVALID = _dst-assert
     S" invalid-getter" _DESK-ANY 0 _DESK-SERVICE+ _DSS-S-INVALID = _dst-assert
     \ An owner is named whole or not at all.
@@ -31511,7 +31527,7 @@ VARIABLE _dst-owner-reg
     S" fill-over" _DESK-ANY ['] _dst-value@ _DESK-SERVICE+
         _DSS-S-FULL = _dst-assert
     _DESK-SERVICE-COUNT @ _DESK-SERVICE-CAPACITY = _dst-assert
-    S" fill-over" _DESK-SERVICE@ 0= _dst-assert ;
+    S" fill-over" _dst-service 0= _dst-assert ;
 
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
@@ -31520,7 +31536,7 @@ VARIABLE _dst-owner-reg
     _DESK-SERVICE-COUNT @ 0= _dst-assert
     _DESK-SERVICES _DSS-ENTRY-SIZE _DESK-SERVICE-CAPACITY *
         _dst-zero? _dst-assert
-    S" org.akashic.runtime.registry" _DESK-SERVICE@ 0= _dst-assert ;
+    S" org.akashic.runtime.registry" _dst-service 0= _dst-assert ;
 
 : _dst-setup  ( -- )
     _DESK-FILL-DESC
@@ -31597,7 +31613,7 @@ VARIABLE _dst-owner-reg
     _DESK-XIO-FINI XIO-S-OK = _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _dst-agent @ CINST-FREE _dst-daybook @ CINST-FREE _dst-impostor @ CINST-FREE
-    _dst-library @ CINST-FREE
+    _dst-library @ CINST-FREE _dst-streams @ CINST-FREE
     _dst-desk @ CINST-FREE
     0 _DESK-CURRENT-STATE ! ;
 
