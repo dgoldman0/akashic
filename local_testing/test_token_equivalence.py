@@ -177,6 +177,9 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("_VRE-ACT", (VOLUME,), "the bytes the last exact read gave"),
     ("_VMRW-SSEC", BOTH, "the first sector of the last transfer on the boot volume"),
     ("_VMZR-START", BOTH, "the first sector of the run the MP64FS binding cleared last"),
+    ("_VMG-START", BOTH,
+     "the first sector of the run the MP64FS binding gave a file it grew last: the boot "
+     "provisions the development Practice, and the two images leave other sectors free"),
 )
 
 # Listed words whose two values follow the files read and may happen to
@@ -186,8 +189,12 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # share; and FREAD's place is the whole sectors of the file it read last,
 # which two last files of nearly one size share; and the bits left past the
 # whole bytes of the last bit run checked, at most seven, which two last
-# ranges can leave alike.
-MAY_AGREE = frozenset({"_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*"})
+# ranges can leave alike; and the first sector of the run the MP64FS binding
+# gave a file it grew last, which neither boot sets when both images leave
+# room right after the file, so that it grows in place.
+MAY_AGREE = frozenset({
+    "_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*", "_VMG-START",
+})
 
 # Words whose data is set from a clock when their module loads.
 CLOCK: tuple[tuple[str, tuple[str, ...], str], ...] = (
