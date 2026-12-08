@@ -5,9 +5,11 @@ The suite covers the store's lifecycle; accepting a run, the same
 hand-over again and a conflicting one; the refusals of a request that is
 no occurrence's hand-over; transcripts and every end a recorded run may
 or may not have; keeping the newest runs whole as the setting says;
-reconciling runs left in flight; RIDs and request digests against
-hashlib; the file's layout; every rule a file is checked against, by a
-write and by OPEN; damage on disk; and disk faults.
+keeping every run whole while the store can grow, and letting the oldest
+go, first, when memory or the volume has no room; reconciling runs left
+in flight; RIDs and request digests against hashlib; the file's layout;
+every rule a file is checked against, by a write and by OPEN; damage on
+disk; and disk faults.
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ from test_daybook_automation_store import RAM_VFS
 (OK, INVALID, NOMEM, IO, BLOCKED, STATE, ENTROPY, EXISTING, CONFLICT,
  NOT_FOUND, READ_ONLY) = range(11)
 CLOSED, READY, BLOCKED_STATE = range(3)
+# ADST-KEEP-ALL, the keep setting a store starts with: no run held back.
+KEEP_ALL = (1 << 63) - 1
 R_CORRUPT, R_FUTURE, R_UNCERTAIN, R_IO = 1, 2, 3, 4
 ACCEPTED, ENDED = 1, 2
 (COMPLETED, FAILED, CANCELLED, EXPIRED, STOPPED, BLOCKED_END, INDETERMINATE,
@@ -177,6 +181,48 @@ VARIABLE RN
 \ Occurrence 1 ended with its transcript, and occurrence 2 in flight, as
 \ generation 3.  RQ is occurrence 2's request, and RN its run.
 : A-BASE  ( -- ) A-FRESH A-OPS 1 RUN-ONE 1 2 R-OCC T-NOW ACC DROP ;
+\ Occurrences 1 to N, each run as RUN-ONE runs it.
+: RUNS  ( n -- ) 1+ 1 ?DO I RUN-ONE LOOP ;
+\ Runs that keep their request.
+: KEPT-N  ( -- n )
+    0 AS ADST-COUNT@ 0 ?DO I AS ADST-NTH ADST-KEPT? IF 1+ THEN LOOP ;
+\ Transcripts of up to 4096 bytes, from BIG.
+CREATE BIG 4096 ALLOT  BIG 4096 7 FILL
+\ Occurrence N of schedule 1 accepted, told U of BIG's bytes, and ended.
+: RUN-BIG  ( u n -- )
+    1 SWAP R-OCC T-NOW ACC DROP BIG SWAP SAY DROP
+    SACT-O-COMPLETED SACT-R-NONE 5 T-NOW END DROP ;
+\ Occurrences 1 to 3 ended with 3000 bytes of transcript each, and
+\ occurrence 4 in flight, as generation 7.  RN is occurrence 4's run.
+: A-BIG  ( -- )
+    A-FRESH A-OPS 3000 1 RUN-BIG 3000 2 RUN-BIG 3000 3 RUN-BIG
+    1 4 R-OCC T-NOW ACC DROP ;
+\ Takes every block memory gives, largest first, as a chain through each
+\ block's first cell; FEED gives them back.
+VARIABLE HOGS
+: STARVE  ( -- )
+    0 HOGS !
+    1099511627776 BEGIN DUP 16 >= WHILE
+        DUP ALLOCATE 0= IF HOGS @ OVER ! HOGS ! ELSE DROP 2/ THEN
+    REPEAT DROP ;
+: FEED  ( -- ) BEGIN HOGS @ ?DUP WHILE DUP @ HOGS ! FREE REPEAT ;
+\ A block taken before STARVE and given back after it: the one block
+\ memory then has.
+VARIABLE SPARE
+: SPARE-TAKE  ( u -- ) ALLOCATE THROW SPARE ! ;
+: SPARE-GIVE  ( -- ) SPARE @ FREE ;
+\ The block the store's next write asks memory for, and the bytes of the
+\ file it writes.
+: A-CAPACITY  ( -- u ) AS _ADST-PAYLOAD-U AS _ADST.SPEC CREC-MEASURE THROW ;
+VARIABLE A-U
+: A-FILE-U  ( -- u ) AS _ADST-ENCODE-FILE THROW SWAP FREE ;
+\ A volume with room for A-ROOM bytes in a file: a write that would end
+\ past them is refused for want of room.
+VARIABLE A-ROOM
+: T-ROOM-WRITE  ( buf len off inode vfs -- actual ior )
+    2 PICK 4 PICK + A-ROOM @ > IF 2DROP 2DROP DROP 0 VFS-E-NOSPC EXIT THEN
+    _VFS-RAM-WRITE ;
+: ROOM!  ( u -- ) A-ROOM ! ['] T-ROOM-WRITE VFS-OP-WRITE T-OP! ;
 """
 
 SUITE = NativeForth(("tui/applets/agent/storage/dispatch-store.f",),
@@ -207,7 +253,7 @@ def test_lifecycle_and_its_refusals(forth):
         "T-NOW AS ADST-RECONCILE . . 4 AS ADST-KEEP! . CR",
     ])
     assert rows == [
-        [READY, 0, 0, 0, 1, 32, -1],
+        [READY, 0, 0, 0, 1, KEEP_ALL, -1],
         [INVALID, INVALID, STATE, STATE],
         [STATE, OK, CLOSED, STATE, 0, 0, STATE, STATE, STATE, 0, STATE],
     ]
@@ -413,6 +459,105 @@ def test_keeping_the_newest_runs_whole(forth):
         [OK, -1, -1, -1, 0],
         [OK, -1, 0, 0, 0],
         [INVALID, READY, 0],
+    ]
+
+
+def test_every_ended_run_keeps_its_transcript_while_the_store_can_grow(forth):
+    """No count holds runs back: each of 33 ended runs keeps its request
+    and transcript, on disk too."""
+
+    rows = run(forth, [
+        "A-FRESH HD ADST-H.KEEP @ . A-OPS 33 RUNS COUNT. KEPT-N . GEN . CR",
+        "A-REOPEN . COUNT. KEPT-N . HD ADST-H.KEEP @ . "
+        "0 AS ADST-NTH ADST-TRANSCRIPT$ HELLO COMPARE . CR",
+    ])
+    assert rows == [
+        [KEEP_ALL, 33, 33, 66],
+        [OK, 33, 33, KEEP_ALL, 0],
+    ]
+
+
+def test_memory_lets_the_oldest_ended_runs_go_first(forth):
+    """With memory taken, a transcript takes the room of the oldest ended
+    run's request and transcript, and that run keeps its row; the next
+    write leaves it so.  A run in flight is never let go, so with no ended
+    run left to let go, memory refuses the transcript."""
+
+    rows = run(forth, [
+        "A-BIG GEN . KEPT. CR",
+        "STARVE BIG 3000 SAY . FEED KEPT. GEN . CR",
+        "SACT-O-COMPLETED SACT-R-NONE 5 T-NOW END . GEN . A-REOPEN . KEPT. "
+        "R0 ADST-R.PHASE @ . R0 ADST-R.OUTCOME @ . CR",
+        "A-ONE PARTIAL SAY DROP STARVE BIG 3000 SAY . FEED "
+        "RN @ ADST-TRANSCRIPT$ PARTIAL COMPARE . KEPT. GEN . CR",
+    ])
+    assert rows == [
+        [7, -1, -1, -1, -1, -1, -1, -1, 0],
+        [OK, 0, 0, -1, -1, -1, -1, -1, -1, 7],
+        [OK, 8, OK, 0, 0, -1, -1, -1, -1, -1, -1, ENDED, COMPLETED],
+        [NOMEM, 0, -1, -1, 1],
+    ]
+
+
+def _let_go_first(kept: list[int], ended: int) -> int:
+    """How many of the ENDED oldest runs let their bytes go, each before
+    any that kept them; KEPT is KEPT.'s pairs."""
+
+    pairs = list(zip(kept[0::2], kept[1::2]))[:ended]
+    gone = sum(1 for pair in pairs if pair == (0, 0))
+    assert pairs == [(0, 0)] * gone + [(-1, -1)] * (ended - gone), kept
+    return gone
+
+
+def test_a_new_run_takes_the_room_of_the_oldest(forth):
+    """With memory taken, a new run's room in the tables and copy of its
+    request take what the oldest ended runs let go; written, they keep
+    their row."""
+
+    rows = run(forth, [
+        "A-BIG 1 5 R-OCC STARVE RQ T-NOW AS _ADST-NEW . DROP FEED KEPT. CR",
+        "AS _ADST-COMMIT . GEN . A-REOPEN . KEPT. COUNT. CR",
+    ])
+    assert rows[0][0] == OK
+    gone = _let_go_first(rows[0][1:], 3)
+    assert gone >= 1
+    assert rows[0][7:] == [-1, 0, -1, 0]
+    assert rows[1] == [OK, 8, OK, *rows[0][1:], 5]
+
+
+def test_a_record_memory_refuses_takes_the_room_of_the_oldest(forth):
+    """With memory taken but for one block just short of the record a
+    write needs, the oldest ended run lets go and the record fits."""
+
+    rows = run(forth, [
+        "A-BIG BIG 3000 SAY DROP A-CAPACITY DUP A-U ! 256 - SPARE-TAKE STARVE SPARE-GIVE "
+        "AS _ADST-ENCODE-ROOM . A-U @ < . FREE FEED KEPT. GEN . CR",
+        "AS _ADST-COMMIT . A-REOPEN . KEPT. CR",
+    ])
+    assert rows == [
+        [OK, -1, 0, 0, -1, -1, -1, -1, -1, -1, 7],
+        [OK, OK, 0, 0, -1, -1, -1, -1, -1, -1],
+    ]
+
+
+def test_a_full_volume_lets_the_oldest_ended_runs_go_first(forth):
+    """A volume with no room for the file, once its reclaim hooks freed
+    what they could: the write lets the oldest ended run go and fits.
+    With no room even once every ended run let go, the write fails and
+    the store reloads its file as it was."""
+
+    rows = run(forth, [
+        "A-BIG BIG 3000 SAY DROP A-FILE-U 256 - ROOM! "
+        "SACT-O-COMPLETED SACT-R-NONE 5 T-NOW END . T-OPS-RESET GEN . KEPT. CR",
+        "A-REOPEN . KEPT. A-GET TLEN @ A-ROOM @ > 0= . CR",
+        "A-BIG BIG 3000 SAY DROP A-FILE-SUM A-FILE ! 100 ROOM! "
+        "SACT-O-COMPLETED SACT-R-NONE 5 T-NOW END . T-OPS-RESET "
+        "AS ADST-STATE@ . GEN . KEPT. A-FILE-SUM A-FILE @ = . CR",
+    ])
+    assert rows == [
+        [OK, 8, 0, 0, -1, -1, -1, -1, -1, -1],
+        [OK, 0, 0, -1, -1, -1, -1, -1, -1, -1],
+        [IO, READY, 7, -1, -1, -1, -1, -1, -1, -1, 0, -1],
     ]
 
 

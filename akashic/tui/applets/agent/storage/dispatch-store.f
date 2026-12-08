@@ -13,10 +13,13 @@
 \  digest tells whether a later hand-over with the same key asks for
 \  exactly the same run, or for another: a conflict.
 \
-\  The newest ended runs, as many as the store's KEEP setting (32 at
-\  first), keep the request they ran and their transcript.  Older ones
-\  keep only their row: when they ran, how they ended, and the run's
-\  identity.  A run still in flight is never trimmed.
+\  Ended runs keep the request they ran and their transcript while the
+\  store can grow.  When memory refuses the store a copy or the file it
+\  writes, or the volume has no room for that file, the oldest ended runs
+\  let theirs go, one at a time, until it fits, and keep only their row:
+\  when they ran, how they ended, and the run's identity.  The KEEP
+\  setting can hold fewer; it starts at ADST-KEEP-ALL, which holds back
+\  none.  A run still in flight is never trimmed.
 \
 \  Runs live in one file, replaced whole and atomically through
 \  vfs-replace.f.  The file is a CRC-checked record (checked-record.f,
@@ -53,6 +56,7 @@
 \    ADST-FINISH       ( outcome reason reply-u now run store -- status )
 \    ADST-RECONCILE    ( now store -- n status )
 \    ADST-KEEP!        ( n store -- status )
+\    ADST-KEEP-ALL     ( -- n )
 \ =====================================================================
 
 PROVIDED akashic-agent-dispatch-store
@@ -96,7 +100,8 @@ REQUIRE ../../../../interop/scheduled-dispatch.f
 1 CONSTANT ADST-ACCEPTED       \ recorded; its provider may have started
 2 CONSTANT ADST-ENDED
 
-32 CONSTANT ADST-DEFAULT-KEEP
+\ The keep setting that holds back no run: as many as a cell counts.
+-1 1 RSHIFT CONSTANT ADST-KEEP-ALL
 
 \ =====================================================================
 \  Records
@@ -440,13 +445,13 @@ _ADST-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT ADST-SIZE
 \  Reading the file
 \ =====================================================================
 
-\ An empty store: the serial counter at one, the default setting, no
-\ identity yet.
+\ An empty store: the serial counter at one, a setting that holds back
+\ no run, no identity yet.
 : _ADST-FRESH  ( store -- )
     0 OVER _ADST.GENERATION !
     ADST-HEADER DUP ADST-HEADER-SIZE 0 FILL
     1 OVER ADST-H.SERIAL !
-    ADST-DEFAULT-KEEP SWAP ADST-H.KEEP ! ;
+    ADST-KEEP-ALL SWAP ADST-H.KEEP ! ;
 
 \ The file open for reading, or 0 when it does not exist.
 : _ADST-OPEN-READ  ( store -- fd|0 status )
@@ -532,6 +537,51 @@ _ADST-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT ADST-SIZE
     IF DROP ELSE ADST-R-UNCERTAIN SWAP _ADST-BLOCK! THEN ;
 
 \ =====================================================================
+\  Room
+\ =====================================================================
+\  The store grows while memory and the volume let it.  Where either
+\  refuses, the oldest ended runs that still keep their request and
+\  transcript let them go, one at a time, until the store fits: what
+\  they free goes to the copy or the record memory refused, and what they
+\  no longer write shrinks the file.  What they let go leaves memory at
+\  once and the file with the next write that succeeds; a write that
+\  fails reloads the file as it was.
+
+\ Lets go of the request and transcript of the oldest ended run that
+\ keeps them; false when none does.  The next write leaves it its row.
+: _ADST-SHED  ( store -- flag )
+    DUP ADST-COUNT@ 0 ?DO
+        I OVER ADST-NTH
+        DUP ADST-R.PHASE @ ADST-ENDED = OVER ADST-KEPT? AND IF
+            DUP ADST-R.REQUEST BSLOT-FREE ADST-R.TRANSCRIPT BSLOT-FREE
+            DROP -1 UNLOOP EXIT
+        THEN
+        DROP
+    LOOP
+    DROP 0 ;
+
+\ Sets SLOT, a slot of a run the store does not let go of, to its own
+\ copy of LENGTH bytes at ADDRESS, letting older runs go while memory
+\ refuses the copy.
+: _ADST-SLOT!  ( address length slot store -- status )
+    >R
+    BEGIN 2 PICK 2 PICK 2 PICK BSLOT! WHILE
+        R@ _ADST-SHED 0= IF 2DROP DROP R> DROP ADST-S-NOMEM EXIT THEN
+    REPEAT
+    2DROP DROP R> DROP ADST-S-OK ;
+
+\ Room in the tables for one more run and its key, letting older runs go
+\ while memory refuses it.
+: _ADST-ROOM  ( store -- status )
+    BEGIN
+        DUP _ADST.RUNS ADST-RUN-SIZE RTAB-RESERVE
+        OVER _ADST.KEYS _ADST-KEY-SIZE RTAB-RESERVE OR
+    WHILE
+        DUP _ADST-SHED 0= IF DROP ADST-S-NOMEM EXIT THEN
+    REPEAT
+    DROP ADST-S-OK ;
+
+\ =====================================================================
 \  Writing the file
 \ =====================================================================
 
@@ -572,16 +622,35 @@ _ADST-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT ADST-SIZE
     THEN
     NIP ADST-R-UNCERTAIN SWAP _ADST-BLOCK! ADST-S-BLOCKED ;
 
-\ Writes the tables as the next generation.  Any failure reloads the last
-\ committed file, undoing the edits; one whose outcome is unknown blocks
-\ the store instead.
+\ The file's bytes as _ADST-ENCODE-FILE gives them, letting older runs go
+\ while memory refuses the record.
+: _ADST-ENCODE-ROOM  ( store -- record record-u status )
+    BEGIN
+        DUP _ADST-ENCODE-FILE DUP ADST-S-NOMEM =
+    WHILE
+        DROP 2DROP DUP _ADST-SHED 0= IF DROP 0 0 ADST-S-NOMEM EXIT THEN
+    REPEAT
+    >R ROT DROP R> ;
+
+\ Writes the tables as the next generation.  A record memory refuses, or
+\ a file the volume has no room for once its reclaim hooks freed what
+\ they could, lets older runs go until it fits.  Any other failure
+\ reloads the last committed file, undoing the edits; one whose outcome
+\ is unknown blocks the store instead.
 : _ADST-COMMIT  ( store -- status )
-    DUP _ADST-ENCODE-FILE ?DUP IF NIP NIP SWAP _ADST-RELOAD EXIT THEN
+    BEGIN
+        DUP _ADST-ENCODE-ROOM ?DUP IF NIP NIP SWAP _ADST-RELOAD EXIT THEN
                                              ( store record record-u )
-    2DUP 4 PICK _ADST.REPL ['] VREPL-REPLACE CATCH IF
-        2DROP DROP VREPL-S-UNCERTAIN
-    THEN                                     ( store record record-u vstatus )
-    NIP SWAP FREE
+        2 PICK _ADST.VFS @ VFS-NOSPC-COUNT@ >R
+        2DUP 4 PICK _ADST.REPL ['] VREPL-REPLACE CATCH IF
+            2DROP DROP VREPL-S-UNCERTAIN
+        THEN                                 ( store record record-u vstatus )
+        NIP SWAP FREE                        ( store vstatus )
+        R> 2 PICK _ADST.VFS @ VFS-RECLAIM-NOSPC?
+        OVER VREPL-S-IO = AND IF OVER _ADST-SHED ELSE 0 THEN
+    WHILE
+        DROP
+    REPEAT
     SWAP _ADST-REPLACED ;
 
 \ =====================================================================
@@ -706,17 +775,15 @@ _ADST-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT ADST-SIZE
 
 \ A new run for REQUEST, accepted at NOW, at the end of the table: the
 \ next serial, a copy of the request and its digest, the RID its
-\ Practice and key give, and its key among the keys.
+\ Practice and key give, and its key among the keys.  Older runs let go
+\ of what they keep while memory refuses the room.
 : _ADST-NEW  ( request now store -- run status )
     DUP _ADST-IDENTITY ?DUP IF NIP NIP NIP 0 SWAP EXIT THEN
-    DUP _ADST.RUNS ADST-RUN-SIZE RTAB-RESERVE
-    OVER _ADST.KEYS _ADST-KEY-SIZE RTAB-RESERVE OR IF
-        DROP 2DROP 0 ADST-S-NOMEM EXIT
-    THEN
+    DUP _ADST-ROOM ?DUP IF NIP NIP NIP 0 SWAP EXIT THEN
     >R                                                ( request now ; R: store )
     R@ ADST-COUNT@ R@ _ADST.RUNS ADST-RUN-SIZE RTAB-INSERT   ( request now run )
     SWAP 0 MAX OVER ADST-R.ACCEPTED !                 ( request run )
-    OVER DUP SDSP-REQUEST-U 2 PICK ADST-R.REQUEST BSLOT! IF
+    OVER DUP SDSP-REQUEST-U 2 PICK ADST-R.REQUEST R@ _ADST-SLOT! IF
         2DROP R@ ADST-COUNT@ 1- R> _ADST.RUNS ADST-RUN-SIZE RTAB-DELETE
         0 ADST-S-NOMEM EXIT
     THEN
@@ -754,22 +821,23 @@ _ADST-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT ADST-SIZE
     ADST-S-OK ;
 
 \ Sets the transcript of RUN, a run in flight, to its own copy of LENGTH
-\ bytes at ADDRESS: the run's conversation so far.  It is written with
-\ the next write, normally ADST-FINISH's.  A write that fails reloads the
-\ run without it, so whoever retries the write sets it again.
+\ bytes at ADDRESS: the run's conversation so far.  Older runs let go of
+\ what they keep while memory refuses the copy.  It is written with the
+\ next write, normally ADST-FINISH's.  A write that fails reloads the run
+\ without it, so whoever retries the write sets it again.
 : ADST-TRANSCRIPT!  ( address length run store -- status )
     DUP _ADST-READY ?DUP IF >R 2DROP 2DROP R> EXIT THEN
     2DUP _ADST-RUN? 0= IF 2DROP 2DROP ADST-S-INVALID EXIT THEN
-    DROP DUP ADST-R.PHASE @ ADST-ACCEPTED <> IF DROP 2DROP ADST-S-STATE EXIT THEN
-    OVER 0< IF DROP 2DROP ADST-S-INVALID EXIT THEN
-    ADST-R.TRANSCRIPT BSLOT! IF ADST-S-NOMEM ELSE ADST-S-OK THEN ;
+    OVER ADST-R.PHASE @ ADST-ACCEPTED <> IF 2DROP 2DROP ADST-S-STATE EXIT THEN
+    2 PICK 0< IF 2DROP 2DROP ADST-S-INVALID EXIT THEN
+    SWAP ADST-R.TRANSCRIPT SWAP _ADST-SLOT! ;
 
 \ Ends RUN, a run in flight, at NOW with OUTCOME for REASON, a pair the
 \ catalog allows (scheduled-action.f), having kept REPLY-U bytes of
 \ reply.  A run its provider refused to start ends blocked; none ends as
-\ not started.  The newest ended runs keep their request and transcript,
-\ as many as the setting says, and older ones are trimmed to their row.
-\ A write that fails reloads the run as it was, still in flight.
+\ not started.  Ended runs past the keep setting, the oldest first, are
+\ trimmed to their row.  A write that fails reloads the run as it was,
+\ still in flight.
 : ADST-FINISH  ( outcome reason reply-u now run store -- status )
     DUP _ADST-READY ?DUP IF >R 2DROP 2DROP 2DROP R> EXIT THEN
     2DUP _ADST-RUN? 0= IF 2DROP 2DROP 2DROP ADST-S-INVALID EXIT THEN
@@ -808,9 +876,9 @@ _ADST-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT ADST-SIZE
     SWAP _ADST-COMMIT ?DUP IF NIP 0 SWAP EXIT THEN
     ADST-S-OK ;
 
-\ Sets how many ended runs keep their request and transcript, N not below
-\ zero; older ones keep only their row.  Lowering it trims at once, and
-\ raising it brings nothing back.
+\ Sets how many ended runs may keep their request and transcript, N not
+\ below zero; older ones keep only their row.  ADST-KEEP-ALL holds back
+\ none.  Lowering it trims at once, and raising it brings nothing back.
 : ADST-KEEP!  ( n store -- status )
     DUP _ADST-READY ?DUP IF NIP NIP EXIT THEN
     OVER 0< IF 2DROP ADST-S-INVALID EXIT THEN

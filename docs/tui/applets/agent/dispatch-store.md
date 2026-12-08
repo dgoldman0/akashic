@@ -29,12 +29,22 @@ the same run instead of starting another.
 | request | The request the run ran, byte for byte |
 | transcript | The run's conversation as `ATHREAD-ENCODE` wrote it; the store keeps it opaque |
 
-The newest ended runs keep their request and transcript, as many as the
-store's keep setting says. It is 32 until changed. Older ended runs are
-trimmed to their row: when they ran, how they ended, and the run's
-identity. A run in flight is never trimmed. Rows are kept for good: how
-long the Agent keeps its history belongs to the Practice's log and
-retention settings, which are not yet built.
+Ended runs keep their request and transcript while the store can grow.
+When memory refuses the store a copy of a request or transcript, room in
+its tables, or the record a write needs, or the volume has no room for
+the file once its [reclaim hooks](../../../utils/fs/vfs-reclaim.md) freed
+what they could, the oldest ended runs let theirs go, one at a time,
+until the store fits. They are trimmed to their row: when they ran, how
+they ended, and the run's identity. What they let go leaves memory at
+once and the file with the next write that succeeds; a write that fails
+reloads the file as it was, bytes and all.
+
+The keep setting can hold fewer: past it, the oldest ended runs are
+trimmed the same way. It starts at `ADST-KEEP-ALL`, as many runs as a
+cell counts, so it holds back none until changed. A run in flight is
+never trimmed. Rows are kept for good: how long the Agent keeps its
+history belongs to the Practice's log and retention settings, which are
+not yet built.
 
 The request digest still tells a later hand-over with the same key apart
 once a run is trimmed.
@@ -61,6 +71,7 @@ ADST-TRANSCRIPT!  ( address length run store -- status )
 ADST-FINISH       ( outcome reason reply-u now run store -- status )
 ADST-RECONCILE    ( now store -- n status )
 ADST-KEEP!        ( n store -- status )
+ADST-KEEP-ALL     ( -- n )
 ```
 
 `now` is the wall clock in milliseconds, or -1 when it is not set.
@@ -92,9 +103,9 @@ which may or may not have reached their provider. The Agent calls it once
 when it opens the store, before it runs anything, and nothing is written
 when no run was in flight.
 
-`ADST-KEEP!` sets how many ended runs keep their request and transcript.
-Lowering it trims at once; raising it brings nothing back. A setting below
-zero is `ADST-S-INVALID`.
+`ADST-KEEP!` sets how many ended runs may keep their request and
+transcript; `ADST-KEEP-ALL` holds back none. Lowering it trims at once;
+raising it brings nothing back. A setting below zero is `ADST-S-INVALID`.
 
 A run a word returns stays put until the next operation.
 
@@ -102,8 +113,8 @@ A run a word returns stays put until the next operation.
 |---|---|
 | `ADST-S-OK` | Done |
 | `ADST-S-INVALID` | A bad argument, request or end, or a write whose file would break a rule |
-| `ADST-S-NOMEM` | Memory ran out; a write reloaded the file |
-| `ADST-S-IO` | The disk refused a write; the file is unchanged and was reloaded |
+| `ADST-S-NOMEM` | Memory ran out with no ended run left to let go; a write reloaded the file |
+| `ADST-S-IO` | The disk refused a write, for want of room only once no ended run was left to let go; the file is unchanged and was reloaded |
 | `ADST-S-BLOCKED` | The store is blocked; see `ADST-REASON@` |
 | `ADST-S-STATE` | The store, or the run, is in the wrong state for the call |
 | `ADST-S-ENTROPY` | No identity could be drawn |
@@ -181,6 +192,14 @@ over a RAM filesystem whose operations the test can replace. It checks:
 - transcripts and ends, 10 end refusals and 4 transcript refusals;
 - each of 8 ends a recorded run may have;
 - the keep setting, trimming, and runs in flight left whole;
+- 33 ended runs all keeping their request and transcript, on disk too;
+- memory taken, then given back: a transcript, a new run's room and
+  request, and a write's record each take the room of the oldest ended
+  runs, first, and a run in flight is never let go, so with none ended
+  memory refuses the transcript;
+- a volume with no room for the file: the write lets the oldest ended run
+  go and fits, and with no room even once every ended run let go, it
+  fails and the store reloads its file;
 - finding runs across a gap in the serials;
 - reconciling runs left in flight;
 - RIDs, keys and request digests against hashlib;

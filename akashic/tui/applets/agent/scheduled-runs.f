@@ -3,14 +3,15 @@
 \ =====================================================================
 \  The view lists the scheduled runs the Agent's dispatcher recorded
 \  (dispatch.f), newest first.  Each row has a title and a detail.  The
-\  title is the schedule's, while the run keeps its request; past the
-\  store's keep setting a run has only its row, and its title says so.
+\  title is the schedule's, while the run keeps its request; a run that
+\  let its request and transcript go (dispatch-store.f) has only its row,
+\  and its title says so.
 \  The detail tells when the run was accepted, how it ended or that it is
 \  running, and the model it ran on, when the run kept its request.
 \
 \  Opening a row decodes that run's transcript into a conversation the
 \  view owns, for the Agent to show in place of the chat until it is
-\  closed.  A run past the keep setting has no transcript to open.
+\  closed.  A run that kept only its row has no transcript to open.
 \
 \  The view borrows the dispatcher Desk lends the Agent, 0 when the Agent
 \  runs outside Desk.  Rows are counted when the view is rebuilt and are
@@ -124,7 +125,7 @@ REQUIRE ../../../utils/string.f
 
 : _ASRV$  ( view -- address length ) DUP _ASRV.BUF @ SWAP _ASRV.LEN @ ;
 
-\ The request a run kept, or 0: past the keep setting its slot is empty.
+\ The request a run kept, or 0 once the run let it go.
 : _ASRV-REQUEST  ( run -- request|0 ) ADST-REQUEST$ DROP ;
 
 \ Row INDEX's title: its schedule's, or, for a run that kept only its
