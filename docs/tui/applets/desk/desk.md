@@ -682,12 +682,16 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   says what the account is doing and offers what that allows: Sign in when
   signed out, with the reason the last attempt stopped; Cancel while a
   step is under way; while the browser link waits, the link itself, cut at
-  the sheet's width so that it can be copied from the screen whole, then
-  Paste the address from the browser, Make a new link and Cancel; and when
+  the full width of the sheet's list, then Paste the address from the
+  browser, Make a new link and Cancel; and when
   signed in, the account's handle and the session's end, Check the session
   now and Sign out.  Up/Down choose, Enter chooses, Esc closes; a sign-in
   goes on while the sheet is closed.  The sheet grows with the link, and
-  Desk places it again.
+  Desk places it again.  Each of the link's rows but the last reaches the
+  frame, as text cut at a panel's width does on a terminal, and the rows of
+  prose stop short of the last column, so that a copy from the screen, such
+  as MegaPad's viewer makes, takes the link whole as one line and keeps the
+  prose's line breaks.
 - **Prompts.** Sign in closes the sheet and Desk's prompt asks for the
   handle, or a DID; Paste asks for the address the browser ends on.  Both
   are unmasked, and the prompt is wiped once answered.  The sheet then

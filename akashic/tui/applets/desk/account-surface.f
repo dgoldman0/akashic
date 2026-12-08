@@ -23,7 +23,9 @@
 \
 \  The text rows are the view's prose, broken after a space to fit the
 \  list's width, and the browser link, cut at that width and not at its
-\  punctuation, so that it can be copied from the screen whole.  Up and
+\  punctuation.  Each of the link's rows but the last fills the list from
+\  frame to frame, as text cut at a panel's width does on a terminal, so
+\  that a copy from the screen takes the link whole, as one line.  Up and
 \  Down move among the actions only, and Enter chooses one.  The sheet's
 \  height follows its rows: Desk places it again when
 \  ACS-HEIGHT-CHANGED? says so.
@@ -242,9 +244,11 @@ _ACS-LINE-AT _ACS-LINE-MAX + CONSTANT _ACS-SIZE
 \  The rows
 \ =====================================================================
 \  One walk lays the rows out at a width, for counting them and for the
-\  text of one: prose is broken after a space, the link is cut at the
-\  width, a blank row parts them from the actions, and each action takes
-\  a row.
+\  text of one: prose is broken after a space short of the last column,
+\  the link is cut at the width, a blank row parts them from the actions,
+\  and each action takes a row.  Only text cut at the width reaches the
+\  last column, so a copy from the screen joins exactly the rows that
+\  were cut and keeps the line breaks of the rest.
 
 VARIABLE _ACW-ROW     \ the next row
 VARIABLE _ACW-W       \ the width rows are fitted to
@@ -272,11 +276,12 @@ VARIABLE _ACF-A
     REPEAT 2DROP ;
 
 \ The bytes of A U a row takes, and the bytes it uses up: the row ends
-\ before the last space that lets it fit, or at the width.
+\ before the last space that lets it fit short of the last column, or a
+\ word longer than that is cut at the width.
 : _ACS-BREAK  ( a u -- line-u skip-u )
-    DUP _ACS-W <= IF NIP DUP EXIT THEN
+    DUP _ACS-W < IF NIP DUP EXIT THEN
     DROP _ACF-A !
-    _ACS-W BEGIN DUP 0> WHILE
+    _ACS-W 1- BEGIN DUP 0> WHILE
         _ACF-A @ OVER + C@ 32 = IF DUP 1+ EXIT THEN
         1-
     REPEAT
@@ -334,9 +339,10 @@ VARIABLE _ACR-U
     ['] _ACS-KEEP _ACS-WALK 2DROP
     _ACR-A @ _ACR-U @ ;
 
-\ The width the list's text takes: its region's, less a cell each side.
+\ The width the list's text takes: its region's whole width, where a list
+\ of one text column draws its rows, in CELL and rich alike.
 : _ACS-LIST-W  ( s -- w )
-    _ACS.LIST-RGN @ ?DUP IF RGN-W 2 - 1 MAX ELSE 1 THEN ;
+    _ACS.LIST-RGN @ ?DUP IF RGN-W 1 MAX ELSE 1 THEN ;
 
 \ =====================================================================
 \  The list
@@ -499,8 +505,8 @@ _ACS-SETUP
     SCR-W 4 - 76 MIN DUP 24 < IF DROP SCR-W 2 - THEN ;
 
 \ The list's rows at the box's width: the dialog's frame takes a column
-\ each side, and the list's text a cell less each side.
-: _ACS-ROWS-AT-BOX  ( s -- rows )  _ACS-BOX-W 2 - 2 - 0 _ACS-WALK DROP ;
+\ each side, and the list the rest.
+: _ACS-ROWS-AT-BOX  ( s -- rows )  _ACS-BOX-W 2 - 0 _ACS-WALK DROP ;
 
 \ The centred box the sheet takes: its frame, the status and hint lines,
 \ and the list's rows.

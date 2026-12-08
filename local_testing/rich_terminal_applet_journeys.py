@@ -4972,6 +4972,13 @@ ACCOUNT_HANDLE_HINT = "alice.bsky.social, or a DID"
 ACCOUNT_HANDLE = "bsky.app"
 ACCOUNT_NO_ROUTE = "This machine is not connected to the internet."
 ACCOUNT_FINDING = "Finding the account and its server"
+# An address of the shape and length a browser ends on after approving a
+# sign-in, which the person pastes back from the host's clipboard.
+ACCOUNT_ADDRESS = (
+    "http://127.0.0.1/?iss=https%3A%2F%2Fbsky.social"
+    "&state=Xq7cN2vR9tLm4KpW8sYe1BdJ6hFz3GuA0iOyCnVb5Ts"
+    "&code=cod-4f0c1e9a7b3d5c2e8f6a0b4d9c1e7f3a5b8d2c6e0f4a9b7c3d1e5f8a2b6c0d4e"
+)
 STREAMS_SIGN_IN_HINT = "I sign in"
 
 
@@ -4986,7 +4993,9 @@ class AccountJourney(_AppletJourney):
     dialog titled Bluesky saying that no account is signed in and offering
     Sign in.  Enter on it closes the sheet and Desk's prompt asks for the
     handle across the taskbar row, unmasked and empty, its field naming
-    what it takes.  Escape leaves the prompt, and the sheet opens again.
+    what it takes.  An address of the length a browser ends on, pasted as
+    the viewer pastes the host's clipboard, arrives in the prompt whole.
+    Escape leaves the prompt, and the sheet opens again.
     Enter asks again, and a handle typed and entered is refused at once:
     the machine has no network card, so its network has no gateway, and
     the sheet opens again saying that the machine is not connected to the
@@ -4997,8 +5006,8 @@ class AccountJourney(_AppletJourney):
     """
 
     focus_marker = STREAMS_ALONE_FOCUS_MARKER
-    (READY, BLUESKY, SHEET, PROMPT, BACK, ASKED, TYPED, REFUSED, CLOSED, AGAIN, SHUT,
-     TIMELINE) = range(12)
+    (READY, BLUESKY, SHEET, PROMPT, PASTED, BACK, ASKED, TYPED, REFUSED, CLOSED, AGAIN,
+     SHUT, TIMELINE) = range(13)
 
     @property
     def final_stage(self) -> int:
@@ -5009,7 +5018,8 @@ class AccountJourney(_AppletJourney):
         return (self.focus_marker, *self.ready_markers)
 
     def _desk_prompt_expected(self) -> bool:
-        return self.stage in (self.PROMPT, self.BACK, self.ASKED, self.TYPED, self.REFUSED)
+        return self.stage in (self.PROMPT, self.PASTED, self.BACK, self.ASKED, self.TYPED,
+                              self.REFUSED)
 
     def _desk_prompt_held(self, projection) -> bool:
         return self._prompt(projection) is not None
@@ -5055,7 +5065,20 @@ class AccountJourney(_AppletJourney):
             if (prompt is None or prompt.content.text
                     or prompt.content.placeholder != ACCOUNT_HANDLE_HINT):
                 return self._wait(f"Desk's empty prompt {ACCOUNT_HANDLE_LABEL!r}")
-            return self._step("account-handle-prompt", "send_key", "escape", self.BACK,
+            return self._step("account-handle-prompt", "paste_text", ACCOUNT_ADDRESS,
+                              self.PASTED, offer, generation, sender)
+        if self.stage == self.PASTED:
+            prompt = self._prompt(projection)
+            if prompt is None:
+                raise PhysicalDesktopAcceptanceError("Desk's prompt closed during a paste")
+            text = prompt.content.text
+            if not ACCOUNT_ADDRESS.startswith(text):
+                raise PhysicalDesktopAcceptanceError(
+                    f"the pasted address diverged from the text sent: {text!r}"
+                )
+            if text != ACCOUNT_ADDRESS:
+                return self._wait(f"the pasted address whole: {len(text)} characters so far")
+            return self._step("account-address-pasted", "send_key", "escape", self.BACK,
                               offer, generation, sender)
         if self.stage == self.BACK:
             if not self._sheet(projection):

@@ -8,8 +8,10 @@ Desk's own among them, the
 browser link cut at the list's width and never broken at its punctuation,
 the account's handle and the session's end, the selection moving among
 the actions only, Enter choosing one, Escape choosing none, and the box
-growing with what the sheet shows.  The overlay's drawing and Desk's
-prompts run in Desk's journeys.
+growing with what the sheet shows.  The sheet is also painted from its own
+UIDL document, as Desk opens it, and MegaPad's viewer marks the link on the
+painted screen and copies it, byte for byte.  Desk's placing of the overlay
+and its prompts run in Desk's journeys.
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ from pathlib import Path
 import pytest
 
 from native_forth import NativeForth
+
+from display import ATTR_CONTINUATION
+from session_viewer import CellSelection
 
 
 LOCAL_TESTING = Path(__file__).resolve().parent
@@ -33,7 +38,7 @@ VARIABLE KRGN
     S" https://bsky.social/oauth/authorize?client_id=http%3A%2F%2Flocalhost&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Areq-0123456789abcdef" ;
 : HANDLE$  ( -- a u ) S" alice.example.com" ;
 \ The sheet over a fresh view in PHASE, with its list, as Desk binds it:
-\ a list 64 cells wide, whose text takes 62.
+\ a list 64 cells wide, whose text takes all 64.
 : SHEET  ( phase -- )
     KS _ACS.LIST @ ?DUP IF LST-FREE THEN
     KS _ACS-SIZE 0 FILL  KV ACSV-SIZE 0 FILL  KV ACSV.PHASE !
@@ -54,6 +59,28 @@ VARIABLE KRGN
     KS _ACS.LIST @ DUP LST-COUNT . KS _ACS.FIRST @ .
     DUP LST-COUNT IF LST-SELECTED . ELSE DROP THEN CR ;
 CREATE EV 24 ALLOT
+\ A link of the length bsky.social's are, for the painted sheet.
+: LINK2$  ( -- a u )
+    S" https://bsky.social/oauth/authorize?client_id=http%3A%2F%2Flocalhost%3Fscope%3Datproto%2520transition%253Ageneric&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Areq-0123456789abcdef0123456789abcdef" ;
+\ The sheet waiting on LINK2$, painted as Desk opens it: its own UIDL
+\ document laid out in the box ACS-BOX gives, its list bound, then each
+\ screen row's code points, -1 for a wide character's second cell.
+VARIABLE PBOX
+: CELLS.  ( -- )
+    SCR-H 0 DO
+        SCR-W 0 DO
+            J I SCR-GET DUP CELL-ATTRS@ CELL-A-CONT AND IF DROP -1 ELSE CELL-CP@ THEN .
+        LOOP CR
+    LOOP ;
+: PAINTED  ( -- )
+    KS _ACS.LIST @ ?DUP IF LST-FREE THEN
+    KS _ACS-SIZE 0 FILL  KV ACSV-SIZE 0 FILL  ATACCT-WAITING KV ACSV.PHASE !
+    LINK2$ KV ACSV.LINK-U ! KV ACSV.LINK-A !
+    KV KS _ACS.VIEW !  KS _ACS-CURRENT !
+    ACS-DESC ACS-BOX RGN-NEW PBOX !
+    _ACS-UIDL PBOX @ UTUI-LOAD DROP
+    KI _ACS-INIT  KV 0 KI ACS-BIND  UTUI-PAINT CELLS.
+    KI _ACS-SHUTDOWN ;
 : PRESS  ( code -- )
     KEY-T-SPECIAL EV ! EV 8 + ! 0 EV 16 + ! EV KI _ACS-EVENT . ;
 : CHOSEN.  ( -- ) KI ACS-SERVICE . KI ACS-CHOSEN . CR ;
@@ -132,7 +159,7 @@ def test_waiting_shows_the_whole_link_cut_at_the_width(forth):
         "https://bsky.social/oauth/authorize?client_id=http%3A%2F%2Flocalhost"
         "&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Areq-0123456789abcdef"
     )
-    cut = [link[i:i + 62] for i in range(0, len(link), 62)]
+    cut = [link[i:i + 64] for i in range(0, len(link), 64)]
     assert rows == [
         "Open this link in a browser, sign in, and approve|",
         "http://localhost:|",
@@ -202,4 +229,63 @@ def test_the_box_grows_with_the_link(forth):
         "ACS-HEIGHT-CHANGED? . CR",
         "ACS-DESC ACS-BOX . . . . CR ACS-HEIGHT-CHANGED? . CR",
     ])
-    assert rows == ["76 5 12 17", "0", "-1", "76 16 12 11", "0"]
+    assert rows == ["76 5 12 17", "0", "-1", "76 15 12 12", "0"]
+
+
+LINK2 = (
+    "https://bsky.social/oauth/authorize?client_id=http%3A%2F%2Flocalhost"
+    "%3Fscope%3Datproto%2520transition%253Ageneric&request_uri=urn%3Aietf"
+    "%3Aparams%3Aoauth%3Arequest_uri%3Areq-0123456789abcdef0123456789abcdef"
+)
+
+
+def test_the_painted_link_copies_whole_through_the_viewer(forth):
+    # The sheet painted from its own document, in the box Desk gives it on
+    # a 100-column screen: inside the dialog's frame the link's rows fill
+    # the list from frame to frame, and only its last row is shorter.
+    lines = run(forth, ["PAINTED"])
+    grid = [
+        [(" " if cp == 0 else "" if cp < 0 else chr(cp), 7, 0,
+          ATTR_CONTINUATION if cp < 0 else 0) for cp in map(int, line.split())]
+        for line in lines
+    ]
+    assert len(grid) == 40 and all(len(row) == 100 for row in grid)
+    text = ["".join(cell[0] or " " for cell in row) for row in grid]
+    top = next(i for i, row in enumerate(text) if "Bluesky" in row and "\u250c" in row)
+    left = text[top].index("\u250c") + 1
+    right = text[top].index("\u2510") - 1
+    assert right - left + 1 == 74
+    first = next(i for i, row in enumerate(text) if row[left:].startswith("https://"))
+    cut = [LINK2[i:i + 74] for i in range(0, len(LINK2), 74)]
+    assert [text[first + i][left:left + 74].rstrip() for i in range(len(cut))] == cut
+    assert len(cut) == 3 and len(cut[-1]) < 74
+    last = (left + len(cut[-1]) - 1, first + len(cut) - 1)
+    # A drag from the link's first character to its last, either way,
+    # copies the link byte for byte, as does a double click anywhere on it.
+    for start, end in (((left, first), last), (last, (left, first))):
+        selection = CellSelection()
+        selection.press(grid, start, 0.0)
+        selection.drag(end)
+        selection.release()
+        assert selection.columns == (left, right)
+        assert selection.text(grid) == LINK2
+    for cell in ((left + 40, first + 1), last):
+        selection = CellSelection()
+        for now in (5.0, 5.2):
+            selection.press(grid, cell, now)
+            selection.release()
+        assert selection.text(grid) == LINK2
+    # The whole sheet's text: the status and the prose keep their line
+    # breaks, and the link is one line of it.
+    selection = CellSelection()
+    selection.press(grid, (left, top + 1), 0.0)
+    selection.drag((right, first + 8))
+    selection.release()
+    copied = selection.text(grid).split("\n")
+    assert copied[:4] == ["Waiting for the browser", "Up/Down choose  Enter select  Esc close",
+                          "Open this link in a browser, sign in, and approve http://localhost:",
+                          ""]
+    assert copied[4] == LINK2
+    assert copied[5:8] == [
+        "", "The browser then shows a page that does not load. Copy its whole address,",
+        "then choose Paste."]
