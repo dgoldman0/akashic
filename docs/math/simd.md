@@ -333,8 +333,12 @@ SIMD-LOAD2D   ( base stride rows dst -- )
 SIMD-STORE2D  ( src base stride rows -- )
 ```
 
-Load/store strided 2D data from/to memory.  Reads `rows` row segments
-starting at `base`, with `stride` bytes between row starts.
+Load or store strided 2D data.  `SIMD-LOAD2D` reads `rows` rows starting
+at `base`, `stride` bytes apart: each row gives its first `64/rows` bytes,
+and they pack into the 64-byte tile in row order, the tile's remaining bytes
+zero when `rows` does not divide 64.  `SIMD-STORE2D` writes the tile's
+`64/rows`-byte pieces back to the start of each row.  `rows` runs from 1 to
+64; another count loads nothing and leaves the tile zero, or stores nothing.
 
 ---
 

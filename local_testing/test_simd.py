@@ -702,6 +702,44 @@ def test_fp16_regression():
 #  Fill helpers
 # ====================================================================
 
+def test_load2d_and_store2d():
+    print("\n=== Strided 2D load and store ===")
+    # A 4-row array, 32 bytes apart, holding each byte's own offset.
+    grid = [
+        'CREATE _g 128 ALLOT',
+        ': _g-fill  128 0 DO I _g I + C! LOOP ;  _g-fill',
+        'CREATE _h 128 ALLOT  _h 128 0 FILL',
+        'SIMD-ALLOT CONSTANT _t',
+    ]
+    check("load2d packs each row's first 64/rows bytes in row order",
+          grid + [
+              '_g 32 4 _t SIMD-LOAD2D',
+              '_t C@ .  _t 15 + C@ .  _t 16 + C@ .  _t 63 + C@ .',
+          ],
+          '0 15 32 111')
+    check("load2d leaves the bytes past whole rows zero",
+          grid + [
+              '_t 99 TILE-FILL-U8',
+              '_g 32 3 _t SIMD-LOAD2D',
+              '_t 20 + C@ .  _t 21 + C@ .  _t 62 + C@ .  _t 63 + C@ .',
+          ],
+          '20 32 84 0')
+    check("load2d of no rows leaves the tile zero",
+          grid + [
+              '_t 99 TILE-FILL-U8',
+              '_g 32 0 _t SIMD-LOAD2D',
+              '_t C@ .  _t 63 + C@ .',
+          ],
+          '0 0')
+    check("store2d writes each piece back to the start of its row",
+          grid + [
+              '_g 32 4 _t SIMD-LOAD2D',
+              '_t _h 32 4 SIMD-STORE2D',
+              '_h C@ .  _h 15 + C@ .  _h 16 + C@ .  _h 32 + C@ .  _h 111 + C@ .',
+          ],
+          '0 15 0 32 111')
+
+
 def test_fill_helpers():
     print("\n=== Fill Helpers ===")
 

@@ -355,55 +355,38 @@ VARIABLE _SIMD-I
 \ =====================================================================
 \  Strided 2D access
 \ =====================================================================
-\  LOAD2D: load rows of data with a stride between rows into a tile.
-\  Each row contributes some columns that pack sequentially into the
-\  tile.  Uses TLOAD2D hardware instruction when available.
+\  LOAD2D: load ROWS rows, STRIDE bytes apart, into a tile.  Each row
+\  gives the first 64/ROWS bytes from its start, and they pack into the
+\  tile in row order; when ROWS does not divide 64 the tile's last bytes
+\  are zero.  ROWS runs from 1 to 64, a byte a row at most; another
+\  count loads nothing and leaves the tile zero.
 \
-\  STORE2D: write tile data back to strided memory.
+\  STORE2D: the reverse, the tile's 64/ROWS-byte pieces written back to
+\  the start of each row.  It writes nothing for a count outside 1-64.
+\
+\  The tile's address stays on the data stack: inside a DO loop the
+\  return stack holds the loop's index and limit.
 
 : SIMD-LOAD2D  ( base stride rows dst -- )
-    \ Load strided 2D data into tile buffer
-    \ base  = start address of 2D array
-    \ stride = bytes between row starts
-    \ rows = number of rows to load
-    \ dst  = 64-byte tile buffer
-    \ Each row loads (64/rows) bytes, packing into dst sequentially.
-    >R                                 ( base stride rows ) ( R: dst )
-    R@ SIMD-ZERO                       \ zero destination first
-    0                                  ( base stride rows offset )
-    SWAP 0 DO                          ( base stride offset )
-        \ Copy one row segment to dst+offset
-        2 PICK I 3 PICK * +           ( base stride offset row-addr )
-        32 I / 2 MAX                   ( base stride offset row-addr cols )
-        0 DO                           ( base stride offset row-addr )
-            DUP I + C@                 ( base stride offset row-addr byte )
-            R@ 4 PICK I + + C!        ( base stride offset row-addr )
-        LOOP
-        DROP                           ( base stride offset )
-        32 I / 2 MAX +                 ( base stride offset' )
+    DUP SIMD-ZERO
+    OVER 1 65 WITHIN 0= IF 2DROP 2DROP EXIT THEN
+    SWAP 64 OVER / SWAP                ( base stride dst cols rows )
+    0 DO                               ( base stride dst cols )
+        3 PICK I 4 PICK * +            ( base stride dst cols from )
+        2 PICK I 3 PICK * +            ( base stride dst cols from to )
+        2 PICK MOVE
     LOOP
-    DROP 2DROP
-    R> DROP ;
+    2DROP 2DROP ;
 
 : SIMD-STORE2D  ( src base stride rows -- )
-    \ Store tile data back to strided memory locations
-    \ src  = 64-byte tile buffer
-    \ base  = start address of 2D array
-    \ stride = bytes between row starts
-    \ rows = number of rows to write
-    0                                  ( src base stride rows offset )
-    SWAP 0 DO                          ( src base stride offset )
-        \ Copy from src+offset to row in 2D array
-        2 PICK I 3 PICK * +           ( src base stride offset row-addr )
-        32 I / 2 MAX                   ( src base stride offset row-addr cols )
-        0 DO                           ( src base stride offset row-addr )
-            4 PICK 3 PICK I + + C@    ( src base stride offset row-addr byte )
-            OVER I + C!               ( src base stride offset row-addr )
-        LOOP
-        DROP                           ( src base stride offset )
-        32 I / 2 MAX +                 ( src base stride offset' )
+    DUP 1 65 WITHIN 0= IF 2DROP 2DROP EXIT THEN
+    64 OVER / SWAP                     ( src base stride cols rows )
+    0 DO                               ( src base stride cols )
+        3 PICK I 2 PICK * +            ( src base stride cols from )
+        3 PICK I 4 PICK * +            ( src base stride cols from to )
+        2 PICK MOVE
     LOOP
-    DROP 2DROP DROP ;
+    2DROP 2DROP ;
 
 \ #################################################################
 \  Part 3 — Mode-setting words and mode-agnostic tile operations
