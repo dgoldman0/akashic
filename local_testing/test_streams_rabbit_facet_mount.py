@@ -220,12 +220,12 @@ def _assert_static_contracts() -> None:
     assert "RABBIT-SERVER-POLL" not in mount
     assert "RABBIT-SERVER-SUBSCRIPTIONS-SERVICE" not in mount
     assert (
-        "2048 CFACET-SIZE MAX CONSTANT _RBT-FM-JSON-CAPACITY"
+        "2048 _RBT-BUR-FACET-BYTES MAX CONSTANT _RBT-FM-JSON-CAPACITY"
         in fixture
     )
     assert "_RBT-FM-FACET-COPY" not in fixture
     assert (
-        "_RBT-BUR-FACET-A _RBT-FM-JSON CFACET-SIZE MOVE" in fixture
+        "_RBT-BUR-FACET-A _RBT-FM-JSON _RBT-BUR-FACET-BYTES MOVE" in fixture
     )
     assert (
         "_RBT-FM-JSON _RBT-BUR-PEER-A @ SRBURP.FACET !" in fixture

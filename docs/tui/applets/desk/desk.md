@@ -359,20 +359,27 @@ per-run tool budget from 8 to 12.
 Each scoped run receives a freshly compiled Practice Mandate; the selected
 profile is policy input and is not itself authority.
 
-Desk compiles those facets from its closed
-`agent-cap-catalog.f` table, not from component registration or registry
-enumeration. The complete authority matrix is 0 rows for Chat, 13 bounded
-observations for Read, 23 rows for Assist, and 24 rows for Library Burrow.
-Assist and Library Burrow include `org.akashic.sandbox/test`, which runs
-sandbox source with no effects. Assist also includes
-`org.akashic.sandbox/install`, a reviewed commit, and
-`org.akashic.sandbox/invoke`; Library Burrow's facet has no room left for
-them. Each preset compiles into one facet, so the rows any one preset allows
-must fit the facet's 24 entries; the catalog as a whole may hold more.
-Compilation still requires each row's exact trusted built-in descriptor, a live
-instance and matching operation effects, so a smaller Desk composition receives
-only its live subset. Library query/read and all destructive or external effects
-remain outside every Agent profile.
+Desk compiles those facets through its authority service
+(`interop/run-authority.f`) from the policy the Practice's head pins
+(`runtime/practice-policy.f`), not from component registration or registry
+enumeration. The service fills and checks the runtime's access profile from
+the policy's presets, and compiles each run's frozen authority: a child of the
+Practice's Context, a Mandate of the preset's budgets, and a facet allocated
+for the operations the preset reaches. The Agent wraps them in its own run
+record (`AMRUN-FROM-AUTHORITY`); Desk never builds it. The development
+Practice's matrix is 0 rows for Chat, 13 bounded observations for Read, 23
+rows for Assist, and 24 rows for Library Burrow. Assist and Library Burrow
+include `org.akashic.sandbox/test`, which runs sandbox source with no effects.
+Assist also includes `org.akashic.sandbox/install`, a reviewed commit, and
+`org.akashic.sandbox/invoke`; Library Burrow's rows leave them out, a choice
+the release plan's configurations will revisit now that a facet takes the
+room its rows need. Compilation still requires each row's exact trusted
+built-in descriptor, a live instance and matching operation effects, so a
+smaller Desk composition receives only its live subset. Library query/read
+and all destructive or external effects remain outside every preset, and the
+policy's validator refuses destructive and external effects in any policy.
+Without a policy the head pins, Desk gives the runtime no tool gateway: the
+Agent chats, with no tools, and the status field reads `[Practice: policy]`.
 
 The Agent borrows the composition through the Desk interoperability
 endpoint. Desk lends these services to the Agent alone (see

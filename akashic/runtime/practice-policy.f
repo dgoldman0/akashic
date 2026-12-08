@@ -254,6 +254,24 @@ VARIABLE _PPI-OPERATION
     DUP _PPP-TOOL-BUDGET + @ R@ AAP.TOOL-BUDGET !
     _PPP-DISCLOSURE-BUDGET + @ R> AAP.DISCLOSURE-BUDGET ! ;
 
+\ Fills PROFILE with the preset SELECTOR names in RECORD, borrowing its
+\ id and label from RECORD; AAP-S-INVALID when RECORD has no such preset.
+\ An agent's runtime takes it, with PPOL-PROFILE?, as its access policy.
+: PPOL-PROFILE!  ( selector profile record -- status )
+    ROT OVER PPOL-PRESET-FIND ?DUP 0= IF 2DROP AAP-S-INVALID EXIT THEN
+    SWAP ROT PPOL-PRESET>PROFILE AAP-S-OK ;
+
+CREATE _PPQ-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
+: _PPQ-PROFILE  ( -- profile ) _PPQ-PROFILE-RAW 7 + -8 AND ;
+
+\ Whether PROFILE is RECORD's preset under PROFILE's selector, field for
+\ field, its id and label RECORD's own.
+: PPOL-PROFILE?  ( profile record -- flag )
+    OVER 0= IF 2DROP 0 EXIT THEN
+    OVER AAP.PRESET @ _PPQ-PROFILE ROT PPOL-PROFILE! IF DROP 0 EXIT THEN
+    AGENT-ACCESS-PROFILE-SIZE _PPQ-PROFILE AGENT-ACCESS-PROFILE-SIZE
+        COMPARE 0= ;
+
 \ The SHA3-256 digest of RECORD's bytes, which a head pins, at DST.
 : PPOL-DIGEST  ( record dst -- )
     >R SHA3-256-BEGIN DUP PPOL-SIZE@ SHA3-256-ADD R> SHA3-256-END ;

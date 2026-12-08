@@ -86,9 +86,8 @@ REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../daybook/shared-document.f
 REQUIRE ../../../utils/fs/held-files.f
 REQUIRE ../daybook/automation-service.f
-REQUIRE agent-access-policy.f
 REQUIRE schedule-agent.f
-REQUIRE agent-cap-catalog.f
+REQUIRE ../../../interop/run-authority.f
 REQUIRE ../../../interop/sandbox-capability.f
 REQUIRE ../../../interop/resource-owners.f
 REQUIRE sandbox-surface.f
@@ -409,7 +408,8 @@ _DESK-CURRENT-STATE PACT-SIZE CMP-FIELD: _DESK-PRACTICE-ACTIVATION
 \ how loading it went.
 _DESK-CURRENT-STATE PPOLVFS-SIZE CMP-FIELD: _DESK-PRACTICE-POLICY
 _DESK-CURRENT-STATE CMP-CELL: _DESK-POLICY-STATUS
-_DESK-CURRENT-STATE CFACET-SIZE CMP-FIELD: _DESK-AGENT-FACET
+\ The authority service Desk lends the Practice's agent principal.
+_DESK-CURRENT-STATE AUTHSVC-SIZE CMP-FIELD: _DESK-AUTH-SVC
 _DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AGENT-MANDATE
 _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT
 _DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT-RGN
@@ -2073,7 +2073,6 @@ VARIABLE _DSFA-SLOT
 VARIABLE _DMF-DESK
 VARIABLE _DMF-RUN-ID
 VARIABLE _DMF-CHILD
-VARIABLE _DMF-STATUS
 VARIABLE _DMF-TAG-A
 VARIABLE _DMF-TAG-U
 VARIABLE _DMF-DEST
@@ -2152,6 +2151,17 @@ VARIABLE _DMF-EFFECTS
         _DESK-REMINDERS DBSVC-NOTICE-SEVERITY ASHELL-NOTICE
     _DESK-MARK-ALL-CHILDREN ASHELL-DIRTY! ;
 
+\ =====================================================================
+\  The authority service
+\ =====================================================================
+\  Desk compiles an agent's run authority from the Practice's policy: a
+\  facet of the operations the run's preset reaches, each bound to the
+\  live instance of the trusted built-in it names, and a Mandate of the
+\  preset's budgets.  The policy alone holds the rules; Desk keeps the
+\  inputs only it knows: the trusted built-in descriptors, the live
+\  instances, the focused slot and the activation's Context.  Without a
+\  policy there is no preset, so nothing compiles.
+
 VARIABLE _DMA-A
 VARIABLE _DMA-U
 VARIABLE _DMA-EXPECTED
@@ -2161,11 +2171,14 @@ VARIABLE _DMA-EFFECTS
 VARIABLE _DMA-INST
 VARIABLE _DMA-DESC
 VARIABLE _DMA-CAP
+VARIABLE _DAC-RECORD          \ the policy a run is compiled from
+VARIABLE _DAC-FACET           \ the facet being filled, allocated for the run
+VARIABLE _DAC-REACH           \ how many operations the preset reaches
 
 \ Add the focused live implementation, or otherwise the first live
-\ implementation, of one explicitly named built-in
-\ operation.  Missing applets are not an error; they simply do not appear in
-\ this run's frozen facet.  No descriptor enumeration can expand the list.
+\ implementation, of one explicitly named built-in operation.  Missing
+\ applets are not an error; they simply do not appear in this run's frozen
+\ facet.  No descriptor enumeration can expand the list.
 : _DESK-MANDATE-CAP+
   ( expected-desc id-a id-u effects facet-flags max-result -- status )
     _DMA-MAX-RESULT ! _DMA-FLAGS ! _DMA-EFFECTS !
@@ -2194,30 +2207,32 @@ VARIABLE _DMA-CAP
     THEN
     _DMA-INST @ CINST.ID @ _DMA-INST @ CINST.GENERATION @
     _DMA-EFFECTS @ _DMA-FLAGS @ _DMA-MAX-RESULT @
-    _DMA-A @ _DMA-U @ _DESK-AGENT-FACET CFACET-ADD
+    _DMA-A @ _DMA-U @ _DAC-FACET @ CFACET-ADD
     DUP IF EXIT THEN DROP
     _DMA-EFFECTS @ _DMF-EFFECTS @ OR _DMF-EFFECTS !
     CFACET-S-OK ;
 
-VARIABLE _DMC-CANDIDATE
-
-: _DESK-MANDATE-CANDIDATE+  ( candidate -- status )
-    DUP _DMC-CANDIDATE !
-    _DMF-PROFILE @ AAP.PRESET @ DACAND-ALLOWED? 0= IF
-        CFACET-S-OK EXIT
+\ Adds the policy's operation INDEX when the run's preset reaches it.
+: _DESK-AUTH-OPERATION+  ( index -- status )
+    _DMF-PROFILE @ AAP.PRESET @ OVER _DAC-RECORD @ PPOL-INCLUDES? 0= IF
+        DROP CFACET-S-OK EXIT
     THEN
-    _DMC-CANDIDATE @ DACAND-COMPONENT$ _DESK-TRUSTED-COMP
-    _DMC-CANDIDATE @ DACAND-OP$
-    _DMC-CANDIDATE @ DACAND.EFFECTS @
-    _DMC-CANDIDATE @ DACAND.FLAGS @
-    _DMC-CANDIDATE @ DACAND.MAX-RESULT @
+    PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY >R
+    R@ PPOL-OP.COMPONENT _DAC-RECORD @ PPOL-STR _DESK-TRUSTED-COMP
+    R@ PPOL-OP.ID _DAC-RECORD @ PPOL-STR
+    R@ PPOL-OP.EFFECTS @ R@ PPOL-OP.FLAGS @ R> PPOL-OP.MAX-RESULT @
     _DESK-MANDATE-CAP+ ;
 
-: _DESK-MANDATE-COMPILE-ACCESS  ( -- status )
-    DESK-AGENT-CANDIDATES-VALID? 0= IF CFACET-S-INVALID EXIT THEN
-    DESK-AGENT-CANDIDATE-N 0 ?DO
-        I DESK-AGENT-CANDIDATE-NTH _DESK-MANDATE-CANDIDATE+
-        ?DUP IF UNLOOP EXIT THEN
+\ How many of RECORD's operations the preset SELECTOR reaches.
+: _DESK-AUTH-REACH  ( selector record -- n )
+    0 PPOL-OPERATIONS 2 PICK PPOL-COUNT 0 ?DO
+        2 PICK I 3 PICK PPOL-INCLUDES? IF 1+ THEN
+    LOOP
+    NIP NIP ;
+
+: _DESK-AUTH-COMPILE-ACCESS  ( -- status )
+    PPOL-OPERATIONS _DAC-RECORD @ PPOL-COUNT 0 ?DO
+        I _DESK-AUTH-OPERATION+ ?DUP IF UNLOOP EXIT THEN
     LOOP
     CFACET-S-OK ;
 
@@ -2231,41 +2246,70 @@ VARIABLE _DMC-CANDIDATE
     _DMF-TAG-A @ _DMF-TAG-U @ SHA3-256-ADD
     _DMF-DEST @ SHA3-256-END ;
 
-: _DESK-MANDATE-FACTORY  ( run-id desk-instance -- mandate-run status )
-    _DMF-DESK ! _DMF-RUN-ID !
+\ Fills PROFILE with the policy's preset SELECTOR names; the profile
+\ borrows its id and label from the policy, which lasts the activation.
+: _DESK-AUTH-PRESET  ( selector profile desk-instance -- status )
+    _DESK-USE-STATE
+    DESK-PRACTICE-POLICY ?DUP 0= IF 2DROP AAP-S-UNAVAILABLE EXIT THEN
+    PPOL-PROFILE! ;
+
+\ Whether PROFILE is the policy's preset under its selector, unchanged.
+: _DESK-AUTH-PROFILE?  ( profile desk-instance -- flag )
+    _DESK-USE-STATE
+    DESK-PRACTICE-POLICY ?DUP 0= IF DROP 0 EXIT THEN
+    PPOL-PROFILE? ;
+
+: _DESK-AUTH-FAIL  ( status -- child mandate facet status )
+    _DAC-FACET @ ?DUP IF FREE THEN 0 _DAC-FACET !
+    _DMF-CHILD @ ?DUP IF CTX-FREE THEN 0 _DMF-CHILD !
+    >R 0 0 0 R> ;
+
+\ Compiles one run's frozen authority under PROFILE: a child of the
+\ Practice's root Context, which the run owns; a facet sized to the
+\ operations the preset reaches; and a read-only Mandate unless the
+\ facet holds a change, with the preset's budgets.  The caller frees the
+\ facet once it has copied it; the Mandate is Desk's until the next run.
+: _DESK-AUTH-COMPILE  ( run-id profile desk-instance -- child mandate facet status )
+    _DMF-DESK ! _DMF-PROFILE ! _DMF-RUN-ID !
     _DMF-DESK @ _DESK-USE-STATE
-    DESK-RECOVERY? DESK-PRACTICE 0= OR IF 0 AMRUN-S-DENIED EXIT THEN
-    _DESK-AGENT-RUNTIME @ ARUNTIME-ACCESS-PROFILE
-        DUP 0= IF DROP 0 AMRUN-S-DENIED EXIT THEN
-    DUP DAP-PROFILE-VALID? 0= IF DROP 0 AMRUN-S-DENIED EXIT THEN
-    _DMF-PROFILE !
-    \ Built-in targets are optional.  An empty exact facet is a legitimate
-    \ chat-only run and never expands into the gateway's ambient catalog.
-    DESK-CONTEXT CTX-CHILD-NEW DUP IF
-        NIP 0 SWAP EXIT
+    0 _DAC-FACET ! 0 _DMF-CHILD !
+    DESK-RECOVERY? DESK-PRACTICE 0= OR IF
+        AUTHSVC-S-DENIED _DESK-AUTH-FAIL EXIT
     THEN
-    DROP DUP _DMF-CHILD !
-    DUP CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP ! DROP
-
-    _DESK-AGENT-FACET CFACET-INIT
-    S" desk.agent.facet" _DESK-AGENT-FACET CFACET.ID _DESK-MANDATE-ID!
-    DESK-PRACTICE PHEAD.ID _DESK-AGENT-FACET CFACET.PRACTICE-ID RID-COPY
-    DESK-CONTEXT CTX.EPOCH @ _DESK-AGENT-FACET CFACET.EPOCH !
-    _DMF-CHILD @ CTX.ID @ _DESK-AGENT-FACET CFACET.CONTEXT-ID !
-    _DMF-CHILD @ CTX.GENERATION @ _DESK-AGENT-FACET CFACET.CONTEXT-GEN !
-    1 _DESK-AGENT-FACET CFACET.REVISION !
+    _DMF-PROFILE @ 0= IF AUTHSVC-S-DENIED _DESK-AUTH-FAIL EXIT THEN
+    _DMF-PROFILE @ _DMF-DESK @ _DESK-AUTH-PROFILE? 0= IF
+        AUTHSVC-S-DENIED _DESK-AUTH-FAIL EXIT
+    THEN
+    DESK-PRACTICE-POLICY _DAC-RECORD !
+    _DMF-PROFILE @ AAP.PRESET @ _DAC-RECORD @ _DESK-AUTH-REACH _DAC-REACH !
+    _DAC-REACH @ CFACET-BYTES ALLOCATE IF
+        DROP AUTHSVC-S-NOMEM _DESK-AUTH-FAIL EXIT
+    THEN
+    _DAC-FACET !
+    \ An empty exact facet is a legitimate chat-only run and never expands
+    \ into the gateway's ambient catalog.
+    DESK-CONTEXT CTX-CHILD-NEW ?DUP IF
+        NIP CTX-E-NOMEM = IF AUTHSVC-S-NOMEM ELSE AUTHSVC-S-INVALID THEN
+        _DESK-AUTH-FAIL EXIT
+    THEN
+    DUP _DMF-CHILD !
+    CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
+    _DAC-REACH @ _DAC-FACET @ CFACET-INIT
+    S" desk.agent.facet" _DAC-FACET @ CFACET.ID _DESK-MANDATE-ID!
+    DESK-PRACTICE PHEAD.ID _DAC-FACET @ CFACET.PRACTICE-ID RID-COPY
+    DESK-CONTEXT CTX.EPOCH @ _DAC-FACET @ CFACET.EPOCH !
+    _DMF-CHILD @ CTX.ID @ _DAC-FACET @ CFACET.CONTEXT-ID !
+    _DMF-CHILD @ CTX.GENERATION @ _DAC-FACET @ CFACET.CONTEXT-GEN !
+    1 _DAC-FACET @ CFACET.REVISION !
     0 _DMF-EFFECTS !
-    _DESK-MANDATE-COMPILE-ACCESS DUP _DMF-STATUS ! IF
-        _DMF-CHILD @ CTX-FREE 0 _DMF-STATUS @ EXIT
-    THEN
-
+    _DESK-AUTH-COMPILE-ACCESS IF AUTHSVC-S-INVALID _DESK-AUTH-FAIL EXIT THEN
     _DESK-AGENT-MANDATE MAND-INIT
     S" desk.agent.mandate" _DESK-AGENT-MANDATE MAND.ID _DESK-MANDATE-ID!
     DESK-PRACTICE PHEAD.ID
         _DESK-AGENT-MANDATE MAND.PRACTICE-ID RID-COPY
-    _DESK-AGENT-FACET CFACET.ID
+    _DAC-FACET @ CFACET.ID
         _DESK-AGENT-MANDATE MAND.INPUT-FACET-ID RID-COPY
-    _DESK-AGENT-FACET CFACET.ID
+    _DAC-FACET @ CFACET.ID
         _DESK-AGENT-MANDATE MAND.DISCLOSURE-FACET-ID RID-COPY
     DESK-CONTEXT CTX.EPOCH @
         _DESK-AGENT-MANDATE MAND.ACTIVATION-EPOCH !
@@ -2285,18 +2329,15 @@ VARIABLE _DMC-CANDIDATE
         _DESK-AGENT-MANDATE MAND.MEMORY-BUDGET !
     _DMF-PROFILE @ AAP.TOKEN-BUDGET @
         _DESK-AGENT-MANDATE MAND.TOKEN-BUDGET !
-    _DESK-AGENT-FACET CFACET.COUNT @ IF
+    _DAC-FACET @ CFACET.COUNT @ IF
         _DMF-PROFILE @ AAP.TOOL-BUDGET @
     ELSE
         0
     THEN _DESK-AGENT-MANDATE MAND.TOOL-BUDGET !
     _DMF-PROFILE @ AAP.DISCLOSURE-BUDGET @
         _DESK-AGENT-MANDATE MAND.DISCLOSURE-BUDGET !
-    DESK-PRACTICE _DMF-CHILD @ _DESK-AGENT-MANDATE _DESK-AGENT-FACET
-        AMRUN-NEW DUP IF
-        _DMF-STATUS ! DROP _DMF-CHILD @ CTX-FREE
-        0 _DMF-STATUS @
-    THEN ;
+    _DMF-CHILD @ _DESK-AGENT-MANDATE _DAC-FACET @ AUTHSVC-S-OK
+    0 _DAC-FACET ! 0 _DMF-CHILD ! ;
 
 \ Makes the set for the stores that keep the records of the component
 \ with id ID, or 0 when the activation cannot give one.
@@ -2323,7 +2364,12 @@ VARIABLE _DMC-CANDIDATE
 
 \ The Agent's runtime with its provider, its conversation store and its
 \ tool gateway.  The Agent stays off while the Practice is in recovery, so
-\ Desk builds none of them then.
+\ Desk builds none of them then.  Without the policy the head pins there
+\ is no preset to compile a run's authority from, so the runtime gets no
+\ tool gateway: the Agent chats, and the provider is offered no tools.
+\ When the policy lacks the preset chosen before Desk ran, the runtime
+\ holds none until a person picks one the policy has, and the authority
+\ service refuses its runs meanwhile.
 : _DESK-AGENT-INIT  ( -- )
     _DESK-PENDING-AGENT-SOURCE @ ?DUP 0= IF
         OFFLINE-SOURCE-NEW
@@ -2336,18 +2382,18 @@ VARIABLE _DMC-CANDIDATE
     _DESK-AGENT-PROVIDER @ ARUNTIME-NEW
     0<> ABORT" desk: agent runtime allocation failed" _DESK-AGENT-RUNTIME !
     _DESK-BIND-AGENT-STORE
+    DESK-PRACTICE-POLICY 0= IF EXIT THEN
     _DESK-REGISTRY @ _DESK-BUS @ _DINI-INST @ ATOOLG-NEW
     0<> ABORT" desk: agent tool gateway allocation failed"
     DUP _DESK-TOOL-GATEWAY !
     _DESK-AGENT-RUNTIME @ ARUNTIME-TOOL-GATEWAY!
-    ['] _DESK-MANDATE-FACTORY _DINI-INST @
+    ['] AMRUN-FROM-AUTHORITY _DESK-AUTH-SVC
         _DESK-AGENT-RUNTIME @ ARUNTIME-MANDATE-FACTORY!
-    ['] DAP-RUNTIME-POLICY ['] DAP-RUNTIME-VALID? 0
+    ['] AUTHSVC-PRESET ['] AUTHSVC-PROFILE? _DESK-AUTH-SVC
         _DESK-AGENT-RUNTIME @ ARUNTIME-ACCESS-POLICY!
     ABORT" desk: agent access policy binding failed"
     _DESK-PENDING-AGENT-ACCESS @ _DESK-AGENT-RUNTIME @
-        ARUNTIME-ACCESS-PRESET!
-    ABORT" desk: unavailable or invalid agent access preset" ;
+        ARUNTIME-ACCESS-PRESET! DROP ;
 
 : _DESK-INTEROP-INIT  ( desk-instance -- )
     DUP _DINI-INST ! _DESK-USE-STATE
@@ -2372,6 +2418,8 @@ VARIABLE _DMC-CANDIDATE
     _DESK-INSTALLED 8 RTAB-RESERVE
     ABORT" desk: installed-app table allocation failed"
     CREG-NEW 0<> ABORT" desk: registry allocation failed" _DESK-REGISTRY !
+    ['] _DESK-AUTH-PRESET ['] _DESK-AUTH-PROFILE? ['] _DESK-AUTH-COMPILE
+        _DINI-INST @ _DESK-AUTH-SVC AUTHSVC-INIT
     CPOLICY-SIZE ALLOCATE
     0<> ABORT" desk: policy allocation failed"
     DUP _DESK-POLICY ! CPOLICY-INIT
@@ -3977,7 +4025,7 @@ VARIABLE _DASSET-ACCESS
 
 : DESK-AGENT-ACCESS-PRESET!  ( preset -- status )
     DUP _DASSET-ACCESS !
-    DUP DAP-PRESET? 0= IF DROP AAP-S-INVALID EXIT THEN
+    DUP 1 < IF DROP AAP-S-INVALID EXIT THEN
     _DESK-CURRENT-STATE @ IF
         _DESK-AGENT-RUNTIME @ ?DUP 0= IF DROP AAP-S-INVALID EXIT THEN
         ARUNTIME-ACCESS-PRESET!

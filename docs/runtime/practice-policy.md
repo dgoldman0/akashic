@@ -81,6 +81,15 @@ Accessors read a valid record in place: `PPOL-COUNT`, `PPOL-ENTRY`,
 `PPOL-PRINCIPAL$`. `PPOL-DIGEST` gives the SHA3-256 digest of the record's
 bytes.
 
+An agent's runtime takes two words as its access policy, with the record as
+their data. `PPOL-PROFILE! ( selector profile record -- status )` fills an
+access profile with the preset a selector names, borrowing its id and label
+from the record, and answers `AAP-S-INVALID`, leaving the profile as it was,
+for a selector the record lacks. `PPOL-PROFILE? ( profile record -- flag )`
+says whether a profile is still that preset field for field, its id and label
+the record's own, so a profile changed after it was filled, or filled from
+another record, is refused.
+
 ## The two slots
 
 The policy lives in the place that holds the head, in
@@ -109,6 +118,14 @@ Desk loads the policy the head pins when it activates the Practice and keeps
 it for the activation (`DESK-PRACTICE-POLICY`). In recovery there is no head
 and so no policy. When the head names no policy, or no slot holds the record
 it names, Desk has none, and its status field reads `[Practice: policy]`.
+
+Desk's authority service (`interop/run-authority.f`) works from the policy
+alone. It fills and checks the Agent's access profile with `PPOL-PROFILE!`
+and `PPOL-PROFILE?`, and compiles each run's frozen authority: a child of the
+Practice's Context, a facet allocated for the operations the run's preset
+includes, each bound to a live instance of the exact trusted built-in its row
+names, and a Mandate of the preset's budgets. Without a policy Desk gives the
+Agent's runtime no tool gateway, so the Agent chats with no tools.
 
 ## The development Practice
 

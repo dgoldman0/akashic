@@ -4,7 +4,10 @@
 \  AMRUN owns immutable copies of one Mandate and its exact input/
 \  disclosure facet for a provider run.  It owns budget counters, but no
 \  capability authority.  Individual operations still require sealed
-\  one-use grants consumed by the target owner.
+\  one-use grants consumed by the target owner.  The facet comes last and
+\  the record is allocated for it, so a run takes the room its own facet
+\  needs.  AMRUN-FROM-AUTHORITY makes a run from what an authority
+\  service (interop/run-authority.f) compiles.
 \ =====================================================================
 
 PROVIDED akashic-agent-mandrun
@@ -13,6 +16,7 @@ REQUIRE ../../../runtime/context.f
 REQUIRE ../../../runtime/practice-head.f
 REQUIRE ../../../interop/mandate.f
 REQUIRE ../../../interop/capability-facet.f
+REQUIRE ../../../interop/run-authority.f
 REQUIRE ../../../concurrency/guard.f
 
 0 CONSTANT AMRUN-S-OK
@@ -26,7 +30,7 @@ REQUIRE ../../../concurrency/guard.f
 2 CONSTANT AMRUN-STATE-CLOSED
 
 1314016577 CONSTANT AMRUN-MAGIC       \ "AMRN"
-2          CONSTANT AMRUN-ABI-VERSION
+3          CONSTANT AMRUN-ABI-VERSION
 
   0 CONSTANT _AMR-MAGIC
   8 CONSTANT _AMR-ABI
@@ -39,10 +43,14 @@ REQUIRE ../../../concurrency/guard.f
  64 CONSTANT _AMR-CONTEXT
  72 CONSTANT _AMR-FLAGS
  80 CONSTANT _AMR-MANDATE
-_AMR-MANDATE MAND-SIZE + CONSTANT _AMR-FACET
-_AMR-FACET CFACET-SIZE + CONSTANT _AMR-REFS
+_AMR-MANDATE MAND-SIZE + CONSTANT _AMR-REFS
 _AMR-REFS 8 + CONSTANT _AMR-FREE-PENDING
-_AMR-FREE-PENDING 8 + CONSTANT AGENT-MANDATE-RUN-SIZE
+_AMR-FREE-PENDING 8 + CONSTANT _AMR-FACET
+
+\ A run is its fixed fields and then its facet, whose size follows the
+\ entries the run may use.
+: AMRUN-BYTES  ( facet -- u ) CFACET-SIZE@ _AMR-FACET + ;
+_AMR-FACET CFACET-HEADER-SIZE + CONSTANT _AMR-MIN-SIZE
 
 : AMRUN.MAGIC            ( run -- a ) _AMR-MAGIC + ;
 : AMRUN.ABI              ( run -- a ) _AMR-ABI + ;
@@ -68,11 +76,12 @@ GUARD _amrun-accounting-guard
     DUP 0= IF DROP 0 EXIT THEN
     DUP AMRUN.MAGIC @ AMRUN-MAGIC =
     OVER AMRUN.ABI @ AMRUN-ABI-VERSION = AND
-    OVER AMRUN.SIZE @ AGENT-MANDATE-RUN-SIZE >= AND
+    OVER AMRUN.SIZE @ _AMR-MIN-SIZE >= AND
     OVER AMRUN.STATE @ AMRUN-STATE-FROZEN = AND
     OVER AMRUN.CONTEXT @ CTX-VALID? AND
     OVER AMRUN.MANDATE MAND-STRUCTURAL-VALID? AND
-    SWAP AMRUN.FACET CFACET-VALID? AND ;
+    OVER AMRUN.FACET CFACET-VALID? AND
+    OVER AMRUN.SIZE @ ROT AMRUN.FACET AMRUN-BYTES = AND ;
 
 VARIABLE _AMN-HEAD
 VARIABLE _AMN-CONTEXT
@@ -117,18 +126,18 @@ VARIABLE _AMN-DEADLINE
 : AMRUN-NEW  ( practice-head child-context mandate facet -- run status )
     _AMN-FACET ! _AMN-MANDATE ! _AMN-CONTEXT ! _AMN-HEAD !
     _AMRUN-SCOPE-VALID? 0= IF 0 AMRUN-S-INVALID EXIT THEN
-    AGENT-MANDATE-RUN-SIZE ALLOCATE DUP IF
+    _AMN-FACET @ AMRUN-BYTES ALLOCATE DUP IF
         SWAP DROP 0 AMRUN-S-NOMEM EXIT
     THEN
-    DROP DUP _AMN-RUN ! AGENT-MANDATE-RUN-SIZE 0 FILL
+    DROP DUP _AMN-RUN ! _AMN-FACET @ AMRUN-BYTES 0 FILL
     AMRUN-MAGIC _AMN-RUN @ AMRUN.MAGIC !
     AMRUN-ABI-VERSION _AMN-RUN @ AMRUN.ABI !
-    AGENT-MANDATE-RUN-SIZE _AMN-RUN @ AMRUN.SIZE !
+    _AMN-FACET @ AMRUN-BYTES _AMN-RUN @ AMRUN.SIZE !
     AMRUN-STATE-FROZEN _AMN-RUN @ AMRUN.STATE !
     1 _AMN-RUN @ AMRUN.REFS !
     _AMN-CONTEXT @ _AMN-RUN @ AMRUN.CONTEXT !
     _AMN-MANDATE @ _AMN-RUN @ AMRUN.MANDATE MAND-SIZE MOVE
-    _AMN-FACET @ _AMN-RUN @ AMRUN.FACET CFACET-SIZE MOVE
+    _AMN-FACET @ _AMN-RUN @ AMRUN.FACET _AMN-FACET @ CFACET-SIZE@ MOVE
     MS@ _AMN-RUN @ AMRUN.START-MS !
     0 _AMN-DEADLINE !
     _AMN-RUN @ AMRUN.MANDATE MAND.EXPIRES-MS @ _AMN-DEADLINE !
@@ -146,7 +155,7 @@ VARIABLE _AMN-DEADLINE
     _AMN-DEADLINE @ _AMN-RUN @ AMRUN.DEADLINE-MS !
     _AMN-RUN @ AMRUN.MANDATE MAND.ACTIVATION-EPOCH @ MS@
         _AMN-RUN @ AMRUN.MANDATE MAND-ACTIVE? 0= IF
-        _AMN-RUN @ AGENT-MANDATE-RUN-SIZE 0 FILL FREE
+        _AMN-RUN @ DUP AMRUN.SIZE @ 0 FILL _AMN-RUN @ FREE
         0 AMRUN-S-INACTIVE EXIT
     THEN
     _AMN-RUN @ AMRUN-S-OK ;
@@ -157,6 +166,28 @@ VARIABLE _AMN-DEADLINE
     \ worker, and serialize all core-0 task construction scratch.
     COREID IF 2DROP 2DROP 0 AMRUN-S-INVALID EXIT THEN
     _amrun-new-xt _amrun-accounting-guard WITH-GUARD ;
+
+\ A runtime's Mandate factory over an authority service (interop/
+\ run-authority.f), the one the Practice lends its agent principal: the service
+\ compiles the run's authority under PROFILE and the Agent wraps it in its
+\ own frozen run, which owns the child Context.  The facet is copied, then
+\ freed.
+: _AMRUN-AUTH-STATUS  ( authority-status -- status )
+    CASE
+        AUTHSVC-S-NOMEM OF AMRUN-S-NOMEM ENDOF
+        AUTHSVC-S-DENIED OF AMRUN-S-DENIED ENDOF
+        AMRUN-S-INVALID SWAP
+    ENDCASE ;
+
+VARIABLE _AAR-CHILD
+VARIABLE _AAR-FACET
+
+: AMRUN-FROM-AUTHORITY  ( run-id profile service -- run status )
+    AUTHSVC-COMPILE ?DUP IF >R 2DROP DROP 0 R> _AMRUN-AUTH-STATUS EXIT THEN
+    _AAR-FACET ! SWAP _AAR-CHILD !
+    _AAR-CHILD @ CTX.PRACTICE @ _AAR-CHILD @ ROT _AAR-FACET @ AMRUN-NEW
+    _AAR-FACET @ FREE
+    DUP IF _AAR-CHILD @ CTX-FREE THEN ;
 
 : AMRUN-ACTIVE?  ( run -- flag )
     DUP AMRUN-STRUCTURAL-VALID? 0= IF DROP 0 EXIT THEN
@@ -173,13 +204,13 @@ VARIABLE _AMN-DEADLINE
 : _AMRUN-DESTROY  ( run -- )
     DUP 0= IF DROP EXIT THEN
     DUP AMRUN.CONTEXT @ ?DUP IF CTX-FREE THEN
-    DUP AGENT-MANDATE-RUN-SIZE 0 FILL FREE ;
+    DUP DUP AMRUN.SIZE @ 0 FILL FREE ;
 
 : _AMRUN-RECORD-VALID?  ( run -- flag )
     DUP 0= IF DROP 0 EXIT THEN
     DUP AMRUN.MAGIC @ AMRUN-MAGIC =
     OVER AMRUN.ABI @ AMRUN-ABI-VERSION = AND
-    SWAP AMRUN.SIZE @ AGENT-MANDATE-RUN-SIZE >= AND ;
+    SWAP AMRUN.SIZE @ _AMR-MIN-SIZE >= AND ;
 
 : _AMRUN-RETAIN  ( run -- status )
     DUP _AMRUN-RECORD-VALID? 0= IF DROP AMRUN-S-INVALID EXIT THEN

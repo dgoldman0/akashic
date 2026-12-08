@@ -767,7 +767,7 @@ def test_agent_provider_ui_command_profile_uses_public_applet_seams() -> None:
     profile = PROFILES["agent-provider-ui-commands"]
     assert profile.roots == (
         "tui/applets/agent/agent.f",
-        "tui/applets/desk/agent-access-policy.f",
+        "runtime/practice-development.f",
     )
     assert profile.resources == ()
     assert tuple(path for path, _ in profile.initial_files) == (
@@ -779,8 +779,9 @@ def test_agent_provider_ui_command_profile_uses_public_applet_seams() -> None:
         "tui/applets/agent/runtime.f",
         "tui/applets/agent/widgets/agent-auth.f",
         "tui/applets/agent/widgets/agent-settings.f",
-        "tui/applets/desk/agent-access-policy.f",
+        "runtime/practice-development.f",
     } <= closure
+    assert not any(module.startswith("tui/applets/desk/") for module in closure)
     assert all(not module.startswith("agent/") for module in closure)
     assert "tui/widgets/agent-auth.f" not in closure
     assert "tui/widgets/agent-settings.f" not in closure

@@ -2,10 +2,11 @@
 \  L7 Agent action and access-policy preservation contracts
 \ =====================================================================
 \  Loaded after tui/applets/agent/agent.f and
-\  tui/applets/desk/agent-access-policy.f.  The fixture invokes the real
-\  Agent controller actions against a controlled provider/runtime and reads
+\  runtime/practice-development.f.  The fixture invokes the real Agent
+\  controller actions against a controlled provider/runtime and reads
 \  app-shell's visible toast state.  It also proves runtime-owned candidate
-\  staging before an injected Desk access policy can replace a live profile.
+\  staging before an injected access policy, the development Practice's
+\  presets, can replace a live profile.
 \ =====================================================================
 
 PROVIDED akashic-l7-agent-actions
@@ -171,12 +172,14 @@ VARIABLE _L7AA-REFRESH-CALLS
 VARIABLE _L7AA-SELECT-MODE
 VARIABLE _L7AA-SELECT-PRESET
 VARIABLE _L7AA-SELECT-PROFILE
+VARIABLE _L7AA-RECORD            \ the development Practice's policy
 
-: _L7AA-SELECT  ( preset profile data -- status )
+: _L7AA-SELECT  ( preset profile record -- status )
     DROP _L7AA-SELECT-PROFILE ! _L7AA-SELECT-PRESET !
     _L7AA-SELECT-MODE @ CASE
         0 OF
-            _L7AA-SELECT-PRESET @ _L7AA-SELECT-PROFILE @ DAP-PRESET!
+            _L7AA-SELECT-PRESET @ _L7AA-SELECT-PROFILE @
+                _L7AA-RECORD @ PPOL-PROFILE!
         ENDOF
         1 OF
             _L7AA-SELECT-PROFILE @ AAP-INIT
@@ -184,7 +187,8 @@ VARIABLE _L7AA-SELECT-PROFILE
             AAP-S-INVALID
         ENDOF
         2 OF
-            _L7AA-SELECT-PRESET @ _L7AA-SELECT-PROFILE @ DAP-PRESET!
+            _L7AA-SELECT-PRESET @ _L7AA-SELECT-PROFILE @
+                _L7AA-RECORD @ PPOL-PROFILE!
             DUP IF EXIT THEN DROP
             S" forged.profile"
                 _L7AA-SELECT-PROFILE @ AAP.ID-U !
@@ -194,14 +198,15 @@ VARIABLE _L7AA-SELECT-PROFILE
         AAP-S-INVALID SWAP
     ENDCASE ;
 
-: _L7AA-MANDATE-FACTORY  ( run-id data -- mandate-run status )
-    2DROP 0 AMRUN-S-DENIED ;
+: _L7AA-MANDATE-FACTORY  ( run-id profile data -- mandate-run status )
+    2DROP DROP 0 AMRUN-S-DENIED ;
 
 VARIABLE _L7AA-REVISION
 
 : _L7AA-LIVE-CHAT?  ( -- flag )
     _L7AA-RUNTIME @ ARUNTIME-ACCESS-PROFILE ?DUP IF
-        DUP DAP-PROFILE-VALID? SWAP AAP.PRESET @ AAP-PRESET-CHAT-ONLY = AND
+        DUP _L7AA-RECORD @ PPOL-PROFILE?
+        SWAP AAP.PRESET @ AAP-PRESET-CHAT-ONLY = AND
     ELSE
         0
     THEN ;
@@ -210,7 +215,8 @@ VARIABLE _L7AA-REVISION
     1 _L7AA-RUNTIME @ ARUNTIME.TOOL-GATEWAY !
     ['] _L7AA-MANDATE-FACTORY 0 _L7AA-RUNTIME @
         ARUNTIME-MANDATE-FACTORY!
-    ['] _L7AA-SELECT ['] DAP-RUNTIME-VALID? 0 _L7AA-RUNTIME @
+    PRACTICE-DEV-POLICY 0= _L7AA-ASSERT _L7AA-RECORD !
+    ['] _L7AA-SELECT ['] PPOL-PROFILE? _L7AA-RECORD @ _L7AA-RUNTIME @
         ARUNTIME-ACCESS-POLICY! AAP-S-OK = _L7AA-ASSERT
 
     0 _L7AA-SELECT-MODE !
@@ -218,7 +224,7 @@ VARIABLE _L7AA-REVISION
     0 _AG-DO-ACCESS-LIBRARY-BURROW
     S" Agent access profile changed" _L7AA-TOAST= _L7AA-ASSERT
     _L7AA-RUNTIME @ ARUNTIME-ACCESS-PROFILE DUP 0<> _L7AA-ASSERT
-    DUP DAP-PROFILE-VALID? _L7AA-ASSERT
+    DUP _L7AA-RECORD @ PPOL-PROFILE? _L7AA-ASSERT
     AAP.PRESET @ AAP-PRESET-PRACTICE-LIBRARY-BURROW = _L7AA-ASSERT
     S" Practice Library Burrow" _L7AA-ACCESS= _L7AA-ASSERT
     _AG-PANEL WDG-DIRTY?
@@ -248,10 +254,11 @@ VARIABLE _L7AA-REVISION
     _L7AA-RUNTIME @ ARUNTIME.LAST-DISCLOSURE-BYTES @ 99 = _L7AA-ASSERT
 
     \ A structurally valid edit to a stored desk.* profile cannot bypass the
-    \ host's exact validator at runtime or at Desk mandate consumption.
+    \ policy's exact check at runtime or when a run's authority compiles.
     CAP-E-MUTATE _L7AA-RUNTIME @ ARUNTIME.ACCESS-PROFILE AAP.EFFECTS !
     _L7AA-RUNTIME @ ARUNTIME.ACCESS-PROFILE AAP-VALID? _L7AA-ASSERT
-    _L7AA-RUNTIME @ ARUNTIME.ACCESS-PROFILE DAP-PROFILE-VALID? 0= _L7AA-ASSERT
+    _L7AA-RUNTIME @ ARUNTIME.ACCESS-PROFILE _L7AA-RECORD @ PPOL-PROFILE?
+        0= _L7AA-ASSERT
     _L7AA-RUNTIME @ ARUNTIME-ACCESS-PROFILE 0= _L7AA-ASSERT
 
     0 _L7AA-RUNTIME @ ARUNTIME.TOOL-GATEWAY !
@@ -263,6 +270,7 @@ VARIABLE _L7AA-REVISION
     _L7AA-ACTIONS
     _L7AA-POLICY
     _L7AA-RUNTIME @ ARUNTIME-FREE
+    _L7AA-RECORD @ PPOL-FREE 0 _L7AA-RECORD !
     0 _AG-RUNTIME ! 0 _AG-CURRENT-STATE ! 0 _L7AA-RUNTIME !
     _L7AA-STACK
     _L7AA-FAILS @ 0= IF

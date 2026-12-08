@@ -227,33 +227,42 @@ the view follows it. A provider of its own shows the view as before.
 ## Desk Access Profiles
 
 `interop/access-profile.f` owns the profile record, structural validation,
-and stable selector vocabulary used by Agent's controls; a Practice's policy
-holds its presets as data (`runtime/practice-policy.f`).
-`tui/applets/desk/agent-access-policy.f` owns the exact `desk.*` identities,
-budgets, and effects. Desk injects both its constructor and exact validator
-into each runtime. Selection is staged in runtime-owned memory and copied into
-the live profile only after both validations succeed; later reads and Mandate
-construction repeat the exact-policy check so a structurally valid mutation
-cannot expand authority.
+and stable selector vocabulary used by Agent's controls. A Practice's policy
+(`runtime/practice-policy.f`, described in `docs/runtime/practice-policy.md`)
+holds its presets as data, with their `desk.*` identities, budgets and
+effects: `PPOL-PROFILE!` fills a profile with the preset a selector names, and
+`PPOL-PROFILE?` says whether a profile is still that preset, field for field,
+its id and label the policy's own. Desk keeps an authority service
+(`interop/run-authority.f`) over the policy its Practice's head pins and gives
+the runtime its preset, validator and Mandate factory from it. Selection is
+staged in runtime-owned memory and copied into the live profile only after
+both checks succeed; later reads and each run's compilation repeat the exact
+check, so a structurally valid mutation cannot expand authority.
 
 Desk owns the visible Agent access choice and compiles it into a fresh Practice
 Mandate for each run. The profile is policy input, not authority by itself: the
 compiled facet pins each operation to one trusted built-in component descriptor
 and one live instance, while the capability bus still checks and consumes its
 sealed grant. Changing the visible profile during a run or review is rejected,
-and a scoped run fails closed if Desk's Mandate factory is unavailable.
+and a scoped run fails closed when the authority service refuses it. Without a
+policy the head pins, Desk gives the runtime no tool gateway: the Agent chats,
+the provider is offered no tools, and Desk's status field reads
+`[Practice: policy]`.
 
-`tui/applets/desk/agent-cap-catalog.f` is Desk's closed, declarative policy
-input for that compilation. Applets and packages cannot register Agent rows.
-Each catalog row fixes the component identity, operation identity, effects,
-review/disclosure flags, result bound, and allowed presets. Desk still omits a
-row unless the exact trusted built-in descriptor has a live instance whose
-capability effects match the row, so the table neither discovers components nor
-creates authority. The facet ABI holds 24 entries. Each preset compiles into
-one facet, so the rows any one preset allows must fit in it; the catalog as a
-whole may hold more.
+The policy's operations are the closed input to that compilation. Applets and
+packages cannot add rows; only Practice code writes a policy, and the head
+pins its digest. Each row fixes the component identity, operation identity,
+effects, review/disclosure flags, result bound, and the presets that include
+it. Desk still omits a row unless the exact trusted built-in descriptor has a
+live instance whose capability effects match the row, so the rows neither
+discover components nor create authority. A run's facet is allocated for the
+rows its preset reaches (`CFACET-BYTES`), and the Agent's run record
+(`AMRUN`, made by `AMRUN-FROM-AUTHORITY` from what the service compiles)
+carries it at its end, so memory alone bounds how many a preset may reach.
 
-Desk starts in **Chat only**. The built-in profiles are deliberately exact:
+Desk starts in **Chat only**. The development Practice
+(`runtime/practice-development.f`), which every development image provisions,
+holds these presets:
 
 | Profile | Full-Desk rows | Tool calls | Disclosure bytes | Agent-visible authority |
 |---|---:|---:|---:|---|
@@ -267,10 +276,10 @@ trusted applets or operations that are not live. Library document query/read is
 intentionally absent because those potentially large values are staged through
 Desk context rather than exposed as ambient Agent tools. Every non-observation
 row requires one visible local review. Destructive and external effects are not
-present in any built-in profile.
+present in any preset, and the policy's validator refuses them in any policy.
 
 Observation entries set no bound of their own on a result
-(`DACAND-RESULT-ANY`), so a scoped run discloses results up to what its
+(`PPOL-RESULT-ANY`), so a scoped run discloses results up to what its
 disclosure budget has left. Prior history stays at 12 messages and 4096
 bytes, and the prompt grows to what is typed or pasted.
 Each run also receives a ten-minute wall-time budget, a profile-specific tool

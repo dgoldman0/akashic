@@ -220,6 +220,11 @@ VARIABLE _ARAPOL-R
 : ARUNTIME-TOOL-GATEWAY!  ( gateway runtime -- )
     ARUNTIME.TOOL-GATEWAY ! ;
 
+\ Sets the word that makes each run's frozen authority, XT
+\ ( run-id profile data -- mandate-run status ), with DATA: the runtime
+\ hands it the run's id and the access profile it runs under, or 0 when
+\ it holds none.  AMRUN-FROM-AUTHORITY is the one a host's authority
+\ service backs.
 : ARUNTIME-MANDATE-FACTORY!  ( xt data runtime -- )
     >R
     R@ ARUNTIME.MANDATE-FACTORY-DATA !
@@ -267,8 +272,8 @@ VARIABLE _ARMP-AMRUN
             CBUS-S-OK
         THEN EXIT
     THEN
-    >R _ARMP-RUN-ID @ _ARMP-R @ ARUNTIME.MANDATE-FACTORY-DATA @
-        R> EXECUTE
+    >R _ARMP-RUN-ID @ _ARMP-R @ ARUNTIME-ACCESS-PROFILE
+        _ARMP-R @ ARUNTIME.MANDATE-FACTORY-DATA @ R> EXECUTE
     _ARM-STATUS !
     _ARM-STATUS @ IF
         ?DUP IF AMRUN-FREE THEN _ARM-STATUS @ EXIT

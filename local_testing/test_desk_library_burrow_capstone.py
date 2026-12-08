@@ -130,9 +130,11 @@ def _assert_static_contracts() -> None:
         CapstoneProductJourney.configure_step_budget
         == checkpoint4.TOTAL_MAX_STEPS
     )
-    assert profile.roots[:6] == harness.PROFILES[
-        checkpoint4.PROFILE
-    ].roots
+    # Checkpoint 4's applets lead in the same order, and its every root,
+    # the development Practice among them, is the capstone's too.
+    checkpoint4_roots = harness.PROFILES[checkpoint4.PROFILE].roots
+    assert profile.roots[:6] == checkpoint4_roots[:6]
+    assert set(checkpoint4_roots) <= set(profile.roots)
     for root in (
         "tui/applets/streams/rabbit-library-profile.f",
         "net/transports/memory-duplex.f",

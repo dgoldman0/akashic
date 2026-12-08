@@ -35,12 +35,10 @@ from devices import STORAGE_CMD_WRITE  # noqa: E402
 
 PROFILE: Final = "desktop-library-burrow"
 FIXTURE: Final = LOCAL_TESTING / "desk-library-burrow.f"
-CATALOG: Final = (
-    SOURCE_ROOT / "tui" / "applets" / "desk" / "agent-cap-catalog.f"
-)
-ACCESS_POLICY: Final = (
-    SOURCE_ROOT / "tui" / "applets" / "desk" / "agent-access-policy.f"
-)
+# The development Practice holds the Agent's operations and presets; the
+# policy record defines which effects any operation may carry.
+DEVELOPMENT: Final = SOURCE_ROOT / "runtime" / "practice-development.f"
+POLICY: Final = SOURCE_ROOT / "runtime" / "practice-policy.f"
 LIBRARY: Final = SOURCE_ROOT / "tui" / "applets" / "library" / "library.f"
 STREAMS: Final = SOURCE_ROOT / "tui" / "applets" / "streams" / "streams.f"
 AGENT: Final = SOURCE_ROOT / "tui" / "applets" / "agent" / "agent.f"
@@ -130,11 +128,23 @@ FACET_RE: Final = re.compile(
     r"(CHAT|READ|ASSIST|OPERATOR)\s+([0-9]+)\s+PASS"
 )
 ASSERT_RE: Final = re.compile(r"DESK LIBRARY BURROW ASSERT\s+([0-9]+)")
-CANDIDATE_RE: Final = re.compile(
+# One operation of the development Practice: its component and id, its
+# effects and result bound as written, the presets that include it, and
+# whether it is an observation or a reviewed change.  Nothing between the
+# id and the call names another string.
+OPERATION_RE: Final = re.compile(
     r'S"\s+([^"\r\n]+)"\s+S"\s+([^"\r\n]+)"'
-    r"(.*?)\s+([0-9]+)\s+_DACAND!",
+    r'((?:(?!S").)*?)\s+(_PDEV-[A-Z]+)\s+(_PDEV-OBSERVE|_PDEV-CHANGE)\b',
     re.DOTALL,
 )
+# The presets each of the development Practice's membership masks names.
+PRESET_MASKS: Final = {
+    "_PDEV-R": frozenset({"READ"}),
+    "_PDEV-A": frozenset({"ASSIST"}),
+    "_PDEV-B": frozenset({"OPERATOR"}),
+    "_PDEV-AB": frozenset({"ASSIST", "OPERATOR"}),
+    "_PDEV-RAB": frozenset({"READ", "ASSIST", "OPERATOR"}),
+}
 
 
 class JourneyFailure(RuntimeError):
@@ -146,7 +156,8 @@ class Candidate:
     component: str
     operation: str
     policy: str
-    index: int
+    presets: frozenset[str]
+    reviewed: bool
 
 
 @dataclass(frozen=True)
@@ -200,36 +211,28 @@ def _forth_code(source: str) -> str:
 
 
 def _candidates(source: str) -> tuple[Candidate, ...]:
-    entries = tuple(
+    return tuple(
         Candidate(
             component=match.group(1),
             operation=match.group(2),
             policy=" ".join(match.group(3).split()),
-            index=int(match.group(4)),
+            presets=PRESET_MASKS[match.group(4)],
+            reviewed=match.group(5) == "_PDEV-CHANGE",
         )
-        for match in CANDIDATE_RE.finditer(_forth_code(source))
+        for match in OPERATION_RE.finditer(_forth_code(source))
     )
-    if tuple(candidate.index for candidate in entries) != tuple(
-        range(len(entries))
-    ):
-        raise AssertionError(
-            "Desk Agent candidate indices are not closed and ordered"
-        )
-    return entries
 
 
 def _facet_for(
     candidates: tuple[Candidate, ...],
-    preset_token: str | None,
+    preset: str,
 ) -> frozenset[str]:
-    if preset_token is None:
-        return frozenset()
     live_components = {"org.akashic.library.applet", "org.akashic.streams"}
     return frozenset(
         candidate.operation
         for candidate in candidates
         if candidate.component in live_components
-        and preset_token in candidate.policy
+        and preset in candidate.presets
     )
 
 
@@ -237,8 +240,8 @@ def _assert_static_contracts() -> None:
     profile = harness.PROFILES[PROFILE]
     fixture = FIXTURE.read_text(encoding="utf-8")
     fixture_code = _forth_code(fixture)
-    catalog = CATALOG.read_text(encoding="utf-8")
-    access = ACCESS_POLICY.read_text(encoding="utf-8")
+    development = DEVELOPMENT.read_text(encoding="utf-8")
+    policy_source = POLICY.read_text(encoding="utf-8")
     library = LIBRARY.read_text(encoding="utf-8")
     streams = STREAMS.read_text(encoding="utf-8")
     agent = AGENT.read_text(encoding="utf-8")
@@ -252,6 +255,7 @@ def _assert_static_contracts() -> None:
         streams_root,
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
+        "runtime/practice-development.f",
     )
     assert profile.resources == (
         "tui/applets/desk/desk.toml",
@@ -320,14 +324,12 @@ def _assert_static_contracts() -> None:
     assert "['] _C4-DEFAULT-GRAPH-CONFIGURE IS" not in fixture_code
     assert fixture_code.count("_C4-DEFER!") == 11
 
-    candidates = _candidates(catalog)
+    candidates = _candidates(development)
     assert len(candidates) == 26
     assert len({(item.component, item.operation) for item in candidates}) == 26
     actual_facets = {
-        "CHAT": _facet_for(candidates, None),
-        "READ": _facet_for(candidates, "DACAND-P-READ"),
-        "ASSIST": _facet_for(candidates, "DACAND-P-ASSIST"),
-        "OPERATOR": _facet_for(candidates, "DACAND-P-LIBRARY-BURROW"),
+        name: _facet_for(candidates, name)
+        for name in ("CHAT", "READ", "ASSIST", "OPERATOR")
     }
     assert actual_facets == EXPECTED_FACETS
     assert {name: len(facet) for name, facet in actual_facets.items()} == {
@@ -348,8 +350,8 @@ def _assert_static_contracts() -> None:
         "streams.burrow.start",
         "streams.burrow.stop",
     ):
+        assert by_operation[operation].reviewed
         policy = by_operation[operation].policy
-        assert "DACAND-REVIEW-FLAGS" in policy
         assert "CAP-E-EXTERNAL" not in policy
         assert "CAP-E-DESTRUCTIVE" not in policy
     for excluded in (
@@ -366,14 +368,20 @@ def _assert_static_contracts() -> None:
     assert 'S" library.document.query"' in fixture_code
     assert 'S" library.document.read"' in fixture_code
     assert "_C4-NO-EXTERNAL-EFFECTS?" in fixture_code
-    assert 'S" desk.practice-library-burrow"' in access
-    assert "12 _DAPI-P @ AAP.TOOL-BUDGET !" in access
-    operator_case = access[access.index("AAP-PRESET-PRACTICE-LIBRARY-BURROW OF") :]
-    operator_case = operator_case[: operator_case.index("ENDOF")]
-    assert "CAP-E-OBSERVE CAP-E-NAVIGATE OR" in operator_case
-    assert "CAP-E-MUTATE OR CAP-E-PERSIST OR" in operator_case
-    assert "CAP-E-EXTERNAL" not in operator_case
-    assert "CAP-E-DESTRUCTIVE" not in operator_case
+    # Library Burrow's preset: twelve tool calls under the effects any
+    # policy may allow, which leave out external and destructive ones.
+    development_code = " ".join(_forth_code(development).split())
+    assert (
+        'AAP-PRESET-PRACTICE-LIBRARY-BURROW S" desk.practice-library-burrow" '
+        'S" Practice Library Burrow" _PDEV-F-ASSIST _PDEV-E-ASSIST '
+        "MAND-D-COMMIT 12 49152 _PDEV-PRESET"
+    ) in development_code
+    assert "PPOL-EFFECTS-ALLOWED CONSTANT _PDEV-E-ASSIST" in development_code
+    allowed = " ".join(_forth_code(policy_source).split())
+    assert (
+        "CAP-E-OBSERVE CAP-E-NAVIGATE OR CAP-E-MUTATE OR CAP-E-PERSIST OR "
+        "CONSTANT PPOL-EFFECTS-ALLOWED"
+    ) in allowed
 
     compact_fixture = " ".join(fixture_code.split())
     assert (

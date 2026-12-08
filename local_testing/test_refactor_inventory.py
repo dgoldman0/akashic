@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 773,
-        "resolved_require_occurrence_count": 2828,
-        "unique_resolved_edge_count": 2828,
+        "module_count": 772,
+        "resolved_require_occurrence_count": 2823,
+        "unique_resolved_edge_count": 2823,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -197,9 +197,8 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
     assert by_path["interop/access-profile.f"]["class"] == "independent"
     assert by_path["interop/access-profile.f"]["placement"] == "correct"
     assert by_path["tui/applets/agent/service.f"]["owner"] == "agent"
-    assert by_path["tui/applets/desk/agent-access-policy.f"]["owner"] == (
-        "desk"
-    )
+    assert by_path["interop/run-authority.f"]["class"] == "independent"
+    assert by_path["interop/run-authority.f"]["placement"] == "correct"
     assert by_path["interop/resource-owner-pool.f"]["class"] == "independent"
     assert by_path["interop/resource-owner-pool.f"]["placement"] == "correct"
     assert by_path["interop/resource-session.f"]["class"] == "independent"
@@ -224,14 +223,6 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     policy = _policy()
     assert policy["public_applet_seams"] == [
         {
-            "from": "tui/applets/desk/agent-access-policy.f",
-            "to": "tui/applets/agent/service.f",
-            "purpose": (
-                "Desk-owned access policy composes the public Agent service "
-                "without importing Agent internals."
-            ),
-        },
-        {
             "from": "tui/applets/desk/desk.f",
             "to": "tui/applets/daybook/shared-document.f",
             "purpose": (
@@ -254,8 +245,7 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
             "purpose": (
                 "Desk's schedule broker compiles each scheduled run's frozen "
                 "authority with the Agent's public Mandate-run constructor, "
-                "through the one public Agent composition seam, as Desk's "
-                "chat factory does."
+                "through the one public Agent composition seam."
             ),
         },
         {
@@ -269,12 +259,7 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
             ),
         },
     ]
-    desk_policy = classify_module(
-        "tui/applets/desk/agent-access-policy.f", policy
-    )
-    desk_catalog = classify_module(
-        "tui/applets/desk/agent-cap-catalog.f", policy
-    )
+    run_authority = classify_module("interop/run-authority.f", policy)
     access_profile = classify_module("interop/access-profile.f", policy)
     agent_service = classify_module("tui/applets/agent/service.f", policy)
     agent_runtime = classify_module("tui/applets/agent/runtime.f", policy)
@@ -285,32 +270,34 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     daybook_private = classify_module(
         "tui/applets/daybook/daybook.f", policy
     )
+    # Desk reads presets and compiles authority through interop records,
+    # never through the Agent's own modules.
     assert _dependency_violation(
-        "tui/applets/desk/agent-cap-catalog.f",
+        "tui/applets/desk/desk.f",
+        "interop/run-authority.f",
+        desk,
+        run_authority,
+        policy,
+    ) is None
+    assert _dependency_violation(
+        "tui/applets/desk/desk.f",
         "interop/access-profile.f",
-        desk_catalog,
+        desk,
         access_profile,
         policy,
     ) is None
     assert _dependency_violation(
-        "tui/applets/desk/agent-cap-catalog.f",
+        "tui/applets/desk/desk.f",
         "tui/applets/agent/runtime.f",
-        desk_catalog,
+        desk,
         agent_runtime,
         policy,
     ) == "applet-imports-sibling"
     assert _dependency_violation(
-        "tui/applets/desk/agent-access-policy.f",
+        "tui/applets/desk/desk.f",
         "tui/applets/agent/service.f",
-        desk_policy,
+        desk,
         agent_service,
-        policy,
-    ) is None
-    assert _dependency_violation(
-        "tui/applets/desk/agent-access-policy.f",
-        "tui/applets/agent/runtime.f",
-        desk_policy,
-        agent_runtime,
         policy,
     ) == "applet-imports-sibling"
     assert _dependency_violation(
