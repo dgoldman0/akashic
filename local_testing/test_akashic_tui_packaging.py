@@ -2606,6 +2606,32 @@ def test_hybrid_server_command_is_the_simulator_command_in_hybrid_mode() -> None
     assert hybrid[4:] == simulator[4:cores] + simulator[cores + 2:]
 
 
+def test_a_sample_day_profile_starts_its_servers_clock_on_the_sample_day() -> None:
+    """A profile whose applet shows "today" from the sample files starts a
+    server's wall clock where its smoke's starts, at noon UTC on the sample
+    day, on every backend, and the clock then runs in real time.  With a
+    network card, and for a profile that does not ask, the server keeps the
+    host's time."""
+
+    arguments = dict(socket_path="/tmp/desktop.sock", cols=280, rows=84)
+    image = Path("desktop-apt1.img")
+    clock = ["--epoch-ms", str(akashic_tui.SAMPLE_CLOCK_MS)]
+    assert PROFILES["desktop-apt1-daybook"].sample_date_clock
+    assert not PROFILES["desktop-apt1"].sample_date_clock
+    for backend in ("simulator", "hybrid", "emulator"):
+        daybook = _session_server_command(
+            "desktop-apt1-daybook", image, backend=backend, **arguments)
+        at = daybook.index("--epoch-ms")
+        assert daybook[at:at + 2] == clock
+        assert daybook.count("--epoch-ms") == 1
+        for name, options in (
+            ("desktop-apt1", {}),
+            ("desktop-apt1-daybook", {"nic": "slirp"}),
+        ):
+            assert "--epoch-ms" not in _session_server_command(
+                name, image, backend=backend, **arguments, **options)
+
+
 def test_only_the_simulator_server_writes_a_screen_profile(tmp_path) -> None:
     arguments = dict(socket_path="/tmp/desktop.sock", cols=280, rows=84)
     image = Path("desktop-apt1.img")

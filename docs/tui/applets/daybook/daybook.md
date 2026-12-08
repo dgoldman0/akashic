@@ -351,7 +351,10 @@ waiting for a reminder made at boot and requiring Desk's notice in the
 physically presented frame, rich and CELL. Its boot writes those reminders
 and the sample day's four entries in Daybook's home before Desk starts, where
 Desk's reminder service and shared-document owner open them in either form
-(`local_testing/README.md`, "The shipping form and the linked form").
+(`local_testing/README.md`, "The shipping form and the linked form"). Its
+machine's clock starts at noon UTC on the sample day and runs in real time
+from there, so Daybook opens on that day's entries whichever day the check
+runs, and the journey finds them in the agenda beneath its prompt.
 
 ## Deliberate Next Steps
 

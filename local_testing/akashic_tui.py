@@ -361,9 +361,12 @@ class Profile(ImageSpec):
     # screen sits idle with no input.  None reports the load without checking
     # it.  A shell that sleeps between ticks runs a few percent.
     idle_load_ceiling: float | None = None
-    # The emulator's clock otherwise starts at 1970-01-01.  A profile whose
-    # applet shows "today" from sample files dated SAMPLE_DATE starts it at
-    # noon UTC on that date instead.
+    # A machine's wall clock otherwise starts at 1970-01-01 in a smoke and at
+    # the host's time in a server.  A profile whose applet shows "today"
+    # from sample files dated SAMPLE_DATE starts it at noon UTC on that date
+    # instead, in a smoke and in a server alike (_wall_clock_arguments),
+    # unless the machine has a network card, whose protocols need the
+    # host's time.
     sample_date_clock: bool = False
 
 # Forth for a check that keeps its records on a RAM volume of its own: a
@@ -13430,12 +13433,14 @@ def build_form(
 # injected source would load one, so its cards have posts to show.  The
 # Agent alone starts from a long conversation saved through its own store,
 # so its transcript is taller than its view.  Daybook alone starts with the
-# reminders the CELL reminders profile makes; on the rich terminal's real
-# clock the one-off fires two minutes after boot, once its journey's other
-# stages are done, and the journey requires its notice in the frame.  It
-# starts from the sample day as well, whose entries its agenda lists under
-# the journey's prompt.  The boot writes each of these records in the
-# applet's home, where Desk reads them in either form (RecordsSeed).
+# reminders the CELL reminders profile makes; on the rich terminal's clock,
+# which runs in real time, the one-off fires two minutes after boot, once
+# its journey's other stages are done, and the journey requires its notice
+# in the frame.  It starts from the sample day as well, whose entries its
+# agenda lists under the journey's prompt, so its clock starts at noon UTC
+# on that day (Profile.sample_date_clock), where Daybook opens.  The boot
+# writes each of these records in the applet's home, where Desk reads them
+# in either form (RecordsSeed).
 DAYBOOK_APT1_REMINDER_DELAY_S = 120
 _DESKTOP_APT1_ALONE = {
     "daybook": (
@@ -13505,6 +13510,9 @@ for _name in DESKTOP_APT1_APPLETS:
         initial_files=PROFILES["desktop-apt1"].initial_files + _files,
     )
 del _name, _files, _applets
+PROFILES["desktop-apt1-daybook"] = replace(
+    PROFILES["desktop-apt1-daybook"], sample_date_clock=True
+)
 
 # The Agent alone also opens its run settings, so its source is the
 # device-flow fixture's, as Daybook's with the Agent is: a signed-in account
@@ -30567,6 +30575,18 @@ def _megapad_launcher(mode: str) -> list[str]:
     return [sys.executable, str(MEGAPAD_ROOT / "megapad.py"), "--mode", mode]
 
 
+def _wall_clock_arguments(profile: Profile, nic: str | None) -> tuple[str, ...]:
+    """MegaPad's option that starts a server's wall clock at noon UTC on the
+    sample day, for a profile whose applet shows "today" from the sample
+    files (Profile.sample_date_clock), as a smoke's clock starts; the clock
+    then runs in real time.  A machine with a network card keeps the host's
+    time, as a smoke's does."""
+
+    if profile.sample_date_clock and nic is None:
+        return ("--epoch-ms", str(SAMPLE_CLOCK_MS))
+    return ()
+
+
 def _storage_unit_arguments(profile: Profile, image_path: Path) -> tuple[str, ...]:
     """The options that attach the disks built beside IMAGE_PATH: PROFILE's
     settings disk and, when the build wrote them, the system and user
@@ -30658,6 +30678,7 @@ def _session_server_command(
         ]
         if backend == "simulator":
             command.extend(("--cores", str(full_cores)))
+        command.extend(_wall_clock_arguments(profile, nic))
         command.extend(_rich_terminal_server_arguments(profile))
         command.extend(_terminal_link_pace_arguments(profile, terminal_link_pace))
         if profile_dir is not None:
@@ -30694,6 +30715,7 @@ def _session_server_command(
         "--clusters",
         str(clusters),
     ]
+    command.extend(_wall_clock_arguments(profile, nic))
     command.extend(_rich_terminal_server_arguments(profile))
     command.extend(_terminal_link_pace_arguments(profile, terminal_link_pace))
     command.extend(passed)

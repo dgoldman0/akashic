@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -1957,6 +1958,23 @@ def test_daybook_alone_starts_from_the_sample_day() -> None:
     assert int(count) == len(data)
     assert f"- [ ] {akashic_tui.SAMPLE_DATE} | " in data.decode()
     assert "SDOC-PATH$" in seed.forth and "daybook.md" not in seed.forth
+    # Daybook opens on the day its clock reads, so the machine's clock
+    # starts at noon UTC on the sample day, whichever day the check runs.
+    profile = akashic_tui.PROFILES["desktop-apt1-daybook"]
+    assert profile.sample_date_clock
+    noon = akashic_tui.SAMPLE_CLOCK_MS // 1000
+    assert time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(noon)) == (
+        f"{akashic_tui.SAMPLE_DATE} 12:00:00"
+    )
+    assert replace(profile, sample_date_clock=False) == replace(
+        akashic_tui.PROFILES["desktop-apt1"],
+        roots=profile.roots,
+        resources=profile.resources,
+        autoexec=profile.autoexec,
+        ready_markers=profile.ready_markers,
+        stable_markers=profile.stable_markers,
+        initial_files=profile.initial_files,
+    )
 
 
 def test_the_small_terminal_differs_from_desk_with_pad_only_in_text_room() -> None:
