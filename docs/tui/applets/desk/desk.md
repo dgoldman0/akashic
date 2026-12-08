@@ -675,9 +675,10 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   so.  As it loads, the part registers its entries (`DESK-ACCOUNT-PART!`),
   which Desk calls from its tick, its screen service, its overlay
   placement and its prompt.  An image carries the part as a later root
-  (`ImageSpec.later_roots`): on the system volume, as source beside the
-  boot's modules, whose token forms the recording boot does not make for
-  it.  A linked image without the system volume does not carry it.
+  (`ImageSpec.later_roots`): on the system volume beside the boot's
+  modules, in token form when they are, since the boot that records token
+  forms loads the part last.  A linked image without the system volume
+  does not carry it.
 - **Sheet.** `account-surface.f` is an overlay dialog titled Bluesky.  It
   says what the account is doing and offers what that allows: Sign in when
   signed out, with the reason the last attempt stopped; Cancel while a

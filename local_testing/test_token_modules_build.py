@@ -48,8 +48,8 @@ PROFILE = "desktop-apt1-fexp"
 
 def _later_modules() -> set[str]:
     """The modules the system loads after its boot (Desk's account part and
-    what it needs that the boot does not load), which the system volume
-    holds as source only."""
+    what it needs that the boot does not load), which the recording boot
+    loads last, so that the system volume holds their token forms too."""
 
     roots = (MP64FS_VFS_PLATFORM_MODULE, *PROFILES[PROFILE].roots)
     return set(dependency_closure((*roots, *PROFILES[PROFILE].later_roots))) - set(
@@ -191,14 +191,17 @@ def test_a_token_system_volume_holds_token_files_alone_and_boots(
     # a t added, and no source of those.  A module the boot loads before
     # the mount is only named.  Every other file is the module's token
     # form, built for the system that this image's BIOS and KDOS make.  The
-    # modules the system loads later, which the recording boot never
-    # loads, are there as source.
+    # modules the system loads later, which the recording boot loads last,
+    # are there in token form too, and as source not at all.
     held = _volume_files(tool_dir, system, tmp_path / "dump")
     later = _later_modules()
     assert later
     for module in later:
-        assert held[module] == (SOURCE_ROOT / module).read_bytes(), module
-    assert sorted(held) == sorted({module + "t" for module in modules} | later)
+        text = (SOURCE_ROOT / module).read_bytes()
+        form = unpack_token_file(held[module + "t"])
+        assert form.records and form.boot_id == identity, module
+        assert (form.source_bytes, form.source_crc32) == (len(text), zlib.crc32(text))
+    assert sorted(held) == sorted({module + "t" for module in (*modules, *later)})
     named_only = set()
     for module in modules:
         form = unpack_token_file(held[module + "t"])
@@ -264,7 +267,8 @@ def test_keeping_module_source_writes_it_beside_the_token_files(
         assert held[module] == (SOURCE_ROOT / module).read_bytes(), module
     forms = {path: unpack_token_file(data) for path, data in held.items() if path.endswith("t")}
     assert set(held) == set(modules) | later | set(forms)
-    assert 0 < len(forms) < len(modules)
+    assert {module + "t" for module in later} <= set(forms)
+    assert 0 < len({path for path in forms if path[:-1] in modules}) < len(modules)
     assert all(form.source_beside and form.records and form.boot_id for form in forms.values())
 
     said = _said(_boot(image))

@@ -105,10 +105,10 @@ class ImageSpec:
     linked: bool = False
     # Modules the system loads after its boot, the first time they are
     # used, such as Desk's Bluesky account part: with the system volume
-    # their closure goes onto it beside the boot's, and the boot loads
-    # none of them.  A boot volume holds only what its boot loads, so a
-    # build without the system volume does not carry them, and the system
-    # says that it has no such part.
+    # their closure goes onto it beside the boot's, in token form when the
+    # boot's modules are, and the boot loads none of them.  A boot volume
+    # holds only what its boot loads, so a build without the system volume
+    # does not carry them, and the system says that it has no such part.
     later_roots: tuple[str, ...] = ()
     # A profile that stages its Akashic modules as initial files, not
     # roots, declares here whether they consume KDOS networking; the image
@@ -1717,10 +1717,11 @@ def _build_system_image(
     edits its own modules, on which KDOS checks each token file against its
     source and loads the source of a module that was edited.
 
-    LATER are modules the system loads after its boot, which the boot that
-    records token forms does not load: the volume holds them as source in
-    every form, and KDOS's loader, which looks for a token form first,
-    loads that source.
+    LATER are modules the system loads after its boot.  The boot that
+    records token forms loads them last, so with TOKEN_FILES the volume
+    holds their token forms as it holds the boot's, and their source only
+    with KEEP_SOURCE or for a module whose load could not be recorded;
+    KDOS's loader looks for a token form first.
 
     TOOLCHAIN (:func:`_system_volume_toolchain`) makes it, with the
     arguments, feature set and fixed time of the ext4 fixtures' profile.  The
@@ -1759,11 +1760,20 @@ def _build_system_image(
                 )
             else:
                 absent.append(module)
+        for module, text in later_texts.items():
+            form = _token_form(text, token_files, boot_id, source_beside=keep_source)
+            if form is not None:
+                token_forms[module] = form
     source_modules = modules if not token_files or keep_source else ()
+    later_sources = {
+        module: text
+        for module, text in later_texts.items()
+        if keep_source or module not in token_forms
+    }
     extra_files = dict(extra_files or {})
     held = {
         **{module: texts[module] for module in source_modules},
-        **later_texts,
+        **later_sources,
         **{path: (SOURCE_ROOT / path).read_bytes() for path in extra_sources},
         **extra_files,
         **{
@@ -1808,7 +1818,7 @@ def _build_system_image(
         volume_bytes,
         toolchain,
         directories=directories,
-        source_paths=(*source_modules, *later, *extra_sources),
+        source_paths=(*source_modules, *later_sources, *extra_sources),
         staged={
             **extra_files,
             **{
@@ -1824,9 +1834,9 @@ def _build_system_image(
         "block_bytes": block_bytes,
         "files": len(held),
         "file_bytes": sum(sizes),
-        "source_files": len(source_modules) + len(later),
+        "source_files": len(source_modules) + len(later_sources),
         "source_bytes": sum(len(texts[module]) for module in source_modules)
-        + sum(map(len, later_texts.values())),
+        + sum(map(len, later_sources.values())),
         "token_files": len(token_forms),
         "token_bytes": sum(map(len, token_forms.values())),
         "name_files": len(name_files),
@@ -2122,9 +2132,14 @@ def build(
     built_from: Mapping[str, object] | None = None,
     session_facts: Mapping[str, object] | None = None,
     network: bool = False,
+    load_later: bool = False,
 ) -> Path:
     """Build SPEC's boot image at TARGET and the images of its other disks
     beside it, for BACKEND.  NAME names the image in errors and the report.
+
+    LOAD_LATER has the boot script load the modules the system loads after
+    its boot as well, last: the build that records token forms asks for it,
+    so that those modules are recorded too.
 
     NETWORK says the machine has a network card: a boot that loads
     networking.f then brings the card's link up through DHCP
@@ -2201,6 +2216,7 @@ def build(
                     user_volume=user_volume,
                     user_volume_mib=user_volume_mib,
                     network=network,
+                    load_later=True,
                 )
             token_files = _record_token_files(recorded, spec)
         if not token_files:
@@ -2640,6 +2656,10 @@ def build(
         # the second and must grow through MP64FS's secondary extent.
         fs.inject_file(".growth-hole-1", bytes(512), flags=FLAG_SYSTEM)
 
+    if load_later and later_modules:
+        autoexec = autoexec.rstrip("\n") + "\n" + "".join(
+            f"REQUIRE {root}\n" for root in profile.later_roots
+        )
     fs.inject_file(
         "autoexec.f",
         autoexec.encode("utf-8"),
