@@ -61,6 +61,12 @@ IMAGE = Path(tempfile.gettempdir()) / "akashic-desk-library-burrow-capstone.img"
 # only this larger, source-built vertical a finite whole-journey ceiling that
 # includes its additional framed data-plane and replay work.
 CAPSTONE_TOTAL_MAX_STEPS: Final = 30_000_000_000
+# The capstone runs Checkpoint 4's journey and the Rabbit data plane, and
+# its whole journey takes longer than Checkpoint 4's 600-second wall-clock
+# guard: 5.3 to 5.5 billion guest steps took 600 s without reaching its end.
+# It keeps a guard of its own, which bounds the run while the step ceilings
+# above bound the work.
+CAPSTONE_TIMEOUT_SECONDS: Final = 900.0
 
 REPLAY_DROP_MARKER: Final = (
     "DESK LIBRARY RABBIT START PROVIDER RECEIPT DROP PASS"
@@ -435,7 +441,7 @@ def main() -> int:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=checkpoint4.DEFAULT_TIMEOUT_SECONDS,
+        default=CAPSTONE_TIMEOUT_SECONDS,
     )
     args = parser.parse_args()
     if args.timeout <= 0:
