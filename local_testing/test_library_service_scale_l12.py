@@ -18,6 +18,13 @@ import akashic_tui as harness  # noqa: E402
 PROFILE = "library-service-scale-l12-contracts"
 IMAGE = Path(tempfile.gettempdir()) / "akashic-library-service-scale-l12-contracts.img"
 
+# The wall-clock guard bounds the run while the step ceiling below bounds the
+# work.  It was 600 s; the contracts take about 7.0 billion guest steps, 503
+# to 528 s on a quiet host, and ran out of the guard at 6.61 billion steps
+# while other programs held the host at 11.0 million steps a second, so it is
+# 900 s, as the burrow journeys' guards are.
+DEFAULT_TIMEOUT_SECONDS = 900.0
+
 AUTOEXEC = r"""\ autoexec.f
 ENTER-USERLAND
 REQUIRE tui/applets/library/service.f
@@ -32,7 +39,7 @@ _LS12S-RUN
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--timeout", type=float, default=600.0)
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
 
     harness.PROFILES[PROFILE] = harness.Profile(
