@@ -4,8 +4,8 @@
 Desk's [broker](../desk/schedule-broker.md) hands the Agent. Each run
 arrives as a plain
 [dispatch request](../../../interop/scheduled-actions.md#requests), with
-the authority the broker compiled for it from the user's permission. The
-Agent:
+the authority the broker compiled for it from the user's permission,
+which the Agent wraps in a run record of its own. The Agent:
 - starts the run on exactly the model the request names;
 - runs it in a conversation of its own, never the chat's;
 - records it in its [run store](dispatch-store.md);
@@ -41,7 +41,8 @@ A run is refused, and nothing is recorded, when:
 | The run store cannot record the run | Agent unavailable |
 
 A refused run ends blocked. Its authority stays the broker's, which frees
-it.
+it: under `ADISP-START-UNDER` the Agent lets its run record go before it
+answers, and leaves the child Context to the broker.
 
 A run that passes is recorded, accepted, and then started. If it cannot
 start, it ends failed (its provider did not start), or blocked when there
@@ -144,6 +145,7 @@ ADISP-FINI    ( dispatch -- )
 ADISP-VALID?  ( dispatch -- flag )
 ADISP-STORE   ( dispatch -- store )
 ADISP-START   ( request amrun source response dispatch -- status )
+ADISP-START-UNDER ( request authority source response dispatch -- status )
 ADISP-VET     ( request dispatch -- reason|0 )
 ADISP-MODELS  ( buffer capacity dispatch -- bytes status )
 ADISP-STATUS  ( key response dispatch -- status )
@@ -173,6 +175,17 @@ contract's `SDSP-S-` statuses, as Desk's broker expects of its handler.
   - `ENDED`: a run refused, or one that could not start.
 
   The authority stays the caller's unless the answer is `STARTED`.
+- `ADISP-START-UNDER` is the start the broker calls through the
+  [handler](../../../interop/scheduled-actions.md#the-handler): it takes
+  the authority record the broker filled, wraps its child Context, Mandate
+  and facet in a run record of the Agent's own (`AMRUN-NEW`), lent the
+  Context with the broker's release word (`AMRUN-LENT!`), and starts it as
+  `ADISP-START` does. A run that started gives the Context back through
+  that word once the run has ended and its record goes; a run that did not
+  start lets its record go before the answer, and the Context stays the
+  broker's. A request that is not a hand-over is `INVALID`; a run record
+  memory cannot hold leaves the run blocked, out of room, and an authority
+  no record can be made from fails it as an internal error.
 - `ADISP-STATUS` answers `RUNNING`, `WAITING`, `ENDED` or `UNKNOWN`. A
   response names the run's RID, its permission at its revision, and its
   Practice. Its summary gives the outcome, the reason and how many bytes of
@@ -199,7 +212,7 @@ never meets a chat run's id.
 ## Before a schedule is approved
 
 Desk's broker asks the Agent two things through its
-[handler](../desk/schedule-broker.md#the-agent-as-the-handler) before a
+[handler](../desk/schedule-broker.md#the-agent-as-the-handler-of-agent-runs) before a
 schedule's first run.
 
 `ADISP-VET` says why the Agent could not run an approval's request, which
@@ -264,7 +277,11 @@ checks:
   that cannot be used;
 - a start the provider refuses;
 - no chat history and no tools for a scheduled turn;
-- the runtime's own words, used directly.
+- the runtime's own words, used directly;
+- a run under a broker's authority record: one that started gives its
+  child Context back through the release word once it has ended, and one
+  refused, waiting, under an authority no record can be made from, or with
+  a malformed request leaves the Context to its caller.
 
 When it was measured, disabling any one of 96 guarded behaviors of the
 dispatcher, or of 40 in the runtime's part, made a check fail, except

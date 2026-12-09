@@ -34,7 +34,7 @@ VARIABLE VET-ANS
 \ The broker with its fake handler, which says why it could not run an
 \ approval: VET-ANS.
 : S-FRESH  ( -- )
-    B-FRESH A-OPS 0 VET-ANS ! ['] S-VET FH SBRK-H.VET-XT ! S-STATE ;
+    B-FRESH A-OPS 0 VET-ANS ! ['] S-VET FH SDSP-H.VET-XT ! S-STATE ;
 \ What SCHS-SERVICE does with an instance's state.
 : SCHS-SERVICE-STATE  ( now s -- close? )
     DUP _SCHS-SHUTDOWN? IF _SCHS-SHUTDOWN-SERVICE EXIT THEN
@@ -157,7 +157,8 @@ def test_the_texts_rows_show(forth):
         "T-NOW WHEN. 0 WHEN. -1 WHEN.",
         # A model with every option, and one with none.
         "GPTX$ AD SACT-D.MODEL SACT-D! HIGH$ AD SACT-D.EFFORT SACT-D! "
-        "PRIO$ AD SACT-D.TIER SACT-D! ARVERB-LOW AD SACT-D.VERBOSITY ! "
+        # Verbosity 1 is the Agent's low verbosity (interop/scheduled-action.f).
+        "PRIO$ AD SACT-D.TIER SACT-D! 1 AD SACT-D.VERBOSITY ! "
         "AD OPS 1024 SACT-AGENT-ENCODE DROP OPS-U ! 1 R-ASK RQ ' _SCHS-MODEL+ TEXT.",
         "A-OPS 1 R-ASK RQ ' _SCHS-MODEL+ TEXT. RQ ' _SCHS-LIMITS+ TEXT.",
     ])

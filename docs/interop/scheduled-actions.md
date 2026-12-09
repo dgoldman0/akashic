@@ -7,7 +7,8 @@ without any of them importing another:
   their operands.
 - [`interop/scheduled-dispatch.f`](../../akashic/interop/scheduled-dispatch.f)
   (`SDSP-`) is the portable contract through which Daybook's runner hands
-  an occurrence to Desk's broker.
+  an occurrence to Desk's broker, and through which the broker hands each
+  run to the handler of its action, the Agent's for Agent runs.
 
 ## The catalog
 
@@ -190,6 +191,59 @@ resource contract bounds titles by `RCON-TITLE-MAX`, so a buffer that size
 always holds one. The broker answers it by attaching the document through
 its owner, describing it as Desk itself, and letting it go at once.
 
+### The handler
+
+A component that runs one kind of scheduled action fills a handler record
+(`SDSP-HANDLER-SIZE`) with `SDSP-HANDLER-INIT ( context handler -- )` and
+the `SDSP-H.` word fields, and registers it with Desk's
+[broker](../tui/applets/desk/schedule-broker.md) for that action, as the
+Practice's policy allows. `SDSP-HANDLER-VALID?` checks a record's header,
+and `SDSP-H-WORD ( handler slot -- context xt | 0 )` gives the word at a
+slot with its context; a missing, damaged or moved record has no words.
+
+| Word | Effect |
+|---|---|
+| start | `( request authority source response context -- status )` |
+| status | `( key response context -- status )` |
+| cancel | `( key reason context -- status )` |
+| models | `( buffer capacity context -- bytes status )` |
+| idle? | `( context -- flag )` |
+| vet | `( request context -- reason\|0 )` |
+
+Start gets a request, the authority the broker compiled for the run from
+its permission, and `source`: a resource client for the document the run
+names, lent for that start alone, or 0. It answers as status would after
+the attempt:
+
+| Answer | Meaning |
+|---|---|
+| started | The run started, and the response names it. |
+| waiting | It cannot start a run now. It keeps this run's place in line until start or cancel names the dispatch key again. |
+| running, ended, small | A run with that dispatch key already exists. |
+| ended | It refused, and the response says why. |
+
+Any other answer means it could not answer. Status, cancel and models
+answer as the client's words do, and a response names the run's
+permission. Cancel ends a run for `reason`, or gives up a waiting run's
+place. Idle? says whether start could start a run now. Vet says why the
+handler could not run an approval's request, which names no occurrence,
+as an `SACT-R-` reason, or 0 when it could.
+
+The authority record (`SDSP-AUTHORITY-SIZE`) holds the Practice head, the
+child Context, the Mandate and the facet the broker compiled for one
+start, and the broker's release word with its context (`SDSP-AUTH.`
+fields). It is the broker's scratch: a handler keeps what it needs of it
+and copies the Mandate and the facet.
+
+The broker owns the child Context. A handler that does not start the run
+drops every reference it holds to the Context before start answers, and
+frees only what it made itself; the broker then frees the Context. A
+handler that starts the run keeps the Context for it until the run has
+ended and nothing of the handler's refers to it any more, and then calls
+the release word `( child release-context -- )` with it, and the broker
+frees it. So the broker hears of every run's end, a cancelled run's too,
+and frees each Context itself.
+
 ### Model lists
 
 A model list holds:
@@ -220,6 +274,11 @@ checks:
 - responses;
 - clients without words, or with a damaged header;
 - model lists, including truncated ones and ones with trailing bytes.
+
+The handler record and the authority record are checked through the
+broker that uses them, in `local_testing/test_schedule_broker.py` with a
+fake handler and in `local_testing/test_desk_schedule_agent.py` with the
+Agent's dispatcher.
 
 Disabling any one of 27 guarded behaviors makes a test fail, as does
 disabling any one of 14 in the words a run's model and limits are said in,

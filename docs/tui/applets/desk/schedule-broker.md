@@ -6,14 +6,16 @@ and only work a user approved. It keeps the
 [schedule permissions](../../../runtime/schedule-permission.md) and answers
 the source through the
 [dispatch contract](../../../interop/scheduled-actions.md#the-dispatch-contract).
-A handler that Desk sets starts the runs.
+A [handler](../../../interop/scheduled-actions.md#the-handler) for each
+kind of action starts that action's runs: the component the Practice's
+policy names for the action registers it through Desk.
 
 A broker belongs to one Practice: its head, its root Context, and the
 filesystem holding its permissions at `/schedule-perms.bin`. Neither the
-source nor the handler sees the other. Desk lends the broker's client
+source nor a handler sees the other. Desk lends the broker's client
 record, as `org.akashic.interop.scheduled-dispatch`, to the components its
 Practice's policy names as sources of scheduled work, and Daybook's
-resident takes it; the handler gets plain requests and the authority the
+resident takes it; a handler gets plain requests and the authority the
 broker compiled.
 
 ## Operations
@@ -25,7 +27,8 @@ SBRK-FINI          ( broker -- )
 SBRK-VALID?        ( broker -- flag )
 SBRK-STORE         ( broker -- store )
 SBRK-CLIENT        ( broker -- client )
-SBRK-HANDLER!      ( handler broker -- )
+SBRK-HANDLER+      ( action handler owner broker -- status )
+SBRK-HANDLER-      ( action owner broker -- )
 SBRK-OWNERS!       ( xt context broker -- )
 SBRK-TICK          ( broker -- )
 SBRK-ASKING        ( broker -- id request | 0 0 )
@@ -33,6 +36,7 @@ SBRK-ANSWER        ( id allowed? now broker -- status )
 SBRK-VET           ( request broker -- reason|0 )
 SBRK-REVOKE        ( rid broker -- status )
 SBRK-ACTIVE?       ( broker -- flag )
+SBRK-LENT          ( broker -- n )
 SBRK-LABEL         ( rid broker -- address length )
 SBRK-NOW           ( -- now )
 ```
@@ -54,69 +58,68 @@ or -1 while it is not set. The caller owns the `SBRK-SIZE`-byte,
 cell-aligned broker and serializes every call; Desk calls it from its own
 loop.
 
-## The handler
+## Handlers by action
 
-`SBRK-HANDLER-INIT ( context handler -- )` makes a handler record
-(`SBRK-HANDLER-SIZE`). Fill in its words through the `SBRK-H.` fields and
-set it with `SBRK-HANDLER!`. A missing, damaged or moved record counts as no
-handler.
+`SBRK-HANDLER+ ( action handler owner broker -- status )` registers a
+handler record for a scheduled action, on behalf of `owner`, which alone
+may withdraw it; the same owner registering again replaces its handler.
+Desk registers one only for the component its Practice names for the
+action. It answers in `SDSP-S-` statuses:
 
-| Word | Effect |
+| Answer | When |
 |---|---|
-| start | `( request run source response context -- status )` |
-| status | `( key response context -- status )` |
-| cancel | `( key reason context -- status )` |
-| models | `( buffer capacity context -- bytes status )` |
-| idle? | `( context -- flag )` |
-| vet | `( request context -- reason\|0 )` |
+| ok | The handler is registered. |
+| invalid | No handler runs the action (only automatic actions are dispatched), the record is not a handler, or the owner is 0. |
+| unavailable | The broker is closed. |
+| refused | Another owner holds the action. |
+| no memory | The table of handlers could not grow. |
 
-Start gets a request, `run`, the authority the broker compiled for it, and
-`source`: a resource client for the document the run names, lent for that
-start alone, or 0. It answers as status would after the attempt:
+`SBRK-HANDLER- ( action owner broker -- )` withdraws the owner's handler
+for the action; a closed broker, an action with no handler and another
+owner's handler are left as they are. The handlers are a table that grows
+with them, and closing the broker drops it.
 
-| Answer | Meaning |
-|---|---|
-| started | The run started. The response names it, and the handler now owns `run`. |
-| waiting | It cannot start a run now. It keeps this run's place in line until start or cancel names the dispatch key again. |
-| running, ended, small | A run with that dispatch key already exists. |
-| ended | It refused, and the response says why. |
+The broker calls the handler of a run's action. Start and vet take a
+request, which names its action. Idle? is asked of the handler of a
+waiting run's action. Status and cancel take a dispatch key: for a run the
+broker remembers, its action's handler answers; for any other, each
+handler is asked in turn until one knows the key, since a run of an
+earlier session lives only in its handler's store. Models has no action,
+and only Agent runs name a model, so the handler of Agent runs answers it.
+A record that is missing, damaged or moved has no words, and a run whose
+action has no handler cannot start.
 
-Any other answer means it could not answer. Unless the answer is started,
-`run` stays the broker's, and the broker releases it.
+### The Agent as the handler of Agent runs
 
-Status, cancel and models answer as the client's words do, and a response
-names the run's permission. Cancel ends a run for `reason`, or gives up a
-waiting run's place. Idle? says whether start could start a run now. Vet
-says why the handler could not run an approval's request, which names no
-occurrence, as an `SACT-R-` reason, or 0 when it could.
-
-### The Agent as the handler
-
-`akashic/tui/applets/desk/schedule-agent.f` (`DSAG-`) fills the handler
-Desk uses: `DSAG-HANDLER-INIT ( dispatch handler -- )` makes the Agent's
+`akashic/tui/applets/desk/schedule-agent.f` (`DSAG-`) fills the handler of
+Agent runs: `DSAG-HANDLER-INIT ( dispatch handler -- )` makes the Agent's
 [dispatcher](../agent/dispatch.md) its context, and the dispatcher's own
 words its words. Each has the stack the broker gives its handler's word:
 
 | Handler word | The dispatcher's |
 |---|---|
-| start | `ADISP-START` |
+| start | `ADISP-START-UNDER` |
 | status | `ADISP-STATUS` |
 | cancel | `ADISP-CANCEL` |
 | models | `ADISP-MODELS` |
 | idle? | `ADISP-IDLE?` |
 | vet | `ADISP-VET` |
 
+`ADISP-START-UNDER` wraps the authority in the Agent's own run record,
+which borrows the broker's child Context and gives it back through the
+broker's release word once the run has ended.
+
 ## The client
 
 | Word | What the broker does |
 |---|---|
 | submit | Checks the request and starts its run (below). A dispatch key the broker already knows is answered as status, so one occurrence handed over twice is one run. |
-| status | Answers a run it holds, and asks the handler about any other. |
-| cancel | Ends a waiting run itself, cancelled by you. A run that already ended at the broker is left as it is. It asks the handler to cancel any other run. |
+| status | Answers a run it holds, and asks the handlers about any other. |
+| cancel | Ends a waiting run itself, cancelled by you. A run that already ended at the broker is left as it is. It asks the run's handler to cancel any other run it holds, and the handlers in turn about a run it does not. |
 | ask | Records an approval for Desk's user (below). |
 | asked | Gives an approval's answer. |
 | check | Says how a request that names no occurrence stands. |
-| models | Asks the handler. |
+| models | Asks the handler of Agent runs. |
 | describe | Attaches the document a locator names through its owner, describes it as Desk itself, and lets it go at once. Desk's approval and Daybook's new runs show what it says. |
 
 ### How a request stands
@@ -157,12 +160,29 @@ Anything else is invalid. The broker then:
    The Mandate's and the facet's IDs are SHA3-256 of the Practice, the
    activation's epoch, the dispatch key, the child Context's ID and
    generation, and a tag (`desk.schedule.mandate` or
-   `desk.schedule.facet`). An authority that cannot be made fails as an
-   internal error, or is blocked as out of room when memory ran out.
-4. Offers the run to the handler, then releases the document.
+   `desk.schedule.facet`). An authority that cannot be made, or a Practice
+   head that is no longer valid, fails as an internal error; one memory
+   cannot hold is blocked as out of room.
+4. Offers the run to the handler of its action in an authority record
+   (`SDSP-AUTH.`): the head, the child Context, the Mandate, the facet,
+   and the broker's release word with the broker as its context. Then it
+   releases the document.
 
 An answer other than the five above blocks the run as the Agent being
-unavailable. When the broker blocks or ends a run itself, the response
+unavailable, as does a run whose action has no handler.
+
+### A run's child Context
+
+The broker owns every child Context it compiles. When start answers
+anything but started, the handler has already dropped its references to
+the Context, and the broker frees it at once. A run that started keeps
+its Context with its handler until the run has ended and nothing of the
+handler's refers to it any more; the handler then gives it back with the
+release word, `( child release-context -- )`, and the broker frees it.
+So the broker hears of every run's end, a cancelled run's too, and frees
+each Context itself. `SBRK-LENT ( broker -- n )` counts the Contexts it
+has lent and not yet had back. A Context given back after the broker has
+closed, as a run it cancelled at shutdown ends, is freed all the same. When the broker blocks or ends a run itself, the response
 names the request's permission and revision and Desk's Practice, and holds
 no run and no summary. That way Daybook clears its approval only when the
 refusal is about the permission it holds.
@@ -192,12 +212,13 @@ owner has gone has nothing left to release.
 
 A run the handler answers waiting stays with the broker, holding a copy of
 its request. Runs wait in the order they were handed over. Each
-`SBRK-TICK` goes through them while the handler is idle, and offers each
-one again as above. So a waiting run is checked again, and gets a freshly
-compiled authority, only when it can start.
+`SBRK-TICK` goes through them and offers a waiting run again, as above,
+once no run of its action waits ahead of it and its action's handler is
+idle. So a waiting run is checked again, and gets a freshly compiled
+authority, only when it can start.
 - A run that starts lets go of its request.
-- A run the handler answers waiting again stops the tick. The runs behind
-  it are not offered, so none of them can go first.
+- A run the handler answers waiting again keeps its place, and the runs of
+  its action behind it are not offered, so none of them can go first.
 - A run that is refused, or that the handler ends without naming a run,
   ends at the broker, and the handler gives up its place.
 - A run the handler ends while naming a run is the handler's. Status asks
@@ -209,10 +230,12 @@ The broker remembers the runs of this session until their source hears how
 they ended:
 - A waiting run answers waiting.
 - A run the broker ended is told once, and then forgotten.
-- A started run is asked about through the handler. It is forgotten once
-  the handler says it ended in full, or that it knows no such run.
+- A started run is asked about through its action's handler. It is
+  forgotten once the handler says it ended in full, or that it knows no
+  such run.
 
-The handler keeps the record of each run it started.
+The handler keeps the record of each run it started, and the handlers are
+asked in turn about a run the broker does not remember.
 
 ## Approvals
 
@@ -224,8 +247,9 @@ from 1.
 Approvals wait in the order they were asked for. `SBRK-ASKING` gives the
 oldest one awaiting an answer, with its request; the pointer stays valid
 until the broker is next called. Desk shows that request, and
-`SBRK-VET` says why the handler could not run it: a reason, or 0. Without
-a handler, or one with no vet word, the Agent is unavailable.
+`SBRK-VET` says why the handler of its action could not run it: a reason,
+or 0. Without a handler, or one with no vet word, the Agent is
+unavailable.
 
 If the same schedule of the same store is asked about again, the broker
 withdraws the approval still awaiting an answer for it. An approval that
@@ -255,21 +279,23 @@ flight under the permission is cancelled, as revoked:
 - the handler cancels a run that started.
 
 `SBRK-ACTIVE?` answers whether a run is in flight: waiting, or started and
-not ended as far as the handler says. Ended, too long to tell, or unknown
+not ended as far as its handler says. Ended, too long to tell, or unknown
 all count as over. Any other answer, or no handler, counts as in flight.
 
 `SBRK-FINI` cancels every run in flight, because Desk shut down, in the same
-way revoking does. It then frees what the broker holds and closes the
-store.
+way revoking does. It then frees what the broker holds, the table of
+handlers with it, and closes the store. The handlers give back the
+Contexts of the runs it cancelled as those runs end.
 
 ## Qualification
 
 `local_testing/test_schedule_broker.py` runs on the native simulator over a
-RAM filesystem, with a fake handler. The fake retains each run it is given,
-as a gateway would. A run the broker keeps is therefore seen to be released
-by the broker, and a run the handler took is seen to be left alone. The
-suite checks:
+RAM filesystem, with a fake handler registered for Agent runs. The fake
+keeps the child Context of a run it started until the test gives it back
+through the broker's release word, as the Agent's run record does once its
+run has ended. The suite checks:
 - the lifecycle and its refusals;
+- registering and withdrawing a handler, and a run whose action has none;
 - approvals, their answers and order, and the one a repeated ask
   withdraws;
 - grants the store refuses;
@@ -281,18 +307,26 @@ suite checks:
 - waiting runs, which start in order once the handler is idle and are
   checked again as they start;
 - cancelling, revoking and closing;
-- what counts as in flight.
+- what counts as in flight;
+- that the broker frees the child Context of a run that did not start as
+  soon as start answers, with nothing it allocated left, and that of a run
+  that started only once its handler gives it back, before or after the
+  broker closed.
 
 `local_testing/test_desk_schedule_agent.py` joins the broker to the
 Agent's real dispatcher through `DSAG-HANDLER-INIT`, over a real runtime
 and scripted provider, and asks and hands over through the client, as
-Daybook does: a run approved, started and followed to its end; the model
-list; why a schedule could not run; asking about one while another runs;
-a run waiting behind chat; revoking a run; and closing the broker with
-runs in flight, then asking a new broker about them.
+Daybook does: a run approved, started and followed to its end, whose
+child Context comes back to the broker as it ends; the model list; why a
+schedule could not run; asking about one while another runs; a run
+waiting behind chat; revoking a run, whose Context comes back as well;
+and closing the broker with runs in flight, then asking a new broker about
+them.
 
-Disabling any one of 147 guarded behaviors of the broker, or of the 7 the
-adapter sets, makes a test fail, except one.
+A sweep on 2026-10-11, while the broker had one handler, found that
+disabling any one of 147 guarded behaviors of the broker, or of the 7 the
+adapter sets, made a test fail, except one; the handlers by action and the
+release of child Contexts came later and were not swept.
 `SBRK-ANSWER` checks for an unknown id before it reads the approval. Without
 that check, it reads the state of a null approval from low memory, which
 happens not to say pending, so the answer is still not found.

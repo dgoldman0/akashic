@@ -371,7 +371,7 @@ _DESK-CURRENT-STATE XIO-SERVICE-SIZE CMP-FIELD: _DESK-EXTERNAL-IO
 \ scheduled work hand over, and the Agent's dispatcher, its handler,
 \ which Desk lends the Agent.
 _DESK-CURRENT-STATE ADISP-SIZE CMP-FIELD: _DESK-AGENT-DISPATCH
-_DESK-CURRENT-STATE SBRK-HANDLER-SIZE CMP-FIELD: _DESK-SCHEDULE-HANDLER
+_DESK-CURRENT-STATE SDSP-HANDLER-SIZE CMP-FIELD: _DESK-SCHEDULE-HANDLER
 _DESK-CURRENT-STATE SBRK-SIZE CMP-FIELD: _DESK-BROKER
 \ The resource owners the running applets publish, which a scheduled
 \ run's document is read through.
@@ -2136,10 +2136,10 @@ VARIABLE _DMF-EFFECTS
 
 \ Opens scheduled runs: the Agent's dispatcher over its runtime in the
 \ Agent's home, and the broker over the Practice's permissions in Desk's
-\ home with the dispatcher as its handler.  Desk lends the broker's client
-\ to the sources of scheduled work the Practice names.  A store either
-\ cannot use still opens, and says why; in recovery there is no Practice,
-\ so no broker: scheduled runs are unavailable.
+\ home with the dispatcher as the handler of Agent runs.  Desk lends the
+\ broker's client to the sources of scheduled work the Practice names.  A
+\ store either cannot use still opens, and says why; in recovery there
+\ is no Practice, so no broker: scheduled runs are unavailable.
 : _DESK-SCHEDULES-INIT  ( -- )
     _DESK-AGENT-RUNTIME @ _DESK-AGENT-PLACES _DESK-HOME-IN
         _DESK-AGENT-DISPATCH ADISP-INIT DROP
@@ -2147,7 +2147,8 @@ VARIABLE _DMF-EFFECTS
     _DESK-OWN-PLACES _DESK-HOME-IN DESK-PRACTICE DESK-CONTEXT
         _DESK-BROKER SBRK-INIT DROP
     _DESK-BROKER SBRK-VALID? 0= IF EXIT THEN
-    _DESK-SCHEDULE-HANDLER _DESK-BROKER SBRK-HANDLER! ;
+    SACT-AGENT-RUN _DESK-SCHEDULE-HANDLER _DESK-AGENT-DISPATCH _DESK-BROKER
+        SBRK-HANDLER+ DROP ;
 
 \ Cancels the scheduled runs in flight and closes their broker and
 \ dispatcher, while the runtime they run on is still there.

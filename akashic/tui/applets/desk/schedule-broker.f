@@ -5,9 +5,11 @@
 \  work a user approved.  It keeps the schedule permissions
 \  (runtime/schedule-permission.f) in Desk's Practice filesystem, and
 \  has a dispatch client (interop/scheduled-dispatch.f), which Desk lends
-\  to the sources of scheduled work its Practice names, Daybook among
-\  them; through it a source asks for approvals, hands runs over, and
-\  follows them to their end.  A handler Desk sets starts the runs.
+\  to the sources of scheduled work its Practice names; through it a
+\  source asks for approvals, hands runs over, and follows them to their
+\  end.  A handler for each kind of action starts that action's runs: the
+\  component the Practice names for the action registers it through Desk
+\  (SBRK-HANDLER+).
 \
 \  A run is checked when it is handed over and again when it starts: its
 \  request must be well formed and match exactly a permission Desk's
@@ -15,7 +17,12 @@
 \  permission alone, never from a chat preset: a child of the Practice's
 \  root Context, a capability facet with no entries, and a read-only
 \  Mandate with the permission's time and disclosure limits and no tool
-\  budget.  The handler owns that authority only once the run started.
+\  budget.  It hands them to the handler's START in an authority record
+\  with its release word (SDSP-AUTH-*).  The broker owns the run's child
+\  Context: it frees it once START answers when the run did not start,
+\  and when the handler gives it back with the release word after a run
+\  that started has ended, so it learns of every run's end (SBRK-LENT
+\  counts the Contexts it waits for).
 \
 \  A run that names a document holds it only while it starts.  The
 \  broker attaches the document through its owner with the root Context,
@@ -26,14 +33,17 @@
 \  again each tick.  A document whose approved version is gone stops the
 \  run for review, and one that cannot be attached blocks it.
 \
-\  The handler runs one thing at a time.  A run it cannot start yet waits
-\  in the broker, in the order runs were handed over, and the handler
-\  keeps its place in line so nothing else goes first.  Each tick starts
-\  the first waiting run once the handler is idle, checking it again, so
-\  revoking or changing its permission meanwhile stops it.
+\  Each handler runs one thing at a time.  A run its handler cannot start
+\  yet waits in the broker, in the order runs were handed over, and the
+\  handler keeps its place in line so nothing else goes first.  Each tick
+\  starts the first waiting run of each action once that action's handler
+\  is idle, checking it again, so revoking or changing its permission
+\  meanwhile stops it.
 \
 \  The broker remembers the runs of this session until their source
-\  hears how they ended; the handler keeps the record of each run it started.
+\  hears how they ended; the handler keeps the record of each run it
+\  started, and each handler is asked in turn about a run the broker no
+\  longer remembers.
 \  Revoking a permission cancels the runs in flight under it, and closing
 \  the broker cancels every run in flight.
 \
@@ -52,7 +62,8 @@
 \    SBRK-VALID?        ( broker -- flag )
 \    SBRK-STORE         ( broker -- store )
 \    SBRK-CLIENT        ( broker -- client )
-\    SBRK-HANDLER!      ( handler broker -- )
+\    SBRK-HANDLER+      ( action handler owner broker -- status )
+\    SBRK-HANDLER-      ( action owner broker -- )
 \    SBRK-OWNERS!       ( xt context broker -- )
 \    SBRK-TICK          ( broker -- )
 \    SBRK-ASKING        ( broker -- id request | 0 0 )
@@ -60,86 +71,35 @@
 \    SBRK-VET           ( request broker -- reason|0 )
 \    SBRK-REVOKE        ( rid broker -- status )
 \    SBRK-ACTIVE?       ( broker -- flag )
+\    SBRK-LENT          ( broker -- n )
 \    SBRK-LABEL         ( rid broker -- address length )
 \    SBRK-NOW           ( -- now )
-\
-\    SBRK-HANDLER-SIZE  ( -- bytes )
-\    SBRK-HANDLER-INIT  ( context handler -- )
-\    SBRK-H.START-XT SBRK-H.STATUS-XT SBRK-H.CANCEL-XT
-\    SBRK-H.MODELS-XT SBRK-H.IDLE-XT SBRK-H.VET-XT    ( handler -- a )
 \ =====================================================================
 
 PROVIDED akashic-desk-sched-broker
 
 REQUIRE ../../../runtime/schedule-permission.f
+REQUIRE ../../../runtime/context.f
+REQUIRE ../../../runtime/practice-head.f
 REQUIRE ../../../interop/policy.f
+REQUIRE ../../../interop/mandate.f
+REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../../../interop/resource-client.f
-REQUIRE ../agent/service.f
+REQUIRE ../../../interop/scheduled-dispatch.f
+REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../utils/datetime.f
 
 \ =====================================================================
-\  The handler
+\  The handlers
 \ =====================================================================
-\  Desk fills a handler record and sets it on the broker.  Its words:
-\
-\    start   ( request run source response context -- status )
-\    status  ( key response context -- status )
-\    cancel  ( key reason context -- status )
-\    models  ( buffer capacity context -- bytes status )
-\    idle?   ( context -- flag )
-\    vet     ( request context -- reason|0 )
-\
-\  START starts the run REQUEST asks for, under RUN, the authority the
-\  broker compiled for it, with SOURCE, a resource client for the
-\  document the run names (0 for none) lent for this START alone, and
-\  answers as STATUS would after it:
-\  - STARTED: the run started, RESPONSE names it, and the handler owns
-\    RUN;
-\  - WAITING: it cannot start a run now, and keeps this one's place in
-\    line until START or CANCEL names its dispatch key again;
-\  - RUNNING, ENDED or SMALL: a run with that dispatch key exists;
-\  - ENDED: it refused, and RESPONSE says why.
-\  Any other answer means it could not answer.  RUN stays the broker's
-\  unless the answer is STARTED.
-\
-\  STATUS, CANCEL and MODELS answer as the dispatch client's words; a
-\  response names the run's permission.  CANCEL ends a run for REASON,
-\  or gives up a waiting run's place.  IDLE? says whether START could
-\  start a run now.  VET says why the handler could not run REQUEST, an
-\  approval's, which names no occurrence: an SACT-R- reason, or 0.
+\  A handler record (interop/scheduled-dispatch.f) is registered for an
+\  action kind with the owner that registered it, which alone may
+\  withdraw it: a row each, in a record table that grows with them.
 
-0x4C444E484B524253 CONSTANT _SBRK-H-MAGIC   \ "SBRKHNDL"
-
- 0 CONSTANT _SBH-MAGIC
- 8 CONSTANT _SBH-SELF
-16 CONSTANT _SBH-CONTEXT
-24 CONSTANT _SBH-START
-32 CONSTANT _SBH-STATUS
-40 CONSTANT _SBH-CANCEL
-48 CONSTANT _SBH-MODELS
-56 CONSTANT _SBH-IDLE
-64 CONSTANT _SBH-VET
-72 CONSTANT SBRK-HANDLER-SIZE
-
-: SBRK-H.START-XT   ( handler -- a ) _SBH-START + ;
-: SBRK-H.STATUS-XT  ( handler -- a ) _SBH-STATUS + ;
-: SBRK-H.CANCEL-XT  ( handler -- a ) _SBH-CANCEL + ;
-: SBRK-H.MODELS-XT  ( handler -- a ) _SBH-MODELS + ;
-: SBRK-H.IDLE-XT    ( handler -- a ) _SBH-IDLE + ;
-: SBRK-H.VET-XT     ( handler -- a ) _SBH-VET + ;
-
-\ A handler for CONTEXT with no words yet.
-: SBRK-HANDLER-INIT  ( context handler -- )
-    DUP SBRK-HANDLER-SIZE 0 FILL
-    _SBRK-H-MAGIC OVER _SBH-MAGIC + !
-    DUP DUP _SBH-SELF + !
-    _SBH-CONTEXT + ! ;
-
-: _SBRK-HANDLER?  ( handler -- flag )
-    DUP 0= IF EXIT THEN
-    DUP 7 AND IF DROP 0 EXIT THEN
-    DUP _SBH-MAGIC + @ _SBRK-H-MAGIC <> IF DROP 0 EXIT THEN
-    DUP _SBH-SELF + @ = ;
+ 0 CONSTANT _SBX-ACTION
+ 8 CONSTANT _SBX-HANDLER
+16 CONSTANT _SBX-OWNER
+24 CONSTANT _SBX-SIZE
 
 \ =====================================================================
 \  The broker
@@ -151,7 +111,7 @@ REQUIRE ../../../utils/datetime.f
   8 CONSTANT _SBRK-SELF
  16 CONSTANT _SBRK-HEAD        \ the Practice head
  24 CONSTANT _SBRK-ROOT        \ its root Context
- 32 CONSTANT _SBRK-HANDLER     \ the handler, or 0
+ 32 CONSTANT _SBRK-LENT        \ child Contexts started runs hold
  40 CONSTANT _SBRK-RUNS        \ the first run, or 0
  48 CONSTANT _SBRK-ASKS        \ the first approval, or 0
  56 CONSTANT _SBRK-ASK-ID      \ the latest approval's id
@@ -164,7 +124,9 @@ _SBRK-CLIENT SDSP-CLIENT-SIZE + CONSTANT _SBRK-RESPONSE   \ with no summary
 _SBRK-RESPONSE 0 SDSP-RESPONSE-SIZE + CONSTANT _SBRK-MANDATE
 _SBRK-MANDATE MAND-SIZE + CONSTANT _SBRK-FACET
 \ A run's facet holds at most its document's describe and snapshot.
-_SBRK-FACET 2 CFACET-BYTES + 7 + -8 AND CONSTANT _SBRK-STORE
+_SBRK-FACET 2 CFACET-BYTES + 7 + -8 AND CONSTANT _SBRK-AUTHORITY
+_SBRK-AUTHORITY SDSP-AUTHORITY-SIZE + CONSTANT _SBRK-HANDLERS
+_SBRK-HANDLERS RTAB-SIZE + CONSTANT _SBRK-STORE
 _SBRK-STORE SPERM-SIZE + CONSTANT _SBRK-OWNERS-XT
 _SBRK-OWNERS-XT 8 + CONSTANT _SBRK-OWNERS-CX
 _SBRK-OWNERS-CX 8 + CONSTANT _SBRK-RELEASING   \ documents to release again
@@ -175,7 +137,7 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 : _SBRK.SELF      ( broker -- a ) _SBRK-SELF + ;
 : _SBRK.HEAD      ( broker -- a ) _SBRK-HEAD + ;
 : _SBRK.ROOT      ( broker -- a ) _SBRK-ROOT + ;
-: _SBRK.HANDLER   ( broker -- a ) _SBRK-HANDLER + ;
+: _SBRK.LENT      ( broker -- a ) _SBRK-LENT + ;
 : _SBRK.RUNS      ( broker -- a ) _SBRK-RUNS + ;
 : _SBRK.ASKS      ( broker -- a ) _SBRK-ASKS + ;
 : _SBRK.ASK-ID    ( broker -- a ) _SBRK-ASK-ID + ;
@@ -186,6 +148,8 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 : _SBRK.RESPONSE  ( broker -- response ) _SBRK-RESPONSE + ;
 : _SBRK.MANDATE   ( broker -- mandate ) _SBRK-MANDATE + ;
 : _SBRK.FACET     ( broker -- facet ) _SBRK-FACET + ;
+: _SBRK.AUTHORITY ( broker -- authority ) _SBRK-AUTHORITY + ;
+: _SBRK.HANDLERS  ( broker -- table ) _SBRK-HANDLERS + ;
 : SBRK-STORE      ( broker -- store ) _SBRK-STORE + ;
 : _SBRK.OWNERS-XT ( broker -- a ) _SBRK-OWNERS-XT + ;
 : _SBRK.OWNERS-CX ( broker -- a ) _SBRK-OWNERS-CX + ;
@@ -212,42 +176,130 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 \ Desk's Practice.
 : _SBRK-PRACTICE  ( broker -- rid ) _SBRK.HEAD @ PHEAD.ID ;
 
-\ The handler that starts runs, or 0 for none.
-: SBRK-HANDLER!  ( handler broker -- ) _SBRK.HANDLER ! ;
-
 \ ---------------------------------------------------------------------
-\  Calling the handler
+\  Registering handlers
 \ ---------------------------------------------------------------------
 
-\ The handler's word at SLOT and its context; 0 when there is none.
-: _SBRK-H-WORD  ( broker slot -- context xt | 0 )
-    SWAP _SBRK.HANDLER @ DUP _SBRK-HANDLER? 0= IF 2DROP 0 EXIT THEN
-    TUCK + @ DUP 0= IF NIP EXIT THEN
-    SWAP _SBH-CONTEXT + @ SWAP ;
+: _SBRK-HROW  ( index broker -- row ) _SBRK.HANDLERS _SBX-SIZE RTAB-NTH ;
 
-: _SBRK-H-START  ( request run source response broker -- status )
-    _SBH-START _SBRK-H-WORD ?DUP IF EXECUTE EXIT THEN
+\ The index of ACTION's row, or -1.
+: _SBRK-HINDEX  ( action broker -- index|-1 )
+    DUP _SBRK.HANDLERS RTAB-COUNT@ 0 ?DO
+        I OVER _SBRK-HROW _SBX-ACTION + @ 2 PICK = IF 2DROP I UNLOOP EXIT THEN
+    LOOP
+    2DROP -1 ;
+
+\ The handler registered for ACTION, or 0.
+: _SBRK-HANDLER-OF  ( action broker -- handler|0 )
+    TUCK _SBRK-HINDEX DUP 0< IF 2DROP 0 EXIT THEN
+    SWAP _SBRK-HROW _SBX-HANDLER + @ ;
+
+VARIABLE _SBHA-ACTION  VARIABLE _SBHA-HANDLER  VARIABLE _SBHA-OWNER
+VARIABLE _SBHA-B
+
+\ Registers HANDLER for scheduled ACTION on behalf of OWNER, which alone
+\ may withdraw it; OWNER registering again replaces its handler.  Desk
+\ registers a handler only for the component its Practice names for the
+\ action.  Refuses an action no handler runs, a record that is no
+\ handler and an owner of 0 (INVALID), a closed broker (UNAVAILABLE) and
+\ an action another owner holds (REFUSED); answers NOMEM when the rows
+\ cannot grow.
+: SBRK-HANDLER+  ( action handler owner broker -- status )
+    _SBHA-B ! _SBHA-OWNER ! _SBHA-HANDLER ! _SBHA-ACTION !
+    _SBHA-B @ SBRK-VALID? 0= IF SDSP-S-UNAVAILABLE EXIT THEN
+    _SBHA-HANDLER @ SDSP-HANDLER-VALID? 0= _SBHA-OWNER @ 0= OR
+    _SBHA-ACTION @ SACT-SCHEMA SACT-CLASS SACT-AUTOMATIC <> OR IF
+        SDSP-S-INVALID EXIT
+    THEN
+    _SBHA-ACTION @ _SBHA-B @ _SBRK-HINDEX DUP 0< 0= IF
+        _SBHA-B @ _SBRK-HROW
+        DUP _SBX-OWNER + @ _SBHA-OWNER @ <> IF DROP SDSP-S-REFUSED EXIT THEN
+        _SBHA-HANDLER @ SWAP _SBX-HANDLER + ! SDSP-S-OK EXIT
+    THEN
+    DROP
+    _SBHA-B @ _SBRK.HANDLERS _SBX-SIZE RTAB-RESERVE IF SDSP-S-NOMEM EXIT THEN
+    _SBHA-B @ _SBRK.HANDLERS RTAB-COUNT@
+        _SBHA-B @ _SBRK.HANDLERS _SBX-SIZE RTAB-INSERT
+    _SBHA-ACTION @ OVER _SBX-ACTION + !
+    _SBHA-HANDLER @ OVER _SBX-HANDLER + !
+    _SBHA-OWNER @ SWAP _SBX-OWNER + !
+    SDSP-S-OK ;
+
+\ Withdraws OWNER's handler for ACTION.  A closed broker, an action with
+\ no handler and another owner's handler are left as they are.
+: SBRK-HANDLER-  ( action owner broker -- )
+    DUP SBRK-VALID? 0= IF DROP 2DROP EXIT THEN
+    ROT OVER _SBRK-HINDEX DUP 0< IF 2DROP DROP EXIT THEN     ( owner broker index )
+    2DUP SWAP _SBRK-HROW _SBX-OWNER + @ 3 PICK <> IF 2DROP DROP EXIT THEN
+    SWAP _SBRK.HANDLERS _SBX-SIZE RTAB-DELETE DROP ;
+
+\ ---------------------------------------------------------------------
+\  Calling the handlers
+\ ---------------------------------------------------------------------
+
+\ Each calls the word of the handler registered for an action, the
+\ request's or the run's, at its slot (SDSP-H-WORD).
+
+: _SBRK-H-START  ( request authority source response broker -- status )
+    4 PICK SDSP-R.ACTION @ SWAP _SBRK-HANDLER-OF
+    SDSP-H-START SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
     2DROP 2DROP SDSP-S-UNAVAILABLE ;
 
-: _SBRK-H-STATUS  ( key response broker -- status )
-    _SBH-STATUS _SBRK-H-WORD ?DUP IF EXECUTE EXIT THEN
+: _SBRK-H-STATUS-OF  ( key response action broker -- status )
+    _SBRK-HANDLER-OF SDSP-H-STATUS SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
     2DROP SDSP-S-UNAVAILABLE ;
 
-: _SBRK-H-CANCEL  ( key reason broker -- status )
-    _SBH-CANCEL _SBRK-H-WORD ?DUP IF EXECUTE EXIT THEN
+: _SBRK-H-CANCEL-OF  ( key reason action broker -- status )
+    _SBRK-HANDLER-OF SDSP-H-CANCEL SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
     2DROP SDSP-S-UNAVAILABLE ;
 
-: _SBRK-H-MODELS  ( buffer capacity broker -- bytes status )
-    _SBH-MODELS _SBRK-H-WORD ?DUP IF EXECUTE EXIT THEN
-    2DROP 0 SDSP-S-UNAVAILABLE ;
-
-: _SBRK-H-IDLE?  ( broker -- flag )
-    _SBH-IDLE _SBRK-H-WORD ?DUP IF EXECUTE EXIT THEN
+: _SBRK-H-IDLE?  ( action broker -- flag )
+    _SBRK-HANDLER-OF SDSP-H-IDLE SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
     0 ;
 
 : _SBRK-H-VET  ( request broker -- reason|0 )
-    _SBH-VET _SBRK-H-WORD ?DUP IF EXECUTE EXIT THEN
+    OVER SDSP-R.ACTION @ SWAP _SBRK-HANDLER-OF
+    SDSP-H-VET SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
     DROP SACT-R-AGENT-UNAVAILABLE ;
+
+\ The models a schedule may name, which the handler of Agent runs lists:
+\ the one kind of action that names a model.
+: _SBRK-H-MODELS  ( buffer capacity broker -- bytes status )
+    SACT-AGENT-RUN SWAP _SBRK-HANDLER-OF
+    SDSP-H-MODELS SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
+    2DROP 0 SDSP-S-UNAVAILABLE ;
+
+\ A run the broker does not remember is asked about of each handler in
+\ turn, until one knows it: a run of an earlier session lives only in its
+\ handler's store.  The answer is the first that knows it, UNKNOWN when
+\ none does, and UNAVAILABLE when none could answer.
+VARIABLE _SBHY-ANSWER
+
+\ Takes one handler's STATUS into the answer; true when it knows the run.
+: _SBRK-H-KNOWS?  ( status -- known? )
+    DUP SDSP-S-UNAVAILABLE = IF DROP 0 EXIT THEN
+    DUP _SBHY-ANSWER ! SDSP-S-UNKNOWN <> ;
+
+\ The action of the handler in row INDEX.
+: _SBRK-HACTION  ( index broker -- action ) _SBRK-HROW _SBX-ACTION + @ ;
+
+\ How the run with dispatch KEY stands, into RESPONSE, as the handlers say.
+: _SBRK-H-STATUS-ANY  ( key response broker -- status )
+    SDSP-S-UNAVAILABLE _SBHY-ANSWER !
+    DUP _SBRK.HANDLERS RTAB-COUNT@ 0 ?DO
+        2 PICK 2 PICK I 3 PICK _SBRK-HACTION 3 PICK _SBRK-H-STATUS-OF
+        _SBRK-H-KNOWS? IF DROP 2DROP _SBHY-ANSWER @ UNLOOP EXIT THEN
+    LOOP
+    DROP 2DROP _SBHY-ANSWER @ ;
+
+\ Cancels the run with dispatch KEY for REASON, as the handlers can.
+: _SBRK-H-CANCEL-ANY  ( key reason broker -- status )
+    SDSP-S-UNAVAILABLE _SBHY-ANSWER !
+    DUP _SBRK.HANDLERS RTAB-COUNT@ 0 ?DO
+        2 PICK 2 PICK I 3 PICK _SBRK-HACTION 3 PICK _SBRK-H-CANCEL-OF
+        _SBRK-H-KNOWS? IF DROP 2DROP _SBHY-ANSWER @ UNLOOP EXIT THEN
+    LOOP
+    DROP 2DROP _SBHY-ANSWER @ ;
 
 \ ---------------------------------------------------------------------
 \  Lists
@@ -280,7 +332,7 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 \ A run:
 \    +0 next   +8 state   +16 outcome   +24 reason   +32 dispatch key
 \   +64 permission RID   +96 its revision   +104 a copy of the request
-\       while it waits, or 0
+\       while it waits, or 0   +112 its action
 : _SBR.STATE       ( run -- a ) 8 + ;
 : _SBR.OUTCOME     ( run -- a ) 16 + ;
 : _SBR.REASON      ( run -- a ) 24 + ;
@@ -288,7 +340,8 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 : _SBR.PERMISSION  ( run -- rid ) 64 + ;
 : _SBR.REVISION    ( run -- a ) 96 + ;
 : _SBR.REQUEST     ( run -- a ) 104 + ;
-112 CONSTANT _SBR-SIZE
+: _SBR.ACTION      ( run -- a ) 112 + ;
+120 CONSTANT _SBR-SIZE
 
 \ The run with dispatch KEY, or 0.
 : _SBRK-RUN  ( key broker -- run|0 )
@@ -306,6 +359,7 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
     DUP _SBR-SIZE 0 FILL
     OVER SDSP-R.KEY OVER _SBR.KEY RID-COPY
     OVER SDSP-R.PERMISSION OVER _SBR.PERMISSION RID-COPY
+    OVER SDSP-R.ACTION @ OVER _SBR.ACTION !
     SWAP SDSP-R.PERMISSION-REVISION @ OVER _SBR.REVISION ! ;
 
 \ A copy of REQUEST, or 0 when memory ran out.
@@ -341,20 +395,20 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
     DUP _SBR.OUTCOME @ OVER _SBR.REASON @ 2 PICK _SBR.PERMISSION
     3 PICK _SBR.REVISION @ R> R> _SBRK-END! DROP ;
 
-\ Ends RUN, which waits, at the broker: OUTCOME for REASON.  The handler
-\ gives up its place in line.
+\ Ends RUN, which waits, at the broker: OUTCOME for REASON.  Its
+\ action's handler gives up its place in line.
 : _SBRK-QUIT  ( run outcome reason broker -- )
     >R ROT
     TUCK _SBR.REASON ! TUCK _SBR.OUTCOME !
     _SBRK-ENDED OVER _SBR.STATE !
-    DUP _SBR.KEY SWAP _SBR.REASON @ R> _SBRK-H-CANCEL DROP ;
+    DUP _SBR.KEY OVER _SBR.REASON @ ROT _SBR.ACTION @ R> _SBRK-H-CANCEL-OF DROP ;
 
 \ Stops RUN for REASON: one waiting ends at the broker with OUTCOME, and
-\ the handler cancels one started.
+\ its action's handler cancels one started.
 : _SBRK-STOP  ( run outcome reason broker -- )
     3 PICK _SBR.STATE @ DUP _SBRK-QUEUED = IF DROP _SBRK-QUIT EXIT THEN
     _SBRK-STARTED = IF
-        >R NIP SWAP _SBR.KEY SWAP R> _SBRK-H-CANCEL DROP EXIT
+        >R NIP OVER _SBR.KEY SWAP ROT _SBR.ACTION @ R> _SBRK-H-CANCEL-OF DROP EXIT
     THEN
     2DROP 2DROP ;
 
@@ -366,7 +420,7 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
     _SBRK-ENDED = IF
         OVER SWAP R@ _SBRK-TELL R> _SBRK-DROP SDSP-S-ENDED EXIT
     THEN
-    OVER _SBR.KEY SWAP R@ _SBRK-H-STATUS               ( run status )
+    OVER _SBR.KEY SWAP 2 PICK _SBR.ACTION @ R@ _SBRK-H-STATUS-OF   ( run status )
     DUP SDSP-S-ENDED = OVER SDSP-S-UNKNOWN = OR IF
         SWAP R> _SBRK-DROP EXIT
     THEN
@@ -546,16 +600,38 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     SHA3-256-ADD
     R> SHA3-256-END ;
 
-\ Compiles the authority for REQUEST's run from PERMISSION alone: a
-\ child of the Practice's root Context, a facet with no entries but the
-\ document the broker attached for it, and a read-only Mandate with the
-\ permission's effects, time and disclosure limits and no tool budget.
-\ The run owns the child Context.
-: _SBRK-COMPILE  ( request permission broker -- run status )
+\ Frees the child Context the broker compiled last, if it holds one.
+: _SBRK-FREE-CHILD  ( broker -- )
+    DUP _SBRK.CHILD @ ?DUP IF CTX-FREE THEN 0 SWAP _SBRK.CHILD ! ;
+
+\ The release word a handler gives a started run's child Context back
+\ with, once the run has ended and nothing of the handler's refers to
+\ it: the broker frees it, whether it is still open or not.
+: _SBRK-RELEASED  ( child broker -- )
+    DUP SBRK-VALID? IF
+        DUP _SBRK.LENT @ 0> IF -1 OVER _SBRK.LENT +! THEN
+    THEN
+    DROP DUP CTX-VALID? IF CTX-FREE ELSE DROP THEN ;
+
+\ Compiles the authority for REQUEST's run from PERMISSION alone into the
+\ broker's authority record: a child of the Practice's root Context, a
+\ facet with no entries but the document the broker attached for it, a
+\ read-only Mandate with the permission's effects, time and disclosure
+\ limits and no tool budget, and the broker's release word.  The broker
+\ holds the child Context.  How the run ends when its authority cannot
+\ be compiled, or 0 0.
+: _SBRK-COMPILE  ( request permission broker -- outcome reason )
     >R R@ _SBRK.P ! R@ _SBRK.Q !
+    R@ _SBRK.HEAD @ PHEAD-VALID? 0= IF
+        R> DROP SACT-O-FAILED SACT-R-INTERNAL EXIT
+    THEN
     R@ _SBRK.ROOT @ CTX-CHILD-NEW ?DUP IF
         NIP R> DROP
-        CTX-E-NOMEM = IF AMRUN-S-NOMEM ELSE AMRUN-S-INVALID THEN 0 SWAP EXIT
+        CTX-E-NOMEM = IF
+            SACT-O-BLOCKED SACT-R-CAPACITY
+        ELSE
+            SACT-O-FAILED SACT-R-INTERNAL
+        THEN EXIT
     THEN
     DUP R@ _SBRK.CHILD !
     CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
@@ -571,7 +647,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     R@ _SBRK.DOC @ IF
         S" resource.describe" R@ _SBRK-DOCUMENT-ENTRY
         S" resource.snapshot" R@ _SBRK-DOCUMENT-ENTRY OR IF
-            R@ _SBRK.CHILD @ CTX-FREE R> DROP 0 AMRUN-S-INVALID EXIT
+            R> _SBRK-FREE-CHILD SACT-O-FAILED SACT-R-INTERNAL EXIT
         THEN
     THEN
 
@@ -590,9 +666,14 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     R@ _SBRK.P @ SPERM-P.TIME @ OVER MAND.TIME-BUDGET-MS !
     R@ _SBRK.P @ SPERM-P.DISCLOSURE @ SWAP MAND.DISCLOSURE-BUDGET !
 
-    R@ _SBRK.HEAD @ R@ _SBRK.CHILD @ R@ _SBRK.MANDATE R@ _SBRK.FACET AMRUN-NEW
-    DUP IF R@ _SBRK.CHILD @ CTX-FREE THEN
-    R> DROP ;
+    R@ _SBRK.AUTHORITY
+    R@ _SBRK.HEAD @ OVER SDSP-AUTH.HEAD !
+    R@ _SBRK.CHILD @ OVER SDSP-AUTH.CHILD !
+    R@ _SBRK.MANDATE OVER SDSP-AUTH.MANDATE !
+    R@ _SBRK.FACET OVER SDSP-AUTH.FACET !
+    ['] _SBRK-RELEASED OVER SDSP-AUTH.RELEASE-XT !
+    R> SWAP SDSP-AUTH.RELEASE-CX !
+    0 0 ;
 
 \ ---------------------------------------------------------------------
 \  Starting runs
@@ -600,8 +681,11 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
 
 \ Tries to start the run REQUEST asks for: checks that its permission
 \ stands, compiles its authority from that permission, and offers it to
-\ the handler.  Returns the handler's answer, which fills RESPONSE, or
-\ ENDED with RESPONSE saying why the run got no further.
+\ the handler of its action.  Returns the handler's answer, which fills
+\ RESPONSE, or ENDED with RESPONSE saying why the run got no further.
+\ Once the handler has answered, the child Context goes with a run that
+\ started, until the handler gives it back, and the broker frees it at
+\ once for a run that did not.
 : _SBRK-TRY  ( request response broker -- status )
     >R
     OVER R@ _SBRK-STANDING DUP SDSP-A-APPROVED <> IF
@@ -610,27 +694,23 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     DROP
     OVER R@ _SBRK-ATTACH ?DUP IF R> _SBRK-REFUSE EXIT THEN
     OVER DUP SDSP-R.PERMISSION R@ SBRK-STORE SPERM-FIND R@ _SBRK-COMPILE
-    ?DUP IF                                         ( request response 0 status )
-        R@ _SBRK-DETACH
-        NIP AMRUN-S-NOMEM = IF
-            SACT-O-BLOCKED SACT-R-CAPACITY
-        ELSE
-            SACT-O-FAILED SACT-R-INTERNAL
-        THEN
-        R> _SBRK-REFUSE EXIT
-    THEN                                            ( request response run )
-    2 PICK OVER R@ _SBRK-SOURCE 4 PICK R@ _SBRK-H-START
+    OVER IF R@ _SBRK-DETACH R> _SBRK-REFUSE EXIT THEN 2DROP   ( request response )
+    OVER R@ _SBRK.AUTHORITY R@ _SBRK-SOURCE 3 PICK R@ _SBRK-H-START
     \ The run read its document while it started, or never will.
     R@ _SBRK-DETACH
-    DUP SDSP-S-STARTED = IF NIP NIP NIP R> DROP EXIT THEN
-    SWAP AMRUN-FREE                                 ( request response status )
+    DUP SDSP-S-STARTED = IF
+        1 R@ _SBRK.LENT +! 0 R@ _SBRK.CHILD !
+        NIP NIP R> DROP EXIT
+    THEN
+    R@ _SBRK-FREE-CHILD                             ( request response status )
     DUP SDSP-S-WAITING = OVER SDSP-S-RUNNING = OR
     OVER SDSP-S-ENDED = OR OVER SDSP-S-SMALL = OR IF NIP NIP R> DROP EXIT THEN
     DROP SACT-O-BLOCKED SACT-R-AGENT-UNAVAILABLE R> _SBRK-REFUSE ;
 
-\ Offers RUN, which waits, to the handler again.  True when it must wait
-\ on.  A run the handler refused without starting ends at the broker.
-: _SBRK-RELEASE  ( run broker -- wait? )
+\ Offers RUN, which waits, to its action's handler again.  True when it
+\ must wait on.  A run the handler refused without starting ends at the
+\ broker.
+: _SBRK-OFFER  ( run broker -- wait? )
     >R 0 R@ _SBRK.RESPONSE SDSP-RESPONSE-INIT
     DUP _SBR.REQUEST @ R@ _SBRK.RESPONSE R@ _SBRK-TRY       ( run status )
     DUP SDSP-S-WAITING = IF 2DROP R> DROP -1 EXIT THEN
@@ -642,17 +722,32 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     DUP _SBR.REQUEST @ FREE 0 SWAP _SBR.REQUEST !
     R> DROP 0 ;
 
-\ Starts the waiting runs, first to last, while the handler is idle.
-\ Each is checked again as it starts.  First, the documents whose owners
-\ would not release them are asked again.
+\ Whether a run of RUN's action waits ahead of RUN.
+: _SBRK-AHEAD?  ( run broker -- flag )
+    _SBRK.RUNS @
+    BEGIN DUP WHILE                                  ( run node )
+        2DUP = IF 2DROP 0 EXIT THEN
+        DUP _SBR.STATE @ _SBRK-QUEUED =
+        OVER _SBR.ACTION @ 3 PICK _SBR.ACTION @ = AND IF 2DROP -1 EXIT THEN
+        @
+    REPEAT
+    2DROP 0 ;
+
+\ Starts the waiting runs, first to last: each once no run of its action
+\ waits ahead of it and its action's handler is idle.  Each is checked
+\ again as it starts.  First, the documents whose owners would not
+\ release them are asked again.
 : SBRK-TICK  ( broker -- )
     DUP SBRK-VALID? 0= IF DROP EXIT THEN
     DUP _SBRK-RELEASE-AGAIN
     DUP _SBRK.RUNS @
     BEGIN DUP WHILE                                  ( broker run )
         DUP _SBR.STATE @ _SBRK-QUEUED = IF
-            OVER _SBRK-H-IDLE? 0= IF 2DROP EXIT THEN
-            DUP 2 PICK _SBRK-RELEASE IF 2DROP EXIT THEN
+            DUP 2 PICK _SBRK-AHEAD? 0= IF
+                DUP _SBR.ACTION @ 2 PICK _SBRK-H-IDLE? IF
+                    DUP 2 PICK _SBRK-OFFER DROP
+                THEN
+            THEN
         THEN
         @
     REPEAT
@@ -676,7 +771,8 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     DUP SDSP-S-ENDED = IF DROP FREE 2DROP R> DROP SDSP-S-ENDED EXIT THEN
     DUP SDSP-S-WAITING = IF
         3 PICK _SBRK-COPY ?DUP 0= IF
-            DROP DUP _SBR.KEY SACT-R-CAPACITY R@ _SBRK-H-CANCEL DROP FREE
+            DROP DUP _SBR.KEY SACT-R-CAPACITY 2 PICK _SBR.ACTION @
+            R@ _SBRK-H-CANCEL-OF DROP FREE
             SACT-O-BLOCKED SACT-R-CAPACITY R> _SBRK-REFUSE EXIT
         THEN
         2 PICK _SBR.REQUEST ! _SBRK-QUEUED
@@ -689,7 +785,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
 \ How the run with dispatch KEY stands, into RESPONSE.
 : _SBRK-STATUS  ( key response broker -- status )
     >R OVER R@ _SBRK-RUN ?DUP IF ROT DROP SWAP R> _SBRK-STANDS EXIT THEN
-    R> _SBRK-H-STATUS ;
+    R> _SBRK-H-STATUS-ANY ;
 
 \ Cancels the run with dispatch KEY, as the source's user asked.
 : _SBRK-CANCEL  ( key broker -- status )
@@ -698,9 +794,9 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
             SACT-O-CANCELLED SACT-R-USER 3 PICK _SBRK-QUIT 2DROP SDSP-S-OK EXIT
         THEN
         DUP _SBR.STATE @ _SBRK-ENDED = IF DROP 2DROP SDSP-S-OK EXIT THEN
-        DROP
+        _SBR.ACTION @ SACT-R-USER SWAP ROT _SBRK-H-CANCEL-OF EXIT
     THEN
-    SACT-R-USER SWAP _SBRK-H-CANCEL ;
+    SACT-R-USER SWAP _SBRK-H-CANCEL-ANY ;
 
 \ How REQUEST, which names no occurrence, stands.
 : _SBRK-CHECK  ( request broker -- standing status )
@@ -791,9 +887,9 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     REPEAT
     0 ;
 
-\ Why the handler could not run REQUEST, an approval's, or 0 when it
-\ could: Desk shows it before its user answers.  Without a handler that
-\ can say, the Agent is unavailable.
+\ Why the handler of REQUEST's action could not run REQUEST, an
+\ approval's, or 0 when it could: Desk shows it before its user answers.
+\ Without a handler that can say, the handler is unavailable.
 : SBRK-VET  ( request broker -- reason|0 )
     DUP SBRK-VALID? 0= IF 2DROP SACT-R-AGENT-UNAVAILABLE EXIT THEN
     _SBRK-H-VET ;
@@ -860,7 +956,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     DROP 2DROP SPERM-S-OK ;
 
 \ Whether a scheduled run is in flight: waiting, or started and not
-\ ended as far as the handler says.  A run it cannot say about counts.
+\ ended as far as its handler says.  A run it cannot say about counts.
 : SBRK-ACTIVE?  ( broker -- flag )
     DUP SBRK-VALID? 0= IF DROP 0 EXIT THEN
     DUP _SBRK.RUNS @
@@ -868,7 +964,8 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
         DUP _SBR.STATE @ _SBRK-QUEUED = IF 2DROP -1 EXIT THEN
         DUP _SBR.STATE @ _SBRK-STARTED = IF
             0 2 PICK _SBRK.RESPONSE SDSP-RESPONSE-INIT
-            DUP _SBR.KEY 2 PICK _SBRK.RESPONSE 3 PICK _SBRK-H-STATUS
+            DUP _SBR.KEY 2 PICK _SBRK.RESPONSE 2 PICK _SBR.ACTION @ 4 PICK
+            _SBRK-H-STATUS-OF
             DUP SDSP-S-ENDED = OVER SDSP-S-SMALL = OR SWAP SDSP-S-UNKNOWN = OR
             0= IF 2DROP -1 EXIT THEN
         THEN
@@ -876,8 +973,14 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     REPEAT
     NIP ;
 
+\ How many child Contexts runs that started still hold: the broker frees
+\ each once its handler gives it back.
+: SBRK-LENT  ( broker -- n )
+    DUP SBRK-VALID? IF _SBRK.LENT @ ELSE DROP 0 THEN ;
+
 \ Cancels every run in flight, as Desk shuts down, and closes the
-\ broker.
+\ broker.  Handlers give back the Contexts of the runs it cancels as
+\ those runs end, after it has closed.
 : SBRK-FINI  ( broker -- )
     DUP SBRK-VALID? 0= IF DROP EXIT THEN
     DUP _SBRK.RUNS @
@@ -888,6 +991,9 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     DROP
     BEGIN DUP _SBRK.RUNS @ ?DUP WHILE OVER _SBRK-DROP REPEAT
     BEGIN DUP _SBRK.ASKS @ ?DUP WHILE OVER _SBRK-FORGET REPEAT
+    \ The handlers' rows go; a run's Context given back later is freed
+    \ by the release word all the same.
+    DUP _SBRK.HANDLERS _SBX-SIZE RTAB-FREE
     \ A document its owner will still not release goes with Desk.
     DUP _SBRK-RELEASE-AGAIN
     BEGIN DUP _SBRK.RELEASING @ ?DUP WHILE

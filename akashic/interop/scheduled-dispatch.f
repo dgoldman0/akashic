@@ -3,8 +3,10 @@
 \ =====================================================================
 \  Daybook's runner hands an accepted occurrence to Desk's broker
 \  through this contract, and asks it for approvals and the models it
-\  may name.  Daybook sees only the client record Desk fills; Desk and
-\  the Agent see only plain requests.  Neither side imports the other.
+\  may name.  Daybook sees only the client record Desk fills; the
+\  handler that runs an action, the Agent's for Agent runs, sees only
+\  plain requests and the handler record it fills.  Neither side
+\  imports the other.
 \
 \  A request is a fixed header followed by three strings: the
 \  schedule's title, its trigger (a summary of when it runs), and its operands
@@ -36,6 +38,7 @@ REQUIRE scheduled-action.f
 10 CONSTANT SDSP-S-REFUSED
 11 CONSTANT SDSP-S-GONE          \ the approval was withdrawn unanswered
 12 CONSTANT SDSP-S-SMALL         \ a buffer is too small
+13 CONSTANT SDSP-S-NOMEM         \ memory ran out
 
 \ How a request stands against the permissions.
 1 CONSTANT SDSP-A-APPROVED
@@ -439,3 +442,112 @@ CREATE _SDSP-DIGEST 32 ALLOT
         SWAP 1- SWAP
     REPEAT
     NIP R> = ;
+
+\ =====================================================================
+\  The handler
+\ =====================================================================
+\  A component that runs one kind of scheduled action fills a handler
+\  record and registers it with Desk's broker for that action, as the
+\  Practice's policy allows (runtime/practice-policy.f's PPOL-HANDLERS).
+\  The broker hands it the runs of that action.  Its words:
+\
+\    start   ( request authority source response context -- status )
+\    status  ( key response context -- status )
+\    cancel  ( key reason context -- status )
+\    models  ( buffer capacity context -- bytes status )
+\    idle?   ( context -- flag )
+\    vet     ( request context -- reason|0 )
+\
+\  START starts the run REQUEST asks for under AUTHORITY, the authority
+\  the broker compiled for it from the run's permission alone: the
+\  Practice head, a child of its root Context, a Mandate, a facet and
+\  the broker's release word (SDSP-AUTH-*).  SOURCE is a resource client
+\  for the document the run names (0 for none), lent for this START
+\  alone.  START answers as STATUS would after it:
+\  - STARTED: the run started, and RESPONSE names it;
+\  - WAITING: it cannot start a run now, and keeps this one's place in
+\    line until START or CANCEL names its dispatch key again;
+\  - RUNNING, ENDED or SMALL: a run with that dispatch key exists;
+\  - ENDED: it refused, and RESPONSE says why.
+\  Any other answer means it could not answer.
+\
+\  The broker owns the child Context.  A handler that does not start the
+\  run drops every reference it holds to the child Context before START
+\  answers and frees only what it made itself, and the broker frees the
+\  child Context.  A handler that starts the run keeps the child Context
+\  for it until the run has ended and nothing of the handler's refers to
+\  it any more, and then gives it back with the release word, and the
+\  broker frees it: so the broker learns of every run's end, a cancelled
+\  run's too.  The Mandate and the facet are the broker's scratch, so a
+\  handler copies them.
+\
+\  STATUS, CANCEL and MODELS answer as the dispatch client's words; a
+\  response names the run's permission.  CANCEL ends a run for REASON,
+\  or gives up a waiting run's place.  IDLE? says whether START could
+\  start a run now.  VET says why the handler could not run REQUEST, an
+\  approval's, which names no occurrence: an SACT-R- reason, or 0.
+
+0x4C444E4850534453 CONSTANT _SDSP-H-MAGIC  \ "SDSPHNDL"
+
+ 0 CONSTANT _SDH-MAGIC
+ 8 CONSTANT _SDH-SELF
+16 CONSTANT _SDH-CONTEXT
+24 CONSTANT SDSP-H-START  ( holds: xt( request authority source response context -- status ) )
+32 CONSTANT SDSP-H-STATUS  ( holds: xt( key response context -- status ) )
+40 CONSTANT SDSP-H-CANCEL  ( holds: xt( key reason context -- status ) )
+48 CONSTANT SDSP-H-MODELS  ( holds: xt( buffer capacity context -- bytes status ) )
+56 CONSTANT SDSP-H-IDLE  ( holds: xt( context -- flag ) )
+64 CONSTANT SDSP-H-VET  ( holds: xt( request context -- reason ) )
+72 CONSTANT SDSP-HANDLER-SIZE
+
+: SDSP-H.START-XT   ( handler -- a ) SDSP-H-START + ;
+: SDSP-H.STATUS-XT  ( handler -- a ) SDSP-H-STATUS + ;
+: SDSP-H.CANCEL-XT  ( handler -- a ) SDSP-H-CANCEL + ;
+: SDSP-H.MODELS-XT  ( handler -- a ) SDSP-H-MODELS + ;
+: SDSP-H.IDLE-XT    ( handler -- a ) SDSP-H-IDLE + ;
+: SDSP-H.VET-XT     ( handler -- a ) SDSP-H-VET + ;
+
+\ A handler for CONTEXT with no words yet.
+: SDSP-HANDLER-INIT  ( context handler -- )
+    DUP SDSP-HANDLER-SIZE 0 FILL
+    _SDSP-H-MAGIC OVER _SDH-MAGIC + !
+    DUP DUP _SDH-SELF + !
+    _SDH-CONTEXT + ! ;
+
+: SDSP-HANDLER-VALID?  ( handler -- flag )
+    DUP 0= IF EXIT THEN
+    DUP 7 AND IF DROP 0 EXIT THEN
+    DUP _SDH-MAGIC + @ _SDSP-H-MAGIC <> IF DROP 0 EXIT THEN
+    DUP _SDH-SELF + @ = ;
+
+\ HANDLER's word at SLOT (an SDSP-H- offset) and its context, or 0 when
+\ HANDLER is no handler or has no word there.
+: SDSP-H-WORD  ( handler slot -- context xt | 0 )
+    OVER SDSP-HANDLER-VALID? 0= IF 2DROP 0 EXIT THEN
+    OVER + @ DUP 0= IF NIP EXIT THEN
+    SWAP _SDH-CONTEXT + @ SWAP ;
+
+\ ---------------------------------------------------------------------
+\  A run's authority
+\ ---------------------------------------------------------------------
+\  The broker fills an authority record for one START: the Practice
+\  head, the child Context, the Mandate and the facet it compiled, and
+\  its release word ( child release-context -- ), which a handler that
+\  started the run calls with the child Context and the release context
+\  once it is done with it.  The record is the broker's scratch: a
+\  handler keeps what it needs of it.
+
+ 0 CONSTANT _SDA-HEAD
+ 8 CONSTANT _SDA-CHILD
+16 CONSTANT _SDA-MANDATE
+24 CONSTANT _SDA-FACET
+32 CONSTANT _SDA-RELEASE-XT  ( holds: xt( child release-context -- ) )
+40 CONSTANT _SDA-RELEASE-CX
+48 CONSTANT SDSP-AUTHORITY-SIZE
+
+: SDSP-AUTH.HEAD        ( authority -- a ) _SDA-HEAD + ;
+: SDSP-AUTH.CHILD       ( authority -- a ) _SDA-CHILD + ;
+: SDSP-AUTH.MANDATE     ( authority -- a ) _SDA-MANDATE + ;
+: SDSP-AUTH.FACET       ( authority -- a ) _SDA-FACET + ;
+: SDSP-AUTH.RELEASE-XT  ( authority -- a ) _SDA-RELEASE-XT + ;
+: SDSP-AUTH.RELEASE-CX  ( authority -- a ) _SDA-RELEASE-CX + ;

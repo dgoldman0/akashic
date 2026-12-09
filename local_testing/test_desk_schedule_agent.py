@@ -6,12 +6,14 @@ Desk joins them, over the dispatch suite's runtime, scripted provider and
 catalog, with the permissions and the run store on one RAM filesystem.
 Approvals are asked and answered through the broker's dispatch client,
 as Daybook's service asks them, and runs are handed over the same way:
-a run approved, started and followed to its end; the model list the
-Agent gives; why the Agent could not run a schedule asked to be
-approved; a run that waits behind chat and goes next; runs revoked or
-cut short as the broker closes; and a run that names a document, which
-the broker attaches through the stand-in owner of doc_owner_fixture.py
-for the run's start alone, as Desk attaches one through its owners.
+a run approved, started and followed to its end, whose child Context the
+Agent's run record gives back to the broker once the run has ended; the
+model list the Agent gives; why the Agent could not run a schedule asked
+to be approved; a run that waits behind chat and goes next; runs revoked
+or cut short as the broker closes; and a run that names a document,
+which the broker attaches through the stand-in owner of
+doc_owner_fixture.py for the run's start alone, as Desk attaches one
+through its owners.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ ACCEPTED, ENDED = 1, 2
 
 PRELUDE = DISPATCH_PRELUDE + r"""
 CREATE B-RAW SBRK-SIZE 7 + ALLOT  B-RAW 7 + -8 AND CONSTANT B
-CREATE H-RAW SBRK-HANDLER-SIZE 7 + ALLOT  H-RAW 7 + -8 AND CONSTANT H
+CREATE H-RAW SDSP-HANDLER-SIZE 7 + ALLOT  H-RAW 7 + -8 AND CONSTANT H
 CREATE PS-RAW SPERM-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
 : P-PATH  ( -- a u ) S" /schedule-perms.bin" ;
 \ No permission file, and nothing left of a replacement.
@@ -51,13 +53,17 @@ CREATE PS-RAW SPERM-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
     PS _SPERM.REPL VREPL-MARKER$ T-RM
     PS SPERM-SIZE 0 FILL ;
 : BC  ( -- client ) B SBRK-CLIENT ;
-\ Desk's broker over no permission file, its handler the Agent's fresh
-\ dispatcher, and the wall clock set.
+\ The Agent's handler registered for Agent runs, as the dispatcher's
+\ owner registers it, and withdrawn.
+: H-ON  ( -- ) SACT-AGENT-RUN H DS B SBRK-HANDLER+ DROP ;
+: H-OFF  ( -- ) SACT-AGENT-RUN DS B SBRK-HANDLER- ;
+\ Desk's broker over no permission file, its handler of Agent runs the
+\ Agent's fresh dispatcher, and the wall clock set.
 : BK-FRESH  ( -- )
     B SBRK-VALID? IF B SBRK-FINI THEN
     FRESH P-WIPE T-NOW EPOCH-SET
     TV-PLACE HD ROOT @ B SBRK-INIT DROP
-    DS H DSAG-HANDLER-INIT H B SBRK-HANDLER! ;
+    DS H DSAG-HANDLER-INIT H-ON ;
 \ A pump of Desk's loop: the runtime, the dispatcher, then the broker.
 : TICK  ( -- ) STEP B SBRK-TICK ;
 : TICKS  ( n -- ) 0 ?DO TICK LOOP ;
@@ -122,7 +128,8 @@ VARIABLE ROOM
     DROP SWAP IF 2* THEN + NIP ROOM @ ;
 """
 
-SUITE = NativeForth(("tui/applets/desk/schedule-agent.f",
+SUITE = NativeForth(("tui/applets/desk/schedule-broker.f",
+                     "tui/applets/desk/schedule-agent.f",
                      "tui/applets/agent/providers/devtools/device-flow.f"),
                     prelude=tuple(PRELUDE.strip().splitlines()))
 
@@ -173,17 +180,19 @@ def test_an_approved_schedule_runs_through_the_broker(forth):
         "ASK-ID @ -1 T-NOW B SBRK-ANSWER . RS0 ASK-ID @ RS BC SDSP-ASKED . "
         "RS SDSP-P.PERMISSION RID-ZERO? . CR",
         "RS SDSP-P.PERMISSION PERM RID-COPY RS SDSP-P.PERMISSION-REVISION @ PREV ! "
-        "1 1 HAND . KEEP1 PERM? . DS ADISP-BUSY? . B SBRK-ACTIVE? . HELD? . CR",
+        "1 1 HAND . KEEP1 PERM? . DS ADISP-BUSY? . B SBRK-ACTIVE? . HELD? . "
+        "B SBRK-LENT . CR",
         "8 TICKS KEY1 STAND . ANS. PERM? . SUM. CR",
-        # Daybook heard its end; the Agent still has it.
+        # Daybook heard its end; the Agent still has it, and its run record
+        # gave the child Context back to the broker, which freed it.
         "B SBRK-ACTIVE? . DS ADISP-BUSY? . HELD? . RUNS . R0 ADST-R.PHASE @ . "
-        "R0 ADST-R.PERMISSION PERM RID= . KEY1 STAND . ANS. CR",
+        "R0 ADST-R.PERMISSION PERM RID= . KEY1 STAND . ANS. B SBRK-LENT . CR",
     ])
     assert ints(rows[0]) == [S_PENDING, 0, 0, S_ALLOWED, 0]
-    assert ints(rows[1]) == [S_STARTED, -1, -1, -1, -1]
+    assert ints(rows[1]) == [S_STARTED, -1, -1, -1, -1, 1]
     assert rows[2].split()[:4] == [str(S_ENDED), str(COMPLETED), str(R_NONE), "-1"]
     assert rows[2].split()[4:6] == ["completed;", str(len(REPLY.encode()))]
-    assert ints(rows[3]) == [0, 0, 0, 1, ENDED, -1, S_ENDED, COMPLETED, R_NONE]
+    assert ints(rows[3]) == [0, 0, 0, 1, ENDED, -1, S_ENDED, COMPLETED, R_NONE, 0]
 
 
 def test_the_models_the_agent_lists(forth):
@@ -240,7 +249,7 @@ def test_why_a_schedule_could_not_run(forth):
         # A hand-over is not an approval; an Agent gone or never there
         # cannot say.
         "BK-FRESH 1 1 R-OCC RQ B SBRK-VET . 1 R-ASK DS ADISP-FINI RQ B SBRK-VET . "
-        "BK-FRESH 0 B SBRK-HANDLER! RQ B SBRK-VET . RQ 0 SBRK-VET . CR",
+        "BK-FRESH H-OFF RQ B SBRK-VET . RQ 0 SBRK-VET . CR",
     ]
     rows = run(forth, lines)
     for (name, (_, _, reason)), row in zip(VETS.items(), rows):
@@ -284,11 +293,13 @@ def test_revoking_stops_a_run(forth):
     rows = run(forth, [
         "BK-FRESH LINGER$ OPS! 1 APPROVE 1 1 HAND . KEEP1 3 TICKS KEY1 STAND . "
         "PERM B SBRK-REVOKE . 3 TICKS KEY1 STAND . ANS. PERM? . CR",
-        # The Agent's record says the same.
-        "R0 ADST-R.OUTCOME @ . R0 ADST-R.REASON @ . DS ADISP-BUSY? . HELD? . CR",
+        # The Agent's record says the same, and the cancelled run's child
+        # Context went back to the broker.
+        "R0 ADST-R.OUTCOME @ . R0 ADST-R.REASON @ . DS ADISP-BUSY? . HELD? . "
+        "B SBRK-LENT . CR",
     ])
     assert ints(rows[0]) == [S_STARTED, S_RUNNING, 0, S_ENDED, CANCELLED, R_REVOKED, -1]
-    assert ints(rows[1]) == [CANCELLED, R_REVOKED, 0, 0]
+    assert ints(rows[1]) == [CANCELLED, R_REVOKED, 0, 0, 0]
 
 
 def test_closing_the_broker_cancels_runs_in_flight(forth):
@@ -299,7 +310,7 @@ def test_closing_the_broker_cancels_runs_in_flight(forth):
         "B SBRK-FINI B SBRK-VALID? . DS ADISP-BUSY? . HELD? . RUNS . "
         "R0 ADST-R.OUTCOME @ . R0 ADST-R.REASON @ . CR",
         # A broker opened again asks the Agent about runs it does not know.
-        "TV-PLACE HD ROOT @ B SBRK-INIT . H B SBRK-HANDLER! KEY1 STAND . ANS. "
+        "TV-PLACE HD ROOT @ B SBRK-INIT . H-ON KEY1 STAND . ANS. "
         "KEY2 STAND . CR",
     ])
     assert ints(rows[0]) == [S_STARTED, S_WAITING, -1, -1]
@@ -309,10 +320,10 @@ def test_closing_the_broker_cancels_runs_in_flight(forth):
 
 def test_the_handler_is_the_dispatchers(forth):
     rows = run(forth, [
-        "DS H DSAG-HANDLER-INIT H SBRK-H.START-XT @ ' ADISP-START = . "
-        "H SBRK-H.STATUS-XT @ ' ADISP-STATUS = . H SBRK-H.CANCEL-XT @ ' ADISP-CANCEL = . "
-        "H SBRK-H.MODELS-XT @ ' ADISP-MODELS = . H SBRK-H.IDLE-XT @ ' ADISP-IDLE? = . "
-        "H SBRK-H.VET-XT @ ' ADISP-VET = . H _SBRK-HANDLER? . H _SBH-CONTEXT + @ DS = . CR",
+        "DS H DSAG-HANDLER-INIT H SDSP-H.START-XT @ ' ADISP-START-UNDER = . "
+        "H SDSP-H.STATUS-XT @ ' ADISP-STATUS = . H SDSP-H.CANCEL-XT @ ' ADISP-CANCEL = . "
+        "H SDSP-H.MODELS-XT @ ' ADISP-MODELS = . H SDSP-H.IDLE-XT @ ' ADISP-IDLE? = . "
+        "H SDSP-H.VET-XT @ ' ADISP-VET = . H SDSP-HANDLER-VALID? . H _SDH-CONTEXT + @ DS = . CR",
     ])
     assert ints(rows[0]) == [-1] * 8
 

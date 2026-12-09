@@ -3,7 +3,8 @@
 \ =====================================================================
 \  Desk's broker hands the Agent each approved scheduled run as a plain
 \  request (interop/scheduled-dispatch.f) with the authority it compiled
-\  for it.  The Agent starts the run on exactly the model the request
+\  for it, which the Agent wraps in a run record of its own
+\  (ADISP-START-UNDER).  The Agent starts the run on exactly the model the request
 \  names, in a conversation of its own, records it in its run store
 \  (storage/dispatch-store.f), and tells the broker how it stands and how
 \  it ended.
@@ -47,6 +48,7 @@
 \    ADISP-VALID?  ( dispatch -- flag )
 \    ADISP-STORE   ( dispatch -- store )
 \    ADISP-START   ( request amrun source response dispatch -- status )
+\    ADISP-START-UNDER ( request authority source response dispatch -- status )
 \    ADISP-VET     ( request dispatch -- reason|0 )
 \    ADISP-MODELS  ( buffer capacity dispatch -- bytes status )
 \    ADISP-STATUS  ( key response dispatch -- status )
@@ -674,6 +676,41 @@ VARIABLE _ADSM-R    \ the response the summary goes into
     THEN
     R@ _ADISP-VET ?DUP IF R> _ADISP-REFUSE EXIT THEN
     R> _ADISP-LAUNCH ;
+
+VARIABLE _ADSU-RUN
+
+\ Starts the run REQUEST asks for under AUTHORITY, which Desk's broker
+\ compiled for it (interop/scheduled-dispatch.f), and answers as
+\ ADISP-START does.  The Agent wraps the authority in a run record of its
+\ own (mandate-run.f) that borrows the broker's child Context: once the
+\ run has started, the record gives the Context back through the
+\ broker's release word when it goes, after the run has ended; a run
+\ that did not start lets its record go before START answers, and leaves
+\ the Context to the broker.  A record memory cannot hold leaves the run
+\ blocked, out of room, and an authority no record can be made from
+\ fails it.
+: ADISP-START-UNDER  ( request authority source response dispatch -- status )
+    DUP ADISP-VALID? 0= IF 2DROP 2DROP DROP SDSP-S-UNAVAILABLE EXIT THEN
+    >R R@ _ADISP.RESPONSE ! R@ _ADISP.SOURCE ! SWAP R@ _ADISP.REQUEST !
+    R@ _ADISP.REQUEST @ -1 SDSP-REQUEST-OK? IF DROP R> DROP SDSP-S-INVALID EXIT THEN
+    DUP SDSP-AUTH.HEAD @ OVER SDSP-AUTH.CHILD @
+    2 PICK SDSP-AUTH.MANDATE @ 3 PICK SDSP-AUTH.FACET @ AMRUN-NEW
+    ?DUP IF                                          ( authority 0 status )
+        NIP NIP AMRUN-S-NOMEM = IF
+            SACT-O-BLOCKED SACT-R-CAPACITY
+        ELSE
+            SACT-O-FAILED SACT-R-INTERNAL
+        THEN
+        R@ _ADISP.REQUEST @ SDSP-R.KEY R@ _ADISP-UNWAIT R@ _ADISP-HOLD
+        R> _ADISP-TELL EXIT
+    THEN                                             ( authority run )
+    DUP _ADSU-RUN !
+    OVER SDSP-AUTH.RELEASE-XT @ ROT SDSP-AUTH.RELEASE-CX @ ROT AMRUN-LENT!
+    R@ _ADISP.REQUEST @ _ADSU-RUN @ R@ _ADISP.SOURCE @ R@ _ADISP.RESPONSE @
+    R> ADISP-START
+    DUP SDSP-S-STARTED = IF EXIT THEN
+    \ Not started: the record goes, and the Context stays the broker's.
+    0 _ADSU-RUN @ AMRUN.CONTEXT ! _ADSU-RUN @ AMRUN-FREE ;
 
 \ How the run with dispatch KEY stands, into RESPONSE: RUNNING, WAITING,
 \ ENDED, or UNKNOWN for a key the Agent never recorded.

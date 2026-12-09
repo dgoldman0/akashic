@@ -28,6 +28,7 @@ BASE = 1 << 48
 R_NONE, R_REVOKED = 0, 2
 R_AGENT_UNAVAILABLE, R_MODEL_UNAVAILABLE, R_TOO_LARGE = 5, 6, 7
 R_INVALID, R_USER, R_SHUTDOWN, R_TOOL, R_APPROVAL = 9, 14, 15, 16, 17
+R_INTERNAL = 25
 R_TIME, R_OUTPUT, R_PROVIDER_START = 19, 20, 23
 R_INTERRUPTED, R_KEY_CONFLICT = 26, 29
 # Runtime statuses and the held refusal.
@@ -49,8 +50,9 @@ HD PHEAD-INIT HD PHEAD.ID 32 4 FILL HD PHEAD.CURRENT-ROOT 32 9 FILL
 VARIABLE A-TIME  VARIABLE A-DISC  VARIABLE AM
 \ The authority Desk's broker compiles for a run, as it compiles it: a
 \ child Context, a facet with no entries, and a read-only Mandate with
-\ A-TIME and A-DISC and no tool budget.  AM is the run.
-: AUTHORITY  ( -- )
+\ A-TIME and A-DISC and no tool budget.  AUTHORITY wraps them in AM, the
+\ run.
+: AUTHORITY-PARTS  ( -- )
     ROOT @ CTX-CHILD-NEW THROW DUP CHILD !
     CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
     0 FC CFACET-INIT
@@ -71,8 +73,8 @@ VARIABLE A-TIME  VARIABLE A-DISC  VARIABLE AM
     CHILD @ CTX.GENERATION @ MD MAND.CONTEXT-GENERATION !
     MAND-D-READ-ONLY MD MAND.DISPOSITION !
     A-TIME @ MD MAND.TIME-BUDGET-MS !
-    A-DISC @ MD MAND.DISCLOSURE-BUDGET !
-    HD CHILD @ MD FC AMRUN-NEW THROW AM ! ;
+    A-DISC @ MD MAND.DISCLOSURE-BUDGET ! ;
+: AUTHORITY  ( -- ) AUTHORITY-PARTS HD CHILD @ MD FC AMRUN-NEW THROW AM ! ;
 \ Whether the run AM is still its caller's: not closed or freed.
 : AM-LIVE?  ( -- flag ) AM @ AMRUN-STRUCTURAL-VALID? ;
 \ Gives the caller's run back, as Desk's broker does when a start fails.
@@ -230,6 +232,21 @@ FAKE-G AGENT-TOOL-GATEWAY-SIZE 0 FILL
     0 RT @ ARUNTIME-HOLD!
     DS _ADISP.WAITING 32 RTAB-FREE
     DS ADISP-SIZE 0 FILL ;
+
+\ The authority record a broker hands START over the parts
+\ AUTHORITY-PARTS compiles, with a release word that notes the Context
+\ given back and the context it came with, and frees it, as Desk's
+\ broker does.
+CREATE AU-RAW SDSP-AUTHORITY-SIZE 7 + ALLOT  AU-RAW 7 + -8 AND CONSTANT AU
+VARIABLE GIVEN  VARIABLE GIVEN-N  VARIABLE GIVEN-CX
+: GIVE-BACK  ( child context -- ) GIVEN-CX ! 1 GIVEN-N +! DUP GIVEN ! CTX-FREE ;
+: UNDER  ( -- )
+    AUTHORITY-PARTS 0 GIVEN-N ! 0 GIVEN ! 0 GIVEN-CX !
+    HD AU SDSP-AUTH.HEAD ! CHILD @ AU SDSP-AUTH.CHILD !
+    MD AU SDSP-AUTH.MANDATE ! FC AU SDSP-AUTH.FACET !
+    ['] GIVE-BACK AU SDSP-AUTH.RELEASE-XT ! 4545 AU SDSP-AUTH.RELEASE-CX ! ;
+\ Starts RQ under a fresh authority record; the status.
+: GO-UNDER  ( -- status ) UNDER RS0 RQ AU 0 RS DS ADISP-START-UNDER ;
 
 \ A fresh dispatcher over no file, the runtime idle and holding nothing,
 \ with no event left over from a test before.
@@ -689,3 +706,33 @@ def test_a_store_that_cannot_be_used(forth):
         "RT @ TV-PLACE DS ADISP-INIT . 1 1 R-OCC GO . ANS. RUNS . AM-LIVE? . AM-FREE CR",
     ])
     assert ints(rows[0]) == [4, S_ENDED, BLOCKED, R_AGENT_UNAVAILABLE, 0, -1]
+
+
+def test_a_run_under_a_brokers_authority(forth):
+    """ADISP-START-UNDER wraps the broker's authority in the Agent's own
+    run record.  A run that started gives its child Context back through
+    the broker's release word once it has ended; one that did not start
+    leaves the Context alone for the broker to free."""
+
+    rows = run(forth, [
+        "FRESH 1 1 R-OCC KEEP1 GO-UNDER . GIVEN-N @ . CHILD @ CTX-VALID? . "
+        "8 STEPS KEY1 STAND . ANS. GIVEN-N @ . GIVEN @ CHILD @ = . GIVEN-CX @ . CR",
+        # Refused, and waiting: the Context is still the caller's.
+        "FRESH GONE$ AD SACT-D.MODEL SACT-D! OPS-AGAIN 1 1 R-OCC GO-UNDER . ANS. "
+        "GIVEN-N @ . CHILD @ CTX-VALID? . RUNS . CHILD @ CTX-FREE CR",
+        "FRESH LINGER$ RT @ ARUNTIME-SEND DROP 3 STEPS 1 1 R-OCC GO-UNDER . "
+        "GIVEN-N @ . CHILD @ CTX-VALID? . CHILD @ CTX-FREE "
+        "RT @ ARUNTIME-CANCEL DROP 2 STEPS CR",
+        # An authority no run record can be made from fails the run.
+        "FRESH 1 1 R-OCC UNDER FC CFACET.PRACTICE-ID 32 5 FILL "
+        "RS0 RQ AU 0 RS DS ADISP-START-UNDER . ANS. GIVEN-N @ . CHILD @ CTX-VALID? . "
+        "RUNS . CHILD @ CTX-FREE CR",
+        # A malformed request, and no dispatcher.
+        "FRESH 1 1 R-OCC 1 RQ SDSP-R.KEY +! GO-UNDER . GIVEN-N @ . CHILD @ CTX-FREE "
+        "UNDER RS0 RQ AU 0 RS 0 ADISP-START-UNDER . CHILD @ CTX-FREE CR",
+    ])
+    assert ints(rows[0]) == [S_STARTED, 0, -1, S_ENDED, COMPLETED, R_NONE, 1, -1, 4545]
+    assert ints(rows[1]) == [S_ENDED, BLOCKED, R_MODEL_UNAVAILABLE, 0, -1, 0]
+    assert ints(rows[2]) == [S_WAITING, 0, -1]
+    assert ints(rows[3]) == [S_ENDED, FAILED, R_INTERNAL, 0, -1, 0]
+    assert ints(rows[4]) == [S_INVALID, 0, S_UNAVAILABLE]

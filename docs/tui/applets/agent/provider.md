@@ -290,7 +290,10 @@ not imply that they are enforced.
 One `AMRUN` is the accounting and lifetime owner for all gateways bound to that
 run. Gateways retain it while bound, so closing the owner immediately disables
 new authority but defers physical reclamation until the last gateway releases
-its reference. Tool reservations, disclosure reservations and refunds, active
+its reference. A chat run's record owns its child Context and frees it when it
+goes. A scheduled run's Context stays Desk's broker's: the record is lent it
+(`AMRUN-LENT!`) and, when it goes after the run has ended, gives it back
+through the broker's release word, and the broker frees it. Tool reservations, disclosure reservations and refunds, active
 checks, and lifecycle transitions share one exception-safe accounting guard.
 Consequently, two gateways on different cores cannot each spend the last unit
 of the same budget. Heap-owning `AMRUN` and gateway construction, and gateway

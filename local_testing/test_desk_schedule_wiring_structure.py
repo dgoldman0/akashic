@@ -43,13 +43,13 @@ def _in_order(text: str, *parts: str) -> None:
 def test_desk_opens_scheduled_runs_once_the_runtime_exists() -> None:
     source = _source()
     for field in ("ADISP-SIZE CMP-FIELD: _DESK-AGENT-DISPATCH",
-                  "SBRK-HANDLER-SIZE CMP-FIELD: _DESK-SCHEDULE-HANDLER",
+                  "SDSP-HANDLER-SIZE CMP-FIELD: _DESK-SCHEDULE-HANDLER",
                   "SBRK-SIZE CMP-FIELD: _DESK-BROKER"):
         assert field in source
 
     init = _definition(source, "_DESK-SCHEDULES-INIT")
     _in_order(init, "ADISP-INIT", "DSAG-HANDLER-INIT", "SBRK-INIT",
-              "SBRK-VALID? 0= IF EXIT THEN", "SBRK-HANDLER!")
+              "SBRK-VALID? 0= IF EXIT THEN", "SACT-AGENT-RUN", "SBRK-HANDLER+")
     assert "DBSVC" not in source
     # The runtime exists once _DESK-AGENT-INIT has run, outside recovery;
     # in recovery the dispatcher finds no runtime and stays closed.

@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """tui/applets/desk/schedule-broker.f with a fake handler.
 
-The suite covers the broker's lifecycle; approvals, their answers, their
-order and the one an approval asked again withdraws; how requests stand;
-every refusal before a run reaches the handler; the authority a started
-run gets, and its IDs against hashlib; each answer the handler can give;
-runs that wait, start in order once the handler is idle, and are checked
-again as they start; cancelling, revoking and closing; and whether a run
-is in flight.
+The suite covers the broker's lifecycle; registering and withdrawing a
+handler for an action; approvals, their answers, their order and the one
+an approval asked again withdraws; how requests stand; every refusal
+before a run reaches the handler; the authority a started run gets, and
+its IDs against hashlib; each answer the handler can give; runs that
+wait, start in order once the handler is idle, and are checked again as
+they start; cancelling, revoking and closing; whether a run is in
+flight; and who frees a run's child Context.
 
-The fake handler retains each run it is given, as a gateway would, so a
-run the broker keeps is seen to be released by the broker and a run the
-handler took is seen to be left alone.
+The fake handler keeps the child Context of a run it started until the
+test gives it back through the broker's release word, as the Agent's run
+record does once its run has ended, so the broker is seen to free the
+Context of a run that did not start at once, and that of a run that
+started only once its handler gives it back.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ COMPLETED, FAILED, CANCELLED, EXPIRED, STOPPED, O_BLOCKED, INDETERMINATE = range
 (R_NOT_APPROVED, R_REVOKED, R_CHANGED, R_PRACTICE, R_AGENT_UNAVAILABLE,
  R_MODEL_UNAVAILABLE) = range(1, 7)
 R_TOO_LARGE, R_CAPACITY, R_USER, R_SHUTDOWN, R_PROVIDER_START, R_INTERNAL = 7, 8, 14, 15, 23, 25
+S_NOMEM = 13
 
 PRELUDE = RAM_VFS + rf"""
 {NOW} CONSTANT T-NOW
@@ -70,24 +74,27 @@ CREATE PS-RAW SPERM-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
 : RUNS  ( -- n ) 0 B _SBRK.RUNS @ BEGIN ?DUP WHILE SWAP 1+ SWAP @ REPEAT ;
 
 \ The fake handler.  Each word records its context; start records the
-\ run it was given and retains it, and a copy of the request.
-CREATE FH-RAW SBRK-HANDLER-SIZE 7 + ALLOT  FH-RAW 7 + -8 AND CONSTANT FH
+\ authority it was given and a copy of the request, and keeps the child
+\ Context of a run it started, with the broker's release word.
+CREATE FH-RAW SDSP-HANDLER-SIZE 7 + ALLOT  FH-RAW 7 + -8 AND CONSTANT FH
 VARIABLE FH-START-ANS  VARIABLE FH-STATUS-ANS  VARIABLE FH-CANCEL-ANS
 VARIABLE FH-IDLE  VARIABLE FH-OUTCOME  VARIABLE FH-WHY  VARIABLE FH-NAMES
 VARIABLE FH-STARTS  VARIABLE FH-STATUSES  VARIABLE FH-CANCELS
 VARIABLE FH-SOURCE
-VARIABLE FH-RUN  VARIABLE FH-REASON  VARIABLE FH-CTX
+VARIABLE FH-AUTH  VARIABLE FH-REASON  VARIABLE FH-CTX
+VARIABLE FH-CHILD  VARIABLE FH-RELEASE-XT  VARIABLE FH-RELEASE-CX
 CREATE FH-KEY 32 ALLOT
 CREATE FH-RID 32 ALLOT
 CREATE FH-REQ-RAW 4103 ALLOT  FH-REQ-RAW 7 + -8 AND CONSTANT FH-REQ
+\ The authority the fake was last given: its Mandate, facet and child.
+: FH-MANDATE  ( -- mandate ) FH-AUTH @ SDSP-AUTH.MANDATE @ ;
+: FH-FACET  ( -- facet ) FH-AUTH @ SDSP-AUTH.FACET @ ;
 
-\ Lets go of the run the fake was given: its own reference, and the
-\ owner's too when it took the run.
+\ Gives back the child Context of the run the fake started, as a handler
+\ does once its run has ended.
 : FH-DONE  ( -- )
-    FH-RUN @ ?DUP IF
-        DUP AMRUN.FREE-PENDING @ 0= IF DUP AMRUN-FREE THEN AMRUN-RELEASE
-    THEN
-    0 FH-RUN ! ;
+    FH-CHILD @ ?DUP IF FH-RELEASE-CX @ FH-RELEASE-XT @ EXECUTE THEN
+    0 FH-CHILD ! ;
 \ The run for STARTED and RUNNING, and how it ended for ENDED.  With
 \ FH-NAMES set, any answer names the run and a summary's length.
 : FH-FILL  ( response status -- status )
@@ -99,12 +106,19 @@ CREATE FH-REQ-RAW 4103 ALLOT  FH-REQ-RAW 7 + -8 AND CONSTANT FH-REQ
         FH-OUTCOME @ 2 PICK SDSP-P.OUTCOME ! FH-WHY @ 2 PICK SDSP-P.REASON !
     THEN
     NIP ;
-: FH-START  ( request run source response context -- status )
-    FH-CTX ! >R FH-SOURCE ! FH-DONE DUP FH-RUN ! AMRUN-RETAIN DROP
+\ Keeps the child Context of a run it started, and nothing of one it
+\ did not.
+: FH-START  ( request authority source response context -- status )
+    FH-CTX ! >R FH-SOURCE ! FH-DONE FH-AUTH !
     DUP SDSP-R.KEY FH-KEY 32 MOVE
     DUP SDSP-REQUEST-U FH-REQ SWAP MOVE
     1 FH-STARTS +!
-    R> FH-START-ANS @ DUP SDSP-S-STARTED = IF 0 FH-IDLE ! THEN FH-FILL ;
+    R> FH-START-ANS @ DUP SDSP-S-STARTED = IF
+        0 FH-IDLE !
+        FH-AUTH @ SDSP-AUTH.CHILD @ FH-CHILD !
+        FH-AUTH @ SDSP-AUTH.RELEASE-XT @ FH-RELEASE-XT !
+        FH-AUTH @ SDSP-AUTH.RELEASE-CX @ FH-RELEASE-CX !
+    THEN FH-FILL ;
 : FH-STATUS  ( key response context -- status )
     FH-CTX ! SWAP FH-KEY 32 MOVE 1 FH-STATUSES +! FH-STATUS-ANS @ FH-FILL ;
 : FH-CANCEL  ( key reason context -- status )
@@ -115,25 +129,28 @@ CREATE FH-REQ-RAW 4103 ALLOT  FH-REQ-RAW 7 + -8 AND CONSTANT FH-REQ
 VARIABLE FH-VETTED
 : FH-VET  ( request context -- reason ) FH-CTX ! FH-VETTED ! SACT-R-TOO-LARGE ;
 : FH-RESET  ( -- )
-    FH-DONE
+    FH-DONE 0 FH-AUTH !
     SDSP-S-STARTED FH-START-ANS ! SDSP-S-RUNNING FH-STATUS-ANS !
     SDSP-S-OK FH-CANCEL-ANS ! -1 FH-IDLE ! 0 FH-NAMES !
     SACT-O-BLOCKED FH-OUTCOME ! SACT-R-MODEL-UNAVAILABLE FH-WHY !
     0 FH-STARTS ! 0 FH-STATUSES ! 0 FH-CANCELS ! 0 FH-REASON ! 0 FH-CTX !
     FH-KEY 32 0 FILL FH-RID 32 171 FILL ;
-: FH-ON  ( -- )
-    4242 FH SBRK-HANDLER-INIT
-    ['] FH-START FH SBRK-H.START-XT !
-    ['] FH-STATUS FH SBRK-H.STATUS-XT !
-    ['] FH-CANCEL FH SBRK-H.CANCEL-XT !
-    ['] FH-MODELS FH SBRK-H.MODELS-XT !
-    ['] FH-IDLE? FH SBRK-H.IDLE-XT !
-    FH B SBRK-HANDLER! ;
+\ The owner the fake handler is registered under.
+4343 CONSTANT FH-OWNER
+: FH-FILL-WORDS  ( -- )
+    4242 FH SDSP-HANDLER-INIT
+    ['] FH-START FH SDSP-H.START-XT !
+    ['] FH-STATUS FH SDSP-H.STATUS-XT !
+    ['] FH-CANCEL FH SDSP-H.CANCEL-XT !
+    ['] FH-MODELS FH SDSP-H.MODELS-XT !
+    ['] FH-IDLE? FH SDSP-H.IDLE-XT ! ;
+: FH-ON  ( -- ) FH-FILL-WORDS SACT-AGENT-RUN FH FH-OWNER B SBRK-HANDLER+ DROP ;
+: FH-OFF  ( -- ) SACT-AGENT-RUN FH-OWNER B SBRK-HANDLER- ;
 \ Starts, status asks and cancels.
 : FH.  ( -- ) FH-STARTS @ . FH-STATUSES @ . FH-CANCELS @ . ;
-\ Whether the broker let go of the run it offered: its owner reference
-\ is closed.
-: LET-GO.  ( -- ) FH-RUN @ AMRUN.FREE-PENDING @ . ;
+\ Whether the broker let go of the child Context it offered last: it
+\ freed it, and no run it lent one to holds it.
+: LET-GO.  ( -- ) B _SBRK.CHILD @ 0= B SBRK-LENT 0= AND . ;
 
 \ A broker over no permission file, with the fake handler.
 : B-FRESH  ( -- )
@@ -218,6 +235,12 @@ VARIABLE ASK-ID
 : CHECK.  ( -- ) RQ BC SDSP-CHECK SWAP . . ;
 \ Whether the fake last heard RQ's dispatch key.
 : KEY?  ( -- flag ) FH-KEY RQ SDSP-R.KEY RID= ;
+\ Bytes ALLOCATE can still hand out: the bank-0 heap, the unused tail of
+\ external memory and every reclaimed external block.
+: AVAILABLE  ( -- u )
+    HEAP-FREE-BYTES XMEM-FREE +
+    XMEM-FL @ BEGIN ?DUP WHILE DUP @ ROT + SWAP 8 + @ REPEAT ;
+VARIABLE AV0  VARIABLE AV1
 : B32.  ( a -- ) 32 0 DO DUP I + C@ . LOOP DROP ;
 """
 
@@ -411,8 +434,8 @@ SUBMIT_REFUSALS = {
         ("PERM BS SPERM-FIND SPERM-P.TIME 1 SWAP +!", O_BLOCKED, R_CHANGED, -1, 1),
     "a request in another Practice":
         ("RQ SDSP-R.PRACTICE 32 5 FILL", O_BLOCKED, R_PRACTICE, -1, 1),
-    "no handler": ("0 B SBRK-HANDLER!", O_BLOCKED, R_AGENT_UNAVAILABLE, -1, 1),
-    "a handler that cannot start": ("0 FH SBRK-H.START-XT !", O_BLOCKED,
+    "no handler": ("FH-OFF", O_BLOCKED, R_AGENT_UNAVAILABLE, -1, 1),
+    "a handler that cannot start": ("0 FH SDSP-H.START-XT !", O_BLOCKED,
                                     R_AGENT_UNAVAILABLE, -1, 1),
     "a handler record that is not one": ("0 FH !", O_BLOCKED, R_AGENT_UNAVAILABLE, -1, 1),
     "a handler record that moved": ("FH 8 + DUP @ 8 + SWAP !", O_BLOCKED,
@@ -436,13 +459,13 @@ def test_submit_refusals(forth):
         "1 R-ASK NAMED SUBMIT . FH. RUNS . CR",
         # A store that cannot answer.
         "B-DAMAGED DROP 1 1 R-OCC SUBMIT . RSP. FH. RUNS . CR",
-        # An authority that could not be made frees its child Context.
+        # An authority that could not be made leaves no child Context.
         "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC HD PHEAD.CURRENT-ROOT 32 0 FILL SUBMIT . "
-        "B _SBRK.CHILD @ CTX-VALID? . HD-INIT CR",
+        "B _SBRK.CHILD @ . B SBRK-LENT . HD-INIT CR",
     ]
     rows = run(forth, lines)
     assert len(rows) == len(SUBMIT_REFUSALS) + 3, rows
-    assert rows.pop() == [S_ENDED, 0]
+    assert rows.pop() == [S_ENDED, 0, 0]
     for name, (_, outcome, reason, named, revision), row in zip(
             SUBMIT_REFUSALS, SUBMIT_REFUSALS.values(), rows):
         assert row == [S_ENDED, outcome, reason, named, revision, 4, 0, 0, 0, 0], name
@@ -455,28 +478,29 @@ def test_a_run_starts_under_its_permission_alone(forth):
         "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC SUBMIT . FH. KEY? . "
         "RSP SDSP-P.RUN FH-RID RID= . FH-CTX @ . LET-GO. RUNS . CR",
         "FH-REQ RQ SDSP-REQUEST-U RQ OVER COMPARE . CR",
-        # The authority: active, the Agent's, read-only, no effects and no
-        # tools, the permission's time and disclosure limits and no others;
-        # it and its facet are Desk's Practice's, and the facet is empty.
-        "FH-RUN @ DUP AMRUN-ACTIVE? . AMRUN.MANDATE DUP MAND.PRINCIPAL @ . "
+        # The authority: Desk's Practice head; a Mandate that is the
+        # Agent's, read-only, with no effects and no tools, the
+        # permission's time and disclosure limits and no others; it and its
+        # facet are Desk's Practice's, and the facet is empty.
+        "FH-AUTH @ SDSP-AUTH.HEAD @ HD = . FH-MANDATE DUP MAND.PRINCIPAL @ . "
         "DUP MAND.DISPOSITION @ . DUP MAND.EFFECTS @ . DUP MAND.TOOL-BUDGET @ . "
         "DUP MAND.TIME-BUDGET-MS @ . DUP MAND.DISCLOSURE-BUDGET @ . "
         "DUP MAND.MEMORY-BUDGET @ . DUP MAND.TOKEN-BUDGET @ . DUP MAND.EXPIRES-MS @ . "
         "MAND.PRACTICE-ID HD PHEAD.ID RID= . "
-        "FH-RUN @ AMRUN.FACET DUP CFACET.PRACTICE-ID HD PHEAD.ID RID= . "
+        "FH-FACET DUP CFACET.PRACTICE-ID HD PHEAD.ID RID= . "
         "CFACET.COUNT @ . CR",
         # Its Context: an active child of the root, in Desk's Practice, with
         # no places.
-        "FH-RUN @ AMRUN.CONTEXT @ DUP ROOT @ <> . DUP CTX.FLAGS @ CTX-F-ACTIVE AND 0<> . "
+        "FH-CHILD @ DUP ROOT @ <> . DUP CTX.FLAGS @ CTX-F-ACTIVE AND 0<> . "
         "DUP CTX.PARENT-ID @ ROOT @ CTX.ID @ = . DUP CTX.PRACTICE @ HD = . "
         "DUP CTX.EPOCH @ . CTX.PLACES @ . CR",
         # The run's IDs.
         "RQ SDSP-R.KEY B32. CR",
-        "FH-RUN @ AMRUN.CONTEXT @ DUP CTX.ID @ . CTX.GENERATION @ . CR",
-        "FH-RUN @ AMRUN.MANDATE MAND.ID B32. CR",
-        "FH-RUN @ AMRUN.FACET CFACET.ID B32. CR",
-        "FH-RUN @ AMRUN.MANDATE DUP MAND.INPUT-FACET-ID FH-RUN @ AMRUN.FACET CFACET.ID "
-        "RID= . MAND.DISCLOSURE-FACET-ID FH-RUN @ AMRUN.FACET CFACET.ID RID= . CR",
+        "FH-CHILD @ DUP CTX.ID @ . CTX.GENERATION @ . CR",
+        "FH-MANDATE MAND.ID B32. CR",
+        "FH-FACET CFACET.ID B32. CR",
+        "FH-MANDATE DUP MAND.INPUT-FACET-ID FH-FACET CFACET.ID "
+        "RID= . MAND.DISCLOSURE-FACET-ID FH-FACET CFACET.ID RID= . CR",
         # The same occurrence again is the same run.
         "SUBMIT . FH. B SBRK-ACTIVE? . FH-DONE CR",
     ])
@@ -509,7 +533,7 @@ HANDLER_ANSWERS = {
 }
 
 
-def test_each_answer_but_started_leaves_the_run_to_the_broker(forth):
+def test_each_answer_but_started_leaves_the_child_context_to_the_broker(forth):
     lines = [f"B-FRESH A-OPS 1 APPROVE 1 1 R-OCC {setup} SUBMIT . "
              "RSP SDSP-P.OUTCOME @ . RSP SDSP-P.REASON @ . LET-GO. RUNS . FH. CR"
              for setup, _, _, _, _ in HANDLER_ANSWERS.values()]
@@ -529,7 +553,7 @@ def test_status_keeps_a_run_until_it_ends(forth):
     rows = run(forth, [
         "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC SUBMIT . STATUS . RUNS . FH. CR",
         "SDSP-S-SMALL FH-STATUS-ANS ! STATUS . RUNS . CR",
-        "0 B SBRK-HANDLER! STATUS . RUNS . FH-ON CR",
+        "FH-OFF STATUS . RUNS . FH-ON CR",
         # Ended: the handler's answer, then the broker forgets the run, and
         # asks the handler about it again.
         "SDSP-S-ENDED FH-STATUS-ANS ! SACT-O-COMPLETED FH-OUTCOME ! 0 FH-WHY ! "
@@ -560,7 +584,7 @@ def test_waiting_runs_start_in_order_once_the_handler_is_idle(forth):
         # The first starts, under a newly compiled authority, and lets go of
         # its request; the second waits on.
         "SDSP-S-STARTED FH-START-ANS ! -1 FH-IDLE ! B SBRK-TICK FH. "
-        "FH-REQ SDSP-R.SCHEDULE C@ . LET-GO. FH-RUN @ AMRUN-ACTIVE? . "
+        "FH-REQ SDSP-R.SCHEDULE C@ . LET-GO. FH-CHILD @ CTX-VALID? . "
         "B _SBRK.RUNS @ _SBR.REQUEST @ . B _SBRK.RUNS @ @ _SBR.REQUEST @ 0<> . CR",
         "USE1 1 1 R-OCC STATUS . USE2 2 1 R-OCC STATUS . FH. CR",
         "B SBRK-TICK FH. -1 FH-IDLE ! B SBRK-TICK FH. FH-REQ SDSP-R.SCHEDULE C@ . "
@@ -603,7 +627,7 @@ def test_a_waiting_run_is_checked_again_as_it_starts(forth):
         "STATUS . FH. RUNS . CR",
         # With no handler, nothing starts and nothing ends.
         "B-FRESH A-OPS 1 APPROVE SDSP-S-WAITING FH-START-ANS ! 1 1 R-OCC SUBMIT DROP "
-        "0 B SBRK-HANDLER! B SBRK-TICK STATUS . RUNS . CR",
+        "FH-OFF B SBRK-TICK STATUS . RUNS . CR",
     ]
     rows = run(forth, lines)
     assert len(rows) == len(RELEASE_ENDS) + 2, rows
@@ -625,7 +649,7 @@ def test_cancelling(forth):
         "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC SUBMIT DROP SDSP-S-UNKNOWN FH-CANCEL-ANS ! "
         "CANCEL . FH. KEY? . FH-REASON @ . FH-CTX @ . RUNS . FH-DONE CR",
         # An unknown run too; with no handler, no one can.
-        "B-FRESH A-OPS 1 1 R-OCC CANCEL . FH. 0 B SBRK-HANDLER! CANCEL . CR",
+        "B-FRESH A-OPS 1 1 R-OCC CANCEL . FH. FH-OFF CANCEL . CR",
     ])
     assert rows == [
         [S_OK, 1, 0, 1, -1, R_USER, 0, S_OK, 1, 0, 1,
@@ -664,7 +688,7 @@ def test_whether_a_run_is_in_flight(forth):
         "B SBRK-ACTIVE? . SDSP-S-ENDED FH-STATUS-ANS ! B SBRK-ACTIVE? . "
         "SDSP-S-SMALL FH-STATUS-ANS ! B SBRK-ACTIVE? . "
         "SDSP-S-UNKNOWN FH-STATUS-ANS ! B SBRK-ACTIVE? . "
-        "0 B SBRK-HANDLER! B SBRK-ACTIVE? . FH-ON RUNS . FH-DONE CR",
+        "FH-OFF B SBRK-ACTIVE? . FH-ON RUNS . FH-DONE CR",
         # Waiting counts; ended at the broker does not.
         "B-FRESH A-OPS 1 APPROVE SDSP-S-WAITING FH-START-ANS ! 1 1 R-OCC SUBMIT DROP "
         "B SBRK-ACTIVE? . CANCEL DROP B SBRK-ACTIVE? . FH. CR",
@@ -694,7 +718,7 @@ def test_closing_cancels_what_is_in_flight(forth):
 def test_models_come_from_the_handler(forth):
     rows = run(forth, [
         "B-FRESH TBUF 100 BC SDSP-MODELS . . FH-CTX @ . "
-        "0 B SBRK-HANDLER! TBUF 100 BC SDSP-MODELS . . CR",
+        "FH-OFF TBUF 100 BC SDSP-MODELS . . CR",
     ])
     assert rows == [[S_OK, 77, 4242, S_UNAVAILABLE, 0]]
 
@@ -704,14 +728,75 @@ def test_why_the_handler_could_not_run_an_approval(forth):
         # The fake has no word to say: the Agent is unavailable.  Given one,
         # the broker asks it about the request, with its context.
         "B-FRESH 1 R-ASK RQ B SBRK-VET . "
-        "' FH-VET FH SBRK-H.VET-XT ! 0 FH-VETTED ! RQ B SBRK-VET . "
+        "' FH-VET FH SDSP-H.VET-XT ! 0 FH-VETTED ! RQ B SBRK-VET . "
         "FH-VETTED @ RQ = . FH-CTX @ . CR",
         # A broker damaged, with its handler still set; no handler; and no
         # broker.
         "B _SBRK.MAGIC @ 0 B _SBRK.MAGIC ! RQ B SBRK-VET . B _SBRK.MAGIC ! "
-        "0 B SBRK-HANDLER! RQ B SBRK-VET . RQ 0 SBRK-VET . RQ B 1+ SBRK-VET . CR",
+        "FH-OFF RQ B SBRK-VET . RQ 0 SBRK-VET . RQ B 1+ SBRK-VET . CR",
     ])
     assert rows == [
         [R_AGENT_UNAVAILABLE, R_TOO_LARGE, -1, 4242],
         [R_AGENT_UNAVAILABLE] * 4,
+    ]
+
+
+def test_a_handler_for_each_action(forth):
+    rows = run(forth, [
+        # Registered for Agent runs, again by its owner, and not by another;
+        # no handler runs a reminder; a record that is no handler and no
+        # owner are refused; a closed broker takes none.
+        "B-FRESH FH-OFF SACT-AGENT-RUN FH FH-OWNER B SBRK-HANDLER+ . "
+        "SACT-AGENT-RUN FH FH-OWNER B SBRK-HANDLER+ . "
+        "SACT-AGENT-RUN FH 99 B SBRK-HANDLER+ . "
+        "SACT-REMINDER FH FH-OWNER B SBRK-HANDLER+ . "
+        "SACT-AGENT-RUN 0 FH-OWNER B SBRK-HANDLER+ . "
+        "SACT-AGENT-RUN FH 0 B SBRK-HANDLER+ . "
+        "SACT-AGENT-RUN FH FH-OWNER 0 SBRK-HANDLER+ . "
+        "B _SBRK.HANDLERS RTAB-COUNT@ . CR",
+        # Another owner cannot withdraw it; its owner can, and then another
+        # may register.
+        "SACT-AGENT-RUN 99 B SBRK-HANDLER- B _SBRK.HANDLERS RTAB-COUNT@ . "
+        "SACT-AGENT-RUN FH-OWNER B SBRK-HANDLER- B _SBRK.HANDLERS RTAB-COUNT@ . "
+        "SACT-AGENT-RUN FH-OWNER B SBRK-HANDLER- "
+        "SACT-AGENT-RUN FH 99 B SBRK-HANDLER+ . B _SBRK.HANDLERS RTAB-COUNT@ . CR",
+        # Closing the broker drops the rows; a closed broker withdraws and
+        # registers nothing.
+        "B SBRK-FINI SACT-AGENT-RUN 99 B SBRK-HANDLER- "
+        "SACT-AGENT-RUN FH FH-OWNER B SBRK-HANDLER+ . B _SBRK.HANDLERS RTAB-COUNT@ . CR",
+        # A run of an action with no handler cannot start; the run of the
+        # action's handler starts through it.
+        "B-FRESH FH-OFF A-OPS 1 APPROVE 1 1 R-OCC SUBMIT . FH. "
+        "FH-ON 1 2 R-OCC SUBMIT . FH. FH-DONE CR",
+    ])
+    assert rows == [
+        [S_OK, S_OK, S_REFUSED, S_INVALID, S_INVALID, S_INVALID, S_UNAVAILABLE, 1],
+        [1, 0, S_OK, 1],
+        [S_UNAVAILABLE, 0],
+        [S_ENDED, 0, 0, 0, S_STARTED, 1, 0, 0],
+    ]
+
+
+def test_the_broker_frees_each_child_context(forth):
+    rows = run(forth, [
+        # A run that does not start: the broker frees its child Context as
+        # soon as START answers, so nothing it allocated stays.
+        "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC SDSP-S-ENDED FH-START-ANS ! "
+        "AVAILABLE AV0 ! SUBMIT . AVAILABLE AV0 @ = . B _SBRK.CHILD @ . B SBRK-LENT . "
+        "FH-CHILD @ . CR",
+        # A run that starts: its handler keeps the child Context, lent, with
+        # the broker's release word, until it gives it back; then the broker
+        # frees it.
+        "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC SUBMIT . B SBRK-LENT . FH-CHILD @ CTX-VALID? . "
+        "FH-RELEASE-XT @ ' _SBRK-RELEASED = . FH-RELEASE-CX @ B = . "
+        "AVAILABLE AV1 ! FH-DONE B SBRK-LENT . AVAILABLE AV1 @ - CTX-SIZE < 0= . CR",
+        # Given back after the broker closed, as a run cancelled at shutdown
+        # ends, the Context is freed all the same.
+        "B-FRESH A-OPS 1 APPROVE 1 1 R-OCC SUBMIT . B SBRK-FINI B SBRK-LENT . "
+        "AVAILABLE AV1 ! FH-DONE AVAILABLE AV1 @ - CTX-SIZE < 0= . CR",
+    ])
+    assert rows == [
+        [S_ENDED, -1, 0, 0, 0],
+        [S_STARTED, 1, -1, -1, -1, 0, -1],
+        [S_STARTED, 0, -1],
     ]

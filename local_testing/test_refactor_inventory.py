@@ -114,8 +114,8 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     assert check_report(report, policy) == []
     expected_summary = {
         "module_count": 778,
-        "resolved_require_occurrence_count": 2848,
-        "unique_resolved_edge_count": 2848,
+        "resolved_require_occurrence_count": 2853,
+        "unique_resolved_edge_count": 2853,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -223,15 +223,6 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     policy = _policy()
     assert policy["public_applet_seams"] == [
         {
-            "from": "tui/applets/desk/schedule-broker.f",
-            "to": "tui/applets/agent/service.f",
-            "purpose": (
-                "Desk's schedule broker compiles each scheduled run's frozen "
-                "authority with the Agent's public Mandate-run constructor, "
-                "through the one public Agent composition seam."
-            ),
-        },
-        {
             "from": "tui/applets/desk/schedule-agent.f",
             "to": "tui/applets/agent/service.f",
             "purpose": (
@@ -322,13 +313,15 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     agent_mandate_run = classify_module(
         "tui/applets/agent/mandate-run.f", policy
     )
+    # The broker hands each run's authority to its action's handler in an
+    # interop record, and imports none of the Agent.
     assert _dependency_violation(
         "tui/applets/desk/schedule-broker.f",
         "tui/applets/agent/service.f",
         broker,
         agent_service,
         policy,
-    ) is None
+    ) == "applet-imports-sibling"
     assert _dependency_violation(
         "tui/applets/desk/schedule-broker.f",
         "tui/applets/agent/mandate-run.f",

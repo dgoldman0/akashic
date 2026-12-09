@@ -537,7 +537,7 @@ it, in its component state, once the Agent runtime exists:
   for each run;
 - the [schedule broker](schedule-broker.md), over the Practice's
   permissions at `/schedule-perms.bin` in Desk's home, with the dispatcher as its
-  [handler](schedule-broker.md#the-agent-as-the-handler).
+  [handler of Agent runs](schedule-broker.md#the-agent-as-the-handler-of-agent-runs).
 
 Desk lends the broker's client, `org.akashic.interop.scheduled-dispatch`,
 to the components the Practice's policy names as sources of scheduled work.

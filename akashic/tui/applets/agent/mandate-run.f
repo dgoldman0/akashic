@@ -8,6 +8,11 @@
 \  the record is allocated for it, so a run takes the room its own facet
 \  needs.  AMRUN-FROM-AUTHORITY makes a run from what an authority
 \  service (interop/run-authority.f) compiles.
+\
+\  A run owns its child Context and frees it with the record, unless the
+\  Context is lent (AMRUN-LENT!): then the record gives it back through
+\  its owner's release word when it goes, as a scheduled run gives Desk's
+\  broker the Context it compiled once the run has ended.
 \ =====================================================================
 
 PROVIDED akashic-agent-mandrun
@@ -30,7 +35,7 @@ REQUIRE ../../../concurrency/guard.f
 2 CONSTANT AMRUN-STATE-CLOSED
 
 1314016577 CONSTANT AMRUN-MAGIC       \ "AMRN"
-3          CONSTANT AMRUN-ABI-VERSION
+4          CONSTANT AMRUN-ABI-VERSION
 
   0 CONSTANT _AMR-MAGIC
   8 CONSTANT _AMR-ABI
@@ -45,7 +50,11 @@ REQUIRE ../../../concurrency/guard.f
  80 CONSTANT _AMR-MANDATE
 _AMR-MANDATE MAND-SIZE + CONSTANT _AMR-REFS
 _AMR-REFS 8 + CONSTANT _AMR-FREE-PENDING
-_AMR-FREE-PENDING 8 + CONSTANT _AMR-FACET
+\ The word that takes back a lent child Context, and its context; 0 when
+\ the run owns its Context.
+_AMR-FREE-PENDING 8 + CONSTANT _AMR-RELEASE-XT  ( holds: xt( context release-context -- ) )
+_AMR-RELEASE-XT 8 + CONSTANT _AMR-RELEASE-CX
+_AMR-RELEASE-CX 8 + CONSTANT _AMR-FACET
 
 \ A run is its fixed fields and then its facet, whose size follows the
 \ entries the run may use.
@@ -66,6 +75,8 @@ _AMR-FACET CFACET-HEADER-SIZE + CONSTANT _AMR-MIN-SIZE
 : AMRUN.FACET            ( run -- facet ) _AMR-FACET + ;
 : AMRUN.REFS             ( run -- a ) _AMR-REFS + ;
 : AMRUN.FREE-PENDING     ( run -- a ) _AMR-FREE-PENDING + ;
+: AMRUN.RELEASE-XT       ( run -- a ) _AMR-RELEASE-XT + ;
+: AMRUN.RELEASE-CX       ( run -- a ) _AMR-RELEASE-CX + ;
 
 \ All mutable lifecycle and accounting fields share this domain.  Gateways
 \ retain a bound run, so AMRUN-FREE can close the owner reference immediately
@@ -189,6 +200,12 @@ VARIABLE _AAR-FACET
     _AAR-FACET @ FREE
     DUP IF _AAR-CHILD @ CTX-FREE THEN ;
 
+\ RUN's child Context is lent by the owner that compiled it: the record
+\ gives it back through RELEASE-XT ( context release-context -- ) when it
+\ goes, instead of freeing it.
+: AMRUN-LENT!  ( release-xt release-context run -- )
+    TUCK AMRUN.RELEASE-CX ! AMRUN.RELEASE-XT ! ;
+
 : AMRUN-ACTIVE?  ( run -- flag )
     DUP AMRUN-STRUCTURAL-VALID? 0= IF DROP 0 EXIT THEN
     DUP AMRUN.DEADLINE-MS @ ?DUP IF
@@ -201,9 +218,17 @@ VARIABLE _AAR-FACET
     DUP 0= IF DROP EXIT THEN
     AMRUN-STATE-CLOSED SWAP AMRUN.STATE ! ;
 
+\ A lent child Context goes back to its owner, which frees it; one the
+\ run owns is freed here.
 : _AMRUN-DESTROY  ( run -- )
     DUP 0= IF DROP EXIT THEN
-    DUP AMRUN.CONTEXT @ ?DUP IF CTX-FREE THEN
+    DUP AMRUN.CONTEXT @ ?DUP IF
+        OVER AMRUN.RELEASE-XT @ ?DUP IF
+            >R OVER AMRUN.RELEASE-CX @ R> EXECUTE
+        ELSE
+            CTX-FREE
+        THEN
+    THEN
     DUP DUP AMRUN.SIZE @ 0 FILL FREE ;
 
 : _AMRUN-RECORD-VALID?  ( run -- flag )
