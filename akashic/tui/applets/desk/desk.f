@@ -243,7 +243,8 @@ VARIABLE _DBQ-FLAGS
 
 \ Startup applets: set via DESK-QUEUE-LAUNCH before DESK-RUN, in a table
 \ of descriptors that grows with them.  DESK-INIT-CB launches them after
-\ the screen & region are ready, then gives the table back.
+\ the screen & region are ready, then empties the table, which keeps its
+\ room for the next boot's queue.
 CREATE _DESK-PENDING RTAB-SIZE ALLOT
 _DESK-PENDING RTAB-SIZE 0 FILL
 : _DESK-PEND-COUNT  ( -- n ) _DESK-PENDING RTAB-COUNT@ ;

@@ -131,7 +131,7 @@ model: `UDLG-S-UNSUPPORTED`, and it stays painted text.
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `DLG-FREE` | `( widget -- )` | Free a dialog and its region; its asker is never called back |
+| `DLG-FREE` | `( widget -- )` | Free a dialog and its region, and the buffers the dialogs' shared text cursor took; its asker is never called back |
 | `DLG-SELECTED` | `( widget -- index )` | The button Enter chooses |
 | `DLG-BTN-COUNT` | `( widget -- n )` | Number of buttons |
 | `DLG-RESULT` | `( widget -- n )` | -1 while open, then the chosen button |

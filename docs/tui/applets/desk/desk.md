@@ -255,9 +255,11 @@ migrates the descriptor into the catalog with enabled, pinned, and autostart
 defaults.  Once persisted, the row's flags are authoritative on later boots.
 The built-in and startup queues are tables that grow with what a boot queues;
 a queue memory cannot hold throws ANS -59 (ALLOCATE), which stops a boot that
-does not catch it, with the queues as they were. An applet whose launch memory
-cannot finish throws the same code, and the launcher then says "not enough
-memory".
+does not catch it, with the queues as they were. Once Desk has launched the
+queued applets the startup queue is empty, and it keeps its room for a later
+boot's queue; the built-ins stay for a later `DESK-RUN`. An applet whose
+launch memory cannot finish throws the same code, and the launcher then says
+"not enough memory".
 Pad's Build & Install workflow receives the live catalog only after activation;
 the builder pointer is cleared before the catalog is freed.
 

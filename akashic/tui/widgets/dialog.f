@@ -631,10 +631,13 @@ VARIABLE _DLG-N-C
     _DLG-N-W @ ;
 
 \ DLG-FREE ( widget -- )
-\   Free a dialog and its region.  A dialog freed unanswered never calls
-\   its asker back: its application is going away.
+\   Free a dialog and its region, and the buffers that the cursor every
+\   dialog's message breaks through took for its longest paragraph.  A
+\   dialog freed unanswered never calls its asker back: its application
+\   is going away.
 : DLG-FREE  ( widget -- )
-    DUP WDG-REGION ?DUP IF RGN-FREE THEN FREE ;
+    DUP WDG-REGION ?DUP IF RGN-FREE THEN FREE
+    _DLG-TLN TLINES-FREE ;
 
 \ =====================================================================
 \ 9. Accessors

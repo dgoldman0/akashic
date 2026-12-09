@@ -181,7 +181,8 @@ owner's memory source, as do the pictures' copies. The descriptor, and the
 regions and picture widgets of the figures in view, come from `ALLOCATE`, as
 other widgets' do. Each draw keeps the contents of the blocks it shows and
 gives back the others (`DOC-KEEP`). `DOCV-FREE` gives back all the view
-holds; the document stays open.
+holds, and the buffers that the text cursor every view lays lines out
+through took for its longest paragraph; the document stays open.
 
 When a block's content cannot be read, it takes one row and says "(this
 part could not be read)"; its rows are counted again at the next pass.

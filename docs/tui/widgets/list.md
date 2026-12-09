@@ -132,7 +132,7 @@ the widths and take the card field widths above.
 | Word | Stack | Description |
 |------|-------|-------------|
 | `LST-NEW` | `( rgn key-xt field-xt -- widget )` | An empty list with one text column |
-| `LST-FREE` | `( widget -- )` | Free the descriptor |
+| `LST-FREE` | `( widget -- )` | Free the descriptor, and the room every list's draw shares |
 
 ### Rows and Columns
 
@@ -184,7 +184,9 @@ line count with a copy of the text it counted, and uses the count again
 only when the text's bytes, the width, and the untrusted mode are the
 same, so a caller may change a field's text in place.  `LST-ROWS!`,
 `LST-COLUMNS!`, `LST-MODE!` and `LST-FREE` free the kept counts, and
-`LST-RECOUNT` those of the rows it removes.
+`LST-RECOUNT` those of the rows it removes.  Every list draws through one
+style map and one text cursor, which grow with the longest field drawn;
+`LST-FREE` gives them back, and the next draw takes the room it needs.
 
 ### Item View
 

@@ -1512,9 +1512,17 @@ VARIABLE _LST-CF-KEEP
     DUP LST-GENUINE? 0= IF DROP 0 EXIT THEN
     _LST-O-INSTANCE + @ ;
 
+\ The room every list's draw shares, the style map and the text cursor's
+\ buffers, grows with the longest field a list drew.  It goes when a list
+\ goes, and the next draw takes what it needs again.
+: _LST-SHARED-FREE  ( -- )
+    _LST-SM-A @ ?DUP IF FREE THEN
+    0 _LST-SM-A ! 0 _LST-SM-CAP !
+    _LST-TLN TLINES-FREE ;
+
 \ LST-FREE ( widget -- )
 : LST-FREE  ( widget -- )
-    DUP _LST-RC-FREE FREE ;
+    DUP _LST-RC-FREE FREE _LST-SHARED-FREE ;
 
 \ =====================================================================
 \ 10. Guard

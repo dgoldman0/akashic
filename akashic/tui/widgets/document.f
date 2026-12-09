@@ -1178,10 +1178,13 @@ VARIABLE _DVH-BLOCK
 
 \ DOCV-FREE ( widget -- )
 \   Give back everything the view holds; the document stays the owner's.
+\   The text cursor every view lays lines out through gives back the
+\   buffers its longest paragraph took, which the next layout takes again.
 : DOCV-FREE  ( widget -- )
     _DV-W !
     _DV-FIGS-FREE _DV-COUNTS-FREE  0 _DV-WORK!
-    _DV-W @ FREE ;
+    _DV-W @ FREE
+    _DV-TLN TLINES-FREE ;
 
 \ =====================================================================
 \  9. Storage authority and the document's capture

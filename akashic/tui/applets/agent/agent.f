@@ -975,6 +975,11 @@ VARIABLE _AGRV-SB-CAP  0 _AGRV-SB-CAP !
     _AGRV-SB-A @ ?DUP IF FREE THEN
     _AGRV-SB-A ! _AGRV-SB-CAP ! -1 ;
 
+\ The copies' room is needed only while a review's dialog is built.
+: _AGRV-SB-RELEASE  ( -- )
+    _AGRV-SB-A @ ?DUP IF FREE THEN
+    0 _AGRV-SB-A ! 0 _AGRV-SB-CAP ! ;
+
 \ The paragraph as the dialog shows it.  An exact value that finds no
 \ memory for its copy fails the walk, and the review has no Approve.
 VARIABLE _AGRV-FAILED
@@ -1291,18 +1296,21 @@ VARIABLE _AG-REVIEW-APPROVED
     _AG-RESOLVE-REVIEW ;
 
 \ Ask about the pending review in a dialog: the paragraphs, counted and
-\ then copied into one block, and the buttons the request allows.
+\ then copied into one block, and the buttons the request allows.  The
+\ block and the room for the shown copies go once the dialog has its own.
 : _AG-REVIEW-ASK  ( -- )
     0 _AGRD-N ! 0 _AGRD-BYTES ! 0 _AGRV-FAILED !
     ['] _AGRD-COUNT _AGRV-EACH
-    _AGRD-N @ 24 * _AGRD-BYTES @ + ALLOCATE IF DROP EXIT THEN _AGRD-A !
+    _AGRD-N @ 24 * _AGRD-BYTES @ + ALLOCATE IF
+        DROP _AGRV-SB-RELEASE EXIT
+    THEN _AGRD-A !
     _AGRD-A @ _AGRD-N @ 24 * + _AGRD-AT ! 0 _AGRD-N !
     ['] _AGRD-PUT _AGRV-EACH
     _AGRD-APPROVABLE? _AGRD-BUTTONS!
     S" Review required" _AGRD-A @ _AGRD-N @ _AGRD-BUTTONS _AGRD-BCOUNT @
         ['] _AG-REVIEW-ANSWERED 0 DLG-ASK-DETAIL
     IF DLG-SHOWN DLG-INSTANCE@ _AG-REVIEW-DIALOG ! THEN
-    _AGRD-A @ FREE ;
+    _AGRD-A @ FREE _AGRV-SB-RELEASE ;
 
 \ A pending review the Agent does not show asks, once no other question
 \ is waiting.
