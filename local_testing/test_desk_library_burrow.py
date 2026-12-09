@@ -57,7 +57,12 @@ TOTAL_MAX_STEPS: Final = 24_000_000_000
 CONFIGURE_MAX_STEPS: Final = 12_000_000_000
 WAIT_MAX_STEPS: Final = 1_200_000_000
 INPUT_MAX_STEPS: Final = 240_000_000
-DEFAULT_TIMEOUT_SECONDS: Final = 600.0
+# The wall-clock guard bounds the run while the step ceilings above bound the
+# work.  It was 600 s; the whole journey takes 534 to 540 s (4.24 to 4.28
+# billion guest steps) on a quiet host and ran out of the guard at 590 to
+# 600 s while other programs kept the host busy, so it is 900 s, as the
+# capstone's is.
+DEFAULT_TIMEOUT_SECONDS: Final = 900.0
 
 CONFIGURED_MARKER: Final = "DESK LIBRARY BURROW CONFIGURED"
 AGENT_PASS_MARKER: Final = "DESK LIBRARY BURROW AGENT PASS"

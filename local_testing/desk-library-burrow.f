@@ -160,6 +160,8 @@ VARIABLE _C4-PROVIDER-FREED
 VARIABLE _C4-SOURCE
 VARIABLE _C4-SOURCE-FREED
 VARIABLE _C4-AVAILABLE-BASELINE
+VARIABLE _C4-CACHE-VFS
+VARIABLE _C4-CACHE-BASELINE
 
 : _C4-AVAILABLE  ( -- bytes )
     XMEM? IF
@@ -171,6 +173,48 @@ VARIABLE _C4-AVAILABLE-BASELINE
     ELSE
         HEAP-FREE-BYTES
     THEN ;
+
+\ The boot volume's entry cache keeps the pages it takes for the boot,
+\ within its budget, and gives them back after an eviction pass; a run
+\ that writes files grows it.  The final witness adds back what the cache
+\ holds beyond its baseline: the heap spans of its dentry and vnode pages,
+\ name chunks, and both indexes' directories and segments.  A block from
+\ external memory has its total in the cell before it, and the heap keeps
+\ it in 16-byte spans.  The journey always runs with external memory.
+: _C4-SPAN  ( addr -- bytes )  8 - @ 15 + -16 AND ;
+
+\ The spans of a chain of pages whose first cell links the next.
+: _C4-CHAIN-SPANS  ( page -- bytes )
+    0 SWAP BEGIN ?DUP WHILE DUP _C4-SPAN ROT + SWAP @ REPEAT ;
+
+: _C4-INDEX-SPANS  ( index -- bytes )
+    DUP _VIX.DIR @ 0= IF DROP 0 EXIT THEN
+    DUP _VIX.DIR @ _C4-SPAN
+    OVER _VIX.DIR-CAP @ 0 ?DO
+        OVER _VIX.DIR @ I CELLS + @ ?DUP IF _C4-SPAN + THEN
+    LOOP
+    NIP ;
+
+: _C4-CACHE-SPANS  ( -- bytes )
+    XMEM? 0= IF 0 EXIT THEN
+    _C4-CACHE-VFS @ ?DUP 0= IF 0 EXIT THEN
+    DUP V.ISLAB @ _C4-CHAIN-SPANS
+    OVER V.VSLAB @ _C4-CHAIN-SPANS +
+    OVER V.STR-POOL @ ?DUP IF @ _C4-CHAIN-SPANS + THEN
+    OVER V.INDEX @ ?DUP IF
+        DUP _C4-INDEX-SPANS SWAP _VFS-IX-SIZE + _C4-INDEX-SPANS + +
+    THEN
+    NIP ;
+
+: _C4-CACHE-BEGIN  ( -- )
+    PLACES-DEFAULT DUP IF PLSET-ORIGIN THEN
+    DUP IF PLACE-VFS THEN
+    DUP _C4-CACHE-VFS ! 0<> _C4-ASSERT
+    _C4-CACHE-SPANS _C4-CACHE-BASELINE ! ;
+
+\ What is available after the run, with the cache's growth given back.
+: _C4-AVAILABLE-AFTER  ( -- bytes )
+    _C4-AVAILABLE _C4-CACHE-SPANS _C4-CACHE-BASELINE @ - + ;
 
 : _C4-MACHINE-TRUST  ( -- )
     PLACES-DEFAULT DUP 0= ABORT" DESK LIBRARY BURROW FAIL no places"
@@ -960,22 +1004,25 @@ CREATE _C4-AGENT-DESC APP-DESC ALLOT
     _C4-BURROW-REF RREF-INIT
     _C4-TEMP-REF RREF-INIT
     _C4-REQUEST-DIGEST SHA3-256-HEX-LEN 0 FILL
-    \ Machine trust is composed before the baseline, as a boot composition
-    \ composes it, since KDOS keeps the global root set for the boot.
+    \ Machine trust and the startup queue are composed before the baseline,
+    \ as a boot composition composes them: KDOS keeps the global root set
+    \ for the boot, and Desk keeps its built-ins table and the startup
+    \ queue's room for a later DESK-RUN and the next boot's queue.
     _C4-MACHINE-TRUST
-    \ Capture before the composition hook: later checkpoints may allocate a
-    \ caller-owned graph here and must return it before the final witness.
-    _C4-AVAILABLE _C4-AVAILABLE-BASELINE !
-    _C4-GRAPH-CONFIGURE
-    _STM-BURROW-BUILD? _C4-ASSERT
-    _C4-CONFIGURE-SOURCE
     _C4-CONFIGURE-DESCRIPTORS
-    STREAMS-COMP-DESC COMP.CAPS-N @ 23 = _C4-ASSERT
-    AAP-PRESET-PRACTICE-LIBRARY-BURROW
-        DESK-AGENT-ACCESS-PRESET! AAP-S-OK = _C4-ASSERT
     _C4-LIBRARY-DESC DESK-QUEUE-LAUNCH
     _C4-STREAMS-DESC DESK-QUEUE-LAUNCH
     _C4-AGENT-DESC DESK-QUEUE-LAUNCH
+    \ Capture before the composition hook: later checkpoints may allocate a
+    \ caller-owned graph here and must return it before the final witness.
+    _C4-AVAILABLE _C4-AVAILABLE-BASELINE !
+    _C4-CACHE-BEGIN
+    _C4-GRAPH-CONFIGURE
+    _STM-BURROW-BUILD? _C4-ASSERT
+    _C4-CONFIGURE-SOURCE
+    STREAMS-COMP-DESC COMP.CAPS-N @ 23 = _C4-ASSERT
+    AAP-PRESET-PRACTICE-LIBRARY-BURROW
+        DESK-AGENT-ACCESS-PRESET! AAP-S-OK = _C4-ASSERT
     _C4-STACK
     _C4-FAILS @ IF
         ." DESK LIBRARY BURROW FAIL CONFIGURE" CR
@@ -1003,8 +1050,11 @@ CREATE _C4-AGENT-DESC APP-DESC ALLOT
     ASHELL-DESC 0= _C4-ASSERT
     ASHELL-INSTANCE 0= _C4-ASSERT
     ASHELL-ACTIVE-CTX 0= _C4-ASSERT
-    _C4-AVAILABLE _C4-AVAILABLE-BASELINE @ = DUP _C4-ASSERT IF
+    _C4-AVAILABLE-AFTER _C4-AVAILABLE-BASELINE @ = DUP _C4-ASSERT IF
         ." DESK LIBRARY BURROW ALLOCATION PASS" CR TX-FLUSH
+    ELSE
+        ." DESK LIBRARY BURROW ALLOCATION " _C4-AVAILABLE-AFTER .
+        ." expected " _C4-AVAILABLE-BASELINE @ . CR TX-FLUSH
     THEN ;
 
 : DESK-LIBRARY-BURROW-RUN  ( -- )

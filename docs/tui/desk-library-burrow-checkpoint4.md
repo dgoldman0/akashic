@@ -168,9 +168,14 @@ and Practice finalization. Each of Library, Streams, and Agent must shut down
 exactly once. Streams shutdown must leave no provider lease, zero the supplied
 declaration and replay pools, and release its component instance. The provider
 and provider source must be freed, and the fixture's total allocator-available
-baseline—including MP64 XMEM free-list blocks—must be recovered. A direct host
-session close or a fixture call to an owner shutdown callback is not teardown
-evidence.
+baseline—including MP64 XMEM free-list blocks—must be recovered. The fixture
+takes that baseline after it composes what a boot keeps: the machine's trust,
+and the three queued launches, whose built-ins table and startup queue room
+Desk keeps for a later `DESK-RUN` and the next boot's queue. The boot volume's
+entry cache keeps the pages it takes for the files a run writes, within its
+budget, so the final witness adds back the heap spans the cache holds beyond
+its baseline. A direct host session close or a fixture call to an owner
+shutdown callback is not teardown evidence.
 
 Renderer-free checks may ratchet profile roots and preload order, catalog
 membership, review flags, facet negatives, call ordering, and the ban on
@@ -270,7 +275,11 @@ The heavyweight product journey must be explicitly approved and run alone on
 one timing-correct native core. All other smoke, integration, and persistence
 tests remain sequential. No checked-in step ceiling may be raised merely to
 obtain a result; any justified ceiling change must record the old and new
-values and the measured bounded progress.
+values and the measured bounded progress. The journey's wall-clock guard went
+from 600 to 900 seconds: the whole journey takes 534 to 540 seconds (4.24 to
+4.28 billion guest steps) on a quiet host, and it ran out of the 600-second
+guard while other programs kept the host busy. The step ceilings, unchanged,
+bound the work.
 
 ## Checkpoint 5 boundary
 
