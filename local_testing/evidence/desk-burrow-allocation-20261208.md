@@ -84,6 +84,24 @@ the queue before its own baseline for this reason. Freeing the queue's
 room in `DESK-INIT-CB` makes that test find 80 bytes more free after Desk
 returns than at its baseline (run 20261208-225050.718-f2a6, which ran
 with that change), so the room stays. The vnode page is the
-boot volume's cache holding entries for files the run wrote. Whether the
-witness should count these is open. `desk.f`'s description of the startup
+boot volume's cache holding entries for files the run wrote. The witness
+now leaves them out (next section). `desk.f`'s description of the startup
 table now says that it keeps its room, as the code always did.
+
+## How the witness counts the boot's state
+
+The fixture now composes the boot's state before its baseline, as
+`test_desk_recovery.py` does: it queues the three launches, so Desk's
+built-ins table and the startup queue's room exist when the baseline is
+taken, beside the machine's trust. The boot volume's entry cache is the
+one holder whose growth the run causes and the boot keeps: the fixture
+notes the origin place's VFS at its baseline and, at the end, adds back
+the heap spans that cache holds beyond what it held then, summed over its
+dentry and vnode pages, its name chunks, and both indexes' directories and
+segments. Each block's span is the total `ALLOCATE` keeps in the cell
+before it, rounded to the heap's 16-byte spans; `VFS-CACHE-BYTES` alone
+would count 4,096 bytes for a page whose block spans 4,112.
+
+With that, both journeys pass their final witness: Checkpoint 4 in 558.5
+seconds and the capstone in 698.5 seconds, each with a peak of about 350
+MiB (test run 20261209-061002.807-6683, Akashic 223107a17).
