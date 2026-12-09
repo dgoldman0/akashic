@@ -100,11 +100,12 @@ _LS-HOOK LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE + CONSTANT LIBRARY-SERVICE-SIZE
 : _LS.HOOK             ( service -- hook ) _LS-HOOK + ;
 
 \ The volume's reclaim runs the Library's: one round, which answers the
-\ bytes of the files that went.  A Library busy with an operation of its
+\ bytes of the files that went and gives back no pages, which only the
+\ Library's own saves could use.  A Library busy with an operation of its
 \ own frees nothing.
 : _LIBSVC-RECLAIM-HOOK  ( service -- freed status )
     DUP _LS.REPOSITORY @ SWAP _LS.REPOSITORY-WORK @
-    LIBRARY-REPOSITORY-RECLAIM-SPACE ;
+    LIBRARY-REPOSITORY-RECLAIM-FILES ;
 
 : _LIBSVC-REPOSITORY-PAIR?  ( repository repository-work -- flag )
     LIBRARY-REPOSITORY-WORK-BOUND? ;
@@ -373,8 +374,8 @@ _LSW-QUERY LIBRARY-QUERY-WORK-SIZE + CONSTANT LIBRARY-SERVICE-WORK-SIZE
     DROP R> DROP ;
 
 \ Run BODY-XT as the repository's owner.  A body the volume had no room
-\ for runs again once the Library has freed space, until it succeeds or
-\ nothing is left to free.
+\ for runs again once the Library has freed space or given back waiting
+\ pages, until it succeeds or nothing is left to free.
 : _LIBSVC-OWNED  ( service work body-xt -- repository-status )
     >R
     BEGIN

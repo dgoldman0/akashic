@@ -1118,6 +1118,15 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     LIBPA-SPACE-RECLAIM
     >R SWAP ! R> ;
 
+\ The same round for a save elsewhere on the volume: files only.
+: _LIBREPO-RECLAIM-FILES-BODY  ( freed-a repository work -- status )
+    >R
+    LIBRARY-REPOSITORY-ADAPTER@
+    R@ _LRW.BUILDER-INDEX LIBPA-INDEX-OBJECTS-WORK SWAP
+    R> LIBRARY-REPOSITORY-INDEX-WORK@
+    LIBPA-SPACE-RECLAIM-FILES
+    >R SWAP ! R> ;
+
 : _LIBREPO-SEARCH-MERGE-BODY  ( unused repository work -- status )
     >R NIP LIBRARY-REPOSITORY-ADAPTER@
     R> LIBRARY-REPOSITORY-INDEX-WORK@
@@ -1155,14 +1164,27 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF DROP -1 EXIT THEN
     LIBRARY-REPOSITORY-INDEX-WORK@ LIBPA-SEARCH-PENDING@ ;
 
-\ Free space on a full volume: FREED counts the bytes of the files that
-\ went, and NO-SPACE means only current revisions and live texts remain.
+\ Free space on a full volume for a save of the Library's own: FREED
+\ counts the bytes of the files that went, a round that frees none may
+\ give back pages instead, and NO-SPACE means only current revisions and
+\ live texts remain and no page waits.
 : LIBRARY-REPOSITORY-RECLAIM-SPACE  ( repository work -- freed status )
     DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
         2DROP 0 LIBRARY-REPOSITORY-S-INVALID EXIT
     THEN
     DUP _LRW.RESULT0 0 OVER !
     >R R@ ['] _LIBREPO-RECLAIM-BODY 2SWAP LIBRARY-REPOSITORY-WITH-OWNER
+    R> @ SWAP ;
+
+\ Free space on a full volume for a save elsewhere on it, which only the
+\ files that go serve: FREED counts their bytes.
+: LIBRARY-REPOSITORY-RECLAIM-FILES  ( repository work -- freed status )
+    DUP LIBRARY-REPOSITORY-WORK-VALID? 0= IF
+        2DROP 0 LIBRARY-REPOSITORY-S-INVALID EXIT
+    THEN
+    DUP _LRW.RESULT0 0 OVER !
+    >R R@ ['] _LIBREPO-RECLAIM-FILES-BODY 2SWAP
+        LIBRARY-REPOSITORY-WITH-OWNER
     R> @ SWAP ;
 
 \ ---------------------------------------------------------------------

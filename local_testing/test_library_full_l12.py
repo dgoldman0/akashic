@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Contracts for freeing space on a full volume: texts in files of their
-own, whose oldest revisions go so that saves find room, and texts in
-packs, whose oldest pack drains into the spare and goes.  Each part runs
-on a machine of its own within the usual budget."""
+own, whose oldest revisions go so that saves find room; texts in packs,
+whose oldest pack drains into the spare and goes; and pages upkeep
+retired, which a round gives back by publishing a generation of its own.
+Each part runs on a machine of its own within the usual budget."""
 
 from __future__ import annotations
 
@@ -21,7 +22,8 @@ import akashic_tui as harness  # noqa: E402
 PROFILE = "library-full-l12-contracts"
 IMAGE = Path(tempfile.gettempdir()) / "akashic-library-full-l12-contracts.img"
 ENTRIES = {"loose": "_LF12-RUN-LOOSE", "current": "_LF12-RUN-CURRENT",
-           "packs": "_LF12-RUN-PACKS", "hook": "_LF12-RUN-HOOK"}
+           "packs": "_LF12-RUN-PACKS", "quiet": "_LF12-RUN-QUIET",
+           "hook": "_LF12-RUN-HOOK"}
 
 
 def autoexec(entry: str) -> str:
@@ -110,6 +112,15 @@ def test_packs(tmp_path: Path, monkeypatch) -> None:
 
     run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
                 "--entry", "packs")
+
+
+def test_quiet(tmp_path: Path, monkeypatch) -> None:
+    """With only pages upkeep retired to give back, a round publishes one
+    empty generation, and a save on the full volume recovers."""
+    from contract_script import run_as_test
+
+    run_as_test(sys.modules[__name__], tmp_path, monkeypatch,
+                "--entry", "quiet")
 
 
 def test_hook(tmp_path: Path, monkeypatch) -> None:

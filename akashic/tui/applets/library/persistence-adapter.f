@@ -68,7 +68,9 @@ CREATE _LIBPA-ROOT-MAGIC
 \ when there is none.  SEGMENT-DEAD counts the bytes of the segment's
 \ records and blobs that a later one replaced, which only compaction takes
 \ back.  LOOSE-AGED sums the weights of the loose texts that wait for a
-\ packing run.  Flags are zero.
+\ packing run.  FLAGS holds one bit, QUIET-WAITING: upkeep has committed
+\ since the last logical generation without publishing one, and the pages
+\ it retired wait until both root slots hold the next (_LIBPIX-QUIET-NOTE).
 
  0 CONSTANT _LIBPAR-MAGIC
  8 CONSTANT _LIBPAR-FLAGS
@@ -91,6 +93,8 @@ CREATE _LIBPA-ROOT-MAGIC
 1560 CONSTANT _LIBPAR-SEGMENT-DEAD
 1568 CONSTANT _LIBPAR-LOOSE-AGED
 1576 CONSTANT _LIBPAR-RESERVED
+
+1 CONSTANT _LIBPAR-F-QUIET-WAITING
 
 \ One kept revision's content, as a history row holds it: the revision's
 \ content revision, kind, media, length, the mutation sequence that made
@@ -851,7 +855,9 @@ _LIBPIX-DRAIN-PACK-OFF 8 + CONSTANT _LIBPIX-DRAIN-OFFSET-OFF
 _LIBPIX-DRAIN-OFFSET-OFF 8 + CONSTANT _LIBPIX-FREED-OFF
 _LIBPIX-FREED-OFF 8 + CONSTANT _LIBPIX-COPY-WORK-OFF
 _LIBPIX-COPY-WORK-OFF 8 + CONSTANT _LIBPIX-RECLAIM-LIMIT-OFF
-_LIBPIX-RECLAIM-LIMIT-OFF 8 + CONSTANT _LIBPIX-SEGMENT-DEAD-OFF
+_LIBPIX-RECLAIM-LIMIT-OFF 8 + CONSTANT _LIBPIX-QUIET-WAITING-OFF
+_LIBPIX-QUIET-WAITING-OFF 8 + CONSTANT _LIBPIX-RECLAIM-PAGES-OFF
+_LIBPIX-RECLAIM-PAGES-OFF 8 + CONSTANT _LIBPIX-SEGMENT-DEAD-OFF
 _LIBPIX-SEGMENT-DEAD-OFF 8 + CONSTANT _LIBPIX-OLD-SPAN-OFF
 _LIBPIX-OLD-SPAN-OFF 8 + CONSTANT _LIBPIX-LEFTOVERS-OFF
 _LIBPIX-LEFTOVERS-OFF 8 + CONSTANT _LIBPIX-SWEEP-KEEPS-OFF
@@ -1440,6 +1446,8 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
 : _LIBPIX.FREED          ( work -- a ) _LIBPIX-FREED-OFF + ;
 : _LIBPIX.COPY-WORK      ( work -- a ) _LIBPIX-COPY-WORK-OFF + ;
 : _LIBPIX.RECLAIM-LIMIT  ( work -- a ) _LIBPIX-RECLAIM-LIMIT-OFF + ;
+: _LIBPIX.QUIET-WAITING  ( work -- a ) _LIBPIX-QUIET-WAITING-OFF + ;
+: _LIBPIX.RECLAIM-PAGES  ( work -- a ) _LIBPIX-RECLAIM-PAGES-OFF + ;
 : _LIBPIX.SEGMENT-DEAD   ( work -- a ) _LIBPIX-SEGMENT-DEAD-OFF + ;
 : _LIBPIX.OLD-SPAN       ( work -- a ) _LIBPIX-OLD-SPAN-OFF + ;
 : _LIBPIX.LEFTOVERS      ( work -- a ) _LIBPIX-LEFTOVERS-OFF + ;
@@ -1513,8 +1521,10 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     NIP ;
 
 \ The pool of reusable pages that ordinary commits leave for freeing space
-\ on a full volume.  Its first commit changes five trees, 2H+1 pages each
-\ at the tallest tree's height H, and each of its two commits adds an
+\ on a full volume.  A round's batch changes five trees, 2H+1 pages each
+\ at the tallest tree's height H; it, and the two commits that may come
+\ before it when the volume has no room for it (an empty logical
+\ generation and a fence commit, _LIBPIX-RECLAIM-FENCE), each add an
 \ application root and at most nine reclaim bucket pages.
 : _LIBPIX-POOL-PAGES  ( index-work -- count )
     DUP _LIBPIX.STAGING-ACTIVE @ IF
@@ -1522,7 +1532,7 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     ELSE
         _LIBPIX-ROOTS-OFF
     THEN
-    + _LIBPIX-TALLEST 1 MAX 2 * 1+ 5 * 20 + ;
+    + _LIBPIX-TALLEST 1 MAX 2 * 1+ 5 * 30 + ;
 
 \ Whether the loaded root, or the staged mutation under way, retains pages
 \ from MUTATION-BASE up.
@@ -1986,7 +1996,9 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
 
 : _LIBPIX-ROOT-MUTATION?  ( index-work -- status )
     >R
-    R@ _LIBPIX.PAGE _LIBPAR-FLAGS + @ IF R> DROP LIBPA-S-CORRUPT EXIT THEN
+    R@ _LIBPIX.PAGE _LIBPAR-FLAGS + @ _LIBPAR-F-QUIET-WAITING INVERT AND IF
+        R> DROP LIBPA-S-CORRUPT EXIT
+    THEN
     R@ _LIBPIX.PAGE _LIBPAR-MUTATION-BASE + @
     DUP -1 = IF
         DROP
@@ -2070,6 +2082,8 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     R@ _LIBPIX.SEGMENT-DEAD !
     R@ _LIBPIX.PAGE _LIBPAR-LOOSE-AGED + @
         R@ _LIBPIX.LOOSE-AGED !
+    R@ _LIBPIX.PAGE _LIBPAR-FLAGS + @ _LIBPAR-F-QUIET-WAITING AND 0<>
+        R@ _LIBPIX.QUIET-WAITING !
     R@ _LIBPIX.PAGE _LIBPAR-RESERVED +
         PERSIST-PAGE-PAYLOAD-SIZE _LIBPAR-RESERVED -
         _LIBPA-ZERO? 0= IF
@@ -2132,6 +2146,9 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
         R@ _LIBPIX.PAGE _LIBPAR-SEGMENT-DEAD + !
     R@ _LIBPIX.LOOSE-AGED @
         R@ _LIBPIX.PAGE _LIBPAR-LOOSE-AGED + !
+    R@ _LIBPIX.QUIET-WAITING @ IF
+        _LIBPAR-F-QUIET-WAITING R@ _LIBPIX.PAGE _LIBPAR-FLAGS + !
+    THEN
     R@ _LIBPIX.INTERMEDIATE @ IF
         R@ _LIBPIX.PSTORE-WORK @ PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @
             R@ _LIBPIX.MUTATION-END !
@@ -2481,6 +2498,7 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     0 R@ _LIBPIX.DRAIN-OFFSET !
     0 R@ _LIBPIX.SEGMENT-DEAD !
     0 R@ _LIBPIX.LOOSE-AGED !
+    0 R@ _LIBPIX.QUIET-WAITING !
     0 R@ _LIBPIX.TEXT-BYTES !
     0 R@ _LIBPIX.AUDIT-MAP-U !
     R@ _LIBPIX.BOOTSTRAP-ID RID-SIZE 0 FILL
@@ -2663,9 +2681,15 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
             R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
         THEN DROP
     THEN
-    \ Ordinary commits leave the pool to the commits that free space.
+    \ Ordinary commits leave the pool to the commits that free space, and
+    \ every commit's steps ready pages for it as their fence passes, so
+    \ that a round's commits, which may spend it, fill it again.
     R@ _LIBPIX.POOL-OPEN @ IF 0 ELSE R@ _LIBPIX-POOL-PAGES THEN
     R@ _LIBPIX.RECLAIM-WORK RECLAIM-TX-FLOOR!
+    DUP IF
+        _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
+    THEN DROP
+    R@ _LIBPIX-POOL-PAGES R@ _LIBPIX.RECLAIM-WORK RECLAIM-TX-REFILL!
     DUP IF
         _LIBPA-PERSIST>STATUS R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
     THEN DROP
@@ -2959,11 +2983,29 @@ _LIBPIX-OPS-PIECES-OFF _LIBPIX-OPS-MAX 4 * + CONSTANT _LIBPIX-OPS-CREATEDS-OFF
     THEN
     R@ _LIBPIX.TEMP-STATUS @ R> DROP ;
 
+\ A commit retires the current root's page at least, tagged with the
+\ logical generation after the published one, so what upkeep's commits
+\ retire while keeping the generation waits until both root slots hold the
+\ next one.  Upkeep notes that in the root (QUIET-WAITING, set by
+\ _LIBPIX-STAGE-QUIET-PUBLISH); a commit that publishes the next
+\ generation clears it, since one more commit of any kind then lets those
+\ pages go.  Other commits that keep the generation leave the note as it
+\ was: a fence commit's own page, and the intermediate roots and cleanup
+\ of a mutation, which a full volume's round must not publish a
+\ generation for again on every attempt.
+: _LIBPIX-QUIET-NOTE  ( index-work -- )
+    >R
+    R@ _LIBPIX.LOGICAL-GENERATION @ R@ _LIBPIX.PUBLISHED-LOGICAL @ > IF
+        0 R@ _LIBPIX.QUIET-WAITING !
+    THEN
+    R> DROP ;
+
 : _LIBPIX-PUBLISH-RUN  ( index-work -- status )
     >R
     R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE <> IF
         R> DROP LIBPA-S-BUSY EXIT
     THEN
+    R@ _LIBPIX-QUIET-NOTE
     R@ _LIBPIX-ROOTS-ADVANCE DUP IF
         R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
     THEN DROP
@@ -3283,12 +3325,13 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     R> DROP ;
 
 \ Publish the staged rows without a new logical generation, for rows no
-\ reader sees: packing and settling, and the merge steps that fold the
-\ search index's runs into its blocks.  A client passes the logical
-\ generation back as its optimistic lock, so upkeep between two of its
-\ calls leaves the second call's lock good.  What such a commit retires
-\ waits, as every retirement does, until both root slots hold the next
-\ logical generation.
+\ reader sees: packing, settling and draining, and the merge steps that
+\ fold the search index's runs into its blocks.  A client passes the
+\ logical generation back as its optimistic lock, so upkeep between two
+\ of its calls leaves the second call's lock good.  What such a commit
+\ retires waits until both root slots hold the next logical generation,
+\ which the root notes (_LIBPIX-QUIET-NOTE), so that a full volume's round
+\ can publish one when nothing else frees space.
 : _LIBPIX-STAGE-QUIET-PUBLISH  ( index-work -- status )
     >R
     R@ _LIBPIX.STATE @ _LIBPIX-STATE-ACTIVE <> IF
@@ -3300,6 +3343,7 @@ RECLAIM-STATE-SIZE 1 CELLS / CONSTANT _LIBPIX-CLEANUP-IDS
     DUP IF R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN DROP
     R@ _LIBPIX-MUTATION-RESET
     1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    -1 R@ _LIBPIX.QUIET-WAITING !
     R@ _LIBPIX-PUBLISH-RUN
     0 R@ _LIBPIX.STAGING-ACTIVE !
     R> DROP ;
@@ -8265,16 +8309,15 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     R> _LIBPIX-DRAIN-FINISH ;
 
 \ One step of the drain under way, in a commit of its own.  A drain
-\ changes nothing a reader sees, yet it publishes a logical generation:
-\ what a commit retires waits for the next logical generation, and a full
-\ volume's round frees it with a fence commit (_LIBPIX-RECLAIM-TRY), which
-\ publishes none of its own.  A drain that kept the generation would leave
-\ its pages waiting for the next client mutation.
+\ changes nothing a reader sees, so it keeps the logical generation, as
+\ packing and settling do; what it retires waits for the next one, which
+\ the round publishes itself when the volume has no room otherwise
+\ (_LIBPIX-RECLAIM-FENCE).
 : _LIBPIX-DRAIN-BATCH  ( index-work -- status )
     >R
     R@ _LIBPIX-STAGE-BEGIN ?DUP IF R> DROP EXIT THEN
     R@ _LIBPIX-DRAIN-STEP ?DUP IF R> DROP EXIT THEN
-    R@ _LIBPIX-STAGE-FINAL-PUBLISH
+    R@ _LIBPIX-STAGE-QUIET-PUBLISH
     R> DROP ;
 
 \ A commit that changes nothing a reader sees, so that both root slots
@@ -8287,6 +8330,33 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     R@ _LIBPIX-PUBLISH-RUN
     R> DROP ;
 
+\ A commit that publishes the next logical generation and changes nothing
+\ else.  The pages that commits keeping the generation retired wait for
+\ it; once a fence commit follows, both root slots hold it and they can
+\ be reused.  A client that passes the generation it read back as its
+\ lock then meets CONFLICT, so only a full volume's round publishes one,
+\ and only when such pages wait.
+: _LIBPIX-EMPTY-GENERATION  ( index-work -- status )
+    >R
+    R@ _LIBPIX-BEGIN-RUN ?DUP IF R> DROP EXIT THEN
+    R@ _LIBPIX.LOGICAL-GENERATION @ PERSIST-MAX-SIGNED >= IF
+        LIBPA-S-CAPACITY R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
+    THEN
+    1 R@ _LIBPIX.LOGICAL-GENERATION +!
+    1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+    R@ _LIBPIX-PUBLISH-RUN
+    R> DROP ;
+
+\ Let both root slots pass every page waiting for them: an empty logical
+\ generation first when pages that commits keeping the generation retired
+\ wait for one, then a fence commit.
+: _LIBPIX-RECLAIM-FENCE  ( index-work -- status )
+    >R
+    R@ _LIBPIX.QUIET-WAITING @ IF
+        R@ _LIBPIX-EMPTY-GENERATION ?DUP IF R> DROP EXIT THEN
+    THEN
+    R> _LIBPIX-FENCE-COMMIT ;
+
 \ The batches a round commits.
 0 CONSTANT _LIBPIX-BATCH-SETTLE
 1 CONSTANT _LIBPIX-BATCH-AGE
@@ -8297,9 +8367,9 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     _LIBPIX-BATCH-DRAIN = IF _LIBPIX-DRAIN-BATCH EXIT THEN
     _LIBPIX-SETTLE-RUN ;
 
-\ Run batch WHICH.  When the volume has no room for its pages, commit once
-\ more so that the pages earlier batches retired pass the fence, and run
-\ it again one unit at a time.
+\ Run batch WHICH.  When the volume has no room for its pages, let both
+\ root slots pass the pages earlier commits retired, and run it again one
+\ unit at a time.
 : _LIBPIX-RECLAIM-TRY  ( which index-work -- status )
     >R
     PERSIST-MAX-SIGNED R@ _LIBPIX.RECLAIM-LIMIT !
@@ -8307,7 +8377,7 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     DUP LIBPA-S-NO-SPACE <> IF NIP R> DROP EXIT THEN
     R@ _LIBPIX-STAGE-DISCARD
     DUP LIBPA-S-NO-SPACE <> IF NIP R> DROP EXIT THEN DROP
-    R@ _LIBPIX-FENCE-COMMIT ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX-RECLAIM-FENCE ?DUP IF NIP R> DROP EXIT THEN
     1 R@ _LIBPIX.RECLAIM-LIMIT !
     R> _LIBPIX-RECLAIM-BATCH ;
 
@@ -8344,9 +8414,93 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
     THEN
     R@ _LIBPIX.DRAIN-PACK @ 0<> LIBPA-S-OK R> DROP ;
 
+\ Room in this transaction for one more reclaim step and the publication
+\ that follows: the step's bucket and the root's page with what
+\ finalizing takes, and what each retires.
+: _LIBPIX-STEP-ROOM?  ( index-work -- flag )
+    >R
+    RECLAIM-FINALIZE-RETIREMENT-MAX 2 * 2 +
+    RECLAIM-STEP-RETIREMENT-MAX RECLAIM-FINALIZE-RETIREMENT-MAX +
+    RECLAIM-FINALIZE-RETIREMENT-MAX 2 *
+    R> _LIBPIX.RECLAIM-WORK RECLAIM-TX-ROOM? ;
+
+\ One reclaim step in a commit of steps alone: whether it rotated a
+\ pending bucket into the queue promotion takes from, or promoted pages
+\ whose fence has passed.
+: _LIBPIX-REFILL-STEP  ( index-work -- progressed? status )
+    >R
+    R@ _LIBPIX.RECLAIM-WORK RECLAIM-ROTATION-DUE?
+    R@ _LIBPIX.RECLAIM-MOVED @
+    R@ _LIBPIX-OP-STEP ?DUP IF NIP NIP 0 SWAP R> DROP EXIT THEN
+    R@ _LIBPIX.RECLAIM-MOVED @ <> OR
+    LIBPA-S-OK R> DROP ;
+
+\ The steps of one such commit while it has room for them, up to the
+\ first that does nothing: how many did something.
+: _LIBPIX-REFILL-STEPS  ( index-work -- steps status )
+    >R 0
+    BEGIN
+        R@ _LIBPIX-STEP-ROOM?
+    WHILE
+        R@ _LIBPIX-REFILL-STEP ?DUP IF NIP R> DROP EXIT THEN
+        0= IF LIBPA-S-OK R> DROP EXIT THEN
+        1+
+    REPEAT
+    LIBPA-S-OK R> DROP ;
+
+\ Commits of reclaim steps alone, while their steps rotate pending
+\ buckets or promote pages a fence has passed, until the pool and a
+\ step's batch are reusable or no page waiting is due.  A commit whose
+\ steps would do nothing is not made.
+: _LIBPIX-RECLAIM-REFILL  ( index-work -- status )
+    >R
+    BEGIN
+        R@ _LIBPIX-BEGIN-RUN ?DUP IF R> DROP EXIT THEN
+        R@ _LIBPIX-REFILL-STEPS ?DUP IF
+            NIP R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT
+        THEN
+        0= IF LIBPA-S-OK R@ _LIBPIX-ABORT-ACTIVE R> DROP EXIT THEN
+        1 R@ _LIBPIX.PHYSICAL-ONLY-N !
+        R@ _LIBPIX-PUBLISH-RUN ?DUP IF R> DROP EXIT THEN
+    AGAIN ;
+
+\ The pages a round can still give back once no batch is left: those
+\ waiting for both root slots to pass them, and those a fence has passed
+\ but no step has made reusable.  After a commit that published a
+\ logical generation a fence commit lets its pages go; after upkeep that
+\ kept it, an empty generation and a fence commit do.  Commits of
+\ reclaim steps then make them reusable.  Only the Library's own saves
+\ can use pages, so a round run for a save elsewhere on the volume ends
+\ without (RECLAIM-PAGES clear).  OK once more pages than the pool and
+\ than before are reusable, so the save that runs next can take some;
+\ NO-SPACE otherwise.
+: _LIBPIX-RECLAIM-LAST  ( index-work -- status )
+    >R
+    R@ _LIBPIX.RECLAIM-PAGES @ 0= IF R> DROP LIBPA-S-NO-SPACE EXIT THEN
+    R@ _LIBPIX.RECLAIM RECLAIM-REUSABLE-COUNT@ R@ _LIBPIX-POOL-PAGES MAX
+    R@ _LIBPIX.QUIET-WAITING @
+    R@ _LIBPIX.OLDER-LOGICAL @ R@ _LIBPIX.PUBLISHED-LOGICAL @ < OR
+    R@ _LIBPIX.RECLAIM RECLAIM-RETIRED-COUNT@ 0> AND IF
+        R@ _LIBPIX-RECLAIM-FENCE ?DUP IF NIP R> DROP EXIT THEN
+    THEN
+    R@ _LIBPIX-RECLAIM-REFILL
+    DUP LIBPA-S-NO-SPACE = IF
+        R@ _LIBPIX-STAGE-DISCARD
+        DUP LIBPA-S-NO-SPACE = IF DROP LIBPA-S-OK THEN
+    THEN
+    ?DUP IF NIP R> DROP EXIT THEN
+    R@ _LIBPIX.RECLAIM RECLAIM-REUSABLE-COUNT@ < IF
+        LIBPA-S-OK
+    ELSE
+        LIBPA-S-NO-SPACE
+    THEN
+    R> DROP ;
+
 \ One round: settle what earlier commits let go, and while that frees no
-\ file, commit the next batch.  The round ends once files went, or with
-\ NO-SPACE once no batch is left that could free one.
+\ file, commit the next batch.  The round ends once files went; once no
+\ batch is left, it lets both root slots pass the pages that wait for
+\ them and makes them reusable, and answers NO-SPACE when that leaves no
+\ more pages reusable than the pool and than before.
 : _LIBPIX-RECLAIM-RUN  ( index-work -- status )
     >R
     R@ _LIBPIX-READY? 0= IF R> DROP LIBPA-S-BUSY EXIT THEN
@@ -8357,16 +8511,22 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         R@ _LIBPIX.FREED @ IF R> _LIBPIX-SPARE-RENEW EXIT THEN
         R@ _LIBPIX-RECLAIM-NEXT
         ?DUP IF NIP R> DROP EXIT THEN
-        0= IF R> DROP LIBPA-S-NO-SPACE EXIT THEN
+        0= IF R> _LIBPIX-RECLAIM-LAST EXIT THEN
     AGAIN ;
 
 \ Free space on a full volume: one round of the reclaim, whose commits
 \ take their pages from the pool.  SOURCE-WORK is an object store
 \ workspace besides the index work's own, which a drain reads the records
-\ it copies through.  FREED counts the bytes of the files that went;
-\ NO-SPACE means only current revisions and live texts are left.
-: LIBPA-SPACE-RECLAIM  ( source-work adapter index-work -- freed status )
-    2DUP _LIBPIX-ENTER ?DUP IF >R _LIBPA-DROP3 0 R> EXIT THEN
+\ it copies through.  PAGES? lets a round that finds no file to free end by
+\ giving back the pages that wait for both root slots
+\ (_LIBPIX-RECLAIM-LAST).  FREED counts the bytes of the files that went;
+\ NO-SPACE means only current revisions and live texts are left, and no
+\ page waits that the round could give back.
+: _LIBPA-SPACE-RECLAIM
+  ( source-work adapter index-work pages? -- freed status )
+    >R
+    2DUP _LIBPIX-ENTER ?DUP IF R> DROP >R _LIBPA-DROP3 0 R> EXIT THEN
+    R> OVER _LIBPIX.RECLAIM-PAGES !
     ROT OVER _LIBPIX.COPY-WORK !
     0 OVER _LIBPIX.FREED !
     OVER _LIBPA-D.STORE @ PSTORE-READ-ONLY? IF
@@ -8378,9 +8538,18 @@ RECLAIM-RETIRED-MAX OBJS-CHUNK-SIZE _LIBPIX-AGE-ITEM-SIZE / MIN
         0 2 PICK _LIBPIX.POOL-OPEN !
     THEN
     0 2 PICK _LIBPIX.COPY-WORK !
+    0 2 PICK _LIBPIX.RECLAIM-PAGES !
     OVER _LIBPIX.FREED @ >R
     ROT ROT _LIBPIX-LEAVE
     R> SWAP ;
+
+\ A round for a save of the Library's own, which pages can serve.
+: LIBPA-SPACE-RECLAIM  ( source-work adapter index-work -- freed status )
+    -1 _LIBPA-SPACE-RECLAIM ;
+
+\ A round for a save elsewhere on the volume, which only freed files serve.
+: LIBPA-SPACE-RECLAIM-FILES  ( source-work adapter index-work -- freed status )
+    0 _LIBPA-SPACE-RECLAIM ;
 
 \ ---------------------------------------------------------------------
 \ Packing old loose texts
@@ -12182,6 +12351,10 @@ LIBPA-RANGE-ROW-MAX LIBPA-RANGE-ROW-SIZE *
     R@ _LIBPACOM.LOOSE-AGED @
     R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
         _LIBPAR-LOOSE-AGED + !
+    \ The commit that publishes this root keeps the logical generation,
+    \ so the builder's last root page, which it retires, waits.
+    _LIBPAR-F-QUIET-WAITING R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX.PAGE
+        _LIBPAR-FLAGS + !
     0
     BEGIN DUP _LIBPIX-TREE-COUNT < WHILE
         DUP R@ _LIBPACOM.BUILDER-WORK @ _LIBPIX-ROOT

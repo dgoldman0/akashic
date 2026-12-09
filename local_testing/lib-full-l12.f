@@ -8,7 +8,9 @@
 \ file from growing, and with only current revisions left the reclaim
 \ answers NO-SPACE.  With texts in packs, the oldest pack, which holds a
 \ current text, drains into the spare, goes, and a new spare takes its
-\ place.
+\ place, and the drain keeps the logical generation.  With only the pages
+\ upkeep retired left to give back, the round publishes an empty logical
+\ generation and recovers, once.
 
 PROVIDED akashic-library-full-l12-contracts
 
@@ -30,6 +32,7 @@ VARIABLE _LF12-rounds
 VARIABLE _LF12-freed
 VARIABLE _LF12-pages0
 VARIABLE _LF12-pack-a
+VARIABLE _LF12-gen
 
 CREATE _LF12-ops VFS-OPS-SIZE ALLOT
 CREATE _LF12-binding VFS-BINDING-DESC-SIZE ALLOT
@@ -387,6 +390,7 @@ VARIABLE _LF12-walk-last
     _LF12-work _LIBPIX.YOUNGEST-PACK @ _LF12-pack-a @ > _LF12-assert
     _LF12-full
     5 _LF12-edit LIBPA-S-NO-SPACE _LF12-status
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen !
     \ Rounds of the reclaim delete document 2's kept revisions and drain
     \ the oldest pack, whose first record is document 1's current text.
     BEGIN
@@ -397,7 +401,9 @@ VARIABLE _LF12-walk-last
         _LF12-reclaim LIBPA-S-OK _LF12-status _LF12-freed +!
         1 _LF12-rounds +!
     REPEAT
-    ." LIBRARY FULL L12 ROUNDS " _LF12-rounds @ . _LF12-freed @ . CR
+    ." LIBRARY FULL L12 ROUNDS " _LF12-rounds @ . _LF12-freed @ .
+        _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ - .
+        _LF12-work _LIBPIX.QUIET-WAITING @ . CR
     \ The oldest pack drained: document 1's text moved into the spare,
     \ which became the youngest; the pack's file went, and a new spare
     \ took its space.
@@ -417,6 +423,90 @@ VARIABLE _LF12-walk-last
     _LF12-end ;
 
 \ ---------------------------------------------------------------------
+\ Pages upkeep retired
+\ ---------------------------------------------------------------------
+
+CREATE _LF12-coll LIB-COLLECTION-SIZE ALLOT
+CREATE _LF12-coll-out LIBPA-COLLECTION-SIZE ALLOT
+VARIABLE _LF12-coll-n
+
+\ A collection with no members, which only the index's pages hold.
+: _LF12-collect  ( -- status )
+    1 _LF12-coll-n +!
+    _LF12-coll LIBPA-COLLECTION-INIT
+    _LF12-coll LIBC.ID RID-CLEAR
+    _LF12-coll-n @ 0x7000 + _LF12-coll LIBC.ID !
+    _LF12-coll LIBC.OPERATION-KEY RID-CLEAR
+    _LF12-coll-n @ 0x7100 + _LF12-coll LIBC.OPERATION-KEY !
+    1 _LF12-coll LIBC.REVISION !
+    _LF12-work LIBPA-INDEX-MUTATION-SEQUENCE@ 1+
+    DUP _LF12-coll LIBC.MUTATION-SEQUENCE !
+    _LF12-coll LIBC.CREATED-SEQUENCE !
+    0 _LF12-coll LIBC.MEMBER-N !
+    S" c" DUP _LF12-coll LIBC.TITLE-U ! _LF12-coll LIBC.TITLE SWAP MOVE
+    _LF12-coll 0 0 LIBRARY-COLLECTION-REQUEST-SEAL! _LIBCV-S-OK _LF12-status
+    _LF12-coll 0 0 _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@
+    _LF12-coll-out _LF12-adapter _LF12-work LIBPA-COLLECTION-CREATE-EXACT ;
+
+\ Whether both root slots hold logical generation G.
+: _LF12-slots?  ( g -- flag )
+    DUP _LF12-work _LIBPIX.PUBLISHED-LOGICAL @ =
+    SWAP _LF12-work _LIBPIX.OLDER-LOGICAL @ = AND ;
+
+\ Only the current revision is kept and no pack waits for a drain, so the
+\ pages the search merge's steps retired, which wait for the next logical
+\ generation, are all a full volume's round can give back.  The round
+\ publishes an empty generation and a fence commit, so both root slots
+\ hold it, makes the pages reusable, and answers OK with no file freed;
+\ the next round finds nothing waiting, answers NO-SPACE and keeps the
+\ generation.  A save on the full volume then finds its pages without the
+\ file growing, and what it retired a round lets go with a fence commit
+\ alone, which keeps the generation the save published.
+: _LF12-RUN-QUIET  ( -- )
+    _LF12-begin
+    8 4096 _LF12-setup
+    1 _LF12-create LIBPA-S-OK _LF12-status
+    4 1 DO I _LF12-edit LIBPA-S-OK _LF12-status LOOP
+    BEGIN _LF12-reclaim NIP DUP LIBPA-S-OK = WHILE DROP REPEAT
+    LIBPA-S-NO-SPACE _LF12-status
+    1 1 _LF12-kept LIBPA-S-NOT-FOUND _LF12-status
+    _LF12-work LIBPA-SEARCH-PENDING@ 0> _LF12-assert
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen !
+    BEGIN _LF12-work LIBPA-SEARCH-PENDING@ 0> WHILE
+        _LF12-adapter _LF12-work LIBPA-SEARCH-MERGE-STEP
+            LIBPA-S-OK _LF12-status
+    REPEAT
+    \ The merge kept the generation and noted the pages it retired.
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ = _LF12-assert
+    _LF12-work _LIBPIX.QUIET-WAITING @ _LF12-assert
+    _LF12-full
+    _LF12-pages _LF12-pages0 !
+    _LF12-reclaim LIBPA-S-OK _LF12-status 0= _LF12-assert
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ 1+ = _LF12-assert
+    _LF12-gen @ 1+ _LF12-slots? _LF12-assert
+    _LF12-work _LIBPIX.QUIET-WAITING @ 0= _LF12-assert
+    _LF12-work _LIBPIX.RECLAIM RECLAIM-REUSABLE-COUNT@
+        _LF12-work _LIBPIX-POOL-PAGES > _LF12-assert
+    _LF12-reclaim LIBPA-S-NO-SPACE _LF12-status 0= _LF12-assert
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ 1+ = _LF12-assert
+    \ A save on the full volume finds its pages without the file growing.
+    0 _LF12-coll-n !
+    _LF12-collect LIBPA-S-OK _LF12-status
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ 2 + = _LF12-assert
+    _LF12-pages _LF12-pages0 @ = _LF12-assert
+    _LF12-work LIBPA-INDEX-COLLECTION-COUNT@ 1 = _LF12-assert
+    \ What the save retired waits for one more commit, which a round makes
+    \ without a generation; then nothing waits.
+    _LF12-reclaim LIBPA-S-OK _LF12-status 0= _LF12-assert
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ 2 + = _LF12-assert
+    _LF12-gen @ 2 + _LF12-slots? _LF12-assert
+    _LF12-reclaim LIBPA-S-NO-SPACE _LF12-status 0= _LF12-assert
+    _LF12-work LIBPA-INDEX-LOGICAL-GENERATION@ _LF12-gen @ 2 + = _LF12-assert
+    _LF12-pages _LF12-pages0 @ = _LF12-assert
+    _LF12-cold-open LIBPA-S-OK _LF12-status
+    _LF12-end ;
+
+\ ---------------------------------------------------------------------
 \ Another save on the volume
 \ ---------------------------------------------------------------------
 
@@ -426,7 +516,8 @@ CREATE _LF12-repl VREPL-SIZE ALLOT
 CREATE _LF12-other _LF12-other-u ALLOT
 VARIABLE _LF12-nospc
 
-: _LF12-hook-run  ( context -- freed status ) DROP _LF12-reclaim ;
+: _LF12-hook-run  ( context -- freed status )
+    DROP _LF12-source _LF12-adapter _LF12-work LIBPA-SPACE-RECLAIM-FILES ;
 
 \ A file another applet saves through a checked replacement finds the
 \ volume full: the volume's reclaim runs the Library's hook, which frees

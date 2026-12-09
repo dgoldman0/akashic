@@ -422,7 +422,11 @@ reusable pages back for later transactions sets a floor with
 `RECLAIM-TX-FLOOR!`: while no more pages than the floor are reusable,
 allocation in that transaction, its bucket pages included, takes the
 high-water id, and a step promotes until the floor plus its requested count
-are reusable. Each transaction begins at a floor of zero.
+are reusable. A transaction at a lower floor, which may spend the pages kept
+back, states with `RECLAIM-TX-REFILL!` how many its steps make reusable for
+the transactions after it: a step promotes until the higher of the floor and
+the refill, plus its requested count, are reusable. Each transaction begins
+at a floor and a refill of zero.
 
 ```forth
 RECLAIM-STATE-INIT
@@ -433,6 +437,7 @@ RECLAIM-AUDIT-CURRENT
 RECLAIM-TX-BEGIN
 RECLAIM-TX-GENERATIONS!
 RECLAIM-TX-FLOOR!
+RECLAIM-TX-REFILL!
 RECLAIM-TX-ROOM?
 RECLAIM-CLAIM-HIGH-WATER
 RECLAIM-ALLOCATE

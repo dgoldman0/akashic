@@ -121,12 +121,13 @@ publication advances the logical generation. Pages the mutation issued and
 replaced are free at once, since no durable root names them; pages from
 before it that it replaced become reusable once both root slots hold its
 logical generation, and each staged step makes such pages reusable before the
-file grows. Upkeep's commits, packing, settling and the search merge's
-steps, change no row a reader sees and keep the logical generation, so the
-pages they replace wait for the next client mutation to publish one. The
-page file therefore grows with what the corpus keeps, one mutation's working
-pages and the pages upkeep replaced since the last client mutation, not with
-every save. This avoids both corpus-proportional memory and an arbitrary
+file grows. Upkeep's commits, packing, settling, draining and the search
+merge's steps, change no row a reader sees and keep the logical generation,
+so the pages they replace wait for the next client mutation to publish one,
+or on a full volume for the reclaim round to. The page file therefore grows
+with what the corpus keeps, one mutation's working pages and the pages
+upkeep replaced since the last client mutation, not with every save. This
+avoids both corpus-proportional memory and an arbitrary
 fixed mutation row limit.
 
 ## Durable owner
@@ -186,12 +187,23 @@ youngest, the pack waits in `pending` like a loose text, and a new spare
 takes the space it freed. A delta pack goes as soon as none of its records is
 named, with nothing to copy. Each of the
 reclaim's commits is one transaction whose pages come from a pool of
-reusable pages that ordinary commits leave alone, 5(2H+1)+20 pages at the
+reusable pages that ordinary commits leave alone, 5(2H+1)+30 pages at the
 tallest tree's height H, and from pages earlier commits retired, so the
-reclaim runs on a volume without a free block. The service runs a save
-again after each round that freed files, and answers Storage full
-(`LIBRARY-SERVICE-S-NO-SPACE`) once only current revisions and live texts
-are left.
+reclaim runs on a volume without a free block. A drain changes nothing a
+reader sees and keeps the logical generation. Pages that commits keeping the
+generation retired wait until both root slots hold the next one, so when a
+batch finds no room, or no batch is left, the round publishes what lets the
+slots pass every waiting page: a fence commit, preceded by an empty logical
+generation when upkeep has committed since the last one. Every commit's
+reclaim steps make pages a fence has passed reusable until the pool and a
+step's batch are, the round's commits too, and once no batch is left the
+round commits such steps alone until no page waiting is due; it answers OK
+only when more pages are then reusable than the pool and than before. A
+client that passes back the generation its last call reported therefore
+meets CONFLICT after a full volume's round only when that round had to
+publish one. The service runs a save again after each round that freed
+files or pages, and answers Storage full (`LIBRARY-SERVICE-S-NO-SPACE`) once
+only current revisions and live texts are left.
 
 Packing turns old loose texts into deltas. A loose text that only kept
 revisions no longer current name waits for a packing run in a candidate row of

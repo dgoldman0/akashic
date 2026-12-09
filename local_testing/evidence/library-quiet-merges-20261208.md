@@ -110,3 +110,57 @@ The round's age and drain batches publish one, so a round that has kept
 revisions to let go or a pack to drain frees them; a round with neither
 answers NO-SPACE while they wait. Packing and settling have had the same
 property since they began publishing quietly.
+
+## Later the same day: the full volume's round publishes the generation
+
+The waiting pages above were the cost of quiet upkeep on a full volume.
+The round now ends, once no batch is left, by letting both root slots pass
+the pages that wait for them: a fence commit after a commit that published
+a generation, and an empty logical generation followed by a fence commit
+when upkeep has committed since the last one (the root's QUIET-WAITING
+flag). A batch that finds no room partway through a round uses the same
+fence before it runs again, so drains now keep the generation too.
+
+`_LF12-RUN-QUIET` in `local_testing/lib-full-l12.f` sets up the case: a
+Library whose kept revisions rounds have already let go and whose search
+runs the merge has folded, quietly, on a volume then made full.
+
+The first version of the round stopped there, and the case showed that
+letting both slots pass the pages is not enough on a full volume. A debug
+copy of the contract printed the reclaim state before the save: 40 pages
+reusable, 41 retired and due, and a pool of 45, which ordinary commits
+keep. A reclaim step makes due pages reusable by writing a bucket page,
+and that page, like every page an ordinary commit takes, comes from the
+reusable ones only above the floor; at or below it, it takes the
+high-water id, which a full volume cannot give. The save's step promoted
+nothing, and the save answered NO-SPACE.
+
+Reclaim transactions therefore state a refill besides the floor
+(`RECLAIM-TX-REFILL!`, `docs/persistence/storage.md`): steps promote until
+the higher of the two, plus a step's batch, are reusable, while allocation
+keeps only the floor. Every Library commit sets the refill to the pool, so
+the round's commits, which may spend the pool, ready its replacement as
+the fence passes; and once no batch is left the round commits reclaim
+steps alone, rotating pending buckets and promoting due pages, until no
+waiting page is due. It answers OK only when more pages are then reusable
+than the pool and than before, so a save that cannot fit ends in NO-SPACE
+instead of running rounds without end.
+
+With that, the debug copy showed 66 pages reusable after the round (pool
+45). The save took 8 of them without the page file growing, and the next
+round, which needed only a fence commit for the pages the save retired,
+made 10 more reusable and kept the generation. The contract asserts that
+the round answers OK with no file freed, publishes one generation that
+both root slots then hold, clears the flag and leaves more pages reusable
+than the pool; that the round after it answers NO-SPACE and keeps the
+generation; that the save then succeeds with the page file unchanged; and
+that the round after the save answers OK, keeps the generation the save
+published, and the one after that answers NO-SPACE. A second save in the
+debug copy needed more pages than the pool left and answered NO-SPACE
+after one more round: on this page file of 103 pages the pool of 45 is a
+large share, and the pool then decides, not the round. The contract makes
+one save.
+
+`test_persistence_reclaim.py` checks the refill on its own: with as many
+pages reusable as a step requests, a step at a floor of zero moves none,
+and with a refill above that it promotes a page a fence passed.

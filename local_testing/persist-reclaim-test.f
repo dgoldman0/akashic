@@ -2162,12 +2162,35 @@ VARIABLE _RCC-moved
     _RCC-rwork RECLAIM-WORK-REUSABLE@ _RCC-moved @ 1- = _RB-a
     _RCC-abort ;
 
+\ A refill above the floor keeps a step promoting for later transactions:
+\ with as many pages reusable as a step requests, a step at a floor of
+\ zero moves none, and one whose refill is higher moves a page a fence
+\ passed.  The rotation before them takes new pages, under a floor that
+\ keeps every reusable one.
+: _RCC-refill-contract  ( -- )
+    _RCC-reclaim RECLAIM-RETIRED-COUNT@ 0> _RB-a
+    9 8 _RCC-begin
+    _RCC-rwork RECLAIM-WORK-REFILL@ 0= _RB-a
+    -1 _RCC-rwork RECLAIM-TX-REFILL! PERSIST-S-INVALID _RB-s
+    _RCC-rwork RECLAIM-WORK-REUSABLE@ DUP 0> _RB-a _RCC-moved !
+    _RCC-moved @ _RCC-rwork RECLAIM-TX-FLOOR! PERSIST-S-OK _RB-s
+    BEGIN _RCC-rwork RECLAIM-ROTATION-DUE? WHILE
+        1 _RCC-rwork RECLAIM-STEP PERSIST-S-OK _RB-s DROP
+    REPEAT
+    0 _RCC-rwork RECLAIM-TX-FLOOR! PERSIST-S-OK _RB-s
+    1 _RCC-rwork RECLAIM-STEP PERSIST-S-OK _RB-s 0= _RB-a
+    _RCC-moved @ 1+ _RCC-rwork RECLAIM-TX-REFILL! PERSIST-S-OK _RB-s
+    _RCC-rwork RECLAIM-WORK-REFILL@ _RCC-moved @ 1+ = _RB-a
+    1 _RCC-rwork RECLAIM-STEP PERSIST-S-OK _RB-s 1 = _RB-a
+    _RCC-abort ;
+
 : _RB-caller-space  ( -- )
     _RCC-setup
     _RCC-fence-contract
     _RCC-space-contract
     _RCC-free-contract
     _RCC-floor-contract
+    _RCC-refill-contract
     _RB-stack ;
 
 : _PRC-RUN  ( -- )

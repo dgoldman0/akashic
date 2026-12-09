@@ -300,7 +300,8 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
 8 _RCW-TAG + CONSTANT _RCW-FENCE
 8 _RCW-FENCE + CONSTANT _RCW-CALLER
 8 _RCW-CALLER + CONSTANT _RCW-FLOOR
-8 _RCW-FLOOR + CONSTANT RECLAIM-WORK-SIZE
+8 _RCW-FLOOR + CONSTANT _RCW-REFILL
+8 _RCW-REFILL + CONSTANT RECLAIM-WORK-SIZE
 
 : _RCW.MAGIC            ( work -- a ) _RCW-MAGIC + ;
 : _RCW.SELF             ( work -- a ) _RCW-SELF + ;
@@ -315,6 +316,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
 : _RCW.FENCE            ( work -- a ) _RCW-FENCE + ;
 : _RCW.CALLER           ( work -- a ) _RCW-CALLER + ;
 : _RCW.FLOOR            ( work -- a ) _RCW-FLOOR + ;
+: _RCW.REFILL           ( work -- a ) _RCW-REFILL + ;
 
 \ The generation this transaction's retirements wait for.
 : _RCW-TAG@  ( work -- generation )
@@ -537,6 +539,21 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
 \ The reusable pages this transaction's allocation leaves alone.
 : RECLAIM-WORK-FLOOR@  ( reclaim-work -- count|-1 )
     DUP RECLAIM-WORK-VALID? IF _RCW.FLOOR @ ELSE DROP -1 THEN ;
+
+\ The reusable pages this transaction's steps promote for later ones.
+: RECLAIM-WORK-REFILL@  ( reclaim-work -- count|-1 )
+    DUP RECLAIM-WORK-VALID? IF _RCW.REFILL @ ELSE DROP -1 THEN ;
+
+\ Whether this transaction's next step would rotate pending buckets into
+\ the queue promotion takes from, which no bucket waits in yet: pending
+\ buckets wait, or a rotation is under way.  Promotion takes only from that
+\ queue, so pages a fence has passed become reusable only after it.
+: RECLAIM-ROTATION-DUE?  ( reclaim-work -- flag )
+    DUP RECLAIM-WORK-VALID? 0= IF DROP 0 EXIT THEN
+    _RCW.STATE
+    DUP _RCS.OUT-HEAD @ -1 <> IF DROP 0 EXIT THEN
+    DUP _RCS.ROTATING @ IF DROP -1 EXIT THEN
+    _RCS.IN-HEAD @ -1 <> ;
 
 : RECLAIM-REUSABLE-COUNT@  ( reclaim -- count|-1 )
     DUP RECLAIM-VALID? IF _RCL.STATE _RCS.REUSABLE-COUNT @ ELSE DROP -1 THEN ;
@@ -1955,6 +1972,7 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     0 R@ _RCW.TAG !
     0 R@ _RCW.FENCE !
     0 R@ _RCW.FLOOR !
+    0 R@ _RCW.REFILL !
     2 PICK PSTORE-CURRENT-ROOT@ PROOTV.PAGE-COUNT @ DUP
         R@ _RCW.BASE-PAGE-COUNT !
     2 PICK PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @ OVER -
@@ -2375,6 +2393,22 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
     THEN
     _RCW.FLOOR ! PERSIST-S-OK ;
 
+\ Promote for PAGES reusable pages the caller's later transactions keep,
+\ where this transaction's floor is lower: a step promotes until PAGES
+\ plus its requested count are reusable, while allocation leaves only the
+\ floor alone.  A transaction that may spend the pages kept for later ones
+\ thus readies the pages that replace them as their fence passes.  Each
+\ transaction begins at zero.
+: RECLAIM-TX-REFILL!  ( pages reclaim-work -- status )
+    DUP RECLAIM-WORK-VALID? 0= IF 2DROP PERSIST-S-INVALID EXIT THEN
+    DUP DUP _RCW.STORE @ 2 PICK _RCW.PSTORE-WORK @
+        _RCW-ACTIVE? 0= IF 2DROP PERSIST-S-BUSY EXIT THEN
+    OVER 0< IF 2DROP PERSIST-S-INVALID EXIT THEN
+    OVER RECLAIM-MAX-BATCH _RECLAIM-ADD? NIP 0= IF
+        2DROP PERSIST-S-INVALID EXIT
+    THEN
+    _RCW.REFILL ! PERSIST-S-OK ;
+
 : RECLAIM-RETIRE-BATCH  ( page-ids-a count reclaim-work -- status )
     DUP RECLAIM-WORK-VALID? 0= IF
         _RECLAIM-DROP3 PERSIST-S-INVALID EXIT
@@ -2681,10 +2715,13 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
             DROP R> DROP 0 PERSIST-S-CORRUPT EXIT
         THEN
     THEN
-    \ Treat requested, above the transaction's floor, as a ready-population
-    \ low-water as well as the maximum number of ids moved by this call.  A partial ready bucket must not stall
-    \ maintenance while one new pending bucket is finalized per transaction.
-    R@ _RCW.STATE _RCS.REUSABLE-COUNT @ OVER R@ _RCW.FLOOR @ + >= IF
+    \ Treat requested, above the transaction's floor or the refill when
+    \ that is higher, as a ready-population low-water as well as the
+    \ maximum number of ids moved by this call.  A partial ready bucket
+    \ must not stall maintenance while one new pending bucket is finalized
+    \ per transaction.
+    R@ _RCW.STATE _RCS.REUSABLE-COUNT @ OVER
+        R@ _RCW.FLOOR @ R@ _RCW.REFILL @ MAX + >= IF
         DROP R> DROP 0 PERSIST-S-OK EXIT
     THEN
     R@ _RCW.STATE _RCS.OUT-HEAD @ DUP 0< IF

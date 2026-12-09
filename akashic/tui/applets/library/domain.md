@@ -157,10 +157,20 @@ and it holds dead records or claimed space past its length, the texts
 something still names are copied into the spare pack, which becomes the youngest, the pack waits in `pending` like
 a loose text, and a new spare takes the space it freed. Each of the
 reclaim's commits is one transaction whose pages come from a pool of
-reusable pages that ordinary commits leave alone, 5(2H+1)+20 pages at the
+reusable pages that ordinary commits leave alone, 5(2H+1)+30 pages at the
 tallest tree's height H, and from pages earlier commits retired, so the
-reclaim runs on a volume without a free block. The service runs a save
-again after each round that freed files, and answers Storage full
+reclaim runs on a volume without a free block. Draining keeps the logical
+generation, as the rest of upkeep does. When a batch finds no room, or no
+batch is left, the round lets both root slots pass the pages that wait for
+them: a fence commit, preceded by an empty logical generation when upkeep
+has committed since the last one (the root's QUIET-WAITING flag), so a
+client meets CONFLICT after a round only when the round had to publish one.
+Every commit's reclaim steps promote pages a fence has passed until the pool
+and a step's batch are reusable (`RECLAIM-TX-REFILL!`), the round's commits
+too, and once no batch is left the round commits such steps alone until no
+waiting page is due; it answers OK only when more pages are then reusable
+than the pool and than before. The service runs a save again after each
+round that freed files or pages, and answers Storage full
 (`LIBRARY-SERVICE-S-NO-SPACE`) once only current revisions and live texts
 are left.
 
@@ -210,10 +220,11 @@ for the next logical generation to reach both root slots, pages the
 mutation itself issued and replaced are free at once, and each staged step
 takes one reclaim step that makes fenced pages reusable before the file
 grows, so pages are reused rather than appended. There is no arbitrary fixed
-row-count staging limit. Upkeep's commits, packing, settling and the search
-merge's steps, change no row a reader sees and publish without a new logical
-generation, so upkeep never moves the generation a client holds as its
-optimistic lock; what they retire waits for the next client mutation.
+row-count staging limit. Upkeep's commits, packing, settling, draining and
+the search merge's steps, change no row a reader sees and publish without a
+new logical generation, so upkeep never moves the generation a client holds
+as its optimistic lock; what they retire waits for the next client mutation,
+or on a full volume for the generation the reclaim round publishes.
 
 Other bounded surfaces remain intentional:
 
