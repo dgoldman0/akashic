@@ -67,6 +67,14 @@ then publishes a head that names its digest, so every change to the rules is
 a new head revision, and a record changed beside the head is refused. Desk
 loads the policy when it activates the Practice and says when it has none.
 
+The head's manifest root pins the Practice's manifest the same way, in
+`/practice-manifest-a.bin` and `/practice-manifest-b.bin`
+([practice-manifest.md](practice-manifest.md)): the residents Desk runs, in
+order, with the shell roles each may take, and the lenses the Practice opens
+or offers. A component's resident runs only when the manifest names it
+([resident.md](resident.md)). Both records' slots are stores of
+`runtime/vfs-practice-record.f`, bound to each record's kind.
+
 The store delegates only two-slot generation ordering and inactive publication
 to `utils/generation-pair.f`. Practice still owns its exact record bytes,
 paths, semantic head validation, status translation, fallback evidence, and

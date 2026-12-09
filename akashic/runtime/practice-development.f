@@ -24,10 +24,15 @@
 \  - Daybook as the source of scheduled work, and the Agent as the
 \    handler of scheduled Agent runs.
 \
-\  PRACTICE-DEV-PROVISION writes the policy into its first slot and then
-\  the head that pins it.  It leaves a home that holds either head slot as
-\  it is, so a damaged Practice stays Desk's recovery work, and it leaves
-\  a home that is not there, which is not blank media.
+\  Its manifest runs one resident, Daybook's, which keeps the Daybook
+\  document and the reminders and may show a notice.  It names no lens
+\  yet: the image's boot still queues the configuration's applets.
+\
+\  PRACTICE-DEV-PROVISION writes the policy and the manifest into their
+\  first slots and then the head that pins both.  It leaves a home that
+\  holds either head slot as it is, so a damaged Practice stays Desk's
+\  recovery work, and it leaves a home that is not there, which is not
+\  blank media.
 \ =====================================================================
 
 PROVIDED akashic-runtime-pdev
@@ -36,6 +41,8 @@ REQUIRE practice-head.f
 REQUIRE vfs-practice-head.f
 REQUIRE practice-policy.f
 REQUIRE vfs-practice-policy.f
+REQUIRE practice-manifest.f
+REQUIRE vfs-practice-manifest.f
 REQUIRE ../interop/resource.f
 REQUIRE ../interop/scheduled-action.f
 REQUIRE ../utils/fs/places.f
@@ -44,6 +51,7 @@ REQUIRE ../utils/fs/places.f
 1 CONSTANT PDEV-S-POLICY      \ the policy did not build
 2 CONSTANT PDEV-S-STORE       \ the policy's slot refused it
 3 CONSTANT PDEV-S-HEAD        \ the head's slots refused it
+4 CONSTANT PDEV-S-MANIFEST    \ the manifest did not build
 
 CREATE _PDEV-BUILDER-RAW PPB-SIZE 7 + ALLOT
 : _PDEV-BUILDER  ( -- a ) _PDEV-BUILDER-RAW 7 + -8 AND ;
@@ -202,16 +210,31 @@ PPOL-EFFECTS-ALLOWED CONSTANT _PDEV-E-ASSIST
     _PDEV-BUILDER PPB-BUILD >R DROP R>
     _PDEV-BUILDER PPB-FREE ;
 
+CREATE _PDEV-MANIFEST-B-RAW PMB-SIZE 7 + ALLOT
+: _PDEV-MANIFEST-B  ( -- a ) _PDEV-MANIFEST-B-RAW 7 + -8 AND ;
+
+\ The development Practice's manifest record, allocated, or 0 with the
+\ builder's refusal.
+: PRACTICE-DEV-MANIFEST  ( -- record status )
+    _PDEV-MANIFEST-B PMB-INIT
+    S" org.akashic.daybook" RES-ROLE-NOTICE _PDEV-MANIFEST-B PMB-RESIDENT+
+    ?DUP IF _PDEV-MANIFEST-B PMB-FREE 0 SWAP EXIT THEN
+    _PDEV-MANIFEST-B PMB-BUILD >R DROP R>
+    _PDEV-MANIFEST-B PMB-FREE ;
+
 CREATE _PDEV-HEAD-RAW PHEAD-SIZE 7 + ALLOT
 : _PDEV-HEAD  ( -- a ) _PDEV-HEAD-RAW 7 + -8 AND ;
 CREATE _PDEV-OUT-RAW PHEAD-SIZE 7 + ALLOT
 : _PDEV-OUT  ( -- a ) _PDEV-OUT-RAW 7 + -8 AND ;
 CREATE _PDEV-HEADS-RAW PHEADVFS-SIZE 7 + ALLOT
 : _PDEV-HEADS  ( -- a ) _PDEV-HEADS-RAW 7 + -8 AND ;
-CREATE _PDEV-POLICIES-RAW PPOLVFS-SIZE 7 + ALLOT
+CREATE _PDEV-POLICIES-RAW PRECVFS-SIZE 7 + ALLOT
 : _PDEV-POLICIES  ( -- a ) _PDEV-POLICIES-RAW 7 + -8 AND ;
+CREATE _PDEV-MANIFESTS-RAW PRECVFS-SIZE 7 + ALLOT
+: _PDEV-MANIFESTS  ( -- a ) _PDEV-MANIFESTS-RAW 7 + -8 AND ;
 VARIABLE _PDEV-HOME
 VARIABLE _PDEV-RECORD
+VARIABLE _PDEV-MANIFEST
 
 : _PDEV-SLOT?  ( path-a path-u -- flag )
     VFS-FF-READ _PDEV-HOME @ PLACE-OPEN IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
@@ -219,12 +242,13 @@ VARIABLE _PDEV-RECORD
 : _PDEV-ID!  ( value id -- ) DUP RID-CLEAR ! ;
 
 : _PDEV-FAIL  ( status -- status )
-    _PDEV-RECORD @ PPOL-FREE 0 _PDEV-RECORD ! ;
+    _PDEV-RECORD @ PPOL-FREE 0 _PDEV-RECORD !
+    _PDEV-MANIFEST @ PMAN-FREE 0 _PDEV-MANIFEST ! ;
 
 \ Writes the development Practice into SET's home when that home is
-\ there and holds neither head slot: the policy into its first slot, then
-\ the head that pins its digest.  PDEV-S-OK when it wrote it or left the
-\ home as it was.
+\ there and holds neither head slot: the policy and the manifest into
+\ their first slots, then the head that pins their digests.  PDEV-S-OK
+\ when it wrote it or left the home as it was.
 : PRACTICE-DEV-PROVISION  ( set -- status )
     DUP 0= IF DROP PDEV-S-OK EXIT THEN
     PLSET-HOME DUP 0= IF DROP PDEV-S-OK EXIT THEN
@@ -233,10 +257,18 @@ VARIABLE _PDEV-RECORD
     S" /practice-head-a.bin" _PDEV-SLOT?
     S" /practice-head-b.bin" _PDEV-SLOT? OR IF PDEV-S-OK EXIT THEN
     PRACTICE-DEV-POLICY IF DROP PDEV-S-POLICY EXIT THEN _PDEV-RECORD !
+    PRACTICE-DEV-MANIFEST IF DROP PDEV-S-MANIFEST _PDEV-FAIL EXIT THEN
+    _PDEV-MANIFEST !
     _PDEV-HOME @ _PDEV-POLICIES PPOLVFS-INIT IF
         PDEV-S-STORE _PDEV-FAIL EXIT
     THEN
-    _PDEV-RECORD @ _PDEV-POLICIES PPOLVFS-SAVE IF
+    _PDEV-RECORD @ _PDEV-POLICIES PRECVFS-SAVE IF
+        PDEV-S-STORE _PDEV-FAIL EXIT
+    THEN
+    _PDEV-HOME @ _PDEV-MANIFESTS PMANVFS-INIT IF
+        PDEV-S-STORE _PDEV-FAIL EXIT
+    THEN
+    _PDEV-MANIFEST @ _PDEV-MANIFESTS PRECVFS-SAVE IF
         PDEV-S-STORE _PDEV-FAIL EXIT
     THEN
     _PDEV-HOME @ _PDEV-HEADS PHEADVFS-INIT PHEADVFS-S-OK <> IF
@@ -249,7 +281,9 @@ VARIABLE _PDEV-RECORD
     1 _PDEV-HEAD PHEAD.ID _PDEV-ID!
     2 _PDEV-HEAD PHEAD.CURRENT-ROOT _PDEV-ID!
     _PDEV-RECORD @ _PDEV-HEAD PHEAD.GRANT-ROOT PPOL-DIGEST
+    _PDEV-MANIFEST @ _PDEV-HEAD PHEAD.MANIFEST-ROOT PMAN-DIGEST
     _PDEV-RECORD @ PPOL-FREE 0 _PDEV-RECORD !
+    _PDEV-MANIFEST @ PMAN-FREE 0 _PDEV-MANIFEST !
     _PDEV-HEAD _PDEV-HEADS PHEADVFS-REINITIALIZE PHEADVFS-S-OK <> IF
         PDEV-S-HEAD EXIT
     THEN

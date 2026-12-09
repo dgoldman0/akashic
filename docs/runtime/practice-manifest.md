@@ -1,0 +1,61 @@
+# A Practice's manifest
+
+A Practice's manifest names the components it runs: the
+[residents](resident.md) Desk opens before any lens, in order, each with the
+shell roles it may take, and the lenses the Practice opens or offers. The
+head's manifest root (`PHEAD.MANIFEST-ROOT`) pins the record's exact bytes
+by their SHA3-256 digest, so one head names one manifest, as its grant root
+names one [policy](practice-policy.md).
+
+## The record
+
+`runtime/practice-manifest.f` defines it. The record is pointer-free: a
+header of cells (magic, format, size, each table's count and the string
+area's size), the residents' table, the lenses' table and a string area
+that entries name by offset and length. Both entries are a component id and
+a cell:
+
+| Table | Cell |
+|---|---|
+| `PMAN-RESIDENTS` | The shell roles (`RES-ROLE-NOTICE`, `-STATUS`, `-PROMPT`, `-FOCUS`) |
+| `PMAN-LENSES` | How the Practice uses the lens: `PMAN-LENS-F-ENTRY`, opened when Desk starts, and `PMAN-LENS-F-OFFER`, offered in the launcher |
+
+`PMAN-VALID? ( record size -- flag )` checks a record whole: its header and
+sizes, every string a nonempty UTF-8 string in the string area, known roles
+and lens uses, a lens used some way, no component twice in a table, and at
+most one resident holding the quick prompt. A builder (`PMB`) collects a
+description, borrowing its strings (`PMB-RESIDENT+`, `PMB-LENS+`), and
+`PMB-BUILD` encodes it into one allocated record and checks it.
+`PMAN-RESIDENT? ( component-a component-u record -- roles flag )` answers
+whether the manifest runs a component's resident and with which roles.
+
+The lenses' table holds the entry lenses release plan Part 5a names. Desk
+does not read it yet: the image's boot still queues the configuration's
+applets until enrollment writes each image's own Practice.
+
+## Its two slots
+
+`runtime/vfs-practice-manifest.f` keeps the record in
+`/practice-manifest-a.bin` and `/practice-manifest-b.bin` beside the head,
+as a store of [vfs-practice-record.f](../../akashic/runtime/vfs-practice-record.f)
+bound to the manifest's kind (`PMANVFS-INIT`). The policy's slots use the
+same store with the policy's kind: a load accepts only a slot whose record
+has the pinned digest and passes the record's validator, and a save writes
+the slot the accepted record is not in, under the next generation, before
+the caller publishes a head that names its digest.
+
+## When Desk has none
+
+Desk loads the manifest when it activates the Practice, beside the policy,
+and keeps it as `DESK-PRACTICE-MANIFEST`. When the head names no manifest,
+or no slot holds the record it names whole, Desk runs no resident and its
+status field reads `[Practice: manifest]`; recovery, fallback and a missing
+policy, which come first, say so instead.
+
+## The development Practice
+
+Development images provision the development Practice
+(`runtime/practice-development.f`) until enrollment writes each image's own.
+Its manifest runs one resident, Daybook's, with the notice role, and names
+no lens. `PRACTICE-DEV-PROVISION` writes the policy and the manifest into
+their first slots and then the head that pins both.

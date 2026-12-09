@@ -158,9 +158,16 @@ the caller can ask again with room for it.
 
 Desk fills a client record (`SDSP-CLIENT-SIZE`) with
 `SDSP-CLIENT-INIT ( context client -- )` and the `SDSP-C.` word fields, and
-gives it to Daybook's service. Each word answers `SDSP-S-UNAVAILABLE` when
-the client is missing, damaged, or lacks that word. Desk's
-[broker](../tui/applets/desk/schedule-broker.md) fills it.
+lends it to the sources of scheduled work its Practice names; Daybook's
+resident gives it to Daybook's service. Each word answers
+`SDSP-S-UNAVAILABLE` when the client is missing, damaged, or lacks that
+word. Desk's [broker](../tui/applets/desk/schedule-broker.md) fills it.
+
+The source gives the client one word back: `SDSP-LABEL! ( xt context
+client -- )` names its label word `( rid context -- address length )`,
+which `SDSP-LABEL ( rid client -- address length )` calls to name a
+schedule, 0 0 when the source gave none, so that Desk's screens name the
+permission granted for it. `0 0 client SDSP-LABEL!` withdraws it.
 
 | Word | Effect | Answers |
 |---|---|---|

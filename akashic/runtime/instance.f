@@ -13,7 +13,7 @@ PROVIDED akashic-runtime-instance
 2 CONSTANT COMP-E-NOMEM
 3 CONSTANT COMP-E-INIT
 
-\ Component descriptor, 16 cells / 128 bytes.
+\ Component descriptor, 17 cells / 136 bytes.
   0 CONSTANT _CD-MAGIC
   8 CONSTANT _CD-ABI
  16 CONSTANT _CD-SIZE
@@ -30,7 +30,8 @@ PROVIDED akashic-runtime-instance
 104 CONSTANT _CD-INTENTS-N
 112 CONSTANT _CD-FLAGS
 120 CONSTANT _CD-PLACE-NEEDS         \ PLACES-NEED- bits (utils/fs/places.f)
-128 CONSTANT COMP-DESC
+128 CONSTANT _CD-RESIDENT            \ resident record (runtime/resident.f) or 0
+136 CONSTANT COMP-DESC
 
 : COMP.MAGIC          ( desc -- a ) _CD-MAGIC + ;
 : COMP.ABI            ( desc -- a ) _CD-ABI + ;
@@ -51,6 +52,10 @@ PROVIDED akashic-runtime-instance
 \ bits that utils/fs/places.f defines.  0, the default, asks for nothing
 \ beyond the origin's shipped files.
 : COMP.PLACE-NEEDS    ( desc -- a ) _CD-PLACE-NEEDS + ;
+\ The code the component runs while its host runs, lens open or not: a
+\ resident record (runtime/resident.f), or 0 for none.  The Practice's
+\ manifest decides whether it runs.
+: COMP.RESIDENT       ( desc -- a ) _CD-RESIDENT + ;
 
 : COMP-DESC-INIT  ( desc -- )
     DUP COMP-DESC 0 FILL
@@ -150,6 +155,27 @@ VARIABLE _CIN-SIZE
         IF _CINST-RELEASE-PARTIAL 0 COMP-E-INIT EXIT THEN
     THEN
     _CIN-INST @ 0 ;
+
+\ An instance of DESC over STATE, which its caller allocated and owns: no
+\ state is allocated and the descriptor's state words do not run.  A host
+\ gives one to code of the component that is not its lens, such as its
+\ resident, so that it looks services up as the component.
+: CINST-NEW-OVER  ( desc state -- inst ior )
+    OVER COMP-DESC-VALID? 0= IF 2DROP 0 COMP-E-BAD-DESC EXIT THEN
+    COMP-INST ALLOCATE IF 2DROP DROP 0 COMP-E-NOMEM EXIT THEN
+    DUP COMP-INST 0 FILL
+    TUCK CINST.STATE !
+    TUCK CINST.DESC !
+    _CINST-NEXT-ID @ OVER CINST.ID !
+    _CINST-NEXT-ID @ OVER CINST.GENERATION !
+    1 _CINST-NEXT-ID +!
+    1 OVER CINST.REVISION !
+    0 ;
+
+\ Free an instance CINST-NEW-OVER made, leaving its state to its owner.
+: CINST-FREE-OVER  ( inst -- )
+    DUP 0= IF DROP EXIT THEN
+    DUP COMP-INST 0 FILL FREE ;
 
 : CINST-FREE  ( inst -- )
     DUP 0= IF DROP EXIT THEN

@@ -1,12 +1,13 @@
 # Daybook shared document owner
 
 `akashic/tui/applets/daybook/shared-document.f` is the bounded concrete owner for the
-canonical `/daybook.md` text document. Desk hosts it during a healthy Practice
-activation and exposes its owner-lent resource offer to Daybook and Pad
-sessions. The offer carries that exact RID and its neutral resource-owner pool;
-Desk does not publish a separate global pool service. Hosting is lifecycle
-composition: Daybook remains the semantic owner, and Desk does not acquire
-document policy or content authority.
+canonical `/daybook.md` text document. Daybook's
+[resident](../../../runtime/resident.md) (`resident.f`) activates it while
+Desk runs a healthy Practice and exports its owner-lent resource offer to
+Daybook and Pad sessions. The offer carries that exact RID and its neutral
+resource-owner pool; Desk does not publish a separate global pool service.
+Desk hosts the resident generically: Daybook remains the semantic owner, and
+Desk does not acquire document policy or content authority.
 
 Gate 2C relocated the unchanged concrete policy into the Daybook domain. It
 preserved the path, bytes, RID, `SDOC-*` public words, descriptor/capability

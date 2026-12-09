@@ -1,15 +1,15 @@
 # Held files
 
-`akashic/utils/fs/held-files.f` records which file keeps each document that
-Desk hosts for one applet and lends to others. Daybook's document is the one
-such document today: Daybook's owner keeps it in a file of its home, and Pad
-edits it through the owner's service. Desk fills a table here from what each
-owner says of its own file and lends the table under the service id
-`org.akashic.fs.held`. An applet about to open or write a file by its path asks
-the table first. A held file is reached through its owner's service, by the
-document's identity, and is never written directly, so no applet spells
-another applet's file. The places design gives the reason:
-[places.md](places.md), "Who may write a file".
+`akashic/utils/fs/held-files.f` records which file keeps each document that an
+owner holds for one applet and lends to others. Daybook's document is the one
+such document today: the owner Daybook's resident runs keeps it in a file of
+Daybook's home, and Pad edits it through the owner's service. Desk keeps a
+table here, filled from what each owner says of its own file, and lends the
+table under the service id `org.akashic.fs.held`. An applet about to open or
+write a file by its path asks the table first. A held file is reached through
+its owner's service, by the document's identity, and is never written
+directly, so no applet spells another applet's file. The places design gives
+the reason: [places.md](places.md), "Who may write a file".
 
 ```forth
 REQUIRE utils/fs/held-files.f

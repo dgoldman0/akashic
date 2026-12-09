@@ -16,9 +16,10 @@ workbooks, Agent run history, every timestamp in the system, or a universal
 backlink/daily-note tree. Long-form text belongs in a Library document edited
 through Pad and may later be linked by an exact qualified locator.
 
-Desk currently hosts the Daybook document service and its activation-local
-registry/bus lifecycle. Daybook remains the semantic owner; hosting does not
-make `/daybook.md` Desk data. Pad is an editing lens over that owner and never
+Daybook's [resident](../../../runtime/resident.md) runs the Daybook document
+service while Desk runs, over Desk's activation-local registry and bus.
+Daybook remains the semantic owner; hosting does not make `/daybook.md` Desk
+data. Pad is an editing lens over that owner and never
 receives Daybook authority merely by opening the text.
 
 The selected day and agenda row are local UI conveniences. A consequential
@@ -171,7 +172,8 @@ Inside Desk, Daybook instead discovers the active Context, resource registry,
 request bus, and `org.akashic.resource.daybook` through its endpoint. That
 named service lends an owner-held neutral `ROFFER`; the common
 `resource-session.f` client validates it, copies its exact RID and owning pool,
-and does not retain the offer pointer. It then retains the Desk-hosted owner and
+and does not retain the offer pointer. It then retains the owner that Daybook's
+resident runs and
 attaches an activation-local exact `RREF`/`LBIND`. Loads request
 `resource.snapshot`; saves request
 `resource.replace` at the binding's exact revision and advances the binding only

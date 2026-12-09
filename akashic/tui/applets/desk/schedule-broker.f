@@ -1,12 +1,13 @@
 \ =====================================================================
 \  schedule-broker.f - Desk's broker for scheduled actions
 \ =====================================================================
-\  The broker starts the scheduled work Daybook hands over, and only
+\  The broker starts the scheduled work a source hands over, and only
 \  work a user approved.  It keeps the schedule permissions
 \  (runtime/schedule-permission.f) in Desk's Practice filesystem, and
-\  gives Daybook's service a dispatch client (interop/scheduled-
-\  dispatch.f) through which Daybook asks for approvals, hands runs over,
-\  and follows them to their end.  A handler Desk sets starts the runs.
+\  has a dispatch client (interop/scheduled-dispatch.f), which Desk lends
+\  to the sources of scheduled work its Practice names, Daybook among
+\  them; through it a source asks for approvals, hands runs over, and
+\  follows them to their end.  A handler Desk sets starts the runs.
 \
 \  A run is checked when it is handed over and again when it starts: its
 \  request must be well formed and match exactly a permission Desk's
@@ -31,8 +32,8 @@
 \  the first waiting run once the handler is idle, checking it again, so
 \  revoking or changing its permission meanwhile stops it.
 \
-\  The broker remembers the runs of this session until Daybook hears how
-\  they ended; the handler keeps the record of each run it started.
+\  The broker remembers the runs of this session until their source
+\  hears how they ended; the handler keeps the record of each run it started.
 \  Revoking a permission cancels the runs in flight under it, and closing
 \  the broker cancels every run in flight.
 \
@@ -59,6 +60,8 @@
 \    SBRK-VET           ( request broker -- reason|0 )
 \    SBRK-REVOKE        ( rid broker -- status )
 \    SBRK-ACTIVE?       ( broker -- flag )
+\    SBRK-LABEL         ( rid broker -- address length )
+\    SBRK-NOW           ( -- now )
 \
 \    SBRK-HANDLER-SIZE  ( -- bytes )
 \    SBRK-HANDLER-INIT  ( context handler -- )
@@ -72,6 +75,7 @@ REQUIRE ../../../runtime/schedule-permission.f
 REQUIRE ../../../interop/policy.f
 REQUIRE ../../../interop/resource-client.f
 REQUIRE ../agent/service.f
+REQUIRE ../../../utils/datetime.f
 
 \ =====================================================================
 \  The handler
@@ -194,6 +198,17 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
     DUP _SBRK.MAGIC @ _SBRK-MAGIC <> IF DROP 0 EXIT THEN
     DUP _SBRK.SELF @ = ;
 
+\ The name the source that holds the broker's client gives schedule RID,
+\ for the screens that show its permissions, or 0 0 (SDSP-LABEL).
+: SBRK-LABEL  ( rid broker -- address length )
+    DUP SBRK-VALID? 0= IF 2DROP 0 0 EXIT THEN
+    SBRK-CLIENT SDSP-LABEL ;
+
+\ The wall clock as the broker's screens take it: milliseconds since the
+\ epoch, or -1 while the clock is not set.
+: SBRK-NOW  ( -- now )
+    DT-CLOCK-VALID? IF DT-NOW-MS ELSE -1 THEN ;
+
 \ Desk's Practice.
 : _SBRK-PRACTICE  ( broker -- rid ) _SBRK.HEAD @ PHEAD.ID ;
 
@@ -260,7 +275,7 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 
 1 CONSTANT _SBRK-QUEUED      \ waits to start; the broker holds its request
 2 CONSTANT _SBRK-STARTED     \ the handler has it
-3 CONSTANT _SBRK-ENDED       \ the broker ended it; Daybook has not heard
+3 CONSTANT _SBRK-ENDED       \ the broker ended it; its source has not heard
 
 \ A run:
 \    +0 next   +8 state   +16 outcome   +24 reason   +32 dispatch key
@@ -343,7 +358,7 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
     THEN
     2DROP 2DROP ;
 
-\ How RUN stands, into RESPONSE.  Daybook hears once how a run ended,
+\ How RUN stands, into RESPONSE.  The source hears once how a run ended,
 \ and the broker then forgets it.
 : _SBRK-STANDS  ( run response broker -- status )
     >R OVER _SBR.STATE @
@@ -644,7 +659,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     2DROP ;
 
 \ =====================================================================
-\  Daybook's client
+\  The client a source of scheduled work holds
 \ =====================================================================
 
 \ Hands over the run REQUEST asks for, into RESPONSE.  A dispatch key the
@@ -676,7 +691,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     >R OVER R@ _SBRK-RUN ?DUP IF ROT DROP SWAP R> _SBRK-STANDS EXIT THEN
     R> _SBRK-H-STATUS ;
 
-\ Cancels the run with dispatch KEY, as Daybook's user asked.
+\ Cancels the run with dispatch KEY, as the source's user asked.
 : _SBRK-CANCEL  ( key broker -- status )
     2DUP _SBRK-RUN ?DUP IF                          ( key broker run )
         DUP _SBR.STATE @ _SBRK-QUEUED = IF

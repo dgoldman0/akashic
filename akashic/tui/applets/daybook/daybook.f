@@ -44,6 +44,7 @@ REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/place-resource.f
 REQUIRE ../../../interop/resource-session.f
 REQUIRE automation-view.f
+REQUIRE resident.f
 REQUIRE ../../../utils/clipboard.f
 
 86400 CONSTANT _DB-SECONDS-DAY
@@ -2513,7 +2514,10 @@ CREATE DAYBOOK-COMP-DESC COMP-DESC ALLOT
     DAYBOOK-CAPS DAYBOOK-COMP-DESC COMP.CAPS-A !
     _DB-CAP-COUNT DAYBOOK-COMP-DESC COMP.CAPS-N !
     DAYBOOK-INTENTS DAYBOOK-COMP-DESC COMP.INTENTS-A !
-    1 DAYBOOK-COMP-DESC COMP.INTENTS-N ! ;
+    1 DAYBOOK-COMP-DESC COMP.INTENTS-N !
+    \ Its document and reminders run while Desk does, when the Practice's
+    \ manifest names Daybook (resident.f).
+    DAYBOOK-RESIDENT DAYBOOK-COMP-DESC COMP.RESIDENT ! ;
 
 : DAYBOOK-ENTRY  ( desc -- )
     _DAYBOOK-COMP-SETUP

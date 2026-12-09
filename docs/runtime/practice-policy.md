@@ -96,16 +96,20 @@ The policy lives in the place that holds the head, in
 `/practice-policy-a.bin` and `/practice-policy-b.bin`. Each file holds a
 32-byte envelope (magic, format, generation, the record's size) and the
 record. The head's `GRANT-ROOT` holds the digest of the accepted record, so
-one head names one exact policy.
+one head names one exact policy. The store is one of
+`runtime/vfs-practice-record.f`, which keeps every record a head pins by
+digest, bound to the policy's kind by `PPOLVFS-INIT ( place store --
+status )`; the [manifest](practice-manifest.md)'s store is the same with
+the manifest's kind.
 
-`PPOLVFS-LOAD ( pin store -- status )` accepts only a slot whose record has
+`PRECVFS-LOAD ( pin store -- status )` accepts only a slot whose record has
 the digest PIN and passes `PPOL-VALID?`. A slot holding any other record is
 not the Practice's policy, whatever its generation: a file changed beside the
 head is refused rather than obeyed. The statuses say what the caller has: OK
-with the record (`PPOLVFS-RECORD`), NONE when the pin is zero, MISSING when
+with the record (`PRECVFS-RECORD`), NONE when the pin is zero, MISSING when
 no slot holds the pinned record whole, and NOMEM.
 
-`utils/generation-pair.f` orders the slots. `PPOLVFS-SAVE` writes the slot
+`utils/generation-pair.f` orders the slots. `PRECVFS-SAVE` writes the slot
 the accepted record is not in, under the next generation, and syncs the
 place; the caller then publishes a head that names the new record's digest.
 A crash between the two leaves the old head naming the old record in the

@@ -41,7 +41,10 @@ UIDL context handling, and dispatch live in the caller-owned
 [`applet-host/host.f`](../../applet-host.md). Desk does not own Library records, Daybook
 content or time semantics, Agent threads, Grid workbooks, Streams sources or
 observations, Practice bindings/authority, or another applet's parsing and
-storage merely because it constructs or retains a service.
+storage merely because it constructs or retains a service. The parts of
+an applet package that run while Desk runs are that package's
+[residents](../../../runtime/resident.md), which Desk hosts without naming
+them.
 
 A focused tile, active applet, selected row/date/cell, handler match, resource
 discovery result, or Practice binding is not a mutation target and is not
@@ -267,17 +270,22 @@ the builder pointer is cleared before the catalog is freed.
 
 Desk's interoperability endpoint resolves services through an activation-local
 registry in Desk component state, a record table that grows with its entries,
-so memory bounds it rather than a count. Desk installs seventeen entries; an
-entry it cannot add because memory ran out stops its activation with that
-reason. Each entry borrows an immutable exact service ID and stores a getter
-XT; it does not cache or own the returned service. Lookups are exact byte
-matches, and an unknown ID returns `0`. An entry removed by its ID leaves the
-others in their order and its record wiped.
+so memory bounds it rather than a count. Desk installs sixteen entries, and
+each open [resident](../../../runtime/resident.md) adds its exports while it
+runs; an entry Desk cannot add because memory ran out stops its activation
+with that reason. Each entry borrows an immutable exact service ID and stores
+a getter XT `( caller context -- service | 0 )` with its context: 0 for
+Desk's own services, the resident's state for a resident's exports. It does
+not cache or own the returned service. Lookups are exact byte matches, and an
+unknown ID returns `0`. An entry removed by its ID leaves the others in their
+order and its record wiped.
 
 Getters evaluate owner availability at lookup time. An unbound external-I/O
-service, absent Agent composition, or inactive/unowned Daybook resource
-therefore returns `0` without changing the registry. The Daybook getter lends the owner's `ROFFER`, which pairs that named resource's exact RID
-with its owning pool. There is no separate global resource-pool service. The
+service, absent Agent composition, or an inactive or unowned Daybook
+document therefore returns `0` without changing the registry. Daybook's
+resident's getter lends the owner's `ROFFER`, which pairs that named
+resource's exact RID with its owning pool. There is no separate global
+resource-pool service. The
 registry is private lifecycle-routing metadata, not a general `interop/` registry:
 discovery confers no authority, and each domain owner retains its own semantics
 and validation.
@@ -406,16 +414,18 @@ enters recovery and narrows every place of its set to read-only
 ([places](../../../utils/fs/places.md)). Desk then composes as it does
 otherwise: it opens its stores over the read-only places and starts the
 applets it was asked to start, and each store that cannot write says why.
-Two parts stay off. Desk builds no Agent runtime, provider or tool gateway,
-and `DESK-TRY-LAUNCH` refuses an applet whose component is the Agent with
+Three parts stay off. Desk builds no Agent runtime, provider or tool
+gateway; it opens no [resident](../../../runtime/resident.md) that needs a
+Practice, as Daybook's does; and `DESK-TRY-LAUNCH` refuses an applet whose
+component is the Agent, or whose component's resident needs a Practice, with
 `DESK-LAUNCH-E-RECOVERY` (-1420); and it binds no sandbox capability. Its
 applet catalog activates read-only, serving the rows it holds and its
 built-ins and keeping nothing new, so an applet Desk was queued to start
 runs from its queue without a row, and the launcher reads "catalog
 read-only". With no Practice there is no schedule broker, so scheduled runs
-are unavailable, and no Daybook document either, since the document is named
-from the Practice's ID: Desk hosts none, and Daybook finds no document
-service. The status field reads `[Practice: recovery]`.
+are unavailable, and no Daybook document either, since Daybook's resident,
+which names the document from the Practice's ID, does not open. The status
+field reads `[Practice: recovery]`.
 `local_testing/test_desk_recovery.py` checks the composition on a volume
 whose home holds no Practice head.
 
@@ -429,17 +439,29 @@ the record it names whole, Desk has none, and its status field reads
 `[Practice: policy]`; recovery and fallback, which come first, say so
 instead. In recovery there is no head and so no policy.
 
-## Desk-hosted activation-local Daybook owner
+Beside the policy Desk loads the manifest the head pins
+([practice-manifest.md](../../../runtime/practice-manifest.md)), as
+`DESK-PRACTICE-MANIFEST`. Without one Desk runs no resident, and the status
+field reads `[Practice: manifest]` once recovery, fallback and the policy
+have had their say. When a resident the manifest names does not open,
+memory or the resident having refused it, the field reads
+`[Practice: resident]` next.
 
-On a healthy Practice activation, Desk creates one resource registry and hosts
-one [Daybook document resource](../daybook/shared-document.md) for
-the canonical Daybook document. Daybook owns the document and its planner
-semantics; its concrete owner now lives in the Daybook domain even though Desk
-constructs it. Its semantic RID is the SHA3-256 digest of the stable Practice
-ID and `org.akashic.resource.daybook`; the activation epoch and applet instance
-IDs are deliberately absent. The RID therefore remains the same across Desk
-restarts while its RID-to-instance mapping and current component revision
-remain activation-local.
+## Residents and the services children borrow
+
+Desk creates one resource registry and then, after its own services and the
+schedule broker and before any lens, opens the residents the Practice's
+manifest names, in order ([resident.md](../../../runtime/resident.md)).
+Each resident is the part of a package that runs while Desk runs: Desk
+resolves the component to its trusted built-in descriptor, allocates the
+state the resident's record asks for, gives it an instance of the component
+over that state and an activation record, ticks it on every pass, and lends
+its exports while it is open. Desk names no applet in doing so. Daybook's
+resident keeps the [Daybook document](../daybook/shared-document.md) under
+its owner, its file held in Desk's table of held files, and runs Daybook's
+reminders and scheduled runs; a fired reminder's notice reaches Desk through
+the notice role the manifest gives it, and Desk shows it as a toast and
+marks its children dirty, so an open Daybook shows the new review item.
 
 Children receive borrowed services through their inherited interoperability
 endpoint:
@@ -449,21 +471,22 @@ endpoint:
 | `org.akashic.runtime.context` | Active root Context |
 | `org.akashic.runtime.resource-registry` | Activation-local `RREG` |
 | `org.akashic.interop.request-bus` | Desk request bus |
-| `org.akashic.resource.daybook` | Owner-lent Daybook `ROFFER` (exact RID + owning pool) |
-| `org.akashic.daybook.automations` | Daybook's automation service (`DBSVC`), lent to Daybook alone |
+| `org.akashic.resource.daybook` | Daybook's resident's owner-lent `ROFFER` (exact RID + owning pool), to every caller |
+| `org.akashic.daybook.automations` | Daybook's resident's automation service (`DBSVC`), to Daybook's lens |
+| `org.akashic.interop.scheduled-dispatch` | The schedule broker's client, lent to the components the Practice's policy names as sources of scheduled work |
 | `org.akashic.runtime.resource-owners` | Desk's [resource owner directory](../../../interop/resource-owners.md), lent to Library alone |
 | `org.akashic.net.external-io` | Machine-owned cooperative external-I/O service |
-| `org.akashic.fs.held` | The files that keep the documents Desk hosts ([held files](../../../utils/fs/held-files.md)), filled from each owner's own file, so an applet reaches such a file through its owner |
+| `org.akashic.fs.held` | The files that keep the documents owners hold ([held files](../../../utils/fs/held-files.md)), filled from each owner's own file, so an applet reaches such a file through its owner |
 | `org.akashic.fs.places` | The asking instance's own place set, made by `PACT-PLACES` from what its descriptor needs and released with the instance ([places](../../../utils/fs/places.md)) |
 
 The endpoint does not expose the owner instance or a pool independently. A
 resource session validates the named offer, copies its RID and pool, retains
 the RID, attaches its own exact `LBIND`, and invokes `resource.snapshot` or
-`resource.replace` through the bus. If resource activation fails, Desk can
-still run, but it withholds the Daybook offer. A child which can see the Desk
-Context must treat an incomplete service set as a blocked Practice resource;
-falling back to direct `/daybook.md` access would erase the distinction this
-experiment is meant to test.
+`resource.replace` through the bus. If resource activation fails, Desk still
+runs, and Daybook's resident withholds the document's offer. A child which
+can see the Desk Context must treat an incomplete service set as a blocked
+Practice resource; falling back to direct `/daybook.md` access would erase
+the distinction this experiment is meant to test.
 
 The external-I/O service serializes bounded machine-network operations whose
 platform implementation shares core-0 state. Desk advances it once per Desk
@@ -485,11 +508,13 @@ not modify trust. Desk teardown unbinds external I/O but does not reset or thaw
 the accepted machine snapshot.
 
 Desk closes every retained resource session before entering one dispatch-
-quiesced teardown boundary which cancels requests, deactivates the owner, and
-finishes any unpublished activation rollback before freeing the resource
-registry, bus, and component registry in dependency order. That rollback is
-matched to Desk's exact Context/RREG/CREG tuple and consumes retryable anchor-
-release failures while those dependencies are still live. No new synchronous
+quiesced teardown boundary which cancels requests, closes the schedule broker
+and then the residents in reverse order, and frees the resource registry,
+bus, and component registry in dependency order. Daybook's resident's close
+deactivates the document's owner and finishes any unpublished activation
+rollback, matched to the exact Context/RREG/CREG tuple it borrowed, while
+those dependencies are still live, consuming retryable anchor-release
+failures. No new synchronous
 dispatch can enter between owner unpublication and bus free. Practice
 deactivation is skipped if dependent interoperability teardown throws, so the
 Context is not freed from underneath a live or rollback-pending owner.
@@ -500,26 +525,8 @@ revision sequence, until ownership follows from place grants (Decided,
 2026-11-18; `docs/utils/fs/places.md`, "Who may write a file"). The current
 claim is intentionally narrower: Daybook and
 Pad sessions coordinate through one Daybook owner by convention. Desk hosts
-and routes that owner but does not acquire its data or semantic authority.
-
-## Desk-hosted Daybook reminders
-
-Daybook owns reminders; Desk only runs them. On activation, after the
-Daybook document owner, Desk opens one
-[reminder service](../daybook/automations.md) in its component state, in
-Daybook's home, at `/daybook-automations.bin`. A store Desk cannot
-use still yields a service, which tells Daybook why.
-
-Each Desk tick calls `DBSVC-TICK` before the applet host ticks. An idle
-tick reads uptime and compares it with the next look, once a second, and
-does nothing else. When a look fires reminders, Desk shows the service's
-notice as an eight-second toast and marks its children dirty, so an open
-Daybook shows the new review item. The notice text lives in the service,
-in Desk's state, so the toast's pointer stays valid until the next notice.
-
-Desk lends the service to Daybook alone, as
-`org.akashic.daybook.automations`. It closes the service during
-dispatch-quiesced teardown, after the Daybook document owner.
+the resident that runs that owner and routes its offer, but does not acquire
+its data or semantic authority.
 
 ## Desk-hosted scheduled runs
 
@@ -532,11 +539,14 @@ it, in its component state, once the Agent runtime exists:
   permissions at `/schedule-perms.bin` in Desk's home, with the dispatcher as its
   [handler](schedule-broker.md#the-agent-as-the-handler).
 
-Desk gives the broker's client to Daybook's automation service, through
-which Daybook asks for approvals, hands runs over, and follows them. A
-store either piece cannot use still opens, and says why. In recovery there
-is no Practice, so the broker does not open, Daybook's service gets no
-client, and scheduled runs are unavailable.
+Desk lends the broker's client, `org.akashic.interop.scheduled-dispatch`,
+to the components the Practice's policy names as sources of scheduled work.
+Daybook's resident takes it for Daybook's automation service, through which
+Daybook asks for approvals, hands runs over, and follows them, and gives
+the client Daybook's label for a schedule. A store either piece cannot use
+still opens, and says why. In recovery there is no Practice, so the broker
+does not open, Daybook's resident does not either, and scheduled runs are
+unavailable.
 
 A run may read one exact version of a document. Desk keeps a
 [resource owner directory](../../../interop/resource-owners.md) in which
@@ -552,15 +562,17 @@ nothing waits on a timer. Alt+ the slot's number, or a press on its label,
 restores it.
 
 Each Desk tick pumps the dispatcher right after the Agent runtime, so it
-takes the end of the run the runtime advanced, then ticks the broker,
-which starts the next waiting run once the Agent is idle, and then
-Daybook's service. Desk lends the dispatcher to the Agent alone, as
-`org.akashic.agent.dispatch`, for its scheduled runs view.
+takes the end of the run the runtime advanced, then ticks the residents,
+Daybook's service among them, and then the broker, which starts the next
+waiting run once the Agent is idle; Daybook's service sees what the broker
+did on its next look, at most one tick later. Desk lends the dispatcher to
+the Agent alone, as `org.akashic.agent.dispatch`, for its scheduled runs
+view.
 
-During dispatch-quiesced teardown, before Daybook's service closes and
-while the runtime is still there, Desk takes the client back from
-Daybook's service, closes the broker, which cancels the runs in flight,
-and closes the dispatcher, which records how the current run ended.
+During dispatch-quiesced teardown, while the runtime is still there, Desk
+closes the broker, which cancels the runs in flight, and the dispatcher,
+which records how the current run ended, and then the residents: Daybook's
+gives the client back as it closes.
 
 ### Schedule screens
 
@@ -592,8 +604,9 @@ dispatch returns.
   same schedule, the approval shown is withdrawn, and the screen shows
   nothing of it and closes unanswered.
 - **Scheduled run permissions.** Alt+P lists the permissions granted,
-  each named by its schedule's title, which Daybook's service gives
-  (`DBSVC-LABEL`), with when it was granted and its limits. R revokes the
+  each named by its schedule's title, which the source that holds the
+  broker's client gives through it (`SBRK-LABEL`), with when it was
+  granted and its limits. R revokes the
   selected one, which cancels any run in flight under it, and the status
   line says how it went. Esc closes it.
 - **Shut down Desk?** When Desk is asked to close, as Alt+Q asks it,

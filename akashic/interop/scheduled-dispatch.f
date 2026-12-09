@@ -208,8 +208,9 @@ CREATE _SDSP-DIGEST 32 ALLOT
 \ =====================================================================
 \  The client
 \ =====================================================================
-\  Desk fills a client record and gives it to Daybook's service.  Each
-\  word answers UNAVAILABLE when the client is missing or not filled.
+\  Desk fills a client record and lends it to the components its
+\  Practice names as scheduled sources, Daybook among them.  Each word
+\  answers UNAVAILABLE when the client is missing or not filled.
 \
 \    submit  ( request response context -- status )
 \    status  ( key response context -- status )
@@ -219,6 +220,10 @@ CREATE _SDSP-DIGEST 32 ALLOT
 \    check   ( request context -- standing status )
 \    models  ( buffer capacity context -- bytes status )
 \    describe ( locator facts context -- status )
+\
+\  The source that takes the client gives it one word back, its label
+\  ( rid label-context -- address length ), which names a schedule for
+\  the screens that show the permissions granted for it (SDSP-LABEL!).
 
 0x3154504F43505344 CONSTANT _SDSP-MAGIC   \ "DSPCOPT1"
 
@@ -233,7 +238,9 @@ CREATE _SDSP-DIGEST 32 ALLOT
  64 CONSTANT _SDSP-C-CHECK
  72 CONSTANT _SDSP-C-MODELS
  80 CONSTANT _SDSP-C-DESCRIBE
- 88 CONSTANT SDSP-CLIENT-SIZE
+ 88 CONSTANT _SDSP-C-LABEL  ( holds: xt( rid context -- a u ) )
+ 96 CONSTANT _SDSP-C-LABEL-CONTEXT
+104 CONSTANT SDSP-CLIENT-SIZE
 
 : SDSP-C.SUBMIT-XT  ( client -- a ) _SDSP-C-SUBMIT + ;
 : SDSP-C.STATUS-XT  ( client -- a ) _SDSP-C-STATUS + ;
@@ -290,6 +297,19 @@ CREATE _SDSP-DIGEST 32 ALLOT
 : SDSP-MODELS  ( buffer capacity client -- bytes status )
     _SDSP-C-MODELS _SDSP-WORD ?DUP IF EXECUTE EXIT THEN
     2DROP 0 SDSP-S-UNAVAILABLE ;
+
+\ The source names its label word ( rid label-context -- address length )
+\ with its context, or 0 0 to withdraw it.
+: SDSP-LABEL!  ( xt label-context client -- )
+    DUP SDSP-CLIENT-VALID? 0= IF DROP 2DROP EXIT THEN
+    TUCK _SDSP-C-LABEL-CONTEXT + ! _SDSP-C-LABEL + ! ;
+
+\ The label the source gives schedule RID, or 0 0 when it gave no label
+\ word or knows no such schedule.
+: SDSP-LABEL  ( rid client -- address length )
+    DUP SDSP-CLIENT-VALID? 0= IF 2DROP 0 0 EXIT THEN
+    DUP _SDSP-C-LABEL + @ ?DUP 0= IF 2DROP 0 0 EXIT THEN
+    SWAP _SDSP-C-LABEL-CONTEXT + @ SWAP EXECUTE ;
 
 \ ---------------------------------------------------------------------
 \  What a document's owner says of it

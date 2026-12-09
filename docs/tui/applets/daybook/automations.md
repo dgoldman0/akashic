@@ -10,10 +10,11 @@ zone, once or repeating, and does one action from the
 Schedules fire inside Desk whether or not Daybook is open, survive
 restarts, and say so when they were missed.
 
-Desk opens its [broker](../desk/schedule-broker.md) and gives the
-service its client, so a due Agent run reaches the Agent while Daybook and
-the Agent are closed. Daybook's automations view makes Agent runs, shows
-them, and runs, approves and cancels them (see [Daybook](daybook.md)).
+Desk opens its [broker](../desk/schedule-broker.md) and lends its client
+to the sources of scheduled work the Practice names; Daybook's resident
+gives it to the service, so a due Agent run reaches the Agent while Daybook
+and the Agent are closed. Daybook's automations view makes Agent runs,
+shows them, and runs, approves and cancels them (see [Daybook](daybook.md)).
 
 ## Layers
 
@@ -23,14 +24,16 @@ them, and runs, approves and cancels them (see [Daybook](daybook.md)).
 | [`automation-store.f`](automation-store.md) | The file: format, checks, atomic commits, recovery |
 | [`automation-owner.f`](automation-owner.md) | What schedules mean: typed operations, firing, approval, runs, review |
 | `automation-runner.f` | When to look, and what the clock says |
-| `automation-service.f` | The Desk seam: the owner, the runner and the notice |
+| `automation-service.f` | The service: the owner, the runner and the notice |
+| `resident.f` | Daybook's resident: opens the service, ticks it and passes its notices on |
 | `automation-view.f` | Daybook's view of its automations, and the create steps |
 
 Time zones come from [posix-tz](../../../utils/posix-tz.md). The wall clock
 is trusted only while `EPOCH-VALID?` says it is set, and intervals use
 uptime (`MS@`), so setting the clock never breaks a timer.
 
-Desk opens the service, ticks it and shows its notices (see
+Daybook's [resident](../../../runtime/resident.md) opens the service,
+ticks it and passes its notices to Desk, which shows them (see
 [Desk](../desk/desk.md)). Daybook's automations view shows the schedules and
 their items, makes and changes reminders, and runs, approves and cancels
 Agent runs (see [Daybook](daybook.md)). The service and
@@ -65,9 +68,10 @@ moves, so a look with nothing due reads no schedule records.
 
 ## The service
 
-Desk opens one service in Daybook's home, the home the Practice's activation
-gives Daybook's stores (`PACT-STORE-PLACES`), at `/daybook-automations.bin`,
-ticks it, and lends it to Daybook alone.
+Daybook's resident opens one service in Daybook's home, the home the
+Practice's activation gives Daybook's stores (`PACT-STORE-PLACES`), at
+`/daybook-automations.bin`, ticks it, and exports it to Daybook's lens
+alone.
 
 ```forth
 DBSVC-SIZE        ( -- bytes )
@@ -118,10 +122,11 @@ DBSVC-WHEN$       ( schedule service -- address length )
 
 ### Handing runs to Desk's broker
 
-Desk gives the service a dispatch client with `DBSVC-CLIENT!` (see
-[the dispatch contract](../../../interop/scheduled-actions.md#the-client));
-Daybook imports no Desk or Agent code. Without a client the Agent is
-unavailable.
+Daybook's resident gives the service the dispatch client Desk lends it
+with `DBSVC-CLIENT!` (see
+[the dispatch contract](../../../interop/scheduled-actions.md#the-client)),
+and gives the client `DBSVC-LABEL` to name a schedule; Daybook imports no
+Desk or Agent code. Without a client the Agent is unavailable.
 
 Each request the service builds carries the schedule's title, a trigger
 naming when it runs in words (`DBREC-DESCRIBE` and its zone), its operands,
@@ -158,8 +163,9 @@ what they need.
   changed is not recorded.
 - **Models.** `DBSVC-MODELS` fetches the list of models a schedule may
   name, as the broker gives it.
-- **Names.** `DBSVC-LABEL` gives a schedule's title by its RID, for Desk
-  to name the permission granted for it, or 0 0 when Daybook has no such
+- **Names.** `DBSVC-LABEL` gives a schedule's title by its RID, which
+  the resident gives the broker's client (`SDSP-LABEL!`) so that Desk's
+  screens name the permission granted for it, or 0 0 when Daybook has no such
   schedule. The text stays put until the store is next used.
   `DBSVC-WHEN$` says when a schedule runs, with its zone, in the words
   Desk's approval shows; the text stays put until the next call.

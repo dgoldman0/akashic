@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 773,
-        "resolved_require_occurrence_count": 2826,
-        "unique_resolved_edge_count": 2826,
+        "module_count": 778,
+        "resolved_require_occurrence_count": 2848,
+        "unique_resolved_edge_count": 2848,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -223,23 +223,6 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     policy = _policy()
     assert policy["public_applet_seams"] == [
         {
-            "from": "tui/applets/desk/desk.f",
-            "to": "tui/applets/daybook/shared-document.f",
-            "purpose": (
-                "Desk product composition borrows Daybook's public "
-                "resource-owner service."
-            ),
-        },
-        {
-            "from": "tui/applets/desk/desk.f",
-            "to": "tui/applets/daybook/automation-service.f",
-            "purpose": (
-                "Desk product composition hosts Daybook's public reminder "
-                "service: it opens it over the Practice filesystem, ticks it, "
-                "lends it, and shows its notices."
-            ),
-        },
-        {
             "from": "tui/applets/desk/schedule-broker.f",
             "to": "tui/applets/agent/service.f",
             "purpose": (
@@ -300,13 +283,14 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
         agent_service,
         policy,
     ) == "applet-imports-sibling"
+    # Desk hosts Daybook's resident generically and imports none of Daybook.
     assert _dependency_violation(
         "tui/applets/desk/desk.f",
         "tui/applets/daybook/shared-document.f",
         desk,
         daybook_service,
         policy,
-    ) is None
+    ) == "applet-imports-sibling"
     assert _dependency_violation(
         "tui/applets/desk/desk.f",
         "tui/applets/daybook/daybook.f",
@@ -326,7 +310,7 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
         desk,
         reminders,
         policy,
-    ) is None
+    ) == "applet-imports-sibling"
     assert _dependency_violation(
         "tui/applets/desk/desk.f",
         "tui/applets/daybook/automation-owner.f",
@@ -519,14 +503,21 @@ def test_l9_desk_keeps_the_exact_service_namespace() -> None:
         "org.akashic.runtime.context",
         "org.akashic.runtime.resource-registry",
         "org.akashic.interop.request-bus",
-        "org.akashic.resource.daybook",
-        "org.akashic.daybook.automations",
         "org.akashic.runtime.resource-owners",
         "org.akashic.interop.endpoint",
         "org.akashic.fs.held",
         "org.akashic.fs.places",
         "org.akashic.atproto.account",
     )
+    # The broker's client, named once for the entry and its lending rules;
+    # Daybook's services are its resident's exports, not Desk's.
+    assert "_DESK-SCHEDULE-CLIENT$ _DESK-OWN" in setup
+    assert (
+        ': _DESK-SCHEDULE-CLIENT$  ( -- a u ) '
+        'S" org.akashic.interop.scheduled-dispatch" ;'
+    ) in desk
+    assert "org.akashic.resource.daybook" not in desk
+    assert "org.akashic.daybook.automations" not in desk
 
     host = (SOURCE_ROOT / "tui/applet-host/host.f").read_text(
         encoding="utf-8"

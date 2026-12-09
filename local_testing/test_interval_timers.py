@@ -263,6 +263,11 @@ WALL_CLOCK_READS = {
     "akashic/tui/applets/agent/dispatch.f": (
         {"DT-NOW-MS": 1}, "a scheduled run's record says when it ran, read only once set",
     ),
+    "akashic/tui/applets/desk/schedule-broker.f": (
+        {"DT-NOW-MS": 1},
+        "the schedule screens stamp the permission an answer grants with a "
+        "calendar instant and show when each was granted, read only once set",
+    ),
     "akashic/tui/applets/desk/desk-account.f": (
         {"DT-NOW-MS": 1},
         "the Bluesky account's proofs, tokens and session end are calendar "

@@ -81,7 +81,7 @@ PRELUDE = RAM_VFS + r"""
 VARIABLE R  VARIABLE RU
 CREATE C-RAW 65543 ALLOT  C-RAW 7 + -8 AND CONSTANT C
 CREATE PIN 32 ALLOT  CREATE PIN2 32 ALLOT
-CREATE PS-RAW PPOLVFS-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
+CREATE PS-RAW PRECVFS-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
 CREATE PB-RAW PPB-SIZE 7 + ALLOT  PB-RAW 7 + -8 AND CONSTANT PB
 CREATE PF-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PF-RAW 7 + -8 AND CONSTANT PF
 CREATE HS-RAW PHEADVFS-SIZE 7 + ALLOT  HS-RAW 7 + -8 AND CONSTANT HS
@@ -319,14 +319,14 @@ def test_the_store_accepts_only_the_record_the_head_names(forth):
     rows = numbers(forth, [
         "T-CLEAN T-DEV DROP R @ PIN PPOL-DIGEST",
         # A home with no policy: the store loads nothing under any pin.
-        "TV-PLACE P-INIT . PIN PS PPOLVFS-LOAD . PS PPOLVFS-RECORD . CR",
+        "TV-PLACE P-INIT . PIN PS PRECVFS-LOAD . PS PRECVFS-RECORD . CR",
         # Saved, it is in slot A under generation 1, and loads by its digest.
-        "R @ PS PPOLVFS-SAVE . P-PATH-A P-GEN . P-PATH-B P-GEN . CR",
-        "PS PPOLVFS-CLOSE TV-PLACE P-INIT DROP PIN PS PPOLVFS-LOAD . "
-        "PS PPOLVFS-RECORD RU @ R @ RU @ COMPARE . CR",
+        "R @ PS PRECVFS-SAVE . P-PATH-A P-GEN . P-PATH-B P-GEN . CR",
+        "PS PRECVFS-CLOSE TV-PLACE P-INIT DROP PIN PS PRECVFS-LOAD . "
+        "PS PRECVFS-RECORD RU @ R @ RU @ COMPARE . CR",
         # A pin of zeros names no policy; any other digest is missing.
-        "PIN2 32 0 FILL PIN2 PS PPOLVFS-LOAD . 7 PIN2 ! PIN2 PS PPOLVFS-LOAD . CR",
-        "PS PPOLVFS-CLOSE T-FREE",
+        "PIN2 32 0 FILL PIN2 PS PRECVFS-LOAD . 7 PIN2 ! PIN2 PS PRECVFS-LOAD . CR",
+        "PS PRECVFS-CLOSE T-FREE",
     ])
     assert rows == [
         [S_OK, S_MISSING, 0],
@@ -339,20 +339,20 @@ def test_the_store_accepts_only_the_record_the_head_names(forth):
 def test_a_save_writes_the_other_slot_and_the_head_decides(forth):
     rows = numbers(forth, [
         "T-CLEAN T-DEV DROP R @ PIN PPOL-DIGEST",
-        "TV-PLACE P-INIT DROP R @ PS PPOLVFS-SAVE DROP",
+        "TV-PLACE P-INIT DROP R @ PS PRECVFS-SAVE DROP",
         # A different policy: Chat only alone.
         "1 R @ PPOL-PRESET-FIND R @ PF PPOL-PRESET>PROFILE "
         "PB PPB-INIT 1 PF PB PPB-PRESET+ DROP PB PPB-BUILD DROP "
         "T-FREE RU ! R ! PB PPB-FREE R @ PIN2 PPOL-DIGEST",
         # Loaded under the first pin, the save goes to slot B, generation 2.
-        "PIN PS PPOLVFS-LOAD . R @ PS PPOLVFS-SAVE . "
+        "PIN PS PRECVFS-LOAD . R @ PS PRECVFS-SAVE . "
         "P-PATH-A P-GEN . P-PATH-B P-GEN . CR",
         # Until a head names the new digest, the first record stays the one.
-        "PIN PS PPOLVFS-LOAD . PS PPOLVFS-RECORD PPOL-PRESETS SWAP PPOL-COUNT . "
-        "PIN2 PS PPOLVFS-LOAD . PS PPOLVFS-RECORD PPOL-PRESETS SWAP PPOL-COUNT . CR",
+        "PIN PS PRECVFS-LOAD . PS PRECVFS-RECORD PPOL-PRESETS SWAP PPOL-COUNT . "
+        "PIN2 PS PRECVFS-LOAD . PS PRECVFS-RECORD PPOL-PRESETS SWAP PPOL-COUNT . CR",
         # Damage to the pinned slot leaves no record under its pin.
-        "P-PATH-B P-DAMAGE PIN2 PS PPOLVFS-LOAD . PIN PS PPOLVFS-LOAD . CR",
-        "PS PPOLVFS-CLOSE T-FREE",
+        "P-PATH-B P-DAMAGE PIN2 PS PRECVFS-LOAD . PIN PS PRECVFS-LOAD . CR",
+        "PS PRECVFS-CLOSE T-FREE",
     ])
     assert rows == [
         [S_OK, S_OK, 1, 2],
@@ -363,7 +363,7 @@ def test_a_save_writes_the_other_slot_and_the_head_decides(forth):
 
 def test_a_read_only_place_refuses_a_save(forth):
     rows = numbers(forth, [
-        "T-CLEAN T-DEV DROP TV-RO-PLACE P-INIT . R @ PS PPOLVFS-SAVE . "
+        "T-CLEAN T-DEV DROP TV-RO-PLACE P-INIT . R @ PS PRECVFS-SAVE . "
         "P-PATH-A T-THERE? . T-FREE CR",
     ])
     assert rows == [[S_OK, S_IO, 0]]
@@ -377,7 +377,7 @@ def test_development_provisioning_writes_a_blank_home_only(forth):
         # The head pins the policy's digest, and both load.
         "TV-PLACE HS PHEADVFS-INIT . HD HS PHEADVFS-LOAD . "
         "HD PHEAD.GRANT-ROOT PIN RID= . HD PHEAD.ID @ . HD PHEAD.CURRENT-ROOT @ . CR",
-        "TV-PLACE P-INIT DROP HD PHEAD.GRANT-ROOT PS PPOLVFS-LOAD . PS PPOLVFS-CLOSE CR",
+        "TV-PLACE P-INIT DROP HD PHEAD.GRANT-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE CR",
         # A home with a head is left as it is.
         "T-HOMESET PRACTICE-DEV-PROVISION . P-PATH-A P-GEN . P-PATH-B P-GEN . CR",
         # So is a home whose head slots are damaged: that is recovery's.

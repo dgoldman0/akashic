@@ -74,6 +74,8 @@ REQUIRE ../../../liraq/uidl.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../runtime/practice-activation.f
 REQUIRE ../../../runtime/vfs-practice-policy.f
+REQUIRE ../../../runtime/vfs-practice-manifest.f
+REQUIRE ../../../runtime/resident.f
 REQUIRE ../../../runtime/resource-registry.f
 REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../interop/endpoint.f
@@ -83,9 +85,7 @@ REQUIRE ../../../net/tls-trust-registry.f
 REQUIRE ../../../net/web-roots.f
 REQUIRE ../../../net/external-io.f
 REQUIRE ../../../interop/capability-facet.f
-REQUIRE ../daybook/shared-document.f
 REQUIRE ../../../utils/fs/held-files.f
-REQUIRE ../daybook/automation-service.f
 REQUIRE schedule-agent.f
 REQUIRE ../../../interop/run-authority.f
 REQUIRE ../../../interop/sandbox-capability.f
@@ -318,17 +318,21 @@ _DESK-CURRENT-STATE CMP-CELL: _DTH-DESK-BG
 12 CONSTANT _DESK-HOTBAR-PINS
 
 \ Desk's service registry.  Entries borrow their immutable ID strings and
-\ late-bind each service through a getter so owner availability changes are
-\ observed without rebuilding the registry.  An entry names the component
-\ the service belongs to, whose trusted built-in may always borrow it, or
-\ none for Desk's own services; a shared entry goes to every caller.
+\ late-bind each service through a getter ( caller context -- service | 0 )
+\ so owner availability changes are observed without rebuilding the
+\ registry; CONTEXT is the entry's, 0 for Desk's own services and the
+\ resident's state for a resident's exports.  An entry names the
+\ component the service belongs to, whose trusted built-in may always
+\ borrow it, or none for Desk's own services; a shared entry goes to
+\ every caller.
  0 CONSTANT _DSS-ID-A
  8 CONSTANT _DSS-ID-U
 16 CONSTANT _DSS-GET-XT
 24 CONSTANT _DSS-OWNER-A      \ the component it belongs to; 0 for Desk's own
 32 CONSTANT _DSS-OWNER-U
 40 CONSTANT _DSS-FLAGS
-48 CONSTANT _DSS-ENTRY-SIZE
+48 CONSTANT _DSS-CONTEXT
+56 CONSTANT _DSS-ENTRY-SIZE
 
 1 CONSTANT _DSS-F-SHARED      \ lent to every caller
 
@@ -363,13 +367,9 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-SANDBOX
 \ sandbox runs without installed modules.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-SBOX-MODULES-STATUS
 _DESK-CURRENT-STATE XIO-SERVICE-SIZE CMP-FIELD: _DESK-EXTERNAL-IO
-_DESK-CURRENT-STATE RID-SIZE CMP-FIELD: _DESK-DAYBOOK-RID
-_DESK-CURRENT-STATE CMP-CELL: _DESK-DAYBOOK-OWNER
-_DESK-CURRENT-STATE CMP-CELL: _DESK-DAYBOOK-STATUS
-\ Daybook's reminders: the service Desk opens, ticks and lends.
-_DESK-CURRENT-STATE DBSVC-SIZE CMP-FIELD: _DESK-REMINDERS
-\ Scheduled runs: the broker that starts what Daybook hands over, and the
-\ Agent's dispatcher, its handler, which Desk lends the Agent.
+\ Scheduled runs: the broker that starts what the Practice's sources of
+\ scheduled work hand over, and the Agent's dispatcher, its handler,
+\ which Desk lends the Agent.
 _DESK-CURRENT-STATE ADISP-SIZE CMP-FIELD: _DESK-AGENT-DISPATCH
 _DESK-CURRENT-STATE SBRK-HANDLER-SIZE CMP-FIELD: _DESK-SCHEDULE-HANDLER
 _DESK-CURRENT-STATE SBRK-SIZE CMP-FIELD: _DESK-BROKER
@@ -407,8 +407,16 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-TOOL-GATEWAY
 _DESK-CURRENT-STATE PACT-SIZE CMP-FIELD: _DESK-PRACTICE-ACTIVATION
 \ The policy the Practice's head pins (runtime/vfs-practice-policy.f), and
 \ how loading it went.
-_DESK-CURRENT-STATE PPOLVFS-SIZE CMP-FIELD: _DESK-PRACTICE-POLICY
+_DESK-CURRENT-STATE PRECVFS-SIZE CMP-FIELD: _DESK-PRACTICE-POLICY
 _DESK-CURRENT-STATE CMP-CELL: _DESK-POLICY-STATUS
+\ The manifest the head pins (runtime/vfs-practice-manifest.f), how
+\ loading it went, and the residents it named that Desk runs.
+_DESK-CURRENT-STATE PRECVFS-SIZE CMP-FIELD: _DESK-PRACTICE-MANIFEST
+_DESK-CURRENT-STATE CMP-CELL: _DESK-MANIFEST-STATUS
+_DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
+\ How many residents the manifest names, which should run, did not open:
+\ memory refused one, its OPEN refused, or the registry refused an export.
+_DESK-CURRENT-STATE CMP-CELL: _DESK-RESIDENTS-SHORT
 \ The authority service Desk lends the Practice's agent principal.
 _DESK-CURRENT-STATE AUTHSVC-SIZE CMP-FIELD: _DESK-AUTH-SVC
 _DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AGENT-MANDATE
@@ -546,8 +554,8 @@ VARIABLE _DXIO-RESET-STATUS
 \ recovery, or when the head names none, or no slot holds the record it
 \ names whole.  The status field says when Desk has none.
 : DESK-PRACTICE-POLICY  ( -- record | 0 )
-    _DESK-POLICY-STATUS @ PPOLVFS-S-OK = IF
-        _DESK-PRACTICE-POLICY PPOLVFS-RECORD
+    _DESK-POLICY-STATUS @ PRECVFS-S-OK = IF
+        _DESK-PRACTICE-POLICY PRECVFS-RECORD
     ELSE
         0
     THEN ;
@@ -555,26 +563,45 @@ VARIABLE _DXIO-RESET-STATUS
 \ Loads the policy the active head pins, from the place that holds the
 \ head.  In recovery there is no head, and so no policy.
 : _DESK-POLICY-LOAD  ( -- )
-    PPOLVFS-S-NONE _DESK-POLICY-STATUS !
+    PRECVFS-S-NONE _DESK-POLICY-STATUS !
     DESK-PRACTICE ?DUP 0= IF EXIT THEN
     _DESK-PRACTICE-ACTIVATION PACT-STORE PHEADVFS.PLACE @
         _DESK-PRACTICE-POLICY PPOLVFS-INIT
     ?DUP IF _DESK-POLICY-STATUS ! DROP EXIT THEN
-    PHEAD.GRANT-ROOT _DESK-PRACTICE-POLICY PPOLVFS-LOAD
+    PHEAD.GRANT-ROOT _DESK-PRACTICE-POLICY PRECVFS-LOAD
         _DESK-POLICY-STATUS ! ;
+
+\ The manifest the Practice's head pins, or 0 when Desk has none: in
+\ recovery, or when the head names none, or no slot holds the record it
+\ names whole.  Without one Desk runs no resident.
+: DESK-PRACTICE-MANIFEST  ( -- record | 0 )
+    _DESK-MANIFEST-STATUS @ PRECVFS-S-OK = IF
+        _DESK-PRACTICE-MANIFEST PRECVFS-RECORD
+    ELSE
+        0
+    THEN ;
+
+\ Loads the manifest the active head pins, beside its policy.
+: _DESK-MANIFEST-LOAD  ( -- )
+    PRECVFS-S-NONE _DESK-MANIFEST-STATUS !
+    DESK-PRACTICE ?DUP 0= IF EXIT THEN
+    _DESK-PRACTICE-ACTIVATION PACT-STORE PHEADVFS.PLACE @
+        _DESK-PRACTICE-MANIFEST PMANVFS-INIT
+    ?DUP IF _DESK-MANIFEST-STATUS ! DROP EXIT THEN
+    PHEAD.MANIFEST-ROOT _DESK-PRACTICE-MANIFEST PRECVFS-LOAD
+        _DESK-MANIFEST-STATUS ! ;
 
 \ Desk's own stores keep each component's records in that component's
 \ home (PACT-STORE-PLACES), the folder its own instances are given: the
 \ applet catalog and the schedule permissions are Desk's, the module
-\ store is the sandbox's, the conversation and the dispatch queue are the
-\ Agent's, and the shared document and its automations are Daybook's.
+\ store is the sandbox's, and the conversation and the dispatch queue are
+\ the Agent's; each resident's stores take a set Desk makes the same way.
 \ Each set is made when Desk composes its stores and freed when it closes
 \ them.  A store whose set has no home, or a home that is unavailable,
 \ opens as a service that says why.
 VARIABLE _DESK-OWN-PLACES
 VARIABLE _DESK-SBOX-PLACES
 VARIABLE _DESK-AGENT-PLACES
-VARIABLE _DESK-DAYBOOK-PLACES
 
 : _DESK-HOME-IN  ( set-variable -- place | 0 )
     @ ?DUP IF PLSET-HOME ELSE 0 THEN ;
@@ -1149,12 +1176,21 @@ VARIABLE _DTL-DESC
     APP.COMP-DESC @ ?DUP 0= IF 0 EXIT THEN
     DUP COMP.ID-A @ SWAP COMP.ID-U @ _DESK-AGENT$ STR-STR= ;
 
+\ Whether a lens of DESC may not launch in recovery: its component's
+\ resident needs a Practice (runtime/resident.f).
+: _DESK-NEEDS-PRACTICE?  ( desc -- flag )
+    APP.COMP-DESC @ ?DUP 0= IF 0 EXIT THEN
+    COMP.RESIDENT @ ?DUP 0= IF 0 EXIT THEN
+    DUP RES-VALID? IF RES-PRACTICE? ELSE DROP 0 THEN ;
+
 : _DTL-PREFLIGHT  ( -- )
     _DTL-DESC @ APP-DESC-VALID? 0= IF
         DESK-LAUNCH-E-DESC THROW
     THEN
-    DESK-RECOVERY? _DTL-DESC @ _DESK-AGENT-DESC? AND IF
-        DESK-LAUNCH-E-RECOVERY THROW
+    DESK-RECOVERY? IF
+        _DTL-DESC @ DUP _DESK-AGENT-DESC? SWAP _DESK-NEEDS-PRACTICE? OR IF
+            DESK-LAUNCH-E-RECOVERY THROW
+        THEN
     THEN
     _DTL-DESC @ DESK-INSTALL ?DUP IF
         THROW
@@ -1363,6 +1399,7 @@ VARIABLE _DSSA-OWNER-A
 VARIABLE _DSSA-OWNER-U
 VARIABLE _DSSA-FLAGS
 VARIABLE _DSSA-GET-XT
+VARIABLE _DSSA-CONTEXT
 VARIABLE _DSSA-ENTRY
 
 \ Whether a string is named whole or not at all: an address with a
@@ -1371,9 +1408,10 @@ VARIABLE _DSSA-ENTRY
     DUP 0< IF 2DROP 0 EXIT THEN
     0= SWAP 0= = ;
 
-: _DESK-SERVICE-PUT  ( id-a id-u owner-a owner-u flags getter-xt -- status )
-    _DSSA-GET-XT ! _DSSA-FLAGS ! _DSSA-OWNER-U ! _DSSA-OWNER-A !
-    _DSSA-ID-U ! _DSSA-ID-A !
+: _DESK-SERVICE-PUT
+  ( id-a id-u owner-a owner-u flags getter-xt context -- status )
+    _DSSA-CONTEXT ! _DSSA-GET-XT ! _DSSA-FLAGS !
+    _DSSA-OWNER-U ! _DSSA-OWNER-A ! _DSSA-ID-U ! _DSSA-ID-A !
     _DSSA-ID-A @ 0= _DSSA-ID-U @ 0> 0= OR
     _DSSA-GET-XT @ 0= OR IF _DSS-S-INVALID EXIT THEN
     _DSSA-OWNER-A @ _DSSA-OWNER-U @ _DESK-WHOLE-OR-NONE? 0= IF
@@ -1391,22 +1429,23 @@ VARIABLE _DSSA-ENTRY
     _DSSA-OWNER-A @ _DSSA-ENTRY @ _DSS-OWNER-A + !
     _DSSA-OWNER-U @ _DSSA-ENTRY @ _DSS-OWNER-U + !
     _DSSA-FLAGS @ _DSSA-ENTRY @ _DSS-FLAGS + !
+    _DSSA-CONTEXT @ _DSSA-ENTRY @ _DSS-CONTEXT + !
     _DSS-S-OK ;
 
 \ No component: a service of Desk's own, lent only by rule.
 : _DESK-OWN  ( -- 0 0 ) 0 0 ;
 
-\ Adds the service ID names, which GETTER-XT ( caller -- service | 0 )
+\ Adds the service ID names, which GETTER-XT ( caller 0 -- service | 0 )
 \ gets for the runtime instance asking.  It belongs to the component OWNER
 \ names, whose trusted built-in may borrow it, or to Desk for _DESK-OWN;
 \ the lending rules lend it to further components.  Refuses an ID already
 \ there, and answers _DSS-S-NOMEM when the registry cannot grow.
 : _DESK-SERVICE+  ( id-a id-u owner-a owner-u getter-xt -- status )
-    0 SWAP _DESK-SERVICE-PUT ;
+    0 SWAP 0 _DESK-SERVICE-PUT ;
 
 \ Adds the service ID names, lent to every caller.
 : _DESK-SERVICE-SHARED+  ( id-a id-u getter-xt -- status )
-    >R _DESK-OWN _DSS-F-SHARED R> _DESK-SERVICE-PUT ;
+    >R _DESK-OWN _DSS-F-SHARED R> 0 _DESK-SERVICE-PUT ;
 
 \ Removes the entry ID names, if there is one, wiping its record.
 : _DESK-SERVICE-  ( id-a id-u -- )
@@ -1494,48 +1533,45 @@ VARIABLE _DLN-RULE
     THEN
     _DESK-LENT-BY-RULE? ;
 
-: _DESK-SERVICE-XIO@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-XIO@  ( caller context -- service | 0 )
+    2DROP
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO ELSE 0 THEN ;
 
-: _DESK-SERVICE-AGENT-RUNTIME@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-AGENT-RUNTIME@  ( caller context -- service | 0 )
+    2DROP
     _DESK-AGENT-RUNTIME @ ;
 
-: _DESK-SERVICE-TOOL-GATEWAY@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-TOOL-GATEWAY@  ( caller context -- service | 0 )
+    2DROP
     _DESK-TOOL-GATEWAY @ ;
 
-: _DESK-SERVICE-PROVIDER-SOURCE@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-PROVIDER-SOURCE@  ( caller context -- service | 0 )
+    2DROP
     _DESK-AGENT-SOURCE @ ;
 
-: _DESK-SERVICE-ACCESS-PROFILE@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-ACCESS-PROFILE@  ( caller context -- service | 0 )
+    2DROP
     _DESK-AGENT-RUNTIME @ ?DUP IF ARUNTIME-ACCESS-PROFILE ELSE 0 THEN ;
 
-: _DESK-SERVICE-REGISTRY@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-REGISTRY@  ( caller context -- service | 0 )
+    2DROP
     _DESK-REGISTRY @ ;
 
-: _DESK-SERVICE-CONTEXT@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-CONTEXT@  ( caller context -- service | 0 )
+    2DROP
     DESK-CONTEXT ;
 
-: _DESK-SERVICE-RESOURCE-REGISTRY@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-RESOURCE-REGISTRY@  ( caller context -- service | 0 )
+    2DROP
     _DESK-RREG @ ;
 
-: _DESK-SERVICE-REQUEST-BUS@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-REQUEST-BUS@  ( caller context -- service | 0 )
+    2DROP
     _DESK-BUS @ ;
 
-: _DESK-SERVICE-ACCOUNT@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-ACCOUNT@  ( caller context -- service | 0 )
+    2DROP
     _DESK-ACCOUNT-SERVICE ;
-
-\ The service that lends Daybook's document.
-: _DESK-DAYBOOK-SERVICE$  ( -- a u )  S" org.akashic.resource.daybook" ;
 
 \ The files that keep the documents Desk hosts, each with the service
 \ that lends its document, filled from what each owner says of its own
@@ -1544,31 +1580,28 @@ VARIABLE _DLN-RULE
 \ owner (utils/fs/held-files.f).
 CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 
-: _DESK-SERVICE-HELD@  ( caller -- table )  DROP _DESK-HELD ;
+: _DESK-SERVICE-HELD@  ( caller context -- table )  2DROP _DESK-HELD ;
 
-: _DESK-SERVICE-DAYBOOK@  ( caller -- service | 0 )
-    DROP
-    _DESK-DAYBOOK-STATUS @ 0=
-    _DESK-DAYBOOK-OWNER @ 0<> AND IF SDOC-SERVICE ELSE 0 THEN ;
-
-: _DESK-SERVICE-REMINDERS@  ( caller -- service | 0 )
-    DROP
-    _DESK-REMINDERS DUP DBSVC-VALID? 0= IF DROP 0 THEN ;
-
-: _DESK-SERVICE-AGENT-DISPATCH@  ( caller -- service | 0 )
-    DROP
+: _DESK-SERVICE-AGENT-DISPATCH@  ( caller context -- service | 0 )
+    2DROP
     _DESK-AGENT-DISPATCH DUP ADISP-VALID? 0= IF DROP 0 THEN ;
 
-: _DESK-SERVICE-ENDPOINT@  ( caller -- service )
-    DROP
+\ The broker's client, through which a source of scheduled work asks for
+\ approvals and hands runs over (interop/scheduled-dispatch.f).
+: _DESK-SBRK-CLIENT@  ( caller context -- client | 0 )
+    2DROP
+    _DESK-BROKER DUP SBRK-VALID? IF SBRK-CLIENT ELSE DROP 0 THEN ;
+
+: _DESK-SERVICE-ENDPOINT@  ( caller context -- service )
+    2DROP
     _DESK-ENDPOINT ;
 
-: _DESK-SERVICE-OWNERS@  ( caller -- service ) DROP _DESK-OWNERS ;
+: _DESK-SERVICE-OWNERS@  ( caller context -- service ) 2DROP _DESK-OWNERS ;
 
 \ The place set CALLER works in.  The Practice activation decides it;
 \ Desk names no applet here.
-: _DESK-SERVICE-PLACES@  ( caller -- set | 0 )
-    _DESK-PRACTICE-ACTIVATION PACT-PLACES ;
+: _DESK-SERVICE-PLACES@  ( caller context -- set | 0 )
+    DROP _DESK-PRACTICE-ACTIVATION PACT-PLACES ;
 
 : _DESK-LIBRARY$  ( -- a u ) S" org.akashic.library.applet" ;
 
@@ -1616,22 +1649,38 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     2 PICK QLOC-OWNER$ _DESK-OWNER DROP
     >R >R DESK-CONTEXT _DESK-RREG @ R> R> _DESK-OWNERS ROWN-ATTACH ;
 
-: _DESK-DAYBOOK$  ( -- a u ) S" org.akashic.daybook" ;
 : _DESK-STREAMS$  ( -- a u ) S" org.akashic.streams" ;
+: _DESK-SCHEDULE-CLIENT$  ( -- a u ) S" org.akashic.interop.scheduled-dispatch" ;
+
+\ The broker's client goes to the components the Practice's policy names
+\ as sources of scheduled work; the rules borrow the policy's strings,
+\ which Desk keeps while it runs.
+: _DESK-LEND-SOURCES  ( -- status )
+    DESK-PRACTICE-POLICY ?DUP 0= IF _DSS-S-OK EXIT THEN
+    PPOL-SOURCES OVER PPOL-COUNT 0 ?DO
+        _DESK-SCHEDULE-CLIENT$
+        I PPOL-SOURCES 4 PICK PPOL-ENTRY PPOL-SOURCE.COMPONENT 3 PICK PPOL-STR
+        _DESK-LEND+ ?DUP IF NIP UNLOOP EXIT THEN
+    LOOP
+    DROP _DSS-S-OK ;
 
 \ Who Desk lends its own services to beyond itself: the resource owner
-\ directory to Library, which publishes its documents' owner there, and
-\ the Bluesky account's sign-in to Streams.
+\ directory to Library, which publishes its documents' owner there, the
+\ Bluesky account's sign-in to Streams, and the broker's client to the
+\ sources of scheduled work.
 : _DESK-LENDING-SETUP  ( -- status )
     S" org.akashic.runtime.resource-owners" _DESK-LIBRARY$ _DESK-LEND+
         ?DUP IF EXIT THEN
-    S" org.akashic.atproto.account" _DESK-STREAMS$ _DESK-LEND+ ;
+    S" org.akashic.atproto.account" _DESK-STREAMS$ _DESK-LEND+
+        ?DUP IF EXIT THEN
+    _DESK-LEND-SOURCES ;
 
 \ The registry at activation.  The shared runtime services stay open to
 \ every caller; narrowing them is the Practice permission work's.  The
-\ Agent's services belong to the Agent and Daybook's automations to
-\ Daybook, whose parts Desk still hosts.  The resource owner directory and
-\ the Bluesky account's sign-in are Desk's own, lent by rule.
+\ Agent's services belong to the Agent, whose parts Desk still hosts;
+\ residents add theirs while they run.  The resource owner directory, the
+\ Bluesky account's sign-in and the broker's client are Desk's own, lent
+\ by rule.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
     S" org.akashic.net.external-io" ['] _DESK-SERVICE-XIO@
@@ -1661,11 +1710,6 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     S" org.akashic.interop.request-bus"
         ['] _DESK-SERVICE-REQUEST-BUS@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
-    S" org.akashic.resource.daybook" ['] _DESK-SERVICE-DAYBOOK@
-        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
-    S" org.akashic.daybook.automations" _DESK-DAYBOOK$
-        ['] _DESK-SERVICE-REMINDERS@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.runtime.resource-owners" _DESK-OWN
         ['] _DESK-SERVICE-OWNERS@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
@@ -1678,13 +1722,15 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     S" org.akashic.atproto.account" _DESK-OWN
         ['] _DESK-SERVICE-ACCOUNT@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
+    _DESK-SCHEDULE-CLIENT$ _DESK-OWN ['] _DESK-SBRK-CLIENT@
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
     _DESK-LENDING-SETUP ;
 
 : _DESK-ENDPOINT-SERVICE  ( id-a id-u caller desk-instance -- service | 0 )
     _DESK-USE-STATE
     >R _DESK-SERVICE-FIND ?DUP 0= IF R> DROP 0 EXIT THEN
     R@ OVER _DESK-LENDS? 0= IF DROP R> DROP 0 EXIT THEN
-    R> SWAP _DSS-GET-XT + @ EXECUTE ;
+    R> OVER _DSS-CONTEXT + @ ROT _DSS-GET-XT + @ EXECUTE ;
 
 VARIABLE _DIR-ID-A
 VARIABLE _DIR-ID-U
@@ -2080,50 +2126,20 @@ VARIABLE _DMF-DEST
 VARIABLE _DMF-PROFILE
 VARIABLE _DMF-EFFECTS
 
-: _DESK-DAYBOOK-RID!  ( -- )
-    SHA3-256-BEGIN
-    DESK-PRACTICE PHEAD.ID RID-SIZE SHA3-256-ADD
-    _DESK-DAYBOOK-SERVICE$ SHA3-256-ADD
-    _DESK-DAYBOOK-RID SHA3-256-END ;
-
-: _DESK-DAYBOOK-INIT  ( -- )
-    _DESK-DAYBOOK-SERVICE$ _DESK-HELD HELD-RELEASE
+\ Desk's registry of resources, which it lends every caller: the owners
+\ that applets and residents run publish their resources into it.
+\ Without memory for it, nothing publishes.
+: _DESK-RREG-INIT  ( -- )
     0 _DESK-RREG !
-    0 _DESK-DAYBOOK-OWNER !
-    SDOC-S-INVALID _DESK-DAYBOOK-STATUS !
-    _DESK-REGISTRY @ DESK-CONTEXT RREG-NEW
-    DUP IF
-        _DESK-DAYBOOK-STATUS ! DROP EXIT
-    THEN
-    DROP _DESK-RREG !
-    \ The document is named from the Practice's ID, so in recovery, with
-    \ no Practice, Desk hosts none and Daybook finds no document service.
-    DESK-PRACTICE 0= IF EXIT THEN
-    _DESK-DAYBOOK-RID!
-    _DESK-DAYBOOK-PLACES _DESK-HOME-IN _DESK-DAYBOOK-RID DESK-CONTEXT
-        _DESK-RREG @ _DESK-REGISTRY @ SDOC-ACTIVATE
-    DUP _DESK-DAYBOOK-STATUS ! IF
-        DROP EXIT
-    THEN
-    _DESK-DAYBOOK-OWNER !
-    \ The owner keeps the document in its file of Daybook's home.  Without
-    \ the record an applet could write that file directly, so the document
-    \ is not lent until Desk holds it.
-    SDOC-PATH$ _DESK-DAYBOOK-PLACES _DESK-HOME-IN
-        _DESK-DAYBOOK-SERVICE$ _DESK-HELD HELD-HOLD
-    ?DUP IF _DESK-DAYBOOK-STATUS ! THEN ;
-
-\ Opens Daybook's reminders in Daybook's home.  A store Desk cannot use
-\ still opens a service, which says why.
-: _DESK-REMINDERS-INIT  ( -- )
-    _DESK-DAYBOOK-PLACES _DESK-HOME-IN _DESK-REMINDERS DBSVC-OPEN DROP ;
+    _DESK-REGISTRY @ DESK-CONTEXT RREG-NEW IF DROP EXIT THEN
+    _DESK-RREG ! ;
 
 \ Opens scheduled runs: the Agent's dispatcher over its runtime in the
-\ Agent's home, the broker over the Practice's permissions in Desk's home
-\ with the dispatcher as its handler, and the broker's client for
-\ Daybook's service.  A store either cannot use still opens, and says
-\ why; in recovery there is no Practice, so no broker, and Daybook's
-\ service has no client: scheduled runs are unavailable.
+\ Agent's home, and the broker over the Practice's permissions in Desk's
+\ home with the dispatcher as its handler.  Desk lends the broker's client
+\ to the sources of scheduled work the Practice names.  A store either
+\ cannot use still opens, and says why; in recovery there is no Practice,
+\ so no broker: scheduled runs are unavailable.
 : _DESK-SCHEDULES-INIT  ( -- )
     _DESK-AGENT-RUNTIME @ _DESK-AGENT-PLACES _DESK-HOME-IN
         _DESK-AGENT-DISPATCH ADISP-INIT DROP
@@ -2131,26 +2147,174 @@ VARIABLE _DMF-EFFECTS
     _DESK-OWN-PLACES _DESK-HOME-IN DESK-PRACTICE DESK-CONTEXT
         _DESK-BROKER SBRK-INIT DROP
     _DESK-BROKER SBRK-VALID? 0= IF EXIT THEN
-    _DESK-SCHEDULE-HANDLER _DESK-BROKER SBRK-HANDLER!
-    _DESK-BROKER SBRK-CLIENT _DESK-REMINDERS DBSVC-CLIENT! ;
+    _DESK-SCHEDULE-HANDLER _DESK-BROKER SBRK-HANDLER! ;
 
 \ Cancels the scheduled runs in flight and closes their broker and
 \ dispatcher, while the runtime they run on is still there.
 : _DESK-SCHEDULES-FINI  ( -- )
-    0 _DESK-REMINDERS DBSVC-CLIENT!
     _DESK-BROKER SBRK-FINI
     _DESK-AGENT-DISPATCH ADISP-FINI ;
 
-\ A reminder that fires shows as a toast of the service's own notice text,
-\ which stays put until the next one, and the applets repaint so an open
-\ Daybook shows it.
-8000 CONSTANT _DESK-REMINDER-TOAST-MS
-: _DESK-REMINDERS-TICK  ( -- )
-    _DESK-REMINDERS DUP DBSVC-VALID? 0= IF DROP EXIT THEN
-    DBSVC-TICK 0= IF EXIT THEN
-    _DESK-REMINDERS DBSVC-NOTICE _DESK-REMINDER-TOAST-MS
-        _DESK-REMINDERS DBSVC-NOTICE-SEVERITY ASHELL-NOTICE
-    _DESK-MARK-ALL-CHILDREN ASHELL-DIRTY! ;
+\ =====================================================================
+\  Residents
+\ =====================================================================
+\  The Practice's manifest names the residents Desk runs, in order
+\  (runtime/practice-manifest.f).  Desk resolves each named component to
+\  its trusted built-in descriptor and opens the resident record that
+\  descriptor names (runtime/resident.f): it allocates the resident's
+\  state, gives it an instance of the component over that state and an
+\  activation record, enters its exports in the service registry while it
+\  is open, ticks it on every pass, and closes it in reverse order inside
+\  the dispatch-quiesced teardown.  A component the image does not hold,
+\  one whose descriptor names no resident, and a resident that needs a
+\  Practice while Desk is in recovery are passed over.  One that should
+\  run but does not open, because memory refused it, its OPEN refused or
+\  the registry refused an export, is counted, and Desk's status field
+\  says so (_DESK-RESIDENTS-SHORT).
+
+\ A row: the resident record, its component descriptor, its state, its
+\ instance, its activation record and the place set of its stores.
+ 0 CONSTANT _DRS-RECORD
+ 8 CONSTANT _DRS-DESC
+16 CONSTANT _DRS-STATE
+24 CONSTANT _DRS-INSTANCE
+32 CONSTANT _DRS-ACTIVATION
+40 CONSTANT _DRS-STORE
+48 CONSTANT _DRS-SIZE
+
+: _DESK-RESIDENT  ( index -- row ) _DESK-RESIDENTS _DRS-SIZE RTAB-NTH ;
+: _DESK-RESIDENT-COUNT  ( -- n ) _DESK-RESIDENTS RTAB-COUNT@ ;
+
+\ The notice role's word: a toast of the resident's text, which stays put
+\ until the next one, and the applets repaint, so an open lens shows what
+\ the notice is about.
+: _DESK-RESIDENT-NOTICE  ( a u ms severity host -- )
+    DROP ASHELL-NOTICE _DESK-MARK-ALL-CHILDREN ASHELL-DIRTY! ;
+
+VARIABLE _DRO-ROW
+VARIABLE _DRO-ROLES
+
+\ Frees what row _DRO-ROW holds, its state wiped.
+: _DESK-RESIDENT-FREE  ( -- )
+    _DRO-ROW @ _DRS-INSTANCE + @ ?DUP IF
+        DUP _DESK-PRACTICE-ACTIVATION PACT-PLACES-RELEASE CINST-FREE-OVER
+    THEN
+    _DRO-ROW @ _DRS-STORE + @ ?DUP IF PLSET-FREE THEN
+    _DRO-ROW @ _DRS-ACTIVATION + @ ?DUP IF
+        DUP RACT-SIZE 0 FILL FREE
+    THEN
+    _DRO-ROW @ _DRS-STATE + @ ?DUP IF
+        DUP _DRO-ROW @ _DRS-RECORD + @ RES.STATE-SIZE @ 0 FILL FREE
+    THEN
+    _DRO-ROW @ _DRS-SIZE 0 FILL ;
+
+\ Removes the first N exports of the resident in row _DRO-ROW from the
+\ registry.
+: _DESK-RESIDENT-UNEXPORT  ( n -- )
+    0 ?DO
+        I _DRO-ROW @ _DRS-RECORD + @ RES-EXPORT
+        DUP RESX.ID-A @ SWAP RESX.ID-U @ _DESK-SERVICE-
+    LOOP ;
+
+\ Removes every export of the resident in row _DRO-ROW.
+: _DESK-RESIDENT-EXPORTS-  ( -- )
+    _DRO-ROW @ _DRS-RECORD + @ RES.EXPORTS-N @ _DESK-RESIDENT-UNEXPORT ;
+
+\ Enters the exports of the resident in row _DRO-ROW in the registry,
+\ each belonging to its component, with its state as the getter's
+\ context; on a refusal, none of them.
+: _DESK-RESIDENT-EXPORTS+  ( -- status )
+    _DRO-ROW @ _DRS-RECORD + @ RES.EXPORTS-N @ 0 ?DO
+        I _DRO-ROW @ _DRS-RECORD + @ RES-EXPORT >R
+        R@ RESX.ID-A @ R@ RESX.ID-U @
+        _DRO-ROW @ _DRS-DESC + @ DUP COMP.ID-A @ SWAP COMP.ID-U @
+        R@ RESX.FLAGS @ RES-X-F-SHARED AND IF _DSS-F-SHARED ELSE 0 THEN
+        R> RESX.GET-XT @ _DRO-ROW @ _DRS-STATE + @ _DESK-SERVICE-PUT
+        ?DUP IF I _DESK-RESIDENT-UNEXPORT UNLOOP EXIT THEN
+    LOOP
+    _DSS-S-OK ;
+
+\ Makes what the resident in row _DRO-ROW opens with: its state, its
+\ instance, the place set of its stores and its activation record.
+\ 0 when memory or the activation refuses one.
+: _DESK-RESIDENT-MAKE  ( -- ok? )
+    _DRO-ROW @ _DRS-RECORD + @ RES.STATE-SIZE @ 1 MAX ALLOCATE IF
+        DROP 0 EXIT
+    THEN
+    DUP _DRO-ROW @ _DRS-RECORD + @ RES.STATE-SIZE @ 1 MAX 0 FILL
+    _DRO-ROW @ _DRS-STATE + !
+    _DRO-ROW @ _DRS-DESC + @ _DRO-ROW @ _DRS-STATE + @ CINST-NEW-OVER
+        IF DROP 0 EXIT THEN
+    _DESK-ENDPOINT OVER CINST.ENDPOINT !
+    _DRO-ROW @ _DRS-INSTANCE + !
+    _DRO-ROW @ _DRS-DESC + @ DUP COMP.ID-A @ SWAP COMP.ID-U @
+        _DESK-PRACTICE-ACTIVATION PACT-STORE-PLACES _DRO-ROW @ _DRS-STORE + !
+    RACT-SIZE ALLOCATE IF DROP 0 EXIT THEN
+    DUP RACT-SIZE 0 FILL
+    _DRO-ROW @ _DRS-ACTIVATION + !
+    _DRO-ROW @ _DRS-ACTIVATION + @ >R
+    DESK-PRACTICE R@ RACT.HEAD !
+    DESK-CONTEXT R@ RACT.CONTEXT !
+    _DRO-ROW @ _DRS-INSTANCE + @ _DESK-PRACTICE-ACTIVATION PACT-PLACES
+        R@ RACT.PLACES !
+    _DRO-ROW @ _DRS-STORE + @ R@ RACT.STORE !
+    _DRO-ROW @ _DRS-INSTANCE + @ R@ RACT.INSTANCE !
+    _DRO-ROLES @ R@ RACT.ROLES !
+    _DESK-CURRENT-STATE @ R@ RACT.HOST !
+    ['] _DESK-RESIDENT-NOTICE R> RACT.NOTICE-XT !
+    -1 ;
+
+\ Opens the resident of the component COMPONENT names, with ROLES.
+: _DESK-RESIDENT-OPEN  ( component-a component-u roles -- )
+    _DRO-ROLES !
+    _DESK-TRUSTED-COMP ?DUP 0= IF EXIT THEN
+    DUP COMP.RESIDENT @ DUP RES-VALID? 0= IF 2DROP EXIT THEN
+    DUP RES-PRACTICE? DESK-RECOVERY? AND IF 2DROP EXIT THEN
+    _DESK-RESIDENTS _DRS-SIZE RTAB-RESERVE IF
+        2DROP 1 _DESK-RESIDENTS-SHORT +! EXIT
+    THEN
+    _DESK-RESIDENT-COUNT _DESK-RESIDENTS _DRS-SIZE RTAB-INSERT _DRO-ROW !
+    _DRO-ROW @ _DRS-SIZE 0 FILL
+    _DRO-ROW @ _DRS-RECORD + ! _DRO-ROW @ _DRS-DESC + !
+    _DESK-RESIDENT-MAKE IF
+        _DRO-ROW @ _DRS-ACTIVATION + @ _DRO-ROW @ _DRS-STATE + @
+        _DRO-ROW @ _DRS-RECORD + @ RES-OPEN
+        0= IF
+            _DESK-RESIDENT-EXPORTS+ 0= IF EXIT THEN
+            _DRO-ROW @ _DRS-STATE + @ _DRO-ROW @ _DRS-RECORD + @ RES-CLOSE
+        THEN
+    THEN
+    1 _DESK-RESIDENTS-SHORT +!
+    _DESK-RESIDENT-FREE
+    _DESK-RESIDENT-COUNT 1- _DESK-RESIDENTS _DRS-SIZE RTAB-DELETE ;
+
+\ Opens the residents the Practice's manifest names, in its order.
+: _DESK-RESIDENTS-OPEN  ( -- )
+    DESK-PRACTICE-MANIFEST ?DUP 0= IF EXIT THEN
+    PMAN-RESIDENTS OVER PMAN-COUNT 0 ?DO
+        I PMAN-RESIDENTS 2 PICK PMAN-COMPONENT$
+        I PMAN-RESIDENTS 4 PICK PMAN-ENTRY PMAN-E.ROLES @
+        _DESK-RESIDENT-OPEN
+    LOOP
+    DROP ;
+
+\ Ticks each open resident, in the manifest's order.
+: _DESK-RESIDENTS-TICK  ( -- )
+    _DESK-RESIDENT-COUNT 0 ?DO
+        I _DESK-RESIDENT DUP _DRS-STATE + @ SWAP _DRS-RECORD + @ RES-TICK
+    LOOP ;
+
+\ Closes the residents in reverse order: each one's exports leave the
+\ registry before it closes, and what Desk made for it goes after.
+: _DESK-RESIDENTS-CLOSE  ( -- )
+    BEGIN _DESK-RESIDENT-COUNT WHILE
+        _DESK-RESIDENT-COUNT 1- _DESK-RESIDENT _DRO-ROW !
+        _DESK-RESIDENT-EXPORTS-
+        _DRO-ROW @ _DRS-STATE + @ _DRO-ROW @ _DRS-RECORD + @ RES-CLOSE
+        _DESK-RESIDENT-FREE
+        _DESK-RESIDENT-COUNT 1- _DESK-RESIDENTS _DRS-SIZE RTAB-DELETE
+    REPEAT
+    _DESK-RESIDENTS _DRS-SIZE RTAB-FREE ;
 
 \ =====================================================================
 \  The authority service
@@ -2350,8 +2514,7 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
         _DESK-OWN-PLACES _DESK-STORE-PLACES!
     SBOX-CAPABILITY-COMPONENT DUP COMP.ID-A @ SWAP COMP.ID-U @
         _DESK-SBOX-PLACES _DESK-STORE-PLACES!
-    _DESK-AGENT$ _DESK-AGENT-PLACES _DESK-STORE-PLACES!
-    _DESK-DAYBOOK$ _DESK-DAYBOOK-PLACES _DESK-STORE-PLACES! ;
+    _DESK-AGENT$ _DESK-AGENT-PLACES _DESK-STORE-PLACES! ;
 
 : _DESK-STORE-PLACES-FREE1  ( set-variable -- )
     DUP @ ?DUP IF PLSET-FREE THEN 0 SWAP ! ;
@@ -2360,8 +2523,7 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
 : _DESK-STORE-PLACES-FREE  ( -- )
     _DESK-OWN-PLACES _DESK-STORE-PLACES-FREE1
     _DESK-SBOX-PLACES _DESK-STORE-PLACES-FREE1
-    _DESK-AGENT-PLACES _DESK-STORE-PLACES-FREE1
-    _DESK-DAYBOOK-PLACES _DESK-STORE-PLACES-FREE1 ;
+    _DESK-AGENT-PLACES _DESK-STORE-PLACES-FREE1 ;
 
 \ The Agent's runtime with its provider, its conversation store and its
 \ tool gateway.  The Agent stays off while the Practice is in recovery, so
@@ -2439,8 +2601,7 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     _DESK-POLICY @ _DINI-CONTEXT @ CTX.POLICY !
     _DESK-STORE-PLACES-INIT
     _DESK-KEYRING-INIT
-    _DESK-DAYBOOK-INIT
-    _DESK-REMINDERS-INIT
+    _DESK-RREG-INIT
     DESK-RECOVERY? 0= IF _DESK-AGENT-INIT THEN
     \ In recovery there is no Agent runtime and no Practice: the
     \ dispatcher and the broker refuse to open, and scheduled runs are
@@ -2485,34 +2646,6 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
 
 VARIABLE _DIFI-XIO-STATUS
 
-: _DESK-DAYBOOK-ACTIVATION-CLEANUP  ( -- )
-    \ Failed owner publication leaves no instance for SDOC-DEACTIVATE, but
-    \ its retryable rollback can still own a pool which borrows this exact
-    \ Context and both registries.  Finish that rollback before freeing any
-    \ of those dependencies.
-    BEGIN
-        DESK-CONTEXT _DESK-RREG @ _DESK-REGISTRY @
-            SDOC-ACTIVATION-CLEANUP
-        DUP SDOC-S-RESOURCE =
-    WHILE
-        DROP YIELD?
-    REPEAT
-    SDOC-S-OK <> ABORT" desk: shared document activation cleanup failed" ;
-
-: _DESK-DAYBOOK-DEACTIVATE  ( -- )
-    _DESK-DAYBOOK-SERVICE$ _DESK-HELD HELD-RELEASE
-    _DESK-DAYBOOK-OWNER @ ?DUP 0= IF EXIT THEN
-    \ A failed final anchor release preserves the exact live owner and token.
-    \ Finish that retry while Desk still owns the borrowed runtime graph.
-    BEGIN
-        DUP SDOC-DEACTIVATE
-        DUP SDOC-S-RESOURCE =
-    WHILE
-        DROP YIELD?
-    REPEAT
-    NIP SDOC-S-OK <>
-        ABORT" desk: shared document teardown failed" ;
-
 : _DESK-INTEROP-FINI-QUIESCED  ( -- )
     _DESK-SBOX-FINI SBOX-CAPABILITY-S-OK <>
     ABORT" desk: sandbox capability teardown failed"
@@ -2535,10 +2668,9 @@ VARIABLE _DIFI-XIO-STATUS
         CBUS-CANCEL-ALL DROP
     THEN
     _DESK-SERVICE-TABLE-FINI
-    _DESK-DAYBOOK-DEACTIVATE
-    _DESK-DAYBOOK-ACTIVATION-CLEANUP
+    \ The broker cancels the runs in flight before any resident closes.
     _DESK-SCHEDULES-FINI
-    _DESK-REMINDERS DBSVC-CLOSE
+    _DESK-RESIDENTS-CLOSE
     _DESK-OWNERS ROWN-FREE
     _DESK-RREG @ ?DUP IF RREG-FREE THEN
     _DESK-AGENT-RUNTIME @ ?DUP IF
@@ -2567,9 +2699,6 @@ VARIABLE _DIFI-XIO-STATUS
     THEN
     0 _DESK-BUS ! 0 _DESK-AUTHORITY ! 0 _DESK-JOBS ! 0 _DESK-INTENTS !
     0 _DESK-POLICY ! 0 _DESK-REGISTRY ! 0 _DESK-RREG !
-    0 _DESK-DAYBOOK-OWNER !
-    SDOC-S-INVALID _DESK-DAYBOOK-STATUS !
-    _DESK-DAYBOOK-RID RID-CLEAR
     0 _DESK-CATALOG !
     0 _DESK-AGENT-SOURCE !
     0 _DESK-AGENT-RUNTIME ! 0 _DESK-AGENT-PROVIDER !
@@ -2667,9 +2796,17 @@ VARIABLE _DAGS-LABEL-W VARIABLE _DAGS-W VARIABLE _DAGS-COL
         S" Practice" _DAGS-LU ! _DAGS-LA !
         S" fallback" ASHELL-SEVERITY-WARNING _DAGS! EXIT
     THEN
-    _DESK-POLICY-STATUS @ PPOLVFS-S-OK <> IF
+    _DESK-POLICY-STATUS @ PRECVFS-S-OK <> IF
         S" Practice" _DAGS-LU ! _DAGS-LA !
         S" policy" ASHELL-SEVERITY-WARNING _DAGS! EXIT
+    THEN
+    _DESK-MANIFEST-STATUS @ PRECVFS-S-OK <> IF
+        S" Practice" _DAGS-LU ! _DAGS-LA !
+        S" manifest" ASHELL-SEVERITY-WARNING _DAGS! EXIT
+    THEN
+    _DESK-RESIDENTS-SHORT @ IF
+        S" Practice" _DAGS-LU ! _DAGS-LA !
+        S" resident" ASHELL-SEVERITY-WARNING _DAGS! EXIT
     THEN
     _DESK-AGENT-RUNTIME @ 0= IF
         S" unavailable" ASHELL-SEVERITY-NEUTRAL _DAGS! EXIT
@@ -3110,9 +3247,6 @@ VARIABLE _DSG-N
     0 _DESK-LAUNCHER-E-ENTRIES !
     0 _DESK-LAUNCHER-E-STATUS !
     0 _DESK-RREG !
-    0 _DESK-DAYBOOK-OWNER !
-    SDOC-S-INVALID _DESK-DAYBOOK-STATUS !
-    _DESK-DAYBOOK-RID RID-CLEAR
     -1 _DESK-BG-DIRTY !
     SCR-W _DESK-LAST-W !
     SCR-H _DESK-LAST-H !
@@ -3126,10 +3260,13 @@ VARIABLE _DSG-N
     DUP PACT-S-OK <> SWAP PACT-S-RECOVERY <> AND
     ABORT" desk: Practice activation failed"
     _DESK-POLICY-LOAD
+    _DESK-MANIFEST-LOAD
     \ In recovery the activation has narrowed every place to read-only.
     \ Desk composes its stores and applets over them as ever, and each
     \ store that cannot write says why; the Agent and the sandbox stay off.
     _DINI-INST @ _DESK-INTEROP-INIT
+    \ The residents open before any lens, so a lens finds its own ready.
+    _DESK-RESIDENTS-OPEN
     _DESK-REGISTRY @ _DESK-HOST AHOST-REGISTRY!
     _DESK-ENDPOINT _DESK-HOST AHOST-ENDPOINT!
     _DESK-HOST-COMPOSE
@@ -3407,11 +3544,11 @@ _DESK-LAUNCHER-DESC-SETUP
 \ module inspector (sandbox-surface.f), and the approval of a scheduled
 \ run and the run permissions (schedule-surface.f).  A tick opens the
 \ access prompt when a component asks to use a module, or an approval
-\ when Daybook asks for one, while the user has no other overlay open and
-\ is not typing to the Agent; Alt+S opens the inspector and Alt+P the
-\ permissions.  Like the launcher, an open screen gets every key, a press
-\ outside it does nothing, and what the user chose is carried out after
-\ the host's dispatch returns.
+\ when a source of scheduled work asks for one, while the user has no
+\ other overlay open and is not typing to the Agent; Alt+S opens the
+\ inspector and Alt+P the permissions.  Like the launcher, an open screen
+\ gets every key, a press outside it does nothing, and what the user
+\ chose is carried out after the host's dispatch returns.
 
 : _DESK-SCREEN-SLOT  ( -- slot|0 )
     _DESK-SCREEN-ID @ ?DUP IF _DESK-FIND-ID ELSE 0 THEN ;
@@ -3443,7 +3580,7 @@ _DESK-LAUNCHER-DESC-SETUP
     SWAP _SL-DESC @ SBXS-OVERLAY? IF
         SBXS-SERVICE
     ELSE
-        DBSVC-NOW SWAP SCHS-SERVICE
+        SBRK-NOW SWAP SCHS-SERVICE
     THEN
     IF _DESK-SCREEN-CLOSE THEN ;
 
@@ -3490,8 +3627,8 @@ _DESK-LAUNCHER-DESC-SETUP
     _DESK-BROKER ['] _DESK-LAUNCHER-STYLE R> SCHS-APPROVE-BIND
     ASHELL-DIRTY! ;
 
-\ Opens the run permissions, each named by its schedule's title as
-\ Daybook's service gives it.
+\ Opens the run permissions, each named by its schedule's title as the
+\ source that holds the broker's client gives it (SBRK-LABEL).
 : _DESK-SHOW-SCHEDULE-PERMISSIONS  ( -- )
     _DESK-BROKER SBRK-VALID? 0= IF
         S" Scheduled runs are unavailable" 1600 ASHELL-TOAST-WARNING EXIT
@@ -3501,7 +3638,7 @@ _DESK-LAUNCHER-DESC-SETUP
     SCHS-PERMS-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
-    _DESK-BROKER ['] DBSVC-LABEL _DESK-REMINDERS ['] _DESK-LAUNCHER-STYLE
+    _DESK-BROKER ['] SBRK-LABEL _DESK-BROKER ['] _DESK-LAUNCHER-STYLE
     R> SCHS-PERMS-BIND
     ASHELL-DIRTY! ;
 
@@ -3848,6 +3985,8 @@ VARIABLE _DDT-M
     \ Scheduled runs follow the runtime: the dispatcher takes the end of
     \ the run it pumped, and the broker starts the next one waiting.
     _DESK-AGENT-DISPATCH ADISP-PUMP
+    \ Residents tick in the manifest's order, and the broker after them.
+    _DESK-RESIDENTS-TICK
     _DESK-BROKER SBRK-TICK
     _DESK-BUS @ ?DUP IF 8 SWAP CBUS-PUMP DROP THEN
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO XIO-TICK THEN
@@ -3855,7 +3994,6 @@ VARIABLE _DDT-M
     _DESK-KEYRING-TICK
     _DESK-ACCOUNT-TICK
     _DESK-SCREENS-TICK
-    _DESK-REMINDERS-TICK
     _DESK-HOST AHOST-TICK ;
 
 \ --- Service ---
@@ -3946,7 +4084,8 @@ VARIABLE _DSD-IOR
     _DESK-INTEROP-FINI ;
 
 : _DSD-PRACTICE-FINI  ( -- )
-    _DESK-PRACTICE-POLICY PPOLVFS-CLOSE
+    _DESK-PRACTICE-POLICY PRECVFS-CLOSE
+    _DESK-PRACTICE-MANIFEST PRECVFS-CLOSE
     _DESK-PRACTICE-ACTIVATION PACT-DEACTIVATE ;
 
 : _DSD-HOST-FINI  ( -- )
@@ -4111,6 +4250,7 @@ GUARD _desk-guard
 ' DESK-CONTEXT      CONSTANT _desk-context-xt
 ' DESK-RECOVERY?    CONSTANT _desk-recovery-xt
 ' DESK-PRACTICE-POLICY CONSTANT _desk-ppolicy-xt
+' DESK-PRACTICE-MANIFEST CONSTANT _desk-pmanifest-xt
 ' DESK-CATALOG      CONSTANT _desk-catalog-xt
 ' DESK-QUEUE-BUILTIN CONSTANT _desk-queuebuiltin-xt
 ' DESK-PACKAGE-RESOLVER! CONSTANT _desk-package-resolver-xt
@@ -4143,6 +4283,7 @@ GUARD _desk-guard
 : DESK-CONTEXT      _desk-context-xt      _desk-guard WITH-GUARD ;
 : DESK-RECOVERY?    _desk-recovery-xt     _desk-guard WITH-GUARD ;
 : DESK-PRACTICE-POLICY _desk-ppolicy-xt _desk-guard WITH-GUARD ;
+: DESK-PRACTICE-MANIFEST _desk-pmanifest-xt _desk-guard WITH-GUARD ;
 : DESK-CATALOG      _desk-catalog-xt      _desk-guard WITH-GUARD ;
 : DESK-QUEUE-BUILTIN _desk-queuebuiltin-xt _desk-guard WITH-GUARD ;
 : DESK-PACKAGE-RESOLVER! _desk-package-resolver-xt _desk-guard WITH-GUARD ;

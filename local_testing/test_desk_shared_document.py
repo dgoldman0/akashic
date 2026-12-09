@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Supported Desk-boundary contract for the shared Daybook document.
 
-The probe is an ordinary queued ``APP-DESC``. It receives only the endpoint
-which Desk gives every launched child and discovers the activation-local
-Context, resource registry, request bus, and Daybook resource offer through
-that endpoint. The offer identifies both the semantic RID and its owning pool;
+Daybook is a built-in that does not start; its resident, which the
+development Practice's manifest names, runs the document's owner while Desk
+runs.  The probe is an ordinary queued ``APP-DESC``. It receives only the
+endpoint which Desk gives every launched child and discovers the
+activation-local Context, resource registry, request bus, and Daybook
+resource offer through that endpoint. The offer identifies both the semantic RID and its owning pool;
 the probe retains the owner through a neutral resource session and reads the
 initial MP64FS document through the existing compact ``resource.snapshot``
 capability.
@@ -28,6 +30,7 @@ AUTOEXEC = r'''\ autoexec.f - Desk shared Daybook boundary contract
 ENTER-USERLAND
 ." [akashic] loading Desk shared document contract" CR
 REQUIRE tui/applets/desk/desk.f
+REQUIRE tui/applets/daybook/daybook.f
 REQUIRE interop/resource-session.f
 
 \ Provision the same healthy, durable Practice head used by the desktop.
@@ -202,13 +205,13 @@ VARIABLE _dsc-live-retry-forced
     0= IF 0 _dsc-final-pass ! THEN
 
     \ Model the exact unpublished-owner state left by an activation whose
-    \ rollback hit a retryable anchor-release failure.  Desk has no owner
-    \ instance to deactivate, while the retained pool still borrows this
-    \ activation's Context and registries.  Two forced failures make Desk's
-    \ cleanup boundary itself observe and retry the second one.
+    \ rollback hit a retryable anchor-release failure.  Daybook's resident
+    \ has no owner instance to deactivate, while the retained pool still
+    \ borrows this activation's Context and registries.  Two forced failures
+    \ make the resident's cleanup itself observe and retry the second one.
     _dsc-run-count @ 1 = IF
         0 _SDOC-LIVE !
-        0 _DESK-DAYBOOK-OWNER !
+        0 0 _DESK-RESIDENT _DRS-STATE + @ _DBR.OWNER !
         _SDOC-OFFER ROFFER-SIZE 0 FILL
         2 _dsc-pool @ ROPOOL-RELEASE-FAILURES!
             RACQ-S-OK = _dsc-check
@@ -252,6 +255,10 @@ CREATE _dsc-desc APP-DESC ALLOT
 
 _dsc-descriptors
 
+\ Daybook is a built-in that does not start: only its resident runs.
+DAYBOOK-DESC DAYBOOK-ENTRY
+DAYBOOK-DESC ACAT-F-BUILTIN DESK-QUEUE-BUILTIN
+
 0 _dsc-final-pass ! 0 _dsc-run-count ! 0 _dsc-rollback-forced !
 0 _dsc-live-retry-forced !
 _dsc-desc DESK-QUEUE-LAUNCH
@@ -279,6 +286,7 @@ def test_desk_shared_document_contract(tmp_path: Path) -> None:
     PROFILES[PROFILE_NAME] = Profile(
         roots=(
             "tui/applets/desk/desk.f",
+            "tui/applets/daybook/daybook.f",
             "interop/resource-session.f",
             "runtime/practice-development.f",
         ),

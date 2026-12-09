@@ -31246,7 +31246,6 @@ CREATE _dst-rreg 8 ALLOT
 CREATE _dst-bus 8 ALLOT
 CREATE _dst-source 8 ALLOT
 CREATE _dst-gateway 8 ALLOT
-CREATE _dst-daybook-owner 8 ALLOT
 CREATE _dst-policy-raw SBOX-LIMITS-SIZE 7 + ALLOT
 CREATE _dst-partial-raw SBOX-LIMITS-SIZE 7 + ALLOT
 
@@ -31270,7 +31269,7 @@ CREATE _dst-partial-raw SBOX-LIMITS-SIZE 7 + ALLOT
     DROP ;
 
 \ A getter: Desk passes it the instance asking, which these entries ignore.
-: _dst-value@  ( caller -- value ) DROP _dst-dynamic @ ;
+: _dst-value@  ( caller context -- value ) 2DROP _dst-dynamic @ ;
 
 : _dst-service  ( id-a id-u -- service | 0 )
     _dst-desk @ CINST-SERVICE ;
@@ -31330,7 +31329,7 @@ VARIABLE _dst-impostor
     ['] _dst-value@ _DESK-SERVICE-SHARED+ _DSS-S-OK = _dst-assert ;
 
 : _dst-production-ids  ( -- )
-    _DESK-SERVICE-COUNT @ 17 = _dst-assert
+    _DESK-SERVICE-COUNT @ 16 = _dst-assert
     S" org.akashic.net.external-io" _DESK-SERVICE-FIND 0<> _dst-assert
     \ The sandbox is a capability now, not a service.
     S" org.akashic.sandbox.pure-compute" _DESK-SERVICE-FIND 0= _dst-assert
@@ -31346,8 +31345,11 @@ VARIABLE _dst-impostor
     S" org.akashic.interop.request-bus" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.interop.resource-owner-pool"
         _DESK-SERVICE-FIND 0= _dst-assert
-    S" org.akashic.resource.daybook" _DESK-SERVICE-FIND 0<> _dst-assert
-    S" org.akashic.daybook.automations" _DESK-SERVICE-FIND 0<> _dst-assert
+    \ Daybook's document and automations are its resident's exports, which
+    \ Desk enters only while the resident runs.
+    S" org.akashic.resource.daybook" _DESK-SERVICE-FIND 0= _dst-assert
+    S" org.akashic.daybook.automations" _DESK-SERVICE-FIND 0= _dst-assert
+    S" org.akashic.interop.scheduled-dispatch" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.runtime.resource-owners" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.interop.endpoint" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.fs.held" _DESK-SERVICE-FIND 0<> _dst-assert
@@ -31378,9 +31380,9 @@ VARIABLE _dst-impostor
         _dst-rreg = _dst-assert
     S" org.akashic.interop.request-bus" _dst-service
         _dst-bus = _dst-assert
+    \ No resident runs here, so neither of Daybook's services is there.
     S" org.akashic.resource.daybook" _dst-service
         0= _dst-assert
-    \ The fixture has not opened the automation service, so it lends nothing.
     S" org.akashic.daybook.automations" _dst-daybook @ CINST-SERVICE
         0= _dst-assert
     S" org.akashic.interop.endpoint" _dst-service
@@ -31416,20 +31418,15 @@ VARIABLE _dst-impostor
     _dst-source _DESK-AGENT-SOURCE !
     S" org.akashic.agent.provider-source" _dst-agent-service
         _dst-source = _dst-assert
+    \ The broker's client is there while the broker is: not here.
+    S" org.akashic.interop.scheduled-dispatch" _DESK-SERVICE-FIND
+        DUP 0<> _dst-assert
+    _dst-daybook @ SWAP _DSS-CONTEXT + @
+        _DESK-SBRK-CLIENT@ 0= _dst-assert ;
 
-    SDOC-S-INVALID _DESK-DAYBOOK-STATUS !
-    S" org.akashic.resource.daybook" _dst-service 0= _dst-assert
-    SDOC-S-OK _DESK-DAYBOOK-STATUS !
-    0 _DESK-DAYBOOK-OWNER !
-    S" org.akashic.resource.daybook" _dst-service 0= _dst-assert
-    _dst-daybook-owner _DESK-DAYBOOK-OWNER !
-    S" org.akashic.resource.daybook" _dst-service
-        0= _dst-assert ;
-
-\ The Agent's services go to the trusted Agent alone, Daybook's
-\ automations to the trusted Daybook alone, the resource owners to the
-\ trusted Library alone, and the Bluesky account's sign-in to the trusted
-\ Streams alone; the shared runtime services go to any component.
+\ The Agent's services go to the trusted Agent alone, the resource owners
+\ to the trusted Library alone, and the Bluesky account's sign-in to the
+\ trusted Streams alone; the shared runtime services go to any component.
 : _dst-lending  ( -- )
     S" org.akashic.agent.runtime" _dst-desk @ CINST-SERVICE 0= _dst-assert
     S" org.akashic.agent.runtime" _dst-daybook @ CINST-SERVICE 0= _dst-assert
@@ -31440,16 +31437,6 @@ VARIABLE _dst-impostor
         0= _dst-assert
     S" org.akashic.agent.access-profile" _dst-desk @ CINST-SERVICE
         0= _dst-assert
-    PLACES-DEFAULT PLSET-HOME _DESK-REMINDERS DBSVC-OPEN 0= _dst-assert
-    S" org.akashic.daybook.automations" _dst-daybook @ CINST-SERVICE
-        _DESK-REMINDERS = _dst-assert
-    S" org.akashic.daybook.automations" _dst-agent @ CINST-SERVICE
-        0= _dst-assert
-    S" org.akashic.daybook.automations" _dst-impostor @ CINST-SERVICE
-        0= _dst-assert
-    S" org.akashic.daybook.automations" _dst-desk @ CINST-SERVICE
-        0= _dst-assert
-    _DESK-REMINDERS DBSVC-CLOSE
     _dst-runtime PLACES-DEFAULT PLSET-HOME _DESK-AGENT-DISPATCH ADISP-INIT
         0= _dst-assert
     S" org.akashic.agent.dispatch" _dst-agent @ CINST-SERVICE
@@ -31481,6 +31468,200 @@ VARIABLE _dst-impostor
     S" org.akashic.agent.runtime" 0 _DESK-ENDPOINT IEND-SERVICE 0= _dst-assert
     S" org.akashic.runtime.registry" 0 _DESK-ENDPOINT IEND-SERVICE
         _dst-registry = _dst-assert ;
+
+\ A resident for the hosting contracts: its OPEN keeps what Desk gives it
+\ and answers _dst-res-answer, its TICK counts in its state, its CLOSE
+\ counts here, and each export's getter gives back its context, which is
+\ the resident's state.
+VARIABLE _dst-res-act
+VARIABLE _dst-res-state
+VARIABLE _dst-res-opens
+VARIABLE _dst-res-closes
+VARIABLE _dst-res-answer
+VARIABLE _dst-res-inst
+VARIABLE _dst-res-avail
+: _dst-res-open  ( activation state -- status )
+    _dst-res-state ! _dst-res-act ! 1 _dst-res-opens +! _dst-res-answer @ ;
+: _dst-res-tick  ( state -- ) 1 SWAP +! ;
+: _dst-res-close  ( state -- )
+    _dst-res-state @ = _dst-assert 1 _dst-res-closes +! ;
+: _dst-res-get  ( caller context -- service ) NIP ;
+: _dst-res-shared$  ( -- a u ) S" test.resident.shared" ;
+: _dst-res-own$  ( -- a u ) S" test.resident.own" ;
+: _dst-res-id$  ( -- a u ) S" org.akashic.test.resident" ;
+CREATE _dst-res-exports 2 RES-EXPORT-SIZE * ALLOT
+CREATE _dst-res RES-SIZE ALLOT
+CREATE _dst-res-comp COMP-DESC ALLOT
+CREATE _dst-res-app APP-DESC ALLOT
+
+\ What the heap holds free, as the burrow's witness counts it.
+: _dst-available  ( -- bytes )
+    XMEM? IF
+        XMEM-FREE XMEM-FL @
+        BEGIN DUP WHILE DUP @ ROT + SWAP 8 + @ REPEAT
+        DROP
+    ELSE
+        HEAP-FREE-BYTES
+    THEN ;
+
+\ The resident's component, a trusted built-in whose descriptor names it.
+: _dst-res-setup  ( -- )
+    16 ['] _dst-res-open ['] _dst-res-tick ['] _dst-res-close _dst-res RES-INIT
+    _dst-res-shared$ ['] _dst-res-get RES-X-F-SHARED 0 _dst-res-exports
+        RES-EXPORT!
+    _dst-res-own$ ['] _dst-res-get 0 1 _dst-res-exports RES-EXPORT!
+    _dst-res-exports _dst-res RES.EXPORTS-A ! 2 _dst-res RES.EXPORTS-N !
+    _dst-res-id$ _dst-res-comp _dst-comp
+    _dst-res _dst-res-comp COMP.RESIDENT !
+    _dst-res-app APP-DESC-INIT _dst-res-comp _dst-res-app APP.COMP-DESC !
+    _dst-res-app 0 _DESK-QUEUE-BUILTIN-RAW
+    _dst-res-comp _dst-inst _dst-res-inst ! ;
+
+: _dst-res-instance  ( -- instance ) _dst-res-act @ RACT.INSTANCE @ ;
+
+\ Desk opens a resident whose component's trusted built-in names it, with
+\ an activation record and an instance over its state; enters its
+\ exports, the shared one for every caller and the other for its own
+\ component alone, each getter given the resident's state; ticks it; and
+\ closes it, its exports gone and its memory given back.
+: _dst-residents  ( -- )
+    _dst-res-setup
+    _DESK-SERVICE-TABLE-FINI _dst-available _dst-res-avail !
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    0 _dst-res-opens ! 0 _dst-res-closes ! 0 _dst-res-answer !
+    _dst-res-id$ RES-ROLE-NOTICE _DESK-RESIDENT-OPEN
+    _dst-res-opens @ 1 = _dst-assert
+    _DESK-RESIDENT-COUNT 1 = _dst-assert
+    _dst-res-act @ RACT.HEAD @ DESK-PRACTICE = _dst-assert
+    _dst-res-act @ RACT.CONTEXT @ _dst-context = _dst-assert
+    _dst-res-act @ RACT.ROLES @ RES-ROLE-NOTICE = _dst-assert
+    _dst-res-act @ RACT.HOST @ _DESK-CURRENT-STATE @ = _dst-assert
+    _dst-res-act @ RACT.NOTICE-XT @ ['] _DESK-RESIDENT-NOTICE = _dst-assert
+    _dst-res-instance CINST-DESC _dst-res-comp = _dst-assert
+    _dst-res-instance CINST-STATE _dst-res-state @ = _dst-assert
+    _dst-res-state @ 16 _dst-zero? _dst-assert
+    \ It looks services up through its instance, as any child does.
+    S" org.akashic.runtime.registry" _dst-res-instance CINST-SERVICE
+        _dst-registry = _dst-assert
+    _dst-res-own$ _dst-res-instance CINST-SERVICE
+        _dst-res-state @ = _dst-assert
+    _dst-res-shared$ _dst-impostor @ CINST-SERVICE
+        _dst-res-state @ = _dst-assert
+    _dst-res-own$ _dst-res-inst @ CINST-SERVICE
+        _dst-res-state @ = _dst-assert
+    _dst-res-own$ _dst-agent @ CINST-SERVICE 0= _dst-assert
+    _dst-res-own$ _dst-impostor @ CINST-SERVICE 0= _dst-assert
+    _dst-res-own$ _dst-desk @ CINST-SERVICE 0= _dst-assert
+    _DESK-RESIDENTS-TICK _DESK-RESIDENTS-TICK
+    _dst-res-state @ @ 2 = _dst-assert
+    _DESK-RESIDENTS-CLOSE
+    _dst-res-closes @ 1 = _dst-assert
+    _DESK-RESIDENT-COUNT 0= _dst-assert
+    _dst-res-shared$ _DESK-SERVICE-FIND 0= _dst-assert
+    _dst-res-own$ _DESK-SERVICE-FIND 0= _dst-assert
+    _DESK-SERVICE-TABLE-FINI
+    _dst-available _dst-res-avail @ = _dst-assert ;
+
+\ Desk passes over a component the image does not hold and a resident
+\ that needs a Practice while Desk is in recovery.  It counts one that
+\ should run but does not open, as when its OPEN refuses or the registry
+\ refuses an export, which it closes, and its status field says so.  None
+\ of them keeps memory.  In recovery a lens of a component whose resident
+\ needs a Practice does not launch.
+: _dst-residents-refused  ( -- )
+    _dst-available _dst-res-avail !
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    0 _dst-res-opens ! 0 _dst-res-closes ! 0 _dst-res-answer !
+    0 _DESK-RESIDENTS-SHORT !
+    S" org.akashic.test.absent" 0 _DESK-RESIDENT-OPEN
+    _dst-res-opens @ 0= _dst-assert
+    _DESK-RESIDENT-COUNT 0= _dst-assert
+    _dst-res-app _DESK-NEEDS-PRACTICE? 0= _dst-assert
+    _dst-agent-app _DESK-NEEDS-PRACTICE? 0= _dst-assert
+    RES-F-PRACTICE _dst-res RES.FLAGS !
+    _dst-res-app _DESK-NEEDS-PRACTICE? _dst-assert
+    _DESK-PRACTICE-ACTIVATION PACT.MODE @
+    PACT-M-RECOVERY _DESK-PRACTICE-ACTIVATION PACT.MODE !
+    _dst-res-id$ 0 _DESK-RESIDENT-OPEN
+    _dst-res-opens @ 0= _dst-assert
+    _dst-res-app _DTL-DESC ! ['] _DTL-PREFLIGHT CATCH
+        DESK-LAUNCH-E-RECOVERY = _dst-assert
+    _DESK-PRACTICE-ACTIVATION PACT.MODE !
+    \ Outside recovery it opens.
+    _dst-res-id$ 0 _DESK-RESIDENT-OPEN
+    _dst-res-opens @ 1 = _dst-assert
+    _DESK-RESIDENT-COUNT 1 = _dst-assert
+    _DESK-RESIDENTS-CLOSE
+    0 _dst-res RES.FLAGS !
+    \ An OPEN that refuses leaves nothing open and nothing to close.
+    7 _dst-res-answer !
+    _dst-res-id$ 0 _DESK-RESIDENT-OPEN
+    _dst-res-opens @ 2 = _dst-assert
+    _dst-res-closes @ 1 = _dst-assert
+    _DESK-RESIDENT-COUNT 0= _dst-assert
+    _dst-res-shared$ _DESK-SERVICE-FIND 0= _dst-assert
+    0 _dst-res-answer !
+    \ An export the registry refuses closes the resident, the export it
+    \ entered gone with it.
+    _dst-res-own$ ['] _dst-value@ _DESK-SERVICE-SHARED+ _DSS-S-OK = _dst-assert
+    _dst-res-id$ 0 _DESK-RESIDENT-OPEN
+    _dst-res-opens @ 3 = _dst-assert
+    _dst-res-closes @ 2 = _dst-assert
+    _DESK-RESIDENT-COUNT 0= _dst-assert
+    _dst-res-shared$ _DESK-SERVICE-FIND 0= _dst-assert
+    _dst-res-own$ _DESK-SERVICE-
+    \ Two residents did not open; the status field says so.
+    _DESK-RESIDENTS-SHORT @ 2 = _dst-assert
+    _DESK-AGENT-VALUE
+    _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
+    _DAGS-VA @ _DAGS-VU @ S" resident" STR-STR= _dst-assert
+    0 _DESK-RESIDENTS-SHORT !
+    _DESK-RESIDENTS-CLOSE
+    _DESK-SERVICE-TABLE-FINI
+    _dst-available _dst-res-avail @ = _dst-assert ;
+
+\ The manifest names the residents Desk opens, in its order, each with
+\ the roles it gives; one the image does not hold is passed over.
+CREATE _dst-mb-raw PMB-SIZE 7 + ALLOT
+: _dst-mb  ( -- builder ) _dst-mb-raw 7 + -8 AND ;
+VARIABLE _dst-man
+: _dst-residents-manifest  ( -- )
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    _dst-mb PMB-INIT
+    S" org.akashic.test.absent" 0 _dst-mb PMB-RESIDENT+ PMAN-S-OK = _dst-assert
+    _dst-res-id$ RES-ROLE-NOTICE _dst-mb PMB-RESIDENT+ PMAN-S-OK = _dst-assert
+    _dst-mb PMB-BUILD PMAN-S-OK = _dst-assert DROP _dst-man !
+    _dst-mb PMB-FREE
+    _dst-man @ _DESK-PRACTICE-MANIFEST _PRST-RECORD + !
+    PRECVFS-S-OK _DESK-MANIFEST-STATUS !
+    DESK-PRACTICE-MANIFEST _dst-man @ = _dst-assert
+    0 _dst-res-opens !
+    _DESK-RESIDENTS-OPEN
+    _dst-res-opens @ 1 = _dst-assert
+    _DESK-RESIDENT-COUNT 1 = _dst-assert
+    _dst-res-act @ RACT.ROLES @ RES-ROLE-NOTICE = _dst-assert
+    _DESK-RESIDENTS-CLOSE
+    0 _DESK-PRACTICE-MANIFEST _PRST-RECORD + !
+    _dst-man @ PMAN-FREE 0 _dst-man ! ;
+
+\ The broker's client goes to the components the Practice's policy names
+\ as sources of scheduled work: Daybook, in the development Practice.
+: _dst-client$  ( -- a u ) S" org.akashic.interop.scheduled-dispatch" ;
+: _dst-sources  ( -- )
+    _dst-dev-policy @ _DESK-PRACTICE-POLICY _PRST-RECORD + !
+    PRECVFS-S-OK _DESK-POLICY-STATUS !
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 3 = _dst-assert
+    _dst-client$ _DESK-SERVICE-FIND
+    DUP _dst-daybook @ SWAP _DESK-LENDS? _dst-assert
+    DUP _dst-agent @ SWAP _DESK-LENDS? 0= _dst-assert
+    DUP _dst-impostor @ SWAP _DESK-LENDS? 0= _dst-assert
+    _dst-desk @ SWAP _DESK-LENDS? 0= _dst-assert
+    \ No broker runs here, so even a source gets no client.
+    _dst-client$ _dst-daybook @ CINST-SERVICE 0= _dst-assert
+    0 _DESK-PRACTICE-POLICY _PRST-RECORD + !
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert ;
 
 \ Only the trusted Library publishes Library's documents' owner: not a
 \ component that only claims Library's id, nor Library an owner Desk does
@@ -31560,7 +31741,7 @@ VARIABLE _dst-owner-reg
     _DESK-SERVICE-COUNT @ 51 = _dst-assert ;
 
 CREATE _dst-rule-service 8 ALLOT
-: _dst-rule-value@  ( caller -- value ) DROP _dst-rule-service ;
+: _dst-rule-value@  ( caller context -- value ) 2DROP _dst-rule-service ;
 
 \ Lending rules.  A service of Desk's own goes to no component until a
 \ rule lends it, then to that component's trusted built-in alone; a
@@ -31607,21 +31788,28 @@ CREATE _dst-rule-service 8 ALLOT
 \ Without the policy its head pins, Desk says so where its Agent's state
 \ shows, and has no policy to give.
 : _dst-policy-status  ( -- )
-    PPOLVFS-S-MISSING _DESK-POLICY-STATUS !
+    PRECVFS-S-MISSING _DESK-POLICY-STATUS !
     _DESK-AGENT-VALUE
     _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
     _DAGS-VA @ _DAGS-VU @ S" policy" STR-STR= _dst-assert
     DESK-PRACTICE-POLICY 0= _dst-assert
-    PPOLVFS-S-NONE _DESK-POLICY-STATUS !
+    PRECVFS-S-NONE _DESK-POLICY-STATUS !
     _DESK-AGENT-VALUE
     _DAGS-VA @ _DAGS-VU @ S" policy" STR-STR= _dst-assert
-    PPOLVFS-S-OK _DESK-POLICY-STATUS !
+    PRECVFS-S-OK _DESK-POLICY-STATUS !
+    \ Nor without the manifest the head pins, beside the policy.
+    PRECVFS-S-MISSING _DESK-MANIFEST-STATUS !
+    _DESK-AGENT-VALUE
+    _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
+    _DAGS-VA @ _DAGS-VU @ S" manifest" STR-STR= _dst-assert
+    DESK-PRACTICE-MANIFEST 0= _dst-assert
+    PRECVFS-S-OK _DESK-MANIFEST-STATUS !
     _DESK-AGENT-VALUE
     _DAGS-LA @ _DAGS-LU @ S" Agent" STR-STR= _dst-assert ;
 
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-SERVICE-COUNT @ 17 = _dst-assert
+    _DESK-SERVICE-COUNT @ 16 = _dst-assert
     _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _DESK-SERVICES RTAB-SIZE _dst-zero? _dst-assert
@@ -31646,10 +31834,6 @@ CREATE _dst-rule-service 8 ALLOT
     _dst-runtime _DESK-AGENT-RUNTIME !
     _dst-gateway _DESK-TOOL-GATEWAY !
     _dst-context _DESK-PRACTICE-ACTIVATION PACT.CONTEXT !
-    _DESK-DAYBOOK-RID RID-CLEAR
-    77 _DESK-DAYBOOK-RID !
-    _dst-daybook-owner _DESK-DAYBOOK-OWNER !
-    SDOC-S-OK _DESK-DAYBOOK-STATUS !
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     _DESK-ENDPOINT IENDPOINT-INIT
     _dst-desk @ _DESK-ENDPOINT IEND.CONTEXT !
@@ -31705,7 +31889,7 @@ CREATE _dst-rule-service 8 ALLOT
     _DESK-XIO-FINI XIO-S-OK = _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _dst-agent @ CINST-FREE _dst-daybook @ CINST-FREE _dst-impostor @ CINST-FREE
-    _dst-library @ CINST-FREE _dst-streams @ CINST-FREE
+    _dst-library @ CINST-FREE _dst-streams @ CINST-FREE _dst-res-inst @ CINST-FREE
     _dst-desk @ CINST-FREE
     _dst-dev-policy @ PPOL-FREE 0 _dst-dev-policy !
     0 _DESK-CURRENT-STATE ! ;
@@ -31720,6 +31904,10 @@ CREATE _dst-rule-service 8 ALLOT
     _dst-availability _dst-stack
     _dst-lending _dst-stack
     _dst-owner-policy _dst-stack
+    _dst-residents _dst-stack
+    _dst-residents-refused _dst-stack
+    _dst-residents-manifest _dst-stack
+    _dst-sources _dst-stack
     _dst-uniqueness _dst-stack
     _dst-growth _dst-stack
     _dst-rules _dst-stack

@@ -19,6 +19,7 @@ SESSION = INTEROP / "resource-session.f"
 OLD_LENS = INTEROP / ("shared-document-" + "lens.f")
 DESK = SOURCE / "tui" / "applets" / "desk" / "desk.f"
 DAYBOOK_APPLET = SOURCE / "tui" / "applets" / "daybook" / "daybook.f"
+DAYBOOK_RESIDENT = DAYBOOK_DOMAIN / "resident.f"
 
 REQUIRE = re.compile(r"^\s*REQUIRE\s+(\S+)", re.MULTILINE)
 TEXT_SUFFIXES = {
@@ -61,9 +62,15 @@ def test_concrete_owner_lives_only_in_the_daybook_domain() -> None:
         encoding="utf-8"
     )
     assert not any(OLD_DOMAIN.rglob("*.f"))
-    assert "REQUIRE ../daybook/shared-document.f" in DESK.read_text(
+    # Daybook's resident runs the owner; Desk hosts the resident and names
+    # neither it nor the owner.
+    assert "REQUIRE shared-document.f" in DAYBOOK_RESIDENT.read_text(
         encoding="utf-8"
     )
+    assert "REQUIRE resident.f" in DAYBOOK_APPLET.read_text(encoding="utf-8")
+    desk = DESK.read_text(encoding="utf-8")
+    assert "daybook/" not in "".join(REQUIRE.findall(desk))
+    assert "SDOC-" not in desk
 
 
 def test_interop_neither_imports_nor_forwards_daybook_owner_policy() -> None:

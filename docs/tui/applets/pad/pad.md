@@ -261,8 +261,9 @@ before publication.
 
 Standalone Pad remains the ordinary-file control: an instance with no runtime
 endpoint reads and writes VFS paths directly. Inside Desk, Pad discovers the
-active Context, resource registry, reentrant request bus, and the Desk-hosted
-`org.akashic.resource.daybook` service. That named service lends the Daybook
+active Context, resource registry, reentrant request bus, and the
+`org.akashic.resource.daybook` service that Daybook's resident exports. That
+named service lends the Daybook
 owner's neutral `ROFFER`; the session validates and copies its exact RID and
 owning pool rather than discovering a global pool service. Daybook remains the
 semantic owner. An attached endpoint with a missing or invalid shared service
@@ -304,7 +305,7 @@ protection, export, cleanup, and direct/blocked mode boundaries. The
 `desktop-resource` journey drives the real Daybook Ctrl+O route, closes Daybook
 while Pad retains an old session, proves the later Pad save is stale and
 non-clobbering, saves an unrelated ordinary file, and relaunches Daybook against
-the current Desk-hosted Daybook owner. This is a same-activation integration
+the current Daybook owner, which Daybook's resident keeps while Desk runs. This is a same-activation integration
 test; it does not claim a separate two-cold-boot durability result.
 
 ## Selection And Editing

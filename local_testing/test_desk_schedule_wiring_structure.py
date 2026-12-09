@@ -2,10 +2,12 @@
 """Static contracts for how Desk hosts scheduled runs.
 
 Desk opens the Agent's dispatcher and the schedule broker once the
-runtime exists, gives Daybook the broker's client, pumps them after the
-runtime, lends the dispatcher to the Agent alone, shows the schedule
-screens through its one screen slot, asks before closing while a run is
-in flight, and closes them before Daybook's service and the runtime go.
+runtime exists, lends the broker's client to the sources of scheduled work
+the Practice's policy names, pumps them after the runtime with the
+residents between, lends the dispatcher to the Agent alone, shows the
+schedule screens through its one screen slot with the broker's clock and
+the source's labels, asks before closing while a run is in flight, and
+closes them before the residents and the runtime go.
 """
 
 from __future__ import annotations
@@ -47,7 +49,8 @@ def test_desk_opens_scheduled_runs_once_the_runtime_exists() -> None:
 
     init = _definition(source, "_DESK-SCHEDULES-INIT")
     _in_order(init, "ADISP-INIT", "DSAG-HANDLER-INIT", "SBRK-INIT",
-              "SBRK-VALID? 0= IF EXIT THEN", "SBRK-HANDLER!", "DBSVC-CLIENT!")
+              "SBRK-VALID? 0= IF EXIT THEN", "SBRK-HANDLER!")
+    assert "DBSVC" not in source
     # The runtime exists once _DESK-AGENT-INIT has run, outside recovery;
     # in recovery the dispatcher finds no runtime and stays closed.
     interop = _definition(source, "_DESK-INTEROP-INIT")
@@ -59,18 +62,27 @@ def test_desk_opens_scheduled_runs_once_the_runtime_exists() -> None:
 def test_scheduled_runs_follow_the_runtime_each_tick() -> None:
     tick = _definition(_source(), "DESK-TICK-CB")
     _in_order(tick, "ARUNTIME-PUMP", "_DESK-AGENT-DISPATCH ADISP-PUMP",
-              "_DESK-BROKER SBRK-TICK", "_DESK-SCREENS-TICK",
-              "_DESK-REMINDERS-TICK", "_DESK-HOST AHOST-TICK")
+              "_DESK-RESIDENTS-TICK", "_DESK-BROKER SBRK-TICK",
+              "_DESK-SCREENS-TICK", "_DESK-HOST AHOST-TICK")
 
 
-def test_desk_closes_them_before_daybook_and_the_runtime() -> None:
+def test_desk_closes_them_before_the_residents_and_the_runtime() -> None:
     source = _source()
     fini = _definition(source, "_DESK-SCHEDULES-FINI")
-    _in_order(fini, "0 _DESK-REMINDERS DBSVC-CLIENT!", "_DESK-BROKER SBRK-FINI",
-              "_DESK-AGENT-DISPATCH ADISP-FINI")
+    _in_order(fini, "_DESK-BROKER SBRK-FINI", "_DESK-AGENT-DISPATCH ADISP-FINI")
     quiesced = _definition(source, "_DESK-INTEROP-FINI-QUIESCED")
-    _in_order(quiesced, "_DESK-SCHEDULES-FINI", "_DESK-REMINDERS DBSVC-CLOSE",
+    _in_order(quiesced, "_DESK-SCHEDULES-FINI", "_DESK-RESIDENTS-CLOSE",
               "ARUNTIME-FREE")
+
+
+def test_the_brokers_client_goes_to_the_policys_sources() -> None:
+    source = _source()
+    setup = _definition(source, "_DESK-SERVICE-TABLE-SETUP")
+    _in_order(setup, "_DESK-SCHEDULE-CLIENT$ _DESK-OWN",
+              "['] _DESK-SBRK-CLIENT@", "_DESK-LENDING-SETUP")
+    sources = _definition(source, "_DESK-LEND-SOURCES")
+    _in_order(sources, "DESK-PRACTICE-POLICY", "PPOL-SOURCES",
+              "_DESK-SCHEDULE-CLIENT$", "_DESK-LEND+")
 
 
 def test_the_dispatcher_goes_to_the_agent_alone() -> None:
@@ -91,7 +103,7 @@ def test_the_schedule_screens_share_desks_screen_slot() -> None:
         assert not re.search(rf"(?<![\w-]){re.escape(word)}", surface), word
 
     service = _definition(source, "_DESK-SCREEN-SERVICE")
-    _in_order(service, "SBXS-OVERLAY?", "SBXS-SERVICE", "DBSVC-NOW SWAP SCHS-SERVICE")
+    _in_order(service, "SBXS-OVERLAY?", "SBXS-SERVICE", "SBRK-NOW SWAP SCHS-SERVICE")
     tick = _definition(source, "_DESK-SCREENS-TICK")
     _in_order(tick, "_DESK-SCREEN-ID @ IF _DESK-SCREEN-SERVICE EXIT THEN",
               "SBOX-CAPABILITY-ASK", "SBRK-ASKING")
@@ -105,7 +117,7 @@ def test_the_schedule_screens_share_desks_screen_slot() -> None:
     )
     assert re.search(r"113\s+_DESK-ALT\?\s+IF\s+DROP\s+ASHELL-QUIT", shortcut)
     permissions = _definition(source, "_DESK-SHOW-SCHEDULE-PERMISSIONS")
-    assert "['] DBSVC-LABEL _DESK-REMINDERS" in permissions
+    assert "_DESK-BROKER ['] SBRK-LABEL _DESK-BROKER" in permissions
 
 
 def test_a_close_asks_first_while_a_run_is_in_flight() -> None:

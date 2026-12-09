@@ -115,8 +115,9 @@ VARIABLE _dr-ior
     _DESK-SANDBOX @ 0= 10 _dr-check
     \ The catalog serves its built-ins and keeps nothing new.
     DESK-CATALOG ?DUP IF ACAT-READONLY? ELSE 0 THEN 11 _dr-check
-    \ Daybook's document is named from the Practice, so Desk hosts none.
-    _DESK-DAYBOOK-OWNER @ 0= 15 _dr-check
+    \ There is no manifest, so Desk runs no resident, and Daybook's, which
+    \ names its document from the Practice, would not open in any case.
+    _DESK-RESIDENT-COUNT 0= 15 _dr-check
     \ Asked again, Desk refuses the Agent and starts nothing.
     _dr-app-a DESK-TRY-LAUNCH _dr-ior ! _dr-id !
     _dr-ior @ DESK-LAUNCH-E-RECOVERY = 12 _dr-check

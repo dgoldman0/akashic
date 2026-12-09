@@ -1,17 +1,20 @@
 # Desk's schedule broker
 
 `akashic/tui/applets/desk/schedule-broker.f` (`SBRK-`) starts the
-scheduled work Daybook hands over, and only work a user approved. It keeps
-the [schedule permissions](../../../runtime/schedule-permission.md) and
-answers Daybook through the
+scheduled work a source hands over, Daybook in the development Practice,
+and only work a user approved. It keeps the
+[schedule permissions](../../../runtime/schedule-permission.md) and answers
+the source through the
 [dispatch contract](../../../interop/scheduled-actions.md#the-dispatch-contract).
 A handler that Desk sets starts the runs.
 
 A broker belongs to one Practice: its head, its root Context, and the
-filesystem holding its permissions at `/schedule-perms.bin`. Neither
-Daybook nor the handler sees the other. Daybook gets the broker's client
-record, and the handler gets plain requests and the authority the broker
-compiled.
+filesystem holding its permissions at `/schedule-perms.bin`. Neither the
+source nor the handler sees the other. Desk lends the broker's client
+record, as `org.akashic.interop.scheduled-dispatch`, to the components its
+Practice's policy names as sources of scheduled work, and Daybook's
+resident takes it; the handler gets plain requests and the authority the
+broker compiled.
 
 ## Operations
 
@@ -30,6 +33,8 @@ SBRK-ANSWER        ( id allowed? now broker -- status )
 SBRK-VET           ( request broker -- reason|0 )
 SBRK-REVOKE        ( rid broker -- status )
 SBRK-ACTIVE?       ( broker -- flag )
+SBRK-LABEL         ( rid broker -- address length )
+SBRK-NOW           ( -- now )
 ```
 
 `SBRK-INIT` takes a valid Practice head and its own root Context (the
@@ -41,7 +46,11 @@ blocked the store, and `SPERM-S-INVALID` or `SPERM-S-STATE` for bad
 arguments or a broker already open.
 
 `SBRK-STORE` is the permission store, for listing. `SBRK-CLIENT` is the
-client record for Daybook's service. The caller owns the `SBRK-SIZE`-byte,
+client record a source of scheduled work takes. `SBRK-LABEL` names a
+schedule by its RID with the label word that source gave the client
+(`SDSP-LABEL!`), or 0 0, for the screens that list permissions, and
+`SBRK-NOW` is the wall clock as those screens take it, in milliseconds,
+or -1 while it is not set. The caller owns the `SBRK-SIZE`-byte,
 cell-aligned broker and serializes every call; Desk calls it from its own
 loop.
 
@@ -97,7 +106,7 @@ words its words. Each has the stack the broker gives its handler's word:
 | idle? | `ADISP-IDLE?` |
 | vet | `ADISP-VET` |
 
-## Daybook's client
+## The client
 
 | Word | What the broker does |
 |---|---|
@@ -196,8 +205,8 @@ compiled authority, only when it can start.
 
 ### Remembering runs
 
-The broker remembers the runs of this session until Daybook hears how they
-ended:
+The broker remembers the runs of this session until their source hears how
+they ended:
 - A waiting run answers waiting.
 - A run the broker ended is told once, and then forgotten.
 - A started run is asked about through the handler. It is forgotten once
