@@ -104,6 +104,7 @@ from akashic_tui import (  # noqa: E402
     DESKTOP_APT1_UIDL_TEXT_BYTES,
     DESKTOP_ACCEPTANCE_COLS,
     DESKTOP_ACCEPTANCE_ROWS,
+    DEVELOPMENT_PRACTICE,
     DEFAULT_EXT_MEM_MIB,
     DEFAULT_RAM_KIB,
     DEFAULT_SMOKE_MAX_STEPS,
@@ -763,11 +764,27 @@ def test_profile_failure_markers_are_checked_across_raw_and_screen_text() -> Non
     ) == ("LIBRARY PROJECTION OWNER ASSERT",)
 
 
+def test_every_desk_profile_names_the_development_practice() -> None:
+    """A profile that runs Desk names the development Practice, which the
+    build enrolls into its home, since its boot writes none; the recovery
+    and fallback profiles name none, so their homes hold no valid head; and
+    no profile that runs no Desk names one."""
+
+    runs = ("DESK-RUN", "DESK-QUEUE-LAUNCH", "DESK-LIBRARY-BURROW-RUN")
+    damaged = {"desktop-recovery", "desktop-fallback"}
+    for name, profile in PROFILES.items():
+        desk = any(word in profile.autoexec for word in runs)
+        expected = DEVELOPMENT_PRACTICE if desk and name not in damaged else None
+        assert profile.practice == expected, name
+        assert "PRACTICE-ENROLL" not in profile.autoexec, name
+        assert "practice-development" not in profile.autoexec, name
+
+
 def test_agent_provider_ui_command_profile_uses_public_applet_seams() -> None:
     profile = PROFILES["agent-provider-ui-commands"]
     assert profile.roots == (
         "tui/applets/agent/agent.f",
-        "runtime/practice-development.f",
+        "runtime/practice-enroll.f",
     )
     assert profile.resources == ()
     assert tuple(path for path, _ in profile.initial_files) == (
@@ -779,7 +796,7 @@ def test_agent_provider_ui_command_profile_uses_public_applet_seams() -> None:
         "tui/applets/agent/runtime.f",
         "tui/applets/agent/widgets/agent-auth.f",
         "tui/applets/agent/widgets/agent-settings.f",
-        "runtime/practice-development.f",
+        "runtime/practice-enroll.f",
     } <= closure
     assert not any(module.startswith("tui/applets/desk/") for module in closure)
     assert all(not module.startswith("agent/") for module in closure)
@@ -1701,9 +1718,9 @@ def test_desk_library_burrow_profile_is_product_composed() -> None:
         streams,
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
-        # The development Practice its boot provisions.
-        "runtime/practice-development.f",
     )
+    # The development Practice, which the build enrolls.
+    assert profile.practice == DEVELOPMENT_PRACTICE
     assert profile.resources == (
         "tui/applets/desk/desk.toml",
         "tui/applets/library/library.uidl",
@@ -1720,9 +1737,9 @@ def test_desk_library_burrow_profile_is_product_composed() -> None:
     assert profile.autoexec.index(f"REQUIRE {rabbit}") < (
         profile.autoexec.index(f"REQUIRE {streams}")
     )
-    assert profile.autoexec.index("_boot-practice-provision") < (
-        profile.autoexec.index("DESK-LIBRARY-BURROW-CONFIGURE")
-    ) < profile.autoexec.index("DESK-LIBRARY-BURROW-RUN")
+    assert profile.autoexec.index("DESK-LIBRARY-BURROW-CONFIGURE") < (
+        profile.autoexec.index("DESK-LIBRARY-BURROW-RUN")
+    )
     assert "DESK-QUEUE-LAUNCH" not in profile.autoexec
     assert "Rabbit" not in PROFILES["desktop"].autoexec
 
@@ -2246,7 +2263,6 @@ _boot-daybook-desc DESK-QUEUE-LAUNCH"""
         assert autoexec.count(daybook_launch) == 1
     assert "[akashic boot]" not in baseline
     assert '[akashic boot] configuring Desk" CR TX-FLUSH' in apt1
-    assert '[akashic boot] Practice ready" CR TX-FLUSH' in apt1
     assert '[akashic boot] app descriptors ready" CR TX-FLUSH' in apt1
     assert '[akashic boot] entering Desk" CR TX-FLUSH' in apt1
 
@@ -2916,7 +2932,6 @@ def test_desktop_apt1_build_is_an_external_additive_composition(
     desktop_milestones = (
         autoexec.index("[akashic boot] framework ready"),
         autoexec.index("[akashic boot] configuring Desk"),
-        autoexec.index("[akashic boot] Practice ready"),
         autoexec.index("[akashic boot] app descriptors ready"),
         autoexec.index("[akashic boot] entering Desk"),
         autoexec.index("APT1-DESK-RUN"),
@@ -3132,7 +3147,6 @@ def test_desktop_apt1_system_volume_build_moves_the_modules_to_ext4(
         autoexec.index(f"REQUIRE {MP64FS_VFS_PLATFORM_MODULE}\n"),
         *(autoexec.index(f"REQUIRE {root}\n") for root in profile.roots),
         autoexec.index("[akashic boot] framework ready"),
-        autoexec.index("[akashic boot] Practice ready"),
         autoexec.index("[akashic boot] app descriptors ready"),
         autoexec.index("[akashic boot] entering Desk"),
         autoexec.index("APT1-DESK-RUN"),
@@ -4250,8 +4264,8 @@ def test_complete_desktop_uses_stored_checked_source_on_32_mib_mp64fs(
         f"REQUIRE {COLD_SOURCE_LOADER_PATH}"
     )
     assert autoexec.index(f"_BOOT-COLD-SOURCE {first_chunk}") < autoexec.index(
-        "_boot-practice-provision"
-    ) < autoexec.index("DESK-RUN")
+        "DESK-RUN"
+    )
 
     packed_names = sorted(
         entry.name

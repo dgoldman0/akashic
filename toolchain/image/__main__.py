@@ -9,7 +9,8 @@ check reads a configuration and prints what it says as JSON, or says what
 is wrong and exits with 1.  build writes the boot image at IMAGE, the
 settings, system and user volumes beside it, and the session manifest
 (IMAGE's name with -session.json).  A user volume that is already there is
-kept, documents and all, unless --fresh-user-volume asks for a new one.
+kept, documents and all, unless --fresh-user-volume asks for a new one; a
+new one gets the configuration's Practice, and a kept one is brought to it.
 --built-from names a JSON file of what the caller built from, such as its
 components' commits, which the manifest records with the configuration's
 own digests.  host prints, as JSON, the e2fsprogs tools a build would make

@@ -6,7 +6,8 @@ A check's boot writes its applet's records before Desk starts
 set, as Desk does when it starts, and runs each seed in the home that this
 activation gives the stores of the applet's component (PACT-STORE-PLACES).
 These checks run the boot's own Forth for it, akashic_tui._DESK_RECORDS_SEED,
-with the boot's Practice provisioning before it, on a fresh native machine
+after the development Practice's enrollment, which the build runs before the
+boot (runtime/practice-enroll.f), on a fresh native machine
 (native_forth.py) over a RAM volume laid out as the builder lays out each
 form: the shipping form's documents, records and origin places
 (_user_volume_boot_lines), and the linked form's one place
@@ -28,7 +29,7 @@ from native_forth import NativeForth  # noqa: E402
 
 ROOTS = (
     "runtime/practice-activation.f",
-    "runtime/practice-development.f",
+    "runtime/practice-enroll.f",
     "tui/app-desc.f",
     "tui/applets/daybook/shared-document.f",
 )
@@ -76,6 +77,14 @@ HELPERS = (
     # Desk's activation, made after the boot's as Desk makes it.
     'CREATE T-PACT-RAW PACT-SIZE 7 + ALLOT',
     ': T-PACT  ( -- pact ) T-PACT-RAW 7 + -8 AND ;',
+    # The development Practice, enrolled into the default set's home as
+    # the build enrolls it.
+    *akashic_tui._forth_byte_buffer(
+        "T-DEV", akashic_tui.DEVELOPMENT_PRACTICE.decode("utf-8")
+    ).splitlines(),
+    ': T-ENROLL  ( -- )',
+    '    T-DEV T-DEV-u PLACES-DEFAULT PRACTICE-ENROLL',
+    '    0<> ABORT" Practice enrollment failed" ;',
 )
 
 SUITE = NativeForth(ROOTS, prelude=HELPERS)
@@ -126,13 +135,13 @@ def _linked_places() -> list[str]:
 
 
 def _run(places: list[str], checks: list[str]) -> str:
-    """Run CHECKS on a fresh machine after PLACES, the boot's Practice
-    provisioning, the boot's seed helper and Daybook's sample-day seed, and
-    return what they printed after RESULT:."""
+    """Run CHECKS on a fresh machine after PLACES, the development
+    Practice's enrollment, the boot's seed helper and Daybook's sample-day
+    seed, and return what they printed after RESULT:."""
 
     program = [
         *places,
-        *akashic_tui._DESK_PRACTICE_PROVISION.splitlines(),
+        'T-ENROLL',
         *akashic_tui._DESK_RECORDS_SEED.splitlines(),
         *akashic_tui.DAYBOOK_SAMPLE_DAY_SEED.forth.splitlines(),
         'T-DESCRIPTOR',

@@ -21,7 +21,7 @@ import sys
 LOCAL_TESTING = Path(__file__).resolve().parent
 sys.path.insert(0, str(LOCAL_TESTING))
 
-from akashic_tui import Profile, PROFILES, build_image, smoke  # noqa: E402
+from akashic_tui import DEVELOPMENT_PRACTICE, Profile, PROFILES, build_image, smoke  # noqa: E402
 
 
 PROFILE_NAME = "desk-shared-document-contract"
@@ -33,10 +33,8 @@ REQUIRE tui/applets/desk/desk.f
 REQUIRE tui/applets/daybook/daybook.f
 REQUIRE interop/resource-session.f
 
-\ Provision the same healthy, durable Practice head used by the desktop.
-\ Existing media is never rewritten by this development-image step.
-REQUIRE runtime/practice-development.f
-PLACES-DEFAULT PRACTICE-DEV-PROVISION 0<> ABORT" Practice provision failed"
+\ The build enrolled the same healthy, durable Practice the desktop has
+\ (the profile's practice).
 
 \ The probe owns only its result counters.  Every resource object below is
 \ discovered or constructed through public runtime contracts.
@@ -288,10 +286,10 @@ def test_desk_shared_document_contract(tmp_path: Path) -> None:
             "tui/applets/desk/desk.f",
             "tui/applets/daybook/daybook.f",
             "interop/resource-session.f",
-            "runtime/practice-development.f",
         ),
         resources=(),
         autoexec=AUTOEXEC,
+        practice=DEVELOPMENT_PRACTICE,
         ready_markers=("DESK SHARED DOCUMENT SHUTDOWN PASS",),
         stable_markers=("DESK SHARED DOCUMENT SHUTDOWN PASS",),
         linked=True,

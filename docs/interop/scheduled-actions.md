@@ -17,6 +17,9 @@ without any of them importing another:
 | `SACT-REMINDER` (1) | `daybook.reminder` | `SACT-MANUAL`: a due item for review; never dispatched |
 | `SACT-AGENT-RUN` (2) | `agent.run.request` | `SACT-AUTOMATIC`: one bounded Agent run, started by Desk's broker under a schedule permission |
 
+`SACT-NAME$ ( action -- a u )` gives an action's name and `SACT-NAMED ( a u
+-- action|0 )` the action a name names, as a Practice's description names
+the action each handler runs ([practice-enroll.md](../runtime/practice-enroll.md)).
 Each action has one schema, `SACT-SCHEMA` (1). `SACT-CLASS ( action schema
 -- class|0 )` answers 0 for anything outside the catalog, and
 `SACT-OPERANDS-OK? ( action schema operands u -- status )` checks operands.

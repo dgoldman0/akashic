@@ -20,6 +20,7 @@ from __future__ import annotations
 import pytest
 
 from native_forth import NativeForth
+from toolchain.image.desk import DEVELOPMENT_POLICY_FORTH
 
 # AMRUN-S-*, AAP-S-*, CFACET-S-*, AUTHSVC-S-*.
 RUN_OK, RUN_INVALID, RUN_NOMEM, RUN_DENIED = 0, 1, 2, 5
@@ -27,11 +28,11 @@ AAP_OK, AAP_INVALID, AAP_UNAVAILABLE = 0, 1, 3
 FACET_FULL = 2
 AUTH_DENIED = 3
 
-PRELUDE = r"""
+PRELUDE = DEVELOPMENT_POLICY_FORTH + r"""
 CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 HD PHEAD-INIT HD PHEAD.ID 32 4 FILL HD PHEAD.CURRENT-ROOT 32 9 FILL
 VARIABLE ROOT  777 CTX-NEW THROW ROOT !  HD ROOT @ CTX.PRACTICE !
-VARIABLE POL  PRACTICE-DEV-POLICY THROW POL !
+VARIABLE POL  _dev-policy THROW POL !
 CREATE PF-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PF-RAW 7 + -8 AND CONSTANT PF
 CREATE PG-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PG-RAW 7 + -8 AND CONSTANT PG
 CREATE MD-RAW MAND-SIZE 7 + ALLOT  MD-RAW 7 + -8 AND CONSTANT MD
@@ -109,7 +110,7 @@ VARIABLE MODE  VARIABLE ROOM  VARIABLE SEEN-RUN  VARIABLE SEEN-PROFILE
 """
 
 SUITE = NativeForth(("tui/applets/agent/mandate-run.f",
-                     "runtime/practice-development.f",
+                     "runtime/practice-enroll.f",
                      "interop/policy.f"),
                     prelude=tuple(PRELUDE.strip().splitlines()))
 

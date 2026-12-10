@@ -3,13 +3,18 @@ script that starts them.
 
 Until Practices declare their entry lenses (release Part 5a), the image tool
 composes Desk's boot from a list of applets: Desk's and each applet's
-module, the blank development Practice it provisions, the records an applet
-starts with, the sandbox's policy, and the run of Desk itself.
+module, the records an applet starts with, the sandbox's policy, and the run
+of Desk itself.  The Practice an image starts with is not in its boot: the
+build enrolls it when it makes the home (ImageSpec.practice, enroll.py), and
+development images name the development Practice's description.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+
+from .forth import _forth_byte_buffer
 
 
 @dataclass(frozen=True)
@@ -172,17 +177,6 @@ AGENT_PROVIDERS = {
 DEFAULT_AGENT_PROVIDERS = ("scripted",)
 _DESK_AGENT_PROVIDER = AGENT_PROVIDERS["scripted"].module
 
-_DESK_PRACTICE_PROVISION = r"""\ Development-image installation step: the development Practice, its policy
-\ and the head that pins it (runtime/practice-development.f), written only
-\ into a home that is there and holds no head.  A damaged head is left for
-\ Desk's recovery, and a missing home is not blank media.
-: _boot-practice-provision  ( -- )
-    PLACES-DEFAULT PRACTICE-DEV-PROVISION
-    0<> ABORT" Practice provision failed" ;
-_boot-practice-provision
-"""
-
-
 # Records an applet starts with (RecordsSeed), seeded at boot where Desk will
 # keep them.  Desk activates the Practice over the default set when it starts,
 # and its stores keep each component's records in the home the activation
@@ -191,7 +185,7 @@ _boot-practice-provision
 # place of the linked form, which is the documents place too.  Desk binds the
 # Agent's conversation store, which loads the conversation at once, before
 # any applet or boot code runs again, so a seed writes before Desk starts.
-# The boot then activates the Practice it has just provisioned over the same
+# The boot then activates the Practice the build enrolled over the same
 # default set, asks the activation for the set of the stores of the component
 # an applet's descriptor names, runs the seed in that set's home, and frees
 # the set and the activation.  A seed names no place and no folder: the
@@ -297,7 +291,6 @@ def desktop_roots(
     agent = any(applet.name == "agent" for applet in applets)
     return (
         desk,
-        DESK_DEVELOPMENT_PRACTICE,
         *(applet.module for applet in applets),
         *((AGENT_PROVIDERS[name].module for name in providers) if agent else ()),
     )
@@ -345,9 +338,20 @@ def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
     )
 
 
-# The Practice development images start with, which their boot provisions
-# into a blank home.
-DESK_DEVELOPMENT_PRACTICE = "runtime/practice-development.f"
+# The Practice development images start with: its description, as a
+# configuration's [practice] tables are written, which their spec names
+# (ImageSpec.practice) and the build enrolls when it makes the home.
+DEVELOPMENT_PRACTICE_PATH = Path(__file__).with_name("development-practice.toml")
+DEVELOPMENT_PRACTICE = DEVELOPMENT_PRACTICE_PATH.read_bytes()
+# The development Practice's policy, for a check that needs the record
+# itself: the description's bytes, and _dev-policy ( -- record status ),
+# which reads them through the guest's own reader
+# (runtime/practice-enroll.f), keeps the policy and frees the manifest.
+DEVELOPMENT_POLICY_FORTH = (
+    _forth_byte_buffer("_dev-practice", DEVELOPMENT_PRACTICE.decode("utf-8"))
+    + "\n: _dev-policy  ( -- record status )\n"
+    "    _dev-practice _dev-practice-u PENROLL-READ >R PMAN-FREE R> ;\n"
+)
 
 # The scripted provider's boot, which focused profiles replace with their
 # own.
@@ -370,10 +374,9 @@ def desktop_autoexec(
     applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
 ) -> str:
     """Desk's autoexec: load Desk and APPLETS, hand the Agent PROVIDERS,
-    provision a blank Practice, seed the records an applet starts with in
-    its home, start each tile applet, register each built-in, then run
-    Desk, either in the ANSI terminal or as the optional rich terminal's
-    session."""
+    seed the records an applet starts with in its home, start each tile
+    applet, register each built-in, then run Desk, either in the ANSI
+    terminal or as the optional rich terminal's session."""
 
     agent = any(applet.name == "agent" for applet in applets)
     parts = [
@@ -391,9 +394,6 @@ def desktop_autoexec(
     parts.append(_DESK_ACCOUNT_MODULE)
     if agent:
         parts.append(agent_source_boot(providers) + "\n_boot-agent-source\n")
-    parts.append("\n" + _DESK_PRACTICE_PROVISION)
-    if rich:
-        parts.append('." [akashic boot] Practice ready" CR TX-FLUSH\n')
     if any(applet.seeds for applet in applets):
         parts.append("\n" + _DESK_RECORDS_SEED)
     blocks = []

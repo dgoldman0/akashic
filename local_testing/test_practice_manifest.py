@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """A Practice's manifest, its two slots, and the resident record.
 
-runtime/practice-manifest.f, runtime/vfs-practice-manifest.f,
-runtime/resident.f and runtime/practice-development.f run in the native
-simulator over a RAM filesystem.  The suite checks that the development
-Practice's manifest runs Daybook's resident with the notice role and names
-no lens; that PMAN-VALID? refuses each way a record can break a rule; that
-a builder refuses what a record may not hold; that the store accepts only
-the slot whose record the head's digest names; that development
-provisioning writes the manifest beside the policy and a head that pins
-both; and that a resident record is checked whole and a notice reaches the
-host only with the notice role.
+runtime/practice-manifest.f, runtime/vfs-practice-manifest.f and
+runtime/resident.f run in the native simulator over a RAM filesystem, with
+the development Practice's manifest read from its description
+(runtime/practice-enroll.f).  The suite checks that the development
+Practice's manifest runs the Agent's and Daybook's residents and names no
+lens; that PMAN-VALID? refuses each way a record can break a rule; that a
+builder refuses what a record may not hold; that the store accepts only the
+slot whose record the head's digest names; and that a resident record is
+checked whole and a notice reaches the host only with the notice role.
+Enrollment's writes, the manifest's among them, are
+test_practice_enroll.py's.
 """
 
 from __future__ import annotations
@@ -19,17 +20,17 @@ import pytest
 
 from native_forth import NativeForth
 from test_daybook_automation_store import RAM_VFS
+from toolchain.image.desk import DEVELOPMENT_POLICY_FORTH
 
-# Statuses: PMAN-S-*, PRECVFS-S-*, PDEV-S-*.
+# Statuses: PMAN-S-*, PRECVFS-S-*.
 M_OK, M_INVALID, M_NOMEM = range(3)
 S_OK, S_INVALID, S_NONE, S_MISSING, S_IO, S_NOMEM = range(6)
-DEV_OK = 0
 
 # Shell roles (runtime/resident.f) and lens uses.
 NOTICE, STATUS, PROMPT, FOCUS = 1, 2, 4, 8
 ENTRY, OFFER = 1, 2
 
-PRELUDE = RAM_VFS + r"""
+PRELUDE = RAM_VFS + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE R  VARIABLE RU
 CREATE C-RAW 4103 ALLOT  C-RAW 7 + -8 AND CONSTANT C
 CREATE PIN 32 ALLOT  CREATE PIN2 32 ALLOT
@@ -40,7 +41,8 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 \ The development manifest in R and RU, after freeing what they held.
 : T-FREE  ( -- ) R @ PMAN-FREE 0 R ! 0 RU ! ;
 : T-DEV  ( -- status )
-    T-FREE PRACTICE-DEV-MANIFEST SWAP DUP R ! DUP IF PMAN-SIZE@ THEN RU ! ;
+    T-FREE _dev-practice _dev-practice-u PENROLL-READ >R SWAP PPOL-FREE
+    DUP R ! DUP IF PMAN-SIZE@ THEN RU ! R> ;
 \ A copy of it in C, to break.
 : T-COPY  ( -- ) R @ C RU @ MOVE ;
 : C-VALID  ( -- ) C RU @ PMAN-VALID? . ;
@@ -65,13 +67,6 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
     2DUP T-THERE? 0= IF 2DROP 0 EXIT THEN
     VFS-FF-READ TV @ VFS-OPEN? THROW
     TBUF 32 2 PICK VFS-READ-EXACT THROW VFS-CLOSE TBUF 16 + @ ;
-\ A set whose home is the RAM filesystem's root, as a Desktop's is.
-: T-HOMESET-NEW  ( -- set )
-    S" tv" PLACES-VOLUME THROW
-    >R S" tv-home" S" /" PLACE-WRITABLE R> PLACES-DECLARE THROW
-    PLSET-NEW THROW >R PLACE-WRITABLE SWAP R@ PLSET-GRANT THROW
-    R@ PLSET-HOME! R> ;
-T-HOMESET-NEW CONSTANT T-HOMESET
 \ Builders that a check runs, whose strings stay where they are.
 : T-B  ( -- ) MB PMB-BUILD . . . MB PMB-FREE ;
 : T-B-TWICE  ( -- )
@@ -123,7 +118,7 @@ CREATE RX 2 RES-EXPORT-SIZE * ALLOT
     RX RS RES.EXPORTS-A ! 2 RS RES.EXPORTS-N ! ;
 """
 
-SUITE = NativeForth(("runtime/practice-development.f",),
+SUITE = NativeForth(("runtime/practice-enroll.f",),
                     prelude=tuple(PRELUDE.strip().splitlines()))
 
 
@@ -232,23 +227,6 @@ def test_the_store_accepts_only_the_record_the_head_names(forth):
         [S_OK, 0],
         [S_NONE, S_MISSING],
         [S_MISSING],
-    ]
-
-
-def test_development_provisioning_pins_the_manifest(forth):
-    rows = numbers(forth, [
-        "T-CLEAN T-DEV DROP R @ PIN PMAN-DIGEST T-FREE",
-        "T-HOMESET PRACTICE-DEV-PROVISION . "
-        "M-PATH-A M-GEN . P-PATH-A T-THERE? . H-PATH-A T-THERE? . CR",
-        "TV-PLACE HS PHEADVFS-INIT . HD HS PHEADVFS-LOAD . "
-        "HD PHEAD.MANIFEST-ROOT PIN RID= . CR",
-        "TV-PLACE M-INIT DROP HD PHEAD.MANIFEST-ROOT MS PRECVFS-LOAD . "
-        "MS PRECVFS-RECORD PMAN-RESIDENTS SWAP PMAN-COUNT . MS PRECVFS-CLOSE CR",
-    ])
-    assert rows == [
-        [DEV_OK, 1, -1, -1],
-        [0, 0, -1],
-        [S_OK, 2],
     ]
 
 

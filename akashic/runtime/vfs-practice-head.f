@@ -20,6 +20,7 @@
 \      ( destination rejected validator-xt validator-data store -- status )
 \    PHEADVFS-REINITIALIZE  ( head recovery-store -- status )
 \    PHEADVFS-READONLY? / PHEADVFS-RECOVERY? / PHEADVFS-FALLBACK?
+\    PHEADVFS-HELD?         ( place -- flag )
 \
 \  PHEADVFS-REINITIALIZE is deliberately available only after LOAD has
 \  entered recovery.  It replaces both generations with a caller-supplied
@@ -619,6 +620,16 @@ VARIABLE _PHW-OUTCOME
         PHEADVFS-S-INVALID EXIT
     THEN
     PHEADVFS-S-OK ;
+
+\ Whether PLACE holds either of the head's slots, whatever they hold: a
+\ place that holds neither holds no Practice.
+: _PHEADVFS-SLOT?  ( path-a path-u place -- flag )
+    VFS-FF-READ SWAP PLACE-OPEN IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
+
+: PHEADVFS-HELD?  ( place -- flag )
+    DUP 0= IF EXIT THEN
+    >R _PHEADVFS-PATH-A R@ _PHEADVFS-SLOT?
+    _PHEADVFS-PATH-B R> _PHEADVFS-SLOT? OR ;
 
 \ PHEADVFS-INIT ( place store -- status )
 \   Keep the head's two slots in PLACE.

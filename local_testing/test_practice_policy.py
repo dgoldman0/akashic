@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """A Practice's policy record, its two slots and the development Practice.
 
-runtime/practice-policy.f, runtime/vfs-practice-policy.f and
-runtime/practice-development.f run in the native simulator over a RAM
-filesystem.  The suite checks that the development Practice's policy holds
-the Agent's operations and presets exactly as Desk's closed catalog and
-access policy had them, with its relations; that PPOL-VALID? refuses each
-way a record can break a rule; that a builder refuses what a record may not
-hold; that the store accepts only the slot whose record the head's digest
-names, writes the other slot under the next generation and refuses a
-damaged or substituted record; and that development provisioning writes the
-policy and then the head that pins it, into a blank home only.
+runtime/practice-policy.f and runtime/vfs-practice-policy.f run in the
+native simulator over a RAM filesystem, with the development Practice's
+policy read from its description (runtime/practice-enroll.f).  The suite
+checks that the development Practice's policy holds the Agent's operations
+and presets exactly as Desk's closed catalog and access policy had them,
+with its relations; that PPOL-VALID? refuses each way a record can break a
+rule; that a builder refuses what a record may not hold; and that the store
+accepts only the slot whose record the head's digest names, writes the
+other slot under the next generation and refuses a damaged or substituted
+record.  Enrollment's writes are test_practice_enroll.py's.
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ import pytest
 
 from native_forth import NativeForth
 from test_daybook_automation_store import RAM_VFS
+from toolchain.image.desk import DEVELOPMENT_POLICY_FORTH
 
-# Statuses: PPOL-S-*, PPOLVFS-S-*, PDEV-S-*.
+# Statuses: PPOL-S-*, PPOLVFS-S-*.
 P_OK, P_INVALID, P_NOMEM = range(3)
 S_OK, S_INVALID, S_NONE, S_MISSING, S_IO, S_NOMEM = range(6)
-DEV_OK = 0
 
 # The selectors of the Agent's four presets.
 CHAT, READ, ASSIST, BURROW = 1, 2, 3, 4
@@ -77,7 +77,7 @@ PRESETS = (
      3, 12, 49152),
 )
 
-PRELUDE = RAM_VFS + r"""
+PRELUDE = RAM_VFS + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE R  VARIABLE RU
 CREATE C-RAW 65543 ALLOT  C-RAW 7 + -8 AND CONSTANT C
 CREATE PIN 32 ALLOT  CREATE PIN2 32 ALLOT
@@ -89,7 +89,7 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 \ The development policy in R and RU, after freeing what they held.
 : T-FREE  ( -- ) R @ PPOL-FREE 0 R ! 0 RU ! ;
 : T-DEV  ( -- status )
-    T-FREE PRACTICE-DEV-POLICY SWAP DUP R ! DUP IF PPOL-SIZE@ THEN RU ! ;
+    T-FREE _dev-policy SWAP DUP R ! DUP IF PPOL-SIZE@ THEN RU ! ;
 : T-COUNTS  ( -- ) 7 0 DO I R @ PPOL-COUNT . LOOP CR ;
 \ A copy of it in C, to break.
 : T-COPY  ( -- ) R @ C RU @ MOVE ;
@@ -154,13 +154,6 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
     2DUP T-THERE? 0= IF 2DROP 0 EXIT THEN
     VFS-FF-READ TV @ VFS-OPEN? THROW
     TBUF 32 2 PICK VFS-READ-EXACT THROW VFS-CLOSE TBUF 16 + @ ;
-\ A set whose home is the RAM filesystem's root, as a Desktop's is.
-: T-HOMESET-NEW  ( -- set )
-    S" tv" PLACES-VOLUME THROW
-    >R S" tv-home" S" /" PLACE-WRITABLE R> PLACES-DECLARE THROW
-    PLSET-NEW THROW >R PLACE-WRITABLE SWAP R@ PLSET-GRANT THROW
-    R@ PLSET-HOME! R> ;
-T-HOMESET-NEW CONSTANT T-HOMESET
 \ Builders that a check runs, whose strings stay where they are.
 : T-B-EMPTY-COMPONENT  ( -- )
     PB PPB-INIT S" " S" a.b" CAP-E-OBSERVE PPOL-OBSERVE-FLAGS 8 PB PPB-OPERATION+ . .
@@ -179,7 +172,7 @@ T-HOMESET-NEW CONSTANT T-HOMESET
     T-PUT-AT ;
 """
 
-SUITE = NativeForth(("runtime/practice-development.f",),
+SUITE = NativeForth(("runtime/practice-enroll.f",),
                     prelude=tuple(PRELUDE.strip().splitlines()))
 
 
@@ -367,27 +360,3 @@ def test_a_read_only_place_refuses_a_save(forth):
         "P-PATH-A T-THERE? . T-FREE CR",
     ])
     assert rows == [[S_OK, S_IO, 0]]
-
-
-def test_development_provisioning_writes_a_blank_home_only(forth):
-    rows = numbers(forth, [
-        "T-CLEAN T-DEV DROP R @ PIN PPOL-DIGEST T-FREE",
-        "T-HOMESET PRACTICE-DEV-PROVISION . "
-        "P-PATH-A P-GEN . H-PATH-A T-THERE? . H-PATH-B T-THERE? . CR",
-        # The head pins the policy's digest, and both load.
-        "TV-PLACE HS PHEADVFS-INIT . HD HS PHEADVFS-LOAD . "
-        "HD PHEAD.GRANT-ROOT PIN RID= . HD PHEAD.ID @ . HD PHEAD.CURRENT-ROOT @ . CR",
-        "TV-PLACE P-INIT DROP HD PHEAD.GRANT-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE CR",
-        # A home with a head is left as it is.
-        "T-HOMESET PRACTICE-DEV-PROVISION . P-PATH-A P-GEN . P-PATH-B P-GEN . CR",
-        # So is a home whose head slots are damaged: that is recovery's.
-        "T-CLEAN TBUF 8 0 FILL 8 TLEN ! H-PATH-B T-PUT-AT "
-        "T-HOMESET PRACTICE-DEV-PROVISION . P-PATH-A P-GEN . CR",
-    ])
-    assert rows == [
-        [DEV_OK, 1, -1, -1],
-        [0, 0, -1, 1, 2],
-        [S_OK],
-        [DEV_OK, 1, 0],
-        [DEV_OK, 0],
-    ]

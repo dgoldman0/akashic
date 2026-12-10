@@ -166,6 +166,11 @@ class ImageSpec:
     # second storage unit, whose medium the machine reads and never writes.
     # A profile with none gets no settings disk.
     settings_files: tuple[str, ...] = ()
+    # The Practice the image's home holds: its description, TOML text as a
+    # configuration's [practice] tables are written, which the build hands
+    # to an enrollment boot when it makes the home (enroll.py).  None
+    # enrolls none, and Desk starts such a home in recovery.
+    practice: bytes | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -1946,13 +1951,22 @@ def _token_form(
     return with_boot_id(form, boot_id, source_beside=source_beside)
 
 
-def _boot_in_simulator(image_path: Path, profile: ImageSpec, *, recorder=None):
+def _boot_in_simulator(
+    image_path: Path,
+    profile: ImageSpec,
+    *,
+    recorder=None,
+    entropy_seed: bytes | None = None,
+    user_image: Path | None = None,
+):
     """Boot IMAGE_PATH in MegaPad's simulator, on the profile's full cores,
     until its boot script has run, and return the runtime.  RECORDER, a token
     recorder, is attached before KDOS loads.  A profile without a session
     entry, such as a contract profile, does its work in the boot script and
-    binds no live entry.  A boot that fails raises, with the end of what the
-    guest printed."""
+    binds no live entry.  ENTROPY_SEED seeds the simulator's deterministic
+    entropy model in place of its fixed default, and USER_IMAGE is the user
+    volume to attach in place of the one beside IMAGE_PATH.  A boot that
+    fails raises, with the end of what the guest printed."""
 
     from shared.storage import STORAGE_UNIT_TABLE
     from simulator.image_bootstrap import prepare_image_bootstrap
@@ -1965,7 +1979,7 @@ def _boot_in_simulator(image_path: Path, profile: ImageSpec, *, recorder=None):
         image_path,
         _settings_image_for(profile, image_path),
         _system_image_for(image_path),
-        _user_image_for(image_path),
+        user_image if user_image is not None else _user_image_for(image_path),
     )
     services = {
         unit.host_name: None
@@ -1985,6 +1999,7 @@ def _boot_in_simulator(image_path: Path, profile: ImageSpec, *, recorder=None):
         vram_size=DEFAULT_VRAM_MIB << 20,
         hbw_size=_CANONICAL_HBW_MIB << 20,
         initial_epoch_ms=time.time_ns() // 1_000_000,
+        **({} if entropy_seed is None else {"entropy_seed": entropy_seed}),
     )
     memory.mmio.rtc.bind_monotonic_clock(time.monotonic_ns)
     runtime = MegaForthRuntime(
@@ -2181,6 +2196,13 @@ def build(
     is already there is kept as it is, documents and all, unless
     FRESH_USER_VOLUME asks for a new one; FRESH_USER_VOLUME also removes a
     user volume beside an image built without one.
+
+    With SPEC's practice, a Practice's description, the build enrolls that
+    Practice into the home it makes (enroll.py): the user volume's records
+    place when it makes the volume, or brings a kept volume's Practice to
+    the description, and otherwise the boot volume's root.  The guest's
+    refusal fails the build, and a new user volume whose enrollment failed
+    is removed.
 
     Every file the build writes can be read and written by the user's own
     account alone.  SESSION_MANIFEST writes beside the images what a server
@@ -2679,6 +2701,22 @@ def build(
     if large_sample:
         fs.delete_file(".growth-hole-1")
         fs.delete_file(".growth-hole-2")
+    # A home on the boot volume, which every build makes anew, gets its
+    # Practice here: the enrollment boot writes the records onto a boot
+    # volume of its own, and each file it wrote comes onto this one.
+    practice_outcome = None
+    if profile.practice is not None and not user_volume:
+        from .enroll import enroll
+
+        practice_outcome, enrolled = enroll(profile.practice)
+        for file_name, (content, file_type, file_flags) in sorted(enrolled.items()):
+            if fs.find_file(file_name) is not None:
+                raise RuntimeError(
+                    f"{name!r} carries {file_name}, which its Practice's "
+                    "enrollment writes; an image that names a Practice "
+                    "carries no Practice files of its own"
+                )
+            fs.inject_file(file_name, content, ftype=file_type, flags=file_flags)
     fs.save(_private_file(target))
     settings = (
         _build_settings_image(profile, target, values=settings_by_file)
@@ -2719,6 +2757,19 @@ def build(
     )
     if not user_volume and fresh_user_volume:
         user_path.unlink(missing_ok=True)
+    # A home on the user volume gets its Practice when the build makes the
+    # volume, and a volume the build keeps is brought to the description.
+    if user_volume and profile.practice is not None:
+        from .enroll import enroll
+
+        try:
+            practice_outcome, _ = enroll(
+                profile.practice, user_volume=user_path, update=kept_user
+            )
+        except BaseException:
+            if not kept_user:
+                user_path.unlink(missing_ok=True)
+            raise
     if session_manifest:
         _write_session_manifest(
             spec, target, name=name, backend=backend,
@@ -2802,6 +2853,12 @@ def build(
             else ""
         )
         + (f"\n  user volume: {user_path}, kept as it was" if kept_user else "")
+        + (
+            f"\n  Practice: {practice_outcome.lower()}"
+            + (" on the user volume" if user_volume else " on the boot volume")
+            if practice_outcome is not None
+            else ""
+        )
         + (
             f"\n  user volume: {user['path']}, ext4, {user['bytes']:,} bytes "
             f"in {USER_VOLUME_BLOCK_BYTES}-byte blocks, {user['groups']} groups, "

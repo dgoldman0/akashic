@@ -284,6 +284,16 @@ CREATE _PPQ-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 
 VARIABLE _PPV-RECORD
 VARIABLE _PPV-STRINGS-U      \ the string area's size
+VARIABLE _PPV-AT-TABLE
+VARIABLE _PPV-AT-INDEX
+
+\ Where the last PPOL-VALID? that answered false found the record wrong:
+\ the table and the index of the entry it refused, PPOL-PRINCIPAL-AT -1
+\ for the principal, or -1 -1 for the header and the sizes.  A builder's
+\ caller names the part of its description that entry came from.
+_PPOL-TABLES CONSTANT PPOL-PRINCIPAL-AT
+: PPOL-REFUSED  ( -- table index ) _PPV-AT-TABLE @ _PPV-AT-INDEX @ ;
+: _PPV-AT!  ( table index -- ) _PPV-AT-INDEX ! _PPV-AT-TABLE ! ;
 CREATE _PPV-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 : _PPV-PROFILE  ( -- profile ) _PPV-PROFILE-RAW 7 + -8 AND ;
 
@@ -329,12 +339,12 @@ VARIABLE _PPV-ENTRY
             I J _PPV-NTH _PPV-ENTRY !
             J _PPOL-FIELD-1 DUP 0< 0= IF
                 _PPV-ENTRY @ + _PPV-STR-VALID? 0= IF
-                    0 UNLOOP UNLOOP EXIT
+                    J I _PPV-AT! 0 UNLOOP UNLOOP EXIT
                 THEN
             ELSE DROP THEN
             J _PPOL-FIELD-2 DUP 0< 0= IF
                 _PPV-ENTRY @ + _PPV-STR-VALID? 0= IF
-                    0 UNLOOP UNLOOP EXIT
+                    J I _PPV-AT! 0 UNLOOP UNLOOP EXIT
                 THEN
             ELSE DROP THEN
         LOOP
@@ -362,6 +372,7 @@ VARIABLE _PPV-OTHER
 
 : _PPV-OPERATIONS?  ( -- flag )
     PPOL-OPERATIONS _PPV-COUNT 0 ?DO
+        PPOL-OPERATIONS I _PPV-AT!
         I PPOL-OPERATIONS _PPV-NTH _PPV-OPERATION? 0= IF
             0 UNLOOP EXIT
         THEN
@@ -382,6 +393,7 @@ VARIABLE _PPV-OTHER
 \ an id of its own.
 : _PPV-PRESETS?  ( -- flag )
     PPOL-PRESETS _PPV-COUNT 0 ?DO
+        PPOL-PRESETS I _PPV-AT!
         I PPOL-PRESETS _PPV-NTH _PPV-ENTRY !
         _PPV-ENTRY @ PPOL-PRESET.SELECTOR @ 1 < IF 0 UNLOOP EXIT THEN
         _PPV-ENTRY @ _PPV-RECORD @ _PPV-PROFILE PPOL-PRESET>PROFILE
@@ -422,6 +434,7 @@ VARIABLE _PPV-OPERATION
 
 : _PPV-MEMBERS?  ( -- flag )
     PPOL-MEMBERS _PPV-COUNT 0 ?DO
+        PPOL-MEMBERS I _PPV-AT!
         I PPOL-MEMBERS _PPV-NTH _PPV-MEMBER? 0= IF 0 UNLOOP EXIT THEN
         I PPOL-MEMBERS _PPV-NTH _PPV-ENTRY !
         I 0 ?DO
@@ -447,6 +460,7 @@ VARIABLE _PPV-BOTH
 : _PPV-UNIQUE?  ( both -- flag )
     _PPV-BOTH !
     _PPV-TABLE @ _PPV-COUNT 0 ?DO
+        _PPV-TABLE @ I _PPV-AT!
         I _PPV-TABLE @ _PPV-NTH _PPV-ENTRY !
         I 0 ?DO
             I _PPV-TABLE @ _PPV-NTH _PPV-OTHER !
@@ -462,6 +476,7 @@ VARIABLE _PPV-BOTH
 \ Handlers: one for each action, each action a positive number.
 : _PPV-HANDLERS?  ( -- flag )
     PPOL-HANDLERS _PPV-COUNT 0 ?DO
+        PPOL-HANDLERS I _PPV-AT!
         I PPOL-HANDLERS _PPV-NTH _PPV-ENTRY !
         _PPV-ENTRY @ _PPD-ACTION + @ 1 < IF 0 UNLOOP EXIT THEN
         I 0 ?DO
@@ -473,6 +488,7 @@ VARIABLE _PPV-BOTH
 
 \ The principal: none, as 0 0, or a valid string.
 : _PPV-PRINCIPAL?  ( -- flag )
+    PPOL-PRINCIPAL-AT -1 _PPV-AT!
     _PPV-RECORD @ _PPH-PRINCIPAL +
     DUP @ 0= OVER 8 + @ 0= AND IF DROP -1 EXIT THEN
     _PPV-STR-VALID? ;
@@ -483,6 +499,7 @@ VARIABLE _PPV-BOTH
 \ publisher for an owner, one entry for a source, one handler for an
 \ action.
 : PPOL-VALID?  ( record size -- flag )
+    -1 -1 _PPV-AT!
     OVER 0= IF 2DROP 0 EXIT THEN
     DUP PPOL-HEADER-SIZE < IF 2DROP 0 EXIT THEN
     2DUP MSPAN-NONWRAPPING? 0= IF 2DROP 0 EXIT THEN
@@ -499,7 +516,7 @@ VARIABLE _PPV-BOTH
     PPOL-LENDS _PPV-TABLE ! -1 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     PPOL-PUBLISHERS _PPV-TABLE ! 0 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     PPOL-SOURCES _PPV-TABLE ! 0 _PPV-UNIQUE? 0= IF 0 EXIT THEN
-    _PPV-HANDLERS? ;
+    _PPV-HANDLERS? DUP IF -1 -1 _PPV-AT! THEN ;
 
 \ =====================================================================
 \  Building a record

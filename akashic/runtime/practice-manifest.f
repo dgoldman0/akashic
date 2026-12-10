@@ -112,6 +112,15 @@ VARIABLE _PMV-STRINGS-U
 VARIABLE _PMV-TOTAL
 VARIABLE _PMV-ENTRY
 VARIABLE _PMV-PROMPTS
+VARIABLE _PMV-AT-TABLE
+VARIABLE _PMV-AT-INDEX
+
+\ Where the last PMAN-VALID? that answered false found the record wrong:
+\ the table and the index of the entry it refused, or -1 -1 for the
+\ header and the sizes.  A builder's caller names the part of its
+\ description that entry came from.
+: PMAN-REFUSED  ( -- table index ) _PMV-AT-TABLE @ _PMV-AT-INDEX @ ;
+: _PMV-AT!  ( table index -- ) _PMV-AT-INDEX ! _PMV-AT-TABLE ! ;
 
 : _PMV-COUNT  ( table -- n ) _PMV-RECORD @ PMAN-COUNT ;
 : _PMV-NTH  ( index table -- entry ) _PMV-RECORD @ PMAN-ENTRY ;
@@ -145,6 +154,7 @@ VARIABLE _PMV-PROMPTS
 \ and holds a cell within KNOWN; a lens's cell is not zero.
 : _PMV-TABLE?  ( known table -- flag )
     DUP _PMV-COUNT 0 ?DO
+        DUP I _PMV-AT!
         I OVER _PMV-NTH _PMV-ENTRY !
         _PMV-ENTRY @ PMAN-E.COMPONENT _PMV-STR-VALID? 0= IF
             2DROP 0 UNLOOP EXIT
@@ -170,12 +180,16 @@ VARIABLE _PMV-PROMPTS
     PMAN-RESIDENTS _PMV-COUNT 0 ?DO
         I PMAN-RESIDENTS _PMV-NTH PMAN-E.ROLES @ RES-ROLE-PROMPT AND IF
             1 _PMV-PROMPTS +!
+            _PMV-PROMPTS @ 1 > IF
+                PMAN-RESIDENTS I _PMV-AT! 0 UNLOOP EXIT
+            THEN
         THEN
     LOOP
-    _PMV-PROMPTS @ 2 < ;
+    -1 ;
 
 \ Whether RECORD's SIZE bytes are a manifest record.
 : PMAN-VALID?  ( record size -- flag )
+    -1 -1 _PMV-AT!
     OVER 0= IF 2DROP 0 EXIT THEN
     DUP PMAN-HEADER-SIZE < IF 2DROP 0 EXIT THEN
     2DUP MSPAN-NONWRAPPING? 0= IF 2DROP 0 EXIT THEN
@@ -186,7 +200,7 @@ VARIABLE _PMV-PROMPTS
     NIP _PMV-SIZES? 0= IF 0 EXIT THEN
     RES-ROLES-KNOWN PMAN-RESIDENTS _PMV-TABLE? 0= IF 0 EXIT THEN
     _PMAN-LENS-F-KNOWN PMAN-LENSES _PMV-TABLE? 0= IF 0 EXIT THEN
-    _PMV-PROMPT? ;
+    _PMV-PROMPT? DUP IF -1 -1 _PMV-AT! THEN ;
 
 \ The roles the manifest gives the component COMPONENT names as a
 \ resident, and whether it names it at all.

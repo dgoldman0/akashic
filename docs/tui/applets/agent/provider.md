@@ -265,8 +265,8 @@ rows its preset reaches (`CFACET-BYTES`), and the Agent's run record
 carries it at its end, so memory alone bounds how many a preset may reach.
 
 The Agent's resident starts the runtime in **Chat only**. The development
-Practice (`runtime/practice-development.f`), which every development image
-provisions, holds these presets:
+Practice (`toolchain/image/development-practice.toml`), which every
+development image enrolls when it is built, holds these presets:
 
 | Profile | Full-Desk rows | Tool calls | Disclosure bytes | Agent-visible authority |
 |---|---:|---:|---:|---|

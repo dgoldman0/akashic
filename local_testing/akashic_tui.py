@@ -234,14 +234,15 @@ from toolchain.image.rich import (  # noqa: E402, F401  (tests read some through
 )
 from toolchain.image.desk import (  # noqa: E402, F401  (tests read some through the harness)
     DESK_APPLETS,
-    DESK_DEVELOPMENT_PRACTICE,
     DESK_LATER_ROOTS,
     DESK_SYSTEM_SETTINGS,
+    DEVELOPMENT_POLICY_FORTH,
+    DEVELOPMENT_PRACTICE,
+    DEVELOPMENT_PRACTICE_PATH,
     DeskApplet,
     RecordsSeed,
     _DESK_AGENT_PROVIDER,
     _DESK_AGENT_SOURCE_BOOT,
-    _DESK_PRACTICE_PROVISION,
     _DESK_RECORDS_SEED,
     _DESK_SANDBOX_POLICY,
     desk_applet,
@@ -8356,7 +8357,7 @@ _jt-run
             "tui/applets/agent/runtime.f",
             "tui/applets/agent/providers/offline.f",
             "tui/applets/agent/providers/devtools/scripted.f",
-            "runtime/practice-development.f",
+            "runtime/practice-enroll.f",
         ),
         resources=(),
         autoexec=r"""\ autoexec.f - provider-neutral agent runtime
@@ -8365,8 +8366,8 @@ ENTER-USERLAND
 REQUIRE tui/applets/agent/providers/offline.f
 REQUIRE tui/applets/agent/providers/devtools/scripted.f
 REQUIRE tui/applets/agent/runtime.f
-REQUIRE runtime/practice-development.f
-
+REQUIRE runtime/practice-enroll.f
+""" + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE _at-fails
 VARIABLE _at-check
 : _at-assert  ( flag -- )
@@ -8716,7 +8717,7 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     AAP-S-UNAVAILABLE = _at-assert
     _at-runtime @ ARUNTIME-ACCESS-PROFILE 0= _at-assert
     \ The development Practice's policy gives the presets.
-    PRACTICE-DEV-POLICY 0= _at-assert _at-dev-policy !
+    _dev-policy 0= _at-assert _at-dev-policy !
     ['] PPOL-PROFILE! ['] PPOL-PROFILE? _at-dev-policy @ _at-runtime @
         ARUNTIME-ACCESS-POLICY! AAP-S-OK = _at-assert
     AAP-PRESET-CHAT-ONLY _at-runtime @ ARUNTIME.ACCESS-PROFILE
@@ -10639,6 +10640,7 @@ _ct-run
         total_sectors=65536,
         minimum_free_bytes=1 << 20,
         settings_files=(DESK_SYSTEM_SETTINGS,),
+        practice=DEVELOPMENT_PRACTICE,
     ),
     "agent-widgets": Profile(
         roots=(
@@ -18970,8 +18972,8 @@ ENTER-USERLAND
 ." [akashic] loading Agent security contracts" CR
 REQUIRE tui/applets/agent/providers/devtools/scripted.f
 REQUIRE tui/applets/agent/runtime.f
-REQUIRE runtime/practice-development.f
-
+REQUIRE runtime/practice-enroll.f
+""" + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE _ahs-fails VARIABLE _ahs-checks VARIABLE _ahs-depth
 VARIABLE _ahs-source VARIABLE _ahs-provider VARIABLE _ahs-runtime
 VARIABLE _ahs-reg VARIABLE _ahs-inst VARIABLE _ahs-bus VARIABLE _ahs-gateway
@@ -19740,7 +19742,7 @@ VARIABLE _ahs-hog  0 _ahs-hog !
         DUP 0= _ahs-assert DROP _ahs-provider !
     _ahs-provider @ ARUNTIME-NEW DUP 0= _ahs-assert DROP _ahs-runtime !
     \ The development Practice's policy gives the presets.
-    PRACTICE-DEV-POLICY 0= _ahs-assert _ahs-dev-policy !
+    _dev-policy 0= _ahs-assert _ahs-dev-policy !
     ['] PPOL-PROFILE! ['] PPOL-PROFILE? _ahs-dev-policy @ _ahs-runtime @
         ARUNTIME-ACCESS-POLICY! AAP-S-OK = _ahs-assert
     _ahs-store _ahs-runtime @ ARUNTIME-CONVERSATION-STORE!
@@ -19833,15 +19835,15 @@ PROFILES["agent-control-plane"] = replace(
 PROFILES["agent-provider-ui-commands"] = Profile(
     roots=(
         "tui/applets/agent/agent.f",
-        "runtime/practice-development.f",
+        "runtime/practice-enroll.f",
     ),
     resources=(),
     autoexec=r"""\ autoexec.f - L7 Agent action and Practice policy contracts
 ENTER-USERLAND
 ." [akashic] loading Agent provider UI command contracts" CR
 REQUIRE tui/applets/agent/agent.f
-REQUIRE runtime/practice-development.f
-REQUIRE local_testing/l7-agent-actions.f
+REQUIRE runtime/practice-enroll.f
+""" + DEVELOPMENT_POLICY_FORTH + r"""REQUIRE local_testing/l7-agent-actions.f
 """,
     ready_markers=("L7 AGENT ACTIONS PASS",),
     stable_markers=("L7 AGENT ACTIONS PASS",),
@@ -20245,7 +20247,7 @@ PROFILES["agent-access"] = Profile(
         "interop/access-profile.f",
         "tui/applets/agent/tool-gateway.f",
         "tui/applets/agent/mandate-run.f",
-        "runtime/practice-development.f",
+        "runtime/practice-enroll.f",
     ),
     resources=(),
     autoexec=r"""\ autoexec.f - access presets from a policy, sized facets, exact target pins
@@ -20254,8 +20256,8 @@ ENTER-USERLAND
 REQUIRE interop/access-profile.f
 REQUIRE tui/applets/agent/tool-gateway.f
 REQUIRE tui/applets/agent/mandate-run.f
-REQUIRE runtime/practice-development.f
-
+REQUIRE runtime/practice-enroll.f
+""" + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE _ac-fails VARIABLE _ac-checks VARIABLE _ac-depth
 VARIABLE _ac-reg VARIABLE _ac-foreign VARIABLE _ac-legit
 VARIABLE _ac-bus VARIABLE _ac-gateway VARIABLE _ac-parent
@@ -20305,7 +20307,7 @@ VARIABLE _ac-ops VARIABLE _ac-bytes
 : _ac-preset?  ( -- flag ) _ac-profile _ac-record @ PPOL-PROFILE? ;
 
 : _ac-presets  ( -- )
-    PRACTICE-DEV-POLICY 0= _ac-assert _ac-record !
+    _dev-policy 0= _ac-assert _ac-record !
     AAP-PRESET-CHAT-ONLY _ac-preset! AAP-S-OK = _ac-assert
     _ac-profile AAP-VALID? _ac-assert
     _ac-preset? _ac-assert
@@ -21116,6 +21118,7 @@ DESK-QUEUE-BUILTIN
     smoke_timeout=PROFILES["desktop"].smoke_timeout,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 
 # Desk and Agent alone, with the product sandbox.  The scripted provider
@@ -21452,7 +21455,6 @@ PROFILES["desktop-streams"] = Profile(
     roots=(
         "tui/applets/desk/desk.f",
         "tui/applets/streams/streams-online.f",
-        "runtime/practice-development.f",
     ),
     resources=(
         "tui/applets/desk/desk.toml",
@@ -21464,8 +21466,6 @@ ENTER-USERLAND
 REQUIRE tui/applets/desk/desk.f
 REQUIRE tui/applets/streams/streams-online.f
 
-REQUIRE runtime/practice-development.f
-""" + _DESK_PRACTICE_PROVISION + r"""
 \ Streams is production-empty and launcher-only: no feed fixture, draft
 \ seed, or startup tile is installed by this profile.  Its launcher entry
 \ still uses the production online composition, so a launched instance owns
@@ -21490,6 +21490,7 @@ THEN
     linked=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 
 PROFILES["desktop-library-burrow"] = Profile(
@@ -21503,7 +21504,6 @@ PROFILES["desktop-library-burrow"] = Profile(
         "tui/applets/streams/streams.f",
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
-        "runtime/practice-development.f",
     ),
     resources=(
         "tui/applets/desk/desk.toml",
@@ -21523,8 +21523,6 @@ REQUIRE tui/applets/agent/providers/devtools/scripted.f
 REQUIRE local_testing/streams-burrow-prov.f
 REQUIRE local_testing/desk-library-burrow.f
 
-REQUIRE runtime/practice-development.f
-""" + _DESK_PRACTICE_PROVISION + r"""
 DESK-LIBRARY-BURROW-CONFIGURE
 ." [akashic] starting Desk Library Burrow product" CR
 DESK-LIBRARY-BURROW-RUN
@@ -21555,6 +21553,7 @@ DESK-LIBRARY-BURROW-RUN
     linked=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 
 PROFILES["desktop-library-burrow-capstone"] = Profile(
@@ -21568,7 +21567,6 @@ PROFILES["desktop-library-burrow-capstone"] = Profile(
         "tui/applets/streams/rabbit-library-profile.f",
         "net/transports/memory-duplex.f",
         "tui/applets/streams/rabbit-connector.f",
-        "runtime/practice-development.f",
     ),
     resources=(
         "tui/applets/desk/desk.toml",
@@ -21596,9 +21594,6 @@ _BOOT-COLD-SOURCE c5-slrabbit.f.src
 ." DESK LIBRARY RABBIT LOAD C5 PROVIDER PASS" CR TX-FLUSH
 _BOOT-COLD-SOURCE c5-dlcap.f.src
 ." DESK LIBRARY RABBIT LOAD C5 CAPSTONE PASS" CR TX-FLUSH
-
-REQUIRE runtime/practice-development.f
-""" + _DESK_PRACTICE_PROVISION + r"""." DESK LIBRARY RABBIT PRACTICE PASS" CR TX-FLUSH
 
 DESK-LIBRARY-BURROW-CONFIGURE
 ." [akashic] starting Desk Library Rabbit capstone" CR
@@ -21651,6 +21646,7 @@ DESK-LIBRARY-BURROW-RUN
     cold_source_codec=COLD_SOURCE_CODEC_STORED,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 
 _STREAMS_VERTICAL_FEED_URL = (
@@ -21683,7 +21679,6 @@ PROFILES["desktop-streams-vertical"] = Profile(
     roots=(
         "tui/applets/desk/desk.f",
         "tui/applets/streams/streams-online.f",
-        "runtime/practice-development.f",
     ),
     resources=PROFILES["desktop-streams"].resources,
     autoexec=(
@@ -21716,6 +21711,7 @@ PROFILES["desktop-streams-vertical"] = Profile(
     requires_network=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop-streams"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 
 PROFILES["desktop-local-applet"] = Profile(
@@ -21739,14 +21735,15 @@ PROFILES["desktop-local-applet"] = Profile(
         ),
     ),
     total_sectors=PROFILES["desktop"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
+# Desk over homes the build enrolls no Practice into: one whose head slots
+# hold no head, which Desk starts in recovery, and one whose newer slot is
+# damaged, so Desk falls back to the older head.
 PROFILES["desktop-recovery"] = Profile(
     roots=PROFILES["desktop"].roots,
     resources=PROFILES["desktop"].resources,
-    autoexec=PROFILES["desktop"].autoexec.replace(
-        "\n_boot-practice-provision\n",
-        "\n",
-    ),
+    autoexec=PROFILES["desktop"].autoexec,
     ready_markers=("[Practice: recovery]",),
     stable_markers=("[Practice: recovery]",),
     linked=True,
@@ -21762,10 +21759,7 @@ PROFILES["desktop-recovery"] = Profile(
 PROFILES["desktop-fallback"] = Profile(
     roots=PROFILES["desktop"].roots,
     resources=PROFILES["desktop"].resources,
-    autoexec=PROFILES["desktop"].autoexec.replace(
-        "\n_boot-practice-provision\n",
-        "\n",
-    ),
+    autoexec=PROFILES["desktop"].autoexec,
     ready_markers=PROFILES["desktop"].ready_markers + ("[Practice: fallback]",),
     stable_markers=PROFILES["desktop"].stable_markers + ("[Practice: fallback]",),
     linked=True,
@@ -21804,6 +21798,7 @@ PROFILES["desktop-codex"] = Profile(
     smoke_max_steps=PROFILES["desktop"].smoke_max_steps,
     smoke_timeout=PROFILES["desktop"].smoke_timeout,
     total_sectors=PROFILES["desktop"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 PROFILES["desktop-codex-live"] = Profile(
     roots=PROFILES["desktop-codex"].roots,
@@ -21825,6 +21820,7 @@ PROFILES["desktop-codex-live"] = Profile(
     smoke_timeout=PROFILES["desktop-codex"].smoke_timeout,
     requires_network=True,
     total_sectors=PROFILES["desktop-codex"].total_sectors,
+    practice=DEVELOPMENT_PRACTICE,
 )
 PROFILES["codex-live-tls"] = Profile(
     roots=(
@@ -31237,14 +31233,14 @@ _hrc-run
 
 
 PROFILES["desk-service-table-contracts"] = Profile(
-    roots=("tui/applets/desk/desk.f", "runtime/practice-development.f"),
+    roots=("tui/applets/desk/desk.f", "runtime/practice-enroll.f"),
     resources=(),
     autoexec=r"""\ autoexec.f - Desk-private service registry and lending contracts
 ENTER-USERLAND
 ." [akashic] loading Desk service table contracts" CR
 REQUIRE tui/applets/desk/desk.f
-REQUIRE runtime/practice-development.f
-
+REQUIRE runtime/practice-enroll.f
+""" + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE _dst-fails
 VARIABLE _dst-checks
 VARIABLE _dst-depth
@@ -31885,7 +31881,7 @@ CREATE _dst-rule-service 8 ALLOT
     _DESK-FILL-DESC
     DESK-COMP-DESC CINST-NEW DUP 0= _dst-assert DROP _dst-desk !
     _dst-desk @ _DESK-USE-STATE
-    PRACTICE-DEV-POLICY 0= _dst-assert _dst-dev-policy !
+    _dev-policy 0= _dst-assert _dst-dev-policy !
     _dst-registry _DESK-REGISTRY !
     _dst-rreg _DESK-RREG !
     _dst-bus _DESK-BUS !

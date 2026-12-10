@@ -233,10 +233,8 @@ _lt-run-case
 \ every ordinary shell case has completed.
 _LC-FULL-PROFILE 0= IF _lf-quarantine-case THEN
 
-\ Provision the blank Practice store required by a real Desk instance.
-REQUIRE runtime/practice-development.f
-PLACES-DEFAULT PRACTICE-DEV-PROVISION 0= _lc-assert
-." LC-M2-PROVISION" CR
+\ The Desk part.  The build enrolled the development Practice a real Desk
+\ instance needs (the profile's practice).
 
 \ Real child with inline UIDL: request-close and shutdown must both see
 \ this child's context and activation binding, never Desk/another child.
@@ -598,7 +596,7 @@ ELSE
 THEN CR
 """
 
-_DESK_MARKER = "\\ Provision the blank Practice store required by a real Desk instance."
+_DESK_MARKER = "\\ The Desk part.  The build enrolled the development Practice a real Desk"
 _RUNTIME_MARKER = '." LC-M1-REQUIRE" CR\n'
 _SHELL_PREFIX = AUTOEXEC.split(_DESK_MARKER, 1)[0]
 _SHELL_PREFIX = _SHELL_PREFIX.replace(
@@ -640,9 +638,10 @@ def _register_profiles() -> None:
         linked=True,
     )
     harness.PROFILES[DESK_PROFILE] = harness.Profile(
-        roots=("tui/applets/desk/desk.f", "runtime/practice-development.f"),
+        roots=("tui/applets/desk/desk.f",),
         resources=(),
         autoexec=DESK_AUTOEXEC,
+        practice=harness.DEVELOPMENT_PRACTICE,
         ready_markers=("APPLET CLOSE PASS",),
         stable_markers=("APPLET CLOSE PASS",),
         failure_markers=("APPLET CLOSE FAIL", "CLOSE ASSERT"),

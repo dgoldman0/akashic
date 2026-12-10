@@ -1871,10 +1871,10 @@ def test_every_single_applet_profile_has_a_journey() -> None:
         }.get(name, ())
         assert profile.roots == (
             "tui/desk-apt1.f",
-            akashic_tui.DESK_DEVELOPMENT_PRACTICE,
             *(akashic_tui.desk_applet(applet).module for applet in applets),
             *provider,
         )
+        assert profile.practice == akashic_tui.DEVELOPMENT_PRACTICE
     assert akashic_tui._DAYBOOK_AGENT_SOURCE_BOOT in (
         akashic_tui.PROFILES["desktop-apt1-agent"].autoexec
     )
@@ -1918,20 +1918,21 @@ def test_the_checks_seed_records_in_the_home_desk_gives_their_applet() -> None:
     Practice's activation gives the stores of the applet's component
     (PACT-STORE-PLACES), the home Desk then binds those stores in, so no
     seed names a place or a folder.  The boot defines the word that runs
-    them once, after the Practice is provisioned and before Desk takes the
-    applet's descriptor; a Desk whose applets start from nothing has no such
-    word, so the canonical Desktop's boot is as it was."""
+    them once, before Desk takes the applet's descriptor, over the Practice
+    the build enrolled (the profile's practice); a Desk whose applets start
+    from nothing has no such word, so the canonical Desktop's boot is as it
+    was."""
 
     helper = akashic_tui._DESK_RECORDS_SEED
     for name, (applet, seeds) in _checks_seeds().items():
         autoexec = akashic_tui.PROFILES[name].autoexec
         descriptor = f"_boot-{applet}-desc"
         assert autoexec.count(helper) == 1, name
-        provisioned = autoexec.index("\n_boot-practice-provision\n")
+        assert akashic_tui.PROFILES[name].practice == akashic_tui.DEVELOPMENT_PRACTICE
         filled = autoexec.index(
             f"{descriptor} {akashic_tui.desk_applet(applet).entry}\n")
         queued = autoexec.index(f"{descriptor} DESK-QUEUE-LAUNCH\n")
-        assert provisioned < autoexec.index(helper) < filled, name
+        assert autoexec.index(helper) < filled, name
         last = filled
         for seed in seeds:
             call = f"' {seed.word} {descriptor} _boot-records-in\n"

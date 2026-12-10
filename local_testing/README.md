@@ -1273,12 +1273,13 @@ lifecycle.
 
 The default Desk Practice validator is structural. CRC and record validation
 detect corruption and torn envelopes, but do not authenticate a hostile
-replacement or validate a manifest/schema object graph. The development image
-may provision the development Practice (`runtime/practice-development.f`: its
-policy, then the head that pins it) only when both head slots are genuinely
-absent; this is bootstrap fixture behavior, not secure Practice enrollment. The current
-recovery profile proves fail-closed startup, not an inspection or repair
-console.
+replacement or validate a manifest/schema object graph. A development image
+names the development Practice's description
+(`toolchain/image/development-practice.toml`), which the build enrolls into
+the image's home through the guest's own Practice code
+(`docs/runtime/practice-enroll.md`); its boot writes no Practice. The
+recovery profiles name none, so their homes hold no valid head, and they
+prove fail-closed startup, not an inspection or repair console.
 
 `CBR-SIZE` is 512 bytes and includes the semantic resource ID plus the typed
 operand seal's canonical length, SHA3-256 digest, and seal state. A zero

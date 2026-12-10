@@ -1,18 +1,26 @@
 """Configurations: what a machine runs, in one TOML file.
 
 A configuration names the applets Desk opens in tiles and offers on its
-launcher, the Agent's providers, the machine's memory and full cores, the
-user and system volumes, the viewer's size, the network, and values for
-Desk's system settings.  read() checks a file and returns its
-Configuration, image_spec() gives the build description, and build() builds
-the volumes and the session manifest a server runs them from.  host() checks
-what a build needs from the computer.  The format is described in
-docs/image/configuration.md.  The harness never imports this module.
+launcher, the Practice the machine starts with, the Agent's providers, the
+machine's memory and full cores, the user and system volumes, the viewer's
+size, the network, and values for Desk's system settings.  read() checks a
+file and returns its Configuration, image_spec() gives the build
+description, and build() builds the volumes and the session manifest a
+server runs them from.  host() checks what a build needs from the computer.
+The format is described in docs/image/configuration.md.  The harness never
+imports this module.
+
+The [practice] tables describe the Practice.  The reader takes from them
+only the applets the image composes, practice.entry and practice.offer, and
+hands the tables' text as the file holds it to the build, whose enrollment
+boot gives it to the guest (enroll.py): the guest's Practice code is the
+one reader and checker of a Practice's description.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -72,7 +80,6 @@ DESKTOP_SESSION_ENTRY = "_boot-desktop-session-entry"
 # settings, checked against the file Akashic ships (_desk_settings).
 _TABLES: dict[str, dict[str, type]] = {
     "configuration": {"format": int, "title": str, "description": str},
-    "practice": {"entry": list, "offer": list},
     "agent": {"providers": list},
     "machine": {"memory-mib": int, "cores": int},
     "volumes": {"user": dict, "system": dict},
@@ -99,6 +106,7 @@ class Configuration:
     description: str
     entries: tuple[str, ...]  # the applets Desk opens in tiles, in order
     offers: tuple[str, ...]  # the applets Desk offers on its launcher
+    practice: bytes  # the [practice] tables' text, as the file holds it
     providers: tuple[str, ...]  # the Agent's, in the order it offers them
     memory_mib: int  # MegaPad's external memory
     cores: int  # full cores
@@ -211,6 +219,42 @@ def _desk(data: object) -> dict[str, dict[str, object]]:
     return values
 
 
+# A table header: [name] or [[name]], with a comment after it or none.
+_HEADER = re.compile(r"^\s*\[(\[?)\s*([^\[\]]+?)\s*\](\]?)\s*(#.*)?$")
+
+
+def _practice_text(text: str, data: Mapping[str, object]) -> str:
+    """The text of TEXT's [practice] tables as the file holds them: each
+    header whose name is practice or begins practice., with every line up to
+    the next header.  The text must read as the same tables the whole file
+    holds under practice, which it does unless a table is split across the
+    file in a way only a whole reading joins."""
+
+    kept: list[str] = []
+    within = False
+    for line in text.splitlines(keepends=True):
+        header = _HEADER.match(line)
+        if header and bool(header.group(1)) == bool(header.group(3)):
+            name = header.group(2)
+            within = name == "practice" or name.startswith("practice.")
+        if within:
+            kept.append(line)
+    practice = "".join(kept)
+    try:
+        read_back = tomllib.loads(practice)
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigurationError(
+            f"the [practice] tables do not read on their own: {error}"
+        ) from None
+    expected = {"practice": data["practice"]} if "practice" in data else {}
+    if read_back != expected:
+        raise ConfigurationError(
+            "the [practice] tables must stand as tables of their own, each "
+            "headed [practice...] or [[practice...]]"
+        )
+    return practice
+
+
 def read(path: Path) -> Configuration:
     """The configuration in the TOML file at PATH, checked."""
 
@@ -224,6 +268,32 @@ def read(path: Path) -> Configuration:
         return _check(path, raw, data)
     except ConfigurationError as error:
         raise ConfigurationError(f"{path}: {error}") from None
+
+
+def _applets(practice: Mapping[str, object]) -> tuple[list[str], list[str]]:
+    """The applets the image composes: the entries Desk opens in tiles and
+    the offers on its launcher.  The Practice's other tables are the
+    guest's to read."""
+
+    entries = []
+    raw_entries = practice.get("entry", [])
+    if not isinstance(raw_entries, list):
+        raise ConfigurationError("practice.entry must be [[practice.entry]] tables")
+    for index, entry in enumerate(raw_entries):
+        where = f"practice.entry[{index}]"
+        if not isinstance(entry, dict):
+            raise ConfigurationError(f"{where} must be {_TYPE_NAMES[dict]}")
+        if "applet" not in entry:
+            raise ConfigurationError(f"missing key {where}.applet")
+        entries.append(_applet(entry["applet"], f"{where}.applet"))
+    raw_offers = practice.get("offer", [])
+    if not isinstance(raw_offers, list):
+        raise ConfigurationError(f"practice.offer must be {_TYPE_NAMES[list]}")
+    offers = [
+        _applet(name, f"practice.offer[{index}]")
+        for index, name in enumerate(raw_offers)
+    ]
+    return entries, offers
 
 
 def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
@@ -241,24 +311,8 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
             f"takes format {FORMAT}"
         )
 
-    practice = _table(data.get("practice", {}), "practice")
-    entries = []
-    for index, entry in enumerate(practice.get("entry", ())):
-        where = f"practice.entry[{index}]"
-        if not isinstance(entry, dict):
-            raise ConfigurationError(f"{where} must be {_TYPE_NAMES[dict]}")
-        unknown = sorted(entry.keys() - {"applet"})
-        if unknown:
-            raise ConfigurationError(
-                "unknown key " + ", ".join(f"{where}.{key}" for key in unknown)
-            )
-        if "applet" not in entry:
-            raise ConfigurationError(f"missing key {where}.applet")
-        entries.append(_applet(entry["applet"], f"{where}.applet"))
-    offers = [
-        _applet(name, f"practice.offer[{index}]")
-        for index, name in enumerate(practice.get("offer", ()))
-    ]
+    entries, offers = _applets(data.get("practice", {}))
+    practice = _practice_text(raw.decode("utf-8"), data)
     named = entries + offers
     twice = sorted({name for name in named if named.count(name) > 1})
     if twice:
@@ -314,6 +368,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         description=configuration.get("description", ""),
         entries=tuple(entries),
         offers=tuple(offers),
+        practice=practice.encode("utf-8"),
         providers=providers,
         memory_mib=memory_mib,
         cores=cores,
@@ -370,6 +425,7 @@ def image_spec(configuration: Configuration) -> ImageSpec:
         total_sectors=DESKTOP_TOTAL_SECTORS,
         minimum_free_bytes=DESKTOP_MINIMUM_FREE_BYTES,
         settings_files=(DESK_SYSTEM_SETTINGS,),
+        practice=configuration.practice,
         rich_terminal=DESKTOP_APT1_RICH_TERMINAL,
         rich_boot_progress=True,
         default_ext_mem_mib=configuration.memory_mib,
@@ -443,46 +499,53 @@ def build(
     """Build CONFIGURATION's volumes, the boot image at TARGET and the
     others beside it, in the shipping form, with its session manifest.  A
     user volume that is there is kept unless FRESH_USER_VOLUME asks for a
-    new one.  BUILT_FROM, what the caller built from, such as its
-    components' commits, goes into the manifest with the configuration's
-    own digests.  A machine with its network on brings the link up at
-    boot."""
+    new one.  A new user volume gets the configuration's Practice, and a
+    kept one is brought to it; the guest's refusal of the [practice] tables
+    raises ConfigurationError with its reason.  BUILT_FROM, what the caller
+    built from, such as its components' commits, goes into the manifest
+    with the configuration's own digests.  A machine with its network on
+    brings the link up at boot."""
+
+    from .enroll import EnrollmentError
 
     files = documents(configuration)
-    return image_build.build(
-        image_spec(configuration),
-        target,
-        name=configuration.title,
-        backend="simulator",
-        samples_for=lambda spec, modules, with_documents: (files, frozenset()),
-        settings_values=settings_values(configuration),
-        system_volume=True,
-        token_modules=True,
-        keep_module_source=configuration.keep_source,
-        user_volume=True,
-        user_volume_mib=configuration.user_mib,
-        fresh_user_volume=fresh_user_volume,
-        network=configuration.network,
-        session_manifest=True,
-        built_from={
-            **(built_from or {}),
-            "configuration": {
-                "path": str(configuration.path),
-                "sha256": configuration.sha256,
-                "documents_sha256": _digest(files),
+    try:
+        return image_build.build(
+            image_spec(configuration),
+            target,
+            name=configuration.title,
+            backend="simulator",
+            samples_for=lambda spec, modules, with_documents: (files, frozenset()),
+            settings_values=settings_values(configuration),
+            system_volume=True,
+            token_modules=True,
+            keep_module_source=configuration.keep_source,
+            user_volume=True,
+            user_volume_mib=configuration.user_mib,
+            fresh_user_volume=fresh_user_volume,
+            network=configuration.network,
+            session_manifest=True,
+            built_from={
+                **(built_from or {}),
+                "configuration": {
+                    "path": str(configuration.path),
+                    "sha256": configuration.sha256,
+                    "documents_sha256": _digest(files),
+                },
             },
-        },
-        session_facts={
-            "title": configuration.title,
-            "description": configuration.description,
-            "viewer": {
-                "cols": configuration.viewer["cols"],
-                "rows": configuration.viewer["rows"],
-                "font_size": configuration.viewer["font-size"],
+            session_facts={
+                "title": configuration.title,
+                "description": configuration.description,
+                "viewer": {
+                    "cols": configuration.viewer["cols"],
+                    "rows": configuration.viewer["rows"],
+                    "font_size": configuration.viewer["font-size"],
+                },
+                "network": {
+                    "enabled": configuration.network,
+                    "local_access": configuration.local_access,
+                },
             },
-            "network": {
-                "enabled": configuration.network,
-                "local_access": configuration.local_access,
-            },
-        },
-    )
+        )
+    except EnrollmentError as error:
+        raise ConfigurationError(f"{configuration.path}: [practice]: {error}") from None

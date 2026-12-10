@@ -1,12 +1,13 @@
 \ =====================================================================
 \  L7 Agent action and access-policy preservation contracts
 \ =====================================================================
-\  Loaded after tui/applets/agent/agent.f and
-\  runtime/practice-development.f.  The fixture invokes the real Agent
-\  controller actions against a controlled provider/runtime and reads
-\  app-shell's visible toast state.  It also proves runtime-owned candidate
-\  staging before an injected access policy, the development Practice's
-\  presets, can replace a live profile.
+\  Loaded after tui/applets/agent/agent.f, runtime/practice-enroll.f and
+\  _dev-policy, which reads the development Practice's description into
+\  its policy (akashic_tui.DEVELOPMENT_POLICY_FORTH).  The fixture invokes
+\  the real Agent controller actions against a controlled provider/runtime
+\  and reads app-shell's visible toast state.  It also proves runtime-owned
+\  candidate staging before an injected access policy, the development
+\  Practice's presets, can replace a live profile.
 \ =====================================================================
 
 PROVIDED akashic-l7-agent-actions
@@ -215,7 +216,7 @@ VARIABLE _L7AA-REVISION
     1 _L7AA-RUNTIME @ ARUNTIME.TOOL-GATEWAY !
     ['] _L7AA-MANDATE-FACTORY 0 _L7AA-RUNTIME @
         ARUNTIME-MANDATE-FACTORY!
-    PRACTICE-DEV-POLICY 0= _L7AA-ASSERT _L7AA-RECORD !
+    _dev-policy 0= _L7AA-ASSERT _L7AA-RECORD !
     ['] _L7AA-SELECT ['] PPOL-PROFILE? _L7AA-RECORD @ _L7AA-RUNTIME @
         ARUNTIME-ACCESS-POLICY! AAP-S-OK = _L7AA-ASSERT
 

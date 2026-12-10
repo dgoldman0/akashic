@@ -23,15 +23,18 @@ a cell:
 `PMAN-VALID? ( record size -- flag )` checks a record whole: its header and
 sizes, every string a nonempty UTF-8 string in the string area, known roles
 and lens uses, a lens used some way, no component twice in a table, and at
-most one resident holding the quick prompt. A builder (`PMB`) collects a
+most one resident holding the quick prompt; when it answers false,
+`PMAN-REFUSED ( -- table index )` says which entry it refused, or -1 -1 for
+the header and sizes. A builder (`PMB`) collects a
 description, borrowing its strings (`PMB-RESIDENT+`, `PMB-LENS+`), and
 `PMB-BUILD` encodes it into one allocated record and checks it.
 `PMAN-RESIDENT? ( component-a component-u record -- roles flag )` answers
 whether the manifest runs a component's resident and with which roles.
 
 The lenses' table holds the entry lenses release plan Part 5a names. Desk
-does not read it yet: the image's boot still queues the configuration's
-applets until enrollment writes each image's own Practice.
+does not read it yet: the image's boot queues the configuration's applets,
+which the image tool composes from `[practice] entry` and `offer`, until
+Part 5a makes them manifest data.
 
 ## Its two slots
 
@@ -54,9 +57,8 @@ policy, which come first, say so instead.
 
 ## The development Practice
 
-Development images provision the development Practice
-(`runtime/practice-development.f`) until enrollment writes each image's own.
-Its manifest runs two residents: the Agent's, with every shell role
-(notice, status, prompt and focus), and then Daybook's, with the notice
-role. It names no lens. `PRACTICE-DEV-PROVISION` writes the policy and the manifest into
-their first slots and then the head that pins both.
+Development images enroll the development Practice
+(`toolchain/image/development-practice.toml`,
+[practice-enroll.md](practice-enroll.md)). Its manifest runs two residents:
+the Agent's, with every shell role (notice, status, prompt and focus), and
+then Daybook's, with the notice role. It names no lens.

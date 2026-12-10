@@ -18,6 +18,7 @@ import argparse
 import tempfile
 from dataclasses import dataclass
 import re
+import tomllib
 import sys
 import time
 from pathlib import Path
@@ -37,7 +38,7 @@ PROFILE: Final = "desktop-library-burrow"
 FIXTURE: Final = LOCAL_TESTING / "desk-library-burrow.f"
 # The development Practice holds the Agent's operations and presets; the
 # policy record defines which effects any operation may carry.
-DEVELOPMENT: Final = SOURCE_ROOT / "runtime" / "practice-development.f"
+DEVELOPMENT: Final = harness.DEVELOPMENT_PRACTICE_PATH
 POLICY: Final = SOURCE_ROOT / "runtime" / "practice-policy.f"
 LIBRARY: Final = SOURCE_ROOT / "tui" / "applets" / "library" / "library.f"
 STREAMS: Final = SOURCE_ROOT / "tui" / "applets" / "streams" / "streams.f"
@@ -133,22 +134,12 @@ FACET_RE: Final = re.compile(
     r"(CHAT|READ|ASSIST|OPERATOR)\s+([0-9]+)\s+PASS"
 )
 ASSERT_RE: Final = re.compile(r"DESK LIBRARY BURROW ASSERT\s+([0-9]+)")
-# One operation of the development Practice: its component and id, its
-# effects and result bound as written, the presets that include it, and
-# whether it is an observation or a reviewed change.  Nothing between the
-# id and the call names another string.
-OPERATION_RE: Final = re.compile(
-    r'S"\s+([^"\r\n]+)"\s+S"\s+([^"\r\n]+)"'
-    r'((?:(?!S").)*?)\s+(_PDEV-[A-Z]+)\s+(_PDEV-OBSERVE|_PDEV-CHANGE)\b',
-    re.DOTALL,
-)
-# The presets each of the development Practice's membership masks names.
-PRESET_MASKS: Final = {
-    "_PDEV-R": frozenset({"READ"}),
-    "_PDEV-A": frozenset({"ASSIST"}),
-    "_PDEV-B": frozenset({"OPERATOR"}),
-    "_PDEV-AB": frozenset({"ASSIST", "OPERATOR"}),
-    "_PDEV-RAB": frozenset({"READ", "ASSIST", "OPERATOR"}),
+# The presets the development Practice's operations name, by the facet the
+# fixture checks each with.
+PRESET_FACETS: Final = {
+    "practice-read": "READ",
+    "practice-assist": "ASSIST",
+    "practice-library-burrow": "OPERATOR",
 }
 
 
@@ -215,16 +206,19 @@ def _forth_code(source: str) -> str:
     return "\n".join(line.split("\\", 1)[0] for line in source.splitlines())
 
 
-def _candidates(source: str) -> tuple[Candidate, ...]:
+def _candidates(description: dict) -> tuple[Candidate, ...]:
+    """The development Practice's operations: an operation that only
+    observes is an observation, any other a reviewed change."""
+
     return tuple(
         Candidate(
-            component=match.group(1),
-            operation=match.group(2),
-            policy=" ".join(match.group(3).split()),
-            presets=PRESET_MASKS[match.group(4)],
-            reviewed=match.group(5) == "_PDEV-CHANGE",
+            component=operation["component"],
+            operation=operation["operation"],
+            policy=" ".join(operation["effects"]),
+            presets=frozenset(PRESET_FACETS[name] for name in operation.get("presets", ())),
+            reviewed=operation["effects"] != ["observe"],
         )
-        for match in OPERATION_RE.finditer(_forth_code(source))
+        for operation in description["practice"]["operation"]
     )
 
 
@@ -245,7 +239,7 @@ def _assert_static_contracts() -> None:
     profile = harness.PROFILES[PROFILE]
     fixture = FIXTURE.read_text(encoding="utf-8")
     fixture_code = _forth_code(fixture)
-    development = DEVELOPMENT.read_text(encoding="utf-8")
+    development = tomllib.loads(DEVELOPMENT.read_text(encoding="utf-8"))
     policy_source = POLICY.read_text(encoding="utf-8")
     library = LIBRARY.read_text(encoding="utf-8")
     streams = STREAMS.read_text(encoding="utf-8")
@@ -260,8 +254,8 @@ def _assert_static_contracts() -> None:
         streams_root,
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
-        "runtime/practice-development.f",
     )
+    assert profile.practice == harness.DEVELOPMENT_PRACTICE
     assert profile.resources == (
         "tui/applets/desk/desk.toml",
         "tui/applets/library/library.uidl",
@@ -360,8 +354,8 @@ def _assert_static_contracts() -> None:
     ):
         assert by_operation[operation].reviewed
         policy = by_operation[operation].policy
-        assert "CAP-E-EXTERNAL" not in policy
-        assert "CAP-E-DESTRUCTIVE" not in policy
+        assert "external" not in policy
+        assert "destructive" not in policy
     for excluded in (
         "library.document.query",
         "library.document.read",
@@ -378,13 +372,15 @@ def _assert_static_contracts() -> None:
     assert "_C4-NO-EXTERNAL-EFFECTS?" in fixture_code
     # Library Burrow's preset: twelve tool calls under the effects any
     # policy may allow, which leave out external and destructive ones.
-    development_code = " ".join(_forth_code(development).split())
-    assert (
-        'AAP-PRESET-PRACTICE-LIBRARY-BURROW S" desk.practice-library-burrow" '
-        'S" Practice Library Burrow" _PDEV-F-ASSIST _PDEV-E-ASSIST '
-        "MAND-D-COMMIT 12 49152 _PDEV-PRESET"
-    ) in development_code
-    assert "PPOL-EFFECTS-ALLOWED CONSTANT _PDEV-E-ASSIST" in development_code
+    burrow = next(
+        preset for preset in development["practice"]["preset"]
+        if preset["selector"] == "practice-library-burrow"
+    )
+    assert (burrow["id"], burrow["label"], burrow["disposition"]) == (
+        "desk.practice-library-burrow", "Practice Library Burrow", "commit"
+    )
+    assert (burrow["tools"], burrow["disclosure"]) == (12, 49152)
+    assert burrow["effects"] == ["observe", "navigate", "mutate", "persist"]
     allowed = " ".join(_forth_code(policy_source).split())
     assert (
         "CAP-E-OBSERVE CAP-E-NAVIGATE OR CAP-E-MUTATE OR CAP-E-PERSIST OR "

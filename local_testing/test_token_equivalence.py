@@ -166,20 +166,21 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("_EXT4-OV-CRC", (VOLUME,), "the checksum of the orphan file's inode record, validated last"),
     ("_EXT4-OF-CRC", (VOLUME,), "the orphan watch's copy of that checksum"),
     ("_EXT4-OC-CRC", (VOLUME,), "the orphan count's copy of that checksum"),
-    # Akashic: the VFS over those volumes, and its MP64FS binding.
+    # Akashic: the VFS over those volumes.  The system volume's boot looks
+    # up a module's file last, whose token form's name has a t added.
     ("_VR-PATH-A", (VOLUME,), "the path resolved last"),
-    ("_VFC-H", BOTH, "the hash of the name looked up last"),
+    ("_VR-S", (VOLUME,), "where the scan of that path stopped, a byte on in the token boot's"),
+    ("_VR-E", (VOLUME,), "where that path ends"),
+    ("_VR-CL", (VOLUME,), "the length of its last component"),
+    ("_VFC-H", (VOLUME,), "the hash of the name looked up last"),
+    ("_VFC-U", (VOLUME,), "that name's length"),
+    ("_VOQ-COOKIE", (VOLUME,), "the driver's cookie for the file opened last: another file"),
     ("_SYSVOL-BD", (VOLUME,),
      "the system volume's record of its last request: the sector of another block"),
     ("_VCDN-*", (VOLUME,), "the directory entry cached last: its name's length and its file's id"),
     ("_VFV-*", (VOLUME,), "the file looked up last: its id and that id's hash"),
     ("_VRD-*", (VOLUME,), "the read made last: the length asked for and the bytes given"),
     ("_VRE-ACT", (VOLUME,), "the bytes the last exact read gave"),
-    ("_VMRW-SSEC", BOTH, "the first sector of the last transfer on the boot volume"),
-    ("_VMZR-START", BOTH, "the first sector of the run the MP64FS binding cleared last"),
-    ("_VMG-START", BOTH,
-     "the first sector of the run the MP64FS binding gave a file it grew last: the boot "
-     "provisions the development Practice, and the two images leave other sectors free"),
 )
 
 # Listed words whose two values follow the files read and may happen to
@@ -189,11 +190,9 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # share; and FREAD's place is the whole sectors of the file it read last,
 # which two last files of nearly one size share; and the bits left past the
 # whole bytes of the last bit run checked, at most seven, which two last
-# ranges can leave alike; and the first sector of the run the MP64FS binding
-# gave a file it grew last, which neither boot sets when both images leave
-# room right after the file, so that it grows in place.
+# ranges can leave alike.
 MAY_AGREE = frozenset({
-    "_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*", "_VMG-START",
+    "_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*",
 })
 
 # Words whose data is set from a clock when their module loads.

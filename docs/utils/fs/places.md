@@ -611,8 +611,8 @@ build by default, declares the user volume's places.
   and answer a read-only status of their own.
 - The boot policy runs as decided: a boot without its origin stops with a
   message, here the system volume's own; a boot without the user volume
-  goes on, provisions no Practice in the missing home, and Desk starts in
-  recovery with every place of its set read-only; with the volume, a
+  goes on, and Desk, which finds no Practice in the missing home, starts
+  in recovery with every place of its set read-only; with the volume, a
   document saved in the documents place passes the host's `e2fsck` and a
   second boot reads it back (`local_testing/test_user_volume.py`).
 - Each applet instance works in a set of its own, made by `PACT-PLACES`

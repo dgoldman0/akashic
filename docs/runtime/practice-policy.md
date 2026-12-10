@@ -1,9 +1,9 @@
 # A Practice's policy
 
 `akashic/runtime/practice-policy.f` defines the record that says what may act
-in a Practice, `akashic/runtime/vfs-practice-policy.f` keeps it beside the
-Practice's head, and `akashic/runtime/practice-development.f` holds the
-Practice development images start with.
+in a Practice, and `akashic/runtime/vfs-practice-policy.f` keeps it beside
+the Practice's head. Enrollment writes it from a Practice's description
+([practice-enroll.md](practice-enroll.md)).
 
 ## What the policy holds
 
@@ -50,7 +50,11 @@ count. The limits that stay are those of the interfaces a policy feeds: an
 operation id fits a facet entry (`CFENTRY-OP-ID-MAX`), and a preset fits an
 access profile, whose id and label hold 1 to 64 bytes.
 
-`PPOL-VALID? ( record size -- flag )` checks a record whole:
+`PPOL-VALID? ( record size -- flag )` checks a record whole, and when it
+answers false `PPOL-REFUSED ( -- table index )` says which entry it refused
+(`PPOL-PRINCIPAL-AT` for the principal, -1 -1 for the header and sizes), so
+a builder's caller can name the part of its description that entry came
+from:
 
 - the header, the format, and sizes that add up exactly;
 - every string lies in the string area, holds at least one byte and is UTF-8;
@@ -143,20 +147,13 @@ resident makes no tool gateway, so the Agent chats with no tools.
 
 ## The development Practice
 
-Development images enroll no Practice of their own. Their boot calls
-`PRACTICE-DEV-PROVISION ( set -- status )` over the default place set, which
-writes the development Practice into a home that is there and holds no head:
-the policy into its first slot, then the head, whose identity is the number
-1 in its first cell, with the number 2 as its current root, and whose
-`GRANT-ROOT` pins the policy. A home that holds either head slot is left as
-it is, so a damaged Practice stays Desk's recovery work, and a home that is
-not there is not blank media.
-
-`PRACTICE-DEV-POLICY ( -- record status )` builds its policy: the
-operations and presets the Desktop's Agent has reached, the Agent as the
-agent principal, the resource owner directory lent to Library and the
-Bluesky account's sign-in to Streams, Library as the publisher of its
-documents' owner, Daybook as the source of scheduled work, and the Agent as
-the handler of scheduled Agent runs. Chat only reaches no operation, Practice
-read only reaches 13 observations, Practice assist 23 operations and
-Practice Library Burrow 24.
+Development images enroll the development Practice, whose description is
+`toolchain/image/development-practice.toml`, through the same enrollment
+step as a configuration's ([practice-enroll.md](practice-enroll.md)). Its
+policy holds the operations and presets the Desktop's Agent has reached, the
+Agent as the agent principal, the resource owner directory lent to Library
+and the Bluesky account's sign-in to Streams, Library as the publisher of
+its documents' owner, Daybook as the source of scheduled work, and the
+Agent as the handler of scheduled Agent runs. Chat only reaches no
+operation, Practice read only reaches 13 observations, Practice assist 23
+operations and Practice Library Burrow 24.

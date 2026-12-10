@@ -1,10 +1,11 @@
 # Configurations
 
 A configuration says what a machine runs: the applets Desk opens and offers,
-the Agent's providers, the machine's memory and cores, its volumes, the
-viewer's size, its network, and values for Desk's system settings. It is one
-TOML file. The image tool reads it and builds the machine's volumes and the
-session manifest a server runs them from:
+the Practice the machine starts with, the Agent's providers, the machine's
+memory and cores, its volumes, the viewer's size, its network, and values for
+Desk's system settings. It is one TOML file. The image tool reads it and
+builds the machine's volumes and the session manifest a server runs them
+from:
 
 ```
 python3 -m toolchain.image check CONFIGURATION
@@ -20,9 +21,11 @@ to the image's name) and the session manifest (`-session.json`). The volumes
 are the shipping form: the modules as token forms on the ext4 system volume,
 and the user volume with Desk's places. Every file is readable by the user's
 own account alone. A user volume that is already there is kept, documents
-and all, unless `--fresh-user-volume` asks for a new one. `--built-from`
-names a JSON object, such as the components' commits, that the manifest
-records beside the configuration's own digests.
+and all, unless `--fresh-user-volume` asks for a new one. A new user volume
+gets the configuration's Practice when the build makes it, and a kept one is
+brought to it ([practice-enroll.md](../runtime/practice-enroll.md)).
+`--built-from` names a JSON object, such as the components' commits, that
+the manifest records beside the configuration's own digests.
 
 `host` says whether this computer has what a build needs from it: the
 e2fsprogs tools that make the ext4 volumes, from 1.47.0 on, each linked to
@@ -58,6 +61,10 @@ applet = "grid"
 
 [[practice.entry]]
 applet = "agent"
+
+# ...then the rest of the Desktop's Practice: its agent principal,
+# residents, presets, operations, lending, publishers and scheduled
+# dispatch (practice-enroll.md).
 
 [agent]
 providers = ["anthropic", "openai"]
@@ -95,20 +102,29 @@ It builds the same boot, settings, system and user volumes as the harness's
 The reader refuses a table or key it does not know, and names it, since a
 misspelt key would otherwise be ignored without a word. It also refuses a
 value of the wrong kind: a whole number where a boolean belongs, or the
-reverse.
+reverse. The `[practice]` tables are the exception: the guest reads and
+checks them, as below.
 
 `[configuration]` names the format, `format = 1`, which every file states,
 and its `title`. A `description` may follow. The manifest carries both, for
 whoever lists configurations.
 
-`[practice]` says what Desk opens. Each `[[practice.entry]]` names an applet
-Desk opens in a tile, in order, and `offer` lists applets Desk offers on its
-launcher without opening them. At least one entry is needed, and no applet is
-named twice. The applets are `pad`, `file-explorer`, `daybook`, `grid`,
-`agent`, `streams`, `soundlab`, `observatory`, `worlds` and `folio`. Until
-Practices declare what they open, the tool composes the list into Desk's boot
-script, as the harness does; that declaration will also give a Practice its
-own title.
+`[practice]` describes the machine's Practice: what Desk opens, and the
+rules for what may act. Each `[[practice.entry]]` names an applet Desk opens
+in a tile, in order, and `offer` lists applets Desk offers on its launcher
+without opening them. At least one entry is needed, and no applet is named
+twice. The applets are `pad`, `file-explorer`, `daybook`, `grid`, `agent`,
+`streams`, `soundlab`, `observatory`, `worlds` and `folio`. Until Practices
+declare what they open, the tool composes the list into Desk's boot script,
+as the harness does; that declaration will also give a Practice its own
+title. The rest of the tables, the agent principal, the residents, the
+Agent's presets and operations, lending, owner publishers and scheduled
+dispatch, are listed in [practice-enroll.md](../runtime/practice-enroll.md).
+The reader takes the entries and offers it composes and hands the
+`[practice]` tables' text as the file holds them to the build's enrollment
+boot, where the guest reads and checks them; a refusal fails the build with
+the guest's reason, which names the table, row and key. The tables must
+stand on their own, each headed `[practice...]` or `[[practice...]]`.
 
 `[agent]` lists the Agent's `providers`, which a configuration that opens or
 offers the Agent needs, each named once: `anthropic`, Anthropic's Messages

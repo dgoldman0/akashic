@@ -55,9 +55,10 @@ contract by storing the canonical Desktop's Akashic source in the checked
 module is still compiled from source at boot; this is not a compiled
 dictionary cache.
 
-The profile provisions a normal Practice head only on blank qualification
-media. It then registers and queues exactly three real applet descriptors
-through `DESK-QUEUE-LAUNCH`, in this order:
+The build enrolls the development Practice onto the profile's boot volume
+([practice-enroll.md](../runtime/practice-enroll.md)). The boot then
+registers and queues exactly three real applet descriptors through
+`DESK-QUEUE-LAUNCH`, in this order:
 
 | Slot | Applet entry | Exact component target |
 | ---: | --- | --- |

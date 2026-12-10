@@ -240,7 +240,8 @@
         {"path": "akashic/tui/applets/agent/providers/openai/source.f", "required_literals": ["org.akashic.agent.source.openai"]},
         {"path": "akashic/tui/applets/agent/providers/codex/source.f", "required_literals": ["org.akashic.agent.source.codex"]},
         {"path": "akashic/interop/access-profile.f", "required_literals": ["AAP-PRESET-CHAT-ONLY", "AAP-PRESET-PRACTICE-READ", "AAP-PRESET-PRACTICE-ASSIST", "AAP-PRESET-PRACTICE-LIBRARY-BURROW", "AAP-VALID?"]},
-        {"path": "akashic/runtime/practice-development.f", "required_literals": ["desk.chat-only", "desk.practice-read", "desk.practice-assist", "desk.practice-library-burrow", "library.status", "library.document.create", "library.collection.create", "streams.burrow.create", "streams.burrow.status", "streams.burrow.start", "streams.burrow.stop", "PRACTICE-DEV-POLICY"]},
+        {"path": "toolchain/image/development-practice.toml", "required_literals": ["desk.chat-only", "desk.practice-read", "desk.practice-assist", "desk.practice-library-burrow", "library.status", "library.document.create", "library.collection.create", "streams.burrow.create", "streams.burrow.status", "streams.burrow.start", "streams.burrow.stop"]},
+        {"path": "akashic/runtime/practice-enroll.f", "required_literals": ["PENROLL-READ", "PRACTICE-ENROLL", "PRACTICE-REENROLL"]},
         {"path": "akashic/runtime/practice-policy.f", "required_literals": ["PPOL-VALID?", "PPOL-PRESET>PROFILE", "PPOL-INCLUDES?", "PPB-BUILD"]}
       ],
       "behaviors": [

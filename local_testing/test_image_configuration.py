@@ -1,6 +1,8 @@
 """Configurations for the image tool (toolchain/image/configuration.py): the
-reader's checks, the Desktop it composes, and a build into volumes and a
-session manifest.  The tests import the tool, never the harness."""
+reader's checks, the [practice] tables it hands to the guest as the file
+holds them, the Desktop it composes, and a build into volumes and a session
+manifest whose user volume holds the configuration's Practice.  The tests
+import the tool, never the harness."""
 
 from __future__ import annotations
 
@@ -139,7 +141,6 @@ def test_left_out_values_take_their_defaults(tmp_path):
     ("extra", "message"),
     (
         ("[machine]\nmemroy-mib = 384\n", "unknown key machine.memroy-mib"),
-        ("[practice]\ntitle = \"Desktop\"\n", "unknown key practice.title"),
         ("[sound]\nvolume = 3\n", "unknown table sound"),
         ("[volumes.user]\nsize = 64\n", "unknown key volumes.user.size"),
         ("[desk.rich-terminal]\nturbo = true\n", "unknown key desk.rich-terminal.turbo"),
@@ -149,8 +150,45 @@ def test_left_out_values_take_their_defaults(tmp_path):
 )
 def test_unknown_tables_and_keys_are_refused_by_name(tmp_path, extra, message):
     _refused(tmp_path, MINIMAL + extra, message)
-    entry = MINIMAL.replace('applet = "pad"', 'applet = "pad"\ntile = true')
-    _refused(tmp_path, entry, r"unknown key practice\.entry\[0\]\.tile")
+
+
+PRACTICE = """\
+[practice]
+agent = "org.akashic.agent"
+title = "the guest reads this, not the tool"
+
+[[practice.entry]]
+applet = "pad"
+tile = true
+
+[[practice.resident]]
+component = "org.akashic.agent"
+roles = ["notice"]
+"""
+
+
+def test_the_practice_goes_to_the_guest_as_the_file_holds_it(tmp_path):
+    """The reader takes the entries and offers it composes and hands the
+    [practice] tables' text, every key in it, to the build: the guest's
+    enrollment is their one reader and checker."""
+
+    head = "[configuration]\nformat = 1\ntitle = \"Pad\"\n\n"
+    tail = "\n[viewer]\ncols = 120\n"
+    # Each table runs to the next header, the blank line before it too.
+    configuration = _read(tmp_path, head + PRACTICE + tail)
+    assert configuration.entries == ("pad",)
+    assert configuration.practice == (PRACTICE + "\n").encode()
+    assert config.image_spec(configuration).practice == configuration.practice
+    # Tables that stand apart are each carried, with what lies between them
+    # left out.
+    split = head + PRACTICE + tail + '\n[[practice.lend]]\nservice = "s"\ncomponent = "c"\n'
+    assert _read(tmp_path, split).practice == (
+        PRACTICE + '\n[[practice.lend]]\nservice = "s"\ncomponent = "c"\n'
+    ).encode()
+    # A key of the practice table written outside its tables cannot be
+    # carried as its own text.
+    _refused(tmp_path, 'practice.agent = "a"\n' + MINIMAL,
+             r"must stand as tables of their own")
 
 
 @pytest.mark.parametrize(
@@ -330,7 +368,7 @@ def test_the_host_check_names_the_e2fsprogs_a_build_would_use(tmp_path, monkeypa
 
 
 @pytest.mark.skipif(not PINNED, reason="needs the pinned e2fsprogs in AKASHIC_E2FSPROGS_TOOL_DIR")
-def test_a_configuration_builds_its_volumes_and_manifest(tmp_path):
+def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     documents = tmp_path / "documents"
     documents.mkdir()
     (documents / "note.txt").write_bytes(b"a note\n")
@@ -346,6 +384,23 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path):
     built_from.write_text(json.dumps({"components": {"akashic": "0" * 40}}))
     image = tmp_path / "machine" / "machine.img"
     assert main(["build", str(path), str(image), "--built-from", str(built_from)]) == 0
+    # The new user volume holds the configuration's Practice, which the
+    # guest enrolled; a rebuild that keeps the volume finds it current, and
+    # one whose description changed brings it to the new one.
+    assert "  Practice: enrolled on the user volume" in capsys.readouterr().out
+    assert main(["build", str(path), str(image)]) == 0
+    assert "  Practice: current on the user volume" in capsys.readouterr().out
+    path.write_text(path.read_text() + '[[practice.lend]]\nservice = "s"\ncomponent = "c"\n')
+    assert main(["build", str(path), str(image)]) == 0
+    assert "  Practice: updated on the user volume" in capsys.readouterr().out
+    # A description the guest refuses fails the build with its reason, and
+    # leaves the kept volume as it was.
+    path.write_text(path.read_text() + '[[practice.lend]]\nservce = "s"\n')
+    assert main(["build", str(path), str(image)]) == 1
+    assert "practice.lend[1].servce: not a key of this table" in capsys.readouterr().err
+    path.write_text(path.read_text().replace('[[practice.lend]]\nservce = "s"\n', ""))
+    assert main(["build", str(path), str(image), "--built-from", str(built_from)]) == 0
+    assert "  Practice: current on the user volume" in capsys.readouterr().out
 
     for volume in (image, settings_image_path(image), user_image_path(image),
                    image.with_name("machine-system.img"), session_manifest_path(image)):

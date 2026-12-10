@@ -1,0 +1,301 @@
+# The Practice development images start with: the rules the Desktop's
+# applets have had, written as a configuration's [practice] tables are.
+# The image tool hands this text to the guest when it builds an image
+# that names it (ImageSpec.practice), and the guest's enrollment
+# (runtime/practice-enroll.f) reads it, checks it and writes the
+# Practice's records.  docs/runtime/practice-enroll.md says what each
+# table and key means.
+
+[practice]
+# The component the Practice names as its agent principal: Desk lends
+# its authority service to it alone.
+agent = "org.akashic.agent"
+
+# The residents Desk runs before any lens, in order, with the shell roles
+# each may take.  The Agent's comes first, so Desk ticks its runtime and
+# dispatcher before Daybook's reminders.
+[[practice.resident]]
+component = "org.akashic.agent"
+roles = ["notice", "status", "prompt", "focus"]
+
+[[practice.resident]]
+component = "org.akashic.daybook"
+roles = ["notice"]
+
+# The Agent's presets, each under the Agent's selector for it.  Every one
+# keeps twelve history items in 4096 bytes and ten minutes, and sets no
+# memory or token budget.
+[[practice.preset]]
+selector = "chat-only"
+id = "desk.chat-only"
+label = "Chat only"
+flags = ["chat-history"]
+effects = []
+disposition = "read-only"
+history-items = 12
+history-bytes = 4096
+time-ms = 600000
+tools = 0
+disclosure = 8192
+
+[[practice.preset]]
+selector = "practice-read"
+id = "desk.practice-read"
+label = "Practice read only"
+flags = ["chat-history", "context-observe"]
+effects = ["observe"]
+disposition = "read-only"
+history-items = 12
+history-bytes = 4096
+time-ms = 600000
+tools = 4
+disclosure = 32768
+
+[[practice.preset]]
+selector = "practice-assist"
+id = "desk.practice-assist"
+label = "Practice assist"
+flags = ["chat-history", "context-observe", "review-changes"]
+effects = ["observe", "navigate", "mutate", "persist"]
+disposition = "commit"
+history-items = 12
+history-bytes = 4096
+time-ms = 600000
+tools = 8
+disclosure = 49152
+
+[[practice.preset]]
+selector = "practice-library-burrow"
+id = "desk.practice-library-burrow"
+label = "Practice Library Burrow"
+flags = ["chat-history", "context-observe", "review-changes"]
+effects = ["observe", "navigate", "mutate", "persist"]
+disposition = "commit"
+history-items = 12
+history-bytes = 4096
+time-ms = 600000
+tools = 12
+disclosure = 49152
+
+# The operations the presets reach.  One that only observes the Agent
+# makes on its own; one that navigates, mutates or persists is a change a
+# person reviews before it commits.  A result bound is a number of bytes,
+# "locator" for the longest locator a schema admits, or "any" for none of
+# the operation's own.
+
+# What the presets that do work observe.
+[[practice.operation]]
+component = "org.akashic.daybook"
+operation = "daybook.agenda.markdown"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.daybook"
+operation = "daybook.source"
+effects = ["observe"]
+result = "locator"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.pad"
+operation = "pad.document.active"
+effects = ["observe"]
+result = "locator"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.pad"
+operation = "pad.document.text"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.fexplorer"
+operation = "fexplorer.resource.selected"
+effects = ["observe"]
+result = "locator"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.fexplorer"
+operation = "fexplorer.preview.text"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.grid"
+operation = "grid.cell.selected"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.grid"
+operation = "grid.workbook.csv"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.grid"
+operation = "grid.source"
+effects = ["observe"]
+result = "locator"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.streams"
+operation = "streams.connector.query"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.streams"
+operation = "streams.connector.read"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+# The changes Practice assist and Practice Library Burrow have reviewed.
+[[practice.operation]]
+component = "org.akashic.daybook"
+operation = "daybook.task.capture"
+effects = ["mutate", "persist"]
+result = 8
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.pad"
+operation = "pad.document.open"
+effects = ["navigate"]
+result = "locator"
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.fexplorer"
+operation = "fexplorer.resource.reveal"
+effects = ["navigate"]
+result = "locator"
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.grid"
+operation = "grid.cell.set-selected"
+effects = ["mutate"]
+result = "any"
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.grid"
+operation = "grid.workbook.save"
+effects = ["persist"]
+result = 8
+presets = ["practice-assist", "practice-library-burrow"]
+
+# Library's status, documents and collections, and Streams' burrow:
+# its status in every preset that observes, its create, start and stop
+# in Practice Library Burrow alone.
+[[practice.operation]]
+component = "org.akashic.library.applet"
+operation = "library.status"
+effects = ["observe"]
+result = 56
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.library.applet"
+operation = "library.document.create"
+effects = ["mutate", "persist"]
+result = 357
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.library.applet"
+operation = "library.collection.create"
+effects = ["mutate", "persist"]
+result = 270
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.streams"
+operation = "streams.burrow.create"
+effects = ["mutate"]
+result = 806
+presets = ["practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.streams"
+operation = "streams.burrow.status"
+effects = ["observe"]
+result = 744
+presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.streams"
+operation = "streams.burrow.start"
+effects = ["mutate"]
+result = 806
+presets = ["practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.streams"
+operation = "streams.burrow.stop"
+effects = ["mutate"]
+result = 806
+presets = ["practice-library-burrow"]
+
+# The sandbox: pure computation with no effects for the presets that do
+# work, and the modules the Agent keeps, each install reviewed, in
+# Practice assist alone.
+[[practice.operation]]
+component = "org.akashic.sandbox"
+operation = "org.akashic.sandbox/test"
+effects = ["observe"]
+result = "any"
+presets = ["practice-assist", "practice-library-burrow"]
+
+[[practice.operation]]
+component = "org.akashic.sandbox"
+operation = "org.akashic.sandbox/install"
+effects = ["persist"]
+result = "any"
+presets = ["practice-assist"]
+
+[[practice.operation]]
+component = "org.akashic.sandbox"
+operation = "org.akashic.sandbox/invoke"
+effects = ["observe"]
+result = "any"
+presets = ["practice-assist"]
+
+# Services Desk lends beyond the component they belong to: the resource
+# owner directory to Library, and the Bluesky account's sign-in to
+# Streams.
+[[practice.lend]]
+service = "org.akashic.runtime.resource-owners"
+component = "org.akashic.library.applet"
+
+[[practice.lend]]
+service = "org.akashic.atproto.account"
+component = "org.akashic.streams"
+
+# The one component that may publish each resource owner: Library, its
+# documents' owner.
+[[practice.publisher]]
+owner = "org.akashic.library"
+component = "org.akashic.library.applet"
+
+# Scheduled work: Daybook hands it to Desk's broker, and the Agent's
+# handler runs each Agent run, by the action's name in the
+# scheduled-action catalog.
+[practice.dispatch]
+sources = ["org.akashic.daybook"]
+
+[[practice.dispatch.handler]]
+action = "agent.run.request"
+component = "org.akashic.agent"

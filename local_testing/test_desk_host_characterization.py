@@ -40,11 +40,9 @@ VARIABLE _dh-depth
     THEN
     _dh-depth @ = _dh-assert ;
 
-\ A healthy blank Practice is the only persistence prerequisite of a real
-\ Desk instance.  Existing media is never rewritten.
-REQUIRE runtime/practice-development.f
-PLACES-DEFAULT PRACTICE-DEV-PROVISION 0= _dh-assert
-." DH-M2-PROVISION" CR
+\ A healthy Practice is the only persistence prerequisite of a real Desk
+\ instance: the build enrolled the development Practice (the profile's
+\ practice).
 
 VARIABLE _dh-desk
 VARIABLE _dh-id
@@ -485,9 +483,10 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=480.0)
     args = parser.parse_args()
     harness.PROFILES[PROFILE] = harness.Profile(
-        roots=("tui/applets/desk/desk.f", "runtime/practice-development.f"),
+        roots=("tui/applets/desk/desk.f",),
         resources=(),
         autoexec=AUTOEXEC,
+        practice=harness.DEVELOPMENT_PRACTICE,
         ready_markers=("DESK HOST CHARACTERIZATION PASS",),
         stable_markers=("DESK HOST CHARACTERIZATION PASS",),
         failure_markers=(

@@ -1,0 +1,116 @@
+# Enrolling a Practice
+
+A Practice's records, its [policy](practice-policy.md), its
+[manifest](practice-manifest.md) and the head that pins both
+([practice.md](practice.md)), are written once, by the guest's own Practice
+code, from a description: TOML text written as a configuration's `[practice]`
+tables are. `akashic/runtime/practice-enroll.f` is the description's one
+reader and checker and the one writer of a new Practice.
+
+## When it runs
+
+The image tool enrolls an image's Practice when it builds the home the
+Practice lives in (`toolchain/image/enroll.py`). An image spec names its
+description (`ImageSpec.practice`): a configuration's `[practice]` tables as
+its file holds them ([configuration.md](../image/configuration.md)), or, for
+the harness's development images, `toolchain/image/development-practice.toml`.
+The build makes a small linked image of its own, with the closure of
+`runtime/practice-enroll.f` and the same place declarations as the image's
+own boot, puts the description in its boot script byte for byte, and boots it
+once in MegaPad's simulator. Its boot enrolls the Practice into the default
+place set's home and prints one outcome line, which the build reads.
+
+- With the user volume, the home is the volume's records place. A fresh
+  volume is enrolled when the build makes it. A volume the build keeps goes
+  through the update form, which brings its Practice to the description.
+- Without it, the home is the boot volume's root, which every build makes
+  anew. The enrollment boot writes the records onto a boot volume of its own,
+  and the build carries each file that boot added into the image's boot
+  volume as it is.
+
+A refusal fails the build with the guest's reason, and a fresh user volume
+whose enrollment failed is removed, so the next build makes it again. The
+build writes none of the records' bytes. The simulator's entropy source is a
+deterministic model, which the enrollment boot seeds from the host's random
+source, so each home's Practice draws an identity of its own.
+
+The image's own boot writes no Practice. A home without a valid head starts
+Desk in recovery, read-only and without the Agent, as a damaged head does. An
+image spec that names no description gets a home without a head.
+
+## The words
+
+- `PRACTICE-ENROLL ( desc-a desc-u set -- status )` writes the Practice the
+  description describes into SET's home when that home is there and holds
+  neither head slot: the policy into its first slot, the manifest into its
+  first slot, and last the head, in both of its slots, so no head ever names
+  a record that is not there. The head's `ID` is 32 bytes from the machine's
+  entropy source (`ENTROPY-FILL`); its `CURRENT-ROOT` is the SHA3-256 digest
+  of the description, its `GRANT-ROOT` and `MANIFEST-ROOT` the digests of the
+  records' bytes; `BINDING-ROOT` and `PREVIOUS-ROOT` are zero. A home that
+  holds either head slot is refused: enrollment never replaces a Practice.
+- `PRACTICE-REENROLL ( desc-a desc-u set -- status )` is the update form.
+  While the head's `CURRENT-ROOT` is the description's digest it writes
+  nothing. Otherwise it writes the new policy and manifest into the slots the
+  accepted ones are not in and publishes the head's next revision, of the
+  same identity, whose `PREVIOUS-ROOT` is the old current root; a crash
+  before the head leaves the old head naming the old records. A home with no
+  head slot is enrolled as `PRACTICE-ENROLL` enrolls it, and a home whose
+  head slots hold no valid head is refused and left as it is, for Desk's
+  recovery. Until a screen lets a person change a Practice's rules, the
+  description is their only source, so an update overwrites nothing a person
+  chose.
+- `PENROLL-READ ( desc-a desc-u -- policy manifest status )` reads a
+  description into its two records, allocated, which the caller frees with
+  `PPOL-FREE` and `PMAN-FREE`, and writes nothing. Checks that need the
+  development Practice's records read them this way
+  (`DEVELOPMENT_POLICY_FORTH` in `toolchain/image/desk.py`).
+- `PENROLL-REPORT ( status -- )` prints the outcome line: `PRACTICE
+  ENROLLED`, `PRACTICE UPDATED` or `PRACTICE CURRENT`, or `PRACTICE REFUSED`
+  and why. `PENROLL-WHY$ ( -- a u )` gives what the last refusal of a
+  description said.
+
+The statuses, `PENROLL-S-*`: `OK`, `CURRENT`, `REFUSED` (the description),
+`HELD` (the home holds a Practice), `DAMAGED`, `NO-HOME`, `READONLY`,
+`ENTROPY`, `IO` and `NOMEM`.
+
+## The description
+
+The reader walks the text once. It refuses a table, key or value it does not
+know, a key set twice or missing, a table given twice, and a value of the
+wrong kind, and says where: the table, the row of an array of tables, and
+the key, as in `practice.preset[2].flags: not a preset flag 'context'`. It
+then builds the records, whose own checks (`PPOL-VALID?`, `PMAN-VALID?`) say
+which entry they refuse (`PPOL-REFUSED`, `PMAN-REFUSED`), and the reader
+names the row that entry came from. Strings may hold TOML's escapes, which
+the reader decodes; whole numbers are decimal, grouped by underscores if
+written so, and at most what a cell holds.
+
+| Table | Keys |
+|---|---|
+| `[practice]` | `agent`, the component the Practice names as its agent principal; `offer`, the applets Desk offers on its launcher |
+| `[[practice.entry]]` | `applet`, an applet Desk opens in a tile |
+| `[[practice.resident]]` | `component`; `roles`, the shell roles it may take: `notice`, `status`, `prompt`, `focus` |
+| `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools`, `disclosure` |
+| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it |
+| `[[practice.lend]]` | `service`, lent beyond its own component to `component` |
+| `[[practice.publisher]]` | `owner`, a resource owner, and `component`, the one that may publish it |
+| `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
+| `[[practice.dispatch.handler]]` | `action`, a scheduled action by its catalog name (`SACT-NAMED`, [scheduled-actions.md](../interop/scheduled-actions.md)), and `component`, whose handler runs it |
+
+A preset needs its `selector`, `id`, `label`, `disposition` and
+`disclosure`; its flags and effects are empty and its numbers zero when left
+out. An operation needs its `component`, `operation`, `effects` and
+`result`. Effects are `observe`, `navigate`, `mutate`, `persist`,
+`destructive` and `external`, of which the policy's checks refuse the last
+two until a decision opens them. An operation whose effects are `observe`
+alone is an observation the Agent makes on its own; any other is a change a
+person reviews before it commits. A result bound is a number of bytes,
+`locator` for the longest locator a schema admits (`IRES-VFS-URI-MAX`), or
+`any` for no bound of the operation's own.
+
+Each row goes to its builder in the order the text gives it, so the same
+description always makes the same records. `entry` and `offer` name the
+applets the image composes: the image tool reads them and composes Desk's
+boot from them until Practices declare their entry lenses (release plan Part
+5a), and the reader checks only their shape.

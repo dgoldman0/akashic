@@ -68,6 +68,11 @@ REQUIRE ../utils/string.f
     DUP SACT-REMINDER = IF DROP S" daybook.reminder" EXIT THEN
     SACT-AGENT-RUN = IF S" agent.run.request" ELSE 0 0 THEN ;
 
+\ The action whose name is NAME, or 0 when the catalog has none.
+: SACT-NAMED  ( name-a name-u -- action|0 )
+    2DUP SACT-REMINDER SACT-NAME$ STR-STR= IF 2DROP SACT-REMINDER EXIT THEN
+    SACT-AGENT-RUN SACT-NAME$ STR-STR= IF SACT-AGENT-RUN ELSE 0 THEN ;
+
 \ =====================================================================
 \  Strings
 \ =====================================================================
