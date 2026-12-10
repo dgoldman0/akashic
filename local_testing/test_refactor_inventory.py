@@ -322,6 +322,42 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     ) == "applet-imports-sibling"
 
 
+def test_no_desk_module_may_import_any_applet() -> None:
+    # Desk reaches applets only through their descriptors, the residents the
+    # Practice names, the services those residents export and the handlers
+    # they register, so the ratchet refuses an import from any of Desk's
+    # modules into any module of any other applet the tree holds.
+    policy = _policy()
+    report = _report()
+    paths = [module["path"] for module in report["modules"]]
+    desk_modules = [
+        path for path in paths if path.startswith("tui/applets/desk/")
+    ]
+    applet_modules = [
+        path
+        for path in paths
+        if path.startswith("tui/applets/")
+        and not path.startswith("tui/applets/desk/")
+    ]
+    applets = {path.split("/")[2] for path in applet_modules}
+    assert {"agent", "daybook"} <= applets
+    assert "tui/applets/desk/desk.f" in desk_modules
+    targets = {path: classify_module(path, policy) for path in applet_modules}
+    for source in desk_modules:
+        source_class = classify_module(source, policy)
+        for target, target_class in targets.items():
+            assert _dependency_violation(
+                source, target, source_class, target_class, policy
+            ) == "applet-imports-sibling", (source, target)
+    assert [
+        (edge["from"], edge["to"])
+        for edge in report["edges"]
+        if edge["from"].startswith("tui/applets/desk/")
+        and edge["to"].startswith("tui/applets/")
+        and not edge["to"].startswith("tui/applets/desk/")
+    ] == []
+
+
 def test_composition_roots_are_exact_and_unimportable() -> None:
     policy = _policy()
     assert policy["composition_roots"] == [

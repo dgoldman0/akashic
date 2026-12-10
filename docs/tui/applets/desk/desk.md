@@ -477,7 +477,9 @@ endpoint:
 | `org.akashic.resource.daybook` | Daybook's resident's owner-lent `ROFFER` (exact RID + owning pool), to every caller |
 | `org.akashic.daybook.automations` | Daybook's resident's automation service (`DBSVC`), to Daybook's lens |
 | `org.akashic.interop.scheduled-dispatch` | The schedule broker's client, lent to the components the Practice's policy names as sources of scheduled work |
-| `org.akashic.runtime.resource-owners` | Desk's [resource owner directory](../../../interop/resource-owners.md), lent to Library alone |
+| `org.akashic.runtime.resource-owners` | Desk's [resource owner directory](../../../interop/resource-owners.md), lent to the component the Practice's policy names, Library in the development Practice |
+| `org.akashic.atproto.account` | The Bluesky account's sign-in requests, lent to the component the Practice's policy names, Streams in the development Practice |
+| `org.akashic.interop.run-authority` | Desk's authority service, lent to the Practice's agent principal |
 | `org.akashic.net.external-io` | Machine-owned cooperative external-I/O service |
 | `org.akashic.fs.held` | The files that keep the documents owners hold ([held files](../../../utils/fs/held-files.md)), filled from each owner's own file, so an applet reaches such a file through its owner |
 | `org.akashic.fs.places` | The asking instance's own place set, made by `PACT-PLACES` from what its descriptor needs and released with the instance ([places](../../../utils/fs/places.md)) |
@@ -555,9 +557,12 @@ scheduled runs are unavailable.
 
 A run may read one exact version of a document. Desk keeps a
 [resource owner directory](../../../interop/resource-owners.md) in which
-the applet that runs a document's owner publishes it while it runs: Library
-publishes `org.akashic.library`, and Desk's policy lets only
-`org.akashic.library.applet` publish it. The broker attaches a run's
+the applet that runs a document's owner publishes it while it runs. Desk
+lets an owner be published only by an instance of the component the
+Practice's policy names as its publisher (`PPOL-PUBLISHERS`): in the
+development Practice Library publishes `org.akashic.library`, and only
+`org.akashic.library.applet` may. Without a policy no component may
+publish an owner. The broker attaches a run's
 document through Desk's owners (`SBRK-OWNERS!`): Desk finds the document's
 owner in the directory, and when its applet is not running, Desk starts it
 minimized from the catalog (`AHOST-TRY-LAUNCH-MINIMIZED`): it runs and
@@ -705,12 +710,14 @@ first time the account is asked for and then keeps.  No boot loads it: the
 owner brings about fifty modules, most of them the AT OAuth library with
 its P-256 and DPoP code, that a person who never signs in does not need.
 
-- **Asking.** Alt+B asks for the account's sheet, and so does Sign in in
-  Streams (I on its Bluesky page, or Sign In in its Bluesky menu), through
-  the account service Desk lends Streams alone
-  (`atproto/account-service.f`, id `org.akashic.atproto.account`).  The
-  service only carries the request; the sheet opens from Desk's tick once
-  no other screen or prompt is open.
+- **Asking.** Alt+B asks for the account's sheet, and so does a sign-in
+  an applet asks for through the account service
+  (`atproto/account-service.f`, id `org.akashic.atproto.account`), which
+  Desk lends to the component the Practice's policy names: in the
+  development Practice Streams alone, whose Sign in is I on its Bluesky
+  page, or Sign In in its Bluesky menu.  The service only carries the
+  request; the sheet opens from Desk's tick once no other screen or prompt
+  is open.
 - **Loading.** The composition names the part's module
   (`DESK-ACCOUNT-MODULE!`), and Desk asks the module source whether it
   holds it, as KDOS's loader asks (MegaPad's module-source contract); a
@@ -793,20 +800,21 @@ built-in descriptor of the component the service belongs to, or of a
 component a rule lends it to. The trusted descriptor is the one
 `_DESK-TRUSTED-COMP` finds, never a descriptor that only claims the id, and
 a rule that names a component with no trusted built-in lends to nobody:
-- `org.akashic.agent.*`, the Agent's resident's exports, belong to
-  `org.akashic.agent`;
-- `org.akashic.daybook.automations` belongs to `org.akashic.daybook`;
-- `org.akashic.runtime.resource-owners` is Desk's own, lent by rule to
-  `org.akashic.library.applet`;
-- `org.akashic.atproto.account` is Desk's own, lent by rule to
-  `org.akashic.streams`;
-- `org.akashic.interop.scheduled-dispatch`, the broker's client, is Desk's
-  own, lent by rule to the sources of scheduled work the Practice's policy
-  names;
-- `org.akashic.interop.run-authority`, the authority service, is Desk's
-  own, lent by rule to the agent principal the Practice's policy names.
+- a resident's exports belong to its component, such as
+  `org.akashic.agent.*` to `org.akashic.agent` and
+  `org.akashic.daybook.automations` to `org.akashic.daybook`;
+- Desk's own services go to other components only as the Practice's
+  policy says: each service a lending row names (`PPOL-LENDS`), such as
+  `org.akashic.runtime.resource-owners` and `org.akashic.atproto.account`,
+  to the component the row names, which is `org.akashic.library.applet`
+  and `org.akashic.streams` in the development Practice; the broker's
+  client, `org.akashic.interop.scheduled-dispatch`, to the sources of
+  scheduled work (`PPOL-SOURCES`); and the authority service,
+  `org.akashic.interop.run-authority`, to the agent principal.
 
-A rule names a service by its ID and holds while the entry comes and goes.
+Without a policy, as in recovery, Desk lends none of its own services
+beyond itself. A rule names a service by its ID and holds while the entry
+comes and goes; a row that repeats another's rule lends as that one does.
 The rules grow with what they hold, as the registry does.
 
 A lookup that names no instance gets only what any child may. The shared

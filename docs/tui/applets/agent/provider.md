@@ -235,8 +235,9 @@ holds its presets as data, with their `desk.*` identities, budgets and
 effects: `PPOL-PROFILE!` fills a profile with the preset a selector names, and
 `PPOL-PROFILE?` says whether a profile is still that preset, field for field,
 its id and label the policy's own. Desk keeps an authority service
-(`interop/run-authority.f`) over the policy its Practice's head pins and gives
-the runtime its preset, validator and Mandate factory from it. Selection is
+(`interop/run-authority.f`) over the policy its Practice's head pins and lends
+it to the Practice's agent principal, whose resident gives the runtime its
+preset, validator and Mandate factory from it. Selection is
 staged in runtime-owned memory and copied into the live profile only after
 both checks succeed; later reads and each run's compilation repeat the exact
 check, so a structurally valid mutation cannot expand authority.
@@ -263,9 +264,9 @@ rows its preset reaches (`CFACET-BYTES`), and the Agent's run record
 (`AMRUN`, made by `AMRUN-FROM-AUTHORITY` from what the service compiles)
 carries it at its end, so memory alone bounds how many a preset may reach.
 
-Desk starts in **Chat only**. The development Practice
-(`runtime/practice-development.f`), which every development image provisions,
-holds these presets:
+The Agent's resident starts the runtime in **Chat only**. The development
+Practice (`runtime/practice-development.f`), which every development image
+provisions, holds these presets:
 
 | Profile | Full-Desk rows | Tool calls | Disclosure bytes | Agent-visible authority |
 |---|---:|---:|---:|---|

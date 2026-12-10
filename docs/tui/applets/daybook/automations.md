@@ -415,7 +415,7 @@ permission file holds none of its words:
   until the interrupted run is reviewed ("Review its last run first"), and
   then leaves a tombstone and a short record of each run, with its run and
   how it ended but no summary, while the Agent keeps both runs; the
-  permission, kept, is then for "A schedule Daybook no longer has", and R
+  permission, kept, is then for "A schedule its source no longer has", and R
   revokes it.
 
 The `desktop-daybook-reminders` smoke profile runs the whole path in Desk

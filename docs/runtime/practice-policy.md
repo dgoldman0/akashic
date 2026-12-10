@@ -128,8 +128,18 @@ alone. It fills and checks the Agent's access profile with `PPOL-PROFILE!`
 and `PPOL-PROFILE?`, and compiles each run's frozen authority: a child of the
 Practice's Context, a facet allocated for the operations the run's preset
 includes, each bound to a live instance of the exact trusted built-in its row
-names, and a Mandate of the preset's budgets. Without a policy Desk gives the
-Agent's runtime no tool gateway, so the Agent chats with no tools.
+names, and a Mandate of the preset's budgets.
+
+Desk takes the rest of its rules about components from the policy too, and
+names no applet of its own. It lends each service a lending row names to the
+component the row names, the broker's client to the sources of scheduled
+work, and the authority service to the agent principal; it lets only the
+publisher a row names publish each resource owner in its directory; and its
+broker takes a resident's handler of a scheduled action only when the policy
+names that resident's component for the action. Without a policy Desk lends
+none of its own services beyond itself, no component may publish an owner,
+the broker takes no handler, and with no authority service the Agent's
+resident makes no tool gateway, so the Agent chats with no tools.
 
 ## The development Practice
 

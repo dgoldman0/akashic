@@ -106,8 +106,8 @@ rejects selection changes while a run or approval review is active.
 Codex reuses Akashic's native Responses engine. Account-backed requests add the
 ChatGPT account header and honest Akashic originator/session metadata. The
 selected catalog entry controls model instructions and whether the body uses
-the exact Responses Lite projection. Tool calls still pass through Desk's Tool
-Gateway, policy, approval, and applet-owned capability handlers.
+the exact Responses Lite projection. Tool calls still pass through the Agent's
+tool gateway, Desk's policy and approval, and applet-owned capability handlers.
 
 ## Trust And Live Network
 

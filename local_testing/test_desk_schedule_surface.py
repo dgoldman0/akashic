@@ -262,7 +262,7 @@ def test_the_permissions(forth):
     assert rows[1].split() == ["2"]
     assert rows[2] == ("Morning news|Granted 2026-10-10 12:00 UTC; 5 min to run, "
                        "4096 bytes to disclose, 16384 bytes of reply")
-    assert rows[3] == ("A schedule Daybook no longer has|Granted 2026-10-10 12:00 UTC; "
+    assert rows[3] == ("A schedule its source no longer has|Granted 2026-10-10 12:00 UTC; "
                        "5 min to run, 4096 bytes to disclose, 16384 bytes of reply")
     assert rows[4].split() == ["1", "2", "0", "0"]
 

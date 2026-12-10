@@ -5,8 +5,8 @@
 \  document with a canonical list, so it lowers to rich output like any
 \  applet's list:
 \
-\    the approval     shows a schedule Daybook asks Desk's user to
-\                     approve through Desk's schedule broker
+\    the approval     shows a schedule a source of scheduled work asks
+\                     Desk's user to approve through Desk's broker
 \                     (schedule-broker.f): why the Agent could not run
 \                     it, when it could not, then its title, when it
 \                     runs, the model, provider and limits it names, the
@@ -428,11 +428,12 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
     DUP SPERM-P.TIME @ OVER SPERM-P.DISCLOSURE @ ROT SPERM-P.OUTPUT @
     R> _SCHT-LIMITS+ ;
 
-\ A permission's schedule's title, as Daybook names it.
+\ A permission's schedule's title, as the source that holds the broker's
+\ client names it.
 : _SCHS-TITLE$  ( permission s -- address length )
     >R SPERM-P.SCHEDULE R@ _SCHS.LABEL-CTX @ R> _SCHS.LABEL-XT @
     ?DUP IF EXECUTE ELSE 2DROP 0 0 THEN
-    DUP 0= IF 2DROP S" A schedule Daybook no longer has" THEN ;
+    DUP 0= IF 2DROP S" A schedule its source no longer has" THEN ;
 
 \ A permission's key: its serial, which never moves.
 : _SCHS-PERMS-KEY  ( index widget -- key )

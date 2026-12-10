@@ -27165,7 +27165,7 @@ def smoke(
             Daybook and the Agent show the run Shut down cancelled, and boot
             starts nothing.  Deleting the schedule keeps a short record of
             each run and leaves the Agent's runs; its permission, kept, is
-            then for a schedule Daybook no longer has, and R revokes it."""
+            then for a schedule its source no longer has, and R revokes it."""
 
             def stored_items(machine) -> tuple[dict | None, list]:
                 stored = daybook_automations(MP64FS(bytearray(
@@ -27281,7 +27281,7 @@ def smoke(
                 machine.send_key("alt+f")
                 machine.send_key("alt+p")
                 if not shows(
-                    "A schedule Daybook no longer has",
+                    "A schedule its source no longer has",
                     "the run permissions did not say the schedule is gone",
                 ):
                     return
@@ -27290,7 +27290,7 @@ def smoke(
                     "Revoked; any run under it is cancelled",
                     "R did not revoke the deleted schedule's permission",
                 ) or not gone(
-                    "A schedule Daybook no longer has",
+                    "A schedule its source no longer has",
                     "the revoked permission stayed listed",
                 ):
                     return
@@ -31416,10 +31416,21 @@ VARIABLE _dst-impostor
     _dst-daybook @ SWAP _DSS-CONTEXT + @
         _DESK-SBRK-CLIENT@ 0= _dst-assert ;
 
-\ The resource owners go to the trusted Library alone, and the Bluesky
-\ account's sign-in to the trusted Streams alone; the shared runtime
-\ services go to any component.
+\ As the development Practice's policy lends them, the resource owners go
+\ to the trusted Library alone, and the Bluesky account's sign-in to the
+\ trusted Streams alone; the shared runtime services go to any component.
+\ Desk's policy-free registry lends nothing across components.
+: _dst-policy-on  ( -- )
+    _dst-dev-policy @ _DESK-PRACTICE-POLICY _PRST-RECORD + !
+    PRECVFS-S-OK _DESK-POLICY-STATUS ! ;
+: _dst-policy-off  ( -- ) 0 _DESK-PRACTICE-POLICY _PRST-RECORD + ! ;
 : _dst-lending  ( -- )
+    _DESK-LENDING RTAB-COUNT@ 0= _dst-assert
+    S" org.akashic.runtime.resource-owners" _dst-library @ CINST-SERVICE
+        0= _dst-assert
+    S" org.akashic.atproto.account" _dst-streams @ CINST-SERVICE 0= _dst-assert
+    \ With the development Practice's policy, its lending rows lend each.
+    _dst-policy-on _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     S" org.akashic.runtime.resource-owners" _dst-library @ CINST-SERVICE
         _DESK-OWNERS = _dst-assert
     S" org.akashic.runtime.resource-owners" _dst-daybook @ CINST-SERVICE
@@ -31442,7 +31453,8 @@ VARIABLE _dst-impostor
     S" org.akashic.interop.run-authority" 0 _DESK-ENDPOINT IEND-SERVICE
         0= _dst-assert
     S" org.akashic.runtime.registry" 0 _DESK-ENDPOINT IEND-SERVICE
-        _dst-registry = _dst-assert ;
+        _dst-registry = _dst-assert
+    _dst-policy-off _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert ;
 
 \ A resident for the hosting contracts: its OPEN keeps what Desk gives it
 \ and answers _dst-res-answer, its TICK counts in its state, its CLOSE
@@ -31652,7 +31664,7 @@ VARIABLE _dst-man
     _DESK-AUTH-SVC AUTHSVC-SIZE 0 FILL
     0 _DESK-PRACTICE-POLICY _PRST-RECORD + !
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert ;
+    _DESK-LENDING RTAB-COUNT@ 0= _dst-assert ;
 
 \ A resident's handler of a scheduled action is registered only for the
 \ component the Practice's policy names for that action, and not while
@@ -31715,6 +31727,12 @@ CREATE _dst-library-claim-comp COMP-DESC ALLOT
 CREATE _dst-owner-root 8 ALLOT
 VARIABLE _dst-owner-reg
 : _dst-owner-policy  ( -- )
+    \ The policy names the one publisher of each owner; without it, none.
+    S" org.akashic.library" _DESK-OWNER-COMPONENT$ NIP 0= _dst-assert
+    _dst-policy-on
+    S" org.akashic.library" _DESK-OWNER-COMPONENT$
+        S" org.akashic.library.applet" STR-STR= _dst-assert
+    S" org.akashic.notes" _DESK-OWNER-COMPONENT$ NIP 0= _dst-assert
     S" org.akashic.library.applet" _dst-library-claim-comp _dst-comp
     CREG-NEW 0= _dst-assert _dst-owner-reg !
     _dst-owner-reg @ _DESK-OWNERS ROWN-INIT
@@ -31732,7 +31750,8 @@ VARIABLE _dst-owner-reg
     DUP _dst-owner-reg @ CREG-INST- DROP CINST-FREE
     _dst-library @ _dst-owner-reg @ CREG-INST- DROP
     _DESK-OWNERS ROWN-FREE
-    _dst-owner-reg @ CREG-FREE ;
+    _dst-owner-reg @ CREG-FREE
+    _dst-policy-off ;
 
 : _dst-uniqueness  ( -- )
     _DESK-SERVICE-TABLE-INIT
@@ -31856,7 +31875,7 @@ CREATE _dst-rule-service 8 ALLOT
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     _DESK-SERVICE-COUNT @ 12 = _dst-assert
-    _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 0= _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _DESK-SERVICES RTAB-SIZE _dst-zero? _dst-assert
     _DESK-LENDING RTAB-SIZE _dst-zero? _dst-assert

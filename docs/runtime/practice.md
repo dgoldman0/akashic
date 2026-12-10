@@ -66,6 +66,11 @@ A change writes the new record into the slot the accepted one is not in and
 then publishes a head that names its digest, so every change to the rules is
 a new head revision, and a record changed beside the head is refused. Desk
 loads the policy when it activates the Practice and says when it has none.
+Desk's rules about components come from it: which component gets each
+service Desk lends across components, which component may publish each
+resource owner, which components hand work to Desk's schedule broker and
+whose handler runs each scheduled action, and which component is the agent
+principal its authority service serves. Desk itself names no applet.
 
 The head's manifest root pins the Practice's manifest the same way, in
 `/practice-manifest-a.bin` and `/practice-manifest-b.bin`

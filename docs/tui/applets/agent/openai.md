@@ -37,7 +37,7 @@ compile-time word.
 The provider builds Responses requests with configurable host, path, model
 and instructions. It defaults to `store: false`, streams
 SSE events, projects native capability schemas into function tools, runs tool
-calls through Desk's Tool Gateway and approval policy, returns tool output, and
+calls through the Agent's tool gateway and Desk's approval policy, returns tool output, and
 continues without relying on server-side conversation storage. The tools are
 those of the turn's gateway, in every request of the run; a turn without a
 gateway sends none. A call naming no tool the turn offers gets an error

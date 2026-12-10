@@ -2,19 +2,20 @@
 \  desk-account.f - Desk's Bluesky account part, loaded on first use
 \ =====================================================================
 \  Desk loads this part through KDOS's module loader the first time the
-\  person asks for the Bluesky account, with Alt+B or Sign in in Streams,
-\  and keeps it loaded.  It holds the account owner (atproto/account.f)
-\  for Desk: the owner's vault lives in the folder "bluesky" of Desk's
-\  home, under Desk's keyring; its requests go through Desk's external
-\  I/O service over a KDOS TLS lease of the part's own; and it reads the
-\  wall clock, since proofs, tokens and the session's end are calendar
-\  instants.  The sheet (account-surface.f) shows the owner's phase, and
-\  Desk's prompt asks for the handle and for the address the browser
-\  ends on.  A sign-in starts only while Desk's network service runs and
-\  the machine's network has a gateway; otherwise the sheet says which at
-\  once, rather than after a request has waited out its time.  A
-\  composition that lends the account a network of its own
-\  (DESK-ACCOUNT-NET!) binds its ports and says whether it can reach out.
+\  person asks for the Bluesky account, with Alt+B or through the account
+\  service an applet borrows, and keeps it loaded.  It holds the account
+\  owner (atproto/account.f) for Desk: the owner's vault lives in the
+\  folder "bluesky" of Desk's home, under Desk's keyring; its requests go
+\  through Desk's external I/O service over a KDOS TLS lease of the
+\  part's own; and it reads the wall clock, since proofs, tokens and the
+\  session's end are calendar instants.  The sheet (account-surface.f)
+\  shows the owner's phase, and Desk's prompt asks for the handle and for
+\  the address the browser ends on.  A sign-in starts only while Desk's
+\  network service runs and the machine's network has a gateway;
+\  otherwise the sheet says which at once, rather than after a request
+\  has waited out its time.  A composition that lends the account a
+\  network of its own (DESK-ACCOUNT-NET!) binds its ports and says
+\  whether it can reach out.
 \
 \  A session saved before a restart opens as the part loads, once the
 \  keyring is unlocked, and Desk then checks it when the network allows,

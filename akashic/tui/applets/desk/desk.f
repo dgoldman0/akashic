@@ -426,7 +426,8 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-TOLD
 _DESK-CURRENT-STATE CMP-CELL: _DESK-PROMPT-MODE
 _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-FIRST-U
 _DESK-CURRENT-STATE CMP-CELL: _DESK-KEYRING-FIRST
-\ The Bluesky account: the service Desk lends Streams; whether its sheet
+\ The Bluesky account: the service Desk lends as the Practice's policy
+\ says; whether its sheet
 \ was asked for (1, then 2 once the notice of the part's loading has been
 \ painted); and the account part's own state, once it has opened.
 _DESK-CURRENT-STATE ATAS-SIZE CMP-FIELD: _DESK-ACCOUNT-SERVICE
@@ -901,8 +902,8 @@ VARIABLE _DLB-H
 \
 \  Desk holds the Bluesky account owner (atproto/account.f) and its sheet
 \  in a part of its own, desk-account.f, which Desk loads the first time
-\  they are used: Alt+B, or Sign in in Streams, through the account
-\  service.  The composition names the part's module; KDOS's module
+\  they are used: Alt+B, or a sign-in an applet asks for through the
+\  account service.  The composition names the part's module; KDOS's module
 \  loader loads it as a boot's REQUIRE does, and it stays loaded.  A
 \  system that does not carry the module says so.  Loading registers the
 \  part's entries, which Desk then calls:
@@ -1563,13 +1564,19 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 : _DESK-SERVICE-PLACES@  ( caller context -- set | 0 )
     DROP _DESK-PRACTICE-ACTIVATION PACT-PLACES ;
 
-: _DESK-LIBRARY$  ( -- a u ) S" org.akashic.library.applet" ;
-
-\ Which built-in component runs each resource owner a locator can name:
-\ the only one that may publish it.  0 0 for an owner Desk does not know.
+\ The component the Practice's policy names as the one that runs resource
+\ owner OWNER, the only one that may publish it (PPOL-PUBLISHERS): 0 0 for
+\ an owner the policy names no publisher for, or without a policy.
 : _DESK-OWNER-COMPONENT$  ( owner-a owner-u -- component-a component-u )
-    2DUP S" org.akashic.library" STR-STR= IF 2DROP _DESK-LIBRARY$ EXIT THEN
-    2DROP 0 0 ;
+    DESK-PRACTICE-POLICY ?DUP 0= IF 2DROP 0 0 EXIT THEN
+    PPOL-PUBLISHERS OVER PPOL-COUNT 0 ?DO
+        I PPOL-PUBLISHERS 2 PICK PPOL-ENTRY
+        DUP PPOL-PUB.OWNER 2 PICK PPOL-STR 5 PICK 5 PICK STR-STR= IF
+            PPOL-PUB.COMPONENT SWAP PPOL-STR 2SWAP 2DROP UNLOOP EXIT
+        THEN
+        DROP
+    LOOP
+    DROP 2DROP 0 0 ;
 
 \ The owner directory's policy: INSTANCE may publish OWNER when it is an
 \ instance of the trusted built-in that runs that owner.
@@ -1609,16 +1616,31 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     2 PICK QLOC-OWNER$ _DESK-OWNER DROP
     >R >R DESK-CONTEXT _DESK-RREG @ R> R> _DESK-OWNERS ROWN-ATTACH ;
 
-: _DESK-STREAMS$  ( -- a u ) S" org.akashic.streams" ;
 : _DESK-SCHEDULE-CLIENT$  ( -- a u ) S" org.akashic.interop.scheduled-dispatch" ;
 : _DESK-AUTHORITY$  ( -- a u ) S" org.akashic.interop.run-authority" ;
+
+\ A rule already there lends as the new one would.
+: _DESK-LENT  ( status -- status' )
+    DUP _DSS-S-DUPLICATE = IF DROP _DSS-S-OK THEN ;
 
 \ The authority service goes to the component the Practice's policy names
 \ as its agent principal; the rule borrows the policy's string.
 : _DESK-LEND-PRINCIPAL  ( -- status )
     DESK-PRACTICE-POLICY ?DUP 0= IF _DSS-S-OK EXIT THEN
     PPOL-PRINCIPAL$ DUP 0= IF 2DROP _DSS-S-OK EXIT THEN
-    _DESK-AUTHORITY$ 2SWAP _DESK-LEND+ ;
+    _DESK-AUTHORITY$ 2SWAP _DESK-LEND+ _DESK-LENT ;
+
+\ Each service the Practice's policy lends across components goes to the
+\ component it names (PPOL-LENDS); the rules borrow the policy's strings.
+: _DESK-LEND-ROWS  ( -- status )
+    DESK-PRACTICE-POLICY ?DUP 0= IF _DSS-S-OK EXIT THEN
+    PPOL-LENDS OVER PPOL-COUNT 0 ?DO
+        I PPOL-LENDS 2 PICK PPOL-ENTRY
+        DUP PPOL-LEND.SERVICE 2 PICK PPOL-STR
+        ROT PPOL-LEND.COMPONENT 3 PICK PPOL-STR
+        _DESK-LEND+ _DESK-LENT ?DUP IF NIP UNLOOP EXIT THEN
+    LOOP
+    DROP _DSS-S-OK ;
 
 \ The broker's client goes to the components the Practice's policy names
 \ as sources of scheduled work; the rules borrow the policy's strings,
@@ -1628,20 +1650,18 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     PPOL-SOURCES OVER PPOL-COUNT 0 ?DO
         _DESK-SCHEDULE-CLIENT$
         I PPOL-SOURCES 4 PICK PPOL-ENTRY PPOL-SOURCE.COMPONENT 3 PICK PPOL-STR
-        _DESK-LEND+ ?DUP IF NIP UNLOOP EXIT THEN
+        _DESK-LEND+ _DESK-LENT ?DUP IF NIP UNLOOP EXIT THEN
     LOOP
     DROP _DSS-S-OK ;
 
-\ Who Desk lends its own services to beyond itself: the resource owner
-\ directory to Library, which publishes its documents' owner there, the
-\ Bluesky account's sign-in to Streams, the broker's client to the
-\ sources of scheduled work, and the authority service to the agent
-\ principal.
+\ Who Desk lends its own services to beyond itself, all as the Practice's
+\ policy says: each service its lending rows name, such as the resource
+\ owner directory and the account's sign-in, to the component they name;
+\ the broker's client to the sources of scheduled work; and the authority
+\ service to the agent principal.  Without a policy Desk lends nothing
+\ across components.
 : _DESK-LENDING-SETUP  ( -- status )
-    S" org.akashic.runtime.resource-owners" _DESK-LIBRARY$ _DESK-LEND+
-        ?DUP IF EXIT THEN
-    S" org.akashic.atproto.account" _DESK-STREAMS$ _DESK-LEND+
-        ?DUP IF EXIT THEN
+    _DESK-LEND-ROWS ?DUP IF EXIT THEN
     _DESK-LEND-SOURCES ?DUP IF EXIT THEN
     _DESK-LEND-PRINCIPAL ;
 
@@ -3926,8 +3946,8 @@ VARIABLE _DDT-M
 
 \ --- Service ---
 \ Work due between ticks: the requests applets queued, so that one an
-\ input queued reaches its handler before this pass paints, as when
-\ Daybook or File Explorer hands Pad a document; pictures the applets are
+\ input queued reaches its handler before this pass paints, as when one
+\ applet hands another a document; pictures the applets are
 \ still decoding; and sandbox jobs a worker core finished.  The tick pumps
 \ the bus as well, for the requests its own work queues.
 : DESK-SERVICE-CB  ( instance -- worked? )
