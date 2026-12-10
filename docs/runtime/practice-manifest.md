@@ -56,6 +56,7 @@ policy, which come first, say so instead.
 
 Development images provision the development Practice
 (`runtime/practice-development.f`) until enrollment writes each image's own.
-Its manifest runs one resident, Daybook's, with the notice role, and names
-no lens. `PRACTICE-DEV-PROVISION` writes the policy and the manifest into
+Its manifest runs two residents: the Agent's, with every shell role
+(notice, status, prompt and focus), and then Daybook's, with the notice
+role. It names no lens. `PRACTICE-DEV-PROVISION` writes the policy and the manifest into
 their first slots and then the head that pins both.

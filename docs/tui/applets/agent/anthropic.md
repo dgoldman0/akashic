@@ -30,7 +30,7 @@ REQUIRE tui/applets/agent/providers/anthropic/source.f
 : USE-ANTHROPIC  ( -- )
     ANTHROPIC-SOURCE-NEW
     0<> ABORT" Anthropic source allocation failed"
-    DESK-AGENT-SOURCE! ;
+    AGENT-SOURCE! ;
 ```
 
 To offer Anthropic beside other providers, add its source to a choice

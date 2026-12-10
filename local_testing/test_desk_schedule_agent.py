@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""tui/applets/desk/schedule-agent.f: the Agent as the broker's handler.
+"""The Agent's dispatcher as the handler of Agent runs on Desk's broker.
 
-The suite joins Desk's real broker to the Agent's real dispatcher, as
-Desk joins them, over the dispatch suite's runtime, scripted provider and
+The suite joins Desk's real broker to the Agent's real dispatcher, as the
+Agent's resident joins them (ADISP-HANDLER-INIT, registered for Agent
+runs), over the dispatch suite's runtime, scripted provider and
 catalog, with the permissions and the run store on one RAM filesystem.
 Approvals are asked and answered through the broker's dispatch client,
 as Daybook's service asks them, and runs are handed over the same way:
@@ -63,7 +64,7 @@ CREATE PS-RAW SPERM-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
     B SBRK-VALID? IF B SBRK-FINI THEN
     FRESH P-WIPE T-NOW EPOCH-SET
     TV-PLACE HD ROOT @ B SBRK-INIT DROP
-    DS H DSAG-HANDLER-INIT H-ON ;
+    DS H ADISP-HANDLER-INIT H-ON ;
 \ A pump of Desk's loop: the runtime, the dispatcher, then the broker.
 : TICK  ( -- ) STEP B SBRK-TICK ;
 : TICKS  ( n -- ) 0 ?DO TICK LOOP ;
@@ -129,7 +130,7 @@ VARIABLE ROOM
 """
 
 SUITE = NativeForth(("tui/applets/desk/schedule-broker.f",
-                     "tui/applets/desk/schedule-agent.f",
+                     "tui/applets/agent/dispatch.f",
                      "tui/applets/agent/providers/devtools/device-flow.f"),
                     prelude=tuple(PRELUDE.strip().splitlines()))
 
@@ -320,7 +321,7 @@ def test_closing_the_broker_cancels_runs_in_flight(forth):
 
 def test_the_handler_is_the_dispatchers(forth):
     rows = run(forth, [
-        "DS H DSAG-HANDLER-INIT H SDSP-H.START-XT @ ' ADISP-START-UNDER = . "
+        "DS H ADISP-HANDLER-INIT H SDSP-H.START-XT @ ' ADISP-START-UNDER = . "
         "H SDSP-H.STATUS-XT @ ' ADISP-STATUS = . H SDSP-H.CANCEL-XT @ ' ADISP-CANCEL = . "
         "H SDSP-H.MODELS-XT @ ' ADISP-MODELS = . H SDSP-H.IDLE-XT @ ' ADISP-IDLE? = . "
         "H SDSP-H.VET-XT @ ' ADISP-VET = . H SDSP-HANDLER-VALID? . H _SDH-CONTEXT + @ DS = . CR",

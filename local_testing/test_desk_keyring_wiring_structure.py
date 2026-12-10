@@ -51,7 +51,7 @@ def test_desk_keeps_the_keyring_in_its_own_home() -> None:
     fini = _definition(source, "_DESK-KEYRING-FINI")
     _in_order(fini, "_DESK-KEYRING-PROMPT-END", "KEYRING-FINI FREE")
     teardown = _definition(source, "_DESK-INTEROP-FINI-QUIESCED")
-    _in_order(teardown, "_DESK-KEYRING-FINI", "_DESK-AGENT-PROMPT @ ?DUP IF PRM-FREE",
+    _in_order(teardown, "_DESK-KEYRING-FINI", "_DESK-PROMPT @ ?DUP IF PRM-FREE",
               "_DESK-STORE-PLACES-FREE")
 
 
@@ -101,15 +101,17 @@ def test_the_keyring_screen_shares_desks_screen_slot() -> None:
 
 def test_passphrases_go_through_desks_masked_prompt() -> None:
     source = _source()
-    submit = _definition(source, "_DESK-AGENT-PROMPT-SUBMIT")
+    submit = _definition(source, "_DESK-PROMPT-SUBMIT")
+    # What the keyring does not take goes to the resident with the prompt
+    # role, and Desk wipes the text once that resident has it.
     _in_order(submit, "_DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-SUBMIT EXIT THEN",
-              "ARUNTIME-SEND")
-    cancel = _definition(source, "_DESK-AGENT-PROMPT-CANCEL")
+              "RES-PROMPT", "PRM-WIPE ASHELL-DIRTY!")
+    cancel = _definition(source, "_DESK-PROMPT-CANCEL")
     assert cancel.index("_DESK-KEYRING-PROMPT-CANCEL") < cancel.index("PRM-WIPE ASHELL-DIRTY!")
-    ask = _definition(source, "_DESK-AGENT-PROMPT-SUBMIT")
+    ask = _definition(source, "_DESK-PROMPT-SUBMIT")
     assert "PRM-MASK" not in ask
-    show_agent = _definition(source, "_DESK-SHOW-AGENT-PROMPT")
-    _in_order(show_agent, "_DESK-KEYRING-PROMPT-END", 'S" Ask:"')
+    show = _definition(source, "_DESK-SHOW-PROMPT")
+    _in_order(show, "_DESK-KEYRING-PROMPT-END", "RES-READY", 'S" Ask:"')
 
     keyring_ask = _definition(source, "_DESK-KEYRING-ASK")
     _in_order(keyring_ask, "PRM-WIPE", "42 R@ PRM-MASK!", "PRM-SHOW")

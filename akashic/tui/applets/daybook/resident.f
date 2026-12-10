@@ -20,8 +20,9 @@
 \  it cannot use still opens a service that says why.
 \
 \  TICK runs the reminders and shows a fired reminder's notice, which
-\  stays until the next one.  CLOSE gives the client back, closes the
-\  reminders, deactivates the owner and releases the file.
+\  stays until the next one, and answers that the host repaints.  CLOSE
+\  gives the client back, closes the reminders, deactivates the owner and
+\  releases the file.
 \
 \  It exports org.akashic.resource.daybook, the document, to every
 \  caller, and org.akashic.daybook.automations, the reminders and
@@ -121,13 +122,14 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
     THEN
     DROP 0 ;
 
-: _DBR-TICK  ( state -- )
-    DUP _DBR.REMINDERS DUP DBSVC-VALID? 0= IF 2DROP EXIT THEN
-    DBSVC-TICK 0= IF DROP EXIT THEN
+\ True when a reminder fired, so an open lens shows it.
+: _DBR-TICK  ( state -- changed? )
+    DUP _DBR.REMINDERS DUP DBSVC-VALID? 0= IF 2DROP 0 EXIT THEN
+    DBSVC-TICK 0= IF DROP 0 EXIT THEN
     >R
     R@ _DBR.REMINDERS DBSVC-NOTICE _DBR-NOTICE-MS
     R@ _DBR.REMINDERS DBSVC-NOTICE-SEVERITY
-    R> _DBR.ACTIVATION @ RES-NOTICE ;
+    R> _DBR.ACTIVATION @ RES-NOTICE -1 ;
 
 \ Finishes deactivating the owner while Desk still holds the Context and
 \ the registries it borrows; a failed final release keeps the owner and

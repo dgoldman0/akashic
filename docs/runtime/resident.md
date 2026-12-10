@@ -2,8 +2,9 @@
 
 Some of an applet package's work has to run while Desk runs, whether its
 lens is open or not: Daybook's reminders fire on time with Daybook closed,
-and its document's owner serves Pad's view of the same document. That part
-of the package is its resident. A component descriptor names the code its
+and its document's owner serves Pad's view of the same document; the
+Agent's runtime keeps a chat going and runs scheduled work with the
+Agent's lens closed. That part of the package is its resident. A component descriptor names the code its
 resident runs (`COMP.RESIDENT`, [instance.f](../../akashic/runtime/instance.f));
 the Practice's [manifest](practice-manifest.md) alone decides whether it
 runs. Desk hosts residents generically and names none of them.
@@ -17,10 +18,13 @@ component:
 |---|---|
 | `RES.STATE-SIZE` | Bytes of state the host allocates and zeroes for the resident |
 | `RES.OPEN-XT` | `( activation state -- status )`, 0 when it opened |
-| `RES.TICK-XT` | `( state -- )`, once on every pass of the host's loop |
+| `RES.TICK-XT` | `( state -- changed? )`, once on every pass of the host's loop; true when what the host shows may have changed, so the host repaints |
 | `RES.CLOSE-XT` | `( state -- )`, after an `OPEN` that answered 0 |
 | `RES.FLAGS` | `RES-F-PRACTICE`: it needs a Practice |
 | `RES.EXPORTS-A`, `RES.EXPORTS-N` | The services it exports |
+| `RES.STATUS-XT` | `( state -- label-a label-u value-a value-u severity flags )`: the status field the host shows for it, with a status field's severity and flags, or 0 for none |
+| `RES.READY-XT` | `( state -- ready? )`: whether the host's quick prompt may ask now; a resident that says no tells the person why itself; 0 when it always may |
+| `RES.PROMPT-XT` | `( a u state -- )`: takes the prompt's text, which the host wipes once the word returns; 0 when it takes none |
 
 An export (`RES-EXPORT-SIZE` bytes) holds a service id and a getter
 `( caller state -- service | 0 )`, with `RES-X-F-SHARED` when any caller
@@ -29,7 +33,9 @@ component's own trusted built-in descriptor may, so a resident's services
 reach its own lens without any lending rule. `RES-VALID?` checks a record
 whole: its magic, every word named, known flags and each export.
 `RES-OPEN`, `RES-TICK`, `RES-CLOSE` and `RES-EXPORT-GET` are the host's
-calls into it.
+calls into it, and `RES-STATUS`, `RES-READY` and `RES-PROMPT` its calls into
+the shell roles, each answering as a resident without that word would: no
+field, ready, and nothing taken.
 
 ## The activation record
 
@@ -44,17 +50,29 @@ valid until `CLOSE` returns:
 | `RACT.STORE` | The place set that keeps the component's records (`PACT-STORE-PLACES` by its id) |
 | `RACT.INSTANCE` | An instance of the component over the resident's state, through whose endpoint it looks services up as any child does (`CINST-SERVICE`) |
 | `RACT.ROLES` | The shell roles the manifest gives it |
-| `RACT.HOST`, `RACT.NOTICE-XT` | The host's notice word and its context |
+| `RACT.HOST` | The host's own context, which its words read here |
+| `RACT.NOTICE-XT` | The host's notice word `( a u ms severity activation -- )` |
+| `RACT.FOCUS-XT` | The host's word that focuses the lens of the resident's component, if one is open `( activation -- )` |
+| `RACT.HANDLER-XT` | The host's word that registers the component's handler of a scheduled action as the Practice's policy allows, or withdraws it for a handler of 0 `( action handler activation -- status )` |
 
-The instance is made with `CINST-NEW-OVER`, which takes the caller's state
-and runs none of the descriptor's state words; the host does not register it,
-so no request routes to it. The shell roles are `RES-ROLE-NOTICE`,
-`RES-ROLE-STATUS`, `RES-ROLE-PROMPT` and `RES-ROLE-FOCUS`: showing a notice,
-publishing a status field, taking the host's quick prompt and asking the host
-to focus its lens. `RES-NOTICE` shows a notice only for a resident the
-manifest gives the notice role and does nothing otherwise. Desk acts on the
-notice role; the status, prompt and focus roles are part of the manifest's
-format, and Desk gives them no host word yet.
+The host's words take the activation record, so the host knows the
+component of the resident that calls them. The instance is made with
+`CINST-NEW-OVER`, which takes the caller's state and runs none of the
+descriptor's state words; the host does not register it, so no request
+routes to it. The shell roles are `RES-ROLE-NOTICE`, `RES-ROLE-STATUS`,
+`RES-ROLE-PROMPT` and `RES-ROLE-FOCUS`: showing a notice, publishing a
+status field, taking the host's quick prompt and asking the host to focus
+its lens. `RES-NOTICE` and `RES-FOCUS` act only for a resident the
+manifest gives that role and do nothing otherwise, and Desk checks the
+focus role again itself. Desk asks `RES.STATUS-XT` only of the first open
+resident with the status role, and `RES.READY-XT` and `RES.PROMPT-XT` only
+of the one with the prompt role; the manifest lets at most one take the
+prompt. `RES-HANDLER! ( action handler activation -- status )` registers
+the component's handler of a scheduled action
+([handler](../interop/scheduled-actions.md#the-handler)); Desk registers
+it with its broker only when the Practice's policy names that component
+for the action, and answers `SDSP-S-REFUSED` otherwise, or
+`SDSP-S-UNAVAILABLE` while it has no broker.
 
 ## How Desk hosts them
 
@@ -73,11 +91,12 @@ is open Desk enters its exports in its service registry, each belonging to
 the resident's component, with the resident's state as the getter's
 context, and takes them out before the resident closes.
 
-Each Desk tick ticks the residents in the manifest's order, after the
-Agent's runtime and dispatcher and before the schedule broker. Desk closes
-them in reverse order inside its dispatch-quiesced teardown, after the
-broker, which cancels the runs in flight first, and frees the state, the
-instance, the store set and the activation record it made for each.
+Each Desk tick ticks the residents in the manifest's order and then the
+schedule broker, and repaints the applets when a resident says what Desk
+shows may have changed. Desk closes them in reverse order inside its
+dispatch-quiesced teardown, after the broker, which cancels the runs in
+flight first, and frees the state, the instance, the store set and the
+activation record it made for each.
 
 In recovery Desk opens no resident that needs a Practice, and
 `DESK-TRY-LAUNCH` refuses a lens whose component's resident needs one with
@@ -103,3 +122,39 @@ a source of scheduled work, takes the broker's client and gives it
 Daybook's label for a schedule. Its `TICK` runs the reminders and passes a
 fired reminder's notice, for eight seconds, to the notice role. Its `CLOSE`
 gives the client back, closes the reminders and deactivates the owner.
+
+## The Agent's resident
+
+The Agent's package holds the second resident
+([agent/resident.f](../../akashic/tui/applets/agent/resident.f)). It needs a
+Practice, takes every shell role in the development Practice, and exports
+five services to the Agent's lens alone: `org.akashic.agent.runtime`,
+`.tool-gateway`, `.provider-source`, `.access-profile` and `.dispatch`.
+
+Its `OPEN` takes the provider source handed to the package before Desk
+runs (`AGENT-SOURCE!`), or makes the offline one, then the provider and
+the runtime, whose conversations it keeps in the Agent's home. When Desk
+lends it the authority service the Practice gives its agent principal
+(`org.akashic.interop.run-authority`), it makes the tool gateway over the
+registry and request bus it borrows, as the caller that service hands out,
+which is Desk's own registered instance, and takes the runtime's Mandate
+factory and access presets from that service, starting with the preset
+chosen before (`AGENT-ACCESS-PRESET!`). Without the service the Agent
+chats with no tools. It opens the dispatcher, with its run store in the
+Agent's home, and registers it as the handler of Agent runs. Memory that
+refuses a part makes `OPEN` give back what it made and answer.
+
+Its `TICK` tells the gateway which instance focus is on, as the authority
+service names it, pumps the runtime and then the dispatcher, and answers
+that the applets repaint when the runtime moved. Its `CLOSE` withdraws the
+handler, closes the dispatcher, keeps the runtime's preset for its next
+opening, and frees the runtime, the gateway, the provider and the source.
+
+With its roles it publishes the Agent's status field (`[Agent: ready]`,
+`working`, `review` emphasized while a request waits for approval,
+`offline`, `error`, `cancelled`, `expired`, or `history error`); takes the
+quick prompt's text and sends it, saying with a notice that the request
+started, that memory ran out for the conversation, or that the Agent is
+busy; and, when the provider needs a sign-in it does not have or its models
+are not ready, says so with a notice and asks Desk to focus the Agent's
+lens instead of letting the prompt ask.

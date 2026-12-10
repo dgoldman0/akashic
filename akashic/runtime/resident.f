@@ -13,7 +13,8 @@
 \  The resident record is static, compiled with its package:
 \    STATE-SIZE   the bytes of state the host allocates for it
 \    OPEN-XT      ( activation state -- status ), 0 when it opened
-\    TICK-XT      ( state -- )
+\    TICK-XT      ( state -- changed? ), true when what the host shows
+\                 may have changed, so the host repaints
 \    CLOSE-XT     ( state -- ), only after an OPEN that answered 0
 \    FLAGS        RES-F-PRACTICE: it needs a Practice, so it does not
 \                 open in recovery and its lens does not launch there
@@ -22,6 +23,14 @@
 \                 RES-X-F-SHARED when any caller may borrow it; without
 \                 it only an instance of the component's own trusted
 \                 descriptor may, as with the host's own services
+\    STATUS-XT    ( state -- label-a label-u value-a value-u severity
+\                 flags ), the status field the host shows for it, with
+\                 a status field's severity and flags; 0 for none
+\    READY-XT     ( state -- ready? ), whether the host's quick prompt
+\                 may ask now; a resident that says no tells the person
+\                 why itself; 0 when it always may
+\    PROMPT-XT    ( a u state -- ), takes the prompt's text, which the
+\                 host wipes once it returns; 0 when it takes none
 \
 \  The activation record is the host's, valid from OPEN until CLOSE
 \  returns:
@@ -33,16 +42,28 @@
 \              resident looks services up as any child does; the host
 \              does not register it, so requests never route to it
 \    ROLES     the shell roles the Practice's manifest gives it
-\    HOST      the context the host's words take
-\    NOTICE-XT the host's notice word ( a u ms severity host -- )
+\    HOST      the host's own context, which its words read here
+\    NOTICE-XT the host's notice word ( a u ms severity activation -- )
+\    FOCUS-XT  the host's word that focuses the lens of the resident's
+\              component, if one is open ( activation -- )
+\    HANDLER-XT the host's word that registers the component's handler
+\              of a scheduled action (interop/scheduled-dispatch.f) as
+\              the Practice's policy allows, or withdraws it for a
+\              handler of 0 ( action handler activation -- status )
 \
-\  The shell roles (RES-ROLE-*) are the manifest's: a resident may show a
-\  notice, publish a status field, take the host's quick prompt and ask
-\  the host to focus its lens, each only when the manifest gives it that
-\  role.  RES-NOTICE does nothing for a resident without the role.
+\  The host's words take the activation record, so the host knows the
+\  component of the resident that calls them.  The shell roles
+\  (RES-ROLE-*) are the manifest's: a resident may show a notice,
+\  publish a status field, take the host's quick prompt and ask the host
+\  to focus its lens, each only when the manifest gives it that role.
+\  RES-NOTICE and RES-FOCUS do nothing for a resident without the role,
+\  and the host asks STATUS-XT only of the resident with the status role
+\  and READY-XT and PROMPT-XT only of the one with the prompt role.
 \ =====================================================================
 
 PROVIDED akashic-runtime-resident
+
+REQUIRE ../interop/scheduled-dispatch.f
 
 0x31305345524B41 CONSTANT RES-MAGIC      \ "AKRES01"
 
@@ -64,12 +85,15 @@ RES-F-PRACTICE CONSTANT _RES-F-KNOWN
  0 CONSTANT _RES-MAGIC
  8 CONSTANT _RES-STATE-SIZE
 16 CONSTANT _RES-OPEN-XT  ( holds: xt( activation state -- status ) )
-24 CONSTANT _RES-TICK-XT  ( holds: xt( state -- ) )
+24 CONSTANT _RES-TICK-XT  ( holds: xt( state -- changed? ) )
 32 CONSTANT _RES-CLOSE-XT  ( holds: xt( state -- ) )
 40 CONSTANT _RES-FLAGS
 48 CONSTANT _RES-EXPORTS-A
 56 CONSTANT _RES-EXPORTS-N
-64 CONSTANT RES-SIZE
+64 CONSTANT _RES-STATUS-XT  ( holds: xt( state -- la lu va vu severity flags ) )
+72 CONSTANT _RES-READY-XT  ( holds: xt( state -- ready? ) )
+80 CONSTANT _RES-PROMPT-XT  ( holds: xt( a u state -- ) )
+88 CONSTANT RES-SIZE
 
 : RES.MAGIC       ( resident -- a ) _RES-MAGIC + ;
 : RES.STATE-SIZE  ( resident -- a ) _RES-STATE-SIZE + ;
@@ -79,6 +103,9 @@ RES-F-PRACTICE CONSTANT _RES-F-KNOWN
 : RES.FLAGS       ( resident -- a ) _RES-FLAGS + ;
 : RES.EXPORTS-A   ( resident -- a ) _RES-EXPORTS-A + ;
 : RES.EXPORTS-N   ( resident -- a ) _RES-EXPORTS-N + ;
+: RES.STATUS-XT   ( resident -- a ) _RES-STATUS-XT + ;
+: RES.READY-XT    ( resident -- a ) _RES-READY-XT + ;
+: RES.PROMPT-XT   ( resident -- a ) _RES-PROMPT-XT + ;
 
 \ Export.
  0 CONSTANT _RESX-ID-A
@@ -100,8 +127,10 @@ RES-F-PRACTICE CONSTANT _RES-F-KNOWN
 32 CONSTANT _RACT-INSTANCE
 40 CONSTANT _RACT-ROLES
 48 CONSTANT _RACT-HOST
-56 CONSTANT _RACT-NOTICE-XT  ( holds: xt( a u ms severity host -- ) )
-64 CONSTANT RACT-SIZE
+56 CONSTANT _RACT-NOTICE-XT  ( holds: xt( a u ms severity activation -- ) )
+64 CONSTANT _RACT-FOCUS-XT  ( holds: xt( activation -- ) )
+72 CONSTANT _RACT-HANDLER-XT  ( holds: xt( action handler activation -- status ) )
+80 CONSTANT RACT-SIZE
 
 : RACT.HEAD       ( activation -- a ) _RACT-HEAD + ;
 : RACT.CONTEXT    ( activation -- a ) _RACT-CONTEXT + ;
@@ -111,6 +140,8 @@ RES-F-PRACTICE CONSTANT _RES-F-KNOWN
 : RACT.ROLES      ( activation -- a ) _RACT-ROLES + ;
 : RACT.HOST       ( activation -- a ) _RACT-HOST + ;
 : RACT.NOTICE-XT  ( activation -- a ) _RACT-NOTICE-XT + ;
+: RACT.FOCUS-XT   ( activation -- a ) _RACT-FOCUS-XT + ;
+: RACT.HANDLER-XT ( activation -- a ) _RACT-HANDLER-XT + ;
 
 \ Fill a resident record with no exports and no flags.
 : RES-INIT  ( state-size open-xt tick-xt close-xt resident -- )
@@ -162,20 +193,53 @@ RES-F-PRACTICE CONSTANT _RES-F-KNOWN
 : RES-PRACTICE?  ( resident -- flag )
     RES.FLAGS @ RES-F-PRACTICE AND 0<> ;
 
+\ Whether ACTIVATION's roles include ROLE.
+: RES-ROLE?  ( role activation -- flag ) RACT.ROLES @ AND 0<> ;
+
 \ Show a notice of A U for MS milliseconds at SEVERITY, when the
 \ Practice gives the resident that role; otherwise nothing.
 : RES-NOTICE  ( a u ms severity activation -- )
-    DUP RACT.ROLES @ RES-ROLE-NOTICE AND 0=
+    RES-ROLE-NOTICE OVER RES-ROLE? 0=
     OVER _RACT-NOTICE-XT + @ 0= OR IF
         DROP 2DROP 2DROP EXIT
     THEN
-    DUP RACT.HOST @ SWAP _RACT-NOTICE-XT + @ EXECUTE ;
+    DUP _RACT-NOTICE-XT + @ EXECUTE ;
+
+\ Asks the host to focus the lens of the resident's component, when the
+\ Practice gives the resident that role; otherwise nothing.
+: RES-FOCUS  ( activation -- )
+    RES-ROLE-FOCUS OVER RES-ROLE? 0=
+    OVER _RACT-FOCUS-XT + @ 0= OR IF DROP EXIT THEN
+    DUP _RACT-FOCUS-XT + @ EXECUTE ;
+
+\ Registers HANDLER as the component's handler of scheduled ACTION, or
+\ withdraws it for a HANDLER of 0.  The host answers as the Practice's
+\ policy allows, an SDSP-S- status; UNAVAILABLE when it takes none.
+: RES-HANDLER!  ( action handler activation -- status )
+    DUP _RACT-HANDLER-XT + @ 0= IF DROP 2DROP SDSP-S-UNAVAILABLE EXIT THEN
+    DUP _RACT-HANDLER-XT + @ EXECUTE ;
 
 \ The host's calls into a resident: open it with ACTIVATION over STATE,
 \ tick it, close it, and get export EXPORT's service for CALLER.
 : RES-OPEN  ( activation state resident -- status )
     _RES-OPEN-XT + @ EXECUTE ;
-: RES-TICK  ( state resident -- ) _RES-TICK-XT + @ EXECUTE ;
+: RES-TICK  ( state resident -- changed? ) _RES-TICK-XT + @ EXECUTE ;
 : RES-CLOSE  ( state resident -- ) _RES-CLOSE-XT + @ EXECUTE ;
 : RES-EXPORT-GET  ( caller state export -- service | 0 )
     _RESX-GET-XT + @ EXECUTE ;
+
+\ The host's calls into the resident's shell roles.  Its status field,
+\ with a value of 0 0 and no flags when it shows none.
+: RES-STATUS  ( state resident -- la lu va vu severity flags )
+    _RES-STATUS-XT + @ ?DUP IF EXECUTE EXIT THEN
+    DROP 0 0 0 0 0 0 ;
+
+\ Whether the quick prompt may ask now.
+: RES-READY  ( state resident -- ready? )
+    _RES-READY-XT + @ ?DUP IF EXECUTE EXIT THEN
+    DROP -1 ;
+
+\ Hands the prompt's text to the resident.
+: RES-PROMPT  ( a u state resident -- )
+    _RES-PROMPT-XT + @ ?DUP IF EXECUTE EXIT THEN
+    DROP 2DROP ;

@@ -41,6 +41,11 @@
 \  Before a user approves a schedule, Desk asks ADISP-VET whether the
 \  Agent could run it, and Daybook offers the models ADISP-MODELS lists.
 \
+\  ADISP-HANDLER-INIT fills the handler record (interop/scheduled-
+\  dispatch.f) the Agent's resident registers with Desk's broker for
+\  Agent runs: the dispatcher is its context, and its own words, each
+\  with the stack the broker gives a handler's word, are its words.
+\
 \  Public API:
 \    ADISP-SIZE    ( -- bytes )
 \    ADISP-INIT    ( runtime place dispatch -- status )
@@ -56,10 +61,12 @@
 \    ADISP-IDLE?   ( dispatch -- flag )
 \    ADISP-BUSY?   ( dispatch -- flag )
 \    ADISP-PUMP    ( dispatch -- )
+\    ADISP-HANDLER-INIT ( dispatch handler -- )
 \ =====================================================================
 
 PROVIDED akashic-agent-dispatch
 
+REQUIRE ../../../interop/scheduled-dispatch.f
 REQUIRE runtime.f
 REQUIRE run-settings.f
 REQUIRE context-read.f
@@ -821,3 +828,18 @@ VARIABLE _ADSU-RUN
     3 PICK 2 PICK _ADISP.AT ! -1 2 PICK _ADISP.WRITE !
     OVER _ADISP-LIST+                                ( buffer capacity dispatch )
     _ADISP.AT @ ROT - NIP SDSP-S-OK ;
+
+\ =====================================================================
+\  The handler of Agent runs
+\ =====================================================================
+
+\ Fills HANDLER, the handler of Agent runs, with DISPATCH as its context
+\ and the dispatcher's words as its words.
+: ADISP-HANDLER-INIT  ( dispatch handler -- )
+    TUCK SDSP-HANDLER-INIT
+    ['] ADISP-START-UNDER OVER SDSP-H.START-XT !
+    ['] ADISP-STATUS OVER SDSP-H.STATUS-XT !
+    ['] ADISP-CANCEL OVER SDSP-H.CANCEL-XT !
+    ['] ADISP-MODELS OVER SDSP-H.MODELS-XT !
+    ['] ADISP-IDLE? OVER SDSP-H.IDLE-XT !
+    ['] ADISP-VET SWAP SDSP-H.VET-XT ! ;

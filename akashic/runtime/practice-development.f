@@ -24,9 +24,12 @@
 \  - Daybook as the source of scheduled work, and the Agent as the
 \    handler of scheduled Agent runs.
 \
-\  Its manifest runs one resident, Daybook's, which keeps the Daybook
-\  document and the reminders and may show a notice.  It names no lens
-\  yet: the image's boot still queues the configuration's applets.
+\  Its manifest runs two residents: the Agent's, which keeps the Agent's
+\  runtime and scheduled runs and takes every shell role (notices, the
+\  status field, Desk's quick prompt and focusing its lens), and then
+\  Daybook's, which keeps the Daybook document and the reminders and may
+\  show a notice.  It names no lens yet: the image's boot still queues
+\  the configuration's applets.
 \
 \  PRACTICE-DEV-PROVISION writes the policy and the manifest into their
 \  first slots and then the head that pins both.  It leaves a home that
@@ -213,10 +216,19 @@ PPOL-EFFECTS-ALLOWED CONSTANT _PDEV-E-ASSIST
 CREATE _PDEV-MANIFEST-B-RAW PMB-SIZE 7 + ALLOT
 : _PDEV-MANIFEST-B  ( -- a ) _PDEV-MANIFEST-B-RAW 7 + -8 AND ;
 
+\ The Agent's resident takes every shell role: its notices, the status
+\ field, Desk's quick prompt and the focus of its lens.
+RES-ROLE-NOTICE RES-ROLE-STATUS OR RES-ROLE-PROMPT OR RES-ROLE-FOCUS OR
+    CONSTANT _PDEV-AGENT-ROLES
+
 \ The development Practice's manifest record, allocated, or 0 with the
-\ builder's refusal.
+\ builder's refusal.  The Agent's resident comes first, so Desk ticks its
+\ runtime and dispatcher before Daybook's reminders, as it did when it
+\ hosted them itself.
 : PRACTICE-DEV-MANIFEST  ( -- record status )
     _PDEV-MANIFEST-B PMB-INIT
+    S" org.akashic.agent" _PDEV-AGENT-ROLES _PDEV-MANIFEST-B PMB-RESIDENT+
+    ?DUP IF _PDEV-MANIFEST-B PMB-FREE 0 SWAP EXIT THEN
     S" org.akashic.daybook" RES-ROLE-NOTICE _PDEV-MANIFEST-B PMB-RESIDENT+
     ?DUP IF _PDEV-MANIFEST-B PMB-FREE 0 SWAP EXIT THEN
     _PDEV-MANIFEST-B PMB-BUILD >R DROP R>

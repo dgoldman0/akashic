@@ -18,6 +18,12 @@
 \  child Context and the facet, which it frees once it has copied it; the
 \  Mandate stays the host's until its next compile.  On failure all three
 \  are 0.
+\
+\  The service also hands the agent two things only the host knows
+\  (AUTHSVC-HOST!): the instance its tool requests go out as, one the
+\  host registered, so a capability that looks its caller up finds it;
+\  and the instance focus is on, which an operation binds first.
+\    focused  ( data -- instance|0 )
 \ =====================================================================
 
 PROVIDED akashic-interop-runauth
@@ -36,10 +42,13 @@ REQUIRE access-profile.f
 16 CONSTANT _AUS-VALID-XT  ( holds: xt( profile data -- flag ) )
 24 CONSTANT _AUS-COMPILE-XT  ( holds: xt( run-id profile data -- child mandate facet status ) )
 32 CONSTANT _AUS-DATA
-40 CONSTANT AUTHSVC-SIZE
+40 CONSTANT _AUS-CALLER
+48 CONSTANT _AUS-FOCUSED-XT  ( holds: xt( data -- instance ) )
+56 CONSTANT AUTHSVC-SIZE
 
 : AUTHSVC-INIT  ( preset-xt valid-xt compile-xt data service -- )
     >R
+    0 R@ _AUS-CALLER + ! 0 R@ _AUS-FOCUSED-XT + !
     R@ _AUS-DATA + !
     R@ _AUS-COMPILE-XT + !
     R@ _AUS-VALID-XT + !
@@ -67,3 +76,18 @@ REQUIRE access-profile.f
 : AUTHSVC-COMPILE  ( run-id profile service -- child mandate facet status )
     DUP AUTHSVC-VALID? 0= IF DROP 2DROP 0 0 0 AUTHSVC-S-DENIED EXIT THEN
     DUP _AUS-DATA + @ SWAP _AUS-COMPILE-XT + @ EXECUTE ;
+
+\ The host's instance an agent's tool requests go out as, and its word
+\ that names the instance focus is on ( data -- instance|0 ).
+: AUTHSVC-HOST!  ( caller focused-xt service -- )
+    TUCK _AUS-FOCUSED-XT + ! _AUS-CALLER + ! ;
+
+\ The instance an agent's tool requests go out as, or 0.
+: AUTHSVC-CALLER  ( service -- instance|0 )
+    DUP AUTHSVC-VALID? 0= IF DROP 0 EXIT THEN _AUS-CALLER + @ ;
+
+\ The instance focus is on, which an operation binds first, or 0.
+: AUTHSVC-FOCUSED  ( service -- instance|0 )
+    DUP AUTHSVC-VALID? 0= IF DROP 0 EXIT THEN
+    DUP _AUS-FOCUSED-XT + @ ?DUP 0= IF DROP 0 EXIT THEN
+    SWAP _AUS-DATA + @ SWAP EXECUTE ;

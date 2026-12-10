@@ -43,28 +43,28 @@ T-SET PLSET-HOME CONSTANT T-PLACE
 : T-START  ( file-a file-u -- )
     T-DESK
     T-RGN 0 0 PRM-NEW DUP PRM-GROWS!
-    ['] _DESK-AGENT-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
-    ['] _DESK-AGENT-PROMPT-CANCEL OVER PRM-ON-CANCEL
-    _DESK-AGENT-PROMPT !
+    ['] _DESK-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
+    ['] _DESK-PROMPT-CANCEL OVER PRM-ON-CANCEL
+    _DESK-PROMPT !
     KEYRING-SIZE ALLOCATE THROW >R
     T-PLACE R@ KEYRING-INIT THROW R> _DESK-KEYRING ! ;
-: T-END  ( -- ) _DESK-KEYRING-FINI _DESK-AGENT-PROMPT @ PRM-FREE ;
+: T-END  ( -- ) _DESK-KEYRING-FINI _DESK-PROMPT @ PRM-FREE ;
 \ Keys into Desk's prompt, as the shell hands them over.
 CREATE T-EV 32 ALLOT
 : T-KEY  ( code type -- )
-    T-EV 32 0 FILL T-EV ! T-EV 8 + ! T-EV _DESK-AGENT-PROMPT @ WDG-HANDLE DROP ;
+    T-EV 32 0 FILL T-EV ! T-EV 8 + ! T-EV _DESK-PROMPT @ WDG-HANDLE DROP ;
 : T-TYPE  ( a u -- ) OVER + SWAP ?DO I C@ KEY-T-CHAR T-KEY LOOP ;
 : T-ENTER  ( -- ) KEY-ENTER KEY-T-SPECIAL T-KEY ;
 : T-ESC  ( -- ) KEY-ESC KEY-T-SPECIAL T-KEY ;
 : T-ZERO?  ( a u -- flag ) 0 -ROT OVER + SWAP ?DO I C@ OR LOOP 0= ;
 : T-MODE.  ( -- ) _DESK-PROMPT-MODE @ . ;
-: T-ACTIVE.  ( -- ) _DESK-AGENT-PROMPT @ PRM-ACTIVE? . ;
-: T-MASK.  ( -- ) _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-MASK@ . ;
-: T-TEXT.  ( -- ) _DESK-AGENT-PROMPT @ PRM-GET-TEXT NIP . ;
+: T-ACTIVE.  ( -- ) _DESK-PROMPT @ PRM-ACTIVE? . ;
+: T-MASK.  ( -- ) _DESK-PROMPT @ _PRM-O-INPUT + @ INP-MASK@ . ;
+: T-TEXT.  ( -- ) _DESK-PROMPT @ PRM-GET-TEXT NIP . ;
 \ Whether no passphrase is left in the prompt's buffer or in Desk, whose
 \ copy of a first entry is gone.
 : T-WIPED.  ( -- )
-    _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-BUFFER@ T-ZERO?
+    _DESK-PROMPT @ _PRM-O-INPUT + @ INP-BUFFER@ T-ZERO?
     _DESK-KEYRING-FIRST @ 0= AND
     _DESK-KEYRING-FIRST-U @ 0= AND . ;
 : T-NOTICE.  ( -- ) _ASHELL-TOAST-MSG 2@ TYPE ;
@@ -75,7 +75,7 @@ CREATE T-EV 32 ALLOT
 : T-STEPS  ( -- status )
     BEGIN 64 _DESK-KEYRING @ KEYRING-STEP DUP KEYRING-S-PENDING = WHILE DROP REPEAT ;
 : T-CONSUME  ( key u context -- status ) 2DROP DROP 0 ;
-: T-HINT.  ( -- ) _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-PLACEHOLDER@ TYPE ;
+: T-HINT.  ( -- ) _DESK-PROMPT @ _PRM-O-INPUT + @ INP-PLACEHOLDER@ TYPE ;
 \ A file at FILE in the home that is no keyring.
 CREATE T-REPL VREPL-SIZE ALLOT
 : T-DAMAGE  ( file-a file-u -- )

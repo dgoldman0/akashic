@@ -4,12 +4,14 @@
 A linked Desk starts on a volume whose home holds no Practice head, so the
 activation finds no head and enters recovery, narrowing every place of its
 set to read-only.  Desk then composes its stores and the applets it was
-asked to start, as it does outside recovery, with two exceptions: it builds
-no Agent runtime and no sandbox, and it refuses to start the Agent.  The
-profile queues a reader applet, which records whether its places are all
-read-only, and an applet with the Agent's component id.  It checks what
-Desk composed, that the applet catalog is read-only, that a launch of the
-Agent is refused with DESK-LAUNCH-E-RECOVERY, and that Desk's teardown
+asked to start, as it does outside recovery, with two exceptions: it opens
+no resident that needs a Practice and no sandbox, and it refuses to start
+the lens of a component whose resident needs one.  The profile queues a
+reader applet, which records whether its places are all read-only, and an
+applet whose component's resident needs a Practice, as the Agent's does.
+It checks what Desk composed, that the applet catalog is read-only, that a
+launch of the second applet is refused with DESK-LAUNCH-E-RECOVERY, that
+Desk lends no authority service and opens no broker, and that its teardown
 returns the stack depth, heap and extended memory it found.  Machine trust
 is composed first, as a boot composition composes it, since KDOS keeps the
 global root set for the boot.
@@ -68,7 +70,13 @@ VARIABLE _dr-xwalk
     REPEAT ;
 
 \ A reader applet that needs its home and the documents place, and an
-\ applet with the Agent's component id.
+\ applet whose component's resident needs a Practice.
+: _dr-res-open  ( activation state -- status ) 2DROP 0 ;
+: _dr-res-tick  ( state -- changed? ) DROP 0 ;
+: _dr-res-close  ( state -- ) DROP ;
+CREATE _dr-res RES-SIZE ALLOT
+8 ' _dr-res-open ' _dr-res-tick ' _dr-res-close _dr-res RES-INIT
+RES-F-PRACTICE _dr-res RES.FLAGS !
 CREATE _dr-comp-r COMP-DESC ALLOT
 CREATE _dr-app-r APP-DESC ALLOT
 CREATE _dr-comp-a COMP-DESC ALLOT
@@ -90,7 +98,8 @@ VARIABLE _dr-agent-starts
     S" <uidl><region><label id=reader text=R/></region></uidl>"
         _dr-app-r APP.UIDL-U ! _dr-app-r APP.UIDL-A !
     _dr-comp-a COMP-DESC-INIT
-    S" org.akashic.agent" _dr-comp-a COMP.ID-U ! _dr-comp-a COMP.ID-A !
+    S" test.desk.recovery.practice-bound" _dr-comp-a COMP.ID-U ! _dr-comp-a COMP.ID-A !
+    _dr-res _dr-comp-a COMP.RESIDENT !
     _dr-app-a APP-DESC-INIT _dr-comp-a _dr-app-a APP.COMP-DESC !
     ['] _dr-agent-init _dr-app-a APP.INIT-XT !
     S" <uidl><region><label id=agent text=A/></region></uidl>"
@@ -107,18 +116,19 @@ VARIABLE _dr-ior
     \ The reader started, over places that are all read-only.
     _dr-reader @ 0<> 4 _dr-check
     _dr-reader-ro @ 5 _dr-check
-    \ The Agent did not start, and nothing of it or of the sandbox exists.
+    \ The applet whose resident needs a Practice did not start; Desk lends
+    \ no authority service, opens no broker and has no sandbox.
     _dr-agent-starts @ 0= 6 _dr-check
     DESK-SLOT-COUNT 1 = 7 _dr-check
-    _DESK-AGENT-RUNTIME @ 0= 8 _dr-check
-    _DESK-TOOL-GATEWAY @ 0= 9 _dr-check
+    0 0 _DESK-SERVICE-AUTH@ 0= 8 _dr-check
+    _DESK-BROKER SBRK-VALID? 0= 9 _dr-check
     _DESK-SANDBOX @ 0= 10 _dr-check
     \ The catalog serves its built-ins and keeps nothing new.
     DESK-CATALOG ?DUP IF ACAT-READONLY? ELSE 0 THEN 11 _dr-check
     \ There is no manifest, so Desk runs no resident, and Daybook's, which
     \ names its document from the Practice, would not open in any case.
     _DESK-RESIDENT-COUNT 0= 15 _dr-check
-    \ Asked again, Desk refuses the Agent and starts nothing.
+    \ Asked again, Desk refuses it and starts nothing.
     _dr-app-a DESK-TRY-LAUNCH _dr-ior ! _dr-id !
     _dr-ior @ DESK-LAUNCH-E-RECOVERY = 12 _dr-check
     _dr-agent-starts @ 0= 13 _dr-check

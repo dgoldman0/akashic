@@ -20,6 +20,7 @@ REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../interop/endpoint.f
 REQUIRE ../../../interop/place-resource.f
 REQUIRE service.f
+REQUIRE resident.f
 REQUIRE scheduled-runs.f
 
 0 CONSTANT _AG-PRM-ASK
@@ -36,9 +37,6 @@ REQUIRE scheduled-runs.f
 16 CONSTANT _AGDT-U
 24 CONSTANT _AGDT-COPY
 32 CONSTANT _AGDT-SIZE
-
-VARIABLE _AG-PENDING-SOURCE
-0 _AG-PENDING-SOURCE !
 
 VARIABLE _AG-CURRENT-STATE
 0 _AG-CURRENT-STATE !
@@ -1404,11 +1402,7 @@ VARIABLE _AG-REVIEW-APPROVED
     S" org.akashic.agent.runtime" _AG-CURRENT-INSTANCE @ CINST-SERVICE
     DUP _AG-RUNTIME !
     0= IF
-        _AG-PENDING-SOURCE @ ?DUP 0= IF
-            OFFLINE-SOURCE-NEW
-            0<> ABORT" agent: offline source allocation failed"
-        THEN
-        0 _AG-PENDING-SOURCE !
+        AGENT-SOURCE-TAKE 0<> ABORT" agent: offline source allocation failed"
         DUP _AG-SOURCE !
         APSOURCE-PROVIDER-NEW 0<> ABORT" agent: provider allocation failed"
         DUP _AG-PROVIDER !
@@ -1600,7 +1594,10 @@ CREATE AGENT-COMP-DESC COMP-DESC ALLOT
     AGENT-COMP-DESC COMP.ID-U ! AGENT-COMP-DESC COMP.ID-A !
     S" 1.0.0"
     AGENT-COMP-DESC COMP.VERSION-U ! AGENT-COMP-DESC COMP.VERSION-A !
-    _AG-STATE-SIZE AGENT-COMP-DESC COMP.STATE-SIZE ! ;
+    _AG-STATE-SIZE AGENT-COMP-DESC COMP.STATE-SIZE !
+    \ Its runtime and its scheduled runs run while Desk does, when the
+    \ Practice's manifest names the Agent (resident.f).
+    AGENT-RESIDENT AGENT-COMP-DESC COMP.RESIDENT ! ;
 
 : AGENT-ENTRY  ( app-desc -- )
     _AGENT-COMP-SETUP
@@ -1619,14 +1616,6 @@ CREATE AGENT-COMP-DESC COMP-DESC ALLOT
     S" Agent" R@ APP.TITLE-U ! R> APP.TITLE-A ! ;
 
 CREATE AGENT-DESC APP-DESC ALLOT
-
-VARIABLE _AGSET-SOURCE
-
-: AGENT-SOURCE!  ( source -- )
-    _AGSET-SOURCE !
-    _AGSET-SOURCE @ _AG-PENDING-SOURCE @ = IF EXIT THEN
-    _AG-PENDING-SOURCE @ ?DUP IF APSOURCE-FREE THEN
-    _AGSET-SOURCE @ _AG-PENDING-SOURCE ! ;
 
 : AGENT-RUN  ( -- )
     AGENT-DESC AGENT-ENTRY

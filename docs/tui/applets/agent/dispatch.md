@@ -153,6 +153,7 @@ ADISP-CANCEL  ( key reason dispatch -- status )
 ADISP-IDLE?   ( dispatch -- flag )
 ADISP-BUSY?   ( dispatch -- flag )
 ADISP-PUMP    ( dispatch -- )
+ADISP-HANDLER-INIT ( dispatch handler -- )
 ```
 
 `ADISP-INIT` configures a dispatcher for a runtime, with its run store in
@@ -205,6 +206,18 @@ whether a scheduled run waits or runs, for Desk's shutdown question.
 run once its reply passes its limit, takes its end once it is over, and
 records that end. `ADISP-FINI` ends the current run as Desk shuts down,
 records what it can, releases chat, and closes the store.
+
+`ADISP-HANDLER-INIT` fills the
+[handler record](../../../interop/scheduled-actions.md#the-handler) of
+Agent runs with the dispatcher as its context and its own words as the
+handler's: `ADISP-START-UNDER` for start, then `ADISP-STATUS`,
+`ADISP-CANCEL`, `ADISP-MODELS`, `ADISP-IDLE?` and `ADISP-VET`, each with the
+stack the broker gives a handler's word. The Agent's
+[resident](../../../runtime/resident.md) opens the dispatcher over its
+runtime, with its run store in the Agent's home, pumps it after the
+runtime on each Desk tick, and registers this handler with Desk's broker for
+Agent runs (`RES-HANDLER!`), which Desk allows when the Practice's policy
+names the Agent for them.
 
 A run's correlation id is 2^48 plus its serial in the run store, so it
 never meets a chat run's id.

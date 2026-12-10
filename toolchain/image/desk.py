@@ -318,7 +318,7 @@ def desktop_resources(applets) -> tuple[str, ...]:
 
 
 def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
-    """How the Desktop hands Desk the Agent's source: one provider's own,
+    """How the Desktop hands the Agent's package its source: one provider's own,
     or for several a choice (provider-choice.f) of their sources, in the
     order given, which the run settings' Provider field switches between."""
 
@@ -327,7 +327,7 @@ def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
         return (
             ": _boot-agent-source  ( -- )\n"
             f'    {AGENT_PROVIDERS[name].source} 0<> ABORT" {name} source allocation failed"\n'
-            "    DESK-AGENT-SOURCE! ;"
+            "    AGENT-SOURCE! ;"
         )
     adds = "".join(
         f'    S" {AGENT_PROVIDERS[name].label}" {AGENT_PROVIDERS[name].source}'
@@ -341,7 +341,7 @@ def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
         ": _boot-agent-source  ( -- )\n"
         '    APCH-SOURCE-NEW 0<> ABORT" Agent provider choice allocation failed" >R\n'
         f"{adds}"
-        "    R> DESK-AGENT-SOURCE! ;"
+        "    R> AGENT-SOURCE! ;"
     )
 
 

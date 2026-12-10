@@ -33,14 +33,11 @@
 \    DESK-RELAYOUT     ( -- )          Recompute tile grid
 \    DESK-SLOT-COUNT   ( -- n )        Number of live slots
 \    DESK-VCOUNT       ( -- n )        Number of visible slots
-\    DESK-AGENT-SOURCE! ( source -- )   Transfer provider source before run
-\    DESK-AGENT-ACCESS-PRESET! ( preset -- status ) Select access before run
 \    DESK-SANDBOX-CONFIGURE ( policy|0 capacity slice allowance workers -- status )
 \                                      Configure the sandbox before run
-\    DESK-AGENT-ACCESS ( -- profile|0 ) Current Desk-owned Agent scope
 \    DESK-PRACTICE     ( -- head | 0 )  Active validated Practice head
 \    DESK-CONTEXT      ( -- ctx | 0 )   Active root Context
-\    DESK-RECOVERY?    ( -- flag )      Practice in recovery: places read-only, no Agent or sandbox
+\    DESK-RECOVERY?    ( -- flag )      Practice in recovery: places read-only, no Practice residents or sandbox
 \    DESK-PRACTICE-POLICY ( -- record | 0 ) The policy the head pins, when Desk has it
 \    DESK-CATALOG      ( -- catalog|0 ) Installed app catalog
 \    DESK-TRY-LAUNCH   ( desc -- id ior ) Transactional sub-app launch
@@ -86,7 +83,7 @@ REQUIRE ../../../net/web-roots.f
 REQUIRE ../../../net/external-io.f
 REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../../../utils/fs/held-files.f
-REQUIRE schedule-agent.f
+REQUIRE schedule-broker.f
 REQUIRE ../../../interop/run-authority.f
 REQUIRE ../../../interop/sandbox-capability.f
 REQUIRE ../../../interop/resource-owners.f
@@ -173,10 +170,6 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-FULLFRAME
 \ live Desk state is instance-relative below.
 VARIABLE _DESK-CFG-A   VARIABLE _DESK-CFG-L
 0 _DESK-CFG-A !  0 _DESK-CFG-L !
-VARIABLE _DESK-PENDING-AGENT-SOURCE
-0 _DESK-PENDING-AGENT-SOURCE !
-VARIABLE _DESK-PENDING-AGENT-ACCESS
-AAP-PRESET-CHAT-ONLY _DESK-PENDING-AGENT-ACCESS !
 VARIABLE _DESK-PENDING-SBOX-POLICY
 0 _DESK-PENDING-SBOX-POLICY !
 VARIABLE _DESK-PENDING-SBOX-CAPACITY
@@ -368,10 +361,8 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-SANDBOX
 _DESK-CURRENT-STATE CMP-CELL: _DESK-SBOX-MODULES-STATUS
 _DESK-CURRENT-STATE XIO-SERVICE-SIZE CMP-FIELD: _DESK-EXTERNAL-IO
 \ Scheduled runs: the broker that starts what the Practice's sources of
-\ scheduled work hand over, and the Agent's dispatcher, its handler,
-\ which Desk lends the Agent.
-_DESK-CURRENT-STATE ADISP-SIZE CMP-FIELD: _DESK-AGENT-DISPATCH
-_DESK-CURRENT-STATE SDSP-HANDLER-SIZE CMP-FIELD: _DESK-SCHEDULE-HANDLER
+\ scheduled work hand over, through the handler the component the
+\ Practice names registers for each action.
 _DESK-CURRENT-STATE SBRK-SIZE CMP-FIELD: _DESK-BROKER
 \ The resource owners the running applets publish, which a scheduled
 \ run's document is read through.
@@ -400,10 +391,6 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-SCREEN-ID
 \ Whether the user chose to shut down while a scheduled run was in flight:
 \ the next close goes ahead once.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-SHUTDOWN-ARMED
-_DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-SOURCE
-_DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROVIDER
-_DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-RUNTIME
-_DESK-CURRENT-STATE CMP-CELL: _DESK-TOOL-GATEWAY
 _DESK-CURRENT-STATE PACT-SIZE CMP-FIELD: _DESK-PRACTICE-ACTIVATION
 \ The policy the Practice's head pins (runtime/vfs-practice-policy.f), and
 \ how loading it went.
@@ -419,9 +406,12 @@ _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
 _DESK-CURRENT-STATE CMP-CELL: _DESK-RESIDENTS-SHORT
 \ The authority service Desk lends the Practice's agent principal.
 _DESK-CURRENT-STATE AUTHSVC-SIZE CMP-FIELD: _DESK-AUTH-SVC
-_DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AGENT-MANDATE
-_DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT
-_DESK-CURRENT-STATE CMP-CELL: _DESK-AGENT-PROMPT-RGN
+_DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AUTH-MANDATE
+\ Desk's one prompt on the taskbar row: the quick prompt, whose text goes
+\ to the resident the Practice gives the prompt role, and the keyring's
+\ and the account's questions.
+_DESK-CURRENT-STATE CMP-CELL: _DESK-PROMPT
+_DESK-CURRENT-STATE CMP-CELL: _DESK-PROMPT-RGN
 \ The machine's passphrase keyring, in Desk's own home, or 0 when Desk has
 \ none, and the status its opening gave; what the keyring's screen chose,
 \ for Desk to carry out once the screen has closed; the derivation Desk
@@ -593,28 +583,19 @@ VARIABLE _DXIO-RESET-STATUS
 
 \ Desk's own stores keep each component's records in that component's
 \ home (PACT-STORE-PLACES), the folder its own instances are given: the
-\ applet catalog and the schedule permissions are Desk's, the module
-\ store is the sandbox's, and the conversation and the dispatch queue are
-\ the Agent's; each resident's stores take a set Desk makes the same way.
-\ Each set is made when Desk composes its stores and freed when it closes
-\ them.  A store whose set has no home, or a home that is unavailable,
-\ opens as a service that says why.
+\ applet catalog and the schedule permissions are Desk's, and the module
+\ store is the sandbox's; each resident's stores take a set Desk makes the
+\ same way.  Each set is made when Desk composes its stores and freed
+\ when it closes them.  A store whose set has no home, or a home that is
+\ unavailable, opens as a service that says why.
 VARIABLE _DESK-OWN-PLACES
 VARIABLE _DESK-SBOX-PLACES
-VARIABLE _DESK-AGENT-PLACES
 
 : _DESK-HOME-IN  ( set-variable -- place | 0 )
     @ ?DUP IF PLSET-HOME ELSE 0 THEN ;
 
 : DESK-CATALOG  ( -- catalog | 0 )
     _DESK-CATALOG @ ;
-
-: DESK-AGENT-ACCESS  ( -- profile | 0 )
-    _DESK-AGENT-RUNTIME @ ?DUP IF
-        ARUNTIME-ACCESS-PROFILE
-    ELSE
-        0
-    THEN ;
 
 : _DESK-PACKAGE-RESOLVER  ( entry context -- desc status )
     DROP ACE-MANIFEST$ _DESK-CATALOG @ ACAT-PLACE ALOAD-PATH ;
@@ -1113,9 +1094,9 @@ AHOST-LAUNCH-E-REGISTRY CONSTANT DESK-LAUNCH-E-REGISTRY
 AHOST-LAUNCH-E-SLOT     CONSTANT DESK-LAUNCH-E-SLOT
 AHOST-LAUNCH-E-CONTEXT  CONSTANT DESK-LAUNCH-E-CONTEXT
 AHOST-LAUNCH-E-UIDL     CONSTANT DESK-LAUNCH-E-UIDL
-\ Desk's own refusal: the Agent does not start while the Practice is in
-\ recovery.  The applet host's launch and close codes run from -1400 to
-\ -1411.
+\ Desk's own refusal: a lens whose component's resident needs a Practice
+\ does not launch while the Practice is in recovery.  The applet host's
+\ launch and close codes run from -1400 to -1411.
 -1420 CONSTANT DESK-LAUNCH-E-RECOVERY
 
 \ The generic host owns child mechanics. Desk injects only the product
@@ -1169,13 +1150,6 @@ VARIABLE _DHR-FIRST
 
 VARIABLE _DTL-DESC
 
-: _DESK-AGENT$    ( -- a u ) S" org.akashic.agent" ;
-
-\ Whether DESC starts the Agent, by its component's id.
-: _DESK-AGENT-DESC?  ( desc -- flag )
-    APP.COMP-DESC @ ?DUP 0= IF 0 EXIT THEN
-    DUP COMP.ID-A @ SWAP COMP.ID-U @ _DESK-AGENT$ STR-STR= ;
-
 \ Whether a lens of DESC may not launch in recovery: its component's
 \ resident needs a Practice (runtime/resident.f).
 : _DESK-NEEDS-PRACTICE?  ( desc -- flag )
@@ -1188,9 +1162,7 @@ VARIABLE _DTL-DESC
         DESK-LAUNCH-E-DESC THROW
     THEN
     DESK-RECOVERY? IF
-        _DTL-DESC @ DUP _DESK-AGENT-DESC? SWAP _DESK-NEEDS-PRACTICE? OR IF
-            DESK-LAUNCH-E-RECOVERY THROW
-        THEN
+        _DTL-DESC @ _DESK-NEEDS-PRACTICE? IF DESK-LAUNCH-E-RECOVERY THROW THEN
     THEN
     _DTL-DESC @ DESK-INSTALL ?DUP IF
         THROW
@@ -1537,22 +1509,6 @@ VARIABLE _DLN-RULE
     2DROP
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO ELSE 0 THEN ;
 
-: _DESK-SERVICE-AGENT-RUNTIME@  ( caller context -- service | 0 )
-    2DROP
-    _DESK-AGENT-RUNTIME @ ;
-
-: _DESK-SERVICE-TOOL-GATEWAY@  ( caller context -- service | 0 )
-    2DROP
-    _DESK-TOOL-GATEWAY @ ;
-
-: _DESK-SERVICE-PROVIDER-SOURCE@  ( caller context -- service | 0 )
-    2DROP
-    _DESK-AGENT-SOURCE @ ;
-
-: _DESK-SERVICE-ACCESS-PROFILE@  ( caller context -- service | 0 )
-    2DROP
-    _DESK-AGENT-RUNTIME @ ?DUP IF ARUNTIME-ACCESS-PROFILE ELSE 0 THEN ;
-
 : _DESK-SERVICE-REGISTRY@  ( caller context -- service | 0 )
     2DROP
     _DESK-REGISTRY @ ;
@@ -1582,9 +1538,13 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 
 : _DESK-SERVICE-HELD@  ( caller context -- table )  2DROP _DESK-HELD ;
 
-: _DESK-SERVICE-AGENT-DISPATCH@  ( caller context -- service | 0 )
+\ The authority service, which compiles an agent's run authority from the
+\ Practice's policy (interop/run-authority.f): only while Desk has the
+\ policy its head pins, outside recovery.
+: _DESK-SERVICE-AUTH@  ( caller context -- service | 0 )
     2DROP
-    _DESK-AGENT-DISPATCH DUP ADISP-VALID? 0= IF DROP 0 THEN ;
+    DESK-RECOVERY? DESK-PRACTICE-POLICY 0= OR IF 0 EXIT THEN
+    _DESK-AUTH-SVC DUP AUTHSVC-VALID? 0= IF DROP 0 THEN ;
 
 \ The broker's client, through which a source of scheduled work asks for
 \ approvals and hands runs over (interop/scheduled-dispatch.f).
@@ -1651,6 +1611,14 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 
 : _DESK-STREAMS$  ( -- a u ) S" org.akashic.streams" ;
 : _DESK-SCHEDULE-CLIENT$  ( -- a u ) S" org.akashic.interop.scheduled-dispatch" ;
+: _DESK-AUTHORITY$  ( -- a u ) S" org.akashic.interop.run-authority" ;
+
+\ The authority service goes to the component the Practice's policy names
+\ as its agent principal; the rule borrows the policy's string.
+: _DESK-LEND-PRINCIPAL  ( -- status )
+    DESK-PRACTICE-POLICY ?DUP 0= IF _DSS-S-OK EXIT THEN
+    PPOL-PRINCIPAL$ DUP 0= IF 2DROP _DSS-S-OK EXIT THEN
+    _DESK-AUTHORITY$ 2SWAP _DESK-LEND+ ;
 
 \ The broker's client goes to the components the Practice's policy names
 \ as sources of scheduled work; the rules borrow the policy's strings,
@@ -1666,40 +1634,26 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 
 \ Who Desk lends its own services to beyond itself: the resource owner
 \ directory to Library, which publishes its documents' owner there, the
-\ Bluesky account's sign-in to Streams, and the broker's client to the
-\ sources of scheduled work.
+\ Bluesky account's sign-in to Streams, the broker's client to the
+\ sources of scheduled work, and the authority service to the agent
+\ principal.
 : _DESK-LENDING-SETUP  ( -- status )
     S" org.akashic.runtime.resource-owners" _DESK-LIBRARY$ _DESK-LEND+
         ?DUP IF EXIT THEN
     S" org.akashic.atproto.account" _DESK-STREAMS$ _DESK-LEND+
         ?DUP IF EXIT THEN
-    _DESK-LEND-SOURCES ;
+    _DESK-LEND-SOURCES ?DUP IF EXIT THEN
+    _DESK-LEND-PRINCIPAL ;
 
 \ The registry at activation.  The shared runtime services stay open to
-\ every caller; narrowing them is the Practice permission work's.  The
-\ Agent's services belong to the Agent, whose parts Desk still hosts;
-\ residents add theirs while they run.  The resource owner directory, the
-\ Bluesky account's sign-in and the broker's client are Desk's own, lent
-\ by rule.
+\ every caller; narrowing them is the Practice permission work's.
+\ Residents add theirs while they run.  The resource owner directory, the
+\ Bluesky account's sign-in, the broker's client and the authority
+\ service are Desk's own, lent by rule.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
     S" org.akashic.net.external-io" ['] _DESK-SERVICE-XIO@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
-    S" org.akashic.agent.runtime" _DESK-AGENT$
-        ['] _DESK-SERVICE-AGENT-RUNTIME@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
-    S" org.akashic.agent.tool-gateway" _DESK-AGENT$
-        ['] _DESK-SERVICE-TOOL-GATEWAY@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
-    S" org.akashic.agent.provider-source" _DESK-AGENT$
-        ['] _DESK-SERVICE-PROVIDER-SOURCE@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
-    S" org.akashic.agent.access-profile" _DESK-AGENT$
-        ['] _DESK-SERVICE-ACCESS-PROFILE@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
-    S" org.akashic.agent.dispatch" _DESK-AGENT$
-        ['] _DESK-SERVICE-AGENT-DISPATCH@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.runtime.registry" ['] _DESK-SERVICE-REGISTRY@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.runtime.context" ['] _DESK-SERVICE-CONTEXT@
@@ -1723,6 +1677,8 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
         ['] _DESK-SERVICE-ACCOUNT@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
     _DESK-SCHEDULE-CLIENT$ _DESK-OWN ['] _DESK-SBRK-CLIENT@
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    _DESK-AUTHORITY$ _DESK-OWN ['] _DESK-SERVICE-AUTH@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
     _DESK-LENDING-SETUP ;
 
@@ -1884,13 +1840,6 @@ VARIABLE _DSBI-STATUS
     LOOP
     _DESK-CATALOG @ ABUILD-CATALOG! ;
 
-: _DESK-BIND-AGENT-STORE  ( -- )
-    _DESK-AGENT-PLACES _DESK-HOME-IN ?DUP 0= IF EXIT THEN
-    AVFSSTORE-NEW DUP IF
-        NIP _DESK-AGENT-RUNTIME @ ARUNTIME.STORE-STATUS ! EXIT
-    THEN
-    DROP _DESK-AGENT-RUNTIME @ ARUNTIME-CONVERSATION-STORE! DROP ;
-
 \ --- The keyring's prompts ---
 \
 \  Desk's prompt also asks for the keyring's passphrase, masked: it
@@ -1927,8 +1876,8 @@ VARIABLE _DSBI-STATUS
     _DESK-KEYRING-FIRST @ ?DUP IF DUP _DESK-KEYRING-FIRST-U @ 0 FILL FREE THEN
     0 _DESK-KEYRING-FIRST ! 0 _DESK-KEYRING-FIRST-U ! ;
 
-\ Returns PROMPT to asking the Agent, unmasked, with no passphrase left
-\ in it or in Desk.
+\ Returns PROMPT to its quick-prompt question, unmasked, with no
+\ passphrase left in it or in Desk.
 : _DESK-KEYRING-PROMPT-END  ( prompt -- )
     DUP PRM-WIPE  0 0 2 PICK PRM-PLACEHOLDER!  0 SWAP PRM-MASK!
     _DESK-PM-ASK _DESK-PROMPT-MODE !
@@ -1951,7 +1900,7 @@ VARIABLE _DSBI-STATUS
 
 \ Opens Desk's prompt, empty and masked, for MODE.
 : _DESK-KEYRING-ASK  ( mode -- )
-    _DESK-AGENT-PROMPT @ ?DUP 0= IF DROP EXIT THEN >R
+    _DESK-PROMPT @ ?DUP 0= IF DROP EXIT THEN >R
     DUP _DESK-PROMPT-MODE !
     R@ PRM-WIPE  42 R@ PRM-MASK!
     DUP _DESK-KEYRING-HINT$ R@ PRM-PLACEHOLDER!
@@ -2049,73 +1998,10 @@ VARIABLE _DSBI-STATUS
 \ Wipes any passphrase Desk's prompt holds and the keyring with its key.
 : _DESK-KEYRING-FINI  ( -- )
     _DESK-KEYRING-PROMPT? IF
-        _DESK-AGENT-PROMPT @ ?DUP IF _DESK-KEYRING-PROMPT-END THEN
+        _DESK-PROMPT @ ?DUP IF _DESK-KEYRING-PROMPT-END THEN
     THEN
     _DESK-KEYRING @ ?DUP IF DUP KEYRING-FINI FREE THEN
     0 _DESK-KEYRING !  0 _DESK-KEYRING-OP !  0 _DESK-KEYRING-CHOSEN ! ;
-
-\ The runtime copies what it sends, so the prompt is wiped once it has,
-\ and a closed prompt holds no memory.  An empty request sends nothing;
-\ one the conversation has no memory for says so.
-: _DESK-AGENT-PROMPT-SUBMIT  ( prompt -- )
-    _DESK-ACCOUNT-PROMPT? IF DACP-SUBMIT _DESK-ACCOUNT-CALL EXIT THEN
-    _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-SUBMIT EXIT THEN
-    DUP PRM-GET-TEXT _DESK-AGENT-RUNTIME @ ARUNTIME-SEND
-    SWAP PRM-WIPE
-    CASE
-        0 OF S" Agent request started" 1000 ASHELL-TOAST ENDOF
-        1 OF ENDOF
-        3 OF S" Memory ran out for the Agent's conversation; clear it before sending"
-            2600 ASHELL-TOAST-WARNING ENDOF
-        S" Agent is busy" 1600 ASHELL-TOAST-WARNING
-    ENDCASE
-    ASHELL-DIRTY! ;
-
-: _DESK-AGENT-PROMPT-CANCEL  ( prompt -- )
-    _DESK-ACCOUNT-PROMPT? IF DACP-CANCEL _DESK-ACCOUNT-CALL EXIT THEN
-    _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-CANCEL EXIT THEN
-    PRM-WIPE ASHELL-DIRTY! ;
-
-VARIABLE _DSFA-SLOT
-
-: _DESK-FOCUS-AGENT  ( -- )
-    _DESK-HEAD @
-    BEGIN DUP WHILE
-        DUP _DSFA-SLOT ! _SL-DESC @ APP.COMP-DESC @ ?DUP IF
-            DUP COMP.ID-A @ SWAP COMP.ID-U @
-            S" org.akashic.agent" STR-STR= IF
-                _DSFA-SLOT @ _SL-ID @ DESK-FOCUS-ID EXIT
-            THEN
-        THEN
-        _DSFA-SLOT @ _SL-NEXT @
-    REPEAT
-    DROP ;
-
-: _DESK-SHOW-AGENT-PROMPT  ( -- )
-    _DESK-ACCOUNT-PROMPT? IF
-        _DESK-AGENT-PROMPT @ ?DUP IF DACP-CANCEL _DESK-ACCOUNT-CALL THEN
-    THEN
-    _DESK-KEYRING-PROMPT? IF
-        _DESK-AGENT-PROMPT @ ?DUP IF _DESK-KEYRING-PROMPT-END THEN
-    THEN
-    DESK-RECOVERY? IF
-        S" Practice recovery: Agent is disabled" 1800 ASHELL-TOAST-WARNING EXIT
-    THEN
-    _DESK-AGENT-PROMPT @ 0= IF EXIT THEN
-    _DESK-AGENT-RUNTIME @ ARUNTIME-AUTH ?DUP IF
-        AAUTH-READY? 0= IF
-            _DESK-FOCUS-AGENT
-            S" Agent sign-in required" 1600 ASHELL-TOAST-WARNING EXIT
-        THEN
-    THEN
-    _DESK-AGENT-RUNTIME @ ARUNTIME-RUN-SETTINGS ?DUP IF
-        ARSET.STATE @ ARSET-STATE-READY <> IF
-            _DESK-FOCUS-AGENT
-            S" Agent models are not ready" 1600 ASHELL-TOAST-WARNING EXIT
-        THEN
-    THEN
-    S" Ask:" 0 0 _DESK-AGENT-PROMPT @ PRM-SHOW
-    ASHELL-DIRTY! ;
 
 VARIABLE _DMF-DESK
 VARIABLE _DMF-RUN-ID
@@ -2134,27 +2020,20 @@ VARIABLE _DMF-EFFECTS
     _DESK-REGISTRY @ DESK-CONTEXT RREG-NEW IF DROP EXIT THEN
     _DESK-RREG ! ;
 
-\ Opens scheduled runs: the Agent's dispatcher over its runtime in the
-\ Agent's home, and the broker over the Practice's permissions in Desk's
-\ home with the dispatcher as the handler of Agent runs.  Desk lends the
-\ broker's client to the sources of scheduled work the Practice names.  A
-\ store either cannot use still opens, and says why; in recovery there
-\ is no Practice, so no broker: scheduled runs are unavailable.
+\ Opens the broker over the Practice's permissions in Desk's home.  Desk
+\ lends its client to the sources of scheduled work the Practice names,
+\ and the residents the Practice names for an action register their
+\ handlers with it as they open.  A store it cannot use still opens, and
+\ says why; in recovery there is no Practice, so no broker: scheduled
+\ runs are unavailable.
 : _DESK-SCHEDULES-INIT  ( -- )
-    _DESK-AGENT-RUNTIME @ _DESK-AGENT-PLACES _DESK-HOME-IN
-        _DESK-AGENT-DISPATCH ADISP-INIT DROP
-    _DESK-AGENT-DISPATCH _DESK-SCHEDULE-HANDLER DSAG-HANDLER-INIT
     _DESK-OWN-PLACES _DESK-HOME-IN DESK-PRACTICE DESK-CONTEXT
-        _DESK-BROKER SBRK-INIT DROP
-    _DESK-BROKER SBRK-VALID? 0= IF EXIT THEN
-    SACT-AGENT-RUN _DESK-SCHEDULE-HANDLER _DESK-AGENT-DISPATCH _DESK-BROKER
-        SBRK-HANDLER+ DROP ;
+        _DESK-BROKER SBRK-INIT DROP ;
 
-\ Cancels the scheduled runs in flight and closes their broker and
-\ dispatcher, while the runtime they run on is still there.
+\ Cancels the scheduled runs in flight and closes the broker, while the
+\ residents whose handlers run them are still open.
 : _DESK-SCHEDULES-FINI  ( -- )
-    _DESK-BROKER SBRK-FINI
-    _DESK-AGENT-DISPATCH ADISP-FINI ;
+    _DESK-BROKER SBRK-FINI ;
 
 \ =====================================================================
 \  Residents
@@ -2189,8 +2068,59 @@ VARIABLE _DMF-EFFECTS
 \ The notice role's word: a toast of the resident's text, which stays put
 \ until the next one, and the applets repaint, so an open lens shows what
 \ the notice is about.
-: _DESK-RESIDENT-NOTICE  ( a u ms severity host -- )
+: _DESK-RESIDENT-NOTICE  ( a u ms severity activation -- )
     DROP ASHELL-NOTICE _DESK-MARK-ALL-CHILDREN ASHELL-DIRTY! ;
+
+VARIABLE _DRF-DESC
+
+\ The focus role's word: focuses the lens of the resident's component,
+\ the slot whose component descriptor is the trusted one Desk opened the
+\ resident from, when one is open.  Desk checks the role itself too.
+: _DESK-RESIDENT-FOCUS  ( activation -- )
+    RES-ROLE-FOCUS OVER RES-ROLE? 0= IF DROP EXIT THEN
+    RACT.INSTANCE @ CINST-DESC _DRF-DESC !
+    _DESK-HEAD @
+    BEGIN ?DUP WHILE
+        DUP _SL-DESC @ APP.COMP-DESC @ _DRF-DESC @ = IF
+            _SL-ID @ DESK-FOCUS-ID EXIT
+        THEN
+        _SL-NEXT @
+    REPEAT ;
+
+VARIABLE _DPH-ACTION  VARIABLE _DPH-A  VARIABLE _DPH-U
+
+\ Whether the Practice's policy names the component COMPONENT names as
+\ the one whose handler runs scheduled ACTION (PPOL-HANDLERS).
+: _DESK-POLICY-HANDLER?  ( action component-a component-u -- flag )
+    _DPH-U ! _DPH-A ! _DPH-ACTION !
+    DESK-PRACTICE-POLICY ?DUP 0= IF 0 EXIT THEN
+    PPOL-HANDLERS OVER PPOL-COUNT 0 ?DO
+        I PPOL-HANDLERS 2 PICK PPOL-ENTRY
+        DUP PPOL-HANDLER.ACTION @ _DPH-ACTION @ = IF
+            PPOL-HANDLER.COMPONENT OVER PPOL-STR _DPH-A @ _DPH-U @ STR-STR= IF
+                DROP -1 UNLOOP EXIT
+            THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    DROP 0 ;
+
+\ The word through which a resident registers its component's handler of
+\ a scheduled action with Desk's broker, or withdraws it for a HANDLER of
+\ 0: Desk registers it, under the component's trusted descriptor, only
+\ when the Practice's policy names that component for the action, and
+\ refuses it otherwise.  An SDSP-S- status.
+: _DESK-RESIDENT-HANDLER  ( action handler activation -- status )
+    DESK-RECOVERY? _DESK-BROKER SBRK-VALID? 0= OR IF
+        DROP 2DROP SDSP-S-UNAVAILABLE EXIT
+    THEN
+    RACT.INSTANCE @ CINST-DESC                      ( action handler desc )
+    OVER 0= IF NIP _DESK-BROKER SBRK-HANDLER- SDSP-S-OK EXIT THEN
+    2 PICK OVER DUP COMP.ID-A @ SWAP COMP.ID-U @ _DESK-POLICY-HANDLER? 0= IF
+        DROP 2DROP SDSP-S-REFUSED EXIT
+    THEN
+    _DESK-BROKER SBRK-HANDLER+ ;
 
 VARIABLE _DRO-ROW
 VARIABLE _DRO-ROLES
@@ -2262,7 +2192,9 @@ VARIABLE _DRO-ROLES
     _DRO-ROW @ _DRS-INSTANCE + @ R@ RACT.INSTANCE !
     _DRO-ROLES @ R@ RACT.ROLES !
     _DESK-CURRENT-STATE @ R@ RACT.HOST !
-    ['] _DESK-RESIDENT-NOTICE R> RACT.NOTICE-XT !
+    ['] _DESK-RESIDENT-NOTICE R@ RACT.NOTICE-XT !
+    ['] _DESK-RESIDENT-FOCUS R@ RACT.FOCUS-XT !
+    ['] _DESK-RESIDENT-HANDLER R> RACT.HANDLER-XT !
     -1 ;
 
 \ Opens the resident of the component COMPONENT names, with ROLES.
@@ -2299,11 +2231,23 @@ VARIABLE _DRO-ROLES
     LOOP
     DROP ;
 
-\ Ticks each open resident, in the manifest's order.
-: _DESK-RESIDENTS-TICK  ( -- )
-    _DESK-RESIDENT-COUNT 0 ?DO
-        I _DESK-RESIDENT DUP _DRS-STATE + @ SWAP _DRS-RECORD + @ RES-TICK
+\ Ticks each open resident, in the manifest's order; true when one says
+\ what Desk shows may have changed.
+: _DESK-RESIDENTS-TICK  ( -- changed? )
+    0 _DESK-RESIDENT-COUNT 0 ?DO
+        I _DESK-RESIDENT DUP _DRS-STATE + @ SWAP _DRS-RECORD + @ RES-TICK OR
     LOOP ;
+
+\ The first open resident the manifest gives ROLE, or 0.  The manifest
+\ lets at most one take the prompt.
+: _DESK-ROLE-RESIDENT  ( role -- row | 0 )
+    _DESK-RESIDENT-COUNT 0 ?DO
+        I _DESK-RESIDENT DUP _DRS-ACTIVATION + @ 2 PICK SWAP RES-ROLE? IF
+            NIP UNLOOP EXIT
+        THEN
+        DROP
+    LOOP
+    DROP 0 ;
 
 \ Closes the residents in reverse order: each one's exports leave the
 \ registry before it closes, and what Desk made for it goes after.
@@ -2316,6 +2260,48 @@ VARIABLE _DRO-ROLES
         _DESK-RESIDENT-COUNT 1- _DESK-RESIDENTS _DRS-SIZE RTAB-DELETE
     REPEAT
     _DESK-RESIDENTS _DRS-SIZE RTAB-FREE ;
+
+\ --- The quick prompt ---
+\
+\  Desk's prompt on the taskbar row (Ctrl+Space, Alt+A) asks for text for
+\  the resident the Practice gives the prompt role; it also asks for the
+\  keyring's passphrase and the account's handle.  The resident copies
+\  what it keeps, so the prompt is wiped once the resident has the text,
+\  and a closed prompt holds no memory.
+
+: _DESK-PROMPT-SUBMIT  ( prompt -- )
+    _DESK-ACCOUNT-PROMPT? IF DACP-SUBMIT _DESK-ACCOUNT-CALL EXIT THEN
+    _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-SUBMIT EXIT THEN
+    RES-ROLE-PROMPT _DESK-ROLE-RESIDENT ?DUP IF
+        >R DUP PRM-GET-TEXT R@ _DRS-STATE + @ R> _DRS-RECORD + @ RES-PROMPT
+    THEN
+    PRM-WIPE ASHELL-DIRTY! ;
+
+: _DESK-PROMPT-CANCEL  ( prompt -- )
+    _DESK-ACCOUNT-PROMPT? IF DACP-CANCEL _DESK-ACCOUNT-CALL EXIT THEN
+    _DESK-KEYRING-PROMPT? IF _DESK-KEYRING-PROMPT-CANCEL EXIT THEN
+    PRM-WIPE ASHELL-DIRTY! ;
+
+\ Opens the quick prompt for the resident with the prompt role once it
+\ says the prompt may ask; one that says no tells the person why itself.
+: _DESK-SHOW-PROMPT  ( -- )
+    _DESK-ACCOUNT-PROMPT? IF
+        _DESK-PROMPT @ ?DUP IF DACP-CANCEL _DESK-ACCOUNT-CALL THEN
+    THEN
+    _DESK-KEYRING-PROMPT? IF
+        _DESK-PROMPT @ ?DUP IF _DESK-KEYRING-PROMPT-END THEN
+    THEN
+    _DESK-PROMPT @ 0= IF EXIT THEN
+    RES-ROLE-PROMPT _DESK-ROLE-RESIDENT ?DUP 0= IF
+        DESK-RECOVERY? IF
+            S" Practice recovery: the prompt is off"
+        ELSE
+            S" Nothing in this Practice takes the prompt"
+        THEN 1800 ASHELL-TOAST-WARNING EXIT
+    THEN
+    DUP _DRS-STATE + @ SWAP _DRS-RECORD + @ RES-READY 0= IF EXIT THEN
+    S" Ask:" 0 0 _DESK-PROMPT @ PRM-SHOW
+    ASHELL-DIRTY! ;
 
 \ =====================================================================
 \  The authority service
@@ -2469,40 +2455,40 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     1 _DAC-FACET @ CFACET.REVISION !
     0 _DMF-EFFECTS !
     _DESK-AUTH-COMPILE-ACCESS IF AUTHSVC-S-INVALID _DESK-AUTH-FAIL EXIT THEN
-    _DESK-AGENT-MANDATE MAND-INIT
-    S" desk.agent.mandate" _DESK-AGENT-MANDATE MAND.ID _DESK-MANDATE-ID!
+    _DESK-AUTH-MANDATE MAND-INIT
+    S" desk.agent.mandate" _DESK-AUTH-MANDATE MAND.ID _DESK-MANDATE-ID!
     DESK-PRACTICE PHEAD.ID
-        _DESK-AGENT-MANDATE MAND.PRACTICE-ID RID-COPY
+        _DESK-AUTH-MANDATE MAND.PRACTICE-ID RID-COPY
     _DAC-FACET @ CFACET.ID
-        _DESK-AGENT-MANDATE MAND.INPUT-FACET-ID RID-COPY
+        _DESK-AUTH-MANDATE MAND.INPUT-FACET-ID RID-COPY
     _DAC-FACET @ CFACET.ID
-        _DESK-AGENT-MANDATE MAND.DISCLOSURE-FACET-ID RID-COPY
+        _DESK-AUTH-MANDATE MAND.DISCLOSURE-FACET-ID RID-COPY
     DESK-CONTEXT CTX.EPOCH @
-        _DESK-AGENT-MANDATE MAND.ACTIVATION-EPOCH !
-    CPRINC-AGENT _DESK-AGENT-MANDATE MAND.PRINCIPAL !
-    _DMF-CHILD @ CTX.ID @ _DESK-AGENT-MANDATE MAND.CONTEXT-ID !
+        _DESK-AUTH-MANDATE MAND.ACTIVATION-EPOCH !
+    CPRINC-AGENT _DESK-AUTH-MANDATE MAND.PRINCIPAL !
+    _DMF-CHILD @ CTX.ID @ _DESK-AUTH-MANDATE MAND.CONTEXT-ID !
     _DMF-CHILD @ CTX.GENERATION @
-        _DESK-AGENT-MANDATE MAND.CONTEXT-GENERATION !
-    _DMF-EFFECTS @ _DESK-AGENT-MANDATE MAND.EFFECTS !
+        _DESK-AUTH-MANDATE MAND.CONTEXT-GENERATION !
+    _DMF-EFFECTS @ _DESK-AUTH-MANDATE MAND.EFFECTS !
     _DMF-EFFECTS @ CAP-E-NAVIGATE CAP-E-MUTATE OR CAP-E-PERSIST OR AND IF
         _DMF-PROFILE @ AAP.DISPOSITION @
     ELSE
         MAND-D-READ-ONLY
-    THEN _DESK-AGENT-MANDATE MAND.DISPOSITION !
+    THEN _DESK-AUTH-MANDATE MAND.DISPOSITION !
     _DMF-PROFILE @ AAP.TIME-BUDGET-MS @
-        _DESK-AGENT-MANDATE MAND.TIME-BUDGET-MS !
+        _DESK-AUTH-MANDATE MAND.TIME-BUDGET-MS !
     _DMF-PROFILE @ AAP.MEMORY-BUDGET @
-        _DESK-AGENT-MANDATE MAND.MEMORY-BUDGET !
+        _DESK-AUTH-MANDATE MAND.MEMORY-BUDGET !
     _DMF-PROFILE @ AAP.TOKEN-BUDGET @
-        _DESK-AGENT-MANDATE MAND.TOKEN-BUDGET !
+        _DESK-AUTH-MANDATE MAND.TOKEN-BUDGET !
     _DAC-FACET @ CFACET.COUNT @ IF
         _DMF-PROFILE @ AAP.TOOL-BUDGET @
     ELSE
         0
-    THEN _DESK-AGENT-MANDATE MAND.TOOL-BUDGET !
+    THEN _DESK-AUTH-MANDATE MAND.TOOL-BUDGET !
     _DMF-PROFILE @ AAP.DISCLOSURE-BUDGET @
-        _DESK-AGENT-MANDATE MAND.DISCLOSURE-BUDGET !
-    _DMF-CHILD @ _DESK-AGENT-MANDATE _DAC-FACET @ AUTHSVC-S-OK
+        _DESK-AUTH-MANDATE MAND.DISCLOSURE-BUDGET !
+    _DMF-CHILD @ _DESK-AUTH-MANDATE _DAC-FACET @ AUTHSVC-S-OK
     0 _DAC-FACET ! 0 _DMF-CHILD ! ;
 
 \ Makes the set for the stores that keep the records of the component
@@ -2514,8 +2500,7 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     DESK-COMP-DESC DUP COMP.ID-A @ SWAP COMP.ID-U @
         _DESK-OWN-PLACES _DESK-STORE-PLACES!
     SBOX-CAPABILITY-COMPONENT DUP COMP.ID-A @ SWAP COMP.ID-U @
-        _DESK-SBOX-PLACES _DESK-STORE-PLACES!
-    _DESK-AGENT$ _DESK-AGENT-PLACES _DESK-STORE-PLACES! ;
+        _DESK-SBOX-PLACES _DESK-STORE-PLACES! ;
 
 : _DESK-STORE-PLACES-FREE1  ( set-variable -- )
     DUP @ ?DUP IF PLSET-FREE THEN 0 SWAP ! ;
@@ -2523,41 +2508,12 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
 \ Frees the stores' sets once every store in them is closed.
 : _DESK-STORE-PLACES-FREE  ( -- )
     _DESK-OWN-PLACES _DESK-STORE-PLACES-FREE1
-    _DESK-SBOX-PLACES _DESK-STORE-PLACES-FREE1
-    _DESK-AGENT-PLACES _DESK-STORE-PLACES-FREE1 ;
+    _DESK-SBOX-PLACES _DESK-STORE-PLACES-FREE1 ;
 
-\ The Agent's runtime with its provider, its conversation store and its
-\ tool gateway.  The Agent stays off while the Practice is in recovery, so
-\ Desk builds none of them then.  Without the policy the head pins there
-\ is no preset to compile a run's authority from, so the runtime gets no
-\ tool gateway: the Agent chats, and the provider is offered no tools.
-\ When the policy lacks the preset chosen before Desk ran, the runtime
-\ holds none until a person picks one the policy has, and the authority
-\ service refuses its runs meanwhile.
-: _DESK-AGENT-INIT  ( -- )
-    _DESK-PENDING-AGENT-SOURCE @ ?DUP 0= IF
-        OFFLINE-SOURCE-NEW
-        0<> ABORT" desk: offline source allocation failed"
-    THEN
-    0 _DESK-PENDING-AGENT-SOURCE !
-    DUP _DESK-AGENT-SOURCE !
-    APSOURCE-PROVIDER-NEW
-    0<> ABORT" desk: agent provider allocation failed" _DESK-AGENT-PROVIDER !
-    _DESK-AGENT-PROVIDER @ ARUNTIME-NEW
-    0<> ABORT" desk: agent runtime allocation failed" _DESK-AGENT-RUNTIME !
-    _DESK-BIND-AGENT-STORE
-    DESK-PRACTICE-POLICY 0= IF EXIT THEN
-    _DESK-REGISTRY @ _DESK-BUS @ _DINI-INST @ ATOOLG-NEW
-    0<> ABORT" desk: agent tool gateway allocation failed"
-    DUP _DESK-TOOL-GATEWAY !
-    _DESK-AGENT-RUNTIME @ ARUNTIME-TOOL-GATEWAY!
-    ['] AMRUN-FROM-AUTHORITY _DESK-AUTH-SVC
-        _DESK-AGENT-RUNTIME @ ARUNTIME-MANDATE-FACTORY!
-    ['] AUTHSVC-PRESET ['] AUTHSVC-PROFILE? _DESK-AUTH-SVC
-        _DESK-AGENT-RUNTIME @ ARUNTIME-ACCESS-POLICY!
-    ABORT" desk: agent access policy binding failed"
-    _DESK-PENDING-AGENT-ACCESS @ _DESK-AGENT-RUNTIME @
-        ARUNTIME-ACCESS-PRESET! DROP ;
+\ The instance focus is on, which the authority service hands its agent
+\ principal: an operation binds the focused live instance first.
+: _DESK-AUTH-FOCUSED  ( desk-instance -- instance | 0 )
+    _DESK-USE-STATE _DESK-HOST AHOST-FOCUSED-INSTANCE ;
 
 : _DESK-INTEROP-INIT  ( desk-instance -- )
     DUP _DINI-INST ! _DESK-USE-STATE
@@ -2584,6 +2540,9 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     CREG-NEW 0<> ABORT" desk: registry allocation failed" _DESK-REGISTRY !
     ['] _DESK-AUTH-PRESET ['] _DESK-AUTH-PROFILE? ['] _DESK-AUTH-COMPILE
         _DINI-INST @ _DESK-AUTH-SVC AUTHSVC-INIT
+    \ The agent's tool requests go out as Desk's own instance, which Desk
+    \ registers, so a capability that looks its caller up finds it.
+    _DINI-INST @ ['] _DESK-AUTH-FOCUSED _DESK-AUTH-SVC AUTHSVC-HOST!
     CPOLICY-SIZE ALLOCATE
     0<> ABORT" desk: policy allocation failed"
     DUP _DESK-POLICY ! CPOLICY-INIT
@@ -2603,10 +2562,8 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     _DESK-STORE-PLACES-INIT
     _DESK-KEYRING-INIT
     _DESK-RREG-INIT
-    DESK-RECOVERY? 0= IF _DESK-AGENT-INIT THEN
-    \ In recovery there is no Agent runtime and no Practice: the
-    \ dispatcher and the broker refuse to open, and scheduled runs are
-    \ unavailable.
+    \ In recovery there is no Practice: the broker refuses to open, and
+    \ scheduled runs are unavailable.
     _DESK-SCHEDULES-INIT
     _DESK-REGISTRY @ _DESK-OWNERS ROWN-INIT
     ['] _DESK-OWNER-ALLOWED? _DINI-INST @ _DESK-OWNERS ROWN-POLICY!
@@ -2638,11 +2595,11 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
         ABORT" desk: sandbox capability initialization failed"
     THEN
 
-    SCR-H 1- 0 1 SCR-W RGN-NEW DUP _DESK-AGENT-PROMPT-RGN !
+    SCR-H 1- 0 1 SCR-W RGN-NEW DUP _DESK-PROMPT-RGN !
     \ Its text grows to what is typed or pasted into it.
-    0 0 PRM-NEW DUP _DESK-AGENT-PROMPT ! DUP PRM-GROWS!
-    ['] _DESK-AGENT-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
-    ['] _DESK-AGENT-PROMPT-CANCEL OVER PRM-ON-CANCEL
+    0 0 PRM-NEW DUP _DESK-PROMPT ! DUP PRM-GROWS!
+    ['] _DESK-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
+    ['] _DESK-PROMPT-CANCEL OVER PRM-ON-CANCEL
     _DTH-TBAR-FG @ _DTH-TBAR-BG @ ROT PRM-COLORS! ;
 
 VARIABLE _DIFI-XIO-STATUS
@@ -2663,28 +2620,20 @@ VARIABLE _DIFI-XIO-STATUS
         THEN
     THEN
     _DESK-KEYRING-FINI
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-FREE THEN
-    _DESK-AGENT-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
+    _DESK-PROMPT @ ?DUP IF PRM-FREE THEN
+    _DESK-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
     _DESK-BUS @ ?DUP IF
         CBUS-CANCEL-ALL DROP
     THEN
     _DESK-SERVICE-TABLE-FINI
-    \ The broker cancels the runs in flight before any resident closes.
+    \ The broker cancels the runs in flight before any resident closes,
+    \ while the residents whose handlers run them are still open.
     _DESK-SCHEDULES-FINI
     _DESK-RESIDENTS-CLOSE
     _DESK-OWNERS ROWN-FREE
     _DESK-RREG @ ?DUP IF RREG-FREE THEN
-    _DESK-AGENT-RUNTIME @ ?DUP IF
-        DUP ARUNTIME-ACCESS-PROFILE ?DUP IF
-            AAP.PRESET @ _DESK-PENDING-AGENT-ACCESS !
-        THEN
-        ARUNTIME-FREE
-    THEN
-    _DESK-TOOL-GATEWAY @ ?DUP IF ATOOLG-FREE THEN
     _DESK-BUS @ ?DUP IF CBUS-FREE THEN
     _DESK-AUTHORITY @ ?DUP IF AHT-FREE THEN
-    _DESK-AGENT-PROVIDER @ ?DUP IF APROV-FREE THEN
-    _DESK-AGENT-SOURCE @ ?DUP IF APSOURCE-FREE THEN
     _DESK-JOBS @ ?DUP IF CJOB-TABLE-FREE THEN
     _DESK-INTENTS @ ?DUP IF CINT-FREE THEN
     _DESK-INSTALLED 8 RTAB-FREE
@@ -2701,11 +2650,8 @@ VARIABLE _DIFI-XIO-STATUS
     0 _DESK-BUS ! 0 _DESK-AUTHORITY ! 0 _DESK-JOBS ! 0 _DESK-INTENTS !
     0 _DESK-POLICY ! 0 _DESK-REGISTRY ! 0 _DESK-RREG !
     0 _DESK-CATALOG !
-    0 _DESK-AGENT-SOURCE !
-    0 _DESK-AGENT-RUNTIME ! 0 _DESK-AGENT-PROVIDER !
-    0 _DESK-TOOL-GATEWAY !
     0 _DESK-SBOX-POLICY !
-    0 _DESK-AGENT-PROMPT ! 0 _DESK-AGENT-PROMPT-RGN !
+    0 _DESK-PROMPT ! 0 _DESK-PROMPT-RGN !
     _DESK-ENDPOINT IENDPOINT-SIZE 0 FILL
     _DIFI-XIO-STATUS @ ?DUP IF THROW THEN ;
 
@@ -2779,73 +2725,59 @@ VARIABLE _DESK-TB-POS
 VARIABLE _DTB-COL
 VARIABLE _DTB-ROW
 
-\ Desk's agent state as a status field shows it: what it is about, its
-\ value, its severity and whether it asks for attention, and where it lies.
-\ CELL paints it as [label: value] one cell before the taskbar row's right
-\ end, when that leaves it past the taskbar's entries.
-VARIABLE _DAGS-LA VARIABLE _DAGS-LU VARIABLE _DAGS-VA VARIABLE _DAGS-VU
-VARIABLE _DAGS-SEVERITY VARIABLE _DAGS-FLAGS
-VARIABLE _DAGS-LABEL-W VARIABLE _DAGS-W VARIABLE _DAGS-COL
-: _DAGS! ( value-a value-u severity -- ) _DAGS-SEVERITY ! _DAGS-VU ! _DAGS-VA ! ;
-: _DESK-AGENT-VALUE ( -- )
-    S" Agent" _DAGS-LU ! _DAGS-LA ! USF-F-VISIBLE _DAGS-FLAGS !
-    DESK-RECOVERY? IF
-        S" Practice" _DAGS-LU ! _DAGS-LA !
-        S" recovery" ASHELL-SEVERITY-WARNING _DAGS! EXIT
-    THEN
-    _DESK-PRACTICE-ACTIVATION PACT-FALLBACK? IF
-        S" Practice" _DAGS-LU ! _DAGS-LA !
-        S" fallback" ASHELL-SEVERITY-WARNING _DAGS! EXIT
-    THEN
-    _DESK-POLICY-STATUS @ PRECVFS-S-OK <> IF
-        S" Practice" _DAGS-LU ! _DAGS-LA !
-        S" policy" ASHELL-SEVERITY-WARNING _DAGS! EXIT
-    THEN
-    _DESK-MANIFEST-STATUS @ PRECVFS-S-OK <> IF
-        S" Practice" _DAGS-LU ! _DAGS-LA !
-        S" manifest" ASHELL-SEVERITY-WARNING _DAGS! EXIT
-    THEN
-    _DESK-RESIDENTS-SHORT @ IF
-        S" Practice" _DAGS-LU ! _DAGS-LA !
-        S" resident" ASHELL-SEVERITY-WARNING _DAGS! EXIT
-    THEN
-    _DESK-AGENT-RUNTIME @ 0= IF
-        S" unavailable" ASHELL-SEVERITY-NEUTRAL _DAGS! EXIT
-    THEN
-    _DESK-AGENT-RUNTIME @ ARUNTIME.STORE-STATUS @ ACSTORE-S-OK <> IF
-        S" history error" ASHELL-SEVERITY-ERROR _DAGS! EXIT
-    THEN
-    _DESK-AGENT-RUNTIME @ ARUNTIME.STATUS @ CASE
-        ARUN-S-IDLE OF S" ready" ASHELL-SEVERITY-NEUTRAL ENDOF
-        ARUN-S-RUNNING OF S" working" ASHELL-SEVERITY-INFO ENDOF
-        ARUN-S-APPROVAL OF
-            USF-F-EMPHASIZED _DAGS-FLAGS +! S" review" ASHELL-SEVERITY-WARNING
-        ENDOF
-        ARUN-S-OFFLINE OF S" offline" ASHELL-SEVERITY-WARNING ENDOF
-        ARUN-S-ERROR OF S" error" ASHELL-SEVERITY-ERROR ENDOF
-        ARUN-S-CANCELLED OF S" cancelled" ASHELL-SEVERITY-NEUTRAL ENDOF
-        ARUN-S-EXPIRED OF S" expired" ASHELL-SEVERITY-WARNING ENDOF
-        >R S" unknown" ASHELL-SEVERITY-WARNING R>
-    ENDCASE _DAGS! ;
-: _DESK-AGENT-STATE ( -- )
-    _DESK-AGENT-VALUE
-    _DAGS-LA @ _DAGS-LU @ GR-SWIDTH 3 + _DAGS-LABEL-W !
-    _DAGS-VA @ _DAGS-VU @ GR-SWIDTH 1+ _DAGS-LABEL-W @ + _DAGS-W !
-    SCR-W _DAGS-W @ - 1- 0 MAX _DAGS-COL ! ;
+\ Desk's status field, as a status field shows it: what it is about, its
+\ value, its severity and whether it asks for attention, and where it
+\ lies.  Desk's own warnings about the Practice come first; otherwise it
+\ is the field the resident the Practice gives the status role
+\ publishes, if that resident shows one.  CELL paints it as
+\ [label: value] one cell before the taskbar row's right end, and the
+\ taskbar's entries keep clear of it.
+VARIABLE _DSF-LA VARIABLE _DSF-LU VARIABLE _DSF-VA VARIABLE _DSF-VU
+VARIABLE _DSF-SEVERITY VARIABLE _DSF-FLAGS
+VARIABLE _DSF-LABEL-W VARIABLE _DSF-W VARIABLE _DSF-COL
 
-: _DESK-PAINT-AGENT-STATE  ( -- )
-    _DAGS-COL @ _DTB-COL @ <= IF EXIT THEN
-    _DAGS-FLAGS @ USF-F-EMPHASIZED AND IF
+\ A warning about the Practice: "[Practice: value]".
+: _DSF-PRACTICE! ( value-a value-u -- )
+    _DSF-VU ! _DSF-VA ! S" Practice" _DSF-LU ! _DSF-LA !
+    ASHELL-SEVERITY-WARNING _DSF-SEVERITY ! USF-F-VISIBLE _DSF-FLAGS ! ;
+
+: _DESK-STATUS-VALUE ( -- )
+    DESK-RECOVERY? IF S" recovery" _DSF-PRACTICE! EXIT THEN
+    _DESK-PRACTICE-ACTIVATION PACT-FALLBACK? IF S" fallback" _DSF-PRACTICE! EXIT THEN
+    _DESK-POLICY-STATUS @ PRECVFS-S-OK <> IF S" policy" _DSF-PRACTICE! EXIT THEN
+    _DESK-MANIFEST-STATUS @ PRECVFS-S-OK <> IF S" manifest" _DSF-PRACTICE! EXIT THEN
+    _DESK-RESIDENTS-SHORT @ IF S" resident" _DSF-PRACTICE! EXIT THEN
+    RES-ROLE-STATUS _DESK-ROLE-RESIDENT ?DUP IF
+        DUP _DRS-STATE + @ SWAP _DRS-RECORD + @ RES-STATUS
+        _DSF-FLAGS ! _DSF-SEVERITY ! _DSF-VU ! _DSF-VA ! _DSF-LU ! _DSF-LA !
+        EXIT
+    THEN
+    0 _DSF-LA ! 0 _DSF-LU ! 0 _DSF-VA ! 0 _DSF-VU !
+    ASHELL-SEVERITY-NEUTRAL _DSF-SEVERITY ! 0 _DSF-FLAGS ! ;
+
+\ Whether Desk shows a status field.
+: _DSF-VISIBLE?  ( -- flag ) _DSF-FLAGS @ USF-F-VISIBLE AND 0<> ;
+
+: _DESK-STATUS-FIELD ( -- )
+    _DESK-STATUS-VALUE
+    _DSF-LA @ _DSF-LU @ GR-SWIDTH 3 + _DSF-LABEL-W !
+    _DSF-VA @ _DSF-VU @ GR-SWIDTH 1+ _DSF-LABEL-W @ + _DSF-W !
+    SCR-W _DSF-W @ - 1- 0 MAX _DSF-COL ! ;
+
+: _DESK-PAINT-STATUS  ( -- )
+    _DSF-VISIBLE? 0= IF EXIT THEN
+    _DSF-COL @ _DTB-COL @ <= IF EXIT THEN
+    _DSF-FLAGS @ USF-F-EMPHASIZED AND IF
         0 220 1 DRW-STYLE!
     ELSE
         _DTH-CLOCK-FG @ _DTH-CLOCK-BG @ 0 DRW-STYLE!
     THEN
     \ "[label: value]", drawn a piece at a time.
-    S" [" _DTB-ROW @ _DAGS-COL @ DRW-TEXT
-    _DAGS-LA @ _DAGS-LU @ _DTB-ROW @ _DAGS-COL @ 1+ DRW-TEXT
-    S" : " _DTB-ROW @ _DAGS-COL @ _DAGS-LABEL-W @ + 2 - DRW-TEXT
-    _DAGS-VA @ _DAGS-VU @ _DTB-ROW @ _DAGS-COL @ _DAGS-LABEL-W @ + DRW-TEXT
-    S" ]" _DTB-ROW @ _DAGS-COL @ _DAGS-W @ + 1- DRW-TEXT ;
+    S" [" _DTB-ROW @ _DSF-COL @ DRW-TEXT
+    _DSF-LA @ _DSF-LU @ _DTB-ROW @ _DSF-COL @ 1+ DRW-TEXT
+    S" : " _DTB-ROW @ _DSF-COL @ _DSF-LABEL-W @ + 2 - DRW-TEXT
+    _DSF-VA @ _DSF-VU @ _DTB-ROW @ _DSF-COL @ _DSF-LABEL-W @ + DRW-TEXT
+    S" ]" _DTB-ROW @ _DSF-COL @ _DSF-W @ + 1- DRW-TEXT ;
 
 \ =====================================================================
 \ Ordinary immutable shell projection
@@ -2864,6 +2796,9 @@ VARIABLE _DSM-ENTRY
 VARIABLE _DSM-FLAGS
 VARIABLE _DSM-ROW
 VARIABLE _DSM-WIDTH
+\ The column the taskbar's entries end before: the status field's room is
+\ kept first, so a full row still shows it.
+VARIABLE _DSM-LIMIT
 
 : _DESK-SHELL-MODEL ( -- model|0 ) _DESK-HOST AHOST-SHELL-MODEL@ ;
 
@@ -2925,7 +2860,7 @@ VARIABLE _DSM-WIDTH
     DUP 0= IF 2DROP FALSE _DSM-OK ! EXIT THEN
     2DUP GR-SWIDTH _DSM-WIDTH !
     _DSM-U ! _DSM-A !
-    _DSM-WIDTH @ SCR-W _DSM-COL @ - > IF SCR-W _DSM-COL ! EXIT THEN
+    _DSM-WIDTH @ _DSM-LIMIT @ _DSM-COL @ - > IF _DSM-LIMIT @ _DSM-COL ! EXIT THEN
     _DSM-APPEND 0= IF EXIT THEN
     SHM-K-TASK _DSM-E @ SHME.KIND ! _DSM-SLOT-IDENTITY
     SCR-H 1- _DSM-E @ SHME.ROW !
@@ -2962,7 +2897,7 @@ VARIABLE _DSM-WIDTH
     DUP _DSM-PIN-INDEX ! _DESK-CATALOG @ ACAT-NTH _DSM-ENTRY !
     _DSM-PIN-LABEL 0= IF FALSE _DSM-OK ! EXIT THEN
     _DESK-TB-A @ _DESK-TB-POS @ GR-SWIDTH _DSM-WIDTH !
-    _DSM-WIDTH @ SCR-W _DSM-COL @ - > IF SCR-W _DSM-COL ! EXIT THEN
+    _DSM-WIDTH @ _DSM-LIMIT @ _DSM-COL @ - > IF _DSM-LIMIT @ _DSM-COL ! EXIT THEN
     _DSM-APPEND 0= IF EXIT THEN
     SHM-K-LAUNCHER _DSM-E @ SHME.KIND !
     _DSM-FLAGS @ _DSM-E @ SHME.FLAGS !
@@ -2985,7 +2920,7 @@ VARIABLE _DSM-WIDTH
 \ room for it grows like one out of room for anything else; a prompt that
 \ cannot be captured stays the cells it paints.
 : _DESK-SHELL-PROMPT ( -- )
-    _DESK-AGENT-PROMPT @ ?DUP 0= IF EXIT THEN
+    _DESK-PROMPT @ ?DUP 0= IF EXIT THEN
     DUP PRM-ACTIVE? 0= IF DROP EXIT THEN
     SCR-H 1- 0 1 SCR-W 4 PICK PRM-SET-BOUNDS >R
     _DSM-M @ SHM-PROMPT-ROOM 0= IF 2DROP R> DROP FALSE _DSM-OK ! EXIT THEN
@@ -3008,20 +2943,21 @@ VARIABLE _DSM-WIDTH
     >R ASHELL-NOTICE-ROOT 2DROP R> _DSM-M @ SHM-NOTICE-TAKE
         0= IF FALSE _DSM-OK ! THEN ;
 
-\ Desk's agent state, while this paint shows it apart from every pane,
+\ Desk's status field, while this paint shows it apart from every pane,
 \ goes in the model as a status field, so a renderer can show it as one:
 \ its label's slot is the cells CELL gives "[label: ".  A bank without room
-\ for it grows; a state that cannot be captured stays the cells it paints.
+\ for it grows; a field that cannot be captured stays the cells it paints.
 : _DESK-SHELL-STATUS ( -- )
+    _DSF-VISIBLE? 0= IF EXIT THEN
     _DSM-M @ SHM.FLAGS @ SHM-F-TASKBAR-HIDDEN AND IF EXIT THEN
-    _DAGS-COL @ _DSM-M @ SHM.END-COL @ <= IF EXIT THEN
-    SCR-H 1- _DAGS-COL @ 1 _DAGS-W @ _DSM-M @ SHM-APART-FROM-PANES? 0= IF EXIT THEN
+    _DSF-COL @ _DSM-M @ SHM.END-COL @ <= IF EXIT THEN
+    SCR-H 1- _DSF-COL @ 1 _DSF-W @ _DSM-M @ SHM-APART-FROM-PANES? 0= IF EXIT THEN
     _DSM-M @ SHM-STATUS-ROOM 0= IF 2DROP FALSE _DSM-OK ! EXIT THEN
-    >R >R 1 _DAGS-W @ _DAGS-LABEL-W @ _DAGS-SEVERITY @ _DAGS-FLAGS @
-    _DAGS-LA @ _DAGS-LU @ _DAGS-VA @ _DAGS-VU @ R> R> USF-INIT
+    >R >R 1 _DSF-W @ _DSF-LABEL-W @ _DSF-SEVERITY @ _DSF-FLAGS @
+    _DSF-LA @ _DSF-LU @ _DSF-VA @ _DSF-VU @ R> R> USF-INIT
     DUP USF-S-CAPACITY = IF 2DROP FALSE _DSM-OK ! EXIT THEN
     USF-S-OK <> IF DROP EXIT THEN
-    >R SCR-H 1- _DAGS-COL @ R> _DSM-M @ SHM-STATUS-TAKE
+    >R SCR-H 1- _DSF-COL @ R> _DSM-M @ SHM-STATUS-TAKE
         0= IF FALSE _DSM-OK ! THEN ;
 
 : _DESK-SHELL-BUILD ( -- )
@@ -3039,17 +2975,20 @@ VARIABLE _DSM-WIDTH
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF
         SHM-F-INPUT-BLOCKED _DSM-M @ SHM.FLAGS !
     THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-ACTIVE? IF
+    _DESK-PROMPT @ ?DUP IF PRM-ACTIVE? IF
         SHM-F-TASKBAR-HIDDEN SHM-F-INPUT-BLOCKED OR _DSM-M @ SHM.FLAGS !
     THEN THEN
     0 _DSM-COL !
+    \ The status field's room comes first, one cell clear of the entries.
+    _DESK-STATUS-FIELD
+    _DSF-VISIBLE? IF _DSF-COL @ 1- ELSE SCR-W THEN 0 MAX _DSM-LIMIT !
     _DSM-M @ SHM.FLAGS @ SHM-F-TASKBAR-HIDDEN AND 0= IF
         _DESK-HEAD @ BEGIN ?DUP WHILE
             DUP AHS-OVERLAY? 0= OVER AHS-CALLABLE? AND IF DUP _DSM-TASK THEN
             _SL-NEXT @
         REPEAT
         _DESK-HOTBAR-PROJECTION-COUNT IF
-            _DSM-COL @ 4 + SCR-W <= IF
+            _DSM-COL @ 4 + _DSM-LIMIT @ <= IF
                 _DSM-COL @ _DSM-M @ SHM.DIVIDER-COL ! 2 _DSM-COL +!
                 0 _DSM-N !
                 _DESK-CATALOG @ ACAT-COUNT 0 ?DO
@@ -3061,10 +3000,9 @@ VARIABLE _DSM-WIDTH
             THEN
         THEN
     THEN
-    _DSM-COL @ SCR-W MIN _DSM-M @ SHM.END-COL !
+    _DSM-COL @ _DSM-LIMIT @ MIN _DSM-M @ SHM.END-COL !
     _DSM-OK @ IF _DESK-SHELL-PROMPT THEN
     _DSM-OK @ IF _DESK-SHELL-NOTICE THEN
-    _DESK-AGENT-STATE
     _DSM-OK @ IF _DESK-SHELL-STATUS THEN
     _DSM-OK @ IF _DSM-M @ SHM-SEAL THEN ;
 
@@ -3175,7 +3113,7 @@ VARIABLE _DSG-N
             _DTH-DIV-FG @ _DTH-DIV-BG @ 0 DRW-STYLE!
             124 _DTB-ROW @ ROT DRW-CHAR
         ELSE DROP THEN
-        _DSM-M @ SHM.END-COL @ _DTB-COL ! _DESK-PAINT-AGENT-STATE
+        _DSM-M @ SHM.END-COL @ _DTB-COL ! _DESK-PAINT-STATUS
     THEN DRW-STYLE-RESTORE ;
 
 \ Resolve the immutable identity against the live host immediately before
@@ -3264,7 +3202,8 @@ VARIABLE _DSG-N
     _DESK-MANIFEST-LOAD
     \ In recovery the activation has narrowed every place to read-only.
     \ Desk composes its stores and applets over them as ever, and each
-    \ store that cannot write says why; the Agent and the sandbox stay off.
+    \ store that cannot write says why; the residents that need a Practice
+    \ and the sandbox stay off.
     _DINI-INST @ _DESK-INTEROP-INIT
     \ The residents open before any lens, so a lens finds its own ready.
     _DESK-RESIDENTS-OPEN
@@ -3491,7 +3430,7 @@ _DESK-LAUNCHER-DESC-SETUP
 
 : _DESK-SHOW-LAUNCHER  ( -- )
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-HIDE THEN
+    _DESK-PROMPT @ ?DUP IF PRM-HIDE THEN
     0 _DESK-LAUNCHER-STATUS !
     0 _DESK-LAUNCHER-OPEN-REQ !
     DESK-LAUNCHER-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY
@@ -3546,7 +3485,7 @@ _DESK-LAUNCHER-DESC-SETUP
 \ run and the run permissions (schedule-surface.f).  A tick opens the
 \ access prompt when a component asks to use a module, or an approval
 \ when a source of scheduled work asks for one, while the user has no
-\ other overlay open and is not typing to the Agent; Alt+S opens the
+\ other overlay open and is not typing in the prompt; Alt+S opens the
 \ inspector and Alt+P the permissions.  Like the launcher, an open screen
 \ gets every key, a press outside it does nothing, and what the user
 \ chose is carried out after the host's dispatch returns.
@@ -3613,7 +3552,7 @@ _DESK-LAUNCHER-DESC-SETUP
 : _DESK-SHOW-SBOX-MODULES  ( -- )
     _DESK-SBOX-READY? 0= IF S" The sandbox is off" 1600 ASHELL-TOAST-WARNING EXIT THEN
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-HIDE THEN
+    _DESK-PROMPT @ ?DUP IF PRM-HIDE THEN
     SBXS-INSPECT-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
@@ -3635,7 +3574,7 @@ _DESK-LAUNCHER-DESC-SETUP
         S" Scheduled runs are unavailable" 1600 ASHELL-TOAST-WARNING EXIT
     THEN
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-HIDE THEN
+    _DESK-PROMPT @ ?DUP IF PRM-HIDE THEN
     SCHS-PERMS-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
@@ -3653,7 +3592,7 @@ _DESK-LAUNCHER-DESC-SETUP
     _DESK-SCREEN-SLOT ?DUP IF _SL-DESC @ SCHS-SHUTDOWN-DESC = IF EXIT THEN THEN
     _DESK-LAUNCHER-ID @ IF _DESK-LAUNCHER-CLOSE THEN
     _DESK-SCREEN-CLOSE
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-HIDE THEN
+    _DESK-PROMPT @ ?DUP IF PRM-HIDE THEN
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF EXIT THEN
     SCHS-SHUTDOWN-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
@@ -3683,7 +3622,7 @@ _DESK-LAUNCHER-DESC-SETUP
         S" The keyring is unavailable" 1800 ASHELL-TOAST-WARNING EXIT
     THEN
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-HIDE THEN
+    _DESK-PROMPT @ ?DUP IF PRM-HIDE THEN
     KRS-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
@@ -3782,7 +3721,7 @@ VARIABLE _DESK-KEYRING-NOTE-U
 : _DESK-KEYRING-TICK  ( -- )
     _DESK-KEYRING @ 0= IF EXIT THEN
     _DESK-KEYRING-PROMPT? IF
-        _DESK-AGENT-PROMPT @ ?DUP IF
+        _DESK-PROMPT @ ?DUP IF
             DUP PRM-ACTIVE? IF DROP ELSE _DESK-KEYRING-PROMPT-END THEN
         THEN
     THEN
@@ -3800,7 +3739,7 @@ VARIABLE _DESK-KEYRING-NOTE-U
     THEN
     _DESK-KEYRING @ KEYRING-WANTED? 0= IF EXIT THEN
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-ACTIVE? IF EXIT THEN THEN
+    _DESK-PROMPT @ ?DUP IF PRM-ACTIVE? IF EXIT THEN THEN
     _DESK-KEYRING @ KEYRING-STATE@ CASE
         KEYRING-LOCKED OF _DESK-PM-UNLOCK _DESK-KEYRING-ASK ENDOF
         KEYRING-ABSENT OF
@@ -3819,7 +3758,7 @@ VARIABLE _DESK-KEYRING-NOTE-U
 \ Whether no other screen or prompt is open.
 : _DESK-ACCOUNT-FREE?  ( -- flag )
     _DESK-LAUNCHER-ID @ _DESK-SCREEN-ID @ OR IF 0 EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-ACTIVE? 0= ELSE -1 THEN ;
+    _DESK-PROMPT @ ?DUP IF PRM-ACTIVE? 0= ELSE -1 THEN ;
 
 \ Opens the sheet asked for, loading the part first: the tick after the
 \ notice was given, so that it is painted before the load.
@@ -3857,7 +3796,7 @@ VARIABLE _DESK-KEYRING-NOTE-U
 : _DESK-SCREENS-TICK  ( -- )
     _DESK-SCREEN-ID @ IF _DESK-SCREEN-SERVICE EXIT THEN
     _DESK-LAUNCHER-ID @ IF EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF PRM-ACTIVE? IF EXIT THEN THEN
+    _DESK-PROMPT @ ?DUP IF PRM-ACTIVE? IF EXIT THEN THEN
     ABUILD-QUESTION@ ABUILD-Q-ASKING = IF _DESK-SHOW-INSTALL-QUESTION EXIT THEN
     _DESK-SBOX-READY? IF
         _DESK-SANDBOX @ SBOX-CAPABILITY-ASK ?DUP IF _DESK-SHOW-SBOX-ACCESS EXIT THEN
@@ -3875,7 +3814,7 @@ VARIABLE _DESK-KEYRING-NOTE-U
     DUP _DESK-EV-TYPE KEY-T-CHAR <> IF DROP 0 EXIT THEN
     DUP _DESK-EV-CODE 32 =
     OVER _DESK-EV-MODS KEY-MOD-CTRL AND 0<> AND IF
-        DROP _DESK-SHOW-AGENT-PROMPT -1 EXIT
+        DROP _DESK-SHOW-PROMPT -1 EXIT
     THEN
     DUP _DESK-EV-MODS KEY-MOD-ALT AND IF
         DUP _DESK-EV-CODE DUP 49 >= SWAP 57 <= AND IF
@@ -3911,7 +3850,7 @@ VARIABLE _DESK-KEYRING-NOTE-U
     \ flight or waiting.
     DUP 113 _DESK-ALT? IF DROP ASHELL-QUIT -1 EXIT THEN
     DUP 97 _DESK-ALT? IF
-        DROP _DESK-SHOW-AGENT-PROMPT -1 EXIT THEN
+        DROP _DESK-SHOW-PROMPT -1 EXIT THEN
     DROP 0 ;
 
 \ _DESK-TILE-AT ( row col -- slot | 0 )
@@ -3960,7 +3899,7 @@ VARIABLE _DDT-M
     _DESK-USE-STATE
     _DESK-LAUNCHER-ID @ IF _DESK-LAUNCHER-EVENT _DESK-LAUNCHER-SERVICE EXIT THEN
     _DESK-SCREEN-ID @ IF _DESK-SCREEN-EVENT EXIT THEN
-    _DESK-AGENT-PROMPT @ ?DUP IF
+    _DESK-PROMPT @ ?DUP IF
         DUP PRM-ACTIVE? IF WDG-HANDLE EXIT THEN DROP
     THEN
     DUP ASHELL-MOUSE? IF
@@ -3972,22 +3911,10 @@ VARIABLE _DDT-M
 \ --- Tick ---
 : DESK-TICK-CB  ( instance -- )
     _DESK-USE-STATE
-    _DESK-HOST AHOST-FOCUSED-INSTANCE
-    _DESK-TOOL-GATEWAY @ ?DUP IF
-        ATOOLG-FOCUSED! DROP
-    ELSE
-        DROP
-    THEN
-    _DESK-AGENT-RUNTIME @ ?DUP IF
-        8 SWAP ARUNTIME-PUMP ?DUP IF
-            DROP _DESK-MARK-ALL-CHILDREN ASHELL-DIRTY!
-        THEN
-    THEN
-    \ Scheduled runs follow the runtime: the dispatcher takes the end of
-    \ the run it pumped, and the broker starts the next one waiting.
-    _DESK-AGENT-DISPATCH ADISP-PUMP
-    \ Residents tick in the manifest's order, and the broker after them.
-    _DESK-RESIDENTS-TICK
+    \ Residents tick in the manifest's order, and the broker after them, so
+    \ it starts the next run waiting once a handler took the last one's
+    \ end.  A resident whose tick changed what Desk shows has it repainted.
+    _DESK-RESIDENTS-TICK IF _DESK-MARK-ALL-CHILDREN ASHELL-DIRTY! THEN
     _DESK-BROKER SBRK-TICK
     _DESK-BUS @ ?DUP IF 8 SWAP CBUS-PUMP DROP THEN
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO XIO-TICK THEN
@@ -4037,7 +3964,7 @@ VARIABLE _DPC-PAINT-ALL
         _DESK-HOST AHOST-PAINT
     RGN-ROOT
     _DESK-PAINT-TASKBAR
-    _DESK-AGENT-PROMPT @ ?DUP IF
+    _DESK-PROMPT @ ?DUP IF
         DUP PRM-ACTIVE? IF
             SCR-H 1- 0 1 SCR-W 4 PICK PRM-SET-BOUNDS
             WDG-DRAW
@@ -4155,28 +4082,6 @@ VARIABLE _DSD-IOR
 : DESK-QUEUE-BUILTIN  ( desc flags -- )
     _DESK-QUEUE-BUILTIN-RAW ;
 
-VARIABLE _DASSET-SOURCE
-VARIABLE _DASSET-ACCESS
-
-: DESK-AGENT-SOURCE!  ( source -- )
-    _DASSET-SOURCE !
-    _DASSET-SOURCE @ _DESK-PENDING-AGENT-SOURCE @ = IF EXIT THEN
-    _DESK-PENDING-AGENT-SOURCE @ ?DUP IF APSOURCE-FREE THEN
-    _DASSET-SOURCE @ _DESK-PENDING-AGENT-SOURCE ! ;
-
-: DESK-AGENT-ACCESS-PRESET!  ( preset -- status )
-    DUP _DASSET-ACCESS !
-    DUP 1 < IF DROP AAP-S-INVALID EXIT THEN
-    _DESK-CURRENT-STATE @ IF
-        _DESK-AGENT-RUNTIME @ ?DUP 0= IF DROP AAP-S-INVALID EXIT THEN
-        ARUNTIME-ACCESS-PRESET!
-        DUP AAP-S-OK = IF
-            _DASSET-ACCESS @ _DESK-PENDING-AGENT-ACCESS !
-        THEN
-    ELSE
-        _DESK-PENDING-AGENT-ACCESS ! AAP-S-OK
-    THEN ;
-
 \ The caller supplies the whole sandbox policy: a bounded limit record,
 \ the number of runs at once, the length of one run slice, the
 \ milliseconds each tick may spend running, and the mask of other full
@@ -4243,10 +4148,7 @@ GUARD _desk-guard
 ' DESK-RELAYOUT     CONSTANT _desk-relayout-xt
 ' DESK-SLOT-COUNT   CONSTANT _desk-slotcount-xt
 ' DESK-VCOUNT       CONSTANT _desk-vcount-xt
-' DESK-AGENT-SOURCE! CONSTANT _desk-agent-source-xt
-' DESK-AGENT-ACCESS-PRESET! CONSTANT _desk-agent-access-preset-xt
 ' DESK-SANDBOX-CONFIGURE CONSTANT _desk-sandbox-configure-xt
-' DESK-AGENT-ACCESS CONSTANT _desk-agent-access-xt
 ' DESK-PRACTICE     CONSTANT _desk-practice-xt
 ' DESK-CONTEXT      CONSTANT _desk-context-xt
 ' DESK-RECOVERY?    CONSTANT _desk-recovery-xt
@@ -4274,12 +4176,8 @@ GUARD _desk-guard
 : DESK-RELAYOUT     _desk-relayout-xt     _desk-guard WITH-GUARD ;
 : DESK-SLOT-COUNT   _desk-slotcount-xt    _desk-guard WITH-GUARD ;
 : DESK-VCOUNT       _desk-vcount-xt       _desk-guard WITH-GUARD ;
-: DESK-AGENT-SOURCE! _desk-agent-source-xt _desk-guard WITH-GUARD ;
-: DESK-AGENT-ACCESS-PRESET!
-    _desk-agent-access-preset-xt _desk-guard WITH-GUARD ;
 : DESK-SANDBOX-CONFIGURE
     _desk-sandbox-configure-xt _desk-guard WITH-GUARD ;
-: DESK-AGENT-ACCESS _desk-agent-access-xt _desk-guard WITH-GUARD ;
 : DESK-PRACTICE     _desk-practice-xt     _desk-guard WITH-GUARD ;
 : DESK-CONTEXT      _desk-context-xt      _desk-guard WITH-GUARD ;
 : DESK-RECOVERY?    _desk-recovery-xt     _desk-guard WITH-GUARD ;

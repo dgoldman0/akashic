@@ -35,7 +35,7 @@ REQUIRE tui/applets/agent/providers/codex/source.f
 : USE-CODEX  ( -- )
     CODEX-SOURCE-NEW
     0<> ABORT" Codex source allocation failed"
-    DESK-AGENT-SOURCE! ;
+    AGENT-SOURCE! ;
 ```
 
 ## Account Flow

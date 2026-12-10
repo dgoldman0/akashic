@@ -100,9 +100,19 @@ CREATE RS RES-SIZE ALLOT
 CREATE RA RACT-SIZE ALLOT
 VARIABLE T-NOTICE-SEEN
 : T-OPEN  ( activation state -- status ) 2DROP 0 ;
-: T-TICK  ( state -- ) DROP ;
+: T-TICK  ( state -- changed? ) DROP 0 ;
 : T-CLOSE  ( state -- ) DROP ;
-: T-NOTICE  ( a u ms severity host -- ) + + + + T-NOTICE-SEEN ! ;
+: T-NOTICE  ( a u ms severity activation -- ) RACT.HOST @ + + + + T-NOTICE-SEEN ! ;
+\ The host's focus and handler words, and the resident's shell-role words.
+VARIABLE T-FOCUS-SEEN  VARIABLE T-HANDLER-SEEN  VARIABLE T-PROMPT-U
+: T-FOCUS  ( activation -- ) RACT.HOST @ T-FOCUS-SEEN ! ;
+: T-HANDLER  ( action handler activation -- status )
+    RACT.HOST @ + + T-HANDLER-SEEN ! 0 ;
+: T-L$  ( -- a u ) S" L" ;
+: T-V$  ( -- a u ) S" V" ;
+: T-STATUS  ( state -- la lu va vu severity flags ) DROP T-L$ T-V$ 3 1 ;
+: T-READY  ( state -- ready? ) 0= ;
+: T-PROMPT  ( a u state -- ) DROP NIP T-PROMPT-U ! ;
 : T-GET  ( caller state -- service ) + ;
 CREATE RX 2 RES-EXPORT-SIZE * ALLOT
 : T-X$  ( -- a u ) S" t.x" ;
@@ -132,7 +142,7 @@ def numbers(forth, program: list[str]) -> list[list[int]]:
     return [[int(token) for token in line.split()] for line in lines_of(forth, program)]
 
 
-def test_the_development_manifest_runs_daybooks_resident(forth):
+def test_the_development_manifest_runs_the_agents_and_daybooks_residents(forth):
     rows = lines_of(forth, [
         "T-DEV . R @ 0<> . CR",
         "PMAN-RESIDENTS R @ PMAN-COUNT . PMAN-LENSES R @ PMAN-COUNT . CR",
@@ -141,11 +151,13 @@ def test_the_development_manifest_runs_daybooks_resident(forth):
         "S\" org.akashic.agent\" R @ PMAN-RESIDENT? . . CR",
     ])
     assert rows[0] == f"{M_OK} -1"
-    # One resident, Daybook's, with the notice role; no lens yet.
-    assert rows[1] == "1 0"
-    assert rows[2] == f"org.akashic.daybook {NOTICE}"
-    assert rows[3] == f"-1 {NOTICE}"
-    assert rows[4] == "0 0"
+    # The Agent's resident first, with every shell role, then Daybook's,
+    # with the notice role; no lens yet.
+    assert rows[1] == "2 0"
+    assert rows[2] == f"org.akashic.agent {NOTICE | STATUS | PROMPT | FOCUS}"
+    assert rows[3] == f"org.akashic.daybook {NOTICE}"
+    assert rows[4] == f"-1 {NOTICE}"
+    assert rows[5] == f"-1 {NOTICE | STATUS | PROMPT | FOCUS}"
 
 
 def test_a_record_holds_residents_and_lenses(forth):
@@ -236,7 +248,7 @@ def test_development_provisioning_pins_the_manifest(forth):
     assert rows == [
         [DEV_OK, 1, -1, -1],
         [0, 0, -1],
-        [S_OK, 1],
+        [S_OK, 2],
     ]
 
 
@@ -266,3 +278,31 @@ def test_a_resident_record_is_checked_and_its_roles_gate_notices(forth):
         [0, 7],
         [0, 15],
     ]
+
+
+def test_a_residents_shell_roles_and_the_hosts_words(forth):
+    rows = lines_of(forth, [
+        # Focus reaches the host only with the focus role.
+        "RA RACT-SIZE 0 FILL 5 RA RACT.HOST ! ' T-FOCUS RA RACT.FOCUS-XT ! "
+        "0 T-FOCUS-SEEN ! RA RES-FOCUS T-FOCUS-SEEN @ . "
+        "RES-ROLE-FOCUS RA RACT.ROLES ! RA RES-FOCUS T-FOCUS-SEEN @ . "
+        "RES-ROLE-FOCUS RA RES-ROLE? . RES-ROLE-STATUS RA RES-ROLE? . CR",
+        # A host with no handler word takes none; one with a word gets the
+        # action and the handler with the activation.
+        "7 8 RA RES-HANDLER! . ' T-HANDLER RA RACT.HANDLER-XT ! "
+        "7 8 RA RES-HANDLER! . T-HANDLER-SEEN @ . CR",
+        # A record without shell-role words shows no field, is always
+        # ready and takes no prompt.
+        "T-RS 0 RS RES-STATUS . . . . . . 1 RS RES-READY . "
+        "0 T-PROMPT-U ! S\" abc\" 0 RS RES-PROMPT T-PROMPT-U @ . CR",
+        # With them, the host gets the field, the readiness and the text.
+        "' T-STATUS RS RES.STATUS-XT ! ' T-READY RS RES.READY-XT ! "
+        "' T-PROMPT RS RES.PROMPT-XT ! "
+        "0 RS RES-STATUS . . TYPE TYPE SPACE "
+        "0 RS RES-READY . 1 RS RES-READY . "
+        "S\" abcd\" 0 RS RES-PROMPT T-PROMPT-U @ . CR",
+    ])
+    assert rows[0].split() == ["0", "5", "-1", "0"]
+    assert rows[1].split() == [str(2), "0", "20"]
+    assert rows[2].split() == ["0"] * 6 + ["-1", "0"]
+    assert rows[3].split() == ["1", "3", "VL", "-1", "0", "4"]

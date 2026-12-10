@@ -574,14 +574,14 @@
         {
           "path": "akashic/tui/applets/desk/desk.f",
           "word": "_DESK-SHORTCUT?",
-          "sha256": "094c05eb04287e8aae8a5e281717fec8f27a5202c7c256315a0f12bec0a19e47",
-          "bindings": ["Ctrl+Space -> Agent composer", "Alt+1..9 -> focus slot", "Alt+Tab -> cycle focus", "Alt+M -> minimize focused slot", "Alt+R -> restore", "Alt+F -> toggle full frame", "Alt+L -> toggle vertical/horizontal layout", "Alt+W -> close focused slot", "Alt+H -> applet launcher", "Alt+A -> Agent composer", "Alt+S -> sandbox module inspector", "Alt+P -> scheduled run permissions", "Alt+K -> keyring screen", "Alt+B -> the Bluesky account's sheet, loading Desk's account part the first time", "Alt+Q -> shut Desk down, asking first while a scheduled run is in flight or waiting"]
+          "sha256": "50481a19112ed399e0732b544c0b63526ecdced642a1e3cfb1209c762f2c9d53",
+          "bindings": ["Ctrl+Space -> quick prompt of the resident with the prompt role", "Alt+1..9 -> focus slot", "Alt+Tab -> cycle focus", "Alt+M -> minimize focused slot", "Alt+R -> restore", "Alt+F -> toggle full frame", "Alt+L -> toggle vertical/horizontal layout", "Alt+W -> close focused slot", "Alt+H -> applet launcher", "Alt+A -> quick prompt of the resident with the prompt role", "Alt+S -> sandbox module inspector", "Alt+P -> scheduled run permissions", "Alt+K -> keyring screen", "Alt+B -> the Bluesky account's sheet, loading Desk's account part the first time", "Alt+Q -> shut Desk down, asking first while a scheduled run is in flight or waiting"]
         }
       ],
       "capability_surface": {"path": "akashic/tui/applets/desk/desk.f", "literal_prefix": "desk.", "ignored_literals": ["desk.agent.facet", "desk.agent.mandate", "desk.theme"], "ids": []},
-      "service_surface": {"path": "akashic/tui/applets/desk/desk.f", "word": "_DESK-SERVICE-TABLE-SETUP", "ids": ["org.akashic.net.external-io", "org.akashic.agent.runtime", "org.akashic.agent.tool-gateway", "org.akashic.agent.provider-source", "org.akashic.agent.access-profile", "org.akashic.agent.dispatch", "org.akashic.runtime.registry", "org.akashic.runtime.context", "org.akashic.runtime.resource-registry", "org.akashic.interop.request-bus", "org.akashic.runtime.resource-owners", "org.akashic.interop.endpoint", "org.akashic.fs.held", "org.akashic.fs.places", "org.akashic.atproto.account"]},
+      "service_surface": {"path": "akashic/tui/applets/desk/desk.f", "word": "_DESK-SERVICE-TABLE-SETUP", "ids": ["org.akashic.net.external-io", "org.akashic.runtime.registry", "org.akashic.runtime.context", "org.akashic.runtime.resource-registry", "org.akashic.interop.request-bus", "org.akashic.runtime.resource-owners", "org.akashic.interop.endpoint", "org.akashic.fs.held", "org.akashic.fs.places", "org.akashic.atproto.account"]},
       "source_contracts": [
-        {"path": "akashic/tui/applets/desk/desk.f", "required_literals": ["org.akashic.desk", "DESK-RUN", "DESK-TRY-LAUNCH", "DESK-REQUEST-CLOSE-ID", "DESK-FOCUS-ID", "DESK-MINIMIZE-ID", "DESK-RESTORE", "DESK-FULLFRAME!", "DESK-TOGGLE-VH", "DESK-SANDBOX-CONFIGURE", "SBOX-CAPABILITY-COMPONENT", "org.akashic.net.external-io", "org.akashic.agent.runtime", "org.akashic.agent.tool-gateway", "org.akashic.agent.provider-source", "org.akashic.agent.access-profile", "org.akashic.runtime.registry", "org.akashic.runtime.context", "org.akashic.runtime.resource-registry", "org.akashic.interop.request-bus", "org.akashic.interop.scheduled-dispatch", "org.akashic.interop.endpoint"]}
+        {"path": "akashic/tui/applets/desk/desk.f", "required_literals": ["org.akashic.desk", "DESK-RUN", "DESK-TRY-LAUNCH", "DESK-REQUEST-CLOSE-ID", "DESK-FOCUS-ID", "DESK-MINIMIZE-ID", "DESK-RESTORE", "DESK-FULLFRAME!", "DESK-TOGGLE-VH", "DESK-SANDBOX-CONFIGURE", "SBOX-CAPABILITY-COMPONENT", "org.akashic.net.external-io", "org.akashic.runtime.registry", "org.akashic.runtime.context", "org.akashic.runtime.resource-registry", "org.akashic.interop.request-bus", "org.akashic.interop.scheduled-dispatch", "org.akashic.interop.run-authority", "org.akashic.interop.endpoint"]}
       ],
       "not_applicable": {"providers": "Desk composes and retains provider sources for child applets, but it is a host/product composition rather than a selectable domain provider."},
       "behaviors": [
@@ -589,7 +589,7 @@
           "id": "desk.workspace-surface",
           "coverage": "covered",
           "facets": ["actions", "journeys"],
-          "preserve": ["Alt+1..9 focus, Alt+Tab cycling, Alt+M minimize, Alt+R restore, Alt+F full frame, Alt+L layout, Alt+W close, Alt+H launcher and Alt+A/Ctrl+Space Agent composer", "Dynamic vertical/horizontal tiling, focus, minimize/restore, full-frame, taskbar pointer activation and focus-before-child pointer delivery", "Terminal resize preserves child state and leaves one exact live taskbar projection"],
+          "preserve": ["Alt+1..9 focus, Alt+Tab cycling, Alt+M minimize, Alt+R restore, Alt+F full frame, Alt+L layout, Alt+W close, Alt+H launcher and Alt+A/Ctrl+Space quick prompt of the resident the Practice gives the prompt role", "Dynamic vertical/horizontal tiling, focus, minimize/restore, full-frame, taskbar pointer activation and focus-before-child pointer delivery", "Terminal resize preserves child state and leaves one exact live taskbar projection"],
           "evidence": ["profile:desktop", "driver:local_testing/test_applet_close.py", "driver:local_testing/test_desk_host_characterization.py"]
         },
         {

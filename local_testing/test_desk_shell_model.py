@@ -87,7 +87,7 @@ CREATE _dh-press 24 ALLOT
     \ Prompt paint owns the taskbar row and removes its hit targets.  The
     \ model carries the prompt as its TEXT field across the screen, as the
     \ paint left it: a value too long for the row scrolled the same way.
-    S" Ask:" _dh-long-title 100 _DESK-AGENT-PROMPT @ PRM-SHOW
+    S" Ask:" _dh-long-title 100 _DESK-PROMPT @ PRM-SHOW
     _dh-desk @ DESK-PAINT-CB
     _dh-model @ SHM.FLAGS @ SHM-F-TASKBAR-HIDDEN AND 0<> _dh-assert
     SCR-H 1- 0 _dh-model @ SHM-HIT 0= _dh-assert
@@ -96,29 +96,36 @@ CREATE _dh-press 24 ALLOT
     DUP UFLD-WIDTH@ SCR-W = _dh-assert
     DUP UFLD-SCROLL-OFFSET + @ 0> _dh-assert
     UFLD-LABEL@ S" Ask:" STR-STR= _dh-assert
-    _dh-field 4096 _DESK-AGENT-PROMPT @ PRM-FIELD-CAPTURE UFLD-S-OK = _dh-assert
+    _dh-field 4096 _DESK-PROMPT @ PRM-FIELD-CAPTURE UFLD-S-OK = _dh-assert
     _dh-field SWAP _dh-model @ SHM-PROMPT@ COMPARE 0= _dh-assert
     \ Closed, as Escape closes it, it leaves the model and holds no memory.
-    _DESK-AGENT-PROMPT @ DUP PRM-HIDE _DESK-AGENT-PROMPT-CANCEL
-    _DESK-AGENT-PROMPT @ _PRM-O-INPUT + @ INP-BUFFER@ 0= _dh-assert 0= _dh-assert
+    _DESK-PROMPT @ DUP PRM-HIDE _DESK-PROMPT-CANCEL
+    _DESK-PROMPT @ _PRM-O-INPUT + @ INP-BUFFER@ 0= _dh-assert 0= _dh-assert
     _dh-desk @ DESK-PAINT-CB
     _dh-model @ SHM.PROMPT-U @ 0= _dh-assert
 
-    \ With the taskbar back, Desk's agent state goes in the model as a status
-    \ field where the paint put it, after every string: its label's slot is
-    \ the cells of "[Agent: ", its value's the rest, up to the closing
-    \ bracket.  The prompt took it out while it held the row.
+    \ With nothing to say, Desk shows no status field.  With the taskbar
+    \ back, Desk's status field goes in the model where the paint put it,
+    \ after every string: its label's slot is the cells of "[Practice: ",
+    \ its value's the rest, up to the closing bracket; here it is Desk's
+    \ own warning that a resident did not open.  The prompt took it out
+    \ while it held the row.
+    _dh-model @ SHM-STATUS@ NIP 0= _dh-assert
+    1 _DESK-RESIDENTS-SHORT !
+    _dh-desk @ DESK-PAINT-CB
     _dh-model @ SHM-STATUS@ DUP 0<> _dh-assert OVER USF-BYTES@ = _dh-assert
-    DUP USF-LABEL@ S" Agent" STR-STR= _dh-assert
-    DUP USF-VALUE@ _DAGS-VA @ _DAGS-VU @ STR-STR= _dh-assert
-    DUP USF-SEVERITY@ _DAGS-SEVERITY @ = _dh-assert
-    DUP USF-LABEL-COLS@ 8 = _dh-assert
-    USF-WIDTH@ DUP _DAGS-VU @ 9 + = _dh-assert
+    DUP USF-LABEL@ S" Practice" STR-STR= _dh-assert
+    DUP USF-VALUE@ _DSF-VA @ _DSF-VU @ STR-STR= _dh-assert
+    DUP USF-SEVERITY@ _DSF-SEVERITY @ = _dh-assert
+    DUP USF-LABEL-COLS@ 11 = _dh-assert
+    USF-WIDTH@ DUP _DSF-VU @ 12 + = _dh-assert
     SCR-W SWAP - 1- _dh-model @ SHM.STATUS-COL @ = _dh-assert
     _dh-model @ SHM.STATUS-ROW @ SCR-H 1- = _dh-assert
     SCR-H 1- _dh-model @ SHM.STATUS-COL @ SCR-GET CELL-CP@ 91 = _dh-assert
-    SCR-H 1- _dh-model @ SHM.STATUS-COL @ 8 + SCR-GET CELL-CP@
-        _DAGS-VA @ C@ = _dh-assert
+    SCR-H 1- _dh-model @ SHM.STATUS-COL @ 11 + SCR-GET CELL-CP@
+        _DSF-VA @ C@ = _dh-assert
+    \ The taskbar's entries end clear of it.
+    _dh-model @ SHM.END-COL @ _dh-model @ SHM.STATUS-COL @ < _dh-assert
 
     \ The app shell's notice, while the paint shows one, goes in the model as
     \ its UDLG notice where the paint put it, after Desk's prompt while that
@@ -132,22 +139,23 @@ CREATE _dh-press 24 ALLOT
     ASHELL-NOTICE-ROOT 2DROP
     _dh-model @ SHM.NOTICE-COL @ = _dh-assert
     DUP SCR-H 1- = _dh-assert _dh-model @ SHM.NOTICE-ROW @ = _dh-assert
-    \ The agent state follows the notice.
+    \ The status field follows the notice.
     _dh-model @ SHM.NOTICE-OFF @ _dh-model @ SHM.NOTICE-U @ + 7 + -8 AND
         _dh-model @ SHM.STATUS-OFF @ = _dh-assert
-    S" Ask:" _dh-long-title 3 _DESK-AGENT-PROMPT @ PRM-SHOW
+    S" Ask:" _dh-long-title 3 _DESK-PROMPT @ PRM-SHOW
     _dh-desk @ DESK-PAINT-CB
     _dh-model @ SHM.PROMPT-U @ 0<> _dh-assert
     _dh-model @ SHM.STATUS-U @ 0= _dh-assert
     _dh-model @ SHM.PROMPT-OFF @ _dh-model @ SHM.PROMPT-U @ + 7 + -8 AND
         _dh-model @ SHM.NOTICE-OFF @ = _dh-assert
-    _DESK-AGENT-PROMPT @ DUP PRM-HIDE _DESK-AGENT-PROMPT-CANCEL
+    _DESK-PROMPT @ DUP PRM-HIDE _DESK-PROMPT-CANCEL
     \ The paints here have no flush, which would start the notice's time
     \ once its output had gone out; start it as that flush would.
     _ASHELL-TOAST-ARM
     MS@ 1- _ASHELL-TOAST-EXPIRY ! _ASHELL-TOAST-LATCH
     _dh-desk @ DESK-PAINT-CB
     _dh-model @ SHM.NOTICE-U @ 0= _dh-assert
+    0 _DESK-RESIDENTS-SHORT !
 
     \ A title too long for the model's bank grows the bank: the whole title
     \ is published. Restore descriptors before continuing.

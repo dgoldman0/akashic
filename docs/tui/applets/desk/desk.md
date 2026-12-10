@@ -218,15 +218,22 @@ focuses that exact slot and restores it first if minimized.  The one-cell
 separators between labels are inert.  This does not yet make pinned catalog
 entries pointer-launchable; their keyboard/launcher behavior is unchanged.
 
-The taskbar's right end shows the Agent's state, such as `[Agent: ready]`,
-one cell before the row's edge when the entries leave room for it: `ready`,
-`working`, `review` while a request waits for approval, `offline`, `error`,
-`cancelled` or `expired`; `unavailable` without a runtime and `history
-error` when its store failed; and `[Practice: recovery]` or `[Practice:
-fallback]` while the Practice is in recovery or fallback.  Desk's shell
-model carries it as a status field with a severity for each state, so a
-renderer that draws status fields shows it as one
-([shell model](../../shell-model.md)).
+The taskbar's right end shows Desk's status field, `[label: value]`, one
+cell before the row's edge. Desk's own warnings about the Practice come
+first: `[Practice: recovery]` or `[Practice: fallback]` while the Practice
+is in recovery or fallback, and `[Practice: policy]`, `[Practice:
+manifest]` or `[Practice: resident]` when the policy or the manifest the
+head pins is missing or damaged, or a resident that should run did not
+open. Otherwise the field is the one the
+[resident](../../../runtime/resident.md) the Practice gives the status role
+publishes, if any: in the development Practice the Agent's, such as
+`[Agent: ready]`, with `working`, `review` while a request waits for
+approval, `offline`, `error`, `cancelled` or `expired`, and `history error`
+when its store failed. Desk keeps the field's room before it lays out the
+taskbar's entries, which end one cell clear of it, so a row too full for
+every entry still shows the field. Desk's shell model carries it as a
+status field with its severity, so a renderer that draws status fields
+shows it as one ([shell model](../../shell-model.md)).
 
 `Alt+H` opens a non-blocking modal over the desktop.  It lists every catalog
 row and its status.  Up/Down, PgUp/PgDn, Home/End select; Enter focuses an
@@ -337,7 +344,7 @@ own callbacks.
 
 - **Module access.** When a component asks to use a module revision through
   `org.akashic.sandbox/authorize`, the next tick opens this prompt, unless
-  another overlay is open or the user is typing to the Agent. It names the
+  another overlay is open or the user is typing in Desk's prompt. It names the
   component, the module and the revision. Refuse is the first choice, so
   Enter alone refuses, and Esc refuses too; Allow records the grant for the
   current Practice. The prompt answers only the request it shows: if that
@@ -353,33 +360,41 @@ A screen's question, status line and fields are built in blocks that grow to
 fit what they say; one memory cannot hold reads "(not enough memory to show
 this)" rather than a text cut short.
 
-## Desk-hosted Agent composition
+## The agent principal's authority
 
-Desk constructs, retains, and tears down the shared Agent composition for its
-activation: a host-retained provider source, an Agent-runtime instance, the
-scoped tool gateway, and the visible access profile. The Agent domain owns run,
-thread, provider-neutral execution, tool/review-ledger, and Mandate semantics;
-Desk owns the host lifecycle and policy composition, not those records. The
-composition starts with the exact `Chat only` preset. `Practice read only`
-adds bounded observations from trusted built-in applet instances, while
-`Practice assist` also adds fixed local operations that always require review.
-`Practice Library Burrow` keeps Assist's rows except the sandbox module rows,
-adds reviewed Streams burrow create, start, and stop operations, and raises the
-per-run tool budget from 8 to 12.
-Each scoped run receives a freshly compiled Practice Mandate; the selected
-profile is policy input and is not itself authority.
+Desk builds no part of the Agent. The Agent's
+[resident](../../../runtime/resident.md)
+(`tui/applets/agent/resident.f`) keeps its provider source, runtime,
+conversation store, tool gateway and scheduled-run dispatcher while Desk
+runs, and lends them to the Agent's lens. Desk keeps what only it knows:
+the trusted built-in descriptors, the live instances, the focused slot and
+the activation's Context. It compiles an agent's run authority through its
+authority service (`interop/run-authority.f`), which it lends, as
+`org.akashic.interop.run-authority`, to the component the Practice's policy
+names as its agent principal, only while it has the policy the head pins
+and the Practice is not in recovery.
 
-Desk compiles those facets through its authority service
-(`interop/run-authority.f`) from the policy the Practice's head pins
-(`runtime/practice-policy.f`), not from component registration or registry
-enumeration. The service fills and checks the runtime's access profile from
-the policy's presets, and compiles each run's frozen authority: a child of the
-Practice's Context, a Mandate of the preset's budgets, and a facet allocated
-for the operations the preset reaches. The Agent wraps them in its own run
-record (`AMRUN-FROM-AUTHORITY`); Desk never builds it. The development
-Practice's matrix is 0 rows for Chat, 13 bounded observations for Read, 23
-rows for Assist, and 24 rows for Library Burrow. Assist and Library Burrow
-include `org.akashic.sandbox/test`, which runs sandbox source with no effects.
+The service compiles from the policy (`runtime/practice-policy.f`), not
+from component registration or registry enumeration. It fills and checks
+the runtime's access profile from the policy's presets, and compiles each
+run's frozen authority: a child of the Practice's Context, a Mandate of
+the preset's budgets, and a facet allocated for the operations the preset
+reaches. The Agent wraps them in its own run record
+(`AMRUN-FROM-AUTHORITY`); Desk never builds it. The service also hands out
+two things only Desk knows: Desk's own registered instance, as which the
+Agent's tool requests go out, so a capability that looks its caller up
+finds it; and the instance focus is on, which an operation binds first.
+The development Practice starts the runtime in `Chat only`; `Practice read
+only` adds bounded observations from trusted built-in applet instances,
+while `Practice assist` also adds fixed local operations that always
+require review. `Practice Library Burrow` keeps Assist's rows except the
+sandbox module rows, adds reviewed Streams burrow create, start, and stop
+operations, and raises the per-run tool budget from 8 to 12. Each scoped
+run receives a freshly compiled Practice Mandate; the selected profile is
+policy input and is not itself authority. The development Practice's matrix
+is 0 rows for Chat, 13 bounded observations for Read, 23 rows for Assist,
+and 24 rows for Library Burrow. Assist and Library Burrow include
+`org.akashic.sandbox/test`, which runs sandbox source with no effects.
 Assist also includes `org.akashic.sandbox/install`, a reviewed commit, and
 `org.akashic.sandbox/invoke`; Library Burrow's rows leave them out, a choice
 the release plan's configurations will revisit now that a facet takes the
@@ -388,24 +403,12 @@ built-in descriptor, a live instance and matching operation effects, so a
 smaller Desk composition receives only its live subset. Library query/read
 and all destructive or external effects remain outside every preset, and the
 policy's validator refuses destructive and external effects in any policy.
-Without a policy the head pins, Desk gives the runtime no tool gateway: the
-Agent chats, with no tools, and the status field reads `[Practice: policy]`.
+Without a policy the head pins, Desk lends no authority service: the
+Agent's resident makes no tool gateway, the Agent chats, with no tools, and
+the status field reads `[Practice: policy]`.
 
-The Agent borrows the composition through the Desk interoperability
-endpoint. Desk lends these services to the Agent alone (see
-[Lending services](#lending-services)):
-
-| Service ID | Value |
-|------------|-------|
-| `org.akashic.agent.runtime` | Shared Agent runtime |
-| `org.akashic.agent.tool-gateway` | Shared scoped tool gateway |
-| `org.akashic.agent.provider-source` | Host-retained provider source |
-| `org.akashic.agent.access-profile` | Current immutable profile descriptor |
-| `org.akashic.agent.dispatch` | The Agent's scheduled-run dispatcher, while it is open (see [Desk-hosted scheduled runs](#desk-hosted-scheduled-runs)) |
-
-The source remains host-retained; the Agent must not free it. A preset change
-is rejected while a run or review is active, and the runtime freezes the
-compiled facet for the duration of each accepted run.
+A preset change is rejected while a run or review is active, and the
+runtime freezes the compiled facet for the duration of each accepted run.
 
 ## Recovery
 
@@ -414,11 +417,11 @@ enters recovery and narrows every place of its set to read-only
 ([places](../../../utils/fs/places.md)). Desk then composes as it does
 otherwise: it opens its stores over the read-only places and starts the
 applets it was asked to start, and each store that cannot write says why.
-Three parts stay off. Desk builds no Agent runtime, provider or tool
-gateway; it opens no [resident](../../../runtime/resident.md) that needs a
-Practice, as Daybook's does; and `DESK-TRY-LAUNCH` refuses an applet whose
-component is the Agent, or whose component's resident needs a Practice, with
-`DESK-LAUNCH-E-RECOVERY` (-1420); and it binds no sandbox capability. Its
+Two parts stay off. Desk opens no [resident](../../../runtime/resident.md)
+that needs a Practice, as the Agent's and Daybook's do, and lends no
+authority service; and `DESK-TRY-LAUNCH` refuses an applet whose
+component's resident needs a Practice with `DESK-LAUNCH-E-RECOVERY`
+(-1420); and it binds no sandbox capability. Its
 applet catalog activates read-only, serving the rows it holds and its
 built-ins and keeping nothing new, so an applet Desk was queued to start
 runs from its queue without a row, and the launcher reads "catalog
@@ -528,25 +531,27 @@ Pad sessions coordinate through one Daybook owner by convention. Desk hosts
 the resident that runs that owner and routes its offer, but does not acquire
 its data or semantic authority.
 
-## Desk-hosted scheduled runs
+## Desk's schedule broker
 
-A Daybook schedule may run the Agent. Desk hosts the two pieces that do
-it, in its component state, once the Agent runtime exists:
-- the Agent's [dispatcher](../agent/dispatch.md), over that runtime, with
-  its run store in the folder `/agent-runs` of the Agent's home, a file
-  for each run;
-- the [schedule broker](schedule-broker.md), over the Practice's
-  permissions at `/schedule-perms.bin` in Desk's home, with the dispatcher as its
-  [handler of Agent runs](schedule-broker.md#the-agent-as-the-handler-of-agent-runs).
+A Daybook schedule may run the Agent. Desk keeps the
+[schedule broker](schedule-broker.md), over the Practice's permissions at
+`/schedule-perms.bin` in Desk's home, in its component state. A resident
+registers its component's handler of an action through its activation
+record's handler word (`RES-HANDLER!`), and Desk registers it with the
+broker only when the Practice's policy names that component for the action
+(`PPOL-HANDLERS`), refusing it otherwise. The Agent's resident opens the
+Agent's [dispatcher](../agent/dispatch.md), with its run store in the
+folder `/agent-runs` of the Agent's home, and registers it as the
+[handler of Agent runs](schedule-broker.md#the-agent-as-the-handler-of-agent-runs).
 
 Desk lends the broker's client, `org.akashic.interop.scheduled-dispatch`,
 to the components the Practice's policy names as sources of scheduled work.
 Daybook's resident takes it for Daybook's automation service, through which
 Daybook asks for approvals, hands runs over, and follows them, and gives
-the client Daybook's label for a schedule. A store either piece cannot use
-still opens, and says why. In recovery there is no Practice, so the broker
-does not open, Daybook's resident does not either, and scheduled runs are
-unavailable.
+the client Daybook's label for a schedule. A store the broker or the
+dispatcher cannot use still opens, and says why. In recovery there is no
+Practice, so the broker does not open, neither resident does, and
+scheduled runs are unavailable.
 
 A run may read one exact version of a document. Desk keeps a
 [resource owner directory](../../../interop/resource-owners.md) in which
@@ -561,18 +566,22 @@ restores. Its INIT publishes the owner before the launch returns, so
 nothing waits on a timer. Alt+ the slot's number, or a press on its label,
 restores it.
 
-Each Desk tick pumps the dispatcher right after the Agent runtime, so it
-takes the end of the run the runtime advanced, then ticks the residents,
-Daybook's service among them, and then the broker, which starts the next
-waiting run once the Agent is idle; Daybook's service sees what the broker
-did on its next look, at most one tick later. Desk lends the dispatcher to
-the Agent alone, as `org.akashic.agent.dispatch`, for its scheduled runs
-view.
+Each Desk tick ticks the residents in the manifest's order, and then the
+broker. The Agent's resident pumps its runtime and then its dispatcher,
+which takes the end of the run the runtime advanced; Daybook's runs its
+service; and the broker then starts the next waiting run once the Agent
+is idle. Daybook's service sees what the broker did on its next look, at
+most one tick later. The Agent's resident lends the dispatcher to the
+Agent's lens alone, as `org.akashic.agent.dispatch`, for its scheduled
+runs view.
 
-During dispatch-quiesced teardown, while the runtime is still there, Desk
-closes the broker, which cancels the runs in flight, and the dispatcher,
-which records how the current run ended, and then the residents: Daybook's
-gives the client back as it closes.
+During dispatch-quiesced teardown Desk closes the broker first, which
+cancels the runs in flight while the Agent's resident, whose dispatcher
+runs them, is still open, and then the residents in reverse order: the
+Agent's withdraws its handler, which the closed broker ignores, and records
+how the current run ended; Daybook's gives the client back. The broker
+frees each run's child Context once the dispatcher's run record gives it
+back as the run ends, after the broker has closed as well as before.
 
 ### Schedule screens
 
@@ -784,12 +793,18 @@ built-in descriptor of the component the service belongs to, or of a
 component a rule lends it to. The trusted descriptor is the one
 `_DESK-TRUSTED-COMP` finds, never a descriptor that only claims the id, and
 a rule that names a component with no trusted built-in lends to nobody:
-- `org.akashic.agent.*` belong to `org.akashic.agent`;
+- `org.akashic.agent.*`, the Agent's resident's exports, belong to
+  `org.akashic.agent`;
 - `org.akashic.daybook.automations` belongs to `org.akashic.daybook`;
 - `org.akashic.runtime.resource-owners` is Desk's own, lent by rule to
   `org.akashic.library.applet`;
 - `org.akashic.atproto.account` is Desk's own, lent by rule to
-  `org.akashic.streams`.
+  `org.akashic.streams`;
+- `org.akashic.interop.scheduled-dispatch`, the broker's client, is Desk's
+  own, lent by rule to the sources of scheduled work the Practice's policy
+  names;
+- `org.akashic.interop.run-authority`, the authority service, is Desk's
+  own, lent by rule to the agent principal the Practice's policy names.
 
 A rule names a service by its ID and holds while the entry comes and goes.
 The rules grow with what they hold, as the registry does.
@@ -849,9 +864,6 @@ A sample config template is provided in
 | Word | Stack | Description |
 |------|-------|-------------|
 | `DESK-LOAD-CONFIG` | `( addr len -- )` | Load appearance/theme TOML. |
-| `DESK-AGENT-SOURCE!` | `( source -- )` | Transfer a provider source to Desk before run. Replacing a pending source frees the old one. |
-| `DESK-AGENT-ACCESS-PRESET!` | `( preset -- status )` | Select one exact built-in Agent access preset; active runs and reviews reject changes. |
-| `DESK-AGENT-ACCESS` | `( -- profile\|0 )` | Borrow the current Desk-owned immutable access profile. |
 
 ### Startup
 
@@ -888,6 +900,7 @@ All shortcuts require **Alt** modifier:
 | Alt+L | Toggle V/H tiling preference |
 | Alt+W | Close focused slot |
 | Alt+H | Open the selectable catalog launcher |
+| Ctrl+Space, Alt+A | Open Desk's quick prompt for the resident the Practice gives the prompt role, the Agent's in the development Practice; the resident says why when it cannot take a prompt yet |
 | Alt+S | Open the sandbox module inspector |
 | Alt+P | Open the scheduled run permissions |
 | Alt+K | Open the keyring: set up, unlock, lock, change its passphrase or start over |
@@ -1027,7 +1040,6 @@ and does not require an applet-specific seam.
 Under `[DEFINED] GUARDED`: `DESK-FOCUS-ID`,
 `DESK-MINIMIZE-ID`, `DESK-RESTORE`, `DESK-FULLFRAME!`,
 `DESK-TOGGLE-VH`, `DESK-RELAYOUT`, `DESK-SLOT-COUNT`, `DESK-VCOUNT`,
-`DESK-AGENT-SOURCE!`, `DESK-AGENT-ACCESS-PRESET!`, `DESK-AGENT-ACCESS`,
 `DESK-PRACTICE`, `DESK-CONTEXT`, and `DESK-RECOVERY?`.
 
 `DESK-RUN`, `DESK-LAUNCH`, `DESK-TRY-LAUNCH`, `DESK-CLOSE-ID`, and

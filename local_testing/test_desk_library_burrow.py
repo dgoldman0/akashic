@@ -317,7 +317,10 @@ def _assert_static_contracts() -> None:
     assert 'S" Review required"' in agent
     assert fixture_code.count("DESK-QUEUE-LAUNCH") == 3
     assert "AAP-PRESET-PRACTICE-LIBRARY-BURROW" in fixture_code
-    assert "DESK-AGENT-ACCESS-PRESET!" in fixture_code
+    assert "AAP-PRESET-PRACTICE-LIBRARY-BURROW AGENT-ACCESS-PRESET!" in " ".join(
+        fixture_code.split()
+    )
+    assert "DESK-AGENT" not in fixture_code
     assert CONFIGURED_MARKER in fixture
     assert AGENT_PASS_MARKER in fixture
     assert OUTER_QUIT_MARKER in fixture

@@ -267,7 +267,7 @@ def test_the_agent_offers_its_providers_as_a_choice(tmp_path):
     assert roots[-2:] == ("tui/applets/agent/providers/anthropic/source.f",
                           "tui/applets/agent/providers/openai/source.f")
     boot = desktop_autoexec(DESK_APPLETS, rich=True, providers=("anthropic", "openai"))
-    assert "APCH-SOURCE-NEW" in boot and "R> DESK-AGENT-SOURCE! ;" in boot
+    assert "APCH-SOURCE-NEW" in boot and "R> AGENT-SOURCE! ;" in boot
     assert boot.index('S" Anthropic" ANTHROPIC-SOURCE-NEW') < boot.index(
         'S" OpenAI" OPENAI-SOURCE-NEW')
     assert "SCRIPTED-SOURCE-NEW" not in boot

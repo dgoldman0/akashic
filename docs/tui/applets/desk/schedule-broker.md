@@ -63,8 +63,10 @@ loop.
 `SBRK-HANDLER+ ( action handler owner broker -- status )` registers a
 handler record for a scheduled action, on behalf of `owner`, which alone
 may withdraw it; the same owner registering again replaces its handler.
-Desk registers one only for the component its Practice names for the
-action. It answers in `SDSP-S-` statuses:
+Desk registers one, with the component's trusted descriptor as its owner,
+only for the resident of the component its Practice names for the action
+([resident.md](../../../runtime/resident.md)). It answers in `SDSP-S-`
+statuses:
 
 | Answer | When |
 |---|---|
@@ -91,10 +93,10 @@ action has no handler cannot start.
 
 ### The Agent as the handler of Agent runs
 
-`akashic/tui/applets/desk/schedule-agent.f` (`DSAG-`) fills the handler of
-Agent runs: `DSAG-HANDLER-INIT ( dispatch handler -- )` makes the Agent's
-[dispatcher](../agent/dispatch.md) its context, and the dispatcher's own
-words its words. Each has the stack the broker gives its handler's word:
+The Agent's [dispatcher](../agent/dispatch.md) fills its own handler of
+Agent runs: `ADISP-HANDLER-INIT ( dispatch handler -- )` makes the
+dispatcher its context, and the dispatcher's own words its words. Each has
+the stack the broker gives its handler's word:
 
 | Handler word | The dispatcher's |
 |---|---|
@@ -107,7 +109,12 @@ words its words. Each has the stack the broker gives its handler's word:
 
 `ADISP-START-UNDER` wraps the authority in the Agent's own run record,
 which borrows the broker's child Context and gives it back through the
-broker's release word once the run has ended.
+broker's release word once the run has ended. The Agent's
+[resident](../../../runtime/resident.md) registers the handler through
+its activation record (`RES-HANDLER!`) as it opens, and withdraws it as it
+closes; Desk registers it with the broker, under the Agent's trusted
+component descriptor as its owner, only when the Practice's policy names
+the Agent for Agent runs.
 
 ## The client
 
@@ -314,7 +321,7 @@ run has ended. The suite checks:
   broker closed.
 
 `local_testing/test_desk_schedule_agent.py` joins the broker to the
-Agent's real dispatcher through `DSAG-HANDLER-INIT`, over a real runtime
+Agent's real dispatcher through `ADISP-HANDLER-INIT`, over a real runtime
 and scripted provider, and asks and hands over through the client, as
 Daybook does: a run approved, started and followed to its end, whose
 child Context comes back to the broker as it ends; the model list; why a

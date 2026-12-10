@@ -114,8 +114,8 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     assert check_report(report, policy) == []
     expected_summary = {
         "module_count": 778,
-        "resolved_require_occurrence_count": 2853,
-        "unique_resolved_edge_count": 2853,
+        "resolved_require_occurrence_count": 2862,
+        "unique_resolved_edge_count": 2862,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -221,18 +221,9 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
 
 def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     policy = _policy()
-    assert policy["public_applet_seams"] == [
-        {
-            "from": "tui/applets/desk/schedule-agent.f",
-            "to": "tui/applets/agent/service.f",
-            "purpose": (
-                "Desk's schedule broker gets the Agent's scheduled-run "
-                "dispatcher as its handler, through the one public Agent "
-                "composition seam: the dispatcher's own words start, follow "
-                "and cancel runs, list the models and vet approvals."
-            ),
-        },
-    ]
+    # Desk imports no applet: its broker hands runs to the handlers residents
+    # register, and the Agent's dispatcher fills its own handler.
+    assert policy["public_applet_seams"] == []
     run_authority = classify_module("interop/run-authority.f", policy)
     access_profile = classify_module("interop/access-profile.f", policy)
     agent_service = classify_module("tui/applets/agent/service.f", policy)
@@ -487,11 +478,6 @@ def test_l9_desk_keeps_the_exact_service_namespace() -> None:
     service_ids = tuple(re.findall(r'S" ([^"]+)"', setup))
     assert service_ids == (
         "org.akashic.net.external-io",
-        "org.akashic.agent.runtime",
-        "org.akashic.agent.tool-gateway",
-        "org.akashic.agent.provider-source",
-        "org.akashic.agent.access-profile",
-        "org.akashic.agent.dispatch",
         "org.akashic.runtime.registry",
         "org.akashic.runtime.context",
         "org.akashic.runtime.resource-registry",
@@ -502,13 +488,20 @@ def test_l9_desk_keeps_the_exact_service_namespace() -> None:
         "org.akashic.fs.places",
         "org.akashic.atproto.account",
     )
-    # The broker's client, named once for the entry and its lending rules;
-    # Daybook's services are its resident's exports, not Desk's.
+    # The broker's client and the authority service, each named once for
+    # the entry and its lending rules; the Agent's and Daybook's services
+    # are their residents' exports, not Desk's.
     assert "_DESK-SCHEDULE-CLIENT$ _DESK-OWN" in setup
     assert (
         ': _DESK-SCHEDULE-CLIENT$  ( -- a u ) '
         'S" org.akashic.interop.scheduled-dispatch" ;'
     ) in desk
+    assert "_DESK-AUTHORITY$ _DESK-OWN" in setup
+    assert (
+        ': _DESK-AUTHORITY$  ( -- a u ) '
+        'S" org.akashic.interop.run-authority" ;'
+    ) in desk
+    assert "org.akashic.agent" not in desk
     assert "org.akashic.resource.daybook" not in desk
     assert "org.akashic.daybook.automations" not in desk
 

@@ -26,7 +26,7 @@ REQUIRE tui/applets/agent/providers/openai/source.f
 : USE-OPENAI  ( -- )
     OPENAI-SOURCE-NEW
     0<> ABORT" OpenAI source allocation failed"
-    DESK-AGENT-SOURCE! ;
+    AGENT-SOURCE! ;
 ```
 
 Call checked construction inside a colon definition; KDOS `ABORT"` is a

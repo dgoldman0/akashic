@@ -13203,7 +13203,7 @@ _DAYBOOK_AGENT_SOURCE_BOOT = (
     "    DUP _DFA-METADATA DROP AAUTH-STATE-READY OVER DFSRC.AUTH AAUTH.STATE !\n"
     "    ARSET-STATE-READY OVER DFSRC.SETTINGS ARSET.STATE !\n"
     "    0 OVER _DFS-MODEL-SELECT DROP\n"
-    "    DESK-AGENT-SOURCE! ;"
+    "    AGENT-SOURCE! ;"
 )
 _DAYBOOK_AGENT_APPLETS = (desk_applet("daybook"), desk_applet("agent"))
 PROFILES["desktop-daybook-agent"] = replace(
@@ -21058,7 +21058,7 @@ VARIABLE _dah-hrun
 : _boot-agent-source  ( -- )
     SCRIPTED-SOURCE-NEW 0<> ABORT" scripted source allocation failed"
     DUP ['] _dah-source-create SWAP APSOURCE.NEW-XT !
-    DESK-AGENT-SOURCE! ;
+    AGENT-SOURCE! ;
 """
 
 PROFILES["desktop-agent-hardening"] = Profile(
@@ -21097,7 +21097,7 @@ DESK-QUEUE-BUILTIN
         .replace(
             r''': _boot-agent-source  ( -- )
     SCRIPTED-SOURCE-NEW 0<> ABORT" scripted source allocation failed"
-    DESK-AGENT-SOURCE! ;''',
+    AGENT-SOURCE! ;''',
             _DESKTOP_AGENT_HARDENING_SOURCE.strip(),
             1,
         )
@@ -21183,9 +21183,9 @@ VARIABLE _dsb-poll-xt
 : _boot-agent-source  ( -- )
     SCRIPTED-SOURCE-NEW 0<> ABORT" scripted source allocation failed"
     DUP ['] _dsb-source-create SWAP APSOURCE.NEW-XT !
-    DESK-AGENT-SOURCE!
-    AAP-PRESET-PRACTICE-ASSIST DESK-AGENT-ACCESS-PRESET!
-        AAP-S-OK <> ABORT" Desk refused the Assist preset" ;
+    AGENT-SOURCE!
+    AAP-PRESET-PRACTICE-ASSIST AGENT-ACCESS-PRESET!
+        AAP-S-OK <> ABORT" The Agent refused the Assist preset" ;
 """
 
 # Desk and Agent alone, with the product sandbox.  The scripted provider
@@ -21483,7 +21483,9 @@ DESK-QUEUE-BUILTIN
 THEN
 ." [akashic] desktop exited" CR
 """,
-    ready_markers=("Streams", "[Agent: offline]"),
+    # Desk without the Agent shows no status field: the image holds no
+    # Agent, so its resident does not run.
+    ready_markers=("Streams",),
     stable_markers=("STREAMS", "Desk ☂ café"),
     linked=True,
     include_large_sample=False,
@@ -21709,7 +21711,7 @@ PROFILES["desktop-streams-vertical"] = Profile(
         )
     ),
     ready_markers=PROFILES["desktop-streams"].ready_markers,
-    stable_markers=("[Agent: offline]",),
+    stable_markers=("Streams",),
     linked=True,
     requires_network=True,
     include_large_sample=False,
@@ -25987,6 +25989,15 @@ def smoke(
                 step_budget=1_200_000_000,
                 wall_timeout=30.0,
             ):
+                # Desk keeps its status field's room on a taskbar row too
+                # full for every entry, so the Agent's resident's review
+                # state shows on it at this journey's 100 columns.
+                wait_screen(
+                    "[Agent: review]",
+                    "the taskbar did not show the Agent's review state",
+                    step_budget=400_000_000,
+                    wall_timeout=15.0,
+                )
                 review_views: list[str] = []
                 if not unlock_agent_review(
                     "structured local review did not unlock after all rows",
@@ -26014,9 +26025,7 @@ def smoke(
                     step_budget=800_000_000,
                     wall_timeout=20.0,
                 ):
-                    # The Agent's own state: Desk shows [Agent: ready] on
-                    # the taskbar only when its entries leave room, which
-                    # this journey's six applets do not.
+                    # The Agent's own state, in its lens.
                     wait_screen(
                         "Ready",
                         "approved scoped write did not return its tool result",
@@ -26071,7 +26080,11 @@ def smoke(
                     wall_timeout=25.0,
                 )
 
-            if compose("cancel scoped-hardening", "scoped cancellation probe"):
+            # The scripted provider keeps a run whose prompt names "linger"
+            # open until it is cancelled, so the Escape below meets an active
+            # run however the frames fall; a run that ends on its own can
+            # finish before a bare Escape is read.
+            if compose("cancel linger scoped-hardening", "scoped cancellation probe"):
                 if wait_screen_gone(
                     "Ask:",
                     "scoped cancellation probe did not leave the composer",
@@ -31239,13 +31252,10 @@ VARIABLE _dst-desk
 VARIABLE _dst-dynamic
 VARIABLE _dst-dev-policy
 
-CREATE _dst-runtime AGENT-RUNTIME-SIZE ALLOT
 CREATE _dst-registry 8 ALLOT
 CREATE _dst-context 8 ALLOT
 CREATE _dst-rreg 8 ALLOT
 CREATE _dst-bus 8 ALLOT
-CREATE _dst-source 8 ALLOT
-CREATE _dst-gateway 8 ALLOT
 CREATE _dst-policy-raw SBOX-LIMITS-SIZE 7 + ALLOT
 CREATE _dst-partial-raw SBOX-LIMITS-SIZE 7 + ALLOT
 
@@ -31328,16 +31338,22 @@ VARIABLE _dst-impostor
 : _dst-add-ok  ( id-a id-u -- )
     ['] _dst-value@ _DESK-SERVICE-SHARED+ _DSS-S-OK = _dst-assert ;
 
+\ The Agent's runtime and dispatcher are its resident's exports, which
+\ Desk enters only while the resident runs, and Desk names none of them.
+: _dst-agent-ids-absent  ( -- )
+    S" org.akashic.agent.runtime" _DESK-SERVICE-FIND 0= _dst-assert
+    S" org.akashic.agent.tool-gateway" _DESK-SERVICE-FIND 0= _dst-assert
+    S" org.akashic.agent.provider-source" _DESK-SERVICE-FIND 0= _dst-assert
+    S" org.akashic.agent.access-profile" _DESK-SERVICE-FIND 0= _dst-assert
+    S" org.akashic.agent.dispatch" _DESK-SERVICE-FIND 0= _dst-assert ;
+
 : _dst-production-ids  ( -- )
-    _DESK-SERVICE-COUNT @ 16 = _dst-assert
+    _DESK-SERVICE-COUNT @ 12 = _dst-assert
     S" org.akashic.net.external-io" _DESK-SERVICE-FIND 0<> _dst-assert
     \ The sandbox is a capability now, not a service.
     S" org.akashic.sandbox.pure-compute" _DESK-SERVICE-FIND 0= _dst-assert
-    S" org.akashic.agent.runtime" _DESK-SERVICE-FIND 0<> _dst-assert
-    S" org.akashic.agent.tool-gateway" _DESK-SERVICE-FIND 0<> _dst-assert
-    S" org.akashic.agent.provider-source" _DESK-SERVICE-FIND 0<> _dst-assert
-    S" org.akashic.agent.access-profile" _DESK-SERVICE-FIND 0<> _dst-assert
-    S" org.akashic.agent.dispatch" _DESK-SERVICE-FIND 0<> _dst-assert
+    _dst-agent-ids-absent
+    S" org.akashic.interop.run-authority" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.runtime.registry" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.runtime.context" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.runtime.resource-registry"
@@ -31362,16 +31378,12 @@ VARIABLE _dst-impostor
         _DESK-EXTERNAL-IO = _dst-assert
     S" org.akashic.sandbox.pure-compute" _dst-service
         0= _dst-assert
-    S" org.akashic.agent.runtime" _dst-agent-service
-        _dst-runtime = _dst-assert
-    S" org.akashic.agent.tool-gateway" _dst-agent-service
-        _dst-gateway = _dst-assert
-    S" org.akashic.agent.provider-source" _dst-agent-service
-        _dst-source = _dst-assert
-    S" org.akashic.agent.access-profile" _dst-agent-service
-        _dst-runtime ARUNTIME.ACCESS-PROFILE = _dst-assert
-    \ The fixture has not opened the dispatcher, so it lends nothing.
+    \ No Agent resident runs here, so the Agent finds none of its services.
+    S" org.akashic.agent.runtime" _dst-agent-service 0= _dst-assert
     S" org.akashic.agent.dispatch" _dst-agent-service 0= _dst-assert
+    \ Without the policy its head pins, Desk lends the authority service
+    \ to no one.
+    S" org.akashic.interop.run-authority" _dst-agent-service 0= _dst-assert
     S" org.akashic.runtime.registry" _dst-service
         _dst-registry = _dst-assert
     S" org.akashic.runtime.context" _dst-service
@@ -31398,54 +31410,16 @@ VARIABLE _dst-impostor
     _DESK-XIO-INIT XIO-S-OK = _dst-assert
     S" org.akashic.net.external-io" _dst-service
         _DESK-EXTERNAL-IO = _dst-assert
-
-    0 _DESK-AGENT-RUNTIME !
-    S" org.akashic.agent.runtime" _dst-agent-service 0= _dst-assert
-    S" org.akashic.agent.access-profile" _dst-agent-service 0= _dst-assert
-    _dst-runtime _DESK-AGENT-RUNTIME !
-    S" org.akashic.agent.runtime" _dst-agent-service
-        _dst-runtime = _dst-assert
-    S" org.akashic.agent.access-profile" _dst-agent-service
-        _dst-runtime ARUNTIME.ACCESS-PROFILE = _dst-assert
-
-    0 _DESK-TOOL-GATEWAY !
-    S" org.akashic.agent.tool-gateway" _dst-agent-service 0= _dst-assert
-    _dst-gateway _DESK-TOOL-GATEWAY !
-    S" org.akashic.agent.tool-gateway" _dst-agent-service
-        _dst-gateway = _dst-assert
-    0 _DESK-AGENT-SOURCE !
-    S" org.akashic.agent.provider-source" _dst-agent-service 0= _dst-assert
-    _dst-source _DESK-AGENT-SOURCE !
-    S" org.akashic.agent.provider-source" _dst-agent-service
-        _dst-source = _dst-assert
     \ The broker's client is there while the broker is: not here.
     S" org.akashic.interop.scheduled-dispatch" _DESK-SERVICE-FIND
         DUP 0<> _dst-assert
     _dst-daybook @ SWAP _DSS-CONTEXT + @
         _DESK-SBRK-CLIENT@ 0= _dst-assert ;
 
-\ The Agent's services go to the trusted Agent alone, the resource owners
-\ to the trusted Library alone, and the Bluesky account's sign-in to the
-\ trusted Streams alone; the shared runtime services go to any component.
+\ The resource owners go to the trusted Library alone, and the Bluesky
+\ account's sign-in to the trusted Streams alone; the shared runtime
+\ services go to any component.
 : _dst-lending  ( -- )
-    S" org.akashic.agent.runtime" _dst-desk @ CINST-SERVICE 0= _dst-assert
-    S" org.akashic.agent.runtime" _dst-daybook @ CINST-SERVICE 0= _dst-assert
-    S" org.akashic.agent.runtime" _dst-impostor @ CINST-SERVICE 0= _dst-assert
-    S" org.akashic.agent.tool-gateway" _dst-impostor @ CINST-SERVICE
-        0= _dst-assert
-    S" org.akashic.agent.provider-source" _dst-daybook @ CINST-SERVICE
-        0= _dst-assert
-    S" org.akashic.agent.access-profile" _dst-desk @ CINST-SERVICE
-        0= _dst-assert
-    _dst-runtime PLACES-DEFAULT PLSET-HOME _DESK-AGENT-DISPATCH ADISP-INIT
-        0= _dst-assert
-    S" org.akashic.agent.dispatch" _dst-agent @ CINST-SERVICE
-        _DESK-AGENT-DISPATCH = _dst-assert
-    S" org.akashic.agent.dispatch" _dst-daybook @ CINST-SERVICE 0= _dst-assert
-    S" org.akashic.agent.dispatch" _dst-impostor @ CINST-SERVICE 0= _dst-assert
-    S" org.akashic.agent.dispatch" _dst-desk @ CINST-SERVICE 0= _dst-assert
-    _DESK-AGENT-DISPATCH ADISP-FINI
-    S" org.akashic.agent.dispatch" _dst-agent @ CINST-SERVICE 0= _dst-assert
     S" org.akashic.runtime.resource-owners" _dst-library @ CINST-SERVICE
         _DESK-OWNERS = _dst-assert
     S" org.akashic.runtime.resource-owners" _dst-daybook @ CINST-SERVICE
@@ -31465,7 +31439,8 @@ VARIABLE _dst-impostor
     S" org.akashic.net.external-io" _dst-daybook @ CINST-SERVICE
         _DESK-EXTERNAL-IO = _dst-assert
     \ A lookup that names no caller gets only what any caller may.
-    S" org.akashic.agent.runtime" 0 _DESK-ENDPOINT IEND-SERVICE 0= _dst-assert
+    S" org.akashic.interop.run-authority" 0 _DESK-ENDPOINT IEND-SERVICE
+        0= _dst-assert
     S" org.akashic.runtime.registry" 0 _DESK-ENDPOINT IEND-SERVICE
         _dst-registry = _dst-assert ;
 
@@ -31482,7 +31457,8 @@ VARIABLE _dst-res-inst
 VARIABLE _dst-res-avail
 : _dst-res-open  ( activation state -- status )
     _dst-res-state ! _dst-res-act ! 1 _dst-res-opens +! _dst-res-answer @ ;
-: _dst-res-tick  ( state -- ) 1 SWAP +! ;
+\ It says it changed what Desk shows on its second tick.
+: _dst-res-tick  ( state -- changed? ) DUP 1 SWAP +! @ 2 = ;
 : _dst-res-close  ( state -- )
     _dst-res-state @ = _dst-assert 1 _dst-res-closes +! ;
 : _dst-res-get  ( caller context -- service ) NIP ;
@@ -31537,6 +31513,8 @@ CREATE _dst-res-app APP-DESC ALLOT
     _dst-res-act @ RACT.ROLES @ RES-ROLE-NOTICE = _dst-assert
     _dst-res-act @ RACT.HOST @ _DESK-CURRENT-STATE @ = _dst-assert
     _dst-res-act @ RACT.NOTICE-XT @ ['] _DESK-RESIDENT-NOTICE = _dst-assert
+    _dst-res-act @ RACT.FOCUS-XT @ ['] _DESK-RESIDENT-FOCUS = _dst-assert
+    _dst-res-act @ RACT.HANDLER-XT @ ['] _DESK-RESIDENT-HANDLER = _dst-assert
     _dst-res-instance CINST-DESC _dst-res-comp = _dst-assert
     _dst-res-instance CINST-STATE _dst-res-state @ = _dst-assert
     _dst-res-state @ 16 _dst-zero? _dst-assert
@@ -31552,7 +31530,7 @@ CREATE _dst-res-app APP-DESC ALLOT
     _dst-res-own$ _dst-agent @ CINST-SERVICE 0= _dst-assert
     _dst-res-own$ _dst-impostor @ CINST-SERVICE 0= _dst-assert
     _dst-res-own$ _dst-desk @ CINST-SERVICE 0= _dst-assert
-    _DESK-RESIDENTS-TICK _DESK-RESIDENTS-TICK
+    _DESK-RESIDENTS-TICK 0= _dst-assert _DESK-RESIDENTS-TICK _dst-assert
     _dst-res-state @ @ 2 = _dst-assert
     _DESK-RESIDENTS-CLOSE
     _dst-res-closes @ 1 = _dst-assert
@@ -31612,9 +31590,9 @@ CREATE _dst-res-app APP-DESC ALLOT
     _dst-res-own$ _DESK-SERVICE-
     \ Two residents did not open; the status field says so.
     _DESK-RESIDENTS-SHORT @ 2 = _dst-assert
-    _DESK-AGENT-VALUE
-    _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
-    _DAGS-VA @ _DAGS-VU @ S" resident" STR-STR= _dst-assert
+    _DESK-STATUS-VALUE
+    _DSF-LA @ _DSF-LU @ S" Practice" STR-STR= _dst-assert
+    _DSF-VA @ _DSF-VU @ S" resident" STR-STR= _dst-assert
     0 _DESK-RESIDENTS-SHORT !
     _DESK-RESIDENTS-CLOSE
     _DESK-SERVICE-TABLE-FINI
@@ -31651,7 +31629,7 @@ VARIABLE _dst-man
     _dst-dev-policy @ _DESK-PRACTICE-POLICY _PRST-RECORD + !
     PRECVFS-S-OK _DESK-POLICY-STATUS !
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-LENDING RTAB-COUNT@ 3 = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 4 = _dst-assert
     _dst-client$ _DESK-SERVICE-FIND
     DUP _dst-daybook @ SWAP _DESK-LENDS? _dst-assert
     DUP _dst-agent @ SWAP _DESK-LENDS? 0= _dst-assert
@@ -31659,9 +31637,76 @@ VARIABLE _dst-man
     _dst-desk @ SWAP _DESK-LENDS? 0= _dst-assert
     \ No broker runs here, so even a source gets no client.
     _dst-client$ _dst-daybook @ CINST-SERVICE 0= _dst-assert
+    \ The authority service goes to the agent principal alone, and only
+    \ while it is set up.
+    _DESK-AUTHORITY$ _DESK-SERVICE-FIND
+    DUP _dst-agent @ SWAP _DESK-LENDS? _dst-assert
+    DUP _dst-impostor @ SWAP _DESK-LENDS? 0= _dst-assert
+    DUP _dst-daybook @ SWAP _DESK-LENDS? 0= _dst-assert
+    _dst-desk @ SWAP _DESK-LENDS? 0= _dst-assert
+    _DESK-AUTHORITY$ _dst-agent @ CINST-SERVICE 0= _dst-assert
+    ['] _DESK-AUTH-PRESET ['] _DESK-AUTH-PROFILE? ['] _DESK-AUTH-COMPILE
+        _dst-desk @ _DESK-AUTH-SVC AUTHSVC-INIT
+    _DESK-AUTHORITY$ _dst-agent @ CINST-SERVICE _DESK-AUTH-SVC = _dst-assert
+    _DESK-AUTHORITY$ _dst-daybook @ CINST-SERVICE 0= _dst-assert
+    _DESK-AUTH-SVC AUTHSVC-SIZE 0 FILL
     0 _DESK-PRACTICE-POLICY _PRST-RECORD + !
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert ;
+
+\ A resident's handler of a scheduled action is registered only for the
+\ component the Practice's policy names for that action, and not while
+\ Desk has no broker.
+: _dst-handlers  ( -- )
+    _dst-dev-policy @ _DESK-PRACTICE-POLICY _PRST-RECORD + !
+    PRECVFS-S-OK _DESK-POLICY-STATUS !
+    SACT-AGENT-RUN S" org.akashic.agent" _DESK-POLICY-HANDLER? _dst-assert
+    SACT-AGENT-RUN S" org.akashic.daybook" _DESK-POLICY-HANDLER? 0= _dst-assert
+    SACT-REMINDER S" org.akashic.agent" _DESK-POLICY-HANDLER? 0= _dst-assert
+    0 _DESK-PRACTICE-POLICY _PRST-RECORD + !
+    SACT-AGENT-RUN S" org.akashic.agent" _DESK-POLICY-HANDLER? 0= _dst-assert
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    0 _dst-res-answer !
+    _dst-res-id$ 0 _DESK-RESIDENT-OPEN
+    SACT-AGENT-RUN 4242 _dst-res-act @ RES-HANDLER!
+        SDSP-S-UNAVAILABLE = _dst-assert
+    _DESK-RESIDENTS-CLOSE
+    _DESK-SERVICE-TABLE-FINI ;
+
+\ The shell roles: Desk shows the status field of the resident the
+\ manifest gives the status role, once its own warnings about the
+\ Practice are quiet, and of no other.
+: _dst-status-label$  ( -- a u ) S" Test" ;
+: _dst-status-value$  ( -- a u ) S" fine" ;
+: _dst-res-status  ( state -- la lu va vu severity flags )
+    DROP _dst-status-label$ _dst-status-value$ ASHELL-SEVERITY-INFO USF-F-VISIBLE ;
+: _dst-roles  ( -- )
+    ['] _dst-res-status _dst-res RES.STATUS-XT !
+    _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
+    0 _DESK-RESIDENTS-SHORT !
+    PRECVFS-S-OK _DESK-POLICY-STATUS ! PRECVFS-S-OK _DESK-MANIFEST-STATUS !
+    _dst-res-id$ RES-ROLE-NOTICE _DESK-RESIDENT-OPEN
+    RES-ROLE-STATUS _DESK-ROLE-RESIDENT 0= _dst-assert
+    RES-ROLE-NOTICE _DESK-ROLE-RESIDENT 0<> _dst-assert
+    _DESK-STATUS-VALUE _DSF-FLAGS @ 0= _dst-assert
+    RES-ROLE-STATUS _dst-res-act @ RES-ROLE? 0= _dst-assert
+    _DESK-RESIDENTS-CLOSE
+    _dst-res-id$ RES-ROLE-STATUS _DESK-RESIDENT-OPEN
+    RES-ROLE-STATUS _DESK-ROLE-RESIDENT 0<> _dst-assert
+    _DESK-STATUS-VALUE
+    _DSF-LA @ _DSF-LU @ _dst-status-label$ STR-STR= _dst-assert
+    _DSF-VA @ _DSF-VU @ _dst-status-value$ STR-STR= _dst-assert
+    _DSF-FLAGS @ USF-F-VISIBLE = _dst-assert
+    _DSF-SEVERITY @ ASHELL-SEVERITY-INFO = _dst-assert
+    \ Without the focus role, asking for focus does nothing.
+    _dst-res-act @ RES-FOCUS
+    \ A Practice warning comes first.
+    1 _DESK-RESIDENTS-SHORT ! _DESK-STATUS-VALUE
+    _DSF-VA @ _DSF-VU @ S" resident" STR-STR= _dst-assert
+    0 _DESK-RESIDENTS-SHORT !
+    _DESK-RESIDENTS-CLOSE
+    0 _dst-res RES.STATUS-XT !
+    _DESK-SERVICE-TABLE-FINI ;
 
 \ Only the trusted Library publishes Library's documents' owner: not a
 \ component that only claims Library's id, nor Library an owner Desk does
@@ -31785,31 +31830,32 @@ CREATE _dst-rule-service 8 ALLOT
         _DSS-S-OK = _dst-assert
     S" test.own" _dst-agent @ CINST-SERVICE _dst-rule-service = _dst-assert ;
 
-\ Without the policy its head pins, Desk says so where its Agent's state
-\ shows, and has no policy to give.
+\ Without the policy its head pins, Desk says so in its status field, and
+\ has no policy to give.
 : _dst-policy-status  ( -- )
     PRECVFS-S-MISSING _DESK-POLICY-STATUS !
-    _DESK-AGENT-VALUE
-    _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
-    _DAGS-VA @ _DAGS-VU @ S" policy" STR-STR= _dst-assert
+    _DESK-STATUS-VALUE
+    _DSF-LA @ _DSF-LU @ S" Practice" STR-STR= _dst-assert
+    _DSF-VA @ _DSF-VU @ S" policy" STR-STR= _dst-assert
     DESK-PRACTICE-POLICY 0= _dst-assert
     PRECVFS-S-NONE _DESK-POLICY-STATUS !
-    _DESK-AGENT-VALUE
-    _DAGS-VA @ _DAGS-VU @ S" policy" STR-STR= _dst-assert
+    _DESK-STATUS-VALUE
+    _DSF-VA @ _DSF-VU @ S" policy" STR-STR= _dst-assert
     PRECVFS-S-OK _DESK-POLICY-STATUS !
     \ Nor without the manifest the head pins, beside the policy.
     PRECVFS-S-MISSING _DESK-MANIFEST-STATUS !
-    _DESK-AGENT-VALUE
-    _DAGS-LA @ _DAGS-LU @ S" Practice" STR-STR= _dst-assert
-    _DAGS-VA @ _DAGS-VU @ S" manifest" STR-STR= _dst-assert
+    _DESK-STATUS-VALUE
+    _DSF-LA @ _DSF-LU @ S" Practice" STR-STR= _dst-assert
+    _DSF-VA @ _DSF-VU @ S" manifest" STR-STR= _dst-assert
     DESK-PRACTICE-MANIFEST 0= _dst-assert
     PRECVFS-S-OK _DESK-MANIFEST-STATUS !
-    _DESK-AGENT-VALUE
-    _DAGS-LA @ _DAGS-LU @ S" Agent" STR-STR= _dst-assert ;
+    \ With nothing to warn of and no resident with the status role, there
+    \ is no field.
+    _DESK-STATUS-VALUE _DSF-FLAGS @ 0= _dst-assert ;
 
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-SERVICE-COUNT @ 16 = _dst-assert
+    _DESK-SERVICE-COUNT @ 12 = _dst-assert
     _DESK-LENDING RTAB-COUNT@ 2 = _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _DESK-SERVICES RTAB-SIZE _dst-zero? _dst-assert
@@ -31820,19 +31866,10 @@ CREATE _dst-rule-service 8 ALLOT
     _DESK-FILL-DESC
     DESK-COMP-DESC CINST-NEW DUP 0= _dst-assert DROP _dst-desk !
     _dst-desk @ _DESK-USE-STATE
-    _dst-runtime AGENT-RUNTIME-SIZE 0 FILL
-    \ The runtime holds Chat only from the development Practice's policy.
     PRACTICE-DEV-POLICY 0= _dst-assert _dst-dev-policy !
-    ['] PPOL-PROFILE! ['] PPOL-PROFILE? _dst-dev-policy @ _dst-runtime
-        ARUNTIME-ACCESS-POLICY! AAP-S-OK = _dst-assert
-    AAP-PRESET-CHAT-ONLY _dst-runtime ARUNTIME.ACCESS-PROFILE
-        _dst-dev-policy @ PPOL-PROFILE! AAP-S-OK = _dst-assert
     _dst-registry _DESK-REGISTRY !
     _dst-rreg _DESK-RREG !
     _dst-bus _DESK-BUS !
-    _dst-source _DESK-AGENT-SOURCE !
-    _dst-runtime _DESK-AGENT-RUNTIME !
-    _dst-gateway _DESK-TOOL-GATEWAY !
     _dst-context _DESK-PRACTICE-ACTIVATION PACT.CONTEXT !
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
     _DESK-ENDPOINT IENDPOINT-INIT
@@ -31908,6 +31945,8 @@ CREATE _dst-rule-service 8 ALLOT
     _dst-residents-refused _dst-stack
     _dst-residents-manifest _dst-stack
     _dst-sources _dst-stack
+    _dst-handlers _dst-stack
+    _dst-roles _dst-stack
     _dst-uniqueness _dst-stack
     _dst-growth _dst-stack
     _dst-rules _dst-stack

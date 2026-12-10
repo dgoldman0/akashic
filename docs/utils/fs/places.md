@@ -678,8 +678,9 @@ build by default, declares the user volume's places.
   home or no valid Practice head, Desk composes its stores and applets over
   the places the activation narrowed to read-only, and each store that
   cannot write says why; the Agent and the sandbox stay off (Decided,
-  2026-11-18). Desk builds no Agent runtime and refuses to start the Agent
-  (`DESK-LAUNCH-E-RECOVERY`), and binds no sandbox. Its applet catalog
+  2026-11-18). Desk opens no resident that needs a Practice, as the
+  Agent's does, refuses to start the lens of a component whose resident
+  needs one (`DESK-LAUNCH-E-RECOVERY`), and binds no sandbox. Its applet catalog
   activates read-only over a place it cannot write, so the applets Desk is
   asked to start run from its queue without a row
   ([desk.md](../../tui/applets/desk/desk.md#recovery),

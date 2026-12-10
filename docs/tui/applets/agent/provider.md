@@ -179,10 +179,12 @@ The owner must free objects in this order:
 2. Provider.
 3. Provider source.
 
-Desk follows this order and exposes its shared source as the service
-`org.akashic.agent.provider-source`. A directly composed Agent applet owns the
-same three objects for renderer-free tests. Source selection is explicit through `DESK-AGENT-SOURCE!` or
-`AGENT-SOURCE!`; loading a provider module has no selection side effect.
+The Agent's resident follows this order and lends its source to the
+Agent's lens as the service `org.akashic.agent.provider-source`. A directly
+composed Agent applet owns the same three objects for renderer-free tests.
+Source selection is explicit through `AGENT-SOURCE!`, which hands the
+Agent's package the source its resident, or a lens that runs alone, starts
+with; loading a provider module has no selection side effect.
 
 `providers/offline.f`, `providers/devtools/scripted.f`, and the Anthropic,
 OpenAI and Codex sources supply sources through the same contract. There
@@ -239,15 +241,16 @@ staged in runtime-owned memory and copied into the live profile only after
 both checks succeed; later reads and each run's compilation repeat the exact
 check, so a structurally valid mutation cannot expand authority.
 
-Desk owns the visible Agent access choice and compiles it into a fresh Practice
-Mandate for each run. The profile is policy input, not authority by itself: the
+The runtime holds the visible Agent access choice, from the presets Desk's
+authority service gives the Agent's resident, and Desk compiles it into a
+fresh Practice Mandate for each run. The profile is policy input, not authority by itself: the
 compiled facet pins each operation to one trusted built-in component descriptor
 and one live instance, while the capability bus still checks and consumes its
 sealed grant. Changing the visible profile during a run or review is rejected,
 and a scoped run fails closed when the authority service refuses it. Without a
-policy the head pins, Desk gives the runtime no tool gateway: the Agent chats,
-the provider is offered no tools, and Desk's status field reads
-`[Practice: policy]`.
+policy the head pins, Desk lends no authority service and the Agent's resident
+makes no tool gateway: the Agent chats, the provider is offered no tools, and
+Desk's status field reads `[Practice: policy]`.
 
 The policy's operations are the closed input to that compilation. Applets and
 packages cannot add rows; only Practice code writes a policy, and the head
