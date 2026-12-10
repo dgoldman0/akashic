@@ -3579,12 +3579,30 @@ _DESK-LAUNCHER-DESC-SETUP
     _DESK-SANDBOX @ ['] _DESK-LAUNCHER-STYLE R> SBXS-INSPECT-BIND
     ASHELL-DIRTY! ;
 
+\ What the schedule screens call the Practice's agent principal: the
+\ title of the trusted built-in of the component the policy names, which
+\ the screens borrow, or nothing when the policy names none or the image
+\ has no built-in of it.
+: _DESK-PRINCIPAL-TITLE$  ( -- a u )
+    DESK-PRACTICE-POLICY ?DUP 0= IF 0 0 EXIT THEN
+    PPOL-PRINCIPAL$ DUP 0= IF 2DROP 0 0 EXIT THEN
+    _DESK-TRUSTED-COMP ?DUP 0= IF 0 0 EXIT THEN
+    _DESK-BUILTIN-COUNT 0 ?DO
+        I _DESK-BUILTIN-ENTRY @ DUP APP.COMP-DESC @ 2 PICK = IF
+            NIP DUP APP.TITLE-A @ SWAP APP.TITLE-U @
+            OVER 0= IF 2DROP 0 0 THEN UNLOOP EXIT
+        THEN
+        DROP
+    LOOP
+    DROP 0 0 ;
+
 \ Opens the approval ID, the broker's oldest awaiting the user's answer.
 : _DESK-SHOW-SCHEDULE-APPROVAL  ( id -- )
     SCHS-APPROVE-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF 2DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF DROP EXIT THEN _SL-INST @ >R
-    _DESK-BROKER ['] _DESK-LAUNCHER-STYLE R> SCHS-APPROVE-BIND
+    _DESK-BROKER _DESK-PRINCIPAL-TITLE$ ['] _DESK-LAUNCHER-STYLE R>
+    SCHS-APPROVE-BIND
     ASHELL-DIRTY! ;
 
 \ Opens the run permissions, each named by its schedule's title as the
@@ -3617,8 +3635,8 @@ _DESK-LAUNCHER-DESC-SETUP
     SCHS-SHUTDOWN-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
-    ['] _DESK-SHUTDOWN-CONFIRMED ['] _DESK-LAUNCHER-STYLE R>
-    SCHS-SHUTDOWN-BIND
+    ['] _DESK-SHUTDOWN-CONFIRMED _DESK-PRINCIPAL-TITLE$
+    ['] _DESK-LAUNCHER-STYLE R> SCHS-SHUTDOWN-BIND
     ASHELL-DIRTY! ;
 
 \ --- The keyring ---

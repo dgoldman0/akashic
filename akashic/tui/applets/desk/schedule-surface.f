@@ -7,11 +7,12 @@
 \
 \    the approval     shows a schedule a source of scheduled work asks
 \                     Desk's user to approve through Desk's broker
-\                     (schedule-broker.f): why the Agent could not run
-\                     it, when it could not, then its title, when it
-\                     runs, the model, provider and limits it names, the
-\                     document it reads, as its owner describes it when
-\                     the approval opens, and its prompt in full;
+\                     (schedule-broker.f): why the Practice's agent
+\                     could not run it, when it could not, then its
+\                     title, when it runs, the model, provider and
+\                     limits it names, the document it reads, as its
+\                     owner describes it when the approval opens, and
+\                     its prompt in full;
 \    the permissions  lists the permissions the user granted, each named
 \                     by its schedule's title, and revokes them;
 \    the shutdown     asks whether to shut Desk down while a scheduled
@@ -23,13 +24,17 @@
 \  user chose outside the overlay's own callbacks and says whether to
 \  close it.
 \
+\  The approval and the shutdown question speak of the Practice's agent
+\  principal by the name Desk binds them with, the title of that
+\  component's built-in, and of "the agent" when Desk has none.
+\
 \  The approval shows the broker's oldest approval awaiting an answer,
 \  and only while it still waits: once the broker withdraws it, the
 \  overlay shows nothing of it and closes unanswered.  A allows, and R or
 \  Escape refuses.  Allow is locked until the view has shown the
-\  request's last line, and is not offered when the Agent could not run
+\  request's last line, and is not offered when the agent could not run
 \  the schedule on its model: the catalog does not offer the model, or
-\  the prompt is too large for it.  An Agent that only is not connected
+\  the prompt is too large for it.  An agent that only is not connected
 \  does not stop it: the run is checked again as it starts.  Allow checks
 \  again before it grants, and a grant the permission store refuses
 \  keeps the approval open and says why.
@@ -45,9 +50,9 @@
 \    SCHS-APPROVE-DESC SCHS-PERMS-DESC SCHS-SHUTDOWN-DESC   ( -- desc )
 \    SCHS-OVERLAY?       ( desc -- flag )
 \    SCHS-BOX            ( desc -- row col h w )
-\    SCHS-APPROVE-BIND   ( id broker style-xt instance -- )
+\    SCHS-APPROVE-BIND   ( id broker name-a name-u style-xt instance -- )
 \    SCHS-PERMS-BIND     ( broker label-xt label-context style-xt instance -- )
-\    SCHS-SHUTDOWN-BIND  ( confirm-xt style-xt instance -- )
+\    SCHS-SHUTDOWN-BIND  ( confirm-xt name-a name-u style-xt instance -- )
 \    SCHS-SERVICE        ( now instance -- close? )
 \ =====================================================================
 
@@ -113,7 +118,7 @@ _SCHT-STAMP DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND CONSTANT _SCHT-SIZE
     R@ SWAP EXECUTE
     R> _SCHT$ ;
 
-\ An Agent run's limits, in the catalog's words.
+\ An agent run's limits, in the catalog's words.
 : _SCHT-LIMITS+  ( time disclosure output t -- ) ['] _SCHT+ SWAP SACT-SAY-LIMITS ;
 
 \ An instant in milliseconds, "YYYY-MM-DD HH:MM UTC", or that it is not
@@ -165,8 +170,12 @@ _SCHT-STAMP DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND CONSTANT _SCHT-SIZE
 128 CONSTANT _SCHS-LABEL-XT
 136 CONSTANT _SCHS-LABEL-CTX
 144 CONSTANT _SCHS-CONFIRM-XT
-152 CONSTANT _SCHS-RID       \ 32 bytes: a permission's RID, as it is revoked
-184 CONSTANT _SCHS-TEXT      \ a row's text
+152 CONSTANT _SCHS-AGENT-A
+160 CONSTANT _SCHS-AGENT-U
+168 CONSTANT _SCHS-E-SCREEN
+176 CONSTANT _SCHS-TITLED
+184 CONSTANT _SCHS-RID       \ 32 bytes: a permission's RID, as it is revoked
+216 CONSTANT _SCHS-TEXT      \ a row's text, or the title
 _SCHS-TEXT _SCHT-SIZE + CONSTANT _SCHS-STATUS     \ the status line
 _SCHS-STATUS _SCHT-SIZE + CONSTANT _SCHS-FACTS    \ what the document's owner said
 _SCHS-FACTS SDSP-FACTS-SIZE + CONSTANT _SCHS-DOC  \ and the status it said it with
@@ -183,7 +192,7 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS.E-STATUS   ( s -- a ) _SCHS-E-STATUS + ;
 : _SCHS.E-HINT     ( s -- a ) _SCHS-E-HINT + ;
 \ The approval shown: its id, its request as the broker last gave it (0
-\ once it no longer waits), why the Agent could not run it, and whether
+\ once it no longer waits), why the agent could not run it, and whether
 \ its last line has been shown.
 : _SCHS.ASK-ID     ( s -- a ) _SCHS-ASK-ID + ;
 : _SCHS.REQUEST    ( s -- a ) _SCHS-REQUEST + ;
@@ -201,6 +210,12 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS.LABEL-CTX  ( s -- a ) _SCHS-LABEL-CTX + ;
 \ What the shutdown question runs on Shut down: ( -- ).
 : _SCHS.CONFIRM-XT  ( s -- a ) _SCHS-CONFIRM-XT + ;
+\ The name Desk gives the Practice's agent, borrowed; the dialog that
+\ shows the title, and whether the title shown is current.
+: _SCHS.AGENT-A    ( s -- a ) _SCHS-AGENT-A + ;
+: _SCHS.AGENT-U    ( s -- a ) _SCHS-AGENT-U + ;
+: _SCHS.E-SCREEN   ( s -- a ) _SCHS-E-SCREEN + ;
+: _SCHS.TITLED     ( s -- a ) _SCHS-TITLED + ;
 : _SCHS.RID        ( s -- rid ) _SCHS-RID + ;
 : _SCHS.TEXT       ( s -- t ) _SCHS-TEXT + ;
 : _SCHS.STATUS     ( s -- t ) _SCHS-STATUS + ;
@@ -212,6 +227,12 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 
 : _SCHS-APPROVE?  ( s -- flag ) _SCHS.KIND @ _SCHS-K-APPROVE = ;
 : _SCHS-SHUTDOWN?  ( s -- flag ) _SCHS.KIND @ _SCHS-K-SHUTDOWN = ;
+
+\ The name the screens give the Practice's agent: the one Desk bound,
+\ or "agent" when Desk had none.
+: _SCHS-AGENT$  ( s -- a u )
+    DUP _SCHS.AGENT-U @ IF DUP _SCHS.AGENT-A @ SWAP _SCHS.AGENT-U @ EXIT THEN
+    DROP S" agent" ;
 
 \ Sets the status line to one text, or two.
 : _SCHS-SAY2  ( a1 u1 a2 u2 s -- )
@@ -238,15 +259,15 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 \ =====================================================================
 \  The approval
 \ =====================================================================
-\  Its rows: a note, when the Agent could not run the schedule, then the
+\  Its rows: a note, when the agent could not run the schedule, then the
 \  schedule's title, when it runs, the model, the provider, the limits,
 \  the document, when it names one, and the prompt.  Their ids are -1
 \  for the note, then 0 to 6.
 
-\ Whether the Agent could not run the schedule.
+\ Whether the agent could not run the schedule.
 : _SCHS-NOTE?  ( s -- flag ) _SCHS.REASON @ 0<> ;
 
-\ Whether Allow is offered: the Agent could run the schedule, or only is
+\ Whether Allow is offered: the agent could run the schedule, or only is
 \ not connected now.
 : _SCHS-ALLOWABLE?  ( s -- flag )
     _SCHS.REASON @ DUP 0= SWAP SACT-R-AGENT-UNAVAILABLE = OR ;
@@ -273,24 +294,28 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
         >R S" Prompt" R>
     ENDCASE ;
 
-\ What the note says.
-: _SCHS-NOTE$  ( reason s -- address length )
-    SWAP CASE
+\ What the note says, as text parts of T: why the agent could not run
+\ the schedule.
+: _SCHS-NOTE+  ( s t -- )
+    >R DUP _SCHS.REASON @ SACT-R-TOO-LARGE = IF
+        _SCHS-LOCATOR IF
+            S" The prompt and its document are too large for this model, so this cannot be allowed."
+        ELSE
+            S" The prompt is too large for this model, so this cannot be allowed."
+        THEN
+        R> _SCHT+ EXIT
+    THEN
+    S" The " R@ _SCHT+ DUP _SCHS-AGENT$ R@ _SCHT+
+    _SCHS.REASON @ CASE
         SACT-R-MODEL-UNAVAILABLE OF
-            DROP S" The Agent does not offer this model, so this cannot be allowed."
-        ENDOF
-        SACT-R-TOO-LARGE OF
-            _SCHS-LOCATOR IF
-                S" The prompt and its document are too large for this model, so this cannot be allowed."
-            ELSE
-                S" The prompt is too large for this model, so this cannot be allowed."
-            THEN
+            S"  does not offer this model, so this cannot be allowed."
         ENDOF
         SACT-R-AGENT-UNAVAILABLE OF
-            DROP S" The Agent is not connected now. A run due while it is not ends blocked."
+            S"  is not connected now. A run due while it is not ends blocked."
         ENDOF
-        NIP >R S" The Agent cannot run this request, so it cannot be allowed." R>
-    ENDCASE ;
+        >R S"  cannot run this request, so it cannot be allowed." R>
+    ENDCASE
+    R> _SCHT+ ;
 
 \ The model the request names, with its effort, tier and verbosity, in
 \ the catalog's words.
@@ -336,7 +361,7 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS-BODY$  ( row s -- address length )
     >R
     CASE
-        -1 OF R@ _SCHS.REASON @ R@ _SCHS-NOTE$ ENDOF
+        -1 OF R@ ['] _SCHS-NOTE+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
          0 OF R@ _SCHS.REQUEST @ SDSP-TITLE$ ENDOF
          1 OF R@ _SCHS.REQUEST @ SDSP-TRIGGER$ ENDOF
          2 OF R@ _SCHS.REQUEST @ ['] _SCHS-MODEL+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
@@ -390,7 +415,7 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
         2DROP -1 EXIT
     THEN
     DUP _SCHS.READ @ 0= IF NIP _SCHS-APPROVE-STATUS 0 EXIT THEN
-    \ The Agent may have changed since the approval opened.
+    \ The agent may have changed since the approval opened.
     DUP _SCHS.REQUEST @ OVER _SCHS.BROKER @ SBRK-VET OVER _SCHS.REASON !
     DUP _SCHS-ALLOWABLE? 0= IF
         DUP _SCHS-APPROVE-N OVER _SCHS-ROWS! 0 OVER _SCHS.READ !
@@ -503,9 +528,21 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS-UIDL  ( -- a u )
     S" <uidl arrange=stack><dialog id=screen><label id=status/><label id=hint/><region id=rows/></dialog></uidl>" ;
 
-: _SCHS-TITLE-TEXT$  ( s -- a u )
-    DUP _SCHS-SHUTDOWN? IF DROP S" Shut down Desk?" EXIT THEN
-    _SCHS-APPROVE? IF S" Approve a scheduled Agent run" ELSE S" Scheduled run permissions" THEN ;
+\ The overlay's title, as text parts of T.
+: _SCHS-TITLE+  ( s t -- )
+    >R DUP _SCHS-SHUTDOWN? IF DROP S" Shut down Desk?" R> _SCHT+ EXIT THEN
+    DUP _SCHS-APPROVE? 0= IF DROP S" Scheduled run permissions" R> _SCHT+ EXIT THEN
+    S" Approve a scheduled " R@ _SCHT+ _SCHS-AGENT$ R@ _SCHT+ S"  run" R> _SCHT+ ;
+
+\ Shows the title, once Desk has bound the overlay or whenever the title
+\ shown is no longer current; without memory for it, it tries again.
+: _SCHS-TITLE!  ( s -- )
+    DUP _SCHS.TITLED @ IF DROP EXIT THEN
+    DUP _SCHS.E-SCREEN @ 0= IF DROP EXIT THEN
+    >R R@ ['] _SCHS-TITLE+ R@ _SCHS.TEXT _SCHT-COMPOSE
+    DUP 0= IF 2DROP R> DROP EXIT THEN
+    R@ _SCHS.E-SCREEN @ -ROT S" title" 2SWAP UTUI-SET-ATTR
+    -1 R> _SCHS.TITLED ! ;
 
 : _SCHS-HINT$  ( s -- a u )
     DUP _SCHS-SHUTDOWN? IF DROP S" Up/Down choose  Enter answer  Esc keep running" EXIT THEN
@@ -535,11 +572,12 @@ CREATE _SCHS-COLUMNS 2 LST-COLUMN-SIZE * ALLOT
 
 \ Activation runs with the overlay's UIDL context current, before each of
 \ its events, ticks and paints.  It keeps the request, the style, the
-\ rows, the hint and the status line current.
+\ title, the rows, the hint and the status line current.
 : _SCHS-ACTIVATE  ( instance -- )
     CINST-STATE >R
     R@ _SCHS-APPROVE? IF R@ _SCHS-ASKING? DROP THEN
     R@ _SCHS-STYLE-ALL
+    R@ _SCHS-TITLE!
     R@ _SCHS.LIST @ ?DUP IF
         R@ _SCHS-ROW-N SWAP LST-COUNT OVER <> IF R@ _SCHS-ROWS! ELSE DROP THEN
     THEN
@@ -572,7 +610,7 @@ CREATE _SCHS-COLUMNS 2 LST-COLUMN-SIZE * ALLOT
     -1 R@ _SCHS.SHOWN !
     S" status" UTUI-BY-ID R@ _SCHS.E-STATUS !
     S" hint" UTUI-BY-ID R@ _SCHS.E-HINT !
-    S" screen" UTUI-BY-ID ?DUP IF S" title" R@ _SCHS-TITLE-TEXT$ UTUI-SET-ATTR THEN
+    S" screen" UTUI-BY-ID R@ _SCHS.E-SCREEN !
     S" rows" UTUI-BY-ID DUP R@ _SCHS.E-LIST ! 0= IF R> DROP EXIT THEN
     R@ _SCHS.E-LIST @ UTUI-ELEM-RGN RGN-NEW DUP R@ _SCHS.LIST-RGN !
     R@ _SCHS-SHUTDOWN? IF
@@ -705,13 +743,16 @@ _SCHS-SETUP
     OVER SCR-W SWAP - 2 / 0 MAX
     2SWAP ;
 
-\ Binds a launched approval to the broker's approval ID.  STYLE-XT
-\ ( elem -- ) styles each element, or is 0.  Why the Agent could not run
-\ it is asked once here, and again as it is allowed.
-: SCHS-APPROVE-BIND  ( id broker style-xt instance -- )
+\ Binds a launched approval to the broker's approval ID.  NAME is what
+\ the approval calls the Practice's agent, which it borrows while it is
+\ open, or empty for "agent".  STYLE-XT ( elem -- ) styles each element,
+\ or is 0.  Why the agent could not run it is asked once here, and again
+\ as it is allowed.
+: SCHS-APPROVE-BIND  ( id broker name-a name-u style-xt instance -- )
     CINST-STATE >R
-    R@ _SCHS.STYLE ! R@ _SCHS.BROKER ! R@ _SCHS.ASK-ID !
-    0 R@ _SCHS.READ !
+    R@ _SCHS.STYLE ! R@ _SCHS.AGENT-U ! R@ _SCHS.AGENT-A !
+    R@ _SCHS.BROKER ! R@ _SCHS.ASK-ID !
+    0 R@ _SCHS.READ ! 0 R@ _SCHS.TITLED !
     R@ _SCHS-ASKING? IF
         R@ _SCHS.REQUEST @ R@ _SCHS.BROKER @ SBRK-VET R@ _SCHS.REASON !
     THEN
@@ -728,14 +769,27 @@ _SCHS-SETUP
     R@ _SCHS-ROW-N R@ _SCHS-ROWS!
     R> _SCHS-PERMS-STATUS ;
 
+\ The shutdown question, as text parts of T.
+: _SCHS-SHUTDOWN-ASK+  ( s t -- )
+    >R S" A scheduled " R@ _SCHT+ _SCHS-AGENT$ R@ _SCHT+
+    S"  run is in progress or waiting. Shut down anyway? It will be cancelled." R> _SCHT+ ;
+
+\ Sets the status line to the shutdown question, or leaves it empty when
+\ there is no memory for it.
+: _SCHS-SHUTDOWN-SAY  ( s -- )
+    >R R@ ['] _SCHS-SHUTDOWN-ASK+ R@ _SCHS.STATUS _SCHT-COMPOSE NIP 0= IF
+        0 R@ _SCHS.STATUS _SCHT.LEN !
+    THEN
+    0 R> _SCHS.SHOWN ! ;
+
 \ Binds a launched shutdown question.  CONFIRM-XT ( -- ) runs when the
-\ user chooses Shut down.
-: SCHS-SHUTDOWN-BIND  ( confirm-xt style-xt instance -- )
+\ user chooses Shut down.  NAME is what the question calls the
+\ Practice's agent, as for an approval.
+: SCHS-SHUTDOWN-BIND  ( confirm-xt name-a name-u style-xt instance -- )
     CINST-STATE >R
-    R@ _SCHS.STYLE ! R@ _SCHS.CONFIRM-XT !
+    R@ _SCHS.STYLE ! R@ _SCHS.AGENT-U ! R@ _SCHS.AGENT-A ! R@ _SCHS.CONFIRM-XT !
     R@ _SCHS-ROW-N R@ _SCHS-ROWS!
-    S" A scheduled Agent run is in progress or waiting. Shut down anyway? It will be cancelled."
-    R> _SCHS-SAY ;
+    R> _SCHS-SHUTDOWN-SAY ;
 
 \ Carries out what the user chose and says whether Desk should close the
 \ overlay.  NOW is the wall clock in milliseconds, or -1 while it is not

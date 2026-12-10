@@ -3,11 +3,12 @@
 
 The suite drives the screens' state over the broker suite's real broker,
 permission store and fake handler, without a screen: the texts each row
-shows, the approval's rows and the note on top when the Agent could not
-run it, the approval following the broker's oldest one and forgetting a
-withdrawn one, every answer the approval gives and the checks before
-Allow grants, and the permissions' rows, their names and revoking.  The
-overlays' keys, drawing and reading to the end run in Desk's smokes.
+shows, the approval's rows and the note on top when the Practice's agent
+could not run it, named as Desk binds it, the approval following the
+broker's oldest one and forgetting a withdrawn one, every answer the
+approval gives and the checks before Allow grants, and the permissions'
+rows, their names and revoking.  The overlays' keys, drawing and reading
+to the end run in Desk's smokes.
 """
 
 from __future__ import annotations
@@ -21,10 +22,17 @@ from test_schedule_broker import PRELUDE as BROKER_PRELUDE
 
 S_PENDING, S_ALLOWED, S_REFUSED, S_GONE = 8, 9, 10, 11
 R_AGENT_UNAVAILABLE, R_MODEL_UNAVAILABLE, R_TOO_LARGE = 5, 6, 7
+R_AGENT_LOST = 28
 
 PRELUDE = BROKER_PRELUDE + r"""
 CREATE SS-RAW _SCHS-SIZE 7 + ALLOT  SS-RAW 7 + -8 AND CONSTANT SS
 SS _SCHS-SIZE 0 FILL
+\ The name the screens give the Practice's agent, as Desk binds it: the
+\ title of the Desktop's agent principal's built-in, another, or none.
+: AGENT$  ( -- a u ) S" Agent" ;
+: HELPER$  ( -- a u ) S" Helper" ;
+: NAMED  ( a u -- ) SS _SCHS.AGENT-U ! SS _SCHS.AGENT-A ! ;
+: TITLE.  ( -- ) SS ['] _SCHS-TITLE+ SS _SCHS.TEXT _SCHT-COMPOSE TYPE CR ;
 VARIABLE VET-ANS
 : S-VET  ( request context -- reason ) 2DROP VET-ANS @ ;
 \ A screen's state, empty, over the broker.
@@ -41,7 +49,7 @@ VARIABLE VET-ANS
     DUP _SCHS-APPROVE? IF _SCHS-APPROVE-SERVICE EXIT THEN _SCHS-PERMS-SERVICE ;
 \ The screen as an approval of the broker's oldest, as Desk binds it.
 : AS-APPROVAL  ( -- )
-    _SCHS-K-APPROVE SS _SCHS.KIND !
+    _SCHS-K-APPROVE SS _SCHS.KIND ! AGENT$ NAMED
     B SBRK-ASKING DROP SS _SCHS.ASK-ID ! 0 SS _SCHS.READ !
     SS _SCHS-ASKING? IF SS _SCHS.REQUEST @ B SBRK-VET SS _SCHS.REASON ! THEN
     SS _SCHS-DESCRIBE SS _SCHS-APPROVE-STATUS ;
@@ -109,7 +117,7 @@ VARIABLE CONFIRMS
 \ The screen as the shutdown question, as Desk binds it.
 : AS-SHUTDOWN  ( -- )
     _SCHS-K-SHUTDOWN SS _SCHS.KIND ! 0 CONFIRMS ! ['] CONFIRMED SS _SCHS.CONFIRM-XT !
-    S" asked" SS _SCHS-SAY ;
+    AGENT$ NAMED SS _SCHS-SHUTDOWN-SAY ;
 \ Row INDEX of the shutdown question opened, as Enter opens it.
 : OPEN-ROW  ( index -- ) SS _SCHS.LIST @ _SCHS-SHUTDOWN-OPENED ;
 \ A model with every option.
@@ -201,6 +209,35 @@ def test_an_approvals_rows(forth):
                         "is not ends blocked.")
     assert rows[11] == ("0 Note|The Agent does not offer this model, so this cannot "
                         "be allowed.")
+
+
+def test_the_agent_is_named_as_desk_binds_it(forth):
+    """Desk names the Practice's agent principal by its built-in's title;
+    the screens say "agent" when Desk has no name for it."""
+
+    rows = run(forth, [
+        "S-FRESH 1 ASK AS-APPROVAL TITLE. HELPER$ NAMED TITLE.",
+        f"S-FRESH {R_MODEL_UNAVAILABLE} VET-ANS ! 1 ASK AS-APPROVAL HELPER$ NAMED 0 ROW.",
+        f"S-FRESH {R_AGENT_UNAVAILABLE} VET-ANS ! 1 ASK AS-APPROVAL HELPER$ NAMED 0 ROW.",
+        f"S-FRESH {R_AGENT_LOST} VET-ANS ! 1 ASK AS-APPROVAL HELPER$ NAMED 0 ROW.",
+        f"S-FRESH {R_AGENT_LOST} VET-ANS ! 1 ASK AS-APPROVAL 0 0 NAMED 0 ROW. TITLE.",
+        "S-STATE AS-SHUTDOWN STATUS. CR TITLE. HELPER$ NAMED SS _SCHS-SHUTDOWN-SAY STATUS. CR",
+        "S-FRESH AS-PERMS TITLE.",
+    ])
+    assert rows[0] == "Approve a scheduled Agent run"
+    assert rows[1] == "Approve a scheduled Helper run"
+    assert rows[2] == "Note|The Helper does not offer this model, so this cannot be allowed."
+    assert rows[3] == ("Note|The Helper is not connected now. A run due while it is "
+                       "not ends blocked.")
+    assert rows[4] == "Note|The Helper cannot run this request, so it cannot be allowed."
+    assert rows[5] == "Note|The agent cannot run this request, so it cannot be allowed."
+    assert rows[6] == "Approve a scheduled agent run"
+    assert rows[7] == ("A scheduled Agent run is in progress or waiting. Shut down "
+                       "anyway? It will be cancelled.")
+    assert rows[8] == "Shut down Desk?"
+    assert rows[9] == ("A scheduled Helper run is in progress or waiting. Shut down "
+                       "anyway? It will be cancelled.")
+    assert rows[10] == "Scheduled run permissions"
 
 
 def test_an_approval_follows_the_broker(forth):

@@ -597,7 +597,15 @@ and like the launcher an open screen gets every key, a press outside it
 does nothing, and what the user chose is carried out after the host's
 dispatch returns.
 
-- **Approve a scheduled Agent run.** When Daybook asks the broker for an
+The approval and the shutdown question name the Practice's agent principal,
+the component its policy names (`PPOL-PRINCIPAL$`), by the title of that
+component's trusted built-in, which Desk binds them with. In the Desktop's
+Practice that is the Agent, so they read "Approve a scheduled Agent run"
+and "The Agent is not connected now"; a policy that names no principal, or
+one the image has no built-in of, gets "agent". Desk spells no applet's
+name in them.
+
+- **Approve a scheduled agent run.** When Daybook asks the broker for an
   approval, the next tick opens this screen for the oldest one awaiting an
   answer, unless another overlay is open or the user is typing to the
   Agent; a sandbox access prompt goes first. It shows the schedule's
@@ -607,12 +615,12 @@ dispatch returns.
   the screen opens: its title, the revision the run reads and its size,
   and whether it has changed since, so that a run would stop for review;
   one whose owner cannot say is named by its revision alone. When the
-  Agent could not run the schedule, a note says why, first. A allows it,
+  agent could not run the schedule, a note says why, first. A allows it,
   and R or Esc refuses. Allow is locked until the view has shown the
   request's last line, and is not offered when the catalog does not offer
-  the model or the prompt is too large for it; an Agent that only is not
+  the model or the prompt is too large for it; an agent that only is not
   connected does not stop it, since the run is checked again as it
-  starts. Allow asks the Agent again before it grants. A grant the
+  starts. Allow checks again before it grants. A grant the
   permission store refuses keeps the screen open, and the status line
   says why. The screen follows the broker: if Daybook asks again for the
   same schedule, the approval shown is withdrawn, and the screen shows
@@ -625,7 +633,7 @@ dispatch returns.
   line says how it went. Esc closes it.
 - **Shut down Desk?** When Desk is asked to close, as Alt+Q asks it,
   while a scheduled run is in flight or waiting (`SBRK-ACTIVE?`), it
-  defers the close and asks:
+  defers the close and asks, in the Desktop's Practice,
   "A scheduled Agent run is in progress or waiting. Shut down anyway? It
   will be cancelled." in place of any overlay open. Keep running is the
   first row, so Enter alone keeps Desk running, as Esc does. Shut down
