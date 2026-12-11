@@ -362,7 +362,7 @@ VARIABLE _TXSC-L
                     0   \ completed ring without finding c1
                 ELSE
                     _TAX-T4 @ _TAX-T2 @ = IF
-                        2DROP EXIT  \ already in same ring
+                        EXIT        \ already in same ring
                     ELSE
                         _TAX-T4 @ _TAX-T3 !
                         -1
@@ -520,12 +520,12 @@ VARIABLE _TXSC-L
     2OVER
     STR-STRI=
     IF 2DROP _TAX-T4 @ EXIT THEN
-    \ Recurse into children
+    \ Recurse into children; each child waits on the return stack
     _TAX-T4 @ TC.FCHILD @
     BEGIN
-        DUP 0<> WHILE
-        DUP >R
-        2OVER R@ RECURSE
+        DUP 0<> WHILE                 ( label-a label-l child )
+        >R
+        2DUP R@ RECURSE               ( label-a label-l found|0 )
         DUP 0<> IF
             >R 2DROP R> R> DROP EXIT
         THEN
@@ -719,9 +719,9 @@ VARIABLE _TXN-AR
     DUP TC.SYN-NEXT @ 0= IF
         DROP _TAX-RBUF-RESULT EXIT
     THEN
-    DUP TC.SYN-NEXT @
+    DUP TC.SYN-NEXT @                  ( start member )
     BEGIN
-        DUP OVER <> WHILE    \ walk until we loop back to start
+        2DUP <> WHILE        \ walk until we loop back to start
         DUP _TAX-RBUF-PUSH
         TC.SYN-NEXT @
     REPEAT
@@ -883,9 +883,9 @@ VARIABLE _TXN-AR
 : TAX-FIND  ( label-a label-l -- concept | 0 )
     TAX-TX TD.ROOT-LIST @
     BEGIN
-        DUP 0<> WHILE
-        DUP >R
-        2OVER R@ _TAX-DFS-FIND-LABEL
+        DUP 0<> WHILE                 ( label-a label-l root )
+        >R
+        2DUP R@ _TAX-DFS-FIND-LABEL   ( label-a label-l found|0 )
         DUP 0<> IF
             >R 2DROP R> R> DROP EXIT
         THEN
@@ -921,9 +921,9 @@ VARIABLE _TXN-AR
 : TAX-FIND-SYNONYM  ( label-a label-l -- concept | 0 )
     TAX-TX TD.ROOT-LIST @
     BEGIN
-        DUP 0<> WHILE
-        DUP >R
-        2OVER R@ _TAX-DFS-FIND-LABEL
+        DUP 0<> WHILE                 ( label-a label-l root )
+        >R
+        2DUP R@ _TAX-DFS-FIND-LABEL   ( label-a label-l found|0 )
         DUP 0<> IF
             >R 2DROP R> R> DROP EXIT
         THEN

@@ -554,6 +554,19 @@ def test_tax_synonyms():
            '_T'],
           "3 ")
 
+    # Linking two members of one ring again changes nothing, and
+    # TAX-ADD-SYNONYM ( c1 c2 -- ) leaves the caller's 7 in place.
+    check("linking one ring's members again keeps the ring",
+          ['VARIABLE C1  VARIABLE C2',
+           ': _T T-INIT',
+           '  S" Cat" TAX-ADD C1 !',
+           '  S" Feline" TAX-ADD C2 !',
+           '  C1 @ C2 @ TAX-ADD-SYNONYM',
+           '  7 C2 @ C1 @ TAX-ADD-SYNONYM',
+           '  . C1 @ TAX-SYNONYMS NIP . ;',
+           '_T'],
+          "7 2 ")
+
 
 # ── TAX-SET-FACET / TAX-CLEAR-FACET / TAX-HAS-FACET? ──
 
@@ -661,6 +674,21 @@ def test_tax_find_and_find_prefix():
            '  S" B" TAX-FIND  0<> IF 1 ELSE 0 THEN . ;',
            '_T'],
           "1 ")
+
+    # TAX-FIND ( label-a label-l -- concept | 0 ) finds a root, a child
+    # and the second root, and leaves one cell each time, misses included.
+    check("find leaves one cell",
+          ['VARIABLE P  VARIABLE Q  VARIABLE R2',
+           ': _T T-INIT',
+           '  S" A" TAX-ADD P !',
+           '  S" B" P @ TAX-ADD-UNDER Q !',
+           '  S" C" TAX-ADD R2 !',
+           '  DEPTH >R',
+           '  S" A" TAX-FIND P @ = .  S" b" TAX-FIND Q @ = .',
+           '  S" C" TAX-FIND R2 @ = .  S" Z" TAX-FIND .',
+           '  DEPTH R> - . ;',
+           '_T'],
+          "-1 -1 -1 0 0 ")
 
     check("find-prefix matches",
           [': _T T-INIT',
@@ -894,6 +922,21 @@ def test_tax_find_synonym():
            '  S" Feline" TAX-FIND-SYNONYM  0<> IF 1 ELSE 0 THEN . ;',
            '_T'],
           "1 ")
+
+    # TAX-FIND-SYNONYM ( label-a label-l -- concept | 0 ) gives the concept
+    # itself and leaves one cell, for a child and for a miss.
+    check("find-synonym leaves one cell",
+          ['VARIABLE C1  VARIABLE C2',
+           ': _T T-INIT',
+           '  S" Cat" TAX-ADD C1 !',
+           '  S" Feline" C1 @ TAX-ADD-UNDER C2 !',
+           '  C1 @ C2 @ TAX-ADD-SYNONYM',
+           '  DEPTH >R',
+           '  S" feline" TAX-FIND-SYNONYM C2 @ = .',
+           '  S" Dog" TAX-FIND-SYNONYM .',
+           '  DEPTH R> - . ;',
+           '_T'],
+          "-1 0 0 ")
 
 
 # ── Edge cases ──
