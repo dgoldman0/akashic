@@ -597,7 +597,7 @@
           "id": "desk.catalog-launch-and-lifecycle",
           "coverage": "covered",
           "facets": ["actions", "persistence", "failures", "journeys"],
-          "preserve": ["Durable catalog, hotbar and nonblocking launcher; enabled/pinned/autostart/quarantine policy", "Transactional child launch, close/relaunch, component/resource cleanup and borrowed UIDL ownership", "Build and Install resolves and launches a local applet without evaluating catalog text"],
+          "preserve": ["Durable catalog, hotbar and nonblocking launcher; enabled/pinned/quarantine policy", "Transactional child launch, close/relaunch, component/resource cleanup and borrowed UIDL ownership", "Build and Install resolves and launches a local applet without evaluating catalog text"],
           "evidence": ["profile:desktop-local-applet", "driver:local_testing/test_app_catalog.py", "driver:local_testing/test_applet_close.py", "driver:local_testing/test_desk_host_characterization.py"]
         },
         {

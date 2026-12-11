@@ -19,8 +19,14 @@ sys.path.insert(0, str(HERE))
 import test_vfs_replace as vrepl_test  # noqa: E402
 
 
+# Words that read the next word of their line, so a line never ends on one.
+_PARSING_WORDS = {"'", "[']", ":", "CHAR", "[CHAR]", "POSTPONE",
+                  "VARIABLE", "CREATE", "CONSTANT", "VALUE", "TO"}
+
+
 def _chunk_line(line: str, limit: int = 180) -> list[str]:
-    """Split a colon definition at whitespace outside Forth string literals."""
+    """Split a colon definition at whitespace outside Forth string literals,
+    never right after a word that reads the next word of its line."""
     chunks: list[str] = []
     rest = line.strip()
     while len(rest) > limit:
@@ -35,7 +41,9 @@ def _chunk_line(line: str, limit: int = 180) -> list[str]:
             if in_string and rest[index] == '"':
                 in_string = False
             elif not in_string and rest[index].isspace():
-                safe = index
+                word = rest[:index].rsplit(None, 1)[-1] if rest[:index].strip() else ""
+                if word.upper() not in _PARSING_WORDS:
+                    safe = index
             index += 1
         if safe <= 0:
             return [line]
@@ -175,6 +183,9 @@ def main() -> int:
             "_CTP @ ACAT-NEW _CS ! _CC3 ! _CS @ . "
             "_CBUF _CU @ _CC3 @ ACAT-DECODE . _CC3 @ ACAT-COUNT . "
             "_CBUF _CU @ 1+ _CC3 @ ACAT-DECODE . _CC3 @ ACAT-COUNT . "
+            # A file of an earlier version is refused, the catalog unchanged.
+            "1 _CBUF 8 + C! _CBUF _CU @ _CC3 @ ACAT-DECODE . _CC3 @ ACAT-COUNT . "
+            "ACAT-FILE-VERSION _CBUF 8 + C! "
             "_CBUF 80 + DUP C@ 1 XOR SWAP C! "
             "_CBUF _CU @ _CC3 @ ACAT-DECODE . _CC3 @ ACAT-COUNT . "
             # Over a read-only place the catalog activates read-only, holds
@@ -202,8 +213,7 @@ def main() -> int:
     forth = [
         line.replace(
             "_DESK-BUILTIN-DEFAULT-FLAGS",
-            "ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-AUTOSTART OR "
-            "ACAT-F-BUILTIN OR",
+            "ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-BUILTIN OR",
         )
         for line in forth
     ]
@@ -227,11 +237,11 @@ def main() -> int:
         if token not in ("ok", ">")
     )
     expected = (
-        "0 1 0 0 1 23 "
-        "0 2 0 Package two 35 "
+        "0 1 0 0 1 11 "
+        "0 2 0 Package two 19 "
         "14 Package two 3 Package two -1 0 3 0 -1 0 0 1 2 "
         "0 0 2 0 0 0 1 "
-        "0 992 0 0 2 2 2 2 2 "
+        "0 992 0 0 2 2 2 2 2 2 2 "
         "0 0 -1 2 7 2 "
         "0 0 2 0 42 0 0 42 /pkg/p39.toml 1 0 19552"
     )

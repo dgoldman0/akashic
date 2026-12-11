@@ -2,11 +2,13 @@
 
 `akashic/tui/app-catalog.f` owns the installed-applet index at
 `/app-catalog.bin`.  Only memory bounds how many rows it holds.  It uses a
-strict version-one binary codec: exact file length, CRC-32, canonical zero
+strict version-two binary codec: exact file length, CRC-32, canonical zero
 padding, valid UTF-8, one built-in/package kind bit, known flags only, and
 unique nonempty component IDs.  Decode rejects trailing data and publishes no
-partial candidate.  A file of N rows takes `ACAT-FILE-BYTES` of N bytes, a
-64-byte header and 464 bytes a row.
+partial candidate, and a file of any other version is invalid.  A file of N
+rows takes `ACAT-FILE-BYTES` of N bytes, a 64-byte header and 464 bytes a row.
+A row's flags are its policy, enabled, pinned and quarantined, and its kind,
+built-in or package.
 
 The live and candidate tables lie on the heap with the same room, which
 doubles when a row needs it, 8 rows at least; the codec buffer takes the
@@ -50,11 +52,11 @@ and Desk slot fields.  Callers should use `ACE-ID$`, `ACE-TITLE$`,
 Package upsert rejects a built-in ID collision.  Updating a package whose
 `ACE.SLOT` is live returns `ACAT-S-BUSY`; a closed update replaces metadata and
 clears its cached runtime descriptor only after persistence succeeds.  Existing
-enabled/pinned/autostart/quarantine policy and quarantine reason survive an
-update.  A row keeps its autostart flag as its file holds it, and Desk opens
-no row by it: Desk opens the entry lenses the Practice's manifest names
-([desk.md](applets/desk/desk.md#entry-lenses)), each through its row.  The catalog owns copies of all strings, so source/manifest buffers can
-be released after a successful call.
+enabled/pinned/quarantine policy and quarantine reason survive an update.  No
+row says what opens: Desk opens the entry lenses the Practice's manifest names
+([desk.md](applets/desk/desk.md#entry-lenses)), each through its row.  The
+catalog owns copies of all strings, so source/manifest buffers can be released
+after a successful call.
 
 Package descriptors returned by the resolver are cached until a successful
 closed-package replacement or catalog teardown.  The releaser is called once

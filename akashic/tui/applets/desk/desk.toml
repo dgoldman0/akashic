@@ -24,8 +24,9 @@ divider-bg   = "black"
 clock-fg     = "cyan"
 clock-bg     = "#000057"
 
-# The hotbar is the pinned projection of /app-catalog.bin.  Applet
-# identity, installed-manifest paths, enabled/pinned/autostart/quarantine
-# policy, and runtime status live in that durable catalog rather than this
-# appearance config.  Alt+H opens the non-blocking catalog launcher.  Use
-# Desk/Pad's Build & Install workflow and catalog flags for new entries.
+# The hotbar shows the lenses the Practice's manifest offers, then the
+# pinned rows of /app-catalog.bin.  Applet identity, installed-manifest
+# paths, enabled/pinned/quarantine policy, and runtime status live in that
+# durable catalog rather than this appearance config.  Alt+H opens the
+# non-blocking catalog launcher.  Use Desk/Pad's Build & Install workflow
+# and catalog flags for new entries.

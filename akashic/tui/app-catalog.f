@@ -61,16 +61,16 @@ REQUIRE ../math/crc.f
 14 CONSTANT ACAT-S-BUSY
 15 CONSTANT ACAT-S-NOMEM
 
+\ A row's policy flags, then its kind: built-in or package, one of the two.
+\ What opens when a Practice activates is the Practice's to say, never a
+\ row's.
 1  CONSTANT ACAT-F-ENABLED
 2  CONSTANT ACAT-F-PINNED
-\ A row's autostart flag is kept as the file holds it; Desk opens what the
-\ Practice's manifest names, never a row by this flag.
-4  CONSTANT ACAT-F-AUTOSTART
-8  CONSTANT ACAT-F-QUARANTINED
-16 CONSTANT ACAT-F-BUILTIN
-32 CONSTANT ACAT-F-PACKAGE
-63 CONSTANT _ACAT-F-KNOWN
-48 CONSTANT _ACAT-F-KIND
+4  CONSTANT ACAT-F-QUARANTINED
+8  CONSTANT ACAT-F-BUILTIN
+16 CONSTANT ACAT-F-PACKAGE
+31 CONSTANT _ACAT-F-KNOWN
+24 CONSTANT _ACAT-F-KIND
 
 0 CONSTANT ACAT-R-UNBOUND
 1 CONSTANT ACAT-R-AVAILABLE
@@ -87,11 +87,12 @@ REQUIRE ../math/crc.f
 255 CONSTANT ACAT-PATH-MAX
 
 \ =====================================================================
-\  Version-one file and entry layouts
+\  File and entry layouts
 \ =====================================================================
+\  A file of any other version is refused, as any invalid file is.
 
 0x414B434154303031 CONSTANT _ACAT-FILE-MAGIC  \ "AKCAT001"
-1                  CONSTANT ACAT-FILE-VERSION
+2                  CONSTANT ACAT-FILE-VERSION
 64                 CONSTANT _ACAT-HDR-SIZE
 
 0  CONSTANT _ACH-MAGIC
@@ -833,7 +834,7 @@ VARIABLE _ACP-OLD-DESC
         THEN
         _ACP-IDX !
         \ Rebuild metadata without silently changing user policy.  Enabled,
-        \ pinned, autostart, quarantine, and its reason survive an update.
+        \ pinned, quarantine, and its reason survive an update.
         _ACP-EXIST @ ACE.FLAGS @ _ACP-OLD-FLAGS !
         _ACP-EXIST @ ACE.REASON @ _ACP-OLD-REASON !
         _ACP-EXIST @ ACE.DESC @ _ACP-OLD-DESC !

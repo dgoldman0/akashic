@@ -196,11 +196,10 @@ Colour values are parsed by `TUI-PARSE-COLOR`: CSS named colours,
 Desk owns one bounded catalog at `/app-catalog.bin` in Desk's own home
 (`PACT-STORE-PLACES`, [places](../../../utils/fs/places.md)).  The catalog copies applet
 identity, title, version, and installed-manifest path and durably records the
-enabled, pinned, autostart, and quarantine flags.  Each of the image's
-built-ins becomes a row with the flags the boot installs it with, enabled
-and built-in, and a row the catalog already holds keeps its own.  Desk opens
-no row by its autostart flag: the Practice decides what opens
-([entry lenses](#entry-lenses)).
+enabled, pinned, and quarantine flags.  Each of the image's built-ins becomes
+a row with the flags the boot installs it with, enabled and built-in, and a
+row the catalog already holds keeps its own.  No row says what opens: the
+Practice decides that ([entry lenses](#entry-lenses)).
 The hotbar shows the first twelve of the lenses the Practice's manifest
 offers, in the manifest's order, each through its catalog row, and then of
 the catalog's own pinned rows the manifest does not offer, such as a package
