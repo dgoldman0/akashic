@@ -11,9 +11,9 @@ image's own boot makes, with the description in its boot script byte for
 byte.  That boot runs PRACTICE-ENROLL over the default place set and prints
 one outcome line, which the build reads; a refusal fails the build with the
 guest's reason.  A user volume the build keeps goes through the same boot in
-its update form, PRACTICE-REENROLL, which writes nothing while the head's
-current root is the description's digest and otherwise publishes the head's
-next revision of the same identity.
+its update form, PRACTICE-REENROLL, which writes nothing while the head pins
+the description's digest and the records the description reads into, and
+otherwise publishes the head's next revision of the same identity.
 
 The guest writes every record, and the build writes none of their bytes.
 With the home on the user volume, the enrollment boot attaches that volume

@@ -22,13 +22,17 @@
 \
 \  PRACTICE-REENROLL brings the Practice a home holds to its
 \  description.  When the head's current root is the description's
-\  digest it writes nothing.  Otherwise it writes the new policy and
-\  manifest into the slots the accepted ones are not in and publishes
-\  the head's next revision, of the same identity, whose previous root
-\  is the old current root; a crash before the head leaves the old head
-\  naming the old records.  A home with no head slot is enrolled as
-\  PRACTICE-ENROLL enrolls it, and one whose slots hold no valid head is
-\  refused, so a damaged Practice stays Desk's recovery work.
+\  digest and its grant and manifest roots pin the very records the
+\  description reads into, it writes nothing.  Otherwise it writes the
+\  new policy and manifest into the slots the accepted ones are not in
+\  and publishes the head's next revision, of the same identity, whose
+\  previous root is the old current root; a crash before the head
+\  leaves the old head naming the old records.  Records whose format
+\  changed under an unchanged description are written again, so a kept
+\  home never holds records the code refuses.  A home with no head slot
+\  is enrolled as PRACTICE-ENROLL enrolls it, and one whose slots hold
+\  no valid head is refused, so a damaged Practice stays Desk's
+\  recovery work.
 \
 \  PENROLL-READ reads a description into its two records and writes
 \  nothing, for a caller that needs the records themselves.
@@ -120,10 +124,10 @@ REQUIRE ../math/entropy.f
     REPEAT
     2DROP DROP 2DROP _PEN-T-NONE ;
 
-\ What a key's value is: a nonempty string, a whole number, a result
-\ bound, one word of a vocabulary, a set of words, or strings.
+\ What a key's value is: a nonempty string, a whole number, a budget, a
+\ result bound, one word of a vocabulary, a set of words, or strings.
  1 CONSTANT _PEN-K-STRING
- 2 CONSTANT _PEN-K-UINT
+ 2 CONSTANT _PEN-K-UINT         \ a whole number, 0 included
  3 CONSTANT _PEN-K-RESULT
  4 CONSTANT _PEN-K-SELECTOR
  5 CONSTANT _PEN-K-DISPOSITION
@@ -134,6 +138,7 @@ REQUIRE ../math/entropy.f
 10 CONSTANT _PEN-K-PRESETS      \ selectors, as a mask of 1 << selector
 11 CONSTANT _PEN-K-STRINGS      \ strings, checked only
 12 CONSTANT _PEN-K-SOURCES      \ strings, each a source of scheduled work
+13 CONSTANT _PEN-K-BUDGET       \ a positive number, or any for no bound
 
 \ Each table's keys, by the slot its value takes in the row: the key's
 \ name and what its value is, or 0 0 0 past the last.
@@ -167,9 +172,9 @@ REQUIRE ../math/entropy.f
          5 OF S" disposition" _PEN-K-DISPOSITION ENDOF
          6 OF S" history-items" _PEN-K-UINT ENDOF
          7 OF S" history-bytes" _PEN-K-UINT ENDOF
-         8 OF S" time-ms" _PEN-K-UINT ENDOF
-         9 OF S" memory" _PEN-K-UINT ENDOF
-        10 OF S" tokens" _PEN-K-UINT ENDOF
+         8 OF S" time-ms" _PEN-K-BUDGET ENDOF
+         9 OF S" memory" _PEN-K-BUDGET ENDOF
+        10 OF S" tokens" _PEN-K-BUDGET ENDOF
         11 OF S" tools" _PEN-K-UINT ENDOF
         12 OF S" disclosure" _PEN-K-UINT ENDOF
         >R 0 0 0 R>
@@ -232,8 +237,9 @@ REQUIRE ../math/entropy.f
     CASE
         _PEN-T-ENTRY OF 1 ENDOF
         _PEN-T-RESIDENT OF 3 ENDOF
-        \ selector, id, label, disposition and disclosure
-        _PEN-T-PRESET OF 0x1027 ENDOF
+        \ every key but flags and effects: each of a preset's numbers is
+        \ written out, so none is zero by being left out
+        _PEN-T-PRESET OF 0x1FE7 ENDOF
         \ component, operation, effects and result
         _PEN-T-OPERATION OF 15 ENDOF
         _PEN-T-LEND OF 3 ENDOF
@@ -255,6 +261,7 @@ REQUIRE ../math/entropy.f
 5 CONSTANT _PEN-V-SELECTOR
 6 CONSTANT _PEN-V-BOUND
 7 CONSTANT _PEN-V-ACTION        \ the scheduled-action catalog's names
+8 CONSTANT _PEN-V-BUDGET
 
 : _PEN-ROLES-OF  ( i -- a u value flag )
     CASE
@@ -309,6 +316,14 @@ REQUIRE ../math/entropy.f
         >R 0 0 0 0 R>
     ENDCASE ;
 
+\ A preset's budget by name: none of the preset's own, which the
+\ preset holds as 0.
+: _PEN-BUDGETS-OF  ( i -- a u value flag )
+    CASE
+        0 OF S" any" 0 -1 ENDOF
+        >R 0 0 0 0 R>
+    ENDCASE ;
+
 : _PEN-VOCAB-OF  ( i vocab -- a u value flag )
     CASE
         _PEN-V-ROLE OF _PEN-ROLES-OF ENDOF
@@ -317,6 +332,7 @@ REQUIRE ../math/entropy.f
         _PEN-V-DISPOSITION OF _PEN-DISPOSITIONS-OF ENDOF
         _PEN-V-SELECTOR OF _PEN-SELECTORS-OF ENDOF
         _PEN-V-BOUND OF _PEN-BOUNDS-OF ENDOF
+        _PEN-V-BUDGET OF _PEN-BUDGETS-OF ENDOF
         >R DROP 0 0 0 0 R>
     ENDCASE ;
 
@@ -524,6 +540,21 @@ VARIABLE _PEN-N
     THEN
     _PEN-UINT ;
 
+\ A budget whose 0 the Mandate reads as no bound: a positive whole
+\ number, or any for no bound of the preset's own, held as 0.  The
+\ reader refuses 0 itself, so no budget is unbounded unless it says so.
+: _PEN-BUDGET  ( vaddr vlen -- n ok? )
+    TOML-SKIP-WS
+    2DUP TOML-T-STRING _PEN-KIND? IF
+        _PEN-STRING 0= IF 2DROP 0 0 EXIT THEN
+        2DUP _PEN-V-BUDGET _PEN-WORD IF NIP NIP -1 EXIT THEN
+        DROP S" not a budget: a positive whole number, or any for no bound"
+        _PEN-REFUSE-NAMED 0 0 EXIT
+    THEN
+    _PEN-UINT DUP 0= IF EXIT THEN DROP
+    DUP IF -1 EXIT THEN
+    S" 0 is not a budget: a positive whole number, or any for no bound" _PEN-REFUSE 0 ;
+
 \ Whether the array cursor A U is at an element.
 : _PEN-ELEMENT?  ( a u -- a u flag )
     DUP 0> IF OVER C@ 93 <> ELSE 0 THEN _PEN-STATUS @ 0= AND ;
@@ -586,6 +617,7 @@ VARIABLE _PEN-MASK
     CASE
         _PEN-K-STRING OF _PEN-STRING ENDOF
         _PEN-K-UINT OF _PEN-UINT 0 SWAP ENDOF
+        _PEN-K-BUDGET OF _PEN-BUDGET 0 SWAP ENDOF
         _PEN-K-RESULT OF _PEN-RESULT 0 SWAP ENDOF
         _PEN-K-SELECTOR OF _PEN-V-SELECTOR _PEN-ONE 0 SWAP ENDOF
         _PEN-K-DISPOSITION OF _PEN-V-DISPOSITION _PEN-ONE 0 SWAP ENDOF
@@ -994,6 +1026,16 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
     PENROLL-READ ?DUP IF NIP NIP EXIT THEN
     _PEN-MANIFEST ! _PEN-POLICY ! PENROLL-S-OK ;
 
+\ Whether the loaded head _PEN-OLD pins what the description read makes:
+\ its current root the description's digest, its grant and manifest
+\ roots the digests of the records read.  The roots are worked out in
+\ _PEN-HEAD, which an update fills anew from _PEN-OLD.
+: _PEN-PINNED?  ( -- flag )
+    _PEN-ROOTS!
+    _PEN-HEAD PHEAD.CURRENT-ROOT _PEN-OLD PHEAD.CURRENT-ROOT RID=
+    _PEN-HEAD PHEAD.GRANT-ROOT _PEN-OLD PHEAD.GRANT-ROOT RID= AND
+    _PEN-HEAD PHEAD.MANIFEST-ROOT _PEN-OLD PHEAD.MANIFEST-ROOT RID= AND ;
+
 \ Writes the Practice DESC describes into SET's home when that home is
 \ there and holds no head slot.
 : PRACTICE-ENROLL  ( desc-a desc-u set -- status )
@@ -1005,9 +1047,9 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
     _PEN-WRITE-NEW _PEN-FREE-RECORDS
     DUP 0= IF _PEN-ENROLLED _PEN-DONE ! THEN ;
 
-\ Brings the Practice SET's home holds to DESC: nothing when the head's
-\ current root is DESC's digest, else a new revision; a home with no
-\ head slot is enrolled.
+\ Brings the Practice SET's home holds to DESC: nothing when the head
+\ pins DESC's digest and the records DESC reads into, else a new
+\ revision; a home with no head slot is enrolled.
 : PRACTICE-REENROLL  ( desc-a desc-u set -- status )
     DUP _PEN-HOME! 0= IF DROP 2DROP 0 _PEN-DONE ! PENROLL-S-NO-HOME EXIT THEN
     _PEN-HOME @ PHEADVFS-HELD? 0= IF PRACTICE-ENROLL EXIT THEN
@@ -1022,8 +1064,8 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
         EXIT
     THEN
     2DUP _PEN-DIGEST
-    _PEN-SUM _PEN-OLD PHEAD.CURRENT-ROOT RID= IF 2DROP PENROLL-S-CURRENT EXIT THEN
     _PEN-TAKE ?DUP IF EXIT THEN
+    _PEN-PINNED? IF _PEN-FREE-RECORDS PENROLL-S-CURRENT EXIT THEN
     _PEN-WRITE-UPDATE _PEN-FREE-RECORDS
     DUP 0= IF _PEN-UPDATED _PEN-DONE ! THEN ;
 

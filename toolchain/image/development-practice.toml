@@ -24,7 +24,10 @@ roles = ["notice"]
 
 # The Agent's presets, each under the Agent's selector for it.  Every one
 # keeps twelve history items in 4096 bytes and ten minutes, and sets no
-# memory or token budget.
+# memory or token budget of its own ("any"): nothing meters memory yet,
+# and a turn's output may take what the provider allows.  Every number is
+# written out; a time, memory or token budget is a positive number or
+# "any", never 0.
 [[practice.preset]]
 selector = "chat-only"
 id = "desk.chat-only"
@@ -35,6 +38,8 @@ disposition = "read-only"
 history-items = 12
 history-bytes = 4096
 time-ms = 600000
+memory = "any"
+tokens = "any"
 tools = 0
 disclosure = 8192
 
@@ -48,6 +53,8 @@ disposition = "read-only"
 history-items = 12
 history-bytes = 4096
 time-ms = 600000
+memory = "any"
+tokens = "any"
 tools = 4
 disclosure = 32768
 
@@ -61,6 +68,8 @@ disposition = "commit"
 history-items = 12
 history-bytes = 4096
 time-ms = 600000
+memory = "any"
+tokens = "any"
 tools = 8
 disclosure = 49152
 
@@ -74,6 +83,8 @@ disposition = "commit"
 history-items = 12
 history-bytes = 4096
 time-ms = 600000
+memory = "any"
+tokens = "any"
 tools = 12
 disclosure = 49152
 

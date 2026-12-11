@@ -65,9 +65,10 @@ home it lives in, the guest's own Practice code reads the description,
 writes the policy and the manifest, and last the head, whose identity it
 draws from the machine's entropy source and whose current root is the
 description's digest. A rebuild that keeps the home brings the Practice to
-its description under a new head revision of the same identity. Nothing at
-boot writes a Practice, so a home without a valid head starts Desk in
-recovery.
+its description under a new head revision of the same identity whenever the
+description, or the records it reads into, differ from those the head pins.
+Nothing at boot writes a Practice, so a home without a valid head starts
+Desk in recovery.
 
 The head's grant root pins the Practice's policy, its rules for what may
 act: the SHA3-256 digest of the policy record kept in `/practice-policy-a.bin`

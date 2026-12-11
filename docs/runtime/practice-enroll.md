@@ -50,16 +50,23 @@ image spec that names no description gets a home without a head.
   records' bytes; `BINDING-ROOT` and `PREVIOUS-ROOT` are zero. A home that
   holds either head slot is refused: enrollment never replaces a Practice.
 - `PRACTICE-REENROLL ( desc-a desc-u set -- status )` is the update form.
-  While the head's `CURRENT-ROOT` is the description's digest it writes
-  nothing. Otherwise it writes the new policy and manifest into the slots the
-  accepted ones are not in and publishes the head's next revision, of the
-  same identity, whose `PREVIOUS-ROOT` is the old current root; a crash
-  before the head leaves the old head naming the old records. A home with no
-  head slot is enrolled as `PRACTICE-ENROLL` enrolls it, and a home whose
-  head slots hold no valid head is refused and left as it is, for Desk's
-  recovery. Until a screen lets a person change a Practice's rules, the
-  description is their only source, so an update overwrites nothing a person
-  chose.
+  It reads the description first, so a description the code now refuses
+  fails the update whether or not its text changed. While the head's
+  `CURRENT-ROOT` is the description's digest and its `GRANT-ROOT` and
+  `MANIFEST-ROOT` are the digests of the records the description reads
+  into, it writes nothing. Otherwise it writes the new policy and manifest
+  into the slots the accepted ones are not in and publishes the head's next
+  revision, of the same identity, whose `PREVIOUS-ROOT` is the old current
+  root; a crash before the head leaves the old head naming the old records.
+  Comparing the records as well as the description's digest matters when
+  the records' format changes: a kept volume whose description did not
+  change still gets records in the format the running code reads, where
+  comparing the digest alone would leave records the code refuses and start
+  Desk in recovery. A home with no head slot is enrolled as
+  `PRACTICE-ENROLL` enrolls it, and a home whose head slots hold no valid
+  head is refused and left as it is, for Desk's recovery. Until a screen
+  lets a person change a Practice's rules, the description is their only
+  source, so an update overwrites nothing a person chose.
 - `PENROLL-READ ( desc-a desc-u -- policy manifest status )` reads a
   description into its two records, allocated, which the caller frees with
   `PPOL-FREE` and `PMAN-FREE`, and writes nothing. Checks that need the
@@ -91,16 +98,32 @@ written so, and at most what a cell holds.
 | `[practice]` | `agent`, the component the Practice names as its agent principal; `offer`, the applets Desk offers on its launcher |
 | `[[practice.entry]]` | `applet`, an applet Desk opens in a tile |
 | `[[practice.resident]]` | `component`; `roles`, the shell roles it may take: `notice`, `status`, `prompt`, `focus` |
-| `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools`, `disclosure` |
+| `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; the numbers `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools` and `disclosure` |
 | `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it |
 | `[[practice.lend]]` | `service`, lent beyond its own component to `component` |
 | `[[practice.publisher]]` | `owner`, a resource owner, and `component`, the one that may publish it |
 | `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
 | `[[practice.dispatch.handler]]` | `action`, a scheduled action by its catalog name (`SACT-NAMED`, [scheduled-actions.md](../interop/scheduled-actions.md)), and `component`, whose handler runs it |
 
-A preset needs its `selector`, `id`, `label`, `disposition` and
-`disclosure`; its flags and effects are empty and its numbers zero when left
-out. An operation needs its `component`, `operation`, `effects` and
+A preset needs every key but its `flags` and `effects`, which are empty
+when left out: each of its numbers is written out, so none is zero by
+omission. How a number is written follows from what the Agent's Mandate
+makes of a zero there:
+
+- `time-ms`, `memory` and `tokens` take a positive whole number, or `any`
+  for no bound of the preset's own, which the preset holds as 0. A zero time
+  budget gives a run no deadline of its own, a zero token budget lets a
+  turn's output take the provider's maximum, and nothing meters memory yet:
+  the Mandate checks its memory budget only for sign. The reader refuses 0
+  for these keys, so a preset is unbounded only where it says `any`.
+- `history-items`, `history-bytes` and `tools` take a whole number, 0
+  included, where 0 means none: no prior messages, and no tool use, since a
+  run's tool reservation refuses a budget below 1. The policy's checks hold
+  the history numbers to 0 without `chat-history` and above 0 with it.
+- `disclosure` takes a whole number, which the policy's checks hold to at
+  least 1 and at least `history-bytes`.
+
+An operation needs its `component`, `operation`, `effects` and
 `result`. Effects are `observe`, `navigate`, `mutate`, `persist`,
 `destructive` and `external`, of which the policy's checks refuse the last
 two until a decision opens them. An operation whose effects are `observe`

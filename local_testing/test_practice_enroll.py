@@ -5,13 +5,15 @@ runtime/practice-enroll.f runs in the native simulator over a RAM
 filesystem.  The suite reads the development Practice's description, the
 TOML the image tool hands an enrollment boot, into its policy and manifest;
 checks that the reader refuses each table, key and value it does not know,
-and each row the records' own checks refuse, and names it in what it says;
-and checks the writes: PRACTICE-ENROLL writes the records' first slots and
-then a head of a new identity into a blank home only, whose current root is
-the description's digest and whose grant and manifest roots pin the records;
-PRACTICE-REENROLL writes nothing for the same description and a new revision
-of the same identity for another, enrolls a blank home and refuses a damaged
-one; and PENROLL-REPORT says each outcome in one line.
+each row the records' own checks refuse, a preset number left out and a
+zero where it would mean no bound, and names it in what it says; and checks
+the writes: PRACTICE-ENROLL writes the records' first slots and then a head
+of a new identity into a blank home only, whose current root is the
+description's digest and whose grant and manifest roots pin the records;
+PRACTICE-REENROLL writes nothing while the head pins the description and its
+records, and a new revision of the same identity for another description or
+for records the head does not pin under the same one, enrolls a blank home
+and refuses a damaged one; and PENROLL-REPORT says each outcome in one line.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 CREATE HD2-RAW PHEAD-SIZE 7 + ALLOT  HD2-RAW 7 + -8 AND CONSTANT HD2
 CREATE PS-RAW PRECVFS-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
 CREATE SUM 32 ALLOT
+CREATE PF-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PF-RAW 7 + -8 AND CONSTANT PF
 \ Reads a description: its status and, refused, what it says.
 : T-READ  ( a u -- )
     PENROLL-READ DUP . DUP PENROLL-S-REFUSED = IF PENROLL-WHY$ TYPE THEN CR
@@ -48,6 +51,12 @@ CREATE SUM 32 ALLOT
 : T-TAKE  ( a u -- status ) T-FREE PENROLL-READ >R RM ! RP ! R> ;
 : T-COUNTS  ( -- )
     7 0 DO I RP @ PPOL-COUNT . LOOP 2 0 DO I RM @ PMAN-COUNT . LOOP CR ;
+\ The numbers of the preset SELECTOR names in RP, as its profile holds them.
+: T-NUMBERS  ( selector -- )
+    RP @ PPOL-PRESET-FIND RP @ PF PPOL-PRESET>PROFILE
+    PF AAP.HISTORY-ITEMS @ . PF AAP.HISTORY-BYTES @ . PF AAP.TIME-BUDGET-MS @ .
+    PF AAP.MEMORY-BUDGET @ . PF AAP.TOKEN-BUDGET @ . PF AAP.TOOL-BUDGET @ .
+    PF AAP.DISCLOSURE-BUDGET @ . CR ;
 \ A set whose home is the RAM filesystem's root, as a Desktop's is.
 : T-HOMESET-NEW  ( -- set )
     S" tv" PLACES-VOLUME THROW
@@ -131,6 +140,9 @@ effects = ["observe"]
 disposition = "read-only"
 history-items = 4
 history-bytes = 1024
+time-ms = 60000
+memory = "any"
+tokens = 2048
 tools = 2
 disclosure = 4096
 """
@@ -152,7 +164,8 @@ def test_the_development_description_reads_into_its_records(forth):
         "AAP-PRESET-PRACTICE-READ RP @ PPOL-PRESET-FIND PPOL-PRESET.LABEL RP @ PPOL-STR TYPE CR",
         "S\" org.akashic.agent\" RM @ PMAN-RESIDENT? . . "
         "S\" org.akashic.daybook\" RM @ PMAN-RESIDENT? . . CR",
-        "RP @ DUP PPOL-SIZE@ PPOL-VALID? . RM @ DUP PMAN-SIZE@ PMAN-VALID? . CR T-FREE",
+        "RP @ DUP PPOL-SIZE@ PPOL-VALID? . RM @ DUP PMAN-SIZE@ PMAN-VALID? . CR",
+        "AAP-PRESET-CHAT-ONLY T-NUMBERS AAP-PRESET-PRACTICE-ASSIST T-NUMBERS T-FREE",
     ])
     # Operations, presets, members, lends, publishers, sources, handlers;
     # then residents and lenses.
@@ -161,6 +174,9 @@ def test_the_development_description_reads_into_its_records(forth):
     assert rows[2] == "Practice read only"
     assert rows[3].split() == ["-1", "15", "-1", "1"]
     assert rows[4].split() == ["-1", "-1"]
+    # Every number written out; "any" holds no bound of the preset's own.
+    assert rows[5].split() == ["12", "4096", "600000", "0", "0", "0", "8192"]
+    assert rows[6].split() == ["12", "4096", "600000", "0", "0", "8", "49152"]
 
 
 def test_a_small_description_and_its_escapes(forth):
@@ -170,10 +186,12 @@ def test_a_small_description_and_its_escapes(forth):
     rows = lines_of(forth, [
         *_forth_byte_buffer("ESC", text).splitlines(),
         "ESC ESC-u T-TAKE . T-COUNTS",
-        "AAP-PRESET-PRACTICE-READ RP @ PPOL-PRESET-FIND PPOL-PRESET.LABEL RP @ PPOL-STR TYPE CR T-FREE",
+        "AAP-PRESET-PRACTICE-READ RP @ PPOL-PRESET-FIND PPOL-PRESET.LABEL RP @ PPOL-STR TYPE CR",
+        "AAP-PRESET-PRACTICE-READ T-NUMBERS T-FREE",
     ])
     assert rows[0].split() == ["0", "1", "1", "1", "0", "0", "0", "0", "0", "0"]
     assert rows[1] == 'Read "this" \xc3\xa9'
+    assert rows[2].split() == ["4", "1024", "60000", "0", "2048", "2", "4096"]
 
 
 @pytest.mark.parametrize(
@@ -213,6 +231,24 @@ def test_a_small_description_and_its_escapes(forth):
         (PRESET.replace("tools = 2", 'tools = "2"'),
          "practice.preset[0].tools: a whole number is needed"),
         (PRESET.replace('disclosure = 4096\n', ""), "practice.preset[0].disclosure: missing"),
+        # Each of a preset's numbers is written out.
+        (PRESET.replace("time-ms = 60000\n", ""), "practice.preset[0].time-ms: missing"),
+        (PRESET.replace('memory = "any"\n', ""), "practice.preset[0].memory: missing"),
+        (PRESET.replace("tools = 2\n", ""), "practice.preset[0].tools: missing"),
+        # A budget whose zero would mean no bound says so with "any".
+        (PRESET.replace("time-ms = 60000", "time-ms = 0"),
+         "practice.preset[0].time-ms: 0 is not a budget: a positive whole number, or any for "
+         "no bound"),
+        (PRESET.replace('memory = "any"', "memory = 0"),
+         "practice.preset[0].memory: 0 is not a budget: a positive whole number, or any for "
+         "no bound"),
+        (PRESET.replace("tokens = 2048", 'tokens = "none"'),
+         "practice.preset[0].tokens: not a budget: a positive whole number, or any for no "
+         "bound 'none'"),
+        (PRESET.replace("tokens = 2048", 'tokens = ""'),
+         "practice.preset[0].tokens: the string is empty"),
+        (PRESET.replace("tokens = 2048", "tokens = -1"),
+         "practice.preset[0].tokens: not a whole number in decimal digits"),
         (OPERATION.replace('["observe"]', '["observe", "destroy"]'),
          "practice.operation[0].effects: not an effect 'destroy'"),
         (OPERATION.replace('"any"', '"all"'),
@@ -341,3 +377,39 @@ def test_reenrollment_brings_a_practice_to_its_description(forth):
     assert rows[8] == (f"{DAMAGED} PRACTICE REFUSED the home's Practice head is damaged; "
                        "Desk starts it in recovery")
     assert rows[9].split() == ["1", "2"]
+
+
+def test_reenrollment_rewrites_records_the_head_does_not_pin(forth):
+    """A head whose current root is the description's digest but whose
+    grant and manifest roots pin other records, as a kept volume's head is
+    after the records' format changed under an unchanged description, gets
+    the description's records and the head's next revision."""
+
+    other = DEVELOPMENT.replace('label = "Practice assist"', 'label = "Practice help"')
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("OTHER2", other).splitlines(),
+        "T-CLEAN OTHER2 OTHER2-u T-HOMESET PRACTICE-ENROLL . CR",
+        # The head's next revision names the development description but
+        # still pins OTHER2's records.
+        "T-HEAD . HD HD2 PHEAD-COPY DEV DEV-u T-SUM SUM HD PHEAD.CURRENT-ROOT RID-COPY "
+        "1 HD PHEAD.REVISION +! HD HS PHEADVFS-SAVE . CR",
+        "DEV DEV-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "T-HEAD . HD PHEAD.REVISION @ . HD PHEAD.ID HD2 PHEAD.ID RID= . "
+        "SUM HD PHEAD.CURRENT-ROOT RID= . SUM HD PHEAD.PREVIOUS-ROOT RID= . "
+        "HD PHEAD.GRANT-ROOT HD2 PHEAD.GRANT-ROOT RID= . "
+        "HD PHEAD.MANIFEST-ROOT HD2 PHEAD.MANIFEST-ROOT RID= . CR",
+        "S\" /practice-policy-a.bin\" T-GEN . S\" /practice-policy-b.bin\" T-GEN . CR",
+        "T-PINNED",
+        # Now the head pins them, and the same description writes nothing.
+        "DEV DEV-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+    ])
+    assert rows[0].split() == [str(OK)]
+    assert rows[1].split() == ["0", "0"]
+    assert rows[2] == f"{OK} PRACTICE UPDATED"
+    # Revision 3 of the same identity; the description's digest current and
+    # previous; new grant root; the manifest is the same record as before.
+    assert rows[3].split() == ["0", "3", "-1", "-1", "-1", "0", "-1"]
+    assert rows[4].split() == ["1", "2"]
+    assert rows[5].split() == ["0", "0"]
+    assert rows[6] == f"{CURRENT} PRACTICE CURRENT"
+
