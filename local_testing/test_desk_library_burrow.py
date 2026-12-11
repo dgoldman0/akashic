@@ -255,7 +255,7 @@ def _assert_static_contracts() -> None:
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
     )
-    assert profile.practice == harness.DEVELOPMENT_PRACTICE
+    assert profile.practice.startswith(harness.DEVELOPMENT_PRACTICE)
     assert profile.resources == (
         "tui/applets/desk/desk.toml",
         "tui/applets/library/library.uidl",
@@ -309,7 +309,14 @@ def _assert_static_contracts() -> None:
     )
     assert 'S" Approve once" DLG-B-READ-FIRST KEY-F6' in agent
     assert 'S" Review required"' in agent
-    assert fixture_code.count("DESK-QUEUE-LAUNCH") == 3
+    assert "DESK-QUEUE-LAUNCH" not in fixture_code
+    assert fixture_code.count("ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN") == 3
+    lenses = harness.PROFILES["desktop-library-burrow"].practice.decode("utf-8")
+    assert lenses.endswith(
+        '[[practice.entry]]\ncomponent = "org.akashic.library.applet"\n\n'
+        '[[practice.entry]]\ncomponent = "org.akashic.streams"\n\n'
+        '[[practice.entry]]\ncomponent = "org.akashic.agent"\n'
+    )
     assert "AAP-PRESET-PRACTICE-LIBRARY-BURROW" in fixture_code
     assert "AAP-PRESET-PRACTICE-LIBRARY-BURROW AGENT-ACCESS-PRESET!" in " ".join(
         fixture_code.split()

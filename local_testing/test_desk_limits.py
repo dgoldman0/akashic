@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Desk's tables and texts sized to what they hold (desk.f, sandbox-surface.f).
 
-Desk once kept 32 built-ins and 8 startup launches and dropped the rest
-without a word, tiled at most 64 visible slots, cut a taskbar title at 128
-bytes, and its sandbox screens cut the question at 192 bytes and every
-other line at 160.  Here the tables grow with what a boot queues, and a
-queue memory cannot hold throws ANS -59, which Desk words as memory; a
-taskbar label holds its title's first ten cells whatever their bytes; a
-screen's line holds all it says, or says that memory ran short; and an
-input that refuses text, anywhere on the Desk, says why.
+Desk once kept 32 built-ins and dropped the rest without a word, tiled at
+most 64 visible slots, cut a taskbar title at 128 bytes, and its sandbox
+screens cut the question at 192 bytes and every other line at 160.  Here
+the built-ins table grows with what a boot installs, and a table memory
+cannot hold throws ANS -59, which Desk words as memory; a taskbar label
+holds its title's first ten cells whatever their bytes; a screen's line
+holds all it says, or says that memory ran short; and an input that
+refuses text, anywhere on the Desk, says why.
 """
 
 from __future__ import annotations
@@ -35,22 +35,23 @@ VARIABLE HOGS
     REPEAT DROP ;
 : UNHOG  ( -- ) BEGIN HOGS @ ?DUP WHILE DUP @ HOGS ! FREE REPEAT ;
 : TOAST$  ( -- a u ) _ASHELL-TOAST-MSG 2@ ;
-CREATE PROBES 128 ALLOT
+CREATE PROBES 256 ALLOT
 \ N built-ins, each a distinct address with its index as its flags.
 : QUEUE-BUILTINS  ( n -- ) 0 ?DO PROBES I + I DESK-QUEUE-BUILTIN LOOP ;
 : BUILTIN?  ( i -- flag )
     DUP _DESK-BUILTIN-ENTRY DUP @ 2 PICK PROBES + =
     SWAP 8 + @ ROT = AND ;
-: QUEUE-LAUNCHES  ( n -- ) 0 ?DO PROBES 64 + I + DESK-QUEUE-LAUNCH LOOP ;
-: LAUNCH?  ( i -- flag ) DUP _DESK-PEND-NTH SWAP PROBES 64 + + = ;
 : ALL?  ( n xt -- flag )
     -1 ROT 0 ?DO OVER I SWAP EXECUTE AND LOOP NIP ;
-: TRY-LAUNCH  ( desc -- ior ) ['] DESK-QUEUE-LAUNCH CATCH DUP IF NIP THEN ;
-\ Launches of a built-in until the startup queue has no room left.
-: FILL-PENDING  ( desc -- )
-    BEGIN _DESK-PENDING RTAB.COUNT @ _DESK-PENDING RTAB.ROOM @ < WHILE
-        DUP DESK-QUEUE-LAUNCH
-    REPEAT DROP ;
+\ The next probe address no built-in has yet.
+: NEXT-PROBE  ( -- desc ) PROBES _DESK-BUILTIN-COUNT + ;
+: TRY-BUILTIN  ( desc -- ior )
+    0 ['] DESK-QUEUE-BUILTIN CATCH DUP IF NIP NIP THEN ;
+\ Built-ins of new descriptors until the table has no room left.
+: FILL-BUILTINS  ( -- )
+    BEGIN _DESK-BUILTINS RTAB.COUNT @ _DESK-BUILTINS RTAB.ROOM @ < WHILE
+        NEXT-PROBE 0 DESK-QUEUE-BUILTIN
+    REPEAT ;
 \ A title of twelve cells, each an e with twenty combining acute accents:
 \ 41 bytes a cell.
 CREATE T-TITLE 600 ALLOT
@@ -96,43 +97,31 @@ def values(output: str) -> dict[str, str]:
     return dict(re.findall(r"(\w[\w-]*)=(\S*)", output))
 
 
-def test_the_queues_grow_with_what_a_boot_queues(forth):
-    # Forty built-ins, past the old 32, and twelve launches, past the old
-    # 8, each kept in order; a launch's descriptor is a built-in too.
+def test_the_builtins_grow_with_what_a_boot_installs(forth):
+    # Forty built-ins, past the old 32, each kept in order.
     out = values(run(forth, [
-        "40 QUEUE-BUILTINS 12 QUEUE-LAUNCHES",
+        "40 QUEUE-BUILTINS",
         '." builtins=" _DESK-BUILTIN-COUNT N.',
         '." kept=" 40 \' BUILTIN? ALL? N.',
-        '." launches=" _DESK-PEND-COUNT N.',
-        '." in-order=" 12 \' LAUNCH? ALL? N.',
         # A descriptor queued again keeps its one row.
         "PROBES 3 + 99 DESK-QUEUE-BUILTIN",
         '." again=" _DESK-BUILTIN-COUNT N. 3 BUILTIN? ." first=" N.',
     ]))
-    assert out == {
-        "builtins": "52", "kept": "-1", "launches": "12",
-        "in-order": "-1", "again": "52", "first": "-1",
-    }
+    assert out == {"builtins": "40", "kept": "-1", "again": "40", "first": "-1"}
 
 
-def test_a_queue_memory_cannot_hold_throws(forth):
-    # With no memory left, a launch whose queue needs more room throws ANS
-    # -59, and both queues stay as they were.  The descriptor is already a
-    # built-in, so only the startup queue needs room.  The launcher words
+def test_a_table_memory_cannot_hold_throws(forth):
+    # With no memory left, a built-in the full table needs more room for
+    # throws ANS -59, and the table stays as it was.  The launcher words
     # that code as memory.
     out = values(run(forth, [
-        "PROBES 100 + DESK-QUEUE-LAUNCH PROBES 100 + FILL-PENDING",
-        "_DESK-BUILTIN-COUNT _DESK-PEND-COUNT",
-        "HOG PROBES 100 + TRY-LAUNCH UNHOG",
+        "FILL-BUILTINS _DESK-BUILTIN-COUNT",
+        "HOG NEXT-PROBE TRY-BUILTIN UNHOG",
         '." ior=" N.',
-        '." launches-kept=" _DESK-PEND-COUNT = N.',
         '." builtins-kept=" _DESK-BUILTIN-COUNT = N.',
-        '." later=" PROBES 100 + TRY-LAUNCH N.',
+        '." later=" NEXT-PROBE TRY-BUILTIN N.',
     ]))
-    assert out == {
-        "ior": "-59", "launches-kept": "-1", "builtins-kept": "-1",
-        "later": "0",
-    }
+    assert out == {"ior": "-59", "builtins-kept": "-1", "later": "0"}
     assert "<not enough memory>" in run(forth, [
         '." <" -59 _DESK-CATALOG-STATUS$ TYPE ." >"',
     ])

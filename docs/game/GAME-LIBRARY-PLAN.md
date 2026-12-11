@@ -385,9 +385,9 @@ checks Grid.
 `APP.ACTIVATE-XT`, asks for a home with `PLACES-NEED-HOME`, negotiates close
 with `APP.REQUEST-CLOSE-XT` while a night is unsaved, and names its UIDL file.
 The host region comes from the UIDL region element and its relayout, as Grid's
-does. Until Part 5a lands, a profile queues the game with
-`DESK-QUEUE-BUILTIN`; afterwards the Practice declares it, so Desk's code
-never names it (Part 5e). Since the simulator refuses machine-code packages,
+does. A profile installs the game with `DESK-QUEUE-BUILTIN`, and the
+Practice's manifest declares it as a lens (Part 5a), so Desk's code never
+names it (Part 5e). Since the simulator refuses machine-code packages,
 the game ships as source and tokens on the system volume, as the built-ins do.
 
 **11. Retiring the terminal half.** An annotated `archive/` tag keeps the

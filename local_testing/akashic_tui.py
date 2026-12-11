@@ -248,10 +248,12 @@ from toolchain.image.desk import (  # noqa: E402, F401  (tests read some through
     desk_applet,
     desktop_autoexec,
     desktop_composes,
+    desktop_practice,
     desktop_ready_markers,
     desktop_resources,
     desktop_roots,
     desktop_stable_markers,
+    practice_description,
 )
 from toolchain.image.build import (  # noqa: E402, F401  (tests read some through the harness)
     APP_SHELL_MODULE,
@@ -10640,7 +10642,7 @@ _ct-run
         total_sectors=65536,
         minimum_free_bytes=1 << 20,
         settings_files=(DESK_SYSTEM_SETTINGS,),
-        practice=DEVELOPMENT_PRACTICE,
+        practice=desktop_practice(DESK_APPLETS),
     ),
     "agent-widgets": Profile(
         roots=(
@@ -13188,6 +13190,7 @@ PROFILES["desktop-daybook-reminders"] = replace(
     autoexec=desktop_autoexec(_DAYBOOK_REMINDER_APPLETS),
     ready_markers=desktop_ready_markers(_DAYBOOK_REMINDER_APPLETS),
     stable_markers=desktop_stable_markers(_DAYBOOK_REMINDER_APPLETS),
+    practice=desktop_practice(_DAYBOOK_REMINDER_APPLETS),
     sample_date_clock=True,
     idle_load_ceiling=0.10,
 )
@@ -13217,6 +13220,7 @@ PROFILES["desktop-daybook-agent"] = replace(
     ),
     ready_markers=desktop_ready_markers(_DAYBOOK_AGENT_APPLETS),
     stable_markers=desktop_stable_markers(_DAYBOOK_AGENT_APPLETS),
+    practice=desktop_practice(_DAYBOOK_AGENT_APPLETS),
     sample_date_clock=True,
     # The Agent is still starting when the ready screen appears, so a
     # sample then says little; the journey holds Desk to the ceiling at
@@ -13235,6 +13239,7 @@ _LIBRARY_DESK_APPLET = DeskApplet(
     "tui/applets/library/library.f",
     ("tui/applets/library/library.uidl",),
     "LIBRARY-APPLET-ENTRY",
+    component="org.akashic.library.applet",
     ready=("Browse",),
     stable=("Browse",),
 )
@@ -13250,6 +13255,7 @@ PROFILES["desktop-daybook-agent-document"] = replace(
     ),
     ready_markers=desktop_ready_markers(_DAYBOOK_AGENT_DOCUMENT_APPLETS),
     stable_markers=desktop_stable_markers(_DAYBOOK_AGENT_DOCUMENT_APPLETS),
+    practice=desktop_practice(_DAYBOOK_AGENT_DOCUMENT_APPLETS),
     # Library makes its store for the first document and renames it later,
     # each over a billion steps: about nine billion steps in all, which a
     # slow host takes most of 900 s for.  The step limit is the Desktop's.
@@ -13498,7 +13504,6 @@ _DESKTOP_APT1_ALONE = {
         (replace(
             desk_applet("soundlab"),
             tile=True,
-            note="",
             ready=("SOUND LAB", "Waveform"),
             stable=("SOUND LAB", "Waveform"),
         ),),
@@ -13516,6 +13521,7 @@ for _name in DESKTOP_APT1_APPLETS:
         ready_markers=desktop_ready_markers(_applets),
         stable_markers=desktop_stable_markers(_applets),
         initial_files=PROFILES["desktop-apt1"].initial_files + _files,
+        practice=desktop_practice(_applets),
     )
 del _name, _files, _applets
 PROFILES["desktop-apt1-daybook"] = replace(
@@ -21085,18 +21091,6 @@ PROFILES["desktop-agent-hardening"] = Profile(
         PROFILES["desktop"].autoexec
         .replace("REQUIRE tui/applets/soundlab/soundlab.f\n", "", 1)
         .replace(
-            r'''\ Sound Lab is a discoverable built-in but does not consume a startup tile.
-CREATE _boot-soundlab-desc APP-DESC ALLOT
-_boot-soundlab-desc SOUNDLAB-ENTRY
-_boot-soundlab-desc
-ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-BUILTIN OR
-DESK-QUEUE-BUILTIN
-
-''',
-            "",
-            1,
-        )
-        .replace(
             r''': _boot-agent-source  ( -- )
     SCRIPTED-SOURCE-NEW 0<> ABORT" scripted source allocation failed"
     AGENT-SOURCE! ;''',
@@ -21118,7 +21112,7 @@ DESK-QUEUE-BUILTIN
     smoke_timeout=PROFILES["desktop"].smoke_timeout,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=desktop_practice(DESK_APPLETS),
 )
 
 # Desk and Agent alone, with the product sandbox.  The scripted provider
@@ -21231,6 +21225,7 @@ PROFILES["desktop-sandbox"] = replace(
     ),
     ready_markers=desktop_ready_markers(_DESKTOP_SANDBOX_APPLETS),
     stable_markers=desktop_stable_markers(_DESKTOP_SANDBOX_APPLETS),
+    practice=desktop_practice(_DESKTOP_SANDBOX_APPLETS),
     # Desk sleeps with the sandbox bound and nothing to run.
     idle_load_ceiling=0.10,
 )
@@ -21306,7 +21301,12 @@ _DESKTOP_SANDBOX_MODULES_SOURCE = r"""
 
 # Probe asks for access to inc revision 1 on A and invokes its entry main
 # on 41 on I, as any applet would: by posting the sandbox's intents.  Its
-# one line shows the last reply.
+# one line shows the last reply.  The boot installs it as a built-in after
+# the Agent, and the Practice opens both.
+_SANDBOX_PROBE_COMPONENT = "org.test.applet"
+_DESKTOP_SANDBOX_PROBE_PRACTICE = practice_description(
+    ((desk_applet("agent").component, True), (_SANDBOX_PROBE_COMPONENT, True))
+)
 _DESKTOP_SANDBOX_PROBE = r"""
 \ Probe, a second consumer of the shared sandbox.
 CREATE _sbp-desc APP-DESC ALLOT
@@ -21407,7 +21407,7 @@ VARIABLE _sbp-text-u
         _sbp-desc APP.UIDL-U ! _sbp-desc APP.UIDL-A !
     S" Probe" _sbp-desc APP.TITLE-U ! _sbp-desc APP.TITLE-A ! ;
 _sbp-setup
-_sbp-desc DESK-QUEUE-LAUNCH
+_sbp-desc ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 """
 
 PROFILES["desktop-sandbox-modules"] = replace(
@@ -21422,6 +21422,7 @@ PROFILES["desktop-sandbox-modules"] = replace(
         1,
     ),
     ready_markers=(*desktop_ready_markers(_DESKTOP_SANDBOX_APPLETS), "reply none"),
+    practice=_DESKTOP_SANDBOX_PROBE_PRACTICE,
 )
 
 # The same Desk on the rich terminal, for the physical driver: the Agent,
@@ -21447,6 +21448,7 @@ PROFILES["desktop-apt1-sandbox"] = replace(
     # marker, and the journey waits for Probe's first line itself.
     ready_markers=desktop_ready_markers(_DESKTOP_SANDBOX_APPLETS),
     stable_markers=desktop_stable_markers(_DESKTOP_SANDBOX_APPLETS),
+    practice=_DESKTOP_SANDBOX_PROBE_PRACTICE,
 )
 assert _DESKTOP_SANDBOX_PROBE in PROFILES["desktop-apt1-sandbox"].autoexec
 assert _DESK_AGENT_SOURCE_BOOT not in PROFILES["desktop-apt1-sandbox"].autoexec
@@ -21466,15 +21468,14 @@ ENTER-USERLAND
 REQUIRE tui/applets/desk/desk.f
 REQUIRE tui/applets/streams/streams-online.f
 
-\ Streams is production-empty and launcher-only: no feed fixture, draft
-\ seed, or startup tile is installed by this profile.  Its launcher entry
-\ still uses the production online composition, so a launched instance owns
-\ the public AT Protocol provider and the feed binding seams.
+\ Streams is production-empty and launcher-only: no feed fixture or draft
+\ seed is installed by this profile, and its Practice offers it without
+\ opening it.  Its launcher entry still uses the production online
+\ composition, so a launched instance owns the public AT Protocol provider
+\ and the feed binding seams.
 CREATE _boot-streams-desc APP-DESC ALLOT
 _boot-streams-desc STREAMS-ONLINE-ENTRY
-_boot-streams-desc
-ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-BUILTIN OR
-DESK-QUEUE-BUILTIN
+_boot-streams-desc ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 
 ." [akashic] starting focused desktop" CR
 : _boot-run-desktop  ( -- ) DESK-RUN ;
@@ -21490,9 +21491,16 @@ THEN
     linked=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=practice_description(((desk_applet("streams").component, False),)),
 )
 
+# The burrow's Desk holds Library, Streams and the Agent, which its
+# Practice opens in that order.
+_DESK_LIBRARY_BURROW_PRACTICE = practice_description((
+    (_LIBRARY_DESK_APPLET.component, True),
+    (desk_applet("streams").component, True),
+    (desk_applet("agent").component, True),
+))
 PROFILES["desktop-library-burrow"] = Profile(
     roots=(
         "tui/applets/desk/desk.f",
@@ -21553,7 +21561,7 @@ DESK-LIBRARY-BURROW-RUN
     linked=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=_DESK_LIBRARY_BURROW_PRACTICE,
 )
 
 PROFILES["desktop-library-burrow-capstone"] = Profile(
@@ -21646,7 +21654,7 @@ DESK-LIBRARY-BURROW-RUN
     cold_source_codec=COLD_SOURCE_CODEC_STORED,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=_DESK_LIBRARY_BURROW_PRACTICE,
 )
 
 _STREAMS_VERTICAL_FEED_URL = (
@@ -21711,7 +21719,7 @@ PROFILES["desktop-streams-vertical"] = Profile(
     requires_network=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop-streams"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=PROFILES["desktop-streams"].practice,
 )
 
 PROFILES["desktop-local-applet"] = Profile(
@@ -21735,7 +21743,7 @@ PROFILES["desktop-local-applet"] = Profile(
         ),
     ),
     total_sectors=PROFILES["desktop"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=PROFILES["desktop"].practice,
 )
 # Desk over homes the build enrolls no Practice into: one whose head slots
 # hold no head, which Desk starts in recovery, and one whose newer slot is
@@ -21756,12 +21764,13 @@ PROFILES["desktop-recovery"] = Profile(
     ),
     total_sectors=PROFILES["desktop"].total_sectors,
 )
+# The older head names no manifest, so Desk opens no lens over it.
 PROFILES["desktop-fallback"] = Profile(
     roots=PROFILES["desktop"].roots,
     resources=PROFILES["desktop"].resources,
     autoexec=PROFILES["desktop"].autoexec,
-    ready_markers=PROFILES["desktop"].ready_markers + ("[Practice: fallback]",),
-    stable_markers=PROFILES["desktop"].stable_markers + ("[Practice: fallback]",),
+    ready_markers=("[Practice: fallback]",),
+    stable_markers=("[Practice: fallback]",),
     linked=True,
     cold_source_codec=PROFILES["desktop"].cold_source_codec,
     smoke_max_steps=PROFILES["desktop"].smoke_max_steps,
@@ -21798,7 +21807,7 @@ PROFILES["desktop-codex"] = Profile(
     smoke_max_steps=PROFILES["desktop"].smoke_max_steps,
     smoke_timeout=PROFILES["desktop"].smoke_timeout,
     total_sectors=PROFILES["desktop"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=PROFILES["desktop"].practice,
 )
 PROFILES["desktop-codex-live"] = Profile(
     roots=PROFILES["desktop-codex"].roots,
@@ -21820,7 +21829,7 @@ PROFILES["desktop-codex-live"] = Profile(
     smoke_timeout=PROFILES["desktop-codex"].smoke_timeout,
     requires_network=True,
     total_sectors=PROFILES["desktop-codex"].total_sectors,
-    practice=DEVELOPMENT_PRACTICE,
+    practice=PROFILES["desktop-codex"].practice,
 )
 PROFILES["codex-live-tls"] = Profile(
     roots=(

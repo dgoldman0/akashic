@@ -3,7 +3,8 @@
 
 Daybook is a built-in that does not start; its resident, which the
 development Practice's manifest names, runs the document's owner while Desk
-runs.  The probe is an ordinary queued ``APP-DESC``. It receives only the
+runs.  The probe is an ordinary built-in ``APP-DESC``, which the Practice
+opens as its entry lens. It receives only the
 endpoint which Desk gives every launched child and discovers the
 activation-local Context, resource registry, request bus, and Daybook
 resource offer through that endpoint. The offer identifies both the semantic RID and its owning pool;
@@ -21,10 +22,16 @@ import sys
 LOCAL_TESTING = Path(__file__).resolve().parent
 sys.path.insert(0, str(LOCAL_TESTING))
 
-from akashic_tui import DEVELOPMENT_PRACTICE, Profile, PROFILES, build_image, smoke  # noqa: E402
+from akashic_tui import (  # noqa: E402
+    Profile, PROFILES, build_image, practice_description, smoke,
+)
 
 
 PROFILE_NAME = "desk-shared-document-contract"
+# The development Practice's rules, whose manifest runs Daybook's resident,
+# and the probe as its one entry lens.
+PROBE_COMPONENT = "org.akashic.test.desk-shared-document"
+PRACTICE = practice_description(((PROBE_COMPONENT, True),))
 
 AUTOEXEC = r'''\ autoexec.f - Desk shared Daybook boundary contract
 ENTER-USERLAND
@@ -33,8 +40,8 @@ REQUIRE tui/applets/desk/desk.f
 REQUIRE tui/applets/daybook/daybook.f
 REQUIRE interop/resource-session.f
 
-\ The build enrolled the same healthy, durable Practice the desktop has
-\ (the profile's practice).
+\ The build enrolled the development Practice's rules, the desktop's, with
+\ the probe as its entry lens (the profile's practice).
 
 \ The probe owns only its result counters.  Every resource object below is
 \ discovered or constructed through public runtime contracts.
@@ -253,13 +260,14 @@ CREATE _dsc-desc APP-DESC ALLOT
 
 _dsc-descriptors
 
-\ Daybook is a built-in that does not start: only its resident runs.
+\ Daybook is a built-in that does not start: only its resident runs.  The
+\ probe is a built-in the Practice opens, in each Desk run.
 DAYBOOK-DESC DAYBOOK-ENTRY
 DAYBOOK-DESC ACAT-F-BUILTIN DESK-QUEUE-BUILTIN
+_dsc-desc ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 
 0 _dsc-final-pass ! 0 _dsc-run-count ! 0 _dsc-rollback-forced !
 0 _dsc-live-retry-forced !
-_dsc-desc DESK-QUEUE-LAUNCH
 DESK-RUN
 _dsc-final-pass @ 0= ABORT" first Desk resource pass failed"
 _dsc-rollback-forced @ 0= ABORT" activation rollback was not forced"
@@ -268,7 +276,6 @@ _SDOC-POOL ROPOOL-VALID? ABORT" Desk freed dependencies before rollback"
 \ A second complete Desk activation proves that the static Daybook owner did
 \ not retain dangling dependencies from the first activation.
 0 _dsc-final-pass !
-_dsc-desc DESK-QUEUE-LAUNCH
 DESK-RUN
 _dsc-run-count @ 2 <> ABORT" second Desk activation did not launch probe"
 _dsc-live-retry-forced @ 0= ABORT" live owner release retry was not forced"
@@ -289,7 +296,7 @@ def test_desk_shared_document_contract(tmp_path: Path) -> None:
         ),
         resources=(),
         autoexec=AUTOEXEC,
-        practice=DEVELOPMENT_PRACTICE,
+        practice=PRACTICE,
         ready_markers=("DESK SHARED DOCUMENT SHUTDOWN PASS",),
         stable_markers=("DESK SHARED DOCUMENT SHUTDOWN PASS",),
         linked=True,

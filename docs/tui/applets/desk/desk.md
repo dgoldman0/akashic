@@ -196,8 +196,15 @@ Colour values are parsed by `TUI-PARSE-COLOR`: CSS named colours,
 Desk owns one bounded catalog at `/app-catalog.bin` in Desk's own home
 (`PACT-STORE-PLACES`, [places](../../../utils/fs/places.md)).  The catalog copies applet
 identity, title, version, and installed-manifest path and durably records the
-enabled, pinned, autostart, and quarantine flags.  The hotbar is the first
-twelve pinned catalog rows: `<Label>` is available, `[Label]` is running,
+enabled, pinned, autostart, and quarantine flags.  Each of the image's
+built-ins becomes a row with the flags the boot installs it with, enabled
+and built-in, and a row the catalog already holds keeps its own.  Desk opens
+no row by its autostart flag: the Practice decides what opens
+([entry lenses](#entry-lenses)).
+The hotbar shows the first twelve of the lenses the Practice's manifest
+offers, in the manifest's order, each through its catalog row, and then of
+the catalog's own pinned rows the manifest does not offer, such as a package
+a person built and pinned: `<Label>` is available, `[Label]` is running,
 `(Label)` is disabled, and `!Label!` is quarantined or failed.  Closing an
 applet clears only its live slot; its cached descriptor remains available for a
 fast relaunch during the same Desk session.
@@ -221,10 +228,11 @@ entries pointer-launchable; their keyboard/launcher behavior is unchanged.
 The taskbar's right end shows Desk's status field, `[label: value]`, one
 cell before the row's edge. Desk's own warnings about the Practice come
 first: `[Practice: recovery]` or `[Practice: fallback]` while the Practice
-is in recovery or fallback, and `[Practice: policy]`, `[Practice:
-manifest]` or `[Practice: resident]` when the policy or the manifest the
-head pins is missing or damaged, or a resident that should run did not
-open. Otherwise the field is the one the
+is in recovery or fallback, `[Practice: policy]`, `[Practice: manifest]`
+or `[Practice: resident]` when the policy or the manifest the head pins is
+missing or damaged, or a resident that should run did not open, and
+`[Practice: lens]` when an entry lens did not open. Otherwise the field is
+the one the
 [resident](../../../runtime/resident.md) the Practice gives the status role
 publishes, if any: in the development Practice the Agent's, such as
 `[Agent: ready]`, with `working`, `review` while a request waits for
@@ -256,20 +264,18 @@ hybrid mode, the loader refuses with `ALOAD-E-UNSUPPORTED` before it reads
 anything and the status line says "this system cannot run machine-code
 applets"; every other loader failure reads "launch failed".  Desk does not evaluate catalog text or load any
 package during catalog activation.  Built-ins bind only when the exact
-component ID matches a queued descriptor.  The companion releaser calls
+component ID matches an installed descriptor.  The companion releaser calls
 `ALOAD-DESC-FREE` for loader-created package descriptors on replacement or
 teardown; static built-in descriptors are never released.
 
-`DESK-QUEUE-LAUNCH` remains source-compatible with existing profiles.  It now
-migrates the descriptor into the catalog with enabled, pinned, and autostart
-defaults.  Once persisted, the row's flags are authoritative on later boots.
-The built-in and startup queues are tables that grow with what a boot queues;
-a queue memory cannot hold throws ANS -59 (ALLOCATE), which stops a boot that
-does not catch it, with the queues as they were. Once Desk has launched the
-queued applets the startup queue is empty, and it keeps its room for a later
-boot's queue; the built-ins stay for a later `DESK-RUN`. An applet whose
-launch memory cannot finish throws the same code, and the launcher then says
-"not enough memory".
+The boot installs the image's applets with `DESK-QUEUE-BUILTIN` before
+`DESK-RUN` and opens none of them.  Once persisted, a row's flags are
+authoritative on later boots.  The built-ins are a table that grows with
+what a boot installs; a table memory cannot hold throws ANS -59 (ALLOCATE),
+which stops a boot that does not catch it, with the table as it was.  The
+built-ins stay for a later `DESK-RUN`.  An applet whose launch memory cannot
+finish throws the same code, and the launcher then says "not enough
+memory".
 Pad's Build & Install workflow receives the live catalog only after activation;
 the builder pointer is cleared before the catalog is freed.
 
@@ -415,17 +421,16 @@ runtime freezes the compiled facet for the duration of each accepted run.
 When the Practice activation finds no usable home or no valid head, it
 enters recovery and narrows every place of its set to read-only
 ([places](../../../utils/fs/places.md)). Desk then composes as it does
-otherwise: it opens its stores over the read-only places and starts the
-applets it was asked to start, and each store that cannot write says why.
-Two parts stay off. Desk opens no [resident](../../../runtime/resident.md)
+otherwise: it opens its stores over the read-only places, and each store
+that cannot write says why. With no head there is no manifest, so Desk
+opens no lens: a person opens an applet from the launcher, which lists
+every installed one. Desk opens no [resident](../../../runtime/resident.md)
 that needs a Practice, as the Agent's and Daybook's do, and lends no
-authority service; and `DESK-TRY-LAUNCH` refuses an applet whose
-component's resident needs a Practice with `DESK-LAUNCH-E-RECOVERY`
-(-1420); and it binds no sandbox capability. Its
-applet catalog activates read-only, serving the rows it holds and its
-built-ins and keeping nothing new, so an applet Desk was queued to start
-runs from its queue without a row, and the launcher reads "catalog
-read-only". With no Practice there is no schedule broker, so scheduled runs
+authority service; `DESK-TRY-LAUNCH` refuses an applet whose component's
+resident needs a Practice with `DESK-LAUNCH-E-RECOVERY` (-1420); and it
+binds no sandbox capability. Its applet catalog activates read-only,
+serving the rows it holds and its built-ins and keeping nothing new, and
+the launcher reads "catalog read-only". With no Practice there is no schedule broker, so scheduled runs
 are unavailable, and no Daybook document either, since Daybook's resident,
 which names the document from the Practice's ID, does not open. The status
 field reads `[Practice: recovery]`.
@@ -444,11 +449,12 @@ instead. In recovery there is no head and so no policy.
 
 Beside the policy Desk loads the manifest the head pins
 ([practice-manifest.md](../../../runtime/practice-manifest.md)), as
-`DESK-PRACTICE-MANIFEST`. Without one Desk runs no resident, and the status
-field reads `[Practice: manifest]` once recovery, fallback and the policy
-have had their say. When a resident the manifest names does not open,
-memory or the resident having refused it, the field reads
-`[Practice: resident]` next.
+`DESK-PRACTICE-MANIFEST`. Without one Desk runs no resident and opens no
+lens, and the status field reads `[Practice: manifest]` once recovery,
+fallback and the policy have had their say. When a resident the manifest
+names does not open, memory or the resident having refused it, the field
+reads `[Practice: resident]` next, and `[Practice: lens]` after it when an
+entry lens did not open.
 
 ## Residents and the services children borrow
 
@@ -532,6 +538,27 @@ claim is intentionally narrower: Daybook and
 Pad sessions coordinate through one Daybook owner by convention. Desk hosts
 the resident that runs that owner and routes its offer, but does not acquire
 its data or semantic authority.
+
+## Entry lenses
+
+The Practice declares the lenses that form its entry, and Desk realizes
+them: it owns their layout, focus and the order it opens them in. When it
+activates the Practice, after its own services, the residents and the
+host's composition, Desk opens each entry lens of the manifest, in the
+manifest's order. It opens a lens through the catalog row of its component,
+so the row's enabled and quarantine state and its lazy resolution hold as
+they do for an open from the launcher; when the catalog keeps no row for
+it, as a catalog read-only by recovery of its own file keeps none for a
+built-in new to it, through the image's built-in of that component. A lens
+whose component the image does not hold, whose row is disabled or
+quarantined, or whose launch is refused does not open; Desk counts it, the
+others still open in order, and the status field reads `[Practice: lens]`.
+Desk names no applet in doing so.
+
+Desk offers the manifest's offered lenses on its hotbar, entry lenses
+among them, so a person who closes an entry lens can open it again. Without
+a manifest, in recovery among other times, Desk opens no lens, and its
+hotbar shows only the catalog's own pinned rows.
 
 ## Desk's schedule broker
 
@@ -911,8 +938,7 @@ A sample config template is provided in
 
 | Word | Stack | Description |
 |------|-------|-------------|
-| `DESK-QUEUE-LAUNCH` | `( desc -- )` | Compatibly register a pinned/autostart built-in.  Call before `DESK-RUN`. |
-| `DESK-QUEUE-BUILTIN` | `( desc flags -- )` | Queue an exact-ID built-in binding with caller-selected catalog defaults. |
+| `DESK-QUEUE-BUILTIN` | `( desc flags -- )` | Install one of the image's built-ins, with the catalog flags of a row new to it.  Call before `DESK-RUN`; the Practice's manifest says whether it opens or is offered. |
 | `DESK-HOST-LIFECYCLE!` | `( init-xt fini-xt context -- )` | Before run, set neutral `( host context -- ior )` composition hooks around child hosting; a zero pair selects baseline. |
 | `DESK-PACKAGE-RESOLVER!` | `( xt context -- )` | Replace the lazy package resolver; hook is `( entry context -- desc status )`. |
 | `DESK-PACKAGE-RELEASER!` | `( xt context -- )` | Before run, set the companion descriptor hook `( desc context -- )`. |
@@ -920,7 +946,7 @@ A sample config template is provided in
 
 The host-lifecycle and package hook setters are constructor-only. Desk invokes
 host composition init after its runtime services and generic `AHOST` are ready
-but before child autostart. After a successful `AHOST-DRAIN`, it invokes the
+but before Desk opens the entry lenses. After a successful `AHOST-DRAIN`, it invokes the
 matching fini before freeing any Desk-owned runtime state. The hooks receive
 only the exact host and opaque context; Desk owns no output-backend state and
 names no terminal protocol. Init is claimed before callback entry, so fini must
@@ -1063,7 +1089,7 @@ and does not require an applet-specific seam.
 | 1 | Host aliases | Public `AHS` slot fields used by Desk layout/chrome |
 | 2 | DESK Global State | Embedded caller-owned host plus Desk layout prefs |
 | 2b | Theme | 15 colour slot variables, defaults, TOML loader |
-| 2c | Hotbar | Pinned catalog projection and legacy TOML compatibility |
+| 2c | Hotbar | The manifest's offered lenses, then the catalog's pinned rows |
 | 2d | Config Loader | `DESK-LOAD-CONFIG` master loader |
 | 3 | Host views | Find and count delegation for Desk callers |
 | 4 | Visible Slots | Counted by walking the slot list |

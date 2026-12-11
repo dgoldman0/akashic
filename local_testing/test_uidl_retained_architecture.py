@@ -736,8 +736,8 @@ def test_desk_wraps_child_hosting_in_a_neutral_composition_lifecycle() -> None:
     init = _word(desk, "DESK-INIT-CB")
     host_init = init.index("_DESK-HOST AHOST-INIT")
     compose = init.index("_DESK-HOST-COMPOSE")
-    autostart = init.index("_DESK-AUTOSTART-CATALOG")
-    assert host_init < compose < autostart
+    lenses = init.index("_DESK-LENSES-OPEN")
+    assert host_init < compose < lenses
     pending_copies = (
         "_DESK-PENDING-HOST-INIT-XT @ _DESK-HOST-INIT-XT !",
         "_DESK-PENDING-HOST-FINI-XT @ _DESK-HOST-FINI-XT !",

@@ -95,8 +95,9 @@ written so, and at most what a cell holds.
 
 | Table | Keys |
 |---|---|
-| `[practice]` | `agent`, the component the Practice names as its agent principal; `offer`, the applets Desk offers on its launcher |
-| `[[practice.entry]]` | `applet`, an applet Desk opens in a tile |
+| `[practice]` | `agent`, the component the Practice names as its agent principal |
+| `[[practice.entry]]` | `component`, a lens Desk opens in a tile when the Practice activates, in the order of the rows, and offers on its launcher |
+| `[[practice.offer]]` | `component`, a lens Desk offers on its launcher without opening it |
 | `[[practice.resident]]` | `component`; `roles`, the shell roles it may take: `notice`, `status`, `prompt`, `focus` |
 | `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; the numbers `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools` and `disclosure` |
 | `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it |
@@ -133,7 +134,11 @@ person reviews before it commits. A result bound is a number of bytes,
 `any` for no bound of the operation's own.
 
 Each row goes to its builder in the order the text gives it, so the same
-description always makes the same records. `entry` and `offer` name the
-applets the image composes: the image tool reads them and composes Desk's
-boot from them until Practices declare their entry lenses (release plan Part
-5a), and the reader checks only their shape.
+description always makes the same records. The entry and offer rows become
+the manifest's lenses, in that order: an entry row with `PMAN-LENS-F-ENTRY`
+and `PMAN-LENS-F-OFFER`, an offer row with `PMAN-LENS-F-OFFER`
+([practice-manifest.md](practice-manifest.md)). A component named twice
+among them is refused by the manifest's checks, and the reader names the
+row, as in `practice.offer[0]: the manifest's checks refuse it`. The image
+tool reads only their components, to choose the applets whose modules the
+image holds ([configuration.md](../image/configuration.md)).

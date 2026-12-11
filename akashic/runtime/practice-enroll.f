@@ -87,19 +87,23 @@ REQUIRE ../math/entropy.f
 0 CONSTANT _PEN-T-NONE
 1 CONSTANT _PEN-T-PRACTICE       \ [practice]
 2 CONSTANT _PEN-T-ENTRY          \ [[practice.entry]]
-3 CONSTANT _PEN-T-RESIDENT       \ [[practice.resident]]
-4 CONSTANT _PEN-T-PRESET         \ [[practice.preset]]
-5 CONSTANT _PEN-T-OPERATION      \ [[practice.operation]]
-6 CONSTANT _PEN-T-LEND           \ [[practice.lend]]
-7 CONSTANT _PEN-T-PUBLISHER      \ [[practice.publisher]]
-8 CONSTANT _PEN-T-DISPATCH       \ [practice.dispatch]
-9 CONSTANT _PEN-T-HANDLER        \ [[practice.dispatch.handler]]
+3 CONSTANT _PEN-T-OFFER          \ [[practice.offer]]
+4 CONSTANT _PEN-T-RESIDENT       \ [[practice.resident]]
+5 CONSTANT _PEN-T-PRESET         \ [[practice.preset]]
+6 CONSTANT _PEN-T-OPERATION      \ [[practice.operation]]
+7 CONSTANT _PEN-T-LEND           \ [[practice.lend]]
+8 CONSTANT _PEN-T-PUBLISHER      \ [[practice.publisher]]
+9 CONSTANT _PEN-T-DISPATCH       \ [practice.dispatch]
+10 CONSTANT _PEN-T-HANDLER       \ [[practice.dispatch.handler]]
+\ One more than the last table.
+11 CONSTANT _PEN-T-END
 
 \ A table's name, or 0 0 past the last.
 : _PEN-T-NAME$  ( table -- a u )
     CASE
         _PEN-T-PRACTICE OF S" practice" ENDOF
         _PEN-T-ENTRY OF S" practice.entry" ENDOF
+        _PEN-T-OFFER OF S" practice.offer" ENDOF
         _PEN-T-RESIDENT OF S" practice.resident" ENDOF
         _PEN-T-PRESET OF S" practice.preset" ENDOF
         _PEN-T-OPERATION OF S" practice.operation" ENDOF
@@ -136,22 +140,21 @@ REQUIRE ../math/entropy.f
  8 CONSTANT _PEN-K-FLAGS
  9 CONSTANT _PEN-K-EFFECTS
 10 CONSTANT _PEN-K-PRESETS      \ selectors, as a mask of 1 << selector
-11 CONSTANT _PEN-K-STRINGS      \ strings, checked only
-12 CONSTANT _PEN-K-SOURCES      \ strings, each a source of scheduled work
-13 CONSTANT _PEN-K-BUDGET       \ a positive number, or any for no bound
+11 CONSTANT _PEN-K-SOURCES      \ strings, each a source of scheduled work
+12 CONSTANT _PEN-K-BUDGET       \ a positive number, or any for no bound
 
 \ Each table's keys, by the slot its value takes in the row: the key's
 \ name and what its value is, or 0 0 0 past the last.
 : _PEN-KEYS-PRACTICE  ( slot -- a u kind )
     CASE
         0 OF S" agent" _PEN-K-STRING ENDOF
-        1 OF S" offer" _PEN-K-STRINGS ENDOF
         >R 0 0 0 R>
     ENDCASE ;
 
-: _PEN-KEYS-ENTRY  ( slot -- a u kind )
+\ An entry lens and an offered one each name a component.
+: _PEN-KEYS-LENS  ( slot -- a u kind )
     CASE
-        0 OF S" applet" _PEN-K-STRING ENDOF
+        0 OF S" component" _PEN-K-STRING ENDOF
         >R 0 0 0 R>
     ENDCASE ;
 
@@ -221,7 +224,8 @@ REQUIRE ../math/entropy.f
 : _PEN-KEY-OF  ( slot table -- a u kind )
     CASE
         _PEN-T-PRACTICE OF _PEN-KEYS-PRACTICE ENDOF
-        _PEN-T-ENTRY OF _PEN-KEYS-ENTRY ENDOF
+        _PEN-T-ENTRY OF _PEN-KEYS-LENS ENDOF
+        _PEN-T-OFFER OF _PEN-KEYS-LENS ENDOF
         _PEN-T-RESIDENT OF _PEN-KEYS-RESIDENT ENDOF
         _PEN-T-PRESET OF _PEN-KEYS-PRESET ENDOF
         _PEN-T-OPERATION OF _PEN-KEYS-OPERATION ENDOF
@@ -236,6 +240,7 @@ REQUIRE ../math/entropy.f
 : _PEN-REQUIRED-OF  ( table -- mask )
     CASE
         _PEN-T-ENTRY OF 1 ENDOF
+        _PEN-T-OFFER OF 1 ENDOF
         _PEN-T-RESIDENT OF 3 ENDOF
         \ every key but flags and effects: each of a preset's numbers is
         \ written out, so none is zero by being left out
@@ -401,7 +406,7 @@ CREATE _PEN-ROW-RAW _PEN-SLOTS 16 * ALLOT
 : _PEN-VAL@  ( slot -- n ) _PEN-ROW 2@ DROP ;
 
 \ Rows read so far of each table, for the index a refusal names.
-CREATE _PEN-ROWS-RAW 10 CELLS ALLOT
+CREATE _PEN-ROWS-RAW _PEN-T-END CELLS ALLOT
 : _PEN-ROWS  ( table -- a ) CELLS _PEN-ROWS-RAW + ;
 
 CREATE _PEN-POLICY-B-RAW PPB-SIZE 7 + ALLOT
@@ -416,6 +421,11 @@ CREATE _PEN-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 \ the membership names that row.
 CREATE _PEN-MEMBERS RTAB-SIZE ALLOT
 16 CONSTANT _PEN-MEMBER-SIZE
+
+\ Each lens the manifest's builder holds, in its order: the table and
+\ the row it came from, so a refusal of the lens names that row.
+CREATE _PEN-LENSES RTAB-SIZE ALLOT
+16 CONSTANT _PEN-LENS-SIZE
 
 : _PEN-FAIL  ( status -- )
     _PEN-STATUS @ IF DROP ELSE _PEN-STATUS ! THEN ;
@@ -589,27 +599,23 @@ VARIABLE _PEN-MASK
     REPEAT
     2DROP _PEN-MASK @ _PEN-STATUS @ 0= ;
 
-\ The strings of the array at VADDR, each nonempty; with SOURCES? each
-\ names a component that may hand scheduled work to Desk's broker.
-: _PEN-STRINGS  ( vaddr vlen sources? -- ok? )
-    >R TOML-SKIP-WS
+\ The strings of the array at VADDR, each nonempty and each naming a
+\ component that may hand scheduled work to Desk's broker.
+: _PEN-SOURCES  ( vaddr vlen -- ok? )
+    TOML-SKIP-WS
     2DUP TOML-T-ARRAY _PEN-KIND? 0= IF
-        R> DROP 2DROP S" an array is needed" _PEN-REFUSE 0 EXIT
+        2DROP S" an array is needed" _PEN-REFUSE 0 EXIT
     THEN
     TOML-ENTER
     BEGIN _PEN-ELEMENT? WHILE
         2DUP _PEN-STRING IF
-            R@ IF
-                _PEN-POLICY-B PPB-SOURCE+ IF PENROLL-S-NOMEM _PEN-FAIL THEN
-            ELSE
-                2DROP
-            THEN
+            _PEN-POLICY-B PPB-SOURCE+ IF PENROLL-S-NOMEM _PEN-FAIL THEN
         ELSE
             2DROP
         THEN
         TOML-NEXT DROP
     REPEAT
-    2DROP R> DROP _PEN-STATUS @ 0= ;
+    2DROP _PEN-STATUS @ 0= ;
 
 \ The value at VADDR as KIND reads it: two cells, a string's address
 \ and length or a number and 0, and whether it reads.
@@ -626,8 +632,7 @@ VARIABLE _PEN-MASK
         _PEN-K-FLAGS OF _PEN-V-FLAG _PEN-SET 0 SWAP ENDOF
         _PEN-K-EFFECTS OF _PEN-V-EFFECT _PEN-SET 0 SWAP ENDOF
         _PEN-K-PRESETS OF _PEN-V-SELECTOR _PEN-SET 0 SWAP ENDOF
-        _PEN-K-STRINGS OF 0 _PEN-STRINGS 0 0 ROT ENDOF
-        _PEN-K-SOURCES OF -1 _PEN-STRINGS 0 0 ROT ENDOF
+        _PEN-K-SOURCES OF _PEN-SOURCES 0 0 ROT ENDOF
         >R 2DROP 0 0 0 R>
     ENDCASE ;
 
@@ -687,6 +692,24 @@ VARIABLE _PEN-KIND
 : _PEN-END-RESIDENT  ( -- )
     0 _PEN-STR@ 1 _PEN-VAL@ _PEN-MANIFEST-B PMB-RESIDENT+ _PEN-ADDED ;
 
+\ Adds the row's component as a lens used as FLAGS says, after those
+\ already named, and notes the row it came from.
+: _PEN-LENS+  ( flags -- )
+    _PEN-LENSES _PEN-LENS-SIZE RTAB-RESERVE IF
+        DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    0 _PEN-STR@ ROT _PEN-MANIFEST-B PMB-LENS+ IF
+        PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    _PEN-LENSES RTAB-COUNT@ _PEN-LENSES _PEN-LENS-SIZE RTAB-INSERT
+    _PEN-TABLE @ OVER ! _PEN-INDEX @ SWAP 8 + ! ;
+
+\ An entry lens opens when the Practice activates and is offered on
+\ Desk's launcher too, so a person who closes it can open it again; an
+\ offered lens is only offered.
+: _PEN-END-ENTRY  ( -- ) PMAN-LENS-F-ENTRY PMAN-LENS-F-OFFER OR _PEN-LENS+ ;
+: _PEN-END-OFFER  ( -- ) PMAN-LENS-F-OFFER _PEN-LENS+ ;
+
 : _PEN-END-PRESET  ( -- )
     _PEN-PROFILE AAP-INIT
     0 _PEN-VAL@ _PEN-PROFILE AAP.PRESET !
@@ -741,8 +764,7 @@ VARIABLE _PEN-OPERATION
     0 _PEN-VAL@ 1 _PEN-STR@ _PEN-POLICY-B PPB-HANDLER+ _PEN-ADDED ;
 
 \ The row read is whole: its keys are there and it goes to its builder.
-\ Entries name the image's own applets, which the image tool composes,
-\ and the dispatch table's sources went to the builder as they were read.
+\ The dispatch table's sources went to the builder as they were read.
 : _PEN-ROW-END  ( -- )
     _PEN-STATUS @ IF EXIT THEN
     0 _PEN-KEY-U !
@@ -750,6 +772,8 @@ VARIABLE _PEN-OPERATION
     _PEN-STATUS @ IF EXIT THEN
     _PEN-TABLE @ CASE
         _PEN-T-PRACTICE OF _PEN-END-PRACTICE ENDOF
+        _PEN-T-ENTRY OF _PEN-END-ENTRY ENDOF
+        _PEN-T-OFFER OF _PEN-END-OFFER ENDOF
         _PEN-T-RESIDENT OF _PEN-END-RESIDENT ENDOF
         _PEN-T-PRESET OF _PEN-END-PRESET ENDOF
         _PEN-T-OPERATION OF _PEN-END-OPERATION ENDOF
@@ -868,14 +892,18 @@ VARIABLE _PEN-NAME-U
     _PEN-TABLE !
     S" the policy's checks refuse it" _PEN-REFUSE ;
 
-\ Points the refusal at the resident the manifest's checks refused.
+\ Points the refusal at the row of the resident or lens the manifest's
+\ checks refused, or at the description for the header.
 : _PEN-MANIFEST-AT  ( table index -- )
     0 _PEN-KEY-U !
-    SWAP PMAN-RESIDENTS = IF
-        _PEN-INDEX ! _PEN-T-RESIDENT _PEN-TABLE !
+    OVER PMAN-RESIDENTS = IF
+        NIP _PEN-INDEX ! _PEN-T-RESIDENT _PEN-TABLE !
+    ELSE OVER PMAN-LENSES = IF
+        NIP _PEN-LENSES _PEN-LENS-SIZE RTAB-NTH
+        DUP @ _PEN-TABLE ! 8 + @ _PEN-INDEX !
     ELSE
-        DROP -1 _PEN-INDEX ! _PEN-T-NONE _PEN-TABLE !
-    THEN
+        2DROP -1 _PEN-INDEX ! _PEN-T-NONE _PEN-TABLE !
+    THEN THEN
     S" the manifest's checks refuse it" _PEN-REFUSE ;
 
 \ The two records the builders hold, or 0 0 with the refusal.
@@ -908,16 +936,16 @@ VARIABLE _PEN-NAME-U
     _PEN-DESC-U ! _PEN-DESC-A !
     0 _PEN-STATUS ! 0 _PEN-WHY-U !
     _PEN-T-NONE _PEN-TABLE ! -1 _PEN-INDEX ! 0 _PEN-KEY-U ! 0 _PEN-SEEN !
-    _PEN-ROWS-RAW 10 CELLS 0 FILL
+    _PEN-ROWS-RAW _PEN-T-END CELLS 0 FILL
     _PEN-POLICY-B PPB-INIT _PEN-MANIFEST-B PMB-INIT
-    _PEN-MEMBERS RTAB-SIZE 0 FILL
+    _PEN-MEMBERS RTAB-SIZE 0 FILL _PEN-LENSES RTAB-SIZE 0 FILL
     0 _PEN-ARENA ! 0 _PEN-ARENA-AT !
     TOML-ABORT-ON-ERROR @ >R 0 TOML-ABORT-ON-ERROR !
     _PEN-WALK
     R> TOML-ABORT-ON-ERROR !
     _PEN-BUILD
     _PEN-POLICY-B PPB-FREE _PEN-MANIFEST-B PMB-FREE
-    _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-FREE
+    _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-FREE _PEN-LENSES _PEN-LENS-SIZE RTAB-FREE
     _PEN-ARENA @ ?DUP IF FREE THEN 0 _PEN-ARENA ! ;
 
 \ =====================================================================

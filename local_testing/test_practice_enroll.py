@@ -10,6 +10,7 @@ zero where it would mean no bound, and names it in what it says; and checks
 the writes: PRACTICE-ENROLL writes the records' first slots and then a head
 of a new identity into a blank home only, whose current root is the
 description's digest and whose grant and manifest roots pin the records;
+the entry and offered lenses become the manifest's lenses, in order;
 PRACTICE-REENROLL writes nothing while the head pins the description and its
 records, and a new revision of the same identity for another description or
 for records the head does not pin under the same one, enrolls a blank home
@@ -92,6 +93,12 @@ T-HOMESET-NEW CONSTANT T-HOMESET
     HD PHEAD.GRANT-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE
     T-HOMESET PLSET-HOME PS PMANVFS-INIT DROP
     HD PHEAD.MANIFEST-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE CR ;
+\ Each lens of RM: its component and how the Practice uses it.
+: T-LENSES  ( -- )
+    PMAN-LENSES RM @ PMAN-COUNT 0 ?DO
+        I PMAN-LENSES RM @ PMAN-COMPONENT$ TYPE SPACE
+        I PMAN-LENSES RM @ PMAN-ENTRY PMAN-E.FLAGS @ . CR
+    LOOP ;
 \ Overwrites a slot with bytes no store accepts.
 : T-SPOIL  ( a u -- ) S" spoilt" TBUF SWAP MOVE 6 TLEN ! T-PUT-AT ;
 \ A description the reader refuses, kept where SHA3-256 reads it.
@@ -209,9 +216,14 @@ def test_a_small_description_and_its_escapes(forth):
         ("[practice]\nagent = 1\n", "practice.agent: a string is needed"),
         ('[practice]\nagent = ""\n', "practice.agent: the string is empty"),
         ('[practice]\nagent = "a"\nagent = "b"\n', "practice.agent: set twice"),
-        ('[practice]\noffer = "streams"\n', "practice.offer: an array is needed"),
-        ('[practice]\noffer = ["streams", 2]\n', "practice.offer: a string is needed"),
-        ("[[practice.entry]]\n", "practice.entry[0].applet: missing"),
+        ('[practice]\noffer = ["org.akashic.streams"]\n',
+         "practice.offer: not a key of this table"),
+        ("[[practice.entry]]\n", "practice.entry[0].component: missing"),
+        ('[[practice.entry]]\napplet = "pad"\n', "practice.entry[0].applet: not a key of this table"),
+        ("[[practice.offer]]\n", "practice.offer[0].component: missing"),
+        ("[[practice.offer]]\ncomponent = 2\n", "practice.offer[0].component: a string is needed"),
+        ("[practice.offer]\n", "the description: an array of tables, written with double "
+                               "brackets 'practice.offer'"),
         ('[[practice.resident]]\ncomponent = "c"\nroles = ["notice", "shout"]\n',
          "practice.resident[0].roles: not a role 'shout'"),
         ('[[practice.resident]]\ncomponent = "c"\nroles = ["notice", "notice"]\n',
@@ -295,10 +307,37 @@ def test_the_reader_names_what_it_refuses(forth, text, said):
         ('[[practice.resident]]\ncomponent = "a"\nroles = []\n'
          '[[practice.resident]]\ncomponent = "a"\nroles = []\n',
          "practice.resident[1]: the manifest's checks refuse it"),
+        # A lens named twice, as two entries or as an entry and an offer.
+        ('[[practice.entry]]\ncomponent = "a"\n[[practice.offer]]\ncomponent = "b"\n'
+         '[[practice.entry]]\ncomponent = "a"\n',
+         "practice.entry[1]: the manifest's checks refuse it"),
+        ('[[practice.entry]]\ncomponent = "a"\n[[practice.offer]]\ncomponent = "a"\n',
+         "practice.offer[0]: the manifest's checks refuse it"),
     ],
 )
 def test_the_records_checks_name_the_row_they_refuse(forth, text, said):
     assert read(forth, text) == f"{REFUSED} {said}"
+
+
+def test_entry_and_offered_lenses_become_the_manifests_lenses(forth):
+    """Each entry and offer row is a lens of the manifest, in the order the
+    description gives them: an entry opens when the Practice activates and
+    is offered on Desk's launcher too; an offer is only offered."""
+
+    text = (
+        '[[practice.entry]]\ncomponent = "org.akashic.pad"\n'
+        '[[practice.offer]]\ncomponent = "org.akashic.streams"\n'
+        '[[practice.entry]]\ncomponent = "org.akashic.agent"\n'
+    )
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("LENS", text).splitlines(),
+        "LENS LENS-u T-TAKE . T-COUNTS",
+        "T-LENSES",
+        "PMAN-LENS-F-ENTRY . PMAN-LENS-F-OFFER . CR T-FREE",
+    ])
+    assert rows[0].split() == ["0"] * 9 + ["3"]
+    assert rows[1:4] == ["org.akashic.pad 3", "org.akashic.streams 2", "org.akashic.agent 3"]
+    assert rows[4].split() == ["1", "2"]
 
 
 def test_enrollment_writes_a_blank_home_only(forth):

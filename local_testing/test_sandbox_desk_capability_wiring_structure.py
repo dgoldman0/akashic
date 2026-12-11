@@ -314,6 +314,11 @@ def test_the_product_desktop_supplies_a_complete_sandbox_policy() -> None:
     assert 'S" sandbox.authorize"' in modules.autoexec
     assert 'S" sandbox.invoke"' in modules.autoexec
     assert "org.akashic.sandbox/install" in modules.autoexec
-    assert modules.autoexec.index("_sbp-desc DESK-QUEUE-LAUNCH") < (
-        modules.autoexec.index("_boot-sandbox\n")
+    assert modules.autoexec.index(
+        "_sbp-desc ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN"
+    ) < modules.autoexec.index("_boot-sandbox\n")
+    # Its Practice opens the Agent and then Probe.
+    assert modules.practice.endswith(
+        b'[[practice.entry]]\ncomponent = "org.akashic.agent"\n\n'
+        b'[[practice.entry]]\ncomponent = "org.test.applet"\n'
     )

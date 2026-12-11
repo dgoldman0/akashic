@@ -1,12 +1,15 @@
-"""Desk's composition: the applets an image opens and offers, and the boot
-script that starts them.
+"""Desk's composition: the applets an image holds, the boot script that
+installs them, and the lenses of a development image's Practice.
 
-Until Practices declare their entry lenses (release Part 5a), the image tool
-composes Desk's boot from a list of applets: Desk's and each applet's
-module, the records an applet starts with, the sandbox's policy, and the run
-of Desk itself.  The Practice an image starts with is not in its boot: the
-build enrolls it when it makes the home (ImageSpec.practice, enroll.py), and
-development images name the development Practice's description.
+The image tool composes Desk's boot from a list of applets: Desk's and each
+applet's module, the records an applet starts with, each applet installed as
+one of Desk's built-ins, the sandbox's policy, and the run of Desk itself.
+The boot opens no applet.  The Practice an image starts with says which of
+them open and which Desk offers (its manifest's entry and offered lenses);
+the build enrolls it when it makes the home (ImageSpec.practice, enroll.py).
+A configuration's description names its lenses itself; a development image's
+is the development Practice's rules with the lenses of its own applets
+(desktop_practice).
 """
 
 from __future__ import annotations
@@ -33,16 +36,19 @@ class RecordsSeed:
 # rich terminal before the full Desktop journey runs as regression.
 @dataclass(frozen=True)
 class DeskApplet:
-    """One applet the Desktop profile composes, and how Desk starts it."""
+    """One applet the Desktop profile composes, and the lens its Practice
+    makes of it."""
 
     name: str  # the boot descriptor is _boot-<name>-desc
     module: str
     resources: tuple[str, ...]
     entry: str  # the applet's descriptor word
+    component: str  # its descriptor's component id, which a Practice names
     ready: tuple[str, ...] = ()  # visible once it has started
     stable: tuple[str, ...] = ()  # visible while it runs
-    tile: bool = True  # starts in a tile; otherwise a discoverable built-in
-    note: str = ""  # comment above a built-in's registration
+    # An entry lens of the composition's Practice, which opens in a tile when
+    # the Practice activates; otherwise an offered one, on Desk's launcher.
+    tile: bool = True
     setup: str = ""  # Forth run once its descriptor is filled, before Desk takes it
     seeds: tuple[RecordsSeed, ...] = ()  # records it starts with, in its home
 
@@ -53,6 +59,7 @@ DESK_APPLETS = (
         "tui/applets/pad/pad.f",
         ("tui/applets/pad/pad.uidl", "tui/applets/pad/pad.toml"),
         "PAD-ENTRY",
+        component="org.akashic.pad",
         ready=("Selection", "Untitled"),
         stable=("Selection", "UTF-8"),
     ),
@@ -61,6 +68,7 @@ DESK_APPLETS = (
         "tui/applets/fexplorer/fexplorer.f",
         ("tui/applets/fexplorer/fexplorer.uidl", "tui/applets/fexplorer/fexplorer.toml"),
         "FEXP-ENTRY",
+        component="org.akashic.fexplorer",
         ready=("Details", "Tools"),
         stable=("Details", "Tools"),
     ),
@@ -69,6 +77,7 @@ DESK_APPLETS = (
         "tui/applets/daybook/daybook.f",
         ("tui/applets/daybook/daybook.uidl",),
         "DAYBOOK-ENTRY",
+        component="org.akashic.daybook",
         ready=("Entry",),
         stable=("Entry",),
     ),
@@ -77,6 +86,7 @@ DESK_APPLETS = (
         "tui/applets/grid/grid.f",
         ("tui/applets/grid/grid.uidl",),
         "GRID-ENTRY",
+        component="org.akashic.grid",
         ready=("Data", "Grid"),
         stable=("Data", "Grid"),
     ),
@@ -85,6 +95,7 @@ DESK_APPLETS = (
         "tui/applets/agent/agent.f",
         ("tui/applets/agent/agent.uidl",),
         "AGENT-ENTRY",
+        component="org.akashic.agent",
         ready=("Agent",),
         stable=("Agent",),
     ),
@@ -93,11 +104,8 @@ DESK_APPLETS = (
         "tui/applets/streams/streams.f",
         ("tui/applets/streams/streams.uidl",),
         "STREAMS-ENTRY",
+        component="org.akashic.streams",
         tile=False,
-        note=(
-            "\\ Streams is a discoverable built-in but does not consume a startup tile or\n"
-            "\\ start external I/O. Desk and the active Practice still gate explicit work."
-        ),
     ),
 )
 # Applets Desk runs that the Desktop profile does not compose.  Desk with
@@ -109,14 +117,15 @@ ADJACENT_DESK_APPLETS = (
         "tui/applets/soundlab/soundlab.f",
         ("tui/applets/soundlab/soundlab.uidl",),
         "SOUNDLAB-ENTRY",
+        component="org.akashic.soundlab",
         tile=False,
-        note="\\ Sound Lab is a discoverable built-in but does not consume a startup tile.",
     ),
     DeskApplet(
         "observatory",
         "tui/applets/observatory/observatory.f",
         ("tui/applets/observatory/observatory.uidl",),
         "OBSERVATORY-ENTRY",
+        component="org.akashic.observatory",
         ready=("OBSERVATORY / SERIES PROFILE",),
         stable=("OBSERVATORY / SERIES PROFILE",),
     ),
@@ -125,6 +134,7 @@ ADJACENT_DESK_APPLETS = (
         "tui/applets/worlds/worlds.f",
         ("tui/applets/worlds/worlds.uidl",),
         "WORLDS-ENTRY",
+        component="org.akashic.worlds",
         ready=("WORLDS / RESERVOIR FACILITY",),
         stable=("WORLDS / RESERVOIR FACILITY",),
     ),
@@ -135,6 +145,7 @@ ADJACENT_DESK_APPLETS = (
         "tui/applets/folio/folio.f",
         ("tui/applets/folio/folio.uidl", "tui/applets/folio/reading-room.map"),
         "FOLIO-ENTRY",
+        component="org.akashic.folio-watch",
         ready=("Night", "Help"),
         stable=("Night",),
     ),
@@ -338,11 +349,42 @@ def agent_source_boot(providers=DEFAULT_AGENT_PROVIDERS) -> str:
     )
 
 
-# The Practice development images start with: its description, as a
-# configuration's [practice] tables are written, which their spec names
-# (ImageSpec.practice) and the build enrolls when it makes the home.
+# The rules of the Practice development images start with: its description,
+# as a configuration's [practice] tables are written, without lenses, which
+# each development composition adds for its own applets (desktop_practice).
+# Their spec names the result (ImageSpec.practice), and the build enrolls it
+# when it makes the home.
 DEVELOPMENT_PRACTICE_PATH = Path(__file__).with_name("development-practice.toml")
 DEVELOPMENT_PRACTICE = DEVELOPMENT_PRACTICE_PATH.read_bytes()
+
+
+def practice_description(lenses, rules: bytes = DEVELOPMENT_PRACTICE) -> bytes:
+    """RULES, a Practice's description, followed by the lenses LENSES names,
+    in order: (component, entry) pairs, each an entry lens, which opens in a
+    tile when the Practice activates and is offered on Desk's launcher, or
+    for a false ENTRY an offered one only.  The guest's enrollment reads
+    them into the Practice's manifest."""
+
+    tables = []
+    for component, entry in lenses:
+        if not component or any(ch in component for ch in '"\\\n'):
+            raise ValueError(f"not a component id: {component!r}")
+        table = "practice.entry" if entry else "practice.offer"
+        tables.append(f'\n[[{table}]]\ncomponent = "{component}"\n')
+    text = rules.decode("utf-8")
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return (text + "".join(tables)).encode("utf-8")
+
+
+def desktop_practice(applets, rules: bytes = DEVELOPMENT_PRACTICE) -> bytes:
+    """The description of the Practice of a development image that composes
+    Desk with APPLETS: RULES with a lens for each applet, in their order, an
+    entry lens for one with a tile and an offered one otherwise."""
+
+    return practice_description(
+        ((applet.component, applet.tile) for applet in applets), rules
+    )
 # The development Practice's policy, for a check that needs the record
 # itself: the description's bytes, and _dev-policy ( -- record status ),
 # which reads them through the guest's own reader
@@ -370,13 +412,20 @@ _DESK_ACCOUNT_MODULE = (
 )
 
 
+# The catalog's flags for a built-in new to it: enabled, as an installed
+# applet is.  The Practice's manifest decides whether it opens or is offered.
+_DESK_BUILTIN_FLAGS = "ACAT-F-ENABLED ACAT-F-BUILTIN OR"
+
+
 def desktop_autoexec(
     applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
 ) -> str:
     """Desk's autoexec: load Desk and APPLETS, hand the Agent PROVIDERS,
-    seed the records an applet starts with in its home, start each tile
-    applet, register each built-in, then run Desk, either in the ANSI
-    terminal or as the optional rich terminal's session."""
+    seed the records an applet starts with in its home, install each applet
+    as one of Desk's built-ins, in order, then run Desk, either in the ANSI
+    terminal or as the optional rich terminal's session.  It opens no
+    applet: the Practice's manifest names the lenses Desk opens and
+    offers."""
 
     agent = any(applet.name == "agent" for applet in applets)
     parts = [
@@ -399,25 +448,13 @@ def desktop_autoexec(
     blocks = []
     for applet in applets:
         descriptor = f"_boot-{applet.name}-desc"
-        if applet.tile:
-            blocks.append(
-                f"CREATE {descriptor} APP-DESC ALLOT\n"
-                f"{descriptor} {applet.entry}\n"
-                f"{applet.setup}"
-                f"{_records_seed_lines(applet)}"
-                f"{descriptor} DESK-QUEUE-LAUNCH\n"
-            )
-        else:
-            blocks.append(
-                f"{applet.note}\n"
-                f"CREATE {descriptor} APP-DESC ALLOT\n"
-                f"{descriptor} {applet.entry}\n"
-                f"{applet.setup}"
-                f"{_records_seed_lines(applet)}"
-                f"{descriptor}\n"
-                "ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-BUILTIN OR\n"
-                "DESK-QUEUE-BUILTIN\n"
-            )
+        blocks.append(
+            f"CREATE {descriptor} APP-DESC ALLOT\n"
+            f"{descriptor} {applet.entry}\n"
+            f"{applet.setup}"
+            f"{_records_seed_lines(applet)}"
+            f"{descriptor} {_DESK_BUILTIN_FLAGS} DESK-QUEUE-BUILTIN\n"
+        )
     parts.append("\n" + "\n".join(blocks))
     if rich:
         parts.append('." [akashic boot] app descriptors ready" CR TX-FLUSH\n')

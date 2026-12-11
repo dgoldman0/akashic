@@ -1874,7 +1874,14 @@ def test_every_single_applet_profile_has_a_journey() -> None:
             *(akashic_tui.desk_applet(applet).module for applet in applets),
             *provider,
         )
-        assert profile.practice == akashic_tui.DEVELOPMENT_PRACTICE
+        # The development Practice's rules, with the check's applets as
+        # its entry lenses: the sandbox's Probe after the Agent.
+        assert profile.practice == (
+            akashic_tui._DESKTOP_SANDBOX_PROBE_PRACTICE if name == "sandbox"
+            else akashic_tui.practice_description(
+                [(akashic_tui.desk_applet(applet).component, True) for applet in applets]
+            )
+        ), name
     assert akashic_tui._DAYBOOK_AGENT_SOURCE_BOOT in (
         akashic_tui.PROFILES["desktop-apt1-agent"].autoexec
     )
@@ -1928,10 +1935,12 @@ def test_the_checks_seed_records_in_the_home_desk_gives_their_applet() -> None:
         autoexec = akashic_tui.PROFILES[name].autoexec
         descriptor = f"_boot-{applet}-desc"
         assert autoexec.count(helper) == 1, name
-        assert akashic_tui.PROFILES[name].practice == akashic_tui.DEVELOPMENT_PRACTICE
+        assert akashic_tui.PROFILES[name].practice.startswith(
+            akashic_tui.DEVELOPMENT_PRACTICE)
         filled = autoexec.index(
             f"{descriptor} {akashic_tui.desk_applet(applet).entry}\n")
-        queued = autoexec.index(f"{descriptor} DESK-QUEUE-LAUNCH\n")
+        queued = autoexec.index(
+            f"{descriptor} ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN\n")
         assert autoexec.index(helper) < filled, name
         last = filled
         for seed in seeds:
@@ -1976,6 +1985,11 @@ def test_daybook_alone_starts_from_the_sample_day() -> None:
         ready_markers=profile.ready_markers,
         stable_markers=profile.stable_markers,
         initial_files=profile.initial_files,
+        practice=profile.practice,
+    )
+    # Its Practice opens Daybook alone.
+    assert profile.practice == akashic_tui.practice_description(
+        [(akashic_tui.desk_applet("daybook").component, True)]
     )
 
 
@@ -3277,7 +3291,7 @@ def test_the_journey_gives_its_configuration_the_journeys_terminal() -> None:
     geometry = physical_desktop_acceptance.with_journey_geometry
     text = ('[configuration]\nformat = 1\ntitle = "Desktop"\n\n'
             '# The terminal\n[viewer]\ncols = 160\nrows = 48\nfont-size = 16\n\n'
-            '[[practice.entry]]\napplet = "pad"\n')
+            '[[practice.entry]]\ncomponent = "org.akashic.pad"\n')
     changed = geometry(text, 280, 84)
     assert tomllib.loads(changed)["viewer"] == {"cols": 280, "rows": 84, "font-size": 16}
     assert {key: value for key, value in tomllib.loads(changed).items() if key != "viewer"} == {

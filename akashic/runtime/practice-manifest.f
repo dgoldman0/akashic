@@ -202,16 +202,29 @@ VARIABLE _PMV-AT-INDEX
     _PMAN-LENS-F-KNOWN PMAN-LENSES _PMV-TABLE? 0= IF 0 EXIT THEN
     _PMV-PROMPT? DUP IF -1 -1 _PMV-AT! THEN ;
 
-\ The roles the manifest gives the component COMPONENT names as a
-\ resident, and whether it names it at all.
-: PMAN-RESIDENT?  ( component-a component-u record -- roles flag )
-    PMAN-RESIDENTS OVER PMAN-COUNT 0 ?DO
-        I PMAN-RESIDENTS 2 PICK PMAN-COMPONENT$ 4 PICK 4 PICK STR-STR= IF
-            I PMAN-RESIDENTS ROT PMAN-ENTRY PMAN-E.ROLES @
+VARIABLE _PMF-TABLE
+
+\ The cell of the entry of TABLE that names the component COMPONENT
+\ names, and whether TABLE names it at all.
+: _PMAN-FIND  ( component-a component-u table record -- cell flag )
+    SWAP _PMF-TABLE !
+    _PMF-TABLE @ OVER PMAN-COUNT 0 ?DO
+        I _PMF-TABLE @ 2 PICK PMAN-COMPONENT$ 4 PICK 4 PICK STR-STR= IF
+            I _PMF-TABLE @ ROT PMAN-ENTRY _PME-CELL + @
             NIP NIP -1 UNLOOP EXIT
         THEN
     LOOP
     DROP 2DROP 0 0 ;
+
+\ The roles the manifest gives the component COMPONENT names as a
+\ resident, and whether it names it at all.
+: PMAN-RESIDENT?  ( component-a component-u record -- roles flag )
+    PMAN-RESIDENTS SWAP _PMAN-FIND ;
+
+\ How the manifest uses the component COMPONENT names as a lens
+\ (PMAN-LENS-F-*), and whether it names it at all.
+: PMAN-LENS?  ( component-a component-u record -- flags flag )
+    PMAN-LENSES SWAP _PMAN-FIND ;
 
 \ =====================================================================
 \  Building a record

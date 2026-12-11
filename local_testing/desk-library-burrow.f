@@ -7,11 +7,11 @@
 \ caller-owned Rabbit manager storage, automatic preflight, the outer-close
 \ seam, and teardown witnesses while delegating to the product callbacks.
 \
-\ After all three queued applets autostart, four normal mandate-factory
-\ preflight compilations automatically witness the live frozen 0/4/6/9 Desk
-\ facets and are immediately freed.  One actual 9-entry Library Burrow
-\ operator turn then makes eight unique tool calls through the normal Agent
-\ review/gateway/request-bus path.  F12 in the focused Agent is the outer Desk
+\ After the Practice opens all three as its entry lenses, four normal
+\ mandate-factory preflight compilations automatically witness the live
+\ frozen 0/4/6/9 Desk facets and are immediately freed.  One actual
+\ 9-entry Library Burrow operator turn then makes eight unique tool calls
+\ through the normal Agent review/gateway/request-bus path.  F12 in the focused Agent is the outer Desk
 \ close trigger, but it posts ASHELL-QUIT so the child event dispatcher cannot
 \ reinterpret the request as a close of only that tile.
 \ =====================================================================
@@ -1010,15 +1010,15 @@ CREATE _C4-AGENT-DESC APP-DESC ALLOT
     _C4-BURROW-REF RREF-INIT
     _C4-TEMP-REF RREF-INIT
     _C4-REQUEST-DIGEST SHA3-256-HEX-LEN 0 FILL
-    \ Machine trust and the startup queue are composed before the baseline,
-    \ as a boot composition composes them: KDOS keeps the global root set
-    \ for the boot, and Desk keeps its built-ins table and the startup
-    \ queue's room for a later DESK-RUN and the next boot's queue.
+    \ Machine trust and the built-ins are composed before the baseline, as
+    \ a boot composition composes them: KDOS keeps the global root set for
+    \ the boot, and Desk keeps its built-ins table for a later DESK-RUN.
+    \ The profile's Practice opens the three, in this order.
     _C4-MACHINE-TRUST
     _C4-CONFIGURE-DESCRIPTORS
-    _C4-LIBRARY-DESC DESK-QUEUE-LAUNCH
-    _C4-STREAMS-DESC DESK-QUEUE-LAUNCH
-    _C4-AGENT-DESC DESK-QUEUE-LAUNCH
+    _C4-LIBRARY-DESC ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+    _C4-STREAMS-DESC ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+    _C4-AGENT-DESC ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
     \ Capture before the composition hook: later checkpoints may allocate a
     \ caller-owned graph here and must return it before the final witness.
     _C4-AVAILABLE _C4-AVAILABLE-BASELINE !

@@ -1,9 +1,9 @@
 # Configurations
 
-A configuration says what a machine runs: the applets Desk opens and offers,
-the Practice the machine starts with, the Agent's providers, the machine's
-memory and cores, its volumes, the viewer's size, its network, and values for
-Desk's system settings. It is one TOML file. The image tool reads it and
+A configuration says what a machine runs: the Practice the machine starts
+with, and with it the applets Desk opens and offers, the Agent's providers,
+the machine's memory and cores, its volumes, the viewer's size, its network,
+and values for Desk's system settings. It is one TOML file. The image tool reads it and
 builds the machine's volumes and the session manifest a server runs them
 from:
 
@@ -45,26 +45,29 @@ title = "Desktop"
 description = "Desk with Pad, File Explorer, Daybook, Grid and the Agent, and Streams on the launcher."
 
 [practice]
-offer = ["streams"]
+agent = "org.akashic.agent"
 
 [[practice.entry]]
-applet = "pad"
+component = "org.akashic.pad"
 
 [[practice.entry]]
-applet = "file-explorer"
+component = "org.akashic.fexplorer"
 
 [[practice.entry]]
-applet = "daybook"
+component = "org.akashic.daybook"
 
 [[practice.entry]]
-applet = "grid"
+component = "org.akashic.grid"
 
 [[practice.entry]]
-applet = "agent"
+component = "org.akashic.agent"
 
-# ...then the rest of the Desktop's Practice: its agent principal,
-# residents, presets, operations, lending, publishers and scheduled
-# dispatch (practice-enroll.md).
+[[practice.offer]]
+component = "org.akashic.streams"
+
+# ...then the rest of the Desktop's Practice: its residents, presets,
+# operations, lending, publishers and scheduled dispatch
+# (practice-enroll.md).
 
 [agent]
 providers = ["anthropic", "openai"]
@@ -110,21 +113,27 @@ and its `title`. A `description` may follow. The manifest carries both, for
 whoever lists configurations.
 
 `[practice]` describes the machine's Practice: what Desk opens, and the
-rules for what may act. Each `[[practice.entry]]` names an applet Desk opens
-in a tile, in order, and `offer` lists applets Desk offers on its launcher
-without opening them. At least one entry is needed, and no applet is named
-twice. The applets are `pad`, `file-explorer`, `daybook`, `grid`, `agent`,
-`streams`, `soundlab`, `observatory`, `worlds` and `folio`. Until Practices
-declare what they open, the tool composes the list into Desk's boot script,
-as the harness does; that declaration will also give a Practice its own
-title. The rest of the tables, the agent principal, the residents, the
-Agent's presets and operations, lending, owner publishers and scheduled
-dispatch, are listed in [practice-enroll.md](../runtime/practice-enroll.md).
-The reader takes the entries and offers it composes and hands the
-`[practice]` tables' text as the file holds them to the build's enrollment
-boot, where the guest reads and checks them; a refusal fails the build with
-the guest's reason, which names the table, row and key. The tables must
-stand on their own, each headed `[practice...]` or `[[practice...]]`.
+rules for what may act. Each `[[practice.entry]]` names, by its
+`component`, an applet Desk opens in a tile when the Practice activates, in
+order, and offers on its launcher; each `[[practice.offer]]` one Desk offers
+on its launcher without opening it. At least one entry is needed, and no
+component is named twice. The components are `org.akashic.pad`,
+`org.akashic.fexplorer` (File Explorer), `org.akashic.daybook`,
+`org.akashic.grid`, `org.akashic.agent`, `org.akashic.streams`,
+`org.akashic.soundlab`, `org.akashic.observatory`, `org.akashic.worlds` and
+`org.akashic.folio-watch`. The image holds the applets the entries and
+offers name, entries first; its boot installs each as one of Desk's
+built-ins and opens none, and the enrolled Practice's manifest says which
+open and which Desk offers ([practice-manifest.md](../runtime/practice-manifest.md)).
+The rest of the tables, the agent principal, the residents, the Agent's
+presets and operations, lending, owner publishers and scheduled dispatch,
+are listed in [practice-enroll.md](../runtime/practice-enroll.md). The
+reader takes the components of the entries and offers, to choose the
+applets the image holds, and hands the `[practice]` tables' text as the
+file holds them to the build's enrollment boot, where the guest reads and
+checks them; a refusal fails the build with the guest's reason, which names
+the table, row and key. The tables must stand on their own, each headed
+`[practice...]` or `[[practice...]]`.
 
 `[agent]` lists the Agent's `providers`, which a configuration that opens or
 offers the Agent needs, each named once: `anthropic`, Anthropic's Messages

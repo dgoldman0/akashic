@@ -1,7 +1,9 @@
 # The Practice development images start with: the rules the Desktop's
 # applets have had, written as a configuration's [practice] tables are.
-# The image tool hands this text to the guest when it builds an image
-# that names it (ImageSpec.practice), and the guest's enrollment
+# It names no lens: each development composition adds the lenses of its
+# own applets after these rules (desktop_practice in desk.py).  The image
+# tool hands the text to the guest when it builds an image that names it
+# (ImageSpec.practice), and the guest's enrollment
 # (runtime/practice-enroll.f) reads it, checks it and writes the
 # Practice's records.  docs/runtime/practice-enroll.md says what each
 # table and key means.

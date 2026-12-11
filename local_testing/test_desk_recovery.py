@@ -3,16 +3,18 @@
 
 A linked Desk starts on a volume whose home holds no Practice head, so the
 activation finds no head and enters recovery, narrowing every place of its
-set to read-only.  Desk then composes its stores and the applets it was
-asked to start, as it does outside recovery, with two exceptions: it opens
-no resident that needs a Practice and no sandbox, and it refuses to start
-the lens of a component whose resident needs one.  The profile queues a
-reader applet, which records whether its places are all read-only, and an
-applet whose component's resident needs a Practice, as the Agent's does.
-It checks what Desk composed, that the applet catalog is read-only, that a
-launch of the second applet is refused with DESK-LAUNCH-E-RECOVERY, that
-Desk lends no authority service and opens no broker, and that its teardown
-returns the stack depth, heap and extended memory it found.  Machine trust
+set to read-only.  Desk then composes its stores as it does outside
+recovery, and with no manifest it opens no lens, no resident and no
+sandbox.  A person can still open an applet from the launcher, except the
+lens of a component whose resident needs a Practice.  The profile installs
+two built-ins: a reader applet, which records whether its places are all
+read-only, and an applet whose component's resident needs a Practice, as
+the Agent's does.  It checks that neither opened, then opens the reader as
+the launcher would (DESK-TRY-LAUNCH) and finds it over read-only places,
+that a launch of the second applet is refused with DESK-LAUNCH-E-RECOVERY,
+that the applet catalog is read-only, that Desk lends no authority service
+and opens no broker, and that its teardown returns the stack depth, heap
+and extended memory it found.  Machine trust
 is composed first, as a boot composition composes it, since KDOS keeps the
 global root set for the boot.
 
@@ -113,7 +115,14 @@ VARIABLE _dr-ior
     DESK-RECOVERY? 1 _dr-check
     DESK-PRACTICE 0= 2 _dr-check
     PLACES-DEFAULT _dr-read-only? 3 _dr-check
-    \ The reader started, over places that are all read-only.
+    \ With no manifest, no lens opened, and none counts as short.
+    DESK-PRACTICE-MANIFEST 0= 16 _dr-check
+    DESK-SLOT-COUNT 0= 17 _dr-check
+    _DESK-LENSES-SHORT @ 0= 18 _dr-check
+    \ Opened as the launcher opens it, the reader starts, over places that
+    \ are all read-only.
+    _dr-app-r DESK-TRY-LAUNCH _dr-ior ! _dr-id !
+    _dr-ior @ 0= 19 _dr-check
     _dr-reader @ 0<> 4 _dr-check
     _dr-reader-ro @ 5 _dr-check
     \ The applet whose resident needs a Practice did not start; Desk lends
@@ -128,7 +137,7 @@ VARIABLE _dr-ior
     \ There is no manifest, so Desk runs no resident, and Daybook's, which
     \ names its document from the Practice, would not open in any case.
     _DESK-RESIDENT-COUNT 0= 15 _dr-check
-    \ Asked again, Desk refuses it and starts nothing.
+    \ Asked to, Desk refuses it and starts nothing.
     _dr-app-a DESK-TRY-LAUNCH _dr-ior ! _dr-id !
     _dr-ior @ DESK-LAUNCH-E-RECOVERY = 12 _dr-check
     _dr-agent-starts @ 0= 13 _dr-check
@@ -145,8 +154,8 @@ VARIABLE _dr-ior
 
 _DESK-FILL-DESC
 ' _dr-desk-init DESK-DESC APP.INIT-XT !
-_dr-app-r DESK-QUEUE-LAUNCH
-_dr-app-a DESK-QUEUE-LAUNCH
+_dr-app-r ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+_dr-app-a ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 
 \ The machine's trust, composed before the baseline as a boot composition
 \ composes it: the global root set read from the origin, then the freeze.

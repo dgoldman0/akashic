@@ -51,7 +51,9 @@ Package upsert rejects a built-in ID collision.  Updating a package whose
 `ACE.SLOT` is live returns `ACAT-S-BUSY`; a closed update replaces metadata and
 clears its cached runtime descriptor only after persistence succeeds.  Existing
 enabled/pinned/autostart/quarantine policy and quarantine reason survive an
-update.  The catalog owns copies of all strings, so source/manifest buffers can
+update.  A row keeps its autostart flag as its file holds it, and Desk opens
+no row by it: Desk opens the entry lenses the Practice's manifest names
+([desk.md](applets/desk/desk.md#entry-lenses)), each through its row.  The catalog owns copies of all strings, so source/manifest buffers can
 be released after a successful call.
 
 Package descriptors returned by the resolver are cached until a successful
@@ -62,5 +64,5 @@ descriptor.  Built-in/static descriptors never pass through the releaser.
 
 The module never evaluates manifest text and never loads an image.  Desk's
 default resolver passes the copied `ACE-MANIFEST$` to the trusted-local app
-loader only when a user/autostart action actually opens a package, and its
-companion releaser calls `ALOAD-DESC-FREE`.
+loader only when a person's open or an entry lens actually opens a package,
+and its companion releaser calls `ALOAD-DESC-FREE`.

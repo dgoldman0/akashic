@@ -233,8 +233,9 @@ _lt-run-case
 \ every ordinary shell case has completed.
 _LC-FULL-PROFILE 0= IF _lf-quarantine-case THEN
 
-\ The Desk part.  The build enrolled the development Practice a real Desk
-\ instance needs (the profile's practice).
+\ The Desk part.  The build enrolled the development Practice's rules a
+\ real Desk instance needs, with the two children below as its entry
+\ lenses (the profile's practice).  Desk opens each that is installed.
 
 \ Real child with inline UIDL: request-close and shutdown must both see
 \ this child's context and activation binding, never Desk/another child.
@@ -246,6 +247,8 @@ _dc-comp-b COMP-DESC-INIT
 S" test.close.child.b" _dc-comp-b COMP.ID-U ! _dc-comp-b COMP.ID-A !
 CREATE _dc-desc APP-DESC ALLOT
 CREATE _dc-desc-b APP-DESC ALLOT
+\ The catalog's flags the children are installed with.
+ACAT-F-ENABLED ACAT-F-BUILTIN OR CONSTANT _DC-BUILTIN-FLAGS
 VARIABLE _dc-active
 VARIABLE _dc-expected-reason
 VARIABLE _dc-decision
@@ -511,7 +514,9 @@ _dc-fill
 1 _dc-mode ! -1 _dc-quit-init ! 0 _dc-requests ! 0 _dc-shutdowns !
 0 _dc-activate-throws ! 0 _dc-shutdown-throws !
 APP-CLOSE-R-HOST-SHUTDOWN _dc-expected-reason !
-_dc-desc DESK-QUEUE-LAUNCH
+\ The child is installed, and the Practice opens it as its first entry
+\ lens; its second, the other child, is not installed yet.
+_dc-desc _DC-BUILTIN-FLAGS DESK-QUEUE-BUILTIN
 ." LC-M7-BEFORE-DESK" CR
 DESK-RUN
 ." LC-M8-AFTER-DESK" CR
@@ -552,21 +557,18 @@ _dc-fill _dc-fill-b
 APP-CLOSE-D-ALLOW _dc-decision !
 APP-CLOSE-R-HOST-SHUTDOWN _dc-expected-reason !
 _DESK-BUILTIN-COUNT _dc-builtin-before !
+\ A child installed again keeps its one row and its first flags; the
+\ other child joins the built-ins, and the Practice opens both, in order.
 DEPTH _dc-queue-depth !
-_dc-desc DESK-QUEUE-LAUNCH
+_dc-desc ACAT-F-BUILTIN DESK-QUEUE-BUILTIN
 DEPTH _dc-queue-depth @ = _lc-assert
-_DESK-PEND-COUNT 1 = _lc-assert
-0 _DESK-PEND-NTH _dc-desc = _lc-assert
 _DESK-BUILTIN-COUNT _dc-builtin-before @ = _lc-assert
-_dc-desc _DESK-BUILTIN-DEFAULT-FLAGS 0
-    _dc-builtin-row? _lc-assert
+_dc-desc _DC-BUILTIN-FLAGS 0 _dc-builtin-row? _lc-assert
 DEPTH _dc-queue-depth !
-_dc-desc-b DESK-QUEUE-LAUNCH
+_dc-desc-b _DC-BUILTIN-FLAGS DESK-QUEUE-BUILTIN
 DEPTH _dc-queue-depth @ = _lc-assert
-_DESK-PEND-COUNT 2 = _lc-assert
-1 _DESK-PEND-NTH _dc-desc-b = _lc-assert
 _DESK-BUILTIN-COUNT _dc-builtin-before @ 1+ = _lc-assert
-_dc-desc-b _DESK-BUILTIN-DEFAULT-FLAGS _dc-builtin-before @
+_dc-desc-b _DC-BUILTIN-FLAGS _dc-builtin-before @
     _dc-builtin-row? _lc-assert
 
 \ The public built-in API must also remain stack-neutral, and its table
@@ -576,7 +578,7 @@ DEPTH _dc-queue-depth !
 DEPTH _dc-queue-depth @ = _lc-assert
 _DESK-BUILTIN-COUNT _dc-builtin-before @ 41 + = _lc-assert
 _dc-full-probe 39 + 39 _DESK-BUILTIN-COUNT 1- _dc-builtin-row? _lc-assert
-_dc-desc _DESK-BUILTIN-DEFAULT-FLAGS 0 _dc-builtin-row? _lc-assert
+_dc-desc _DC-BUILTIN-FLAGS 0 _dc-builtin-row? _lc-assert
 40 _dc-unqueue-many
 _DESK-BUILTIN-COUNT _dc-builtin-before @ 1+ = _lc-assert
 _DESK-FILL-DESC
@@ -596,7 +598,7 @@ ELSE
 THEN CR
 """
 
-_DESK_MARKER = "\\ The Desk part.  The build enrolled the development Practice a real Desk"
+_DESK_MARKER = "\\ The Desk part.  The build enrolled the development Practice's rules a"
 _RUNTIME_MARKER = '." LC-M1-REQUIRE" CR\n'
 _SHELL_PREFIX = AUTOEXEC.split(_DESK_MARKER, 1)[0]
 _SHELL_PREFIX = _SHELL_PREFIX.replace(
@@ -620,6 +622,12 @@ ELSE
 THEN CR
 """
 
+# The development Practice's rules, with the two children as its entry
+# lenses, in order.
+DESK_PRACTICE = harness.practice_description(
+    (("test.close.child", True), ("test.close.child.b", True))
+)
+
 DESK_AUTOEXEC = AUTOEXEC.replace(
     _RUNTIME_MARKER,
     _RUNTIME_MARKER + "-1 CONSTANT _LC-FULL-PROFILE\n",
@@ -641,7 +649,7 @@ def _register_profiles() -> None:
         roots=("tui/applets/desk/desk.f",),
         resources=(),
         autoexec=DESK_AUTOEXEC,
-        practice=harness.DEVELOPMENT_PRACTICE,
+        practice=DESK_PRACTICE,
         ready_markers=("APPLET CLOSE PASS",),
         stable_markers=("APPLET CLOSE PASS",),
         failure_markers=("APPLET CLOSE FAIL", "CLOSE ASSERT"),

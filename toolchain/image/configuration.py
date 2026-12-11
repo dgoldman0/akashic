@@ -1,7 +1,7 @@
 """Configurations: what a machine runs, in one TOML file.
 
-A configuration names the applets Desk opens in tiles and offers on its
-launcher, the Practice the machine starts with, the Agent's providers, the
+A configuration names the Practice the machine starts with, with the lenses
+Desk opens in tiles and offers on its launcher, the Agent's providers, the
 machine's memory and full cores, the user and system volumes, the viewer's
 size, the network, and values for Desk's system settings.  read() checks a
 file and returns its Configuration, image_spec() gives the build
@@ -11,10 +11,12 @@ The format is described in docs/image/configuration.md.  The harness never
 imports this module.
 
 The [practice] tables describe the Practice.  The reader takes from them
-only the applets the image composes, practice.entry and practice.offer, and
-hands the tables' text as the file holds it to the build, whose enrollment
-boot gives it to the guest (enroll.py): the guest's Practice code is the
-one reader and checker of a Practice's description.
+only the components of its lenses, practice.entry and practice.offer, to
+choose the applets whose modules the image holds, and hands the tables'
+text as the file holds it to the build, whose enrollment boot gives it to
+the guest (enroll.py): the guest's Practice code is the one reader and
+checker of a Practice's description, and writes its lenses into the
+Practice's manifest.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import hashlib
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import build as image_build
@@ -52,11 +54,9 @@ class ConfigurationError(ValueError):
     """A configuration that cannot be built, with what is wrong and where."""
 
 
-# The name a configuration gives each applet Desk can open: its own, except
-# File Explorer's, which is spelt out.
+# The applets an image can hold, by the component a Practice's lens names.
 APPLETS = {
-    ("file-explorer" if applet.name == "fexp" else applet.name): applet
-    for applet in (*DESK_APPLETS, *ADJACENT_DESK_APPLETS)
+    applet.component: applet for applet in (*DESK_APPLETS, *ADJACENT_DESK_APPLETS)
 }
 # The Agent's providers a configuration can name (desk.py's
 # AGENT_PROVIDERS).
@@ -104,8 +104,8 @@ class Configuration:
     sha256: str  # of the file's bytes
     title: str
     description: str
-    entries: tuple[str, ...]  # the applets Desk opens in tiles, in order
-    offers: tuple[str, ...]  # the applets Desk offers on its launcher
+    entries: tuple[str, ...]  # the components Desk opens in tiles, in order
+    offers: tuple[str, ...]  # the components Desk offers on its launcher
     practice: bytes  # the [practice] tables' text, as the file holds it
     providers: tuple[str, ...]  # the Agent's, in the order it offers them
     memory_mib: int  # MegaPad's external memory
@@ -152,15 +152,15 @@ def _positive(value: int, where: str) -> int:
     return value
 
 
-def _applet(name: object, where: str) -> str:
-    if not isinstance(name, str):
+def _component(component: object, where: str) -> str:
+    if not isinstance(component, str):
         raise ConfigurationError(f"{where} must be {_TYPE_NAMES[str]}")
-    if name not in APPLETS:
+    if component not in APPLETS:
         raise ConfigurationError(
-            f"{where} names no applet Desk can open: {name!r} "
-            f"(the applets are {', '.join(sorted(APPLETS))})"
+            f"{where} names no applet an image can hold: {component!r} "
+            f"(the components are {', '.join(sorted(APPLETS))})"
         )
-    return name
+    return component
 
 
 def _documents(value: str, folder: Path) -> Path:
@@ -270,30 +270,23 @@ def read(path: Path) -> Configuration:
         raise ConfigurationError(f"{path}: {error}") from None
 
 
-def _applets(practice: Mapping[str, object]) -> tuple[list[str], list[str]]:
-    """The applets the image composes: the entries Desk opens in tiles and
-    the offers on its launcher.  The Practice's other tables are the
-    guest's to read."""
+def _lenses(practice: Mapping[str, object], kind: str) -> list[str]:
+    """The components of the Practice's KIND lenses, entry or offer, each a
+    component an applet the image can hold declares.  The guest checks the
+    rest of each row."""
 
-    entries = []
-    raw_entries = practice.get("entry", [])
-    if not isinstance(raw_entries, list):
-        raise ConfigurationError("practice.entry must be [[practice.entry]] tables")
-    for index, entry in enumerate(raw_entries):
-        where = f"practice.entry[{index}]"
-        if not isinstance(entry, dict):
+    raw = practice.get(kind, [])
+    if not isinstance(raw, list):
+        raise ConfigurationError(f"practice.{kind} must be [[practice.{kind}]] tables")
+    components = []
+    for index, lens in enumerate(raw):
+        where = f"practice.{kind}[{index}]"
+        if not isinstance(lens, dict):
             raise ConfigurationError(f"{where} must be {_TYPE_NAMES[dict]}")
-        if "applet" not in entry:
-            raise ConfigurationError(f"missing key {where}.applet")
-        entries.append(_applet(entry["applet"], f"{where}.applet"))
-    raw_offers = practice.get("offer", [])
-    if not isinstance(raw_offers, list):
-        raise ConfigurationError(f"practice.offer must be {_TYPE_NAMES[list]}")
-    offers = [
-        _applet(name, f"practice.offer[{index}]")
-        for index, name in enumerate(raw_offers)
-    ]
-    return entries, offers
+        if "component" not in lens:
+            raise ConfigurationError(f"missing key {where}.component")
+        components.append(_component(lens["component"], f"{where}.component"))
+    return components
 
 
 def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
@@ -311,7 +304,8 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
             f"takes format {FORMAT}"
         )
 
-    entries, offers = _applets(data.get("practice", {}))
+    entries = _lenses(data.get("practice", {}), "entry")
+    offers = _lenses(data.get("practice", {}), "offer")
     practice = _practice_text(raw.decode("utf-8"), data)
     named = entries + offers
     twice = sorted({name for name in named if named.count(name) > 1})
@@ -322,7 +316,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
 
     agent = _table(data.get("agent", {}), "agent")
     providers = tuple(agent.get("providers", ()))
-    if "agent" in named:
+    if any(APPLETS[component].name == "agent" for component in named):
         if not providers:
             raise ConfigurationError("the Agent needs [agent] providers")
         for index, name in enumerate(providers):
@@ -409,12 +403,13 @@ def summary(configuration: Configuration) -> dict[str, object]:
 
 
 def image_spec(configuration: Configuration) -> ImageSpec:
-    """The rich Desktop that CONFIGURATION describes: Desk opening its
-    entries in tiles, in order, and offering its offers on the launcher."""
+    """The rich Desktop that CONFIGURATION describes: Desk holding the
+    applets its Practice's lenses name, entries first, which the Practice
+    then opens in tiles, in order, and offers on the launcher."""
 
     applets = (
-        *(replace(APPLETS[name], tile=True) for name in configuration.entries),
-        *(replace(APPLETS[name], tile=False) for name in configuration.offers),
+        *(APPLETS[component] for component in configuration.entries),
+        *(APPLETS[component] for component in configuration.offers),
     )
     return ImageSpec(
         roots=desktop_roots(applets, rich=True, providers=configuration.providers),

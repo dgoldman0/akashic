@@ -41,23 +41,23 @@ format = 1
 title = "Desktop"
 description = "Desk with Pad, File Explorer, Daybook, Grid and the Agent."
 
-[practice]
-offer = ["streams"]
+[[practice.entry]]
+component = "org.akashic.pad"
 
 [[practice.entry]]
-applet = "pad"
+component = "org.akashic.fexplorer"
 
 [[practice.entry]]
-applet = "file-explorer"
+component = "org.akashic.daybook"
 
 [[practice.entry]]
-applet = "daybook"
+component = "org.akashic.grid"
 
 [[practice.entry]]
-applet = "grid"
+component = "org.akashic.agent"
 
-[[practice.entry]]
-applet = "agent"
+[[practice.offer]]
+component = "org.akashic.streams"
 
 [agent]
 providers = ["anthropic", "openai"]
@@ -92,7 +92,7 @@ format = 1
 title = "Pad"
 
 [[practice.entry]]
-applet = "pad"
+component = "org.akashic.pad"
 """
 SYSTEM_TOML = (SOURCE_ROOT / DESK_SYSTEM_SETTINGS).read_text(encoding="utf-8")
 PINNED = os.environ.get("AKASHIC_E2FSPROGS_TOOL_DIR")
@@ -112,8 +112,11 @@ def _refused(tmp_path: Path, text: str, message: str) -> None:
 def test_the_desktop_reads_as_written(tmp_path):
     desktop = _read(tmp_path, CANONICAL)
     assert desktop.title == "Desktop"
-    assert desktop.entries == ("pad", "file-explorer", "daybook", "grid", "agent")
-    assert desktop.offers == ("streams",)
+    assert desktop.entries == (
+        "org.akashic.pad", "org.akashic.fexplorer", "org.akashic.daybook",
+        "org.akashic.grid", "org.akashic.agent",
+    )
+    assert desktop.offers == ("org.akashic.streams",)
     assert desktop.providers == ("anthropic", "openai")
     assert (desktop.memory_mib, desktop.cores, desktop.user_mib) == (384, 1, 64)
     assert desktop.documents == AKASHIC_ROOT / "assets" / "samples" / "desktop"
@@ -130,7 +133,7 @@ def test_the_desktop_reads_as_written(tmp_path):
 
 def test_left_out_values_take_their_defaults(tmp_path):
     pad = _read(tmp_path, MINIMAL)
-    assert pad.entries == ("pad",) and pad.offers == ()
+    assert pad.entries == ("org.akashic.pad",) and pad.offers == ()
     assert pad.providers == () and pad.documents is None
     assert (pad.memory_mib, pad.cores) == (config.DEFAULT_MEMORY_MIB, config.DEFAULT_CORES)
     assert dict(pad.viewer) == config.DEFAULT_VIEWER
@@ -158,7 +161,7 @@ agent = "org.akashic.agent"
 title = "the guest reads this, not the tool"
 
 [[practice.entry]]
-applet = "pad"
+component = "org.akashic.pad"
 tile = true
 
 [[practice.resident]]
@@ -168,15 +171,15 @@ roles = ["notice"]
 
 
 def test_the_practice_goes_to_the_guest_as_the_file_holds_it(tmp_path):
-    """The reader takes the entries and offers it composes and hands the
-    [practice] tables' text, every key in it, to the build: the guest's
-    enrollment is their one reader and checker."""
+    """The reader takes the components of the lenses, whose applets the
+    image holds, and hands the [practice] tables' text, every key in it, to
+    the build: the guest's enrollment is their one reader and checker."""
 
     head = "[configuration]\nformat = 1\ntitle = \"Pad\"\n\n"
     tail = "\n[viewer]\ncols = 120\n"
     # Each table runs to the next header, the blank line before it too.
     configuration = _read(tmp_path, head + PRACTICE + tail)
-    assert configuration.entries == ("pad",)
+    assert configuration.entries == ("org.akashic.pad",)
     assert configuration.practice == (PRACTICE + "\n").encode()
     assert config.image_spec(configuration).practice == configuration.practice
     # Tables that stand apart are each carried, with what lies between them
@@ -214,9 +217,18 @@ def test_the_file_names_its_format_and_title(tmp_path):
 
 
 def test_the_practice_names_known_applets_once(tmp_path):
-    _refused(tmp_path, MINIMAL.replace('"pad"', '"paint"'), "names no applet Desk can open")
-    _refused(tmp_path, MINIMAL + '\n[[practice.entry]]\napplet = "pad"\n', "names twice: pad")
-    _refused(tmp_path, MINIMAL + '\n[practice]\noffer = ["pad"]\n', "names twice: pad")
+    _refused(tmp_path, MINIMAL.replace('"org.akashic.pad"', '"org.akashic.paint"'),
+             "names no applet an image can hold: 'org.akashic.paint'")
+    _refused(tmp_path, MINIMAL + '\n[[practice.entry]]\ncomponent = "org.akashic.pad"\n',
+             "names twice: org.akashic.pad")
+    _refused(tmp_path, MINIMAL + '\n[[practice.offer]]\ncomponent = "org.akashic.pad"\n',
+             "names twice: org.akashic.pad")
+    _refused(tmp_path, MINIMAL + '\n[[practice.offer]]\napplet = "pad"\n',
+             r"missing key practice.offer\[0\].component")
+    _refused(tmp_path, MINIMAL.replace("component", "applet"),
+             r"missing key practice.entry\[0\].component")
+    _refused(tmp_path, MINIMAL + '\n[practice]\noffer = ["org.akashic.streams"]\n',
+             r"practice.offer\[0\] must be a table")
     _refused(
         tmp_path,
         "[configuration]\nformat = 1\ntitle = \"Empty\"\n",
@@ -225,7 +237,7 @@ def test_the_practice_names_known_applets_once(tmp_path):
 
 
 def test_the_agent_needs_providers_there_are(tmp_path):
-    with_agent = MINIMAL + '\n[[practice.entry]]\napplet = "agent"\n'
+    with_agent = MINIMAL + '\n[[practice.entry]]\ncomponent = "org.akashic.agent"\n'
     _refused(tmp_path, with_agent, r"the Agent needs \[agent\] providers")
     _refused(tmp_path, with_agent + '[agent]\nproviders = []\n', r"needs \[agent\] providers")
     _refused(tmp_path, with_agent + '[agent]\nproviders = "openai"\n', "must be an array")
@@ -286,11 +298,18 @@ def test_settings_are_rewritten_in_place(tmp_path):
 
 
 def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
+    """The image holds the applets the lenses name, entries first; its boot
+    installs them and opens none, since the Practice's manifest says what
+    opens and what Desk offers."""
+
     spec = config.image_spec(_read(tmp_path, CANONICAL))
     providers = ("anthropic", "openai")
     assert spec.roots == desktop_roots(DESK_APPLETS, rich=True, providers=providers)
     assert spec.resources == desktop_resources(DESK_APPLETS)
     assert spec.autoexec == desktop_autoexec(DESK_APPLETS, rich=True, providers=providers)
+    assert "DESK-QUEUE-LAUNCH" not in spec.autoexec
+    assert spec.autoexec.count("ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN") == len(
+        DESK_APPLETS)
     assert spec.settings_files == (DESK_SYSTEM_SETTINGS,)
     assert (spec.default_ext_mem_mib, spec.full_cores) == (384, 1)
     assert spec.session_entry == config.DESKTOP_SESSION_ENTRY
@@ -320,7 +339,7 @@ def test_the_command_line_checks_a_file(tmp_path, capsys):
     path.write_text(MINIMAL, encoding="utf-8")
     assert main(["check", str(path)]) == 0
     checked = json.loads(capsys.readouterr().out)
-    assert checked["entries"] == ["pad"]
+    assert checked["entries"] == ["org.akashic.pad"]
     assert checked["sha256"] == config.read(path).sha256
     assert checked["documents_sha256"] == config._digest({})
     path.write_text(MINIMAL + "[sound]\n", encoding="utf-8")

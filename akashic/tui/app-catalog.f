@@ -63,6 +63,8 @@ REQUIRE ../math/crc.f
 
 1  CONSTANT ACAT-F-ENABLED
 2  CONSTANT ACAT-F-PINNED
+\ A row's autostart flag is kept as the file holds it; Desk opens what the
+\ Practice's manifest names, never a row by this flag.
 4  CONSTANT ACAT-F-AUTOSTART
 8  CONSTANT ACAT-F-QUARANTINED
 16 CONSTANT ACAT-F-BUILTIN
@@ -144,9 +146,6 @@ REQUIRE ../math/crc.f
 
 : ACE-ENABLED?  ( e -- flag ) ACE.FLAGS @ ACAT-F-ENABLED AND 0<> ;
 : ACE-PINNED?  ( e -- flag ) ACE.FLAGS @ ACAT-F-PINNED AND 0<> ;
-: ACE-AUTOSTART?  ( e -- flag )
-    DUP ACE-ENABLED? SWAP DUP ACE.FLAGS @ ACAT-F-QUARANTINED AND 0= ROT AND
-    SWAP ACE.FLAGS @ ACAT-F-AUTOSTART AND 0<> AND ;
 : ACE-QUARANTINED?  ( e -- flag ) ACE.FLAGS @ ACAT-F-QUARANTINED AND 0<> ;
 : ACE-BUILTIN?  ( e -- flag ) ACE.FLAGS @ ACAT-F-BUILTIN AND 0<> ;
 : ACE-PACKAGE?  ( e -- flag ) ACE.FLAGS @ ACAT-F-PACKAGE AND 0<> ;
@@ -939,12 +938,3 @@ VARIABLE _ACSC-CAT
         ELSE DROP THEN
     LOOP ;
 
-VARIABLE _ACPC-CAT
-VARIABLE _ACPC-N
-
-: ACAT-PINNED-COUNT  ( c -- n )
-    DUP ACAT-VALID? 0= IF DROP 0 EXIT THEN _ACPC-CAT !
-    0 _ACPC-N !
-    _ACPC-CAT @ ACAT.COUNT @ 0 ?DO
-        I _ACPC-CAT @ _ACAT-LIVE-ENTRY ACE-PINNED? IF 1 _ACPC-N +! THEN
-    LOOP _ACPC-N @ ;

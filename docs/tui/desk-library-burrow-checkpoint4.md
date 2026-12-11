@@ -55,10 +55,11 @@ contract by storing the canonical Desktop's Akashic source in the checked
 module is still compiled from source at boot; this is not a compiled
 dictionary cache.
 
-The build enrolls the development Practice onto the profile's boot volume
-([practice-enroll.md](../runtime/practice-enroll.md)). The boot then
-registers and queues exactly three real applet descriptors through
-`DESK-QUEUE-LAUNCH`, in this order:
+The build enrolls the development Practice's rules with three entry lenses
+onto the profile's boot volume
+([practice-enroll.md](../runtime/practice-enroll.md)). The boot installs
+exactly three real applet descriptors as Desk's built-ins through
+`DESK-QUEUE-BUILTIN`, and the Practice opens them in this order:
 
 | Slot | Applet entry | Exact component target |
 | ---: | --- | --- |

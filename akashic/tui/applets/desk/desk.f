@@ -41,8 +41,7 @@
 \    DESK-PRACTICE-POLICY ( -- record | 0 ) The policy the head pins, when Desk has it
 \    DESK-CATALOG      ( -- catalog|0 ) Installed app catalog
 \    DESK-TRY-LAUNCH   ( desc -- id ior ) Transactional sub-app launch
-\    DESK-QUEUE-BUILTIN ( desc flags -- ) Bind built-in before run
-\    DESK-QUEUE-LAUNCH ( desc -- )     Set startup applet (before DESK-RUN)
+\    DESK-QUEUE-BUILTIN ( desc flags -- ) Install a built-in before run
 \    DESK-HOST-LIFECYCLE! ( init fini context -- ) Set host composition hooks
 \    DESK-PACKAGE-RESOLVER! ( xt context -- ) Set lazy package resolver
 \    DESK-PACKAGE-RELEASER! ( xt context -- ) Set descriptor releaser
@@ -189,16 +188,13 @@ VARIABLE _DESK-PENDING-SBOX-WORKERS
     0 _DESK-PENDING-SBOX-ALLOWANCE !
     0 _DESK-PENDING-SBOX-WORKERS ! ;
 
-\ Built-ins are constructor inputs, like the startup queue.  Each entry is
-\ (APP-DESC, default catalog flags), in a table that grows with them.
-\ DESK-QUEUE-LAUNCH also registers its descriptor here so existing boot
-\ profiles acquire catalog entries without changing their startup behavior.
+\ Built-ins are constructor inputs: the applets the image holds, each
+\ entry (APP-DESC, default catalog flags) in a table that grows with them.
+\ The catalog lists them, and the Practice's manifest says which of them
+\ open when it activates and which Desk offers on its launcher.
 16 CONSTANT _DESK-BUILTIN-SZ
 CREATE _DESK-BUILTINS RTAB-SIZE ALLOT
 _DESK-BUILTINS RTAB-SIZE 0 FILL
-
-ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-AUTOSTART OR ACAT-F-BUILTIN OR
-CONSTANT _DESK-BUILTIN-DEFAULT-FLAGS
 
 VARIABLE _DESK-PENDING-RESOLVER-XT
 VARIABLE _DESK-PENDING-RESOLVER-CTX
@@ -234,15 +230,6 @@ VARIABLE _DBQ-FLAGS
     _DESK-BUILTINS _DESK-BUILTIN-SZ RTAB-RESERVE IF -59 THROW THEN
     _DESK-BUILTIN-COUNT _DESK-BUILTINS _DESK-BUILTIN-SZ RTAB-INSERT >R
     _DBQ-DESC @ R@ ! _DBQ-FLAGS @ R> 8 + ! ;
-
-\ Startup applets: set via DESK-QUEUE-LAUNCH before DESK-RUN, in a table
-\ of descriptors that grows with them.  DESK-INIT-CB launches them after
-\ the screen & region are ready, then empties the table, which keeps its
-\ room for the next boot's queue.
-CREATE _DESK-PENDING RTAB-SIZE ALLOT
-_DESK-PENDING RTAB-SIZE 0 FILL
-: _DESK-PEND-COUNT  ( -- n ) _DESK-PENDING RTAB-COUNT@ ;
-: _DESK-PEND-NTH  ( index -- desc ) _DESK-PENDING 8 RTAB-NTH @ ;
 
 _DESK-CURRENT-STATE CMP-CELL: _DESK-BG-DIRTY
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAST-W
@@ -307,7 +294,9 @@ _DESK-CURRENT-STATE CMP-CELL: _DTH-DESK-BG
 \ =====================================================================
 \  §2c — Hotbar
 \ =====================================================================
-\  The hotbar shows the first twelve pinned rows of Desk's app catalog.
+\  The hotbar shows the first twelve of the lenses the Practice's
+\  manifest offers, in its order, and then of the app catalog's own
+\  pinned rows.
 
 12 CONSTANT _DESK-HOTBAR-PINS
 
@@ -405,6 +394,10 @@ _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
 \ How many residents the manifest names, which should run, did not open:
 \ memory refused one, its OPEN refused, or the registry refused an export.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-RESIDENTS-SHORT
+\ How many entry lenses the manifest names did not open: the image holds
+\ no applet of the component, its catalog row is disabled or quarantined,
+\ or its launch was refused.
+_DESK-CURRENT-STATE CMP-CELL: _DESK-LENSES-SHORT
 \ The authority service Desk lends the Practice's agent principal.
 _DESK-CURRENT-STATE AUTHSVC-SIZE CMP-FIELD: _DESK-AUTH-SVC
 _DESK-CURRENT-STATE MAND-SIZE CMP-FIELD: _DESK-AUTH-MANDATE
@@ -698,8 +691,60 @@ VARIABLE _DCED-ID
 \ The close mark a hotbar entry's label ends with.
 VARIABLE _DHBC-CLOSE
 
-: _DESK-HOTBAR-PROJECTION-COUNT  ( -- n )
-    _DESK-CATALOG @ ?DUP IF ACAT-PINNED-COUNT ELSE 0 THEN ;
+VARIABLE _DCX-CAT
+
+\ The index of the catalog row whose id A U names, or -1.
+: _DESK-CATALOG-INDEX  ( a u -- index | -1 )
+    _DESK-CATALOG @ DUP _DCX-CAT ! 0= IF 2DROP -1 EXIT THEN
+    _DCX-CAT @ ACAT-COUNT 0 ?DO
+        2DUP I _DCX-CAT @ ACAT-NTH ACE-ID$ STR-STR= IF
+            2DROP I UNLOOP EXIT
+        THEN
+    LOOP
+    2DROP -1 ;
+
+\ Whether the Practice's manifest offers the component A U names on
+\ Desk's launcher.
+: _DESK-OFFERED?  ( a u -- flag )
+    DESK-PRACTICE-MANIFEST ?DUP 0= IF 2DROP 0 EXIT THEN
+    PMAN-LENS? IF PMAN-LENS-F-OFFER AND 0<> ELSE DROP 0 THEN ;
+
+\ The hotbar's rows, as catalog indices, while a paint builds it: the
+\ lenses the Practice's manifest offers, in its order, each through its
+\ catalog row, then the catalog's own pinned rows the manifest does not
+\ offer, such as a package a person built and pinned.  A lens the
+\ catalog has no row for has no hotbar entry.
+CREATE _DESK-HOTBAR-ROWS _DESK-HOTBAR-PINS CELLS ALLOT
+VARIABLE _DESK-HOTBAR-N
+
+: _DESK-HOTBAR+  ( index -- )
+    _DESK-HOTBAR-N @ _DESK-HOTBAR-PINS < IF
+        _DESK-HOTBAR-N @ CELLS _DESK-HOTBAR-ROWS + !
+        1 _DESK-HOTBAR-N +!
+    ELSE
+        DROP
+    THEN ;
+
+: _DESK-HOTBAR-COLLECT  ( -- )
+    0 _DESK-HOTBAR-N !
+    _DESK-CATALOG @ 0= IF EXIT THEN
+    DESK-PRACTICE-MANIFEST ?DUP IF
+        PMAN-LENSES OVER PMAN-COUNT 0 ?DO
+            I PMAN-LENSES 2 PICK PMAN-ENTRY PMAN-E.FLAGS @
+            PMAN-LENS-F-OFFER AND IF
+                I PMAN-LENSES 2 PICK PMAN-COMPONENT$ _DESK-CATALOG-INDEX
+                DUP 0< IF DROP ELSE _DESK-HOTBAR+ THEN
+            THEN
+        LOOP
+        DROP
+    THEN
+    _DESK-CATALOG @ ACAT-COUNT 0 ?DO
+        I _DESK-CATALOG @ ACAT-NTH DUP ACE-PINNED? IF
+            ACE-ID$ _DESK-OFFERED? 0= IF I _DESK-HOTBAR+ THEN
+        ELSE
+            DROP
+        THEN
+    LOOP ;
 
 \ =====================================================================
 \  §2d — Config Loader
@@ -1229,7 +1274,6 @@ VARIABLE _DCO-ENTRY
 VARIABLE _DCO-SLOT
 VARIABLE _DCO-DESC
 VARIABLE _DCO-STATUS
-VARIABLE _DCA-CAT
 
 
 : _DESK-OPEN-ENTRY  ( entry -- status )
@@ -1258,28 +1302,55 @@ VARIABLE _DCA-CAT
 : _DESK-OPEN-CATALOG-ENTRY  ( entry -- status )
     _DESK-OPEN-ENTRY _DESK-LAUNCHER-ENTRIES-CHANGED ;
 
-: _DESK-AUTOSTART-CATALOG  ( -- )
-    _DESK-CATALOG @ ?DUP 0= IF EXIT THEN _DCA-CAT !
-    _DCA-CAT @ ACAT-COUNT 0 ?DO
-        I _DCA-CAT @ ACAT-NTH DUP ACE-AUTOSTART? OVER ACE.SLOT @ 0= AND IF
-            _DESK-OPEN-CATALOG-ENTRY DROP
-        ELSE
-            DROP
+\ --- Entry lenses ---
+\
+\  The Practice's manifest names the lenses that form its entry
+\  (runtime/practice-manifest.f): Desk opens each entry lens when the
+\  Practice activates, after the residents, in the manifest's order, and
+\  offers each offered lens on its launcher.  The Practice declares them;
+\  Desk owns their layout, focus and the order it opens them in.
+
+\ The image's built-in whose component COMPONENT names, or 0.
+: _DESK-BUILTIN-FOR  ( component-a component-u -- desc | 0 )
+    _DESK-BUILTIN-COUNT 0 ?DO
+        I _DESK-BUILTIN-ENTRY @ DUP APP.COMP-DESC @ ?DUP IF
+            DUP COMP.ID-A @ SWAP COMP.ID-U @ 4 PICK 4 PICK STR-STR= IF
+                NIP NIP UNLOOP EXIT
+            THEN
+        THEN
+        DROP
+    LOOP
+    2DROP 0 ;
+
+\ Opens the entry lens of the component COMPONENT names: through its
+\ catalog row, so the row's enabled and quarantine state and its lazy
+\ resolution hold as they do for an open from the launcher, or through
+\ the image's built-in of that component when the catalog keeps no row
+\ for it, as a catalog read-only by recovery of its own file keeps none
+\ for a built-in new to it.  Answers whether the lens opened.
+: _DESK-LENS-OPEN  ( component-a component-u -- opened? )
+    _DESK-CATALOG @ ?DUP IF
+        >R 2DUP R> ACAT-FIND-ID ?DUP IF
+            NIP NIP _DESK-OPEN-CATALOG-ENTRY ACAT-S-OK = EXIT
+        THEN
+    THEN
+    _DESK-BUILTIN-FOR ?DUP 0= IF 0 EXIT THEN
+    DESK-TRY-LAUNCH NIP 0= ;
+
+\ Opens the entry lenses the Practice's manifest names, in its order, and
+\ counts each that did not open, which Desk's status field then says.
+\ Without a manifest, in recovery among other times, none opens.
+: _DESK-LENSES-OPEN  ( -- )
+    0 _DESK-LENSES-SHORT !
+    DESK-PRACTICE-MANIFEST ?DUP 0= IF EXIT THEN
+    PMAN-LENSES OVER PMAN-COUNT 0 ?DO
+        I PMAN-LENSES 2 PICK PMAN-ENTRY PMAN-E.FLAGS @ PMAN-LENS-F-ENTRY AND IF
+            I PMAN-LENSES 2 PICK PMAN-COMPONENT$ _DESK-LENS-OPEN 0= IF
+                1 _DESK-LENSES-SHORT +!
+            THEN
         THEN
     LOOP
-    _DCA-CAT @ ACAT-READONLY? IF
-        \ A corrupt/read-only catalog cannot accept a newly queued built-in.
-        \ Keep existing profiles bootable, but only for descriptors which
-        \ have no persisted row whose flags should remain authoritative.
-        _DESK-PEND-COUNT 0 ?DO
-            I _DESK-PEND-NTH DUP
-            _DESK-CATALOG-ENTRY-FOR-DESC 0= IF
-                DESK-TRY-LAUNCH 2DROP
-            ELSE
-                DROP
-            THEN
-        LOOP
-    THEN ;
+    DROP ;
 
 \ =====================================================================
 \  §8b — Runtime Registry and Interoperability Endpoint
@@ -1853,8 +1924,8 @@ VARIABLE _DSBI-STATUS
         I _DESK-BUILTIN-ENTRY DUP @ SWAP 8 + @ _DCI-CAT @
         ACAT-BIND-BUILTIN DUP ACAT-S-OK <> IF
             \ A read-only catalog, in recovery or over a read-only place,
-            \ cannot keep a new built-in's row; the built-in still runs
-            \ from Desk's queue.
+            \ cannot keep a new built-in's row; an entry lens of it still
+            \ opens through the image's built-in (_DESK-LENS-OPEN).
             _DCI-CAT @ ACAT-READONLY? 0=
             ABORT" desk: built-in catalog binding failed"
         THEN DROP
@@ -2768,6 +2839,7 @@ VARIABLE _DSF-LABEL-W VARIABLE _DSF-W VARIABLE _DSF-COL
     _DESK-POLICY-STATUS @ PRECVFS-S-OK <> IF S" policy" _DSF-PRACTICE! EXIT THEN
     _DESK-MANIFEST-STATUS @ PRECVFS-S-OK <> IF S" manifest" _DSF-PRACTICE! EXIT THEN
     _DESK-RESIDENTS-SHORT @ IF S" resident" _DSF-PRACTICE! EXIT THEN
+    _DESK-LENSES-SHORT @ IF S" lens" _DSF-PRACTICE! EXIT THEN
     RES-ROLE-STATUS _DESK-ROLE-RESIDENT ?DUP IF
         DUP _DRS-STATE + @ SWAP _DRS-RECORD + @ RES-STATUS
         _DSF-FLAGS ! _DSF-SEVERITY ! _DSF-VU ! _DSF-VA ! _DSF-LU ! _DSF-LA !
@@ -2812,7 +2884,6 @@ VARIABLE _DSM-A
 VARIABLE _DSM-U
 VARIABLE _DSM-COL
 VARIABLE _DSM-PIN-INDEX
-VARIABLE _DSM-N
 VARIABLE _DSM-ENTRY
 VARIABLE _DSM-FLAGS
 VARIABLE _DSM-ROW
@@ -3008,15 +3079,12 @@ VARIABLE _DSM-LIMIT
             DUP AHS-OVERLAY? 0= OVER AHS-CALLABLE? AND IF DUP _DSM-TASK THEN
             _SL-NEXT @
         REPEAT
-        _DESK-HOTBAR-PROJECTION-COUNT IF
+        _DESK-HOTBAR-COLLECT
+        _DESK-HOTBAR-N @ IF
             _DSM-COL @ 4 + _DSM-LIMIT @ <= IF
                 _DSM-COL @ _DSM-M @ SHM.DIVIDER-COL ! 2 _DSM-COL +!
-                0 _DSM-N !
-                _DESK-CATALOG @ ACAT-COUNT 0 ?DO
-                    _DSM-N @ _DESK-HOTBAR-PINS >= IF LEAVE THEN
-                    I _DESK-CATALOG @ ACAT-NTH ACE-PINNED? IF
-                        I _DSM-PIN 1 _DSM-N +!
-                    THEN
+                _DESK-HOTBAR-N @ 0 ?DO
+                    I CELLS _DESK-HOTBAR-ROWS + @ _DSM-PIN
                 LOOP
             THEN
         THEN
@@ -3231,11 +3299,9 @@ VARIABLE _DSG-N
     _DESK-REGISTRY @ _DESK-HOST AHOST-REGISTRY!
     _DESK-ENDPOINT _DESK-HOST AHOST-ENDPOINT!
     _DESK-HOST-COMPOSE
-    \ DESK-QUEUE-LAUNCH rows were migrated by _DESK-CATALOG-INIT.
-    \ Autostart now honors their persisted enabled/quarantine flags.
-    _DESK-AUTOSTART-CATALOG
-    \ The startup queue is spent; its room stays for the next boot's queue.
-    0 _DESK-PENDING RTAB.COUNT ! ;
+    \ The entry lenses open last, in the order the Practice's manifest
+    \ names them, each through its catalog row.
+    _DESK-LENSES-OPEN ;
 
 \ --- Shortcuts ---
 CREATE _DESK-EV  24 ALLOT
@@ -4179,15 +4245,12 @@ VARIABLE _DSD-IOR
     S" DESK"  DESK-DESC APP.TITLE-U !
               DESK-DESC APP.TITLE-A ! ;
 
-\ DESK-QUEUE-LAUNCH ( desc -- )
-\   Queue an applet for auto-launch at desk startup.  May be called any
-\   number of times; must be called BEFORE DESK-RUN.  A queue memory
-\   cannot hold throws ANS -59 (ALLOCATE).
-: DESK-QUEUE-LAUNCH  ( desc -- )
-    DUP _DESK-BUILTIN-DEFAULT-FLAGS _DESK-QUEUE-BUILTIN-RAW
-    _DESK-PENDING 8 RTAB-RESERVE IF -59 THROW THEN
-    _DESK-PEND-COUNT _DESK-PENDING 8 RTAB-INSERT ! ;
-
+\ DESK-QUEUE-BUILTIN ( desc flags -- )
+\   Installs DESC as one of the image's built-ins before DESK-RUN, with
+\   FLAGS as the catalog's flags for a row new to it.  The Practice's
+\   manifest decides whether it opens or is offered.  A descriptor queued
+\   again keeps its first row; a queue memory cannot hold throws ANS -59
+\   (ALLOCATE).
 : DESK-QUEUE-BUILTIN  ( desc flags -- )
     _DESK-QUEUE-BUILTIN-RAW ;
 

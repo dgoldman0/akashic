@@ -8,6 +8,7 @@ import re
 import struct
 import subprocess
 import sys
+import tomllib
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from types import ModuleType, SimpleNamespace
@@ -764,20 +765,34 @@ def test_profile_failure_markers_are_checked_across_raw_and_screen_text() -> Non
     ) == ("LIBRARY PROJECTION OWNER ASSERT",)
 
 
-def test_every_desk_profile_names_the_development_practice() -> None:
-    """A profile that runs Desk names the development Practice, which the
-    build enrolls into its home, since its boot writes none; the recovery
-    and fallback profiles name none, so their homes hold no valid head; and
-    no profile that runs no Desk names one."""
+def test_every_desk_profile_names_the_development_practice_with_its_lenses() -> None:
+    """A profile that runs Desk names the development Practice's rules,
+    which the build enrolls into its home since its boot writes none,
+    followed by its lenses and nothing else, each naming a component; the
+    recovery and fallback profiles name none, so their homes hold no valid
+    head; no profile that runs no Desk names one; and no boot queues an
+    applet, since the Practice's lenses say what opens."""
 
-    runs = ("DESK-RUN", "DESK-QUEUE-LAUNCH", "DESK-LIBRARY-BURROW-RUN")
+    runs = ("DESK-RUN", "DESK-LIBRARY-BURROW-RUN")
     damaged = {"desktop-recovery", "desktop-fallback"}
     for name, profile in PROFILES.items():
-        desk = any(word in profile.autoexec for word in runs)
-        expected = DEVELOPMENT_PRACTICE if desk and name not in damaged else None
-        assert profile.practice == expected, name
+        assert "DESK-QUEUE-LAUNCH" not in profile.autoexec, name
         assert "PRACTICE-ENROLL" not in profile.autoexec, name
         assert "practice-development" not in profile.autoexec, name
+        desk = any(word in profile.autoexec for word in runs)
+        if not desk or name in damaged:
+            assert profile.practice is None, name
+            continue
+        assert profile.practice.startswith(DEVELOPMENT_PRACTICE), name
+        lenses = tomllib.loads(
+            profile.practice[len(DEVELOPMENT_PRACTICE):].decode("utf-8")
+        )
+        assert set(lenses) == {"practice"}, name
+        assert set(lenses["practice"]) <= {"entry", "offer"}, name
+        rows = [
+            row for kind in ("entry", "offer") for row in lenses["practice"].get(kind, ())
+        ]
+        assert rows and all(set(row) == {"component"} for row in rows), name
 
 
 def test_agent_provider_ui_command_profile_uses_public_applet_seams() -> None:
@@ -1719,8 +1734,13 @@ def test_desk_library_burrow_profile_is_product_composed() -> None:
         "tui/applets/agent/agent.f",
         "tui/applets/agent/providers/devtools/scripted.f",
     )
-    # The development Practice, which the build enrolls.
-    assert profile.practice == DEVELOPMENT_PRACTICE
+    # The development Practice's rules, which the build enrolls, with
+    # Library, Streams and the Agent as its entry lenses, in that order.
+    assert profile.practice == DEVELOPMENT_PRACTICE + (
+        b'\n[[practice.entry]]\ncomponent = "org.akashic.library.applet"\n'
+        b'\n[[practice.entry]]\ncomponent = "org.akashic.streams"\n'
+        b'\n[[practice.entry]]\ncomponent = "org.akashic.agent"\n'
+    )
     assert profile.resources == (
         "tui/applets/desk/desk.toml",
         "tui/applets/library/library.uidl",
@@ -2248,19 +2268,30 @@ def test_desktop_apt1_parenthetical_comments_close_on_physical_lines() -> None:
     )
 
 
-def test_desktop_apt1_inherits_canonical_pad_and_daybook_launches() -> None:
-    pad_launch = """CREATE _boot-pad-desc APP-DESC ALLOT
+def test_desktop_apt1_inherits_canonical_pad_and_daybook_lenses() -> None:
+    pad_install = """CREATE _boot-pad-desc APP-DESC ALLOT
 _boot-pad-desc PAD-ENTRY
-_boot-pad-desc DESK-QUEUE-LAUNCH"""
-    daybook_launch = """CREATE _boot-daybook-desc APP-DESC ALLOT
+_boot-pad-desc ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN"""
+    daybook_install = """CREATE _boot-daybook-desc APP-DESC ALLOT
 _boot-daybook-desc DAYBOOK-ENTRY
-_boot-daybook-desc DESK-QUEUE-LAUNCH"""
+_boot-daybook-desc ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN"""
 
     baseline = PROFILES["desktop"].autoexec
     apt1 = PROFILES["desktop-apt1"].autoexec
     for autoexec in (baseline, apt1):
-        assert autoexec.count(pad_launch) == 1
-        assert autoexec.count(daybook_launch) == 1
+        assert autoexec.count(pad_install) == 1
+        assert autoexec.count(daybook_install) == 1
+    # Both Desks' Practice opens the Desktop's applets in tiles, in order,
+    # Pad and Daybook among them, and offers Streams.
+    for name in ("desktop", "desktop-apt1"):
+        lenses = tomllib.loads(
+            PROFILES[name].practice[len(DEVELOPMENT_PRACTICE):].decode("utf-8")
+        )["practice"]
+        assert [row["component"] for row in lenses["entry"]] == [
+            "org.akashic.pad", "org.akashic.fexplorer", "org.akashic.daybook",
+            "org.akashic.grid", "org.akashic.agent",
+        ], name
+        assert [row["component"] for row in lenses["offer"]] == ["org.akashic.streams"], name
     assert "[akashic boot]" not in baseline
     assert '[akashic boot] configuring Desk" CR TX-FLUSH' in apt1
     assert '[akashic boot] app descriptors ready" CR TX-FLUSH' in apt1

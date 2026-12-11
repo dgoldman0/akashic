@@ -88,7 +88,9 @@ The head's manifest root pins the Practice's manifest the same way, in
 ([practice-manifest.md](practice-manifest.md)): the residents Desk runs, in
 order, with the shell roles each may take, and the lenses the Practice opens
 or offers. A component's resident runs only when the manifest names it
-([resident.md](resident.md)). Both records' slots are stores of
+([resident.md](resident.md)), and Desk opens the entry lenses after the
+residents, in the manifest's order, and offers the offered ones on its
+launcher; nothing else opens an applet when the Practice activates. Both records' slots are stores of
 `runtime/vfs-practice-record.f`, bound to each record's kind.
 
 The store delegates only two-slot generation ordering and inactive publication
