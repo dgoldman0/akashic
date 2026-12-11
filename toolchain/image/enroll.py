@@ -76,9 +76,15 @@ def enrollment_spec(description: str, *, user_volume: bool, update: bool) -> ima
         "    PENROLL-REPORT ;",
         "_enroll",
     )) + "\n"
+    # The user volume's boot lines read its journal mode from the settings
+    # disk before they mount it, so the settings disk's module is a root
+    # beside the user volume's, as in the image's own boot.  The enrollment
+    # boot attaches no settings disk, so the volume mounts in normal mode,
+    # the mode a missing key means.
     roots = (
         image_build.MP64FS_VFS_PLATFORM_MODULE,
-        *((image_build.USER_VOLUME_MODULE,) if user_volume else ()),
+        *((image_build.SETTINGS_DISK_MODULE, image_build.USER_VOLUME_MODULE)
+          if user_volume else ()),
         ENROLLMENT_MODULE,
     )
     return image_build.ImageSpec(
