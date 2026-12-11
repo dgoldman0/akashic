@@ -6,7 +6,7 @@
   "finding: return stack: I reads a cell parked by >R, not a loop index": 3,
   "finding: return stack: R> takes a DO loop's control cells": 1,
   "finding: token effect": 1,
-  "mismatch": 178,
+  "mismatch": 177,
   "not inferred": 1184,
   "not inferred: CATCH of an input xt": 137,
   "not inferred: CATCH of an unknown xt": 17,

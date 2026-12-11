@@ -963,7 +963,7 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
     _LEL-VPOP _LEL-COERCE-STR              \ ( req-start s-addr s-len )
     ROT 0 MAX OVER MIN                     \ ( s-addr s-len clamped-start )
     DUP >R - SWAP R> +                     \ ( remaining result-addr )
-    SWAP _LEL-TMP @ 0 MAX OVER MIN         \ ( result-addr clamped-len )
+    SWAP _LEL-TMP @ 0 MAX MIN              \ ( result-addr clamped-len )
     ST-T-STRING -ROT _LEL-VPUSH ;
 
 : _LEL-FN-CONTAINS ( -- )

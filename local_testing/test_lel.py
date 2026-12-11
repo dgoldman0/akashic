@@ -275,9 +275,10 @@ def test_literals():
         'S" \'hello\'" T-STR',
     ], 'hello')
 
+    # '' is a string of length 0: the type, then the length.
     check("str-empty", [
-        "S\" ''\" T-STR",
-    ], check_fn=lambda out: 'ok' in out.lower())
+        "S\" ''\" LEL-EVAL ROT . NIP .",
+    ], '1 0 ')
 
     check("str-escape", [
         "S\" 'it''s'\" T-STR",
@@ -784,6 +785,11 @@ def test_string_builtins():
     check("substring-start", [
         "S\" substring('hello', 0, 3)\" T-STR",
     ], 'hel')
+
+    # A length past the end is clamped to what remains: two bytes.
+    check("substring-clamped", [
+        "S\" substring('hello', 3, 10)\" LEL-EVAL ROT DROP DUP . TYPE",
+    ], '2 lo')
 
     # contains
     check("contains-true", [
