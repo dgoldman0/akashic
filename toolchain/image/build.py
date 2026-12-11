@@ -227,13 +227,16 @@ class ImageSpec:
 # making each native KDOS transport pull in the one canonical system module.
 MEGAPAD_NETWORKING_CONSUMERS = frozenset(
     {
+        "atproto/account.f",
         "atproto/public-author-feed.f",
         "net/http.f",
         "net/tls-trust-registry.f",
+        "net/transports/kdos-dns.f",
         "net/transports/kdos-tls.f",
         "net/transports/kdos-tls-inbound.f",
         "net/transports/kdos-tls-port.f",
         "net/ws.f",
+        "tui/applets/desk/desk-account.f",
         "web/response.f",
         "web/server.f",
     }
