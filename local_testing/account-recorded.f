@@ -3,7 +3,8 @@
 \ Desk with Streams signs in through this network in its journey.  Each
 \ request the account part makes leases a port that answers it from
 \ recorded documents, so the sign-in's identity, discovery, pushed
-\ authorization request, token request and getSession run with no network.
+\ authorization request, token request and getSession, and the sign-out's
+\ revocation request, run with no network.
 \ Every name and token is synthetic: the account did:plc:abcdefghijklmnop
 \ qrstuvwx, alice.example.com, its PDS https://pds.example and its
 \ authorization server https://auth.example.  The pushed request's answer
@@ -93,6 +94,7 @@ VARIABLE _arn-digits
     S" issuer" _arn-key S" https://auth.example" _arn-str _arn-,
     S" authorization_endpoint" _arn-key S" https://auth.example/authorize" _arn-str _arn-,
     S" token_endpoint" _arn-key S" https://auth.example/token" _arn-str _arn-,
+    S" revocation_endpoint" _arn-key S" https://auth.example/revoke" _arn-str _arn-,
     S" pushed_authorization_request_endpoint" _arn-key
         S" https://auth.example/par" _arn-str _arn-,
     S" require_pushed_authorization_requests" _arn-key S" true" _arn-b, _arn-,
@@ -181,6 +183,11 @@ VARIABLE _arn-digits
     THEN
     S" GET /xrpc/com.atproto.server.getSession " _arn-has? IF
         _arn-session S" pds-nonce-1" _arn-nonce! _arn-json EXIT
+    THEN
+    \ The revocation request: 200 whatever it names, as RFC 7009 answers
+    \ a token revoked or already invalid; the body is not read.
+    S" POST /revoke " _arn-has? IF
+        0 _arn-body-u ! S" HTTP/1.1 200 OK" S" application/json" _arn-respond EXIT
     THEN
     0 _arn-body-u !
     S" HTTP/1.1 404 Not Found" S" text/plain" _arn-respond ;

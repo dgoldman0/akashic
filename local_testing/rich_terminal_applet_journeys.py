@@ -5141,10 +5141,9 @@ ACCOUNT_ADDRESS_HINT = "paste the whole address"
 ACCOUNT_SIGNED_IN = "Signed in as @alice.example.com until "
 ACCOUNT_SIGN_OUT_ROW = "Sign out"
 # What the sheet says after signing out: the recorded authorization server
-# publishes no revocation endpoint.
-ACCOUNT_SIGNED_OUT_HERE = (
-    "Signed out on this machine. The account's server offers no way to end"
-    " the session from here."
+# publishes a revocation endpoint and accepts the request.
+ACCOUNT_SIGNED_OUT_ASKED = (
+    "Signed out. The account's server accepted the request to end the session."
 )
 # The request the recorded network names in its answer to the pushed
 # request carries the request's state, as the link shows it encoded.
@@ -5172,10 +5171,11 @@ class AccountSignInJourney(_AppletJourney):
     pasted as the viewer pastes the host's clipboard and entered, and the
     sheet says the account is signed in, with the session's end.  Down
     selects Sign out and Enter chooses it: the recorded authorization
-    server publishes no revocation endpoint, so the account wipes the
-    session on the machine without asking it, and the sheet opens again
-    saying the account is not signed in and that the server offers no way
-    to end the session.  Escape closes it, on Streams' Timeline.
+    server publishes a revocation endpoint, so the account asks it to end
+    the session, which it accepts, before wiping the session on the machine,
+    and the sheet opens again saying the account is not signed in and that
+    the server accepted the request.  Escape closes it, on Streams'
+    Timeline.
     """
 
     focus_marker = STREAMS_ALONE_FOCUS_MARKER
@@ -5353,8 +5353,8 @@ class AccountSignInJourney(_AppletJourney):
         if self.stage == self.SIGNED_OUT:
             sheet = _overlay(projection, ACCOUNT_TITLE)
             text = "" if sheet is None else " ".join(_overlay_text(projection, sheet).split())
-            if ACCOUNT_SIGNED_OUT not in text or ACCOUNT_SIGNED_OUT_HERE not in text:
-                return self._wait(f"the sheet saying {ACCOUNT_SIGNED_OUT_HERE!r}")
+            if ACCOUNT_SIGNED_OUT not in text or ACCOUNT_SIGNED_OUT_ASKED not in text:
+                return self._wait(f"the sheet saying {ACCOUNT_SIGNED_OUT_ASKED!r}")
             return self._step("account-signin-signed-out", "send_key", "escape", self.CLOSED,
                               offer, generation, sender)
         if _overlay(projection, ACCOUNT_TITLE) is not None:

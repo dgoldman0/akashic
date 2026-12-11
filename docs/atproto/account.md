@@ -254,7 +254,7 @@ network the composition lends Desk's account (`local_testing/
 account-recorded.f`): Alt+B, a handle typed, a new keyring's passphrase
 twice, the link read from the sheet's rows, the browser's address pasted,
 the sheet saying the account is signed in until the session's end, then
-Sign out, which the recorded authorization server, publishing no
-revocation endpoint, is not asked about, and the sheet saying the account
-is signed out on this machine and that the server offers no way to end the
-session. It passed in 142.5 seconds with a peak of 1,371 MiB.
+Sign out, which asks the recorded authorization server, publishing a
+revocation endpoint, to end the session, and the sheet saying the account
+is signed out and that the server accepted the request. It passed in 154.1
+seconds with a peak of 1,441 MiB.
