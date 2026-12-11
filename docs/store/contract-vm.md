@@ -202,6 +202,15 @@ Parameters:
 
 Returns a fault code (0 = success).
 
+The entry runs on the caller's data stack.  `VM-CALL` takes its four
+parameters from the top, so the entry's arguments go under
+`contract-addr`, and the cells the entry leaves stay under the fault
+code:
+
+```forth
+10 contract S" inc" VM-DEFAULT-GAS VM-CALL   \ -> 11 0
+```
+
 ---
 
 ## Gas Metering
@@ -405,19 +414,21 @@ VM-INIT
 _VM-CALLER-ADDR 32 170 FILL
 
 \ Deploy a contract with two entry points
-S" : inc 1+ ; : double DUP + ;" VM-DEPLOY
-\ -> contract-addr (or 0 on failure)
+S" : inc 1+ ; : double DUP + ;" VM-DEPLOY CONSTANT counter
+\ counter = contract-addr (or 0 on failure)
 
-\ Call the "inc" entry point
-DUP S" inc" VM-DEFAULT-GAS VM-CALL
-\ -> 0 (success)
+\ Call the "inc" entry point with 10 under the address
+10 counter S" inc" VM-DEFAULT-GAS VM-CALL
+\ -> 11 0 (result, then success)
+DROP
 
-\ Call the "double" entry point
-DUP S" double" VM-DEFAULT-GAS VM-CALL
-\ -> 0 (success)
+\ Call the "double" entry point on that result
+counter S" double" VM-DEFAULT-GAS VM-CALL
+\ -> 22 0
+DROP .          \ prints 22
 
 \ Check gas usage
-VM-GAS-USED .   \ prints gas consumed
+VM-GAS-USED .   \ prints 2, the gas of DUP and +
 
 \ Tear down
 VM-DESTROY

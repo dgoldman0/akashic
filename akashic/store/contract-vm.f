@@ -282,15 +282,16 @@ _VM-STORE-SLOTS 16 * 8 + CONSTANT _VM-STORE-SIZE
 
 : VM-ST-GET  ( key -- val flag )
     10 _VM-BURN
-    _VM-CTX-STORE-IDX @ _VM-CM-STORE@
-    DUP 0= IF DROP 0 0 EXIT THEN
-    SWAP OVER _VM-STORE-SCAN IF 8 + @ -1 ELSE DROP 0 0 THEN ;
+    _VM-CTX-STORE-IDX @ _VM-CM-STORE@       ( key store-ptr )
+    DUP 0= IF 2DROP 0 0 EXIT THEN
+    SWAP OVER _VM-STORE-SCAN                ( store-ptr slot-addr -1 | store-ptr 0 )
+    IF NIP 8 + @ -1 ELSE DROP 0 0 THEN ;
 
 : VM-ST-PUT  ( val key -- )
     20 _VM-BURN
     _VM-STORE-ENSURE DUP 0= IF DROP 2DROP EXIT THEN
-    OVER OVER _VM-STORE-SCAN IF       ( val key slot-addr )
-        NIP 8 + ! EXIT                \ update existing
+    OVER OVER _VM-STORE-SCAN IF       ( val key store-ptr slot-addr )
+        NIP NIP 8 + ! EXIT            \ update existing
     THEN                              ( val key store-ptr )
     DUP @ _VM-STORE-SLOTS >= IF
         DROP 2DROP VM-FAULT-STORAGE _VM-FAULT-CODE ! EXIT
@@ -304,9 +305,10 @@ _VM-STORE-SLOTS 16 * 8 + CONSTANT _VM-STORE-SIZE
 
 : VM-ST-HAS?  ( key -- flag )
     5 _VM-BURN
-    _VM-CTX-STORE-IDX @ _VM-CM-STORE@
-    DUP 0= IF DROP 0 EXIT THEN
-    SWAP OVER _VM-STORE-SCAN IF DROP -1 ELSE DROP 0 THEN ;
+    _VM-CTX-STORE-IDX @ _VM-CM-STORE@       ( key store-ptr )
+    DUP 0= IF 2DROP 0 EXIT THEN
+    SWAP OVER _VM-STORE-SCAN                ( store-ptr slot-addr -1 | store-ptr 0 )
+    IF 2DROP -1 ELSE DROP 0 THEN ;
 
 : VM-TRANSFER  ( amount to-addr -- flag )
     20 _VM-BURN

@@ -13,7 +13,7 @@
   - Gas accounting
   - Security: dictionary escape, memory escape, R-stack isolation
 """
-import os, sys, time
+import hashlib, os, sys, time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR   = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -211,10 +211,15 @@ def create_hex_buf(var_name, hex_str):
 
 VM_INIT = ['VM-INIT']
 
+# A contract entry runs on its caller's data stack.  VM-CALL takes
+# ( contract-addr entry-addr entry-len gas ) from the top, so the entry's
+# arguments go under the contract address, and whatever the entry leaves
+# comes back under the fault code VM-CALL pushes.
+
 # Simple counter contract: defines a word 'inc' that does 1+
 # and a word 'double' that does DUP +
 COUNTER_SRC  = ': inc 1+ ; : double DUP + ;'
-STORAGE_SRC  = ': store-val VM-ST-PUT ; : load-val VM-ST-GET ;'
+STORAGE_SRC  = ': store-val VM-ST-PUT ; : load-val VM-ST-GET ; : has-val VM-ST-HAS? ;'
 BALANCE_SRC  = ': get-bal VM-BALANCE ; : get-self-bal VM-SELF-BALANCE ;'
 CALLER_SRC   = ': who VM-CALLER ; : me VM-SELF ;'
 HASH_SRC     = ': do-hash VM-SHA3 ;'
@@ -292,7 +297,7 @@ def test_06_gas_exhaustion():
           VM_INIT + [
               '_VM-CALLER-ADDR 32 170 FILL',
               f'S" {COUNTER_SRC}" VM-DEPLOY',
-              'DUP 0<> IF  S" double" 1 VM-CALL .  ELSE  DROP ." DEPLOY-FAIL"  THEN',
+              'DUP 0<> IF  5 SWAP S" double" 1 VM-CALL .  ELSE  DROP ." DEPLOY-FAIL"  THEN',
           ], "11")
 
 def test_07_deploy_simple():
@@ -307,24 +312,25 @@ def test_07_deploy_simple():
 
 def test_08_call_contract():
     """Call contract entry point — verify result on stack."""
+    # 10 goes under the contract address; inc leaves 11 under the fault code.
     check("08 Call contract (inc)",
           VM_INIT + [
               '_VM-CALLER-ADDR 32 170 FILL',
               f'S" {COUNTER_SRC}" VM-DEPLOY',
               'DUP 0<> IF',
-              '  10 S" inc" VM-DEFAULT-GAS VM-CALL',
-              '  DUP 0= IF ." RESULT:" . ELSE ." FAULT:" . THEN',
+              '  10 SWAP S" inc" VM-DEFAULT-GAS VM-CALL',
+              '  DUP 0= IF DROP ." RESULT:" . ELSE ." FAULT:" . DROP THEN',
               'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "RESULT:")
+          ], "RESULT:11 ")
     # Also check the fault code is 0 (success)
     check("08b Call returns ITC-OK",
           VM_INIT + [
               '_VM-CALLER-ADDR 32 170 FILL',
               f'S" {COUNTER_SRC}" VM-DEPLOY',
               'DUP 0<> IF',
-              '  S" inc" VM-DEFAULT-GAS VM-CALL .',
+              '  10 SWAP S" inc" VM-DEFAULT-GAS VM-CALL ." fault=" . DROP',
               'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "0")
+          ], "fault=0 ")
 
 def test_09_vm_balance():
     """VM-BALANCE — uses ST-BALANCE@ for caller address."""
@@ -352,45 +358,88 @@ def test_10_vm_caller_self():
           ], "OK")
 
 def test_11_contract_storage():
-    """VM-ST-GET / VM-ST-PUT — CRUD operations."""
+    """VM-ST-GET / VM-ST-PUT / VM-ST-HAS? — CRUD operations.
+
+    Each storage word leaves exactly the cells docs/store/contract-vm.md
+    gives it, so every check also counts the cells left after its calls
+    (DEPTH against _D0; the snapshot holds a cell of its own under them).
+    """
+    storage = VM_INIT + [
+        '_VM-CALLER-ADDR 32 204 FILL',  # 0xCC
+        f'S" {STORAGE_SRC}" VM-DEPLOY CONSTANT _C',
+        'VARIABLE _D0',
+    ]
+    # Store value 777 at key 1, then read it back
     check("11 Contract storage put+get",
-          VM_INIT + [
-              '_VM-CALLER-ADDR 32 204 FILL',  # 0xCC
-              f'S" {STORAGE_SRC}" VM-DEPLOY',
-              'DUP 0<> IF',
-              # Store value 777 at key 1
-              '  777 1 S" store-val" VM-DEFAULT-GAS VM-CALL DROP',
-              # Read it back
-              '  1 S" load-val" VM-DEFAULT-GAS VM-CALL',
-              '  0= IF ." STORED" ELSE ." FAULT" THEN',
-              'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "STORED")
+          storage + [
+              ': _T DEPTH _D0 !',
+              '  777 1 _C S" store-val" VM-DEFAULT-GAS VM-CALL ." put=" .',
+              '  1 _C S" load-val" VM-DEFAULT-GAS VM-CALL ." get=" .',
+              '  ." flag=" . ." val=" .  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "put=0 get=0 flag=-1 val=777 left=0 ")
+
+    # A second put to the same key replaces the value
+    check("11b Contract storage update",
+          storage + [
+              ': _T DEPTH _D0 !',
+              '  777 1 _C S" store-val" VM-DEFAULT-GAS VM-CALL DROP',
+              '  888 1 _C S" store-val" VM-DEFAULT-GAS VM-CALL DROP',
+              '  1 _C S" load-val" VM-DEFAULT-GAS VM-CALL DROP',
+              '  ." flag=" . ." val=" .  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "flag=-1 val=888 left=0 ")
+
+    # Before the first put the contract has no storage: 0 0 and false
+    check("11c Contract storage before any put",
+          storage + [
+              ': _T DEPTH _D0 !',
+              '  1 _C S" load-val" VM-DEFAULT-GAS VM-CALL DROP',
+              '  ." flag=" . ." val=" .',
+              '  1 _C S" has-val" VM-DEFAULT-GAS VM-CALL DROP ." has=" .',
+              '  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "flag=0 val=0 has=0 left=0 ")
+
+    # After a put, VM-ST-HAS? knows the key and not another
+    check("11d Contract storage has",
+          storage + [
+              ': _T DEPTH _D0 !',
+              '  777 1 _C S" store-val" VM-DEFAULT-GAS VM-CALL DROP',
+              '  1 _C S" has-val" VM-DEFAULT-GAS VM-CALL DROP ." has1=" .',
+              '  2 _C S" has-val" VM-DEFAULT-GAS VM-CALL DROP ." has2=" .',
+              '  2 _C S" load-val" VM-DEFAULT-GAS VM-CALL DROP',
+              '  ." flag=" . ." val=" .  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "has1=-1 has2=0 flag=0 val=0 left=0 ")
 
 def test_12_vm_sha3():
     """VM-SHA3 — compute hash from within contract."""
-    check("12 VM-SHA3 runs",
-          VM_INIT + [
-              '_VM-CALLER-ADDR 32 221 FILL',  # 0xDD
-              f'S" {HASH_SRC}" VM-DEPLOY',
-              'DUP 0<> IF',
-              '  S" do-hash" VM-DEFAULT-GAS VM-CALL',
-              '  0= IF ." HASH-OK" ELSE ." FAULT" THEN',
-              'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "HASH-OK")
+    # do-hash takes ( addr len ), here the caller's 32 bytes of 0xDD.
+    digest = hashlib.sha3_256(bytes([0xDD]) * 32).hexdigest()
+    check_fn("12 VM-SHA3 runs",
+             VM_INIT + [
+                 '_VM-CALLER-ADDR 32 221 FILL',  # 0xDD
+                 f'S" {HASH_SRC}" VM-DEPLOY',
+                 'DUP 0<> IF',
+                 '  _VM-CALLER-ADDR 32 ROT S" do-hash" VM-DEFAULT-GAS VM-CALL',
+                 '  0= IF ." HASH-OK " .HEX ELSE ." FAULT" THEN',
+                 'ELSE DROP ." DEPLOY-FAIL" THEN',
+             ],
+             lambda out: ("hash-ok " + digest) in out.lower(),
+             f"expected HASH-OK and SHA3-256 of 32 bytes of 0xDD, {digest}")
 
 def test_13_vm_return():
     """VM-RETURN — set return buffer from contract."""
+    # do-ret takes ( addr len ): the caller passes the five bytes of _MSG.
     check("13 VM-RETURN",
           VM_INIT + [
               '_VM-CALLER-ADDR 32 238 FILL',  # 0xEE
+              'CREATE _MSG 5 ALLOT  S" hello" _MSG SWAP CMOVE',
               f'S" {RETURN_SRC}" VM-DEPLOY',
               'DUP 0<> IF',
-              '  S" do-ret" VM-DEFAULT-GAS VM-CALL',
+              '  _MSG 5 ROT S" do-ret" VM-DEFAULT-GAS VM-CALL',
               '  0= IF',
-              '    VM-RETURN-DATA NIP . ',  # print return data length
+              '    VM-RETURN-DATA ." len=" DUP . ." data=" TYPE',
               '  ELSE ." FAULT" THEN',
               'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "0")  # returns length (may be 0 since no args pushed)
+          ], "len=5 data=hello")
 
 def test_14_vm_revert():
     """VM-REVERT — sets failed flag, causes gas-fault return."""
@@ -403,17 +452,19 @@ def test_14_vm_revert():
 
 def test_15_gas_accounting():
     """Gas accounting — verify gas-used > 0 after call."""
-    check_fn("15 Gas accounting",
-             VM_INIT + [
-                 '_VM-CALLER-ADDR 32 34 FILL',
-                 f'S" {COUNTER_SRC}" VM-DEPLOY',
-                 'DUP 0<> IF',
-                 '  10 S" inc" VM-DEFAULT-GAS VM-CALL DROP',
-                 '  VM-GAS-USED .',
-                 'ELSE DROP ." DEPLOY-FAIL" THEN',
-             ],
-             lambda out: any(int(w) > 0 for w in out.split() if w.lstrip('-').isdigit()),
-             "expected gas-used > 0")
+    # inc runs 1+ and double runs DUP and +, one gas each in the documented
+    # cost table; the LIT and EXIT pseudo-ops cost nothing.
+    check("15 Gas accounting",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 34 FILL',
+              f'S" {COUNTER_SRC}" VM-DEPLOY',
+              'DUP 0<> IF',
+              '  DUP 10 SWAP S" inc" VM-DEFAULT-GAS VM-CALL DROP DROP',
+              '  ." inc-gas=" VM-GAS-USED .',
+              '  10 SWAP S" double" VM-DEFAULT-GAS VM-CALL DROP DROP',
+              '  ." double-gas=" VM-GAS-USED .',
+              'ELSE DROP ." DEPLOY-FAIL" THEN',
+          ], "inc-gas=1 double-gas=2 ")
 
 def test_16_dictionary_escape():
     """Dictionary escape — BYE/REQUIRE not in whitelist → compile error."""
