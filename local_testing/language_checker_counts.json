@@ -1,13 +1,13 @@
 {
  "measured": "Akashic's library group, with GUARDED undefined, on MegaPad 1a0f2f5163afd90bd69ab817e1ba9f3b07ff6610",
  "definitions": 47364,
- "inferred": 46184,
+ "inferred": 46186,
  "counts": {
   "finding: return stack: I reads a cell parked by >R, not a loop index": 3,
   "finding: return stack: R> takes a DO loop's control cells": 1,
   "finding: token effect": 1,
   "mismatch": 177,
-  "not inferred": 1180,
+  "not inferred": 1178,
   "not inferred: CATCH of an input xt": 137,
   "not inferred: CATCH of an unknown xt": 17,
   "not inferred: EVALUATE of text": 1,
@@ -19,7 +19,7 @@
   "not inferred: loop changes the return stack depth": 1,
   "not inferred: loop changes the stack depth": 19,
   "not inferred: recursion without a declared effect": 1,
-  "not inferred: result depth varies": 127,
+  "not inferred: result depth varies": 125,
   "not inferred: return stack misuse": 1,
   "not inferred: through a callee that fails": 58,
   "not inferred: undefined word": 130

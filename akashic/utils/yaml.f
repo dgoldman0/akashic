@@ -1090,7 +1090,7 @@ VARIABLE _YK-BASE
         DUP 0>
     WHILE
         _YAML-SKIP-BLANKLINES
-        DUP 0> 0= IF YAML-E-NOT-FOUND _YAML-FAIL-00 EXIT THEN
+        DUP 0> 0= IF 2DROP YAML-E-NOT-FOUND _YAML-FAIL-00 EXIT THEN
         \ Check for document markers — stop search
         2DUP _YAML-3DASH? IF 2DROP YAML-E-NOT-FOUND _YAML-FAIL-00 EXIT THEN
         2DUP _YAML-3DOT?  IF 2DROP YAML-E-NOT-FOUND _YAML-FAIL-00 EXIT THEN
@@ -1112,7 +1112,8 @@ VARIABLE _YK-BASE
             YAML-SKIP-LINE
         THEN
     REPEAT
-    YAML-E-NOT-FOUND _YAML-FAIL-00 ;
+    \ The text ran out: drop the empty cursor and give 0 0
+    2DROP YAML-E-NOT-FOUND _YAML-FAIL-00 ;
 
 \ YAML-KEY? ( addr len kaddr klen -- vaddr vlen flag )
 \   Like YAML-KEY but returns a flag instead of failing.

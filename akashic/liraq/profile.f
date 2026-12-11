@@ -419,8 +419,9 @@ VARIABLE _PRF-ILEN
     S" present-" _PRF-IBUF SWAP MOVE
     8 _PRF-ILEN !   \ "present-" is 8 chars
     DUP _PRF-ILEN @ + 256 > IF 2DROP _PRF-IBUF 0 EXIT THEN
+    DUP >R                         \ keep prop-l past the MOVE
     _PRF-IBUF _PRF-ILEN @ + SWAP MOVE
-    _PRF-ILEN +!
+    R> _PRF-ILEN +!
     _PRF-IBUF _PRF-ILEN @ ;
 
 VARIABLE _PRFI-EA   VARIABLE _PRFI-EL   \ element YAML addr/len

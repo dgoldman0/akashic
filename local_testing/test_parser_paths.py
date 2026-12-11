@@ -10,6 +10,8 @@ checks both the cells it leaves and their values:
   and an empty rest;
 - YAML-BUILD-RESET, which yaml.f runs while it loads, keeps the default
   output vectors and leaves the stack alone;
+- YAML-KEY? gives three zeros for a key the text runs out before, and
+  YAML-HAS? one;
 - YAML-GET-FLOAT-STR, TOML-GET-FLOAT-STR and TOML-GET-DATETIME-STR give
   the token's span;
 - the six parsers' FAIL words abort when told to, without taking a cell of
@@ -69,6 +71,34 @@ def test_yaml_build_reset_keeps_its_vectors():
         "      [CHAR] Q YAML-EMIT ;",
         "T1",
     ], "cells=0 Q")
+
+
+def test_yaml_key_miss_at_the_end_gives_three_zeros():
+    # The text "a: 1\nb: 2\n\n": its first nine bytes end on a key's line and
+    # all eleven on a blank line, which YAML-KEY reaches by a path of its own.
+    # YAML-KEY kept the spent cursor under its 0 0 on both, so YAML-KEY? left
+    # five cells and YAML-HAS? three.
+    doc = [
+        "CREATE T-DOC 11 ALLOT",
+        ': T-DOC!  S" a: 1 b: 2  " T-DOC SWAP CMOVE'
+        "  10 T-DOC 4 + C!  10 T-DOC 9 + C!  10 T-DOC 10 + C! ;",
+    ]
+    check("miss as the text ends", doc + [
+        ': T1  T-DOC! T-DOC 9 S" zz" T{ YAML-KEY? }T . . . ;',
+        "T1",
+    ], "cells=-1 0 0 0")
+    check("miss after a blank line", doc + [
+        ': T1  T-DOC! T-DOC 11 S" zz" T{ YAML-KEY? }T . . . ;',
+        "T1",
+    ], "cells=-1 0 0 0")
+    check("YAML-HAS? miss", doc + [
+        ': T1  T-DOC! T-DOC 9 S" zz" T{ YAML-HAS? }T . ;',
+        "T1",
+    ], "cells=-3 0")
+    check("hit", doc + [
+        ': T1  T-DOC! T-DOC 9 S" b" T{ YAML-KEY? }T . YAML-GET-INT . ;',
+        "T1",
+    ], "cells=-1 -1 2")
 
 
 def test_float_strings_give_the_token_span():
