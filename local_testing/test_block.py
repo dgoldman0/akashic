@@ -463,13 +463,16 @@ def test_finalize():
 
 def test_hash():
     print("\n=== BLK-HASH ===")
+    # Each loop keeps a running value under the loop: the OR of the hash's
+    # 32 bytes, or the OR of the two hashes' bytes XORed, which is zero only
+    # when every byte matches.
     # Hash is non-zero
     lines = [
         f'CREATE _BK BLK-STRUCT-SIZE ALLOT',
         '_BK BLK-INIT',
         'CREATE _H 32 ALLOT',
         '_BK _H BLK-HASH',
-        ': _RUN-LOOP _H 32 0 DO DUP I + C@ OR LOOP ; _RUN-LOOP',
+        ': _RUN-LOOP 0 32 0 DO _H I + C@ OR LOOP ; _RUN-LOOP',
         'IF ." HNZ" ELSE ." HZ" THEN',
     ]
     check("hash is non-zero", lines, "HNZ")
@@ -480,7 +483,7 @@ def test_hash():
         '_BK BLK-INIT  42 _BK BLK-SET-HEIGHT',
         'CREATE _H1 32 ALLOT  CREATE _H2 32 ALLOT',
         '_BK _H1 BLK-HASH  _BK _H2 BLK-HASH',
-        ': _RUN-LOOP _H1 _H2 32 0 DO OVER I + C@ OVER I + C@ XOR OR LOOP NIP NIP ; _RUN-LOOP',
+        ': _RUN-LOOP 0 32 0 DO _H1 I + C@ _H2 I + C@ XOR OR LOOP ; _RUN-LOOP',
         'IF ." DIFF" ELSE ." SAME" THEN',
     ]
     check("hash is deterministic", lines2, "SAME")
@@ -492,7 +495,7 @@ def test_hash():
         '_BK2 BLK-INIT  2 _BK2 BLK-SET-HEIGHT',
         'CREATE _H1 32 ALLOT  CREATE _H2 32 ALLOT',
         '_BK1 _H1 BLK-HASH  _BK2 _H2 BLK-HASH',
-        ': _RUN-LOOP _H1 _H2 32 0 DO OVER I + C@ OVER I + C@ XOR OR LOOP NIP NIP ; _RUN-LOOP',
+        ': _RUN-LOOP 0 32 0 DO _H1 I + C@ _H2 I + C@ XOR OR LOOP ; _RUN-LOOP',
         'IF ." DIFF" ELSE ." SAME" THEN',
     ]
     check("different height -> different hash", lines3, "DIFF")
