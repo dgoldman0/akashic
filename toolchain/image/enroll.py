@@ -8,7 +8,8 @@ build makes a fresh one, or the boot volume, which every build makes anew
 MegaPad's simulator, as the token-recording boot boots the image: the
 closure of runtime/practice-enroll.f and the same place declarations the
 image's own boot makes, with the description in its boot script byte for
-byte.  That boot runs PRACTICE-ENROLL over the default place set and prints
+byte.  It reports the system volume too when the image has one, unattached,
+so the guest refuses a bound place only on a volume the image lacks.  That boot runs PRACTICE-ENROLL over the default place set and prints
 one outcome line, which the build reads; a refusal fails the build with the
 guest's reason.  A user volume the build keeps goes through the same boot in
 its update form, PRACTICE-REENROLL, which writes nothing while the head pins
@@ -53,16 +54,21 @@ class EnrollmentError(RuntimeError):
     """A Practice the guest did not enroll, with the guest's reason."""
 
 
-def enrollment_spec(description: str, *, user_volume: bool, update: bool) -> image_build.ImageSpec:
+def enrollment_spec(
+    description: str, *, user_volume: bool, update: bool, system_volume: bool = False
+) -> image_build.ImageSpec:
     """The image that enrolls DESCRIPTION: its home on the user volume, with
     the shipping form's places, or on its own boot volume; in the update form
-    when UPDATE asks."""
+    when UPDATE asks.  With SYSTEM_VOLUME its boot reports the system volume,
+    which it does not mount, as one of the image's volumes."""
 
     places = (
         image_build._user_volume_boot_lines(False)
         if user_volume
         else image_build.PLACES_BOOT_LINES
     )
+    if system_volume:
+        places = (*places, 'S" system" PLACES-VOLUME NIP ABORT" PLACES FAIL volume"')
     word = "PRACTICE-REENROLL" if update else "PRACTICE-ENROLL"
     autoexec = "\n".join((
         "\\ autoexec.f - Practice enrollment",
@@ -115,14 +121,16 @@ def enroll(
     *,
     user_volume: Path | None = None,
     update: bool = False,
+    system_volume: bool = False,
 ) -> tuple[str, dict[str, tuple[bytes, int, int]]]:
     """Enroll the Practice DESCRIPTION describes: into USER_VOLUME, the user
     volume's image, where it lies, or, without one, onto the enrollment
-    boot's own boot volume; with UPDATE in the update form.  Returns what the
-    guest did, ENROLLED, UPDATED or CURRENT, and for a home on the boot
-    volume the files the boot added there, by name, each with its MP64FS
-    type and flags.  A description that is not UTF-8 text, or one the guest
-    refuses, raises EnrollmentError with the reason."""
+    boot's own boot volume; with UPDATE in the update form; SYSTEM_VOLUME
+    says whether the image has a system volume, which a bound place may
+    name.  Returns what the guest did, ENROLLED, UPDATED or CURRENT, and for
+    a home on the boot volume the files the boot added there, by name, each
+    with its MP64FS type and flags.  A description that is not UTF-8 text,
+    or one the guest refuses, raises EnrollmentError with the reason."""
 
     try:
         text = description.decode("utf-8")
@@ -130,7 +138,10 @@ def enroll(
         raise EnrollmentError(
             f"the Practice's description is not UTF-8 text: {error}"
         ) from None
-    spec = enrollment_spec(text, user_volume=user_volume is not None, update=update)
+    spec = enrollment_spec(
+        text, user_volume=user_volume is not None, update=update,
+        system_volume=system_volume,
+    )
     with tempfile.TemporaryDirectory(prefix="akashic-enrollment-") as scratch:
         image = Path(scratch) / "enrollment.img"
         with contextlib.redirect_stdout(sys.stderr):

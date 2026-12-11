@@ -1,8 +1,8 @@
 # Enrolling a Practice
 
 A Practice's records, its [policy](practice-policy.md), its
-[manifest](practice-manifest.md) and the head that pins both
-([practice.md](practice.md)), are written once, by the guest's own Practice
+[manifest](practice-manifest.md), its [binding record](practice-binding.md)
+and the head that pins them ([practice.md](practice.md)), are written once, by the guest's own Practice
 code, from a description: TOML text written as a configuration's `[practice]`
 tables are. `akashic/runtime/practice-enroll.f` is the description's one
 reader and checker and the one writer of a new Practice.
@@ -17,7 +17,9 @@ the harness's development images, `toolchain/image/development-practice.toml`.
 The build makes a small linked image of its own, with the closure of
 `runtime/practice-enroll.f` and the same place declarations as the image's
 own boot, puts the description in its boot script byte for byte, and boots it
-once in MegaPad's simulator. Its boot enrolls the Practice into the default
+once in MegaPad's simulator. When the image has a system volume, the boot
+reports it too, without mounting it, so the volumes a bound place may name
+are the image's. Its boot enrolls the Practice into the default
 place set's home and prints one outcome line, which the build reads.
 
 - With the user volume, the home is the volume's records place. A fresh
@@ -43,19 +45,22 @@ image spec that names no description gets a home without a head.
 - `PRACTICE-ENROLL ( desc-a desc-u set -- status )` writes the Practice the
   description describes into SET's home when that home is there and holds
   neither head slot: the policy into its first slot, the manifest into its
-  first slot, and last the head, in both of its slots, so no head ever names
-  a record that is not there. The head's `ID` is 32 bytes from the machine's
-  entropy source (`ENTROPY-FILL`); its `CURRENT-ROOT` is the SHA3-256 digest
-  of the description, its `GRANT-ROOT` and `MANIFEST-ROOT` the digests of the
-  records' bytes; `BINDING-ROOT` and `PREVIOUS-ROOT` are zero. A home that
+  first slot, the binding record into its first slot when the description
+  binds a place or a resource, and last the head, in both of its slots, so
+  no head ever names a record that is not there. The head's `ID` is 32
+  bytes from the machine's entropy source (`ENTROPY-FILL`); its
+  `CURRENT-ROOT` is the SHA3-256 digest of the description, its
+  `GRANT-ROOT`, `MANIFEST-ROOT` and `BINDING-ROOT` the digests of the
+  records' bytes, `BINDING-ROOT` zero when nothing is bound; `PREVIOUS-ROOT`
+  is zero. A home that
   holds either head slot is refused: enrollment never replaces a Practice.
 - `PRACTICE-REENROLL ( desc-a desc-u set -- status )` is the update form.
   It reads the description first, so a description the code now refuses
   fails the update whether or not its text changed. While the head's
-  `CURRENT-ROOT` is the description's digest and its `GRANT-ROOT` and
-  `MANIFEST-ROOT` are the digests of the records the description reads
-  into, it writes nothing. Otherwise it writes the new policy and manifest
-  into the slots the accepted ones are not in and publishes the head's next
+  `CURRENT-ROOT` is the description's digest and its `GRANT-ROOT`,
+  `MANIFEST-ROOT` and `BINDING-ROOT` are the digests of the records the
+  description reads into, it writes nothing. Otherwise it writes the new
+  records into the slots the accepted ones are not in and publishes the head's next
   revision, of the same identity, whose `PREVIOUS-ROOT` is the old current
   root; a crash before the head leaves the old head naming the old records.
   Comparing the records as well as the description's digest matters when
@@ -67,9 +72,10 @@ image spec that names no description gets a home without a head.
   head is refused and left as it is, for Desk's recovery. Until a screen
   lets a person change a Practice's rules, the description is their only
   source, so an update overwrites nothing a person chose.
-- `PENROLL-READ ( desc-a desc-u -- policy manifest status )` reads a
-  description into its two records, allocated, which the caller frees with
-  `PPOL-FREE` and `PMAN-FREE`, and writes nothing. Checks that need the
+- `PENROLL-READ ( desc-a desc-u -- policy manifest bindings status )`
+  reads a description into its records, allocated, which the caller frees
+  with `PPOL-FREE`, `PMAN-FREE` and `PBND-FREE`, the binding record 0 when
+  the description binds nothing, and writes nothing. Checks that need the
   development Practice's records read them this way
   (`DEVELOPMENT_POLICY_FORTH` in `toolchain/image/desk.py`).
 - `PENROLL-REPORT ( status -- )` prints the outcome line: `PRACTICE
@@ -87,9 +93,11 @@ The reader walks the text once. It refuses a table, key or value it does not
 know, a key set twice or missing, a table given twice, and a value of the
 wrong kind, and says where: the table, the row of an array of tables, and
 the key, as in `practice.preset[2].flags: not a preset flag 'context'`. It
-then builds the records, whose own checks (`PPOL-VALID?`, `PMAN-VALID?`) say
-which entry they refuse (`PPOL-REFUSED`, `PMAN-REFUSED`), and the reader
-names the row that entry came from. Strings may hold TOML's escapes, which
+then builds the records, whose own checks (`PPOL-VALID?`, `PMAN-VALID?`,
+`PBND-VALID?`) say which entry they refuse (`PPOL-REFUSED`, `PMAN-REFUSED`,
+`PBND-REFUSED`), and the reader names the row that entry came from, and the
+key for a binding's roles, readers and writers, as in
+`practice.binding[1].roles: the binding record's checks refuse it`. Strings may hold TOML's escapes, which
 the reader decodes; whole numbers are decimal, grouped by underscores if
 written so, and at most what a cell holds.
 
@@ -105,6 +113,8 @@ written so, and at most what a cell holds.
 | `[[practice.publisher]]` | `owner`, a resource owner, and `component`, the one that may publish it |
 | `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
 | `[[practice.dispatch.handler]]` | `action`, a scheduled action by its catalog name (`SACT-NAMED`, [scheduled-actions.md](../interop/scheduled-actions.md)), and `component`, whose handler runs it |
+| `[practice.places]` | `readers` and `writers`, the components that read and that write the Practice's bound places, unless a binding names its own |
+| `[[practice.binding]]` | `name` and `label`; `roles`, names components look the binding up by, `documents` among them; and for a place `volume`, `folder`, `access` (`read-only` or `writable`), and its own `readers` and `writers`; or for a resource `owner` and `component` |
 
 A preset needs every key but its `flags` and `effects`, which are empty
 when left out: each of its numbers is written out, so none is zero by
@@ -142,3 +152,22 @@ among them is refused by the manifest's checks, and the reader names the
 row, as in `practice.offer[0]: the manifest's checks refuse it`. The image
 tool reads only their components, to choose the applets whose modules the
 image holds ([configuration.md](../image/configuration.md)).
+
+The binding tables become the binding record
+([practice-binding.md](practice-binding.md)). A binding needs its `name`, a
+place-name such as `documents` that is its own in the Practice, and its
+`label`, what a person reads for it. A place binding needs its `volume`,
+one the machine's composition reports, whose name the reader refuses
+otherwise (`practice.binding[0].volume: not one of the image's volumes
+'nowhere'`), its `folder`, a path from the volume's root such as
+`/documents`, and its `access`, the most any component gets there. Who
+reads and who writes a bound place is the Practice's to say: the
+`[practice.places]` table's `readers` and `writers` say it for every bound
+place, and a place binding that names `readers` or `writers` of its own
+names all of them, which replace the default list for that place; a writer
+reads as well. A component's own description grants it nothing on a bound
+place. A resource binding names the resource's `owner` and the `component`
+whose code realizes it when the Practice is enrolled; no owner realizes one
+yet, so the reader refuses resource bindings and names the owner. The
+record is written only when the description binds a place or a resource,
+but the default list is checked either way.

@@ -62,9 +62,10 @@ resource browser.
 A Practice is written once, from a description, by enrollment
 ([practice-enroll.md](practice-enroll.md)): when the image tool builds the
 home it lives in, the guest's own Practice code reads the description,
-writes the policy and the manifest, and last the head, whose identity it
-draws from the machine's entropy source and whose current root is the
-description's digest. A rebuild that keeps the home brings the Practice to
+writes the policy, the manifest and, when the description binds anything,
+the binding record, and last the head, whose identity it draws from the
+machine's entropy source and whose current root is the description's
+digest. A rebuild that keeps the home brings the Practice to
 its description under a new head revision of the same identity whenever the
 description, or the records it reads into, differ from those the head pins.
 Nothing at boot writes a Practice, so a home without a valid head starts
@@ -90,8 +91,20 @@ order, with the shell roles each may take, and the lenses the Practice opens
 or offers. A component's resident runs only when the manifest names it
 ([resident.md](resident.md)), and Desk opens the entry lenses after the
 residents, in the manifest's order, and offers the offered ones on its
-launcher; nothing else opens an applet when the Practice activates. Both records' slots are stores of
-`runtime/vfs-practice-record.f`, bound to each record's kind.
+launcher; nothing else opens an applet when the Practice activates.
+
+The head's binding root pins the Practice's binding record the same way, in
+`/practice-bindings-a.bin` and `/practice-bindings-b.bin`
+([practice-binding.md](practice-binding.md)): the places and resources the
+Practice holds by name, the roles components look them up by, and who reads
+and who writes each bound place, which the Practice decides through one
+default list of readers and writers that each place binding may replace with
+its own. A binding grants nothing by being there, and a component's
+declared needs grant nothing on a bound place. A head whose binding root is
+zero binds nothing. Desk loads the record beside the policy and the
+manifest and says when the head names one it cannot load. The three
+records' slots are stores of `runtime/vfs-practice-record.f`, bound to each
+record's kind.
 
 The store delegates only two-slot generation ordering and inactive publication
 to `utils/generation-pair.f`. Practice still owns its exact record bytes,

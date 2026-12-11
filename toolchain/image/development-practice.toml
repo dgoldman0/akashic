@@ -1,17 +1,25 @@
 # The Practice development images start with: the rules the Desktop's
 # applets have had, written as a configuration's [practice] tables are.
 # It names no lens: each development composition adds the lenses of its
-# own applets after these rules (desktop_practice in desk.py).  The image
-# tool hands the text to the guest when it builds an image that names it
-# (ImageSpec.practice), and the guest's enrollment
-# (runtime/practice-enroll.f) reads it, checks it and writes the
-# Practice's records.  docs/runtime/practice-enroll.md says what each
-# table and key means.
+# own applets after these rules (desktop_practice in desk.py).  Nor does
+# it bind a place: each development image binds the documents place of
+# the form it is built in, the user volume's or the boot volume's one
+# place (documents_binding in build.py).  The image tool hands the text to
+# the guest when it builds an image that names it (ImageSpec.practice),
+# and the guest's enrollment (runtime/practice-enroll.f) reads it, checks
+# it and writes the Practice's records.  docs/runtime/practice-enroll.md
+# says what each table and key means.
 
 [practice]
 # The component the Practice names as its agent principal: Desk lends
 # its authority service to it alone.
 agent = "org.akashic.agent"
+
+# Who reads and who writes the Practice's bound places, unless a binding
+# names its own: the person's file tools, Pad and File Explorer, write
+# them.  A component's own description grants it nothing there.
+[practice.places]
+writers = ["org.akashic.pad", "org.akashic.fexplorer"]
 
 # The residents Desk runs before any lens, in order, with the shell roles
 # each may take.  The Agent's comes first, so Desk ticks its runtime and

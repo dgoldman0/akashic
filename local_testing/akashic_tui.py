@@ -298,6 +298,7 @@ from toolchain.image.build import (  # noqa: E402, F401  (tests read some throug
     USER_VOLUME_RECORDS,
     _boot_in_simulator,
     _build_user_image,
+    documents_binding,
     _cold_source_lzss_decode,
     _cold_source_lzss_encode,
     _container_linked_chunks,
@@ -24036,7 +24037,9 @@ def build_image(
     network: bool = False,
 ) -> Path:
     """Build PROFILE_NAME's images with the image tool (toolchain.image
-    .build.build), at OUTPUT or the profile's default path.
+    .build.build), at OUTPUT or the profile's default path.  A profile that
+    names a Practice binds the documents place of the form it is built in
+    (documents_binding).
 
     CODEX_AUTH_CHECKPOINT seeds a private local Codex Desk image, and
     SHADOW_CHECK, EVERY_FRAME_CHECKS and SAFE_MODE turn those checks on at
@@ -24052,6 +24055,12 @@ def build_image(
         profile = replace(
             profile,
             autoexec=_with_codex_auth_checkpoint(profile.autoexec, codex_auth_checkpoint),
+        )
+    # A development image's Practice binds the documents place of the form
+    # this build takes, which the image tool's place declarations name.
+    if profile.practice is not None:
+        profile = replace(
+            profile, practice=profile.practice + documents_binding(user_volume)
         )
 
     def adjust(autoexec: str, modules: tuple[str, ...]) -> str:

@@ -39,6 +39,7 @@
 \    DESK-CONTEXT      ( -- ctx | 0 )   Active root Context
 \    DESK-RECOVERY?    ( -- flag )      Practice in recovery: places read-only, no Practice residents or sandbox
 \    DESK-PRACTICE-POLICY ( -- record | 0 ) The policy the head pins, when Desk has it
+\    DESK-PRACTICE-BINDINGS ( -- record | 0 ) The bindings the head pins, when it binds any
 \    DESK-CATALOG      ( -- catalog|0 ) Installed app catalog
 \    DESK-TRY-LAUNCH   ( desc -- id ior ) Transactional sub-app launch
 \    DESK-QUEUE-BUILTIN ( desc flags -- ) Install a built-in before run
@@ -71,6 +72,7 @@ REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../runtime/practice-activation.f
 REQUIRE ../../../runtime/vfs-practice-policy.f
 REQUIRE ../../../runtime/vfs-practice-manifest.f
+REQUIRE ../../../runtime/vfs-practice-binding.f
 REQUIRE ../../../runtime/resident.f
 REQUIRE ../../../runtime/resource-registry.f
 REQUIRE ../../../utils/record-table.f
@@ -390,6 +392,10 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-POLICY-STATUS
 \ loading it went, and the residents it named that Desk runs.
 _DESK-CURRENT-STATE PRECVFS-SIZE CMP-FIELD: _DESK-PRACTICE-MANIFEST
 _DESK-CURRENT-STATE CMP-CELL: _DESK-MANIFEST-STATUS
+\ The binding record the head pins (runtime/vfs-practice-binding.f), and
+\ how loading it went: PRECVFS-S-NONE when the head binds nothing.
+_DESK-CURRENT-STATE PRECVFS-SIZE CMP-FIELD: _DESK-PRACTICE-BINDINGS
+_DESK-CURRENT-STATE CMP-CELL: _DESK-BINDINGS-STATUS
 _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
 \ How many residents the manifest names, which should run, did not open:
 \ memory refused one, its OPEN refused, or the registry refused an export.
@@ -575,6 +581,30 @@ VARIABLE _DXIO-RESET-STATUS
     ?DUP IF _DESK-MANIFEST-STATUS ! DROP EXIT THEN
     PHEAD.MANIFEST-ROOT _DESK-PRACTICE-MANIFEST PRECVFS-LOAD
         _DESK-MANIFEST-STATUS ! ;
+
+\ The binding record the Practice's head pins, or 0 when Desk has none:
+\ in recovery, when the head binds nothing, or when no slot holds the
+\ record it names whole, which the status field says.
+: DESK-PRACTICE-BINDINGS  ( -- record | 0 )
+    _DESK-BINDINGS-STATUS @ PRECVFS-S-OK = IF
+        _DESK-PRACTICE-BINDINGS PRECVFS-RECORD
+    ELSE
+        0
+    THEN ;
+
+\ Whether the head names a binding record that Desk could not load.
+: _DESK-BINDINGS-LOST?  ( -- flag )
+    _DESK-BINDINGS-STATUS @ DUP PRECVFS-S-OK <> SWAP PRECVFS-S-NONE <> AND ;
+
+\ Loads the binding record the active head pins, beside its manifest.
+: _DESK-BINDINGS-LOAD  ( -- )
+    PRECVFS-S-NONE _DESK-BINDINGS-STATUS !
+    DESK-PRACTICE ?DUP 0= IF EXIT THEN
+    _DESK-PRACTICE-ACTIVATION PACT-STORE PHEADVFS.PLACE @
+        _DESK-PRACTICE-BINDINGS PBNDVFS-INIT
+    ?DUP IF _DESK-BINDINGS-STATUS ! DROP EXIT THEN
+    PHEAD.BINDING-ROOT _DESK-PRACTICE-BINDINGS PRECVFS-LOAD
+        _DESK-BINDINGS-STATUS ! ;
 
 \ Desk's own stores keep each component's records in that component's
 \ home (PACT-STORE-PLACES), the folder its own instances are given: the
@@ -2838,6 +2868,7 @@ VARIABLE _DSF-LABEL-W VARIABLE _DSF-W VARIABLE _DSF-COL
     _DESK-PRACTICE-ACTIVATION PACT-FALLBACK? IF S" fallback" _DSF-PRACTICE! EXIT THEN
     _DESK-POLICY-STATUS @ PRECVFS-S-OK <> IF S" policy" _DSF-PRACTICE! EXIT THEN
     _DESK-MANIFEST-STATUS @ PRECVFS-S-OK <> IF S" manifest" _DSF-PRACTICE! EXIT THEN
+    _DESK-BINDINGS-LOST? IF S" binding" _DSF-PRACTICE! EXIT THEN
     _DESK-RESIDENTS-SHORT @ IF S" resident" _DSF-PRACTICE! EXIT THEN
     _DESK-LENSES-SHORT @ IF S" lens" _DSF-PRACTICE! EXIT THEN
     RES-ROLE-STATUS _DESK-ROLE-RESIDENT ?DUP IF
@@ -3289,6 +3320,7 @@ VARIABLE _DSG-N
     ABORT" desk: Practice activation failed"
     _DESK-POLICY-LOAD
     _DESK-MANIFEST-LOAD
+    _DESK-BINDINGS-LOAD
     \ In recovery the activation has narrowed every place to read-only.
     \ Desk composes its stores and applets over them as ever, and each
     \ store that cannot write says why; the residents that need a Practice
@@ -4189,6 +4221,7 @@ VARIABLE _DSD-IOR
 : _DSD-PRACTICE-FINI  ( -- )
     _DESK-PRACTICE-POLICY PRECVFS-CLOSE
     _DESK-PRACTICE-MANIFEST PRECVFS-CLOSE
+    _DESK-PRACTICE-BINDINGS PRECVFS-CLOSE
     _DESK-PRACTICE-ACTIVATION PACT-DEACTIVATE ;
 
 : _DSD-HOST-FINI  ( -- )

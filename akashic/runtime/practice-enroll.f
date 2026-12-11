@@ -6,26 +6,30 @@
 \  as they stand when it builds an image (release plan Part 5c), or a
 \  check's own.  This module is the description's one reader and
 \  checker.  It reads the text with utils/toml.f, fills the builders of
-\  the Practice's policy (practice-policy.f) and manifest
-\  (practice-manifest.f), and refuses a table, key or value it does not
-\  know, saying where.  docs/runtime/practice-enroll.md lists the tables.
+\  the Practice's policy (practice-policy.f), manifest
+\  (practice-manifest.f) and binding record (practice-binding.f), and
+\  refuses a table, key or value it does not know, or a place on a volume
+\  the machine's composition has not reported, saying where.
+\  docs/runtime/practice-enroll.md lists the tables.
 \
 \  PRACTICE-ENROLL writes the Practice a description describes into the
 \  home of a place set when that home holds no head: the policy into its
-\  first slot, the manifest into its first slot, and last the head, so
-\  no head ever names a record that is not there.  The head's identity
-\  is 32 bytes from the machine's entropy source, so each home's
-\  Practice is its own; its current root is the SHA3-256 digest of the
-\  description, its grant and manifest roots the digests of the two
-\  records' bytes.  A home that holds either head slot is refused: it
-\  never replaces a Practice.
+\  first slot, the manifest into its first slot, the binding record,
+\  when the description binds anything, into its first slot, and last
+\  the head, so no head ever names a record that is not there.  The
+\  head's identity is 32 bytes from the machine's entropy source, so each
+\  home's Practice is its own; its current root is the SHA3-256 digest of
+\  the description, its grant, manifest and binding roots the digests of
+\  the records' bytes, the binding root zero when nothing is bound.  A
+\  home that holds either head slot is refused: it never replaces a
+\  Practice.
 \
 \  PRACTICE-REENROLL brings the Practice a home holds to its
 \  description.  When the head's current root is the description's
-\  digest and its grant and manifest roots pin the very records the
-\  description reads into, it writes nothing.  Otherwise it writes the
-\  new policy and manifest into the slots the accepted ones are not in
-\  and publishes the head's next revision, of the same identity, whose
+\  digest and its grant, manifest and binding roots pin the very records
+\  the description reads into, it writes nothing.  Otherwise it writes
+\  the new records into the slots the accepted ones are not in and
+\  publishes the head's next revision, of the same identity, whose
 \  previous root is the old current root; a crash before the head
 \  leaves the old head naming the old records.  Records whose format
 \  changed under an unchanged description are written again, so a kept
@@ -34,15 +38,15 @@
 \  no valid head is refused, so a damaged Practice stays Desk's
 \  recovery work.
 \
-\  PENROLL-READ reads a description into its two records and writes
-\  nothing, for a caller that needs the records themselves.
+\  PENROLL-READ reads a description into its records and writes nothing,
+\  for a caller that needs the records themselves.
 \  PENROLL-REPORT prints one line that says what enrollment did, or what
 \  it refused and why, which the image tool reads.
 \
 \  Public API:
 \    PRACTICE-ENROLL    ( desc-a desc-u set -- status )
 \    PRACTICE-REENROLL  ( desc-a desc-u set -- status )
-\    PENROLL-READ       ( desc-a desc-u -- policy manifest status )
+\    PENROLL-READ       ( desc-a desc-u -- policy manifest bindings status )
 \    PENROLL-WHY$       ( -- a u )   what the last refusal named
 \    PENROLL-REPORT     ( status -- )
 \ =====================================================================
@@ -55,6 +59,8 @@ REQUIRE practice-policy.f
 REQUIRE vfs-practice-policy.f
 REQUIRE practice-manifest.f
 REQUIRE vfs-practice-manifest.f
+REQUIRE practice-binding.f
+REQUIRE vfs-practice-binding.f
 REQUIRE resident.f
 REQUIRE identity.f
 REQUIRE ../interop/access-profile.f
@@ -95,8 +101,10 @@ REQUIRE ../math/entropy.f
 8 CONSTANT _PEN-T-PUBLISHER      \ [[practice.publisher]]
 9 CONSTANT _PEN-T-DISPATCH       \ [practice.dispatch]
 10 CONSTANT _PEN-T-HANDLER       \ [[practice.dispatch.handler]]
+11 CONSTANT _PEN-T-PLACES        \ [practice.places]
+12 CONSTANT _PEN-T-BINDING       \ [[practice.binding]]
 \ One more than the last table.
-11 CONSTANT _PEN-T-END
+13 CONSTANT _PEN-T-END
 
 \ A table's name, or 0 0 past the last.
 : _PEN-T-NAME$  ( table -- a u )
@@ -111,12 +119,14 @@ REQUIRE ../math/entropy.f
         _PEN-T-PUBLISHER OF S" practice.publisher" ENDOF
         _PEN-T-DISPATCH OF S" practice.dispatch" ENDOF
         _PEN-T-HANDLER OF S" practice.dispatch.handler" ENDOF
+        _PEN-T-PLACES OF S" practice.places" ENDOF
+        _PEN-T-BINDING OF S" practice.binding" ENDOF
         >R 0 0 R>
     ENDCASE ;
 
 \ Whether a table is an array of tables, written [[name]].
 : _PEN-T-ARRAY?  ( table -- flag )
-    DUP _PEN-T-PRACTICE = SWAP _PEN-T-DISPATCH = OR 0= ;
+    DUP _PEN-T-PRACTICE = OVER _PEN-T-DISPATCH = OR SWAP _PEN-T-PLACES = OR 0= ;
 
 \ The table NAME names, or _PEN-T-NONE.
 : _PEN-T-NAMED  ( a u -- table )
@@ -142,6 +152,8 @@ REQUIRE ../math/entropy.f
 10 CONSTANT _PEN-K-PRESETS      \ selectors, as a mask of 1 << selector
 11 CONSTANT _PEN-K-SOURCES      \ strings, each a source of scheduled work
 12 CONSTANT _PEN-K-BUDGET       \ a positive number, or any for no bound
+13 CONSTANT _PEN-K-ACCESS       \ read-only or writable
+14 CONSTANT _PEN-K-LIST         \ an array of strings, read at the row's end
 
 \ Each table's keys, by the slot its value takes in the row: the key's
 \ name and what its value is, or 0 0 0 past the last.
@@ -220,6 +232,33 @@ REQUIRE ../math/entropy.f
         >R 0 0 0 R>
     ENDCASE ;
 
+\ Who reads and who writes the Practice's bound places, unless a binding
+\ names its own.
+: _PEN-KEYS-PLACES  ( slot -- a u kind )
+    CASE
+        0 OF S" readers" _PEN-K-LIST ENDOF
+        1 OF S" writers" _PEN-K-LIST ENDOF
+        >R 0 0 0 R>
+    ENDCASE ;
+
+\ A binding: its name and label, its roles, and then a place's volume,
+\ folder, access ceiling and own readers and writers, or a resource's
+\ owner and the component that runs it.
+: _PEN-KEYS-BINDING  ( slot -- a u kind )
+    CASE
+        0 OF S" name" _PEN-K-STRING ENDOF
+        1 OF S" label" _PEN-K-STRING ENDOF
+        2 OF S" volume" _PEN-K-STRING ENDOF
+        3 OF S" folder" _PEN-K-STRING ENDOF
+        4 OF S" access" _PEN-K-ACCESS ENDOF
+        5 OF S" roles" _PEN-K-LIST ENDOF
+        6 OF S" readers" _PEN-K-LIST ENDOF
+        7 OF S" writers" _PEN-K-LIST ENDOF
+        8 OF S" owner" _PEN-K-STRING ENDOF
+        9 OF S" component" _PEN-K-STRING ENDOF
+        >R 0 0 0 R>
+    ENDCASE ;
+
 \ Key SLOT of TABLE.
 : _PEN-KEY-OF  ( slot table -- a u kind )
     CASE
@@ -233,6 +272,8 @@ REQUIRE ../math/entropy.f
         _PEN-T-PUBLISHER OF _PEN-KEYS-PUBLISHER ENDOF
         _PEN-T-DISPATCH OF _PEN-KEYS-DISPATCH ENDOF
         _PEN-T-HANDLER OF _PEN-KEYS-HANDLER ENDOF
+        _PEN-T-PLACES OF _PEN-KEYS-PLACES ENDOF
+        _PEN-T-BINDING OF _PEN-KEYS-BINDING ENDOF
         >R DROP 0 0 0 R>
     ENDCASE ;
 
@@ -250,6 +291,8 @@ REQUIRE ../math/entropy.f
         _PEN-T-LEND OF 3 ENDOF
         _PEN-T-PUBLISHER OF 3 ENDOF
         _PEN-T-HANDLER OF 3 ENDOF
+        \ name and label
+        _PEN-T-BINDING OF 3 ENDOF
         >R 0 R>
     ENDCASE ;
 
@@ -267,6 +310,7 @@ REQUIRE ../math/entropy.f
 6 CONSTANT _PEN-V-BOUND
 7 CONSTANT _PEN-V-ACTION        \ the scheduled-action catalog's names
 8 CONSTANT _PEN-V-BUDGET
+9 CONSTANT _PEN-V-ACCESS
 
 : _PEN-ROLES-OF  ( i -- a u value flag )
     CASE
@@ -329,6 +373,14 @@ REQUIRE ../math/entropy.f
         >R 0 0 0 0 R>
     ENDCASE ;
 
+\ The most a bound place allows, or what a grant gives.
+: _PEN-ACCESSES-OF  ( i -- a u value flag )
+    CASE
+        0 OF S" read-only" PLACE-READ-ONLY -1 ENDOF
+        1 OF S" writable" PLACE-WRITABLE -1 ENDOF
+        >R 0 0 0 0 R>
+    ENDCASE ;
+
 : _PEN-VOCAB-OF  ( i vocab -- a u value flag )
     CASE
         _PEN-V-ROLE OF _PEN-ROLES-OF ENDOF
@@ -338,6 +390,7 @@ REQUIRE ../math/entropy.f
         _PEN-V-SELECTOR OF _PEN-SELECTORS-OF ENDOF
         _PEN-V-BOUND OF _PEN-BOUNDS-OF ENDOF
         _PEN-V-BUDGET OF _PEN-BUDGETS-OF ENDOF
+        _PEN-V-ACCESS OF _PEN-ACCESSES-OF ENDOF
         >R DROP 0 0 0 0 R>
     ENDCASE ;
 
@@ -376,6 +429,7 @@ VARIABLE _PEN-VOCAB
         _PEN-V-DISPOSITION OF S" not a disposition" ENDOF
         _PEN-V-SELECTOR OF S" not one of the Agent's presets" ENDOF
         _PEN-V-ACTION OF S" not an action of the scheduled-action catalog" ENDOF
+        _PEN-V-ACCESS OF S" not an access: read-only or writable" ENDOF
         >R S" not a word this key takes" R>
     ENDCASE ;
 
@@ -413,6 +467,8 @@ CREATE _PEN-POLICY-B-RAW PPB-SIZE 7 + ALLOT
 : _PEN-POLICY-B  ( -- builder ) _PEN-POLICY-B-RAW 7 + -8 AND ;
 CREATE _PEN-MANIFEST-B-RAW PMB-SIZE 7 + ALLOT
 : _PEN-MANIFEST-B  ( -- builder ) _PEN-MANIFEST-B-RAW 7 + -8 AND ;
+CREATE _PEN-BINDINGS-B-RAW PBB-SIZE 7 + ALLOT
+: _PEN-BINDINGS-B  ( -- builder ) _PEN-BINDINGS-B-RAW 7 + -8 AND ;
 CREATE _PEN-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 : _PEN-PROFILE  ( -- profile ) _PEN-PROFILE-RAW 7 + -8 AND ;
 
@@ -426,6 +482,13 @@ CREATE _PEN-MEMBERS RTAB-SIZE ALLOT
 \ the row it came from, so a refusal of the lens names that row.
 CREATE _PEN-LENSES RTAB-SIZE ALLOT
 16 CONSTANT _PEN-LENS-SIZE
+
+\ Where each entry the binding record's builder holds came from, by the
+\ record's table: the description's table, the row and the key's slot,
+\ or -1 for the row itself, so a refusal of the entry names them.
+CREATE _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * ALLOT
+24 CONSTANT _PEN-ORIGIN-SIZE
+: _PEN-ORIGIN  ( table -- rtab ) RTAB-SIZE * _PEN-ORIGINS + ;
 
 : _PEN-FAIL  ( status -- )
     _PEN-STATUS @ IF DROP ELSE _PEN-STATUS ! THEN ;
@@ -617,6 +680,14 @@ VARIABLE _PEN-MASK
     REPEAT
     2DROP _PEN-STATUS @ 0= ;
 
+\ An array, whose strings the row's end reads, kept as where it starts.
+: _PEN-LIST-AT  ( vaddr vlen -- vaddr vlen ok? )
+    TOML-SKIP-WS
+    2DUP TOML-T-ARRAY _PEN-KIND? 0= IF
+        2DROP S" an array is needed" _PEN-REFUSE 0 0 0 EXIT
+    THEN
+    -1 ;
+
 \ The value at VADDR as KIND reads it: two cells, a string's address
 \ and length or a number and 0, and whether it reads.
 : _PEN-READ  ( vaddr vlen kind -- x y ok? )
@@ -633,6 +704,8 @@ VARIABLE _PEN-MASK
         _PEN-K-EFFECTS OF _PEN-V-EFFECT _PEN-SET 0 SWAP ENDOF
         _PEN-K-PRESETS OF _PEN-V-SELECTOR _PEN-SET 0 SWAP ENDOF
         _PEN-K-SOURCES OF _PEN-SOURCES 0 0 ROT ENDOF
+        _PEN-K-ACCESS OF _PEN-V-ACCESS _PEN-ONE 0 SWAP ENDOF
+        _PEN-K-LIST OF _PEN-LIST-AT ENDOF
         >R 2DROP 0 0 0 R>
     ENDCASE ;
 
@@ -763,6 +836,136 @@ VARIABLE _PEN-OPERATION
 : _PEN-END-HANDLER  ( -- )
     0 _PEN-VAL@ 1 _PEN-STR@ _PEN-POLICY-B PPB-HANDLER+ _PEN-ADDED ;
 
+\ Bindings.
+
+\ Whether the row sets the key in SLOT.
+: _PEN-SET?  ( slot -- flag ) 1 SWAP LSHIFT _PEN-SEEN @ AND 0<> ;
+
+\ Names the key in SLOT of the table being read as the one a refusal is
+\ about.
+: _PEN-KEY-AT  ( slot -- )
+    _PEN-TABLE @ _PEN-KEY-OF DROP _PEN-KEY-U ! _PEN-KEY-A ! ;
+
+\ Notes that the entry the binding record's builder last added to TABLE
+\ came from key SLOT of the row being read, or the row itself for -1.
+: _PEN-NOTE  ( slot table -- )
+    _PEN-ORIGIN DUP _PEN-ORIGIN-SIZE RTAB-RESERVE IF
+        2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    DUP RTAB-COUNT@ SWAP _PEN-ORIGIN-SIZE RTAB-INSERT       ( slot entry )
+    _PEN-TABLE @ OVER ! _PEN-INDEX @ OVER 8 + ! 16 + ! ;
+
+VARIABLE _PEN-LIST-XT  ( holds: xt( a u -- ) )
+
+\ Gives XT ( a u -- ) each string of the array the row's key SLOT holds,
+\ refusing an element that is not a nonempty string, named as that key's.
+: _PEN-EACH  ( slot xt -- )
+    _PEN-LIST-XT ! DUP _PEN-KEY-AT _PEN-STR@ TOML-ENTER
+    BEGIN _PEN-ELEMENT? WHILE
+        2DUP _PEN-STRING IF _PEN-LIST-XT @ EXECUTE ELSE 2DROP THEN
+        TOML-NEXT DROP
+    REPEAT
+    2DROP ;
+
+VARIABLE _PEN-GRANT-PLACE    \ a bound place's index, or PBND-DEFAULT
+VARIABLE _PEN-GRANT-ACCESS
+VARIABLE _PEN-GRANT-SLOT
+VARIABLE _PEN-BINDING        \ the binding the row added: its index
+VARIABLE _PEN-BINDING-TABLE  \ and its table
+
+\ Gives the component A U names the access the list being read gives,
+\ on the place it is for.
+: _PEN-GRANT  ( a u -- )
+    >R >R _PEN-GRANT-PLACE @ R> R> _PEN-GRANT-ACCESS @
+    _PEN-BINDINGS-B PBB-GRANT+ IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-GRANT-SLOT @ PBND-GRANTS _PEN-NOTE ;
+
+\ Gives the readers, PLACE-READ-ONLY, and the writers, PLACE-WRITABLE,
+\ the lists in slots READERS and READERS+1 name on PLACE, an index or
+\ PBND-DEFAULT.
+: _PEN-GRANTS  ( place readers -- )
+    SWAP _PEN-GRANT-PLACE !
+    DUP _PEN-SET? IF
+        PLACE-READ-ONLY _PEN-GRANT-ACCESS ! DUP _PEN-GRANT-SLOT !
+        DUP ['] _PEN-GRANT _PEN-EACH
+    THEN
+    1+ DUP _PEN-SET? IF
+        PLACE-WRITABLE _PEN-GRANT-ACCESS ! DUP _PEN-GRANT-SLOT !
+        DUP ['] _PEN-GRANT _PEN-EACH
+    THEN
+    DROP ;
+
+\ The Practice's default readers and writers of its bound places.
+: _PEN-END-PLACES  ( -- ) PBND-DEFAULT 0 _PEN-GRANTS ;
+
+\ Gives the binding the row added the role A U names.
+: _PEN-ROLE  ( a u -- )
+    2DUP PLACE-NAME-VALID? 0= IF
+        S" not a role's name: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    >R >R _PEN-BINDING-TABLE @ _PEN-BINDING @ R> R>
+    _PEN-BINDINGS-B PBB-ROLE+ IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    5 PBND-ROLES _PEN-NOTE ;
+
+\ Adds the row's binding to TABLE, named and labelled, and gives it its
+\ roles; the index it takes in _PEN-BINDING.
+: _PEN-BINDING+  ( table -- )
+    0 _PEN-STR@ PLACE-NAME-VALID? 0= IF
+        DROP 0 _PEN-KEY-AT
+        0 _PEN-STR@ S" not a binding's name: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    DUP _PEN-BINDING-TABLE !
+    >R 0 _PEN-STR@ 1 _PEN-STR@ R> _PEN-BINDINGS-B PBB-BINDING+
+    IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-BINDING !
+    -1 _PEN-BINDING-TABLE @ _PEN-NOTE ;
+
+\ A bound place: a volume the machine's composition reported, a folder
+\ by the rule a place's declaration applies, and an access ceiling, with
+\ readers and writers of its own when the row names any, which replace
+\ the Practice's default ones.
+: _PEN-END-PLACE  ( -- )
+    8 _PEN-SET? 9 _PEN-SET? OR IF
+        S" a binding is a place or a resource, not both" _PEN-REFUSE EXIT
+    THEN
+    0x1C _PEN-REQUIRED _PEN-STATUS @ IF EXIT THEN
+    2 _PEN-STR@ PLACES-VOLUME? 0= IF
+        2 _PEN-KEY-AT 2 _PEN-STR@ S" not one of the image's volumes" _PEN-REFUSE-NAMED EXIT
+    THEN
+    3 _PEN-STR@ PLACE-FOLDER-VALID? 0= IF
+        3 _PEN-KEY-AT 3 _PEN-STR@
+        S" not a folder: a path from the volume's root, such as /documents"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    PBND-PLACES _PEN-BINDING+ _PEN-STATUS @ IF EXIT THEN
+    2 _PEN-STR@ 3 _PEN-STR@ 4 _PEN-VAL@
+    6 _PEN-SET? 7 _PEN-SET? OR IF PBND-PLACE-F-OWN ELSE 0 THEN
+    _PEN-BINDING @ _PEN-BINDINGS-B PBB-PLACE!
+    5 _PEN-SET? IF 5 ['] _PEN-ROLE _PEN-EACH THEN
+    _PEN-BINDING @ 6 _PEN-GRANTS ;
+
+\ A bound resource: its owner realizes it when the Practice is enrolled,
+\ through a realize word of the component the row names, which no
+\ component of the image has.
+: _PEN-END-RESOURCE  ( -- )
+    6 _PEN-SET? 7 _PEN-SET? OR IF
+        S" readers and writers are a bound place's" _PEN-REFUSE EXIT
+    THEN
+    0x300 _PEN-REQUIRED _PEN-STATUS @ IF EXIT THEN
+    8 _PEN-KEY-AT 8 _PEN-STR@
+    S" no component of this image realizes a resource of this owner"
+    _PEN-REFUSE-NAMED ;
+
+\ A binding is a place, with a volume, a folder and an access, or a
+\ resource, with an owner and the component that runs it.
+: _PEN-END-BINDING  ( -- )
+    2 _PEN-SET? 3 _PEN-SET? OR 4 _PEN-SET? OR IF _PEN-END-PLACE EXIT THEN
+    8 _PEN-SET? 9 _PEN-SET? OR IF _PEN-END-RESOURCE EXIT THEN
+    S" a place's volume, folder and access, or an owner and its component, are needed"
+    _PEN-REFUSE ;
+
 \ The row read is whole: its keys are there and it goes to its builder.
 \ The dispatch table's sources went to the builder as they were read.
 : _PEN-ROW-END  ( -- )
@@ -780,6 +983,8 @@ VARIABLE _PEN-OPERATION
         _PEN-T-LEND OF _PEN-END-LEND ENDOF
         _PEN-T-PUBLISHER OF _PEN-END-PUBLISHER ENDOF
         _PEN-T-HANDLER OF _PEN-END-HANDLER ENDOF
+        _PEN-T-PLACES OF _PEN-END-PLACES ENDOF
+        _PEN-T-BINDING OF _PEN-END-BINDING ENDOF
     ENDCASE ;
 
 \ =====================================================================
@@ -906,46 +1111,89 @@ VARIABLE _PEN-NAME-U
     THEN THEN
     S" the manifest's checks refuse it" _PEN-REFUSE ;
 
-\ The two records the builders hold, or 0 0 with the refusal.
-: _PEN-BUILD  ( -- policy manifest status )
-    _PEN-STATUS @ ?DUP IF 0 0 ROT EXIT THEN
+\ Points the refusal at the row, and the key when there is one, of the
+\ entry the binding record's checks refused.
+: _PEN-BINDINGS-AT  ( table index -- )
+    0 _PEN-KEY-U !
+    OVER 0< IF
+        2DROP -1 _PEN-INDEX ! _PEN-T-NONE _PEN-TABLE !
+    ELSE
+        SWAP _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-NTH
+        DUP @ _PEN-TABLE ! DUP 8 + @ _PEN-INDEX !
+        16 + @ DUP 0< IF DROP ELSE _PEN-KEY-AT THEN
+    THEN
+    S" the binding record's checks refuse it" _PEN-REFUSE ;
+
+\ Whether the binding record's builder holds any entry, and whether it
+\ binds anything: a place or a resource.
+: _PEN-BINDING-ROWS?  ( -- flag )
+    0 PBND-ROLES 1+ 0 DO I _PEN-BINDINGS-B PBB-COUNT + LOOP 0<> ;
+: _PEN-BINDS?  ( -- flag )
+    PBND-PLACES _PEN-BINDINGS-B PBB-COUNT
+    PBND-RESOURCES _PEN-BINDINGS-B PBB-COUNT + 0<> ;
+
+VARIABLE _PEN-BUILT-POLICY
+VARIABLE _PEN-BUILT-MANIFEST
+
+\ The records the builders hold, the binding record 0 when the
+\ description binds nothing, or 0 0 0 with the refusal.  The Practice's
+\ default readers and writers are checked even when nothing is bound.
+: _PEN-BUILD  ( -- policy manifest bindings status )
+    _PEN-STATUS @ ?DUP IF >R 0 0 0 R> EXIT THEN
     _PEN-POLICY-B PPB-BUILD ?DUP IF
         NIP NIP PPOL-S-NOMEM = IF
             PENROLL-S-NOMEM
         ELSE
             PPOL-REFUSED _PEN-POLICY-AT _PEN-STATUS @
         THEN
-        0 0 ROT EXIT
+        >R 0 0 0 R> EXIT
     THEN
-    DROP
+    DROP _PEN-BUILT-POLICY !
     _PEN-MANIFEST-B PMB-BUILD ?DUP IF
-        NIP NIP SWAP PPOL-FREE PMAN-S-NOMEM = IF
+        NIP NIP _PEN-BUILT-POLICY @ PPOL-FREE PMAN-S-NOMEM = IF
             PENROLL-S-NOMEM
         ELSE
             PMAN-REFUSED _PEN-MANIFEST-AT _PEN-STATUS @
         THEN
-        0 0 ROT EXIT
+        >R 0 0 0 R> EXIT
     THEN
-    DROP PENROLL-S-OK ;
+    DROP _PEN-BUILT-MANIFEST !
+    _PEN-BINDING-ROWS? 0= IF
+        _PEN-BUILT-POLICY @ _PEN-BUILT-MANIFEST @ 0 PENROLL-S-OK EXIT
+    THEN
+    _PEN-BINDINGS-B PBB-BUILD ?DUP IF
+        NIP NIP _PEN-BUILT-POLICY @ PPOL-FREE _PEN-BUILT-MANIFEST @ PMAN-FREE
+        PBND-S-NOMEM = IF
+            PENROLL-S-NOMEM
+        ELSE
+            PBND-REFUSED _PEN-BINDINGS-AT _PEN-STATUS @
+        THEN
+        >R 0 0 0 R> EXIT
+    THEN
+    DROP _PEN-BINDS? 0= IF PBND-FREE 0 THEN
+    >R _PEN-BUILT-POLICY @ _PEN-BUILT-MANIFEST @ R> PENROLL-S-OK ;
 
-\ Reads the description DESC into a policy record and a manifest record,
-\ both allocated, which the caller frees with PPOL-FREE and PMAN-FREE;
-\ or 0 0 with PENROLL-S-REFUSED, PENROLL-WHY$ saying where and why, or
-\ PENROLL-S-NOMEM.  It writes nothing.
-: PENROLL-READ  ( desc-a desc-u -- policy manifest status )
+\ Reads the description DESC into its policy, manifest and binding
+\ records, each allocated, which the caller frees with PPOL-FREE,
+\ PMAN-FREE and PBND-FREE; the binding record is 0 when the description
+\ binds nothing.  Or 0 0 0 with PENROLL-S-REFUSED, PENROLL-WHY$ saying
+\ where and why, or PENROLL-S-NOMEM.  It writes nothing.
+: PENROLL-READ  ( desc-a desc-u -- policy manifest bindings status )
     _PEN-DESC-U ! _PEN-DESC-A !
     0 _PEN-STATUS ! 0 _PEN-WHY-U !
     _PEN-T-NONE _PEN-TABLE ! -1 _PEN-INDEX ! 0 _PEN-KEY-U ! 0 _PEN-SEEN !
     _PEN-ROWS-RAW _PEN-T-END CELLS 0 FILL
-    _PEN-POLICY-B PPB-INIT _PEN-MANIFEST-B PMB-INIT
+    _PEN-POLICY-B PPB-INIT _PEN-MANIFEST-B PMB-INIT _PEN-BINDINGS-B PBB-INIT
     _PEN-MEMBERS RTAB-SIZE 0 FILL _PEN-LENSES RTAB-SIZE 0 FILL
+    _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * 0 FILL
     0 _PEN-ARENA ! 0 _PEN-ARENA-AT !
     TOML-ABORT-ON-ERROR @ >R 0 TOML-ABORT-ON-ERROR !
     _PEN-WALK
     R> TOML-ABORT-ON-ERROR !
     _PEN-BUILD
-    _PEN-POLICY-B PPB-FREE _PEN-MANIFEST-B PMB-FREE
+    _PEN-POLICY-B PPB-FREE _PEN-MANIFEST-B PMB-FREE _PEN-BINDINGS-B PBB-FREE
     _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-FREE _PEN-LENSES _PEN-LENS-SIZE RTAB-FREE
+    PBND-ROLES 1+ 0 DO I _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-FREE LOOP
     _PEN-ARENA @ ?DUP IF FREE THEN 0 _PEN-ARENA ! ;
 
 \ =====================================================================
@@ -965,6 +1213,7 @@ CREATE _PEN-NONE RID-SIZE ALLOT  _PEN-NONE RID-CLEAR
 VARIABLE _PEN-HOME
 VARIABLE _PEN-POLICY
 VARIABLE _PEN-MANIFEST
+VARIABLE _PEN-BINDINGS        \ the binding record, or 0 when none
 VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
 
 1 CONSTANT _PEN-ENROLLED
@@ -983,7 +1232,8 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
 
 : _PEN-FREE-RECORDS  ( -- )
     _PEN-POLICY @ PPOL-FREE 0 _PEN-POLICY !
-    _PEN-MANIFEST @ PMAN-FREE 0 _PEN-MANIFEST ! ;
+    _PEN-MANIFEST @ PMAN-FREE 0 _PEN-MANIFEST !
+    _PEN-BINDINGS @ PBND-FREE 0 _PEN-BINDINGS ! ;
 
 \ Saves RECORD into the slot the record PIN names is not in, through
 \ _PEN-RECORDS, which its kind's init bound to the home, answering
@@ -1000,19 +1250,30 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
         >R PENROLL-S-IO R>
     ENDCASE ;
 
-\ Saves the two records beside the ones _PEN-OLD's roots name.
+\ Saves the records beside the ones _PEN-OLD's roots name, the binding
+\ record when the description binds anything.
 : _PEN-SAVE-RECORDS  ( -- status )
     _PEN-POLICY @ _PEN-OLD PHEAD.GRANT-ROOT
         _PEN-HOME @ _PEN-RECORDS PPOLVFS-INIT _PEN-SAVE
     ?DUP IF EXIT THEN
     _PEN-MANIFEST @ _PEN-OLD PHEAD.MANIFEST-ROOT
-        _PEN-HOME @ _PEN-RECORDS PMANVFS-INIT _PEN-SAVE ;
+        _PEN-HOME @ _PEN-RECORDS PMANVFS-INIT _PEN-SAVE
+    ?DUP IF EXIT THEN
+    _PEN-BINDINGS @ 0= IF PENROLL-S-OK EXIT THEN
+    _PEN-BINDINGS @ _PEN-OLD PHEAD.BINDING-ROOT
+        _PEN-HOME @ _PEN-RECORDS PBNDVFS-INIT _PEN-SAVE ;
 
-\ Fills _PEN-HEAD's roots: the description's digest and the records'.
+\ Fills _PEN-HEAD's roots: the description's digest and the records',
+\ the binding root zero when the description binds nothing.
 : _PEN-ROOTS!  ( -- )
     _PEN-SUM _PEN-HEAD PHEAD.CURRENT-ROOT RID-COPY
     _PEN-POLICY @ _PEN-HEAD PHEAD.GRANT-ROOT PPOL-DIGEST
-    _PEN-MANIFEST @ _PEN-HEAD PHEAD.MANIFEST-ROOT PMAN-DIGEST ;
+    _PEN-MANIFEST @ _PEN-HEAD PHEAD.MANIFEST-ROOT PMAN-DIGEST
+    _PEN-BINDINGS @ ?DUP IF
+        _PEN-HEAD PHEAD.BINDING-ROOT PBND-DIGEST
+    ELSE
+        _PEN-HEAD PHEAD.BINDING-ROOT RID-CLEAR
+    THEN ;
 
 : _PEN-HEAD-STATUS  ( pheadvfs-status -- status )
     CASE
@@ -1051,18 +1312,19 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
 
 \ Reads DESC into the records to write.
 : _PEN-TAKE  ( desc-a desc-u -- status )
-    PENROLL-READ ?DUP IF NIP NIP EXIT THEN
-    _PEN-MANIFEST ! _PEN-POLICY ! PENROLL-S-OK ;
+    PENROLL-READ ?DUP IF >R DROP 2DROP R> EXIT THEN
+    _PEN-BINDINGS ! _PEN-MANIFEST ! _PEN-POLICY ! PENROLL-S-OK ;
 
 \ Whether the loaded head _PEN-OLD pins what the description read makes:
-\ its current root the description's digest, its grant and manifest
-\ roots the digests of the records read.  The roots are worked out in
-\ _PEN-HEAD, which an update fills anew from _PEN-OLD.
+\ its current root the description's digest, its grant, manifest and
+\ binding roots the digests of the records read.  The roots are worked
+\ out in _PEN-HEAD, which an update fills anew from _PEN-OLD.
 : _PEN-PINNED?  ( -- flag )
     _PEN-ROOTS!
     _PEN-HEAD PHEAD.CURRENT-ROOT _PEN-OLD PHEAD.CURRENT-ROOT RID=
     _PEN-HEAD PHEAD.GRANT-ROOT _PEN-OLD PHEAD.GRANT-ROOT RID= AND
-    _PEN-HEAD PHEAD.MANIFEST-ROOT _PEN-OLD PHEAD.MANIFEST-ROOT RID= AND ;
+    _PEN-HEAD PHEAD.MANIFEST-ROOT _PEN-OLD PHEAD.MANIFEST-ROOT RID= AND
+    _PEN-HEAD PHEAD.BINDING-ROOT _PEN-OLD PHEAD.BINDING-ROOT RID= AND ;
 
 \ Writes the Practice DESC describes into SET's home when that home is
 \ there and holds no head slot.

@@ -228,9 +228,10 @@ The taskbar's right end shows Desk's status field, `[label: value]`, one
 cell before the row's edge. Desk's own warnings about the Practice come
 first: `[Practice: recovery]` or `[Practice: fallback]` while the Practice
 is in recovery or fallback, `[Practice: policy]`, `[Practice: manifest]`
-or `[Practice: resident]` when the policy or the manifest the head pins is
-missing or damaged, or a resident that should run did not open, and
-`[Practice: lens]` when an entry lens did not open. Otherwise the field is
+or `[Practice: binding]` when the policy, the manifest or the binding record
+the head pins is missing or damaged, `[Practice: resident]` when a resident
+that should run did not open, and `[Practice: lens]` when an entry lens did
+not open. Otherwise the field is
 the one the
 [resident](../../../runtime/resident.md) the Practice gives the status role
 publishes, if any: in the development Practice the Agent's, such as
@@ -450,10 +451,19 @@ Beside the policy Desk loads the manifest the head pins
 ([practice-manifest.md](../../../runtime/practice-manifest.md)), as
 `DESK-PRACTICE-MANIFEST`. Without one Desk runs no resident and opens no
 lens, and the status field reads `[Practice: manifest]` once recovery,
-fallback and the policy have had their say. When a resident the manifest
-names does not open, memory or the resident having refused it, the field
-reads `[Practice: resident]` next, and `[Practice: lens]` after it when an
-entry lens did not open.
+fallback and the policy have had their say.
+
+Beside them Desk loads the binding record the head pins
+([practice-binding.md](../../../runtime/practice-binding.md)), as
+`DESK-PRACTICE-BINDINGS`: the places and resources the Practice holds by
+name. A head whose binding root is zero binds nothing, and Desk then has
+no record and says nothing. When the head names a record that no slot holds
+whole, Desk has none and the field reads `[Practice: binding]` after the
+manifest's warning. When a resident the manifest names does not open,
+memory or the resident having refused it, the field reads
+`[Practice: resident]` next, and `[Practice: lens]` after it when an entry
+lens did not open. `local_testing/test_desk_bindings.py` checks the
+binding record Desk loads and the warning when its slot is lost.
 
 ## Residents and the services children borrow
 

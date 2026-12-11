@@ -1,0 +1,135 @@
+# A Practice's bindings
+
+A Practice's binding record names what the Practice holds, each thing under
+a name unique in the Practice: a place, which is a folder of one of the
+machine's volumes, or one resource of one owner, such as a Library
+collection or a Streams source, by the qualified locator its owner answered
+when it realized the resource. `akashic/runtime/practice-binding.f` defines
+the record; `akashic/runtime/vfs-practice-binding.f` keeps it in
+`/practice-bindings-a.bin` and `/practice-bindings-b.bin` beside the head,
+and the head's `BINDING-ROOT` pins the record's SHA3-256 digest, as its
+`GRANT-ROOT` pins the policy ([practice.md](practice.md)). A head whose
+binding root is zero binds nothing, and that is a valid Practice.
+
+A binding grants nothing by being there. It makes a place or a resource the
+Practice's own and gives it a name that components and the Practice's other
+records can use. Who may act on it stays the policy's to say, and who reads
+and who writes a bound place is the binding record's own to say, through
+grants the Practice writes in its description.
+
+## Who reads and who writes a bound place
+
+The Practice decides it. Its description gives one default list of readers
+and writers for its bound places (`[practice.places]`), and each place
+binding may name a list of its own instead (its `readers` and `writers`),
+which replaces the default for that place: the web server alone reads a
+site, for example. A component's declared needs (`COMP.PLACE-NEEDS`) grant
+nothing on a bound place; they still say what the component does. A writer
+reads as well, and no grant is wider than the place's own ceiling, its
+`access`.
+
+In the record the default list is grants whose place is `PBND-DEFAULT`
+(-1), and a place that names its own readers and writers carries
+`PBND-PLACE-F-OWN` and grants of its own. `PBND-ACCESS` answers what the
+record gives a component on a bound place: the access of its grant among
+the place's own when the place names its list, else among the default
+grants, never wider than the place's ceiling, and -1 when no grant names
+the component. The places composition declares at boot, the origin, the
+documents place and the home, keep the grants their holders' needs give
+them ([places](../utils/fs/places.md)).
+
+## The record
+
+The record is pointer-free: a header of cells (magic, format, the record's
+size, each table's count and the string area's size), four tables of
+fixed-size entries in a fixed order, and a string area that entries name by
+offset and length.
+
+| Table | Entry |
+|---|---|
+| Places (`PBND-PLACES`) | name, label, the volume's name, the folder, the access ceiling (`PLACE-READ-ONLY` or `PLACE-WRITABLE`), flags (`PBND-PLACE-F-OWN`) |
+| Grants (`PBND-GRANTS`) | a place's index, or `PBND-DEFAULT`; a component; the access it gets |
+| Resources (`PBND-RESOURCES`) | name, label, the owner's id, the component that runs the owner, and the locator the owner realized, in fields: the resource's identity, the mode, the domain revision, the digest's kind, the digest and the projection |
+| Roles (`PBND-ROLES`) | a binding's table and index, and the role's name |
+
+Roles are names components look bindings up by. The runtime reads one,
+`documents`, the place where a person's documents go, which at most one
+place takes; the rest are the components': `modules` for the Workshop's
+console, `site` for a web server, `calendar`, `corpus`, `feed`.
+
+The record holds no pointer, instance, lens binding, acquisition token, live
+grant, user choice or sample content. A resource's realized locator lies in
+fields of its own, which `PBND-QLOC!` builds back into a qualified locator
+([qualified locators](../interop/qualified-locator.md)), so an export never
+carries one by accident.
+
+`PBND-VALID? ( record size -- flag )` checks a record whole: the header and
+the sizes; every string inside the string area, nonempty and UTF-8, a
+resource's projection none for an identity locator; binding names that
+follow the place-name rule and are unique across places and resources; each
+place's volume name by the same rule, its folder by the rule
+`PLACES-DECLARE` applies (`PLACE-FOLDER-VALID?`), a known access and known
+flags; grants for the default or for a place that names its own list, with
+a known access no wider than that place's ceiling, one per component and
+place; resources whose fields make a locator `QLOC-VALID?` takes, an
+identity locator holding no revision, digest kind, digest or projection;
+roles by the place-name rule, for a binding that is there, none given twice
+to one binding, and the documents role on one place at most.
+`PBND-REFUSED ( -- table index )` says where the last refusal was.
+
+Every table grows with what it holds, so memory bounds a record. The limits
+that stay belong to interfaces: a binding or role name and a volume's name
+follow the place-name rule (1 to 255 bytes), a folder fits `VFS-PATH-MAX`,
+an owner's id and a projection fit the qualified locator's 64 bytes.
+
+## Words
+
+- Builder: `PBB-INIT ( builder -- )`; `PBB-BINDING+ ( name-a name-u
+  label-a label-u table builder -- index status )`, a place or a resource;
+  `PBB-PLACE! ( volume-a volume-u folder-a folder-u access flags index
+  builder -- )`; `PBB-RESOURCE! ( component-a component-u locator index
+  builder -- )`, which takes the owner and the realized fields from a valid
+  locator; `PBB-GRANT+ ( place component-a component-u access builder --
+  status )`; `PBB-ROLE+ ( table index role-a role-u builder -- status )`;
+  `PBB-COUNT ( table builder -- n )`; `PBB-BUILD ( builder -- record size
+  status )`, which encodes and checks the record and answers the builder's
+  first refusal; `PBB-FREE ( builder -- )`. The builder borrows its strings
+  until the build.
+- Reading a valid record in place: `PBND-COUNT ( table record -- n )`,
+  `PBND-ENTRY ( index table record -- entry )`, `PBND-STR ( field record --
+  a u )`, the field words `PBND-E.NAME`, `PBND-E.LABEL`, `PBND-P.*`,
+  `PBND-G.*`, `PBND-R.*` and `PBND-O.*`, `PBND-NAME$` and `PBND-LABEL$
+  ( index table record -- a u )`.
+- `PBND-FIND ( name-a name-u record -- table index )`, the binding of a
+  name, or -1 -1.
+- `PBND-ROLE-NEXT ( role-a role-u at record -- table index at' )`, the
+  first binding at or after role entry AT that holds the role, and where to
+  ask again; -1 -1 -1 when none is left.
+- `PBND-ACCESS ( component-a component-u place record -- access )`.
+- `PBND-QLOC! ( index record locator -- status )`.
+- `PBND-DIGEST ( record dst -- )`, `PBND-SIZE@`, `PBND-FREE`.
+- The store: `PBNDVFS-INIT ( place store -- status )`, then the
+  `PRECVFS-*` words of `runtime/vfs-practice-record.f`.
+
+## Where a binding comes from
+
+Enrollment writes the record from the description's `[practice.places]` and
+`[[practice.binding]]` tables ([practice-enroll.md](practice-enroll.md)),
+when the description binds a place or a resource; the default list is
+checked even when nothing is bound. A place binding's volume must be one the
+machine's composition reports; the guest refuses one the image lacks. A
+resource binding is realized by its owner's code when the Practice is
+enrolled, which no owner does yet, so the guest refuses resource bindings
+for now and names the owner.
+
+Every development image's Practice binds the documents place of the form it
+is built in, with the documents role: the user volume's `documents` place,
+or without a user volume the boot volume's one place, `files`
+(`documents_binding` in `toolchain/image/build.py`). The binding names the
+place the image's boot declares.
+
+Desk loads the record when the Practice activates, beside the policy and
+the manifest, and keeps it as `DESK-PRACTICE-BINDINGS`. When the head names
+a record that no slot holds whole, Desk has none and its status field reads
+`[Practice: binding]`, after the policy's and the manifest's warnings
+([desk.md](../tui/applets/desk/desk.md)).

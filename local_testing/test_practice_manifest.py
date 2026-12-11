@@ -41,7 +41,7 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 \ The development manifest in R and RU, after freeing what they held.
 : T-FREE  ( -- ) R @ PMAN-FREE 0 R ! 0 RU ! ;
 : T-DEV  ( -- status )
-    T-FREE _dev-practice _dev-practice-u PENROLL-READ >R SWAP PPOL-FREE
+    T-FREE _dev-practice _dev-practice-u PENROLL-READ >R PBND-FREE SWAP PPOL-FREE
     DUP R ! DUP IF PMAN-SIZE@ THEN RU ! R> ;
 \ A copy of it in C, to break.
 : T-COPY  ( -- ) R @ C RU @ MOVE ;

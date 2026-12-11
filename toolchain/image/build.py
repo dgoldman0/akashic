@@ -364,6 +364,33 @@ USER_VOLUME_RECORDS = ("records", "/records", "Records")
 USER_VOLUME_FOLDERS = (USER_VOLUME_DOCUMENTS[1], USER_VOLUME_RECORDS[1])
 
 
+def documents_binding(user_volume: bool) -> bytes:
+    """The [[practice.binding]] table that binds the documents place a
+    build's composition declares, with the documents role, as a Practice's
+    description writes it: the user volume's documents folder, or without a
+    user volume the boot volume's one place.  It names the place the boot
+    lines below declare, so the activation finds the boot's own declaration.
+    A development image's Practice binds it whichever form the image takes
+    (local_testing/akashic_tui.py, build_image); a configuration's
+    description binds what its own work uses."""
+
+    if user_volume:
+        name, folder, label = USER_VOLUME_DOCUMENTS
+        volume = "user"
+    else:
+        name, folder, label = PLACES_BOOT_PLACE, "/", PLACES_BOOT_LABEL
+        volume = "boot"
+    return (
+        "\n[[practice.binding]]\n"
+        f'name = "{name}"\n'
+        f'label = "{label}"\n'
+        f'volume = "{volume}"\n'
+        f'folder = "{folder}"\n'
+        'access = "writable"\n'
+        'roles = ["documents"]\n'
+    ).encode("utf-8")
+
+
 def _user_volume_boot_lines(system_volume: bool) -> tuple[str, ...]:
     """The lines that load and mount the user volume and declare the
     shipping form's places over it, in PLACES_BOOT_LINES' place.  The boot
@@ -2720,7 +2747,7 @@ def build(
     if profile.practice is not None and not user_volume:
         from .enroll import enroll
 
-        practice_outcome, enrolled = enroll(profile.practice)
+        practice_outcome, enrolled = enroll(profile.practice, system_volume=system_volume)
         for file_name, (content, file_type, file_flags) in sorted(enrolled.items()):
             if fs.find_file(file_name) is not None:
                 raise RuntimeError(
@@ -2776,7 +2803,8 @@ def build(
 
         try:
             practice_outcome, _ = enroll(
-                profile.practice, user_volume=user_path, update=kept_user
+                profile.practice, user_volume=user_path, update=kept_user,
+                system_volume=system_volume,
             )
         except BaseException:
             if not kept_user:

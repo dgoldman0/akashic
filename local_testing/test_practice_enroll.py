@@ -10,11 +10,16 @@ zero where it would mean no bound, and names it in what it says; and checks
 the writes: PRACTICE-ENROLL writes the records' first slots and then a head
 of a new identity into a blank home only, whose current root is the
 description's digest and whose grant and manifest roots pin the records;
-the entry and offered lenses become the manifest's lenses, in order;
-PRACTICE-REENROLL writes nothing while the head pins the description and its
-records, and a new revision of the same identity for another description or
-for records the head does not pin under the same one, enrolls a blank home
-and refuses a damaged one; and PENROLL-REPORT says each outcome in one line.
+the entry and offered lenses become the manifest's lenses, in order; the
+binding tables become the binding record, with the Practice's default
+readers and writers and a binding's own, and a refusal of one names its
+row and key, a volume the machine's composition has not reported among
+them; PRACTICE-ENROLL writes the binding record when the description binds
+anything and the head pins it; PRACTICE-REENROLL writes nothing while the
+head pins the description and its records, and a new revision of the same
+identity for another description or for records the head does not pin
+under the same one, enrolls a blank home and refuses a damaged one; and
+PENROLL-REPORT says each outcome in one line.
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ DEVELOPMENT = (
 ).read_text(encoding="utf-8")
 
 PRELUDE = RAM_VFS + _forth_byte_buffer("DEV", DEVELOPMENT) + "\n" + r"""
-VARIABLE RP  VARIABLE RM
+VARIABLE RP  VARIABLE RM  VARIABLE RB
 CREATE HS-RAW PHEADVFS-SIZE 7 + ALLOT  HS-RAW 7 + -8 AND CONSTANT HS
 CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 CREATE HD2-RAW PHEAD-SIZE 7 + ALLOT  HD2-RAW 7 + -8 AND CONSTANT HD2
@@ -46,10 +51,11 @@ CREATE PF-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PF-RAW 7 + -8 AND CONSTANT PF
 \ Reads a description: its status and, refused, what it says.
 : T-READ  ( a u -- )
     PENROLL-READ DUP . DUP PENROLL-S-REFUSED = IF PENROLL-WHY$ TYPE THEN CR
-    DROP PMAN-FREE PPOL-FREE ;
-\ The records a description reads into, in RP and RM.
-: T-FREE  ( -- ) RP @ PPOL-FREE 0 RP ! RM @ PMAN-FREE 0 RM ! ;
-: T-TAKE  ( a u -- status ) T-FREE PENROLL-READ >R RM ! RP ! R> ;
+    DROP PBND-FREE PMAN-FREE PPOL-FREE ;
+\ The records a description reads into, in RP, RM and RB.
+: T-FREE  ( -- )
+    RP @ PPOL-FREE 0 RP ! RM @ PMAN-FREE 0 RM ! RB @ PBND-FREE 0 RB ! ;
+: T-TAKE  ( a u -- status ) T-FREE PENROLL-READ >R RB ! RM ! RP ! R> ;
 : T-COUNTS  ( -- )
     7 0 DO I RP @ PPOL-COUNT . LOOP 2 0 DO I RM @ PMAN-COUNT . LOOP CR ;
 \ The numbers of the preset SELECTOR names in RP, as its profile holds them.
@@ -72,11 +78,13 @@ T-HOMESET-NEW CONSTANT T-HOMESET
         2 OF S" /practice-policy-a.bin" ENDOF
         3 OF S" /practice-policy-b.bin" ENDOF
         4 OF S" /practice-manifest-a.bin" ENDOF
-        >R S" /practice-manifest-b.bin" R>
+        5 OF S" /practice-manifest-b.bin" ENDOF
+        6 OF S" /practice-bindings-a.bin" ENDOF
+        >R S" /practice-bindings-b.bin" R>
     ENDCASE ;
-: T-CLEAN  ( -- ) 6 0 DO I T-NAMES T-RM LOOP ;
-\ Which of the six slots are there, as 0 or -1 each.
-: T-SLOTS  ( -- ) 6 0 DO I T-NAMES T-THERE? . LOOP CR ;
+: T-CLEAN  ( -- ) 8 0 DO I T-NAMES T-RM LOOP ;
+\ Which of the eight slots are there, as 0 or -1 each.
+: T-SLOTS  ( -- ) 8 0 DO I T-NAMES T-THERE? . LOOP CR ;
 \ A record slot's generation, or 0 when it is not there.
 : T-GEN  ( a u -- n )
     2DUP T-THERE? 0= IF 2DROP 0 EXIT THEN
@@ -86,13 +94,29 @@ T-HOMESET-NEW CONSTANT T-HOMESET
 : T-HEAD  ( -- status )
     T-HOMESET PLSET-HOME HS PHEADVFS-INIT DROP HD HS PHEADVFS-LOAD ;
 : T-SUM  ( a u -- ) SHA3-256-BEGIN SHA3-256-ADD SUM SHA3-256-END ;
-\ Whether the head's roots pin the records the home holds: the policy and
-\ the manifest each load under the head's pin.
+\ Whether the head's roots pin the records the home holds: the policy,
+\ the manifest and the binding record each load under the head's pin, or
+\ the binding root names none.
 : T-PINNED  ( -- )
     T-HOMESET PLSET-HOME PS PPOLVFS-INIT DROP
     HD PHEAD.GRANT-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE
     T-HOMESET PLSET-HOME PS PMANVFS-INIT DROP
-    HD PHEAD.MANIFEST-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE CR ;
+    HD PHEAD.MANIFEST-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE
+    T-HOMESET PLSET-HOME PS PBNDVFS-INIT DROP
+    HD PHEAD.BINDING-ROOT PS PRECVFS-LOAD . PS PRECVFS-CLOSE CR ;
+\ Each bound place of RB: its name, volume, folder, access and flags.
+: T-PLACES  ( -- )
+    PBND-PLACES RB @ PBND-COUNT 0 ?DO
+        I PBND-PLACES RB @ PBND-NAME$ TYPE SPACE
+        I PBND-PLACES RB @ PBND-ENTRY DUP PBND-P.VOLUME RB @ PBND-STR TYPE SPACE
+        DUP PBND-P.FOLDER RB @ PBND-STR TYPE SPACE
+        DUP PBND-P.ACCESS @ . PBND-P.FLAGS @ . CR
+    LOOP ;
+\ How many entries each table of RB holds.
+: T-BCOUNTS  ( -- ) 4 0 DO I RB @ PBND-COUNT . LOOP ;
+\ The access RB gives the component A U on each bound place.
+: T-ACCESS  ( a u -- )
+    PBND-PLACES RB @ PBND-COUNT 0 ?DO 2DUP I RB @ PBND-ACCESS . LOOP 2DROP CR ;
 \ Each lens of RM: its component and how the Practice uses it.
 : T-LENSES  ( -- )
     PMAN-LENSES RM @ PMAN-COUNT 0 ?DO
@@ -363,17 +387,18 @@ def test_enrollment_writes_a_blank_home_only(forth):
         "0 DEV DEV-u ROT PRACTICE-ENROLL DUP . PENROLL-REPORT",
     ])
     assert rows[0] == f"{OK} PRACTICE ENROLLED"
-    assert rows[1].split() == ["-1", "-1", "-1", "0", "-1", "0"]
+    # The development description binds nothing, so no binding slot.
+    assert rows[1].split() == ["-1", "-1", "-1", "0", "-1", "0", "0", "0"]
     assert rows[2].split() == ["1", "1"]
     assert rows[3].split() == ["0", "-1", "1", "-1", "-1", "-1"]
     assert rows[4].split() == ["-1"], digest.hex()
-    assert rows[5].split() == ["0", "0"]
+    assert rows[5].split() == ["0", "0", "2"]
     assert rows[6] == f"{HELD} PRACTICE REFUSED the home holds a Practice already"
     assert rows[7].split() == ["0", "-1"]
     assert rows[8].split() == [str(HELD)]
     assert rows[9] == (f"{REFUSED} PRACTICE REFUSED the description: not a table of a "
                        "Practice's description 'practise'")
-    assert rows[10].split() == ["0"] * 6
+    assert rows[10].split() == ["0"] * 8
     assert rows[11].split() == ["0", "0", "0"]
     assert rows[12] == (f"{NO_HOME} PRACTICE REFUSED the place set has no home, or its "
                         "home is not there")
@@ -412,7 +437,7 @@ def test_reenrollment_brings_a_practice_to_its_description(forth):
     assert rows[4] == f"{OK} PRACTICE UPDATED"
     assert rows[5].split() == ["0", "2", "-1", "-1", "0", "-1"]
     assert rows[6].split() == ["-1", "1", "2"]
-    assert rows[7].split() == ["0", "0"]
+    assert rows[7].split() == ["0", "0", "2"]
     assert rows[8] == (f"{DAMAGED} PRACTICE REFUSED the home's Practice head is damaged; "
                        "Desk starts it in recovery")
     assert rows[9].split() == ["1", "2"]
@@ -449,6 +474,178 @@ def test_reenrollment_rewrites_records_the_head_does_not_pin(forth):
     # previous; new grant root; the manifest is the same record as before.
     assert rows[3].split() == ["0", "3", "-1", "-1", "-1", "0", "-1"]
     assert rows[4].split() == ["1", "2"]
-    assert rows[5].split() == ["0", "0"]
+    assert rows[5].split() == ["0", "0", "2"]
     assert rows[6] == f"{CURRENT} PRACTICE CURRENT"
 
+
+
+# Two bound places on the suite's RAM volume, tv: docs takes the Practice's
+# default readers and writers and is the documents place; site names its
+# own, the web server alone reading it.
+BINDINGS = """
+[practice.places]
+readers = ["org.test.viewer"]
+writers = ["org.test.editor"]
+
+[[practice.binding]]
+name = "docs"
+label = "Documents"
+volume = "tv"
+folder = "/docs"
+access = "writable"
+roles = ["documents"]
+
+[[practice.binding]]
+name = "site"
+label = "Site"
+volume = "tv"
+folder = "/site"
+access = "read-only"
+readers = ["org.test.web"]
+roles = ["site", "published"]
+"""
+
+PLACE = """
+[[practice.binding]]
+name = "docs"
+label = "Documents"
+volume = "tv"
+folder = "/docs"
+access = "writable"
+"""
+
+
+def test_bindings_read_into_the_binding_record(forth):
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("BND", BINDINGS).splitlines(),
+        "BND BND-u T-TAKE . RB @ 0<> . T-BCOUNTS CR",
+        "T-PLACES",
+        "0 PBND-PLACES RB @ PBND-LABEL$ TYPE CR",
+        'S" org.test.editor" T-ACCESS S" org.test.viewer" T-ACCESS S" org.test.web" T-ACCESS',
+        'S" published" 0 RB @ PBND-ROLE-NEXT . . . PBND-ROLE-DOCUMENTS$ 0 RB @ PBND-ROLE-NEXT . . . CR',
+        # A description with no binding table binds nothing: no record.
+        "DEV DEV-u T-TAKE . RB @ . T-FREE CR",
+    ])
+    # Places, grants (the two defaults and the site's own), resources, roles.
+    assert rows[0].split() == ["0", "-1", "2", "3", "0", "3"]
+    assert rows[1:3] == ["docs tv /docs 1 0", "site tv /site 0 1"]
+    assert rows[3] == "Documents"
+    # The editor writes docs, the viewer reads it, the web server neither;
+    # only the web server reads site.
+    assert rows[4].split() == ["1", "-1"]
+    assert rows[5].split() == ["0", "-1"]
+    assert rows[6].split() == ["-1", "0"]
+    assert rows[7].split() == ["3", "1", "0", "1", "0", "0"]
+    assert rows[8].split() == ["0", "0"]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (PLACE.replace('"docs"', '"Docs"'),
+         "practice.binding[0].name: not a binding's name: lowercase letters, digits, '-', "
+         "'.' and '_' 'Docs'"),
+        (PLACE.replace('"tv"', '"nowhere"'),
+         "practice.binding[0].volume: not one of the image's volumes 'nowhere'"),
+        (PLACE.replace('"/docs"', '"docs"'),
+         "practice.binding[0].folder: not a folder: a path from the volume's root, such as "
+         "/documents 'docs'"),
+        (PLACE.replace('"/docs"', '"/a/../docs"'),
+         "practice.binding[0].folder: not a folder: a path from the volume's root, such as "
+         "/documents '/a/../docs'"),
+        (PLACE.replace('folder = "/docs"\n', ""), "practice.binding[0].folder: missing"),
+        (PLACE.replace('access = "writable"\n', ""), "practice.binding[0].access: missing"),
+        (PLACE.replace('"writable"', '"rw"'),
+         "practice.binding[0].access: not an access: read-only or writable 'rw'"),
+        (PLACE.replace('name = "docs"\n', ""), "practice.binding[0].name: missing"),
+        (PLACE.replace('label = "Documents"\n', ""), "practice.binding[0].label: missing"),
+        ('[[practice.binding]]\nname = "d"\nlabel = "D"\n',
+         "practice.binding[0]: a place's volume, folder and access, or an owner and its "
+         "component, are needed"),
+        (PLACE + 'owner = "org.akashic.library"\n',
+         "practice.binding[0]: a binding is a place or a resource, not both"),
+        ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\n'
+         'owner = "org.akashic.library"\ncomponent = "org.akashic.library.applet"\n',
+         "practice.binding[0].owner: no component of this image realizes a resource of this "
+         "owner 'org.akashic.library'"),
+        ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\nowner = "o"\n',
+         "practice.binding[0].component: missing"),
+        ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\nowner = "o"\n'
+         'component = "c"\nreaders = ["r"]\n',
+         "practice.binding[0]: readers and writers are a bound place's"),
+        (PLACE + 'roles = ["Big"]\n',
+         "practice.binding[0].roles: not a role's name: lowercase letters, digits, '-', '.' "
+         "and '_' 'Big'"),
+        (PLACE + 'roles = "documents"\n', "practice.binding[0].roles: an array is needed"),
+        (PLACE + "readers = [1]\n", "practice.binding[0].readers: a string is needed"),
+        (PLACE + 'colour = "red"\n', "practice.binding[0].colour: not a key of this table"),
+        ("[[practice.places]]\n",
+         "the description: a table, written with single brackets 'practice.places'"),
+        ("[practice.places]\nwriters = []\n[practice.places]\n",
+         "the description: a table given twice 'practice.places'"),
+        ("[practice.places]\nowners = []\n", "practice.places.owners: not a key of this table"),
+        ("[practice.binding]\n",
+         "the description: an array of tables, written with double brackets "
+         "'practice.binding'"),
+    ],
+)
+def test_the_reader_names_the_binding_it_refuses(forth, text, said):
+    assert read(forth, text) == f"{REFUSED} {said}"
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        # Two bindings of one name.
+        (PLACE + PLACE.replace('"/docs"', '"/other"'),
+         "practice.binding[1]: the binding record's checks refuse it"),
+        # A component among both the default readers and writers.
+        ('[practice.places]\nreaders = ["e"]\nwriters = ["e"]\n',
+         "practice.places.writers: the binding record's checks refuse it"),
+        # A writer of a read-only place.
+        (PLACE.replace('"writable"', '"read-only"') + 'writers = ["e"]\n',
+         "practice.binding[0].writers: the binding record's checks refuse it"),
+        # A role twice, and two documents places.
+        (PLACE + 'roles = ["a", "a"]\n',
+         "practice.binding[0].roles: the binding record's checks refuse it"),
+        (PLACE + 'roles = ["documents"]\n'
+         + PLACE.replace('"docs"', '"other"') + 'roles = ["documents"]\n',
+         "practice.binding[1].roles: the binding record's checks refuse it"),
+    ],
+)
+def test_the_binding_records_checks_name_the_row_they_refuse(forth, text, said):
+    assert read(forth, text) == f"{REFUSED} {said}"
+
+
+def test_enrollment_writes_the_binding_record_the_head_pins(forth):
+    relabelled = BINDINGS.replace('label = "Site"', 'label = "Website"')
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("BND2", BINDINGS).splitlines(),
+        *_forth_byte_buffer("BND3", relabelled).splitlines(),
+        "T-CLEAN BND2 BND2-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT T-SLOTS",
+        "T-HEAD . HD PHEAD.BINDING-ROOT RID-ZERO? . CR",
+        "T-PINNED",
+        # The same description again writes nothing.
+        "BND2 BND2-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        # A binding's label changed: the binding record's other slot and the
+        # head's next revision, which pins it.
+        "BND3 BND3-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "T-HEAD . HD PHEAD.REVISION @ . S\" /practice-bindings-a.bin\" T-GEN . "
+        "S\" /practice-bindings-b.bin\" T-GEN . CR",
+        "T-PINNED",
+        # A description that binds nothing leaves the binding root zero.
+        "DEV DEV-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "T-HEAD . HD PHEAD.BINDING-ROOT RID-ZERO? . CR",
+        "T-PINNED",
+    ])
+    assert rows[0] == f"{OK} PRACTICE ENROLLED"
+    assert rows[1].split() == ["-1", "-1", "-1", "0", "-1", "0", "-1", "0"]
+    assert rows[2].split() == ["0", "0"]
+    assert rows[3].split() == ["0", "0", "0"]
+    assert rows[4] == f"{CURRENT} PRACTICE CURRENT"
+    assert rows[5] == f"{OK} PRACTICE UPDATED"
+    assert rows[6].split() == ["0", "2", "1", "2"]
+    assert rows[7].split() == ["0", "0", "0"]
+    assert rows[8] == f"{OK} PRACTICE UPDATED"
+    assert rows[9].split() == ["0", "-1"]
+    assert rows[10].split() == ["0", "0", "2"]

@@ -388,11 +388,12 @@ def desktop_practice(applets, rules: bytes = DEVELOPMENT_PRACTICE) -> bytes:
 # The development Practice's policy, for a check that needs the record
 # itself: the description's bytes, and _dev-policy ( -- record status ),
 # which reads them through the guest's own reader
-# (runtime/practice-enroll.f), keeps the policy and frees the manifest.
+# (runtime/practice-enroll.f), keeps the policy and frees the manifest and
+# the binding record.
 DEVELOPMENT_POLICY_FORTH = (
     _forth_byte_buffer("_dev-practice", DEVELOPMENT_PRACTICE.decode("utf-8"))
     + "\n: _dev-policy  ( -- record status )\n"
-    "    _dev-practice _dev-practice-u PENROLL-READ >R PMAN-FREE R> ;\n"
+    "    _dev-practice _dev-practice-u PENROLL-READ >R PBND-FREE PMAN-FREE R> ;\n"
 )
 
 # The scripted provider's boot, which focused profiles replace with their

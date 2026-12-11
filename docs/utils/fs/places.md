@@ -136,6 +136,7 @@ Composition side:
 
 ```forth
 PLACES-VOLUME   ( name-a name-u -- volume ior )   find or create by name
+PLACES-VOLUME?  ( name-a name-u -- volume | 0 )   find only
 PVOL-ATTACH     ( vfs volume -- ior )
 PVOL-REFUSE     ( ior volume -- )
 PVOL-DETACH     ( volume -- )
@@ -144,6 +145,7 @@ PLACES-SETTLE   ( -- ior )
 PVOL-SAFE-WHY!  ( xt volume -- )                  xt: ( vfs -- c-addr u )
 PLACES-SAFE-WHY ( -- c-addr u volume | 0 0 0 )
 PLACES-DECLARE  ( name-a name-u folder-a folder-u access volume -- decl ior )
+PLACE-FOLDER-VALID? ( folder-a folder-u -- flag )  the folder rule it applies
 PLACE-LABEL!    ( label-a label-u decl -- ior )
 PLACE-REQUIRED! ( flag decl -- )
 PLACES-CHECK    ( -- decl ior )

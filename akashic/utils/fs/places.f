@@ -142,6 +142,10 @@ VARIABLE _PL-CHANGES     0 _PL-CHANGES !
     REPEAT
     NIP NIP ;
 
+\ PLACES-VOLUME? ( name-a name-u -- volume | 0 )
+\   The volume of that name when composition has reported it, else 0.
+: PLACES-VOLUME?  ( name-a name-u -- volume | 0 )  _PL-VOLUME-FIND ;
+
 \ PLACES-VOLUME ( name-a name-u -- volume ior )
 \   The volume of that name, made when there is none.  It is unavailable
 \   until its mounting module attaches it.
@@ -285,6 +289,15 @@ VARIABLE _PDC-D
 : _PL-ACCESS?  ( access -- flag )
     DUP PLACE-READ-ONLY = SWAP PLACE-WRITABLE = OR ;
 
+\ PLACE-FOLDER-VALID? ( folder-a folder-u -- flag )
+\   Whether FOLDER can be a place's folder: "/" or names joined and led
+\   by single slashes, none of them `.` or `..`, at most VFS-PATH-MAX
+\   bytes.  PLACES-DECLARE applies this rule.
+: PLACE-FOLDER-VALID?  ( folder-a folder-u -- flag )
+    OVER 0= OVER 1 < OR IF 2DROP 0 EXIT THEN
+    DUP VFS-PATH-MAX > IF 2DROP 0 EXIT THEN
+    _PL-FOLDER-PATH? ;
+
 \ PLACES-DECLARE ( name-a name-u folder-a folder-u access volume -- decl ior )
 \   Declare the place NAME: FOLDER, the folder's own path from the
 \   volume's root, with ACCESS.  The volume need not be attached yet.
@@ -295,7 +308,7 @@ VARIABLE _PDC-D
     _PDC-ACCESS @ _PL-ACCESS? 0= IF 0 VFS-E-INVALID EXIT THEN
     _PDC-FA @ 0= _PDC-FU @ 1 < OR IF 0 VFS-E-INVALID EXIT THEN
     _PDC-FU @ VFS-PATH-MAX > IF 0 VFS-E-NAMETOOLONG EXIT THEN
-    _PDC-FA @ _PDC-FU @ _PL-FOLDER-PATH? 0= IF 0 VFS-E-INVALID EXIT THEN
+    _PDC-FA @ _PDC-FU @ PLACE-FOLDER-VALID? 0= IF 0 VFS-E-INVALID EXIT THEN
     _PDC-NA @ _PDC-NU @ _PL-DECL-FIND IF 0 VFS-E-EXISTS EXIT THEN
     64 _PDC-NU @ + _PDC-FU @ + ALLOCATE IF DROP 0 VFS-E-NOMEM EXIT THEN
     _PDC-D !

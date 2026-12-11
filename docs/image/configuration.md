@@ -126,8 +126,12 @@ offers name, entries first; its boot installs each as one of Desk's
 built-ins and opens none, and the enrolled Practice's manifest says which
 open and which Desk offers ([practice-manifest.md](../runtime/practice-manifest.md)).
 The rest of the tables, the agent principal, the residents, the Agent's
-presets and operations, lending, owner publishers and scheduled dispatch,
-are listed in [practice-enroll.md](../runtime/practice-enroll.md). The
+presets and operations, lending, owner publishers, scheduled dispatch, and
+the places the Practice binds with the components that read and write them,
+are listed in [practice-enroll.md](../runtime/practice-enroll.md); a bound
+place names a folder of one of the machine's volumes, `user` for the user
+volume's or `system` for the system volume's
+([practice-binding.md](../runtime/practice-binding.md)). The
 reader takes the components of the entries and offers, to choose the
 applets the image holds, and hands the `[practice]` tables' text as the
 file holds them to the build's enrollment boot, where the guest reads and
