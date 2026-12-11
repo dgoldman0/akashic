@@ -435,13 +435,15 @@ def test_parse_body():
           [': _T TA REQ-PARSE REQ-FORM-BODY DUP . DROP ; _T'],
           "0 ")
 
+    # The body's CR LF stays in it: twelve bytes, both lines.
+    body = "line1\r\nline2"
     check("Multiline body",
           http_request("POST", "/data", [
               "Host: localhost",
-              "Content-Length: 11"
-          ], "line1\r\nline2") +
-          [': _T TA REQ-PARSE REQ-BODY DUP . DROP ; _T'],
-          "11 ")
+              f"Content-Length: {len(body)}"
+          ], body) +
+          [': _T TA REQ-PARSE REQ-BODY DUP . TYPE ; _T'],
+          f"{len(body)} {body}")
 
 
 def test_full_parse():
