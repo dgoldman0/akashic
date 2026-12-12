@@ -415,6 +415,26 @@ Without a policy the head pins, Desk lends no authority service: the
 Agent's resident makes no tool gateway, the Agent chats, with no tools, and
 the status field reads `[Practice: policy]`.
 
+An operation the policy narrows by scope compiles only through what the
+Practice binds. For each term of its row the service resolves the bindings
+the term names from the binding record Desk holds: a place to its name
+while the activation can use it, a resource to the locator its owner
+realized and, for a term that names the keys of the resource's exact
+state, to that state as the owner's describe word in Desk's owner directory
+answers it. It writes the resolved terms into the facet's scope area
+([capability-facet.md](../../../interop/capability-facet.md)), sizing the
+facet for exactly the rows it takes and their scopes. A term none of whose
+bindings resolves leaves its row out of the run's facet, never compiled as
+one that reaches what its owner allows, and Desk says the first binding
+that could not be used, and the operation the run compiles without, in a
+warning notice: "Binding away cannot be used, so a run compiles without
+test.scope.away." `local_testing/test_desk_scoped_authority.py` runs
+Journey C of the Desk ecosystem contract headless over a Practice whose
+policy narrows four operations: the scoped compile, a row left out with its
+notice, the matcher on the compiled facet, an update in the guest that
+revokes one operation while its binding stays, and one that removes a
+binding while its resource keeps every byte.
+
 A preset change is rejected while a run or review is active, and the
 runtime freezes the compiled facet for the duration of each accepted run.
 

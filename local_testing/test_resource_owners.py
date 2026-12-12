@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The directory of resource owners (interop/resource-owners.f): who
-publishes which owner id, what attaching a locator through it calls, and
-what the directory refuses."""
+publishes which owner id, what attaching a locator through it calls, which
+describe word a publication names and what describing through it calls,
+and what the directory refuses."""
 
 from __future__ import annotations
 
@@ -45,6 +46,10 @@ CREATE REF RREF-SIZE ALLOT  REF RREF-INIT  REF RREF.ID 32 7 FILL
 CREATE LOC QLOC-SIZE ALLOT  OWNER$ REF LOC QLOC-IDENTITY! DROP
 CREATE LOC2 QLOC-SIZE ALLOT  S" org.akashic.nobody" REF LOC2 QLOC-IDENTITY! DROP
 CREATE BAD QLOC-SIZE ALLOT  BAD QLOC-SIZE 0 FILL
+\ A stand-in describe word that keeps what it was given, and its result.
+CREATE SEEN 3 CELLS ALLOT  CREATE RES QLOC-SIZE ALLOT
+: DESCRIBE  ( locator root result -- status )
+    SEEN 2 CELLS + ! SEEN CELL+ ! SEEN ! 44 ;
 : FRESH  ( -- ) DIR ROWN-FREE REG DIR ROWN-INIT HOLD ;
 : PUB  ( a u root xt inst -- status ) DIR ROWN-PUBLISH ;
 """
@@ -163,3 +168,29 @@ def test_attaching_through_the_owner(forth):
     ])
     assert ints(rows[0]) == [42, -1, -1, 11, 12, 13, 14, 0]
     assert ints(rows[1]) == [-1, -1, 0]
+
+
+def test_a_publication_names_its_describe_word(forth):
+    rows = run(forth, [
+        # A publication starts with none, so describing finds nothing, as it
+        # does through an owner nobody publishes; a locator that is not one
+        # is invalid.
+        "FRESH OWNER$ ROOT1 ' ATTACH I1 PUB . LOC RES DIR ROWN-DESCRIBE . "
+        "LOC2 RES DIR ROWN-DESCRIBE . BAD RES DIR ROWN-DESCRIBE . CR",
+        # Only the instance that publishes the owner names its describe word.
+        "OWNER$ ' DESCRIBE I2 DIR ROWN-DESCRIBER! . OTHER$ ' DESCRIBE I1 DIR ROWN-DESCRIBER! . "
+        "OWNER$ ' DESCRIBE 0 DIR ROWN-DESCRIBER! . OWNER$ ' DESCRIBE I1 DIR ROWN-DESCRIBER! . CR",
+        # The word gets the locator, the publication's root and the result,
+        # and its answer is the directory's.
+        "LOC RES DIR ROWN-DESCRIBE . SEEN @ LOC = . SEEN CELL+ @ ROOT1 = . "
+        "SEEN 2 CELLS + @ RES = . CR",
+        # The same instance publishing again keeps it, with the new root; a
+        # new publication, after a withdrawal, starts without one.
+        "OWNER$ ROOT2 ' ATTACH I1 PUB . LOC RES DIR ROWN-DESCRIBE . SEEN CELL+ @ ROOT2 = . "
+        "OWNER$ I1 DIR ROWN-WITHDRAW . OWNER$ ROOT1 ' ATTACH I2 PUB . "
+        "LOC RES DIR ROWN-DESCRIBE . CR",
+    ])
+    assert ints(rows[0]) == [S_OK, S_NOT_FOUND, S_NOT_FOUND, S_INVALID]
+    assert ints(rows[1]) == [S_TAKEN, S_NOT_FOUND, S_INVALID, S_OK]
+    assert ints(rows[2]) == [44, -1, -1, -1]
+    assert ints(rows[3]) == [S_OK, 44, -1, S_OK, S_OK, S_NOT_FOUND]

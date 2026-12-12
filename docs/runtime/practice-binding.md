@@ -15,7 +15,9 @@ A binding grants nothing by being there. It makes a place or a resource the
 Practice's own and gives it a name that components and the Practice's other
 records can use. Who may act on it stays the policy's to say, and who reads
 and who writes a bound place is the binding record's own to say, through
-grants the Practice writes in its description.
+grants the Practice writes in its description. The policy can also narrow an
+operation it grants to bindings by name, so an Agent run reaches only what
+they hold ([practice-policy.md](practice-policy.md)).
 
 ## Who reads and who writes a bound place
 

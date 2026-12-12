@@ -32,7 +32,11 @@ replace, refresh, delete, schedule, or external-effect authority.
 Authority is declared and attenuated separately, then Desk and the Agent
 runtime compile an exact live facet under the selected preset and Mandate.
 Discovery, installation, visibility, a binding, or a preset is not by itself a
-grant.
+grant. A policy row may narrow its operation to bindings: its scope names the
+bindings an operand's resources must lie within, and the compiled facet then
+carries those bindings' resolved places and resources, so a binding bounds
+authority the policy grants without granting any
+([practice-policy.md](practice-policy.md)).
 
 Practice owns which lenses form an entry into an activity. Desk owns the
 validated shell layout, focus order, activation sequencing, and lifecycle that

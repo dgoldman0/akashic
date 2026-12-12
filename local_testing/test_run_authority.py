@@ -151,8 +151,8 @@ def test_a_facet_takes_the_room_its_entries_need(forth):
         "FCT @ CFACET.COUNT @ . FCT @ FREE CHILD @ CTX-FREE CR",
     ])
     assert rows == [
-        [136, 248, 3496, 136],
-        [30, 3496, 30, -1],
+        [144, 272, 3984, 144],
+        [30, 3984, 30, -1],
         [FACET_FULL, 0],
         [0, 0, 0, -1],
         [-1, FACET_FULL, 0],

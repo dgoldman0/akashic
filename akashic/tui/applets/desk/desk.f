@@ -2638,7 +2638,7 @@ VARIABLE _DMA-DESC
 VARIABLE _DMA-CAP
 VARIABLE _DAC-RECORD          \ the policy a run is compiled from
 VARIABLE _DAC-FACET           \ the facet being filled, allocated for the run
-VARIABLE _DAC-REACH           \ how many operations the preset reaches
+VARIABLE _DAC-REACH           \ how many operations the run's facet takes
 
 \ Add the focused live implementation, or otherwise the first live
 \ implementation, of one explicitly named built-in operation.  Missing
@@ -2677,6 +2677,159 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     _DMA-EFFECTS @ _DMF-EFFECTS @ OR _DMF-EFFECTS !
     CFACET-S-OK ;
 
+\ Scopes.  A row narrowed by scope compiles only through its bindings:
+\ each term's bindings resolve from the binding record, a place to its
+\ name while the activation holds it usable, a resource to the locator
+\ its owner realized, in its current exact state from the owner's
+\ describe word (the owner directory) when the term carries that state.
+\ A term none of whose bindings resolves leaves its row out of the run's
+\ facet, and Desk names the binding in a notice; a scoped row never
+\ compiles as an unscoped one.  The spans are written first, so the
+\ facet is made with room for exactly the rows it takes and their
+\ scopes.
+
+CREATE _DAC-WRITER-RAW CFSW-SIZE 7 + ALLOT
+: _DAC-WRITER  ( -- writer ) _DAC-WRITER-RAW 7 + -8 AND ;
+CREATE _DAC-LOC-RAW QLOC-SIZE 7 + ALLOT
+: _DAC-LOC  ( -- locator ) _DAC-LOC-RAW 7 + -8 AND ;
+CREATE _DAC-EXACT-RAW QLOC-SIZE 7 + ALLOT
+: _DAC-EXACT  ( -- locator ) _DAC-EXACT-RAW 7 + -8 AND ;
+VARIABLE _DAC-SPANS           \ each operation's span, offset and length
+VARIABLE _DAC-OP              \ the operation being compiled
+VARIABLE _DAC-ROW             \ the scope row being resolved
+VARIABLE _DAC-FIRST           \ the first row of the term being written
+VARIABLE _DAC-STATE?          \ whether that term carries exact state
+VARIABLE _DAC-NA              \ the binding being resolved
+VARIABLE _DAC-NU
+VARIABLE _DAC-SHORT-A         \ the first binding that could not be used
+VARIABLE _DAC-SHORT-U
+VARIABLE _DAC-SHORT-OP        \ and the row it left out
+
+: _DAC-SCOPE@  ( row -- scope ) PPOL-SCOPES _DAC-RECORD @ PPOL-ENTRY ;
+: _DAC-STR  ( field -- a u ) _DAC-RECORD @ PPOL-STR ;
+
+\ Notes the binding being resolved as one that could not be used, when it
+\ is the first.
+: _DAC-UNUSABLE  ( -- )
+    _DAC-SHORT-U @ IF EXIT THEN
+    _DAC-NA @ _DAC-SHORT-A ! _DAC-NU @ _DAC-SHORT-U ! _DAC-OP @ _DAC-SHORT-OP ! ;
+
+\ The current exact state of the bound resource at _DAC-LOC, from its
+\ owner's describe word, at _DAC-EXACT: an exact locator of the same
+\ owner and resource, or false.
+: _DAC-DESCRIBE  ( -- ok? )
+    _DAC-EXACT QLOC-INIT
+    _DAC-LOC _DAC-EXACT _DESK-OWNERS ROWN-DESCRIBE IF 0 EXIT THEN
+    _DAC-EXACT QLOC-VALID? 0= IF 0 EXIT THEN
+    _DAC-EXACT QLOC.MODE @ QLOC-M-EXACT-DOMAIN <> IF 0 EXIT THEN
+    _DAC-EXACT QLOC-OWNER$ _DAC-LOC QLOC-OWNER$ STR-STR= 0= IF 0 EXIT THEN
+    _DAC-EXACT QLOC.REF RREF.ID _DAC-LOC QLOC.REF RREF.ID RID= ;
+
+\ Adds the binding scope row _DAC-ROW names to the term being written,
+\ or notes that it could not be used.
+: _DAC-VALUE+  ( -- )
+    _DAC-ROW @ _DAC-SCOPE@ PPOL-SCOPE.BINDING _DAC-STR _DAC-NU ! _DAC-NA !
+    DESK-PRACTICE-BINDINGS 0= IF _DAC-UNUSABLE EXIT THEN
+    _DAC-NA @ _DAC-NU @ DESK-PRACTICE-BINDINGS PBND-FIND          ( table index )
+    DUP 0< IF 2DROP _DAC-UNUSABLE EXIT THEN
+    SWAP PBND-PLACES = IF
+        DUP _DESK-PRACTICE-ACTIVATION PACT-BOUND DROP              ( index place status )
+        SWAP 0= OR IF DROP _DAC-UNUSABLE EXIT THEN
+        _DAC-NA @ _DAC-NU @ ROT PBND-PLACES DESK-PRACTICE-BINDINGS PBND-LABEL$
+        _DAC-WRITER CFSW-PLACE+ EXIT
+    THEN
+    DUP DESK-PRACTICE-BINDINGS _DAC-LOC PBND-QLOC! IF DROP _DAC-UNUSABLE EXIT THEN
+    _DAC-LOC
+    _DAC-STATE? @ IF _DAC-LOC QLOC.MODE @ QLOC-M-IDENTITY = IF
+        DROP _DAC-DESCRIBE 0= IF DROP _DAC-UNUSABLE EXIT THEN _DAC-EXACT
+    THEN THEN                                                     ( index locator )
+    SWAP PBND-RESOURCES DESK-PRACTICE-BINDINGS PBND-LABEL$ _DAC-WRITER CFSW-RESOURCE+ ;
+
+\ Whether scope row ROW is operation _DAC-OP's with the key of row
+\ _DAC-FIRST.
+: _DAC-SAME-KEY?  ( row -- flag )
+    _DAC-SCOPE@ DUP PPOL-SCOPE.OPERATION @ _DAC-OP @ <> IF DROP 0 EXIT THEN
+    PPOL-SCOPE.KEY _DAC-STR _DAC-FIRST @ _DAC-SCOPE@ PPOL-SCOPE.KEY _DAC-STR STR-STR= ;
+
+\ Whether scope row ROW is operation _DAC-OP's first row with its key.
+: _DAC-FIRST-ROW?  ( row -- flag )
+    DUP _DAC-SCOPE@ PPOL-SCOPE.OPERATION @ _DAC-OP @ <> IF DROP 0 EXIT THEN
+    DUP _DAC-FIRST !
+    DUP 0 ?DO I _DAC-SAME-KEY? IF DROP 0 UNLOOP EXIT THEN LOOP
+    DROP -1 ;
+
+\ Writes the term whose key scope row FIRST names, with every binding
+\ the operation's rows of that key name: false, the term dropped, when
+\ none of them can be used.
+: _DAC-TERM  ( first -- ok? )
+    DUP _DAC-FIRST ! _DAC-SCOPE@ >R
+    R@ PPOL-SCOPE.REVISION _DAC-STR NIP R@ PPOL-SCOPE.DIGEST _DAC-STR NIP OR 0<>
+    _DAC-STATE? !
+    R@ PPOL-SCOPE.KEY _DAC-STR R@ PPOL-SCOPE.REVISION _DAC-STR
+    R> PPOL-SCOPE.DIGEST _DAC-STR _DAC-WRITER CFSW-TERM-BEGIN
+    PPOL-SCOPES _DAC-RECORD @ PPOL-COUNT _DAC-FIRST @ ?DO
+        I _DAC-SAME-KEY? IF I _DAC-ROW ! _DAC-VALUE+ THEN
+    LOOP
+    _DAC-WRITER CFSW-TERM-N IF -1 EXIT THEN
+    _DAC-WRITER CFSW-TERM-DROP 0 ;
+
+\ Writes operation _DAC-OP's span, a term for each key its rows name:
+\ false, the span dropped, when a term has no binding that can be used.
+: _DAC-SPAN  ( -- ok? )
+    _DAC-WRITER CFSW-SPAN-BEGIN
+    PPOL-SCOPES _DAC-RECORD @ PPOL-COUNT 0 ?DO
+        I _DAC-FIRST-ROW? IF
+            I _DAC-TERM 0= IF _DAC-WRITER CFSW-SPAN-DROP 0 UNLOOP EXIT THEN
+        THEN
+    LOOP
+    -1 ;
+
+: _DAC-SPAN@  ( index -- a ) 16 * _DAC-SPANS @ + ;
+
+\ Resolves the scope of every operation the run's preset reaches: each
+\ one's span, 0 0 for one that reaches whatever its owner allows, or -1
+\ for one left out or not reached; how many the facet takes, in
+\ _DAC-REACH.
+: _DAC-SCOPES  ( -- status )
+    0 _DAC-SHORT-U ! 0 _DAC-REACH !
+    PPOL-OPERATIONS _DAC-RECORD @ PPOL-COUNT DUP 16 * 1 MAX ALLOCATE IF
+        2DROP AUTHSVC-S-NOMEM EXIT
+    THEN
+    _DAC-SPANS !
+    0 ?DO
+        I _DAC-OP !
+        -1 0 I _DAC-SPAN@ 2!
+        _DMF-PROFILE @ AAP.PRESET @ I _DAC-RECORD @ PPOL-INCLUDES? IF
+            I PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY PPOL-OP.REACH @
+            PPOL-REACH-ANY = IF
+                0 0 I _DAC-SPAN@ 2! 1 _DAC-REACH +!
+            ELSE
+                _DAC-SPAN IF
+                    _DAC-WRITER CFSW-SPAN-END I _DAC-SPAN@ 2! 1 _DAC-REACH +!
+                THEN
+            THEN
+        THEN
+    LOOP
+    _DAC-WRITER CFSW-STATUS IF AUTHSVC-S-NOMEM ELSE AUTHSVC-S-OK THEN ;
+
+\ Says the first binding that could not be used, and the operation its
+\ run compiles without, in a warning notice; a fixed one when memory
+\ cannot hold the parts.
+: _DAC-SAY-SHORT  ( -- )
+    _DAC-SHORT-U @ 0= IF EXIT THEN
+    _DAC-SHORT-OP @ PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY PPOL-OP.ID _DAC-STR
+        _DBN-WU ! _DBN-WA !
+    _DAC-SHORT-U @ _DBN-WU @ + 64 + DUP ALLOCATE IF
+        2DROP S" A binding cannot be used, so a run compiles without an operation."
+        _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING EXIT
+    THEN
+    _DBN-A ! DROP 0 _DBN-U !
+    S" Binding " _DBN+ _DAC-SHORT-A @ _DAC-SHORT-U @ _DBN+
+    S"  cannot be used, so a run compiles without " _DBN+ _DBN-WA @ _DBN-WU @ _DBN+
+    S" ." _DBN+
+    _DBN-A @ _DBN-U @ _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING
+    _DBN-A @ FREE ;
+
 \ Adds the policy's operation INDEX when the run's preset reaches it.
 : _DESK-AUTH-OPERATION+  ( index -- status )
     _DMF-PROFILE @ AAP.PRESET @ OVER _DAC-RECORD @ PPOL-INCLUDES? 0= IF
@@ -2688,16 +2841,19 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     R@ PPOL-OP.EFFECTS @ R@ PPOL-OP.FLAGS @ R> PPOL-OP.MAX-RESULT @
     _DESK-MANDATE-CAP+ ;
 
-\ How many of RECORD's operations the preset SELECTOR reaches.
-: _DESK-AUTH-REACH  ( selector record -- n )
-    0 PPOL-OPERATIONS 2 PICK PPOL-COUNT 0 ?DO
-        2 PICK I 3 PICK PPOL-INCLUDES? IF 1+ THEN
-    LOOP
-    NIP NIP ;
+\ Adds operation INDEX with its span, unless it was left out or the run's
+\ preset does not reach it.
+: _DAC-ADD  ( index -- status )
+    DUP _DAC-SPAN@ 2@ OVER 0< IF 2DROP DROP CFACET-S-OK EXIT THEN   ( index at u )
+    _DAC-FACET @ CFACET.COUNT @ >R
+    ROT _DESK-AUTH-OPERATION+ ?DUP IF NIP NIP R> DROP EXIT THEN
+    _DAC-FACET @ CFACET.COUNT @ R> = IF 2DROP CFACET-S-OK EXIT THEN
+    _DAC-FACET @ CFACET.COUNT @ 1- _DAC-FACET @ CFACET-NTH
+    TUCK CFENTRY.SCOPE-U ! CFENTRY.SCOPE-AT ! CFACET-S-OK ;
 
 : _DESK-AUTH-COMPILE-ACCESS  ( -- status )
     PPOL-OPERATIONS _DAC-RECORD @ PPOL-COUNT 0 ?DO
-        I _DESK-AUTH-OPERATION+ ?DUP IF UNLOOP EXIT THEN
+        I _DAC-ADD ?DUP IF UNLOOP EXIT THEN
     LOOP
     CFACET-S-OK ;
 
@@ -2724,14 +2880,20 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     DESK-PRACTICE-POLICY ?DUP 0= IF DROP 0 EXIT THEN
     PPOL-PROFILE? ;
 
+\ Frees what a compile holds of its own: the scope writer and the spans.
+: _DAC-DONE  ( -- )
+    _DAC-WRITER CFSW-FREE _DAC-SPANS @ ?DUP IF FREE THEN 0 _DAC-SPANS ! ;
+
 : _DESK-AUTH-FAIL  ( status -- child mandate facet status )
+    _DAC-DONE
     _DAC-FACET @ ?DUP IF FREE THEN 0 _DAC-FACET !
     _DMF-CHILD @ ?DUP IF CTX-FREE THEN 0 _DMF-CHILD !
     >R 0 0 0 R> ;
 
 \ Compiles one run's frozen authority under PROFILE: a child of the
 \ Practice's root Context, which the run owns; a facet sized to the
-\ operations the preset reaches; and a read-only Mandate unless the
+\ operations the preset reaches and their scopes, a row whose scope
+\ cannot resolve left out; and a read-only Mandate unless the
 \ facet holds a change, with the preset's budgets.  The caller frees the
 \ facet once it has copied it; the Mandate is Desk's until the next run.
 : _DESK-AUTH-COMPILE  ( run-id profile desk-instance -- child mandate facet status )
@@ -2746,8 +2908,9 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
         AUTHSVC-S-DENIED _DESK-AUTH-FAIL EXIT
     THEN
     DESK-PRACTICE-POLICY _DAC-RECORD !
-    _DMF-PROFILE @ AAP.PRESET @ _DAC-RECORD @ _DESK-AUTH-REACH _DAC-REACH !
-    _DAC-REACH @ CFACET-BYTES ALLOCATE IF
+    _DAC-WRITER CFSW-INIT 0 _DAC-SPANS !
+    _DAC-SCOPES ?DUP IF _DESK-AUTH-FAIL EXIT THEN
+    _DAC-REACH @ _DAC-WRITER CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE IF
         DROP AUTHSVC-S-NOMEM _DESK-AUTH-FAIL EXIT
     THEN
     _DAC-FACET !
@@ -2759,7 +2922,8 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     THEN
     DUP _DMF-CHILD !
     CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
-    _DAC-REACH @ _DAC-FACET @ CFACET-INIT
+    _DAC-REACH @ _DAC-WRITER CFSW-BYTES NIP _DAC-FACET @ CFACET-SCOPED-INIT
+    _DAC-WRITER CFSW-BYTES _DAC-FACET @ CFACET-SCOPE SWAP MOVE
     S" desk.agent.facet" _DAC-FACET @ CFACET.ID _DESK-MANDATE-ID!
     DESK-PRACTICE PHEAD.ID _DAC-FACET @ CFACET.PRACTICE-ID RID-COPY
     DESK-CONTEXT CTX.EPOCH @ _DAC-FACET @ CFACET.EPOCH !
@@ -2768,6 +2932,7 @@ VARIABLE _DAC-REACH           \ how many operations the preset reaches
     1 _DAC-FACET @ CFACET.REVISION !
     0 _DMF-EFFECTS !
     _DESK-AUTH-COMPILE-ACCESS IF AUTHSVC-S-INVALID _DESK-AUTH-FAIL EXIT THEN
+    _DAC-SAY-SHORT _DAC-DONE
     _DESK-AUTH-MANDATE MAND-INIT
     S" desk.agent.mandate" _DESK-AUTH-MANDATE MAND.ID _DESK-MANDATE-ID!
     DESK-PRACTICE PHEAD.ID

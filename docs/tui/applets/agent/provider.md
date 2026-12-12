@@ -126,6 +126,23 @@ every capability the registry offers the caller; only memory bounds it.
 `test_agent_turn_tools.py` covers both remote providers, a catalog of 101
 capabilities included.
 
+A run whose facet narrows a tool by scope
+([capability-facet.md](../../../interop/capability-facet.md)) has that tool
+reduced in its gateway's catalog: shown without the operands the scope
+fills (`CFENTRY-SCOPE-FILLS?`), an input the scope fills whole as one that
+takes no arguments, and described with its own description and " Within
+the Practice's bindings: " and the labels of the bindings it lies within,
+as in "Read a collection. Within the Practice's bindings: Corpus." Each
+provider writes a tool's schema and description from the gateway
+(`ATOOLG-CAP-SCHEMA ( cap gateway -- schema )`, `ATOOLG-CAP-DESC ( cap
+gateway -- a u )`) and reads a call's arguments against the same schema.
+When the model calls the tool, the gateway fills those operands
+(`CFENTRY-SCOPE-FILL`) before it seals the arguments, so review shows them
+and the grant checks them. `test_agent_tool_scope.py` covers both remote
+providers with a run's facet of three tools: one narrowed to two places,
+one to a bound resource with the keys of its exact state, and one without a
+scope.
+
 ### Input room
 
 `APROV-INPUT ( prompt-a prompt-u reference-a reference-u provider -- used
@@ -260,7 +277,7 @@ effects, review/disclosure flags, result bound, and the presets that include
 it. Desk still omits a row unless the exact trusted built-in descriptor has a
 live instance whose capability effects match the row, so the rows neither
 discover components nor create authority. A run's facet is allocated for the
-rows its preset reaches (`CFACET-BYTES`), and the Agent's run record
+rows its preset reaches and their scopes (`CFACET-SCOPED-BYTES`), and the Agent's run record
 (`AMRUN`, made by `AMRUN-FROM-AUTHORITY` from what the service compiles)
 carries it at its end, so memory alone bounds how many a preset may reach.
 
@@ -335,6 +352,15 @@ hides at the end of a line. Approval with F6 stays locked until the dialog has
 shown the review's last row for the review as it stands: a change to the
 request, the gateway revision, or the runtime revision locks it again. F7 can
 deny without granting or traversing the request.
+
+The run's grant (`AGRANT-ISSUE`, agent/run-grant.f) checks a request's
+sealed operands against its facet entry's scope with
+`CFENTRY-SCOPE-ALLOWS?` after the entry's flags, and refuses one outside
+it with `CBUS-S-DENIED`, setting `AGRANT-SCOPE-ERROR$` as the request's
+error. The bus consumes a grant only for the operands it was issued for, so
+nothing changes them after the check. The refused call reaches the model and
+the run's transcript as every refused call does, its denied status
+(`{"ok":false,"status":5}`).
 
 Reviewed local operands are sealed when the gateway creates its owned request.
 The canonical form is recursively type-tagged IVJSON, so native distinctions

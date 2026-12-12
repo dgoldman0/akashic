@@ -4,7 +4,10 @@
 A run grants a request its facet allows with the flags asked for, while
 its Mandate is active; a grant on the Mandate's say alone is only for
 observing; a grant lasts a minute and never past the run's deadline; and
-it is bound to the exact request, so the bus consumes it once.
+it is bound to the exact request, so the bus consumes it once.  A second
+run's facet narrows its find to the place work (interop/capability-facet.f):
+the run grants a find inside work, and refuses one in another place or on
+a path that climbs out of work, setting the scope's error on the request.
 """
 
 from __future__ import annotations
@@ -90,6 +93,52 @@ CREATE BIND AUTH-BINDING-SIZE ALLOT
 : CONSUME  ( -- grant status )
     REQ @ BIND CBR-AUTH-BIND! THROW
     MS@ BIND REQ @ CBR.HANDLE TAB @ AHT-CONSUME ;
+\ A second run, whose facet narrows a find of target 5 to the place work.
+CREATE FIND-CAP CAP-DESC ALLOT  FIND-CAP CAP-DESC-INIT
+CREATE S-RES CS-SIZE ALLOT  S-RES CS-INIT CV-T-RESOURCE S-RES CS-ALLOW!
+: FIND$  ( -- a u ) S" doc.find" ;
+FIND$ FIND-CAP CAP.ID-U ! FIND-CAP CAP.ID-A !
+CAP-E-OBSERVE FIND-CAP CAP.EFFECTS !  CAP-K-RESOURCE FIND-CAP CAP.KIND !
+S-RES FIND-CAP CAP.IN-SCHEMA !
+CREATE W-RAW CFSW-SIZE 7 + ALLOT  W-RAW 7 + -8 AND CONSTANT W
+CREATE MD2-RAW MAND-SIZE 7 + ALLOT  MD2-RAW 7 + -8 AND CONSTANT MD2
+VARIABLE FS  VARIABLE CHILD2  VARIABLE AM2  VARIABLE SAT  VARIABLE SU
+: SCOPED-FACET  ( -- )
+    W CFSW-INIT W CFSW-SPAN-BEGIN
+    S" value" 0 0 0 0 W CFSW-TERM-BEGIN S" work" S" Work" W CFSW-PLACE+
+    W CFSW-SPAN-END SU ! SAT !
+    1 W CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW FS !
+    1 W CFSW-BYTES NIP FS @ CFACET-SCOPED-INIT
+    W CFSW-BYTES FS @ CFACET-SCOPE SWAP MOVE  W CFSW-FREE
+    FS @ CFACET.ID 32 23 FILL  HD PHEAD.ID FS @ CFACET.PRACTICE-ID RID-COPY
+    ROOT @ CTX.EPOCH @ FS @ CFACET.EPOCH !  1 FS @ CFACET.REVISION !
+    CHILD2 @ CTX.ID @ FS @ CFACET.CONTEXT-ID !
+    CHILD2 @ CTX.GENERATION @ FS @ CFACET.CONTEXT-GEN !
+    5 1 CAP-E-OBSERVE AUTO-READ 4096 FIND$ FS @ CFACET-ADD THROW
+    0 FS @ CFACET-NTH DUP SU @ SWAP CFENTRY.SCOPE-U ! SAT @ SWAP CFENTRY.SCOPE-AT ! ;
+: AUTHORITY2  ( -- )
+    ROOT @ CTX-CHILD-NEW THROW DUP CHILD2 !
+    CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
+    SCOPED-FACET
+    MD MD2 MAND-SIZE MOVE  MD2 MAND.ID 32 24 FILL
+    FS @ CFACET.ID MD2 MAND.INPUT-FACET-ID RID-COPY
+    FS @ CFACET.ID MD2 MAND.DISCLOSURE-FACET-ID RID-COPY
+    CHILD2 @ CTX.ID @ MD2 MAND.CONTEXT-ID !
+    CHILD2 @ CTX.GENERATION @ MD2 MAND.CONTEXT-GENERATION !
+    HD CHILD2 @ MD2 FS @ AMRUN-NEW THROW AM2 ! ;
+AUTHORITY2
+\ The request: the Agent asks the second run's find of target 5, with the
+\ resource A U as its operand.
+: ASK2  ( a u -- )
+    REQ @ CBR.ARGS DUP CV-FREE CV-RESOURCE! THROW
+    FIND-CAP 5 ASK
+    CHILD2 @ CTX.ID @ REQ @ CBR.CONTEXT-ID !
+    CHILD2 @ CTX.GENERATION @ REQ @ CBR.CONTEXT-GEN !
+    MD2 MAND.ID REQ @ CBR.MANDATE-ID RID-COPY
+    0 0 0 REQ @ CBR-ERROR! ;
+: ISSUE2  ( -- status ) AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM2 @ BUS @ AGRANT-ISSUE ;
+: SCOPE-ERROR?  ( -- flag )
+    REQ @ CBR.ERROR-A @ REQ @ CBR.ERROR-U @ AGRANT-SCOPE-ERROR$ STR-STR= ;
 : OK?  ( status -- flag ) CBUS-S-OK = ;
 : DENIED?  ( status -- flag ) CBUS-S-DENIED = ;
 : INVALID?  ( status -- flag ) CBUS-S-INVALID = ;
@@ -170,3 +219,33 @@ def test_what_a_grant_needs(forth):
         "AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM @ 0 AGRANT-ISSUE INVALID? . DEPTH . CR",
     ])
     assert rows == [[-1, -1], [-1, -1, -1, 0]]
+
+
+@pytest.mark.parametrize(
+    ("operand", "granted"),
+    [
+        ('S" vfs://work/notes/a.txt"', True),
+        ('S" vfs://work/"', True),
+        ('S" vfs://site/a.txt"', False),
+        ('S" vfs://work/../a.txt"', False),
+        ('S" akashic:resource:0303030303030303030303030303030303030303030303030303030303030303?revision=0"', False),
+    ],
+)
+def test_a_run_grants_only_operands_within_its_scope(forth, operand, granted):
+    rows = run(forth, [
+        f": T-ASK {operand} ASK2 ; T-ASK ISSUE2 DUP OK? . DENIED? . "
+        "REQ @ CBR.HANDLE IH-VALID? . SCOPE-ERROR? . DEPTH . CR",
+    ])
+    if granted:
+        assert rows == [[-1, 0, -1, 0, 0]]
+    else:
+        assert rows == [[0, -1, 0, -1, 0]]
+
+
+def test_a_facet_without_scopes_takes_any_operand(forth):
+    rows = run(forth, [
+        # The first run's read has no scope: an operand anywhere is its own.
+        ': T-ARG S" vfs://site/a.txt" REQ @ CBR.ARGS DUP CV-FREE CV-RESOURCE! THROW ; '
+        "T-ARG READ-CAP 5 ASK AGR-F-MANDATE-AUTO AUTO-READ ISSUE OK? . CONSUME NIP OK? . CR",
+    ])
+    assert rows == [[-1, -1]]

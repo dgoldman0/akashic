@@ -15,9 +15,23 @@ component registry holds may publish. A publication whose instance the
 registry no longer holds is dropped when it is next looked up, so an
 owner that stopped without withdrawing is never reached.
 
+The instance that publishes an owner may also name its describe word,
+which answers a resource's current exact state:
+`( locator root result -- status )`. It fills RESULT, a qualified locator,
+with LOCATOR's resource in exact mode, its domain revision, digest and
+projection as they stand now, and answers 0, or anything else when it
+cannot say. `ROWN-DESCRIBER!` names it, for the instance whose publication
+stands; a new publication starts without one, and the same instance
+publishing again keeps it. `ROWN-DESCRIBE` asks it, with the publication's
+root. Desk's authority service asks it for a bound resource whose
+operation's scope carries the resource's exact state
+([practice-policy.md](../runtime/practice-policy.md#desk)), and takes the
+answer only when it is an exact locator of the same owner and resource.
+
 An optional policy decides who may publish what:
 `( owner-a owner-u instance context -- allowed? )`. Desk's policy lets
-only the trusted built-in component that runs an owner publish it:
+only the component the Practice's policy names as an owner's publisher
+publish it, and only from an instance of that trusted built-in:
 `org.akashic.library` only from `org.akashic.library.applet`.
 
 The directory borrows each root, grows as owners publish, and is
@@ -35,6 +49,8 @@ caller-owned and caller-serialized.
 | `ROWN-FIND` | `( owner-a owner-u directory -- entry\|0 )` |
 | `ROWN-E.ROOT` `ROWN-E.ATTACH-XT` | `( entry -- a )` |
 | `ROWN-ATTACH` | `( locator context rreg binding result directory -- status )` |
+| `ROWN-DESCRIBER!` | `( owner-a owner-u xt instance directory -- status )` |
+| `ROWN-DESCRIBE` | `( locator result directory -- status )` |
 
 Statuses are `ROWN-S-OK`, `-INVALID`, `-TAKEN` (another instance publishes
 that owner), `-NOT-FOUND`, `-NOMEM` and `-REFUSED` (the policy does not
@@ -42,6 +58,11 @@ allow it). An owner id is 1 to `QLOC-OWNER-MAX` bytes, as a locator can
 carry. `ROWN-ATTACH` answers `RACQ-S-UNAVAILABLE` when no instance
 publishes the owner the locator names, and `RACQ-S-INVALID` for a value
 that is not a locator; otherwise it answers what the owner's attach word
+answers. `ROWN-DESCRIBER!` answers `ROWN-S-NOT-FOUND` when no publication
+of the owner stands and `ROWN-S-TAKEN` when another instance's does;
+`ROWN-DESCRIBE` answers `ROWN-S-INVALID` for a value that is not a locator
+and `ROWN-S-NOT-FOUND` when no publication of its owner stands or the
+publication names no describe word, and otherwise what the describe word
 answers.
 
 ## Users
@@ -59,4 +80,6 @@ minimized when it is not running.
 publishing, finding and withdrawing; what a publication must carry; that
 one instance holds an owner and a later instance with the same id cannot
 take it over; the policy; an owner whose instance is gone; growth past the
-table's first room; and attaching through the published owner.
+table's first room; attaching through the published owner; and who names
+a publication's describe word, what describing through it gives the word,
+and that a new publication starts without one.

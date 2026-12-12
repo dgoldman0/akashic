@@ -102,7 +102,11 @@ disclosure = 49152
 # makes on its own; one that navigates, mutates or persists is a change a
 # person reviews before it commits.  A result bound is a number of bytes,
 # "locator" for the longest locator a schema admits, or "any" for none of
-# the operation's own.
+# the operation's own.  Every operation states its reach: scope = "any"
+# reaches whatever its owner allows, and terms in [[practice.operation.scope]]
+# tables after its row would narrow it to what the Practice binds.  None of
+# these operations names a resource the Practice binds, so each reaches
+# what its owner allows.
 
 # What the presets that do work observe.
 [[practice.operation]]
@@ -111,6 +115,7 @@ operation = "daybook.agenda.markdown"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.daybook"
@@ -118,6 +123,7 @@ operation = "daybook.source"
 effects = ["observe"]
 result = "locator"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.pad"
@@ -125,6 +131,7 @@ operation = "pad.document.active"
 effects = ["observe"]
 result = "locator"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.pad"
@@ -132,6 +139,7 @@ operation = "pad.document.text"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.fexplorer"
@@ -139,6 +147,7 @@ operation = "fexplorer.resource.selected"
 effects = ["observe"]
 result = "locator"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.fexplorer"
@@ -146,6 +155,7 @@ operation = "fexplorer.preview.text"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.grid"
@@ -153,6 +163,7 @@ operation = "grid.cell.selected"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.grid"
@@ -160,6 +171,7 @@ operation = "grid.workbook.csv"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.grid"
@@ -167,6 +179,7 @@ operation = "grid.source"
 effects = ["observe"]
 result = "locator"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.streams"
@@ -174,6 +187,7 @@ operation = "streams.connector.query"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.streams"
@@ -181,6 +195,7 @@ operation = "streams.connector.read"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 # The changes Practice assist and Practice Library Burrow have reviewed.
 [[practice.operation]]
@@ -189,6 +204,7 @@ operation = "daybook.task.capture"
 effects = ["mutate", "persist"]
 result = 8
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.pad"
@@ -196,6 +212,7 @@ operation = "pad.document.open"
 effects = ["navigate"]
 result = "locator"
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.fexplorer"
@@ -203,6 +220,7 @@ operation = "fexplorer.resource.reveal"
 effects = ["navigate"]
 result = "locator"
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.grid"
@@ -210,6 +228,7 @@ operation = "grid.cell.set-selected"
 effects = ["mutate"]
 result = "any"
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.grid"
@@ -217,6 +236,7 @@ operation = "grid.workbook.save"
 effects = ["persist"]
 result = 8
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 # Library's status, documents and collections, and Streams' burrow:
 # its status in every preset that observes, its create, start and stop
@@ -227,6 +247,7 @@ operation = "library.status"
 effects = ["observe"]
 result = 56
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.library.applet"
@@ -234,6 +255,7 @@ operation = "library.document.create"
 effects = ["mutate", "persist"]
 result = 357
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.library.applet"
@@ -241,6 +263,7 @@ operation = "library.collection.create"
 effects = ["mutate", "persist"]
 result = 270
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.streams"
@@ -248,6 +271,7 @@ operation = "streams.burrow.create"
 effects = ["mutate"]
 result = 806
 presets = ["practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.streams"
@@ -255,6 +279,7 @@ operation = "streams.burrow.status"
 effects = ["observe"]
 result = 744
 presets = ["practice-read", "practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.streams"
@@ -262,6 +287,7 @@ operation = "streams.burrow.start"
 effects = ["mutate"]
 result = 806
 presets = ["practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.streams"
@@ -269,6 +295,7 @@ operation = "streams.burrow.stop"
 effects = ["mutate"]
 result = 806
 presets = ["practice-library-burrow"]
+scope = "any"
 
 # The sandbox: pure computation with no effects for the presets that do
 # work, and the modules the Agent keeps, each install reviewed, in
@@ -279,6 +306,7 @@ operation = "org.akashic.sandbox/test"
 effects = ["observe"]
 result = "any"
 presets = ["practice-assist", "practice-library-burrow"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.sandbox"
@@ -286,6 +314,7 @@ operation = "org.akashic.sandbox/install"
 effects = ["persist"]
 result = "any"
 presets = ["practice-assist"]
+scope = "any"
 
 [[practice.operation]]
 component = "org.akashic.sandbox"
@@ -293,6 +322,7 @@ operation = "org.akashic.sandbox/invoke"
 effects = ["observe"]
 result = "any"
 presets = ["practice-assist"]
+scope = "any"
 
 # Services Desk lends beyond the component they belong to: the resource
 # owner directory to Library, and the Bluesky account's sign-in to

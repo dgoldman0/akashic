@@ -10,7 +10,7 @@ the Practice's head. Enrollment writes it from a Practice's description
 One record holds a Practice's rules:
 
 - the operations the Agent's presets may reach: each names a component, an
-  operation, its effects, its facet flags and a result bound;
+  operation, its effects, its facet flags, a result bound and its reach;
 - the presets: each has the Agent's selector for it (`AAP-PRESET-*` in
   `interop/access-profile.f`) and an access profile's fields: id, label,
   flags, effects, disposition, history items and bytes, time, memory, token,
@@ -21,7 +21,19 @@ One record holds a Practice's rules:
 - resource owner publishers: the one component that may publish each owner;
 - scheduled work: the components that may hand work to Desk's broker, and
   the component whose handler runs each scheduled action, by its number in
-  `interop/scheduled-action.f`.
+  `interop/scheduled-action.f`;
+- scopes: the terms that narrow an operation to what the Practice binds.
+
+Every operation states its reach. One that reaches whatever its owner
+allows says so (`PPOL-REACH-ANY`). Any other (`PPOL-REACH-SCOPED`) is
+narrowed by terms: a term says that every resource the operand at its key
+names, one resource or a list of them, lies within one of the bindings the
+term names ([practice-binding.md](practice-binding.md)): a place binding
+holds the locators `vfs://<name>/...`, a resource binding the resource it
+realized. A term may also name the operand keys that carry a bound
+resource's exact state, its domain revision and digest, which the Agent's
+gateway fills. A term is the Scopes rows of one operation that share an
+operand key, a row for each of its bindings.
 
 The record holds no runtime pointer, execution token, instance, live grant
 or user choice. Run-time grants stay where they are recorded: the schedule
@@ -35,14 +47,15 @@ The record is pointer-free and holds only cells and bytes:
 
 | Part | Contents |
 | --- | --- |
-| Header, 104 bytes | magic `AKPPOL01`, format 1, the record's size, the count of each of the seven tables, the string area's size, and the principal as a string |
-| Operations, 56 bytes each | component and operation id as strings, effects, flags, result bound |
+| Header, 112 bytes | magic `AKPPOL01`, format 2, the record's size, the count of each of the eight tables, the string area's size, and the principal as a string |
+| Operations, 64 bytes each | component and operation id as strings, effects, flags, result bound, reach |
 | Presets, 120 bytes each | selector, id and label as strings, then flags, effects, disposition, history items, history bytes, time, memory, token, tool and disclosure budgets |
 | Members, 16 bytes each | a preset's selector and an operation's index |
 | Lends, 32 bytes each | service and component as strings |
 | Publishers, 32 bytes each | owner and component as strings |
 | Sources, 16 bytes each | component as a string |
 | Handlers, 24 bytes each | scheduled action number, component as a string |
+| Scopes, 72 bytes each | an operation's index; the operand key and a binding's name as strings; the revision and digest keys as strings, each none (offset and length 0) when the term names none |
 | String area | the strings, which entries name by offset and length |
 
 Every table grows with what it holds, so memory bounds a policy rather than a
@@ -70,19 +83,35 @@ from:
   observation needs a preset that observes, and a change one that has
   changes reviewed;
 - no lend twice, one publisher per owner, each source once, and one handler
-  for each action, each action a positive number.
+  for each action, each action a positive number;
+- every operation's reach is any or scoped, and a scoped one has at least
+  one term;
+- every scope row names an operation that is there and is scoped, a key, and
+  a binding's name by the place-name rule; the rows of one term name its
+  revision and digest keys alike, and no binding twice.
+
+The policy's validator checks a term's strings; enrollment checks that each
+binding a term names is one of the binding record it writes under the same
+head ([practice-enroll.md](practice-enroll.md)).
 
 Destructive and external effects are refused whatever a policy says, until a
 decision opens them.
 
 A builder collects a description and encodes it: `PPB-INIT`,
-`PPB-OPERATION+`, `PPB-PRESET+`, `PPB-INCLUDE`, `PPB-PRINCIPAL!`,
-`PPB-LEND+`, `PPB-PUBLISHER+`, `PPB-SOURCE+`, `PPB-HANDLER+`, then
+`PPB-OPERATION+`, which adds an operation narrowed by scope until
+`PPB-REACH-ANY ( operation-index builder -- )` says it reaches what its owner
+allows, `PPB-SCOPE+ ( operation-index key-a key-u binding-a binding-u builder
+-- index status )` and `PPB-SCOPE-STATE! ( revision-a revision-u digest-a
+digest-u index builder -- )` for a scope row and its state keys,
+`PPB-PRESET+`, `PPB-INCLUDE`, `PPB-PRINCIPAL!`, `PPB-LEND+`,
+`PPB-PUBLISHER+`, `PPB-SOURCE+`, `PPB-HANDLER+`, then
 `PPB-BUILD ( builder -- record size status )`, which allocates the record and
 checks it, and `PPB-FREE`. The builder borrows its strings until the build.
 Accessors read a valid record in place: `PPOL-COUNT`, `PPOL-ENTRY`,
 `PPOL-STR`, `PPOL-PRESET-FIND`, `PPOL-INCLUDES?`, `PPOL-PRESET>PROFILE`,
-`PPOL-PRINCIPAL$`. `PPOL-DIGEST` gives the SHA3-256 digest of the record's
+`PPOL-PRINCIPAL$`, and the fields `PPOL-OP.REACH` and `PPOL-SCOPE.OPERATION`,
+`PPOL-SCOPE.KEY`, `PPOL-SCOPE.BINDING`, `PPOL-SCOPE.REVISION`,
+`PPOL-SCOPE.DIGEST`. `PPOL-DIGEST` gives the SHA3-256 digest of the record's
 bytes.
 
 An agent's runtime takes two words as its access policy, with the record as
@@ -127,12 +156,25 @@ it for the activation (`DESK-PRACTICE-POLICY`). In recovery there is no head
 and so no policy. When the head names no policy, or no slot holds the record
 it names, Desk has none, and its status field reads `[Practice: policy]`.
 
-Desk's authority service (`interop/run-authority.f`) works from the policy
-alone. It fills and checks the Agent's access profile with `PPOL-PROFILE!`
-and `PPOL-PROFILE?`, and compiles each run's frozen authority: a child of the
+Desk's authority service (`interop/run-authority.f`) works from the
+Practice's policy and binding record, not from component registration. It
+fills and checks the Agent's access profile with `PPOL-PROFILE!` and
+`PPOL-PROFILE?`, and compiles each run's frozen authority: a child of the
 Practice's Context, a facet allocated for the operations the run's preset
 includes, each bound to a live instance of the exact trusted built-in its row
-names, and a Mandate of the preset's budgets.
+names, and a Mandate of the preset's budgets. A scoped row compiles only
+through its bindings: each term's bindings resolve from the binding record
+Desk holds, a place to its name while the activation can use it, a resource
+to the locator its owner realized, and for a term that names the keys of
+the resource's exact state, to that state as the owner's describe word
+answers it ([resource-owners.md](../interop/resource-owners.md)). The
+facet carries the resolved terms in its scope area
+([capability-facet.md](../interop/capability-facet.md)). A term none of
+whose bindings resolves leaves its row out of the facet, and Desk says the
+first binding that could not be used and the operation the run compiles
+without in a warning notice, such as "Binding away cannot be used, so a run
+compiles without test.scope.away." A scoped row never compiles as one that
+reaches what its owner allows.
 
 Desk takes the rest of its rules about components from the policy too, and
 names no applet of its own. It lends each service a lending row names to the

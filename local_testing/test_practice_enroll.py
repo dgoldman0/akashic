@@ -112,7 +112,7 @@ T-RZ-COMPONENT$ ' T-REALIZE PREALIZE-REGISTER
     RP @ PPOL-FREE 0 RP ! RM @ PMAN-FREE 0 RM ! RB @ PBND-FREE 0 RB ! ;
 : T-TAKE  ( a u -- status ) T-FREE PENROLL-READ >R RB ! RM ! RP ! R> ;
 : T-COUNTS  ( -- )
-    7 0 DO I RP @ PPOL-COUNT . LOOP 2 0 DO I RM @ PMAN-COUNT . LOOP CR ;
+    8 0 DO I RP @ PPOL-COUNT . LOOP 2 0 DO I RM @ PMAN-COUNT . LOOP CR ;
 \ The numbers of the preset SELECTOR names in RP, as its profile holds them.
 : T-NUMBERS  ( selector -- )
     RP @ PPOL-PRESET-FIND RP @ PF PPOL-PRESET>PROFILE
@@ -240,6 +240,7 @@ operation = "pad.document.text"
 effects = ["observe"]
 result = "any"
 presets = ["practice-read"]
+scope = "any"
 """
 
 
@@ -253,9 +254,9 @@ def test_the_development_description_reads_into_its_records(forth):
         "RP @ DUP PPOL-SIZE@ PPOL-VALID? . RM @ DUP PMAN-SIZE@ PMAN-VALID? . CR",
         "AAP-PRESET-CHAT-ONLY T-NUMBERS AAP-PRESET-PRACTICE-ASSIST T-NUMBERS T-FREE",
     ])
-    # Operations, presets, members, lends, publishers, sources, handlers;
-    # then residents and lenses.
-    assert rows[0].split() == ["0", "26", "4", "60", "2", "1", "1", "1", "2", "0"]
+    # Operations, presets, members, lends, publishers, sources, handlers,
+    # scopes; then residents and lenses.
+    assert rows[0].split() == ["0", "26", "4", "60", "2", "1", "1", "1", "0", "2", "0"]
     assert rows[1] == "org.akashic.agent"
     assert rows[2] == "Practice read only"
     assert rows[3].split() == ["-1", "15", "-1", "1"]
@@ -275,7 +276,7 @@ def test_a_small_description_and_its_escapes(forth):
         "AAP-PRESET-PRACTICE-READ RP @ PPOL-PRESET-FIND PPOL-PRESET.LABEL RP @ PPOL-STR TYPE CR",
         "AAP-PRESET-PRACTICE-READ T-NUMBERS T-FREE",
     ])
-    assert rows[0].split() == ["0", "1", "1", "1", "0", "0", "0", "0", "0", "0"]
+    assert rows[0].split() == ["0", "1", "1", "1", "0", "0", "0", "0", "0", "0", "0"]
     assert rows[1] == 'Read "this" \xc3\xa9'
     assert rows[2].split() == ["4", "1024", "60000", "0", "2048", "2", "4096"]
 
@@ -342,7 +343,7 @@ def test_a_small_description_and_its_escapes(forth):
          "practice.preset[0].tokens: not a whole number in decimal digits"),
         (OPERATION.replace('["observe"]', '["observe", "destroy"]'),
          "practice.operation[0].effects: not an effect 'destroy'"),
-        (OPERATION.replace('"any"', '"all"'),
+        (OPERATION.replace('result = "any"', 'result = "all"'),
          "practice.operation[0].result: not a bound: a whole number, any or locator 'all'"),
         ('[practice.dispatch]\nsources = ["d"]\n[[practice.dispatch.handler]]\n'
          'action = "agent.run"\ncomponent = "a"\n',
@@ -414,7 +415,7 @@ def test_entry_and_offered_lenses_become_the_manifests_lenses(forth):
         "T-LENSES",
         "PMAN-LENS-F-ENTRY . PMAN-LENS-F-OFFER . CR T-FREE",
     ])
-    assert rows[0].split() == ["0"] * 9 + ["3"]
+    assert rows[0].split() == ["0"] * 10 + ["3"]
     assert rows[1:4] == ["org.akashic.pad 3", "org.akashic.streams 2", "org.akashic.agent 3"]
     assert rows[4].split() == ["1", "2"]
 
@@ -913,3 +914,109 @@ def test_an_update_keeps_what_the_practice_binds(forth):
         "tv:/src-t, not the owner org.test.owner; a new name binds a new thing",
         "2",
     ]
+
+
+# Two bound places and two operations narrowed to them: Pad's open, whose
+# input is one resource, by its value to either place; and a test reader,
+# by its collection to work with the keys of that collection's exact state,
+# and by its item to site.
+SCOPED = """
+[[practice.binding]]
+name = "work"
+label = "Work"
+volume = "tv"
+folder = "/docs"
+access = "writable"
+
+[[practice.binding]]
+name = "site"
+label = "Site"
+volume = "tv"
+folder = "/site"
+access = "read-only"
+
+[[practice.operation]]
+component = "org.akashic.pad"
+operation = "pad.document.open"
+effects = ["navigate"]
+result = "locator"
+
+[[practice.operation.scope]]
+key = "value"
+bindings = ["work", "site"]
+
+[[practice.operation]]
+component = "org.test.reader"
+operation = "test.read"
+effects = ["observe"]
+result = "any"
+
+[[practice.operation.scope]]
+key = "collection"
+bindings = ["work"]
+revision = "collection_domain_revision"
+digest = "request_digest"
+
+[[practice.operation.scope]]
+key = "item"
+bindings = ["site"]
+"""
+
+
+def test_an_operation_is_narrowed_to_the_bindings_its_terms_name(forth):
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("SCP", SCOPED).splitlines(),
+        "SCP SCP-u T-TAKE . T-COUNTS",
+        "0 PPOL-OPERATIONS RP @ PPOL-ENTRY PPOL-OP.REACH @ . "
+        "1 PPOL-OPERATIONS RP @ PPOL-ENTRY PPOL-OP.REACH @ . PPOL-REACH-ANY . CR",
+        *[f"{i} PPOL-SCOPES RP @ PPOL-ENTRY DUP PPOL-SCOPE.OPERATION @ . "
+          "DUP PPOL-SCOPE.KEY RP @ PPOL-STR TYPE SPACE "
+          "DUP PPOL-SCOPE.BINDING RP @ PPOL-STR TYPE SPACE "
+          "DUP PPOL-SCOPE.REVISION RP @ PPOL-STR DUP . TYPE SPACE "
+          "PPOL-SCOPE.DIGEST RP @ PPOL-STR DUP . TYPE CR" for i in range(4)],
+        "T-FREE",
+    ])
+    # Operations 2, members 0, scopes 4; the binding record holds the places.
+    assert rows[0].split() == ["0", "2", "0", "0", "0", "0", "0", "0", "4", "0", "0"]
+    assert rows[1].split() == ["0", "0", "1"]
+    assert rows[2].split() == ["0", "value", "work", "0", "0"]
+    assert rows[3].split() == ["0", "value", "site", "0", "0"]
+    assert rows[4].split() == ["1", "collection", "work", "26", "collection_domain_revision",
+                               "14", "request_digest"]
+    assert rows[5].split() == ["1", "item", "site", "0", "0"]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (OPERATION.replace('scope = "any"\n', ""),
+         "practice.operation[0].scope: missing: any, or terms in "
+         "[[practice.operation.scope]] tables after the row"),
+        (OPERATION.replace('scope = "any"', 'scope = "some"'),
+         "practice.operation[0].scope: not a reach: any, or terms in "
+         "[[practice.operation.scope]] tables 'some'"),
+        ('[[practice.operation.scope]]\nkey = "k"\nbindings = ["work"]\n',
+         "practice.operation.scope[0]: a term belongs to the [[practice.operation]] row "
+         "before it"),
+        (OPERATION + '[[practice.operation.scope]]\nkey = "k"\nbindings = ["work"]\n',
+         "practice.operation.scope[0]: an operation whose scope is any has no terms"),
+        (SCOPED.replace('bindings = ["work", "site"]', "bindings = []"),
+         "practice.operation.scope[0].bindings: a term names at least one binding"),
+        (SCOPED.replace('bindings = ["work", "site"]', 'bindings = ["work", "nowhere"]'),
+         "practice.operation.scope[0].bindings: not a binding of this Practice 'nowhere'"),
+        (SCOPED.replace('bindings = ["work", "site"]', 'bindings = ["Work"]'),
+         "practice.operation.scope[0].bindings: not a binding's name: lowercase letters, "
+         "digits, '-', '.' and '_' 'Work'"),
+        (SCOPED.replace('key = "value"\n', ""), "practice.operation.scope[0].key: missing"),
+        (SCOPED.replace('key = "value"', 'key = "value"\nkind = "x"'),
+         "practice.operation.scope[0].kind: not a key of this table"),
+        # A binding named twice in one term, and two rows of one term whose
+        # exact-state keys differ.
+        (SCOPED.replace('bindings = ["work", "site"]', 'bindings = ["work", "work"]'),
+         "practice.operation.scope[0]: the policy's checks refuse it"),
+        (SCOPED.replace('key = "item"', 'key = "collection"\nrevision = "other"'),
+         "practice.operation.scope[2]: the policy's checks refuse it"),
+    ],
+)
+def test_the_reader_names_the_term_it_refuses(forth, text, said):
+    assert read(forth, text) == f"{REFUSED} {said}"

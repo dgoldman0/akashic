@@ -2,15 +2,24 @@
 \  practice-policy.f - What may act in a Practice
 \ =====================================================================
 \  A Practice's policy record holds its rules for what may act: the
-\  operations the Agent's presets may reach, the presets, the component
-\  the Practice names as its agent principal, the services lent across
-\  components, the one component that may publish each resource owner,
-\  the components that may hand scheduled work over, and the component
-\  whose handler runs each scheduled action.  The head pins the record's
+\  operations the Agent's presets may reach, each with its reach, the
+\  presets, the component the Practice names as its agent principal, the
+\  services lent across components, the one component that may publish
+\  each resource owner, the components that may hand scheduled work
+\  over, the component whose handler runs each scheduled action, and the
+\  scopes that narrow operations to the Practice's bindings.  The head pins the record's
 \  exact bytes by their SHA3-256 digest (PHEAD.GRANT-ROOT), so one head
 \  names one policy; runtime/vfs-practice-policy.f keeps it.
 \
-\  The record is pointer-free: a header of cells, seven tables of
+\  Every operation states its reach.  One that reaches whatever its owner
+\  allows says so (PPOL-REACH-ANY); any other is narrowed by terms in the
+\  Scopes table: each says that every resource an operand names lies
+\  within one of the bindings the term names (runtime/practice-binding.f),
+\  and may name the operand keys that carry a bound resource's exact
+\  state.  A term is the Scopes rows of one operation that share an
+\  operand key, one row for each binding.
+\
+\  The record is pointer-free: a header of cells, eight tables of
 \  fixed-size entries in a fixed order, and a string area that entries
 \  name by offset and length.  It holds no runtime pointer, execution
 \  token, instance, live grant or user choice: the schedule permissions
@@ -34,6 +43,7 @@ REQUIRE ../interop/capability-facet.f
 REQUIRE ../utils/record-table.f
 REQUIRE ../utils/memory-span.f
 REQUIRE ../utils/string.f
+REQUIRE ../utils/fs/place-name.f
 REQUIRE ../text/utf8.f
 REQUIRE ../math/sha3.f
 
@@ -42,7 +52,12 @@ REQUIRE ../math/sha3.f
 2 CONSTANT PPOL-S-NOMEM
 
 0x31304C4F50504B41 CONSTANT PPOL-MAGIC      \ "AKPPOL01"
-1 CONSTANT PPOL-FORMAT
+2 CONSTANT PPOL-FORMAT
+
+\ An operation's reach: narrowed by its terms in the Scopes table, or
+\ whatever its owner allows.
+0 CONSTANT PPOL-REACH-SCOPED
+1 CONSTANT PPOL-REACH-ANY
 
 \ The two shapes an operation takes: an observation, which the Agent may
 \ make on its own and whose result it may disclose, and a change, which
@@ -76,7 +91,8 @@ CAP-E-NAVIGATE CAP-E-MUTATE OR CAP-E-PERSIST OR
 4 CONSTANT PPOL-PUBLISHERS
 5 CONSTANT PPOL-SOURCES
 6 CONSTANT PPOL-HANDLERS
-7 CONSTANT _PPOL-TABLES
+7 CONSTANT PPOL-SCOPES
+8 CONSTANT _PPOL-TABLES
 
 \ Header: magic, format, the record's size in bytes, each table's count,
 \ the string area's size, and the agent principal (a string).
@@ -91,13 +107,15 @@ _PPH-PRINCIPAL 16 + CONSTANT PPOL-HEADER-SIZE
 \ A string is two cells: its offset into the string area and its length.
 \ In a builder's entries the same two cells hold its address and length.
 
-\ Operation: component, operation id, effects, facet flags, result bound.
+\ Operation: component, operation id, effects, facet flags, result bound,
+\ reach.
  0 CONSTANT _PPO-COMPONENT
 16 CONSTANT _PPO-ID
 32 CONSTANT _PPO-EFFECTS
 40 CONSTANT _PPO-FLAGS
 48 CONSTANT _PPO-MAX-RESULT
-56 CONSTANT _PPO-SIZE
+56 CONSTANT _PPO-REACH
+64 CONSTANT _PPO-SIZE
 
 \ Preset: the Agent's selector for it, then an access profile's fields.
   0 CONSTANT _PPP-SELECTOR
@@ -140,20 +158,40 @@ _PPH-PRINCIPAL 16 + CONSTANT PPOL-HEADER-SIZE
  8 CONSTANT _PPD-COMPONENT
 24 CONSTANT _PPD-SIZE
 
+\ Scope: one row of a term: the operation's index, the operand key, a
+\ binding's name, and the keys of the operands that carry a bound
+\ resource's domain revision and digest, each none or a string.
+ 0 CONSTANT _PPC-OPERATION
+ 8 CONSTANT _PPC-KEY
+24 CONSTANT _PPC-BINDING
+40 CONSTANT _PPC-REVISION
+56 CONSTANT _PPC-DIGEST
+72 CONSTANT _PPC-SIZE
+
 CREATE _PPOL-ENTRY-SIZES
     _PPO-SIZE , _PPP-SIZE , _PPM-SIZE , _PPL-SIZE , _PPU-SIZE ,
-    _PPS-SIZE , _PPD-SIZE ,
+    _PPS-SIZE , _PPD-SIZE , _PPC-SIZE ,
 \ Each table's string fields, by offset, or -1 where it has fewer.
 CREATE _PPOL-STRING-1
     _PPO-COMPONENT , _PPP-ID , -1 , _PPL-SERVICE , _PPU-OWNER ,
-    _PPS-COMPONENT , _PPD-COMPONENT ,
+    _PPS-COMPONENT , _PPD-COMPONENT , _PPC-KEY ,
 CREATE _PPOL-STRING-2
     _PPO-ID , _PPP-LABEL , -1 , _PPL-COMPONENT , _PPU-COMPONENT ,
-    -1 , -1 ,
+    -1 , -1 , _PPC-BINDING ,
+CREATE _PPOL-STRING-3  -1 , -1 , -1 , -1 , -1 , -1 , -1 , _PPC-REVISION ,
+CREATE _PPOL-STRING-4  -1 , -1 , -1 , -1 , -1 , -1 , -1 , _PPC-DIGEST ,
+CREATE _PPOL-STRINGS
+    _PPOL-STRING-1 , _PPOL-STRING-2 , _PPOL-STRING-3 , _PPOL-STRING-4 ,
+4 CONSTANT _PPOL-STRING-FIELDS
 
 : _PPOL-ENTRY-SIZE  ( table -- u ) 8 * _PPOL-ENTRY-SIZES + @ ;
-: _PPOL-FIELD-1  ( table -- offset|-1 ) 8 * _PPOL-STRING-1 + @ ;
-: _PPOL-FIELD-2  ( table -- offset|-1 ) 8 * _PPOL-STRING-2 + @ ;
+\ String field N, 0 to 3, of TABLE's entries, by offset, or -1.
+: _PPOL-FIELD  ( table n -- offset|-1 ) 8 * _PPOL-STRINGS + @ SWAP 8 * + @ ;
+: _PPOL-FIELD-1  ( table -- offset|-1 ) 0 _PPOL-FIELD ;
+: _PPOL-FIELD-2  ( table -- offset|-1 ) 1 _PPOL-FIELD ;
+\ Whether string field N of TABLE may name no string: a scope's revision
+\ and digest keys.
+: _PPOL-OPTIONAL?  ( table n -- flag ) 2 >= SWAP PPOL-SCOPES = AND ;
 
 : _PPOL-STR!  ( a u field -- ) TUCK 8 + ! ! ;
 
@@ -188,6 +226,14 @@ CREATE _PPOL-STRING-2
 : PPOL-OP.EFFECTS     ( operation -- a ) _PPO-EFFECTS + ;
 : PPOL-OP.FLAGS       ( operation -- a ) _PPO-FLAGS + ;
 : PPOL-OP.MAX-RESULT  ( operation -- a ) _PPO-MAX-RESULT + ;
+: PPOL-OP.REACH       ( operation -- a ) _PPO-REACH + ;
+
+\ Scopes.
+: PPOL-SCOPE.OPERATION  ( scope -- a ) _PPC-OPERATION + ;
+: PPOL-SCOPE.KEY        ( scope -- field ) _PPC-KEY + ;
+: PPOL-SCOPE.BINDING    ( scope -- field ) _PPC-BINDING + ;
+: PPOL-SCOPE.REVISION   ( scope -- field ) _PPC-REVISION + ;
+: PPOL-SCOPE.DIGEST     ( scope -- field ) _PPC-DIGEST + ;
 
 \ Presets.
 : PPOL-PRESET.SELECTOR  ( preset -- a ) _PPP-SELECTOR + ;
@@ -332,21 +378,30 @@ VARIABLE _PPV-TOTAL
 
 VARIABLE _PPV-ENTRY
 
+VARIABLE _PPV-T
+
+\ Whether FIELD names no string: offset and length 0.
+: _PPV-NONE?  ( field -- flag ) DUP @ 0= SWAP 8 + @ 0= AND ;
+
+\ Whether string field N of _PPV-ENTRY, an entry of table _PPV-T, is a
+\ valid string, or none where the field may be none.
+: _PPV-FIELD-VALID?  ( n -- flag )
+    _PPV-T @ OVER _PPOL-FIELD DUP 0< IF 2DROP -1 EXIT THEN
+    _PPV-ENTRY @ +                                ( n field )
+    _PPV-T @ ROT _PPOL-OPTIONAL? OVER _PPV-NONE? AND IF DROP -1 EXIT THEN
+    _PPV-STR-VALID? ;
+
 \ Every string field of every entry is a valid string.
 : _PPV-STRINGS-VALID?  ( -- flag )
     _PPOL-TABLES 0 DO
+        I _PPV-T !
         I _PPV-COUNT 0 ?DO
-            I J _PPV-NTH _PPV-ENTRY !
-            J _PPOL-FIELD-1 DUP 0< 0= IF
-                _PPV-ENTRY @ + _PPV-STR-VALID? 0= IF
-                    J I _PPV-AT! 0 UNLOOP UNLOOP EXIT
+            I _PPV-T @ _PPV-NTH _PPV-ENTRY !
+            _PPOL-STRING-FIELDS 0 DO
+                I _PPV-FIELD-VALID? 0= IF
+                    _PPV-T @ J _PPV-AT! 0 UNLOOP UNLOOP UNLOOP EXIT
                 THEN
-            ELSE DROP THEN
-            J _PPOL-FIELD-2 DUP 0< 0= IF
-                _PPV-ENTRY @ + _PPV-STR-VALID? 0= IF
-                    J I _PPV-AT! 0 UNLOOP UNLOOP EXIT
-                THEN
-            ELSE DROP THEN
+            LOOP
         LOOP
     LOOP
     -1 ;
@@ -366,6 +421,8 @@ VARIABLE _PPV-ENTRY
         _PPV-ENTRY @ PPOL-OP.EFFECTS @ PPOL-EFFECTS-CHANGE AND
             0= IF 0 EXIT THEN
     THEN
+    _PPV-ENTRY @ PPOL-OP.REACH @ DUP PPOL-REACH-SCOPED <> SWAP PPOL-REACH-ANY <> AND
+        IF 0 EXIT THEN
     _PPV-ENTRY @ PPOL-OP.MAX-RESULT @ PPOL-RESULT-MIN < 0= ;
 
 VARIABLE _PPV-OTHER
@@ -486,6 +543,57 @@ VARIABLE _PPV-BOTH
     LOOP
     -1 ;
 
+VARIABLE _PPV-HELD
+
+\ A scope row: an operation that is there and is narrowed by scope, an
+\ operand key, a binding's name by the place-name rule; and the same
+\ revision and digest keys as every other row of its term, which shares
+\ its operation and key.  No row twice.
+: _PPV-SCOPE?  ( -- flag )
+    _PPV-ENTRY @ PPOL-SCOPE.OPERATION @
+    DUP 0< OVER PPOL-OPERATIONS _PPV-COUNT < 0= OR IF DROP 0 EXIT THEN
+    PPOL-OPERATIONS _PPV-NTH PPOL-OP.REACH @ PPOL-REACH-SCOPED <> IF 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-SCOPE.BINDING _PPV-STR PLACE-NAME-VALID? ;
+
+: _PPV-SAME-TERM?  ( -- flag )
+    _PPV-ENTRY @ PPOL-SCOPE.OPERATION @ _PPV-OTHER @ PPOL-SCOPE.OPERATION @ =
+    _PPV-ENTRY @ PPOL-SCOPE.KEY _PPV-OTHER @ PPOL-SCOPE.KEY _PPV-SAME-STR? AND ;
+
+: _PPV-SCOPES?  ( -- flag )
+    PPOL-SCOPES _PPV-COUNT 0 ?DO
+        PPOL-SCOPES I _PPV-AT!
+        I PPOL-SCOPES _PPV-NTH _PPV-ENTRY !
+        _PPV-SCOPE? 0= IF 0 UNLOOP EXIT THEN
+        I 0 ?DO
+            I PPOL-SCOPES _PPV-NTH _PPV-OTHER !
+            _PPV-SAME-TERM? IF
+                _PPV-ENTRY @ PPOL-SCOPE.BINDING _PPV-OTHER @ PPOL-SCOPE.BINDING
+                    _PPV-SAME-STR? IF 0 UNLOOP UNLOOP EXIT THEN
+                _PPV-ENTRY @ PPOL-SCOPE.REVISION _PPV-OTHER @ PPOL-SCOPE.REVISION
+                    _PPV-SAME-STR?
+                _PPV-ENTRY @ PPOL-SCOPE.DIGEST _PPV-OTHER @ PPOL-SCOPE.DIGEST
+                    _PPV-SAME-STR? AND 0= IF 0 UNLOOP UNLOOP EXIT THEN
+            THEN
+        LOOP
+    LOOP
+    -1 ;
+
+\ Every operation states its reach: one narrowed by scope has a term.
+: _PPV-REACH?  ( -- flag )
+    PPOL-OPERATIONS _PPV-COUNT 0 ?DO
+        PPOL-OPERATIONS I _PPV-AT!
+        I PPOL-OPERATIONS _PPV-NTH PPOL-OP.REACH @ PPOL-REACH-SCOPED = IF
+            0 _PPV-HELD !
+            PPOL-SCOPES _PPV-COUNT 0 ?DO
+                I PPOL-SCOPES _PPV-NTH PPOL-SCOPE.OPERATION @ J = IF
+                    -1 _PPV-HELD ! LEAVE
+                THEN
+            LOOP
+            _PPV-HELD @ 0= IF 0 UNLOOP EXIT THEN
+        THEN
+    LOOP
+    -1 ;
+
 \ The principal: none, as 0 0, or a valid string.
 : _PPV-PRINCIPAL?  ( -- flag )
     PPOL-PRINCIPAL-AT -1 _PPV-AT!
@@ -494,10 +602,10 @@ VARIABLE _PPV-BOTH
     _PPV-STR-VALID? ;
 
 \ Whether RECORD's SIZE bytes are a policy record: its header and sizes,
-\ every string, every operation and preset, the members, and no entry
-\ twice where one is meant: one lend of a service to a component, one
-\ publisher for an owner, one entry for a source, one handler for an
-\ action.
+\ every string, every operation and preset, the members, no entry twice
+\ where one is meant (one lend of a service to a component, one publisher
+\ for an owner, one entry for a source, one handler for an action), the
+\ scopes, and every operation's reach stated.
 : PPOL-VALID?  ( record size -- flag )
     -1 -1 _PPV-AT!
     OVER 0= IF 2DROP 0 EXIT THEN
@@ -516,7 +624,9 @@ VARIABLE _PPV-BOTH
     PPOL-LENDS _PPV-TABLE ! -1 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     PPOL-PUBLISHERS _PPV-TABLE ! 0 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     PPOL-SOURCES _PPV-TABLE ! 0 _PPV-UNIQUE? 0= IF 0 EXIT THEN
-    _PPV-HANDLERS? DUP IF -1 -1 _PPV-AT! THEN ;
+    _PPV-HANDLERS? 0= IF 0 EXIT THEN
+    _PPV-SCOPES? 0= IF 0 EXIT THEN
+    _PPV-REACH? DUP IF -1 -1 _PPV-AT! THEN ;
 
 \ =====================================================================
 \  Building a record
@@ -563,6 +673,7 @@ VARIABLE _PPBA-E
         DROP 2DROP 2DROP 2DROP DROP -1 PPOL-S-NOMEM EXIT
     THEN
     _PPBA-E !
+    PPOL-REACH-SCOPED _PPBA-E @ PPOL-OP.REACH !
     _PPBA-E @ PPOL-OP.MAX-RESULT !
     _PPBA-E @ PPOL-OP.FLAGS !
     _PPBA-E @ PPOL-OP.EFFECTS !
@@ -593,6 +704,32 @@ VARIABLE _PPBA-P
     _PPBA-P @ AAP.DISCLOSURE-BUDGET @
         _PPBA-E @ _PPP-DISCLOSURE-BUDGET + !
     PPOL-S-OK ;
+
+\ Operation OPERATION-INDEX reaches whatever its owner allows.  An
+\ operation the builder adds is narrowed by scope until this says so.
+: PPB-REACH-ANY  ( operation-index builder -- )
+    PPOL-OPERATIONS SWAP _PPB-TABLE PPOL-OPERATIONS _PPOL-ENTRY-SIZE RTAB-NTH
+    PPOL-REACH-ANY SWAP PPOL-OP.REACH ! ;
+
+\ Adds a row of a term of operation OPERATION-INDEX: every resource the
+\ operand at KEY names lies within one of its bindings, among them the
+\ one BINDING names.  INDEX names it to PPB-SCOPE-STATE!.  The builder
+\ borrows the strings.
+: PPB-SCOPE+  ( operation-index key-a key-u binding-a binding-u builder -- index status )
+    _PPBA-B ! PPOL-SCOPES _PPBA-T !
+    _PPB-APPEND DUP 0= IF DROP 2DROP 2DROP DROP -1 PPOL-S-NOMEM EXIT THEN
+    _PPBA-E !
+    _PPBA-E @ PPOL-SCOPE.BINDING _PPOL-STR!
+    _PPBA-E @ PPOL-SCOPE.KEY _PPOL-STR!
+    _PPBA-E @ PPOL-SCOPE.OPERATION !
+    PPOL-SCOPES _PPBA-B @ _PPB-TABLE RTAB-COUNT@ 1- PPOL-S-OK ;
+
+\ Names the operand keys that carry a bound resource's domain revision
+\ and digest for scope row INDEX, each 0 0 for none.  The builder borrows
+\ the strings.
+: PPB-SCOPE-STATE!  ( revision-a revision-u digest-a digest-u index builder -- )
+    PPOL-SCOPES SWAP _PPB-TABLE PPOL-SCOPES _PPOL-ENTRY-SIZE RTAB-NTH >R
+    R@ PPOL-SCOPE.DIGEST _PPOL-STR! R> PPOL-SCOPE.REVISION _PPOL-STR! ;
 
 \ The preset SELECTOR names includes operation OPERATION-INDEX.
 : PPB-INCLUDE  ( selector operation-index builder -- status )
@@ -664,15 +801,16 @@ VARIABLE _PPE-TABLE
     _PPOL-TABLES 0 DO
         I _PPE-TABLE !
         I _PPE-B @ _PPB-TABLE RTAB-COUNT@ 0 ?DO
-            I _PPE-NTH
-            DUP _PPE-TABLE @ _PPOL-FIELD-1 _PPE-FIELD-BYTES
-            SWAP _PPE-TABLE @ _PPOL-FIELD-2 _PPE-FIELD-BYTES + +
+            _PPOL-STRING-FIELDS 0 DO
+                J _PPE-NTH _PPE-TABLE @ I _PPOL-FIELD _PPE-FIELD-BYTES +
+            LOOP
         LOOP
     LOOP ;
 
 \ Copies the string FIELD borrows into the string area and makes FIELD
-\ name it there.
+\ name it there; an empty one names none, offset 0.
 : _PPE-STRING  ( field -- )
+    DUP 8 + @ 0= IF 0 SWAP ! EXIT THEN
     DUP @ OVER 8 + @                         ( field a u )
     _PPE-STRINGS @ _PPE-TEXT @ + SWAP DUP >R MOVE
     _PPE-TEXT @ SWAP !
@@ -705,16 +843,13 @@ VARIABLE _PPE-TABLE
             DUP _PPE-RECORD @ _PPH-COUNTS + I 8 * + !
         0 ?DO
             I _PPE-NTH _PPE-AT @ _PPE-TABLE @ _PPOL-ENTRY-SIZE MOVE
-            _PPE-TABLE @ _PPOL-FIELD-1 DUP 0< IF
-                DROP
-            ELSE
-                _PPE-AT @ + _PPE-STRING
-            THEN
-            _PPE-TABLE @ _PPOL-FIELD-2 DUP 0< IF
-                DROP
-            ELSE
-                _PPE-AT @ + _PPE-STRING
-            THEN
+            _PPOL-STRING-FIELDS 0 DO
+                _PPE-TABLE @ I _PPOL-FIELD DUP 0< IF
+                    DROP
+                ELSE
+                    _PPE-AT @ + _PPE-STRING
+                THEN
+            LOOP
             _PPE-TABLE @ _PPOL-ENTRY-SIZE _PPE-AT +!
         LOOP
     LOOP

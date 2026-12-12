@@ -20506,11 +20506,11 @@ VARIABLE _ac-preset VARIABLE _ac-index
 \ development policy holds takes them all, more than the 24 a facet once
 \ held, refuses one more without changing a byte, and a run copies it.
 : _ac-capacity  ( -- )
-    CFENTRY-SIZE 112 = _ac-assert
-    CFACET-HEADER-SIZE 136 = _ac-assert
-    0 CFACET-BYTES 136 = _ac-assert
+    CFENTRY-SIZE 128 = _ac-assert
+    CFACET-HEADER-SIZE 144 = _ac-assert
+    0 CFACET-BYTES 144 = _ac-assert
     PPOL-OPERATIONS _ac-record @ PPOL-COUNT DUP _ac-ops !
-    CFACET-BYTES DUP _ac-bytes ! 3048 = _ac-assert
+    CFACET-BYTES DUP _ac-bytes ! 3472 = _ac-assert
     _ac-bytes @ 16 + ALLOCATE 0= _ac-assert _ac-capacity-store !
     _ac-bytes @ ALLOCATE 0= _ac-assert _ac-capacity-copy !
     _ac-capacity-store @ _ac-bytes @ 16 + 0xA5 FILL

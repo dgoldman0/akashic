@@ -149,7 +149,8 @@ written so, and at most what a cell holds.
 | `[[practice.offer]]` | `component`, a lens Desk offers on its launcher without opening it; `binding`, a binding of the Practice the lens opens on |
 | `[[practice.resident]]` | `component`; `roles`, the shell roles it may take: `notice`, `status`, `prompt`, `focus` |
 | `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; the numbers `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools` and `disclosure` |
-| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it |
+| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it; `scope`, `any` for an operation that reaches whatever its owner allows |
+| `[[practice.operation.scope]]` | a term of the `[[practice.operation]]` row before it: `key`, the operand it narrows; `bindings`, the bindings of the Practice every resource that operand names lies within; `revision` and `digest`, the operand keys that carry a bound resource's exact state |
 | `[[practice.lend]]` | `service`, lent beyond its own component to `component` |
 | `[[practice.publisher]]` | `owner`, a resource owner, and `component`, the one that may publish it |
 | `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
@@ -176,7 +177,17 @@ makes of a zero there:
   least 1 and at least `history-bytes`.
 
 An operation needs its `component`, `operation`, `effects` and
-`result`. Effects are `observe`, `navigate`, `mutate`, `persist`,
+`result`, and states its reach: `scope = "any"` when it reaches whatever
+its owner allows, or terms in `[[practice.operation.scope]]` tables after
+its row, which narrow it to what the Practice binds
+([practice-policy.md](practice-policy.md)). The reader refuses a row that
+states neither (`practice.operation[0].scope: missing: any, or terms in
+[[practice.operation.scope]] tables after the row`), a term with no row
+before it, and a term after a row whose scope is `any`. A term needs its
+`key` and `bindings`, at least one, each a binding the description binds,
+which the reader refuses otherwise (`practice.operation.scope[0].bindings: not a binding of this
+Practice 'away'`); its `revision` and `digest` are optional. Each binding
+of a term becomes a row of the policy's Scopes table. Effects are `observe`, `navigate`, `mutate`, `persist`,
 `destructive` and `external`, of which the policy's checks refuse the last
 two until a decision opens them. An operation whose effects are `observe`
 alone is an observation the Agent makes on its own; any other is a change a

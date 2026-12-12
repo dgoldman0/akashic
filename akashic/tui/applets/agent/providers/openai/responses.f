@@ -607,8 +607,8 @@ VARIABLE _OAIRCI-IU
             _OAIRSE-CAP !
             _OAIRSE-S @ OAIR-S.ARGS DUP CV-FREE CV-INIT
             _OAIRSE-E @ OAIEV-ARGUMENTS
-            _OAIRSE-CAP @ CAP.IN-SCHEMA @ _OAIRSE-S @ OAIR-S.ARGS
-            CAPJSON-DECODE-INPUT IF
+            _OAIRSE-CAP @ _OAIRSE-S @ OAIR-S.GATEWAY @ ATOOLG-CAP-SCHEMA
+            _OAIRSE-S @ OAIR-S.ARGS CAPJSON-DECODE-INPUT IF
                 S" Model supplied invalid tool arguments" _OAIRSE-C @
                 _OAIR-MARK-ERROR DROP 1 EXIT
             THEN

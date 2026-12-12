@@ -254,7 +254,7 @@ def test_the_record_is_checked_whole(forth):
 
     breaks = [
         "C @ 1+ C !",                                       # magic
-        "2 C 8 + !",                                        # format
+        "3 C 8 + !",                                        # format
         "C 16 + DUP @ 8 + SWAP !",                          # size field
         "1 PPOL-OPERATIONS C-COUNT +!",                     # counts
         "0 C-OP PPOL-OP.EFFECTS DUP @ CAP-E-DESTRUCTIVE OR SWAP !",
@@ -280,6 +280,8 @@ def test_the_record_is_checked_whole(forth):
         "0 PPOL-LENDS C-NTH 1 PPOL-LENDS C-NTH 32 MOVE",    # a lend twice
         "0 PPOL-HANDLERS C-NTH PPOL-HANDLER.ACTION 0 SWAP !",
         "0 C _PPH-PRINCIPAL + 8 + ! 5 C _PPH-PRINCIPAL + !",  # principal half there
+        "2 0 C-OP PPOL-OP.REACH !",                         # no such reach
+        "PPOL-REACH-SCOPED 0 C-OP PPOL-OP.REACH !",         # scoped, with no term
     ]
     program = ["T-DEV DROP T-COPY C-VALID CR"]
     for change in breaks:

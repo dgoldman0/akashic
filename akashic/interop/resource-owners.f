@@ -19,6 +19,15 @@
 \  An attach word has RACQ-ATTACH's effect:
 \    ( locator root context rreg binding result -- status )
 \
+\  The instance that publishes an owner may also name a describe word,
+\  which answers a resource's current exact state:
+\    ( locator root result -- status )
+\  It fills RESULT, a qualified locator, with LOCATOR's resource in exact
+\  mode, its domain revision, digest and projection as they stand now,
+\  and answers 0, or anything else when it cannot say.  Desk's authority
+\  service asks it for a bound resource whose operation's scope carries
+\  the resource's exact state.
+\
 \  The directory borrows each root, and grows as owners publish.  It is
 \  caller-owned and caller-serialized.
 \
@@ -35,6 +44,8 @@
 \    ROWN-E.ROOT ROWN-E.ATTACH-XT  ( entry -- a )
 \    ROWN-ATTACH     ( locator context rreg binding result directory
 \                      -- status )
+\    ROWN-DESCRIBER! ( owner-a owner-u xt instance directory -- status )
+\    ROWN-DESCRIBE   ( locator result directory -- status )
 \ =====================================================================
 
 PROVIDED akashic-interop-rowners
@@ -60,7 +71,8 @@ _ROWN-E-OWNER QLOC-OWNER-MAX + CONSTANT _ROWN-E-ROOT
 _ROWN-E-ROOT 8 + CONSTANT _ROWN-E-ATTACH
 _ROWN-E-ATTACH 8 + CONSTANT _ROWN-E-ID
 _ROWN-E-ID 8 + CONSTANT _ROWN-E-GENERATION
-_ROWN-E-GENERATION 8 + CONSTANT _ROWN-E-SIZE
+_ROWN-E-GENERATION 8 + CONSTANT _ROWN-E-DESCRIBE  ( holds: xt( locator root result -- status ) )
+_ROWN-E-DESCRIBE 8 + CONSTANT _ROWN-E-SIZE
 
 : ROWN-E.ROOT       ( entry -- a ) _ROWN-E-ROOT + ;
 : ROWN-E.ATTACH-XT  ( entry -- a ) _ROWN-E-ATTACH + ;
@@ -146,6 +158,7 @@ VARIABLE _RWP-INST
         R@ _ROWN-E-SIZE RTAB-RESERVE IF R> DROP ROWN-S-NOMEM EXIT THEN
         R@ ROWN-COUNT@ R@ _ROWN-E-SIZE RTAB-INSERT
         _RWP-U @ OVER ! _RWP-A @ OVER _ROWN-E-OWNER + _RWP-U @ MOVE
+        0 OVER _ROWN-E-DESCRIBE + !
     THEN                                        ( entry )
     _RWP-ROOT @ OVER ROWN-E.ROOT !
     _RWP-XT @ OVER ROWN-E.ATTACH-XT !
@@ -173,3 +186,28 @@ VARIABLE _RWA-ROOT  VARIABLE _RWA-XT
     DUP ROWN-E.ROOT @ _RWA-ROOT ! ROWN-E.ATTACH-XT @ _RWA-XT !
     >R >R >R >R _RWA-ROOT @ R> R> R> R>
     _RWA-XT @ EXECUTE ;
+
+\ Names XT as the describe word of owner id OWNER, which INSTANCE
+\ publishes: NOT-FOUND when no publication of it stands, TAKEN when
+\ another instance's does.
+VARIABLE _RWS-XT  VARIABLE _RWS-INST
+
+: ROWN-DESCRIBER!  ( owner-a owner-u xt instance directory -- status )
+    >R _RWS-INST ! _RWS-XT !
+    R@ 0= _RWS-INST @ 0= OR IF 2DROP R> DROP ROWN-S-INVALID EXIT THEN
+    R@ ROWN-FIND ?DUP 0= IF R> DROP ROWN-S-NOT-FOUND EXIT THEN
+    _RWS-INST @ OVER _ROWN-BY? 0= IF DROP R> DROP ROWN-S-TAKEN EXIT THEN
+    _RWS-XT @ SWAP _ROWN-E-DESCRIBE + ! R> DROP ROWN-S-OK ;
+
+VARIABLE _RWD-ROOT
+
+\ Fills RESULT with the current exact state of the resource LOCATOR
+\ names, through the describe word of its owner's publication: the
+\ word's answer, or NOT-FOUND when no publication of the owner stands or
+\ it names no describe word.
+: ROWN-DESCRIBE  ( locator result directory -- status )
+    2 PICK QLOC-VALID? 0= IF 2DROP DROP ROWN-S-INVALID EXIT THEN
+    2 PICK QLOC-OWNER$ ROT ROWN-FIND ?DUP 0= IF 2DROP ROWN-S-NOT-FOUND EXIT THEN
+    DUP _ROWN-E-DESCRIBE + @ ?DUP 0= IF DROP 2DROP ROWN-S-NOT-FOUND EXIT THEN
+    SWAP ROWN-E.ROOT @ _RWD-ROOT !               ( locator result xt )
+    >R _RWD-ROOT @ SWAP R> EXECUTE ;

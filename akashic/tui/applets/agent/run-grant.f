@@ -4,10 +4,14 @@
 \  The request bus lets an Agent principal's request through only with
 \  a one-use grant bound to that exact request (interop/authority.f).
 \  AGRANT-ISSUE issues one into the request's handle from the run that
-\  makes it: the run's Mandate must be active, and its facet must allow
-\  the request's operation on its target with the flags asked for.  A
-\  grant issued on the Mandate's say alone is only for observing; a
-\  reviewed commit must fall in the Mandate's commit window.  A grant
+\  makes it: the run's Mandate must be active, its facet must allow the
+\  request's operation on its target with the flags asked for, and the
+\  request's sealed operands must lie within that facet entry's scope
+\  (CFENTRY-SCOPE-ALLOWS?), else the grant is refused with a scope error
+\  the run's transcript records.  The bus consumes the grant only for
+\  the operands it was issued for, so nothing changes them after the
+\  check.  A grant issued on the Mandate's say alone is only for
+\  observing; a reviewed commit must fall in the Mandate's commit window.  A grant
 \  lasts a minute, and never past the run's deadline.  A request made
 \  with no run gets its grant without those checks.
 \
@@ -31,6 +35,11 @@ VARIABLE _AGI-AUTH
 VARIABLE _AGI-REQ
 VARIABLE _AGI-RUN
 VARIABLE _AGI-EXPIRES
+VARIABLE _AGI-ENTRY
+
+\ What a refused request says when an operand lies outside its scope.
+: AGRANT-SCOPE-ERROR$  ( -- a u )
+    S" An operand lies outside what the Practice binds for this operation." ;
 
 GUARD _agrant-guard
 
@@ -42,7 +51,12 @@ GUARD _agrant-guard
         AMRUN-ACTIVE? 0= IF CBUS-S-DENIED EXIT THEN
         _AGI-REQ @ CBR.TARGET-ID @ _AGI-REQ @ CBR.TARGET-GEN @
         _AGI-REQ @ CBR.CAP @ _AGI-FACET-FLAGS @ _AGI-RUN @
-        AMRUN-OP? 0= IF CBUS-S-DENIED EXIT THEN
+        AMRUN-OP? DUP 0= IF DROP CBUS-S-DENIED EXIT THEN _AGI-ENTRY !
+        _AGI-REQ @ CBR.ARGS _AGI-REQ @ CBR.CAP @ CAP.IN-SCHEMA @
+        _AGI-ENTRY @ _AGI-RUN @ AMRUN.FACET CFENTRY-SCOPE-ALLOWS? 0= IF
+            AGRANT-SCOPE-ERROR$ CBUS-S-DENIED _AGI-REQ @ CBR-ERROR!
+            CBUS-S-DENIED EXIT
+        THEN
         _AGI-GRANT-FLAGS @ AGR-F-MANDATE-AUTO = IF
             _AGI-REQ @ CBR.CAP @ CAP.EFFECTS @ CAP-E-OBSERVE <>
             IF CBUS-S-DENIED EXIT THEN

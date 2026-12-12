@@ -118,8 +118,9 @@ REQUIRE ../text/utf8.f
 10 CONSTANT _PEN-T-HANDLER       \ [[practice.dispatch.handler]]
 11 CONSTANT _PEN-T-PLACES        \ [practice.places]
 12 CONSTANT _PEN-T-BINDING       \ [[practice.binding]]
+13 CONSTANT _PEN-T-SCOPE         \ [[practice.operation.scope]]
 \ One more than the last table.
-13 CONSTANT _PEN-T-END
+14 CONSTANT _PEN-T-END
 
 \ A table's name, or 0 0 past the last.
 : _PEN-T-NAME$  ( table -- a u )
@@ -136,6 +137,7 @@ REQUIRE ../text/utf8.f
         _PEN-T-HANDLER OF S" practice.dispatch.handler" ENDOF
         _PEN-T-PLACES OF S" practice.places" ENDOF
         _PEN-T-BINDING OF S" practice.binding" ENDOF
+        _PEN-T-SCOPE OF S" practice.operation.scope" ENDOF
         >R 0 0 R>
     ENDCASE ;
 
@@ -169,6 +171,7 @@ REQUIRE ../text/utf8.f
 12 CONSTANT _PEN-K-BUDGET       \ a positive number, or any for no bound
 13 CONSTANT _PEN-K-ACCESS       \ read-only or writable
 14 CONSTANT _PEN-K-LIST         \ an array of strings, read at the row's end
+15 CONSTANT _PEN-K-REACH        \ any: whatever the operation's owner allows
 
 \ Each table's keys, by the slot its value takes in the row: the key's
 \ name and what its value is, or 0 0 0 past the last.
@@ -214,6 +217,9 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 R>
     ENDCASE ;
 
+\ An operation, and its reach: scope = "any" for whatever its owner
+\ allows, or the terms of the [[practice.operation.scope]] tables after
+\ its row.
 : _PEN-KEYS-OPERATION  ( slot -- a u kind )
     CASE
         0 OF S" component" _PEN-K-STRING ENDOF
@@ -221,6 +227,19 @@ REQUIRE ../text/utf8.f
         2 OF S" effects" _PEN-K-EFFECTS ENDOF
         3 OF S" result" _PEN-K-RESULT ENDOF
         4 OF S" presets" _PEN-K-PRESETS ENDOF
+        5 OF S" scope" _PEN-K-REACH ENDOF
+        >R 0 0 0 R>
+    ENDCASE ;
+
+\ A term of the operation row before it: every resource the operand at
+\ key names lies within one of the bindings named, and the keys of the
+\ operands that carry a bound resource's domain revision and digest.
+: _PEN-KEYS-SCOPE  ( slot -- a u kind )
+    CASE
+        0 OF S" key" _PEN-K-STRING ENDOF
+        1 OF S" bindings" _PEN-K-LIST ENDOF
+        2 OF S" revision" _PEN-K-STRING ENDOF
+        3 OF S" digest" _PEN-K-STRING ENDOF
         >R 0 0 0 R>
     ENDCASE ;
 
@@ -294,6 +313,7 @@ REQUIRE ../text/utf8.f
         _PEN-T-HANDLER OF _PEN-KEYS-HANDLER ENDOF
         _PEN-T-PLACES OF _PEN-KEYS-PLACES ENDOF
         _PEN-T-BINDING OF _PEN-KEYS-BINDING ENDOF
+        _PEN-T-SCOPE OF _PEN-KEYS-SCOPE ENDOF
         >R DROP 0 0 0 R>
     ENDCASE ;
 
@@ -313,6 +333,8 @@ REQUIRE ../text/utf8.f
         _PEN-T-HANDLER OF 3 ENDOF
         \ name and label
         _PEN-T-BINDING OF 3 ENDOF
+        \ key and bindings
+        _PEN-T-SCOPE OF 3 ENDOF
         >R 0 R>
     ENDCASE ;
 
@@ -331,6 +353,7 @@ REQUIRE ../text/utf8.f
 7 CONSTANT _PEN-V-ACTION        \ the scheduled-action catalog's names
 8 CONSTANT _PEN-V-BUDGET
 9 CONSTANT _PEN-V-ACCESS
+10 CONSTANT _PEN-V-REACH
 
 : _PEN-ROLES-OF  ( i -- a u value flag )
     CASE
@@ -393,6 +416,13 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 0 R>
     ENDCASE ;
 
+\ An operation's reach when it has no terms.
+: _PEN-REACHES-OF  ( i -- a u value flag )
+    CASE
+        0 OF S" any" PPOL-REACH-ANY -1 ENDOF
+        >R 0 0 0 0 R>
+    ENDCASE ;
+
 \ The most a bound place allows, or what a grant gives.
 : _PEN-ACCESSES-OF  ( i -- a u value flag )
     CASE
@@ -411,6 +441,7 @@ REQUIRE ../text/utf8.f
         _PEN-V-BOUND OF _PEN-BOUNDS-OF ENDOF
         _PEN-V-BUDGET OF _PEN-BUDGETS-OF ENDOF
         _PEN-V-ACCESS OF _PEN-ACCESSES-OF ENDOF
+        _PEN-V-REACH OF _PEN-REACHES-OF ENDOF
         >R DROP 0 0 0 0 R>
     ENDCASE ;
 
@@ -450,6 +481,7 @@ VARIABLE _PEN-VOCAB
         _PEN-V-SELECTOR OF S" not one of the Agent's presets" ENDOF
         _PEN-V-ACTION OF S" not an action of the scheduled-action catalog" ENDOF
         _PEN-V-ACCESS OF S" not an access: read-only or writable" ENDOF
+        _PEN-V-REACH OF S" not a reach: any, or terms in [[practice.operation.scope]] tables" ENDOF
         >R S" not a word this key takes" R>
     ENDCASE ;
 
@@ -497,6 +529,14 @@ CREATE _PEN-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 \ the membership names that row.
 CREATE _PEN-MEMBERS RTAB-SIZE ALLOT
 16 CONSTANT _PEN-MEMBER-SIZE
+
+\ Each operation row's reach as the reader found it: 0 none yet, 1 any,
+\ 2 terms; and each scope row the policy's builder holds, in its order:
+\ the [[practice.operation.scope]] row it came from.
+CREATE _PEN-REACHES RTAB-SIZE ALLOT
+CREATE _PEN-SCOPE-ROWS RTAB-SIZE ALLOT
+: _PEN-REACH  ( operation -- a ) _PEN-REACHES 8 RTAB-NTH ;
+: _PEN-SCOPE-ROW  ( scope -- row ) _PEN-SCOPE-ROWS 8 RTAB-NTH @ ;
 
 \ Each lens the manifest's builder holds, in its order: the table and
 \ the row it came from, so a refusal of the lens names that row.
@@ -740,6 +780,7 @@ VARIABLE _PEN-MASK
         _PEN-K-PRESETS OF _PEN-V-SELECTOR _PEN-SET 0 SWAP ENDOF
         _PEN-K-SOURCES OF _PEN-SOURCES 0 0 ROT ENDOF
         _PEN-K-ACCESS OF _PEN-V-ACCESS _PEN-ONE 0 SWAP ENDOF
+        _PEN-K-REACH OF _PEN-V-REACH _PEN-ONE 0 SWAP ENDOF
         _PEN-K-LIST OF _PEN-LIST-AT ENDOF
         >R 2DROP 0 0 0 R>
     ENDCASE ;
@@ -853,6 +894,12 @@ VARIABLE _PEN-OPERATION
     _PEN-MEMBERS RTAB-COUNT@ _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-INSERT
     TUCK 8 + ! _PEN-INDEX @ SWAP ! ;
 
+\ Notes the reach of the operation row just added: 1 for any, else 0
+\ until a term follows.
+: _PEN-REACH+  ( reach -- )
+    _PEN-REACHES 8 RTAB-RESERVE IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-REACHES RTAB-COUNT@ _PEN-REACHES 8 RTAB-INSERT ! ;
+
 \ An operation that only observes is one the Agent makes on its own; one
 \ that navigates, mutates or persists is a change a person reviews.
 : _PEN-END-OPERATION  ( -- )
@@ -861,6 +908,8 @@ VARIABLE _PEN-OPERATION
     3 _PEN-VAL@ _PEN-POLICY-B PPB-OPERATION+
     IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
     _PEN-OPERATION !
+    5 _PEN-SET? IF _PEN-OPERATION @ _PEN-POLICY-B PPB-REACH-ANY 1 ELSE 0 THEN
+    _PEN-REACH+ _PEN-STATUS @ IF EXIT THEN
     4 _PEN-VAL@ 0 BEGIN OVER WHILE                ( mask selector )
         OVER 1 AND IF DUP _PEN-MEMBER+ THEN
         SWAP 1 RSHIFT SWAP 1+
@@ -876,12 +925,12 @@ VARIABLE _PEN-OPERATION
 : _PEN-END-HANDLER  ( -- )
     0 _PEN-VAL@ 1 _PEN-STR@ _PEN-POLICY-B PPB-HANDLER+ _PEN-ADDED ;
 
-\ Bindings.
-
 \ Names the key in SLOT of the table being read as the one a refusal is
 \ about.
 : _PEN-KEY-AT  ( slot -- )
     _PEN-TABLE @ _PEN-KEY-OF DROP _PEN-KEY-U ! _PEN-KEY-A ! ;
+
+\ Bindings.
 
 \ Notes that the entry the binding record's builder last added to TABLE
 \ came from key SLOT of the row being read, or the row itself for -1.
@@ -903,6 +952,38 @@ VARIABLE _PEN-LIST-XT  ( holds: xt( a u -- ) )
         TOML-NEXT DROP
     REPEAT
     2DROP ;
+
+\ Scope terms.
+
+VARIABLE _PEN-TERM-N          \ the bindings the term names
+
+\ Adds a row of the term being read for the binding A U names.
+: _PEN-SCOPE-BINDING  ( a u -- )
+    2DUP PLACE-NAME-VALID? 0= IF
+        S" not a binding's name: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    1 _PEN-TERM-N +!
+    _PEN-SCOPE-ROWS 8 RTAB-RESERVE IF 2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    >R >R _PEN-OPERATION @ 0 _PEN-STR@ R> R> _PEN-POLICY-B PPB-SCOPE+
+    IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    >R 2 _PEN-SET? IF 2 _PEN-STR@ ELSE 0 0 THEN
+    3 _PEN-SET? IF 3 _PEN-STR@ ELSE 0 0 THEN R> _PEN-POLICY-B PPB-SCOPE-STATE!
+    _PEN-INDEX @ _PEN-SCOPE-ROWS RTAB-COUNT@ _PEN-SCOPE-ROWS 8 RTAB-INSERT ! ;
+
+\ A term of the last operation row: an operand key and the bindings it
+\ lies within, one row of the policy's Scopes table for each.
+: _PEN-END-SCOPE  ( -- )
+    _PEN-T-OPERATION _PEN-ROWS @ 0= IF
+        S" a term belongs to the [[practice.operation]] row before it" _PEN-REFUSE EXIT
+    THEN
+    _PEN-OPERATION @ _PEN-REACH @ 1 = IF
+        S" an operation whose scope is any has no terms" _PEN-REFUSE EXIT
+    THEN
+    0 _PEN-TERM-N !
+    1 ['] _PEN-SCOPE-BINDING _PEN-EACH _PEN-STATUS @ IF EXIT THEN
+    _PEN-TERM-N @ 0= IF S" a term names at least one binding" _PEN-REFUSE EXIT THEN
+    2 _PEN-OPERATION @ _PEN-REACH ! ;
 
 VARIABLE _PEN-GRANT-PLACE    \ a bound place's index, or PBND-DEFAULT
 VARIABLE _PEN-GRANT-ACCESS
@@ -1051,6 +1132,7 @@ VARIABLE _PEN-BINDING-TABLE  \ and its table
         _PEN-T-HANDLER OF _PEN-END-HANDLER ENDOF
         _PEN-T-PLACES OF _PEN-END-PLACES ENDOF
         _PEN-T-BINDING OF _PEN-END-BINDING ENDOF
+        _PEN-T-SCOPE OF _PEN-END-SCOPE ENDOF
     ENDCASE ;
 
 \ =====================================================================
@@ -1158,6 +1240,7 @@ VARIABLE _PEN-NAME-U
             -1 _PEN-INDEX ! S" sources" _PEN-KEY-U ! _PEN-KEY-A ! _PEN-T-DISPATCH
         ENDOF
         PPOL-HANDLERS OF _PEN-T-HANDLER ENDOF
+        PPOL-SCOPES OF _PEN-INDEX @ _PEN-SCOPE-ROW _PEN-INDEX ! _PEN-T-SCOPE ENDOF
         >R -1 _PEN-INDEX ! _PEN-T-NONE R>
     ENDCASE
     _PEN-TABLE !
@@ -1227,6 +1310,32 @@ VARIABLE _PEN-BINDINGS        \ the binding record to write, or 0 for none
     LOOP
     -1 ;
 
+\ Whether every operation row states its reach, scope = "any" or terms;
+\ else the refusal names the first row without.
+: _PEN-REACHES?  ( -- ok? )
+    _PEN-REACHES RTAB-COUNT@ 0 ?DO
+        I _PEN-REACH @ 0= IF
+            _PEN-T-OPERATION _PEN-TABLE ! I _PEN-INDEX ! S" scope" _PEN-KEY-U ! _PEN-KEY-A !
+            S" missing: any, or terms in [[practice.operation.scope]] tables after the row"
+            _PEN-REFUSE 0 UNLOOP EXIT
+        THEN
+    LOOP
+    -1 ;
+
+\ Whether every binding a term names is a binding of the description;
+\ else the refusal names the first term's bindings.
+: _PEN-TERM-BINDINGS?  ( -- ok? )
+    PPOL-SCOPES _PEN-POLICY @ PPOL-COUNT 0 ?DO
+        I PPOL-SCOPES _PEN-POLICY @ PPOL-ENTRY PPOL-SCOPE.BINDING _PEN-POLICY @ PPOL-STR
+        2DUP _PEN-TRIAL @ ?DUP IF PBND-FIND NIP ELSE 2DROP -1 THEN
+        0< IF
+            _PEN-T-SCOPE _PEN-TABLE ! I _PEN-SCOPE-ROW _PEN-INDEX ! 1 _PEN-KEY-AT
+            S" not a binding of this Practice" _PEN-REFUSE-NAMED 0 UNLOOP EXIT
+        THEN
+        2DROP
+    LOOP
+    -1 ;
+
 \ Whether the import of each resource binding names a place the
 \ description binds; else the refusal names the first row's import.
 : _PEN-IMPORTS?  ( -- ok? )
@@ -1277,6 +1386,7 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
 : _PEN-CHECK  ( -- status )
     0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-TRIAL ! 0 _PEN-BINDINGS !
     _PEN-STATUS @ ?DUP IF EXIT THEN
+    _PEN-REACHES? 0= IF _PEN-STATUS @ EXIT THEN
     _PEN-POLICY-B PPB-BUILD ?DUP IF
         NIP NIP PPOL-S-NOMEM = IF
             PENROLL-S-NOMEM
@@ -1308,6 +1418,7 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
         DROP _PEN-BINDS? IF _PEN-TRIAL ! ELSE PBND-FREE THEN
     THEN
     _PEN-LENS-BINDINGS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
+    _PEN-TERM-BINDINGS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
     _PEN-IMPORTS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
     PENROLL-S-OK ;
 
@@ -1345,6 +1456,7 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
     _PEN-MEMBERS RTAB-SIZE 0 FILL _PEN-LENSES RTAB-SIZE 0 FILL
     _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * 0 FILL
     _PEN-PENDING RTAB-SIZE 0 FILL
+    _PEN-REACHES RTAB-SIZE 0 FILL _PEN-SCOPE-ROWS RTAB-SIZE 0 FILL
     0 _PEN-ARENA ! 0 _PEN-ARENA-AT !
     0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-TRIAL ! 0 _PEN-BINDINGS !
     TOML-ABORT-ON-ERROR @ >R 0 TOML-ABORT-ON-ERROR !
@@ -1361,6 +1473,7 @@ VARIABLE _PEN-BOUND           \ the set of the bound places enrollment took
     _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-FREE _PEN-LENSES _PEN-LENS-SIZE RTAB-FREE
     PBND-ROLES 1+ 0 DO I _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-FREE LOOP
     _PEN-PENDING _PEN-PENDING-SIZE RTAB-FREE
+    _PEN-REACHES 8 RTAB-FREE _PEN-SCOPE-ROWS 8 RTAB-FREE
     _PEN-ARENA @ ?DUP IF FREE THEN 0 _PEN-ARENA !
     _PEN-TRIAL @ PBND-FREE 0 _PEN-TRIAL !
     _PEN-BOUND @ ?DUP IF PLSET-FREE THEN 0 _PEN-BOUND ! ;
