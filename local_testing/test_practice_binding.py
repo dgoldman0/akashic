@@ -211,27 +211,33 @@ def test_each_place_gives_the_access_its_grants_say(forth):
 def test_a_view_reads_the_record_and_each_bindings_state(forth):
     """The view Desk lends components: empty, it binds nothing; set, it
     reads the record and each place binding's status and flags, and a
-    resource's state is none."""
+    resource's state is none.  A binding the view does not hold, in an
+    empty view, past its table's count or in a table that holds no
+    bindings, answers VFS-E-INVALID."""
 
     rows = numbers(forth, [
-        "T-FULL DROP CR",
+        "T-FULL DROP VFS-E-INVALID . CR",
         "VW PBVIEW-INIT VW PBVIEW-VALID? . VW PBVIEW-RECORD . "
         "PBND-PLACES 0 VW PBVIEW-STATE . . 0 PBVIEW-VALID? . CR",
         "ST PBND-STATE-SIZE 2 * 0 FILL 7 ST PBND-STATE-SIZE + PBND-STATE.STATUS ! "
         "PBND-STATE-F-MADE ST PBND-STATE.FLAGS ! R @ ST VW PBVIEW-SET "
         "VW PBVIEW-RECORD R @ = . PBND-PLACES 0 VW PBVIEW-STATE . . "
         "PBND-PLACES 1 VW PBVIEW-STATE . . PBND-RESOURCES 0 VW PBVIEW-STATE . . CR",
+        "PBND-PLACES 2 VW PBVIEW-STATE . . PBND-PLACES -1 VW PBVIEW-STATE . . "
+        "PBND-RESOURCES 2 VW PBVIEW-STATE . . PBND-GRANTS 0 VW PBVIEW-STATE . . CR",
         # Resources by owner: both are org.test.owner's.
         'S" org.test.owner" 0 R @ PBND-OWNER-NEXT DUP . SWAP . '
         'S" org.test.owner" ROT R @ PBND-OWNER-NEXT DUP . SWAP . '
         'S" org.test.owner" ROT R @ PBND-OWNER-NEXT . . '
         'S" org.test.nobody" 0 R @ PBND-OWNER-NEXT . . CR',
     ])
-    assert rows[1] == [-1, 0, 0, 0, 0]
+    invalid = rows[0][-1]
+    assert rows[1] == [-1, 0, 0, invalid, 0]
     # Flags then status: docs made again, site with reason 7, the corpus
     # none.
     assert rows[2] == [-1, MADE, 0, 0, 7, 0, 0]
-    assert rows[3] == [1, 0, 2, 1, -1, -1, -1, -1]
+    assert rows[3] == [0, invalid] * 4
+    assert rows[4] == [1, 0, 2, 1, -1, -1, -1, -1]
 
 
 def test_a_resource_gives_back_the_locator_its_owner_realized(forth):

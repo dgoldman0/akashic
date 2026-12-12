@@ -20,6 +20,20 @@ head pins the description and its records, and a new revision of the same
 identity for another description or for records the head does not pin
 under the same one, enrolls a blank home and refuses a damaged one; and
 PENROLL-REPORT says each outcome in one line.
+
+Bound resources are realized by a test owner, org.test.owner, whose
+realize word the suite's component org.test.realizer registers
+(runtime/practice-realize.f).  The suite checks that enrollment takes each
+bound place first, making a writable folder that is not there and refusing a
+read-only one; that it then asks the owner to realize each resource under
+the head's identity, in the home of the component's stores, with the place
+and path its seed imports, and keeps the locator it answers; that an
+owner's refusal or an answer of another owner's locator is refused, naming
+the binding, before any record is written; that PENROLL-READ, which writes
+nothing, refuses a description that binds a resource; and that an update
+keeps the locator of a binding the Practice holds, so its seed runs once,
+realizes a new one, drops one the description dropped, and refuses a name
+whose owner, kind or folder changed, naming both of its definitions.
 """
 
 from __future__ import annotations
@@ -48,6 +62,47 @@ CREATE HD2-RAW PHEAD-SIZE 7 + ALLOT  HD2-RAW 7 + -8 AND CONSTANT HD2
 CREATE PS-RAW PRECVFS-SIZE 7 + ALLOT  PS-RAW 7 + -8 AND CONSTANT PS
 CREATE SUM 32 ALLOT
 CREATE PF-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PF-RAW 7 + -8 AND CONSTANT PF
+\ The read-only place the bindings below name is there; the writable ones
+\ are made by enrollment.
+S" site" TV @ VFS-MKDIR DROP
+\ The test owner, org.test.owner, which the component org.test.realizer
+\ runs.  Its realize word names each resource from the Practice's identity
+\ and the binding's name, notes the place and path its seed imports and
+\ how often it was asked, and answers by T-RZ-MODE: 0 its locator, 1 a
+\ refusal, 2 a locator of another owner.
+VARIABLE T-RZ-CALLS  VARIABLE T-RZ-MODE
+CREATE T-RZ-PLACE 64 ALLOT  VARIABLE T-RZ-PLACE-U
+CREATE T-RZ-PATH 64 ALLOT  VARIABLE T-RZ-PATH-U
+CREATE T-NAME 64 ALLOT
+CREATE T-RZ-REF-RAW RREF-SIZE 7 + ALLOT  T-RZ-REF-RAW 7 + -8 AND CONSTANT T-RZ-REF
+CREATE T-RZ-ID 32 ALLOT
+CREATE T-LOC-RAW QLOC-SIZE 7 + ALLOT  T-LOC-RAW 7 + -8 AND CONSTANT T-LOC
+CREATE T-LOC2-RAW QLOC-SIZE 7 + ALLOT  T-LOC2-RAW 7 + -8 AND CONSTANT T-LOC2
+: T-RZ-COMPONENT$  ( -- a u ) S" org.test.realizer" ;
+: T-RZ-WHY$  ( -- a u ) S" the test owner says no" ;
+: T-RZ-OTHER$  ( -- a u ) S" org.test.other" ;
+\ The identity the test owner gives a resource: SHA3-256 of the Practice's
+\ identity and the binding's name, at T-RZ-ID.
+: T-RZ-NAME  ( id name-a name-u -- )
+    ROT SHA3-256-BEGIN RID-SIZE SHA3-256-ADD SHA3-256-ADD T-RZ-ID SHA3-256-END ;
+: T-REALIZE  ( request -- status )
+    1 T-RZ-CALLS +!
+    DUP PRQ.IMPORT @ ?DUP IF PLACE-NAME ELSE 0 0 THEN DUP T-RZ-PLACE-U ! T-RZ-PLACE SWAP MOVE
+    DUP PRQ-PATH$ DUP T-RZ-PATH-U ! T-RZ-PATH SWAP MOVE
+    T-RZ-MODE @ 1 = IF T-RZ-WHY$ ROT PRQ-WHY! PREALIZE-S-REFUSED EXIT THEN
+    T-RZ-REF RREF-INIT
+    DUP PRQ.ID @ OVER PRQ-NAME$ T-RZ-NAME T-RZ-ID T-RZ-REF RREF.ID RID-COPY
+    T-RZ-MODE @ 2 = IF T-RZ-OTHER$ ELSE DUP PRQ-OWNER$ THEN
+    T-RZ-REF 3 PICK PRQ.LOCATOR QLOC-IDENTITY! NIP ;
+T-RZ-COMPONENT$ ' T-REALIZE PREALIZE-REGISTER
+\ Resource INDEX of RB: its owner, mode, and whether its identity is what
+\ the test owner gives the binding NAME under the head HD.  The name is
+\ copied first, since SHA3-256-ADD refuses an interpret-mode string.
+: T-RESOURCE  ( index name-a name-u -- )
+    >R T-NAME R@ MOVE HD PHEAD.ID T-NAME R> T-RZ-NAME
+    RB @ T-LOC PBND-QLOC! .
+    T-LOC QLOC-OWNER$ TYPE SPACE T-LOC QLOC.MODE @ .
+    T-LOC QLOC.REF RREF.ID T-RZ-ID RID= . CR ;
 \ Reads a description: its status and, refused, what it says.
 : T-READ  ( a u -- )
     PENROLL-READ DUP . DUP PENROLL-S-REFUSED = IF PENROLL-WHY$ TYPE THEN CR
@@ -566,8 +621,18 @@ def test_bindings_read_into_the_binding_record(forth):
          "practice.binding[0]: a binding is a place or a resource, not both"),
         ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\n'
          'owner = "org.akashic.library"\ncomponent = "org.akashic.library.applet"\n',
-         "practice.binding[0].owner: no component of this image realizes a resource of this "
-         "owner 'org.akashic.library'"),
+         "practice.binding[0].component: no realize word of this component is in the image "
+         "'org.akashic.library.applet'"),
+        ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\n'
+         'owner = "' + "o" * 65 + '"\ncomponent = "org.test.realizer"\n',
+         "practice.binding[0].owner: not an owner's id: UTF-8 text of at most 64 bytes '"
+         + "o" * 65 + "'"),
+        ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\n'
+         'owner = "org.test.owner"\ncomponent = "org.test.realizer"\nimport = "sources"\n',
+         "practice.binding[0].import: not a locator in a place: vfs://<binding>/<path> "
+         "'sources'"),
+        (PLACE + 'import = "vfs://docs/a.txt"\n',
+         "practice.binding[0].import: a bound resource's seed imports, a place does not"),
         ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\nowner = "o"\n',
          "practice.binding[0].component: missing"),
         ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\nowner = "o"\n'
@@ -681,3 +746,166 @@ def test_a_lens_opens_on_a_binding_of_the_practice(forth):
 )
 def test_the_reader_names_a_lens_binding_it_refuses(forth, text, said):
     assert read(forth, text) == f"{REFUSED} {said}"
+
+
+# A place the Practice binds, whose folder enrollment makes, and a resource
+# of the test owner whose seed imports a file of that place.
+REALIZED = """
+[[practice.binding]]
+name = "src"
+label = "Sources"
+volume = "tv"
+folder = "/src-t"
+access = "writable"
+
+[[practice.binding]]
+name = "corpus"
+label = "Corpus"
+owner = "org.test.owner"
+component = "org.test.realizer"
+roles = ["corpus"]
+import = "vfs://src/notes.txt"
+"""
+
+# A second resource, added by an update.
+EXTRA = """
+[[practice.binding]]
+name = "extra"
+label = "Extra"
+owner = "org.test.owner"
+component = "org.test.realizer"
+"""
+
+
+def test_a_resource_is_realized_when_the_practice_is_enrolled(forth):
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("RZ", REALIZED).splitlines(),
+        'S" /src-t" T-RM 0 T-RZ-CALLS ! 0 T-RZ-MODE !',
+        "T-CLEAN RZ RZ-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT T-SLOTS",
+        # The owner was asked once, with the place its seed imports from and
+        # the path in it; the place's folder was made first.
+        'T-RZ-CALLS @ . T-RZ-PLACE T-RZ-PLACE-U @ TYPE SPACE T-RZ-PATH T-RZ-PATH-U @ TYPE '
+        'SPACE S" /src-t" T-THERE? . CR',
+        # The record keeps the locator the owner answered, which the head pins.
+        "T-HEAD . T-PINNED",
+        "T-HOMESET PLSET-HOME PS PBNDVFS-INIT DROP HD PHEAD.BINDING-ROOT PS PRECVFS-LOAD . "
+        "PS PRECVFS-RECORD RB ! T-BCOUNTS CR",
+        '0 S" corpus" T-RESOURCE',
+        'S" corpus" 0 RB @ PBND-ROLE-NEXT . . . 0 RB ! PS PRECVFS-CLOSE CR',
+    ])
+    assert rows[0] == f"{OK} PRACTICE ENROLLED"
+    assert rows[1].split() == ["-1", "-1", "-1", "0", "-1", "0", "-1", "0"]
+    assert rows[2].split() == ["1", "src", "/notes.txt", "-1"]
+    assert rows[3].split() == ["0", "0", "0", "0"]
+    assert rows[4].split() == ["0", "1", "0", "1", "1"]
+    # The owner's locator: an identity locator of org.test.owner, mode 1,
+    # whose resource the owner named from the head's identity.
+    assert rows[5].split() == ["0", "org.test.owner", "1", "-1"]
+    assert rows[6].split() == ["1", "0", "2"]
+
+
+def test_a_read_realizes_nothing(forth):
+    """PENROLL-READ writes nothing, so it refuses a description that binds
+    a resource, and asks no owner."""
+
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("RZR", REALIZED).splitlines(),
+        "0 T-RZ-CALLS ! RZR RZR-u T-READ T-RZ-CALLS @ . CR",
+    ])
+    assert rows[0] == (
+        f"{REFUSED} practice.binding[1]: a bound resource is realized only when the "
+        "Practice is enrolled 'corpus'"
+    )
+    assert rows[1] == "0"
+
+
+@pytest.mark.parametrize(
+    ("mode", "text", "said"),
+    [
+        (1, REALIZED, "practice.binding[1]: its owner refuses to realize it 'corpus': "
+                      "the test owner says no"),
+        (2, REALIZED, "practice.binding[1]: its owner's answer is not a locator of the "
+                      "binding's owner 'corpus'"),
+        (0, REALIZED.replace('"vfs://src/notes.txt"', '"vfs://nowhere/notes.txt"'),
+         "practice.binding[1].import: not a place this Practice binds 'nowhere'"),
+        (0, REALIZED.replace('"vfs://src/notes.txt"', '"vfs://corpus/notes.txt"'),
+         "practice.binding[1].import: not a place this Practice binds 'corpus'"),
+        (0, '[[practice.binding]]\nname = "lib"\nlabel = "Library"\nvolume = "tv"\n'
+            'folder = "/lib-t"\naccess = "read-only"\n',
+         "practice.binding[0]: its read-only folder is not on its volume 'lib'"),
+    ],
+)
+def test_enrollment_refuses_what_it_cannot_realize(forth, mode, text, said):
+    """A refusal comes before any record or head is written."""
+
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("RZB", text).splitlines(),
+        f"T-CLEAN {mode} T-RZ-MODE ! RZB RZB-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT "
+        "T-SLOTS 0 T-RZ-MODE !",
+    ])
+    assert rows[0] == f"{REFUSED} PRACTICE REFUSED {said}"
+    assert rows[1].split() == ["0"] * 8
+
+
+def test_an_update_keeps_what_the_practice_binds(forth):
+    owner_changed = REALIZED.replace('owner = "org.test.owner"', 'owner = "org.test.other"')
+    folder_changed = REALIZED.replace('"/src-t"', '"/src-u"')
+    kind_changed = REALIZED.replace(
+        'name = "src"', 'name = "corpus2"').replace(
+        'name = "corpus"\n', 'name = "src"\n').replace(
+        '"vfs://src/notes.txt"', '"vfs://corpus2/notes.txt"')
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("RU0", REALIZED).splitlines(),
+        *_forth_byte_buffer("RU1", REALIZED + EXTRA).splitlines(),
+        *_forth_byte_buffer("RU2", owner_changed).splitlines(),
+        *_forth_byte_buffer("RU3", folder_changed).splitlines(),
+        *_forth_byte_buffer("RU4", kind_changed).splitlines(),
+        "0 T-RZ-CALLS ! 0 T-RZ-MODE !",
+        "T-CLEAN RU0 RU0-u T-HOMESET PRACTICE-ENROLL . T-HEAD . T-RZ-CALLS @ . CR",
+        # The same description: nothing written and no owner asked.
+        "RU0 RU0-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-RZ-CALLS @ . CR",
+        # A new resource: realized alone; the corpus keeps its locator.
+        "T-HOMESET PLSET-HOME PS PBNDVFS-INIT DROP HD PHEAD.BINDING-ROOT PS PRECVFS-LOAD DROP "
+        "0 PS PRECVFS-RECORD T-LOC2 PBND-QLOC! . PS PRECVFS-CLOSE CR",
+        "RU1 RU1-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-RZ-CALLS @ . CR",
+        "T-HEAD . HD PHEAD.REVISION @ . T-PINNED",
+        "T-HOMESET PLSET-HOME PS PBNDVFS-INIT DROP HD PHEAD.BINDING-ROOT PS PRECVFS-LOAD . "
+        "PS PRECVFS-RECORD RB ! T-BCOUNTS CR",
+        "0 RB @ T-LOC PBND-QLOC! . T-LOC T-LOC2 QLOC= . CR",
+        '1 S" extra" T-RESOURCE 0 RB ! PS PRECVFS-CLOSE',
+        # The description drops it again: the record no longer holds it.
+        "RU0 RU0-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-RZ-CALLS @ . CR",
+        "T-HEAD . T-HOMESET PLSET-HOME PS PBNDVFS-INIT DROP HD PHEAD.BINDING-ROOT PS PRECVFS-LOAD . "
+        "PS PRECVFS-RECORD RB ! T-BCOUNTS 0 RB ! PS PRECVFS-CLOSE CR",
+        # Changed owner, folder or kind under one name: refused, nothing asked.
+        "RU2 RU2-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "RU3 RU3-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "RU4 RU4-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-RZ-CALLS @ . CR",
+    ])
+    assert rows[0].split() == [str(OK), "0", "1"]
+    assert rows[1:3] == [f"{CURRENT} PRACTICE CURRENT", "1"]
+    assert rows[3] == "0"
+    assert rows[4:6] == [f"{OK} PRACTICE UPDATED", "2"]
+    # Revision 2, pinning what it holds: the source place, the two
+    # resources, and the corpus's role.
+    assert rows[6].split() == ["0", "2", "0", "0", "0"]
+    assert rows[7].split() == ["0", "1", "0", "2", "1"]
+    # The corpus kept the locator its owner answered at enrollment; the
+    # extra resource is the test owner's.
+    assert rows[8].split() == ["0", "-1"]
+    assert rows[9].split() == ["0", "org.test.owner", "1", "-1"]
+    assert rows[10:12] == [f"{OK} PRACTICE UPDATED", "2"]
+    assert rows[12].split() == ["0", "0", "1", "0", "1", "1"]
+    assert rows[13] == (
+        f"{REFUSED} PRACTICE REFUSED practice.binding[1]: the Practice binds 'corpus' to "
+        "the owner org.test.owner, not the owner org.test.other; a new name binds a new thing"
+    )
+    assert rows[14] == (
+        f"{REFUSED} PRACTICE REFUSED practice.binding[0]: the Practice binds 'src' to "
+        "tv:/src-t, not tv:/src-u; a new name binds a new thing"
+    )
+    assert rows[15:] == [
+        f"{REFUSED} PRACTICE REFUSED practice.binding[1]: the Practice binds 'src' to "
+        "tv:/src-t, not the owner org.test.owner; a new name binds a new thing",
+        "2",
+    ]

@@ -3,7 +3,8 @@
 \ =====================================================================
 \  This is the deliberately bounded concrete Daybook resource.  One live
 \  owner instance controls the semantic RID and the canonical backing
-\  file /daybook.md in the home place it is given.  Retained consumer sessions may come and go
+\  file SDOC-PATH$, /daybook.md, of at most SDOC-MAX-BYTES bytes
+\  (document-name.f), in the home place it is given.  Retained consumer sessions may come and go
 \  independently; they attach through the neutral resource contracts and
 \  issue ordinary capability requests.
 \
@@ -37,13 +38,7 @@ REQUIRE ../../../utils/fs/vfs-replace.f
 REQUIRE ../../../utils/fs/place-replace.f
 REQUIRE ../../../concurrency/guard.f
 REQUIRE ../../../text/utf8.f
-
-\ SDOC-PATH$ ( -- a u )
-\   The file the owner keeps Daybook's document in, a path in the place
-\   it is given.  Desk records it in its held-files table, so an applet
-\   that opens this file by its path reaches the document through its
-\   owner instead (utils/fs/held-files.f).
-: SDOC-PATH$  ( -- a u )  S" /daybook.md" ;
+REQUIRE document-name.f
 
 \ =====================================================================
 \  Public status and bounds
@@ -59,8 +54,6 @@ REQUIRE ../../../text/utf8.f
 7 CONSTANT SDOC-S-RESOURCE
 8 CONSTANT SDOC-S-IO
 9 CONSTANT SDOC-S-READONLY
-
-32768 CONSTANT SDOC-MAX-BYTES
 
 1 CONSTANT _SDOC-F-CONFIGURED
 2 CONSTANT _SDOC-F-BLOCKED

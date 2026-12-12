@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """Desk loads the binding record the Practice's head pins and takes its places.
 
-A linked Desk starts over a Practice whose description binds two places:
-work, a folder of the boot volume that is not there, which names its own
-writer, a test component; and the documents place of the image's form,
-which every development image's Practice binds (documents_binding), here
-the boot volume's one place, files.  The driver checks, once Desk has
-started, that Desk holds the binding record and its activation took both
-places: files as the boot's own place, and work with its folder made
-again, so the status field reads [Practice: binding].  An instance of the
+A linked Desk starts over a Practice whose description binds two places and
+a resource: work, a folder of the boot volume, which names its own writer, a
+test component; the documents place of the image's form, which every
+development image's Practice binds (documents_binding), here the boot
+volume's one place, files; and Daybook's document as the calendar, which
+Daybook's realize word realizes at enrollment (the image holds a module of
+Daybook's package, so its enrollment boot loads Daybook's realize module).
+Enrollment made work's folder, which the build carried onto the image's boot
+volume; the boot removes it, as a folder removed from outside the machine.
+The driver checks, once Desk has started, that Desk holds the binding record
+and its activation took both places: files as the boot's own place, and work
+with its folder made again, so the status field reads [Practice: binding].  An instance of the
 component work names is given work to write and nothing else; one that
 needs the documents place is given files, its documents place, and not
 work.  Two entry lenses open on work: Desk sends the first, whose
 component maps resource.open to a capability of its own, vfs://work/, which
 the capability records once Desk's bus runs; the second maps nothing, and
-Desk counts it with the lenses that did not open.  A lens reads the
+Desk counts it with the lenses that did not open.  A third entry lens opens on
+the calendar: Desk sends it the locator Daybook's realize word answered, an
+identity locator of the owner org.akashic.daybook naming the document that
+Daybook's resident names from the Practice's identity.  A lens reads the
 bindings view Desk lends every component: the record and work's state.
 The driver then removes the record's slot from the home, as a damaged
 volume would lose it, has Desk load the records again as its next start
@@ -66,11 +73,22 @@ binding = "work"
 [[practice.entry]]
 component = "test.desk.bindings.blind"
 binding = "work"
+
+[[practice.binding]]
+name = "calendar"
+label = "Calendar"
+owner = "org.akashic.daybook"
+component = "org.akashic.daybook"
+
+[[practice.entry]]
+component = "test.desk.bindings.reader"
+binding = "calendar"
 """)
 
 AUTOEXEC = r'''\ autoexec.f - Desk loads the Practice's bindings
 ENTER-USERLAND
 REQUIRE tui/applets/desk/desk.f
+REQUIRE tui/applets/daybook/document-name.f
 ." DB-REQUIRE" CR
 
 VARIABLE _db-fails
@@ -123,6 +141,23 @@ CREATE _db-cap CAP-DESC ALLOT
 CREATE _db-intent CINT-DESC-SIZE ALLOT
 CREATE _db-lens-comp COMP-DESC ALLOT   CREATE _db-lens APP-DESC ALLOT
 CREATE _db-blind-comp COMP-DESC ALLOT  CREATE _db-blind APP-DESC ALLOT
+\ A third lens, whose resource.open takes a qualified locator and records
+\ whether it is the calendar's: Daybook's document, as Daybook's resident
+\ names it from the Practice's identity.
+VARIABLE _db-read
+CREATE _db-rcap CAP-DESC ALLOT
+CREATE _db-rintent CINT-DESC-SIZE ALLOT
+CREATE _db-reader-comp COMP-DESC ALLOT  CREATE _db-reader APP-DESC ALLOT
+CREATE _db-loc-raw QLOC-SIZE 7 + ALLOT
+: _db-loc  ( -- locator ) _db-loc-raw 7 + -8 AND ;
+CREATE _db-rid RID-SIZE ALLOT
+: _db-reader-open  ( request instance -- status )
+    DROP CBR.ARGS _db-loc QLOC-VALUE@ IF CBUS-S-INVALID EXIT THEN
+    _db-loc QLOC-OWNER$ DAYBOOK-OWNER$ STR-STR=
+    _db-loc QLOC.MODE @ QLOC-M-IDENTITY = AND
+    _DESK-PRACTICE-ACTIVATION PACT-HEAD PHEAD.ID _db-rid DAYBOOK-DOCUMENT-RID
+    _db-loc QLOC.REF RREF.ID _db-rid RID= AND _db-read !
+    CBUS-S-OK ;
 : _db-lens-open  ( request instance -- status )
     CINST-PLACES >R CBR.ARGS R> IRES-PLACE@ ?DUP IF
         DROP 2DROP DROP CBUS-S-INVALID EXIT
@@ -154,10 +189,24 @@ CREATE _db-blind-comp COMP-DESC ALLOT  CREATE _db-blind APP-DESC ALLOT
     S" test.desk.bindings.lens" _db-lens-comp _db-lens _db-applet
     _db-cap _db-lens-comp COMP.CAPS-A ! 1 _db-lens-comp COMP.CAPS-N !
     _db-intent _db-lens-comp COMP.INTENTS-A ! 1 _db-lens-comp COMP.INTENTS-N !
-    S" test.desk.bindings.blind" _db-blind-comp _db-blind _db-applet ;
+    S" test.desk.bindings.blind" _db-blind-comp _db-blind _db-applet
+    _db-rcap CAP-DESC-INIT
+    CAP-K-COMMAND _db-rcap CAP.KIND !
+    S" test.reader.open" _db-rcap CAP.ID-U ! _db-rcap CAP.ID-A !
+    QLOC-VALUE-SCHEMA _db-rcap CAP.IN-SCHEMA !
+    CAP-E-NAVIGATE _db-rcap CAP.EFFECTS !
+    CAP-F-NEEDS-TARGET _db-rcap CAP.FLAGS !
+    ['] _db-reader-open _db-rcap CAP.HANDLER-XT !
+    _db-rintent CINT-DESC-INIT
+    S" resource.open" _db-rintent CINTD.ID-U ! _db-rintent CINTD.ID-A !
+    _db-rcap _db-rintent CINTD.CAP !
+    S" test.desk.bindings.reader" _db-reader-comp _db-reader _db-applet
+    _db-rcap _db-reader-comp COMP.CAPS-A ! 1 _db-reader-comp COMP.CAPS-N !
+    _db-rintent _db-reader-comp COMP.INTENTS-A ! 1 _db-reader-comp COMP.INTENTS-N ! ;
 _db-lenses
 _db-lens ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 _db-blind ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+_db-reader ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 \ The lens's live instance.
 : _db-lens-inst  ( -- instance )
     S" test.desk.bindings.lens" _DESK-REGISTRY @ CREG-TYPE-FIND
@@ -215,14 +264,19 @@ VARIABLE _db-desk
     1 _db-places DUP S" work" ROT PLSET-FIND 0= 36 _db-check
     DUP S" files" ROT _db-writes? 37 _db-check
     PLSET-DOCUMENTS PLACE-NAME S" files" STR-STR= 38 _db-check _db-done
-    \ Both lenses opened; the one that maps nothing is counted at once, and
-    \ the other opens work's folder once Desk's bus runs.
-    DESK-SLOT-COUNT 2 = 40 _db-check
+    \ The three lenses opened; the one that maps nothing is counted at once,
+    \ the second opens work's folder and the third the calendar once Desk's
+    \ bus runs.
+    DESK-SLOT-COUNT 3 = 40 _db-check
     _DESK-LENSES-SHORT @ 1 = 41 _db-check
     16 _DESK-BUS @ CBUS-PUMP DROP
     _db-opened @ 42 _db-check
     _db-path _db-path-u @ S" /" STR-STR= 43 _db-check
     _DESK-LENSES-SHORT @ 1 = 44 _db-check
+    _db-read @ 52 _db-check
+    \ The calendar is the record's one resource, which the view gives no
+    \ state of its own.
+    S" calendar" DESK-PRACTICE-BINDINGS PBND-FIND 0= 53 _db-check PBND-RESOURCES = 54 _db-check
     \ The bindings view, as a component looks it up: the record, and
     \ work's state, its folder made again.
     S" org.akashic.practice.bindings" _db-lens-inst CINST-SERVICE
@@ -230,6 +284,7 @@ VARIABLE _db-desk
     _db-view @ PBVIEW-RECORD DESK-PRACTICE-BINDINGS = 46 _db-check
     PBND-PLACES 0 _db-view @ PBVIEW-STATE
     PBND-STATE-F-MADE = 47 _db-check 0= 48 _db-check
+    PBND-RESOURCES 0 _db-view @ PBVIEW-STATE 0= 55 _db-check 0= 56 _db-check
     \ The record's slot is lost: Desk holds none at its next load and says
     \ so; the policy and the manifest are still its own.
     S" /practice-bindings-a.bin" _db-home PLACE-RM 0= 11 _db-check
@@ -267,6 +322,14 @@ _DESK-FILL-DESC
     ABORT" DESK BINDINGS FAIL declare"
     S" Work" ROT PLACE-LABEL! ABORT" DESK BINDINGS FAIL label" ;
 _db-declare
+
+\ Enrollment made work's folder, which the build carried onto the boot
+\ volume; the boot removes it, as a folder removed from outside the
+\ machine, so that Desk's activation makes it again.
+: _db-unmake  ( -- )
+    S" /work" PLACES-DEFAULT PLSET-HOME PLACE-VFS VFS-RM
+    ABORT" DESK BINDINGS FAIL work's folder was not carried" ;
+_db-unmake
 
 \ The machine's trust, composed before the baseline as a boot composition
 \ composes it: the global root set read from the origin, then the freeze.
@@ -316,7 +379,10 @@ def test_desk_loads_the_binding_record_and_says_when_it_is_lost(
 ) -> None:
     monkeypatch.setattr(harness, "OUTPUT_ROOT", tmp_path)
     monkeypatch.setitem(harness.PROFILES, PROFILE, harness.Profile(
-        roots=("tui/applets/desk/desk.f",),
+        # A module of Daybook's package, whose realize module the
+        # enrollment boot then loads, and whose document's names the
+        # reader lens checks against.
+        roots=("tui/applets/desk/desk.f", "tui/applets/daybook/document-name.f"),
         resources=(),
         autoexec=AUTOEXEC,
         practice=PRACTICE,

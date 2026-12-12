@@ -1,15 +1,20 @@
 """Configurations for the image tool (toolchain/image/configuration.py): the
 reader's checks, the [practice] tables it hands to the guest as the file
-holds them, the Desktop it composes, and a build into volumes and a session
-manifest whose user volume holds the configuration's Practice.  The tests
-import the tool, never the harness."""
+holds them, the Desktop it composes, the realize modules its enrollment
+boot loads, and a build into volumes and a session manifest whose volumes
+hold the configuration's folders and whose user volume holds the
+configuration's Practice, with a bound resource its owner realized.  The
+tests import the tool, never the harness."""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -17,7 +22,9 @@ import pytest
 
 from akashic_path import AKASHIC_ROOT  # noqa: E402  (also puts the root on the path)
 
+from toolchain.image import build as build_module  # noqa: E402
 from toolchain.image import configuration as config  # noqa: E402
+from toolchain.image import enroll as enroll_module  # noqa: E402
 from toolchain.image.__main__ import main  # noqa: E402
 from toolchain.image.build import (  # noqa: E402
     MEGAPAD_NETWORKING_LINK_LINE,
@@ -68,7 +75,10 @@ cores = 1
 
 [volumes.user]
 size-mib = 64
-documents = "akashic:assets/samples/desktop"
+
+[[volumes.user.folder]]
+path = "/documents"
+from = "akashic:assets/samples/desktop"
 
 [volumes.system]
 keep-source = false
@@ -119,7 +129,10 @@ def test_the_desktop_reads_as_written(tmp_path):
     assert desktop.offers == ("org.akashic.streams",)
     assert desktop.providers == ("anthropic", "openai")
     assert (desktop.memory_mib, desktop.cores, desktop.user_mib) == (384, 1, 64)
-    assert desktop.documents == AKASHIC_ROOT / "assets" / "samples" / "desktop"
+    assert desktop.user_folders == (
+        config.Folder("/documents", AKASHIC_ROOT / "assets" / "samples" / "desktop"),
+    )
+    assert desktop.system_folders == ()
     assert not desktop.keep_source and not desktop.network and not desktop.local_access
     assert dict(desktop.viewer) == {"cols": 160, "rows": 48, "font-size": 16}
     assert desktop.desk == {
@@ -134,7 +147,7 @@ def test_the_desktop_reads_as_written(tmp_path):
 def test_left_out_values_take_their_defaults(tmp_path):
     pad = _read(tmp_path, MINIMAL)
     assert pad.entries == ("org.akashic.pad",) and pad.offers == ()
-    assert pad.providers == () and pad.documents is None
+    assert pad.providers == () and pad.user_folders == () and pad.system_folders == ()
     assert (pad.memory_mib, pad.cores) == (config.DEFAULT_MEMORY_MIB, config.DEFAULT_CORES)
     assert dict(pad.viewer) == config.DEFAULT_VIEWER
     assert pad.desk == {}
@@ -257,18 +270,59 @@ def test_local_access_needs_the_network(tmp_path):
     assert opened.network and opened.local_access
 
 
-def test_documents_resolve_in_a_component_or_beside_the_file(tmp_path):
+def _folder(volume: str, path: str, source: str) -> str:
+    return f'[[volumes.{volume}.folder]]\npath = "{path}"\nfrom = "{source}"\n'
+
+
+def test_folders_resolve_in_a_component_or_beside_the_file(tmp_path):
+    """A volume's folders: each a folder of the volume, from its root, and
+    the host folder its files come from, beside the configuration or in a
+    component; a folder's files keep their paths below it."""
+
     beside = tmp_path / "mine"
-    beside.mkdir()
+    (beside / "deeper").mkdir(parents=True)
     (beside / "note.txt").write_bytes(b"mine\n")
-    local = _read(tmp_path, MINIMAL + '[volumes.user]\ndocuments = "mine"\n')
-    assert local.documents == beside
-    assert config.documents(local) == {"note.txt": b"mine\n"}
-    _refused(tmp_path, MINIMAL + '[volumes.user]\ndocuments = "absent"\n', "is not a folder")
-    _refused(tmp_path, MINIMAL + '[volumes.user]\ndocuments = "lm2:samples"\n', "names no component")
-    (beside / "folder").mkdir()
-    with pytest.raises(config.ConfigurationError, match="holds a folder"):
-        config.documents(local)
+    (beside / "deeper" / "more.txt").write_bytes(b"more\n")
+    local = _read(
+        tmp_path,
+        MINIMAL + _folder("user", "/documents", "mine")
+        + _folder("user", "/study/sources", "akashic:assets/samples/desktop")
+        + _folder("system", "/workshop", "mine"),
+    )
+    assert local.user_folders == (
+        config.Folder("/documents", beside),
+        config.Folder("/study/sources", AKASHIC_ROOT / "assets" / "samples" / "desktop"),
+    )
+    assert local.system_folders == (config.Folder("/workshop", beside),)
+    user = config.folder_files(local, "user")
+    assert user["documents/note.txt"] == b"mine\n"
+    assert user["documents/deeper/more.txt"] == b"more\n"
+    assert "study/sources/daybook.md" in user
+    assert config.folder_files(local, "system") == {
+        "workshop/note.txt": b"mine\n", "workshop/deeper/more.txt": b"more\n",
+    }
+    # The digest the manifest records covers both volumes' folders.
+    assert config.summary(local)["folders"]["system"] == [
+        {"path": "/workshop", "from": str(beside)}
+    ]
+    _refused(tmp_path, MINIMAL + _folder("user", "/d", "absent"), "is not a folder")
+    _refused(tmp_path, MINIMAL + _folder("user", "/d", "lm2:samples"), "names no component")
+    for path in ("d", "/", "/a/../d", "/a//d", "/a d", "/d/"):
+        _refused(tmp_path, MINIMAL + _folder("user", path, "mine"), "is not a folder of the volume")
+    for path in ("/records", "/records/org.akashic.daybook"):
+        _refused(tmp_path, MINIMAL + _folder("user", path, "mine"), "in the Practice's home")
+    _refused(tmp_path, MINIMAL + _folder("user", "/d", "mine") + _folder("user", "/d", "mine"),
+             "names a folder twice")
+    _refused(tmp_path, MINIMAL + '[[volumes.user.folder]]\npath = "/d"\n',
+             "missing key volumes.user.folder\\[0\\].from")
+    _refused(tmp_path, MINIMAL + _folder("user", "/d", "mine") + 'size = 1\n',
+             "unknown key volumes.user.folder\\[0\\].size")
+    # The documents place's files are one folder of the user volume.
+    _refused(tmp_path, MINIMAL + '[volumes.user]\ndocuments = "mine"\n',
+             "unknown key volumes.user.documents")
+    (beside / "a name").write_bytes(b"x")
+    with pytest.raises(config.ConfigurationError, match="holds white space"):
+        config.folder_files(local, "user")
 
 
 def test_settings_are_rewritten_in_place(tmp_path):
@@ -341,10 +395,30 @@ def test_the_command_line_checks_a_file(tmp_path, capsys):
     checked = json.loads(capsys.readouterr().out)
     assert checked["entries"] == ["org.akashic.pad"]
     assert checked["sha256"] == config.read(path).sha256
-    assert checked["documents_sha256"] == config._digest({})
+    assert checked["folders_sha256"] == config._digest({})
     path.write_text(MINIMAL + "[sound]\n", encoding="utf-8")
     assert main(["check", str(path)]) == 1
     assert "unknown table sound" in capsys.readouterr().err
+
+
+def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tmp_path):
+    """Each package an image holds a module of brings its realize module
+    into the enrollment boot, and only those; the tool reads nothing of the
+    Practice to choose them."""
+
+    desktop = config.image_spec(_read(tmp_path, CANONICAL))
+    modules = build_module.dependency_closure(desktop.roots)
+    assert enroll_module.realize_modules(modules) == ("tui/applets/daybook/realize.f",)
+    assert enroll_module.realize_modules(("tui/applets/pad/pad.f", "utils/string.f")) == ()
+    spec = enroll_module.enrollment_spec(
+        "", user_volume=True, update=False, realize=("tui/applets/daybook/realize.f",)
+    )
+    assert spec.roots[-2:] == (enroll_module.ENROLLMENT_MODULE, "tui/applets/daybook/realize.f")
+    assert (
+        spec.autoexec.index(f"REQUIRE {enroll_module.ENROLLMENT_MODULE}\n")
+        < spec.autoexec.index("REQUIRE tui/applets/daybook/realize.f\n")
+        < spec.autoexec.index("_enroll-description")
+    )
 
 
 def _host_tools(folder: Path, version: str) -> Path:
@@ -386,15 +460,66 @@ def test_the_host_check_names_the_e2fsprogs_a_build_would_use(tmp_path, monkeypa
     assert "needs e2fsprogs 1.47.0 or later" in capsys.readouterr().err
 
 
+def _ext4_file(image: Path, path: str) -> bytes:
+    """The bytes of the file at PATH on the ext4 volume IMAGE as its next
+    mount sees it: the pinned e2fsck replays the journal into a copy, as a
+    mount replays it, and the pinned debugfs reads the copy."""
+
+    _manifest, environment, tools = build_module._system_volume_toolchain()
+    with tempfile.TemporaryDirectory(prefix="akashic-volume-read-") as scratch:
+        copy = Path(scratch) / "volume.img"
+        shutil.copyfile(image, copy)
+        subprocess.run(
+            [tools["e2fsck"]["path"], "-fy", str(copy)],
+            env=environment, capture_output=True, check=False,
+        )
+        found = subprocess.run(
+            [tools["debugfs"]["path"], "-R", f"cat {path}", str(copy)],
+            env=environment, capture_output=True, check=True,
+        )
+    return found.stdout
+
+
+# Daybook's sample day, a folder of the user volume that the Practice binds,
+# and the calendar it binds, whose seed imports that day: Daybook's realize
+# word writes it as Daybook's document when the build enrolls the Practice.
+DAY = b"# Daybook\n\n- [ ] 2026-11-03 | Water the plants\n"
+DAYBOOK_PRACTICE = """
+[[practice.entry]]
+component = "org.akashic.daybook"
+
+[[practice.binding]]
+name = "samples"
+label = "Samples"
+volume = "user"
+folder = "/samples"
+access = "read-only"
+
+[[practice.binding]]
+name = "calendar"
+label = "Calendar"
+owner = "org.akashic.daybook"
+component = "org.akashic.daybook"
+import = "vfs://samples/days/day.md"
+"""
+
+
 @pytest.mark.skipif(not PINNED, reason="needs the pinned e2fsprogs in AKASHIC_E2FSPROGS_TOOL_DIR")
 def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     documents = tmp_path / "documents"
     documents.mkdir()
     (documents / "note.txt").write_bytes(b"a note\n")
+    (tmp_path / "samples" / "days").mkdir(parents=True)
+    (tmp_path / "samples" / "days" / "day.md").write_bytes(DAY)
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "readme.txt").write_bytes(b"shipped notes\n")
     path = tmp_path / "configuration.toml"
     path.write_text(
-        MINIMAL
-        + '[volumes.user]\nsize-mib = 16\ndocuments = "documents"\n'
+        MINIMAL + DAYBOOK_PRACTICE
+        + "[volumes.user]\nsize-mib = 16\n"
+        + _folder("user", "/documents", "documents")
+        + _folder("user", "/samples", "samples")
+        + _folder("system", "/notes", "notes")
         + "[network]\nenabled = true\nlocal-access = true\n"
         + "[viewer]\ncols = 120\n",
         encoding="utf-8",
@@ -407,6 +532,14 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     # guest enrolled; a rebuild that keeps the volume finds it current, and
     # one whose description changed brings it to the new one.
     assert "  Practice: enrolled on the user volume" in capsys.readouterr().out
+    # The volumes' folders, and Daybook's document written from the seed.
+    user = user_image_path(image)
+    assert _ext4_file(user, "/documents/note.txt") == b"a note\n"
+    assert _ext4_file(user, "/samples/days/day.md") == DAY
+    assert _ext4_file(user, "/records/org.akashic.daybook/daybook.md") == DAY
+    assert _ext4_file(image.with_name("machine-system.img"), "/notes/readme.txt") == (
+        b"shipped notes\n"
+    )
     assert main(["build", str(path), str(image)]) == 0
     assert "  Practice: current on the user volume" in capsys.readouterr().out
     path.write_text(path.read_text() + '[[practice.lend]]\nservice = "s"\ncomponent = "c"\n')
@@ -433,7 +566,7 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     assert manifest["built_from"]["components"] == {"akashic": "0" * 40}
     assert manifest["built_from"]["configuration"]["sha256"] == config.read(path).sha256
     checked = config.summary(config.read(path))
-    assert manifest["built_from"]["configuration"]["documents_sha256"] == checked["documents_sha256"]
+    assert manifest["built_from"]["configuration"]["folders_sha256"] == checked["folders_sha256"]
     assert user_image_path(image).stat().st_size == 16 << 20
 
     from diskutil import MP64FS

@@ -1896,11 +1896,14 @@ def _build_user_image(
     toolchain: tuple[dict, dict[str, str], dict],
     *,
     documents: dict[str, bytes],
+    folders: Mapping[str, bytes] | None = None,
 ) -> dict[str, object]:
     """Write the user volume to TARGET: a fresh ext4 image of VOLUME_BYTES in
     the format the staged writer takes, 1 KiB blocks and 256-byte inodes with
     the ext4 profile's features, holding the folders the shipping form's
-    places name and, in the documents folder, DOCUMENTS by name.
+    places name and, in the documents folder, DOCUMENTS by name, and FOLDERS,
+    the files a configuration's folders start with, by their paths from the
+    volume's root, each folder of their paths made.
 
     Every block group carries one inode for each 16 KiB of a full group, as
     the driver's admission requires, and the volume has at least two groups,
@@ -1922,6 +1925,14 @@ def _build_user_image(
     inodes = groups * (group_bytes // _SYSTEM_VOLUME_INODE_RATIO_BYTES)
     folder = USER_VOLUME_DOCUMENTS[1].strip("/")
     staged = {f"{folder}/{name}": content for name, content in sorted(documents.items())}
+    for path, content in sorted((folders or {}).items()):
+        if path in staged:
+            raise RuntimeError(f"the user volume is given /{path} twice")
+        staged[path] = content
+    directories = [place.strip("/") for place in USER_VOLUME_FOLDERS]
+    directories += [
+        directory for directory in _directories(set(staged)) if directory not in directories
+    ]
     identity = hashlib.sha256(f"user\n{volume_bytes}\n".encode())
     for path, content in staged.items():
         identity.update(f"{path}\0{hashlib.sha256(content).hexdigest()}\n".encode())
@@ -1945,7 +1956,7 @@ def _build_user_image(
         inodes,
         volume_bytes,
         toolchain,
-        directories=[folder.strip("/") for folder in USER_VOLUME_FOLDERS],
+        directories=directories,
         source_paths=(),
         staged=staged,
         what="the user volume",
@@ -2187,9 +2198,16 @@ def build(
     session_facts: Mapping[str, object] | None = None,
     network: bool = False,
     load_later: bool = False,
+    user_folders: Mapping[str, bytes] | None = None,
+    system_folders: Mapping[str, bytes] | None = None,
 ) -> Path:
     """Build SPEC's boot image at TARGET and the images of its other disks
     beside it, for BACKEND.  NAME names the image in errors and the report.
+
+    USER_FOLDERS and SYSTEM_FOLDERS are the files a configuration's folders
+    start with on the user volume, which a new one gets, and on the system
+    volume, which every build makes anew, by their paths from the volume's
+    root without the leading slash.
 
     LOAD_LATER has the boot script load the modules the system loads after
     its boot as well, last: the build that records token forms asks for it,
@@ -2255,6 +2273,10 @@ def build(
     """
     if (built_from is not None or session_facts is not None) and not session_manifest:
         raise ValueError("built_from and session_facts go into the session manifest; ask for one")
+    if user_folders and not user_volume:
+        raise ValueError("folders for the user volume need a build with the user volume")
+    if system_folders and not system_volume:
+        raise ValueError("folders for the system volume need a build with the system volume")
     if keep_module_source and not (token_modules and system_volume):
         raise ValueError(
             "keeping module source beside token files needs a system volume "
@@ -2278,6 +2300,8 @@ def build(
                     user_volume_mib=user_volume_mib,
                     network=network,
                     load_later=True,
+                    user_folders=user_folders,
+                    system_folders=system_folders,
                 )
             token_files = _record_token_files(recorded, spec)
         if not token_files:
@@ -2742,20 +2766,33 @@ def build(
         fs.delete_file(".growth-hole-2")
     # A home on the boot volume, which every build makes anew, gets its
     # Practice here: the enrollment boot writes the records onto a boot
-    # volume of its own, and each file it wrote comes onto this one.
+    # volume of its own, and each file and folder it added comes onto this
+    # one, parents before what they hold.
     practice_outcome = None
+    if profile.practice is not None:
+        from .enroll import realize_modules
+
+        realize = realize_modules((*modules, *later_modules))
     if profile.practice is not None and not user_volume:
         from .enroll import enroll
 
-        practice_outcome, enrolled = enroll(profile.practice, system_volume=system_volume)
-        for file_name, (content, file_type, file_flags) in sorted(enrolled.items()):
-            if fs.find_file(file_name) is not None:
+        practice_outcome, enrolled = enroll(
+            profile.practice, system_volume=system_volume, realize=realize
+        )
+        for file_name, (content, file_type, file_flags) in enrolled.items():
+            folder, _slash, leaf = file_name.rpartition("/")
+            if not folder and fs.find_file(file_name) is not None:
                 raise RuntimeError(
                     f"{name!r} carries {file_name}, which its Practice's "
                     "enrollment writes; an image that names a Practice "
                     "carries no Practice files of its own"
                 )
-            fs.inject_file(file_name, content, ftype=file_type, flags=file_flags)
+            if content is None:
+                fs.mkdir("/" + file_name)
+            else:
+                fs.inject_file(
+                    leaf, content, ftype=file_type, flags=file_flags, path="/" + folder
+                )
     fs.save(_private_file(target))
     settings = (
         _build_settings_image(profile, target, values=settings_by_file)
@@ -2772,7 +2809,7 @@ def build(
             keep_source=keep_module_source,
             loaded_before=frozenset(deployed_modules),
             extra_sources=origin_resources,
-            extra_files=origin_files,
+            extra_files={**origin_files, **(system_folders or {})},
             later=later_modules,
         )
         if system_volume
@@ -2790,6 +2827,7 @@ def build(
             user_volume_mib << 20,
             system_volume_toolchain,
             documents=user_documents,
+            folders=user_folders,
         )
         if user_volume and not kept_user
         else None
@@ -2804,7 +2842,7 @@ def build(
         try:
             practice_outcome, _ = enroll(
                 profile.practice, user_volume=user_path, update=kept_user,
-                system_volume=system_volume,
+                system_volume=system_volume, realize=realize,
             )
         except BaseException:
             if not kept_user:

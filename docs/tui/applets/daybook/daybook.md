@@ -220,6 +220,23 @@ semantic lenses by convention, not system-wide mediation or Practice
 ownership. The concrete owner now resides in the Daybook domain; Gate 2C did
 not change this behavior.
 
+## A Practice's Calendar
+
+A Practice may bind Daybook's document as one of its resources, the owner
+`org.akashic.daybook` of the component `org.akashic.daybook`, as its calendar
+([practice-binding.md](../../../runtime/practice-binding.md)). Daybook's realize
+word, `tui/applets/daybook/realize.f`, realizes it when the build enrolls the
+Practice ([practice-realize.md](../../../runtime/practice-realize.md)). The
+document is the one the resident opens: its identity is drawn from the
+Practice's identity (`DAYBOOK-DOCUMENT-RID`) and it lives in `SDOC-PATH$` of
+the home of Daybook's stores, names `tui/applets/daybook/document-name.f`
+gives the resident, the owner and the realize word alike. A binding whose
+seed imports a file, `import = "vfs://samples/day.md"` for one, gives the
+document that file's text when the home holds no document yet, written
+through a checked replacement as the owner writes; a document already there
+stays as it is. The answer is the document's identity locator, which the
+binding record keeps.
+
 ## Durable Format
 
 Daybook recognizes these UTF-8 Markdown records:
@@ -351,8 +368,10 @@ On the rich terminal, Desk with Daybook alone
 (`physical_desktop_acceptance.py --applet daybook`) ends its journey by
 waiting for a reminder made at boot and requiring Desk's notice in the
 physically presented frame, rich and CELL. Its boot writes those reminders
-and the sample day's four entries in Daybook's home before Desk starts, where
-Desk's reminder service and shared-document owner open them in either form
+in Daybook's home before Desk starts, and its Practice binds Daybook's
+document as the calendar, which Daybook's realize word writes from the
+sample day's four entries when the build enrolls the Practice; Desk's
+reminder service and shared-document owner open both in either form
 (`local_testing/README.md`, "The shipping form and the linked form"). Its
 machine's clock starts at noon UTC on the sample day and runs in real time
 from there, so Daybook opens on that day's entries whichever day the check

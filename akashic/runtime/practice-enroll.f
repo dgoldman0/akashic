@@ -13,33 +13,43 @@
 \  docs/runtime/practice-enroll.md lists the tables.
 \
 \  PRACTICE-ENROLL writes the Practice a description describes into the
-\  home of a place set when that home holds no head: the policy into its
-\  first slot, the manifest into its first slot, the binding record,
-\  when the description binds anything, into its first slot, and last
-\  the head, so no head ever names a record that is not there.  The
-\  head's identity is 32 bytes from the machine's entropy source, so each
-\  home's Practice is its own; its current root is the SHA3-256 digest of
-\  the description, its grant, manifest and binding roots the digests of
-\  the records' bytes, the binding root zero when nothing is bound.  A
-\  home that holds either head slot is refused: it never replaces a
-\  Practice.
+\  home of a place set when that home holds no head.  It reads and checks
+\  the whole description first, then draws the head's identity from the
+\  machine's entropy source, so each home's Practice is its own; takes
+\  each bound place, making a writable folder that is not there and
+\  refusing a read-only one; asks each bound resource's owner to realize
+\  it (runtime/practice-realize.f), under that identity, in the home of
+\  its component's stores, with what its seed imports, and keeps the
+\  locator the owner answers; and writes the policy, the manifest and the
+\  binding record into their first slots and last the head, so no head
+\  ever names a record that is not there.  The head's current root is the
+\  SHA3-256 digest of the description, its grant, manifest and binding
+\  roots the digests of the records' bytes, the binding root zero when
+\  nothing is bound.  A home that holds either head slot is refused: it
+\  never replaces a Practice.
 \
 \  PRACTICE-REENROLL brings the Practice a home holds to its
-\  description.  When the head's current root is the description's
-\  digest and its grant, manifest and binding roots pin the very records
-\  the description reads into, it writes nothing.  Otherwise it writes
-\  the new records into the slots the accepted ones are not in and
-\  publishes the head's next revision, of the same identity, whose
-\  previous root is the old current root; a crash before the head
-\  leaves the old head naming the old records.  Records whose format
-\  changed under an unchanged description are written again, so a kept
-\  home never holds records the code refuses.  A home with no head slot
-\  is enrolled as PRACTICE-ENROLL enrolls it, and one whose slots hold
-\  no valid head is refused, so a damaged Practice stays Desk's
+\  description.  It compares the description's bindings with the
+\  Practice's by name: one in both keeps what the Practice holds, a
+\  resource its locator, so a seed runs once; a new one is taken or
+\  realized as at enrollment; one the description dropped leaves the
+\  record, its folder and its resource where they are; and a name whose
+\  kind, owner, volume or folder changed is refused.  When the head's
+\  current root is the description's digest and its grant, manifest and
+\  binding roots pin the very records that makes, it writes nothing.
+\  Otherwise it writes the new records into the slots the accepted ones
+\  are not in and publishes the head's next revision, of the same
+\  identity, whose previous root is the old current root; a crash before
+\  the head leaves the old head naming the old records.  Records whose
+\  format changed under an unchanged description are written again, so a
+\  kept home never holds records the code refuses.  A home with no head
+\  slot is enrolled as PRACTICE-ENROLL enrolls it, and one whose slots
+\  hold no valid head is refused, so a damaged Practice stays Desk's
 \  recovery work.
 \
 \  PENROLL-READ reads a description into its records and writes nothing,
-\  for a caller that needs the records themselves.
+\  for a caller that needs the records themselves; it realizes nothing,
+\  so it refuses a description that binds a resource.
 \  PENROLL-REPORT prints one line that says what enrollment did, or what
 \  it refused and why, which the image tool reads.
 \
@@ -61,12 +71,15 @@ REQUIRE practice-manifest.f
 REQUIRE vfs-practice-manifest.f
 REQUIRE practice-binding.f
 REQUIRE vfs-practice-binding.f
+REQUIRE practice-realize.f
+REQUIRE practice-activation.f
 REQUIRE resident.f
 REQUIRE identity.f
 REQUIRE ../interop/access-profile.f
 REQUIRE ../interop/capability.f
 REQUIRE ../interop/mandate.f
 REQUIRE ../interop/resource.f
+REQUIRE ../interop/qualified-locator.f
 REQUIRE ../interop/scheduled-action.f
 REQUIRE ../utils/toml.f
 REQUIRE ../utils/string.f
@@ -74,6 +87,7 @@ REQUIRE ../utils/record-table.f
 REQUIRE ../utils/fs/places.f
 REQUIRE ../math/sha3.f
 REQUIRE ../math/entropy.f
+REQUIRE ../text/utf8.f
 
 0 CONSTANT PENROLL-S-OK          \ written, or read
 1 CONSTANT PENROLL-S-CURRENT     \ the head already names this description
@@ -85,6 +99,7 @@ REQUIRE ../math/entropy.f
 7 CONSTANT PENROLL-S-ENTROPY     \ the entropy source gave no identity
 8 CONSTANT PENROLL-S-IO          \ a slot could not be written
 9 CONSTANT PENROLL-S-NOMEM
+10 CONSTANT PENROLL-S-LOST       \ no slot holds the binding record the head pins
 
 \ =====================================================================
 \  The tables a description holds
@@ -252,7 +267,7 @@ REQUIRE ../math/entropy.f
 
 \ A binding: its name and label, its roles, and then a place's volume,
 \ folder, access ceiling and own readers and writers, or a resource's
-\ owner and the component that runs it.
+\ owner, the component that runs it, and what its seed imports.
 : _PEN-KEYS-BINDING  ( slot -- a u kind )
     CASE
         0 OF S" name" _PEN-K-STRING ENDOF
@@ -265,6 +280,7 @@ REQUIRE ../math/entropy.f
         7 OF S" writers" _PEN-K-LIST ENDOF
         8 OF S" owner" _PEN-K-STRING ENDOF
         9 OF S" component" _PEN-K-STRING ENDOF
+        10 OF S" import" _PEN-K-STRING ENDOF
         >R 0 0 0 R>
     ENDCASE ;
 
@@ -498,6 +514,21 @@ CREATE _PEN-LENSES RTAB-SIZE ALLOT
 CREATE _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * ALLOT
 24 CONSTANT _PEN-ORIGIN-SIZE
 : _PEN-ORIGIN  ( table -- rtab ) RTAB-SIZE * _PEN-ORIGINS + ;
+
+\ Each resource binding the reader added, in the description's order: its
+\ index among the binding record's resources, the owner and the component
+\ it names, what its seed imports or nothing, whether an update keeps the
+\ locator the Practice holds, and the locator.
+ 0 CONSTANT _PEN-P-INDEX
+ 8 CONSTANT _PEN-P-OWNER       \ address, length
+24 CONSTANT _PEN-P-COMPONENT
+40 CONSTANT _PEN-P-IMPORT
+56 CONSTANT _PEN-P-KEPT
+64 CONSTANT _PEN-P-LOCATOR     \ QLOC-SIZE bytes
+_PEN-P-LOCATOR QLOC-SIZE + CONSTANT _PEN-PENDING-SIZE
+CREATE _PEN-PENDING RTAB-SIZE ALLOT
+: _PEN-PENDING#  ( -- n ) _PEN-PENDING RTAB-COUNT@ ;
+: _PEN-PENDING@  ( i -- entry ) _PEN-PENDING _PEN-PENDING-SIZE RTAB-NTH ;
 
 : _PEN-FAIL  ( status -- )
     _PEN-STATUS @ IF DROP ELSE _PEN-STATUS ! THEN ;
@@ -941,6 +972,7 @@ VARIABLE _PEN-BINDING-TABLE  \ and its table
     8 _PEN-SET? 9 _PEN-SET? OR IF
         S" a binding is a place or a resource, not both" _PEN-REFUSE EXIT
     THEN
+    10 _PEN-SET? IF 10 _PEN-KEY-AT S" a bound resource's seed imports, a place does not" _PEN-REFUSE EXIT THEN
     0x1C _PEN-REQUIRED _PEN-STATUS @ IF EXIT THEN
     2 _PEN-STR@ PLACES-VOLUME? 0= IF
         2 _PEN-KEY-AT 2 _PEN-STR@ S" not one of the image's volumes" _PEN-REFUSE-NAMED EXIT
@@ -957,17 +989,45 @@ VARIABLE _PEN-BINDING-TABLE  \ and its table
     5 _PEN-SET? IF 5 ['] _PEN-ROLE _PEN-EACH THEN
     _PEN-BINDING @ 6 _PEN-GRANTS ;
 
-\ A bound resource: its owner realizes it when the Practice is enrolled,
-\ through a realize word of the component the row names, which no
-\ component of the image has.
+\ Notes the resource binding the row added, whose locator its owner gives
+\ when the Practice is enrolled.
+: _PEN-PENDING+  ( -- )
+    _PEN-PENDING _PEN-PENDING-SIZE RTAB-RESERVE IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-PENDING# _PEN-PENDING _PEN-PENDING-SIZE RTAB-INSERT >R
+    R@ _PEN-PENDING-SIZE 0 FILL
+    _PEN-BINDING @ R@ _PEN-P-INDEX + !
+    8 _PEN-STR@ R@ _PEN-P-OWNER + 2!
+    9 _PEN-STR@ R@ _PEN-P-COMPONENT + 2!
+    10 _PEN-SET? IF 10 _PEN-STR@ R@ _PEN-P-IMPORT + 2! THEN
+    R> _PEN-P-LOCATOR + QLOC-INIT ;
+
+\ A bound resource: the owner the row names, which the row's component
+\ runs, realizes it when the Practice is enrolled, through the realize
+\ word that component registered (runtime/practice-realize.f).  Its seed
+\ may import a file or a folder of a place the Practice binds, named by
+\ its locator, vfs://<binding>/<path>.
 : _PEN-END-RESOURCE  ( -- )
     6 _PEN-SET? 7 _PEN-SET? OR IF
         S" readers and writers are a bound place's" _PEN-REFUSE EXIT
     THEN
     0x300 _PEN-REQUIRED _PEN-STATUS @ IF EXIT THEN
-    8 _PEN-KEY-AT 8 _PEN-STR@
-    S" no component of this image realizes a resource of this owner"
-    _PEN-REFUSE-NAMED ;
+    8 _PEN-STR@ DUP QLOC-OWNER-MAX > >R UTF8-VALID? 0= R> OR IF
+        8 _PEN-KEY-AT 8 _PEN-STR@ S" not an owner's id: UTF-8 text of at most 64 bytes"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    9 _PEN-STR@ PREALIZE-FIND 0= IF
+        9 _PEN-KEY-AT 9 _PEN-STR@ S" no realize word of this component is in the image"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    10 _PEN-SET? IF
+        10 _PEN-STR@ IRES-VFS-PARSE NIP NIP NIP NIP 0= IF
+            10 _PEN-KEY-AT 10 _PEN-STR@
+            S" not a locator in a place: vfs://<binding>/<path>" _PEN-REFUSE-NAMED EXIT
+        THEN
+    THEN
+    PBND-RESOURCES _PEN-BINDING+ _PEN-STATUS @ IF EXIT THEN
+    5 _PEN-SET? IF 5 ['] _PEN-ROLE _PEN-EACH THEN
+    _PEN-PENDING+ ;
 
 \ A binding is a place, with a volume, a folder and an access, or a
 \ resource, with an owner and the component that runs it.
@@ -1122,18 +1182,22 @@ VARIABLE _PEN-NAME-U
     THEN THEN
     S" the manifest's checks refuse it" _PEN-REFUSE ;
 
-\ Points the refusal at the row, and the key when there is one, of the
-\ entry the binding record's checks refused.
-: _PEN-BINDINGS-AT  ( table index -- )
+\ Points the refusal at the row, and the key when there is one, that
+\ entry INDEX of TABLE of the binding record came from, or at the
+\ description itself for the record's header (TABLE -1).
+: _PEN-AT-ORIGIN  ( table index -- )
     0 _PEN-KEY-U !
     OVER 0< IF
-        2DROP -1 _PEN-INDEX ! _PEN-T-NONE _PEN-TABLE !
-    ELSE
-        SWAP _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-NTH
-        DUP @ _PEN-TABLE ! DUP 8 + @ _PEN-INDEX !
-        16 + @ DUP 0< IF DROP ELSE _PEN-KEY-AT THEN
+        2DROP -1 _PEN-INDEX ! _PEN-T-NONE _PEN-TABLE ! EXIT
     THEN
-    S" the binding record's checks refuse it" _PEN-REFUSE ;
+    SWAP _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-NTH
+    DUP @ _PEN-TABLE ! DUP 8 + @ _PEN-INDEX !
+    16 + @ DUP 0< IF DROP ELSE _PEN-KEY-AT THEN ;
+
+\ Points the refusal at the row of the entry the binding record's checks
+\ refused.
+: _PEN-BINDINGS-AT  ( table index -- )
+    _PEN-AT-ORIGIN S" the binding record's checks refuse it" _PEN-REFUSE ;
 
 \ Whether the binding record's builder holds any entry, and whether it
 \ binds anything: a place or a resource.
@@ -1143,21 +1207,22 @@ VARIABLE _PEN-NAME-U
     PBND-PLACES _PEN-BINDINGS-B PBB-COUNT
     PBND-RESOURCES _PEN-BINDINGS-B PBB-COUNT + 0<> ;
 
-VARIABLE _PEN-BUILT-POLICY
-VARIABLE _PEN-BUILT-MANIFEST
-VARIABLE _PEN-BUILT-BINDINGS
+VARIABLE _PEN-POLICY          \ the records the description reads into
+VARIABLE _PEN-MANIFEST
+VARIABLE _PEN-TRIAL           \ the binding record the checks read, or 0
+VARIABLE _PEN-BINDINGS        \ the binding record to write, or 0 for none
 
 \ Whether every lens that names a binding names one of the binding record
 \ the description reads into; else the refusal names the first lens's row
 \ and its binding key.
 : _PEN-LENS-BINDINGS?  ( -- ok? )
-    PMAN-LENSES _PEN-BUILT-MANIFEST @ PMAN-COUNT 0 ?DO
-        I _PEN-BUILT-MANIFEST @ PMAN-LENS-BINDING$ DUP IF
-            _PEN-BUILT-BINDINGS @ ?DUP IF PBND-FIND NIP ELSE 2DROP -1 THEN
+    PMAN-LENSES _PEN-MANIFEST @ PMAN-COUNT 0 ?DO
+        I _PEN-MANIFEST @ PMAN-LENS-BINDING$ DUP IF
+            _PEN-TRIAL @ ?DUP IF PBND-FIND NIP ELSE 2DROP -1 THEN
             0< IF
                 I _PEN-LENSES _PEN-LENS-SIZE RTAB-NTH
                 DUP @ _PEN-TABLE ! 8 + @ _PEN-INDEX ! 1 _PEN-KEY-AT
-                I _PEN-BUILT-MANIFEST @ PMAN-LENS-BINDING$
+                I _PEN-MANIFEST @ PMAN-LENS-BINDING$
                 S" not a binding of this Practice" _PEN-REFUSE-NAMED
                 0 UNLOOP EXIT
             THEN
@@ -1167,60 +1232,116 @@ VARIABLE _PEN-BUILT-BINDINGS
     LOOP
     -1 ;
 
-\ The records the builders hold, the binding record 0 when the
-\ description binds nothing, or 0 0 0 with the refusal.  The Practice's
-\ default readers and writers are checked even when nothing is bound.
-: _PEN-BUILD  ( -- policy manifest bindings status )
-    _PEN-STATUS @ ?DUP IF >R 0 0 0 R> EXIT THEN
+\ Whether the import of each resource binding names a place the
+\ description binds; else the refusal names the first row's import.
+: _PEN-IMPORTS?  ( -- ok? )
+    _PEN-PENDING# 0 ?DO
+        I _PEN-PENDING@ _PEN-P-IMPORT + 2@ DUP IF
+            IRES-VFS-PARSE DROP 2DROP                 ( place-a place-u )
+            2DUP _PEN-TRIAL @ PBND-FIND DROP PBND-PLACES <> IF
+                PBND-RESOURCES I _PEN-PENDING@ _PEN-P-INDEX + @ _PEN-AT-ORIGIN
+                10 _PEN-KEY-AT S" not a place this Practice binds" _PEN-REFUSE-NAMED
+                0 UNLOOP EXIT
+            THEN
+            2DROP
+        ELSE
+            2DROP
+        THEN
+    LOOP
+    -1 ;
+
+CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
+: _PEN-TRIAL-REF  ( -- ref ) _PEN-TRIAL-REF-RAW 7 + -8 AND ;
+
+\ Gives each resource binding a locator of its owner under a placeholder
+\ identity, so that the binding record's checks read the description
+\ whole before any owner writes; the record they check is never kept.
+: _PEN-PLACEHOLDERS  ( -- )
+    _PEN-TRIAL-REF RREF-INIT _PEN-TRIAL-REF RREF.ID RID-SIZE 1 FILL
+    _PEN-PENDING# 0 ?DO
+        I _PEN-PENDING@ >R
+        R@ _PEN-P-OWNER + 2@ _PEN-TRIAL-REF R@ _PEN-P-LOCATOR + QLOC-IDENTITY! DROP
+        R@ _PEN-P-COMPONENT + 2@ R@ _PEN-P-LOCATOR + R@ _PEN-P-INDEX + @
+            _PEN-BINDINGS-B PBB-RESOURCE!
+        R> DROP
+    LOOP ;
+
+\ Frees what _PEN-CHECK built.
+: _PEN-UNCHECK  ( -- )
+    _PEN-POLICY @ PPOL-FREE 0 _PEN-POLICY !
+    _PEN-MANIFEST @ PMAN-FREE 0 _PEN-MANIFEST !
+    _PEN-TRIAL @ PBND-FREE 0 _PEN-TRIAL ! ;
+
+\ Builds and checks the records the builders hold: the policy and the
+\ manifest, in _PEN-POLICY and _PEN-MANIFEST, and the binding record, with
+\ a placeholder locator for each bound resource until its owner realizes
+\ it, in _PEN-TRIAL: 0 when the description binds nothing, though the
+\ Practice's default readers and writers are checked even then.  Then
+\ every lens's binding and every seed's import.  A refusal frees what
+\ was built.
+: _PEN-CHECK  ( -- status )
+    0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-TRIAL ! 0 _PEN-BINDINGS !
+    _PEN-STATUS @ ?DUP IF EXIT THEN
     _PEN-POLICY-B PPB-BUILD ?DUP IF
         NIP NIP PPOL-S-NOMEM = IF
             PENROLL-S-NOMEM
         ELSE
             PPOL-REFUSED _PEN-POLICY-AT _PEN-STATUS @
         THEN
-        >R 0 0 0 R> EXIT
+        EXIT
     THEN
-    DROP _PEN-BUILT-POLICY !
+    DROP _PEN-POLICY !
     _PEN-MANIFEST-B PMB-BUILD ?DUP IF
-        NIP NIP _PEN-BUILT-POLICY @ PPOL-FREE PMAN-S-NOMEM = IF
+        NIP NIP PMAN-S-NOMEM = IF
             PENROLL-S-NOMEM
         ELSE
             PMAN-REFUSED _PEN-MANIFEST-AT _PEN-STATUS @
         THEN
-        >R 0 0 0 R> EXIT
+        _PEN-UNCHECK EXIT
     THEN
-    DROP _PEN-BUILT-MANIFEST !
-    _PEN-BINDING-ROWS? 0= IF
-        0 _PEN-BUILT-BINDINGS !
-        _PEN-LENS-BINDINGS? 0= IF
-            _PEN-BUILT-POLICY @ PPOL-FREE _PEN-BUILT-MANIFEST @ PMAN-FREE
-            0 0 0 _PEN-STATUS @ EXIT
+    DROP _PEN-MANIFEST !
+    _PEN-BINDING-ROWS? IF
+        _PEN-PLACEHOLDERS
+        _PEN-BINDINGS-B PBB-BUILD ?DUP IF
+            NIP NIP PBND-S-NOMEM = IF
+                PENROLL-S-NOMEM
+            ELSE
+                PBND-REFUSED _PEN-BINDINGS-AT _PEN-STATUS @
+            THEN
+            _PEN-UNCHECK EXIT
         THEN
-        _PEN-BUILT-POLICY @ _PEN-BUILT-MANIFEST @ 0 PENROLL-S-OK EXIT
+        DROP _PEN-BINDS? IF _PEN-TRIAL ! ELSE PBND-FREE THEN
     THEN
+    _PEN-LENS-BINDINGS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
+    _PEN-IMPORTS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
+    PENROLL-S-OK ;
+
+\ Builds the binding record to write, into _PEN-BINDINGS, 0 when the
+\ description binds nothing: the record checked, when it binds no
+\ resource, or else one with each resource's own locator, which its
+\ owner answered or an update keeps.
+: _PEN-FINAL  ( -- status )
+    _PEN-PENDING# 0= IF
+        _PEN-TRIAL @ _PEN-BINDINGS ! 0 _PEN-TRIAL ! PENROLL-S-OK EXIT
+    THEN
+    _PEN-PENDING# 0 ?DO
+        I _PEN-PENDING@ >R
+        R@ _PEN-P-COMPONENT + 2@ R@ _PEN-P-LOCATOR + R@ _PEN-P-INDEX + @
+            _PEN-BINDINGS-B PBB-RESOURCE!
+        R> DROP
+    LOOP
     _PEN-BINDINGS-B PBB-BUILD ?DUP IF
-        NIP NIP _PEN-BUILT-POLICY @ PPOL-FREE _PEN-BUILT-MANIFEST @ PMAN-FREE
-        PBND-S-NOMEM = IF
+        NIP NIP PBND-S-NOMEM = IF
             PENROLL-S-NOMEM
         ELSE
             PBND-REFUSED _PEN-BINDINGS-AT _PEN-STATUS @
         THEN
-        >R 0 0 0 R> EXIT
+        EXIT
     THEN
-    DROP _PEN-BINDS? 0= IF PBND-FREE 0 THEN
-    DUP _PEN-BUILT-BINDINGS !
-    _PEN-LENS-BINDINGS? 0= IF
-        PBND-FREE _PEN-BUILT-POLICY @ PPOL-FREE _PEN-BUILT-MANIFEST @ PMAN-FREE
-        0 0 0 _PEN-STATUS @ EXIT
-    THEN
-    >R _PEN-BUILT-POLICY @ _PEN-BUILT-MANIFEST @ R> PENROLL-S-OK ;
+    DROP _PEN-BINDINGS ! PENROLL-S-OK ;
 
-\ Reads the description DESC into its policy, manifest and binding
-\ records, each allocated, which the caller frees with PPOL-FREE,
-\ PMAN-FREE and PBND-FREE; the binding record is 0 when the description
-\ binds nothing.  Or 0 0 0 with PENROLL-S-REFUSED, PENROLL-WHY$ saying
-\ where and why, or PENROLL-S-NOMEM.  It writes nothing.
-: PENROLL-READ  ( desc-a desc-u -- policy manifest bindings status )
+\ Starts reading DESC: empty builders and notes, then the walk.
+: _PEN-BEGIN  ( desc-a desc-u -- )
     _PEN-DESC-U ! _PEN-DESC-A !
     0 _PEN-STATUS ! 0 _PEN-WHY-U !
     _PEN-T-NONE _PEN-TABLE ! -1 _PEN-INDEX ! 0 _PEN-KEY-U ! 0 _PEN-SEEN !
@@ -1228,15 +1349,178 @@ VARIABLE _PEN-BUILT-BINDINGS
     _PEN-POLICY-B PPB-INIT _PEN-MANIFEST-B PMB-INIT _PEN-BINDINGS-B PBB-INIT
     _PEN-MEMBERS RTAB-SIZE 0 FILL _PEN-LENSES RTAB-SIZE 0 FILL
     _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * 0 FILL
+    _PEN-PENDING RTAB-SIZE 0 FILL
     0 _PEN-ARENA ! 0 _PEN-ARENA-AT !
+    0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-TRIAL ! 0 _PEN-BINDINGS !
     TOML-ABORT-ON-ERROR @ >R 0 TOML-ABORT-ON-ERROR !
     _PEN-WALK
-    R> TOML-ABORT-ON-ERROR !
-    _PEN-BUILD
+    R> TOML-ABORT-ON-ERROR ! ;
+
+VARIABLE _PEN-BOUND           \ the set of the bound places enrollment took
+
+\ Ends a reading: frees the builders, the notes, the decoded strings, the
+\ record the checks read and the set of the places enrollment took.  The
+\ records the reading made stay.
+: _PEN-END  ( -- )
     _PEN-POLICY-B PPB-FREE _PEN-MANIFEST-B PMB-FREE _PEN-BINDINGS-B PBB-FREE
     _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-FREE _PEN-LENSES _PEN-LENS-SIZE RTAB-FREE
     PBND-ROLES 1+ 0 DO I _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-FREE LOOP
-    _PEN-ARENA @ ?DUP IF FREE THEN 0 _PEN-ARENA ! ;
+    _PEN-PENDING _PEN-PENDING-SIZE RTAB-FREE
+    _PEN-ARENA @ ?DUP IF FREE THEN 0 _PEN-ARENA !
+    _PEN-TRIAL @ PBND-FREE 0 _PEN-TRIAL !
+    _PEN-BOUND @ ?DUP IF PLSET-FREE THEN 0 _PEN-BOUND ! ;
+
+\ Refuses with WHAT about binding INDEX of TABLE of the description, named
+\ by its row and the binding's name.
+: _PEN-BINDING-REFUSE  ( table index what-a what-u -- )
+    _PEN-STATUS @ IF 2DROP 2DROP EXIT THEN
+    2>R 2DUP _PEN-AT-ORIGIN SWAP _PEN-TRIAL @ PBND-NAME$ 2R> _PEN-REFUSE-NAMED ;
+
+\ Reads the description DESC into its policy, manifest and binding
+\ records, each allocated, which the caller frees with PPOL-FREE,
+\ PMAN-FREE and PBND-FREE; the binding record is 0 when the description
+\ binds nothing.  Or 0 0 0 with PENROLL-S-REFUSED, PENROLL-WHY$ saying
+\ where and why, or PENROLL-S-NOMEM.  It writes nothing, so it realizes
+\ no resource, and a description that binds one is refused: only its
+\ owner, when the Practice is enrolled, answers a bound resource's
+\ locator.
+: PENROLL-READ  ( desc-a desc-u -- policy manifest bindings status )
+    _PEN-BEGIN _PEN-CHECK
+    DUP 0= _PEN-PENDING# 0<> AND IF
+        DROP PBND-RESOURCES 0 _PEN-PENDING@ _PEN-P-INDEX + @
+        S" a bound resource is realized only when the Practice is enrolled"
+        _PEN-BINDING-REFUSE
+        _PEN-UNCHECK _PEN-STATUS @
+    THEN
+    ?DUP IF _PEN-END >R 0 0 0 R> EXIT THEN
+    _PEN-FINAL DROP
+    _PEN-POLICY @ _PEN-MANIFEST @ _PEN-BINDINGS @
+    0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-BINDINGS !
+    _PEN-END PENROLL-S-OK ;
+
+\ =====================================================================
+\  Bound places and bound resources
+\ =====================================================================
+\  Before it writes a record, enrollment takes each bound place and asks
+\  each bound resource's owner to realize it.  A place is declared as the
+\  activation will declare it (PACT-BIND); its writable folder is made
+\  when it is not there, and a read-only folder that is not there is
+\  refused.  A resource is realized by the realize word its component
+\  registered (runtime/practice-realize.f), under the Practice's
+\  identity, in the home of the component's stores; the owner's answer
+\  must be a locator of the binding's owner.
+
+VARIABLE _PEN-SET             \ the place set whose home enrollment writes
+VARIABLE _PEN-I
+VARIABLE _PEN-E
+
+: _PEN-TRIAL-STR  ( field -- a u ) _PEN-TRIAL @ PBND-STR ;
+: _PEN-PLACE-REFUSE  ( what-a what-u -- ) >R >R PBND-PLACES _PEN-I @ R> R> _PEN-BINDING-REFUSE ;
+
+\ Takes place binding _PEN-I.  A place the set declared under that name
+\ is the set's own, whose folder its composition made.  Any other is held
+\ in _PEN-BOUND at its ceiling: its writable folder is made when it is not
+\ there, and its read-only folder refused then.  A place on a volume the
+\ boot reported without attaching it, as the enrollment boot reports the
+\ system volume, is held as it is: its folders are that volume's content.
+: _PEN-TAKE-PLACE  ( -- )
+    _PEN-I @ PBND-PLACES _PEN-TRIAL @ PBND-ENTRY _PEN-E !
+    _PEN-E @ PBND-P.VOLUME _PEN-TRIAL-STR PLACES-VOLUME IF
+        DROP S" its volume is not one of the machine's" _PEN-PLACE-REFUSE EXIT
+    THEN
+    >R _PEN-E @ PBND-E.NAME _PEN-TRIAL-STR _PEN-E @ PBND-P.FOLDER _PEN-TRIAL-STR
+    _PEN-E @ PBND-P.ACCESS @ R> PLACES-DECLARE-SAME IF
+        DROP S" the machine has another place of this name" _PEN-PLACE-REFUSE EXIT
+    THEN
+    _PEN-E @ PBND-E.NAME _PEN-TRIAL-STR _PEN-SET @ PLSET-FIND IF DROP EXIT THEN
+    _PEN-E @ PBND-P.ACCESS @ SWAP _PEN-BOUND @ PLSET-GRANT IF
+        DROP S" its place cannot be held" _PEN-PLACE-REFUSE EXIT
+    THEN
+    DUP PLACE-STATUS VFS-IOR-REASON
+    DUP 0= OVER VFS-R-NOVOLUME = OR IF 2DROP EXIT THEN
+    VFS-R-NOENT <> IF DROP S" its volume cannot be used" _PEN-PLACE-REFUSE EXIT THEN
+    _PEN-E @ PBND-P.ACCESS @ PLACE-WRITABLE <> IF
+        DROP S" its read-only folder is not on its volume" _PEN-PLACE-REFUSE EXIT
+    THEN
+    PLACE-FOLDER-MAKE IF S" its folder could not be made" _PEN-PLACE-REFUSE THEN ;
+
+\ Takes every place binding of the description.
+: _PEN-TAKE-PLACES  ( -- status )
+    _PEN-TRIAL @ 0= IF PENROLL-S-OK EXIT THEN
+    PLSET-NEW IF DROP PENROLL-S-NOMEM EXIT THEN _PEN-BOUND !
+    PBND-PLACES _PEN-TRIAL @ PBND-COUNT 0 ?DO
+        I _PEN-I ! _PEN-TAKE-PLACE
+        _PEN-STATUS @ IF UNLOOP _PEN-STATUS @ EXIT THEN
+    LOOP
+    PENROLL-S-OK ;
+
+CREATE _PEN-REQUEST-RAW PRQ-SIZE 7 + ALLOT
+: _PEN-REQUEST  ( -- request ) _PEN-REQUEST-RAW 7 + -8 AND ;
+VARIABLE _PEN-ID              \ the identity resources are realized under
+VARIABLE _PEN-P               \ the resource binding being realized
+VARIABLE _PEN-REALIZER  ( holds: xt( request -- status ) )
+
+: _PEN-P-INDEX@  ( -- index ) _PEN-P @ _PEN-P-INDEX + @ ;
+: _PEN-P-REFUSE  ( what-a what-u -- ) >R >R PBND-RESOURCES _PEN-P-INDEX@ R> R> _PEN-BINDING-REFUSE ;
+
+\ The place a place binding of the description holds under NAME: the
+\ set's own, or one enrollment took.
+: _PEN-PLACE-OF  ( name-a name-u -- place | 0 )
+    2DUP _PEN-SET @ PLSET-FIND ?DUP IF NIP NIP EXIT THEN
+    _PEN-BOUND @ ?DUP IF PLSET-FIND ELSE 2DROP 0 THEN ;
+
+\ The owner's answer: a valid locator of the binding's owner, which the
+\ binding keeps.
+: _PEN-ANSWER  ( -- )
+    _PEN-REQUEST PRQ.LOCATOR DUP QLOC-VALID? IF
+        QLOC-OWNER$ _PEN-P @ _PEN-P-OWNER + 2@ STR-STR= IF
+            _PEN-REQUEST PRQ.LOCATOR _PEN-P @ _PEN-P-LOCATOR + QLOC-COPY DROP EXIT
+        THEN
+    ELSE
+        DROP
+    THEN
+    S" its owner's answer is not a locator of the binding's owner" _PEN-P-REFUSE ;
+
+\ Asks the owner of resource binding _PEN-P to realize it under the
+\ identity _PEN-ID, in the home of its component's stores, with what its
+\ seed imports, and keeps the locator it answers.
+: _PEN-REALIZE-ONE  ( -- )
+    _PEN-REQUEST PRQ-INIT
+    _PEN-ID @ _PEN-REQUEST PRQ.ID !
+    _PEN-P @ _PEN-P-COMPONENT + 2@ _PEN-SET @ PACT-STORE-SET
+    DUP 0= IF DROP S" the home of its owner's stores cannot be made" _PEN-P-REFUSE EXIT THEN
+    _PEN-REQUEST PRQ.STORE !
+    _PEN-P-INDEX@ PBND-RESOURCES _PEN-TRIAL @ PBND-NAME$ _PEN-REQUEST PRQ-NAME!
+    _PEN-P-INDEX@ PBND-RESOURCES _PEN-TRIAL @ PBND-LABEL$ _PEN-REQUEST PRQ-LABEL!
+    _PEN-P @ _PEN-P-OWNER + 2@ _PEN-REQUEST PRQ-OWNER!
+    _PEN-P @ _PEN-P-IMPORT + 2@ DUP IF
+        IRES-VFS-PARSE DROP _PEN-REQUEST PRQ-PATH!
+        _PEN-PLACE-OF _PEN-REQUEST PRQ.IMPORT !
+    ELSE
+        2DROP
+    THEN
+    _PEN-P @ _PEN-P-COMPONENT + 2@ PREALIZE-FIND _PEN-REALIZER !
+    _PEN-REQUEST _PEN-REALIZER @ EXECUTE
+    _PEN-REQUEST PRQ.STORE @ PLSET-FREE
+    CASE
+        PREALIZE-S-OK OF _PEN-ANSWER ENDOF
+        PREALIZE-S-NOMEM OF PENROLL-S-NOMEM _PEN-FAIL ENDOF
+        PREALIZE-S-REFUSED OF
+            S" its owner refuses to realize it" _PEN-P-REFUSE
+            S" : " _PEN-WHY+ _PEN-REQUEST PRQ-WHY$ _PEN-WHY+
+        ENDOF
+        >R S" its owner's store could not be written" _PEN-P-REFUSE R>
+    ENDCASE ;
+
+\ Realizes every resource binding an update does not keep, under the
+\ identity ID.
+: _PEN-REALIZE  ( id -- status )
+    _PEN-ID !
+    _PEN-PENDING# 0 ?DO
+        I _PEN-PENDING@ DUP _PEN-P ! _PEN-P-KEPT + @ 0= IF _PEN-REALIZE-ONE THEN
+        _PEN-STATUS @ IF UNLOOP _PEN-STATUS @ EXIT THEN
+    LOOP
+    PENROLL-S-OK ;
 
 \ =====================================================================
 \  Writing a Practice
@@ -1250,12 +1534,11 @@ CREATE _PEN-HEADS-RAW PHEADVFS-SIZE 7 + ALLOT
 : _PEN-HEADS  ( -- store ) _PEN-HEADS-RAW 7 + -8 AND ;
 CREATE _PEN-RECORDS-RAW PRECVFS-SIZE 7 + ALLOT
 : _PEN-RECORDS  ( -- store ) _PEN-RECORDS-RAW 7 + -8 AND ;
+CREATE _PEN-ACCEPTED-RAW PRECVFS-SIZE 7 + ALLOT
+: _PEN-ACCEPTED  ( -- store ) _PEN-ACCEPTED-RAW 7 + -8 AND ;
 CREATE _PEN-SUM RID-SIZE ALLOT
 CREATE _PEN-NONE RID-SIZE ALLOT  _PEN-NONE RID-CLEAR
 VARIABLE _PEN-HOME
-VARIABLE _PEN-POLICY
-VARIABLE _PEN-MANIFEST
-VARIABLE _PEN-BINDINGS        \ the binding record, or 0 when none
 VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
 
 1 CONSTANT _PEN-ENROLLED
@@ -1263,6 +1546,7 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
 
 \ The home of SET, when SET has one and it is there.
 : _PEN-HOME!  ( set -- flag )
+    DUP _PEN-SET !
     DUP 0= IF EXIT THEN
     PLSET-HOME DUP 0= IF EXIT THEN
     DUP PLACE-STATUS IF DROP 0 EXIT THEN
@@ -1325,8 +1609,10 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
         >R PENROLL-S-IO R>
     ENDCASE ;
 
-\ Writes the records into a home that holds no head: the records' first
-\ slots, then a head of a new identity in both of its slots.
+\ Writes the Practice into a home that holds no head: draws its identity,
+\ takes its bound places and has their owners realize its bound
+\ resources, then the records' first slots and a head of that identity
+\ in both of its slots.
 : _PEN-WRITE-NEW  ( -- status )
     _PEN-HOME @ _PEN-HEADS PHEADVFS-INIT IF PENROLL-S-IO EXIT THEN
     _PEN-OLD _PEN-HEADS PHEADVFS-LOAD DUP PHEADVFS-S-NOMEM = IF
@@ -1336,6 +1622,9 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
     _PEN-HEAD PHEAD-INIT
     _PEN-HEAD PHEAD.ID RID-SIZE ENTROPY-FILL IF PENROLL-S-ENTROPY EXIT THEN
     _PEN-HEAD PHEAD.ID RID-PRESENT? 0= IF PENROLL-S-ENTROPY EXIT THEN
+    _PEN-TAKE-PLACES ?DUP IF EXIT THEN
+    _PEN-HEAD PHEAD.ID _PEN-REALIZE ?DUP IF EXIT THEN
+    _PEN-FINAL ?DUP IF EXIT THEN
     _PEN-OLD PHEAD-INIT
     _PEN-SAVE-RECORDS ?DUP IF EXIT THEN
     _PEN-ROOTS!
@@ -1352,11 +1641,6 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
     _PEN-ROOTS!
     _PEN-HEAD _PEN-HEADS PHEADVFS-SAVE _PEN-HEAD-STATUS ;
 
-\ Reads DESC into the records to write.
-: _PEN-TAKE  ( desc-a desc-u -- status )
-    PENROLL-READ ?DUP IF >R DROP 2DROP R> EXIT THEN
-    _PEN-BINDINGS ! _PEN-MANIFEST ! _PEN-POLICY ! PENROLL-S-OK ;
-
 \ Whether the loaded head _PEN-OLD pins what the description read makes:
 \ its current root the description's digest, its grant, manifest and
 \ binding roots the digests of the records read.  The roots are worked
@@ -1368,6 +1652,129 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
     _PEN-HEAD PHEAD.MANIFEST-ROOT _PEN-OLD PHEAD.MANIFEST-ROOT RID= AND
     _PEN-HEAD PHEAD.BINDING-ROOT _PEN-OLD PHEAD.BINDING-ROOT RID= AND ;
 
+\ The update's comparison of bindings.  A binding of the description that
+\ the Practice holds under the same name keeps what the Practice holds:
+\ a resource its realized locator, so its seed does not run again, and
+\ both take the description's label, roles, grants and ceiling.  A new
+\ binding is taken or realized as at enrollment, and one the description
+\ dropped leaves the record while its folder and its resource stay where
+\ they are.  A name whose kind, owner, volume or folder changed is
+\ refused: data never moves to follow a description, and a new name
+\ binds a new thing.
+
+VARIABLE _PEN-OLD-BINDINGS    \ the binding record the Practice holds, or 0
+VARIABLE _PEN-C-TABLE         \ the description's binding being compared
+VARIABLE _PEN-C-INDEX
+VARIABLE _PEN-C-NEW           \ its entry, and the Practice's of that name
+VARIABLE _PEN-C-OLD
+
+\ Loads the binding record the head _PEN-OLD pins, into _PEN-ACCEPTED;
+\ _PEN-OLD-BINDINGS 0 when the head binds nothing.
+: _PEN-LOAD-BINDINGS  ( -- status )
+    0 _PEN-OLD-BINDINGS !
+    _PEN-OLD PHEAD.BINDING-ROOT RID-PRESENT? 0= IF PENROLL-S-OK EXIT THEN
+    _PEN-HOME @ _PEN-ACCEPTED PBNDVFS-INIT IF PENROLL-S-IO EXIT THEN
+    _PEN-OLD PHEAD.BINDING-ROOT _PEN-ACCEPTED PRECVFS-LOAD CASE
+        PRECVFS-S-OK OF
+            _PEN-ACCEPTED PRECVFS-RECORD _PEN-OLD-BINDINGS ! PENROLL-S-OK
+        ENDOF
+        PRECVFS-S-NOMEM OF _PEN-ACCEPTED PRECVFS-CLOSE PENROLL-S-NOMEM ENDOF
+        >R _PEN-ACCEPTED PRECVFS-CLOSE PENROLL-S-LOST R>
+    ENDCASE ;
+
+: _PEN-OLD-CLOSE  ( -- )
+    _PEN-OLD-BINDINGS @ IF _PEN-ACCEPTED PRECVFS-CLOSE THEN 0 _PEN-OLD-BINDINGS ! ;
+
+\ Appends what binding INDEX of TABLE in RECORD binds: a place's volume
+\ and folder, or a resource's owner.
+: _PEN-BOUND-WHAT+  ( table index record -- )
+    >R SWAP PBND-PLACES = IF
+        PBND-PLACES R@ PBND-ENTRY DUP PBND-P.VOLUME R@ PBND-STR _PEN-WHY+
+        S" :" _PEN-WHY+ PBND-P.FOLDER R> PBND-STR _PEN-WHY+ EXIT
+    THEN
+    PBND-RESOURCES R@ PBND-ENTRY PBND-R.OWNER R> PBND-STR
+    S" the owner " _PEN-WHY+ _PEN-WHY+ ;
+
+\ Refuses the description's binding being compared, which the Practice
+\ binds otherwise, as binding OLD-INDEX of its OLD-TABLE, naming both.
+: _PEN-CHANGED  ( old-table old-index -- )
+    _PEN-STATUS @ IF 2DROP EXIT THEN
+    _PEN-C-TABLE @ _PEN-C-INDEX @ _PEN-AT-ORIGIN
+    S" the Practice binds '" _PEN-REFUSE
+    _PEN-C-INDEX @ _PEN-C-TABLE @ _PEN-TRIAL @ PBND-NAME$ _PEN-WHY+
+    S" ' to " _PEN-WHY+ _PEN-OLD-BINDINGS @ _PEN-BOUND-WHAT+
+    S" , not " _PEN-WHY+ _PEN-C-TABLE @ _PEN-C-INDEX @ _PEN-TRIAL @ _PEN-BOUND-WHAT+
+    S" ; a new name binds a new thing" _PEN-WHY+ ;
+
+\ Whether string field FIELD of the description's binding equals string
+\ field OLD-FIELD of the Practice's.
+: _PEN-SAME-STR?  ( field old-field -- flag )
+    _PEN-OLD-BINDINGS @ PBND-STR ROT _PEN-TRIAL @ PBND-STR STR-STR= ;
+
+\ Keeps resource OLD-INDEX of the Practice's record's locator for the
+\ description's resource being compared.
+: _PEN-KEEP  ( old-index -- )
+    _PEN-C-INDEX @ _PEN-PENDING@ >R
+    _PEN-OLD-BINDINGS @ R@ _PEN-P-LOCATOR + PBND-QLOC! IF
+        R> DROP PENROLL-S-LOST _PEN-FAIL EXIT
+    THEN
+    -1 R> _PEN-P-KEPT + ! ;
+
+\ Compares the description's binding being compared with the Practice's
+\ binding of its name.
+: _PEN-COMPARE-ONE  ( -- )
+    _PEN-C-INDEX @ _PEN-C-TABLE @ _PEN-TRIAL @ PBND-NAME$
+    _PEN-OLD-BINDINGS @ PBND-FIND                     ( old-table old-index )
+    DUP 0< IF 2DROP EXIT THEN
+    OVER _PEN-C-TABLE @ <> IF _PEN-CHANGED EXIT THEN
+    2DUP SWAP _PEN-OLD-BINDINGS @ PBND-ENTRY _PEN-C-OLD !
+    _PEN-C-INDEX @ _PEN-C-TABLE @ _PEN-TRIAL @ PBND-ENTRY _PEN-C-NEW !
+    _PEN-C-TABLE @ PBND-PLACES = IF
+        _PEN-C-NEW @ PBND-P.VOLUME _PEN-C-OLD @ PBND-P.VOLUME _PEN-SAME-STR?
+        _PEN-C-NEW @ PBND-P.FOLDER _PEN-C-OLD @ PBND-P.FOLDER _PEN-SAME-STR? AND
+        IF 2DROP ELSE _PEN-CHANGED THEN EXIT
+    THEN
+    _PEN-C-NEW @ PBND-R.OWNER _PEN-C-OLD @ PBND-R.OWNER _PEN-SAME-STR? 0= IF
+        _PEN-CHANGED EXIT
+    THEN
+    NIP _PEN-KEEP ;
+
+\ Compares every binding of the description with the Practice's.
+: _PEN-COMPARE  ( -- status )
+    _PEN-LOAD-BINDINGS ?DUP IF EXIT THEN
+    _PEN-OLD-BINDINGS @ 0<> _PEN-TRIAL @ 0<> AND IF
+        PBND-PLACES _PEN-C-TABLE !
+        PBND-PLACES _PEN-TRIAL @ PBND-COUNT 0 ?DO I _PEN-C-INDEX ! _PEN-COMPARE-ONE LOOP
+        PBND-RESOURCES _PEN-C-TABLE !
+        PBND-RESOURCES _PEN-TRIAL @ PBND-COUNT 0 ?DO I _PEN-C-INDEX ! _PEN-COMPARE-ONE LOOP
+    THEN
+    _PEN-OLD-CLOSE _PEN-STATUS @ ;
+
+\ Whether a resource binding needs its owner: one the update does not
+\ keep.
+: _PEN-UNREALIZED?  ( -- flag )
+    _PEN-PENDING# 0 ?DO
+        I _PEN-PENDING@ _PEN-P-KEPT + @ 0= IF -1 UNLOOP EXIT THEN
+    LOOP
+    0 ;
+
+\ Brings the loaded head _PEN-OLD's Practice to the description: compares
+\ the bindings, takes the places and realizes the new resources, then
+\ writes nothing when the head pins what the description makes, and
+\ otherwise the head's next revision.  A read-only Practice takes and
+\ realizes nothing.
+: _PEN-UPDATE  ( -- status )
+    _PEN-COMPARE ?DUP IF EXIT THEN
+    _PEN-OLD PHEAD-READONLY? IF
+        _PEN-UNREALIZED? IF PENROLL-S-READONLY EXIT THEN
+    ELSE
+        _PEN-TAKE-PLACES ?DUP IF EXIT THEN
+        _PEN-OLD PHEAD.ID _PEN-REALIZE ?DUP IF EXIT THEN
+    THEN
+    _PEN-FINAL ?DUP IF EXIT THEN
+    _PEN-PINNED? IF PENROLL-S-CURRENT EXIT THEN
+    _PEN-WRITE-UPDATE ;
+
 \ Writes the Practice DESC describes into SET's home when that home is
 \ there and holds no head slot.
 : PRACTICE-ENROLL  ( desc-a desc-u set -- status )
@@ -1375,8 +1782,8 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
     _PEN-HOME! 0= IF 2DROP PENROLL-S-NO-HOME EXIT THEN
     _PEN-HOME @ PHEADVFS-HELD? IF 2DROP PENROLL-S-HELD EXIT THEN
     2DUP _PEN-DIGEST
-    _PEN-TAKE ?DUP IF EXIT THEN
-    _PEN-WRITE-NEW _PEN-FREE-RECORDS
+    _PEN-BEGIN _PEN-CHECK ?DUP IF _PEN-END EXIT THEN
+    _PEN-WRITE-NEW _PEN-FREE-RECORDS _PEN-END
     DUP 0= IF _PEN-ENROLLED _PEN-DONE ! THEN ;
 
 \ Brings the Practice SET's home holds to DESC: nothing when the head
@@ -1396,9 +1803,8 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
         EXIT
     THEN
     2DUP _PEN-DIGEST
-    _PEN-TAKE ?DUP IF EXIT THEN
-    _PEN-PINNED? IF _PEN-FREE-RECORDS PENROLL-S-CURRENT EXIT THEN
-    _PEN-WRITE-UPDATE _PEN-FREE-RECORDS
+    _PEN-BEGIN _PEN-CHECK ?DUP IF _PEN-END EXIT THEN
+    _PEN-UPDATE _PEN-FREE-RECORDS _PEN-END
     DUP 0= IF _PEN-UPDATED _PEN-DONE ! THEN ;
 
 \ =====================================================================
@@ -1420,6 +1826,7 @@ VARIABLE _PEN-DONE            \ what an enrollment that succeeded did
         PENROLL-S-ENTROPY OF S" the entropy source gave no identity" ENDOF
         PENROLL-S-IO OF S" a record could not be written" ENDOF
         PENROLL-S-NOMEM OF S" memory ran out" ENDOF
+        PENROLL-S-LOST OF S" no slot holds the binding record the Practice's head pins" ENDOF
         >R S" an unknown status" R>
     ENDCASE ;
 

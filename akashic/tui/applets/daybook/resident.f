@@ -9,8 +9,8 @@
 \  Practice's identity, so in recovery it does not open, and neither does
 \  Daybook's lens.
 \
-\  OPEN names the document by SHA3-256 of the Practice's identity and
-\  org.akashic.resource.daybook, activates its owner over the Context and
+\  OPEN names the document from the Practice's identity
+\  (DAYBOOK-DOCUMENT-RID, document-name.f), activates its owner over the Context and
 \  the resource and component registries Desk lends, with its file in
 \  Daybook's home, and holds that file in Desk's table of held files, so
 \  an applet that opens it by path reaches the document through its
@@ -36,7 +36,7 @@ REQUIRE ../../../runtime/practice-head.f
 REQUIRE ../../../interop/service-endpoint.f
 REQUIRE ../../../interop/scheduled-dispatch.f
 REQUIRE ../../../utils/fs/held-files.f
-REQUIRE ../../../math/sha3.f
+REQUIRE document-name.f
 REQUIRE shared-document.f
 REQUIRE automation-service.f
 
@@ -62,9 +62,8 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
 : _DBR.RID         ( state -- rid ) _DBR-RID + ;
 : _DBR.REMINDERS   ( state -- service ) _DBR-REMINDERS + ;
 
-\ The services that lend Daybook's document, and its reminders and
-\ scheduled runs.
-: _DBR-DOCUMENT$  ( -- a u ) S" org.akashic.resource.daybook" ;
+\ The services that lend Daybook's document (DAYBOOK-DOCUMENT$), and its
+\ reminders and scheduled runs.
 : _DBR-AUTOMATIONS$  ( -- a u ) S" org.akashic.daybook.automations" ;
 
 \ A fired reminder's notice stays this long, until the next one.
@@ -79,10 +78,7 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
     _DBR.ACTIVATION @ RACT.STORE @ ?DUP IF PLSET-HOME ELSE 0 THEN ;
 
 : _DBR-RID!  ( state -- )
-    >R SHA3-256-BEGIN
-    R@ _DBR.ACTIVATION @ RACT.HEAD @ PHEAD.ID RID-SIZE SHA3-256-ADD
-    _DBR-DOCUMENT$ SHA3-256-ADD
-    R> _DBR.RID SHA3-256-END ;
+    DUP _DBR.ACTIVATION @ RACT.HEAD @ PHEAD.ID SWAP _DBR.RID DAYBOOK-DOCUMENT-RID ;
 
 \ Activates the document's owner and holds its file.
 : _DBR-DOCUMENT-OPEN  ( state -- )
@@ -94,7 +90,7 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
         R> DROP EXIT
     THEN
     \ A hold an earlier Desk left behind goes first: the table is Desk's.
-    _DBR-DOCUMENT$ R@ _DBR.HELD @ HELD-RELEASE
+    DAYBOOK-DOCUMENT$ R@ _DBR.HELD @ HELD-RELEASE
     R@ _DBR-RID!
     R@ _DBR-HOME R@ _DBR.RID R@ _DBR.ACTIVATION @ RACT.CONTEXT @
         R@ _DBR.RREG @ R@ _DBR.CREG @ SDOC-ACTIVATE
@@ -102,7 +98,7 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
     R@ _DBR.OWNER !
     \ Without the record an applet could write the file directly, so the
     \ document is not lent until the file is held.
-    SDOC-PATH$ R@ _DBR-HOME _DBR-DOCUMENT$ R@ _DBR.HELD @ HELD-HOLD
+    SDOC-PATH$ R@ _DBR-HOME DAYBOOK-DOCUMENT$ R@ _DBR.HELD @ HELD-HOLD
     ?DUP IF R@ _DBR.STATUS ! THEN
     R> DROP ;
 
@@ -136,7 +132,7 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
 \ is retried.
 : _DBR-DOCUMENT-CLOSE  ( state -- )
     >R
-    R@ _DBR.HELD @ ?DUP IF _DBR-DOCUMENT$ ROT HELD-RELEASE THEN
+    R@ _DBR.HELD @ ?DUP IF DAYBOOK-DOCUMENT$ ROT HELD-RELEASE THEN
     R@ _DBR.OWNER @ ?DUP IF
         BEGIN
             DUP SDOC-DEACTIVATE
@@ -181,7 +177,7 @@ _DBR-REMINDERS DBSVC-SIZE + CONSTANT _DBR-SIZE
     NIP _DBR.REMINDERS DUP DBSVC-VALID? 0= IF DROP 0 THEN ;
 
 CREATE _DBR-EXPORTS 2 RES-EXPORT-SIZE * ALLOT
-_DBR-DOCUMENT$ ' _DBR-DOCUMENT@ RES-X-F-SHARED 0 _DBR-EXPORTS RES-EXPORT!
+DAYBOOK-DOCUMENT$ ' _DBR-DOCUMENT@ RES-X-F-SHARED 0 _DBR-EXPORTS RES-EXPORT!
 _DBR-AUTOMATIONS$ ' _DBR-AUTOMATIONS@ 0 1 _DBR-EXPORTS RES-EXPORT!
 
 CREATE DAYBOOK-RESIDENT RES-SIZE ALLOT

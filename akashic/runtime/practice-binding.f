@@ -353,12 +353,25 @@ VARIABLE _PBQ-RECORD
 : PBVIEW-RECORD  ( view -- record | 0 )
     DUP PBVIEW-VALID? IF _PBVW-RECORD + @ ELSE DROP 0 THEN ;
 
+VARIABLE _PBVS-VIEW
+
+\ Whether the view's record holds binding INDEX of TABLE, a table of
+\ bindings, PBND-PLACES or PBND-RESOURCES.
+: _PBVIEW-HOLDS?  ( table index -- flag )
+    _PBVS-VIEW @ PBVIEW-RECORD ?DUP 0= IF 2DROP 0 EXIT THEN
+    >R OVER DUP PBND-PLACES <> SWAP PBND-RESOURCES <> AND IF R> DROP 2DROP 0 EXIT THEN
+    DUP 0< IF R> DROP 2DROP 0 EXIT THEN
+    SWAP R> PBND-COUNT < ;
+
 \ The state of binding INDEX of TABLE: for a place, 0 or why it cannot be
-\ used now, and its flags (PBND-STATE-F-*); 0 0 for a resource.
+\ used now, and its flags (PBND-STATE-F-*); 0 0 for a resource.  A
+\ binding the view does not hold, in an empty view or past its table's
+\ count, answers VFS-E-INVALID 0.
 : PBVIEW-STATE  ( table index view -- status flags )
-    DUP PBVIEW-RECORD 0= IF DROP 2DROP 0 0 EXIT THEN
-    ROT PBND-PLACES <> IF 2DROP 0 0 EXIT THEN
-    _PBVW-STATES + @ ?DUP 0= IF DROP 0 0 EXIT THEN
+    _PBVS-VIEW !
+    2DUP _PBVIEW-HOLDS? 0= IF 2DROP VFS-E-INVALID 0 EXIT THEN
+    SWAP PBND-PLACES <> IF DROP 0 0 EXIT THEN
+    _PBVS-VIEW @ _PBVW-STATES + @ ?DUP 0= IF DROP 0 0 EXIT THEN
     SWAP PBND-STATE-SIZE * + DUP PBND-STATE.STATUS @ SWAP PBND-STATE.FLAGS @ ;
 
 \ =====================================================================

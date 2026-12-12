@@ -373,6 +373,10 @@ class Profile(ImageSpec):
     # unless the machine has a network card, whose protocols need the
     # host's time.
     sample_date_clock: bool = False
+    # The [[practice.binding]] tables the profile's Practice adds for the
+    # form an image is built in, given whether it has the user volume, as
+    # the documents binding is added (build_image).
+    form_bindings: Callable[[bool], bytes] | None = None
 
 # Forth for a check that keeps its records on a RAM volume of its own: a
 # writable place over the volume's root, in a set of its own or as the
@@ -13150,32 +13154,32 @@ def daybook_reminders_seed(delay_s: int) -> RecordsSeed:
     )
 
 
-# Daybook's sample day as the document Daybook starts with: DAYBOOK_SAMPLE in
-# the file that Daybook's owner keeps in Daybook's home (SDOC-PATH$), written
-# as the owner writes it, through a checked replacement.  A home that holds
-# that file already keeps it.  The linked form's does: there Daybook's home
-# is the one place, and the image's sample daybook.md is Daybook's document.
-DAYBOOK_SAMPLE_DAY_SEED = RecordsSeed(
-    "\\ Daybook's sample day (akashic_tui.DAYBOOK_SAMPLE), as Daybook's\n"
-    "\\ document where its home holds none yet.\n"
-    + _forth_byte_buffer("_boot-day", DAYBOOK_SAMPLE.decode("utf-8"))
-    + r"""
-CREATE _boot-day-repl-raw VREPL-SIZE 7 + ALLOT
-: _boot-day-repl  ( -- replacement ) _boot-day-repl-raw 7 + -8 AND ;
-: _boot-day-kept?  ( home -- flag )
-    >R SDOC-PATH$ VFS-FF-READ R> PLACE-OPEN IF DROP 0 ELSE VFS-CLOSE -1 THEN ;
-: _boot-sample-day  ( home -- )
-    DUP _boot-day-kept? IF DROP EXIT THEN
-    _boot-day-repl VREPL-SIZE 0 FILL
-    >R SDOC-PATH$ R> -1 _boot-day-repl PLACE-VREPL!
-        ABORT" sample day binding failed"
-    _boot-day _boot-day-u _boot-day-repl VREPL-REPLACE
-    DUP VREPL-S-OK <> SWAP VREPL-S-COMMITTED-CLEANUP <> AND
-        ABORT" sample day save failed"
-    _boot-day-repl VREPL-FINI DROP ;
-""",
-    "_boot-sample-day",
-)
+# Daybook's sample day as the document Daybook starts with: the Practice
+# binds Daybook's document as its calendar, and Daybook's realize word
+# (tui/applets/daybook/realize.f) writes it when the build enrolls the
+# Practice, importing DAYBOOK_SAMPLE from the documents place, where the
+# shipping form's user volume holds the image's samples.  In the linked form
+# the documents place is Daybook's home, the one place, so the image's sample
+# daybook.md is Daybook's document already and the binding imports nothing.
+DAYBOOK_CALENDAR = "calendar"
+
+
+def daybook_calendar_binding(user_volume: bool) -> bytes:
+    """The [[practice.binding]] table that binds Daybook's document as the
+    Practice's calendar, with the sample day imported from the documents
+    place when the image has the user volume (USER_VOLUME)."""
+
+    documents = USER_VOLUME_DOCUMENTS[0]
+    seed = f'import = "vfs://{documents}/daybook.md"\n' if user_volume else ""
+    return (
+        "\n[[practice.binding]]\n"
+        f'name = "{DAYBOOK_CALENDAR}"\n'
+        'label = "Calendar"\n'
+        'owner = "org.akashic.daybook"\n'
+        'component = "org.akashic.daybook"\n'
+        f'roles = ["{DAYBOOK_CALENDAR}"]\n'
+        + seed
+    ).encode("utf-8")
 
 
 _DAYBOOK_REMINDER_APPLETS = (
@@ -13453,18 +13457,18 @@ def build_form(
 # its journey's other stages are done, and the journey requires its notice
 # in the frame.  It starts from the sample day as well, whose entries its
 # agenda lists under the journey's prompt, so its clock starts at noon UTC
-# on that day (Profile.sample_date_clock), where Daybook opens.  The boot
-# writes each of these records in the applet's home, where Desk reads them
-# in either form (RecordsSeed).
+# on that day (Profile.sample_date_clock), where Daybook opens: its Practice
+# binds Daybook's document as its calendar, which Daybook's realize word
+# writes from the sample day when the build enrolls the Practice
+# (daybook_calendar_binding).  The boot writes the reminders and the Agent's
+# conversation in the applet's home, where Desk reads them in either form
+# (RecordsSeed).
 DAYBOOK_APT1_REMINDER_DELAY_S = 120
 _DESKTOP_APT1_ALONE = {
     "daybook": (
         (replace(
             desk_applet("daybook"),
-            seeds=(
-                daybook_reminders_seed(DAYBOOK_APT1_REMINDER_DELAY_S),
-                DAYBOOK_SAMPLE_DAY_SEED,
-            ),
+            seeds=(daybook_reminders_seed(DAYBOOK_APT1_REMINDER_DELAY_S),),
         ),),
         (),
     ),
@@ -13526,7 +13530,9 @@ for _name in DESKTOP_APT1_APPLETS:
     )
 del _name, _files, _applets
 PROFILES["desktop-apt1-daybook"] = replace(
-    PROFILES["desktop-apt1-daybook"], sample_date_clock=True
+    PROFILES["desktop-apt1-daybook"],
+    sample_date_clock=True,
+    form_bindings=daybook_calendar_binding,
 )
 
 # The Agent alone also opens its run settings, so its source is the
@@ -24057,11 +24063,13 @@ def build_image(
             autoexec=_with_codex_auth_checkpoint(profile.autoexec, codex_auth_checkpoint),
         )
     # A development image's Practice binds the documents place of the form
-    # this build takes, which the image tool's place declarations name.
+    # this build takes, which the image tool's place declarations name, and
+    # what else the profile binds for that form.
     if profile.practice is not None:
-        profile = replace(
-            profile, practice=profile.practice + documents_binding(user_volume)
-        )
+        practice = profile.practice + documents_binding(user_volume)
+        if profile.form_bindings is not None:
+            practice += profile.form_bindings(user_volume)
+        profile = replace(profile, practice=practice)
 
     def adjust(autoexec: str, modules: tuple[str, ...]) -> str:
         if shadow_check:

@@ -19,16 +19,20 @@ The build makes a small linked image of its own, with the closure of
 own boot, puts the description in its boot script byte for byte, and boots it
 once in MegaPad's simulator. When the image has a system volume, the boot
 reports it too, without mounting it, so the volumes a bound place may name
-are the image's. Its boot enrolls the Practice into the default
-place set's home and prints one outcome line, which the build reads.
+are the image's. The image also loads the realize module of each package
+the image holds a module of, so the owners of the resources a Practice
+binds can realize them ([practice-realize.md](practice-realize.md)); the
+build reads nothing of the description to choose them. Its boot enrolls the
+Practice into the default place set's home and prints one outcome line,
+which the build reads.
 
 - With the user volume, the home is the volume's records place. A fresh
   volume is enrolled when the build makes it. A volume the build keeps goes
   through the update form, which brings its Practice to the description.
 - Without it, the home is the boot volume's root, which every build makes
   anew. The enrollment boot writes the records onto a boot volume of its own,
-  and the build carries each file that boot added into the image's boot
-  volume as it is.
+  and the build carries each file and folder that boot added into the
+  image's boot volume as it is, a bound place's folder among them.
 
 A refusal fails the build with the guest's reason, and a fresh user volume
 whose enrollment failed is removed, so the next build makes it again. The
@@ -44,22 +48,56 @@ image spec that names no description gets a home without a head.
 
 - `PRACTICE-ENROLL ( desc-a desc-u set -- status )` writes the Practice the
   description describes into SET's home when that home is there and holds
-  neither head slot: the policy into its first slot, the manifest into its
-  first slot, the binding record into its first slot when the description
-  binds a place or a resource, and last the head, in both of its slots, so
-  no head ever names a record that is not there. The head's `ID` is 32
-  bytes from the machine's entropy source (`ENTROPY-FILL`); its
-  `CURRENT-ROOT` is the SHA3-256 digest of the description, its
+  neither head slot. It runs in this order:
+  1. It reads and checks the whole description: its rows, the policy and
+     the manifest, and the binding record with a placeholder locator for
+     each bound resource, so the record's own checks read every binding
+     before any owner writes.
+  2. It draws the head's `ID`, 32 bytes from the machine's entropy source
+     (`ENTROPY-FILL`).
+  3. It takes each bound place: declared as the activation will declare it,
+     its writable folder made when it is not there, and its read-only
+     folder refused then. A place SET holds under the binding's name is the
+     set's own, whose folder its composition made, and a place on a volume
+     the boot reported without attaching it, as the system volume, is left
+     as it is.
+  4. It asks each bound resource's owner to realize it, under that
+     identity, in the home of its component's stores, with what its seed
+     imports ([practice-realize.md](practice-realize.md)), and refuses an
+     answer that is not a locator of the binding's owner.
+  5. It writes the policy into its first slot, the manifest into its first
+     slot, the binding record, with each owner's locator, into its first
+     slot when the description binds a place or a resource, and last the
+     head, in both of its slots, so no head ever names a record that is
+     not there.
+
+  The head's `CURRENT-ROOT` is the SHA3-256 digest of the description, its
   `GRANT-ROOT`, `MANIFEST-ROOT` and `BINDING-ROOT` the digests of the
   records' bytes, `BINDING-ROOT` zero when nothing is bound; `PREVIOUS-ROOT`
-  is zero. A home that
-  holds either head slot is refused: enrollment never replaces a Practice.
+  is zero. A home that holds either head slot is refused: enrollment never
+  replaces a Practice.
 - `PRACTICE-REENROLL ( desc-a desc-u set -- status )` is the update form.
   It reads the description first, so a description the code now refuses
-  fails the update whether or not its text changed. While the head's
+  fails the update whether or not its text changed. It then compares the
+  description's bindings with the binding record the head pins, by name:
+  - a binding in both keeps what the Practice holds, a resource the locator
+    its owner answered, so its seed does not run again, and takes the
+    description's label, roles, grants and access ceiling;
+  - a new binding is taken or realized as at enrollment, under the head's
+    identity;
+  - a binding the description dropped leaves the record, while its folder
+    and its resource stay where they are;
+  - a name whose kind, owner, volume or folder changed is refused, naming
+    both of its definitions, as in `practice.binding[0]: the Practice binds
+    'src' to user:/src, not user:/sources; a new name binds a new thing`.
+    Data never moves to follow a description.
+
+  A head that pins a binding record no slot holds is refused
+  (`PENROLL-S-LOST`), and a read-only Practice takes and realizes nothing,
+  so a new resource binding there is refused. While the head's
   `CURRENT-ROOT` is the description's digest and its `GRANT-ROOT`,
   `MANIFEST-ROOT` and `BINDING-ROOT` are the digests of the records the
-  description reads into, it writes nothing. Otherwise it writes the new
+  description makes, it writes nothing. Otherwise it writes the new
   records into the slots the accepted ones are not in and publishes the head's next
   revision, of the same identity, whose `PREVIOUS-ROOT` is the old current
   root; a crash before the head leaves the old head naming the old records.
@@ -75,7 +113,9 @@ image spec that names no description gets a home without a head.
 - `PENROLL-READ ( desc-a desc-u -- policy manifest bindings status )`
   reads a description into its records, allocated, which the caller frees
   with `PPOL-FREE`, `PMAN-FREE` and `PBND-FREE`, the binding record 0 when
-  the description binds nothing, and writes nothing. Checks that need the
+  the description binds nothing, and writes nothing. It realizes no
+  resource, so it refuses a description that binds one: only the owner,
+  when the Practice is enrolled, answers a bound resource's locator. Checks that need the
   development Practice's records read them this way
   (`DEVELOPMENT_POLICY_FORTH` in `toolchain/image/desk.py`).
 - `PENROLL-REPORT ( status -- )` prints the outcome line: `PRACTICE
@@ -83,9 +123,10 @@ image spec that names no description gets a home without a head.
   and why. `PENROLL-WHY$ ( -- a u )` gives what the last refusal of a
   description said.
 
-The statuses, `PENROLL-S-*`: `OK`, `CURRENT`, `REFUSED` (the description),
-`HELD` (the home holds a Practice), `DAMAGED`, `NO-HOME`, `READONLY`,
-`ENTROPY`, `IO` and `NOMEM`.
+The statuses, `PENROLL-S-*`: `OK`, `CURRENT`, `REFUSED` (the description, a
+place enrollment cannot take, or an owner's refusal), `HELD` (the home holds
+a Practice), `DAMAGED`, `NO-HOME`, `READONLY`, `ENTROPY`, `IO`, `NOMEM` and
+`LOST` (no slot holds the binding record the head pins).
 
 ## The description
 
@@ -114,7 +155,7 @@ written so, and at most what a cell holds.
 | `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
 | `[[practice.dispatch.handler]]` | `action`, a scheduled action by its catalog name (`SACT-NAMED`, [scheduled-actions.md](../interop/scheduled-actions.md)), and `component`, whose handler runs it |
 | `[practice.places]` | `readers` and `writers`, the components that read and that write the Practice's bound places, unless a binding names its own |
-| `[[practice.binding]]` | `name` and `label`; `roles`, names components look the binding up by, `documents` among them; and for a place `volume`, `folder`, `access` (`read-only` or `writable`), and its own `readers` and `writers`; or for a resource `owner` and `component` |
+| `[[practice.binding]]` | `name` and `label`; `roles`, names components look the binding up by, `documents` among them; and for a place `volume`, `folder`, `access` (`read-only` or `writable`), and its own `readers` and `writers`; or for a resource `owner`, `component` and `import`, the file or folder its seed imports |
 
 A preset needs every key but its `flags` and `effects`, which are empty
 when left out: each of its numbers is written out, so none is zero by
@@ -171,8 +212,13 @@ reads and who writes a bound place is the Practice's to say: the
 place, and a place binding that names `readers` or `writers` of its own
 names all of them, which replace the default list for that place; a writer
 reads as well. A component's own description grants it nothing on a bound
-place. A resource binding names the resource's `owner` and the `component`
-whose code realizes it when the Practice is enrolled; no owner realizes one
-yet, so the reader refuses resource bindings and names the owner. The
-record is written only when the description binds a place or a resource,
-but the default list is checked either way.
+place. A resource binding names the resource's `owner`, at most 64 bytes, and the
+`component` whose realize word realizes it when the Practice is enrolled,
+which the reader refuses when the image holds no such word
+(`practice.binding[1].component: no realize word of this component is in the
+image 'org.example.applet'`). Its `import`, when it has one, is the seed:
+the locator of a file or a folder in a place the Practice binds,
+`vfs://<binding>/<path>`, which the owner reads once, when it makes the
+resource; the reader refuses one that names no place binding of the
+description. The record is written only when the description binds a place
+or a resource, but the default list is checked either way.

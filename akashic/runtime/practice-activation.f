@@ -365,15 +365,17 @@ VARIABLE _PPL-PACT
 : _PACT-NEEDS  ( instance -- needs )
     CINST-DESC DUP COMP-DESC-VALID? IF COMP.PLACE-NEEDS @ ELSE DROP 0 THEN ;
 
-\ The folder of a component's own home in the activation's home: the
+\ The folder of a component's own home in the home of SET: the
 \ component's id ID, so each component keeps its records in a folder of
 \ its own that no other component is given.  A home that is the documents
 \ place too, as the linked build's one place is, stays shared, since a
 \ folder per component there would sit among a person's documents.
+: _PACT-SET-ID-FOLDER  ( id-a id-u set -- a u )
+    DUP PLSET-HOME SWAP PLSET-DOCUMENTS = IF 2DROP 0 0 THEN ;
+
+\ The same in the activation's home.
 : _PACT-ID-FOLDER  ( id-a id-u pact -- a u )
-    PACT.PLACES @ DUP PLSET-HOME SWAP PLSET-DOCUMENTS = IF
-        2DROP 0 0
-    THEN ;
+    PACT.PLACES @ _PACT-SET-ID-FOLDER ;
 
 \ The folder of the instance's own home: its component's id.
 : _PACT-HOME-FOLDER  ( instance pact -- a u )
@@ -476,6 +478,21 @@ VARIABLE _PBG-I
     DUP _PPL-PACT @ _PACT.GRANTS !
     _PAG.SET @ ;
 
+\ PACT-STORE-SET ( id-a id-u set -- set' | 0 )
+\   The set an activation over SET gives the stores of the component with
+\   id ID (PACT-STORE-PLACES), made from SET itself: its home is the
+\   component's own folder in SET's home, made when it is missing and
+\   that home is writable, or SET's home when that is the documents place
+\   too; and the origin, read-only.  Enrollment, which writes a Practice
+\   before any activation can read it, gives an owner's realize word this
+\   set (runtime/practice-realize.f).  The set is the caller's, freed with
+\   PLSET-FREE.  0 for an empty ID, or when the set cannot be made.
+: PACT-STORE-SET  ( id-a id-u set -- set' | 0 )
+    OVER 0= IF DROP 2DROP 0 EXIT THEN
+    >R R@ _PACT-SET-ID-FOLDER
+    PLACES-NEED-HOME ROT ROT R> PLSET-DERIVE
+    IF DROP 0 THEN ;
+
 \ PACT-STORE-PLACES ( id-a id-u pact -- set | 0 )
 \   A set for stores that keep the records of the component with id ID
 \   on its behalf, as Desk's own stores do.  Its home is the home
@@ -487,10 +504,7 @@ VARIABLE _PBG-I
 \   be made.
 : PACT-STORE-PLACES  ( id-a id-u pact -- set | 0 )
     DUP PACT-ACTIVE? 0= IF DROP 2DROP 0 EXIT THEN
-    OVER 0= IF DROP 2DROP 0 EXIT THEN
-    >R R@ _PACT-ID-FOLDER
-    PLACES-NEED-HOME ROT ROT R> PACT.PLACES @ PLSET-DERIVE
-    IF DROP 0 THEN ;
+    PACT.PLACES @ PACT-STORE-SET ;
 
 VARIABLE _PPR-ID
 

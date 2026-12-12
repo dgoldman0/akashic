@@ -62,7 +62,7 @@ APPLETS = {
 # AGENT_PROVIDERS).
 PROVIDERS = tuple(AGENT_PROVIDERS)
 
-# Components a documents path may name, and the folder each resolves in.
+# Components a folder's source may name, and the folder each resolves in.
 COMPONENT_ROOTS = {"akashic": AKASHIC_ROOT, "megapad": MEGAPAD_ROOT}
 
 # Values a configuration may leave out.
@@ -83,17 +83,28 @@ _TABLES: dict[str, dict[str, type]] = {
     "agent": {"providers": list},
     "machine": {"memory-mib": int, "cores": int},
     "volumes": {"user": dict, "system": dict},
-    "volumes.user": {"size-mib": int, "documents": str},
-    "volumes.system": {"keep-source": bool},
+    "volumes.user": {"size-mib": int, "folder": list},
+    "volumes.system": {"keep-source": bool, "folder": list},
+    "volumes.folder": {"path": str, "from": str},
     "viewer": {"cols": int, "rows": int, "font-size": int},
     "network": {"enabled": bool, "local-access": bool},
 }
 # The tables a file may hold.
 _TOP_TABLES = ("configuration", "practice", "agent", "machine", "volumes",
                "viewer", "network", "desk")
-_REQUIRED = {"configuration": ("format", "title")}
+_REQUIRED = {"configuration": ("format", "title"), "volumes.folder": ("path", "from")}
 _TYPE_NAMES = {bool: "a boolean", int: "a whole number", str: "a string",
                list: "an array", dict: "a table"}
+
+
+@dataclass(frozen=True)
+class Folder:
+    """A folder a volume starts with: PATH, a folder of the volume from its
+    root, holds the files of SOURCE, a folder of the host, at the same
+    paths below it."""
+
+    path: str
+    source: Path
 
 
 @dataclass(frozen=True)
@@ -111,7 +122,8 @@ class Configuration:
     memory_mib: int  # MegaPad's external memory
     cores: int  # full cores
     user_mib: int
-    documents: Path | None  # copied into a new user volume's documents
+    user_folders: tuple[Folder, ...]  # copied into a new user volume
+    system_folders: tuple[Folder, ...]  # copied onto every build's system volume
     keep_source: bool  # module source beside the token forms
     viewer: Mapping[str, int]  # cols, rows and font-size
     network: bool
@@ -163,23 +175,77 @@ def _component(component: object, where: str) -> str:
     return component
 
 
-def _documents(value: str, folder: Path) -> Path:
-    """The documents folder VALUE names: COMPONENT:PATH inside that
-    component, or a path relative to the configuration's FOLDER."""
+def _source(value: str, folder: Path, where: str) -> Path:
+    """The host folder VALUE names: COMPONENT:PATH inside that component, or
+    a path relative to the configuration's FOLDER."""
 
     component, colon, rest = value.partition(":")
     if colon and component in COMPONENT_ROOTS:
         path = COMPONENT_ROOTS[component] / rest
     elif colon and "/" not in component:
         raise ConfigurationError(
-            f"volumes.user.documents names no component: {component!r} "
+            f"{where} names no component: {component!r} "
             f"(the components are {', '.join(sorted(COMPONENT_ROOTS))})"
         )
     else:
         path = folder / value
     if not path.is_dir():
-        raise ConfigurationError(f"volumes.user.documents is not a folder: {path}")
+        raise ConfigurationError(f"{where} is not a folder: {path}")
     return path
+
+
+# The user volume's folder the shipping form's records place, the home,
+# stands over: the Practice's own, which only the guest's code writes.
+_USER_HOME = image_build.USER_VOLUME_RECORDS[1]
+
+
+def _volume_path(value: str, where: str) -> str:
+    """VALUE as a folder of a volume: a path from its root, each name of it
+    neither empty, . nor .., holding no white space, and not the root."""
+
+    names = value.split("/")
+    if (
+        not value.startswith("/")
+        or value == "/"
+        or any(name in ("", ".", "..") for name in names[1:])
+        or any(character.isspace() for character in value)
+    ):
+        raise ConfigurationError(
+            f"{where} is not a folder of the volume: a path from its root, "
+            f"such as /study/sources, not {value!r}"
+        )
+    return value
+
+
+def _folders(volume: str, raw: object, folder: Path) -> tuple[Folder, ...]:
+    """The [[volumes.VOLUME.folder]] tables RAW holds, each a folder of the
+    volume and the host folder its files come from, no folder twice, and on
+    the user volume none in the Practice's home."""
+
+    if not isinstance(raw, list):
+        raise ConfigurationError(f"volumes.{volume}.folder must be [[volumes.{volume}.folder]] tables")
+    found: list[Folder] = []
+    for index, row in enumerate(raw):
+        where = f"volumes.{volume}.folder[{index}]"
+        if not isinstance(row, dict):
+            raise ConfigurationError(f"{where} must be {_TYPE_NAMES[dict]}")
+        unknown = sorted(row.keys() - _TABLES["volumes.folder"].keys())
+        if unknown:
+            raise ConfigurationError("unknown key " + ", ".join(f"{where}.{key}" for key in unknown))
+        missing = [key for key in _REQUIRED["volumes.folder"] if key not in row]
+        if missing:
+            raise ConfigurationError("missing key " + ", ".join(f"{where}.{key}" for key in missing))
+        path = _volume_path(_typed(row["path"], str, f"{where}.path"), f"{where}.path")
+        if volume == "user" and (path == _USER_HOME or path.startswith(_USER_HOME + "/")):
+            raise ConfigurationError(
+                f"{where}.path is in the Practice's home, {_USER_HOME}, which only "
+                "the machine's own code writes"
+            )
+        if any(seen.path == path for seen in found):
+            raise ConfigurationError(f"{where}.path names a folder twice: {path}")
+        source = _source(_typed(row["from"], str, f"{where}.from"), folder, f"{where}.from")
+        found.append(Folder(path, source))
+    return tuple(found)
 
 
 def _desk_settings() -> dict[str, dict[str, object]]:
@@ -340,9 +406,8 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
     user = _table(volumes.get("user", {}), "volumes.user")
     system = _table(volumes.get("system", {}), "volumes.system")
     user_mib = _positive(user.get("size-mib", USER_VOLUME_DEFAULT_MIB), "volumes.user.size-mib")
-    documents = (
-        _documents(user["documents"], path.parent) if "documents" in user else None
-    )
+    user_folders = _folders("user", user.get("folder", []), path.parent)
+    system_folders = _folders("system", system.get("folder", []), path.parent)
 
     viewer = dict(DEFAULT_VIEWER)
     viewer.update(_table(data.get("viewer", {}), "viewer"))
@@ -367,7 +432,8 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         memory_mib=memory_mib,
         cores=cores,
         user_mib=user_mib,
-        documents=documents,
+        user_folders=user_folders,
+        system_folders=system_folders,
         keep_source=system.get("keep-source", False),
         viewer=viewer,
         network=enabled,
@@ -384,7 +450,7 @@ def summary(configuration: Configuration) -> dict[str, object]:
     return {
         "path": str(configuration.path),
         "sha256": configuration.sha256,
-        "documents_sha256": _digest(documents(configuration)),
+        "folders_sha256": _digest(folder_files(configuration)),
         "title": configuration.title,
         "description": configuration.description,
         "entries": list(configuration.entries),
@@ -393,7 +459,11 @@ def summary(configuration: Configuration) -> dict[str, object]:
         "memory_mib": configuration.memory_mib,
         "cores": configuration.cores,
         "user_mib": configuration.user_mib,
-        "documents": None if configuration.documents is None else str(configuration.documents),
+        "folders": {
+            volume: [{"path": seed.path, "from": str(seed.source)} for seed in seeds]
+            for volume, seeds in (("user", configuration.user_folders),
+                                  ("system", configuration.system_folders))
+        },
         "keep_source": configuration.keep_source,
         "viewer": dict(configuration.viewer),
         "network": configuration.network,
@@ -430,23 +500,41 @@ def image_spec(configuration: Configuration) -> ImageSpec:
     )
 
 
-def documents(configuration: Configuration) -> dict[str, bytes]:
-    """The files a new user volume's documents place starts with: each
-    regular file of the documents folder, by name."""
+def _seed_files(seeds: tuple[Folder, ...], where: Path) -> dict[str, bytes]:
+    """The files SEEDS start their folders with, by their paths on the
+    volume from its root, without the leading slash: each regular file below
+    each seed's source, at its path below the seed's folder."""
 
-    if configuration.documents is None:
-        return {}
-    folder = configuration.documents
-    found = {}
-    for path in sorted(folder.iterdir()):
-        if path.is_dir():
-            raise ConfigurationError(
-                f"{configuration.path}: volumes.user.documents holds a folder, "
-                f"which the documents place does not take: {path.name}"
-            )
-        if path.is_file():
-            found[path.name] = path.read_bytes()
+    found: dict[str, bytes] = {}
+    for seed in seeds:
+        for path in sorted(seed.source.rglob("*")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(seed.source).as_posix()
+            if any(character.isspace() for character in relative):
+                raise ConfigurationError(
+                    f"{where}: {seed.source} holds a file whose path holds white "
+                    f"space, which a volume's writer does not take: {relative!r}"
+                )
+            target = f"{seed.path.strip('/')}/{relative}"
+            if target in found:
+                raise ConfigurationError(f"{where}: two folders give the file /{target}")
+            found[target] = path.read_bytes()
     return found
+
+
+def folder_files(configuration: Configuration, volume: str | None = None) -> dict[str, bytes]:
+    """The files CONFIGURATION's folders start with on VOLUME, user or
+    system, or on both when VOLUME is None, by their paths from the volume's
+    root without the leading slash (system paths after user ones)."""
+
+    seeds = {"user": configuration.user_folders, "system": configuration.system_folders}
+    if volume is not None:
+        return _seed_files(seeds[volume], configuration.path)
+    return {
+        **{f"user:{name}": data for name, data in _seed_files(seeds["user"], configuration.path).items()},
+        **{f"system:{name}": data for name, data in _seed_files(seeds["system"], configuration.path).items()},
+    }
 
 
 def settings_values(configuration: Configuration) -> dict[str, dict[str, dict[str, object]]]:
@@ -503,14 +591,16 @@ def build(
 
     from .enroll import EnrollmentError
 
-    files = documents(configuration)
+    user_files = folder_files(configuration, "user")
+    system_files = folder_files(configuration, "system")
     try:
         return image_build.build(
             image_spec(configuration),
             target,
             name=configuration.title,
             backend="simulator",
-            samples_for=lambda spec, modules, with_documents: (files, frozenset()),
+            user_folders=user_files,
+            system_folders=system_files,
             settings_values=settings_values(configuration),
             system_volume=True,
             token_modules=True,
@@ -525,7 +615,7 @@ def build(
                 "configuration": {
                     "path": str(configuration.path),
                     "sha256": configuration.sha256,
-                    "documents_sha256": _digest(files),
+                    "folders_sha256": _digest(folder_files(configuration)),
                 },
             },
             session_facts={

@@ -110,7 +110,8 @@ an owner's id and a projection fit the qualified locator's 64 bytes.
   again; -1 -1 when none is left.
 - The view: `PBVIEW-INIT ( view -- )`, empty; `PBVIEW-SET ( record states
   view -- )`; `PBVIEW-VALID? ( view -- flag )`; `PBVIEW-RECORD ( view --
-  record | 0 )`; `PBVIEW-STATE ( table index view -- status flags )`.
+  record | 0 )`; `PBVIEW-STATE ( table index view -- status flags )`,
+  `VFS-E-INVALID` 0 for a binding the view does not hold.
 - `PBND-ACCESS ( component-a component-u place record -- access )`.
 - `PBND-QLOC! ( index record locator -- status )`.
 - `PBND-DIGEST ( record dst -- )`, `PBND-SIZE@`, `PBND-FREE`.
@@ -123,10 +124,14 @@ Enrollment writes the record from the description's `[practice.places]` and
 `[[practice.binding]]` tables ([practice-enroll.md](practice-enroll.md)),
 when the description binds a place or a resource; the default list is
 checked even when nothing is bound. A place binding's volume must be one the
-machine's composition reports; the guest refuses one the image lacks. A
-resource binding is realized by its owner's code when the Practice is
-enrolled, which no owner does yet, so the guest refuses resource bindings
-for now and names the owner.
+machine's composition reports; the guest refuses one the image lacks.
+Enrollment makes a writable bound folder that is not there and refuses a
+read-only one. A resource binding is realized by its owner's code when the
+Practice is enrolled ([practice-realize.md](practice-realize.md)): the
+realize word the binding's component registered makes or finds the resource
+in the owner's own store, adds what the binding's seed imports, and answers
+the locator the record keeps. The guest refuses a resource binding whose
+component has no realize word in the image, and names the component.
 
 Every development image's Practice binds the documents place of the form it
 is built in, with the documents role: the user volume's `documents` place,
@@ -197,19 +202,21 @@ record in place through the view, `PBVIEW-RECORD`, and looks a binding up
 by its name (`PBND-FIND`), by a role it holds (`PBND-ROLE-NEXT`) or by its
 owner (`PBND-OWNER-NEXT`); `PBVIEW-STATE` gives a binding's state, for a
 place what `PACT-BOUND` gives without the place itself: 0 or why the place
-cannot be used, and its `PBND-STATE-F-*` flags. A resource's state is none
-until owners realize resources. The view is the activation's and lasts as
-long as it does: it is empty until the activation binds a record, in
-recovery and when the head's binding record is lost, and again once Desk
-unbinds it.
+cannot be used, and its `PBND-STATE-F-*` flags. A resource binding has no
+state of its own in the view, 0 0: the activation does not ask its owner
+whether the resource is still there. A binding the view does not hold, in
+an empty view or past its table's count, answers `VFS-E-INVALID` 0. The view
+is the activation's and lasts as long as it does: it is empty until the
+activation binds a record, in recovery and when the head's binding record is
+lost, and again once Desk unbinds it.
 
 A lookup grants nothing. A bound place reaches a component only in the
 place set Desk gives it, at the access the Practice grants, and every call
 on a bound resource still goes through the request bus under the policy.
 No applet reads the view yet. It is where owners and lenses find what a
-Practice binds for them once owners realize resources: Library the
-collections bound as `corpus`, Streams the sources bound as `feed`, and the
-Workshop's console the places bound as `modules`.
+Practice binds for them: Library the collections bound as `corpus`, Streams
+the sources bound as `feed`, and the Workshop's console the places bound as
+`modules`.
 
 ## An entry lens on a binding
 

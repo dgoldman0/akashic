@@ -265,7 +265,7 @@ three options when they are given.
 
 Desk with Daybook and Desk with the Agent start from records that their boot
 writes before Desk starts (`RecordsSeed` in `akashic_tui.py`): Daybook's two
-reminders and its sample day, and the Agent's long conversation. Desk keeps an
+reminders, and the Agent's long conversation. Desk keeps an
 applet's records in the home that the Practice's activation gives the stores
 of the applet's component (`PACT-STORE-PLACES`): in the shipping form a folder
 named by the component's id under Records, such as `/records/org.akashic.agent`,
@@ -274,12 +274,15 @@ does: it activates the Practice over the default place set, runs each seed in
 the home that activation gives through the applet's own store, and ends the
 activation before Desk makes its own, so the seeds name no place or folder and
 their records lie where Desk reads them in either form. Daybook's sample day
-is the sample `daybook.md`, written into the file Daybook's owner keeps
-(`SDOC-PATH$`) through the checked replacement the owner saves with, unless
-the home holds that file already, as the linked form's does. The copy in
-Documents, where the shipping form puts every sample, is a document like the
-others there, and Daybook does not read it. `test_desk_records_seed.py` runs
-the boot's seeding over places laid out in each form.
+comes from its Practice instead: the profile binds Daybook's document as the
+calendar (`daybook_calendar_binding`), and in the shipping form the binding's
+seed imports the sample `daybook.md` from Documents, where that form puts
+every sample, so Daybook's realize word writes it as Daybook's document when
+the build enrolls the Practice (`docs/runtime/practice-realize.md`). The
+copy in Documents stays a document like the others there. In the linked form
+Daybook's home is the one place, which holds the sample `daybook.md`
+already, so the binding imports nothing. `test_desk_records_seed.py` runs
+the enrollment and the boot's seeding over places laid out in each form.
 
 ```bash
 export AKASHIC_E2FSPROGS_TOOL_DIR=~/.cache/fantasy-engine/e2fsprogs-1.47.4/sbin

@@ -12,9 +12,18 @@ boot (runtime/practice-enroll.f), on a fresh native machine
 form: the shipping form's documents, records and origin places
 (_user_volume_boot_lines), and the linked form's one place
 (PLACES_BOOT_LINES).  They show that a seed writes in the folder that Desk's
-own activation gives the component's stores afterwards, that the boot's
-activation leaves no state behind, and that Daybook's sample day becomes
-Daybook's document where the home holds none and leaves one that is there.
+own activation gives the component's stores afterwards, and that the boot's
+activation leaves no state behind.
+
+The Practice they enroll is the one Desk with Daybook's image gets in each
+form: the development Practice, the documents place of the form, and
+Daybook's document bound as the calendar (akashic_tui.daybook_calendar_binding).
+In the shipping form the calendar's seed imports the sample day from the
+documents place, and Daybook's realize word (tui/applets/daybook/realize.f)
+writes it as Daybook's document in the folder Desk's activation gives
+Daybook's stores under records; in the linked form, whose one place is
+Daybook's home and holds the image's sample daybook.md, it imports nothing
+and writes nothing.
 """
 from __future__ import annotations
 
@@ -31,12 +40,12 @@ ROOTS = (
     "runtime/practice-activation.f",
     "runtime/practice-enroll.f",
     "tui/app-desc.f",
-    "tui/applets/daybook/shared-document.f",
+    "tui/applets/daybook/realize.f",
 )
 # The id of the component the checks' applet descriptor names.
 COMPONENT = "org.example.seeded"
-# A document Daybook keeps already, which the sample day must leave alone.
-KEPT = "# Daybook"
+# Daybook's component, whose stores keep its document.
+DAYBOOK = "org.akashic.daybook"
 
 HELPERS = (
     ': T-VFS  ( -- vfs )',
@@ -77,15 +86,25 @@ HELPERS = (
     # Desk's activation, made after the boot's as Desk makes it.
     'CREATE T-PACT-RAW PACT-SIZE 7 + ALLOT',
     ': T-PACT  ( -- pact ) T-PACT-RAW 7 + -8 AND ;',
-    # The development Practice, enrolled into the default set's home as
-    # the build enrolls it.
-    *akashic_tui._forth_byte_buffer(
-        "T-DEV", akashic_tui.DEVELOPMENT_PRACTICE.decode("utf-8")
-    ).splitlines(),
-    ': T-ENROLL  ( -- )',
-    '    T-DEV T-DEV-u PLACES-DEFAULT PRACTICE-ENROLL',
-    '    0<> ABORT" Practice enrollment failed" ;',
 )
+
+
+def _enrollment(user_volume: bool) -> list[str]:
+    """The Practice Desk with Daybook's image gets in the form USER_VOLUME
+    names, enrolled into the default set's home as the build enrolls it."""
+
+    description = (
+        akashic_tui.DEVELOPMENT_PRACTICE
+        + akashic_tui.documents_binding(user_volume)
+        + akashic_tui.daybook_calendar_binding(user_volume)
+    )
+    return [
+        *akashic_tui._forth_byte_buffer("T-DEV", description.decode("utf-8")).splitlines(),
+        ': T-ENROLL  ( -- )',
+        '    T-DEV T-DEV-u PLACES-DEFAULT PRACTICE-ENROLL',
+        '    DUP 0<> IF DUP . PENROLL-REPORT THEN 0<> ABORT" Practice enrollment failed" ;',
+        'T-ENROLL',
+    ]
 
 SUITE = NativeForth(ROOTS, prelude=HELPERS)
 
@@ -134,16 +153,15 @@ def _linked_places() -> list[str]:
     ]
 
 
-def _run(places: list[str], checks: list[str]) -> str:
-    """Run CHECKS on a fresh machine after PLACES, the development
-    Practice's enrollment, the boot's seed helper and Daybook's sample-day
-    seed, and return what they printed after RESULT:."""
+def _run(places: list[str], checks: list[str], *, user_volume: bool) -> str:
+    """Run CHECKS on a fresh machine after PLACES, the Practice's
+    enrollment for the form USER_VOLUME names and the boot's seed helper,
+    and return what they printed after RESULT:."""
 
     program = [
         *places,
-        'T-ENROLL',
+        *_enrollment(user_volume),
         *akashic_tui._DESK_RECORDS_SEED.splitlines(),
-        *akashic_tui.DAYBOOK_SAMPLE_DAY_SEED.forth.splitlines(),
         'T-DESCRIPTOR',
         '." RESULT: "',
         *checks,
@@ -188,21 +206,33 @@ SEED_CHECKS = [
 SEED_PASSES = ["-1"] * 7
 
 
+def _sample_day(folder: str) -> list[str]:
+    """Puts the image's sample daybook.md in FOLDER of the volume, as the
+    build puts the image's samples in the documents place."""
+
+    return [
+        *akashic_tui._forth_byte_buffer(
+            "T-SAMPLE", akashic_tui.DAYBOOK_SAMPLE.decode("utf-8")).splitlines(),
+        f': T-SAMPLE-PUT  ( -- ) T-SAMPLE T-SAMPLE-u S" {folder}/daybook.md" T-PUT ;',
+        'T-SAMPLE-PUT',
+    ]
+
+
 def test_a_seed_writes_in_its_applets_folder_under_records() -> None:
     """The shipping form: the seed's home is the folder named by the
     component's id in the records place, and nothing lands in the records
-    place's own folder."""
+    place's own folder.  Daybook's realize word wrote the sample day, which
+    the documents place holds, as Daybook's document in Daybook's folder."""
 
     records = akashic_tui.USER_VOLUME_RECORDS[1]
-    tail = _run(_shipping_places(), [
+    documents = akashic_tui.USER_VOLUME_DOCUMENTS[1]
+    tail = _run([*_shipping_places(), *_sample_day(documents)], [
         *SEED_CHECKS,
         f'S" {records}/{COMPONENT}/seeded.txt" VOL @ VFS-RESOLVE 0<> .',
         f'S" {records}/seeded.txt" VOL @ VFS-RESOLVE 0= .',
-        # Daybook's sample day, in the folder where the home holds none.
-        "' _boot-sample-day T-APP _boot-records-in",
-        f'S" {records}/{COMPONENT}/daybook.md" T-SHOW',
+        f'S" {records}/{DAYBOOK}/daybook.md" T-SHOW',
         f'S" {records}/daybook.md" T-SHOW',
-    ])
+    ], user_volume=True)
     values = _values(tail)
     assert values == [
         *SEED_PASSES, "-1", "-1",
@@ -212,23 +242,17 @@ def test_a_seed_writes_in_its_applets_folder_under_records() -> None:
 
 def test_a_seed_writes_in_the_one_place_of_the_linked_form() -> None:
     """The linked form: the home is the documents place too, so components
-    share it and the seed writes at its root.  The sample day is written
-    there when Daybook keeps no document, and a document Daybook keeps, as
-    the image's sample daybook.md is there, stays as it was."""
+    share it and the seed writes at its root.  The calendar's binding
+    imports nothing there, so Daybook's realize word writes nothing: the
+    image's sample daybook.md, which the build puts in the one place, is
+    Daybook's document."""
 
     tail = _run(_linked_places(), [
         *SEED_CHECKS,
         'S" /seeded.txt" VOL @ VFS-RESOLVE 0<> .',
         f'S" /{COMPONENT}" VOL @ VFS-RESOLVE 0= .',
-        "' _boot-sample-day T-APP _boot-records-in",
+        f'S" /{DAYBOOK}" VOL @ VFS-RESOLVE 0= .',
         'S" /daybook.md" T-SHOW',
-        'S" /daybook.md" VOL @ VFS-RM THROW',
-        f': T-KEEP  ( -- ) S" {KEPT}" S" /daybook.md" T-PUT ;  T-KEEP',
-        "' _boot-sample-day T-APP _boot-records-in",
-        'S" /daybook.md" T-SHOW',
-    ])
+    ], user_volume=False)
     values = _values(tail)
-    assert values == [
-        *SEED_PASSES, "-1", "-1",
-        akashic_tui.DAYBOOK_SAMPLE.decode(), KEPT,
-    ], values
+    assert values == [*SEED_PASSES, "-1", "-1", "-1", "[absent]"], values

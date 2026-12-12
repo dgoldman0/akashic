@@ -78,7 +78,10 @@ cores = 1
 
 [volumes.user]
 size-mib = 64
-documents = "akashic:assets/samples/desktop"
+
+[[volumes.user.folder]]
+path = "/documents"
+from = "akashic:assets/samples/desktop"
 
 [volumes.system]
 keep-source = false
@@ -131,7 +134,12 @@ the places the Practice binds with the components that read and write them,
 are listed in [practice-enroll.md](../runtime/practice-enroll.md); a bound
 place names a folder of one of the machine's volumes, `user` for the user
 volume's or `system` for the system volume's
-([practice-binding.md](../runtime/practice-binding.md)). The
+([practice-binding.md](../runtime/practice-binding.md)), and a bound
+resource is realized by its owner's code when the build enrolls the
+Practice, which may import a file or a folder of a bound place, such as one
+of the volume's folders below ([practice-realize.md](../runtime/practice-realize.md)).
+The enrollment boot loads the realize module of each package the image
+holds a module of, without reading the tables to choose them. The
 reader takes the components of the entries and offers, to choose the
 applets the image holds, and hands the `[practice]` tables' text as the
 file holds them to the build's enrollment boot, where the guest reads and
@@ -155,12 +163,22 @@ has no `[agent]` table.
 out), and its full cores, `cores`, one to four (one when left out).
 
 `[volumes.user]` sizes the user volume, `size-mib` (64 when left out, at
-least 16), and may name a `documents` folder whose files the volume's
-documents place starts with. The folder is copied when the volume is made,
-and never again. Its files must sit directly in it. A plain path is relative
-to the configuration file; `akashic:` and `megapad:` paths resolve inside
-that component. `[volumes.system]` `keep-source` writes each module's source
+least 16). `[volumes.system]` `keep-source` writes each module's source
 beside its token form on the system volume, as the Workshop needs.
+
+Each volume may list the folders it starts with, `[[volumes.user.folder]]`
+and `[[volumes.system.folder]]`: a folder of the volume, `path`, from its
+root, such as `/study/sources`, and `from`, the folder of this computer
+whose files it holds, at the same paths below it, subfolders included. A
+plain `from` is relative to the configuration file; `akashic:` and
+`megapad:` paths resolve inside that component. The user volume's documents
+place starts with the files of its folder, `/documents`, as the Desktop's
+does. The tool copies the user volume's folders when it makes the volume,
+and never again, and the system volume's on every build, since that volume
+is made anew each time. No folder is listed twice, a path holds no white
+space, and none lies in the user volume's records place, which is the
+Practice's own. The tool reads only `[volumes]` to copy them: whether a
+folder is bound, and as what, is the Practice's to say.
 
 `[viewer]` sets the viewer's terminal size, `cols` and `rows`, and its
 `font-size`: 160, 48 and 16 when left out. The images do not depend on them;
@@ -191,4 +209,4 @@ unit's image by file name, the machine's memory and cores, the backend
 (`simulator`), the rich terminal's policies, the title and description, the
 viewer's size, the network's two switches, and `built_from`: the caller's
 facts with the configuration's path, the SHA-256 of its file, and a digest of
-its documents' names and contents.
+its folders' files, their volumes, paths and contents (`folders_sha256`).

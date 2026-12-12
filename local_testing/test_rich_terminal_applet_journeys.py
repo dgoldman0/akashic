@@ -1907,7 +1907,6 @@ def _checks_seeds():
     return {
         "desktop-apt1-daybook": ("daybook", (
             tui.daybook_reminders_seed(tui.DAYBOOK_APT1_REMINDER_DELAY_S),
-            tui.DAYBOOK_SAMPLE_DAY_SEED,
         )),
         "desktop-apt1-agent": ("agent", (
             tui.RecordsSeed(agent_transcript.forth_seed(), agent_transcript.SEED_WORD),
@@ -1920,8 +1919,8 @@ def _checks_seeds():
 
 def test_the_checks_seed_records_in_the_home_desk_gives_their_applet() -> None:
     """Desk with Daybook and Desk with the Agent start from records their
-    boot writes before Desk starts: Daybook's reminders and sample day, and
-    the Agent's long conversation.  Each seed runs in the home that the
+    boot writes before Desk starts: Daybook's reminders, and the Agent's
+    long conversation.  Each seed runs in the home that the
     Practice's activation gives the stores of the applet's component
     (PACT-STORE-PLACES), the home Desk then binds those stores in, so no
     seed names a place or a folder.  The boot defines the word that runs
@@ -1956,19 +1955,24 @@ def test_the_checks_seed_records_in_the_home_desk_gives_their_applet() -> None:
 
 def test_daybook_alone_starts_from_the_sample_day() -> None:
     """The sample day the Daybook check's agenda lists is the image's sample
-    daybook.md, which the linked form keeps in Daybook's home: the seed holds
-    its bytes and writes them in the owner's file, which it names through
-    the owner (SDOC-PATH$)."""
+    daybook.md.  Its Practice binds Daybook's document as the calendar, whose
+    seed in the shipping form imports that sample from the documents place,
+    where the user volume holds the image's samples; Daybook's realize word
+    writes it as the document when the build enrolls the Practice.  The
+    linked form keeps the sample in Daybook's home, the one place, so its
+    binding imports nothing."""
 
-    seed = akashic_tui.DAYBOOK_SAMPLE_DAY_SEED
-    buffer = seed.forth.split("CREATE _boot-day\n", 1)[1]
-    buffer = buffer.split(" CONSTANT _boot-day-u\n", 1)[0]
-    *rows, count = buffer.splitlines()
-    data = bytes(int(token) for row in rows for token in row.split() if token != "C,")
-    assert data == akashic_tui.DAYBOOK_SAMPLE == akashic_tui.SAMPLE_FILES["daybook.md"]
-    assert int(count) == len(data)
-    assert f"- [ ] {akashic_tui.SAMPLE_DATE} | " in data.decode()
-    assert "SDOC-PATH$" in seed.forth and "daybook.md" not in seed.forth
+    profile = akashic_tui.PROFILES["desktop-apt1-daybook"]
+    assert profile.form_bindings is akashic_tui.daybook_calendar_binding
+    shipping = profile.form_bindings(True).decode()
+    linked = profile.form_bindings(False).decode()
+    assert 'owner = "org.akashic.daybook"' in shipping
+    assert 'component = "org.akashic.daybook"' in shipping
+    assert 'import = "vfs://documents/daybook.md"' in shipping
+    assert shipping.replace('import = "vfs://documents/daybook.md"\n', "") == linked
+    assert "import" not in linked
+    assert akashic_tui.SAMPLE_FILES["daybook.md"] == akashic_tui.DAYBOOK_SAMPLE
+    assert f"- [ ] {akashic_tui.SAMPLE_DATE} | " in akashic_tui.DAYBOOK_SAMPLE.decode()
     # Daybook opens on the day its clock reads, so the machine's clock
     # starts at noon UTC on the sample day, whichever day the check runs.
     profile = akashic_tui.PROFILES["desktop-apt1-daybook"]
@@ -1977,7 +1981,7 @@ def test_daybook_alone_starts_from_the_sample_day() -> None:
     assert time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(noon)) == (
         f"{akashic_tui.SAMPLE_DATE} 12:00:00"
     )
-    assert replace(profile, sample_date_clock=False) == replace(
+    assert replace(profile, sample_date_clock=False, form_bindings=None) == replace(
         akashic_tui.PROFILES["desktop-apt1"],
         roots=profile.roots,
         resources=profile.resources,

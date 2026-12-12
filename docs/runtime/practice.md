@@ -62,12 +62,16 @@ resource browser.
 A Practice is written once, from a description, by enrollment
 ([practice-enroll.md](practice-enroll.md)): when the image tool builds the
 home it lives in, the guest's own Practice code reads the description,
-writes the policy, the manifest and, when the description binds anything,
-the binding record, and last the head, whose identity it draws from the
-machine's entropy source and whose current root is the description's
-digest. A rebuild that keeps the home brings the Practice to
+draws the head's identity from the machine's entropy source, makes the
+folders the Practice binds, has the owner of each resource it binds realize
+that resource in the owner's own store ([practice-realize.md](practice-realize.md)),
+and writes the policy, the manifest and, when the description binds
+anything, the binding record, and last the head, whose current root is the
+description's digest. A rebuild that keeps the home brings the Practice to
 its description under a new head revision of the same identity whenever the
-description, or the records it reads into, differ from those the head pins.
+description, or the records it reads into, differ from those the head pins;
+a binding the Practice holds keeps what it holds, and a new one is realized
+then.
 Nothing at boot writes a Practice, so a home without a valid head starts
 Desk in recovery.
 
