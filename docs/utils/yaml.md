@@ -377,7 +377,9 @@ YAML-KEY  ( addr len kaddr klen -- vaddr vlen )
 
 Find `key: value` in a block mapping. Indent-aware — searches only at
 the base indentation level (does not match keys inside nested structures).
-Stops at document boundaries (`---`, `...`).
+Stops at document boundaries (`---`, `...`).  A line at that level with
+no colon reads as a key with an empty value, the cursor left at the
+line's end as after a key whose colon ends its line.
 
 ```forth
 S" host" YAML-KEY YAML-GET-STRING   \ extract host value

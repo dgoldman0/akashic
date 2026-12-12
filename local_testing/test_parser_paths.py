@@ -12,6 +12,13 @@ checks both the cells it leaves and their values:
   output vectors and leaves the stack alone;
 - YAML-KEY? gives three zeros for a key the text runs out before, and
   YAML-HAS? one;
+- YAML-KEY reads a line with no colon at the mapping's indent as a key
+  with an empty value, and YAML-EACH-KEY gives the value's cursor under
+  the key, as their comments say;
+- YAML-INTEGER? on a value that starts with 0, YAML-GET-STRING on an
+  empty value, YAML-UNESCAPE on a bad hex escape, YAML-NTH past the
+  first item and YAML-COUNT over a nested value keep their cells, and
+  YAML-INT writes what YAML-NUM writes;
 - YAML-GET-FLOAT-STR, TOML-GET-FLOAT-STR and TOML-GET-DATETIME-STR give
   the token's span;
 - the six parsers' FAIL words abort when told to, without taking a cell of
@@ -99,6 +106,107 @@ def test_yaml_key_miss_at_the_end_gives_three_zeros():
         ': T1  T-DOC! T-DOC 9 S" b" T{ YAML-KEY? }T . YAML-GET-INT . ;',
         "T1",
     ], "cells=-1 -1 2")
+
+
+def test_yaml_line_without_a_colon_is_a_key_with_an_empty_value():
+    # The text "a: 1\nfoo\n".  _YAML-EXTRACT-KEY gave two cells, not four,
+    # for the line "foo", which has no colon, and its key scan ran on past
+    # the line's end; YAML-KEY then dropped its own cursor and took the
+    # caller's cells.
+    doc = [
+        "CREATE T-DOC 9 ALLOT",
+        ': T-DOC!  S" a: 1 foo " T-DOC SWAP CMOVE'
+        "  10 T-DOC 4 + C!  10 T-DOC 8 + C! ;",
+    ]
+    check("a miss past the line", doc + [
+        ': T1  T-DOC! T-DOC 9 S" zz" T{ YAML-KEY? }T . . . ;',
+        "T1",
+    ], "cells=-1 0 0 0")
+    check("the line itself", doc + [
+        ': T1  T-DOC! T-DOC 9 S" foo" T{ YAML-KEY? }T . . C@ . ;',
+        "T1",
+    ], "cells=-1 -1 1 10")
+    check("the key before it", doc + [
+        ': T1  T-DOC! T-DOC 9 S" a" YAML-KEY? . YAML-GET-INT . ;',
+        "T1",
+    ], "-1 1")
+
+
+def test_yaml_each_key_gives_the_value_under_the_key():
+    # YAML-EACH-KEY ( addr len -- addr' len' key-a key-l flag ) once swapped
+    # the cursor and the key, following _YAML-EXTRACT-KEY's header comment,
+    # which gave its results in the opposite order to its code.
+    doc = [
+        "CREATE T-DOC 10 ALLOT",
+        ': T-DOC!  S" a: 1 b: 2 " T-DOC SWAP CMOVE'
+        "  10 T-DOC 4 + C!  10 T-DOC 9 + C! ;",
+    ]
+    check("first pair", doc + [
+        ': T1  T-DOC! YAML-EACH-RESET T-DOC 10 T{ YAML-EACH-KEY }T'
+        "      . T.SPAN YAML-GET-INT . ;",
+        "T1",
+    ], "cells=3 -1 |a| 1")
+    check("second pair", doc + [
+        ': T1  T-DOC! YAML-EACH-RESET T-DOC 10 YAML-EACH-KEY DROP 2DROP'
+        "      YAML-SKIP-LINE YAML-EACH-KEY . T.SPAN YAML-GET-INT . ;",
+        "T1",
+    ], "-1 |b| 2")
+
+
+def test_yaml_scalar_and_sequence_words_keep_their_cells():
+    # The text "a: 0\nb: 1\n".  _YAML-IS-INT?'s check for 0b compared the
+    # cursor's length with 66 where it meant the character, so any value
+    # that starts with 0 and has text after it lost a cell.
+    doc = [
+        "CREATE T-DOC 10 ALLOT",
+        ': T-DOC!  S" a: 0 b: 1 " T-DOC SWAP CMOVE'
+        "  10 T-DOC 4 + C!  10 T-DOC 9 + C! ;",
+    ]
+    check("integer starting with 0", doc + [
+        ': T1  T-DOC! T-DOC 10 S" a" YAML-KEY T{ YAML-INTEGER? }T . ;',
+        "T1",
+    ], "cells=-1 -1")
+    check("hex integer", [
+        ': T1  S" 0x1F" T{ YAML-INTEGER? }T . ;',
+        "T1",
+    ], "cells=-1 -1")
+    # YAML-GET-STRING left the empty cursor under its 0 0.
+    check("empty string value", [
+        ': T1  YAML-CLEAR-ERR  HERE 0 T{ YAML-GET-STRING }T . .'
+        '  YAML-ERR @ ." err=" . ;',
+        "T1",
+    ], "cells=0 0 0 err=2")
+    # A bad hex digit in \u dropped the escape's address as well as the
+    # digit, and the cursor's length after the loop.
+    check("bad hex escape", [
+        "CREATE T-BUF 16 ALLOT",
+        ': T1  S" a\\uZZZZb" T-BUF 16 T{ YAML-UNESCAPE }T ." len=" DUP .'
+        "  0 DO T-BUF I + C@ . LOOP ;",
+        "T1",
+    ], "cells=-3 len=5 97 239 191 189 98")
+    # YAML-BLOCK-NEXT's same-indent test compared the cursor's length with
+    # the base indent, and YAML-COUNT dropped a cell at a nested line.
+    # The text "- a\n  x: 1\n- b\n".
+    seq = [
+        "CREATE T-SEQ 15 ALLOT",
+        ': T-SEQ!  S" - a   x: 1 - b " T-SEQ SWAP CMOVE'
+        "  10 T-SEQ 3 + C!  10 T-SEQ 10 + C!  10 T-SEQ 14 + C! ;",
+    ]
+    check("the item after a nested value", seq + [
+        ': T1  T-SEQ! T-SEQ 15 1 T{ YAML-NTH }T YAML-GET-STRING T.SPAN ;',
+        "T1",
+    ], "cells=-1 |b|")
+    check("count over a nested value", seq + [
+        ': T1  T-SEQ! T-SEQ 15 T{ YAML-COUNT }T . ;',
+        "T1",
+    ], "cells=-1 2")
+    check("YAML-INT is YAML-NUM", [
+        "CREATE T-OUT 64 ALLOT",
+        ': T1  T-OUT 64 YAML-SET-OUTPUT  0 YAML-INT 32 YAML-EMIT'
+        "  1234567 YAML-INT 32 YAML-EMIT  -7 YAML-INT"
+        "  YAML-OUTPUT-RESULT T.SPAN  YAML-BUILD-RESET ;",
+        "T1",
+    ], "|0 1234567 -7|")
 
 
 def test_float_strings_give_the_token_span():

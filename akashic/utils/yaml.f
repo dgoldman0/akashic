@@ -468,7 +468,7 @@ VARIABLE _YSBS-BASE
     OVER C@ 48 = OVER 2 >= AND IF
         OVER 1+ C@ DUP 120 = OVER 88 = OR        \ 0x
         OVER 111 = OR OVER 79 = OR                \ 0o
-        SWAP 98 = OR SWAP 66 = OR IF              \ 0b
+        OVER 98 = OR SWAP 66 = OR IF              \ 0b
             2DROP -1 EXIT                          \ hex/oct/bin = int
         THEN
     THEN
@@ -707,7 +707,7 @@ VARIABLE _YGSS-CNT
 \   YAML-GET-BLOCK-SCALAR for those.
 : YAML-GET-STRING  ( addr len -- str-addr str-len )
     YAML-SKIP-WS
-    DUP 0> 0= IF YAML-E-WRONG-TYPE _YAML-FAIL-00 EXIT THEN
+    DUP 0> 0= IF 2DROP YAML-E-WRONG-TYPE _YAML-FAIL-00 EXIT THEN
     OVER C@ 34 = IF YAML-GET-DQ-STRING EXIT THEN
     OVER C@ 39 = IF YAML-GET-SQ-STRING EXIT THEN
     YAML-GET-PLAIN ;
@@ -733,7 +733,7 @@ VARIABLE _YU-CP
     0 _YU-CP !
     0 DO
         DUP I + C@ _YU-HEX
-        DUP 0< IF DROP DROP 0xFFFD _YU-CP ! LEAVE THEN
+        DUP 0< IF DROP 0xFFFD _YU-CP ! LEAVE THEN
         _YU-CP @ 4 LSHIFT OR _YU-CP !
     LOOP
     DROP _YU-CP @ ;
@@ -1011,13 +1011,16 @@ VARIABLE _YGBS-CHOMP
 
 \ ── Key extraction helper ────────────────────────────────────────────
 
-\ _YAML-EXTRACT-KEY ( addr len -- key-a key-l rest-a rest-l )
+\ _YAML-EXTRACT-KEY ( addr len -- rest-a rest-l key-a key-l )
 \   At a mapping line, extract the key and return cursor at value.
-\   Handles plain keys, "quoted" keys, 'quoted' keys.
+\   Handles plain keys, "quoted" keys, 'quoted' keys.  A plain key
+\   ends at ': ' or at ':' before the end of its line; a line with no
+\   colon is all key, with an empty value: the cursor stays at the
+\   line's end, as after a key whose colon ends the line.
 VARIABLE _YEK-A
 VARIABLE _YEK-L
 
-: _YAML-EXTRACT-KEY  ( addr len -- key-a key-l rest-a rest-l )
+: _YAML-EXTRACT-KEY  ( addr len -- rest-a rest-l key-a key-l )
     YAML-SKIP-WS _YEK-L ! _YEK-A !
     _YEK-A @ C@ 34 = IF             \ double-quoted key
         _YEK-A @ _YEK-L @ YAML-GET-DQ-STRING  ( key-a key-l )
@@ -1035,11 +1038,12 @@ VARIABLE _YEK-L
         YAML-SKIP-WS
         2SWAP EXIT
     THEN
-    \ Plain key: scan for ': ' or ':'+EOL
+    \ Plain key: scan the line for ': ' or ':'+EOL
     _YEK-A @ 0  ( start count )
     _YEK-A @ _YEK-L @
     BEGIN
-        DUP 0> WHILE
+        DUP 0> IF OVER C@ DUP 10 <> SWAP 13 <> AND ELSE 0 THEN
+    WHILE
         OVER C@ 58 = IF             \ :
             DUP 1 > IF
                 OVER 1+ C@ DUP 32 = OVER 10 = OR SWAP 13 = OR IF
@@ -1058,8 +1062,8 @@ VARIABLE _YEK-L
         >R >R 1+ R> R>              \ increment count
         1 /STRING
     REPEAT
-    \ No colon found — return the whole thing as key, empty value
-    2DROP ;
+    \ No colon on the line: the line is the key, its value empty
+    2SWAP ;
 
 \ ── Key Lookup ───────────────────────────────────────────────────────
 
@@ -1190,8 +1194,8 @@ VARIABLE _YBN-BASE
         2DUP _YAML-AT-EOL? IF YAML-SKIP-LINE
         ELSE
             2DUP YAML-INDENT
-            2DUP _YBN-BASE @ < IF
-                2DROP 0 EXIT             \ dedent — end of sequence
+            DUP _YBN-BASE @ < IF
+                DROP 0 EXIT              \ dedent — end of sequence
             THEN
             _YBN-BASE @ = IF
                 \ Same indent — is it a '- '?
@@ -1203,7 +1207,6 @@ VARIABLE _YBN-BASE
                 \ Same indent but no dash — end of this sequence
                 0 EXIT
             ELSE
-                DROP
                 \ More indented — part of current item, skip
                 YAML-SKIP-LINE
             THEN
@@ -1258,7 +1261,7 @@ VARIABLE _YBN-BASE
                 THEN
                 YAML-SKIP-LINE
             ELSE
-                DROP YAML-SKIP-LINE
+                YAML-SKIP-LINE           \ more indented: an item's value
             THEN
         THEN
     REPEAT
@@ -1358,8 +1361,8 @@ VARIABLE _YEK-INIT
     \ Not at a map key? — end
     _YAML-SKIP-INDENT
     2DUP _YAML-AT-MAP-KEY? 0= IF 0 0 0 EXIT THEN
-    _YAML-EXTRACT-KEY               ( key-a key-l val-a val-l )
-    2SWAP -1 ;
+    _YAML-EXTRACT-KEY               ( val-a val-l key-a key-l )
+    -1 ;
 
 \ YAML-EACH-RESET ( -- )
 \   Reset iteration state. Call before starting a new YAML-EACH-KEY loop.
@@ -1578,24 +1581,6 @@ YAML-BUILD-RESET
     34 YAML-EMIT
     -1 _YB-NEED-NL ! ;
 
-: YAML-INT  ( n -- )
-    DUP 0< IF
-        45 YAML-EMIT NEGATE
-    THEN
-    DUP 0= IF DROP 48 YAML-EMIT -1 _YB-NEED-NL ! EXIT THEN
-    \ Build digits in temporary location
-    0 >R                             \ digit count on rstack
-    BEGIN DUP 0> WHILE
-        10 /MOD SWAP 48 + >R
-        1 >R
-    REPEAT
-    DROP
-    \ Now emit digits from rstack: count/char pairs
-    BEGIN R> DUP 0> WHILE
-        DROP R> YAML-EMIT
-    REPEAT DROP
-    -1 _YB-NEED-NL ! ;
-
 : YAML-TRUE   ( -- )  S" true" YAML-TYPE  -1 _YB-NEED-NL ! ;
 : YAML-FALSE  ( -- )  S" false" YAML-TYPE  -1 _YB-NEED-NL ! ;
 : YAML-NULL   ( -- )  S" null" YAML-TYPE  -1 _YB-NEED-NL ! ;
@@ -1621,6 +1606,9 @@ CREATE _YN-BUF 24 ALLOT
     DROP
     _YN-BUF 24 + OVER - YAML-TYPE
     -1 _YB-NEED-NL ! ;
+
+\ YAML-INT ( n -- )  Emit an integer: YAML-NUM under its other name.
+: YAML-INT  ( n -- )  YAML-NUM ;
 
 \ ── Convenience key-value words ──────────────────────────────────────
 
