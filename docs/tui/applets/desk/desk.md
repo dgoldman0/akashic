@@ -232,7 +232,8 @@ or `[Practice: binding]` when the policy, the manifest or the binding record
 the head pins is missing or damaged, `[Practice: binding]` too when a place
 the Practice binds cannot be used or its folder was missing and made again,
 `[Practice: resident]` when a resident that should run did not open, and
-`[Practice: lens]` when an entry lens did not open. Otherwise the field is
+`[Practice: lens]` when an entry lens did not open, or not on the binding
+its row names. Otherwise the field is
 the one the
 [resident](../../../runtime/resident.md) the Practice gives the status role
 publishes, if any: in the development Practice the Agent's, such as
@@ -466,7 +467,9 @@ record to the Practice's activation, which takes in the places it binds
 Practice grants its component, and the place with the documents role is
 its documents place ([bound places](../../../runtime/practice-binding.md#bound-places-in-the-activation)).
 A bound place that cannot be used, or whose folder was missing and made
-again, empty, also reads `[Practice: binding]`. When a resident the manifest names does not open,
+again, empty, also reads `[Practice: binding]`, and Desk says the first such
+place in a warning notice when the Practice activates, by its label and
+what happened to it, with how many more need attention. When a resident the manifest names does not open,
 memory or the resident having refused it, the field reads
 `[Practice: resident]` next, and `[Practice: lens]` after it when an entry
 lens did not open. `local_testing/test_desk_bindings.py` checks the
@@ -507,6 +510,7 @@ endpoint:
 | `org.akashic.net.external-io` | Machine-owned cooperative external-I/O service |
 | `org.akashic.fs.held` | The files that keep the documents owners hold ([held files](../../../utils/fs/held-files.md)), filled from each owner's own file, so an applet reaches such a file through its owner |
 | `org.akashic.fs.places` | The asking instance's own place set, made by `PACT-PLACES` from what its descriptor needs and released with the instance ([places](../../../utils/fs/places.md)) |
+| `org.akashic.practice.bindings` | The Practice's bindings view, to every component: the binding record the activation took and each binding's state, which grants nothing (`PACT-VIEW`, [bindings view](../../../runtime/practice-binding.md#the-bindings-view)) |
 
 The endpoint does not expose the owner instance or a pool independently. A
 resource session validates the named offer, copies its RID and pool, retains
@@ -572,6 +576,16 @@ whose component the image does not hold, whose row is disabled or
 quarantined, or whose launch is refused does not open; Desk counts it, the
 others still open in order, and the status field reads `[Practice: lens]`.
 Desk names no applet in doing so.
+
+An entry row may name a binding of the Practice. Once that lens has opened,
+Desk sends it the binding as a `resource.open` request from the system
+principal, through the capability the lens's own intent table maps that
+intent to: a bound place as `vfs://<name>/`, a bound resource as its
+locator ([an entry lens on a binding](../../../runtime/practice-binding.md#an-entry-lens-on-a-binding)).
+A lens with no such intent, or one that refuses the request, counts as a
+lens that did not open, and a warning notice says so.
+`local_testing/test_desk_bindings.py` checks the lens that opens on its
+binding, the bindings view a component reads, and the notices.
 
 Desk offers the manifest's offered lenses on its hotbar, entry lenses
 among them, so a person who closes an entry lens can open it again. Without

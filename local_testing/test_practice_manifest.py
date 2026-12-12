@@ -6,8 +6,9 @@ runtime/resident.f run in the native simulator over a RAM filesystem, with
 the development Practice's manifest read from its description
 (runtime/practice-enroll.f).  The suite checks that the development
 Practice's manifest runs the Agent's and Daybook's residents and names no
-lens; that PMAN-VALID? refuses each way a record can break a rule; that a
-builder refuses what a record may not hold; that the store accepts only the
+lens; that a lens may name the binding it opens on; that PMAN-VALID? refuses
+each way a record can break a rule; that a builder refuses what a record may
+not hold; that the store accepts only the
 slot whose record the head's digest names; and that a resident record is
 checked whole and a notice reaches the host only with the notice role.
 Enrollment's writes, the manifest's among them, are
@@ -47,6 +48,7 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 : T-COPY  ( -- ) R @ C RU @ MOVE ;
 : C-VALID  ( -- ) C RU @ PMAN-VALID? . ;
 : C-RES  ( index -- entry ) PMAN-RESIDENTS C PMAN-ENTRY ;
+: C-LENS  ( index -- entry ) PMAN-LENSES C PMAN-ENTRY ;
 : C-COUNT  ( table -- a ) 8 * C 24 + + ;
 \ Each table: its entries' components and cells.
 : T-TABLE  ( table -- )
@@ -75,14 +77,16 @@ CREATE HD-RAW PHEAD-SIZE 7 + ALLOT  HD-RAW 7 + -8 AND CONSTANT HD
 : T-B-PROMPTS  ( -- )
     MB PMB-INIT S" a" RES-ROLE-PROMPT MB PMB-RESIDENT+ .
     S" b" RES-ROLE-PROMPT MB PMB-RESIDENT+ . T-B ;
-: T-B-LENS-NONE  ( -- ) MB PMB-INIT S" a" 0 MB PMB-LENS+ . T-B ;
+: T-B-LENS-NONE  ( -- ) MB PMB-INIT S" a" 0 0 0 MB PMB-LENS+ . T-B ;
+: T-B-LENS-NAME  ( -- )
+    MB PMB-INIT S" a" PMAN-LENS-F-ENTRY S" Not a name" MB PMB-LENS+ . T-B ;
 : T-B-EMPTY  ( -- ) MB PMB-INIT S" " 0 MB PMB-RESIDENT+ . T-B ;
 \ One of each, which a record may hold.
 : T-B-FULL  ( -- )
     MB PMB-INIT S" r1" RES-ROLE-NOTICE RES-ROLE-PROMPT OR MB PMB-RESIDENT+ .
     S" r2" RES-ROLE-STATUS RES-ROLE-FOCUS OR MB PMB-RESIDENT+ .
-    S" l1" PMAN-LENS-F-ENTRY MB PMB-LENS+ .
-    S" r1" PMAN-LENS-F-ENTRY PMAN-LENS-F-OFFER OR MB PMB-LENS+ .
+    S" l1" PMAN-LENS-F-ENTRY S" docs" MB PMB-LENS+ .
+    S" r1" PMAN-LENS-F-ENTRY PMAN-LENS-F-OFFER OR 0 0 MB PMB-LENS+ .
     MB PMB-BUILD DUP . T-FREE IF 2DROP ELSE RU ! R ! THEN MB PMB-FREE ;
 \ Flips a byte of a slot's record.
 : M-DAMAGE  ( a u -- )
@@ -159,6 +163,8 @@ def test_a_record_holds_residents_and_lenses(forth):
     rows = lines_of(forth, [
         "T-B-FULL CR",
         "PMAN-RESIDENTS T-TABLE PMAN-LENSES T-TABLE",
+        # The first lens opens on the binding docs, the second on none.
+        "0 R @ PMAN-LENS-BINDING$ TYPE SPACE 1 R @ PMAN-LENS-BINDING$ . . CR",
         "T-FREE",
     ])
     assert rows[0] == f"{M_OK} {M_OK} {M_OK} {M_OK} {M_OK}"
@@ -167,6 +173,7 @@ def test_a_record_holds_residents_and_lenses(forth):
         f"r2 {STATUS | FOCUS}",
         f"l1 {ENTRY}",
         f"r1 {ENTRY | OFFER}",
+        "docs 0 0",
     ]
 
 
@@ -175,20 +182,26 @@ def test_the_record_is_checked_whole(forth):
 
     breaks = [
         "C @ 1+ C !",                                       # magic
-        "2 C 8 + !",                                        # format
+        "3 C 8 + !",                                        # format
         "C 16 + DUP @ 8 + SWAP !",                          # size field
         "1 PMAN-RESIDENTS C-COUNT +!",                      # counts
         "16 0 C-RES PMAN-E.ROLES !",                        # unknown role
         "C _PMH-STRINGS + @ 0 C-RES PMAN-E.COMPONENT !",    # string past its area
         "0 0 C-RES PMAN-E.COMPONENT 8 + !",                 # empty string
+        # A resident with the first lens's binding.
+        "0 C-LENS PMAN-E.BINDING 0 C-RES PMAN-E.BINDING 16 MOVE",
+        # A lens binding past the string area.
+        "C _PMH-STRINGS + @ 0 C-LENS PMAN-E.BINDING !",
+        # A binding on a lens that is only offered.
+        "PMAN-LENS-F-OFFER 0 C-LENS PMAN-E.FLAGS !",
     ]
-    program = ["T-DEV DROP T-COPY C-VALID CR"]
+    program = ["T-B-FULL T-COPY C-VALID CR"]
     for change in breaks:
         program.append(f"T-COPY {change} C-VALID CR")
     rows = numbers(forth, program)
-    assert rows[0] == [-1]
+    assert rows[0][-1] == -1
     assert rows[1:] == [[0]] * len(breaks)
-    assert numbers(forth, ["T-DEV DROP T-COPY C RU @ 1- PMAN-VALID? . CR"]) == [[0]]
+    assert numbers(forth, ["T-COPY C RU @ 1- PMAN-VALID? . CR"]) == [[0]]
 
 
 def test_a_builder_refuses_what_a_record_may_not_hold(forth):
@@ -200,6 +213,7 @@ def test_a_builder_refuses_what_a_record_may_not_hold(forth):
         "T-B-PROMPTS CR",       # two residents take the quick prompt
         "T-B-LENS-NONE CR",     # a lens used no way
         "T-B-EMPTY CR",         # an empty component
+        "T-B-LENS-NAME CR",     # a lens binding that is not a name
     ])
     assert rows[0][0] == M_OK and rows[0][2] == -1
     assert rows[1] == [M_OK, M_OK, M_INVALID, 0, 0]
@@ -207,6 +221,7 @@ def test_a_builder_refuses_what_a_record_may_not_hold(forth):
     assert rows[3] == [M_OK, M_OK, M_INVALID, 0, 0]
     assert rows[4] == [M_OK, M_INVALID, 0, 0]
     assert rows[5] == [M_OK, M_INVALID, 0, 0]
+    assert rows[6] == [M_OK, M_INVALID, 0, 0]
 
 
 def test_the_store_accepts_only_the_record_the_head_names(forth):

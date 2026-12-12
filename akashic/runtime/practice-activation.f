@@ -87,7 +87,8 @@ REQUIRE ../utils/fs/places.f
 136 CONSTANT _PACT-BINDINGS
 144 CONSTANT _PACT-BOUND
 152 CONSTANT _PACT-BOUND-STATE
-160 CONSTANT _PACT-HEAD
+160 CONSTANT _PACT-VIEW
+_PACT-VIEW PBVIEW-SIZE + CONSTANT _PACT-HEAD
 _PACT-HEAD PHEAD-SIZE + CONSTANT _PACT-REJECTED-HEAD
 _PACT-REJECTED-HEAD PHEAD-SIZE + CONSTANT _PACT-STORE
 _PACT-STORE PHEADVFS-SIZE + CONSTANT PACT-SIZE
@@ -115,6 +116,10 @@ _PACT-STORE PHEADVFS-SIZE + CONSTANT PACT-SIZE
 : _PACT.BINDINGS            ( pact -- a ) _PACT-BINDINGS + ;
 : _PACT.BOUND               ( pact -- a ) _PACT-BOUND + ;
 : _PACT.BOUND-STATE         ( pact -- a ) _PACT-BOUND-STATE + ;
+\ The bindings view (runtime/practice-binding.f, PBVIEW-*) of the record
+\ the activation took, which Desk lends every component: empty until
+\ PACT-BIND, and again after PACT-UNBIND.
+: PACT-VIEW                 ( pact -- view ) _PACT-VIEW + ;
 : PACT-HEAD                 ( pact -- head ) _PACT-HEAD + ;
 : PACT-REJECTED-HEAD        ( pact -- head ) _PACT-REJECTED-HEAD + ;
 : PACT-STORE                ( pact -- store ) _PACT-STORE + ;
@@ -131,6 +136,7 @@ _PACT-STORE PHEADVFS-SIZE + CONSTANT PACT-SIZE
 
 : PACT-INIT  ( pact -- )
     DUP PACT-SIZE 0 FILL
+    DUP PACT-VIEW PBVIEW-INIT
     PACT-MAGIC OVER PACT.MAGIC !
     PACT-ABI-VERSION OVER PACT.ABI !
     PACT-SIZE OVER PACT.SIZE !
@@ -212,6 +218,7 @@ VARIABLE _PACT-VS-PACT
 \   does before it frees the binding record it gave; instances keep the
 \   sets they were given.
 : PACT-UNBIND  ( pact -- )
+    DUP PACT-VIEW PBVIEW-INIT
     DUP _PACT.BOUND @ ?DUP IF PLSET-FREE THEN 0 OVER _PACT.BOUND !
     DUP _PACT.BOUND-STATE @ ?DUP IF FREE THEN 0 OVER _PACT.BOUND-STATE !
     0 SWAP _PACT.BINDINGS ! ;
@@ -574,4 +581,5 @@ VARIABLE _PBI-DECL
     PBND-PLACES _PBI-RECORD @ PBND-COUNT 0 ?DO
         I _PBI-I ! _PACT-BIND-PLACE
     LOOP
+    _PBI-RECORD @ _PBI-PACT @ _PACT.BOUND-STATE @ _PBI-PACT @ PACT-VIEW PBVIEW-SET
     PACT-S-OK ;

@@ -163,8 +163,17 @@ REQUIRE ../math/entropy.f
         >R 0 0 0 R>
     ENDCASE ;
 
-\ An entry lens and an offered one each name a component.
-: _PEN-KEYS-LENS  ( slot -- a u kind )
+\ An entry lens names a component and may name the binding of the
+\ Practice it opens on, which Desk sends it once it opens.
+: _PEN-KEYS-ENTRY  ( slot -- a u kind )
+    CASE
+        0 OF S" component" _PEN-K-STRING ENDOF
+        1 OF S" binding" _PEN-K-STRING ENDOF
+        >R 0 0 0 R>
+    ENDCASE ;
+
+\ An offered lens names a component.
+: _PEN-KEYS-OFFER  ( slot -- a u kind )
     CASE
         0 OF S" component" _PEN-K-STRING ENDOF
         >R 0 0 0 R>
@@ -263,8 +272,8 @@ REQUIRE ../math/entropy.f
 : _PEN-KEY-OF  ( slot table -- a u kind )
     CASE
         _PEN-T-PRACTICE OF _PEN-KEYS-PRACTICE ENDOF
-        _PEN-T-ENTRY OF _PEN-KEYS-LENS ENDOF
-        _PEN-T-OFFER OF _PEN-KEYS-LENS ENDOF
+        _PEN-T-ENTRY OF _PEN-KEYS-ENTRY ENDOF
+        _PEN-T-OFFER OF _PEN-KEYS-OFFER ENDOF
         _PEN-T-RESIDENT OF _PEN-KEYS-RESIDENT ENDOF
         _PEN-T-PRESET OF _PEN-KEYS-PRESET ENDOF
         _PEN-T-OPERATION OF _PEN-KEYS-OPERATION ENDOF
@@ -759,19 +768,24 @@ VARIABLE _PEN-KIND
 \ A builder's answer to an entry added: memory is all it can refuse.
 : _PEN-ADDED  ( status -- ) IF PENROLL-S-NOMEM _PEN-FAIL THEN ;
 
+\ Whether the row sets the key in SLOT.
+: _PEN-SET?  ( slot -- flag ) 1 SWAP LSHIFT _PEN-SEEN @ AND 0<> ;
+
 : _PEN-END-PRACTICE  ( -- )
     1 _PEN-SEEN @ AND IF 0 _PEN-STR@ _PEN-POLICY-B PPB-PRINCIPAL! THEN ;
 
 : _PEN-END-RESIDENT  ( -- )
     0 _PEN-STR@ 1 _PEN-VAL@ _PEN-MANIFEST-B PMB-RESIDENT+ _PEN-ADDED ;
 
-\ Adds the row's component as a lens used as FLAGS says, after those
-\ already named, and notes the row it came from.
+\ Adds the row's component as a lens used as FLAGS says, on the binding
+\ the row names if any, after those already named, and notes the row it
+\ came from.
 : _PEN-LENS+  ( flags -- )
     _PEN-LENSES _PEN-LENS-SIZE RTAB-RESERVE IF
         DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
     THEN
-    0 _PEN-STR@ ROT _PEN-MANIFEST-B PMB-LENS+ IF
+    >R 0 _PEN-STR@ R> 1 _PEN-SET? IF 1 _PEN-STR@ ELSE 0 0 THEN
+    _PEN-MANIFEST-B PMB-LENS+ IF
         PENROLL-S-NOMEM _PEN-FAIL EXIT
     THEN
     _PEN-LENSES RTAB-COUNT@ _PEN-LENSES _PEN-LENS-SIZE RTAB-INSERT
@@ -837,9 +851,6 @@ VARIABLE _PEN-OPERATION
     0 _PEN-VAL@ 1 _PEN-STR@ _PEN-POLICY-B PPB-HANDLER+ _PEN-ADDED ;
 
 \ Bindings.
-
-\ Whether the row sets the key in SLOT.
-: _PEN-SET?  ( slot -- flag ) 1 SWAP LSHIFT _PEN-SEEN @ AND 0<> ;
 
 \ Names the key in SLOT of the table being read as the one a refusal is
 \ about.
@@ -1134,6 +1145,27 @@ VARIABLE _PEN-NAME-U
 
 VARIABLE _PEN-BUILT-POLICY
 VARIABLE _PEN-BUILT-MANIFEST
+VARIABLE _PEN-BUILT-BINDINGS
+
+\ Whether every lens that names a binding names one of the binding record
+\ the description reads into; else the refusal names the first lens's row
+\ and its binding key.
+: _PEN-LENS-BINDINGS?  ( -- ok? )
+    PMAN-LENSES _PEN-BUILT-MANIFEST @ PMAN-COUNT 0 ?DO
+        I _PEN-BUILT-MANIFEST @ PMAN-LENS-BINDING$ DUP IF
+            _PEN-BUILT-BINDINGS @ ?DUP IF PBND-FIND NIP ELSE 2DROP -1 THEN
+            0< IF
+                I _PEN-LENSES _PEN-LENS-SIZE RTAB-NTH
+                DUP @ _PEN-TABLE ! 8 + @ _PEN-INDEX ! 1 _PEN-KEY-AT
+                I _PEN-BUILT-MANIFEST @ PMAN-LENS-BINDING$
+                S" not a binding of this Practice" _PEN-REFUSE-NAMED
+                0 UNLOOP EXIT
+            THEN
+        ELSE
+            2DROP
+        THEN
+    LOOP
+    -1 ;
 
 \ The records the builders hold, the binding record 0 when the
 \ description binds nothing, or 0 0 0 with the refusal.  The Practice's
@@ -1159,6 +1191,11 @@ VARIABLE _PEN-BUILT-MANIFEST
     THEN
     DROP _PEN-BUILT-MANIFEST !
     _PEN-BINDING-ROWS? 0= IF
+        0 _PEN-BUILT-BINDINGS !
+        _PEN-LENS-BINDINGS? 0= IF
+            _PEN-BUILT-POLICY @ PPOL-FREE _PEN-BUILT-MANIFEST @ PMAN-FREE
+            0 0 0 _PEN-STATUS @ EXIT
+        THEN
         _PEN-BUILT-POLICY @ _PEN-BUILT-MANIFEST @ 0 PENROLL-S-OK EXIT
     THEN
     _PEN-BINDINGS-B PBB-BUILD ?DUP IF
@@ -1171,6 +1208,11 @@ VARIABLE _PEN-BUILT-MANIFEST
         >R 0 0 0 R> EXIT
     THEN
     DROP _PEN-BINDS? 0= IF PBND-FREE 0 THEN
+    DUP _PEN-BUILT-BINDINGS !
+    _PEN-LENS-BINDINGS? 0= IF
+        PBND-FREE _PEN-BUILT-POLICY @ PPOL-FREE _PEN-BUILT-MANIFEST @ PMAN-FREE
+        0 0 0 _PEN-STATUS @ EXIT
+    THEN
     >R _PEN-BUILT-POLICY @ _PEN-BUILT-MANIFEST @ R> PENROLL-S-OK ;
 
 \ Reads the description DESC into its policy, manifest and binding

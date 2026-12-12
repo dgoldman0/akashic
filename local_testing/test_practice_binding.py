@@ -30,6 +30,7 @@ Q_OK = 0
 PLACES, GRANTS, RESOURCES, ROLES = range(4)
 READ_ONLY, WRITABLE = 0, 1
 OWN = 1
+MADE, BOOT = 1, 2
 
 PRELUDE = RAM_VFS + r"""
 VARIABLE R  VARIABLE RU
@@ -42,6 +43,8 @@ CREATE LOC-RAW QLOC-SIZE 7 + ALLOT  LOC-RAW 7 + -8 AND CONSTANT LOC
 CREATE LOC2-RAW QLOC-SIZE 7 + ALLOT  LOC2-RAW 7 + -8 AND CONSTANT LOC2
 CREATE LOC3-RAW QLOC-SIZE 7 + ALLOT  LOC3-RAW 7 + -8 AND CONSTANT LOC3
 CREATE DIGEST 32 ALLOT  DIGEST 32 7 FILL
+CREATE VW-RAW PBVIEW-SIZE 7 + ALLOT  VW-RAW 7 + -8 AND CONSTANT VW
+CREATE ST-RAW PBND-STATE-SIZE 2 * 7 + ALLOT  ST-RAW 7 + -8 AND CONSTANT ST
 : T-FREE  ( -- ) R @ PBND-FREE 0 R ! 0 RU ! ;
 \ Each table's count in R.
 : T-COUNTS  ( -- ) 4 0 DO I R @ PBND-COUNT . LOOP ;
@@ -203,6 +206,32 @@ def test_each_place_gives_the_access_its_grants_say(forth):
     ])
     assert rows[1] == [WRITABLE, READ_ONLY, -1]
     assert rows[2] == [-1, -1, READ_ONLY]
+
+
+def test_a_view_reads_the_record_and_each_bindings_state(forth):
+    """The view Desk lends components: empty, it binds nothing; set, it
+    reads the record and each place binding's status and flags, and a
+    resource's state is none."""
+
+    rows = numbers(forth, [
+        "T-FULL DROP CR",
+        "VW PBVIEW-INIT VW PBVIEW-VALID? . VW PBVIEW-RECORD . "
+        "PBND-PLACES 0 VW PBVIEW-STATE . . 0 PBVIEW-VALID? . CR",
+        "ST PBND-STATE-SIZE 2 * 0 FILL 7 ST PBND-STATE-SIZE + PBND-STATE.STATUS ! "
+        "PBND-STATE-F-MADE ST PBND-STATE.FLAGS ! R @ ST VW PBVIEW-SET "
+        "VW PBVIEW-RECORD R @ = . PBND-PLACES 0 VW PBVIEW-STATE . . "
+        "PBND-PLACES 1 VW PBVIEW-STATE . . PBND-RESOURCES 0 VW PBVIEW-STATE . . CR",
+        # Resources by owner: both are org.test.owner's.
+        'S" org.test.owner" 0 R @ PBND-OWNER-NEXT DUP . SWAP . '
+        'S" org.test.owner" ROT R @ PBND-OWNER-NEXT DUP . SWAP . '
+        'S" org.test.owner" ROT R @ PBND-OWNER-NEXT . . '
+        'S" org.test.nobody" 0 R @ PBND-OWNER-NEXT . . CR',
+    ])
+    assert rows[1] == [-1, 0, 0, 0, 0]
+    # Flags then status: docs made again, site with reason 7, the corpus
+    # none.
+    assert rows[2] == [-1, MADE, 0, 0, 7, 0, 0]
+    assert rows[3] == [1, 0, 2, 1, -1, -1, -1, -1]
 
 
 def test_a_resource_gives_back_the_locator_its_owner_realized(forth):

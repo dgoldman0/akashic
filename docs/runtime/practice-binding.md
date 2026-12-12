@@ -105,6 +105,12 @@ an owner's id and a projection fit the qualified locator's 64 bytes.
 - `PBND-ROLE-NEXT ( role-a role-u at record -- table index at' )`, the
   first binding at or after role entry AT that holds the role, and where to
   ask again; -1 -1 -1 when none is left.
+- `PBND-OWNER-NEXT ( owner-a owner-u at record -- index at' )`, the first
+  resource at or after resource AT that is the owner's, and where to ask
+  again; -1 -1 when none is left.
+- The view: `PBVIEW-INIT ( view -- )`, empty; `PBVIEW-SET ( record states
+  view -- )`; `PBVIEW-VALID? ( view -- flag )`; `PBVIEW-RECORD ( view --
+  record | 0 )`; `PBVIEW-STATE ( table index view -- status flags )`.
 - `PBND-ACCESS ( component-a component-u place record -- access )`.
 - `PBND-QLOC! ( index record locator -- status )`.
 - `PBND-DIGEST ( record dst -- )`, `PBND-SIZE@`, `PBND-FREE`.
@@ -151,9 +157,9 @@ the boot's own places keep their grants by need.
 | A place binding's state | What the activation does | What a person sees |
 |---|---|---|
 | The folder is there on an attached volume | holds the place | nothing |
-| The folder is missing, the volume attached and the place writable | makes the folder again, empty (`PBND-STATE-F-MADE`) | `[Practice: binding]` |
-| The volume is missing or its mount refused, or a read-only folder is absent | holds the place with its status, so a holder given it sees why and every call through it fails | `[Practice: binding]` |
-| The name is declared otherwise | the binding is unavailable and no set holds it | `[Practice: binding]` |
+| The folder is missing, the volume attached and the place writable | makes the folder again, empty (`PBND-STATE-F-MADE`) | `[Practice: binding]` and a notice naming the binding |
+| The volume is missing or its mount refused, or a read-only folder is absent | holds the place with its status, so a holder given it sees why and every call through it fails | `[Practice: binding]` and a notice naming the binding |
+| The name is declared otherwise | the binding is unavailable and no set holds it | `[Practice: binding]` and a notice naming the binding |
 | Recovery | binds nothing: there is no head and so no record | `[Practice: recovery]` |
 
 `PACT-BOUND ( index pact -- place status flags )` gives a place binding's
@@ -161,9 +167,13 @@ state: the place, or 0 when the binding is unavailable; the reason it
 cannot be used, or 0; and `PBND-STATE-F-MADE` and `PBND-STATE-F-BOOT`.
 `PACT-BINDINGS-SHORT ( pact -- n )` counts the place bindings that cannot be
 used or whose folder was made again, which Desk shows as
-`[Practice: binding]`. `PACT-UNBIND` drops the bound places before the
-record is freed, and the activation's end drops them too; declarations last
-the boot, so the next activation finds its places again.
+`[Practice: binding]`. When the Practice activates, Desk also says the first
+of them in a warning notice, by its label and what happened to it, as in
+"Bound place Documents: its folder was missing and is made again, empty.",
+with how many more need attention when there are more. `PACT-UNBIND` drops
+the bound places before the record is freed, and the activation's end drops
+them too; declarations last the boot, so the next activation finds its
+places again.
 
 `PACT-PLACES` then gives an instance the bound places the Practice grants
 its component (`PBND-ACCESS`), each at that access and never wider than the
@@ -177,3 +187,47 @@ place too, as their needs say; the role chooses where they start. A locator
 naming a bound place, `vfs://<name>/...`, resolves in every set that holds
 it, and File Explorer lists the bound places its set holds as rows of their
 own, with the reason one cannot be used.
+
+## The bindings view
+
+Desk lends every component `org.akashic.practice.bindings`, a view of the
+binding record its Practice's activation took and of each binding's state
+there (`PACT-VIEW`, `runtime/practice-activation.f`). A component reads the
+record in place through the view, `PBVIEW-RECORD`, and looks a binding up
+by its name (`PBND-FIND`), by a role it holds (`PBND-ROLE-NEXT`) or by its
+owner (`PBND-OWNER-NEXT`); `PBVIEW-STATE` gives a binding's state, for a
+place what `PACT-BOUND` gives without the place itself: 0 or why the place
+cannot be used, and its `PBND-STATE-F-*` flags. A resource's state is none
+until owners realize resources. The view is the activation's and lasts as
+long as it does: it is empty until the activation binds a record, in
+recovery and when the head's binding record is lost, and again once Desk
+unbinds it.
+
+A lookup grants nothing. A bound place reaches a component only in the
+place set Desk gives it, at the access the Practice grants, and every call
+on a bound resource still goes through the request bus under the policy.
+No applet reads the view yet. It is where owners and lenses find what a
+Practice binds for them once owners realize resources: Library the
+collections bound as `corpus`, Streams the sources bound as `feed`, and the
+Workshop's console the places bound as `modules`.
+
+## An entry lens on a binding
+
+An entry row of the Practice's manifest may name a binding
+([practice-manifest.md](practice-manifest.md), format 2). After Desk opens
+that entry lens, when the Practice activates, it sends the lens the binding
+as a `resource.open` request: a bound place as `vfs://<name>/`, the root of
+the place, and a bound resource as the locator `PBND-QLOC!` builds. The
+request goes through the capability the lens's component maps
+`resource.open` to in its own intent table, as Pad's maps it to its open
+capability, and comes from the system principal, so the bus's policy
+decides it as it decides any request. Desk names no lens and chooses no
+handler: the row names the lens, and the lens's own table names its
+capability.
+
+When the lens has no such intent, the binding is not in the record or is
+unavailable, or the lens refuses the request, Desk counts the lens with the
+entry lenses that did not open, so the status field reads
+`[Practice: lens]`, and says so in a warning notice: "An entry lens did not
+open on the binding the Practice gives it." A lens opened again from the
+launcher opens as any applet opens from there, without the binding.

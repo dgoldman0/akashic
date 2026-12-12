@@ -235,6 +235,20 @@ VARIABLE _PBN-RECORD
     REPEAT
     DROP 2DROP -1 -1 -1 ;
 
+\ The first resource at or after resource AT whose owner is OWNER: its
+\ index, and AT', the resource after it, from which a caller asks again;
+\ -1 -1 when no resource at or after AT is OWNER's.  A caller starts at 0.
+: PBND-OWNER-NEXT  ( owner-a owner-u at record -- index at' )
+    _PBN-RECORD !
+    BEGIN DUP PBND-RESOURCES _PBN-RECORD @ PBND-COUNT < WHILE   ( oa ou at )
+        DUP PBND-RESOURCES _PBN-RECORD @ PBND-ENTRY
+        PBND-R.OWNER _PBN-RECORD @ PBND-STR 4 PICK 4 PICK STR-STR= IF
+            NIP NIP DUP 1+ EXIT
+        THEN
+        1+
+    REPEAT
+    DROP 2DROP -1 -1 ;
+
 VARIABLE _PBA-RECORD
 VARIABLE _PBA-PLACE
 VARIABLE _PBA-WHICH
@@ -303,6 +317,49 @@ VARIABLE _PBQ-RECORD
 : PBND-STATE.PLACE   ( state -- a ) _PBZ-PLACE + ;
 : PBND-STATE.STATUS  ( state -- a ) _PBZ-STATUS + ;
 : PBND-STATE.FLAGS   ( state -- a ) _PBZ-FLAGS + ;
+
+\ =====================================================================
+\  The bindings view
+\ =====================================================================
+\  What Desk lends every component as org.akashic.practice.bindings: the
+\  binding record the activation took and each binding's state there, to
+\  read in place while the activation lasts.  A component looks bindings
+\  up by name (PBND-FIND), by role (PBND-ROLE-NEXT) or by owner
+\  (PBND-OWNER-NEXT) in PBVIEW-RECORD's record, and reads a binding's
+\  state with PBVIEW-STATE.  A lookup grants nothing: a bound place
+\  reaches a component only through the places Desk gives it, and every
+\  call still needs a policy row and goes through the bus.
+
+0x57454956444E4250 CONSTANT _PBVW-MAGIC     \ "PBNDVIEW"
+ 0 CONSTANT _PBVW-ID
+ 8 CONSTANT _PBVW-RECORD
+16 CONSTANT _PBVW-STATES
+24 CONSTANT PBVIEW-SIZE
+
+\ An empty view, which binds nothing, as in recovery.
+: PBVIEW-INIT  ( view -- )
+    DUP PBVIEW-SIZE 0 FILL _PBVW-MAGIC SWAP _PBVW-ID + ! ;
+
+\ The view reads RECORD, a valid binding record, and STATES, the
+\ activation's state of each of its place bindings; both stay the
+\ activation's.
+: PBVIEW-SET  ( record states view -- )
+    TUCK _PBVW-STATES + ! _PBVW-RECORD + ! ;
+
+: PBVIEW-VALID?  ( view -- flag )
+    DUP 0= IF EXIT THEN _PBVW-ID + @ _PBVW-MAGIC = ;
+
+\ The binding record the view reads, or 0 when it binds nothing.
+: PBVIEW-RECORD  ( view -- record | 0 )
+    DUP PBVIEW-VALID? IF _PBVW-RECORD + @ ELSE DROP 0 THEN ;
+
+\ The state of binding INDEX of TABLE: for a place, 0 or why it cannot be
+\ used now, and its flags (PBND-STATE-F-*); 0 0 for a resource.
+: PBVIEW-STATE  ( table index view -- status flags )
+    DUP PBVIEW-RECORD 0= IF DROP 2DROP 0 0 EXIT THEN
+    ROT PBND-PLACES <> IF 2DROP 0 0 EXIT THEN
+    _PBVW-STATES + @ ?DUP 0= IF DROP 0 0 EXIT THEN
+    SWAP PBND-STATE-SIZE * + DUP PBND-STATE.STATUS @ SWAP PBND-STATE.FLAGS @ ;
 
 \ =====================================================================
 \  Checking a record

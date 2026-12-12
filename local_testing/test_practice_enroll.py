@@ -649,3 +649,35 @@ def test_enrollment_writes_the_binding_record_the_head_pins(forth):
     assert rows[8] == f"{OK} PRACTICE UPDATED"
     assert rows[9].split() == ["0", "-1"]
     assert rows[10].split() == ["0", "0", "2"]
+
+
+def test_a_lens_opens_on_a_binding_of_the_practice(forth):
+    text = PLACE + '[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "docs"\n' \
+        '[[practice.offer]]\ncomponent = "org.akashic.streams"\n'
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("LB", text).splitlines(),
+        "LB LB-u T-TAKE . T-LENSES",
+        "0 RM @ PMAN-LENS-BINDING$ TYPE SPACE 1 RM @ PMAN-LENS-BINDING$ . . CR T-FREE",
+    ])
+    assert rows[0] == "0 org.akashic.pad 3"
+    assert rows[1:] == ["org.akashic.streams 2", "docs 0 0"]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        # A binding the Practice does not bind, with bindings and without.
+        (PLACE + '[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "work"\n',
+         "practice.entry[0].binding: not a binding of this Practice 'work'"),
+        ('[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "docs"\n',
+         "practice.entry[0].binding: not a binding of this Practice 'docs'"),
+        # Only an entry lens opens on a binding.
+        (PLACE + '[[practice.offer]]\ncomponent = "org.akashic.pad"\nbinding = "docs"\n',
+         "practice.offer[0].binding: not a key of this table"),
+        # A name the manifest's checks refuse.
+        ('[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "Not a name"\n',
+         "practice.entry[0]: the manifest's checks refuse it"),
+    ],
+)
+def test_the_reader_names_a_lens_binding_it_refuses(forth, text, said):
+    assert read(forth, text) == f"{REFUSED} {said}"

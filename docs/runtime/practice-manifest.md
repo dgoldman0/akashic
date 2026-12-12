@@ -12,26 +12,39 @@ names one [policy](practice-policy.md).
 `runtime/practice-manifest.f` defines it. The record is pointer-free: a
 header of cells (magic, format, size, each table's count and the string
 area's size), the residents' table, the lenses' table and a string area
-that entries name by offset and length. Both entries are a component id and
-a cell:
+that entries name by offset and length. Both entries are a component id, a
+cell and a binding's name, which only an entry lens gives:
 
 | Table | Cell |
 |---|---|
 | `PMAN-RESIDENTS` | The shell roles (`RES-ROLE-NOTICE`, `-STATUS`, `-PROMPT`, `-FOCUS`) |
 | `PMAN-LENSES` | How the Practice uses the lens: `PMAN-LENS-F-ENTRY`, opened when the Practice activates, and `PMAN-LENS-F-OFFER`, offered on Desk's launcher |
 
+An entry lens may name a binding of the Practice
+([practice-binding.md](practice-binding.md)), the place or the resource it
+opens on. The record's format is 2 since lens entries gained the binding; a
+record of format 1 is refused as any invalid record is, and the update of a
+kept volume writes its records again in the format the running code reads
+([practice-enroll.md](practice-enroll.md)).
+
 `PMAN-VALID? ( record size -- flag )` checks a record whole: its header and
 sizes, every string a nonempty UTF-8 string in the string area, known roles
-and lens uses, a lens used some way, no component twice in a table, and at
-most one resident holding the quick prompt; when it answers false,
+and lens uses, a lens used some way, a binding's name by the place-name rule
+and on an entry lens only, no component twice in a table, and at most one
+resident holding the quick prompt; when it answers false,
 `PMAN-REFUSED ( -- table index )` says which entry it refused, or -1 -1 for
 the header and sizes. A builder (`PMB`) collects a
-description, borrowing its strings (`PMB-RESIDENT+`, `PMB-LENS+`), and
-`PMB-BUILD` encodes it into one allocated record and checks it.
+description, borrowing its strings (`PMB-RESIDENT+ ( component-a
+component-u roles builder -- status )`, `PMB-LENS+ ( component-a
+component-u flags binding-a binding-u builder -- status )`, the binding 0 0
+for none), and `PMB-BUILD` encodes it into one allocated record and checks
+it.
 `PMAN-RESIDENT? ( component-a component-u record -- roles flag )` answers
 whether the manifest runs a component's resident and with which roles, and
 `PMAN-LENS? ( component-a component-u record -- flags flag )` whether it
-names a component as a lens and how it uses it.
+names a component as a lens and how it uses it, and
+`PMAN-LENS-BINDING$ ( index record -- a u )` the binding lens INDEX opens
+on, or 0 0.
 
 The lenses' table holds the Practice's entry lenses (release plan Part 5a),
 which enrollment writes from the description's `[[practice.entry]]` and
@@ -41,8 +54,9 @@ Practice activates, Desk opens each entry lens after the residents, in the
 table's order, and offers each offered lens on its launcher
 ([desk.md](../tui/applets/desk/desk.md#entry-lenses)). The Practice declares
 the lenses; Desk owns their layout, focus and the order it opens them in.
-A lens row holds its component and how the Practice uses it; a later
-format can add the binding the lens opens on (release plan Part 5b).
+An entry row may name the binding the lens opens on: once the lens has
+opened, Desk sends it the binding as a `resource.open` request
+([practice-binding.md](practice-binding.md#an-entry-lens-on-a-binding)).
 
 ## Its two slots
 

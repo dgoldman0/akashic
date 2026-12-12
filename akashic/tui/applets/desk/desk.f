@@ -77,6 +77,8 @@ REQUIRE ../../../runtime/resident.f
 REQUIRE ../../../runtime/resource-registry.f
 REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../interop/endpoint.f
+REQUIRE ../../../interop/place-resource.f
+REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../../interop/intent.f
 REQUIRE ../../../interop/job.f
 REQUIRE ../../../net/tls-trust-registry.f
@@ -618,6 +620,75 @@ VARIABLE _DXIO-RESET-STATUS
     DESK-PRACTICE-BINDINGS ?DUP IF
         _DESK-PRACTICE-ACTIVATION PACT-BIND _DESK-BIND-STATUS !
     THEN ;
+
+\ A bound place that needs attention is said once, when the Practice
+\ activates, in a warning notice: the first such place's label and what
+\ happened to it, and how many more need attention.  The notice is built in a
+\ heap block sized to its parts, which goes back once it is said, since
+\ the toast keeps its own copy; when memory cannot hold the block, a fixed
+\ notice says the same without the parts.
+10000 CONSTANT _DESK-BINDING-NOTICE-MS
+VARIABLE _DBN-A  VARIABLE _DBN-U
+VARIABLE _DBN-LA VARIABLE _DBN-LU
+VARIABLE _DBN-WA VARIABLE _DBN-WU
+VARIABLE _DBN-FIRST
+VARIABLE _DBN-MORE
+
+: _DBN+  ( a u -- )  _DBN-A @ _DBN-U @ + SWAP DUP _DBN-U +! MOVE ;
+: _DESK-BINDING-LEAD$  ( -- a u )  S" Bound place " ;
+: _DESK-BINDING-MORE$  ( -- a u )  S"  more need attention" ;
+: _DESK-BINDING-ONE-MORE$  ( -- a u )  S" ; one more needs attention" ;
+: _DESK-BINDING-SHORT$  ( -- a u )
+    S" A place the Practice binds cannot be used, or its folder was made again." ;
+
+\ What happened to place binding INDEX, as the notice says it.
+: _DESK-BINDING-WHY$  ( index -- a u )
+    _DESK-PRACTICE-ACTIVATION PACT-BOUND
+    PBND-STATE-F-MADE AND IF
+        2DROP S" its folder was missing and is made again, empty" EXIT
+    THEN
+    OVER IF DROP PLACE-WHY EXIT THEN
+    NIP VFS-IOR-REASON VFS-R-EXISTS = IF
+        S" its name is another place's"
+    ELSE
+        S" it cannot be used"
+    THEN ;
+
+\ Whether place binding INDEX needs attention: it is unavailable, cannot
+\ be used now, or had its folder made again.
+: _DESK-BINDING-ATTEND?  ( index -- flag )
+    _DESK-PRACTICE-ACTIVATION PACT-BOUND
+    PBND-STATE-F-MADE AND 0<> SWAP 0<> OR SWAP 0= OR ;
+
+: _DESK-SAY-BINDINGS  ( -- )
+    _DESK-PRACTICE-ACTIVATION PACT-BINDINGS ?DUP 0= IF EXIT THEN
+    -1 _DBN-FIRST ! 0 _DBN-MORE !
+    PBND-PLACES SWAP PBND-COUNT 0 ?DO
+        I _DESK-BINDING-ATTEND? IF
+            _DBN-FIRST @ 0< IF I _DBN-FIRST ! ELSE 1 _DBN-MORE +! THEN
+        THEN
+    LOOP
+    _DBN-FIRST @ 0< IF EXIT THEN
+    _DBN-FIRST @ PBND-PLACES _DESK-PRACTICE-ACTIVATION PACT-BINDINGS PBND-LABEL$
+        _DBN-LU ! _DBN-LA !
+    _DBN-FIRST @ _DESK-BINDING-WHY$ _DBN-WU ! _DBN-WA !
+    _DESK-BINDING-LEAD$ NIP _DBN-LU @ + 2 + _DBN-WU @ + 1+
+    _DBN-MORE @ IF 22 + _DESK-BINDING-MORE$ NIP + THEN
+    DUP ALLOCATE IF
+        2DROP _DESK-BINDING-SHORT$ _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING
+        EXIT
+    THEN
+    _DBN-A ! DROP 0 _DBN-U !
+    _DESK-BINDING-LEAD$ _DBN+  _DBN-LA @ _DBN-LU @ _DBN+  S" : " _DBN+
+    _DBN-WA @ _DBN-WU @ _DBN+
+    _DBN-MORE @ 1 = IF
+        _DESK-BINDING-ONE-MORE$ _DBN+
+    ELSE _DBN-MORE @ IF
+        S" ; " _DBN+ _DBN-MORE @ NUM>STR _DBN+ _DESK-BINDING-MORE$ _DBN+
+    THEN THEN
+    S" ." _DBN+
+    _DBN-A @ _DBN-U @ _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING
+    _DBN-A @ FREE ;
 
 \ Desk's own stores keep each component's records in that component's
 \ home (PACT-STORE-PLACES), the folder its own instances are given: the
@@ -1380,15 +1451,102 @@ VARIABLE _DCO-STATUS
     _DESK-BUILTIN-FOR ?DUP 0= IF 0 EXIT THEN
     DESK-TRY-LAUNCH NIP 0= ;
 
-\ Opens the entry lenses the Practice's manifest names, in its order, and
-\ counts each that did not open, which Desk's status field then says.
+\ --- An entry lens on a binding ---
+\
+\  A lens row may name a binding of the Practice (manifest format 2).
+\  Once such a lens has opened, Desk sends it the binding as a
+\  resource.open request, through the capability its component's own
+\  intent table maps that intent to: a bound place as vfs://<name>/, a
+\  bound resource as its locator.  The request comes from the system
+\  principal, so the bus's policy decides as for any request.  A lens with
+\  no such intent, or one that refuses the resource, is counted with the
+\  lenses that did not open, and a notice says so.  Desk names no lens.
+
+VARIABLE _DLB-I
+VARIABLE _DLB-TABLE
+VARIABLE _DLB-INDEX
+VARIABLE _DLB-DESC
+VARIABLE _DLB-INST
+VARIABLE _DLB-CAP
+VARIABLE _DLB-REQ
+CREATE _DLB-LOC-RAW QLOC-SIZE 7 + ALLOT
+: _DLB-LOC  ( -- locator ) _DLB-LOC-RAW 7 + -8 AND ;
+
+: _DESK-LENS-REFUSED$  ( -- a u )
+    S" An entry lens did not open on the binding the Practice gives it." ;
+
+\ An entry lens that did not open on its binding: counted, and said.
+: _DESK-LENS-REFUSED  ( -- )
+    1 _DESK-LENSES-SHORT +!
+    _DESK-LENS-REFUSED$ _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING ;
+
+\ The capability the component DESC's own intent table maps INTENT to,
+\ or 0.
+: _DESK-INTENT-CAP  ( intent-a intent-u desc -- cap | 0 )
+    DUP COMP.INTENTS-N @ 0 ?DO
+        DUP COMP.INTENTS-A @ I CINT-DESC-SIZE * +
+        DUP CINTD.ID-A @ OVER CINTD.ID-U @ 5 PICK 5 PICK STR-STR= IF
+            CINTD.CAP @ NIP NIP NIP UNLOOP EXIT
+        THEN
+        DROP
+    LOOP
+    DROP 2DROP 0 ;
+
+\ The request's argument: the bound place as vfs://<name>/, or the bound
+\ resource's locator.
+: _DESK-LENS-BINDING-ARGS  ( -- ior )
+    _DLB-TABLE @ PBND-PLACES = IF
+        _DLB-INDEX @ _DESK-PRACTICE-ACTIVATION PACT-BOUND 2DROP
+        ?DUP 0= IF -1 EXIT THEN
+        S" /" ROT _DLB-REQ @ CBR.ARGS IRES-PLACE! EXIT
+    THEN
+    _DLB-INDEX @ DESK-PRACTICE-BINDINGS _DLB-LOC PBND-QLOC! ?DUP IF EXIT THEN
+    _DLB-LOC _DLB-REQ @ CBR.ARGS QLOC-VALUE! ;
+
+: _DESK-LENS-BINDING-DONE  ( request -- )
+    DUP CBR.STATUS @ CBUS-S-OK <> IF _DESK-LENS-REFUSED THEN
+    CBR-FREE ;
+
+\ Sends the lens of manifest row INDEX, which has opened, the binding the
+\ row names, when it names one.
+: _DESK-LENS-ON-BINDING  ( index -- )
+    DUP _DLB-I !
+    DESK-PRACTICE-MANIFEST PMAN-LENS-BINDING$ DUP 0= IF 2DROP EXIT THEN
+    DESK-PRACTICE-BINDINGS ?DUP 0= IF 2DROP _DESK-LENS-REFUSED EXIT THEN
+    PBND-FIND DUP 0< IF 2DROP _DESK-LENS-REFUSED EXIT THEN
+    _DLB-INDEX ! _DLB-TABLE !
+    _DLB-I @ PMAN-LENSES DESK-PRACTICE-MANIFEST PMAN-COMPONENT$
+    _DESK-REGISTRY @ CREG-TYPE-FIND DUP _DLB-DESC ! 0= IF
+        _DESK-LENS-REFUSED EXIT
+    THEN
+    _DLB-DESC @ _DESK-REGISTRY @ CREG-INST-BY-DESC DUP _DLB-INST ! 0= IF
+        _DESK-LENS-REFUSED EXIT
+    THEN
+    S" resource.open" _DLB-DESC @ _DESK-INTENT-CAP DUP _DLB-CAP ! 0= IF
+        _DESK-LENS-REFUSED EXIT
+    THEN
+    CBR-NEW IF DROP _DESK-LENS-REFUSED EXIT THEN _DLB-REQ !
+    CPRINC-SYSTEM _DLB-REQ @ CBR.PRINCIPAL !
+    _DESK-LENS-BINDING-ARGS IF _DLB-REQ @ CBR-FREE _DESK-LENS-REFUSED EXIT THEN
+    _DLB-INST @ _DLB-REQ @ CBR-TARGET!
+    _DLB-CAP @ _DLB-REQ @ CBR.CAP !
+    ['] _DESK-LENS-BINDING-DONE _DLB-REQ @ CBR.COMPLETE-XT !
+    _DLB-REQ @ _DESK-BUS @ CBUS-POST IF
+        _DLB-REQ @ CBR-FREE _DESK-LENS-REFUSED
+    THEN ;
+
+\ Opens the entry lenses the Practice's manifest names, in its order,
+\ sends each the binding its row names, and counts each that did not
+\ open, or not on its binding, which Desk's status field then says.
 \ Without a manifest, in recovery among other times, none opens.
 : _DESK-LENSES-OPEN  ( -- )
     0 _DESK-LENSES-SHORT !
     DESK-PRACTICE-MANIFEST ?DUP 0= IF EXIT THEN
     PMAN-LENSES OVER PMAN-COUNT 0 ?DO
         I PMAN-LENSES 2 PICK PMAN-ENTRY PMAN-E.FLAGS @ PMAN-LENS-F-ENTRY AND IF
-            I PMAN-LENSES 2 PICK PMAN-COMPONENT$ _DESK-LENS-OPEN 0= IF
+            I PMAN-LENSES 2 PICK PMAN-COMPONENT$ _DESK-LENS-OPEN IF
+                I _DESK-LENS-ON-BINDING
+            ELSE
                 1 _DESK-LENSES-SHORT +!
             THEN
         THEN
@@ -1679,6 +1837,12 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 : _DESK-SERVICE-PLACES@  ( caller context -- set | 0 )
     DROP _DESK-PRACTICE-ACTIVATION PACT-PLACES ;
 
+\ The Practice's bindings as every component reads them: the activation's
+\ view of its binding record and each binding's state (PBVIEW-*), empty
+\ when the Practice binds nothing.  It grants nothing.
+: _DESK-SERVICE-BINDINGS@  ( caller context -- view )
+    2DROP _DESK-PRACTICE-ACTIVATION PACT-VIEW ;
+
 \ The component the Practice's policy names as the one that runs resource
 \ owner OWNER, the only one that may publish it (PPOL-PUBLISHERS): 0 0 for
 \ an owner the policy names no publisher for, or without a policy.
@@ -1807,6 +1971,8 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     S" org.akashic.fs.held" ['] _DESK-SERVICE-HELD@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.fs.places" ['] _DESK-SERVICE-PLACES@
+        _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.practice.bindings" ['] _DESK-SERVICE-BINDINGS@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.atproto.account" _DESK-OWN
         ['] _DESK-SERVICE-ACCOUNT@
@@ -3334,6 +3500,7 @@ VARIABLE _DSG-N
     _DESK-POLICY-LOAD
     _DESK-MANIFEST-LOAD
     _DESK-BINDINGS-LOAD
+    _DESK-SAY-BINDINGS
     \ In recovery the activation has narrowed every place to read-only.
     \ Desk composes its stores and applets over them as ever, and each
     \ store that cannot write says why; the residents that need a Practice

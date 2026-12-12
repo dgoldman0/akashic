@@ -14,10 +14,11 @@
 \  fixed-size entries, residents then lenses, and a string area that
 \  entries name by offset and length.  A resident entry holds its
 \  component and its roles, of which only one resident may hold the
-\  quick prompt.  A lens entry holds its component and how the Practice
-\  uses it: opened when Desk starts (PMAN-LENS-F-ENTRY), offered in the
-\  launcher (PMAN-LENS-F-OFFER), or both.  No component appears twice in
-\  a table.
+\  quick prompt.  A lens entry holds its component, how the Practice uses
+\  it, opened when Desk starts (PMAN-LENS-F-ENTRY), offered in the
+\  launcher (PMAN-LENS-F-OFFER) or both, and for an entry lens optionally
+\  the name of a binding of the Practice (runtime/practice-binding.f) the
+\  lens opens on.  No component appears twice in a table.
 \
 \  A builder (PMB) collects a description, borrowing its strings, and
 \  PMB-BUILD encodes it into one allocated record and checks it.
@@ -28,6 +29,7 @@
 PROVIDED akashic-runtime-pman
 
 REQUIRE resident.f
+REQUIRE ../utils/fs/place-name.f
 REQUIRE ../utils/record-table.f
 REQUIRE ../utils/memory-span.f
 REQUIRE ../utils/string.f
@@ -39,7 +41,7 @@ REQUIRE ../math/sha3.f
 2 CONSTANT PMAN-S-NOMEM
 
 0x31304E414D504B41 CONSTANT PMAN-MAGIC      \ "AKPMAN01"
-1 CONSTANT PMAN-FORMAT
+2 CONSTANT PMAN-FORMAT
 
 \ How a Practice uses a lens.
 1 CONSTANT PMAN-LENS-F-ENTRY
@@ -60,13 +62,15 @@ REQUIRE ../math/sha3.f
 _PMH-COUNTS _PMAN-TABLES 8 * + CONSTANT _PMH-STRINGS
 _PMH-STRINGS 8 + CONSTANT PMAN-HEADER-SIZE
 
-\ A string is two cells: its offset into the string area and its length.
-\ In a builder's entries the same two cells hold its address and length.
-\ Both entries are a component and a cell: a resident's roles, a lens's
-\ flags.
+\ A string is two cells: its offset into the string area and its length;
+\ no string is offset 0 and length 0.  In a builder's entries the same
+\ two cells hold its address and length.  Both entries are a component, a
+\ cell, a resident's roles or a lens's flags, and a binding's name, which
+\ an entry lens may give and no other entry does.
  0 CONSTANT _PME-COMPONENT
 16 CONSTANT _PME-CELL
-24 CONSTANT _PME-SIZE
+24 CONSTANT _PME-BINDING
+40 CONSTANT _PME-SIZE
 
 : PMAN-SIZE@  ( record -- u ) _PMH-SIZE + @ ;
 : PMAN-COUNT  ( table record -- n ) _PMH-COUNTS + SWAP 8 * + @ ;
@@ -92,10 +96,17 @@ _PMH-STRINGS 8 + CONSTANT PMAN-HEADER-SIZE
 : PMAN-E.COMPONENT  ( entry -- field ) _PME-COMPONENT + ;
 : PMAN-E.ROLES      ( resident -- a ) _PME-CELL + ;
 : PMAN-E.FLAGS      ( lens -- a ) _PME-CELL + ;
+: PMAN-E.BINDING    ( lens -- field ) _PME-BINDING + ;
 
 \ The component of entry INDEX of TABLE.
 : PMAN-COMPONENT$  ( index table record -- a u )
     DUP >R PMAN-ENTRY PMAN-E.COMPONENT R> PMAN-STR ;
+
+\ The name of the binding lens INDEX opens on, or 0 0 for none.
+: PMAN-LENS-BINDING$  ( index record -- a u )
+    DUP >R PMAN-LENSES SWAP PMAN-ENTRY PMAN-E.BINDING
+    DUP 8 + @ 0= IF R> 2DROP 0 0 EXIT THEN
+    R> PMAN-STR ;
 
 \ The SHA3-256 digest of RECORD's bytes, which a head pins, at DST.
 : PMAN-DIGEST  ( record dst -- )
@@ -150,13 +161,26 @@ VARIABLE _PMV-AT-INDEX
     _PMV-TOTAL +!
     _PMV-TOTAL @ = ;
 
+\ Whether the binding field of _PMV-ENTRY, of TABLE, is right: none, or
+\ for an entry lens a name by the place-name rule.
+: _PMV-BINDING?  ( table -- flag )
+    _PMV-ENTRY @ PMAN-E.BINDING DUP @ 0= OVER 8 + @ 0= AND IF 2DROP -1 EXIT THEN
+    SWAP PMAN-LENSES <> IF DROP 0 EXIT THEN
+    _PMV-ENTRY @ PMAN-E.FLAGS @ PMAN-LENS-F-ENTRY AND 0= IF DROP 0 EXIT THEN
+    DUP _PMV-STR-VALID? 0= IF DROP 0 EXIT THEN
+    _PMV-STR PLACE-NAME-VALID? ;
+
 \ Each entry of TABLE names a valid component no earlier entry names,
-\ and holds a cell within KNOWN; a lens's cell is not zero.
+\ and holds a cell within KNOWN; a lens's cell is not zero, and only an
+\ entry lens names a binding.
 : _PMV-TABLE?  ( known table -- flag )
     DUP _PMV-COUNT 0 ?DO
         DUP I _PMV-AT!
         I OVER _PMV-NTH _PMV-ENTRY !
         _PMV-ENTRY @ PMAN-E.COMPONENT _PMV-STR-VALID? 0= IF
+            2DROP 0 UNLOOP EXIT
+        THEN
+        DUP _PMV-BINDING? 0= IF
             2DROP 0 UNLOOP EXIT
         THEN
         _PMV-ENTRY @ _PME-CELL + @ 2 PICK INVERT AND IF
@@ -246,7 +270,11 @@ _PMB-STATUS 8 + CONSTANT PMB-SIZE
 : _PMB-REFUSE  ( status builder -- status )
     _PMB-STATUS + DUP @ IF DROP ELSE OVER SWAP ! THEN ;
 
-\ Appends an entry of COMPONENT and CELL to TABLE.
+VARIABLE _PMB-BA
+VARIABLE _PMB-BU
+
+\ Appends an entry of COMPONENT, CELL and the binding _PMB-BA _PMB-BU
+\ names to TABLE.
 : _PMB-ADD  ( component-a component-u cell table builder -- status )
     2DUP _PMB-TABLE _PME-SIZE RTAB-RESERVE IF
         NIP PMAN-S-NOMEM SWAP _PMB-REFUSE >R 2DROP DROP R> EXIT
@@ -254,18 +282,20 @@ _PMB-STATUS 8 + CONSTANT PMB-SIZE
     _PMB-TABLE DUP RTAB-COUNT@ SWAP _PME-SIZE RTAB-INSERT >R
     R@ _PME-CELL + !
     R@ PMAN-E.COMPONENT 8 + !
-    R> PMAN-E.COMPONENT !
+    R@ PMAN-E.COMPONENT !
+    _PMB-BA @ R@ PMAN-E.BINDING ! _PMB-BU @ R> PMAN-E.BINDING 8 + !
     PMAN-S-OK ;
 
 \ Names the component COMPONENT names as a resident, after those already
 \ named, with ROLES (RES-ROLE-*); the builder borrows the string.
 : PMB-RESIDENT+  ( component-a component-u roles builder -- status )
-    PMAN-RESIDENTS SWAP _PMB-ADD ;
+    0 _PMB-BA ! 0 _PMB-BU ! PMAN-RESIDENTS SWAP _PMB-ADD ;
 
 \ Names the component COMPONENT names as a lens used as FLAGS says
-\ (PMAN-LENS-F-*); the builder borrows the string.
-: PMB-LENS+  ( component-a component-u flags builder -- status )
-    PMAN-LENSES SWAP _PMB-ADD ;
+\ (PMAN-LENS-F-*), which opens on the binding BINDING names, or on none
+\ for 0 0, as only an entry lens may; the builder borrows the strings.
+: PMB-LENS+  ( component-a component-u flags binding-a binding-u builder -- status )
+    >R _PMB-BU ! _PMB-BA ! PMAN-LENSES R> _PMB-ADD ;
 
 VARIABLE _PME-B
 VARIABLE _PME-RECORD
@@ -280,9 +310,18 @@ VARIABLE _PME-TEXT           \ where the next string goes, as an offset
     _PMAN-TABLES 0 DO
         I _PME-B @ _PMB-TABLE RTAB-COUNT@ 0 ?DO
             I J _PME-B @ _PMB-TABLE _PME-SIZE RTAB-NTH
-            PMAN-E.COMPONENT 8 + @ +
+            DUP PMAN-E.COMPONENT 8 + @ SWAP PMAN-E.BINDING 8 + @ + +
         LOOP
     LOOP ;
+
+\ Copies the string FIELD borrows into the string area and makes FIELD
+\ name it there; no string stays offset 0 and length 0.
+: _PME-STRING  ( field -- )
+    DUP 8 + @ 0= IF 0 SWAP ! EXIT THEN
+    DUP @ OVER 8 + @                         ( field a u )
+    _PME-STRINGS @ _PME-TEXT @ + SWAP DUP >R MOVE
+    _PME-TEXT @ SWAP !
+    R> _PME-TEXT +! ;
 
 \ Encodes the builder into an allocated record and checks it.  The
 \ builder keeps its entries; free it with PMB-FREE.
@@ -311,11 +350,8 @@ VARIABLE _PME-TEXT           \ where the next string goes, as an offset
         0 ?DO
             I J _PME-B @ _PMB-TABLE _PME-SIZE RTAB-NTH
                 _PME-AT @ _PME-SIZE MOVE
-            _PME-AT @ PMAN-E.COMPONENT
-            DUP @ OVER 8 + @                ( field a u )
-            _PME-STRINGS @ _PME-TEXT @ + SWAP DUP >R MOVE
-            _PME-TEXT @ SWAP !
-            R> _PME-TEXT +!
+            _PME-AT @ PMAN-E.COMPONENT _PME-STRING
+            _PME-AT @ PMAN-E.BINDING _PME-STRING
             _PME-SIZE _PME-AT +!
         LOOP
     LOOP

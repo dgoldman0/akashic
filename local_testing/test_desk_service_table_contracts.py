@@ -3,7 +3,7 @@
 
 The ``desk-service-table-contracts`` profile in akashic_tui.py loads Desk and
 checks, in about 150 assertions, the services Desk lends through its
-interoperability endpoint: the seventeen production entries, getters that
+interoperability endpoint: the thirteen production entries, getters that
 answer at lookup time, the services that belong to a component going to its
 trusted built-in (the Agent's to the Agent, Daybook's automations to
 Daybook), Desk's own lent by rule (the resource owners to Library, the

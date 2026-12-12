@@ -11,13 +11,22 @@ places: files as the boot's own place, and work with its folder made
 again, so the status field reads [Practice: binding].  An instance of the
 component work names is given work to write and nothing else; one that
 needs the documents place is given files, its documents place, and not
-work.  The driver then removes the record's slot from the home, as a
-damaged volume would lose it, has Desk load the records again as its next
-start would, and checks that Desk then holds no binding record and no
-bound place and still says [Practice: binding], and that the policy and the
-manifest are still Desk's.  Desk's teardown returns the stack depth, heap
-and extended memory it found.  Machine trust is composed first, as a boot
-composition composes it, since KDOS keeps the global root set for the boot.
+work.  Two entry lenses open on work: Desk sends the first, whose
+component maps resource.open to a capability of its own, vfs://work/, which
+the capability records once Desk's bus runs; the second maps nothing, and
+Desk counts it with the lenses that did not open.  A lens reads the
+bindings view Desk lends every component: the record and work's state.
+The driver then removes the record's slot from the home, as a damaged
+volume would lose it, has Desk load the records again as its next start
+would, and checks that Desk then holds no binding record and no bound
+place, that the view is empty, that it still says [Practice: binding], and
+that the policy and the manifest are still Desk's.  Desk says work's
+folder in a notice, and the lens that did not open on work in another.
+Desk's teardown returns
+the stack depth, heap and extended memory it found, but for the pages the
+boot volume's cache keeps of the entries the run looked up, which last the
+mount.  Machine trust is composed first, as a boot composition composes it,
+since KDOS keeps the global root set for the boot.
 """
 
 from __future__ import annotations
@@ -37,8 +46,9 @@ COLS, ROWS = 100, 32
 MAX_STEPS = 12_000_000_000
 TIMEOUT = 480.0
 
-# No rules and no lens: a place of its own, which only the test's writer
-# writes; the build adds the documents place's binding after it.
+# No rules: a place of its own, which only the test's writer writes and
+# its lens reads, and two entry lenses on it; the build adds the documents
+# place's binding after them.
 PRACTICE = harness.practice_description((), rules=b"""
 [[practice.binding]]
 name = "work"
@@ -47,6 +57,15 @@ volume = "boot"
 folder = "/work"
 access = "writable"
 writers = ["test.desk.bindings.writer"]
+readers = ["test.desk.bindings.lens"]
+
+[[practice.entry]]
+component = "test.desk.bindings.lens"
+binding = "work"
+
+[[practice.entry]]
+component = "test.desk.bindings.blind"
+binding = "work"
 """)
 
 AUTOEXEC = r'''\ autoexec.f - Desk loads the Practice's bindings
@@ -74,6 +93,13 @@ VARIABLE _db-xwalk
     0= 30 _db-check
     XMEM-FREE _db-xfree @ + ;
 
+\ The bytes the boot volume's cache holds, which grows a page at a time as
+\ lookups meet new entries and keeps its pages for the mount; and what one
+\ such page costs of extended memory, block header included.
+: _db-cache-bytes  ( -- u ) PLACES-DEFAULT PLSET-HOME PLACE-VFS V.CACHE-BYTES @ ;
+: _db-page-cost  ( -- u )
+    _db-xmem-available 4096 ALLOCATE THROW _db-xmem-available ROT SWAP - SWAP FREE ;
+
 \ The place that holds the head.
 : _db-home  ( -- place ) _DESK-PRACTICE-ACTIVATION PACT-STORE PHEADVFS.PLACE @ ;
 
@@ -88,6 +114,56 @@ CREATE _db-desc-raw COMP-DESC 2 * 7 + ALLOT
     S" test.desk.bindings.paper" 1 _db-desc COMP.ID-U ! 1 _db-desc COMP.ID-A !
     PLACES-NEED-DOCUMENTS 1 _db-desc COMP.PLACE-NEEDS ! ;
 _db-components
+\ Two lenses: one whose component maps resource.open to a capability that
+\ records the place and path it is asked to open, one that maps nothing.
+VARIABLE _db-opened
+CREATE _db-path 64 ALLOT  VARIABLE _db-path-u
+CREATE _db-res-schema CS-SIZE ALLOT
+CREATE _db-cap CAP-DESC ALLOT
+CREATE _db-intent CINT-DESC-SIZE ALLOT
+CREATE _db-lens-comp COMP-DESC ALLOT   CREATE _db-lens APP-DESC ALLOT
+CREATE _db-blind-comp COMP-DESC ALLOT  CREATE _db-blind APP-DESC ALLOT
+: _db-lens-open  ( request instance -- status )
+    CINST-PLACES >R CBR.ARGS R> IRES-PLACE@ ?DUP IF
+        DROP 2DROP DROP CBUS-S-INVALID EXIT
+    THEN
+    PLACE-NAME S" work" STR-STR= _db-opened !
+    64 MIN DUP _db-path-u ! _db-path SWAP MOVE
+    CBUS-S-OK ;
+: _db-init  ( instance -- ) DROP ;
+: _db-applet  ( id-a id-u comp app -- )
+    >R >R R@ COMP-DESC-INIT R@ COMP.ID-U ! R@ COMP.ID-A !
+    R> R@ APP-DESC-INIT R@ APP.COMP-DESC !
+    ['] _db-init R@ APP.INIT-XT !
+    S" <uidl><region><label id=lens text=L/></region></uidl>"
+        R@ APP.UIDL-U ! R> APP.UIDL-A ! ;
+: _db-lenses  ( -- )
+    _db-res-schema CS-INIT
+    CV-T-RESOURCE _db-res-schema CS-ALLOW!
+    IRES-VFS-URI-MAX _db-res-schema CS-MAX-LEN!
+    _db-cap CAP-DESC-INIT
+    CAP-K-COMMAND _db-cap CAP.KIND !
+    S" test.lens.open" _db-cap CAP.ID-U ! _db-cap CAP.ID-A !
+    _db-res-schema _db-cap CAP.IN-SCHEMA !
+    CAP-E-NAVIGATE _db-cap CAP.EFFECTS !
+    CAP-F-NEEDS-TARGET _db-cap CAP.FLAGS !
+    ['] _db-lens-open _db-cap CAP.HANDLER-XT !
+    _db-intent CINT-DESC-INIT
+    S" resource.open" _db-intent CINTD.ID-U ! _db-intent CINTD.ID-A !
+    _db-cap _db-intent CINTD.CAP !
+    S" test.desk.bindings.lens" _db-lens-comp _db-lens _db-applet
+    _db-cap _db-lens-comp COMP.CAPS-A ! 1 _db-lens-comp COMP.CAPS-N !
+    _db-intent _db-lens-comp COMP.INTENTS-A ! 1 _db-lens-comp COMP.INTENTS-N !
+    S" test.desk.bindings.blind" _db-blind-comp _db-blind _db-applet ;
+_db-lenses
+_db-lens ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+_db-blind ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+\ The lens's live instance.
+: _db-lens-inst  ( -- instance )
+    S" test.desk.bindings.lens" _DESK-REGISTRY @ CREG-TYPE-FIND
+    _DESK-REGISTRY @ CREG-INST-BY-DESC ;
+VARIABLE _db-view
+
 \ The places Desk's activation gives a new instance of component N, which
 \ _db-done gives back.
 VARIABLE _db-inst
@@ -124,6 +200,12 @@ VARIABLE _db-desk
     S" /work" _db-home PLACE-RESOLVE NIP 0= 31 _db-check
     _DESK-PRACTICE-ACTIVATION PACT-BINDINGS-SHORT 1 = 32 _db-check
     _DESK-STATUS-VALUE _DSF-VA @ _DSF-VU @ S" binding" STR-STR= 10 _db-check
+    \ The last notice is the blind lens's; the one Desk gave work's folder
+    \ when the Practice activated reads, said again:
+    _ASHELL-TOAST-MSG 2@ _DESK-LENS-REFUSED$ STR-STR= 50 _db-check
+    _DESK-SAY-BINDINGS _ASHELL-TOAST-MSG 2@
+    S" Bound place Work: its folder was missing and is made again, empty."
+    STR-STR= 51 _db-check
     \ work's writer writes it, and reads files only as the origin, which
     \ the boot volume's one place is too; the component that writes
     \ documents writes files, its documents place, and is not given work.
@@ -133,6 +215,21 @@ VARIABLE _db-desk
     1 _db-places DUP S" work" ROT PLSET-FIND 0= 36 _db-check
     DUP S" files" ROT _db-writes? 37 _db-check
     PLSET-DOCUMENTS PLACE-NAME S" files" STR-STR= 38 _db-check _db-done
+    \ Both lenses opened; the one that maps nothing is counted at once, and
+    \ the other opens work's folder once Desk's bus runs.
+    DESK-SLOT-COUNT 2 = 40 _db-check
+    _DESK-LENSES-SHORT @ 1 = 41 _db-check
+    16 _DESK-BUS @ CBUS-PUMP DROP
+    _db-opened @ 42 _db-check
+    _db-path _db-path-u @ S" /" STR-STR= 43 _db-check
+    _DESK-LENSES-SHORT @ 1 = 44 _db-check
+    \ The bindings view, as a component looks it up: the record, and
+    \ work's state, its folder made again.
+    S" org.akashic.practice.bindings" _db-lens-inst CINST-SERVICE
+    DUP _db-view ! PBVIEW-VALID? 45 _db-check
+    _db-view @ PBVIEW-RECORD DESK-PRACTICE-BINDINGS = 46 _db-check
+    PBND-PLACES 0 _db-view @ PBVIEW-STATE
+    PBND-STATE-F-MADE = 47 _db-check 0= 48 _db-check
     \ The record's slot is lost: Desk holds none at its next load and says
     \ so; the policy and the manifest are still its own.
     S" /practice-bindings-a.bin" _db-home PLACE-RM 0= 11 _db-check
@@ -140,6 +237,7 @@ VARIABLE _db-desk
     _DESK-BINDINGS-STATUS @ PRECVFS-S-MISSING = 12 _db-check
     DESK-PRACTICE-BINDINGS 0= 13 _db-check
     _DESK-PRACTICE-ACTIVATION PACT-BINDINGS 0= 39 _db-check
+    _db-view @ PBVIEW-RECORD 0= 49 _db-check
     _DESK-STATUS-VALUE
     _DSF-LA @ _DSF-LU @ S" Practice" STR-STR= 14 _db-check
     _DSF-VA @ _DSF-VU @ S" binding" STR-STR= 15 _db-check
@@ -182,9 +280,13 @@ _db-machine-trust
 VARIABLE _db-depth
 VARIABLE _db-heap
 VARIABLE _db-xmem
+VARIABLE _db-cache
+VARIABLE _db-page
+_db-page-cost _db-page !
 : _db-shell-run  ( -- ) DESK-DESC ASHELL-RUN ;
 DEPTH _db-depth !
 HEAP-FREE-BYTES _db-heap !
+_db-cache-bytes _db-cache !
 _db-xmem-available _db-xmem !
 ' _db-shell-run CATCH ?DUP IF
     1 _db-fails +! ." DESK BINDINGS SHELL THROW " . CR
@@ -194,6 +296,8 @@ HEAP-FREE-BYTES DUP _db-heap @ <> IF
     ." DESK BINDINGS HEAP " DUP . ." expected " _db-heap @ . CR
 THEN
 _db-heap @ = 21 _db-check
+\ The cache's new pages stay with the mount.
+_db-cache-bytes _db-cache @ - 4096 / _db-page @ * _db-xmem @ SWAP - _db-xmem !
 _db-xmem-available DUP _db-xmem @ <> IF
     ." DESK BINDINGS XMEM " DUP . ." expected " _db-xmem @ . CR
 THEN

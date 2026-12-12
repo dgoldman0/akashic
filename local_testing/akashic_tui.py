@@ -31362,7 +31362,7 @@ VARIABLE _dst-impostor
     S" org.akashic.agent.dispatch" _DESK-SERVICE-FIND 0= _dst-assert ;
 
 : _dst-production-ids  ( -- )
-    _DESK-SERVICE-COUNT @ 12 = _dst-assert
+    _DESK-SERVICE-COUNT @ 13 = _dst-assert
     S" org.akashic.net.external-io" _DESK-SERVICE-FIND 0<> _dst-assert
     \ The sandbox is a capability now, not a service.
     S" org.akashic.sandbox.pure-compute" _DESK-SERVICE-FIND 0= _dst-assert
@@ -31384,6 +31384,7 @@ VARIABLE _dst-impostor
     S" org.akashic.interop.endpoint" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.fs.held" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.fs.places" _DESK-SERVICE-FIND 0<> _dst-assert
+    S" org.akashic.practice.bindings" _DESK-SERVICE-FIND 0<> _dst-assert
     S" org.akashic.atproto.account" _DESK-SERVICE-FIND 0<> _dst-assert ;
 
 : _dst-current-services  ( -- )
@@ -31888,7 +31889,7 @@ CREATE _dst-rule-service 8 ALLOT
 
 : _dst-teardown-wipe  ( -- )
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-SERVICE-COUNT @ 12 = _dst-assert
+    _DESK-SERVICE-COUNT @ 13 = _dst-assert
     _DESK-LENDING RTAB-COUNT@ 0= _dst-assert
     _DESK-SERVICE-TABLE-FINI
     _DESK-SERVICES RTAB-SIZE _dst-zero? _dst-assert
