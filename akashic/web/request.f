@@ -213,19 +213,32 @@ VARIABLE _RPH-HEND
 \ =====================================================================
 
 \ REQ-PARSE-BODY ( addr len -- )
-\   Locate body after the blank line (CRLFCRLF).
+\   Locate the body after the blank line (CRLFCRLF), bounded by
+\   Content-Length as RFC 9112 section 6.3 bounds a request's body: a
+\   request without Content-Length has none, and bytes past the body,
+\   such as a pipelined request, are not part of it.  A Content-Length
+\   that runs past the end of the buffer fails with REQ-E-TOO-LONG, and
+\   Transfer-Encoding, a framing this parser does not read, fails with
+\   REQ-E-MALFORMED; either leaves the body empty.
+VARIABLE _RPB-A
+VARIABLE _RPB-U
 VARIABLE _RPB-HEND
 
 : REQ-PARSE-BODY  ( addr len -- )
-    2DUP HDR-FIND-HEND _RPB-HEND !
-    _RPB-HEND @ 0= IF
-        \ No double-CRLF — no body
-        2DROP  0 _REQ-BODY-A !  0 _REQ-BODY-U !
-    ELSE
-        \ Body starts at offset hend, length = total - hend
-        OVER _RPB-HEND @ +  _REQ-BODY-A !
-        SWAP DROP _RPB-HEND @ -  _REQ-BODY-U !
-    THEN ;
+    _RPB-U !  _RPB-A !
+    0 _REQ-BODY-A !  0 _REQ-BODY-U !
+    _RPB-A @ _RPB-U @ HDR-FIND-HEND _RPB-HEND !
+    _RPB-HEND @ 0= IF EXIT THEN                 \ no blank line: no body
+    _RPB-A @ _RPB-HEND @ +  _REQ-BODY-A !
+    _RPB-A @ _RPB-HEND @ S" Transfer-Encoding" HDR-FIND NIP NIP IF
+        REQ-E-MALFORMED REQ-FAIL EXIT
+    THEN
+    _RPB-A @ _RPB-HEND @ HDR-PARSE-CLEN         ( clen | -1 )
+    DUP 0< IF DROP EXIT THEN                    \ no Content-Length: no body
+    DUP _RPB-U @ _RPB-HEND @ - > IF
+        DROP REQ-E-TOO-LONG REQ-FAIL EXIT
+    THEN
+    _REQ-BODY-U ! ;
 
 \ REQ-JSON-BODY ( -- a u )
 \   Return body, asserting Content-Type is application/json.

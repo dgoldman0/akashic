@@ -204,10 +204,13 @@ def tstr_compiled(s):
     return lines
 
 
-# Helper: build a minimal HTTP request string for REQ-PARSE
+# Helper: build a minimal HTTP request string for REQ-PARSE.  A body goes
+# with its Content-Length, which bounds it (RFC 9112), as a client sends it.
 def http_request(method="GET", path="/", headers=None, body=""):
     """Return tstr_compiled lines for a minimal HTTP request."""
-    h = headers or {}
+    h = dict(headers or {})
+    if body:
+        h.setdefault("Content-Length", str(len(body)))
     req = f"{method} {path} HTTP/1.1\r\n"
     for k, v in h.items():
         req += f"{k}: {v}\r\n"

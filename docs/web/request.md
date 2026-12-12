@@ -64,9 +64,9 @@ web/request.f
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `REQ-E-MALFORMED` | 1 | Request line not parseable (missing spaces) |
+| `REQ-E-MALFORMED` | 1 | Request line not parseable (missing spaces), or a body framed by `Transfer-Encoding` |
 | `REQ-E-NO-CRLF` | 2 | No CRLF (or LF) found in request line |
-| `REQ-E-TOO-LONG` | 3 | Request exceeds buffer |
+| `REQ-E-TOO-LONG` | 3 | Request exceeds buffer: its `Content-Length` runs past the end of it |
 
 ### Words
 
@@ -181,9 +181,23 @@ the header is absent.  Delegates to `HDR-PARSE-CLEN` from `headers.f`.
 REQ-PARSE-BODY  ( addr len -- )
 ```
 
-Locate the body after the blank line (`\r\n\r\n`).  Sets
-`REQ-BODY` to point into the receive buffer.  If no blank line
-is found, body length is 0.
+Locate the body after the blank line (`\r\n\r\n`) and bound it by
+`Content-Length`, as RFC 9112 section 6.3 bounds a request's body.
+Sets `REQ-BODY` to point into the receive buffer:
+
+- the body is the first `Content-Length` bytes after the blank line;
+  bytes past them, such as a pipelined request, are not part of it;
+- a request without `Content-Length`, or without a blank line, has
+  no body (length 0);
+- a `Content-Length` larger than the bytes after the blank line fails
+  with `REQ-E-TOO-LONG` and leaves the body empty: the request runs
+  past the end of the buffer;
+- a request with `Transfer-Encoding` fails with `REQ-E-MALFORMED` and
+  leaves the body empty, since this parser reads no framing but
+  `Content-Length`.
+
+`web/http-request-stream.f`, the strict incremental reader, follows the
+same rule.
 
 ### REQ-BODY
 
@@ -232,7 +246,8 @@ One-call full request parse:
 4. `REQ-PARSE-BODY` — locate body
 
 If `REQ-PARSE-LINE` fails, parsing stops early and `REQ-OK?`
-returns false.
+returns false.  A body `REQ-PARSE-BODY` refuses leaves `REQ-OK?`
+false as well.
 
 ### REQ-CLEAR
 

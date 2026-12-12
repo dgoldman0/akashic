@@ -446,6 +446,59 @@ def test_parse_body():
           f"{len(body)} {body}")
 
 
+def test_body_is_bounded_by_content_length():
+    """RFC 9112 bounds a request's body by Content-Length, as the
+    streamed reader web/http-request-stream.f does.  REQ-PARSE-BODY once
+    gave every byte after the blank line."""
+    print("\n── Body bounded by Content-Length ──\n")
+
+    check("Bytes past Content-Length are not body",
+          http_request("POST", "/api", [
+              "Host: localhost",
+              "Content-Length: 5"
+          ], "HelloEXTRA") +
+          [': _T TA REQ-PARSE REQ-OK? . REQ-BODY DUP . [CHAR] | EMIT TYPE'
+           ' [CHAR] | EMIT ; _T'],
+          "-1 5 |Hello|")
+
+    pipelined = ("POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nhi"
+                 "GET /b HTTP/1.1\r\nHost: x\r\n\r\n")
+    check("A pipelined request after the body",
+          tstr(pipelined) +
+          [': _T TA REQ-PARSE REQ-BODY DUP . [CHAR] | EMIT TYPE'
+           ' [CHAR] | EMIT ; _T'],
+          "2 |hi|")
+
+    check("No Content-Length, no body",
+          http_request("POST", "/api", ["Host: localhost"], "stray") +
+          [': _T TA REQ-PARSE REQ-OK? . REQ-BODY NIP . ; _T'],
+          "-1 0 ")
+
+    check("Content-Length 0",
+          http_request("POST", "/api", [
+              "Host: localhost",
+              "Content-Length: 0"
+          ], "stray") +
+          [': _T TA REQ-PARSE REQ-OK? . REQ-BODY NIP . ; _T'],
+          "-1 0 ")
+
+    check("Content-Length past the buffer",
+          http_request("POST", "/api", [
+              "Host: localhost",
+              "Content-Length: 9"
+          ], "Hello") +
+          [': _T TA REQ-PARSE REQ-OK? . REQ-ERR @ . REQ-BODY NIP . ; _T'],
+          "0 3 0 ")
+
+    check("Transfer-Encoding is refused",
+          http_request("POST", "/api", [
+              "Host: localhost",
+              "Transfer-Encoding: chunked"
+          ], "5\r\nHello\r\n0\r\n\r\n") +
+          [': _T TA REQ-PARSE REQ-OK? . REQ-ERR @ . REQ-BODY NIP . ; _T'],
+          "0 1 0 ")
+
+
 def test_full_parse():
     print("\n── REQ-PARSE (full) ──\n")
 
