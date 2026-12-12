@@ -11,6 +11,9 @@ and its taskbar button is slot 1.
 
 from __future__ import annotations
 
+from pathlib import Path
+import re
+
 from rich_terminal.pygame_view import ATTR_REVERSE
 from rich_terminal.retained_scene import ControlKind, ControlState, StatusSeverity
 from rich_terminal.retained_wire import RetainedMessageType
@@ -4006,6 +4009,126 @@ class FolioAloneJourney(_AppletJourney):
         return self._done("folio-night-loaded", offer)
 
 
+# Library alone on Desk: its taskbar button, and the collection its
+# Practice binds (akashic_tui.LIBRARY_COLLECTION_LABEL), which Library's
+# realize word makes as the build enrolls the Practice from the files of
+# the documents place, where the user volume holds the image's text
+# samples (akashic_tui.SAMPLE_FILES): a capture of each, titled with its
+# file's name, in the order of the names.  The header Library shows over a
+# corpus filtered by a collection, and what its preview calls a capture.
+LIBRARY_ALONE_FOCUS_MARKER = "[1:Library*]"
+LIBRARY_COLLECTION_LABEL = "Sample subject"
+LIBRARY_SAMPLES = Path(__file__).resolve().parent.parent / "assets" / "samples" / "desktop"
+LIBRARY_CAPTURES = (
+    "daybook.md", "example.f", "grid.csv", "large.txt", "notes.md", "welcome.txt",
+)
+LIBRARY_FILTERED = "Filtered by selected collection"
+LIBRARY_CAPTURE_KIND = "Immutable capture"
+
+
+class LibraryAloneJourney(_AppletJourney):
+    """Desk with Library: the collection the Practice binds, which Library's
+    realize word made as the build enrolled the Practice, with a capture of
+    each file of the documents place, shows through the lens Desk opens,
+    which works through the runtime Library's resident lends it.
+
+    Library draws its lists and its preview through the ordinary draw
+    boundary, so they reach the rich frame as residual glyphs, and its
+    status bar names the view.  The Active view lists the captures by their
+    titles, the samples' file names.  C shows the collections, where the
+    bound collection's row carries the binding's label and its preview says
+    it has a member for each sample.  Enter filters the corpus by the
+    collection: the header says so, the view is All, and the list holds the
+    captures in the order of their names, the first selected.  Down selects
+    the second, whose preview follows: an immutable capture as long as the
+    file it was made from, starting with that file's first line, as CELL
+    shows too.
+    """
+
+    focus_marker = LIBRARY_ALONE_FOCUS_MARKER
+    (READY, COLLECTIONS, FILTERED, PREVIEWED) = range(4)
+
+    @property
+    def final_stage(self) -> int:
+        return self.PREVIEWED
+
+    @property
+    def final_cell_markers(self) -> tuple[str, ...]:
+        return (self.focus_marker, LIBRARY_CAPTURE_KIND)
+
+    @staticmethod
+    def _rows(projection, bounds) -> tuple[str, ...]:
+        """The residual text of each row inside BOUNDS."""
+
+        left, top, right, bottom = bounds
+        return tuple(projection.row_text(row, left, right) for row in range(top, bottom))
+
+    @staticmethod
+    def _lists_captures(projection, bounds) -> bool:
+        return all(_residual_contains(projection, name, bounds) for name in LIBRARY_CAPTURES)
+
+    def _previewed(self, projection, bounds):
+        """The sample whose capture the preview shows: its name and bytes, or
+        None while the preview shows none."""
+
+        if not _residual_contains(projection, LIBRARY_CAPTURE_KIND, bounds):
+            return None
+        shown = []
+        for name in LIBRARY_CAPTURES:
+            content = (LIBRARY_SAMPLES / name).read_bytes()
+            first = content.decode("utf-8").splitlines()[0]
+            if _residual_contains(projection, first, bounds):
+                shown.append((name, content))
+        if len(shown) > 1:
+            raise PhysicalDesktopAcceptanceError(
+                f"Library's preview shows the first lines of {[n for n, _ in shown]!r}"
+            )
+        return shown[0] if shown else None
+
+    def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
+        if not self._admit(offer, generation, projection, sender):
+            return JourneyProgress()
+        bounds = _desk_content_bounds(projection)
+        if self.stage == self.READY:
+            if not _status_shows(projection, "Active", bounds):
+                return self._wait("Library's Active view")
+            if not self._lists_captures(projection, bounds):
+                return self._wait("the bound collection's captures in the Active view")
+            return self._step("library-captures-listed", "send_key", "c",
+                              self.COLLECTIONS, offer, generation, sender)
+        if self.stage == self.COLLECTIONS:
+            if not _status_shows(projection, "Collections", bounds):
+                return self._wait("Library's Collections view")
+            if not _residual_contains(projection, LIBRARY_COLLECTION_LABEL, bounds):
+                return self._wait("the bound collection in the Collections view")
+            members = re.compile(rf"\bmembers\s+{len(LIBRARY_CAPTURES)}\b")
+            if not any(members.search(row) for row in self._rows(projection, bounds)):
+                return self._wait("the bound collection's preview with its members")
+            return self._step("library-collection-shown", "send_key", "enter",
+                              self.FILTERED, offer, generation, sender)
+        if self.stage == self.FILTERED:
+            if not _residual_contains(projection, LIBRARY_FILTERED, bounds):
+                return self._wait("the corpus filtered by the bound collection")
+            if not _status_shows(projection, "All", bounds):
+                return self._wait("Library's All view over the collection")
+            if not self._lists_captures(projection, bounds):
+                return self._wait("the collection's captures in the filtered corpus")
+            return self._step("library-corpus-filtered", "send_key", "down",
+                              self.PREVIEWED, offer, generation, sender)
+        previewed = self._previewed(projection, bounds)
+        if previewed is None or previewed[0] != LIBRARY_CAPTURES[1]:
+            return self._wait(f"the preview of {LIBRARY_CAPTURES[1]}, the second capture")
+        name, content = previewed
+        if not _residual_contains(projection, f"Preview {len(content)} bytes", bounds):
+            raise PhysicalDesktopAcceptanceError(
+                f"Library's preview of {name} does not say it holds {len(content)} bytes"
+            )
+        _require_cell_text_in(offer, LIBRARY_CAPTURE_KIND, bounds, "Library's preview")
+        _require_cell_text_in(offer, content.decode("utf-8").splitlines()[0], bounds,
+                              "Library's preview")
+        return self._done("library-capture-previewed", offer)
+
+
 def _desk_halves(projection) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
     """Desk's two tiles when it holds two applets: the screen above the
     taskbar split in two columns, one divider cell between them."""
@@ -5387,6 +5510,7 @@ def applet_journey(
         "soundlab": SoundLabAloneJourney,
         "observatory": ObservatoryJourney,
         "folio": FolioAloneJourney,
+        "library": LibraryAloneJourney,
         "small-terminal": SmallTerminalJourney,
         "photo": PhotoJourney,
         "damaged": DamagedPictureJourney,

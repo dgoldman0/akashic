@@ -283,6 +283,12 @@ copy in Documents stays a document like the others there. In the linked form
 Daybook's home is the one place, which holds the sample `daybook.md`
 already, so the binding imports nothing. `test_desk_records_seed.py` runs
 the enrollment and the boot's seeding over places laid out in each form.
+Desk with Library's Practice names Library's resident, which holds Library's
+store while Desk runs and lends it to the lens, and binds a collection
+(`library_collection_binding`) whose seed in the shipping form imports the
+Documents folder, so Library's realize word makes a capture of each sample
+there when the build enrolls the Practice; in the linked form the
+collection starts empty.
 
 ```bash
 export AKASHIC_E2FSPROGS_TOOL_DIR=~/.cache/fantasy-engine/e2fsprogs-1.47.4/sbin

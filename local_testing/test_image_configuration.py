@@ -408,7 +408,14 @@ def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tm
 
     desktop = config.image_spec(_read(tmp_path, CANONICAL))
     modules = build_module.dependency_closure(desktop.roots)
-    assert enroll_module.realize_modules(modules) == ("tui/applets/daybook/realize.f",)
+    # The Desktop holds Daybook's and Streams' packages, and a module of
+    # Library's, the pack size setting Desk reads, so Library's realize
+    # module comes as well.
+    assert enroll_module.realize_modules(modules) == (
+        "tui/applets/daybook/realize.f",
+        "tui/applets/library/realize.f",
+        "tui/applets/streams/realize.f",
+    )
     assert enroll_module.realize_modules(("tui/applets/pad/pad.f", "utils/string.f")) == ()
     spec = enroll_module.enrollment_spec(
         "", user_volume=True, update=False, realize=("tui/applets/daybook/realize.f",)

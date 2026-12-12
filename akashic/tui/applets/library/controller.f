@@ -10,7 +10,7 @@
 PROVIDED akashic-tui-library-controller
 
 REQUIRE service.f
-REQUIRE pack-size-setting.f
+REQUIRE owner-runtime.f
 REQUIRE capability-work.f
 REQUIRE ../../widgets/prompt.f
 REQUIRE ../../app-desc.f
@@ -26,6 +26,7 @@ REQUIRE ../../../math/sha3.f
 REQUIRE ../../../text/utf8.f
 REQUIRE ../../../utils/string.f
 REQUIRE projection-adapter.f
+REQUIRE owner-publish.f
 REQUIRE ../../../interop/resource-owners.f
 REQUIRE ../../../interop/service-endpoint.f
 REQUIRE ../../../interop/place-resource.f
@@ -47,55 +48,14 @@ REQUIRE ../../../interop/place-resource.f
 
 4096 CONSTANT _LAPP-CREATE-CONTENT-MAX
 128  CONSTANT _LAPP-STATUS-CAP
-8    CONSTANT _LAPP-CACHE-SLOTS
-65536 CONSTANT _LAPP-COMPACTION-BUFFER-SIZE
-1048576 CONSTANT _LAPP-AUDIT-MAP-CAPACITY
-
-PERSIST-PAGE-CACHE-FRAME-SIZE _LAPP-CACHE-SLOTS *
-    CONSTANT _LAPP-CACHE-MEMORY-SIZE
-
-\ The large reusable persistence graph lives in one activation-owned XMEM
-\ block.  The two audit maps are explicit cold-open working-memory budgets,
-\ not persisted-format limits; deployments using the adapter directly can
-\ supply a larger caller-owned map without changing Library bytes.
-  0 CONSTANT _LRT-CACHE-0
-_LRT-CACHE-0 PERSIST-PAGE-CACHE-SIZE + CONSTANT _LRT-CACHE-1
-_LRT-CACHE-1 PERSIST-PAGE-CACHE-SIZE + CONSTANT _LRT-BUILDER-CACHE-0
-_LRT-BUILDER-CACHE-0 PERSIST-PAGE-CACHE-SIZE +
-    CONSTANT _LRT-BUILDER-CACHE-1
-_LRT-BUILDER-CACHE-1 PERSIST-PAGE-CACHE-SIZE +
-    CONSTANT _LRT-CACHE-MEMORY-0
-_LRT-CACHE-MEMORY-0 _LAPP-CACHE-MEMORY-SIZE +
-    CONSTANT _LRT-CACHE-MEMORY-1
-_LRT-CACHE-MEMORY-1 _LAPP-CACHE-MEMORY-SIZE +
-    CONSTANT _LRT-BUILDER-CACHE-MEMORY-0
-_LRT-BUILDER-CACHE-MEMORY-0 _LAPP-CACHE-MEMORY-SIZE +
-    CONSTANT _LRT-BUILDER-CACHE-MEMORY-1
-_LRT-BUILDER-CACHE-MEMORY-1 _LAPP-CACHE-MEMORY-SIZE +
-    CONSTANT _LRT-GUARD
-_LRT-GUARD GUARD-SPIN-SIZE + CONSTANT _LRT-BUILDER-GUARD
-_LRT-BUILDER-GUARD GUARD-SPIN-SIZE + CONSTANT _LRT-REPOSITORY
-_LRT-REPOSITORY LIBRARY-REPOSITORY-SIZE + CONSTANT _LRT-REPOSITORY-WORK
-_LRT-REPOSITORY-WORK LIBRARY-REPOSITORY-WORK-SIZE +
-    CONSTANT _LRT-SERVICE
-_LRT-SERVICE LIBRARY-SERVICE-SIZE + CONSTANT _LRT-SERVICE-WORK
-_LRT-SERVICE-WORK LIBRARY-SERVICE-WORK-SIZE + CONSTANT _LRT-RECORD
-_LRT-RECORD LIBRARY-REPOSITORY-RECORD-BUFFER-MIN +
-    CONSTANT _LRT-STAGE
-_LRT-STAGE LIBRARY-REPOSITORY-STAGE-BUFFER-MIN +
-    CONSTANT _LRT-BUILDER-RECORD
-_LRT-BUILDER-RECORD LIBRARY-REPOSITORY-RECORD-BUFFER-MIN +
-    CONSTANT _LRT-COMPACTION-BUFFER
-_LRT-COMPACTION-BUFFER _LAPP-COMPACTION-BUFFER-SIZE +
-    CONSTANT _LRT-AUDIT-MAP
-_LRT-AUDIT-MAP _LAPP-AUDIT-MAP-CAPACITY +
-    CONSTANT _LRT-BUILDER-AUDIT-MAP
-_LRT-BUILDER-AUDIT-MAP _LAPP-AUDIT-MAP-CAPACITY +
-    CONSTANT _LRT-PAGE
+\ The lens's working set lives in one activation-owned XMEM block: the
+\ query page, its rows and the capability work.  The persistence graph is
+\ an owner runtime of its own (owner-runtime.f): the lens's, or the one
+\ Library's resident lends it (resident.f).
+  0 CONSTANT _LRT-PAGE
 _LRT-PAGE LIBRARY-QUERY-PAGE-SIZE + CONSTANT _LRT-ROWS
 _LRT-ROWS LIBRARY-QUERY-PAGE-MAX LIBRARY-QUERY-SUMMARY-SIZE * +
-    CONSTANT _LAPP-OWNER-RUNTIME-SIZE
-_LAPP-OWNER-RUNTIME-SIZE CONSTANT _LRT-CAPABILITY-WORK
+    CONSTANT _LRT-CAPABILITY-WORK
 _LRT-CAPABILITY-WORK LIBRARY-CAPABILITY-WORK-SIZE +
     CONSTANT _LAPP-RUNTIME-SIZE
 
@@ -106,16 +66,15 @@ VARIABLE _LAPP-LIVE-INSTANCE
 
 CMP-LAYOUT-BEGIN
 
-_LAPP-CURRENT-STATE CMP-CELL: _LAPP-VFS
-\ The volume path of the home's folder, which holds the repository.
-_LAPP-CURRENT-STATE CMP-CELL: _LAPP-FOLDER-U
-_LAPP-CURRENT-STATE PERSIST-PATH-MAX 8 + -8 AND CMP-FIELD: _LAPP-FOLDER
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-RUNTIME
+\ The owner runtime the lens works through, and whether the resident
+\ lent it: a lent one is the resident's to open, publish and close.
+_LAPP-CURRENT-STATE CMP-CELL: _LAPP-OWNER-RT
+_LAPP-CURRENT-STATE CMP-CELL: _LAPP-OWNER-LENT
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-OWNER-INITIALIZED
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-READY
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-OWNS-LIVE
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-LAST-STATUS
-_LAPP-CURRENT-STATE LIB-DIGEST-SIZE CMP-FIELD: _LAPP-BOOTSTRAP-ID
 
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-VIEW
 _LAPP-CURRENT-STATE CMP-CELL: _LAPP-RETURN-VIEW
@@ -204,39 +163,14 @@ CMP-LAYOUT-SIZE CONSTANT _LAPP-STATE-SIZE
     DUP _LAPP-CURRENT-INSTANCE ! CINST-STATE _LAPP-CURRENT-STATE ! ;
 
 : _LAPP-RUNTIME@  ( -- runtime ) _LAPP-RUNTIME @ ;
-: _LAPP-CACHE-0  ( -- cache ) _LAPP-RUNTIME@ _LRT-CACHE-0 + ;
-: _LAPP-CACHE-1  ( -- cache ) _LAPP-RUNTIME@ _LRT-CACHE-1 + ;
-: _LAPP-BUILDER-CACHE-0  ( -- cache )
-    _LAPP-RUNTIME@ _LRT-BUILDER-CACHE-0 + ;
-: _LAPP-BUILDER-CACHE-1  ( -- cache )
-    _LAPP-RUNTIME@ _LRT-BUILDER-CACHE-1 + ;
-: _LAPP-CACHE-MEMORY-0  ( -- a )
-    _LAPP-RUNTIME@ _LRT-CACHE-MEMORY-0 + ;
-: _LAPP-CACHE-MEMORY-1  ( -- a )
-    _LAPP-RUNTIME@ _LRT-CACHE-MEMORY-1 + ;
-: _LAPP-BUILDER-CACHE-MEMORY-0  ( -- a )
-    _LAPP-RUNTIME@ _LRT-BUILDER-CACHE-MEMORY-0 + ;
-: _LAPP-BUILDER-CACHE-MEMORY-1  ( -- a )
-    _LAPP-RUNTIME@ _LRT-BUILDER-CACHE-MEMORY-1 + ;
-: _LAPP-GUARD  ( -- guard ) _LAPP-RUNTIME@ _LRT-GUARD + ;
-: _LAPP-BUILDER-GUARD  ( -- guard )
-    _LAPP-RUNTIME@ _LRT-BUILDER-GUARD + ;
+: _LAPP-OWNER@  ( -- runtime ) _LAPP-OWNER-RT @ ;
 : _LAPP-REPOSITORY  ( -- repository )
-    _LAPP-RUNTIME@ _LRT-REPOSITORY + ;
+    _LAPP-OWNER@ LIBRARY-RUNTIME-REPOSITORY ;
 : _LAPP-REPOSITORY-WORK  ( -- work )
-    _LAPP-RUNTIME@ _LRT-REPOSITORY-WORK + ;
-: _LAPP-SERVICE  ( -- service ) _LAPP-RUNTIME@ _LRT-SERVICE + ;
+    _LAPP-OWNER@ LIBRARY-RUNTIME-REPOSITORY-WORK ;
+: _LAPP-SERVICE  ( -- service ) _LAPP-OWNER@ LIBRARY-RUNTIME-SERVICE ;
 : _LAPP-SERVICE-WORK  ( -- work )
-    _LAPP-RUNTIME@ _LRT-SERVICE-WORK + ;
-: _LAPP-RECORD-BUFFER  ( -- a ) _LAPP-RUNTIME@ _LRT-RECORD + ;
-: _LAPP-STAGE-BUFFER  ( -- a ) _LAPP-RUNTIME@ _LRT-STAGE + ;
-: _LAPP-BUILDER-RECORD-BUFFER  ( -- a )
-    _LAPP-RUNTIME@ _LRT-BUILDER-RECORD + ;
-: _LAPP-COMPACTION-BUFFER  ( -- a )
-    _LAPP-RUNTIME@ _LRT-COMPACTION-BUFFER + ;
-: _LAPP-AUDIT-MAP  ( -- a ) _LAPP-RUNTIME@ _LRT-AUDIT-MAP + ;
-: _LAPP-BUILDER-AUDIT-MAP  ( -- a )
-    _LAPP-RUNTIME@ _LRT-BUILDER-AUDIT-MAP + ;
+    _LAPP-OWNER@ LIBRARY-RUNTIME-SERVICE-WORK ;
 : _LAPP-PAGE  ( -- page ) _LAPP-RUNTIME@ _LRT-PAGE + ;
 : _LAPP-ROWS  ( -- rows ) _LAPP-RUNTIME@ _LRT-ROWS + ;
 : _LAPP-PREVIEW-BYTES  ( -- a ) _LAPP-PREVIEW-A @ ;
@@ -388,84 +322,30 @@ VARIABLE _LAPP-ST-N
     THEN
     LIBRARY-SERVICE-S-OK ;
 
-\ The applet probe has no production bootstrap owner yet.  This stable,
-\ documented development identity makes first-use behavior reproducible; it
-\ must be replaced by the eventual machine Library bootstrap contract.
-: _LAPP-BOOTSTRAP-ID!  ( -- )
-    S" org.akashic.library.applet-probe.bootstrap"
-        _LAPP-BOOTSTRAP-ID SHA3-256-HASH ;
-
-: _LAPP-CACHE-INIT  ( memory cache -- status )
-    >R _LAPP-CACHE-MEMORY-SIZE _LAPP-CACHE-SLOTS
-    R> PPAGE-CACHE-INIT ;
 
 \ =====================================================================
 \  The documents' owner
 \ =====================================================================
-\  Inside Desk, the live instance publishes its documents' owner, so a
-\  locator naming org.akashic.library can be read through Library: a
-\  projection root over its open service, reached through Desk's context,
-\  registries and bus, in Desk's owner directory.  It publishes it each
-\  time its service opens, whether or not its store exists yet, and
-\  withdraws it before its service closes.  Outside Desk, or when Desk
-\  lends any of these not, it publishes nothing.
-
-: _LAPP-PROJECTION-FREE  ( root -- )
-    DUP LIBRARY-PROJECTION-ROOT-SIZE 0 FILL
-    LIBRARY-PROJECTION-ROOT-SIZE XMEM-FREE-BLOCK ;
-
-VARIABLE _LPO-ROOT  VARIABLE _LPO-OWNERS  VARIABLE _LPO-CONTEXT
-VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
+\  Inside Desk, the live instance whose runtime is its own publishes its
+\  documents' owner each time its service opens, whether or not its
+\  store exists yet, and withdraws it before its service closes
+\  (owner-publish.f).  When Library's resident lends the lens its
+\  runtime, the resident publishes the owner instead.
 
 : _LAPP-PROJECTION-OPEN  ( instance -- )
-    >R
-    S" org.akashic.runtime.resource-owners" R@ CINST-SERVICE _LPO-OWNERS !
-    S" org.akashic.runtime.context" R@ CINST-SERVICE _LPO-CONTEXT !
-    S" org.akashic.runtime.registry" R@ CINST-SERVICE _LPO-CREG !
-    S" org.akashic.runtime.resource-registry" R@ CINST-SERVICE _LPO-RREG !
-    S" org.akashic.interop.request-bus" R@ CINST-SERVICE _LPO-BUS !
-    _LPO-OWNERS @ 0= _LPO-CONTEXT @ 0= OR _LPO-CREG @ 0= OR
-    _LPO-RREG @ 0= OR _LPO-BUS @ 0= OR IF R> DROP EXIT THEN
-    LIBRARY-PROJECTION-ROOT-SIZE XMEM-ALLOT? IF DROP R> DROP EXIT THEN
-    DUP _LPO-ROOT ! LIBRARY-PROJECTION-ROOT-SIZE 0 FILL
-    _LAPP-SERVICE _LPO-CONTEXT @ _LPO-CREG @ _LPO-RREG @ _LPO-BUS @ _LPO-ROOT @
-        LIBRARY-PROJECTION-ROOT-INIT RACQ-S-OK <> IF
-        _LPO-ROOT @ _LAPP-PROJECTION-FREE R> DROP EXIT
-    THEN
-    LIBRARY-PROJECTION-OWNER$ _LPO-ROOT @ ['] LIBRARY-PROJECTION-ATTACH
-        R@ _LPO-OWNERS @ ROWN-PUBLISH ROWN-S-OK <> IF
-        _LPO-ROOT @ DUP LIBRARY-PROJECTION-ROOT-FINI DROP _LAPP-PROJECTION-FREE
-        R> DROP EXIT
-    THEN
-    _LPO-OWNERS @ _LAPP-OWNERS ! _LPO-ROOT @ _LAPP-PROJECTION ! R> DROP ;
+    _LAPP-SERVICE SWAP LIBRARY-OWNER-PUBLISH _LAPP-OWNERS ! _LAPP-PROJECTION ! ;
 
-\ Withdraws the owner and closes its root.  A root that still holds a
-\ document is kept rather than freed under it.
 : _LAPP-PROJECTION-CLOSE  ( instance -- )
-    _LAPP-PROJECTION @ 0= IF DROP EXIT THEN
-    LIBRARY-PROJECTION-OWNER$ ROT _LAPP-OWNERS @ ROWN-WITHDRAW DROP
-    _LAPP-PROJECTION @ DUP LIBRARY-PROJECTION-ROOT-FINI RACQ-S-OK = IF
-        _LAPP-PROJECTION-FREE
-    ELSE
-        DROP
-    THEN
+    >R _LAPP-PROJECTION @ _LAPP-OWNERS @ R> LIBRARY-OWNER-WITHDRAW
     0 _LAPP-PROJECTION ! 0 _LAPP-OWNERS ! ;
 
+\ Closes the lens's own runtime; a lent one stays open, the resident's.
 : _LAPP-OWNER-CLOSE  ( -- )
     _LAPP-CURRENT-INSTANCE @ _LAPP-PROJECTION-CLOSE
     _LAPP-RUNTIME@ 0= IF
         0 _LAPP-READY ! 0 _LAPP-OWNER-INITIALIZED ! EXIT
     THEN
-    _LAPP-SERVICE LIBRARY-SERVICE-VALID?
-    _LAPP-SERVICE-WORK LIBRARY-SERVICE-WORK-VALID? AND IF
-        _LAPP-SERVICE _LAPP-SERVICE-WORK
-            LIBRARY-SERVICE-FINI DROP
-    THEN
-    _LAPP-REPOSITORY LIBRARY-REPOSITORY-VALID?
-    _LAPP-REPOSITORY-WORK LIBRARY-REPOSITORY-WORK-VALID? AND IF
-        _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-            LIBRARY-REPOSITORY-FINI DROP
-    THEN
+    _LAPP-OWNER-LENT @ 0= IF _LAPP-OWNER@ LIBRARY-RUNTIME-CLOSE THEN
     0 _LAPP-READY ! 0 _LAPP-OWNER-INITIALIZED ! ;
 
 \ What the Library says when its open set the system settings' pack size
@@ -473,6 +353,10 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
 : _LAPP-PACK-REFUSED$  ( -- a u )
     S" The pack size setting is below this volume's floor; the Library sizes its packs itself." ;
 
+\ Opens the store the lens works through.  Its own runtime opens over its
+\ home's folder, where the repository keeps its own layout, and the live
+\ instance then publishes the documents' owner; a lent runtime is the
+\ resident's, already open and loaded as the resident holds it.
 : _LAPP-OWNER-OPEN  ( -- status )
     _LAPP-RUNTIME@ 0= IF
         LIBRARY-SERVICE-S-CAPACITY _LAPP-SET-STATUS EXIT
@@ -480,66 +364,19 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
     \ This also closes any partially initialized graph left by a failed open.
     _LAPP-OWNER-CLOSE
     \ Reopening the durable owner must not erase a capability handler's
-    \ decoded request or transactional result builder.  That separately
-    \ initialized workspace occupies the tail of the activation allocation.
-    _LAPP-RUNTIME@ _LAPP-OWNER-RUNTIME-SIZE 0 FILL
-    \ The repository keeps its own layout in the home's folder, bound once
-    \ here (utils/fs/place-folder.f).
-    _LAPP-CURRENT-INSTANCE @ CINST-HOME DUP 0= IF
-        DROP LIBRARY-SERVICE-S-IO _LAPP-SET-STATUS EXIT
+    \ decoded request or transactional result builder, which occupy the
+    \ tail of the activation allocation, after the page and its rows.
+    _LAPP-RUNTIME@ _LRT-CAPABILITY-WORK 0 FILL
+    _LAPP-OWNER-LENT @ IF
+        _LAPP-OWNER@ LIBRARY-RUNTIME-OPEN? _LAPP-OWNER-INITIALIZED !
+        _LAPP-OWNER@ LIBRARY-RUNTIME-READY? _LAPP-READY !
+        _LAPP-OWNER@ LIBRARY-RUNTIME-STATUS@ _LAPP-SET-STATUS EXIT
     THEN
-    _LAPP-FOLDER PERSIST-PATH-MAX PFOLDER-BIND IF
-        2DROP LIBRARY-SERVICE-S-IO _LAPP-SET-STATUS EXIT
-    THEN
-    _LAPP-FOLDER-U !  _LAPP-VFS !
-    _LAPP-CACHE-MEMORY-0 _LAPP-CACHE-0 _LAPP-CACHE-INIT
+    _LAPP-CURRENT-INSTANCE @ CINST-HOME _LAPP-OWNER@ LIBRARY-RUNTIME-OPEN
         _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-CACHE-MEMORY-1 _LAPP-CACHE-1 _LAPP-CACHE-INIT
-        _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-BUILDER-CACHE-MEMORY-0 _LAPP-BUILDER-CACHE-0
-        _LAPP-CACHE-INIT _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-BUILDER-CACHE-MEMORY-1 _LAPP-BUILDER-CACHE-1
-        _LAPP-CACHE-INIT _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-FOLDER _LAPP-FOLDER-U @ _LAPP-VFS @
-    _LAPP-CACHE-0 _LAPP-CACHE-1
-    _LAPP-BUILDER-CACHE-0 _LAPP-BUILDER-CACHE-1
-    _LAPP-GUARD _LAPP-BUILDER-GUARD
-    0 0 _LAPP-REPOSITORY LIBRARY-REPOSITORY-INIT
-        _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    \ The system settings may ask for a pack size; each open applies it.
-    LIBRARY-PACK-SIZE-SETTING @ _LAPP-REPOSITORY LIBRARY-REPOSITORY-PACK-SIZE!
-        _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    \ The repository follows the home's access: on a read-only home it
-    \ reads and refuses every change itself.
-    _LAPP-CURRENT-INSTANCE @ CINST-HOME PLACE-WRITABLE? 0=
-        _LAPP-REPOSITORY LIBRARY-REPOSITORY-READ-ONLY! _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-RECORD-BUFFER LIBRARY-REPOSITORY-RECORD-BUFFER-MIN
-    _LAPP-STAGE-BUFFER LIBRARY-REPOSITORY-STAGE-BUFFER-MIN
-    _LAPP-BUILDER-RECORD-BUFFER
-        LIBRARY-REPOSITORY-RECORD-BUFFER-MIN
-    _LAPP-COMPACTION-BUFFER _LAPP-COMPACTION-BUFFER-SIZE
-    _LAPP-AUDIT-MAP _LAPP-AUDIT-MAP-CAPACITY
-    _LAPP-BUILDER-AUDIT-MAP _LAPP-AUDIT-MAP-CAPACITY
-    _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-        LIBRARY-REPOSITORY-WORK-INIT _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK _LAPP-SERVICE
-        LIBRARY-SERVICE-INIT _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-SERVICE _LAPP-SERVICE-WORK
-        LIBRARY-SERVICE-WORK-INIT _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
+    _LAPP-OWNER@ LIBRARY-RUNTIME-OPEN? 0= IF EXIT THEN
     -1 _LAPP-OWNER-INITIALIZED !
     _LAPP-OWNS-LIVE @ IF _LAPP-CURRENT-INSTANCE @ _LAPP-PROJECTION-OPEN THEN
-    _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-        LIBRARY-REPOSITORY-LOAD _LAPP-SET-STATUS
     _LAPP-REPOSITORY LIBRARY-REPOSITORY-PACK-REFUSED? IF
         _LAPP-PACK-REFUSED$ 4000 ASHELL-TOAST-WARNING
     THEN
@@ -568,17 +405,12 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
     \ prepared retry reclassifies the owner before deciding whether first-use
     \ provisioning is safe; only a fresh ABSENT result permits provisioning.
     0 _LAPP-READY !
-    _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-        LIBRARY-REPOSITORY-LOAD _LAPP-SET-STATUS
+    _LAPP-OWNER@ LIBRARY-RUNTIME-LOAD _LAPP-SET-STATUS
     DUP LIBRARY-SERVICE-S-OK = IF
         -1 _LAPP-READY ! EXIT
     THEN
     DUP LIBRARY-SERVICE-S-ABSENT <> IF EXIT THEN DROP
-    _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-        LIBRARY-REPOSITORY-PROVISION _LAPP-SET-STATUS
-    DUP IF EXIT THEN DROP
-    _LAPP-BOOTSTRAP-ID _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-        LIBRARY-REPOSITORY-BOOTSTRAP _LAPP-SET-STATUS
+    _LAPP-OWNER@ LIBRARY-RUNTIME-MAKE _LAPP-SET-STATUS
     DUP LIBRARY-SERVICE-S-OK = IF -1 _LAPP-READY ! THEN ;
 
 : _LAPP-CAPABILITY-STATUS  ( -- ready? logical-generation service-status )
@@ -595,8 +427,7 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
         THEN
     THEN
     _LAPP-READY? 0= IF
-        _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-            LIBRARY-REPOSITORY-LOAD _LAPP-SET-STATUS
+        _LAPP-OWNER@ LIBRARY-RUNTIME-LOAD _LAPP-SET-STATUS
         DUP LIBRARY-SERVICE-S-ABSENT = IF
             DROP 0 0 LIBRARY-SERVICE-S-OK EXIT
         THEN
@@ -938,8 +769,7 @@ VARIABLE _LPO-CREG  VARIABLE _LPO-RREG  VARIABLE _LPO-BUS
         _LAPP-CLEAR-PAGES _LAPP-CLEAR-PREVIEW EXIT
     THEN
     0 _LAPP-READY !
-    _LAPP-REPOSITORY _LAPP-REPOSITORY-WORK
-        LIBRARY-REPOSITORY-LOAD _LAPP-SET-STATUS
+    _LAPP-OWNER@ LIBRARY-RUNTIME-LOAD _LAPP-SET-STATUS
     DUP LIBRARY-SERVICE-S-OK = IF
         -1 _LAPP-READY ! DROP _LAPP-RESET-PAGE EXIT
     THEN

@@ -131,8 +131,10 @@ Enrollment makes a writable bound folder that is not there and refuses a
 read-only one. A resource binding is realized by its owner's code when the
 Practice is enrolled ([practice-realize.md](practice-realize.md)): the
 realize word the binding's component registered makes or finds the resource
-in the owner's own store, adds what the binding's seed imports, and answers
-the locator the record keeps. The guest refuses a resource binding whose
+in the owner's own store, adds what the binding's seed gives, a file or a
+folder it imports or a URL it names, and answers the locator the record
+keeps: Daybook's document, a Library collection of captures, a Streams feed
+source. The guest refuses a resource binding whose
 component has no realize word in the image, and names the component.
 
 Every development image's Practice binds the documents place of the form it

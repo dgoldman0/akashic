@@ -3037,6 +3037,11 @@ CREATE _STM-EVENT-SCHEMA CS-SIZE ALLOT
 CREATE _STM-EVENT-FIELDS-SCHEMA 9 CS-FIELD-SIZE * ALLOT
 CREATE _STM-EVENT-SEARCH-SCHEMA CS-SIZE ALLOT
 CREATE _STM-EVENT-SEARCH-FIELDS 3 CS-FIELD-SIZE * ALLOT
+CREATE _STM-SOURCES-QUERY-SCHEMA CS-SIZE ALLOT
+CREATE _STM-SOURCES-QUERY-FIELDS CS-FIELD-SIZE ALLOT
+CREATE _STM-NULLABLE-SOURCES-SCHEMA CS-SIZE ALLOT
+CREATE _STM-EVENT-REF-SCHEMA CS-SIZE ALLOT
+CREATE _STM-EVENT-REF-FIELDS 2 CS-FIELD-SIZE * ALLOT
 
 _STM-BURROW-BUILD? [IF] 23 [ELSE] 19 [THEN]
 CONSTANT _STM-CAP-COUNT
@@ -3148,6 +3153,39 @@ CREATE _STM-EVENT-HASH RID-SIZE ALLOT
     OVER SWAP _STM-EVENT-HASH _STM-EVENT-ID!
     _STM-EVENT-HASH SWAP FSRC.ORDER @ R> _STM-CV-RREF! ;
 
+\ Event K's reference, as the event capabilities give and take one: a
+\ map of the event's resource and its source's connector resource, so a
+\ caller, and a Practice's scope, can tell which source the event came
+\ from.
+VARIABLE _STM-CV-REF
+VARIABLE _STM-CV-REF-K
+: _STM-CV-EVENT-REF!  ( k value -- )
+    _STM-CV-REF ! _STM-CV-REF-K !
+    2 _STM-CV-REF @ _STM-CV-MAP!
+    _STM-CV-REF-K @ S" resource" 0 _STM-CV-REF @ _STM-CV-SLOT _STM-CV-EVENT-RESOURCE!
+    _STM-CV-REF-K @ _STM-EVENT DROP DUP 0= IF
+        DROP IRES-S-INVALID _STM-CV-FAIL! EXIT
+    THEN
+    S" source" 1 _STM-CV-REF @ _STM-CV-SLOT _STM-CV-CONNECTOR-RESOURCE! ;
+
+\ The sources a query names, a list of connector resources, or 0 when it
+\ names every source.  A handler sets it for the one query it answers.
+VARIABLE _STM-CAP-SOURCES
+VARIABLE _STM-CAP-SRC-ID
+
+\ Whether the query names source INDEX.
+: _STM-CAP-SOURCE?  ( index -- flag )
+    _STM-CAP-SOURCES @ 0= IF DROP -1 EXIT THEN
+    DUP 0< IF DROP 0 EXIT THEN
+    _STM-FEEDS FEEDSRC-SOURCE DUP 0= IF EXIT THEN
+    FSRC-ID _STM-CAP-SRC-ID !
+    _STM-CAP-SOURCES @ CV-LEN@ 0 ?DO
+        I _STM-CAP-SOURCES @ CV-LIST-NTH _STM-CAP-RREF IRES-RREF@ IRES-S-OK = IF
+            _STM-CAP-RREF RREF.ID _STM-CAP-SRC-ID @ RID= IF -1 UNLOOP EXIT THEN
+        THEN
+    LOOP
+    0 ;
+
 \ What a source is doing: refreshing, queued, or idle.
 : _STM-SOURCE-STATE$  ( index -- addr len )
     DUP _STM-FEEDS FEEDSRC-ACTIVE@ = IF DROP S" refreshing" EXIT THEN
@@ -3247,13 +3285,21 @@ VARIABLE _STM-CVV-TITLE-U
     _STM-CVV-TITLE-A @ _STM-CVV-TITLE-U @
         S" latest_title" 11 _STM-CV-DEST @ _STM-CV-TEXT-FIELD! ;
 
+\ The connector resources of the sources the query names, in the
+\ store's order.
 : _STM-CV-CONNECTOR-QUERY!  ( value -- )
     _STM-CV-LIST !
-    _STM-SOURCE-COUNT _STM-CV-LIST @ _STM-CV-LIST!
+    0 _STM-CV-COUNT !
+    _STM-SOURCE-COUNT 0 ?DO I _STM-CAP-SOURCE? IF 1 _STM-CV-COUNT +! THEN LOOP
+    _STM-CV-COUNT @ _STM-CV-LIST @ _STM-CV-LIST!
+    0 _STM-CV-POS !
     _STM-SOURCE-COUNT 0 ?DO
         _STM-CV-IOR @ IF LEAVE THEN
-        I _STM-FEEDS FEEDSRC-SOURCE
-            I _STM-CV-LIST @ CV-LIST-NTH _STM-CV-CONNECTOR-RESOURCE!
+        I _STM-CAP-SOURCE? IF
+            I _STM-FEEDS FEEDSRC-SOURCE
+                _STM-CV-POS @ _STM-CV-LIST @ CV-LIST-NTH _STM-CV-CONNECTOR-RESOURCE!
+            1 _STM-CV-POS +!
+        THEN
     LOOP ;
 
 VARIABLE _STM-CV-EV-SOURCE
@@ -3282,12 +3328,22 @@ VARIABLE _STM-CV-EV-ITEM
     _STM-CV-EV-ITEM @ FEEDC-ITEM.BODY$
         S" body" 8 _STM-CV-DEST @ _STM-CV-TEXT-FIELD! ;
 
+\ The references of the events of the sources the query names, newest
+\ first.
 : _STM-CV-EVENT-QUERY!  ( value -- )
     _STM-CV-LIST !
-    _STM-EVENT-COUNT _STM-CV-LIST @ _STM-CV-LIST!
+    0 _STM-CV-COUNT !
+    _STM-EVENT-COUNT 0 ?DO
+        I _STM-FEEDS FEEDSRC-EVENT DROP _STM-CAP-SOURCE? IF 1 _STM-CV-COUNT +! THEN
+    LOOP
+    _STM-CV-COUNT @ _STM-CV-LIST @ _STM-CV-LIST!
+    0 _STM-CV-POS !
     _STM-EVENT-COUNT 0 ?DO
         _STM-CV-IOR @ IF LEAVE THEN
-        I I _STM-CV-LIST @ CV-LIST-NTH _STM-CV-EVENT-RESOURCE!
+        I _STM-FEEDS FEEDSRC-EVENT DROP _STM-CAP-SOURCE? IF
+            I _STM-CV-POS @ _STM-CV-LIST @ CV-LIST-NTH _STM-CV-EVENT-REF!
+            1 _STM-CV-POS +!
+        THEN
     LOOP ;
 
 VARIABLE _STM-ES-N
@@ -3307,7 +3363,7 @@ VARIABLE _STM-ES-N
     _STM-EVENT-COUNT 0 ?DO
         _STM-CV-IOR @ IF LEAVE THEN
         I _STM-QA @ _STM-QU @ _STM-EVENT-MATCH? IF
-            I _STM-CV-POS @ _STM-CV-LIST @ CV-LIST-NTH _STM-CV-EVENT-RESOURCE!
+            I _STM-CV-POS @ _STM-CV-LIST @ CV-LIST-NTH _STM-CV-EVENT-REF!
             1 _STM-CV-POS +!
         THEN
     LOOP ;
@@ -3842,6 +3898,21 @@ VARIABLE _STM-DRAFT-RESULT-DEST
     LOOP
     -1 CBUS-S-NOT-FOUND ;
 
+\ The sources a query's argument names under its key sources: every
+\ source for null, else each connector resource of the list, a source
+\ the store holds, at its current revision when its revision is not 0.
+: _STM-CAP-SOURCES!  ( args -- status )
+    0 _STM-CAP-SOURCES !
+    DUP CV-TYPE@ CV-T-MAP <> IF DROP CBUS-S-INVALID EXIT THEN
+    S" sources" ROT CV-MAP-FIND DUP 0= IF DROP CBUS-S-INVALID EXIT THEN
+    DUP CV-TYPE@ CV-T-NULL = IF DROP CBUS-S-OK EXIT THEN
+    DUP CV-TYPE@ CV-T-LIST <> IF DROP CBUS-S-INVALID EXIT THEN
+    DUP CV-LEN@ 0 ?DO
+        I OVER CV-LIST-NTH 0 _STM-CAP-CONNECTOR NIP
+        ?DUP IF NIP UNLOOP EXIT THEN
+    LOOP
+    _STM-CAP-SOURCES ! CBUS-S-OK ;
+
 : _STM-FEEDSRC>CBUS  ( feeds-status -- bus-status )
     CASE
         FEEDSRC-S-INVALID OF CBUS-S-INVALID ENDOF
@@ -3855,11 +3926,15 @@ VARIABLE _STM-DRAFT-RESULT-DEST
         CBUS-S-FAILED SWAP
     ENDCASE ;
 
+\ List the sources the argument names under its key sources: every
+\ source for null, or those of the list.
 : _STM-CAP-CONNECTOR-QUERY-H  ( request instance -- status )
-    _STM-ACTIVATE _STM-CAP-REQ !
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ _STM-CAP-SOURCES! ?DUP IF EXIT THEN
     _STM-CV-BEGIN
-    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-CONNECTOR-QUERY! _STM-CV-FINISH ;
+    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-CONNECTOR-QUERY! _STM-CV-FINISH
+    0 _STM-CAP-SOURCES ! ;
 
 : _STM-CAP-CONNECTOR-READ-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
@@ -3986,16 +4061,28 @@ CREATE _STM-CC-ID RID-SIZE ALLOT
     ?DUP IF _STM-CAP-RESULT-DISCARD _STM-FEEDSRC>CBUS EXIT THEN
     _STM-CAP-COMMITTED ;
 
+\ List the references of the events of the sources the argument names,
+\ newest first.
 : _STM-CAP-EVENT-QUERY-H  ( request instance -- status )
-    _STM-ACTIVATE _STM-CAP-REQ !
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ _STM-CAP-SOURCES! ?DUP IF EXIT THEN
     _STM-CV-BEGIN
-    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-EVENT-QUERY! _STM-CV-FINISH ;
+    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-EVENT-QUERY! _STM-CV-FINISH
+    0 _STM-CAP-SOURCES ! ;
 
+\ Read the event a reference names: its resource and its source's
+\ connector resource, which must be the source the event came from.
 : _STM-CAP-EVENT-READ-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     _STM-FEEDS-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
-    _STM-CAP-ARGS @ _STM-CAP-EVENT ?DUP IF NIP EXIT THEN
+    S" source" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF DROP CBUS-S-INVALID EXIT THEN
+    0 _STM-CAP-CONNECTOR ?DUP IF NIP EXIT THEN _STM-CAP-INDEX !
+    S" resource" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF DROP CBUS-S-INVALID EXIT THEN
+    _STM-CAP-EVENT ?DUP IF NIP EXIT THEN
+    DUP _STM-FEEDS FEEDSRC-EVENT DROP _STM-CAP-INDEX @ <> IF
+        DROP CBUS-S-NOT-FOUND EXIT
+    THEN
     _STM-CV-BEGIN
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-EVENT!
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
@@ -4163,9 +4250,23 @@ VARIABLE _STM-SS-S
     _STM-CONNECTOR-LIST-SCHEMA CS-INIT
     CV-T-LIST _STM-CONNECTOR-LIST-SCHEMA CS-ALLOW!
     _STM-RESOURCE-SCHEMA _STM-CONNECTOR-LIST-SCHEMA CS.ITEM !
+    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-REF-FIELDS _STM-SCHEMA-FIELD!
+    S" source" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-EVENT-REF-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    _STM-EVENT-REF-FIELDS 2 _STM-EVENT-REF-SCHEMA _STM-MAP-SCHEMA!
     _STM-EVENT-LIST-SCHEMA CS-INIT
     CV-T-LIST _STM-EVENT-LIST-SCHEMA CS-ALLOW!
-    _STM-RESOURCE-SCHEMA _STM-EVENT-LIST-SCHEMA CS.ITEM !
+    _STM-EVENT-REF-SCHEMA _STM-EVENT-LIST-SCHEMA CS.ITEM !
+    \ A query of sources or of events names the sources it asks about:
+    \ a list of their connector resources, or null for every source.
+    _STM-NULLABLE-SOURCES-SCHEMA CS-INIT
+    CV-T-NULL CS-TYPE-BIT CV-T-LIST CS-TYPE-BIT OR
+        _STM-NULLABLE-SOURCES-SCHEMA CS-ALLOW-MASK!
+    _STM-RESOURCE-SCHEMA _STM-NULLABLE-SOURCES-SCHEMA CS.ITEM !
+    S" sources" _STM-NULLABLE-SOURCES-SCHEMA CSF-F-REQUIRED
+        _STM-SOURCES-QUERY-FIELDS _STM-SCHEMA-FIELD!
+    _STM-SOURCES-QUERY-FIELDS 1 _STM-SOURCES-QUERY-SCHEMA _STM-MAP-SCHEMA!
 
     S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
         _STM-CONNECTOR-FIELDS _STM-SCHEMA-FIELD!
@@ -4432,9 +4533,9 @@ _STM-BURROW-BUILD? [IF]
 
     STREAMS-CAP-CONNECTOR-QUERY CAP-K-RESOURCE
     S" streams.connector.query" S" List sources"
-        S" Return the feed sources' connector resources without fetching"
+        S" Return the connector resources of the feed sources it names under sources, every source for null, without fetching"
     _STM-CAP-META
-    _STM-NULL-SCHEMA STREAMS-CAP-CONNECTOR-QUERY CAP.IN-SCHEMA !
+    _STM-SOURCES-QUERY-SCHEMA STREAMS-CAP-CONNECTOR-QUERY CAP.IN-SCHEMA !
     _STM-CONNECTOR-LIST-SCHEMA STREAMS-CAP-CONNECTOR-QUERY CAP.OUT-SCHEMA !
     CAP-E-OBSERVE STREAMS-CAP-CONNECTOR-QUERY CAP.EFFECTS !
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
@@ -4489,9 +4590,9 @@ _STM-BURROW-BUILD? [IF]
 
     STREAMS-CAP-EVENT-QUERY CAP-K-RESOURCE
     S" streams.event.query" S" List items"
-        S" Return the event resources of every source's last refresh, newest first"
+        S" Return the event references, each an event and its source, of the last refresh of the sources it names under sources, every source for null, newest first"
     _STM-CAP-META
-    _STM-NULL-SCHEMA STREAMS-CAP-EVENT-QUERY CAP.IN-SCHEMA !
+    _STM-SOURCES-QUERY-SCHEMA STREAMS-CAP-EVENT-QUERY CAP.IN-SCHEMA !
     _STM-EVENT-LIST-SCHEMA STREAMS-CAP-EVENT-QUERY CAP.OUT-SCHEMA !
     CAP-E-OBSERVE STREAMS-CAP-EVENT-QUERY CAP.EFFECTS !
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
@@ -4501,9 +4602,9 @@ _STM-BURROW-BUILD? [IF]
 
     STREAMS-CAP-EVENT-READ CAP-K-RESOURCE
     S" streams.event.read" S" Read item"
-        S" Read an item from a source's last refresh: its mark, title, link, time and body"
+        S" Read an item from a source's last refresh, named by its event and its source: its mark, title, link, time and body"
     _STM-CAP-META
-    _STM-RESOURCE-SCHEMA STREAMS-CAP-EVENT-READ CAP.IN-SCHEMA !
+    _STM-EVENT-REF-SCHEMA STREAMS-CAP-EVENT-READ CAP.IN-SCHEMA !
     _STM-EVENT-SCHEMA STREAMS-CAP-EVENT-READ CAP.OUT-SCHEMA !
     CAP-E-OBSERVE STREAMS-CAP-EVENT-READ CAP.EFFECTS !
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR

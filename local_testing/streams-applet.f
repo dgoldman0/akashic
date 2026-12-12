@@ -280,34 +280,74 @@ VARIABLE _sac-uri-u
     _STM-EVENT-SELECTED @ S" Café" _STM-EVENT-MATCH? _sac-assert
     _sac-stack ;
 
-\ The event capabilities list the events newest first, read one, and find
-\ them by their text; the connector capabilities read a source's last
-\ refresh.
+\ A query's argument: its sources null, which names every source.
+: _sac-sources-all  ( -- )
+    1 _sac-req @ CBR.ARGS CV-MAP! 0= _sac-assert
+    S" sources" 0 _sac-slot CV-NULL! ;
+
+\ A query's argument: its sources the connector resource of source INDEX
+\ alone, at revision 0; the list in _sac-value.
+: _sac-sources-one  ( index -- )
+    1 _sac-req @ CBR.ARGS CV-MAP! 0= _sac-assert
+    0 _sac-rref-of
+    S" sources" 0 _sac-slot DUP _sac-value !
+    1 SWAP CV-LIST! 0= _sac-assert
+    _sac-rref 0 _sac-value @ CV-LIST-NTH IRES-RREF! 0= _sac-assert ;
+
+\ The event capabilities list each event's reference, its resource and
+\ its source's, newest first, read an event by its reference, and find
+\ events by their text; a query names the sources it asks about, or every
+\ source.  The connector capabilities read a source's last refresh.
 : _sac-test-event-caps  ( -- )
-    _sac-clear
+    _sac-clear _sac-sources-all
     ['] _STM-CAP-EVENT-QUERY-H _sac-call CBUS-S-OK _sac-status
     _sac-req @ CBR.RESULT CV-LEN@ 5 = _sac-assert
     0 _sac-req @ CBR.RESULT CV-LIST-NTH _sac-value !
-    _sac-value @ _sac-rref IRES-RREF@ IRES-S-OK _sac-status
+    S" resource" _sac-value @ CV-MAP-FIND _sac-rref IRES-RREF@ IRES-S-OK _sac-status
     _sac-rref RREF.REVISION @ 1 = _sac-assert
-    \ Read the newest event by its resource.
-    _sac-value @ CV-LEN@ IRES-RREF-URI-MAX MIN _sac-uri-u !
-    _sac-value @ CV-DATA@ _sac-uri _sac-uri-u @ MOVE
-    _sac-clear
-    _sac-uri _sac-uri-u @ _sac-req @ CBR.ARGS CV-RESOURCE! 0= _sac-assert
+    S" source" _sac-value @ CV-MAP-FIND _sac-rref IRES-RREF@ IRES-S-OK _sac-status
+    _sac-rref RREF.ID 0 _STM-EVENT DROP FSRC-ID RID= _sac-assert
+    \ Read the newest event by its reference.
+    _sac-req @ CBR.ARGS CV-FREE
+    _sac-value @ _sac-req @ CBR.ARGS CV-COPY 0= _sac-assert
+    _sac-req @ CBR.RESULT CV-FREE
     ['] _STM-CAP-EVENT-READ-H _sac-call CBUS-S-OK _sac-status
     S" mark" _sac-field S" new" _sac-string= _sac-assert
     S" source_label" _sac-field 0 _STM-EVENT DROP FSRC-LABEL$ _sac-string=
         _sac-assert
     S" title" _sac-field CV-LEN@ 0> _sac-assert
+    \ The same event under the other source is not found.
+    0 _STM-FEEDS FEEDSRC-EVENT DROP 1 SWAP - 0 _sac-rref-of
+    _sac-rref S" source" _sac-req @ CBR.ARGS CV-MAP-FIND IRES-RREF! 0= _sac-assert
+    _sac-req @ CBR.RESULT CV-FREE
+    ['] _STM-CAP-EVENT-READ-H _sac-call CBUS-S-NOT-FOUND _sac-status
+    \ Search finds events by their text and gives their references.
     _sac-clear
     S" café" _sac-req @ CBR.ARGS CV-STRING! 0= _sac-assert
     ['] _STM-CAP-EVENT-SEARCH-H _sac-call CBUS-S-OK _sac-status
     S" scope" _sac-field S" latest-refresh" _sac-string= _sac-assert
-    S" items" _sac-field CV-LEN@ 0> _sac-assert
-    _sac-clear
+    S" items" _sac-field DUP CV-LEN@ 0> _sac-assert
+    0 SWAP CV-LIST-NTH S" source" ROT CV-MAP-FIND 0<> _sac-assert
+    \ Every source, then one source: its connector alone, its events alone.
+    _sac-clear _sac-sources-all
     ['] _STM-CAP-CONNECTOR-QUERY-H _sac-call CBUS-S-OK _sac-status
     _sac-req @ CBR.RESULT CV-LEN@ 2 = _sac-assert
+    _sac-clear 0 _sac-sources-one
+    ['] _STM-CAP-CONNECTOR-QUERY-H _sac-call CBUS-S-OK _sac-status
+    _sac-req @ CBR.RESULT CV-LEN@ 1 = _sac-assert
+    0 _sac-req @ CBR.RESULT CV-LIST-NTH _sac-rref IRES-RREF@ IRES-S-OK _sac-status
+    _sac-rref RREF.ID 0 _sac-source FSRC-ID RID= _sac-assert
+    _sac-clear 0 _sac-sources-one
+    ['] _STM-CAP-EVENT-QUERY-H _sac-call CBUS-S-OK _sac-status
+    _sac-req @ CBR.RESULT CV-LEN@ 2 = _sac-assert
+    _sac-clear 1 _sac-sources-one
+    ['] _STM-CAP-EVENT-QUERY-H _sac-call CBUS-S-OK _sac-status
+    _sac-req @ CBR.RESULT CV-LEN@ 3 = _sac-assert
+    \ A query naming a source the store does not hold is refused.
+    _sac-clear 0 _sac-sources-one
+    _sac-rref RREF.ID RID-SIZE 0 FILL 7 _sac-rref RREF.ID C!
+    _sac-rref 0 _sac-value @ CV-LIST-NTH IRES-RREF! 0= _sac-assert
+    ['] _STM-CAP-CONNECTOR-QUERY-H _sac-call CBUS-S-NOT-FOUND _sac-status
     _sac-clear
     0 0 _sac-rref-of _sac-arg-rref
     ['] _STM-CAP-CONNECTOR-READ-H _sac-call CBUS-S-OK _sac-status

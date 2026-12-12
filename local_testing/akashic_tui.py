@@ -13239,15 +13239,7 @@ PROFILES["desktop-daybook-agent-recovery"] = PROFILES["desktop-daybook-agent"]
 # of a Library document.  Library sends that version to Daybook's new run,
 # and Desk attaches the document through Library while the run starts,
 # starting Library minimized when it is closed.
-_LIBRARY_DESK_APPLET = DeskApplet(
-    "library",
-    "tui/applets/library/library.f",
-    ("tui/applets/library/library.uidl",),
-    "LIBRARY-APPLET-ENTRY",
-    component="org.akashic.library.applet",
-    ready=("Browse",),
-    stable=("Browse",),
-)
+_LIBRARY_DESK_APPLET = desk_applet("library")
 _DAYBOOK_AGENT_DOCUMENT_APPLETS = (*_DAYBOOK_AGENT_APPLETS, _LIBRARY_DESK_APPLET)
 PROFILES["desktop-daybook-agent-document"] = replace(
     PROFILES["desktop-daybook-agent"],
@@ -13401,7 +13393,7 @@ PROFILES["desktop-apt1"] = replace(
 # Desktop journey runs as regression.
 DESKTOP_APT1_APPLETS = (
     "pad", "fexp", "daybook", "streams", "agent", "soundlab", "observatory",
-    "folio",
+    "folio", "library",
 )
 # Development checks beyond one applet: Desk with Pad on a terminal with
 # little room for retained text, Desk with File Explorer showing a real
@@ -13533,6 +13525,44 @@ PROFILES["desktop-apt1-daybook"] = replace(
     PROFILES["desktop-apt1-daybook"],
     sample_date_clock=True,
     form_bindings=daybook_calendar_binding,
+)
+
+# Desk with Library: its Practice names Library's resident, which holds
+# Library's store and lends the lens Desk opens the runtime it works
+# through, and binds a collection, which Library's realize word makes when
+# the build enrolls the Practice (library_collection_binding).
+LIBRARY_COLLECTION = "corpus"
+LIBRARY_COLLECTION_LABEL = "Sample subject"
+LIBRARY_RESIDENT = (
+    b'\n[[practice.resident]]\ncomponent = "org.akashic.library.applet"\nroles = []\n'
+)
+
+
+def library_collection_binding(user_volume: bool) -> bytes:
+    """The [[practice.binding]] table that binds a Library collection,
+    corpus, titled Sample subject.  When the image has the user volume
+    (USER_VOLUME), its seed imports the documents place's folder, where
+    the user volume holds the image's samples, so each sample becomes one
+    of the collection's captures; the linked form's collection starts
+    empty, as its enrollment boot reads no seed."""
+
+    documents = USER_VOLUME_DOCUMENTS[0]
+    seed = f'import = "vfs://{documents}/"\n' if user_volume else ""
+    return (
+        "\n[[practice.binding]]\n"
+        f'name = "{LIBRARY_COLLECTION}"\n'
+        f'label = "{LIBRARY_COLLECTION_LABEL}"\n'
+        'owner = "org.akashic.library"\n'
+        'component = "org.akashic.library.applet"\n'
+        f'roles = ["{LIBRARY_COLLECTION}"]\n'
+        + seed
+    ).encode("utf-8")
+
+
+PROFILES["desktop-apt1-library"] = replace(
+    PROFILES["desktop-apt1-library"],
+    practice=PROFILES["desktop-apt1-library"].practice + LIBRARY_RESIDENT,
+    form_bindings=library_collection_binding,
 )
 
 # The Agent alone also opens its run settings, so its source is the
@@ -13740,7 +13770,7 @@ CREATE _lac-desc APP-DESC ALLOT
     _lac-title? _lac-assert
     _lac-uidl-file? _lac-assert
     _lac-comp COMP.STATE-SIZE @ _LAPP-STATE-SIZE = _lac-assert
-    _LAPP-RUNTIME-SIZE LIBRARY-REPOSITORY-SIZE > _lac-assert
+    LIBRARY-RUNTIME-SIZE LIBRARY-REPOSITORY-SIZE > _lac-assert
     _lac-comp COMP.CAPS-A @ LIBRARY-APPLET-CAPABILITIES = _lac-assert
     _lac-comp COMP.CAPS-N @ LIBRARY-APPLET-CAPABILITY-COUNT = _lac-assert
     _lac-comp COMP.INTENTS-N @ 0= _lac-assert

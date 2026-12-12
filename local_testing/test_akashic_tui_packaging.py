@@ -768,10 +768,11 @@ def test_profile_failure_markers_are_checked_across_raw_and_screen_text() -> Non
 def test_every_desk_profile_names_the_development_practice_with_its_lenses() -> None:
     """A profile that runs Desk names the development Practice's rules,
     which the build enrolls into its home since its boot writes none,
-    followed by its lenses and nothing else, each naming a component; the
-    recovery and fallback profiles name none, so their homes hold no valid
-    head; no profile that runs no Desk names one; and no boot queues an
-    applet, since the Practice's lenses say what opens."""
+    followed by its lenses, each naming a component, and the residents of
+    those lenses' components that it runs, such as Library's, and nothing
+    else; the recovery and fallback profiles name none, so their homes hold
+    no valid head; no profile that runs no Desk names one; and no boot
+    queues an applet, since the Practice's lenses say what opens."""
 
     runs = ("DESK-RUN", "DESK-LIBRARY-BURROW-RUN")
     damaged = {"desktop-recovery", "desktop-fallback"}
@@ -788,11 +789,16 @@ def test_every_desk_profile_names_the_development_practice_with_its_lenses() -> 
             profile.practice[len(DEVELOPMENT_PRACTICE):].decode("utf-8")
         )
         assert set(lenses) == {"practice"}, name
-        assert set(lenses["practice"]) <= {"entry", "offer"}, name
+        assert set(lenses["practice"]) <= {"entry", "offer", "resident"}, name
         rows = [
             row for kind in ("entry", "offer") for row in lenses["practice"].get(kind, ())
         ]
         assert rows and all(set(row) == {"component"} for row in rows), name
+        components = {row["component"] for row in rows}
+        assert all(
+            set(row) == {"component", "roles"} and row["component"] in components
+            for row in lenses["practice"].get("resident", ())
+        ), name
 
 
 def test_agent_provider_ui_command_profile_uses_public_applet_seams() -> None:
@@ -962,8 +968,15 @@ def test_library_applet_profiles_package_the_library_owned_applet() -> None:
         "tui/applets/library/pack-size-setting.f",
         "tui/applets/library/view.f",
         # Inside Desk the applet publishes its documents' owner over this
-        # projection of its service.
+        # projection of its service, with its describe word.
         "tui/applets/library/projection-adapter.f",
+        "tui/applets/library/owner-publish.f",
+        "tui/applets/library/describe.f",
+        # The lens, the resident and the realize word open the store
+        # through one owner runtime; the resident holds it while Desk runs
+        # when the Practice names it.
+        "tui/applets/library/owner-runtime.f",
+        "tui/applets/library/resident.f",
         root,
     }
     assert expected_library_modules | {
@@ -1107,6 +1120,8 @@ def test_library_dependency_chain_and_ui_storage_boundary() -> None:
         "view.f",
         "capabilities.f",
         "projection-adapter.f",
+        # Its descriptor names its resident.
+        "resident.f",
         "../../../interop/endpoint.f",
         "../../../interop/qualified-locator.f",
         # Its close asks through the shared dialog.

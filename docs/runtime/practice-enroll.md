@@ -156,7 +156,7 @@ written so, and at most what a cell holds.
 | `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
 | `[[practice.dispatch.handler]]` | `action`, a scheduled action by its catalog name (`SACT-NAMED`, [scheduled-actions.md](../interop/scheduled-actions.md)), and `component`, whose handler runs it |
 | `[practice.places]` | `readers` and `writers`, the components that read and that write the Practice's bound places, unless a binding names its own |
-| `[[practice.binding]]` | `name` and `label`; `roles`, names components look the binding up by, `documents` among them; and for a place `volume`, `folder`, `access` (`read-only` or `writable`), and its own `readers` and `writers`; or for a resource `owner`, `component` and `import`, the file or folder its seed imports |
+| `[[practice.binding]]` | `name` and `label`; `roles`, names components look the binding up by, `documents` among them; and for a place `volume`, `folder`, `access` (`read-only` or `writable`), and its own `readers` and `writers`; or for a resource `owner`, `component`, and its seed: `import`, the file or folder it imports, or `url`, the URL it names, such as a feed's |
 
 A preset needs every key but its `flags` and `effects`, which are empty
 when left out: each of its numbers is written out, so none is zero by
@@ -231,5 +231,11 @@ image 'org.example.applet'`). Its `import`, when it has one, is the seed:
 the locator of a file or a folder in a place the Practice binds,
 `vfs://<binding>/<path>`, which the owner reads once, when it makes the
 resource; the reader refuses one that names no place binding of the
-description. The record is written only when the description binds a place
+description. Its `url`, when it has one, is a seed that names a URL, such
+as the feed a Streams source follows: each feed is a binding of its own,
+and the URL is a short value of the description, not a file's content. The
+owner checks the URL, and an owner refuses a seed it does not take, naming
+the binding. A place refuses both keys (`practice.binding[0].url: a bound
+resource's seed names a URL, a place does not`). The record keeps neither:
+a seed is used once, when the owner makes the resource. The record is written only when the description binds a place
 or a resource, but the default list is checked either way.

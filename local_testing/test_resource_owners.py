@@ -2,7 +2,8 @@
 """The directory of resource owners (interop/resource-owners.f): who
 publishes which owner id, what attaching a locator through it calls, which
 describe word a publication names and what describing through it calls,
-and what the directory refuses."""
+which instances beside the registry's a holder holds, and what the
+directory refuses."""
 
 from __future__ import annotations
 
@@ -50,6 +51,11 @@ CREATE BAD QLOC-SIZE ALLOT  BAD QLOC-SIZE 0 FILL
 CREATE SEEN 3 CELLS ALLOT  CREATE RES QLOC-SIZE ALLOT
 : DESCRIBE  ( locator root result -- status )
     SEEN 2 CELLS + ! SEEN CELL+ ! SEEN ! 44 ;
+\ A stand-in holder that holds I3 while HELD is true, and keeps what it
+\ was asked.
+VARIABLE HELD  VARIABLE HOLDS-ID  VARIABLE HOLDS-GEN  VARIABLE HOLDS-CTX
+: HOLDS  ( id generation context -- held? )
+    HOLDS-CTX ! HOLDS-GEN ! DUP HOLDS-ID ! 9 = HELD @ AND ;
 : FRESH  ( -- ) DIR ROWN-FREE REG DIR ROWN-INIT HOLD ;
 : PUB  ( a u root xt inst -- status ) DIR ROWN-PUBLISH ;
 """
@@ -194,3 +200,20 @@ def test_a_publication_names_its_describe_word(forth):
     assert ints(rows[1]) == [S_TAKEN, S_NOT_FOUND, S_INVALID, S_OK]
     assert ints(rows[2]) == [44, -1, -1, -1]
     assert ints(rows[3]) == [S_OK, 44, -1, S_OK, S_OK, S_NOT_FOUND]
+
+
+def test_a_holder_holds_instances_beside_the_registrys(forth):
+    rows = run(forth, [
+        # I3, which the registry never held, publishes once the holder holds
+        # it, and its publication stands while the holder still does; held no
+        # longer, it is dropped when next looked up.
+        "FRESH OWNER$ ROOT1 ' ATTACH I3 PUB . "
+        "' HOLDS 0 DIR ROWN-HOLDER! -1 HELD ! OWNER$ ROOT1 ' ATTACH I3 PUB . "
+        "OWNER$ DIR ROWN-FIND 0<> . 0 HELD ! OWNER$ DIR ROWN-FIND . DIR ROWN-COUNT@ . CR",
+        # The holder is asked with the instance's id and generation and its
+        # context, and the registry's instances need no holder.
+        "FRESH -1 HELD ! ' HOLDS 77 DIR ROWN-HOLDER! OWNER$ ROOT1 ' ATTACH I3 PUB . "
+        "HOLDS-ID @ . HOLDS-GEN @ . HOLDS-CTX @ . 0 HELD ! OTHER$ ROOT2 ' ATTACH I1 PUB . CR",
+    ])
+    assert ints(rows[0]) == [S_INVALID, S_OK, -1, 0, 0]
+    assert ints(rows[1]) == [S_OK, 9, 1, 77, S_OK]

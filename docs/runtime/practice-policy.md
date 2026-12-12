@@ -167,7 +167,12 @@ through its bindings: each term's bindings resolve from the binding record
 Desk holds, a place to its name while the activation can use it, a resource
 to the locator its owner realized, and for a term that names the keys of
 the resource's exact state, to that state as the owner's describe word
-answers it ([resource-owners.md](../interop/resource-owners.md)). The
+answers it ([resource-owners.md](../interop/resource-owners.md)): a Library
+collection's domain revision and request seal, which Library's
+collection-scoped reads take, from Library's describe word. A term over the
+Streams sources a Practice binds fills the list operand Streams' source and
+event queries take, and narrows an event read by the source its reference
+names ([streams.md](../tui/applets/streams/streams.md)). The
 facet carries the resolved terms in its scope area
 ([capability-facet.md](../interop/capability-facet.md)). A term none of
 whose bindings resolves leaves its row out of the facet, and Desk says the

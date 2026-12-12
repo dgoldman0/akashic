@@ -2562,6 +2562,22 @@ VARIABLE _DRO-ROLES
     LOOP
     DROP 0 ;
 
+\ The owner directory's holder: whether the instance of ID and
+\ GENERATION is the one an open resident runs with.  A resident that
+\ holds an owner's store publishes the owner from that instance, which
+\ the component registry does not hold, since requests never route to
+\ it.
+: _DESK-RESIDENT-HELD?  ( id generation desk-instance -- flag )
+    _DESK-USE-STATE
+    _DESK-RESIDENT-COUNT 0 ?DO
+        I _DESK-RESIDENT _DRS-INSTANCE + @ ?DUP IF
+            DUP CINST.ID @ 3 PICK = SWAP CINST.GENERATION @ 2 PICK = AND IF
+                2DROP -1 UNLOOP EXIT
+            THEN
+        THEN
+    LOOP
+    2DROP 0 ;
+
 \ Closes the residents in reverse order: each one's exports leave the
 \ registry before it closes, and what Desk made for it goes after.
 : _DESK-RESIDENTS-CLOSE  ( -- )
@@ -3045,6 +3061,7 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
     _DESK-SCHEDULES-INIT
     _DESK-REGISTRY @ _DESK-OWNERS ROWN-INIT
     ['] _DESK-OWNER-ALLOWED? _DINI-INST @ _DESK-OWNERS ROWN-POLICY!
+    ['] _DESK-RESIDENT-HELD? _DINI-INST @ _DESK-OWNERS ROWN-HOLDER!
     \ A scheduled run's document is attached through its owner.
     ['] _DESK-OWNER-ATTACH _DINI-INST @ _DESK-BROKER SBRK-OWNERS!
 

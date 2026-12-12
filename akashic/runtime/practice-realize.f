@@ -16,10 +16,11 @@
 \  A realize word takes a request, ( request -- status ): the Practice's
 \  identity; the place set of the component's stores, whose home keeps
 \  the owner's store, as an activation's PACT-STORE-PLACES gives it; the
-\  binding's name, label and owner; and the place and the path its seed
-\  imports from, or none.  The word makes or finds the resource under
-\  the owner's own identity rule, adds what the seed imports when it
-\  makes the resource, and fills the request's locator; or it answers
+\  binding's name, label and owner; and its seed: the place and the path
+\  it imports from, or none, and the URL it names, or none.  The word
+\  makes or finds the resource under the owner's own identity rule, adds
+\  what the seed gives when it makes the resource, and fills the
+\  request's locator; or it answers
 \  PREALIZE-S-REFUSED with what it says in the request's refusal.  It
 \  writes only the owner's own store, so each owner's format keeps its
 \  one writer.  docs/runtime/practice-realize.md is the contract.
@@ -96,8 +97,9 @@ CREATE _PRZ-TABLE RTAB-SIZE ALLOT  _PRZ-TABLE RTAB-SIZE 0 FILL
  48 CONSTANT _PRQ-OWNER        \ the owner the binding names
  64 CONSTANT _PRQ-IMPORT       \ the place the seed imports from, or 0
  72 CONSTANT _PRQ-PATH         \ the path in that place
- 88 CONSTANT _PRQ-WHY          \ what a refusal says, which the owner sets
-104 CONSTANT _PRQ-LOCATOR      \ QLOC-SIZE bytes, which the owner fills
+ 88 CONSTANT _PRQ-URL          \ the URL the seed names, or none
+104 CONSTANT _PRQ-WHY          \ what a refusal says, which the owner sets
+120 CONSTANT _PRQ-LOCATOR      \ QLOC-SIZE bytes, which the owner fills
 _PRQ-LOCATOR QLOC-SIZE + CONSTANT PRQ-SIZE
 
 : PRQ.ID       ( request -- a ) _PRQ-ID + ;
@@ -108,11 +110,13 @@ _PRQ-LOCATOR QLOC-SIZE + CONSTANT PRQ-SIZE
 : PRQ-LABEL$   ( request -- a u ) _PRQ-LABEL + 2@ ;
 : PRQ-OWNER$   ( request -- a u ) _PRQ-OWNER + 2@ ;
 : PRQ-PATH$    ( request -- a u ) _PRQ-PATH + 2@ ;
+: PRQ-URL$     ( request -- a u ) _PRQ-URL + 2@ ;
 : PRQ-WHY$     ( request -- a u ) _PRQ-WHY + 2@ ;
 : PRQ-NAME!    ( a u request -- ) _PRQ-NAME + 2! ;
 : PRQ-LABEL!   ( a u request -- ) _PRQ-LABEL + 2! ;
 : PRQ-OWNER!   ( a u request -- ) _PRQ-OWNER + 2! ;
 : PRQ-PATH!    ( a u request -- ) _PRQ-PATH + 2! ;
+: PRQ-URL!     ( a u request -- ) _PRQ-URL + 2! ;
 \ What the owner's refusal says, a string that outlives the call.
 : PRQ-WHY!     ( a u request -- ) _PRQ-WHY + 2! ;
 

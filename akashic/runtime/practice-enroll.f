@@ -281,7 +281,8 @@ REQUIRE ../text/utf8.f
 
 \ A binding: its name and label, its roles, and then a place's volume,
 \ folder, access ceiling and own readers and writers, or a resource's
-\ owner, the component that runs it, and what its seed imports.
+\ owner, the component that runs it, and its seed: a file or folder it
+\ imports, or a URL it names.
 : _PEN-KEYS-BINDING  ( slot -- a u kind )
     CASE
         0 OF S" name" _PEN-K-STRING ENDOF
@@ -295,6 +296,7 @@ REQUIRE ../text/utf8.f
         8 OF S" owner" _PEN-K-STRING ENDOF
         9 OF S" component" _PEN-K-STRING ENDOF
         10 OF S" import" _PEN-K-STRING ENDOF
+        11 OF S" url" _PEN-K-STRING ENDOF
         >R 0 0 0 R>
     ENDCASE ;
 
@@ -552,14 +554,16 @@ CREATE _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * ALLOT
 
 \ Each resource binding the reader added, in the description's order: its
 \ index among the binding record's resources, the owner and the component
-\ it names, what its seed imports or nothing, whether an update keeps the
-\ locator the Practice holds, and the locator.
+\ it names, what its seed imports or nothing, the URL its seed names or
+\ nothing, whether an update keeps the locator the Practice holds, and the
+\ locator.
  0 CONSTANT _PEN-P-INDEX
  8 CONSTANT _PEN-P-OWNER       \ address, length
 24 CONSTANT _PEN-P-COMPONENT
 40 CONSTANT _PEN-P-IMPORT
-56 CONSTANT _PEN-P-KEPT
-64 CONSTANT _PEN-P-LOCATOR     \ QLOC-SIZE bytes
+56 CONSTANT _PEN-P-URL
+72 CONSTANT _PEN-P-KEPT
+80 CONSTANT _PEN-P-LOCATOR     \ QLOC-SIZE bytes
 _PEN-P-LOCATOR QLOC-SIZE + CONSTANT _PEN-PENDING-SIZE
 CREATE _PEN-PENDING RTAB-SIZE ALLOT
 : _PEN-PENDING#  ( -- n ) _PEN-PENDING RTAB-COUNT@ ;
@@ -1049,6 +1053,7 @@ VARIABLE _PEN-BINDING-TABLE  \ and its table
         S" a binding is a place or a resource, not both" _PEN-REFUSE EXIT
     THEN
     10 _PEN-SET? IF 10 _PEN-KEY-AT S" a bound resource's seed imports, a place does not" _PEN-REFUSE EXIT THEN
+    11 _PEN-SET? IF 11 _PEN-KEY-AT S" a bound resource's seed names a URL, a place does not" _PEN-REFUSE EXIT THEN
     0x1C _PEN-REQUIRED _PEN-STATUS @ IF EXIT THEN
     2 _PEN-STR@ PLACES-VOLUME? 0= IF
         2 _PEN-KEY-AT 2 _PEN-STR@ S" not one of the image's volumes" _PEN-REFUSE-NAMED EXIT
@@ -1075,13 +1080,15 @@ VARIABLE _PEN-BINDING-TABLE  \ and its table
     8 _PEN-STR@ R@ _PEN-P-OWNER + 2!
     9 _PEN-STR@ R@ _PEN-P-COMPONENT + 2!
     10 _PEN-SET? IF 10 _PEN-STR@ R@ _PEN-P-IMPORT + 2! THEN
+    11 _PEN-SET? IF 11 _PEN-STR@ R@ _PEN-P-URL + 2! THEN
     R> _PEN-P-LOCATOR + QLOC-INIT ;
 
 \ A bound resource: the owner the row names, which the row's component
 \ runs, realizes it when the Practice is enrolled, through the realize
 \ word that component registered (runtime/practice-realize.f).  Its seed
 \ may import a file or a folder of a place the Practice binds, named by
-\ its locator, vfs://<binding>/<path>.
+\ its locator, vfs://<binding>/<path>, or name a URL, such as a feed's,
+\ which the owner checks.
 : _PEN-END-RESOURCE  ( -- )
     6 _PEN-SET? 7 _PEN-SET? OR IF
         S" readers and writers are a bound place's" _PEN-REFUSE EXIT
@@ -1607,6 +1614,7 @@ VARIABLE _PEN-REALIZER  ( holds: xt( request -- status ) )
     ELSE
         2DROP
     THEN
+    _PEN-P @ _PEN-P-URL + 2@ _PEN-REQUEST PRQ-URL!
     _PEN-P @ _PEN-P-COMPONENT + 2@ PREALIZE-FIND _PEN-REALIZER !
     _PEN-REQUEST _PEN-REALIZER @ EXECUTE
     _PEN-REQUEST PRQ.STORE @ PLSET-FREE

@@ -178,14 +178,14 @@ structure.
 
 | Capability | Input | Output | Effect |
 | --- | --- | --- | --- |
-| `streams.connector.query` | `null` | ordered connector-resource list | Observe |
+| `streams.connector.query` | `{sources}`: `null`, every source, or a list of connector resources | ordered connector-resource list | Observe |
 | `streams.connector.read` | connector `resource` | connector map | Observe |
 | `streams.connector.configure` | `{resource \| null, label, url, refresh_on_open}` | connector map | Mutate + Persist |
 | `streams.connector.set-enabled` | `{resource, enabled}` | connector map | Mutate + Persist |
 | `streams.connector.refresh` | connector `resource` | connector map | Persist + External |
-| `streams.event.query` | `null` | ordered event-resource list | Observe |
-| `streams.event.read` | event `resource` | event map | Observe |
-| `streams.event.search` | string, at most 96 bytes | query map with ordered event-resource list | Observe |
+| `streams.event.query` | `{sources}`: `null`, every source, or a list of connector resources | ordered list of event references | Observe |
+| `streams.event.read` | event reference `{resource, source}` | event map | Observe |
+| `streams.event.search` | string, at most 96 bytes | query map with an ordered list of event references | Observe |
 | `streams.selection.current` | `null` | `null \| resource` | Observe |
 | `streams.item.read` | item `resource` | item map | Observe |
 | `streams.thread.read` | item `resource` | partial-context map with ordered resource list | Observe |
@@ -225,10 +225,24 @@ checked before the store commits, so a refused change exposes no result and
 a committed one needs nothing after. These commands are absent from Desk's
 ordinary Observe and assist facets.
 
+A query of sources or of events names the sources it asks about under its
+key `sources`: `null` for every source, or a list of connector resources,
+each of a source the store holds, at its current revision when its revision
+is not 0; a source the store does not hold is refused as not found. The
+connector query lists the sources it names in the store's order, and the
+event query the events of those sources, newest first. A Practice's scope
+fills the list with the sources it binds, so a run reads those sources and
+no others ([practice-policy.md](../../../runtime/practice-policy.md)).
+
 An event resource names an event's identity, the SHA3-256 of its source's
 connector id and its item's identity, at its source's content refresh number;
 a later content refresh of that source makes the reference stale, and
-revision 0 reads the event whatever its refresh. The event map holds
+revision 0 reads the event whatever its refresh. The event capabilities
+give and take an event's reference, a map of that `resource` and its
+`source`, the source's connector resource, since the event's identity alone
+does not say which source it came from; a read names both, and an event
+that did not come from the source it names is not found. So a scope over
+the sources a Practice binds narrows event reads too. The event map holds
 `resource`, `source` (its connector resource), `source_label`, `mark` (`new`,
 `changed` or `seen`), `title`, `link`, `published`, `first_listed_ms` and
 `body`. `streams.event.search` finds events by their title, link or body,
@@ -379,6 +393,15 @@ do UI draft commits and changes to the selected post. Canceled prompts and
 clamped or no-op movement do not. Capability handlers that change state do not
 touch the owner themselves, because Desk's request bus commits successful
 mutating calls.
+
+### Feeds a Practice binds
+
+A Practice binds each feed it follows as a resource of the owner
+`org.akashic.streams`, whose seed is the feed's URL. Streams' realize word
+makes the source in its sources' store when the Practice is enrolled, under
+a connector id drawn from the Practice's identity and the binding's name,
+and answers the source's locator
+([practice-realize.md](../../../runtime/practice-realize.md#streams)).
 
 ## Current integration and qualification boundary
 

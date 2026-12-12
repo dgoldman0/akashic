@@ -123,8 +123,9 @@ on its launcher without opening it. At least one entry is needed, and no
 component is named twice. The components are `org.akashic.pad`,
 `org.akashic.fexplorer` (File Explorer), `org.akashic.daybook`,
 `org.akashic.grid`, `org.akashic.agent`, `org.akashic.streams`,
-`org.akashic.soundlab`, `org.akashic.observatory`, `org.akashic.worlds` and
-`org.akashic.folio-watch`. The image holds the applets the entries and
+`org.akashic.soundlab`, `org.akashic.observatory`, `org.akashic.worlds`,
+`org.akashic.folio-watch` and `org.akashic.library.applet` (Library). The
+image holds the applets the entries and
 offers name, entries first; its boot installs each as one of Desk's
 built-ins and opens none, and the enrolled Practice's manifest says which
 open and which Desk offers ([practice-manifest.md](../runtime/practice-manifest.md)).
@@ -137,7 +138,8 @@ volume's or `system` for the system volume's
 ([practice-binding.md](../runtime/practice-binding.md)), and a bound
 resource is realized by its owner's code when the build enrolls the
 Practice, which may import a file or a folder of a bound place, such as one
-of the volume's folders below ([practice-realize.md](../runtime/practice-realize.md)).
+of the volume's folders below, or take a URL the binding names, as a feed
+source does ([practice-realize.md](../runtime/practice-realize.md)).
 The enrollment boot loads the realize module of each package the image
 holds a module of, without reading the tables to choose them. The
 reader takes the components of the entries and offers, to choose the

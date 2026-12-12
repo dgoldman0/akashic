@@ -97,6 +97,9 @@ CREATE _DBZ-REPL-RAW VREPL-SIZE 7 + ALLOT
     _DBZ-REQ @ PRQ-OWNER$ DAYBOOK-OWNER$ STR-STR= 0= IF
         S" Daybook realizes its document, whose owner is org.akashic.daybook" _DBZ-REFUSE EXIT
     THEN
+    _DBZ-REQ @ PRQ-URL$ NIP IF
+        S" Daybook's document is seeded from a file, not a URL" _DBZ-REFUSE EXIT
+    THEN
     _DBZ-REQ @ PRQ-HOME ?DUP 0= IF S" Daybook's stores have no home" _DBZ-REFUSE EXIT THEN
     _DBZ-REQ @ PRQ-PATH$ NIP IF
         _DBZ-SEED

@@ -278,6 +278,11 @@ WALL_CLOCK_READS = {
         "a feed source's changes and refreshes are stamped with calendar instants, "
         "which its cards and events show; fetch deadlines use MS@",
     ),
+    "akashic/tui/applets/streams/realize.f": (
+        {"DT-NOW-MS": 1},
+        "a feed source a Practice's binding makes is stamped with the calendar "
+        "instant it was added, as Streams stamps a source the person adds",
+    ),
     "akashic/utils/fs/user-volume.f": (
         {"EPOCH@": 1}, "the ext4 writer's clock stamps inode times, which are calendar instants",
     ),

@@ -141,6 +141,9 @@ from rich_terminal_applet_journeys import (
     SoundLabAloneJourney,
     ObservatoryJourney,
     OBSERVATORY_DEMO_SERIES,
+    LIBRARY_CAPTURES,
+    LIBRARY_COLLECTION_LABEL,
+    LIBRARY_SAMPLES,
     applet_journey,
 )
 from rich_terminal_desktop_acceptance import (
@@ -1875,13 +1878,18 @@ def test_every_single_applet_profile_has_a_journey() -> None:
             *provider,
         )
         # The development Practice's rules, with the check's applets as
-        # its entry lenses: the sandbox's Probe after the Agent.
-        assert profile.practice == (
+        # its entry lenses: the sandbox's Probe after the Agent.  Library's
+        # names Library's resident as well, which holds its store and lends
+        # the lens its runtime.
+        practice = (
             akashic_tui._DESKTOP_SANDBOX_PROBE_PRACTICE if name == "sandbox"
             else akashic_tui.practice_description(
                 [(akashic_tui.desk_applet(applet).component, True) for applet in applets]
             )
-        ), name
+        )
+        if name == "library":
+            practice += akashic_tui.LIBRARY_RESIDENT
+        assert profile.practice == practice, name
     assert akashic_tui._DAYBOOK_AGENT_SOURCE_BOOT in (
         akashic_tui.PROFILES["desktop-apt1-agent"].autoexec
     )
@@ -1995,6 +2003,31 @@ def test_daybook_alone_starts_from_the_sample_day() -> None:
     assert profile.practice == akashic_tui.practice_description(
         [(akashic_tui.desk_applet("daybook").component, True)]
     )
+
+
+def test_library_alone_lists_the_samples_its_collection_imports() -> None:
+    """The collection the Library check's Practice binds is made from the
+    files of the documents place, where the shipping form's user volume
+    holds the image's text samples, and Desk with one applet has no others:
+    the journey's captures are those samples, in the order of their names,
+    under the binding's label.  The linked form's collection imports
+    nothing, as its enrollment boot reads no seed."""
+
+    profile = akashic_tui.PROFILES["desktop-apt1-library"]
+    assert profile.form_bindings is akashic_tui.library_collection_binding
+    shipping = profile.form_bindings(True).decode()
+    linked = profile.form_bindings(False).decode()
+    assert f'label = "{LIBRARY_COLLECTION_LABEL}"' in shipping
+    assert 'owner = "org.akashic.library"' in shipping
+    assert 'component = "org.akashic.library.applet"' in shipping
+    assert shipping.replace('import = "vfs://documents/"\n', "") == linked
+    assert "import" not in linked
+    assert LIBRARY_COLLECTION_LABEL == akashic_tui.LIBRARY_COLLECTION_LABEL
+    assert LIBRARY_SAMPLES == akashic_tui.DESKTOP_SAMPLES
+    samples = akashic_tui._sample_files(profile.roots, documents=True)
+    assert LIBRARY_CAPTURES == tuple(sorted(samples))
+    assert all(samples[name] == (LIBRARY_SAMPLES / name).read_bytes()
+               for name in LIBRARY_CAPTURES)
 
 
 def test_the_small_terminal_differs_from_desk_with_pad_only_in_text_room() -> None:

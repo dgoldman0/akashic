@@ -149,6 +149,17 @@ ADJACENT_DESK_APPLETS = (
         ready=("Night", "Help"),
         stable=("Night",),
     ),
+    # Library, whose resident holds its store and publishes its documents'
+    # owner while no lens of it is open, when a Practice names the resident.
+    DeskApplet(
+        "library",
+        "tui/applets/library/library.f",
+        ("tui/applets/library/library.uidl",),
+        "LIBRARY-APPLET-ENTRY",
+        component="org.akashic.library.applet",
+        ready=("Browse",),
+        stable=("Browse",),
+    ),
 )
 
 

@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 783,
-        "resolved_require_occurrence_count": 2913,
-        "unique_resolved_edge_count": 2913,
+        "module_count": 789,
+        "resolved_require_occurrence_count": 2944,
+        "unique_resolved_edge_count": 2944,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -160,15 +160,20 @@ def test_every_module_has_a_reviewed_responsibility_class() -> None:
         "capability-work.f",
         "collection-values.f",
         "controller.f",
+        "describe.f",
         "document-values.f",
         "index-keys.f",
         "library.f",
         "model.f",
+        "owner-publish.f",
+        "owner-runtime.f",
         "pack-size-setting.f",
         "persistence-adapter.f",
         "projection-adapter.f",
         "query.f",
+        "realize.f",
         "repository.f",
+        "resident.f",
         "service.f",
         "view.f",
     }

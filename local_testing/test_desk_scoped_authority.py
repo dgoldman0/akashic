@@ -38,8 +38,27 @@ volume's cache keeps, which last the mount.  Machine trust is composed
 first, as a boot composition composes it, since KDOS keeps the global root
 set for the boot.
 
-Library's collection and Streams' sources join the journey with their
-owners (release plan Part 5b, B6); the catalog policy and the entry lens
+The Practice also binds a Library collection, corpus, and a Streams feed
+source, news, whose seed is its URL, which Library's and Streams' realize
+words realize at enrollment (the linked form's enrollment boot reads no
+seed file, so the collection starts empty).  Its manifest names Library's
+resident, which holds Library's store and publishes Library's owner while
+no Library lens is open.  Three more operations of the tools reach them:
+test.scope.corpus, narrowed by its collection to corpus with the keys of
+the collection's exact state, as Library's collection-scoped reads take
+it; test.scope.sources, narrowed by its list of sources to news, as
+Streams' source and event queries take it; and test.scope.event, narrowed
+by an event's source to news, as Streams' event read takes it.  The first
+run checks that the record keeps both bindings under their owners; that
+Streams' store holds the source with the binding's label and URL; that
+corpus's term is filled with the collection and its exact state, which
+Library's describe word answers through the resident's publication, and
+refuses another revision; that the sources' list is filled with the bound
+source and a list naming another source is refused; and that an event's
+reference is allowed under the bound source and refused under another.
+Library's lens, opened then as the launcher opens it, works through the
+runtime the resident lends, with the store the resident loaded, and
+publishes nothing of its own.  The catalog policy and the entry lens
 arrangement are Desk's Practice screens (contract Gates 13D and 13E).
 """
 
@@ -106,6 +125,37 @@ owner = "org.akashic.daybook"
 component = "org.akashic.daybook"
 """
 
+# Library's resident holds the store and publishes the owner; the
+# collection and the feed source each Practice binds.
+OWNERS = """
+[[practice.resident]]
+component = "org.akashic.library.applet"
+roles = []
+
+[[practice.lend]]
+service = "org.akashic.runtime.resource-owners"
+component = "org.akashic.library.applet"
+
+[[practice.publisher]]
+owner = "org.akashic.library"
+component = "org.akashic.library.applet"
+
+[[practice.binding]]
+name = "corpus"
+label = "Sample subject"
+owner = "org.akashic.library"
+component = "org.akashic.library.applet"
+roles = ["corpus"]
+
+[[practice.binding]]
+name = "news"
+label = "News"
+owner = "org.akashic.streams"
+component = "org.akashic.streams"
+roles = ["feed"]
+url = "https://example.test/news.xml"
+"""
+
 ENTRY = """
 [[practice.entry]]
 component = "test.desk.scope.tools"
@@ -128,13 +178,21 @@ READ = operation("read", '\n[[practice.operation.scope]]\nkey = "calendar"\n'
                          'bindings = ["calendar"]\nrevision = "revision"\ndigest = "digest"\n')
 NOTE = operation("note", 'scope = "any"\n')
 AWAY = operation("away", '\n[[practice.operation.scope]]\nkey = "value"\nbindings = ["away"]\n')
+CORPUS = operation("corpus", '\n[[practice.operation.scope]]\nkey = "collection"\n'
+                             'bindings = ["corpus"]\nrevision = "collection_domain_revision"\n'
+                             'digest = "request_digest"\n')
+SOURCES = operation("sources", '\n[[practice.operation.scope]]\nkey = "sources"\nbindings = ["news"]\n')
+EVENT = operation("event", '\n[[practice.operation.scope]]\nkey = "source"\nbindings = ["news"]\n')
 
 # The Practice the image enrolls; the build adds the documents binding.
-PRACTICE = (HEAD + CALENDAR + ENTRY + FIND + READ + NOTE + AWAY).encode()
+PRACTICE = (HEAD + CALENDAR + OWNERS + ENTRY + FIND + READ + NOTE + AWAY
+            + CORPUS + SOURCES + EVENT).encode()
 # Its updates, whole descriptions as an update reads them: read revoked,
 # then the calendar's binding removed.
-REVOKED = HEAD + CALENDAR + ENTRY + FIND + NOTE + AWAY + documents_binding(False).decode()
-REMOVED = HEAD + ENTRY + FIND + NOTE + AWAY + documents_binding(False).decode()
+REVOKED = (HEAD + CALENDAR + OWNERS + ENTRY + FIND + NOTE + AWAY + CORPUS + SOURCES + EVENT
+           + documents_binding(False).decode())
+REMOVED = (HEAD + OWNERS + ENTRY + FIND + NOTE + AWAY + CORPUS + SOURCES + EVENT
+           + documents_binding(False).decode())
 
 AUTOEXEC = r'''\ autoexec.f - Journey C, headless: scope, revoke, removal
 ENTER-USERLAND
@@ -142,6 +200,9 @@ REQUIRE tui/applets/desk/desk.f
 REQUIRE tui/applets/daybook/document-name.f
 REQUIRE runtime/practice-enroll.f
 REQUIRE tui/applets/daybook/realize.f
+REQUIRE tui/applets/library/library.f
+REQUIRE tui/applets/library/realize.f
+REQUIRE tui/applets/streams/realize.f
 ." JC-REQUIRE" CR
 
 VARIABLE _jc-fails
@@ -173,22 +234,43 @@ VARIABLE _jc-xwalk
 
 \ The tools component, test.desk.scope.tools, an entry lens: find and away
 \ take a resource, read a map of a calendar and its revision and digest,
-\ and note a string.
+\ and note a string; corpus a map of a collection, its domain revision and
+\ its request digest, as Library's collection-scoped reads take them;
+\ sources a map whose sources are null or a list of resources, as Streams'
+\ source and event queries take it; and event a map of an event and its
+\ source, as Streams' event read takes it.
 CREATE _jc-res CS-SIZE ALLOT  CREATE _jc-int CS-SIZE ALLOT  CREATE _jc-str CS-SIZE ALLOT
 CREATE _jc-map CS-SIZE ALLOT  CREATE _jc-fields 3 CS-FIELD-SIZE * ALLOT
-: _jc-field!  ( key-a key-u schema index -- )
-    CS-FIELD-SIZE * _jc-fields + >R R@ CSF.SCHEMA ! R@ CSF.KEY-U ! R@ CSF.KEY-A !
+CREATE _jc-corpus CS-SIZE ALLOT  CREATE _jc-corpus-fields 3 CS-FIELD-SIZE * ALLOT
+CREATE _jc-list CS-SIZE ALLOT
+CREATE _jc-sources CS-SIZE ALLOT  CREATE _jc-sources-fields CS-FIELD-SIZE ALLOT
+CREATE _jc-event CS-SIZE ALLOT  CREATE _jc-event-fields 2 CS-FIELD-SIZE * ALLOT
+: _jc-field-in!  ( key-a key-u schema index fields -- )
+    SWAP CS-FIELD-SIZE * + >R R@ CSF.SCHEMA ! R@ CSF.KEY-U ! R@ CSF.KEY-A !
     CSF-F-REQUIRED R> CSF.FLAGS ! ;
+: _jc-field!  ( key-a key-u schema index -- ) _jc-fields _jc-field-in! ;
+: _jc-map!  ( fields n schema -- )
+    >R R@ CS-INIT CV-T-MAP R@ CS-ALLOW! R@ CS.FIELD-N ! R> CS.FIELDS ! ;
 : _jc-schemas  ( -- )
     _jc-res CS-INIT CV-T-RESOURCE _jc-res CS-ALLOW! IRES-VFS-URI-MAX _jc-res CS-MAX-LEN!
     _jc-int CS-INIT CV-T-INT _jc-int CS-ALLOW!
     _jc-str CS-INIT CV-T-STRING _jc-str CS-ALLOW! 256 _jc-str CS-MAX-LEN!
     S" calendar" _jc-res 0 _jc-field!  S" revision" _jc-int 1 _jc-field!
     S" digest" _jc-str 2 _jc-field!
-    _jc-map CS-INIT CV-T-MAP _jc-map CS-ALLOW!
-    _jc-fields _jc-map CS.FIELDS ! 3 _jc-map CS.FIELD-N ! ;
+    _jc-fields 3 _jc-map _jc-map!
+    S" collection" _jc-res 0 _jc-corpus-fields _jc-field-in!
+    S" collection_domain_revision" _jc-int 1 _jc-corpus-fields _jc-field-in!
+    S" request_digest" _jc-str 2 _jc-corpus-fields _jc-field-in!
+    _jc-corpus-fields 3 _jc-corpus _jc-map!
+    _jc-list CS-INIT CV-T-NULL CS-TYPE-BIT CV-T-LIST CS-TYPE-BIT OR _jc-list CS-ALLOW-MASK!
+    _jc-res _jc-list CS.ITEM !
+    S" sources" _jc-list 0 _jc-sources-fields _jc-field-in!
+    _jc-sources-fields 1 _jc-sources _jc-map!
+    S" resource" _jc-res 0 _jc-event-fields _jc-field-in!
+    S" source" _jc-res 1 _jc-event-fields _jc-field-in!
+    _jc-event-fields 2 _jc-event _jc-map! ;
 _jc-schemas
-CREATE _jc-caps CAP-DESC 4 * ALLOT
+CREATE _jc-caps CAP-DESC 7 * ALLOT
 : _jc-cap  ( i -- cap ) CAP-DESC * _jc-caps + ;
 : _jc-handler  ( request instance -- status ) 2DROP CBUS-S-OK ;
 : _jc-cap!  ( id-a id-u schema i -- )
@@ -200,15 +282,22 @@ CREATE _jc-comp COMP-DESC ALLOT  CREATE _jc-app APP-DESC ALLOT
 : _jc-tools  ( -- )
     S" test.scope.find" _jc-res 0 _jc-cap!  S" test.scope.read" _jc-map 1 _jc-cap!
     S" test.scope.note" _jc-str 2 _jc-cap!  S" test.scope.away" _jc-res 3 _jc-cap!
+    S" test.scope.corpus" _jc-corpus 4 _jc-cap!  S" test.scope.sources" _jc-sources 5 _jc-cap!
+    S" test.scope.event" _jc-event 6 _jc-cap!
     _jc-comp COMP-DESC-INIT
     S" test.desk.scope.tools" _jc-comp COMP.ID-U ! _jc-comp COMP.ID-A !
-    0 _jc-cap _jc-comp COMP.CAPS-A ! 4 _jc-comp COMP.CAPS-N !
+    0 _jc-cap _jc-comp COMP.CAPS-A ! 7 _jc-comp COMP.CAPS-N !
     _jc-app APP-DESC-INIT _jc-comp _jc-app APP.COMP-DESC !
     ['] _jc-init _jc-app APP.INIT-XT !
     S" <uidl><region><label id=tools text=T/></region></uidl>"
         _jc-app APP.UIDL-U ! _jc-app APP.UIDL-A ! ;
 _jc-tools
 _jc-app ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+\ Library, a built-in whose resident the Practice's manifest names; no
+\ Library lens opens.
+CREATE _jc-library APP-DESC ALLOT
+_jc-library LIBRARY-APPLET-ENTRY
+_jc-library ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 \ The tools' live instance.
 : _jc-inst  ( -- instance )
     S" test.desk.scope.tools" _DESK-REGISTRY @ CREG-TYPE-FIND
@@ -288,9 +377,131 @@ VARIABLE _jc-set  VARIABLE _jc-fd  VARIABLE _jc-buf
 : _jc-bound?  ( name-a name-u -- flag )
     DESK-PRACTICE-BINDINGS ?DUP 0= IF 2DROP 0 EXIT THEN PBND-FIND NIP 0< 0= ;
 
+VARIABLE _jc-rev
+
+\ The resource binding NAME's locator, as the record keeps it, in _jc-loc:
+\ 0, or -1 when the record has no such binding.
+CREATE _jc-loc-raw QLOC-SIZE 7 + ALLOT
+: _jc-loc  ( -- locator ) _jc-loc-raw 7 + -8 AND ;
+CREATE _jc-ref-raw RREF-SIZE 7 + ALLOT
+: _jc-ref  ( -- ref ) _jc-ref-raw 7 + -8 AND ;
+: _jc-locator  ( name-a name-u -- status )
+    DESK-PRACTICE-BINDINGS ?DUP 0= IF 2DROP -1 EXIT THEN
+    DUP >R PBND-FIND DUP 0< IF 2DROP R> DROP -1 EXIT THEN
+    NIP R> _jc-loc PBND-QLOC! ;
+
+\ Whether Streams' store, in the home of Streams' stores, holds the one
+\ source the news binding names, with the binding's label and URL.
+CREATE _jc-fs-raw FEEDSRC-SIZE 7 + ALLOT
+: _jc-fs  ( -- owner ) _jc-fs-raw 7 + -8 AND ;
+CREATE _jc-folder VFS-PATH-MAX ALLOT
+: _jc-source?  ( -- flag )
+    S" news" _jc-locator IF 0 EXIT THEN
+    S" org.akashic.streams" _DESK-PRACTICE-ACTIVATION PACT-STORE-PLACES DUP _jc-set !
+    0= IF 0 EXIT THEN
+    _jc-set @ PLSET-HOME _jc-folder VFS-PATH-MAX PFOLDER-BIND IF
+        2DROP _jc-set @ PLSET-FREE 0 EXIT
+    THEN
+    _jc-folder SWAP ROT _jc-fs FEEDSRC-INIT 0 _jc-fs FEEDSRC-OPEN 0= IF
+        _jc-fs FEEDSRC-COUNT@ 1 =
+        0 _jc-fs FEEDSRC-SOURCE DUP FSRC-LABEL$ S" News" STR-STR=
+        OVER FSRC-URL$ S" https://example.test/news.xml" STR-STR= AND
+        SWAP FSRC-ID _jc-loc QLOC.REF RREF.ID RID= AND AND
+    ELSE
+        0
+    THEN
+    _jc-fs FEEDSRC-CLOSE DROP _jc-set @ PLSET-FREE ;
+
+\ corpus's collection and its exact state, filled into an empty map.
+: _jc-corpus-fill  ( -- status )
+    _jc-args CV-FREE 0 _jc-args CV-MAP! THROW
+    _jc-args _jc-corpus S" test.scope.corpus" _jc-entry _jc-facet @ CFENTRY-SCOPE-FILL ;
+: _jc-corpus?  ( -- flag )
+    _jc-args _jc-corpus S" test.scope.corpus" _jc-entry _jc-facet @ CFENTRY-SCOPE-ALLOWS? ;
+\ sources's list, filled over a null one.
+: _jc-sources-fill  ( -- status )
+    _jc-args CV-FREE 1 _jc-args CV-MAP! THROW
+    S" sources" 0 _jc-args CV-MAP-SLOT! THROW CV-NULL!
+    _jc-args _jc-sources S" test.scope.sources" _jc-entry _jc-facet @ CFENTRY-SCOPE-FILL ;
+: _jc-sources?  ( -- flag )
+    _jc-args _jc-sources S" test.scope.sources" _jc-entry _jc-facet @ CFENTRY-SCOPE-ALLOWS? ;
+\ An event's reference: an event's resource, and its source's, the
+\ connector resource of the source news binds.
+: _jc-event-args  ( -- )
+    _jc-args CV-FREE 2 _jc-args CV-MAP! THROW
+    _jc-ref RREF-INIT _jc-ref RREF.ID 32 5 FILL 1 _jc-ref RREF.REVISION !
+    _jc-ref S" resource" 0 _jc-args CV-MAP-SLOT! THROW IRES-RREF! THROW
+    S" news" _jc-locator DROP _jc-ref RREF-INIT
+    _jc-loc QLOC.REF RREF.ID _jc-ref RREF.ID RID-COPY
+    _jc-ref S" source" 1 _jc-args CV-MAP-SLOT! THROW IRES-RREF! THROW ;
+: _jc-event?  ( -- flag )
+    _jc-args _jc-event S" test.scope.event" _jc-entry _jc-facet @ CFENTRY-SCOPE-ALLOWS? ;
+
+\ The bound owners' resources, in the first run.  The record keeps the
+\ collection and the source under their owners, and Streams' store holds
+\ the source.  Library's resident publishes Library's owner, whose
+\ describe word gives corpus's term the collection's exact state, so the
+\ row compiles and its fill is allowed; another revision is not.  The
+\ sources' list is filled with the bound source, and a list naming
+\ another is refused.  An event's reference is allowed under the bound
+\ source and refused under another.
+: _jc-owners  ( -- )
+    S" corpus" _jc-locator 0= 80 _jc-check
+    _jc-loc QLOC-OWNER$ S" org.akashic.library" STR-STR= 81 _jc-check
+    S" news" _jc-locator 0= 82 _jc-check
+    _jc-loc QLOC-OWNER$ S" org.akashic.streams" STR-STR= 83 _jc-check
+    _jc-source? 84 _jc-check
+    S" test.scope.corpus" _jc-entry 0<> 85 _jc-check
+    S" test.scope.corpus" _jc-entry IF
+        S" test.scope.corpus" _jc-labels$ S" Sample subject" STR-STR= 86 _jc-check
+        _jc-corpus-fill 0= 87 _jc-check
+        _jc-corpus? 88 _jc-check
+        S" collection_domain_revision" _jc-args CV-MAP-FIND DUP _jc-rev ! 0<> 89 _jc-check
+        S" request_digest" _jc-args CV-MAP-FIND ?DUP IF CV-LEN@ 64 = ELSE 0 THEN 90 _jc-check
+        _jc-rev @ IF
+            _jc-rev @ CV-DATA@ 1 = 91 _jc-check
+            2 _jc-rev @ CV-INT! _jc-corpus? 0= 92 _jc-check
+        THEN
+    THEN
+    S" test.scope.sources" _jc-entry 0<> 93 _jc-check
+    S" test.scope.sources" _jc-entry IF
+        _jc-sources-fill 0= 94 _jc-check
+        _jc-sources? 95 _jc-check
+        S" sources" _jc-args CV-MAP-FIND DUP CV-LEN@ 1 = 96 _jc-check
+        0 SWAP CV-LIST-NTH _jc-ref IRES-RREF@ 0= 97 _jc-check
+        S" news" _jc-locator DROP
+        _jc-ref RREF.ID _jc-loc QLOC.REF RREF.ID RID= 98 _jc-check
+        _jc-ref RREF.ID 32 9 FILL
+        _jc-ref 0 S" sources" _jc-args CV-MAP-FIND CV-LIST-NTH IRES-RREF! THROW
+        _jc-sources? 0= 75 _jc-check
+    THEN
+    S" test.scope.event" _jc-entry 0<> 76 _jc-check
+    S" test.scope.event" _jc-entry IF
+        _jc-event-args _jc-event? 77 _jc-check
+        _jc-ref RREF.ID 32 9 FILL
+        _jc-ref S" source" _jc-args CV-MAP-FIND IRES-RREF! THROW
+        _jc-event? 0= 78 _jc-check
+    THEN
+    _jc-args CV-FREE ;
+
+\ Library's lens, opened as the launcher opens it, works through the
+\ runtime the resident lends, with the store the resident loaded, and
+\ publishes nothing of its own: the owner stays the resident's.  Desk's
+\ teardown closes the lens before the resident.
+: _jc-lens  ( -- )
+    _jc-library DESK-TRY-LAUNCH DUP IF ." JC LENS IOR " DUP . CR THEN NIP 0= 63 _jc-check
+    S" org.akashic.library.applet" _DESK-REGISTRY @ CREG-TYPE-FIND
+    _DESK-REGISTRY @ CREG-INST-BY-DESC DUP 0<> 64 _jc-check
+    ?DUP IF
+        DUP _LAPP-ACTIVATE
+        _LAPP-OWNER-LENT @ 65 _jc-check
+        _LAPP-READY? 66 _jc-check
+        CINST.ID @ S" org.akashic.library" _DESK-OWNERS ROWN-FIND
+        ?DUP IF _ROWN-E-ID + @ <> ELSE DROP 0 THEN 67 _jc-check
+    THEN ;
+
 \ The first run: the scoped compile.  Away's folder is a file, so its row
 \ is left out, and Desk says which binding cost which operation.
-VARIABLE _jc-rev
 : _jc-cases1  ( -- )
     DESK-RECOVERY? 0= 1 _jc-check
     DESK-PRACTICE PHEAD.REVISION @ 1 = 2 _jc-check
@@ -299,7 +510,7 @@ VARIABLE _jc-rev
     _jc-publish
     _jc-compile 0= 5 _jc-check
     _jc-facet @ CFACET-VALID? 6 _jc-check
-    _jc-facet @ CFACET.COUNT @ 3 = 7 _jc-check
+    _jc-facet @ CFACET.COUNT @ 6 = 7 _jc-check
     S" test.scope.find" _jc-entry 0<> 8 _jc-check
     S" test.scope.read" _jc-entry 0<> 9 _jc-check
     S" test.scope.note" _jc-entry 0<> 10 _jc-check
@@ -331,6 +542,8 @@ VARIABLE _jc-rev
         THEN
     THEN
     _jc-args CV-FREE
+    _jc-owners
+    _jc-lens
     _jc-release
     \ Daybook's document, its domain data, which the updates must keep.
     _jc-document DUP _jc-doc-u0 ! 0> 24 _jc-check
@@ -344,7 +557,7 @@ VARIABLE _jc-rev
     S" calendar" _jc-bound? 32 _jc-check
     _jc-publish
     _jc-compile 0= 33 _jc-check
-    _jc-facet @ CFACET.COUNT @ 3 = 34 _jc-check
+    _jc-facet @ CFACET.COUNT @ 6 = 34 _jc-check
     S" test.scope.read" _jc-entry 0= 35 _jc-check
     S" test.scope.find" _jc-entry 0<> 36 _jc-check
     S" test.scope.note" _jc-entry 0<> 37 _jc-check
@@ -360,7 +573,7 @@ VARIABLE _jc-rev
     S" calendar" _jc-bound? 0= 52 _jc-check
     S" work" _jc-bound? 53 _jc-check
     _jc-compile 0= 54 _jc-check
-    _jc-facet @ CFACET.COUNT @ 3 = 55 _jc-check
+    _jc-facet @ CFACET.COUNT @ 6 = 55 _jc-check
     _jc-release
     _jc-document-kept? 56 _jc-check ;
 
@@ -478,8 +691,10 @@ def test_journey_c_scope_revoke_and_removal(
         # runs, and Daybook's realize module, which the reader finds for
         # the calendar's binding as an enrollment boot does.
         roots=("tui/applets/desk/desk.f", "tui/applets/daybook/realize.f",
-               "runtime/practice-enroll.f"),
-        resources=(),
+               "runtime/practice-enroll.f", "tui/applets/library/library.f",
+               "tui/applets/library/realize.f", "tui/applets/streams/realize.f"),
+        # Library's lens loads its UIDL as it opens.
+        resources=("tui/applets/library/library.uidl",),
         autoexec=autoexec,
         practice=PRACTICE,
         ready_markers=("DESK SCOPE PASS",),

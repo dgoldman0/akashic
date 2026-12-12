@@ -2,10 +2,63 @@
 
 Library is a single-instance Desk lens over the applet-owned semantic service.
 It owns activation-local view and working state, not a second catalog or
-storage implementation. The controller binds its home's folder once and hands
-it to the repository, which lays out its own files there; the controller
-names none of them and never uses a selected row as ambient mutation
+storage implementation. It works through an owner runtime of the store
+(below), whose repository lays out its own files in the home's folder; the
+lens names none of them and never uses a selected row as ambient mutation
 authority.
+
+## The store and its owners
+
+`owner-runtime.f` holds the persistence graph one owner of Library's store
+works through, in one block of extended memory: the page caches, the
+repository's guards, the repository and its work, the service and its work,
+and the repository's buffers and cold-open audit maps.
+`LIBRARY-RUNTIME-OPEN ( home runtime -- status )` binds the home's folder,
+makes the graph and loads the store, answering ABSENT when the home holds
+none yet; `LIBRARY-RUNTIME-MAKE` provisions and bootstraps an absent store;
+`LIBRARY-RUNTIME-LOAD` loads it again; `LIBRARY-RUNTIME-CLOSE` closes it. A
+read-only home's store reads and refuses every change.
+
+`LIBRARY-RUNTIME-UPKEEP ( runtime -- status )` takes the store's upkeep as
+the tick of whoever holds the store calls it: one step at each tick while a
+compaction is under way or search runs wait to be merged, and otherwise one
+look every `LIBRARY-UPKEEP-LOOK-MS` milliseconds, five seconds, and at the
+first call. A look runs the service's checks, each of which validates the
+store first, about twenty million cycles in all; at each of Desk's 50 ms
+ticks that would keep the machine from ever idling. A packing step can find
+nothing it may pack yet, as on a volume without a pack's room, so packing
+takes a step at each look. A step the store refuses waits for the next look.
+
+Three owners open one. Library's resident (`resident.f`) runs while Desk
+runs when the Practice's manifest names Library: it opens the store over
+the home of Library's stores, publishes the documents' owner, takes the
+store's upkeep on Desk's ticks through `LIBRARY-RUNTIME-UPKEEP`, and lends
+its runtime to Library's own lens
+as `org.akashic.library.runtime`. The lens then works through the lent
+runtime and neither opens, publishes nor closes it, so the store's files
+have one owner at a time; without a resident, the lens opens a runtime of
+its own and publishes the owner itself while it runs. Library's realize
+word (`realize.f`) opens one in a Practice's enrollment boot.
+
+## A Practice's collections
+
+A Practice may bind a Library collection, a resource of the owner
+`org.akashic.library` that `org.akashic.library.applet` realizes when the
+Practice is enrolled: a collection titled with the binding's label, made in
+the home of Library's stores with captures of the files its seed imports
+([practice-realize.md](../../../runtime/practice-realize.md#library)).
+
+The owner's publication names Library's describe word (`describe.f`), which
+answers a collection's exact state: an exact locator of the collection
+with its domain revision and its request seal as a semantic-state digest,
+under the state contract `org.akashic.library.collection-seal.v1`. Desk's
+authority service asks it for a bound collection when an operation's scope
+carries the collection's exact state, as `library.document.query` and
+`library.document.read` take it, so the Agent's gateway fills the
+collection, its revision and its seal for the run
+([practice-policy.md](../../../runtime/practice-policy.md)). With Library's
+resident running, the owner, and so the describe word, is there while
+Library's lens is closed.
 
 ## Implemented lens
 
@@ -102,17 +155,19 @@ available from the menu bar.
 
 ## Scheduled Agent runs
 
-Inside Desk, Library publishes its documents' owner,
+Inside Desk, whoever holds Library's store publishes its documents' owner,
 `org.akashic.library`, in Desk's
-[resource owner directory](../../../interop/resource-owners.md) each time
-its service opens, whether or not its store exists yet, so a store its
-first document makes is reachable at once. The owner is a projection root
-over that service, reached through Desk's root Context, registries and
-request bus, whose attach word is `LIBRARY-PROJECTION-ATTACH`. Library
-withdraws the owner, and closes the root, before its service closes; a
-root that still holds a document is kept rather than freed under it.
-Outside Desk, or when Desk does not lend those services, it publishes
-nothing.
+[resource owner directory](../../../interop/resource-owners.md)
+(`owner-publish.f`): Library's resident while Desk runs, when the Practice
+names it, or else the live lens each time its service opens, whether or not
+its store exists yet, so a store its first document makes is reachable at
+once. The owner is a projection root over that service, reached through
+Desk's root Context, registries and request bus, whose attach word is
+`LIBRARY-PROJECTION-ATTACH` and whose describe word is `LIBRARY-DESCRIBE`.
+The publisher withdraws the owner, and closes the root, before its service
+closes; a root that still holds a document is kept rather than freed under
+it. Outside Desk, or when Desk does not lend those services, nothing is
+published.
 
 Ctrl+G (Document, Schedule Agent Run) sends the selected document's exact
 version, the one its preview read, to Daybook through Desk as the intent
@@ -120,16 +175,17 @@ version, the one its preview read, to Daybook through Desk as the intent
 revision and content digest, and the projection
 `org.akashic.library.utf8-content.v1`. Daybook then begins a scheduled
 Agent run that reads that version. When the run starts, Desk's broker
-attaches the document through Library, starting Library minimized if it is
-closed, and lets it go once the run has read it.
+attaches the document through Library's owner, starting Library minimized
+when no one publishes it, and lets it go once the run has read it.
 
 ## Deferred UI and integration
 
 The service already owns capture import, tombstones, retained restore/compare,
 inspection, mirror repair, coherent raw export, and bounded compaction. The
 current lens does not expose those operations. Pad/projection routing, Explorer
-reveal, Streams collection, Practice bindings, multi-library selection, and
-multiple concurrent applet instances also remain separate work.
+reveal, Streams collection, Library's own `resource.open` on a collection,
+multi-library selection, and multiple concurrent applet instances also
+remain separate work.
 
 Search remains exact and case-sensitive; there is no normalization, semantic
 ranking, OCR, embedding search, or unbounded result materialization. Pressure

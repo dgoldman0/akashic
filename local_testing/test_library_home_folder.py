@@ -37,13 +37,16 @@ HELPERS = (
     '    T-ACCESS @ D-REC @ T-SET @ PLSET-GRANT THROW T-PLACE !',
     '    T-ACCESS @ ROT ROT T-PLACE @ T-SET @ PLSET-GRANT-IN THROW',
     '    T-SET @ PLSET-HOME!  T-SET @ PLACES-DEFAULT! ;',
-    # A fresh Library instance's state and runtime, as its init callback
-    # leaves them before the owner opens.
+    # A fresh Library instance's state, its working set and an owner
+    # runtime of its own, as its init callback leaves them before the
+    # owner opens when no resident lends it one.
     ': T-LIBRARY  ( -- )',
     '    _LAPP-STATE-SIZE ALLOCATE THROW DUP _LAPP-STATE-SIZE 0 FILL',
     '    _LAPP-CURRENT-STATE !  FI _LAPP-CURRENT-INSTANCE !',
     '    _LAPP-RUNTIME-SIZE ALLOCATE THROW DUP _LAPP-RUNTIME-SIZE 0 FILL',
-    '    _LAPP-RUNTIME !  _LAPP-BOOTSTRAP-ID! ;',
+    '    _LAPP-RUNTIME !',
+    '    LIBRARY-RUNTIME-SIZE ALLOCATE THROW DUP LIBRARY-RUNTIME-SIZE 0 FILL',
+    '    _LAPP-OWNER-RT !  0 _LAPP-OWNER-LENT ! ;',
     ': FOUND.  ( a u -- )  VA @ VFS-RESOLVE? NIP 0= . ;',
     'T-VOLUME',
 )
@@ -73,7 +76,8 @@ def test_the_controller_provisions_its_repository_in_its_home_folder():
     expect([
         ': T  S" own" PLACE-WRITABLE T-HOME  T-LIBRARY',
         '     _LAPP-ENSURE-PROVISIONED LIBRARY-SERVICE-S-OK = .',
-        '     _LAPP-FOLDER _LAPP-FOLDER-U @ TYPE SPACE  _LAPP-VFS @ VA @ = .',
+        '     _LAPP-OWNER@ LIBRARY-RUNTIME-FOLDER$ TYPE SPACE',
+        '     _LAPP-OWNER@ LIBRARY-RUNTIME-VFS VA @ = .',
         '     _LAPP-READY? .',
         '     S" /records/own/library" FOUND.',
         '     S" /records/own/library/root-0" FOUND.',
@@ -90,7 +94,7 @@ def test_a_read_only_home_leaves_the_repository_absent():
     expect([
         ': T  S" ro" PLACE-READ-ONLY T-HOME  T-LIBRARY',
         '     _LAPP-ENSURE-PROVISIONED LIBRARY-SERVICE-S-READ-ONLY = .',
-        '     _LAPP-FOLDER _LAPP-FOLDER-U @ TYPE SPACE',
+        '     _LAPP-OWNER@ LIBRARY-RUNTIME-FOLDER$ TYPE SPACE',
         '     _LAPP-READY? .',
         '     S" /records/ro/library" FOUND.',
         '     _LAPP-OWNER-CLOSE  DEPTH . ;',

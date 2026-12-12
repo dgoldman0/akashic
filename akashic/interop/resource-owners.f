@@ -8,10 +8,12 @@
 \  and withdraws it as it stops; an owner id has one publication at a
 \  time.  A publication names its instance by id and generation, so a
 \  later instance never replaces or withdraws an earlier one's.  Only an
-\  instance the component registry holds publishes, and a publication
-\  whose instance the registry no longer holds is dropped when it is
-\  next looked up, so an owner that stopped without withdrawing is never
-\  reached.
+\  instance that is held publishes, and a publication whose instance is
+\  no longer held is dropped when it is next looked up, so an owner that
+\  stopped without withdrawing is never reached.  The component registry
+\  holds the instances requests reach; an optional holder holds others
+\  its host keeps live, such as the instance a resident runs with:
+\    ( id generation context -- held? )
 \
 \  An optional policy decides who may publish what:
 \    ( owner-a owner-u instance context -- allowed? )
@@ -36,6 +38,7 @@
 \    ROWN-INIT       ( registry directory -- )
 \    ROWN-FREE       ( directory -- )
 \    ROWN-POLICY!    ( xt context directory -- )
+\    ROWN-HOLDER!    ( xt context directory -- )
 \    ROWN-COUNT@     ( directory -- n )
 \    ROWN-PUBLISH    ( owner-a owner-u root attach-xt instance directory
 \                      -- status )
@@ -78,12 +81,15 @@ _ROWN-E-DESCRIBE 8 + CONSTANT _ROWN-E-SIZE
 : ROWN-E.ATTACH-XT  ( entry -- a ) _ROWN-E-ATTACH + ;
 : _ROWN-E.OWNER$    ( entry -- a u ) DUP _ROWN-E-OWNER + SWAP @ ;
 
-\ The directory: its table, its policy and the policy's context, and the
-\ registry whose instances publish.
+\ The directory: its table, its policy and the policy's context, the
+\ registry whose instances publish, and the holder of the others and its
+\ context.
 RTAB-SIZE CONSTANT _ROWN-POLICY
 _ROWN-POLICY 8 + CONSTANT _ROWN-POLICY-CONTEXT
 _ROWN-POLICY-CONTEXT 8 + CONSTANT _ROWN-REGISTRY
-_ROWN-REGISTRY 8 + CONSTANT ROWN-SIZE
+_ROWN-REGISTRY 8 + CONSTANT _ROWN-HOLDER  ( holds: xt( id gen context -- held? ) )
+_ROWN-HOLDER 8 + CONSTANT _ROWN-HOLDER-CONTEXT
+_ROWN-HOLDER-CONTEXT 8 + CONSTANT ROWN-SIZE
 
 : ROWN-INIT  ( registry directory -- )
     DUP ROWN-SIZE 0 FILL _ROWN-REGISTRY + ! ;
@@ -94,6 +100,11 @@ _ROWN-REGISTRY 8 + CONSTANT ROWN-SIZE
 : ROWN-POLICY!  ( xt context directory -- )
     TUCK _ROWN-POLICY-CONTEXT + ! _ROWN-POLICY + ! ;
 
+\ Names XT, ( id generation context -- held? ), as the holder of the
+\ instances beside the registry's that may publish, with CONTEXT.
+: ROWN-HOLDER!  ( xt context directory -- )
+    TUCK _ROWN-HOLDER-CONTEXT + ! _ROWN-HOLDER + ! ;
+
 : ROWN-COUNT@  ( directory -- n ) RTAB-COUNT@ ;
 
 : _ROWN-NTH  ( index directory -- entry ) _ROWN-E-SIZE RTAB-NTH ;
@@ -103,15 +114,28 @@ _ROWN-REGISTRY 8 + CONSTANT ROWN-SIZE
     OVER CINST.ID @ OVER _ROWN-E-ID + @ =
     ROT CINST.GENERATION @ ROT _ROWN-E-GENERATION + @ = AND ;
 
-\ Whether the registry holds INSTANCE.
-: _ROWN-HELD?  ( instance directory -- flag )
-    _ROWN-REGISTRY + @ ?DUP 0= IF DROP 0 EXIT THEN
-    >R DUP CINST.ID @ OVER CINST.GENERATION @ R> CREG-INST-FIND = ;
+\ Whether the directory's holder holds the instance of ID and GENERATION.
+: _ROWN-HOLDS?  ( id generation directory -- flag )
+    DUP _ROWN-HOLDER + @ ?DUP 0= IF DROP 2DROP 0 EXIT THEN
+    SWAP _ROWN-HOLDER-CONTEXT + @ SWAP EXECUTE ;
 
-\ Whether the registry still holds the instance that published ENTRY.
+\ Whether INSTANCE is held: the registry holds it, or the holder does.
+: _ROWN-HELD?  ( instance directory -- flag )
+    2DUP _ROWN-REGISTRY + @ ?DUP IF
+        >R DUP CINST.ID @ OVER CINST.GENERATION @ R> CREG-INST-FIND =
+        IF 2DROP -1 EXIT THEN
+    ELSE
+        DROP
+    THEN
+    >R DUP CINST.ID @ SWAP CINST.GENERATION @ R> _ROWN-HOLDS? ;
+
+\ Whether the instance that published ENTRY is still held.
 : _ROWN-LIVE?  ( entry directory -- flag )
-    _ROWN-REGISTRY + @ ?DUP 0= IF DROP 0 EXIT THEN
-    >R DUP _ROWN-E-ID + @ SWAP _ROWN-E-GENERATION + @ R> CREG-INST-FIND 0<> ;
+    >R DUP _ROWN-E-ID + @ SWAP _ROWN-E-GENERATION + @
+    R@ _ROWN-REGISTRY + @ ?DUP IF
+        >R 2DUP R> CREG-INST-FIND IF 2DROP R> DROP -1 EXIT THEN
+    THEN
+    R> _ROWN-HOLDS? ;
 
 \ The index of owner id A U's publication, or -1.
 : _ROWN-INDEX  ( a u directory -- index|-1 )

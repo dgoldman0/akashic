@@ -67,12 +67,13 @@ CREATE PF-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT  PF-RAW 7 + -8 AND CONSTANT PF
 S" site" TV @ VFS-MKDIR DROP
 \ The test owner, org.test.owner, which the component org.test.realizer
 \ runs.  Its realize word names each resource from the Practice's identity
-\ and the binding's name, notes the place and path its seed imports and
-\ how often it was asked, and answers by T-RZ-MODE: 0 its locator, 1 a
+\ and the binding's name, notes the place and path its seed imports, the
+\ URL its seed names and how often it was asked, and answers by T-RZ-MODE: 0 its locator, 1 a
 \ refusal, 2 a locator of another owner.
 VARIABLE T-RZ-CALLS  VARIABLE T-RZ-MODE
 CREATE T-RZ-PLACE 64 ALLOT  VARIABLE T-RZ-PLACE-U
 CREATE T-RZ-PATH 64 ALLOT  VARIABLE T-RZ-PATH-U
+CREATE T-RZ-URL 64 ALLOT  VARIABLE T-RZ-URL-U
 CREATE T-NAME 64 ALLOT
 CREATE T-RZ-REF-RAW RREF-SIZE 7 + ALLOT  T-RZ-REF-RAW 7 + -8 AND CONSTANT T-RZ-REF
 CREATE T-RZ-ID 32 ALLOT
@@ -89,6 +90,7 @@ CREATE T-LOC2-RAW QLOC-SIZE 7 + ALLOT  T-LOC2-RAW 7 + -8 AND CONSTANT T-LOC2
     1 T-RZ-CALLS +!
     DUP PRQ.IMPORT @ ?DUP IF PLACE-NAME ELSE 0 0 THEN DUP T-RZ-PLACE-U ! T-RZ-PLACE SWAP MOVE
     DUP PRQ-PATH$ DUP T-RZ-PATH-U ! T-RZ-PATH SWAP MOVE
+    DUP PRQ-URL$ DUP T-RZ-URL-U ! T-RZ-URL SWAP MOVE
     T-RZ-MODE @ 1 = IF T-RZ-WHY$ ROT PRQ-WHY! PREALIZE-S-REFUSED EXIT THEN
     T-RZ-REF RREF-INIT
     DUP PRQ.ID @ OVER PRQ-NAME$ T-RZ-NAME T-RZ-ID T-RZ-REF RREF.ID RID-COPY
@@ -634,6 +636,8 @@ def test_bindings_read_into_the_binding_record(forth):
          "'sources'"),
         (PLACE + 'import = "vfs://docs/a.txt"\n',
          "practice.binding[0].import: a bound resource's seed imports, a place does not"),
+        (PLACE + 'url = "https://example.test/feed.xml"\n',
+         "practice.binding[0].url: a bound resource's seed names a URL, a place does not"),
         ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\nowner = "o"\n',
          "practice.binding[0].component: missing"),
         ('[[practice.binding]]\nname = "corpus"\nlabel = "Corpus"\nowner = "o"\n'
@@ -807,6 +811,27 @@ def test_a_resource_is_realized_when_the_practice_is_enrolled(forth):
     # whose resource the owner named from the head's identity.
     assert rows[5].split() == ["0", "org.test.owner", "1", "-1"]
     assert rows[6].split() == ["1", "0", "2"]
+
+
+# A resource whose seed names a URL, as a feed's does.
+URL_SEED = """
+[[practice.binding]]
+name = "news"
+label = "News"
+owner = "org.test.owner"
+component = "org.test.realizer"
+url = "https://example.test/news.xml"
+"""
+
+
+def test_a_seeds_url_reaches_the_owner(forth):
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("RZU", URL_SEED).splitlines(),
+        "0 T-RZ-CALLS ! 0 T-RZ-MODE ! T-CLEAN RZU RZU-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT",
+        "T-RZ-CALLS @ . T-RZ-URL T-RZ-URL-U @ TYPE SPACE T-RZ-PATH-U @ . T-RZ-PLACE-U @ . CR",
+    ])
+    assert rows[0] == f"{OK} PRACTICE ENROLLED"
+    assert rows[1].split() == ["1", "https://example.test/news.xml", "0", "0"]
 
 
 def test_a_read_realizes_nothing(forth):

@@ -91,6 +91,11 @@ is open Desk enters its exports in its service registry, each belonging to
 the resident's component, with the resident's state as the getter's
 context, and takes them out before the resident closes.
 
+The instance a resident runs with is not in Desk's component registry, so
+no request reaches it; Desk's owner directory holds it all the same
+(`ROWN-HOLDER!`, [resource-owners.md](../interop/resource-owners.md)), so a
+resident that holds an owner's store may publish that owner.
+
 Each Desk tick ticks the residents in the manifest's order and then the
 schedule broker, and repaints the applets when a resident says what Desk
 shows may have changed. Desk closes them in reverse order inside its
@@ -158,3 +163,22 @@ started, that memory ran out for the conversation, or that the Agent is
 busy; and, when the provider needs a sign-in it does not have or its models
 are not ready, says so with a notice and asks Desk to focus the Agent's
 lens instead of letting the prompt ask.
+
+## Library's resident
+
+Library's package holds the third resident
+([library/resident.f](../../akashic/tui/applets/library/resident.f)). It
+does not need a Practice of its own, though only a Practice's manifest
+runs it, and exports `org.akashic.library.runtime`, its owner runtime, to
+Library's lens alone. Its `OPEN` opens Library's store in the home of
+Library's stores (`owner-runtime.f`), leaving a home without a store as it
+is, and when the store's graph opens publishes Library's documents' owner
+from its instance, with Library's attach and describe words
+([library.md](../tui/applets/library/library.md)). So the owner is there,
+and a collection the Practice binds can be described, while Library's lens
+is closed; the lens works through the lent runtime instead of opening the
+store again. Its `TICK` takes the store's upkeep as the owner runtime paces
+it (`LIBRARY-RUNTIME-UPKEEP`): a step at each tick while upkeep is under
+way, and otherwise a look every five seconds, so a Desk with Library's
+resident idles as one without it does. Its `CLOSE` withdraws the owner,
+closes the store and gives the runtime back.

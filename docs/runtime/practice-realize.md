@@ -1,7 +1,7 @@
 # Realizing a bound resource
 
 A Practice may bind a resource of an owner: a Library collection, a Streams
-source, Daybook's document ([practice-binding.md](practice-binding.md)). The
+feed source, Daybook's document ([practice-binding.md](practice-binding.md)). The
 resource must exist in the owner's own store, with what the Practice starts
 it with, before anything uses it, and only the owner's code writes that
 store. So when a Practice is enrolled, and when an update adds the binding,
@@ -42,12 +42,15 @@ bytes:
 | `PRQ-NAME$`, `PRQ-LABEL$` | the binding's name and the label a person reads |
 | `PRQ-OWNER$` | the owner the binding names |
 | `PRQ.IMPORT`, `PRQ-PATH$` | the place and the path in it that the binding's seed imports, or 0 and an empty path |
+| `PRQ-URL$` | the URL the binding's seed names, its `url` key, or an empty string |
 | `PRQ.LOCATOR` | `QLOC-SIZE` bytes the owner fills with its answer |
 | `PRQ-WHY!`, `PRQ-WHY$` | what a refusal says, a string that outlives the call |
 
 The strings are enrollment's, lent for the call. The word makes or finds the
-resource under the owner's own identity rule, adds what the seed imports
-when it makes the resource, and fills the locator; or it answers a status:
+resource under the owner's own identity rule, adds what the seed gives when
+it makes the resource, and fills the locator; or it answers a status. An
+owner refuses a seed it does not take: Daybook's and Library's take a file,
+Streams' a URL.
 
 - `PREALIZE-S-OK`, with the locator filled;
 - `PREALIZE-S-REFUSED`, with what it says set through `PRQ-WHY!`;
@@ -77,6 +80,45 @@ document already there is the person's and stays. The seed's file must be
 UTF-8 text of at most `SDOC-MAX-BYTES`, 32,768 bytes, as the owner's own
 replacement requires. The answer is the document's identity locator.
 
+## Streams
+
+`akashic/tui/applets/streams/realize.f` realizes a feed source, the owner
+`org.akashic.streams` of the component `org.akashic.streams`, for a binding
+whose seed is the feed's URL. The source is one of the feed sources in the
+sources' store of the home of Streams' stores
+([feed-sources.md](../tui/applets/streams/feed-sources.md)), under a
+connector id drawn from the Practice's identity and the binding's name
+(`STREAMS-BOUND-SOURCE-ID`: the SHA3-256 of the identity, the tag
+`org.akashic.streams.bound-source` and the name), so each feed is a binding
+of its own and the binding finds the same source every time. A new source
+takes the URL and the binding's label, and does not refresh as Streams
+opens until the person says so; a source already there is the person's and
+stays as it is. The word refuses a binding without a URL, a seed that
+imports a file, and a URL the HTTP resource does not take. The answer is
+the source's identity locator, whose identity is the connector id Streams'
+connector resources name.
+
+## Library
+
+`akashic/tui/applets/library/realize.f` realizes a collection, the owner
+`org.akashic.library` of the component `org.akashic.library.applet`. It
+opens Library's store in the home of Library's stores
+([owner-runtime.f](../tui/applets/library/library.md#the-store-and-its-owners)),
+making the store when the home holds none, and looks for the collection
+whose identity is drawn from the Practice's identity and the binding's
+name. When there is none, it makes it, titled with the binding's label, at
+most a collection title's 64 bytes, with what the seed imports as its
+members: the file the seed's locator names, or the files directly in the
+folder it names, in the order of their names. Each becomes a capture made
+through Library's own import, titled with the file's name, Markdown for a
+`.md` file, CSV for a `.csv` file and plain text otherwise, whose origin is
+the file as `/<place>/<path>`; a file must be UTF-8 text. A capture's
+identity is drawn from the binding and the file's path, so an enrollment
+that stopped part of the way finds the captures it made. A collection
+already there is the person's and stays as it is. The word refuses a URL
+seed. The answer is the collection's identity locator; Library's describe
+word answers the collection's exact state when a scope needs it.
+
 ## Qualification
 
 `local_testing/test_practice_enroll.py` registers a test owner and checks
@@ -86,3 +128,7 @@ comparison. `local_testing/test_daybook_realize.py` checks Daybook's word.
 `local_testing/test_image_configuration.py` builds a configuration whose
 Practice binds Daybook's document with a seed imported from a folder of the
 user volume, and reads the document the realize word wrote.
+`local_testing/test_streams_realize.py` checks Streams' word and
+`local_testing/test_library_realize.py` Library's, with Library's describe
+word; `local_testing/test_desk_scoped_authority.py` enrolls a Practice that
+binds both and compiles scopes over them inside Desk.

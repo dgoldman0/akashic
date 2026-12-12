@@ -10,6 +10,7 @@ PROVIDED akashic-tui-library
 REQUIRE view.f
 REQUIRE capabilities.f
 REQUIRE projection-adapter.f
+REQUIRE resident.f
 REQUIRE ../../../interop/endpoint.f
 REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../widgets/dialog.f
@@ -67,6 +68,28 @@ VARIABLE _LSR-REQ
 \  Applet lifecycle and descriptor
 \ =====================================================================
 
+\ Takes the owner runtime the lens works through: the one Library's
+\ resident lends its own lens, or one of the lens's own.  False when
+\ memory refused it.
+: _LAPP-OWNER-TAKE  ( -- ok? )
+    LIBRARY-RUNTIME-SERVICE$ _LAPP-CURRENT-INSTANCE @ CINST-SERVICE ?DUP IF
+        _LAPP-OWNER-RT ! -1 _LAPP-OWNER-LENT ! -1 EXIT
+    THEN
+    0 _LAPP-OWNER-LENT !
+    LIBRARY-RUNTIME-SIZE XMEM-ALLOT? IF DROP 0 _LAPP-OWNER-RT ! 0 EXIT THEN
+    DUP LIBRARY-RUNTIME-SIZE 0 FILL _LAPP-OWNER-RT ! -1 ;
+
+\ Gives back the lens's own runtime, closed; a lent one stays the
+\ resident's.
+: _LAPP-OWNER-GIVE  ( -- )
+    _LAPP-OWNER-LENT @ 0= IF
+        _LAPP-OWNER@ ?DUP IF
+            DUP LIBRARY-RUNTIME-CLOSE
+            DUP LIBRARY-RUNTIME-SIZE 0 FILL LIBRARY-RUNTIME-SIZE XMEM-FREE-BLOCK
+        THEN
+    THEN
+    0 _LAPP-OWNER-RT ! 0 _LAPP-OWNER-LENT ! ;
+
 : _LAPP-BIND-ACTIONS  ( -- )
     S" reload" ['] _LAPP-DO-RELOAD UTUI-DO!
     S" search" ['] _LAPP-DO-SEARCH UTUI-DO!
@@ -91,7 +114,7 @@ VARIABLE _LSR-REQ
 : LIBRARY-APPLET-INIT-CB  ( instance -- )
     _LAPP-ACTIVATE
     0 _LAPP-OWNS-LIVE ! 0 _LAPP-OWNER-INITIALIZED ! 0 _LAPP-READY !
-    0 _LAPP-RUNTIME !
+    0 _LAPP-RUNTIME ! 0 _LAPP-OWNER-RT ! 0 _LAPP-OWNER-LENT !
     LIBRARY-SERVICE-S-ABSENT _LAPP-LAST-STATUS !
     _LAPP-V-ACTIVE _LAPP-VIEW ! _LAPP-V-ACTIVE _LAPP-RETURN-VIEW !
     0 _LAPP-PROMPT ! 0 _LAPP-PROMPT-RGN !
@@ -110,13 +133,19 @@ VARIABLE _LSR-REQ
         DUP _LAPP-RUNTIME !
         _LAPP-RUNTIME-SIZE 0 FILL
         _LAPP-CAPABILITY-WORK LIBRARY-CAPABILITY-WORK-INIT IF
+            0
+        ELSE
+            _LAPP-OWNER-TAKE DUP 0= IF
+                _LAPP-CAPABILITY-WORK LIBRARY-CAPABILITY-WORK-FINI DROP
+            THEN
+        THEN
+        0= IF
             LIBRARY-SERVICE-S-CAPACITY _LAPP-LAST-STATUS !
             _LAPP-RUNTIME@ DUP _LAPP-RUNTIME-SIZE 0 FILL
             _LAPP-RUNTIME-SIZE XMEM-FREE-BLOCK
             0 _LAPP-RUNTIME !
         THEN
     THEN
-    _LAPP-BOOTSTRAP-ID!
     S" library-body" UTUI-BY-ID _LAPP-E-BODY !
     S" sbar" UTUI-BY-ID _LAPP-E-SBAR !
     S" sbar-view" UTUI-BY-ID _LAPP-E-SBAR-VIEW !
@@ -158,15 +187,19 @@ VARIABLE _LSR-REQ
     _UTUI-MENU-OPEN @ IF DROP 0 EXIT THEN
     _LAPP-PANEL WDG-HANDLE ;
 
-\ A tick takes one step of the Library's upkeep, as compaction once the
-\ segment holds as many dead bytes as live ones; a step that fails shows
-\ its status.  A Library busy with an operation takes the step at a
-\ later tick.
+\ A tick takes the Library's upkeep as the owner runtime paces it
+\ (LIBRARY-RUNTIME-UPKEEP): a step at each tick while upkeep is under
+\ way, as a compaction once the segment holds as many dead bytes as live
+\ ones, and otherwise a look every few seconds.  A step that fails shows
+\ its status; a Library busy with an operation leaves the step for a
+\ later look.  A store the resident lends takes its upkeep from the
+\ resident's ticks.
 : LIBRARY-APPLET-TICK-CB  ( instance -- )
     _LAPP-ACTIVATE
     _LAPP-READY? 0= IF EXIT THEN
     _LAPP-OWNS-LIVE @ 0= IF EXIT THEN
-    _LAPP-SERVICE _LAPP-SERVICE-WORK LIBRARY-SERVICE-MAINTAIN
+    _LAPP-OWNER-LENT @ IF EXIT THEN
+    _LAPP-OWNER@ LIBRARY-RUNTIME-UPKEEP
     DUP LIBRARY-SERVICE-S-BUSY = IF DROP EXIT THEN
     ?DUP IF _LAPP-SET-STATUS DROP _LAPP-INVALIDATE THEN ;
 
@@ -211,6 +244,7 @@ VARIABLE _LSR-REQ
     _LAPP-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
     _LAPP-PANEL-RGN @ ?DUP IF RGN-FREE THEN
     _LAPP-OWNER-CLOSE
+    _LAPP-OWNER-GIVE
     _LAPP-PREVIEW-FREE
     _LAPP-RUNTIME@ ?DUP IF
         _LAPP-CAPABILITY-WORK LIBRARY-CAPABILITY-WORK-VALID? IF
@@ -248,7 +282,9 @@ CREATE _LIBRARY-APPLET-COMP-DESC-RAW COMP-DESC 7 + ALLOT
     LIBRARY-APPLET-CAPABILITIES
         LIBRARY-APPLET-COMP-DESC COMP.CAPS-A !
     LIBRARY-APPLET-CAPABILITY-COUNT
-        LIBRARY-APPLET-COMP-DESC COMP.CAPS-N ! ;
+        LIBRARY-APPLET-COMP-DESC COMP.CAPS-N !
+    \ The Practice's manifest decides whether the resident runs.
+    LIBRARY-RESIDENT LIBRARY-APPLET-COMP-DESC COMP.RESIDENT ! ;
 
 : LIBRARY-APPLET-ENTRY  ( desc -- )
     _LIBRARY-APPLET-COMP-SETUP

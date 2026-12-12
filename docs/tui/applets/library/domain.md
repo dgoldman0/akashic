@@ -145,8 +145,8 @@ library/objects/           library/packs/
 ```
 
 `LIBRARY-REPOSITORY-INIT` takes that folder's volume path first, as the
-controller binds it once with `PFOLDER-BIND`, and composes each path of the
-layout once and keeps it in its record; provisioning makes the `library`
+owner runtime binds it once with `PFOLDER-BIND` (`owner-runtime.f`), and
+composes each path of the layout once and keeps it in its record; provisioning makes the `library`
 folder inside it. In the linked build and the test sets the home is the
 volume's root, so the files are `/library/root-0` and the rest.
 
@@ -306,8 +306,8 @@ its retained range and the application page its mutation began from. Only a succ
 still selected generation authorizes the next transaction. The supplied map
 is an operational memory budget rather than a persisted Library limit; an
 undersized map reports capacity without creating a second format or bypass.
-The bundled desktop controller supplies independent 1 MiB source and builder
-maps, while direct repository deployments size those maps for their authority
+The owner runtime (`owner-runtime.f`) supplies independent 1 MiB source and
+builder maps, while direct repository deployments size those maps for their authority
 and can rebuild the work graph from the reported requirement.
 
 Publication follows the neutral transaction fence: append/check records,
@@ -405,9 +405,11 @@ record it replaces, and the metadata blob that new facts or a tombstone
 replace. Once the dead bytes reach the live ones and the volume has room
 for what a compaction writes, its live records and at most the index as it
 stands, `LIBRARY-SERVICE-MAINTAIN` starts one with budgets from those
-bytes and takes one step of it each call; the applet's tick calls it.
-A step that fails gives the compaction up, and a later call starts
-again once one is due.
+bytes and takes one step of it each call. The holder of the store calls it
+on its ticks through `LIBRARY-RUNTIME-UPKEEP` (owner-runtime.f): at each
+tick while a compaction is under way or search runs wait, and otherwise
+once every five seconds ([library.md](library.md)). A step that fails gives
+the compaction up, and a later call starts again once one is due.
 
 At applet initialization, the durable cold states that can be presented are
 healthy/fallback, absent, corrupt, or future. `UNCERTAIN` is an operation or
