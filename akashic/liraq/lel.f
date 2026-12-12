@@ -607,7 +607,7 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
     DUP ST-T-INTEGER = IF DROP DROP EXIT THEN
     DUP ST-T-BOOLEAN = IF DROP DROP EXIT THEN
     DUP ST-T-FLOAT   = IF DROP DROP FP32>INT EXIT THEN
-    DUP ST-T-STRING  = IF DROP STR>NUM IF EXIT THEN 0 EXIT THEN
+    DUP ST-T-STRING  = IF DROP STR>NUM IF EXIT THEN DROP 0 EXIT THEN
     DROP 2DROP 0 ;
 
 : _LEL-COERCE-FP32 ( type v1 v2 -- fp32 )
@@ -752,12 +752,11 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
 
 : _LEL-FN-CLAMP ( -- )
     \ clamp(val, lo, hi) — all 3 from vstack (hi on top)
-    _LEL-VPOP _LEL-COERCE-INT               \ hi
-    _LEL-VPOP _LEL-COERCE-INT               \ lo hi
-    _LEL-VPOP _LEL-COERCE-INT               \ val lo hi
-    ROT                                       \ ( lo hi val )
-    OVER MIN                                  \ ( lo clamp-hi )
-    ROT MAX                                   \ ( clamped )
+    _LEL-VPOP _LEL-COERCE-INT               \ ( hi )
+    _LEL-VPOP _LEL-COERCE-INT               \ ( hi lo )
+    _LEL-VPOP _LEL-COERCE-INT               \ ( hi lo val )
+    ROT MIN                                   \ ( lo min[val,hi] )
+    MAX                                       \ ( clamped )
     ST-T-INTEGER SWAP 0 _LEL-VPUSH ;
 
 \ =====================================================================
@@ -1019,7 +1018,7 @@ VARIABLE _XT-SKIP      \ XT of skip-expression parser
     DUP ST-T-FLOAT   = IF 2DROP DROP S" float"   ST-T-STRING -ROT _LEL-VPUSH EXIT THEN
     DUP ST-T-ARRAY   = IF 2DROP DROP S" array"   ST-T-STRING -ROT _LEL-VPUSH EXIT THEN
         ST-T-OBJECT  = IF 2DROP S" object"  ST-T-STRING -ROT _LEL-VPUSH EXIT THEN
-    S" unknown" ST-T-STRING -ROT _LEL-VPUSH ;
+    2DROP S" unknown" ST-T-STRING -ROT _LEL-VPUSH ;
 
 \ =====================================================================
 \  Function dispatch — string match against known builtins

@@ -484,6 +484,12 @@ def test_arithmetic():
         'S" clamp(7, 5, 10)" T-INT',
     ], '7')
 
+    # clamp once left its value argument on the data stack
+    check("clamp-takes-nothing-more", [
+        ': T-CL  7 S" clamp(99, 5, 10)" LEL-EVAL DROP NIP',
+        '  ." clamp=" . ." below=" . ; T-CL',
+    ], 'clamp=10 below=7')
+
     # Float promotion
     check("add-float", [
         'S" add(1, 2.5)" T-FINT',
@@ -841,6 +847,13 @@ def test_type_builtins():
         'S" to-number(true)" T-INT',
     ], '1')
 
+    # A string that is not a number coerces to 0; the coercion once left
+    # STR>NUM's value under it.
+    check("to-number-not-a-number", [
+        ": T-TN  7 S\" to-number('abc')\" LEL-EVAL DROP NIP",
+        '  ." n=" . ." below=" . ; T-TN',
+    ], 'n=0 below=7')
+
     check("to-boolean-int", [
         'S" to-boolean(42)" T-INT',
     ], '1')
@@ -856,6 +869,13 @@ def test_type_builtins():
     check("is-null-false", [
         'S" is-null(42)" T-INT',
     ], '0')
+
+    # A value of no type LEL names is "unknown"; that path once left the
+    # value's two cells on the data stack.
+    check("type-of-unknown", [
+        ': T-TU  77 ST-T-FREE 0 0 _LEL-VPUSH _LEL-FN-TYPE-OF',
+        '  _LEL-VPOP ROT DROP TYPE ."  below=" . ; T-TU',
+    ], 'unknown below=77')
 
     check("type-of-int", [
         'S" type-of(42)" T-STR',
