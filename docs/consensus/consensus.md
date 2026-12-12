@@ -287,7 +287,9 @@ CON-POS-LEADER  ( blk -- addr )
 Deterministic leader selection for a given block:
 1. Guard: if no validators exist, returns a null sentinel address
 2. `seed = SHA3-256(anchor_hash || height)` where `anchor_hash = block[height-2].hash` (anti-grinding; see [Anti-Grinding](#anti-grinding))
-3. `target = BE_u64(seed[0..7]) MOD total_stake` (big-endian extraction for portable entropy)
+3. `target = BE_u64(seed[0..7]) MOD total_stake` (big-endian extraction for portable entropy),
+   with the seed read as an unsigned 64-bit number, so every validator
+   leads in proportion to its stake
 4. Walk cumulative stakes to find the selected validator
 
 Returns the 32-byte validator address (account address, not raw pubkey).
@@ -369,7 +371,8 @@ Compute the expected leader for a PoSA block:
 1. Ensure the PoS epoch is current, rebuild staked-authority set
 2. Compute anti-grinding seed (`anchor_hash || height`)
 3. `target = BE_u64(SHA3-256(seed)[0..7]) MOD total_staked_authority_stake`
-   (big-endian extraction for portable entropy)
+   (big-endian extraction for portable entropy), the seed read as an
+   unsigned 64-bit number as in `CON-POS-LEADER`
 4. Walk cumulative stakes of staked authorities to find the leader
 
 Returns the 32-byte validator address.  If no staked authorities

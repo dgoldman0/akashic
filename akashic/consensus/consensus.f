@@ -620,7 +620,7 @@ VARIABLE _CON-EP-TSTAKE            \ temp stake for insertion sort
 \  For height < 2, falls back to prev_hash (genesis/block-1 are fixed).
 \
 \  seed = SHA3-256( anchor_hash || height-as-LE-u64 )
-\  target = first 8 bytes of seed (BE u64) MOD total_stake
+\  target = first 8 bytes of seed (BE u64) MOD total_stake, both unsigned
 \  Walk cumulative stakes to find leader.
 
 CREATE _CON-SEED-BUF   40 ALLOT    \ anchor_hash(32) + height(8)
@@ -630,6 +630,15 @@ CREATE _CON-ANCHOR-HASH 32 ALLOT    \ hash of block[height-2]
 \ _CON-SEED>U64 — extract first 8 bytes of _CON-SEED-HASH as big-endian u64
 : _CON-SEED>U64  ( -- u64 )
     0  8 0 DO  8 LSHIFT  _CON-SEED-HASH I + C@ OR  LOOP ;
+
+\ _CON-UMOD ( u n -- r )  u MOD n with u read as an unsigned 64-bit
+\   number, for 0 < n < 2^62.  MOD is signed, so a seed with its top bit
+\   set would give a negative target; halving u keeps the first MOD in
+\   range, and the bit the halving drops goes back in before the second.
+: _CON-UMOD  ( u n -- r )
+    OVER 1 RSHIFT OVER MOD 2*          ( u n 2r )
+    ROT 1 AND +                        ( n x )
+    SWAP MOD ;
 
 VARIABLE _CON-LDR-BLK
 VARIABLE _CON-LDR-TARGET
@@ -664,7 +673,7 @@ VARIABLE _CON-LDR-TARGET
     \ Hash seed
     _CON-SEED-BUF 40 _CON-SEED-HASH SHA3-256-HASH
     \ seed_u64 = first 8 bytes as big-endian u64 (C12: portable extraction)
-    _CON-SEED>U64 _CON-VAL-TOTAL @ MOD
+    _CON-SEED>U64 _CON-VAL-TOTAL @ _CON-UMOD
     _CON-LDR-TARGET !
     \ Walk cumulative stakes
     0                              ( accum )
@@ -839,8 +848,8 @@ VARIABLE _CON-PA-TARGET
     _CON-PA-BLK @ BLK-HEIGHT@ _CON-SEED-BUF 32 + !
     \ Hash seed
     _CON-SEED-BUF 40 _CON-SEED-HASH SHA3-256-HASH
-    \ target = seed_u64 MOD total_staked_authority_stake (C12: BE extraction)
-    _CON-SEED>U64 _CON-SA-TOTAL @ MOD
+    \ target = seed_u64 MOD total_staked_authority_stake, unsigned (C12: BE extraction)
+    _CON-SEED>U64 _CON-SA-TOTAL @ _CON-UMOD
     _CON-PA-TARGET !
     \ Walk cumulative stakes of staked authorities
     0                              ( accum )

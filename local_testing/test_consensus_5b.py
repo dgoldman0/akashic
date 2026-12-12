@@ -9,7 +9,7 @@ Tests:
   - PoSA election + check + seal
   - Genesis encode / decode round-trip
 """
-import os, sys, time
+import os, re, sys, time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR   = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -426,6 +426,86 @@ def test_posa_words_keep_their_cells():
         ': _T DEPTH _D0 !  _BK CON-POSA-CHECK ." flag=" .',
         '  DEPTH _D0 @ - ." left=" . ; _T',
     ], "flag=0 left=0 ")
+
+
+def _leader_pairs(out):
+    """The validator stakes, and each ( seed leader ) pair, a run of the
+    leader walk printed: seed is the seed hash's first eight bytes read
+    as a big-endian unsigned number, leader the elected index."""
+    m = re.search(r"stakes=\s*(\d+)\s+(\d+)\s+pairs:([\d\s]*)", out)
+    assert m, "no stakes and pairs printed"
+    stakes = [int(m.group(1)), int(m.group(2))]
+    numbers = [int(n) for n in m.group(3).split()]
+    return stakes, list(zip(numbers[0::2], numbers[1::2]))
+
+
+def _documented_leader(seed, stakes):
+    """docs/consensus/consensus.md: target = BE_u64(seed[0..7]) MOD the
+    total stake, then the first validator whose running stake passes the
+    target."""
+    target = seed % sum(stakes)
+    total = 0
+    for index, stake in enumerate(stakes):
+        total += stake
+        if total > target:
+            return index
+    return len(stakes) - 1
+
+
+def _check_leaders(out):
+    stakes, pairs = _leader_pairs(out)
+    assert len(pairs) == 32, f"expected 32 pairs, got {len(pairs)}"
+    # The seeds with their top bit set, about half of them, are the ones a
+    # signed reduction gets wrong: their target came out negative, so the
+    # first validator led every time.  The sample must hold one whose
+    # documented leader is another validator.
+    high = [seed for seed, _ in pairs if seed >= 1 << 63]
+    assert len(high) >= 8, f"only {len(high)} seeds with the top bit set"
+    assert any(_documented_leader(seed, stakes) != 0 for seed in high), (
+        "no top-bit seed whose documented leader is another validator")
+    return all(leader == _documented_leader(seed, stakes) for seed, leader in pairs)
+
+
+_LEADER_SETUP = [
+    '_ADDR1 10000 ST-CREATE DROP',
+    '_ADDR2 10000 ST-CREATE DROP',
+    '100 0 _ST-STAKED-AT !  0 0 _ST-UNSTAKE-AT !',
+    '300 1 _ST-STAKED-AT !  0 1 _ST-UNSTAKE-AT !',
+    'CON-POS-EPOCH',
+    f'CREATE _BK {2304} ALLOT',
+    '_BK BLK-INIT',
+]
+
+
+def test_pos_leader_reads_the_seed_unsigned():
+    """CON-POS-LEADER takes the seed's first eight bytes as an unsigned
+    number, as docs/consensus/consensus.md defines it, so validators lead
+    in proportion to stake.  The reduction was a signed MOD: a seed with
+    its top bit set gave a negative target, and the first validator led
+    for half of all seeds."""
+    print("\n=== PoS leader reads the seed unsigned ===")
+    lines = _keygen_preamble() + _LEADER_SETUP + [
+        ': _ONE  ( h -- )  _BK BLK-SET-HEIGHT  _BK CON-POS-LEADER',
+        '  0 CON-POS-VAL-KEY = IF 0 ELSE 1 THEN  _CON-SEED>U64 U. . ;',
+        ': _RUN  ." stakes=" 0 CON-POS-VAL-STAKE . 1 CON-POS-VAL-STAKE .',
+        '  ." pairs:" 33 1 DO I _ONE LOOP ; _RUN',
+    ]
+    check_fn("PoS leaders follow the unsigned seed", lines, _check_leaders,
+             "a leader differs from BE_u64(seed) MOD total stake")
+
+
+def test_posa_leader_reads_the_seed_unsigned():
+    """CON-POSA-ELECT reduces the same seed the same way."""
+    print("\n=== PoSA leader reads the seed unsigned ===")
+    lines = _keygen_preamble() + _LEADER_SETUP + [
+        '_PUB1 CON-POA-ADD  _PUB2 CON-POA-ADD',
+        ': _ONE  ( h -- )  _BK BLK-SET-HEIGHT  _BK CON-POSA-ELECT',
+        '  0 CON-POS-VAL-KEY = IF 0 ELSE 1 THEN  _CON-SEED>U64 U. . ;',
+        ': _RUN  ." stakes=" 0 CON-POS-VAL-STAKE . 1 CON-POS-VAL-STAKE .',
+        '  ." pairs:" 33 1 DO I _ONE LOOP ; _RUN',
+    ]
+    check_fn("PoSA leaders follow the unsigned seed", lines, _check_leaders,
+             "a leader differs from BE_u64(seed) MOD total stake")
 
 
 def test_genesis_chain_id():
