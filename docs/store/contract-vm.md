@@ -31,7 +31,9 @@ contract owner must separately specify and qualify:
 - caller and contract-self representation;
 - storage ownership, quotas, persistence, revisioning, and rollback;
 - transaction atomicity;
-- log, return, and revert ordering and failure truth;
+- qualification of the VM's fault, return and log rules
+  ([Faults, Return Data and Logs](#faults-return-data-and-logs)) for
+  the chain, which has no rollback of storage writes or logs yet;
 - durable code/storage cleanup and recovery; and
 - chain-specific adversarial behavior.
 
@@ -47,6 +49,7 @@ semantics above.
 - [Design Principles](#design-principles)
 - [Arena Layout](#arena-layout)
 - [Fault Codes](#fault-codes)
+- [Faults, Return Data and Logs](#faults-return-data-and-logs)
 - [Initialization](#initialization)
 - [Deploy](#deploy)
 - [Call](#call)
@@ -94,8 +97,12 @@ Offset   Size    Region          Purpose
 10240 total bytes (_VM-ARENA-TOTAL)
 ```
 
-The data region is zeroed on allocation.  Code is CMOVE'd from the
-stored ITC image.  The return stack is used exclusively by ITC-EXECUTE.
+The data region reads as zero until the contract writes it.  The VM
+zeroes it lazily: every access, and every span a VM word reads, first
+zeroes the bytes from a high-water mark to the end of what it touches
+and moves the mark there, so a contract never sees what the memory
+held before its call.  Code is CMOVE'd from the stored ITC image.  The
+return stack is used exclusively by ITC-EXECUTE.
 
 ---
 
@@ -117,6 +124,57 @@ Extends the ITC fault range (0–4):
 | 14 | `VM-FAULT-STORAGE` | Contract storage full |
 
 ---
+
+## Faults, Return Data and Logs
+
+A fault of any kind stops the contract and comes back as `VM-CALL`'s
+result, as an ITC fault and gas exhaustion do, and every limit the VM
+enforces on a running contract is a fault.
+
+**What `VM-CALL` returns.**  0 when the entry returned.  Otherwise the
+first of these that applies:
+
+1. `VM-FAULT-NO-CODE` (12) when no contract has the address, or its
+   stored image does not load;
+2. `ITC-FAULT-COMPILE` (4) when the contract has no entry by that name,
+   which includes a contract compiled from source with no colon
+   definitions;
+3. `VM-FAULT-DEPLOY` (13) when the VM cannot allocate the call's arena;
+4. a fault a VM word recorded during the run: `VM-FAULT-OOB` (10) for
+   an access or span outside the contract's own area, or a return
+   longer than 256 bytes, and `VM-FAULT-STORAGE` (14) when `VM-ST-PUT`
+   finds all 256 slots taken or cannot allocate the storage region;
+5. `VM-FAULT-GAS` (11) when the gas ran out or the contract called
+   `VM-REVERT`;
+6. an ITC fault, such as `ITC-FAULT-STACK` (2) when the contract's
+   return stack overflows or underflows.
+
+**A fault ends the call** once the word that faulted returns; no word
+of the contract runs after it.  `VM-REVERT` ends the call the same way.
+Gas exhaustion stops it before the next whitelisted word.  The cells
+the entry left on the data stack stay under the fault code as they
+were when it stopped.  Storage writes made before a fault stay, since
+the VM has no rollback.
+
+**The contract's own area.**  A contract reads memory only in its data
+region, through `@` and `C@`, and through the `( addr len )` spans of
+`VM-SHA3`, `VM-LOG`, `TYPE`, `VM-RETURN` and `VM-REVERT`.  Those spans
+may also lie in the three 32-byte buffers the VM hands the contract:
+the caller's address (`VM-CALLER`), its own address (`VM-SELF`) and
+the digest `VM-SHA3` returns.  A span of length 0 reads nothing and
+passes wherever it points.  Any other span is a `VM-FAULT-OOB` fault,
+and the word does nothing else.
+
+**Return data.**  `VM-CALL` empties the return data as it starts.
+`VM-RETURN` copies its span, 256 bytes at most, into the return buffer
+and the contract runs on; a later `VM-RETURN` replaces the data.
+`VM-REVERT` sets the data the same way and ends the call.
+`VM-RETURN-DATA` gives what the last call set before it ended, whatever
+its result.
+
+**Logs.**  `VM-LOG` and `TYPE` write their bytes to the console at
+once, in the order the contract runs them.  A later fault or revert
+does not take them back.
 
 ## Initialization
 
@@ -168,10 +226,14 @@ Compile Forth source into a contract and register it:
 
 Returns the 32-byte contract address buffer (`_VM-ADDR-OUT`) on
 success, or 0 on failure (compilation error, XMEM exhaustion, or
-code map full).
+code map full).  Every failure gives back the memory the deploy took.
+A number in the source that no `CONSTANT` takes is a compilation
+error: the source never adds cells to the caller's stack or takes any
+from it.
 
-**Note:** The returned pointer is to a shared buffer.  Copy the
-32 bytes if you need to persist the address across multiple deploys.
+**Note:** The returned pointer is to a shared buffer, which the next
+`VM-DEPLOY` overwrites; a call does not.  Copy the 32 bytes if you need
+to persist the address across multiple deploys.
 
 ---
 
@@ -186,14 +248,15 @@ VM-CALL  ( contract-addr entry-addr entry-len gas -- fault-code )
 Execute a named entry point of a deployed contract:
 
 1. Look up `contract-addr` in code map (32-byte key comparison)
-2. Allocate arena
-3. `ITC-LOAD-IMAGE` from stored blob
-4. Copy body → arena code region
-5. Resolve entry name → IP via `_ITC-ENT-FIND`
+2. `ITC-LOAD-IMAGE` from stored blob
+3. Find the entry in the image's own entry table (`ITC-IMAGE-ENTRY`),
+   which gives its offset from the start of the body
+4. Allocate arena
+5. Copy body → arena code region
 6. Install gas hook and data-region pointers
 7. `ITC-EXECUTE` with arena return stack
 8. Clean up hook, free arena
-9. If gas exhausted, override fault to `VM-FAULT-GAS`
+9. Return the fault, as [Faults, Return Data and Logs](#faults-return-data-and-logs) gives it
 
 Parameters:
 - `contract-addr` — 32-byte address (from `VM-DEPLOY`)
@@ -201,6 +264,12 @@ Parameters:
 - `gas` — maximum gas units (use `VM-DEFAULT-GAS` for 1,000,000)
 
 Returns a fault code (0 = success).
+
+The body's branch and call targets, and the addresses its `VARIABLE`s
+were given, are absolute addresses in the arena it was compiled in
+(see the image format in `docs/utils/itc.md`).  A call runs correctly
+when its arena lands where the deploy's did, as it does while nothing
+else holds that memory.
 
 The entry runs on the caller's data stack.  `VM-CALL` takes its four
 parameters from the top, so the entry's arguments go under
@@ -216,7 +285,9 @@ code:
 ## Gas Metering
 
 Gas is charged per whitelisted opcode dispatch.  Each registered word
-has a per-opcode cost stored in `_VM-GAS-TABLE` (1 byte per slot).
+has a per-opcode cost stored in `_VM-GAS-TABLE` (1 byte per slot),
+which the pre-dispatch hook charges once, before the word runs; a word
+costs its table entry and nothing more.
 Pseudo-ops (LIT, BRANCH, EXIT, DO/LOOP) are **not** charged — only
 whitelist dispatches trigger the gas hook.
 
@@ -257,10 +328,10 @@ Available inside contracts via the whitelist:
 | `VM-SELF` | `( -- addr )` | 1 | 32-byte contract address |
 | `VM-BLOCK#` | `( -- n )` | 1 | Current block height |
 | `VM-BLOCK-TIME` | `( -- t )` | 1 | Current block timestamp |
-| `VM-SHA3` | `( addr len -- hash-addr 32 )` | 20 | SHA3-256 hash |
+| `VM-SHA3` | `( addr len -- hash-addr 32 )` | 20 | SHA3-256 hash, into a 32-byte digest buffer of the VM's (`0 0` on a fault) |
 | `VM-LOG` | `( addr len -- )` | 5 | Emit log (TYPE) |
 | `VM-RETURN` | `( addr len -- )` | 1 | Set return data (max 256 bytes) |
-| `VM-REVERT` | `( addr len -- )` | 1 | Set return data and abort |
+| `VM-REVERT` | `( addr len -- )` | 1 | Set return data and end the call |
 | `VM-TRANSFER` | `( amount to-addr -- flag )` | 20 | Balance transfer (MVP stub) |
 
 ---
@@ -287,7 +358,8 @@ VM-ST-PUT  ( val key -- )
 
 Store `val` under `key`.  Allocates storage region on first use.
 Updates existing slot or appends new.  Faults with
-`VM-FAULT-STORAGE` if all 256 slots are full.  Gas cost: 20.
+`VM-FAULT-STORAGE`, which ends the call, if all 256 slots are full or
+the storage region cannot be allocated.  Gas cost: 20.
 
 ### VM-ST-HAS?
 
@@ -310,8 +382,9 @@ versions that only access the arena data region:
 VM-@  ( addr -- n )
 ```
 
-Fetch a cell from the data region.  Faults with `VM-FAULT-OOB` if
-`addr` is outside `[arena-base, arena-base + 4096)`.
+Fetch a cell from the data region.  Faults with `VM-FAULT-OOB`, which
+ends the call, if `addr` is outside `[arena-base, arena-base + 4096)`
+or not cell-aligned; the fetch then gives 0.
 
 ### VM-!
 
@@ -337,7 +410,8 @@ VM-RETURN-DATA  ( -- addr len )
 ```
 
 Retrieve the return data buffer and length set by the last
-`VM-RETURN` call inside a contract.  Maximum 256 bytes.
+`VM-RETURN` or `VM-REVERT` of the last call, whatever its result.
+Maximum 256 bytes.
 
 ---
 
@@ -369,6 +443,7 @@ for sandboxing:
 - **No `BYE`** — cannot terminate the host
 - **No `REQUIRE`** — cannot load files
 - **No raw `@` / `!`** — replaced by bounds-checked `VM-@` / `VM-!`
+- **No raw `TYPE`** — `TYPE` is `VM-LOG`, held to the contract's own area
 - **No `HERE` / `ALLOT`** — cannot manipulate dictionary
 - **No `EXECUTE`** — cannot call arbitrary XTs
 

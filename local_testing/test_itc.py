@@ -455,17 +455,84 @@ def test_image_roundtrip():
         '_IBUF _ITC-BUF-BASE @ _ITC-CP @ _ITC-BUF-BASE @ - ITC-SAVE-IMAGE',
         # total-len is on stack
         '.\" SAVED \" DUP .',
-        # Load it back
-        '_IBUF SWAP ITC-LOAD-IMAGE',
-        # Should return body-addr body-len entry-count
-        '.\" ENTRIES \" . ',
-        '.\" BODYLEN \" . ',
-        'DROP',  # drop body-addr
+        # Load it back: body-addr body-len entry-count -1
+        '_IBUF SWAP ITC-LOAD-IMAGE'
+        ' .\" LOADED \" . .\" ENTRIES \" . .\" BODYLEN \" . DROP',
     ]
-    check_fn("save/load works",
-             lines,
-             lambda out: "SAVED" in out and "ENTRIES" in out,
-             "image round-trip produces output")
+    # main is LIT 42, ., EXIT: four cells, 32 bytes of body
+    check("save/load works", lines, "LOADED -1 ENTRIES 1 BODYLEN 32 ")
+
+
+def test_image_without_entries_loads():
+    """An image with no entry points loads with its flag, like any other.
+    ITC-LOAD-IMAGE once gave a single 0 for a failed load and three cells
+    otherwise, so an entry count of 0 read as a failure."""
+    print("\n=== Image without entries ===")
+    lines = [
+        'S" 5 CONSTANT FIVE" _TBUF 4096 ITC-COMPILE .\" COUNT \" .',
+        'CREATE _IBUF 4096 ALLOT',
+        '_IBUF _ITC-BUF-BASE @ _ITC-CP @ _ITC-BUF-BASE @ - ITC-SAVE-IMAGE',
+        '_IBUF SWAP ITC-LOAD-IMAGE',
+        '.\" LOADED \" . .\" ENTRIES \" . .\" BODYLEN \" . DROP',
+    ]
+    check("zero entries", lines, "LOADED -1 ENTRIES 0 BODYLEN 0 ")
+    check("refused image", [
+        'CREATE _IBUF 64 ALLOT  _IBUF 64 0 FILL',
+        '_IBUF 64 ITC-LOAD-IMAGE .\" REFUSED \" .',
+    ], "REFUSED 0 ")
+    check("truncated image", [
+        'S" : main 42 . ;" _TBUF 4096 ITC-COMPILE DROP',
+        'CREATE _IBUF 4096 ALLOT',
+        '_IBUF _ITC-BUF-BASE @ _ITC-CP @ _ITC-BUF-BASE @ - ITC-SAVE-IMAGE',
+        '1- _IBUF SWAP ITC-LOAD-IMAGE .\" TRUNCATED \" .',
+    ], "TRUNCATED 0 ")
+
+
+def test_image_entry_lookup():
+    """ITC-IMAGE-ENTRY finds an entry in an image's own table and gives
+    its offset from the start of the body."""
+    print("\n=== Image entry lookup ===")
+    lines = [
+        'S" : one 1 . ; : two 2 . ;" _TBUF 4096 ITC-COMPILE DROP',
+        'CREATE _IBUF 4096 ALLOT',
+        '_IBUF _ITC-BUF-BASE @ _ITC-CP @ _ITC-BUF-BASE @ - ITC-SAVE-IMAGE DROP',
+        '_IBUF S" one" ITC-IMAGE-ENTRY .\" ONE \" . .'
+        ' _IBUF S" two" ITC-IMAGE-ENTRY .\" TWO \" . .'
+        ' _IBUF S" six" ITC-IMAGE-ENTRY .\" SIX \" .',
+    ]
+    # one is LIT 1, ., EXIT: 32 bytes, so two starts 32 bytes in
+    check("entries by name", lines, "ONE -1 0 TWO -1 32 SIX 0 ")
+
+
+def test_source_never_reaches_the_callers_stack():
+    """Interpret-mode numbers wait for CONSTANT on the compiler's own
+    stack.  A number no CONSTANT takes, or CONSTANT with no number, fails
+    the compile and leaves the caller's stack as it was."""
+    print("\n=== Numbers wait for CONSTANT ===")
+    check("constants take numbers in order", [
+        'S" 1 2 CONSTANT B CONSTANT A : main A . B . ;" _TBUF 4096 ITC-COMPILE'
+        ' .\" COUNT \" .',
+    ], "COUNT 1 ")
+    check("stray number", [
+        ': _T 77 S" 5 : main 1 ;" _TBUF 4096 ITC-COMPILE .\" RESULT \" .'
+        ' .\" UNDER \" . ; _T',
+    ], "RESULT -1 UNDER 77 ")
+    check("CONSTANT without a number", [
+        ': _T 77 S" CONSTANT X : main 1 ;" _TBUF 4096 ITC-COMPILE'
+        ' .\" RESULT \" . .\" UNDER \" . ; _T',
+    ], "RESULT -1 UNDER 77 ")
+
+
+def test_stop_ends_the_run():
+    """ITC-STOP, called by a whitelisted word, ends the run once that word
+    returns, and ITC-EXECUTE returns ITC-OK."""
+    print("\n=== ITC-STOP ===")
+    lines = [
+        "' ITC-STOP 0 S\" HALT\" ITC-WL-ADD",
+    ] + _ce(": main 1 . HALT 2 . ;")[:-1] + [
+        '_TRSTK 1024 ITC-EXECUTE .\" FAULT \" .',
+    ]
+    check("stop after HALT", lines, "1 FAULT 0 ", not_expected="2 ")
 
 # ── Main ──
 

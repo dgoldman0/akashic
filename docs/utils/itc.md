@@ -42,6 +42,7 @@ Depends on: `string.f` (STR>NUM, STR-PARSE-TOKEN), `guard.f` (concurrency).
 | Word | Stack | Description |
 |------|-------|-------------|
 | `ITC-EXECUTE` | `( ip rsp-base rsp-size -- fault-code )` | Run ITC body |
+| `ITC-STOP` | `( -- )` | Stop the running body after the current word |
 | `_ITC-PRE-DISPATCH-XT` | Variable | Callback before each whitelist dispatch |
 
 ### Image Serialization
@@ -49,7 +50,8 @@ Depends on: `string.f` (STR>NUM, STR-PARSE-TOKEN), `guard.f` (concurrency).
 | Word | Stack | Description |
 |------|-------|-------------|
 | `ITC-SAVE-IMAGE` | `( buf body-addr body-len -- total-len )` | Serialize to portable image |
-| `ITC-LOAD-IMAGE` | `( image-addr image-len -- body-addr body-len entry-count \| 0 )` | Load image |
+| `ITC-LOAD-IMAGE` | `( image-addr image-len -- body-addr body-len entry-count -1 \| 0 )` | Load image |
+| `ITC-IMAGE-ENTRY` | `( image-addr c-addr u -- offset -1 \| 0 )` | Find an entry in an image's own table |
 
 ### Pseudo-Op Constants
 
@@ -116,6 +118,12 @@ S" : double DUP + ; : main 21 double . ;" buf 4096 ITC-COMPILE
 \ Returns entry count (2) on success, -1 on error
 ```
 
+A number outside a colon definition waits for `CONSTANT` on a stack of
+the compiler's own, never on the caller's data stack.  `CONSTANT` with
+no number waiting, or a number that no `CONSTANT` takes, fails the
+compile, so source cannot add cells to the caller's stack or take any
+from it.
+
 ### VARIABLE support
 
 Set `_ITC-DATA-PTR` and `_ITC-DATA-END` before calling `ITC-COMPILE`
@@ -159,11 +167,18 @@ Return 0 to halt execution (fault code = ITC-FAULT-ABORT).
 
 Set to 0 to disable: `0 _ITC-PRE-DISPATCH-XT !`
 
+### ITC-STOP
+
+A whitelisted word calls `ITC-STOP` to end the run once it returns;
+`ITC-EXECUTE` then returns its fault code, `ITC-OK` unless a fault came
+first.  A consumer records its own reason for stopping, as
+`contract-vm.f` records its fault codes.
+
 ---
 
 ## Image Format
 
-Portable, position-independent serialization:
+Serialization of the entry table and the body:
 
 | Offset | Size | Content |
 |--------|------|---------|
@@ -174,6 +189,19 @@ Portable, position-independent serialization:
 | 32 | 1 cell | Data size (reserved) |
 | 40 | N | Entry table: 32B name-slot + 8B offset each |
 | 40+N | M | ITC body |
+
+The entry offsets count from the start of the body.  The body's own
+branch, loop and call targets, and the addresses `VARIABLE` gave, are
+absolute addresses of the buffers the source was compiled into, so a
+body copied elsewhere runs correctly only at the address it was
+compiled for.
+
+`ITC-LOAD-IMAGE` checks the magic number, the version, the entry count
+and that the header, entry table and body lie within `image-len`
+bytes, and gives `body-addr body-len entry-count -1`; an image with no
+entry points loads like any other.  It gives a single 0 for an image
+it refuses.  `ITC-IMAGE-ENTRY` finds an entry by name in the image's
+own table and gives its offset from the start of the body.
 
 ---
 

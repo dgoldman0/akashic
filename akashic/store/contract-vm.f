@@ -109,8 +109,7 @@ VARIABLE _VM-ARENA-RSTK-END
 VARIABLE _VM-ARENA-HWM        \ lazy-zero high water mark (data)
 
 : _VM-ARENA-ALLOC  ( -- flag )
-    _VM-ARENA-TOTAL XMEM-ALLOT
-    DUP 0= IF EXIT THEN              ( addr )
+    _VM-ARENA-TOTAL XMEM-ALLOT? IF DROP 0 EXIT THEN   ( addr )
     DUP _VM-ARENA-BASE !             ( addr )
     _VM-ARENA-DATA-SZ +              ( data-end )
     DUP _VM-ARENA-DATA-END !         ( data-end=code-base )
@@ -126,7 +125,7 @@ VARIABLE _VM-ARENA-HWM        \ lazy-zero high water mark (data)
 : _VM-ARENA-FREE  ( -- )
     _VM-ARENA-BASE @ ?DUP IF
         _VM-ARENA-TOTAL XMEM-FREE-BLOCK
-        0 _VM-ARENA-BASE !
+        0 _VM-ARENA-BASE !  0 _VM-ARENA-DATA-END !   \ no data region now
     THEN ;
 
 \ =====================================================================
@@ -134,9 +133,26 @@ VARIABLE _VM-ARENA-HWM        \ lazy-zero high water mark (data)
 \ =====================================================================
 \
 \ VM-@ / VM-! only touch the data region [base, base+4096).
-\ Reads above HWM return 0 (lazy zero).  Writes advance HWM.
+\ The region is zeroed lazily: each access first zeroes the bytes from
+\ the high-water mark (HWM) to the end of what it touches and moves the
+\ mark there, so a contract reads only bytes it wrote, or zeros, never
+\ what the memory held before its call.
+\
+\ A fault records its code for VM-CALL to return (the first fault of a
+\ call wins) and stops the contract once the faulting word returns.
 
 VARIABLE _VM-FAULT-CODE
+
+: _VM-FAULT  ( code -- )
+    _VM-FAULT-CODE @ IF DROP ELSE _VM-FAULT-CODE ! THEN
+    ITC-STOP ;
+
+\ _VM-TOUCH ( end -- )  Zero the data region from HWM up to end.
+: _VM-TOUCH  ( end -- )
+    DUP _VM-ARENA-HWM @ > IF
+        _VM-ARENA-HWM @  OVER _VM-ARENA-HWM @ -  0 FILL
+        _VM-ARENA-HWM !
+    ELSE DROP THEN ;
 
 : _VM-DATA-BOUNDS?  ( addr -- addr flag )
     DUP _VM-ARENA-BASE @ >=
@@ -149,35 +165,27 @@ VARIABLE _VM-FAULT-CODE
 
 : VM-@  ( addr -- val )
     _VM-DATA-BOUNDS? 0= IF
-        DROP 0  VM-FAULT-OOB _VM-FAULT-CODE !  EXIT
+        DROP 0  VM-FAULT-OOB _VM-FAULT  EXIT
     THEN
-    DUP _VM-ARENA-HWM @ >= IF DROP 0 EXIT THEN
-    @ ;
+    DUP CELL+ _VM-TOUCH  @ ;
 
 : VM-!  ( val addr -- )
     _VM-DATA-BOUNDS? 0= IF
-        2DROP  VM-FAULT-OOB _VM-FAULT-CODE !  EXIT
+        2DROP  VM-FAULT-OOB _VM-FAULT  EXIT
     THEN
-    DUP CELL+ _VM-ARENA-HWM @ > IF
-        DUP CELL+ _VM-ARENA-HWM !
-    THEN
-    ! ;
+    DUP CELL+ _VM-TOUCH  ! ;
 
 : VM-C@  ( addr -- c )
     _VM-CBOUNDS? 0= IF
-        DROP 0  VM-FAULT-OOB _VM-FAULT-CODE !  EXIT
+        DROP 0  VM-FAULT-OOB _VM-FAULT  EXIT
     THEN
-    DUP _VM-ARENA-HWM @ >= IF DROP 0 EXIT THEN
-    C@ ;
+    DUP 1+ _VM-TOUCH  C@ ;
 
 : VM-C!  ( c addr -- )
     _VM-CBOUNDS? 0= IF
-        2DROP  VM-FAULT-OOB _VM-FAULT-CODE !  EXIT
+        2DROP  VM-FAULT-OOB _VM-FAULT  EXIT
     THEN
-    DUP 1+ _VM-ARENA-HWM @ > IF
-        DUP 1+ _VM-ARENA-HWM !
-    THEN
-    C! ;
+    DUP 1+ _VM-TOUCH  C! ;
 
 \ =====================================================================
 \  5. Gas Metering
@@ -189,8 +197,10 @@ VARIABLE _VM-FAILED
 
 CREATE _VM-GAS-TABLE  ITC-WL-MAX ALLOT  \ 1 byte per WL entry
 
+\ _VM-BURN ( n -- )  Charge n gas: add it to the gas used and take it
+\   from the gas left; a call that needs more than it has left fails.
 : _VM-BURN  ( n -- )
-    _VM-GAS-USED @ + DUP _VM-GAS-USED !
+    DUP _VM-GAS-USED +!
     _VM-GAS @ SWAP -
     DUP 0< IF DROP 0 _VM-GAS ! -1 _VM-FAILED !
     ELSE _VM-GAS ! THEN ;
@@ -211,7 +221,8 @@ VARIABLE _VM-CTX-HEIGHT
 VARIABLE _VM-CTX-STORE-IDX    \ code-map index of executing contract
 
 CREATE _VM-ADDR-BUF  40 ALLOT   \ for address derivation
-CREATE _VM-ADDR-OUT  32 ALLOT   \ SHA3 output
+CREATE _VM-ADDR-OUT  32 ALLOT   \ derived address, which VM-DEPLOY returns
+CREATE _VM-HASH-OUT  32 ALLOT   \ VM-SHA3's digest
 
 CREATE _VM-RET-BUF  256 ALLOT   \ VM-RETURN data
 VARIABLE _VM-RET-LEN
@@ -223,38 +234,72 @@ CREATE _VM-SELF-ADDR   32 ALLOT
 \  7. Chain State Words
 \ =====================================================================
 
+\ Each word's gas is its whitelist entry's, which the pre-dispatch
+\ hook charges once before the word runs.
+
 : VM-BALANCE  ( -- n )
-    5 _VM-BURN  _VM-CALLER-ADDR ST-BALANCE@ ;
+    _VM-CALLER-ADDR ST-BALANCE@ ;
 
 : VM-SELF-BALANCE  ( -- n )
-    5 _VM-BURN  _VM-SELF-ADDR ST-BALANCE@ ;
+    _VM-SELF-ADDR ST-BALANCE@ ;
 
 : VM-CALLER  ( -- addr )   _VM-CALLER-ADDR ;
 : VM-SELF    ( -- addr )   _VM-SELF-ADDR ;
 : VM-BLOCK#  ( -- n )      _VM-CTX-HEIGHT @ ;
 : VM-BLOCK-TIME ( -- t )   _VM-CTX-BLOCKTIME @ ;
 
-: VM-SHA3  ( addr len -- hash-addr hash-len )
-    20 _VM-BURN
-    _VM-ADDR-OUT SHA3-256-HASH
-    _VM-ADDR-OUT 32 ;
+\ A contract reads ( addr len ) spans only from its own area: its data
+\ region, or one of the 32-byte buffers the VM hands it (VM-CALLER,
+\ VM-SELF, VM-SHA3's digest).  A span in the data region is zeroed past
+\ HWM first, as any access is.  A zero-length span reads nothing, so
+\ any address will do.  A span anywhere else is a VM-FAULT-OOB fault.
+VARIABLE _VM-SPAN-A
+VARIABLE _VM-SPAN-U
 
+\ _VM-SPAN-IN? ( lo hi -- flag )  Does the span lie within [lo, hi)?
+: _VM-SPAN-IN?  ( lo hi -- flag )
+    SWAP _VM-SPAN-A @ SWAP U< IF DROP 0 EXIT THEN    \ starts below lo
+    DUP _VM-SPAN-A @ U< IF DROP 0 EXIT THEN          \ starts past hi
+    _VM-SPAN-A @ -  _VM-SPAN-U @  U< 0= ;            \ ends by hi
+
+: _VM-READABLE?  ( addr len -- flag )
+    _VM-SPAN-U !  _VM-SPAN-A !
+    _VM-SPAN-U @ 0= IF -1 EXIT THEN
+    _VM-SPAN-U @ 0< IF 0 EXIT THEN
+    _VM-ARENA-BASE @ _VM-ARENA-DATA-END @ _VM-SPAN-IN? IF
+        _VM-SPAN-A @ _VM-SPAN-U @ + _VM-TOUCH  -1 EXIT
+    THEN
+    _VM-CALLER-ADDR DUP 32 + _VM-SPAN-IN? IF -1 EXIT THEN
+    _VM-SELF-ADDR   DUP 32 + _VM-SPAN-IN? IF -1 EXIT THEN
+    _VM-HASH-OUT    DUP 32 + _VM-SPAN-IN? ;
+
+\ VM-SHA3 writes its digest to a buffer of its own, never to the address
+\ VM-DEPLOY returned.  A fault leaves 0 0.
+: VM-SHA3  ( addr len -- hash-addr hash-len )
+    2DUP _VM-READABLE? 0= IF 2DROP 0 0  VM-FAULT-OOB _VM-FAULT  EXIT THEN
+    _VM-HASH-OUT SHA3-256-HASH
+    _VM-HASH-OUT 32 ;
+
+\ VM-LOG types its bytes at once; a later fault does not take them back.
 : VM-LOG  ( addr len -- )
-    5 _VM-BURN  TYPE ;
+    2DUP _VM-READABLE? 0= IF 2DROP  VM-FAULT-OOB _VM-FAULT  EXIT THEN
+    TYPE ;
+
+\ _VM-SET-RETURN ( addr len -- flag )  Copy a span of the contract's
+\   own area, 256 bytes at most, into the return buffer, replacing what
+\   an earlier VM-RETURN put there; false, with a fault, otherwise.
+: _VM-SET-RETURN  ( addr len -- flag )
+    DUP 256 U> IF 2DROP  VM-FAULT-OOB _VM-FAULT  0 EXIT THEN
+    2DUP _VM-READABLE? 0= IF 2DROP  VM-FAULT-OOB _VM-FAULT  0 EXIT THEN
+    DUP _VM-RET-LEN !
+    _VM-RET-BUF SWAP CMOVE  -1 ;
 
 : VM-RETURN  ( addr len -- )
-    1 _VM-BURN
-    DUP 256 > IF 2DROP EXIT THEN
-    DUP _VM-RET-LEN !
-    _VM-RET-BUF SWAP CMOVE ;
+    _VM-SET-RETURN DROP ;
 
+\ VM-REVERT sets the return data, marks the call failed and ends it.
 : VM-REVERT  ( addr len -- )
-    1 _VM-BURN
-    DUP 256 > IF 2DROP ELSE
-        DUP _VM-RET-LEN !
-        _VM-RET-BUF SWAP CMOVE
-    THEN
-    -1 _VM-FAILED ! ;
+    _VM-SET-RETURN IF  -1 _VM-FAILED !  ITC-STOP  THEN ;
 
 \ =====================================================================
 \  8. Contract Storage
@@ -267,8 +312,7 @@ _VM-STORE-SLOTS 16 * 8 + CONSTANT _VM-STORE-SIZE
 
 : _VM-STORE-ENSURE  ( -- ptr | 0 )
     _VM-CTX-STORE-IDX @ _VM-CM-STORE@ ?DUP IF EXIT THEN
-    _VM-STORE-SIZE XMEM-ALLOT
-    DUP 0= IF EXIT THEN
+    _VM-STORE-SIZE XMEM-ALLOT? IF DROP 0 EXIT THEN
     DUP _VM-STORE-SIZE 0 FILL
     DUP _VM-CTX-STORE-IDX @ _VM-CM-STORE! ;
 
@@ -281,20 +325,18 @@ _VM-STORE-SLOTS 16 * 8 + CONSTANT _VM-STORE-SIZE
     2DROP 0 ;
 
 : VM-ST-GET  ( key -- val flag )
-    10 _VM-BURN
     _VM-CTX-STORE-IDX @ _VM-CM-STORE@       ( key store-ptr )
     DUP 0= IF 2DROP 0 0 EXIT THEN
     SWAP OVER _VM-STORE-SCAN                ( store-ptr slot-addr -1 | store-ptr 0 )
     IF NIP 8 + @ -1 ELSE DROP 0 0 THEN ;
 
 : VM-ST-PUT  ( val key -- )
-    20 _VM-BURN
-    _VM-STORE-ENSURE DUP 0= IF DROP 2DROP EXIT THEN
+    _VM-STORE-ENSURE DUP 0= IF DROP 2DROP  VM-FAULT-STORAGE _VM-FAULT  EXIT THEN
     OVER OVER _VM-STORE-SCAN IF       ( val key store-ptr slot-addr )
         NIP NIP 8 + ! EXIT            \ update existing
     THEN                              ( val key store-ptr )
     DUP @ _VM-STORE-SLOTS >= IF
-        DROP 2DROP VM-FAULT-STORAGE _VM-FAULT-CODE ! EXIT
+        DROP 2DROP  VM-FAULT-STORAGE _VM-FAULT  EXIT
     THEN
     DUP >R                            ( val key store  R: store )
     DUP @ 16 * 8 + OVER +            ( val key store slot-addr )
@@ -304,14 +346,12 @@ _VM-STORE-SLOTS 16 * 8 + CONSTANT _VM-STORE-SIZE
     1 R> +! ;
 
 : VM-ST-HAS?  ( key -- flag )
-    5 _VM-BURN
     _VM-CTX-STORE-IDX @ _VM-CM-STORE@       ( key store-ptr )
     DUP 0= IF 2DROP 0 EXIT THEN
     SWAP OVER _VM-STORE-SCAN                ( store-ptr slot-addr -1 | store-ptr 0 )
     IF 2DROP -1 ELSE DROP 0 THEN ;
 
 : VM-TRANSFER  ( amount to-addr -- flag )
-    20 _VM-BURN
     OVER _VM-SELF-ADDR ST-BALANCE@ > IF 2DROP 0 EXIT THEN
     \ MVP placeholder — full balance mutation requires deeper
     \ state.f integration (field-level writes).
@@ -386,7 +426,7 @@ _VM-STORE-SLOTS 16 * 8 + CONSTANT _VM-STORE-SIZE
     ['] EMIT    1 S" EMIT"    _VM-REG
     ['] CR      1 S" CR"      _VM-REG
     ['] SPACE   1 S" SPACE"   _VM-REG
-    ['] TYPE    5 S" TYPE"    _VM-REG
+    ['] VM-LOG  5 S" TYPE"    _VM-REG     \ TYPE, held to the contract's area
 
     \ ── Chain state (gas=1–20) ──
     ['] VM-BALANCE      5  S" VM-BALANCE"      _VM-REG
@@ -431,46 +471,41 @@ VARIABLE _VM-DEP-PERM         \ permanent XMEM blob address
 
     \ 3. Compile source into arena code region
     _VM-ARENA-CODE-BASE @ _VM-ARENA-CODE-SZ ITC-COMPILE
-    DUP -1 = IF DROP _VM-ARENA-FREE 0 EXIT THEN
-    DROP                              \ discard entry-count
+    -1 = IF _VM-ARENA-FREE 0 EXIT THEN
 
     \ 4. Serialize ITC image to temp XMEM buffer
-    _VM-ARENA-CODE-SZ 2* XMEM-ALLOT
-    DUP 0= IF _VM-ARENA-FREE 0 EXIT THEN
-    DUP _VM-DEP-TMP !
-
+    _VM-ARENA-CODE-SZ 2* XMEM-ALLOT? IF DROP _VM-ARENA-FREE 0 EXIT THEN
+    _VM-DEP-TMP !
+    _VM-DEP-TMP @
     _ITC-BUF-BASE @
     _ITC-CP @ _ITC-BUF-BASE @ -
     ITC-SAVE-IMAGE                    ( total-len )
-    DUP _VM-DEP-ILEN !
+    _VM-DEP-ILEN !
 
     \ 5. Allocate permanent code blob
-    DUP XMEM-ALLOT                   ( total-len perm-or-0 )
-    DUP 0= IF
-        2DROP                         \ drop 0 and total-len
+    _VM-DEP-ILEN @ XMEM-ALLOT? IF
+        DROP
         _VM-DEP-TMP @  _VM-ARENA-CODE-SZ 2*  XMEM-FREE-BLOCK
         _VM-ARENA-FREE 0 EXIT
     THEN
-    DUP _VM-DEP-PERM !               ( total-len perm )
+    _VM-DEP-PERM !
 
     \ 6. Copy temp → permanent
-    _VM-DEP-TMP @  OVER  _VM-DEP-ILEN @  CMOVE
-    \   CMOVE ( src dst u -- ) → copies from tmp to perm
+    _VM-DEP-TMP @  _VM-DEP-PERM @  _VM-DEP-ILEN @  CMOVE
 
     \ 7. Free temp buffer + arena
     _VM-DEP-TMP @  _VM-ARENA-CODE-SZ 2*  XMEM-FREE-BLOCK
-    _VM-ARENA-FREE                    ( total-len perm )
+    _VM-ARENA-FREE
 
     \ 8. Derive contract address = SHA3(caller-addr || nonce)
     _VM-CALLER-ADDR _VM-ADDR-BUF 32 CMOVE
     _VM-CALLER-ADDR ST-NONCE@ _VM-ADDR-BUF 32 + !
     _VM-ADDR-BUF 40 _VM-ADDR-OUT SHA3-256-HASH
 
-    \ 9. Register in code map: ( addr code-ptr code-len -- flag )
-    \   Stack is: total-len perm-addr.
-    \   Need:     addr-out  perm-addr total-len
-    SWAP _VM-ADDR-OUT -ROT            ( addr perm total )
-    _VM-CM-ADD 0= IF 0 EXIT THEN
+    \ 9. Register in code map; a full map gives the blob back
+    _VM-ADDR-OUT _VM-DEP-PERM @ _VM-DEP-ILEN @ _VM-CM-ADD 0= IF
+        _VM-DEP-PERM @ _VM-DEP-ILEN @ XMEM-FREE-BLOCK  0 EXIT
+    THEN
 
     \ 10. Return contract address pointer
     _VM-ADDR-OUT ;
@@ -479,7 +514,14 @@ VARIABLE _VM-DEP-PERM         \ permanent XMEM blob address
 
 VARIABLE _VM-CALL-EADDR       \ entry name addr
 VARIABLE _VM-CALL-ELEN        \ entry name len
+VARIABLE _VM-CALL-IMAGE       \ the contract's stored image
+VARIABLE _VM-CALL-OFF         \ the entry's offset into the body
 
+\ VM-CALL ( contract-addr entry-addr entry-len gas -- fault-code )
+\   The entry is looked up in the contract's own image, whose entry table
+\   gives each entry's offset from the start of the body.  A fault a VM
+\   word records (out of bounds, storage) wins over gas exhaustion and
+\   VM-REVERT, which both report VM-FAULT-GAS.
 : VM-CALL  ( contract-addr entry-addr entry-len gas -- fault-code )
     \ ── Set up gas & fault state ──
     _VM-GAS !  0 _VM-GAS-USED !  0 _VM-FAILED !
@@ -495,41 +537,21 @@ VARIABLE _VM-CALL-ELEN        \ entry name len
     \ ── Set block context ──
     CHAIN-HEIGHT _VM-CTX-HEIGHT !
 
-    \ ── Fetch code blob coordinates ──
-    DUP _VM-CM-PTR@ SWAP _VM-CM-LEN@ ( code-ptr code-len )
+    \ ── Load the stored image and find the entry in its table ──
+    DUP _VM-CM-PTR@ DUP _VM-CALL-IMAGE !
+    SWAP _VM-CM-LEN@                 ( image-addr image-len )
+    ITC-LOAD-IMAGE 0= IF VM-FAULT-NO-CODE EXIT THEN
+    DROP                              ( body-addr body-len )
+    DUP _VM-ARENA-CODE-SZ > IF 2DROP VM-FAULT-NO-CODE EXIT THEN
+    _VM-CALL-IMAGE @ _VM-CALL-EADDR @ _VM-CALL-ELEN @ ITC-IMAGE-ENTRY
+    0= IF 2DROP ITC-FAULT-COMPILE EXIT THEN
+    _VM-CALL-OFF !
 
     \ ── Allocate arena ──
     _VM-ARENA-ALLOC 0= IF 2DROP VM-FAULT-DEPLOY EXIT THEN
 
-    \ ── Load ITC image ──
-    ITC-LOAD-IMAGE
-    DUP 0= IF DROP _VM-ARENA-FREE VM-FAULT-NO-CODE EXIT THEN
-    DROP                              ( body-addr body-len )
-
     \ ── Copy body → arena code region ──
-    _VM-ARENA-CODE-BASE @ SWAP        ( body-addr arena-code body-len )
-    DUP >R                            ( body-addr arena-code body-len  R: blen )
-    CMOVE                             ( -- )
-    \   body-addr → arena-code, blen bytes
-    R>                                ( blen )
-
-    \ ── Save old BUF-BASE (compile-time) before overwriting ──
-    _ITC-BUF-BASE @                   ( blen old-buf-base )
-
-    \ ── Point ITC buffer at arena code ──
-    _VM-ARENA-CODE-BASE @ _ITC-BUF-BASE !
-    _VM-ARENA-CODE-BASE @ ROT + _ITC-BUF-END !
-    \   buf-end = arena-code-base + body-len
-    \   Stack: ( old-buf-base )
-
-    \ ── Resolve entry name ──
-    \   Entry table stores compile-time absolute offsets; convert
-    \   to arena-relative by subtracting old BUF-BASE, then add
-    \   the new arena code base.
-    _VM-CALL-EADDR @ _VM-CALL-ELEN @ _ITC-ENT-FIND
-    0= IF DROP _VM-ARENA-FREE ITC-FAULT-COMPILE EXIT THEN
-    SWAP -                            ( entry-abs - old-base = rel-off )
-    _VM-ARENA-CODE-BASE @ +           ( absolute-ip )
+    _VM-ARENA-CODE-BASE @ SWAP CMOVE  ( -- )
 
     \ ── Install gas hook & data region ──
     ['] _VM-GAS-HOOK _ITC-PRE-DISPATCH-XT !
@@ -537,13 +559,15 @@ VARIABLE _VM-CALL-ELEN        \ entry name len
     _VM-ARENA-DATA-END @  _ITC-DATA-END !
 
     \ ── Execute ──
+    _VM-ARENA-CODE-BASE @ _VM-CALL-OFF @ +
     _VM-ARENA-RSTK-BASE @ _VM-ARENA-RSTK-SZ ITC-EXECUTE
 
     \ ── Clean up ──
     0 _ITC-PRE-DISPATCH-XT !
     _VM-ARENA-FREE
 
-    \ ── Override fault if gas exhausted ──
+    \ ── A recorded fault, then gas exhaustion or a revert ──
+    _VM-FAULT-CODE @ ?DUP IF NIP EXIT THEN
     _VM-FAILED @ IF DROP VM-FAULT-GAS THEN ;
 
 \ =====================================================================

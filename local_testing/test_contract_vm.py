@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test suite for Akashic contract-vm.f (akashic/store/contract-vm.f).
 
-19 tests covering:
+Tests covering:
   - VM-INIT (whitelist population)
   - Bounds-checked @/! (inside, outside, code-region, R-stack)
   - Gas exhaustion
@@ -12,6 +12,12 @@
   - TX integration (deploy & call via Transaction)
   - Gas accounting
   - Security: dictionary escape, memory escape, R-stack isolation
+  - The rules of docs/store/contract-vm.md's "Faults, Return Data and
+    Logs": what VM-CALL returns, a fault ending the call, the
+    contract's own area, return data
+  - Entries looked up in each contract's own image, images with no
+    entry points, source that would reach the caller's stack, lazy
+    zeroing of the data region, and allocation failures
 """
 import hashlib, os, sys, time
 
@@ -411,35 +417,65 @@ def test_11_contract_storage():
 
 def test_12_vm_sha3():
     """VM-SHA3 — compute hash from within contract."""
-    # do-hash takes ( addr len ), here the caller's 32 bytes of 0xDD.
+    # do-hash takes ( addr len ), here the caller's 32 bytes of 0xDD, which
+    # VM-CALLER hands a contract and so lie in its own area.  The digest
+    # goes to a buffer of the VM's own: the address VM-DEPLOY returned
+    # still names the contract, so a second call finds it.  VM-SHA3 costs
+    # its table entry, 20, once.
     digest = hashlib.sha3_256(bytes([0xDD]) * 32).hexdigest()
     check_fn("12 VM-SHA3 runs",
              VM_INIT + [
                  '_VM-CALLER-ADDR 32 221 FILL',  # 0xDD
-                 f'S" {HASH_SRC}" VM-DEPLOY',
-                 'DUP 0<> IF',
-                 '  _VM-CALLER-ADDR 32 ROT S" do-hash" VM-DEFAULT-GAS VM-CALL',
-                 '  0= IF ." HASH-OK " .HEX ELSE ." FAULT" THEN',
-                 'ELSE DROP ." DEPLOY-FAIL" THEN',
+                 f'S" {HASH_SRC}" VM-DEPLOY CONSTANT _C',
+                 '_VM-CALLER-ADDR 32 _C S" do-hash" VM-DEFAULT-GAS VM-CALL',
+                 '0= IF ." HASH-OK " .HEX ELSE ." FAULT" THEN ." gas=" VM-GAS-USED .',
+                 '_VM-CALLER-ADDR 32 _C S" do-hash" VM-DEFAULT-GAS VM-CALL'
+                 ' ." again=" . 2DROP',
              ],
-             lambda out: ("hash-ok " + digest) in out.lower(),
-             f"expected HASH-OK and SHA3-256 of 32 bytes of 0xDD, {digest}")
+             lambda out: ("hash-ok " + digest) in out.lower()
+             and "gas=20 " in out and "again=0 " in out,
+             f"expected HASH-OK, the SHA3-256 of 32 bytes of 0xDD ({digest}),"
+             " gas=20 and again=0")
 
 def test_13_vm_return():
     """VM-RETURN — set return buffer from contract."""
-    # do-ret takes ( addr len ): the caller passes the five bytes of _MSG.
-    check("13 VM-RETURN",
+    # hello writes five bytes into its own data region and returns them.
+    check("13 VM-RETURN of the contract's own bytes",
           VM_INIT + [
               '_VM-CALLER-ADDR 32 238 FILL',  # 0xEE
+              'S" VARIABLE M : hello 104 M C! 101 M 1+ C! 108 M 2 + C!'
+              ' 108 M 3 + C! 111 M 4 + C! M 5 VM-RETURN ;" VM-DEPLOY CONSTANT _C',
+              '_C S" hello" VM-DEFAULT-GAS VM-CALL ." fault=" .'
+              ' VM-RETURN-DATA ." len=" DUP . ." data=" TYPE',
+          ], "fault=0 len=5 data=hello")
+    # VM-CALLER's 32 bytes are a buffer the VM hands the contract.
+    check_fn("13b VM-RETURN of the caller's address",
+             VM_INIT + [
+                 '_VM-CALLER-ADDR 32 238 FILL',
+                 'S" : who-ret VM-CALLER 32 VM-RETURN ;" VM-DEPLOY CONSTANT _C',
+                 '_C S" who-ret" VM-DEFAULT-GAS VM-CALL ." fault=" .'
+                 ' VM-RETURN-DATA ." len=" DUP . ." data=" .HEX',
+             ],
+             lambda out: ("fault=0 len=32 data=" + "ee" * 32) in out.lower(),
+             "expected the 32 bytes of 0xEE")
+    # do-ret takes ( addr len ): _MSG is the caller's memory, outside the
+    # contract's area, so VM-RETURN faults and sets nothing.
+    check("13c VM-RETURN of memory outside the contract faults",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 238 FILL',
               'CREATE _MSG 5 ALLOT  S" hello" _MSG SWAP CMOVE',
-              f'S" {RETURN_SRC}" VM-DEPLOY',
-              'DUP 0<> IF',
-              '  _MSG 5 ROT S" do-ret" VM-DEFAULT-GAS VM-CALL',
-              '  0= IF',
-              '    VM-RETURN-DATA ." len=" DUP . ." data=" TYPE',
-              '  ELSE ." FAULT" THEN',
-              'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "len=5 data=hello")
+              f'S" {RETURN_SRC}" VM-DEPLOY CONSTANT _C',
+              '_MSG 5 _C S" do-ret" VM-DEFAULT-GAS VM-CALL ." fault=" .'
+              ' VM-RETURN-DATA ." len=" . DROP',
+          ], "fault=10 len=0 ")
+    # A return longer than the 256-byte buffer is a fault too.
+    check("13d VM-RETURN longer than its buffer faults",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 238 FILL',
+              'S" VARIABLE M : big M 257 VM-RETURN ;" VM-DEPLOY CONSTANT _C',
+              '_C S" big" VM-DEFAULT-GAS VM-CALL ." fault=" .'
+              ' VM-RETURN-DATA ." len=" . DROP',
+          ], "fault=10 len=0 ")
 
 def test_14_vm_revert():
     """VM-REVERT — sets failed flag, causes gas-fault return."""
@@ -486,17 +522,26 @@ def test_17_dictionary_escape_require():
 
 def test_18_memory_escape():
     """Forge address outside arena → OOB fault (memory escape)."""
+    # ! is VM-!, which faults on the address 12345678, outside the arena.
+    # The fault is VM-CALL's result and ends the call: the 5 after the
+    # store never reaches the stack.
     check("18 Memory escape",
           VM_INIT + [
               '_VM-CALLER-ADDR 32 68 FILL',
-              # Contract tries to write to address 12345678 (outside arena)
-              'S" : escape 99 12345678 ! ;" VM-DEPLOY',
-              'DUP 0<> IF',
-              '  S" escape" VM-DEFAULT-GAS VM-CALL .',
-              'ELSE DROP ." DEPLOY-FAIL" THEN',
-          ], "0")  # ! is mapped to VM-! which silently sets fault code;
-                    # execution continues and returns ITC-OK=0.
-                    # The _VM-FAULT-CODE is set to 10 but doesn't halt.
+              'VARIABLE _D0',
+              'S" : escape 99 12345678 ! 5 ;" VM-DEPLOY CONSTANT _C',
+              ': _T DEPTH _D0 !  _C S" escape" VM-DEFAULT-GAS VM-CALL',
+              '  ." fault=" .  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "fault=10 left=0 ")
+    # A fetch outside the arena gives 0, faults and ends the call there.
+    check("18b Read escape",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 68 FILL',
+              'VARIABLE _D0',
+              'S" : peek 12345680 @ 7 ;" VM-DEPLOY CONSTANT _C',
+              ': _T DEPTH _D0 !  _C S" peek" VM-DEFAULT-GAS VM-CALL',
+              '  ." fault=" .  ." got=" .  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "fault=10 got=0 left=0 ")
 
 def test_19_rstk_isolation():
     """R-stack isolation — >R/R> use ITC's software R-stack, not host."""
@@ -510,6 +555,174 @@ def test_19_rstk_isolation():
               '  S" count-10" VM-DEFAULT-GAS VM-CALL .',
               'ELSE DROP ." DEPLOY-FAIL" THEN',
           ], "0")  # fault-code 0 = success
+
+def test_20_image_without_entries():
+    """A contract compiled from source with no colon definitions has no
+    entry to call: VM-CALL answers ITC-FAULT-COMPILE and leaves nothing.
+    It once took the image for one that failed to load and left the
+    body's address and length under VM-FAULT-NO-CODE."""
+    check("20 Image without entry points",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 86 FILL',
+              'VARIABLE _D0',
+              'S" 5 CONSTANT FIVE" VM-DEPLOY CONSTANT _C',
+              ': _T _C 0<> ." deployed=" .',
+              '  DEPTH _D0 !  _C S" FIVE" VM-DEFAULT-GAS VM-CALL',
+              '  ." fault=" .  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "deployed=-1 fault=4 left=0 ")
+
+
+def test_21_entries_come_from_each_contracts_image():
+    """VM-CALL finds the entry in the called contract's own image.  It
+    once searched the entry table of the last contract compiled, so a
+    call to an earlier contract found the later one's entries."""
+    check("21 Two contracts",
+          VM_INIT + [
+              'CREATE _C1 32 ALLOT  CREATE _C2 32 ALLOT',
+              '_VM-CALLER-ADDR 32 170 FILL',
+              f'S" {COUNTER_SRC}" VM-DEPLOY _C1 32 CMOVE',
+              '_VM-CALLER-ADDR 32 187 FILL',
+              f'S" {STORAGE_SRC}" VM-DEPLOY _C2 32 CMOVE',
+              ': _T 10 _C1 S" inc" VM-DEFAULT-GAS VM-CALL ." inc=" . ." result=" .',
+              '  777 1 _C2 S" store-val" VM-DEFAULT-GAS VM-CALL ." put=" .',
+              '  1 _C2 S" load-val" VM-DEFAULT-GAS VM-CALL ." get=" . . .',
+              '  _C1 S" store-val" VM-DEFAULT-GAS VM-CALL ." missing=" . ; _T',
+          ], "inc=0 result=11 put=0 get=0 -1 777 missing=4 ")
+
+
+def test_22_spans_stay_in_the_contracts_area():
+    """VM-LOG, TYPE and VM-SHA3 read their ( addr len ) only from the
+    contract's own area.  Memory of the caller's is out of bounds: the
+    word faults and writes nothing, and VM-SHA3 leaves 0 0."""
+    check("22 Spans outside the contract fault",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 102 FILL',
+              'VARIABLE _D0',
+              'CREATE _MSG 5 ALLOT  S" hello" _MSG SWAP CMOVE',
+              'S" : do-log VM-LOG ; : do-type TYPE ; : do-hash VM-SHA3 ;"'
+              ' VM-DEPLOY CONSTANT _C',
+              ': _T DEPTH _D0 !',
+              '  _MSG 5 _C S" do-log" VM-DEFAULT-GAS VM-CALL ." log=" .',
+              '  _MSG 5 _C S" do-type" VM-DEFAULT-GAS VM-CALL ." type=" .',
+              '  _MSG 5 _C S" do-hash" VM-DEFAULT-GAS VM-CALL ." hash=" .',
+              '  ." len=" . DROP  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "log=10 type=10 hash=10 len=0 left=0 ", not_expected="hello")
+    check("22b Spans in the data region pass",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 102 FILL',
+              'S" VARIABLE M : say 104 M C! 105 M 1+ C! M 2 VM-LOG M 2 TYPE ;"'
+              ' VM-DEPLOY CONSTANT _C',
+              '." [" _C S" say" VM-DEFAULT-GAS VM-CALL ." ] fault=" .',
+          ], "[hihi] fault=0 ")
+
+
+def test_23_storage_full_ends_the_call():
+    """VM-ST-PUT with all 256 slots taken faults with VM-FAULT-STORAGE,
+    which VM-CALL returns."""
+    check("23 Storage full",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 103 FILL',
+              'VARIABLE _D0',
+              'S" : fill 0 256 0 DO DUP DUP VM-ST-PUT 1+ LOOP DROP ;'
+              ' : one VM-ST-PUT ;" VM-DEPLOY CONSTANT _C',
+              ': _T DEPTH _D0 !',
+              '  _C S" fill" VM-DEFAULT-GAS VM-CALL ." fill=" .',
+              '  999 999 _C S" one" VM-DEFAULT-GAS VM-CALL ." one=" .',
+              '  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "fill=0 one=14 left=0 ")
+
+
+def test_24_data_region_reads_as_zero_until_written():
+    """A call reads only bytes it wrote, or zeros.  put leaves 77 in C;
+    the next call's arena lands on the same memory, and peek's store to D
+    once moved the high-water mark past C without zeroing it, so C read
+    the 77 the earlier call left."""
+    check("24 Lazy zeroing",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 104 FILL',
+              'S" VARIABLE A VARIABLE B VARIABLE C VARIABLE D'
+              ' : put 77 C ! ; : peek 1 D ! C @ ;" VM-DEPLOY CONSTANT _C',
+              ': _T _C S" put" VM-DEFAULT-GAS VM-CALL ." put=" .',
+              '  _C S" peek" VM-DEFAULT-GAS VM-CALL ." peek=" . ." c=" . ; _T',
+          ], "put=0 peek=0 c=0 ")
+
+
+def test_27_gas_is_taken_once_per_charge():
+    """Each charge takes its cost from the gas left.  _VM-BURN once took
+    the whole gas used so far at every charge, so 1,000 gas ran out after
+    44 words of one gas each."""
+    check("27 Gas meters word by word",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 107 FILL',
+              'S" : spin 1000 0 DO 1+ LOOP ;" VM-DEPLOY CONSTANT _C',
+              ': _T 0 _C S" spin" 1000 VM-CALL ." fault=" . ." n=" .',
+              '  ." used=" VM-GAS-USED .',
+              '  0 _C S" spin" 999 VM-CALL ." short=" . DROP ; _T',
+          ], "fault=0 n=1000 used=1000 short=11 ")
+
+
+# The allocation checks take ext mem until requests of each size fail,
+# after keeping one block of a chosen size to give back.
+XMEM_EXHAUST = [
+    'VARIABLE _KEEP  VARIABLE _D0',
+    ': _EAT  ( u -- )  BEGIN DUP XMEM-ALLOT? 0= WHILE DROP REPEAT 2DROP ;',
+    ': _EXHAUST  ( -- )  65536 _EAT 4096 _EAT 256 _EAT 16 _EAT ;',
+    ': _ONLY  ( u -- )  DUP XMEM-ALLOT? DROP _KEEP !  _EXHAUST'
+    '  _KEEP @ SWAP XMEM-FREE-BLOCK ;',
+]
+
+
+def test_25_allocation_failures_return():
+    """A VM allocation that fails gives the documented result instead of
+    aborting: VM-DEPLOY 0, VM-CALL VM-FAULT-DEPLOY, VM-ST-PUT
+    VM-FAULT-STORAGE, each with the cells its stack comment gives."""
+    # 16384 free bytes hold the deploy's 10240-byte arena, not its
+    # 8192-byte image buffer as well.
+    check("25 Deploy without room for its image buffer",
+          VM_INIT + XMEM_EXHAUST + [
+              '_VM-CALLER-ADDR 32 105 FILL',
+              ': _T 16384 _ONLY  DEPTH _D0 !',
+              f'  S" {COUNTER_SRC}" VM-DEPLOY ." deploy=" .',
+              '  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "deploy=0 left=0 ")
+    check("25b Call without room for its arena",
+          VM_INIT + XMEM_EXHAUST + [
+              '_VM-CALLER-ADDR 32 105 FILL',
+              f'S" {COUNTER_SRC}" VM-DEPLOY CONSTANT _C',
+              ': _T _EXHAUST  DEPTH _D0 !',
+              '  _C S" double" VM-DEFAULT-GAS VM-CALL ." fault=" .',
+              '  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "fault=13 left=0 ")
+    # 12288 free bytes hold the call's arena, not the 4104-byte storage.
+    check("25c Put without room for storage",
+          VM_INIT + XMEM_EXHAUST + [
+              '_VM-CALLER-ADDR 32 105 FILL',
+              f'S" {STORAGE_SRC}" VM-DEPLOY CONSTANT _C',
+              ': _T 12288 _ONLY  DEPTH _D0 !',
+              '  777 1 _C S" store-val" VM-DEFAULT-GAS VM-CALL ." put=" .',
+              '  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "put=14 left=0 ")
+
+
+def test_26_source_never_reaches_the_callers_stack():
+    """A number in contract source waits for CONSTANT on the compiler's
+    own stack.  A number no CONSTANT takes fails the deploy, and CONSTANT
+    with no number fails it, where they once added a cell to the caller's
+    stack or took one of the caller's."""
+    check("26 Stray number",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 106 FILL',
+              'VARIABLE _D0',
+              ': _T DEPTH _D0 !  S" 5 : inc 1+ ;" VM-DEPLOY ." deploy=" .',
+              '  DEPTH _D0 @ - ." left=" . ; _T',
+          ], "deploy=0 left=0 ")
+    check("26b CONSTANT without a number",
+          VM_INIT + [
+              '_VM-CALLER-ADDR 32 106 FILL',
+              ': _T 77 S" CONSTANT X : inc 1+ ;" VM-DEPLOY ." deploy=" .',
+              '  ." under=" . ; _T',
+          ], "deploy=0 under=77 ")
+
 
 # =====================================================================
 #  Main

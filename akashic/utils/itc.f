@@ -233,6 +233,14 @@ VARIABLE _ITC-CSP         \ index into _ITC-CSTACK (0 = empty)
 \ Current definition start offset (for RECURSE)
 VARIABLE _ITC-DEF-OFF
 
+\ Numbers read in interpret mode wait here for CONSTANT, on a stack of
+\ the compiler's own: compiled source never reaches the host's data
+\ stack.  It holds as many as the symbol table, since each CONSTANT
+\ moves one there and a number no CONSTANT takes fails the compile.
+_ITC-SYM-MAX CONSTANT _ITC-VS-MAX
+CREATE _ITC-VSTACK  _ITC-VS-MAX CELLS ALLOT
+VARIABLE _ITC-VSP         \ index into _ITC-VSTACK (0 = empty)
+
 \ _ITC-CS-PUSH ( val -- )
 : _ITC-CS-PUSH  ( val -- )
     _ITC-CSP @ _ITC-CS-MAX >= IF ITC-FAULT-COMPILE _ITC-ERR ! DROP EXIT THEN
@@ -244,6 +252,12 @@ VARIABLE _ITC-DEF-OFF
     _ITC-CSP @ 1 < IF ITC-FAULT-COMPILE _ITC-ERR ! 0 EXIT THEN
     -1 _ITC-CSP +!
     _ITC-CSP @ CELLS _ITC-CSTACK + @ ;
+
+\ _ITC-VS-PUSH ( val -- )   Keep an interpret-mode number for CONSTANT.
+: _ITC-VS-PUSH  ( val -- )
+    _ITC-VSP @ _ITC-VS-MAX >= IF DROP ITC-FAULT-COMPILE _ITC-ERR ! EXIT THEN
+    _ITC-VSP @ CELLS _ITC-VSTACK + !
+    1 _ITC-VSP +! ;
 
 \ =====================================================================
 \  7. Code Emission Helpers
@@ -407,11 +421,14 @@ VARIABLE _ITC-DEF-OFF
     -1 _ITC-STATE ! ;
 
 \ _ITC-DO-CONSTANT ( -- )
-\   Handle CONSTANT — pop value from host stack, parse name, store.
+\   Handle CONSTANT — parse the name and store under it the last number
+\   interpret mode read.  CONSTANT with no number waiting fails.
 : _ITC-DO-CONSTANT  ( -- )
-    _ITC-NEXT-TOKEN                 ( value name len )
-    DUP 0= IF 2DROP DROP ITC-FAULT-COMPILE _ITC-ERR ! EXIT THEN
-    _ITC-SYM-ADD ;
+    _ITC-NEXT-TOKEN                 ( name len )
+    DUP 0= IF 2DROP ITC-FAULT-COMPILE _ITC-ERR ! EXIT THEN
+    _ITC-VSP @ 0= IF 2DROP ITC-FAULT-COMPILE _ITC-ERR ! EXIT THEN
+    -1 _ITC-VSP +!
+    _ITC-VSP @ CELLS _ITC-VSTACK + @  -ROT  _ITC-SYM-ADD ;
 
 \ _ITC-DO-VARIABLE ( -- )
 \   Handle VARIABLE — allocate 1 cell from data region, store addr.
@@ -432,9 +449,9 @@ VARIABLE _ITC-DEF-OFF
     2DUP S" CONSTANT" _ITC-KW= IF 2DROP _ITC-DO-CONSTANT EXIT THEN
     2DUP S" VARIABLE" _ITC-KW= IF 2DROP _ITC-DO-VARIABLE EXIT THEN
 
-    \ Try as number — push to host data stack (for CONSTANT)
+    \ Try as number — it waits on the compiler's stack for CONSTANT
     2DUP STR>NUM IF
-        -ROT 2DROP EXIT             \ number stays on stack
+        -ROT 2DROP _ITC-VS-PUSH EXIT
     THEN
     DROP
 
@@ -444,7 +461,9 @@ VARIABLE _ITC-DEF-OFF
 \ ITC-COMPILE ( src len buf limit -- entry-count | -1 )
 \   Compile source text into ITC body in buf.
 \   limit = size of buf in bytes.
-\   Returns entry count on success, -1 on error.
+\   Returns entry count on success, -1 on error.  A number that no
+\   CONSTANT takes is an error; the source never touches the caller's
+\   data stack.
 \
 \   Optional: set _ITC-DATA-PTR / _ITC-DATA-END before calling
 \   to enable VARIABLE allocation.
@@ -453,7 +472,7 @@ VARIABLE _ITC-DEF-OFF
     DUP _ITC-BUF-BASE !  _ITC-CP !
     _ITC-SRC-LEN ! _ITC-SRC !
     \ Reset compiler state
-    0 _ITC-STATE !  0 _ITC-ERR !  0 _ITC-CSP !
+    0 _ITC-STATE !  0 _ITC-ERR !  0 _ITC-CSP !  0 _ITC-VSP !
     0 _ITC-ENT-COUNT !  0 _ITC-SYM-COUNT !  0 _ITC-DEF-OFF !
     \ Main loop
     BEGIN
@@ -461,6 +480,9 @@ VARIABLE _ITC-DEF-OFF
         _ITC-NEXT-TOKEN             ( tok tlen )
         DUP 0= IF 2DROP            \ exhausted
             _ITC-STATE @ IF         \ still compiling → missing ;
+                ITC-FAULT-COMPILE _ITC-ERR !
+            THEN
+            _ITC-VSP @ IF           \ a number no CONSTANT took
                 ITC-FAULT-COMPILE _ITC-ERR !
             THEN
             _ITC-ERR @ IF -1 ELSE _ITC-ENT-COUNT @ THEN EXIT
@@ -488,6 +510,11 @@ VARIABLE _ITC-FAULT       \ 0 = ok, else fault code
 \ Signature of target word: ( index -- continue-flag )
 \ Set to 0 to disable.
 VARIABLE _ITC-PRE-DISPATCH-XT
+
+\ ITC-STOP ( -- )
+\   Stop the running program once the current whitelisted word returns.
+\   ITC-EXECUTE then returns its fault code: 0 unless a fault came first.
+: ITC-STOP  ( -- )  0 _ITC-RUNNING ! ;
 
 \ _ITC-RPUSH ( val -- )
 : _ITC-RPUSH  ( val -- )
@@ -670,23 +697,43 @@ VARIABLE _ITC-IMG-BLEN    \ body-len  scratch for ITC-SAVE-IMAGE
     _ITC-IMG-BLEN @ +                  ( buf ptr+blen )
     SWAP - ;                           ( total-len )
 
-\ ITC-LOAD-IMAGE ( image-addr image-len -- body-addr body-len entry-count | 0 )
-\   Parse header, validate magic/version, return pointers.
-\   On failure returns a single 0.
-: ITC-LOAD-IMAGE  ( image-addr image-len -- body-addr body-len entry-count | 0 )
-    OVER @ _ITC-IMG-MAGIC <> IF 2DROP 0 EXIT THEN
-    OVER CELL+ @ _ITC-IMG-VERSION <> IF 2DROP 0 EXIT THEN
-    OVER 3 CELLS + @                ( img len body-len )
-    >R
-    OVER 2 CELLS + @                ( img len entry-count )
-    >R
-    \ Skip header (5 cells) + entry table
-    DROP                            ( img )
-    5 CELLS +
-    R@ _ITC-IMG-ENT-SZ * +          ( body-addr  — past header + entries )
-    R> R>                           ( body-addr entry-count body-len )
-    SWAP                            ( body-addr body-len entry-count )
-    ;
+\ ITC-LOAD-IMAGE ( image-addr image-len -- body-addr body-len entry-count -1 | 0 )
+\   Parse header, validate magic, version and lengths, return pointers.
+\   The header, the entry table and the body must lie within image-len
+\   bytes.  An image with no entry points loads like any other; on
+\   failure the result is a single 0.
+VARIABLE _ITC-IMG-ADDR    \ image-addr scratch for ITC-LOAD-IMAGE
+
+: _ITC-IMG-COUNT  ( -- entry-count )  _ITC-IMG-ADDR @ 2 CELLS + @ ;
+: _ITC-IMG-BODY-LEN  ( -- body-len )  _ITC-IMG-ADDR @ 3 CELLS + @ ;
+
+: ITC-LOAD-IMAGE  ( image-addr image-len -- body-addr body-len entry-count -1 | 0 )
+    SWAP _ITC-IMG-ADDR !                        ( len )
+    DUP 5 CELLS < IF DROP 0 EXIT THEN
+    _ITC-IMG-ADDR @ @ _ITC-IMG-MAGIC <> IF DROP 0 EXIT THEN
+    _ITC-IMG-ADDR @ CELL+ @ _ITC-IMG-VERSION <> IF DROP 0 EXIT THEN
+    _ITC-IMG-COUNT ITC-MAX-ENTRIES U> IF DROP 0 EXIT THEN
+    \ Bytes left for the body after the header and the entry table
+    5 CELLS -  _ITC-IMG-COUNT _ITC-IMG-ENT-SZ * -   ( room )
+    DUP 0< IF DROP 0 EXIT THEN
+    _ITC-IMG-BODY-LEN U< IF 0 EXIT THEN
+    _ITC-IMG-ADDR @ 5 CELLS +  _ITC-IMG-COUNT _ITC-IMG-ENT-SZ * +
+    _ITC-IMG-BODY-LEN  _ITC-IMG-COUNT  -1 ;
+
+\ ITC-IMAGE-ENTRY ( image-addr c-addr u -- offset -1 | 0 )
+\   Find a named entry in an image's own entry table and give its offset
+\   from the start of the body.  The image must pass ITC-LOAD-IMAGE.
+VARIABLE _ITC-IE-PTR      \ entry-table cursor for ITC-IMAGE-ENTRY
+
+: ITC-IMAGE-ENTRY  ( image-addr c-addr u -- offset -1 | 0 )
+    ROT DUP 5 CELLS + _ITC-IE-PTR !  2 CELLS + @   ( c-addr u count )
+    0 ?DO
+        2DUP _ITC-IE-PTR @ _ITC-WL-MATCH IF
+            2DROP _ITC-IE-PTR @ _ITC-SYM-NSZ + @ -1 UNLOOP EXIT
+        THEN
+        _ITC-IMG-ENT-SZ _ITC-IE-PTR +!
+    LOOP
+    2DROP 0 ;
 
 \ =====================================================================
 \  13. Concurrency Guard
@@ -710,6 +757,8 @@ GUARD _itc-guard
 ' ITC-ENTRY@     CONSTANT _itc-entry-xt
 ' ITC-SAVE-IMAGE CONSTANT _itc-save-xt
 ' ITC-LOAD-IMAGE CONSTANT _itc-load-xt
+' ITC-IMAGE-ENTRY CONSTANT _itc-image-entry-xt
+' ITC-STOP       CONSTANT _itc-stop-xt
 
 : ITC-WL-ADD     _itc-wl-add-xt   _itc-guard WITH-GUARD ;
 : ITC-WL-FIND    _itc-wl-find-xt  _itc-guard WITH-GUARD ;
@@ -721,6 +770,8 @@ GUARD _itc-guard
 : ITC-ENTRY@     _itc-entry-xt    _itc-guard WITH-GUARD ;
 : ITC-SAVE-IMAGE _itc-save-xt     _itc-guard WITH-GUARD ;
 : ITC-LOAD-IMAGE _itc-load-xt     _itc-guard WITH-GUARD ;
+: ITC-IMAGE-ENTRY _itc-image-entry-xt _itc-guard WITH-GUARD ;
+: ITC-STOP       _itc-stop-xt     _itc-guard WITH-GUARD ;
 [THEN] [THEN]
 
 \ =====================================================================
