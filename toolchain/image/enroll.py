@@ -217,7 +217,10 @@ def enroll(
             entropy_seed=os.urandom(_ENTROPY_SEED_BYTES),
             user_image=user_volume,
         )
-        did, why = _outcome(bytes(runtime.uart_output))
+        output = bytes(runtime.uart_output)
+        del runtime
+        image_build.collect_finished_boot()
+        did, why = _outcome(output)
         if did == "REFUSED":
             raise EnrollmentError(why or "the guest refused the Practice")
         files: dict[str, tuple[bytes | None, int, int]] = {}

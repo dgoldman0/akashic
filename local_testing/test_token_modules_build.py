@@ -18,6 +18,7 @@ need the pinned e2fsprogs that AKASHIC_E2FSPROGS_TOOL_DIR names.
 """
 from __future__ import annotations
 
+import gc
 import os
 import subprocess
 import zlib
@@ -179,10 +180,15 @@ def test_a_token_system_volume_holds_token_files_alone_and_boots(
     tool_dir = _tools()
     modules = dependency_order((MP64FS_VFS_PLATFORM_MODULE, *PROFILES[PROFILE].roots))
     before_mount = set(dependency_order((akashic_tui.SYSTEM_VOLUME_MODULE,)))
+    gc.collect()
     image = build_image(
         PROFILE, tmp_path / "desktop.img", backend="simulator",
         system_volume=True, token_modules=True,
     )
+    # The build boots the image to record it, and its Practice to enroll it,
+    # and collects each boot once it has what it needs: no runtime is left,
+    # live or as garbage, holding a copy of every disk image.
+    assert not [o for o in gc.get_objects() if type(o).__name__ == "MegaForthRuntime"]
     system = akashic_tui.system_image_path(image)
     boot = MP64FS(bytearray(image.read_bytes()))
     identity = boot_identity(boot.read_file("kdos.f"))

@@ -13,6 +13,7 @@ recorded by booting the image once from source in MegaPad's simulator.
 from __future__ import annotations
 
 import contextlib
+import gc
 import hashlib
 import json
 import os
@@ -2078,6 +2079,21 @@ def _boot_in_simulator(
     return runtime
 
 
+def collect_finished_boot() -> None:
+    """Free the memory of an in-process boot the caller no longer holds.
+
+    A simulator runtime, its address space, its platform and its storage
+    services refer to one another, so the interpreter frees them, with the
+    copy of every disk image each storage service keeps and the memory the
+    guest touched, only in a full collection of its cycle collector, which
+    runs when its allocation counts say.  A boot the collector has not
+    reached stays in the process that built the image, through whatever it
+    runs next, such as a session's viewer; so the build collects at once
+    after each boot whose results it has taken."""
+
+    gc.collect()
+
+
 def _record_token_files(image_path: Path, profile: ImageSpec) -> dict[str, bytes]:
     """Boot IMAGE_PATH from source in MegaPad's simulator with its token
     recorder attached, and return each loaded source file's token form by
@@ -2304,6 +2320,7 @@ def build(
                     system_folders=system_folders,
                 )
             token_files = _record_token_files(recorded, spec)
+            collect_finished_boot()
         if not token_files:
             raise RuntimeError("The recording boot loaded no source file")
     # KDOS as the image holds it.  The BIOS loads it first, so it is part of
