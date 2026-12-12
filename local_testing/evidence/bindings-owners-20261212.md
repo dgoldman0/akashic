@@ -117,3 +117,28 @@ The desktop profiles that load Library or Desk and that no pytest wraps
 (desktop-daybook-agent-document, desktop-resource, desktop-local-applet,
 desktop-agent, desktop-daybook-agent and its recovery form) are emulator
 smokes of 420 to 900 seconds and were not run.
+
+## The journeys on the commit, and the release set (bindings slice B7)
+
+Each journey below ran on Akashic 6eacf31f7, the slice's commit, with
+MegaPad d3749d0b, in the shipping form (modules from their token forms on
+the system volume, a 64 MiB user volume), under the heavy-run slot, and
+left a user volume that e2fsck passes once its journal is replayed. The
+release set's run held the other slot beside the first two.
+
+| Journey | Result | Time | Peak | Idle hold | Steps on core 0 |
+|---|---|---:|---:|---:|---:|
+| Desk with Library | PASS | 50.7 s | 849 MiB | 5.7% | 853,069,867, asleep |
+| Desk with Streams | PASS | 54.0 s | 871 MiB | 5.5% | 369,144,732, asleep |
+| Desk with Daybook | PASS | 153.9 s | 849 MiB | 5.2% | 411,569,815, asleep |
+| The physical Desktop journey, two files of the user volume checked | PASS | 136.6 s | 883 MiB | 7.5% | 1,962,604,407, asleep |
+
+Desk with Daybook peaked at 849 MiB, where it reached 1,403 MiB before
+the build freed its in-process boots (build-boot-memory-20261212.md), and
+the Desktop journey at 883 MiB against 973 MiB in bindings slice B5's run.
+
+The release set's run on the commit, `run --jobs 3 --memory 3.5`
+(20261212-173802.416-7ee6), ran 40 units: the 39 that start other
+programs, which run every time, passed, and test_live_net skipped all its
+tests; the other 1,011 units of the set were unchanged since their passes
+on record.
