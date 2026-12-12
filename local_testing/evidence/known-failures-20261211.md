@@ -111,6 +111,12 @@ Found and fixed beside them:
   (24); XMEM-ALLOT aborts, so VM-CALL and VM-ST-PUT could not report
   exhaustion (25b, 25c); ITC-COMPILE kept CONSTANT's numbers on the
   deploying code's stack (26, test_itc).
+- Leader election (d5cbc4022): CON-POS-LEADER and CON-POSA-ELECT
+  reduced the seed with the signed MOD, so a seed with its top bit set,
+  half of all seeds, gave a negative target and the first validator
+  led whatever the stakes.  Both now read the seed unsigned, as the
+  docs define the target (test_consensus_5b's two leader cases, which
+  check every elected leader against the documented rule).
 - The language checker's other reports in these modules, item by item:
   in yaml.f, _YAML-IS-INT?, YAML-GET-STRING, _YU-PARSE-HEX,
   YAML-BLOCK-NEXT and YAML-COUNT had code defects (test_parser_paths,
@@ -146,13 +152,6 @@ depth varies" went from 125 to 109, "loop changes the stack depth" from
 - Two deploys by one caller with one nonce derive the same address;
   the second registers, but VM-CALL always finds the first.  Code
   identity is still to be settled.
-- CON-POS-LEADER and CON-POSA-ELECT take the seed's first eight bytes
-  as a signed cell and use the symmetric MOD, so for half of all
-  seeds, those with the top bit set, the target is negative and the
-  first validator always leads.  The docs say u64 MOD total stake.
-  `DUP 1 RSHIFT total MOD 2* SWAP 1 AND + total MOD` gives the
-  unsigned remainder; it changes which validator leads, so it is the
-  chain owner's change to make.
 - CON-POW-ADJUST multiplies and divides in signed single cells and
   overflows for any target at or above 2^63 / expected, the default
   among them; KDOS has no unsigned double-cell division.  The docs say
