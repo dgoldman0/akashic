@@ -195,6 +195,16 @@ Handle one accepted connection:
 6. `_SRV-DISPATCH-XT @ CATCH` — run the handler.  If it throws → 500.
 7. `CLOSE` the accepted socket.
 
+`SRV-HANDLE` reads the request with a single `RECV` of up to
+`SRV-MAX-REQUEST` bytes.  `REQ-PARSE-BODY` bounds the body by
+`Content-Length`, so a body that arrives in a later TCP segment runs
+past what was received: the parse fails with `REQ-E-TOO-LONG` and the
+client gets 400 Bad Request.  `node/node.f`, through `SRV-STEP`, and
+`web/rpc.f`'s JSON-RPC endpoint serve requests this way.  Reading such
+a request needs `SRV-HANDLE` to keep receiving until the headers' blank
+line and `Content-Length` bytes have arrived, within `SRV-MAX-REQUEST`
+and the existing receive timeout.
+
 ### SRV-SET-DISPATCH
 
 ```

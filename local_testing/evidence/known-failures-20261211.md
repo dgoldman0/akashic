@@ -72,3 +72,108 @@ These defects sit outside the six cases, and none was changed.
   TAX-FILTER-FACET in taxonomy.f; PROF-HAS-CAP? and PROF-TO-CSL in
   profile.f; and YAML-GET-STRING, YAML-BLOCK-NEXT, YAML-COUNT, YAML-INT,
   _YAML-IS-INT? and _YU-PARSE-HEX in yaml.f.
+
+## The found defects, fixed
+
+Date: 2026-12-11.  Akashic branch found-defects, first from main
+621ae4252 with MegaPad 1a0f2f51, where the test tool's closing run
+20261211-232151.724-c45d ran 327 units over the branch's final tree: 326
+passed, MegaPad's test_live_net skipped all its tests, and none failed.
+The branch was then rebased onto Akashic c8e63a18d, with MegaPad
+778937a3.
+
+Every defect listed above under "Found on the way and left" is fixed,
+each with a check that fails on the code before its fix.  Fixing them
+exposed more in the same words, and those are fixed in the same
+commits.
+
+| Defect | Fix | Check that failed before | Commit |
+|---|---|---|---|
+| consensus.f stored -2 as the default PoW target and left 0 on the stack as it loaded | stores -1, all bits set | test_consensus load and default target | dfbe4ae07 |
+| PoW hashes and targets compared as signed cells, where the module and its docs read them as u64 | U< in CON-POW-MINE and CON-POW-CHECK | test_consensus target 2^63 | dfbe4ae07 |
+| CON-POA-CHECK and CON-POSA-CHECK dropped a caller's cell; CON-POSA-ELECT left its stake total under the address (found once the stray cell was gone) | each keeps its stack comment | test_consensus PoA check, test_consensus_5b PoSA words | dfbe4ae07 |
+| _YAML-EXTRACT-KEY gave two cells for a line with no colon and scanned past the line; its header gave its results reversed, and YAML-EACH-KEY followed the header | four cells, the line's end bounds the scan, comment and YAML-EACH-KEY match the code | test_parser_paths no-colon line, YAML-EACH-KEY | efc07db90 |
+| _TAX-RBUF-PUSH kept its value on the stack once the result buffer was full | drops it and sets TAX-E-FULL | test_taxonomy 257 items | e82c7d323 |
+| VM-CALL left two cells for an image with no entry points | ITC-LOAD-IMAGE ends a success with -1 | test_contract_vm 20, test_itc image without entries | d117ce5f0 |
+| VM-SHA3 wrote its digest over the address VM-DEPLOY returned | a digest buffer of its own | test_contract_vm 12 | d117ce5f0 |
+| VM-RETURN, VM-LOG and VM-SHA3 read spans from anywhere | only the contract's own area; TYPE and VM-REVERT too | test_contract_vm 13c, 22 | d117ce5f0 |
+| out-of-bounds and storage-full faults never reached VM-CALL's result | a fault ends the call and is its result | test_contract_vm 18, 18b, 23 | d117ce5f0 |
+| VM-DEPLOY left two cells when its image buffer did not fit | one cell, and allocation through XMEM-ALLOT? | test_contract_vm 25 | d117ce5f0 |
+| REQ-PARSE-BODY gave every byte after the blank line | bounded by Content-Length (RFC 9112) | test_web_request bounded body | 92c83088a |
+
+Found and fixed beside them:
+
+- The contract VM (d117ce5f0): VM-CALL found entries in the last-compiled
+  contract's table (test_contract_vm 21); _VM-BURN took the whole gas
+  used at every charge, so 1,000,000 gas lasted about 1,400 words
+  (27); words charged by the hook also charged themselves, twice their
+  table cost (12); lazy zeroing let a call read an earlier call's data
+  (24); XMEM-ALLOT aborts, so VM-CALL and VM-ST-PUT could not report
+  exhaustion (25b, 25c); ITC-COMPILE kept CONSTANT's numbers on the
+  deploying code's stack (26, test_itc).
+- The language checker's other reports in these modules, item by item:
+  in yaml.f, _YAML-IS-INT?, YAML-GET-STRING, _YU-PARSE-HEX,
+  YAML-BLOCK-NEXT and YAML-COUNT had code defects (test_parser_paths,
+  efc07db90), and YAML-INT, correct, became the alias of YAML-NUM the
+  docs call it; TAX-FILTER-FACET's (e82c7d323) and PROF-TO-CSL's
+  (90b353826) stack comments were wrong; and PROF-HAS-CAP?
+  (test_profile, 90b353826), _LEL-COERCE-INT, _LEL-FN-CLAMP and
+  _LEL-FN-TYPE-OF (test_lel, 71c960237) had code defects.  The checker
+  now infers each of these words and finds it matches its comment.
+
+Over the library the checker's counts fell: mismatches from 177 to 173,
+and definitions not inferred from 1,178 to 1,160, of which "result
+depth varies" went from 125 to 109, "loop changes the stack depth" from
+19 to 18 and "loop changes the return stack depth" from 1 to 0.
+
+## Found by session R2 and left
+
+- The ITC body holds absolute addresses: its branch, loop and call
+  targets and the addresses `VARIABLE` gave point into the arena the
+  contract was compiled in, and ITC-SAVE-IMAGE copies the body as it
+  is.  A call runs correctly only when its arena lands where the
+  deploy's did, as it does while nothing else holds that memory.
+  Making the body relocatable changes the image format; the ITC path
+  is prototype material the sandbox runtime replaces.
+  docs/utils/itc.md and docs/store/contract-vm.md now say so.
+- A contract entry runs on its caller's data stack with no depth
+  bound, so a contract called through a transaction can drop or push
+  cells under _VM-TX-EXT's frame.  Bounding it needs an argument ABI,
+  such as the sandbox runtime's copied typed values.
+- The pseudo-ops (LIT, branches, loops) cost no gas, as the docs say,
+  so a contract that loops on them alone, `: spin BEGIN 0 UNTIL ;`,
+  never runs out.  The chain's gas schedule is still to be settled.
+- Two deploys by one caller with one nonce derive the same address;
+  the second registers, but VM-CALL always finds the first.  Code
+  identity is still to be settled.
+- CON-POS-LEADER and CON-POSA-ELECT take the seed's first eight bytes
+  as a signed cell and use the symmetric MOD, so for half of all
+  seeds, those with the top bit set, the target is negative and the
+  first validator always leads.  The docs say u64 MOD total stake.
+  `DUP 1 RSHIFT total MOD 2* SWAP 1 AND + total MOD` gives the
+  unsigned remainder; it changes which validator leads, so it is the
+  chain owner's change to make.
+- CON-POW-ADJUST multiplies and divides in signed single cells and
+  overflows for any target at or above 2^63 / expected, the default
+  among them; KDOS has no unsigned double-cell division.  The docs say
+  so.
+- store/smt.f, store/state.f and store/witness.f test XMEM-ALLOT's
+  result for 0, which it never returns: it aborts when ext mem runs
+  out, so their failure results cannot happen.  XMEM-ALLOT? fails with
+  an ior instead, as the contract VM now uses.
+- net/headers.f's HDR-FIND and HDR-PARSE-CLEN match a header name
+  anywhere in the header block (X-Content-Length matches
+  Content-Length), need exactly one space after the colon, and
+  HDR-PARSE-CLEN stops at the first non-digit ("12abc" reads as 12).
+  REQ-PARSE-BODY now relies on them for Content-Length and
+  Transfer-Encoding.
+- YAML-NUM, and so YAML-INT, write only "-" for the most negative
+  integer, whose NEGATE is itself.
+- web/server.f's SRV-HANDLE reads a request with a single RECV, up to
+  SRV-MAX-REQUEST bytes.  Since REQ-PARSE-BODY bounds the body by
+  Content-Length (92c83088a), a body that arrives in a later TCP
+  segment gets 400 Bad Request instead of a cut-short body.
+  node.f, through SRV-STEP, and rpc.f's JSON-RPC endpoint serve requests
+  this way.  A fix keeps receiving until the headers' blank line and
+  Content-Length bytes have arrived, within SRV-MAX-REQUEST and the
+  existing receive timeout.
