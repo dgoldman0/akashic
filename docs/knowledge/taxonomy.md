@@ -213,6 +213,12 @@ and other query words return `( addr n )` into a shared static
 buffer.  **Copy the data before calling another query** — the buffer
 is overwritten on the next query.
 
+The buffer holds 256 entries.  A query with more results, such as
+`TAX-ITEMS` of a concept with more than 256 items, returns the first
+256 and sets `TAX-ERR` to `TAX-E-FULL`; query words do not clear
+`TAX-ERR` themselves, so clear it before a query whose result you
+check.
+
 ```forth
 animals TAX-CHILDREN    \ ( addr n )
 DUP . CR                \ print count
@@ -384,7 +390,7 @@ operation).  Check with `TAX-OK?` after any fallible call.
 |---|---|---|
 | `TAX-E-OK` | 0 | No error |
 | `TAX-E-NOT-FOUND` | 1 | Concept not found |
-| `TAX-E-FULL` | 2 | Pool is full |
+| `TAX-E-FULL` | 2 | Pool is full, or a query had more results than the result buffer holds |
 | `TAX-E-CYCLE` | 3 | Move would create a cycle |
 | `TAX-E-DUP` | 4 | Duplicate entry |
 | `TAX-E-POOL-FULL` | 5 | Pool exhausted |

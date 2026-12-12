@@ -760,6 +760,30 @@ def test_tax_classify_and_unclassify():
           "42 ")
 
 
+def test_tax_items_past_the_result_buffer():
+    # The result buffer holds 256 entries.  A concept with 257 items once
+    # left the 257th on the stack under TAX-ITEMS's result; it now keeps
+    # the first 256, drops the rest and fails with TAX-E-FULL.
+    check("257 items under one concept",
+          ['VARIABLE C  VARIABLE _D0',
+           ': _FILL  257 0 DO  I 1+ C @ TAX-CLASSIFY  LOOP ;',
+           ': _T T-INIT',
+           '  S" A" TAX-ADD C !  _FILL  TAX-CLEAR-ERR',
+           '  DEPTH _D0 !  C @ TAX-ITEMS NIP ." n=" .',
+           '  DEPTH _D0 @ - ." left=" .  TAX-ERR @ ." err=" . ;',
+           '_T'],
+          "n=256 left=0 err=2 ")
+    check("256 items fit",
+          ['VARIABLE C  VARIABLE _D0',
+           ': _FILL  256 0 DO  I 1+ C @ TAX-CLASSIFY  LOOP ;',
+           ': _T T-INIT',
+           '  S" A" TAX-ADD C !  _FILL  TAX-CLEAR-ERR',
+           '  DEPTH _D0 !  C @ TAX-ITEMS NIP ." n=" .',
+           '  DEPTH _D0 @ - ." left=" .  TAX-ERR @ ." err=" . ;',
+           '_T'],
+          "n=256 left=0 err=0 ")
+
+
 # ── TAX-CATEGORIES (item → concepts) ──
 
 def test_tax_categories_of_an_item():

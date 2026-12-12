@@ -150,7 +150,8 @@ VARIABLE _TAX-T1   VARIABLE _TAX-T2   VARIABLE _TAX-T3
 VARIABLE _TAX-T4   VARIABLE _TAX-T5   VARIABLE _TAX-T6
 
 \ Static result buffer for returning arrays of pointers.
-\ Up to 256 results can be returned from queries.
+\ Up to 256 results can be returned from queries; a query with more
+\ keeps the first 256 and fails with TAX-E-FULL.
 256 CONSTANT _TAX-RBUF-MAX
 CREATE _TAX-RBUF  _TAX-RBUF-MAX 8 * ALLOT
 VARIABLE _TAX-RPOS     \ current write position in result buffer
@@ -160,6 +161,8 @@ VARIABLE _TAX-RPOS     \ current write position in result buffer
     _TAX-RPOS @ _TAX-RBUF-MAX < IF
         _TAX-RBUF  _TAX-RPOS @ 8 * +  !
         1 _TAX-RPOS +!
+    ELSE
+        DROP  TAX-E-FULL TAX-FAIL     \ buffer full: the result is cut short
     THEN ;
 : _TAX-RBUF-RESULT ( -- addr n )  _TAX-RBUF  _TAX-RPOS @ ;
 
@@ -756,7 +759,7 @@ VARIABLE _TXN-AR
 \ TAX-FILTER-FACET ( mask -- addr n )
 \   Return all concepts whose facet-bits AND mask = mask.
 \   Walks entire concept pool.
-: TAX-FILTER-FACET  ( mask -- )
+: TAX-FILTER-FACET  ( mask -- addr n )
     _TAX-RBUF-RESET
     _TAX-T1 !     \ T1=mask
     \ Walk allocated concept pool by scanning for non-zero IDs
