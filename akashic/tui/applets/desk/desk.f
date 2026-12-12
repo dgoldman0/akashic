@@ -392,10 +392,12 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-POLICY-STATUS
 \ loading it went, and the residents it named that Desk runs.
 _DESK-CURRENT-STATE PRECVFS-SIZE CMP-FIELD: _DESK-PRACTICE-MANIFEST
 _DESK-CURRENT-STATE CMP-CELL: _DESK-MANIFEST-STATUS
-\ The binding record the head pins (runtime/vfs-practice-binding.f), and
-\ how loading it went: PRECVFS-S-NONE when the head binds nothing.
+\ The binding record the head pins (runtime/vfs-practice-binding.f), how
+\ loading it went (PRECVFS-S-NONE when the head binds nothing), and how
+\ the activation took its places (PACT-BIND).
 _DESK-CURRENT-STATE PRECVFS-SIZE CMP-FIELD: _DESK-PRACTICE-BINDINGS
 _DESK-CURRENT-STATE CMP-CELL: _DESK-BINDINGS-STATUS
+_DESK-CURRENT-STATE CMP-CELL: _DESK-BIND-STATUS
 _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
 \ How many residents the manifest names, which should run, did not open:
 \ memory refused one, its OPEN refused, or the registry refused an export.
@@ -592,19 +594,30 @@ VARIABLE _DXIO-RESET-STATUS
         0
     THEN ;
 
-\ Whether the head names a binding record that Desk could not load.
+\ Whether the head names a binding record that Desk could not load, or
+\ the activation could not take its places, or a place it binds cannot be
+\ used now or had its folder made again.
 : _DESK-BINDINGS-LOST?  ( -- flag )
-    _DESK-BINDINGS-STATUS @ DUP PRECVFS-S-OK <> SWAP PRECVFS-S-NONE <> AND ;
+    _DESK-BINDINGS-STATUS @ DUP PRECVFS-S-OK <> SWAP PRECVFS-S-NONE <> AND
+    _DESK-BIND-STATUS @ PACT-S-OK <> OR
+    _DESK-PRACTICE-ACTIVATION PACT-BINDINGS-SHORT 0<> OR ;
 
-\ Loads the binding record the active head pins, beside its manifest.
+\ Loads the binding record the active head pins, beside its manifest,
+\ and takes the places it binds into the activation, so every instance
+\ Desk makes after it is given those the Practice grants its component.
 : _DESK-BINDINGS-LOAD  ( -- )
+    _DESK-PRACTICE-ACTIVATION PACT-UNBIND
     PRECVFS-S-NONE _DESK-BINDINGS-STATUS !
+    PACT-S-OK _DESK-BIND-STATUS !
     DESK-PRACTICE ?DUP 0= IF EXIT THEN
     _DESK-PRACTICE-ACTIVATION PACT-STORE PHEADVFS.PLACE @
         _DESK-PRACTICE-BINDINGS PBNDVFS-INIT
     ?DUP IF _DESK-BINDINGS-STATUS ! DROP EXIT THEN
     PHEAD.BINDING-ROOT _DESK-PRACTICE-BINDINGS PRECVFS-LOAD
-        _DESK-BINDINGS-STATUS ! ;
+        _DESK-BINDINGS-STATUS !
+    DESK-PRACTICE-BINDINGS ?DUP IF
+        _DESK-PRACTICE-ACTIVATION PACT-BIND _DESK-BIND-STATUS !
+    THEN ;
 
 \ Desk's own stores keep each component's records in that component's
 \ home (PACT-STORE-PLACES), the folder its own instances are given: the
@@ -4219,6 +4232,7 @@ VARIABLE _DSD-IOR
     _DESK-INTEROP-FINI ;
 
 : _DSD-PRACTICE-FINI  ( -- )
+    _DESK-PRACTICE-ACTIVATION PACT-UNBIND
     _DESK-PRACTICE-POLICY PRECVFS-CLOSE
     _DESK-PRACTICE-MANIFEST PRECVFS-CLOSE
     _DESK-PRACTICE-BINDINGS PRECVFS-CLOSE

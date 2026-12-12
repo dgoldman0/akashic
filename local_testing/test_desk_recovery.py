@@ -13,7 +13,8 @@ the Agent's does.  It checks that neither opened, then opens the reader as
 the launcher would (DESK-TRY-LAUNCH) and finds it over read-only places,
 that a launch of the second applet is refused with DESK-LAUNCH-E-RECOVERY,
 that the applet catalog is read-only, that Desk lends no authority service
-and opens no broker, and that its teardown returns the stack depth, heap
+and opens no broker, that it holds no binding record and its activation
+binds no place, and that its teardown returns the stack depth, heap
 and extended memory it found.  Machine trust
 is composed first, as a boot composition composes it, since KDOS keeps the
 global root set for the boot.
@@ -117,6 +118,10 @@ VARIABLE _dr-ior
     PLACES-DEFAULT _dr-read-only? 3 _dr-check
     \ With no manifest, no lens opened, and none counts as short.
     DESK-PRACTICE-MANIFEST 0= 16 _dr-check
+    \ With no head there is no binding record, and the activation binds
+    \ no place.
+    DESK-PRACTICE-BINDINGS 0= 23 _dr-check
+    _DESK-PRACTICE-ACTIVATION PACT-BINDINGS 0= 24 _dr-check
     DESK-SLOT-COUNT 0= 17 _dr-check
     _DESK-LENSES-SHORT @ 0= 18 _dr-check
     \ Opened as the launcher opens it, the reader starts, over places that

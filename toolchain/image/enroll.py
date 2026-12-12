@@ -9,9 +9,10 @@ MegaPad's simulator, as the token-recording boot boots the image: the
 closure of runtime/practice-enroll.f and the same place declarations the
 image's own boot makes, with the description in its boot script byte for
 byte.  It reports the system volume too when the image has one, unattached,
-so the guest refuses a bound place only on a volume the image lacks.  That boot runs PRACTICE-ENROLL over the default place set and prints
-one outcome line, which the build reads; a refusal fails the build with the
-guest's reason.  A user volume the build keeps goes through the same boot in
+so the guest refuses a bound place only on a volume the image lacks.  That
+boot runs PRACTICE-ENROLL over the default place set and prints one outcome
+line, which the build reads; a refusal fails the build with the guest's
+reason.  A user volume the build keeps goes through the same boot in
 its update form, PRACTICE-REENROLL, which writes nothing while the head pins
 the description's digest and the records the description reads into, and
 otherwise publishes the head's next revision of the same identity.

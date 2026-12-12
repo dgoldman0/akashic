@@ -285,6 +285,26 @@ VARIABLE _PBQ-RECORD
     R> QLOC-EXACT! ;
 
 \ =====================================================================
+\  A binding's state in an activation
+\ =====================================================================
+\  What an activation keeps for each place binding when it takes the
+\  record's places in (runtime/practice-activation.f, PACT-BIND): the
+\  place it holds, or 0 when the binding is unavailable; the reason the
+\  place cannot be used, or 0; and flags.
+
+ 0 CONSTANT _PBZ-PLACE
+ 8 CONSTANT _PBZ-STATUS
+16 CONSTANT _PBZ-FLAGS
+24 CONSTANT PBND-STATE-SIZE
+
+1 CONSTANT PBND-STATE-F-MADE     \ its missing folder was made again, empty
+2 CONSTANT PBND-STATE-F-BOOT     \ it names a place the boot declared
+
+: PBND-STATE.PLACE   ( state -- a ) _PBZ-PLACE + ;
+: PBND-STATE.STATUS  ( state -- a ) _PBZ-STATUS + ;
+: PBND-STATE.FLAGS   ( state -- a ) _PBZ-FLAGS + ;
+
+\ =====================================================================
 \  Checking a record
 \ =====================================================================
 

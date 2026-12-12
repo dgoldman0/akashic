@@ -102,7 +102,9 @@ default list of readers and writers that each place binding may replace with
 its own. A binding grants nothing by being there, and a component's
 declared needs grant nothing on a bound place. A head whose binding root is
 zero binds nothing. Desk loads the record beside the policy and the
-manifest and says when the head names one it cannot load. The three
+manifest, and the activation takes the places it binds, so each component
+is given those the Practice grants it; Desk says when the head names a
+record it cannot load or a bound place cannot be used. The three
 records' slots are stores of `runtime/vfs-practice-record.f`, bound to each
 record's kind.
 

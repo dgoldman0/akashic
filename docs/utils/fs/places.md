@@ -63,9 +63,12 @@ the component asks. Where the home is the documents place too, as the linked
 build's one place and the test sets' are, components share it, since a folder
 per component would sit among a person's documents. The set lasts until Desk
 releases the instance (`PACT-PLACES-RELEASE`) or the activation ends, and
-it is narrowed with the activation's set. A Practice's own choice of
-places for each applet (Part 5b of the release plan) belongs in the same
-word. Desk names no applet. The context field `CTX.PLACES` holds the
+it is narrowed with the activation's set. The places a Practice binds reach
+an instance through the same word: the activation takes them in when Desk
+loads the Practice's binding record (`PACT-BIND`), and the instance is given
+those the Practice grants its component, at the access the grant says,
+whatever the component's needs ([practice-binding.md](../../runtime/practice-binding.md)).
+Desk names no applet. The context field `CTX.PLACES` holds the
 activation's set. Desk's own stores keep each component's records in that
 component's home: `PACT-STORE-PLACES` gives Desk a set of its own for each
 component whose records it keeps, with the home that component's
@@ -146,6 +149,7 @@ PVOL-SAFE-WHY!  ( xt volume -- )                  xt: ( vfs -- c-addr u )
 PLACES-SAFE-WHY ( -- c-addr u volume | 0 0 0 )
 PLACES-DECLARE  ( name-a name-u folder-a folder-u access volume -- decl ior )
 PLACE-FOLDER-VALID? ( folder-a folder-u -- flag )  the folder rule it applies
+PLACES-DECLARE-SAME ( name-a name-u folder-a folder-u access volume -- decl ior )
 PLACE-LABEL!    ( label-a label-u decl -- ior )
 PLACE-REQUIRED! ( flag decl -- )
 PLACES-CHECK    ( -- decl ior )
@@ -156,13 +160,25 @@ PLSET-GRANT-IN  ( access sub-a sub-u place set -- place' ior )
 PLSET-HOME!  PLSET-ORIGIN!  PLSET-DOCUMENTS!   ( place set -- )
 PLSET-READ-ONLY!  ( set -- )
 PLSET-DERIVE    ( needs folder-a folder-u set -- set' ior )
+PLACE-DECL      ( place -- decl | 0 )
+PLACE-FOLDER-MAKE ( place -- ior )
 PLACES-DEFAULT! ( set -- )
 PLACES-DEFAULT  ( -- set | 0 )
 ```
 
 The access is `PLACE-READ-ONLY` or `PLACE-WRITABLE`. A declared volume is
 unavailable until `PVOL-ATTACH`; `PVOL-REFUSE` records why a mount
-failed, and `PVOL-DETACH` returns a volume to missing. The module that
+failed, and `PVOL-DETACH` returns a volume to missing. A declaration lasts
+the boot, and no word removes one: `PLACES-DECLARE-SAME` answers the
+declaration of a name that is there over the same folder of the same volume
+with the same access, and refuses one declared otherwise, so a holder that
+declares its places each time it starts, as a Practice's activation does its
+bound places, finds its own again. `PLACE-DECL` gives the declaration a
+place grants. `PLACE-FOLDER-MAKE` makes a place's own folder when it is
+missing, each folder of its path from the volume's root in turn, for a
+holder that may change the place on an attached volume; a Practice's
+activation makes a bound folder removed from outside the machine again this
+way, empty. The module that
 mounts a volume may give it a settle word with `PVOL-SETTLE!`, which makes
 every completed change durable and leaves nothing for the next mount to
 replay; `PLACES-SETTLE` runs each attached volume's, all of them whatever

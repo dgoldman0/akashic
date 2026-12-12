@@ -330,6 +330,23 @@ VARIABLE _PDC-D
     _PL-CHANGED
     _PDC-D @ 0 ;
 
+\ PLACES-DECLARE-SAME ( name-a name-u folder-a folder-u access volume -- decl ior )
+\   The declaration of NAME when one is there over the same FOLDER of the
+\   same VOLUME with the same ACCESS, else as PLACES-DECLARE declares it;
+\   VFS-E-EXISTS when NAME is declared otherwise.  A declaration lasts the
+\   boot, so a holder that declares its places each time it starts, as a
+\   Practice's activation does its bound places, finds its own again.
+: PLACES-DECLARE-SAME  ( name-a name-u folder-a folder-u access volume -- decl ior )
+    _PDC-VOL ! _PDC-ACCESS ! _PDC-FU ! _PDC-FA ! _PDC-NU ! _PDC-NA !
+    _PDC-NA @ _PDC-NU @ _PL-DECL-FIND ?DUP IF
+        DUP _PD.VOLUME @ _PDC-VOL @ =
+        OVER _PD.ACCESS @ _PDC-ACCESS @ = AND
+        OVER _PD-FOLDER _PDC-FA @ _PDC-FU @ STR-STR= AND IF 0 EXIT THEN
+        DROP 0 VFS-E-EXISTS EXIT
+    THEN
+    _PDC-NA @ _PDC-NU @ _PDC-FA @ _PDC-FU @ _PDC-ACCESS @ _PDC-VOL @
+    PLACES-DECLARE ;
+
 \ PLACE-LABEL! ( label-a label-u decl -- ior )
 \   What a person reads for the place.  Without one it is the name.
 : PLACE-LABEL!  ( label-a label-u decl -- ior )
@@ -550,6 +567,10 @@ VARIABLE _PGI-U
 : PLSET-REVISION  ( set -- n )  _PS.CHANGES @ _PL-CHANGES @ + ;
 
 : PLACE-NAME  ( place -- a u )  _PG.DECL @ _PD-NAME ;
+
+\ PLACE-DECL ( place -- decl | 0 )   The declaration the place grants.
+: PLACE-DECL  ( place -- decl | 0 )
+    DUP _PLACE? IF _PG.DECL @ ELSE DROP 0 THEN ;
 
 : PLACE-LABEL  ( place -- a u )
     _PG.DECL @ DUP _PD.LABEL-A @ ?DUP IF
@@ -906,6 +927,58 @@ VARIABLE _PLS-NA   VARIABLE _PLS-NU     \ and its final name
 \ PLACE-MKDIR ( path-a path-u place -- ior )   Create a folder.
 : PLACE-MKDIR  ( path-a path-u place -- ior )
     ['] _PL-MKDIR VFS-TRANSACTION ;
+
+VARIABLE _PFM-P
+VARIABLE _PFM-A
+VARIABLE _PFM-U
+VARIABLE _PFM-START          \ where the next name of the path starts
+VARIABLE _PFM-DIR            \ the folder made or found so far
+
+: _PFM-MKDIR-BODY  ( name-a name-u -- ior ) _PLB-V @ VFS-MKDIR ;
+
+\ The folder the path's first END bytes name, found, or made in the one
+\ before it, in _PFM-DIR.
+: _PFM-STEP  ( end -- ior )
+    _PFM-A @ OVER _PLB-V @ VFS-RESOLVE ?DUP IF
+        NIP DUP IN.TYPE @ VFS-T-DIR <> IF DROP VFS-E-NOTDIR EXIT THEN
+        _PFM-DIR ! 0 EXIT
+    THEN
+    _PFM-A @ _PFM-START @ + OVER _PFM-START @ -
+    _PFM-DIR @ ['] _PFM-MKDIR-BODY _PL-IN ?DUP IF NIP EXIT THEN
+    _PFM-A @ SWAP _PLB-V @ VFS-RESOLVE DUP 0= IF DROP VFS-E-IO EXIT THEN
+    _PFM-DIR ! 0 ;
+
+\ Makes the place's folder on its volume, each folder of its path in
+\ turn, keeping those that are there.
+: _PL-FOLDER-MAKE  ( place -- ior )
+    DUP _PFM-P !
+    PLACE-VFS DUP 0= IF DROP _PFM-P @ PLACE-STATUS EXIT THEN _PLB-V !
+    _PFM-P @ PLACE-WRITABLE? 0= IF VFS-E-READONLY EXIT THEN
+    _PLB-V @ V.ROOT @ _PFM-DIR !
+    _PFM-P @ _PG-FOLDER _PFM-U ! _PFM-A !
+    1 _PFM-START !
+    _PFM-U @ 1+ 1 ?DO
+        I _PFM-U @ = IF -1 ELSE _PFM-A @ I + C@ [CHAR] / = THEN IF
+            I _PFM-START @ > IF
+                I _PFM-STEP ?DUP IF UNLOOP EXIT THEN
+            THEN
+            I 1+ _PFM-START !
+        THEN
+    LOOP
+    0 ;
+
+\ PLACE-FOLDER-MAKE ( place -- ior )
+\   Make the place's own folder when it is missing, each folder of its
+\   path from the volume's root in turn, as a folder removed from outside
+\   the machine is made again, empty.  0 when the folder is there or was
+\   made; the place's status when its volume is missing or its mount was
+\   refused; VFS-E-READONLY when the holder cannot change the place.
+: PLACE-FOLDER-MAKE  ( place -- ior )
+    DUP _PLACE? 0= IF DROP VFS-E-INVALID EXIT THEN
+    DUP PLACE-STATUS DUP 0= IF NIP EXIT THEN
+    VFS-IOR-REASON VFS-R-NOENT <> IF PLACE-STATUS EXIT THEN
+    ['] _PL-FOLDER-MAKE VFS-TRANSACTION ?DUP IF EXIT THEN
+    _PFM-P @ PLACE-STATUS ;
 
 VARIABLE _PLR-IN
 

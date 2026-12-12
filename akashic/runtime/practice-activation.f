@@ -19,8 +19,18 @@
 \  a set with that same home for stores that keep a component's records
 \  on its behalf, as Desk's own stores do.  Ownership of a file
 \  follows from these grants
-\  (docs/utils/fs/places.md, "Who may write a file"), and a Practice's
-\  own choice of places per component belongs in the same word.
+\  (docs/utils/fs/places.md, "Who may write a file").
+\
+\  PACT-BIND takes the places the Practice's binding record binds
+\  (runtime/practice-binding.f) into the activation: each is declared, or
+\  found declared the same way, and held at its ceiling, read-only in a
+\  read-only Practice; a writable folder removed from outside the
+\  machine is made again, empty.  PACT-PLACES then gives an instance the
+\  bound places the Practice's grants give its component, never more:
+\  its declared needs grant nothing on a bound place.  A binding that
+\  names one of the places the boot declared gives it the Practice's name
+\  and roles, and who reads and writes it stays as needs say.  The place
+\  with the documents role is where the instance's documents go.
 \
 \  The validator declares its trust level explicitly.  The built-in
 \  validator is structural only: CRC plus PHEAD-VALID? is not authentication.
@@ -36,6 +46,7 @@ PROVIDED akashic-runtime-pact
 REQUIRE context.f
 REQUIRE instance.f
 REQUIRE vfs-practice-head.f
+REQUIRE practice-binding.f
 REQUIRE ../utils/fs/places.f
 
 1414548289 CONSTANT PACT-MAGIC       \ "AKPT"
@@ -73,7 +84,10 @@ REQUIRE ../utils/fs/places.f
 112 CONSTANT _PACT-REJECTED-GENERATION
 120 CONSTANT _PACT-FLAGS
 128 CONSTANT _PACT-GRANTS
-136 CONSTANT _PACT-HEAD
+136 CONSTANT _PACT-BINDINGS
+144 CONSTANT _PACT-BOUND
+152 CONSTANT _PACT-BOUND-STATE
+160 CONSTANT _PACT-HEAD
 _PACT-HEAD PHEAD-SIZE + CONSTANT _PACT-REJECTED-HEAD
 _PACT-REJECTED-HEAD PHEAD-SIZE + CONSTANT _PACT-STORE
 _PACT-STORE PHEADVFS-SIZE + CONSTANT PACT-SIZE
@@ -95,6 +109,12 @@ _PACT-STORE PHEADVFS-SIZE + CONSTANT PACT-SIZE
 : PACT.REJECTED-GENERATION  ( pact -- a ) _PACT-REJECTED-GENERATION + ;
 : PACT.FLAGS                ( pact -- a ) _PACT-FLAGS + ;
 : _PACT.GRANTS              ( pact -- a ) _PACT-GRANTS + ;
+\ The binding record PACT-BIND took, which its caller keeps; the set of
+\ the bound places the activation holds itself; and each place binding's
+\ state.
+: _PACT.BINDINGS            ( pact -- a ) _PACT-BINDINGS + ;
+: _PACT.BOUND               ( pact -- a ) _PACT-BOUND + ;
+: _PACT.BOUND-STATE         ( pact -- a ) _PACT-BOUND-STATE + ;
 : PACT-HEAD                 ( pact -- head ) _PACT-HEAD + ;
 : PACT-REJECTED-HEAD        ( pact -- head ) _PACT-REJECTED-HEAD + ;
 : PACT-STORE                ( pact -- store ) _PACT-STORE + ;
@@ -182,9 +202,24 @@ VARIABLE _PACT-VS-PACT
         DUP _PAG.SET @ PLSET-FREE  FREE
     REPEAT ;
 
+\ The activation keeps a state for each place binding
+\ (runtime/practice-binding.f, PBND-STATE-*): its own grant of the place
+\ or the boot's place the binding names, or 0; why it cannot be used; and
+\ flags.
+
+\ PACT-UNBIND ( pact -- )
+\   Drop the bound places PACT-BIND took and their state, which a caller
+\   does before it frees the binding record it gave; instances keep the
+\   sets they were given.
+: PACT-UNBIND  ( pact -- )
+    DUP _PACT.BOUND @ ?DUP IF PLSET-FREE THEN 0 OVER _PACT.BOUND !
+    DUP _PACT.BOUND-STATE @ ?DUP IF FREE THEN 0 OVER _PACT.BOUND-STATE !
+    0 SWAP _PACT.BINDINGS ! ;
+
 : PACT-DEACTIVATE  ( pact -- )
     DUP 0= IF DROP EXIT THEN
     DUP _PACT-GRANTS-FREE
+    DUP PACT-UNBIND
     DUP PACT.CONTEXT @ ?DUP IF CTX-FREE THEN
     0 OVER PACT.CONTEXT !
     0 OVER PACT.PLACES !
@@ -340,13 +375,83 @@ VARIABLE _PPL-PACT
     ELSE DROP 0 0 THEN
     R> _PACT-ID-FOLDER ;
 
+\ The state of place binding INDEX.
+: _PACT-BOUND-STATE  ( index pact -- state )
+    _PACT.BOUND-STATE @ SWAP PBND-STATE-SIZE * + ;
+
+\ The binding record PACT-BIND took, or 0.
+: PACT-BINDINGS  ( pact -- record | 0 ) _PACT.BINDINGS @ ;
+
+\ The state of place binding INDEX of the record PACT-BIND took: the
+\ place, or 0 when the binding is unavailable; its status, 0 or why the
+\ place cannot be used; and its flags, PBND-STATE-F-*.
+: PACT-BOUND  ( index pact -- place status flags )
+    _PACT-BOUND-STATE DUP PBND-STATE.PLACE @ OVER PBND-STATE.STATUS @
+    ROT PBND-STATE.FLAGS @ ;
+
+\ How many places the Practice binds that cannot be used now, or whose
+\ folder was missing and made again: what Desk says when it is not 0.
+: PACT-BINDINGS-SHORT  ( pact -- n )
+    DUP PACT-BINDINGS 0= IF DROP 0 EXIT THEN
+    0 PBND-PLACES 2 PICK PACT-BINDINGS PBND-COUNT 0 ?DO
+        I 2 PICK _PACT-BOUND-STATE
+        DUP PBND-STATE.PLACE @ 0= OVER PBND-STATE.STATUS @ 0<> OR
+        SWAP PBND-STATE.FLAGS @ PBND-STATE-F-MADE AND 0<> OR IF 1+ THEN
+    LOOP
+    NIP ;
+
+VARIABLE _PBG-SET
+VARIABLE _PBG-I
+
+\ The id of the instance's component, or 0 0.
+: _PACT-COMPONENT$  ( instance -- a u )
+    CINST-DESC DUP COMP-DESC-VALID? IF
+        DUP COMP.ID-A @ SWAP COMP.ID-U @
+    ELSE DROP 0 0 THEN ;
+
+\ Grants _PBG-SET bound place _PBG-I, held in STATE, at the access the
+\ Practice gives the instance's component there, never wider than the
+\ activation holds it.
+: _PACT-GIVE  ( state -- ior )
+    _PPL-INST @ _PACT-COMPONENT$ DUP 0= IF 2DROP DROP 0 EXIT THEN
+    _PBG-I @ _PPL-PACT @ PACT-BINDINGS PBND-ACCESS    ( state access )
+    DUP 0< IF 2DROP 0 EXIT THEN
+    OVER PBND-STATE.PLACE @ PLACE-WRITABLE? 0= IF DROP PLACE-READ-ONLY THEN
+    SWAP PBND-STATE.PLACE @ PLACE-DECL _PBG-SET @ PLSET-GRANT NIP ;
+
+\ Marks the place of _PBG-SET that the Practice gives the documents role
+\ as the set's documents place, when the set holds it.
+: _PACT-MARK-DOCUMENTS  ( -- )
+    PBND-ROLE-DOCUMENTS$ 0 _PPL-PACT @ PACT-BINDINGS PBND-ROLE-NEXT DROP
+    SWAP PBND-PLACES <> IF DROP EXIT THEN
+    PBND-PLACES _PPL-PACT @ PACT-BINDINGS PBND-NAME$ _PBG-SET @ PLSET-FIND
+    ?DUP IF _PBG-SET @ PLSET-DOCUMENTS! THEN ;
+
+\ Grants SET the bound places the Practice gives the instance
+\ _PPL-INST's component, each at the access its grants say, and marks
+\ the documents place.  The boot's own places, which a binding may name,
+\ came from the needs already.
+: _PACT-BOUND-GIVE  ( set -- ior )
+    _PBG-SET !
+    _PPL-PACT @ PACT-BINDINGS 0= IF 0 EXIT THEN
+    PBND-PLACES _PPL-PACT @ PACT-BINDINGS PBND-COUNT 0 ?DO
+        I _PPL-PACT @ _PACT-BOUND-STATE
+        DUP PBND-STATE.PLACE @ 0<> OVER PBND-STATE.FLAGS @ PBND-STATE-F-BOOT AND 0= AND IF
+            I _PBG-I ! _PACT-GIVE ?DUP IF UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    _PACT-MARK-DOCUMENTS 0 ;
+
 \ PACT-PLACES ( instance pact -- set | 0 )
 \   The place set the runtime instance INSTANCE works in under this
 \   activation: the part of the activation's set its component's
-\   descriptor says it needs, made the first time the instance asks and
-\   kept for it until PACT-PLACES-RELEASE or the activation ends.  0
-\   when the activation is not active, for no instance, or when the set
-\   cannot be made.
+\   descriptor says it needs, and the bound places the Practice gives its
+\   component, made the first time the instance asks and kept for it
+\   until PACT-PLACES-RELEASE or the activation ends.  0 when the
+\   activation is not active, for no instance, or when the set cannot be
+\   made.
 : PACT-PLACES  ( instance pact -- set | 0 )
     DUP PACT-ACTIVE? 0= IF 2DROP 0 EXIT THEN
     _PPL-PACT ! DUP _PPL-INST ! 0= IF 0 EXIT THEN
@@ -356,6 +461,7 @@ VARIABLE _PPL-PACT
     _PPL-INST @ _PACT-NEEDS _PPL-INST @ _PPL-PACT @ _PACT-HOME-FOLDER
     _PPL-PACT @ PACT.PLACES @ PLSET-DERIVE
     IF DROP 0 EXIT THEN                                ( set )
+    DUP _PACT-BOUND-GIVE IF PLSET-FREE 0 EXIT THEN
     _PAG-SIZE ALLOCATE IF DROP PLSET-FREE 0 EXIT THEN  ( set grant )
     TUCK _PAG.SET !
     _PPL-INST @ CINST.ID @ OVER _PAG.ID !
@@ -396,3 +502,76 @@ VARIABLE _PPR-ID
         @ _PAG.NEXT
     REPEAT
     DROP ;
+
+VARIABLE _PBI-PACT
+VARIABLE _PBI-RECORD
+VARIABLE _PBI-I
+VARIABLE _PBI-STATE
+VARIABLE _PBI-ENTRY
+VARIABLE _PBI-DECL
+
+: _PBI-STR  ( field -- a u ) _PBI-RECORD @ PBND-STR ;
+: _PBI-STATUS!  ( ior -- ) _PBI-STATE @ PBND-STATE.STATUS ! ;
+
+\ Takes place binding _PBI-I of _PBI-RECORD into _PBI-PACT's activation.
+: _PACT-BIND-PLACE  ( -- )
+    _PBI-I @ _PBI-PACT @ _PACT-BOUND-STATE _PBI-STATE !
+    _PBI-I @ PBND-PLACES _PBI-RECORD @ PBND-ENTRY _PBI-ENTRY !
+    _PBI-ENTRY @ PBND-P.VOLUME _PBI-STR PLACES-VOLUME ?DUP IF
+        _PBI-STATUS! DROP EXIT
+    THEN
+    >R _PBI-ENTRY @ PBND-E.NAME _PBI-STR _PBI-ENTRY @ PBND-P.FOLDER _PBI-STR
+    _PBI-ENTRY @ PBND-P.ACCESS @ R> PLACES-DECLARE-SAME ?DUP IF
+        _PBI-STATUS! DROP EXIT
+    THEN
+    DUP _PBI-DECL !
+    _PBI-ENTRY @ PBND-E.LABEL _PBI-STR ROT PLACE-LABEL! DROP
+    \ A place the boot declared, which the activation's set holds: the
+    \ binding names it, and its holders stay as their needs say.
+    _PBI-ENTRY @ PBND-E.NAME _PBI-STR _PBI-PACT @ PACT.PLACES @ PLSET-FIND
+    ?DUP IF
+        DUP _PBI-STATE @ PBND-STATE.PLACE !
+        PBND-STATE-F-BOOT _PBI-STATE @ PBND-STATE.FLAGS !
+        PLACE-STATUS _PBI-STATUS! EXIT
+    THEN
+    _PBI-ENTRY @ PBND-P.ACCESS @
+    _PBI-PACT @ PACT-READONLY? IF DROP PLACE-READ-ONLY THEN
+    _PBI-DECL @ _PBI-PACT @ _PACT.BOUND @ PLSET-GRANT ?DUP IF
+        _PBI-STATUS! DROP EXIT
+    THEN
+    DUP _PBI-STATE @ PBND-STATE.PLACE !
+    \ A writable folder removed from outside the machine is made again,
+    \ empty, where its volume can be changed.
+    DUP PLACE-STATUS VFS-IOR-REASON VFS-R-NOENT = IF
+        DUP PLACE-FOLDER-MAKE 0= IF
+            PBND-STATE-F-MADE _PBI-STATE @ PBND-STATE.FLAGS !
+        THEN
+    THEN
+    PLACE-STATUS _PBI-STATUS! ;
+
+\ PACT-BIND ( record pact -- status )
+\   Takes into the active activation the places the binding record
+\   RECORD binds, which its caller keeps for the activation: each is
+\   declared over its volume's folder, or found declared the same way,
+\   and held at its ceiling, read-only in a read-only Practice.  A place
+\   whose volume is missing, or whose folder is absent, stays held and
+\   says why; a writable folder missing on an attached, writable volume
+\   is made again, empty.  A name declared otherwise leaves the binding
+\   unavailable.  PACT-S-INVALID in recovery and for an inactive
+\   activation; PACT-S-NOMEM when the state cannot be held.
+: PACT-BIND  ( record pact -- status )
+    DUP PACT-ACTIVE? 0= IF 2DROP PACT-S-INVALID EXIT THEN
+    DUP PACT-RECOVERY? IF 2DROP PACT-S-INVALID EXIT THEN
+    OVER 0= IF 2DROP PACT-S-INVALID EXIT THEN
+    _PBI-PACT ! _PBI-RECORD !
+    _PBI-PACT @ PACT-UNBIND
+    PLSET-NEW IF DROP PACT-S-NOMEM EXIT THEN _PBI-PACT @ _PACT.BOUND !
+    PBND-PLACES _PBI-RECORD @ PBND-COUNT PBND-STATE-SIZE * ?DUP IF
+        DUP ALLOCATE IF 2DROP _PBI-PACT @ PACT-UNBIND PACT-S-NOMEM EXIT THEN
+        TUCK SWAP 0 FILL _PBI-PACT @ _PACT.BOUND-STATE !
+    THEN
+    _PBI-RECORD @ _PBI-PACT @ _PACT.BINDINGS !
+    PBND-PLACES _PBI-RECORD @ PBND-COUNT 0 ?DO
+        I _PBI-I ! _PACT-BIND-PLACE
+    LOOP
+    PACT-S-OK ;

@@ -229,9 +229,10 @@ cell before the row's edge. Desk's own warnings about the Practice come
 first: `[Practice: recovery]` or `[Practice: fallback]` while the Practice
 is in recovery or fallback, `[Practice: policy]`, `[Practice: manifest]`
 or `[Practice: binding]` when the policy, the manifest or the binding record
-the head pins is missing or damaged, `[Practice: resident]` when a resident
-that should run did not open, and `[Practice: lens]` when an entry lens did
-not open. Otherwise the field is
+the head pins is missing or damaged, `[Practice: binding]` too when a place
+the Practice binds cannot be used or its folder was missing and made again,
+`[Practice: resident]` when a resident that should run did not open, and
+`[Practice: lens]` when an entry lens did not open. Otherwise the field is
 the one the
 [resident](../../../runtime/resident.md) the Practice gives the status role
 publishes, if any: in the development Practice the Agent's, such as
@@ -459,11 +460,19 @@ Beside them Desk loads the binding record the head pins
 name. A head whose binding root is zero binds nothing, and Desk then has
 no record and says nothing. When the head names a record that no slot holds
 whole, Desk has none and the field reads `[Practice: binding]` after the
-manifest's warning. When a resident the manifest names does not open,
+manifest's warning. Before it opens any resident or applet, Desk gives the
+record to the Practice's activation, which takes in the places it binds
+(`PACT-BIND`): every instance Desk then makes is given the bound places the
+Practice grants its component, and the place with the documents role is
+its documents place ([bound places](../../../runtime/practice-binding.md#bound-places-in-the-activation)).
+A bound place that cannot be used, or whose folder was missing and made
+again, empty, also reads `[Practice: binding]`. When a resident the manifest names does not open,
 memory or the resident having refused it, the field reads
 `[Practice: resident]` next, and `[Practice: lens]` after it when an entry
 lens did not open. `local_testing/test_desk_bindings.py` checks the
-binding record Desk loads and the warning when its slot is lost.
+binding record Desk loads, the places its activation takes, what two
+components are given, and the warning when a folder is made again or the
+record's slot is lost.
 
 ## Residents and the services children borrow
 

@@ -133,3 +133,47 @@ the manifest, and keeps it as `DESK-PRACTICE-BINDINGS`. When the head names
 a record that no slot holds whole, Desk has none and its status field reads
 `[Practice: binding]`, after the policy's and the manifest's warnings
 ([desk.md](../tui/applets/desk/desk.md)).
+
+## Bound places in the activation
+
+Desk gives the record to its Practice's activation as soon as it has loaded
+it, before it opens a resident or composes an applet, and the activation
+takes in the places it binds (`PACT-BIND ( record pact -- status )`,
+`runtime/practice-activation.f`). For each place binding it finds the
+volume by its name, declares the place over the folder at its ceiling, or
+finds it declared that way already (`PLACES-DECLARE-SAME`), labels it, and
+holds it at that access, read-only in a read-only Practice. A binding that
+names one of the places the boot declared and the activation's set holds,
+as every development image's documents binding does, names the boot's
+place; who reads and who writes it stays as the holders' needs say, since
+the boot's own places keep their grants by need.
+
+| A place binding's state | What the activation does | What a person sees |
+|---|---|---|
+| The folder is there on an attached volume | holds the place | nothing |
+| The folder is missing, the volume attached and the place writable | makes the folder again, empty (`PBND-STATE-F-MADE`) | `[Practice: binding]` |
+| The volume is missing or its mount refused, or a read-only folder is absent | holds the place with its status, so a holder given it sees why and every call through it fails | `[Practice: binding]` |
+| The name is declared otherwise | the binding is unavailable and no set holds it | `[Practice: binding]` |
+| Recovery | binds nothing: there is no head and so no record | `[Practice: recovery]` |
+
+`PACT-BOUND ( index pact -- place status flags )` gives a place binding's
+state: the place, or 0 when the binding is unavailable; the reason it
+cannot be used, or 0; and `PBND-STATE-F-MADE` and `PBND-STATE-F-BOOT`.
+`PACT-BINDINGS-SHORT ( pact -- n )` counts the place bindings that cannot be
+used or whose folder was made again, which Desk shows as
+`[Practice: binding]`. `PACT-UNBIND` drops the bound places before the
+record is freed, and the activation's end drops them too; declarations last
+the boot, so the next activation finds its places again.
+
+`PACT-PLACES` then gives an instance the bound places the Practice grants
+its component (`PBND-ACCESS`), each at that access and never wider than the
+activation holds it, after the places its needs give it of the boot's
+places. A component the Practice's lists do not name gets no bound place,
+whatever its needs, and a component whose list names it gets the place
+whatever its needs. The place with the documents role is the instance's
+documents place when its set holds it: where Pad starts an untitled document
+and File Explorer opens. Pad and File Explorer write the boot's documents
+place too, as their needs say; the role chooses where they start. A locator
+naming a bound place, `vfs://<name>/...`, resolves in every set that holds
+it, and File Explorer lists the bound places its set holds as rows of their
+own, with the reason one cannot be used.

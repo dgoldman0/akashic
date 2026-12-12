@@ -523,6 +523,40 @@ def test_a_missing_folder_and_the_required_check():
         READONLY, 0, 0, 0, 0, 0, -1, -1, NOTDIR])
 
 
+def test_a_declaration_is_found_again_the_same_way():
+    # The same name, folder, volume and access answers the declaration
+    # that is there; any of them otherwise is refused.  A new one is made.
+    expect([
+        ': T  S" docs" S" /docs" PLACE-WRITABLE PVA @ PLACES-DECLARE-SAME R. D-DOCS @ = .',
+        '     S" docs" S" /docs" PLACE-READ-ONLY PVA @ PLACES-DECLARE-SAME R. .',
+        '     S" docs" S" /else" PLACE-WRITABLE PVA @ PLACES-DECLARE-SAME R. .',
+        '     S" docs" S" /docs" PLACE-WRITABLE PVB @ PLACES-DECLARE-SAME R. .',
+        '     S" fresh" S" /docs/sub" PLACE-WRITABLE PVA @ PLACES-DECLARE-SAME R. DUP 0<> .',
+        '     S" fresh" S" /docs/sub" PLACE-WRITABLE PVA @ PLACES-DECLARE-SAME R. = .',
+        '     P-DOCS @ PLACE-DECL D-DOCS @ = .  0 PLACE-DECL . ;',
+        'T',
+    ], [0, -1, EXISTS, 0, EXISTS, 0, EXISTS, 0, 0, -1, 0, -1, -1, 0])
+
+
+def test_a_missing_folder_is_made_again():
+    # A writable place whose folder is missing on an attached volume gets
+    # it made, each folder of the path in turn; one that is there is left;
+    # a read-only place, or one whose volume is missing, says why.
+    expect([
+        ': T  S" made" S" /made/deep" PLACE-WRITABLE PVA @ PLACES-DECLARE THROW',
+        '     PLSET-NEW THROW >R PLACE-WRITABLE SWAP R@ PLSET-GRANT THROW',
+        '     DUP PLACE-STATUS R.  DUP PLACE-FOLDER-MAKE R.  DUP PLACE-STATUS R.',
+        '     S" /made/deep" VA @ VFS-RESOLVE 0<> .  PLACE-FOLDER-MAKE R.',
+        '     S" ro" S" /ro/x" PLACE-READ-ONLY PVA @ PLACES-DECLARE THROW',
+        '     PLACE-READ-ONLY SWAP R@ PLSET-GRANT THROW PLACE-FOLDER-MAKE R.',
+        '     S" /ro" VA @ VFS-RESOLVE .',
+        '     S" gone" S" /gone" PLACE-WRITABLE PVB @ PLACES-DECLARE THROW',
+        '     PLACE-WRITABLE SWAP R@ PLSET-GRANT THROW PLACE-FOLDER-MAKE R.',
+        '     R> PLSET-FREE ;',
+        'T',
+    ], [NOENT, 0, 0, -1, 0, READONLY, 0, NOVOLUME])
+
+
 def test_the_revision_moves_with_membership_and_state():
     expect([
         'VARIABLE _REV',
