@@ -178,8 +178,8 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 R>
     ENDCASE ;
 
-\ An entry lens names a component and may name the binding of the
-\ Practice it opens on, which Desk sends it once it opens.
+\ A lens, entry or offered, names a component and may name the binding
+\ of the Practice it opens on, which Desk sends it however it opens.
 : _PEN-KEYS-ENTRY  ( slot -- a u kind )
     CASE
         0 OF S" component" _PEN-K-STRING ENDOF
@@ -187,12 +187,7 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 R>
     ENDCASE ;
 
-\ An offered lens names a component.
-: _PEN-KEYS-OFFER  ( slot -- a u kind )
-    CASE
-        0 OF S" component" _PEN-K-STRING ENDOF
-        >R 0 0 0 R>
-    ENDCASE ;
+: _PEN-KEYS-OFFER  ( slot -- a u kind ) _PEN-KEYS-ENTRY ;
 
 : _PEN-KEYS-RESIDENT  ( slot -- a u kind )
     CASE

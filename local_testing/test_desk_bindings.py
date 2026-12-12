@@ -2,36 +2,40 @@
 """Desk loads the binding record the Practice's head pins and takes its places.
 
 A linked Desk starts over a Practice whose description binds two places and
-a resource: work, a folder of the boot volume, which names its own writer, a
-test component; the documents place of the image's form, which every
+a resource: work, a folder of the boot volume, which names its own writer,
+a test component; the documents place of the image's form, which every
 development image's Practice binds (documents_binding), here the boot
 volume's one place, files; and Daybook's document as the calendar, which
 Daybook's realize word realizes at enrollment (the image holds a module of
 Daybook's package, so its enrollment boot loads Daybook's realize module).
-Enrollment made work's folder, which the build carried onto the image's boot
-volume; the boot removes it, as a folder removed from outside the machine.
-The driver checks, once Desk has started, that Desk holds the binding record
-and its activation took both places: files as the boot's own place, and work
-with its folder made again, so the status field reads [Practice: binding].  An instance of the
-component work names is given work to write and nothing else; one that
-needs the documents place is given files, its documents place, and not
-work.  Two entry lenses open on work: Desk sends the first, whose
-component maps resource.open to a capability of its own, vfs://work/, which
-the capability records once Desk's bus runs; the second maps nothing, and
-Desk counts it with the lenses that did not open.  A third entry lens opens on
-the calendar: Desk sends it the locator Daybook's realize word answered, an
-identity locator of the owner org.akashic.daybook naming the document that
-Daybook's resident names from the Practice's identity.  A lens reads the
-bindings view Desk lends every component: the record and work's state.
-The driver then removes the record's slot from the home, as a damaged
-volume would lose it, has Desk load the records again as its next start
-would, and checks that Desk then holds no binding record and no bound
-place, that the view is empty, that it still says [Practice: binding], and
-that the policy and the manifest are still Desk's.  Desk says work's
-folder in a notice, and the lens that did not open on work in another.
-Desk's teardown returns
-the stack depth, heap and extended memory it found, but for the pages the
-boot volume's cache keeps of the entries the run looked up, which last the
+Enrollment made work's folder, which the build carried onto the image's
+boot volume; the boot removes it, as a folder removed from outside the
+machine.  The driver checks, once Desk has started, that Desk holds the
+binding record and its activation took both places: files as the boot's own
+place, and work with its folder made again, so the status field reads
+[Practice: binding].  An instance of the component work names is given work
+to write and nothing else; one that needs the documents place is given
+files, its documents place, and not work.  Two entry lenses open on work:
+Desk sends the first, whose component maps resource.open to a capability of
+its own, vfs://work/, which the capability records once Desk's bus runs;
+the second maps nothing, and Desk counts it with the lenses that did not
+open.  A third entry lens opens on the calendar: Desk sends it the locator
+Daybook's realize word answered, an identity locator of the owner
+org.akashic.daybook naming the document that Daybook's resident names from
+the Practice's identity.  A lens reads the bindings view Desk lends every
+component: the record and work's state.  However a lens opens it opens on
+its row's binding: an offered lens on work, which the driver opens through
+its catalog row as the launcher opens it, gets vfs://work/ too, and so does
+the first entry lens once the driver has closed it and opened it again,
+while Desk still counts only the lens that maps nothing.  The driver then
+removes the record's slot from the home, as a damaged volume would lose it,
+has Desk load the records again as its next start would, and checks that
+Desk then holds no binding record and no bound place, that the view is
+empty, that it still says [Practice: binding], and that the policy and the
+manifest are still Desk's.  Desk says work's folder in a notice, and the
+lens that did not open on work in another.  Desk's teardown returns the
+stack depth, heap and extended memory it found, but for the pages the boot
+volume's cache keeps of the entries the run looked up, which last the
 mount.  Machine trust is composed first, as a boot composition composes it,
 since KDOS keeps the global root set for the boot.
 """
@@ -64,7 +68,7 @@ volume = "boot"
 folder = "/work"
 access = "writable"
 writers = ["test.desk.bindings.writer"]
-readers = ["test.desk.bindings.lens"]
+readers = ["test.desk.bindings.lens", "test.desk.bindings.offered"]
 
 [[practice.entry]]
 component = "test.desk.bindings.lens"
@@ -72,6 +76,10 @@ binding = "work"
 
 [[practice.entry]]
 component = "test.desk.bindings.blind"
+binding = "work"
+
+[[practice.offer]]
+component = "test.desk.bindings.offered"
 binding = "work"
 
 [[practice.binding]]
@@ -204,6 +212,37 @@ CREATE _db-rid RID-SIZE ALLOT
     _db-rcap _db-reader-comp COMP.CAPS-A ! 1 _db-reader-comp COMP.CAPS-N !
     _db-rintent _db-reader-comp COMP.INTENTS-A ! 1 _db-reader-comp COMP.INTENTS-N ! ;
 _db-lenses
+\ An offered lens on work, whose resource.open records whether it opened
+\ on work.
+VARIABLE _db-offered
+CREATE _db-ocap CAP-DESC ALLOT
+CREATE _db-ointent CINT-DESC-SIZE ALLOT
+CREATE _db-offered-comp COMP-DESC ALLOT  CREATE _db-offered-app APP-DESC ALLOT
+: _db-offered-open  ( request instance -- status )
+    CINST-PLACES >R CBR.ARGS R> IRES-PLACE@ ?DUP IF
+        DROP 2DROP DROP CBUS-S-INVALID EXIT
+    THEN
+    PLACE-NAME S" work" STR-STR= _db-offered ! 2DROP CBUS-S-OK ;
+: _db-offered-lens  ( -- )
+    _db-ocap CAP-DESC-INIT
+    CAP-K-COMMAND _db-ocap CAP.KIND !
+    S" test.offered.open" _db-ocap CAP.ID-U ! _db-ocap CAP.ID-A !
+    _db-res-schema _db-ocap CAP.IN-SCHEMA !
+    CAP-E-NAVIGATE _db-ocap CAP.EFFECTS !
+    CAP-F-NEEDS-TARGET _db-ocap CAP.FLAGS !
+    ['] _db-offered-open _db-ocap CAP.HANDLER-XT !
+    _db-ointent CINT-DESC-INIT
+    S" resource.open" _db-ointent CINTD.ID-U ! _db-ointent CINTD.ID-A !
+    _db-ocap _db-ointent CINTD.CAP !
+    S" test.desk.bindings.offered" _db-offered-comp _db-offered-app _db-applet
+    _db-ocap _db-offered-comp COMP.CAPS-A ! 1 _db-offered-comp COMP.CAPS-N !
+    _db-ointent _db-offered-comp COMP.INTENTS-A ! 1 _db-offered-comp COMP.INTENTS-N ! ;
+_db-offered-lens
+_db-offered-app ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
+\ The catalog row of the component ID names, and an open of it as the
+\ launcher and the taskbar open their rows.
+: _db-row  ( id-a id-u -- entry ) _DESK-CATALOG @ ACAT-FIND-ID ;
+: _db-open  ( id-a id-u -- status ) _db-row _DESK-OPEN-CATALOG-ENTRY ;
 _db-lens ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 _db-blind ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
 _db-reader ACAT-F-ENABLED ACAT-F-BUILTIN OR DESK-QUEUE-BUILTIN
@@ -285,6 +324,22 @@ VARIABLE _db-desk
     PBND-PLACES 0 _db-view @ PBVIEW-STATE
     PBND-STATE-F-MADE = 47 _db-check 0= 48 _db-check
     PBND-RESOURCES 0 _db-view @ PBVIEW-STATE 0= 55 _db-check 0= 56 _db-check
+    \ However a lens opens, it opens on its row's binding: the offered lens
+    \ from an open of its catalog row, as the launcher opens it, and the
+    \ entry lens on work closed and opened again.
+    S" test.desk.bindings.offered" _db-open 0= 57 _db-check
+    DESK-SLOT-COUNT 4 = 58 _db-check
+    16 _DESK-BUS @ CBUS-PUMP DROP
+    _db-offered @ 59 _db-check
+    S" test.desk.bindings.lens" _db-row ACE.SLOT @ DESK-CLOSE-ID
+    DESK-SLOT-COUNT 3 = 60 _db-check
+    0 _db-opened ! 0 _db-path-u !
+    S" test.desk.bindings.lens" _db-open 0= 61 _db-check
+    16 _DESK-BUS @ CBUS-PUMP DROP
+    _db-opened @ 62 _db-check
+    _db-path _db-path-u @ S" /" STR-STR= 63 _db-check
+    \ Both took their bindings: only the blind lens is short.
+    _DESK-LENSES-SHORT @ 1 = 64 _db-check
     \ The record's slot is lost: Desk holds none at its next load and says
     \ so; the policy and the manifest are still its own.
     S" /practice-bindings-a.bin" _db-home PLACE-RM 0= 11 _db-check

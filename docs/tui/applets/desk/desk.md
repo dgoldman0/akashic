@@ -577,15 +577,19 @@ quarantined, or whose launch is refused does not open; Desk counts it, the
 others still open in order, and the status field reads `[Practice: lens]`.
 Desk names no applet in doing so.
 
-An entry row may name a binding of the Practice. Once that lens has opened,
-Desk sends it the binding as a `resource.open` request from the system
-principal, through the capability the lens's own intent table maps that
-intent to: a bound place as `vfs://<name>/`, a bound resource as its
-locator ([an entry lens on a binding](../../../runtime/practice-binding.md#an-entry-lens-on-a-binding)).
-A lens with no such intent, or one that refuses the request, counts as a
-lens that did not open, and a warning notice says so.
-`local_testing/test_desk_bindings.py` checks the lens that opens on its
-binding, the bindings view a component reads, and the notices.
+An entry or offer row may name a binding of the Practice. However Desk
+opens that lens, at activation or from the launcher or the hotbar, through
+its catalog row or the image's built-in, it sends the lens the binding once
+it has opened, as a `resource.open` request from the system principal,
+through the capability the lens's own intent table maps that intent to: a
+bound place as `vfs://<name>/`, a bound resource as its locator
+([a lens on a binding](../../../runtime/practice-binding.md#a-lens-on-a-binding)).
+Selecting a lens that is already open only focuses it. A lens with no such
+intent, or one that refuses the request, counts as a lens that did not
+open, and a warning notice says so. `local_testing/test_desk_bindings.py`
+checks the entry lens that opens on its binding, an offered lens opened
+from its catalog row and the entry lens closed and opened again, each on
+its binding, the bindings view a component reads, and the notices.
 
 Desk offers the manifest's offered lenses on its hotbar, entry lenses
 among them, so a person who closes an entry lens can open it again. Without

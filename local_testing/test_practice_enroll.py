@@ -717,15 +717,19 @@ def test_enrollment_writes_the_binding_record_the_head_pins(forth):
 
 
 def test_a_lens_opens_on_a_binding_of_the_practice(forth):
+    # An entry lens and an offered one may each name a binding; a third
+    # names none.
     text = PLACE + '[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "docs"\n' \
+        '[[practice.offer]]\ncomponent = "org.akashic.fexplorer"\nbinding = "docs"\n' \
         '[[practice.offer]]\ncomponent = "org.akashic.streams"\n'
     rows = lines_of(forth, [
         *_forth_byte_buffer("LB", text).splitlines(),
         "LB LB-u T-TAKE . T-LENSES",
-        "0 RM @ PMAN-LENS-BINDING$ TYPE SPACE 1 RM @ PMAN-LENS-BINDING$ . . CR T-FREE",
+        "0 RM @ PMAN-LENS-BINDING$ TYPE SPACE 1 RM @ PMAN-LENS-BINDING$ TYPE SPACE "
+        "2 RM @ PMAN-LENS-BINDING$ . . CR T-FREE",
     ])
     assert rows[0] == "0 org.akashic.pad 3"
-    assert rows[1:] == ["org.akashic.streams 2", "docs 0 0"]
+    assert rows[1:] == ["org.akashic.fexplorer 2", "org.akashic.streams 2", "docs docs 0 0"]
 
 
 @pytest.mark.parametrize(
@@ -736,9 +740,9 @@ def test_a_lens_opens_on_a_binding_of_the_practice(forth):
          "practice.entry[0].binding: not a binding of this Practice 'work'"),
         ('[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "docs"\n',
          "practice.entry[0].binding: not a binding of this Practice 'docs'"),
-        # Only an entry lens opens on a binding.
-        (PLACE + '[[practice.offer]]\ncomponent = "org.akashic.pad"\nbinding = "docs"\n',
-         "practice.offer[0].binding: not a key of this table"),
+        # An offered lens's binding is checked as an entry lens's is.
+        (PLACE + '[[practice.offer]]\ncomponent = "org.akashic.pad"\nbinding = "work"\n',
+         "practice.offer[0].binding: not a binding of this Practice 'work'"),
         # A name the manifest's checks refuse.
         ('[[practice.entry]]\ncomponent = "org.akashic.pad"\nbinding = "Not a name"\n',
          "practice.entry[0]: the manifest's checks refuse it"),

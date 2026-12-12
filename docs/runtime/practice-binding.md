@@ -218,23 +218,26 @@ Practice binds for them: Library the collections bound as `corpus`, Streams
 the sources bound as `feed`, and the Workshop's console the places bound as
 `modules`.
 
-## An entry lens on a binding
+## A lens on a binding
 
-An entry row of the Practice's manifest may name a binding
-([practice-manifest.md](practice-manifest.md), format 2). After Desk opens
-that entry lens, when the Practice activates, it sends the lens the binding
-as a `resource.open` request: a bound place as `vfs://<name>/`, the root of
-the place, and a bound resource as the locator `PBND-QLOC!` builds. The
-request goes through the capability the lens's component maps
+An entry or offer row of the Practice's manifest may name a binding
+([practice-manifest.md](practice-manifest.md), format 2). However Desk opens
+that lens, when the Practice activates or from its launcher, it sends the
+lens the binding once the lens has opened, as a `resource.open` request: a
+bound place as `vfs://<name>/`, the root of the place, and a bound resource
+as the locator `PBND-QLOC!` builds. So an offered lens opens on its binding
+as an entry lens does, and so does an entry lens a person closed and opened
+again. The request goes through the capability the lens's component maps
 `resource.open` to in its own intent table, as Pad's maps it to its open
 capability, and comes from the system principal, so the bus's policy
 decides it as it decides any request. Desk names no lens and chooses no
 handler: the row names the lens, and the lens's own table names its
-capability.
+capability. Selecting a lens that is already open focuses it and sends
+nothing, and an applet Desk starts minimized to publish its resource owner
+is not opened as a lens.
 
 When the lens has no such intent, the binding is not in the record or is
 unavailable, or the lens refuses the request, Desk counts the lens with the
 entry lenses that did not open, so the status field reads
-`[Practice: lens]`, and says so in a warning notice: "An entry lens did not
-open on the binding the Practice gives it." A lens opened again from the
-launcher opens as any applet opens from there, without the binding.
+`[Practice: lens]`, and says so in a warning notice: "A lens did not open on
+the binding the Practice gives it."

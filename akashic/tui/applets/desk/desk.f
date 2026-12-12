@@ -406,7 +406,8 @@ _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
 _DESK-CURRENT-STATE CMP-CELL: _DESK-RESIDENTS-SHORT
 \ How many entry lenses the manifest names did not open: the image holds
 \ no applet of the component, its catalog row is disabled or quarantined,
-\ or its launch was refused.
+\ or its launch was refused; and how many lenses, opened at activation or
+\ from the launcher, did not take the binding their rows name.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LENSES-SHORT
 \ The authority service Desk lends the Practice's agent principal.
 _DESK-CURRENT-STATE AUTHSVC-SIZE CMP-FIELD: _DESK-AUTH-SVC
@@ -1384,77 +1385,11 @@ VARIABLE _DFI-HOST-RELAYOUT?
     _DESK-VH @ 0= _DESK-VH !
     DESK-RELAYOUT ;
 
-VARIABLE _DCO-ENTRY
-VARIABLE _DCO-SLOT
-VARIABLE _DCO-DESC
-VARIABLE _DCO-STATUS
-
-
-: _DESK-OPEN-ENTRY  ( entry -- status )
-    _DCO-ENTRY !
-    _DCO-ENTRY @ ACE.SLOT @ DUP _DCO-SLOT ! IF
-        _DCO-SLOT @ _DESK-FIND-ID IF
-            _DCO-SLOT @ DESK-FOCUS-ID ACAT-S-OK EXIT
-        THEN
-        0 _DCO-ENTRY @ _DESK-CATALOG @ ACAT-MARK-SLOT
-    THEN
-    _DCO-ENTRY @ _DESK-CATALOG @ ACAT-RESOLVE
-    _DCO-STATUS ! _DCO-DESC !
-    _DCO-STATUS @ IF _DCO-STATUS @ EXIT THEN
-    _DCO-DESC @ DESK-TRY-LAUNCH
-    _DCO-STATUS ! _DCO-SLOT !
-    _DCO-STATUS @ IF
-        ACAT-R-FAILED _DCO-ENTRY @ ACE.STATE !
-        _DCO-STATUS @ _DCO-ENTRY @ ACE.ERROR !
-        _DCO-STATUS @ EXIT
-    THEN
-    _DCO-SLOT @ _DCO-ENTRY @ _DESK-CATALOG @ ACAT-MARK-SLOT
-    ACAT-R-LOADED _DCO-ENTRY @ ACE.STATE !
-    0 _DCO-ENTRY @ ACE.ERROR !
-    ACAT-S-OK ;
-
-: _DESK-OPEN-CATALOG-ENTRY  ( entry -- status )
-    _DESK-OPEN-ENTRY _DESK-LAUNCHER-ENTRIES-CHANGED ;
-
-\ --- Entry lenses ---
+\ --- A lens on a binding ---
 \
-\  The Practice's manifest names the lenses that form its entry
-\  (runtime/practice-manifest.f): Desk opens each entry lens when the
-\  Practice activates, after the residents, in the manifest's order, and
-\  offers each offered lens on its launcher.  The Practice declares them;
-\  Desk owns their layout, focus and the order it opens them in.
-
-\ The image's built-in whose component COMPONENT names, or 0.
-: _DESK-BUILTIN-FOR  ( component-a component-u -- desc | 0 )
-    _DESK-BUILTIN-COUNT 0 ?DO
-        I _DESK-BUILTIN-ENTRY @ DUP APP.COMP-DESC @ ?DUP IF
-            DUP COMP.ID-A @ SWAP COMP.ID-U @ 4 PICK 4 PICK STR-STR= IF
-                NIP NIP UNLOOP EXIT
-            THEN
-        THEN
-        DROP
-    LOOP
-    2DROP 0 ;
-
-\ Opens the entry lens of the component COMPONENT names: through its
-\ catalog row, so the row's enabled and quarantine state and its lazy
-\ resolution hold as they do for an open from the launcher, or through
-\ the image's built-in of that component when the catalog keeps no row
-\ for it, as a catalog read-only by recovery of its own file keeps none
-\ for a built-in new to it.  Answers whether the lens opened.
-: _DESK-LENS-OPEN  ( component-a component-u -- opened? )
-    _DESK-CATALOG @ ?DUP IF
-        >R 2DUP R> ACAT-FIND-ID ?DUP IF
-            NIP NIP _DESK-OPEN-CATALOG-ENTRY ACAT-S-OK = EXIT
-        THEN
-    THEN
-    _DESK-BUILTIN-FOR ?DUP 0= IF 0 EXIT THEN
-    DESK-TRY-LAUNCH NIP 0= ;
-
-\ --- An entry lens on a binding ---
-\
-\  A lens row may name a binding of the Practice (manifest format 2).
-\  Once such a lens has opened, Desk sends it the binding as a
+\  A lens row, entry or offered, may name a binding of the Practice
+\  (manifest format 2).  However such a lens opens, when the Practice
+\  activates or from the launcher, Desk sends it the binding as a
 \  resource.open request, through the capability its component's own
 \  intent table maps that intent to: a bound place as vfs://<name>/, a
 \  bound resource as its locator.  The request comes from the system
@@ -1473,9 +1408,9 @@ CREATE _DLB-LOC-RAW QLOC-SIZE 7 + ALLOT
 : _DLB-LOC  ( -- locator ) _DLB-LOC-RAW 7 + -8 AND ;
 
 : _DESK-LENS-REFUSED$  ( -- a u )
-    S" An entry lens did not open on the binding the Practice gives it." ;
+    S" A lens did not open on the binding the Practice gives it." ;
 
-\ An entry lens that did not open on its binding: counted, and said.
+\ A lens that did not open on its binding: counted, and said.
 : _DESK-LENS-REFUSED  ( -- )
     1 _DESK-LENSES-SHORT +!
     _DESK-LENS-REFUSED$ _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING ;
@@ -1507,8 +1442,8 @@ CREATE _DLB-LOC-RAW QLOC-SIZE 7 + ALLOT
     DUP CBR.STATUS @ CBUS-S-OK <> IF _DESK-LENS-REFUSED THEN
     CBR-FREE ;
 
-\ Sends the lens of manifest row INDEX, which has opened, the binding the
-\ row names, when it names one.
+\ Sends the lens of manifest row INDEX, which has just opened, the binding
+\ the row names, when it names one.
 : _DESK-LENS-ON-BINDING  ( index -- )
     DUP _DLB-I !
     DESK-PRACTICE-MANIFEST PMAN-LENS-BINDING$ DUP 0= IF 2DROP EXIT THEN
@@ -1535,18 +1470,95 @@ CREATE _DLB-LOC-RAW QLOC-SIZE 7 + ALLOT
         _DLB-REQ @ CBR-FREE _DESK-LENS-REFUSED
     THEN ;
 
+\ Sends the lens DESC has just opened as the binding its manifest row
+\ names, when the manifest names its component as a lens.
+: _DESK-LENS-OPENED  ( desc -- )
+    APP.COMP-DESC @ ?DUP 0= IF EXIT THEN
+    DUP COMP.ID-A @ SWAP COMP.ID-U @
+    DESK-PRACTICE-MANIFEST ?DUP 0= IF 2DROP EXIT THEN
+    PMAN-LENS-INDEX DUP 0< IF DROP EXIT THEN
+    _DESK-LENS-ON-BINDING ;
+
+VARIABLE _DCO-ENTRY
+VARIABLE _DCO-SLOT
+VARIABLE _DCO-DESC
+VARIABLE _DCO-STATUS
+
+
+: _DESK-OPEN-ENTRY  ( entry -- status )
+    _DCO-ENTRY !
+    _DCO-ENTRY @ ACE.SLOT @ DUP _DCO-SLOT ! IF
+        _DCO-SLOT @ _DESK-FIND-ID IF
+            _DCO-SLOT @ DESK-FOCUS-ID ACAT-S-OK EXIT
+        THEN
+        0 _DCO-ENTRY @ _DESK-CATALOG @ ACAT-MARK-SLOT
+    THEN
+    _DCO-ENTRY @ _DESK-CATALOG @ ACAT-RESOLVE
+    _DCO-STATUS ! _DCO-DESC !
+    _DCO-STATUS @ IF _DCO-STATUS @ EXIT THEN
+    _DCO-DESC @ DESK-TRY-LAUNCH
+    _DCO-STATUS ! _DCO-SLOT !
+    _DCO-STATUS @ IF
+        ACAT-R-FAILED _DCO-ENTRY @ ACE.STATE !
+        _DCO-STATUS @ _DCO-ENTRY @ ACE.ERROR !
+        _DCO-STATUS @ EXIT
+    THEN
+    _DCO-SLOT @ _DCO-ENTRY @ _DESK-CATALOG @ ACAT-MARK-SLOT
+    ACAT-R-LOADED _DCO-ENTRY @ ACE.STATE !
+    0 _DCO-ENTRY @ ACE.ERROR !
+    _DCO-DESC @ _DESK-LENS-OPENED
+    ACAT-S-OK ;
+
+: _DESK-OPEN-CATALOG-ENTRY  ( entry -- status )
+    _DESK-OPEN-ENTRY _DESK-LAUNCHER-ENTRIES-CHANGED ;
+
+\ --- Entry lenses ---
+\
+\  The Practice's manifest names the lenses that form its entry
+\  (runtime/practice-manifest.f): Desk opens each entry lens when the
+\  Practice activates, after the residents, in the manifest's order, and
+\  offers each offered lens on its launcher.  The Practice declares them;
+\  Desk owns their layout, focus and the order it opens them in.
+
+\ The image's built-in whose component COMPONENT names, or 0.
+: _DESK-BUILTIN-FOR  ( component-a component-u -- desc | 0 )
+    _DESK-BUILTIN-COUNT 0 ?DO
+        I _DESK-BUILTIN-ENTRY @ DUP APP.COMP-DESC @ ?DUP IF
+            DUP COMP.ID-A @ SWAP COMP.ID-U @ 4 PICK 4 PICK STR-STR= IF
+                NIP NIP UNLOOP EXIT
+            THEN
+        THEN
+        DROP
+    LOOP
+    2DROP 0 ;
+
+\ Opens the entry lens of the component COMPONENT names: through its
+\ catalog row, so the row's enabled and quarantine state and its lazy
+\ resolution hold as they do for an open from the launcher, or through
+\ the image's built-in of that component when the catalog keeps no row
+\ for it, as a catalog read-only by recovery of its own file keeps none
+\ for a built-in new to it.  Either way the lens opens on its row's
+\ binding.  Answers whether the lens opened.
+: _DESK-LENS-OPEN  ( component-a component-u -- opened? )
+    _DESK-CATALOG @ ?DUP IF
+        >R 2DUP R> ACAT-FIND-ID ?DUP IF
+            NIP NIP _DESK-OPEN-CATALOG-ENTRY ACAT-S-OK = EXIT
+        THEN
+    THEN
+    _DESK-BUILTIN-FOR ?DUP 0= IF 0 EXIT THEN
+    DUP DESK-TRY-LAUNCH NIP IF DROP 0 EXIT THEN
+    _DESK-LENS-OPENED -1 ;
+
 \ Opens the entry lenses the Practice's manifest names, in its order,
-\ sends each the binding its row names, and counts each that did not
-\ open, or not on its binding, which Desk's status field then says.
-\ Without a manifest, in recovery among other times, none opens.
+\ each on the binding its row names, and counts each that did not open,
+\ or not on its binding, which Desk's status field then says.  Without a
+\ manifest, in recovery among other times, none opens.
 : _DESK-LENSES-OPEN  ( -- )
     0 _DESK-LENSES-SHORT !
     DESK-PRACTICE-MANIFEST ?DUP 0= IF EXIT THEN
     PMAN-LENSES OVER PMAN-COUNT 0 ?DO
         I PMAN-LENSES 2 PICK PMAN-ENTRY PMAN-E.FLAGS @ PMAN-LENS-F-ENTRY AND IF
-            I PMAN-LENSES 2 PICK PMAN-COMPONENT$ _DESK-LENS-OPEN IF
-                I _DESK-LENS-ON-BINDING
-            ELSE
+            I PMAN-LENSES 2 PICK PMAN-COMPONENT$ _DESK-LENS-OPEN 0= IF
                 1 _DESK-LENSES-SHORT +!
             THEN
         THEN

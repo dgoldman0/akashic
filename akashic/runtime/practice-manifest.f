@@ -16,9 +16,10 @@
 \  component and its roles, of which only one resident may hold the
 \  quick prompt.  A lens entry holds its component, how the Practice uses
 \  it, opened when Desk starts (PMAN-LENS-F-ENTRY), offered in the
-\  launcher (PMAN-LENS-F-OFFER) or both, and for an entry lens optionally
-\  the name of a binding of the Practice (runtime/practice-binding.f) the
-\  lens opens on.  No component appears twice in a table.
+\  launcher (PMAN-LENS-F-OFFER) or both, and optionally the name of a
+\  binding of the Practice (runtime/practice-binding.f) the lens opens on,
+\  which Desk sends it however it opens.  No component appears twice in a
+\  table.
 \
 \  A builder (PMB) collects a description, borrowing its strings, and
 \  PMB-BUILD encodes it into one allocated record and checks it.
@@ -162,17 +163,16 @@ VARIABLE _PMV-AT-INDEX
     _PMV-TOTAL @ = ;
 
 \ Whether the binding field of _PMV-ENTRY, of TABLE, is right: none, or
-\ for an entry lens a name by the place-name rule.
+\ for a lens a name by the place-name rule.
 : _PMV-BINDING?  ( table -- flag )
     _PMV-ENTRY @ PMAN-E.BINDING DUP @ 0= OVER 8 + @ 0= AND IF 2DROP -1 EXIT THEN
     SWAP PMAN-LENSES <> IF DROP 0 EXIT THEN
-    _PMV-ENTRY @ PMAN-E.FLAGS @ PMAN-LENS-F-ENTRY AND 0= IF DROP 0 EXIT THEN
     DUP _PMV-STR-VALID? 0= IF DROP 0 EXIT THEN
     _PMV-STR PLACE-NAME-VALID? ;
 
 \ Each entry of TABLE names a valid component no earlier entry names,
-\ and holds a cell within KNOWN; a lens's cell is not zero, and only an
-\ entry lens names a binding.
+\ and holds a cell within KNOWN; a lens's cell is not zero, and only a
+\ lens names a binding.
 : _PMV-TABLE?  ( known table -- flag )
     DUP _PMV-COUNT 0 ?DO
         DUP I _PMV-AT!
@@ -250,6 +250,15 @@ VARIABLE _PMF-TABLE
 : PMAN-LENS?  ( component-a component-u record -- flags flag )
     PMAN-LENSES SWAP _PMAN-FIND ;
 
+\ The index of the lens entry of the component COMPONENT names, or -1.
+: PMAN-LENS-INDEX  ( component-a component-u record -- index | -1 )
+    PMAN-LENSES OVER PMAN-COUNT 0 ?DO
+        I PMAN-LENSES 2 PICK PMAN-COMPONENT$ 4 PICK 4 PICK STR-STR= IF
+            DROP 2DROP I UNLOOP EXIT
+        THEN
+    LOOP
+    DROP 2DROP -1 ;
+
 \ =====================================================================
 \  Building a record
 \ =====================================================================
@@ -293,7 +302,7 @@ VARIABLE _PMB-BU
 
 \ Names the component COMPONENT names as a lens used as FLAGS says
 \ (PMAN-LENS-F-*), which opens on the binding BINDING names, or on none
-\ for 0 0, as only an entry lens may; the builder borrows the strings.
+\ for 0 0; the builder borrows the strings.
 : PMB-LENS+  ( component-a component-u flags binding-a binding-u builder -- status )
     >R _PMB-BU ! _PMB-BA ! PMAN-LENSES R> _PMB-ADD ;
 

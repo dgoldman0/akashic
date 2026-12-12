@@ -6,7 +6,8 @@ runtime/resident.f run in the native simulator over a RAM filesystem, with
 the development Practice's manifest read from its description
 (runtime/practice-enroll.f).  The suite checks that the development
 Practice's manifest runs the Agent's and Daybook's residents and names no
-lens; that a lens may name the binding it opens on; that PMAN-VALID? refuses
+lens; that a lens, entry or offered, may name the binding it opens on,
+and PMAN-LENS-INDEX finds a lens's row by its component; that PMAN-VALID? refuses
 each way a record can break a rule; that a builder refuses what a record may
 not hold; that the store accepts only the
 slot whose record the head's digest names; and that a resident record is
@@ -177,6 +178,23 @@ def test_a_record_holds_residents_and_lenses(forth):
     ]
 
 
+def test_an_offered_lens_opens_on_a_binding_and_its_row_is_found(forth):
+    rows = lines_of(forth, [
+        # An offered lens on the binding docs, and an entry lens on none.
+        ': T-B-OFFER  ( -- ) MB PMB-INIT S" l1" PMAN-LENS-F-OFFER S" docs" MB PMB-LENS+ . '
+        'S" l2" PMAN-LENS-F-ENTRY 0 0 MB PMB-LENS+ . '
+        "MB PMB-BUILD DUP . T-FREE IF 2DROP ELSE RU ! R ! THEN MB PMB-FREE ; T-B-OFFER CR",
+        "R @ RU @ PMAN-VALID? . 0 R @ PMAN-LENS-BINDING$ TYPE CR",
+        # Each lens row by its component; -1 for a component no lens names.
+        'S" l2" R @ PMAN-LENS-INDEX . S" l1" R @ PMAN-LENS-INDEX . '
+        'S" r1" R @ PMAN-LENS-INDEX . CR',
+        "T-FREE",
+    ])
+    assert rows[0] == f"{M_OK} {M_OK} {M_OK}"
+    assert rows[1] == "-1 docs"
+    assert rows[2] == "1 0 -1"
+
+
 def test_the_record_is_checked_whole(forth):
     """Each change a manifest may not hold makes PMAN-VALID? refuse it."""
 
@@ -192,8 +210,6 @@ def test_the_record_is_checked_whole(forth):
         "0 C-LENS PMAN-E.BINDING 0 C-RES PMAN-E.BINDING 16 MOVE",
         # A lens binding past the string area.
         "C _PMH-STRINGS + @ 0 C-LENS PMAN-E.BINDING !",
-        # A binding on a lens that is only offered.
-        "PMAN-LENS-F-OFFER 0 C-LENS PMAN-E.FLAGS !",
     ]
     program = ["T-B-FULL T-COPY C-VALID CR"]
     for change in breaks:
