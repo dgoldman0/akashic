@@ -391,6 +391,43 @@ def test_posa_count():
     check("CON-POSA-COUNT = 1 (one staked authority)", lines, "1")
 
 
+def test_posa_words_keep_their_cells():
+    """CON-POSA-ELECT ( blk -- addr ) and CON-POSA-CHECK ( blk -- flag )
+    leave one cell each.  ELECT's stake walk once left its running total
+    under the leader's address, and CHECK's authority test dropped a cell
+    more than the index it had already compared, so a leader mismatch
+    returned two cells and only an authorized block came out even."""
+    print("\n=== PoSA words keep their cells ===")
+    setup = _keygen_preamble() + [
+        '_ADDR1 10000 ST-CREATE DROP',
+        '_ADDR2 10000 ST-CREATE DROP',
+        '_PUB1 CON-POA-ADD',
+        'CON-POSA CON-MODE!',
+        '200 0 _ST-STAKED-AT !',
+        '0 0 _ST-UNSTAKE-AT !',
+        'CON-POS-EPOCH',
+        f'CREATE _BK {2304} ALLOT',
+        '_BK BLK-INIT',
+        '1 _BK BLK-SET-HEIGHT',
+        '1000 _BK BLK-SET-TIME',
+        'VARIABLE _D0',
+    ]
+    check("ELECT leaves the address alone", setup + [
+        ': _T DEPTH _D0 !  _BK CON-POSA-ELECT DROP',
+        '  DEPTH _D0 @ - ." left=" . ; _T',
+    ], "left=0 ")
+    check("CHECK on the elected authority's seal", setup + [
+        '_PRIV1 _PUB1 CON-SET-KEYS  _BK CON-SEAL',
+        ': _T DEPTH _D0 !  _BK CON-POSA-CHECK ." flag=" .',
+        '  DEPTH _D0 @ - ." left=" . ; _T',
+    ], "flag=-1 left=0 ")
+    check("CHECK on a seal by someone else", setup + [
+        '_PRIV2 _PUB2 CON-SET-KEYS  _BK CON-SEAL',
+        ': _T DEPTH _D0 !  _BK CON-POSA-CHECK ." flag=" .',
+        '  DEPTH _D0 @ - ." left=" . ; _T',
+    ], "flag=0 left=0 ")
+
+
 def test_genesis_chain_id():
     """GEN-CHAIN-ID! / GEN-CHAIN-ID@ round-trip."""
     print("\n=== Genesis chain ID ===")

@@ -53,7 +53,7 @@
 \   CON-SIG-HASH     ( blk hash -- )      hash header with empty proof
 \
 \  Public API — Proof of Work (testing/bootstrap only):
-\   CON-POW-MINE     ( blk -- )           brute-force nonce search
+\   CON-POW-MINE     ( blk -- flag )      brute-force nonce search
 \   CON-POW-CHECK    ( blk -- flag )      verify nonce meets target
 \   CON-POW-TARGET!  ( target -- )        set PoW difficulty target
 \   CON-POW-TARGET@  ( -- target )        get PoW difficulty target
@@ -172,15 +172,17 @@ VARIABLE _CON-SH-DST
 \  Mining: vary nonce until SHA3-256(CBOR-header) < target.
 \  Target stored as module variable — protocol parameter set by node.
 \
-\  Hash comparison: read first 8 bytes of SHA3-256 as big-endian u64.
+\  Hash comparison: read first 8 bytes of SHA3-256 as big-endian u64
+\  and compare it with the target as unsigned numbers (U<).
 \  Why big-endian: SHA3 byte 0 is most significant; difficulty
 \  matters in the leading bytes.  "hash < target" = harder target
-\  requires smaller hash value.
+\  requires smaller hash value.  The target with all bits set is the
+\  easiest (every hash but all ones meets it); 0 is unreachable.
 
 -1 CONSTANT _CON-POW-TESTING-ONLY  \ compile-time flag: PoW is test-only
 
 VARIABLE _CON-POW-TARGET
-0 1 INVERT _CON-POW-TARGET !       \ default: easiest (all bits set)
+-1 _CON-POW-TARGET !               \ default: easiest (all bits set)
 
 : CON-POW-TARGET!  ( target -- )  _CON-POW-TARGET ! ;
 : CON-POW-TARGET@  ( -- target )  _CON-POW-TARGET @ ;
@@ -215,7 +217,7 @@ VARIABLE _CON-POW-MAX-ITER
         \ Hash the block
         _CON-PW-BLK @ _CON-PW-HASH BLK-HASH
         \ Compare: hash < target?
-        _CON-HASH>U64 _CON-POW-TARGET @ < IF
+        _CON-HASH>U64 _CON-POW-TARGET @ U< IF
             -1 UNLOOP EXIT    \ found valid nonce -> TRUE
         THEN
         _CON-PW-NONCE @ 1+ _CON-PW-NONCE !
@@ -231,7 +233,7 @@ VARIABLE _CON-POW-MAX-ITER
     THEN
     \ Recompute hash
     _CON-PW-HASH BLK-HASH
-    _CON-HASH>U64 _CON-POW-TARGET @ < IF -1 ELSE 0 THEN ;
+    _CON-HASH>U64 _CON-POW-TARGET @ U< IF -1 ELSE 0 THEN ;
 
 \ CON-POW-ADJUST ( elapsed expected -- )
 \   Adjust _CON-POW-TARGET: new = old * expected / elapsed.
@@ -352,11 +354,10 @@ VARIABLE _CON-PC-BLK
     THEN
     \ 1. Extract pubkey
     _CON-PC-BLK @ _BLK-PROOF _CON-PC-PUB 32 CMOVE
-    \ 2. Check authority table
+    \ 2. Check authority table (-1 = consumes the index)
     _CON-PC-PUB _CON-POA-FIND -1 = IF
         0 EXIT                         \ not authorized
     THEN
-    DROP                               \ drop index from _CON-POA-FIND
     \ 3. Compute signatory hash
     _CON-PC-BLK @ _CON-PC-HASH CON-SIG-HASH
     \ 4. Verify signature
@@ -848,7 +849,7 @@ VARIABLE _CON-PA-TARGET
         DUP CELLS _CON-VAL-STAKES + @ ( accum val-idx stake )
         ROT + SWAP                 ( accum' val-idx )
         OVER _CON-PA-TARGET @ > IF
-            32 * _CON-VAL-KEYS +
+            NIP 32 * _CON-VAL-KEYS +   \ drop the running total
             UNLOOP EXIT
         THEN
         DROP
@@ -888,11 +889,10 @@ VARIABLE _CON-PACHK-BLK
         _CON-PACHK-HASH I + C@ _CON-PACHK-LDR I + C@ XOR OR
     LOOP
     0<> IF 0 EXIT THEN
-    \ 5. Verify signer is in PoA authority table
+    \ 5. Verify signer is in PoA authority table (-1 = consumes the index)
     _CON-PACHK-PUB _CON-POA-FIND -1 = IF
         0 EXIT                         \ not an authorized signer
     THEN
-    DROP                               \ drop index from find
     \ 6. Verify Ed25519 signature
     _CON-PACHK-BLK @ _CON-PACHK-HASH CON-SIG-HASH
     _CON-PACHK-HASH 32 _CON-PACHK-PUB _CON-PACHK-BLK @ _BLK-PROOF 32 +

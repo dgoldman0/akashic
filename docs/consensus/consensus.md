@@ -136,7 +136,10 @@ the hash.
 
 PoW stores a u64 nonce (LE) in the block's proof field (proof_len = 8).
 Mining increments the nonce until `SHA3-256(CBOR-header)` interpreted as
-a big-endian u64 is less than the target.
+a big-endian u64 is less than the target.  The hash and the target
+compare as unsigned 64-bit numbers (`U<`), so the target with all bits
+set is the easiest one, which every hash but all ones meets, and the
+target 0 is one no hash meets.
 
 ### CON-POW-MINE
 
@@ -162,7 +165,9 @@ Verify the nonce in the proof produces a hash below the target.
 CON-POW-TARGET!  ( target -- )
 ```
 
-Set the PoW difficulty target.  Larger values = easier.
+Set the PoW difficulty target, an unsigned 64-bit number.  Larger
+values = easier.  The default has all bits set (`-1`), the easiest
+target.
 
 ### CON-POW-TARGET@
 
@@ -179,7 +184,10 @@ CON-POW-ADJUST  ( elapsed expected -- )
 ```
 
 Adjust difficulty: `new = old × expected / elapsed`, clamped to
-`[old/2, old×2]` to prevent wild swings.
+`[old/2, old×2]` to prevent wild swings.  The arithmetic runs in signed
+single cells, so it holds only while `old × expected` stays below 2^63:
+a target with its top bit set, such as the default, does not adjust
+correctly.
 
 ---
 

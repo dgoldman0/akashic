@@ -322,11 +322,24 @@ def test_pow_target():
           ['12345 CON-POW-TARGET!  CON-POW-TARGET@ .'], "12345")
 
 
+def test_load_leaves_no_cell_and_default_target_takes_all():
+    """consensus.f leaves the stack as it found it while it loads, and its
+    default PoW target has all bits set, the easiest target there is.
+
+    The default was once stored as 0 1 INVERT, which stores -2 and leaves
+    the 0 on the stack under every program that loads the module."""
+    print("\n=== Load and default PoW target ===")
+    check("load leaves no cell",
+          ['." depth=" DEPTH .'], "depth=0 ")
+    check("default target has all bits set",
+          ['." target=" CON-POW-TARGET@ .'], "target=-1 ")
+
+
 def test_pow_mine_and_check():
     """Mine a block with an easy target and verify the nonce works."""
     print("\n=== PoW mine + check ===")
-    # Use an extremely easy target so mining completes quickly
-    # 0x00FFFFFFFFFFFFFF means hash first byte must be < 0x00FF... → almost always
+    # 0x7FFFFFFFFFFFFFFF takes every hash whose top bit is clear: half of
+    # them, so mining stops within a few nonces
     lines = _funded_blk_with_tx() + [
         # Set prev_hash from chain (genesis)
         'CHAIN-INIT',
@@ -336,7 +349,7 @@ def test_pow_mine_and_check():
         # Finalize block (compute roots)
         '_BK BLK-FINALIZE',
         # Set very easy PoW target and mine
-        '0x00FFFFFFFFFFFFFF CON-POW-TARGET!',
+        '0x7FFFFFFFFFFFFFFF CON-POW-TARGET!',
         'CON-POW CON-MODE!',
         '_BK CON-POW-MINE DROP',
         # Check: should pass
@@ -459,6 +472,27 @@ def test_poa_sign_and_check():
     check("PoA sign + check pass", lines, "-1 poa-ok")
 
 
+def test_poa_check_keeps_the_callers_cells():
+    """CON-POA-CHECK ( blk -- flag ) takes only its block, on an authorized
+    block as on any other.  Its authority test once compared the index from
+    _CON-POA-FIND with -1 and then dropped a cell more, the caller's."""
+    print("\n=== PoA check keeps the caller's cells ===")
+    lines = _funded_blk_with_tx() + [
+        'CHAIN-INIT',
+        'CREATE _PHASH 32 ALLOT',
+        'CHAIN-HEAD _PHASH BLK-HASH',
+        '_PHASH _BK BLK-SET-PREV',
+        '_BK BLK-FINALIZE',
+        '_PUB1 CON-POA-ADD',
+        'CON-POA CON-MODE!',
+        '_BK _PRIV1 _PUB1 CON-POA-SIGN',
+        ': _T 77 _BK CON-POA-CHECK ." poa=" . ." under=" .',
+        '  77 _BK CON-CHECK ." check=" . ." under=" . ; _T',
+    ]
+    check("authorized block, CON-POA-CHECK and CON-CHECK", lines,
+          "poa=-1 under=77 check=-1 under=77 ")
+
+
 def test_poa_unauthorized():
     """Sign with a key not in authority table — check fails."""
     print("\n=== PoA unauthorized signer ===")
@@ -488,7 +522,7 @@ def test_con_check_dispatch_pow():
         'CHAIN-HEAD _PHASH BLK-HASH',
         '_PHASH _BK BLK-SET-PREV',
         '_BK BLK-FINALIZE',
-        '0x00FFFFFFFFFFFFFF CON-POW-TARGET!',
+        '0x7FFFFFFFFFFFFFFF CON-POW-TARGET!',
         'CON-POW CON-MODE!',
         '_BK CON-POW-MINE DROP',
         # Use unified CON-CHECK
@@ -524,7 +558,7 @@ def test_blk_verify_pow_integration():
         # BLK-FINALIZE leaves the state as it was, so BLK-VERIFY applies
         # the block's transactions to the state it was built on
         '_BK BLK-FINALIZE',
-        '0x00FFFFFFFFFFFFFF CON-POW-TARGET!',
+        '0x7FFFFFFFFFFFFFFF CON-POW-TARGET!',
         'CON-POW CON-MODE!',
         '_BK CON-POW-MINE DROP',
         # BLK-VERIFY should pass (consensus check routed through CON-CHECK)
@@ -627,7 +661,7 @@ def test_pow_mine_flag():
         'CHAIN-HEAD _PHASH BLK-HASH',
         '_PHASH _BK BLK-SET-PREV',
         '_BK BLK-FINALIZE',
-        '0x00FFFFFFFFFFFFFF CON-POW-TARGET!',
+        '0x7FFFFFFFFFFFFFFF CON-POW-TARGET!',
         'CON-POW CON-MODE!',
         '_BK CON-POW-MINE .  ." mine-flag"',
     ]
@@ -643,9 +677,9 @@ def test_pow_mine_timeout():
         'CHAIN-HEAD _PHASH BLK-HASH',
         '_PHASH _BK BLK-SET-PREV',
         '_BK BLK-FINALIZE',
-        # Set impossible target: MIN_INT (most negative signed value)
-        # No hash can be < MIN_INT with signed comparison
-        '1 63 LSHIFT CON-POW-TARGET!',
+        # The hash and the target compare as unsigned u64 values, so the
+        # target 0 is the one no hash meets
+        '0 CON-POW-TARGET!',
         # Set tiny iteration cap so test completes quickly
         '10 _CON-POW-MAX-ITER !',
         'CON-POW CON-MODE!',
@@ -654,6 +688,29 @@ def test_pow_mine_timeout():
         '1000000 _CON-POW-MAX-ITER !',
     ]
     check("POW-MINE returns 0 on timeout", lines, "0 mine-timeout")
+
+
+def test_pow_target_compares_unsigned():
+    """The target 2^63 takes every hash whose top bit is clear, about half
+    of them, because the hash and the target compare as unsigned u64 values.
+    Compared as signed cells it was the most negative number, which no hash
+    is below, so mining never succeeded."""
+    print("\n=== PoW target compares unsigned ===")
+    lines = _funded_blk_with_tx() + [
+        'CHAIN-INIT',
+        'CREATE _PHASH 32 ALLOT',
+        'CHAIN-HEAD _PHASH BLK-HASH',
+        '_PHASH _BK BLK-SET-PREV',
+        '_BK BLK-FINALIZE',
+        '1 63 LSHIFT CON-POW-TARGET!',
+        '10 _CON-POW-MAX-ITER !',
+        'CON-POW CON-MODE!',
+        # The hash's top byte is below 0x80
+        '_BK CON-POW-MINE ." mined=" .  _BK CON-POW-CHECK ." check=" .'
+        '  _CON-PW-HASH C@ 128 < ." top-clear=" .',
+    ]
+    check("target 2^63 takes a top-bit-clear hash", lines,
+          "mined=-1 check=-1 top-clear=-1 ")
 
 
 def test_clear_keys():
