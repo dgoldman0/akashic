@@ -79,7 +79,7 @@ VARIABLE _PRFH-CL
 : PROF-HAS-CAP?  ( p-a p-l cap-a cap-l -- flag )
     _PRFH-CL ! _PRFH-CA !
     S" profile" YAML-KEY? 0= IF 2DROP 0 EXIT THEN
-    S" capabilities" YAML-KEY? 0= IF 0 EXIT THEN
+    S" capabilities" YAML-KEY? 0= IF 2DROP 0 EXIT THEN
     YAML-ENTER
     BEGIN
         YAML-SKIP-WS
@@ -87,7 +87,7 @@ VARIABLE _PRFH-CL
         OVER C@ 93 = IF 2DROP 0 EXIT THEN        \ ]
         2DUP YAML-GET-STRING _PRFH-CA @ _PRFH-CL @ STR-STR=
         IF 2DROP -1 EXIT THEN
-        YAML-FLOW-NEXT 0= IF 0 EXIT THEN
+        YAML-FLOW-NEXT 0= IF 2DROP 0 EXIT THEN
     REPEAT
     2DROP 0 ;
 
@@ -598,7 +598,7 @@ VARIABLE _PRF-TK-A  VARIABLE _PRF-TK-L   \ temp key
         2DROP 2DROP
     THEN ;
 
-: PROF-TO-CSL  ( p-a p-l buf max -- len )
+: PROF-TO-CSL  ( p-a p-l buf max -- addr len )
     2DROP   \ ignore caller buf/max, use internal buffer
     0 _PRF-CLEN !
     \ Visual properties

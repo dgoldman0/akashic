@@ -362,6 +362,21 @@ def test_metadata():
           [': _T TA S" auditory" PROF-HAS-CAP? . ; _T'],
           "0")
 
+    # A miss once returned the spent cursor under its 0, both at the end of
+    # the capabilities list and for a profile with no capabilities key.
+    check("PROF-HAS-CAP? miss keeps the caller's cells",
+          tstr(PROFILE_VISUAL) +
+          [': _T 77 TA S" auditory" PROF-HAS-CAP? ." flag=" . ." under=" . ; _T'],
+          "flag=0 under=77 ")
+    check("PROF-HAS-CAP? hit keeps the caller's cells",
+          tstr(PROFILE_MULTI) +
+          [': _T 77 TA S" tactile" PROF-HAS-CAP? ." flag=" . ." under=" . ; _T'],
+          "flag=-1 under=77 ")
+    check("PROF-HAS-CAP? without capabilities",
+          tstr('profile:\n  name: bare\n') +
+          [': _T 77 TA S" visual" PROF-HAS-CAP? ." flag=" . ." under=" . ; _T'],
+          "flag=0 under=77 ")
+
     check("PROF-NAME auditory",
           tstr(PROFILE_AUDITORY) +
           [': _T TA PROF-NAME TYPE ; _T'],
