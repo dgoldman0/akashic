@@ -274,3 +274,10 @@ the practice manifest suite's resident record check, which the narrow run
 had found and which now names flag 4. The burrow journey took 547.0 s and
 its capstone 644.7 s, each alone, inside their 900 s guards, and the L12
 scale suite 490.8 s, alone.
+
+### Journeys on the commit
+
+The journeys ran on Akashic 28b03b2ab in the shipping form, one after
+another, each passing: Desk with Library in 49 s with its build, at a
+peak of 863 MiB; Desk with Pad in 73 s at 831 MiB; and the full physical
+Desktop journey in 142 s at 869 MiB.

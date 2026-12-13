@@ -14696,10 +14696,12 @@ CREATE _stc-ev 3 CELLS ALLOT
 : _stc-key  ( code -- )
     KEY-T-SPECIAL _stc-ev ! _stc-ev 8 + ! 0 _stc-ev 16 + !
     _stc-ev _STM-PANEL WDG-HANDLE _stc-assert ;
-: _stc-top  ( list -- n )  LST-SCROLL-INFO DROP NIP ;
-: _stc-shown  ( list -- n )  LST-SCROLL-INFO NIP NIP ;
-: _stc-timeline-top  ( -- n )  _STM-BLUESKY-LIST @ _stc-top ;
-: _stc-thread-top  ( -- n )  _STM-THREAD-LIST @ _stc-top ;
+\ A list's view in screen rows (LST-SCROLL-INFO): the rows above it and
+\ the body's rows.  The fixture's cards are three rows each.
+: _stc-top  ( list -- rows )  LST-SCROLL-INFO DROP NIP ;
+: _stc-shown  ( list -- rows )  LST-SCROLL-INFO NIP NIP ;
+: _stc-timeline-top  ( -- rows )  _STM-BLUESKY-LIST @ _stc-top ;
+: _stc-thread-top  ( -- rows )  _STM-THREAD-LIST @ _stc-top ;
 : _stc-zeroed?  ( addr len -- flag )
     0 ?DO
         DUP I + C@ IF DROP 0 UNLOOP EXIT THEN
@@ -15140,7 +15142,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-PROMPT-MODE @ _STM-PM-SEARCH = _stc-assert
     S" Search retained posts:" S"   identity   " _STM-PROMPT @ PRM-SHOW
     _STM-PROMPT @ DUP PRM-HIDE _STM-PROMPT-SUBMIT _STM-CARDS-SYNC
-    _STM-SELECTED @ 1 = _stc-assert _stc-timeline-top 1 = _stc-assert
+    _STM-SELECTED @ 1 = _stc-assert _stc-timeline-top 2 = _stc-assert
     _STM-SEARCH-BUF _STM-SEARCH-U @ S" identity" STR-STR= _stc-assert
     _STM-SEARCH-MATCH-N @ 1 = _stc-assert
     _STM-PROMPT-MODE @ _STM-PM-NONE = _stc-assert
@@ -15148,17 +15150,17 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-PROMPT @ PRM-GET-TEXT NIP 0= _stc-assert
     _stc-rev-advanced _stc-stack
 
-    ( A compact timeline reserves the draft rows before counting cards. )
-    ( A zero-card body must not paint through the draft footer. )
+    ( A compact timeline reserves the draft rows before it lays out cards: )
+    ( its body keeps to the rows left and never paints through the footer. )
     0 _STM-BLUESKY-LIST @ LST-SCROLL-SET _stc-timeline-top 0= _stc-assert
     1 _STM-DRAFT-REV ! _STM-CARDS-SYNC
     _STM-BLUESKY-RGN @ RGN-H 1 = _stc-assert
-    _STM-BLUESKY-LIST @ _stc-shown 0= _stc-assert
-    _stc-timeline-top _STM-SELECTED @ = _stc-assert
+    _STM-BLUESKY-LIST @ _stc-shown 1 = _stc-assert
+    _stc-timeline-top 3 = _stc-assert
     0 _STM-DRAFT-REV ! _STM-CARDS-SYNC
     _STM-BLUESKY-RGN @ RGN-H 4 = _stc-assert
-    _STM-BLUESKY-LIST @ _stc-shown 1 = _stc-assert
-    _stc-timeline-top _STM-SELECTED @ = _stc-assert _stc-stack
+    _STM-BLUESKY-LIST @ _stc-shown 4 = _stc-assert
+    _stc-timeline-top 2 = _stc-assert _stc-stack
 
     \ Repeating a search that resolves to the same resource is not an owner
     \ mutation. Empty, overlong, and unmatched searches preserve selection.
@@ -15194,7 +15196,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-SELECTED @ 0= _stc-assert _stc-timeline-top 0= _stc-assert
     _stc-rev-stable
     KEY-DOWN _stc-key
-    _STM-SELECTED @ 1 = _stc-assert _stc-timeline-top 1 = _stc-assert
+    _STM-SELECTED @ 1 = _stc-assert _stc-timeline-top 2 = _stc-assert
     _stc-rev-advanced
     KEY-DOWN _stc-key _STM-SELECTED @ 1 = _stc-assert _stc-rev-stable
     KEY-UP _stc-key
@@ -15216,7 +15218,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-THREAD-ROOT$ _stc-a-root$ STR-STR= _stc-assert
     _STM-THREAD-COUNT 4 = _stc-assert
     _STM-THREAD-LIST @ LST-COUNT 4 = _stc-assert
-    _STM-THREAD-LIST @ _stc-shown 2 = _stc-assert
+    _STM-THREAD-LIST @ _stc-shown 6 = _stc-assert
     _STM-THREAD-LIST @ LST-SELECTED 1 = _stc-assert
     _stc-thread-top 0= _stc-assert
     _stc-timeline-top 4 = _stc-assert
@@ -15229,37 +15231,37 @@ CREATE _stc-ev 3 CELLS ALLOT
 
     KEY-DOWN _stc-key
     _STM-SELECTED @ 6 = _stc-assert
-    _stc-thread-top 1 = _stc-assert _stc-timeline-top 4 = _stc-assert
+    _stc-thread-top 3 = _stc-assert _stc-timeline-top 4 = _stc-assert
     _STM-THREAD-ROOT$ _stc-a-root$ STR-STR= _stc-assert
     _stc-rev-advanced
     KEY-DOWN _stc-key
     _STM-SELECTED @ 7 = _stc-assert
-    _stc-thread-top 2 = _stc-assert _stc-rev-advanced
+    _stc-thread-top 6 = _stc-assert _stc-rev-advanced
     KEY-DOWN _stc-key
     _STM-SELECTED @ 7 = _stc-assert
-    _stc-thread-top 2 = _stc-assert _stc-rev-stable
+    _stc-thread-top 6 = _stc-assert _stc-rev-stable
     KEY-UP _stc-key
     _STM-SELECTED @ 6 = _stc-assert _stc-rev-advanced
     KEY-UP _stc-key
     _STM-SELECTED @ 2 = _stc-assert
-    _stc-thread-top 1 = _stc-assert _stc-rev-advanced
+    _stc-thread-top 3 = _stc-assert _stc-rev-advanced
     KEY-UP _stc-key
     _STM-SELECTED @ 0= _stc-assert
     _stc-thread-top 0= _stc-assert _stc-rev-advanced
     KEY-UP _stc-key
     _STM-SELECTED @ 0= _stc-assert _stc-rev-stable
 
-    \ Exact card accounting permits a zero-card clipped viewport and reserves
-    \ the draft footer before selecting a scroll top.  Neither case damages
-    \ the independent timeline top.
+    \ A viewport shorter than a card shows the selected card's first rows,
+    \ and the draft footer is reserved before the scroll top is chosen.
+    \ Neither case damages the independent timeline top.
     7 _STM-DH ! 7 _STM-SELECTED ! _STM-CARDS-SYNC
-    _STM-THREAD-LIST @ _stc-shown 0= _stc-assert
-    _stc-thread-top 3 = _stc-assert _stc-timeline-top 4 = _stc-assert
-    11 _STM-DH ! 0 _STM-DRAFT-REV ! _STM-CARDS-SYNC
     _STM-THREAD-LIST @ _stc-shown 2 = _stc-assert
+    _stc-thread-top 9 = _stc-assert _stc-timeline-top 4 = _stc-assert
+    11 _STM-DH ! 0 _STM-DRAFT-REV ! _STM-CARDS-SYNC
+    _STM-THREAD-LIST @ _stc-shown 6 = _stc-assert
     1 _STM-DRAFT-REV ! _STM-CARDS-SYNC
-    _STM-THREAD-LIST @ _stc-shown 1 = _stc-assert
-    _stc-thread-top 3 = _stc-assert _stc-timeline-top 4 = _stc-assert
+    _STM-THREAD-LIST @ _stc-shown 3 = _stc-assert
+    _stc-thread-top 9 = _stc-assert _stc-timeline-top 4 = _stc-assert
     0 _STM-DRAFT-REV !
 
     \ Reading B's explicit partial context is observational: it uses
@@ -15275,7 +15277,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-VIEW @ _STM-V-THREAD = _stc-assert
     _STM-SELECTED @ 6 = _stc-assert
     _STM-THREAD-ROOT$ _stc-a-root$ STR-STR= _stc-assert
-    _stc-thread-top 1 = _stc-assert _stc-timeline-top 4 = _stc-assert
+    _stc-thread-top 3 = _stc-assert _stc-timeline-top 4 = _stc-assert
     _stc-rev-stable _stc-clear _stc-stack
 
     \ A successful reload retains an anchored root.  If the focused resource
@@ -15291,7 +15293,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-SELECTED @ 6 = _stc-assert
     _STM-THREAD-ROOT$ _stc-a-root$ STR-STR= _stc-assert
     _STM-CARDS-SYNC
-    _stc-thread-top 1 = _stc-assert _stc-timeline-top 4 = _stc-assert
+    _stc-thread-top 3 = _stc-assert _stc-timeline-top 4 = _stc-assert
     _stc-rev-advanced
     _stc-json-interleaved-threads _stc-inst @ STREAMS-LOAD-FEED-JSON
         BFM-S-OK = _stc-assert
@@ -15562,7 +15564,7 @@ CREATE _stc-ev 3 CELLS ALLOT
         _stc-assert
     _stc-stack
 
-    \ Context anchors and ordinal tops are instance state, not shared scratch.
+    \ Context anchors and scroll tops are instance state, not shared scratch.
     \ Alternate activation cannot make either applet inherit the other's
     \ root, view, focus, or viewport, and opening either view is revision-free.
     8 _STM-DH ! 1 _STM-SELECTED ! _STM-OPEN-THREAD _STM-CARDS-SYNC
@@ -15570,7 +15572,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-THREAD-ROOT$
         S" at://did:plc:mira/app.bsky.feed.post/3miraaaaaaaaa"
         STR-STR= _stc-assert
-    _stc-thread-top 1 = _stc-assert _stc-rev-stable
+    _stc-thread-top 3 = _stc-assert _stc-rev-stable
     _stc-inst2 @ _STM-ACTIVATE
     0 _STM-SELECTED ! _STM-OPEN-THREAD _STM-CARDS-SYNC
     _STM-VIEW @ _STM-V-THREAD = _stc-assert
@@ -15583,7 +15585,7 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-THREAD-ROOT$
         S" at://did:plc:mira/app.bsky.feed.post/3miraaaaaaaaa"
         STR-STR= _stc-assert
-    _stc-thread-top 1 = _stc-assert
+    _stc-thread-top 3 = _stc-assert
     _stc-inst2 @ _STM-ACTIVATE
     _STM-VIEW @ _STM-V-THREAD = _stc-assert
     _STM-SELECTED @ 0= _stc-assert
