@@ -935,32 +935,6 @@ _DBAV-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT DBAV-SIZE
     THEN
     DBAO-S-OK ;
 
-\ The value of N decimal digits.
-: _DBAV-DIGITS  ( address n -- value ok? )
-    0 SWAP 0 ?DO                               ( address value )
-        OVER I + C@ DUP [CHAR] 0 [CHAR] 9 1+ WITHIN 0= IF
-            2DROP DROP 0 0 UNLOOP EXIT
-        THEN
-        [CHAR] 0 - SWAP 10 * +
-    LOOP
-    NIP -1 ;
-
-\ "HH:MM" as minutes past midnight.
-: _DBAV-HHMM  ( address -- minute ok? )
-    DUP 2 + C@ [CHAR] : <> IF DROP 0 0 EXIT THEN
-    DUP 2 _DBAV-DIGITS 0= IF 2DROP 0 0 EXIT THEN
-    DUP 23 > IF 2DROP 0 0 EXIT THEN            ( address hours )
-    SWAP 3 + 2 _DBAV-DIGITS 0= IF 2DROP 0 0 EXIT THEN
-    DUP 59 > IF 2DROP 0 0 EXIT THEN
-    SWAP 60 * + -1 ;
-
-\ "YYYY-MM-DD" as the local seconds of its midnight.
-: _DBAV-DATE  ( address -- day ok? )
-    DUP 4 + C@ [CHAR] - <> OVER 7 + C@ [CHAR] - <> OR IF DROP 0 0 EXIT THEN
-    DUP 4 _DBAV-DIGITS 0= IF 2DROP 0 0 EXIT THEN
-    OVER 5 + 2 _DBAV-DIGITS 0= IF 2DROP DROP 0 0 EXIT THEN
-    ROT 8 + 2 _DBAV-DIGITS 0= IF 2DROP DROP 0 0 EXIT THEN
-    DT-YMD>EPOCH-S IF DROP 0 0 ELSE -1 THEN ;
 
 \ The first step: "HH:MM title", the next time it is HH:MM, or
 \ "YYYY-MM-DD HH:MM title".
@@ -969,7 +943,7 @@ _DBAV-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT DBAV-SIZE
     -1 R@ _DBAV.DAY !
     DUP 17 > IF
         OVER 10 + C@ BL = IF
-            OVER _DBAV-DATE IF
+            OVER DBAO-DATE IF
                 R@ _DBAV.DAY ! SWAP 11 + SWAP 11 -
             ELSE
                 DROP
@@ -978,35 +952,18 @@ _DBAV-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT DBAV-SIZE
     THEN
     DUP 7 < IF 2DROP R> DROP DBAV-S-WHEN EXIT THEN
     OVER 5 + C@ BL <> IF 2DROP R> DROP DBAV-S-WHEN EXIT THEN
-    OVER _DBAV-HHMM 0= IF DROP 2DROP R> DROP DBAV-S-WHEN EXIT THEN
+    OVER DBAO-HHMM 0= IF DROP 2DROP R> DROP DBAV-S-WHEN EXIT THEN
     R@ _DBAV.MINUTE !
     SWAP 6 + SWAP 6 -
     2DUP DBAS-TITLE-OK? 0= IF 2DROP R> DROP DBAO-S-TITLE EXIT THEN
     R> _DBAV.DRAFT DBAO-D.TITLE DBAS-TITLE-MAX DBAS-FIELD!
     DBAO-S-OK ;
 
-\ Whether an answer is WORD, whatever its case.
-: _DBAV-IS?  ( address length word-a word-u -- address length flag )
-    2OVER 2SWAP STR-STRI= ;
-
 \ The second step: once (or nothing), daily, weekdays (Monday to
-\ Friday), weekly, monthly or yearly, every one from the start.
+\ Friday), weekly, monthly or yearly, every one from the start
+\ (DBAO-REPEAT!).
 : DBAV-REPEAT!  ( address length view -- status )
-    _DBAV.DRAFT DBAO-D.RULE >R                 ( address length ; R: rule )
-    1 R@ DBREC.INTERVAL ! DBREC-END-NEVER R@ DBREC.END !
-    0 R@ DBREC.WEEKDAYS ! 0 R@ DBREC.MONTH-MODE !
-    0 R@ DBREC.MONTH-DAY ! 0 R@ DBREC.MONTH-WEEKDAY !
-    0 R@ DBREC.LIMIT !
-    DUP 0= IF 2DROP DBREC-ONCE R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
-    S" once" _DBAV-IS? IF 2DROP DBREC-ONCE R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
-    S" daily" _DBAV-IS? IF 2DROP DBREC-DAILY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
-    S" weekly" _DBAV-IS? IF 2DROP DBREC-WEEKLY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
-    S" weekdays" _DBAV-IS? IF
-        2DROP DBREC-WEEKLY R@ DBREC.FREQ ! 62 R> DBREC.WEEKDAYS ! DBAO-S-OK EXIT
-    THEN
-    S" monthly" _DBAV-IS? IF 2DROP DBREC-MONTHLY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
-    S" yearly" _DBAV-IS? IF 2DROP DBREC-YEARLY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
-    2DROP R> DROP DBAV-S-REPEAT ;
+    _DBAV.DRAFT DBAO-REPEAT! DUP DBAO-S-RULE = IF DROP DBAV-S-REPEAT THEN ;
 
 \ The store's default zone.
 : DBAV-DEFAULT-ZONE$  ( view -- address length )
@@ -1143,7 +1100,7 @@ _DBAV-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT DBAV-SIZE
 : _DBAV-NUMBER  ( address length limit -- n ok? )
     >R STR-TRIM
     DUP 19 > IF 2DROP R> DROP 0 0 EXIT THEN
-    _DBAV-DIGITS AND
+    DBAO-DIGITS AND
     DUP 1 R> 1+ WITHIN ;
 
 \ The most minutes whose milliseconds a cell holds.

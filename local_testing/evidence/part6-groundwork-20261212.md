@@ -115,3 +115,31 @@ now lists. The stage suite's crash test ran out its 400 s wall-clock guard
 beside three other units and passed alone in 311.8 s. The burrow journey
 took 566.5 s and its capstone 669.4 s, each alone in its slot while the
 other slot ran Library's suites, inside their 900 s guards.
+
+## P6.3: a reminder the Agent sets, with exact operands
+
+Daybook gains `daybook.reminder.create`, whose operands name every fact a
+reminder takes and nothing from the selection: the calendar, the local date
+and time it first comes due, its zone (empty for the automations'
+default), its repeat by name, its title and a create key the caller
+chooses, whose SHA3-256 under a tag of its own is the automation owner's
+create key, so a retry answers the reminder it made. The repeat names'
+spelling moved from the automations view into the automation owner, one
+definition for both.
+
+| Check | Result |
+|---|---|
+| The reminder create suite, which drives the operation over an automation owner on a RAM volume with explicit clock values: the reminder its operands describe, the same request again, the same key with another request, another calendar, the default zone, each refusal and the schemas; Daybook's automation owner, view, view create, view details and shared lens suites; packaging, the refactor inventory and the language ratchet | 256 passed |
+
+The checker's counts do not move: its definitions grow by 20, every one
+inferred. The refactor inventory gains the reminder create module and
+seven edges, its own five requires, Daybook's of it and the automation
+owner's of the string utilities: 791 modules and 2,954 edges. The
+functional ledger lists `daybook.reminder.create` among Daybook's exact
+capability IDs.
+
+The closing run 20261213-054006.506-8234 took every unit on record whose
+inputs the slice changed, with the reminder create suite, which git
+tracks before the run so that the tool lists it: 77 units in 7.7
+minutes, 1,269 s of unit work, all passing but test_live_net, whose tests
+all skipped as they do without the network.

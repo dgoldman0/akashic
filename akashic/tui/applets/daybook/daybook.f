@@ -44,6 +44,7 @@ REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/place-resource.f
 REQUIRE ../../../interop/resource-session.f
 REQUIRE automation-view.f
+REQUIRE reminder-create.f
 REQUIRE resident.f
 REQUIRE ../../../utils/clipboard.f
 
@@ -2355,13 +2356,14 @@ CREATE _DB-TEXT-SCHEMA CS-SIZE ALLOT
 CREATE _DB-AGENDA-SCHEMA CS-SIZE ALLOT
 CREATE _DB-RESOURCE-SCHEMA CS-SIZE ALLOT
 CREATE _DB-INT-SCHEMA CS-SIZE ALLOT
-4 CONSTANT _DB-CAP-COUNT
+5 CONSTANT _DB-CAP-COUNT
 CREATE DAYBOOK-CAPS _DB-CAP-COUNT CAP-DESC * ALLOT
 CREATE _DB-CAP-BUILDER CAPB-SIZE ALLOT
 : DAYBOOK-CAP-CAPTURE  ( -- cap ) DAYBOOK-CAPS ;
 : DAYBOOK-CAP-SOURCE   ( -- cap ) DAYBOOK-CAPS CAP-DESC + ;
 : DAYBOOK-CAP-AGENDA   ( -- cap ) DAYBOOK-CAPS CAP-DESC 2 * + ;
 : DAYBOOK-CAP-AGENT-RUN  ( -- cap ) DAYBOOK-CAPS CAP-DESC 3 * + ;
+: DAYBOOK-CAP-REMINDER  ( -- cap ) DAYBOOK-CAPS CAP-DESC 4 * + ;
 \ The one intent Daybook takes: agent-run.schedule, a new Agent run that
 \ reads the exact document version it carries.
 CREATE DAYBOOK-INTENTS CINT-DESC-SIZE ALLOT
@@ -2431,6 +2433,30 @@ CREATE _DB-AR-LOCATOR QLOC-SIZE ALLOT
     CBR.ARGS _DB-AR-LOCATOR QLOC-VALUE@ QLOC-S-OK <> IF CBUS-S-INVALID EXIT THEN
     _DB-AR-LOCATOR _DB-AR-BEGIN CBUS-S-OK ;
 
+\ daybook.reminder.create: a reminder from exact operands, in the
+\ automations of the calendar this lens shows, the document the Practice
+\ shares (reminder-create.f).  Outside Desk there are no automations, and
+\ a Daybook that keeps its own document shows no calendar to name.
+VARIABLE _DBRH-REQ
+: _DB-REMINDER-REFUSE  ( a u status -- status )
+    DUP >R _DBRH-REQ @ CBR-ERROR! R> ;
+
+: _DB-CAP-REMINDER-HANDLER  ( request instance -- status )
+    _DB-ACTIVATE _DBRH-REQ !
+    S" org.akashic.daybook.automations" _DB-CURRENT-INSTANCE @ CINST-SERVICE
+    DUP 0= IF
+        DROP S" Reminders run inside Desk" CBUS-S-FAILED _DB-REMINDER-REFUSE EXIT
+    THEN
+    _DB-RESOURCE-MODE @ RSES-M-ACTIVE <>
+    _DB-SHARED-BIND _DB-SHARED-REF LBIND-REF 0<> OR IF
+        DROP S" Daybook shows no calendar a Practice shares" CBUS-S-NOT-FOUND
+        _DB-REMINDER-REFUSE EXIT
+    THEN
+    >R _DBRH-REQ @ CBR.ARGS _DB-SHARED-REF RREF.ID DBSVC-NOW R> DBSVC-OWNER
+        _DBRH-REQ @ CBR.RESULT DBRC-CREATE
+    DUP CBUS-S-OK = IF -1 _DB-VIEW-DIRTY ! EXIT THEN
+    DBRC-REASON$ ROT _DB-REMINDER-REFUSE ;
+
 : _DB-CAP-SETUP  ( -- )
     _DB-TEXT-SCHEMA CS-INIT
     CV-T-STRING _DB-TEXT-SCHEMA CS-ALLOW!
@@ -2443,6 +2469,7 @@ CREATE _DB-AR-LOCATOR QLOC-SIZE ALLOT
     IRES-VFS-URI-MAX _DB-RESOURCE-SCHEMA CS-MAX-LEN!
     _DB-INT-SCHEMA CS-INIT
     CV-T-INT _DB-INT-SCHEMA CS-ALLOW!
+    DBRC-SETUP
 
     _DB-CAP-BUILDER CAPB-INIT ?DUP IF THROW THEN
 
@@ -2492,6 +2519,18 @@ CREATE _DB-AR-LOCATOR QLOC-SIZE ALLOT
     ['] _DB-CAP-AGENT-RUN-HANDLER 0 0 _DB-CAP-BUILDER CAPB-CALLBACKS
         ?DUP IF THROW THEN
     DAYBOOK-CAP-AGENT-RUN _DB-CAP-BUILDER CAPB-SEAL ?DUP IF THROW THEN
+
+    _DB-CAP-BUILDER CAPB-BEGIN ?DUP IF THROW THEN
+    CAP-K-COMMAND S" daybook.reminder.create" S" Create reminder"
+        S" Create a reminder in a calendar's automations from exact operands"
+        _DB-CAP-BUILDER CAPB-META ?DUP IF THROW THEN
+    DBRC-IN-SCHEMA DBRC-OUT-SCHEMA
+        CAP-E-MUTATE CAP-E-PERSIST OR CAP-F-NEEDS-TARGET
+        0 CCLASS-OWNER-COMMIT _DB-CAP-BUILDER CAPB-CONTRACT
+        ?DUP IF THROW THEN
+    ['] _DB-CAP-REMINDER-HANDLER 0 0 _DB-CAP-BUILDER CAPB-CALLBACKS
+        ?DUP IF THROW THEN
+    DAYBOOK-CAP-REMINDER _DB-CAP-BUILDER CAPB-SEAL ?DUP IF THROW THEN
 
     DAYBOOK-INTENTS CINT-DESC-INIT
     S" agent-run.schedule"

@@ -31,6 +31,28 @@ implicitly; it is therefore not the model for a general mutation and must not
 be widened. Gate 9A replaces that surface after exact schemas are qualified;
 Gate 1 changes no capability or runtime behavior.
 
+`daybook.reminder.create` is the exact-target operation for a reminder, a
+reviewed change a Practice's policy may grant the Agent
+(`tui/applets/daybook/reminder-create.f`). Its input names every fact the
+reminder takes and nothing from the selection: `calendar`, a resource
+reference to the Daybook document whose automations take it; `when`, the
+local date and time it first comes due, `YYYY-MM-DD HH:MM` or with a `T`
+between the two; `zone`, a POSIX zone, or empty for the zone the automations
+start schedules in; `repeat`, once, daily, weekdays, weekly, monthly or
+yearly; `title`; and `create_key`, a key the caller chooses. It creates the
+reminder through the automation owner's create
+([automation-owner.md](automation-owner.md)), whose create key is the
+SHA3-256 of a tag and the caller's key: the same request again answers the
+reminder it made, and the same key with another request fails. Its answer
+is `{ schedule, revision }`, the reminder's identity in hexadecimal and its
+revision. A calendar other than the document Daybook shows, which is the
+document a Practice shares, is not found; an operand that is not one, a
+zone that does not parse, a reminder that would never come due and an unset
+clock fail with the reason on the request. Daybook's lens answers it inside
+Desk, where its automations run. A Practice's scope on `calendar` naming its
+calendar binding lets the agent's gateway fill the calendar, so the model
+supplies only the reminder itself.
+
 ## Current User Model
 
 The default view combines a month calendar with the selected day's agenda.

@@ -53,6 +53,16 @@ one-off in the past or a series already over.
 
 An Agent run's schedule is created unapproved.
 
+A person's create in the automations view and an operation's create spell
+a draft with the same words. `DBAO-DATE` reads `YYYY-MM-DD` as the local
+seconds of that day's midnight and `DBAO-HHMM` reads `HH:MM` as minutes past
+midnight, each through `DBAO-DIGITS`; `DBAO-REPEAT!` sets the draft's rule
+from a repeat's name, once (or nothing), daily, weekdays (Monday to Friday),
+weekly, monthly or yearly, each every period from the start, and answers
+`DBAO-S-RULE` for another name, leaving the rule as it was.
+[daybook.md](daybook.md) says how `daybook.reminder.create` creates a
+reminder from exact operands through the owner's create.
+
 ## Approval
 
 `DBAO-AUTHORIZE` records the permission an Agent run's schedule was
@@ -210,6 +220,10 @@ DBAO-OCC-STARTED   ( key run now owner -- status )
 DBAO-OCC-FINISH    ( key response now owner -- status )
 DBAO-RUN-NOW       ( rid revision now owner -- id status )
 DBAO-TRIGGER-DIGEST  ( schedule dest -- )
+DBAO-DIGITS        ( address n -- value ok? )
+DBAO-HHMM          ( address -- minute ok? )
+DBAO-DATE          ( address -- day ok? )
+DBAO-REPEAT!       ( address length draft -- status )
 ```
 
 A draft is `DBAO-DRAFT-SIZE` bytes: the rule (`DBAO-D.RULE`), the title

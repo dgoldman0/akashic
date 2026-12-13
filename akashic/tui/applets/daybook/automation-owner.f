@@ -70,12 +70,17 @@
 \    DBAO-OCC-FINISH  ( key response now owner -- status )
 \    DBAO-RUN-NOW     ( rid revision now owner -- id status )
 \    DBAO-TRIGGER-DIGEST  ( schedule dest -- )
+\    DBAO-DIGITS      ( address n -- value ok? )
+\    DBAO-HHMM        ( address -- minute ok? )
+\    DBAO-DATE        ( address -- day ok? )
+\    DBAO-REPEAT!     ( address length draft -- status )
 \ =====================================================================
 
 PROVIDED akashic-dbk-auto-owner
 
 REQUIRE automation-store.f
 REQUIRE ../../../math/sha3.f
+REQUIRE ../../../utils/string.f
 REQUIRE ../../../interop/scheduled-dispatch.f
 
 DBAS-S-OK      CONSTANT DBAO-S-OK
@@ -120,6 +125,67 @@ _DBAO-D-OPERANDS 16 + CONSTANT DBAO-DRAFT-SIZE
 : DBAO-D.ZONE      ( draft -- field ) _DBAO-D-ZONE + ;
 : DBAO-D.ACTION    ( draft -- a ) _DBAO-D-ACTION + ;
 : DBAO-D.OPERANDS  ( draft -- slot ) _DBAO-D-OPERANDS + ;
+
+\ ---------------------------------------------------------------------
+\  Spelling a draft
+\ ---------------------------------------------------------------------
+\ How a person's create in Daybook's automations view and an operation's
+\ create both read when a schedule starts and how it repeats.
+
+\ The value of N decimal digits at ADDRESS.
+: DBAO-DIGITS  ( address n -- value ok? )
+    0 SWAP 0 ?DO                               ( address value )
+        OVER I + C@ DUP [CHAR] 0 [CHAR] 9 1+ WITHIN 0= IF
+            2DROP DROP 0 0 UNLOOP EXIT
+        THEN
+        [CHAR] 0 - SWAP 10 * +
+    LOOP
+    NIP -1 ;
+
+\ "HH:MM" at ADDRESS as minutes past midnight.
+: DBAO-HHMM  ( address -- minute ok? )
+    DUP 2 + C@ [CHAR] : <> IF DROP 0 0 EXIT THEN
+    DUP 2 DBAO-DIGITS 0= IF 2DROP 0 0 EXIT THEN
+    DUP 23 > IF 2DROP 0 0 EXIT THEN            ( address hours )
+    SWAP 3 + 2 DBAO-DIGITS 0= IF 2DROP 0 0 EXIT THEN
+    DUP 59 > IF 2DROP 0 0 EXIT THEN
+    SWAP 60 * + -1 ;
+
+\ "YYYY-MM-DD" at ADDRESS as the local seconds of its midnight.
+: DBAO-DATE  ( address -- day ok? )
+    DUP 4 + C@ [CHAR] - <> OVER 7 + C@ [CHAR] - <> OR IF DROP 0 0 EXIT THEN
+    DUP 4 DBAO-DIGITS 0= IF 2DROP 0 0 EXIT THEN
+    OVER 5 + 2 DBAO-DIGITS 0= IF 2DROP DROP 0 0 EXIT THEN
+    ROT 8 + 2 DBAO-DIGITS 0= IF 2DROP DROP 0 0 EXIT THEN
+    DT-YMD>EPOCH-S IF DROP 0 0 ELSE -1 THEN ;
+
+\ Whether the text at A U is WORD, whatever its case.
+: _DBAO-IS?  ( a u word-a word-u -- a u flag )  2OVER 2SWAP STR-STRI= ;
+
+\ A repeat by name into DRAFT's rule, every one from the start: once (or
+\ nothing), daily, weekdays (Monday to Friday), weekly, monthly or yearly.
+\ Another name is DBAO-S-RULE, and the rule is then left as it was.
+: DBAO-REPEAT!  ( address length draft -- status )
+    DBAO-D.RULE >R                             ( address length ; R: rule )
+    DUP IF
+        S" once" _DBAO-IS? >R S" daily" _DBAO-IS? R> OR >R
+        S" weekly" _DBAO-IS? R> OR >R S" weekdays" _DBAO-IS? R> OR >R
+        S" monthly" _DBAO-IS? R> OR >R S" yearly" _DBAO-IS? R> OR
+        0= IF 2DROP R> DROP DBAO-S-RULE EXIT THEN
+    THEN
+    1 R@ DBREC.INTERVAL ! DBREC-END-NEVER R@ DBREC.END !
+    0 R@ DBREC.WEEKDAYS ! 0 R@ DBREC.MONTH-MODE !
+    0 R@ DBREC.MONTH-DAY ! 0 R@ DBREC.MONTH-WEEKDAY !
+    0 R@ DBREC.LIMIT !
+    DUP 0= IF 2DROP DBREC-ONCE R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
+    S" once" _DBAO-IS? IF 2DROP DBREC-ONCE R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
+    S" daily" _DBAO-IS? IF 2DROP DBREC-DAILY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
+    S" weekly" _DBAO-IS? IF 2DROP DBREC-WEEKLY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
+    S" weekdays" _DBAO-IS? IF
+        2DROP DBREC-WEEKLY R@ DBREC.FREQ ! 62 R> DBREC.WEEKDAYS ! DBAO-S-OK EXIT
+    THEN
+    S" monthly" _DBAO-IS? IF 2DROP DBREC-MONTHLY R> DBREC.FREQ ! DBAO-S-OK EXIT THEN
+    2DROP DBREC-YEARLY R> DBREC.FREQ ! DBAO-S-OK ;
 
 \ A due entry, as DBAO-DUE-QUERY writes it: +0 schedule RID
 \ +32 revision   +40 the ordinal due next.
