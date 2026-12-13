@@ -151,7 +151,7 @@ _AR-RUN-REFERENCE-U 8 + CONSTANT AGENT-RUNTIME-SIZE
     ARUNTIME-ACCESS-PROFILE ?DUP IF AAP-LABEL$ ELSE S" Unscoped" THEN ;
 
 : ARUNTIME-ACTIVE-FACET  ( runtime -- facet | 0 )
-    ARUNTIME.MANDATE-RUN @ ?DUP IF AMRUN.FACET THEN ;
+    ARUNTIME.MANDATE-RUN @ ?DUP IF MRUN.FACET THEN ;
 
 : ARUNTIME-SCOPE-AVAILABLE?  ( runtime -- flag )
     DUP ARUNTIME.MANDATE-FACTORY-XT @ 0<>
@@ -239,7 +239,7 @@ VARIABLE _ARAPOL-R
 \ Sets the word that makes each run's frozen authority, XT
 \ ( run-id profile data -- mandate-run status ), with DATA: the runtime
 \ hands it the run's id and the access profile it runs under, or 0 when
-\ it holds none.  AMRUN-FROM-AUTHORITY is the one a host's authority
+\ it holds none.  MRUN-FROM-AUTHORITY is the one a host's authority
 \ service backs.
 : ARUNTIME-MANDATE-FACTORY!  ( xt data runtime -- )
     >R
@@ -256,18 +256,18 @@ VARIABLE _ARM-STATUS
     THEN
     _ARM-RUN !
     _ARM-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-        DUP ATOOLG.STATE @ ATOOLG-S-COMPLETE = IF
-            DUP ATOOLG-CLEAR DROP
+        DUP ATOOLG.CALL DCALL.STATE @ DCALL-S-COMPLETE = IF
+            DUP ATOOLG.CALL DCALL-CLEAR DROP
         THEN
-        DUP ATOOLG.STATE @ ATOOLG-S-IDLE <> IF
+        DUP ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE <> IF
             DROP CBUS-S-BUSY EXIT
         THEN
         ATOOLG-MANDATE-CLEAR DROP
     THEN
     \ Authority still lent by a run's caller goes back to it unclosed.
     _ARM-R @ ARUNTIME.FLAGS @ ARUNTIME-F-LENT AND 0= IF
-        _ARM-RUN @ AMRUN-CLOSE
-        _ARM-RUN @ AMRUN-FREE
+        _ARM-RUN @ MRUN-CLOSE
+        _ARM-RUN @ MRUN-FREE
     THEN
     _ARM-R @ ARUNTIME.FLAGS DUP @ ARUNTIME-F-LENT INVERT AND SWAP !
     0 _ARM-R @ ARUNTIME.MANDATE-RUN !
@@ -275,7 +275,7 @@ VARIABLE _ARM-STATUS
 
 VARIABLE _ARMP-RUN-ID
 VARIABLE _ARMP-R
-VARIABLE _ARMP-AMRUN
+VARIABLE _ARMP-MRUN
 
 : _ARUNTIME-MANDATE-PREPARE  ( run-id runtime -- status )
     _ARMP-R ! _ARMP-RUN-ID !
@@ -292,19 +292,19 @@ VARIABLE _ARMP-AMRUN
         _ARMP-R @ ARUNTIME.MANDATE-FACTORY-DATA @ R> EXECUTE
     _ARM-STATUS !
     _ARM-STATUS @ IF
-        ?DUP IF AMRUN-FREE THEN _ARM-STATUS @ EXIT
+        ?DUP IF MRUN-FREE THEN _ARM-STATUS @ EXIT
     THEN
     DUP 0= IF DROP CBUS-S-DENIED EXIT THEN
-    DUP _ARMP-AMRUN !
-    DUP AMRUN-ACTIVE? 0= IF AMRUN-FREE CBUS-S-INVALID EXIT THEN
+    DUP _ARMP-MRUN !
+    DUP MRUN-ACTIVE? 0= IF MRUN-FREE CBUS-S-INVALID EXIT THEN
     DROP
     _ARMP-R @ ARUNTIME.TOOL-GATEWAY @ DUP 0= IF
-        DROP _ARMP-AMRUN @ AMRUN-FREE CBUS-S-NO-HANDLER EXIT
+        DROP _ARMP-MRUN @ MRUN-FREE CBUS-S-NO-HANDLER EXIT
     THEN
-    _ARMP-AMRUN @ SWAP ATOOLG-MANDATE! DUP IF
-        _ARMP-AMRUN @ AMRUN-FREE EXIT
+    _ARMP-MRUN @ SWAP ATOOLG-MANDATE! DUP IF
+        _ARMP-MRUN @ MRUN-FREE EXIT
     THEN DROP
-    _ARMP-AMRUN @ _ARMP-R @ ARUNTIME.MANDATE-RUN !
+    _ARMP-MRUN @ _ARMP-R @ ARUNTIME.MANDATE-RUN !
     CBUS-S-OK ;
 
 VARIABLE _ARN-RUNTIME
@@ -676,7 +676,7 @@ VARIABLE _ARHB-TABLE
     _ARBT-A @ _ARS-TURN @ ATURN.PROMPT-A !
     _ARBT-U @ _ARS-TURN @ ATURN.PROMPT-U !
     _ARBT-R @ ARUNTIME.MANDATE-RUN @ ?DUP IF
-        AMRUN.MANDATE MAND.TOKEN-BUDGET @ _ARS-TURN @ ATURN.MAX-OUTPUT !
+        MRUN.MANDATE MAND.TOKEN-BUDGET @ _ARS-TURN @ ATURN.MAX-OUTPUT !
     THEN
     _ARS-TURN @ ;
 
@@ -763,7 +763,7 @@ VARIABLE _ARHB-TABLE
             _ARS-R @ _ARUNTIME-MANDATE-END DROP _ARS-STATUS @ EXIT
         THEN
         _ARS-CONTEXT @ _ARS-U @ + _ARS-MANDATE-RUN @
-            AMRUN-DISCLOSE-BYTES ?DUP IF
+            MRUN-DISCLOSE-BYTES ?DUP IF
             _ARS-R @ _ARUNTIME-MANDATE-END DROP EXIT
         THEN
     ELSE
@@ -1041,25 +1041,25 @@ VARIABLE _ARMS-M
 
 : _AR-GATEWAY-PENDING?  ( runtime -- flag )
     ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-        ATOOLG.STATE @ ATOOLG-S-IDLE <>
+        ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE <>
     ELSE
         0
     THEN ;
 
 \ Complete a terminal transition only after outstanding tool work is no
 \ longer queued or awaiting review.  A queued cancellation remains sealed by
-\ ACTIVE-RUN and the live AMRUN until the request-bus callback marks it
+\ ACTIVE-RUN and the live MRUN until the request-bus callback marks it
 \ complete; no new turn or access change can race that interval.
 : _AR-TERMINAL-FINISH  ( runtime -- status )
     DUP _ARTM-R ! ARUNTIME.FLAGS @ ARUNTIME-F-TERMINATING AND 0= IF
         CBUS-S-OK EXIT
     THEN
     _ARTM-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-        DUP ATOOLG.STATE @ DUP ATOOLG-S-QUEUED =
-        SWAP ATOOLG-S-APPROVAL = OR IF
+        DUP ATOOLG.CALL DCALL.STATE @ DUP DCALL-S-QUEUED =
+        SWAP DCALL-S-APPROVAL = OR IF
             DROP CBUS-S-BUSY EXIT
         THEN
-        ATOOLG-CLEAR ?DUP IF EXIT THEN
+        ATOOLG.CALL DCALL-CLEAR ?DUP IF EXIT THEN
     THEN
     _ARTM-R @ _ARUNTIME-MANDATE-END ?DUP IF EXIT THEN
     _ARTM-R @ ARUNTIME.ACTIVE-RUN @ _ARTM-RUN !
@@ -1084,7 +1084,7 @@ VARIABLE _ARMS-M
     1 _ARTM-R @ ARUNTIME.REVISION +!
     1 _ARTM-R @ ARUNTIME-RUN-CONV ACONV.REVISION +!
     _ARTM-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-        ATOOLG-CANCEL ?DUP IF
+        ATOOLG.CALL DCALL-CANCEL ?DUP IF
             ARUN-S-ERROR _ARTM-R @ _AR-TERMINAL-MESSAGE-STATE!
             ARUN-S-ERROR _ARTM-R @ ARUNTIME.STATUS ! EXIT
         THEN
@@ -1389,7 +1389,7 @@ VARIABLE _ARG-STATUS
 
 : _AR-PUMP-GATEWAY  ( runtime -- changed? )
     DUP _ARG-R ! ARUNTIME.TOOL-GATEWAY @ DUP 0= IF DROP 0 EXIT THEN
-    DUP _ARG-G ! ATOOLG.STATE @
+    DUP _ARG-G ! ATOOLG.CALL DCALL.STATE @
     _ARG-R @ ARUNTIME.FLAGS @ ARUNTIME-F-TERMINATING AND IF
         DROP
         _ARG-R @ _AR-TERMINAL-FINISH DUP CBUS-S-OK = IF
@@ -1401,14 +1401,14 @@ VARIABLE _ARG-STATUS
             DROP 0
         THEN EXIT
     THEN
-    DUP ATOOLG-S-APPROVAL = IF
+    DUP DCALL-S-APPROVAL = IF
         DROP
         _ARG-R @ ARUNTIME.STATUS @ ARUN-S-APPROVAL = IF 0 EXIT THEN
         \ A reviewed commit is not offered unless the exact pre-review
         \ transcript, including the owned tool request, is durable.
         _ARG-R @ _AR-REVIEW-PERSISTED? 0= IF
             AMSG-S-ERROR _ARG-R @ _AR-APPROVAL-STATE!
-            0 _ARG-G @ ATOOLG-RESOLVE DROP
+            0 _ARG-G @ ATOOLG.CALL DCALL-RESOLVE DROP
             ARUN-S-RUNNING _ARG-R @ ARUNTIME.STATUS !
             1 _ARG-R @ ARUNTIME.REVISION +!
             1 _ARG-R @ ARUNTIME-RUN-CONV ACONV.REVISION +!
@@ -1422,14 +1422,14 @@ VARIABLE _ARG-STATUS
         1 _ARG-R @ ARUNTIME-RUN-CONV ACONV.REVISION +!
         -1 EXIT
     THEN
-    ATOOLG-S-COMPLETE <> IF 0 EXIT THEN
-    _ARG-G @ ATOOLG.REQUEST @ DUP _ARG-REQ !
+    DCALL-S-COMPLETE <> IF 0 EXIT THEN
+    _ARG-G @ ATOOLG.CALL DCALL.REQUEST @ DUP _ARG-REQ !
     CBR.STATUS @ DUP _ARG-STATUS !
     CBUS-S-CANCELLED = IF
         _ARG-R @ ARUNTIME.APPROVAL-MSG @ ?DUP IF
             AMSG-S-CANCELLED SWAP AMSG.STATE !
         THEN
-        _ARG-G @ ATOOLG-CLEAR DROP
+        _ARG-G @ ATOOLG.CALL DCALL-CLEAR DROP
         1 _ARG-R @ ARUNTIME.REVISION +!
         1 _ARG-R @ ARUNTIME-RUN-CONV ACONV.REVISION +!
         -1 EXIT
@@ -1442,8 +1442,8 @@ VARIABLE _ARG-STATUS
         THEN
         SWAP AMSG.STATE !
     THEN
-    _ARG-G @ ATOOLG.RUN-ID @
-    _ARG-G @ ATOOLG.NAME DUP CV-DATA@ SWAP CV-LEN@
+    _ARG-G @ ATOOLG.CALL DCALL.RUN-ID @
+    _ARG-G @ ATOOLG.CALL DCALL.NAME DUP CV-DATA@ SWAP CV-LEN@
     _ARG-REQ @ CBR.RESULT _ARG-STATUS @ _ARG-R @
     _AR-PROVIDER-TOOL-RESULT
     DUP IF
@@ -1453,7 +1453,7 @@ VARIABLE _ARG-STATUS
         ARUN-S-ERROR -1 _ARG-R @ _AR-TERMINAL-BEGIN DROP
     ELSE
         ARUN-S-RUNNING _ARG-R @ ARUNTIME.STATUS !
-        _ARG-G @ ATOOLG-CLEAR DROP
+        _ARG-G @ ATOOLG.CALL DCALL-CLEAR DROP
     THEN DROP
     1 _ARG-R @ ARUNTIME.REVISION +!
     1 _ARG-R @ ARUNTIME-RUN-CONV ACONV.REVISION +!
@@ -1463,11 +1463,11 @@ VARIABLE _AREX-R
 VARIABLE _AREX-RUN
 
 \ Expiry is fail-closed even when no further tool is attempted.  Authority
-\ becomes unusable at the AMRUN deadline; the pump proactively cancels both
+\ becomes unusable at the MRUN deadline; the pump proactively cancels both
 \ gateway and provider work and refuses another send until a terminal event.
 : _ARUNTIME-PUMP-EXPIRY  ( runtime -- changed? )
     DUP _AREX-R ! ARUNTIME.MANDATE-RUN @ DUP 0= IF DROP 0 EXIT THEN
-    AMRUN-ACTIVE? IF 0 EXIT THEN
+    MRUN-ACTIVE? IF 0 EXIT THEN
     _AREX-R @ ARUNTIME.FLAGS @ ARUNTIME-F-EXPIRED AND IF 0 EXIT THEN
     _AREX-R @ ARUNTIME.ACTIVE-RUN @ DUP _AREX-RUN ! 0= IF
         _AREX-R @ _ARUNTIME-MANDATE-END DROP 0 EXIT
@@ -1572,34 +1572,34 @@ VARIABLE _ARC-STORE
 
 VARIABLE _ARRS-DES
 VARIABLE _ARRS-CONV
-VARIABLE _ARRS-AMRUN
+VARIABLE _ARRS-MRUN
 VARIABLE _ARRS-REF-A
 VARIABLE _ARRS-REF-U
 
 \ Starts run RUN-ID in CONVERSATION, a conversation of its own, on the
 \ prompt at ADDRESS and LENGTH with REFERENCE (turn-request.f, 0 0 for
-\ none), under AMRUN, on the model DESIGNATION names (0 for the
-\ selection).  The prompt and the reference count against AMRUN's
+\ none), under RUN, a Mandate run, on the model DESIGNATION names (0 for
+\ the selection).  The prompt and the reference count against RUN's
 \ disclosure, and the provider has taken both once the start returns.
-\ AMRUN stays the caller's unless the run starts; then the runtime owns
+\ RUN stays the caller's unless the run starts; then the runtime owns
 \ it.  The conversation stays the caller's: ARUNTIME-RUN-TAKE hands it
 \ back when ARUNTIME-RUN-ENDED? says the run is over.  A run that could
 \ not start leaves the conversation saying so, and the runtime as it was.
 : ARUNTIME-RUN-START
-  ( address length reference-a reference-u run-id designation conversation amrun runtime -- ior )
-    _ARS-R ! _ARRS-AMRUN ! _ARRS-CONV ! _ARRS-DES ! _ARS-RUN !
+  ( address length reference-a reference-u run-id designation conversation run runtime -- ior )
+    _ARS-R ! _ARRS-MRUN ! _ARRS-CONV ! _ARRS-DES ! _ARS-RUN !
     _ARRS-REF-U ! _ARRS-REF-A ! _ARS-U ! _ARS-A !
     _ARS-U @ 0= _ARS-RUN @ 0= OR _ARRS-CONV @ 0= OR IF 1 EXIT THEN
     _ARRS-REF-U @ IF _ARRS-REF-A @ 0= IF 1 EXIT THEN THEN
-    _ARRS-AMRUN @ AMRUN-ACTIVE? 0= IF 1 EXIT THEN
+    _ARRS-MRUN @ MRUN-ACTIVE? 0= IF 1 EXIT THEN
     _ARS-R @ ARUNTIME-IDLE? 0= IF 2 EXIT THEN
-    _ARS-U @ _ARRS-REF-U @ + _ARRS-AMRUN @ AMRUN-DISCLOSE-BYTES ?DUP IF EXIT THEN
+    _ARS-U @ _ARRS-REF-U @ + _ARRS-MRUN @ MRUN-DISCLOSE-BYTES ?DUP IF EXIT THEN
     _ARS-R @ ARUNTIME.STATUS @ _ARS-R @ ARUNTIME.RUN-PRIOR !
     _ARRS-CONV @ _ARS-R @ ARUNTIME.RUN-CONV !
     _ARRS-DES @ _ARS-R @ ARUNTIME.RUN-DESIGNATION !
     _ARRS-REF-A @ _ARS-R @ ARUNTIME.RUN-REFERENCE-A !
     _ARRS-REF-U @ _ARS-R @ ARUNTIME.RUN-REFERENCE-U !
-    _ARRS-AMRUN @ _ARS-R @ ARUNTIME.MANDATE-RUN !
+    _ARRS-MRUN @ _ARS-R @ ARUNTIME.MANDATE-RUN !
     ARUNTIME-F-LENT _ARS-R @ ARUNTIME.FLAGS !
     0 _ARS-R @ ARUNTIME.ASSISTANT-MSG !
     0 _ARS-R @ ARUNTIME.APPROVAL-MSG !
@@ -1665,13 +1665,13 @@ VARIABLE _ARQ-G
     THEN
     \ Each pass dispatches one request ahead of the gateway's, so the
     \ requests waiting now and one pass more reach the end.
-    _ARQ-G @ ?DUP IF ATOOLG.BUS @ CBUS.COUNT @ ELSE 0 THEN 1+ 0 DO
+    _ARQ-G @ ?DUP IF ATOOLG.CALL DCALL.BUS @ CBUS.COUNT @ ELSE 0 THEN 1+ 0 DO
         _ARQ-R @ ARUNTIME.FLAGS @ ARUNTIME-F-TERMINATING AND 0= IF
             LEAVE
         THEN
         _ARQ-G @ ?DUP IF
-            DUP ATOOLG.STATE @ ATOOLG-S-QUEUED = IF
-                DUP ATOOLG.BUS @ 1 SWAP CBUS-PUMP DROP
+            DUP ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = IF
+                DUP ATOOLG.CALL DCALL.BUS @ 1 SWAP CBUS-PUMP DROP
             THEN
             DROP
         THEN
@@ -1683,7 +1683,7 @@ VARIABLE _ARQ-G
     _ARQ-R @ ARUNTIME.ACTIVE-RUN @ IF CBUS-S-BUSY EXIT THEN
     _ARQ-R @ ARUNTIME.MANDATE-RUN @ IF CBUS-S-BUSY EXIT THEN
     _ARQ-G @ ?DUP IF
-        ATOOLG.STATE @ ATOOLG-S-IDLE <> IF CBUS-S-BUSY EXIT THEN
+        ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE <> IF CBUS-S-BUSY EXIT THEN
     THEN
     CBUS-S-OK ;
 
@@ -1736,7 +1736,7 @@ CREATE _ARAD-HEX SHA3-256-LEN 2* ALLOT
     _ARAD-HEX SWAP _ARAD-APPEND ;
 
 : _ARAD-LOCAL-ENVELOPE  ( -- )
-    _ARAD-G @ ATOOLG.REQUEST @ DUP _ARAD-REQ ! 0= IF
+    _ARAD-G @ ATOOLG.CALL DCALL.REQUEST @ DUP _ARAD-REQ ! 0= IF
         CBUS-S-INVALID _ARAD-STATUS ! EXIT
     THEN
     S" ; target_id_le=" _ARAD-APPEND
@@ -1751,7 +1751,7 @@ CREATE _ARAD-HEX SHA3-256-LEN 2* ALLOT
     ELSE
         CBUS-S-INVALID _ARAD-STATUS ! EXIT
     THEN
-    _ARAD-G @ ATOOLG-ARGS-FINGERPRINT
+    _ARAD-G @ ATOOLG.CALL DCALL-ARGS-FINGERPRINT
     DUP 0= IF 2DROP DROP CBUS-S-INVALID _ARAD-STATUS ! EXIT THEN
     _ARAD-AU ! DROP _ARAD-DA !
     S" ; args_encoding=typed-ivjson-v1; args_length_le=" _ARAD-APPEND
@@ -1762,14 +1762,14 @@ CREATE _ARAD-HEX SHA3-256-LEN 2* ALLOT
     _ARAD-DA @ _ARAD-APPEND-DIGEST
     S" ; args=" _ARAD-APPEND
     _ARAD-STATUS @ IF EXIT THEN
-    _ARAD-G @ ATOOLG-ARGS-FINGERPRINT-MATCH? 0= IF
+    _ARAD-G @ ATOOLG.CALL DCALL-ARGS-MATCH? 0= IF
         S" <omitted: operand no longer matches creation fingerprint>"
             _ARAD-APPEND EXIT
     THEN
-    _ARAD-G @ ATOOLG-ARGS-CANONICAL-ALLOC
+    _ARAD-G @ ATOOLG.CALL DCALL-ARGS-BYTES
     _ARAD-CSTATUS ! _ARAD-CU ! _ARAD-CA !
     _ARAD-CSTATUS @ IF _ARAD-CSTATUS @ _ARAD-STATUS ! EXIT THEN
-    _ARAD-CU @ ATOOLG-ARGS-REVIEW-MAX <= IF
+    _ARAD-CU @ DCALL-ARGS-REVIEW-MAX <= IF
         _ARAD-CA @ _ARAD-CU @ _ARAD-APPEND
     ELSE
         S" <omitted: canonical args exceed inline audit limit>"
@@ -1781,7 +1781,7 @@ CREATE _ARAD-HEX SHA3-256-LEN 2* ALLOT
     0 _ARAD-ACTION? !
     _ARAD-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
         DUP _ARAD-G !
-        ATOOLG.NAME DUP CV-TYPE@ CV-T-STRING = IF
+        ATOOLG.CALL DCALL.NAME DUP CV-TYPE@ CV-T-STRING = IF
             DUP CV-DATA@ SWAP CV-LEN@ _ARAD-NU ! _ARAD-NA !
             S" local tool " _ARAD-APPEND
             _ARAD-NA @ _ARAD-NU @ _ARAD-APPEND
@@ -1813,7 +1813,7 @@ CREATE _ARAD-HEX SHA3-256-LEN 2* ALLOT
     _ARAD-R ! _ARAD-APPROVED !
     0 _ARAD-STATUS ! 0 _ARAD-LOCAL !
     _ARAD-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-        ATOOLG.STATE @ ATOOLG-S-APPROVAL = IF -1 _ARAD-LOCAL ! THEN
+        ATOOLG.CALL DCALL.STATE @ DCALL-S-APPROVAL = IF -1 _ARAD-LOCAL ! THEN
     THEN
     1 _ARAD-R @ ARUNTIME-RUN-CONV ACONV-ROOM? 0= IF
         ACSTORE-S-CAPACITY EXIT
@@ -1860,8 +1860,8 @@ VARIABLE _ARR-FORCED-DENY
     \ Normalize the request to a durable denial before touching authority.
     _ARR-APPROVED @ IF
         _ARR-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-            DUP ATOOLG.STATE @ ATOOLG-S-APPROVAL = IF
-                ATOOLG-ARGS-REVIEWABLE? 0= IF
+            DUP ATOOLG.CALL DCALL.STATE @ DCALL-S-APPROVAL = IF
+                ATOOLG.CALL DCALL-ARGS-REVIEWABLE? 0= IF
                     0 _ARR-APPROVED ! -1 _ARR-FORCED-DENY !
                 THEN
             ELSE
@@ -1875,9 +1875,9 @@ VARIABLE _ARR-FORCED-DENY
         \ is durable.  Settle the pending request as denied and keep the
         \ failed approval visible as an error.
         _ARR-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-            DUP ATOOLG.STATE @ ATOOLG-S-APPROVAL = IF
+            DUP ATOOLG.CALL DCALL.STATE @ DCALL-S-APPROVAL = IF
                 -1 _ARR-LOCAL !
-                0 SWAP ATOOLG-RESOLVE DROP
+                0 SWAP ATOOLG.CALL DCALL-RESOLVE DROP
             ELSE
                 DROP
             THEN
@@ -1897,8 +1897,8 @@ VARIABLE _ARR-FORCED-DENY
         _ARR-IOR @ EXIT
     THEN DROP
     _ARR-R @ ARUNTIME.TOOL-GATEWAY @ ?DUP IF
-        DUP ATOOLG.STATE @ ATOOLG-S-APPROVAL = IF
-            _ARR-APPROVED @ SWAP ATOOLG-RESOLVE
+        DUP ATOOLG.CALL DCALL.STATE @ DCALL-S-APPROVAL = IF
+            _ARR-APPROVED @ SWAP ATOOLG.CALL DCALL-RESOLVE
             DUP 0= IF
                 _ARR-APPROVED @ IF AMSG-S-PENDING ELSE AMSG-S-ERROR THEN
                     _ARR-R @ _AR-APPROVAL-STATE!
@@ -1909,7 +1909,7 @@ VARIABLE _ARR-FORCED-DENY
                 \ Grant/post failures must not hide an actionable approval.
                 DUP _ARR-IOR ! DROP
                 0 _ARR-R @ ARUNTIME.TOOL-GATEWAY @
-                    ATOOLG-RESOLVE DROP
+                    ATOOLG.CALL DCALL-RESOLVE DROP
                 AMSG-S-ERROR _ARR-R @ _AR-APPROVAL-STATE!
                 ARUN-S-RUNNING _ARR-R @ ARUNTIME.STATUS !
                 _ARR-R @ _AR-PUMP-GATEWAY DROP _ARR-IOR @
@@ -1941,7 +1941,7 @@ VARIABLE _ARR-FORCED-DENY
     SWAP ARUN-S-APPROVAL = OR IF DROP 1 EXIT THEN
     DUP ARUNTIME.CONVERSATION @ ACONV-CLEAR
     DUP _ARUNTIME-MANDATE-END DROP
-    DUP ARUNTIME.TOOL-GATEWAY @ ?DUP IF ATOOLG-CLEAR DROP THEN
+    DUP ARUNTIME.TOOL-GATEWAY @ ?DUP IF ATOOLG.CALL DCALL-CLEAR DROP THEN
     DUP ARUNTIME.DISCLOSURE-CONTEXT @ ?DUP IF ACTX-CLEAR THEN
     0 OVER ARUNTIME.ASSISTANT-MSG !
     0 OVER ARUNTIME.APPROVAL-MSG !

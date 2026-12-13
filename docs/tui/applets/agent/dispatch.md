@@ -102,14 +102,15 @@ else holds it.
 
 ### One-use grants
 
-`akashic/tui/applets/agent/run-grant.f` (`AGRANT-ISSUE ( grant-flags
-facet-flags request run bus -- status )`) issues a request a one-use grant
-from the run that makes it. The run's Mandate must be active and its facet
-must allow the request's operation on its target with the flags asked for;
-a grant on the Mandate's say alone is only for observing, and a reviewed
-commit must fall in the Mandate's commit window. A grant lasts a minute,
-and never past the run's deadline. The tool gateway issues its grants
-through the same word.
+`akashic/interop/run-grant.f` (`RGRANT-ISSUE ( grant-flags facet-flags
+request run bus -- status )`) issues a request a one-use grant from the run
+that makes it ([delegated-call.md](../../../interop/delegated-call.md#the-grant)).
+The run's Mandate must be active and its facet must allow the request's
+operation on its target with the flags asked for; a grant on the Mandate's
+say alone is only for observing, and a reviewed commit must fall in the
+Mandate's commit window. A grant lasts a minute, and never past the run's
+deadline. The tool gateway's call issues its grants through the same
+word.
 
 ## How a run ends
 
@@ -144,7 +145,7 @@ ADISP-INIT    ( runtime place dispatch -- status )
 ADISP-FINI    ( dispatch -- )
 ADISP-VALID?  ( dispatch -- flag )
 ADISP-STORE   ( dispatch -- store )
-ADISP-START   ( request amrun source response dispatch -- status )
+ADISP-START   ( request run source response dispatch -- status )
 ADISP-START-UNDER ( request authority source response dispatch -- status )
 ADISP-VET     ( request dispatch -- reason|0 )
 ADISP-MODELS  ( buffer capacity dispatch -- bytes status )
@@ -179,8 +180,8 @@ contract's `SDSP-S-` statuses, as Desk's broker expects of its handler.
 - `ADISP-START-UNDER` is the start the broker calls through the
   [handler](../../../interop/scheduled-actions.md#the-handler): it takes
   the authority record the broker filled, wraps its child Context, Mandate
-  and facet in a run record of the Agent's own (`AMRUN-NEW`), lent the
-  Context with the broker's release word (`AMRUN-LENT!`), and starts it as
+  and facet in a run record (`MRUN-NEW`), lent the
+  Context with the broker's release word (`MRUN-LENT!`), and starts it as
   `ADISP-START` does. A run that started gives the Context back through
   that word once the run has ended and its record goes; a run that did not
   start lets its record go before the answer, and the Context stays the
@@ -254,7 +255,7 @@ The runtime (`runtime.f`) gives a run a conversation of its own:
 | Word | Stack | Description |
 |---|---|---|
 | `ARUNTIME-IDLE?` | `( runtime -- flag )` | Whether a run could start now |
-| `ARUNTIME-RUN-START` | `( address length reference-a reference-u run-id designation conversation amrun runtime -- ior )` | Starts a run in its own conversation, with a reference (0 0 for none), under authority lent until it starts; the prompt and the reference count against its disclosure |
+| `ARUNTIME-RUN-START` | `( address length reference-a reference-u run-id designation conversation run runtime -- ior )` | Starts a run in its own conversation, with a reference (0 0 for none), under authority lent until it starts; the prompt and the reference count against its disclosure |
 | `ARUNTIME-RUN-ENDED?` | `( runtime -- flag )` | Whether that run is over, its end not yet taken |
 | `ARUNTIME-RUN-TAKE` | `( runtime -- conversation status cause )` | Hands back its conversation, the status it ended in, and why it stopped for review |
 | `ARUNTIME-RUN-STOP` | `( status runtime -- ior )` | Stops it, ending it cancelled or expired |

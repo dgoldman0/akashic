@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-use grants for an Agent run's requests (agent/run-grant.f).
+"""One-use grants for a delegated run's requests (interop/run-grant.f).
 
 A run grants a request its facet allows with the flags asked for, while
 its Mandate is active; a grant on the Mandate's say alone is only for
@@ -67,7 +67,7 @@ CFENTRY-F-INVOKE CFENTRY-F-AUTO-OBSERVE OR CONSTANT AUTO-READ
     MAND-D-READ-ONLY MD MAND.DISPOSITION !
     600000 MD MAND.TIME-BUDGET-MS !
     4096 MD MAND.DISCLOSURE-BUDGET !
-    HD CHILD @ MD FC AMRUN-NEW THROW AM ! ;
+    HD CHILD @ MD FC MRUN-NEW THROW AM ! ;
 AUTHORITY
 CREATE SECRET 32 ALLOT  SECRET 32 7 FILL
 VARIABLE BUS  VARIABLE TAB  VARIABLE BARE
@@ -87,7 +87,7 @@ CBR-NEW THROW REQ !
     MD MAND.ID REQ @ CBR.MANDATE-ID RID-COPY
     REQ @ CBR.INVOCATION-ID 32 9 FILL
     REQ @ CBR.HANDLE IH-INIT ;
-: ISSUE  ( grant-flags facet-flags -- status ) REQ @ AM @ BUS @ AGRANT-ISSUE ;
+: ISSUE  ( grant-flags facet-flags -- status ) REQ @ AM @ BUS @ RGRANT-ISSUE ;
 CREATE BIND AUTH-BINDING-SIZE ALLOT
 \ The bus consuming the request's grant now: the grant and the status.
 : CONSUME  ( -- grant status )
@@ -125,7 +125,7 @@ VARIABLE FS  VARIABLE CHILD2  VARIABLE AM2  VARIABLE SAT  VARIABLE SU
     FS @ CFACET.ID MD2 MAND.DISCLOSURE-FACET-ID RID-COPY
     CHILD2 @ CTX.ID @ MD2 MAND.CONTEXT-ID !
     CHILD2 @ CTX.GENERATION @ MD2 MAND.CONTEXT-GENERATION !
-    HD CHILD2 @ MD2 FS @ AMRUN-NEW THROW AM2 ! ;
+    HD CHILD2 @ MD2 FS @ MRUN-NEW THROW AM2 ! ;
 AUTHORITY2
 \ The request: the Agent asks the second run's find of target 5, with the
 \ resource A U as its operand.
@@ -136,15 +136,15 @@ AUTHORITY2
     CHILD2 @ CTX.GENERATION @ REQ @ CBR.CONTEXT-GEN !
     MD2 MAND.ID REQ @ CBR.MANDATE-ID RID-COPY
     0 0 0 REQ @ CBR-ERROR! ;
-: ISSUE2  ( -- status ) AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM2 @ BUS @ AGRANT-ISSUE ;
+: ISSUE2  ( -- status ) AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM2 @ BUS @ RGRANT-ISSUE ;
 : SCOPE-ERROR?  ( -- flag )
-    REQ @ CBR.ERROR-A @ REQ @ CBR.ERROR-U @ AGRANT-SCOPE-ERROR$ STR-STR= ;
+    REQ @ CBR.ERROR-A @ REQ @ CBR.ERROR-U @ RGRANT-SCOPE-ERROR$ STR-STR= ;
 : OK?  ( status -- flag ) CBUS-S-OK = ;
 : DENIED?  ( status -- flag ) CBUS-S-DENIED = ;
 : INVALID?  ( status -- flag ) CBUS-S-INVALID = ;
 """
 
-SUITE = NativeForth(("tui/applets/agent/run-grant.f",),
+SUITE = NativeForth(("interop/run-grant.f",),
                     prelude=tuple(PRELUDE.strip().splitlines()))
 
 
@@ -197,13 +197,13 @@ def test_a_run_grants_nothing_else(forth):
 def test_a_grant_ends_with_its_run(forth):
     rows = run(forth, [
         # A deadline sooner than a minute ends the grant with it.
-        "READ-CAP 5 ASK MS@ 5000 + AM @ AMRUN.DEADLINE-MS ! "
+        "READ-CAP 5 ASK MS@ 5000 + AM @ MRUN.DEADLINE-MS ! "
         "AGR-F-MANDATE-AUTO AUTO-READ ISSUE OK? . "
-        "CONSUME OK? . AGR.EXPIRES @ AM @ AMRUN.DEADLINE-MS @ = . CR",
+        "CONSUME OK? . AGR.EXPIRES @ AM @ MRUN.DEADLINE-MS @ = . CR",
         # A run past its deadline grants nothing.
-        "READ-CAP 5 ASK -1 AM @ AMRUN.DEADLINE-MS ! "
+        "READ-CAP 5 ASK -1 AM @ MRUN.DEADLINE-MS ! "
         "AGR-F-MANDATE-AUTO AUTO-READ ISSUE DENIED? . "
-        "0 AM @ AMRUN.DEADLINE-MS ! DEPTH . CR",
+        "0 AM @ MRUN.DEADLINE-MS ! DEPTH . CR",
     ])
     assert rows == [[-1, -1, -1], [-1, 0]]
 
@@ -211,12 +211,12 @@ def test_a_grant_ends_with_its_run(forth):
 def test_what_a_grant_needs(forth):
     rows = run(forth, [
         # With no run, a request gets its grant without a Mandate's checks.
-        "READ-CAP 6 ASK AGR-F-MANDATE-AUTO AUTO-READ REQ @ 0 BUS @ AGRANT-ISSUE OK? . "
+        "READ-CAP 6 ASK AGR-F-MANDATE-AUTO AUTO-READ REQ @ 0 BUS @ RGRANT-ISSUE OK? . "
         "CONSUME NIP OK? . CR",
         # A bus without an authority, or no request, gets none.
-        "READ-CAP 5 ASK AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM @ BARE @ AGRANT-ISSUE INVALID? . "
-        "AGR-F-MANDATE-AUTO AUTO-READ 0 AM @ BUS @ AGRANT-ISSUE INVALID? . "
-        "AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM @ 0 AGRANT-ISSUE INVALID? . DEPTH . CR",
+        "READ-CAP 5 ASK AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM @ BARE @ RGRANT-ISSUE INVALID? . "
+        "AGR-F-MANDATE-AUTO AUTO-READ 0 AM @ BUS @ RGRANT-ISSUE INVALID? . "
+        "AGR-F-MANDATE-AUTO AUTO-READ REQ @ AM @ 0 RGRANT-ISSUE INVALID? . DEPTH . CR",
     ])
     assert rows == [[-1, -1], [-1, -1, -1, 0]]
 

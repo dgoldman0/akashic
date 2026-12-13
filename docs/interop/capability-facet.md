@@ -4,12 +4,13 @@ A capability facet (`akashic/interop/capability-facet.f`) says which
 operations a run may name: each entry is one operation of one live
 instance, bound to the instance's generation, with the exact effects it
 may have, its flags (visible, invoke, observe on its own, commit after
-review, disclose its result) and the most result it may disclose. The
-facet grants nothing by itself. Desk's authority service compiles one for
-each Agent run from the Practice's policy
-([practice-policy.md](../runtime/practice-policy.md)), the Agent's run
-record (`AMRUN`) copies it whole, and the request bus still checks and
-consumes a grant for every request the run makes.
+review, commit within an approved permission, disclose its result) and the
+most result it may disclose. The facet grants nothing by itself. Desk's
+authority service compiles one for each Agent run from the Practice's
+policy ([practice-policy.md](../runtime/practice-policy.md)), the run record
+(`MRUN`, [delegated-call.md](delegated-call.md)) copies it whole, and the
+request bus still checks and consumes a grant for every request the run
+makes.
 
 An entry may also carry a scope: terms that narrow its operation to what
 the Practice binds ([practice-binding.md](../runtime/practice-binding.md)).
@@ -40,6 +41,15 @@ memory, not a count, bounds a facet. `CFACET-ADD` adds an entry,
 `CFACET-NTH` and `CFACET-FIND` read them, and `CFACET-VALID?` checks the
 facet whole: the header, the sizes, every entry, and every span, which
 must lie in the scope area on a cell and parse.
+
+`CFACET-ADD` also checks how an entry's flags go together. An entry that
+observes on its own (`CFENTRY-F-AUTO-OBSERVE`) only observes and never
+commits after review. An entry whose changes commit within a permission
+the person approved (`CFENTRY-F-APPROVED`), so that a call of it needs no
+review of its own, also commits after review (`CFENTRY-F-REVIEW-COMMIT`),
+and its effects navigate, mutate or persist and are neither destructive nor
+external. The shared call path issues such an entry's reviewed-commit grant
+when the call is made ([delegated-call.md](delegated-call.md)).
 
 A span is cells and strings padded to a cell. It holds the count of its
 terms, then each term: its key's, revision key's and digest key's lengths
@@ -112,12 +122,19 @@ arguments, a map; an input that is not a map is one operand, under the key
   the term into a list, over what was there, and then the exact state of
   the resource its operand names. It answers 0, or `CV-E-NOMEM` when memory
   refused them, and the caller checks the arguments whole, as it checks any.
+- `CFENTRY-SCOPE-SCHEMA ( schema entry facet -- schema' | 0 )` gives the
+  schema a call's arguments are read with once the scope fills those
+  operands: a copy of the input schema without the fields it fills, which
+  the caller frees, a schema that takes no arguments for an input that is
+  not a map and is filled whole, or 0 for the input schema itself when the
+  scope fills none of it or memory refused the copy.
 
 The Agent's tool gateway shows the model each tool its run's facet scopes
-with the operands the scope fills left out and the labels of its bindings
-in its description, fills those operands when the model calls it, before
-the arguments are sealed for review, and the run's grant checks them with
-`CFENTRY-SCOPE-ALLOWS?` ([provider.md](../tui/applets/agent/provider.md)).
+with that schema and the labels of its bindings in its description. The
+shared call path ([delegated-call.md](delegated-call.md)) fills those
+operands when the tool is called, before the arguments are sealed for
+review, and the run's grant checks them with `CFENTRY-SCOPE-ALLOWS?`
+([provider.md](../tui/applets/agent/provider.md)).
 A facet's scope is frozen with it: a binding's resource that changes after
 the run starts is read at the state the run sealed. Desk's broker compiles
 a scheduled run's facet from its permission alone, with entries for its one
@@ -130,5 +147,7 @@ own, also without scopes.
 and checks the facet's checks, the matcher on places, paths, resources,
 lists and exact state, and the fill. `test_run_authority.py` checks the
 sizes, `test_agent_run_grant.py` the grant's check, `test_agent_tool_scope.py`
-the gateway's reduced tools and fill through both remote providers, and
+the gateway's reduced tools and fill through both remote providers,
+`test_delegated_call.py` the read schema and the fill for a caller of its
+own and the flags that go with `CFENTRY-F-APPROVED`, and
 `test_desk_scoped_authority.py` Desk's compile of a Practice's scopes.

@@ -11,7 +11,7 @@
 PROVIDED akashic-tui-agent-service
 
 REQUIRE runtime.f
-REQUIRE mandate-run.f
+REQUIRE ../../../interop/mandate-run.f
 REQUIRE providers/offline.f
 REQUIRE storage/vfs-conversation.f
 REQUIRE dispatch.f

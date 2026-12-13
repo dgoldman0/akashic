@@ -27,7 +27,7 @@
 
 PROVIDED akashic-agent-context-read
 
-REQUIRE run-grant.f
+REQUIRE ../../../interop/run-grant.f
 REQUIRE ../../../interop/resource-client.f
 REQUIRE ../../../text/utf8.f
 REQUIRE ../../../math/sha3.f
@@ -81,14 +81,14 @@ VARIABLE _ACRR-R  VARIABLE _ACRR-Q
 \ grant, as the read prepares, grants and sends each request at once,
 \ and no one else holds it.
 : _ACREAD-AS-RUN  ( op-a op-u -- status )
-    _ACRR-RUN @ AMRUN.MANDATE MAND.ID _ACRR-Q @ CBR.MANDATE-ID RID-COPY
+    _ACRR-RUN @ MRUN.MANDATE MAND.ID _ACRR-Q @ CBR.MANDATE-ID RID-COPY
     SHA3-256-BEGIN
     S" akashic.agent.context-read.v1" SHA3-256-ADD
-    _ACRR-RUN @ AMRUN.MANDATE MAND.ID RID-SIZE SHA3-256-ADD
+    _ACRR-RUN @ MRUN.MANDATE MAND.ID RID-SIZE SHA3-256-ADD
     SHA3-256-ADD
     _ACRR-Q @ CBR.INVOCATION-ID SHA3-256-END
     AGR-F-MANDATE-AUTO CFENTRY-F-INVOKE CFENTRY-F-AUTO-OBSERVE OR
-    _ACRR-Q @ _ACRR-RUN @ _ACRR-S @ RCLI.BUS @ AGRANT-ISSUE ;
+    _ACRR-Q @ _ACRR-RUN @ _ACRR-S @ RCLI.BUS @ RGRANT-ISSUE ;
 
 \ The integer or the text FIELD of the request's result.
 : _ACREAD-FIELD  ( key-a key-u -- value|0 ) _ACRR-Q @ CBR.RESULT CV-MAP-FIND ;
@@ -135,7 +135,7 @@ VARIABLE _ACRR-R  VARIABLE _ACRR-Q
     _ACRR-L @ QLOC-VALID? 0= IF ACREAD-S-FAILED EXIT THEN
     _ACRR-L @ QLOC.MODE @ QLOC-M-EXACT-DOMAIN <> IF ACREAD-S-FAILED EXIT THEN
     _ACRR-S @ RCLI-VALID? 0= IF ACREAD-S-UNAVAILABLE EXIT THEN
-    _ACRR-RUN @ AMRUN-ACTIVE? 0= IF ACREAD-S-FAILED EXIT THEN
+    _ACRR-RUN @ MRUN-ACTIVE? 0= IF ACREAD-S-FAILED EXIT THEN
     CBR-NEW IF DROP ACREAD-S-NOMEM EXIT THEN
     DUP _ACRR-Q ! _ACRR-R @ _ACR-REQUEST + !
     _ACREAD-DESCRIBE ?DUP IF EXIT THEN

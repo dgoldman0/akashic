@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 794,
-        "resolved_require_occurrence_count": 2971,
-        "unique_resolved_edge_count": 2971,
+        "module_count": 795,
+        "resolved_require_occurrence_count": 2976,
+        "unique_resolved_edge_count": 2976,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
@@ -306,9 +306,7 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
         policy,
     ) == "applet-imports-sibling"
     broker = classify_module("tui/applets/desk/schedule-broker.f", policy)
-    agent_mandate_run = classify_module(
-        "tui/applets/agent/mandate-run.f", policy
-    )
+    agent_dispatch = classify_module("tui/applets/agent/dispatch.f", policy)
     # The broker hands each run's authority to its action's handler in an
     # interop record, and imports none of the Agent.
     assert _dependency_violation(
@@ -320,9 +318,9 @@ def test_public_applet_seams_are_exact_and_private_imports_still_fail() -> None:
     ) == "applet-imports-sibling"
     assert _dependency_violation(
         "tui/applets/desk/schedule-broker.f",
-        "tui/applets/agent/mandate-run.f",
+        "tui/applets/agent/dispatch.f",
         broker,
-        agent_mandate_run,
+        agent_dispatch,
         policy,
     ) == "applet-imports-sibling"
 

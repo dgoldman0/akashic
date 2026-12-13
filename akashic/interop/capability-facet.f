@@ -15,9 +15,10 @@
 \  so the facet stays one pointer-free allocation a run copies whole.  A
 \  compiler writes spans with a scope writer (CFSW-*), and one matcher
 \  serves every caller: CFENTRY-SCOPE-ALLOWS? checks a request's
-\  operands against an entry's scope, and CFENTRY-SCOPE-FILL writes the
-\  operands a scope determines.  docs/interop/capability-facet.md is the
-\  format.
+\  operands against an entry's scope, CFENTRY-SCOPE-FILL writes the
+\  operands a scope determines, and CFENTRY-SCOPE-SCHEMA gives the schema
+\  a call's arguments are read with once those are left to the fill.
+\  docs/interop/capability-facet.md is the format.
 \ =====================================================================
 
 PROVIDED akashic-interop-facet
@@ -39,9 +40,14 @@ REQUIRE ../text/utf8.f
 4  CONSTANT CFENTRY-F-AUTO-OBSERVE
 8  CONSTANT CFENTRY-F-REVIEW-COMMIT
 16 CONSTANT CFENTRY-F-DISCLOSE-RESULT
+\ A change that commits within a permission the person approved, so a
+\ call needs no review of its own.  It marks an entry that commits after
+\ review, and its effects change something and are neither destructive
+\ nor external.
+32 CONSTANT CFENTRY-F-APPROVED
 CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR CFENTRY-F-AUTO-OBSERVE OR
 CFENTRY-F-REVIEW-COMMIT OR CFENTRY-F-DISCLOSE-RESULT OR
-CONSTANT CFENTRY-FLAGS-MASK
+CFENTRY-F-APPROVED OR CONSTANT CFENTRY-FLAGS-MASK
 
 64 CONSTANT CFENTRY-OP-ID-MAX
 
@@ -356,6 +362,15 @@ VARIABLE _CFA-ENTRY
     _CFA-FLAGS @ CFENTRY-F-AUTO-OBSERVE AND IF
         _CFA-EFFECTS @ CAP-E-OBSERVE <> IF CFACET-S-INVALID EXIT THEN
         _CFA-FLAGS @ CFENTRY-F-REVIEW-COMMIT AND IF
+            CFACET-S-INVALID EXIT
+        THEN
+    THEN
+    _CFA-FLAGS @ CFENTRY-F-APPROVED AND IF
+        _CFA-FLAGS @ CFENTRY-F-REVIEW-COMMIT AND 0= IF CFACET-S-INVALID EXIT THEN
+        _CFA-EFFECTS @ CAP-E-NAVIGATE CAP-E-MUTATE OR CAP-E-PERSIST OR AND 0= IF
+            CFACET-S-INVALID EXIT
+        THEN
+        _CFA-EFFECTS @ CAP-E-DESTRUCTIVE CAP-E-EXTERNAL OR AND IF
             CFACET-S-INVALID EXIT
         THEN
     THEN
@@ -793,6 +808,54 @@ VARIABLE _CFFS-SCHEMA
         _CFS-T-NEXT
     LOOP
     DROP 0 ;
+
+\ The schema a call's arguments are read with.  A map input loses the
+\ fields the scope fills; an input that is not a map, filled whole, takes
+\ no arguments.
+VARIABLE _CFQ-SCHEMA
+VARIABLE _CFQ-ENTRY
+VARIABLE _CFQ-FACET
+VARIABLE _CFQ-NEW
+VARIABLE _CFQ-N
+
+\ Whether field FIELD of the input schema is one the entry's scope fills.
+: _CFQ-FILLED?  ( field -- flag )
+    DUP CSF.KEY-A @ SWAP CSF.KEY-U @ _CFQ-SCHEMA @ _CFQ-ENTRY @
+    _CFQ-FACET @ CFENTRY-SCOPE-FILLS? ;
+
+\ CFENTRY-SCOPE-SCHEMA ( schema entry facet -- schema' | 0 )
+\   The schema a call's arguments are read with under ENTRY's scope in
+\   FACET, where SCHEMA is its operation's input schema: a new schema the
+\   caller frees, without the operands the scope fills, or 0 for SCHEMA
+\   itself, when the scope fills none of it or memory refused the copy.
+: CFENTRY-SCOPE-SCHEMA  ( schema entry facet -- schema' | 0 )
+    _CFQ-FACET ! _CFQ-ENTRY ! _CFQ-SCHEMA !
+    _CFQ-SCHEMA @ 0= IF 0 EXIT THEN
+    _CFQ-SCHEMA @ CS.TYPE-MASK @ CV-T-MAP CS-TYPE-BIT AND 0= IF
+        CFSCOPE-VALUE-KEY$ _CFQ-SCHEMA @ _CFQ-ENTRY @ _CFQ-FACET @
+        CFENTRY-SCOPE-FILLS? 0= IF 0 EXIT THEN
+        CS-SIZE ALLOCATE IF DROP 0 EXIT THEN
+        DUP CS-INIT CV-T-NULL OVER CS-ALLOW! EXIT
+    THEN
+    0 _CFQ-N !
+    _CFQ-SCHEMA @ CS.FIELD-N @ 0 ?DO
+        _CFQ-SCHEMA @ CS.FIELDS @ I CS-FIELD-SIZE * + _CFQ-FILLED? 0= IF 1 _CFQ-N +! THEN
+    LOOP
+    _CFQ-N @ _CFQ-SCHEMA @ CS.FIELD-N @ = IF 0 EXIT THEN
+    CS-SIZE _CFQ-N @ CS-FIELD-SIZE * + ALLOCATE IF DROP 0 EXIT THEN
+    DUP _CFQ-NEW ! _CFQ-SCHEMA @ SWAP CS-SIZE MOVE
+    _CFQ-NEW @ CS-SIZE + _CFQ-NEW @ CS.FIELDS !
+    _CFQ-N @ _CFQ-NEW @ CS.FIELD-N !
+    0 _CFQ-N !
+    _CFQ-SCHEMA @ CS.FIELD-N @ 0 ?DO
+        _CFQ-SCHEMA @ CS.FIELDS @ I CS-FIELD-SIZE * + DUP _CFQ-FILLED? IF
+            DROP
+        ELSE
+            _CFQ-NEW @ CS.FIELDS @ _CFQ-N @ CS-FIELD-SIZE * + CS-FIELD-SIZE MOVE
+            1 _CFQ-N +!
+        THEN
+    LOOP
+    _CFQ-NEW @ ;
 
 VARIABLE _CFF-ARGS
 VARIABLE _CFF-SCHEMA

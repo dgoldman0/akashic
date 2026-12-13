@@ -30,7 +30,9 @@ for next, by its place among the rows it holds, with its input, or none,
 whether the run is over, and a short note for the run's history. The
 runner reads each call against the operation's schema, fills the operands
 the row's scope determines, seals them, issues the one-use grant and sends
-the request; the result reaches the script at its next step. A step given
+the request, through the call path it is to share with the Agent
+([delegated-call.md](../interop/delegated-call.md)); the result reaches the
+script at its next step. A step given
 the same input asks for the same call, so running a change again repeats
 each call's identity, and an owner answers a repeated create as a
 no-effect replay.

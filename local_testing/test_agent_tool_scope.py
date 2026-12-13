@@ -7,7 +7,7 @@ run's authority as Desk's authority service compiles one for a Practice
 whose policy narrows operations to its bindings: a child of the Practice's
 root Context, and a facet of three entries on one test instance, written
 with the facet's scope writer (interop/capability-facet.f).  The bus holds
-an authority, so every call needs the run's grant (agent/run-grant.f).
+an authority, so every call needs the run's grant (interop/run-grant.f).
 
 test.scope.find takes one resource, and its scope holds the places work
 and site; test.scope.read takes a map of a collection, the collection's
@@ -170,7 +170,7 @@ MANDATE
     CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
     CHILD @ CTX.ID @ DUP FS @ CFACET.CONTEXT-ID ! MD MAND.CONTEXT-ID !
     CHILD @ CTX.GENERATION @ DUP FS @ CFACET.CONTEXT-GEN ! MD MAND.CONTEXT-GENERATION !
-    HD CHILD @ MD FS @ AMRUN-NEW DUP IF CHILD @ CTX-FREE THEN ;
+    HD CHILD @ MD FS @ MRUN-NEW DUP IF CHILD @ CTX-FREE THEN ;
 ' FACTORY 0 A-RT @ ARUNTIME-MANDATE-FACTORY!
 ' FACTORY 0 O-RT @ ARUNTIME-MANDATE-FACTORY!
 CREATE WIRE-NAME ATOOL-WIRE-NAME-CAPACITY ALLOT

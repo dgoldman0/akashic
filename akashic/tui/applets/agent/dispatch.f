@@ -52,7 +52,7 @@
 \    ADISP-FINI    ( dispatch -- )
 \    ADISP-VALID?  ( dispatch -- flag )
 \    ADISP-STORE   ( dispatch -- store )
-\    ADISP-START   ( request amrun source response dispatch -- status )
+\    ADISP-START   ( request run source response dispatch -- status )
 \    ADISP-START-UNDER ( request authority source response dispatch -- status )
 \    ADISP-VET     ( request dispatch -- reason|0 )
 \    ADISP-MODELS  ( buffer capacity dispatch -- bytes status )
@@ -100,7 +100,7 @@ REQUIRE ../../../utils/string.f
 136 CONSTANT _ADISP-CONV        \ its conversation, until its end is recorded
 \ The arguments of the START being answered; a vet uses the request.
 144 CONSTANT _ADISP-REQUEST
-152 CONSTANT _ADISP-AMRUN
+152 CONSTANT _ADISP-MRUN
 160 CONSTANT _ADISP-RESPONSE
 168 CONSTANT _ADISP-DIGEST      \ 32 bytes: the digest of a request the key's run has
 \ While a model list is measured or written: the bytes so far or the
@@ -127,7 +127,7 @@ _ADISP-READER ACREAD-SIZE + CONSTANT ADISP-SIZE
 : _ADISP.REPLY-U      ( dispatch -- a ) _ADISP-REPLY-U + ;
 : _ADISP.CONV         ( dispatch -- a ) _ADISP-CONV + ;
 : _ADISP.REQUEST      ( dispatch -- a ) _ADISP-REQUEST + ;
-: _ADISP.AMRUN        ( dispatch -- a ) _ADISP-AMRUN + ;
+: _ADISP.MRUN        ( dispatch -- a ) _ADISP-MRUN + ;
 : _ADISP.RESPONSE     ( dispatch -- a ) _ADISP-RESPONSE + ;
 : _ADISP.DIGEST       ( dispatch -- a ) _ADISP-DIGEST + ;
 : _ADISP.AT           ( dispatch -- a ) _ADISP-AT + ;
@@ -521,8 +521,8 @@ VARIABLE _ADSM-R    \ the response the summary goes into
     DUP _ADISP-RT ARUNTIME-IDLE? 0= IF DROP -1 EXIT THEN
     DUP _ADISP.REQUEST @ SDSP-R.KEY SWAP _ADISP-FIRST? 0= ;
 
-\ Whether AMRUN may still disclose U bytes.
-: _ADISP-ROOM?  ( u amrun -- flag ) AMRUN-DISCLOSE-LEFT > 0= ;
+\ Whether RUN may still disclose U bytes.
+: _ADISP-ROOM?  ( u run -- flag ) MRUN-DISCLOSE-LEFT > 0= ;
 
 \ Whether PROVIDER needs a sign-in it does not have.
 : _ADISP-SIGNED-OUT?  ( provider -- flag )
@@ -563,8 +563,8 @@ VARIABLE _ADSM-R    \ the response the summary goes into
 \ cannot disclose the prompt.
 : _ADISP-VET  ( dispatch -- reason|0 )
     DUP _ADISP-RUNNABLE ?DUP IF NIP EXIT THEN
-    DUP _ADISP.AMRUN @ AMRUN-ACTIVE? 0= IF DROP SACT-R-INVALID EXIT THEN
-    DUP _ADISP-OPERANDS SACT-PROMPT$ NIP SWAP _ADISP.AMRUN @ _ADISP-ROOM?
+    DUP _ADISP.MRUN @ MRUN-ACTIVE? 0= IF DROP SACT-R-INVALID EXIT THEN
+    DUP _ADISP-OPERANDS SACT-PROMPT$ NIP SWAP _ADISP.MRUN @ _ADISP-ROOM?
     IF 0 ELSE SACT-R-INVALID THEN ;
 
 \ Ends the request being started, recorded but never started, as OUTCOME
@@ -615,9 +615,9 @@ VARIABLE _ADSM-R    \ the response the summary goes into
 : _ADISP-READ-CONTEXT  ( conversation dispatch -- 0 | outcome reason )
     >R R@ _ADISP.READER ACREAD-INIT
     R@ _ADISP-OPERANDS SACT-O.CONTEXT ?DUP 0= IF DROP R> DROP 0 EXIT THEN
-    R@ _ADISP.SOURCE @ R@ _ADISP.AMRUN @
-    R@ _ADISP.AMRUN @ AMRUN.MANDATE MAND.DISCLOSURE-BUDGET @
-    R@ _ADISP.AMRUN @ AMRUN.DISCLOSURE-USED @ -
+    R@ _ADISP.SOURCE @ R@ _ADISP.MRUN @
+    R@ _ADISP.MRUN @ MRUN.MANDATE MAND.DISCLOSURE-BUDGET @
+    R@ _ADISP.MRUN @ MRUN.DISCLOSURE-USED @ -
     R@ _ADISP-OPERANDS SACT-PROMPT$ NIP - 0 MAX
     R@ _ADISP.READER ACREAD-READ                      ( conversation status )
     ?DUP IF NIP _ADISP-READ-END R> DROP EXIT THEN
@@ -655,7 +655,7 @@ VARIABLE _ADSM-R    \ the response the summary goes into
     THEN
     R@ _ADISP-OPERANDS SACT-PROMPT$ R@ _ADISP.READER ACREAD-TEXT
     R@ _ADISP.RUN-ID @ R@ _ADISP-DESIGNATE
-    6 PICK R@ _ADISP.AMRUN @ R@ _ADISP-RT ARUNTIME-RUN-START
+    6 PICK R@ _ADISP.MRUN @ R@ _ADISP-RT ARUNTIME-RUN-START
     \ The provider has taken the text, or the run did not start.
     R@ _ADISP.READER ACREAD-FREE
     IF SACT-O-FAILED SACT-R-PROVIDER-START R> _ADISP-UNSTARTED EXIT THEN
@@ -665,17 +665,17 @@ VARIABLE _ADSM-R    \ the response the summary goes into
     R@ _ADISP.RESPONSE @ R> _ADISP-RUNS DROP
     SDSP-S-STARTED ;
 
-\ Starts the run REQUEST asks for, under AMRUN, the authority Desk's broker
-\ compiled for it, and answers into RESPONSE as ADISP-STATUS would after:
-\ STARTED, and the Agent owns AMRUN; WAITING, and the run keeps its place
-\ in line; RUNNING or ENDED for a run the Agent knows by its key; or ENDED
-\ for a run refused, blocked, or one that could not start.  AMRUN stays
-\ the caller's unless the answer is STARTED.  SOURCE is a resource client
+\ Starts the run REQUEST asks for, under RUN, the Mandate run of the
+\ authority Desk's broker compiled for it, and answers into RESPONSE as
+\ ADISP-STATUS would after: STARTED, and the Agent owns RUN; WAITING, and
+\ the run keeps its place in line; RUNNING or ENDED for a run the Agent
+\ knows by its key; or ENDED for a run refused, blocked, or one that
+\ could not start.  RUN stays the caller's unless the answer is STARTED.  SOURCE is a resource client
 \ for the document the run names (interop/resource-client.f), lent for
 \ this START alone, or 0.
-: ADISP-START  ( request amrun source response dispatch -- status )
+: ADISP-START  ( request run source response dispatch -- status )
     DUP ADISP-VALID? 0= IF 2DROP 2DROP DROP SDSP-S-UNAVAILABLE EXIT THEN
-    >R R@ _ADISP.RESPONSE ! R@ _ADISP.SOURCE ! R@ _ADISP.AMRUN ! R@ _ADISP.REQUEST !
+    >R R@ _ADISP.RESPONSE ! R@ _ADISP.SOURCE ! R@ _ADISP.MRUN ! R@ _ADISP.REQUEST !
     R@ _ADISP.REQUEST @ -1 SDSP-REQUEST-OK? IF R> DROP SDSP-S-INVALID EXIT THEN
     R@ _ADISP-KNOWN IF R> DROP EXIT THEN
     R@ _ADISP-MUST-WAIT? IF
@@ -701,9 +701,9 @@ VARIABLE _ADSU-RUN
     >R R@ _ADISP.RESPONSE ! R@ _ADISP.SOURCE ! SWAP R@ _ADISP.REQUEST !
     R@ _ADISP.REQUEST @ -1 SDSP-REQUEST-OK? IF DROP R> DROP SDSP-S-INVALID EXIT THEN
     DUP SDSP-AUTH.HEAD @ OVER SDSP-AUTH.CHILD @
-    2 PICK SDSP-AUTH.MANDATE @ 3 PICK SDSP-AUTH.FACET @ AMRUN-NEW
+    2 PICK SDSP-AUTH.MANDATE @ 3 PICK SDSP-AUTH.FACET @ MRUN-NEW
     ?DUP IF                                          ( authority 0 status )
-        NIP NIP AMRUN-S-NOMEM = IF
+        NIP NIP MRUN-S-NOMEM = IF
             SACT-O-BLOCKED SACT-R-CAPACITY
         ELSE
             SACT-O-FAILED SACT-R-INTERNAL
@@ -712,12 +712,12 @@ VARIABLE _ADSU-RUN
         R> _ADISP-TELL EXIT
     THEN                                             ( authority run )
     DUP _ADSU-RUN !
-    OVER SDSP-AUTH.RELEASE-XT @ ROT SDSP-AUTH.RELEASE-CX @ ROT AMRUN-LENT!
+    OVER SDSP-AUTH.RELEASE-XT @ ROT SDSP-AUTH.RELEASE-CX @ ROT MRUN-LENT!
     R@ _ADISP.REQUEST @ _ADSU-RUN @ R@ _ADISP.SOURCE @ R@ _ADISP.RESPONSE @
     R> ADISP-START
     DUP SDSP-S-STARTED = IF EXIT THEN
     \ Not started: the record goes, and the Context stays the broker's.
-    0 _ADSU-RUN @ AMRUN.CONTEXT ! _ADSU-RUN @ AMRUN-FREE ;
+    0 _ADSU-RUN @ MRUN.CONTEXT ! _ADSU-RUN @ MRUN-FREE ;
 
 \ How the run with dispatch KEY stands, into RESPONSE: RUNNING, WAITING,
 \ ENDED, or UNKNOWN for a key the Agent never recorded.

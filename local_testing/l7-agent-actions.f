@@ -200,7 +200,7 @@ VARIABLE _L7AA-RECORD            \ the development Practice's policy
     ENDCASE ;
 
 : _L7AA-MANDATE-FACTORY  ( run-id profile data -- mandate-run status )
-    2DROP DROP 0 AMRUN-S-DENIED ;
+    2DROP DROP 0 MRUN-S-DENIED ;
 
 VARIABLE _L7AA-REVISION
 

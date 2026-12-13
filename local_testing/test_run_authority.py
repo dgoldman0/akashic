@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A run's authority from a Practice's policy, and facets sized to their rows.
 
-interop/capability-facet.f, interop/run-authority.f, the Agent's
+interop/capability-facet.f, interop/run-authority.f, interop/
 mandate-run.f and runtime/practice-policy.f run in the native simulator,
 with the development Practice's policy.  The suite checks that a facet takes
 the room its entries need, past the 24 a facet once held, and refuses one
@@ -9,7 +9,7 @@ more without changing a byte; that a run record carries its facet at its
 end and is allocated for it; that the policy fills an access profile with a
 preset and says whether a profile is still that preset, its strings the
 record's own; that an authority service runs its host's callbacks and
-refuses for a host that gave it none; and that AMRUN-FROM-AUTHORITY wraps
+refuses for a host that gave it none; and that MRUN-FROM-AUTHORITY wraps
 what a service compiles in the Agent's own run, answers the service's
 refusals with the run's statuses, and frees what it was handed on every
 path.
@@ -22,7 +22,7 @@ import pytest
 from native_forth import NativeForth
 from toolchain.image.desk import DEVELOPMENT_POLICY_FORTH
 
-# AMRUN-S-*, AAP-S-*, CFACET-S-*, AUTHSVC-S-*.
+# MRUN-S-*, AAP-S-*, CFACET-S-*, AUTHSVC-S-*.
 RUN_OK, RUN_INVALID, RUN_NOMEM, RUN_DENIED = 0, 1, 2, 5
 AAP_OK, AAP_INVALID, AAP_UNAVAILABLE = 0, 1, 3
 FACET_FULL = 2
@@ -88,10 +88,10 @@ OP0$ OPB SWAP MOVE
 \ A run of N entries made directly, in RUN; the status.
 : RUN-OF  ( n -- status )
     CHILD-NEW DUP FACET-NEW FACET-FILL MANDATE!
-    HD CHILD @ MD FCT @ AMRUN-NEW SWAP RUN ! ;
+    HD CHILD @ MD FCT @ MRUN-NEW SWAP RUN ! ;
 \ Whether the run's facet is FCT's bytes.
 : SAME-FACET?  ( -- flag )
-    RUN @ AMRUN.FACET FCT @ CFACET-SIZE@ FCT @ OVER COMPARE 0= ;
+    RUN @ MRUN.FACET FCT @ CFACET-SIZE@ FCT @ OVER COMPARE 0= ;
 \ The host's compile, as Desk runs its own: a child, a facet of ROOM
 \ entries and the Mandate.  MODE refuses instead (1 NOMEM, 2 DENIED, 3
 \ INVALID), or names another Practice in the Mandate (4).
@@ -106,10 +106,10 @@ VARIABLE MODE  VARIABLE ROOM  VARIABLE SEEN-RUN  VARIABLE SEEN-PROFILE
     CHILD @ MD FCT @ AUTHSVC-S-OK ;
 ' PPOL-PROFILE! ' PPOL-PROFILE? ' T-COMPILE POL @ AS AUTHSVC-INIT
 \ A run made from the service for run ID under PF, in RUN; the status.
-: FROM  ( run-id -- status ) PF AS AMRUN-FROM-AUTHORITY SWAP RUN ! ;
+: FROM  ( run-id -- status ) PF AS MRUN-FROM-AUTHORITY SWAP RUN ! ;
 """
 
-SUITE = NativeForth(("tui/applets/agent/mandate-run.f",
+SUITE = NativeForth(("interop/mandate-run.f",
                      "runtime/practice-enroll.f",
                      "interop/policy.f"),
                     prelude=tuple(PRELUDE.strip().splitlines()))
@@ -163,13 +163,13 @@ def test_a_facet_takes_the_room_its_entries_need(forth):
 def test_a_run_carries_its_facet_at_its_end(forth, entries):
     rows = numbers(forth, [
         f"AVAILABLE AV ! {entries} RUN-OF . "
-        "RUN @ AMRUN.SIZE @ FCT @ AMRUN-BYTES = . SAME-FACET? . "
-        "RUN @ AMRUN.FACET CFACET.COUNT @ . RUN @ AMRUN-STRUCTURAL-VALID? . CR",
+        "RUN @ MRUN.SIZE @ FCT @ MRUN-BYTES = . SAME-FACET? . "
+        "RUN @ MRUN.FACET CFACET.COUNT @ . RUN @ MRUN-STRUCTURAL-VALID? . CR",
         # A run whose size is not its facet's is not a run.
-        "8 RUN @ AMRUN.SIZE +! RUN @ AMRUN-STRUCTURAL-VALID? . "
-        "-8 RUN @ AMRUN.SIZE +! RUN @ AMRUN-STRUCTURAL-VALID? . CR",
+        "8 RUN @ MRUN.SIZE +! RUN @ MRUN-STRUCTURAL-VALID? . "
+        "-8 RUN @ MRUN.SIZE +! RUN @ MRUN-STRUCTURAL-VALID? . CR",
         # Freeing the run frees it and its child; the facet was the caller's.
-        "RUN @ AMRUN-FREE FCT @ FREE AVAILABLE AV @ - . CR",
+        "RUN @ MRUN-FREE FCT @ FREE AVAILABLE AV @ - . CR",
     ])
     assert rows == [
         [RUN_OK, -1, -1, entries, -1],
@@ -225,13 +225,13 @@ def test_the_service_runs_its_hosts_callbacks(forth):
 def test_a_run_from_the_authority_is_the_agents_own(forth):
     rows = numbers(forth, [
         "1 PF AS AUTHSVC-PRESET DROP 0 MODE ! 3 ROOM ! AVAILABLE AV ! 41 FROM . "
-        "RUN @ AMRUN-ACTIVE? . RUN @ AMRUN.CONTEXT @ CHILD @ = . "
-        "RUN @ AMRUN.CONTEXT @ CTX.PRACTICE @ HD = . "
-        "RUN @ AMRUN.FACET CFACET.COUNT @ . SEEN-RUN @ . SEEN-PROFILE @ PF = . CR",
+        "RUN @ MRUN-ACTIVE? . RUN @ MRUN.CONTEXT @ CHILD @ = . "
+        "RUN @ MRUN.CONTEXT @ CTX.PRACTICE @ HD = . "
+        "RUN @ MRUN.FACET CFACET.COUNT @ . SEEN-RUN @ . SEEN-PROFILE @ PF = . CR",
         # The run keeps its own copy; freeing it gives back all the service
         # and the run took.
-        "RUN @ AMRUN.MANDATE MAND.ID MD MAND.ID RID= . "
-        "RUN @ AMRUN-FREE AVAILABLE AV @ - . CR",
+        "RUN @ MRUN.MANDATE MAND.ID MD MAND.ID RID= . "
+        "RUN @ MRUN-FREE AVAILABLE AV @ - . CR",
     ])
     assert rows == [
         [RUN_OK, -1, -1, -1, 3, 41, -1],

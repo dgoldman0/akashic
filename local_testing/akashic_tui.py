@@ -8495,7 +8495,7 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     600000 _at-mandate MAND.TIME-BUDGET-MS !
     8 _at-mandate MAND.TOOL-BUDGET !
     49152 _at-mandate MAND.DISCLOSURE-BUDGET !
-    _at-head _at-mf-child @ _at-mandate _at-facet AMRUN-NEW
+    _at-head _at-mf-child @ _at-mandate _at-facet MRUN-NEW
     DUP IF
         _at-mf-status ! DROP _at-mf-child @ CTX-FREE
         0 _at-mf-status @
@@ -8598,9 +8598,9 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     S" task terminal race" _at-runtime @ ARUNTIME-SEND 0= _at-assert
     _at-runtime @ ARUNTIME.MANDATE-RUN @ DUP 0<> _at-assert
         _at-live-mandate !
-    _at-live-mandate @ AMRUN-ACTIVE? _at-assert
+    _at-live-mandate @ MRUN-ACTIVE? _at-assert
     4 0 DO 1 _at-pump _at-stack-clean LOOP
-    _at-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _at-assert
+    _at-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _at-assert
     _at-runtime @ ARUNTIME.ACTIVE-RUN @ _at-current-run !
     _at-stale-event AEV-INIT
     AEV-RUN-DONE _at-stale-event AEV.KIND !
@@ -8611,15 +8611,15 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     _at-runtime @ ARUNTIME.FLAGS @ ARUNTIME-F-TERMINATING AND
         0<> _at-assert
     _at-runtime @ ARUNTIME.MANDATE-RUN @ _at-live-mandate @ = _at-assert
-    _at-live-mandate @ AMRUN-ACTIVE? _at-assert
-    _at-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _at-assert
+    _at-live-mandate @ MRUN-ACTIVE? _at-assert
+    _at-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _at-assert
     8 _at-bus @ CBUS-PUMP 1 = _at-assert
     _at-tool-value @ 0= _at-assert
-    _at-gateway @ ATOOLG.STATE @ ATOOLG-S-COMPLETE = _at-assert
+    _at-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-COMPLETE = _at-assert
     _at-runtime @ ARUNTIME.MANDATE-RUN @ _at-live-mandate @ = _at-assert
-    _at-live-mandate @ AMRUN-ACTIVE? _at-assert
+    _at-live-mandate @ MRUN-ACTIVE? _at-assert
     2 _at-pump
-    _at-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _at-assert
+    _at-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE = _at-assert
     _at-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _at-assert
     _at-runtime @ ARUNTIME.MANDATE-RUN @ 0= _at-assert
     _at-runtime @ ARUNTIME.FLAGS @ ARUNTIME-F-TERMINATING AND
@@ -8803,7 +8803,7 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     S" task gateway test" _at-runtime @ ARUNTIME-SEND 0= _at-assert
     _at-provider @ SCRIPTED-LAST-CONTEXT-N 4 = _at-assert
     4 0 DO 1 _at-pump _at-stack-clean LOOP
-    _at-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _at-assert
+    _at-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _at-assert
     _at-stack-clean
     8 _at-bus @ CBUS-PUMP 1 = _at-assert
     _at-stack-clean
@@ -8812,7 +8812,7 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     _at-stack-clean
     -1 _at-runtime @ ARUNTIME-RESOLVE 0= _at-assert
     _at-stack-clean
-    _at-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _at-assert
+    _at-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _at-assert
     8 _at-bus @ CBUS-PUMP 1 = _at-assert
     2 _at-pump
     _at-stack-clean
@@ -8877,7 +8877,7 @@ _at-run
             "interop/authority.f",
             "interop/practice-turn.f",
             "interop/request-bus.f",
-            "tui/applets/agent/mandate-run.f",
+            "interop/mandate-run.f",
         ),
         resources=(),
         autoexec=r"""\ autoexec.f - Practice authority and Turn contracts
@@ -8893,7 +8893,7 @@ REQUIRE interop/capability-facet.f
 REQUIRE interop/authority.f
 REQUIRE interop/practice-turn.f
 REQUIRE interop/request-bus.f
-REQUIRE tui/applets/agent/mandate-run.f
+REQUIRE interop/mandate-run.f
 """ + TEST_ROOT_PLACE + r"""
 
 VARIABLE _pc-fails
@@ -8923,7 +8923,7 @@ CREATE _pc-mandate MAND-SIZE ALLOT
 CREATE _pc-run-mandate MAND-SIZE ALLOT
 CREATE _pc-facet 1 CFACET-BYTES ALLOT
 VARIABLE _pc-run-child
-VARIABLE _pc-amrun
+VARIABLE _pc-mrun
 VARIABLE _pc-fentry
 CREATE _pc-turn PTURN-SIZE ALLOT
 CREATE _pc-binding AUTH-BINDING-SIZE ALLOT
@@ -9447,31 +9447,31 @@ VARIABLE _pc-no-effect
     10000 _pc-run-mandate MAND.TIME-BUDGET-MS !
     2 _pc-run-mandate MAND.TOOL-BUDGET !
     128 _pc-run-mandate MAND.DISCLOSURE-BUDGET !
-    _pc-head _pc-run-child @ _pc-run-mandate _pc-facet AMRUN-NEW
-        DUP 0= _pc-assert DROP DUP _pc-amrun ! DROP
-    _pc-amrun @ AMRUN-ACTIVE? _pc-assert
+    _pc-head _pc-run-child @ _pc-run-mandate _pc-facet MRUN-NEW
+        DUP 0= _pc-assert DROP DUP _pc-mrun ! DROP
+    _pc-mrun @ MRUN-ACTIVE? _pc-assert
     _pc-stack
-    _pc-amrun @ AMRUN-TOOL-RESERVE AMRUN-S-OK = _pc-assert
-    _pc-amrun @ AMRUN-TOOL-RESERVE AMRUN-S-OK = _pc-assert
-    _pc-amrun @ AMRUN-TOOL-RESERVE AMRUN-S-BUDGET = _pc-assert
-    64 _pc-fentry @ _pc-amrun @ AMRUN-DISCLOSE-RESERVE
-        AMRUN-S-OK = _pc-assert
-    64 _pc-fentry @ _pc-amrun @ AMRUN-DISCLOSE-RESERVE
-        AMRUN-S-OK = _pc-assert
-    1 _pc-fentry @ _pc-amrun @ AMRUN-DISCLOSE-RESERVE
-        AMRUN-S-BUDGET = _pc-assert
-    7 _pc-amrun @ AMRUN-DISCLOSE-REFUND
-    _pc-amrun @ AMRUN.DISCLOSURE-USED @ 121 = _pc-assert
-    999 _pc-amrun @ AMRUN-DISCLOSE-REFUND
-    _pc-amrun @ AMRUN.DISCLOSURE-USED @ 0= _pc-assert
-    -1 _pc-amrun @ AMRUN-DISCLOSE-REFUND
-    _pc-amrun @ AMRUN.DISCLOSURE-USED @ 0= _pc-assert
-    64 _pc-fentry @ _pc-amrun @ AMRUN-DISCLOSE-RESERVE
-        AMRUN-S-OK = _pc-assert
-    _pc-amrun @ AMRUN-CLOSE
-    64 _pc-amrun @ AMRUN-DISCLOSE-REFUND
-    _pc-amrun @ AMRUN.DISCLOSURE-USED @ 0= _pc-assert
-    _pc-amrun @ AMRUN-FREE
+    _pc-mrun @ MRUN-TOOL-RESERVE MRUN-S-OK = _pc-assert
+    _pc-mrun @ MRUN-TOOL-RESERVE MRUN-S-OK = _pc-assert
+    _pc-mrun @ MRUN-TOOL-RESERVE MRUN-S-BUDGET = _pc-assert
+    64 _pc-fentry @ _pc-mrun @ MRUN-DISCLOSE-RESERVE
+        MRUN-S-OK = _pc-assert
+    64 _pc-fentry @ _pc-mrun @ MRUN-DISCLOSE-RESERVE
+        MRUN-S-OK = _pc-assert
+    1 _pc-fentry @ _pc-mrun @ MRUN-DISCLOSE-RESERVE
+        MRUN-S-BUDGET = _pc-assert
+    7 _pc-mrun @ MRUN-DISCLOSE-REFUND
+    _pc-mrun @ MRUN.DISCLOSURE-USED @ 121 = _pc-assert
+    999 _pc-mrun @ MRUN-DISCLOSE-REFUND
+    _pc-mrun @ MRUN.DISCLOSURE-USED @ 0= _pc-assert
+    -1 _pc-mrun @ MRUN-DISCLOSE-REFUND
+    _pc-mrun @ MRUN.DISCLOSURE-USED @ 0= _pc-assert
+    64 _pc-fentry @ _pc-mrun @ MRUN-DISCLOSE-RESERVE
+        MRUN-S-OK = _pc-assert
+    _pc-mrun @ MRUN-CLOSE
+    64 _pc-mrun @ MRUN-DISCLOSE-REFUND
+    _pc-mrun @ MRUN.DISCLOSURE-USED @ 0= _pc-assert
+    _pc-mrun @ MRUN-FREE
     _pc-stack
 
     _pc-binding-setup _pc-grant-setup
@@ -19131,7 +19131,7 @@ VARIABLE _ahs-race-ready VARIABLE _ahs-race-start VARIABLE _ahs-race-reserved
 VARIABLE _ahs-race-refund VARIABLE _ahs-race-tool-main
 VARIABLE _ahs-race-tool-worker VARIABLE _ahs-race-disc-main
 VARIABLE _ahs-race-disc-worker
-VARIABLE _ahs-worker-amrun-ptr VARIABLE _ahs-worker-amrun-status
+VARIABLE _ahs-worker-mrun-ptr VARIABLE _ahs-worker-mrun-status
 VARIABLE _ahs-worker-gateway-ptr VARIABLE _ahs-worker-gateway-status
 VARIABLE _ahs-worker-call-status
 
@@ -19146,7 +19146,7 @@ CREATE _ahs-mandate MAND-SIZE ALLOT
 CREATE _ahs-facet 1 CFACET-BYTES ALLOT
 CREATE _ahs-store AGENT-CONVERSATION-STORE-SIZE ALLOT
 CREATE _ahs-digest-hex SHA3-256-LEN 2* ALLOT
-CREATE _ahs-large ATOOLG-ARGS-REVIEW-MAX ALLOT
+CREATE _ahs-large DCALL-ARGS-REVIEW-MAX ALLOT
 CREATE _ahs-container CV-SIZE ALLOT
 CREATE _ahs-stale-event AGENT-EVENT-SIZE ALLOT
 CREATE _ahs-race-args CV-SIZE ALLOT
@@ -19248,7 +19248,7 @@ VARIABLE _ahs-scratch
     600000 _ahs-mandate MAND.TIME-BUDGET-MS !
     8 _ahs-mandate MAND.TOOL-BUDGET !
     49152 _ahs-mandate MAND.DISCLOSURE-BUDGET !
-    _ahs-head _ahs-mf-child @ _ahs-mandate _ahs-facet AMRUN-NEW
+    _ahs-head _ahs-mf-child @ _ahs-mandate _ahs-facet MRUN-NEW
     DUP IF
         _ahs-mf-status ! DROP _ahs-mf-child @ CTX-FREE
         0 _ahs-mf-status @
@@ -19289,7 +19289,7 @@ VARIABLE _ahs-scratch
 : _ahs-queued  ( addr len -- )
     _ahs-runtime @ ARUNTIME-SEND 0= _ahs-assert
     4 0 DO 1 _ahs-pump _ahs-stack LOOP
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _ahs-assert ;
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _ahs-assert ;
 : _ahs-review  ( -- )
     8 _ahs-bus @ CBUS-PUMP 1 = _ahs-assert
     1 _ahs-pump
@@ -19317,28 +19317,28 @@ VARIABLE _ahs-scratch
     0 _ahs-tool-value !
     S" task audit envelope" _ahs-queued
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP _ahs-live-run !
-        AMRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 8 = _ahs-assert
-    _ahs-gateway @ ATOOLG-ARGS-CANONICAL-ALLOC
+        MRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 8 = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL-ARGS-BYTES
     DUP 0= _ahs-assert DROP DUP _ahs-canonical-u !
     OVER >R
     2DUP S" task audit envelope" STR-STR-CONTAINS _ahs-assert 2DROP
     R> FREE
-    _ahs-gateway @ ATOOLG-ARGS-FINGERPRINT
+    _ahs-gateway @ ATOOLG.CALL DCALL-ARGS-FINGERPRINT
     DUP _ahs-canonical-u @ = _ahs-assert
     DROP _ahs-digest-u ! _ahs-digest-a !
     _ahs-digest-u @ SHA3-256-LEN = _ahs-assert
     _ahs-digest-a @ _ahs-digest-u @ _ahs-digest-hex FMT->HEX
         _ahs-digest-hex-u !
     _ahs-review
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 8 = _ahs-assert
-    _ahs-live-run @ AMRUN.DISCLOSURE-USED @
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 8 = _ahs-assert
+    _ahs-live-run @ MRUN.DISCLOSURE-USED @
         _ahs-disclosure-before @ = _ahs-assert
     _ahs-audit-n _ahs-before !
     -1 _ahs-runtime @ ARUNTIME-RESOLVE 0= _ahs-assert
     8 _ahs-bus @ CBUS-PUMP 1 = _ahs-assert
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 0= _ahs-assert
-    _ahs-live-run @ AMRUN.DISCLOSURE-USED @
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 0= _ahs-assert
+    _ahs-live-run @ MRUN.DISCLOSURE-USED @
         _ahs-disclosure-before @ 7 - = _ahs-assert
     _ahs-finish
     _ahs-tool-value @ 19 = _ahs-assert
@@ -19365,20 +19365,20 @@ VARIABLE _ahs-scratch
     1 _ahs-result-mode ! 0 _ahs-tool-value !
     S" task bounded result" _ahs-queued
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP _ahs-live-run !
-        AMRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 8 = _ahs-assert
+        MRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 8 = _ahs-assert
     _ahs-review
     -1 _ahs-runtime @ ARUNTIME-RESOLVE 0= _ahs-assert
     8 _ahs-bus @ CBUS-PUMP 1 = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-COMPLETE = _ahs-assert
-    _ahs-gateway @ ATOOLG.REQUEST @ DUP CBR.STATUS @
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-COMPLETE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.REQUEST @ DUP CBR.STATUS @
         CBUS-S-OK = _ahs-assert
     DUP CBR.RESULT CV-TYPE@ CV-T-NULL = _ahs-assert
-    CBR.ERROR-CODE @ AMRUN-S-BUDGET = _ahs-assert
-    _ahs-gateway @ ATOOLG.AUDIT-FLAGS @
-        ATOOLG-AF-RESULT-SUPPRESSED AND 0<> _ahs-assert
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 0= _ahs-assert
-    _ahs-live-run @ AMRUN.DISCLOSURE-USED @
+    CBR.ERROR-CODE @ MRUN-S-BUDGET = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.AUDIT-FLAGS @
+        DCALL-AF-SUPPRESSED AND 0<> _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 0= _ahs-assert
+    _ahs-live-run @ MRUN.DISCLOSURE-USED @
         _ahs-disclosure-before @ 4 - = _ahs-assert
     _ahs-tool-value @ 0> _ahs-assert
     0 _ahs-result-mode ! _ahs-finish ;
@@ -19388,8 +19388,8 @@ VARIABLE _ahs-scratch
     _ahs-inst @ CINST.REVISION @ _ahs-no-effect-revision !
     S" task no effect result" _ahs-queued
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP _ahs-live-run !
-        AMRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 8 = _ahs-assert
+        MRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 8 = _ahs-assert
     _ahs-review
     _ahs-runtime @ ARUNTIME.APPROVAL-MSG @ _ahs-message !
     _ahs-runtime @ ARUNTIME-MODEL-CONTEXT ACTX.COUNT @
@@ -19397,15 +19397,15 @@ VARIABLE _ahs-scratch
     _ahs-audit-n _ahs-before !
     -1 _ahs-runtime @ ARUNTIME-RESOLVE 0= _ahs-assert
     8 _ahs-bus @ CBUS-PUMP 1 = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-COMPLETE = _ahs-assert
-    _ahs-gateway @ ATOOLG.REQUEST @ DUP CBR.STATUS @
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-COMPLETE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.REQUEST @ DUP CBR.STATUS @
         CBUS-S-NO-EFFECT = _ahs-assert
     CBR.RESULT DUP CV-TYPE@ CV-T-INT = _ahs-assert
         CV-DATA@ 41 = _ahs-assert
     _ahs-inst @ CINST.REVISION @
         _ahs-no-effect-revision @ = _ahs-assert
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 0= _ahs-assert
-    _ahs-live-run @ AMRUN.DISCLOSURE-USED @
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 0= _ahs-assert
+    _ahs-live-run @ MRUN.DISCLOSURE-USED @
         _ahs-disclosure-before @ 6 - = _ahs-assert
     _ahs-finish
     _ahs-message @ AMSG.STATE @ AMSG-S-COMPLETE = _ahs-assert
@@ -19430,28 +19430,28 @@ VARIABLE _ahs-scratch
     0 _ahs-tool-value !
     S" task quiesce queued" _ahs-queued
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP 0<> _ahs-assert
-        DUP _ahs-live-run ! AMRUN-ACTIVE? _ahs-assert
+        DUP _ahs-live-run ! MRUN-ACTIVE? _ahs-assert
     _ahs-runtime @ ARUNTIME-QUIESCE CBUS-S-OK = _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _ahs-assert
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.MANDATE-RUN @ 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.MANDATE-RUN @ 0= _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE = _ahs-assert
     _ahs-tool-value @ 0= _ahs-assert 2 _ahs-pump
     S" task quiesce approval" _ahs-queued _ahs-review
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP 0<> _ahs-assert
-        DUP _ahs-live-run ! AMRUN-ACTIVE? _ahs-assert
+        DUP _ahs-live-run ! MRUN-ACTIVE? _ahs-assert
     _ahs-runtime @ ARUNTIME-QUIESCE CBUS-S-OK = _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _ahs-assert
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.MANDATE-RUN @ 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.MANDATE-RUN @ 0= _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE = _ahs-assert
     _ahs-tool-value @ 0= _ahs-assert 2 _ahs-pump ;
 
 : _ahs-cancel-poll-race  ( -- )
     0 _ahs-tool-value ! 0 _ahs-poll-hits !
     S" task cancel poll race" _ahs-queued
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP _ahs-live-run !
-        AMRUN-ACTIVE? _ahs-assert
+        MRUN-ACTIVE? _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ _ahs-current-run !
     _ahs-provider @ APROV.CANCEL-XT @ _ahs-cancel-xt !
     _ahs-provider @ APROV.POLL-XT @ _ahs-poll-xt !
@@ -19478,7 +19478,7 @@ VARIABLE _ahs-scratch
     _ahs-runtime @ ARUNTIME.STATUS @ ARUN-S-CANCELLED = _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _ahs-assert
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE = _ahs-assert
     _ahs-tool-value @ 0= _ahs-assert ;
 
 : _ahs-audit-save-failure  ( -- )
@@ -19490,7 +19490,7 @@ VARIABLE _ahs-scratch
     0 _ahs-store-fail !
     _ahs-tool-value @ 0= _ahs-assert
     _ahs-message @ AMSG.STATE @ AMSG-S-ERROR = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE = _ahs-assert
     _ahs-audit-n _ahs-before @ = _ahs-assert _ahs-finish ;
 
 : _ahs-provider-denial-failure  ( -- )
@@ -19514,13 +19514,13 @@ VARIABLE _ahs-scratch
 : _ahs-fingerprint-mismatch  ( -- )
     0 _ahs-tool-value ! _ahs-audit-n _ahs-before !
     S" task fingerprint mutation" _ahs-queued
-    _ahs-gateway @ ATOOLG.REQUEST @ CBR.ARGS
+    _ahs-gateway @ ATOOLG.CALL DCALL.REQUEST @ CBR.ARGS
     DUP CV-TYPE@ CV-T-STRING = _ahs-assert
     CV-DATA@ 88 SWAP C!
-    _ahs-gateway @ ATOOLG-ARGS-FINGERPRINT-MATCH? 0= _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL-ARGS-MATCH? 0= _ahs-assert
     _ahs-review
-    -1 _ahs-gateway @ ATOOLG-RESOLVE CBUS-S-DENIED = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-APPROVAL = _ahs-assert
+    -1 _ahs-gateway @ ATOOLG.CALL DCALL-RESOLVE CBUS-S-DENIED = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-APPROVAL = _ahs-assert
     -1 _ahs-runtime @ ARUNTIME-RESOLVE CBUS-S-DENIED = _ahs-assert
     _ahs-tool-value @ 0= _ahs-assert
     _ahs-audit-n _ahs-before @ 1+ = _ahs-assert
@@ -19533,17 +19533,17 @@ VARIABLE _ahs-scratch
     0 _ahs-tool-value !
     S" task post approval mutation" _ahs-queued
     _ahs-runtime @ ARUNTIME.MANDATE-RUN @ DUP _ahs-live-run !
-        AMRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
+        MRUN.DISCLOSURE-USED @ _ahs-disclosure-before !
     _ahs-review
     -1 _ahs-runtime @ ARUNTIME-RESOLVE 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _ahs-assert
-    _ahs-gateway @ ATOOLG.REQUEST @ CBR.ARGS
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.REQUEST @ CBR.ARGS
     DUP CV-TYPE@ CV-T-STRING = _ahs-assert CV-DATA@ 89 SWAP C!
     8 _ahs-bus @ CBUS-PUMP 1 = _ahs-assert
-    _ahs-gateway @ ATOOLG.REQUEST @ CBR.STATUS @
+    _ahs-gateway @ ATOOLG.CALL DCALL.REQUEST @ CBR.STATUS @
         CBUS-S-DENIED = _ahs-assert
-    _ahs-gateway @ ATOOLG.RESULT-RESERVED @ 0= _ahs-assert
-    _ahs-live-run @ AMRUN.DISCLOSURE-USED @
+    _ahs-gateway @ ATOOLG.CALL DCALL.RESULT-RESERVED @ 0= _ahs-assert
+    _ahs-live-run @ MRUN.DISCLOSURE-USED @
         _ahs-disclosure-before @ 8 - = _ahs-assert
     _ahs-tool-value @ 0= _ahs-assert
     _ahs-finish ;
@@ -19560,8 +19560,8 @@ VARIABLE _ahs-scratch
     _ahs-unsupported-req @ CBR-FREE 0 _ahs-unsupported-req ! ;
 
 : _ahs-review-ceiling  ( -- )
-    ATOOLG-ARGS-CANONICAL-MAX CBR-ARGS-CANONICAL-MAX = _ahs-assert
-    ATOOLG-ARGS-REVIEW-MAX ATOOLG-ARGS-CANONICAL-MAX = _ahs-assert
+    DCALL-ARGS-MAX CBR-ARGS-CANONICAL-MAX = _ahs-assert
+    DCALL-ARGS-REVIEW-MAX DCALL-ARGS-MAX = _ahs-assert
     _ahs-large 65523 [CHAR] A FILL
     _ahs-container CV-FREE
     _ahs-large 65523 _ahs-container CV-STRING! 0= _ahs-assert
@@ -19572,31 +19572,31 @@ VARIABLE _ahs-scratch
     DUP _ahs-gateway @ ATOOLG-MANDATE! 0= _ahs-assert DROP
     S" daybook.task.capture" _ahs-container 900 _ahs-gateway @
         ATOOLG-CALL CBUS-S-OK = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-QUEUED = _ahs-assert
-    _ahs-gateway @ ATOOLG.REQUEST @ DUP CBR.ARGS-LEN @
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-QUEUED = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.REQUEST @ DUP CBR.ARGS-LEN @
         CBR-ARGS-CANONICAL-MAX = _ahs-assert
     CBR-ARGS-SEAL-MATCH? _ahs-assert
-    _ahs-gateway @ ATOOLG-ARGS-REVIEWABLE? _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL-ARGS-REVIEWABLE? _ahs-assert
 
     _ahs-large CBR-ARGS-CANONICAL-MAX _ahs-gateway @
-        ATOOLG-ARGS-CANONICAL
+        ATOOLG.CALL DCALL-ARGS-CANONICAL
     DUP 0= _ahs-assert DROP
         CBR-ARGS-CANONICAL-MAX = _ahs-assert
     0xA5 _ahs-large CBR-ARGS-CANONICAL-MAX 1- + C!
     _ahs-large CBR-ARGS-CANONICAL-MAX 1- _ahs-gateway @
-        ATOOLG-ARGS-CANONICAL
+        ATOOLG.CALL DCALL-ARGS-CANONICAL
     DUP IVJSON-E-CAPACITY = _ahs-assert DROP 0= _ahs-assert
     _ahs-large CBR-ARGS-CANONICAL-MAX 1- + C@
         0xA5 = _ahs-assert
 
     8 _ahs-bus @ CBUS-PUMP 1 = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-APPROVAL = _ahs-assert
-    _ahs-gateway @ ATOOLG-ARGS-REVIEWABLE? _ahs-assert
-    0 _ahs-gateway @ ATOOLG-RESOLVE CBUS-S-OK = _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-COMPLETE = _ahs-assert
-    _ahs-gateway @ ATOOLG-CLEAR CBUS-S-OK = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-APPROVAL = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL-ARGS-REVIEWABLE? _ahs-assert
+    0 _ahs-gateway @ ATOOLG.CALL DCALL-RESOLVE CBUS-S-OK = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-COMPLETE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL-CLEAR CBUS-S-OK = _ahs-assert
     _ahs-gateway @ ATOOLG-MANDATE-CLEAR CBUS-S-OK = _ahs-assert
-    _ahs-live-run @ AMRUN-FREE 0 _ahs-live-run !
+    _ahs-live-run @ MRUN-FREE 0 _ahs-live-run !
     _ahs-container CV-FREE
     _ahs-stack ;
 
@@ -19634,7 +19634,7 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     _ahs-starve 4 _ahs-pump _ahs-feed
     _ahs-runtime @ ARUNTIME.STATUS @ ARUN-S-ERROR = _ahs-assert
     _ahs-runtime @ ARUNTIME.ACTIVE-RUN @ 0= _ahs-assert
-    _ahs-gateway @ ATOOLG.STATE @ ATOOLG-S-IDLE = _ahs-assert
+    _ahs-gateway @ ATOOLG.CALL DCALL.STATE @ DCALL-S-IDLE = _ahs-assert
     _ahs-tool-value @ 0= _ahs-assert
     _ahs-runtime @ ARUNTIME-MODEL-CONTEXT ACTX.COUNT @
         _ahs-original-context @ = _ahs-assert
@@ -19665,8 +19665,8 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     \ including container structure and map keys.
     _ahs-container CV-INIT
     0 _ahs-container CV-LIST! 0= _ahs-assert
-    _ahs-container _ATOOLG-RESULT-BYTES 2 = _ahs-assert
-    _ATGR-JSON @ 0= _ahs-assert _ATGR-JSON CELL+ @ 0= _ahs-assert
+    _ahs-container _DCALL-RESULT-BYTES 2 = _ahs-assert
+    _DCJ-JSON @ 0= _ahs-assert _DCJ-JSON CELL+ @ 0= _ahs-assert
     _ahs-container CV-FREE
     1 _ahs-container CV-MAP! 0= _ahs-assert
     S" k" 0 _ahs-container CV-MAP-SLOT! DUP 0= _ahs-assert DROP
@@ -19674,11 +19674,11 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     S" k" _ahs-container CV-MAP-FIND
     DUP 0 SWAP CV-LIST-NTH 1 SWAP CV-INT!
     1 SWAP CV-LIST-NTH CV-NULL!
-    _ahs-container _ATOOLG-RESULT-BYTES 14 = _ahs-assert
+    _ahs-container _DCALL-RESULT-BYTES 14 = _ahs-assert
     0 _ahs-container CV.AUX !
-    _ahs-container _ATOOLG-RESULT-BYTES
+    _ahs-container _DCALL-RESULT-BYTES
         9223372036854775807 = _ahs-assert
-    _ATGR-JSON @ 0= _ahs-assert
+    _DCJ-JSON @ 0= _ahs-assert
     _ahs-container CV-FREE
 
     \ A codec failure frees the scratch too, and so does a THROW: a scratch
@@ -19686,26 +19686,26 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     \ prefix written, and freed before the THROW goes on.  Past the
     \ allocator's own first cells, the freed bytes read zero.
     _ahs-container CV-INIT 7 _ahs-container CV-F32!
-    _ahs-container _ATOOLG-RESULT-JSON-SIZE
+    _ahs-container _DCALL-RESULT-SIZE
     DUP 0<> _ahs-assert 2DROP
-    _ATGR-JSON @ 0= _ahs-assert
+    _DCJ-JSON @ 0= _ahs-assert
     _ahs-container CV-FREE
     256 ALLOCATE 0= _ahs-assert DUP _ahs-scratch ! DUP 256 84 FILL
-    _ATGR-JSON ! 256 _ATGR-JSON CELL+ !
+    _DCJ-JSON ! 256 _DCJ-JSON CELL+ !
     _ahs-container CV-INIT
     _ahs-container ['] _ahs-result-measure-throw
-        ['] _ATOOLG-RESULT-JSON-SIZE-AROUND CATCH
+        ['] _DCALL-SIZE-AROUND CATCH
     -4242 = _ahs-assert 2DROP
-    _ATGR-JSON @ 0= _ahs-assert
+    _DCJ-JSON @ 0= _ahs-assert
     _ahs-scratch @ 32 + 160 _ahs-zero? _ahs-assert
     _ahs-container CV-FREE
 
     \ COMPLETE and defensive unknown states take CANCEL's default arm.
-    ATOOLG-S-COMPLETE _ahs-gateway @ ATOOLG.STATE !
-    _ahs-gateway @ ATOOLG-CANCEL CBUS-S-OK = _ahs-assert
-    99 _ahs-gateway @ ATOOLG.STATE !
-    _ahs-gateway @ ATOOLG-CANCEL CBUS-S-OK = _ahs-assert
-    ATOOLG-S-IDLE _ahs-gateway @ ATOOLG.STATE ! ;
+    DCALL-S-COMPLETE _ahs-gateway @ ATOOLG.CALL DCALL.STATE !
+    _ahs-gateway @ ATOOLG.CALL DCALL-CANCEL CBUS-S-OK = _ahs-assert
+    99 _ahs-gateway @ ATOOLG.CALL DCALL.STATE !
+    _ahs-gateway @ ATOOLG.CALL DCALL-CANCEL CBUS-S-OK = _ahs-assert
+    DCALL-S-IDLE _ahs-gateway @ ATOOLG.CALL DCALL.STATE ! ;
 
 : _ahs-race-reenter-handler  ( request instance -- status )
     DROP
@@ -19737,85 +19737,86 @@ VARIABLE _ahs-hog  0 _ahs-hog !
     BEGIN _ahs-race-entered @ 0= WHILE YIELD? REPEAT
     S" daybook.task.capture" _ahs-race-args 4242
         S" lock-order-call" _ahs-race-g1 @
-        _ATOOLG-CALL-PREP-GUARDED
+        _atoolg-target-xt DCALL-GUARD WITH-GUARD CBUS-S-OK = _ahs-assert
+        _DCALL-PREP-GUARDED
     _ahs-cont-status ! _ahs-cont-bus ! _ahs-cont-req !
         _ahs-cont-mrun ! _ahs-cont-g !
     _ahs-cont-status @ CBUS-S-OK = _ahs-assert
-    _ahs-cont-g @ _ahs-race-g1 @ = _ahs-assert
+    _ahs-cont-g @ _ahs-race-g1 @ ATOOLG.CALL = _ahs-assert
     _ahs-cont-mrun @ 0= _ahs-assert
-    _atoolg-state-guard GUARD-HELD? 0= _ahs-assert
+    DCALL-GUARD GUARD-HELD? 0= _ahs-assert
 
     SHA3-256-BEGIN
-    _ahs-race-g1 @ ATOOLG.RUN-ID 8 SHA3-256-ADD
+    _ahs-race-g1 @ ATOOLG.CALL DCALL.RUN-ID 8 SHA3-256-ADD
     S" lock-order-call" SHA3-256-ADD
-    _ahs-race-g1 @ ATOOLG.NAME DUP CV-DATA@ SWAP CV-LEN@ SHA3-256-ADD
+    _ahs-race-g1 @ ATOOLG.CALL DCALL.NAME DUP CV-DATA@ SWAP CV-LEN@ SHA3-256-ADD
     _ahs-race-expected SHA3-256-END
     _ahs-race-expected _ahs-cont-req @ CBR.INVOCATION-ID RID=
         _ahs-assert
 
     -1 _ahs-race-prepared !
     _ahs-cont-g @ _ahs-cont-mrun @ _ahs-cont-req @ _ahs-cont-bus @
-        CBUS-S-OK _ATOOLG-CALL-POST CBUS-S-OK = _ahs-assert
+        CBUS-S-OK _DCALL-POST CBUS-S-OK = _ahs-assert
     1 CORE-WAIT
     _ahs-race-old-handler @ _ahs-cap CAP.HANDLER-XT !
     _ahs-race-refresh-status @ 0= _ahs-assert
     _ahs-race-dispatch-status @ CBUS-S-OK = _ahs-assert
     _ahs-bus @ CBUS.COUNT @ 1 = _ahs-assert
     _ahs-bus @ CBUS-CANCEL-ALL 1 = _ahs-assert
-    _ahs-race-g1 @ ATOOLG.STATE @ ATOOLG-S-COMPLETE = _ahs-assert
-    _ahs-race-g1 @ ATOOLG-CLEAR CBUS-S-OK = _ahs-assert
+    _ahs-race-g1 @ ATOOLG.CALL DCALL.STATE @ DCALL-S-COMPLETE = _ahs-assert
+    _ahs-race-g1 @ ATOOLG.CALL DCALL-CLEAR CBUS-S-OK = _ahs-assert
     _ahs-race-outer @ CBR-FREE 0 _ahs-race-outer !
     _ahs-race-args CV-FREE ;
 
 : _ahs-race-status?  ( status -- flag )
-    DUP AMRUN-S-OK = SWAP AMRUN-S-BUDGET = OR ;
+    DUP MRUN-S-OK = SWAP MRUN-S-BUDGET = OR ;
 
 : _ahs-race-one-ok?  ( status-a status-b -- flag )
-    AMRUN-S-OK = SWAP AMRUN-S-OK = XOR 0<> ;
+    MRUN-S-OK = SWAP MRUN-S-OK = XOR 0<> ;
 
 : _ahs-budget-worker  ( -- )
-    0 0 0 0 AMRUN-NEW
-    _ahs-worker-amrun-status ! _ahs-worker-amrun-ptr !
+    0 0 0 0 MRUN-NEW
+    _ahs-worker-mrun-status ! _ahs-worker-mrun-ptr !
     _ahs-reg @ _ahs-bus @ _ahs-inst @ ATOOLG-NEW
     _ahs-worker-gateway-status ! _ahs-worker-gateway-ptr !
     0 0 0 0 _ahs-race-g2 @ ATOOLG-CALL _ahs-worker-call-status !
     -1 _ahs-race-ready !
     BEGIN _ahs-race-start @ 0= WHILE YIELD? REPEAT
-    _ahs-race-run @ AMRUN-TOOL-RESERVE _ahs-race-tool-worker !
-    8 _ahs-race-entry @ _ahs-race-run @ AMRUN-DISCLOSE-RESERVE
+    _ahs-race-run @ MRUN-TOOL-RESERVE _ahs-race-tool-worker !
+    8 _ahs-race-entry @ _ahs-race-run @ MRUN-DISCLOSE-RESERVE
         _ahs-race-disc-worker !
-    _ahs-race-disc-worker @ AMRUN-S-OK = IF
-        8 _ahs-race-g2 @ ATOOLG.RESULT-RESERVED !
+    _ahs-race-disc-worker @ MRUN-S-OK = IF
+        8 _ahs-race-g2 @ ATOOLG.CALL DCALL.RESULT-RESERVED !
     THEN
     -1 _ahs-race-reserved !
     BEGIN _ahs-race-refund @ 0= WHILE YIELD? REPEAT
-    _ahs-race-tool-worker @ AMRUN-S-OK = IF
-        _ahs-race-run @ AMRUN-TOOL-REFUND
+    _ahs-race-tool-worker @ MRUN-S-OK = IF
+        _ahs-race-run @ MRUN-TOOL-REFUND
     THEN
-    _ahs-race-g2 @ _ATOOLG-DISCLOSURE-REFUND-ALL ;
+    _ahs-race-g2 @ ATOOLG.CALL _DCALL-REFUND-ALL ;
 
 : _ahs-budget-race  ( -- )
     9001 0 _ahs-parent @ _ahs-mandate-factory
-    DUP AMRUN-S-OK = _ahs-assert DROP _ahs-race-run !
-    1 _ahs-race-run @ AMRUN.MANDATE MAND.TOOL-BUDGET !
-    8 _ahs-race-run @ AMRUN.MANDATE MAND.DISCLOSURE-BUDGET !
+    DUP MRUN-S-OK = _ahs-assert DROP _ahs-race-run !
+    1 _ahs-race-run @ MRUN.MANDATE MAND.TOOL-BUDGET !
+    8 _ahs-race-run @ MRUN.MANDATE MAND.DISCLOSURE-BUDGET !
     _ahs-inst @ CINST.ID @ _ahs-inst @ CINST.GENERATION @
-        _ahs-cap _ahs-race-run @ AMRUN.FACET CFACET-CAP-FIND
+        _ahs-cap _ahs-race-run @ MRUN.FACET CFACET-CAP-FIND
         DUP 0<> _ahs-assert _ahs-race-entry !
     _ahs-race-run @ _ahs-race-g1 @ ATOOLG-MANDATE! 0= _ahs-assert
     _ahs-race-run @ _ahs-race-g2 @ ATOOLG-MANDATE! 0= _ahs-assert
-    _ahs-race-run @ AMRUN.REFS @ 3 = _ahs-assert
+    _ahs-race-run @ MRUN.REFS @ 3 = _ahs-assert
 
     0 _ahs-race-ready ! 0 _ahs-race-start ! 0 _ahs-race-reserved !
     0 _ahs-race-refund !
     ['] _ahs-budget-worker 1 CORE-RUN
     BEGIN _ahs-race-ready @ 0= WHILE YIELD? REPEAT
     -1 _ahs-race-start !
-    _ahs-race-run @ AMRUN-TOOL-RESERVE _ahs-race-tool-main !
-    8 _ahs-race-entry @ _ahs-race-run @ AMRUN-DISCLOSE-RESERVE
+    _ahs-race-run @ MRUN-TOOL-RESERVE _ahs-race-tool-main !
+    8 _ahs-race-entry @ _ahs-race-run @ MRUN-DISCLOSE-RESERVE
         _ahs-race-disc-main !
-    _ahs-race-disc-main @ AMRUN-S-OK = IF
-        8 _ahs-race-g1 @ ATOOLG.RESULT-RESERVED !
+    _ahs-race-disc-main @ MRUN-S-OK = IF
+        8 _ahs-race-g1 @ ATOOLG.CALL DCALL.RESULT-RESERVED !
     THEN
     BEGIN _ahs-race-reserved @ 0= WHILE YIELD? REPEAT
 
@@ -19827,29 +19828,29 @@ VARIABLE _ahs-hog  0 _ahs-hog !
         _ahs-race-one-ok? _ahs-assert
     _ahs-race-disc-main @ _ahs-race-status? _ahs-assert
     _ahs-race-disc-worker @ _ahs-race-status? _ahs-assert
-    _ahs-race-run @ AMRUN.TOOLS-USED @ 1 = _ahs-assert
-    _ahs-race-run @ AMRUN.DISCLOSURE-USED @ 8 = _ahs-assert
+    _ahs-race-run @ MRUN.TOOLS-USED @ 1 = _ahs-assert
+    _ahs-race-run @ MRUN.DISCLOSURE-USED @ 8 = _ahs-assert
 
     -1 _ahs-race-refund !
-    _ahs-race-tool-main @ AMRUN-S-OK = IF
-        _ahs-race-run @ AMRUN-TOOL-REFUND
+    _ahs-race-tool-main @ MRUN-S-OK = IF
+        _ahs-race-run @ MRUN-TOOL-REFUND
     THEN
-    _ahs-race-g1 @ _ATOOLG-DISCLOSURE-REFUND-ALL
+    _ahs-race-g1 @ ATOOLG.CALL _DCALL-REFUND-ALL
     1 CORE-WAIT
-    _ahs-race-run @ AMRUN.TOOLS-USED @ 0= _ahs-assert
-    _ahs-race-run @ AMRUN.DISCLOSURE-USED @ 0= _ahs-assert
-    _ahs-worker-amrun-ptr @ 0= _ahs-assert
-    _ahs-worker-amrun-status @ AMRUN-S-INVALID = _ahs-assert
+    _ahs-race-run @ MRUN.TOOLS-USED @ 0= _ahs-assert
+    _ahs-race-run @ MRUN.DISCLOSURE-USED @ 0= _ahs-assert
+    _ahs-worker-mrun-ptr @ 0= _ahs-assert
+    _ahs-worker-mrun-status @ MRUN-S-INVALID = _ahs-assert
     _ahs-worker-gateway-ptr @ 0= _ahs-assert
     _ahs-worker-gateway-status @ CBUS-S-INVALID = _ahs-assert
     _ahs-worker-call-status @ CBUS-S-INVALID = _ahs-assert
 
-    _ahs-race-run @ AMRUN-CLOSE
-    _ahs-race-run @ AMRUN-FREE
-    _ahs-race-run @ AMRUN.FREE-PENDING @ 0<> _ahs-assert
-    _ahs-race-run @ AMRUN.REFS @ 2 = _ahs-assert
+    _ahs-race-run @ MRUN-CLOSE
+    _ahs-race-run @ MRUN-FREE
+    _ahs-race-run @ MRUN.FREE-PENDING @ 0<> _ahs-assert
+    _ahs-race-run @ MRUN.REFS @ 2 = _ahs-assert
     _ahs-race-g1 @ ATOOLG-MANDATE-CLEAR 0= _ahs-assert
-    _ahs-race-run @ AMRUN.REFS @ 1 = _ahs-assert
+    _ahs-race-run @ MRUN.REFS @ 1 = _ahs-assert
     _ahs-race-g2 @ ATOOLG-MANDATE-CLEAR 0= _ahs-assert
     0 _ahs-race-run ! ;
 
@@ -20479,7 +20480,7 @@ PROFILES["agent-access"] = Profile(
     roots=(
         "interop/access-profile.f",
         "tui/applets/agent/tool-gateway.f",
-        "tui/applets/agent/mandate-run.f",
+        "interop/mandate-run.f",
         "runtime/practice-enroll.f",
     ),
     resources=(),
@@ -20488,7 +20489,7 @@ ENTER-USERLAND
 ." [akashic] loading Agent access contracts" CR
 REQUIRE interop/access-profile.f
 REQUIRE tui/applets/agent/tool-gateway.f
-REQUIRE tui/applets/agent/mandate-run.f
+REQUIRE interop/mandate-run.f
 REQUIRE runtime/practice-enroll.f
 """ + DEVELOPMENT_POLICY_FORTH + r"""
 VARIABLE _ac-fails VARIABLE _ac-checks VARIABLE _ac-depth
@@ -20800,22 +20801,22 @@ VARIABLE _ac-preset VARIABLE _ac-index
     _ac-capacity-facet CFACET.ID
         _ac-mandate MAND.DISCLOSURE-FACET-ID RID-COPY
 
-    _ac-head _ac-child @ _ac-mandate _ac-capacity-facet AMRUN-NEW
-    DUP AMRUN-S-OK = _ac-assert DROP _ac-run !
-    _ac-run @ AMRUN.ABI @ AMRUN-ABI-VERSION = _ac-assert
-    _ac-run @ AMRUN.SIZE @ _ac-capacity-facet AMRUN-BYTES = _ac-assert
-    _ac-run @ AMRUN.FACET CFACET.COUNT @ _ac-ops @ = _ac-assert
-    _ac-capacity-facet _ac-bytes @ _ac-run @ AMRUN.FACET _ac-bytes @
+    _ac-head _ac-child @ _ac-mandate _ac-capacity-facet MRUN-NEW
+    DUP MRUN-S-OK = _ac-assert DROP _ac-run !
+    _ac-run @ MRUN.ABI @ MRUN-ABI-VERSION = _ac-assert
+    _ac-run @ MRUN.SIZE @ _ac-capacity-facet MRUN-BYTES = _ac-assert
+    _ac-run @ MRUN.FACET CFACET.COUNT @ _ac-ops @ = _ac-assert
+    _ac-capacity-facet _ac-bytes @ _ac-run @ MRUN.FACET _ac-bytes @
         COMPARE 0= _ac-assert
-    _ac-ops @ 1- _ac-run @ AMRUN.FACET CFACET-NTH CFENTRY-OP@
+    _ac-ops @ 1- _ac-run @ MRUN.FACET CFACET-NTH CFENTRY-OP@
         _ac-ops @ 1- _ac-capacity-facet CFACET-NTH CFENTRY-OP@
         STR-STR= _ac-assert
-    _ac-run @ AMRUN-STRUCTURAL-VALID? _ac-assert
+    _ac-run @ MRUN-STRUCTURAL-VALID? _ac-assert
     \ A run whose size is not its facet's is not a run.
-    8 _ac-run @ AMRUN.SIZE +!
-    _ac-run @ AMRUN-STRUCTURAL-VALID? 0= _ac-assert
-    -8 _ac-run @ AMRUN.SIZE +!
-    _ac-run @ AMRUN-FREE 0 _ac-run !
+    8 _ac-run @ MRUN.SIZE +!
+    _ac-run @ MRUN-STRUCTURAL-VALID? 0= _ac-assert
+    -8 _ac-run @ MRUN.SIZE +!
+    _ac-run @ MRUN-FREE 0 _ac-run !
     _ac-parent @ CTX-FREE 0 _ac-parent !
     _ac-capacity-store @ FREE _ac-capacity-copy @ FREE ;
 
@@ -20896,8 +20897,8 @@ VARIABLE _ac-preset VARIABLE _ac-index
     _ac-facet CFACET.ID _ac-mandate MAND.INPUT-FACET-ID RID-COPY
     _ac-facet CFACET.ID _ac-mandate MAND.DISCLOSURE-FACET-ID RID-COPY
 
-    _ac-head _ac-child @ _ac-mandate _ac-facet AMRUN-NEW
-    DUP AMRUN-S-OK = _ac-assert DROP _ac-run !
+    _ac-head _ac-child @ _ac-mandate _ac-facet MRUN-NEW
+    DUP MRUN-S-OK = _ac-assert DROP _ac-run !
     _ac-policy CPOLICY-INIT
     _ac-reg @ _ac-policy CBUS-NEW DUP 0= _ac-assert DROP _ac-bus !
     _ac-reg @ _ac-bus @ 0 ATOOLG-NEW
@@ -20939,7 +20940,7 @@ VARIABLE _ac-preset VARIABLE _ac-index
     \ safely promise a terminal result and therefore cannot advertise or
     \ resolve the operation.
     _ac-legit @ CINST.ID @ _ac-legit @ CINST.GENERATION @
-        S" pad.document.text" _ac-run @ AMRUN.FACET CFACET-FIND
+        S" pad.document.text" _ac-run @ MRUN.FACET CFACET-FIND
         DUP 0<> _ac-assert _ac-run-entry !
     3 _ac-run-entry @ CFENTRY.MAX-RESULT !
     _ac-gateway @ ATOOLG-REFRESH 0= _ac-assert
@@ -20972,7 +20973,7 @@ VARIABLE _ac-preset VARIABLE _ac-index
     THEN
     _ac-legit @ _ac-reg @ CREG-INST- DROP
     _ac-legit @ CINST-FREE
-    _ac-reg @ CREG-FREE _ac-run @ AMRUN-FREE _ac-parent @ CTX-FREE ;
+    _ac-reg @ CREG-FREE _ac-run @ MRUN-FREE _ac-parent @ CTX-FREE ;
 
 : _ac-run-all  ( -- )
     0 _ac-fails ! 0 _ac-checks ! DEPTH _ac-depth !
@@ -21179,24 +21180,24 @@ VARIABLE _dah-hrun
 
 : _dah-facet-class  ( gateway -- class )
     DUP 0= IF DROP 0 EXIT THEN
-    DUP ATOOLG.MANDATE-RUN @ DUP 0= IF 2DROP 0 EXIT THEN
-    DUP AMRUN-ACTIVE? 0= IF 2DROP 0 EXIT THEN
-    DUP AMRUN.FACET DUP CFACET-VALID? 0= IF 3DROP 0 EXIT THEN
+    DUP ATOOLG.CALL DCALL.MANDATE-RUN @ DUP 0= IF 2DROP 0 EXIT THEN
+    DUP MRUN-ACTIVE? 0= IF 2DROP 0 EXIT THEN
+    DUP MRUN.FACET DUP CFACET-VALID? 0= IF 3DROP 0 EXIT THEN
     DUP _dah-safe-effects? 0= IF 3DROP 0 EXIT THEN
     DUP CFACET.COUNT @ CASE
         0 OF
             DROP SWAP DROP
-            DUP AMRUN.MANDATE MAND.EFFECTS @ 0=
-            OVER AMRUN.MANDATE MAND.TOOL-BUDGET @ 0= AND
-            SWAP AMRUN.MANDATE MAND.DISPOSITION @ MAND-D-READ-ONLY = AND
+            DUP MRUN.MANDATE MAND.EFFECTS @ 0=
+            OVER MRUN.MANDATE MAND.TOOL-BUDGET @ 0= AND
+            SWAP MRUN.MANDATE MAND.DISPOSITION @ MAND-D-READ-ONLY = AND
             IF 1 ELSE 0 THEN
         ENDOF
         11 OF
             DUP _dah-observe-set? OVER _dah-observe-targets? AND >R
             DROP SWAP DROP
-            DUP AMRUN.MANDATE MAND.EFFECTS @ CAP-E-OBSERVE =
-            OVER AMRUN.MANDATE MAND.TOOL-BUDGET @ 4 = AND
-            SWAP AMRUN.MANDATE MAND.DISPOSITION @ MAND-D-READ-ONLY = AND
+            DUP MRUN.MANDATE MAND.EFFECTS @ CAP-E-OBSERVE =
+            OVER MRUN.MANDATE MAND.TOOL-BUDGET @ 4 = AND
+            SWAP MRUN.MANDATE MAND.DISPOSITION @ MAND-D-READ-ONLY = AND
             R> AND IF 2 ELSE 0 THEN
         ENDOF
         19 OF
@@ -21205,10 +21206,10 @@ VARIABLE _dah-hrun
             DUP _dah-observe-targets? R> AND >R
             DUP _dah-review-targets? R> AND >R
             DROP SWAP DROP
-            DUP AMRUN.MANDATE MAND.EFFECTS @ CAP-E-OBSERVE
+            DUP MRUN.MANDATE MAND.EFFECTS @ CAP-E-OBSERVE
                 CAP-E-NAVIGATE OR CAP-E-MUTATE OR CAP-E-PERSIST OR =
-            OVER AMRUN.MANDATE MAND.TOOL-BUDGET @ 8 = AND
-            SWAP AMRUN.MANDATE MAND.DISPOSITION @ MAND-D-COMMIT = AND
+            OVER MRUN.MANDATE MAND.TOOL-BUDGET @ 8 = AND
+            SWAP MRUN.MANDATE MAND.DISPOSITION @ MAND-D-COMMIT = AND
             R> AND IF 3 ELSE 0 THEN
         ENDOF
         3DROP 0

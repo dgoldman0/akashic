@@ -128,17 +128,19 @@ capabilities included.
 
 A run whose facet narrows a tool by scope
 ([capability-facet.md](../../../interop/capability-facet.md)) has that tool
-reduced in its gateway's catalog: shown without the operands the scope
-fills (`CFENTRY-SCOPE-FILLS?`), an input the scope fills whole as one that
-takes no arguments, and described with its own description and " Within
+reduced in its gateway's catalog: shown with the schema the scope's fill
+leaves (`CFENTRY-SCOPE-SCHEMA`), without the operands the scope fills and
+an input the scope fills whole as one that takes no arguments, and
+described with its own description and " Within
 the Practice's bindings: " and the labels of the bindings it lies within,
 as in "Read a collection. Within the Practice's bindings: Corpus." Each
 provider writes a tool's schema and description from the gateway
 (`ATOOLG-CAP-SCHEMA ( cap gateway -- schema )`, `ATOOLG-CAP-DESC ( cap
 gateway -- a u )`) and reads a call's arguments against the same schema.
-When the model calls the tool, the gateway fills those operands
-(`CFENTRY-SCOPE-FILL`) before it seals the arguments, so review shows them
-and the grant checks them. `test_agent_tool_scope.py` covers both remote
+When the model calls the tool, the gateway's call, the shared path of a
+delegated request ([delegated-call.md](../../../interop/delegated-call.md)),
+fills those operands (`CFENTRY-SCOPE-FILL`) before it seals the arguments,
+so review shows them and the grant checks them. `test_agent_tool_scope.py` covers both remote
 providers with a run's facet of three tools: one narrowed to two places,
 one to a bound resource with the keys of its exact state, and one without a
 scope.
@@ -285,9 +287,10 @@ effects, review/disclosure flags, result bound, and the presets that include
 it. Desk still omits a row unless the exact trusted built-in descriptor has a
 live instance whose capability effects match the row, so the rows neither
 discover components nor create authority. A run's facet is allocated for the
-rows its preset reaches and their scopes (`CFACET-SCOPED-BYTES`), and the Agent's run record
-(`AMRUN`, made by `AMRUN-FROM-AUTHORITY` from what the service compiles)
-carries it at its end, so memory alone bounds how many a preset may reach.
+rows its preset reaches and their scopes (`CFACET-SCOPED-BYTES`), and the run record
+(`MRUN`, made by `MRUN-FROM-AUTHORITY` from what the service compiles;
+[delegated-call.md](../../../interop/delegated-call.md)) carries it at its
+end, so memory alone bounds how many a preset may reach.
 
 The Agent's resident starts the runtime in **Chat only**. The development
 Practice (`toolchain/image/development-practice.toml`), which every
@@ -316,22 +319,22 @@ count, and an aggregate disclosure budget. Token and memory fields are zero
 because those meters are not yet implemented; the UI and documentation must
 not imply that they are enforced.
 
-One `AMRUN` is the accounting and lifetime owner for all gateways bound to that
-run. Gateways retain it while bound, so closing the owner immediately disables
-new authority but defers physical reclamation until the last gateway releases
-its reference. A chat run's record owns its child Context and frees it when it
+One run record is the accounting and lifetime owner for every call bound to
+that run, the gateway's among them. A call retains it while bound, so closing
+the owner immediately disables new authority but defers physical reclamation
+until the last call releases its reference. A chat run's record owns its child Context and frees it when it
 goes. A scheduled run's Context stays Desk's broker's: the record is lent it
-(`AMRUN-LENT!`) and, when it goes after the run has ended, gives it back
+(`MRUN-LENT!`) and, when it goes after the run has ended, gives it back
 through the broker's release word, and the broker frees it. Tool reservations, disclosure reservations and refunds, active
 checks, and lifecycle transitions share one exception-safe accounting guard.
-Consequently, two gateways on different cores cannot each spend the last unit
-of the same budget. Heap-owning `AMRUN` and gateway construction, and gateway
-call construction, are core-0 operations; worker entry is rejected before an
+Consequently, two calls on different cores cannot each spend the last unit
+of the same budget. Heap-owning run record and gateway construction, and call
+construction, are core-0 operations; worker entry is rejected before an
 allocator-backed path is reached.
 
-The gateway reserves the operation's result allowance before a request can
-run: the facet entry's own bound, or what the run's disclosure budget has
-left (`AMRUN-DISCLOSE-LEFT`) when that is less; a run with less left
+The gateway's call reserves the operation's result allowance before a request
+can run: the facet entry's own bound, or what the run's disclosure budget has
+left (`MRUN-DISCLOSE-LEFT`) when that is less; a run with less left
 than a JSON `null` is refused. Completion measures the exact compact IVJSON
 delivered to provider context, retains that actual charge, and refunds the
 unused reservation; terminal failure and pre-dispatch rollback refund the
@@ -341,17 +344,18 @@ inviting a duplicate retry. The measurement buffer grows to the result
 being measured (`IVJSON-ENCODE-GROWN`), and is erased whole and freed on
 success, codec failure, and exception.
 Both `CBUS-S-OK` and `CBUS-S-NO-EFFECT` are result-bearing completions. The
-gateway measures and charges either result, the model context and provider keep
+call measures and charges either result, the model context and provider keep
 the actual typed receipt, and the transcript marks the reviewed operation
 complete while retaining the raw bus status. `NO-EFFECT` is therefore visible
 as successful convergence, not rewritten to `OK`; only the owner decides that
 no new revision or component touch occurred.
 
-Gateway state is held only while preparing or transitioning an owned request.
-The resulting request/bus continuation is carried per call, and the state guard
-is released before `CBUS-POST` or `CBUS-DISPATCH`. Completion may therefore
-enter gateway state while the capability bus is held without forming the
-opposite gateway-to-bus lock order.
+The call's guard, `DCALL-GUARD`, under which the gateway also changes its
+catalog, is held only while preparing or transitioning an owned
+request. The resulting request/bus continuation is carried per call, and the
+guard is released before `CBUS-POST` or `CBUS-DISPATCH`. Completion may
+therefore enter call state while the capability bus is held without forming
+the opposite call-to-bus lock order.
 
 Agent shows each local or provider review in a dialog of its own over the
 transcript, starting at the review's first row. The dialog lays out every
@@ -361,16 +365,17 @@ shown the review's last row for the review as it stands: a change to the
 request, the gateway revision, or the runtime revision locks it again. F7 can
 deny without granting or traversing the request.
 
-The run's grant (`AGRANT-ISSUE`, agent/run-grant.f) checks a request's
+The run's grant (`RGRANT-ISSUE`, interop/run-grant.f) checks a request's
 sealed operands against its facet entry's scope with
 `CFENTRY-SCOPE-ALLOWS?` after the entry's flags, and refuses one outside
-it with `CBUS-S-DENIED`, setting `AGRANT-SCOPE-ERROR$` as the request's
+it with `CBUS-S-DENIED`, setting `RGRANT-SCOPE-ERROR$` as the request's
 error. The bus consumes a grant only for the operands it was issued for, so
 nothing changes them after the check. The refused call reaches the model and
 the run's transcript as every refused call does, its denied status
 (`{"ok":false,"status":5}`).
 
-Reviewed local operands are sealed when the gateway creates its owned request.
+Reviewed local operands are sealed when the gateway's call creates its owned
+request.
 The canonical form is recursively type-tagged IVJSON, so native distinctions
 such as `STRING` versus `RESOURCE` remain visible and hash differently even
 when their payload text is identical. The one-shot authority grant ABI is

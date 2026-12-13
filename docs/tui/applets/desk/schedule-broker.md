@@ -107,9 +107,10 @@ the stack the broker gives its handler's word:
 | idle? | `ADISP-IDLE?` |
 | vet | `ADISP-VET` |
 
-`ADISP-START-UNDER` wraps the authority in the Agent's own run record,
-which borrows the broker's child Context and gives it back through the
-broker's release word once the run has ended. The Agent's
+`ADISP-START-UNDER` wraps the authority in a run record
+([delegated-call.md](../../../interop/delegated-call.md)), which borrows the
+broker's child Context and gives it back through the broker's release word
+once the run has ended. The Agent's
 [resident](../../../runtime/resident.md) registers the handler through
 its activation record (`RES-HANDLER!`) as it opens, and withdraws it as it
 closes; Desk registers it with the broker, under the Agent's trusted
@@ -299,7 +300,7 @@ Contexts of the runs it cancelled as those runs end.
 `local_testing/test_schedule_broker.py` runs on the native simulator over a
 RAM filesystem, with a fake handler registered for Agent runs. The fake
 keeps the child Context of a run it started until the test gives it back
-through the broker's release word, as the Agent's run record does once its
+through the broker's release word, as an Agent run's record does once the
 run has ended. The suite checks:
 - the lifecycle and its refusals;
 - registering and withdrawing a handler, and a run whose action has none;

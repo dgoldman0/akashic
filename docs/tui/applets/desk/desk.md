@@ -387,8 +387,9 @@ from component registration or registry enumeration. It fills and checks
 the runtime's access profile from the policy's presets, and compiles each
 run's frozen authority: a child of the Practice's Context, a Mandate of
 the preset's budgets, and a facet allocated for the operations the preset
-reaches. The Agent wraps them in its own run record
-(`AMRUN-FROM-AUTHORITY`); Desk never builds it. The service also hands out
+reaches. The Agent wraps them in a run record
+(`MRUN-FROM-AUTHORITY`, [delegated-call.md](../../../interop/delegated-call.md));
+Desk never builds it. The service also hands out
 two things only Desk knows: Desk's own registered instance, as which the
 Agent's tool requests go out, so a capability that looks its caller up
 finds it; and the instance focus is on, which an operation binds first.

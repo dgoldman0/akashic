@@ -74,11 +74,11 @@ VARIABLE A-TIME  VARIABLE A-DISC  VARIABLE AM
     MAND-D-READ-ONLY MD MAND.DISPOSITION !
     A-TIME @ MD MAND.TIME-BUDGET-MS !
     A-DISC @ MD MAND.DISCLOSURE-BUDGET ! ;
-: AUTHORITY  ( -- ) AUTHORITY-PARTS HD CHILD @ MD FC AMRUN-NEW THROW AM ! ;
+: AUTHORITY  ( -- ) AUTHORITY-PARTS HD CHILD @ MD FC MRUN-NEW THROW AM ! ;
 \ Whether the run AM is still its caller's: not closed or freed.
-: AM-LIVE?  ( -- flag ) AM @ AMRUN-STRUCTURAL-VALID? ;
+: AM-LIVE?  ( -- flag ) AM @ MRUN-STRUCTURAL-VALID? ;
 \ Gives the caller's run back, as Desk's broker does when a start fails.
-: AM-FREE  ( -- ) AM @ ?DUP IF AMRUN-FREE THEN 0 AM ! ;
+: AM-FREE  ( -- ) AM @ ?DUP IF MRUN-FREE THEN 0 AM ! ;
 """
 
 PRELUDE = RAM_VFS + rf"""
@@ -186,8 +186,8 @@ CREATE RS-RAW 300 ALLOT  RS-RAW 7 + -8 AND CONSTANT RS
 : GO  ( -- status ) AUTHORITY GO-AM ;
 \ Starts RQ keeping a reference to its authority, so whether the runtime
 \ closed it can be seen; GONE drops that reference.
-: GO-KEPT  ( -- status ) AUTHORITY AM @ AMRUN-RETAIN DROP GO-AM ;
-: GONE  ( -- ) AM @ AMRUN-RELEASE 0 AM ! ;
+: GO-KEPT  ( -- status ) AUTHORITY AM @ MRUN-RETAIN DROP GO-AM ;
+: GONE  ( -- ) AM @ MRUN-RELEASE 0 AM ! ;
 VARIABLE CV2
 \ Starts RQ answering into a response whose RID is not zero.
 : GO-DIRTY  ( -- status )
@@ -306,7 +306,7 @@ def test_a_run_starts_on_its_model_and_completes(forth):
         "DUP ACONV.ID @ ADISP-RUN-BASE - . ACONV-FREE CR",
         # The runtime closed the authority it owned; the record says when the
         # run was accepted and ended.
-        "AM-LIVE? . AM @ AMRUN.FREE-PENDING @ . GONE "
+        "AM-LIVE? . AM @ MRUN.FREE-PENDING @ . GONE "
         "R0 ADST-R.ACCEPTED @ T-NOW - . R0 ADST-R.ENDED @ T-NOW - . CR",
     ])
     reply = len(REPLY)
@@ -363,7 +363,7 @@ REFUSALS = {
         ("' TINY-ROOM PRV @ APROV.INPUT-XT !", "GO", "0 PRV @ APROV.INPUT-XT !",
          R_TOO_LARGE),
     "an authority past its deadline":
-        ("", "AUTHORITY -1 AM @ AMRUN.DEADLINE-MS ! GO-AM", "", R_INVALID),
+        ("", "AUTHORITY -1 AM @ MRUN.DEADLINE-MS ! GO-AM", "", R_INVALID),
     "an authority that cannot disclose the prompt":
         ("5 A-DISC !", "GO", "", R_INVALID),
     "a response with a stale run named":
@@ -372,7 +372,7 @@ REFUSALS = {
         ("0 PRV @ APROV.RUN-SETTINGS !", "GO", "ST PRV @ APROV.RUN-SETTINGS !",
          R_MODEL_UNAVAILABLE),
     "an authority that already disclosed most of its budget":
-        ("", "AUTHORITY 4090 AM @ AMRUN.DISCLOSURE-USED ! GO-AM", "", R_INVALID),
+        ("", "AUTHORITY 4090 AM @ MRUN.DISCLOSURE-USED ! GO-AM", "", R_INVALID),
 }
 
 
@@ -509,11 +509,11 @@ def test_a_reply_keeps_no_more_than_its_limit(forth):
 
 def test_a_run_out_of_time(forth):
     rows = run(forth, [
-        "FRESH LINGER$ OPS! 1 1 R-OCC KEEP1 GO . 2 STEPS -1 AM @ AMRUN.DEADLINE-MS ! "
+        "FRESH LINGER$ OPS! 1 1 R-OCC KEEP1 GO . 2 STEPS -1 AM @ MRUN.DEADLINE-MS ! "
         "4 STEPS KEY1 STAND . ANS. HELD? . CR",
         # A cause never outlives its run.
         "1 2 R-OCC KEEP2 GO DROP 2 STEPS KEY2 SACT-R-USER DS ADISP-CANCEL DROP "
-        "1 3 R-OCC GO . 2 STEPS -1 AM @ AMRUN.DEADLINE-MS ! 4 STEPS "
+        "1 3 R-OCC GO . 2 STEPS -1 AM @ MRUN.DEADLINE-MS ! 4 STEPS "
         "RQ SDSP-R.KEY STAND . ANS. CR",
     ])
     assert ints(rows[0]) == [S_STARTED, S_ENDED, EXPIRED, R_TIME, 0]
@@ -641,8 +641,8 @@ def test_the_runtime_starts_only_what_it_can_run(forth):
         "NEWS$ 0 0 5 0 0 AM @ RT @ ARUNTIME-RUN-START . "
         "NEWS$ 0 0 5 0 CV2 @ 0 RT @ ARUNTIME-RUN-START . "
         "STATUS@ . RT @ ARUNTIME.RUN-CONV @ . AM-LIVE? . CR",
-        "-1 AM @ AMRUN.DEADLINE-MS ! NEWS$ 0 0 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . "
-        "AM-FREE AUTHORITY 5 AM @ AMRUN.MANDATE MAND.DISCLOSURE-BUDGET ! "
+        "-1 AM @ MRUN.DEADLINE-MS ! NEWS$ 0 0 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . "
+        "AM-FREE AUTHORITY 5 AM @ MRUN.MANDATE MAND.DISCLOSURE-BUDGET ! "
         "NEWS$ 0 0 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . AM-FREE AUTHORITY "
         "LINGER$ RT @ ARUNTIME-SEND DROP 2 STEPS NEWS$ 0 0 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . "
         "RT @ ARUNTIME-CANCEL DROP 2 STEPS AM-LIVE? . AM-FREE CV2 @ ACONV.COUNT @ . "
@@ -684,14 +684,14 @@ def test_a_run_starts_with_its_reference(forth):
         # none of it once the start returns.
         ': DOC$  ( -- a u ) S" A document to read." ; '
         "FRESH AUTHORITY ACONV-NEW DROP CV2 ! "
-        "NEWS$ NIP DOC$ NIP + AM @ AMRUN.MANDATE MAND.DISCLOSURE-BUDGET ! "
+        "NEWS$ NIP DOC$ NIP + AM @ MRUN.MANDATE MAND.DISCLOSURE-BUDGET ! "
         "NEWS$ DOC$ 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . "
-        "AM @ AMRUN.DISCLOSURE-USED @ . 0 AM ! "
+        "AM @ MRUN.DISCLOSURE-USED @ . 0 AM ! "
         "PRV @ SCRIPTED-LAST-REFERENCE DROP . RT @ ARUNTIME.RUN-REFERENCE-U @ . "
         "8 STEPS RT @ ARUNTIME-RUN-ENDED? . RT @ ARUNTIME-RUN-TAKE 2DROP ACONV-FREE PUMP CR",
         # A byte less of room, or a reference with no text, starts nothing.
         "AUTHORITY ACONV-NEW DROP CV2 ! "
-        "NEWS$ NIP DOC$ NIP + 1- AM @ AMRUN.MANDATE MAND.DISCLOSURE-BUDGET ! "
+        "NEWS$ NIP DOC$ NIP + 1- AM @ MRUN.MANDATE MAND.DISCLOSURE-BUDGET ! "
         "NEWS$ DOC$ 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . AM-FREE AUTHORITY "
         "NEWS$ 0 5 5 0 CV2 @ AM @ RT @ ARUNTIME-RUN-START . AM-FREE "
         "CV2 @ ACONV-FREE STATUS@ . CR",

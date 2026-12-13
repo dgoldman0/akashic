@@ -230,8 +230,8 @@
       ],
       "capability_surface": {"path": "akashic/tui/applets/agent/agent.f", "literal_prefix": "agent.", "ids": []},
       "source_contracts": [
-        {"path": "akashic/tui/applets/agent/agent.f", "required_literals": ["org.akashic.agent", "org.akashic.agent.runtime", "org.akashic.agent.provider-source", "ATOOLG-ARGS-REVIEW-MAX", "_AG-REVIEW-VISIBLE-CAP", "AGENT-INIT-CB", "AGENT-REQUEST-CLOSE-CB", "AGENT-SHUTDOWN-CB", "AGENT-ENTRY", "AGENT-RUN"]},
-        {"path": "akashic/tui/applets/agent/tool-gateway.f", "required_literals": ["CBR-ARGS-CANONICAL-MAX", "ATOOLG-ARGS-REVIEW-MAX", "CBUS-RESULT-BEARING?"]},
+        {"path": "akashic/tui/applets/agent/agent.f", "required_literals": ["org.akashic.agent", "org.akashic.agent.runtime", "org.akashic.agent.provider-source", "DCALL-ARGS-REVIEW-MAX", "_AG-REVIEW-VISIBLE-CAP", "AGENT-INIT-CB", "AGENT-REQUEST-CLOSE-CB", "AGENT-SHUTDOWN-CB", "AGENT-ENTRY", "AGENT-RUN"]},
+        {"path": "akashic/interop/delegated-call.f", "required_literals": ["CBR-ARGS-CANONICAL-MAX", "DCALL-ARGS-REVIEW-MAX", "CBUS-RESULT-BEARING?"]},
         {"path": "akashic/tui/applets/agent/model-context.f", "required_literals": ["IVJSON-ENCODE-GROWN", "CBUS-RESULT-BEARING?"]},
         {"path": "akashic/tui/applets/agent/runtime.f", "required_literals": ["CBUS-RESULT-BEARING?", "ARUNTIME-RESOLVE"]},
         {"path": "akashic/tui/applets/agent/providers/offline.f", "required_literals": ["org.akashic.agent.offline", "org.akashic.agent.source.offline"]},
