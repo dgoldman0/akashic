@@ -22,6 +22,10 @@ REQUIRE ../utils/record-table.f
 
 128 CONSTANT CINT-TEXT-MAX
 
+\ The kind a VFS locator names, which a handler of files may declare and a
+\ selector made from a request's locator names (intent-locator.f).
+: CINT-KIND-FILE$  ( -- a u ) S" file" ;
+
 \ Installed intent declaration referenced by COMP.INTENTS-A/N.
  0 CONSTANT _CID-ID-A
  8 CONSTANT _CID-ID-U
@@ -828,3 +832,11 @@ VARIABLE _CIL-R
 : CINT-RESOLVE  ( id-a id-u router -- entry | 0 )
     CINT-RESOLVE-STATUS DUP CINT-S-OK = IF DROP EXIT THEN
     2DROP 0 ;
+
+\ The one handler SELECTOR's negotiation selects in ROUTER, as
+\ CINT-RESOLVE-STATUS answers for a selector that names an intent alone;
+\ its result gives its table back before it returns.
+: CINT-RESOLVE-SELECTOR  ( selector router -- entry status )
+    _CINT-LEGACY-RESULT CINT-NEGOTIATE
+    _CINT-LEGACY-RESULT CINTR.SELECTED @ SWAP
+    _CINT-LEGACY-RESULT CINT-RESULT-FREE ;

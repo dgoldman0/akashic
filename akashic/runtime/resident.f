@@ -17,7 +17,10 @@
 \                 may have changed, so the host repaints
 \    CLOSE-XT     ( state -- ), only after an OPEN that answered 0
 \    FLAGS        RES-F-PRACTICE: it needs a Practice, so it does not
-\                 open in recovery and its lens does not launch there
+\                 open in recovery and its lens does not launch there;
+\                 RES-F-ANSWERS: its instance answers its component's
+\                 operations, so the host registers it while it is open
+\                 and binds an operation there before any lens
 \    EXPORTS-A/N  its exports, RES-EXPORT-SIZE bytes each: a service id
 \                 and a getter ( caller state -- service | 0 ), with
 \                 RES-X-F-SHARED when any caller may borrow it; without
@@ -40,7 +43,8 @@
 \    STORE     the place set that keeps the component's records
 \    INSTANCE  an instance of the component, through whose endpoint the
 \              resident looks services up as any child does; the host
-\              does not register it, so requests never route to it
+\              registers it only for a resident that answers its
+\              component's operations, and routes no intent to it
 \    ROLES     the shell roles the Practice's manifest gives it
 \    HOST      the host's own context, which its words read here
 \    NOTICE-XT the host's notice word ( a u ms severity activation -- )
@@ -69,7 +73,9 @@ REQUIRE ../interop/scheduled-dispatch.f
 
 \ The resident needs a Practice.
 1 CONSTANT RES-F-PRACTICE
-RES-F-PRACTICE CONSTANT _RES-F-KNOWN
+\ Its instance answers its component's operations.
+2 CONSTANT RES-F-ANSWERS
+RES-F-PRACTICE RES-F-ANSWERS OR CONSTANT _RES-F-KNOWN
 
 \ An export any caller may borrow.
 1 CONSTANT RES-X-F-SHARED
@@ -192,6 +198,9 @@ RES-F-PRACTICE CONSTANT _RES-F-KNOWN
 
 : RES-PRACTICE?  ( resident -- flag )
     RES.FLAGS @ RES-F-PRACTICE AND 0<> ;
+
+: RES-ANSWERS?  ( resident -- flag )
+    RES.FLAGS @ RES-F-ANSWERS AND 0<> ;
 
 \ Whether ACTIVATION's roles include ROLE.
 : RES-ROLE?  ( role activation -- flag ) RACT.ROLES @ AND 0<> ;

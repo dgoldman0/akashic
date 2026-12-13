@@ -1955,8 +1955,9 @@ def test_every_single_applet_profile_has_a_journey() -> None:
         )
         # The development Practice's rules, with the check's applets as
         # its entry lenses: the sandbox's Probe after the Agent.  Library's
-        # names Library's resident as well, which holds its store and lends
-        # the lens its runtime.  The Agent's holds the sample
+        # lens opens on the bound collection, and its Practice names
+        # Library's resident as well, which holds its store and lends the
+        # lens its runtime.  The Agent's holds the sample
         # configurations' three presets, without Practice Library Burrow.
         practice = (
             akashic_tui._DESKTOP_SANDBOX_PROBE_PRACTICE if name == "sandbox"
@@ -1965,7 +1966,9 @@ def test_every_single_applet_profile_has_a_journey() -> None:
             )
         )
         if name == "library":
-            practice += akashic_tui.LIBRARY_RESIDENT
+            practice = akashic_tui.lens_on_binding(
+                practice, "org.akashic.library.applet", akashic_tui.LIBRARY_COLLECTION,
+            ) + akashic_tui.LIBRARY_RESIDENT
         if name == "agent":
             practice = akashic_tui.practice_without_preset(
                 practice, "practice-library-burrow")

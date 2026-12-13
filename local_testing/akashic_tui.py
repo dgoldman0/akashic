@@ -13544,7 +13544,8 @@ PROFILES["desktop-apt1-daybook"] = replace(
 # Desk with Library: its Practice names Library's resident, which holds
 # Library's store and lends the lens Desk opens the runtime it works
 # through, and binds a collection, which Library's realize word makes when
-# the build enrolls the Practice (library_collection_binding).
+# the build enrolls the Practice (library_collection_binding), and on which
+# Library's lens opens.
 LIBRARY_COLLECTION = "corpus"
 LIBRARY_COLLECTION_LABEL = "Sample subject"
 LIBRARY_RESIDENT = (
@@ -13573,9 +13574,26 @@ def library_collection_binding(user_volume: bool) -> bytes:
     ).encode("utf-8")
 
 
+def lens_on_binding(rules: bytes, component: str, binding: str) -> bytes:
+    """RULES, a Practice's description, with the lens row of COMPONENT
+    naming BINDING, which Desk sends the lens as a resource.open request
+    however it opens."""
+
+    text = rules.decode("utf-8")
+    for table in ("practice.entry", "practice.offer"):
+        row = f'\n[[{table}]]\ncomponent = "{component}"\n'
+        if row in text:
+            return text.replace(row, row + f'binding = "{binding}"\n', 1).encode("utf-8")
+    raise ValueError(f"no lens row names {component}")
+
+
+# Library's lens opens on the collection: Desk sends it the binding, which
+# Library's resource.open on a collection shows.
 PROFILES["desktop-apt1-library"] = replace(
     PROFILES["desktop-apt1-library"],
-    practice=PROFILES["desktop-apt1-library"].practice + LIBRARY_RESIDENT,
+    practice=lens_on_binding(PROFILES["desktop-apt1-library"].practice,
+                             _LIBRARY_DESK_APPLET.component, LIBRARY_COLLECTION)
+    + LIBRARY_RESIDENT,
     form_bindings=library_collection_binding,
 )
 
@@ -13821,10 +13839,11 @@ CREATE _lac-desc APP-DESC ALLOT
     LIBRARY-RUNTIME-SIZE LIBRARY-REPOSITORY-SIZE > _lac-assert
     _lac-comp COMP.CAPS-A @ LIBRARY-APPLET-CAPABILITIES = _lac-assert
     _lac-comp COMP.CAPS-N @ LIBRARY-APPLET-CAPABILITY-COUNT = _lac-assert
-    _lac-comp COMP.INTENTS-N @ 0= _lac-assert
+    _lac-comp COMP.INTENTS-A @ LIBRARY-APPLET-INTENTS = _lac-assert
+    _lac-comp COMP.INTENTS-N @ LIBRARY-APPLET-INTENT-COUNT = _lac-assert
     _lac-desc APP.INIT-XT @ 0<> _lac-assert
     _lac-desc APP.EVENT-XT @ 0<> _lac-assert
-    _lac-desc APP.TICK-XT @ 0= _lac-assert
+    _lac-desc APP.TICK-XT @ 0<> _lac-assert
     _lac-desc APP.PAINT-XT @ 0<> _lac-assert
     _lac-desc APP.SHUTDOWN-XT @ 0<> _lac-assert
     _lac-desc APP.ACTIVATE-XT @ 0<> _lac-assert

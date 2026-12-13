@@ -56,9 +56,13 @@ Library's describe word answers through the resident's publication, and
 refuses another revision; that the sources' list is filled with the bound
 source and a list naming another source is refused; and that an event's
 reference is allowed under the bound source and refused under another.
-Library's lens, opened then as the launcher opens it, works through the
-runtime the resident lends, with the store the resident loaded, and
-publishes nothing of its own.  The catalog policy and the entry lens
+Library's resident answers Library's operations: practice-read also
+reaches library.status, and with no Library lens open the first run's
+facet binds it to the resident's instance, which Desk registered, and the
+bus dispatches a request there to Library's handler, which answers that
+the store is ready.  Library's lens, opened then as the launcher opens it,
+works through the runtime the resident lends, with the store the resident
+loaded, and publishes nothing of its own.  The catalog policy and the entry lens
 arrangement are Desk's Practice screens (contract Gates 13D and 13E).
 """
 
@@ -183,16 +187,26 @@ CORPUS = operation("corpus", '\n[[practice.operation.scope]]\nkey = "collection"
                              'digest = "request_digest"\n')
 SOURCES = operation("sources", '\n[[practice.operation.scope]]\nkey = "sources"\nbindings = ["news"]\n')
 EVENT = operation("event", '\n[[practice.operation.scope]]\nkey = "source"\nbindings = ["news"]\n')
+# Library's own status, which Library's resident answers.
+LIBRARY_STATUS = """
+[[practice.operation]]
+component = "org.akashic.library.applet"
+operation = "library.status"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read"]
+scope = "any"
+"""
 
 # The Practice the image enrolls; the build adds the documents binding.
 PRACTICE = (HEAD + CALENDAR + OWNERS + ENTRY + FIND + READ + NOTE + AWAY
-            + CORPUS + SOURCES + EVENT).encode()
+            + CORPUS + SOURCES + EVENT + LIBRARY_STATUS).encode()
 # Its updates, whole descriptions as an update reads them: read revoked,
 # then the calendar's binding removed.
 REVOKED = (HEAD + CALENDAR + OWNERS + ENTRY + FIND + NOTE + AWAY + CORPUS + SOURCES + EVENT
-           + documents_binding(False).decode())
+           + LIBRARY_STATUS + documents_binding(False).decode())
 REMOVED = (HEAD + OWNERS + ENTRY + FIND + NOTE + AWAY + CORPUS + SOURCES + EVENT
-           + documents_binding(False).decode())
+           + LIBRARY_STATUS + documents_binding(False).decode())
 
 AUTOEXEC = r'''\ autoexec.f - Journey C, headless: scope, revoke, removal
 ENTER-USERLAND
@@ -484,6 +498,28 @@ CREATE _jc-folder VFS-PATH-MAX ALLOT
     THEN
     _jc-args CV-FREE ;
 
+\ Library's resident answers Library's operations with no Library lens
+\ open: the run's library.status is bound to the resident's instance,
+\ which Desk registered, and the bus dispatches a request there to
+\ Library's handler, which answers through the resident's runtime that
+\ the store is ready.
+VARIABLE _jc-req
+: _jc-resident-inst  ( -- instance ) 0 _DESK-RESIDENT _DRS-INSTANCE + @ ;
+: _jc-answers  ( -- )
+    S" org.akashic.library.applet" _DESK-REGISTRY @ CREG-TYPE-FIND
+        _DESK-LENS-BY-DESC 0= 68 _jc-check
+    _jc-resident-inst DUP CINST.ID @ SWAP CINST.GENERATION @
+        S" library.status" _jc-facet @ CFACET-FIND 0<> 69 _jc-check
+    _jc-resident-inst DUP CINST.ID @ SWAP CINST.GENERATION @
+        _DESK-REGISTRY @ CREG-INST-FIND _jc-resident-inst = 70 _jc-check
+    CBR-NEW THROW _jc-req !
+    CPRINC-SYSTEM _jc-req @ CBR.PRINCIPAL !
+    _jc-resident-inst _jc-req @ CBR-TARGET!
+    LIBRARY-CAP-STATUS _jc-req @ CBR.CAP !
+    _jc-req @ _DESK-BUS @ CBUS-DISPATCH 0= 71 _jc-check
+    S" ready" _jc-req @ CBR.RESULT CV-MAP-FIND ?DUP IF CV-DATA@ 0<> ELSE 0 THEN 72 _jc-check
+    _jc-req @ CBR-FREE ;
+
 \ Library's lens, opened as the launcher opens it, works through the
 \ runtime the resident lends, with the store the resident loaded, and
 \ publishes nothing of its own: the owner stays the resident's.  Desk's
@@ -491,7 +527,7 @@ CREATE _jc-folder VFS-PATH-MAX ALLOT
 : _jc-lens  ( -- )
     _jc-library DESK-TRY-LAUNCH DUP IF ." JC LENS IOR " DUP . CR THEN NIP 0= 63 _jc-check
     S" org.akashic.library.applet" _DESK-REGISTRY @ CREG-TYPE-FIND
-    _DESK-REGISTRY @ CREG-INST-BY-DESC DUP 0<> 64 _jc-check
+    _DESK-LENS-BY-DESC DUP 0<> 64 _jc-check
     ?DUP IF
         DUP _LAPP-ACTIVATE
         _LAPP-OWNER-LENT @ 65 _jc-check
@@ -510,7 +546,7 @@ CREATE _jc-folder VFS-PATH-MAX ALLOT
     _jc-publish
     _jc-compile 0= 5 _jc-check
     _jc-facet @ CFACET-VALID? 6 _jc-check
-    _jc-facet @ CFACET.COUNT @ 6 = 7 _jc-check
+    _jc-facet @ CFACET.COUNT @ 7 = 7 _jc-check
     S" test.scope.find" _jc-entry 0<> 8 _jc-check
     S" test.scope.read" _jc-entry 0<> 9 _jc-check
     S" test.scope.note" _jc-entry 0<> 10 _jc-check
@@ -543,6 +579,7 @@ CREATE _jc-folder VFS-PATH-MAX ALLOT
     THEN
     _jc-args CV-FREE
     _jc-owners
+    _jc-answers
     _jc-lens
     _jc-release
     \ Daybook's document, its domain data, which the updates must keep.
@@ -557,7 +594,7 @@ CREATE _jc-folder VFS-PATH-MAX ALLOT
     S" calendar" _jc-bound? 32 _jc-check
     _jc-publish
     _jc-compile 0= 33 _jc-check
-    _jc-facet @ CFACET.COUNT @ 6 = 34 _jc-check
+    _jc-facet @ CFACET.COUNT @ 7 = 34 _jc-check
     S" test.scope.read" _jc-entry 0= 35 _jc-check
     S" test.scope.find" _jc-entry 0<> 36 _jc-check
     S" test.scope.note" _jc-entry 0<> 37 _jc-check
@@ -573,7 +610,7 @@ CREATE _jc-folder VFS-PATH-MAX ALLOT
     S" calendar" _jc-bound? 0= 52 _jc-check
     S" work" _jc-bound? 53 _jc-check
     _jc-compile 0= 54 _jc-check
-    _jc-facet @ CFACET.COUNT @ 6 = 55 _jc-check
+    _jc-facet @ CFACET.COUNT @ 7 = 55 _jc-check
     _jc-release
     _jc-document-kept? 56 _jc-check ;
 

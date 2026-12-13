@@ -522,6 +522,19 @@ its owner, its file held in Desk's table of held files, and runs Daybook's
 reminders and scheduled runs; a fired reminder's notice reaches Desk through
 the notice role the manifest gives it, and Desk shows it as a toast and
 marks its children dirty, so an open Daybook shows the new review item.
+A resident that answers its component's operations, as Library's does, has
+its instance registered while it is open, so an Agent's run reaches those
+operations with the lens closed; intents and the bindings Desk sends a lens
+still go to a lens ([resident.md](../../../runtime/resident.md#how-desk-hosts-them)).
+
+An intent an applet posts goes to the one handler that can serve what its
+request's locator names: Desk fills the intent's selector from the locator
+(`CINT-LOCATOR-SELECTOR`, [intent.md](../../../interop/intent.md#the-selector-a-requests-locator-gives)),
+with its resource registry saying which instance projects a resource
+reference, so File Explorer's open of a file and Daybook's Edit Source reach
+Pad while Library's `resource.open`, which declares Library's owner and the
+kind collection, is in the image too. It then sends the request to the
+focused lens of that component, or the first open one, or opens one.
 
 Children receive borrowed services through their inherited interoperability
 endpoint:

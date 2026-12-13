@@ -11,7 +11,9 @@ and PMAN-LENS-INDEX finds a lens's row by its component; that PMAN-VALID? refuse
 each way a record can break a rule; that a builder refuses what a record may
 not hold; that the store accepts only the
 slot whose record the head's digest names; and that a resident record is
-checked whole and a notice reaches the host only with the notice role.
+checked whole, its flags saying whether it needs a Practice and whether it
+answers its component's operations, and a notice reaches the host only
+with the notice role.
 Enrollment's writes, the manifest's among them, are
 test_practice_enroll.py's.
 """
@@ -265,11 +267,14 @@ def test_a_resident_record_is_checked_and_its_roles_gate_notices(forth):
     rows = numbers(forth, [
         "T-RS RS RES-VALID? . RS RES-PRACTICE? . CR",
         "T-RS RES-F-PRACTICE RS RES.FLAGS ! RS RES-VALID? . RS RES-PRACTICE? . CR",
+        # A resident that answers its component's operations.
+        "T-RS RES-F-ANSWERS RS RES.FLAGS ! RS RES-VALID? . RS RES-ANSWERS? . "
+        "RS RES-PRACTICE? . CR",
         # Each way a record breaks: magic, a word missing, an unknown flag,
         # an export without a getter or with an unknown flag, no table.
         "T-RS RS RES.MAGIC 0 SWAP ! RS RES-VALID? . "
         "T-RS 0 RS RES.TICK-XT ! RS RES-VALID? . "
-        "T-RS 2 RS RES.FLAGS ! RS RES-VALID? . "
+        "T-RS 4 RS RES.FLAGS ! RS RES-VALID? . "
         "T-RS 0 1 RS RES-EXPORT RESX.GET-XT ! RS RES-VALID? . "
         "T-RS 2 0 RS RES-EXPORT RESX.FLAGS ! RS RES-VALID? . "
         "T-RS 0 RS RES.EXPORTS-A ! RS RES-VALID? . 0 RES-VALID? . CR",
@@ -283,6 +288,7 @@ def test_a_resident_record_is_checked_and_its_roles_gate_notices(forth):
     assert rows == [
         [-1, 0],
         [-1, -1],
+        [-1, -1, 0],
         [0, 0, 0, 0, 0, 0, 0],
         [0, 7],
         [0, 15],

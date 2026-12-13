@@ -80,6 +80,7 @@ REQUIRE ../../../interop/endpoint.f
 REQUIRE ../../../interop/place-resource.f
 REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../../interop/intent.f
+REQUIRE ../../../interop/intent-locator.f
 REQUIRE ../../../interop/job.f
 REQUIRE ../../../net/tls-trust-registry.f
 REQUIRE ../../../net/web-roots.f
@@ -1442,6 +1443,23 @@ CREATE _DLB-LOC-RAW QLOC-SIZE 7 + ALLOT
     DUP CBR.STATUS @ CBUS-S-OK <> IF _DESK-LENS-REFUSED THEN
     CBR-FREE ;
 
+VARIABLE _DLD-DESC
+
+\ The instance of the first open lens of the component DESC, or 0.
+\ Intents and bindings go to a lens; a resident's instance, which Desk
+\ registers when the resident answers its component's operations, takes
+\ neither.
+: _DESK-LENS-BY-DESC  ( desc -- instance | 0 )
+    _DLD-DESC !
+    _DESK-HEAD @
+    BEGIN ?DUP WHILE
+        DUP _SL-INST @ ?DUP IF
+            CINST-DESC _DLD-DESC @ = IF _SL-INST @ EXIT THEN
+        THEN
+        _SL-NEXT @
+    REPEAT
+    0 ;
+
 \ Sends the lens of manifest row INDEX, which has just opened, the binding
 \ the row names, when it names one.
 : _DESK-LENS-ON-BINDING  ( index -- )
@@ -1454,7 +1472,7 @@ CREATE _DLB-LOC-RAW QLOC-SIZE 7 + ALLOT
     _DESK-REGISTRY @ CREG-TYPE-FIND DUP _DLB-DESC ! 0= IF
         _DESK-LENS-REFUSED EXIT
     THEN
-    _DLB-DESC @ _DESK-REGISTRY @ CREG-INST-BY-DESC DUP _DLB-INST ! 0= IF
+    _DLB-DESC @ _DESK-LENS-BY-DESC DUP _DLB-INST ! 0= IF
         _DESK-LENS-REFUSED EXIT
     THEN
     S" resource.open" _DLB-DESC @ _DESK-INTENT-CAP DUP _DLB-CAP ! 0= IF
@@ -2007,11 +2025,25 @@ VARIABLE _DIR-REQ
 VARIABLE _DIR-ENTRY
 VARIABLE _DIR-COMP
 VARIABLE _DIR-INST
+CREATE _DIR-SELECTOR CINT-SELECTOR-SIZE ALLOT
 
+\ The live instance that projects REFERENCE in this activation's resource
+\ registry, or 0: what a posted intent's locator names.
+: _DESK-LIVE-INSTANCE  ( reference data -- instance | 0 )
+    DROP _DESK-RREG @ ?DUP 0= IF DROP 0 EXIT THEN
+    DESK-CONTEXT SWAP RREG-RESOLVE IF DROP 0 THEN ;
+
+\ An intent an applet posts goes to the one handler that can serve what
+\ its request's locator names: the selector names the locator's owner
+\ and kind (intent-locator.f), so a handler that declares another owner
+\ or kind is left out, and a tie among the rest is ambiguous.
 : _DESK-ENDPOINT-INTENT  ( id-a id-u request desk-instance -- status )
     _DESK-USE-STATE
     _DIR-REQ ! _DIR-ID-U ! _DIR-ID-A !
-    _DIR-ID-A @ _DIR-ID-U @ _DESK-INTENTS @ CINT-RESOLVE-STATUS
+    _DIR-SELECTOR CINT-SELECTOR-INIT
+    _DIR-ID-A @ _DIR-SELECTOR CINTS.ID-A !  _DIR-ID-U @ _DIR-SELECTOR CINTS.ID-U !
+    _DIR-REQ @ CBR.ARGS ['] _DESK-LIVE-INSTANCE 0 _DIR-SELECTOR CINT-LOCATOR-SELECTOR
+    _DIR-SELECTOR _DESK-INTENTS @ CINT-RESOLVE-SELECTOR
     DUP CINT-S-OK = IF
         DROP _DIR-ENTRY !
     ELSE
@@ -2031,16 +2063,16 @@ VARIABLE _DIR-INST
         ELSE DROP THEN
     THEN
 
-    \ Then any live compatible instance.
+    \ Then any open lens of that component.
     _DIR-INST @ 0= IF
-        _DIR-COMP @ _DESK-REGISTRY @ CREG-INST-BY-DESC _DIR-INST !
+        _DIR-COMP @ _DESK-LENS-BY-DESC _DIR-INST !
     THEN
 
     \ Finally launch the installed TUI binding for that component type.
     _DIR-INST @ 0= IF
         _DIR-COMP @ _DESK-INSTALLED-FIND ?DUP IF
             DESK-LAUNCH DROP
-            _DIR-COMP @ _DESK-REGISTRY @ CREG-INST-BY-DESC _DIR-INST !
+            _DIR-COMP @ _DESK-LENS-BY-DESC _DIR-INST !
         THEN
     THEN
     _DIR-INST @ 0= IF CBUS-S-NO-HANDLER EXIT THEN
@@ -2358,7 +2390,11 @@ VARIABLE _DMF-EFFECTS
 \  state, gives it an instance of the component over that state and an
 \  activation record, enters its exports in the service registry while it
 \  is open, ticks it on every pass, and closes it in reverse order inside
-\  the dispatch-quiesced teardown.  A component the image does not hold,
+\  the dispatch-quiesced teardown.  A resident that answers its
+\  component's operations (RES-F-ANSWERS) has its instance registered
+\  while it is open, so the request bus routes those operations to it;
+\  intents and lens bindings go to a lens all the same
+\  (_DESK-LENS-BY-DESC).  A component the image does not hold,
 \  one whose descriptor names no resident, and a resident that needs a
 \  Practice while Desk is in recovery are passed over.  One that should
 \  run but does not open, because memory refused it, its OPEN refused or
@@ -2478,6 +2514,19 @@ VARIABLE _DRO-ROLES
     LOOP
     _DSS-S-OK ;
 
+\ Registers the instance of the resident in row _DRO-ROW, when it answers
+\ its component's operations, so requests route to it: 0, or the
+\ registry's refusal.
+: _DESK-RESIDENT-ANSWER+  ( -- ior )
+    _DRO-ROW @ _DRS-RECORD + @ RES-ANSWERS? 0= IF 0 EXIT THEN
+    _DRO-ROW @ _DRS-INSTANCE + @ _DESK-REGISTRY @ CREG-INST+ ;
+
+\ Takes the instance of the resident in row _DRO-ROW out of the registry
+\ again, before it closes.
+: _DESK-RESIDENT-ANSWER-  ( -- )
+    _DRO-ROW @ _DRS-RECORD + @ RES-ANSWERS? 0= IF EXIT THEN
+    _DRO-ROW @ _DRS-INSTANCE + @ _DESK-REGISTRY @ CREG-INST- DROP ;
+
 \ Makes what the resident in row _DRO-ROW opens with: its state, its
 \ instance, the place set of its stores and its activation record.
 \ 0 when memory or the activation refuses one.
@@ -2526,7 +2575,10 @@ VARIABLE _DRO-ROLES
         _DRO-ROW @ _DRS-ACTIVATION + @ _DRO-ROW @ _DRS-STATE + @
         _DRO-ROW @ _DRS-RECORD + @ RES-OPEN
         0= IF
-            _DESK-RESIDENT-EXPORTS+ 0= IF EXIT THEN
+            _DESK-RESIDENT-EXPORTS+ 0= IF
+                _DESK-RESIDENT-ANSWER+ 0= IF EXIT THEN
+                _DESK-RESIDENT-EXPORTS-
+            THEN
             _DRO-ROW @ _DRS-STATE + @ _DRO-ROW @ _DRS-RECORD + @ RES-CLOSE
         THEN
     THEN
@@ -2565,8 +2617,8 @@ VARIABLE _DRO-ROLES
 \ The owner directory's holder: whether the instance of ID and
 \ GENERATION is the one an open resident runs with.  A resident that
 \ holds an owner's store publishes the owner from that instance, which
-\ the component registry does not hold, since requests never route to
-\ it.
+\ the component registry holds only for a resident that answers its
+\ component's operations.
 : _DESK-RESIDENT-HELD?  ( id generation desk-instance -- flag )
     _DESK-USE-STATE
     _DESK-RESIDENT-COUNT 0 ?DO
@@ -2578,11 +2630,13 @@ VARIABLE _DRO-ROLES
     LOOP
     2DROP 0 ;
 
-\ Closes the residents in reverse order: each one's exports leave the
-\ registry before it closes, and what Desk made for it goes after.
+\ Closes the residents in reverse order: each one's instance and exports
+\ leave the registries before it closes, and what Desk made for it goes
+\ after.
 : _DESK-RESIDENTS-CLOSE  ( -- )
     BEGIN _DESK-RESIDENT-COUNT WHILE
         _DESK-RESIDENT-COUNT 1- _DESK-RESIDENT _DRO-ROW !
+        _DESK-RESIDENT-ANSWER-
         _DESK-RESIDENT-EXPORTS-
         _DRO-ROW @ _DRS-STATE + @ _DRO-ROW @ _DRS-RECORD + @ RES-CLOSE
         _DESK-RESIDENT-FREE
@@ -2657,9 +2711,13 @@ VARIABLE _DAC-FACET           \ the facet being filled, allocated for the run
 VARIABLE _DAC-REACH           \ how many operations the run's facet takes
 
 \ Add the focused live implementation, or otherwise the first live
-\ implementation, of one explicitly named built-in operation.  Missing
-\ applets are not an error; they simply do not appear in this run's frozen
-\ facet.  No descriptor enumeration can expand the list.
+\ implementation, of one explicitly named built-in operation.  The first
+\ is a resident that answers its component's operations, which Desk
+\ registers before any lens opens, so the run reaches it whether or not
+\ the lens is open, and closing the lens leaves the run's operations
+\ standing; otherwise the first open lens.  Missing applets are not an
+\ error; they simply do not appear in this run's frozen facet.  No
+\ descriptor enumeration can expand the list.
 : _DESK-MANDATE-CAP+
   ( expected-desc id-a id-u effects facet-flags max-result -- status )
     _DMA-MAX-RESULT ! _DMA-FLAGS ! _DMA-EFFECTS !

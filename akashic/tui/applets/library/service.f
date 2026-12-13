@@ -984,6 +984,41 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     THEN
     R> DROP -1 ;
 
+\ One member added to a collection: the collection's and the member's
+\ identities, the logical generation the caller expects, and where the
+\ collection goes after the addition, whether it changed and the logical
+\ generation it left.
+ 0 CONSTANT _LSCAR-COLLECTION         \ RID-SIZE bytes
+32 CONSTANT _LSCAR-MEMBER             \ RID-SIZE bytes
+64 CONSTANT _LSCAR-EXPECTED-LOGICAL
+72 CONSTANT _LSCAR-RESULT
+80 CONSTANT _LSCAR-CHANGED
+88 CONSTANT _LSCAR-LOGICAL-GENERATION
+96 CONSTANT LIBRARY-COLLECTION-ADD-REQUEST-SIZE
+
+: LSCAR.COLLECTION         ( request -- rid ) _LSCAR-COLLECTION + ;
+: LSCAR.MEMBER             ( request -- rid ) _LSCAR-MEMBER + ;
+: LSCAR.EXPECTED-LOGICAL   ( request -- a ) _LSCAR-EXPECTED-LOGICAL + ;
+: LSCAR.RESULT             ( request -- a ) _LSCAR-RESULT + ;
+: LSCAR.CHANGED            ( request -- a ) _LSCAR-CHANGED + ;
+: LSCAR.LOGICAL-GENERATION ( request -- a ) _LSCAR-LOGICAL-GENERATION + ;
+
+: LIBRARY-COLLECTION-ADD-REQUEST-INIT  ( request -- )
+    LIBRARY-COLLECTION-ADD-REQUEST-SIZE 0 FILL ;
+
+: LIBRARY-COLLECTION-ADD-REQUEST-VALID?  ( request -- flag )
+    DUP 0= IF DROP 0 EXIT THEN
+    DUP LIBRARY-COLLECTION-ADD-REQUEST-SIZE
+        MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
+    DUP LSCAR.COLLECTION RID-PRESENT? 0= IF DROP 0 EXIT THEN
+    DUP LSCAR.MEMBER RID-PRESENT? 0= IF DROP 0 EXIT THEN
+    DUP LSCAR.EXPECTED-LOGICAL @ 0< IF DROP 0 EXIT THEN
+    DUP LSCAR.RESULT @ LIBPA-COLLECTION-SIZE
+        _LIBSVC-SPAN? 0= IF DROP 0 EXIT THEN
+    DUP LIBRARY-COLLECTION-ADD-REQUEST-SIZE
+    ROT LSCAR.RESULT @ LIBPA-COLLECTION-SIZE
+        MSPAN-OVERLAP? 0= ;
+
  0 CONSTANT _LSCRR-RID
 32 CONSTANT _LSCRR-EXPECTED-REVISION
 40 CONSTANT _LSCRR-RESULT
@@ -2235,6 +2270,157 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     THEN
     LIBRARY-COLLECTION-WRITE-REQUEST-SIZE
     ['] _LIBSVC-OWNER-REPLACE-COLLECTION _LIBSVC-REQUEST-RUN ;
+
+\ ---------------------------------------------------------------------
+\ Adding one member to a collection
+\ ---------------------------------------------------------------------
+\ A collection's members are one canonical set, which replacement takes
+\ whole.  ADD-COLLECTION-MEMBER reads the set from the collection's
+\ membership keyset, puts the member in its place in RID order and
+\ replaces the collection at the revision it read, all as the one owner,
+\ so nothing changes the set in between.  The set, a page of the keyset's
+\ rows and the page's continuation lie in one heap block sized to the
+\ set for the call, wiped and given back before it returns.  A member the
+\ collection already holds changes nothing.
+
+16 CONSTANT _LIBSVC-ADD-BATCH
+
+\ The block: the set, room for one more RID than the collection holds,
+\ then the rows, then the continuation.  RESULT1 holds its address and
+\ RESULT0 how many RIDs the set holds so far.
+: _LSAM-BLOCK  ( work -- block ) _LSW.RESULT1 @ ;
+: _LSAM-ROOM  ( work -- u ) _LSW.COLLECTION0 LIBC.MEMBER-N @ 1+ RID-SIZE * ;
+: _LSAM-ROWS  ( work -- rows ) DUP _LSAM-BLOCK SWAP _LSAM-ROOM + ;
+: _LSAM-CONTINUATION  ( work -- continuation )
+    _LSAM-ROWS _LIBSVC-ADD-BATCH LIBPA-RANGE-ROW-SIZE * + ;
+: _LSAM-BYTES  ( work -- u )
+    _LSAM-ROOM _LIBSVC-ADD-BATCH LIBPA-RANGE-ROW-SIZE * +
+    LIBPA-CONTINUATION-SIZE + ;
+: _LSAM-RID  ( index work -- rid ) _LSAM-BLOCK SWAP RID-SIZE * + ;
+
+: _LSAM-FREE  ( work -- )
+    DUP _LSAM-BLOCK ?DUP IF DUP 2 PICK _LSAM-BYTES 0 FILL FREE THEN
+    0 OVER _LSW.RESULT1 ! 0 SWAP _LSW.RESULT0 ! ;
+
+\ Puts RID in the set in its place, found by halving, the larger RIDs
+\ moved up one.
+: _LSAM-INSERT  ( rid work -- )
+    >R 0 R@ _LSW.RESULT0 @
+    BEGIN 2DUP < WHILE
+        2DUP + 2/
+        DUP R@ _LSAM-RID RID-SIZE 5 PICK RID-SIZE COMPARE 0> IF
+            NIP
+        ELSE
+            ROT DROP 1+ SWAP
+        THEN
+    REPEAT
+    DROP
+    DUP R@ _LSAM-RID DUP RID-SIZE +
+    R@ _LSW.RESULT0 @ 3 PICK - RID-SIZE * MOVE
+    R@ _LSAM-RID RID-SIZE MOVE
+    1 R> _LSW.RESULT0 +! ;
+
+\ The rows of one page of the membership keyset, each member in its
+\ place; the page's row count.
+: _LSAM-TAKE  ( count work -- )
+    SWAP 0 ?DO
+        DUP _LSAM-ROWS I LIBPA-RANGE-ROW-SIZE * + LIBPA-RANGE-ROW.RID
+        OVER _LSAM-INSERT
+    LOOP
+    DROP ;
+
+\ One page of the keyset: the first when STARTED is false, else the next.
+: _LSAM-PAGE  ( started work -- count status )
+    >R
+    LIBPA-RANGE-MEMBERSHIP R@ _LSW.ARG0 @ LSCAR.COLLECTION RID-SIZE
+    R@ _LSAM-ROWS _LIBSVC-ADD-BATCH R@ _LSAM-CONTINUATION
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @
+    8 ROLL IF LIBPA-RANGE-AFTER ELSE LIBPA-RANGE-FIRST THEN
+    R> DROP ;
+
+\ Gathers the set into the block, the new member in its place.  A
+\ repository status, or 0.
+: _LSAM-GATHER  ( work -- status )
+    >R
+    R@ _LSAM-BYTES ALLOCATE IF
+        DROP R> DROP LIBRARY-SERVICE-S-CAPACITY EXIT
+    THEN
+    DUP R@ _LSAM-BYTES 0 FILL R@ _LSW.RESULT1 ! 0 R@ _LSW.RESULT0 !
+    0
+    BEGIN
+        R@ _LSAM-PAGE ?DUP IF NIP R> DROP EXIT THEN
+        DUP
+    WHILE
+        DUP R@ _LSW.RESULT0 @ + R@ _LSW.COLLECTION0 LIBC.MEMBER-N @ > IF
+            DROP R> DROP LIBRARY-SERVICE-S-CORRUPT EXIT
+        THEN
+        R@ _LSAM-TAKE -1
+    REPEAT
+    DROP
+    R@ _LSW.RESULT0 @ R@ _LSW.COLLECTION0 LIBC.MEMBER-N @ <> IF
+        R> DROP LIBRARY-SERVICE-S-CORRUPT EXIT
+    THEN
+    R@ _LSW.ARG0 @ LSCAR.MEMBER R@ _LSAM-INSERT
+    R> DROP 0 ;
+
+\ The collection after the addition: as it is, one revision on, at the
+\ next mutation, with one more member.
+: _LSAM-NEXT  ( work -- )
+    >R R@ _LSW.COLLECTION0 R@ _LSW.COLLECTION1 LIBPA-COLLECTION-SIZE MOVE
+    1 R@ _LSW.COLLECTION1 LIBC.REVISION +!
+    R@ _LSW.ARG7 @ LIBPA-INDEX-MUTATION-SEQUENCE@ 1+
+        R@ _LSW.COLLECTION1 LIBC.MUTATION-SEQUENCE !
+    R@ _LSW.RESULT0 @ R> _LSW.COLLECTION1 LIBC.MEMBER-N ! ;
+
+: _LIBSVC-OWNER-ADD-MEMBER
+  ( service-work repository repository-work -- status )
+    _LIBSVC-OWNER-PREPARE >R
+    0 R@ _LSW.ARG0 @ LSCAR.CHANGED !
+    0 R@ _LSW.ARG0 @ LSCAR.LOGICAL-GENERATION !
+    0 R@ _LSW.RESULT1 ! 0 R@ _LSW.RESULT0 !
+    R@ _LSW.ARG0 @ LSCAR.COLLECTION R@ _LSW.COLLECTION0
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-COLLECTION-READ
+    DUP IF R> _LIBSVC-OWNER-END EXIT THEN DROP
+    R@ _LSW.ARG0 @ LSCAR.COLLECTION R@ _LSW.ARG0 @ LSCAR.MEMBER
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-INDEX-MEMBER?
+    DUP IF NIP R> _LIBSVC-OWNER-END EXIT THEN DROP
+    IF
+        R@ _LSW.COLLECTION0 R@ _LSW.ARG0 @ LSCAR.RESULT @
+            LIBPA-COLLECTION-SIZE MOVE
+        R@ _LSW.ARG7 @ LIBPA-INDEX-LOGICAL-GENERATION@
+            R@ _LSW.ARG0 @ LSCAR.LOGICAL-GENERATION !
+        LIBRARY-REPOSITORY-S-OK R> _LIBSVC-OWNER-END EXIT
+    THEN
+    R@ _LSAM-GATHER ?DUP IF
+        R@ _LSAM-FREE
+        DUP LIBRARY-SERVICE-S-CORRUPT = OVER LIBRARY-SERVICE-S-CAPACITY = OR IF
+            R> _LIBSVC-OWNER-DOMAIN-END EXIT
+        THEN
+        R> _LIBSVC-OWNER-END EXIT
+    THEN
+    R@ _LSAM-NEXT
+    R@ _LSW.COLLECTION1 R@ _LSAM-BLOCK R@ _LSW.RESULT0 @
+    R@ _LSW.ARG0 @ LSCAR.EXPECTED-LOGICAL @
+    R@ _LSW.COLLECTION0 LIBC.REVISION @
+    R@ _LSW.ARG0 @ LSCAR.RESULT @
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-COLLECTION-REPLACE-EXACT
+    R@ _LSAM-FREE
+    DUP IF R> _LIBSVC-OWNER-END EXIT THEN
+    -1 R@ _LSW.ARG0 @ LSCAR.CHANGED !
+    R@ _LSW.ARG7 @ LIBPA-INDEX-LOGICAL-GENERATION@
+        R@ _LSW.ARG0 @ LSCAR.LOGICAL-GENERATION !
+    R> _LIBSVC-OWNER-END ;
+
+\ LIBRARY-SERVICE-ADD-COLLECTION-MEMBER ( add-request service work -- status )
+\   Adds the request's member to its collection at the logical generation
+\   it expects; a member already there changes nothing.
+: LIBRARY-SERVICE-ADD-COLLECTION-MEMBER
+  ( add-request service work -- service-status )
+    2 PICK LIBRARY-COLLECTION-ADD-REQUEST-VALID? 0= IF
+        _LIBSVC-DROP3 LIBRARY-SERVICE-S-INVALID EXIT
+    THEN
+    LIBRARY-COLLECTION-ADD-REQUEST-SIZE
+    ['] _LIBSVC-OWNER-ADD-MEMBER _LIBSVC-REQUEST-RUN ;
 
 : _LIBSVC-OWNER-READ-COLLECTION
   ( service-work repository repository-work -- status )

@@ -93,10 +93,29 @@ resolution, request-bus policy, and authority checks.
 ## Compatibility API
 
 `CINT-RESOLVE-STATUS ( id-a id-u router -- entry status )` performs an
-unhinted negotiation and exposes ambiguity and `CINT-S-NOMEM`; its result
-gives its table back before it returns, so it holds no memory between
-calls. Desk answers an intent request it cannot negotiate for memory with
-`CBUS-S-NOMEM`. `CINT-RESOLVE` preserves the old single-result stack shape,
-but now returns zero for ambiguity instead of choosing the highest
-priority. Existing Pad `resource.open` and Explorer
-`resource.reveal` routes remain single-handler cases.
+unhinted negotiation and exposes ambiguity and `CINT-S-NOMEM`, and
+`CINT-RESOLVE-SELECTOR ( selector router -- entry status )` performs one
+over a filled selector; each result gives its table back before it
+returns, so it holds no memory between calls. Desk answers an intent
+request it cannot negotiate for memory with `CBUS-S-NOMEM`. `CINT-RESOLVE`
+preserves the old single-result stack shape, but now returns zero for
+ambiguity instead of choosing the highest priority.
+
+## The selector a request's locator gives
+
+An intent an applet posts names what it asks about in its request's
+arguments, and `CINT-LOCATOR-SELECTOR ( value resolve-xt data selector -- )`
+([intent-locator.f](../../akashic/interop/intent-locator.f)) fills a
+selector's owner and kind from them: a VFS locator names the kind `file`
+(`CINT-KIND-FILE$`); a qualified locator names its owner and nothing of
+its kind, so the owner's handler takes it and checks what its identity
+names; a resource reference names, as its kind, the component of the live
+instance the caller's resolver finds projecting it, `( reference data --
+instance | 0 )`. Anything else names neither, nor does a reference nothing
+projects. Desk builds every posted intent's selector this way, with its
+resource registry as the resolver, so a handler that declares an owner and
+kind never receives a file or another owner's resource: Library's
+`resource.open`, which declares the owner `org.akashic.library` and the
+kind `collection`, takes a Library locator, and Pad's, which declares
+nothing, takes a file, Daybook's document and anything else. Two handlers
+left equally applicable stay ambiguous, as before.

@@ -443,6 +443,9 @@ VARIABLE _LC1-canonical-expected
         I 1+ _LC1-member-rid _LC1-id!
         _LC1-member-rid I _LC1-node @ CV-LIST-NTH _LC1-resource!
     LOOP
+    \ The lens's context, as a handler takes it, which the words below
+    \ read their work through.
+    _LCAP-LENS-CONTEXT
     _LC1-request @ _LAPP-CAPABILITY-WORK LCAPW.REQUEST !
     S" members" _LCAP-ARG _LCAP-COLLECTION-MEMBERS@ _LC1-assert
     _LAPP-CAPABILITY-WORK LCAPW.LIMIT @ 100 = _LC1-assert
@@ -1159,7 +1162,7 @@ VARIABLE _LC1-canonical-expected
 \ ---------------------------------------------------------------------
 
 : _LC1-descriptors  ( -- )
-    LIBRARY-APPLET-CAPABILITY-COUNT 5 = _LC1-assert
+    LIBRARY-APPLET-CAPABILITY-COUNT 6 = _LC1-assert
     LIBRARY-CAP-STATUS CAP-DESC-VALID? _LC1-assert
     S" library.status" LIBRARY-CAP-STATUS CAP.ID-A @
         LIBRARY-CAP-STATUS CAP.ID-U @ STR-STR= _LC1-assert
@@ -1178,8 +1181,10 @@ VARIABLE _LC1-canonical-expected
         CAP-E-MUTATE CAP-E-PERSIST OR = _LC1-assert
     LIBRARY-CAP-DOCUMENT-CREATE CAP.FLAGS @
         CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR = _LC1-assert
+    \ The four operands every create names, then the collection and the
+    \ lineage, which it may leave out.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.IN-SCHEMA @
-        CS.FIELD-N @ 4 = _LC1-assert
+        CS.FIELD-N @ 6 = _LC1-assert
     LIBRARY-CAP-DOCUMENT-CREATE CAP.OUT-SCHEMA @
         CS.FIELD-N @ 5 = _LC1-assert
 
@@ -1218,7 +1223,13 @@ VARIABLE _LC1-canonical-expected
     LIBRARY-CAP-DOCUMENT-READ CAP.IN-SCHEMA @
         CS.FIELD-N @ 5 = _LC1-assert
     LIBRARY-CAP-DOCUMENT-READ CAP.OUT-SCHEMA @
-        CS.FIELD-N @ 9 = _LC1-assert ;
+        CS.FIELD-N @ 9 = _LC1-assert
+
+    \ Library's resource.open on a collection: a navigation of the lens.
+    LIBRARY-CAP-COLLECTION-OPEN CAP-DESC-VALID? _LC1-assert
+    S" library.collection.open" LIBRARY-CAP-COLLECTION-OPEN CAP.ID-A @
+        LIBRARY-CAP-COLLECTION-OPEN CAP.ID-U @ STR-STR= _LC1-assert
+    LIBRARY-CAP-COLLECTION-OPEN CAP.EFFECTS @ CAP-E-NAVIGATE = _LC1-assert ;
 
 ." LIBRARY CAPABILITY L1 DEFINITIONS READY" CR _LC1-flush
 

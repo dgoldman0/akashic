@@ -123,12 +123,40 @@ legacy reader.
 
 ## Public capability surface
 
-The live `org.akashic.library.applet` component owns five typed capabilities:
+The live `org.akashic.library.applet` component owns six typed capabilities:
 status, managed-document create, collection create, exact collection-scoped
-document query, and exact collection-scoped document read. They execute over
-the same activation-local service and repository as this lens. There is no
+document query, exact collection-scoped document read, and collection open.
+They execute over the service and repository of whoever holds the store: the
+lens, or Library's resident while the Practice runs it, which answers them
+itself with the lens closed
+([resident.md](../../../runtime/resident.md#librarys-resident)). There is no
 headless duplicate Library, capability-only catalog, raw service-pointer
 escape, or ambient selected-row authority.
+
+A create may name the collection the document goes into, and its lineage:
+the exact versions of Library documents it derives from, each as a
+document's resource, domain revision and content digest, the fields
+library.document.read answers. Library checks that it holds each cited
+version, current or retained, records each as a derived-from fact holding
+the version's exact locator under Library's projection contract, and adds
+the document to the collection after creating it
+(`LIBRARY-SERVICE-ADD-COLLECTION-MEMBER`, which reads the collection's
+member set and replaces it at the revision it read, as one owner). A
+collection Library does not hold, a version it does not hold and a version
+named twice are refused before anything is written; the same invocation
+again adds a document its first call left outside the collection, and
+otherwise changes nothing. A scope on the collection operand narrows an
+Agent's creates to a bound collection, and fills it when the scope binds
+one.
+
+Collection open is Library's `resource.open`, which declares the owner
+`org.akashic.library` and the kind `collection`, so Desk sends it a
+qualified locator of Library's and nothing else
+([intent.md](../../../interop/intent.md#the-selector-a-requests-locator-gives)).
+It shows the collection in the lens as choosing it among the collections
+does: every document of every state, filtered to it. A lens row of the
+Practice's manifest that names a collection binding therefore opens Library
+on that collection, however the lens opens.
 
 Status does not provision an absent Library. The two creates derive resource
 and operation identities independently from the invocation, preserve Library's

@@ -20,7 +20,7 @@ component:
 | `RES.OPEN-XT` | `( activation state -- status )`, 0 when it opened |
 | `RES.TICK-XT` | `( state -- changed? )`, once on every pass of the host's loop; true when what the host shows may have changed, so the host repaints |
 | `RES.CLOSE-XT` | `( state -- )`, after an `OPEN` that answered 0 |
-| `RES.FLAGS` | `RES-F-PRACTICE`: it needs a Practice |
+| `RES.FLAGS` | `RES-F-PRACTICE`: it needs a Practice; `RES-F-ANSWERS`: its instance answers its component's operations |
 | `RES.EXPORTS-A`, `RES.EXPORTS-N` | The services it exports |
 | `RES.STATUS-XT` | `( state -- label-a label-u value-a value-u severity flags )`: the status field the host shows for it, with a status field's severity and flags, or 0 for none |
 | `RES.READY-XT` | `( state -- ready? )`: whether the host's quick prompt may ask now; a resident that says no tells the person why itself; 0 when it always may |
@@ -58,8 +58,8 @@ valid until `CLOSE` returns:
 The host's words take the activation record, so the host knows the
 component of the resident that calls them. The instance is made with
 `CINST-NEW-OVER`, which takes the caller's state and runs none of the
-descriptor's state words; the host does not register it, so no request
-routes to it. The shell roles are `RES-ROLE-NOTICE`, `RES-ROLE-STATUS`,
+descriptor's state words; the host registers it only for a resident that
+answers its component's operations, and routes no intent to it. The shell roles are `RES-ROLE-NOTICE`, `RES-ROLE-STATUS`,
 `RES-ROLE-PROMPT` and `RES-ROLE-FOCUS`: showing a notice, publishing a
 status field, taking the host's quick prompt and asking the host to focus
 its lens. `RES-NOTICE` and `RES-FOCUS` act only for a resident the
@@ -91,10 +91,22 @@ is open Desk enters its exports in its service registry, each belonging to
 the resident's component, with the resident's state as the getter's
 context, and takes them out before the resident closes.
 
-The instance a resident runs with is not in Desk's component registry, so
-no request reaches it; Desk's owner directory holds it all the same
-(`ROWN-HOLDER!`, [resource-owners.md](../interop/resource-owners.md)), so a
-resident that holds an owner's store may publish that owner.
+A resident whose record carries `RES-F-ANSWERS` answers its component's
+operations itself. Once it has opened, Desk registers its instance in its
+component registry, so the request bus routes a request there as to any
+instance, and the capability's handler finds the resident's state through
+the instance; Desk takes the instance out of the registry before the
+resident closes. A run's authority binds each operation to the focused lens
+of its component, or else to the first live implementation, and since the
+residents open before any lens that is the resident's instance: an Agent's
+run reaches the operation whether or not the lens is open, and the lens
+closing mid-run leaves it standing. Intents and the bindings Desk sends a
+lens go to a lens all the same (`_DESK-LENS-BY-DESC`), so a navigation
+never lands on a resident. The instance of any other resident is not in
+the registry, so no request reaches it. Desk's owner directory holds a
+resident's instance either way (`ROWN-HOLDER!`,
+[resource-owners.md](../interop/resource-owners.md)), so a resident that
+holds an owner's store may publish that owner.
 
 Each Desk tick ticks the residents in the manifest's order and then the
 schedule broker, and repaints the applets when a resident says what Desk
@@ -182,3 +194,10 @@ it (`LIBRARY-RUNTIME-UPKEEP`): a step at each tick while upkeep is under
 way, and otherwise a look every five seconds, so a Desk with Library's
 resident idles as one without it does. Its `CLOSE` withdraws the owner,
 closes the store and gives the runtime back.
+
+It answers Library's operations (`RES-F-ANSWERS`), so an Agent's run reads
+and writes Library with the lens closed. Its `OPEN` also takes a capability
+work of its own, and a request that reaches its instance runs Library's
+handler over the resident's runtime and that work
+(`LIBRARY-RESIDENT-CONTEXT`); `library.collection.open`, which shows a
+collection in the lens, it refuses, since it shows nothing.

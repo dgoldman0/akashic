@@ -190,3 +190,87 @@ answers from the call's check lets it reach the owner scope's CATCH, so
 the owner scope and the service runs that hand it their body now count as
 words that run the token they are given (five CATCH and two EXECUTE of an
 input token). The refactor inventory's state digest takes the new counter.
+
+## P6.4: Library's collections open, take creates, and answer with the lens closed
+
+A posted intent goes to the one handler that can serve what its request's
+locator names: `interop/intent-locator.f` fills the selector from the
+request's arguments (a VFS locator names the kind file, a qualified
+locator its owner, a resource reference the component of the live
+instance projecting it), and Desk builds every posted intent's selector
+that way, so a second applet that maps `resource.open` no longer makes
+File Explorer's and Daybook's opens ambiguous. Library maps
+`resource.open` on a collection, by owner and kind, to
+`library.collection.open`, and Desk with Library's Practice binds its
+corpus on Library's lens row, so the journey opens on the collection.
+`library.document.create` takes an optional collection, which the new
+service operation LIBRARY-SERVICE-ADD-COLLECTION-MEMBER joins after the
+create, and an optional lineage of exact Library versions, each recorded
+as a derived-from fact. Library's resident answers Library's operations
+itself (RES-F-ANSWERS), so an Agent's run needs no Library lens open.
+
+### What the per-request paths cost
+
+Measured in the native simulator with the cycle counter. Library's
+capability calls through the resident, over the resident suite's realized
+store after three upkeep looks, as whole store checks and cycles, before
+the store's one check a call and after it:
+
+| Call | Before | After |
+|---|---|---|
+| Create into a collection | 23, 85.34 M | 1, 50.65 M |
+| Collection query | 17, 36.70 M | 1, 11.47 M |
+| Status | 2, 3.64 M | 1, 2.07 M |
+
+A posted intent's choice of handler, in the intent locator suite's router
+of two `resource.open` handlers, in cycles: by the intent alone, as Desk
+chose before, 5,326; from a VFS locator 5,886; from a live resource
+reference 11,958, to which Desk's resolver adds its registry lookup; from
+a qualified locator 81,087, since QLOC-VALUE@ checks the locator against
+its schema in full, which the owner's handler does again as it opens what
+the locator names. Each is paid once a posted intent, never a frame.
+
+### Profiles run by hand
+
+The harness profiles that no pytest file runs and whose module closure
+holds a module this slice changes, run through the harness's smoke loop
+on the emulator:
+
+| Profile | Result |
+|---|---|
+| `library-applet-contracts`, with the intent table and the tick in its descriptor checks | PASS, 391,083,826 steps |
+| `library-applet-functional-contracts` | PASS, 5,795,168,371 steps |
+| `library-projection-owner-contracts` | PASS, 12,683,011,053 steps |
+| `agent-control-plane` | PASS, 273,959,654 steps |
+| `agent-layout-ui` | PASS, 1,421,417,545 steps |
+| `sandbox-capability-contracts` | PASS, 319,216,844 steps |
+
+The Desktop's emulator smokes (`desktop-agent`, `desktop-resource`,
+`desktop-local-applet`, `desktop-daybook-agent`), whose closures hold
+modules of P6.2, P6.3 and this slice, were not run: they failed before
+this work and stay deferred, and the physical Desktop journey is the gate
+for the Desktop.
+
+### Narrow checks
+
+| Check | Result |
+|---|---|
+| The intent locator and resident answers suites; the store checks suite; Library's resident, realize, UI and capability L1 suites; the intent negotiation, practice manifest, Desk, Desk bindings, entry lenses, recovery and service table suites; the scoped authority journey; the applet journeys' structure; packaging, the functional ledger and both ratchets | 322 passed, 1 failed: the resident record check named flag 2 as an unknown flag, and flag 2 is RES-F-ANSWERS now; the check names flag 4 and checks a record with RES-F-ANSWERS, and its suite passes (8 passed) |
+
+The checker's counts do not move: its definitions grow by 71, every one
+inferred. The refactor inventory gains the intent locator module and ten
+edges, its own five requires, Desk's of it, Library's capabilities' of
+Library's resident, the intents and the qualified locators, and Library's
+resident's of its capability work: 792 modules and 2,964 edges.
+
+### Closing checks
+
+The closing run 20261213-055120.328-ac7e took every unit on record whose
+inputs the slice changed, with the intent locator and resident answers
+suites, which git tracks before the run so that the tool lists them: 274
+units in 88.4 minutes, 12,408 s of unit work. All passed but two:
+test_live_net, whose tests all skipped as they do without the network, and
+the practice manifest suite's resident record check, which the narrow run
+had found and which now names flag 4. The burrow journey took 547.0 s and
+its capstone 644.7 s, each alone, inside their 900 s guards, and the L12
+scale suite 490.8 s, alone.

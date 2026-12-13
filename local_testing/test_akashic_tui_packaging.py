@@ -799,7 +799,12 @@ def test_every_desk_profile_names_the_development_practice_with_its_lenses() -> 
         rows = [
             row for kind in ("entry", "offer") for row in lenses["practice"].get(kind, ())
         ]
-        assert rows and all(set(row) == {"component"} for row in rows), name
+        assert rows and all(set(row) <= {"component", "binding"} for row in rows), name
+        # Only Library's lens opens on a binding: the collection Desk with
+        # Library binds.
+        bound = {row["component"]: row["binding"] for row in rows if "binding" in row}
+        assert bound == ({"org.akashic.library.applet": "corpus"}
+                         if name == "desktop-apt1-library" else {}), name
         components = {row["component"] for row in rows}
         assert all(
             set(row) == {"component", "roles"} and row["component"] in components
@@ -1149,9 +1154,14 @@ def test_library_dependency_chain_and_ui_storage_boundary() -> None:
     assert direct_requires["capabilities.f"] == {
         "capability-work.f",
         "controller.f",
+        # Library's resident answers its operations too.
+        "resident.f",
         "../../../interop/request-bus.f",
         "../../../interop/schema-common.f",
         "../../../interop/profiles/library-read-v1.f",
+        # Its resource.open on a collection, by owner and kind.
+        "../../../interop/intent.f",
+        "../../../interop/qualified-locator.f",
     }
     assert direct_requires["capability-work.f"] == {
         "service.f",

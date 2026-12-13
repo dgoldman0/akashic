@@ -4074,15 +4074,17 @@ class LibraryAloneJourney(_AppletJourney):
 
     Library draws its lists and its preview through the ordinary draw
     boundary, so they reach the rich frame as residual glyphs, and its
-    status bar names the view.  The Active view lists the captures by their
-    titles, the samples' file names.  C shows the collections, where the
-    bound collection's row carries the binding's label and its preview says
-    it has a member for each sample.  Enter filters the corpus by the
-    collection: the header says so, the view is All, and the list holds the
-    captures in the order of their names, the first selected.  Down selects
-    the second, whose preview follows: an immutable capture as long as the
-    file it was made from, starting with that file's first line, as CELL
-    shows too.
+    status bar names the view.  The lens opens on the collection: Desk
+    sends it the binding as a resource.open request, which Library's
+    resource.open on a collection shows as choosing the collection does,
+    so the header says the corpus is filtered by it, the view is All, and
+    the list holds the captures by their titles, the samples' file names.
+    C shows the collections, where the bound collection's row carries the
+    binding's label and its preview says it has a member for each sample.
+    Enter filters the corpus by the collection again, the list in the order
+    of the captures' names, the first selected.  Down selects the second,
+    whose preview follows: an immutable capture as long as the file it was
+    made from, starting with that file's first line, as CELL shows too.
     """
 
     focus_marker = LIBRARY_ALONE_FOCUS_MARKER
@@ -4130,11 +4132,13 @@ class LibraryAloneJourney(_AppletJourney):
             return JourneyProgress()
         bounds = _desk_content_bounds(projection)
         if self.stage == self.READY:
-            if not _status_shows(projection, "Active", bounds):
-                return self._wait("Library's Active view")
+            if not _residual_contains(projection, LIBRARY_FILTERED, bounds):
+                return self._wait("the lens opened on the bound collection")
+            if not _status_shows(projection, "All", bounds):
+                return self._wait("Library's All view over the bound collection")
             if not self._lists_captures(projection, bounds):
-                return self._wait("the bound collection's captures in the Active view")
-            return self._step("library-captures-listed", "send_key", "c",
+                return self._wait("the bound collection's captures")
+            return self._step("library-opened-on-binding", "send_key", "c",
                               self.COLLECTIONS, offer, generation, sender)
         if self.stage == self.COLLECTIONS:
             if not _status_shows(projection, "Collections", bounds):

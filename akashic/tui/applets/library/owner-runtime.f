@@ -24,6 +24,7 @@
 \    LIBRARY-RUNTIME-OPEN             ( home runtime -- status )
 \    LIBRARY-RUNTIME-LOAD             ( runtime -- status )
 \    LIBRARY-RUNTIME-MAKE             ( runtime -- status )
+\    LIBRARY-RUNTIME-ENSURE           ( runtime -- status )
 \    LIBRARY-RUNTIME-CLOSE            ( runtime -- )
 \    LIBRARY-RUNTIME-OPEN?            ( runtime -- flag )
 \    LIBRARY-RUNTIME-READY?           ( runtime -- flag )
@@ -225,6 +226,20 @@ CREATE _LOR-BOOTSTRAP-ID LIB-DIGEST-SIZE ALLOT
     _LOR-BOOTSTRAP-ID LIBRARY-BOOTSTRAP-ID!
     _LOR-BOOTSTRAP-ID R@ LIBRARY-RUNTIME-REPOSITORY R@ LIBRARY-RUNTIME-REPOSITORY-WORK
         LIBRARY-REPOSITORY-BOOTSTRAP R> _LOR-NOTE ;
+
+\ LIBRARY-RUNTIME-ENSURE ( runtime -- status )
+\   The store loaded, as an owner that writes to it needs it: one loaded
+\   already stays, one not loaded is loaded, and one the home does not
+\   hold yet is made.  A runtime that did not open answers why.
+: LIBRARY-RUNTIME-ENSURE  ( runtime -- status )
+    DUP LIBRARY-RUNTIME-READY? IF DROP LIBRARY-SERVICE-S-OK EXIT THEN
+    DUP LIBRARY-RUNTIME-OPEN? 0= IF
+        LIBRARY-RUNTIME-STATUS@ ?DUP 0= IF LIBRARY-SERVICE-S-INVALID THEN EXIT
+    THEN
+    DUP LIBRARY-RUNTIME-LOAD LIBRARY-SERVICE-S-ABSENT = IF
+        LIBRARY-RUNTIME-MAKE EXIT
+    THEN
+    LIBRARY-RUNTIME-STATUS@ ;
 
 \ How long a holder of the store waits between looks for upkeep while
 \ none is under way.  A look runs the store's checks as one call, which

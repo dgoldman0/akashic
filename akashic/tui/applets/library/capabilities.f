@@ -1,17 +1,31 @@
 \ =====================================================================
 \  capabilities.f - Exact public capability surface for Desk/Library
 \ =====================================================================
-\  Five static descriptors expose the existing activation-local Library
-\  owner.  Handlers borrow CBR.ARGS for one synchronous call, use the one
-\  controller service/work pair, and publish only owned CV result graphs.
-\  No handler provisions on status, discovers a VFS path, or touches CINST;
-\  request-bus owns target revision publication for fresh mutations.
+\  Six static descriptors expose the Library owner.  A request reaches
+\  Library's live lens, or Library's resident while it holds the store
+\  (resident.f), and its handler works through that one's owner runtime
+\  and capability work.  Handlers borrow CBR.ARGS for one synchronous
+\  call and publish only owned CV result graphs.  No handler provisions
+\  on status, discovers a VFS path, or touches CINST; request-bus owns
+\  target revision publication for fresh mutations.
+\
+\  library.document.create may name the collection the document goes
+\  into, which it joins in the same call, and the exact versions of
+\  Library documents it derives from, its lineage, which Library checks
+\  and records as the document's derived-from facts.
+\  library.collection.open is Library's resource.open: it declares the
+\  owner org.akashic.library and the kind collection (intent.f), and
+\  shows the collection a qualified locator names in the lens; the
+\  resident, which shows nothing, refuses it.
 \ =====================================================================
 
 PROVIDED akashic-lib-caps
 
 REQUIRE capability-work.f
 REQUIRE controller.f
+REQUIRE resident.f
+REQUIRE ../../../interop/intent.f
+REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../../interop/request-bus.f
 REQUIRE ../../../interop/schema-common.f
 REQUIRE ../../../interop/profiles/library-read-v1.f
@@ -57,11 +71,14 @@ CREATE _LCAP-QUERY-IN-SCHEMA      CS-SIZE ALLOT
 CREATE _LCAP-QUERY-OUT-SCHEMA     CS-SIZE ALLOT
 CREATE _LCAP-READ-IN-SCHEMA       CS-SIZE ALLOT
 CREATE _LCAP-READ-OUT-SCHEMA      CS-SIZE ALLOT
+CREATE _LCAP-LINEAGE-ITEM-SCHEMA  CS-SIZE ALLOT
+CREATE _LCAP-LINEAGE-SCHEMA       CS-SIZE ALLOT
 
 CREATE _LCAP-CURSOR-FIELDS 6 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-ROW-FIELDS 6 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-STATUS-OUT-FIELDS 2 CS-FIELD-SIZE * ALLOT
-CREATE _LCAP-DOCUMENT-CREATE-IN-FIELDS 4 CS-FIELD-SIZE * ALLOT
+CREATE _LCAP-DOCUMENT-CREATE-IN-FIELDS 6 CS-FIELD-SIZE * ALLOT
+CREATE _LCAP-LINEAGE-FIELDS 3 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-DOCUMENT-CREATE-OUT-FIELDS 5 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-COLLECTION-CREATE-IN-FIELDS 3 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-COLLECTION-CREATE-OUT-FIELDS 4 CS-FIELD-SIZE * ALLOT
@@ -70,7 +87,7 @@ CREATE _LCAP-QUERY-OUT-FIELDS 5 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-READ-IN-FIELDS 5 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-READ-OUT-FIELDS 9 CS-FIELD-SIZE * ALLOT
 
-5 CONSTANT LIBRARY-APPLET-CAPABILITY-COUNT
+6 CONSTANT LIBRARY-APPLET-CAPABILITY-COUNT
 CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
     LIBRARY-APPLET-CAPABILITY-COUNT CAP-DESC * 7 + ALLOT
 
@@ -86,6 +103,15 @@ CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
     LIBRARY-APPLET-CAPABILITIES CAP-DESC 3 * + ;
 : LIBRARY-CAP-DOCUMENT-READ  ( -- cap )
     LIBRARY-APPLET-CAPABILITIES CAP-DESC 4 * + ;
+: LIBRARY-CAP-COLLECTION-OPEN  ( -- cap )
+    LIBRARY-APPLET-CAPABILITIES CAP-DESC 5 * + ;
+
+\ Library's intent table: resource.open on a collection, by owner and
+\ kind, so the router gives it only a locator of Library's.
+1 CONSTANT LIBRARY-APPLET-INTENT-COUNT
+CREATE _LIBRARY-APPLET-INTENTS-RAW CINT-DESC-SIZE 7 + ALLOT
+: LIBRARY-APPLET-INTENTS  ( -- intents ) _LIBRARY-APPLET-INTENTS-RAW 7 + -8 AND ;
+: LIBRARY-COLLECTION-KIND$  ( -- a u ) S" collection" ;
 
 : LIBRARY-APPLET-CAPS@  ( -- caps count )
     LIBRARY-APPLET-CAPABILITIES LIBRARY-APPLET-CAPABILITY-COUNT ;
@@ -98,6 +124,10 @@ CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
     DUP R@ CSF.KEY-U !
     SWAP R@ CSF.KEY-A ! DROP
     R> DROP ;
+
+\ A field a request may leave out.
+: _LCAP-OPTIONAL!  ( key-a key-u schema field -- )
+    DUP >R _LCAP-REQUIRED! 0 R> CSF.FLAGS ! ;
 
 : _LCAP-MAP-SCHEMA!  ( fields count schema -- )
     >R
@@ -200,7 +230,21 @@ CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
     S" content" _LCAP-CREATE-CONTENT-SCHEMA
         _LCAP-DOCUMENT-CREATE-IN-FIELDS CS-FIELD-SIZE 3 * +
         _LCAP-REQUIRED!
-    _LCAP-DOCUMENT-CREATE-IN-FIELDS 4
+    S" collection" _LCAP-R0-SCHEMA
+        _LCAP-DOCUMENT-CREATE-IN-FIELDS CS-FIELD-SIZE 4 * +
+        _LCAP-OPTIONAL!
+    S" resource" _LCAP-R0-SCHEMA _LCAP-LINEAGE-FIELDS _LCAP-REQUIRED!
+    S" domain_revision" _LCAP-REVISION-SCHEMA
+        _LCAP-LINEAGE-FIELDS CS-FIELD-SIZE + _LCAP-REQUIRED!
+    S" content_digest" _LCAP-H64-SCHEMA
+        _LCAP-LINEAGE-FIELDS CS-FIELD-SIZE 2 * + _LCAP-REQUIRED!
+    _LCAP-LINEAGE-FIELDS 3 _LCAP-LINEAGE-ITEM-SCHEMA _LCAP-MAP-SCHEMA!
+    _LCAP-LINEAGE-ITEM-SCHEMA CV-MAX-CONTAINER-LEN
+        _LCAP-LINEAGE-SCHEMA _LCAP-LIST-SCHEMA!
+    S" lineage" _LCAP-LINEAGE-SCHEMA
+        _LCAP-DOCUMENT-CREATE-IN-FIELDS CS-FIELD-SIZE 5 * +
+        _LCAP-OPTIONAL!
+    _LCAP-DOCUMENT-CREATE-IN-FIELDS 6
         _LCAP-DOCUMENT-CREATE-IN-SCHEMA _LCAP-MAP-SCHEMA!
 
     S" resource" _LCAP-R0-SCHEMA
@@ -318,6 +362,7 @@ DEFER _LCAP-DOCUMENT-CREATE-HANDLER
 DEFER _LCAP-COLLECTION-CREATE-HANDLER
 DEFER _LCAP-DOCUMENT-QUERY-HANDLER
 DEFER _LCAP-DOCUMENT-READ-HANDLER
+DEFER _LCAP-COLLECTION-OPEN-HANDLER
 
 : _LCAP-CAP-TEXT!  ( id-a id-u title-a title-u desc-a desc-u cap -- )
     >R
@@ -343,7 +388,7 @@ DEFER _LCAP-DOCUMENT-READ-HANDLER
 
     LIBRARY-CAP-DOCUMENT-CREATE CAP-DESC-INIT
     S" library.document.create" S" Create Library document"
-    S" Persist one invocation-stable managed text document"
+    S" Persist one invocation-stable managed text document, in a collection and with the exact documents it derives from when named"
         LIBRARY-CAP-DOCUMENT-CREATE _LCAP-CAP-TEXT!
     CAP-K-COMMAND LIBRARY-CAP-DOCUMENT-CREATE CAP.KIND !
     _LCAP-DOCUMENT-CREATE-IN-SCHEMA
@@ -397,7 +442,28 @@ DEFER _LCAP-DOCUMENT-READ-HANDLER
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
         LIBRARY-CAP-DOCUMENT-READ CAP.FLAGS !
     ['] _LCAP-DOCUMENT-READ-HANDLER
-        LIBRARY-CAP-DOCUMENT-READ CAP.HANDLER-XT ! ;
+        LIBRARY-CAP-DOCUMENT-READ CAP.HANDLER-XT !
+
+    LIBRARY-CAP-COLLECTION-OPEN CAP-DESC-INIT
+    S" library.collection.open" S" Open Library collection"
+    S" Show the collection a qualified locator names in this Library"
+        LIBRARY-CAP-COLLECTION-OPEN _LCAP-CAP-TEXT!
+    CAP-K-COMMAND LIBRARY-CAP-COLLECTION-OPEN CAP.KIND !
+    QLOC-VALUE-SCHEMA LIBRARY-CAP-COLLECTION-OPEN CAP.IN-SCHEMA !
+    _LCAP-NULL-SCHEMA LIBRARY-CAP-COLLECTION-OPEN CAP.OUT-SCHEMA !
+    CAP-E-NAVIGATE LIBRARY-CAP-COLLECTION-OPEN CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+        LIBRARY-CAP-COLLECTION-OPEN CAP.FLAGS !
+    ['] _LCAP-COLLECTION-OPEN-HANDLER
+        LIBRARY-CAP-COLLECTION-OPEN CAP.HANDLER-XT !
+
+    LIBRARY-APPLET-INTENTS CINT-DESC-INIT
+    S" resource.open" LIBRARY-APPLET-INTENTS DUP >R CINTD.ID-U ! R> CINTD.ID-A !
+    LIBRARY-PROJECTION-OWNER$
+        LIBRARY-APPLET-INTENTS DUP >R CINTD.OWNER-U ! R> CINTD.OWNER-A !
+    LIBRARY-COLLECTION-KIND$
+        LIBRARY-APPLET-INTENTS DUP >R CINTD.KIND-U ! R> CINTD.KIND-A !
+    LIBRARY-CAP-COLLECTION-OPEN LIBRARY-APPLET-INTENTS CINTD.CAP ! ;
 
 \ =====================================================================
 \ Handler boundary, semantic decoding, and owned result construction
@@ -405,8 +471,62 @@ DEFER _LCAP-DOCUMENT-READ-HANDLER
 
 CREATE _LCAP-NUL 0 C,
 
-: _LCAP-WORK  ( -- work ) _LAPP-CAPABILITY-WORK ;
+\ =====================================================================
+\ The context a handler works in
+\ =====================================================================
+\ A request reaches Library's live lens, or Library's resident while it
+\ holds the store and answers Library's operations (resident.f).  Either
+\ lends the handler the owner runtime it works through and a capability
+\ work of its own; the lens keeps its own readiness besides, which its
+\ provisioning and status consult.  The context holds for one handler
+\ call.
+
+VARIABLE _LCAP-RT             \ the owner runtime
+VARIABLE _LCAP-W              \ the capability work
+VARIABLE _LCAP-LENS?          \ whether the lens answers
+
+: _LCAP-WORK  ( -- work ) _LCAP-W @ ;
 : _LCAP-REQUEST  ( -- request ) _LCAP-WORK LCAPW.REQUEST @ ;
+: _LCAP-SERVICE  ( -- service ) _LCAP-RT @ LIBRARY-RUNTIME-SERVICE ;
+: _LCAP-SERVICE-WORK  ( -- work ) _LCAP-RT @ LIBRARY-RUNTIME-SERVICE-WORK ;
+
+\ The store, ready for a change: the lens's provisioning, or the
+\ resident's runtime's.
+: _LCAP-ENSURE  ( -- service-status )
+    _LCAP-LENS? @ IF _LAPP-ENSURE-PROVISIONED EXIT THEN
+    _LCAP-RT @ LIBRARY-RUNTIME-ENSURE ;
+
+\ Whether the store is ready and its logical generation: the lens's
+\ word, or the resident's runtime's, which loads a store not loaded yet
+\ and calls a home without one not ready.
+: _LCAP-STATUS3  ( -- ready? logical-generation service-status )
+    _LCAP-LENS? @ IF _LAPP-CAPABILITY-STATUS EXIT THEN
+    _LCAP-RT @ DUP LIBRARY-RUNTIME-READY? 0= IF
+        DUP LIBRARY-RUNTIME-OPEN? 0= IF
+            LIBRARY-RUNTIME-STATUS@ ?DUP 0= IF LIBRARY-SERVICE-S-INVALID THEN
+            0 0 ROT EXIT
+        THEN
+        DUP LIBRARY-RUNTIME-LOAD DUP LIBRARY-SERVICE-S-ABSENT = IF
+            2DROP 0 0 LIBRARY-SERVICE-S-OK EXIT
+        THEN
+        ?DUP IF NIP 0 0 ROT EXIT THEN
+    THEN
+    LIBRARY-RUNTIME-SERVICE-WORK LIBRARY-SERVICE-LOGICAL-GENERATION@
+    DUP 0< IF DROP 0 0 LIBRARY-SERVICE-S-CORRUPT EXIT THEN
+    -1 SWAP LIBRARY-SERVICE-S-OK ;
+
+\ Takes the context of the lens the controller has activated.
+: _LCAP-LENS-CONTEXT  ( -- )
+    _LAPP-OWNER@ _LCAP-RT ! _LAPP-CAPABILITY-WORK _LCAP-W ! -1 _LCAP-LENS? ! ;
+
+\ Takes the context of INSTANCE: the resident's, or the live lens's.
+: _LCAP-CONTEXT  ( instance -- service-status )
+    DUP LIBRARY-RESIDENT-CONTEXT DUP IF
+        _LCAP-W ! _LCAP-RT ! DROP 0 _LCAP-LENS? ! LIBRARY-SERVICE-S-OK EXIT
+    THEN
+    2DROP
+    _LAPP-CAPABILITY-ACTIVATE DUP IF EXIT THEN DROP
+    _LCAP-LENS-CONTEXT LIBRARY-SERVICE-S-OK ;
 : _LCAP-ARGS  ( -- args ) _LCAP-REQUEST CBR.ARGS ;
 
 : _LCAP-SERVICE>CBUS  ( service-status request -- bus-status )
@@ -524,9 +644,9 @@ CREATE _LCAP-NUL 0 C,
 
 : _LCAP-HANDLER-RUN  ( request instance body-xt -- status )
     >R
-    _LAPP-CAPABILITY-ACTIVATE
+    _LCAP-CONTEXT
     DUP IF SWAP _LCAP-SERVICE>CBUS R> DROP EXIT THEN DROP
-    _LAPP-CAPABILITY-WORK DUP LIBRARY-CAPABILITY-WORK-VALID? 0= IF
+    _LCAP-WORK DUP LIBRARY-CAPABILITY-WORK-VALID? 0= IF
         DROP
         >R S" Library capability workspace is unavailable" 0
         R@ CBR-ERROR! R> DROP
@@ -539,7 +659,7 @@ CREATE _LCAP-NUL 0 C,
     2DROP
     \ The whole handler is one call over the store, which checks it
     \ whole once, however many of Library's words it reaches.
-    R> _LAPP-OWNER@ DUP IF LIBRARY-RUNTIME-REPOSITORY-WORK THEN
+    R> _LCAP-RT @ DUP IF LIBRARY-RUNTIME-REPOSITORY-WORK THEN
     DUP >R LIBRARY-REPOSITORY-CALL-BEGIN
     CATCH
     R> LIBRARY-REPOSITORY-CALL-END
@@ -655,7 +775,7 @@ CREATE _LCAP-NUL 0 C,
     _LCAP-STATUS-OUT-SCHEMA _LCAP-RESULT-PUBLISH ;
 
 : _LCAP-STATUS-BODY  ( -- status )
-    _LAPP-CAPABILITY-STATUS
+    _LCAP-STATUS3
     DUP IF
         >R 2DROP R> _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
     THEN DROP
@@ -664,7 +784,7 @@ CREATE _LCAP-NUL 0 C,
     _LCAP-STATUS-RESULT ;
 
 : _LCAP-REQUIRE-READY  ( -- service-status )
-    _LAPP-CAPABILITY-STATUS
+    _LCAP-STATUS3
     DUP IF >R 2DROP R> EXIT THEN DROP
     OVER 0= IF 2DROP LIBRARY-SERVICE-S-ABSENT EXIT THEN
     2DROP LIBRARY-SERVICE-S-OK ;
@@ -716,6 +836,190 @@ IS _LCAP-STATUS-HANDLER
     DROP CV-DATA@ _LCAP-WORK LCAPW.DESTINATION !
     -1 ;
 
+\ ---------------------------------------------------------------------
+\ The collection a created document goes into, and its lineage
+\ ---------------------------------------------------------------------
+
+\ The collection the request names, its identity in REF1, with INTO
+\ set; no collection leaves INTO clear.  False for a collection operand
+\ that is not a semantic reference.
+: _LCAP-INTO@  ( -- flag )
+    0 _LCAP-WORK LCAPW.INTO !
+    S" collection" _LCAP-ARG ?DUP 0= IF -1 EXIT THEN
+    _LCAP-WORK LCAPW.REF1 _LCAP-R0@ 0= IF 0 EXIT THEN
+    -1 _LCAP-WORK LCAPW.INTO ! -1 ;
+
+\ A refusal of the operands with its reason: the bus status, with the
+\ Library status that names it on the request.
+: _LCAP-REFUSE  ( a u status -- bus-status )
+    >R R@ CBUS-S-NOT-FOUND = IF LIBRARY-SERVICE-S-NOT-FOUND ELSE LIBRARY-SERVICE-S-INVALID THEN
+    _LCAP-REQUEST CBR-ERROR! R> ;
+
+\ The collection the document goes into is there: 0, or the bus status.
+: _LCAP-INTO-CHECK  ( -- 0 | bus-status )
+    _LCAP-WORK LCAPW.INTO @ 0= IF 0 EXIT THEN
+    _LCAP-WORK LCAPW.COLLECTION-READ-REQUEST >R
+    R@ LIBRARY-COLLECTION-READ-REQUEST-INIT
+    _LCAP-WORK LCAPW.REF1 RREF.ID R@ LSCRR.RID RID-COPY
+    _LCAP-WORK LCAPW.COLLECTION-RESULT R@ LSCRR.RESULT !
+    R> _LCAP-SERVICE _LCAP-SERVICE-WORK LIBRARY-SERVICE-READ-COLLECTION
+    DUP LIBRARY-SERVICE-S-NOT-FOUND = IF
+        DROP S" The collection is not in this Library" CBUS-S-NOT-FOUND _LCAP-REFUSE EXIT
+    THEN
+    DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN ;
+
+\ Adds the created document to the collection, at the logical generation
+\ its create left: 0, or the bus status.
+: _LCAP-INTO-ADD  ( -- 0 | bus-status )
+    _LCAP-WORK LCAPW.INTO @ 0= IF 0 EXIT THEN
+    _LCAP-WORK LCAPW.COLLECTION-ADD-REQUEST >R
+    R@ LIBRARY-COLLECTION-ADD-REQUEST-INIT
+    _LCAP-WORK LCAPW.REF1 RREF.ID R@ LSCAR.COLLECTION RID-COPY
+    _LCAP-WORK LCAPW.DOCUMENT-RESULT LIBE.ID R@ LSCAR.MEMBER RID-COPY
+    _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.LOGICAL-GENERATION @
+        R@ LSCAR.EXPECTED-LOGICAL !
+    _LCAP-WORK LCAPW.COLLECTION-RESULT R@ LSCAR.RESULT !
+    R> _LCAP-SERVICE _LCAP-SERVICE-WORK LIBRARY-SERVICE-ADD-COLLECTION-MEMBER
+    DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN ;
+
+\ A lineage fact: its header, then a derived-from slot holding the exact
+\ locator of the version it names.
+LIB-METADATA-FACT-HEADER-SIZE LIB-LINEAGE-SIZE + CONSTANT _LCAP-FACT-SIZE
+: _LCAP-FACT  ( index -- fact ) _LCAP-FACT-SIZE * _LCAP-WORK LCAPW.FACTS + ;
+: _LCAP-FACT-PAYLOAD$  ( index -- a u ) _LCAP-FACT LIBMF.PAYLOAD LIB-LINEAGE-SIZE ;
+
+\ The 64 lowercase hex digits of VALUE as LIB-DIGEST-SIZE bytes at
+\ DIGEST; false for anything else.  It takes none of the work's cells.
+: _LCAP-HEX@  ( value digest -- flag )
+    SWAP DUP 0= IF 2DROP 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF 2DROP 0 EXIT THEN
+    DUP CV-LEN@ SHA3-256-HEX-LEN <> IF 2DROP 0 EXIT THEN
+    CV-DATA@ DUP 0= IF 2DROP 0 EXIT THEN SWAP
+    LIB-DIGEST-SIZE 0 DO
+        OVER I 2* + C@ _LCAP-HEX-NIBBLE 0= IF DROP 2DROP 0 UNLOOP EXIT THEN
+        4 LSHIFT
+        2 PICK I 2* 1+ + C@ _LCAP-HEX-NIBBLE 0= IF 2DROP 2DROP 0 UNLOOP EXIT THEN
+        OR OVER I + C!
+    LOOP
+    2DROP -1 ;
+
+\ Whether Library holds the version of the document REF0 names at the
+\ domain revision in LCAPW.INDEX with the content digest in HEX1: its
+\ current version, or one it retains.  0, or the bus status.  The
+\ lineage takes INDEX and HEX1, which a create leaves alone, so the
+\ document's own operands stay as they were read.
+: _LCAP-VERSION-HELD  ( -- 0 | bus-status )
+    _LCAP-WORK LCAPW.DOCUMENT-READ-REQUEST >R
+    R@ LIBRARY-DOCUMENT-READ-REQUEST-INIT
+    _LCAP-WORK LCAPW.REF0 RREF.ID R@ LSDQR.RID RID-COPY
+    _LCAP-WORK LCAPW.READ-ENTRY R@ LSDQR.ENTRY !
+    _LCAP-WORK LCAPW.READ-DESCRIPTOR R@ LSDQR.DESCRIPTOR !
+    R> _LCAP-SERVICE _LCAP-SERVICE-WORK LIBRARY-SERVICE-READ-CURRENT
+    DUP LIBRARY-SERVICE-S-NOT-FOUND = OVER LIBRARY-SERVICE-S-TOMBSTONED = OR IF
+        DROP S" A lineage entry names a document not in this Library"
+        CBUS-S-NOT-FOUND _LCAP-REFUSE EXIT
+    THEN
+    DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN DROP
+    _LCAP-WORK LCAPW.READ-ENTRY LIBE.DOMAIN-REVISION @
+    _LCAP-WORK LCAPW.INDEX @ = IF
+        _LCAP-WORK LCAPW.READ-ENTRY LIBE.CONTENT-DIGEST
+        _LCAP-WORK LCAPW.HEX1 SHA3-256-COMPARE IF 0 EXIT THEN
+    ELSE
+        _LCAP-WORK LCAPW.INDEX @
+        _LCAP-WORK LCAPW.READ-ENTRY LIBE.DOMAIN-REVISION @ < IF
+            _LCAP-WORK LCAPW.RETAINED-READ-REQUEST >R
+            R@ LIBRARY-RETAINED-READ-REQUEST-INIT
+            _LCAP-WORK LCAPW.REF0 RREF.ID R@ LSHRR.RID RID-COPY
+            _LCAP-WORK LCAPW.INDEX @ R@ LSHRR.DOMAIN !
+            _LCAP-WORK LCAPW.READ-DESCRIPTOR R@ LSHRR.DESCRIPTOR !
+            R> _LCAP-SERVICE _LCAP-SERVICE-WORK
+                LIBRARY-SERVICE-READ-RETAINED-EXACT
+            ?DUP 0= IF
+                _LCAP-WORK LCAPW.READ-DESCRIPTOR LIBPA-CONTENT-DIGEST@ ?DUP IF
+                    _LCAP-WORK LCAPW.HEX1 SHA3-256-COMPARE IF 0 EXIT THEN
+                THEN
+            ELSE
+                DUP LIBRARY-SERVICE-S-GONE <> IF
+                    _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
+                THEN DROP
+            THEN
+        THEN
+    THEN
+    S" A lineage entry names a version Library does not hold" CBUS-S-INVALID _LCAP-REFUSE ;
+
+\ Fact INDEX for lineage entry VALUE: the entry's version checked and its
+\ exact locator, of the owner org.akashic.library under its projection
+\ contract.  0, or the bus status.
+: _LCAP-LINEAGE-FACT  ( value index -- 0 | bus-status )
+    >R DUP 0= IF R> 2DROP S" A lineage entry is not a map" CBUS-S-INVALID _LCAP-REFUSE EXIT THEN
+    DUP S" resource" ROT CV-MAP-FIND _LCAP-WORK LCAPW.REF0 _LCAP-R0@ 0= IF
+        R> 2DROP S" A lineage entry's resource is not a reference" CBUS-S-INVALID _LCAP-REFUSE EXIT
+    THEN
+    DUP S" domain_revision" ROT CV-MAP-FIND DUP 0= IF
+        R> 2DROP DROP S" A lineage entry has no domain revision" CBUS-S-INVALID _LCAP-REFUSE EXIT
+    THEN
+    CV-DATA@ _LCAP-WORK LCAPW.INDEX !
+    S" content_digest" ROT CV-MAP-FIND _LCAP-WORK LCAPW.HEX1 _LCAP-HEX@ 0= IF
+        R> DROP S" A lineage entry's content digest is not 64 hex digits" CBUS-S-INVALID _LCAP-REFUSE EXIT
+    THEN
+    _LCAP-VERSION-HELD ?DUP IF R> DROP EXIT THEN
+    R> _LCAP-FACT >R
+    LIB-METADATA-FACT-LINEAGE R@ LIBMF.KIND !
+    LIB-LINEAGE-SIZE R@ LIBMF.PAYLOAD-U !
+    LIB-LINEAGE-RELATION-DERIVED-FROM R@ LIBMF.PAYLOAD LIBLN.RELATION !
+    LIBRARY-PROJECTION-OWNER$ _LCAP-WORK LCAPW.REF0
+    _LCAP-WORK LCAPW.INDEX @ _LCAP-WORK LCAPW.HEX1
+    QLOC-DK-PROJECTION-CONTENT LIBRARY-PROJECTION-CONTRACT$
+    R> LIBMF.PAYLOAD LIBLN.LOCATOR QLOC-EXACT!
+    QLOC-S-OK <> IF S" A lineage entry cannot be named exactly" CBUS-S-INVALID _LCAP-REFUSE EXIT THEN
+    0 ;
+
+\ The facts in the order the store keeps them, ascending by their bytes,
+\ each placed in turn from the spare, which is wiped after.  A version
+\ named twice is refused.  0, or the bus status.
+CREATE _LCAP-SPARE _LCAP-FACT-SIZE ALLOT
+: _LCAP-SPARE-PAYLOAD$  ( -- a u ) _LCAP-SPARE LIBMF.PAYLOAD LIB-LINEAGE-SIZE ;
+
+: _LCAP-FACTS-ORDER  ( n -- 0 | bus-status )
+    DUP 1 ?DO
+        I _LCAP-FACT _LCAP-SPARE _LCAP-FACT-SIZE MOVE
+        I
+        BEGIN
+            DUP 0> IF
+                DUP 1- _LCAP-FACT-PAYLOAD$ _LCAP-SPARE-PAYLOAD$ COMPARE 0>
+            ELSE 0 THEN
+        WHILE
+            DUP 1- _LCAP-FACT OVER _LCAP-FACT _LCAP-FACT-SIZE MOVE
+            1-
+        REPEAT
+        _LCAP-SPARE SWAP _LCAP-FACT _LCAP-FACT-SIZE MOVE
+    LOOP
+    _LCAP-SPARE _LCAP-FACT-SIZE 0 FILL
+    1 ?DO
+        I 1- _LCAP-FACT-PAYLOAD$ I _LCAP-FACT-PAYLOAD$ COMPARE 0= IF
+            S" The lineage names one version twice" CBUS-S-INVALID _LCAP-REFUSE
+            UNLOOP EXIT
+        THEN
+    LOOP
+    0 ;
+
+\ The lineage the request names, as derived-from facts in a buffer of
+\ their own: each entry a version of a Library document Library holds.
+\ No lineage leaves no facts.  0, or the bus status.
+: _LCAP-LINEAGE@  ( -- 0 | bus-status )
+    S" lineage" _LCAP-ARG ?DUP 0= IF 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-LIST <> IF DROP _LCAP-INVALID-ARGS EXIT THEN
+    DUP CV-LEN@ DUP 0= IF 2DROP 0 EXIT THEN
+    DUP _LCAP-FACT-SIZE * _LCAP-WORK LIBRARY-CAPABILITY-WORK-FACTS 0= IF
+        2DROP _LCAP-NOMEM EXIT
+    THEN
+    DUP 0 ?DO
+        I 2 PICK CV-LIST-NTH I _LCAP-LINEAGE-FACT ?DUP IF
+            NIP NIP UNLOOP EXIT
+        THEN
+    LOOP
+    NIP _LCAP-FACTS-ORDER ;
+
 : _LCAP-DOCUMENT-PREPARE  ( -- service-status )
     _LCAP-REQUEST CBR.INVOCATION-ID RID-PRESENT? 0= IF
         LIBRARY-SERVICE-S-INVALID EXIT
@@ -733,7 +1037,7 @@ IS _LCAP-STATUS-HANDLER
         _LCAP-WORK LCAPW.DOCUMENT-DRAFT LSDID.KIND !
     _LCAP-WORK LCAPW.MEDIA @
         _LCAP-WORK LCAPW.DOCUMENT-DRAFT LSDID.MEDIA !
-    _LAPP-SERVICE-WORK LIBRARY-SERVICE-NEXT-MUTATION@
+    _LCAP-SERVICE-WORK LIBRARY-SERVICE-NEXT-MUTATION@
     DUP 0< IF DROP LIBRARY-SERVICE-S-CONFLICT EXIT THEN
     _LCAP-WORK LCAPW.DOCUMENT-DRAFT LSDID.MUTATION-SEQUENCE !
     _LCAP-WORK LCAPW.DESTINATION @
@@ -744,6 +1048,12 @@ IS _LCAP-STATUS-HANDLER
         _LCAP-WORK LCAPW.DOCUMENT-DRAFT LSDID.TITLE-U !
     _LCAP-WORK LCAPW.SOURCE @
         _LCAP-WORK LCAPW.DOCUMENT-DRAFT LSDID.TITLE ROT CMOVE
+    \ The lineage's facts, which the entry's metadata summary follows.
+    _LCAP-WORK LCAPW.FACTS-U IF
+        _LCAP-WORK LCAPW.FACTS _LCAP-WORK LCAPW.FACTS-U
+            _LCAP-WORK LCAPW.DOCUMENT-DRAFT LIBRARY-DOCUMENT-INITIAL-DRAFT-FACTS!
+        ?DUP IF EXIT THEN
+    THEN
     _LCAP-WORK LCAPW.DOCUMENT-DRAFT
     _LCAP-WORK LCAPW.DOCUMENT-ENTRY
     _LCAP-WORK LCAPW.DOCUMENT-CONTENT
@@ -756,8 +1066,10 @@ IS _LCAP-STATUS-HANDLER
         _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.ENTRY !
     _LCAP-WORK LCAPW.DOCUMENT-CONTENT
         _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.CONTENT !
-    0 _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.FACTS-A !
-    0 _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.FACTS-U !
+    _LCAP-WORK LCAPW.FACTS
+        _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.FACTS-A !
+    _LCAP-WORK LCAPW.FACTS-U
+        _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.FACTS-U !
     _LCAP-WORK LCAPW.EXPECTED @
         _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST
             LSDCR.EXPECTED-LOGICAL !
@@ -766,16 +1078,19 @@ IS _LCAP-STATUS-HANDLER
 
 : _LCAP-DOCUMENT-CREATE-BODY  ( -- status )
     _LCAP-DOCUMENT-ARGS 0= IF _LCAP-INVALID-ARGS EXIT THEN
-    _LAPP-ENSURE-PROVISIONED DUP IF
+    _LCAP-INTO@ 0= IF _LCAP-INVALID-ARGS EXIT THEN
+    _LCAP-ENSURE DUP IF
         _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
     THEN DROP
+    _LCAP-INTO-CHECK ?DUP IF EXIT THEN
+    _LCAP-LINEAGE@ ?DUP IF EXIT THEN
     _LCAP-DOCUMENT-PREPARE DUP IF
         _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
     THEN DROP
     _LCAP-DOCUMENT-REQUEST!
     _LCAP-DOCUMENT-RESULT DUP CBUS-S-OK <> IF EXIT THEN DROP
     _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST
-        _LAPP-SERVICE _LAPP-SERVICE-WORK
+        _LCAP-SERVICE _LCAP-SERVICE-WORK
         LIBRARY-SERVICE-CREATE-MANAGED
     DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN DROP
     \ Generic Library replay follows the operation receipt and may return an
@@ -788,12 +1103,19 @@ IS _LCAP-STATUS-HANDLER
         LIBRARY-SERVICE-S-IDEMPOTENCY-MISMATCH
             _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
     THEN
+    \ The document joins its collection; a retry whose create replays
+    \ adds it there if the first call stopped short.
+    _LCAP-INTO-ADD ?DUP IF EXIT THEN
     _LCAP-WORK LCAPW.DOCUMENT-RESULT LIBE.DOMAIN-REVISION @
         _LCAP-WORK LCAPW.CHILD @ _LCAP-PATCH-INT 0= IF
         CBUILD-S-VALUE _LCAP-CONSTRUCTION-FAIL EXIT
     THEN
-    _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST
-        LSDCR.LOGICAL-GENERATION @ _LCAP-PATCH-LOGICAL 0= IF
+    _LCAP-WORK LCAPW.INTO @ IF
+        _LCAP-WORK LCAPW.COLLECTION-ADD-REQUEST LSCAR.LOGICAL-GENERATION @
+    ELSE
+        _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.LOGICAL-GENERATION @
+    THEN
+        _LCAP-PATCH-LOGICAL 0= IF
         CBUILD-S-VALUE _LCAP-CONSTRUCTION-FAIL EXIT
     THEN
     _LCAP-WORK LCAPW.DOCUMENT-RESULT LIBE.CONTENT-DIGEST
@@ -801,6 +1123,9 @@ IS _LCAP-STATUS-HANDLER
         CBUILD-S-VALUE _LCAP-CONSTRUCTION-FAIL EXIT
     THEN
     _LCAP-WORK LCAPW.DOCUMENT-CREATE-REQUEST LSDCR.CHANGED @
+    _LCAP-WORK LCAPW.INTO @ IF
+        _LCAP-WORK LCAPW.COLLECTION-ADD-REQUEST LSCAR.CHANGED @ OR
+    THEN
         _LCAP-WORK LCAPW.TEMP !
     _LCAP-DOCUMENT-CREATE-OUT-SCHEMA _LCAP-RESULT-PUBLISH
     DUP CBUS-S-OK <> IF EXIT THEN DROP
@@ -871,7 +1196,7 @@ IS _LCAP-DOCUMENT-CREATE-HANDLER
         _LCAP-REQUEST CBR.INVOCATION-ID
         _LCAP-WORK LCAPW.COLLECTION-DRAFT LSCID.OPERATION-KEY
         _LCAP-DERIVE-ID
-    _LAPP-SERVICE-WORK LIBRARY-SERVICE-NEXT-MUTATION@
+    _LCAP-SERVICE-WORK LIBRARY-SERVICE-NEXT-MUTATION@
     DUP 0< IF DROP LIBRARY-SERVICE-S-CONFLICT EXIT THEN
     _LCAP-WORK LCAPW.COLLECTION-DRAFT LSCID.MUTATION-SEQUENCE !
     _LCAP-WORK LCAPW.MEMBERS
@@ -929,7 +1254,7 @@ IS _LCAP-DOCUMENT-CREATE-HANDLER
             _LCAP-INVALID-ARGS
         THEN EXIT
     THEN
-    _LAPP-ENSURE-PROVISIONED DUP IF
+    _LCAP-ENSURE DUP IF
         _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
     THEN DROP
     _LCAP-COLLECTION-PREPARE DUP IF
@@ -938,7 +1263,7 @@ IS _LCAP-DOCUMENT-CREATE-HANDLER
     _LCAP-COLLECTION-REQUEST!
     _LCAP-COLLECTION-RESULT DUP CBUS-S-OK <> IF EXIT THEN DROP
     _LCAP-WORK LCAPW.COLLECTION-WRITE-REQUEST
-        _LAPP-SERVICE _LAPP-SERVICE-WORK
+        _LCAP-SERVICE _LCAP-SERVICE-WORK
         LIBRARY-SERVICE-CREATE-COLLECTION
     DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN DROP
     _LCAP-WORK LCAPW.COLLECTION-RESULT LIBC.ID
@@ -1194,11 +1519,11 @@ IS _LCAP-COLLECTION-CREATE-HANDLER
     THEN DROP
     _LCAP-WORK LCAPW.HAS-AFTER @ IF
         _LCAP-WORK LCAPW.SCOPED-QUERY
-            _LAPP-SERVICE _LAPP-SERVICE-WORK
+            _LCAP-SERVICE _LCAP-SERVICE-WORK
             LIBRARY-SERVICE-COLLECTION-DOCUMENTS-AFTER
     ELSE
         _LCAP-WORK LCAPW.SCOPED-QUERY
-            _LAPP-SERVICE _LAPP-SERVICE-WORK
+            _LCAP-SERVICE _LCAP-SERVICE-WORK
             LIBRARY-SERVICE-COLLECTION-DOCUMENTS-FIRST
     THEN
     DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN DROP
@@ -1318,7 +1643,7 @@ IS _LCAP-DOCUMENT-QUERY-HANDLER
         _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
     THEN DROP
     _LCAP-WORK LCAPW.SCOPED-READ
-        _LAPP-SERVICE _LAPP-SERVICE-WORK
+        _LCAP-SERVICE _LCAP-SERVICE-WORK
         LIBRARY-SERVICE-READ-COLLECTION-MEMBER-EXACT
     DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN DROP
     _LCAP-READ-RESULT ;
@@ -1326,6 +1651,43 @@ IS _LCAP-DOCUMENT-QUERY-HANDLER
 :NONAME  ( request instance -- status )
     ['] _LCAP-DOCUMENT-READ-BODY _LCAP-HANDLER-RUN ;
 IS _LCAP-DOCUMENT-READ-HANDLER
+
+\ =====================================================================
+\ Collection-open handler
+\ =====================================================================
+
+CREATE _LCAP-LOC-RAW QLOC-SIZE 7 + ALLOT
+: _LCAP-LOC  ( -- locator ) _LCAP-LOC-RAW 7 + -8 AND ;
+
+\ Shows in the lens the collection the request's qualified locator names:
+\ the documents of every state filtered to it, as choosing it among the
+\ collections does.  The resident shows nothing; a locator of another
+\ owner, or of no collection Library holds, is refused; a store not made
+\ yet holds no collection, and opening one makes none.
+: _LCAP-COLLECTION-OPEN-BODY  ( -- status )
+    _LCAP-LENS? @ 0= IF
+        S" Library's resident shows no collection" CBUS-S-NO-HANDLER _LCAP-REFUSE EXIT
+    THEN
+    _LCAP-ARGS _LCAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF _LCAP-INVALID-ARGS EXIT THEN
+    _LCAP-LOC QLOC-OWNER$ LIBRARY-PROJECTION-OWNER$ STR-STR= 0= IF
+        S" The locator names another owner's resource" CBUS-S-NOT-FOUND _LCAP-REFUSE EXIT
+    THEN
+    _LCAP-LOC QLOC.REF _LCAP-WORK LCAPW.REF1 RREF-COPY IF _LCAP-INVALID-ARGS EXIT THEN
+    -1 _LCAP-WORK LCAPW.INTO !
+    _LCAP-REQUIRE-READY DUP IF
+        _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
+    THEN DROP
+    _LCAP-INTO-CHECK ?DUP IF EXIT THEN
+    _LCAP-WORK LCAPW.REF1 RREF.ID _LAPP-FILTER-ID RID-COPY
+    -1 _LAPP-FILTER-ACTIVE !
+    _LAPP-V-ALL _LAPP-VIEW ! _LAPP-V-ALL _LAPP-RETURN-VIEW !
+    _LAPP-CLEAR-PAGES _LAPP-RESET-PAGE DROP
+    _LAPP-INVALIDATE _LAPP-TOUCH
+    CBUS-S-OK ;
+
+:NONAME  ( request instance -- status )
+    ['] _LCAP-COLLECTION-OPEN-BODY _LCAP-HANDLER-RUN ;
+IS _LCAP-COLLECTION-OPEN-HANDLER
 
 \ =====================================================================
 \ Public static setup
