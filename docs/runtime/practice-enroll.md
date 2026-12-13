@@ -22,9 +22,12 @@ reports it too, without mounting it, so the volumes a bound place may name
 are the image's. The image also loads the realize module of each package
 whose main module the image holds, so the owners of the resources a Practice
 binds can realize them ([practice-realize.md](practice-realize.md)); the
-build reads nothing of the description to choose them. Its boot enrolls the
-Practice into the default place set's home and prints one outcome line,
-which the build reads.
+build reads nothing of the description to choose them. It loads each
+script module the image holds as well, so the guest finds the code id of
+each script the Practice names registered
+([practice-script.md](practice-script.md)). Its boot enrolls the Practice
+into the default place set's home and prints one outcome line, which the
+build reads.
 
 - With the user volume, the home is the volume's records place. A fresh
   volume is enrolled when the build makes it. A volume the build keeps goes
@@ -92,6 +95,13 @@ image spec that names no description gets a home without a head.
     'src' to user:/src, not user:/sources; a new name binds a new thing`.
     Data never moves to follow a description.
 
+  It compares the description's scripts with the policy the head pins, by
+  name, and writes nothing for them but the policy: a script is new when
+  that policy lacks its name, changed when its engine, code id, version,
+  budgets or rows digest differ, so the person approves it again, and
+  dropped when the description lacks it; a policy whose format the code no
+  longer reads holds no script for the comparison
+  ([practice-script.md](practice-script.md#when-the-description-changes)).
   A head that pins a binding record no slot holds is refused
   (`PENROLL-S-LOST`), and a read-only Practice takes and realizes nothing,
   so a new resource binding there is refused. While the head's
@@ -120,8 +130,12 @@ image spec that names no description gets a home without a head.
   (`DEVELOPMENT_POLICY_FORTH` in `toolchain/image/desk.py`).
 - `PENROLL-REPORT ( status -- )` prints the outcome line: `PRACTICE
   ENROLLED`, `PRACTICE UPDATED` or `PRACTICE CURRENT`, or `PRACTICE REFUSED`
-  and why. `PENROLL-WHY$ ( -- a u )` gives what the last refusal of a
-  description said.
+  and why. After `ENROLLED` or `UPDATED` it says what the write did to the
+  Practice's scripts when it made one new, changed or dropped, as in
+  `PRACTICE UPDATED scripts: notes changed, tidy dropped`; at enrollment
+  every script is new. `PENROLL-WHY$ ( -- a u )` gives what the last
+  refusal of a description said, and `PENROLL-SCRIPTS$ ( -- a u )` what the
+  last write did to the scripts, empty when it did none of that.
 
 The statuses, `PENROLL-S-*`: `OK`, `CURRENT`, `REFUSED` (the description, a
 place enrollment cannot take, or an owner's refusal), `HELD` (the home holds
@@ -149,8 +163,10 @@ written so, and at most what a cell holds.
 | `[[practice.offer]]` | `component`, a lens Desk offers on its launcher without opening it; `binding`, a binding of the Practice the lens opens on |
 | `[[practice.resident]]` | `component`; `roles`, the shell roles it may take: `notice`, `status`, `prompt`, `focus` |
 | `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; the numbers `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools` and `disclosure` |
-| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it; `scope`, `any` for an operation that reaches whatever its owner allows |
+| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it; `scripts`, the names of the scripts that hold it; `scope`, `any` for an operation that reaches whatever its owner allows |
 | `[[practice.operation.scope]]` | a term of the `[[practice.operation]]` row before it: `key`, the operand it narrows; `bindings`, the bindings of the Practice every resource that operand names lies within; `revision` and `digest`, the operand keys that carry a bound resource's exact state |
+| `[[practice.script]]` | `name`, a place-name of its own in the Practice; `label`; `engine`, `native`; `code`, the code id the script's module registers; the budgets of one run, `steps`, `calls`, `changes`, `time-ms` and `disclosure`; `backlog`, the changes that may wait; and `run-now`, `true` when the person may start it by hand |
+| `[[practice.script.trigger]]` | a trigger of the `[[practice.script]]` row before it: `feed`, the operation of the change feed it follows, and `component`, the component that publishes it; `binding`, the binding it follows; `kinds`, the kinds of change that start a run |
 | `[[practice.lend]]` | `service`, lent beyond its own component to `component` |
 | `[[practice.publisher]]` | `owner`, a resource owner, and `component`, the one that may publish it |
 | `[practice.dispatch]` | `sources`, the components that may hand scheduled work to Desk's broker |
@@ -177,7 +193,9 @@ makes of a zero there:
   least 1 and at least `history-bytes`.
 
 An operation needs its `component`, `operation`, `effects` and
-`result`, and states its reach: `scope = "any"` when it reaches whatever
+`result`, names its holders, the presets in `presets` and the scripts in
+`scripts`, at least one of them (`practice.operation[0]: no holder: name a
+preset in presets or a script in scripts`), and states its reach: `scope = "any"` when it reaches whatever
 its owner allows, or terms in `[[practice.operation.scope]]` tables after
 its row, which narrow it to what the Practice binds
 ([practice-policy.md](practice-policy.md)). The reader refuses a row that
@@ -195,8 +213,48 @@ person reviews before it commits. A result bound is a number of bytes,
 `locator` for the longest locator a schema admits (`IRES-VFS-URI-MAX`), or
 `any` for no bound of the operation's own.
 
+A holder holds an operation in at most one row, so the reader refuses a
+preset or a script named in two rows of the same operation
+(`practice.operation[1].presets: the preset holds this operation in another
+row 'practice-read'`); a script that needs a narrower reach than a preset's
+takes a row of its own, and a row may name presets and scripts at once.
+
+A script needs every key but `run-now`: each budget is a positive whole
+number, written out, so none is unbounded by omission. Its name is a
+place-name the Practice gives no other script. Its `engine` is `native`,
+whose code is a Forth module that registers the script's step word, and
+the reader refuses a `code` that no module the enrollment image loaded
+registered (`practice.script[0].code: no module of this image registers
+this script's code 'org.example.script'`); the policy takes the version the
+module registered. The image tool reads only the scripts' code ids, to
+choose their modules
+([practice-script.md](practice-script.md#the-image-tools-catalog)).
+
+An operation row's `scripts` may name a script written before or after it.
+The reader refuses a name that is no script of the description
+(`practice.operation[2].scripts: not a script of this Practice 'notes'`)
+and a row that navigates (`practice.operation[2].scripts: a script's
+operations never navigate, and this one does 'notes'`).
+
+A trigger belongs to the `[[practice.script]]` row before it and names at
+least one kind of change, each by the place-name rule. Its feed must be an
+operation its script holds, of the trigger's `component` and `feed`
+(`practice.script.trigger[0].feed: its script holds no row of this
+operation 'library.collection.changes'`), an observation, with a term over
+the binding the trigger follows (`practice.script.trigger[0].binding: its
+feed's row has no term over this binding 'corpus'`). A script follows one
+feed over one binding in one trigger.
+
+A description with scripts names the script runner,
+`org.akashic.practice.scripts`, as a resident, as a source in
+`[practice.dispatch]` and as the handler of `practice.script.run`, and the
+reader refuses it otherwise, naming the first script's row
+(`practice.script[0]: scripts need their runner as a resident in
+[[practice.resident]] 'org.akashic.practice.scripts'`).
+
 Each row goes to its builder in the order the text gives it, so the same
-description always makes the same records. The entry and offer rows become
+description always makes the same records; the memberships of scripts
+follow those of presets, once every row is read. The entry and offer rows become
 the manifest's lenses, in that order: an entry row with `PMAN-LENS-F-ENTRY`
 and `PMAN-LENS-F-OFFER`, an offer row with `PMAN-LENS-F-OFFER`
 ([practice-manifest.md](practice-manifest.md)). A component named twice

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """interop/scheduled-action.f and scheduled-dispatch.f on the native executor.
 
-The action catalog: classes, the canonical bytes of an Agent run's
+The action catalog: classes and names, a Practice script's run among
+them, whose operands no schema takes yet, the canonical bytes of an Agent run's
 operands (checked against a Python encoder), every refusal of malformed
 operands, the operand digest and dispatch key (checked against hashlib),
 and the closed table of outcome and reason pairs.  The dispatch contract:
@@ -21,7 +22,7 @@ from native_forth import NativeForth
 
 
 S_OK, S_ACTION, S_SCHEMA, S_SHAPE, S_BUDGET, S_MODEL, S_PROMPT, S_CONTEXT, S_SMALL = range(9)
-REMINDER, AGENT_RUN = 1, 2
+REMINDER, AGENT_RUN, SCRIPT_RUN = 1, 2, 3
 MANUAL, AUTOMATIC = 1, 2
 (D_OK, D_INVALID, D_UNAVAILABLE, D_STARTED, D_WAITING, D_ENDED, D_RUNNING,
  D_UNKNOWN, D_PENDING, D_ALLOWED, D_REFUSED, D_GONE, D_SMALL) = range(13)
@@ -170,13 +171,30 @@ def emit_bytes(data: bytes) -> list[str]:
 
 def test_classes_and_names(forth):
     lines = run(forth, [
-        "1 1 SACT-CLASS . 2 1 SACT-CLASS . 2 2 SACT-CLASS . 3 1 SACT-CLASS . 0 1 SACT-CLASS . CR",
-        "1 SACT-NAME$ T-DUMP 2 SACT-NAME$ T-DUMP 3 SACT-NAME$ NIP . CR",
+        "1 1 SACT-CLASS . 2 1 SACT-CLASS . 2 2 SACT-CLASS . 3 1 SACT-CLASS . "
+        "4 1 SACT-CLASS . 0 1 SACT-CLASS . CR",
+        "1 SACT-NAME$ T-DUMP 2 SACT-NAME$ T-DUMP 3 SACT-NAME$ T-DUMP 4 SACT-NAME$ NIP . CR",
+        "S\" daybook.reminder\" SACT-NAMED . S\" agent.run.request\" SACT-NAMED . "
+        "S\" practice.script.run\" SACT-NAMED . S\" practice.script\" SACT-NAMED . CR",
     ])
-    assert lines[0] == [MANUAL, AUTOMATIC, 0, 0, 0]
+    assert lines[0] == [MANUAL, AUTOMATIC, 0, AUTOMATIC, 0, 0]
     assert bytes(lines[1]) == b"daybook.reminder"
     assert bytes(lines[2]) == b"agent.run.request"
-    assert lines[3] == [0]
+    assert bytes(lines[3]) == b"practice.script.run"
+    assert lines[4] == [0]
+    assert lines[5] == [REMINDER, AGENT_RUN, SCRIPT_RUN, 0]
+
+
+def test_a_script_runs_operands_are_not_defined_yet(forth):
+    """The catalog names a Practice script's run, so a Practice names the
+    handler of its scripts' runs; no operands are its schema's until its
+    schema is defined."""
+
+    lines = run(forth, [
+        "3 1 TO 0 SACT-OPERANDS-OK? . 3 1 TO 8 SACT-OPERANDS-OK? . "
+        "3 2 TO 0 SACT-OPERANDS-OK? . CR",
+    ])
+    assert lines == [[S_SCHEMA, S_SCHEMA, S_SCHEMA]]
 
 
 def test_an_agent_run_encodes_canonically(forth):

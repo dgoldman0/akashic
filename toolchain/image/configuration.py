@@ -12,11 +12,13 @@ imports this module.
 
 The [practice] tables describe the Practice.  The reader takes from them
 only the components of its lenses, practice.entry and practice.offer, to
-choose the applets whose modules the image holds, and hands the tables'
-text as the file holds it to the build, whose enrollment boot gives it to
-the guest (enroll.py): the guest's Practice code is the one reader and
-checker of a Practice's description, and writes its lenses into the
-Practice's manifest.
+choose the applets whose modules the image holds, and the code ids of its
+scripts, practice.script's code, to choose the script modules it holds
+(scripts.py), and hands the tables' text as the file holds it to the
+build, whose enrollment boot gives it to the guest (enroll.py): the
+guest's Practice code is the one reader and checker of a Practice's
+description, and writes its lenses into the Practice's manifest and its
+scripts into its policy.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import build as image_build
+from . import scripts as script_catalog
 from .build import COLD_SOURCE_CODEC_STORED, USER_VOLUME_DEFAULT_MIB, ImageSpec
 from .desk import (
     ADJACENT_DESK_APPLETS,
@@ -118,6 +121,7 @@ class Configuration:
     description: str
     entries: tuple[str, ...]  # the components Desk opens in tiles, in order
     offers: tuple[str, ...]  # the components Desk offers on its launcher
+    scripts: tuple[str, ...]  # the code ids of the Practice's scripts, in order
     practice: bytes  # the [practice] tables' text, as the file holds it
     providers: tuple[str, ...]  # the Agent's, in the order it offers them
     memory_mib: int  # MegaPad's external memory
@@ -356,6 +360,25 @@ def _lenses(practice: Mapping[str, object], kind: str) -> list[str]:
     return components
 
 
+def _scripts(practice: Mapping[str, object]) -> tuple[str, ...]:
+    """The code ids the Practice's scripts name, each once, each one of the
+    scripts the image tool ships (scripts.py), whose modules the image
+    holds.  The guest checks the rest of each row, and refuses a row with
+    no code."""
+
+    raw = practice.get("script", [])
+    if not isinstance(raw, list):
+        raise ConfigurationError("practice.script must be [[practice.script]] tables")
+    for index, row in enumerate(raw):
+        code = row.get("code") if isinstance(row, dict) else None
+        if isinstance(code, str) and code not in script_catalog.SHIPPED_SCRIPTS:
+            raise ConfigurationError(
+                f"practice.script[{index}].code names no script the image tool ships: "
+                f"{code!r} (the scripts are {', '.join(sorted(script_catalog.SHIPPED_SCRIPTS))})"
+            )
+    return script_catalog.codes(practice)
+
+
 def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
     unknown = sorted(data.keys() - set(_TOP_TABLES))
     if unknown:
@@ -373,6 +396,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
 
     entries = _lenses(data.get("practice", {}), "entry")
     offers = _lenses(data.get("practice", {}), "offer")
+    scripts = _scripts(data.get("practice", {}))
     practice = _practice_text(raw.decode("utf-8"), data)
     named = entries + offers
     twice = sorted({name for name in named if named.count(name) > 1})
@@ -428,6 +452,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         description=configuration.get("description", ""),
         entries=tuple(entries),
         offers=tuple(offers),
+        scripts=scripts,
         practice=practice.encode("utf-8"),
         providers=providers,
         memory_mib=memory_mib,
@@ -456,6 +481,7 @@ def summary(configuration: Configuration) -> dict[str, object]:
         "description": configuration.description,
         "entries": list(configuration.entries),
         "offers": list(configuration.offers),
+        "scripts": list(configuration.scripts),
         "providers": list(configuration.providers),
         "memory_mib": configuration.memory_mib,
         "cores": configuration.cores,
@@ -476,23 +502,26 @@ def summary(configuration: Configuration) -> dict[str, object]:
 def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageSpec:
     """The rich Desktop that CONFIGURATION describes: Desk holding the
     applets its Practice's lenses name, entries first, which the Practice
-    then opens in tiles, in order, and offers on the launcher.  For a
-    JOURNEY its Agent runs the scripted provider, and Streams and Desk's
-    Bluesky account reach recorded networks (journey.py)."""
+    then opens in tiles, in order, and offers on the launcher, and the
+    modules of the scripts its Practice names, which its boot loads before
+    Desk runs.  For a JOURNEY its Agent runs the scripted provider, and
+    Streams and Desk's Bluesky account reach recorded networks
+    (journey.py)."""
 
     applets = (
         *(APPLETS[component] for component in configuration.entries),
         *(APPLETS[component] for component in configuration.offers),
     )
     providers = configuration.providers
+    scripts = script_catalog.modules(configuration.scripts)
     initial_files: tuple[tuple[str, bytes], ...] = ()
     if journey:
         applets, initial_files = journey_applets(applets)
         providers = JOURNEY_PROVIDERS if providers else ()
     return ImageSpec(
-        roots=desktop_roots(applets, rich=True, providers=providers),
+        roots=desktop_roots(applets, rich=True, providers=providers, scripts=scripts),
         resources=desktop_resources(applets),
-        autoexec=desktop_autoexec(applets, rich=True, providers=providers),
+        autoexec=desktop_autoexec(applets, rich=True, providers=providers, scripts=scripts),
         initial_files=initial_files,
         linked=True,
         cold_source_codec=COLD_SOURCE_CODEC_STORED,

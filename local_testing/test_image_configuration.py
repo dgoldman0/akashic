@@ -1,10 +1,12 @@
 """Configurations for the image tool (toolchain/image/configuration.py): the
 reader's checks, the [practice] tables it hands to the guest as the file
-holds them, the Desktop it composes, the realize modules its enrollment
-boot loads, and a build into volumes and a session manifest whose volumes
-hold the configuration's folders and whose user volume holds the
-configuration's Practice, with a bound resource its owner realized.  The
-tests import the tool, never the harness."""
+holds them, the Desktop it composes, the script modules it composes from
+its catalog of the scripts it ships, the realize and script modules its
+enrollment boot loads, and a build into volumes and a session manifest
+whose volumes hold the configuration's folders and whose user volume holds
+the configuration's Practice, with a bound resource its owner realized and
+a script whose version the policy names, which an update reports changed.
+The tests import the tool, never the harness."""
 
 from __future__ import annotations
 
@@ -147,7 +149,7 @@ def test_the_desktop_reads_as_written(tmp_path):
 
 def test_left_out_values_take_their_defaults(tmp_path):
     pad = _read(tmp_path, MINIMAL)
-    assert pad.entries == ("org.akashic.pad",) and pad.offers == ()
+    assert pad.entries == ("org.akashic.pad",) and pad.offers == () and pad.scripts == ()
     assert pad.providers == () and pad.user_folders == () and pad.system_folders == ()
     assert (pad.memory_mib, pad.cores) == (config.DEFAULT_MEMORY_MIB, config.DEFAULT_CORES)
     assert dict(pad.viewer) == config.DEFAULT_VIEWER
@@ -455,6 +457,71 @@ def test_the_command_line_checks_a_file(tmp_path, capsys):
     assert "unknown table sound" in capsys.readouterr().err
 
 
+# The script runner's rows and the development script, which follows a
+# feed over the samples place that DAYBOOK_PRACTICE below binds.
+SCRIPT_PRACTICE = """
+[[practice.resident]]
+component = "org.akashic.practice.scripts"
+roles = ["notice"]
+
+[practice.dispatch]
+sources = ["org.akashic.practice.scripts"]
+
+[[practice.dispatch.handler]]
+action = "practice.script.run"
+component = "org.akashic.practice.scripts"
+
+[[practice.script]]
+name = "done"
+label = "Done at once"
+engine = "native"
+code = "org.akashic.script.devtools.done"
+steps = 1
+calls = 1
+changes = 1
+time-ms = 1000
+disclosure = 1024
+backlog = 1
+
+[[practice.script.trigger]]
+feed = "test.samples.changes"
+component = "org.test.owner"
+binding = "samples"
+kinds = ["added"]
+
+[[practice.operation]]
+component = "org.test.owner"
+operation = "test.samples.changes"
+effects = ["observe"]
+result = "any"
+scripts = ["done"]
+
+[[practice.operation.scope]]
+key = "place"
+bindings = ["samples"]
+"""
+
+
+def test_a_practices_scripts_come_from_the_tools_catalog(tmp_path):
+    """The reader takes the code id of each script the Practice names, and
+    nothing else of its table, refuses one the tool does not ship, and the
+    Desktop it composes loads each script's module before Desk runs."""
+
+    configuration = _read(tmp_path, MINIMAL + SCRIPT_PRACTICE)
+    assert configuration.scripts == ("org.akashic.script.devtools.done",)
+    assert config.summary(configuration)["scripts"] == ["org.akashic.script.devtools.done"]
+    spec = config.image_spec(configuration)
+    assert spec.roots[-1] == "scripts/devtools/done.f"
+    assert "scripts/devtools/done.f" in build_module.dependency_closure(spec.roots)
+    assert (spec.autoexec.index("REQUIRE scripts/devtools/done.f\n")
+            < spec.autoexec.index("_boot-desktop-session-entry"))
+    assert config.image_spec(_read(tmp_path, MINIMAL)).roots == spec.roots[:-1]
+    _refused(tmp_path, MINIMAL + SCRIPT_PRACTICE.replace(
+        "org.akashic.script.devtools.done", "org.example.script"),
+        r"practice.script\[0\].code names no script the image tool ships: "
+        r"'org.example.script' \(the scripts are org.akashic.script.devtools.done\)")
+
+
 def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tmp_path):
     """Each package whose main module, the one named after its folder, an
     image holds brings its realize module into the enrollment boot, and
@@ -485,12 +552,15 @@ def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tm
         "tui/applets/daybook/realize.f",
     )) == ("tui/applets/daybook/realize.f",)
     spec = enroll_module.enrollment_spec(
-        "", user_volume=True, update=False, realize=("tui/applets/daybook/realize.f",)
+        "", user_volume=True, update=False, realize=("tui/applets/daybook/realize.f",),
+        scripts=("scripts/devtools/done.f",),
     )
-    assert spec.roots[-2:] == (enroll_module.ENROLLMENT_MODULE, "tui/applets/daybook/realize.f")
+    assert spec.roots[-3:] == (enroll_module.ENROLLMENT_MODULE, "tui/applets/daybook/realize.f",
+                               "scripts/devtools/done.f")
     assert (
         spec.autoexec.index(f"REQUIRE {enroll_module.ENROLLMENT_MODULE}\n")
         < spec.autoexec.index("REQUIRE tui/applets/daybook/realize.f\n")
+        < spec.autoexec.index("REQUIRE scripts/devtools/done.f\n")
         < spec.autoexec.index("_enroll-description")
     )
 
@@ -589,7 +659,7 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     (tmp_path / "notes" / "readme.txt").write_bytes(b"shipped notes\n")
     path = tmp_path / "configuration.toml"
     path.write_text(
-        MINIMAL + DAYBOOK_PRACTICE
+        MINIMAL + DAYBOOK_PRACTICE + SCRIPT_PRACTICE
         + "[volumes.user]\nsize-mib = 16\n"
         + _folder("user", "/documents", "documents")
         + _folder("user", "/samples", "samples")
@@ -603,9 +673,11 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     image = tmp_path / "machine" / "machine.img"
     assert main(["build", str(path), str(image), "--built-from", str(built_from)]) == 0
     # The new user volume holds the configuration's Practice, which the
-    # guest enrolled; a rebuild that keeps the volume finds it current, and
-    # one whose description changed brings it to the new one.
-    assert "  Practice: enrolled on the user volume" in capsys.readouterr().out
+    # guest enrolled, its script among the rest; a rebuild that keeps the
+    # volume finds it current, and one whose description changed brings it
+    # to the new one, saying when a script asks for approval again.
+    assert "  Practice: enrolled on the user volume; scripts: done new\n" in (
+        capsys.readouterr().out)
     # The volumes' folders, and Daybook's document written from the seed.
     user = user_image_path(image)
     assert _ext4_file(user, "/documents/note.txt") == b"a note\n"
@@ -618,7 +690,11 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     assert "  Practice: current on the user volume" in capsys.readouterr().out
     path.write_text(path.read_text() + '[[practice.lend]]\nservice = "s"\ncomponent = "c"\n')
     assert main(["build", str(path), str(image)]) == 0
-    assert "  Practice: updated on the user volume" in capsys.readouterr().out
+    assert "  Practice: updated on the user volume\n" in capsys.readouterr().out
+    path.write_text(path.read_text().replace("backlog = 1\n", "backlog = 2\n"))
+    assert main(["build", str(path), str(image)]) == 0
+    assert "  Practice: updated on the user volume; scripts: done changed\n" in (
+        capsys.readouterr().out)
     # A description the guest refuses fails the build with its reason, and
     # leaves the kept volume as it was.
     path.write_text(path.read_text() + '[[practice.lend]]\nservce = "s"\n')
@@ -648,6 +724,8 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     settings = MP64FS(bytearray(settings_image_path(image).read_bytes()))
     text = settings.read_file("system.toml").decode()
     assert tomllib.loads(text)["desk"]["network"]["local-access"] is True
-    # With its network on, the machine brings its card's link up at boot.
+    # With its network on, the machine brings its card's link up at boot,
+    # and its boot loads the Practice's script.
     autoexec = MP64FS(bytearray(image.read_bytes())).read_file("autoexec.f").decode()
     assert f"REQUIRE networking.f\n{MEGAPAD_NETWORKING_LINK_LINE}\n" in autoexec
+    assert "REQUIRE scripts/devtools/done.f\n" in autoexec

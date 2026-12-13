@@ -2,14 +2,16 @@
 \  practice-policy.f - What may act in a Practice
 \ =====================================================================
 \  A Practice's policy record holds its rules for what may act: the
-\  operations the Agent's presets may reach, each with its reach, the
-\  presets, the component the Practice names as its agent principal, the
-\  services lent across components, the one component that may publish
-\  each resource owner, the components that may hand scheduled work
-\  over, the component whose handler runs each scheduled action, and the
-\  scopes that narrow operations to the Practice's bindings.  The head pins the record's
-\  exact bytes by their SHA3-256 digest (PHEAD.GRANT-ROOT), so one head
-\  names one policy; runtime/vfs-practice-policy.f keeps it.
+\  operations its holders may reach, each with its reach, the Agent's
+\  presets, the Practice's scripts and the triggers that start them,
+\  which holder holds which operation, the component the Practice names
+\  as its agent principal, the services lent across components, the one
+\  component that may publish each resource owner, the components that
+\  may hand scheduled work over, the component whose handler runs each
+\  scheduled action, and the scopes that narrow operations to the
+\  Practice's bindings.  The head pins the record's exact bytes by their
+\  SHA3-256 digest (PHEAD.GRANT-ROOT), so one head names one policy;
+\  runtime/vfs-practice-policy.f keeps it.
 \
 \  Every operation states its reach.  One that reaches whatever its owner
 \  allows says so (PPOL-REACH-ANY); any other is narrowed by terms in the
@@ -19,7 +21,22 @@
 \  state.  A term is the Scopes rows of one operation that share an
 \  operand key, one row for each binding.
 \
-\  The record is pointer-free: a header of cells, eight tables of
+\  An operation's holders are the Agent's presets that include it and
+\  the scripts that hold it, each a member naming its holder: a preset
+\  by its selector, a script by its index.  A holder holds an operation
+\  in at most one row, so a row may serve presets and scripts at once,
+\  and a script that needs a narrower reach than a preset's takes a row
+\  of its own.  A script (runtime/practice-script.f) holds only the rows
+\  that name it; it observes, mutates and persists, and never navigates,
+\  since it runs with no person in front of it.  A script's triggers
+\  each follow a change feed, an observation its script holds whose
+\  scope has a term over the binding the trigger follows: a trigger is
+\  the Triggers rows of one script that share an operation and a
+\  binding, one row for each kind of change that starts a run.  The
+\  policy declares a script and grants its authority; it holds no run,
+\  cursor, queue or result, which the script runner keeps.
+\
+\  The record is pointer-free: a header of cells, ten tables of
 \  fixed-size entries in a fixed order, and a string area that entries
 \  name by offset and length.  It holds no runtime pointer, execution
 \  token, instance, live grant or user choice: the schedule permissions
@@ -52,12 +69,24 @@ REQUIRE ../math/sha3.f
 2 CONSTANT PPOL-S-NOMEM
 
 0x31304C4F50504B41 CONSTANT PPOL-MAGIC      \ "AKPPOL01"
-2 CONSTANT PPOL-FORMAT
+3 CONSTANT PPOL-FORMAT
 
 \ An operation's reach: narrowed by its terms in the Scopes table, or
 \ whatever its owner allows.
 0 CONSTANT PPOL-REACH-SCOPED
 1 CONSTANT PPOL-REACH-ANY
+
+\ What a member names as its holder: one of the Agent's presets, by its
+\ selector, or one of the Practice's scripts, by its index.
+1 CONSTANT PPOL-HOLDER-PRESET
+2 CONSTANT PPOL-HOLDER-SCRIPT
+
+\ The engine a script's code runs on: a native Forth module that
+\ registers its step word (runtime/practice-script.f).
+1 CONSTANT PPOL-ENGINE-NATIVE
+
+\ A script the person may start by hand.
+1 CONSTANT PPOL-SCRIPT-F-RUN-NOW
 
 \ The two shapes an operation takes: an observation, which the Agent may
 \ make on its own and whose result it may disclose, and a change, which
@@ -92,7 +121,9 @@ CAP-E-NAVIGATE CAP-E-MUTATE OR CAP-E-PERSIST OR
 5 CONSTANT PPOL-SOURCES
 6 CONSTANT PPOL-HANDLERS
 7 CONSTANT PPOL-SCOPES
-8 CONSTANT _PPOL-TABLES
+8 CONSTANT PPOL-SCRIPTS
+9 CONSTANT PPOL-TRIGGERS
+10 CONSTANT _PPOL-TABLES
 
 \ Header: magic, format, the record's size in bytes, each table's count,
 \ the string area's size, and the agent principal (a string).
@@ -133,10 +164,12 @@ _PPH-PRINCIPAL 16 + CONSTANT PPOL-HEADER-SIZE
 112 CONSTANT _PPP-DISCLOSURE-BUDGET
 120 CONSTANT _PPP-SIZE
 
-\ Member: the preset a selector names includes an operation, by index.
- 0 CONSTANT _PPM-SELECTOR
- 8 CONSTANT _PPM-OPERATION
-16 CONSTANT _PPM-SIZE
+\ Member: a holder holds an operation, by index: the preset a selector
+\ names, or the script at an index.
+ 0 CONSTANT _PPM-KIND
+ 8 CONSTANT _PPM-HOLDER
+16 CONSTANT _PPM-OPERATION
+24 CONSTANT _PPM-SIZE
 
 \ Lend: a service lent to a component.
  0 CONSTANT _PPL-SERVICE
@@ -168,18 +201,51 @@ _PPH-PRINCIPAL 16 + CONSTANT PPOL-HEADER-SIZE
 56 CONSTANT _PPC-DIGEST
 72 CONSTANT _PPC-SIZE
 
+\ Script: its name, the label a person reads, the code id its module
+\ registers, its engine, the version that module registered, its flags,
+\ and the budgets of one run: steps, calls, changes, time in ms and
+\ disclosure bytes; then its backlog, the changes that may wait before
+\ its triggers stop and ask.
+  0 CONSTANT _PPR-NAME
+ 16 CONSTANT _PPR-LABEL
+ 32 CONSTANT _PPR-CODE
+ 48 CONSTANT _PPR-ENGINE
+ 56 CONSTANT _PPR-VERSION
+ 64 CONSTANT _PPR-FLAGS
+ 72 CONSTANT _PPR-STEPS
+ 80 CONSTANT _PPR-CALLS
+ 88 CONSTANT _PPR-CHANGES
+ 96 CONSTANT _PPR-TIME-MS
+104 CONSTANT _PPR-DISCLOSURE
+112 CONSTANT _PPR-BACKLOG
+120 CONSTANT _PPR-SIZE
+\ The six budgets, cell after cell from the first.
+_PPR-STEPS CONSTANT _PPR-BUDGETS
+6 CONSTANT _PPR-BUDGET-COUNT
+
+\ Trigger: one row of a script's trigger: the script's index, the index
+\ of its feed's operation, the binding it follows, and a kind of change
+\ that starts a run.
+ 0 CONSTANT _PPT-SCRIPT
+ 8 CONSTANT _PPT-OPERATION
+16 CONSTANT _PPT-BINDING
+32 CONSTANT _PPT-KIND
+48 CONSTANT _PPT-SIZE
+
 CREATE _PPOL-ENTRY-SIZES
     _PPO-SIZE , _PPP-SIZE , _PPM-SIZE , _PPL-SIZE , _PPU-SIZE ,
-    _PPS-SIZE , _PPD-SIZE , _PPC-SIZE ,
+    _PPS-SIZE , _PPD-SIZE , _PPC-SIZE , _PPR-SIZE , _PPT-SIZE ,
 \ Each table's string fields, by offset, or -1 where it has fewer.
 CREATE _PPOL-STRING-1
     _PPO-COMPONENT , _PPP-ID , -1 , _PPL-SERVICE , _PPU-OWNER ,
-    _PPS-COMPONENT , _PPD-COMPONENT , _PPC-KEY ,
+    _PPS-COMPONENT , _PPD-COMPONENT , _PPC-KEY , _PPR-NAME , _PPT-BINDING ,
 CREATE _PPOL-STRING-2
     _PPO-ID , _PPP-LABEL , -1 , _PPL-COMPONENT , _PPU-COMPONENT ,
-    -1 , -1 , _PPC-BINDING ,
-CREATE _PPOL-STRING-3  -1 , -1 , -1 , -1 , -1 , -1 , -1 , _PPC-REVISION ,
-CREATE _PPOL-STRING-4  -1 , -1 , -1 , -1 , -1 , -1 , -1 , _PPC-DIGEST ,
+    -1 , -1 , _PPC-BINDING , _PPR-LABEL , _PPT-KIND ,
+CREATE _PPOL-STRING-3
+    -1 , -1 , -1 , -1 , -1 , -1 , -1 , _PPC-REVISION , _PPR-CODE , -1 ,
+CREATE _PPOL-STRING-4
+    -1 , -1 , -1 , -1 , -1 , -1 , -1 , _PPC-DIGEST , -1 , -1 ,
 CREATE _PPOL-STRINGS
     _PPOL-STRING-1 , _PPOL-STRING-2 , _PPOL-STRING-3 , _PPOL-STRING-4 ,
 4 CONSTANT _PPOL-STRING-FIELDS
@@ -240,6 +306,32 @@ CREATE _PPOL-STRINGS
 : PPOL-PRESET.ID        ( preset -- field ) _PPP-ID + ;
 : PPOL-PRESET.LABEL     ( preset -- field ) _PPP-LABEL + ;
 
+\ Members.
+: PPOL-MEMBER.KIND       ( member -- a ) _PPM-KIND + ;
+: PPOL-MEMBER.HOLDER     ( member -- a ) _PPM-HOLDER + ;
+: PPOL-MEMBER.OPERATION  ( member -- a ) _PPM-OPERATION + ;
+
+\ Scripts.  A builder's script entry has the same fields
+\ (PPB-SCRIPT-ENTRY).
+: PPOL-SCRIPT.NAME        ( script -- field ) _PPR-NAME + ;
+: PPOL-SCRIPT.LABEL       ( script -- field ) _PPR-LABEL + ;
+: PPOL-SCRIPT.CODE        ( script -- field ) _PPR-CODE + ;
+: PPOL-SCRIPT.ENGINE      ( script -- a ) _PPR-ENGINE + ;
+: PPOL-SCRIPT.VERSION     ( script -- a ) _PPR-VERSION + ;
+: PPOL-SCRIPT.FLAGS       ( script -- a ) _PPR-FLAGS + ;
+: PPOL-SCRIPT.STEPS       ( script -- a ) _PPR-STEPS + ;
+: PPOL-SCRIPT.CALLS       ( script -- a ) _PPR-CALLS + ;
+: PPOL-SCRIPT.CHANGES     ( script -- a ) _PPR-CHANGES + ;
+: PPOL-SCRIPT.TIME-MS     ( script -- a ) _PPR-TIME-MS + ;
+: PPOL-SCRIPT.DISCLOSURE  ( script -- a ) _PPR-DISCLOSURE + ;
+: PPOL-SCRIPT.BACKLOG     ( script -- a ) _PPR-BACKLOG + ;
+
+\ Triggers.
+: PPOL-TRIGGER.SCRIPT     ( trigger -- a ) _PPT-SCRIPT + ;
+: PPOL-TRIGGER.OPERATION  ( trigger -- a ) _PPT-OPERATION + ;
+: PPOL-TRIGGER.BINDING    ( trigger -- field ) _PPT-BINDING + ;
+: PPOL-TRIGGER.KIND       ( trigger -- field ) _PPT-KIND + ;
+
 \ Lends, publishers, sources and handlers.
 : PPOL-LEND.SERVICE         ( lend -- field ) _PPL-SERVICE + ;
 : PPOL-LEND.COMPONENT       ( lend -- field ) _PPL-COMPONENT + ;
@@ -269,18 +361,42 @@ VARIABLE _PPF-SELECTOR
     DROP 0 ;
 
 VARIABLE _PPI-OPERATION
+VARIABLE _PPI-KIND
 
-\ Whether the preset SELECTOR names includes operation OPERATION-INDEX.
-: PPOL-INCLUDES?  ( selector operation-index record -- flag )
-    SWAP _PPI-OPERATION ! SWAP _PPF-SELECTOR !
+\ Whether a member of RECORD names the holder KIND HOLDER and operation
+\ OPERATION-INDEX.
+: _PPOL-HELD?  ( kind holder operation-index record -- flag )
+    SWAP _PPI-OPERATION ! SWAP _PPF-SELECTOR ! SWAP _PPI-KIND !
     PPOL-MEMBERS OVER PPOL-COUNT 0 ?DO
         I PPOL-MEMBERS 2 PICK PPOL-ENTRY
-        DUP _PPM-SELECTOR + @ _PPF-SELECTOR @ =
+        DUP _PPM-KIND + @ _PPI-KIND @ =
+        OVER _PPM-HOLDER + @ _PPF-SELECTOR @ = AND
         SWAP _PPM-OPERATION + @ _PPI-OPERATION @ = AND IF
             DROP -1 UNLOOP EXIT
         THEN
     LOOP
     DROP 0 ;
+
+\ Whether the preset SELECTOR names includes operation OPERATION-INDEX.
+: PPOL-INCLUDES?  ( selector operation-index record -- flag )
+    >R >R PPOL-HOLDER-PRESET SWAP R> R> _PPOL-HELD? ;
+
+\ Whether script SCRIPT-INDEX holds operation OPERATION-INDEX.
+: PPOL-HOLDS?  ( script-index operation-index record -- flag )
+    >R >R PPOL-HOLDER-SCRIPT SWAP R> R> _PPOL-HELD? ;
+
+VARIABLE _PPF-NAME-A
+VARIABLE _PPF-NAME-U
+VARIABLE _PPF-RECORD
+
+\ The index of the script NAME names in RECORD, or -1.
+: PPOL-SCRIPT-FIND  ( name-a name-u record -- index | -1 )
+    _PPF-RECORD ! _PPF-NAME-U ! _PPF-NAME-A !
+    PPOL-SCRIPTS _PPF-RECORD @ PPOL-COUNT 0 ?DO
+        I PPOL-SCRIPTS _PPF-RECORD @ PPOL-ENTRY PPOL-SCRIPT.NAME _PPF-RECORD @ PPOL-STR
+        _PPF-NAME-A @ _PPF-NAME-U @ STR-STR= IF I UNLOOP EXIT THEN
+    LOOP
+    -1 ;
 
 \ Fills PROFILE, an access profile, with PRESET's fields.  The profile
 \ borrows the preset's id and label from RECORD, which must outlive it.
@@ -321,6 +437,105 @@ CREATE _PPQ-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 \ The SHA3-256 digest of RECORD's bytes, which a head pins, at DST.
 : PPOL-DIGEST  ( record dst -- )
     >R SHA3-256-BEGIN DUP PPOL-SIZE@ SHA3-256-ADD R> SHA3-256-END ;
+
+\ A script's rows digest: what the policy holds for the script beyond
+\ its own entry, which the person's approval of the script binds with
+\ the entry's engine, code, version and budgets.  It is the SHA3-256 of
+\ a domain tag; the count of the operations the script holds, then
+\ each, in the policy's order, with its component and id, effects,
+\ flags, result bound and reach, and the count of its scope rows and
+\ each row's key, binding and state keys; then the count of the
+\ script's trigger rows and each row's feed, by its operation's
+\ component and id, binding and kind.  A string goes in as its length,
+\ a cell, then its bytes.  No index goes in, so the same rows give the
+\ same digest in another record of the same Practice.
+VARIABLE _PPG-RECORD
+VARIABLE _PPG-SCRIPT
+VARIABLE _PPG-OP
+CREATE _PPG-CELL 8 ALLOT
+
+: _PPG-TAG$  ( -- a u ) S" akashic.practice.script-rows.v1" ;
+: _PPG-CELL+  ( n -- ) _PPG-CELL ! _PPG-CELL 8 SHA3-256-ADD ;
+: _PPG-STR+  ( field -- ) _PPG-RECORD @ PPOL-STR DUP _PPG-CELL+ SHA3-256-ADD ;
+: _PPG-ENTRY  ( index table -- entry ) _PPG-RECORD @ PPOL-ENTRY ;
+
+\ How many operations script _PPG-SCRIPT holds.
+: _PPG-HELD#  ( -- n )
+    0 PPOL-OPERATIONS _PPG-RECORD @ PPOL-COUNT 0 ?DO
+        _PPG-SCRIPT @ I _PPG-RECORD @ PPOL-HOLDS? IF 1+ THEN
+    LOOP ;
+
+\ How many scope rows operation _PPG-OP has.
+: _PPG-SCOPES#  ( -- n )
+    0 PPOL-SCOPES _PPG-RECORD @ PPOL-COUNT 0 ?DO
+        I PPOL-SCOPES _PPG-ENTRY PPOL-SCOPE.OPERATION @ _PPG-OP @ = IF 1+ THEN
+    LOOP ;
+
+\ Operation _PPG-OP, then its scope rows.
+: _PPG-OP+  ( -- )
+    _PPG-OP @ PPOL-OPERATIONS _PPG-ENTRY
+    DUP PPOL-OP.COMPONENT _PPG-STR+ DUP PPOL-OP.ID _PPG-STR+
+    DUP PPOL-OP.EFFECTS @ _PPG-CELL+ DUP PPOL-OP.FLAGS @ _PPG-CELL+
+    DUP PPOL-OP.MAX-RESULT @ _PPG-CELL+ PPOL-OP.REACH @ _PPG-CELL+
+    _PPG-SCOPES# _PPG-CELL+
+    PPOL-SCOPES _PPG-RECORD @ PPOL-COUNT 0 ?DO
+        I PPOL-SCOPES _PPG-ENTRY
+        DUP PPOL-SCOPE.OPERATION @ _PPG-OP @ = IF
+            DUP PPOL-SCOPE.KEY _PPG-STR+ DUP PPOL-SCOPE.BINDING _PPG-STR+
+            DUP PPOL-SCOPE.REVISION _PPG-STR+ DUP PPOL-SCOPE.DIGEST _PPG-STR+
+        THEN
+        DROP
+    LOOP ;
+
+\ How many trigger rows script _PPG-SCRIPT has.
+: _PPG-TRIGGERS#  ( -- n )
+    0 PPOL-TRIGGERS _PPG-RECORD @ PPOL-COUNT 0 ?DO
+        I PPOL-TRIGGERS _PPG-ENTRY PPOL-TRIGGER.SCRIPT @ _PPG-SCRIPT @ = IF 1+ THEN
+    LOOP ;
+
+\ A trigger row: its feed's component and id, its binding and its kind.
+: _PPG-TRIGGER+  ( trigger -- )
+    DUP PPOL-TRIGGER.OPERATION @ PPOL-OPERATIONS _PPG-ENTRY
+    DUP PPOL-OP.COMPONENT _PPG-STR+ PPOL-OP.ID _PPG-STR+
+    DUP PPOL-TRIGGER.BINDING _PPG-STR+ PPOL-TRIGGER.KIND _PPG-STR+ ;
+
+\ The rows digest of script SCRIPT-INDEX of RECORD, at DST.
+: PPOL-SCRIPT-ROWS-DIGEST  ( script-index record dst -- )
+    >R _PPG-RECORD ! _PPG-SCRIPT !
+    SHA3-256-BEGIN _PPG-TAG$ SHA3-256-ADD
+    _PPG-HELD# _PPG-CELL+
+    PPOL-OPERATIONS _PPG-RECORD @ PPOL-COUNT 0 ?DO
+        _PPG-SCRIPT @ I _PPG-RECORD @ PPOL-HOLDS? IF I _PPG-OP ! _PPG-OP+ THEN
+    LOOP
+    _PPG-TRIGGERS# _PPG-CELL+
+    PPOL-TRIGGERS _PPG-RECORD @ PPOL-COUNT 0 ?DO
+        I PPOL-TRIGGERS _PPG-ENTRY
+        DUP PPOL-TRIGGER.SCRIPT @ _PPG-SCRIPT @ = IF _PPG-TRIGGER+ ELSE DROP THEN
+    LOOP
+    R> SHA3-256-END ;
+
+VARIABLE _PPS-A
+VARIABLE _PPS-B
+VARIABLE _PPS-RECORD-A
+VARIABLE _PPS-RECORD-B
+CREATE _PPS-DIGEST-A 32 ALLOT
+CREATE _PPS-DIGEST-B 32 ALLOT
+
+\ Whether script I of RECORD and script J of OTHER ask the person for the
+\ same approval: the same engine, code id, version and budgets, and the
+\ same rows digest.  A script's name and label are not part of it.
+: PPOL-SCRIPTS-SAME?  ( i record j other -- flag )
+    _PPS-RECORD-B ! DUP _PPS-RECORD-B @ _PPS-DIGEST-B PPOL-SCRIPT-ROWS-DIGEST
+    PPOL-SCRIPTS _PPS-RECORD-B @ PPOL-ENTRY _PPS-B !
+    _PPS-RECORD-A ! DUP _PPS-RECORD-A @ _PPS-DIGEST-A PPOL-SCRIPT-ROWS-DIGEST
+    PPOL-SCRIPTS _PPS-RECORD-A @ PPOL-ENTRY _PPS-A !
+    _PPS-DIGEST-A 32 _PPS-DIGEST-B 32 COMPARE IF 0 EXIT THEN
+    _PPS-A @ PPOL-SCRIPT.ENGINE @ _PPS-B @ PPOL-SCRIPT.ENGINE @ <> IF 0 EXIT THEN
+    _PPS-A @ PPOL-SCRIPT.VERSION @ _PPS-B @ PPOL-SCRIPT.VERSION @ <> IF 0 EXIT THEN
+    _PPS-A @ _PPR-BUDGETS + _PPR-BUDGET-COUNT CELLS
+        _PPS-B @ _PPR-BUDGETS + OVER COMPARE IF 0 EXIT THEN
+    _PPS-A @ PPOL-SCRIPT.CODE _PPS-RECORD-A @ PPOL-STR
+    _PPS-B @ PPOL-SCRIPT.CODE _PPS-RECORD-B @ PPOL-STR STR-STR= ;
 
 : PPOL-FREE  ( record -- ) ?DUP IF FREE THEN ;
 
@@ -427,24 +642,24 @@ VARIABLE _PPV-T
 
 VARIABLE _PPV-OTHER
 
+\ Every operation is one the Agent's facets take.  The same operation
+\ may stand in several rows, for holders that reach it differently; the
+\ members' checks hold each holder to one of them.
 : _PPV-OPERATIONS?  ( -- flag )
     PPOL-OPERATIONS _PPV-COUNT 0 ?DO
         PPOL-OPERATIONS I _PPV-AT!
         I PPOL-OPERATIONS _PPV-NTH _PPV-OPERATION? 0= IF
             0 UNLOOP EXIT
         THEN
-        I PPOL-OPERATIONS _PPV-NTH _PPV-ENTRY !
-        I 0 ?DO
-            I PPOL-OPERATIONS _PPV-NTH _PPV-OTHER !
-            _PPV-ENTRY @ PPOL-OP.COMPONENT _PPV-OTHER @ PPOL-OP.COMPONENT
-                _PPV-SAME-STR?
-            _PPV-ENTRY @ PPOL-OP.ID _PPV-OTHER @ PPOL-OP.ID
-                _PPV-SAME-STR? AND IF
-                0 UNLOOP UNLOOP EXIT
-            THEN
-        LOOP
     LOOP
     -1 ;
+
+\ Whether operations INDEX-A and INDEX-B are the same operation: the
+\ same component and operation id.
+: _PPV-SAME-OP?  ( index-a index-b -- flag )
+    PPOL-OPERATIONS _PPV-NTH SWAP PPOL-OPERATIONS _PPV-NTH
+    2DUP PPOL-OP.COMPONENT SWAP PPOL-OP.COMPONENT _PPV-SAME-STR?
+    >R PPOL-OP.ID SWAP PPOL-OP.ID _PPV-SAME-STR? R> AND ;
 
 \ Presets: each a valid access profile under a selector of its own, with
 \ an id of its own.
@@ -467,20 +682,41 @@ VARIABLE _PPV-OTHER
     LOOP
     -1 ;
 
+\ Scripts: each a name by the place-name rule, its own among the
+\ scripts; the native engine and a positive version; no flag but
+\ run-now; and every budget positive.
+: _PPV-SCRIPT?  ( -- flag )
+    _PPV-ENTRY @ PPOL-SCRIPT.NAME _PPV-STR PLACE-NAME-VALID? 0= IF 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-SCRIPT.ENGINE @ PPOL-ENGINE-NATIVE <> IF 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-SCRIPT.VERSION @ 1 < IF 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-SCRIPT.FLAGS @ PPOL-SCRIPT-F-RUN-NOW INVERT AND IF 0 EXIT THEN
+    _PPR-BUDGET-COUNT 0 DO
+        _PPV-ENTRY @ _PPR-BUDGETS + I 8 * + @ 1 < IF 0 UNLOOP EXIT THEN
+    LOOP
+    -1 ;
+
+: _PPV-SCRIPTS?  ( -- flag )
+    PPOL-SCRIPTS _PPV-COUNT 0 ?DO
+        PPOL-SCRIPTS I _PPV-AT!
+        I PPOL-SCRIPTS _PPV-NTH _PPV-ENTRY !
+        _PPV-SCRIPT? 0= IF 0 UNLOOP EXIT THEN
+        I 0 ?DO
+            I PPOL-SCRIPTS _PPV-NTH _PPV-OTHER !
+            _PPV-ENTRY @ PPOL-SCRIPT.NAME _PPV-OTHER @ PPOL-SCRIPT.NAME _PPV-SAME-STR?
+            IF 0 UNLOOP UNLOOP EXIT THEN
+        LOOP
+    LOOP
+    -1 ;
+
 VARIABLE _PPV-PRESET
 VARIABLE _PPV-OPERATION
 
-\ Members: each names a preset and an operation that are there, once, and
-\ the operation fits the preset: its effects are among the preset's, an
-\ observation needs a preset that observes, and a change one that has
-\ changes reviewed.
-: _PPV-MEMBER?  ( member -- flag )
-    _PPV-ENTRY !
-    _PPV-ENTRY @ _PPM-SELECTOR + @ _PPV-RECORD @ PPOL-PRESET-FIND
+\ A preset's member: the operation fits the preset that is there: its
+\ effects are among the preset's, an observation needs a preset that
+\ observes, and a change one that has changes reviewed.
+: _PPV-PRESET-MEMBER?  ( -- flag )
+    _PPV-ENTRY @ _PPM-HOLDER + @ _PPV-RECORD @ PPOL-PRESET-FIND
     DUP 0= IF EXIT THEN _PPV-PRESET !
-    _PPV-ENTRY @ _PPM-OPERATION + @
-    DUP 0< OVER PPOL-OPERATIONS _PPV-COUNT < 0= OR IF DROP 0 EXIT THEN
-    PPOL-OPERATIONS _PPV-NTH _PPV-OPERATION !
     _PPV-OPERATION @ PPOL-OP.EFFECTS @
     _PPV-PRESET @ _PPP-EFFECTS + @ INVERT AND IF 0 EXIT THEN
     _PPV-OPERATION @ PPOL-OP.FLAGS @ PPOL-OBSERVE-FLAGS = IF
@@ -489,6 +725,29 @@ VARIABLE _PPV-OPERATION
         _PPV-PRESET @ _PPP-FLAGS + @ AAP-F-REVIEW-CHANGES AND 0<>
     THEN ;
 
+\ A script's member: a script that is there, and an operation that never
+\ navigates, since a script runs with no person in front of it whose
+\ focus it could move or for whom it could open a lens.
+: _PPV-SCRIPT-MEMBER?  ( -- flag )
+    _PPV-ENTRY @ _PPM-HOLDER + @
+    DUP 0< SWAP PPOL-SCRIPTS _PPV-COUNT < 0= OR IF 0 EXIT THEN
+    _PPV-OPERATION @ PPOL-OP.EFFECTS @ CAP-E-NAVIGATE AND 0= ;
+
+\ A member: an operation that is there, held by a preset or a script it
+\ fits.
+: _PPV-MEMBER?  ( member -- flag )
+    _PPV-ENTRY !
+    _PPV-ENTRY @ _PPM-OPERATION + @
+    DUP 0< OVER PPOL-OPERATIONS _PPV-COUNT < 0= OR IF DROP 0 EXIT THEN
+    PPOL-OPERATIONS _PPV-NTH _PPV-OPERATION !
+    _PPV-ENTRY @ _PPM-KIND + @ CASE
+        PPOL-HOLDER-PRESET OF _PPV-PRESET-MEMBER? ENDOF
+        PPOL-HOLDER-SCRIPT OF _PPV-SCRIPT-MEMBER? ENDOF
+        >R 0 R>
+    ENDCASE ;
+
+\ Members: each fits its holder, and no holder holds one operation in two
+\ rows, or one row twice.
 : _PPV-MEMBERS?  ( -- flag )
     PPOL-MEMBERS _PPV-COUNT 0 ?DO
         PPOL-MEMBERS I _PPV-AT!
@@ -496,10 +755,10 @@ VARIABLE _PPV-OPERATION
         I PPOL-MEMBERS _PPV-NTH _PPV-ENTRY !
         I 0 ?DO
             I PPOL-MEMBERS _PPV-NTH _PPV-OTHER !
-            _PPV-ENTRY @ _PPM-SELECTOR + @ _PPV-OTHER @ _PPM-SELECTOR + @ =
-            _PPV-ENTRY @ _PPM-OPERATION + @
-                _PPV-OTHER @ _PPM-OPERATION + @ = AND IF
-                0 UNLOOP UNLOOP EXIT
+            _PPV-ENTRY @ _PPM-KIND + @ _PPV-OTHER @ _PPM-KIND + @ =
+            _PPV-ENTRY @ _PPM-HOLDER + @ _PPV-OTHER @ _PPM-HOLDER + @ = AND IF
+                _PPV-ENTRY @ _PPM-OPERATION + @ _PPV-OTHER @ _PPM-OPERATION + @
+                _PPV-SAME-OP? IF 0 UNLOOP UNLOOP EXIT THEN
             THEN
         LOOP
     LOOP
@@ -594,6 +853,69 @@ VARIABLE _PPV-HELD
     LOOP
     -1 ;
 
+\ Every operation has a holder: a preset includes it or a script holds
+\ it.
+: _PPV-HELD?  ( -- flag )
+    PPOL-OPERATIONS _PPV-COUNT 0 ?DO
+        PPOL-OPERATIONS I _PPV-AT!
+        0 _PPV-HELD !
+        PPOL-MEMBERS _PPV-COUNT 0 ?DO
+            I PPOL-MEMBERS _PPV-NTH _PPM-OPERATION + @ J = IF
+                -1 _PPV-HELD ! LEAVE
+            THEN
+        LOOP
+        _PPV-HELD @ 0= IF 0 UNLOOP EXIT THEN
+    LOOP
+    -1 ;
+
+VARIABLE _PPV-T-OP
+
+\ A trigger row: a script that is there and holds the operation the row
+\ names, an observation narrowed by scope with a term over the row's
+\ binding, the feed the trigger follows; the binding and the kind of
+\ change by the place-name rule.
+: _PPV-TRIGGER?  ( -- flag )
+    _PPV-ENTRY @ PPOL-TRIGGER.SCRIPT @
+    DUP 0< OVER PPOL-SCRIPTS _PPV-COUNT < 0= OR IF DROP 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-TRIGGER.OPERATION @
+    DUP 0< OVER PPOL-OPERATIONS _PPV-COUNT < 0= OR IF 2DROP 0 EXIT THEN
+    DUP _PPV-T-OP ! _PPV-RECORD @ PPOL-HOLDS? 0= IF 0 EXIT THEN
+    _PPV-T-OP @ PPOL-OPERATIONS _PPV-NTH
+    DUP PPOL-OP.FLAGS @ PPOL-OBSERVE-FLAGS <> IF DROP 0 EXIT THEN
+    PPOL-OP.REACH @ PPOL-REACH-SCOPED <> IF 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-TRIGGER.BINDING _PPV-STR PLACE-NAME-VALID? 0= IF 0 EXIT THEN
+    _PPV-ENTRY @ PPOL-TRIGGER.KIND _PPV-STR PLACE-NAME-VALID? 0= IF 0 EXIT THEN
+    PPOL-SCOPES _PPV-COUNT 0 ?DO
+        I PPOL-SCOPES _PPV-NTH
+        DUP PPOL-SCOPE.OPERATION @ _PPV-T-OP @ = IF
+            PPOL-SCOPE.BINDING _PPV-ENTRY @ PPOL-TRIGGER.BINDING _PPV-SAME-STR?
+            IF -1 UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    0 ;
+
+\ Triggers: each row valid, and no row twice.
+: _PPV-TRIGGERS?  ( -- flag )
+    PPOL-TRIGGERS _PPV-COUNT 0 ?DO
+        PPOL-TRIGGERS I _PPV-AT!
+        I PPOL-TRIGGERS _PPV-NTH _PPV-ENTRY !
+        _PPV-TRIGGER? 0= IF 0 UNLOOP EXIT THEN
+        I 0 ?DO
+            I PPOL-TRIGGERS _PPV-NTH _PPV-OTHER !
+            _PPV-ENTRY @ PPOL-TRIGGER.SCRIPT @ _PPV-OTHER @ PPOL-TRIGGER.SCRIPT @ =
+            _PPV-ENTRY @ PPOL-TRIGGER.OPERATION @
+                _PPV-OTHER @ PPOL-TRIGGER.OPERATION @ = AND
+            _PPV-ENTRY @ PPOL-TRIGGER.BINDING _PPV-OTHER @ PPOL-TRIGGER.BINDING
+                _PPV-SAME-STR? AND
+            _PPV-ENTRY @ PPOL-TRIGGER.KIND _PPV-OTHER @ PPOL-TRIGGER.KIND
+                _PPV-SAME-STR? AND
+            IF 0 UNLOOP UNLOOP EXIT THEN
+        LOOP
+    LOOP
+    -1 ;
+
 \ The principal: none, as 0 0, or a valid string.
 : _PPV-PRINCIPAL?  ( -- flag )
     PPOL-PRINCIPAL-AT -1 _PPV-AT!
@@ -602,10 +924,11 @@ VARIABLE _PPV-HELD
     _PPV-STR-VALID? ;
 
 \ Whether RECORD's SIZE bytes are a policy record: its header and sizes,
-\ every string, every operation and preset, the members, no entry twice
-\ where one is meant (one lend of a service to a component, one publisher
-\ for an owner, one entry for a source, one handler for an action), the
-\ scopes, and every operation's reach stated.
+\ every string, every operation, preset and script, the members, every
+\ operation held, no entry twice where one is meant (one lend of a
+\ service to a component, one publisher for an owner, one entry for a
+\ source, one handler for an action), the scopes, every operation's
+\ reach stated, and the triggers.
 : PPOL-VALID?  ( record size -- flag )
     -1 -1 _PPV-AT!
     OVER 0= IF 2DROP 0 EXIT THEN
@@ -620,13 +943,16 @@ VARIABLE _PPV-HELD
     _PPV-PRINCIPAL? 0= IF 0 EXIT THEN
     _PPV-OPERATIONS? 0= IF 0 EXIT THEN
     _PPV-PRESETS? 0= IF 0 EXIT THEN
+    _PPV-SCRIPTS? 0= IF 0 EXIT THEN
     _PPV-MEMBERS? 0= IF 0 EXIT THEN
+    _PPV-HELD? 0= IF 0 EXIT THEN
     PPOL-LENDS _PPV-TABLE ! -1 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     PPOL-PUBLISHERS _PPV-TABLE ! 0 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     PPOL-SOURCES _PPV-TABLE ! 0 _PPV-UNIQUE? 0= IF 0 EXIT THEN
     _PPV-HANDLERS? 0= IF 0 EXIT THEN
     _PPV-SCOPES? 0= IF 0 EXIT THEN
-    _PPV-REACH? DUP IF -1 -1 _PPV-AT! THEN ;
+    _PPV-REACH? 0= IF 0 EXIT THEN
+    _PPV-TRIGGERS? DUP IF -1 -1 _PPV-AT! THEN ;
 
 \ =====================================================================
 \  Building a record
@@ -731,14 +1057,55 @@ VARIABLE _PPBA-P
     PPOL-SCOPES SWAP _PPB-TABLE PPOL-SCOPES _PPOL-ENTRY-SIZE RTAB-NTH >R
     R@ PPOL-SCOPE.DIGEST _PPOL-STR! R> PPOL-SCOPE.REVISION _PPOL-STR! ;
 
-\ The preset SELECTOR names includes operation OPERATION-INDEX.
-: PPB-INCLUDE  ( selector operation-index builder -- status )
+\ Adds a member: the holder KIND HOLDER holds operation OPERATION-INDEX.
+: _PPB-MEMBER+  ( kind holder operation-index builder -- status )
     _PPBA-B ! PPOL-MEMBERS _PPBA-T !
-    _PPB-APPEND DUP 0= IF DROP 2DROP PPOL-S-NOMEM EXIT THEN
+    _PPB-APPEND DUP 0= IF DROP 2DROP DROP PPOL-S-NOMEM EXIT THEN
     _PPBA-E !
     _PPBA-E @ _PPM-OPERATION + !
-    _PPBA-E @ _PPM-SELECTOR + !
+    _PPBA-E @ _PPM-HOLDER + !
+    _PPBA-E @ _PPM-KIND + !
     PPOL-S-OK ;
+
+\ The preset SELECTOR names includes operation OPERATION-INDEX.
+: PPB-INCLUDE  ( selector operation-index builder -- status )
+    >R >R PPOL-HOLDER-PRESET SWAP R> R> _PPB-MEMBER+ ;
+
+\ Script SCRIPT-INDEX holds operation OPERATION-INDEX.
+: PPB-HOLD  ( script-index operation-index builder -- status )
+    >R >R PPOL-HOLDER-SCRIPT SWAP R> R> _PPB-MEMBER+ ;
+
+\ Adds a script named NAME, labelled LABEL, whose code id is CODE, with
+\ its cells zero; INDEX names it to PPB-SCRIPT-ENTRY, PPB-HOLD and
+\ PPB-TRIGGER+.  The builder borrows the strings.
+: PPB-SCRIPT+  ( name-a name-u label-a label-u code-a code-u builder -- index status )
+    _PPBA-B ! PPOL-SCRIPTS _PPBA-T !
+    _PPB-APPEND DUP 0= IF DROP 2DROP 2DROP 2DROP -1 PPOL-S-NOMEM EXIT THEN
+    _PPBA-E !
+    _PPBA-E @ PPOL-SCRIPT.CODE _PPOL-STR!
+    _PPBA-E @ PPOL-SCRIPT.LABEL _PPOL-STR!
+    _PPBA-E @ PPOL-SCRIPT.NAME _PPOL-STR!
+    PPOL-SCRIPTS _PPBA-B @ _PPB-TABLE RTAB-COUNT@ 1- PPOL-S-OK ;
+
+\ The builder's entry of script INDEX, whose engine, version, flags and
+\ budgets the caller sets through the PPOL-SCRIPT. fields, as in a
+\ record.
+: PPB-SCRIPT-ENTRY  ( index builder -- entry )
+    PPOL-SCRIPTS SWAP _PPB-TABLE PPOL-SCRIPTS _PPOL-ENTRY-SIZE RTAB-NTH ;
+
+\ Adds a row of a trigger of script SCRIPT-INDEX: it follows the feed
+\ operation OPERATION-INDEX over the binding BINDING names, and a change
+\ of the kind KIND names starts a run.  The builder borrows the strings.
+: PPB-TRIGGER+
+  ( script-index operation-index binding-a binding-u kind-a kind-u builder -- index status )
+    _PPBA-B ! PPOL-TRIGGERS _PPBA-T !
+    _PPB-APPEND DUP 0= IF DROP 2DROP 2DROP 2DROP -1 PPOL-S-NOMEM EXIT THEN
+    _PPBA-E !
+    _PPBA-E @ PPOL-TRIGGER.KIND _PPOL-STR!
+    _PPBA-E @ PPOL-TRIGGER.BINDING _PPOL-STR!
+    _PPBA-E @ PPOL-TRIGGER.OPERATION !
+    _PPBA-E @ PPOL-TRIGGER.SCRIPT !
+    PPOL-TRIGGERS _PPBA-B @ _PPB-TABLE RTAB-COUNT@ 1- PPOL-S-OK ;
 
 \ Names the agent principal, the component the authority service is lent
 \ to; the builder borrows the string.

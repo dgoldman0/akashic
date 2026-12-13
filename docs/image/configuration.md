@@ -150,13 +150,23 @@ of the volume's folders below, or take a URL the binding names, as a feed
 source does ([practice-realize.md](../runtime/practice-realize.md)).
 The enrollment boot loads the realize module of each package whose main
 module, the one named after its folder, the image holds, without reading
-the tables to choose them. The
-reader takes the components of the entries and offers, to choose the
-applets the image holds, and hands the `[practice]` tables' text as the
-file holds them to the build's enrollment boot, where the guest reads and
-checks them; a refusal fails the build with the guest's reason, which names
-the table, row and key. The tables must stand on their own, each headed
-`[practice...]` or `[[practice...]]`.
+the tables to choose them. A Practice may add scripts, each a
+`[[practice.script]]` row whose `code` names a script the image tool ships
+([practice-script.md](../runtime/practice-script.md)): the reader takes
+each script's code id, refuses one the tool's catalog
+(`toolchain/image/scripts.py`) lacks, and the image holds the module of
+each script the Practice names, which its boot loads before Desk runs and
+its enrollment boot loads as well, so the guest finds each code id
+registered. The reader takes the components of the entries and offers, to
+choose the applets the image holds, and the scripts' code ids, to choose
+their modules, and hands the `[practice]` tables' text as the file holds
+them to the build's enrollment boot, where the guest reads and checks
+them; a refusal fails the build with the guest's reason, which names the
+table, row and key. The build's summary says what the enrollment did, and
+which of the Practice's scripts it made new, changed or dropped, as in
+`Practice: updated on the user volume; scripts: notes changed`; a changed
+script asks for the person's approval again. The tables must stand on
+their own, each headed `[practice...]` or `[[practice...]]`.
 
 `[agent]` lists the Agent's `providers`, which a configuration that opens or
 offers the Agent needs, each named once: `anthropic`, Anthropic's Messages

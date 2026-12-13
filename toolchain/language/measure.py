@@ -445,6 +445,104 @@ def _code_all_the_way_down(word: Word, memo: dict) -> bool:
     return result
 
 
+def _module_run(root: Path, megapad: Path, module: str, strict: bool):
+    """A checker that loaded MODULE after the base vocabulary and its
+    REQUIRE closure, as an image loads it; the closure's modules that
+    are not there; and the words the module's top level names that are
+    not defined."""
+    checker = Checker(strict=strict)
+    checker.load_bios(megapad)
+    checker.load_base(megapad, BASE_MODULES)
+    base_words = dict(checker.words)
+    modules = Modules(root)
+    exports: dict[str, dict] = {}
+    undefined: dict[str, int] = {}
+
+    def load(name: str) -> None:
+        if name in exports:
+            return
+        exports[name] = {}  # a placeholder that breaks REQUIRE cycles
+        order = modules.order(name)
+        for dependency in order:
+            load(dependency)
+        visible = dict(base_words)
+        for dependency in order:
+            visible.update(exports.get(dependency, {}))
+        before = dict(checker.top_undefined)
+        defined = checker.begin_module(visible, "module" if name == module else "library")
+        checker.load_text(modules.text(name) or "", name)
+        if name == module:
+            undefined.update({token: count - before.get(token, 0)
+                              for token, count in checker.top_undefined.items()
+                              if count > before.get(token, 0)})
+        exports[name] = defined
+
+    load(module)
+    return checker, list(modules.missing), undefined
+
+
+def module_problems(root: Path, megapad: Path, module: str,
+                    effects: dict[str, str] | None = None) -> list[str]:
+    """What keeps one module from decision 32's strict bar, a line each.
+
+    MODULE, an Akashic module path such as ``scripts/devtools/done.f``
+    under ROOT, the folder of Akashic's modules, loads after the base
+    vocabulary and its REQUIRE closure, as an image loads it, in an
+    ordinary run and a strict one.  Each of its own colon definitions
+    must have its effect worked out from its code all the way down (the
+    strict run infers it, and it rests on no word or token whose effect
+    only a declaration states), match its stack comment, and carry no
+    finding; the module's top level must name no word its closure lacks;
+    and each word EFFECTS names must be one of the module's definitions
+    whose inferred effect has the shape of the stack comment given for
+    it, such as ``input -- output status``.  An empty list says the
+    module meets the bar.  The bar proves a module's stack contracts, not
+    what its code may reach.
+    """
+    from .effects import parse_effect
+
+    if not (root / module).is_file():
+        return [f"{module}: no such module"]
+    plain, missing, undefined = _module_run(root, megapad, module, strict=False)
+    strict_run, _missing, _undefined = _module_run(root, megapad, module, strict=True)
+    problems = [f"{requiring} requires {name}, which is not there"
+                for name, requiring in missing]
+    problems += [f"{module}: its top level names {token}, which is not defined"
+                 for token in sorted(undefined)]
+    memo: dict[int, bool] = {}
+    strict_records = {record.word.name.upper(): record
+                      for record in strict_run.records if record.word.module == module}
+    for record in (r for r in plain.records if r.word.module == module):
+        name = record.word.name
+        where = f"{module}:{record.word.line} {name}"
+        if record.comparison == "mismatch":
+            comment = (record.word.declared_text or "").strip()
+            if not comment.startswith("("):
+                comment = f"( {comment} )"
+            problems.append(f"{where}: its effect {effect_text(record.word.inferred)} "
+                            f"mismatches its comment {comment}")
+        problems += [f"{where}: {finding.category}: {finding.detail}"
+                     for finding in record.findings]
+        strict_record = strict_records.get(name.upper())
+        if strict_record is None or strict_record.status != "inferred":
+            failure = strict_record.failure if strict_record is not None else None
+            detail = f"{failure.category}: {failure.detail}" if failure else "not analyzed"
+            problems.append(f"{where}: the strict run does not work out its effect ({detail})")
+        elif not _code_all_the_way_down(strict_record.word, memo):
+            problems.append(f"{where}: its effect rests on a word or token whose effect "
+                            "only a declaration states")
+    for word, comment in (effects or {}).items():
+        record = strict_records.get(word.upper())
+        wanted = parse_effect(f" {comment} ").effect
+        if record is None:
+            problems.append(f"{module}: defines no word {word}")
+        elif (record.word.inferred is None or wanted is None
+              or record.word.inferred.shape() != wanted.shape()):
+            problems.append(f"{module}: {word} has the effect "
+                            f"{effect_text(record.word.inferred)}, not ( {comment} )")
+    return problems
+
+
 def _where(record: Record, line: int | None, detail: str) -> dict:
     return {"module": record.word.module, "line": line or record.word.line,
             "word": record.word.name, "detail": detail}

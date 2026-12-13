@@ -304,10 +304,12 @@ _boot-desktop-session-entry
 
 
 def desktop_roots(
-    applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
+    applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS, scripts=()
 ) -> tuple[str, ...]:
     """Desk, APPLETS and, with the Agent among them, each of PROVIDERS'
-    source modules."""
+    source modules, then the modules of the Practice scripts SCRIPTS names
+    (scripts.py's modules()), each of which registers its step word as it
+    loads."""
 
     desk = "tui/desk-apt1.f" if rich else "tui/applets/desk/desk.f"
     agent = any(applet.name == "agent" for applet in applets)
@@ -315,6 +317,7 @@ def desktop_roots(
         desk,
         *(applet.module for applet in applets),
         *((AGENT_PROVIDERS[name].module for name in providers) if agent else ()),
+        *scripts,
     )
 
 
@@ -430,14 +433,14 @@ _DESK_BUILTIN_FLAGS = "ACAT-F-ENABLED ACAT-F-BUILTIN OR"
 
 
 def desktop_autoexec(
-    applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS
+    applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS, scripts=()
 ) -> str:
-    """Desk's autoexec: load Desk and APPLETS, hand the Agent PROVIDERS,
-    seed the records an applet starts with in its home, install each applet
-    as one of Desk's built-ins, in order, then run Desk, either in the ANSI
-    terminal or as the optional rich terminal's session.  It opens no
-    applet: the Practice's manifest names the lenses Desk opens and
-    offers."""
+    """Desk's autoexec: load Desk, APPLETS and the modules of the Practice
+    scripts SCRIPTS names, hand the Agent PROVIDERS, seed the records an
+    applet starts with in its home, install each applet as one of Desk's
+    built-ins, in order, then run Desk, either in the ANSI terminal or as
+    the optional rich terminal's session.  It opens no applet: the
+    Practice's manifest names the lenses Desk opens and offers."""
 
     agent = any(applet.name == "agent" for applet in applets)
     parts = [
@@ -450,7 +453,7 @@ def desktop_autoexec(
     ]
     parts.extend(
         f"REQUIRE {root}\n"
-        for root in desktop_roots(applets, rich=rich, providers=providers)
+        for root in desktop_roots(applets, rich=rich, providers=providers, scripts=scripts)
     )
     parts.append(_DESK_ACCOUNT_MODULE)
     if agent:

@@ -5,9 +5,13 @@
 \  operands as canonical bytes.  The catalog is closed: each action has
 \  one schema, a class, and an exact operand layout.
 \
-\    daybook.reminder   manual review: a due item for review; runs nothing
-\    agent.run.request  automatic: one bounded Agent run, which Desk's
-\                       broker starts under a schedule permission
+\    daybook.reminder     manual review: a due item for review; runs nothing
+\    agent.run.request    automatic: one bounded Agent run, which Desk's
+\                         broker starts under a schedule permission
+\    practice.script.run  automatic: one run of a Practice script, which
+\                         Desk's broker starts under the script's
+\                         approval; the catalog names it, and refuses every
+\                         operand set for it until its schema is defined
 \
 \  An Agent run's operands are variable length.  Every field is a cell
 \  or a string: a cell holding its length, then its bytes, zero-padded
@@ -49,6 +53,7 @@ REQUIRE ../utils/string.f
 
 1 CONSTANT SACT-REMINDER
 2 CONSTANT SACT-AGENT-RUN
+3 CONSTANT SACT-SCRIPT-RUN
 
 1 CONSTANT SACT-MANUAL       \ a due item for review; never dispatched
 2 CONSTANT SACT-AUTOMATIC    \ dispatched through Desk's broker
@@ -56,22 +61,28 @@ REQUIRE ../utils/string.f
 1 CONSTANT SACT-SCHEMA       \ every action's current schema
 
 : _SACT-KNOWN?  ( action -- flag )
-    DUP SACT-REMINDER = SWAP SACT-AGENT-RUN = OR ;
+    SACT-REMINDER SACT-SCRIPT-RUN 1+ WITHIN ;
 
 \ The class of ACTION at SCHEMA, or 0 when the catalog lacks it.
 : SACT-CLASS  ( action schema -- class|0 )
     SACT-SCHEMA <> IF DROP 0 EXIT THEN
     DUP SACT-REMINDER = IF DROP SACT-MANUAL EXIT THEN
-    SACT-AGENT-RUN = IF SACT-AUTOMATIC ELSE 0 THEN ;
+    _SACT-KNOWN? IF SACT-AUTOMATIC ELSE 0 THEN ;
 
 : SACT-NAME$  ( action -- address length )
-    DUP SACT-REMINDER = IF DROP S" daybook.reminder" EXIT THEN
-    SACT-AGENT-RUN = IF S" agent.run.request" ELSE 0 0 THEN ;
+    CASE
+        SACT-REMINDER OF S" daybook.reminder" ENDOF
+        SACT-AGENT-RUN OF S" agent.run.request" ENDOF
+        SACT-SCRIPT-RUN OF S" practice.script.run" ENDOF
+        >R 0 0 R>
+    ENDCASE ;
 
 \ The action whose name is NAME, or 0 when the catalog has none.
 : SACT-NAMED  ( name-a name-u -- action|0 )
-    2DUP SACT-REMINDER SACT-NAME$ STR-STR= IF 2DROP SACT-REMINDER EXIT THEN
-    SACT-AGENT-RUN SACT-NAME$ STR-STR= IF SACT-AGENT-RUN ELSE 0 THEN ;
+    SACT-SCRIPT-RUN 1+ SACT-REMINDER DO
+        2DUP I SACT-NAME$ STR-STR= IF 2DROP I UNLOOP EXIT THEN
+    LOOP
+    2DROP 0 ;
 
 \ =====================================================================
 \  Strings
@@ -221,9 +232,11 @@ REQUIRE ../utils/string.f
     SACT-O.PROMPT SACT-STR-NEXT = IF SACT-S-OK ELSE SACT-S-SHAPE THEN ;
 
 \ The status of U bytes of OPERANDS for ACTION at SCHEMA.  A reminder
-\ takes none.
+\ takes none.  A script run's schema is not defined yet, so no operands
+\ are its schema's.
 : SACT-OPERANDS-OK?  ( action schema operands u -- status )
     3 PICK _SACT-KNOWN? 0= IF 2DROP 2DROP SACT-S-ACTION EXIT THEN
+    3 PICK SACT-SCRIPT-RUN = IF 2DROP 2DROP SACT-S-SCHEMA EXIT THEN
     2 PICK SACT-SCHEMA <> IF 2DROP 2DROP SACT-S-SCHEMA EXIT THEN
     ROT DROP ROT                             ( operands u action )
     SACT-REMINDER = IF NIP IF SACT-S-SHAPE ELSE SACT-S-OK THEN EXIT THEN

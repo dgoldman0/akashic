@@ -80,6 +80,20 @@ moves it, and this command writes it:
 python3 -m toolchain.language.measure --groups library --no-strict --ratchet local_testing/language_checker_counts.json
 ```
 
+A module is held to decision 32's strict bar by
+`module_problems(root, megapad, module, effects)` in `measure.py`: the
+module loads after the base vocabulary and its REQUIRE closure in an
+ordinary run and a strict one, and the function names, a line each, every
+definition of the module whose effect the strict run does not work out
+from its code all the way down, whose effect mismatches its comment, or
+that carries a finding; every word the module's top level names that is
+not defined; and every word of EFFECTS whose inferred effect does not have
+the shape of the comment given for it. A Practice script is held to that
+bar, its step word to `( input -- output status )`, by the image tool's
+catalog of the scripts it ships (`toolchain/image/scripts.py`,
+`local_testing/test_practice_scripts.py`;
+[practice-script.md](../runtime/practice-script.md)).
+
 ## Reading source as KDOS does
 
 The checker follows the rules in MegaPad's `bios.asm` rather than standard

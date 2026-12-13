@@ -90,7 +90,11 @@ Desk's rules about components come from it: which component gets each
 service Desk lends across components, which component may publish each
 resource owner, which components hand work to Desk's schedule broker and
 whose handler runs each scheduled action, and which component is the agent
-principal its authority service serves. Desk itself names no applet.
+principal its authority service serves. Desk itself names no applet. The
+policy also declares the Practice's scripts, the triggers that start them
+and the rows each may call ([practice-script.md](practice-script.md)): the
+Practice grants a script its authority and never owns its workflow, whose
+cursors, queue and runs the script runner keeps.
 
 The head's manifest root pins the Practice's manifest the same way, in
 `/practice-manifest-a.bin` and `/practice-manifest-b.bin`

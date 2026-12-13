@@ -47,6 +47,23 @@
 \  hold no valid head is refused, so a damaged Practice stays Desk's
 \  recovery work.
 \
+\  A description may add scripts (runtime/practice-script.f): each
+\  [[practice.script]] row names a script, the code id its module
+\  registers, its engine and the budgets of one run, its triggers follow
+\  change feeds, and operation rows name the scripts that hold them
+\  beside the Agent's presets.  The reader refuses a native script whose
+\  code id no loaded module registered, and takes the version the
+\  module registered into the policy; it refuses a trigger whose feed is
+\  not an observation its script holds, scoped over the binding it
+\  follows; and it refuses a description with scripts that does not
+\  name the script runner as a resident, a source of scheduled work and
+\  the handler of practice.script.run.  When enrollment or an update
+\  writes a policy, the outcome line says which scripts are new, which
+\  ask for the person's approval again and which the description
+\  dropped, comparing the scripts by name with the policy the head
+\  pinned.  It writes nothing else for them: the script runner keeps
+\  their cursors and runs, and the approval follows from the policy.
+\
 \  PENROLL-READ reads a description into its records and writes nothing,
 \  for a caller that needs the records themselves; it realizes nothing,
 \  so it refuses a description that binds a resource.
@@ -58,6 +75,7 @@
 \    PRACTICE-REENROLL  ( desc-a desc-u set -- status )
 \    PENROLL-READ       ( desc-a desc-u -- policy manifest bindings status )
 \    PENROLL-WHY$       ( -- a u )   what the last refusal named
+\    PENROLL-SCRIPTS$   ( -- a u )   what the last write did to scripts
 \    PENROLL-REPORT     ( status -- )
 \ =====================================================================
 
@@ -72,6 +90,7 @@ REQUIRE vfs-practice-manifest.f
 REQUIRE practice-binding.f
 REQUIRE vfs-practice-binding.f
 REQUIRE practice-realize.f
+REQUIRE practice-script.f
 REQUIRE practice-activation.f
 REQUIRE resident.f
 REQUIRE identity.f
@@ -119,8 +138,10 @@ REQUIRE ../text/utf8.f
 11 CONSTANT _PEN-T-PLACES        \ [practice.places]
 12 CONSTANT _PEN-T-BINDING       \ [[practice.binding]]
 13 CONSTANT _PEN-T-SCOPE         \ [[practice.operation.scope]]
+14 CONSTANT _PEN-T-SCRIPT        \ [[practice.script]]
+15 CONSTANT _PEN-T-TRIGGER       \ [[practice.script.trigger]]
 \ One more than the last table.
-14 CONSTANT _PEN-T-END
+16 CONSTANT _PEN-T-END
 
 \ A table's name, or 0 0 past the last.
 : _PEN-T-NAME$  ( table -- a u )
@@ -138,6 +159,8 @@ REQUIRE ../text/utf8.f
         _PEN-T-PLACES OF S" practice.places" ENDOF
         _PEN-T-BINDING OF S" practice.binding" ENDOF
         _PEN-T-SCOPE OF S" practice.operation.scope" ENDOF
+        _PEN-T-SCRIPT OF S" practice.script" ENDOF
+        _PEN-T-TRIGGER OF S" practice.script.trigger" ENDOF
         >R 0 0 R>
     ENDCASE ;
 
@@ -172,6 +195,9 @@ REQUIRE ../text/utf8.f
 13 CONSTANT _PEN-K-ACCESS       \ read-only or writable
 14 CONSTANT _PEN-K-LIST         \ an array of strings, read at the row's end
 15 CONSTANT _PEN-K-REACH        \ any: whatever the operation's owner allows
+16 CONSTANT _PEN-K-POSITIVE     \ a positive whole number: a script's budget
+17 CONSTANT _PEN-K-BOOLEAN      \ true or false
+18 CONSTANT _PEN-K-ENGINE       \ the engine a script's code runs on
 
 \ Each table's keys, by the slot its value takes in the row: the key's
 \ name and what its value is, or 0 0 0 past the last.
@@ -217,9 +243,10 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 R>
     ENDCASE ;
 
-\ An operation, and its reach: scope = "any" for whatever its owner
-\ allows, or the terms of the [[practice.operation.scope]] tables after
-\ its row.
+\ An operation, its holders and its reach: the Agent's presets that
+\ include it and the scripts that hold it, at least one; and scope =
+\ "any" for whatever its owner allows, or the terms of the
+\ [[practice.operation.scope]] tables after its row.
 : _PEN-KEYS-OPERATION  ( slot -- a u kind )
     CASE
         0 OF S" component" _PEN-K-STRING ENDOF
@@ -228,6 +255,38 @@ REQUIRE ../text/utf8.f
         3 OF S" result" _PEN-K-RESULT ENDOF
         4 OF S" presets" _PEN-K-PRESETS ENDOF
         5 OF S" scope" _PEN-K-REACH ENDOF
+        6 OF S" scripts" _PEN-K-LIST ENDOF
+        >R 0 0 0 R>
+    ENDCASE ;
+
+\ A script: its name and label, its engine and the code id its module
+\ registers, the budgets of one run, its backlog, and whether the person
+\ may start it by hand.
+: _PEN-KEYS-SCRIPT  ( slot -- a u kind )
+    CASE
+         0 OF S" name" _PEN-K-STRING ENDOF
+         1 OF S" label" _PEN-K-STRING ENDOF
+         2 OF S" engine" _PEN-K-ENGINE ENDOF
+         3 OF S" code" _PEN-K-STRING ENDOF
+         4 OF S" steps" _PEN-K-POSITIVE ENDOF
+         5 OF S" calls" _PEN-K-POSITIVE ENDOF
+         6 OF S" changes" _PEN-K-POSITIVE ENDOF
+         7 OF S" time-ms" _PEN-K-POSITIVE ENDOF
+         8 OF S" disclosure" _PEN-K-POSITIVE ENDOF
+         9 OF S" backlog" _PEN-K-POSITIVE ENDOF
+        10 OF S" run-now" _PEN-K-BOOLEAN ENDOF
+        >R 0 0 0 R>
+    ENDCASE ;
+
+\ A trigger of the script row before it: the change feed it follows, by
+\ its operation and the component that publishes it, the binding it
+\ follows, and the kinds of change that start a run.
+: _PEN-KEYS-TRIGGER  ( slot -- a u kind )
+    CASE
+        0 OF S" feed" _PEN-K-STRING ENDOF
+        1 OF S" component" _PEN-K-STRING ENDOF
+        2 OF S" binding" _PEN-K-STRING ENDOF
+        3 OF S" kinds" _PEN-K-LIST ENDOF
         >R 0 0 0 R>
     ENDCASE ;
 
@@ -316,6 +375,8 @@ REQUIRE ../text/utf8.f
         _PEN-T-PLACES OF _PEN-KEYS-PLACES ENDOF
         _PEN-T-BINDING OF _PEN-KEYS-BINDING ENDOF
         _PEN-T-SCOPE OF _PEN-KEYS-SCOPE ENDOF
+        _PEN-T-SCRIPT OF _PEN-KEYS-SCRIPT ENDOF
+        _PEN-T-TRIGGER OF _PEN-KEYS-TRIGGER ENDOF
         >R DROP 0 0 0 R>
     ENDCASE ;
 
@@ -337,6 +398,10 @@ REQUIRE ../text/utf8.f
         _PEN-T-BINDING OF 3 ENDOF
         \ key and bindings
         _PEN-T-SCOPE OF 3 ENDOF
+        \ every key but run-now: each budget is written out
+        _PEN-T-SCRIPT OF 0x3FF ENDOF
+        \ feed, component, binding and kinds
+        _PEN-T-TRIGGER OF 15 ENDOF
         >R 0 R>
     ENDCASE ;
 
@@ -356,6 +421,7 @@ REQUIRE ../text/utf8.f
 8 CONSTANT _PEN-V-BUDGET
 9 CONSTANT _PEN-V-ACCESS
 10 CONSTANT _PEN-V-REACH
+11 CONSTANT _PEN-V-ENGINE
 
 : _PEN-ROLES-OF  ( i -- a u value flag )
     CASE
@@ -425,6 +491,14 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 0 R>
     ENDCASE ;
 
+\ The engine a script's code runs on: a native module, the one there is
+\ until the sandbox engine is built.
+: _PEN-ENGINES-OF  ( i -- a u value flag )
+    CASE
+        0 OF S" native" PPOL-ENGINE-NATIVE -1 ENDOF
+        >R 0 0 0 0 R>
+    ENDCASE ;
+
 \ The most a bound place allows, or what a grant gives.
 : _PEN-ACCESSES-OF  ( i -- a u value flag )
     CASE
@@ -444,6 +518,7 @@ REQUIRE ../text/utf8.f
         _PEN-V-BUDGET OF _PEN-BUDGETS-OF ENDOF
         _PEN-V-ACCESS OF _PEN-ACCESSES-OF ENDOF
         _PEN-V-REACH OF _PEN-REACHES-OF ENDOF
+        _PEN-V-ENGINE OF _PEN-ENGINES-OF ENDOF
         >R DROP 0 0 0 0 R>
     ENDCASE ;
 
@@ -484,6 +559,7 @@ VARIABLE _PEN-VOCAB
         _PEN-V-ACTION OF S" not an action of the scheduled-action catalog" ENDOF
         _PEN-V-ACCESS OF S" not an access: read-only or writable" ENDOF
         _PEN-V-REACH OF S" not a reach: any, or terms in [[practice.operation.scope]] tables" ENDOF
+        _PEN-V-ENGINE OF S" not an engine: native" ENDOF
         >R S" not a word this key takes" R>
     ENDCASE ;
 
@@ -499,9 +575,6 @@ VARIABLE _PEN-INDEX          \ its row in its array, or -1 for a table
 VARIABLE _PEN-KEY-A          \ the key being read, borrowed
 VARIABLE _PEN-KEY-U
 VARIABLE _PEN-SEEN           \ a bit for each slot the row has set
-VARIABLE _PEN-WHY-A          \ what a refusal says, in a buffer that grows
-VARIABLE _PEN-WHY-U
-VARIABLE _PEN-WHY-CAP
 VARIABLE _PEN-ARENA          \ room for decoded strings, or 0
 VARIABLE _PEN-ARENA-AT
 
@@ -526,19 +599,70 @@ CREATE _PEN-BINDINGS-B-RAW PBB-SIZE 7 + ALLOT
 CREATE _PEN-PROFILE-RAW AGENT-ACCESS-PROFILE-SIZE 7 + ALLOT
 : _PEN-PROFILE  ( -- profile ) _PEN-PROFILE-RAW 7 + -8 AND ;
 
-\ Each preset membership the policy's builder holds, in its order: the
-\ operation row it came from and the preset's selector, so a refusal of
-\ the membership names that row.
+\ Each operation row the policy's builder holds, by its index: its
+\ component, its operation id and its effects, which holders' rows and
+\ triggers are checked against.
+ 0 CONSTANT _PEN-O-COMPONENT   \ address, length
+16 CONSTANT _PEN-O-ID
+32 CONSTANT _PEN-O-EFFECTS
+40 CONSTANT _PEN-OP-SIZE
+CREATE _PEN-OPS RTAB-SIZE ALLOT
+: _PEN-OP@  ( operation -- entry ) _PEN-OPS _PEN-OP-SIZE RTAB-NTH ;
+
+\ Each membership the policy's builder holds, in its order: the
+\ operation row it came from, and its holder, a preset's selector or a
+\ script's index, so a refusal of the membership names that row and
+\ holder.
+ 0 CONSTANT _PEN-M-ROW
+ 8 CONSTANT _PEN-M-KIND        \ PPOL-HOLDER-PRESET or PPOL-HOLDER-SCRIPT
+16 CONSTANT _PEN-M-HOLDER
+24 CONSTANT _PEN-MEMBER-SIZE
 CREATE _PEN-MEMBERS RTAB-SIZE ALLOT
-16 CONSTANT _PEN-MEMBER-SIZE
+: _PEN-MEMBER@  ( member -- entry ) _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-NTH ;
 
 \ Each operation row's reach as the reader found it: 0 none yet, 1 any,
 \ 2 terms; and each scope row the policy's builder holds, in its order:
-\ the [[practice.operation.scope]] row it came from.
+\ the [[practice.operation.scope]] row it came from, its operation, and
+\ the binding it names.
 CREATE _PEN-REACHES RTAB-SIZE ALLOT
+ 0 CONSTANT _PEN-C-ROW
+ 8 CONSTANT _PEN-C-OPERATION
+16 CONSTANT _PEN-C-BINDING     \ address, length
+32 CONSTANT _PEN-SCOPE-NOTE
 CREATE _PEN-SCOPE-ROWS RTAB-SIZE ALLOT
 : _PEN-REACH  ( operation -- a ) _PEN-REACHES 8 RTAB-NTH ;
-: _PEN-SCOPE-ROW  ( scope -- row ) _PEN-SCOPE-ROWS 8 RTAB-NTH @ ;
+: _PEN-SCOPE-NOTE@  ( scope -- note ) _PEN-SCOPE-ROWS _PEN-SCOPE-NOTE RTAB-NTH ;
+: _PEN-SCOPE-ROW  ( scope -- row ) _PEN-SCOPE-NOTE@ _PEN-C-ROW + @ ;
+
+\ Each script row's name, by the script's index; each script an
+\ operation row names as a holder, which the walk's end resolves: the
+\ operation, the row and the name; each trigger row, which the walk's
+\ end resolves: its script, its row, its feed, component and binding,
+\ and where its kinds start among the kinds noted and how many there
+\ are; and each Triggers row the policy's builder holds, by its index:
+\ the [[practice.script.trigger]] row it came from.
+CREATE _PEN-SCRIPT-NAMES RTAB-SIZE ALLOT
+: _PEN-SCRIPT-NAME@  ( script -- entry ) _PEN-SCRIPT-NAMES 16 RTAB-NTH ;
+ 0 CONSTANT _PEN-H-OPERATION
+ 8 CONSTANT _PEN-H-ROW
+16 CONSTANT _PEN-H-NAME        \ address, length
+32 CONSTANT _PEN-HOLDING-SIZE
+CREATE _PEN-HOLDINGS RTAB-SIZE ALLOT
+: _PEN-HOLDING@  ( holding -- entry ) _PEN-HOLDINGS _PEN-HOLDING-SIZE RTAB-NTH ;
+ 0 CONSTANT _PEN-G-SCRIPT
+ 8 CONSTANT _PEN-G-ROW
+16 CONSTANT _PEN-G-FEED        \ address, length
+32 CONSTANT _PEN-G-COMPONENT
+48 CONSTANT _PEN-G-BINDING
+64 CONSTANT _PEN-G-FIRST
+72 CONSTANT _PEN-G-KINDS
+80 CONSTANT _PEN-TRIGGER-SIZE
+CREATE _PEN-TRIGGERS RTAB-SIZE ALLOT
+: _PEN-TRIGGER@  ( trigger -- entry ) _PEN-TRIGGERS _PEN-TRIGGER-SIZE RTAB-NTH ;
+CREATE _PEN-KINDS RTAB-SIZE ALLOT
+: _PEN-KIND@  ( kind -- entry ) _PEN-KINDS 16 RTAB-NTH ;
+CREATE _PEN-TRIGGER-ROWS RTAB-SIZE ALLOT
+: _PEN-TRIGGER-ROW  ( trigger -- row ) _PEN-TRIGGER-ROWS 8 RTAB-NTH @ ;
 
 \ Each lens the manifest's builder holds, in its order: the table and
 \ the row it came from, so a refusal of the lens names that row.
@@ -576,27 +700,38 @@ CREATE _PEN-PENDING RTAB-SIZE ALLOT
 \  What a refusal says
 \ =====================================================================
 
-\ Room in the refusal's buffer for NEED bytes.
-: _PEN-WHY-ROOM  ( need -- flag )
-    DUP _PEN-WHY-CAP @ > 0= IF DROP -1 EXIT THEN
-    2* 64 MAX DUP ALLOCATE IF 2DROP 0 EXIT THEN    ( cap new )
-    _PEN-WHY-A @ OVER _PEN-WHY-U @ MOVE
-    _PEN-WHY-A @ ?DUP IF FREE THEN
-    _PEN-WHY-A ! _PEN-WHY-CAP ! -1 ;
+\ A text that grows as it is written: its address, its length and its
+\ capacity, three cells.  What a refusal says and what a write did to
+\ the Practice's scripts are two.
+: _PEN-BUF$  ( buffer -- a u ) DUP @ SWAP 8 + @ ;
+: _PEN-BUF-CLEAR  ( buffer -- ) 8 + 0 SWAP ! ;
 
-\ Adds text to the refusal; without memory for it the reader answers
-\ NOMEM.
-: _PEN-WHY+  ( a u -- )
-    _PEN-WHY-U @ OVER + _PEN-WHY-ROOM 0= IF
-        2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+\ Adds text to BUFFER; without memory for it the reader answers NOMEM.
+: _PEN-BUF+  ( a u buffer -- )
+    >R R@ 8 + @ OVER +                       ( a u need )
+    DUP R@ 16 + @ > IF
+        2* 64 MAX DUP ALLOCATE IF            ( a u cap new )
+            2DROP 2DROP R> DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+        THEN
+        R@ @ OVER R@ 8 + @ MOVE
+        R@ @ ?DUP IF FREE THEN
+        R@ ! R@ 16 + !
+    ELSE
+        DROP
     THEN
-    _PEN-WHY-A @ _PEN-WHY-U @ + SWAP DUP _PEN-WHY-U +! MOVE ;
+    R@ @ R@ 8 + @ + SWAP DUP R> 8 + +! MOVE ;
+
+CREATE _PEN-WHY 24 ALLOT  _PEN-WHY 24 0 FILL
+CREATE _PEN-FATES 24 ALLOT  _PEN-FATES 24 0 FILL
+
+\ Adds text to the refusal.
+: _PEN-WHY+  ( a u -- ) _PEN-WHY _PEN-BUF+ ;
 
 \ Refuses the description: where the reader is, the table, its row and
 \ the key, then what is wrong.  Only the first refusal is kept.
 : _PEN-REFUSE  ( what-a what-u -- )
     _PEN-STATUS @ IF 2DROP EXIT THEN
-    0 _PEN-WHY-U !
+    _PEN-WHY _PEN-BUF-CLEAR
     _PEN-TABLE @ _PEN-T-NAME$ DUP 0= IF 2DROP S" the description" THEN _PEN-WHY+
     _PEN-INDEX @ 0< 0= IF
         S" [" _PEN-WHY+ _PEN-INDEX @ NUM>STR _PEN-WHY+ S" ]" _PEN-WHY+
@@ -611,7 +746,14 @@ CREATE _PEN-PENDING RTAB-SIZE ALLOT
     _PEN-REFUSE S"  '" _PEN-WHY+ _PEN-WHY+ S" '" _PEN-WHY+ ;
 
 \ What the last refusal named.
-: PENROLL-WHY$  ( -- a u ) _PEN-WHY-A @ _PEN-WHY-U @ ;
+: PENROLL-WHY$  ( -- a u ) _PEN-WHY _PEN-BUF$ ;
+
+\ What the last enrollment or update that wrote a policy did to the
+\ Practice's scripts: each script that is new, that asks for the
+\ person's approval again, or that the description dropped, by its name
+\ and the word new, changed or dropped, with ", " between them; empty
+\ when it did none of these.
+: PENROLL-SCRIPTS$  ( -- a u ) _PEN-FATES _PEN-BUF$ ;
 
 \ =====================================================================
 \  Values
@@ -707,6 +849,21 @@ VARIABLE _PEN-N
     DUP IF -1 EXIT THEN
     S" 0 is not a budget: a positive whole number, or any for no bound" _PEN-REFUSE 0 ;
 
+\ A script's budget: a positive whole number, since a script's run is
+\ always bounded.
+: _PEN-POSITIVE  ( vaddr vlen -- n ok? )
+    _PEN-UINT DUP 0= IF EXIT THEN DROP
+    DUP IF -1 EXIT THEN
+    S" 0 is not a budget: a positive whole number" _PEN-REFUSE 0 ;
+
+\ true or false.
+: _PEN-BOOLEAN  ( vaddr vlen -- flag ok? )
+    TOML-SKIP-WS
+    2DUP TOML-T-BOOL _PEN-KIND? 0= IF
+        2DROP S" true or false is needed" _PEN-REFUSE 0 0 EXIT
+    THEN
+    TOML-GET-BOOL -1 ;
+
 \ Whether the array cursor A U is at an element.
 : _PEN-ELEMENT?  ( a u -- a u flag )
     DUP 0> IF OVER C@ 93 <> ELSE 0 THEN _PEN-STATUS @ 0= AND ;
@@ -785,6 +942,9 @@ VARIABLE _PEN-MASK
         _PEN-K-SOURCES OF _PEN-SOURCES 0 0 ROT ENDOF
         _PEN-K-ACCESS OF _PEN-V-ACCESS _PEN-ONE 0 SWAP ENDOF
         _PEN-K-REACH OF _PEN-V-REACH _PEN-ONE 0 SWAP ENDOF
+        _PEN-K-POSITIVE OF _PEN-POSITIVE 0 SWAP ENDOF
+        _PEN-K-BOOLEAN OF _PEN-BOOLEAN 0 SWAP ENDOF
+        _PEN-K-ENGINE OF _PEN-V-ENGINE _PEN-ONE 0 SWAP ENDOF
         _PEN-K-LIST OF _PEN-LIST-AT ENDOF
         >R 2DROP 0 0 0 R>
     ENDCASE ;
@@ -885,65 +1045,10 @@ VARIABLE _PEN-KIND
     12 _PEN-VAL@ _PEN-PROFILE AAP.DISCLOSURE-BUDGET !
     0 _PEN-VAL@ _PEN-PROFILE _PEN-POLICY-B PPB-PRESET+ _PEN-ADDED ;
 
-VARIABLE _PEN-OPERATION
-
-\ Adds the operation's membership of the preset SELECTOR.
-: _PEN-MEMBER+  ( selector -- )
-    _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-RESERVE IF
-        DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
-    THEN
-    DUP _PEN-OPERATION @ _PEN-POLICY-B PPB-INCLUDE IF
-        DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
-    THEN
-    _PEN-MEMBERS RTAB-COUNT@ _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-INSERT
-    TUCK 8 + ! _PEN-INDEX @ SWAP ! ;
-
-\ Notes the reach of the operation row just added: 1 for any, else 0
-\ until a term follows.
-: _PEN-REACH+  ( reach -- )
-    _PEN-REACHES 8 RTAB-RESERVE IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
-    _PEN-REACHES RTAB-COUNT@ _PEN-REACHES 8 RTAB-INSERT ! ;
-
-\ An operation that only observes is one the Agent makes on its own; one
-\ that navigates, mutates or persists is a change a person reviews.
-: _PEN-END-OPERATION  ( -- )
-    0 _PEN-STR@ 1 _PEN-STR@ 2 _PEN-VAL@
-    DUP CAP-E-OBSERVE = IF PPOL-OBSERVE-FLAGS ELSE PPOL-REVIEW-FLAGS THEN
-    3 _PEN-VAL@ _PEN-POLICY-B PPB-OPERATION+
-    IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
-    _PEN-OPERATION !
-    5 _PEN-SET? IF _PEN-OPERATION @ _PEN-POLICY-B PPB-REACH-ANY 1 ELSE 0 THEN
-    _PEN-REACH+ _PEN-STATUS @ IF EXIT THEN
-    4 _PEN-VAL@ 0 BEGIN OVER WHILE                ( mask selector )
-        OVER 1 AND IF DUP _PEN-MEMBER+ THEN
-        SWAP 1 RSHIFT SWAP 1+
-    REPEAT
-    2DROP ;
-
-: _PEN-END-LEND  ( -- )
-    0 _PEN-STR@ 1 _PEN-STR@ _PEN-POLICY-B PPB-LEND+ _PEN-ADDED ;
-
-: _PEN-END-PUBLISHER  ( -- )
-    0 _PEN-STR@ 1 _PEN-STR@ _PEN-POLICY-B PPB-PUBLISHER+ _PEN-ADDED ;
-
-: _PEN-END-HANDLER  ( -- )
-    0 _PEN-VAL@ 1 _PEN-STR@ _PEN-POLICY-B PPB-HANDLER+ _PEN-ADDED ;
-
 \ Names the key in SLOT of the table being read as the one a refusal is
 \ about.
 : _PEN-KEY-AT  ( slot -- )
     _PEN-TABLE @ _PEN-KEY-OF DROP _PEN-KEY-U ! _PEN-KEY-A ! ;
-
-\ Bindings.
-
-\ Notes that the entry the binding record's builder last added to TABLE
-\ came from key SLOT of the row being read, or the row itself for -1.
-: _PEN-NOTE  ( slot table -- )
-    _PEN-ORIGIN DUP _PEN-ORIGIN-SIZE RTAB-RESERVE IF
-        2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
-    THEN
-    DUP RTAB-COUNT@ SWAP _PEN-ORIGIN-SIZE RTAB-INSERT       ( slot entry )
-    _PEN-TABLE @ OVER ! _PEN-INDEX @ OVER 8 + ! 16 + ! ;
 
 VARIABLE _PEN-LIST-XT  ( holds: xt( a u -- ) )
 
@@ -957,6 +1062,146 @@ VARIABLE _PEN-LIST-XT  ( holds: xt( a u -- ) )
     REPEAT
     2DROP ;
 
+\ Operations and their holders.
+
+VARIABLE _PEN-OPERATION
+VARIABLE _PEN-NAMES          \ the scripts the operation row names
+VARIABLE _PEN-Q-KIND
+VARIABLE _PEN-Q-HOLDER
+VARIABLE _PEN-Q-OP
+
+\ Whether operation rows A and B name the same operation: the same
+\ component and operation id.
+: _PEN-SAME-OP?  ( a b -- flag )
+    _PEN-OP@ SWAP _PEN-OP@
+    OVER _PEN-O-COMPONENT + 2@ 2 PICK _PEN-O-COMPONENT + 2@ STR-STR= >R
+    _PEN-O-ID + 2@ ROT _PEN-O-ID + 2@ STR-STR= R> AND ;
+
+\ Whether the holder KIND HOLDER holds the operation of row OPERATION in
+\ another row, among the memberships noted so far.
+: _PEN-HOLDS-SAME?  ( kind holder operation -- flag )
+    _PEN-Q-OP ! _PEN-Q-HOLDER ! _PEN-Q-KIND !
+    _PEN-MEMBERS RTAB-COUNT@ 0 ?DO
+        I _PEN-MEMBER@
+        DUP _PEN-M-KIND + @ _PEN-Q-KIND @ =
+        OVER _PEN-M-HOLDER + @ _PEN-Q-HOLDER @ = AND IF
+            _PEN-M-ROW + @ _PEN-Q-OP @ _PEN-SAME-OP? IF -1 UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    0 ;
+
+\ Notes the membership the policy's builder just added, of the row ROW
+\ and the holder KIND HOLDER; the caller reserved its room.
+: _PEN-NOTE-MEMBER  ( row kind holder -- )
+    _PEN-MEMBERS RTAB-COUNT@ _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-INSERT >R
+    R@ _PEN-M-HOLDER + ! R@ _PEN-M-KIND + ! R> _PEN-M-ROW + ! ;
+
+\ Adds the operation's membership of the preset SELECTOR, which holds no
+\ other row of the same operation.
+: _PEN-MEMBER+  ( selector -- )
+    _PEN-STATUS @ IF DROP EXIT THEN
+    PPOL-HOLDER-PRESET OVER _PEN-OPERATION @ _PEN-HOLDS-SAME? IF
+        4 _PEN-KEY-AT _PEN-V-SELECTOR _PEN-WORD$
+        S" the preset holds this operation in another row" _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-RESERVE IF
+        DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    DUP _PEN-OPERATION @ _PEN-POLICY-B PPB-INCLUDE IF
+        DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    >R _PEN-INDEX @ PPOL-HOLDER-PRESET R> _PEN-NOTE-MEMBER ;
+
+\ Notes the reach of the operation row just added: 1 for any, else 0
+\ until a term follows.
+: _PEN-REACH+  ( reach -- )
+    _PEN-REACHES 8 RTAB-RESERVE IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-REACHES RTAB-COUNT@ _PEN-REACHES 8 RTAB-INSERT ! ;
+
+\ Notes the operation row just added, whose room the caller reserved: its
+\ component, its operation id and its effects.
+: _PEN-NOTE-OP  ( -- )
+    _PEN-OPS RTAB-COUNT@ _PEN-OPS _PEN-OP-SIZE RTAB-INSERT >R
+    0 _PEN-STR@ R@ _PEN-O-COMPONENT + 2!
+    1 _PEN-STR@ R@ _PEN-O-ID + 2!
+    2 _PEN-VAL@ R> _PEN-O-EFFECTS + ! ;
+
+\ Whether the operation row being read named the script A U in its
+\ scripts list before.
+: _PEN-HOLDING-TWICE?  ( a u -- flag )
+    _PEN-HOLDINGS RTAB-COUNT@ 0 ?DO
+        I _PEN-HOLDING@
+        DUP _PEN-H-OPERATION + @ _PEN-OPERATION @ = IF
+            _PEN-H-NAME + 2@ 2OVER STR-STR= IF 2DROP -1 UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    2DROP 0 ;
+
+\ Notes that the operation row being read names the script A U as a
+\ holder, which the walk's end resolves, since a script may come after
+\ the rows that name it.
+: _PEN-HOLDING  ( a u -- )
+    2DUP PLACE-NAME-VALID? 0= IF
+        S" not a script's name: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    2DUP _PEN-HOLDING-TWICE? IF S" named twice" _PEN-REFUSE-NAMED EXIT THEN
+    _PEN-HOLDINGS _PEN-HOLDING-SIZE RTAB-RESERVE IF 2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-HOLDINGS RTAB-COUNT@ _PEN-HOLDINGS _PEN-HOLDING-SIZE RTAB-INSERT >R
+    R@ _PEN-H-NAME + 2! _PEN-OPERATION @ R@ _PEN-H-OPERATION + !
+    _PEN-INDEX @ R> _PEN-H-ROW + !
+    1 _PEN-NAMES +! ;
+
+\ An operation that only observes is one the Agent makes on its own; one
+\ that navigates, mutates or persists is a change a person reviews.  Its
+\ holders are the presets that include it and the scripts that hold it,
+\ at least one.
+: _PEN-END-OPERATION  ( -- )
+    _PEN-OPS _PEN-OP-SIZE RTAB-RESERVE IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    0 _PEN-STR@ 1 _PEN-STR@ 2 _PEN-VAL@
+    DUP CAP-E-OBSERVE = IF PPOL-OBSERVE-FLAGS ELSE PPOL-REVIEW-FLAGS THEN
+    3 _PEN-VAL@ _PEN-POLICY-B PPB-OPERATION+
+    IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-OPERATION !
+    _PEN-NOTE-OP
+    5 _PEN-SET? IF _PEN-OPERATION @ _PEN-POLICY-B PPB-REACH-ANY 1 ELSE 0 THEN
+    _PEN-REACH+ _PEN-STATUS @ IF EXIT THEN
+    4 _PEN-VAL@ 0 BEGIN OVER WHILE                ( mask selector )
+        OVER 1 AND IF DUP _PEN-MEMBER+ THEN
+        SWAP 1 RSHIFT SWAP 1+
+    REPEAT
+    2DROP _PEN-STATUS @ IF EXIT THEN
+    0 _PEN-NAMES !
+    6 _PEN-SET? IF 6 ['] _PEN-HOLDING _PEN-EACH _PEN-STATUS @ IF EXIT THEN THEN
+    4 _PEN-VAL@ 0= _PEN-NAMES @ 0= AND IF
+        0 _PEN-KEY-U !
+        S" no holder: name a preset in presets or a script in scripts" _PEN-REFUSE
+    THEN ;
+
+: _PEN-END-LEND  ( -- )
+    0 _PEN-STR@ 1 _PEN-STR@ _PEN-POLICY-B PPB-LEND+ _PEN-ADDED ;
+
+: _PEN-END-PUBLISHER  ( -- )
+    0 _PEN-STR@ 1 _PEN-STR@ _PEN-POLICY-B PPB-PUBLISHER+ _PEN-ADDED ;
+
+: _PEN-END-HANDLER  ( -- )
+    0 _PEN-VAL@ 1 _PEN-STR@ _PEN-POLICY-B PPB-HANDLER+ _PEN-ADDED ;
+
+\ Bindings.
+
+\ Notes that the entry the binding record's builder last added to TABLE
+\ came from key SLOT of the row being read, or the row itself for -1.
+: _PEN-NOTE  ( slot table -- )
+    _PEN-ORIGIN DUP _PEN-ORIGIN-SIZE RTAB-RESERVE IF
+        2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    DUP RTAB-COUNT@ SWAP _PEN-ORIGIN-SIZE RTAB-INSERT       ( slot entry )
+    _PEN-TABLE @ OVER ! _PEN-INDEX @ OVER 8 + ! 16 + ! ;
+
 \ Scope terms.
 
 VARIABLE _PEN-TERM-N          \ the bindings the term names
@@ -968,12 +1213,14 @@ VARIABLE _PEN-TERM-N          \ the bindings the term names
         _PEN-REFUSE-NAMED EXIT
     THEN
     1 _PEN-TERM-N +!
-    _PEN-SCOPE-ROWS 8 RTAB-RESERVE IF 2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
-    >R >R _PEN-OPERATION @ 0 _PEN-STR@ R> R> _PEN-POLICY-B PPB-SCOPE+
-    IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-SCOPE-ROWS _PEN-SCOPE-NOTE RTAB-RESERVE IF 2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    2DUP >R >R _PEN-OPERATION @ 0 _PEN-STR@ R> R> _PEN-POLICY-B PPB-SCOPE+
+    IF DROP 2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
     >R 2 _PEN-SET? IF 2 _PEN-STR@ ELSE 0 0 THEN
     3 _PEN-SET? IF 3 _PEN-STR@ ELSE 0 0 THEN R> _PEN-POLICY-B PPB-SCOPE-STATE!
-    _PEN-INDEX @ _PEN-SCOPE-ROWS RTAB-COUNT@ _PEN-SCOPE-ROWS 8 RTAB-INSERT ! ;
+    _PEN-SCOPE-ROWS RTAB-COUNT@ _PEN-SCOPE-ROWS _PEN-SCOPE-NOTE RTAB-INSERT >R
+    R@ _PEN-C-BINDING + 2! _PEN-OPERATION @ R@ _PEN-C-OPERATION + !
+    _PEN-INDEX @ R> _PEN-C-ROW + ! ;
 
 \ A term of the last operation row: an operand key and the bindings it
 \ lies within, one row of the policy's Scopes table for each.
@@ -988,6 +1235,112 @@ VARIABLE _PEN-TERM-N          \ the bindings the term names
     1 ['] _PEN-SCOPE-BINDING _PEN-EACH _PEN-STATUS @ IF EXIT THEN
     _PEN-TERM-N @ 0= IF S" a term names at least one binding" _PEN-REFUSE EXIT THEN
     2 _PEN-OPERATION @ _PEN-REACH ! ;
+
+\ Scripts and their triggers.
+
+\ The index of the script row named A U, or -1.
+: _PEN-SCRIPT-NAMED  ( a u -- index | -1 )
+    _PEN-SCRIPT-NAMES RTAB-COUNT@ 0 ?DO
+        2DUP I _PEN-SCRIPT-NAME@ 2@ STR-STR= IF 2DROP I UNLOOP EXIT THEN
+    LOOP
+    2DROP -1 ;
+
+VARIABLE _PEN-VERSION
+
+\ A script: a name of its own by the place-name rule, a native engine
+\ and the code id of a module the image loaded, whose registered version
+\ the policy keeps, so the person approves that exact version; and the
+\ budgets of one run.
+: _PEN-END-SCRIPT  ( -- )
+    0 _PEN-STR@ PLACE-NAME-VALID? 0= IF
+        0 _PEN-KEY-AT 0 _PEN-STR@
+        S" not a script's name: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    0 _PEN-STR@ _PEN-SCRIPT-NAMED 0< 0= IF
+        0 _PEN-KEY-AT 0 _PEN-STR@ S" the Practice has a script of this name"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    3 _PEN-STR@ PSCRIPT-FIND 0= IF
+        DROP 3 _PEN-KEY-AT 3 _PEN-STR@
+        S" no module of this image registers this script's code" _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-VERSION !
+    _PEN-SCRIPT-NAMES 16 RTAB-RESERVE IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    0 _PEN-STR@ 1 _PEN-STR@ 3 _PEN-STR@ _PEN-POLICY-B PPB-SCRIPT+
+    IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-POLICY-B PPB-SCRIPT-ENTRY >R
+    2 _PEN-VAL@ R@ PPOL-SCRIPT.ENGINE !
+    _PEN-VERSION @ R@ PPOL-SCRIPT.VERSION !
+    10 _PEN-VAL@ IF PPOL-SCRIPT-F-RUN-NOW ELSE 0 THEN R@ PPOL-SCRIPT.FLAGS !
+    4 _PEN-VAL@ R@ PPOL-SCRIPT.STEPS !
+    5 _PEN-VAL@ R@ PPOL-SCRIPT.CALLS !
+    6 _PEN-VAL@ R@ PPOL-SCRIPT.CHANGES !
+    7 _PEN-VAL@ R@ PPOL-SCRIPT.TIME-MS !
+    8 _PEN-VAL@ R@ PPOL-SCRIPT.DISCLOSURE !
+    9 _PEN-VAL@ R> PPOL-SCRIPT.BACKLOG !
+    0 _PEN-STR@ _PEN-SCRIPT-NAMES RTAB-COUNT@ _PEN-SCRIPT-NAMES 16 RTAB-INSERT 2! ;
+
+VARIABLE _PEN-KIND-FIRST      \ where the trigger row's kinds start
+
+\ Notes the kind of change A U of the trigger row being read.
+: _PEN-KIND  ( a u -- )
+    2DUP PLACE-NAME-VALID? 0= IF
+        S" not a kind of change: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-KINDS RTAB-COUNT@ _PEN-KIND-FIRST @ ?DO
+        2DUP I _PEN-KIND@ 2@ STR-STR= IF S" named twice" _PEN-REFUSE-NAMED UNLOOP EXIT THEN
+    LOOP
+    _PEN-KINDS 16 RTAB-RESERVE IF 2DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-KINDS RTAB-COUNT@ _PEN-KINDS 16 RTAB-INSERT 2! ;
+
+\ Whether the script of the trigger row being read follows its feed and
+\ binding in an earlier trigger.
+: _PEN-TRIGGER-TWICE?  ( -- flag )
+    _PEN-TRIGGERS RTAB-COUNT@ 0 ?DO
+        I _PEN-TRIGGER@
+        DUP _PEN-G-SCRIPT + @ _PEN-T-SCRIPT _PEN-ROWS @ 1- = IF
+            DUP _PEN-G-FEED + 2@ 0 _PEN-STR@ STR-STR=
+            OVER _PEN-G-COMPONENT + 2@ 1 _PEN-STR@ STR-STR= AND
+            SWAP _PEN-G-BINDING + 2@ 2 _PEN-STR@ STR-STR= AND
+            IF -1 UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    0 ;
+
+\ A trigger of the last script row: the change feed it follows, the
+\ binding it follows and the kinds of change that start a run, at least
+\ one.  The walk's end checks the feed against the rows its script
+\ holds.
+: _PEN-END-TRIGGER  ( -- )
+    _PEN-T-SCRIPT _PEN-ROWS @ 0= IF
+        S" a trigger belongs to the [[practice.script]] row before it" _PEN-REFUSE EXIT
+    THEN
+    2 _PEN-STR@ PLACE-NAME-VALID? 0= IF
+        2 _PEN-KEY-AT 2 _PEN-STR@
+        S" not a binding's name: lowercase letters, digits, '-', '.' and '_'"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-TRIGGER-TWICE? IF
+        S" its script follows this feed over this binding in another trigger" _PEN-REFUSE EXIT
+    THEN
+    _PEN-KINDS RTAB-COUNT@ _PEN-KIND-FIRST !
+    3 ['] _PEN-KIND _PEN-EACH _PEN-STATUS @ IF EXIT THEN
+    _PEN-KINDS RTAB-COUNT@ _PEN-KIND-FIRST @ = IF
+        S" a trigger names at least one kind of change" _PEN-REFUSE EXIT
+    THEN
+    _PEN-TRIGGERS _PEN-TRIGGER-SIZE RTAB-RESERVE IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    _PEN-TRIGGERS RTAB-COUNT@ _PEN-TRIGGERS _PEN-TRIGGER-SIZE RTAB-INSERT >R
+    _PEN-T-SCRIPT _PEN-ROWS @ 1- R@ _PEN-G-SCRIPT + !
+    _PEN-INDEX @ R@ _PEN-G-ROW + !
+    0 _PEN-STR@ R@ _PEN-G-FEED + 2!
+    1 _PEN-STR@ R@ _PEN-G-COMPONENT + 2!
+    2 _PEN-STR@ R@ _PEN-G-BINDING + 2!
+    _PEN-KIND-FIRST @ R@ _PEN-G-FIRST + !
+    _PEN-KINDS RTAB-COUNT@ _PEN-KIND-FIRST @ - R> _PEN-G-KINDS + ! ;
 
 VARIABLE _PEN-GRANT-PLACE    \ a bound place's index, or PBND-DEFAULT
 VARIABLE _PEN-GRANT-ACCESS
@@ -1140,6 +1493,8 @@ VARIABLE _PEN-BINDING-TABLE  \ and its table
         _PEN-T-PLACES OF _PEN-END-PLACES ENDOF
         _PEN-T-BINDING OF _PEN-END-BINDING ENDOF
         _PEN-T-SCOPE OF _PEN-END-SCOPE ENDOF
+        _PEN-T-SCRIPT OF _PEN-END-SCRIPT ENDOF
+        _PEN-T-TRIGGER OF _PEN-END-TRIGGER ENDOF
     ENDCASE ;
 
 \ =====================================================================
@@ -1226,11 +1581,14 @@ VARIABLE _PEN-NAME-U
 : _PEN-POLICY-AT  ( table index -- )
     0 _PEN-KEY-U !
     OVER PPOL-MEMBERS = IF
-        NIP _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-NTH
-        DUP @ _PEN-INDEX ! _PEN-T-OPERATION _PEN-TABLE !
-        S" presets" _PEN-KEY-U ! _PEN-KEY-A !
-        8 + @ _PEN-V-SELECTOR _PEN-WORD$
-        S" the operation does not fit the preset" _PEN-REFUSE-NAMED EXIT
+        NIP _PEN-MEMBER@
+        DUP _PEN-M-ROW + @ _PEN-INDEX ! _PEN-T-OPERATION _PEN-TABLE !
+        DUP _PEN-M-KIND + @ PPOL-HOLDER-PRESET = IF
+            4 _PEN-KEY-AT _PEN-M-HOLDER + @ _PEN-V-SELECTOR _PEN-WORD$
+            S" the operation does not fit the preset" _PEN-REFUSE-NAMED EXIT
+        THEN
+        6 _PEN-KEY-AT _PEN-M-HOLDER + @ _PEN-SCRIPT-NAME@ 2@
+        S" the operation does not fit the script" _PEN-REFUSE-NAMED EXIT
     THEN
     OVER PPOL-PRINCIPAL-AT = IF
         2DROP _PEN-T-PRACTICE _PEN-TABLE ! -1 _PEN-INDEX !
@@ -1248,6 +1606,8 @@ VARIABLE _PEN-NAME-U
         ENDOF
         PPOL-HANDLERS OF _PEN-T-HANDLER ENDOF
         PPOL-SCOPES OF _PEN-INDEX @ _PEN-SCOPE-ROW _PEN-INDEX ! _PEN-T-SCOPE ENDOF
+        PPOL-SCRIPTS OF _PEN-T-SCRIPT ENDOF
+        PPOL-TRIGGERS OF _PEN-INDEX @ _PEN-TRIGGER-ROW _PEN-INDEX ! _PEN-T-TRIGGER ENDOF
         >R -1 _PEN-INDEX ! _PEN-T-NONE R>
     ENDCASE
     _PEN-TABLE !
@@ -1361,6 +1721,158 @@ VARIABLE _PEN-BINDINGS        \ the binding record to write, or 0 for none
     LOOP
     -1 ;
 
+\ The holders and triggers a walk noted, resolved once every row is
+\ read.
+
+VARIABLE _PEN-H               \ the holding being resolved: its entry
+
+\ Script SCRIPT holds the operation row of holding _PEN-H, unless the
+\ row navigates or the script holds another row of the same operation.
+: _PEN-HOLD+  ( script -- )
+    _PEN-H @ _PEN-H-OPERATION + @ _PEN-OP@ _PEN-O-EFFECTS + @ CAP-E-NAVIGATE AND IF
+        DROP _PEN-H @ _PEN-H-NAME + 2@
+        S" a script's operations never navigate, and this one does" _PEN-REFUSE-NAMED EXIT
+    THEN
+    PPOL-HOLDER-SCRIPT OVER _PEN-H @ _PEN-H-OPERATION + @ _PEN-HOLDS-SAME? IF
+        DROP _PEN-H @ _PEN-H-NAME + 2@
+        S" the script holds this operation in another row" _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-RESERVE IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
+    DUP _PEN-H @ _PEN-H-OPERATION + @ _PEN-POLICY-B PPB-HOLD IF
+        DROP PENROLL-S-NOMEM _PEN-FAIL EXIT
+    THEN
+    >R _PEN-H @ _PEN-H-ROW + @ PPOL-HOLDER-SCRIPT R> _PEN-NOTE-MEMBER ;
+
+\ Resolves each script an operation row names as a holder: a script of
+\ the description, which then holds the row.
+: _PEN-HOLDINGS!  ( -- )
+    _PEN-HOLDINGS RTAB-COUNT@ 0 ?DO
+        I _PEN-HOLDING@ _PEN-H !
+        _PEN-T-OPERATION _PEN-TABLE ! _PEN-H @ _PEN-H-ROW + @ _PEN-INDEX ! 6 _PEN-KEY-AT
+        _PEN-H @ _PEN-H-NAME + 2@ _PEN-SCRIPT-NAMED DUP 0< IF
+            DROP _PEN-H @ _PEN-H-NAME + 2@ S" not a script of this Practice"
+            _PEN-REFUSE-NAMED UNLOOP EXIT
+        THEN
+        _PEN-HOLD+
+        _PEN-STATUS @ IF UNLOOP EXIT THEN
+    LOOP ;
+
+VARIABLE _PEN-G               \ the trigger being resolved: its entry
+VARIABLE _PEN-G-OP            \ and the operation row of its feed
+
+\ The operation row of trigger _PEN-G's feed: the row its script holds
+\ whose component and operation the trigger names; or -1, refused.
+: _PEN-FEED-ROW  ( -- operation | -1 )
+    _PEN-MEMBERS RTAB-COUNT@ 0 ?DO
+        I _PEN-MEMBER@
+        DUP _PEN-M-KIND + @ PPOL-HOLDER-SCRIPT =
+        OVER _PEN-M-HOLDER + @ _PEN-G @ _PEN-G-SCRIPT + @ = AND IF
+            _PEN-M-ROW + @ DUP _PEN-OP@
+            DUP _PEN-O-ID + 2@ _PEN-G @ _PEN-G-FEED + 2@ STR-STR=
+            SWAP _PEN-O-COMPONENT + 2@ _PEN-G @ _PEN-G-COMPONENT + 2@ STR-STR= AND
+            IF UNLOOP EXIT THEN
+            DROP
+        ELSE
+            DROP
+        THEN
+    LOOP
+    0 _PEN-KEY-AT _PEN-G @ _PEN-G-FEED + 2@
+    S" its script holds no row of this operation" _PEN-REFUSE-NAMED -1 ;
+
+\ Whether operation OPERATION has a term over the binding A U.
+: _PEN-TERM-OVER?  ( a u operation -- flag )
+    _PEN-Q-OP !
+    _PEN-SCOPE-ROWS RTAB-COUNT@ 0 ?DO
+        I _PEN-SCOPE-NOTE@
+        DUP _PEN-C-OPERATION + @ _PEN-Q-OP @ = IF
+            _PEN-C-BINDING + 2@ 2OVER STR-STR= IF 2DROP -1 UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    2DROP 0 ;
+
+\ Resolves trigger _PEN-G: its feed is an observation its script holds,
+\ narrowed by scope with a term over the binding the trigger follows;
+\ the policy then holds a Triggers row for each of its kinds.
+: _PEN-TRIGGER!  ( -- )
+    _PEN-T-TRIGGER _PEN-TABLE ! _PEN-G @ _PEN-G-ROW + @ _PEN-INDEX !
+    _PEN-FEED-ROW DUP 0< IF DROP EXIT THEN _PEN-G-OP !
+    _PEN-G-OP @ _PEN-OP@ _PEN-O-EFFECTS + @ CAP-E-OBSERVE <> IF
+        0 _PEN-KEY-AT _PEN-G @ _PEN-G-FEED + 2@
+        S" a feed is an observation, and its script's row of this operation is not"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-G-OP @ _PEN-REACH @ 1 = IF
+        2 _PEN-KEY-AT _PEN-G @ _PEN-G-BINDING + 2@
+        S" its feed's row reaches whatever its owner allows, with no term over this binding"
+        _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-G @ _PEN-G-BINDING + 2@ _PEN-G-OP @ _PEN-TERM-OVER? 0= IF
+        2 _PEN-KEY-AT _PEN-G @ _PEN-G-BINDING + 2@
+        S" its feed's row has no term over this binding" _PEN-REFUSE-NAMED EXIT
+    THEN
+    _PEN-G @ _PEN-G-FIRST + @ DUP _PEN-G @ _PEN-G-KINDS + @ + SWAP ?DO
+        _PEN-TRIGGER-ROWS 8 RTAB-RESERVE IF PENROLL-S-NOMEM _PEN-FAIL UNLOOP EXIT THEN
+        _PEN-G @ _PEN-G-SCRIPT + @ _PEN-G-OP @ _PEN-G @ _PEN-G-BINDING + 2@ I _PEN-KIND@ 2@
+        _PEN-POLICY-B PPB-TRIGGER+ NIP IF PENROLL-S-NOMEM _PEN-FAIL UNLOOP EXIT THEN
+        _PEN-G @ _PEN-G-ROW + @
+        _PEN-TRIGGER-ROWS RTAB-COUNT@ _PEN-TRIGGER-ROWS 8 RTAB-INSERT !
+    LOOP ;
+
+\ Resolves every trigger.
+: _PEN-TRIGGERS!  ( -- )
+    _PEN-TRIGGERS RTAB-COUNT@ 0 ?DO
+        I _PEN-TRIGGER@ _PEN-G ! _PEN-TRIGGER!
+        _PEN-STATUS @ IF UNLOOP EXIT THEN
+    LOOP ;
+
+\ Whether the policy read names the script runner as a source of
+\ scheduled work; and as the handler of practice.script.run.
+: _PEN-RUNNER-SOURCE?  ( -- flag )
+    PPOL-SOURCES _PEN-POLICY @ PPOL-COUNT 0 ?DO
+        I PPOL-SOURCES _PEN-POLICY @ PPOL-ENTRY PPOL-SOURCE.COMPONENT _PEN-POLICY @ PPOL-STR
+        PSCRIPT-RUNNER$ STR-STR= IF -1 UNLOOP EXIT THEN
+    LOOP
+    0 ;
+
+: _PEN-RUNNER-HANDLER?  ( -- flag )
+    PPOL-HANDLERS _PEN-POLICY @ PPOL-COUNT 0 ?DO
+        I PPOL-HANDLERS _PEN-POLICY @ PPOL-ENTRY
+        DUP PPOL-HANDLER.ACTION @ SACT-SCRIPT-RUN = IF
+            PPOL-HANDLER.COMPONENT _PEN-POLICY @ PPOL-STR PSCRIPT-RUNNER$ STR-STR=
+            UNLOOP EXIT
+        THEN
+        DROP
+    LOOP
+    0 ;
+
+\ Refuses the description's first script row, saying what its scripts
+\ need of the runner, named by its component id.
+: _PEN-RUNNER-REFUSE  ( what-a what-u -- )
+    _PEN-T-SCRIPT _PEN-TABLE ! 0 _PEN-INDEX ! 0 _PEN-KEY-U !
+    >R >R PSCRIPT-RUNNER$ R> R> _PEN-REFUSE-NAMED ;
+
+\ Whether a description with scripts names the script runner as a
+\ resident, as a source of scheduled work and as the handler of
+\ practice.script.run, which together run its scripts; else the refusal
+\ names the first script's row.
+: _PEN-RUNNER?  ( -- ok? )
+    PPOL-SCRIPTS _PEN-POLICY @ PPOL-COUNT 0= IF -1 EXIT THEN
+    PSCRIPT-RUNNER$ _PEN-MANIFEST @ PMAN-RESIDENT? NIP 0= IF
+        S" scripts need their runner as a resident in [[practice.resident]]"
+        _PEN-RUNNER-REFUSE 0 EXIT
+    THEN
+    _PEN-RUNNER-SOURCE? 0= IF
+        S" scripts need their runner as a source in [practice.dispatch] sources"
+        _PEN-RUNNER-REFUSE 0 EXIT
+    THEN
+    _PEN-RUNNER-HANDLER? 0= IF
+        S" scripts need their runner as the handler of practice.script.run"
+        _PEN-RUNNER-REFUSE 0 EXIT
+    THEN
+    -1 ;
+
 CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
 : _PEN-TRIAL-REF  ( -- ref ) _PEN-TRIAL-REF-RAW 7 + -8 AND ;
 
@@ -1387,13 +1899,16 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
 \ manifest, in _PEN-POLICY and _PEN-MANIFEST, and the binding record, with
 \ a placeholder locator for each bound resource until its owner realizes
 \ it, in _PEN-TRIAL: 0 when the description binds nothing, though the
-\ Practice's default readers and writers are checked even then.  Then
-\ every lens's binding and every seed's import.  A refusal frees what
-\ was built.
+\ Practice's default readers and writers are checked even then.  The
+\ scripts operation rows name as holders, and the triggers, are resolved
+\ first.  Then every lens's binding, every seed's import, and the runner
+\ a description with scripts needs.  A refusal frees what was built.
 : _PEN-CHECK  ( -- status )
     0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-TRIAL ! 0 _PEN-BINDINGS !
     _PEN-STATUS @ ?DUP IF EXIT THEN
     _PEN-REACHES? 0= IF _PEN-STATUS @ EXIT THEN
+    _PEN-HOLDINGS! _PEN-STATUS @ ?DUP IF EXIT THEN
+    _PEN-TRIGGERS! _PEN-STATUS @ ?DUP IF EXIT THEN
     _PEN-POLICY-B PPB-BUILD ?DUP IF
         NIP NIP PPOL-S-NOMEM = IF
             PENROLL-S-NOMEM
@@ -1427,6 +1942,7 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
     _PEN-LENS-BINDINGS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
     _PEN-TERM-BINDINGS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
     _PEN-IMPORTS? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
+    _PEN-RUNNER? 0= IF _PEN-STATUS @ _PEN-UNCHECK EXIT THEN
     PENROLL-S-OK ;
 
 \ Builds the binding record to write, into _PEN-BINDINGS, 0 when the
@@ -1456,7 +1972,7 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
 \ Starts reading DESC: empty builders and notes, then the walk.
 : _PEN-BEGIN  ( desc-a desc-u -- )
     _PEN-DESC-U ! _PEN-DESC-A !
-    0 _PEN-STATUS ! 0 _PEN-WHY-U !
+    0 _PEN-STATUS ! _PEN-WHY _PEN-BUF-CLEAR _PEN-FATES _PEN-BUF-CLEAR
     _PEN-T-NONE _PEN-TABLE ! -1 _PEN-INDEX ! 0 _PEN-KEY-U ! 0 _PEN-SEEN !
     _PEN-ROWS-RAW _PEN-T-END CELLS 0 FILL
     _PEN-POLICY-B PPB-INIT _PEN-MANIFEST-B PMB-INIT _PEN-BINDINGS-B PBB-INIT
@@ -1464,6 +1980,9 @@ CREATE _PEN-TRIAL-REF-RAW RREF-SIZE 7 + ALLOT
     _PEN-ORIGINS PBND-ROLES 1+ RTAB-SIZE * 0 FILL
     _PEN-PENDING RTAB-SIZE 0 FILL
     _PEN-REACHES RTAB-SIZE 0 FILL _PEN-SCOPE-ROWS RTAB-SIZE 0 FILL
+    _PEN-OPS RTAB-SIZE 0 FILL _PEN-SCRIPT-NAMES RTAB-SIZE 0 FILL
+    _PEN-HOLDINGS RTAB-SIZE 0 FILL _PEN-TRIGGERS RTAB-SIZE 0 FILL
+    _PEN-KINDS RTAB-SIZE 0 FILL _PEN-TRIGGER-ROWS RTAB-SIZE 0 FILL
     0 _PEN-ARENA ! 0 _PEN-ARENA-AT !
     0 _PEN-POLICY ! 0 _PEN-MANIFEST ! 0 _PEN-TRIAL ! 0 _PEN-BINDINGS !
     TOML-ABORT-ON-ERROR @ >R 0 TOML-ABORT-ON-ERROR !
@@ -1480,7 +1999,10 @@ VARIABLE _PEN-BOUND           \ the set of the bound places enrollment took
     _PEN-MEMBERS _PEN-MEMBER-SIZE RTAB-FREE _PEN-LENSES _PEN-LENS-SIZE RTAB-FREE
     PBND-ROLES 1+ 0 DO I _PEN-ORIGIN _PEN-ORIGIN-SIZE RTAB-FREE LOOP
     _PEN-PENDING _PEN-PENDING-SIZE RTAB-FREE
-    _PEN-REACHES 8 RTAB-FREE _PEN-SCOPE-ROWS 8 RTAB-FREE
+    _PEN-REACHES 8 RTAB-FREE _PEN-SCOPE-ROWS _PEN-SCOPE-NOTE RTAB-FREE
+    _PEN-OPS _PEN-OP-SIZE RTAB-FREE _PEN-SCRIPT-NAMES 16 RTAB-FREE
+    _PEN-HOLDINGS _PEN-HOLDING-SIZE RTAB-FREE _PEN-TRIGGERS _PEN-TRIGGER-SIZE RTAB-FREE
+    _PEN-KINDS 16 RTAB-FREE _PEN-TRIGGER-ROWS 8 RTAB-FREE
     _PEN-ARENA @ ?DUP IF FREE THEN 0 _PEN-ARENA !
     _PEN-TRIAL @ PBND-FREE 0 _PEN-TRIAL !
     _PEN-BOUND @ ?DUP IF PLSET-FREE THEN 0 _PEN-BOUND ! ;
@@ -1874,6 +2396,68 @@ VARIABLE _PEN-C-OLD
     LOOP
     0 ;
 
+\ What a write does to the Practice's scripts.  Enrollment and the update
+\ compare the description's scripts by name with the policy the head
+\ pinned, so the outcome says which scripts are new, which ask for the
+\ person's approval again and which the description dropped.  The
+\ approval itself follows from the policy, and the script runner keeps
+\ each script's cursors and runs, so a write keeps nothing else for
+\ them.
+
+VARIABLE _PEN-FATE-OLD        \ the policy the head pinned, or 0
+
+\ Says that the script NAME is WORD: new, changed or dropped.
+: _PEN-FATE+  ( name-a name-u word-a word-u -- )
+    _PEN-FATES _PEN-BUF$ NIP IF S" , " _PEN-FATES _PEN-BUF+ THEN
+    2SWAP _PEN-FATES _PEN-BUF+ S"  " _PEN-FATES _PEN-BUF+ _PEN-FATES _PEN-BUF+ ;
+
+\ Says what the policy the description read makes of the Practice's
+\ scripts beside the policy _PEN-FATE-OLD, or beside none for 0: each
+\ script of the description that the old policy lacks by name is new,
+\ each that asks for another approval is changed, and each of the old
+\ policy's that the description lacks is dropped.
+: _PEN-FATES!  ( -- status )
+    PPOL-SCRIPTS _PEN-POLICY @ PPOL-COUNT 0 ?DO
+        I PPOL-SCRIPTS _PEN-POLICY @ PPOL-ENTRY PPOL-SCRIPT.NAME _PEN-POLICY @ PPOL-STR
+        _PEN-FATE-OLD @ IF 2DUP _PEN-FATE-OLD @ PPOL-SCRIPT-FIND ELSE -1 THEN
+        DUP 0< IF
+            DROP S" new" _PEN-FATE+
+        ELSE
+            I _PEN-POLICY @ ROT _PEN-FATE-OLD @ PPOL-SCRIPTS-SAME? IF
+                2DROP
+            ELSE
+                S" changed" _PEN-FATE+
+            THEN
+        THEN
+    LOOP
+    _PEN-FATE-OLD @ IF
+        PPOL-SCRIPTS _PEN-FATE-OLD @ PPOL-COUNT 0 ?DO
+            I PPOL-SCRIPTS _PEN-FATE-OLD @ PPOL-ENTRY PPOL-SCRIPT.NAME _PEN-FATE-OLD @ PPOL-STR
+            2DUP _PEN-POLICY @ PPOL-SCRIPT-FIND 0< IF S" dropped" _PEN-FATE+ ELSE 2DROP THEN
+        LOOP
+    THEN
+    _PEN-STATUS @ ;
+
+\ The policy the loaded head _PEN-OLD pins, loaded into _PEN-ACCEPTED, as
+\ _PEN-FATE-OLD; 0 when no slot holds a record the code reads under the
+\ head's pin, as when the record's format is older than the code's.
+: _PEN-LOAD-POLICY  ( -- status )
+    0 _PEN-FATE-OLD !
+    _PEN-HOME @ _PEN-ACCEPTED PPOLVFS-INIT IF PENROLL-S-IO EXIT THEN
+    _PEN-OLD PHEAD.GRANT-ROOT _PEN-ACCEPTED PRECVFS-LOAD CASE
+        PRECVFS-S-OK OF
+            _PEN-ACCEPTED PRECVFS-RECORD _PEN-FATE-OLD ! PENROLL-S-OK
+        ENDOF
+        PRECVFS-S-NOMEM OF _PEN-ACCEPTED PRECVFS-CLOSE PENROLL-S-NOMEM ENDOF
+        >R _PEN-ACCEPTED PRECVFS-CLOSE PENROLL-S-OK R>
+    ENDCASE ;
+
+\ Says what an update does to the Practice's scripts.
+: _PEN-UPDATE-FATES  ( -- status )
+    _PEN-LOAD-POLICY ?DUP IF EXIT THEN
+    _PEN-FATES!
+    _PEN-FATE-OLD @ IF _PEN-ACCEPTED PRECVFS-CLOSE 0 _PEN-FATE-OLD ! THEN ;
+
 \ Brings the loaded head _PEN-OLD's Practice to the description: compares
 \ the bindings, takes the places and realizes the new resources, then
 \ writes nothing when the head pins what the description makes, and
@@ -1889,18 +2473,21 @@ VARIABLE _PEN-C-OLD
     THEN
     _PEN-FINAL ?DUP IF EXIT THEN
     _PEN-PINNED? IF PENROLL-S-CURRENT EXIT THEN
+    _PEN-UPDATE-FATES ?DUP IF EXIT THEN
     _PEN-WRITE-UPDATE ;
 
 \ Writes the Practice DESC describes into SET's home when that home is
-\ there and holds no head slot.
+\ there and holds no head slot.  Every script it names is new.
 : PRACTICE-ENROLL  ( desc-a desc-u set -- status )
     0 _PEN-DONE !
     _PEN-HOME! 0= IF 2DROP PENROLL-S-NO-HOME EXIT THEN
     _PEN-HOME @ PHEADVFS-HELD? IF 2DROP PENROLL-S-HELD EXIT THEN
     2DUP _PEN-DIGEST
     _PEN-BEGIN _PEN-CHECK ?DUP IF _PEN-END EXIT THEN
-    _PEN-WRITE-NEW _PEN-FREE-RECORDS _PEN-END
-    DUP 0= IF _PEN-ENROLLED _PEN-DONE ! THEN ;
+    0 _PEN-FATE-OLD ! _PEN-FATES!
+    ?DUP 0= IF _PEN-WRITE-NEW THEN
+    _PEN-FREE-RECORDS _PEN-END
+    DUP 0= IF _PEN-ENROLLED _PEN-DONE ! ELSE _PEN-FATES _PEN-BUF-CLEAR THEN ;
 
 \ Brings the Practice SET's home holds to DESC: nothing when the head
 \ pins DESC's digest and the records DESC reads into, else a new
@@ -1921,7 +2508,7 @@ VARIABLE _PEN-C-OLD
     2DUP _PEN-DIGEST
     _PEN-BEGIN _PEN-CHECK ?DUP IF _PEN-END EXIT THEN
     _PEN-UPDATE _PEN-FREE-RECORDS _PEN-END
-    DUP 0= IF _PEN-UPDATED _PEN-DONE ! THEN ;
+    DUP 0= IF _PEN-UPDATED _PEN-DONE ! ELSE _PEN-FATES _PEN-BUF-CLEAR THEN ;
 
 \ =====================================================================
 \  The outcome line
@@ -1946,12 +2533,14 @@ VARIABLE _PEN-C-OLD
         >R S" an unknown status" R>
     ENDCASE ;
 
-\ Prints one line: PRACTICE ENROLLED, PRACTICE UPDATED or PRACTICE
-\ CURRENT, or PRACTICE REFUSED and why.
+\ Prints one line: PRACTICE ENROLLED or PRACTICE UPDATED, followed by
+\ scripts: and what the write did to them when it did any of that
+\ (PENROLL-SCRIPTS$), PRACTICE CURRENT, or PRACTICE REFUSED and why.
 : PENROLL-REPORT  ( status -- )
     ." PRACTICE "
     DUP PENROLL-S-OK = IF
-        DROP _PEN-DONE @ _PEN-UPDATED = IF ." UPDATED" ELSE ." ENROLLED" THEN CR EXIT
+        DROP _PEN-DONE @ _PEN-UPDATED = IF ." UPDATED" ELSE ." ENROLLED" THEN
+        PENROLL-SCRIPTS$ DUP IF ."  scripts: " _PEN-TYPE ELSE 2DROP THEN CR EXIT
     THEN
     DUP PENROLL-S-CURRENT = IF DROP ." CURRENT" CR EXIT THEN
     ." REFUSED " _PEN-STATUS$ _PEN-TYPE CR ;

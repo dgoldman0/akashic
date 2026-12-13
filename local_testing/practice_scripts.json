@@ -1,0 +1,8 @@
+{
+  "org.akashic.script.devtools.done": {
+    "module": "scripts/devtools/done.f",
+    "versions": {
+      "1": "d192b75232f47b27a77c1e49a1235e609aa57d16c82dac931668029d39d505c6"
+    }
+  }
+}

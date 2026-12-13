@@ -2786,15 +2786,19 @@ def build(
     # volume of its own, and each file and folder it added comes onto this
     # one, parents before what they hold.
     practice_outcome = None
+    practice_scripts = ""
     if profile.practice is not None:
         from .enroll import realize_modules
+        from .scripts import held
 
         realize = realize_modules((*modules, *later_modules))
+        scripts = held((*modules, *later_modules))
     if profile.practice is not None and not user_volume:
         from .enroll import enroll
 
-        practice_outcome, enrolled = enroll(
-            profile.practice, system_volume=system_volume, realize=realize
+        practice_outcome, enrolled, practice_scripts = enroll(
+            profile.practice, system_volume=system_volume, realize=realize,
+            scripts=scripts,
         )
         for file_name, (content, file_type, file_flags) in enrolled.items():
             folder, _slash, leaf = file_name.rpartition("/")
@@ -2857,9 +2861,9 @@ def build(
         from .enroll import enroll
 
         try:
-            practice_outcome, _ = enroll(
+            practice_outcome, _, practice_scripts = enroll(
                 profile.practice, user_volume=user_path, update=kept_user,
-                system_volume=system_volume, realize=realize,
+                system_volume=system_volume, realize=realize, scripts=scripts,
             )
         except BaseException:
             if not kept_user:
@@ -2951,6 +2955,7 @@ def build(
         + (
             f"\n  Practice: {practice_outcome.lower()}"
             + (" on the user volume" if user_volume else " on the boot volume")
+            + (f"; scripts: {practice_scripts}" if practice_scripts else "")
             if practice_outcome is not None
             else ""
         )

@@ -34,6 +34,17 @@ nothing, refuses a description that binds a resource; and that an update
 keeps the locator of a binding the Practice holds, so its seed runs once,
 realizes a new one, drops one the description dropped, and refuses a name
 whose owner, kind or folder changed, naming both of its definitions.
+
+Scripts run on the suite's test code ids, org.test.script and
+org.test.versioned, whose step word the prelude registers
+(runtime/practice-script.f).  The suite checks that scripts, their
+triggers and the operation rows that name them read into the policy, the
+version each code id registered among them, whatever the order of the
+rows; that the reader refuses each key, budget, name, code, trigger and
+holder it does not take, a description with scripts that lacks their
+runner among them, and names it; and that enrollment and the update say
+which scripts a write made new, changed or dropped, comparing by name with
+the policy the head pinned, and nothing for a label or an unchanged script.
 """
 
 from __future__ import annotations
@@ -114,7 +125,7 @@ T-RZ-COMPONENT$ ' T-REALIZE PREALIZE-REGISTER
     RP @ PPOL-FREE 0 RP ! RM @ PMAN-FREE 0 RM ! RB @ PBND-FREE 0 RB ! ;
 : T-TAKE  ( a u -- status ) T-FREE PENROLL-READ >R RB ! RM ! RP ! R> ;
 : T-COUNTS  ( -- )
-    8 0 DO I RP @ PPOL-COUNT . LOOP 2 0 DO I RM @ PMAN-COUNT . LOOP CR ;
+    10 0 DO I RP @ PPOL-COUNT . LOOP 2 0 DO I RM @ PMAN-COUNT . LOOP CR ;
 \ The numbers of the preset SELECTOR names in RP, as its profile holds them.
 : T-NUMBERS  ( selector -- )
     RP @ PPOL-PRESET-FIND RP @ PF PPOL-PRESET>PROFILE
@@ -184,6 +195,33 @@ T-HOMESET-NEW CONSTANT T-HOMESET
 : T-SPOIL  ( a u -- ) S" spoilt" TBUF SWAP MOVE 6 TLEN ! T-PUT-AT ;
 \ A description the reader refuses, kept where SHA3-256 reads it.
 : T-BAD$  ( -- a u ) S" [practise]" ;
+\ The scripts' code: a step that answers nothing, registered as a
+\ script's module registers its step, under two code ids.
+: T-STEP  ( input -- output status ) DROP 0 0 ;
+: T-CODE$  ( -- a u ) S" org.test.script" ;
+: T-VERSIONED$  ( -- a u ) S" org.test.versioned" ;
+T-CODE$ 1 ' T-STEP PSCRIPT-REGISTER
+T-VERSIONED$ 1 ' T-STEP PSCRIPT-REGISTER
+\ Each script of RP: name, version, flags; each trigger: script,
+\ operation, binding and kind; each member: kind, holder, operation.
+: T-SCRIPTS  ( -- )
+    PPOL-SCRIPTS RP @ PPOL-COUNT 0 ?DO
+        I PPOL-SCRIPTS RP @ PPOL-ENTRY DUP PPOL-SCRIPT.NAME RP @ PPOL-STR TYPE SPACE
+        DUP PPOL-SCRIPT.VERSION @ . PPOL-SCRIPT.FLAGS @ .
+    LOOP CR ;
+: T-TRIGGERS  ( -- )
+    PPOL-TRIGGERS RP @ PPOL-COUNT 0 ?DO
+        I PPOL-TRIGGERS RP @ PPOL-ENTRY DUP PPOL-TRIGGER.SCRIPT @ .
+        DUP PPOL-TRIGGER.OPERATION @ . DUP PPOL-TRIGGER.BINDING RP @ PPOL-STR TYPE SPACE
+        PPOL-TRIGGER.KIND RP @ PPOL-STR TYPE SPACE
+    LOOP CR ;
+: T-MEMBERS  ( -- )
+    PPOL-MEMBERS RP @ PPOL-COUNT 0 ?DO
+        I PPOL-MEMBERS RP @ PPOL-ENTRY DUP PPOL-MEMBER.KIND @ .
+        DUP PPOL-MEMBER.HOLDER @ . PPOL-MEMBER.OPERATION @ .
+    LOOP CR ;
+\ What the last write did to the scripts, or - for nothing.
+: T-FATES  ( -- ) PENROLL-SCRIPTS$ DUP IF TYPE ELSE 2DROP ." -" THEN CR ;
 """
 
 SUITE = NativeForth(("runtime/practice-enroll.f",),
@@ -257,8 +295,9 @@ def test_the_development_description_reads_into_its_records(forth):
         "AAP-PRESET-CHAT-ONLY T-NUMBERS AAP-PRESET-PRACTICE-ASSIST T-NUMBERS T-FREE",
     ])
     # Operations, presets, members, lends, publishers, sources, handlers,
-    # scopes; then residents and lenses.
-    assert rows[0].split() == ["0", "26", "4", "60", "2", "1", "1", "1", "0", "2", "0"]
+    # scopes, scripts and triggers; then residents and lenses.
+    assert rows[0].split() == [
+        "0", "26", "4", "60", "2", "1", "1", "1", "0", "0", "0", "2", "0"]
     assert rows[1] == "org.akashic.agent"
     assert rows[2] == "Practice read only"
     assert rows[3].split() == ["-1", "15", "-1", "1"]
@@ -278,7 +317,7 @@ def test_a_small_description_and_its_escapes(forth):
         "AAP-PRESET-PRACTICE-READ RP @ PPOL-PRESET-FIND PPOL-PRESET.LABEL RP @ PPOL-STR TYPE CR",
         "AAP-PRESET-PRACTICE-READ T-NUMBERS T-FREE",
     ])
-    assert rows[0].split() == ["0", "1", "1", "1", "0", "0", "0", "0", "0", "0", "0"]
+    assert rows[0].split() == ["0", "1", "1", "1"] + ["0"] * 9
     assert rows[1] == 'Read "this" \xc3\xa9'
     assert rows[2].split() == ["4", "1024", "60000", "0", "2048", "2", "4096"]
 
@@ -369,9 +408,10 @@ def test_the_reader_names_what_it_refuses(forth, text, said):
         # A destructive effect, which no policy may hold.
         (PRESET + OPERATION.replace('["observe"]', '["destructive"]'),
          "practice.operation[0]: the policy's checks refuse it"),
-        # The same operation twice.
+        # The same operation twice for one preset.
         (PRESET + OPERATION + OPERATION,
-         "practice.operation[1]: the policy's checks refuse it"),
+         "practice.operation[1].presets: the preset holds this operation in another row "
+         "'practice-read'"),
         # A preset with history items but no chat history.
         (PRESET.replace('["chat-history", "context-observe"]', '["context-observe"]'),
          "practice.preset[0]: the policy's checks refuse it"),
@@ -417,7 +457,7 @@ def test_entry_and_offered_lenses_become_the_manifests_lenses(forth):
         "T-LENSES",
         "PMAN-LENS-F-ENTRY . PMAN-LENS-F-OFFER . CR T-FREE",
     ])
-    assert rows[0].split() == ["0"] * 10 + ["3"]
+    assert rows[0].split() == ["0"] * 12 + ["3"]
     assert rows[1:4] == ["org.akashic.pad 3", "org.akashic.streams 2", "org.akashic.agent 3"]
     assert rows[4].split() == ["1", "2"]
 
@@ -946,6 +986,21 @@ def test_an_update_keeps_what_the_practice_binds(forth):
 # by its collection to work with the keys of that collection's exact state,
 # and by its item to site.
 SCOPED = """
+[[practice.preset]]
+selector = "practice-assist"
+id = "desk.assist"
+label = "Assist"
+flags = ["chat-history", "context-observe", "review-changes"]
+effects = ["observe", "navigate"]
+disposition = "commit"
+history-items = 4
+history-bytes = 1024
+time-ms = 60000
+memory = "any"
+tokens = 2048
+tools = 2
+disclosure = 4096
+
 [[practice.binding]]
 name = "work"
 label = "Work"
@@ -965,6 +1020,7 @@ component = "org.akashic.pad"
 operation = "pad.document.open"
 effects = ["navigate"]
 result = "locator"
+presets = ["practice-assist"]
 
 [[practice.operation.scope]]
 key = "value"
@@ -975,6 +1031,7 @@ component = "org.test.reader"
 operation = "test.read"
 effects = ["observe"]
 result = "any"
+presets = ["practice-assist"]
 
 [[practice.operation.scope]]
 key = "collection"
@@ -1001,8 +1058,9 @@ def test_an_operation_is_narrowed_to_the_bindings_its_terms_name(forth):
           "PPOL-SCOPE.DIGEST RP @ PPOL-STR DUP . TYPE CR" for i in range(4)],
         "T-FREE",
     ])
-    # Operations 2, members 0, scopes 4; the binding record holds the places.
-    assert rows[0].split() == ["0", "2", "0", "0", "0", "0", "0", "0", "4", "0", "0"]
+    # Operations 2, a preset that includes both, scopes 4; the binding
+    # record holds the places.
+    assert rows[0].split() == ["0", "2", "1", "2", "0", "0", "0", "0", "4", "0", "0", "0", "0"]
     assert rows[1].split() == ["0", "0", "1"]
     assert rows[2].split() == ["0", "value", "work", "0", "0"]
     assert rows[3].split() == ["0", "value", "site", "0", "0"]
@@ -1045,3 +1103,291 @@ def test_an_operation_is_narrowed_to_the_bindings_its_terms_name(forth):
 )
 def test_the_reader_names_the_term_it_refuses(forth, text, said):
     assert read(forth, text) == f"{REFUSED} {said}"
+
+
+# The script runner as a resident, a source of scheduled work and the
+# handler of practice.script.run, which a Practice with scripts names.
+RUNNER = """
+[[practice.resident]]
+component = "org.akashic.practice.scripts"
+roles = ["notice"]
+
+[practice.dispatch]
+sources = ["org.akashic.practice.scripts"]
+
+[[practice.dispatch.handler]]
+action = "practice.script.run"
+component = "org.akashic.practice.scripts"
+"""
+
+# Two scripts over two places of the suite's RAM volume.  File follows the
+# inbox's feed for added and removed members and creates notes; Tidy
+# creates notes and reads them through the row Practice read holds too.
+# The operation rows come before the scripts they name.
+SCRIPTS = with_practice(RUNNER + """
+[[practice.binding]]
+name = "inbox"
+label = "Inbox"
+volume = "tv"
+folder = "/inbox"
+access = "writable"
+
+[[practice.binding]]
+name = "notes"
+label = "Notes"
+volume = "tv"
+folder = "/notes"
+access = "writable"
+""" + PRESET + """
+[[practice.operation]]
+component = "org.test.owner"
+operation = "test.inbox.changes"
+effects = ["observe"]
+result = "any"
+scripts = ["file"]
+
+[[practice.operation.scope]]
+key = "place"
+bindings = ["inbox"]
+
+[[practice.operation]]
+component = "org.test.owner"
+operation = "test.note.create"
+effects = ["mutate", "persist"]
+result = "any"
+scripts = ["file", "tidy"]
+
+[[practice.operation.scope]]
+key = "place"
+bindings = ["notes"]
+
+[[practice.operation]]
+component = "org.test.owner"
+operation = "test.note.read"
+effects = ["observe"]
+result = "any"
+presets = ["practice-read"]
+scripts = ["tidy"]
+scope = "any"
+
+[[practice.script]]
+name = "file"
+label = "File new captures"
+engine = "native"
+code = "org.test.script"
+steps = 4
+calls = 3
+changes = 1
+time-ms = 60000
+disclosure = 65536
+backlog = 16
+
+[[practice.script.trigger]]
+feed = "test.inbox.changes"
+component = "org.test.owner"
+binding = "inbox"
+kinds = ["added", "removed"]
+
+[[practice.script]]
+name = "tidy"
+label = "Tidy the notes"
+engine = "native"
+code = "org.test.script"
+steps = 2
+calls = 1
+changes = 1
+time-ms = 1000
+disclosure = 4096
+backlog = 4
+run-now = true
+""")
+
+TRIGGER = """
+[[practice.script.trigger]]
+feed = "test.inbox.changes"
+component = "org.test.owner"
+binding = "inbox"
+kinds = ["added", "removed"]
+"""
+
+
+def test_scripts_read_into_the_policy(forth):
+    """Each script takes the version its code id registered; each
+    operation row's scripts hold it, after the presets that include it;
+    each trigger is a row of the policy for each of its kinds."""
+
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("SCR", SCRIPTS).splitlines(),
+        "SCR SCR-u T-TAKE . T-COUNTS",
+        "T-SCRIPTS T-TRIGGERS T-MEMBERS",
+        "S\" org.akashic.practice.scripts\" RM @ PMAN-RESIDENT? . . CR",
+        "PPOL-HOLDER-PRESET . PPOL-HOLDER-SCRIPT . AAP-PRESET-PRACTICE-READ . CR T-FREE",
+    ])
+    # 3 operations, 1 preset, 5 members, 1 source, 1 handler, 2 scope rows,
+    # 2 scripts and 2 trigger rows; 1 resident.
+    assert rows[0].split() == ["0", "3", "1", "5", "0", "0", "1", "1", "2", "2", "2", "1", "0"]
+    assert rows[1].split() == ["file", "1", "0", "tidy", "1", "1"]
+    assert rows[2].split() == ["0", "0", "inbox", "added", "0", "0", "inbox", "removed"]
+    assert rows[4].split()[0] == "-1"
+    preset, script, read = (int(n) for n in rows[5].split())
+    assert [int(n) for n in rows[3].split()] == [
+        preset, read, 2, script, 0, 0, script, 0, 1, script, 1, 1, script, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (SCRIPTS.replace("steps = 4\n", ""), "practice.script[0].steps: missing"),
+        (SCRIPTS.replace("backlog = 4\n", ""), "practice.script[1].backlog: missing"),
+        (SCRIPTS.replace("steps = 4", "steps = 0"),
+         "practice.script[0].steps: 0 is not a budget: a positive whole number"),
+        (SCRIPTS.replace("time-ms = 1000", 'time-ms = "any"'),
+         "practice.script[1].time-ms: a whole number is needed"),
+        (SCRIPTS.replace("run-now = true", 'run-now = "yes"'),
+         "practice.script[1].run-now: true or false is needed"),
+        (SCRIPTS.replace('engine = "native"', 'engine = "sandbox"', 1),
+         "practice.script[0].engine: not an engine: native 'sandbox'"),
+        (SCRIPTS.replace('code = "org.test.script"', 'code = "org.test.unknown"', 1),
+         "practice.script[0].code: no module of this image registers this script's code "
+         "'org.test.unknown'"),
+        (SCRIPTS.replace('name = "file"', 'name = "File"'),
+         "practice.script[0].name: not a script's name: lowercase letters, digits, '-', '.' "
+         "and '_' 'File'"),
+        (SCRIPTS.replace('name = "tidy"', 'name = "file"'),
+         "practice.script[1].name: the Practice has a script of this name 'file'"),
+        (SCRIPTS.replace("backlog = 16", "backlog = 16\nqueue = 3"),
+         "practice.script[0].queue: not a key of this table"),
+        # Triggers.
+        (with_practice('[[practice.script.trigger]]\nfeed = "f"\ncomponent = "c"\n'
+                       'binding = "b"\nkinds = ["k"]\n'),
+         "practice.script.trigger[0]: a trigger belongs to the [[practice.script]] row "
+         "before it"),
+        (SCRIPTS.replace('binding = "inbox"', 'binding = "Inbox"'),
+         "practice.script.trigger[0].binding: not a binding's name: lowercase letters, "
+         "digits, '-', '.' and '_' 'Inbox'"),
+        (SCRIPTS.replace('kinds = ["added", "removed"]', "kinds = []"),
+         "practice.script.trigger[0].kinds: a trigger names at least one kind of change"),
+        (SCRIPTS.replace('kinds = ["added", "removed"]', 'kinds = ["added", "added"]'),
+         "practice.script.trigger[0].kinds: named twice 'added'"),
+        (SCRIPTS.replace('kinds = ["added", "removed"]', 'kinds = ["Added"]'),
+         "practice.script.trigger[0].kinds: not a kind of change: lowercase letters, "
+         "digits, '-', '.' and '_' 'Added'"),
+        (SCRIPTS.replace('kinds = ["added", "removed"]\n', 'kinds = ["added"]\n' + TRIGGER),
+         "practice.script.trigger[1]: its script follows this feed over this binding in "
+         "another trigger"),
+        (SCRIPTS.replace('feed = "test.inbox.changes"', 'feed = "test.note.read"'),
+         "practice.script.trigger[0].feed: its script holds no row of this operation "
+         "'test.note.read'"),
+        (SCRIPTS.replace('component = "org.test.owner"\nbinding', 'component = "org.test.other"\nbinding'),
+         "practice.script.trigger[0].feed: its script holds no row of this operation "
+         "'test.inbox.changes'"),
+        (SCRIPTS.replace('feed = "test.inbox.changes"', 'feed = "test.note.create"'),
+         "practice.script.trigger[0].feed: a feed is an observation, and its script's row "
+         "of this operation is not 'test.note.create'"),
+        (SCRIPTS.replace('scripts = ["file"]\n\n[[practice.operation.scope]]\nkey = "place"\n'
+                         'bindings = ["inbox"]\n', 'scripts = ["file"]\nscope = "any"\n'),
+         "practice.script.trigger[0].binding: its feed's row reaches whatever its owner "
+         "allows, with no term over this binding 'inbox'"),
+        (SCRIPTS.replace('binding = "inbox"', 'binding = "notes"'),
+         "practice.script.trigger[0].binding: its feed's row has no term over this binding "
+         "'notes'"),
+        # The scripts operation rows name.
+        (SCRIPTS.replace('scripts = ["file", "tidy"]', 'scripts = ["file", "sweep"]'),
+         "practice.operation[1].scripts: not a script of this Practice 'sweep'"),
+        (SCRIPTS.replace('scripts = ["file"]', 'scripts = ["File"]'),
+         "practice.operation[0].scripts: not a script's name: lowercase letters, digits, "
+         "'-', '.' and '_' 'File'"),
+        (SCRIPTS.replace('scripts = ["file", "tidy"]', 'scripts = ["file", "file"]'),
+         "practice.operation[1].scripts: named twice 'file'"),
+        (SCRIPTS.replace('effects = ["mutate", "persist"]', 'effects = ["navigate"]'),
+         "practice.operation[1].scripts: a script's operations never navigate, and this "
+         "one does 'file'"),
+        (SCRIPTS.replace("[[practice.script]]\nname = \"file\"",
+                         '[[practice.operation]]\ncomponent = "org.test.owner"\n'
+                         'operation = "test.inbox.changes"\neffects = ["observe"]\n'
+                         'result = "any"\nscripts = ["file"]\nscope = "any"\n\n'
+                         "[[practice.script]]\nname = \"file\"", 1),
+         "practice.operation[3].scripts: the script holds this operation in another row 'file'"),
+        (OPERATION.replace('presets = ["practice-read"]\n', ""),
+         "practice.operation[0]: no holder: name a preset in presets or a script in scripts"),
+        (OPERATION.replace('presets = ["practice-read"]', "presets = []\nscripts = []"),
+         "practice.operation[0]: no holder: name a preset in presets or a script in scripts"),
+        # The runner a Practice's scripts need.
+        (SCRIPTS.replace('[[practice.resident]]\ncomponent = "org.akashic.practice.scripts"\n'
+                         'roles = ["notice"]\n', ""),
+         "practice.script[0]: scripts need their runner as a resident in "
+         "[[practice.resident]] 'org.akashic.practice.scripts'"),
+        (SCRIPTS.replace('sources = ["org.akashic.practice.scripts"]', 'sources = ["org.test.d"]'),
+         "practice.script[0]: scripts need their runner as a source in [practice.dispatch] "
+         "sources 'org.akashic.practice.scripts'"),
+        (SCRIPTS.replace('action = "practice.script.run"\ncomponent = "org.akashic.practice.scripts"',
+                         'action = "practice.script.run"\ncomponent = "org.test.other"'),
+         "practice.script[0]: scripts need their runner as the handler of "
+         "practice.script.run 'org.akashic.practice.scripts'"),
+    ],
+)
+def test_the_reader_names_the_script_it_refuses(forth, text, said):
+    assert text != SCRIPTS
+    assert read(forth, text) == f"{REFUSED} {said}"
+
+
+def test_writes_say_what_became_of_the_scripts(forth):
+    """Enrollment says every script is new; an update compares the
+    description's scripts with the policy the head pinned, by name: one
+    whose budgets, triggers, code or version changed is changed, a new name
+    is new and a name gone is dropped, and a label or nothing changed says
+    nothing.  A policy the code cannot read holds no script to compare."""
+
+    label = SCRIPTS.replace("File new captures", "File each capture")
+    budget = label.replace("steps = 4", "steps = 5")
+    renamed = (budget.replace('name = "tidy"', 'name = "neat"')
+               .replace('scripts = ["file", "tidy"]', 'scripts = ["file", "neat"]')
+               .replace('scripts = ["tidy"]', 'scripts = ["neat"]'))
+    dropped = (renamed.replace('scripts = ["file", "neat"]', 'scripts = ["file"]')
+               .replace('presets = ["practice-read"]\nscripts = ["neat"]',
+                        'presets = ["practice-read"]')
+               .split('[[practice.script]]\nname = "neat"')[0])
+    coded = dropped.replace('code = "org.test.script"', 'code = "org.test.versioned"')
+    rows = lines_of(forth, [
+        *_forth_byte_buffer("W0", SCRIPTS).splitlines(),
+        *_forth_byte_buffer("W1", label).splitlines(),
+        *_forth_byte_buffer("W2", budget).splitlines(),
+        *_forth_byte_buffer("W3", renamed).splitlines(),
+        *_forth_byte_buffer("W4", dropped).splitlines(),
+        *_forth_byte_buffer("W5", coded).splitlines(),
+        "T-CLEAN W0 W0-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT T-FATES",
+        "W0 W0-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-FATES",
+        "W1 W1-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-FATES",
+        "W2 W2-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "W3 W3-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "W4 W4-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "W5 W5-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        # The module of a script registers a new version under the same
+        # description, and the update rewrites the policy.
+        "T-VERSIONED$ 2 ' T-STEP PSCRIPT-REGISTER",
+        "W5 W5-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+        "W5 W5-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT T-FATES",
+        "T-HEAD . HD PHEAD.REVISION @ . CR",
+        # A refusal says nothing of scripts.
+        "T-BAD$ T-HOMESET PRACTICE-REENROLL . T-FATES",
+        # With neither slot holding the pinned policy, every script is new.
+        "S\" /practice-policy-a.bin\" T-SPOIL S\" /practice-policy-b.bin\" T-SPOIL",
+        "W0 W0-u T-HOMESET PRACTICE-REENROLL DUP . PENROLL-REPORT",
+    ])
+    assert rows[0] == f"{OK} PRACTICE ENROLLED scripts: file new, tidy new"
+    assert rows[1] == "file new, tidy new"
+    assert rows[2] == f"{CURRENT} PRACTICE CURRENT"
+    assert rows[3] == "-"
+    assert rows[4] == f"{OK} PRACTICE UPDATED"
+    assert rows[5] == "-"
+    assert rows[6] == f"{OK} PRACTICE UPDATED scripts: file changed"
+    assert rows[7] == f"{OK} PRACTICE UPDATED scripts: neat new, tidy dropped"
+    assert rows[8] == f"{OK} PRACTICE UPDATED scripts: neat dropped"
+    assert rows[9] == f"{OK} PRACTICE UPDATED scripts: file changed"
+    assert rows[10] == f"{OK} PRACTICE UPDATED scripts: file changed"
+    assert rows[11] == f"{CURRENT} PRACTICE CURRENT"
+    assert rows[12] == "-"
+    # Enrolled at revision 1, then six updates.
+    assert rows[13].split() == ["0", "7"]
+    assert rows[14] == f"{REFUSED} -"
+    assert rows[15] == f"{OK} PRACTICE UPDATED scripts: file new, tidy new"

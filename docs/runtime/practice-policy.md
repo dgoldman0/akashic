@@ -9,13 +9,20 @@ the Practice's head. Enrollment writes it from a Practice's description
 
 One record holds a Practice's rules:
 
-- the operations the Agent's presets may reach: each names a component, an
+- the operations its holders may reach: each names a component, an
   operation, its effects, its facet flags, a result bound and its reach;
 - the presets: each has the Agent's selector for it (`AAP-PRESET-*` in
   `interop/access-profile.f`) and an access profile's fields: id, label,
   flags, effects, disposition, history items and bytes, time, memory, token,
   tool and disclosure budgets;
-- which preset includes which operation;
+- the scripts ([practice-script.md](practice-script.md)): each has a name,
+  a label, its engine, the code id its module registers and the version it
+  registered, its flags, the budgets of one run (steps, calls, changes,
+  time and disclosure) and its backlog;
+- the triggers: the change feed each script follows, by the operation it
+  holds, the binding it follows and the kinds of change that start a run;
+- which holder holds which operation: a preset that includes it, or a
+  script that holds it;
 - the agent principal: the component the Practice names as its agent;
 - lending: a service lent to a component beyond the component it belongs to;
 - resource owner publishers: the one component that may publish each owner;
@@ -23,6 +30,20 @@ One record holds a Practice's rules:
   the component whose handler runs each scheduled action, by its number in
   `interop/scheduled-action.f`;
 - scopes: the terms that narrow an operation to what the Practice binds.
+
+An operation's holders are the Agent's presets that include it and the
+scripts that hold it. A holder holds an operation in at most one row, so a
+row may serve presets and scripts at once, and a script that needs a
+narrower reach than a preset's takes a row of its own: the same operation
+then stands in two rows. A script holds exactly the rows that name it, and
+nothing else of the policy. Its rows observe, mutate and persist, and never
+navigate, since it runs with no person in front of it whose focus it could
+move. A trigger follows a change feed, an observation its script holds
+whose scope has a term over the binding the trigger follows; it is the
+Triggers rows of one script that share an operation and a binding, a row
+for each kind of change that starts a run. The policy declares a script
+and grants its authority; it holds no run, cursor, queue or result, which
+the script runner keeps.
 
 Every operation states its reach. One that reaches whatever its owner
 allows says so (`PPOL-REACH-ANY`). Any other (`PPOL-REACH-SCOPED`) is
@@ -47,15 +68,17 @@ The record is pointer-free and holds only cells and bytes:
 
 | Part | Contents |
 | --- | --- |
-| Header, 112 bytes | magic `AKPPOL01`, format 2, the record's size, the count of each of the eight tables, the string area's size, and the principal as a string |
+| Header, 128 bytes | magic `AKPPOL01`, format 3, the record's size, the count of each of the ten tables, the string area's size, and the principal as a string |
 | Operations, 64 bytes each | component and operation id as strings, effects, flags, result bound, reach |
 | Presets, 120 bytes each | selector, id and label as strings, then flags, effects, disposition, history items, history bytes, time, memory, token, tool and disclosure budgets |
-| Members, 16 bytes each | a preset's selector and an operation's index |
+| Members, 24 bytes each | its holder, a preset (`PPOL-HOLDER-PRESET`) by its selector or a script (`PPOL-HOLDER-SCRIPT`) by its index, and an operation's index |
 | Lends, 32 bytes each | service and component as strings |
 | Publishers, 32 bytes each | owner and component as strings |
 | Sources, 16 bytes each | component as a string |
 | Handlers, 24 bytes each | scheduled action number, component as a string |
 | Scopes, 72 bytes each | an operation's index; the operand key and a binding's name as strings; the revision and digest keys as strings, each none (offset and length 0) when the term names none |
+| Scripts, 120 bytes each | name, label and code id as strings; engine (`PPOL-ENGINE-NATIVE`), version, flags (`PPOL-SCRIPT-F-RUN-NOW`); the steps, calls, changes, time in ms and disclosure bytes of one run, and the backlog |
+| Triggers, 48 bytes each | a script's index and an operation's index; a binding's name and a kind of change as strings |
 | String area | the strings, which entries name by offset and length |
 
 Every table grows with what it holds, so memory bounds a policy rather than a
@@ -74,25 +97,35 @@ from:
 - every operation has effects among observe, navigate, mutate and persist,
   and takes one of two shapes: an observation, with the observe flags and the
   observe effect alone, or a change, with the review flags and a navigating,
-  mutating or persisting effect; its result bound is at least 4; no
-  operation appears twice;
+  mutating or persisting effect; its result bound is at least 4;
 - every preset has a positive selector and an id of its own, and is a valid
   access profile (`AAP-VALID?`);
-- every member names a preset and an operation that are there, once, and the
-  operation fits the preset: its effects are among the preset's, an
-  observation needs a preset that observes, and a change one that has
-  changes reviewed;
+- every script has a name by the place-name rule, its own among the
+  scripts; the native engine and a positive version; no flag but run-now;
+  and every budget positive;
+- every member names an operation that is there and a holder that fits it:
+  a preset that is there, whose effects include the operation's, which
+  observes for an observation and has changes reviewed for a change; or a
+  script that is there, for an operation that does not navigate;
+- no holder holds one operation, the same component and operation id, in
+  two rows, and every operation has a holder;
 - no lend twice, one publisher per owner, each source once, and one handler
   for each action, each action a positive number;
 - every operation's reach is any or scoped, and a scoped one has at least
   one term;
 - every scope row names an operation that is there and is scoped, a key, and
   a binding's name by the place-name rule; the rows of one term name its
-  revision and digest keys alike, and no binding twice.
+  revision and digest keys alike, and no binding twice;
+- every trigger row names a script that is there and an operation the script
+  holds, an observation narrowed by scope with a term over the row's
+  binding; its binding and its kind follow the place-name rule; and no row
+  appears twice.
 
 The policy's validator checks a term's strings; enrollment checks that each
 binding a term names is one of the binding record it writes under the same
-head ([practice-enroll.md](practice-enroll.md)).
+head ([practice-enroll.md](practice-enroll.md)), and that each script's
+code id is registered by a module the enrollment image loaded, whose
+version the Scripts table takes ([practice-script.md](practice-script.md)).
 
 Destructive and external effects are refused whatever a policy says, until a
 decision opens them.
@@ -103,16 +136,44 @@ A builder collects a description and encodes it: `PPB-INIT`,
 allows, `PPB-SCOPE+ ( operation-index key-a key-u binding-a binding-u builder
 -- index status )` and `PPB-SCOPE-STATE! ( revision-a revision-u digest-a
 digest-u index builder -- )` for a scope row and its state keys,
-`PPB-PRESET+`, `PPB-INCLUDE`, `PPB-PRINCIPAL!`, `PPB-LEND+`,
+`PPB-PRESET+`, `PPB-INCLUDE ( selector operation-index builder -- status )`,
+`PPB-SCRIPT+ ( name-a name-u label-a label-u code-a code-u builder -- index
+status )` with `PPB-SCRIPT-ENTRY ( index builder -- entry )`, the builder's
+entry of that script, whose engine, version, flags and budgets the caller
+sets through the `PPOL-SCRIPT.` fields, `PPB-HOLD ( script-index
+operation-index builder -- status )`, `PPB-TRIGGER+ ( script-index
+operation-index binding-a binding-u kind-a kind-u builder -- index
+status )`, `PPB-PRINCIPAL!`, `PPB-LEND+`,
 `PPB-PUBLISHER+`, `PPB-SOURCE+`, `PPB-HANDLER+`, then
 `PPB-BUILD ( builder -- record size status )`, which allocates the record and
 checks it, and `PPB-FREE`. The builder borrows its strings until the build.
 Accessors read a valid record in place: `PPOL-COUNT`, `PPOL-ENTRY`,
-`PPOL-STR`, `PPOL-PRESET-FIND`, `PPOL-INCLUDES?`, `PPOL-PRESET>PROFILE`,
-`PPOL-PRINCIPAL$`, and the fields `PPOL-OP.REACH` and `PPOL-SCOPE.OPERATION`,
-`PPOL-SCOPE.KEY`, `PPOL-SCOPE.BINDING`, `PPOL-SCOPE.REVISION`,
-`PPOL-SCOPE.DIGEST`. `PPOL-DIGEST` gives the SHA3-256 digest of the record's
-bytes.
+`PPOL-STR`, `PPOL-PRESET-FIND`, `PPOL-INCLUDES? ( selector operation-index
+record -- flag )`, `PPOL-HOLDS? ( script-index operation-index record --
+flag )`, `PPOL-SCRIPT-FIND ( name-a name-u record -- index | -1 )`,
+`PPOL-PRESET>PROFILE`, `PPOL-PRINCIPAL$`, and the fields `PPOL-OP.REACH`,
+`PPOL-SCOPE.OPERATION`, `PPOL-SCOPE.KEY`, `PPOL-SCOPE.BINDING`,
+`PPOL-SCOPE.REVISION`, `PPOL-SCOPE.DIGEST`, `PPOL-MEMBER.KIND`,
+`PPOL-MEMBER.HOLDER`, `PPOL-MEMBER.OPERATION`, the `PPOL-SCRIPT.` fields
+(`NAME`, `LABEL`, `CODE`, `ENGINE`, `VERSION`, `FLAGS`, `STEPS`, `CALLS`,
+`CHANGES`, `TIME-MS`, `DISCLOSURE`, `BACKLOG`) and the `PPOL-TRIGGER.`
+fields (`SCRIPT`, `OPERATION`, `BINDING`, `KIND`). `PPOL-DIGEST` gives the
+SHA3-256 digest of the record's bytes.
+
+What the person approves of a script is its engine, code id, version and
+budgets, and what the policy holds for it beyond its entry: the rows it
+holds, with their scopes, and its triggers.
+`PPOL-SCRIPT-ROWS-DIGEST ( script-index record dst -- )` gives the
+SHA3-256 digest of the latter, its rows digest: a domain tag, then each
+operation the script holds, in the policy's order, with its component, id,
+effects, flags, result bound, reach and scope rows, then each of its
+trigger rows with its feed's component and id, its binding and its kind,
+every string as its length and its bytes and every list counted first. No
+index goes in, so the same rows give the same digest in another record.
+`PPOL-SCRIPTS-SAME? ( i record j other -- flag )` says whether script I of
+RECORD and script J of OTHER ask for the same approval: the same engine,
+code id, version, budgets and rows digest, whatever their names and
+labels.
 
 An agent's runtime takes two words as its access policy, with the record as
 their data. `PPOL-PROFILE! ( selector profile record -- status )` fills an

@@ -17,11 +17,17 @@ boot, through the realize word the owner's package registers
 (runtime/practice-realize.f): the enrollment image holds the realize module,
 <package>/realize.f, of each package whose main module, the one named after
 its folder, the image holds (realize_modules), and the build reads nothing
-of the Practice's description to choose them.  A user volume the build
-keeps goes through the same boot in
-its update form, PRACTICE-REENROLL, which writes nothing while the head pins
-the description's digest and the records the description reads into, and
-otherwise publishes the head's next revision of the same identity.
+of the Practice's description to choose them.  A Practice's scripts
+register their step words as their modules load
+(runtime/practice-script.f), so the enrollment image also holds each
+script module the image holds (scripts.py's held()), and the guest refuses
+a script whose code id no loaded module registered.  A user volume the
+build keeps goes through the same boot in its update form,
+PRACTICE-REENROLL, which writes nothing while the head pins the
+description's digest and the records the description reads into, and
+otherwise publishes the head's next revision of the same identity.  The
+outcome line says which of the Practice's scripts a write made new,
+changed or dropped, which the build reports.
 
 The guest writes every record, and the build writes none of their bytes.
 With the home on the user volume, the enrollment boot attaches that volume
@@ -55,9 +61,11 @@ ENROLLMENT_MODULE = "runtime/practice-enroll.f"
 # The module of a package that realizes the resources its owners keep for
 # a Practice that binds them.
 REALIZE_MODULE_NAME = "realize.f"
-# The line the enrollment's boot prints: PRACTICE, then what it did, or
-# REFUSED and why (PENROLL-REPORT).
+# The line the enrollment's boot prints: PRACTICE, then what it did, with
+# what a write did to the Practice's scripts after "scripts: ", or REFUSED
+# and why (PENROLL-REPORT).
 _OUTCOME = re.compile(r"^PRACTICE (ENROLLED|UPDATED|CURRENT|REFUSED)(?: (.*))?$")
+_SCRIPTS = "scripts: "
 # Seed bytes for the simulator's entropy model.
 _ENTROPY_SEED_BYTES = 32
 
@@ -96,13 +104,15 @@ def enrollment_spec(
     update: bool,
     system_volume: bool = False,
     realize: tuple[str, ...] = (),
+    scripts: tuple[str, ...] = (),
 ) -> image_build.ImageSpec:
     """The image that enrolls DESCRIPTION: its home on the user volume, with
     the shipping form's places, or on its own boot volume; in the update form
     when UPDATE asks.  With SYSTEM_VOLUME its boot reports the system volume,
     which it does not mount, as one of the image's volumes.  REALIZE names
     the realize modules it loads (realize_modules), each of which registers
-    its owners' realize word."""
+    its owners' realize word, and SCRIPTS the script modules (scripts.py's
+    held()), each of which registers a script's step word."""
 
     places = (
         image_build._user_volume_boot_lines(False)
@@ -118,7 +128,7 @@ def enrollment_spec(
         f"REQUIRE {image_build.MP64FS_VFS_PLATFORM_MODULE}",
         *places,
         f"REQUIRE {ENROLLMENT_MODULE}",
-        *(f"REQUIRE {module}" for module in realize),
+        *(f"REQUIRE {module}" for module in (*realize, *scripts)),
         _forth_byte_buffer("_enroll-description", description),
         ": _enroll  ( -- )",
         f"    _enroll-description _enroll-description-u PLACES-DEFAULT {word}",
@@ -136,6 +146,7 @@ def enrollment_spec(
           if user_volume else ()),
         ENROLLMENT_MODULE,
         *realize,
+        *scripts,
     )
     return image_build.ImageSpec(
         roots=roots,
@@ -194,17 +205,21 @@ def enroll(
     update: bool = False,
     system_volume: bool = False,
     realize: tuple[str, ...] = (),
-) -> tuple[str, dict[str, tuple[bytes | None, int, int]]]:
+    scripts: tuple[str, ...] = (),
+) -> tuple[str, dict[str, tuple[bytes | None, int, int]], str]:
     """Enroll the Practice DESCRIPTION describes: into USER_VOLUME, the user
     volume's image, where it lies, or, without one, onto the enrollment
     boot's own boot volume; with UPDATE in the update form; SYSTEM_VOLUME
     says whether the image has a system volume, which a bound place may
     name; REALIZE names the realize modules of the image's packages
-    (realize_modules).  Returns what the guest did, ENROLLED, UPDATED or
-    CURRENT, and for a home on the boot volume what the boot added there
-    (_added): each file and folder by its path from the root, a file with
-    its bytes and a folder with None, each with its MP64FS type and flags.  A description that is not UTF-8 text,
-    or one the guest refuses, raises EnrollmentError with the reason."""
+    (realize_modules) and SCRIPTS the script modules the image holds.
+    Returns what the guest did, ENROLLED, UPDATED or CURRENT; for a home on
+    the boot volume what the boot added there (_added): each file and folder
+    by its path from the root, a file with its bytes and a folder with None,
+    each with its MP64FS type and flags; and what the write did to the
+    Practice's scripts, such as "announce new", or "" for nothing
+    (PENROLL-SCRIPTS$).  A description that is not UTF-8 text, or one the
+    guest refuses, raises EnrollmentError with the reason."""
 
     try:
         text = description.decode("utf-8")
@@ -214,7 +229,7 @@ def enroll(
         ) from None
     spec = enrollment_spec(
         text, user_volume=user_volume is not None, update=update,
-        system_volume=system_volume, realize=realize,
+        system_volume=system_volume, realize=realize, scripts=scripts,
     )
     with tempfile.TemporaryDirectory(prefix="akashic-enrollment-") as scratch:
         image = Path(scratch) / "enrollment.img"
@@ -230,10 +245,10 @@ def enroll(
         output = bytes(runtime.uart_output)
         del runtime
         image_build.collect_finished_boot()
-        did, why = _outcome(output)
+        did, rest = _outcome(output)
         if did == "REFUSED":
-            raise EnrollmentError(why or "the guest refused the Practice")
+            raise EnrollmentError(rest or "the guest refused the Practice")
         files: dict[str, tuple[bytes | None, int, int]] = {}
         if user_volume is None:
             files = _added(MP64FS.load(image), before)
-    return did, files
+    return did, files, rest[len(_SCRIPTS):] if rest.startswith(_SCRIPTS) else ""

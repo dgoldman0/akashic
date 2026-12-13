@@ -16,6 +16,7 @@ without any of them importing another:
 |---|---|---|
 | `SACT-REMINDER` (1) | `daybook.reminder` | `SACT-MANUAL`: a due item for review; never dispatched |
 | `SACT-AGENT-RUN` (2) | `agent.run.request` | `SACT-AUTOMATIC`: one bounded Agent run, started by Desk's broker under a schedule permission |
+| `SACT-SCRIPT-RUN` (3) | `practice.script.run` | `SACT-AUTOMATIC`: one run of a Practice script ([practice-script.md](../runtime/practice-script.md)), started by Desk's broker under the person's approval of the script |
 
 `SACT-NAME$ ( action -- a u )` gives an action's name and `SACT-NAMED ( a u
 -- action|0 )` the action a name names, as a Practice's description names
@@ -23,7 +24,11 @@ the action each handler runs ([practice-enroll.md](../runtime/practice-enroll.md
 Each action has one schema, `SACT-SCHEMA` (1). `SACT-CLASS ( action schema
 -- class|0 )` answers 0 for anything outside the catalog, and
 `SACT-OPERANDS-OK? ( action schema operands u -- status )` checks operands.
-A reminder takes none.
+A reminder takes none. A Practice script's run has a name and a class, so a
+Practice names the runner of its scripts as the handler of
+`practice.script.run`, and no schema of operands yet: `SACT-OPERANDS-OK?`
+answers `SACT-S-SCHEMA` for every operand set it is given, so no permission
+or request for it can be made.
 
 ### An Agent run's operands
 
