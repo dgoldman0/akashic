@@ -3320,7 +3320,7 @@ def test_the_driver_builds_the_shipping_form_unless_asked_for_the_linked_one(tmp
     assert form("--linked", "--user-volume") == (True, False, False, True)
     assert form("--linked", "--system-volume", "--token-modules") == (
         True, True, True, False)
-    assert {"desktop-apt1"} | {
+    assert {"desktop-apt1", *physical_desktop_acceptance.COMMAND_JOURNEYS.values()} | {
         f"desktop-apt1-{applet}" for applet in physical_desktop_acceptance.APPLETS
     } == akashic_tui.SHIPPING_FORM_PROFILES
 
@@ -3447,8 +3447,11 @@ def test_the_driver_takes_the_configurations_form_through_the_command(tmp_path) 
                      "--megapad-root", str(tmp_path)]):
         with pytest.raises(SystemExit):
             parse(missing)
-    assert set(physical_desktop_acceptance.COMMAND_JOURNEYS) == {"desktop"}
+    assert physical_desktop_acceptance.COMMAND_JOURNEYS == {
+        "desktop": "desktop-apt1", "everyday": "desktop-apt1-everyday"}
     assert physical_desktop_acceptance.command_configuration("desktop") == "desktop-journey"
+    everyday = parse([*command, "--configuration", "everyday", "--journey-build"])
+    assert (everyday.configuration, everyday.journey_build) == ("everyday", True)
 
 
 def test_the_journey_gives_its_configuration_the_journeys_terminal() -> None:
@@ -3521,3 +3524,29 @@ def test_release_mode_runs_the_trees_the_command_prepares(tmp_path, monkeypatch)
                       "--cache-dir", str(tmp_path / "cache")], tmp_path / "fe")]
     workspace = SimpleNamespace(workspace=tmp_path / "ws", components=None, cache_dir=None)
     assert physical_desktop_acceptance.command_trees(workspace)["akashic"] == tmp_path / "ws" / "akashic"
+
+
+def test_everydays_journey_runs_only_on_the_configuration_the_command_builds() -> None:
+    """Everyday's journey drives the Everyday configuration fantasy-engine
+    ships, which only the command builds: its profile gives the journey its
+    ready markers and the shipping form, the harness builds no image of it,
+    and the driver finds on the user volume the note Pad saved, the sample's
+    bytes and the line the journey added."""
+
+    from rich_terminal_everyday_journey import (
+        EVERYDAY_NOTE, EVERYDAY_NOTE_LINE, EVERYDAY_READY_MARKERS, EverydayJourney,
+    )
+
+    profile = akashic_tui.PROFILES["desktop-apt1-everyday"]
+    assert profile.ready_markers == EVERYDAY_READY_MARKERS
+    assert akashic_tui.build_form("desktop-apt1-everyday") == (True, True, True)
+    with pytest.raises(SystemExit, match="fantasy-engine ships"):
+        akashic_tui.build_image("desktop-apt1-everyday")
+    journey = EverydayJourney(profile.ready_markers)
+    assert journey.final_cell_markers and journey.final_stage == EverydayJourney.LIBRARY
+    expected = physical_desktop_acceptance.user_volume_expected(
+        physical_desktop_acceptance.command_journey_files("everyday"), akashic_tui)
+    folder = akashic_tui.USER_VOLUME_DOCUMENTS[1]
+    assert expected == {f"{folder}/{EVERYDAY_NOTE}": akashic_tui._desktop_sample(EVERYDAY_NOTE)
+                        + (EVERYDAY_NOTE_LINE + "\n").encode()}
+    assert physical_desktop_acceptance.command_journey_files("desktop") is None

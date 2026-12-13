@@ -446,6 +446,19 @@ VARIABLE _sac-uri-u
     _sac-close
     _sac-stack ;
 
+\ The capabilities a Practice may grant the Agent to read its feeds: each
+\ input and output schema fits the JSON a provider's tool is shown and
+\ answered with, as the Agent's tool gateway requires before it offers
+\ the tool, so their lists are bounded.
+: _sac-tool-schemas  ( cap -- )
+    DUP CAP.IN-SCHEMA @ IVJSON-SCHEMA-COMPATIBLE? _sac-assert
+    CAP.OUT-SCHEMA @ IVJSON-SCHEMA-COMPATIBLE? _sac-assert ;
+: _sac-test-tool-schemas  ( -- )
+    STREAMS-CAP-CONNECTOR-QUERY _sac-tool-schemas
+    STREAMS-CAP-CONNECTOR-READ _sac-tool-schemas
+    STREAMS-CAP-EVENT-QUERY _sac-tool-schemas
+    STREAMS-CAP-EVENT-READ _sac-tool-schemas ;
+
 : _SAC-RUN  ( -- )
     0 _sac-fails ! 0 _sac-checks !
     0 _fcc-fails ! 0 _fcc-checks !
@@ -463,6 +476,7 @@ VARIABLE _sac-uri-u
     _sac-test-first-launch
     _sac-test-refresh
     _sac-test-event-caps
+    _sac-test-tool-schemas
     _sac-test-changes
     _sac-test-relaunch
     _sac-test-close-and-remove

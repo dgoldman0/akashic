@@ -207,9 +207,17 @@ with; loading a provider module has no selection side effect.
 OpenAI and Codex sources supply sources through the same contract. There
 is no parallel global factory path. The scripted
 provider's replies depend only on the prompt. After echoing it, a prompt
-naming a "source" or a "task" asks for a tool, one naming an "approval"
-asks for an approval, and one naming "linger" keeps the run open, saying
-nothing more, until it is cancelled. Any other prompt completes.
+that begins `call NAME INPUT` asks for the tool NAME with INPUT, the rest
+of the prompt, a JSON object (an empty one when the prompt ends at the
+name), which it reads with the schema the turn shows the tool with, as a
+real provider reads a model's input; an input the schema refuses is said
+so, and a tool the turn does not offer is asked for with the text as
+given. One that begins `tools` is told the names of the tools the turn
+offers, in the gateway's order. Otherwise a prompt naming a "source"
+or a "task" asks for a tool, one naming an "approval" asks for an
+approval, and one naming "linger" keeps the run open, saying nothing more,
+until it is cancelled. Any other prompt completes. A journey drives the
+Agent's tools through the first two (local_testing/rich_terminal_everyday_journey.py).
 
 ## A Choice of Providers
 

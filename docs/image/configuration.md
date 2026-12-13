@@ -33,7 +33,9 @@ reach recorded networks (`toolchain/image/journey.py`); the manifest's
 `built_from` then says `"journey": true`. The fantasy-engine command asks
 for it with `build --journey` and `run --journey`, which the journey
 through the command (`local_testing/physical_desktop_acceptance.py
---through-command --journey-build`) runs.
+--through-command --journey-build`) runs: the canonical journey on the
+Desktop, and Everyday's journey on Everyday (`--configuration everyday`,
+`local_testing/rich_terminal_everyday_journey.py`).
 
 `host` says whether this computer has what a build needs from it: the
 e2fsprogs tools that make the ext4 volumes, from 1.47.0 on, each linked to

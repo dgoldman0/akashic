@@ -11,17 +11,27 @@
 \  had and the first eight hex digits of its SHA3-256, before the prompt,
 \  and SCRIPTED-LAST-REFERENCE tells the same.
 \
-\  After echoing the prompt, a prompt naming a "source" or a "task" asks
-\  for a tool, one naming an "approval" asks for an approval, and one
-\  naming "linger" keeps the run open, saying nothing more, until it is
-\  cancelled.  Any other prompt completes.  An approval asked by a prompt
-\  that also names "long" gives its reason a line for each of a hundred
-\  simulated changes, so the review it opens is taller than a screen.
+\  After echoing the prompt, a prompt that begins "call NAME INPUT" asks
+\  for the tool NAME with INPUT, the rest of the prompt, a JSON object (an
+\  empty one when the prompt ends at the name), which the provider reads
+\  with the schema the turn shows the tool with, as a real provider reads
+\  a model's input; an input the schema refuses is said so, and a tool the
+\  turn does not offer is asked for with the text as given, which the
+\  gateway refuses.  A prompt that begins "tools" is told the names of
+\  the tools the turn offers.  Otherwise a
+\  prompt naming a "source" or a "task" asks for a tool, one naming an
+\  "approval" asks for an approval, and one naming "linger" keeps the run
+\  open, saying nothing more, until it is cancelled.  Any other prompt
+\  completes.  An approval asked by a prompt that also names "long" gives
+\  its reason a line for each of a hundred simulated changes, so the
+\  review it opens is taller than a screen.
 \ =====================================================================
 
 PROVIDED akashic-agent-scripted-provider
 
 REQUIRE ../../provider-source.f
+REQUIRE ../../tool-gateway.f
+REQUIRE ../../../../../interop/codecs/capability-json.f
 REQUIRE ../../../../../interop/request-bus.f
 REQUIRE ../../../../../interop/codecs/json-value.f
 REQUIRE ../../../../../utils/string.f
@@ -51,7 +61,11 @@ REQUIRE ../../../../../math/sha3.f
 \ What the reply says before the prompt.
 136 CONSTANT _SP-LEAD-U
 144 CONSTANT _SP-LEAD
-_SP-LEAD 80 + CONSTANT _SP-EVENT
+\ The turn's tool gateway, or 0: the tools a prompt naming them is told.
+_SP-LEAD 80 + CONSTANT _SP-GATEWAY
+\ A named call's input, read with the tool's schema.
+_SP-GATEWAY 8 + CONSTANT _SP-ARGS
+_SP-ARGS CV-SIZE + CONSTANT _SP-EVENT
 _SP-EVENT AGENT-EVENT-SIZE + CONSTANT SCRIPTED-PROVIDER-CONTEXT-SIZE
 
 : _SPC.STATE      ( context -- a ) _SP-STATE + ;
@@ -70,6 +84,8 @@ _SP-EVENT AGENT-EVENT-SIZE + CONSTANT SCRIPTED-PROVIDER-CONTEXT-SIZE
 : _SPC.REFERENCE-DIGEST ( context -- a ) _SP-REFERENCE-DIGEST + ;
 : _SPC.LEAD-U     ( context -- a ) _SP-LEAD-U + ;
 : _SPC.LEAD       ( context -- a ) _SP-LEAD + ;
+: _SPC.GATEWAY    ( context -- a ) _SP-GATEWAY + ;
+: _SPC.ARGS       ( context -- value ) _SP-ARGS + ;
 : _SPC.EVENT      ( context -- event ) _SP-EVENT + ;
 
 : SCRIPTED-LAST-CONTEXT-N  ( provider -- count )
@@ -152,9 +168,9 @@ VARIABLE _SPE-C
 VARIABLE _SPP-Q
 VARIABLE _SPP-C
 
-: _SCRIPTED-EMIT  ( kind name-a name-u data-a data-u queue context -- ior )
-    _SPE-C ! _SPE-Q ! _SPE-DU ! _SPE-DA !
-    _SPE-NU ! _SPE-NA ! _SPE-KIND !
+VARIABLE _SPE-DV  \ the event's data as a value, or 0 for the text
+
+: _SCRIPTED-POST  ( -- ior )
     _SPE-C @ _SPC.EVENT AEV-FREE
     _SPE-KIND @ _SPE-C @ _SPC.EVENT AEV.KIND !
     _SPE-C @ _SPC.RUN-ID @ _SPE-C @ _SPC.EVENT AEV.RUN-ID !
@@ -164,15 +180,28 @@ VARIABLE _SPP-C
         _SPE-NA @ _SPE-NU @ _SPE-C @ _SPC.EVENT AEV.NAME CV-STRING!
         IF _SPE-C @ _SPC.EVENT AEV-FREE 1 EXIT THEN
     THEN
-    _SPE-DU @ IF
+    _SPE-DV @ IF
+        _SPE-DV @ _SPE-C @ _SPC.EVENT AEV.DATA CV-COPY
+        IF _SPE-C @ _SPC.EVENT AEV-FREE 1 EXIT THEN
+    ELSE _SPE-DU @ IF
         _SPE-DA @ _SPE-DU @ _SPE-C @ _SPC.EVENT AEV.DATA CV-STRING!
         IF _SPE-C @ _SPC.EVENT AEV-FREE 1 EXIT THEN
-    THEN
+    THEN THEN
     _SPE-KIND @ AEV-TOOL-CALL = IF
         S" scripted.call" _SPE-C @ _SPC.EVENT AEV.CALL-ID CV-STRING!
         IF _SPE-C @ _SPC.EVENT AEV-FREE 1 EXIT THEN
     THEN
     _SPE-C @ _SPC.EVENT _SPE-Q @ AEQ-POST ;
+
+: _SCRIPTED-EMIT  ( kind name-a name-u data-a data-u queue context -- ior )
+    _SPE-C ! _SPE-Q ! _SPE-DU ! _SPE-DA !
+    _SPE-NU ! _SPE-NA ! _SPE-KIND ! 0 _SPE-DV !
+    _SCRIPTED-POST ;
+
+\ As _SCRIPTED-EMIT, the event's data a copy of VALUE.
+: _SCRIPTED-EMIT-VALUE  ( kind name-a name-u value queue context -- ior )
+    _SPE-C ! _SPE-Q ! _SPE-DV ! _SPE-NU ! _SPE-NA ! _SPE-KIND !
+    _SCRIPTED-POST ;
 
 \ The long approval's reason: the reason every approval gives, then a line
 \ for each simulated change.  It is built once, on first use.
@@ -227,6 +256,7 @@ VARIABLE _SPS-C
     _SPS-U @ _SPS-C @ _SPC.PROMPT-U !
     _SPS-T @ ATURN.RUN-ID @ _SPS-C @ _SPC.RUN-ID !
     _SPS-T @ ATURN.CONTEXT-N @ _SPS-C @ _SPC.TURN-CONTEXT-N !
+    _SPS-T @ ATURN.TOOL-GATEWAY @ _SPS-C @ _SPC.GATEWAY !
     1 _SPS-C @ _SPC.SEQUENCE !
     0 _SPS-C @ _SPC.STEP !
     _SP-STREAMING _SPS-C @ _SPC.STATE !
@@ -244,6 +274,88 @@ VARIABLE _SPS-C
     AEV-MESSAGE-DONE 0 0 0 0 _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
     ?DUP IF EXIT THEN
     AEV-RUN-DONE 0 0 0 0 _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT ;
+
+\ A prompt "call NAME INPUT": asks for the tool NAME with INPUT, the rest
+\ of the prompt, an object or an empty one when the prompt ends at the
+\ name, read with the schema the turn shows the tool with.
+VARIABLE _SPK-NA
+VARIABLE _SPK-NU
+VARIABLE _SPK-IA
+VARIABLE _SPK-IU
+VARIABLE _SPK-G
+
+\ The capability the turn offers by the id NAME, or 0.
+: _SCRIPTED-TOOL  ( name-a name-u context -- cap | 0 )
+    _SPC.GATEWAY @ DUP _SPK-G ! 0= IF 2DROP 0 EXIT THEN
+    _SPK-G @ ATOOLG-TOOL-N 0 ?DO
+        I _SPK-G @ ATOOLG-TOOL-NTH ?DUP IF
+            DUP CAP.ID-A @ OVER CAP.ID-U @ 4 PICK 4 PICK STR-STR= IF
+                NIP NIP UNLOOP EXIT
+            THEN DROP
+        THEN
+    LOOP
+    2DROP 0 ;
+
+: _SCRIPTED-CALL  ( queue context -- ior )
+    _SPP-C ! _SPP-Q !
+    _SPP-C @ _SPC.PROMPT-A @ 5 + _SPP-C @ _SPC.PROMPT-U @ 5 - STR-TRIM
+    32 STR-SPLIT IF STR-TRIM ELSE 2DROP S" {}" THEN _SPK-IU ! _SPK-IA !
+    _SPK-NU ! _SPK-NA !
+    _SP-WAITING _SPP-C @ _SPC.STATE !
+    _SPK-NA @ _SPK-NU @ _SPP-C @ _SCRIPTED-TOOL ?DUP 0= IF
+        AEV-TOOL-CALL _SPK-NA @ _SPK-NU @ _SPK-IA @ _SPK-IU @
+        _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT EXIT
+    THEN
+    _SPP-C @ _SPC.GATEWAY @ ATOOLG-CAP-SCHEMA
+    _SPP-C @ _SPC.ARGS DUP CV-FREE CV-INIT
+    _SPK-IA @ _SPK-IU @ ROT _SPP-C @ _SPC.ARGS CAPJSON-DECODE-INPUT IF
+        AEV-TEXT-DELTA 0 0 S"  The tool's input does not match its schema."
+        _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT ?DUP IF EXIT THEN
+        _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
+        _SP-IDLE _SPP-C @ _SPC.STATE ! EXIT
+    THEN
+    AEV-TOOL-CALL _SPK-NA @ _SPK-NU @ _SPP-C @ _SPC.ARGS
+    _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT-VALUE
+    _SPP-C @ _SPC.ARGS CV-FREE ;
+
+\ A prompt that begins "tools": the reply names the tools the turn
+\ offers, in the gateway's order, or says it offers none.
+VARIABLE _SPL-G
+VARIABLE _SPL-A
+VARIABLE _SPL-U
+
+: _SPL+  ( a u -- ) DUP >R _SPL-A @ _SPL-U @ + SWAP MOVE R> _SPL-U +! ;
+
+\ The bytes the listing of GATEWAY's tools takes at most.
+: _SCRIPTED-TOOLS-SIZE  ( gateway -- u )
+    18 OVER ATOOLG-TOOL-N 0 ?DO
+        I 2 PICK ATOOLG-TOOL-NTH ?DUP IF CAP.ID-U @ 2 + + THEN
+    LOOP NIP ;
+
+: _SCRIPTED-TOOLS  ( queue context -- ior )
+    _SPP-C ! _SPP-Q !
+    0 _SPL-A !
+    _SPP-C @ _SPC.GATEWAY @ DUP _SPL-G ! IF _SPL-G @ ATOOLG-TOOL-N ELSE 0 THEN
+    IF
+        _SPL-G @ _SCRIPTED-TOOLS-SIZE ALLOCATE IF DROP 1 EXIT THEN
+        _SPL-A ! 0 _SPL-U !
+        S"  Tools offered: " _SPL+
+        _SPL-G @ ATOOLG-TOOL-N 0 ?DO
+            I _SPL-G @ ATOOLG-TOOL-NTH ?DUP IF
+                _SPL-U @ 16 > IF S" , " _SPL+ THEN
+                DUP CAP.ID-A @ SWAP CAP.ID-U @ _SPL+
+            THEN
+        LOOP
+        S" ." _SPL+
+        AEV-TEXT-DELTA 0 0 _SPL-A @ _SPL-U @
+    ELSE
+        AEV-TEXT-DELTA 0 0 S"  Tools offered: none."
+    THEN
+    _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
+    _SPL-A @ ?DUP IF FREE THEN
+    ?DUP IF EXIT THEN
+    _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
+    _SP-IDLE _SPP-C @ _SPC.STATE ! ;
 
 : _SCRIPTED-POLL  ( queue context -- ior )
     _SPP-C ! _SPP-Q !
@@ -264,6 +376,14 @@ VARIABLE _SPS-C
             _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
         ENDOF
         3 OF
+            _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
+            S" call " STR-STARTSI? IF
+                _SPP-Q @ _SPP-C @ _SCRIPTED-CALL
+            ELSE
+            _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
+            S" tools" STR-STARTSI? IF
+                _SPP-Q @ _SPP-C @ _SCRIPTED-TOOLS
+            ELSE
             _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
             S" linger" STR-STRI-CONTAINS IF
                 \ The run stays open, saying nothing more, until cancelled.
@@ -294,6 +414,8 @@ VARIABLE _SPS-C
             ELSE
                 _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
                 _SP-IDLE _SPP-C @ _SPC.STATE !
+            THEN
+            THEN
             THEN
             THEN
             THEN
@@ -379,6 +501,7 @@ VARIABLE _SPN-C
     DUP 0= IF DROP EXIT THEN
     DUP APROV.CONTEXT @ ?DUP IF
         DUP _SPC.PROMPT-A @ ?DUP IF FREE THEN
+        DUP _SPC.ARGS CV-FREE
         DUP _SPC.EVENT AEV-FREE
         FREE
     THEN
@@ -392,6 +515,7 @@ VARIABLE _SPN-C
     SCRIPTED-PROVIDER-CONTEXT-SIZE ALLOCATE
     DUP IF SWAP DROP _SPN-P @ FREE 0 SWAP EXIT THEN
     DROP DUP _SPN-C ! SCRIPTED-PROVIDER-CONTEXT-SIZE 0 FILL
+    _SPN-C @ _SPC.ARGS CV-INIT
     _SPN-P @ _SPN-C @ _SPC.PROVIDER !
     _SPN-C @ _SPN-P @ APROV.CONTEXT !
     S" org.akashic.agent.testing.scripted"

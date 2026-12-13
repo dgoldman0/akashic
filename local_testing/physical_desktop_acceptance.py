@@ -132,7 +132,7 @@ APPLETS = ("pad", "fexp", "daybook", "streams", "agent", "soundlab", "observator
 # the command, each with the harness profile whose journey it drives.  The
 # journey copies the configuration under a name of its own, the shipped
 # name with "-journey", so that its terminal takes the journey's size.
-COMMAND_JOURNEYS = {"desktop": "desktop-apt1"}
+COMMAND_JOURNEYS = {"desktop": "desktop-apt1", "everyday": "desktop-apt1-everyday"}
 COMMAND_SHIPPED = "desktop"
 
 
@@ -320,16 +320,22 @@ def user_volume_expected(applet: str | None, tui) -> dict[str, bytes | None]:
     """What the journey of APPLET leaves on the user volume, as
     rich_terminal_applet_journeys.USER_VOLUME_FILES names it, or the
     canonical journey when APPLET is None, as
-    rich_terminal_desktop_acceptance.DESKTOP_USER_VOLUME_FILES names it:
-    each path on the volume, with the bytes of the file the image ships or
-    the sample document the volume is built with that it must hold, or None
-    where nothing may be.  TUI is the image builder's module, akashic_tui."""
+    rich_terminal_desktop_acceptance.DESKTOP_USER_VOLUME_FILES names it, or
+    Everyday's when APPLET is "everyday", as rich_terminal_everyday_journey
+    .EVERYDAY_USER_VOLUME_FILES names it: each path on the volume, with the
+    bytes of the file the image ships ("shipped"), the sample document
+    every image carries ("document") or any of the Desktop's samples the
+    volume is built with ("sample") that it must hold, and any bytes the
+    journey added at its end, or None where nothing may be.  TUI is the image builder's module,
+    akashic_tui."""
 
     from rich_terminal_applet_journeys import USER_VOLUME_FILES
     from rich_terminal_desktop_acceptance import DESKTOP_USER_VOLUME_FILES
+    from rich_terminal_everyday_journey import EVERYDAY_USER_VOLUME_FILES
 
     files = (
         DESKTOP_USER_VOLUME_FILES if applet is None
+        else EVERYDAY_USER_VOLUME_FILES if applet == "everyday"
         else USER_VOLUME_FILES.get(applet, {})
     )
     folder = tui.USER_VOLUME_DOCUMENTS[1]
@@ -337,13 +343,22 @@ def user_volume_expected(applet: str | None, tui) -> dict[str, bytes | None]:
     for path, source in files.items():
         content = None
         if source is not None:
-            kind, name = source
+            kind, name, *added = source
             content = (
                 (tui.SOURCE_ROOT / name).read_bytes() if kind == "shipped"
-                else tui.SAMPLE_FILES[name]
-            )
+                else tui.SAMPLE_FILES[name] if kind == "document"
+                else tui._desktop_sample(name)
+            ) + b"".join(added)
         expected[f"{folder}/{path}"] = content
     return expected
+
+
+def command_journey_files(configuration: str) -> str | None:
+    """The key user_volume_expected takes for the journey of the shipped
+    CONFIGURATION: the canonical journey's for the Desktop, else the
+    configuration's own."""
+
+    return None if configuration == COMMAND_SHIPPED else configuration
 
 
 def user_volume_problems(image: Path, expected: dict[str, bytes | None],
@@ -621,7 +636,8 @@ def command_child(args, tui) -> int:
     if command_binding(args, folder) != bindings:
         raise RuntimeError("what the run was bound to changed during physical acceptance")
     built = json.loads(session_manifest(folder).read_text())
-    expected = user_volume_expected(None, tui) if result == 0 else {}
+    expected = (user_volume_expected(command_journey_files(args.configuration), tui)
+                if result == 0 else {})
     problems, record = user_volume_problems(
         folder / built["storage"]["user"], expected, tui._system_volume_toolchain())
     write_json(args.artifact / "user-volume-check.json", record)

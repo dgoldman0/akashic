@@ -1388,6 +1388,17 @@ and the commits the session manifest records, with no git involved.
 checkouts, which must be committed. The configuration settles the form and
 the server, so the build and server options do not apply.
 
+`--configuration everyday --journey-build` runs Everyday's journey
+(`rich_terminal_everyday_journey.py`) on the Everyday configuration
+fantasy-engine ships instead: Pad saves a line in a sample note, File
+Explorer previews `sample.pdf`, Daybook shows the realized calendar at the
+sample day, the Agent under Practice assist names the tools it is offered,
+reads the agenda and a PDF by name and makes a reminder and a draft, each
+after the person's review, Streams refreshes a bound feed through the
+recorded network, and Library, opened from Desk's launcher, shows the draft
+in the drafts collection. The harness builds no image of its profile,
+`desktop-apt1-everyday`; only the command builds Everyday.
+
 For testing, `--terminal-link-pace BYTES_PER_SECOND:FRAME_US` on the launcher,
 or on `akashic_tui.py serve` and `accept`, makes the hosted terminal take the
 guest's bytes no faster than that rate, as a real serial link would, and ask

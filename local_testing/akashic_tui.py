@@ -13427,12 +13427,20 @@ DESKTOP_APT1_CHECKS = (
 DESKTOP_APT1_APPLET_PROFILES = tuple(
     f"desktop-apt1-{name}" for name in DESKTOP_APT1_CHECKS
 )
+# The journeys of configurations fantasy-engine ships, by the profile each
+# drives (physical_desktop_acceptance.py COMMAND_JOURNEYS): the fantasy-
+# engine command builds and serves the configuration, and accept --attach
+# drives its journey on the socket the command names.  The harness builds
+# none of them, since the configuration's file is fantasy-engine's.
+COMMAND_JOURNEY_PROFILES = ("desktop-apt1-everyday",)
 # The rich Desktop and Desk with one applet, the profiles the physical
 # journeys run, build the shipping form unless --linked asks for the linked
 # one (build_form): their modules as token forms on the system volume, and
 # the user volume with the shipping form's places.  Each composes Desk's app
 # shell, which the user volume needs.
-SHIPPING_FORM_PROFILES = frozenset(("desktop-apt1", *DESKTOP_APT1_APPLET_PROFILES))
+SHIPPING_FORM_PROFILES = frozenset(
+    ("desktop-apt1", *DESKTOP_APT1_APPLET_PROFILES, *COMMAND_JOURNEY_PROFILES)
+)
 
 
 def build_form(
@@ -13595,6 +13603,16 @@ PROFILES["desktop-apt1-library"] = replace(
                              _LIBRARY_DESK_APPLET.component, LIBRARY_COLLECTION)
     + LIBRARY_RESIDENT,
     form_bindings=library_collection_binding,
+)
+
+# Everyday's journey (rich_terminal_everyday_journey.py) on the Everyday
+# configuration fantasy-engine ships, which the command builds for the
+# journey and serves; the profile gives the journey its ready markers, and
+# the harness builds no image of it (build_image refuses).
+PROFILES["desktop-apt1-everyday"] = replace(
+    PROFILES["desktop-apt1"],
+    ready_markers=("Selection", "Untitled", "Details", "Tools", "Entry", "Agent"),
+    stable_markers=("Selection", "UTF-8", "Details", "Tools", "Entry", "Agent"),
 )
 
 def practice_without_preset(rules: bytes, selector: str) -> bytes:
@@ -24258,6 +24276,12 @@ def build_image(
     card's link up at boot (NETWORK).
     """
 
+    if profile_name in COMMAND_JOURNEY_PROFILES:
+        raise SystemExit(
+            f"{profile_name} is the journey of a configuration fantasy-engine ships: "
+            "run physical_desktop_acceptance.py --through-command FANTASY_ENGINE "
+            "--configuration NAME, whose command builds and serves it"
+        )
     profile, backend = _profile_backend(profile_name, backend)
     if codex_auth_checkpoint is not None:
         profile = replace(
@@ -31054,7 +31078,11 @@ def accept_physical_desktop(
 
     ready_markers = PROFILES[profile_name].ready_markers
     journey = None
-    if profile_name != "desktop-apt1":
+    if profile_name == "desktop-apt1-everyday":
+        from rich_terminal_everyday_journey import EverydayJourney
+
+        journey = EverydayJourney(ready_markers)
+    elif profile_name != "desktop-apt1":
         from rich_terminal_applet_journeys import applet_journey
 
         journey = applet_journey(
@@ -32487,7 +32515,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--profile",
             choices=(
-                ("desktop-apt1", *DESKTOP_APT1_APPLET_PROFILES)
+                ("desktop-apt1", *DESKTOP_APT1_APPLET_PROFILES, *COMMAND_JOURNEY_PROFILES)
                 if name == "accept"
                 else tuple(PROFILES)
             ),

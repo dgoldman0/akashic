@@ -230,9 +230,12 @@ key `sources`: `null` for every source, or a list of connector resources,
 each of a source the store holds, at its current revision when its revision
 is not 0; a source the store does not hold is refused as not found. The
 connector query lists the sources it names in the store's order, and the
-event query the events of those sources, newest first. A Practice's scope
-fills the list with the sources it binds, so a run reads those sources and
-no others ([practice-policy.md](../../../runtime/practice-policy.md)).
+event query the events of those sources, newest first. Each list, the one
+a query takes and the one it answers, holds at most what a value's list
+holds (`CV-MAX-CONTAINER-LEN`), so a provider's tool can show its bound and
+the Agent's tool gateway offers the queries. A Practice's scope fills the
+list with the sources it binds, so a run reads those sources and no others
+([practice-policy.md](../../../runtime/practice-policy.md)).
 
 An event resource names an event's identity, the SHA3-256 of its source's
 connector id and its item's identity, at its source's content refresh number;

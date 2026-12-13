@@ -2778,7 +2778,8 @@ def test_the_desktops_build_the_shipping_form_unless_asked_for_the_linked_one() 
 
     shipping = akashic_tui.SHIPPING_FORM_PROFILES
     build_form = akashic_tui.build_form
-    assert shipping == {"desktop-apt1", *akashic_tui.DESKTOP_APT1_APPLET_PROFILES}
+    assert shipping == {"desktop-apt1", *akashic_tui.DESKTOP_APT1_APPLET_PROFILES,
+                        *akashic_tui.COMMAND_JOURNEY_PROFILES}
     for name in shipping:
         # The user volume needs Desk's app shell.
         assert akashic_tui.APP_SHELL_MODULE in dependency_order(PROFILES[name].roots)
