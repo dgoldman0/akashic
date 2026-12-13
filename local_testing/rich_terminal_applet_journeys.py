@@ -33,6 +33,9 @@ import agent_transcript
 import mixed_text
 import styled_text
 from rich_terminal_desktop_acceptance import (
+    AGENT_ALONE_FOCUS_MARKER,
+    AGENT_MENU_SIGNATURE,
+    ORDINARY_MENU_CAPTURES,
     SOUNDLAB_FREQUENCY_FIELD,
     SOUNDLAB_FREQUENCY_PROMPT,
     SOUNDLAB_LANDMARK_CAPTION,
@@ -60,11 +63,13 @@ from rich_terminal_desktop_acceptance import (
     _dialog_claim,
     _image_claims_in,
     _notice_claim,
+    _ordinary_menu_in_tile,
     _prompt_claim,
     _require_cell_text_in,
     _require_desk_launcher_dialog,
     _require_held_beneath_overlay,
     _require_notice,
+    _require_ordinary_menu_state,
     _require_pad_readout,
     _require_picture_facts_in,
     _require_soundlab_landmark_cells,
@@ -259,9 +264,7 @@ def _source_card_reads(fields: tuple[str, ...], card: tuple[str, ...]) -> bool:
         and all(f == c for i, (f, c) in enumerate(zip(fields, card)) if i != 3)
         and fields[3].startswith(card[3])
     )
-AGENT_ALONE_FOCUS_MARKER = "[1:Agent*]"
 AGENT_PROMPT_MARKER = "Ask:"
-AGENT_MENU_SIGNATURE = ("Agent", "Run", "Connection", "Access", "Review", "Help")
 # The demo provider asks for approval when a request names one.
 AGENT_REQUEST = "approval check"
 AGENT_REVIEW_MARKER = "Provider approval request (no local tool envelope)"
@@ -3146,15 +3149,18 @@ class AgentAloneJourney(_AppletJourney):
     review is taller than its dialog: the wheel over the dialog scrolls the
     message while it says more lies below, Approve once waits until its
     last line has been shown and then approves, and the transcript ends
-    with the long exchange.
+    with the long exchange.  Last, the Access menu opens on the presets the
+    Practice's policy holds, the sample configurations' three, Chat
+    checked, and Escape closes it.
     """
 
     focus_marker = AGENT_ALONE_FOCUS_MARKER
     (READY, SCROLLED, ENDED, DESK_PROMPT, DESK_TYPED, DESK_PLACED, DESK_SELECTED,
      DESK_REPLACED, DESK_CLOSED, PROMPT, TYPED, REVIEW, APPROVED, SETTINGS,
      REASONED, CHOSEN, SETTINGS_CLOSED, LONG_PROMPT, LONG_TYPED, LONG_REVIEW,
-     LONG_APPROVED) = range(21)
+     LONG_APPROVED, ACCESS_OPENED, ACCESS_CLOSED) = range(23)
     DESK_STAGES = range(DESK_PROMPT, DESK_CLOSED + 1)
+    ACCESS = ORDINARY_MENU_CAPTURES["agent-access"]
 
     def __init__(self, ready_markers: tuple[str, ...]):
         super().__init__(ready_markers)
@@ -3165,7 +3171,7 @@ class AgentAloneJourney(_AppletJourney):
 
     @property
     def final_stage(self) -> int:
-        return self.LONG_APPROVED
+        return self.ACCESS_CLOSED
 
     @property
     def final_cell_markers(self) -> tuple[str, ...]:
@@ -3435,6 +3441,8 @@ class AgentAloneJourney(_AppletJourney):
                               self.APPROVED, offer, generation, sender)
         if self.SETTINGS <= self.stage <= self.SETTINGS_CLOSED:
             return self._settings(offer, generation, projection, sender, bounds, transcript)
+        if self.stage >= self.ACCESS_OPENED:
+            return self._access(offer, generation, sender, transcript, prompt, review)
         if self.stage >= self.LONG_PROMPT:
             return self._long(offer, generation, projection, sender, bounds, transcript,
                               prompt, review)
@@ -3593,7 +3601,39 @@ class AgentAloneJourney(_AppletJourney):
         self._check(transcript, cards)
         self._at_end(transcript, cards)
         self._require_last_row(offer, transcript, AGENT_LONG_LAST)
-        return self._done("agent-long-review-approved", offer)
+        _require_ordinary_menu_state(offer, self.ACCESS, False)
+        return self._step("agent-long-review-approved", "activate_ordinary_menu",
+                          self.ACCESS.key, self.ACCESS_OPENED, offer, generation, sender)
+
+    def _access(self, offer, generation, sender, transcript, prompt,
+                review) -> JourneyProgress:
+        """The Access menu: it opens on the presets the Practice's policy
+        holds, in the order the Agent authors them, with the preset in use
+        checked, over the transcript, and Escape closes it."""
+
+        if prompt is not None or review is not None:
+            raise PhysicalDesktopAcceptanceError(
+                "the Agent opened its prompt or a review beside its Access menu"
+            )
+        cards = agent_transcript.CARDS + AGENT_EXCHANGE + AGENT_LONG_EXCHANGE
+        _region, _bar, menu = _ordinary_menu_in_tile(offer, self.ACCESS)
+        opened = bool(menu.state & ControlState.OPEN)
+        if self.stage == self.ACCESS_OPENED:
+            if not opened:
+                return self._wait("the Agent's Access menu opened")
+            _require_ordinary_menu_state(offer, self.ACCESS, True)
+            return self._step("agent-access-menu-opened", "close_ordinary_menu",
+                              self.ACCESS.key, self.ACCESS_CLOSED, offer, generation,
+                              sender)
+        if opened:
+            return self._wait("the Agent's Access menu closed by Escape")
+        _require_ordinary_menu_state(offer, self.ACCESS, False)
+        if transcript is None or not self._shows(transcript, cards):
+            raise PhysicalDesktopAcceptanceError(
+                "the Access menu changed the Agent's transcript"
+            )
+        self._require_last_row(offer, transcript, AGENT_LONG_LAST)
+        return self._done("agent-access-menu-closed", offer)
 
     def _desk_prompt(self, offer, generation, sender, prompt) -> JourneyProgress:
         """Desk's Ask prompt: type, select three characters, type over

@@ -20,7 +20,7 @@ own boot, puts the description in its boot script byte for byte, and boots it
 once in MegaPad's simulator. When the image has a system volume, the boot
 reports it too, without mounting it, so the volumes a bound place may name
 are the image's. The image also loads the realize module of each package
-the image holds a module of, so the owners of the resources a Practice
+whose main module the image holds, so the owners of the resources a Practice
 binds can realize them ([practice-realize.md](practice-realize.md)); the
 build reads nothing of the description to choose them. Its boot enrolls the
 Practice into the default place set's home and prints one outcome line,

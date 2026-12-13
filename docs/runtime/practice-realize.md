@@ -26,9 +26,15 @@ holds. `PREALIZE-FIND ( component-a component-u -- xt | 0 )` answers the word
 registered last for a component. Enrollment names no owner: it finds the
 word through the component a binding names, and refuses a binding whose
 component registered none. The image tool puts the realize module of each
-package an image holds a module of into that image's enrollment boot
-(`realize_modules` in `toolchain/image/enroll.py`), without reading the
-Practice's description; the image itself does not load it.
+package whose main module an image holds, the module named after the
+package's folder such as `tui/applets/library/library.f`, into that image's
+enrollment boot (`realize_modules` in `toolchain/image/enroll.py`), without
+reading the Practice's description; the image itself does not load it. An
+image that holds only another module of a package, as the Desktop holds
+Library's pack size setting for Desk, holds none of the package's work, so
+its enrollment boot does without the package's realize module. An image
+that names a realize module itself, as a check of an owner's realization
+may, brings it too.
 
 ## The request
 

@@ -1,9 +1,11 @@
 \ streams-recorded.f - a feed binding that answers with a recorded feed
 \
-\ Desk with Streams alone refreshes its sources through this binding: the
-\ port each fetch leases answers any request with the recorded RSS
-\ document, read once from the applet's origin, as a 200 response, so the
-\ refresh, its commit and the Timeline's events run without a network.
+\ Desk with Streams alone, and a configuration built for a journey
+\ (toolchain/image/journey.py), refresh their sources through this
+\ binding: the port each fetch leases answers any request with the
+\ recorded RSS document, read once from the applet's origin, as a 200
+\ response, so the refresh, its commit and the Timeline's events run
+\ without a network.
 
 PROVIDED streams-recorded-binding
 

@@ -2,7 +2,7 @@
 
     python3 -m toolchain.image check CONFIGURATION
     python3 -m toolchain.image build CONFIGURATION IMAGE
-        [--fresh-user-volume] [--built-from FILE]
+        [--fresh-user-volume] [--built-from FILE] [--journey]
     python3 -m toolchain.image host
 
 check reads a configuration and prints what it says as JSON, or says what
@@ -13,7 +13,10 @@ kept, documents and all, unless --fresh-user-volume asks for a new one; a
 new one gets the configuration's Practice, and a kept one is brought to it.
 --built-from names a JSON file of what the caller built from, such as its
 components' commits, which the manifest records with the configuration's
-own digests.  host prints, as JSON, the e2fsprogs tools a build would make
+own digests.  --journey builds the image a configuration's journey drives:
+the Agent runs the scripted provider, and Streams and Desk's Bluesky
+account reach recorded networks (journey.py); the manifest's built_from
+says so.  host prints, as JSON, the e2fsprogs tools a build would make
 the ext4 volumes with, or says what this computer lacks and exits with 1.
 Run it from Akashic's root.
 """
@@ -50,6 +53,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FILE",
         help="a JSON object of what the caller built from, for the manifest",
     )
+    make.add_argument(
+        "--journey",
+        action="store_true",
+        help="build for a journey: the scripted provider and recorded networks",
+    )
     commands.add_parser("host", help="check what a build needs from this computer")
     args = parser.parse_args(argv)
     try:
@@ -70,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             args.image,
             fresh_user_volume=args.fresh_user_volume,
             built_from=built_from,
+            journey=args.journey,
         )
     except ConfigurationError as error:
         print(f"error: {error}", file=sys.stderr)

@@ -1357,6 +1357,26 @@ VARIABLE _AG-REVIEW-APPROVED
     _AG-RUNTIME @ ARUNTIME-ACCESS-PRESET!
     _AG-ACCESS-STATUS-TOAST _AG-INVALIDATE ;
 
+\ The Access menu lists the presets the Practice's policy holds.  An item
+\ whose preset the policy lacks leaves the menu as the lens opens, and a
+\ menu left with no item leaves the menu bar.  A runtime without a Desk
+\ scope has no policy to ask, so the menu keeps every item, each of which
+\ then says that access controls need one.
+: _AG-ACCESS-ITEM-OFFER  ( preset id-a id-u -- )
+    UTUI-BY-ID DUP 0= IF 2DROP EXIT THEN
+    SWAP _AG-RUNTIME @ ARUNTIME-ACCESS-OFFERS? IF DROP EXIT THEN
+    UTUI-REMOVE-ELEM ;
+
+: _AG-ACCESS-OFFERED  ( -- )
+    _AG-RUNTIME @ ARUNTIME-SCOPE-AVAILABLE? 0= IF EXIT THEN
+    S" access-chat" UTUI-BY-ID DUP 0= IF DROP EXIT THEN UIDL-PARENT >R
+    AAP-PRESET-CHAT-ONLY S" access-chat" _AG-ACCESS-ITEM-OFFER
+    AAP-PRESET-PRACTICE-READ S" access-read" _AG-ACCESS-ITEM-OFFER
+    AAP-PRESET-PRACTICE-ASSIST S" access-assist" _AG-ACCESS-ITEM-OFFER
+    AAP-PRESET-PRACTICE-LIBRARY-BURROW S" access-library-burrow" _AG-ACCESS-ITEM-OFFER
+    R@ UIDL-FIRST-CHILD IF R> DROP EXIT THEN
+    R> UTUI-REMOVE-ELEM ;
+
 : _AG-DO-ACCESS-CHAT   ( elem -- ) DROP AAP-PRESET-CHAT-ONLY _AG-ACCESS! ;
 : _AG-DO-ACCESS-READ   ( elem -- ) DROP AAP-PRESET-PRACTICE-READ _AG-ACCESS! ;
 : _AG-DO-ACCESS-ASSIST ( elem -- ) DROP AAP-PRESET-PRACTICE-ASSIST _AG-ACCESS! ;
@@ -1461,6 +1481,7 @@ VARIABLE _AG-REVIEW-APPROVED
     S" access-read" ['] _AG-DO-ACCESS-READ UTUI-DO!
     S" access-assist" ['] _AG-DO-ACCESS-ASSIST UTUI-DO!
     S" access-library-burrow" ['] _AG-DO-ACCESS-LIBRARY-BURROW UTUI-DO!
+    _AG-ACCESS-OFFERED
     S" quit" ['] _AG-DO-QUIT UTUI-DO!
     S" about" ['] _AG-DO-ABOUT UTUI-DO!
     _AG-E-BODY @ ?DUP IF UTUI-FOCUS! THEN

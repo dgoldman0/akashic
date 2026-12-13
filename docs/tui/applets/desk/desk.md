@@ -438,6 +438,16 @@ binding while its resource keeps every byte.
 A preset change is rejected while a run or review is active, and the
 runtime freezes the compiled facet for the duration of each accepted run.
 
+The Agent's Access menu offers the presets the Practice's policy holds and
+no others. Its UIDL authors an item for each of the four selectors; as the
+lens opens, it asks the runtime whether the policy holds each one
+(`ARUNTIME-ACCESS-OFFERS?`, which fills a profile through the service and
+checks it), and an item whose preset the policy lacks leaves the menu, so a
+Practice of three presets shows three. A menu left with none leaves the
+menu bar. A runtime without the authority service has no policy to ask: its
+menu keeps every item, and each says that access controls need a Desk
+scope.
+
 ## Recovery
 
 When the Practice activation finds no usable home or no valid head, it

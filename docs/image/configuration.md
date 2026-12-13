@@ -9,7 +9,7 @@ from:
 
 ```
 python3 -m toolchain.image check CONFIGURATION
-python3 -m toolchain.image build CONFIGURATION IMAGE [--fresh-user-volume] [--built-from FILE]
+python3 -m toolchain.image build CONFIGURATION IMAGE [--fresh-user-volume] [--built-from FILE] [--journey]
 python3 -m toolchain.image host
 ```
 
@@ -25,7 +25,15 @@ and all, unless `--fresh-user-volume` asks for a new one. A new user volume
 gets the configuration's Practice when the build makes it, and a kept one is
 brought to it ([practice-enroll.md](../runtime/practice-enroll.md)).
 `--built-from` names a JSON object, such as the components' commits, that
-the manifest records beside the configuration's own digests.
+the manifest records beside the configuration's own digests. `--journey`
+builds the image a configuration's journey drives, which needs neither a
+network nor an API key: the Agent runs the `scripted` provider in place of
+the configuration's, and Streams' feed sources and Desk's Bluesky account
+reach recorded networks (`toolchain/image/journey.py`); the manifest's
+`built_from` then says `"journey": true`. The fantasy-engine command asks
+for it with `build --journey` and `run --journey`, which the journey
+through the command (`local_testing/physical_desktop_acceptance.py
+--through-command --journey-build`) runs.
 
 `host` says whether this computer has what a build needs from it: the
 e2fsprogs tools that make the ext4 volumes, from 1.47.0 on, each linked to
@@ -140,8 +148,9 @@ resource is realized by its owner's code when the build enrolls the
 Practice, which may import a file or a folder of a bound place, such as one
 of the volume's folders below, or take a URL the binding names, as a feed
 source does ([practice-realize.md](../runtime/practice-realize.md)).
-The enrollment boot loads the realize module of each package the image
-holds a module of, without reading the tables to choose them. The
+The enrollment boot loads the realize module of each package whose main
+module, the one named after its folder, the image holds, without reading
+the tables to choose them. The
 reader takes the components of the entries and offers, to choose the
 applets the image holds, and hands the `[practice]` tables' text as the
 file holds them to the build's enrollment boot, where the guest reads and

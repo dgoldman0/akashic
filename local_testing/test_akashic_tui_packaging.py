@@ -106,6 +106,7 @@ from akashic_tui import (  # noqa: E402
     DESKTOP_ACCEPTANCE_COLS,
     DESKTOP_ACCEPTANCE_ROWS,
     DEVELOPMENT_PRACTICE,
+    practice_without_preset,
     DEFAULT_EXT_MEM_MIB,
     DEFAULT_RAM_KIB,
     DEFAULT_SMOKE_MAX_STEPS,
@@ -770,12 +771,16 @@ def test_every_desk_profile_names_the_development_practice_with_its_lenses() -> 
     which the build enrolls into its home since its boot writes none,
     followed by its lenses, each naming a component, and the residents of
     those lenses' components that it runs, such as Library's, and nothing
-    else; the recovery and fallback profiles name none, so their homes hold
-    no valid head; no profile that runs no Desk names one; and no boot
-    queues an applet, since the Practice's lenses say what opens."""
+    else; Desk with the Agent's rules leave out Practice Library Burrow,
+    whose Library and burrow it does not hold; the recovery and fallback
+    profiles name none, so their homes hold no valid head; no profile that
+    runs no Desk names one; and no boot queues an applet, since the
+    Practice's lenses say what opens."""
 
     runs = ("DESK-RUN", "DESK-LIBRARY-BURROW-RUN")
     damaged = {"desktop-recovery", "desktop-fallback"}
+    three = {"desktop-apt1-agent": practice_without_preset(
+        DEVELOPMENT_PRACTICE, "practice-library-burrow")}
     for name, profile in PROFILES.items():
         assert "DESK-QUEUE-LAUNCH" not in profile.autoexec, name
         assert "PRACTICE-ENROLL" not in profile.autoexec, name
@@ -784,9 +789,10 @@ def test_every_desk_profile_names_the_development_practice_with_its_lenses() -> 
         if not desk or name in damaged:
             assert profile.practice is None, name
             continue
-        assert profile.practice.startswith(DEVELOPMENT_PRACTICE), name
+        rules = three.get(name, DEVELOPMENT_PRACTICE)
+        assert profile.practice.startswith(rules), name
         lenses = tomllib.loads(
-            profile.practice[len(DEVELOPMENT_PRACTICE):].decode("utf-8")
+            profile.practice[len(rules):].decode("utf-8")
         )
         assert set(lenses) == {"practice"}, name
         assert set(lenses["practice"]) <= {"entry", "offer", "resident"}, name

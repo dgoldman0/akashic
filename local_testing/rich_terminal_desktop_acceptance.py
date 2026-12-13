@@ -114,6 +114,8 @@ DAYBOOK_ACCEPTANCE_TASK = "^"
 PAD_FOCUS_MARKER = "[1:Akashic Pa*]"
 FEXPLORER_FOCUS_MARKER = "[2:File Explo*]"
 DAYBOOK_FOCUS_MARKER = "[3:Daybook*]"
+# The Agent's slot when Desk holds it alone.
+AGENT_ALONE_FOCUS_MARKER = "[1:Agent*]"
 SOUNDLAB_FOCUS_MARKER = "[6:Sound Lab*]"
 DAYBOOK_PROMPT_MARKER = "New task:"
 DAYBOOK_SHARED_SOURCE_MARKER = "# Daybook"
@@ -210,6 +212,7 @@ PAD_MENU_SIGNATURE = (
 )
 FEXPLORER_MENU_SIGNATURE = ("File", "Edit", "View", "Tools")
 DAYBOOK_MENU_SIGNATURE = ("File", "Entry", "Go", "Automations", "Help")
+AGENT_MENU_SIGNATURE = ("Agent", "Run", "Connection", "Access", "Review", "Help")
 PAD_FILE_ENTRY_SIGNATURE = (
     ("ITEM", "New File", "Ctrl+N"),
     ("ITEM", "Open File", "Ctrl+O"),
@@ -228,7 +231,7 @@ DESKTOP_MENU_SIGNATURES = (
     FEXPLORER_MENU_SIGNATURE,
     DAYBOOK_MENU_SIGNATURE,
     ("File", "Edit", "Data", "Help"),
-    ("Agent", "Run", "Connection", "Access", "Review", "Help"),
+    AGENT_MENU_SIGNATURE,
 )
 SOUNDLAB_MENU_SIGNATURE = ("File", "Signal", "Render", "Help")
 # Sound Lab's settings are fields.  Activating Frequency opens its exact-value
@@ -6679,13 +6682,14 @@ def _require_pad_file_popup_hits(
 
 @dataclass(frozen=True)
 class _OrdinaryMenuCapture:
-    """One ordinary applet menu opened and closed after Sound Lab is live,
-    and the labels of the items it shows checked."""
+    """One ordinary applet menu opened and closed, in its canonical Desk
+    tile or, for TILE None, in the one tile of a Desk holding a single
+    applet, and the labels of the items it shows checked."""
 
     key: str
     signature: tuple[str, ...]
     label: str
-    tile: int
+    tile: int | None
     focus_marker: str
     entries: tuple[tuple[str, str] | None, ...]
     checked: frozenset[str] = frozenset()
@@ -6721,6 +6725,18 @@ ORDINARY_MENU_CAPTURES = {
             DAYBOOK_FOCUS_MARKER,
             (("Today", "Home"), ("Previous_Day", ""), ("Next_Day", "")),
         ),
+        # Desk with the Agent: its Access menu lists the presets its
+        # Practice's policy holds, the sample configurations' three, and
+        # checks the one in use, Chat, where the Agent starts.
+        _OrdinaryMenuCapture(
+            "agent-access",
+            AGENT_MENU_SIGNATURE,
+            "Access",
+            None,
+            AGENT_ALONE_FOCUS_MARKER,
+            (("Chat", ""), ("Read-only", ""), ("Assist", "")),
+            frozenset({"Chat"}),
+        ),
     )
 }
 _ORDINARY_MENU_STATE = ControlState.VISIBLE | ControlState.ENABLED
@@ -6738,7 +6754,10 @@ def _ordinary_menu_in_tile(
             f"{capture.key}: menu lookup requires a retained display plane"
         )
     geometry = RichScreenProjection(offer.cell.cols, offer.cell.rows, (), 0)
-    left, top, right, bottom = _desktop_tile_bounds(geometry, capture.tile)
+    left, top, right, bottom = (
+        _desk_content_bounds(geometry) if capture.tile is None
+        else _desktop_tile_bounds(geometry, capture.tile)
+    )
     matches: list[tuple[RetainedRegionDraw, MenuBarDraw, MenuDraw]] = []
     for region in plane.regions:
         for bar in region.draws:

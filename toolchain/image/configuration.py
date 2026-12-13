@@ -39,6 +39,7 @@ from .desk import (
     desktop_resources,
     desktop_roots,
 )
+from .journey import JOURNEY_PROVIDERS, journey_applets
 from .megapad import AKASHIC_ROOT, MEGAPAD_ROOT, SOURCE_ROOT
 from .rich import (
     DESKTOP_APT1_EXT_MEM_MIB,
@@ -472,19 +473,27 @@ def summary(configuration: Configuration) -> dict[str, object]:
     }
 
 
-def image_spec(configuration: Configuration) -> ImageSpec:
+def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageSpec:
     """The rich Desktop that CONFIGURATION describes: Desk holding the
     applets its Practice's lenses name, entries first, which the Practice
-    then opens in tiles, in order, and offers on the launcher."""
+    then opens in tiles, in order, and offers on the launcher.  For a
+    JOURNEY its Agent runs the scripted provider, and Streams and Desk's
+    Bluesky account reach recorded networks (journey.py)."""
 
     applets = (
         *(APPLETS[component] for component in configuration.entries),
         *(APPLETS[component] for component in configuration.offers),
     )
+    providers = configuration.providers
+    initial_files: tuple[tuple[str, bytes], ...] = ()
+    if journey:
+        applets, initial_files = journey_applets(applets)
+        providers = JOURNEY_PROVIDERS if providers else ()
     return ImageSpec(
-        roots=desktop_roots(applets, rich=True, providers=configuration.providers),
+        roots=desktop_roots(applets, rich=True, providers=providers),
         resources=desktop_resources(applets),
-        autoexec=desktop_autoexec(applets, rich=True, providers=configuration.providers),
+        autoexec=desktop_autoexec(applets, rich=True, providers=providers),
+        initial_files=initial_files,
         linked=True,
         cold_source_codec=COLD_SOURCE_CODEC_STORED,
         total_sectors=DESKTOP_TOTAL_SECTORS,
@@ -578,6 +587,7 @@ def build(
     *,
     fresh_user_volume: bool = False,
     built_from: Mapping[str, object] | None = None,
+    journey: bool = False,
 ) -> Path:
     """Build CONFIGURATION's volumes, the boot image at TARGET and the
     others beside it, in the shipping form, with its session manifest.  A
@@ -587,7 +597,8 @@ def build(
     raises ConfigurationError with its reason.  BUILT_FROM, what the caller
     built from, such as its components' commits, goes into the manifest
     with the configuration's own digests.  A machine with its network on
-    brings the link up at boot."""
+    brings the link up at boot.  A build for a JOURNEY composes the image a
+    journey drives (image_spec), and its manifest's built_from says so."""
 
     from .enroll import EnrollmentError
 
@@ -595,7 +606,7 @@ def build(
     system_files = folder_files(configuration, "system")
     try:
         return image_build.build(
-            image_spec(configuration),
+            image_spec(configuration, journey=journey),
             target,
             name=configuration.title,
             backend="simulator",
@@ -617,6 +628,7 @@ def build(
                     "sha256": configuration.sha256,
                     "folders_sha256": _digest(folder_files(configuration)),
                 },
+                **({"journey": True} if journey else {}),
             },
             session_facts={
                 "title": configuration.title,

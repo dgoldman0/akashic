@@ -434,10 +434,10 @@ def test_desk_loads_the_binding_record_and_says_when_it_is_lost(
 ) -> None:
     monkeypatch.setattr(harness, "OUTPUT_ROOT", tmp_path)
     monkeypatch.setitem(harness.PROFILES, PROFILE, harness.Profile(
-        # A module of Daybook's package, whose realize module the
-        # enrollment boot then loads, and whose document's names the
-        # reader lens checks against.
-        roots=("tui/applets/desk/desk.f", "tui/applets/daybook/document-name.f"),
+        # Daybook's realize module, which the enrollment boot then loads,
+        # and with it the module of the document's names the reader lens
+        # checks against.
+        roots=("tui/applets/desk/desk.f", "tui/applets/daybook/realize.f"),
         resources=(),
         autoexec=AUTOEXEC,
         practice=PRACTICE,

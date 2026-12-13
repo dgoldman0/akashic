@@ -78,11 +78,18 @@ docs/token-modules-proposal-2026-11-11.md).  A system volume then holds
 token files and no source; --keep-module-source writes each module's source
 beside its token file as well.  The journey is the same one.
 
-With --through-command FANTASY_ENGINE the journey runs on the Desktop that
-fantasy-engine ships, built and served by the fantasy-engine command of that
-checkout: the child makes a configuration of its own from the shipped one,
-with the journey's terminal size, runs it with `run --no-viewer
---debug-access`, and drives the journey on the socket the command names.
+With --through-command FANTASY_ENGINE the journey runs on a configuration
+that fantasy-engine ships, the Desktop unless --configuration names another
+that has a journey (COMMAND_JOURNEYS), built and served by the
+fantasy-engine command of that checkout: the child makes a configuration of
+its own from the shipped one, with the journey's terminal size, runs it
+with `run --no-viewer --debug-access`, and drives the configuration's
+journey on the socket the command names.  With --journey-build the command
+builds it as a journey drives it (`run --journey`): the Agent runs the
+scripted provider in place of the configuration's providers, and Streams
+and Desk's Bluesky account reach recorded networks
+(toolchain/image/journey.py), so a journey needs neither a network nor a
+key.
 The command builds the shipping form, so the form's options and the other
 build and server options do not apply.  In release mode, the default, the
 command builds from the components at the commits its lock file records
@@ -121,11 +128,18 @@ APPLET_TIMEOUT_SECONDS = 300
 APPLETS = ("pad", "fexp", "daybook", "streams", "agent", "soundlab", "observatory",
            "folio", "library", "small-terminal", "photo", "damaged", "sandbox",
            "keyring", "account", "account-signin", "paste")
-# The journey through the command runs the Desktop fantasy-engine ships,
-# copied under a name of the journey's own so that its terminal takes the
-# journey's size.
+# The configurations fantasy-engine ships that a journey runs on through
+# the command, each with the harness profile whose journey it drives.  The
+# journey copies the configuration under a name of its own, the shipped
+# name with "-journey", so that its terminal takes the journey's size.
+COMMAND_JOURNEYS = {"desktop": "desktop-apt1"}
 COMMAND_SHIPPED = "desktop"
-COMMAND_CONFIGURATION = "desktop-journey"
+
+
+def command_configuration(shipped: str) -> str:
+    """The name of the journey's own copy of the configuration SHIPPED."""
+
+    return f"{shipped}-journey"
 COMPONENTS = ("megapad", "akashic", "lm1")
 # What the command prints once its server answers.
 COMMAND_SERVING = re.compile(r"^Serving (?P<name>\S+) on (?P<socket>.+); Ctrl\+C stops it$")
@@ -507,14 +521,14 @@ def command_binding(args, folder: Path) -> dict:
             **{name: git_binding(args.workspace / name) for name in COMPONENTS}}
 
 
-def serving_socket(log: Path, process, deadline: float) -> Path:
+def serving_socket(log: Path, process, deadline: float, name: str) -> Path:
     """The socket the command's run in PROCESS says, in LOG, that it
-    serves on, once it says so."""
+    serves the configuration NAME on, once it says so."""
 
     while True:
         for line in log.read_text(errors="replace").splitlines():
             match = COMMAND_SERVING.match(line)
-            if match and match["name"] == COMMAND_CONFIGURATION:
+            if match and match["name"] == name:
                 return Path(match["socket"])
         if process.poll() is not None:
             raise RuntimeError(f"the command stopped before it served "
@@ -537,18 +551,23 @@ def stop_command(process) -> None:
 
 
 def command_child(args, tui) -> int:
-    """The canonical journey on the Desktop fantasy-engine ships, which the
-    command of ARGS builds and serves: a configuration of its own from the
-    shipped one with the journey's terminal, served with debugging access,
-    driven by the harness's accept on the socket the command names, and
-    checked afterwards as the ordinary journey checks its user volume."""
+    """The journey of the configuration fantasy-engine ships that ARGS
+    names, the canonical journey on the Desktop, which the command of ARGS
+    builds, for a journey when ARGS asks, and serves: a configuration of
+    its own from the shipped one with the journey's terminal, served with
+    debugging access, driven by the harness's accept on the socket the
+    command names, and checked afterwards as the ordinary journey checks
+    its user volume."""
 
     import _megaforth_native as extension
     from rich_terminal.font_set import discover_fallback_fonts, discover_style_fonts
 
     data = args.artifact / "data"
+    name = command_configuration(args.configuration)
+    profile = COMMAND_JOURNEYS[args.configuration]
+    journey = ("--journey",) if args.journey_build else ()
     made = subprocess.run(
-        fantasy_engine("new", COMMAND_CONFIGURATION, COMMAND_SHIPPED, *command_sources(args),
+        fantasy_engine("new", name, args.configuration, *command_sources(args),
                        "--data-dir", str(data)),
         cwd=args.through_command, capture_output=True, text=True, check=False)
     if made.returncode != 0:
@@ -561,16 +580,21 @@ def command_child(args, tui) -> int:
     log = args.artifact / "command.log"
     with log.open("w") as stream:
         run = subprocess.Popen(
-            fantasy_engine("run", COMMAND_CONFIGURATION, "--no-viewer", "--debug-access",
+            fantasy_engine("run", name, "--no-viewer", "--debug-access", *journey,
                            *command_sources(args), "--data-dir", str(data)),
             cwd=args.through_command, stdout=stream, stderr=subprocess.STDOUT)
     try:
-        socket_path = serving_socket(log, run, time.monotonic() + COMMAND_SERVE_SECONDS)
+        socket_path = serving_socket(log, run, time.monotonic() + COMMAND_SERVE_SECONDS, name)
         bindings = command_binding(args, folder)
+        if bool(bindings["built_from"].get("journey")) != args.journey_build:
+            raise RuntimeError("the command's build does not say it was built "
+                               + ("for a journey" if args.journey_build else "for use"))
         extension_path = Path(extension.__file__).resolve()
         write_json(args.artifact / "bindings.json", {
-            "kind": KIND, **bindings, "profile": "desktop-apt1",
+            "kind": KIND, **bindings, "profile": profile,
             "through_command": str(args.through_command),
+            "shipped_configuration": args.configuration,
+            "journey_build": args.journey_build,
             "configuration": str(configuration),
             "trees": {"akashic": str(args.akashic_root), "megapad": str(args.megapad_root)},
             "backend": "simulator", "executor": "native",
@@ -585,7 +609,7 @@ def command_child(args, tui) -> int:
             "hold_seconds": 10, "watchdog_seconds": WATCHDOG_SECONDS,
         })
         sys.argv = [str(args.akashic_root / "local_testing/akashic_tui.py"),
-                    "accept", "--profile", "desktop-apt1", "--attach",
+                    "accept", "--profile", profile, "--attach",
                     "--backend", "simulator", "--socket", str(socket_path),
                     "--artifact-root", str(args.artifact / "evidence"),
                     "--timeout", str(WATCHDOG_SECONDS),
@@ -637,7 +661,10 @@ def supervise(args) -> int:
                "--font", str(args.font), "--artifact", str(artifact),
                "--socket", str(socket_root / "session.sock"), "--backend", args.backend]
     if args.through_command is not None:
-        command += ["--through-command", str(args.through_command), *command_sources(args)]
+        command += ["--through-command", str(args.through_command), *command_sources(args),
+                    "--configuration", args.configuration]
+        if args.journey_build:
+            command.append("--journey-build")
     if args.applet is not None:
         command += ["--applet", args.applet]
     if args.cores is not None:
@@ -666,7 +693,9 @@ def supervise(args) -> int:
         command += ["--user-volume", "--user-volume-mib", str(args.user_volume_mib)]
     kind = KIND if args.applet is None else f"{APPLET_KIND}: {args.applet}"
     if args.through_command is not None:
-        kind += (", the Desktop fantasy-engine ships, built and served through the command "
+        kind += (f", the {args.configuration} configuration fantasy-engine ships, "
+                 + ("built for a journey and " if args.journey_build else "built and ")
+                 + "served through the command "
                  + ("from the workspace" if args.workspace is not None
                     else "from the lock file's commits"))
     if args.backend != "simulator":
@@ -812,8 +841,17 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--font", required=True, type=Path)
     parser.add_argument("--output-parent", type=Path)
     parser.add_argument("--through-command", type=Path, metavar="FANTASY_ENGINE",
-                        help="run the journey on the Desktop fantasy-engine ships, built "
-                             "and served by the command of this fantasy-engine checkout")
+                        help="run the journey on a configuration fantasy-engine ships, "
+                             "built and served by the command of this fantasy-engine "
+                             "checkout")
+    parser.add_argument("--configuration", choices=tuple(COMMAND_JOURNEYS),
+                        default=COMMAND_SHIPPED,
+                        help="with --through-command, the shipped configuration the "
+                             "journey runs on (default: the Desktop)")
+    parser.add_argument("--journey-build", action="store_true",
+                        help="with --through-command, have the command build it as a "
+                             "journey drives it: the Agent's scripted provider and "
+                             "recorded networks in place of the real ones")
     parser.add_argument("--workspace", type=Path, metavar="DIR",
                         help="with --through-command, development mode: the command "
                              "uses this workspace's committed checkouts")
@@ -900,7 +938,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     if args.through_command is None:
         given = [option for option, value in (("--workspace", args.workspace),
                                               ("--components", args.components),
-                                              ("--cache-dir", args.cache_dir)) if value]
+                                              ("--cache-dir", args.cache_dir),
+                                              ("--journey-build", args.journey_build),
+                                              ("--configuration",
+                                               args.configuration != COMMAND_SHIPPED))
+                 if value]
         if given:
             parser.error(f"{', '.join(given)} need --through-command")
         if args.akashic_root is None or args.megapad_root is None:

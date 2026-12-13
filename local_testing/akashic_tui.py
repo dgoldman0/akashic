@@ -255,6 +255,13 @@ from toolchain.image.desk import (  # noqa: E402, F401  (tests read some through
     desktop_stable_markers,
     practice_description,
 )
+from toolchain.image.journey import (  # noqa: E402, F401  (tests read some through the harness)
+    ACCOUNT_RECORDED_INIT,
+    ACCOUNT_RECORDED_MODULE,
+    STREAMS_RECORDED_INIT,
+    recorded_module,
+    streams_recorded_files,
+)
 from toolchain.image.build import (  # noqa: E402, F401  (tests read some through the harness)
     APP_SHELL_MODULE,
     COLD_SOURCE_CHUNK_TEMPLATE,
@@ -417,16 +424,6 @@ def _practice_head_snapshot(generation: int) -> bytes:
     checksum_data = bytes(snapshot[:40] + snapshot[48:])
     struct.pack_into("<Q", snapshot, 40, _practice_crc32(checksum_data))
     return bytes(snapshot)
-
-
-# Desk with Streams alone: the sources' fetches lease a port that answers
-# with the recorded RSS feed, lent before Streams' init opens its sources.
-_STREAMS_RECORDED_INIT = r"""REQUIRE local_testing/streams-recorded.f
-: _boot-streams-recorded-init  ( instance -- )
-    S" /testing/streams/feed.xml" 2 PICK STREAMS-RECORDED-BIND
-    _boot-streams-init ;
-' _boot-streams-recorded-init _boot-streams-desc APP.INIT-XT !
-"""
 
 
 def streams_fixture_init(path: str) -> str:
@@ -8694,6 +8691,27 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
         _at-provider @ APROV-CANCEL 0= _at-assert
     2 _at-pump ;
 
+\ A policy that lacks Library Burrow: the development Practice's, whose
+\ selector word refuses that preset.
+: _at-no-burrow  ( selector profile data -- status )
+    2 PICK AAP-PRESET-PRACTICE-LIBRARY-BURROW = IF DROP 2DROP AAP-S-INVALID EXIT THEN
+    PPOL-PROFILE! ;
+
+\ The runtime offers the presets its access policy holds: the development
+\ Practice's four, then three under a policy without Library Burrow, and
+\ never a selector no policy knows.  The development policy comes back.
+: _at-access-offers  ( -- )
+    5 1 DO I _at-runtime @ ARUNTIME-ACCESS-OFFERS? _at-assert LOOP
+    ['] _at-no-burrow ['] PPOL-PROFILE? _at-dev-policy @ _at-runtime @
+        ARUNTIME-ACCESS-POLICY! AAP-S-OK = _at-assert
+    4 1 DO I _at-runtime @ ARUNTIME-ACCESS-OFFERS? _at-assert LOOP
+    AAP-PRESET-PRACTICE-LIBRARY-BURROW _at-runtime @ ARUNTIME-ACCESS-OFFERS?
+        0= _at-assert
+    0 _at-runtime @ ARUNTIME-ACCESS-OFFERS? 0= _at-assert
+    5 _at-runtime @ ARUNTIME-ACCESS-OFFERS? 0= _at-assert
+    ['] PPOL-PROFILE! ['] PPOL-PROFILE? _at-dev-policy @ _at-runtime @
+        ARUNTIME-ACCESS-POLICY! AAP-S-OK = _at-assert ;
+
 : _at-run  ( -- )
     0 _at-fails ! 0 _at-check !
     DEPTH _at-stack-depth !
@@ -8720,6 +8738,7 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     _at-runtime @ ARUNTIME-ACCESS-PROFILE 0= _at-assert
     _at-runtime @ ARUNTIME-ACCESS-SCOPE$ S" Unscoped" STR-STR= _at-assert
     _at-runtime @ ARUNTIME-SCOPE-AVAILABLE? 0= _at-assert
+    AAP-PRESET-CHAT-ONLY _at-runtime @ ARUNTIME-ACCESS-OFFERS? 0= _at-assert
     AAP-PRESET-CHAT-ONLY _at-runtime @ ARUNTIME-ACCESS-PRESET!
     AAP-S-UNAVAILABLE = _at-assert
     _at-runtime @ ARUNTIME-ACCESS-PROFILE 0= _at-assert
@@ -8808,6 +8827,8 @@ CREATE _at-store AGENT-CONVERSATION-STORE-SIZE ALLOT
     _at-provider-protocol-rejection
     _at-stack-clean
     _at-scope-setup
+    _at-access-offers
+    _at-stack-clean
     _at-terminal-race
     _at-stack-clean
     _at-cancel-failure
@@ -13478,23 +13499,16 @@ _DESKTOP_APT1_ALONE = {
             desk_applet("streams"),
             tile=True,
             # The Bluesky page holds the fixed timeline, and the sources
-            # refresh through a binding that answers with a recorded feed.
+            # refresh through a binding that answers with a recorded feed,
+            # lent as a journey build lends it (toolchain/image/journey.py).
             setup=streams_fixture_init("/testing/streams/desk-timeline.json")
-            + _STREAMS_RECORDED_INIT,
+            + STREAMS_RECORDED_INIT,
             ready=("STREAMS", "B Bluesky"),
             stable=("STREAMS", "B Bluesky"),
         ),),
         (
             ("testing/streams/desk-timeline.json", STREAMS_DESK_TIMELINE_FIXTURE),
-            ("testing/streams/feed.xml", SYNDICATION_RSS_BASE_FIXTURE),
-            (
-                "local_testing/streams-recorded.f",
-                _minify_forth(
-                    (AKASHIC_ROOT / "local_testing" / "streams-recorded.f").read_text(
-                        encoding="utf-8"
-                    )
-                ).encode("utf-8"),
-            ),
+            *streams_recorded_files(),
         ),
     ),
     "soundlab": (
@@ -13565,15 +13579,58 @@ PROFILES["desktop-apt1-library"] = replace(
     form_bindings=library_collection_binding,
 )
 
+def practice_without_preset(rules: bytes, selector: str) -> bytes:
+    """RULES, a Practice's description, without the Agent's preset
+    SELECTOR: its [[practice.preset]] table goes, every operation row's
+    presets list loses the selector, and a row that only it reached goes
+    with the scope tables after it.  A table is its header with the lines
+    up to the next header; the rest stays as written."""
+
+    kept: list[str] = []
+    dropping = False
+    for table in re.split(r"(?m)^(?=\[)", rules.decode("utf-8")):
+        header = table.split("\n", 1)[0].strip()
+        if header == "[[practice.operation.scope]]":
+            if not dropping:
+                kept.append(table)
+            continue
+        dropping = False
+        if header == "[[practice.preset]]" and re.search(
+            rf'(?m)^selector = "{re.escape(selector)}"$', table
+        ):
+            continue
+        if header == "[[practice.operation]]":
+            match = re.search(r"(?m)^presets = \[(.*)\]$", table)
+            presets = [name.strip().strip('"') for name in match.group(1).split(",")]
+            if selector in presets:
+                presets.remove(selector)
+                if not presets:
+                    dropping = True
+                    continue
+                listed = ", ".join(f'"{name}"' for name in presets)
+                table = table[: match.start()] + f"presets = [{listed}]" + table[match.end():]
+        kept.append(table)
+    return "".join(kept).encode("utf-8")
+
+
+# The three presets of the sample configurations' Practices: the
+# development Practice's without Practice Library Burrow, which serves
+# Library and Streams' burrow, neither of which Desk with the Agent holds.
+AGENT_ALONE_PRESETS = ("chat-only", "practice-read", "practice-assist")
+
 # The Agent alone also opens its run settings, so its source is the
 # device-flow fixture's, as Daybook's with the Agent is: a signed-in account
 # and a ready catalog of two models, which the scripted provider runs turns
-# on.
+# on.  Its Practice holds the sample configurations' three presets, so its
+# Access menu lists those three.
 PROFILES["desktop-apt1-agent"] = replace(
     PROFILES["desktop-apt1-agent"],
     roots=(*PROFILES["desktop-apt1-agent"].roots, _DAYBOOK_AGENT_DEVFLOW),
     autoexec=PROFILES["desktop-apt1-agent"].autoexec.replace(
         _DESK_AGENT_SOURCE_BOOT, _DAYBOOK_AGENT_SOURCE_BOOT, 1
+    ),
+    practice=practice_without_preset(
+        PROFILES["desktop-apt1-agent"].practice, "practice-library-burrow"
     ),
 )
 assert _DAYBOOK_AGENT_SOURCE_BOOT in PROFILES["desktop-apt1-agent"].autoexec
@@ -13590,28 +13647,19 @@ PROFILES["desktop-apt1-paste"] = replace(PROFILES["desktop-apt1-pad"])
 
 # Desk with Streams, for the journey that signs in to Bluesky over a
 # recorded network (local_testing/account-recorded.f), which the
-# composition lends Desk's account before the account is first used.
-_ACCOUNT_RECORDED_INIT = (
-    "REQUIRE local_testing/account-recorded.f\nACCOUNT-RECORDED-NET\n"
-)
+# composition lends Desk's account before the account is first used, as a
+# journey build lends it.
 PROFILES["desktop-apt1-account-signin"] = replace(
     PROFILES["desktop-apt1-streams"],
     autoexec=PROFILES["desktop-apt1-streams"].autoexec.replace(
-        _STREAMS_RECORDED_INIT, _STREAMS_RECORDED_INIT + _ACCOUNT_RECORDED_INIT, 1
+        STREAMS_RECORDED_INIT, STREAMS_RECORDED_INIT + ACCOUNT_RECORDED_INIT, 1
     ),
     initial_files=(
         *PROFILES["desktop-apt1-streams"].initial_files,
-        (
-            "local_testing/account-recorded.f",
-            _minify_forth(
-                (AKASHIC_ROOT / "local_testing" / "account-recorded.f").read_text(
-                    encoding="utf-8"
-                )
-            ).encode("utf-8"),
-        ),
+        recorded_module(ACCOUNT_RECORDED_MODULE),
     ),
 )
-assert _ACCOUNT_RECORDED_INIT in PROFILES["desktop-apt1-account-signin"].autoexec
+assert ACCOUNT_RECORDED_INIT in PROFILES["desktop-apt1-account-signin"].autoexec
 
 # A terminal with little room for retained text.  Pad's empty editor fits
 # it.  Its Open prompt, which leaves the whole screen to residual glyphs, and

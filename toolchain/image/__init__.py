@@ -7,6 +7,7 @@ The modules, in the order they depend on one another:
 - forth: Forth source text as the tool reads and rewrites it;
 - rich: the rich terminal's host bounds, the canonical Desktop's among them;
 - desk: Desk's composition from a list of applets;
+- journey: what a build for a journey lends in place of the network;
 - ext4: the ext4 profile the volumes are built to;
 - build: the volumes themselves (build.build).
 

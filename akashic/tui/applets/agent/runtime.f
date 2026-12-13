@@ -46,9 +46,13 @@ REQUIRE ../../../utils/fmt.f
 80 CONSTANT _AR-FLAGS
 88 CONSTANT _AR-TOOL-GATEWAY
 96 CONSTANT _AR-ACCESS-PROFILE
+\ The access policy's two words: one fills a profile with the preset a
+\ selector names, the other says whether a profile is still the policy's.
+( kind: aracc-select xt( selector: n profile: addr data: addr -- status: n ) )
+( kind: aracc-validate xt( profile: addr data: addr -- flag ) )
 _AR-ACCESS-PROFILE AGENT-ACCESS-PROFILE-SIZE + CONSTANT _AR-ACCESS-CANDIDATE
-_AR-ACCESS-CANDIDATE AGENT-ACCESS-PROFILE-SIZE + CONSTANT _AR-ACCESS-POLICY-XT
-_AR-ACCESS-POLICY-XT 8 + CONSTANT _AR-ACCESS-VALIDATE-XT
+_AR-ACCESS-CANDIDATE AGENT-ACCESS-PROFILE-SIZE + CONSTANT _AR-ACCESS-POLICY-XT ( holds: aracc-select )
+_AR-ACCESS-POLICY-XT 8 + CONSTANT _AR-ACCESS-VALIDATE-XT ( holds: aracc-validate )
 _AR-ACCESS-VALIDATE-XT 8 + CONSTANT _AR-ACCESS-POLICY-DATA
 _AR-ACCESS-POLICY-DATA 8 + CONSTANT _AR-DISCLOSURE-CONTEXT
 _AR-DISCLOSURE-CONTEXT 8 + CONSTANT _AR-LAST-DISCLOSURE-ITEMS
@@ -194,6 +198,18 @@ VARIABLE _ARAPP-R
     0 _ARAPP-R @ ARUNTIME.LAST-DISCLOSURE-BYTES !
     1 _ARAPP-R @ ARUNTIME.REVISION +!
     AAP-S-OK ;
+
+\ Whether the runtime's access policy holds PRESET: whether its selector
+\ word fills a profile for it that the policy then takes as its own.  The
+\ runtime's candidate holds the profile, which nothing reads between
+\ calls; false while the runtime has no access policy.
+: ARUNTIME-ACCESS-OFFERS?  ( preset runtime -- flag )
+    DUP ARUNTIME-SCOPE-AVAILABLE? 0= IF 2DROP 0 EXIT THEN
+    >R R@ ARUNTIME.ACCESS-CANDIDATE AAP-INIT
+    R@ ARUNTIME.ACCESS-CANDIDATE R@ ARUNTIME.ACCESS-POLICY-DATA @
+    R@ ARUNTIME.ACCESS-POLICY-XT @ EXECUTE
+    IF R> DROP 0 EXIT THEN
+    R@ ARUNTIME.ACCESS-CANDIDATE R> _ARUNTIME-ACCESS-VALID? ;
 
 VARIABLE _ARAPOL-XT
 VARIABLE _ARAPOL-VALIDATE-XT

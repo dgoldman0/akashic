@@ -1,6 +1,7 @@
 \ account-recorded.f - a recorded network for Desk's Bluesky account
 \
-\ Desk with Streams signs in through this network in its journey.  Each
+\ Desk with Streams signs in through this network in its journey, as a
+\ configuration built for a journey does (toolchain/image/journey.py).  Each
 \ request the account part makes leases a port that answers it from
 \ recorded documents, so the sign-in's identity, discovery, pushed
 \ authorization request, token request and getSession, and the sign-out's

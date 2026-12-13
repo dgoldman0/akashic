@@ -40,6 +40,7 @@ from toolchain.image.desk import (  # noqa: E402
     desktop_resources,
     desktop_roots,
 )
+from toolchain.image import journey as journey_module  # noqa: E402
 from toolchain.image.megapad import SOURCE_ROOT  # noqa: E402
 
 CANONICAL = """\
@@ -388,6 +389,59 @@ def test_the_agent_offers_its_providers_as_a_choice(tmp_path):
     assert desktop_roots(DESK_APPLETS)[-1] == "tui/applets/agent/providers/devtools/scripted.f"
 
 
+def test_a_journey_build_runs_the_scripted_provider_and_recorded_networks(tmp_path):
+    """A build for a journey composes the configuration's image as written
+    but for two things: the Agent runs the scripted provider in place of
+    the configuration's, and Streams starts with the recorded feed binding
+    lent, Desk's account the recorded network, from files of the origin.
+    A configuration without Streams lends no network, and one without the
+    Agent names no provider."""
+
+    desktop = _read(tmp_path, CANONICAL)
+    spec = config.image_spec(desktop, journey=True)
+    applets, files = journey_module.journey_applets(DESK_APPLETS)
+    assert spec.roots == desktop_roots(DESK_APPLETS, rich=True, providers=("scripted",))
+    assert spec.autoexec == desktop_autoexec(applets, rich=True, providers=("scripted",))
+    assert spec.resources == desktop_resources(DESK_APPLETS)
+    assert spec.initial_files == files
+    lent = journey_module.STREAMS_RECORDED_INIT + journey_module.ACCOUNT_RECORDED_INIT
+    assert spec.autoexec.count(lent) == 1
+    # The binding is lent once Streams' descriptor is filled, before Desk
+    # takes it, and its init then runs the one the entry gave.
+    assert (spec.autoexec.index("_boot-streams-desc STREAMS-ENTRY\n")
+            < spec.autoexec.index(lent)
+            < spec.autoexec.index("_boot-streams-desc ACAT-F-ENABLED"))
+    assert "_boot-sr-prior @ EXECUTE" in lent
+    assert [path for path, _data in files] == [
+        journey_module.STREAMS_RECORDED_FEED,
+        journey_module.STREAMS_RECORDED_MODULE,
+        journey_module.ACCOUNT_RECORDED_MODULE,
+    ]
+    assert files[0][1] == journey_module.STREAMS_RECORDED_FEED_SOURCE.read_bytes()
+    assert b"STREAMS-RECORDED-BIND" in files[1][1] and b"ACCOUNT-RECORDED-NET" in files[2][1]
+    # Built for use, the image is the configuration's alone.
+    used = config.image_spec(desktop)
+    assert used.initial_files == () and "STREAMS-RECORDED-BIND" not in used.autoexec
+    assert "SCRIPTED-SOURCE-NEW" not in used.autoexec
+    # Without Streams nothing reaches a network to record, and without the
+    # Agent there is no provider to replace.
+    pad = config.image_spec(_read(tmp_path, MINIMAL), journey=True)
+    assert pad.initial_files == () and "RECORDED" not in pad.autoexec
+    assert pad.roots == config.image_spec(_read(tmp_path, MINIMAL)).roots
+
+
+def test_the_command_line_builds_for_a_journey_when_asked(tmp_path, monkeypatch):
+    built = []
+    monkeypatch.setattr(
+        "toolchain.image.__main__.build",
+        lambda configuration, image, **options: built.append(options))
+    path = tmp_path / "configuration.toml"
+    path.write_text(MINIMAL, encoding="utf-8")
+    assert main(["build", str(path), str(tmp_path / "machine.img"), "--journey"]) == 0
+    assert main(["build", str(path), str(tmp_path / "machine.img")]) == 0
+    assert [options["journey"] for options in built] == [True, False]
+
+
 def test_the_command_line_checks_a_file(tmp_path, capsys):
     path = tmp_path / "configuration.toml"
     path.write_text(MINIMAL, encoding="utf-8")
@@ -402,21 +456,34 @@ def test_the_command_line_checks_a_file(tmp_path, capsys):
 
 
 def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tmp_path):
-    """Each package an image holds a module of brings its realize module
-    into the enrollment boot, and only those; the tool reads nothing of the
-    Practice to choose them."""
+    """Each package whose main module, the one named after its folder, an
+    image holds brings its realize module into the enrollment boot, and
+    only those; the tool reads nothing of the Practice to choose them."""
 
     desktop = config.image_spec(_read(tmp_path, CANONICAL))
     modules = build_module.dependency_closure(desktop.roots)
-    # The Desktop holds Daybook's and Streams' packages, and a module of
-    # Library's, the pack size setting Desk reads, so Library's realize
-    # module comes as well.
+    # The Desktop holds Daybook's and Streams' packages.  Of Library's it
+    # holds only the pack size setting Desk reads, so Library's realize
+    # module stays out.
+    assert "tui/applets/library/pack-size-setting.f" in modules
+    assert "tui/applets/library/library.f" not in modules
     assert enroll_module.realize_modules(modules) == (
         "tui/applets/daybook/realize.f",
-        "tui/applets/library/realize.f",
         "tui/applets/streams/realize.f",
     )
     assert enroll_module.realize_modules(("tui/applets/pad/pad.f", "utils/string.f")) == ()
+    # Library's main module brings Library's realize module, wherever it
+    # stands among the image's modules, and so does the realize module
+    # itself, which a check of an owner's realization may name.
+    assert enroll_module.realize_modules((
+        "tui/applets/library/pack-size-setting.f",
+        "utils/string.f",
+        "tui/applets/library/library.f",
+    )) == ("tui/applets/library/realize.f",)
+    assert enroll_module.realize_modules((
+        "tui/applets/daybook/document-name.f",
+        "tui/applets/daybook/realize.f",
+    )) == ("tui/applets/daybook/realize.f",)
     spec = enroll_module.enrollment_spec(
         "", user_volume=True, update=False, realize=("tui/applets/daybook/realize.f",)
     )

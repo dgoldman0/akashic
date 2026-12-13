@@ -15,9 +15,10 @@ line, which the build reads; a refusal fails the build with the guest's
 reason.  A Practice that binds a resource has its owner realize it in that
 boot, through the realize word the owner's package registers
 (runtime/practice-realize.f): the enrollment image holds the realize module,
-<package>/realize.f, of each package the image holds a module of
-(realize_modules), and the build reads nothing of the Practice's
-description to choose them.  A user volume the build keeps goes through the same boot in
+<package>/realize.f, of each package whose main module, the one named after
+its folder, the image holds (realize_modules), and the build reads nothing
+of the Practice's description to choose them.  A user volume the build
+keeps goes through the same boot in
 its update form, PRACTICE-REENROLL, which writes nothing while the head pins
 the description's digest and the records the description reads into, and
 otherwise publishes the head's next revision of the same identity.
@@ -66,14 +67,23 @@ class EnrollmentError(RuntimeError):
 
 
 def realize_modules(modules) -> tuple[str, ...]:
-    """The realize modules of the packages MODULES hold: for each folder of
-    MODULES, Akashic module paths, its realize.f when there is one, in the
-    order the folders first appear."""
+    """The realize modules of the packages MODULES hold: for each package
+    whose main module or realize module is among MODULES, Akashic module
+    paths, its realize.f when there is one, in the order they first appear.
+    A package's main module is the one named after its folder,
+    <folder>/<name>.f for a folder whose last name is NAME, such as
+    tui/applets/library/library.f.  Another module of the package, such as
+    a setting Desk reads, brings no realize module: the image then holds
+    none of the package's own work.  An image that names a realize module
+    itself, as a check of an owner's realization may, brings it."""
 
     found: list[str] = []
     for module in modules:
-        folder = module.rpartition("/")[0]
-        candidate = f"{folder}/{REALIZE_MODULE_NAME}" if folder else REALIZE_MODULE_NAME
+        folder, _slash, leaf = module.rpartition("/")
+        main = folder.rpartition("/")[2] + ".f"
+        if not folder or leaf not in (main, REALIZE_MODULE_NAME):
+            continue
+        candidate = f"{folder}/{REALIZE_MODULE_NAME}"
         if candidate not in found and (SOURCE_ROOT / candidate).is_file():
             found.append(candidate)
     return tuple(found)

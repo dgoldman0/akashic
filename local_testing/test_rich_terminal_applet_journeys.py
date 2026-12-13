@@ -25,8 +25,14 @@ import styled_text
 import rich_terminal_desktop_acceptance as acceptance_runner
 from rich_terminal import text_rules
 from rich_terminal.pygame_view import ControlIdentity
-from rich_terminal.retained_scene import ControlKind, ControlState, StatusSeverity
-from rich_terminal.retained_view import MenuBarDraw
+from rich_terminal.retained_scene import ControlKind, ControlState, ObjectBounds, StatusSeverity
+from rich_terminal.retained_view import (
+    MenuBarDraw,
+    MenuDraw,
+    MenuItemDraw,
+    RetainedDrawPlane,
+    RetainedRegionDraw,
+)
 from rich_terminal.semantic_dialogs import ButtonContent, ButtonFlag, DialogContent, DialogFlag
 from rich_terminal.semantic_fields import (
     FieldChoice, FieldContent, FieldFlag, FieldKind, FieldRect,
@@ -1326,6 +1332,35 @@ def _agent_offer(last: str, *placements):
     return _cell_offer(1, ((AGENT_TOP + AGENT_BODY - 1, 3, last), *placements))
 
 
+def _agent_menu_offer(last: str, *, access_open: bool = False, checked: str = "Chat"):
+    """_agent_offer(LAST) whose retained plane holds the Agent's menu bar
+    across the top of Desk's single tile, its Access menu open on the three
+    presets of Desk with the Agent's Practice, CHECKED checked, when
+    ACCESS_OPEN asks."""
+
+    ordinary = ControlState.VISIBLE | ControlState.ENABLED
+    entries = ()
+    access = ordinary
+    if access_open:
+        access = ordinary | ControlState.OPEN | ControlState.SELECTED
+        entries = tuple(
+            MenuItemDraw(50_100 + order,
+                         ordinary | (ControlState.CHECKED if label == checked else 0)
+                         | (ControlState.SELECTED if order == 0 else 0),
+                         order, label, "")
+            for order, label in enumerate(("Chat", "Read-only", "Assist"))
+        )
+    menus = tuple(
+        MenuDraw(50_001 + order, access if label == "Access" else ordinary, order, label,
+                 entries if label == "Access" else ())
+        for order, label in enumerate(AGENT_MENU_SIGNATURE)
+    )
+    bar = MenuBarDraw(50_000, ordinary, 0, 0, ObjectBounds(0, 0, COLS, 1), menus)
+    region = RetainedRegionDraw(1, 1, 1, 0, 0, COLS, ROWS, 0, 0, 0, 0, 0, False, (bar,))
+    offer = _agent_offer(last)
+    return replace(offer, retained=RetainedDrawPlane(True, True, (region,)))
+
+
 STORED = agent_transcript.CARDS
 STORED_END = sum(_agent_rows(STORED)) - AGENT_BODY
 APPROVED = STORED + AGENT_EXCHANGE
@@ -1488,7 +1523,17 @@ def test_agent_alone_scrolls_its_transcript_and_approves_a_review() -> None:
         # The end shows, but no paint has unlocked Approve once yet.
         (REVIEW_OFFER, _agent_review_frame(_agent_review(LONG_END, approve=False))),
         (REVIEW_OFFER, _agent_review_frame(_agent_review(LONG_END))),
-        (_agent_offer(AGENT_LONG_LAST),
+        (_agent_menu_offer(AGENT_LONG_LAST),
+         _agent_frame(_agent_view(LONG_APPROVED, LONG_APPROVED_END))),
+        # The activation has not opened the Access menu yet.
+        (_agent_menu_offer(AGENT_LONG_LAST),
+         _agent_frame(_agent_view(LONG_APPROVED, LONG_APPROVED_END))),
+        (_agent_menu_offer(AGENT_LONG_LAST, access_open=True),
+         _agent_frame(_agent_view(LONG_APPROVED, LONG_APPROVED_END))),
+        # Escape has not closed it yet.
+        (_agent_menu_offer(AGENT_LONG_LAST, access_open=True),
+         _agent_frame(_agent_view(LONG_APPROVED, LONG_APPROVED_END))),
+        (_agent_menu_offer(AGENT_LONG_LAST),
          _agent_frame(_agent_view(LONG_APPROVED, LONG_APPROVED_END))),
     )
     results = _run(journey, steps)
@@ -1530,10 +1575,41 @@ def test_agent_alone_scrolls_its_transcript_and_approves_a_review() -> None:
          [("dialog_scroll", f"1,1,{REVIEW_ID},{AGENT_REVIEW_DETENTS}")]),
         (None, []),
         ("agent-long-review-unlocked", [("activate_button", f"1,1,{REVIEW_ID + 1}")]),
-        ("agent-long-review-approved", []),
+        ("agent-long-review-approved", [("activate_ordinary_menu", "agent-access")]),
+        (None, []),
+        ("agent-access-menu-opened", [("close_ordinary_menu", "agent-access")]),
+        (None, []),
+        ("agent-access-menu-closed", []),
     ]
     assert results[-1][0].complete
     assert journey.final_cell_markers == ("[1:Agent*]", AGENT_LONG_LAST)
+
+
+def test_agent_alone_refuses_an_access_menu_the_policy_does_not_hold() -> None:
+    """The Access menu must list exactly the three presets of Desk with the
+    Agent's Practice, with the one in use checked."""
+
+    journey = applet_journey("agent", ("Agent",))
+    journey.stage = AgentAloneJourney.ACCESS_OPENED
+    journey._lineage = journey._offer_lineage(_agent_menu_offer(AGENT_LONG_LAST), 9)
+    frame = _agent_frame(_agent_view(LONG_APPROVED, LONG_APPROVED_END))
+    offer = _agent_menu_offer(AGENT_LONG_LAST, access_open=True, checked="Assist")
+
+    def sender(*_args):
+        raise AssertionError("no input may be sent")
+
+    with pytest.raises(PhysicalDesktopAcceptanceError, match="popup checks"):
+        journey.after_present(replace(offer, offer_id=5), 9, frame, sender)
+    region = offer.retained.regions[0]
+    bar = region.draws[0]
+    access = next(menu for menu in bar.menus if menu.label == "Access")
+    four = replace(access, entries=(*access.entries, MenuItemDraw(
+        50_199, ControlState.VISIBLE | ControlState.ENABLED, 3, "Library-Burrow", "")))
+    wider = replace(offer, retained=replace(offer.retained, regions=(replace(
+        region, draws=(replace(bar, menus=tuple(
+            four if menu.label == "Access" else menu for menu in bar.menus)),)),)))
+    with pytest.raises(PhysicalDesktopAcceptanceError, match="ordinary popup rows changed"):
+        journey.after_present(replace(wider, offer_id=6), 9, frame, sender)
 
 
 def test_agent_alone_refuses_a_selection_a_wrong_scroll_and_leaked_semantics() -> None:
@@ -1880,7 +1956,8 @@ def test_every_single_applet_profile_has_a_journey() -> None:
         # The development Practice's rules, with the check's applets as
         # its entry lenses: the sandbox's Probe after the Agent.  Library's
         # names Library's resident as well, which holds its store and lends
-        # the lens its runtime.
+        # the lens its runtime.  The Agent's holds the sample
+        # configurations' three presets, without Practice Library Burrow.
         practice = (
             akashic_tui._DESKTOP_SANDBOX_PROBE_PRACTICE if name == "sandbox"
             else akashic_tui.practice_description(
@@ -1889,10 +1966,45 @@ def test_every_single_applet_profile_has_a_journey() -> None:
         )
         if name == "library":
             practice += akashic_tui.LIBRARY_RESIDENT
+        if name == "agent":
+            practice = akashic_tui.practice_without_preset(
+                practice, "practice-library-burrow")
         assert profile.practice == practice, name
     assert akashic_tui._DAYBOOK_AGENT_SOURCE_BOOT in (
         akashic_tui.PROFILES["desktop-apt1-agent"].autoexec
     )
+
+
+def test_desk_with_the_agent_holds_the_sample_configurations_presets() -> None:
+    """Desk with the Agent's Practice is the development Practice without
+    Practice Library Burrow: its presets are the sample configurations'
+    three, every operation row keeps its other presets, and the rows only
+    that preset reached are gone with it.  So its Access menu lists three,
+    the three the journey's capture expects."""
+
+    practice = tomllib.loads(
+        akashic_tui.PROFILES["desktop-apt1-agent"].practice.decode("utf-8"))["practice"]
+    development = tomllib.loads(
+        akashic_tui.DEVELOPMENT_PRACTICE.decode("utf-8"))["practice"]
+    burrow = "practice-library-burrow"
+    assert tuple(preset["selector"] for preset in practice["preset"]) == (
+        akashic_tui.AGENT_ALONE_PRESETS)
+    assert [preset for preset in development["preset"] if preset["selector"] != burrow] == (
+        practice["preset"])
+    assert practice["operation"] == [
+        dict(row, presets=[name for name in row["presets"] if name != burrow])
+        for row in development["operation"] if row["presets"] != [burrow]
+    ]
+    labels = {"chat-only": "Chat", "practice-read": "Read-only", "practice-assist": "Assist"}
+    capture = acceptance_runner.ORDINARY_MENU_CAPTURES["agent-access"]
+    assert capture.entries == tuple(
+        (labels[selector], "") for selector in akashic_tui.AGENT_ALONE_PRESETS)
+    assert capture.tile is None and capture.checked == frozenset({"Chat"})
+    # Every other part of the description stays as written.
+    assert {key: value for key, value in practice.items()
+            if key not in ("preset", "operation", "entry")} == {
+        key: value for key, value in development.items()
+        if key not in ("preset", "operation")}
 
 
 def test_daybook_alone_boots_the_reminder_its_journey_waits_for() -> None:
@@ -1942,8 +2054,10 @@ def test_the_checks_seed_records_in_the_home_desk_gives_their_applet() -> None:
         autoexec = akashic_tui.PROFILES[name].autoexec
         descriptor = f"_boot-{applet}-desc"
         assert autoexec.count(helper) == 1, name
-        assert akashic_tui.PROFILES[name].practice.startswith(
-            akashic_tui.DEVELOPMENT_PRACTICE)
+        rules = akashic_tui.DEVELOPMENT_PRACTICE
+        if name == "desktop-apt1-agent":
+            rules = akashic_tui.practice_without_preset(rules, "practice-library-burrow")
+        assert akashic_tui.PROFILES[name].practice.startswith(rules), name
         filled = autoexec.index(
             f"{descriptor} {akashic_tui.desk_applet(applet).entry}\n")
         queued = autoexec.index(
@@ -3312,16 +3426,26 @@ def test_the_driver_takes_the_configurations_form_through_the_command(tmp_path) 
     assert (args.linked, args.system_volume, args.token_modules, args.user_volume) == (
         False, False, False, False)
     assert parse([*command, "--workspace", str(tmp_path)]).workspace == tmp_path
+    # The Desktop unless another shipped configuration with a journey is
+    # named, built for use unless the journey build is asked for.
+    assert (args.configuration, args.journey_build) == ("desktop", False)
+    built = parse([*command, "--configuration", "desktop", "--journey-build"])
+    assert (built.configuration, built.journey_build) == ("desktop", True)
     refused = (["--linked"], ["--user-volume"], ["--applet", "pad"], ["--cores", "2"],
                ["--screen-profile"], ["--akashic-root", str(tmp_path)],
-               ["--workspace", str(tmp_path), "--components", str(tmp_path / "lock")])
+               ["--workspace", str(tmp_path), "--components", str(tmp_path / "lock")],
+               ["--configuration", "no-such-configuration"])
     for extra in refused:
         with pytest.raises(SystemExit):
             parse([*command, *extra])
     for missing in (base, [*base, "--workspace", str(tmp_path),
-                           "--akashic-root", str(tmp_path), "--megapad-root", str(tmp_path)]):
+                           "--akashic-root", str(tmp_path), "--megapad-root", str(tmp_path)],
+                    [*base, "--journey-build", "--akashic-root", str(tmp_path),
+                     "--megapad-root", str(tmp_path)]):
         with pytest.raises(SystemExit):
             parse(missing)
+    assert set(physical_desktop_acceptance.COMMAND_JOURNEYS) == {"desktop"}
+    assert physical_desktop_acceptance.command_configuration("desktop") == "desktop-journey"
 
 
 def test_the_journey_gives_its_configuration_the_journeys_terminal() -> None:
@@ -3346,12 +3470,12 @@ def test_the_command_says_where_it_serves(tmp_path) -> None:
     log.write_text("Building desktop-journey\nServing desktop-journey on "
                    "/run/user/1000/fantasy-engine/desktop-journey.sock; Ctrl+C stops it\n")
     running = SimpleNamespace(poll=lambda: None, returncode=None)
-    assert serving(log, running, float("inf")) == Path(
+    assert serving(log, running, float("inf"), "desktop-journey") == Path(
         "/run/user/1000/fantasy-engine/desktop-journey.sock")
     log.write_text("Building desktop-journey\n")
     stopped = SimpleNamespace(poll=lambda: 1, returncode=1)
     with pytest.raises(RuntimeError, match=r"stopped before it served \(status 1\)"):
-        serving(log, stopped, float("inf"))
+        serving(log, stopped, float("inf"), "desktop-journey")
 
 
 def test_release_mode_binds_the_lock_file_and_the_manifests_commits(tmp_path, monkeypatch) -> None:
