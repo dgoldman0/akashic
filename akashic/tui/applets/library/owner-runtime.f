@@ -227,11 +227,11 @@ CREATE _LOR-BOOTSTRAP-ID LIB-DIGEST-SIZE ALLOT
         LIBRARY-REPOSITORY-BOOTSTRAP R> _LOR-NOTE ;
 
 \ How long a holder of the store waits between looks for upkeep while
-\ none is under way.  A look runs the store's checks, each of which
-\ validates the store first: about twenty million cycles in all, which at
-\ each of Desk's 50 ms ticks would keep the machine from ever idling.  One
-\ look every five seconds costs a hundredth of that, and upkeep,
-\ compaction above all, follows many changes, never one.
+\ none is under way.  A look runs the store's checks as one call, which
+\ checks the store's structure once: about 3.7 million cycles, which at
+\ each of Desk's 50 ms ticks would still keep a core busy.  One look every
+\ five seconds costs a hundredth of that, and upkeep, compaction above
+\ all, follows many changes, never one.
 5000 CONSTANT LIBRARY-UPKEEP-LOOK-MS
 
 \ Whether the store has upkeep to take at once: a compaction under way,
@@ -251,12 +251,18 @@ CREATE _LOR-BOOTSTRAP-ID LIB-DIGEST-SIZE ALLOT
 \   The step's status, or LIBRARY-SERVICE-S-OK when no step was due or
 \   the store is not loaded.  A step the store refuses waits for the
 \   next look.
+: _LOR-UPKEEP-STEP  ( runtime -- status )
+    >R R@ LIBRARY-RUNTIME-SERVICE R@ LIBRARY-RUNTIME-SERVICE-WORK
+        LIBRARY-SERVICE-MAINTAIN
+    DUP IF 0 ELSE R@ _LOR-UNDER-WAY? THEN R@ _LOR-UNDER-WAY + !
+    MS@ LIBRARY-UPKEEP-LOOK-MS + R> _LOR-NEXT-LOOK + ! ;
+
 : LIBRARY-RUNTIME-UPKEEP  ( runtime -- status )
     DUP LIBRARY-RUNTIME-READY? 0= IF DROP LIBRARY-SERVICE-S-OK EXIT THEN
     DUP _LOR-UNDER-WAY + @ 0= IF
         MS@ OVER _LOR-NEXT-LOOK + @ - 0< IF DROP LIBRARY-SERVICE-S-OK EXIT THEN
     THEN
-    >R R@ LIBRARY-RUNTIME-SERVICE R@ LIBRARY-RUNTIME-SERVICE-WORK
-        LIBRARY-SERVICE-MAINTAIN
-    DUP IF 0 ELSE R@ _LOR-UNDER-WAY? THEN R@ _LOR-UNDER-WAY + !
-    MS@ LIBRARY-UPKEEP-LOOK-MS + R> _LOR-NEXT-LOOK + ! ;
+    \ The step, and the look at what remains under way after it, are one
+    \ call over the store, which checks it whole once.
+    DUP LIBRARY-RUNTIME-REPOSITORY-WORK DUP >R LIBRARY-REPOSITORY-CALL-BEGIN
+    _LOR-UPKEEP-STEP R> LIBRARY-REPOSITORY-CALL-END ;

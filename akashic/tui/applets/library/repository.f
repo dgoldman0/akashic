@@ -363,7 +363,9 @@ _LRW-OP-ARG2 8 + CONSTANT _LRW-OP-CWD
 _LRW-OP-CWD 8 + CONSTANT _LRW-STATFS
 _LRW-STATFS VFS-STATFS-SIZE + CONSTANT _LRW-INSPECTION
 _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
-    CONSTANT LIBRARY-REPOSITORY-WORK-SIZE
+    CONSTANT _LRW-CALLS                  \ how deep the calls under way nest
+_LRW-CALLS 8 + CONSTANT _LRW-CHECKED     \ whether they checked the pair whole
+_LRW-CHECKED 8 + CONSTANT LIBRARY-REPOSITORY-WORK-SIZE
 
 : _LRW.MAGIC       ( work -- a ) _LRW-MAGIC + ;
 : _LRW.STATFS      ( work -- a ) _LRW-STATFS + ;
@@ -407,6 +409,8 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
 : _LRW.OP-ARG2     ( work -- a ) _LRW-OP-ARG2 + ;
 : _LRW.OP-CWD      ( work -- a ) _LRW-OP-CWD + ;
 : _LRW.INSPECTION  ( work -- inspection ) _LRW-INSPECTION + ;
+: _LRW.CALLS       ( work -- a ) _LRW-CALLS + ;
+: _LRW.CHECKED     ( work -- a ) _LRW-CHECKED + ;
 
 \ ---------------------------------------------------------------------
 \ Shape validation and public accessors
@@ -438,7 +442,14 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
         R@ _LIBREPO-COMPACT-ROOT-1$ _LIBREPO-BYTES=
     R> DROP ;
 
+\ How many times a repository's whole structure has been checked, a
+\ running count: a call checks it once, at its start, which a test reads
+\ here.
+VARIABLE LIBRARY-REPOSITORY-CHECKS
+0 LIBRARY-REPOSITORY-CHECKS !
+
 : _LIBREPO-BASE-VALID?  ( repository -- flag )
+    1 LIBRARY-REPOSITORY-CHECKS +!
     DUP 0= IF DROP 0 EXIT THEN
     DUP LIBRARY-REPOSITORY-SIZE MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
     DUP _LR.MAGIC @ _LIBREPO-MAGIC <> IF DROP 0 EXIT THEN
@@ -482,6 +493,8 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
     DUP _LRW.SELF @ OVER <> IF DROP 0 EXIT THEN
     DUP _LRW.BUSY @ DUP 0= SWAP -1 = OR 0= IF DROP 0 EXIT THEN
     DUP _LRW.STATUS @ _LIBREPO-STATUS? 0= IF DROP 0 EXIT THEN
+    DUP _LRW.CALLS @ 0< IF DROP 0 EXIT THEN
+    DUP _LRW.CHECKED @ DUP 0= SWAP -1 = OR 0= IF DROP 0 EXIT THEN
     DUP _LRW.PSTORE PSTORE-WORK-VALID? 0= IF DROP 0 EXIT THEN
     DUP _LRW.INDEX LIBPA-INDEX-WORK-VALID? 0= IF DROP 0 EXIT THEN
     DUP _LRW.BUILDER-PSTORE PSTORE-WORK-VALID? 0= IF DROP 0 EXIT THEN
@@ -493,21 +506,95 @@ _LRW-INSPECTION LIBRARY-REPOSITORY-INSPECTION-SIZE +
     DUP _LRW.COMPACT PCOMPACT-WORK-VALID? 0= IF DROP 0 EXIT THEN
     _LRW.ROOT PROOT-WORK-VALID? ;
 
+\ ---------------------------------------------------------------------
+\ One whole check a call
+\ ---------------------------------------------------------------------
+\ Checking the pair's whole structure costs about 1.7 million cycles,
+\ and a call used to pay it at every accessor it reached.  A call now
+\ checks it once: between LIBRARY-REPOSITORY-CALL-BEGIN and its END the
+\ first validity check is whole, and the checks after it, within the call
+\ and the calls it makes, answer from that one through a few cells of the
+\ pair's own, until the outermost call ends.  An operation that changes
+\ the structure itself, as the store's load, provisioning and bootstrap,
+\ compaction and the read-only mark do, makes the next check within the
+\ call whole again; one inside the owner scope (WITH-OWNER) changes only
+\ what the store holds, which the store's own rules check.  What the
+\ store's status refuses, a blocked, corrupt, uncertain or unreadable
+\ store, every operation still reads from the status as it starts.
+
+\ Whether WORK names itself and the repository it belongs to: a few
+\ cells, read before any is trusted.
+: _LIBREPO-WORK-CELLS?  ( work -- flag )
+    DUP 0= IF EXIT THEN
+    DUP LIBRARY-REPOSITORY-WORK-SIZE MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
+    DUP _LRW.MAGIC @ _LIBREPO-WORK-MAGIC <> IF DROP 0 EXIT THEN
+    DUP _LRW.SELF @ = ;
+
+\ Whether WORK's pair is one a call under way checked whole.
+: _LIBREPO-WORK-CHECKED?  ( work -- flag )
+    DUP _LIBREPO-WORK-CELLS? 0= IF DROP 0 EXIT THEN
+    DUP _LRW.CHECKED @ 0= IF DROP 0 EXIT THEN
+    DUP _LRW.REPOSITORY @ DUP 0= IF 2DROP 0 EXIT THEN
+    DUP LIBRARY-REPOSITORY-SIZE MSPAN-NONWRAPPING? 0= IF 2DROP 0 EXIT THEN
+    DUP _LR.MAGIC @ _LIBREPO-MAGIC <> IF 2DROP 0 EXIT THEN
+    DUP _LR.SELF @ OVER <> IF 2DROP 0 EXIT THEN
+    _LR.WORK @ = ;
+
+\ Whether REPOSITORY's pair is one a call under way checked whole.
+: _LIBREPO-CHECKED?  ( repository -- flag )
+    DUP 0= IF EXIT THEN
+    DUP LIBRARY-REPOSITORY-SIZE MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
+    DUP _LR.MAGIC @ _LIBREPO-MAGIC <> IF DROP 0 EXIT THEN
+    DUP _LR.SELF @ OVER <> IF DROP 0 EXIT THEN
+    DUP _LR.WORK @ DUP _LIBREPO-WORK-CHECKED? 0= IF 2DROP 0 EXIT THEN
+    _LRW.REPOSITORY @ = ;
+
+\ Notes the whole check WORK's pair just passed, while a call is under
+\ way, for the checks after it.
+: _LIBREPO-CHECKED!  ( work -- )
+    DUP _LRW.CALLS @ 0> IF -1 SWAP _LRW.CHECKED ! ELSE DROP THEN ;
+
+\ Makes the next check within the call whole again, since the
+\ structure of REPOSITORY's pair has just changed.
+: _LIBREPO-RECHECK  ( repository -- )
+    _LR.WORK @ ?DUP IF 0 SWAP _LRW.CHECKED ! THEN ;
+
 : LIBRARY-REPOSITORY-WORK-VALID?  ( work -- flag )
+    DUP _LIBREPO-WORK-CHECKED? IF DROP -1 EXIT THEN
     DUP _LIBREPO-WORK-SHAPE? 0= IF DROP 0 EXIT THEN
     >R
     R@ _LRW.REPOSITORY @ DUP _LIBREPO-BASE-VALID? 0= IF
         DROP R> DROP 0 EXIT
     THEN
-    _LR.WORK @ R> = ;
+    _LR.WORK @ R@ = DUP IF R@ _LIBREPO-CHECKED! THEN R> DROP ;
 
 : LIBRARY-REPOSITORY-VALID?  ( repository -- flag )
+    DUP _LIBREPO-CHECKED? IF DROP -1 EXIT THEN
     DUP _LIBREPO-BASE-VALID? 0= IF DROP 0 EXIT THEN
     DUP _LR.WORK @ ?DUP IF
         DUP _LIBREPO-WORK-SHAPE? 0= IF 2DROP 0 EXIT THEN
         _LRW.REPOSITORY @ OVER <> IF DROP 0 EXIT THEN
+        DUP _LR.WORK @ _LIBREPO-CHECKED!
     THEN
     DROP -1 ;
+
+\ LIBRARY-REPOSITORY-CALL-BEGIN ( work -- )
+\   Begins a call over WORK's pair: its first validity check is whole, and
+\   those after it, in the words it reaches until the matching
+\   LIBRARY-REPOSITORY-CALL-END, answer from it.  Calls nest.  A WORK that
+\   is no repository work begins nothing, so its own checks refuse it.
+: LIBRARY-REPOSITORY-CALL-BEGIN  ( work -- )
+    DUP _LIBREPO-WORK-CELLS? IF 1 SWAP _LRW.CALLS +! ELSE DROP THEN ;
+
+\ LIBRARY-REPOSITORY-CALL-END ( work -- )
+\   Ends the call LIBRARY-REPOSITORY-CALL-BEGIN began; the outermost
+\   call's end forgets its check.  A caller whose words may throw ends the
+\   call after catching the throw; an operation that throws past its end
+\   leaves its service busy, as it always has, and its call with it.
+: LIBRARY-REPOSITORY-CALL-END  ( work -- )
+    DUP _LIBREPO-WORK-CELLS? 0= IF DROP EXIT THEN
+    DUP _LRW.CALLS @ 1- 0 MAX 2DUP SWAP _LRW.CALLS !
+    0= IF 0 SWAP _LRW.CHECKED ! ELSE DROP THEN ;
 
 : LIBRARY-REPOSITORY-STATUS@  ( repository -- status )
     DUP LIBRARY-REPOSITORY-VALID?
@@ -727,6 +814,7 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     DUP LIBRARY-REPOSITORY-VALID? 0= IF
         2DROP LIBRARY-REPOSITORY-S-INVALID EXIT
     THEN
+    DUP _LIBREPO-RECHECK
     2DUP _LR.STORE PSTORE-READ-ONLY! ?DUP IF NIP NIP EXIT THEN
     _LR.BUILDER-STORE PSTORE-READ-ONLY! ;
 
@@ -1064,13 +1152,21 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
     -1 SWAP _LRW.BUSY !
     DROP LIBRARY-REPOSITORY-S-OK ;
 
-: _LIBREPO-LEAVE  ( status repository work -- status )
+\ Leaves the owner scope, as WITH-OWNER does: what it changed is what
+\ the store holds, so the call's check stands.
+: _LIBREPO-LEAVE-HELD  ( status repository work -- status )
     >R
     OVER R@ _LRW.STATUS !
     OVER OVER _LR.STATUS !
     0 R@ _LRW.BUSY !
     DUP _LR.GUARD @ GUARD-RELEASE
     DROP R> DROP ;
+
+\ Leaves an operation that may change the pair's structure: the load,
+\ provisioning, bootstrap, compaction and repair operations, so the next
+\ check within the call is whole again.
+: _LIBREPO-LEAVE  ( status repository work -- status )
+    OVER _LIBREPO-RECHECK _LIBREPO-LEAVE-HELD ;
 
 \ Execute one owner-scoped semantic operation without exposing the guard or
 \ repository-private fields.  The callback receives the caller context and the
@@ -1105,7 +1201,7 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
             DROP LIBRARY-REPOSITORY-S-INVALID
         THEN
     THEN
-    R@ _LRW.REPOSITORY @ R> _LIBREPO-LEAVE ;
+    R@ _LRW.REPOSITORY @ R> _LIBREPO-LEAVE-HELD ;
 
 \ One round of the Library's reclaim on a full volume.  A drain reads the
 \ records it copies through the compaction builder's object store

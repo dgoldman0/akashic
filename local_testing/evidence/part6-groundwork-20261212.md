@@ -143,3 +143,50 @@ inputs the slice changed, with the reminder create suite, which git
 tracks before the run so that the tool lists it: 77 units in 7.7
 minutes, 1,269 s of unit work, all passing but test_live_net, whose tests
 all skipped as they do without the network.
+
+## One whole store check a call
+
+Library's repository and service accessors each checked the store's whole
+structure before they answered, about 1.7 million cycles a check, so one
+call checked the same store again at every accessor it reached. A call now
+checks it once, at its start: LIBRARY-REPOSITORY-CALL-BEGIN and
+LIBRARY-REPOSITORY-CALL-END bracket every service operation, every service
+accessor, an upkeep look and a capability handler, and the checks after
+the first inside a call answer from it until the outermost call ends. An
+operation that works on the structure itself (the store's load,
+provisioning, bootstrap, inspection, raw export, compaction, root mirror
+repair and the read-only mark) makes the next check within its call whole
+again, and the next call checks the
+store anew, so a structure damaged between two calls is refused at the
+second's start. LIBRARY-REPOSITORY-CHECKS counts the whole checks.
+
+Measured with `test_library_store_checks.py` in the native simulator, over
+the resident suite's realized store, as whole checks and cycles (PERF-CYCLES)
+a call. Before is Library at Akashic b324dd71d with only the counter added;
+after is this change.
+
+| Call | Before | After |
+|---|---|---|
+| Upkeep look, upkeep under way | 16, 39.63 M | 1, 15.98 M |
+| Upkeep look, the next | 16, 43.20 M | 1, 19.55 M |
+| Upkeep look, idle | 12, 21.03 M | 1, 3.69 M |
+| Collection create | 7, 27.22 M | 1, 17.76 M |
+| Corpus query, first page | 11, 28.16 M | 1, 12.40 M |
+| Collection read | 7, 11.93 M | 1, 2.47 M |
+| Logical generation read | 2, 3.56 M | 1, 1.99 M |
+
+| Check | Result |
+|---|---|
+| The store checks suite: each call checks the store once (the code before fails it, 16, 12, 7 and 11 checks a call); calls nest, the next call checks again, the read-only mark makes the next check whole, a call that throws ends; a structure damaged between calls or within one, and a blocked store, are refused as before | 3 passed |
+| In the same run, in slot 2 while slot 1 ran P6.2's closing run, Library's other 29 suites, L1 and L12, the store's persistence, repository, restore, maintenance and compaction suites among them; the language ratchet, the refactor inventory, packaging, the applet journeys' structure, and Desk with Library's burrow journey and its capstone | 308 passed, 1 failed: the stage suite's crash test ran out its 400 s wall-clock guard while slot 1 ran three units; it loads only the persistence adapter, which this change leaves as it was, and passed alone in 311.8 s in P6.2's closing run |
+
+So a Desk holding Library idles on about a sixth of the upkeep look's
+former cost, and every Library operation saves about 1.7 million cycles
+for each check it no longer repeats. The language checker's count of
+definitions not inferred rises from 1,158 to 1,165: the checker took the
+repository work's shape check for always false, so it never followed the
+owner scope past its validity checks, and the checks' new path that
+answers from the call's check lets it reach the owner scope's CATCH, so
+the owner scope and the service runs that hand it their body now count as
+words that run the token they are given (five CATCH and two EXECUTE of an
+input token). The refactor inventory's state digest takes the new counter.

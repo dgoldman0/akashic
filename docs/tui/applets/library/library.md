@@ -40,6 +40,21 @@ have one owner at a time; without a resident, the lens opens a runtime of
 its own and publishes the owner itself while it runs. Library's realize
 word (`realize.f`) opens one in a Practice's enrollment boot.
 
+Each call into the store checks the repository's whole structure once, at
+its start, about 1.7 million cycles: every service operation, every
+accessor, an upkeep look and a capability call each run as one call, between
+`LIBRARY-REPOSITORY-CALL-BEGIN` and `LIBRARY-REPOSITORY-CALL-END`, and the
+checks the words within it make answer from that one through a few cells of
+the repository and its work. Calls
+nest, the inner one taking the outer one's check, and the next call checks
+again, so a structure damaged between two calls is refused at the second's
+start. An operation that changes the structure itself, the store's load,
+provisioning and bootstrap, compaction and the read-only mark, makes the
+next check within its call whole again; what the store's status refuses, a
+blocked, corrupt, uncertain or unreadable store, every operation still reads
+as it starts. `LIBRARY-REPOSITORY-CHECKS` counts the whole checks; an idle
+upkeep look costs about 3.7 million cycles.
+
 ## A Practice's collections
 
 A Practice may bind a Library collection, a resource of the owner

@@ -537,7 +537,12 @@ CREATE _LCAP-NUL 0 C,
     THEN
     2DUP LCAPW.REQUEST !
     2DROP
-    R> CATCH
+    \ The whole handler is one call over the store, which checks it
+    \ whole once, however many of Library's words it reaches.
+    R> _LAPP-OWNER@ DUP IF LIBRARY-RUNTIME-REPOSITORY-WORK THEN
+    DUP >R LIBRARY-REPOSITORY-CALL-BEGIN
+    CATCH
+    R> LIBRARY-REPOSITORY-CALL-END
     ?DUP IF
         S" Library capability handler threw" ROT
             _LCAP-REQUEST CBR-ERROR!
