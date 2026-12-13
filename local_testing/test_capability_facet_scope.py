@@ -12,7 +12,9 @@ operand inside the scope and refuses one outside it (another place, a path
 that climbs out of the place, another resource, the wrong exact state, an
 empty list or one element outside); which keys the scope fills; and that
 filling writes the collection, its exact state and the items, so that the
-filled arguments are allowed.
+filled arguments are allowed.  A third facet narrows an operation whose
+input is a map holding a file's locator under resource, as File Explorer's
+fexplorer.file.text takes it, to one place.
 """
 
 from __future__ import annotations
@@ -193,3 +195,40 @@ def test_the_scope_fills_what_it_determines(forth):
     assert rows[0] == [0, -1, -1, -1, -1, 0]
     assert rows[1] == [0, 4, 0, -1]
     assert rows[2] == [0, -1]
+
+
+def test_a_place_term_narrows_a_files_locator_in_a_map(forth):
+    """An operation whose input is { resource }, a file's locator, as
+    fexplorer.file.text takes it: a place term on resource allows a file
+    of the bound place and refuses one of another place or one that climbs
+    out of it, and leaves the locator to the caller."""
+
+    rows = numbers(forth, [
+        "CREATE S-FT CS-SIZE ALLOT  CREATE S-FT-FIELD CS-FIELD-SIZE ALLOT",
+        ": K-RES  ( -- a u ) S\" resource\" ;",
+        "S-FT-FIELD CS-FIELD-SIZE 0 FILL  K-RES S-FT-FIELD CSF.KEY-U ! S-FT-FIELD CSF.KEY-A !",
+        "S-RES S-FT-FIELD CSF.SCHEMA !  CSF-F-REQUIRED S-FT-FIELD CSF.FLAGS !",
+        "S-FT CS-INIT CV-T-MAP S-FT CS-ALLOW! S-FT-FIELD S-FT CS.FIELDS ! 1 S-FT CS.FIELD-N !",
+        "CREATE W2-RAW CFSW-SIZE 7 + ALLOT  W2-RAW 7 + -8 AND CONSTANT W2",
+        "VARIABLE AT2  VARIABLE U2  VARIABLE F2",
+        # Inside a definition, so that each string keeps its own bytes.
+        ": T-W2  W2 CFSW-INIT W2 CFSW-SPAN-BEGIN K-RES 0 0 0 0 W2 CFSW-TERM-BEGIN",
+        "    S\" documents\" S\" Documents\" W2 CFSW-PLACE+ W2 CFSW-SPAN-END U2 ! AT2 ! ; T-W2",
+        "1 W2 CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW F2 !",
+        "1 W2 CFSW-BYTES NIP F2 @ CFACET-SCOPED-INIT",
+        "F2 @ CFACET.ID 32 3 FILL  F2 @ CFACET.PRACTICE-ID 32 2 FILL",
+        "1 F2 @ CFACET.EPOCH !  1 F2 @ CFACET.CONTEXT-ID !  1 F2 @ CFACET.CONTEXT-GEN !",
+        "1 F2 @ CFACET.REVISION !  W2 CFSW-BYTES F2 @ CFACET-SCOPE SWAP MOVE",
+        "1 1 CAP-E-OBSERVE CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR 64 "
+        "S\" fexplorer.file.text\" F2 @ CFACET-ADD THROW",
+        "AT2 @ 0 F2 @ CFACET-NTH CFENTRY.SCOPE-AT !  U2 @ 0 F2 @ CFACET-NTH CFENTRY.SCOPE-U !",
+        ": FILE?  ( a u -- flag ) A CV-FREE 1 A CV-MAP! THROW K-RES 0 A CV-MAP-SLOT! THROW "
+        "CV-RESOURCE! THROW A S-FT 0 F2 @ CFACET-NTH F2 @ CFENTRY-SCOPE-ALLOWS? ;",
+        "F2 @ CFACET-VALID? . CR",
+        ": T-FILES  S\" vfs://documents/notes.md\" FILE? . S\" vfs://documents/a/b.pdf\" FILE? . "
+        "S\" vfs://work/notes.md\" FILE? . S\" vfs://documents/../x.md\" FILE? . ; T-FILES CR",
+        "K-RES S-FT 0 F2 @ CFACET-NTH F2 @ CFENTRY-SCOPE-FILLS? . CR",
+    ])
+    assert rows[0] == [-1]
+    assert rows[1] == [-1, -1, 0, 0]
+    assert rows[2] == [0]

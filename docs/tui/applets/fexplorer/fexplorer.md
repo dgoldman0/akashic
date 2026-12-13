@@ -82,6 +82,25 @@ transfer failure, or an unexpected post-open exception fails without
 disclosing a partial value. Both capabilities report `CBUS-S-NOT-FOUND` when the selected
 entry no longer exists.
 
+The `fexplorer.file.text` resource capability reads a file the request
+names, not the selection: its input is `{ resource }`, a file's locator
+`vfs://<place>/<path>` in a place of the instance's set, and its answer is
+the file's text as a string. A PDF's text comes through Akashic's PDF reader,
+a block at a time with a line `[page LABEL]` at each page's start
+([document-text.md](../../../media/document-text.md)); a text, Markdown or
+HTML file comes whole, as the preview's read takes it. The text must be valid
+UTF-8 and no longer than a string value holds (`CV-MAX-STRING-LEN`). A locator
+whose place the set does not hold and a file that is gone are
+`CBUS-S-NOT-FOUND`; a folder, a file of another kind such as a picture, a PDF
+that needs a password, text that is not UTF-8 and text past that bound fail,
+each with its reason on the request. The lookup, open and read share one VFS
+transaction, as the preview's do, and the block that held the text is wiped
+and freed. A Practice grants it as any operation, and its policy can narrow
+it to the places it binds: a scope term on `resource` that names place
+bindings allows a file of those places and refuses any other, the agent's
+tool then showing the operation with the locator left to the model, since a
+path is the caller's to choose ([capability-facet.md](../../../interop/capability-facet.md)).
+
 ## Key Bindings
 
 | Key | Action |

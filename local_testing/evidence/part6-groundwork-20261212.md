@@ -3,7 +3,7 @@
 Release plan Part 6's first four slices, P6.1 to P6.4 of the accepted
 design of the sample configurations, build what all four configurations
 rely on before any of their files is written. This note records what each
-slice measured and checked, slice by slice, all on 2026-12-12.
+slice measured and checked, slice by slice, on 2026-12-12 and 2026-12-13.
 
 ## P6.1: the image tool, the Agent's Access menu and journey builds
 
@@ -70,3 +70,48 @@ whose tests all skipped as they do without the network. The image tool's
 package module, which almost every Forth suite imports through the
 closure, put most units in. The burrow journey took 519.0 s and its
 capstone 652.6 s, each alone, inside their 900 s guards.
+
+### Journeys on the commit
+
+The journeys ran on Akashic d85cb22d9 and fantasy-engine 1d1e039, in the
+shipping form, each passing: Desk with the Agent, which opens the Access
+menu and finds the sample configurations' three presets and no fourth, in
+79.3 s at 875 MiB; Desk with Library in 49.0 s at 866 MiB; and the Desktop
+journey through the command, which built the Desktop that fantasy-engine
+ships for a journey (`--through-command --journey-build`) and served it
+from the workspace, in 132.3 s at 828 MiB.
+
+## P6.2: a named file's text for the Agent
+
+File Explorer gains `fexplorer.file.text`, which reads the file a request
+names, `{ resource }`, a file's locator in a place of the instance's set,
+rather than the selection, so a Practice's scope term on `resource` that
+names place bindings narrows the Agent's reads to the places it binds. A
+text, Markdown or HTML file comes whole, as the preview reads it; a PDF's
+text comes through Akashic's PDF reader by `media/document-text.f`, whose
+`DOC-TEXT-EACH` gives each block's text, a blank line between blocks and a
+line `[page LABEL]` at each page's start. The text must be valid UTF-8 and
+no longer than a string value holds.
+
+| Check | Result |
+|---|---|
+| The document text suite: DOC-TEXT-EACH against the PDF reader's own blocks for numbered and labelled pages, a caller that stops the reading, a locked file and a file that is no PDF; the facet scope suite, now with a place term on a locator inside a map; the Agent's applet capability profile, reading a text, a PDF's text with its page line and each refusal; packaging, the refactor inventory and the language ratchet | 198 passed |
+
+The checker's counts do not move: its definitions grow by 17, every one
+inferred, since the caller's word the document text module runs sits in a
+slot that declares its effect. The refactor inventory gains the module:
+790 modules and 2,947 edges.
+
+### Closing checks
+
+The closing run 20261213-034047.442-8363 took every unit on record whose
+inputs the slice changed, with --jobs 3 --memory 3.5: 253 units in 107.7
+minutes, 14,565 s of unit work, most of them because they import the
+harness module. All passed but two: test_live_net, whose tests all
+skipped as they do without the network, and the functional ledger's
+check, since File Explorer's exact capability IDs now include
+`fexplorer.file.text`, which the ledger (`refactor_functional_baseline.json`)
+now lists. The stage suite's crash test ran out its 400 s wall-clock guard
+beside three other units and passed alone in 311.8 s. The burrow journey
+took 566.5 s and its capstone 669.4 s, each alone in its slot while the
+other slot ran Library's suites, inside their 900 s guards.

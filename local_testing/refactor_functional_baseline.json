@@ -514,7 +514,7 @@
         "shortcuts": {"cancel-paste": "Escape", "copy": "Ctrl+C", "cut": "Ctrl+X", "delete": "Delete", "goto": "Ctrl+G", "new-dir": "Ctrl+Shift+N", "new-file": "Ctrl+N", "open": "Ctrl+O", "parent-dir": "Backspace", "paste": "Ctrl+V", "props": "Ctrl+I", "quit": "Ctrl+Q", "refresh": "F5", "rename": "F2", "show-details": "Alt+1", "show-preview": "Alt+2", "toggle-hidden": "Ctrl+H"},
         "element_ids": ["detail", "mbar", "preview", "sbar", "sbar-left", "sbar-right", "scroller", "sidebar", "tabs", "view-hidden", "view-sort-name", "view-sort-size", "view-sort-type"]
       },
-      "capability_surface": {"path": "akashic/tui/applets/fexplorer/fexplorer.f", "literal_prefix": "fexplorer.", "ids": ["fexplorer.preview.text", "fexplorer.resource.reveal", "fexplorer.resource.selected"]},
+      "capability_surface": {"path": "akashic/tui/applets/fexplorer/fexplorer.f", "literal_prefix": "fexplorer.", "ids": ["fexplorer.file.text", "fexplorer.preview.text", "fexplorer.resource.reveal", "fexplorer.resource.selected"]},
       "source_contracts": [
         {"path": "akashic/tui/applets/fexplorer/fexplorer.f", "required_literals": ["org.akashic.fexplorer", "FEXP-INIT-CB", "FEXP-SHUTDOWN-CB", "FEXP-ENTRY", "FEXP-RUN", "fexplorer.resource.reveal", "fexplorer.resource.selected", "fexplorer.preview.text", "resource.open"]}
       ],

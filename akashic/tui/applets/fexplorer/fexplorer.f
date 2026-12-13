@@ -6,7 +6,8 @@
 \              akashic-tui-textarea, akashic-tui-input,
 \              akashic-tui-dialog, akashic-tui-app-shell,
 \              akashic-tui-app-desc, akashic-tui-uidl-tui,
-\              akashic-vfs, akashic-places, akashic-pdf-document
+\              akashic-vfs, akashic-places, akashic-pdf-document,
+\              akashic-media-document-text
 \
 \  Dual-pane file manager.  UI is declared as UIDL XML and loaded
 \  by app-shell.f automatically.  The applet provides only:
@@ -34,6 +35,9 @@
 \   - Sort modes (name / size / type)
 \   - Properties dialog (Ctrl+I)
 \   - All shortcuts registered via key= attributes
+\   - Observations for the Agent: the selected resource, the selected
+\     file's text, and the text of a file a locator names in a place of
+\     the set (fexplorer.file.text), a PDF's page by page
 \
 \  Entry:  FEXP-ENTRY ( desc -- )   for desk/app-loader launch
 \          FEXP-RUN   ( -- )        standalone execution
@@ -49,6 +53,7 @@ REQUIRE ../../widgets/explorer.f
 REQUIRE ../../widgets/list.f
 REQUIRE ../../widgets/media.f
 REQUIRE ../../../pdf/document.f
+REQUIRE ../../../media/document-text.f
 REQUIRE ../../../utils/fs/link-path.f
 REQUIRE ../../widgets/input.f
 REQUIRE ../../widgets/dialog.f
@@ -1596,11 +1601,15 @@ VARIABLE _FPR-LEN
 CREATE _FEXP-RESOURCE-SCHEMA CS-SIZE ALLOT
 CREATE _FEXP-OPTIONAL-RESOURCE-SCHEMA CS-SIZE ALLOT
 CREATE _FEXP-PREVIEW-SCHEMA CS-SIZE ALLOT
-3 CONSTANT _FEXP-CAP-COUNT
+CREATE _FEXP-FILE-IN-SCHEMA CS-SIZE ALLOT
+CREATE _FEXP-FILE-IN-FIELDS CS-FIELD-SIZE ALLOT
+CREATE _FEXP-TEXT-SCHEMA CS-SIZE ALLOT
+4 CONSTANT _FEXP-CAP-COUNT
 CREATE FEXP-CAPS _FEXP-CAP-COUNT CAP-DESC * ALLOT
 : FEXP-CAP-REVEAL    ( -- cap ) FEXP-CAPS ;
 : FEXP-CAP-SELECTED  ( -- cap ) FEXP-CAPS CAP-DESC + ;
 : FEXP-CAP-PREVIEW   ( -- cap ) FEXP-CAPS CAP-DESC 2 * + ;
+: FEXP-CAP-FILE-TEXT ( -- cap ) FEXP-CAPS CAP-DESC 3 * + ;
 
 CREATE FEXP-INTENTS CINT-DESC-SIZE ALLOT
 
@@ -1742,6 +1751,159 @@ VARIABLE _FRP-ROOM     \ and the size of its block
     _FRP-BUF @ ?DUP IF DUP _FRP-ROOM @ 0 FILL FREE THEN  0 _FRP-BUF !
     OR IF CBUS-S-FAILED ELSE _FRP-STATUS @ THEN ;
 
+\ ---------------------------------------------------------------------
+\  fexplorer.file.text: a named file's text
+\ ---------------------------------------------------------------------
+\ The request names a file by its locator, { resource }, in a place of
+\ this instance's set, which a Practice's scope may narrow further to the
+\ places it binds.  A PDF's text comes through Akashic's PDF reader
+\ (media/document-text.f), each page's start a line "[page LABEL]"; a
+\ text, Markdown or HTML file comes whole.  The answer is the text, valid
+\ UTF-8 and no longer than a string value holds (CV-MAX-STRING-LEN), read
+\ within one exclusion region as the preview's is.  A folder, a file of
+\ another kind, a PDF that needs a password and text past that bound are
+\ refused, each with why; blocks that held the text are wiped and freed.
+
+VARIABLE _FFT-REQ
+VARIABLE _FFT-STATUS
+VARIABLE _FFT-VOL-U
+VARIABLE _FFT-PATH-A
+VARIABLE _FFT-PATH-U
+VARIABLE _FFT-FD
+VARIABLE _FFT-SIZE
+VARIABLE _FFT-BUF      \ the text gathered, or 0
+VARIABLE _FFT-CAP      \ and its block's size
+VARIABLE _FFT-LEN
+VARIABLE _FFA-A
+VARIABLE _FFA-U
+VARIABLE _FFA-NEW
+VARIABLE _FFA-CAP
+CREATE _FFT-SRC-RAW MEDSRC-SIZE 7 + ALLOT
+_FFT-SRC-RAW 7 + -8 AND CONSTANT _FFT-SRC
+CREATE _FFT-SNIFF MEDIA-SNIFF-BYTES ALLOT
+
+\ The appending word's answers that are not the document's own.
+-1 CONSTANT _FFT-E-LONG
+-2 CONSTANT _FFT-E-NOMEM
+
+: _FFT-REFUSE  ( a u status -- )
+    DUP _FFT-STATUS ! _FFT-REQ @ CBR-ERROR! ;
+
+\ Room for NEED bytes of text, the block grown by doubling up to what a
+\ string value holds.
+: _FFT-ROOM  ( need -- ior )
+    DUP CV-MAX-STRING-LEN > IF DROP _FFT-E-LONG EXIT THEN
+    DUP _FFT-CAP @ > 0= IF DROP 0 EXIT THEN
+    _FFT-CAP @ 2* 4096 MAX MAX CV-MAX-STRING-LEN MIN _FFA-CAP !
+    _FFA-CAP @ ALLOCATE IF DROP _FFT-E-NOMEM EXIT THEN _FFA-NEW !
+    _FFT-BUF @ ?DUP IF
+        DUP _FFA-NEW @ _FFT-LEN @ CMOVE
+        DUP _FFT-CAP @ 0 FILL FREE
+    THEN
+    _FFA-NEW @ _FFT-BUF !  _FFA-CAP @ _FFT-CAP !  0 ;
+
+\ Appends one piece of a document's text (DOC-TEXT-EACH).
+: _FFT-APPEND  ( a u context -- ior )
+    DROP _FFA-U ! _FFA-A !
+    _FFT-LEN @ _FFA-U @ + _FFT-ROOM ?DUP IF EXIT THEN
+    _FFA-A @ _FFT-BUF @ _FFT-LEN @ + _FFA-U @ CMOVE
+    _FFA-U @ _FFT-LEN +!  0 ;
+
+: _FFT-PDF  ( -- )
+    _FFT-SIZE @ ['] VFA-READ-RANGE? 0 _FFT-FD @ _FFT-SRC MEDSRC-INIT
+    _FFT-SRC PDF-DOC-READER MEDIA-HEAP ['] _FFT-APPEND 0 DOC-TEXT-EACH
+    CASE
+        DOC-S-OK OF CBUS-S-OK _FFT-STATUS ! ENDOF
+        _FFT-E-LONG OF
+            S" The file's text is longer than a value holds" CBUS-S-FAILED _FFT-REFUSE
+        ENDOF
+        _FFT-E-NOMEM OF CBUS-S-NOMEM _FFT-STATUS ! ENDOF
+        DOC-S-MEMORY OF CBUS-S-NOMEM _FFT-STATUS ! ENDOF
+        DOC-S-LOCKED OF
+            S" The PDF needs a password" CBUS-S-FAILED _FFT-REFUSE
+        ENDOF
+        >R S" The file cannot be read as a PDF" CBUS-S-FAILED _FFT-REFUSE R>
+    ENDCASE ;
+
+: _FFT-TEXT  ( -- )
+    _FFT-SIZE @ _FFT-ROOM CASE
+        0 OF ENDOF
+        _FFT-E-LONG OF
+            S" The file's text is longer than a value holds" CBUS-S-FAILED _FFT-REFUSE
+            EXIT
+        ENDOF
+        >R CBUS-S-NOMEM _FFT-STATUS ! R> DROP EXIT
+    ENDCASE
+    _FFT-SIZE @ IF
+        _FFT-BUF @ _FFT-SIZE @ 0 _FFT-FD @ VFA-READ-RANGE? IF EXIT THEN
+    THEN
+    _FFT-SIZE @ _FFT-LEN !
+    CBUS-S-OK _FFT-STATUS ! ;
+
+: _FFT-BODY  ( -- )
+    _FEXP-VOLPATH _FFT-VOL-U @ VFS-FF-READ _FEXP-PREVIEW-SCOPE VFA-SCOPE-OPEN?
+    ?DUP IF
+        NIP VFS-IOR-REASON VFS-R-NOENT = IF
+            S" No such file" CBUS-S-NOT-FOUND _FFT-REFUSE
+        THEN EXIT
+    THEN
+    DUP _FFT-FD ! VFA-FILE-SIZE? ?DUP IF
+        NIP VFS-E-ISDIR = IF S" A folder holds no text" CBUS-S-FAILED _FFT-REFUSE THEN
+        EXIT
+    THEN
+    _FFT-SIZE !
+    _FFT-SNIFF _FFT-SIZE @ MEDIA-SNIFF-BYTES MIN 0 _FFT-FD @ VFA-READ-RANGE?
+    IF EXIT THEN
+    _FFT-SNIFF _FFT-SIZE @ MEDIA-SNIFF-BYTES MIN
+        _FFT-PATH-A @ _FFT-PATH-U @ _FEXP-BASENAME MEDIA-KIND
+    CASE
+        MEDIA-K-PDF OF _FFT-PDF ENDOF
+        MEDIA-K-TEXT OF _FFT-TEXT ENDOF
+        MEDIA-K-MARKDOWN OF _FFT-TEXT ENDOF
+        MEDIA-K-HTML OF _FFT-TEXT ENDOF
+        >R S" The file holds no text" CBUS-S-FAILED _FFT-REFUSE R>
+    ENDCASE
+    _FFT-STATUS @ CBUS-S-OK <> IF EXIT THEN
+    _FFT-BUF @ _FFT-LEN @ UTF8-VALID? IF EXIT THEN
+    S" The file's text is not valid UTF-8" CBUS-S-FAILED _FFT-REFUSE ;
+
+\ Finds the file the request names among the instance's places, binds it
+\ to its volume and reads it, in the caller's one exclusion region.
+: _FFT-RUN  ( -- primary cleanup )
+    S" resource" _FFT-REQ @ CBR.ARGS CV-MAP-FIND
+    _FEXP-SET @ IRES-PLACE@ ?DUP IF
+        >R DROP 2DROP R> IRES-S-NO-PLACE = IF
+            S" No place of File Explorer's holds the file" CBUS-S-NOT-FOUND
+        ELSE
+            S" The request names no file" CBUS-S-INVALID
+        THEN _FFT-REFUSE 0 0 EXIT
+    THEN
+    >R 2DUP _FFT-PATH-U ! _FFT-PATH-A ! R>
+    _FEXP-VOLPATH VFS-PATH-MAX PLACE-BIND               ( vfs len ior )
+    IF 2DROP S" No place of File Explorer's holds the file" CBUS-S-NOT-FOUND
+        _FFT-REFUSE 0 0 EXIT
+    THEN
+    _FFT-VOL-U !
+    _FEXP-PREVIEW-SCOPE VFA-SCOPE-INIT ?DUP IF 0 EXIT THEN
+    ['] _FFT-BODY _FEXP-PREVIEW-SCOPE VFA-SCOPE-CALL ;
+
+: _FEXP-CAP-FILE-TEXT-HANDLER  ( request instance -- status )
+    _FEXP-ACTIVATE _FFT-REQ !
+    CBUS-S-FAILED _FFT-STATUS !  0 _FFT-BUF ! 0 _FFT-CAP ! 0 _FFT-LEN !
+    \ A failure the read's scope records undoes an answer, and keeps a
+    \ refusal the body already gave.
+    ['] _FFT-RUN VFS-TRANSACTION OR IF
+        _FFT-STATUS @ CBUS-S-OK = IF CBUS-S-FAILED _FFT-STATUS ! THEN
+    THEN
+    _FFT-STATUS @ CBUS-S-OK = IF
+        _FFT-BUF @ ?DUP 0= IF _FFT-SNIFF THEN _FFT-LEN @
+            _FFT-REQ @ CBR.RESULT CV-STRING!
+        IF CBUS-S-NOMEM _FFT-STATUS ! THEN
+    THEN
+    _FFT-BUF @ ?DUP IF DUP _FFT-CAP @ 0 FILL FREE THEN
+    0 _FFT-BUF ! 0 _FFT-CAP ! 0 _FFT-LEN !
+    _FFT-STATUS @ ;
+
 : _FEXP-CAP-SETUP  ( -- )
     _FEXP-RESOURCE-SCHEMA CS-INIT
     CV-T-RESOURCE _FEXP-RESOURCE-SCHEMA CS-ALLOW!
@@ -1754,6 +1916,16 @@ VARIABLE _FRP-ROOM     \ and the size of its block
     CV-T-NULL CS-TYPE-BIT CV-T-STRING CS-TYPE-BIT OR
     _FEXP-PREVIEW-SCHEMA CS-ALLOW-MASK!
     CV-MAX-STRING-LEN _FEXP-PREVIEW-SCHEMA CS-MAX-LEN!
+    _FEXP-FILE-IN-FIELDS CS-FIELD-SIZE 0 FILL
+    S" resource" _FEXP-FILE-IN-FIELDS CSF.KEY-U ! _FEXP-FILE-IN-FIELDS CSF.KEY-A !
+    _FEXP-RESOURCE-SCHEMA _FEXP-FILE-IN-FIELDS CSF.SCHEMA !
+    CSF-F-REQUIRED _FEXP-FILE-IN-FIELDS CSF.FLAGS !
+    _FEXP-FILE-IN-SCHEMA CS-INIT CV-T-MAP _FEXP-FILE-IN-SCHEMA CS-ALLOW!
+    1 _FEXP-FILE-IN-SCHEMA CS-MAX-LEN!
+    _FEXP-FILE-IN-FIELDS _FEXP-FILE-IN-SCHEMA CS.FIELDS !
+    1 _FEXP-FILE-IN-SCHEMA CS.FIELD-N !
+    _FEXP-TEXT-SCHEMA CS-INIT CV-T-STRING _FEXP-TEXT-SCHEMA CS-ALLOW!
+    CV-MAX-STRING-LEN _FEXP-TEXT-SCHEMA CS-MAX-LEN!
 
     FEXP-CAP-REVEAL CAP-DESC-INIT
     CAP-K-COMMAND FEXP-CAP-REVEAL CAP.KIND !
@@ -1796,6 +1968,20 @@ VARIABLE _FRP-ROOM     \ and the size of its block
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-CONTEXT-DEFAULT OR
     FEXP-CAP-PREVIEW CAP.FLAGS !
     ['] _FEXP-CAP-PREVIEW-HANDLER FEXP-CAP-PREVIEW CAP.HANDLER-XT !
+
+    FEXP-CAP-FILE-TEXT CAP-DESC-INIT
+    CAP-K-RESOURCE FEXP-CAP-FILE-TEXT CAP.KIND !
+    S" fexplorer.file.text"
+    FEXP-CAP-FILE-TEXT CAP.ID-U ! FEXP-CAP-FILE-TEXT CAP.ID-A !
+    S" File text"
+    FEXP-CAP-FILE-TEXT CAP.TITLE-U ! FEXP-CAP-FILE-TEXT CAP.TITLE-A !
+    S" Read the text of the file a locator names, a PDF's page by page"
+    FEXP-CAP-FILE-TEXT CAP.DESC-U ! FEXP-CAP-FILE-TEXT CAP.DESC-A !
+    _FEXP-FILE-IN-SCHEMA FEXP-CAP-FILE-TEXT CAP.IN-SCHEMA !
+    _FEXP-TEXT-SCHEMA FEXP-CAP-FILE-TEXT CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE FEXP-CAP-FILE-TEXT CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR FEXP-CAP-FILE-TEXT CAP.FLAGS !
+    ['] _FEXP-CAP-FILE-TEXT-HANDLER FEXP-CAP-FILE-TEXT CAP.HANDLER-XT !
 
     FEXP-INTENTS CINT-DESC-INIT
     S" resource.reveal"

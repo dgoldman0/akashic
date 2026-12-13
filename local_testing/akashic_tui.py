@@ -20024,6 +20024,48 @@ PROFILES["agent-layout-ui"] = Profile(
     linked=PROFILES["agent-ui"].linked,
 )
 
+def tiny_pdf(text: str) -> bytes:
+    """A PDF of one page showing TEXT in one line of Helvetica, with an
+    exact cross-reference table, for checks that read a PDF's text."""
+
+    content = f"BT /F1 12 Tf 72 700 Td ({text}) Tj ET".encode("latin-1")
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+           b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        4: b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+           b"/Encoding /WinAnsiEncoding >>",
+    }
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = {}
+    for number in sorted(objects):
+        offsets[number] = len(out)
+        out += b"%d 0 obj\n" % number + objects[number] + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f\r\n" % (len(objects) + 1)
+    for number in sorted(objects):
+        out += b"%010d 00000 n\r\n" % offsets[number]
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1, xref)
+    return bytes(out)
+
+
+def _forth_bytes(name: str, data: bytes) -> str:
+    """Forth that holds DATA in a buffer NAME, with its count in NAME-u."""
+
+    lines = [f"CREATE {name}"]
+    for start in range(0, len(data), 24):
+        lines.append("  " + " ".join(f"{byte} C," for byte in data[start:start + 24]))
+    lines.append(f"{len(data)} CONSTANT {name}-u")
+    return "\n".join(lines) + "\n"
+
+
+# The text File Explorer's fexplorer.file.text reads from the capability
+# check's PDF.
+AGENT_APPLET_PDF_TEXT = "Hello from a PDF"
+
 PROFILES["agent-applet-capabilities"] = Profile(
     # One MP64FS file per module would exceed the filesystem's fixed
     # 128-entry directory for this closure, so its modules are linked
@@ -20064,6 +20106,7 @@ CREATE _aac-long-name _FEXP-PATH-CAP 8 + ALLOT
 CREATE _aac-ops VFS-OPS-SIZE ALLOT
 CREATE _aac-binding VFS-BINDING-DESC-SIZE ALLOT
 VARIABLE _aac-volume VARIABLE _aac-set VARIABLE _aac-place
+""" + _forth_bytes("_aac-pdf", tiny_pdf(AGENT_APPLET_PDF_TEXT)) + r"""
 \ A place set over a volume: one writable place at its root, which is the
 \ set's home and origin, as a build with one volume declares.
 : _aac-places  ( vfs -- set )
@@ -20199,6 +20242,65 @@ VARIABLE _aac-volume VARIABLE _aac-set VARIABLE _aac-place
     CBUS-S-FAILED = _aac-assert
     [CHAR] a _aac-text _aac-text-u 1- + C! ;
 
+\ fexplorer.file.text's request: { resource }, the file at PATH in the
+\ place named PLACE.
+: _aac-named-in  ( place-a place-u path-a path-u -- )
+    _aac-request @ CBR.ARGS DUP CV-FREE
+    1 OVER CV-MAP! 0= _aac-assert
+    >R S" resource" 0 R> CV-MAP-SLOT! 0= _aac-assert
+    IRES-VFS! 0= _aac-assert ;
+: _aac-named  ( path-a path-u -- )  S" aac-files" 2SWAP _aac-named-in ;
+: _aac-file-text  ( -- status )
+    _aac-request @ _aac-inst @ _FEXP-CAP-FILE-TEXT-HANDLER ;
+: _aac-text-holds?  ( a u -- flag )
+    _aac-request @ CBR.RESULT DUP CV-DATA@ SWAP CV-LEN@ 2SWAP STR-STR-CONTAINS ;
+
+: _aac-named-files  ( -- )
+    \ The descriptor: an observation over a file a locator names, its
+    \ input { resource } and its answer the file's text.
+    S" fexplorer.file.text" FEXP-COMP-DESC COMP-CAP-FIND
+    FEXP-CAP-FILE-TEXT = _aac-assert
+    FEXP-CAP-FILE-TEXT CAP.KIND @ CAP-K-RESOURCE = _aac-assert
+    FEXP-CAP-FILE-TEXT CAP.EFFECTS @ CAP-E-OBSERVE = _aac-assert
+    FEXP-CAP-FILE-TEXT CAP.FLAGS @ CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR = _aac-assert
+    FEXP-CAP-FILE-TEXT CAP.IN-SCHEMA @ DUP CS.TYPE-MASK @ CV-T-MAP CS-TYPE-BIT = _aac-assert
+    DUP CS.FIELD-N @ 1 = _aac-assert
+    CS.FIELDS @ DUP CSF.KEY-A @ SWAP CSF.KEY-U @ S" resource" STR-STR= _aac-assert
+    FEXP-CAP-FILE-TEXT CAP.OUT-SCHEMA @ DUP CS.TYPE-MASK @ CV-T-STRING CS-TYPE-BIT = _aac-assert
+    CS.MAX-LEN @ CV-MAX-STRING-LEN = _aac-assert
+    \ A text file's whole text, whatever File Explorer has selected.
+    S" /aac-boundary.txt" _aac-select
+    S" named text" S" /aac-named.txt" _aac-put DROP
+    S" /aac-named.txt" _aac-named
+    _aac-file-text CBUS-S-OK = _aac-assert
+    10 _aac-preview-result
+    _aac-request @ CBR.RESULT CV-DATA@ 10 S" named text" COMPARE 0= _aac-assert
+    \ A PDF's text, read through the PDF reader, its page's start first.
+    _aac-pdf _aac-pdf-u S" /aac-named.pdf" _aac-put DROP
+    S" /aac-named.pdf" _aac-named
+    _aac-file-text CBUS-S-OK = _aac-assert
+    _aac-request @ CBR.RESULT CV-DATA@ 8 S" [page 1]" COMPARE 0= _aac-assert
+    S" """ + AGENT_APPLET_PDF_TEXT + r"""" _aac-text-holds? _aac-assert
+    \ A file that is gone, a folder, a picture, text that is not UTF-8, and
+    \ a place File Explorer was not given are each refused.
+    S" /aac-absent.txt" _aac-named
+    _aac-file-text CBUS-S-NOT-FOUND = _aac-assert
+    S" /" _aac-named
+    _aac-file-text CBUS-S-FAILED = _aac-assert
+    _aac-text 8 0 FILL  0x89 _aac-text C!  80 _aac-text 1+ C!
+    78 _aac-text 2 + C!  71 _aac-text 3 + C!  13 _aac-text 4 + C!
+    10 _aac-text 5 + C!  26 _aac-text 6 + C!  10 _aac-text 7 + C!
+    _aac-text 8 S" /aac-named.png" _aac-put DROP
+    S" /aac-named.png" _aac-named
+    _aac-file-text CBUS-S-FAILED = _aac-assert
+    _aac-text 8 [CHAR] a FILL  0xFF _aac-text 7 + C!
+    _aac-text 8 S" /aac-invalid-named.txt" _aac-put DROP
+    S" /aac-invalid-named.txt" _aac-named
+    _aac-file-text CBUS-S-FAILED = _aac-assert
+    S" elsewhere" S" /aac-named.txt" _aac-named-in
+    _aac-file-text CBUS-S-NOT-FOUND = _aac-assert
+    _aac-text _aac-text-u [CHAR] a FILL ;
+
 \ Folders of 250-byte names, each inside the last, as many as it takes for
 \ a path through them to pass a path buffer; the deepest is left current.
 : _aac-deep-folders  ( -- flag )
@@ -20288,7 +20390,7 @@ VARIABLE _aac-old-entry
     CS.MAX-LEN @ CV-MAX-STRING-LEN = _aac-assert
 
     _FEXP-COMP-SETUP
-    FEXP-COMP-DESC COMP.CAPS-N @ 3 = _aac-assert
+    FEXP-COMP-DESC COMP.CAPS-N @ 4 = _aac-assert
     FEXP-COMP-DESC COMP-CAPS-VALID? _aac-assert
     S" fexplorer.preview.text" FEXP-COMP-DESC COMP-CAP-FIND
     FEXP-CAP-PREVIEW = _aac-assert
@@ -20313,6 +20415,7 @@ VARIABLE _aac-old-entry
     CBR-NEW DUP 0= _aac-assert DROP _aac-request !
     _aac-null-results
     _aac-text-integrity
+    _aac-named-files
     _aac-preview-throw-cleanup
     _aac-path-integrity
     _aac-replaced-entry
