@@ -32,6 +32,9 @@
 \   - Forth and Markdown highlighting chosen by file name
 \   - Ctrl and a click on a Markdown link opens the file it names
 \   - Status bar: filename+dirty, Ln/Col, encoding, tab count
+\   - pad.document.create: a new file in a writable place, written once,
+\     never over a file, and opened, a reviewed operation a Practice may
+\     grant (S24)
 \
 \  Entry:  PAD-ENTRY ( desc -- )   for desk/app-loader launch
 \          PAD-RUN   ( -- )        standalone execution
@@ -60,6 +63,7 @@ REQUIRE ../../widget.f
 REQUIRE ../../../utils/fs/vfs.f
 REQUIRE ../../../utils/fs/vfs-replace.f
 REQUIRE ../../../utils/fs/place-replace.f
+REQUIRE ../../../utils/fs/vfs-publish-new.f
 REQUIRE ../../../utils/fs/link-path.f
 REQUIRE ../../../utils/string.f
 REQUIRE ../../../utils/clipboard.f
@@ -2818,11 +2822,15 @@ VARIABLE _PSW-BYTE
 CREATE _PAD-RESOURCE-SCHEMA CS-SIZE ALLOT
 CREATE _PAD-ACTIVE-SCHEMA CS-SIZE ALLOT
 CREATE _PAD-TEXT-SCHEMA CS-SIZE ALLOT
-3 CONSTANT _PAD-CAP-COUNT
+CREATE _PAD-CONTENT-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-CREATE-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-CREATE-FIELDS 2 CS-FIELD-SIZE * ALLOT
+4 CONSTANT _PAD-CAP-COUNT
 CREATE PAD-CAPS _PAD-CAP-COUNT CAP-DESC * ALLOT
 : PAD-CAP-OPEN    ( -- cap ) PAD-CAPS ;
 : PAD-CAP-ACTIVE  ( -- cap ) PAD-CAPS CAP-DESC + ;
 : PAD-CAP-TEXT    ( -- cap ) PAD-CAPS CAP-DESC 2 * + ;
+: PAD-CAP-CREATE  ( -- cap ) PAD-CAPS CAP-DESC 3 * + ;
 
 CREATE PAD-INTENTS CINT-DESC-SIZE ALLOT
 
@@ -2920,6 +2928,97 @@ VARIABLE _PCT-REQ
     ?DUP 0= IF CBUS-S-OK EXIT THEN
     CV-E-NOMEM = IF CBUS-S-NOMEM ELSE CBUS-S-FAILED THEN ;
 
+\ ---------------------------------------------------------------------
+\  pad.document.create: a new file, written once and opened
+\ ---------------------------------------------------------------------
+\  The request names a file that does not exist yet, { resource, content }:
+\  its locator in a writable place of this instance's set, and its text,
+\  valid UTF-8 and no longer than a string value holds.  Pad writes the
+\  text to a stage beside the file and renames the stage into place with
+\  a rename that refuses to replace (vfs-publish-new.f), so the create
+\  never writes over a file, not even one that appears while it writes.
+\  Then it opens the file.  The answer is the file's locator, also when
+\  Pad could not open it, since the file is written.  A file already
+\  there is STALE-REVISION: the state the request expects is no file.  A
+\  folder that does not exist, or a place of no set of Pad's, is
+\  NOT-FOUND; a place Pad may only read is DENIED; text that is not UTF-8
+\  is INVALID.  Each refusal says why.  A Practice grants the operation
+\  scoped to the places it binds; the person reviews the name and the
+\  text before anything is written.
+
+VARIABLE _PCC-REQ
+VARIABLE _PCC-A        \ the file's path in its place
+VARIABLE _PCC-U
+VARIABLE _PCC-PLACE
+VARIABLE _PCC-TA       \ its text
+VARIABLE _PCC-TU
+VARIABLE _PCC-VFS
+VARIABLE _PCC-VU       \ its path in its volume, in _PCC-VPATH
+CREATE _PCC-VPATH VFS-PATH-MAX ALLOT
+
+: _PCC-REFUSE  ( a u status -- status )  DUP >R _PCC-REQ @ CBR-ERROR! R> ;
+
+\ Writes the text into the stage (VFS-PUBLISH-NEW's producer).
+: _PCC-PRODUCE  ( fd context -- ior )
+    DROP _PCC-TA @ _PCC-TU @ ROT VFS-WRITE-EXACT ;
+
+\ What a VFS refusal means for the request.
+: _PCC-STATUS  ( ior -- status )
+    VFS-IOR-REASON CASE
+        VFS-R-EXISTS OF
+            S" A file is already there, and a create writes only a new file"
+            CBUS-S-STALE-REVISION _PCC-REFUSE
+        ENDOF
+        VFS-R-NOENT OF
+            S" The file's folder does not exist" CBUS-S-NOT-FOUND _PCC-REFUSE
+        ENDOF
+        VFS-R-NOTDIR OF
+            S" The file's folder does not exist" CBUS-S-NOT-FOUND _PCC-REFUSE
+        ENDOF
+        VFS-R-READONLY OF
+            S" Pad may only read that place" CBUS-S-DENIED _PCC-REFUSE
+        ENDOF
+        VFS-R-NOSPC OF
+            S" The place has no room for the file" CBUS-S-FAILED _PCC-REFUSE
+        ENDOF
+        VFS-R-NAMETOOLONG OF
+            S" The file's name is too long for its place" CBUS-S-INVALID _PCC-REFUSE
+        ENDOF
+        VFS-R-NOMEM OF CBUS-S-NOMEM ENDOF
+        >R S" The file cannot be written" CBUS-S-FAILED _PCC-REFUSE R>
+    ENDCASE ;
+
+\ The create, for the request in _PCC-REQ, in the current instance.
+: _PCC-RUN  ( -- status )
+    S" resource" _PCC-REQ @ CBR.ARGS CV-MAP-FIND _PAD-SET @ IRES-PLACE@ ?DUP IF
+        >R DROP 2DROP R> IRES-S-NO-PLACE = IF
+            S" No place of Pad's holds the file" CBUS-S-NOT-FOUND
+        ELSE
+            S" The request names no file" CBUS-S-INVALID
+        THEN _PCC-REFUSE EXIT
+    THEN
+    _PCC-PLACE ! _PCC-U ! _PCC-A !
+    S" content" _PCC-REQ @ CBR.ARGS CV-MAP-FIND
+    DUP 0= IF DROP S" The request holds no text" CBUS-S-INVALID _PCC-REFUSE EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF
+        DROP S" The request's text is not a string" CBUS-S-INVALID _PCC-REFUSE EXIT
+    THEN
+    DUP CV-DATA@ SWAP CV-LEN@ _PCC-TU ! _PCC-TA !
+    _PCC-TA @ _PCC-TU @ UTF8-VALID? 0= IF
+        S" The text is not valid UTF-8" CBUS-S-INVALID _PCC-REFUSE EXIT
+    THEN
+    _PCC-A @ _PCC-U @ _PCC-PLACE @ _PCC-VPATH VFS-PATH-MAX PLACE-BIND-WRITE
+    ?DUP IF NIP NIP _PCC-STATUS EXIT THEN
+    _PCC-VU ! _PCC-VFS !
+    _PCC-VPATH _PCC-VU @ _PCC-VFS @ ['] _PCC-PRODUCE 0 VFS-PUBLISH-NEW
+    ?DUP IF _PCC-STATUS EXIT THEN
+    _PCC-A @ _PCC-U @ _PCC-PLACE @ _PAD-OPEN-IN DROP
+    _PCC-A @ _PCC-U @ _PCC-PLACE @ _PCC-REQ @ CBR.RESULT IRES-PLACE!
+    IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+
+: _PAD-CAP-CREATE-HANDLER  ( request instance -- status )
+    _PAD-ACTIVATE _PCC-REQ !  _PCC-RUN ;
+
 : _PAD-CAP-SETUP  ( -- )
     _PAD-RESOURCE-SCHEMA CS-INIT
     CV-T-RESOURCE _PAD-RESOURCE-SCHEMA CS-ALLOW!
@@ -2932,6 +3031,22 @@ VARIABLE _PCT-REQ
     CV-T-NULL CS-TYPE-BIT CV-T-STRING CS-TYPE-BIT OR
     _PAD-TEXT-SCHEMA CS-ALLOW-MASK!
     CV-MAX-STRING-LEN _PAD-TEXT-SCHEMA CS-MAX-LEN!
+    \ A create's request: { resource, content }.
+    _PAD-CONTENT-SCHEMA CS-INIT
+    CV-T-STRING _PAD-CONTENT-SCHEMA CS-ALLOW!
+    CV-MAX-STRING-LEN _PAD-CONTENT-SCHEMA CS-MAX-LEN!
+    _PAD-CREATE-FIELDS 2 CS-FIELD-SIZE * 0 FILL
+    S" resource" _PAD-CREATE-FIELDS CSF.KEY-U ! _PAD-CREATE-FIELDS CSF.KEY-A !
+    _PAD-RESOURCE-SCHEMA _PAD-CREATE-FIELDS CSF.SCHEMA !
+    CSF-F-REQUIRED _PAD-CREATE-FIELDS CSF.FLAGS !
+    _PAD-CREATE-FIELDS CS-FIELD-SIZE + >R
+    S" content" R@ CSF.KEY-U ! R@ CSF.KEY-A !
+    _PAD-CONTENT-SCHEMA R@ CSF.SCHEMA !
+    CSF-F-REQUIRED R> CSF.FLAGS !
+    _PAD-CREATE-SCHEMA CS-INIT CV-T-MAP _PAD-CREATE-SCHEMA CS-ALLOW!
+    2 _PAD-CREATE-SCHEMA CS-MAX-LEN!
+    _PAD-CREATE-FIELDS _PAD-CREATE-SCHEMA CS.FIELDS !
+    2 _PAD-CREATE-SCHEMA CS.FIELD-N !
 
     PAD-CAP-OPEN CAP-DESC-INIT
     CAP-K-COMMAND PAD-CAP-OPEN CAP.KIND !
@@ -2974,6 +3089,20 @@ VARIABLE _PCT-REQ
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-CONTEXT-DEFAULT OR
     PAD-CAP-TEXT CAP.FLAGS !
     ['] _PAD-CAP-TEXT-HANDLER PAD-CAP-TEXT CAP.HANDLER-XT !
+
+    PAD-CAP-CREATE CAP-DESC-INIT
+    CAP-K-COMMAND PAD-CAP-CREATE CAP.KIND !
+    S" pad.document.create"
+    PAD-CAP-CREATE CAP.ID-U ! PAD-CAP-CREATE CAP.ID-A !
+    S" Create document"
+    PAD-CAP-CREATE CAP.TITLE-U ! PAD-CAP-CREATE CAP.TITLE-A !
+    S" Write a new text file in a writable place, never over a file, and open it"
+    PAD-CAP-CREATE CAP.DESC-U ! PAD-CAP-CREATE CAP.DESC-A !
+    _PAD-CREATE-SCHEMA PAD-CAP-CREATE CAP.IN-SCHEMA !
+    _PAD-RESOURCE-SCHEMA PAD-CAP-CREATE CAP.OUT-SCHEMA !
+    CAP-E-MUTATE CAP-E-PERSIST OR PAD-CAP-CREATE CAP.EFFECTS !
+    CAP-F-NEEDS-TARGET PAD-CAP-CREATE CAP.FLAGS !
+    ['] _PAD-CAP-CREATE-HANDLER PAD-CAP-CREATE CAP.HANDLER-XT !
 
     PAD-INTENTS CINT-DESC-INIT
     S" resource.open"

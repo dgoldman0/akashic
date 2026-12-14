@@ -11192,11 +11192,12 @@ _ulc-run
         # 128-entry directory for this closure, so its modules are linked
         # into chunk files exactly as the Desktop's are.
         linked=True,
-        roots=("tui/applets/pad/pad.f",),
+        roots=("tui/applets/pad/pad.f", "interop/codecs/json-value.f"),
         resources=(),
         autoexec=r"""\ autoexec.f - Pad checked persistence contracts
 ENTER-USERLAND
 REQUIRE tui/applets/pad/pad.f
+REQUIRE interop/codecs/json-value.f
 
 VARIABLE _pc-fails VARIABLE _pc-checks VARIABLE _pc-depth
 : _pc-assert  ( flag -- )
@@ -11297,6 +11298,65 @@ VARIABLE _pc-close-calls
     _pc-vfs @ VFS-SYNC 0= _pc-assert
     _VRO-TARGET>BACKUP 0= _pc-assert
     _pc-vfs @ VFS-SYNC 0= _pc-assert ;
+
+\ pad.document.create's request, { resource, content }: the file at PATH
+\ in the place named PLACE, and the text TEXT.
+VARIABLE _pc-request
+: _pc-create-in  ( text-a text-u place-a place-u path-a path-u -- status )
+    _pc-request @ CBR.ARGS DUP CV-FREE
+    2 OVER CV-MAP! 0= _pc-assert
+    >R S" resource" 0 R@ CV-MAP-SLOT! 0= _pc-assert IRES-VFS! 0= _pc-assert
+    S" content" 1 R> CV-MAP-SLOT! 0= _pc-assert CV-STRING! 0= _pc-assert
+    _pc-request @ _PCC-REQ ! _PCC-RUN ;
+: _pc-create  ( text-a text-u path-a path-u -- status )
+    S" pc-files" 2SWAP _pc-create-in ;
+: _pc-answer$  ( -- a u )  _pc-request @ CBR.RESULT DUP CV-DATA@ SWAP CV-LEN@ ;
+
+\ pad.document.create's descriptor, once PAD-ENTRY has set Pad up: a
+\ reviewed command that changes and keeps what it makes, over { resource,
+\ content }, answering the file's locator, each schema one a provider's
+\ tool can show.
+: _pc-create-descriptor  ( -- )
+    S" pad.document.create" PAD-COMP-DESC COMP-CAP-FIND PAD-CAP-CREATE = _pc-assert
+    PAD-CAP-CREATE CAP.KIND @ CAP-K-COMMAND = _pc-assert
+    PAD-CAP-CREATE CAP.EFFECTS @ CAP-E-MUTATE CAP-E-PERSIST OR = _pc-assert
+    PAD-CAP-CREATE CAP.FLAGS @ CAP-F-NEEDS-TARGET = _pc-assert
+    PAD-CAP-CREATE CAP.IN-SCHEMA @ DUP CS.FIELD-N @ 2 = _pc-assert
+        IVJSON-SCHEMA-COMPATIBLE? _pc-assert
+    PAD-CAP-CREATE CAP.OUT-SCHEMA @ IVJSON-SCHEMA-COMPATIBLE? _pc-assert ;
+
+\ pad.document.create writes a new file once, with the request's text, and
+\ opens it; it never writes over a file; and it refuses a folder that does
+\ not exist, a place Pad may only read, a place of no set of Pad's and
+\ text that is not UTF-8, writing nothing.
+: _pc-creates  ( -- )
+    CBR-NEW 0= _pc-assert _pc-request !
+    \ A new file: the text written, the file open as the active document,
+    \ and its locator the answer.
+    _PAD-BUF-CNT @ _pc-count !
+    S" A new note." S" /created.txt" _pc-create CBUS-S-OK = _pc-assert
+    S" A new note." S" /created.txt" _pc-file= _pc-assert
+    _PAD-BUF-CNT @ _pc-count @ 1+ = _pc-assert
+    S" A new note." _pc-text= _pc-assert
+    _pc-request @ CBR.RESULT CV-TYPE@ CV-T-RESOURCE = _pc-assert
+    _pc-answer$ S" vfs://pc-files/created.txt" STR-STR= _pc-assert
+    \ Never over a file: one already there is refused, and stays.
+    S" other" S" /created.txt" _pc-create CBUS-S-STALE-REVISION = _pc-assert
+    S" A new note." S" /created.txt" _pc-file= _pc-assert
+    \ A folder that does not exist, a place Pad may only read, and a place
+    \ of no set of Pad's.
+    S" text" S" /absent/new.txt" _pc-create CBUS-S-NOT-FOUND = _pc-assert
+    S" ro" _pc-vfs @ VFS-MKDIR DROP
+    S" pc-ro" S" /ro" PLACE-READ-ONLY _pc-volume @ PLACES-DECLARE 0= _pc-assert
+    PLACE-READ-ONLY SWAP _pc-set @ PLSET-GRANT 0= _pc-assert DROP
+    S" text" S" pc-ro" S" /new.txt" _pc-create-in CBUS-S-DENIED = _pc-assert
+    S" /ro/new.txt" _pc-vfs @ VFS-RESOLVE 0= _pc-assert
+    S" text" S" elsewhere" S" /new.txt" _pc-create-in CBUS-S-NOT-FOUND = _pc-assert
+    \ Text that is not UTF-8.
+    _pc-io 4 [CHAR] a FILL  0xFF _pc-io 3 + C!
+    _pc-io 4 S" /bad.txt" _pc-create CBUS-S-INVALID = _pc-assert
+    S" /bad.txt" _pc-vfs @ VFS-RESOLVE 0= _pc-assert
+    _pc-request @ CBR-FREE ;
 
 : _pc-setup  ( -- )
     _pc-state _PAD-STATE-SIZE 0 FILL
@@ -11565,8 +11625,10 @@ VARIABLE _pc-close-calls
     _pc-xmem-avail _pc-xmem @ = _pc-assert
     _PAD-BUF-OPEN 1 = _pc-assert 1 _PAD-BUF-CLOSE
 
+    _pc-creates
     _pc-desc PAD-ENTRY
     _pc-desc APP.REQUEST-CLOSE-XT @ ['] PAD-REQUEST-CLOSE-CB = _pc-assert
+    _pc-create-descriptor
     DEPTH _pc-depth @ <> IF
         ." PAD STACK DELTA " DEPTH _pc-depth @ - . CR .S CR
     THEN
@@ -20416,7 +20478,7 @@ VARIABLE _aac-old-entry
 : _aac-run  ( -- )
     0 _aac-fails ! 0 _aac-checks ! DEPTH _aac-depth !
     _PAD-COMP-SETUP
-    PAD-COMP-DESC COMP.CAPS-N @ 3 = _aac-assert
+    PAD-COMP-DESC COMP.CAPS-N @ 4 = _aac-assert
     PAD-COMP-DESC COMP-CAPS-VALID? _aac-assert
     S" pad.document.text" PAD-COMP-DESC COMP-CAP-FIND
     PAD-CAP-TEXT = _aac-assert

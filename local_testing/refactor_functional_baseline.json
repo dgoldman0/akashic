@@ -400,7 +400,7 @@
           "bindings": ["printable input without a selection that leaves the caret on its line -> the text area names its row for a single-row repaint", "Enter at the end of the text with the next row in view -> the text area names its row and the next for a two-row repaint", "all other ordinary editor input -> no rows named, so UIDL repaints the whole text area"]
         }
       ],
-      "capability_surface": {"path": "akashic/tui/applets/pad/pad.f", "literal_prefix": "pad.", "ignored_literals": ["pad.theme"], "ids": ["pad.document.active", "pad.document.open", "pad.document.text"]},
+      "capability_surface": {"path": "akashic/tui/applets/pad/pad.f", "literal_prefix": "pad.", "ignored_literals": ["pad.theme"], "ids": ["pad.document.active", "pad.document.create", "pad.document.open", "pad.document.text"]},
       "source_contracts": [
         {"path": "akashic/tui/applets/pad/pad.f", "required_literals": ["org.akashic.pad", "PAD-INIT-CB", "PAD-REQUEST-CLOSE-CB", "PAD-SHUTDOWN-CB", "PAD-ENTRY", "PAD-RUN", "pad.document.open", "pad.document.active", "pad.document.text", "resource.open"]}
       ],

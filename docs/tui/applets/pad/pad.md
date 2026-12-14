@@ -257,6 +257,31 @@ tab and restores the original active buffer. MP64FS can extend files through a
 primary and secondary extent, and staged replacement verifies the exact bytes
 before publication.
 
+## A new file, for a Practice
+
+`pad.document.create` is the one Pad operation that writes a file for a
+caller other than the person at the keyboard. It takes `{ resource, content
+}`: the exact locator of a file that does not exist yet, in a writable place
+of Pad's set, and its text, valid UTF-8 and no longer than a string value
+holds. Pad writes the text to a stage beside the file and renames the stage
+into place with a rename that refuses to replace (`vfs-publish-new.f`), so
+the operation never writes over a file, not even one that appears while it
+writes, and then opens the file as its active document. The answer is the
+file's locator, also when Pad could not open it, since the file is written.
+A file already there answers `STALE-REVISION`, the state the request expects
+being no file; a folder that does not exist, or a place of no set of Pad's,
+answers `NOT-FOUND`; a place Pad may only read answers `DENIED`; text that is
+not UTF-8 answers `INVALID`. Each refusal says why and writes nothing.
+
+The operation changes and keeps what it makes (`mutate`, `persist`), so it
+reaches a caller only through a Practice's policy, scoped to the places the
+Practice binds, and the person reviews the exact name and text before
+anything is written. Of the sample configurations, Everyday, Study and
+Publishing withhold it, and the Workshop's, when it is written, is to grant
+it for the learner's workspace.
+`local_testing/test_pad_document_create.py` runs a Desk over a Practice that
+grants it, and the Pad contracts profile checks each answer.
+
 ## Shared Daybook Resource
 
 Standalone Pad remains the ordinary-file control: an instance with no runtime
