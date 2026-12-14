@@ -350,8 +350,9 @@ owner's between calls, and other work on the owner, which moves its
 instance's revision, never leaves the tab behind. No owner lets an
 attachment go while Desk's request bus dispatches, which is when the bus
 runs Pad's handler for an edit another applet asks for; that release is
-left due, and Pad's next tick makes it, also for a tab closed meanwhile,
-whose block waits for it. A second edit of the same
+left due, and Pad makes it once the dispatch has ended, at its next tick or
+its service (below), also for a tab closed meanwhile, whose block waits for
+it. A second edit of the same
 document brings its tab forward; a tab whose text changed elsewhere and has
 no unsaved changes is read again. The tab reads as plain text, is named by
 the document's title, and answers `pad.document.active` with the document's
@@ -393,6 +394,17 @@ the name it gave, as for a post dropped before it went out, the tab says it
 was not sent. Closing a tab with a request still in flight cancels the
 request, which frees itself when its holder completes it.
 
+A host ticks a child only while it has something to draw, and a reply or a
+second's wait gives Pad nothing to draw by itself. So while a tab has work
+pending, a request in flight, a delivery it follows or a release left due,
+Pad's instance asks its host for service (`CINST-SERVICE!`), and the host
+runs Pad's service, `PAD-SERVICE-CB`, on each pass. The service runs the
+document step Pad's tick runs: it makes the releases left due, reads a
+reply, asks after a delivery when its second is up, and shows in the status
+row what a reply said. Pad stops asking once nothing is pending, so the
+service costs nothing otherwise; while a post is on its way it checks the
+tabs once a pass, and Desk's passes come with its ticks and with input.
+
 A widget mode is noted for later: an applet could offer a mode another
 applet embeds, so that Pad's editor shows inside Streams beside the drafts it
 lists. Designing it must keep the rich path's rule that shared UI comes from
@@ -402,7 +414,9 @@ an applet provider.
 `test_pad_owned_documents.py` runs these tabs headless over a stand-in owner
 in the native simulator: the open, the counts and marks, saves current,
 after the facts moved, and after the text changed, Post and the delivery it
-follows, a refusal, and a close with a request in flight.
+follows, a refusal, a close with a request in flight, and the pending work
+Pad's service does with no tick: a release left due, of an open tab and a
+closed one, and a post's answers until it is posted.
 
 ## Selection And Editing
 

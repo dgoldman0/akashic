@@ -22,7 +22,9 @@ until it is delivered, and says when the person refused the send.  A tab
 closed with a request in flight leaves it to free itself, cancelled.  The
 owner here lets no attachment go while the request bus dispatches, as
 Desk's resource-owner pool refuses one, so an edit the bus runs leaves
-the document's release to Pad's next tick.
+the document's release to Pad's next tick or its service.  A host ticks
+a child only while it has something to draw, so the work a tab leaves
+pending asks for service, and Pad's service does it with no tick.
 """
 
 from __future__ import annotations
@@ -104,7 +106,8 @@ PEP PAD-INST CINST.ENDPOINT !
 : T-ANSWER  ( status -- )
     T-REQ @ CBR.STATUS ! T-REQ @ DUP CBR.COMPLETE-XT @ EXECUTE ;
 
-\ A Pad over one untitled document, its editor 40 columns wide.
+\ A Pad over one untitled document, its editor 40 columns wide, asking
+\ for no service.
 : FRESH  ( -- )
     PAD-INST _PAD-ACTIVATE
     PAD-INST CINST-STATE _PAD-STATE-SIZE 0 FILL
@@ -113,7 +116,8 @@ PEP PAD-INST CINST.ENDPOINT !
     0 0 10 40 RGN-NEW _PAD-DUMMY-BUF _PAD-DUMMY-CAP TXTA-NEW _PAD-TXTA !
     ['] _PAD-ON-CHANGE _PAD-TXTA @ TXTA-ON-CHANGE
     _PAD-BUF-OPEN DROP
-    0 DOC-REPLACES ! 0 DOC-SNAPSHOTS ! 0 DOC-DESCRIBES ! 0 T-REQ ! 0 T-ID-U ! ;
+    0 DOC-REPLACES ! 0 DOC-SNAPSHOTS ! 0 DOC-DESCRIBES ! 0 T-REQ ! 0 T-ID-U !
+    0 PAD-INST CINST-SERVICE! ;
 : TOAST$  ( -- a u ) _ASHELL-TOAST-MSG 2@ ;
 : TEXT$  ( -- a u ) _PAD-TEXT-WHOLE _PAD-TEXT-DONE ;
 : TAB-NAME$  ( -- a u ) _PAD-ACTIVE @ _PAD-BUF-LABEL ;
@@ -254,6 +258,49 @@ def test_an_edit_the_bus_dispatches_leaves_the_release_to_the_tick(forth):
         "0 0",
         "0 1 1 -1",
         "0 0",
+    ]
+
+
+def test_pending_work_asks_for_service_which_does_it_with_no_tick(forth):
+    """A host ticks a child only while it has something to draw, so the
+    work a tab leaves pending asks for service, which does it while Pad
+    has nothing else to do: the release an edit the bus ran left due, of
+    an open tab or a closed one; the answer to a send, after which the
+    service asks after the delivery; and the delivery's answers, asked
+    after again when it is time, until the post is posted.  Pad then asks
+    for no service, and the service leaves an instance that asks for none
+    alone."""
+    rows = run(forth, [
+        # The release an edit the bus ran left due, made with no tick.
+        "FRESH HELLO$ 1 DOC! PAD-INST CINST-SERVICE? . 300 3000 EDIT-DISPATCHED . "
+        "DOCB _PDS.ATTACHED @ . DOC-HELD @ . PAD-INST CINST-SERVICE? . CR",
+        "PAD-INST PAD-SERVICE-CB . DOCB _PDS.ATTACHED @ . DOC-HELD @ . "
+        "PAD-INST CINST-SERVICE? . PAD-INST PAD-SERVICE-CB . CR",
+        # A tab closed within the dispatch: its block waits for the service.
+        "FRESH HELLO$ 2 DOC! 300 3000 EDIT-DISPATCHED . "
+        "_PAD-ACTIVE @ ' _PAD-BUF-CLOSE AS-DISPATCHED "
+        "DOC-HELD @ . _PAD-DOC-RETIRING @ 0<> . PAD-INST CINST-SERVICE? . CR",
+        "PAD-INST PAD-SERVICE-CB . DOC-HELD @ . _PAD-DOC-RETIRING @ . "
+        "PAD-INST CINST-SERVICE? . CR",
+        # A post: the send's answer, then the delivery's, with no tick.
+        "FRESH HELLO$ 1 DOC! 300 3000 EDIT . AT-START S\" Hi! \" TYPE-IN "
+        "0 _PAD-DO-POST PAD-INST CINST-SERVICE? . T-ID$ TYPE CR",
+        "TOOK PAD-INST PAD-SERVICE-CB . DOCB _PDS.PHASE @ . T-ID$ TYPE CR",
+        "S\" sending\" STATE! PAD-INST PAD-SERVICE-CB . PAD-INST PAD-SERVICE-CB . "
+        "PAD-INST CINST-SERVICE? . DOCB _PDS-NOTE$ TYPE CR",
+        "0 DOCB _PDS.POLL-AT ! PAD-INST PAD-SERVICE-CB . DOCB _PDS.SEND-REQ @ 0<> . "
+        "S\" delivered\" STATE! PAD-INST PAD-SERVICE-CB . "
+        "DOCB _PDS-NOTE$ TYPE SPACE PAD-INST CINST-SERVICE? . CR",
+    ])
+    assert rows == [
+        "0 0 -1 1 -1",
+        "0 0 0 0 0",
+        "0 1 -1 -1",
+        "0 0 0 0",
+        "0 -1 resource.send",
+        "-1 2 delivery.read",
+        "-1 0 -1 sending",
+        "-1 -1 -1 posted 0",
     ]
 
 

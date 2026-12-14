@@ -1491,6 +1491,13 @@ VARIABLE _PSHO-NEW
     DUP CINST.ENDPOINT @ 0= IF DROP 2DROP 0 EXIT THEN
     CINST-SERVICE ;
 
+\ Asks the host to run Pad's service on every pass, or stops asking.  A
+\ host ticks a child only while it has something to draw, so the work a
+\ tab leaves pending, a request in flight, a delivery followed or a
+\ release left due, asks for service until _PAD-DOC-STEP has done it.
+: _PAD-DOC-SERVICE!  ( flag -- )
+    _PAD-CURRENT-INSTANCE @ ?DUP IF CINST-SERVICE! ELSE DROP THEN ;
+
 : _PAD-OWNERS  ( -- directory | 0 )
     S" org.akashic.runtime.resource-owners" _PAD-SERVICE ;
 
@@ -1539,11 +1546,11 @@ VARIABLE _PDA-BUS
 \ Lets the tab's attachment go.  An owner busy with the document holds
 \ the release back until it is done, as Pad's shared session does.  No
 \ owner lets an attachment go while the request bus dispatches, so a
-\ release that a handler of Pad's makes is left due, and Pad's tick
-\ makes it once the dispatch has ended (_PAD-DOC-RELEASES).
+\ release that a handler of Pad's makes is left due, and Pad's service
+\ or tick makes it once the dispatch has ended (_PAD-DOC-RELEASES).
 : _PDS-DETACH  ( block -- )
     DUP _PDS.ATTACHED @ 0= IF DROP EXIT THEN
-    CBUS-DISPATCHING? IF DROP EXIT THEN
+    CBUS-DISPATCHING? IF DROP TRUE _PAD-DOC-SERVICE! EXIT THEN
     >R
     BEGIN
         R@ _PDS.BIND R@ _PDS.ACQ RACQ-DETACH
@@ -1581,9 +1588,9 @@ VARIABLE _PDA-BUS
     0 ;
 
 
-\ A tab's request is in flight until it completes; the tab's tick reads
-\ it then.  Only that is noted here, for the callback runs within
-\ whichever dispatch completes it.
+\ A tab's request is in flight until it completes; Pad's service, or its
+\ tick, reads it then.  Only that is noted here, for the callback runs
+\ within whichever dispatch completes it.
 : _PAD-DOC-COMPLETE  ( request -- )
     CBR.COMPLETE-DATA @ ?DUP IF -1 SWAP _PDS.DONE ! THEN ;
 
@@ -1609,12 +1616,12 @@ VARIABLE _PDA-BUS
     DUP _PDS-NOTE-UNKEEP
     FREE ;
 
-\ Blocks whose tab closed while their release was due, which Pad's tick
-\ lets go and frees.
+\ Blocks whose tab closed while their release was due, which Pad's
+\ service or tick lets go and frees.
 VARIABLE _PAD-DOC-RETIRING
 
 \ Gives back what the tab holds and frees its block; a block whose
-\ release is due waits for the tick.
+\ release is due waits for the service or the tick.
 :NONAME  ( block -- )
     DUP _PDS-REQ-FREE
     DUP _PDS-DETACH
@@ -1900,6 +1907,8 @@ CREATE _PSN-HEX SHA3-256-HEX-LEN ALLOT
     _PAD-CURRENT-INSTANCE @ CINST-POST-INTENT
     DUP IF
         R@ _PDS.SEND-REQ @ CBR-FREE 0 R@ _PDS.SEND-REQ !
+    ELSE
+        TRUE _PAD-DOC-SERVICE!
     THEN
     R> DROP ;
 
@@ -2008,14 +2017,30 @@ CREATE _PSN-HEX SHA3-256-HEX-LEN ALLOT
     THEN THEN THEN
     R> _PDS-REQ-FREE ;
 
-\ Each tab's post moves on: a completed request is read, and a delivery
-\ being followed is asked after when it is time.
-: _PAD-DOC-TICK  ( -- )
-    _PAD-DOC-RELEASES
+\ Whether a tab's work is pending: a request in flight, a delivery
+\ followed, or a release left due, of an open tab or a closed one.
+: _PAD-DOC-PENDING?  ( -- flag )
+    _PAD-DOC-RETIRING @ IF -1 EXIT THEN
     _PAD-MAX-BUFS 0 DO
+        I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF
+            DUP _PDS.SEND-REQ @ OVER _PDS.ATTACHED @ OR
+            SWAP _PDS.PHASE @ _PDS-P-FOLLOW = OR IF UNLOOP -1 EXIT THEN
+        THEN
+    LOOP 0 ;
+
+\ Each tab's post moves on: the releases a dispatch left due are made, a
+\ completed request is read, and a delivery being followed is asked after
+\ when it is time.  Pad's tick runs it, and its service while any of that
+\ is pending, which it asks for again only while some still is.  True
+\ when it read a request or asked after a delivery, which the status row
+\ shows.
+: _PAD-DOC-STEP  ( -- worked? )
+    _PAD-DOC-RELEASES
+    0 _PAD-MAX-BUFS 0 DO
         I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF
             DUP _PDS.SEND-REQ @ IF
                 DUP _PDS.DONE @ IF
+                    NIP -1 SWAP
                     DUP _PDS.SEND-REQ @ OVER
                     DUP _PDS.PHASE @ _PDS-P-SENDING = IF
                         _PDS-SENT
@@ -2026,10 +2051,15 @@ CREATE _PSN-HEX SHA3-256-HEX-LEN ALLOT
             THEN
             DUP _PDS.PHASE @ _PDS-P-FOLLOW =
             OVER _PDS.SEND-REQ @ 0= AND
-            OVER _PDS.POLL-AT @ MS@ - 0> 0= AND IF DUP _PDS-POLL THEN
+            OVER _PDS.POLL-AT @ MS@ - 0> 0= AND IF
+                NIP -1 SWAP DUP _PDS-POLL
+            THEN
             DROP
         THEN
-    LOOP ;
+    LOOP
+    _PAD-DOC-PENDING? _PAD-DOC-SERVICE! ;
+
+: _PAD-DOC-TICK  ( -- )  _PAD-DOC-STEP DROP ;
 
 \ The path is one _PAD-CANON-PATH gave, with its place in hand.  The
 \ text is written from the gap buffer in place (_PAD-TEXT-WHOLE).
@@ -3536,6 +3566,20 @@ VARIABLE _PSW-BYTE
     _PAD-UPDATE-STATUS ;
 
 \ =====================================================================
+\  S22b -- SERVICE Callback
+\ =====================================================================
+
+\ A host runs it on every pass while Pad's instance asks for service
+\ (_PAD-DOC-SERVICE!), and ticks a child only while it has something to
+\ draw: so a reply is read, a delivery asked after and a release made
+\ while Pad has nothing else to do.  The status row shows what a reply
+\ said.  An instance that asks for nothing is left alone.
+: PAD-SERVICE-CB  ( instance -- worked? )
+    DUP CINST-SERVICE? 0= IF DROP 0 EXIT THEN
+    _PAD-ACTIVATE
+    _PAD-DOC-STEP DUP IF _PAD-UPDATE-STATUS THEN ;
+
+\ =====================================================================
 \  S23 -- SHUTDOWN Callback
 \ =====================================================================
 
@@ -4026,6 +4070,7 @@ CREATE PAD-COMP-DESC COMP-DESC ALLOT
     ['] PAD-INIT-CB     OVER APP.INIT-XT !
     ['] PAD-EVENT-CB    OVER APP.EVENT-XT !
     ['] PAD-TICK-CB     OVER APP.TICK-XT !
+    ['] PAD-SERVICE-CB  OVER APP.SERVICE-XT !
     ['] PAD-PAINT-CB    OVER APP.PAINT-XT !
     ['] PAD-SHUTDOWN-CB OVER APP.SHUTDOWN-XT !
     ['] _PAD-ACTIVATE   OVER APP.ACTIVATE-XT !
