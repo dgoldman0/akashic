@@ -100,9 +100,13 @@ resident closes. A run's authority binds each operation to the focused lens
 of its component, or else to the first live implementation, and since the
 residents open before any lens that is the resident's instance: an Agent's
 run reaches the operation whether or not the lens is open, and the lens
-closing mid-run leaves it standing. Intents and the bindings Desk sends a
-lens go to a lens all the same (`_DESK-LENS-BY-DESC`), so a navigation
-never lands on a resident. The instance of any other resident is not in
+closing mid-run leaves it standing. An intent another applet posts for an
+operation that does not navigate, such as a create or a read it asks of an
+owner, goes to a lens of the component when one is open and else to the
+resident, so Streams reaches Library's operations with Library's lens
+closed. An intent that navigates, and the bindings Desk sends a lens, go to
+a lens all the same (`_DESK-LENS-BY-DESC`), so a navigation never lands on a
+resident. The instance of any other resident is not in
 the registry, so no request reaches it. Desk's owner directory holds a
 resident's instance either way (`ROWN-HOLDER!`,
 [resource-owners.md](../interop/resource-owners.md)), so a resident that

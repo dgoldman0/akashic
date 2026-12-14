@@ -89,6 +89,18 @@ An owner polls `CBR-CANCEL-REQUESTED?` and completes a cancelled request,
 normally with `CBUS-S-CANCELLED`. An owner that is closing must first complete
 every request it still holds.
 
+## A request a router holds
+
+A router may hold a request it was given before posting it, as Desk holds a
+send for the person's review. While it holds the request, the request is
+idle on no bus, and its requester treats it as in flight until its callback
+runs, as for any posted request. When the router posts it, the bus takes it
+as usual. When the router declines it instead, because the person refused it
+or its asker withdrew it, `CBUS-DECLINE ( status request -- )` completes it
+without a dispatch: the result is emptied, `STATUS` and the end time are
+recorded, and the requester's callback runs. A request queued, running or
+deferred on a bus is left alone.
+
 The generic result and revision contract and the Agent turn terminal-state
 contract are qualified separately and must be run sequentially:
 

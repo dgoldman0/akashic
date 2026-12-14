@@ -12,7 +12,8 @@ its owner and is left out for another owner, whatever projects its
 reference; a resource reference names the component of the live instance
 the caller's resolver finds projecting it, so a reference another
 component projects goes to the handler of anything, and one nothing
-projects leaves the tie as it was.
+projects leaves the tie as it was.  A map that is no locator, as a send's
+arguments are, names its owner by the locator under destination.
 """
 
 from __future__ import annotations
@@ -151,3 +152,28 @@ def test_a_reference_names_the_component_that_projects_it(forth):
     assert lines[1] == "org.test.document"
     assert lines[2].split() == [str(AMBIGUOUS), "-1"]
     assert lines[3] == "0"
+
+
+@pytest.mark.parametrize(("owner", "handler"), [
+    ("org.test.library", OWNED),
+    ("org.test.other", PLAIN),
+])
+def test_a_request_addressed_to_a_destination_names_its_owner(forth, owner, handler):
+    """Arguments that are no locator, with a qualified locator under
+    destination and content beside it, name the destination's owner."""
+
+    lines = run(forth, [
+        f': T-DEST  T-REF RREF-INIT T-REF RREF.ID 32 4 FILL '
+        f'S" {owner}" T-REF T-LOC QLOC-IDENTITY! THROW T-ARGS CV-FREE 2 T-ARGS CV-MAP! THROW '
+        f'S" destination" 0 T-ARGS CV-MAP-SLOT! THROW T-LOC SWAP QLOC-VALUE! THROW '
+        f'S" content" 1 T-ARGS CV-MAP-SLOT! THROW >R S" Hello" R> CV-STRING! THROW '
+        f'T-ROUTE . . ; T-DEST CR',
+        "T-SEL-OWNER$ TYPE CR",
+        # A map with neither names nothing: the tie stays.
+        ': T-BARE  T-ARGS CV-FREE 1 T-ARGS CV-MAP! THROW '
+        'S" content" 0 T-ARGS CV-MAP-SLOT! THROW >R S" Hi" R> CV-STRING! THROW '
+        'T-ROUTE . . ; T-BARE CR',
+    ])
+    assert lines[0].split() == [str(OK), str(handler)]
+    assert lines[1] == owner
+    assert lines[2].split() == [str(AMBIGUOUS), "-1"]

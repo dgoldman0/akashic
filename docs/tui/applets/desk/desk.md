@@ -584,8 +584,10 @@ the notice role the manifest gives it, and Desk shows it as a toast and
 marks its children dirty, so an open Daybook shows the new review item.
 A resident that answers its component's operations, as Library's does, has
 its instance registered while it is open, so an Agent's run reaches those
-operations with the lens closed; intents and the bindings Desk sends a lens
-still go to a lens ([resident.md](../../../runtime/resident.md#how-desk-hosts-them)).
+operations with the lens closed, and so does another applet's intent for an
+operation that does not navigate; intents that navigate and the bindings
+Desk sends a lens still go to a lens
+([resident.md](../../../runtime/resident.md#how-desk-hosts-them)).
 
 An intent an applet posts goes to the one handler that can serve what its
 request's locator names: Desk fills the intent's selector from the locator
@@ -593,8 +595,16 @@ request's locator names: Desk fills the intent's selector from the locator
 with its resource registry saying which instance projects a resource
 reference, so File Explorer's open of a file and Daybook's Edit Source reach
 Pad while Library's `resource.open`, which declares Library's owner and the
-kind collection, is in the image too. It then sends the request to the
-focused lens of that component, or the first open one, or opens one.
+kind collection, is in the image too. An operation that navigates goes to
+the focused lens of that component, or the first open one, or Desk opens
+one. An operation that does not, such as a create or a read one applet asks
+of another, goes to a lens of the component, else to its resident that
+answers its operations, else to an instance Desk starts minimized from its
+installed applets, as it starts an owner; Desk neither opens a lens for it
+nor moves the focus. An operation whose effects reach outside the machine
+(`CAP-E-EXTERNAL`) is held for the person's review first (below), and one
+that would also navigate is refused, since a lens it opens would run before
+the review.
 
 Children receive borrowed services through their inherited interoperability
 endpoint:
@@ -866,6 +876,36 @@ shows the builder's statement of what installing means; its rows are Cancel,
 then Install, so Enter alone cancels, and so does Esc. The screen answers the
 builder itself and closes, and it closes unanswered if its asker withdraws the
 question.
+
+## Reviews of what leaves the machine
+
+An applet's intent for an operation whose effects reach outside the machine,
+such as the post Pad asks a destination to send, waits for the person
+before the operation's owner takes it. The rule is general: Desk names no
+applet, and any lens's request for such an operation goes through it. Desk
+asks the handler's preview (`CAP.PREVIEW-XT`, `( request instance -- status
+)`) what the operation would do; the preview has no effect and answers a map
+`{ action, content }`, a line naming the action, such as the destination and
+the account, and the exact text that would leave. An operation with no
+preview is refused, as is a request whose arguments fail its input schema or
+whose preview refuses it, and the asker frees its request then. Desk clears
+the asker's own approval from the request, keeps copies of the two strings
+in a table of held requests that grows with them, and opens its review
+screen (`review-surface.f`) as soon as no other screen or prompt is open,
+after the install question and before the sandbox's and the schedules'
+questions, one held request at a time.
+
+The screen is an ordinary UIDL dialog with a canonical list in card mode,
+so it lowers to rich output as Desk's other screens do. Its title is the
+operation's title. Its first card holds the action and the text, which
+breaks into lines at the card's width with its own line feeds kept, shows
+as untrusted text, and is never chosen; its rows are Refuse, then Send, so
+Enter alone refuses, and so does Esc. On Send, Desk approves the request
+(`CBR-APPROVE`) and posts it to the owner on its bus. On Refuse, Desk
+completes the request `CBUS-S-DENIED` without posting it (`CBUS-DECLINE`,
+[request-bus.md](../../../interop/request-bus.md#a-request-a-router-holds)).
+A held request its asker cancels while it waits, and every request still
+held when Desk stops, go back `CBUS-S-CANCELLED`.
 
 ## The keyring
 

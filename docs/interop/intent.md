@@ -111,8 +111,11 @@ selector's owner and kind from them: a VFS locator names the kind `file`
 its kind, so the owner's handler takes it and checks what its identity
 names; a resource reference names, as its kind, the component of the live
 instance the caller's resolver finds projecting it, `( reference data --
-instance | 0 )`. Anything else names neither, nor does a reference nothing
-projects. Desk builds every posted intent's selector this way, with its
+instance | 0 )`. A map that is no locator itself, as a send's arguments
+are, names what it is addressed to under `destination`, a qualified
+locator, whose owner the selector names in the same way, so a handler that
+declares that owner takes it. Anything else names neither, nor does a
+reference nothing projects. Desk builds every posted intent's selector this way, with its
 resource registry as the resolver, so a handler that declares an owner and
 kind never receives a file or another owner's resource: Library's
 `resource.open`, which declares the owner `org.akashic.library` and the

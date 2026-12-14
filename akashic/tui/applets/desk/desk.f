@@ -100,6 +100,7 @@ REQUIRE schedule-surface.f
 REQUIRE script-surface.f
 REQUIRE keyring-surface.f
 REQUIRE install-surface.f
+REQUIRE review-surface.f
 REQUIRE ../../../atproto/account-service.f
 
 \ =====================================================================
@@ -390,6 +391,9 @@ _DESK-CURRENT-STATE IENDPOINT-SIZE CMP-FIELD: _DESK-ENDPOINT
 \ doubles as apps are installed, so only memory bounds how many.
 _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-INSTALLED
 : _DESK-INSTALLED-N  ( -- a ) _DESK-INSTALLED RTAB.COUNT ;
+\ The requests held for the person's review (section "Reviews of what
+\ leaves the machine"), in a record table that grows with them.
+_DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-REVIEWS
 _DESK-CURRENT-STATE CMP-CELL: _DESK-CATALOG
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAUNCHER-ID       \ open launcher's slot, or 0
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAUNCHER-STATUS   \ last open's status, or 0
@@ -1206,6 +1210,7 @@ VARIABLE _DAL-U
     DUP SCRS-OVERLAY? IF SCRS-BOX TRUE EXIT THEN
     DUP KRS-OVERLAY? IF KRS-BOX TRUE EXIT THEN
     DUP KIS-OVERLAY? IF KIS-BOX TRUE EXIT THEN
+    DUP RVS-OVERLAY? IF RVS-BOX TRUE EXIT THEN
     DUP _DESK-ACCOUNT-SHEET? IF DACP-BOX _DESK-ACCOUNT-CALL TRUE EXIT THEN
     DROP FALSE ;
 
@@ -2088,6 +2093,9 @@ VARIABLE _DIR-ENTRY
 VARIABLE _DIR-COMP
 VARIABLE _DIR-INST
 CREATE _DIR-SELECTOR CINT-SELECTOR-SIZE ALLOT
+\ The instance of a resident of a component's descriptor that answers
+\ the component's operations, or 0 (the residents' section sets it).
+DEFER _DESK-ANSWERING-RESIDENT  ( desc -- instance | 0 )
 
 \ The live instance that projects REFERENCE in this activation's resource
 \ registry, or 0: what a posted intent's locator names.
@@ -2095,10 +2103,145 @@ CREATE _DIR-SELECTOR CINT-SELECTOR-SIZE ALLOT
     DROP _DESK-RREG @ ?DUP 0= IF DROP 0 EXIT THEN
     DESK-CONTEXT SWAP RREG-RESOLVE IF DROP 0 THEN ;
 
+\ The instance that answers DESC's operations that do not navigate: a
+\ lens, else a resident that answers them, else an instance Desk starts
+\ minimized from its installed applets, as it starts an owner; 0 when
+\ none can.
+: _DESK-ANSWERING-INSTANCE  ( desc -- instance | 0 )
+    DUP _DESK-LENS-BY-DESC ?DUP IF NIP EXIT THEN
+    DUP _DESK-ANSWERING-RESIDENT ?DUP IF NIP EXIT THEN
+    DUP _DESK-INSTALLED-FIND ?DUP 0= IF DROP 0 EXIT THEN
+    _DESK-TRY-LAUNCH-MINIMIZED NIP IF DROP 0 EXIT THEN
+    _DESK-LENS-BY-DESC ;
+
+\ ---------------------------------------------------------------------
+\  Reviews of what leaves the machine
+\ ---------------------------------------------------------------------
+\ An applet's intent for an operation whose effects reach outside the
+\ machine (CAP-E-EXTERNAL) is held for the person to review before the
+\ operation's owner takes it.  The handler's preview, which has no
+\ effect, says what the operation would do: a map { action, content },
+\ a line naming the action and the exact text that would leave.  Desk
+\ keeps copies of both while the request waits, shows them on its review
+\ screen (review-surface.f) one request at a time, and on Send approves
+\ the request and posts it to the owner.  On Refuse it completes the
+\ request DENIED; a request its asker cancels while it waits, and one
+\ still held when Desk stops, it completes CANCELLED.  An operation that
+\ reaches outside with no preview is refused, and the asker's own
+\ approval is cleared from its request, so only the person's Send
+\ approves it.
+
+ 0 CONSTANT _DRV-REQ
+ 8 CONSTANT _DRV-TITLE-A      \ the operation's title, borrowed from it
+16 CONSTANT _DRV-TITLE-U
+24 CONSTANT _DRV-ACTION-A     \ what the preview says it would do, a copy
+32 CONSTANT _DRV-ACTION-U
+40 CONSTANT _DRV-TEXT-A       \ the exact text that would leave, a copy
+48 CONSTANT _DRV-TEXT-U
+56 CONSTANT _DRV-SIZE
+
+: _DESK-REVIEW-N  ( -- n ) _DESK-REVIEWS RTAB-COUNT@ ;
+: _DESK-REVIEW  ( index -- record ) _DESK-REVIEWS _DRV-SIZE RTAB-NTH ;
+
+VARIABLE _DRH-REQ
+VARIABLE _DRH-CAP
+VARIABLE _DRH-INST
+VARIABLE _DRH-PREVIEW  ( holds: xt( request instance -- status ) )
+
+\ Copies the preview's string under KEY into the cells A-CELL and U-CELL,
+\ on the heap: 0, or nonzero when memory cannot hold it.  A preview that
+\ gives none, or gives null, leaves them empty.
+: _DESK-REVIEW-FIELD!  ( key-a key-u a-cell u-cell -- ior )
+    2SWAP _DRH-REQ @ CBR.RESULT CV-MAP-FIND ?DUP 0= IF 2DROP 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP 2DROP 0 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@
+    DUP 0= IF 2DROP 2DROP 0 EXIT THEN
+    DUP ALLOCATE IF DROP 2DROP 2DROP -1 EXIT THEN
+    SWAP >R TUCK R@ CMOVE R>
+    ROT ! SWAP ! 0 ;
+
+: _DESK-REVIEW-FREE-COPIES  ( record -- )
+    DUP _DRV-ACTION-A + @ ?DUP IF FREE THEN
+    _DRV-TEXT-A + @ ?DUP IF FREE THEN ;
+
+\ Holds REQUEST, which asks CAP of INSTANCE, for the person's review:
+\ CBUS-S-OK while it waits.  Otherwise the request is its asker's again,
+\ with the status: DENIED for an operation with no preview, the preview's
+\ own refusal, or NOMEM.
+: _DESK-REVIEW-HOLD  ( request cap instance -- status )
+    _DRH-INST ! _DRH-CAP ! _DRH-REQ !
+    _DRH-CAP @ CAP.PREVIEW-XT @ DUP _DRH-PREVIEW ! 0= IF CBUS-S-DENIED EXIT THEN
+    _DRH-REQ @ CBR.ARGS _DRH-CAP @ CAP.IN-SCHEMA @ ?DUP IF
+        CS-VALIDATE-DEEP IF CBUS-S-INVALID EXIT THEN
+    ELSE
+        DROP
+    THEN
+    _DRH-REQ @ CBR.FLAGS DUP @ CBR-F-APPROVED INVERT AND SWAP !
+    _DRH-REQ @ CBR.RESULT CV-FREE
+    _DRH-REQ @ _DRH-INST @ _DRH-PREVIEW @ EXECUTE
+    ?DUP IF _DRH-REQ @ CBR.RESULT CV-FREE EXIT THEN
+    _DESK-REVIEWS _DRV-SIZE RTAB-RESERVE IF
+        _DRH-REQ @ CBR.RESULT CV-FREE CBUS-S-NOMEM EXIT
+    THEN
+    _DESK-REVIEW-N _DESK-REVIEWS _DRV-SIZE RTAB-INSERT
+    DUP _DRV-SIZE 0 FILL
+    _DRH-REQ @ OVER _DRV-REQ + !
+    _DRH-CAP @ CAP.TITLE-A @ OVER _DRV-TITLE-A + !
+    _DRH-CAP @ CAP.TITLE-U @ OVER _DRV-TITLE-U + !
+    S" action" 2 PICK _DRV-ACTION-A + 3 PICK _DRV-ACTION-U + _DESK-REVIEW-FIELD!
+    S" content" 3 PICK _DRV-TEXT-A + 4 PICK _DRV-TEXT-U + _DESK-REVIEW-FIELD!
+    OR
+    _DRH-REQ @ CBR.RESULT CV-FREE
+    IF
+        _DESK-REVIEW-FREE-COPIES
+        _DESK-REVIEW-N 1- _DESK-REVIEWS _DRV-SIZE RTAB-DELETE
+        CBUS-S-NOMEM EXIT
+    THEN
+    DROP
+    _DRH-INST @ _DRH-REQ @ CBR-TARGET!
+    _DRH-CAP @ _DRH-REQ @ CBR.CAP !
+    CBUS-S-OK ;
+
+\ Gives back held record INDEX, and gives its request back to its asker
+\ completed with STATUS.
+: _DESK-REVIEW-END  ( status index -- )
+    DUP _DESK-REVIEW DUP _DRV-REQ + @ >R _DESK-REVIEW-FREE-COPIES
+    _DESK-REVIEWS _DRV-SIZE RTAB-DELETE
+    R> CBUS-DECLINE ;
+
+\ The person sent the first held request: approved, it goes to its owner.
+: _DESK-REVIEW-SEND  ( -- )
+    0 _DESK-REVIEW DUP _DRV-REQ + @ >R _DESK-REVIEW-FREE-COPIES
+    0 _DESK-REVIEWS _DRV-SIZE RTAB-DELETE
+    R@ CBR-APPROVE
+    R@ _DESK-BUS @ CBUS-POST ?DUP IF R> CBUS-DECLINE ELSE R> DROP THEN ;
+
+\ Held requests from FROM on that their askers cancelled while they
+\ waited go back CANCELLED.
+: _DESK-REVIEWS-SWEEP  ( from -- )
+    _DESK-REVIEW-N
+    BEGIN 2DUP < WHILE
+        1- DUP _DESK-REVIEW _DRV-REQ + @ CBR-CANCEL-REQUESTED? IF
+            CBUS-S-CANCELLED OVER _DESK-REVIEW-END
+        THEN
+    REPEAT
+    2DROP ;
+
+\ Every held request goes back CANCELLED, as Desk stops.
+: _DESK-REVIEWS-FINI  ( -- )
+    BEGIN _DESK-REVIEW-N WHILE CBUS-S-CANCELLED 0 _DESK-REVIEW-END REPEAT
+    _DESK-REVIEWS _DRV-SIZE RTAB-FREE ;
+
 \ An intent an applet posts goes to the one handler that can serve what
 \ its request's locator names: the selector names the locator's owner
 \ and kind (intent-locator.f), so a handler that declares another owner
-\ or kind is left out, and a tie among the rest is ambiguous.
+\ or kind is left out, and a tie among the rest is ambiguous.  A handler
+\ whose operation navigates goes to a lens, which Desk focuses, opening
+\ one when none is open.  One that does not, such as a create or a read
+\ another applet asks of an owner, goes to the instance that answers the
+\ component's operations (_DESK-ANSWERING-INSTANCE), and Desk neither
+\ opens a lens for it nor moves the focus.  One whose effects reach
+\ outside the machine is held for the person's review first.
 : _DESK-ENDPOINT-INTENT  ( id-a id-u request desk-instance -- status )
     _DESK-USE-STATE
     _DIR-REQ ! _DIR-ID-U ! _DIR-ID-A !
@@ -2117,6 +2260,24 @@ CREATE _DIR-SELECTOR CINT-SELECTOR-SIZE ALLOT
     THEN
     _DIR-ENTRY @ CIE.COMP-DESC @ _DIR-COMP !
     0 _DIR-INST !
+
+    \ Only an operation that stays on the machine may navigate: a review
+    \ shows what leaves before anything runs, and a lens it would open
+    \ runs.
+    _DIR-ENTRY @ CIE.CAP @ CAP.EFFECTS @
+    DUP CAP-E-EXTERNAL AND SWAP CAP-E-NAVIGATE AND AND IF
+        CBUS-S-DENIED EXIT
+    THEN
+    _DIR-ENTRY @ CIE.CAP @ CAP.EFFECTS @ CAP-E-NAVIGATE AND 0= IF
+        _DIR-COMP @ _DESK-ANSWERING-INSTANCE
+        ?DUP 0= IF CBUS-S-NO-HANDLER EXIT THEN
+        _DIR-ENTRY @ CIE.CAP @ CAP.EFFECTS @ CAP-E-EXTERNAL AND IF
+            >R _DIR-REQ @ _DIR-ENTRY @ CIE.CAP @ R> _DESK-REVIEW-HOLD EXIT
+        THEN
+        _DIR-REQ @ CBR-TARGET!
+        _DIR-ENTRY @ CIE.CAP @ _DIR-REQ @ CBR.CAP !
+        _DIR-REQ @ _DESK-BUS @ CBUS-POST EXIT
+    THEN
 
     \ Prefer a focused compatible instance.
     _DESK-FOCUS-SA @ ?DUP IF
@@ -2459,9 +2620,10 @@ VARIABLE _DMF-ID-U            \ RID with a dispatch key or a trigger
 \  is open, ticks it on every pass, and closes it in reverse order inside
 \  the dispatch-quiesced teardown.  A resident that answers its
 \  component's operations (RES-F-ANSWERS) has its instance registered
-\  while it is open, so the request bus routes those operations to it;
-\  intents and lens bindings go to a lens all the same
-\  (_DESK-LENS-BY-DESC).  A component the image does not hold,
+\  while it is open, so the request bus routes those operations to it,
+\  and so does an intent another applet posts for an operation that does
+\  not navigate; an intent that navigates, and a lens binding, go to a
+\  lens (_DESK-LENS-BY-DESC).  A component the image does not hold,
 \  one whose descriptor names no resident, and a resident that needs a
 \  Practice while Desk is in recovery are passed over.  One that should
 \  run but does not open, because memory refused it, its OPEN refused or
@@ -2663,6 +2825,20 @@ VARIABLE _DRO-ROLES
     LOOP
     DROP
     _DESK-SCRIPTS-FIND _DESK-SCRIPTS ! ;
+
+\ The instance of the open resident of the component DESC that answers
+\ the component's operations, which the component registry holds, or 0.
+:NONAME  ( desc -- instance | 0 )
+    _DESK-RESIDENT-COUNT 0 ?DO
+        I _DESK-RESIDENT DUP _DRS-DESC + @ 2 PICK = IF
+            DUP _DRS-RECORD + @ RES-ANSWERS? IF
+                _DRS-INSTANCE + @ NIP UNLOOP EXIT
+            THEN
+        THEN
+        DROP
+    LOOP
+    DROP 0 ;
+IS _DESK-ANSWERING-RESIDENT
 
 \ Ticks each open resident, in the manifest's order; true when one says
 \ what Desk shows may have changed.
@@ -3471,6 +3647,7 @@ VARIABLE _DSS-FIRST
     _DESK-SCHEDULES-INIT
     ['] _DESK-SCRIPT-COMPILE ['] _DESK-SCRIPT-SAY _DINI-INST @ _DESK-BROKER SBRK-SCRIPTS!
     _DESK-REGISTRY @ _DESK-OWNERS ROWN-INIT
+    _DESK-REVIEWS RTAB-SIZE 0 FILL
     ['] _DESK-OWNER-ALLOWED? _DINI-INST @ _DESK-OWNERS ROWN-POLICY!
     ['] _DESK-RESIDENT-HELD? _DINI-INST @ _DESK-OWNERS ROWN-HOLDER!
     \ A scheduled run's document is attached through its owner.
@@ -3528,6 +3705,7 @@ VARIABLE _DIFI-XIO-STATUS
     _DESK-KEYRING-FINI
     _DESK-PROMPT @ ?DUP IF PRM-FREE THEN
     _DESK-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
+    _DESK-REVIEWS-FINI
     _DESK-BUS @ ?DUP IF
         CBUS-CANCEL-ALL DROP
     THEN
@@ -4417,6 +4595,17 @@ _DESK-LAUNCHER-DESC-SETUP
     KRS-CHOSEN _DESK-KEYRING-CHOSEN !
     _DESK-SCREEN-CLOSE ;
 
+\ Carries out the person's answer to the review on screen, or the
+\ withdrawal of the request it shows, and closes the screen then.
+: _DESK-REVIEW-SCREEN-SERVICE  ( instance -- )
+    _DESK-REVIEW-N 0= IF DROP _DESK-SCREEN-CLOSE EXIT THEN
+    0 _DESK-REVIEW _DRV-REQ + @ CBR-CANCEL-REQUESTED? IF
+        DROP CBUS-S-CANCELLED 0 _DESK-REVIEW-END _DESK-SCREEN-CLOSE EXIT
+    THEN
+    RVS-CHOICE ?DUP 0= IF EXIT THEN
+    RVS-C-SEND = IF _DESK-REVIEW-SEND ELSE CBUS-S-DENIED 0 _DESK-REVIEW-END THEN
+    _DESK-SCREEN-CLOSE ;
+
 : _DESK-SCREEN-SERVICE  ( -- )
     _DESK-SCREEN-SLOT ?DUP 0= IF EXIT THEN
     DUP _SL-INST @ ?DUP 0= IF DROP EXIT THEN
@@ -4427,6 +4616,7 @@ _DESK-LAUNCHER-DESC-SETUP
     OVER _SL-DESC @ KIS-OVERLAY? IF
         NIP KIS-SERVICE IF _DESK-SCREEN-CLOSE THEN EXIT
     THEN
+    OVER _SL-DESC @ RVS-OVERLAY? IF NIP _DESK-REVIEW-SCREEN-SERVICE EXIT THEN
     OVER _SL-DESC @ SCRS-OVERLAY? IF
         NIP SCRS-SERVICE IF _DESK-SCREEN-CLOSE THEN EXIT
     THEN
@@ -4735,14 +4925,31 @@ VARIABLE _DESK-KEYRING-NOTE-U
     ['] _DESK-LAUNCHER-STYLE R> KIS-BIND
     ASHELL-DIRTY! ;
 
+\ Opens the review of the first request held for it (review-surface.f).
+: _DESK-SHOW-REVIEW  ( -- )
+    RVS-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
+    DUP _DESK-SCREEN-ID !
+    _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
+    0 _DESK-REVIEW
+    DUP _DRV-TITLE-A + @ OVER _DRV-TITLE-U + @
+    2 PICK _DRV-ACTION-A + @ 3 PICK _DRV-ACTION-U + @
+    4 PICK _DRV-TEXT-A + @ 5 PICK _DRV-TEXT-U + @
+    6 ROLL DROP
+    ['] _DESK-LAUNCHER-STYLE R> RVS-BIND
+    ASHELL-DIRTY! ;
+
 \ Services the open screen, or opens one something asks for: the question
-\ before an install first, then the sandbox's access prompt, then a
-\ schedule's approval.
+\ before an install first, then the review of a request held for it, then
+\ the sandbox's access prompt, then a schedule's approval.  Held requests
+\ their askers cancelled go back first, but for one a review shows, which
+\ the review's service gives back.
 : _DESK-SCREENS-TICK  ( -- )
+    _DESK-SCREEN-ID @ IF 1 ELSE 0 THEN _DESK-REVIEWS-SWEEP
     _DESK-SCREEN-ID @ IF _DESK-SCREEN-SERVICE EXIT THEN
     _DESK-LAUNCHER-ID @ IF EXIT THEN
     _DESK-PROMPT @ ?DUP IF PRM-ACTIVE? IF EXIT THEN THEN
     ABUILD-QUESTION@ ABUILD-Q-ASKING = IF _DESK-SHOW-INSTALL-QUESTION EXIT THEN
+    _DESK-REVIEW-N IF _DESK-SHOW-REVIEW EXIT THEN
     _DESK-SBOX-READY? IF
         _DESK-SANDBOX @ SBOX-CAPABILITY-ASK ?DUP IF _DESK-SHOW-SBOX-ACCESS EXIT THEN
     THEN

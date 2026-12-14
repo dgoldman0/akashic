@@ -15,8 +15,11 @@
 \                           projects it, when the caller's resolver finds one
 \
 \  A qualified locator names its owner and nothing of its kind, so the
-\  owner's handler takes it and checks what its identity names.  Anything
-\  else leaves both empty, as does a reference nothing projects.  A
+\  owner's handler takes it and checks what its identity names.  A map
+\  that is no locator itself, such as a send's arguments, names what it
+\  is addressed to under destination, a qualified locator, whose owner the
+\  selector names in the same way.  Anything else leaves both empty, as
+\  does a reference nothing projects.  A
 \  handler of files then serves a file, a handler that declares the owner
 \  and kind of what it opens, such as a collection, never receives a file
 \  or another owner's resource, and a request that names neither leaves
@@ -67,9 +70,16 @@ _CILS-LOC-RAW 7 + -8 AND CONSTANT _CILS-LOC
     _CILS-REF IRES-RREF@ IRES-S-OK <> IF EXIT THEN
     _CILS-REF _CILS-KIND! ;
 
-\ A qualified locator: its owner.
+\ A qualified locator: its owner.  A map that is none names what it is
+\ addressed to under destination.
 : _CILS-LOCATOR  ( value -- )
-    _CILS-LOC QLOC-VALUE@ QLOC-S-OK <> IF EXIT THEN
+    DUP _CILS-LOC QLOC-VALUE@ QLOC-S-OK <> IF
+        S" destination" ROT CV-MAP-FIND ?DUP 0= IF EXIT THEN
+        DUP CV-TYPE@ CV-T-MAP <> IF DROP EXIT THEN
+        _CILS-LOC QLOC-VALUE@ QLOC-S-OK <> IF EXIT THEN
+    ELSE
+        DROP
+    THEN
     _CILS-LOC QLOC-OWNER$ _CILS-S @ CINTS.OWNER-U ! _CILS-S @ CINTS.OWNER-A ! ;
 
 \ CINT-LOCATOR-SELECTOR ( value resolve-xt data selector -- )

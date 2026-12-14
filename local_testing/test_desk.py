@@ -259,3 +259,88 @@ def test_an_install_memory_cannot_hold_is_refused(desk):
         '8 _T-APP DESK-INSTALL .  _DESK-INSTALLED-N @ .',
         '_T-DESK-RUNTIME-FREE',
     ], '0 8 -1 8 -1 0 9')
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  §9 — Reviews of what leaves the machine
+# ═══════════════════════════════════════════════════════════════════
+
+REVIEW_HELPERS = [
+    'VARIABLE _T-PREVIEWS  VARIABLE _T-HANDLED  VARIABLE _T-REFUSE',
+    # The preview says what the send would do, and its text, or refuses.
+    ': _T-PREVIEW  ( request instance -- status ) DROP 1 _T-PREVIEWS +!',
+    '    _T-REFUSE @ ?DUP IF NIP EXIT THEN',
+    '    CBR.RESULT 2 OVER CV-MAP! THROW',
+    '    S" action" 0 3 PICK CV-MAP-SLOT! THROW >R S" Post to Test" R> CV-STRING! THROW',
+    '    S" content" 1 3 PICK CV-MAP-SLOT! THROW >R S" Hello, world" R> CV-STRING! THROW',
+    '    DROP CBUS-S-OK ;',
+    ': _T-SEND  ( request instance -- status ) 2DROP 1 _T-HANDLED +! CBUS-S-OK ;',
+    'CREATE _T-CAPS CAP-DESC 2 * ALLOT',
+    ': _T-CAP!  ( preview-xt cap -- ) DUP CAP-DESC-INIT  CAP-K-COMMAND OVER CAP.KIND !',
+    '    S" test.send" 2 PICK CAP.ID-U ! OVER CAP.ID-A !',
+    '    S" Send test" 2 PICK CAP.TITLE-U ! OVER CAP.TITLE-A !',
+    '    CAP-E-PERSIST CAP-E-EXTERNAL OR OVER CAP.EFFECTS !',
+    "    ['] _T-SEND OVER CAP.HANDLER-XT !  CAP.PREVIEW-XT ! ;",
+    "' _T-PREVIEW _T-CAPS _T-CAP!  0 _T-CAPS CAP-DESC + _T-CAP!",
+    'CREATE _T-CD COMP-DESC ALLOT  _T-CD COMP-DESC-INIT',
+    'S" org.test.dest" _T-CD COMP.ID-U ! _T-CD COMP.ID-A !',
+    'S" 1.0" _T-CD COMP.VERSION-U ! _T-CD COMP.VERSION-A !',
+    '_T-CAPS _T-CD COMP.CAPS-A !  2 _T-CD COMP.CAPS-N !',
+    'VARIABLE _T-POL2  CPOLICY-SIZE ALLOCATE THROW DUP _T-POL2 ! CPOLICY-INIT',
+    'CREG-NEW THROW CONSTANT _T-REG',
+    '_T-CD CINST-NEW THROW CONSTANT _T-DI  _T-DI _T-REG CREG-INST+ THROW',
+    'CREATE _T-DINST COMP-INST ALLOT  _T-DINST COMP-INST 0 FILL  _T-DS _T-DINST CINST.STATE !',
+    # A request its asker approved itself, whose callback notes its status.
+    'VARIABLE _T-REQ  VARIABLE _T-STATUS',
+    ': _T-DONE  ( request -- ) CBR.STATUS @ _T-STATUS ! ;',
+    ': _T-ASK  ( -- ) CBR-NEW THROW DUP _T-REQ !  CPRINC-USER OVER CBR.PRINCIPAL !',
+    "    ['] _T-DONE OVER CBR.COMPLETE-XT !  CBR-F-APPROVED SWAP CBR.FLAGS !  -1 _T-STATUS ! ;",
+    ': _T-HOLD  ( cap -- status ) _T-ASK _T-REQ @ SWAP _T-DI _DESK-REVIEW-HOLD ;',
+    ': _T-RUNTIME  ( -- ) T-DESK _T-REG _T-POL2 @ CBUS-NEW THROW _DESK-BUS !',
+    '    0 _T-PREVIEWS ! 0 _T-HANDLED ! 0 _T-REFUSE ! ;',
+    ': _T-HELD.  ( -- ) 0 _DESK-REVIEW DUP _DRV-TITLE-A + @ OVER _DRV-TITLE-U + @ TYPE ." |"',
+    '    DUP _DRV-ACTION-A + @ OVER _DRV-ACTION-U + @ TYPE ." |"',
+    '    DUP _DRV-TEXT-A + @ SWAP _DRV-TEXT-U + @ TYPE SPACE ;',
+]
+
+
+def test_an_external_operation_waits_for_the_persons_review(desk):
+    """A request for an operation that reaches outside is held with copies
+    of what its preview says, its asker's own approval cleared, and reaches
+    its handler only after the person's Send approves it."""
+    check(desk, "review-hold", REVIEW_HELPERS + [
+        '_T-RUNTIME',
+        '_T-CAPS _T-HOLD .  _DESK-REVIEW-N .  _T-PREVIEWS @ .  _T-HANDLED @ .',
+        '_T-REQ @ CBR.FLAGS @ CBR-F-APPROVED AND 0= .  _T-HELD.',
+        '_DESK-REVIEW-SEND _DESK-REVIEW-N .  _T-REQ @ CBR.FLAGS @ CBR-F-APPROVED AND 0<> .',
+        '_T-DINST DESK-SERVICE-CB DROP _T-HANDLED @ .  _T-STATUS @ CBUS-S-OK = .',
+        '_T-REQ @ CBR-FREE _DESK-REVIEWS-FINI _DESK-BUS @ CBUS-FREE',
+    ], '0 1 1 0 -1 Send test|Post to Test|Hello, world 0 -1 1 -1')
+
+
+def test_a_refused_or_withdrawn_send_never_reaches_its_handler(desk):
+    """Refuse answers the asker DENIED; a request its asker cancels while it
+    waits, and one still held when Desk stops, go back CANCELLED; none of
+    them reaches the handler."""
+    check(desk, "review-refuse", REVIEW_HELPERS + [
+        '_T-RUNTIME',
+        '_T-CAPS _T-HOLD DROP CBUS-S-DENIED 0 _DESK-REVIEW-END',
+        '_T-STATUS @ CBUS-S-DENIED = .  _DESK-REVIEW-N .  _T-REQ @ CBR-FREE',
+        '_T-CAPS _T-HOLD DROP _T-REQ @ CBR-CANCEL 0 _DESK-REVIEWS-SWEEP',
+        '_T-STATUS @ CBUS-S-CANCELLED = .  _DESK-REVIEW-N .  _T-REQ @ CBR-FREE',
+        '_T-CAPS _T-HOLD DROP _DESK-REVIEWS-FINI _T-STATUS @ CBUS-S-CANCELLED = .',
+        '_T-REQ @ CBR-FREE',
+        '_T-DINST DESK-SERVICE-CB DROP _T-HANDLED @ .',
+        '_DESK-BUS @ CBUS-FREE',
+    ], '-1 0 -1 0 -1 0')
+
+
+def test_a_send_with_no_preview_or_a_refusing_preview_is_not_held(desk):
+    """An operation that reaches outside with no preview is refused, and a
+    preview's own refusal is the answer; neither is held."""
+    check(desk, "review-no-preview", REVIEW_HELPERS + [
+        '_T-RUNTIME',
+        '_T-CAPS CAP-DESC + _T-HOLD CBUS-S-DENIED = .  _DESK-REVIEW-N .  _T-REQ @ CBR-FREE',
+        'CBUS-S-INVALID _T-REFUSE ! _T-CAPS _T-HOLD CBUS-S-INVALID = .  _DESK-REVIEW-N .',
+        '_T-STATUS @ .  _T-REQ @ CBR-FREE  _DESK-REVIEWS-FINI _DESK-BUS @ CBUS-FREE',
+    ], '-1 0 -1 0 -1')

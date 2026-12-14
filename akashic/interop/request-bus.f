@@ -681,6 +681,19 @@ VARIABLE _CBC-DESC
     DUP 0= IF DROP EXIT THEN
     DUP CBR.COMPLETE-XT @ ?DUP IF EXECUTE ELSE DROP THEN ;
 
+\ CBUS-DECLINE ( status request -- )
+\   Completes REQUEST, which a router held and never posted, with STATUS,
+\   as when the person refused it or its asker withdrew it while it
+\   waited: its result is emptied and the requester's callback runs.  A
+\   request queued, running or deferred on a bus is left alone.
+: CBUS-DECLINE  ( status request -- )
+    DUP CBR-LIFECYCLE-RUN 0= IF 2DROP EXIT THEN
+    DUP CBR.RESULT CV-FREE
+    TUCK CBR.STATUS !
+    MS@ OVER CBR.END-MS !
+    DUP CBR-LIFECYCLE-COMPLETE
+    _CBUS-COMPLETE-CALLBACK ;
+
 : _CBUS-OBSERVE-ONLY?  ( -- flag )
     _CBD-CAP @ CAP.EFFECTS @ CAP-E-OBSERVE = ;
 
