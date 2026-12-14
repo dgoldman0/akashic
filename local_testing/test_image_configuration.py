@@ -138,6 +138,7 @@ def test_the_desktop_reads_as_written(tmp_path):
     )
     assert desktop.system_folders == ()
     assert not desktop.keep_source and not desktop.network and not desktop.local_access
+    assert desktop.forward_port is None
     assert dict(desktop.viewer) == {"cols": 160, "rows": 48, "font-size": 16}
     assert desktop.desk == {
         "rich-terminal": {
@@ -166,6 +167,7 @@ def test_left_out_values_take_their_defaults(tmp_path):
         ("[desk.rich-terminal]\nturbo = true\n", "unknown key desk.rich-terminal.turbo"),
         ("[desk.audio]\nlevel = 3\n", "unknown table desk.audio"),
         ("[desk.network]\nlocal-access = true\n", r"set through \[network\]"),
+        ("[desk.web]\nlisten-port = 80\n", r"set through \[\[network.forward\]\]"),
     ),
 )
 def test_unknown_tables_and_keys_are_refused_by_name(tmp_path, extra, message):
@@ -274,6 +276,32 @@ def test_local_access_needs_the_network(tmp_path):
     assert opened.network and opened.local_access
 
 
+FORWARD = "[network]\nenabled = true\n\n[[network.forward]]\nguest-port = 80\n"
+
+
+def test_a_forward_names_the_web_listener_s_port_alone(tmp_path):
+    """[[network.forward]] names the guest port of the machine's one web
+    listener, which a run forwards from a port of the host's 127.0.0.1 it
+    takes then; the file names no host port, and needs the network."""
+    assert _read(tmp_path, MINIMAL).forward_port is None
+    served = _read(tmp_path, MINIMAL + FORWARD)
+    assert served.network and served.forward_port == 80
+    assert config.summary(served)["forward_port"] == 80
+    _refused(tmp_path, MINIMAL + "[[network.forward]]\nguest-port = 80\n",
+             "network.forward needs network.enabled")
+    _refused(tmp_path, MINIMAL + FORWARD + "\n[[network.forward]]\nguest-port = 8080\n",
+             "more than once: the machine has one web listener")
+    _refused(tmp_path, MINIMAL + FORWARD.replace("guest-port = 80", "host-port = 8080"),
+             "unknown key network.forward\\[0\\].host-port")
+    _refused(tmp_path, MINIMAL + "[network]\nenabled = true\n[[network.forward]]\n",
+             "missing key network.forward\\[0\\].guest-port")
+    for port in ("0", "65536", "-80"):
+        _refused(tmp_path, MINIMAL + FORWARD.replace("80", port), "guest-port must be 1 to 65535")
+    _refused(tmp_path, MINIMAL + FORWARD.replace("80", '"80"'), "guest-port must be a whole number")
+    _refused(tmp_path, MINIMAL + "[network]\nenabled = true\nforward = 80\n",
+             "network.forward must be an array")
+
+
 def _folder(volume: str, path: str, source: str) -> str:
     return f'[[volumes.{volume}.folder]]\npath = "{path}"\nfrom = "{source}"\n'
 
@@ -354,17 +382,49 @@ def test_settings_are_rewritten_in_place(tmp_path):
     with pytest.raises(ValueError, match="holds no desk.network.ports"):
         with_settings_values(SYSTEM_TOML, {"desk.network": {"ports": 3}})
 
-    # The web listener's port and authority are set through [desk.web], a
-    # whole number and a string, which the file holds quoted.
-    served = _read(
-        tmp_path,
-        CANONICAL + '\n[desk.web]\nlisten-port = 8080\nauthority = "127.0.0.1:41234"\n',
-    )
-    text = with_settings_values(SYSTEM_TOML, config.settings_values(served)[DESK_SYSTEM_SETTINGS])
+    # A forward opens the web listener only once a run gives the host port
+    # it forwards from: the listener's port is the forward's, and its
+    # authority, a string the file holds quoted, the address a browser on
+    # the host names.
+    served = _read(tmp_path, CANONICAL.replace("enabled = false", "enabled = true\n\n"
+                                               "[[network.forward]]\nguest-port = 8080"))
+    built = with_settings_values(SYSTEM_TOML, config.settings_values(served)[DESK_SYSTEM_SETTINGS])
+    assert tomllib.loads(built)["desk"]["web"] == {"listen-port": 0, "authority": ""}
+    text = with_settings_values(
+        SYSTEM_TOML, config.settings_values(served, host_port=41234)[DESK_SYSTEM_SETTINGS])
     assert tomllib.loads(text)["desk"]["web"] == {
         "listen-port": 8080, "authority": "127.0.0.1:41234",
     }
-    _refused(tmp_path, CANONICAL + '\n[desk.web]\nlisten-port = "8080"\n', "desk.web.listen-port")
+    with pytest.raises(config.ConfigurationError, match="1 to 65535, not 0"):
+        config.settings_values(served, host_port=0)
+    with pytest.raises(config.ConfigurationError, match="forwards no port"):
+        config.settings_values(desktop, host_port=41234)
+
+
+def test_a_run_writes_the_listener_s_address_into_the_settings_volume(tmp_path, capsys):
+    """settings writes the settings volume beside an image as a build does,
+    and with --host-port opens the web listener on the forward's port for
+    the address a browser on the host names; the volume is the user's
+    alone.  A configuration that forwards no port takes no host port."""
+    from diskutil import MP64FS
+
+    path = tmp_path / "configuration.toml"
+    path.write_text(MINIMAL + FORWARD, encoding="utf-8")
+    image = tmp_path / "machine" / "machine.img"
+    image.parent.mkdir()
+
+    def web() -> dict:
+        settings = MP64FS(bytearray(settings_image_path(image).read_bytes()))
+        return tomllib.loads(settings.read_file("system.toml").decode())["desk"]["web"]
+
+    assert main(["settings", str(path), str(image), "--host-port", "41234"]) == 0
+    assert web() == {"listen-port": 80, "authority": "127.0.0.1:41234"}
+    assert stat.S_IMODE(settings_image_path(image).stat().st_mode) == 0o600
+    assert main(["settings", str(path), str(image)]) == 0
+    assert web() == {"listen-port": 0, "authority": ""}
+    path.write_text(MINIMAL, encoding="utf-8")
+    assert main(["settings", str(path), str(image), "--host-port", "41234"]) == 1
+    assert "forwards no port" in capsys.readouterr().err
 
 
 def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
@@ -781,7 +841,7 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys, monke
     assert manifest["title"] == "Pad"
     assert manifest["backend"] == "simulator"
     assert manifest["viewer"] == {"cols": 120, "rows": 48, "font_size": 16}
-    assert manifest["network"] == {"enabled": True, "local_access": True}
+    assert manifest["network"] == {"enabled": True, "local_access": True, "forward_port": None}
     assert manifest["storage"]["user"] == "machine-user.img"
     assert manifest["built_from"]["components"] == {"akashic": "0" * 40}
     assert manifest["built_from"]["configuration"]["sha256"] == config.read(path).sha256

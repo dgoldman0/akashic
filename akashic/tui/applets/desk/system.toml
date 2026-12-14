@@ -39,14 +39,18 @@ local-access = false
 # The TCP port the machine's web listener takes, or 0 for
 # no listener.  Desk lends the listener only to the
 # components a Practice's lending rows name, and they serve
-# their routes on it.  On the user-mode network nothing
-# outside the machine reaches the port unless the host
-# forwards it.
+# their routes on it.  A configuration's [[network.forward]]
+# names the port, and each run of the fantasy-engine command
+# writes it here; on the user-mode network nothing outside
+# the machine reaches the port but through that forward,
+# from the host's 127.0.0.1.
 listen-port = 0
 # The host and port a request's Host header must name, as
 # the browser reaches the listener: a request naming any
-# other is refused.  A port with no authority opens no
-# listener.
+# other is refused, though 127.0.0.1 and localhost name one
+# host.  A port with no authority opens no listener.  While
+# both are set, Desk warns at every start that the listener
+# is reachable from outside the machine at this authority.
 authority = ""
 
 # ---------------------------------------------------------

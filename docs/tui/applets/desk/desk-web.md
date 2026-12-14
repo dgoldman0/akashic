@@ -35,10 +35,22 @@ authority = ""
 `listen-port` is the TCP port, from 1 to 65535, or 0 for no listener.
 `authority` is the host and port a request's `Host` header must name, as
 the browser reaches the listener; a request naming any other is answered
-421. A configuration sets both through its `[desk.web]` table
+421, except that an authority naming the IPv4 loopback, `127.0.0.1` or
+`localhost`, answers to both names with its port. A configuration sets
+neither itself: its `[[network.forward]]` table names the port, and each run
+of the fantasy-engine command takes a port of the host's `127.0.0.1`,
+forwards it to the listener's, and writes both values, the authority
+`127.0.0.1:PORT`, before the machine starts
 ([image configuration](../../../image/configuration.md)). Desk's composition
 reads them with `DSET-WEB-PORT` and `DSET-WEB-AUTHORITY` and gives them to
 Desk with `DESK-WEB-SETTINGS!` before Desk starts.
+
+While the settings open the listener, a port with an authority, Desk's
+first frame warns that it is reachable from outside the machine at that
+authority, as it warns of local access, at every start
+(`DSET-START-WARNING`, `tui/desk-system-settings.f`). One notice holds both
+warnings when both apply, the listener's first, since Desk shows one notice
+at a time.
 
 `DWEB-OPEN` answers `DWEB-S-OFF` for port 0, `DWEB-S-INVALID` for a port with
 no authority or a malformed one, `DWEB-S-NETWORK` when the port cannot be
@@ -53,5 +65,7 @@ so may its response header block. A connection receives into 2,048 bytes and
 sends at most 4,096 bytes a step. Requests carry no body, since no route on
 the listener takes one: one with a body is answered 413 before routing.
 
-Under the user-mode network nothing outside the machine reaches the port;
-the host must forward it.
+Under the user-mode network nothing outside the machine reaches the port
+except through the host's forward, which listens on `127.0.0.1` alone; any
+program on the host, another account's included, can reach the listener
+there. On a bridged network the host's network reaches it.

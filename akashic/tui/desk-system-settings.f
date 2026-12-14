@@ -12,6 +12,8 @@
 \  packs at, how long input must be quiet before Desk settles the
 \  volumes, and the port and authority of the machine's web listener,
 \  which Desk's composition (desk-apt1.f) gives the Library and Desk.
+\  While they open the listener, Desk warns at every start that it is
+\  reachable from outside the machine, at the authority they name.
 \ =====================================================================
 
 PROVIDED akashic-tui-desk-system-settings
@@ -165,24 +167,87 @@ VARIABLE _DSET-WEB-AUTH-U
     THEN
     R> TOML-ABORT-ON-ERROR !  R> TOML-ERR ! ;
 
+\ DSET-WEB-OPEN? ( -- flag )
+\   Whether the settings the last DSET-APPLY read open the web listener: a
+\   port, and an authority for requests to name.
+: DSET-WEB-OPEN?  ( -- flag )
+    DSET-WEB-PORT @ 0<> _DSET-WEB-AUTH-U @ 0<> AND ;
+
+\ The authority names the listener as a browser outside the machine reaches
+\ it: through a port the host forwards, or on a bridged network.  While the
+\ settings open the listener, Desk's start warning says it is reachable
+\ there.
+: _DSET-REACH-LEAD$  ( -- a u )
+    S" The web listener is reachable from outside the machine at " ;
+: _DSET-REACH-SHORT$  ( -- a u )
+    S" The web listener is reachable from outside the machine." ;
+
+\ The start warning the last DSET-APPLY built, held until the next one.
+VARIABLE _DSET-WARN-A
+VARIABLE _DSET-WARN-U
+0 _DSET-WARN-A !  0 _DSET-WARN-U !
+
+: _DSET-WARN-CLEAR  ( -- )
+    _DSET-WARN-A @ ?DUP IF FREE THEN
+    0 _DSET-WARN-A !  0 _DSET-WARN-U ! ;
+
+: _DSET-WARN+  ( a u -- )
+    _DSET-WARN-A @ _DSET-WARN-U @ + SWAP DUP _DSET-WARN-U +! MOVE ;
+
+\ Build the start warning from what DSET-APPLY noted: the listener's reach
+\ at its authority, then local access, each a sentence, in a heap block
+\ sized to its parts.  Without memory for the block, none is held, and
+\ DSET-START-WARNING gives a fixed text instead.
+: _DSET-START-WARNING-BUILD  ( -- )
+    _DSET-WARN-CLEAR
+    DSET-WEB-OPEN? DSET-LOCAL-ACCESS @ OR 0= IF EXIT THEN
+    0
+    DSET-WEB-OPEN? IF _DSET-REACH-LEAD$ NIP + _DSET-WEB-AUTH-U @ + 1+ THEN
+    DSET-LOCAL-ACCESS @ IF
+        DSET-WEB-OPEN? IF 1+ THEN DSET-LOCAL-ACCESS-WARNING NIP +
+    THEN
+    DUP ALLOCATE IF 2DROP EXIT THEN
+    _DSET-WARN-A ! DROP
+    DSET-WEB-OPEN? IF
+        _DSET-REACH-LEAD$ _DSET-WARN+  DSET-WEB-AUTHORITY _DSET-WARN+
+        S" ." _DSET-WARN+
+        DSET-LOCAL-ACCESS @ IF S"  " _DSET-WARN+ THEN
+    THEN
+    DSET-LOCAL-ACCESS @ IF DSET-LOCAL-ACCESS-WARNING _DSET-WARN+ THEN ;
+
+\ DSET-START-WARNING ( -- a u )
+\   What Desk says at every start, as the last DSET-APPLY read the
+\   settings: that the web listener is reachable from outside the machine,
+\   at its authority, while they open it, and that local access is on,
+\   while it is.  Empty when neither holds.  Desk shows one notice at a
+\   time, so one text carries both.  When memory could not hold that
+\   text, it is the local access warning, or the listener's without its
+\   address.
+: DSET-START-WARNING  ( -- a u )
+    _DSET-WARN-U @ IF _DSET-WARN-A @ _DSET-WARN-U @ EXIT THEN
+    DSET-LOCAL-ACCESS @ IF DSET-LOCAL-ACCESS-WARNING EXIT THEN
+    DSET-WEB-OPEN? IF _DSET-REACH-SHORT$ EXIT THEN
+    0 0 ;
+
 \ DSET-APPLY ( -- )
 \   Read the system settings and act on them: set the full refresh's
 \   times, note in DSET-LOCAL-ACCESS whether local access is on, note the
 \   Library's pack size in DSET-PACK-SIZE-BYTES and in DSET-PACK-SIZE-VALID
 \   whether it was well formed, note the settle delay in
 \   DSET-SETTLE-QUIET-MS and the web listener's port and authority in
-\   DSET-WEB-PORT and DSET-WEB-AUTHORITY, and turn safe mode on, with the
-\   system settings as its reason, when they ask for it.  Settings that
-\   are absent or unreadable ask for nothing: they are outside data, not
-\   an anomaly.
+\   DSET-WEB-PORT and DSET-WEB-AUTHORITY, build the warning Desk gives at
+\   its start, DSET-START-WARNING, and turn safe mode on, with the system
+\   settings as its reason, when they ask for it.  Settings that are
+\   absent or unreadable ask for nothing: they are outside data, not an
+\   anomaly.
 : DSET-APPLY  ( -- )
     0 DSET-LOCAL-ACCESS !  0 DSET-SETTLE-QUIET-MS !
     0 DSET-PACK-SIZE-BYTES !  -1 DSET-PACK-SIZE-VALID !
-    _DSET-WEB-CLEAR
+    _DSET-WEB-CLEAR  _DSET-WARN-CLEAR
     S" system.toml" SETDISK-READ IF 2DROP EXIT THEN
     OVER >R 2DUP DSET-REFRESH 2DUP DSET-LOCAL-ACCESS? DSET-LOCAL-ACCESS !
     2DUP DSET-PACK-SIZE DSET-PACK-SIZE-VALID ! DSET-PACK-SIZE-BYTES !
     2DUP S" desk.volumes.settle-quiet-ms" DSET-MS DSET-SETTLE-QUIET-MS !
-    2DUP _DSET-WEB
+    2DUP _DSET-WEB  _DSET-START-WARNING-BUILD
     DSET-SAFE-MODE? R> FREE
     IF CHK-WHY-CONFIG CHK-SAFE-ON THEN ;

@@ -289,6 +289,42 @@ def test_the_settings_name_the_web_listener_s_port_and_authority() -> None:
     assert _web(runtime) == (65535, b"")
 
 
+def _start_warning(runtime: MegaForthRuntime) -> str:
+    address, length = _results(runtime, "DSET-APPLY DSET-START-WARNING")
+    return runtime.memory.read_bytes(address, length).decode() if length else ""
+
+
+def test_desk_warns_at_every_start_while_its_listener_is_reachable() -> None:
+    """While the settings open the web listener, a port and an authority,
+    Desk's start warning says it is reachable from outside the machine at
+    that authority; while local access is on it says so too, after the
+    listener's sentence, since Desk shows one notice at a time.  A port
+    with no authority opens no listener and warns of none here: Desk's own
+    open says no listener runs.  Each read gives back the block the last
+    one built."""
+    local = "Local access is on: programs here can reach services on this computer and its local network."
+    assert _start_warning(_runtime(_settings_image({"system.toml": SYSTEM_TOML.encode()}))) == ""
+    served = SYSTEM_TOML.replace("listen-port = 0", "listen-port = 80").replace(
+        'authority = ""', 'authority = "127.0.0.1:41234"')
+    reach = "The web listener is reachable from outside the machine at 127.0.0.1:41234."
+    runtime = _runtime(_settings_image({"system.toml": served.encode()}))
+    assert _start_warning(runtime) == reach
+    free = _results(runtime, "HEAP-FREE-BYTES")
+    assert _start_warning(runtime) == reach
+    assert _results(runtime, "HEAP-FREE-BYTES") == free
+    both = served.replace("local-access = false\n", "local-access = true\n")
+    assert _start_warning(_runtime(_settings_image({"system.toml": both.encode()}))) == (
+        reach + " " + local)
+    alone = SYSTEM_TOML.replace("local-access = false\n", "local-access = true\n")
+    assert _start_warning(_runtime(_settings_image({"system.toml": alone.encode()}))) == local
+    no_authority = SYSTEM_TOML.replace("listen-port = 0", "listen-port = 80")
+    runtime = _runtime(_settings_image({"system.toml": no_authority.encode()}))
+    assert _start_warning(runtime) == ""
+    assert _results(runtime, "DSET-WEB-OPEN?") == (0,)
+    # Settings that cannot be read warn of nothing.
+    assert _start_warning(_runtime(None)) == ""
+
+
 def test_without_a_settings_disk_desk_reads_nothing() -> None:
     runtime = _runtime(None)
     assert _results(runtime, "S\" system.toml\" SETDISK-READ NIP NIP")[0] != 0

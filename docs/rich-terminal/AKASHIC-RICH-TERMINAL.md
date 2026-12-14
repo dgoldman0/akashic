@@ -1815,7 +1815,11 @@ value opening none, and `authority` the host and port a request's `Host`
 header must name; the composition gives both to Desk, which opens the
 listener as it starts and, when a set port has no well-formed authority or
 cannot be listened on, runs without it and says so in a warning notice
-([desk-web.md](../tui/applets/desk/desk-web.md)).
+([desk-web.md](../tui/applets/desk/desk-web.md)). The fantasy-engine command
+writes both at each run of a configuration that forwards the listener's
+port. While they open the listener, Desk's first frame warns that it is
+reachable from outside the machine at the authority; with local access on
+as well, the one notice says both.
 The baseline Desk reads none of this. The same file holds `safe-mode` under
 `[user-volume]`, which the boot reads itself, through the settings disk's
 `SETDISK-BOOL?`, before it mounts the user volume, since the volume mounts

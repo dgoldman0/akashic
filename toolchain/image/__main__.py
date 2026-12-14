@@ -3,6 +3,7 @@
     python3 -m toolchain.image check CONFIGURATION
     python3 -m toolchain.image build CONFIGURATION IMAGE
         [--fresh-user-volume] [--built-from FILE] [--journey]
+    python3 -m toolchain.image settings CONFIGURATION IMAGE [--host-port PORT]
     python3 -m toolchain.image host
 
 check reads a configuration and prints what it says as JSON, or says what
@@ -16,9 +17,13 @@ components' commits, which the manifest records with the configuration's
 own digests.  --journey builds the image a configuration's journey drives:
 the Agent runs the scripted provider, and Streams and Desk's Bluesky
 account reach recorded networks (journey.py); the manifest's built_from
-says so.  host prints, as JSON, the e2fsprogs tools a build would make
-the ext4 volumes with, or says what this computer lacks and exits with 1.
-Run it from Akashic's root.
+says so.  settings writes the settings volume beside IMAGE again, as
+build writes it; with --host-port, the port of this computer's 127.0.0.1
+that a run forwards to the configuration's forwarded port, it opens Desk's
+web listener for requests naming 127.0.0.1:PORT, which a run writes before
+the machine starts.  host prints, as JSON, the e2fsprogs tools a build
+would make the ext4 volumes with, or says what this computer lacks and
+exits with 1.  Run it from Akashic's root.
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ import json
 import sys
 from pathlib import Path
 
-from .configuration import ConfigurationError, build, host, read, summary
+from .configuration import ConfigurationError, build, host, read, summary, write_settings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -58,6 +63,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="build for a journey: the scripted provider and recorded networks",
     )
+    settings = commands.add_parser(
+        "settings", help="write a built configuration's settings volume again")
+    settings.add_argument("configuration", type=Path)
+    settings.add_argument("image", type=Path, help="the boot image the volume is beside")
+    settings.add_argument(
+        "--host-port",
+        type=int,
+        metavar="PORT",
+        help="the port of this computer's 127.0.0.1 a run forwards to the "
+             "configuration's forwarded port",
+    )
     commands.add_parser("host", help="check what a build needs from this computer")
     args = parser.parse_args(argv)
     try:
@@ -67,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
         configuration = read(args.configuration)
         if args.command == "check":
             print(json.dumps(summary(configuration), indent=2, sort_keys=True))
+            return 0
+        if args.command == "settings":
+            write_settings(configuration, args.image, host_port=args.host_port)
             return 0
         built_from = None
         if args.built_from is not None:

@@ -6,7 +6,9 @@ machine's memory and full cores, the user and system volumes, the viewer's
 size, the network, and values for Desk's system settings.  read() checks a
 file and returns its Configuration, image_spec() gives the build
 description, and build() builds the volumes and the session manifest a
-server runs them from.  host() checks what a build needs from the computer.
+server runs them from.  write_settings() writes the settings volume again
+with the address a run forwards Desk's web listener from.  host() checks
+what a build needs from the computer.
 The format is described in docs/image/configuration.md.  The harness never
 imports this module.
 
@@ -91,12 +93,18 @@ _TABLES: dict[str, dict[str, type]] = {
     "volumes.system": {"keep-source": bool, "folder": list},
     "volumes.folder": {"path": str, "from": str},
     "viewer": {"cols": int, "rows": int, "font-size": int},
-    "network": {"enabled": bool, "local-access": bool},
+    "network": {"enabled": bool, "local-access": bool, "forward": list},
+    "network.forward": {"guest-port": int},
 }
 # The tables a file may hold.
 _TOP_TABLES = ("configuration", "practice", "agent", "machine", "volumes",
                "viewer", "network", "desk")
-_REQUIRED = {"configuration": ("format", "title"), "volumes.folder": ("path", "from")}
+_REQUIRED = {"configuration": ("format", "title"), "volumes.folder": ("path", "from"),
+             "network.forward": ("guest-port",)}
+
+# The one address of the host a forward listens on, which a browser there
+# names: the run gives Desk's web listener this host and the port it took.
+FORWARD_HOST = "127.0.0.1"
 _TYPE_NAMES = {bool: "a boolean", int: "a whole number", str: "a string",
                list: "an array", dict: "a table"}
 
@@ -133,6 +141,7 @@ class Configuration:
     viewer: Mapping[str, int]  # cols, rows and font-size
     network: bool
     local_access: bool
+    forward_port: int | None  # the web listener's port, which a run forwards
     desk: Mapping[str, Mapping[str, object]]  # {table: {key: value}}
 
 
@@ -262,8 +271,8 @@ def _desk_settings() -> dict[str, dict[str, object]]:
 
 def _desk(data: object) -> dict[str, dict[str, object]]:
     """The [desk.*] tables' values, each table and key one that Desk's
-    system settings hold, of the same type.  Local access belongs to
-    [network], which writes it for Desk too."""
+    system settings hold, of the same type.  Local access and the web
+    listener belong to [network], which writes them for Desk too."""
 
     if not isinstance(data, dict):
         raise ConfigurationError("desk must be a table of tables")
@@ -275,6 +284,12 @@ def _desk(data: object) -> dict[str, dict[str, object]]:
             raise ConfigurationError(
                 "desk.network is set through [network]: local-access there "
                 "opens the network and tells Desk"
+            )
+        if table == "web":
+            raise ConfigurationError(
+                "desk.web is set through [[network.forward]]: its guest-port is "
+                "the web listener's port, and each run writes the address it "
+                "forwards from"
             )
         if table not in shipped or not isinstance(keys, dict):
             raise ConfigurationError(f"unknown table {where}")
@@ -288,6 +303,36 @@ def _desk(data: object) -> dict[str, dict[str, object]]:
             for key, value in keys.items()
         }
     return values
+
+
+def _forward(raw: object) -> int | None:
+    """The guest port the [[network.forward]] table RAW names, or None when
+    there is none.  The machine has one web listener, Desk's, so a
+    configuration forwards one port."""
+
+    if not isinstance(raw, list):
+        raise ConfigurationError("network.forward must be [[network.forward]] tables")
+    if not raw:
+        return None
+    if len(raw) > 1:
+        raise ConfigurationError(
+            "network.forward is given more than once: the machine has one web "
+            "listener, so a configuration forwards one port"
+        )
+    where = "network.forward[0]"
+    row = raw[0]
+    if not isinstance(row, dict):
+        raise ConfigurationError(f"{where} must be {_TYPE_NAMES[dict]}")
+    unknown = sorted(row.keys() - _TABLES["network.forward"].keys())
+    if unknown:
+        raise ConfigurationError("unknown key " + ", ".join(f"{where}.{key}" for key in unknown))
+    missing = [key for key in _REQUIRED["network.forward"] if key not in row]
+    if missing:
+        raise ConfigurationError("missing key " + ", ".join(f"{where}.{key}" for key in missing))
+    port = _typed(row["guest-port"], int, f"{where}.guest-port")
+    if not 1 <= port <= 65535:
+        raise ConfigurationError(f"{where}.guest-port must be 1 to 65535")
+    return port
 
 
 # A table header: [name] or [[name]], with a comment after it or none.
@@ -444,6 +489,9 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
     local_access = network.get("local-access", False)
     if local_access and not enabled:
         raise ConfigurationError("network.local-access needs network.enabled = true")
+    forward_port = _forward(network.get("forward", []))
+    if forward_port is not None and not enabled:
+        raise ConfigurationError("network.forward needs network.enabled = true")
 
     return Configuration(
         path=path,
@@ -464,6 +512,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         viewer=viewer,
         network=enabled,
         local_access=local_access,
+        forward_port=forward_port,
         desk=_desk(data.get("desk", {})),
     )
 
@@ -495,6 +544,7 @@ def summary(configuration: Configuration) -> dict[str, object]:
         "viewer": dict(configuration.viewer),
         "network": configuration.network,
         "local_access": configuration.local_access,
+        "forward_port": configuration.forward_port,
         "desk": {table: dict(keys) for table, keys in configuration.desk.items()},
     }
 
@@ -575,13 +625,45 @@ def folder_files(configuration: Configuration, volume: str | None = None) -> dic
     }
 
 
-def settings_values(configuration: Configuration) -> dict[str, dict[str, dict[str, object]]]:
+def settings_values(
+    configuration: Configuration, *, host_port: int | None = None
+) -> dict[str, dict[str, dict[str, object]]]:
     """The values CONFIGURATION gives Desk's system settings, local access
-    among them, by settings file and table."""
+    among them, by settings file and table.  With HOST_PORT, the port of the
+    host's 127.0.0.1 a run forwards to the configuration's forwarded port,
+    they open Desk's web listener on that port, for requests that name the
+    address a browser on the host reaches it at; without it, as when the
+    volumes are built, no listener opens, since only a run knows the
+    address."""
 
     tables = {f"desk.{table}": dict(keys) for table, keys in configuration.desk.items()}
     tables["desk.network"] = {"local-access": configuration.local_access}
+    if host_port is not None:
+        if configuration.forward_port is None:
+            raise ConfigurationError(
+                f"{configuration.path} forwards no port, so a run gives it no host port"
+            )
+        if not 1 <= host_port <= 65535:
+            raise ConfigurationError(f"a host port is 1 to 65535, not {host_port}")
+        tables["desk.web"] = {
+            "listen-port": configuration.forward_port,
+            "authority": f"{FORWARD_HOST}:{host_port}",
+        }
     return {DESK_SYSTEM_SETTINGS: tables}
+
+
+def write_settings(configuration: Configuration, target: Path, *,
+                   host_port: int | None = None) -> Path:
+    """Write the settings volume of CONFIGURATION's machine, whose boot
+    image is TARGET, as its build writes it, with HOST_PORT as
+    settings_values takes it: a run that forwards a port writes it before
+    the machine starts, once it has the port.  The volume is the host's to
+    write, since the machine never writes it."""
+
+    return image_build._build_settings_image(
+        image_spec(configuration), Path(target),
+        values=settings_values(configuration, host_port=host_port),
+    )
 
 
 def _digest(files: Mapping[str, bytes]) -> str:
@@ -626,8 +708,10 @@ def build(
     raises ConfigurationError with its reason.  BUILT_FROM, what the caller
     built from, such as its components' commits, goes into the manifest
     with the configuration's own digests.  A machine with its network on
-    brings the link up at boot.  A build for a JOURNEY composes the image a
-    journey drives (image_spec), and its manifest's built_from says so."""
+    brings the link up at boot.  The build opens no web listener, since the
+    address a run forwards it from is the run's to choose (write_settings).
+    A build for a JOURNEY composes the image a journey drives (image_spec),
+    and its manifest's built_from says so."""
 
     from .enroll import EnrollmentError
 
@@ -670,6 +754,7 @@ def build(
                 "network": {
                     "enabled": configuration.network,
                     "local_access": configuration.local_access,
+                    "forward_port": configuration.forward_port,
                 },
             },
         )

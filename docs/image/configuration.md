@@ -10,6 +10,7 @@ from:
 ```
 python3 -m toolchain.image check CONFIGURATION
 python3 -m toolchain.image build CONFIGURATION IMAGE [--fresh-user-volume] [--built-from FILE] [--journey]
+python3 -m toolchain.image settings CONFIGURATION IMAGE [--host-port PORT]
 python3 -m toolchain.image host
 ```
 
@@ -36,6 +37,15 @@ through the command (`local_testing/physical_desktop_acceptance.py
 --through-command --journey-build`) runs: the canonical journey on the
 Desktop, and Everyday's journey on Everyday (`--configuration everyday`,
 `local_testing/rich_terminal_everyday_journey.py`).
+
+`settings` writes the settings volume beside `IMAGE` again, as `build` writes
+it. A configuration that forwards its web listener's port is reached from
+this computer at a port of `127.0.0.1` that only a run knows, so its build
+opens no listener, and the run, which takes the port, writes the volume
+again with `--host-port PORT` before the machine starts: Desk's web
+listener then opens on the forwarded port for requests naming
+`127.0.0.1:PORT` (`[network]` below). The fantasy-engine command does that at
+every `run`.
 
 `host` says whether this computer has what a build needs from it: the
 e2fsprogs tools that make the ext4 volumes, from 1.47.0 on, each linked to
@@ -216,26 +226,47 @@ the server, and local access also reaches Desk's system settings as
 program on the machine can then reach services that expect only local
 callers.
 
+A `[[network.forward]]` table, which also needs `enabled`, opens the
+machine's web listener to this computer. Its one key, `guest-port`, from 1 to
+65535, is the port the listener takes on the machine:
+
+```toml
+[network]
+enabled = true
+
+[[network.forward]]
+guest-port = 80
+```
+
+The machine has one web listener, Desk's, so a configuration forwards one
+port. The file names no port of this computer: each run takes one of
+`127.0.0.1`, the only address a forward listens on, so that two machines
+never ask for the same one, and the fantasy-engine command keeps the one a
+configuration took for its later runs while nothing else holds it. The
+manifest carries the guest port for the server as `forward_port`, and the
+run writes Desk's `[desk.web]` from it: `listen-port`, the guest port, and
+`authority`, `127.0.0.1:PORT` with the port it took, which a browser on this
+computer names (`settings` above). Any program on this computer, another
+account's included, can then reach the listener, and the server and Desk
+both warn so at every start.
+
 `[desk.*]` tables set Desk's system settings, which the settings volume
 carries as `system.toml`. Each table and key must be one that Akashic's
 `tui/applets/desk/system.toml` holds, with a value of the same kind; the tool
 writes the file with these values in place of its own and keeps its comments.
-`[desk.network]` is set through `[network]` alone. `[desk.rich-terminal]`
-holds safe mode and the full refresh's times, `[desk.library]
-pack-size-bytes` the size in bytes the Library cuts its packs at, 0 for the
-size the Library picks itself, and `[desk.web]` the port of the machine's
-web listener, `listen-port`, 0 for none, with the `authority` a request's
-`Host` must name
+`[desk.network]` is set through `[network]` alone, and `[desk.web]`, the web
+listener's port and authority, through `[[network.forward]]`.
+`[desk.rich-terminal]` holds safe mode and the full refresh's times, and
+`[desk.library] pack-size-bytes` the size in bytes the Library cuts its packs
+at, 0 for the size the Library picks itself
 ([Desk's system settings](../rich-terminal/AKASHIC-RICH-TERMINAL.md#91-desks-system-settings)).
-No configuration Akashic ships sets a port; on the user-mode network the
-port is reachable from outside the machine only through a forward the host
-sets up.
 
 ## The session manifest
 
 The manifest beside the boot image holds what a server needs: each storage
 unit's image by file name, the machine's memory and cores, the backend
 (`simulator`), the rich terminal's policies, the title and description, the
-viewer's size, the network's two switches, and `built_from`: the caller's
+viewer's size, the network's two switches and its forwarded port, and
+`built_from`: the caller's
 facts with the configuration's path, the SHA-256 of its file, and a digest of
 its folders' files, their volumes, paths and contents (`folders_sha256`).

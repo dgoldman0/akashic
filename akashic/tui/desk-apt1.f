@@ -649,11 +649,13 @@ _A1D-PHASE-COLD _A1D-PHASE !
 
 \ Desk's system settings may ask for safe mode, so they are read before
 \ the first frame is built; they also set the full refresh's times.  While
-\ they let the machine reach this computer and its local network, Desk's
-\ first frame warns so, as it does when their Library pack size is not a
-\ whole number of bytes.  The composition gives the Library that size, and
-\ Desk how long input must be quiet before it settles the volumes and the
-\ port and authority of the machine's web listener.
+\ they open the machine's web listener, which is then reachable from
+\ outside the machine, or let the machine reach this computer and its
+\ local network, Desk's first frame warns so (DSET-START-WARNING), as it
+\ does when their Library pack size is not a whole number of bytes.  The
+\ composition gives the Library that size, and Desk how long input must be
+\ quiet before it settles the volumes and the port and authority of the
+\ machine's web listener.
 : _A1D-RUN-BODY  ( -- )
     DSET-APPLY
     DSET-PACK-SIZE-BYTES @ LIBRARY-PACK-SIZE-SETTING !
@@ -661,8 +663,10 @@ _A1D-PHASE-COLD _A1D-PHASE !
     DSET-WEB-PORT @ DSET-WEB-AUTHORITY DESK-WEB-SETTINGS!
     _A1D-SETUP
     DUP SCB-S-OK <> IF _A1D-STATUS-THROW THEN DROP
-    DSET-LOCAL-ACCESS @ IF
-        DSET-LOCAL-ACCESS-WARNING _A1D-WARNING-MS ASHELL-TOAST-WARNING
+    DSET-START-WARNING ?DUP IF
+        _A1D-WARNING-MS ASHELL-TOAST-WARNING
+    ELSE
+        DROP
     THEN
     DSET-PACK-SIZE-VALID @ 0= IF
         DSET-PACK-SIZE-WARNING _A1D-WARNING-MS ASHELL-TOAST-WARNING

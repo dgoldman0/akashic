@@ -640,7 +640,8 @@ The machine's web listener is the same kind of lifecycle service for
 inbound HTTP ([desk-web.md](desk-web.md)). When Desk's system settings name
 a port under `[desk.web]`, Desk opens it as it starts, after the external-I/O
 service, and a port it cannot open leaves Desk running without a listener
-and saying so. Each tick steps the listener while its connections move, up
+and saying so. While the settings open it, Desk's first frame warns that it
+is reachable from outside the machine, naming its authority. Each tick steps the listener while its connections move, up
 to eight times. A component the Practice lends it adds routes as its
 instance; before Desk frees a child's places it takes back the child's
 routes, so no request starts in a place the child no longer holds, and
