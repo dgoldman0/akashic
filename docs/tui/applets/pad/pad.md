@@ -379,9 +379,15 @@ Desk reviews a request for an operation that reaches outside the machine
 with the person before the destination's owner takes it (Desk's design
 document). When the owner takes the post, it names its delivery, and the tab
 follows it through `delivery.read` until it is delivered, uncertain or
-failed, and says which in the status row; when the person refuses it, the
-tab says it was not sent. Closing a tab with a request still in flight
-cancels the request, which frees itself when its holder completes it.
+failed, and says which in the status row: "posted", "sent; whether it
+arrived is not known", or "not posted" with the reason the owner gives, as
+in "not posted: @bob.example.com names no account". On the way, a state other
+than queued or sending the tab says in the owner's words, such as "looking
+up mentions" while Streams looks a post's handles up, keeping its own copy
+of them. When the person refuses the post, or the owner holds no delivery by
+the name it gave, as for a post dropped before it went out, the tab says it
+was not sent. Closing a tab with a request still in flight cancels the
+request, which frees itself when its holder completes it.
 
 A widget mode is noted for later: an applet could offer a mode another
 applet embeds, so that Pad's editor shows inside Streams beside the drafts it

@@ -10,8 +10,14 @@
 \ transport loses its response, so whether it arrived is not known; the
 \ same version sent again goes out once more with the same bytes and is
 \ delivered.  A third post's transport refuses before anything is sent.
-\ Sending a delivered version again answers its attempt and sends nothing.
-\ All capacities and polling bounds below are fixture-only caller choices,
+\ A post with a mention waits while its handle is looked up through
+\ com.atproto.identity.resolveHandle on a lent session, and is admitted
+\ with the DID; its first attempt is lost and its retry sends the same
+\ bytes, with no second lookup.  A handle that names no account, and a
+\ lookup with no answer in time, fail their posts naming the handle, and
+\ closing while a lookup is under way drops its post.  Sending a
+\ delivered version again answers its attempt and sends nothing.  All
+\ capacities and polling bounds below are fixture-only caller choices,
 \ never production instance limits.
 
 REQUIRE at-xrpc-auth-read-test.f
@@ -29,6 +35,7 @@ AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN 4096 + CONSTANT _ATBV-CAPTURE-CAPACITY
 1 CONSTANT _ATBV-PEER-SCRIPTED
 2 CONSTANT _ATBV-PEER-LOSS
 3 CONSTANT _ATBV-PEER-NO-SEND
+4 CONSTANT _ATBV-PEER-SILENT    \ takes the request and never answers
 
   0 CONSTANT _ATBVC-EPOCH
   8 CONSTANT _ATBVC-CALLS
@@ -147,21 +154,43 @@ VARIABLE _atbv-now
 VARIABLE _atbv-ticks
 VARIABLE _atbv-d
 VARIABLE _atbv-env-u
+VARIABLE _atbv-response-d
+VARIABLE _atbv-response-e
+VARIABLE _atbv-capture-d
+VARIABLE _atbv-capture-e
+VARIABLE _atbv-first-m
+VARIABLE _atbv-first-m-u
+VARIABLE _atbv-expected-l
+VARIABLE _atbv-expected-l-u
 
 RID-SIZE XBUF _atbv-feed-id
 RID-SIZE XBUF _atbv-feed-endpoint
 RID-SIZE XBUF _atbv-resource-a
 RID-SIZE XBUF _atbv-resource-b
 RID-SIZE XBUF _atbv-resource-c
+RID-SIZE XBUF _atbv-resource-d
+RID-SIZE XBUF _atbv-resource-e
+RID-SIZE XBUF _atbv-resource-f
+RID-SIZE XBUF _atbv-resource-g
+RID-SIZE XBUF _atbv-key-m
+RID-SIZE XBUF _atbv-key-u
+RID-SIZE XBUF _atbv-key-s
+RID-SIZE XBUF _atbv-key-c
+RID-SIZE XBUF _atbv-key-x
+RID-SIZE XBUF _atbv-attempt-m
 RID-SIZE XBUF _atbv-digest
 RID-SIZE XBUF _atbv-heard-digest
 RID-SIZE XBUF _atbv-attempt-a
 RID-SIZE XBUF _atbv-attempt-b
 RID-SIZE XBUF _atbv-attempt-c
-\ The envelope a post's attempt carries, read back from the outbox.
-AT-TEXT-POST-ENVELOPE-MAX XBUF _atbv-envelope
+\ The envelope a post's attempt carries, read back from the outbox: room
+\ for the fixture's posts, a text and a few mentions.
+AT-TEXT-POST-ENVELOPE-HEADER BSKY-TEXT-RECORD-TEXT-MAX + 1024 +
+    CONSTANT _ATBV-ENVELOPE-CAPACITY
+_ATBV-ENVELOPE-CAPACITY XBUF _atbv-envelope
 16 XBUF _atbv-tid-a
 16 XBUF _atbv-tid-b
+16 XBUF _atbv-tid-m
 ATURI-LENGTH-MAX XBUF _atbv-heard-uri
 AT-CID-TEXT-LENGTH XBUF _atbv-heard-cid
 _ATBVC-SIZE XBUF _atbv-clock-context
@@ -169,6 +198,8 @@ _ATBVT-SIZE XBUF _atbv-feed-context
 _ATBVT-SIZE XBUF _atbv-context-a
 _ATBVT-SIZE XBUF _atbv-context-b
 _ATBVT-SIZE XBUF _atbv-context-c
+_ATBVT-SIZE XBUF _atbv-context-d     \ the lookups' peer
+_ATBVT-SIZE XBUF _atbv-context-e     \ the post with a mention's peer
 
 XIO-OP-SIZE XBUF _atbv-feed-op
 VFS-OPS-SIZE XBUF _atbv-ops
@@ -178,6 +209,7 @@ ATAS-SIZE XBUF _atbv-account
 SPDEST-SIZE XBUF _atbv-dest
 
 CREATE _atbv-receipt 512 ALLOT
+CREATE _atbv-needle 256 ALLOT
 VARIABLE _atbv-receipt-u
 CREATE _atbv-crlf 13 C, 10 C,
 CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
@@ -266,6 +298,9 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
 
 : _atbv-recv  ( buffer capacity context -- count io-status )
     >R
+    R@ ATBVT.MODE @ _ATBV-PEER-SILENT = IF
+        2DROP R> DROP 0 NIO-S-OK EXIT
+    THEN
     R@ ATBVT.MODE @ _ATBV-PEER-LOSS = IF
         1 R@ ATBVT.LOSS-RECV-COUNT +!
         2DROP R> DROP 0 NIO-S-FAILED EXIT
@@ -728,16 +763,28 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _ATBV-EXPECTED-CAPACITY _atbv-expected-a _atxr-allocate
     _ATBV-EXPECTED-CAPACITY _atbv-expected-b _atxr-allocate
     _ATBV-CAPTURE-CAPACITY _atbv-first-b _atxr-allocate
+    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-d _atxr-allocate
+    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-e _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-capture-d _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-capture-e _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-first-m _atxr-allocate
+    AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN _atbv-expected-l _atxr-allocate
     _atbv-response-a _atbv-capture-a _atbv-context-a _atbv-init-context-for
     _atbv-response-b _atbv-capture-b _atbv-context-b _atbv-init-context-for
-    _atbv-response-c _atbv-capture-c _atbv-context-c _atbv-init-context-for ;
+    _atbv-response-c _atbv-capture-c _atbv-context-c _atbv-init-context-for
+    _atbv-response-d _atbv-capture-d _atbv-context-d _atbv-init-context-for
+    _atbv-response-e _atbv-capture-e _atbv-context-e _atbv-init-context-for ;
 
 : _atbv-init-ids  ( -- )
     _atbv-feed-id RID-SIZE 0x61 FILL
     _atbv-feed-endpoint RID-SIZE 0x62 FILL
     _atbv-resource-a RID-SIZE 0x71 FILL
     _atbv-resource-b RID-SIZE 0x72 FILL
-    _atbv-resource-c RID-SIZE 0x73 FILL ;
+    _atbv-resource-c RID-SIZE 0x73 FILL
+    _atbv-resource-d RID-SIZE 0x74 FILL
+    _atbv-resource-e RID-SIZE 0x75 FILL
+    _atbv-resource-f RID-SIZE 0x76 FILL
+    _atbv-resource-g RID-SIZE 0x77 FILL ;
 
 \ ---------------------------------------------------------------------
 \ Runtime stages
@@ -754,6 +801,14 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     1000 _atbv-now !
     _atxr-stack ;
 
+\ The destination, opened on the store's outbox.
+: _atbv-open-dest  ( -- )
+    _atbv-dest SPDEST-INIT
+    _atbv-feeds FEEDSRC-STORE@ FEEDSRC-S-OK _atxr-status
+    _atbv-account ['] _atbv-clock _atbv-clock-context ['] _atbv-record 0
+        _atbv-dest SPDEST-OPEN SPDEST-S-OK _atxr-status
+    _atbv-dest SPDEST-OPEN? _atxr-assert ;
+
 \ Streams' store, opened as Streams opens it, and the destination on it.
 : _ATBV-STORE  ( -- )
     _atbv-setup-vfs
@@ -762,11 +817,7 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     ['] _atbv-open-sheet 0 _atbv-account ATAS-INIT
     ['] _atbv-lend ['] _atbv-return ['] _atbv-handle ['] _atbv-did
         _atbv-account ATAS-LENDER!
-    _atbv-dest SPDEST-INIT
-    _atbv-feeds FEEDSRC-STORE@ FEEDSRC-S-OK _atxr-status
-    _atbv-account ['] _atbv-clock _atbv-clock-context ['] _atbv-record 0
-        _atbv-dest SPDEST-OPEN SPDEST-S-OK _atxr-status
-    _atbv-dest SPDEST-OPEN? _atxr-assert
+    _atbv-open-dest
     _atxr-stack ;
 
 : _atbv-drive-feed  ( -- )
@@ -823,16 +874,29 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-dest SPDEST-DELIVERY@ SPDEST-S-OK _atxr-status ;
 
 : _atbv-env-sink  ( offset payload-a payload-u context -- status )
-    DROP ROT _atbv-envelope + SWAP MOVE PERSIST-S-OK ;
+    DROP
+    2 PICK OVER + _ATBV-ENVELOPE-CAPACITY U> IF
+        2DROP DROP PERSIST-S-CORRUPT EXIT
+    THEN
+    2 PICK OVER + _atbv-env-u @ MAX _atbv-env-u !
+    ROT _atbv-envelope + SWAP MOVE PERSIST-S-OK ;
 
-\ The envelope attempt ID carries, from the outbox; its record key into
-\ TID.
+\ The envelope attempt ID carries, from the outbox, at _atbv-envelope in
+\ _atbv-env-u bytes; its record key into TID.
 : _atbv-envelope@  ( id tid -- )
-    >R
+    >R 0 _atbv-env-u !
     ['] _atbv-env-sink 0 _atbv-feeds FEEDSRC-STORE@
     FEEDSRC-S-OK _atxr-status DROP STREAMS-SPOOL-PAYLOAD-STREAM
     STREAMS-SPOOL-S-OK _atxr-status
-    _atbv-envelope AT-TEXT-POST-ENVELOPE-HEADER TID-LENGTH - + R> TID-LENGTH MOVE ;
+    _atbv-envelope _atbv-env-u @ AT-TEXT-POST-ENVELOPE-PARTS
+    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
+    2DROP 2DROP NIP R> TID-LENGTH MOVE ;
+
+\ The mention list of the envelope _atbv-envelope@ read last.
+: _atbv-envelope-dids  ( -- dids-a dids-u )
+    _atbv-envelope _atbv-env-u @ AT-TEXT-POST-ENVELOPE-PARTS
+    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
+    2DROP 2SWAP 2DROP ;
 
 \ One tick starts the oldest queued post.
 : _atbv-start  ( -- )
@@ -970,6 +1034,277 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-context-c ATBVT.CAPTURE-U @ 0= _atxr-assert
     _atxr-stack ;
 
+\ ---------------------------------------------------------------------
+\ Posts with mentions: each handle looked up before the outbox
+\ ---------------------------------------------------------------------
+
+: _atbv-did-b$  ( -- address length ) S" did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" ;
+\ A mention beside a link and a tag.
+: _atbv-text-m$  ( -- address length )
+    S" Thanks @bob.example.com for https://example.test/a #fixtures" ;
+: _atbv-text-u$  ( -- address length ) S" Hello @nobody.example.com" ;
+: _atbv-text-s$  ( -- address length ) S" Hello @carol.example.com" ;
+: _atbv-text-c$  ( -- address length ) S" Hello @dave.example.com" ;
+
+VARIABLE _atbv-lends-0
+
+\ Post TEXT as the version REVISION of RESOURCE; the post's key into KEY.
+: _atbv-post-key  ( text-a text-u resource revision key -- status )
+    >R >R >R
+    2DUP _atbv-digest SHA3-256-HASH
+    R> R> _atbv-digest _atbv-now @ _atbv-dest SPDEST-SEND
+    _atbv-dest SPDEST-KEY R> RID-COPY ;
+
+\ How the post under KEY goes.
+: _atbv-post@  ( key -- d )
+    _atbv-dest SPDEST-POST@ SPDEST-S-OK _atxr-status ;
+
+\ Tick the destination N times.
+: _atbv-tick-n  ( n -- )
+    BEGIN DUP WHILE
+        1 _atbv-now +! _atbv-now @ _atbv-dest SPDEST-TICK DROP 1-
+    REPEAT DROP ;
+
+\ Tick the destination until the post under KEY is no longer looked up.
+: _atbv-look  ( key -- d )
+    0 _atbv-ticks !
+    BEGIN
+        1 _atbv-now +!
+        _atbv-now @ _atbv-dest SPDEST-TICK DROP
+        1 _atbv-ticks +!
+        DUP _atbv-post@ DUP _atbv-d !
+        SPDEST-D-LOOKING <>
+        _atbv-ticks @ _ATBV-POLL-LIMIT U< 0= OR
+    UNTIL
+    DROP
+    _atbv-ticks @ _ATBV-POLL-LIMIT U< _atxr-assert
+    _atbv-d @ ;
+
+\ The lookups' peer answers BODY with STATUS.
+: _atbv-lookup-answer  ( status-a status-u body-a body-u -- )
+    _atbv-context-d _atbv-build-context !
+    _ATBV-PEER-SCRIPTED _atbv-context-d _atbv-peer-reset
+    2>R S" pds-lookup" 2R> _atbv-append-http ;
+
+\ The PDS's answers, in the receipt buffer: bob's DID, and the error for a
+\ handle that names no account.
+: _atbv-did-body  ( -- address length )
+    _atbv-receipt 512 0 FILL 0 _atbv-receipt-u !
+    123 _atbv-receipt-c!
+    S" did" _atbv-receipt-key _atbv-did-b$ _atbv-receipt-string
+    125 _atbv-receipt-c!
+    _atbv-receipt _atbv-receipt-u @ ;
+
+: _atbv-unknown-body  ( -- address length )
+    _atbv-receipt 512 0 FILL 0 _atbv-receipt-u !
+    123 _atbv-receipt-c!
+    S" error" _atbv-receipt-key S" InvalidRequest" _atbv-receipt-string
+    44 _atbv-receipt-c!
+    S" message" _atbv-receipt-key
+    S" Unable to resolve handle" _atbv-receipt-string
+    125 _atbv-receipt-c!
+    _atbv-receipt _atbv-receipt-u @ ;
+
+\ The request the lookup of bob.example.com sends.
+: _atbv-build-lookup-expected  ( -- )
+    _atbv-expected-l @ _atbv-expected-target !
+    AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN _atbv-expected-cap !
+    _atbv-expected-target @ _atbv-expected-cap @ 0 FILL
+    0 _atbv-expected-u !
+    S" GET /xrpc/com.atproto.identity.resolveHandle?handle=bob.example.com"
+        _atbv-expected+
+    S"  HTTP/1.1" _atbv-expected+ _atbv-crlf 2 _atbv-expected+
+    S" Host: pds.example" _atbv-expected+ _atbv-crlf 2 _atbv-expected+
+    S" Accept: application/json" _atbv-expected+
+    _atbv-crlf 2 _atbv-expected+
+    S" Authorization: DPoP access-vertical" _atbv-expected+
+    _atbv-crlf 2 _atbv-expected+
+    S" DPoP: deterministic-dpop-proof" _atbv-expected+
+    _atbv-crlf 2 _atbv-expected+
+    S" Accept-Encoding: gzip" _atbv-expected+
+    _atbv-crlf 2 _atbv-expected+
+    S" User-Agent: akashic-atproto/1" _atbv-expected+
+    _atbv-crlf 2 _atbv-expected+
+    S" Connection: close" _atbv-expected+
+    _atbv-crlf 2 _atbv-expected+ _atbv-crlf 2 _atbv-expected+
+    _atbv-expected-u @ _atbv-expected-l-u ! ;
+
+\ What a record must hold, built in the needle buffer.
+: _atbv-needle-begin  ( -- )
+    _atbv-needle _atbv-expected-target ! 256 _atbv-expected-cap !
+    _atbv-needle 256 0 FILL 0 _atbv-expected-u ! ;
+: _atbv-needle$  ( -- address length ) _atbv-needle _atbv-expected-u @ ;
+
+\ The facet of the mention of bob, at bytes 7 to 23, naming his DID.
+: _atbv-mention-needle  ( -- address length )
+    _atbv-needle-begin
+    123 _atbv-expected-c! S" index" _atbv-expected-key 123 _atbv-expected-c!
+    S" byteStart" _atbv-expected-key S" 7" _atbv-expected+
+    44 _atbv-expected-c!
+    S" byteEnd" _atbv-expected-key S" 23" _atbv-expected+
+    125 _atbv-expected-c! 44 _atbv-expected-c!
+    S" features" _atbv-expected-key 91 _atbv-expected-c! 123 _atbv-expected-c!
+    S" $type" _atbv-expected-key
+    S" app.bsky.richtext.facet#mention" _atbv-expected-string
+    44 _atbv-expected-c! S" did" _atbv-expected-key
+    _atbv-did-b$ _atbv-expected-string
+    125 _atbv-expected-c! 93 _atbv-expected-c! 125 _atbv-expected-c!
+    _atbv-needle$ ;
+
+: _atbv-link-needle  ( -- address length )
+    _atbv-needle-begin
+    S" $type" _atbv-expected-key
+    S" app.bsky.richtext.facet#link" _atbv-expected-string
+    44 _atbv-expected-c! S" uri" _atbv-expected-key
+    S" https://example.test/a" _atbv-expected-string
+    _atbv-needle$ ;
+
+: _atbv-tag-needle  ( -- address length )
+    _atbv-needle-begin
+    S" $type" _atbv-expected-key
+    S" app.bsky.richtext.facet#tag" _atbv-expected-string
+    44 _atbv-expected-c! S" tag" _atbv-expected-key
+    S" fixtures" _atbv-expected-string
+    _atbv-needle$ ;
+
+\ A post with a mention waits while its handle is looked up, on a session
+\ the account lends, at the PDS that session names, and nothing is sent;
+\ once the lookup answers, the outbox admits its envelope, with the DID.
+: _ATBV-MENTION  ( -- )
+    _atbv-lends @ _atbv-lends-0 !
+    S" HTTP/1.1 200 OK" _atbv-did-body _atbv-lookup-answer
+    _atbv-context-d _atbv-peer !
+    _atbv-text-m$ _atbv-resource-d 1 _atbv-key-m _atbv-post-key
+        SPDEST-S-OK _atxr-status
+    _atbv-key-m _atbv-post@ SPDEST-D-LOOKING _atxr-status
+    _atbv-lends @ _atbv-lends-0 @ = _atxr-assert
+    _atbv-key-m _atbv-look SPDEST-D-QUEUED _atxr-status
+    \ One lookup, over a session lent and given back.
+    _atbv-lends @ _atbv-lends-0 @ 1+ = _atxr-assert
+    _atbv-lends @ _atbv-returns @ = _atxr-assert
+    _atbv-context-d ATBVT.CLOSE-COUNT @ 1 = _atxr-assert
+    _atbv-build-lookup-expected
+    _atbv-context-d ATBVT.REQUEST1-U @ _atbv-expected-l-u @ = _atxr-assert
+    _atbv-context-d ATBVT.CAPTURE-A @ _atbv-context-d ATBVT.REQUEST1-U @
+        _atbv-expected-l @ _atbv-expected-l-u @ COMPARE 0= _atxr-assert
+    \ The envelope names the DID, two little-endian bytes of its length
+    \ first.
+    _atbv-dest SPDEST-FOUND _atbv-attempt-m RID-COPY
+    _atbv-attempt-m _atbv-tid-m _atbv-envelope@
+    _atbv-tid-m TID-LENGTH TID-VALID? _atxr-assert
+    _atbv-envelope-dids
+    DUP _atbv-did-b$ NIP 2 + = _atxr-assert
+    OVER C@ _atbv-did-b$ NIP = _atxr-assert
+    OVER 1+ C@ 0= _atxr-assert
+    DROP 2 + _atbv-did-b$ NIP _atbv-did-b$ COMPARE 0= _atxr-assert
+    _atbv-dest SPDEST-IDLE? _atxr-assert
+    _atxr-stack ;
+
+\ Its first attempt goes out and loses its response.
+: _ATBV-MENTION-START  ( -- )
+    _ATBV-PEER-LOSS _atbv-context-e _atbv-peer-reset
+    _atbv-context-e _atbv-peer !
+    _atbv-start
+    _atbv-key-m _atbv-post@ SPDEST-D-SENDING _atxr-status
+    _atxr-stack ;
+
+\ Whether it arrived is not known.  The record it sent has the mention's
+\ facet, naming the DID, beside the link's and the tag's.
+: _ATBV-MENTION-LOST  ( -- )
+    _atbv-drive
+    _atbv-key-m _atbv-post@ SPDEST-D-UNCERTAIN _atxr-status
+    _atbv-context-e ATBVT.LOSS-RECV-COUNT @ 1 = _atxr-assert
+    _atbv-context-e ATBVT.CAPTURE-A @ _atbv-request-a !
+    _atbv-context-e ATBVT.CAPTURE-U @ _atbv-request-u !
+    S" POST /xrpc/com.atproto.repo.createRecord HTTP/1.1"
+        _atbv-request-contains? _atxr-assert
+    _atbv-text-m$ _atbv-request-contains? _atxr-assert
+    _atbv-tid-m TID-LENGTH _atbv-request-contains? _atxr-assert
+    _atbv-mention-needle _atbv-request-contains? _atxr-assert
+    _atbv-link-needle _atbv-request-contains? _atxr-assert
+    _atbv-tag-needle _atbv-request-contains? _atxr-assert
+    _atbv-context-e ATBVT.CAPTURE-A @ _atbv-first-m @
+        _atbv-context-e ATBVT.CAPTURE-U @ DUP _atbv-first-m-u ! MOVE
+    _atxr-stack ;
+
+\ The same version sent again goes out once more, its DIDs from the
+\ outbox, with no second lookup.
+: _ATBV-MENTION-RETRY  ( -- )
+    _atbv-tid-m _atbv-context-e _atbv-build-post-response
+    _atbv-text-m$ _atbv-resource-d 1 _atbv-key-x _atbv-post-key
+        SPDEST-S-OK _atxr-status
+    _atbv-key-x _atbv-key-m RID= _atxr-assert
+    _atbv-key-m _atbv-post@ SPDEST-D-QUEUED _atxr-status
+    _atbv-dest SPDEST-FOUND _atbv-attempt-m RID= _atxr-assert
+    _atbv-start
+    _atxr-stack ;
+
+: _ATBV-MENTION-RETRIED  ( -- )
+    _atbv-drive
+    _atbv-key-m _atbv-post@ SPDEST-D-DELIVERED _atxr-status
+    _atbv-heard-outcome @ SPDEST-D-DELIVERED = _atxr-assert
+    _atbv-context-e ATBVT.CAPTURE-U @ _atbv-first-m-u @ = _atxr-assert
+    _atbv-context-e ATBVT.CAPTURE-A @ _atbv-first-m-u @
+        _atbv-first-m @ _atbv-first-m-u @ COMPARE 0= _atxr-assert
+    _atbv-context-d ATBVT.OPEN-COUNT @ 1 = _atxr-assert
+    _atbv-lends @ _atbv-returns @ = _atxr-assert
+    _atxr-stack ;
+
+\ A handle the PDS says names no account fails its post before the outbox,
+\ naming the handle; nothing is admitted, nothing posted.
+: _ATBV-MENTION-UNKNOWN  ( -- )
+    S" HTTP/1.1 400 Bad Request" _atbv-unknown-body _atbv-lookup-answer
+    _atbv-context-d _atbv-peer !
+    _atbv-text-u$ _atbv-resource-e 1 _atbv-key-u _atbv-post-key
+        SPDEST-S-OK _atxr-status
+    _atbv-key-u _atbv-look SPDEST-D-FAILED _atxr-status
+    _atbv-dest SPDEST-WHY SPDEST-WHY-UNKNOWN = _atxr-assert
+    _atbv-dest SPDEST-UNRESOLVED$ S" @nobody.example.com" COMPARE 0= _atxr-assert
+    _atbv-context-d ATBVT.CAPTURE-A @ _atbv-context-d ATBVT.CAPTURE-U @
+        S" handle=nobody.example.com HTTP" _atxr-contains? _atxr-assert
+    _atbv-lends @ _atbv-returns @ = _atxr-assert
+    _atbv-dest SPDEST-IDLE? _atxr-assert
+    _atxr-stack ;
+
+\ A lookup with no answer in the time a post's exchange has is cancelled,
+\ its session given back, and its post fails naming the handle.
+: _ATBV-MENTION-SILENT  ( -- )
+    _ATBV-PEER-SILENT _atbv-context-d _atbv-peer-reset
+    _atbv-context-d _atbv-peer !
+    _atbv-text-s$ _atbv-resource-f 1 _atbv-key-s _atbv-post-key
+        SPDEST-S-OK _atxr-status
+    4 _atbv-tick-n
+    _atbv-key-s _atbv-post@ SPDEST-D-LOOKING _atxr-status
+    _atbv-context-d ATBVT.CAPTURE-U @ 0> _atxr-assert
+    _atbv-lends @ _atbv-returns @ 1+ = _atxr-assert
+    _atbv-now @ _SPD-OPERATION-MS + _atbv-now !
+    _atbv-key-s _atbv-look SPDEST-D-FAILED _atxr-status
+    _atbv-dest SPDEST-WHY SPDEST-WHY-NO-ANSWER = _atxr-assert
+    _atbv-dest SPDEST-UNRESOLVED$ S" @carol.example.com" COMPARE 0= _atxr-assert
+    _atbv-lends @ _atbv-returns @ = _atxr-assert
+    _atxr-stack ;
+
+\ Streams closing while a lookup is under way: the lookup is cancelled,
+\ its session given back, and its post dropped.  Opened again, the
+\ destination holds none of the posts that never reached the outbox, and
+\ the outbox still holds the one it delivered.
+: _ATBV-MENTION-CLOSE  ( -- )
+    _ATBV-PEER-SILENT _atbv-context-d _atbv-peer-reset
+    _atbv-context-d _atbv-peer !
+    _atbv-text-c$ _atbv-resource-g 1 _atbv-key-c _atbv-post-key
+        SPDEST-S-OK _atxr-status
+    2 _atbv-tick-n
+    _atbv-key-c _atbv-post@ SPDEST-D-LOOKING _atxr-status
+    _atbv-lends @ _atbv-returns @ 1+ = _atxr-assert
+    _atbv-now @ _atbv-dest SPDEST-CLOSE SPDEST-S-OK _atxr-status
+    _atbv-lends @ _atbv-returns @ = _atxr-assert
+    _atbv-open-dest
+    _atbv-key-c _atbv-dest SPDEST-POST@ SPDEST-S-NOT-FOUND _atxr-status DROP
+    _atbv-key-u _atbv-dest SPDEST-POST@ SPDEST-S-NOT-FOUND _atxr-status DROP
+    _atbv-key-s _atbv-dest SPDEST-POST@ SPDEST-S-NOT-FOUND _atxr-status DROP
+    _atbv-key-m _atbv-post@ SPDEST-D-DELIVERED _atxr-status
+    _atxr-stack ;
+
 \ A delivered version sent again answers its attempt and sends nothing.
 : _ATBV-REPLAY  ( -- )
     _atbv-lends @
@@ -981,7 +1316,7 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-lends @ = _atxr-assert
     \ The recorder hears of a finished post again on asking.
     _atbv-attempt-a _atbv-dest SPDEST-RECORD SPDEST-S-OK _atxr-status
-    _atbv-heard @ 4 = _atxr-assert
+    _atbv-heard @ 6 = _atxr-assert
     _atbv-heard-outcome @ SPDEST-D-DELIVERED = _atxr-assert
     \ A text that is not the version's is refused.
     _atbv-text-a$ _atbv-resource-a 3 _atbv-digest _atbv-now @ _atbv-dest
@@ -1032,6 +1367,18 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-capture-b @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
     _atbv-capture-c @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
     _atbv-first-b @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
+    _atbv-response-d @ ?DUP IF _ATBV-WIRE-RESPONSE-CAPACITY 0 FILL THEN
+    _atbv-response-e @ ?DUP IF _ATBV-WIRE-RESPONSE-CAPACITY 0 FILL THEN
+    _atbv-capture-d @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
+    _atbv-capture-e @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
+    _atbv-first-m @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
+    _atbv-expected-l @ ?DUP IF AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN 0 FILL THEN
+    _atbv-expected-l _atxr-free
+    _atbv-first-m _atxr-free
+    _atbv-capture-e _atxr-free
+    _atbv-capture-d _atxr-free
+    _atbv-response-e _atxr-free
+    _atbv-response-d _atxr-free
     _atbv-first-b _atxr-free
     _atbv-expected-b _atxr-free
     _atbv-expected-a _atxr-free
@@ -1044,7 +1391,9 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-feed-context _ATBVT-SIZE 0 FILL
     _atbv-context-a _ATBVT-SIZE 0 FILL
     _atbv-context-b _ATBVT-SIZE 0 FILL
-    _atbv-context-c _ATBVT-SIZE 0 FILL ;
+    _atbv-context-c _ATBVT-SIZE 0 FILL
+    _atbv-context-d _ATBVT-SIZE 0 FILL
+    _atbv-context-e _ATBVT-SIZE 0 FILL ;
 
 : _ATBV-RELEASE-GRAPHS  ( -- )
     _atbv-release-feed
@@ -1055,7 +1404,8 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-feed-op XIO-OP-SIZE 0 FILL
     _atbv-feed-id RID-CLEAR
     _atbv-feed-endpoint RID-CLEAR
-    _atbv-envelope AT-TEXT-POST-ENVELOPE-MAX 0 FILL
+    _atbv-envelope _ATBV-ENVELOPE-CAPACITY 0 FILL
+    _atbv-needle 256 0 FILL
     _atbv-receipt 512 0 FILL
     0 _atbv-receipt-u ! ;
 

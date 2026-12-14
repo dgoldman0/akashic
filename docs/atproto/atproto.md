@@ -26,6 +26,7 @@ REQUIRE tid.f      \ caller-owned TID clocks, validation, comparison
 REQUIRE bluesky-text-record.f \ exact caller-owned app.bsky.feed.post record
 REQUIRE xrpc.f     \ caller-owned authenticated XRPC request construction
 REQUIRE create-record.f \ exact authenticated createRecord operation
+REQUIRE resolve-handle.f \ a handle's DID, asked of the account's PDS
 REQUIRE feed-model.f \ owned app.bsky timeline response model
 REQUIRE public-author-feed.f \ bounded cooperative public-feed provider
 ```
@@ -38,7 +39,7 @@ REQUIRE public-author-feed.f \ bounded cooperative public-feed provider
 `akashic-at-oauth-deployment` /
 `akashic-at-oauth-grant` /
 `akashic-bsky-text-rec` / `akashic-xrpc` / `akashic-at-crec-codec` /
-`akashic-at-create-rec` /
+`akashic-at-create-rec` / `akashic-at-resolve-handle` /
 `akashic-atproto-feed-model` /
 `akashic-atp-pubfeed` — safe to include multiple times.
 
@@ -62,6 +63,7 @@ REQUIRE public-author-feed.f \ bounded cooperative public-feed provider
 - [Bluesky text record](bluesky-text-record.md)
 - [Authenticated XRPC — xrpc.f](#authenticated-xrpc--xrpcf)
 - [Exact createRecord operation](create-record.md)
+- [Handle lookup on the account's PDS](resolve-handle.md)
 - [Feed Model — feed-model.f](#feed-model--feed-modelf)
 - [Session and repository ownership](#session-and-repository-ownership)
 - [Quick Reference](#quick-reference)
@@ -357,14 +359,17 @@ The state-free text-record adapter encodes exactly one
 `app.bsky.feed.post` object with deterministic member order:
 
 ```json
-{"$type":"app.bsky.feed.post","text":"...","createdAt":"..."}
+{"$type":"app.bsky.feed.post","text":"...","facets":[...],"createdAt":"..."}
 ```
 
 It admits at most 3,000 raw UTF-8 bytes, uses the shared JSON writer for all
 escaping, and formats caller-injected Unix epoch milliseconds as whole-second
-UTC RFC3339. A fixed caller-owned staging workspace preserves the destination
-on every failure, including unexpected subordinate writer failures. It owns no
-clock, credentials, transport, schema registry, or persistence. See the
+UTC RFC3339. The text's links, mentions and tags become rich-text facets;
+each mention names the DID its caller looked up, from a mention list the
+caller passes, and a mention without its DID refuses the record. It measures
+and checks the destination before it writes a byte, so a refusal leaves the
+destination as it was. It owns no clock, credentials, transport, schema
+registry, or persistence. See the
 [complete encoder contract](bluesky-text-record.md).
 
 ---
@@ -501,12 +506,24 @@ API is preserved in parallel.
 | Word | Stack | Purpose |
 |---|---|---|
 | `BSKY-TEXT-RECORD-TEXT-MAX` | `( -- 3000 )` | Protocol raw-text byte ceiling |
-| `BSKY-TEXT-RECORD-BODY-MAX` | `( -- 18075 )` | Worst-case escaped record size |
-| `BSKY-TEXT-RECORD-WORKSPACE-SIZE` | `( -- 18176 )` | Aligned caller staging workspace |
+| `BSKY-TEXT-RECORD-MAX` | `( text-u -- bytes )` | Longest record a text of a length makes |
+| `BSKY-TEXT-RECORD-MENTIONS-MAX` | `( dids-u -- bytes )` | Most a mention list of a length adds |
+| `BSKY-TEXT-RECORD-WORKSPACE-SIZE` | `( -- 184 )` | Aligned caller workspace |
 | `BSKY-TEXT-RECORD-STATUS-VALID?` | `( status -- flag )` | Admit the status vocabulary |
-| `BSKY-TEXT-RECORD-MEASURE` | `( text-a text-u -- written status )` | Measure exact encoded bytes |
+| `BSKY-TEXT-RECORD-MEASURE` | `( text-a text-u dids-a dids-u workspace -- written status )` | Measure exact encoded bytes |
+| `BSKY-TEXT-RECORD-MENTION` | `( from text-a text-u workspace -- start end true \| false )` | The next mention a caller looks up |
 | `BSKY-TEXT-RECORD-WORKSPACE-CLEAR` | `( workspace -- status )` | Wipe a qualified workspace |
-| `BSKY-TEXT-RECORD-ENCODE` | `( epoch-ms text-a text-u destination capacity workspace -- written status )` | Publish an exact record |
+| `BSKY-TEXT-RECORD-ENCODE` | `( epoch-ms text-a text-u dids-a dids-u destination capacity workspace -- written status )` | Publish an exact record |
+
+### resolve-handle.f
+
+| Word | Stack | Purpose |
+|---|---|---|
+| `AT-RESOLVE-HANDLE-INIT` | `( exchange owner -- status )` | Prepare an owner over a bound exchange |
+| `AT-RESOLVE-HANDLE-PREPARE` | `( iat handle-a handle-u owner -- status )` | Prepare one handle's lookup |
+| `AT-RESOLVE-HANDLE-XIO-START` / `-POLL` | `( operation owner -- step-status )` | Run the lookup |
+| `AT-RESOLVE-HANDLE-XIO-CANCEL` / `-WIPE` | `( operation owner -- )` | Cancel it; ready the owner for the next |
+| `AT-RESOLVE-HANDLE-RESULT@` | `( owner -- did-a did-u outcome )` | Resolved with the DID, unknown, or failed |
 
 ### create-record-codec.f
 
@@ -636,7 +653,11 @@ state belongs to the response/connector owner rather than XRPC globals.
 - **tid.f** — requires caller-span and memory-span qualification; trusted Unix
   epoch milliseconds are injected by the caller.
 - **bluesky-text-record.f** — composes caller-span, memory-span, the checked
-  buffer/JSON writers, UTF-8 validation, and the checked UTC formatter.
+  buffer/JSON writers, UTF-8 validation, the checked UTC formatter, and the
+  handle and DID syntax for mentions.
+- **resolve-handle.f** — composes the authenticated XRPC exchange, the HTTP
+  target parser, external I/O, the JSON reader, and the handle and DID
+  syntax.
 - **xrpc.f** — composes caller-owned HTTP target/request, AT OAuth
   client/profile policy, generic durable OAuth session, credential vault, and
   vault-backed P-256 DPoP proof owners.

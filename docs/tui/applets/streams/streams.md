@@ -201,7 +201,7 @@ structure.
 | `streams.search.local` | string, at most 96 bytes | query map with ordered resource list | Observe |
 | `streams.feed.refresh` | actor string | `{actor, accepted, request_generation, state}` | External |
 | `streams.destination.send` | `{destination, resource, domain_revision, content_digest, content}` | `{delivery}`, the post's identity locator | External + Persist |
-| `streams.delivery.read` | a delivery's identity locator | `{state}` | Observe |
+| `streams.delivery.read` | a delivery's identity locator | `{state, reason?, unresolved?}` | Observe |
 
 Streams' owner declares two intents: `resource.send`, answered by
 `streams.destination.send`, and `delivery.read`, answered by
@@ -338,12 +338,26 @@ person's own approved request alone (`CBUS-S-DENIED` for any other principal,
 `CBUS-S-NEEDS-APPROVAL` before the review), for its own destination where the
 Practice binds it (`CBUS-S-DENIED` otherwise, for the preview too), and the
 destination holds the text to its profile and to the version's digest before
-the outbox admits it. The answer names the post's attempt as an identity
-locator of `org.akashic.streams`; Pad follows it through `delivery.read`,
-which answers `queued`, `sending`, `delivered`, `uncertain` or `failed`.
-Sending the same version again answers the same attempt, and queues it again,
-with the same bytes, when it failed before any effect or its outcome is not
-known.
+the outbox admits it. The answer names the post by its key, the version's
+for the account, as an identity locator of `org.akashic.streams`; Pad
+follows it through `delivery.read`, which answers `queued`, `sending`,
+`delivered`, `uncertain` or `failed`. Sending the same version again answers
+the same attempt, and queues it again, with the same bytes, when it failed
+before any effect or its outcome is not known.
+
+A post with a mention first waits in Streams while the destination looks its
+handles up on the account's PDS, before it reaches the outbox, and
+`delivery.read` answers `looking up mentions`. A handle that names no
+account, or a lookup with no answer in time, fails the post before anything
+is sent: `delivery.read` answers `failed` with a `reason` that names the
+handle, such as "@bob.example.com names no account" or "no answer for
+@bob.example.com", and `unresolved`, the handle itself; a post Streams could
+not keep fails with the reason "Streams could not keep it". Until its
+lookups end, such a post is not durable: closing Streams drops it, nothing of
+it has left the machine, and `delivery.read` then holds no such post
+(`CBUS-S-NOT-FOUND`), which Pad says as not sent. The longest answer,
+naming the longest handle in its reason and as unresolved, is 571 bytes of
+compact JSON, the bound `delivery.read` declares.
 
 A post that was delivered, or whose arrival is not known, is recorded on its
 document. Streams asks Library for `library.document.record-delivery` with

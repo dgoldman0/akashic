@@ -3558,7 +3558,9 @@ CREATE _STM-POST-TEXT-SCHEMA CS-SIZE ALLOT
 CREATE _STM-SENT-SCHEMA CS-SIZE ALLOT
 CREATE _STM-SENT-FIELDS CS-FIELD-SIZE ALLOT
 CREATE _STM-DELIVERY-SCHEMA CS-SIZE ALLOT
-CREATE _STM-DELIVERY-FIELDS CS-FIELD-SIZE ALLOT
+CREATE _STM-DELIVERY-FIELDS CS-FIELD-SIZE 3 * ALLOT
+CREATE _STM-REASON-SCHEMA CS-SIZE ALLOT
+CREATE _STM-UNRESOLVED-SCHEMA CS-SIZE ALLOT
 CREATE _STM-REFRESH-ACK-SCHEMA CS-SIZE ALLOT
 CREATE _STM-REFRESH-ACK-FIELDS 4 CS-FIELD-SIZE * ALLOT
 \ Text whose length the store or the feed sets, and any whole number.
@@ -4489,7 +4491,9 @@ CREATE _STM-CC-ID RID-SIZE ALLOT
 \ --- Posting ---
 
 CREATE _STM-CAP-DIGEST RID-SIZE ALLOT
-\ "Post to Bluesky as @" and the longest handle.
+\ A line built for an answer: "Post to Bluesky as @" and the longest
+\ handle, for the review, or why a post failed, naming the longest
+\ handle ("@" and " names no account").
 20 AT-HANDLE-LENGTH-MAX + CONSTANT _STM-ACTION-CAP
 CREATE _STM-ACTION-BUF _STM-ACTION-CAP ALLOT
 VARIABLE _STM-ACTION-U
@@ -4546,7 +4550,7 @@ VARIABLE _STM-ACTION-U
     _STM-CV-BEGIN
     1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
     S" delivery" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
-        >R _STM-OWNER$ _STM-POSTS SPDEST-ATTEMPT R> _STA-QLOC!
+        >R _STM-OWNER$ _STM-POSTS SPDEST-KEY R> _STA-QLOC!
         ?DUP IF _STM-CV-FAIL! THEN
     THEN
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
@@ -4586,12 +4590,41 @@ VARIABLE _STM-ACTION-U
         SPDEST-D-SENDING OF S" sending" ENDOF
         SPDEST-D-DELIVERED OF S" delivered" ENDOF
         SPDEST-D-UNCERTAIN OF S" uncertain" ENDOF
+        SPDEST-D-LOOKING OF S" looking up mentions" ENDOF
         >R S" failed" R>
     ENDCASE ;
 
-\ delivery.read: how a post Streams named in its delivery goes.  A
-\ finished post's delivery goes to Library again, which keeps the first,
-\ so a record cut short reaches the document when the post is followed.
+\ A u joins the line being built, within its room.
+: _STM-LINE+  ( a u -- )
+    _STM-ACTION-CAP _STM-ACTION-U @ - MIN 0 MAX
+    TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE _STM-ACTION-U +! ;
+
+\ Why the post the destination read last failed before the outbox: the
+\ handle that names no account, or had no answer, or that Streams could
+\ not keep it.
+: _STM-FAILED-REASON$  ( -- a u )
+    0 _STM-ACTION-U !
+    _STM-POSTS SPDEST-WHY CASE
+        SPDEST-WHY-UNKNOWN OF
+            _STM-POSTS SPDEST-UNRESOLVED$ _STM-LINE+
+            S"  names no account" _STM-LINE+
+        ENDOF
+        SPDEST-WHY-NO-ANSWER OF
+            S" no answer for " _STM-LINE+
+            _STM-POSTS SPDEST-UNRESOLVED$ _STM-LINE+
+        ENDOF
+        >R S" Streams could not keep it" _STM-LINE+ R>
+    ENDCASE
+    _STM-ACTION-BUF _STM-ACTION-U @ ;
+
+\ delivery.read: how a post goes, by the key its send answered.  One
+\ whose mentions are looked up is "looking up mentions"; one that failed
+\ before the outbox says why (reason) and names the handle that did not
+\ resolve (unresolved); one Streams does not hold, as a post with
+\ mentions dropped when Streams closed before its lookups ended, is not
+\ found.  A finished post's delivery goes to Library again, which keeps
+\ the first, so a record cut short reaches the document when the post is
+\ followed.
 : _STM-CAP-DELIVERY-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     _STM-POSTS SPDEST-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
@@ -4600,19 +4633,33 @@ VARIABLE _STM-ACTION-U
     THEN
     _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF CBUS-S-NOT-FOUND EXIT THEN
     _STM-CAP-LOC QLOC.REF RREF.ID _STM-CAP-DIGEST RID-COPY
-    _STM-CAP-DIGEST _STM-POSTS SPDEST-DELIVERY@ ?DUP IF
+    _STM-CAP-DIGEST _STM-POSTS SPDEST-POST@ ?DUP IF
         NIP SPDEST-S-NOT-FOUND = IF CBUS-S-NOT-FOUND ELSE CBUS-S-FAILED THEN
         EXIT
     THEN
     DUP SPDEST-D-DELIVERED = OVER SPDEST-D-UNCERTAIN = OR IF
-        _STM-CAP-DIGEST _STM-POSTED-ADD
+        _STM-POSTS SPDEST-FOUND _STM-POSTED-ADD
     THEN
     _STM-CV-BEGIN
-    1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
+    _STM-POSTS SPDEST-WHY 0< IF
+        1
+    ELSE
+        _STM-POSTS SPDEST-UNRESOLVED$ NIP IF 3 ELSE 2 THEN
+    THEN _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
     S" state" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
         >R _STM-DELIVERY$ R> _STM-CV-STRING!
     ELSE
         DROP
+    THEN
+    _STM-POSTS SPDEST-WHY 0< 0= IF
+        S" reason" 1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+            >R _STM-FAILED-REASON$ R> _STM-CV-STRING!
+        THEN
+        _STM-POSTS SPDEST-UNRESOLVED$ NIP IF
+            S" unresolved" 2 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+                >R _STM-POSTS SPDEST-UNRESOLVED$ R> _STM-CV-STRING!
+            THEN
+        THEN
     THEN
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
 
@@ -4677,6 +4724,8 @@ VARIABLE _STM-SS-S
     \ the positive semantic-revision initializer.
     _STM-REVISION-SCHEMA CSC-NONNEG-INT!
     128 _STM-META-SCHEMA _STM-STRING-SCHEMA!
+    _STM-ACTION-CAP _STM-REASON-SCHEMA _STM-STRING-SCHEMA!
+    AT-HANDLE-LENGTH-MAX 1+ _STM-UNRESOLVED-SCHEMA _STM-STRING-SCHEMA!
     BFM-CID-CAP _STM-CID-SCHEMA _STM-STRING-SCHEMA!
     BFM-DID-CAP _STM-DID-SCHEMA _STM-STRING-SCHEMA!
     BFM-HANDLE-CAP _STM-HANDLE-SCHEMA _STM-STRING-SCHEMA!
@@ -4918,7 +4967,11 @@ VARIABLE _STM-SS-S
     _STM-SENT-FIELDS 1 _STM-SENT-SCHEMA _STM-MAP-SCHEMA!
     S" state" _STM-META-SCHEMA CSF-F-REQUIRED
         _STM-DELIVERY-FIELDS _STM-SCHEMA-FIELD!
-    _STM-DELIVERY-FIELDS 1 _STM-DELIVERY-SCHEMA _STM-MAP-SCHEMA!
+    S" reason" _STM-REASON-SCHEMA 0
+        _STM-DELIVERY-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    S" unresolved" _STM-UNRESOLVED-SCHEMA 0
+        _STM-DELIVERY-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
+    _STM-DELIVERY-FIELDS 3 _STM-DELIVERY-SCHEMA _STM-MAP-SCHEMA!
 
     S" actor" _STM-ACTOR-SCHEMA CSF-F-REQUIRED
         _STM-REFRESH-ACK-FIELDS _STM-SCHEMA-FIELD!
@@ -5002,15 +5055,17 @@ _STM-BURROW-BUILD? [IF]
 
     STREAMS-CAP-DELIVERY-READ CAP-K-RESOURCE
     S" streams.delivery.read" S" Read a post's delivery"
-        S" Read how a post Streams took goes: queued, sending, delivered, uncertain or failed"
+        S" Read how a post Streams took goes: looking up mentions, queued, sending, delivered, uncertain or failed, with why a post failed before the outbox"
     _STM-CAP-META
     QLOC-VALUE-SCHEMA STREAMS-CAP-DELIVERY-READ CAP.IN-SCHEMA !
     _STM-DELIVERY-SCHEMA STREAMS-CAP-DELIVERY-READ CAP.OUT-SCHEMA !
     CAP-E-OBSERVE STREAMS-CAP-DELIVERY-READ CAP.EFFECTS !
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
         STREAMS-CAP-DELIVERY-READ CAP.FLAGS !
-    \ The longest state, delivered or uncertain, in its map.
-    21 STREAMS-CAP-DELIVERY-READ CAP.MAX-RESULT !
+    \ The longest answer: a post failed before the outbox, its state, its
+    \ reason and the handle, the longest, as unresolved, in 65 bytes of
+    \ keys, quotes and words.
+    AT-HANDLE-LENGTH-MAX 2* 65 + STREAMS-CAP-DELIVERY-READ CAP.MAX-RESULT !
     ['] _STM-CAP-DELIVERY-H STREAMS-CAP-DELIVERY-READ CAP.HANDLER-XT !
 
     STREAMS-CAP-FEED-REFRESH CAP-K-COMMAND

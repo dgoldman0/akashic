@@ -410,8 +410,8 @@ VARIABLE _atpet-expected-u
     _atpet-connector-a SCON.CONTEXT @ _atpet-owner-a = _atpet-assert
     _atpet-connector-b SCON.CONTEXT @ _atpet-owner-b = _atpet-assert ;
 
-\ A post's envelope, the payload its admitting side fixes: TEXT made at
-\ MS, under the next record key of CLOCK, into ENV.
+\ A post's envelope, the payload its admitting side fixes: TEXT, with no
+\ mentions, made at MS, under the next record key of CLOCK, into ENV.
 CREATE _atpet-env-a 64 ALLOT
 CREATE _atpet-env-b 64 ALLOT
 CREATE _atpet-tid 16 ALLOT
@@ -422,7 +422,7 @@ VARIABLE _atpet-env-dest
     _atpet-env-dest ! _atpet-env-clock ! _atpet-env-ms !
     _atpet-env-ms @ _atpet-tid TID-LENGTH _atpet-env-clock @
         TID-CLOCK-NEXT-MS TID-S-OK _atpet-status
-    >R >R _atpet-env-ms @ _atpet-tid R> R> _atpet-env-dest @ 64
+    >R >R _atpet-env-ms @ _atpet-tid 0 0 R> R> _atpet-env-dest @ 64
         AT-TEXT-POST-ENVELOPE! _atpet-ok
     _atpet-env-dest @ SWAP ;
 
@@ -505,9 +505,9 @@ VARIABLE _atpet-tag-b
         _atpet-result-b STREAMS-CONNECTOR-RESULT-SIZE
         COMPARE 0= _atpet-assert ;
 
+\ A payload inside the owner is refused before a byte of it is read.
 : _atpet-payload-alias-preflight  ( -- )
-    S" trap" _atpet-owner-a ATTPC.TEXT SWAP MOVE
-    _atpet-owner-a ATTPC.TEXT 4 41 _atpet-connector-a
+    _atpet-owner-a 4 41 _atpet-connector-a
         _atpet-event-probe _atpet-build-event-with
     _atpet-owner-a _atpet-probe AT-TEXT-POST-CONNECTOR-SIZE MOVE
     _atpet-event-probe _atpet-op-a _atpet-owner-a _atpet-result-a

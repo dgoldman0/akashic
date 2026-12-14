@@ -170,6 +170,12 @@ S" org.akashic.test.destinations" DLV-REF DLV-LOC QLOC-IDENTITY! THROW
     T-REQ @ CBR.RESULT DUP CV-FREE 1 OVER CV-MAP! THROW
     S" state" 0 SLOT NIP CV-STRING! THROW
     CBUS-S-OK T-ANSWER ;
+\ Or failed, for the owner's REASON.
+: FAILED!  ( reason-a reason-u -- )
+    T-REQ @ CBR.RESULT DUP CV-FREE 2 OVER CV-MAP! THROW
+    S" state" 0 SLOT >R S" failed" R> CV-STRING! THROW
+    S" reason" 1 SLOT NIP CV-STRING! THROW
+    CBUS-S-OK T-ANSWER ;
 """
 
 SUITE = NativeForth(
@@ -285,6 +291,30 @@ def test_post_saves_then_asks_for_the_send_and_follows_the_delivery(forth):
         "delivery.read 2 0 -1",
         "2 0 -1",
         "0 posted",
+    ]
+
+
+def test_a_post_says_the_owners_words_on_its_way_and_why_it_failed(forth):
+    """A state on the way other than queued or sending the tab says in the
+    owner's words, here while the post's mentions are looked up; a failure
+    with the owner's reason, the tab says with it; and a delivery the owner
+    does not hold, as a post dropped before it went out, was never sent."""
+    rows = run(forth, [
+        "FRESH HELLO$ 1 DOC! 300 3000 EDIT . AT-START S\" Hi! \" TYPE-IN "
+        "0 _PAD-DO-POST TOOK _PAD-DOC-TICK CR",
+        "S\" looking up mentions\" STATE! _PAD-DOC-TICK DOCB _PDS.PHASE @ . "
+        "DOCB _PDS-NOTE$ TYPE CR",
+        "0 DOCB _PDS.POLL-AT ! _PAD-DOC-TICK "
+        "S\" @bob.example.com names no account\" FAILED! _PAD-DOC-TICK "
+        "DOCB _PDS.PHASE @ . DOCB _PDS-NOTE$ TYPE CR",
+        "0 _PAD-DO-POST TOOK _PAD-DOC-TICK CBUS-S-NOT-FOUND T-ANSWER _PAD-DOC-TICK "
+        "DOCB _PDS.PHASE @ . DOCB _PDS-NOTE$ TYPE CR",
+    ])
+    assert rows == [
+        "0",
+        "2 looking up mentions",
+        "0 not posted: @bob.example.com names no account",
+        "0 not sent",
     ]
 
 

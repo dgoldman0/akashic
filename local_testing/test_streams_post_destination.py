@@ -5,11 +5,12 @@ The suite opens Streams' store as Streams does, through the feed sources on
 a RAM volume, and the destination on it with an account service that names
 an account but lends no session, so nothing leaves: a version admitted is
 queued, the same version again answers its attempt, and a new version is a
-new post; the profile, the version's digest, the account and the store's
-access each refuse what they do not allow; the records the destination
-writes name the account, and a reopened store keeps them.  Posts going out,
-their receipts, retries and outcomes run in test_at_bidirectional_vertical.py
-over the authenticated transport.
+new post; a version with a mention waits in memory for its lookups, and
+closing drops it; the profile, the version's digest, the account and the
+store's access each refuse what they do not allow; the records the
+destination writes name the account, and a reopened store keeps them.
+Posts going out, their lookups, receipts, retries and outcomes run in
+test_at_bidirectional_vertical.py over the authenticated transport.
 """
 
 from __future__ import annotations
@@ -58,6 +59,9 @@ CREATE T-ID2 RID-SIZE ALLOT
 CREATE T-REC STREAMS-OPCONN-SIZE ALLOT
 CREATE T-ENDPOINT RID-SIZE ALLOT
 : T-TEXT$  ( -- a u ) S" Hello #world from https://example.test/a" ;
+: T-MENTION$  ( -- a u ) S" Hello @bob.example.com, see https://example.test/@x" ;
+\ How the post under KEY goes, and why it failed before the outbox.
+: T-POST.  ( key -- ) T-DEST SPDEST-POST@ . . T-DEST SPDEST-WHY . CR ;
 : T-OPEN  ( read-only? -- )
     >R S" /" T-VFS @ R> T-FEEDS FEEDSRC-OPEN ." feeds " . CR
     T-FEEDS FEEDSRC-STORE@ DROP
@@ -79,7 +83,8 @@ CREATE T-ENDPOINT RID-SIZE ALLOT
     S" akashic.streams.bluesky.post" T-ID2 SHA3-256-HASH
     T-ID2 T-REC T-FEEDS FEEDSRC-STORE@ DROP DROP STREAMS-SPOOL-CONNECTOR@ .
     T-REC SOPCONN.REVISION @ . T-REC SOPCONN.DIRECTION @ .
-    T-REC SOPCONN.PAYLOAD-BYTE-LIMIT @ . T-REC SOPCONN.RECEIPT-BYTE-LIMIT @ . CR ;
+    T-REC SOPCONN.PAYLOAD-BYTE-LIMIT @ AT-TEXT-POST-ENVELOPE-MAX = .
+    T-REC SOPCONN.RECEIPT-BYTE-LIMIT @ . CR ;
 \ The endpoint the account with did DID-A DID-U names.
 : T-ENDPOINT!  ( did-a did-u -- )
     S" akashic.streams.bluesky.account:" T-REC SWAP MOVE
@@ -199,13 +204,13 @@ def test_the_records_name_the_account_and_a_reopened_store_keeps_them(forth):
     assert rows == [
         "feeds 0", "dest 0",
         "0",
-        f"0 1 2 3021 8251",
+        f"0 1 2 -1 8251",
         "-1",
         "0 0", "feeds 0", "dest 0",
         "0",
-        f"0 1 2 3021 8251",
+        f"0 1 2 -1 8251",
         "0",
-        f"0 2 2 3021 8251",
+        f"0 2 2 -1 8251",
         "-1",
         "0 0",
     ]
@@ -221,5 +226,39 @@ def test_a_store_only_to_read_takes_no_post(forth):
         "feeds 0", "dest 0", "0 0",
         "feeds 0", "dest 0",
         "8",
+        "0 0",
+    ]
+
+
+def test_a_post_with_a_mention_waits_for_its_lookups_and_closing_drops_it(forth):
+    """A version with no mention is admitted at once, and its key reads
+    its attempt.  A version with a mention waits in memory while its
+    handles are looked up, read by its key, even sent again; the account
+    here lends no session, so the lookup waits.  Closing drops the waiting
+    post: opened again, the destination holds no such post, while the
+    outbox still holds the one it admitted."""
+    rows = run(forth, [
+        "T-UP",
+        "T-TEXT$ 1 T-SEND . T-DEST SPDEST-KEY T-ID RID-COPY T-ID T-POST.",
+        "T-DEST SPDEST-FOUND T-DEST SPDEST-ATTEMPT RID= . CR",
+        "T-MENTION$ 2 T-SEND . T-DEST SPDEST-KEY T-ID2 RID-COPY T-ID2 T-POST.",
+        "T-MENTION$ 2 T-SEND . T-DEST SPDEST-KEY T-ID2 RID= . T-ID2 T-POST.",
+        # A tick asks the account to lend a session to the lookup, then to
+        # the queued post; it lends none, so both wait.
+        "2000 T-DEST SPDEST-TICK . T-LENDS @ . CR T-ID2 T-POST.",
+        "T-DOWN 0 T-OPEN T-ID2 T-POST. T-ID T-POST.",
+        "T-DOWN",
+    ])
+    assert rows == [
+        "feeds 0", "dest 0",
+        "0 0 0 -1",
+        "-1",
+        "0 0 5 -1",
+        "0 -1 0 5 -1",
+        "0 2",
+        "0 5 -1",
+        "0 0", "feeds 0", "dest 0",
+        "10 0 -1",
+        "0 0 -1",
         "0 0",
     ]

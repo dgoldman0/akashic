@@ -24,7 +24,7 @@ word shares to answer a Practice's binding of the destination. Characters are
 counted as text is counted against a limit (`GR-TEXT-COUNT-WITH`,
 [grapheme.md](../../../text/grapheme.md)), the same count Pad shows, and the
 destination holds the text to the profile whatever offered it. The record a
-post writes carries the text's links and tags as facets; mentions, images
+post writes carries the text's links, mentions and tags as facets; images
 and replies are not offered yet.
 
 ## Sending a version
@@ -56,13 +56,60 @@ record or meets the one the first attempt created. The attempt's origin is
 the resource id, and its correlation id is the version: the domain revision
 in eight little-endian bytes, then the first 24 bytes of the content digest,
 which the text's own SHA3-256 completes when the post is read back.
-`SPDEST-ATTEMPT` names the attempt `SEND` answered.
+`SPDEST-KEY` names the post `SEND` took by its key, the version's for the
+account, which `SPDEST-POST@ ( key owner -- d status )` reads before and
+after the outbox admits it; Streams names a post's delivery by that key.
+`SPDEST-ATTEMPT` names the attempt `SEND` answered, for a post the outbox
+admitted at once.
+
+## Posts with mentions
+
+A version whose text has a mention (`BSKY-TEXT-RECORD-MENTION`) cannot be
+admitted at once. Its record names each mentioned account's DID, which only a
+lookup over the network gives, and the outbox admits a post's envelope once
+and never rewrites it, while the person's send itself cannot wait on the
+network. `SEND` therefore keeps such a version in memory, with its text, its
+record key minted then and the endpoint of the account it was sent as, and
+`SPDEST-POST@` answers it as looking up mentions (`SPDEST-D-LOOKING`).
+Sending it again while it waits changes nothing.
+
+While no post is under way, `TICK` looks the waiting posts' handles up, one
+at a time and oldest post first, for the account signed in now: each through
+`com.atproto.identity.resolveHandle`
+([resolve-handle.md](../../../atproto/resolve-handle.md)) on an exchange the
+account lends its session to, in a block of about 258 KB taken from the heap
+for a post's lookups and given back after them. The lookups reach only the
+account's own PDS. Each has the time a post's exchange has, 60 seconds, and
+one with no answer by then is cancelled. Once every handle has resolved, the
+post's envelope, with the DIDs in the order the mentions come, goes to the
+outbox under the version's key and the record key minted at the send,
+provided the account signed in is still the one it was sent as; otherwise
+the post waits for that account, and its handles are looked up afresh. From
+then on it goes out as any other post, and each attempt, a retry included,
+sends the same DIDs with no lookup of its own.
+
+A handle the PDS says names no account (`SPDEST-WHY-UNKNOWN`), or a lookup
+with no answer in time (`SPDEST-WHY-NO-ANSWER`), fails the post before
+anything reaches the outbox: `SPDEST-POST@` answers failed, `SPDEST-WHY`
+says why, and `SPDEST-UNRESOLVED$` names `@` and the handle. Nothing of the
+post has left the machine but its lookups. A post the destination could not
+keep, for want of memory or because the outbox refused it, fails the same
+way with `SPDEST-WHY-STORE` and no handle. Sending the version again looks
+its handles up afresh.
+
+Until the outbox admits it, such a post is not durable. Closing the
+destination, as Streams does when it closes, cancels the lookup under way,
+gives its session back and drops every post still waiting; a machine that
+stops loses them too. Nothing of a dropped post has left the machine, and
+once the destination opens again `SPDEST-POST@` holds no such post
+(`SPDEST-S-NOT-FOUND`): the post reads as not sent, and the person sends it
+again.
 
 ## Carrying posts out
 
 `SPDEST-TICK ( now-ms owner -- changed? )` carries the outbox's oldest
 queued post out through its dispatcher (`operational-dispatch.f`), one post
-at a time. For each post the owner takes one block from the heap, sized for
+at a time, when no lookup holds it. For each post the owner takes one block from the heap, sized for
 the post's length: an XRPC exchange, the createRecord owner over it with its
 result, the post connector, the createRecord target, the codec's workspace,
 a response arena of the most the receipt codec reads, and a request arena
@@ -85,8 +132,9 @@ stored envelope and the receipt read back from the outbox. Streams' recorder
 records the delivery on the document in Library. `SPDEST-RECORD` tells the
 recorder again of a finished attempt, so a delivery whose recording was
 interrupted reaches the document when the post is next followed or sent.
-`SPDEST-DELIVERY@ ( attempt-id owner -- d status )` answers how a post goes:
-queued, sending, delivered, uncertain or failed.
+`SPDEST-DELIVERY@ ( attempt-id owner -- d status )` answers how an attempt
+goes: queued, sending, delivered, uncertain or failed. `SPDEST-POST@` answers
+the same by the post's key, and `SPDEST-FOUND` names the attempt it found.
 
 ## The account behind the records
 
@@ -108,21 +156,32 @@ does.
 |---|---|---|
 | `SPDEST-INIT` | `( owner -- )` | Prepares a descriptor of `SPDEST-SIZE` bytes |
 | `SPDEST-OPEN` | `( spool work read-only? account clock-xt clock-context recorder-xt recorder-context owner -- status )` | Opens on Streams' store, takes its working memory from the heap |
-| `SPDEST-CLOSE` | `( now-ms owner -- status )` | Cancels the post under way and gives everything back; `SPDEST-S-STATE` while the cancelled post still cleans up |
-| `SPDEST-SEND` | `( text-a text-u resource revision digest now-ms owner -- status )` | Admits a version, or answers or sends again the one admitted |
-| `SPDEST-TICK` | `( now-ms owner -- changed? )` | Carries the post under way on, or starts the oldest queued one |
-| `SPDEST-DELIVERY@` | `( attempt-id owner -- d status )` | How a post goes |
+| `SPDEST-CLOSE` | `( now-ms owner -- status )` | Cancels the post under way and the lookup under way, drops the posts waiting for lookups, and gives everything back; `SPDEST-S-STATE` while a cancelled post or lookup still cleans up |
+| `SPDEST-SEND` | `( text-a text-u resource revision digest now-ms owner -- status )` | Admits a version, keeps one with mentions for its lookups, or answers or sends again the one admitted |
+| `SPDEST-TICK` | `( now-ms owner -- changed? )` | Carries the post under way on; else looks up the oldest waiting post's mentions; else starts the oldest queued post |
+| `SPDEST-KEY` | `( owner -- rid )` | The key of the post `SEND` took last |
+| `SPDEST-POST@` | `( key owner -- d status )` | How the post under a key goes, from its lookups to its outcome |
+| `SPDEST-FOUND`, `SPDEST-WHY`, `SPDEST-UNRESOLVED$` | | What `POST@` read last: the attempt it found; why the post failed before the outbox, or -1; `@` and the handle that did not resolve |
+| `SPDEST-DELIVERY@` | `( attempt-id owner -- d status )` | How an attempt goes |
 | `SPDEST-RECORD` | `( attempt-id owner -- status )` | Tells the recorder again of a finished post |
 | `SPDEST-ATTEMPT`, `SPDEST-IDLE?`, `SPDEST-STORE-STATUS@` | | The attempt `SEND` answered; whether no post is under way; the outbox's last refusal |
 
 ## Tests and cost
 
 `local_testing/test_streams_post_destination.py` runs the admission rules
-natively over a RAM volume with an account that lends no session.
+natively over a RAM volume with an account that lends no session, among them
+a post with a mention waiting for its lookups and dropped when the
+destination closes.
 `local_testing/test_at_bidirectional_vertical.py` posts through the outbox
 over the authenticated transport double: a post delivered with its receipt,
 a post whose response is lost and whose retry sends the same request bytes
 and is delivered, a post refused before anything is sent, and a delivered
-version sent again, which sends nothing. In that vertical, admitting two
+version sent again, which sends nothing. Its mention stages look a handle up,
+compare the lookup's request byte for byte, admit the post with the DID, lose
+its first attempt's response and deliver its retry with the same bytes and
+no second lookup; a handle the PDS says names no account and a lookup the
+peer never answers fail their posts naming the handle; and closing while a
+lookup is under way drops its post, which the destination, opened again,
+does not hold. In that vertical, admitting two
 posts takes 115.6 million guest steps, starting a post 67.1 million and
 carrying it to its recorded receipt 131.6 million.

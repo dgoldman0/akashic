@@ -42,12 +42,19 @@ EXPECTED_MODULES = (
     "text/utf8.f",
     "utils/json-writer.f",
     "utils/datetime.f",
+    "atproto/handle.f",
+    "atproto/did.f",
     "atproto/bluesky-text-record.f",
 )
 
 
 def _forth_code(source: str) -> str:
     return "\n".join(line.split("\\", 1)[0] for line in source.splitlines())
+
+
+def _forth_words(source: str) -> str:
+    """The code with its stack comments left out as well."""
+    return re.sub(r"(?<!\S)\((?=\s)[^)]*\)", " ", _forth_code(source))
 
 
 def _word_body(source: str, name: str) -> str:
@@ -81,6 +88,8 @@ def test_bluesky_text_record_source_contract() -> None:
         "../utils/buffer-writer.f",
         "../utils/json-writer.f",
         "../utils/datetime.f",
+        "handle.f",
+        "did.f",
     ]
     assert "PROVIDED akashic-bsky-text-rec" in source
     assert not re.search(
@@ -91,6 +100,8 @@ def test_bluesky_text_record_source_contract() -> None:
         "BSKY-TEXT-RECORD-MEASURE",
         "BSKY-TEXT-RECORD-WORKSPACE-CLEAR",
         "BSKY-TEXT-RECORD-ENCODE",
+        "BSKY-TEXT-RECORD-MENTION",
+        "BSKY-TEXT-RECORD-MENTIONS-MAX",
     ):
         assert word in source
     assert ": BSKY-TEXT-RECORD-MAX" in source
@@ -113,13 +124,15 @@ def test_bluesky_text_record_source_contract() -> None:
     ) < encode.index("createdAt")
     facet = _word_body(source, "_BSKYTR-EMIT-FACET")
     for key in ("byteStart", "byteEnd", "app.bsky.richtext.facet#link",
-                "app.bsky.richtext.facet#tag", "uri"):
+                "app.bsky.richtext.facet#tag", "uri",
+                "app.bsky.richtext.facet#mention", "did"):
         assert key in facet
 
     for evidence in (
         "BSKY-TEXT-RECORD-MAX",
         "BSKY-TEXT-RECORD-S-ALIAS",
         "BSKY-TEXT-RECORD-S-UTF8",
+        "BSKY-TEXT-RECORD-S-MENTION",
         "BSKY TEXT RECORD PASS",
         "6075",
     ):
@@ -133,7 +146,7 @@ def test_bluesky_text_record_source_contract() -> None:
     for module in MODULES:
         path = SOURCE_ROOT / module
         module_source = path.read_text(encoding="utf-8")
-        assert not forbidden_line_parsers.search(_forth_code(module_source)), module
+        assert not forbidden_line_parsers.search(_forth_words(module_source)), module
         _assert_physical_comments(path, module_source)
     _assert_physical_comments(FIXTURE, fixture)
 

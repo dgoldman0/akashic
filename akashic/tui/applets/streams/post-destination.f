@@ -8,15 +8,31 @@
 \
 \ The destination's profile is the post lexicon's: plain text of at most
 \ 300 characters, as text is counted (GR-TEXT-COUNT-WITH), and 3,000
-\ bytes, whose links and tags the record carries as facets.  SEND takes a
-\ version, its resource, domain revision and content digest, with its
-\ text; it checks that the text is that version's and within the
+\ bytes, whose links, mentions and tags the record carries as facets.
+\ SEND takes a version, its resource, domain revision and content digest,
+\ with its text; it checks that the text is that version's and within the
 \ profile, and admits the post's envelope (AT-TEXT-POST-ENVELOPE!): when
-\ it was made, its record key, minted then, and its text, so every
-\ attempt writes the same record under the same key.  A version goes out
-\ once for an account: SEND of a version the outbox holds answers that
-\ attempt, and when it failed, or whether it arrived is not known, sends
-\ it again, the same bytes, while the connector's retries last.
+\ it was made, its record key, minted then, the DIDs its mentions name,
+\ and its text, so every attempt writes the same record under the same
+\ key.  A version goes out once for an account: SEND of a version the
+\ outbox holds answers that attempt, and when it failed, or whether it
+\ arrived is not known, sends it again, the same bytes, while the
+\ connector's retries last.  SPDEST-KEY names the post SEND took: the
+\ version's key, which SPDEST-POST@ reads before and after admission.
+\
+\ A version with mentions waits in memory first, while TICK looks its
+\ handles up, one at a time, while no post is under way: each through
+\ com.atproto.identity.resolveHandle on an exchange the account lends
+\ (resolve-handle.f), so the lookups reach only the account's own PDS,
+\ each within the time a post's exchange has.  Once every handle
+\ resolves, its envelope, with the DIDs, is admitted, for the account it
+\ was sent as; signed in as another account by then, it waits for that
+\ account again.  A handle that names no account, or a lookup with no
+\ answer, fails the post before anything is admitted, naming the handle
+\ (SPDEST-UNRESOLVED$, SPDEST-WHY); sending the version again looks its
+\ handles up afresh.  Until admission the post is not durable: CLOSE
+\ drops it, nothing of it has left, and SPDEST-POST@ then holds no such
+\ post.
 \
 \ TICK carries the oldest queued post through the outbox's dispatcher
 \ (operational-dispatch.f).  For each post the owner takes one block from
@@ -52,8 +68,10 @@ REQUIRE operational-dispatch.f
 REQUIRE heap-cell.f
 REQUIRE atproto-text-post-connector.f
 REQUIRE ../../../atproto/account-service.f
+REQUIRE ../../../atproto/resolve-handle.f
 REQUIRE ../../../text/grapheme.f
 REQUIRE ../../../math/random.f
+REQUIRE ../../../utils/record-table.f
 
 \ ---------------------------------------------------------------------
 \ Vocabulary
@@ -77,6 +95,12 @@ REQUIRE ../../../math/random.f
 2 CONSTANT SPDEST-D-DELIVERED
 3 CONSTANT SPDEST-D-UNCERTAIN
 4 CONSTANT SPDEST-D-FAILED
+5 CONSTANT SPDEST-D-LOOKING    \ its mentions are being looked up
+
+\ Why a post failed before the outbox took it.
+0 CONSTANT SPDEST-WHY-UNKNOWN     \ a handle names no account
+1 CONSTANT SPDEST-WHY-NO-ANSWER   \ a lookup had no answer, or none in time
+2 CONSTANT SPDEST-WHY-STORE       \ no memory for it, or the outbox refused it
 
 \ What a person sends from documents: the input the posting flow names.
 0x646F6373 CONSTANT STREAMS-PROTOCOL-DOCUMENTS     \ "docs"
@@ -128,8 +152,11 @@ BSKY-TEXT-RECORD-TEXT-MAX CONSTANT SPDEST-BYTES
 : _SPD-FIELD  ( offset size "name" -- offset' )
     OVER CONSTANT + _SPD-ALIGN ;
 
+\ The longest envelope of a post with no mentions, which SEND builds in
+\ the runtime; one with mentions is built on the heap in its length.
+AT-TEXT-POST-ENVELOPE-HEADER BSKY-TEXT-RECORD-TEXT-MAX + CONSTANT _SPD-PLAIN-MAX
 \ A scratch for hashing a name with a DID, a description, or a target.
-DID-LENGTH-MAX 256 + AT-TEXT-POST-ENVELOPE-MAX MAX CONSTANT _SPD-SCRATCH-U
+DID-LENGTH-MAX 256 + _SPD-PLAIN-MAX MAX CONSTANT _SPD-SCRATCH-U
 \ The receipt: the record's URI, then its CID.
 ATURI-LENGTH-MAX AT-CID-TEXT-LENGTH + CONSTANT _SPD-RECEIPT-CAP
 
@@ -155,6 +182,17 @@ ATURI-LENGTH-MAX AT-CID-TEXT-LENGTH + CONSTANT _SPD-RECEIPT-CAP
 8 _SPD-FIELD _SPR-CORRELATION-U  \ and its CID's
 8 _SPD-FIELD _SPR-FIN-REVISION
 8 _SPD-FIELD _SPR-FIN-OUTCOME    \ SPDEST-D-DELIVERED or -UNCERTAIN
+8 _SPD-FIELD _SPR-ENVELOPE-A     \ the envelope admitted: the runtime's, or one on the heap
+8 _SPD-FIELD _SPR-LOOK           \ the lookup's block, or 0
+8 _SPD-FIELD _SPR-LOOK-LENT      \ the account lent the lookup's exchange
+8 _SPD-FIELD _SPR-LOOK-POST      \ the post whose mentions are looked up, or 0
+8 _SPD-FIELD _SPR-LOOK-DEADLINE
+8 _SPD-FIELD _SPR-LOOK-START     \ the mention in hand: its "@", its end
+8 _SPD-FIELD _SPR-LOOK-END
+8 _SPD-FIELD _SPR-LOOK-WAIT      \ no lookup starts before this time
+8 _SPD-FIELD _SPR-WHY            \ why the post POST@ read failed, or -1
+8 _SPD-FIELD _SPR-UNRESOLVED-U
+RTAB-SIZE _SPD-FIELD _SPR-PENDING   \ posts waiting for their lookups
 TID-CLOCK-SIZE _SPD-FIELD _SPR-TID-CLOCK
 RID-SIZE _SPD-FIELD _SPR-ATTEMPT-ID   \ the attempt SEND answered
 RID-SIZE _SPD-FIELD _SPR-IDEMPOTENCY
@@ -164,6 +202,7 @@ RID-SIZE _SPD-FIELD _SPR-FIN-ATTEMPT
 RID-SIZE _SPD-FIELD _SPR-FIN-RESOURCE
 RID-SIZE _SPD-FIELD _SPR-FIN-DIGEST
 RID-SIZE _SPD-FIELD _SPR-ID-SCRATCH
+RID-SIZE _SPD-FIELD _SPR-FOUND        \ the attempt POST@ found
 STREAMS-OPCONN-SIZE _SPD-FIELD _SPR-CONNECTOR
 STREAMS-OPCONN-SIZE _SPD-FIELD _SPR-INPUT
 STREAMS-OPCONN-SIZE _SPD-FIELD _SPR-STORED
@@ -178,7 +217,9 @@ STREAMS-SPOOL-RESULT-SIZE _SPD-FIELD _SPR-RESULT
 STREAMS-OPATT-SIZE _SPD-FIELD _SPR-ATTEMPT
 STREAMS-OPRECEIPT-SIZE _SPD-FIELD _SPR-RECEIPT-RECORD
 GR-CURSOR-SIZE _SPD-FIELD _SPR-CURSOR
-AT-TEXT-POST-ENVELOPE-MAX _SPD-FIELD _SPR-ENVELOPE
+_SPD-PLAIN-MAX _SPD-FIELD _SPR-ENVELOPE
+BSKY-TEXT-RECORD-WORKSPACE-SIZE _SPD-FIELD _SPR-RECORD-WS
+AT-HANDLE-LENGTH-MAX 1+ _SPD-FIELD _SPR-UNRESOLVED
 _SPD-RECEIPT-CAP _SPD-FIELD _SPR-RECEIPT
 _SPD-SCRATCH-U _SPD-FIELD _SPR-SCRATCH
 CONSTANT _SPD-RT-SIZE
@@ -204,6 +245,20 @@ CONSTANT _SPD-RT-SIZE
 : _SPR.CORRELATION-U    ( rt -- a ) _SPR-CORRELATION-U + ;
 : _SPR.FIN-REVISION     ( rt -- a ) _SPR-FIN-REVISION + ;
 : _SPR.FIN-OUTCOME      ( rt -- a ) _SPR-FIN-OUTCOME + ;
+: _SPR.ENVELOPE-A       ( rt -- a ) _SPR-ENVELOPE-A + ;
+: _SPR.LOOK             ( rt -- a ) _SPR-LOOK + ;
+: _SPR.LOOK-LENT        ( rt -- a ) _SPR-LOOK-LENT + ;
+: _SPR.LOOK-POST        ( rt -- a ) _SPR-LOOK-POST + ;
+: _SPR.LOOK-DEADLINE    ( rt -- a ) _SPR-LOOK-DEADLINE + ;
+: _SPR.LOOK-START       ( rt -- a ) _SPR-LOOK-START + ;
+: _SPR.LOOK-END         ( rt -- a ) _SPR-LOOK-END + ;
+: _SPR.LOOK-WAIT        ( rt -- a ) _SPR-LOOK-WAIT + ;
+: _SPR.WHY              ( rt -- a ) _SPR-WHY + ;
+: _SPR.UNRESOLVED-U     ( rt -- a ) _SPR-UNRESOLVED-U + ;
+: _SPR.PENDING          ( rt -- a ) _SPR-PENDING + ;
+: _SPR.FOUND            ( rt -- rid ) _SPR-FOUND + ;
+: _SPR.RECORD-WS        ( rt -- a ) _SPR-RECORD-WS + ;
+: _SPR.UNRESOLVED       ( rt -- a ) _SPR-UNRESOLVED + ;
 : _SPR.TID-CLOCK        ( rt -- a ) _SPR-TID-CLOCK + ;
 : _SPR.ATTEMPT-ID       ( rt -- rid ) _SPR-ATTEMPT-ID + ;
 : _SPR.IDEMPOTENCY      ( rt -- rid ) _SPR-IDEMPOTENCY + ;
@@ -482,10 +537,13 @@ CONSTANT _SPA-FIXED
     DUP _SPA.REQUEST-CAP @ _SPD-ALIGN _SPA-FIXED + + ;
 
 \ The most a createRecord body for an envelope of PAYLOAD-U bytes takes:
-\ its record's largest encoding, within the most the codec takes, in the
-\ codec's frame.
+\ its record's largest encoding, the text and the mention list sharing
+\ what follows the header, within the most the codec takes, in the codec's
+\ frame.
 : _SPD-BODY-CAP  ( payload-u -- bytes )
-    AT-TEXT-POST-ENVELOPE-HEADER - 0 MAX BSKY-TEXT-RECORD-MAX
+    AT-TEXT-POST-ENVELOPE-HEADER - 0 MAX
+    DUP BSKY-TEXT-RECORD-TEXT-MAX MIN BSKY-TEXT-RECORD-MAX
+    SWAP BSKY-TEXT-RECORD-MENTIONS-MAX +
     JOSE-JSON-MAX-DOCUMENT-BYTES MIN
     AT-CREATE-RECORD-BODY-MAX JOSE-JSON-MAX-DOCUMENT-BYTES - + ;
 
@@ -677,15 +735,19 @@ VARIABLE _SPO-RT
     2 PICK OVER + R@ _SPR.ENVELOPE-U @ > IF
         2DROP DROP R> DROP 0 PERSIST-S-CORRUPT EXIT
     THEN
-    ROT R> _SPR.ENVELOPE + -ROT
+    ROT R> _SPR.ENVELOPE-A @ + -ROT
     DUP >R MOVE R> PERSIST-S-OK ;
 
+\ The envelope an attempt carries, read back onto the heap in its length.
+VARIABLE _SPF-BUF
+VARIABLE _SPF-U
 : _SPD-ENVELOPE-SINK  ( offset payload-a payload-u rt -- status )
-    >R
-    2 PICK OVER + AT-TEXT-POST-ENVELOPE-MAX > IF
-        2DROP DROP R> DROP PERSIST-S-CORRUPT EXIT
-    THEN
-    ROT R> _SPR.ENVELOPE + SWAP MOVE PERSIST-S-OK ;
+    DROP
+    2 PICK OVER + _SPF-U @ > IF 2DROP DROP PERSIST-S-CORRUPT EXIT THEN
+    ROT _SPF-BUF @ + SWAP MOVE PERSIST-S-OK ;
+
+: _SPD-ENVELOPE-READ-FREE  ( -- )
+    _SPF-BUF @ ?DUP IF DUP _SPF-U @ 0 FILL FREE THEN 0 _SPF-BUF ! 0 _SPF-U ! ;
 
 : _SPD-RECEIPT-SINK  ( offset payload-a payload-u rt -- status )
     >R
@@ -729,13 +791,17 @@ VARIABLE _SPO-RT
     DUP AT-TEXT-POST-ENVELOPE-HEADER < OVER AT-TEXT-POST-ENVELOPE-MAX > OR IF
         DROP STREAMS-SPOOL-S-CORRUPT R> _SPD-STORE-FAIL EXIT
     THEN
-    R@ _SPR.ENVELOPE-U !
+    DUP _SPF-U ! ALLOCATE IF DROP 0 _SPF-U ! R> DROP SPDEST-S-NOMEM EXIT THEN
+    _SPF-BUF !
     R@ _SPR.ATTEMPT SOPATT.ATTEMPT-ID ['] _SPD-ENVELOPE-SINK R@
         R@ _SPD-SPOOL STREAMS-SPOOL-PAYLOAD-STREAM
-    ?DUP IF R> _SPD-STORE-FAIL EXIT THEN
-    R@ _SPR.ENVELOPE AT-TEXT-POST-ENVELOPE-HEADER +
-    R@ _SPR.ENVELOPE-U @ AT-TEXT-POST-ENVELOPE-HEADER -
-        R@ _SPR.FIN-DIGEST SHA3-256-HASH
+    ?DUP IF _SPD-ENVELOPE-READ-FREE R> _SPD-STORE-FAIL EXIT THEN
+    _SPF-BUF @ _SPF-U @ AT-TEXT-POST-ENVELOPE-PARTS IF
+        2DROP 2DROP 2DROP _SPD-ENVELOPE-READ-FREE
+        STREAMS-SPOOL-S-CORRUPT R> _SPD-STORE-FAIL EXIT
+    THEN
+    R@ _SPR.FIN-DIGEST SHA3-256-HASH 2DROP 2DROP
+    _SPD-ENVELOPE-READ-FREE
     R@ _SPR.FIN-DIGEST 24
     R@ _SPR.ATTEMPT SOPATT.CORRELATION-ID 8 + 24 COMPARE IF
         STREAMS-SPOOL-S-CORRUPT R> _SPD-STORE-FAIL EXIT
@@ -846,20 +912,14 @@ VARIABLE _SPQ-RT
         _SPQ @ SPOOLREQ.DESTINATION-ID RID-COPY
     _SPQ-RT @ _SPR.CONNECTOR SOPCONN.ENDPOINT-SEAL
         _SPQ @ SPOOLREQ.ENDPOINT-SEAL RID-COPY
-    _SPQ-RT @ _SPR.ENVELOPE _SPQ-RT @ _SPR.ENVELOPE-U @
+    _SPQ-RT @ _SPR.ENVELOPE-A @ _SPQ-RT @ _SPR.ENVELOPE-U @
         _SPQ @ SPOOLREQ.PAYLOAD-DIGEST SHA3-256-HASH ;
 
-: _SPD-ADMIT  ( rt -- status )
+\ The envelope at ENVELOPE-A, ENVELOPE-U bytes, admitted to the outbox as
+\ the version _SPS- names, under the key IDEMPOTENCY and the record key
+\ ID-SCRATCH.
+: _SPD-ADMIT-ENVELOPE  ( rt -- status )
     >R
-    R@ _SPR.CLOCK-CONTEXT @ R@ _SPR.CLOCK-XT @ EXECUTE IF
-        DROP R> DROP SPDEST-S-INVALID EXIT
-    THEN
-    DUP R@ _SPR.ID-SCRATCH TID-LENGTH R@ _SPR.TID-CLOCK TID-CLOCK-NEXT-MS
-    IF DROP R> DROP SPDEST-S-INVALID EXIT THEN
-    R@ _SPR.ID-SCRATCH _SPS-TA @ _SPS-TU @
-        R@ _SPR.ENVELOPE AT-TEXT-POST-ENVELOPE-MAX AT-TEXT-POST-ENVELOPE!
-    IF DROP R> DROP SPDEST-S-LIMIT EXIT THEN
-    R@ _SPR.ENVELOPE-U !
     R@ _SPQ-RT ! _SPD-REQUEST!
     R@ _SPR.REQUEST STREAMS-SPOOL-REQUEST-VALID? 0= IF
         R> DROP SPDEST-S-INVALID EXIT
@@ -868,6 +928,121 @@ VARIABLE _SPQ-RT
     ?DUP IF R> _SPD-STORE-FAIL EXIT THEN
     R@ _SPR.RESULT SPOOLRESULT.ATTEMPT-ID R@ _SPR.ATTEMPT-ID RID-COPY
     0 R@ _SPR.WAIT-UNTIL !
+    R> DROP SPDEST-S-OK ;
+
+\ When a new post is made, and its record key, minted now into ID-SCRATCH.
+: _SPD-MINT  ( rt -- created-ms status )
+    >R
+    R@ _SPR.CLOCK-CONTEXT @ R@ _SPR.CLOCK-XT @ EXECUTE IF
+        R> DROP SPDEST-S-INVALID EXIT
+    THEN
+    DUP R@ _SPR.ID-SCRATCH TID-LENGTH R@ _SPR.TID-CLOCK TID-CLOCK-NEXT-MS
+    IF R> DROP SPDEST-S-INVALID EXIT THEN
+    R> DROP SPDEST-S-OK ;
+
+\ A new post with no mentions: its envelope, in the runtime, admitted.
+: _SPD-ADMIT  ( rt -- status )
+    >R
+    R@ _SPD-MINT ?DUP IF NIP R> DROP EXIT THEN
+    R@ _SPR.ID-SCRATCH 0 0 _SPS-TA @ _SPS-TU @
+        R@ _SPR.ENVELOPE _SPD-PLAIN-MAX AT-TEXT-POST-ENVELOPE!
+    IF DROP R> DROP SPDEST-S-LIMIT EXIT THEN
+    R@ _SPR.ENVELOPE-U ! R@ _SPR.ENVELOPE R@ _SPR.ENVELOPE-A !
+    R> _SPD-ADMIT-ENVELOPE ;
+
+\ ---------------------------------------------------------------------
+\ Posts whose mentions are looked up
+\ ---------------------------------------------------------------------
+\ A post here waits in memory, on the heap: its version and text, when it
+\ was made and its record key, minted as it was sent, the endpoint of the
+\ account it was sent as, the DIDs its mentions resolved to so far, as
+\ the record's mention list holds them, and, when it failed, why and the
+\ handle.
+
+0 CONSTANT _SPP-WAITING
+1 CONSTANT _SPP-LOOKING
+2 CONSTANT _SPP-FAILED
+
+  0 CONSTANT _SPP-KEY
+ 32 CONSTANT _SPP-RESOURCE
+ 64 CONSTANT _SPP-REVISION
+ 72 CONSTANT _SPP-DIGEST
+104 CONSTANT _SPP-CREATED
+112 CONSTANT _SPP-RKEY
+128 CONSTANT _SPP-ENDPOINT
+160 CONSTANT _SPP-STATE
+168 CONSTANT _SPP-FROM          \ where the next mention is looked for
+176 CONSTANT _SPP-DIDS-U
+184 CONSTANT _SPP-DIDS-CAP
+192 CONSTANT _SPP-DIDS-A        \ the mention list so far, on the heap, or 0
+200 CONSTANT _SPP-TEXT-U
+208 CONSTANT _SPP-WHY
+216 CONSTANT _SPP-UNRESOLVED-U
+224 CONSTANT _SPP-UNRESOLVED    \ "@" and the handle that failed, or nothing
+_SPP-UNRESOLVED AT-HANDLE-LENGTH-MAX 1+ + _SPD-ALIGN CONSTANT _SPP-TEXT
+
+: _SPD-PENDING-N  ( rt -- n ) _SPR.PENDING RTAB-COUNT@ ;
+: _SPD-PENDING-NTH  ( index rt -- post ) _SPR.PENDING 8 RTAB-NTH @ ;
+
+\ The post waiting under KEY, or 0.
+: _SPD-PENDING-FIND  ( key rt -- post | 0 )
+    DUP _SPD-PENDING-N 0 ?DO
+        I OVER _SPD-PENDING-NTH DUP _SPP-KEY + 3 PICK RID= IF
+            NIP NIP UNLOOP EXIT
+        THEN DROP
+    LOOP 2DROP 0 ;
+
+\ Wipes and frees POST.
+: _SPD-POST-FREE  ( post -- )
+    DUP _SPP-DIDS-A + @ ?DUP IF
+        DUP 2 PICK _SPP-DIDS-CAP + @ 0 FILL FREE
+    THEN
+    DUP _SPP-TEXT OVER _SPP-TEXT-U + @ + 0 FILL FREE ;
+
+\ Drops POST from the waiting posts, and frees it.
+: _SPD-PENDING-DROP  ( post rt -- )
+    DUP _SPD-PENDING-N 0 ?DO
+        I OVER _SPD-PENDING-NTH 2 PICK = IF
+            I SWAP _SPR.PENDING 8 RTAB-DELETE _SPD-POST-FREE UNLOOP EXIT
+        THEN
+    LOOP 2DROP ;
+
+\ Every waiting post dropped, as the destination closes.
+: _SPD-PENDING-FREE  ( rt -- )
+    BEGIN DUP _SPD-PENDING-N WHILE
+        0 OVER _SPD-PENDING-NTH _SPD-POST-FREE
+        0 OVER _SPR.PENDING 8 RTAB-DELETE
+    REPEAT
+    _SPR.PENDING 8 RTAB-FREE ;
+
+\ The version _SPS- names waits for its mentions' lookups; sent again
+\ after its lookup failed, it is looked up again.
+: _SPD-PEND  ( rt -- status )
+    >R
+    R@ _SPR.IDEMPOTENCY R@ _SPD-PENDING-FIND ?DUP IF
+        DUP _SPP-STATE + @ _SPP-FAILED = IF
+            _SPP-WAITING OVER _SPP-STATE + !
+            0 OVER _SPP-FROM + ! 0 OVER _SPP-DIDS-U + ! 0 OVER _SPP-UNRESOLVED-U + !
+            0 R@ _SPR.LOOK-WAIT !
+        THEN
+        DROP R> DROP SPDEST-S-OK EXIT
+    THEN
+    R@ _SPD-MINT ?DUP IF NIP R> DROP EXIT THEN          ( created )
+    R@ _SPR.PENDING 8 RTAB-RESERVE IF DROP R> DROP SPDEST-S-NOMEM EXIT THEN
+    _SPP-TEXT _SPS-TU @ + ALLOCATE IF 2DROP R> DROP SPDEST-S-NOMEM EXIT THEN
+    DUP _SPP-TEXT 0 FILL
+    TUCK _SPP-CREATED + !
+    R@ _SPR.IDEMPOTENCY OVER _SPP-KEY + RID-COPY
+    _SPS-RES @ OVER _SPP-RESOURCE + RID-COPY
+    _SPS-REV @ OVER _SPP-REVISION + !
+    _SPS-DIG @ OVER _SPP-DIGEST + RID-COPY
+    R@ _SPR.ID-SCRATCH OVER _SPP-RKEY + TID-LENGTH MOVE
+    R@ _SPR.ENDPOINT OVER _SPP-ENDPOINT + RID-COPY
+    _SPS-TU @ OVER _SPP-TEXT-U + !
+    _SPS-TA @ OVER _SPP-TEXT + _SPS-TU @ MOVE
+    _SPP-WAITING OVER _SPP-STATE + !
+    R@ _SPD-PENDING-N R@ _SPR.PENDING 8 RTAB-INSERT !
+    0 R@ _SPR.LOOK-WAIT !
     R> DROP SPDEST-S-OK ;
 
 \ SPDEST-SEND ( text-a text-u resource revision digest now-ms owner
@@ -896,9 +1071,15 @@ VARIABLE _SPQ-RT
     ATAS-DID$ _SPS-NOW @ R@ _SPD-CONFIGURE ?DUP IF R> DROP EXIT THEN
     R@ _SPD-IDEMPOTENCY!
     R@ _SPD-ADMITTED DUP -1 <> IF R> DROP EXIT THEN DROP
+    \ A post with mentions waits while its handles are looked up.
+    0 _SPS-TA @ _SPS-TU @ R@ _SPR.RECORD-WS BSKY-TEXT-RECORD-MENTION IF
+        2DROP R> _SPD-PEND EXIT
+    THEN
     R> _SPD-ADMIT ;
 
 : SPDEST-ATTEMPT  ( owner -- rid ) _SPD-RT _SPR.ATTEMPT-ID ;
+\ The post SEND took, by its key, which SPDEST-POST@ reads.
+: SPDEST-KEY  ( owner -- rid ) _SPD-RT _SPR.IDEMPOTENCY ;
 \ Whether no post is under way.
 : SPDEST-IDLE?  ( owner -- flag ) _SPD-RT _SPR.PHASE @ _SPD-P-IDLE = ;
 : SPDEST-STORE-STATUS@  ( owner -- status ) _SPD-RT _SPR.STORE-STATUS @ ;
@@ -1019,15 +1200,250 @@ VARIABLE _SPQ-RT
     SWAP STREAMS-OPDISPATCH-S-CLEANUP = OR IF R> _SPD-TERMINAL EXIT THEN
     R> DROP 0 ;
 
+
+\ ---------------------------------------------------------------------
+\ Looking mentions up
+\ ---------------------------------------------------------------------
+\ One lookup at a time, while no post is under way.  Its block on the
+\ heap holds an XRPC exchange, to which the account lends its session,
+\ the lookup owner over it, its XIO operation, and the exchange's arenas:
+\ the answer's, as long as the longest answer the owner reads.  A lookup
+\ has the time a post's exchange has, _SPD-OPERATION-MS.
+
+0
+AT-XRPC-EXCHANGE-SIZE _SPD-FIELD _SPL-EXCHANGE
+AT-RESOLVE-HANDLE-SIZE _SPD-FIELD _SPL-LOOKUP
+XIO-OP-SIZE _SPD-FIELD _SPL-OP
+AT-RESOLVE-HANDLE-ANSWER-MAX _SPD-FIELD _SPL-RESPONSE
+AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN _SPD-FIELD _SPL-REQUEST
+CONSTANT _SPL-SIZE
+
+VARIABLE _SPLK-RT     \ the runtime, the post in hand and the time
+VARIABLE _SPLK-P
+VARIABLE _SPLK-NOW
+
+: _SPD-LOOK-EXCHANGE  ( -- exchange ) _SPLK-RT @ _SPR.LOOK @ _SPL-EXCHANGE + ;
+: _SPD-LOOK-OWNER  ( -- lookup ) _SPLK-RT @ _SPR.LOOK @ _SPL-LOOKUP + ;
+: _SPD-LOOK-OP  ( -- op ) _SPLK-RT @ _SPR.LOOK @ _SPL-OP + ;
+
+\ No lookup starts for a while.
+: _SPD-LOOK-WAIT  ( -- ) _SPLK-NOW @ _SPD-WAIT-MS + _SPLK-RT @ _SPR.LOOK-WAIT ! ;
+
+\ Give the lookup's session back, then wipe and free its block.  False
+\ while the exchange is still held.
+: _SPD-LOOK-DONE  ( -- done? )
+    _SPLK-RT @ _SPR.LOOK @ 0= IF -1 EXIT THEN
+    _SPD-LOOK-OP _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-XIO-WIPE
+    _SPLK-RT @ _SPR.LOOK-LENT @ IF
+        _SPD-LOOK-EXCHANGE _SPLK-RT @ _SPR.ACCOUNT @ ATAS-RETURN
+        ATACCT-S-BUSY = IF 0 EXIT THEN
+        0 _SPLK-RT @ _SPR.LOOK-LENT !
+    THEN
+    _SPLK-RT @ _SPR.LOOK @ DUP _SPL-SIZE 0 FILL FREE
+    0 _SPLK-RT @ _SPR.LOOK ! -1 ;
+
+\ A block for the lookups, its exchange lent the account's session.
+: _SPD-LOOK-NEW  ( -- status )
+    _SPL-SIZE ALLOCATE IF DROP SPDEST-S-NOMEM EXIT THEN
+    DUP _SPL-SIZE 0 FILL _SPLK-RT @ _SPR.LOOK !
+    0 _SPLK-RT @ _SPR.LOOK-LENT !
+    _SPLK-RT @ _SPR.LOOK @ DUP _SPL-REQUEST + AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
+    2 PICK _SPL-RESPONSE + AT-RESOLVE-HANDLE-ANSWER-MAX
+    4 PICK _SPL-EXCHANGE + AT-XRPC-EXCHANGE-INIT NIP
+    IF _SPD-LOOK-DONE DROP SPDEST-S-INVALID EXIT THEN
+    _SPD-LOOK-EXCHANGE _SPLK-RT @ _SPR.ACCOUNT @ ATAS-LEND ?DUP IF
+        _SPD-LOOK-DONE DROP
+        ATACCT-S-NOMEM = IF SPDEST-S-NOMEM ELSE SPDEST-S-SIGNED-OUT THEN EXIT
+    THEN
+    -1 _SPLK-RT @ _SPR.LOOK-LENT !
+    _SPD-LOOK-EXCHANGE _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-INIT
+    IF _SPD-LOOK-DONE DROP SPDEST-S-INVALID EXIT THEN
+    SPDEST-S-OK ;
+
+\ The handle of the mention in hand, after its "@".
+: _SPD-LOOK-HANDLE$  ( -- a u )
+    _SPLK-P @ _SPP-TEXT + _SPLK-RT @ _SPR.LOOK-START @ 1+ +
+    _SPLK-RT @ _SPR.LOOK-END @ _SPLK-RT @ _SPR.LOOK-START @ 1+ - ;
+
+\ The lookups end, and their block goes back.
+: _SPD-LOOK-END  ( -- )
+    0 _SPLK-RT @ _SPR.LOOK-POST ! _SPD-LOOK-DONE DROP ;
+
+\ The post fails before the outbox, for WHY, naming the mention in hand
+\ when NAMED? is true.
+: _SPD-POST-FAIL  ( why named? -- )
+    0 _SPLK-P @ _SPP-UNRESOLVED-U + !
+    IF
+        [CHAR] @ _SPLK-P @ _SPP-UNRESOLVED + C!
+        _SPD-LOOK-HANDLE$ AT-HANDLE-LENGTH-MAX MIN
+        DUP 1+ _SPLK-P @ _SPP-UNRESOLVED-U + !
+        _SPLK-P @ _SPP-UNRESOLVED + 1+ SWAP MOVE
+    THEN
+    _SPLK-P @ _SPP-WHY + !
+    _SPP-FAILED _SPLK-P @ _SPP-STATE + !
+    _SPD-LOOK-END ;
+
+\ The post waits again, its handles to be looked up afresh.
+: _SPD-LOOK-REWAIT  ( -- )
+    _SPP-WAITING _SPLK-P @ _SPP-STATE + !
+    0 _SPLK-P @ _SPP-FROM + ! 0 _SPLK-P @ _SPP-DIDS-U + !
+    _SPD-LOOK-END _SPD-LOOK-WAIT ;
+
+\ DID-A DID-U joins the post's mention list: two little-endian bytes of
+\ its length, then the DID.  The list grows on the heap as it needs.
+: _SPD-LOOK-KEEP  ( did-a did-u -- ior )
+    _SPLK-P @ _SPP-DIDS-U + @ OVER + 2 + _SPLK-P @ _SPP-DIDS-CAP + @ > IF
+        _SPLK-P @ _SPP-DIDS-U + @ OVER + 2 + 2* 64 MAX
+        DUP ALLOCATE IF 2DROP 2DROP -1 EXIT THEN
+        _SPLK-P @ _SPP-DIDS-A + @ ?DUP IF
+            OVER _SPLK-P @ _SPP-DIDS-U + @ MOVE
+            _SPLK-P @ _SPP-DIDS-A + @ _SPLK-P @ _SPP-DIDS-CAP + @ 0 FILL
+            _SPLK-P @ _SPP-DIDS-A + @ FREE
+        THEN
+        _SPLK-P @ _SPP-DIDS-A + ! _SPLK-P @ _SPP-DIDS-CAP + !
+    THEN
+    _SPLK-P @ _SPP-DIDS-A + @ _SPLK-P @ _SPP-DIDS-U + @ +
+    OVER 255 AND OVER C! OVER 8 RSHIFT 255 AND OVER 1+ C!
+    2 + SWAP DUP >R MOVE R>
+    2 + _SPLK-P @ _SPP-DIDS-U + +! 0 ;
+
+\ Every mention resolved: the post's envelope, with its DIDs, on the heap
+\ in its length, goes to the outbox, and the post stops waiting.  Its
+\ records must be those of the account it was sent as: signed in as
+\ another by now, it waits for that account again.
+: _SPD-LOOK-ADMIT  ( -- )
+    _SPLK-RT @ _SPR.ACCOUNT @ ?DUP 0= IF _SPD-LOOK-REWAIT EXIT THEN
+    ATAS-DID$ _SPLK-NOW @ _SPLK-RT @ _SPD-CONFIGURE IF _SPD-LOOK-REWAIT EXIT THEN
+    _SPLK-RT @ _SPR.ENDPOINT _SPLK-P @ _SPP-ENDPOINT + RID= 0= IF
+        _SPD-LOOK-REWAIT EXIT
+    THEN
+    _SPLK-P @ _SPP-TEXT + _SPS-TA ! _SPLK-P @ _SPP-TEXT-U + @ _SPS-TU !
+    _SPLK-P @ _SPP-RESOURCE + _SPS-RES ! _SPLK-P @ _SPP-REVISION + @ _SPS-REV !
+    _SPLK-P @ _SPP-DIGEST + _SPS-DIG ! _SPLK-NOW @ _SPS-NOW !
+    _SPLK-P @ _SPP-KEY + _SPLK-RT @ _SPR.IDEMPOTENCY RID-COPY
+    _SPLK-P @ _SPP-RKEY + _SPLK-RT @ _SPR.ID-SCRATCH TID-LENGTH MOVE
+    AT-TEXT-POST-ENVELOPE-HEADER _SPLK-P @ _SPP-DIDS-U + @ + _SPS-TU @ +
+    DUP ALLOCATE IF 2DROP SPDEST-WHY-STORE 0 _SPD-POST-FAIL EXIT THEN
+    _SPLK-RT @ _SPR.ENVELOPE-A ! _SPLK-RT @ _SPR.ENVELOPE-U !
+    _SPLK-P @ _SPP-CREATED + @ _SPLK-RT @ _SPR.ID-SCRATCH
+    _SPLK-P @ _SPP-DIDS-A + @ _SPLK-P @ _SPP-DIDS-U + @ _SPS-TA @ _SPS-TU @
+    _SPLK-RT @ _SPR.ENVELOPE-A @ _SPLK-RT @ _SPR.ENVELOPE-U @ AT-TEXT-POST-ENVELOPE!
+    NIP ?DUP 0= IF _SPLK-RT @ _SPD-ADMIT-ENVELOPE THEN
+    _SPLK-RT @ _SPR.ENVELOPE-A @ _SPLK-RT @ _SPR.ENVELOPE-U @ 0 FILL
+    _SPLK-RT @ _SPR.ENVELOPE-A @ FREE
+    _SPLK-RT @ _SPR.ENVELOPE _SPLK-RT @ _SPR.ENVELOPE-A !
+    IF SPDEST-WHY-STORE 0 _SPD-POST-FAIL EXIT THEN
+    _SPD-LOOK-END
+    _SPLK-P @ _SPLK-RT @ _SPD-PENDING-DROP ;
+
+\ The post's next mention: its lookup prepared and started, or, with
+\ none left, the post admitted.
+: _SPD-LOOK-NEXT  ( -- )
+    _SPLK-P @ _SPP-FROM + @ _SPLK-P @ _SPP-TEXT + _SPLK-P @ _SPP-TEXT-U + @
+        _SPLK-RT @ _SPR.RECORD-WS BSKY-TEXT-RECORD-MENTION 0= IF
+        _SPD-LOOK-ADMIT EXIT
+    THEN
+    DUP _SPLK-P @ _SPP-FROM + !
+    _SPLK-RT @ _SPR.LOOK-END ! _SPLK-RT @ _SPR.LOOK-START !
+    _SPLK-RT @ DUP _SPR.CLOCK-CONTEXT @ SWAP _SPR.CLOCK-XT @ EXECUTE IF
+        DROP SPDEST-WHY-NO-ANSWER -1 _SPD-POST-FAIL EXIT
+    THEN
+    1000 / _SPD-LOOK-HANDLE$ _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-PREPARE IF
+        SPDEST-WHY-NO-ANSWER -1 _SPD-POST-FAIL EXIT
+    THEN
+    _SPD-LOOK-OP XIO-OP-INIT
+    _SPD-LOOK-OP _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-XIO-START
+    XIO-STEP-PENDING <> IF SPDEST-WHY-NO-ANSWER -1 _SPD-POST-FAIL EXIT THEN
+    _SPLK-NOW @ _SPD-OPERATION-MS + _SPLK-RT @ _SPR.LOOK-DEADLINE ! ;
+
+\ The lookup in hand answered: its DID kept and the next mention asked,
+\ or the post failed, naming the handle.
+: _SPD-LOOK-ANSWER  ( -- )
+    _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-RESULT@
+    DUP AT-RESOLVE-HANDLE-RESOLVED <> IF
+        NIP NIP AT-RESOLVE-HANDLE-UNKNOWN = IF
+            SPDEST-WHY-UNKNOWN
+        ELSE
+            SPDEST-WHY-NO-ANSWER
+        THEN -1 _SPD-POST-FAIL EXIT
+    THEN
+    DROP _SPD-LOOK-KEEP IF SPDEST-WHY-STORE 0 _SPD-POST-FAIL EXIT THEN
+    _SPD-LOOK-OP _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-XIO-WIPE
+    _SPD-LOOK-NEXT ;
+
+\ The lookup in hand carried on; past its time with no answer, it is
+\ cancelled and the post fails.  True when the lookup moved.
+: _SPD-LOOK-POLL  ( -- changed? )
+    _SPD-LOOK-OP _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-XIO-POLL
+    XIO-STEP-PENDING = IF
+        _SPLK-NOW @ _SPLK-RT @ _SPR.LOOK-DEADLINE @ - 0< IF 0 EXIT THEN
+        _SPD-LOOK-OP _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-XIO-CANCEL
+        SPDEST-WHY-NO-ANSWER -1 _SPD-POST-FAIL -1 EXIT
+    THEN
+    _SPD-LOOK-ANSWER -1 ;
+
+\ Whether any post waits for its lookups.
+: _SPD-ANY-WAITING?  ( -- flag )
+    _SPLK-RT @ _SPD-PENDING-N 0 ?DO
+        I _SPLK-RT @ _SPD-PENDING-NTH _SPP-STATE + @ _SPP-WAITING = IF
+            UNLOOP -1 EXIT
+        THEN
+    LOOP 0 ;
+
+\ The oldest post waiting for its lookups that was sent as the account
+\ whose records are current, or 0.
+: _SPD-WAITING-POST  ( -- post | 0 )
+    _SPLK-RT @ _SPD-PENDING-N 0 ?DO
+        I _SPLK-RT @ _SPD-PENDING-NTH
+        DUP _SPP-STATE + @ _SPP-WAITING =
+        OVER _SPP-ENDPOINT + _SPLK-RT @ _SPR.ENDPOINT RID= AND IF
+            UNLOOP EXIT
+        THEN DROP
+    LOOP 0 ;
+
+\ The waiting posts' lookups, one post at a time, for the account signed
+\ in now: whether something changed, and whether a lookup holds the tick.
+: _SPD-LOOK  ( now-ms rt -- changed? looking? )
+    _SPLK-RT ! _SPLK-NOW !
+    \ A block whose session was still held goes back first.
+    _SPLK-RT @ _SPR.LOOK-POST @ 0= _SPLK-RT @ _SPR.LOOK @ 0<> AND IF
+        _SPD-LOOK-DONE 0= IF 0 0 EXIT THEN
+    THEN
+    _SPLK-RT @ _SPR.LOOK-POST @ ?DUP IF _SPLK-P ! _SPD-LOOK-POLL -1 EXIT THEN
+    _SPLK-NOW @ _SPLK-RT @ _SPR.LOOK-WAIT @ - 0< IF 0 0 EXIT THEN
+    _SPD-ANY-WAITING? 0= IF 0 0 EXIT THEN
+    _SPLK-RT @ _SPR.ACCOUNT @ ?DUP 0= IF _SPD-LOOK-WAIT 0 0 EXIT THEN
+    ATAS-DID$ _SPLK-NOW @ _SPLK-RT @ _SPD-CONFIGURE IF _SPD-LOOK-WAIT 0 0 EXIT THEN
+    _SPD-WAITING-POST ?DUP 0= IF _SPD-LOOK-WAIT 0 0 EXIT THEN
+    _SPLK-P !
+    _SPD-LOOK-NEW IF _SPD-LOOK-WAIT 0 0 EXIT THEN
+    _SPP-LOOKING _SPLK-P @ _SPP-STATE + !
+    0 _SPLK-P @ _SPP-FROM + ! 0 _SPLK-P @ _SPP-DIDS-U + !
+    _SPLK-P @ _SPLK-RT @ _SPR.LOOK-POST !
+    _SPD-LOOK-NEXT -1 -1 ;
+
+\ The lookup under way cancelled and its block given back, as the
+\ destination closes: false while its exchange is still held.
+: _SPD-LOOK-CANCEL  ( rt -- done? )
+    _SPLK-RT !
+    _SPLK-RT @ _SPR.LOOK @ 0= IF -1 EXIT THEN
+    _SPLK-RT @ _SPR.LOOK-POST @ IF
+        _SPD-LOOK-OP _SPD-LOOK-OWNER AT-RESOLVE-HANDLE-XIO-CANCEL
+        0 _SPLK-RT @ _SPR.LOOK-POST !
+    THEN
+    _SPD-LOOK-DONE ;
+
 \ SPDEST-TICK ( now-ms owner -- changed? )
-\   Carry the post under way on, or start the oldest queued one; true
-\   when a post started, finished or was found stale.
+\   Carry the post under way on; else look up the oldest waiting post's
+\   mentions; else start the oldest queued post.  True when a post
+\   started, finished, was found stale, or a lookup moved.
 : SPDEST-TICK  ( now-ms owner -- changed? )
     DUP SPDEST-OPEN? 0= IF 2DROP 0 EXIT THEN
     _SPD-RT
     DUP _SPR.PHASE @ _SPD-P-ACTIVE = IF _SPD-POLL EXIT THEN
     DUP _SPR.PHASE @ _SPD-P-RELEASE = IF NIP _SPD-RELEASE EXIT THEN
-    _SPD-START ;
+    2DUP _SPD-LOOK IF NIP NIP EXIT THEN
+    >R _SPD-START R> OR ;
 
 \ SPDEST-CLOSE ( now-ms owner -- status )
 \   Cancel the post under way, give back what it holds, and close; STATE
@@ -1048,6 +1464,9 @@ VARIABLE _SPQ-RT
         R@ _SPD-RELEASE DROP
         R@ _SPR.PHASE @ _SPD-P-IDLE <> IF 2DROP R> DROP SPDEST-S-STATE EXIT THEN
     THEN
+    R@ _SPD-LOOK-CANCEL 0= IF 2DROP R> DROP SPDEST-S-STATE EXIT THEN
+    \ The posts still waiting for their lookups go: nothing of them left.
+    R@ _SPD-PENDING-FREE
     R@ _SPD-AT-DONE DROP
     R@ _SPR.POOL STREAMS-EXECUTION-POOL-FINISH DROP
     R@ _SPD-RT-SIZE 0 FILL R> FREE
@@ -1057,6 +1476,42 @@ VARIABLE _SPQ-RT
 \ ---------------------------------------------------------------------
 \ Reading a post
 \ ---------------------------------------------------------------------
+
+\ SPDEST-POST@ ( key owner -- d status )
+\   How the post SEND took under KEY goes: SPDEST-D-LOOKING while its
+\   mentions are looked up; -FAILED when it failed before the outbox,
+\   which SPDEST-WHY and SPDEST-UNRESOLVED$ then tell; else as its
+\   attempt goes, which SPDEST-FOUND names, SPDEST-WHY then -1.
+\   NOT-FOUND for a post the destination does not hold, as one CLOSE
+\   dropped before admission.
+: SPDEST-POST@  ( key owner -- d status )
+    DUP SPDEST-OPEN? 0= IF 2DROP 0 SPDEST-S-STATE EXIT THEN
+    _SPD-RT DUP _SPLK-RT !
+    -1 OVER _SPR.WHY ! 0 OVER _SPR.UNRESOLVED-U !
+    OVER SWAP _SPD-PENDING-FIND ?DUP IF
+        NIP DUP _SPP-STATE + @ _SPP-FAILED <> IF
+            DROP SPDEST-D-LOOKING SPDEST-S-OK EXIT
+        THEN
+        DUP _SPP-WHY + @ _SPLK-RT @ _SPR.WHY !
+        DUP _SPP-UNRESOLVED-U + @ _SPLK-RT @ _SPR.UNRESOLVED-U !
+        _SPP-UNRESOLVED + _SPLK-RT @ _SPR.UNRESOLVED
+            _SPLK-RT @ _SPR.UNRESOLVED-U @ MOVE
+        SPDEST-D-FAILED SPDEST-S-OK EXIT
+    THEN
+    SPDEST-DESTINATION-ID SWAP _SPLK-RT @ _SPR.ATTEMPT _SPLK-RT @ _SPD-SPOOL
+        STREAMS-SPOOL-ADMITTED@
+    DUP STREAMS-SPOOL-S-NOT-FOUND = IF DROP 0 SPDEST-S-NOT-FOUND EXIT THEN
+    ?DUP IF _SPLK-RT @ _SPD-STORE-FAIL 0 SWAP EXIT THEN
+    _SPLK-RT @ _SPR.ATTEMPT SOPATT.ATTEMPT-ID _SPLK-RT @ _SPR.FOUND RID-COPY
+    _SPLK-RT @ _SPR.ATTEMPT _SPD-STATE>D SPDEST-S-OK ;
+
+\ What SPDEST-POST@ read last: the attempt it found; why the post failed
+\ before the outbox, an SPDEST-WHY- code, or -1; and "@" and the handle
+\ whose lookup failed, or nothing.
+: SPDEST-FOUND  ( owner -- rid ) _SPD-RT _SPR.FOUND ;
+: SPDEST-WHY  ( owner -- why | -1 ) _SPD-RT _SPR.WHY @ ;
+: SPDEST-UNRESOLVED$  ( owner -- a u )
+    _SPD-RT DUP _SPR.UNRESOLVED SWAP _SPR.UNRESOLVED-U @ ;
 
 \ SPDEST-DELIVERY@ ( attempt-id owner -- d status )
 \   How the attempt ATTEMPT-ID goes: SPDEST-D-QUEUED to -FAILED.

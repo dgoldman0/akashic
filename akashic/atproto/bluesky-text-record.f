@@ -2,8 +2,8 @@
 \  bluesky-text-record.f - Exact caller-owned Bluesky post record
 \ =====================================================================
 \  Encodes one app.bsky.feed.post record of plain text into caller-owned
-\  storage: the text, its links and tags as rich-text facets, and when it
-\  was created.  Trusted Unix epoch milliseconds are injected by the
+\  storage: the text, its links, mentions and tags as rich-text facets,
+\  and when it was created.  Trusted Unix epoch milliseconds are injected by the
 \  caller and formatted as canonical whole-second UTC RFC3339.
 \
 \  Facets follow app.bsky.richtext.facet: each names a range of the
@@ -14,15 +14,24 @@
 \  at the text's start or after a blank, then a run of non-blank bytes
 \  less the punctuation after it, not all digits and at most 64 scalars;
 \  its feature names the run without the "#".  A tag inside a link is part
-\  of the link.  Mentions are not made here, since a mention names the
-\  DID its handle resolves to.
+\  of the link.  A mention is "@" where a link may start, then a handle
+\  (handle.f): the run of letters, digits, dots and hyphens after it, less
+\  the dots and hyphens after its last letter or digit.  Its feature names
+\  the DID the handle resolves to, which the caller looked up and hands in
+\  a mention list, the DIDs in the order the mentions come: each two
+\  little-endian bytes of length, then the DID.  Every mention takes the
+\  next DID, and a mention with none, a DID left over or one that is no
+\  DID refuses the record (MENTION): a mention is never written as plain
+\  text, nor a facet with no DID.  BSKY-TEXT-RECORD-MENTION finds the
+\  mentions a caller looks up.
 \
 \  MEASURE answers the exact record's length by running the encoder over
 \  a counter, so the measure and the record are one definition.  ENCODE
 \  checks that the destination holds that many bytes before it writes
 \  one, so a refusal leaves the destination as it was.
 \  BSKY-TEXT-RECORD-MAX bounds the record of any text of a length, for a
-\  caller that sizes storage before it has the text.
+\  caller that sizes storage before it has the text, and
+\  BSKY-TEXT-RECORD-MENTIONS-MAX what a mention list of a length adds.
 \ =====================================================================
 
 REQUIRE ../utils/memory-span.f
@@ -30,6 +39,8 @@ REQUIRE ../utils/caller-span.f
 REQUIRE ../utils/buffer-writer.f
 REQUIRE ../utils/json-writer.f
 REQUIRE ../utils/datetime.f
+REQUIRE handle.f
+REQUIRE did.f
 
 PROVIDED akashic-bsky-text-rec
 
@@ -43,6 +54,7 @@ PROVIDED akashic-bsky-text-rec
 7 CONSTANT BSKY-TEXT-RECORD-S-PROTECTED
 8 CONSTANT BSKY-TEXT-RECORD-S-PLATFORM
 9 CONSTANT BSKY-TEXT-RECORD-S-INTERNAL
+10 CONSTANT BSKY-TEXT-RECORD-S-MENTION   \ a mention with no DID, or one too many
 
 \ The lexicon's two bounds on a post's text: its UTF-8 bytes, and its
 \ characters as extended grapheme clusters, which the record does not
@@ -65,7 +77,10 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _BSKYTR-EPOCH-MS-MAX
 80 CONSTANT _BSKYTRW-F-START    \ the facet in hand
 88 CONSTANT _BSKYTRW-F-END
 96 CONSTANT _BSKYTRW-F-KIND
-104 CONSTANT _BSKYTRW-HEADER-SIZE
+104 CONSTANT _BSKYTRW-DIDS-A     \ the mention list
+112 CONSTANT _BSKYTRW-DIDS-U
+120 CONSTANT _BSKYTRW-DID-AT     \ where the next mention's DID is
+128 CONSTANT _BSKYTRW-HEADER-SIZE
 
 _BSKYTRW-HEADER-SIZE CONSTANT _BSKYTRW-WRITER-OFF
 _BSKYTRW-WRITER-OFF CBW-SIZE + CONSTANT _BSKYTRW-TIMESTAMP-OFF
@@ -85,6 +100,9 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
 : _BSKYTRW.F-START      ( workspace -- field ) _BSKYTRW-F-START + ;
 : _BSKYTRW.F-END        ( workspace -- field ) _BSKYTRW-F-END + ;
 : _BSKYTRW.F-KIND       ( workspace -- field ) _BSKYTRW-F-KIND + ;
+: _BSKYTRW.DIDS-A       ( workspace -- field ) _BSKYTRW-DIDS-A + ;
+: _BSKYTRW.DIDS-U       ( workspace -- field ) _BSKYTRW-DIDS-U + ;
+: _BSKYTRW.DID-AT       ( workspace -- field ) _BSKYTRW-DID-AT + ;
 : _BSKYTRW.WRITER       ( workspace -- writer ) _BSKYTRW-WRITER-OFF + ;
 : _BSKYTRW.TIMESTAMP    ( workspace -- address ) _BSKYTRW-TIMESTAMP-OFF + ;
 
@@ -104,9 +122,18 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     OVER 1+ 3 /
     ROT _BSKYTR-DIGITS 2* 99 + * + ;
 
+\ BSKY-TEXT-RECORD-MENTIONS-MAX ( dids-u -- bytes )
+\   The most a mention list of DIDS-U bytes adds to a record: each entry
+\   takes at least two bytes of length and the shortest DID, and its facet
+\   at most 110 bytes beside its DID and its two offsets, which a text's
+\   length bounds.
+: BSKY-TEXT-RECORD-MENTIONS-MAX  ( dids-u -- bytes )
+    0 MAX DUP 2 DID-LENGTH-MIN + / 1+
+    BSKY-TEXT-RECORD-TEXT-MAX _BSKYTR-DIGITS 2* 110 + * + ;
+
 : BSKY-TEXT-RECORD-STATUS-VALID?  ( status -- flag )
     DUP BSKY-TEXT-RECORD-S-OK >=
-    SWAP BSKY-TEXT-RECORD-S-INTERNAL <= AND ;
+    SWAP BSKY-TEXT-RECORD-S-MENTION <= AND ;
 
 : _BSKYTR-6DUP  ( x1 x2 x3 x4 x5 x6 -- x1 x2 x3 x4 x5 x6 x1 x2 x3 x4 x5 x6 )
     5 PICK 5 PICK 5 PICK 5 PICK 5 PICK 5 PICK ;
@@ -192,6 +219,7 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
 
 1 CONSTANT _BSKYTR-LINK
 2 CONSTANT _BSKYTR-TAG
+3 CONSTANT _BSKYTR-MENTION
 64 CONSTANT _BSKYTR-TAG-SCALARS     \ app.bsky.richtext.facet#tag, maxGraphemes
 
 : _BSKYTR-BLANK?  ( byte -- flag )
@@ -258,6 +286,29 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     OVER 1+ OVER R@ _BSF-TAG-BODY? 0= IF R> DROP 2DROP 0 EXIT THEN
     NIP R> DROP ;
 
+\ Whether BYTE may be in a handle: a letter, a digit, a dot or a hyphen.
+: _BSKYTR-HANDLE-BYTE?  ( byte -- flag )
+    DUP [CHAR] a [CHAR] z 1+ WITHIN OVER [CHAR] A [CHAR] Z 1+ WITHIN OR
+    OVER [CHAR] 0 [CHAR] 9 1+ WITHIN OR OVER [CHAR] . = OR SWAP [CHAR] - = OR ;
+
+\ The mention that starts at I: "@" and a handle, less the dots and
+\ hyphens after its last letter or digit; its end, or 0.
+: _BSF-MENTION  ( i workspace -- end | 0 )
+    >R
+    DUP R@ _BSF-BYTE [CHAR] @ <> IF R> 2DROP 0 EXIT THEN
+    1+ DUP
+    BEGIN
+        DUP R@ _BSKYTRW.TEXT-U @ < IF DUP R@ _BSF-BYTE _BSKYTR-HANDLE-BYTE? ELSE 0 THEN
+    WHILE 1+ REPEAT
+    BEGIN
+        2DUP < IF DUP 1- R@ _BSF-BYTE DUP [CHAR] . = SWAP [CHAR] - = OR ELSE 0 THEN
+    WHILE 1- REPEAT
+    2DUP < 0= IF 2DROP R> DROP 0 EXIT THEN
+    OVER R@ _BSKYTRW.TEXT-A @ + OVER 3 PICK - AT-HANDLE-VALID? 0= IF
+        2DROP R> DROP 0 EXIT
+    THEN
+    NIP R> DROP ;
+
 \ _BSKYTR-FACET ( from workspace -- start end kind true | false )
 \   The text's first facet at or after FROM.
 : _BSKYTR-FACET  ( from workspace -- start end kind true | false )
@@ -265,6 +316,7 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     BEGIN DUP R@ _BSKYTRW.TEXT-U @ < WHILE
         DUP R@ _BSF-LINK-START? IF
             DUP R@ _BSF-LINK ?DUP IF R> DROP _BSKYTR-LINK -1 EXIT THEN
+            DUP R@ _BSF-MENTION ?DUP IF R> DROP _BSKYTR-MENTION -1 EXIT THEN
         THEN
         DUP R@ _BSF-START? IF
             DUP R@ _BSF-TAG ?DUP IF R> DROP _BSKYTR-TAG -1 EXIT THEN
@@ -276,6 +328,20 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
 : _BSKYTR-KEY  ( key-a key-u workspace -- status )
     DUP >R _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
     [CHAR] : R> _BSKYTR-CHAR ;
+
+\ The next DID of the mention list, which must be one: true and the DID,
+\ or false when the list holds none.
+: _BSKYTR-NEXT-DID  ( workspace -- did-a did-u true | false )
+    >R
+    R@ _BSKYTRW.DID-AT @ 2 + R@ _BSKYTRW.DIDS-U @ > IF R> DROP 0 EXIT THEN
+    R@ _BSKYTRW.DIDS-A @ R@ _BSKYTRW.DID-AT @ +
+    DUP C@ OVER 1+ C@ 8 LSHIFT OR SWAP 2 + SWAP     ( did-a did-u )
+    R@ _BSKYTRW.DID-AT @ 2 + OVER + R@ _BSKYTRW.DIDS-U @ > IF
+        2DROP R> DROP 0 EXIT
+    THEN
+    2DUP DID-VALIDATE DID-S-OK <> IF 2DROP R> DROP 0 EXIT THEN
+    DUP 2 + R@ _BSKYTRW.DID-AT +!
+    R> DROP -1 ;
 
 \ One facet: { "index": { "byteStart", "byteEnd" }, "features": [ feature ] }
 : _BSKYTR-EMIT-FACET  ( start end kind workspace -- status )
@@ -294,6 +360,16 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     [CHAR] [ R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
     [CHAR] { R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
     S" $type" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTRW.F-KIND @ _BSKYTR-MENTION = IF
+        S" app.bsky.richtext.facet#mention" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+        [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+        S" did" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+        R@ _BSKYTR-NEXT-DID 0= IF R> DROP BSKY-TEXT-RECORD-S-MENTION EXIT THEN
+        R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+        [CHAR] } R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+        [CHAR] ] R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+        [CHAR] } R> _BSKYTR-CHAR EXIT
+    THEN
     R@ _BSKYTRW.F-KIND @ _BSKYTR-LINK = IF
         S" app.bsky.richtext.facet#link" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
         [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
@@ -311,9 +387,10 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     [CHAR] ] R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
     [CHAR] } R> _BSKYTR-CHAR ;
 
-\ , "facets": [ facet, ... ], when the text has one.
+\ , "facets": [ facet, ... ], when the text has one.  Each pass takes the
+\ mention list from its first DID, and leaves none.
 : _BSKYTR-EMIT-FACETS  ( workspace -- status )
-    >R 0 R@ _BSKYTRW.FROM ! 0 R@ _BSKYTRW.ANY !
+    >R 0 R@ _BSKYTRW.FROM ! 0 R@ _BSKYTRW.ANY ! 0 R@ _BSKYTRW.DID-AT !
     BEGIN R@ _BSKYTRW.FROM @ R@ _BSKYTR-FACET WHILE
         OVER R@ _BSKYTRW.FROM !
         R@ _BSKYTRW.ANY @ IF
@@ -326,6 +403,9 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
         THEN
         R@ _BSKYTR-EMIT-FACET ?DUP IF R> DROP EXIT THEN
     REPEAT
+    R@ _BSKYTRW.DID-AT @ R@ _BSKYTRW.DIDS-U @ <> IF
+        R> DROP BSKY-TEXT-RECORD-S-MENTION EXIT
+    THEN
     R@ _BSKYTRW.ANY @ IF [CHAR] ] R> _BSKYTR-CHAR EXIT THEN
     R> DROP BSKY-TEXT-RECORD-S-OK ;
 
@@ -365,21 +445,69 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     ?DUP IF R> DROP 0 SWAP EXIT THEN
     R> _BSKYTRW.COUNT @ BSKY-TEXT-RECORD-S-OK ;
 
-\ BSKY-TEXT-RECORD-MEASURE ( text-a text-u workspace -- written status )
-\   The exact length of the text's record, counted in WORKSPACE, which it
-\   leaves cleared.
-: BSKY-TEXT-RECORD-MEASURE  ( text-a text-u workspace -- written status )
+\ The mention list's span: empty, or one the caller may read.
+: _BSKYTR-DIDS-STATUS  ( address length -- status )
+    DUP 0< IF 2DROP BSKY-TEXT-RECORD-S-INVALID EXIT THEN
+    DUP 0= IF 2DROP BSKY-TEXT-RECORD-S-OK EXIT THEN
+    OVER 0= IF 2DROP BSKY-TEXT-RECORD-S-INVALID EXIT THEN
+    CALLER-SPAN-STATUS _BSKYTR-CALLER>STATUS ;
+
+\ The mention list into WORKSPACE, where each step of a measure or an
+\ encode reads it: once the list is one the caller may read, and neither
+\ it nor the text lies in the workspace, which is one the module can use.
+: _BSKYTR-DIDS!  ( text-a text-u dids-a dids-u workspace -- status )
+    >R
+    2DUP _BSKYTR-DIDS-STATUS ?DUP IF >R 2DROP 2DROP R> R> DROP EXIT THEN
+    2OVER R@ BSKY-TEXT-RECORD-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        2DROP 2DROP R> DROP BSKY-TEXT-RECORD-S-ALIAS EXIT
+    THEN
+    DUP IF
+        2DUP R@ BSKY-TEXT-RECORD-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+            2DROP 2DROP R> DROP BSKY-TEXT-RECORD-S-ALIAS EXIT
+        THEN
+    THEN
+    R@ _BSKYTRW.DIDS-U ! R@ _BSKYTRW.DIDS-A ! 2DROP
+    R> DROP BSKY-TEXT-RECORD-S-OK ;
+
+\ The text's record counted in WORKSPACE, with the mention list it holds,
+\ which a wipe of the rest keeps.
+: _BSKYTR-MEASURE  ( text-a text-u workspace -- written status )
     DUP BSKY-TEXT-RECORD-WORKSPACE-SIZE _BSKYTR-FIXED-STATUS
     ?DUP IF >R 2DROP DROP 0 R> EXIT THEN
     >R
     2DUP _BSKYTR-TEXT-STATUS ?DUP IF >R 2DROP R> R> DROP 0 SWAP EXIT THEN
-    2DUP R@ BSKY-TEXT-RECORD-WORKSPACE-SIZE MSPAN-OVERLAP? IF
-        2DROP R> DROP 0 BSKY-TEXT-RECORD-S-ALIAS EXIT
+    R@ _BSKYTRW.DIDS-A @ R@ _BSKYTRW.DIDS-U @ R@ _BSKYTR-WIPE
+    R@ _BSKYTRW.DIDS-U ! R@ _BSKYTRW.DIDS-A !
+    R@ _BSKYTRW.TEXT-U ! R@ _BSKYTRW.TEXT-A !
+    R> _BSKYTR-COUNT ;
+
+\ BSKY-TEXT-RECORD-MEASURE ( text-a text-u dids-a dids-u workspace
+\   -- written status )
+\   The exact length of the text's record with the DIDS of its mentions,
+\   counted in WORKSPACE, which it leaves cleared.
+: BSKY-TEXT-RECORD-MEASURE  ( text-a text-u dids-a dids-u workspace -- written status )
+    DUP BSKY-TEXT-RECORD-WORKSPACE-SIZE _BSKYTR-FIXED-STATUS ?DUP IF
+        >R 2DROP 2DROP DROP 0 R> EXIT
     THEN
+    >R 2OVER 2SWAP R@ _BSKYTR-DIDS! ?DUP IF >R 2DROP R> R> DROP 0 SWAP EXIT THEN
+    R@ _BSKYTR-MEASURE R> _BSKYTR-WIPE ;
+
+\ BSKY-TEXT-RECORD-MENTION ( from text-a text-u workspace
+\   -- start end true | false )
+\   The text's first mention at or after FROM: where its "@" is and where
+\   its handle ends.  Links come first, so a mention inside a link is part
+\   of it.  WORKSPACE is left cleared.
+: BSKY-TEXT-RECORD-MENTION  ( from text-a text-u workspace -- start end true | false )
+    DUP BSKY-TEXT-RECORD-WORKSPACE-SIZE _BSKYTR-FIXED-STATUS IF 2DROP 2DROP 0 EXIT THEN
+    >R
+    2DUP _BSKYTR-TEXT-STATUS IF 2DROP DROP R> DROP 0 EXIT THEN
     R@ _BSKYTR-WIPE
     R@ _BSKYTRW.TEXT-U ! R@ _BSKYTRW.TEXT-A !
-    R@ _BSKYTR-COUNT
-    R> _BSKYTR-WIPE ;
+    BEGIN DUP R@ _BSKYTR-FACET WHILE
+        _BSKYTR-MENTION = IF ROT DROP R> _BSKYTR-WIPE -1 EXIT THEN
+        NIP NIP
+    REPEAT
+    DROP R> _BSKYTR-WIPE 0 ;
 
 : _BSKYTR-EPOCH-MS-VALID?  ( epoch-ms -- flag )
     DUP 0< IF DROP 0 EXIT THEN
@@ -395,7 +523,7 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
         _BSKYTR-DROP6 BSKY-TEXT-RECORD-S-RANGE EXIT
     THEN
     OVER 0< IF _BSKYTR-DROP6 BSKY-TEXT-RECORD-S-INVALID EXIT THEN
-    4 PICK 4 PICK 2 PICK BSKY-TEXT-RECORD-MEASURE
+    4 PICK 4 PICK 2 PICK _BSKYTR-MEASURE
     DUP IF
         >R DROP R> _BSKYTR-RETURN6 EXIT
     THEN
@@ -425,9 +553,11 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     DUP IF NIP EXIT THEN DROP
     _BSKYTR-WIPE BSKY-TEXT-RECORD-S-OK ;
 
+\ The call's arguments into the workspace, beside its mention list.
 : _BSKYTR-SAVE  ( epoch-ms text-a text-u destination capacity workspace -- workspace )
-    DUP _BSKYTR-WIPE
-    DUP >R DROP
+    >R
+    R@ _BSKYTRW.DIDS-A @ R@ _BSKYTRW.DIDS-U @ R@ _BSKYTR-WIPE
+    R@ _BSKYTRW.DIDS-U ! R@ _BSKYTRW.DIDS-A !
     R@ _BSKYTRW.CAPACITY !
     R@ _BSKYTRW.DESTINATION !
     R@ _BSKYTRW.TEXT-U !
@@ -458,10 +588,31 @@ _BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     R@ _BSKYTRW.DESTINATION @ R@ _BSKYTRW.BODY-U @ 0 FILL
     R> DROP 0 SWAP ;
 
+\ Whether the destination lies over the workspace or the mention list.
+: _BSKYTR-DESTINATION-ALIAS?  ( dids-a dids-u destination capacity workspace -- flag )
+    >R 2DUP R> BSKY-TEXT-RECORD-WORKSPACE-SIZE MSPAN-OVERLAP? IF 2DROP 2DROP -1 EXIT THEN
+    2 PICK IF 2SWAP MSPAN-OVERLAP? EXIT THEN
+    2DROP 2DROP 0 ;
+
 : BSKY-TEXT-RECORD-ENCODE
-  \ ( epoch-ms text-a text-u destination capacity workspace -- written status )
+  \ ( epoch-ms text-a text-u dids-a dids-u destination capacity workspace
+  \   -- written status )
+    DUP BSKY-TEXT-RECORD-WORKSPACE-SIZE _BSKYTR-FIXED-STATUS ?DUP IF
+        >R 2DROP 2DROP 2DROP 2DROP 0 R> EXIT
+    THEN
+    \ A destination over the workspace or the mention list is refused
+    \ before anything is written or read.
+    OVER 0< 0= IF
+        4 PICK 4 PICK 4 PICK 4 PICK 4 PICK _BSKYTR-DESTINATION-ALIAS? IF
+            2DROP 2DROP 2DROP 2DROP 0 BSKY-TEXT-RECORD-S-ALIAS EXIT
+        THEN
+    THEN
+    ROT ROT 2>R >R 2OVER 2SWAP R@ _BSKYTR-DIDS! ?DUP IF
+        >R 2DROP DROP R> R> DROP 2R> 2DROP 0 SWAP EXIT
+    THEN
+    R> 2R> ROT
     _BSKYTR-6DUP _BSKYTR-GEOMETRY
-    DUP IF >R _BSKYTR-DROP6 0 R> EXIT THEN DROP
+    DUP IF >R DUP _BSKYTR-WIPE _BSKYTR-DROP6 0 R> EXIT THEN DROP
     _BSKYTR-SAVE
     DUP _BSKYTR-COUNT
     DUP IF

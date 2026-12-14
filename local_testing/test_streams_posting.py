@@ -15,9 +15,11 @@ would.
 The suite checks that streams.destination.send takes only the person's own
 approved request for Streams' destination, with the version's text at its
 digest, where the Practice binds the destination, and answers the post's
-delivery as an identity locator; that its
+delivery as an identity locator naming the post's key; that its
 preview names the account and the exact text and sends nothing; that
-delivery.read answers how a post goes; that New post asks Library's status,
+delivery.read answers how a post goes, and of a post with a mention, that
+it waits while its handles are looked up and why it failed when a lookup
+failed, within the bound it declares; that New post asks Library's status,
 then for a new draft in the drafts collection written for the destination,
 then Pad to edit it with the destination's profile, and says which binding
 a Practice lacks; that the drafts view
@@ -193,6 +195,7 @@ VARIABLE SA  VARIABLE SU  VARIABLE SREV  VARIABLE T-BADDIG
 : OURS  ( -- ) S" org.akashic.streams" T-DOWNER-U ! T-DOWNER-A ! ;
 : THEIRS  ( -- ) S" org.akashic.other" T-DOWNER-U ! T-DOWNER-A ! ;
 : POST$  ( -- a u ) S" Hello #world from https://example.test/a" ;
+: POST-M$  ( -- a u ) S" Thanks @bob.example.com for this" ;
 \ The person's approved request to post A U, version REVISION of the
 \ draft, to the destination T-DOWNER names, at the text's own digest
 \ unless T-BADDIG is set.
@@ -218,15 +221,31 @@ VARIABLE SA  VARIABLE SU  VARIABLE SREV  VARIABLE T-BADDIG
 : SEND  ( a u revision -- request status )
     SEND-REQ DUP SI _STM-CAP-SEND-H ;
 \ The delivery a send answered, into T-LOC2: its status, its owner, and
-\ whether it names the attempt the destination took.
+\ whether it names the post's key, which the destination took.
 : DELIVERY.  ( request -- )
     S" delivery" ROT CBR.RESULT L.
-    T-LOC2 QLOC.REF RREF.ID _STM-POSTS SPDEST-ATTEMPT RID= . CR ;
+    T-LOC2 QLOC.REF RREF.ID _STM-POSTS SPDEST-KEY RID= . CR ;
 \ How the post T-LOC2 names goes, as delivery.read answers.
 : FOLLOW.  ( -- )
     CBR-NEW THROW >R
     T-LOC2 R@ CBR.ARGS QLOC-VALUE! THROW
     R@ SI _STM-CAP-DELIVERY-H . S" state" R@ CBR.RESULT S. CR
+    R> CBR-FREE ;
+\ All delivery.read says of it: its state, the reason it failed before the
+\ outbox, and the handle that did not resolve.
+: FOLLOW-ALL.  ( -- )
+    CBR-NEW THROW >R
+    T-LOC2 R@ CBR.ARGS QLOC-VALUE! THROW
+    R@ SI _STM-CAP-DELIVERY-H . S" state" R@ CBR.RESULT S.
+    S" reason" R@ CBR.RESULT S. S" unresolved" R@ CBR.RESULT S. CR
+    R> CBR-FREE ;
+\ The answer's length in compact JSON, as a delegated run measures it.
+CREATE T-JSON 1024 ALLOT
+: FOLLOW-BYTES.  ( -- )
+    CBR-NEW THROW >R
+    T-LOC2 R@ CBR.ARGS QLOC-VALUE! THROW
+    R@ SI _STM-CAP-DELIVERY-H .
+    R@ CBR.RESULT T-JSON 1024 IVJSON-ENCODE . . CR
     R> CBR-FREE ;
 
 \ ---- Library's answers ----
@@ -306,10 +325,29 @@ CREATE ROW-REF RREF-SIZE ALLOT
     LOOP ;
 : DRAW  ( -- ) SI _STM-ACTIVATE _STM-PANEL WDG-DRAW ;
 
+\ ---- A post's lookups failing ----
+\ The waiting post the last send took fails before the outbox, for WHY,
+\ naming "@" and its handle, A U: as a lookup that failed leaves it.
+: T-FAIL  ( a u why -- )
+    _STM-POSTS SPDEST-KEY _STM-POSTS _SPD-RT _SPD-PENDING-FIND >R
+    R@ _SPP-WHY + !
+    DUP R@ _SPP-UNRESOLVED-U + ! R@ _SPP-UNRESOLVED + SWAP MOVE
+    _SPP-FAILED R> _SPP-STATE + ! ;
+\ "@" and the longest handle, 253 bytes in four labels.
+CREATE T-LONG 254 ALLOT
+: T-LONG!  ( -- )
+    [CHAR] @ T-LONG C!
+    T-LONG 1+ 63 [CHAR] a FILL  [CHAR] . T-LONG 64 + C!
+    T-LONG 65 + 63 [CHAR] b FILL  [CHAR] . T-LONG 128 + C!
+    T-LONG 129 + 63 [CHAR] c FILL  [CHAR] . T-LONG 192 + C!
+    T-LONG 193 + 61 [CHAR] d FILL ;
+T-LONG!
+
 \ ---- Driving the outbox's attempt to an outcome not known ----
 CREATE T-ATT STREAMS-OPATT-SIZE ALLOT
 CREATE T-COMP STREAMS-SPOOL-COMPLETION-SIZE ALLOT
 CREATE T-AID RID-SIZE ALLOT
+CREATE T-KEY RID-SIZE ALLOT
 : T-SPOOL  ( -- spool work ) _STM-FEEDS FEEDSRC-STORE@ DROP DROP ;
 \ The attempt T-AID names starts, and whether it arrived is not known.
 : T-UNCERTAIN  ( -- )
@@ -378,7 +416,7 @@ def test_posting_is_declared_as_the_persons_external_act():
     send, read = rows[-1].split()
     assert rows[:-1] == [
         "streams.destination.send -1 0 -1 any",
-        "streams.delivery.read 0 -1 0 21",
+        "streams.delivery.read 0 -1 0 571",
         "2",
         f"resource.send org.akashic.streams {send}",
         f"delivery.read org.akashic.streams {read}",
@@ -561,7 +599,8 @@ def test_a_post_whose_outcome_is_not_known_is_recorded_on_its_document():
     digest = digest_hex(POST)
     rows = run([
         "T-UP OURS CPRINC-USER T-WHO ! CBR-F-APPROVED T-FLAGS !",
-        "POST$ 4 SEND . CBR-FREE _STM-POSTS SPDEST-ATTEMPT T-AID RID-COPY CR",
+        "POST$ 4 SEND . CBR-FREE _STM-POSTS SPDEST-ATTEMPT T-AID RID-COPY",
+        "_STM-POSTS SPDEST-KEY T-KEY RID-COPY CR",
         "T-AID T-HEX SHA3-256->HEX DROP T-HEX 64 TYPE CR",
         "T-UNCERTAIN",
         # The destination tells Streams, which asks Library to record it.
@@ -571,8 +610,9 @@ def test_a_post_whose_outcome_is_not_known_is_recorded_on_its_document():
         "CBUS-S-FAILED T-ANSWER TICK TICK T-ASKED @ . CR",
         "EPOCH@ 30001 + EPOCH! TICK ASKED.",
         "CBUS-S-OK T-ANSWER TICK TICK T-ASKED @ . CR",
-        # Following the post answers its state and records it again.
-        "S\" org.akashic.streams\" T-REF RREF-INIT T-AID T-REF RREF.ID RID-COPY",
+        # Following the post by its key answers its state and records it
+        # again.
+        "S\" org.akashic.streams\" T-REF RREF-INIT T-KEY T-REF RREF.ID RID-COPY",
         "T-REF T-LOC2 QLOC-IDENTITY! . FOLLOW.",
         "TICK ASKED. CBUS-S-OK T-ANSWER TICK T-ASKED @ . CR",
     ])
@@ -595,4 +635,38 @@ def test_a_post_whose_outcome_is_not_known_is_recorded_on_its_document():
         "0 0 uncertain",
         "library.document.record-delivery 3",
         "3",
+    ]
+
+
+def test_delivery_read_says_a_post_waits_for_its_mentions_and_why_it_failed():
+    """A post with a mention waits in Streams while its handles are looked
+    up, and delivery.read, by the post's key, says so; one whose lookup
+    failed is failed, with why and the handle that did not resolve, and
+    sent again it is looked up afresh.  The longest answer, naming the
+    longest handle, is the bound delivery.read declares.  The lookups
+    themselves run in test_at_bidirectional_vertical.py."""
+    rows = run([
+        "T-UP OURS CPRINC-USER T-WHO ! CBR-F-APPROVED T-FLAGS !",
+        "POST-M$ 5 SEND . DUP DELIVERY. CBR-FREE",
+        "FOLLOW-ALL.",
+        "S\" @bob.example.com\" SPDEST-WHY-UNKNOWN T-FAIL FOLLOW-ALL.",
+        "S\" @bob.example.com\" SPDEST-WHY-NO-ANSWER T-FAIL FOLLOW-ALL.",
+        "0 0 SPDEST-WHY-STORE T-FAIL FOLLOW-ALL.",
+        "T-LONG 254 SPDEST-WHY-UNKNOWN T-FAIL FOLLOW-BYTES.",
+        "STREAMS-CAP-DELIVERY-READ CAP.MAX-RESULT @ . CR",
+        "POST-M$ 5 SEND . CBR-FREE FOLLOW-ALL.",
+        # Nothing reached the outbox, and no session was lent.
+        "T-SPOOL 2DROP _STM-POSTS SPDEST-IDLE? . T-LENDS @ . CR",
+    ])
+    assert rows == [
+        "-1",
+        f"{CBUS_OK} org.akashic.streams " + rows[1].split()[2] + " -1",
+        f"{CBUS_OK} looking up mentions - -",
+        f"{CBUS_OK} failed @bob.example.com names no account @bob.example.com",
+        f"{CBUS_OK} failed no answer for @bob.example.com @bob.example.com",
+        f"{CBUS_OK} failed Streams could not keep it -",
+        f"{CBUS_OK} 0 571",
+        "571",
+        f"{CBUS_OK} {CBUS_OK} looking up mentions - -",
+        "-1 0",
     ]

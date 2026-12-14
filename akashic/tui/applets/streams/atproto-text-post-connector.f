@@ -4,13 +4,15 @@
 \  One caller-owned connector composes an injected trusted clock, one
 \  exact createRecord owner, and Streams output callbacks.  Its egress
 \  event's payload is a post's envelope (AT-TEXT-POST-ENVELOPE!): when the
-\  post was made, its record key, and its text, which the admitting side
-\  fixes once, so every attempt of one post writes the same record under
-\  the same key.  START encodes the record from the envelope, with the
-\  text's links and tags as facets (bluesky-text-record.f), on the heap
-\  in exactly its length, and gives it back once createRecord has taken
-\  its copy; the clock only stamps the request's proof.  Every transient
-\  envelope, record-key, record, and encoder byte is owned and wiped here.
+\  post was made, its record key, the DIDs its mentions name, and its
+\  text, which the admitting side fixes once, so every attempt of one post
+\  writes the same record under the same key.  START copies the envelope
+\  to the heap in exactly its length and encodes the record from it, with
+\  the text's links, mentions and tags as facets (bluesky-text-record.f),
+\  on the heap in exactly its length, and gives both back once
+\  createRecord has taken its copy; the clock only stamps the request's
+\  proof.  Every transient envelope, record-key, record, and encoder byte
+\  is owned and wiped here.
 \ =====================================================================
 
 PROVIDED akashic-streams-atpost
@@ -76,22 +78,33 @@ REQUIRE atproto.f
 120 CONSTANT _ATTPC-RECORD-U
 128 CONSTANT _ATTPC-TMP-CANCEL
 136 CONSTANT _ATTPC-RECORD-A     \ the encoded record on the heap, or 0
-144 CONSTANT _ATTPC-HEADER-SIZE
+144 CONSTANT _ATTPC-ENVELOPE-A   \ the envelope's copy on the heap, or 0
+152 CONSTANT _ATTPC-ENVELOPE-U
+160 CONSTANT _ATTPC-TEXT-A       \ the text and the mention list, in it
+168 CONSTANT _ATTPC-DIDS-A
+176 CONSTANT _ATTPC-DIDS-U
+184 CONSTANT _ATTPC-HEADER-SIZE
 
 \ A post's envelope: when it was made, Unix epoch milliseconds in eight
-\ little-endian bytes, then its record key, a TID, then its text.
+\ little-endian bytes; its record key, a TID; the length of its mention
+\ list in four little-endian bytes, then the list, the DIDs its mentions
+\ name as bluesky-text-record.f takes them; then its text.
  0 CONSTANT _ATTPE-CREATED-MS
  8 CONSTANT _ATTPE-RKEY
-_ATTPE-RKEY TID-LENGTH + CONSTANT AT-TEXT-POST-ENVELOPE-HEADER
+_ATTPE-RKEY TID-LENGTH + CONSTANT _ATTPE-DIDS-U
+_ATTPE-DIDS-U 4 + CONSTANT AT-TEXT-POST-ENVELOPE-HEADER
+\ The longest mention list a text of the profile can need: a mention is
+\ "@" and a handle of at least three bytes, and the next follows a blank,
+\ so the text holds at most one in five bytes, each with the longest DID.
+BSKY-TEXT-RECORD-TEXT-MAX 1+ 5 / DID-LENGTH-MAX 2 + *
+    CONSTANT AT-TEXT-POST-MENTIONS-MAX
 AT-TEXT-POST-ENVELOPE-HEADER BSKY-TEXT-RECORD-TEXT-MAX +
-    CONSTANT AT-TEXT-POST-ENVELOPE-MAX
+AT-TEXT-POST-MENTIONS-MAX + CONSTANT AT-TEXT-POST-ENVELOPE-MAX
 
 _ATTPC-HEADER-SIZE CONSTANT _ATTPC-CONNECTOR-OFF
 _ATTPC-CONNECTOR-OFF STREAMS-CONNECTOR-SIZE +
     CONSTANT _ATTPC-TARGET-OFF
-_ATTPC-TARGET-OFF HTARGET-SIZE +
-    CONSTANT _ATTPC-TEXT-OFF
-_ATTPC-TEXT-OFF AT-TEXT-POST-ENVELOPE-MAX + 7 + -8 AND
+_ATTPC-TARGET-OFF HTARGET-SIZE + 7 + -8 AND
     CONSTANT _ATTPC-TID-OFF
 _ATTPC-TID-OFF TID-LENGTH + 7 + -8 AND
     CONSTANT _ATTPC-WORKSPACE-OFF
@@ -113,14 +126,15 @@ _ATTPC-WORKSPACE-OFF BSKY-TEXT-RECORD-WORKSPACE-SIZE +
 : ATTPC.ARG-RESULT     ( owner -- field ) _ATTPC-ARG-RESULT + ;
 : ATTPC.TMP-EPOCH-MS   ( owner -- field ) _ATTPC-TMP-EPOCH-MS + ;
 : ATTPC.TEXT-U         ( owner -- field ) _ATTPC-TEXT-U + ;
+: ATTPC.ENVELOPE-A     ( owner -- field ) _ATTPC-ENVELOPE-A + ;
+: ATTPC.ENVELOPE-U     ( owner -- field ) _ATTPC-ENVELOPE-U + ;
+: ATTPC.TEXT-A         ( owner -- field ) _ATTPC-TEXT-A + ;
+: ATTPC.DIDS-A         ( owner -- field ) _ATTPC-DIDS-A + ;
+: ATTPC.DIDS-U         ( owner -- field ) _ATTPC-DIDS-U + ;
 : ATTPC.RECORD-U       ( owner -- field ) _ATTPC-RECORD-U + ;
 : ATTPC.TMP-CANCEL     ( owner -- field ) _ATTPC-TMP-CANCEL + ;
 : ATTPC.CONNECTOR      ( owner -- connector ) _ATTPC-CONNECTOR-OFF + ;
 : ATTPC.TARGET         ( owner -- target ) _ATTPC-TARGET-OFF + ;
-\ The envelope in hand, and its text after its header.
-: ATTPC.ENVELOPE       ( owner -- address ) _ATTPC-TEXT-OFF + ;
-: ATTPC.TEXT           ( owner -- address )
-    _ATTPC-TEXT-OFF + AT-TEXT-POST-ENVELOPE-HEADER + ;
 : ATTPC.TID            ( owner -- address ) _ATTPC-TID-OFF + ;
 : ATTPC.RECORD-A       ( owner -- field ) _ATTPC-RECORD-A + ;
 : ATTPC.WORKSPACE      ( owner -- address ) _ATTPC-WORKSPACE-OFF + ;
@@ -131,30 +145,63 @@ _ATTPC-WORKSPACE-OFF BSKY-TEXT-RECORD-WORKSPACE-SIZE +
 : _ATTPC-RETURN8  ( eight-values status -- status )
     >R _ATTPC-DROP8 R> ;
 
-\ AT-TEXT-POST-ENVELOPE! ( created-ms rkey-a text-a text-u destination
-\   capacity -- u status )
+\ VALUE in COUNT little-endian bytes at ADDRESS.
+: _ATPE-LE!  ( value address count -- )
+    0 ?DO OVER 255 AND OVER I + C! SWAP 8 RSHIFT SWAP LOOP 2DROP ;
+
+\ AT-TEXT-POST-ENVELOPE! ( created-ms rkey-a dids-a dids-u text-a text-u
+\   destination capacity -- u status )
 \   Writes a post's envelope, the payload its admitting side fixes, into
-\   DESTINATION: when it was made, its record key, and its text.  A text
-\   a record cannot take, or a negative time, is INVALID, a record key
-\   that is no TID is TID, and a destination too small is CAPACITY.
+\   DESTINATION: when it was made, its record key, the mention list its
+\   mentions' DIDs make, and its text.  A text a record cannot take, a
+\   mention list longer than a text can need, or a negative time, is
+\   INVALID, a record key that is no TID is TID, and a destination too
+\   small is CAPACITY.
 : AT-TEXT-POST-ENVELOPE!
-  ( created-ms rkey-a text-a text-u destination capacity -- u status )
+  ( created-ms rkey-a dids-a dids-u text-a text-u destination capacity -- u status )
     2 PICK DUP 0< SWAP BSKY-TEXT-RECORD-TEXT-MAX > OR
-    6 PICK 0< OR IF
-        2DROP 2DROP 2DROP 0 AT-TEXT-POST-CONNECTOR-S-INVALID EXIT
+    8 PICK 0< OR
+    5 PICK DUP 0< SWAP AT-TEXT-POST-MENTIONS-MAX > OR OR IF
+        _ATTPC-DROP8 0 AT-TEXT-POST-CONNECTOR-S-INVALID EXIT
     THEN
-    2 PICK AT-TEXT-POST-ENVELOPE-HEADER + < IF
-        2DROP 2DROP DROP 0 AT-TEXT-POST-CONNECTOR-S-CAPACITY EXIT
+    2 PICK 5 PICK + AT-TEXT-POST-ENVELOPE-HEADER + OVER > IF
+        _ATTPC-DROP8 0 AT-TEXT-POST-CONNECTOR-S-CAPACITY EXIT
     THEN
-    3 PICK TID-LENGTH TID-VALIDATE TID-S-OK <> IF
-        2DROP 2DROP DROP 0 AT-TEXT-POST-CONNECTOR-S-TID EXIT
+    DROP                              ( created rkey dids-a dids-u text-a text-u dest )
+    5 PICK TID-LENGTH TID-VALIDATE TID-S-OK <> IF
+        2DROP 2DROP 2DROP DROP 0 AT-TEXT-POST-CONNECTOR-S-TID EXIT
     THEN
-    4 PICK OVER _ATTPE-CREATED-MS +
-    8 0 DO OVER 255 AND OVER I + C! SWAP 8 RSHIFT SWAP LOOP 2DROP
-    3 PICK OVER _ATTPE-RKEY + TID-LENGTH MOVE
-    2 PICK OVER AT-TEXT-POST-ENVELOPE-HEADER + 3 PICK MOVE
-    DROP NIP NIP NIP AT-TEXT-POST-ENVELOPE-HEADER +
+    6 PICK OVER _ATTPE-CREATED-MS + 8 _ATPE-LE!
+    5 PICK OVER _ATTPE-RKEY + TID-LENGTH MOVE
+    3 PICK OVER _ATTPE-DIDS-U + 4 _ATPE-LE!
+    4 PICK OVER AT-TEXT-POST-ENVELOPE-HEADER + 5 PICK MOVE
+    2 PICK OVER AT-TEXT-POST-ENVELOPE-HEADER + 5 PICK + 3 PICK MOVE
+    DROP NIP + NIP NIP NIP AT-TEXT-POST-ENVELOPE-HEADER +
     AT-TEXT-POST-CONNECTOR-S-OK ;
+
+\ AT-TEXT-POST-ENVELOPE-PARTS ( envelope-a envelope-u -- created-ms rkey-a
+\   dids-a dids-u text-a text-u status )
+\   The parts of an envelope, borrowed from it: INVALID when its header,
+\   its mention list or its text does not fit what it holds.
+: AT-TEXT-POST-ENVELOPE-PARTS
+  ( envelope-a envelope-u -- created-ms rkey-a dids-a dids-u text-a text-u status )
+    DUP AT-TEXT-POST-ENVELOPE-HEADER < IF
+        2DROP 0 0 0 0 0 0 AT-TEXT-POST-CONNECTOR-S-INVALID EXIT
+    THEN
+    OVER _ATTPE-DIDS-U + 0 SWAP 4 0 DO DUP 3 I - + C@ ROT 8 LSHIFT OR SWAP LOOP DROP
+    2DUP AT-TEXT-POST-ENVELOPE-HEADER + < IF
+        DROP 2DROP 0 0 0 0 0 0 AT-TEXT-POST-CONNECTOR-S-INVALID EXIT
+    THEN                                    ( env-a env-u dids-u )
+    OVER AT-TEXT-POST-ENVELOPE-HEADER - OVER - BSKY-TEXT-RECORD-TEXT-MAX > IF
+        DROP 2DROP 0 0 0 0 0 0 AT-TEXT-POST-CONNECTOR-S-INVALID EXIT
+    THEN
+    SWAP >R >R                              ( env-a )  ( R: env-u dids-u )
+    0 OVER _ATTPE-CREATED-MS + 8 0 DO DUP 7 I - + C@ ROT 8 LSHIFT OR SWAP LOOP DROP
+    OVER _ATTPE-RKEY +                      ( env-a created rkey )
+    2 PICK AT-TEXT-POST-ENVELOPE-HEADER + R@  ( env-a created rkey dids-a dids-u )
+    4 PICK AT-TEXT-POST-ENVELOPE-HEADER + R@ +
+    R> R> SWAP - AT-TEXT-POST-ENVELOPE-HEADER -
+    6 ROLL DROP AT-TEXT-POST-CONNECTOR-S-OK ;
 
 : _ATTPC-CALLER>STATUS  ( caller-status -- status )
     DUP CALLER-SPAN-S-OK = IF DROP AT-TEXT-POST-CONNECTOR-S-OK EXIT THEN
@@ -252,6 +299,7 @@ _ATTPC-WORKSPACE-OFF BSKY-TEXT-RECORD-WORKSPACE-SIZE +
     DUP BSKY-TEXT-RECORD-S-INTERNAL = IF
         DROP AT-TEXT-POST-CONNECTOR-S-INTERNAL EXIT
     THEN
+    \ A mention with no DID, among others, is the record's refusal.
     DROP AT-TEXT-POST-CONNECTOR-S-RECORD ;
 
 : _ATTPC-FLOW>STATUS  ( flow-status -- status )
@@ -325,9 +373,18 @@ _ATTPC-WORKSPACE-OFF BSKY-TEXT-RECORD-WORKSPACE-SIZE +
     THEN
     DUP 0 SWAP ATTPC.RECORD-A ! 0 SWAP ATTPC.RECORD-U ! ;
 
+\ Gives back the envelope's copy, wiped.
+: _ATTPC-ENVELOPE-FREE  ( owner -- )
+    DUP ATTPC.ENVELOPE-A @ ?DUP IF
+        OVER ATTPC.ENVELOPE-U @ 0 FILL
+        DUP ATTPC.ENVELOPE-A @ FREE
+    THEN
+    DUP 0 SWAP ATTPC.ENVELOPE-A ! DUP 0 SWAP ATTPC.ENVELOPE-U !
+    DUP 0 SWAP ATTPC.TEXT-A ! DUP 0 SWAP ATTPC.DIDS-A ! 0 SWAP ATTPC.DIDS-U ! ;
+
 : _ATTPC-SCRATCH-WIPE  ( owner -- )
     DUP _ATTPC-RECORD-FREE
-    DUP ATTPC.ENVELOPE AT-TEXT-POST-ENVELOPE-MAX 0 FILL
+    DUP _ATTPC-ENVELOPE-FREE
     DUP ATTPC.TID TID-LENGTH 0 FILL
     DUP ATTPC.WORKSPACE BSKY-TEXT-RECORD-WORKSPACE-SIZE 0 FILL
     DUP 0 SWAP ATTPC.TMP-EPOCH-MS !
@@ -567,14 +624,16 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _ATTPC-EPOCH-MS-MAX
 \ heap in exactly its length.
 : _ATTPC-ENCODE-RECORD  ( owner -- status )
     >R
-    R@ ATTPC.TEXT R@ ATTPC.TEXT-U @ R@ ATTPC.WORKSPACE BSKY-TEXT-RECORD-MEASURE
+    R@ ATTPC.TEXT-A @ R@ ATTPC.TEXT-U @ R@ ATTPC.DIDS-A @ R@ ATTPC.DIDS-U @
+        R@ ATTPC.WORKSPACE BSKY-TEXT-RECORD-MEASURE
     DUP IF NIP _ATTPC-RECORD>STATUS R> DROP EXIT THEN DROP
     DUP R@ ATTPC.RECORD-U !
     ALLOCATE IF
         DROP 0 R@ ATTPC.RECORD-U ! R> DROP AT-TEXT-POST-CONNECTOR-S-CAPACITY EXIT
     THEN
     R@ ATTPC.RECORD-A !
-    R@ ATTPC.CREATED-MS @ R@ ATTPC.TEXT R@ ATTPC.TEXT-U @
+    R@ ATTPC.CREATED-MS @ R@ ATTPC.TEXT-A @ R@ ATTPC.TEXT-U @
+    R@ ATTPC.DIDS-A @ R@ ATTPC.DIDS-U @
     R@ ATTPC.RECORD-A @ R@ ATTPC.RECORD-U @ R@ ATTPC.WORKSPACE
         BSKY-TEXT-RECORD-ENCODE
     DUP BSKY-TEXT-RECORD-S-OK <> IF
@@ -583,17 +642,16 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _ATTPC-EPOCH-MS-MAX
     DROP R@ ATTPC.RECORD-U !
     R> DROP AT-TEXT-POST-CONNECTOR-S-OK ;
 
-\ The envelope's parts: when the post was made, its record key, its text.
-: _ATTPC-ENVELOPE  ( envelope-u owner -- status )
+\ The envelope's parts: when the post was made, its record key, its
+\ mention list and its text, from the copy on the heap.
+: _ATTPC-ENVELOPE  ( owner -- status )
     >R
-    DUP AT-TEXT-POST-ENVELOPE-HEADER < IF
-        DROP R> DROP AT-TEXT-POST-CONNECTOR-S-INVALID EXIT
-    THEN
-    AT-TEXT-POST-ENVELOPE-HEADER - R@ ATTPC.TEXT-U !
-    0 R@ ATTPC.ENVELOPE _ATTPE-CREATED-MS +
-    8 0 DO SWAP 8 LSHIFT OVER 7 I - + C@ OR SWAP LOOP
-    DROP R@ ATTPC.CREATED-MS !
-    R@ ATTPC.ENVELOPE _ATTPE-RKEY + R@ ATTPC.TID TID-LENGTH MOVE
+    R@ ATTPC.ENVELOPE-A @ R@ ATTPC.ENVELOPE-U @ AT-TEXT-POST-ENVELOPE-PARTS
+    ?DUP IF >R 2DROP 2DROP 2DROP R> R> DROP EXIT THEN
+    R@ ATTPC.TEXT-U ! R@ ATTPC.TEXT-A !
+    R@ ATTPC.DIDS-U ! R@ ATTPC.DIDS-A !
+    R@ ATTPC.TID TID-LENGTH MOVE
+    R@ ATTPC.CREATED-MS !
     R@ ATTPC.TID TID-LENGTH TID-VALIDATE _ATTPC-TID>STATUS
     R> DROP ;
 
@@ -736,7 +794,22 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _ATTPC-EPOCH-MS-MAX
     R@ ATTPC.ARG-OP @ R@ ATTPC.ACTIVE-OP !
     _ATTPC-STATE-ACTIVE R@ ATTPC.STATE !
     R@ _ATTPC-SCRATCH-WIPE
-    R@ ATTPC.ENVELOPE AT-TEXT-POST-ENVELOPE-MAX
+    \ The envelope's copy, in exactly its length.
+    R@ ATTPC.ARG-EVENT @ SEVT.PAYLOAD-U @
+    DUP AT-TEXT-POST-ENVELOPE-HEADER < OVER AT-TEXT-POST-ENVELOPE-MAX > OR IF
+        DROP AT-TEXT-POST-CONNECTOR-S-INVALID
+        AT-TEXT-POST-CONNECTOR-XERR-RECORD R@ _ATTPC-LOCAL-FAIL
+        R@ _ATTPC-SCRATCH-WIPE
+        R@ _ATTPC-CLEAR-CALL R> DROP EXIT
+    THEN
+    DUP ALLOCATE IF
+        2DROP AT-TEXT-POST-CONNECTOR-S-CAPACITY
+        AT-TEXT-POST-CONNECTOR-XERR-RECORD R@ _ATTPC-LOCAL-FAIL
+        R@ _ATTPC-SCRATCH-WIPE
+        R@ _ATTPC-CLEAR-CALL R> DROP EXIT
+    THEN
+    R@ ATTPC.ENVELOPE-A ! R@ ATTPC.ENVELOPE-U !
+    R@ ATTPC.ENVELOPE-A @ R@ ATTPC.ENVELOPE-U @
     R@ ATTPC.ARG-EVENT @ STREAMS-EVENT-PAYLOAD-COPY
     DUP STREAMS-FLOW-S-OK <> IF
         >R DROP R> _ATTPC-FLOW>STATUS
@@ -744,7 +817,7 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _ATTPC-EPOCH-MS-MAX
         R@ _ATTPC-SCRATCH-WIPE
         R@ _ATTPC-CLEAR-CALL R> DROP EXIT
     THEN
-    DROP R@ _ATTPC-ENVELOPE ?DUP IF
+    2DROP R@ _ATTPC-ENVELOPE ?DUP IF
         AT-TEXT-POST-CONNECTOR-XERR-TID R@ _ATTPC-LOCAL-FAIL
         R@ _ATTPC-SCRATCH-WIPE
         R@ _ATTPC-CLEAR-CALL R> DROP EXIT
@@ -1099,7 +1172,6 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _ATTPC-EPOCH-MS-MAX
 
 _ATTPC-CONNECTOR-OFF 7 AND
 _ATTPC-TARGET-OFF 7 AND OR
-_ATTPC-TEXT-OFF 7 AND OR
 _ATTPC-TID-OFF 7 AND OR
 _ATTPC-WORKSPACE-OFF 7 AND OR [IF]
     _ATTPC-GEOMETRY-ABORT

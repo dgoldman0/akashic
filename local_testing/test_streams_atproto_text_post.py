@@ -66,6 +66,8 @@ EXPECTED_RUNTIME_MODULES = (
     "text/utf8.f",
     "utils/json-writer.f",
     "utils/datetime.f",
+    "atproto/handle.f",
+    "atproto/did.f",
     "atproto/bluesky-text-record.f",
     "atproto/tid.f",
     "net/external-io.f",

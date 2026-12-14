@@ -177,6 +177,8 @@ QLOC-SIZE        _PDS-FIELD _PDS-DELIVERY  \ the post's delivery, as its owner n
 8 _PDS-FIELD _PDS-POLL-AT    \ when to ask after the delivery next
 8 _PDS-FIELD _PDS-NOTE-A     \ what the tab says of its post
 8 _PDS-FIELD _PDS-NOTE-U
+8 _PDS-FIELD _PDS-KEPT-A     \ a note made of the owner's words, on the heap
+8 _PDS-FIELD _PDS-KEPT-U
 CONSTANT _PDS-SIZE
 
 \ How a post goes: none asked; asked, which Desk reviews with the person
@@ -209,10 +211,33 @@ CONSTANT _PDS-SIZE
 : _PDS.POLL-AT   ( block -- a ) _PDS-POLL-AT + ;
 : _PDS.NOTE-A    ( block -- a ) _PDS-NOTE-A + ;
 : _PDS.NOTE-U    ( block -- a ) _PDS-NOTE-U + ;
+: _PDS.KEPT-A    ( block -- a ) _PDS-KEPT-A + ;
+: _PDS.KEPT-U    ( block -- a ) _PDS-KEPT-U + ;
 : _PDS-LABEL$  ( block -- a u ) DUP _PDS.LABEL-A @ SWAP _PDS.LABEL-U @ ;
 : _PDS-NOTE$   ( block -- a u ) DUP _PDS.NOTE-A @ SWAP _PDS.NOTE-U @ ;
-\ What the tab says of its post: a string constant, never a copy.
-: _PDS-NOTE!   ( a u block -- ) TUCK _PDS.NOTE-U ! _PDS.NOTE-A ! ;
+\ The note the tab made of the owner's words, wiped and freed.
+: _PDS-NOTE-UNKEEP  ( block -- )
+    DUP _PDS.KEPT-A @ ?DUP IF
+        DUP 2 PICK _PDS.KEPT-U @ 0 FILL FREE
+    THEN
+    0 OVER _PDS.KEPT-A ! 0 SWAP _PDS.KEPT-U ! ;
+\ What the tab says of its post: a string constant.
+: _PDS-NOTE!   ( a u block -- )
+    DUP _PDS-NOTE-UNKEEP TUCK _PDS.NOTE-U ! _PDS.NOTE-A ! ;
+VARIABLE _PDN-PA
+VARIABLE _PDN-PU
+VARIABLE _PDN-TA
+VARIABLE _PDN-TU
+\ Or PREFIX then TEXT, words of the destination's owner, which the tab
+\ keeps on the heap: false, the note as it was, when memory cannot.
+: _PDS-NOTE-KEEP  ( prefix-a prefix-u text-a text-u block -- ok? )
+    >R _PDN-TU ! _PDN-TA ! _PDN-PU ! _PDN-PA !
+    _PDN-PU @ _PDN-TU @ + DUP 1 MAX ALLOCATE IF 2DROP R> DROP 0 EXIT THEN
+    _PDN-PA @ OVER _PDN-PU @ MOVE
+    _PDN-TA @ OVER _PDN-PU @ + _PDN-TU @ MOVE
+    R@ _PDS-NOTE-UNKEEP
+    DUP R@ _PDS.KEPT-A ! OVER R@ _PDS.KEPT-U !
+    R@ _PDS.NOTE-A ! R> _PDS.NOTE-U ! -1 ;
 
 \ Defined with the tab's section below.
 DEFER _PAD-DOC-RELEASE  ( block -- )
@@ -1453,7 +1478,9 @@ VARIABLE _PSHO-NEW
 \  Desk reviews the send with the person before the destination's owner
 \  takes it.  The tab then follows the delivery the owner names, through
 \  delivery.read, until it is delivered, uncertain or failed, and says
-\  which.
+\  which, with the owner's reason for a failure when it gives one.  On
+\  the way, a state other than queued or sending the tab says in the
+\  owner's words; a delivery the owner does not hold was never sent.
 
 1000 CONSTANT _PAD-FOLLOW-MS     \ how often a tab asks after its delivery
 
@@ -1572,6 +1599,7 @@ VARIABLE _PDA-BUS
     DUP _PDS-DETACH
     DUP _PDS.REQ @ ?DUP IF CBR-FREE THEN
     DUP _PDS.LABEL-A OVER _PDS.LABEL-U _PAD-UNKEEP
+    DUP _PDS-NOTE-UNKEEP
     FREE ;
 IS _PAD-DOC-RELEASE
 
@@ -1906,28 +1934,44 @@ CREATE _PSN-HEX SHA3-256-HEX-LEN ALLOT
     THEN
     R> DROP ;
 
-\ What the destination's owner says of the delivery.
+\ The owner says why the post failed: "not posted: " and its reason.
+: _PDS-FAILED  ( result block -- )
+    >R _PDS-P-NONE R@ _PDS.PHASE !
+    S" reason" ROT CV-MAP-FIND ?DUP IF
+        S" not posted: " ROT DUP CV-DATA@ SWAP CV-LEN@ R@ _PDS-NOTE-KEEP
+        IF R> DROP EXIT THEN
+    THEN
+    S" not posted; retry it from the destination" R> _PDS-NOTE! ;
+
+\ What the destination's owner says of the delivery.  A post the owner
+\ does not hold never went out; one still on its way that is neither
+\ queued nor sending, the tab says as the owner does, as it follows on.
 : _PDS-FOLLOWED  ( request block -- )
     >R
-    DUP CBR.STATUS @ IF
-        DROP _PDS-P-NONE R@ _PDS.PHASE ! S" sent" R@ _PDS-NOTE!
-        R> _PDS-REQ-FREE EXIT
+    DUP CBR.STATUS @ ?DUP IF
+        CBUS-S-NOT-FOUND = IF S" not sent" ELSE S" sent" THEN
+        R@ _PDS-NOTE! _PDS-P-NONE R@ _PDS.PHASE !
+        DROP R> _PDS-REQ-FREE EXIT
     THEN
-    S" state" ROT CBR.RESULT CV-MAP-FIND ?DUP 0= IF
-        _PDS-P-NONE R@ _PDS.PHASE ! S" sent" R@ _PDS-NOTE!
+    DUP CBR.RESULT S" state" ROT CV-MAP-FIND ?DUP 0= IF
+        DROP _PDS-P-NONE R@ _PDS.PHASE ! S" sent" R@ _PDS-NOTE!
         R> _PDS-REQ-FREE EXIT
     THEN
     DUP CV-DATA@ SWAP CV-LEN@
     2DUP S" delivered" STR-STR= IF
-        2DROP _PDS-P-NONE R@ _PDS.PHASE ! S" posted" R@ _PDS-NOTE!
+        2DROP DROP _PDS-P-NONE R@ _PDS.PHASE ! S" posted" R@ _PDS-NOTE!
     ELSE 2DUP S" uncertain" STR-STR= IF
-        2DROP _PDS-P-NONE R@ _PDS.PHASE !
+        2DROP DROP _PDS-P-NONE R@ _PDS.PHASE !
         S" sent; whether it arrived is not known" R@ _PDS-NOTE!
     ELSE 2DUP S" failed" STR-STR= IF
-        2DROP _PDS-P-NONE R@ _PDS.PHASE !
-        S" not posted; retry it from the destination" R@ _PDS-NOTE!
+        2DROP CBR.RESULT R@ _PDS-FAILED
     ELSE
-        2DROP MS@ _PAD-FOLLOW-MS + R@ _PDS.POLL-AT !
+        2DUP S" queued" STR-STR= >R 2DUP S" sending" STR-STR= R> OR IF
+            2DROP
+        ELSE
+            0 0 2SWAP R@ _PDS-NOTE-KEEP DROP
+        THEN
+        DROP MS@ _PAD-FOLLOW-MS + R@ _PDS.POLL-AT !
     THEN THEN THEN
     R> _PDS-REQ-FREE ;
 

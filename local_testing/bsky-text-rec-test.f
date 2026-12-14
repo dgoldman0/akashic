@@ -86,9 +86,17 @@ CREATE _btrt-adjacent 85 ALLOT
 : _btrt-exact?  ( output written -- flag )
     _btrt-expected _btrt-expected-u @ COMPARE 0= ;
 
+\ A record of a text with no mentions, whose mention list is empty.
+: _btrt-encode
+  \ ( epoch-ms text-a text-u destination capacity workspace -- written status )
+    >R 2>R 0 0 2R> R> BSKY-TEXT-RECORD-ENCODE ;
+
+: _btrt-measure  ( text-a text-u workspace -- written status )
+    >R 0 0 R> BSKY-TEXT-RECORD-MEASURE ;
+
 : _btrt-encode-ok
   \ ( epoch-ms text-a text-u destination capacity workspace -- written )
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-OK _btrt-status ;
 
 : _btrt-setup-bytes  ( -- )
@@ -102,15 +110,15 @@ CREATE _btrt-adjacent 85 ALLOT
 
 : _btrt-test-vocabulary  ( -- )
     BSKY-TEXT-RECORD-TEXT-MAX 3000 = _btrt-assert
-    BSKY-TEXT-RECORD-WORKSPACE-SIZE 160 = _btrt-assert
+    BSKY-TEXT-RECORD-WORKSPACE-SIZE 184 = _btrt-assert
     0 BSKY-TEXT-RECORD-MAX 87 = _btrt-assert
     3000 BSKY-TEXT-RECORD-MAX 143087 = _btrt-assert
     BSKY-TEXT-RECORD-S-OK BSKY-TEXT-RECORD-STATUS-VALID? _btrt-assert
     BSKY-TEXT-RECORD-S-INTERNAL BSKY-TEXT-RECORD-STATUS-VALID? _btrt-assert
     -1 BSKY-TEXT-RECORD-STATUS-VALID? 0= _btrt-assert
-    0 0 _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    0 0 _btrt-work-a _btrt-measure
     BSKY-TEXT-RECORD-S-OK _btrt-status 75 = _btrt-assert
-    S" hello" _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    S" hello" _btrt-work-a _btrt-measure
     BSKY-TEXT-RECORD-S-OK _btrt-status 80 = _btrt-assert
     _btrt-work-a BSKY-TEXT-RECORD-WORKSPACE-SIZE 0 _btrt-all-byte? _btrt-assert ;
 
@@ -161,55 +169,55 @@ CREATE _btrt-adjacent 85 ALLOT
 : _btrt-test-bounds  ( -- )
     _btrt-output-a 256 165 FILL
     0 S" hello" _btrt-output-a 79 _btrt-work-a
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-CAPACITY _btrt-status 0= _btrt-assert
     _btrt-output-a 256 165 _btrt-all-byte? _btrt-assert
 
     0 _btrt-malformed 2 _btrt-output-a 256 _btrt-work-a
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-UTF8 _btrt-status 0= _btrt-assert
     _btrt-output-a 256 165 _btrt-all-byte? _btrt-assert
 
     -1 0 0 _btrt-output-a 256 _btrt-work-a
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-RANGE _btrt-status 0= _btrt-assert
     _BSKYTR-EPOCH-MS-MAX 1+ 0 0 _btrt-output-a 256 _btrt-work-a
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-RANGE _btrt-status 0= _btrt-assert
 
     _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX 1+ [CHAR] a FILL
     0 _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX 1+
     _btrt-output-a _btrt-body-max _btrt-work-a
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-TEXT _btrt-status 0= _btrt-assert
     _btrt-output-a 256 165 _btrt-all-byte? _btrt-assert
 
-    0 0 0 _btrt-output-a 256 0 BSKY-TEXT-RECORD-ENCODE
+    0 0 0 _btrt-output-a 256 0 _btrt-encode
     BSKY-TEXT-RECORD-S-INVALID _btrt-status 0= _btrt-assert
     0 0 0 _btrt-output-a 256 _btrt-work-a 1+
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-INVALID _btrt-status 0= _btrt-assert
-    0 0 0 0 75 _btrt-work-a BSKY-TEXT-RECORD-ENCODE
+    0 0 0 0 75 _btrt-work-a _btrt-encode
     BSKY-TEXT-RECORD-S-INVALID _btrt-status 0= _btrt-assert
-    0 0 0 _btrt-output-a -1 _btrt-work-a BSKY-TEXT-RECORD-ENCODE
+    0 0 0 _btrt-output-a -1 _btrt-work-a _btrt-encode
     BSKY-TEXT-RECORD-S-INVALID _btrt-status 0= _btrt-assert
     _btrt-output-a 256 165 _btrt-all-byte? _btrt-assert ;
 
 : _btrt-test-alias-and-adjacency  ( -- )
     S" hi" _btrt-output-a SWAP MOVE
     0 _btrt-output-a 2 _btrt-output-a 80 _btrt-work-a
-    BSKY-TEXT-RECORD-ENCODE
+    _btrt-encode
     BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
     _btrt-output-a C@ [CHAR] h = _btrt-assert
 
-    0 0 0 _btrt-work-a 75 _btrt-work-a BSKY-TEXT-RECORD-ENCODE
+    0 0 0 _btrt-work-a 75 _btrt-work-a _btrt-encode
     BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
 
     S" hi" _btrt-work-a SWAP MOVE
     0 _btrt-work-a 2
-    _btrt-output-a 80 _btrt-work-a BSKY-TEXT-RECORD-ENCODE
+    _btrt-output-a 80 _btrt-work-a _btrt-encode
     BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
-    _btrt-work-a 2 _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    _btrt-work-a 2 _btrt-work-a _btrt-measure
     BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
 
     S" hello" _btrt-adjacent 80 + SWAP MOVE
@@ -221,7 +229,7 @@ CREATE _btrt-adjacent 85 ALLOT
 : _btrt-test-protocol-maximum  ( -- )
     _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX [CHAR] " FILL
     _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX _btrt-work-a
-    BSKY-TEXT-RECORD-MEASURE
+    _btrt-measure
     BSKY-TEXT-RECORD-S-OK _btrt-status 6075 = _btrt-assert
     0 _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX
     _btrt-output-a _btrt-body-max _btrt-work-a
@@ -254,7 +262,7 @@ VARIABLE _btrt-n
 \ its mark, and the link in parentheses less its closing one; #123 is all
 \ digits and x#no starts no word.  The record is the length MEASURE says.
 : _btrt-test-facets  ( -- )
-    _btrt-facet-text _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    _btrt-facet-text _btrt-work-a _btrt-measure
     BSKY-TEXT-RECORD-S-OK _btrt-status 592 = _btrt-assert
     1700000000000 _btrt-facet-text _btrt-output-a 1024 _btrt-work-a
     _btrt-encode-ok DUP 592 = _btrt-assert
@@ -270,6 +278,105 @@ VARIABLE _btrt-n
     \ A post with neither has no facets.
     0 S" plain" _btrt-output-a 256 _btrt-work-a _btrt-encode-ok
     _btrt-output-a SWAP S" facets" _btrt-count 0= _btrt-assert ;
+
+\ ---- Mentions ----
+
+CREATE _btrt-dids 128 ALLOT
+VARIABLE _btrt-dids-u
+
+\ DID-A DID-U joins the mention list: two little-endian bytes of its
+\ length, then the DID.
+: _btrt-did,  ( did-a did-u -- )
+    DUP _btrt-dids _btrt-dids-u @ + C!
+    DUP 8 RSHIFT _btrt-dids _btrt-dids-u @ + 1+ C!
+    2 _btrt-dids-u +!
+    DUP >R _btrt-dids _btrt-dids-u @ + SWAP MOVE R> _btrt-dids-u +! ;
+
+: _btrt-alice$  ( -- a u ) S" did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" ;
+: _btrt-bob$  ( -- a u ) S" did:web:bob.test" ;
+: _btrt-dids$  ( -- a u ) _btrt-dids _btrt-dids-u @ ;
+
+\ Two mentions with a link between that has an "@" of its own, and a full
+\ stop after the second handle.
+: _btrt-mention-text  ( -- a u )
+    S" Hi @alice.example.com, see https://example.com/@bob and @bob.test." ;
+
+: _btrt-exp-key  ( a u -- )
+    [CHAR] " _btrt-exp-char _btrt-exp-append
+    [CHAR] " _btrt-exp-char [CHAR] : _btrt-exp-char ;
+
+: _btrt-exp-string  ( a u -- )
+    [CHAR] " _btrt-exp-char _btrt-exp-append [CHAR] " _btrt-exp-char ;
+
+\ The facet the first mention is, at bytes 3 to 21, naming alice's DID.
+: _btrt-exp-alice  ( -- )
+    _btrt-exp-reset
+    [CHAR] { _btrt-exp-char S" index" _btrt-exp-key [CHAR] { _btrt-exp-char
+    S" byteStart" _btrt-exp-key S" 3" _btrt-exp-append [CHAR] , _btrt-exp-char
+    S" byteEnd" _btrt-exp-key S" 21" _btrt-exp-append [CHAR] } _btrt-exp-char
+    [CHAR] , _btrt-exp-char S" features" _btrt-exp-key
+    [CHAR] [ _btrt-exp-char [CHAR] { _btrt-exp-char
+    S" $type" _btrt-exp-key S" app.bsky.richtext.facet#mention" _btrt-exp-string
+    [CHAR] , _btrt-exp-char S" did" _btrt-exp-key _btrt-alice$ _btrt-exp-string
+    [CHAR] } _btrt-exp-char [CHAR] ] _btrt-exp-char [CHAR] } _btrt-exp-char ;
+
+\ Each mention is found in turn: where its "@" is and where its handle
+\ ends.  The link's "@bob" is the link's, and the full stop after bob.test
+\ is not the handle's; an address and a lone "@" are no mentions.
+: _btrt-test-mention-scan  ( -- )
+    0 _btrt-mention-text _btrt-work-a BSKY-TEXT-RECORD-MENTION _btrt-assert
+    21 = _btrt-assert 3 = _btrt-assert
+    21 _btrt-mention-text _btrt-work-a BSKY-TEXT-RECORD-MENTION _btrt-assert
+    65 = _btrt-assert 56 = _btrt-assert
+    65 _btrt-mention-text _btrt-work-a BSKY-TEXT-RECORD-MENTION 0= _btrt-assert
+    0 S" mail x@alice.example.com, or @ now" _btrt-work-a
+        BSKY-TEXT-RECORD-MENTION 0= _btrt-assert
+    _btrt-work-a BSKY-TEXT-RECORD-WORKSPACE-SIZE 0 _btrt-all-byte? _btrt-assert ;
+
+\ Each mention names the DID the list gives it, in order, beside the link;
+\ the record is the length MEASURE says.
+: _btrt-test-mention-record  ( -- )
+    0 _btrt-dids-u ! _btrt-alice$ _btrt-did, _btrt-bob$ _btrt-did,
+    _btrt-mention-text _btrt-dids$ _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    BSKY-TEXT-RECORD-S-OK _btrt-status
+    1700000000000 _btrt-mention-text _btrt-dids$ _btrt-output-a 1024 _btrt-work-a
+        BSKY-TEXT-RECORD-ENCODE BSKY-TEXT-RECORD-S-OK _btrt-status
+    TUCK = _btrt-assert
+    _btrt-output-a SWAP
+    2DUP S" facet#mention" _btrt-count 2 = _btrt-assert
+    2DUP S" facet#link" _btrt-count 1 = _btrt-assert
+    \ The link's run, in the text and as its uri.
+    2DUP S" example.com/@bob" _btrt-count 2 = _btrt-assert
+    2DUP _btrt-bob$ _btrt-count 1 = _btrt-assert
+    2DUP S" byteStart" _btrt-count 3 = _btrt-assert
+    _btrt-exp-alice _btrt-expected _btrt-expected-u @ _btrt-count 1 = _btrt-assert
+    _btrt-work-a BSKY-TEXT-RECORD-WORKSPACE-SIZE 0 _btrt-all-byte? _btrt-assert ;
+
+\ A mention with no DID left, a DID with no mention, a DID that is none, a
+\ list cut short and a list over the record each refuse before a byte is
+\ written.
+: _btrt-mention-refused  ( -- )
+    _btrt-output-a 256 165 FILL
+    1700000000000 _btrt-mention-text _btrt-dids$ _btrt-output-a 1024 _btrt-work-a
+        BSKY-TEXT-RECORD-ENCODE BSKY-TEXT-RECORD-S-MENTION _btrt-status
+    0= _btrt-assert
+    _btrt-output-a 256 165 _btrt-all-byte? _btrt-assert ;
+
+: _btrt-test-mention-refusals  ( -- )
+    0 _btrt-dids-u ! _btrt-alice$ _btrt-did, _btrt-mention-refused
+    _btrt-bob$ _btrt-did, _btrt-alice$ _btrt-did, _btrt-mention-refused
+    0 _btrt-dids-u ! _btrt-alice$ _btrt-did, S" nope!" _btrt-did, _btrt-mention-refused
+    0 _btrt-dids-u ! _btrt-alice$ _btrt-did, _btrt-bob$ _btrt-did,
+    -1 _btrt-dids-u +! _btrt-mention-refused
+    0 _btrt-dids-u ! _btrt-mention-refused
+    _btrt-mention-text _btrt-dids$ _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    BSKY-TEXT-RECORD-S-MENTION _btrt-status 0= _btrt-assert
+    0 _btrt-dids-u ! _btrt-alice$ _btrt-did, _btrt-bob$ _btrt-did,
+    1700000000000 _btrt-mention-text _btrt-output-a _btrt-dids-u @
+        _btrt-output-a 1024 _btrt-work-a
+        BSKY-TEXT-RECORD-ENCODE BSKY-TEXT-RECORD-S-ALIAS _btrt-status
+    0= _btrt-assert
+    _btrt-work-a BSKY-TEXT-RECORD-WORKSPACE-SIZE 0 _btrt-all-byte? _btrt-assert ;
 
 : _btrt-test-independent-workspaces  ( -- )
     0 S" one" _btrt-output-a 256 _btrt-work-a _btrt-encode-ok DROP
@@ -295,6 +402,9 @@ VARIABLE _btrt-n
     _btrt-test-alias-and-adjacency
     _btrt-test-protocol-maximum
     _btrt-test-facets
+    _btrt-test-mention-scan
+    _btrt-test-mention-record
+    _btrt-test-mention-refusals
     _btrt-test-independent-workspaces
     DEPTH 0= _btrt-assert
     _btrt-failed @ IF

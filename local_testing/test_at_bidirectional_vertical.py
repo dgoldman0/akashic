@@ -213,6 +213,14 @@ RUNTIME_STAGES = (
     ("post-retry", "_ATBV-POST-B-RETRIED", "AT BIDIRECTIONAL RETRY DELIVERED"),
     ("no-effect-start", "_ATBV-NO-EFFECT", "AT BIDIRECTIONAL REFUSAL STARTED"),
     ("no-effect", "_ATBV-NO-EFFECT-DONE", "AT BIDIRECTIONAL NO EFFECT READY"),
+    ("mention-lookup", "_ATBV-MENTION", "AT BIDIRECTIONAL MENTION ADMITTED"),
+    ("mention-start", "_ATBV-MENTION-START", "AT BIDIRECTIONAL MENTION STARTED"),
+    ("mention-lost", "_ATBV-MENTION-LOST", "AT BIDIRECTIONAL MENTION UNCERTAIN"),
+    ("mention-retry", "_ATBV-MENTION-RETRY", "AT BIDIRECTIONAL MENTION RETRYING"),
+    ("mention-retried", "_ATBV-MENTION-RETRIED", "AT BIDIRECTIONAL MENTION DELIVERED"),
+    ("mention-unknown", "_ATBV-MENTION-UNKNOWN", "AT BIDIRECTIONAL MENTION UNKNOWN"),
+    ("mention-silent", "_ATBV-MENTION-SILENT", "AT BIDIRECTIONAL MENTION NO ANSWER"),
+    ("mention-close", "_ATBV-MENTION-CLOSE", "AT BIDIRECTIONAL MENTION DROPPED"),
     ("replay", "_ATBV-REPLAY", "AT BIDIRECTIONAL REPLAY READY"),
     ("store-close", "_ATBV-RELEASE", "AT BIDIRECTIONAL STORE CLOSED"),
     ("graph-release", "_ATBV-RELEASE-GRAPHS", "AT BIDIRECTIONAL GRAPHS RELEASED"),
@@ -252,6 +260,7 @@ def _assert_static() -> None:
     assert "tui/applets/streams/atproto-author-feed-connector.f" in RAW_MODULES
     assert "tui/applets/streams/atproto-text-post-connector.f" in RAW_MODULES
     assert "tui/applets/streams/post-destination.f" in RAW_MODULES
+    assert "atproto/resolve-handle.f" in RAW_MODULES
     assert "tui/applets/streams/operational-dispatch.f" in RAW_MODULES
     assert "atproto/create-record.f" in RAW_MODULES
     assert "atproto/bluesky-text-record.f" in RAW_MODULES
@@ -301,6 +310,14 @@ def _assert_static() -> None:
         "_ATBV-POST-B-RETRIED",
         "_ATBV-NO-EFFECT",
         "_ATBV-NO-EFFECT-DONE",
+        "_ATBV-MENTION",
+        "_ATBV-MENTION-START",
+        "_ATBV-MENTION-LOST",
+        "_ATBV-MENTION-RETRY",
+        "_ATBV-MENTION-RETRIED",
+        "_ATBV-MENTION-UNKNOWN",
+        "_ATBV-MENTION-SILENT",
+        "_ATBV-MENTION-CLOSE",
         "_ATBV-REPLAY",
         "_ATBV-RELEASE",
         "_ATBV-RELEASE-GRAPHS",
@@ -312,11 +329,18 @@ def _assert_static() -> None:
         "SPDEST-SEND",
         "SPDEST-TICK",
         "SPDEST-DELIVERY@",
+        "SPDEST-POST@",
+        "SPDEST-KEY",
+        "SPDEST-WHY-UNKNOWN",
+        "SPDEST-WHY-NO-ANSWER",
+        "SPDEST-UNRESOLVED$",
         "SPDEST-RECORD",
         "SPDEST-D-UNCERTAIN",
         "SPDEST-S-VERSION",
         "STREAMS-SPOOL-PAYLOAD-STREAM",
         "POST /xrpc/com.atproto.repo.createRecord HTTP/1.1",
+        "GET /xrpc/com.atproto.identity.resolveHandle?handle=bob.example.com",
+        "app.bsky.richtext.facet#mention",
         "Authorization: DPoP access-vertical",
         "2023-11-14T22:16:40Z",
         "Injected fixtures make network behavior reviewable.",
