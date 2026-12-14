@@ -186,8 +186,8 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("_VRE-ACT", (VOLUME,), "the bytes the last exact read gave"),
 )
 
-# Listed words whose two values follow the files read and may happen to
-# agree, so they need not explain a byte: the group descriptor check ends on
+# Listed words whose two values follow the files read, or chance, and may
+# happen to agree, so they need not explain a byte: the group descriptor check ends on
 # the group it checked last, whose descriptor can be the same in both
 # volumes; the block checked last can be one whose bytes the two volumes
 # share; and FREAD's place, its remainder and the bytes it copied from the
@@ -197,16 +197,21 @@ STATE: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # ranges can leave alike; and the lengths of the container the cold-source
 # loader read last, which agree when the two boot volumes end with
 # containers of one size and differ when one ends with a module's source and
-# the other with its token form.
+# the other with its token form; and the first TLS port, two random draws
+# from 16,384 ports, which agree about once in 16,384 pairs of boots.
 MAY_AGREE = frozenset({
     "_EXT4-GDC-*", "_EXT4-CRC-STATE", "FR-POS", "_EXT4-BX-*",
     "FR-LEN", "FR-REM", "FR-CHUNK", "_CSL-PAYLOAD-U", "_CSL-RAW-U",
-    "_CSL-READ-U",
+    "_CSL-READ-U", "_KDOSTLS-NEXT-PORT",
 })
 
-# Words whose data is set from a clock when their module loads.
+# Words whose data is set from a clock, or drawn at random, when their
+# module loads.
 CLOCK: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("DNS-ID", BOTH, "the next DNS query's identifier, taken from the timer when networking loads"),
+    ("_KDOSTLS-NEXT-PORT", BOTH,
+     "the local port the next TLS connection takes, drawn from RANDOM32 when the KDOS "
+     "TLS transport loads, which Desk's Bluesky account brings into the boot"),
 )
 
 

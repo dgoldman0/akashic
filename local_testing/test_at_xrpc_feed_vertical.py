@@ -29,10 +29,11 @@ MAX_PHASE_STEPS = 180_000_000
 EXT_MEM_SIZE = 128 << 20
 NUM_CORES = 1
 MODULE_BUNDLE_BYTES = 64 * 1024
-# Up to three prepared modules share a bundle file, none of them larger
+# Up to four prepared modules share a bundle file, none of them larger
 # than MODULE_SHARED_ITEM_BYTES, so the image's files fit MP64FS's
-# 128-entry table; two to a bundle took 130 entries.
-MODULE_BUNDLE_ITEMS = 3
+# 128-entry table: 118 entries.  Two to a bundle took 130 entries, and three
+# took 129 once Streams' posting joined the closure.
+MODULE_BUNDLE_ITEMS = 4
 MODULE_SHARED_ITEM_BYTES = 32 * 1024
 MODULE_STAGE_BYTES = 24 * 1024
 
@@ -358,7 +359,7 @@ def _assert_static() -> None:
     assert EXT_MEM_SIZE == 128 << 20
     assert NUM_CORES == 1
     assert MODULE_BUNDLE_BYTES == 64 * 1024
-    assert MODULE_BUNDLE_ITEMS == 3
+    assert MODULE_BUNDLE_ITEMS == 4
     assert MODULE_SHARED_ITEM_BYTES == 32 * 1024
     assert MODULE_STAGE_BYTES == 24 * 1024
 
