@@ -13,7 +13,10 @@
 \
 \  The resident needs a Practice.  OPEN opens the runner over the
 \  activation record; TICK moves it on and answers that Desk repaints
-\  when what it shows changed; CLOSE closes it.
+\  when what it shows changed; CLOSE closes it.  Its state is the runner
+\  followed by the scripts screen's view of it (view.f), which the
+\  resident exports under PSCRIPT-SCREEN$ while it runs, so Desk's
+\  scripts screen finds it.
 \
 \  Public API:
 \    PSCRIPTS-COMPONENT  ( -- comp-desc )
@@ -23,15 +26,27 @@
 PROVIDED akashic-pscript-resident
 
 REQUIRE runner.f
+REQUIRE view.f
 REQUIRE ../instance.f
 
-: _PSCR-OPEN   ( activation state -- status ) PSRN-OPEN ;
+\ The view lies after the runner in the resident's state.
+: _PSCR-VIEW  ( state -- view ) PSRN-SIZE + ;
+
+: _PSCR-OPEN   ( activation state -- status )
+    DUP DUP _PSCR-VIEW PSRV-INIT PSRN-OPEN ;
 : _PSCR-TICK   ( state -- changed? ) PSRN-TICK ;
-: _PSCR-CLOSE  ( state -- ) PSRN-CLOSE ;
+: _PSCR-CLOSE  ( state -- ) DUP PSRN-CLOSE _PSCR-VIEW PSRV-FINI ;
+
+\ The export's getter: the view's record, whoever asks.
+: _PSCR-SCREEN@  ( caller state -- record ) NIP _PSCR-VIEW PSRV-RECORD ;
+
+CREATE _PSCR-EXPORTS RES-EXPORT-SIZE ALLOT
+PSCRIPT-SCREEN$ ' _PSCR-SCREEN@ 0 0 _PSCR-EXPORTS RES-EXPORT!
 
 CREATE PSCRIPTS-RESIDENT RES-SIZE ALLOT
-PSRN-SIZE ' _PSCR-OPEN ' _PSCR-TICK ' _PSCR-CLOSE PSCRIPTS-RESIDENT RES-INIT
+PSRN-SIZE PSRV-SIZE + ' _PSCR-OPEN ' _PSCR-TICK ' _PSCR-CLOSE PSCRIPTS-RESIDENT RES-INIT
 RES-F-PRACTICE PSCRIPTS-RESIDENT RES.FLAGS !
+_PSCR-EXPORTS PSCRIPTS-RESIDENT RES.EXPORTS-A !  1 PSCRIPTS-RESIDENT RES.EXPORTS-N !
 
 \ The runner's component: its id and its resident, and nothing a lens
 \ or a request would reach.

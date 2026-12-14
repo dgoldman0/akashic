@@ -29,7 +29,16 @@
 \    PSCRIPT-FIND      ( id-a id-u -- version xt )   0 0 for none
 \    PSCRIPT-RUNNER$   ( -- a u )   the script runner's component id
 \    PSCRIPT-VIEW$     ( -- a u )   the service of the policy's scripts
+\    PSCRIPT-SCREEN$   ( -- a u )   the service of the scripts screen's view
 \    PSCRIPT-RID       ( practice-id name-a name-u dst -- )
+\    PSCV-INIT         ( context rows row actions act revision attention view -- )
+\    PSCV-VALID?       ( view -- flag )
+\    PSCV-ROWS         ( view -- n )
+\    PSCV-ROW          ( i view -- a u )
+\    PSCV-ACTIONS      ( i view -- mask )
+\    PSCV-ACT          ( action i view -- status )
+\    PSCV-REVISION     ( view -- n )
+\    PSCV-ATTENTION?   ( view -- flag )
 \ =====================================================================
 
 PROVIDED akashic-runtime-pscript
@@ -64,6 +73,70 @@ REQUIRE identity.f
     _PSCRIPT-TAG$ SHA3-256-ADD
     SHA3-256-ADD
     R> SHA3-256-END ;
+
+\ =====================================================================
+\  The scripts screen's view
+\ =====================================================================
+\  Desk shows a Practice's scripts and acts on them through a view the
+\  runner lends under PSCRIPT-SCREEN$, so Desk names no script and no
+\  runner.  The view is a record of words over a context the runner
+\  keeps: its rows of text, each row's actions, an action carried out,
+\  a revision that moves when anything shown changes, and whether a
+\  script needs the person.  A row's text stays put until the view's
+\  next call.
+
+: PSCRIPT-SCREEN$  ( -- a u ) S" org.akashic.practice.scripts-screen" ;
+
+0x5643535059 CONSTANT _PSCV-MAGIC   \ "YPSCV"
+
+  0 CONSTANT _PSCV-MAGIC-OFF
+  8 CONSTANT _PSCV-CONTEXT
+ 16 CONSTANT _PSCV-ROWS  ( holds: xt( context -- n ) )
+ 24 CONSTANT _PSCV-ROW  ( holds: xt( i context -- a u ) )
+ 32 CONSTANT _PSCV-ACTIONS  ( holds: xt( i context -- mask ) )
+ 40 CONSTANT _PSCV-ACT  ( holds: xt( action i context -- status ) )
+ 48 CONSTANT _PSCV-REVISION  ( holds: xt( context -- n ) )
+ 56 CONSTANT _PSCV-ATTENTION  ( holds: xt( context -- flag ) )
+ 64 CONSTANT PSCV-SIZE
+
+\ What a row offers, one bit each.
+  1 CONSTANT PSCV-A-APPROVE     \ ask the person again to approve its script
+  2 CONSTANT PSCV-A-DISABLE
+  4 CONSTANT PSCV-A-ENABLE
+  8 CONSTANT PSCV-A-RUN-NOW
+ 16 CONSTANT PSCV-A-STOP        \ stop the run in progress
+ 32 CONSTANT PSCV-A-RUN-AGAIN
+ 64 CONSTANT PSCV-A-SKIP        \ skip to now
+128 CONSTANT PSCV-A-OPEN        \ open a run to the calls it made
+256 CONSTANT PSCV-A-BACK        \ back from a run to the list
+
+\ What an action came to.
+0 CONSTANT PSCV-S-OK
+1 CONSTANT PSCV-S-NOT-NOW       \ the row does not offer it, or its state refuses it
+2 CONSTANT PSCV-S-STORE         \ the scripts' records could not be written
+
+\ PSCV-INIT ( context rows-xt row-xt actions-xt act-xt revision-xt
+\             attention-xt view -- )
+\   Makes VIEW, PSCV-SIZE cell-aligned bytes, over CONTEXT and its words.
+: PSCV-INIT  ( context rows row actions act revision attention view -- )
+    >R
+    R@ _PSCV-ATTENTION + ! R@ _PSCV-REVISION + ! R@ _PSCV-ACT + !
+    R@ _PSCV-ACTIONS + ! R@ _PSCV-ROW + ! R@ _PSCV-ROWS + ! R@ _PSCV-CONTEXT + !
+    _PSCV-MAGIC R> _PSCV-MAGIC-OFF + ! ;
+
+: PSCV-VALID?  ( view -- flag )
+    DUP 0= IF EXIT THEN
+    DUP 7 AND IF DROP 0 EXIT THEN
+    _PSCV-MAGIC-OFF + @ _PSCV-MAGIC = ;
+
+\ Each word passes the view's context to the view's own word.
+: _PSCV-CX  ( view -- context ) _PSCV-CONTEXT + @ ;
+: PSCV-ROWS  ( view -- n ) DUP _PSCV-CX SWAP _PSCV-ROWS + @ EXECUTE ;
+: PSCV-ROW  ( i view -- a u ) DUP _PSCV-CX SWAP _PSCV-ROW + @ EXECUTE ;
+: PSCV-ACTIONS  ( i view -- mask ) DUP _PSCV-CX SWAP _PSCV-ACTIONS + @ EXECUTE ;
+: PSCV-ACT  ( action i view -- status ) DUP _PSCV-CX SWAP _PSCV-ACT + @ EXECUTE ;
+: PSCV-REVISION  ( view -- n ) DUP _PSCV-CX SWAP _PSCV-REVISION + @ EXECUTE ;
+: PSCV-ATTENTION?  ( view -- flag ) DUP _PSCV-CX SWAP _PSCV-ATTENTION + @ EXECUTE ;
 
 \ =====================================================================
 \  The registry

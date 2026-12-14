@@ -388,6 +388,15 @@ VARIABLE _rt-desk
 : _rt-approval  ( -- approval why ) 0 _rt-runner PSRN-APPROVAL ;
 \ Call 0 of the last run's log: operation, status and flags.
 : _rt-log0  ( -- op status flags ) 0 _rt-last PSST-LOG@ ;
+\ The value of Desk's status field, as Desk would paint it now.
+: _rt-status$  ( -- a u ) _DESK-STATUS-VALUE _DSF-VA @ _DSF-VU @ ;
+\ The scripts screen's view, its row I's text and its row I's actions.
+: _rt-view  ( -- view ) _DESK-SCRIPTS-VIEW ;
+: _rt-row$  ( i -- a u ) _rt-view PSCV-ROW ;
+: _rt-acts  ( i -- mask ) _rt-view PSCV-ACTIONS ;
+\ The open screen's state.
+: _rt-screen  ( -- s ) _DESK-SCREEN-SLOT _SL-INST @ CINST-STATE ;
+: _rt-said$  ( -- a u ) _rt-screen DUP _SCRS.STATUS-A @ SWAP _SCRS.STATUS-U @ ;
 
 \ How the runner stands: the script's approval and why, the services it
 \ holds, its store, its watch, its last run, the owner's feed and notes,
@@ -425,6 +434,7 @@ VARIABLE _rt-ask
     SDSP-TRIGGER$ S" When Inbox reports added; by hand" STR-STR= 5 _rt-check
     _rt-toast$ S" 1 script waits for your approval" STR-STR= 6 _rt-check
     _rt-approval DROP PSRN-A-ASKING = 7 _rt-check
+    _rt-status$ S" script" STR-STR= 17 _rt-check
     \ Refused, the script waits; asked again, it is granted.
     _rt-ask @ 0 SBRK-NOW _DESK-BROKER SBRK-ANSWER 0= 8 _rt-check
     3 _rt-tick
@@ -435,6 +445,7 @@ VARIABLE _rt-ask
     \ The watch asks where the feed ends, then holds a wait.
     _rt-held 13 _rt-must
     _rt-approval DROP PSRN-A-APPROVED = 14 _rt-check
+    _rt-status$ S" script" STR-STR= 0= 18 _rt-check
     _to-held-after @ 0= 15 _rt-check
     _DESK-BROKER SBRK-LENT 1 = 16 _rt-check ;
 
@@ -482,6 +493,32 @@ VARIABLE _rt-ask
     _rt-last PSST-R.REASON @ SACT-R-STEP-INVALID = 45 _rt-check
     _rt-last PSST-R.CALLS @ 0= 46 _rt-check
     _DESK-BROKER SBRK-LENT 1 = 47 _rt-check ;
+
+\ What the scripts screen's view shows after the runs, and a run opened.
+VARIABLE _rt-rev
+: _rt-view-cases  ( -- )
+    _rt-view 0<> 110 _rt-must
+    _rt-view PSCV-ROWS 8 = 111 _rt-check
+    0 _rt-row$ S" Scripted: approved" STR-STR= 112 _rt-check
+    1 _rt-row$ S"   When Inbox reports added: 0 waiting" STR-STR= 113 _rt-check
+    2 _rt-row$ S"   #6 failed: its step answered an invalid value" STR-STR= 114 _rt-check
+    7 _rt-row$ S"   #1 completed - Noted a" STR-STR= 115 _rt-check
+    0 _rt-acts PSCV-A-DISABLE PSCV-A-RUN-NOW OR = 116 _rt-check
+    1 _rt-acts 0= 117 _rt-check
+    2 _rt-acts PSCV-A-OPEN PSCV-A-RUN-AGAIN OR = 118 _rt-check
+    7 _rt-acts PSCV-A-OPEN = 119 _rt-check
+    _rt-view PSCV-ATTENTION? 0= 120 _rt-check
+    \ Run #1 opened shows its call, and Back returns to the list.
+    _rt-view PSCV-REVISION _rt-rev !
+    PSCV-A-OPEN 7 _rt-view PSCV-ACT PSCV-S-OK = 121 _rt-check
+    _rt-view PSCV-REVISION _rt-rev @ <> 122 _rt-check
+    _rt-view PSCV-ROWS 2 = 123 _rt-check
+    0 _rt-row$ S" Run #1: completed - Noted a" STR-STR= 124 _rt-check
+    1 _rt-row$ S"   1. test.feed.note within Notes: ok, a change" STR-STR= 125 _rt-check
+    0 _rt-acts PSCV-A-BACK = 126 _rt-check
+    PSCV-A-RUN-AGAIN 0 _rt-view PSCV-ACT PSCV-S-NOT-NOW = 127 _rt-check
+    PSCV-A-BACK 1 _rt-view PSCV-ACT PSCV-S-OK = 128 _rt-check
+    _rt-view PSCV-ROWS 8 = 129 _rt-check ;
 
 : _rt-hand-cases  ( -- )
     \ The first run again: its call repeats its invocation, and the owner
@@ -534,7 +571,22 @@ VARIABLE _rt-ask
     20 _rt-tick _rt-runs 12 = 79 _rt-check
     \ Approved again, the watch follows from where it was, and still
     \ holds a wait when Desk closes.
-    0 _rt-runner PSRN-APPROVE 0= 80 _rt-check
+    _rt-status$ S" script" STR-STR= 0= 87 _rt-check
+    \ Through the scripts screen: A on the script's row asks again.
+    _DESK-SHOW-SCRIPTS
+    _DESK-SCREEN-ID @ 0<> 80 _rt-must
+    _rt-screen _SCRS-ROWS _rt-view PSCV-ROWS = 88 _rt-check
+    0 _rt-screen _SCRS-ACTIONS PSCV-A-APPROVE AND 0<> 89 _rt-check
+    0 0 _rt-screen _SCRS.LIST @ _SCRS-FIELD S" Scripted: its permission was revoked" STR-STR=
+        94 _rt-check
+    [CHAR] d _SCRS-KEY-ACTION PSCV-A-DISABLE PSCV-A-ENABLE OR = 90 _rt-check
+    PSCV-A-APPROVE _rt-screen _SCRS.ACTION ! 0 _rt-screen _SCRS.ROW !
+    _DESK-SCREEN-SERVICE
+    _rt-said$ S" Asked: answer the approval to allow it" STR-STR= 91 _rt-check
+    _rt-status$ S" script" STR-STR= 92 _rt-check
+    -1 _rt-screen _SCRS.DONE ! _DESK-SCREEN-SERVICE 2 _rt-tick
+    _DESK-SCREEN-SLOT 0= IF -1 ELSE _DESK-SCREEN-SLOT _SL-DESC @ SCRS-OVERLAY? 0= THEN
+        93 _rt-check
     _DESK-BROKER SBRK-ASKING DROP DUP _rt-ask ! 0<> 81 _rt-must
     _rt-ask @ -1 SBRK-NOW _DESK-BROKER SBRK-ANSWER 0= 82 _rt-check
     13 _rt-ended 83 _rt-must
@@ -546,6 +598,7 @@ VARIABLE _rt-ask
     DESK-RECOVERY? 0= 0 _rt-check
     _rt-approve-cases
     _rt-run-cases
+    _rt-view-cases
     _rt-hand-cases
     _rt-state-cases ;
 

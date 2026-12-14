@@ -15,6 +15,7 @@ Three modules make it up, under `akashic/runtime/scripts/`:
 |---|---|
 | `runner.f` | the runner: its scripts and watches, the run loop and the handler of `practice.script.run` |
 | `store.f` | its store: each script's record and trigger cursors, and a file per run |
+| `view.f` | the scripts screen's view of it, which Desk's scripts screen reads |
 | `resident.f` | its component, `org.akashic.practice.scripts`, with a resident and no lens |
 
 ## The component and its resident
@@ -174,9 +175,10 @@ one in flight, and cancelled otherwise; the person may run either again.
 
 ## What the person does
 
-Desk's scripts screen acts on a script by its place in the policy's
-Scripts table, and on a run by its serial. Each word answers `PSRN-S-OK`,
-or `PSRN-S-INVALID`, `PSRN-S-STATE` or `PSRN-S-STORE`.
+These words act on a script by its place in the policy's Scripts table,
+and on a run by its serial; the scripts screen's view calls them. Each
+answers `PSRN-S-OK`, or `PSRN-S-INVALID`, `PSRN-S-STATE` or
+`PSRN-S-STORE`.
 
 | Word | What it does |
 |---|---|
@@ -187,6 +189,42 @@ or `PSRN-S-INVALID`, `PSRN-S-STATE` or `PSRN-S-STORE`.
 | `PSRN-RUN-AGAIN ( serial runner -- status )` | records a new run of an ended run's change; an indeterminate run run again is settled |
 | `PSRN-STOP ( runner -- status )` | stops the run in progress, as cancelled by the person |
 | `PSRN-SKIP ( i runner -- status )` | ends a script's waiting runs as cancelled by the person and moves each trigger to its feed's last end, forgetting a gap and a held backlog |
+
+## The scripts screen
+
+Desk shows the scripts on Alt+T ([desk.md](../tui/applets/desk/desk.md))
+through a view the runner lends, so Desk names no script. The resident's
+state holds the runner and, after it, its view (`view.f`, `PSRV-`), and the
+resident exports the view's record under `PSCRIPT-SCREEN$` while it runs.
+The record is the contract `runtime/practice-script.f` defines
+([practice-script.md](practice-script.md#the-scripts-screens-view)): rows
+of text, each row's actions, an action carried out, a revision and whether
+a script needs the person.
+
+In the list, each script has a row, "Scripted: approved", with its state:
+approved, waiting for your approval, needs your approval, changed and
+needing it again, its permission revoked, refused, or cannot run and why,
+then "; disabled" and "; running" when so. Each of its triggers has a row,
+"When Inbox reports added: 0 waiting", with "more wait than its backlog",
+"changes were missed" or "blocked" and why when so. Each run the store
+keeps of it has a row, newest first: "#1 completed - Noted a", or waiting,
+running, or how it ended and why, "(by hand)" for one the person started,
+and its note. A script's row offers Approve when it needs the person's
+approval, Disable or Enable, Run now when its policy lets the person run it
+and it is approved and enabled, Stop while its run goes, and Skip to now
+while changes wait or a trigger holds or missed some, which its triggers'
+rows offer as well. A run's row opens it, and offers Run again when it
+ended any way but completed. A run opened shows "Run #1: completed - Noted
+a" and a row for each call it made, "1. test.feed.note within Notes: ok, a
+change": the operation, the bindings its row lies within, its status, and
+whether it was a change or its result was withheld; its rows offer Back.
+
+The view's revision is the runner's plus a count of runs opened and
+closed, so Desk repaints the screen whenever what it shows changes. It asks
+for the person's attention while a script waits for approval, changed
+since it was approved, cannot run here, or follows a feed that is blocked,
+and Desk's status field then reads `[Practice: script]`; a script the
+person refused, revoked or disabled asks for nothing.
 
 ## Closing
 
@@ -211,5 +249,7 @@ leading to a note and its notice, a call outside the script's scope
 refused at the grant, a run out of its changes, a step that traps, one
 that answers outside the contract, an operation the script does not hold,
 Run again answered as a replay, Run now, a script disabled and enabled, a
-backlog held and skipped, a permission revoked and granted again, and a
+backlog held and skipped, a permission revoked and asked for again from
+the scripts screen, the view's rows and actions with a run opened to its
+call, `[Practice: script]` while the script waits for approval, and a
 teardown that gives back the heap and extended memory it found.

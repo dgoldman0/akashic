@@ -231,9 +231,12 @@ is in recovery or fallback, `[Practice: policy]`, `[Practice: manifest]`
 or `[Practice: binding]` when the policy, the manifest or the binding record
 the head pins is missing or damaged, `[Practice: binding]` too when a place
 the Practice binds cannot be used or its folder was missing and made again,
-`[Practice: resident]` when a resident that should run did not open, and
+`[Practice: resident]` when a resident that should run did not open,
 `[Practice: lens]` when an entry lens did not open, or not on the binding
-its row names. Otherwise the field is
+its row names, and `[Practice: script]` when a script cannot run for a
+reason the person must act on: it waits for approval, changed since it was
+approved, cannot run here, or follows a feed that is blocked, as the script
+runner's view says (Alt+T shows which). Otherwise the field is
 the one the
 [resident](../../../runtime/resident.md) the Practice gives the status role
 publishes, if any: in the development Practice the Agent's, such as
@@ -811,8 +814,8 @@ name in them.
   running now, which still lets it be allowed, or the policy no longer
   holds the script as it asks, or the request does not name the
   Practice's script, which do not. Allow checks again before it grants.
-  Where a new trigger starts, from now or from the start, waits for the
-  change feeds it will follow.
+  A new trigger starts from now: the runner asks its feed where it ends
+  before it follows it.
 - **Scheduled run permissions.** Alt+P lists the permissions granted,
   each named by its schedule's title or its script's label, which the
   source the schedule or script belongs to gives through the broker's
@@ -821,6 +824,20 @@ name in them.
   (`SACT-SAY-GRANT`). R revokes the
   selected one, which cancels any run in flight under it, and the status
   line says how it went. Esc closes it.
+- **Practice scripts.** Alt+T opens the scripts the Practice runs
+  (`script-surface.f`), read through the view the script runner lends
+  under `PSCRIPT-SCREEN$`
+  ([script-runner.md](../../../runtime/script-runner.md#the-scripts-screen)),
+  so Desk names no script: each script with its state, its triggers with
+  the changes waiting and what holds them, and its runs, newest first, with
+  their outcomes and notes. Enter opens a run to the calls it made, each
+  operation with the bindings its row lies within and its status, never
+  content, and Esc goes back, then closes. The keys act on the selected row
+  as the view offers there: A asks again for a script's approval, D
+  disables or enables it, N runs it now, S stops its run in progress, R runs
+  a run that did not complete again, and K skips to now; the status line
+  says what came of the key, and the hint line which keys the row takes.
+  Without the runner, Alt+T says that no Practice scripts run here.
 - **Shut down Desk?** When Desk is asked to close, as Alt+Q asks it,
   while a scheduled run is in flight or waiting (`SBRK-ACTIVE?`), it
   defers the close and asks, in the Desktop's Practice,
@@ -1140,6 +1157,7 @@ All shortcuts require **Alt** modifier:
 | Ctrl+Space, Alt+A | Open Desk's quick prompt for the resident the Practice gives the prompt role, the Agent's in the development Practice; the resident says why when it cannot take a prompt yet |
 | Alt+S | Open the sandbox module inspector |
 | Alt+P | Open the scheduled run permissions |
+| Alt+T | Open the Practice's scripts: approve, disable, run now, stop, run again or skip to now |
 | Alt+K | Open the keyring: set up, unlock, lock, change its passphrase or start over |
 | Alt+B | Open the Bluesky account: sign in, check the session or sign out |
 | Alt+Q | Shut Desk down, asking first while a scheduled run is in flight or waiting |

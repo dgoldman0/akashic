@@ -208,7 +208,9 @@ The script runner's component holds the fourth resident
 ([scripts/resident.f](../../akashic/runtime/scripts/resident.f)), and the
 component has no lens: the boot of an image whose Practice names scripts
 installs it with `DESK-QUEUE-COMPONENT`. It needs a Practice and exports
-nothing. Its `OPEN` opens the runner over the activation record: it takes
+the scripts screen's view under `PSCRIPT-SCREEN$`, which Desk reads for
+its scripts screen and its status field; its state is the runner and the
+view after it. Its `OPEN` opens the runner over the activation record: it takes
 the view of the policy's scripts and the broker's client Desk lends it,
 opens the runner's store in the home of its stores, and registers the
 runner as the handler of `practice.script.run` through `RACT.HANDLER-XT`.

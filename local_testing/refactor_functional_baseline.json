@@ -575,8 +575,8 @@
         {
           "path": "akashic/tui/applets/desk/desk.f",
           "word": "_DESK-SHORTCUT?",
-          "sha256": "50481a19112ed399e0732b544c0b63526ecdced642a1e3cfb1209c762f2c9d53",
-          "bindings": ["Ctrl+Space -> quick prompt of the resident with the prompt role", "Alt+1..9 -> focus slot", "Alt+Tab -> cycle focus", "Alt+M -> minimize focused slot", "Alt+R -> restore", "Alt+F -> toggle full frame", "Alt+L -> toggle vertical/horizontal layout", "Alt+W -> close focused slot", "Alt+H -> applet launcher", "Alt+A -> quick prompt of the resident with the prompt role", "Alt+S -> sandbox module inspector", "Alt+P -> scheduled run permissions", "Alt+K -> keyring screen", "Alt+B -> the Bluesky account's sheet, loading Desk's account part the first time", "Alt+Q -> shut Desk down, asking first while a scheduled run is in flight or waiting"]
+          "sha256": "da0cb0722f23d455bb592ce28590852b21fbd2e3001bd8a96bc5a1555aee1c1e",
+          "bindings": ["Ctrl+Space -> quick prompt of the resident with the prompt role", "Alt+1..9 -> focus slot", "Alt+Tab -> cycle focus", "Alt+M -> minimize focused slot", "Alt+R -> restore", "Alt+F -> toggle full frame", "Alt+L -> toggle vertical/horizontal layout", "Alt+W -> close focused slot", "Alt+H -> applet launcher", "Alt+A -> quick prompt of the resident with the prompt role", "Alt+S -> sandbox module inspector", "Alt+P -> scheduled run permissions", "Alt+T -> the Practice's scripts screen", "Alt+K -> keyring screen", "Alt+B -> the Bluesky account's sheet, loading Desk's account part the first time", "Alt+Q -> shut Desk down, asking first while a scheduled run is in flight or waiting"]
         }
       ],
       "capability_surface": {"path": "akashic/tui/applets/desk/desk.f", "literal_prefix": "desk.", "ignored_literals": ["desk.agent.facet", "desk.agent.mandate", "desk.script.facet", "desk.script.mandate", "desk.theme", "desk.watch.facet", "desk.watch.mandate"], "ids": []},

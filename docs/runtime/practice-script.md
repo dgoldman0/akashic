@@ -80,6 +80,26 @@ of the scheduled action `practice.script.run`
 ([scheduled-actions.md](../interop/scheduled-actions.md)), and enrollment
 refuses a description that names scripts without all three.
 
+## The scripts screen's view
+
+Desk shows a Practice's scripts, and acts on them, through a view the
+runner lends under `PSCRIPT-SCREEN$ ( -- a u )`,
+`org.akashic.practice.scripts-screen`, so Desk names no script and no
+runner ([script-runner.md](script-runner.md#the-scripts-screen)). The view
+is a record of `PSCV-SIZE` bytes over a context the runner keeps, made
+with `PSCV-INIT ( context rows-xt row-xt actions-xt act-xt revision-xt
+attention-xt view -- )` and checked with `PSCV-VALID? ( view -- flag )`.
+Its words are called through the record:
+
+| Word | What it answers |
+|---|---|
+| `PSCV-ROWS ( view -- n )` | how many rows it shows |
+| `PSCV-ROW ( i view -- a u )` | row I's text, which stays put until the view's next call |
+| `PSCV-ACTIONS ( i view -- mask )` | what row I offers: `PSCV-A-APPROVE`, `DISABLE`, `ENABLE`, `RUN-NOW`, `STOP`, `RUN-AGAIN`, `SKIP`, `OPEN` (a run to its calls) and `BACK`, one bit each |
+| `PSCV-ACT ( action i view -- status )` | carries out an action row I offers: `PSCV-S-OK`, `PSCV-S-NOT-NOW` when the row does not offer it or its state refuses it, or `PSCV-S-STORE` when the scripts' records could not be written |
+| `PSCV-REVISION ( view -- n )` | a number that moves whenever anything it shows changes |
+| `PSCV-ATTENTION? ( view -- flag )` | whether a script cannot run for a reason the person must act on, which Desk shows as `[Practice: script]` |
+
 ## Declaring a script
 
 A `[[practice.script]]` row names a script, the code id its module
