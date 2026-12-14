@@ -136,8 +136,13 @@ REQUIRE ../utils/string.f
     _ATOM-FEED-LINKS + SYN-LIST-NTH ;
 : ATOM.FEED.CATEGORY  ( index feed -- category | 0 )
     _ATOM-FEED-CATEGORIES + SYN-LIST-NTH ;
+\ Entry INDEX from the table a decode built, or from the list when the
+\ feed was built or grown since (atom-writer.f), or 0.
 : ATOM.FEED.ENTRY  ( index feed -- entry | 0 )
-    DUP _ATOM-FEED-TABLE + @ SWAP ATOM.FEED.COUNT @ SYN-TABLE-NTH ;
+    DUP _ATOM-FEED-TABLE + @ ?DUP IF
+        SWAP ATOM.FEED.COUNT @ SYN-TABLE-NTH EXIT
+    THEN
+    _ATOM-FEED-ENTRIES + SYN-LIST-NTH ;
 
 \ ---------------------------------------------------------------------
 \ Decoder helpers.

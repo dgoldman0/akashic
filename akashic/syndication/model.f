@@ -211,9 +211,13 @@ VARIABLE SYN-ARENA
 : SYN.FEED.AUTHOR  ( index feed -- author | 0 )
     _SYN-FEED-AUTHORS + SYN-LIST-NTH ;
 
-\ Entry INDEX, from the table the decode built, or 0.
+\ Entry INDEX from the table a decode built, or from the list when the
+\ feed was built or grown since (json-feed-writer.f), or 0.
 : SYN.FEED.ENTRY  ( index feed -- entry | 0 )
-    DUP _SYN-FEED-TABLE + @ SWAP SYN.FEED.COUNT @ SYN-TABLE-NTH ;
+    DUP _SYN-FEED-TABLE + @ ?DUP IF
+        SWAP SYN.FEED.COUNT @ SYN-TABLE-NTH EXIT
+    THEN
+    _SYN-FEED-ENTRIES + SYN-LIST-NTH ;
 
 \ ---------------------------------------------------------------------
 \ Deliberately narrow cross-format item view.

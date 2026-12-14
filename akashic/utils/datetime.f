@@ -216,6 +216,84 @@ PROVIDED akashic-datetime
     DUP IF >R _DT-3DROP 0 R> EXIT THEN DROP
     DROP _DT-WRITE-RFC3339 DT-RFC3339-UTC-S-LENGTH DT-S-OK ;
 
+\ ---------------------------------------------------------------------
+\ RFC 3339 date-time text: full-date "T" partial-time time-offset, as
+\ 1985-04-12T23:20:50.52Z or 1996-12-19T16:39:57-08:00.  A year may be
+\ 0000 to 9999, a day must exist in its month, and a second may be 60,
+\ which the RFC keeps for a leap second; the check reads the text and
+\ names no instant, so it holds for dates outside the epoch range too.
+\ ---------------------------------------------------------------------
+
+\ The value of the U decimal digits at A, or -1 when a byte is no digit.
+: _DT-DIGITS  ( a u -- n | -1 )
+    0 -ROT OVER + SWAP ?DO
+        I C@ [CHAR] 0 - DUP 0 10 WITHIN 0= IF 2DROP -1 UNLOOP EXIT THEN
+        SWAP 10 * +
+    LOOP ;
+
+\ Whether the byte at A INDEX is the upper-case LETTER, or its lower-case
+\ form when LOWER? allows that.
+: _DT-LETTER?  ( a index letter lower? -- flag )
+    >R >R + C@ DUP R@ = IF R> R> 2DROP DROP -1 EXIT THEN
+    R> 32 OR = R> AND ;
+
+\ Whether the ten bytes at A, YYYY-MM-DD, name a day of the calendar.
+: _DT-FULL-DATE?  ( a -- flag )
+    DUP 4 + C@ [CHAR] - <> IF DROP 0 EXIT THEN
+    DUP 7 + C@ [CHAR] - <> IF DROP 0 EXIT THEN
+    DUP 4 _DT-DIGITS OVER 5 + 2 _DT-DIGITS ROT 8 + 2 _DT-DIGITS
+    2 PICK 0< IF _DT-3DROP 0 EXIT THEN
+    OVER _DT-MONTH-VALID? 0= IF _DT-3DROP 0 EXIT THEN
+    DUP 1 < IF _DT-3DROP 0 EXIT THEN
+    -ROT _DT-MONTH-DAYS <= ;
+
+\ Whether the eight bytes at A, HH:MM:SS, hold an hour, a minute and a
+\ second in range.
+: _DT-HMS?  ( a -- flag )
+    DUP 2 + C@ [CHAR] : <> IF DROP 0 EXIT THEN
+    DUP 5 + C@ [CHAR] : <> IF DROP 0 EXIT THEN
+    DUP 2 _DT-DIGITS OVER 3 + 2 _DT-DIGITS ROT 6 + 2 _DT-DIGITS
+    0 61 WITHIN SWAP 0 60 WITHIN AND SWAP 0 24 WITHIN AND ;
+
+\ Whether the six bytes at A, +HH:MM or -HH:MM, are an offset in range.
+: _DT-NUMOFFSET?  ( a -- flag )
+    DUP C@ DUP [CHAR] + = SWAP [CHAR] - = OR 0= IF DROP 0 EXIT THEN
+    DUP 3 + C@ [CHAR] : <> IF DROP 0 EXIT THEN
+    DUP 1+ 2 _DT-DIGITS SWAP 4 + 2 _DT-DIGITS
+    0 60 WITHIN SWAP 0 24 WITHIN AND ;
+
+\ Whether A U, what follows the seconds, is an optional fraction of a
+\ second and then the offset: Z, or a numeric offset.
+: _DT-AFTER-SECONDS?  ( a u lower? -- flag )
+    >R
+    DUP IF OVER C@ [CHAR] . = ELSE 0 THEN IF
+        1- SWAP 1+ SWAP
+        DUP IF OVER C@ [CHAR] 0 - 0 10 WITHIN ELSE 0 THEN
+        0= IF 2DROP R> DROP 0 EXIT THEN
+        BEGIN DUP IF OVER C@ [CHAR] 0 - 0 10 WITHIN ELSE 0 THEN WHILE
+            1- SWAP 1+ SWAP
+        REPEAT
+    THEN
+    DUP 1 = IF DROP 0 [CHAR] Z R> _DT-LETTER? EXIT THEN
+    R> DROP
+    6 = IF _DT-NUMOFFSET? ELSE DROP 0 THEN ;
+
+: _DT-RFC3339?  ( a u lower? -- flag )
+    >R
+    DUP 20 < IF 2DROP R> DROP 0 EXIT THEN
+    OVER _DT-FULL-DATE? 0= IF 2DROP R> DROP 0 EXIT THEN
+    OVER 10 [CHAR] T R@ _DT-LETTER? 0= IF 2DROP R> DROP 0 EXIT THEN
+    OVER 11 + _DT-HMS? 0= IF 2DROP R> DROP 0 EXIT THEN
+    19 - SWAP 19 + SWAP R> _DT-AFTER-SECONDS? ;
+
+\ Whether A U is an RFC 3339 date-time whose T and Z are upper case, as
+\ XML formats such as Atom require; the RFC lets a format so limit it.
+: DT-RFC3339?  ( a u -- flag )  0 _DT-RFC3339? ;
+
+\ Whether A U is an RFC 3339 date-time, its T and Z of either case as the
+\ RFC's grammar allows.
+: DT-RFC3339-ANY-CASE?  ( a u -- flag )  -1 _DT-RFC3339? ;
+
 : DT-CLOCK-VALID?  ( -- flag )
     EPOCH-VALID? ;
 

@@ -256,9 +256,62 @@ VARIABLE _UB-POS
     THEN
     _UB-POS @ ;
 
+\ =====================================================================
+\  IRI syntax screens (RFC 3987)
+\ =====================================================================
+\  These read text and keep no state.  They check the characters an IRI
+\  may hold and its percent-encodings, and for an absolute IRI its
+\  scheme; they do not parse an authority or a path.  Bytes from 0x80
+\  up stand for the characters of UTF-8 text the caller has checked.
+
+\ Whether byte C may stand in an IRI: no control, space or DEL, and none
+\ of < > " { } | \ ^ ` which RFC 3987 leaves out.
+: _URI-IRI-BYTE?  ( c -- flag )
+    DUP 33 < OVER 127 = OR IF DROP 0 EXIT THEN
+    DUP 60 = OVER 62 = OR OVER 34 = OR OVER 123 = OR OVER 125 = OR
+    OVER 124 = OR OVER 92 = OR OVER 94 = OR SWAP 96 = OR 0= ;
+
+: _URI-HEX?  ( c -- flag )
+    DUP 48 58 WITHIN IF DROP -1 EXIT THEN
+    32 OR 97 103 WITHIN ;
+
+\ Whether A U is an IRI reference: each byte one an IRI may hold and
+\ each % followed by two hex digits.  An empty reference names the
+\ document it stands in.
+: URI-IRI-REFERENCE?  ( a u -- flag )
+    BEGIN DUP WHILE
+        OVER C@ DUP _URI-IRI-BYTE? 0= IF DROP 2DROP 0 EXIT THEN
+        37 = IF
+            DUP 3 < IF 2DROP 0 EXIT THEN
+            OVER 1+ C@ _URI-HEX? 0= IF 2DROP 0 EXIT THEN
+            OVER 2 + C@ _URI-HEX? 0= IF 2DROP 0 EXIT THEN
+            3 - SWAP 3 + SWAP
+        ELSE
+            1- SWAP 1+ SWAP
+        THEN
+    REPEAT
+    2DROP -1 ;
+
+\ Whether A U is an absolute IRI: a scheme, which is a letter followed by
+\ letters, digits, + - or ., then ":" and an IRI reference's bytes.
+: URI-IRI?  ( a u -- flag )
+    DUP 2 < IF 2DROP 0 EXIT THEN
+    OVER C@ 32 OR 97 123 WITHIN 0= IF 2DROP 0 EXIT THEN
+    1- SWAP 1+ SWAP
+    BEGIN
+        DUP 0= IF 2DROP 0 EXIT THEN
+        OVER C@ 58 <>
+    WHILE
+        OVER C@ DUP 32 OR 97 123 WITHIN OVER 48 58 WITHIN OR
+        OVER 43 = OR OVER 45 = OR SWAP 46 = OR
+        0= IF 2DROP 0 EXIT THEN
+        1- SWAP 1+ SWAP
+    REPEAT
+    1- SWAP 1+ SWAP URI-IRI-REFERENCE? ;
+
 \ ── Concurrency ──
 \
-\ All public words in this module are NOT reentrant.  They use shared
-\ VARIABLE scratch space that would be corrupted by concurrent access.
-\ Callers must ensure single-task access via WITH-GUARD, WITH-CRITICAL,
-\ or by running with preemption disabled.
+\ URI-PARSE and URI-BUILD are NOT reentrant.  They use shared VARIABLE
+\ scratch space that would be corrupted by concurrent access.  Callers
+\ must ensure single-task access via WITH-GUARD, WITH-CRITICAL, or by
+\ running with preemption disabled.  The IRI screens keep no state.

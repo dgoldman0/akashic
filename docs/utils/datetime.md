@@ -91,6 +91,25 @@ The fixed lengths are available as `DT-DATE-S-LENGTH` and
 `DT-RFC3339-UTC-S-LENGTH`. The upper scalar bound is
 `DT-EPOCH-S-MAX`.
 
+## RFC 3339 text
+
+```forth
+DT-RFC3339?           ( a u -- flag )
+DT-RFC3339-ANY-CASE?  ( a u -- flag )
+```
+
+Both words say whether text is an RFC 3339 `date-time`: a full date, `T`,
+hours, minutes and seconds with an optional fraction, then `Z` or a numeric
+offset, as `1985-04-12T23:20:50.52Z` or `1996-12-19T16:39:57-08:00`.  The
+day must exist in its month, hours run to 23, minutes to 59, and a second
+may be 60, which the RFC keeps for a leap second; an offset's hours and
+minutes are held to the same ranges.  The words read the text and name no
+instant, so a year may run from 0000 to 9999, outside the epoch range of the
+conversion words.  `DT-RFC3339?` takes `T` and `Z` in upper case only, the
+limit RFC 3339 section 5.6 lets XML formats such as Atom set;
+`DT-RFC3339-ANY-CASE?` also takes the lower-case `t` and `z` the RFC's
+grammar allows.  The syndication writers check dates with them.
+
 ## Clock access
 
 ```forth

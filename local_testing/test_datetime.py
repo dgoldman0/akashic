@@ -65,6 +65,8 @@ def test_datetime_source_contract() -> None:
         "DT-YMD>EPOCH-S",
         "DT-DATE-S",
         "DT-RFC3339-UTC-S",
+        "DT-RFC3339?",
+        "DT-RFC3339-ANY-CASE?",
         "DT-WEEKDAY",
         "DT-CLOCK-VALID?",
         "DT-NOW-MS",
@@ -135,6 +137,58 @@ def test_signed_epoch_days_and_milliseconds():
     expected += ["0 1970 1 1", "4 0 0 0", "0 253402214400", "0 5", "0"]
     rows = forth.run(program, 500_000).decode().splitlines()
     assert [row.strip() for row in rows if row.strip()] == expected
+
+
+# RFC 3339 date-times, with what DT-RFC3339? (T and Z upper case, as Atom
+# asks) and DT-RFC3339-ANY-CASE? (the RFC's own grammar) answer.
+RFC3339 = [
+    ("1985-04-12T23:20:50.52Z", -1, -1),
+    ("1996-12-19T16:39:57-08:00", -1, -1),
+    ("1990-12-31T23:59:60Z", -1, -1),
+    ("1937-01-01T12:00:27.87+00:20", -1, -1),
+    ("0000-01-01T00:00:00Z", -1, -1),
+    ("9999-12-31T23:59:59.999999999+23:59", -1, -1),
+    ("2024-02-29T00:00:00Z", -1, -1),
+    ("2000-02-29T00:00:00Z", -1, -1),
+    ("1985-04-12t23:20:50z", 0, -1),
+    ("1985-04-12T23:20:50z", 0, -1),
+    ("1900-02-29T00:00:00Z", 0, 0),
+    ("2026-02-30T00:00:00Z", 0, 0),
+    ("2026-04-31T00:00:00Z", 0, 0),
+    ("2026-13-01T00:00:00Z", 0, 0),
+    ("2026-00-01T00:00:00Z", 0, 0),
+    ("2026-01-00T00:00:00Z", 0, 0),
+    ("2026-01-01T24:00:00Z", 0, 0),
+    ("2026-01-01T23:60:00Z", 0, 0),
+    ("2026-01-01T23:59:61Z", 0, 0),
+    ("2026-01-01T00:00:00+24:00", 0, 0),
+    ("2026-01-01T00:00:00+05:60", 0, 0),
+    ("2026-01-01T00:00:00", 0, 0),
+    ("2026-01-01T00:00:00.Z", 0, 0),
+    ("2026-01-01T00:00:00+0500", 0, 0),
+    ("2026-01-01 00:00:00Z", 0, 0),
+    ("2026-1-01T00:00:00Z", 0, 0),
+    ("2026-01-01T00:00:00Z ", 0, 0),
+    ("26-01-01T00:00:00Z", 0, 0),
+    ("", 0, 0),
+]
+
+
+def test_rfc3339_text():
+    from native_forth import NativeForth
+
+    forth = NativeForth(("utils/datetime.f",), external_size=4 << 20).shared()
+    # The text goes in a defined word, as an interpreted string is moved
+    # by the next one.
+    program = []
+    for index, (text, _, _) in enumerate(RFC3339):
+        program.append(f': T{index} S" {text}" ;')
+        program.append(f"T{index} DT-RFC3339? . T{index} DT-RFC3339-ANY-CASE? . CR")
+    program.append("DEPTH . CR")
+    rows = [row.split() for row in forth.run(program, 5_000_000).decode().splitlines()]
+    rows = [row for row in rows if row]
+    assert rows[-1] == ["0"]
+    assert [(int(a), int(b)) for a, b in rows[:-1]] == [(a, b) for _, a, b in RFC3339]
 
 
 def _autoexec() -> str:

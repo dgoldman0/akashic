@@ -18,6 +18,7 @@ REQUIRE uri.f
 - [Parsing](#parsing)
 - [Result Variables](#result-variables)
 - [Building](#building)
+- [IRI Syntax Screens](#iri-syntax-screens)
 - [Quick Reference](#quick-reference)
 - [Cookbook](#cookbook)
 - [Dependencies](#dependencies)
@@ -95,12 +96,33 @@ Typical use: parse a URI, modify one component, then rebuild.
 
 ---
 
+## IRI Syntax Screens
+
+```forth
+URI-IRI-REFERENCE?  ( addr len -- flag )
+URI-IRI?            ( addr len -- flag )
+```
+
+`URI-IRI-REFERENCE?` says whether text may stand as an IRI reference (RFC
+3987): it holds no control, space or DEL, none of `<`, `>`, `"`, `{`, `}`,
+`|`, `\`, `^` and `` ` ``, and each `%` is followed by two hex digits.  An
+empty reference names the document it stands in, so it passes.  `URI-IRI?`
+asks for an absolute IRI: a scheme, a letter followed by letters, digits,
+`+`, `-` or `.`, then `:` and a reference's bytes.  Bytes from 0x80 up stand
+for the characters of UTF-8 text the caller has checked.  The screens keep
+no state, and they do not parse an authority or a path.  The syndication
+writers check ids, links and URLs with them.
+
+---
+
 ## Quick Reference
 
 | Word | Stack | Purpose |
 |---|---|---|
 | `URI-PARSE` | `( addr len -- ior )` | Parse URI into components |
 | `URI-BUILD` | `( dst max -- written )` | Reconstruct URI from components |
+| `URI-IRI-REFERENCE?` | `( addr len -- flag )` | Text may stand as an IRI reference |
+| `URI-IRI?` | `( addr len -- flag )` | Text is an absolute IRI |
 | `URI-SCHEME-A` / `L` | VARIABLE | Scheme component |
 | `URI-AUTH-A` / `L` | VARIABLE | Full authority |
 | `URI-UINFO-A` / `L` | VARIABLE | Userinfo (before `@`) |

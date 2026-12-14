@@ -168,24 +168,35 @@ VARIABLE _XEC-NA  VARIABLE _XEC-NL
 \  XML Builder
 \ =====================================================================
 
-\ Output buffer & vectored emit
-VARIABLE _XB-BUF   VARIABLE _XB-MAX   VARIABLE _XB-POS
+\ Output goes into the caller's buffer.  Bytes past its end are counted
+\ but not written: XML-OUTPUT-NEED is the size a buffer needs to hold all
+\ the builder wrote since XML-SET-OUTPUT, and XML-OUTPUT-OK? says whether
+\ it all fit, so 0 0 XML-SET-OUTPUT measures a document.  The builder
+\ escapes markup; it does not check that text is UTF-8 or holds only the
+\ characters XML allows, which a caller taking text from outside checks.
+VARIABLE _XB-BUF   VARIABLE _XB-MAX   VARIABLE _XB-POS   VARIABLE _XB-SPILL
 
 : XML-SET-OUTPUT  ( addr max -- )
-    _XB-MAX !  _XB-BUF !  0 _XB-POS ! ;
+    _XB-MAX !  _XB-BUF !  0 _XB-POS !  0 _XB-SPILL ! ;
 
 : XML-OUTPUT-RESET  ( -- )
-    0 _XB-POS ! ;
+    0 _XB-POS !  0 _XB-SPILL ! ;
 
 : XML-OUTPUT-RESULT  ( -- addr len )
     _XB-BUF @ _XB-POS @ ;
+
+\ Whether all the builder wrote fit in the buffer.
+: XML-OUTPUT-OK?  ( -- flag )  _XB-SPILL @ 0= ;
+
+\ The bytes the builder wrote, kept or not.
+: XML-OUTPUT-NEED  ( -- u )  _XB-POS @ _XB-SPILL @ + ;
 
 : _XML-EMIT  ( char -- )
     _XB-POS @ _XB-MAX @ < IF
         _XB-BUF @ _XB-POS @ + C!
         1 _XB-POS +!
     ELSE
-        DROP MU-E-OVERFLOW MU-FAIL
+        DROP 1 _XB-SPILL +!
     THEN ;
 
 : _XML-TYPE  ( addr len -- )
@@ -216,40 +227,58 @@ VARIABLE _XB-BUF   VARIABLE _XB-MAX   VARIABLE _XB-POS
     _XML-TYPE
     62 _XML-EMIT ;                   \ '>'
 
+: _XML-DECIMAL  ( u -- )
+    DUP 10 U< IF 48 + _XML-EMIT EXIT THEN
+    10 /MOD RECURSE 48 + _XML-EMIT ;
+
+\ XML-CHAR-REF! ( cp -- )
+\   Emit the character reference &#N; for code point CP.
+: XML-CHAR-REF!  ( cp -- )
+    38 _XML-EMIT 35 _XML-EMIT _XML-DECIMAL 59 _XML-EMIT ;
+
+\ _XML-ESCAPE-CHAR ( char attr? -- )
+\   Emit CHAR escaped for character data, or for a double-quoted
+\   attribute value when ATTR? is true.
+: _XML-ESCAPE-CHAR  ( char attr? -- )
+    >R
+    DUP 38 = IF DROP R> DROP S" &amp;" _XML-TYPE EXIT THEN
+    DUP 60 = IF DROP R> DROP S" &lt;" _XML-TYPE EXIT THEN
+    DUP 62 = IF DROP R> DROP S" &gt;" _XML-TYPE EXIT THEN
+    DUP 13 = IF R> DROP XML-CHAR-REF! EXIT THEN
+    R> IF
+        DUP 34 = IF DROP S" &quot;" _XML-TYPE EXIT THEN
+        DUP 9 = OVER 10 = OR IF XML-CHAR-REF! EXIT THEN
+    THEN
+    _XML-EMIT ;
+
+\ XML-TEXT! ( txt-a txt-u -- )
+\   Emit character data: & < > as entities, and CR as &#13;, which a
+\   reader's end-of-line handling would otherwise turn into LF.
+: XML-TEXT!  ( txt-a txt-u -- )
+    0 ?DO
+        DUP I + C@ 0 _XML-ESCAPE-CHAR
+    LOOP DROP ;
+
+\ XML-ATTR-TEXT! ( txt-a txt-u -- )
+\   Emit text for a double-quoted attribute value: & < > " as entities,
+\   and tab, LF and CR as references, which attribute-value normalization
+\   would otherwise turn into spaces.
+: XML-ATTR-TEXT!  ( txt-a txt-u -- )
+    0 ?DO
+        DUP I + C@ -1 _XML-ESCAPE-CHAR
+    LOOP DROP ;
+
 \ XML-ATTR! ( name-a name-u val-a val-u -- )
-\   Add attribute to current tag: outputs ' name="value"'
+\   Add attribute to current tag: outputs ' name="value"', the value
+\   escaped as XML-ATTR-TEXT! escapes it.
 : XML-ATTR!  ( name-a name-u val-a val-u -- )
     2>R
     32 _XML-EMIT                     \ space
     _XML-TYPE                        \ name
     61 _XML-EMIT                     \ '='
     34 _XML-EMIT                     \ '"'
-    2R> _XML-TYPE                    \ value
+    2R> XML-ATTR-TEXT!               \ value
     34 _XML-EMIT ;                   \ '"'
-
-\ _XML-ESCAPE-CHAR ( char -- )
-\   Emit char with XML escaping for text content.
-: _XML-ESCAPE-CHAR  ( char -- )
-    DUP 38 = IF DROP                 \ '&' → &amp;
-        38 _XML-EMIT 97 _XML-EMIT 109 _XML-EMIT
-        112 _XML-EMIT 59 _XML-EMIT EXIT
-    THEN
-    DUP 60 = IF DROP                 \ '<' → &lt;
-        38 _XML-EMIT 108 _XML-EMIT 116 _XML-EMIT
-        59 _XML-EMIT EXIT
-    THEN
-    DUP 62 = IF DROP                 \ '>' → &gt;
-        38 _XML-EMIT 103 _XML-EMIT 116 _XML-EMIT
-        59 _XML-EMIT EXIT
-    THEN
-    _XML-EMIT ;
-
-\ XML-TEXT! ( txt-a txt-u -- )
-\   Emit text content with XML escaping (& < >).
-: XML-TEXT!  ( txt-a txt-u -- )
-    0 ?DO
-        DUP I + C@ _XML-ESCAPE-CHAR
-    LOOP DROP ;
 
 \ XML-RAW! ( txt-a txt-u -- )
 \   Emit raw text (no escaping).
@@ -297,10 +326,14 @@ GUARD _xml-guard
 ' XML-SET-OUTPUT  CONSTANT _xml-set-output-xt
 ' XML-OUTPUT-RESET CONSTANT _xml-output-reset-xt
 ' XML-OUTPUT-RESULT CONSTANT _xml-output-result-xt
+' XML-OUTPUT-OK?  CONSTANT _xml-output-ok-q-xt
+' XML-OUTPUT-NEED CONSTANT _xml-output-need-xt
 ' XML-<           CONSTANT _xml-from-xt
 ' XML->           CONSTANT _xml-to-xt
 ' XML-/>          CONSTANT _xml-div-to-xt
 ' XML-</          CONSTANT _xml-from-div-xt
+' XML-CHAR-REF!   CONSTANT _xml-char-ref-s-xt
+' XML-ATTR-TEXT!  CONSTANT _xml-attr-text-s-xt
 ' XML-ATTR!       CONSTANT _xml-attr-s-xt
 ' XML-TEXT!       CONSTANT _xml-text-s-xt
 ' XML-RAW!        CONSTANT _xml-raw-s-xt
@@ -322,10 +355,14 @@ GUARD _xml-guard
 : XML-SET-OUTPUT  _xml-set-output-xt _xml-guard WITH-GUARD ;
 : XML-OUTPUT-RESET _xml-output-reset-xt _xml-guard WITH-GUARD ;
 : XML-OUTPUT-RESULT _xml-output-result-xt _xml-guard WITH-GUARD ;
+: XML-OUTPUT-OK?  _xml-output-ok-q-xt _xml-guard WITH-GUARD ;
+: XML-OUTPUT-NEED _xml-output-need-xt _xml-guard WITH-GUARD ;
 : XML-<           _xml-from-xt _xml-guard WITH-GUARD ;
 : XML->           _xml-to-xt _xml-guard WITH-GUARD ;
 : XML-/>          _xml-div-to-xt _xml-guard WITH-GUARD ;
 : XML-</          _xml-from-div-xt _xml-guard WITH-GUARD ;
+: XML-CHAR-REF!   _xml-char-ref-s-xt _xml-guard WITH-GUARD ;
+: XML-ATTR-TEXT!  _xml-attr-text-s-xt _xml-guard WITH-GUARD ;
 : XML-ATTR!       _xml-attr-s-xt _xml-guard WITH-GUARD ;
 : XML-TEXT!       _xml-text-s-xt _xml-guard WITH-GUARD ;
 : XML-RAW!        _xml-raw-s-xt _xml-guard WITH-GUARD ;

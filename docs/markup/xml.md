@@ -170,9 +170,17 @@ Construct XML text programmatically with buffer output.
 
 | Word | Stack | Description |
 |---|---|---|
-| `XML-SET-OUTPUT` | `( addr max -- )` | Direct all builder output into buffer `addr` of capacity `max`. Resets write position to 0. |
-| `XML-OUTPUT-RESULT` | `( -- addr len )` | Return the buffer address and number of bytes written so far. |
-| `XML-OUTPUT-RESET` | `( -- )` | Reset write position to 0 (re-use the same buffer). |
+| `XML-SET-OUTPUT` | `( addr max -- )` | Direct all builder output into buffer `addr` of capacity `max`. Resets write position and count to 0. |
+| `XML-OUTPUT-RESULT` | `( -- addr len )` | Return the buffer address and number of bytes written into it. |
+| `XML-OUTPUT-RESET` | `( -- )` | Reset write position and count to 0 (re-use the same buffer). |
+| `XML-OUTPUT-OK?` | `( -- flag )` | True when everything written since `XML-SET-OUTPUT` fit in the buffer. |
+| `XML-OUTPUT-NEED` | `( -- u )` | Bytes written since `XML-SET-OUTPUT`, kept or not: a buffer this large holds the document. |
+
+Bytes past the buffer's end are counted, not written, so `0 0
+XML-SET-OUTPUT` measures a document.  The builder escapes markup; it does
+not check that text is UTF-8 or holds only characters XML allows, which a
+caller taking text from outside checks first (the syndication writer uses
+`SX-XML-CHARS-VALID?`).
 
 ### Structural Words
 
@@ -187,8 +195,10 @@ Construct XML text programmatically with buffer output.
 
 | Word | Stack | Description |
 |---|---|---|
-| `XML-ATTR!` | `( name-a name-u val-a val-u -- )` | Add attribute to current tag: outputs ` name="value"`. Must be called between `XML-<` and `XML->`. |
-| `XML-TEXT!` | `( txt-a txt-u -- )` | Emit text content with XML escaping (`&` → `&amp;`, `<` → `&lt;`, `>` → `&gt;`). |
+| `XML-ATTR!` | `( name-a name-u val-a val-u -- )` | Add attribute to current tag: outputs ` name="value"`, the value escaped as `XML-ATTR-TEXT!` escapes it. Must be called between `XML-<` and `XML->`. |
+| `XML-ATTR-TEXT!` | `( txt-a txt-u -- )` | Emit text for a double-quoted attribute value, escaped as the table below shows. |
+| `XML-TEXT!` | `( txt-a txt-u -- )` | Emit character data, escaped as the table below shows. |
+| `XML-CHAR-REF!` | `( cp -- )` | Emit the character reference `&#N;` for code point `cp`. |
 | `XML-RAW!` | `( txt-a txt-u -- )` | Emit raw text (no escaping). |
 
 ### Special Constructs
@@ -218,13 +228,20 @@ XML-OUTPUT-RESULT TYPE
 
 ### Escaping
 
-`XML-TEXT!` automatically escapes the three XML-sensitive characters:
+`XML-TEXT!` and `XML-ATTR-TEXT!` escape what XML would otherwise read as
+markup, and the characters a reader would otherwise change: a reader's
+end-of-line handling turns a literal CR into LF, and attribute-value
+normalization turns a literal tab, line feed or CR into a space.
 
-| Character | Escaped |
-|---|---|
-| `&` | `&amp;` |
-| `<` | `&lt;` |
-| `>` | `&gt;` |
+| Character | `XML-TEXT!` | `XML-ATTR-TEXT!` |
+|---|---|---|
+| `&` | `&amp;` | `&amp;` |
+| `<` | `&lt;` | `&lt;` |
+| `>` | `&gt;` | `&gt;` |
+| `"` | `"` | `&quot;` |
+| tab | tab | `&#9;` |
+| line feed | line feed | `&#10;` |
+| CR | `&#13;` | `&#13;` |
 
 Use `XML-RAW!` to emit pre-escaped or known-safe text verbatim.
 
@@ -255,12 +272,16 @@ XML-EACH-CHILD         ( a u -- a' u' na nu f )     iterate children
 XML-SET-OUTPUT         ( a m -- )          redirect to buffer
 XML-OUTPUT-RESULT      ( -- a u )          get buffer contents
 XML-OUTPUT-RESET       ( -- )              reset write position
+XML-OUTPUT-OK?         ( -- f )            everything fit
+XML-OUTPUT-NEED        ( -- u )            bytes written, kept or not
 XML-<                  ( na nu -- )        start open tag
 XML->                  ( -- )              close open tag
 XML-/>                 ( -- )              self-close tag
 XML-</                 ( na nu -- )        closing tag
 XML-ATTR!              ( na nu va vu -- )  add attribute
+XML-ATTR-TEXT!         ( ta tu -- )        attribute value text (escaped)
 XML-TEXT!              ( ta tu -- )        text (escaped)
+XML-CHAR-REF!          ( cp -- )           &#N;
 XML-RAW!               ( ta tu -- )        text (raw)
 XML-COMMENT!           ( ta tu -- )        <!-- ... -->
 XML-PI!                ( ta tu da du -- )  <?target data?>
@@ -333,8 +354,9 @@ These are prefixed with `_X` and are not part of the public API.
 |---|---|
 | `_XML-EMIT` | Emit one character to builder output buffer. |
 | `_XML-TYPE` | Emit a string to builder output buffer. |
-| `_XML-ESCAPE-CHAR` | Emit character with XML text escaping. |
-| `_XB-BUF`, `_XB-MAX`, `_XB-POS` | Builder buffer state. |
+| `_XML-ESCAPE-CHAR` | Emit a character escaped for character data or for an attribute value. |
+| `_XML-DECIMAL` | Emit a number in decimal for `XML-CHAR-REF!`. |
+| `_XB-BUF`, `_XB-MAX`, `_XB-POS`, `_XB-SPILL` | Builder buffer state; `_XB-SPILL` counts bytes past the buffer. |
 | `_XC-NA`, `_XC-NL` | State for `XML-CHILD`. |
 | `_XGC-A` | State for `XML-GET-CDATA`. |
 | `_XP-PA`, `_XP-PL`, `_XP-SA`, `_XP-SL` | State for `XML-PATH`. |
