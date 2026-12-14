@@ -42,7 +42,11 @@ config listener HLSN-INIT             ( -- status )
 address, with an optional port. It answers `HLSN-S-INVALID` for a missing
 word, a nonpositive buffer, a negative body limit or a malformed authority,
 and `HLSN-S-NOMEM` when the copy cannot be made. A request naming any other
-authority is answered 421 by its connection owner.
+authority is answered 421 by its connection owner. An authority that names
+the IPv4 loopback by either of its names, `127.0.0.1` or `localhost` (RFC
+6761 section 6.3), also answers to the other with the same port, since a
+browser on the same computer reaches the listener by either and a page
+served from elsewhere cannot make either name its own.
 
 ## Routes and owners
 

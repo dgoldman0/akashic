@@ -110,7 +110,8 @@ failure remain authoritative when cancellation or close later reports a
 secondary problem. Automatic `400`, `404`, `413`, `421`, `431`, `500`, and
 `503` responses do not overwrite that primary result. A request whose `Host`
 names another authority is answered `421`, and one whose path no route may
-name `400`, before routing.
+name `400`, before routing; `127.0.0.1` and `localhost` are one authority
+with the same port.
 
 Accept scheduling belongs to the listener, `http-listener.f`, which runs any
 number of these owners side by side without shared protocol state; Desk hosts

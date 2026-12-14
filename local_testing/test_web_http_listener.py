@@ -16,6 +16,8 @@ the client end and reads what comes back.
   needless percent-encoding, is answered 400, a Host other than the
   listener's authority 421, and a well-formed percent-encoded path reaches
   its route;
+- an authority that names the IPv4 loopback answers to both its names,
+  127.0.0.1 and localhost, with the same port, and to no other;
 - a response whose body is omitted (HRESP-OMIT-BODY) sends its header block
   with the body's Content-Length and never reads the body;
 - releasing an owner cancels the live connections, the router is rebuilt
@@ -77,6 +79,11 @@ CREATE ROUTE HLSN-ROUTE-SIZE ALLOT
     ['] CANCEL ROUTE HLSNR.CANCEL-XT ! ['] CLEANUP ROUTE HLSNR.CLEANUP-XT !
     ['] FREE-CONTEXT ROUTE HLSNR.FREE-XT !
     ROUTE LSN HLSN-ROUTE-ADD ;
+\ Open the listener again for the authority A U, its other settings kept.
+: SETUP-FOR  ( a u -- )
+    LSN HLSN-FINI
+    CONFIG HLSNC.AUTHORITY-U ! CONFIG HLSNC.AUTHORITY-A !
+    CONFIG LSN HLSN-INIT OK? ;
 """
 
 SUITE = suite(("web/http-listener.f",), ROUTES)
@@ -145,6 +152,30 @@ def test_bad_request_paths_and_hosts(guest):
     assert status(guest.exchange(get("/%41"))) == 400
     assert status(guest.exchange(get("/about", host="elsewhere.test"))) == 421
     assert status(guest.exchange(get("/caf%C3%A9"))) == 200
+
+
+def test_a_loopback_authority_answers_to_both_its_names(guest):
+    """A browser on the machine's host names a forwarded listener as
+    127.0.0.1 or as localhost, and either reaches it with the same port.
+    Any other name, port or address is still another authority."""
+    fresh(guest)
+    guest.run([f"{guest.text('127.0.0.1:41234')} SETUP-FOR",
+               guest.add("*", "/", prefix=True) + " OK?"])
+    for host in ("127.0.0.1:41234", "localhost:41234", "LocalHost:41234"):
+        assert status(guest.exchange(get("/", host=host))) == 200, host
+    for host in ("localhost:41235", "localhost", "127.0.0.1", "localhost:412345",
+                 "localhost.test:41234", "127.0.0.10:41234", "[::1]:41234",
+                 "site.test:41234", "local:41234"):
+        assert status(guest.exchange(get("/", host=host))) == 421, host
+    guest.run([f"{guest.text('localhost:8080')} SETUP-FOR",
+               guest.add("*", "/", prefix=True) + " OK?"])
+    assert status(guest.exchange(get("/", host="127.0.0.1:8080"))) == 200
+    assert status(guest.exchange(get("/", host="127.0.0.1:8081"))) == 421
+    # A name that is not the loopback's has no second name.
+    fresh(guest)
+    guest.run([guest.add("*", "/", prefix=True) + " OK?"])
+    assert status(guest.exchange(get("/", host="localhost"))) == 421
+    assert status(guest.exchange(get("/", host="site.test"))) == 200
 
 
 def test_release_cancels_and_frees_each_context_once(guest):

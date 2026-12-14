@@ -979,14 +979,37 @@ _HCONN-GEOMETRY-O + CONSTANT HTTP-CONNECTION-OWNER-SIZE
 \ Host and exact path-before-query route selection
 \ ---------------------------------------------------------------------
 
+\ Whether A U begins with NAME, case aside, followed by its end or a port;
+\ REST is what follows NAME, or A U itself when it does not begin so.
+: _HCONN-NAMED?  ( a u name-a name-u -- rest-a rest-u flag )
+    2 PICK OVER U< IF 2DROP 0 EXIT THEN
+    DUP >R 3 PICK SWAP ROT R@ _HCONN-CIEQ? 0= IF R> DROP 0 EXIT THEN
+    R> TUCK - >R + R>
+    DUP 0= IF -1 EXIT THEN
+    OVER C@ [CHAR] : = ;
+
+\ Whether A U names the IPv4 loopback by either of its names, 127.0.0.1
+\ or localhost (RFC 6761 6.3), with REST its port part, empty or a colon
+\ and what follows.
+: _HCONN-LOOPBACK?  ( a u -- rest-a rest-u flag )
+    S" 127.0.0.1" _HCONN-NAMED? IF -1 EXIT THEN
+    S" localhost" _HCONN-NAMED? ;
+
+\ A request's Host must name the configured authority, case aside.  An
+\ authority that names the IPv4 loopback answers to both of its names with
+\ the same port: a browser on the same computer reaches the listener by
+\ either, and a page served from elsewhere cannot rebind either name.
 : _HCONN-HOST-MATCH?  ( connection -- flag )
     >R
     S" Host" R@ HCONN.REQUEST @ WREQ-HEADER 0= IF
         2DROP R> DROP 0 EXIT
     THEN
-    R@ HCONN.AUTHORITY-A @ R@ HCONN.AUTHORITY-U @
-    _HCONN-CIEQ?
-    R> DROP ;
+    2DUP R@ HCONN.AUTHORITY-A @ R@ HCONN.AUTHORITY-U @
+    _HCONN-CIEQ? IF 2DROP R> DROP -1 EXIT THEN
+    _HCONN-LOOPBACK? 0= IF 2DROP R> DROP 0 EXIT THEN
+    R@ HCONN.AUTHORITY-A @ R> HCONN.AUTHORITY-U @
+    _HCONN-LOOPBACK? 0= IF 2DROP 2DROP 0 EXIT THEN
+    _HCONN-CIEQ? ;
 
 : _HCONN-REQUEST-PATH  ( connection -- path-a path-u )
     DUP HCONN.REQUEST @ WREQ-TARGET
