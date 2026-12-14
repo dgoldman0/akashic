@@ -423,6 +423,9 @@ _DESK-CURRENT-STATE RTAB-SIZE CMP-FIELD: _DESK-RESIDENTS
 \ How many residents the manifest names, which should run, did not open:
 \ memory refused one, its OPEN refused, or the registry refused an export.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-RESIDENTS-SHORT
+\ The view of the Practice's scripts that the script runner's resident
+\ lends, found once the residents have opened, or 0.
+_DESK-CURRENT-STATE CMP-CELL: _DESK-SCRIPTS
 \ How many entry lenses the manifest names did not open: the image holds
 \ no applet of the component, its catalog row is disabled or quarantined,
 \ or its launch was refused; and how many lenses, opened at activation or
@@ -2069,10 +2072,14 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 \ The view of the Practice's scripts that the script runner's resident
 \ lends under PSCRIPT-SCREEN$ while it runs, or 0.  Desk reads it as
 \ the registry's owner, and names no script in doing so.
-: _DESK-SCRIPTS-VIEW  ( -- view | 0 )
+: _DESK-SCRIPTS-FIND  ( -- view | 0 )
     PSCRIPT-SCREEN$ _DESK-SERVICE-FIND ?DUP 0= IF 0 EXIT THEN
     0 OVER _DSS-CONTEXT + @ ROT _DSS-GET-XT + @ EXECUTE
     DUP PSCV-VALID? 0= IF DROP 0 THEN ;
+
+\ The same, as Desk found it when its residents opened: it lasts while
+\ they run, so the status field reads one cell as it paints.
+: _DESK-SCRIPTS-VIEW  ( -- view | 0 ) _DESK-SCRIPTS @ ;
 
 VARIABLE _DIR-ID-A
 VARIABLE _DIR-ID-U
@@ -2654,7 +2661,8 @@ VARIABLE _DRO-ROLES
         I PMAN-RESIDENTS 4 PICK PMAN-ENTRY PMAN-E.ROLES @
         _DESK-RESIDENT-OPEN
     LOOP
-    DROP ;
+    DROP
+    _DESK-SCRIPTS-FIND _DESK-SCRIPTS ! ;
 
 \ Ticks each open resident, in the manifest's order; true when one says
 \ what Desk shows may have changed.
@@ -2694,6 +2702,7 @@ VARIABLE _DRO-ROLES
 \ leave the registries before it closes, and what Desk made for it goes
 \ after.
 : _DESK-RESIDENTS-CLOSE  ( -- )
+    0 _DESK-SCRIPTS !
     BEGIN _DESK-RESIDENT-COUNT WHILE
         _DESK-RESIDENT-COUNT 1- _DESK-RESIDENT _DRO-ROW !
         _DESK-RESIDENT-ANSWER-

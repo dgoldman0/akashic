@@ -52,8 +52,13 @@ def test_desk_names_no_runner_and_no_script() -> None:
 
 def test_the_screen_reads_the_runners_view_through_the_registry() -> None:
     source = _source()
-    view = _definition(source, "_DESK-SCRIPTS-VIEW")
-    _in_order(view, "PSCRIPT-SCREEN$ _DESK-SERVICE-FIND", "_DSS-GET-XT", "PSCV-VALID?")
+    find = _definition(source, "_DESK-SCRIPTS-FIND")
+    _in_order(find, "PSCRIPT-SCREEN$ _DESK-SERVICE-FIND", "_DSS-GET-XT", "PSCV-VALID?")
+    # Desk finds the view once the residents open and forgets it before
+    # they close, so painting the status field reads one cell.
+    assert "_DESK-SCRIPTS @" in _definition(source, "_DESK-SCRIPTS-VIEW")
+    assert "_DESK-SCRIPTS-FIND _DESK-SCRIPTS !" in _definition(source, "_DESK-RESIDENTS-OPEN")
+    _in_order(_definition(source, "_DESK-RESIDENTS-CLOSE"), "0 _DESK-SCRIPTS !", "RES-CLOSE")
     show = _definition(source, "_DESK-SHOW-SCRIPTS")
     _in_order(show, "_DESK-SCRIPTS-VIEW 0= IF", "SCRS-DESC", "SCRS-BIND")
     surface = _source(SURFACE)
