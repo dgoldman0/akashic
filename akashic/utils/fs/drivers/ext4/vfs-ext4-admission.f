@@ -6,6 +6,7 @@
 PROVIDED akashic-ext4-admission
 REQUIRE ../../vfs.f
 REQUIRE ../../../../math/crc.f
+REQUIRE ../../../byte-fill.f
 
 \ =====================================================================
 \  Profile constants and on-disk offsets
@@ -858,41 +859,15 @@ VARIABLE _EXT4-WB-CTX
     _EXT4-WB-BUFFER @ SWAP
     _EXT4-WB-CTX @ _EXT4-C.SPB + @ _EXT4-WRITE-SECTORS ;
 
-\ Both predicates test whole aligned cells and use bytes only for an
-\ unaligned head and the tail; their results are those of a byte loop.
-\ Two spans whose alignments differ compare byte by byte throughout.
-VARIABLE _EXT4-BX-N
-
+\ Both predicates answer through COMPARE, the system's string comparison,
+\ which the BIOS runs as one machine-code loop: equal spans compare equal,
+\ and a span is zero when its first byte is and every byte equals the one
+\ after it (byte-fill.f).  A length of zero or less answers true.
 : _EXT4-BYTES=?  ( a b len -- flag )
-    _EXT4-BX-N !
-    2DUP XOR 7 AND 0= IF
-        BEGIN _EXT4-BX-N @ 0> OVER 7 AND 0<> AND WHILE
-            2DUP C@ SWAP C@ <> IF 2DROP FALSE EXIT THEN
-            1+ SWAP 1+ SWAP -1 _EXT4-BX-N +!
-        REPEAT
-        _EXT4-BX-N @ 8 / 0 ?DO
-            2DUP @ SWAP @ <> IF 2DROP FALSE UNLOOP EXIT THEN
-            8 + SWAP 8 + SWAP
-        LOOP
-        _EXT4-BX-N @ 7 AND _EXT4-BX-N !
-    THEN
-    _EXT4-BX-N @ 0 ?DO
-        2DUP I + C@ SWAP I + C@ <> IF 2DROP FALSE UNLOOP EXIT THEN
-    LOOP 2DROP TRUE ;
+    DUP 1 < IF DROP 2DROP TRUE EXIT THEN
+    TUCK COMPARE 0= ;
 
-: _EXT4-BYTES-ZERO?  ( a len -- flag )
-    _EXT4-BX-N !
-    BEGIN DUP 7 AND 0<> _EXT4-BX-N @ 0> AND WHILE
-        DUP C@ IF DROP FALSE EXIT THEN
-        1+ -1 _EXT4-BX-N +!
-    REPEAT
-    _EXT4-BX-N @ 8 / 0 ?DO
-        DUP @ IF DROP FALSE UNLOOP EXIT THEN
-        8 +
-    LOOP
-    _EXT4-BX-N @ 7 AND 0 ?DO
-        DUP I + C@ IF DROP FALSE UNLOOP EXIT THEN
-    LOOP DROP TRUE ;
+: _EXT4-BYTES-ZERO?  ( a len -- flag ) 0 BYTES-FILLED? ;
 
 VARIABLE _EXT4-PO-N
 VARIABLE _EXT4-PO-B

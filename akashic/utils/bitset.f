@@ -14,6 +14,7 @@
 PROVIDED akashic-bitset
 
 REQUIRE uint-range.f
+REQUIRE byte-fill.f
 
 : BITSET-BYTES?  ( bit-count -- byte-count valid? )
     DUP 0< IF DROP 0 FALSE EXIT THEN
@@ -44,29 +45,45 @@ REQUIRE uint-range.f
     DUP 8 / ROT +
     DUP C@ ROT 8 MOD 1 SWAP LSHIFT INVERT AND SWAP C! ;
 
+\ Whether each of COUNT bits from FIRST holds FILL's state, set for a
+\ nonzero FILL and clear for zero, tested one bit at a time.
+: _BITSET-BITS=?  ( buffer first count fill -- same? )
+    SWAP 0 ?DO
+        2 PICK 2 PICK I + _BITSET-RAW@
+        OVER 0<> <> IF 2DROP DROP FALSE UNLOOP EXIT THEN
+    LOOP
+    2DROP DROP TRUE ;
+
+\ Whether each of COUNT bits from FIRST is set, for FILL 255, or clear,
+\ for FILL 0: the bits before the run's first whole byte and after its
+\ last one at a time, and the whole bytes between as one span, every byte
+\ equal to FILL (BYTES-FILLED?).  The answer is that of a bit loop.
+: _BITSET-RUN?  ( buffer first count fill -- same? )
+    >R
+    OVER NEGATE 7 AND OVER MIN
+    3 PICK 3 PICK 2 PICK R@ _BITSET-BITS=? 0= IF
+        2DROP 2DROP R> DROP FALSE EXIT
+    THEN
+    TUCK - >R + R>
+    DUP 8 / ?DUP IF
+        3 PICK 3 PICK 8 / + OVER R@ BYTES-FILLED? 0= IF
+            2DROP 2DROP R> DROP FALSE EXIT
+        THEN
+        8 * TUCK - >R + R>
+    THEN
+    R> _BITSET-BITS=? ;
+
 : BITSET-ALL-SET?  ( buffer bit-count first count -- all-set? valid? )
     2OVER 2OVER _BITSET-RANGE-VALID? 0= IF
         2DROP 2DROP FALSE FALSE EXIT
     THEN
-    ROT DROP
-    0 ?DO
-        2DUP I + _BITSET-RAW@ 0= IF
-            2DROP FALSE TRUE UNLOOP EXIT
-        THEN
-    LOOP
-    2DROP TRUE TRUE ;
+    ROT DROP 255 _BITSET-RUN? TRUE ;
 
 : BITSET-ALL-CLEAR?  ( buffer bit-count first count -- all-clear? valid? )
     2OVER 2OVER _BITSET-RANGE-VALID? 0= IF
         2DROP 2DROP FALSE FALSE EXIT
     THEN
-    ROT DROP
-    0 ?DO
-        2DUP I + _BITSET-RAW@ IF
-            2DROP FALSE TRUE UNLOOP EXIT
-        THEN
-    LOOP
-    2DROP TRUE TRUE ;
+    ROT DROP 0 _BITSET-RUN? TRUE ;
 
 : BITSET-RANGE-SET?  ( buffer bit-count first count -- valid? )
     2OVER 2OVER _BITSET-RANGE-VALID? 0= IF

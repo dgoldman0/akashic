@@ -40,12 +40,7 @@ CREATE _PROOT-RECORD-MAGIC
 
 : _PROOT-BYTES-EQUAL?  ( a1 u1 a2 u2 -- flag )
     2 PICK OVER <> IF 2DROP 2DROP 0 EXIT THEN
-    DUP 0 ?DO
-        3 PICK I + C@ 2 PICK I + C@ <> IF
-            2DROP 2DROP 0 UNLOOP EXIT
-        THEN
-    LOOP
-    2DROP 2DROP -1 ;
+    COMPARE 0= ;
 
 : _PROOT-PAGE-CACHE-DISJOINT?  ( address length page-file -- flag )
     PPAGE.CACHE @ ?DUP 0= IF 2DROP -1 EXIT THEN

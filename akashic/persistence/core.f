@@ -10,6 +10,7 @@
 PROVIDED akashic-persist-core
 
 REQUIRE ../utils/memory-span.f
+REQUIRE ../utils/byte-fill.f
 
 \ One exact prototype contract.  These are operation results, not a
 \ migration or compatibility namespace.
@@ -145,8 +146,7 @@ REQUIRE ../utils/memory-span.f
         PERSIST-ROOT-VALUE-SIZE MSPAN-NONWRAPPING? AND 0= IF 2DROP EXIT THEN
     PERSIST-ROOT-VALUE-SIZE MOVE ;
 
-: _PERSIST-ZERO?  ( a u -- flag )
-    0 ?DO DUP I + C@ IF DROP 0 UNLOOP EXIT THEN LOOP DROP -1 ;
+: _PERSIST-ZERO?  ( a u -- flag ) 0 BYTES-FILLED? ;
 
 : _PERSIST-IDENTITY-VALID?  ( identity -- flag )
     DUP 0= IF DROP 0 EXIT THEN

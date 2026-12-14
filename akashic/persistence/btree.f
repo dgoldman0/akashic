@@ -14,6 +14,7 @@
 PROVIDED akashic-persist-btree
 
 REQUIRE store.f
+REQUIRE ../utils/byte-fill.f
 
 256 CONSTANT PBTREE-KEY-MAX
 64  CONSTANT PBTREE-VALUE-MAX
@@ -174,8 +175,7 @@ PBTREE-MUTATION-PAGE-MAX CONSTANT PBTREE-RETIREMENT-MAX
 : PBTREE-ROOT-CARDINALITY@ ( root -- count ) _PBTR.CARDINALITY @ ;
 : PBTREE-ROOT-HEIGHT@      ( root -- height ) _PBTR.HEIGHT @ ;
 
-: _PBT-ZERO?  ( a u -- flag )
-    0 ?DO DUP I + C@ IF DROP 0 UNLOOP EXIT THEN LOOP DROP -1 ;
+: _PBT-ZERO?  ( a u -- flag ) 0 BYTES-FILLED? ;
 
 \ Theoretical full-node capacity used as a root corruption ceiling and by
 \ architecture models.  The balanced split/merge bound below is lower.

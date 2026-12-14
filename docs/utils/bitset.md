@@ -39,6 +39,12 @@ count, so an allocator can take the run when it is long enough or continue its
 search past it. A zero `max` asks for nothing and finds nothing; a negative
 `max` is invalid.
 
+`BITSET-ALL-SET?` and `BITSET-ALL-CLEAR?` test the bits before the range's
+first whole byte and after its last one at a time, and the whole bytes between
+as one span, every byte all set or all clear
+([`BYTES-FILLED?`](byte-fill.md)), so a long range costs one `COMPARE` rather
+than a step for each bit. Their answers are those of a loop over the bits.
+
 The caller must provide at least the successful `BITSET-BYTES?` byte span at
 `buffer`. Invalid queries return zero in their value field and a false validity
 flag. Invalid mutations return false without changing any byte. Range

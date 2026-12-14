@@ -76,8 +76,11 @@ epochs (see
 epoch, the views, the watch and the proof scope, without a write; the
 facade calls it when a committed image of a home enters or leaves its
 overlay, which changes what a read of the home answers.
-`_EXT4-BYTES=?` and `_EXT4-BYTES-ZERO?` test whole aligned cells and use bytes
-only for an unaligned head, the tail, or two spans whose alignments differ.
+`_EXT4-BYTES=?` and `_EXT4-BYTES-ZERO?` answer through `COMPARE`, which the
+BIOS runs as one machine-code loop: two spans are equal when `COMPARE` finds
+them so, and a span is zero when every byte of it is
+([`BYTES-FILLED?`](../../../byte-fill.md)). A length of zero or less answers
+true. Their answers are those of a byte loop, whatever the spans' alignment.
 
 Every block read for a VFS read callback also passes a read gate. While one of
 the facade's read callbacks runs, `_EXT4-RG-ARMED` is set, and

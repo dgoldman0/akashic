@@ -51,12 +51,7 @@ GUARD-SPIN-SIZE CONSTANT PSTORE-SPIN-GUARD-SIZE
 
 : _PSTORE-BYTES=  ( a b u -- flag )
     DUP 0< IF DROP 2DROP 0 EXIT THEN
-    0 ?DO
-        2DUP I + C@ SWAP I + C@ <> IF
-            2DROP 0 UNLOOP EXIT
-        THEN
-    LOOP
-    2DROP -1 ;
+    TUCK COMPARE 0= ;
 
 \ =====================================================================
 \ Store descriptor

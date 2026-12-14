@@ -59,7 +59,6 @@ EXT4_JBD2_MAP_MODULE = "utils/fs/drivers/ext4/vfs-ext4-jbd2-map.f"
 EXT4_JBD2_REVOKE_MODULE = "utils/fs/drivers/ext4/vfs-ext4-jbd2-revoke.f"
 EXT4_MODULE = "utils/fs/drivers/vfs-ext4.f"
 CRC_F = AKASHIC_ROOT / CRC_MODULE
-BITSET_F = AKASHIC_ROOT / BITSET_MODULE
 _EXT4_SOURCE_JIT_ENABLED = fat_harness.AKASHIC_SOURCE_JIT_ENABLED
 _EXT4_SOURCE_JIT_BEGIN = (
     ("JIT-ON",) if _EXT4_SOURCE_JIT_ENABLED else ()
@@ -4313,6 +4312,16 @@ def _compact_source_load_lines(lines: list[str]) -> list[str]:
     return result
 
 
+def _bitset_source_stage_modules() -> tuple[str, ...]:
+    """Return bitset's dependency order minus what the VFS stage holds."""
+    already_staged = set(dependency_order(AKASHIC_ROOT, (VFS_MODULE,)))
+    return tuple(
+        module
+        for module in dependency_order(AKASHIC_ROOT, (BITSET_MODULE,))
+        if module not in already_staged
+    )
+
+
 def _ext4_source_stage_modules() -> tuple[str, ...]:
     """Return ext4's dependency order minus the already staged foundation."""
     already_staged = set(
@@ -4366,7 +4375,11 @@ def build_snapshot():
         fat_harness._load_forth_lines(str(CRC_F))
     )
     bitset_lines = _compact_source_load_lines(
-        fat_harness._load_forth_lines(str(BITSET_F))
+        [
+            line
+            for module in _bitset_source_stage_modules()
+            for line in fat_harness._load_forth_lines(str(AKASHIC_ROOT / module))
+        ]
     )
     ext4_modules = _ext4_source_stage_modules()
     ext4_lines = _ext4_source_stage_lines()
@@ -4563,7 +4576,11 @@ def simulator_sources(
     )
     sources += [
         (module, module_source(AKASHIC_ROOT / module))
-        for module in (CRC_MODULE, BITSET_MODULE, *_ext4_source_stage_modules())
+        for module in (
+            CRC_MODULE,
+            *_bitset_source_stage_modules(),
+            *_ext4_source_stage_modules(),
+        )
     ]
     return sources + list(extra)
 
@@ -7945,7 +7962,8 @@ def test_jbd2_recovery_refuses_physical_read_only_media(
 
 
 def test_ext4_byte_predicates_match_byte_loops(tmp_path: Path) -> None:
-    """Cell-wise compare and zero tests answer exactly as byte loops do.
+    """The compare and zero tests, which answer through COMPARE, answer
+    exactly as byte loops do.
 
     Every head alignment of both spans, lengths 0 through 24, zero and
     patterned contents, and one changed byte at each position from just
@@ -89927,7 +89945,7 @@ def test_ext4_foundation_units_are_acyclic_and_ordered() -> None:
         line.removeprefix("REQUIRE ")
         for line in admission.splitlines()
         if line.startswith("REQUIRE ")
-    ) == ("../../vfs.f", "../../../../math/crc.f")
+    ) == ("../../vfs.f", "../../../../math/crc.f", "../../../byte-fill.f")
     assert tuple(
         line.removeprefix("REQUIRE ")
         for line in facade.splitlines()
