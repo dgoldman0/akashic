@@ -14346,7 +14346,7 @@ def test_zero_count_loops_and_invalid_dirent_type_are_total(tmp_path: Path) -> N
             "1 _E4-JOURNAL-ROOT 2 + W! 4 _E4-JOURNAL-ROOT 4 + W!",
             "12 _E4-JOURNAL-ROOT 16 + W! 100 _E4-JOURNAL-ROOT 20 + L!",
             (
-                "12 CELLS 32 CELLS + 2 CELLS + A-XMEM ARENA-NEW "
+                "12 CELLS 32 CELLS + 2* 2 CELLS + A-XMEM ARENA-NEW "
                 "THROW CONSTANT _E4-JOURNAL-ARENA"
             ),
             (
@@ -14362,6 +14362,29 @@ def test_zero_count_loops_and_invalid_dirent_type_are_total(tmp_path: Path) -> N
             "11 _E4CTX _EXT4-JOURNAL-MAP@ CONSTANT _LJM-LAST",
             "100 _E4CTX _EXT4-JOURNAL-DATA? CONSTANT _LJM-HOME",
             "999 _E4CTX _EXT4-JOURNAL-DATA? 0= CONSTANT _LJM-NONHOME",
+            # The memo keeps the snapshot while the map and the table hold
+            # their copy's bytes, and finds a byte changed in either or in
+            # the copy.
+            (
+                "0 _EXT4-JMM-CHECKED ! _E4CTX _EXT4-JMM-CURRENT? "
+                "CONSTANT _LJM-KEPT"
+            ),
+            "_E4CTX _EXT4-C.J.MAP-HASH + @ 8 + CONSTANT _LJM-SLOT",
+            "_E4CTX _EXT4-JOURNAL-MAP-COPY 5 + CONSTANT _LJM-COPY",
+            (
+                "_LJM-SLOT C@ 1 XOR _LJM-SLOT C! 0 _EXT4-JMM-CHECKED ! "
+                "_E4CTX _EXT4-JMM-CURRENT? 0= CONSTANT _LJM-SLOT-SEEN "
+                "_LJM-SLOT C@ 1 XOR _LJM-SLOT C!"
+            ),
+            (
+                "_LJM-COPY C@ 1 XOR _LJM-COPY C! 0 _EXT4-JMM-CHECKED ! "
+                "_E4CTX _EXT4-JMM-CURRENT? 0= CONSTANT _LJM-COPY-SEEN "
+                "_LJM-COPY C@ 1 XOR _LJM-COPY C!"
+            ),
+            (
+                "0 _EXT4-JMM-CHECKED ! _E4CTX _EXT4-JMM-CURRENT? "
+                "CONSTANT _LJM-RESTORED"
+            ),
             "2 _E4-JOURNAL-ROOT 2 + W! 11 _E4-JOURNAL-ROOT 16 + W!",
             (
                 "11 _E4-JOURNAL-ROOT 24 + L! "
@@ -14378,6 +14401,8 @@ def test_zero_count_loops_and_invalid_dirent_type_are_total(tmp_path: Path) -> N
                 "_E4CTX _EXT4-C.J.MAP-HASH-SLOTS + @ 32 = AND "
                 "_LJM-IOR 0= AND _LJM-FIRST 100 = AND "
                 "_LJM-LAST 111 = AND _LJM-HOME AND _LJM-NONHOME AND "
+                "_LJM-KEPT AND _LJM-SLOT-SEEN AND _LJM-COPY-SEEN AND "
+                "_LJM-RESTORED AND "
                 "_LJM-DUP-IOR VFS-IOR-REASON VFS-R-CORRUPT = AND "
                 "_LJM-DUP-IOR VFS-IOR-DETAIL EXT4-D-JOURNAL = AND "
                 'IF ." EXT4-TUPLE-JOURNAL-MAP-OK" THEN'
@@ -14397,7 +14422,7 @@ def test_zero_count_loops_and_invalid_dirent_type_are_total(tmp_path: Path) -> N
             "CREATE _E4-NOMEM-CTX _EXT4-CTX-SIZE ALLOT",
             "_E4-NOMEM-CTX _EXT4-CTX-SIZE 0 FILL",
             (
-                "12 CELLS 32 CELLS + 1 CELLS - A-XMEM ARENA-NEW "
+                "12 CELLS 32 CELLS + 2* 1 CELLS - A-XMEM ARENA-NEW "
                 "THROW CONSTANT _E4-NOMEM-ARENA"
             ),
             (

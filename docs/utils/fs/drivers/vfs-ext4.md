@@ -1463,11 +1463,13 @@ descriptor page. The journal-map snapshot is a pure function of the witnessed
 journal tuple, the journal length, the volume size, the recovery-authority
 homes it refuses, and its workspace addresses. When all of those equal the
 last successful build for the same context, and the map and uniqueness table
-still have that build's CRC32C, the reload keeps the snapshot instead of
-rebuilding it entry by entry. Any changed input, or any change to the
+still hold exactly the bytes of the copy that build kept beside them in the
+workspace, the reload keeps the snapshot instead of rebuilding it entry by
+entry. The comparison is one `COMPARE` of each table with its copy, so it
+finds every byte that changed. Any changed input, or any change to the
 workspace, rebuilds it from media. Only a build writes the tables, so one
-journal validation checks that CRC32C once, and its later calls whose inputs
-still match keep the snapshot it checked.
+journal validation compares them once, and its later calls whose inputs still
+match keep the snapshot it checked.
 
 A complete reload validates the superblock, the groups, the backups and the
 orphan union from blocks outside the journal and builds the context's state

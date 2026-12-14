@@ -11,10 +11,12 @@ VARIABLE _EXT4-JW-SLOTS
 VARIABLE _EXT4-JW-MAP-BYTES
 VARIABLE _EXT4-JW-BYTES
 
-\ Allocate the exact journal snapshot and a power-of-two uniqueness table at
-\ no more than one-half load.  These are arena capacity, not format limits.
-\ A failed mount may be retried on the same VFS, so an existing allocation is
-\ accepted only when its complete geometry matches the journal inode exactly.
+\ Allocate the exact journal snapshot, a power-of-two uniqueness table at no
+\ more than one-half load, and a copy of the two, which confirms the
+\ snapshot's memo (_EXT4-JOURNAL-MAP-COPY).  These are arena capacity, not
+\ format limits.  A failed mount may be retried on the same VFS, so an
+\ existing allocation is accepted only when its complete geometry matches
+\ the journal inode exactly.
 : _EXT4-ENSURE-JOURNAL-WORKSPACE  ( maxlen ctx -- ior )
     _EXT4-JW-CTX ! DUP _EXT4-JW-MAXLEN !
     DUP 0= IF DROP EXT4-D-JOURNAL _EXT4-CORRUPT EXIT THEN
@@ -30,7 +32,10 @@ VARIABLE _EXT4-JW-BYTES
     REPEAT
     _EXT4-JW-MAXLEN @ CELLS _EXT4-JW-MAP-BYTES !
     _EXT4-JW-MAP-BYTES @ _EXT4-JW-SLOTS @ CELLS +
-    DUP _EXT4-JW-BYTES ! _EXT4-JW-MAP-BYTES @ U< IF
+    DUP _EXT4-JW-MAP-BYTES @ U< IF
+        DROP EXT4-D-JOURNAL _EXT4-UNSUPPORTED EXIT
+    THEN
+    DUP 2* DUP _EXT4-JW-BYTES ! U> IF
         EXT4-D-JOURNAL _EXT4-UNSUPPORTED EXIT
     THEN
     _EXT4-JW-CTX @ _EXT4-C.J.MAP + @ IF
@@ -59,6 +64,11 @@ VARIABLE _EXT4-JW-BYTES
     _EXT4-JW-SLOTS @
     _EXT4-JW-CTX @ _EXT4-C.J.MAP-HASH-SLOTS + !
     0 ;
+
+\ The copy of the map and the table, which follows the table in the same
+\ allocation, in their order.
+: _EXT4-JOURNAL-MAP-COPY  ( ctx -- copy )
+    DUP _EXT4-C.J.MAP-HASH + @ SWAP _EXT4-C.J.MAP-HASH-SLOTS + @ CELLS + ;
 
 : _EXT4-JOURNAL-MAP@  ( logical ctx -- physical )
     _EXT4-C.J.MAP + @ SWAP CELLS + @ ;

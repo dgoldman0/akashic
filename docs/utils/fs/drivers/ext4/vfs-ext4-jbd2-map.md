@@ -4,8 +4,9 @@
 the public [`vfs-ext4.f`](../vfs-ext4.md) facade. Consumers load the facade, not
 this source unit directly.
 
-The unit owns the admitted logical-journal address space. Its eight stack
-services allocate or reuse map geometry, read a logical map entry, reserve a
+The unit owns the admitted logical-journal address space. Its nine stack
+services allocate or reuse map geometry, locate the copy of the map and the
+table, read a logical map entry, reserve a
 unique physical home while the map is built, query completed-map membership,
 perform mapped journal-block reads and writes, and advance through the journal
 ring. Snapshot construction, recovery-authority refusal, map publication
@@ -17,7 +18,12 @@ geometry and indexing live in the independent
 
 `_EXT4-ENSURE-JOURNAL-WORKSPACE ( maxlen ctx -- ior )` derives an exact
 logical map and a power-of-two open-addressed uniqueness table at no more than
-half load. These are caller-arena capacities, not additional format limits.
+half load, and allots a copy of the two after them in the same allocation,
+so the workspace takes twice their bytes. `_EXT4-JOURNAL-MAP-COPY ( ctx --
+copy )` answers where the copy starts: the map's copy, then the table's. The
+facade's snapshot owner fills the copy when it builds the snapshot and
+compares the tables with it before it keeps a snapshot it built earlier.
+These are caller-arena capacities, not additional format limits.
 On retry, an existing allocation is accepted only when its map capacity,
 hash-table size, and contiguous layout match exactly. Partial or mismatched
 published geometry is journal corruption. A failed allocation publishes none

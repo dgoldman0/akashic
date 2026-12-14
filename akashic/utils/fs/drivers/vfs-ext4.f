@@ -3491,10 +3491,13 @@ VARIABLE _EXT4-RAB-CTX
 \ workspace.  Every checkpoint reloads the mount and would rebuild it from
 \ those same bytes.  When every input equals the last successful build for
 \ this context and the workspace still holds exactly the bytes that build
-\ left, the build would reproduce them, so it is skipped.  Any difference,
-\ including a changed workspace, rebuilds from media.  Only a build writes
-\ the workspace, so within one journal check a snapshot that check already
-\ verified or built stands for its later calls while their inputs match.
+\ left, the build would reproduce them, so it is skipped.  A build keeps a
+\ copy of the map and the table beside them (_EXT4-JOURNAL-MAP-COPY), and the
+\ check compares the two with COMPARE, so it finds every byte that changed.
+\ Any difference, including a changed workspace, rebuilds from media.  Only a
+\ build writes the workspace, so within one journal check a snapshot that
+\ check already verified or built stands for its later calls while their
+\ inputs match.
 \ The 68-byte tuple area is rounded up to a whole cell so the scalar inputs
 \ after it keep cell alignment within the key.
 68 CONSTANT _EXT4-JMM-TUPLE-BYTES
@@ -3503,7 +3506,6 @@ _EXT4-JMM-TUPLE-AREA 13 CELLS + CONSTANT _EXT4-JMM-KEY-BYTES
 CREATE _EXT4-JMM-KEY _EXT4-JMM-KEY-BYTES ALLOT
 CREATE _EXT4-JMM-NOW _EXT4-JMM-KEY-BYTES ALLOT
 VARIABLE _EXT4-JMM-CTX
-VARIABLE _EXT4-JMM-CRC
 VARIABLE _EXT4-JMM-BUF
 VARIABLE _EXT4-JMM-CHECKED
 
@@ -3528,13 +3530,25 @@ VARIABLE _EXT4-JMM-CHECKED
     DUP _EXT4-C.J.MAP-HASH-SLOTS + @ 11 _EXT4-JMM-CELL!
     _EXT4-C.J.MAP-CAPACITY + @ 12 _EXT4-JMM-CELL! ;
 
-: _EXT4-JMM-WORKSPACE-CRC  ( ctx -- crc ior )
-    0xFFFFFFFF _EXT4-CRC-START
-    DUP _EXT4-C.J.MAP + @ OVER _EXT4-C.J.MAXLEN + @ CELLS
-    _EXT4-CRC-ADD ?DUP IF NIP 0 SWAP EXIT THEN
-    DUP _EXT4-C.J.MAP-HASH + @ SWAP _EXT4-C.J.MAP-HASH-SLOTS + @ CELLS
-    _EXT4-CRC-ADD ?DUP IF 0 SWAP EXIT THEN
-    _EXT4-CRC@ 0 ;
+\ The map's bytes and the table's, the spans the copy holds, in order.
+: _EXT4-JMM-MAP$  ( ctx -- a u )
+    DUP _EXT4-C.J.MAP + @ SWAP _EXT4-C.J.MAXLEN + @ CELLS ;
+: _EXT4-JMM-HASH$  ( ctx -- a u )
+    DUP _EXT4-C.J.MAP-HASH + @ SWAP _EXT4-C.J.MAP-HASH-SLOTS + @ CELLS ;
+
+\ Copy the map and the table into the workspace's copy.
+: _EXT4-JMM-KEEP  ( ctx -- )
+    DUP _EXT4-JMM-MAP$ >R OVER _EXT4-JOURNAL-MAP-COPY R@ CMOVE
+    DUP _EXT4-JMM-HASH$ 2 PICK _EXT4-JOURNAL-MAP-COPY R> + SWAP CMOVE
+    DROP ;
+
+\ Whether the map and the table hold exactly the copy's bytes.
+: _EXT4-JMM-SAME?  ( ctx -- flag )
+    DUP _EXT4-JMM-MAP$ 2 PICK _EXT4-JOURNAL-MAP-COPY OVER COMPARE IF
+        DROP FALSE EXIT
+    THEN
+    DUP _EXT4-JMM-HASH$ 2 PICK DUP _EXT4-JMM-MAP$ NIP
+    SWAP _EXT4-JOURNAL-MAP-COPY + OVER COMPARE 0= NIP ;
 
 : _EXT4-JMM-CURRENT?  ( ctx -- flag )
     DUP _EXT4-JMM-CTX @ <> IF DROP FALSE EXIT THEN
@@ -3543,12 +3557,11 @@ VARIABLE _EXT4-JMM-CHECKED
         DROP FALSE EXIT
     THEN
     DUP _EXT4-JMM-CHECKED @ = IF DROP TRUE EXIT THEN
-    DUP _EXT4-JMM-WORKSPACE-CRC IF 2DROP FALSE EXIT THEN
-    _EXT4-JMM-CRC @ = DUP IF SWAP _EXT4-JMM-CHECKED ! EXIT THEN NIP ;
+    DUP _EXT4-JMM-SAME? DUP IF SWAP _EXT4-JMM-CHECKED ! EXIT THEN NIP ;
 
 : _EXT4-JMM-RECORD  ( ctx -- )
     0 _EXT4-JMM-CTX !
-    DUP _EXT4-JMM-WORKSPACE-CRC IF 2DROP EXIT THEN _EXT4-JMM-CRC !
+    DUP _EXT4-JMM-KEEP
     DUP _EXT4-JMM-KEY _EXT4-JMM-FILL
     DUP _EXT4-JMM-CTX ! _EXT4-JMM-CHECKED ! ;
 
