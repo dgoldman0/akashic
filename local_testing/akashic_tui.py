@@ -20740,7 +20740,8 @@ VARIABLE _ac-preset VARIABLE _ac-index
 
 \ The development Practice's matrix: 26 operations, Chat only reaching
 \ none, Read 13, Assist 23 and Library Burrow 24, with the rows the
-\ Agent's reach turns on.
+\ Agent's reach turns on.  No row narrows the largest result its
+\ operation's owner states.
 : _ac-matrix  ( -- )
     PPOL-OPERATIONS _ac-record @ PPOL-COUNT 26 = _ac-assert
     AAP-PRESET-CHAT-ONLY _ac-reach 0= _ac-assert
@@ -20763,23 +20764,23 @@ VARIABLE _ac-preset VARIABLE _ac-index
         _ac-op-find 0< _ac-assert
 
     S" org.akashic.library.applet" S" library.status"
-        CAP-E-OBSERVE PPOL-OBSERVE-FLAGS 56
+        CAP-E-OBSERVE PPOL-OBSERVE-FLAGS PPOL-RESULT-ANY
         _ac-r _ac-a OR _ac-b OR _ac-op-exact? _ac-assert
     S" org.akashic.library.applet" S" library.document.create"
-        CAP-E-MUTATE CAP-E-PERSIST OR PPOL-REVIEW-FLAGS 357
+        CAP-E-MUTATE CAP-E-PERSIST OR PPOL-REVIEW-FLAGS PPOL-RESULT-ANY
         _ac-a _ac-b OR _ac-op-exact? _ac-assert
     S" org.akashic.library.applet" S" library.collection.create"
-        CAP-E-MUTATE CAP-E-PERSIST OR PPOL-REVIEW-FLAGS 270
+        CAP-E-MUTATE CAP-E-PERSIST OR PPOL-REVIEW-FLAGS PPOL-RESULT-ANY
         _ac-a _ac-b OR _ac-op-exact? _ac-assert
     S" org.akashic.streams" S" streams.burrow.create"
-        CAP-E-MUTATE PPOL-REVIEW-FLAGS 806 _ac-b _ac-op-exact? _ac-assert
+        CAP-E-MUTATE PPOL-REVIEW-FLAGS PPOL-RESULT-ANY _ac-b _ac-op-exact? _ac-assert
     S" org.akashic.streams" S" streams.burrow.status"
-        CAP-E-OBSERVE PPOL-OBSERVE-FLAGS 744
+        CAP-E-OBSERVE PPOL-OBSERVE-FLAGS PPOL-RESULT-ANY
         _ac-r _ac-a OR _ac-b OR _ac-op-exact? _ac-assert
     S" org.akashic.streams" S" streams.burrow.start"
-        CAP-E-MUTATE PPOL-REVIEW-FLAGS 806 _ac-b _ac-op-exact? _ac-assert
+        CAP-E-MUTATE PPOL-REVIEW-FLAGS PPOL-RESULT-ANY _ac-b _ac-op-exact? _ac-assert
     S" org.akashic.streams" S" streams.burrow.stop"
-        CAP-E-MUTATE PPOL-REVIEW-FLAGS 806 _ac-b _ac-op-exact? _ac-assert
+        CAP-E-MUTATE PPOL-REVIEW-FLAGS PPOL-RESULT-ANY _ac-b _ac-op-exact? _ac-assert
     S" org.akashic.library.applet" S" library.document.query"
         _ac-op-find 0< _ac-assert
     S" org.akashic.library.applet" S" library.document.read"

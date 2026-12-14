@@ -387,7 +387,11 @@ from component registration or registry enumeration. It fills and checks
 the runtime's access profile from the policy's presets, and compiles each
 run's frozen authority: a child of the Practice's Context, a Mandate of
 the preset's budgets, and a facet allocated for the operations the preset
-reaches. The Agent wraps them in a run record
+reaches. Each operation's result bound is the one its owner states on the
+capability (`CAP.MAX-RESULT`), narrowed by the row when the row states a
+smaller one (`PPOL-RESULT-BOUND`); a row whose owner states none, or that
+states more than its owner, fails the compile as an operation whose
+effects differ from its row's does. The Agent wraps them in a run record
 (`MRUN-FROM-AUTHORITY`, [delegated-call.md](../../../interop/delegated-call.md));
 Desk never builds it. The service also hands out
 two things only Desk knows: Desk's own registered instance, as which the

@@ -89,7 +89,9 @@ request's 32-byte invocation id. Under a bound run it:
 
 1. reserves a call of the tool budget, and the facet entry's result bound,
    or what the disclosure budget has left when that is less; an entry that
-   lets the run disclose less than a JSON `null` is refused;
+   lets the run disclose less than a JSON `null` is refused. Desk's compile
+   gives the entry the bound the operation's owner states, narrowed by the
+   policy's row ([desk.md](../tui/applets/desk/desk.md#the-agent-principals-authority));
 2. copies the arguments and fills the operands the entry's scope determines
    (`CFENTRY-SCOPE-FILL`), so a caller leaves them out;
 3. seals the arguments: their type-tagged canonical form's length and

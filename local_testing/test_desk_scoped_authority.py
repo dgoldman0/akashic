@@ -287,9 +287,11 @@ _jc-schemas
 CREATE _jc-caps CAP-DESC 7 * ALLOT
 : _jc-cap  ( i -- cap ) CAP-DESC * _jc-caps + ;
 : _jc-handler  ( request instance -- status ) 2DROP CBUS-S-OK ;
+\ Each states no bound of its own on its result, as a text's owner does.
 : _jc-cap!  ( id-a id-u schema i -- )
     _jc-cap DUP CAP-DESC-INIT >R R@ CAP.IN-SCHEMA ! R@ CAP.ID-U ! R@ CAP.ID-A !
     CAP-K-RESOURCE R@ CAP.KIND ! CAP-E-OBSERVE R@ CAP.EFFECTS !
+    CAP-RESULT-ANY R@ CAP.MAX-RESULT !
     ['] _jc-handler R> CAP.HANDLER-XT ! ;
 CREATE _jc-comp COMP-DESC ALLOT  CREATE _jc-app APP-DESC ALLOT
 : _jc-init  ( instance -- ) DROP ;

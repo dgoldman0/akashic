@@ -2719,7 +2719,8 @@ VARIABLE _DAC-FACET           \ the facet being filled, allocated for the run
 VARIABLE _DAC-REACH           \ how many operations the run's facet takes
 
 \ Add the focused live implementation, or otherwise the first live
-\ implementation, of one explicitly named built-in operation.  The first
+\ implementation, of one explicitly named built-in operation, its result
+\ bounded by its owner's figure as the row narrows it.  The first
 \ is a resident that answers its component's operations, which Desk
 \ registers before any lens opens, so the run reaches it whether or not
 \ the lens is open, and closing the lens leaves the run's operations
@@ -2753,6 +2754,10 @@ VARIABLE _DAC-REACH           \ how many operations the run's facet takes
     _DMA-CAP @ CAP.EFFECTS @ _DMA-EFFECTS @ <> IF
         CFACET-S-INVALID EXIT
     THEN
+    \ The result bound is the owner's, narrowed by the row's; an owner
+    \ that states none, or a row that states more, cannot compile.
+    _DMA-MAX-RESULT @ _DMA-CAP @ CAP.MAX-RESULT @ PPOL-RESULT-BOUND
+    DUP 0= IF DROP CFACET-S-INVALID EXIT THEN _DMA-MAX-RESULT !
     _DMA-INST @ CINST.ID @ _DMA-INST @ CINST.GENERATION @
     _DMA-EFFECTS @ _DMA-FLAGS @ _DMA-MAX-RESULT @
     _DMA-A @ _DMA-U @ _DAC-FACET @ CFACET-ADD

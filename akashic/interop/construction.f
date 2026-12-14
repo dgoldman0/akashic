@@ -698,7 +698,7 @@ REQUIRE ../utils/memory-span.f
 16 CONSTANT _CAPB-STATE
 24 CONSTANT _CAPB-STATUS
 32 CONSTANT _CAPB-CANDIDATE
-160 CONSTANT CAPB-SIZE
+_CAPB-CANDIDATE CAP-DESC + CONSTANT CAPB-SIZE
 
 0 CONSTANT _CAPB-STATE-IDLE
 1 CONSTANT _CAPB-STATE-ACTIVE
@@ -840,6 +840,15 @@ REQUIRE ../utils/memory-span.f
     OVER R@ CAP.MAX-MS ! DUP R@ CAP.CONCURRENCY !
     2DROP 2DROP 2DROP
     R> DROP R> DROP CBUILD-S-OK ;
+
+\ The largest result the operation answers, in bytes of its compact JSON,
+\ or CAP-RESULT-ANY for no bound of its own (CAP.MAX-RESULT): its owner
+\ states it once, and a Practice's policy only narrows it.
+: CAPB-RESULT  ( max-result builder -- status )
+    >R
+    R@ _CAPB-READY ?DUP IF NIP R> DROP EXIT THEN
+    DUP 1 < IF DROP CBUILD-S-CAPABILITY R@ _CAPB-LATCH R> DROP EXIT THEN
+    R> _CAPB.CANDIDATE CAP.MAX-RESULT ! CBUILD-S-OK ;
 
 : CAPB-CALLBACKS  ( handler-xt preview-xt undo-xt builder -- status )
     >R

@@ -4103,8 +4103,11 @@ CREATE _STM-CC-ID RID-SIZE ALLOT
         _STM-CV-EVENT-SEARCH!
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
 
+\ A Streams capability, before its own fields.  Its results are pages,
+\ items, drafts and connectors, with no bound of their own.
 : _STM-CAP-COMMON  ( cap -- )
-    DUP CAP-DESC-INIT CAP-F-NEEDS-TARGET SWAP CAP.FLAGS ! ;
+    DUP CAP-DESC-INIT CAP-F-NEEDS-TARGET OVER CAP.FLAGS !
+    CAP-RESULT-ANY SWAP CAP.MAX-RESULT ! ;
 VARIABLE _STM-MD-C
 VARIABLE _STM-MD-K
 VARIABLE _STM-MD-IA

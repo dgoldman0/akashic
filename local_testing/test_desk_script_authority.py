@@ -17,7 +17,8 @@ The run compiles the script's authority through Desk's compile, as the
 broker asks for it.  A run's facet holds feed, narrowed to work, and
 note, marked as committing within the approved permission, and leaves
 away out, which Desk says in a notice worded for the script; other is
-not the script's.  Its Mandate carries the script's budgets: its time,
+not the script's.  Feed's result bound is the one its owner states, and
+note's row narrows its owner's.  Its Mandate carries the script's budgets: its time,
 a tool budget of its calls, its disclosure, the effects its rows
 compiled with and the commit disposition, under the agent principal;
 the authority names Desk's instance as its caller; and the facet's and
@@ -124,7 +125,7 @@ bindings = ["away"]
 component = "test.desk.script.tools"
 operation = "test.script.note"
 effects = ["mutate", "persist"]
-result = "any"
+result = 32
 scripts = ["announce"]
 scope = "any"
 
@@ -190,7 +191,9 @@ VARIABLE _sa-xwalk
     _sa-xmem-available 4096 ALLOCATE THROW _sa-xmem-available ROT SWAP - SWAP FREE ;
 
 \ The tools component, test.desk.script.tools, an entry lens: feed and
-\ away take a resource, note and other a string.
+\ away take a resource, note and other a string.  Feed's results are at
+\ most 300 bytes and note's 64, as their owner states; away's and
+\ other's have no bound of their own.
 CREATE _sa-res CS-SIZE ALLOT  CREATE _sa-str CS-SIZE ALLOT
 : _sa-schemas  ( -- )
     _sa-res CS-INIT CV-T-RESOURCE _sa-res CS-ALLOW! IRES-VFS-URI-MAX _sa-res CS-MAX-LEN!
@@ -199,17 +202,19 @@ _sa-schemas
 CREATE _sa-caps CAP-DESC 4 * ALLOT
 : _sa-cap  ( i -- cap ) CAP-DESC * _sa-caps + ;
 : _sa-handler  ( request instance -- status ) 2DROP CBUS-S-OK ;
-: _sa-cap!  ( title-a title-u id-a id-u schema effects i -- )
-    _sa-cap DUP CAP-DESC-INIT >R R@ CAP.EFFECTS ! R@ CAP.IN-SCHEMA !
+: _sa-cap!  ( title-a title-u id-a id-u schema effects bound i -- )
+    _sa-cap DUP CAP-DESC-INIT >R R@ CAP.MAX-RESULT ! R@ CAP.EFFECTS ! R@ CAP.IN-SCHEMA !
     R@ CAP.ID-U ! R@ CAP.ID-A ! R@ CAP.TITLE-U ! R@ CAP.TITLE-A !
     CAP-K-RESOURCE R@ CAP.KIND ! ['] _sa-handler R> CAP.HANDLER-XT ! ;
 CREATE _sa-comp COMP-DESC ALLOT  CREATE _sa-app APP-DESC ALLOT
 : _sa-init  ( instance -- ) DROP ;
 : _sa-tools  ( -- )
-    S" Follows what changes." S" test.script.feed" _sa-res CAP-E-OBSERVE 0 _sa-cap!
-    S" Looks away." S" test.script.away" _sa-res CAP-E-OBSERVE 1 _sa-cap!
-    S" Writes a note." S" test.script.note" _sa-str CAP-E-MUTATE CAP-E-PERSIST OR 2 _sa-cap!
-    S" Reads another thing." S" test.script.other" _sa-str CAP-E-OBSERVE 3 _sa-cap!
+    S" Follows what changes." S" test.script.feed" _sa-res CAP-E-OBSERVE 300 0 _sa-cap!
+    S" Looks away." S" test.script.away" _sa-res CAP-E-OBSERVE CAP-RESULT-ANY 1 _sa-cap!
+    S" Writes a note." S" test.script.note" _sa-str CAP-E-MUTATE CAP-E-PERSIST OR
+        64 2 _sa-cap!
+    S" Reads another thing." S" test.script.other" _sa-str CAP-E-OBSERVE
+        CAP-RESULT-ANY 3 _sa-cap!
     _sa-comp COMP-DESC-INIT
     S" test.desk.script.tools" _sa-comp COMP.ID-U ! _sa-comp COMP.ID-A !
     0 _sa-cap _sa-comp COMP.CAPS-A ! 4 _sa-comp COMP.CAPS-N !
@@ -318,6 +323,9 @@ CREATE _sa-id 32 ALLOT
     \ is the policy's own.
     S" test.script.note" _sa-flags PPOL-REVIEW-FLAGS CFENTRY-F-APPROVED OR = 19 _sa-check
     S" test.script.feed" _sa-flags PPOL-OBSERVE-FLAGS = 20 _sa-check
+    \ Feed's result bound is its owner's; note's row narrows its owner's.
+    S" test.script.feed" _sa-entry CFENTRY.MAX-RESULT @ 300 = 33 _sa-check
+    S" test.script.note" _sa-entry CFENTRY.MAX-RESULT @ 32 = 34 _sa-check
     \ The Mandate: the script's budgets, under the agent principal.
     _sa-mand MAND.TOOL-BUDGET @ 3 = 21 _sa-check
     _sa-mand MAND.TIME-BUDGET-MS @ 120000 = 22 _sa-check
@@ -339,6 +347,7 @@ CREATE _sa-id 32 ALLOT
     _sa-facet CFACET.COUNT @ 1 = 41 _sa-check
     S" test.script.feed" _sa-labels$ S" Work" STR-STR= 42 _sa-check
     S" test.script.feed" _sa-flags PPOL-OBSERVE-FLAGS = 43 _sa-check
+    S" test.script.feed" _sa-entry CFENTRY.MAX-RESULT @ 300 = 52 _sa-check
     _sa-mand MAND.EFFECTS @ CAP-E-OBSERVE = 44 _sa-check
     _sa-mand MAND.DISPOSITION @ MAND-D-READ-ONLY = 45 _sa-check
     _sa-mand MAND.TIME-BUDGET-MS @ 0= 46 _sa-check

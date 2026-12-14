@@ -75,8 +75,11 @@ recursively frees that graph after any ordinary or allocation failure.
 Allocate `CAPB-SIZE` bytes, then use `CAPB-INIT` and `CAPB-BEGIN`.
 `CAPB-META` stages kind and borrowed ID/title/description strings;
 `CAPB-CONTRACT` stages borrowed input/output schemas, effects, flags, time
-budget, and concurrency class; `CAPB-CALLBACKS` stages handler, preview, and
-undo execution tokens. `destination builder CAPB-SEAL` validates the complete
+budget, and concurrency class; `CAPB-RESULT ( max-result builder -- status )`
+stages the largest result the operation answers, in bytes of its compact
+JSON, or `CAP-RESULT-ANY` for no bound of its own (`CAP.MAX-RESULT`), which
+the owner states once and a Practice's policy only narrows;
+`CAPB-CALLBACKS` stages handler, preview, and undo execution tokens. `destination builder CAPB-SEAL` validates the complete
 descriptor with `CAP-DESC-VALID?` before publishing it. No builder invokes a
 handler or any other caller callback.
 

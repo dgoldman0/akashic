@@ -2010,10 +2010,12 @@ _SBXR-PRACTICE RID-SIZE + CONSTANT _SBXR-SIZE
     _SBXF-AUTHORIZE 2 CV-T-MAP CS-TYPE-BIT _SBXS-AUTHORIZE-IN
         _SBXC-MAP-SCHEMA! ;
 
-\ Starts capability INDEX with its id and title.
+\ Starts capability INDEX with its id and title.  A module's results are
+\ the JSON its entries answer, with no bound of their own.
 : _SBXC-CAP!  ( id-a id-u title-a title-u index -- cap )
     _SBXC-CAP DUP CAP-DESC-INIT
     CAP-K-COMMAND OVER CAP.KIND !
+    CAP-RESULT-ANY OVER CAP.MAX-RESULT !
     >R R@ CAP.TITLE-U ! R@ CAP.TITLE-A ! R@ CAP.ID-U ! R@ CAP.ID-A ! R> ;
 
 : _SBXC-CAP-DESC!  ( desc-a desc-u cap -- )

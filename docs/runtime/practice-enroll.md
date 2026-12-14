@@ -176,7 +176,7 @@ written so, and at most what a cell holds.
 | `[[practice.offer]]` | `component`, a lens Desk offers on its launcher without opening it; `binding`, a binding of the Practice the lens opens on |
 | `[[practice.resident]]` | `component`; `roles`, the shell roles it may take: `notice`, `status`, `prompt`, `focus` |
 | `[[practice.preset]]` | `selector`, the Agent's preset: `chat-only`, `practice-read`, `practice-assist` or `practice-library-burrow`; `id`; `label`; `flags`: `chat-history`, `context-observe`, `review-changes`; `effects`; `disposition`: `read-only`, `proposal` or `commit`; the numbers `history-items`, `history-bytes`, `time-ms`, `memory`, `tokens`, `tools` and `disclosure` |
-| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`; `presets`, the selectors of the presets that include it; `scripts`, the names of the scripts that hold it; `scope`, `any` for an operation that reaches whatever its owner allows |
+| `[[practice.operation]]` | `component`; `operation`; `effects`; `result`, which only narrows the bound the operation's owner states; `presets`, the selectors of the presets that include it; `scripts`, the names of the scripts that hold it; `scope`, `any` for an operation that reaches whatever its owner allows |
 | `[[practice.operation.scope]]` | a term of the `[[practice.operation]]` row before it: `key`, the operand it narrows; `bindings`, the bindings of the Practice every resource that operand names lies within; `revision` and `digest`, the operand keys that carry a bound resource's exact state |
 | `[[practice.script]]` | `name`, a place-name of its own in the Practice; `label`; `engine`, `native`; `code`, the code id the script's module registers; the budgets of one run, `steps`, `calls`, `changes`, `time-ms` and `disclosure`; `backlog`, the changes that may wait; and `run-now`, `true` when the person may start it by hand |
 | `[[practice.script.trigger]]` | a trigger of the `[[practice.script]]` row before it: `feed`, the operation of the change feed it follows, and `component`, the component that publishes it; `binding`, the binding it follows; `kinds`, the kinds of change that start a run |
@@ -205,8 +205,8 @@ makes of a zero there:
 - `disclosure` takes a whole number, which the policy's checks hold to at
   least 1 and at least `history-bytes`.
 
-An operation needs its `component`, `operation`, `effects` and
-`result`, names its holders, the presets in `presets` and the scripts in
+An operation needs its `component`, `operation` and `effects`, names its
+holders, the presets in `presets` and the scripts in
 `scripts`, at least one of them (`practice.operation[0]: no holder: name a
 preset in presets or a script in scripts`), and states its reach: `scope = "any"` when it reaches whatever
 its owner allows, or terms in `[[practice.operation.scope]]` tables after
@@ -222,9 +222,13 @@ of a term becomes a row of the policy's Scopes table. Effects are `observe`, `na
 `destructive` and `external`, of which the policy's checks refuse the last
 two until a decision opens them. An operation whose effects are `observe`
 alone is an observation the Agent makes on its own; any other is a change a
-person reviews before it commits. A result bound is a number of bytes,
-`locator` for the longest locator a schema admits (`IRES-VFS-URI-MAX`), or
-`any` for no bound of the operation's own.
+person reviews before it commits. The largest result an operation answers
+is its owner's to state, once, on the operation's capability
+(`CAP.MAX-RESULT`), and a row states `result` only to narrow it: a number of
+bytes, `locator` for the longest locator a schema admits
+(`IRES-VFS-URI-MAX`), or `any`, which narrows nothing, as leaving the key out
+does. Desk refuses to compile a row whose bound is larger than its owner's
+([desk.md](../tui/applets/desk/desk.md#the-agent-principals-authority)).
 
 A holder holds an operation in at most one row, so the reader refuses a
 preset or a script named in two rows of the same operation

@@ -1069,6 +1069,26 @@ def test_an_operation_is_narrowed_to_the_bindings_its_terms_name(forth):
     assert rows[5].split() == ["1", "item", "site", "0", "0"]
 
 
+def test_a_rows_result_bound_is_optional_and_only_narrows(forth):
+    """A row may leave its result out, which narrows nothing, as "any" does;
+    a number, or locator, narrows the bound the operation's owner states."""
+
+    texts = {
+        "BARE": PRESET + OPERATION.replace('result = "any"\n', ""),
+        "NUMBERED": PRESET + OPERATION.replace('result = "any"', "result = 32"),
+        "LOCATOR": PRESET + OPERATION.replace('result = "any"', 'result = "locator"'),
+    }
+    program = []
+    for name, text in texts.items():
+        program += _forth_byte_buffer(name, text).splitlines()
+        program.append(f"{name} {name}-u T-TAKE . "
+                       "0 PPOL-OPERATIONS RP @ PPOL-ENTRY PPOL-OP.MAX-RESULT @ . T-FREE CR")
+    program.append("PPOL-RESULT-ANY . IRES-VFS-URI-MAX . CR")
+    rows = lines_of(forth, program)
+    any_bound, locator = rows[3].split()
+    assert rows[:3] == [f"0 {any_bound}", "0 32", f"0 {locator}"]
+
+
 @pytest.mark.parametrize(
     ("text", "said"),
     [

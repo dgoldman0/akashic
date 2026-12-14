@@ -108,10 +108,21 @@ CAP-E-OBSERVE CAP-E-NAVIGATE OR CAP-E-MUTATE OR CAP-E-PERSIST OR
 CAP-E-NAVIGATE CAP-E-MUTATE OR CAP-E-PERSIST OR
     CONSTANT PPOL-EFFECTS-CHANGE
 
-\ A result bound of no bound of its own: the run's disclosure budget and
-\ memory bound the result.  A smaller bound leaves room for a fallback.
-0x7FFFFFFFFFFFFFFF CONSTANT PPOL-RESULT-ANY
+\ A row's result bound narrows the bound the operation's owner states
+\ (CAP.MAX-RESULT); PPOL-RESULT-ANY narrows nothing, and leaves the owner's.
+\ A smaller bound than PPOL-RESULT-MIN leaves no room for a fallback.
+CAP-RESULT-ANY CONSTANT PPOL-RESULT-ANY
 4 CONSTANT PPOL-RESULT-MIN
+
+\ The result bound an operation compiled from a row of the policy takes:
+\ the owner's, narrowed by the row's when the row states a smaller one; 0
+\ when the row cannot compile, because the owner states no bound or the
+\ row states a larger one than the owner's.
+: PPOL-RESULT-BOUND  ( row-bound owner-bound -- bound | 0 )
+    DUP 1 < IF 2DROP 0 EXIT THEN
+    OVER PPOL-RESULT-ANY = IF NIP EXIT THEN
+    2DUP > IF 2DROP 0 EXIT THEN
+    DROP ;
 
 \ =====================================================================
 \  Layout

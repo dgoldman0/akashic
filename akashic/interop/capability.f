@@ -33,10 +33,18 @@ CAP-E-DESTRUCTIVE OR CAP-E-EXTERNAL OR CONSTANT CAP-EFFECTS-MASK
 CAP-F-IDEMPOTENT CAP-F-REVERSIBLE OR CAP-F-NEEDS-TARGET OR
 CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
 64 CONSTANT CAP-ID-MAX
+\ A result its owner gives no bound of its own, such as a document's text:
+\ the run that calls it bounds it by what it may still disclose.
+0x7FFFFFFFFFFFFFFF CONSTANT CAP-RESULT-ANY
 
-\ Capability descriptor, 16 cells / 128 bytes.  CONCURRENCY classifies
+\ Capability descriptor, 17 cells / 136 bytes.  CONCURRENCY classifies
 \ execution placement only; it grants no authority and does not imply that
 \ the handler, its dependencies, or its target state are worker-safe.
+\ MAX-RESULT is the owner's statement of the largest result the operation
+\ answers, in bytes of its compact JSON, as a delegated run measures it:
+\ a number, CAP-RESULT-ANY, or 0 where the owner states none.  A
+\ Practice's policy grants an operation to a run only when its owner
+\ states one, and a row of the policy only narrows it.
   0 CONSTANT _CAP-KIND
   8 CONSTANT _CAP-ID-A
  16 CONSTANT _CAP-ID-U
@@ -53,7 +61,8 @@ CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
 104 CONSTANT _CAP-UNDO-XT
 112 CONSTANT _CAP-MAX-MS
 120 CONSTANT _CAP-CONCURRENCY     \ CCLASS-*, default OWNER-COMMIT
-128 CONSTANT CAP-DESC
+128 CONSTANT _CAP-MAX-RESULT
+136 CONSTANT CAP-DESC
 
 : CAP.KIND        ( cap -- a ) _CAP-KIND + ;
 : CAP.ID-A        ( cap -- a ) _CAP-ID-A + ;
@@ -71,6 +80,7 @@ CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
 : CAP.UNDO-XT     ( cap -- a ) _CAP-UNDO-XT + ;
 : CAP.MAX-MS      ( cap -- a ) _CAP-MAX-MS + ;
 : CAP.CONCURRENCY ( cap -- a ) _CAP-CONCURRENCY + ;
+: CAP.MAX-RESULT  ( cap -- a ) _CAP-MAX-RESULT + ;
 
 : CAP-DESC-INIT  ( cap -- )
     DUP CAP-DESC 0 FILL
@@ -92,6 +102,7 @@ CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
     R@ CAP.FLAGS @ DUP 0< IF DROP R> DROP 0 EXIT THEN
     CAP-FLAGS-MASK INVERT AND IF R> DROP 0 EXIT THEN
     R@ CAP.MAX-MS @ 0< IF R> DROP 0 EXIT THEN
+    R@ CAP.MAX-RESULT @ 0< IF R> DROP 0 EXIT THEN
     \ Descriptor registration is a trusted dereference boundary.  Validate
     \ every reachable schema node now so empty inputs/results cannot conceal
     \ malformed list-item or optional-field schemas until dispatch or export.

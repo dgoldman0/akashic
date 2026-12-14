@@ -6,7 +6,9 @@ native simulator over a RAM filesystem, with the development Practice's
 policy read from its description (runtime/practice-enroll.f).  The suite
 checks that the development Practice's policy holds the Agent's operations
 and presets exactly as Desk's closed catalog and access policy had them,
-with its relations; that a policy with scripts holds their entries, the
+with its relations, its rows leaving each result bound to its owner; that a
+row's bound only narrows the owner's; that a policy with scripts holds their
+entries, the
 rows each holder holds, one operation in two rows for two holders, and the
 triggers, and that a script's rows digest names its rows and triggers by
 content, not by index; that PPOL-VALID? refuses each way a record can break
@@ -38,37 +40,38 @@ OBSERVE, NAVIGATE, MUTATE, PERSIST, DESTRUCTIVE, EXTERNAL = 1, 2, 4, 8, 16, 32
 ANY = (1 << 63) - 1
 
 # The Agent's operations as Desk's closed catalog held them, in its order:
-# component, operation, effects, result bound ("uri" for IRES-VFS-URI-MAX),
-# and the presets that include it.
+# component, operation, effects, and the presets that include it.  Their
+# result bounds are their owners' to state (CAP.MAX-RESULT), so no row
+# narrows one.
 RAB = (READ, ASSIST, BURROW)
 AB = (ASSIST, BURROW)
 OPERATIONS = (
-    ("org.akashic.daybook", "daybook.agenda.markdown", OBSERVE, ANY, RAB),
-    ("org.akashic.daybook", "daybook.source", OBSERVE, "uri", RAB),
-    ("org.akashic.pad", "pad.document.active", OBSERVE, "uri", RAB),
-    ("org.akashic.pad", "pad.document.text", OBSERVE, ANY, RAB),
-    ("org.akashic.fexplorer", "fexplorer.resource.selected", OBSERVE, "uri", RAB),
-    ("org.akashic.fexplorer", "fexplorer.preview.text", OBSERVE, ANY, RAB),
-    ("org.akashic.grid", "grid.cell.selected", OBSERVE, ANY, RAB),
-    ("org.akashic.grid", "grid.workbook.csv", OBSERVE, ANY, RAB),
-    ("org.akashic.grid", "grid.source", OBSERVE, "uri", RAB),
-    ("org.akashic.streams", "streams.connector.query", OBSERVE, ANY, RAB),
-    ("org.akashic.streams", "streams.connector.read", OBSERVE, ANY, RAB),
-    ("org.akashic.daybook", "daybook.task.capture", MUTATE | PERSIST, 8, AB),
-    ("org.akashic.pad", "pad.document.open", NAVIGATE, "uri", AB),
-    ("org.akashic.fexplorer", "fexplorer.resource.reveal", NAVIGATE, "uri", AB),
-    ("org.akashic.grid", "grid.cell.set-selected", MUTATE, ANY, AB),
-    ("org.akashic.grid", "grid.workbook.save", PERSIST, 8, AB),
-    ("org.akashic.library.applet", "library.status", OBSERVE, 56, RAB),
-    ("org.akashic.library.applet", "library.document.create", MUTATE | PERSIST, 357, AB),
-    ("org.akashic.library.applet", "library.collection.create", MUTATE | PERSIST, 270, AB),
-    ("org.akashic.streams", "streams.burrow.create", MUTATE, 806, (BURROW,)),
-    ("org.akashic.streams", "streams.burrow.status", OBSERVE, 744, RAB),
-    ("org.akashic.streams", "streams.burrow.start", MUTATE, 806, (BURROW,)),
-    ("org.akashic.streams", "streams.burrow.stop", MUTATE, 806, (BURROW,)),
-    ("org.akashic.sandbox", "org.akashic.sandbox/test", OBSERVE, ANY, AB),
-    ("org.akashic.sandbox", "org.akashic.sandbox/install", PERSIST, ANY, (ASSIST,)),
-    ("org.akashic.sandbox", "org.akashic.sandbox/invoke", OBSERVE, ANY, (ASSIST,)),
+    ("org.akashic.daybook", "daybook.agenda.markdown", OBSERVE, RAB),
+    ("org.akashic.daybook", "daybook.source", OBSERVE, RAB),
+    ("org.akashic.pad", "pad.document.active", OBSERVE, RAB),
+    ("org.akashic.pad", "pad.document.text", OBSERVE, RAB),
+    ("org.akashic.fexplorer", "fexplorer.resource.selected", OBSERVE, RAB),
+    ("org.akashic.fexplorer", "fexplorer.preview.text", OBSERVE, RAB),
+    ("org.akashic.grid", "grid.cell.selected", OBSERVE, RAB),
+    ("org.akashic.grid", "grid.workbook.csv", OBSERVE, RAB),
+    ("org.akashic.grid", "grid.source", OBSERVE, RAB),
+    ("org.akashic.streams", "streams.connector.query", OBSERVE, RAB),
+    ("org.akashic.streams", "streams.connector.read", OBSERVE, RAB),
+    ("org.akashic.daybook", "daybook.task.capture", MUTATE | PERSIST, AB),
+    ("org.akashic.pad", "pad.document.open", NAVIGATE, AB),
+    ("org.akashic.fexplorer", "fexplorer.resource.reveal", NAVIGATE, AB),
+    ("org.akashic.grid", "grid.cell.set-selected", MUTATE, AB),
+    ("org.akashic.grid", "grid.workbook.save", PERSIST, AB),
+    ("org.akashic.library.applet", "library.status", OBSERVE, RAB),
+    ("org.akashic.library.applet", "library.document.create", MUTATE | PERSIST, AB),
+    ("org.akashic.library.applet", "library.collection.create", MUTATE | PERSIST, AB),
+    ("org.akashic.streams", "streams.burrow.create", MUTATE, (BURROW,)),
+    ("org.akashic.streams", "streams.burrow.status", OBSERVE, RAB),
+    ("org.akashic.streams", "streams.burrow.start", MUTATE, (BURROW,)),
+    ("org.akashic.streams", "streams.burrow.stop", MUTATE, (BURROW,)),
+    ("org.akashic.sandbox", "org.akashic.sandbox/test", OBSERVE, AB),
+    ("org.akashic.sandbox", "org.akashic.sandbox/install", PERSIST, (ASSIST,)),
+    ("org.akashic.sandbox", "org.akashic.sandbox/invoke", OBSERVE, (ASSIST,)),
 )
 # Each preset: id, label, flags, effects, disposition, tool budget,
 # disclosure budget; every one keeps 12 history items in 4096 bytes for
@@ -372,10 +375,6 @@ def numbers(forth, program: list[str]) -> list[list[int]]:
     return [[int(token) for token in line.split()] for line in lines_of(forth, program)]
 
 
-def uri_max(forth) -> int:
-    return numbers(forth, ["IRES-VFS-URI-MAX . CR"])[0][0]
-
-
 def test_the_development_policy_holds_the_agents_matrix_exactly(forth):
     rows = lines_of(forth, [
         "T-DEV . R @ 0<> . CR",
@@ -386,21 +385,35 @@ def test_the_development_policy_holds_the_agents_matrix_exactly(forth):
     # 26 operations, 4 presets, 60 memberships, 2 lends, 1 publisher, 1
     # source and 1 handler; no scope, script or trigger.
     assert rows[1] == "26 4 60 2 1 1 1 0 0 0"
-    bound = uri_max(forth)
     observe_flags = numbers(forth, ["PPOL-OBSERVE-FLAGS . PPOL-REVIEW-FLAGS . CR"])[0]
     expected = []
-    for component, operation, effects, result, _presets in OPERATIONS:
+    for component, operation, effects, _presets in OPERATIONS:
         flags = observe_flags[0] if effects == OBSERVE else observe_flags[1]
-        result = bound if result == "uri" else result
-        expected.append(f"{component} {operation} {effects} {flags} {result}")
+        expected.append(f"{component} {operation} {effects} {flags} {ANY}")
     assert rows[2:] == expected
+
+
+def test_a_rows_result_bound_narrows_its_owners(forth):
+    """The bound an operation compiles with is its owner's, narrowed by a
+    smaller one its row states; an owner that states none, or a row that
+    states more, cannot compile."""
+
+    rows = numbers(forth, [
+        "PPOL-RESULT-ANY 56 PPOL-RESULT-BOUND . 30 56 PPOL-RESULT-BOUND . "
+        "56 56 PPOL-RESULT-BOUND . 57 56 PPOL-RESULT-BOUND . CR",
+        "30 0 PPOL-RESULT-BOUND . PPOL-RESULT-ANY 0 PPOL-RESULT-BOUND . "
+        "30 -1 PPOL-RESULT-BOUND . CR",
+        "30 CAP-RESULT-ANY PPOL-RESULT-BOUND . "
+        "PPOL-RESULT-ANY CAP-RESULT-ANY PPOL-RESULT-BOUND . CR",
+    ])
+    assert rows == [[56, 30, 56, 0], [0, 0, 0], [30, ANY]]
 
 
 def test_each_preset_reaches_the_operations_it_reached(forth):
     rows = numbers(forth, ["T-DEV DROP T-MATRIX"])
     matrix = {row[0]: row[1:] for row in rows}
     for selector in (CHAT, READ, ASSIST, BURROW):
-        wanted = [index for index, row in enumerate(OPERATIONS) if selector in row[4]]
+        wanted = [index for index, row in enumerate(OPERATIONS) if selector in row[3]]
         assert matrix[selector] == wanted
     # Chat reaches nothing; Read 13 observations; Assist 23; Burrow 24.
     assert [len(matrix[selector]) for selector in (CHAT, READ, ASSIST, BURROW)] == [

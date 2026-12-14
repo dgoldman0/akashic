@@ -123,7 +123,6 @@ kinds = ["added"]
 component = "org.akashic.library.applet"
 operation = "library.collection.changes"
 effects = ["observe"]
-result = "any"
 scripts = ["notes"]
 
 [[practice.operation.scope]]

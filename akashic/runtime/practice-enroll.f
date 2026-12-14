@@ -389,8 +389,9 @@ REQUIRE ../text/utf8.f
         \ every key but flags and effects: each of a preset's numbers is
         \ written out, so none is zero by being left out
         _PEN-T-PRESET OF 0x1FE7 ENDOF
-        \ component, operation, effects and result
-        _PEN-T-OPERATION OF 15 ENDOF
+        \ component, operation and effects: a result bound only narrows
+        \ the one the operation's owner states
+        _PEN-T-OPERATION OF 7 ENDOF
         _PEN-T-LEND OF 3 ENDOF
         _PEN-T-PUBLISHER OF 3 ENDOF
         _PEN-T-HANDLER OF 3 ENDOF
@@ -468,7 +469,7 @@ REQUIRE ../text/utf8.f
         >R 0 0 0 0 R>
     ENDCASE ;
 
-\ A result bound by name: none of the operation's own, or a locator's.
+\ A result bound by name: none narrower than the owner's, or a locator's.
 : _PEN-BOUNDS-OF  ( i -- a u value flag )
     CASE
         0 OF S" any" PPOL-RESULT-ANY -1 ENDOF
@@ -1164,7 +1165,8 @@ VARIABLE _PEN-Q-OP
     _PEN-OPS _PEN-OP-SIZE RTAB-RESERVE IF PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
     0 _PEN-STR@ 1 _PEN-STR@ 2 _PEN-VAL@
     DUP CAP-E-OBSERVE = IF PPOL-OBSERVE-FLAGS ELSE PPOL-REVIEW-FLAGS THEN
-    3 _PEN-VAL@ _PEN-POLICY-B PPB-OPERATION+
+    3 _PEN-SET? IF 3 _PEN-VAL@ ELSE PPOL-RESULT-ANY THEN
+    _PEN-POLICY-B PPB-OPERATION+
     IF DROP PENROLL-S-NOMEM _PEN-FAIL EXIT THEN
     _PEN-OPERATION !
     _PEN-NOTE-OP

@@ -283,12 +283,14 @@ Desk's status field reads `[Practice: policy]`.
 The policy's operations are the closed input to that compilation. Applets and
 packages cannot add rows; only Practice code writes a policy, and the head
 pins its digest. Each row fixes the component identity, operation identity,
-effects, review/disclosure flags, result bound, and the presets that include
-it. Desk still omits a row unless the exact trusted built-in descriptor has a
-live instance whose capability effects match the row, so the rows neither
-discover components nor create authority. A run's facet is allocated for the
-rows its preset reaches and their scopes (`CFACET-SCOPED-BYTES`), and the run record
-(`MRUN`, made by `MRUN-FROM-AUTHORITY` from what the service compiles;
+effects, review/disclosure flags, and the presets that include it, and may
+narrow the result bound the operation's owner states on its capability
+(`CAP.MAX-RESULT`). Desk still omits a row unless the exact trusted built-in
+descriptor has a live instance whose capability effects match the row, so
+the rows neither discover components nor create authority. A run's facet
+is allocated for the rows its preset reaches and their scopes
+(`CFACET-SCOPED-BYTES`), and the run record (`MRUN`, made by
+`MRUN-FROM-AUTHORITY` from what the service compiles;
 [delegated-call.md](../../../interop/delegated-call.md)) carries it at its
 end, so memory alone bounds how many a preset may reach.
 

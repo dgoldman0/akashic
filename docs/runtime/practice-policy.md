@@ -97,7 +97,9 @@ from:
 - every operation has effects among observe, navigate, mutate and persist,
   and takes one of two shapes: an observation, with the observe flags and the
   observe effect alone, or a change, with the review flags and a navigating,
-  mutating or persisting effect; its result bound is at least 4;
+  mutating or persisting effect; its result bound is at least 4, and
+  narrows the bound the operation's owner states, `PPOL-RESULT-ANY`
+  narrowing nothing;
 - every preset has a positive selector and an id of its own, and is a valid
   access profile (`AAP-VALID?`);
 - every script has a name by the place-name rule, its own among the
@@ -174,6 +176,12 @@ index goes in, so the same rows give the same digest in another record.
 RECORD and script J of OTHER ask for the same approval: the same engine,
 code id, version, budgets and rows digest, whatever their names and
 labels.
+
+`PPOL-RESULT-BOUND ( row-bound owner-bound -- bound | 0 )` gives the result
+bound an operation compiled from a row takes: the bound its owner states on
+the capability (`CAP.MAX-RESULT`), narrowed by the row's when the row states a
+smaller one, or 0 when the row cannot compile, because the owner states no
+bound or the row states a larger one. Desk's compile takes it for each row.
 
 `PPOL-SCRIPT-EFFECTS ( script-index record -- effects )` gives the effects
 of the rows a script holds, together, and `PPOL-SCRIPT-OPERANDS

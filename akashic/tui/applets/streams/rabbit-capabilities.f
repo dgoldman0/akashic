@@ -805,6 +805,9 @@ GUARD _SRBCAP-GUARD
     S" streams.burrow.create" S" Create Rabbit Burrow"
     S" Configure one invocation-stable activation-local Rabbit Burrow"
         STREAMS-BURROW-CAP-CREATE _SRBCAP-CAP-TEXT!
+    \ The largest results, in bytes of compact JSON: a mutation's receipt
+    \ and a status map, with their locators at their longest.
+    806 STREAMS-BURROW-CAP-CREATE CAP.MAX-RESULT !
 
     STREAMS-BURROW-CAP-STATUS CAP-K-RESOURCE CAP-E-OBSERVE
         _SRBCAP-STATUS-IN-SCHEMA _SRBCAP-STATUS-RESULT-SCHEMA
@@ -813,6 +816,7 @@ GUARD _SRBCAP-GUARD
     S" streams.burrow.status" S" Read Rabbit Burrow status"
     S" Read one exact activation-local Rabbit Burrow declaration"
         STREAMS-BURROW-CAP-STATUS _SRBCAP-CAP-TEXT!
+    744 STREAMS-BURROW-CAP-STATUS CAP.MAX-RESULT !
 
     STREAMS-BURROW-CAP-START CAP-K-COMMAND CAP-E-MUTATE
         _SRBCAP-MUTATE-IN-SCHEMA _SRBCAP-MUTATION-RESULT-SCHEMA
@@ -821,6 +825,7 @@ GUARD _SRBCAP-GUARD
     S" streams.burrow.start" S" Start Rabbit Burrow"
     S" Start one exact Rabbit Burrow domain revision cooperatively"
         STREAMS-BURROW-CAP-START _SRBCAP-CAP-TEXT!
+    806 STREAMS-BURROW-CAP-START CAP.MAX-RESULT !
 
     STREAMS-BURROW-CAP-STOP CAP-K-COMMAND CAP-E-MUTATE
         _SRBCAP-MUTATE-IN-SCHEMA _SRBCAP-MUTATION-RESULT-SCHEMA
@@ -828,7 +833,8 @@ GUARD _SRBCAP-GUARD
         _SRBCAP-CAP-COMMON!
     S" streams.burrow.stop" S" Stop Rabbit Burrow"
     S" Stop or retry cleanup for one exact Rabbit Burrow revision"
-        STREAMS-BURROW-CAP-STOP _SRBCAP-CAP-TEXT! ;
+        STREAMS-BURROW-CAP-STOP _SRBCAP-CAP-TEXT!
+    806 STREAMS-BURROW-CAP-STOP CAP.MAX-RESULT ! ;
 
 : STREAMS-BURROW-APPLET-CAPABILITIES-SETUP  ( -- )
     _SRBCAP-BUSY @ IF -4931 THROW THEN
