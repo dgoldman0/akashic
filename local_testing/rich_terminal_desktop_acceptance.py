@@ -220,6 +220,7 @@ PAD_FILE_ENTRY_SIGNATURE = (
     ("ITEM", "Save", "Ctrl+S"),
     ("ITEM", "Save As", "Ctrl+Shift+S"),
     ("ITEM", "Save All", ""),
+    ("ITEM", "Post", "Ctrl+Shift+P"),
     ("SEPARATOR", "", ""),
     ("ITEM", "Close Tab", "Ctrl+W"),
     ("ITEM", "Close All", ""),

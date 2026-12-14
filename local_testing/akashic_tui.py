@@ -19490,7 +19490,7 @@ VARIABLE _aac-old-entry
 : _aac-run  ( -- )
     0 _aac-fails ! 0 _aac-checks ! DEPTH _aac-depth !
     _PAD-COMP-SETUP
-    PAD-COMP-DESC COMP.CAPS-N @ 4 = _aac-assert
+    PAD-COMP-DESC COMP.CAPS-N @ 5 = _aac-assert
     PAD-COMP-DESC COMP-CAPS-VALID? _aac-assert
     S" pad.document.text" PAD-COMP-DESC COMP-CAP-FIND
     PAD-CAP-TEXT = _aac-assert
@@ -30916,7 +30916,7 @@ VARIABLE _dst-man
     _dst-dev-policy @ _DESK-PRACTICE-POLICY _PRST-RECORD + !
     PRECVFS-S-OK _DESK-POLICY-STATUS !
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK = _dst-assert
-    _DESK-LENDING RTAB-COUNT@ 4 = _dst-assert
+    _DESK-LENDING RTAB-COUNT@ 5 = _dst-assert
     _dst-client$ _DESK-SERVICE-FIND
     DUP _dst-daybook @ SWAP _DESK-LENDS? _dst-assert
     DUP _dst-agent @ SWAP _DESK-LENDS? 0= _dst-assert

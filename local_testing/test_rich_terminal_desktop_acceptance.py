@@ -1127,11 +1127,12 @@ def _canonical_pad_file_entries() -> tuple[
         MenuItemDraw(10_103, ordinary, 3, "Save", "Ctrl+S"),
         MenuItemDraw(10_104, ordinary, 4, "Save As", "Ctrl+Shift+S"),
         MenuItemDraw(10_105, ordinary, 5, "Save All", ""),
-        MenuSeparatorDraw(10_106, visible, 6),
-        MenuItemDraw(10_107, ordinary, 7, "Close Tab", "Ctrl+W"),
-        MenuItemDraw(10_108, ordinary, 8, "Close All", ""),
-        MenuSeparatorDraw(10_109, visible, 9),
-        MenuItemDraw(10_110, ordinary, 10, "Quit", "Ctrl+Q"),
+        MenuItemDraw(10_106, ordinary, 6, "Post", "Ctrl+Shift+P"),
+        MenuSeparatorDraw(10_107, visible, 7),
+        MenuItemDraw(10_108, ordinary, 8, "Close Tab", "Ctrl+W"),
+        MenuItemDraw(10_109, ordinary, 9, "Close All", ""),
+        MenuSeparatorDraw(10_110, visible, 10),
+        MenuItemDraw(10_111, ordinary, 11, "Quit", "Ctrl+Q"),
     )
 
 
