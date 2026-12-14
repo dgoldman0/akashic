@@ -61,6 +61,9 @@ REQUIRE ../../../utils/memory-span.f
 1 CONSTANT LIB-IMPORT-CREATED
 2 CONSTANT LIB-IMPORT-VFS-SNAPSHOT
 3 CONSTANT LIB-IMPORT-SEMANTIC-SNAPSHOT
+\ A capture of the text Akashic's document reader reads from a VFS file,
+\ such as a PDF: its origin is the file, whose bytes its content is not.
+4 CONSTANT LIB-IMPORT-VFS-TEXT
 
 0 CONSTANT LIB-CLOCK-NONE
 1 CONSTANT LIB-CLOCK-UNIX-MS
@@ -76,6 +79,11 @@ REQUIRE ../../../utils/memory-span.f
 : LIB-VFS-SOURCE-OWNER$  ( -- a u ) S" vfs" ;
 : LIB-VFS-IMPORT-CONTRACT$  ( -- a u )
     S" org.akashic.library.vfs-snapshot.v1" ;
+\ A VFS text capture's content is the file's text as media/document-text.f
+\ gives it: blocks a blank line apart, each page's start a line
+\ "[page LABEL]" holding the label the file gives the page.
+: LIB-VFS-TEXT-CONTRACT$  ( -- a u )
+    S" org.akashic.library.vfs-document-text.v1" ;
 
 : LIB-MEDIA$  ( media -- a u flag )
     CASE
@@ -106,6 +114,11 @@ REQUIRE ../../../utils/memory-span.f
 : LIBV-PATH$  ( locator -- a u ) DUP LIBV.PATH SWAP LIBV.PATH-U @ ;
 : LIB-VFS-LOCATOR-INIT  ( locator -- ) LIB-VFS-LOCATOR-SIZE 0 FILL ;
 
+\ The one flag a VFS locator may hold: the capture holds the text of the
+\ file the locator names, read by Akashic's document reader, and the
+\ locator's size and digest are the file's bytes.
+1 CONSTANT LIB-VFS-F-TEXT
+
 \ ---------------------------------------------------------------------
 \ Closed origin union - discriminator plus one exact 320-byte locator
 \ ---------------------------------------------------------------------
@@ -118,6 +131,21 @@ REQUIRE ../../../utils/memory-span.f
 : LIBO.SEMANTIC  ( origin -- qloc ) _LIBO-LOCATOR + ;
 : LIBO.VFS       ( origin -- vfs-locator ) _LIBO-LOCATOR + ;
 : LIB-ORIGIN-INIT  ( origin -- ) LIB-ORIGIN-SIZE 0 FILL ;
+
+\ How a capture of a VFS origin was made, and the contract its receipt
+\ names: the file's text when the locator says so, else its bytes.
+: LIB-VFS-METHOD  ( origin -- method )
+    LIBO.VFS LIBV.FLAGS @ LIB-VFS-F-TEXT = IF
+        LIB-IMPORT-VFS-TEXT
+    ELSE
+        LIB-IMPORT-VFS-SNAPSHOT
+    THEN ;
+: LIB-VFS-CONTRACT$  ( origin -- a u )
+    LIBO.VFS LIBV.FLAGS @ LIB-VFS-F-TEXT = IF
+        LIB-VFS-TEXT-CONTRACT$
+    ELSE
+        LIB-VFS-IMPORT-CONTRACT$
+    THEN ;
 
 \ ---------------------------------------------------------------------
 \ Typed lineage slot - only derived-from is admitted initially
@@ -465,7 +493,7 @@ REQUIRE ../../../utils/memory-span.f
     DUP LIBV.DIGEST-KIND @ QLOC-DK-PROJECTION-CONTENT <> IF
         DROP 0 EXIT
     THEN
-    DUP LIBV.FLAGS @ 0<> IF DROP 0 EXIT THEN
+    DUP LIBV.FLAGS @ DUP 0<> SWAP LIB-VFS-F-TEXT <> AND IF DROP 0 EXIT THEN
     LIBV.CONTENT-DIGEST RID-PRESENT? ;
 
 : _LIBM-SEMANTIC-EXACT?  ( qloc -- flag )
@@ -501,7 +529,10 @@ REQUIRE ../../../utils/memory-span.f
         LIB-DIGEST-SIZE _LIBM-ZERO? 0= IF DROP 0 EXIT THEN
     DROP -1 ;
 
-: _LIBM-RECEIPT-VFS?  ( receipt -- flag )
+\ What the receipt of every import from a VFS file holds: no origin
+\ revision, the digest of the file's bytes, the locator's digest, the
+\ owner vfs and an import contract.  A text capture's receipt is no more.
+: _LIBM-RECEIPT-VFS-FACTS?  ( receipt -- flag )
     DUP LIBR.ORIGIN-REVISION @ 0= 0= IF DROP 0 EXIT THEN
     DUP LIBR.ORIGIN-DIGEST-KIND @
         QLOC-DK-PROJECTION-CONTENT <> IF DROP 0 EXIT THEN
@@ -513,7 +544,11 @@ REQUIRE ../../../utils/memory-span.f
     THEN
     DUP LIBR-SOURCE-OWNER$
         LIB-VFS-SOURCE-OWNER$ COMPARE IF DROP 0 EXIT THEN
-    DUP LIBR.IMPORT-CONTRACT-DIGEST RID-PRESENT? 0= IF DROP 0 EXIT THEN
+    LIBR.IMPORT-CONTRACT-DIGEST RID-PRESENT? ;
+
+\ A snapshot's content is the file's bytes, so its digest is the file's.
+: _LIBM-RECEIPT-VFS?  ( receipt -- flag )
+    DUP _LIBM-RECEIPT-VFS-FACTS? 0= IF DROP 0 EXIT THEN
     DUP LIBR.INITIAL-CONTENT-DIGEST
         OVER LIBR.ORIGIN-STATE-DIGEST SHA3-256-COMPARE
     NIP ;
@@ -557,6 +592,9 @@ REQUIRE ../../../utils/memory-span.f
     THEN
     DUP LIB-IMPORT-VFS-SNAPSHOT = IF
         DROP _LIBM-RECEIPT-VFS? EXIT
+    THEN
+    DUP LIB-IMPORT-VFS-TEXT = IF
+        DROP _LIBM-RECEIPT-VFS-FACTS? EXIT
     THEN
     LIB-IMPORT-SEMANTIC-SNAPSHOT = IF
         _LIBM-RECEIPT-SEMANTIC? EXIT
@@ -694,19 +732,23 @@ REQUIRE ../../../utils/memory-span.f
     REPEAT
     2DROP R> DROP LIB-S-OK ;
 
+\ The receipt's method is the one the locator names; a snapshot's content
+\ is as long as the file, while a text capture's is the text's own.
 : _LIBM-RECEIPT-MATCHES-VFS?  ( origin entry -- flag )
     >R
-    R@ LIBE.RECEIPT LIBR.METHOD @
-        LIB-IMPORT-VFS-SNAPSHOT <> IF DROP R> DROP 0 EXIT THEN
+    DUP LIB-VFS-METHOD R@ LIBE.RECEIPT LIBR.METHOD @
+        <> IF DROP R> DROP 0 EXIT THEN
     R@ LIBE.RECEIPT LIBR.ORIGIN-REVISION @ IF
         DROP R> DROP 0 EXIT
     THEN
     DUP LIBO.VFS LIBV.DIGEST-KIND @
         R@ LIBE.RECEIPT LIBR.ORIGIN-DIGEST-KIND @
         <> IF DROP R> DROP 0 EXIT THEN
-    DUP LIBO.VFS LIBV.CONTENT-U @
-        R@ LIBE.RECEIPT LIBR.INITIAL-CONTENT-U @
-        <> IF DROP R> DROP 0 EXIT THEN
+    DUP LIBO.VFS LIBV.FLAGS @ 0= IF
+        DUP LIBO.VFS LIBV.CONTENT-U @
+            R@ LIBE.RECEIPT LIBR.INITIAL-CONTENT-U @
+            <> IF DROP R> DROP 0 EXIT THEN
+    THEN
     DUP LIBO.VFS LIBV.CONTENT-DIGEST
         R@ LIBE.RECEIPT LIBR.ORIGIN-STATE-DIGEST
         SHA3-256-COMPARE 0= IF DROP R> DROP 0 EXIT THEN

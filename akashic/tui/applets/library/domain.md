@@ -61,6 +61,15 @@ Library has two content classes:
 2. A capture has a Library-generated RID and immutable copied content with an
    exact admitted origin.
 
+A VFS origin names a file by path, size and digest, and its receipt names how
+the capture was made from it. A snapshot (`LIB-IMPORT-VFS-SNAPSHOT`, contract
+`org.akashic.library.vfs-snapshot.v1`) copies the file's bytes, so its
+content's digest is the origin's. A text capture (`LIB-IMPORT-VFS-TEXT`,
+contract `org.akashic.library.vfs-document-text.v1`, the origin's locator
+flagged `LIB-VFS-F-TEXT`) holds the file's text as Akashic's document reader
+gives it (`media/document-text.f`), as for a PDF: the origin's size and
+digest stay the file's bytes, and the content's digest is the text's own.
+
 RIDs and operation keys are distinct. A shared identity directory keeps
 document RIDs, collection RIDs, and receipt keys globally disjoint. Equal
 content does not imply equal identity. A same-key, same-request retry resolves

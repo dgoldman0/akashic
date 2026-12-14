@@ -55,7 +55,10 @@ from . import build as image_build
 from .forth import _forth_byte_buffer
 from .megapad import SOURCE_ROOT
 
-from diskutil import FTYPE_DIR, MP64FS, PARENT_ROOT  # noqa: E402  (megapad.py puts MegaPad on the path)
+from diskutil import (  # noqa: E402  (megapad.py puts MegaPad on the path)
+    BITS_PER_BMAP_SECTOR, DIR_SECTORS, FTYPE_DIR, MAX_TOTAL_SECTORS, MP64FS, PARENT_ROOT,
+    SECTOR_SIZE,
+)
 
 ENROLLMENT_MODULE = "runtime/practice-enroll.f"
 # The module of a package that realizes the resources its owners keep for
@@ -95,6 +98,40 @@ def realize_modules(modules) -> tuple[str, ...]:
         if candidate not in found and (SOURCE_ROOT / candidate).is_file():
             found.append(candidate)
     return tuple(found)
+
+
+# Room on the enrollment boot's own volume for the home a boot without the
+# user volume writes there: four times the 253 KB a Practice that binds a
+# Library collection writes, Library's store the most of it (measured
+# 2026-12-13).  MP64FS cannot grow, so the volume is made with this room.
+ENROLLMENT_HOME_BYTES = 1 << 20
+
+
+def _enrollment_sectors(roots: tuple[str, ...], autoexec: str, home: bool) -> int:
+    """The enrollment boot's own volume, sized from what it holds: KDOS, the
+    autoexec and the closure of ROOTS linked in chunks, whose sources bound
+    what the chunks take once comments go, each file rounded up to whole
+    sectors; MP64FS's superblock, bitmap and directory; and, when HOME says
+    the home lies on this volume, ENROLLMENT_HOME_BYTES for it."""
+
+    modules = image_build.dependency_closure(roots)
+    source = sum((image_build.SOURCE_ROOT / module).stat().st_size for module in modules)
+    content = (image_build.MEGAPAD_ROOT / "kdos.f").stat().st_size + source
+    content += len(autoexec.encode("utf-8"))
+    if home:
+        content += ENROLLMENT_HOME_BYTES
+    files = source // image_build.LINK_CHUNK_BYTES + 3
+    sectors = -(-content // SECTOR_SIZE) + files
+    # The superblock and the directory, then the bitmap, a sector for each
+    # 4096 sectors of the volume.
+    sectors += 1 + DIR_SECTORS
+    sectors += -(-sectors // BITS_PER_BMAP_SECTOR)
+    if sectors > MAX_TOTAL_SECTORS:
+        raise ValueError(
+            f"an enrollment boot of {len(modules)} modules needs {sectors} sectors, "
+            f"more than an MP64FS volume's {MAX_TOTAL_SECTORS}"
+        )
+    return sectors
 
 
 def enrollment_spec(
@@ -154,6 +191,7 @@ def enrollment_spec(
         autoexec=autoexec,
         linked=True,
         include_large_sample=False,
+        total_sectors=_enrollment_sectors(roots, autoexec, not user_volume),
     )
 
 

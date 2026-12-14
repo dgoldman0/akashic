@@ -919,11 +919,16 @@ def test_desktop_apt1_leaf_composes_the_generic_hybrid_screen_producer() -> None
                     "_A1D-SHELL-REGIONS", "_A1D-SHELL-PANES"):
         assert retired not in code
     assert "MSRC-SIZE 7 + XBUF _A1D-MEMORY-MEM" in code
-    assert "DROP ALLOCATE IF DROP 0 THEN" in _word(composition, "_A1D-ALLOC")
+    # Desk's memory source is the system heap, through the one heap source
+    # the memory source module defines; Desk keeps its own record.
+    for retired in ("_A1D-ALLOC", "_A1D-FREE"):
+        assert retired not in code, retired
+    heap = (AKASHIC / "utils" / "memory-source-heap.f").read_text(encoding="utf-8")
+    assert "DROP ALLOCATE IF DROP 0 THEN" in _word(heap, "_MSRCH-ALLOC")
     # KDOS FREE returns nothing.
-    assert "2DROP FREE ;" in _word(composition, "_A1D-FREE")
+    assert "2DROP FREE ;" in _word(heap, "_MSRCH-FREE")
     setup = _word(composition, "_A1D-SETUP")
-    assert setup.index("MSRC-INIT") < setup.index("_A1D-ENGINE-BANKS?") < setup.index(
+    assert setup.index("_A1D-MEMORY MSRC-HEAP-INIT") < setup.index("_A1D-ENGINE-BANKS?") < setup.index(
         "RTAPT-CONFIG-INIT") < setup.index("RTAPT-INIT") < setup.index("RTAPT-MEMORY!")
     assert "_A1D-ENGINE-BANKS-FREE" in _word(composition, "_A1D-UNINSTALL")
     # The screen producer's first arena is its smallest, from the memory
@@ -1079,7 +1084,7 @@ def test_desktop_apt1_leaf_composes_the_generic_hybrid_screen_producer() -> None
         "    _A1D-RUHA RUHA-INIT"
     ) in setup
     # The memory source exists before RUHA takes its block from it.
-    assert setup.index("MSRC-INIT") < setup.index("RUHA-INIT")
+    assert setup.index("_A1D-MEMORY MSRC-HEAP-INIT") < setup.index("RUHA-INIT")
     assert (
         "_A1D-SCREEN-FIRST @ _A1D-SCREEN-FIRST-U\n"
         "    _A1D-UIDL-BINDINGS RTHP-FIRST-CAPACITIES\n"

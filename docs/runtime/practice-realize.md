@@ -118,7 +118,15 @@ members: the file the seed's locator names, or the files directly in the
 folder it names, in the order of their names. Each becomes a capture made
 through Library's own import, titled with the file's name, Markdown for a
 `.md` file, CSV for a `.csv` file and plain text otherwise, whose origin is
-the file as `/<place>/<path>`; a file must be UTF-8 text. A capture's
+the file as `/<place>/<path>`; a file must be UTF-8 text. A PDF, a file that
+starts `%PDF-` ([kind.md](../media/kind.md)), becomes a capture of its text
+instead, read by Akashic's PDF reader with each page's start a line
+`[page LABEL]` ([document-text.md](../media/document-text.md)): plain text
+whose origin is the PDF file, flagged as the file's text, with the file's
+size and digest. A citation can then name an exact capture revision and a
+page, while the PDF stays in its place, where File Explorer previews it. A
+PDF that needs a password, or that the reader cannot read, is refused, each
+with why. A capture's
 identity is drawn from the binding and the file's path, so an enrollment
 that stopped part of the way finds the captures it made. A collection
 already there is the person's and stays as it is. The word refuses a URL

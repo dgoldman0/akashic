@@ -18,6 +18,10 @@
 \  time; each part's contents are given back once its text is given, so
 \  the memory the text takes is the caller's alone.  The document is
 \  opened and closed here, its memory from MSRC; the caller owns SOURCE.
+\  The document is closed and its memory given back on every path, a
+\  throw from the caller's word included, which then goes on to the
+\  caller.  One call runs at a time: the call keeps its state in this
+\  module's variables, as the document reader it drives keeps its own.
 \
 \  Prefix: DOC-TEXT- (public), _DTX- (private)
 \
@@ -101,6 +105,9 @@ CREATE _DTX-BLANK 10 C, 10 C,
     DOC-OPEN ?DUP IF
         _DTX-DOC @ DOC-SIZE _DTX-MSRC @ MSRC-FREE EXIT
     THEN
-    _DTX-READ
+    \ The caller's word may throw: the document is closed and its memory
+    \ given back all the same, and the throw goes on to the caller.
+    ['] _DTX-READ CATCH
     _DTX-DOC @ DOC-CLOSE
-    _DTX-DOC @ DOC-SIZE _DTX-MSRC @ MSRC-FREE ;
+    _DTX-DOC @ DOC-SIZE _DTX-MSRC @ MSRC-FREE
+    ?DUP IF THROW THEN ;

@@ -94,7 +94,7 @@ REQUIRE ../../media/kind.f
 REQUIRE ../../media/document.f
 REQUIRE ../../markup/markdown.f
 REQUIRE ../../utils/fs/link-path.f
-REQUIRE ../../utils/memory-source.f
+REQUIRE ../../utils/memory-source-heap.f
 REQUIRE ../../utils/memory-span.f
 REQUIRE ../../utils/string.f
 
@@ -148,14 +148,11 @@ _MEDIA-O-SOURCE MEDSRC-VFS-SIZE + CONSTANT _MEDIA-DESC-SIZE
 \ =====================================================================
 \
 \  A <media> element's widget takes its memory from the machine's heap,
-\  with no budget beyond the heap's own.
-
-: _MEDIA-HEAP-ALLOC  ( bytes ctx -- addr|0 )  DROP ALLOCATE IF DROP 0 THEN ;
-: _MEDIA-HEAP-FREE  ( addr bytes ctx -- )  2DROP FREE ;
+\  with no budget beyond the heap's own (MSRC-HEAP-INIT).
 
 CREATE _MEDIA-HEAP-MEM MSRC-SIZE 7 + ALLOT
 _MEDIA-HEAP-MEM 7 + -8 AND CONSTANT MEDIA-HEAP
-' _MEDIA-HEAP-ALLOC ' _MEDIA-HEAP-FREE 0 0 MEDIA-HEAP MSRC-INIT
+MEDIA-HEAP MSRC-HEAP-INIT
 
 \ =====================================================================
 \  2. The file's path and name

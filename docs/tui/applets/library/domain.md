@@ -51,6 +51,14 @@ capture has a Library-generated RID and immutable copied content plus admitted
 origin facts. Content equality never substitutes for identity or operation
 identity.
 
+A capture of a file names the file by path, size and digest. Its content is
+either the file's bytes, copied as they are, or the file's text as Akashic's
+document reader gives it, as for a PDF, with each page's start a line
+`[page LABEL]`; the receipt says which, by its import method and contract,
+and only a copy's content shares the file's digest. Library holds the text
+alone: the PDF stays a file in its place, where File Explorer previews it,
+and reading it is the document reader's work, not a pipeline of Library's.
+
 Create/import and collection creation use caller-generated operation keys. The
 receipt seals the exact initial request. A same-key, same-request retry returns
 the original object even after later mutation; a changed request under that key

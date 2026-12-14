@@ -36,6 +36,7 @@ REQUIRE rich-terminal/shell-screen-producer.f
 REQUIRE applets/desk/desk.f
 REQUIRE applets/library/pack-size-setting.f
 REQUIRE desk-system-settings.f
+REQUIRE ../utils/memory-source-heap.f
 
 [UNDEFINED] APT1-DESK-RX-CAPACITY [IF]
 8192 CONSTANT APT1-DESK-RX-CAPACITY
@@ -275,15 +276,11 @@ _A1D-RTAPT-OWNERS-U _A1D-ALIGNMENT-SLOP+
     XBUF _A1D-RTAPT-OWNERS-MEM
 _A1D-RTAPT-OWNERS-MEM 7 + -8 AND CONSTANT _A1D-RTAPT-OWNERS
 
-\ Desk's memory source: the system heap the boot profile sizes.  The rich
-\ path takes what frames need from it and gives back what it replaces.
+\ Desk's memory source: the system heap the boot profile sizes
+\ (MSRC-HEAP-INIT).  The rich path takes what frames need from it and gives
+\ back what it replaces; the source's own record counts what it holds.
 MSRC-SIZE 7 + XBUF _A1D-MEMORY-MEM
 _A1D-MEMORY-MEM 7 + -8 AND CONSTANT _A1D-MEMORY
-
-: _A1D-ALLOC  ( bytes context -- addr|0 )
-    DROP ALLOCATE IF DROP 0 THEN ;
-: _A1D-FREE  ( addr bytes context -- )
-    2DROP FREE ;
 
 \ The engine's first banks hold one record each; its first admitted frame
 \ grows them.
@@ -508,7 +505,7 @@ _A1D-PHASE-COLD _A1D-PHASE !
     _A1D-SESSION _A1D-ADAPTER APTSCB-INIT
     DUP SCB-S-OK <> IF EXIT THEN DROP
 
-    ['] _A1D-ALLOC ['] _A1D-FREE 0 0 _A1D-MEMORY MSRC-INIT
+    _A1D-MEMORY MSRC-HEAP-INIT
     \ The engine keeps what each admission boundary last admitted here.
     _A1D-MEMORY RTE-ADMITTED-MEMORY! RTE-S-OK <> IF SCB-S-INVALID EXIT THEN
     _A1D-ENGINE-BANKS? 0= IF SCB-S-INVALID EXIT THEN

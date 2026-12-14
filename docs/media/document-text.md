@@ -30,9 +30,10 @@ The paragraph's text.
 
 The caller decides what the text becomes and how much of it to keep. File
 Explorer's `fexplorer.file.text` gathers a PDF's text for the Agent
-([fexplorer.md](../tui/applets/fexplorer/fexplorer.md)); Library's import of
-a PDF as a capture, with its page labels, is to use the same definition, so
-the markers a citation names read the same everywhere.
+([fexplorer.md](../tui/applets/fexplorer/fexplorer.md)), and Library's
+realize word imports a PDF in a Practice's seed as a capture of its text
+([practice-realize.md](../runtime/practice-realize.md#library)), so the
+page markers a citation names read the same everywhere.
 
 A document in parts, a PDF a part for each page, is read a part at a time,
 and each part's contents are given back once its text is given, so the text
@@ -49,8 +50,12 @@ caller that keeps a bounded text stops it when the bound is reached.
 Otherwise the answer is `DOC-S-OK`, or the document's status: `DOC-S-LOCKED`
 for a file that needs a password, `DOC-S-READ` for one that cannot be read,
 `DOC-S-MEMORY` when the memory source refuses. Either way the document is
-closed and every byte it took is given back. One call runs at a time.
+closed and every byte it took is given back, and so it is when XT throws:
+the reading runs under `CATCH`, and the throw goes on to the caller once the
+document is closed. One call runs at a time: the call keeps its state in the
+module's variables, as the document reader it drives keeps its own.
 
 `local_testing/test_document_text.py` checks the text against the document's
 own blocks, numbered and labelled pages, a caller's answer that stops the
-reading, a locked file and one that is no PDF, and that nothing stays held.
+reading, a caller's word that throws partway, a locked file and one that is
+no PDF, and that nothing stays held.

@@ -17,7 +17,13 @@
 \  capture whose origin is that file, made through the service's own
 \  import, so Library's format keeps its one writer.  A file must be
 \  UTF-8 text: a .md file is Markdown, a .csv file CSV, any other plain
-\  text, and its name is the capture's title.  Each capture's identity is
+\  text, and its name is the capture's title.  A PDF, a file that starts
+\  %PDF- (media/kind.f), becomes a capture of its text instead, read by
+\  Akashic's PDF reader with each page's start a line "[page LABEL]"
+\  (media/document-text.f): plain text whose origin is the PDF file,
+\  flagged as the file's text (LIB-VFS-F-TEXT), with the file's size and
+\  digest, so a citation names an exact capture revision and a page while
+\  the PDF itself stays in its place.  Each capture's identity is
 \  drawn from the binding and the file's path, so an enrollment that
 \  stopped part of the way finds the captures it made.  A collection
 \  already there is the person's and stays as it is.  The answer is the
@@ -35,6 +41,11 @@ REQUIRE ../../../runtime/resource-ref.f
 REQUIRE ../../../utils/fs/places.f
 REQUIRE ../../../text/utf8.f
 REQUIRE ../../../math/sha3.f
+REQUIRE ../../../utils/memory-source-heap.f
+REQUIRE ../../../media/kind.f
+REQUIRE ../../../media/source.f
+REQUIRE ../../../media/document-text.f
+REQUIRE ../../../pdf/document.f
 REQUIRE owner-runtime.f
 REQUIRE collection-values.f
 REQUIRE document-values.f
@@ -52,6 +63,12 @@ VARIABLE _LBZ-MEMBERS      \ the captures' identities, RID-SIZE each, or 0
 VARIABLE _LBZ-MEMBER-N
 VARIABLE _LBZ-BUF          \ the file being imported, or 0
 VARIABLE _LBZ-LEN
+VARIABLE _LBZ-TEXT?        \ whether the capture is the file's text: a PDF's
+VARIABLE _LBZ-TEXT         \ that text, or 0
+VARIABLE _LBZ-TEXT-CAP     \ and its block's size
+VARIABLE _LBZ-TEXT-LEN
+VARIABLE _LBZ-CA           \ the capture's content: the file, or its text
+VARIABLE _LBZ-CU
 VARIABLE _LBZ-FD
 VARIABLE _LBZ-NA           \ the file's name: its title
 VARIABLE _LBZ-NU
@@ -227,8 +244,71 @@ VARIABLE _LBZ-AT
     DUP >R _LBZ-PATH _LBZ-PU @ + SWAP CMOVE R> _LBZ-PU +!
     PREALIZE-S-OK ;
 
-\ Reads the file at _LBZ-PATH whole into _LBZ-BUF and _LBZ-LEN.
+\ ---------------------------------------------------------------------
+\  A PDF's text
+\ ---------------------------------------------------------------------
+\  The PDF reader takes its working memory from the heap through a
+\  memory source, and reads the file's bytes, already in memory, through
+\  a media source.  Its text grows into _LBZ-TEXT, the block doubling as
+\  it fills; memory is its only bound, as a capture's content has none.
+
+CREATE _LBZ-MSRC-RAW MSRC-SIZE 7 + ALLOT
+_LBZ-MSRC-RAW 7 + -8 AND CONSTANT _LBZ-MSRC
+_LBZ-MSRC MSRC-HEAP-INIT
+CREATE _LBZ-SRC-RAW MEDSRC-SIZE 7 + ALLOT
+_LBZ-SRC-RAW 7 + -8 AND CONSTANT _LBZ-SRC
+
+\ The appending word's answer when memory runs out.
+-1 CONSTANT _LBZ-E-NOMEM
+
+\ Room for NEED bytes of text.
+: _LBZ-ROOM  ( need -- ior )
+    DUP _LBZ-TEXT-CAP @ > 0= IF DROP 0 EXIT THEN
+    _LBZ-TEXT-CAP @ 2* 4096 MAX MAX
+    DUP ALLOCATE IF 2DROP _LBZ-E-NOMEM EXIT THEN    ( cap new )
+    _LBZ-TEXT @ ?DUP IF
+        DUP 2 PICK _LBZ-TEXT-LEN @ CMOVE FREE
+    THEN
+    _LBZ-TEXT ! _LBZ-TEXT-CAP !  0 ;
+
+\ Appends one piece of the PDF's text (DOC-TEXT-EACH).
+: _LBZ-APPEND  ( a u context -- ior )
+    DROP DUP _LBZ-TEXT-LEN @ + _LBZ-ROOM ?DUP IF NIP NIP EXIT THEN
+    _LBZ-TEXT @ _LBZ-TEXT-LEN @ + SWAP DUP _LBZ-TEXT-LEN +! CMOVE  0 ;
+
+: _LBZ-TEXT-FREE  ( -- )
+    _LBZ-TEXT @ ?DUP IF FREE THEN
+    0 _LBZ-TEXT ! 0 _LBZ-TEXT-CAP ! 0 _LBZ-TEXT-LEN ! ;
+
+\ The text of the PDF in _LBZ-BUF, which becomes the capture's content.
+: _LBZ-PDF-TEXT  ( -- status )
+    _LBZ-TEXT-FREE
+    _LBZ-BUF @ _LBZ-LEN @ _LBZ-SRC MEDSRC-MEMORY
+    _LBZ-SRC PDF-DOC-READER _LBZ-MSRC ['] _LBZ-APPEND 0 DOC-TEXT-EACH
+    _LBZ-SRC MEDSRC-RELEASE
+    CASE
+        DOC-S-OK OF PREALIZE-S-OK ENDOF
+        DOC-S-LOCKED OF S" a PDF of its seed needs a password" _LBZ-REFUSE ENDOF
+        DOC-S-MEMORY OF PREALIZE-S-NOMEM ENDOF
+        _LBZ-E-NOMEM OF PREALIZE-S-NOMEM ENDOF
+        >R S" a PDF of its seed cannot be read" _LBZ-REFUSE R>
+    ENDCASE
+    ?DUP IF EXIT THEN
+    _LBZ-TEXT-LEN @ 0= IF S" a PDF of its seed holds no text" _LBZ-REFUSE EXIT THEN
+    _LBZ-TEXT @ _LBZ-TEXT-LEN @ UTF8-VALID? 0= IF
+        S" a PDF of its seed gives text that is not UTF-8" _LBZ-REFUSE EXIT
+    THEN
+    _LBZ-TEXT @ _LBZ-CA !  _LBZ-TEXT-LEN @ _LBZ-CU !  -1 _LBZ-TEXT? !
+    PREALIZE-S-OK ;
+
+\ ---------------------------------------------------------------------
+\  A file
+\ ---------------------------------------------------------------------
+
+\ Reads the file at _LBZ-PATH whole into _LBZ-BUF and _LBZ-LEN; the
+\ capture's content is the file, or a PDF's text.
 : _LBZ-READ-FILE  ( -- status )
+    0 _LBZ-TEXT? !
     _LBZ-PATH _LBZ-PU @ VFS-FF-READ _LBZ-REQ @ PRQ.IMPORT @ PLACE-OPEN IF
         DROP S" a file of its seed cannot be read" _LBZ-REFUSE EXIT
     THEN
@@ -240,25 +320,34 @@ VARIABLE _LBZ-AT
     _LBZ-BUF @ _LBZ-LEN @ _LBZ-FD @ VFS-READ-EXACT
     _LBZ-FD @ VFS-CLOSE
     IF S" a file of its seed cannot be read" _LBZ-REFUSE EXIT THEN
+    _LBZ-BUF @ _LBZ-LEN @ MEDIA-SNIFF-BYTES MIN _LBZ-NA @ _LBZ-NU @ MEDIA-KIND
+    MEDIA-K-PDF = IF _LBZ-PDF-TEXT EXIT THEN
     _LBZ-BUF @ _LBZ-LEN @ UTF8-VALID? 0= IF
         S" a file of its seed is not UTF-8 text" _LBZ-REFUSE EXIT
     THEN
+    _LBZ-BUF @ _LBZ-CA !  _LBZ-LEN @ _LBZ-CU !
     PREALIZE-S-OK ;
 
-: _LBZ-BUF-FREE  ( -- ) _LBZ-BUF @ ?DUP IF FREE THEN 0 _LBZ-BUF ! ;
+: _LBZ-BUF-FREE  ( -- )
+    _LBZ-BUF @ ?DUP IF FREE THEN 0 _LBZ-BUF !
+    _LBZ-TEXT-FREE ;
 
-\ The media type a file's name says: Markdown, CSV, or plain text.
+\ The media type a file's name says: Markdown, CSV, or plain text; a
+\ PDF's text is plain text.
 : _LBZ-MEDIA  ( -- media )
+    _LBZ-TEXT? @ IF LIB-MEDIA-TEXT-PLAIN EXIT THEN
     _LBZ-NA @ _LBZ-NU @
     2DUP S" .md" STR-ENDS? IF 2DROP LIB-MEDIA-TEXT-MARKDOWN EXIT THEN
     S" .csv" STR-ENDS? IF LIB-MEDIA-TEXT-CSV EXIT THEN
     LIB-MEDIA-TEXT-PLAIN ;
 
-\ The capture's origin: the file, as /<place>/<path>, a snapshot of its
-\ bytes.
+\ The capture's origin: the file, as /<place>/<path>, with its bytes'
+\ size and digest; flagged as the file's text when the capture is a
+\ PDF's text rather than a snapshot of the bytes.
 : _LBZ-ORIGIN!  ( -- status )
     _LBZ-ORIGIN LIB-ORIGIN-INIT
     LIB-ORIGIN-VFS-SNAPSHOT _LBZ-ORIGIN LIBO.KIND !
+    _LBZ-TEXT? @ IF LIB-VFS-F-TEXT _LBZ-ORIGIN LIBO.VFS LIBV.FLAGS ! THEN
     _LBZ-REQ @ PRQ.IMPORT @ PLACE-NAME                ( na nu )
     DUP _LBZ-PU @ + 1+ LIB-VFS-PATH-MAX > IF
         2DROP S" a path in its seed is too long for a capture's origin" _LBZ-REFUSE EXIT
@@ -277,7 +366,8 @@ VARIABLE _LBZ-AT
     PREALIZE-S-OK ;
 
 \ Imports the file read into _LBZ-BUF, named _LBZ-NA _LBZ-NU, at the
-\ path in _LBZ-PATH, as a capture; its identity goes into the members.
+\ path in _LBZ-PATH, as a capture of _LBZ-CA _LBZ-CU; its identity goes
+\ into the members.
 : _LBZ-CAPTURE  ( -- status )
     _LBZ-NU @ LIB-TITLE-MAX > IF
         S" a file name of its seed is longer than a title's 128 bytes" _LBZ-REFUSE EXIT
@@ -294,7 +384,7 @@ VARIABLE _LBZ-AT
         DROP LIBRARY-SERVICE-S-CONFLICT _LBZ-STATUS EXIT
     THEN
     _LBZ-DRAFT LSDID.MUTATION-SEQUENCE !
-    _LBZ-BUF @ _LBZ-DRAFT LSDID.CONTENT-A ! _LBZ-LEN @ _LBZ-DRAFT LSDID.CONTENT-U !
+    _LBZ-CA @ _LBZ-DRAFT LSDID.CONTENT-A ! _LBZ-CU @ _LBZ-DRAFT LSDID.CONTENT-U !
     _LBZ-NU @ _LBZ-DRAFT LSDID.TITLE-U !
     _LBZ-NA @ _LBZ-DRAFT LSDID.TITLE _LBZ-NU @ CMOVE
     _LBZ-FACTS _LBZ-FACTS-U _LBZ-DRAFT LIBRARY-DOCUMENT-INITIAL-DRAFT-FACTS!
@@ -423,6 +513,7 @@ VARIABLE _LBZ-AT
 : LIBRARY-REALIZE  ( request -- status )
     _LBZ-REQ !
     0 _LBZ-RT ! 0 _LBZ-BUF ! 0 _LBZ-NAMES ! 0 _LBZ-MEMBERS !
+    0 _LBZ-TEXT ! 0 _LBZ-TEXT-CAP ! 0 _LBZ-TEXT-LEN !
     _LBZ-REQ @ PRQ-OWNER$ LIBRARY-PROJECTION-OWNER$ STR-STR= 0= IF
         S" Library realizes collections, whose owner is org.akashic.library" _LBZ-REFUSE EXIT
     THEN

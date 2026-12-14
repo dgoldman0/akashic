@@ -6,9 +6,11 @@ caller's: each block's text, a blank line between two blocks, and at each
 page's start a line "[page LABEL]" holding the label the file gives the
 page.  The oracle is the document's own blocks as pdf/document.f gives
 them once every page is read, so the text follows the reader by
-construction.  The caller's answer stops the reading; a file that needs a
-password and one that is no PDF answer their status; and every byte the
-document took from its memory source is given back each time.
+construction.  The caller's answer stops the reading; a throw from the
+caller's word partway reaches the caller, with the document closed; a file
+that needs a password and one that is no PDF answer their status; and
+every byte the document took from its memory source is given back each
+time.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from simulator.runtime import MegaForthRuntime
 FILE_BYTES = 8 << 20
 TEXT_BYTES = 1 << 20
 STOPPED = 77
+THROWN = 4242
 
 PRELUDE = f"""
 {FILE_BYTES} XBUF DT-BYTES
@@ -47,6 +50,22 @@ CREATE DT-MSRCS MSRC-SIZE 7 + ALLOT  : DT-MSRC  DT-MSRCS 7 + -8 AND ;
     ['] DT-ALLOC ['] DT-FREE 0 0 DT-MSRC MSRC-INIT
     DT-SRC PDF-DOC-READER DT-MSRC ['] DT-ADD 0 DOC-TEXT-EACH
     DT-LEN @ DT-MSRC MSRC-HELD@ ;
+\\ Throws {THROWN} as it takes piece DT-AT.
+VARIABLE DT-AT
+: DT-THROWING  ( a u ctx -- ior )
+    DROP 2DROP 1 DT-PIECES +!
+    DT-PIECES @ DT-AT @ = IF {THROWN} THROW THEN 0 ;
+: DT-EACH-THROWING  ( -- status )
+    DT-SRC PDF-DOC-READER DT-MSRC ['] DT-THROWING 0 DOC-TEXT-EACH ;
+\\ The throw the caller catches, or 0, the pieces given, and what the
+\\ memory source held before and after the call.
+: DT-THROW-RUN  ( u at -- caught pieces before after )
+    DT-AT ! 0 DT-PIECES !
+    DT-BYTES SWAP DT-SRC MEDSRC-MEMORY
+    ['] DT-ALLOC ['] DT-FREE 0 0 DT-MSRC MSRC-INIT
+    DT-MSRC MSRC-HELD@ >R
+    ['] DT-EACH-THROWING CATCH ?DUP 0= IF DROP 0 THEN
+    DT-PIECES @ R> DT-MSRC MSRC-HELD@ ;
 """
 
 
@@ -88,6 +107,25 @@ class DocumentText:
         status = stack.pop()
         assert stack.depth() == 0
         return status, self.runtime.memory.read_bytes(self.out, length), held
+
+
+    def throwing(self, pdf: bytes, at: int) -> tuple[int, int, int, int]:
+        """DOC-TEXT-EACH over PDF with a word that throws as it takes piece
+        AT: the throw the caller caught, the pieces given, and what the
+        memory source held before the call and after it."""
+
+        stack = self.runtime.main_context.data
+        assert stack.depth() == 0, stack.snapshot()
+        self.runtime.memory.write_bytes(self.bytes, pdf)
+        stack.push(len(pdf))
+        stack.push(at)
+        self.runtime.execute("DT-THROW-RUN", step_budget=8_000_000_000)
+        after = stack.pop()
+        before = stack.pop()
+        pieces = stack.pop()
+        caught = stack.pop()
+        assert stack.depth() == 0
+        return caught, pieces, before, after
 
 
 @pytest.fixture(scope="module")
@@ -142,6 +180,21 @@ def test_the_callers_answer_stops_the_reading(document_text):
     status, text, held = document_text.text(pages_pdf(), limit=12)
     assert (status, held) == (STOPPED, 0)
     assert len(text) <= 12 and text.startswith(b"[page 1]")
+
+
+def test_a_throw_from_the_callers_word_reaches_the_caller(document_text):
+    """A throw from the caller's word partway through the reading goes on to
+    the caller, and the document is closed first: the memory source holds
+    as much as it did before the call.  A reading that runs to its end
+    without the throw answers as before."""
+
+    pdf = pages_pdf()
+    caught, pieces, before, after = document_text.throwing(pdf, at=10)
+    assert (caught, pieces) == (THROWN, 10)
+    assert after == before == 0
+    caught, pieces, before, after = document_text.throwing(pdf, at=1 << 30)
+    assert caught == 0 and pieces > 10
+    assert after == before == 0
 
 
 def test_a_locked_file_and_a_foreign_one_answer_their_status(document_text, tmp_path):

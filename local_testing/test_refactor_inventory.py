@@ -113,9 +113,9 @@ def test_live_graph_matches_the_reviewed_l0_ratchet() -> None:
     report = build_report(policy)
     assert check_report(report, policy) == []
     expected_summary = {
-        "module_count": 795,
-        "resolved_require_occurrence_count": 2976,
-        "unique_resolved_edge_count": 2976,
+        "module_count": 796,
+        "resolved_require_occurrence_count": 2983,
+        "unique_resolved_edge_count": 2983,
         "unresolved_require_count": 65,
         "cycle_count": 0,
         "layer_violation_count": 0,
