@@ -16,7 +16,8 @@ fails on any difference it finds (tui/rich-terminal/frame-shadow.f). With
 normal mode (tui/check-mode.f), and the run fails when they were not on
 after all. With --safe-mode it boots in safe mode, and fails when the guest
 did not report it. Without it, the run fails when the guest reports safe
-mode on, since its numbers would then be safe mode's.
+mode on, since its numbers would then be safe mode's. The run also fails
+when the app shell's stack checks found a difference (tui/app-shell.f).
 """
 from __future__ import annotations
 
@@ -411,6 +412,14 @@ def worker(args):
         write_json(artifact / "check-mode.json", check_mode)
         # What the occasional full refresh checked while the run typed.
         write_json(artifact / "full-refresh.json", journey_api.full_refresh_record(client))
+        # The app shell's stack checks (tui/app-shell.f): a difference they
+        # found fails the run, as it fails a journey.
+        stacks = journey_api.shell_stack_record(client)
+        write_json(artifact / "shell-stacks.json", stacks)
+        stack_failure = journey_api.shell_stack_failure(stacks)
+        if stack_failure is not None:
+            outcome = "shell_stack_fault"
+            raise RuntimeError(stack_failure)
         if args.every_frame_checks and not check_mode.get("every_frame"):
             outcome = "every_frame_checks_off"
             raise RuntimeError(

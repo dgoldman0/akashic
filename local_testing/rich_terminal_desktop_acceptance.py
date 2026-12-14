@@ -510,6 +510,13 @@ _GUEST_DIAGNOSTIC_WORDS = (
     "_AHMO-HIT-ROW",
     "_AHMO-HIT-COL",
     "_DLG-HIT-C",
+    # The app shell's stack checks: how many found a difference, and the
+    # first one's phase and its change on each stack (tui/app-shell.f).
+    "ASHELL-STACK-FAULTS",
+    "ASHELL-STACK-PHASE-A",
+    "ASHELL-STACK-PHASE-U",
+    "ASHELL-STACK-DATA",
+    "ASHELL-STACK-RETURN",
 )
 
 def _QUOTA_FIELDS(prefix: str, first: int) -> dict[str, int]:
@@ -4608,6 +4615,10 @@ def _guest_failure_message(
         diagnostic = f"\ndiagnostic: {diagnostic_path}"
     except Exception as exc:
         diagnostic = f"\ndiagnostic capture failed: {exc}"
+    try:
+        diagnostic += _shell_stack_note(client)
+    except Exception:  # noqa: BLE001 - the note never masks the failure
+        pass
     return (
         "guest failed before physical Desktop acceptance:\n"
         f"{failure}{diagnostic}"
@@ -12186,6 +12197,21 @@ SAFE_MODE_NOTICES = {
 DAMAGE_VARIABLES = ("CHK-DAMAGE-A", "CHK-DAMAGE-U", "CHK-DAMAGE-COUNT")
 # A structure's name is a short phrase; a longer one is not read.
 DAMAGE_NAME_MAX = 256
+# The app shell checks core 0's two stacks at the start of every pass of its
+# loop and after each phase (tui/app-shell.f, section 11b).  Its record: how
+# many checks found a difference, and the first one's phase and its change on
+# each stack in cells, more than zero when cells were left and less when they
+# were taken.  Any difference fails a journey.
+SHELL_STACK_FAULTS = "ASHELL-STACK-FAULTS"
+SHELL_STACK_VARIABLES = (
+    SHELL_STACK_FAULTS,
+    "ASHELL-STACK-PHASE-A",
+    "ASHELL-STACK-PHASE-U",
+    "ASHELL-STACK-DATA",
+    "ASHELL-STACK-RETURN",
+)
+# A phase's name is a short phrase; a longer one is not read.
+SHELL_STACK_PHASE_MAX = 256
 
 
 def _guest_text(client, address: int, length: int) -> str:
@@ -12233,6 +12259,110 @@ def check_mode_record(client) -> dict:
         "damage": damage,
         "damage_count": values["CHK-DAMAGE-COUNT"],
     }
+
+
+def _signed_cell(value: int) -> int:
+    return value - (1 << 64) if value >= 1 << 63 else value
+
+
+def shell_stack_record(client) -> dict:
+    """The app shell's record of its stack checks: how many found a
+    difference, and the first one's phase and its change on each stack."""
+
+    values = {}
+    try:
+        words = client.request("forth", names=list(SHELL_STACK_VARIABLES)).get("words", {})
+        for name in SHELL_STACK_VARIABLES:
+            word = words.get(name)
+            if not isinstance(word, dict) or "data_address" not in word:
+                return {"unavailable": True, "error": f"{name} not found"}
+            values[name] = _read_guest_cells(
+                client, address=int(word["data_address"]), count=1
+            )[0]
+        phase = None
+        address, length = values["ASHELL-STACK-PHASE-A"], values["ASHELL-STACK-PHASE-U"]
+        if address and 0 < length <= SHELL_STACK_PHASE_MAX:
+            phase = _guest_text(client, address, length)
+    except Exception as exc:  # noqa: BLE001 - reported as unavailable, which fails
+        return {"unavailable": True, "error": f"{type(exc).__name__}: {exc}"}
+    return {
+        "faults": values[SHELL_STACK_FAULTS],
+        "phase": phase,
+        "data_cells": _signed_cell(values["ASHELL-STACK-DATA"]),
+        "return_cells": _signed_cell(values["ASHELL-STACK-RETURN"]),
+    }
+
+
+def _stack_change(cells: int, stack: str) -> str | None:
+    if cells > 0:
+        return f"left {cells} cell{'s' if cells != 1 else ''} on the {stack} stack"
+    if cells < 0:
+        return f"took {-cells} cell{'s' if cells != -1 else ''} from the {stack} stack"
+    return None
+
+
+def shell_stack_failure(record: dict) -> str | None:
+    """Why a journey fails by the app shell's stack checks, or None when no
+    check found a difference.  A record that could not be read fails too,
+    since the checks then cannot be shown to have passed."""
+
+    if record.get("unavailable"):
+        return (
+            "the app shell's stack record could not be read: "
+            f"{record.get('error', 'unknown error')}"
+        )
+    faults = record["faults"]
+    if not faults:
+        return None
+    changes = [
+        change
+        for change in (
+            _stack_change(record["data_cells"], "data"),
+            _stack_change(record["return_cells"], "return"),
+        )
+        if change is not None
+    ]
+    return (
+        f"the app shell's stack checks found {faults} "
+        f"difference{'s' if faults != 1 else ''}; the first: "
+        f"{record['phase'] or 'a phase'} {' and '.join(changes)}"
+    )
+
+
+def _shell_stack_note(client) -> str:
+    """The stack checks' finding, as a line for another failure's message,
+    or nothing when they found none or the record cannot be read."""
+
+    failure = shell_stack_failure(shell_stack_record(client))
+    if failure is None or failure.startswith("the app shell's stack record"):
+        return ""
+    return f"\n{failure}"
+
+
+class _ShellStackWatch:
+    """Fails the journey at the first frame after an app shell stack check
+    found a difference.  It finds the count's cell once, when the first
+    frame arrives, since the shell is loaded by then, and reads that one
+    cell at each new frame after."""
+
+    def __init__(self) -> None:
+        self._address: int | None = None
+
+    def check(self, client) -> None:
+        if self._address is None:
+            words = client.request("forth", names=[SHELL_STACK_FAULTS]).get("words", {})
+            word = words.get(SHELL_STACK_FAULTS)
+            if not isinstance(word, dict) or "data_address" not in word:
+                raise PhysicalDesktopAcceptanceError(
+                    f"the guest has no {SHELL_STACK_FAULTS}, the app shell's "
+                    "record of its stack checks"
+                )
+            self._address = int(word["data_address"])
+        if _read_guest_cells(client, address=self._address, count=1)[0]:
+            raise PhysicalDesktopAcceptanceError(
+                shell_stack_failure(shell_stack_record(client))
+                or "the app shell's stack checks found a difference"
+            )
 
 
 # The occasional full refresh: its times, how many of its checks compared,
@@ -12351,6 +12481,7 @@ def _write_final_guest_diagnostics(artifact_root: Path, client) -> dict:
             "delta_refusals": _delta_refusal_record(client),
             "shadow_check": shadow_check_record(client),
             "check_mode": check_mode_record(client),
+            "shell_stacks": shell_stack_record(client),
             "full_refresh": full_refresh_record(client),
             # Each full core's state, semantic steps and turns, as the
             # server's status reports them: on several cores, the work Desk
@@ -12716,6 +12847,9 @@ def run_physical_desktop_acceptance(
         offers_seen = 0
         last_seen_offer_id = 0
         diagnostic_state: AcceptanceDiagnosticState | None = None
+        # Every journey on this runner fails at the first frame after one of
+        # the app shell's stack checks found a difference.
+        stack_watch = _ShellStackWatch()
         chrome_text = CELL_FALLBACK_MODE
         chrome_background = (96, 28, 28)
         chrome_foreground = (255, 238, 238)
@@ -12947,6 +13081,7 @@ def run_physical_desktop_acceptance(
             )
             if new_offer:
                 assert frame_offer is not None
+                stack_watch.check(client)
                 offers_seen += 1
                 last_seen_offer_id = frame_offer.offer_id
                 trace.mark(
@@ -13487,6 +13622,13 @@ def run_physical_desktop_acceptance(
                 )
                 if shadow_failure is not None:
                     raise PhysicalDesktopAcceptanceError(shadow_failure)
+                stack_failure = shell_stack_failure(
+                    diagnostics.get("shell_stacks")
+                    or {"unavailable": True,
+                        "error": diagnostics.get("error", "not read")}
+                )
+                if stack_failure is not None:
+                    raise PhysicalDesktopAcceptanceError(stack_failure)
                 # The evidence boundary is complete.  Keep the post-pass window
                 # visible for inspection, but make it view-only so late host
                 # events cannot mutate the guest outside the recorded journey.

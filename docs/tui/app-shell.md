@@ -562,7 +562,12 @@ stacks afresh.
 The report lasts until the machine restarts. `ASHELL-STACK-FAULTS` counts
 every check that found a difference, and `ASHELL-STACK-PHASE`,
 `ASHELL-STACK-DATA` and `ASHELL-STACK-RETURN` keep the first difference as
-its check found it.
+its check found it. The journey harness reads that record over its
+debugging access at each new frame and before a journey passes, and fails
+the journey on any difference. Every journey that `akashic_tui.py accept`
+drives does so, the Desktop's, Desk's with one applet and the Everyday
+journey, through Fantasy Engine's command as well
+([rich_terminal_desktop_acceptance.py](../../local_testing/rich_terminal_desktop_acceptance.py)).
 
 The checks have no switch. That is an exception to the rule that strict and
 diagnostic checks default off, as every-frame mode's do

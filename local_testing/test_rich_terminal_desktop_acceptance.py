@@ -10154,3 +10154,127 @@ def test_the_adapter_storage_record_reads_the_cells_of_the_adapters_abi() -> Non
     magic = acceptance_runner._ADAPTER_MAGIC
     assert f"0x{magic:016X} CONSTANT _RUHA-MAGIC" in source
     assert "_RUHA-DIAG-GROWTHS" in acceptance_runner._GUEST_DIAGNOSTIC_WORDS
+
+
+# The app shell's stack checks (tui/app-shell.f, section 11b) keep a record
+# of the first difference they found; every journey on the shared runner
+# reads it at each new frame and before it passes, and fails on any.
+class _ShellStackClient:
+    """A guest whose shell record holds FAULTS, the phase "the paint" and
+    the changes DATA and RETURN, in cells."""
+
+    PHASE = b"the paint"
+
+    def __init__(self, faults=0, data=0, ret=0, *, missing=False):
+        self.cells = {
+            0x1000: faults & UINT64_MAX,
+            0x1008: 0x2000 if faults else 0,
+            0x1010: len(self.PHASE) if faults else 0,
+            0x1018: data & UINT64_MAX,
+            0x1020: ret & UINT64_MAX,
+            0x2000: int.from_bytes(self.PHASE[:8], "little"),
+            0x2008: int.from_bytes(self.PHASE[8:].ljust(8, b"\0"), "little"),
+        }
+        self.addresses = dict(zip(acceptance_runner.SHELL_STACK_VARIABLES,
+                                  (0x1000, 0x1008, 0x1010, 0x1018, 0x1020)))
+        self.missing = missing
+        self.calls = []
+
+    def request(self, method, **params):
+        self.calls.append(method)
+        if method == "forth":
+            if self.missing:
+                return {"words": {}}
+            return {"words": {
+                name: {"data_address": self.addresses[name],
+                       "value": self.cells[self.addresses[name]]}
+                for name in params["names"] if name in self.addresses
+            }}
+        if method == "peek":
+            return {"address": params["address"], "cell_size": 8, "values": [
+                self.cells.get(params["address"] + 8 * index, 0)
+                for index in range(params["count"])
+            ]}
+        raise AssertionError(method)
+
+
+def test_shell_stack_record_reads_the_count_phase_and_signed_changes() -> None:
+    record = acceptance_runner.shell_stack_record(_ShellStackClient(3, -1, 2))
+    assert record == {"faults": 3, "phase": "the paint", "data_cells": -1,
+                      "return_cells": 2}
+    clean = acceptance_runner.shell_stack_record(_ShellStackClient())
+    assert clean == {"faults": 0, "phase": None, "data_cells": 0, "return_cells": 0}
+    missing = acceptance_runner.shell_stack_record(_ShellStackClient(missing=True))
+    assert missing["unavailable"] is True
+
+
+def test_shell_stack_failure_names_the_phase_and_each_change() -> None:
+    failure = acceptance_runner.shell_stack_failure
+    assert failure({"faults": 0, "phase": None, "data_cells": 0, "return_cells": 0}) is None
+    assert failure({"faults": 37, "phase": "the paint", "data_cells": 411,
+                    "return_cells": 0}) == (
+        "the app shell's stack checks found 37 differences; the first: the paint "
+        "left 411 cells on the data stack"
+    )
+    assert failure({"faults": 1, "phase": "the tick", "data_cells": -1,
+                    "return_cells": 0}) == (
+        "the app shell's stack checks found 1 difference; the first: the tick "
+        "took 1 cell from the data stack"
+    )
+    assert failure({"faults": 1, "phase": "input", "data_cells": 0,
+                    "return_cells": -2}).endswith(
+        "input took 2 cells from the return stack"
+    )
+    # A record that cannot be read fails: the checks cannot be shown to pass.
+    assert failure({"unavailable": True, "error": "gone"}) == (
+        "the app shell's stack record could not be read: gone"
+    )
+
+
+def test_the_journey_watch_fails_at_the_first_frame_after_a_difference() -> None:
+    watch = acceptance_runner._ShellStackWatch()
+    clean = _ShellStackClient()
+    watch.check(clean)
+    watch.check(clean)
+    # The count's cell is found once, then read alone at each frame.
+    assert clean.calls == ["forth", "peek", "peek"]
+    with pytest.raises(acceptance_runner.PhysicalDesktopAcceptanceError,
+                       match="the paint left 411 cells on the data stack"):
+        acceptance_runner._ShellStackWatch().check(_ShellStackClient(1, 411))
+    with pytest.raises(acceptance_runner.PhysicalDesktopAcceptanceError,
+                       match="has no ASHELL-STACK-FAULTS"):
+        acceptance_runner._ShellStackWatch().check(_ShellStackClient(missing=True))
+
+
+def test_a_guest_failure_names_a_stack_fault_the_shell_closed_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(acceptance_runner, "_write_guest_failure_diagnostics",
+                        lambda client, root, failure: root / "guest-failure.json")
+    message = acceptance_runner._guest_failure_message(
+        _ShellStackClient(1, -1), tmp_path, "[akashic] desktop exception -3212"
+    )
+    assert "desktop exception -3212" in message
+    assert message.endswith("the paint took 1 cell from the data stack")
+    quiet = acceptance_runner._guest_failure_message(
+        _ShellStackClient(), tmp_path, "[akashic] desktop exception -3203"
+    )
+    assert "stack" not in quiet
+
+
+def test_every_journey_on_the_shared_runner_reads_the_stack_record() -> None:
+    """The runner every accept profile drives, the canonical, applet and
+    Everyday journeys and those through the command alike, checks the record
+    at each new frame and before it passes, and the final diagnostics keep
+    it."""
+
+    runner = inspect.getsource(acceptance_runner.run_physical_desktop_acceptance)
+    assert "stack_watch = _ShellStackWatch()" in runner
+    assert "stack_watch.check(client)" in runner
+    assert "shell_stack_failure(" in runner
+    assert 'diagnostics.get("shell_stacks")' in runner
+    final = inspect.getsource(acceptance_runner._write_final_guest_diagnostics)
+    assert '"shell_stacks": shell_stack_record(client)' in final
+    assert set(acceptance_runner.SHELL_STACK_VARIABLES) <= set(
+        acceptance_runner._GUEST_DIAGNOSTIC_WORDS
+    )
