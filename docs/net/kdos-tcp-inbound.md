@@ -57,7 +57,10 @@ what waits in its backlog; the HTTP listener over it ends its connections
 first.
 
 A connection the machine closes first waits out TCP's quiet time in KDOS
-(`TCP-2MSL`, 60 s) before its TCB is reused, and KDOS holds a fixed pool of
-TCBs (`/TCP-MAX-CONN`, 16 by default). A server that closes every
-connection after one response, as the HTTP listener does, can therefore
-answer about that many connections in any minute.
+(`TCP-2MSL`, 60 s) before its TCB is reused. KDOS sizes its pool of TCBs
+once, as networking loads at boot (`NET-TABLES-INIT`): a quarter of the free
+extended memory at 238,520 bytes for each connection's TCB, TLS context, TLS
+receive workspace and two sockets, and at most 256, which a machine of
+384 MiB reaches by that arithmetic. A server that closes every connection
+after one response, as the HTTP listener does, can therefore answer about as
+many connections in any minute as the pool holds.

@@ -80,10 +80,16 @@ one was the slice's own and never shipped.
 
 Every response closes its connection, so each request takes a connection of
 its own.  KDOS keeps a connection the machine closed first in TIME-WAIT for
-`TCP-2MSL`, 60 s, in a pool of `/TCP-MAX-CONN` TCBs, 16 by default, which
-bounds the listener to about that many requests a minute.  A page with many
-files would meet it; keep-alive in the connection owner, or closing after
-the client does, would lift it.  Nothing in the Desk-level open path, with a
+`TCP-2MSL`, 60 s, and sizes its pool of TCBs once at boot
+(`NET-TABLES-INIT`): a quarter of the free extended memory at 238,520 bytes
+a connection, at most 256, which a machine of 384 MiB reaches by that
+arithmetic.  The listener can therefore answer about 256 requests a minute,
+about four a second, on a shipped machine.  One person reading the site
+stays far below that; a crawler or many visitors would reach it.
+Persistent connections in the connection owner, letting the client close
+first, or a TCB pool that grows with need would lift it.  The figure of 16 that P6.8's commit message
+gives is the value `/TCP-MAX-CONN` holds before `NET-TABLES-INIT` sizes the
+pool.  Nothing in the Desk-level open path, with a
 port set and a lending row naming a component, is exercised by a check yet:
 the TCP vertical runs Desk's web host module, not Desk.  P6.9's journey,
 with Part 4's forwarded port, is where that path runs end to end.
@@ -108,7 +114,8 @@ pytest in slot 2.
 The router's entries grow from 80 to 88 bytes for their flags, which moves
 the SR2 pressure gate's pinned geometry and `docs/tui/applets/streams/
 sr2-runtime-shape.md`.  The refactor inventory gains the five modules and
-fifteen requires (804 modules, 3,013 edges), and Desk's service namespace
+fifteen requires (804 modules and 3,018 edges on main b731ac597, where the
+slice landed), and Desk's service namespace
 and the functional ledger gain `org.akashic.web.listener`.  The checker
 counts 193 definitions more, every one inferred, after the listener's
 acceptor and free slots and the TCP transport's operation input were

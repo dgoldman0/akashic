@@ -85,7 +85,8 @@ a case that writes nothing, and a destination one byte short of a document
 answers capacity with the document's exact size.
 
 The refactor inventory gains the two writers and their nine requires: 798
-modules and 2,993 edges.  The language checker counts 163 definitions more,
+modules and 2,993 edges on the slice's first base, 799 and 3,003 on main
+b731ac597, where it landed.  The language checker counts 163 definitions more,
 every one inferred and matching its comment, and no count of its findings
 moves.
 
