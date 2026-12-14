@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 import akashic_tui
+from toolchain.image import enroll as enroll_module
 from akashic_tui import (
     COLD_SOURCE_CHUNK_TEMPLATE,
     COLD_SOURCE_CODEC_STORED,
@@ -175,16 +176,27 @@ def _changed_boot_volume(image: Path, target: Path, name: str, change) -> Path:
 
 
 def test_a_token_system_volume_holds_token_files_alone_and_boots(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool_dir = _tools()
     modules = dependency_order((MP64FS_VFS_PLATFORM_MODULE, *PROFILES[PROFILE].roots))
     before_mount = set(dependency_order((akashic_tui.SYSTEM_VOLUME_MODULE,)))
+    enrolled = []
+    real_enroll = enroll_module.enroll
+
+    def counted_enroll(description, **options):
+        enrolled.append(options.get("user_volume"))
+        return real_enroll(description, **options)
+
+    monkeypatch.setattr(enroll_module, "enroll", counted_enroll)
     gc.collect()
     image = build_image(
         PROFILE, tmp_path / "desktop.img", backend="simulator",
         system_volume=True, token_modules=True,
     )
+    # One enrollment boot serves the build: the files it added to its boot
+    # volume go onto the image's boot volume and the recorded one alike.
+    assert enrolled == [None]
     # The build boots the image to record it, and its Practice to enroll it,
     # and collects each boot once it has what it needs: no runtime is left,
     # live or as garbage, holding a copy of every disk image.

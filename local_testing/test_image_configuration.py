@@ -648,8 +648,26 @@ import = "vfs://samples/days/day.md"
 """
 
 
+def test_a_volume_copy_writes_only_the_blocks_that_hold_data(tmp_path):
+    """The copy of the user volume a build hands the boot that records its
+    token forms holds the volume's bytes, readable by the user's account
+    alone, and leaves its zero blocks holes, as the volume's free space is."""
+
+    source = tmp_path / "volume.img"
+    data = bytes(range(256)) * 16
+    with open(source, "wb") as volume:
+        volume.write(data)
+        volume.seek(4 << 20)
+        volume.write(data)
+        volume.truncate(8 << 20)
+    copy = build_module._copy_private(source, tmp_path / "copy.img")
+    assert copy.read_bytes() == source.read_bytes()
+    assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+    assert copy.stat().st_blocks * 512 < 1 << 20
+
+
 @pytest.mark.skipif(not PINNED, reason="needs the pinned e2fsprogs in AKASHIC_E2FSPROGS_TOOL_DIR")
-def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
+def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys, monkeypatch):
     documents = tmp_path / "documents"
     documents.mkdir()
     (documents / "note.txt").write_bytes(b"a note\n")
@@ -671,7 +689,18 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     built_from = tmp_path / "built-from.json"
     built_from.write_text(json.dumps({"components": {"akashic": "0" * 40}}))
     image = tmp_path / "machine" / "machine.img"
+    # The build enrolls the Practice once, on the user volume it ships; the
+    # boot that records the token forms boots a copy of that volume.
+    enrolled = []
+    real_enroll = enroll_module.enroll
+
+    def counted_enroll(description, **options):
+        enrolled.append(options.get("user_volume"))
+        return real_enroll(description, **options)
+
+    monkeypatch.setattr(enroll_module, "enroll", counted_enroll)
     assert main(["build", str(path), str(image), "--built-from", str(built_from)]) == 0
+    assert enrolled == [user_image_path(image)]
     # The new user volume holds the configuration's Practice, which the
     # guest enrolled, its script among the rest; a rebuild that keeps the
     # volume finds it current, and one whose description changed brings it
@@ -704,6 +733,9 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     )
     assert main(["build", str(path), str(image)]) == 0
     assert "  Practice: current on the user volume" in capsys.readouterr().out
+    # A rebuild that keeps the volume records with a copy of it as it was and
+    # brings the volume itself to the description: one enrollment boot.
+    assert enrolled == [user_image_path(image)] * 2
     path.write_text(path.read_text() + '[[practice.lend]]\nservice = "s"\ncomponent = "c"\n')
     assert main(["build", str(path), str(image)]) == 0
     assert "  Practice: updated on the user volume\n" in capsys.readouterr().out

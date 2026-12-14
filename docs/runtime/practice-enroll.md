@@ -42,6 +42,14 @@ build reads.
   and the build carries each file and folder that boot added into the
   image's boot volume as it is, a bound place's folder among them.
 
+A build that records its modules' token forms, as the shipping form does,
+enrolls once, before it records: the boot that records the token forms boots
+a copy of the user volume the image ships, or carries the files the boot
+volume's enrollment added, and enrolls nothing of its own. Its token forms do
+not depend on the Practice, but a boot script that reads it, as one that
+seeds an applet's records does, finds it there. A kept user volume is copied
+as it is and brought to the description afterwards.
+
 A refusal fails the build with the guest's reason, and a fresh user volume
 whose enrollment failed is removed, so the next build makes it again. The
 build writes none of the records' bytes. The simulator's entropy source is a

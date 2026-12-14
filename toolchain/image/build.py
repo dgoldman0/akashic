@@ -93,6 +93,18 @@ RECORDING_ROWS = 84
 SEMANTIC_BACKENDS = ("simulator", "hybrid")
 
 
+@dataclass(frozen=True)
+class EnrolledHome:
+    """A Practice a build has enrolled, which the build that records its
+    token forms boots instead of enrolling one of its own: the user volume
+    that holds it, or the files its enrollment added to a boot volume, each
+    by its path from the root with a file's bytes, or None for a folder, and
+    its MP64FS type and flags (enroll.py)."""
+
+    user_volume: Path | None = None
+    boot_files: Mapping[str, tuple[bytes | None, int, int]] | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class ImageSpec:
     """What build() makes an image from: the REQUIRE roots, the resources
@@ -1626,6 +1638,27 @@ def _private_file(path: Path) -> Path:
     return path
 
 
+# The blocks a volume's copy reads and writes, or leaves a hole for
+# (_copy_private).
+_COPY_BLOCK_BYTES = 64 << 10
+
+
+def _copy_private(source: Path, target: Path) -> Path:
+    """Copy the volume image SOURCE to TARGET, which only the user's own
+    account can read or write.  A block of zero bytes stays a hole, as the
+    volume's own free space is, so the copy writes only the blocks that hold
+    data."""
+
+    with open(source, "rb") as reader, open(_private_file(target), "wb") as writer:
+        while block := reader.read(_COPY_BLOCK_BYTES):
+            if block.count(0) == len(block):
+                writer.seek(len(block), os.SEEK_CUR)
+            else:
+                writer.write(block)
+        writer.truncate()
+    return target
+
+
 def _write_ext4_image(
     target: Path,
     spec: dict,
@@ -2216,6 +2249,7 @@ def build(
     load_later: bool = False,
     user_folders: Mapping[str, bytes] | None = None,
     system_folders: Mapping[str, bytes] | None = None,
+    enrolled: EnrolledHome | None = None,
 ) -> Path:
     """Build SPEC's boot image at TARGET and the images of its other disks
     beside it, for BACKEND.  NAME names the image in errors and the report.
@@ -2275,7 +2309,12 @@ def build(
     place when it makes the volume, or brings a kept volume's Practice to
     the description, and otherwise the boot volume's root.  The guest's
     refusal fails the build, and a new user volume whose enrollment failed
-    is removed.
+    is removed.  A build with TOKEN_MODULES enrolls its Practice once,
+    before it records: the build that records boots a copy of the user
+    volume the image ships, or carries the files the enrollment added to
+    the boot volume, as ENROLLED hands them to it, and enrolls nothing of
+    its own.  A kept user volume is handed over as it is and brought to the
+    description afterwards.
 
     Every file the build writes can be read and written by the user's own
     account alone.  SESSION_MANIFEST writes beside the images what a server
@@ -2298,42 +2337,14 @@ def build(
             "keeping module source beside token files needs a system volume "
             "of token modules"
         )
-    token_files: dict[str, bytes] | None = None
-    if token_modules:
-        with tempfile.TemporaryDirectory(prefix="akashic-token-record-") as scratch:
-            with contextlib.redirect_stdout(sys.stderr):
-                recorded = build(
-                    spec,
-                    Path(scratch) / "source.img",
-                    name=name,
-                    backend="simulator",
-                    samples_for=samples_for,
-                    adjust_autoexec=adjust_autoexec,
-                    settings_safe_mode=settings_safe_mode,
-                    settings_values=settings_values,
-                    system_volume=system_volume,
-                    user_volume=user_volume,
-                    user_volume_mib=user_volume_mib,
-                    network=network,
-                    load_later=True,
-                    user_folders=user_folders,
-                    system_folders=system_folders,
-                )
-            token_files = _record_token_files(recorded, spec)
-            collect_finished_boot()
-        if not token_files:
-            raise RuntimeError("The recording boot loaded no source file")
     # KDOS as the image holds it.  The BIOS loads it first, so it is part of
     # the identity of the system the image boots, which every token file's
     # header states.
     kdos_boot_file = _strip_forth_noncode_lines(
         (MEGAPAD_ROOT / "kdos.f").read_text(encoding="utf-8")
     ).encode("utf-8")
+    token_files: dict[str, bytes] | None = None
     boot_id = 0
-    if token_files:
-        from shared.boot_identity import boot_identity
-
-        boot_id = boot_identity(kdos_boot_file)
     token_bytes = [0, 0, 0]  # files, source bytes, token bytes
 
     def tokens_for(name: str, content: bytes) -> bytes:
@@ -2440,6 +2451,91 @@ def build(
     if user_volume:
         samples = {}
     large_sample = profile.include_large_sample and not user_volume
+    # The Practice the image's home holds.  A build that records its token
+    # forms enrolls it once, here, and hands it to the build that records,
+    # which boots a copy: a fresh user volume made and enrolled in place, a
+    # kept one as it is (brought to the description at the end, as a build
+    # without token forms brings it), or the files a boot volume's
+    # enrollment added.
+    practice_outcome = None
+    practice_scripts = ""
+    if profile.practice is not None:
+        from .enroll import realize_modules
+        from .scripts import held
+
+        realize = realize_modules((*modules, *later_modules))
+        scripts = held((*modules, *later_modules))
+    target = Path(target).resolve()
+    user_path = user_image_path(target)
+    kept_user = user_volume and user_path.exists() and not fresh_user_volume
+    user = None
+    user_enrolled = False
+    boot_files = enrolled.boot_files if enrolled is not None else None
+    if user_volume and enrolled is not None and enrolled.user_volume is not None:
+        _private_folder(target.parent)
+        _copy_private(enrolled.user_volume, user_path)
+        kept_user = False
+        user_enrolled = True
+    handed = enrolled
+    if token_modules and enrolled is None and profile.practice is not None:
+        from .enroll import enroll
+
+        if not user_volume:
+            practice_outcome, boot_files, practice_scripts = enroll(
+                profile.practice, system_volume=system_volume, realize=realize,
+                scripts=scripts,
+            )
+            handed = EnrolledHome(boot_files=boot_files)
+        elif kept_user:
+            handed = EnrolledHome(user_volume=user_path)
+        else:
+            _private_folder(target.parent)
+            user = _build_user_image(
+                user_path,
+                user_volume_mib << 20,
+                system_volume_toolchain,
+                documents=user_documents,
+                folders=user_folders,
+            )
+            try:
+                practice_outcome, _, practice_scripts = enroll(
+                    profile.practice, user_volume=user_path,
+                    system_volume=system_volume, realize=realize, scripts=scripts,
+                )
+            except BaseException:
+                user_path.unlink(missing_ok=True)
+                raise
+            user_enrolled = True
+            handed = EnrolledHome(user_volume=user_path)
+    if token_modules:
+        with tempfile.TemporaryDirectory(prefix="akashic-token-record-") as scratch:
+            with contextlib.redirect_stdout(sys.stderr):
+                recorded = build(
+                    spec,
+                    Path(scratch) / "source.img",
+                    name=name,
+                    backend="simulator",
+                    samples_for=samples_for,
+                    adjust_autoexec=adjust_autoexec,
+                    settings_safe_mode=settings_safe_mode,
+                    settings_values=settings_values,
+                    system_volume=system_volume,
+                    user_volume=user_volume,
+                    user_volume_mib=user_volume_mib,
+                    network=network,
+                    load_later=True,
+                    user_folders=user_folders,
+                    system_folders=system_folders,
+                    enrolled=handed,
+                )
+            token_files = _record_token_files(recorded, spec)
+            collect_finished_boot()
+        if not token_files:
+            raise RuntimeError("The recording boot loaded no source file")
+    if token_files:
+        from shared.boot_identity import boot_identity
+
+        boot_id = boot_identity(kdos_boot_file)
     requires_networking = (
         profile.megapad_networking or _requires_megapad_networking(modules)
     )
@@ -2785,22 +2881,15 @@ def build(
     # Practice here: the enrollment boot writes the records onto a boot
     # volume of its own, and each file and folder it added comes onto this
     # one, parents before what they hold.
-    practice_outcome = None
-    practice_scripts = ""
-    if profile.practice is not None:
-        from .enroll import realize_modules
-        from .scripts import held
-
-        realize = realize_modules((*modules, *later_modules))
-        scripts = held((*modules, *later_modules))
     if profile.practice is not None and not user_volume:
-        from .enroll import enroll
+        if boot_files is None:
+            from .enroll import enroll
 
-        practice_outcome, enrolled, practice_scripts = enroll(
-            profile.practice, system_volume=system_volume, realize=realize,
-            scripts=scripts,
-        )
-        for file_name, (content, file_type, file_flags) in enrolled.items():
+            practice_outcome, boot_files, practice_scripts = enroll(
+                profile.practice, system_volume=system_volume, realize=realize,
+                scripts=scripts,
+            )
+        for file_name, (content, file_type, file_flags) in boot_files.items():
             folder, _slash, leaf = file_name.rpartition("/")
             if not folder and fs.find_file(file_name) is not None:
                 raise RuntimeError(
@@ -2839,25 +2928,22 @@ def build(
     if system is None:
         system_image_path(target).unlink(missing_ok=True)
     # The user volume holds the user's own documents and records, so a build
-    # keeps one that is there unless asked for a fresh one.
-    user_path = user_image_path(target)
-    kept_user = user_volume and user_path.exists() and not fresh_user_volume
-    user = (
-        _build_user_image(
+    # keeps one that is there unless asked for a fresh one.  One made and
+    # enrolled before the token forms were recorded, or copied from the home
+    # ENROLLED hands this build, is in place already.
+    if user_volume and not kept_user and not user_enrolled:
+        user = _build_user_image(
             user_path,
             user_volume_mib << 20,
             system_volume_toolchain,
             documents=user_documents,
             folders=user_folders,
         )
-        if user_volume and not kept_user
-        else None
-    )
     if not user_volume and fresh_user_volume:
         user_path.unlink(missing_ok=True)
     # A home on the user volume gets its Practice when the build makes the
     # volume, and a volume the build keeps is brought to the description.
-    if user_volume and profile.practice is not None:
+    if user_volume and profile.practice is not None and not user_enrolled:
         from .enroll import enroll
 
         try:
