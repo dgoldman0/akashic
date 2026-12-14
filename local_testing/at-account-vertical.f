@@ -33,6 +33,10 @@ VARIABLE _acv-depth
 VARIABLE _acv-now
 
 CREATE _acv-account-store ATACCT-SIZE 7 + ALLOT
+\ A borrower's exchange, which the account lends its session to.
+CREATE _acv-lent-store AT-XRPC-EXCHANGE-SIZE 7 + ALLOT
+CREATE _acv-lent-req AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN ALLOT
+CREATE _acv-lent-body 1024 ALLOT
 CREATE _acv-service-store XIO-SERVICE-SIZE 7 + ALLOT
 CREATE _acv-port-store NET-IO-PORT-SIZE 7 + ALLOT
 \ The account's vault has a RAM volume of its own: every sign-in seals
@@ -572,6 +576,27 @@ VARIABLE _acv-answer-u
 \ After it lapses the refresh token renews it first, a stage per durable
 \ step: the claim, the token lent and sent, the rotated grant committed,
 \ and getSession over the new token.
+: _acv-lent  ( -- exchange )  _acv-lent-store 7 + -8 AND ;
+: _acv-lent-state  ( -- state )  _acv-lent AT-XRPC-EXCHANGE-STATE@ DROP ;
+
+\ Signed in, the account lends its session to a borrower's exchange,
+\ which is bound to it until given back; lending it again changes
+\ nothing.  It is lent again, and kept, for the refused renewal below.
+: _ACV-LEND  ( -- )
+    _acv-lent-req AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN _acv-lent-body 1024
+        _acv-lent AT-XRPC-EXCHANGE-INIT
+        AT-XRPC-EXCHANGE-S-OK _acv-status
+    _acv-lent _acv-account ATACCT-LEND ATACCT-S-OK _acv-status
+    _acv-lent-state AT-XRPC-EXCHANGE-STATE-BOUND = _acv-assert
+    _acv-lent _acv-account ATACCT-LEND ATACCT-S-OK _acv-status
+    _acv-account _AC-LENT-N 1 = _acv-assert
+    _acv-lent _acv-account ATACCT-RETURN ATACCT-S-OK _acv-status
+    _acv-lent-state AT-XRPC-EXCHANGE-STATE-IDLE = _acv-assert
+    _acv-account _AC-LENT-N 0= _acv-assert
+    _acv-lent _acv-account ATACCT-RETURN ATACCT-S-INVALID _acv-status
+    _acv-lent _acv-account ATACCT-LEND ATACCT-S-OK _acv-status
+    _acv-stack ;
+
 : _ACV-RENEW-CLAIM  ( -- )
     _acv-now @ 901000 + _acv-now !
     _acv-now @ _acv-account ATACCT-CHECK ATACCT-S-OK _acv-status
@@ -616,6 +641,11 @@ VARIABLE _acv-answer-u
 
 : _ACV-REFUSED-OUT  ( -- )
     ATACCT-SIGNED-OUT _acv-run _acv-assert
+    \ The sign-out unbound the exchange lent the session before wiping it,
+    \ and a signed-out account has none to lend.
+    _acv-lent-state AT-XRPC-EXCHANGE-STATE-IDLE = _acv-assert
+    _acv-account _AC-LENT-N 0= _acv-assert
+    _acv-lent _acv-account ATACCT-LEND ATACCT-S-SIGNED-OUT _acv-status
     _acv-account ATACCT-REASON@ ATACCT-R-RENEWAL = _acv-assert
     _acv-account ATACCT-LINK$ NIP 0= _acv-assert
     0 _acv-token-mode !

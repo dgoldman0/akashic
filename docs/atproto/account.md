@@ -105,6 +105,28 @@ made revokes the key without asking it.
 token was already lent signs out, a claim not yet lent is aborted, and a
 check otherwise goes back to signed in.
 
+## Lending the session
+
+A signed-in account lends its session to an XRPC exchange another component
+owns, initialized and idle (`ATACCT-LEND ( exchange account -- status )`),
+as its own getSession exchange uses it: the exchange is bound to the
+account's vault, client configuration, profile and session, and leases its
+ports through the account's binding, so the borrower's requests carry the
+session's DPoP-bound token and reach the same network, while the
+credentials stay in the account. A post Streams sends is such a request.
+The account keeps the exchanges it lent, in a table that grows with them,
+until each is given back (`ATACCT-RETURN ( exchange account -- status )`),
+which unbinds it; an exchange the borrower already unbound is forgotten.
+Lending answers `SIGNED-OUT` when there is no session, `BUSY` while the
+account is not simply signed in, as while it renews the session, and
+`OFFLINE` while it holds no port binding; giving back answers `BUSY` while
+a request still holds the exchange.
+
+A sign-out, or a renewal that fails, unbinds each lent exchange before the
+session is wiped. The account's next ticks wait, one tick at a time, for an
+exchange a request still holds, so no lent exchange ever names a wiped
+session; `ATACCT-FINI` refuses with `BUSY` while one does.
+
 ## Across a restart
 
 Once getSession has confirmed a sign-in, the account writes a record in its
@@ -225,7 +247,10 @@ network, with the TLS adapter's port wired to a scripted server and
 deterministic proofs: a handle typed with an `@`, blanks and capitals, on a
 machine with no keyring until the sign-in asks for one; the nonce challenge
 on both PAR and token requests; three wrong pastes and the
-right one; a check, a renewal and a refused renewal; a denial; another
+right one; a check; the session lent to a borrower's exchange, lent again,
+given back and lent once more, which the refused renewal's sign-out
+unbinds before it wipes the session, after which there is none to lend;
+a renewal and a refused renewal; a denial; another
 account's grant; a DID as identifier; a handle that only DNS verifies, as
 bsky.app is, which signs in by handle with no HTTPS request for it, the
 name server scripted too; the record written once the sign-in

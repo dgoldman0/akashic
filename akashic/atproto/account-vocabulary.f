@@ -15,6 +15,7 @@ PROVIDED akashic-at-acct-vocab
 3 CONSTANT ATACCT-S-NOMEM
 4 CONSTANT ATACCT-S-OFFLINE      \ no I/O service or port binding lent
 5 CONSTANT ATACCT-S-ANSWER       \ that address is not this sign-in's
+6 CONSTANT ATACCT-S-SIGNED-OUT   \ no session to lend
 
 \ Phases.
 0 CONSTANT ATACCT-SIGNED-OUT

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Qualify the Bluesky account owner: a localhost OAuth client's sign-in,
-check, renewal and sign-out, a saved session opened again across a
+check, renewal and sign-out, its session lent to a borrower's exchange and
+let go before a sign-out wipes it, a saved session opened again across a
 restart, a handle that only DNS verifies, and signing out at the server,
 end to end over a scripted network."""
 
@@ -243,6 +244,7 @@ RUNTIME_STAGES = (
     ("sign-in-link", "_ACV-SIGN-IN-LINK", "AT ACCOUNT LINK READY"),
     ("answers", "_ACV-ANSWERS", "AT ACCOUNT SIGNED IN"),
     ("check-fresh", "_ACV-CHECK-FRESH", "AT ACCOUNT CHECKED"),
+    ("lend", "_ACV-LEND", "AT ACCOUNT SESSION LENT"),
     ("renew-claim", "_ACV-RENEW-CLAIM", "AT ACCOUNT RENEWAL CLAIMED"),
     ("renew-send", "_ACV-RENEW-SEND", "AT ACCOUNT RENEWAL SENT"),
     ("renew-commit", "_ACV-RENEW-COMMIT", "AT ACCOUNT RENEWAL COMMITTED"),

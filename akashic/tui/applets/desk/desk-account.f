@@ -417,6 +417,22 @@ VARIABLE _DAV-CHANGED
     ACS-CHOSEN _DESK-ACCOUNT @ ?DUP IF _DA.CHOSEN ! ELSE DROP THEN
     _DESK-SCREEN-CLOSE ;
 
+\ The account service's borrowers: the session lent to an exchange of
+\ theirs, given back, and the handle it is signed in as.  An account
+\ never opened in this run has no session to lend.
+: _DA-LEND  ( exchange -- status )
+    _DESK-ACCOUNT @ ?DUP 0= IF DROP ATACCT-S-SIGNED-OUT EXIT THEN
+    _DA.ACCOUNT ATACCT-LEND ;
+
+: _DA-RETURN  ( exchange -- status )
+    _DESK-ACCOUNT @ ?DUP 0= IF DROP ATACCT-S-INVALID EXIT THEN
+    _DA.ACCOUNT ATACCT-RETURN ;
+
+: _DA-HANDLE  ( -- a u )
+    _DESK-ACCOUNT @ ?DUP 0= IF 0 0 EXIT THEN
+    _DA.ACCOUNT DUP ATACCT-PHASE@ ATACCT-SIGNED-IN <> IF DROP 0 0 EXIT THEN
+    ATACCT-HANDLE$ ;
+
 : _DA-FINI  ( -- )
     _DESK-ACCOUNT-PROMPT? IF _DESK-PROMPT @ ?DUP IF _DA-PROMPT-END THEN THEN
     _DESK-ACCOUNT @ ?DUP IF _DA-FREE THEN
@@ -431,4 +447,7 @@ CREATE _DA-PART DACP-SIZE ALLOT
 ' _DA-SUBMIT     _DA-PART DACP-SUBMIT + !
 ' _DA-CANCEL     _DA-PART DACP-CANCEL + !
 ' _DA-FINI       _DA-PART DACP-FINI + !
+' _DA-LEND       _DA-PART DACP-LEND + !
+' _DA-RETURN     _DA-PART DACP-RETURN + !
+' _DA-HANDLE     _DA-PART DACP-HANDLE + !
 _DA-PART DESK-ACCOUNT-PART!

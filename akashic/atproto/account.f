@@ -37,12 +37,23 @@
 \  end are stamped with.  The owner keeps no state outside its object
 \  and its folder.
 \
+\  Signed in, the account lends its session to an XRPC exchange another
+\  component owns (ATACCT-LEND), as its own getSession exchange uses it:
+\  the exchange is bound to the account's vault, client configuration,
+\  profile and session, and leases its ports through the account's port
+\  binding, so the borrower's requests carry the session's DPoP-bound
+\  token while the credentials stay here.  The account keeps the
+\  exchanges it lent until each is given back (ATACCT-RETURN).  A
+\  sign-out, or a renewal that fails, unbinds each one before the
+\  session is wiped, waiting a tick at a time for one still in flight.
+\
 \  Public API:
 \    ATACCT-SIZE  ATACCT-INIT  ATACCT-BIND!  ATACCT-FINI
 \    ATACCT-BEGIN  ATACCT-TICK  ATACCT-ANSWER  ATACCT-CHECK
 \    ATACCT-SIGN-OUT  ATACCT-CANCEL
 \    ATACCT-PHASE@  ATACCT-REASON@  ATACCT-BUSY?  ATACCT-LINK$
 \    ATACCT-HANDLE$  ATACCT-DID$  ATACCT-SESSION-END@
+\    ATACCT-LEND  ATACCT-RETURN
 \ =====================================================================
 
 PROVIDED akashic-at-account
@@ -66,6 +77,7 @@ REQUIRE ../security/oauth2/key-p256.f
 REQUIRE ../math/entropy.f
 REQUIRE ../security/jose/base64url.f
 REQUIRE ../utils/fs/vfs-replace.f
+REQUIRE ../utils/record-table.f
 REQUIRE account-vocabulary.f
 
 \ The localhost client: its identifier declares the scope it asks for,
@@ -126,7 +138,8 @@ REQUIRE account-vocabulary.f
 280 CONSTANT _ATACC-DNS         \ a DNS exchange's heap block, while one runs
 288 CONSTANT _ATACC-REVOKE      \ signing out at the server: 0 no, 1 ask, 2 retry
 296 CONSTANT _ATACC-REVOKE-UNTIL \ when asking the server gives up, in MS@ time
-304 CONSTANT ATACCT-SIZE
+304 CONSTANT _ATACC-LENT        \ the exchanges lent the session, a record table
+_ATACC-LENT RTAB-SIZE + CONSTANT ATACCT-SIZE
 
 : ATACC.MAGIC        ( account -- field ) _ATACC-MAGIC + ;
 : ATACC.PHASE        ( account -- field ) _ATACC-PHASE + ;
@@ -797,6 +810,55 @@ VARIABLE _ACR-U
     ATACCT-R-NONE R@ ATACC.REASON !
     DUP _ACO-LOST = SWAP _ACO-STORE = OR IF 0 R@ ATACC.OPEN ! THEN
     R> DROP ;
+
+\ ---------------------------------------------------------------------
+\  The exchanges lent the session
+\ ---------------------------------------------------------------------
+
+: _AC-LENT  ( account -- table ) _ATACC-LENT + ;
+: _AC-LENT-N  ( account -- n ) _AC-LENT RTAB-COUNT@ ;
+: _AC-LENT-NTH  ( index account -- exchange ) _AC-LENT 8 RTAB-NTH @ ;
+
+\ The index of EXCHANGE among those lent, or -1.
+: _AC-LENT-INDEX  ( exchange account -- index | -1 )
+    DUP _AC-LENT-N 0 ?DO
+        2DUP I SWAP _AC-LENT-NTH = IF 2DROP I UNLOOP EXIT THEN
+    LOOP
+    2DROP -1 ;
+
+\ Whether EXCHANGE has let the session go: it no longer holds it, is no
+\ longer valid, or was unbound now.  One a request holds has not.
+: _AC-LEND-LET-GO?  ( exchange -- flag )
+    DUP AT-XRPC-EXCHANGE-VALID? 0= IF DROP -1 EXIT THEN
+    DUP AT-XRPC-EXCHANGE-STATE@ DROP AT-XRPC-EXCHANGE-STATE-IDLE = IF
+        DROP -1 EXIT
+    THEN
+    AT-XRPC-EXCHANGE-UNBIND AT-XRPC-EXCHANGE-S-BUSY <> ;
+
+\ Forgets each lent exchange that no longer holds the session.
+: _AC-LENDS-SWEEP  ( account -- )
+    DUP _AC-LENT-N
+    BEGIN DUP 0> WHILE
+        1- 2DUP SWAP _AC-LENT-NTH
+        DUP AT-XRPC-EXCHANGE-VALID? IF
+            AT-XRPC-EXCHANGE-STATE@ DROP AT-XRPC-EXCHANGE-STATE-IDLE =
+        ELSE
+            DROP -1
+        THEN
+        IF 2DUP SWAP _AC-LENT 8 RTAB-DELETE THEN
+    REPEAT
+    2DROP ;
+
+\ Unbinds each lent exchange that no request holds and forgets it: true
+\ once none is left.
+: _AC-LENDS-RELEASE  ( account -- none-left? )
+    DUP _AC-LENT-N
+    BEGIN DUP 0> WHILE
+        1- 2DUP SWAP _AC-LENT-NTH _AC-LEND-LET-GO? IF
+            2DUP SWAP _AC-LENT 8 RTAB-DELETE
+        THEN
+    REPEAT
+    DROP _AC-LENT-N 0= ;
 
 \ Signed out, for REASON: what the sheet shows goes at once, and the
 \ vault's records go over the next ticks.
@@ -1674,6 +1736,8 @@ VARIABLE _ACX-U
 \ cannot be used again, then give the block back.
 : _AC-SIGN-OUT-NEXT  ( account -- )
     >R
+    \ The exchanges lent the session let it go before it is wiped.
+    R@ _AC-LENDS-RELEASE 0= IF R> DROP EXIT THEN
     R@ ATACC.SAVED @ IF
         R@ _AC-RECORD-REMOVE  0 R> ATACC.SAVED ! EXIT
     THEN
@@ -1837,6 +1901,8 @@ VARIABLE _ACX-U
 : ATACCT-FINI  ( account -- status )
     DUP ATACCT-VALID? 0= IF DROP ATACCT-S-INVALID EXIT THEN
     DUP ATACC.RUNNING @ IF DROP ATACCT-S-BUSY EXIT THEN
+    DUP _AC-LENDS-RELEASE 0= IF DROP ATACCT-S-BUSY EXIT THEN
+    DUP _AC-LENT 8 RTAB-FREE
     DUP _AC-BLOCK-DROP
     ATACCT-SIZE 0 FILL ATACCT-S-OK ;
 
@@ -1856,4 +1922,39 @@ VARIABLE _ACX-U
 
 : ATACCT-DID$  ( account -- a u )
     DUP ATACC.DID-U @ ?DUP IF >R _AC.DID R> ELSE DROP 0 0 THEN ;
+
+\ Lend the signed-in session to EXCHANGE, an XRPC exchange another
+\ component owns, initialized and idle: it is bound to the account's
+\ vault, client configuration, profile and session, and leases its ports
+\ through the account's binding.  SIGNED-OUT when there is no session to
+\ lend, BUSY while the account is not simply signed in, as while it
+\ renews the session; INVALID for an exchange that cannot be bound.
+: ATACCT-LEND  ( exchange account -- status )
+    DUP ATACCT-VALID? 0= IF 2DROP ATACCT-S-INVALID EXIT THEN
+    DUP ATACC.PHASE @ ATACCT-SIGNED-IN <> IF
+        DUP ATACC.PHASE @ ATACCT-SIGNED-OUT = IF 2DROP ATACCT-S-SIGNED-OUT EXIT THEN
+        2DROP ATACCT-S-BUSY EXIT
+    THEN
+    DUP ATACC.STEP @ IF 2DROP ATACCT-S-BUSY EXIT THEN
+    DUP _AC-BOUND? 0= IF 2DROP ATACCT-S-OFFLINE EXIT THEN
+    DUP _AC-LENDS-SWEEP
+    2DUP _AC-LENT-INDEX 0< 0= IF 2DROP ATACCT-S-OK EXIT THEN
+    DUP _AC-LENT 8 RTAB-RESERVE IF 2DROP ATACCT-S-NOMEM EXIT THEN
+    >R
+    R@ _AC.VAULT R@ _AC.CONFIG R@ _AC.PROFILE R@ _AC.SESSION 4 PICK
+        AT-XRPC-EXCHANGE-BIND IF R> 2DROP ATACCT-S-INVALID EXIT THEN
+    R@ ATACC.BIND-CTX @ R@ ATACC.BIND-XT @ R@ ATACC.RELEASE-XT @ 3 PICK
+        AT-XRPC-EXCHANGE-PORTS! IF
+        AT-XRPC-EXCHANGE-UNBIND DROP R> DROP ATACCT-S-INVALID EXIT
+    THEN
+    R@ _AC-LENT-N R@ _AC-LENT 8 RTAB-INSERT !
+    R> DROP ATACCT-S-OK ;
+
+\ EXCHANGE gives the session back: it is unbound and forgotten.  BUSY
+\ while a request still holds it; INVALID for one not lent.
+: ATACCT-RETURN  ( exchange account -- status )
+    DUP ATACCT-VALID? 0= IF 2DROP ATACCT-S-INVALID EXIT THEN
+    2DUP _AC-LENT-INDEX DUP 0< IF DROP 2DROP ATACCT-S-INVALID EXIT THEN
+    ROT _AC-LEND-LET-GO? 0= IF 2DROP ATACCT-S-BUSY EXIT THEN
+    SWAP _AC-LENT 8 RTAB-DELETE ATACCT-S-OK ;
 

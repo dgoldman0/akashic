@@ -1102,6 +1102,9 @@ VARIABLE _DLB-H
 \    DACP-SUBMIT    ( prompt -- )     Desk's prompt answered for the part
 \    DACP-CANCEL    ( prompt -- )     Desk's prompt left unanswered
 \    DACP-FINI      ( -- )            Desk is shutting down
+\    DACP-LEND      ( exchange -- status )  lend the session (ATACCT-LEND)
+\    DACP-RETURN    ( exchange -- status )  take it back (ATACCT-RETURN)
+\    DACP-HANDLE    ( -- a u )        the signed-in handle, or empty
  0 CONSTANT DACP-OPEN
  8 CONSTANT DACP-TICK
 16 CONSTANT DACP-OVERLAY?
@@ -1110,7 +1113,10 @@ VARIABLE _DLB-H
 40 CONSTANT DACP-SUBMIT
 48 CONSTANT DACP-CANCEL
 56 CONSTANT DACP-FINI
-64 CONSTANT DACP-SIZE
+64 CONSTANT DACP-LEND
+72 CONSTANT DACP-RETURN
+80 CONSTANT DACP-HANDLE
+88 CONSTANT DACP-SIZE
 
 VARIABLE _DESK-ACCOUNT-PART      0 _DESK-ACCOUNT-PART !
 VARIABLE _DESK-ACCOUNT-MODULE    0 _DESK-ACCOUNT-MODULE !
@@ -1200,6 +1206,23 @@ VARIABLE _DAL-U
 \ notes it.
 : _DESK-ACCOUNT-REQUEST  ( desk-instance -- )
     _DESK-USE-STATE _DESK-ACCOUNT-ASK ;
+
+\ The account service's lend, return and handle go to the account part,
+\ which holds the account; before it has loaded there is no session.
+: _DESK-ACCOUNT-LEND  ( exchange desk-instance -- status )
+    _DESK-USE-STATE
+    _DESK-ACCOUNT-PART @ 0= IF DROP ATACCT-S-SIGNED-OUT EXIT THEN
+    DACP-LEND _DESK-ACCOUNT-CALL ;
+
+: _DESK-ACCOUNT-RETURN  ( exchange desk-instance -- status )
+    _DESK-USE-STATE
+    _DESK-ACCOUNT-PART @ 0= IF DROP ATACCT-S-INVALID EXIT THEN
+    DACP-RETURN _DESK-ACCOUNT-CALL ;
+
+: _DESK-ACCOUNT-HANDLE  ( desk-instance -- a u )
+    _DESK-USE-STATE
+    _DESK-ACCOUNT-PART @ 0= IF 0 0 EXIT THEN
+    DACP-HANDLE _DESK-ACCOUNT-CALL ;
 
 \ An overlay of Desk's own takes its centred box above the tiles: the
 \ launcher's, a sandbox screen's, or the Bluesky account's sheet.
@@ -3654,6 +3677,8 @@ VARIABLE _DSS-FIRST
     ['] _DESK-OWNER-ATTACH _DINI-INST @ _DESK-BROKER SBRK-OWNERS!
 
     ['] _DESK-ACCOUNT-REQUEST _DINI-INST @ _DESK-ACCOUNT-SERVICE ATAS-INIT
+    ['] _DESK-ACCOUNT-LEND ['] _DESK-ACCOUNT-RETURN ['] _DESK-ACCOUNT-HANDLE
+        _DESK-ACCOUNT-SERVICE ATAS-LENDER!
     _DESK-SERVICE-TABLE-SETUP _DSS-S-OK <>
     ABORT" desk: service table setup failed"
     _DESK-ENDPOINT IENDPOINT-INIT
