@@ -9,7 +9,8 @@ starting its run lists.  A test owner, an entry lens, answers three
 operations: test.feed.changes, a change feed over inbox that holds a
 request open until a change commits; test.feed.note, a change narrowed to
 notes, which counts the notes it makes and answers a repeated invocation
-as a replay with no effect; and test.feed.count.
+as a replay with no effect; and test.feed.count, which it holds while
+asked to, as an owner holds an observation it answers later.
 
 As Desk runs, the runner asks for the script's approval, which the person
 refuses and then grants when the runner asks again.  Its trigger's watch
@@ -21,9 +22,14 @@ out of its changes; a step that traps; an answer outside the contract; an
 operation the script does not hold.  Run again repeats a run's call,
 which the owner answers as a replay; Run now runs by hand; a change made
 while the script is disabled runs once it is enabled; more changes than
-the backlog hold the trigger until the person skips to now; and revoking
-the permission closes the watch.  Desk's teardown returns the stack, heap
-and extended memory it found, but for the pages the boot volume's cache
+the backlog hold the trigger until the person skips to now; revoking
+the permission closes the watch, and the scripts screen, opened through
+Desk, asks for the approval again; and a run whose call its owner holds
+stops when the person asks.  The scripts screen's view shows each script,
+trigger and run in its own words with the actions each offers, and opens
+a run to its calls; Desk's status field reads [Practice: script] while the
+script waits for approval.  Desk's teardown returns the stack, heap and
+extended memory it found, but for the pages the boot volume's cache
 keeps.
 """
 
@@ -181,6 +187,7 @@ CREATE _to-seen 32 32 * ALLOT  VARIABLE _to-seen-n
 \ The request it holds, the cursor and limit it holds it for, its instance.
 VARIABLE _to-held  VARIABLE _to-held-after  VARIABLE _to-held-limit
 VARIABLE _to-inst
+VARIABLE _to-hold-count  VARIABLE _to-count-held
 
 \ The feed's answer to a request after AFTER for at most LIMIT changes,
 \ into its result: { changes, next, end, gap }.
@@ -229,14 +236,19 @@ VARIABLE _to-inst
     _to-held-after @ _to-held-limit @ 2 PICK _to-answer
     CBUS-S-OK SWAP _to-inst @ CBUS-COMPLETE-DEFERRED DROP ;
 
-\ Completes the request held as cancelled.
+\ Completes the feed request held as cancelled, and the count held.
 : _to-give-up  ( instance -- )
     _to-held @ ?DUP 0= IF DROP EXIT THEN
     0 _to-held ! CBUS-S-CANCELLED SWAP ROT CBUS-COMPLETE-DEFERRED DROP ;
+: _to-give-up-count  ( instance -- )
+    _to-count-held @ ?DUP 0= IF DROP EXIT THEN
+    0 _to-count-held ! CBUS-S-CANCELLED SWAP ROT CBUS-COMPLETE-DEFERRED DROP ;
 \ The lens's tick: a request held whose asker gave it up completes as
-\ cancelled, as it does when the lens closes.
+\ cancelled; the lens gives up both as it closes.
 : _to-tick  ( instance -- )
+    _to-count-held @ DUP IF CBR-CANCEL-REQUESTED? THEN IF DUP _to-give-up-count THEN
     _to-held @ DUP IF CBR-CANCEL-REQUESTED? THEN IF _to-give-up ELSE DROP THEN ;
+: _to-shutdown  ( instance -- ) DUP _to-give-up-count _to-give-up ;
 
 \ Whether the request's invocation was answered before; the owner
 \ remembers it when not.
@@ -256,8 +268,11 @@ VARIABLE _to-inst
     DROP DUP _to-seen? IF _to-count! CBUS-S-NO-EFFECT EXIT THEN
     1 _to-notes +! _to-count! CBUS-S-OK ;
 
-\ test.feed.count: how many notes there are.
-: _to-count  ( request instance -- status ) DROP _to-count! CBUS-S-OK ;
+\ test.feed.count: how many notes there are; held while _to-hold-count
+\ says so, as an owner holds an observation it answers later.
+: _to-count  ( request instance -- status )
+    DROP _to-hold-count @ IF _to-count-held ! CBUS-S-ACCEPTED EXIT THEN
+    _to-count! CBUS-S-OK ;
 
 \ The owner's schemas: the feed's input, { source, after, limit, wait },
 \ its source the resource the scope fills; the note's, { text, place }.
@@ -308,7 +323,7 @@ CREATE _to-comp COMP-DESC ALLOT  CREATE _to-app APP-DESC ALLOT
     _to-app APP-DESC-INIT _to-comp _to-app APP.COMP-DESC !
     ['] _to-init _to-app APP.INIT-XT ! ['] _to-tick _to-app APP.TICK-XT !
     APP-F-TICK-WHEN-CLEAN _to-app APP.FLAGS !
-    ['] _to-give-up _to-app APP.SHUTDOWN-XT !
+    ['] _to-shutdown _to-app APP.SHUTDOWN-XT !
     S" <uidl><region><label id=owner text=O/></region></uidl>"
         _to-app APP.UIDL-U ! _to-app APP.UIDL-A ! ;
 _to-owner
@@ -384,6 +399,9 @@ VARIABLE _rt-desk
 \ Ticks until the owner holds a request, at most 200 ticks.
 : _rt-held  ( -- flag )
     200 0 DO _to-held @ IF -1 UNLOOP EXIT THEN 1 _rt-tick LOOP 0 ;
+\ Ticks until the owner holds a count, at most 200 ticks.
+: _rt-count-held  ( -- flag )
+    200 0 DO _to-count-held @ IF -1 UNLOOP EXIT THEN 1 _rt-tick LOOP 0 ;
 : _rt-toast$  ( -- a u ) _ASHELL-TOAST-MSG 2@ ;
 : _rt-approval  ( -- approval why ) 0 _rt-runner PSRN-APPROVAL ;
 \ Call 0 of the last run's log: operation, status and flags.
@@ -592,7 +610,25 @@ VARIABLE _rt-rev
     13 _rt-ended 83 _rt-must
     _rt-held 84 _rt-must
     _to-held-after @ 13 = 85 _rt-check
-    _DESK-BROKER SBRK-LENT 1 = 86 _rt-check ;
+    _DESK-BROKER SBRK-LENT 1 = 86 _rt-check
+    \ A run whose call its owner holds stops when the person asks, from
+    \ the scripts view: it ends cancelled by the person, the owner gives
+    \ the call up, and the run's Context goes back to the broker.
+    -1 _to-hold-count !
+    1 S" Counted" _tb-begin 2 _tb-op _tb-end
+    _rt-count-held 130 _rt-must
+    _rt-runner _PSRN.R-PHASE @ _PSRN-P-CALL = 131 _rt-check
+    0 _rt-acts PSCV-A-STOP AND 0<> 132 _rt-check
+    _DESK-BROKER SBRK-LENT 2 = 133 _rt-check
+    PSCV-A-STOP 0 _rt-view PSCV-ACT PSCV-S-OK = 134 _rt-check
+    14 _rt-ended 135 _rt-must
+    _rt-last PSST-R.OUTCOME @ SACT-O-CANCELLED = _rt-last PSST-R.REASON @ SACT-R-USER = AND
+        136 _rt-check
+    20 _rt-tick
+    _to-count-held @ 0= 137 _rt-check
+    _rt-runner _PSRN.R-PHASE @ _PSRN-P-IDLE = 138 _rt-check
+    _DESK-BROKER SBRK-LENT 1 = 139 _rt-check
+    0 _to-hold-count ! ;
 
 : _rt-cases  ( -- )
     DESK-RECOVERY? 0= 0 _rt-check
