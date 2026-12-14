@@ -1988,8 +1988,9 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 
 \ The registry at activation.  The shared runtime services stay open to
 \ every caller; narrowing them is the Practice permission work's.
-\ Residents add theirs while they run.  The resource owner directory, the
-\ Bluesky account's sign-in, the web listener, the broker's client and the
+\ Residents add theirs while they run, and Desk enters the web listener
+\ only while it listens.  The resource owner directory, the Bluesky
+\ account's sign-in, the web listener, the broker's client and the
 \ authority service are Desk's own, lent by rule.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
@@ -2016,8 +2017,10 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.practice.bindings" ['] _DESK-SERVICE-BINDINGS@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
-    S" org.akashic.web.listener" _DESK-OWN ['] _DESK-SERVICE-WEB@
-        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    _DESK-WEB DWEB-OPEN? IF
+        S" org.akashic.web.listener" _DESK-OWN ['] _DESK-SERVICE-WEB@
+            _DESK-SERVICE+ ?DUP IF EXIT THEN
+    THEN
     S" org.akashic.atproto.account" _DESK-OWN
         ['] _DESK-SERVICE-ACCOUNT@
         _DESK-SERVICE+ ?DUP IF EXIT THEN

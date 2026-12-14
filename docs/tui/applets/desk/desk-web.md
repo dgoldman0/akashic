@@ -3,8 +3,9 @@
 `akashic/tui/applets/desk/desk-web.f` is the web host Desk keeps in its
 state: one HTTP listener (`web/http-listener.f`) over a KDOS TCP port
 (`net/transports/kdos-tcp-inbound.f`). Desk opens it when its system
-settings name a port, lends it as `org.akashic.web.listener` only to the
-components a Practice's lending rows name, pumps it from its tick, takes an
+settings name a port, and only then enters the service
+`org.akashic.web.listener`, which it lends only to the components a
+Practice's lending rows name; it pumps the listener from its tick, takes an
 instance's routes back when the instance goes, and closes it at teardown
 ([desk.md](desk.md)). A component serves on it by adding routes as its
 instance, as Streams serves the site ([site route](../streams/site-route.md)).
