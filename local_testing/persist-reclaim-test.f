@@ -738,6 +738,31 @@ GUARD _RB-audit-shape-guard
     _RB-work RECLAIM-ABORT PERSIST-S-OK _RB-s
     _RB-stack ;
 
+\ A READY head whose page holds no bucket refuses allocation as corrupt.
+\ The cell below the arguments stays in place: here it is the work, whose
+\ status then records the refusal.
+: _RB-unreadable-ready-bucket  ( -- )
+    _RB-begin
+    _PSTC-work-a PSTORE-PROPOSED-ROOT@ PROOTV.PAGE-COUNT @
+        DUP _RB-reserved !
+    DUP _RB-work RECLAIM-CLAIM-HIGH-WATER PERSIST-S-OK _RB-s DROP
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE 0 FILL
+    _PSTC-page PERSIST-PAGE-PAYLOAD-SIZE _RB-reserved @
+        _PSTC-store-a _PSTC-work-a PSTORE-WRITE-PAGE-TX
+        PERSIST-S-OK _RB-s
+    _RB-reserved @ _RB-work _RCW.STATE _RCS.READY-HEAD !
+    0 _RB-work _RCW.STATE _RCS.READY-INDEX !
+    1 _RB-work _RCW.STATE _RCS.REUSABLE-COUNT !
+    _RB-work DUP _PSTC-store-a _PSTC-work-a RECLAIM-ALLOCATE
+        PERSIST-S-CORRUPT = SWAP -1 = AND _RB-a
+    DEPTH _RB-depth @ 1+ = DUP _RB-a IF
+        DUP _RB-work = _RB-a
+        _RCW.STATUS @ PERSIST-S-CORRUPT = _RB-a
+    THEN
+    _PSTC-store-a _PSTC-work-a PSTORE-ABORT PERSIST-S-OK _RB-s
+    _RB-work RECLAIM-ABORT PERSIST-S-OK _RB-s
+    _RB-stack ;
+
 : _RB-nth-page-fault  ( point ordinal context -- status )
     DROP SWAP
     _RB-fault-point @ <> IF DROP PERSIST-S-OK EXIT THEN
@@ -2224,6 +2249,7 @@ VARIABLE _RCC-moved
     _RB-discard-33
     _RB-cold-discard
     _RB-protected-allocation-contract
+    _RB-unreadable-ready-bucket
     _RB-finalize-page-faults
     _RB-step-page-faults
     _RB-staged-metadata-boundary

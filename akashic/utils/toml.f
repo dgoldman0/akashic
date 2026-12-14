@@ -429,7 +429,7 @@ VARIABLE _TU-CP
     0 _TU-CP !
     0 DO
         DUP I + C@ _TU-HEX
-        DUP 0< IF DROP DROP 0xFFFD _TU-CP ! LEAVE THEN
+        DUP 0< IF DROP 0xFFFD _TU-CP ! LEAVE THEN
         _TU-CP @ 4 LSHIFT OR _TU-CP !
     LOOP
     DROP _TU-CP @ ;
@@ -701,7 +701,7 @@ VARIABLE _TEK-L
                     _TEK-BUF _TEK-POS @  _TEK-A @ _TEK-L @  EXIT
                 THEN THEN
             ELSE
-                DROP
+                \ No key starts with this character; the test took it.
                 _TEK-BUF _TEK-POS @  _TEK-A @ _TEK-L @  EXIT
             THEN
         THEN THEN THEN

@@ -2217,8 +2217,9 @@ RECLAIM-STATE-SIZE _RCW-SAVED-STATE + CONSTANT _RCW-TAG
         DROP R> _RCW-HIGH-WATER-ID EXIT
     THEN
     DUP R@ _RCW.TEMP !
+    \ The bucket read takes the page id, failed or not.
     R@ _RCW-READ-BUCKET DUP IF
-        >R DROP -1 R> R> DROP EXIT
+        -1 SWAP R> DROP EXIT
     THEN DROP
     R@ _RCW.BUCKET _RCB.KIND @ _RECLAIM-BUCKET-READY <> IF
         R> DROP -1 PERSIST-S-CORRUPT EXIT

@@ -21,6 +21,8 @@ checks both the cells it leaves and their values:
   YAML-INT writes what YAML-NUM writes;
 - YAML-GET-FLOAT-STR, TOML-GET-FLOAT-STR and TOML-GET-DATETIME-STR give
   the token's span;
+- TOML-KEY? past a line that starts with a character no key may start
+  with, and TOML-UNESCAPE on a bad hex escape, keep their cells;
 - the six parsers' FAIL words abort when told to, without taking a cell of
   the caller's as ABORT"'s flag;
 - CSS-SKIP-VALUE steps over a character no value starts with, and
@@ -226,6 +228,28 @@ def test_float_strings_give_the_token_span():
         ': T1  S" 1979-05-27T07:32:00Z}" TOML-GET-DATETIME-STR T.SPAN ;',
         "T1",
     ], "|1979-05-27T07:32:00Z|")
+
+
+def test_toml_key_and_escape_paths_keep_their_cells():
+    # The text "@x = 1\nk = 2".  _TOML-EXTRACT-KEY's character test takes
+    # the character, and the branch for a key that starts with a character
+    # no key may start with dropped one more cell, the caller's.
+    doc = [
+        "CREATE T-DOC 12 ALLOT",
+        ': T-DOC!  S" @x = 1 k = 2" T-DOC SWAP CMOVE  10 T-DOC 6 + C! ;',
+    ]
+    check("a key past a line no key starts", doc + [
+        ': T1  T-DOC! T-DOC 12 S" k" T{ TOML-KEY? }T . T.SPAN ;',
+        "T1",
+    ], "cells=-1 -1 |2|")
+    # A bad hex digit in \u dropped the escape's address as well as the
+    # digit, and the cursor's length after the loop.
+    check("bad hex escape", [
+        "CREATE T-BUF 16 ALLOT",
+        ': T1  S" a\\uZZZZb" T-BUF 16 T{ TOML-UNESCAPE }T ." len=" DUP .'
+        "  0 DO T-BUF I + C@ . LOOP ;",
+        "T1",
+    ], "cells=-3 len=5 97 239 191 189 98")
 
 
 FAIL_WORDS = (
