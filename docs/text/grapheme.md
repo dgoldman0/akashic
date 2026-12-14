@@ -38,7 +38,7 @@ A cursor walks a UTF-8 buffer one character at a time.
 
 | Word | Stack | Meaning |
 |------|-------|---------|
-| `GR-CURSOR-INIT` | `( addr u flags cursor -- )` | Start at `addr u`; `GR-F-TAB` keeps U+0009 as itself |
+| `GR-CURSOR-INIT` | `( addr u flags cursor -- )` | Start at `addr u`; `GR-F-TAB` keeps U+0009 as itself, and `GR-F-TEXT` keeps every scalar as itself |
 | `GR-NEXT` | `( cursor -- flag )` | Read the next character; false at the end |
 | `GR-C-ADDR` | `( cursor -- a )` | First byte of the character |
 | `GR-C-BYTES` | `( cursor -- u )` | Its length in bytes |
@@ -50,6 +50,13 @@ A cursor walks a UTF-8 buffer one character at a time.
 
 The cursor takes `GR-CURSOR-SIZE` bytes of caller-owned storage.  Separate
 cursors are independent, so the cursor words are reentrant.
+
+The contract's Section 5 replacement is for text that is shown: a control,
+line separator or paragraph separator reads as U+FFFD, a character of its
+own.  Text that is counted rather than shown, such as a post a destination
+measures in characters, keeps every scalar as itself with `GR-F-TEXT`, so
+the segmenter applies GB3 to GB5 as UAX #29 does: a CR LF is one character,
+and a control never joins the marks after it.
 
 Width follows the contract: 0 when every scalar is default-ignorable, 2 for
 a flag, 2 for an emoji followed by U+FE0F or an emoji modifier, 1 for a

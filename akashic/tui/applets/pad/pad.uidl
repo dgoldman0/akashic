@@ -9,6 +9,7 @@
 <item text=Save do=save key=Ctrl+S/>
 <item text="Save As" do=save-as key=Ctrl+Shift+S/>
 <item text="Save All" do=save-all/>
+<item text=Post do=post key=Ctrl+Shift+P/>
 <separator/>
 <item text="Close Tab" do=close-tab key=Ctrl+W/>
 <item text="Close All" do=close-all/>
@@ -87,6 +88,7 @@
 <!-- ===== Status Bar ===== -->
 <status id=sbar style=color:white;background-color:blue>
 <label id=sbar-file text=Ready/>
+<label id=sbar-count/>
 <label id=sbar-pos text=Ln_1,_Col_1/>
 <label id=sbar-enc text=UTF-8/>
 <label id=sbar-tabs text=0_tabs/>
@@ -96,6 +98,7 @@
 <action do=new key=Ctrl+N/>
 <action do=open key=Ctrl+O/>
 <action do=save key=Ctrl+S/>
+<action do=post key=Ctrl+Shift+P/>
 <action do=build-install key=Ctrl+Shift+B/>
 <action do=goto-build-error key=F4/>
 <action do=close-tab key=Ctrl+W/>

@@ -21,11 +21,11 @@ the exact owner/resource and expected domain revision and is dispatched to
 that owner; ordinary-file mutation names the exact VFS locator and its sealed
 precondition. Pad then reflects or explicitly reloads the result.
 
-The landed semantic path below is only the concrete Daybook witness. Pad does
-not yet attach arbitrary Library or Streams resources, resolve qualified
-durable locators, or host several semantic tabs. Those changes wait for the
-generic Gate 3/Gate 6 contracts and may not be inferred from this current
-client mechanism.
+Two semantic paths have landed. Daybook's shared document reaches Pad
+through a named service (below), at most one tab at a time. Any other
+document another component keeps, such as a Library document, reaches Pad by
+its qualified locator through Desk's owner directory, one tab each (section
+"A document another owner keeps").
 
 ## Run And Test
 
@@ -105,6 +105,7 @@ selection.
 | Ctrl+O | Open path |
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save As |
+| Ctrl+Shift+P | Post a document opened for a destination, after Desk's review |
 | Ctrl+W | Close active tab |
 | Ctrl+Q | Quit |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -332,6 +333,66 @@ while Pad retains an old session, proves the later Pad save is stale and
 non-clobbering, saves an unrelated ordinary file, and relaunches Daybook against
 the current Daybook owner, which Daybook's resident keeps while Desk runs. This is a same-activation integration
 test; it does not claim a separate two-cold-boot durability result.
+
+## A document another owner keeps
+
+`pad.document.edit`, which Pad declares under the intent `resource.edit`,
+opens a document another component keeps, named by its qualified locator,
+`{ resource, profile }`. Pad finds the document's owner in Desk's owner
+directory, which the Practice lends it with a lending row as it lends the
+directory to Library, asks the owner's describe word for the current exact
+version, attaches that version, reads its title and whole text through the
+owner's `resource.describe` and `resource.snapshot`, and lets the attachment
+go. The tab keeps the exact version its text was read at: the document's
+domain revision and its content digest. Each later read or save attaches
+that version again and lets it go after, so the tab holds nothing of the
+owner's between calls, and other work on the owner, which moves its
+instance's revision, never leaves the tab behind. A second edit of the same
+document brings its tab forward; a tab whose text changed elsewhere and has
+no unsaved changes is read again. The tab reads as plain text, is named by
+the document's title, and answers `pad.document.active` with the document's
+semantic reference. Save As does not apply to it.
+
+A save replaces the document through its owner's `resource.replace`, naming
+the tab's version, after asking the owner for the current one. When only the
+document's facts moved, as when a delivery or a tag was recorded, its text is
+still the tab's: the tab takes the newer version and saves. When its text
+changed, the save is refused with `changed elsewhere; reload before saving`
+and nothing is written.
+
+A profile, when the request gives one, names the destination the document is
+written for: its label, its qualified locator, and the characters and bytes
+it takes. Its owner states those figures, and Pad applies them as data. The
+tab counts the text's characters as UAX #29 segments text (`GR-F-TEXT`, so a
+CR LF is one character) and its bytes, shows the destination's label and the
+count against what it takes in the status row (the bytes too once they pass
+the limit), and marks the text from the first character past either limit
+with the error meaning through the text area's mark, so CELL and the rich
+path draw it alike. The count walks the text once per edit, a byte at a time
+for ASCII and by grapheme cluster otherwise.
+
+Post (Ctrl+Shift+P) is offered on such a tab whose text is within the
+destination's limits. It saves first, then asks for `resource.send` with the
+destination's locator and the tab's exact version, by its resource, domain
+revision and content digest, with its text, as the person's own request.
+Desk reviews a request for an operation that reaches outside the machine
+with the person before the destination's owner takes it (Desk's design
+document). When the owner takes the post, it names its delivery, and the tab
+follows it through `delivery.read` until it is delivered, uncertain or
+failed, and says which in the status row; when the person refuses it, the
+tab says it was not sent. Closing a tab with a request still in flight
+cancels the request, which frees itself when its holder completes it.
+
+A widget mode is noted for later: an applet could offer a mode another
+applet embeds, so that Pad's editor shows inside Streams beside the drafts it
+lists. Designing it must keep the rich path's rule that shared UI comes from
+an ordinary UIDL type or a canonical widget below the applet layer, never from
+an applet provider.
+
+`test_pad_owned_documents.py` runs these tabs headless over a stand-in owner
+in the native simulator: the open, the counts and marks, saves current,
+after the facts moved, and after the text changed, Post and the delivery it
+follows, a refusal, and a close with a request in flight.
 
 ## Selection And Editing
 

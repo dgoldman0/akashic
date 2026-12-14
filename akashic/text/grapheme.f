@@ -22,6 +22,8 @@
 \    GR-C-ADDR GR-C-BYTES GR-C-SCALARS GR-C-WIDTH GR-C-CP0 GR-C-PROPS0
 \                    ( cursor -- x )        fields of the last character
 \    GR-F-TAB        keep U+0009 as itself instead of U+FFFD
+\    GR-F-TEXT       keep every scalar as itself, as text is counted
+\                    rather than shown: a CR LF is one character
 \
 \  Whole strings (ASCII fast path, then the cursor):
 \    GR-SWIDTH       ( addr u -- width )     display width in cells
@@ -187,6 +189,7 @@ _GR-C-SEG GR-STATE-SIZE + CONSTANT _GR-C-DEC       \ UTF-8 decoder state
 _GR-C-DEC UTF8-DECODE-STATE-SIZE + CONSTANT GR-CURSOR-SIZE
 
 1 CONSTANT GR-F-TAB
+2 CONSTANT GR-F-TEXT
 
 : GR-C-ADDR     ( cursor -- a )     _GR-C-ADDR + @ ;
 : GR-C-BYTES    ( cursor -- u )     _GR-C-BYTES + @ ;
@@ -198,9 +201,11 @@ _GR-C-DEC UTF8-DECODE-STATE-SIZE + CONSTANT GR-CURSOR-SIZE
 
 \ GR-DISPLAY-CP ( cp props flags -- cp' props' )
 \   Section 5 replacement: Cc, Zl, and Zp read as U+FFFD, except a tab
-\   when GR-F-TAB is set.  Ill-formed UTF-8 already decoded as U+FFFD.
+\   when GR-F-TAB is set, and none when GR-F-TEXT is.  Ill-formed UTF-8
+\   already decoded as U+FFFD.
 : GR-DISPLAY-CP  ( cp props flags -- cp' props' )
     OVER UP-INVALID? 0= IF DROP EXIT THEN
+    DUP GR-F-TEXT AND IF DROP EXIT THEN
     GR-F-TAB AND IF OVER 9 = IF EXIT THEN THEN
     2DROP 0xFFFD DUP UP-PROPS ;
 

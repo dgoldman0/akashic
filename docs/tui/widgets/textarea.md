@@ -80,6 +80,14 @@ The published `TEXT_AREA` entry carries each carried row's style runs,
 counted in Unicode scalars, from the same style source, so CELL and a rich
 renderer show the same meanings.
 
+The owner may also mark the text from one byte offset to its end with one
+meaning (`TXTA-MARK-FROM!`), as Pad marks the text past what a destination
+takes with `TSTY-ERROR`. The mark goes into the same map after the style
+source has filled it, so CELL draws it and the published rows carry it
+alike. A text area with no style source styles only the lines the mark
+reaches, each from plain text. A changed mark draws the widget whole, since
+it can change rows the typing did not.
+
 Ctrl and a primary press on a character a link covers follows the link
 instead of placing the caret, as does a renderer's `KEY-MOUSE-TEXT-FOLLOW`
 at a link. The widget calls its follow word with the link's line, the byte
@@ -88,7 +96,7 @@ the target and decides what happens; the line stays valid only until it
 calls another textarea word, so it copies what it needs first. A plain press
 on a link places the caret, so the link's text can still be edited.
 
-## Descriptor Layout (232 bytes)
+## Descriptor Layout (264 bytes)
 
 | Offset | Field | Type | Description |
 |--------|-------|------|-------------|
@@ -119,6 +127,8 @@ on a link places the caret, so the link's text can still be edited.
 | +224 | caret word | xt | Told when an event moves the caret or the selection, or 0 |
 | +232 | refusal word | xt | Told when memory refuses an edit or a whole text, or 0 |
 | +240 | refused | flag | The last edit or whole text was refused for want of memory |
+| +248 | mark from | i | The text from this byte offset to its end is marked, or -1 |
+| +256 | mark meaning | u | The meaning the mark gives it |
 
 ## API Reference
 
@@ -208,6 +218,7 @@ typed character's row through `WDG-DRAW-CHANGED?`.
 | `TXTA-ON-CHANGE` | `( xt widget -- )` | Set on-change callback; `( widget -- )` |
 | `TXTA-STYLE!` | `( xt widget -- )` | Set the style source `( line-a line-u map -- )`, or 0 |
 | `TXTA-PALETTE!` | `( palette widget -- )` | Set the CELL palette, or 0 for the default |
+| `TXTA-MARK-FROM!` | `( off meaning widget -- )` | Mark the text from byte offset `off`, a character's first byte, to its end with `meaning`, over the style source's; -1 marks none |
 | `TXTA-ON-FOLLOW!` | `( xt widget -- )` | Set the follow word `( line-a line-u pos widget -- )`, or 0 |
 | `TXTA-ON-CARET!` | `( xt widget -- )` | Set the caret word `( widget -- )`, or 0 |
 | `TXTA-ON-REFUSE` | `( xt widget -- )` | Set the refusal word `( widget -- )`, told when a fixed buffer or memory refuses an edit, or 0 |

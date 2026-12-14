@@ -86,8 +86,10 @@ VARIABLE _TXTA-OWNED-LIMIT
 224 CONSTANT _TXTA-O-ON-CARET     \ told when an event moves the caret, or 0
 232 CONSTANT _TXTA-O-ON-REFUSE    \ told when the buffer refuses an edit, or 0
 240 CONSTANT _TXTA-O-REFUSED      \ the last edit was refused for want of memory
+248 CONSTANT _TXTA-O-MARK-FROM    \ the text from this offset on is marked, or -1
+256 CONSTANT _TXTA-O-MARK-MEANING \ the meaning it is marked with
 
-248 CONSTANT _TXTA-DESC-SIZE
+264 CONSTANT _TXTA-DESC-SIZE
 
 \ =====================================================================
 \  2. Module variables (KDOS single-threaded pattern)
@@ -499,6 +501,13 @@ VARIABLE _TXTA-VX
 \  styled only as they are drawn, published, or clicked, and a widget
 \  without a style source pays nothing.
 \
+\  The owner may also mark the text from one offset to its end with one
+\  meaning (TXTA-MARK-FROM!), as an editor marks the text past a limit
+\  with TSTY-ERROR.  The mark goes into the same map after the style
+\  source has filled it, so CELL draws it and the published rows carry
+\  it alike; a widget without a style source styles the lines the mark
+\  reaches, and only those.
+\
 \  Ctrl and a primary press on a link, or a renderer's FOLLOW at a link,
 \  calls the widget's follow word with the link's line, the byte offset
 \  of the press in it, and the widget.  The follow word looks up the
@@ -509,20 +518,41 @@ VARIABLE _TXTA-SM-A    0 _TXTA-SM-A !     \ the prepared line's style map
 VARIABLE _TXTA-SM-CAP  0 _TXTA-SM-CAP !
 VARIABLE _TXTA-L-STYLED                   \ the map holds the prepared line
 
+\ _TXTA-L-MARKED? ( -- flag )
+\   Does the widget's mark reach the prepared line?
+: _TXTA-L-MARKED?  ( -- flag )
+    _TXTA-W @ _TXTA-O-MARK-FROM + @ DUP 0< IF DROP 0 EXIT THEN
+    _TXTA-L-OFF @ _TXTA-L-LEN @ + < ;
+
+\ _TXTA-STYLED? ( -- flag )
+\   Are any of the widget's lines styled: it has a style source or a mark.
+: _TXTA-STYLED?  ( -- flag )
+    _TXTA-W @ _TXTA-O-STYLE-XT + @ 0<>
+    _TXTA-W @ _TXTA-O-MARK-FROM + @ 0< 0= OR ;
+
 \ _TXTA-L-STYLE ( -- )
-\   Style the prepared line when the widget has a style source.  A line
+\   Style the prepared line when the widget has a style source or its
+\   mark reaches the line, the mark over the source's meanings.  A line
 \   without memory for its map stays plain.
 : _TXTA-L-STYLE  ( -- )
     0 _TXTA-L-STYLED !
-    _TXTA-W @ _TXTA-O-STYLE-XT + @ 0= IF EXIT THEN
+    _TXTA-W @ _TXTA-O-STYLE-XT + @ 0= _TXTA-L-MARKED? 0= AND IF EXIT THEN
     _TXTA-L-LEN @ 0= IF EXIT THEN
     _TXTA-L-LEN @ _TXTA-SM-CAP @ > IF
         _TXTA-L-LEN @ 64 MAX DUP ALLOCATE IF 2DROP EXIT THEN
         _TXTA-SM-A @ ?DUP IF FREE THEN
         _TXTA-SM-A ! _TXTA-SM-CAP !
     THEN
-    _TXTA-L-TEXT @ _TXTA-L-LEN @ _TXTA-SM-A @
-    _TXTA-W @ _TXTA-O-STYLE-XT + @ EXECUTE
+    _TXTA-W @ _TXTA-O-STYLE-XT + @ ?DUP IF
+        >R _TXTA-L-TEXT @ _TXTA-L-LEN @ _TXTA-SM-A @ R> EXECUTE
+    ELSE
+        _TXTA-SM-A @ _TXTA-L-LEN @ TSTY-PLAIN FILL
+    THEN
+    _TXTA-L-MARKED? IF
+        _TXTA-W @ _TXTA-O-MARK-FROM + @ _TXTA-L-OFF @ - 0 MAX  ( from )
+        _TXTA-SM-A @ OVER +  _TXTA-L-LEN @ ROT -
+        _TXTA-W @ _TXTA-O-MARK-MEANING + @ FILL
+    THEN
     -1 _TXTA-L-STYLED ! ;
 
 : _TXTA-PALETTE  ( -- palette )
@@ -1495,6 +1525,8 @@ VARIABLE _TXTA-PT-CODE
     0              OVER _TXTA-O-ON-CARET + !
     0              OVER _TXTA-O-ON-REFUSE + !
     0              OVER _TXTA-O-REFUSED + !
+    -1             OVER _TXTA-O-MARK-FROM + !
+    0              OVER _TXTA-O-MARK-MEANING + !
     0 _TXTA-NEW-INSTANCE ! ;
 
 \ TXTA-SET-TEXT ( text-a text-u widget -- )
@@ -1776,6 +1808,19 @@ VARIABLE _TXTA-PT-CODE
 \   xt: ( line-a line-u map -- ) fills map[0..line-u) with meanings.
 : TXTA-STYLE!  ( xt widget -- )
     DUP >R _TXTA-O-STYLE-XT + ! R> WDG-DIRTY ;
+
+\ TXTA-MARK-FROM! ( off meaning widget -- )
+\   Mark the text from byte offset OFF to its end with MEANING (a TSTY-
+\   meaning), over what the style source says; an OFF of -1 marks none.
+\   OFF is the first byte of a character, which takes the meaning of its
+\   first byte.  A changed mark draws the widget whole.
+: TXTA-MARK-FROM!  ( off meaning widget -- )
+    >R
+    OVER R@ _TXTA-O-MARK-FROM + @ = OVER R@ _TXTA-O-MARK-MEANING + @ = AND
+    IF 2DROP R> DROP EXIT THEN
+    R@ _TXTA-O-MARK-MEANING + !
+    DUP 0< IF DROP -1 THEN R@ _TXTA-O-MARK-FROM + !
+    R> WDG-DIRTY ;
 
 \ TXTA-PALETTE! ( palette widget -- )
 \   Set how each meaning looks in CELL, or 0 for SPAL-DEFAULT.
@@ -2324,7 +2369,7 @@ VARIABLE _TXTA-SEM-CARRY-LINE
 
 \ The runs of the line in _TXTA-L-TEXT.
 : _TXTA-SEM-EMIT-RUNS  ( -- )
-    _TXTA-W @ _TXTA-O-STYLE-XT + @ 0= IF EXIT THEN
+    _TXTA-STYLED? 0= IF EXIT THEN
     _TXTA-L-STYLE
     _TXTA-L-STYLED @ IF
         \ A builder failure latches in the builder; the item's end reports it.
@@ -2470,6 +2515,7 @@ GUARD _txta-guard
 ' TXTA-UNBIND-UNDO CONSTANT _txta-unbindundo-xt
 ' TXTA-STYLE!    CONSTANT _txta-style-xt
 ' TXTA-PALETTE!  CONSTANT _txta-palette-xt
+' TXTA-MARK-FROM! CONSTANT _txta-markfrom-xt
 ' TXTA-ON-FOLLOW! CONSTANT _txta-onfollow-xt
 ' TXTA-ON-CARET!  CONSTANT _txta-oncaret-xt
 ' TXTA-ON-REFUSE  CONSTANT _txta-onrefuse-xt
@@ -2516,6 +2562,7 @@ GUARD _txta-guard
 : TXTA-UNBIND-UNDO _txta-unbindundo-xt _txta-guard WITH-GUARD ;
 : TXTA-STYLE!    _txta-style-xt   _txta-guard WITH-GUARD ;
 : TXTA-PALETTE!  _txta-palette-xt _txta-guard WITH-GUARD ;
+: TXTA-MARK-FROM! _txta-markfrom-xt _txta-guard WITH-GUARD ;
 : TXTA-ON-FOLLOW! _txta-onfollow-xt _txta-guard WITH-GUARD ;
 : TXTA-ON-CARET!  _txta-oncaret-xt  _txta-guard WITH-GUARD ;
 : TXTA-ON-REFUSE  _txta-onrefuse-xt _txta-guard WITH-GUARD ;

@@ -84,6 +84,9 @@ REQUIRE ../../../utils/fs/places.f
 REQUIRE ../../../utils/fs/held-files.f
 REQUIRE ../../../interop/lens-binding.f
 REQUIRE ../../../interop/resource-session.f
+REQUIRE ../../../interop/resource-owners.f
+REQUIRE ../../../interop/exact-version.f
+REQUIRE ../../../text/grapheme.f
 
 \ =====================================================================
 \  S2 -- Constants
@@ -120,6 +123,8 @@ _PAD-FNAME-CAP 1+ CONSTANT _PAD-TAB-LABEL-CAP \ filename + dirty marker
 -12 CONSTANT _PAD-E-READ-ONLY-PLACE
 -13 CONSTANT _PAD-E-NO-PLACE        \ a bare path, and no documents place
 -14 CONSTANT _PAD-E-NOMEM           \ memory cannot hold what the save needs
+-15 CONSTANT _PAD-E-OWNER-UNAVAILABLE \ no owner of the document answers
+-16 CONSTANT _PAD-E-DOCUMENT-FAILED  \ its owner refused or failed the call
 
 \ Buffer entry struct offsets (11 cells = 88 bytes)
  0 CONSTANT _PBE-FLAGS      \ 0=free, -1=in-use
@@ -134,7 +139,84 @@ _PAD-FNAME-CAP 1+ CONSTANT _PAD-TAB-LABEL-CAP \ filename + dirty marker
 72 CONSTANT _PBE-INODE      \ VFS inode (0 = untitled)
 80 CONSTANT _PBE-RESERVED
 88 CONSTANT _PBE-PLACE      \ the document's place (0 = untitled or shared)
-96 CONSTANT _PAD-BUF-ENTRY-SIZE
+96 CONSTANT _PBE-DOC        \ a document another owner keeps: its block, or 0
+104 CONSTANT _PAD-BUF-ENTRY-SIZE
+
+\ ---------------------------------------------------------------------
+\ A document another owner keeps, in a tab: the tab's block
+\ ---------------------------------------------------------------------
+\ The block, on the heap while the tab is open, holds the owner's
+\ acquisition and Pad's client of the document, the exact version the
+\ tab's text was read at or last saved as, and, for a tab opened for a
+\ destination, the destination's profile, the counts against it and how
+\ a post of the document goes (section S11c).
+
+: _PDS-FIELD  ( offset size "name" -- offset' )
+    OVER CONSTANT + ;
+0
+RACQ-RESULT-SIZE _PDS-FIELD _PDS-ACQ
+LBIND-SIZE       _PDS-FIELD _PDS-BIND
+RCLI-SIZE        _PDS-FIELD _PDS-CLIENT
+QLOC-SIZE        _PDS-FIELD _PDS-LOC       \ the exact version the text is at
+QLOC-SIZE        _PDS-FIELD _PDS-DEST      \ the destination's locator
+QLOC-SIZE        _PDS-FIELD _PDS-DELIVERY  \ the post's delivery, as its owner names it
+8 _PDS-FIELD _PDS-ATTACHED   \ the acquisition holds the document
+8 _PDS-FIELD _PDS-REQ        \ the request for the owner's calls
+8 _PDS-FIELD _PDS-STALE      \ the document's text changed elsewhere
+8 _PDS-FIELD _PDS-PROFILE    \ the tab was opened for a destination
+8 _PDS-FIELD _PDS-LABEL-A    \ the destination's label, a copy
+8 _PDS-FIELD _PDS-LABEL-U
+8 _PDS-FIELD _PDS-GMAX       \ the characters the destination takes
+8 _PDS-FIELD _PDS-BMAX       \ and its bytes
+8 _PDS-FIELD _PDS-COUNT      \ the text's characters
+8 _PDS-FIELD _PDS-BYTES      \ and bytes
+8 _PDS-FIELD _PDS-LIMIT-AT   \ where the text passes a limit, or -1
+8 _PDS-FIELD _PDS-PHASE      \ how a post goes
+8 _PDS-FIELD _PDS-SEND-REQ   \ the post's request in flight, or 0
+8 _PDS-FIELD _PDS-DONE       \ that request has completed
+8 _PDS-FIELD _PDS-POLL-AT    \ when to ask after the delivery next
+8 _PDS-FIELD _PDS-NOTE-A     \ what the tab says of its post
+8 _PDS-FIELD _PDS-NOTE-U
+CONSTANT _PDS-SIZE
+
+\ How a post goes: none asked; asked, which Desk reviews with the person
+\ before the destination's owner takes it; following the delivery the
+\ owner took.
+0 CONSTANT _PDS-P-NONE
+1 CONSTANT _PDS-P-SENDING
+2 CONSTANT _PDS-P-FOLLOW
+
+: _PDS.ACQ       ( block -- a ) _PDS-ACQ + ;
+: _PDS.BIND      ( block -- a ) _PDS-BIND + ;
+: _PDS.CLIENT    ( block -- a ) _PDS-CLIENT + ;
+: _PDS.LOC       ( block -- a ) _PDS-LOC + ;
+: _PDS.DEST      ( block -- a ) _PDS-DEST + ;
+: _PDS.DELIVERY  ( block -- a ) _PDS-DELIVERY + ;
+: _PDS.ATTACHED  ( block -- a ) _PDS-ATTACHED + ;
+: _PDS.REQ       ( block -- a ) _PDS-REQ + ;
+: _PDS.STALE     ( block -- a ) _PDS-STALE + ;
+: _PDS.PROFILE   ( block -- a ) _PDS-PROFILE + ;
+: _PDS.LABEL-A   ( block -- a ) _PDS-LABEL-A + ;
+: _PDS.LABEL-U   ( block -- a ) _PDS-LABEL-U + ;
+: _PDS.GMAX      ( block -- a ) _PDS-GMAX + ;
+: _PDS.BMAX      ( block -- a ) _PDS-BMAX + ;
+: _PDS.COUNT     ( block -- a ) _PDS-COUNT + ;
+: _PDS.BYTES     ( block -- a ) _PDS-BYTES + ;
+: _PDS.LIMIT-AT  ( block -- a ) _PDS-LIMIT-AT + ;
+: _PDS.PHASE     ( block -- a ) _PDS-PHASE + ;
+: _PDS.SEND-REQ  ( block -- a ) _PDS-SEND-REQ + ;
+: _PDS.DONE      ( block -- a ) _PDS-DONE + ;
+: _PDS.POLL-AT   ( block -- a ) _PDS-POLL-AT + ;
+: _PDS.NOTE-A    ( block -- a ) _PDS-NOTE-A + ;
+: _PDS.NOTE-U    ( block -- a ) _PDS-NOTE-U + ;
+: _PDS-LABEL$  ( block -- a u ) DUP _PDS.LABEL-A @ SWAP _PDS.LABEL-U @ ;
+: _PDS-NOTE$   ( block -- a u ) DUP _PDS.NOTE-A @ SWAP _PDS.NOTE-U @ ;
+\ What the tab says of its post: a string constant, never a copy.
+: _PDS-NOTE!   ( a u block -- ) TUCK _PDS.NOTE-U ! _PDS.NOTE-A ! ;
+
+\ Defined with the tab's section below.
+DEFER _PAD-DOC-RELEASE  ( block -- )
+DEFER _PAD-DOC-RECOUNT  ( -- )
 
 \ =====================================================================
 \  S3 -- UIDL File Path
@@ -179,6 +261,7 @@ _PAD-CURRENT-STATE CMP-CELL: _PAD-E-SBAR-FILE
 _PAD-CURRENT-STATE CMP-CELL: _PAD-E-SBAR-POS
 _PAD-CURRENT-STATE CMP-CELL: _PAD-E-SBAR-ENC
 _PAD-CURRENT-STATE CMP-CELL: _PAD-E-SBAR-TABS
+_PAD-CURRENT-STATE CMP-CELL: _PAD-E-SBAR-COUNT
 
 \ ---- Widget handles ----
 _PAD-CURRENT-STATE CMP-CELL: _PAD-EXPL
@@ -448,6 +531,17 @@ VARIABLE _PAD-SHARED-COMMIT-XT
 : _PAD-BUF-ENTRY  ( index -- addr )
     _PAD-BUF-ENTRY-SIZE * _PAD-BUFS + ;
 
+\ The active tab's document another owner keeps: its block, or 0.
+: _PAD-ACTIVE-DOC  ( -- block | 0 )
+    _PAD-ACTIVE @ DUP 0< IF DROP 0 EXIT THEN
+    _PAD-BUF-ENTRY _PBE-DOC + @ ;
+
+\ _PAD-UNKEEP ( a-cell u-cell -- )
+\   Wipe and free the text A-CELL and U-CELL keep, if any; both become 0.
+: _PAD-UNKEEP  ( a-cell u-cell -- )
+    OVER @ ?DUP IF DUP 2 PICK @ 0 FILL FREE THEN
+    0 SWAP !  0 SWAP ! ;
+
 : _PAD-BUF-FNAME  ( index -- c-addr )
     _PAD-FNAME-CAP * _PAD-FNAMES + ;
 
@@ -631,6 +725,42 @@ VARIABLE _PDT-RGN
 \  S8 -- Status Bar Update
 \ =====================================================================
 
+\ _PAD-STXT+ ( a u -- )
+\   Append A U to the status scratch, as much as it holds.
+: _PAD-STXT+  ( a u -- )
+    _PAD-STATUS-CAP _PAD-STXT-L @ - MIN 0 MAX
+    DUP >R _PAD-STXT _PAD-STXT-L @ + SWAP CMOVE
+    R> _PAD-STXT-L +! ;
+
+: _PAD-STXT-N+  ( n -- ) NUM>STR _PAD-STXT+ ;
+
+\ _PAD-UPDATE-COUNT ( -- )
+\   A tab opened for a destination shows its label and the text's
+\   characters against what the destination takes, its bytes too when
+\   they pass the destination's, and what came of a post; any other tab
+\   shows nothing there.
+: _PAD-UPDATE-COUNT  ( -- )
+    _PAD-E-SBAR-COUNT @ ?DUP 0= IF EXIT THEN
+    0 _PAD-STXT-L !
+    _PAD-ACTIVE-DOC ?DUP IF
+        DUP _PDS.PROFILE @ IF
+            DUP _PDS-LABEL$ _PAD-STXT+ S"  " _PAD-STXT+
+            DUP _PDS.COUNT @ _PAD-STXT-N+ S" /" _PAD-STXT+
+            DUP _PDS.GMAX @ _PAD-STXT-N+
+            DUP _PDS.BYTES @ OVER _PDS.BMAX @ > IF
+                S" , " _PAD-STXT+ DUP _PDS.BYTES @ _PAD-STXT-N+
+                S" /" _PAD-STXT+ DUP _PDS.BMAX @ _PAD-STXT-N+
+                S"  bytes" _PAD-STXT+
+            THEN
+        THEN
+        DUP _PDS.NOTE-U @ IF
+            _PAD-STXT-L @ IF S" : " _PAD-STXT+ THEN
+            DUP _PDS-NOTE$ _PAD-STXT+
+        THEN
+        DROP
+    THEN
+    S" text" _PAD-STXT _PAD-STXT-L @ UTUI-SET-ATTR ;
+
 : _PAD-UPDATE-STATUS  ( -- )
     \ Keep every tab's label in step with its buffer, since a bulk action
     \ such as Save All changes inactive buffers too.  A label that already
@@ -643,7 +773,8 @@ VARIABLE _PDT-RGN
         THEN
     ELSE
         _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-RESERVED + @
-        _PAD-SHARED-STALE @ AND IF
+        _PAD-SHARED-STALE @ AND
+        _PAD-ACTIVE-DOC ?DUP IF _PDS.STALE @ OR THEN IF
             S" changed elsewhere; reload before saving"
             _PAD-STXT SWAP DUP _PAD-STXT-L ! CMOVE
         ELSE
@@ -661,6 +792,8 @@ VARIABLE _PDT-RGN
             S" text" _PAD-STXT _PAD-STXT-L @ UTUI-SET-ATTR
         THEN
     THEN
+    \ ---- sbar-count: a destination's counts, and its post ----
+    _PAD-UPDATE-COUNT
     \ ---- sbar-pos: Ln N, Col M ----
     _PAD-UPDATE-POS
     \ ---- sbar-tabs: N tabs ----
@@ -687,6 +820,7 @@ VARIABLE _PDT-RGN
     _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + @ 0= IF
         -1 _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + !
     THEN
+    _PAD-ACTIVE-DOC IF _PAD-DOC-RECOUNT THEN
     _PAD-UPDATE-STATUS ;
 
 \ =====================================================================
@@ -717,16 +851,24 @@ VARIABLE _PDT-RGN
 
 \ _PAD-SYNC-STYLE ( -- )
 \   Highlight the editor by the active buffer's file name: Forth or
-\   Markdown by its extension, and anything else as plain text.
+\   Markdown by its extension, and anything else as plain text.  A
+\   document another owner keeps is named by its title, which is no file
+\   name, and reads as plain text; the text past its destination's limit
+\   is marked as wrong.
 : _PAD-SYNC-STYLE  ( -- )
     _PAD-TXTA @ 0= IF EXIT THEN
     _PAD-ACTIVE @ DUP 0< IF
         DROP 0
     ELSE
-        _PAD-BUF-ENTRY DUP _PBE-FNAME-A + @ SWAP _PBE-FNAME-L + @
-        SYN-FOR-FILE
+        _PAD-BUF-ENTRY DUP _PBE-DOC + @ IF
+            DROP 0
+        ELSE
+            DUP _PBE-FNAME-A + @ SWAP _PBE-FNAME-L + @ SYN-FOR-FILE
+        THEN
     THEN
-    _PAD-TXTA @ TXTA-STYLE! ;
+    _PAD-TXTA @ TXTA-STYLE!
+    _PAD-ACTIVE-DOC ?DUP IF _PDS.LIMIT-AT @ ELSE -1 THEN
+    TSTY-ERROR _PAD-TXTA @ TXTA-MARK-FROM! ;
 
 \ Bind a buffer slot's GB + undo to the textarea.
 : _PAD-BIND  ( index -- )
@@ -760,6 +902,7 @@ VARIABLE _PDT-RGN
     0                      R@ _PAD-BUF-ENTRY _PBE-INODE + !
     0                      R@ _PAD-BUF-ENTRY _PBE-RESERVED + !
     0                      R@ _PAD-BUF-ENTRY _PBE-PLACE + !
+    0                      R@ _PAD-BUF-ENTRY _PBE-DOC + !
     1 _PAD-BUF-CNT +!
     R@ _PAD-TAB-ADD-SLOT
     \ Switch to the new buffer
@@ -791,6 +934,8 @@ VARIABLE _PDT-RGN
     DUP _PAD-TAB-REMOVE-SLOT
     DUP _PAD-BUF-ENTRY >R
     R@ _PBE-RESERVED + @ IF _PAD-SHARED-DETACH-BUFFER THEN
+    R@ _PBE-DOC + @ ?DUP IF _PAD-DOC-RELEASE THEN
+    0 R@ _PBE-DOC + !
     \ If this is the active buffer, unbind first
     DUP _PAD-ACTIVE @ = IF
         _PAD-UNBIND
@@ -1282,6 +1427,543 @@ VARIABLE _PSHO-NEW
     _PAD-UPDATE-STATUS
     0 ;
 
+\ =====================================================================
+\  S11c -- A document another owner keeps
+\ =====================================================================
+\
+\  A tab may hold a document another component keeps, such as a Library
+\  document, named by its qualified locator and reached through Desk's
+\  owner directory, which the Practice lends Pad.  Pad reads the exact
+\  version the owner describes as current whole into the tab and keeps
+\  the version beside the text.  Each read and save attaches that
+\  version through its owner and lets it go after, so the tab holds
+\  nothing of the owner's between them, and other work on the owner
+\  leaves the tab's next call current.  A save replaces the document
+\  through its owner, naming the version.  When the owner holds a newer
+\  one, the save is refused as changed elsewhere, unless only the
+\  document's facts moved and its text is still the one the tab read:
+\  the tab then takes the newer version and saves.
+\
+\  A tab opened for a destination (pad.document.edit with a profile)
+\  counts the text's characters, as UAX #29 clusters, and its bytes
+\  against what the destination takes, shows them in the status row, and
+\  marks the text past either limit with the error meaning, which CELL
+\  and the rich path draw alike.  Post saves the text, then asks for
+\  resource.send with the destination, the exact version and its text;
+\  Desk reviews the send with the person before the destination's owner
+\  takes it.  The tab then follows the delivery the owner names, through
+\  delivery.read, until it is delivered, uncertain or failed, and says
+\  which.
+
+1000 CONSTANT _PAD-FOLLOW-MS     \ how often a tab asks after its delivery
+
+: _PAD-SERVICE  ( id-a id-u -- service | 0 )
+    _PAD-CURRENT-INSTANCE @ ?DUP 0= IF 2DROP 0 EXIT THEN
+    DUP CINST.ENDPOINT @ 0= IF DROP 2DROP 0 EXIT THEN
+    CINST-SERVICE ;
+
+: _PAD-OWNERS  ( -- directory | 0 )
+    S" org.akashic.runtime.resource-owners" _PAD-SERVICE ;
+
+\ The current exact state of the document LOCATOR names, into RESULT, as
+\ its owner describes it: 0, or the directory's status.
+: _PAD-DOC-DESCRIBE  ( locator result -- status )
+    _PAD-OWNERS ?DUP 0= IF 2DROP ROWN-S-NOT-FOUND EXIT THEN
+    ROWN-DESCRIBE ;
+
+\ Sets the tab's version: REVISION, and DIGEST, its text's.
+: _PDS-VERSION!  ( revision digest block -- )
+    _PDS.LOC TUCK QLOC.STATE-DIGEST SHA3-256-LEN MOVE
+    QLOC.DOMAIN-REVISION ! ;
+
+CREATE _PDS-NOW QLOC-SIZE ALLOT
+
+\ Brings the tab's version up to the owner's current one when that one
+\ still has the text the tab read, as when only the document's facts
+\ moved: 0.  _PAD-E-STALE when its text changed; another status when the
+\ owner cannot say.
+: _PDS-CURRENT  ( block -- ior )
+    DUP _PDS.LOC _PDS-NOW _PAD-DOC-DESCRIBE ?DUP IF
+        NIP ROWN-S-NOT-FOUND = IF _PAD-E-OWNER-UNAVAILABLE ELSE -1 THEN EXIT
+    THEN
+    _PDS-NOW QLOC.STATE-DIGEST OVER _PDS.LOC QLOC.STATE-DIGEST
+        SHA3-256-COMPARE 0= IF DROP _PAD-E-STALE EXIT THEN
+    _PDS-NOW QLOC.DOMAIN-REVISION @ SWAP _PDS.LOC QLOC.DOMAIN-REVISION !
+    0 ;
+
+\ ---- Attaching and releasing ----
+
+VARIABLE _PDA-B
+VARIABLE _PDA-OWNERS
+VARIABLE _PDA-CONTEXT
+VARIABLE _PDA-RREG
+VARIABLE _PDA-BUS
+
+: _PAD-DOC-ATTACH-STATUS  ( racq-status -- ior )
+    DUP RACQ-S-UNAVAILABLE = IF DROP _PAD-E-OWNER-UNAVAILABLE EXIT THEN
+    DUP RACQ-S-REVISION-MISMATCH = OVER RACQ-S-DIGEST-MISMATCH = OR IF
+        DROP _PAD-E-STALE EXIT
+    THEN
+    DUP RACQ-S-NOT-FOUND = OVER RACQ-S-GONE = OR IF DROP -1 EXIT THEN
+    DROP _PAD-E-DOCUMENT-FAILED ;
+
+\ Attaches the version the tab holds through its owner, with a client
+\ and a request for the owner's calls: 0, or Pad's status.  _PDS-DETACH
+\ lets it go.
+: _PDS-ATTACH  ( block -- ior )
+    _PDA-B !
+    _PAD-OWNERS _PDA-OWNERS !
+    S" org.akashic.runtime.context" _PAD-SERVICE _PDA-CONTEXT !
+    S" org.akashic.runtime.resource-registry" _PAD-SERVICE _PDA-RREG !
+    S" org.akashic.interop.request-bus" _PAD-SERVICE _PDA-BUS !
+    _PDA-OWNERS @ 0= _PDA-CONTEXT @ 0= OR _PDA-RREG @ 0= OR _PDA-BUS @ 0= OR
+    IF _PAD-E-OWNER-UNAVAILABLE EXIT THEN
+    _PDA-B @ _PDS.REQ @ 0= IF
+        CBR-NEW IF DROP -4 EXIT THEN _PDA-B @ _PDS.REQ !
+    THEN
+    _PDA-B @ _PDS.LOC _PDA-CONTEXT @ _PDA-RREG @ _PDA-B @ _PDS.BIND
+        _PDA-B @ _PDS.ACQ _PDA-OWNERS @ ROWN-ATTACH
+    ?DUP IF _PAD-DOC-ATTACH-STATUS EXIT THEN
+    -1 _PDA-B @ _PDS.ATTACHED !
+    _PDA-B @ _PDS.ACQ _PDA-B @ _PDS.BIND _PDA-CONTEXT @ _PDA-BUS @
+        _PDA-B @ _PDS.CLIENT RCLI-INIT
+    IF _PAD-E-DOCUMENT-FAILED EXIT THEN
+    0 ;
+
+\ Lets the tab's attachment go.  An owner busy with the document holds
+\ the release back until it is done, as Pad's shared session does.
+: _PDS-DETACH  ( block -- )
+    DUP _PDS.ATTACHED @ 0= IF DROP EXIT THEN
+    >R
+    BEGIN
+        R@ _PDS.BIND R@ _PDS.ACQ RACQ-DETACH
+        DUP RACQ-S-RELEASE-FAILED =
+    WHILE
+        DROP YIELD?
+    REPEAT
+    DROP
+    R@ _PDS.CLIENT RCLI-CLEAR
+    0 R> _PDS.ATTACHED ! ;
+
+\ A tab's request is in flight until it completes; the tab's tick reads
+\ it then.  Only that is noted here, for the callback runs within
+\ whichever dispatch completes it.
+: _PAD-DOC-COMPLETE  ( request -- )
+    CBR.COMPLETE-DATA @ ?DUP IF -1 SWAP _PDS.DONE ! THEN ;
+
+\ Gives the tab's request in flight back.  One that has not completed
+\ still belongs to whatever router or owner holds it: it is told to
+\ cancel and frees itself when it completes.
+: _PDS-REQ-FREE  ( block -- )
+    DUP _PDS.SEND-REQ @ ?DUP IF
+        OVER _PDS.DONE @ IF
+            CBR-FREE
+        ELSE
+            ['] CBR-FREE OVER CBR.COMPLETE-XT !
+            0 OVER CBR.COMPLETE-DATA !
+            CBR-CANCEL
+        THEN
+    THEN
+    0 OVER _PDS.SEND-REQ ! 0 SWAP _PDS.DONE ! ;
+
+\ Gives back what the tab holds and frees its block.
+:NONAME  ( block -- )
+    DUP _PDS-REQ-FREE
+    DUP _PDS-DETACH
+    DUP _PDS.REQ @ ?DUP IF CBR-FREE THEN
+    DUP _PDS.LABEL-A OVER _PDS.LABEL-U _PAD-UNKEEP
+    FREE ;
+IS _PAD-DOC-RELEASE
+
+\ A new block, cleared: 0 when memory cannot hold one.
+: _PDS-NEW  ( -- block | 0 )
+    _PDS-SIZE ALLOCATE IF DROP 0 EXIT THEN
+    DUP _PDS-SIZE 0 FILL
+    DUP _PDS.BIND LBIND-INIT
+    DUP _PDS.CLIENT RCLI-CLEAR
+    DUP _PDS.LOC QLOC-INIT
+    DUP _PDS.DEST QLOC-INIT
+    DUP _PDS.DELIVERY QLOC-INIT
+    -1 OVER _PDS.LIMIT-AT ! ;
+
+\ ---- Counting against a destination ----
+
+VARIABLE _PDW-A
+VARIABLE _PDW-U
+VARIABLE _PDW-I
+VARIABLE _PDW-N
+VARIABLE _PDW-AT
+VARIABLE _PDW-G
+VARIABLE _PDW-B
+CREATE _PDW-CURSOR GR-CURSOR-SIZE ALLOT
+
+\ The length of the character at _PDW-I.  An ASCII byte that an ASCII
+\ byte or the end follows is a character of its own, but for a CR that
+\ a LF follows; anything else is read as UAX #29 segments text.
+: _PDW-LEN  ( -- bytes )
+    _PDW-A @ _PDW-I @ +
+    DUP C@ 0x80 < IF
+        _PDW-I @ 1+ _PDW-U @ = IF DROP 1 EXIT THEN
+        DUP 1+ C@ DUP 0x80 < IF
+            10 = SWAP C@ 13 = AND IF 2 ELSE 1 THEN EXIT
+        THEN
+        DROP
+    THEN
+    _PDW-U @ _PDW-I @ - GR-F-TEXT _PDW-CURSOR GR-CURSOR-INIT
+    _PDW-CURSOR GR-NEXT DROP _PDW-CURSOR GR-C-BYTES ;
+
+\ _PAD-DOC-WALK ( a u gmax bmax -- count limit-at )
+\   The characters of the text A U, and where the first character lies
+\   that passes GMAX characters or ends past BMAX bytes, or -1.
+: _PAD-DOC-WALK  ( a u gmax bmax -- count limit-at )
+    _PDW-B ! _PDW-G ! _PDW-U ! _PDW-A !
+    0 _PDW-I ! 0 _PDW-N ! -1 _PDW-AT !
+    BEGIN _PDW-I @ _PDW-U @ < WHILE
+        _PDW-LEN
+        _PDW-AT @ 0< IF
+            _PDW-N @ _PDW-G @ < 0=
+            _PDW-I @ 2 PICK + _PDW-B @ > OR IF _PDW-I @ _PDW-AT ! THEN
+        THEN
+        _PDW-I +! 1 _PDW-N +!
+    REPEAT
+    _PDW-N @ _PDW-AT @ ;
+
+\ Counts the active tab's text against its destination, and marks what
+\ passes a limit.
+:NONAME  ( -- )
+    _PAD-TXTA @ 0= IF EXIT THEN
+    _PAD-ACTIVE-DOC ?DUP 0= IF EXIT THEN
+    DUP _PDS.PROFILE @ 0= IF DROP EXIT THEN
+    >R
+    _PAD-TEXT-WHOLE DUP R@ _PDS.BYTES !
+    R@ _PDS.GMAX @ R@ _PDS.BMAX @ _PAD-DOC-WALK
+    R@ _PDS.LIMIT-AT ! R@ _PDS.COUNT !
+    _PAD-TEXT-DONE
+    R> _PDS.LIMIT-AT @ TSTY-ERROR _PAD-TXTA @ TXTA-MARK-FROM! ;
+IS _PAD-DOC-RECOUNT
+
+\ ---- Opening ----
+
+\ The open tab of the document LOCATOR names, whatever its version, or
+\ -1.
+: _PAD-FIND-DOC  ( locator -- index | -1 )
+    _PAD-MAX-BUFS 0 DO
+        I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF
+            _PDS.LOC QLOC.REF RREF.ID OVER QLOC.REF RREF.ID RID= IF
+                DROP I UNLOOP EXIT
+            THEN
+        THEN
+    LOOP
+    DROP -1 ;
+
+\ Takes PROFILE, a destination's profile as pad.document.edit gives it,
+\ into BLOCK: its label, the destination's locator and what it takes.
+: _PDS-PROFILE!  ( profile block -- ior )
+    >R
+    S" destination" 2 PICK CV-MAP-FIND ?DUP 0= IF DROP R> DROP -3 EXIT THEN
+    R@ _PDS.DEST QLOC-VALUE@ IF DROP R> DROP -3 EXIT THEN
+    S" graphemes" 2 PICK CV-MAP-FIND ?DUP 0= IF DROP R> DROP -3 EXIT THEN
+    CV-DATA@ R@ _PDS.GMAX !
+    S" bytes" 2 PICK CV-MAP-FIND ?DUP 0= IF DROP R> DROP -3 EXIT THEN
+    CV-DATA@ R@ _PDS.BMAX !
+    S" label" ROT CV-MAP-FIND ?DUP 0= IF R> DROP -3 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@
+    R@ _PDS.LABEL-A R@ _PDS.LABEL-U _PAD-UNKEEP
+    DUP IF
+        DUP ALLOCATE IF DROP 2DROP R> DROP -4 EXIT THEN
+        ( a u copy ) SWAP >R TUCK R@ CMOVE R>
+        R@ _PDS.LABEL-U ! R@ _PDS.LABEL-A !
+    ELSE
+        2DROP
+    THEN
+    -1 R> _PDS.PROFILE !
+    0 ;
+
+VARIABLE _PDO-LOC
+VARIABLE _PDO-PROFILE
+VARIABLE _PDO-B
+VARIABLE _PDO-IDX
+VARIABLE _PDO-CA
+VARIABLE _PDO-CU
+
+\ The document's title, as its owner describes it, names the tab.
+: _PDO-NAME!  ( -- )
+    S" title" _PDO-B @ _PDS.REQ @ CBR.RESULT CV-MAP-FIND ?DUP 0= IF EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ _PAD-FNAME-CAP MIN
+    DUP 0= IF 2DROP EXIT THEN
+    _PDO-IDX @ _PAD-FILENAME! ;
+
+\ An open that fails gives back what it took: the tab, whose close
+\ releases the block, or else the block.
+: _PDO-FAIL  ( ior -- ior )
+    _PDO-IDX @ 0< 0= IF
+        _PDO-IDX @ _PAD-BUF-CLOSE
+    ELSE
+        _PDO-B @ ?DUP IF _PAD-DOC-RELEASE THEN
+    THEN ;
+
+\ Reads the attached version into a new tab, named by its title.
+: _PAD-DOC-READ-INTO  ( -- ior )
+    CPRINC-USER _PDO-B @ _PDS.REQ @ _PDO-B @ _PDS.CLIENT RCLI-DESCRIBE
+    IF _PAD-E-DOCUMENT-FAILED EXIT THEN
+    _PAD-BUF-OPEN DUP 0< IF EXIT THEN _PDO-IDX !
+    _PDO-B @ _PDO-IDX @ _PAD-BUF-ENTRY _PBE-DOC + !
+    _PDO-NAME!
+    _PDO-B @ _PDS.LOC CPRINC-USER _PDO-B @ _PDS.REQ @ _PDO-B @ _PDS.CLIENT
+        RCLI-SNAPSHOT-CALL
+    DUP CBUS-S-STALE-REVISION = IF DROP _PAD-E-STALE EXIT THEN
+    IF _PAD-E-DOCUMENT-FAILED EXIT THEN
+    XVER-CONTENT$ _PDO-B @ _PDS.REQ @ CBR.RESULT CV-MAP-FIND
+    ?DUP 0= IF _PAD-E-DOCUMENT-FAILED EXIT THEN
+    DUP CV-DATA@ _PDO-CA ! CV-LEN@ _PDO-CU !
+    \ The buffer takes the text's room first, so a document memory cannot
+    \ hold leaves nothing half done.
+    _PDO-CA @ _PDO-CU @ _PDO-IDX @ _PAD-BUF-ENTRY _PBE-GB + @ GB-ROOM 0= IF
+        -4 EXIT
+    THEN
+    _PDO-CA @ _PDO-CU @ _PAD-TXTA @ TXTA-SET-TEXT
+    _PDO-IDX @ _PAD-BUF-ENTRY _PBE-UNDO + @ ?DUP IF UNDO-CLEAR THEN
+    0 _PDO-IDX @ _PAD-BUF-ENTRY _PBE-DIRTY + !
+    0 ;
+
+\ _PAD-DOC-OPEN ( locator profile|0 -- ior )
+\   Opens the document LOCATOR names in a tab of its own, or brings its
+\   open tab forward, for a destination when PROFILE is one.  A tab whose
+\   text changed elsewhere and has no unsaved changes is read again.
+: _PAD-DOC-OPEN  ( locator profile|0 -- ior )
+    _PDO-PROFILE ! _PDO-LOC !
+    0 _PDO-B ! -1 _PDO-IDX !
+    _PDO-LOC @ _PAD-FIND-DOC DUP 0< 0= IF
+        DUP _PAD-BUF-ENTRY DUP _PBE-DOC + @ _PDS.STALE @
+        SWAP _PBE-DIRTY + @ 0= AND IF
+            _PAD-BUF-CLOSE
+        ELSE
+            DUP _PAD-BUF-SWITCH
+            _PDO-PROFILE @ IF
+                _PDO-PROFILE @ SWAP _PAD-BUF-ENTRY _PBE-DOC + @ _PDS-PROFILE!
+                ?DUP IF EXIT THEN
+                _PAD-DOC-RECOUNT
+            ELSE
+                DROP
+            THEN
+            _PAD-UPDATE-STATUS 0 EXIT
+        THEN
+    ELSE
+        DROP
+    THEN
+    _PDS-NEW DUP _PDO-B ! 0= IF -4 EXIT THEN
+    _PDO-LOC @ _PDO-B @ _PDS.LOC _PAD-DOC-DESCRIBE ?DUP IF
+        ROWN-S-NOT-FOUND = IF _PAD-E-OWNER-UNAVAILABLE ELSE -1 THEN
+        _PDO-FAIL EXIT
+    THEN
+    _PDO-PROFILE @ IF
+        _PDO-PROFILE @ _PDO-B @ _PDS-PROFILE! ?DUP IF _PDO-FAIL EXIT THEN
+    THEN
+    _PDO-B @ _PDS-ATTACH ?DUP IF _PDO-FAIL EXIT THEN
+    _PAD-DOC-READ-INTO _PDO-B @ _PDS-DETACH
+    ?DUP IF _PDO-FAIL EXIT THEN
+    _PAD-SYNC-STYLE
+    _PAD-DOC-RECOUNT
+    _PAD-UPDATE-STATUS
+    0 ;
+
+\ ---- Saving ----
+
+CREATE _PDS-DIGEST SHA3-256-LEN ALLOT
+
+\ Replaces the document with the active tab's text, naming the tab's
+\ version: the owner's status.
+: _PDS-REPLACE  ( block -- status )
+    >R
+    _PAD-TEXT-WHOLE 2DUP _PDS-DIGEST SHA3-256-HASH
+    R@ _PDS.LOC -ROT _PDS-DIGEST CPRINC-USER R@ _PDS.REQ @ R@ _PDS.CLIENT
+        RCLI-REPLACE-CALL
+    _PAD-TEXT-DONE
+    R> DROP ;
+
+: _PAD-DOC-SAVE-STATUS  ( status block -- ior )
+    SWAP
+    DUP CBUS-S-STALE-REVISION = IF
+        DROP -1 SWAP _PDS.STALE ! _PAD-E-STALE EXIT
+    THEN
+    NIP
+    CBUS-S-NOMEM = IF _PAD-E-NOMEM ELSE _PAD-E-DOCUMENT-FAILED THEN ;
+
+\ _PAD-DOC-SAVE ( block -- ior )
+\   Saves the active tab, BLOCK's, through the document's owner.
+: _PAD-DOC-SAVE  ( block -- ior )
+    DUP _PDS.STALE @ IF DROP _PAD-E-STALE EXIT THEN
+    DUP _PDS-CURRENT ?DUP IF
+        DUP _PAD-E-STALE = IF -1 ROT _PDS.STALE ! ELSE NIP THEN EXIT
+    THEN
+    DUP _PDS-ATTACH ?DUP IF SWAP _PDS-DETACH EXIT THEN
+    DUP _PDS-REPLACE OVER _PDS-DETACH
+    \ The owner committed the text even when the client's binding fell
+    \ behind it; the binding is let go either way.
+    DUP RCLI-S-STALE = IF DROP 0 THEN
+    ?DUP IF SWAP _PAD-DOC-SAVE-STATUS EXIT THEN
+    \ The owner's answer names the version the text is now.
+    XVER-REVISION$ 2 PICK _PDS.REQ @ CBR.RESULT CV-MAP-FIND ?DUP IF
+        CV-DATA@ _PDS-DIGEST ROT _PDS-VERSION!
+    ELSE
+        -1 SWAP _PDS.STALE !
+    THEN
+    0 _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + !
+    0 ;
+
+\ ---- Posting ----
+
+VARIABLE _PSN-B
+VARIABLE _PSN-V
+CREATE _PSN-HEX SHA3-256-HEX-LEN ALLOT
+
+: _PSN-SLOT  ( key-a key-u index -- child | 0 )
+    _PSN-V @ CV-MAP-SLOT! IF DROP 0 THEN ;
+
+\ The arguments of resource.send, into VALUE: the destination, the exact
+\ version the tab holds, by its resource, domain revision and content
+\ digest, and its text.  0, or Pad's status.
+: _PSN-ARGS!  ( value block -- ior )
+    _PSN-B ! _PSN-V !
+    5 _PSN-V @ CV-MAP! IF -4 EXIT THEN
+    S" destination" 0 _PSN-SLOT ?DUP 0= IF -4 EXIT THEN
+    _PSN-B @ _PDS.DEST SWAP QLOC-VALUE! IF -4 EXIT THEN
+    XVER-RESOURCE$ 1 _PSN-SLOT ?DUP 0= IF -4 EXIT THEN
+    _PSN-B @ _PDS.LOC QLOC.REF SWAP IRES-RREF! IF -4 EXIT THEN
+    XVER-REVISION$ 2 _PSN-SLOT ?DUP 0= IF -4 EXIT THEN
+    _PSN-B @ _PDS.LOC QLOC.DOMAIN-REVISION @ SWAP CV-INT!
+    XVER-DIGEST$ 3 _PSN-SLOT ?DUP 0= IF -4 EXIT THEN
+    _PSN-B @ _PDS.LOC QLOC.STATE-DIGEST _PSN-HEX SHA3-256->HEX
+    _PSN-HEX SWAP ROT CV-STRING! IF -4 EXIT THEN
+    XVER-CONTENT$ 4 _PSN-SLOT ?DUP 0= IF -4 EXIT THEN
+    >R _PAD-TEXT-WHOLE R> CV-STRING! _PAD-TEXT-DONE IF -4 EXIT THEN
+    0 ;
+
+\ Posts a request of the tab's, which its tick follows: 0, or the
+\ router's status, when the request is given back.
+: _PDS-ASK  ( id-a id-u request block -- status )
+    >R
+    ['] _PAD-DOC-COMPLETE OVER CBR.COMPLETE-XT !
+    R@ OVER CBR.COMPLETE-DATA !
+    0 R@ _PDS.DONE !
+    DUP R@ _PDS.SEND-REQ !
+    _PAD-CURRENT-INSTANCE @ CINST-POST-INTENT
+    DUP IF
+        R@ _PDS.SEND-REQ @ CBR-FREE 0 R@ _PDS.SEND-REQ !
+    THEN
+    R> DROP ;
+
+: _PAD-DOC-SEND  ( block -- )
+    _PSN-B !
+    CBR-NEW IF
+        DROP S" Not enough memory to post" 2400 ASHELL-TOAST-ERROR EXIT
+    THEN
+    CPRINC-USER OVER CBR.PRINCIPAL !
+    DUP CBR.ARGS _PSN-B @ _PSN-ARGS! IF
+        CBR-FREE S" Not enough memory to post" 2400 ASHELL-TOAST-ERROR EXIT
+    THEN
+    S" resource.send" ROT _PSN-B @ _PDS-ASK ?DUP IF
+        CBUS-S-NO-HANDLER = IF
+            S" Nothing takes posts for this destination"
+        ELSE
+            S" The destination refused the post"
+        THEN
+        2600 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _PDS-P-SENDING _PSN-B @ _PDS.PHASE !
+    S" in review" _PSN-B @ _PDS-NOTE!
+    _PAD-UPDATE-STATUS ;
+
+\ ---- Following a post ----
+
+\ The post's request completed: the destination's owner took it, and
+\ names its delivery, or it was refused or failed.
+: _PDS-SENT  ( request block -- )
+    >R
+    DUP CBR.STATUS @ CASE
+        CBUS-S-OK OF
+            S" delivery" 2 PICK CBR.RESULT CV-MAP-FIND ?DUP IF
+                R@ _PDS.DELIVERY QLOC-VALUE@ 0=
+            ELSE
+                0
+            THEN
+            IF
+                _PDS-P-FOLLOW R@ _PDS.PHASE !
+                MS@ R@ _PDS.POLL-AT !
+                S" sending" R@ _PDS-NOTE!
+            ELSE
+                _PDS-P-NONE R@ _PDS.PHASE !
+                S" sent" R@ _PDS-NOTE!
+            THEN
+        ENDOF
+        CBUS-S-DENIED OF
+            _PDS-P-NONE R@ _PDS.PHASE ! S" not sent" R@ _PDS-NOTE!
+        ENDOF
+        CBUS-S-CANCELLED OF
+            _PDS-P-NONE R@ _PDS.PHASE ! S" not sent" R@ _PDS-NOTE!
+        ENDOF
+        _PDS-P-NONE R@ _PDS.PHASE ! S" could not send" R@ _PDS-NOTE!
+    ENDCASE
+    DROP R> _PDS-REQ-FREE ;
+
+\ Asks the destination's owner after the post's delivery.
+: _PDS-POLL  ( block -- )
+    >R
+    CBR-NEW IF DROP R> DROP EXIT THEN
+    CPRINC-USER OVER CBR.PRINCIPAL !
+    R@ _PDS.DELIVERY OVER CBR.ARGS QLOC-VALUE! IF CBR-FREE R> DROP EXIT THEN
+    S" delivery.read" ROT R@ _PDS-ASK IF
+        _PDS-P-NONE R@ _PDS.PHASE ! S" sent" R@ _PDS-NOTE!
+    THEN
+    R> DROP ;
+
+\ What the destination's owner says of the delivery.
+: _PDS-FOLLOWED  ( request block -- )
+    >R
+    DUP CBR.STATUS @ IF
+        DROP _PDS-P-NONE R@ _PDS.PHASE ! S" sent" R@ _PDS-NOTE!
+        R> _PDS-REQ-FREE EXIT
+    THEN
+    S" state" ROT CBR.RESULT CV-MAP-FIND ?DUP 0= IF
+        _PDS-P-NONE R@ _PDS.PHASE ! S" sent" R@ _PDS-NOTE!
+        R> _PDS-REQ-FREE EXIT
+    THEN
+    DUP CV-DATA@ SWAP CV-LEN@
+    2DUP S" delivered" STR-STR= IF
+        2DROP _PDS-P-NONE R@ _PDS.PHASE ! S" posted" R@ _PDS-NOTE!
+    ELSE 2DUP S" uncertain" STR-STR= IF
+        2DROP _PDS-P-NONE R@ _PDS.PHASE !
+        S" sent; whether it arrived is not known" R@ _PDS-NOTE!
+    ELSE 2DUP S" failed" STR-STR= IF
+        2DROP _PDS-P-NONE R@ _PDS.PHASE !
+        S" not posted; retry it from the destination" R@ _PDS-NOTE!
+    ELSE
+        2DROP MS@ _PAD-FOLLOW-MS + R@ _PDS.POLL-AT !
+    THEN THEN THEN
+    R> _PDS-REQ-FREE ;
+
+\ Each tab's post moves on: a completed request is read, and a delivery
+\ being followed is asked after when it is time.
+: _PAD-DOC-TICK  ( -- )
+    _PAD-MAX-BUFS 0 DO
+        I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF
+            DUP _PDS.SEND-REQ @ IF
+                DUP _PDS.DONE @ IF
+                    DUP _PDS.SEND-REQ @ OVER
+                    DUP _PDS.PHASE @ _PDS-P-SENDING = IF
+                        _PDS-SENT
+                    ELSE
+                        _PDS-FOLLOWED
+                    THEN
+                THEN
+            THEN
+            DUP _PDS.PHASE @ _PDS-P-FOLLOW =
+            OVER _PDS.SEND-REQ @ 0= AND
+            OVER _PDS.POLL-AT @ MS@ - 0> 0= AND IF DUP _PDS-POLL THEN
+            DROP
+        THEN
+    LOOP ;
+
 \ The path is one _PAD-CANON-PATH gave, with its place in hand.  The
 \ text is written from the gap buffer in place (_PAD-TEXT-WHOLE).
 : _PAD-DO-SAVE-TO  ( fname-a fname-u -- ior )
@@ -1299,6 +1981,11 @@ VARIABLE _PSHO-NEW
 
 : _PAD-SAVE-CURRENT-AS  ( fname-a fname-u -- ior )
     _PAD-ACTIVE @ 0< IF 2DROP -1 EXIT THEN
+    \ A document another owner keeps saves through its owner, under its
+    \ own name.
+    _PAD-ACTIVE-DOC ?DUP IF
+        NIP NIP _PAD-DOC-SAVE DUP 0= IF _PAD-UPDATE-STATUS THEN EXIT
+    THEN
     _PAD-CANON-PATH ?DUP IF
         NIP NIP DUP _PAD-E-NO-PLACE <> IF DROP -1 THEN EXIT
     THEN
@@ -1484,6 +2171,12 @@ VARIABLE _POP-ORIG
         DROP S" changed elsewhere; reload before saving"
         2600 ASHELL-TOAST-WARNING EXIT
     THEN
+    DUP _PAD-E-OWNER-UNAVAILABLE = IF
+        DROP S" The document's owner is not running" 2400 ASHELL-TOAST-WARNING EXIT
+    THEN
+    DUP _PAD-E-DOCUMENT-FAILED = IF
+        DROP S" The document could not be read" 2400 ASHELL-TOAST-ERROR EXIT
+    THEN
     DROP S" Shared Daybook open failed" 2400 ASHELL-TOAST-ERROR ;
 
 \ =====================================================================
@@ -1541,6 +2234,9 @@ VARIABLE _POP-ORIG
         DROP S" Not enough memory to save this document"
         2500 ASHELL-TOAST-ERROR EXIT
     THEN
+    DUP _PAD-E-OWNER-UNAVAILABLE = IF
+        DROP S" The document's owner is not running" 2400 ASHELL-TOAST-WARNING EXIT
+    THEN
     DROP S" Save failed" 2000 ASHELL-TOAST-ERROR ;
 
 \ =====================================================================
@@ -1583,6 +2279,10 @@ VARIABLE _PPS-IU
 
 : _PAD-SHOW-SAVE-AS  ( -- )
     _PAD-ACTIVE @ 0< IF EXIT THEN
+    _PAD-ACTIVE-DOC IF
+        S" This document is kept by its owner; Save keeps it there"
+        2600 ASHELL-TOAST-WARNING EXIT
+    THEN
     _PAD-PRM-SAVE-AS S" Save as:"
     _PAD-ACTIVE @ _PAD-BUF-ENTRY
     DUP _PBE-FNAME-A + @ SWAP _PBE-FNAME-L + @
@@ -1595,7 +2295,8 @@ VARIABLE _PPS-IU
 : _PAD-DO-SAVE  ( elem -- )
     DROP
     _PAD-ACTIVE @ 0< IF EXIT THEN
-    _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-FNAME-L + @ 0= IF
+    _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-FNAME-L + @ 0=
+    _PAD-ACTIVE-DOC 0= AND IF
         _PAD-SHOW-SAVE-AS EXIT
     THEN
     _PAD-ACTIVE @ _PAD-BUF-ENTRY DUP _PBE-FNAME-A + @ SWAP _PBE-FNAME-L + @
@@ -1606,6 +2307,30 @@ VARIABLE _PPS-IU
 
 : _PAD-DO-SAVE-AS  ( elem -- )
     DROP _PAD-SHOW-SAVE-AS ;
+
+\ Post: the active tab's text goes to its destination, saved first, once
+\ the person confirms it in Desk's review.
+: _PAD-DO-POST  ( elem -- )
+    DROP
+    _PAD-ACTIVE-DOC DUP IF DUP _PDS.PROFILE @ 0= IF DROP 0 THEN THEN
+    ?DUP 0= IF
+        S" Post needs a document opened for a destination"
+        2400 ASHELL-TOAST-WARNING EXIT
+    THEN
+    DUP _PDS.PHASE @ IF
+        DROP S" This document's post is under way" 2000 ASHELL-TOAST EXIT
+    THEN
+    DUP _PDS.COUNT @ 0= IF DROP S" Nothing to post" 2000 ASHELL-TOAST EXIT THEN
+    DUP _PDS.LIMIT-AT @ 0< 0= IF
+        DROP S" The text passes what the destination takes"
+        2400 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _PAD-ACTIVE @ _PAD-BUF-ENTRY _PBE-DIRTY + @ IF
+        DUP _PAD-DOC-SAVE ?DUP IF NIP _PAD-REPORT-SAVE-ERROR EXIT THEN
+        _PAD-UPDATE-STATUS
+    THEN
+    _PAD-DOC-SEND ;
+
 
 VARIABLE _PSA-ORIG
 VARIABLE _PSA-SAVED
@@ -1620,7 +2345,7 @@ VARIABLE _PSA-STALE
     _PAD-MAX-BUFS 0 DO
         I _PAD-BUF-ENTRY DUP _PBE-FLAGS + @ IF
             DUP _PBE-DIRTY + @ IF
-                DUP _PBE-FNAME-L + @ 0= IF
+                DUP _PBE-FNAME-L + @ 0= OVER _PBE-DOC + @ 0= AND IF
                     DROP 1 _PSA-SKIPPED +!
                 ELSE
                     DROP I _PAD-BUF-SWITCH
@@ -2077,12 +2802,6 @@ VARIABLE _PKC-A
 VARIABLE _PKC-U
 VARIABLE _PKC-AT
 VARIABLE _PKC-UAT
-
-\ _PAD-UNKEEP ( a-cell u-cell -- )
-\   Wipe and free the text A-CELL and U-CELL keep, if any; both become 0.
-: _PAD-UNKEEP  ( a-cell u-cell -- )
-    OVER @ ?DUP IF DUP 2 PICK @ 0 FILL FREE THEN
-    0 SWAP !  0 SWAP ! ;
 
 \ _PAD-KEEP ( a u a-cell u-cell -- ok? )
 \   Keep a copy of the U bytes at A, a text to search for, in a block of
@@ -2598,6 +3317,7 @@ VARIABLE _PSW-BYTE
     S" sbar-pos"       UTUI-BY-ID _PAD-E-SBAR-POS !
     S" sbar-enc"       UTUI-BY-ID _PAD-E-SBAR-ENC !
     S" sbar-tabs"      UTUI-BY-ID _PAD-E-SBAR-TABS !
+    S" sbar-count"     UTUI-BY-ID _PAD-E-SBAR-COUNT !
 
     \ ---- Theme ----
     _PAD-THEME-DEFAULTS
@@ -2667,6 +3387,7 @@ VARIABLE _PSW-BYTE
     S" save"            ['] _PAD-DO-SAVE           UTUI-DO!
     S" save-as"         ['] _PAD-DO-SAVE-AS        UTUI-DO!
     S" save-all"        ['] _PAD-DO-SAVE-ALL       UTUI-DO!
+    S" post"            ['] _PAD-DO-POST           UTUI-DO!
     S" build-install"   ['] _PAD-DO-BUILD-INSTALL  UTUI-DO!
     S" goto-build-error" ['] _PAD-DO-GOTO-BUILD-ERROR UTUI-DO!
     S" close-tab"       ['] _PAD-DO-CLOSE-TAB      UTUI-DO!
@@ -2744,6 +3465,7 @@ VARIABLE _PSW-BYTE
 : PAD-TICK-CB  ( instance -- )
     _PAD-ACTIVATE
     _PAD-BUILD-TICK
+    _PAD-DOC-TICK
     _PAD-UPDATE-STATUS ;
 
 \ =====================================================================
@@ -2775,6 +3497,11 @@ VARIABLE _PSW-BYTE
     \ Release only Pad-owned semantic state.  Context, registry, bus, owner,
     \ and capability descriptors are activation-local borrowed services.
     _PAD-SHARED-FINI
+    \ Each document another owner keeps goes back to its owner.
+    _PAD-MAX-BUFS 0 DO
+        I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF _PAD-DOC-RELEASE THEN
+        0 I _PAD-BUF-ENTRY _PBE-DOC + !
+    LOOP
 
     \ Free each open slot's text, wiped, and every slot's undo history,
     \ which a closed slot keeps for reuse.
@@ -2825,14 +3552,23 @@ CREATE _PAD-TEXT-SCHEMA CS-SIZE ALLOT
 CREATE _PAD-CONTENT-SCHEMA CS-SIZE ALLOT
 CREATE _PAD-CREATE-SCHEMA CS-SIZE ALLOT
 CREATE _PAD-CREATE-FIELDS 2 CS-FIELD-SIZE * ALLOT
-4 CONSTANT _PAD-CAP-COUNT
+CREATE _PAD-NULL-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-LABEL-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-LIMIT-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-PROFILE-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-PROFILE-FIELDS 4 CS-FIELD-SIZE * ALLOT
+CREATE _PAD-EDIT-SCHEMA CS-SIZE ALLOT
+CREATE _PAD-EDIT-FIELDS 2 CS-FIELD-SIZE * ALLOT
+5 CONSTANT _PAD-CAP-COUNT
 CREATE PAD-CAPS _PAD-CAP-COUNT CAP-DESC * ALLOT
 : PAD-CAP-OPEN    ( -- cap ) PAD-CAPS ;
 : PAD-CAP-ACTIVE  ( -- cap ) PAD-CAPS CAP-DESC + ;
 : PAD-CAP-TEXT    ( -- cap ) PAD-CAPS CAP-DESC 2 * + ;
 : PAD-CAP-CREATE  ( -- cap ) PAD-CAPS CAP-DESC 3 * + ;
+: PAD-CAP-EDIT    ( -- cap ) PAD-CAPS CAP-DESC 4 * + ;
 
-CREATE PAD-INTENTS CINT-DESC-SIZE ALLOT
+2 CONSTANT _PAD-INTENT-COUNT
+CREATE PAD-INTENTS _PAD-INTENT-COUNT CINT-DESC-SIZE * ALLOT
 
 VARIABLE _PCH-A
 VARIABLE _PCH-U
@@ -2844,6 +3580,8 @@ VARIABLE _PCT-REQ
 : _PAD-ACTIVE-RESOURCE!  ( value -- status )
     _PAR-V !
     _PAD-ACTIVE @ 0< IF IRES-S-INVALID EXIT THEN
+    \ A document another owner keeps: its semantic reference.
+    _PAD-ACTIVE-DOC ?DUP IF _PDS.LOC QLOC.REF _PAR-V @ IRES-RREF! EXIT THEN
     _PAD-ACTIVE @ _PAD-BUF-ENTRY
     DUP _PBE-RESERVED + @ IF
         DROP
@@ -2866,6 +3604,8 @@ VARIABLE _PCT-REQ
 : _PAD-CAP-OPEN-STATUS  ( pad-status -- bus-status )
     DUP 0= IF DROP CBUS-S-OK EXIT THEN
     DUP _PAD-E-STALE = IF DROP CBUS-S-STALE-REVISION EXIT THEN
+    DUP _PAD-E-OWNER-UNAVAILABLE = IF DROP CBUS-S-NOT-FOUND EXIT THEN
+    DUP -4 = IF DROP CBUS-S-NOMEM EXIT THEN
     DUP -1 = IF DROP CBUS-S-NOT-FOUND EXIT THEN
     DUP -2 = IF DROP CBUS-S-BUSY EXIT THEN
     DUP -3 = IF DROP CBUS-S-INVALID EXIT THEN
@@ -2927,6 +3667,33 @@ VARIABLE _PCT-REQ
     _PAD-TEXT-DONE
     ?DUP 0= IF CBUS-S-OK EXIT THEN
     CV-E-NOMEM = IF CBUS-S-NOMEM ELSE CBUS-S-FAILED THEN ;
+
+\ ---------------------------------------------------------------------
+\  pad.document.edit: a document another owner keeps, in a tab
+\ ---------------------------------------------------------------------
+\  The request names the document by its qualified locator, { resource,
+\  profile }, and, under profile, a destination it is written for, or
+\  null: the destination's label and locator, and the characters and
+\  bytes it takes.  Pad opens the current version in a tab of its own,
+\  or brings the document's open tab forward, and answers null.  The
+\  owner refuses what it does not keep; a Pad no owner directory is lent
+\  to answers NOT-FOUND.
+
+VARIABLE _PCE-REQ
+CREATE _PCE-LOC QLOC-SIZE ALLOT
+
+: _PAD-CAP-EDIT-HANDLER  ( request instance -- status )
+    _PAD-ACTIVATE _PCE-REQ !
+    XVER-RESOURCE$ _PCE-REQ @ CBR.ARGS CV-MAP-FIND ?DUP 0= IF
+        CBUS-S-INVALID EXIT
+    THEN
+    _PCE-LOC QLOC-VALUE@ IF CBUS-S-INVALID EXIT THEN
+    S" profile" _PCE-REQ @ CBR.ARGS CV-MAP-FIND
+    DUP IF DUP CV-TYPE@ CV-T-NULL = IF DROP 0 THEN THEN
+    _PCE-LOC SWAP _PAD-DOC-OPEN
+    ?DUP IF DUP _PAD-REPORT-OPEN-RESULT _PAD-CAP-OPEN-STATUS EXIT THEN
+    _PCE-REQ @ CBR.RESULT CV-NULL!
+    CBUS-S-OK ;
 
 \ ---------------------------------------------------------------------
 \  pad.document.create: a new file, written once and opened
@@ -3019,6 +3786,11 @@ CREATE _PCC-VPATH VFS-PATH-MAX ALLOT
 : _PAD-CAP-CREATE-HANDLER  ( request instance -- status )
     _PAD-ACTIVATE _PCC-REQ !  _PCC-RUN ;
 
+\ A field of a closed map, which a request must give.
+: _PAD-REQUIRED!  ( key-a key-u schema field -- )
+    >R R@ CSF.SCHEMA ! R@ CSF.KEY-U ! R@ CSF.KEY-A !
+    CSF-F-REQUIRED R> CSF.FLAGS ! ;
+
 : _PAD-CAP-SETUP  ( -- )
     _PAD-RESOURCE-SCHEMA CS-INIT
     CV-T-RESOURCE _PAD-RESOURCE-SCHEMA CS-ALLOW!
@@ -3108,11 +3880,60 @@ CREATE _PCC-VPATH VFS-PATH-MAX ALLOT
     IRES-VFS-URI-MAX PAD-CAP-CREATE CAP.MAX-RESULT !
     ['] _PAD-CAP-CREATE-HANDLER PAD-CAP-CREATE CAP.HANDLER-XT !
 
+    \ An edit's request: { resource, profile }, the profile a
+    \ destination's or null.
+    _PAD-NULL-SCHEMA CSC-NULL!
+    CV-MAX-STRING-LEN _PAD-LABEL-SCHEMA CSC-UTF8!
+    _PAD-LIMIT-SCHEMA CSC-POSITIVE-REVISION!
+    _PAD-PROFILE-FIELDS 4 CS-FIELD-SIZE * 0 FILL
+    S" label" _PAD-LABEL-SCHEMA _PAD-PROFILE-FIELDS _PAD-REQUIRED!
+    S" destination" QLOC-VALUE-SCHEMA
+        _PAD-PROFILE-FIELDS CS-FIELD-SIZE + _PAD-REQUIRED!
+    S" graphemes" _PAD-LIMIT-SCHEMA
+        _PAD-PROFILE-FIELDS CS-FIELD-SIZE 2 * + _PAD-REQUIRED!
+    S" bytes" _PAD-LIMIT-SCHEMA
+        _PAD-PROFILE-FIELDS CS-FIELD-SIZE 3 * + _PAD-REQUIRED!
+    _PAD-PROFILE-SCHEMA CS-INIT
+    CV-T-NULL CS-TYPE-BIT CV-T-MAP CS-TYPE-BIT OR
+        _PAD-PROFILE-SCHEMA CS-ALLOW-MASK!
+    4 _PAD-PROFILE-SCHEMA CS-MAX-LEN!
+    _PAD-PROFILE-FIELDS _PAD-PROFILE-SCHEMA CS.FIELDS !
+    4 _PAD-PROFILE-SCHEMA CS.FIELD-N !
+    _PAD-EDIT-FIELDS 2 CS-FIELD-SIZE * 0 FILL
+    XVER-RESOURCE$ QLOC-VALUE-SCHEMA _PAD-EDIT-FIELDS _PAD-REQUIRED!
+    S" profile" _PAD-PROFILE-SCHEMA
+        _PAD-EDIT-FIELDS CS-FIELD-SIZE + _PAD-REQUIRED!
+    _PAD-EDIT-SCHEMA CS-INIT CV-T-MAP _PAD-EDIT-SCHEMA CS-ALLOW!
+    2 _PAD-EDIT-SCHEMA CS-MAX-LEN!
+    _PAD-EDIT-FIELDS _PAD-EDIT-SCHEMA CS.FIELDS !
+    2 _PAD-EDIT-SCHEMA CS.FIELD-N !
+
+    PAD-CAP-EDIT CAP-DESC-INIT
+    CAP-K-COMMAND PAD-CAP-EDIT CAP.KIND !
+    S" pad.document.edit"
+    PAD-CAP-EDIT CAP.ID-U ! PAD-CAP-EDIT CAP.ID-A !
+    S" Edit document"
+    PAD-CAP-EDIT CAP.TITLE-U ! PAD-CAP-EDIT CAP.TITLE-A !
+    S" Open a document another component keeps, by its qualified locator, to edit it, for a destination when a profile names one"
+    PAD-CAP-EDIT CAP.DESC-U ! PAD-CAP-EDIT CAP.DESC-A !
+    _PAD-EDIT-SCHEMA PAD-CAP-EDIT CAP.IN-SCHEMA !
+    _PAD-NULL-SCHEMA PAD-CAP-EDIT CAP.OUT-SCHEMA !
+    CAP-E-NAVIGATE PAD-CAP-EDIT CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR PAD-CAP-EDIT CAP.FLAGS !
+    \ Its answer is JSON null.
+    4 PAD-CAP-EDIT CAP.MAX-RESULT !
+    ['] _PAD-CAP-EDIT-HANDLER PAD-CAP-EDIT CAP.HANDLER-XT !
+
     PAD-INTENTS CINT-DESC-INIT
     S" resource.open"
     PAD-INTENTS CINTD.ID-U ! PAD-INTENTS CINTD.ID-A !
     PAD-CAP-OPEN PAD-INTENTS CINTD.CAP !
-    100 PAD-INTENTS CINTD.PRIORITY ! ;
+    100 PAD-INTENTS CINTD.PRIORITY !
+    PAD-INTENTS CINT-DESC-SIZE + >R
+    R@ CINT-DESC-INIT
+    S" resource.edit" R@ CINTD.ID-U ! R@ CINTD.ID-A !
+    PAD-CAP-EDIT R@ CINTD.CAP !
+    100 R> CINTD.PRIORITY ! ;
 
 CREATE PAD-COMP-DESC COMP-DESC ALLOT
 
@@ -3129,7 +3950,7 @@ CREATE PAD-COMP-DESC COMP-DESC ALLOT
     PAD-CAPS PAD-COMP-DESC COMP.CAPS-A !
     _PAD-CAP-COUNT PAD-COMP-DESC COMP.CAPS-N !
     PAD-INTENTS PAD-COMP-DESC COMP.INTENTS-A !
-    1 PAD-COMP-DESC COMP.INTENTS-N ! ;
+    _PAD-INTENT-COUNT PAD-COMP-DESC COMP.INTENTS-N ! ;
 
 : PAD-ENTRY  ( desc -- )
     _PAD-COMP-SETUP
