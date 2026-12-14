@@ -93,7 +93,7 @@ def test_bluesky_text_record_source_contract() -> None:
         "BSKY-TEXT-RECORD-ENCODE",
     ):
         assert word in source
-    assert "BSKY-TEXT-RECORD-TEXT-MAX 6 * 75 +" in source
+    assert ": BSKY-TEXT-RECORD-MAX" in source
     assert "DT-RFC3339-UTC-S" in source
     assert "JSONW-STRING" in source
     assert "UTF8-VALID?" in source
@@ -104,16 +104,20 @@ def test_bluesky_text_record_source_contract() -> None:
     assert "OVER 0<" in geometry
     assert "2 PICK 0<" not in geometry
     op = _word_body(source, "_BSKYTR-OP")
-    assert op.index("_BSKYTR-ENCODE-STAGING") < op.index("MOVE")
-    encode = _word_body(source, "_BSKYTR-ENCODE-STAGING")
+    assert "_BSKYTR-EMIT" in op
+    encode = _word_body(source, "_BSKYTR-EMIT")
     for key in ("$type", "app.bsky.feed.post", "text", "createdAt"):
         assert key in encode
     assert encode.index("$type") < encode.index("text") < encode.index(
-        "createdAt"
-    )
+        "_BSKYTR-EMIT-FACETS"
+    ) < encode.index("createdAt")
+    facet = _word_body(source, "_BSKYTR-EMIT-FACET")
+    for key in ("byteStart", "byteEnd", "app.bsky.richtext.facet#link",
+                "app.bsky.richtext.facet#tag", "uri"):
+        assert key in facet
 
     for evidence in (
-        "BSKY-TEXT-RECORD-BODY-MAX",
+        "BSKY-TEXT-RECORD-MAX",
         "BSKY-TEXT-RECORD-S-ALIAS",
         "BSKY-TEXT-RECORD-S-UTF8",
         "BSKY TEXT RECORD PASS",

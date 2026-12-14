@@ -11,7 +11,10 @@ VARIABLE _btrt-scan-byte
 
 CREATE _btrt-work-a-raw BSKY-TEXT-RECORD-WORKSPACE-SIZE 7 + ALLOT
 CREATE _btrt-work-b-raw BSKY-TEXT-RECORD-WORKSPACE-SIZE 7 + ALLOT
-CREATE _btrt-output-a BSKY-TEXT-RECORD-BODY-MAX 1+ ALLOT
+\ The longest record of a text with no facets: each of its 3,000 bytes as
+\ six JSON bytes, and the record's own 75.
+18075 CONSTANT _btrt-body-max
+CREATE _btrt-output-a _btrt-body-max 1+ ALLOT
 CREATE _btrt-output-b 256 ALLOT
 CREATE _btrt-expected 256 ALLOT
 CREATE _btrt-special 5 ALLOT
@@ -99,15 +102,17 @@ CREATE _btrt-adjacent 85 ALLOT
 
 : _btrt-test-vocabulary  ( -- )
     BSKY-TEXT-RECORD-TEXT-MAX 3000 = _btrt-assert
-    BSKY-TEXT-RECORD-BODY-MAX 18075 = _btrt-assert
-    BSKY-TEXT-RECORD-WORKSPACE-SIZE 18176 = _btrt-assert
+    BSKY-TEXT-RECORD-WORKSPACE-SIZE 160 = _btrt-assert
+    0 BSKY-TEXT-RECORD-MAX 87 = _btrt-assert
+    3000 BSKY-TEXT-RECORD-MAX 143087 = _btrt-assert
     BSKY-TEXT-RECORD-S-OK BSKY-TEXT-RECORD-STATUS-VALID? _btrt-assert
     BSKY-TEXT-RECORD-S-INTERNAL BSKY-TEXT-RECORD-STATUS-VALID? _btrt-assert
     -1 BSKY-TEXT-RECORD-STATUS-VALID? 0= _btrt-assert
-    0 0 BSKY-TEXT-RECORD-MEASURE
+    0 0 _btrt-work-a BSKY-TEXT-RECORD-MEASURE
     BSKY-TEXT-RECORD-S-OK _btrt-status 75 = _btrt-assert
-    S" hello" BSKY-TEXT-RECORD-MEASURE
-    BSKY-TEXT-RECORD-S-OK _btrt-status 80 = _btrt-assert ;
+    S" hello" _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    BSKY-TEXT-RECORD-S-OK _btrt-status 80 = _btrt-assert
+    _btrt-work-a BSKY-TEXT-RECORD-WORKSPACE-SIZE 0 _btrt-all-byte? _btrt-assert ;
 
 : _btrt-test-exact  ( -- )
     0 0 S" 1970-01-01T00:00:00Z" _btrt-exp-record
@@ -174,7 +179,7 @@ CREATE _btrt-adjacent 85 ALLOT
 
     _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX 1+ [CHAR] a FILL
     0 _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX 1+
-    _btrt-output-a BSKY-TEXT-RECORD-BODY-MAX _btrt-work-a
+    _btrt-output-a _btrt-body-max _btrt-work-a
     BSKY-TEXT-RECORD-ENCODE
     BSKY-TEXT-RECORD-S-TEXT _btrt-status 0= _btrt-assert
     _btrt-output-a 256 165 _btrt-all-byte? _btrt-assert
@@ -200,9 +205,11 @@ CREATE _btrt-adjacent 85 ALLOT
     0 0 0 _btrt-work-a 75 _btrt-work-a BSKY-TEXT-RECORD-ENCODE
     BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
 
-    S" hi" _btrt-work-a _BSKYTRW-STAGING-OFF + SWAP MOVE
-    0 _btrt-work-a _BSKYTRW-STAGING-OFF + 2
+    S" hi" _btrt-work-a SWAP MOVE
+    0 _btrt-work-a 2
     _btrt-output-a 80 _btrt-work-a BSKY-TEXT-RECORD-ENCODE
+    BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
+    _btrt-work-a 2 _btrt-work-a BSKY-TEXT-RECORD-MEASURE
     BSKY-TEXT-RECORD-S-ALIAS _btrt-status 0= _btrt-assert
 
     S" hello" _btrt-adjacent 80 + SWAP MOVE
@@ -213,23 +220,56 @@ CREATE _btrt-adjacent 85 ALLOT
 
 : _btrt-test-protocol-maximum  ( -- )
     _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX [CHAR] " FILL
-    _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX
+    _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX _btrt-work-a
     BSKY-TEXT-RECORD-MEASURE
     BSKY-TEXT-RECORD-S-OK _btrt-status 6075 = _btrt-assert
     0 _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX
-    _btrt-output-a BSKY-TEXT-RECORD-BODY-MAX _btrt-work-a
+    _btrt-output-a _btrt-body-max _btrt-work-a
     _btrt-encode-ok 6075 = _btrt-assert
     _btrt-output-a 38 + C@ [CHAR] \ = _btrt-assert
     _btrt-output-a 39 + C@ [CHAR] " = _btrt-assert
 
     _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX 0 FILL
     0 _btrt-max-text BSKY-TEXT-RECORD-TEXT-MAX
-    _btrt-output-a BSKY-TEXT-RECORD-BODY-MAX _btrt-work-a
+    _btrt-output-a _btrt-body-max _btrt-work-a
     _btrt-encode-ok
-    BSKY-TEXT-RECORD-BODY-MAX = _btrt-assert
+    _btrt-body-max = _btrt-assert
     _btrt-output-a 38 + C@ [CHAR] \ = _btrt-assert
     _btrt-output-a 39 + C@ [CHAR] u = _btrt-assert
     _btrt-output-a 40 + C@ [CHAR] 0 = _btrt-assert ;
+
+\ How many times NEEDLE occurs in TEXT.
+VARIABLE _btrt-n
+: _btrt-count  ( text-a text-u needle-a needle-u -- n )
+    0 _btrt-n !
+    2OVER NIP OVER - 1+ 0 MAX 0 ?DO
+        3 PICK I + OVER 3 PICK 3 PICK COMPARE 0= IF 1 _btrt-n +! THEN
+    LOOP
+    2DROP 2DROP _btrt-n @ ;
+
+: _btrt-facet-text  ( -- a u )
+    S" Hi #tag see https://example.com/x. #123 #ok! (http://a.b) x#no" ;
+
+\ Links and tags are facets: #tag, the link less its full stop, #ok less
+\ its mark, and the link in parentheses less its closing one; #123 is all
+\ digits and x#no starts no word.  The record is the length MEASURE says.
+: _btrt-test-facets  ( -- )
+    _btrt-facet-text _btrt-work-a BSKY-TEXT-RECORD-MEASURE
+    BSKY-TEXT-RECORD-S-OK _btrt-status 592 = _btrt-assert
+    1700000000000 _btrt-facet-text _btrt-output-a 1024 _btrt-work-a
+    _btrt-encode-ok DUP 592 = _btrt-assert
+    _btrt-output-a SWAP
+    2DUP S" facet#tag" _btrt-count 2 = _btrt-assert
+    2DUP S" facet#link" _btrt-count 2 = _btrt-assert
+    2DUP S" byteStart" _btrt-count 4 = _btrt-assert
+    \ The link's value leaves out the full stop the text has after it.
+    2DUP S" example.com/x" _btrt-count 2 = _btrt-assert
+    2DUP S" example.com/x." _btrt-count 1 = _btrt-assert
+    2DUP S" a.b)" _btrt-count 1 = _btrt-assert
+    S" #123" _btrt-count 1 = _btrt-assert
+    \ A post with neither has no facets.
+    0 S" plain" _btrt-output-a 256 _btrt-work-a _btrt-encode-ok
+    _btrt-output-a SWAP S" facets" _btrt-count 0= _btrt-assert ;
 
 : _btrt-test-independent-workspaces  ( -- )
     0 S" one" _btrt-output-a 256 _btrt-work-a _btrt-encode-ok DROP
@@ -254,6 +294,7 @@ CREATE _btrt-adjacent 85 ALLOT
     _btrt-test-bounds
     _btrt-test-alias-and-adjacency
     _btrt-test-protocol-maximum
+    _btrt-test-facets
     _btrt-test-independent-workspaces
     DEPTH 0= _btrt-assert
     _btrt-failed @ IF

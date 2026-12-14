@@ -192,6 +192,10 @@ RID-SIZE XBUF _atbv-flow-id-b
 HTARGET-SIZE XBUF _atbv-create-target
 TID-CLOCK-SIZE XBUF _atbv-tid-clock-a
 TID-CLOCK-SIZE XBUF _atbv-tid-clock-b
+\ A post's envelope, as the side that admits a post fixes it.
+AT-TEXT-POST-ENVELOPE-MAX XBUF _atbv-envelope-a
+AT-TEXT-POST-ENVELOPE-MAX XBUF _atbv-envelope-b
+16 XBUF _atbv-envelope-tid
 _ATBVC-SIZE XBUF _atbv-clock-context-a
 _ATBVC-SIZE XBUF _atbv-clock-context-b
 _ATBVT-SIZE XBUF _atbv-feed-context
@@ -831,13 +835,13 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-SIZE 0 FILL
     _atbv-post-id-a _atbv-post-endpoint-a 1
     _atbv-clock-context-a ['] _atbv-clock
-    _atbv-tid-clock-a _atbv-create-target
+    _atbv-create-target
     _atbv-create-owner-a @ _atbv-post-owner-a @
     AT-TEXT-POST-CONNECTOR-INIT
     AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
     _atbv-post-id-b _atbv-post-endpoint-b 1
     _atbv-clock-context-b ['] _atbv-clock
-    _atbv-tid-clock-b _atbv-create-target
+    _atbv-create-target
     _atbv-create-owner-b @ _atbv-post-owner-b @
     AT-TEXT-POST-CONNECTOR-INIT
     AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
@@ -866,6 +870,16 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     R@ STRR.OUTPUT-U !
     R> STRR.COMPLETION ! ;
 
+\ The envelope of TEXT made at MS, its record key the next of CLOCK's,
+\ into ENV, which holds AT-TEXT-POST-ENVELOPE-MAX bytes.
+: _atbv-envelope  ( text-a text-u ms clock env -- env-a env-u )
+    >R >R >R
+    R@ _atbv-envelope-tid TID-LENGTH R> R> SWAP >R TID-CLOCK-NEXT-MS
+    TID-S-OK _atxr-status
+    R> _atbv-envelope-tid 2SWAP R@ AT-TEXT-POST-ENVELOPE-MAX
+    AT-TEXT-POST-ENVELOPE! AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
+    R> SWAP ;
+
 : _atbv-feed-transform  ( ingress-event output-carrier context result -- )
     _atbv-cb-result !
     _atbv-cb-context !
@@ -876,6 +890,7 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     0 SWAP BFM.FEED.ITEM
     DUP 0<> _atxr-assert
     BFM.ITEM.TEXT
+    _ATBV-EPOCH-A _atbv-tid-clock-a _atbv-envelope-a _atbv-envelope
     2DUP _atbv-cb-text-u ! _atbv-cb-text-a !
     _atbv-cb-carrier @ SPAY.GENERATION @
     _atbv-cb-carrier @ STREAMS-PAYLOAD-APPEND
@@ -984,7 +999,9 @@ VARIABLE _atbv-emit-u
 VARIABLE _atbv-emit-now
 
 : _atbv-emit-local  ( text-a text-u now-ms -- status )
-    _atbv-emit-now ! _atbv-emit-u ! _atbv-emit-a !
+    _atbv-emit-now !
+    _ATBV-EPOCH-B _atbv-tid-clock-b _atbv-envelope-b _atbv-envelope
+    _atbv-emit-u ! _atbv-emit-a !
     _atbv-local-event STREAMS-EVENT-INIT
     STREAMS-FLOW-S-OK _atxr-status
     _atbv-emit-a @ _atbv-emit-u @

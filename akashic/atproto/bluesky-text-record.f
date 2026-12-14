@@ -1,11 +1,28 @@
 \ =====================================================================
-\  bluesky-text-record.f - Exact caller-owned Bluesky text post record
+\  bluesky-text-record.f - Exact caller-owned Bluesky post record
 \ =====================================================================
-\  Encodes one app.bsky.feed.post text record into caller-owned storage.
-\  Trusted Unix epoch milliseconds are injected by the caller and formatted
-\  as canonical whole-second UTC RFC3339.  A caller-owned staging workspace
-\  makes every public failure destination-atomic, including subordinate
-\  formatter/writer failures.
+\  Encodes one app.bsky.feed.post record of plain text into caller-owned
+\  storage: the text, its links and tags as rich-text facets, and when it
+\  was created.  Trusted Unix epoch milliseconds are injected by the
+\  caller and formatted as canonical whole-second UTC RFC3339.
+\
+\  Facets follow app.bsky.richtext.facet: each names a range of the
+\  text's UTF-8 bytes and one feature.  A link is a run of non-blank bytes
+\  that begins "https://" or "http://" at the text's start, after a blank
+\  (space, tab, line feed, carriage return) or after "(", less the punctuation
+\  that ends a sentence after it; its feature names the run.  A tag is "#"
+\  at the text's start or after a blank, then a run of non-blank bytes
+\  less the punctuation after it, not all digits and at most 64 scalars;
+\  its feature names the run without the "#".  A tag inside a link is part
+\  of the link.  Mentions are not made here, since a mention names the
+\  DID its handle resolves to.
+\
+\  MEASURE answers the exact record's length by running the encoder over
+\  a counter, so the measure and the record are one definition.  ENCODE
+\  checks that the destination holds that many bytes before it writes
+\  one, so a refusal leaves the destination as it was.
+\  BSKY-TEXT-RECORD-MAX bounds the record of any text of a length, for a
+\  caller that sizes storage before it has the text.
 \ =====================================================================
 
 REQUIRE ../utils/memory-span.f
@@ -29,13 +46,7 @@ PROVIDED akashic-bsky-text-rec
 
 3000 CONSTANT BSKY-TEXT-RECORD-TEXT-MAX
 
-\ A valid raw byte can expand to at most six JSON bytes (a C0 control).
-\ The empty record is 75 bytes, including its two text quotes.
-BSKY-TEXT-RECORD-TEXT-MAX 6 * 75 +
-    CONSTANT BSKY-TEXT-RECORD-BODY-MAX
-
 DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _BSKYTR-EPOCH-MS-MAX
-73 CONSTANT _BSKYTR-FIXED-BYTES
 
  0 CONSTANT _BSKYTRW-EPOCH-MS
  8 CONSTANT _BSKYTRW-TEXT-A
@@ -43,13 +54,18 @@ DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _BSKYTR-EPOCH-MS-MAX
 24 CONSTANT _BSKYTRW-DESTINATION
 32 CONSTANT _BSKYTRW-CAPACITY
 40 CONSTANT _BSKYTRW-BODY-U
-48 CONSTANT _BSKYTRW-HEADER-SIZE
+48 CONSTANT _BSKYTRW-COUNTING   \ the encoder counts bytes rather than writing
+56 CONSTANT _BSKYTRW-COUNT
+64 CONSTANT _BSKYTRW-FROM       \ where the search for facets goes on
+72 CONSTANT _BSKYTRW-ANY        \ a facet has been written
+80 CONSTANT _BSKYTRW-F-START    \ the facet in hand
+88 CONSTANT _BSKYTRW-F-END
+96 CONSTANT _BSKYTRW-F-KIND
+104 CONSTANT _BSKYTRW-HEADER-SIZE
 
 _BSKYTRW-HEADER-SIZE CONSTANT _BSKYTRW-WRITER-OFF
 _BSKYTRW-WRITER-OFF CBW-SIZE + CONSTANT _BSKYTRW-TIMESTAMP-OFF
-_BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH +
-    CONSTANT _BSKYTRW-STAGING-OFF
-_BSKYTRW-STAGING-OFF BSKY-TEXT-RECORD-BODY-MAX + 7 + -8 AND
+_BSKYTRW-TIMESTAMP-OFF DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND
     CONSTANT BSKY-TEXT-RECORD-WORKSPACE-SIZE
 
 : _BSKYTRW.EPOCH-MS     ( workspace -- field ) _BSKYTRW-EPOCH-MS + ;
@@ -58,9 +74,31 @@ _BSKYTRW-STAGING-OFF BSKY-TEXT-RECORD-BODY-MAX + 7 + -8 AND
 : _BSKYTRW.DESTINATION  ( workspace -- field ) _BSKYTRW-DESTINATION + ;
 : _BSKYTRW.CAPACITY     ( workspace -- field ) _BSKYTRW-CAPACITY + ;
 : _BSKYTRW.BODY-U       ( workspace -- field ) _BSKYTRW-BODY-U + ;
+: _BSKYTRW.COUNTING     ( workspace -- field ) _BSKYTRW-COUNTING + ;
+: _BSKYTRW.COUNT        ( workspace -- field ) _BSKYTRW-COUNT + ;
+: _BSKYTRW.FROM         ( workspace -- field ) _BSKYTRW-FROM + ;
+: _BSKYTRW.ANY          ( workspace -- field ) _BSKYTRW-ANY + ;
+: _BSKYTRW.F-START      ( workspace -- field ) _BSKYTRW-F-START + ;
+: _BSKYTRW.F-END        ( workspace -- field ) _BSKYTRW-F-END + ;
+: _BSKYTRW.F-KIND       ( workspace -- field ) _BSKYTRW-F-KIND + ;
 : _BSKYTRW.WRITER       ( workspace -- writer ) _BSKYTRW-WRITER-OFF + ;
 : _BSKYTRW.TIMESTAMP    ( workspace -- address ) _BSKYTRW-TIMESTAMP-OFF + ;
-: _BSKYTRW.STAGING      ( workspace -- address ) _BSKYTRW-STAGING-OFF + ;
+
+\ The decimal digits of N, at least 0.
+: _BSKYTR-DIGITS  ( n -- digits )
+    1 SWAP BEGIN DUP 9 > WHILE 10 / SWAP 1+ SWAP REPEAT DROP ;
+
+\ BSKY-TEXT-RECORD-MAX ( text-u -- bytes )
+\   The longest record a text of TEXT-U bytes makes.  Each text byte takes
+\   at most six JSON bytes, in the text and again in a facet's value, and
+\   the record's own members 87 bytes with its facets' list.  A facet
+\   covers at least two bytes and starts the text or follows a blank, so a
+\   text holds at most (TEXT-U + 1) / 3 of them, each at most 99 bytes
+\   beside its value and its two offsets.
+: BSKY-TEXT-RECORD-MAX  ( text-u -- bytes )
+    0 MAX DUP 12 * 87 +
+    OVER 1+ 3 /
+    ROT _BSKYTR-DIGITS 2* 99 + * + ;
 
 : BSKY-TEXT-RECORD-STATUS-VALID?  ( status -- flag )
     DUP BSKY-TEXT-RECORD-S-OK >=
@@ -112,20 +150,232 @@ _BSKYTRW-STAGING-OFF BSKY-TEXT-RECORD-BODY-MAX + 7 + -8 AND
         BSKY-TEXT-RECORD-S-UTF8
     THEN ;
 
-: BSKY-TEXT-RECORD-MEASURE  ( text-a text-u -- written status )
-    2DUP _BSKYTR-TEXT-STATUS
-    DUP IF >R 2DROP 0 R> EXIT THEN DROP
-    JSONW-STRING-MEASURE
-    DUP IF
-        >R DROP 0
-        R> CBW-S-CAPACITY = IF
-            BSKY-TEXT-RECORD-S-CAPACITY
-        ELSE
-            BSKY-TEXT-RECORD-S-INTERNAL
-        THEN
-        EXIT
+\ ---------------------------------------------------------------------
+\  The encoder, writing or counting
+\ ---------------------------------------------------------------------
+
+: _BSKYTR-SUBORDINATE-STATUS  ( writer-status -- status )
+    CBW-S-OK = IF
+        BSKY-TEXT-RECORD-S-OK
+    ELSE
+        BSKY-TEXT-RECORD-S-INTERNAL
+    THEN ;
+
+: _BSKYTR-COUNTING?  ( workspace -- flag ) _BSKYTRW.COUNTING @ 0<> ;
+
+: _BSKYTR-CHAR  ( character workspace -- status )
+    DUP _BSKYTR-COUNTING? IF
+        NIP 1 SWAP _BSKYTRW.COUNT +! BSKY-TEXT-RECORD-S-OK EXIT
     THEN
-    DROP _BSKYTR-FIXED-BYTES + BSKY-TEXT-RECORD-S-OK ;
+    _BSKYTRW.WRITER CBW-CHAR _BSKYTR-SUBORDINATE-STATUS ;
+
+: _BSKYTR-STRING  ( address length workspace -- status )
+    DUP _BSKYTR-COUNTING? IF
+        >R JSONW-STRING-MEASURE IF DROP R> DROP BSKY-TEXT-RECORD-S-INTERNAL EXIT THEN
+        R> _BSKYTRW.COUNT +! BSKY-TEXT-RECORD-S-OK EXIT
+    THEN
+    _BSKYTRW.WRITER JSONW-STRING _BSKYTR-SUBORDINATE-STATUS ;
+
+: _BSKYTR-NUMBER  ( n workspace -- status )
+    DUP _BSKYTR-COUNTING? IF
+        SWAP _BSKYTR-DIGITS SWAP _BSKYTRW.COUNT +! BSKY-TEXT-RECORD-S-OK EXIT
+    THEN
+    _BSKYTRW.WRITER CBW-NUMBER _BSKYTR-SUBORDINATE-STATUS ;
+
+\ ---------------------------------------------------------------------
+\  Facets
+\ ---------------------------------------------------------------------
+
+1 CONSTANT _BSKYTR-LINK
+2 CONSTANT _BSKYTR-TAG
+64 CONSTANT _BSKYTR-TAG-SCALARS     \ app.bsky.richtext.facet#tag, maxGraphemes
+
+: _BSKYTR-BLANK?  ( byte -- flag )
+    DUP 32 = OVER 9 = OR OVER 10 = OR SWAP 13 = OR ;
+
+\ Punctuation that ends a sentence after a link or a tag.
+: _BSKYTR-TRAILING?  ( byte -- flag )
+    CASE
+        [CHAR] . OF -1 ENDOF  [CHAR] , OF -1 ENDOF  [CHAR] ; OF -1 ENDOF
+        [CHAR] : OF -1 ENDOF  [CHAR] ! OF -1 ENDOF  [CHAR] ? OF -1 ENDOF
+        34 OF -1 ENDOF        39 OF -1 ENDOF        [CHAR] ) OF -1 ENDOF
+        [CHAR] ] OF -1 ENDOF  [CHAR] } OF -1 ENDOF
+        >R 0 R>
+    ENDCASE ;
+
+: _BSF-BYTE  ( i workspace -- byte ) _BSKYTRW.TEXT-A @ + C@ ;
+
+\ Whether a facet may start at I: the text's start or after a blank, and
+\ a link after an opening parenthesis too.
+: _BSF-START?  ( i workspace -- flag )
+    OVER 0= IF 2DROP -1 EXIT THEN SWAP 1- SWAP _BSF-BYTE _BSKYTR-BLANK? ;
+: _BSF-LINK-START?  ( i workspace -- flag )
+    2DUP _BSF-START? IF 2DROP -1 EXIT THEN SWAP 1- SWAP _BSF-BYTE 40 = ;
+
+\ The end of the run of non-blank bytes from I, less trailing punctuation,
+\ but never before LEAST.
+: _BSF-RUN-END  ( i least workspace -- end )
+    >R SWAP
+    BEGIN
+        DUP R@ _BSKYTRW.TEXT-U @ < IF DUP R@ _BSF-BYTE _BSKYTR-BLANK? 0= ELSE 0 THEN
+    WHILE 1+ REPEAT
+    BEGIN 2DUP < IF DUP 1- R@ _BSF-BYTE _BSKYTR-TRAILING? ELSE 0 THEN WHILE 1- REPEAT
+    NIP R> DROP ;
+
+\ Whether the text at I begins with A U.
+: _BSF-PREFIX?  ( i a u workspace -- flag )
+    >R ROT 2DUP + R@ _BSKYTRW.TEXT-U @ > IF DROP 2DROP R> DROP 0 EXIT THEN
+    R> _BSKYTRW.TEXT-A @ + OVER COMPARE 0= ;
+
+\ The link that starts at I: its end, or 0.
+: _BSF-LINK  ( i workspace -- end | 0 )
+    >R
+    DUP S" https://" R@ _BSF-PREFIX? IF 8 ELSE
+        DUP S" http://" R@ _BSF-PREFIX? IF 7 ELSE R> 2DROP 0 EXIT THEN
+    THEN
+    OVER + TUCK R> _BSF-RUN-END
+    TUCK < 0= IF DROP 0 THEN ;
+
+\ Whether the text's bytes from A to B name a tag: some not a digit, and at
+\ most 64 scalars.
+: _BSF-TAG-BODY?  ( a b workspace -- flag )
+    _BSKYTRW.TEXT-A @ TUCK + >R + R>
+    0 0 2SWAP SWAP ?DO
+        I C@ DUP [CHAR] 0 [CHAR] 9 1+ WITHIN 0= IF ROT DROP -1 -ROT THEN
+        0xC0 AND 0x80 <> IF 1+ THEN
+    LOOP
+    _BSKYTR-TAG-SCALARS > 0= AND ;
+
+\ The tag that starts at I: its end, or 0.
+: _BSF-TAG  ( i workspace -- end | 0 )
+    >R
+    DUP R@ _BSF-BYTE [CHAR] # <> IF R> 2DROP 0 EXIT THEN
+    DUP 1+ DUP R@ _BSF-RUN-END
+    OVER 1+ OVER R@ _BSF-TAG-BODY? 0= IF R> DROP 2DROP 0 EXIT THEN
+    NIP R> DROP ;
+
+\ _BSKYTR-FACET ( from workspace -- start end kind true | false )
+\   The text's first facet at or after FROM.
+: _BSKYTR-FACET  ( from workspace -- start end kind true | false )
+    >R
+    BEGIN DUP R@ _BSKYTRW.TEXT-U @ < WHILE
+        DUP R@ _BSF-LINK-START? IF
+            DUP R@ _BSF-LINK ?DUP IF R> DROP _BSKYTR-LINK -1 EXIT THEN
+        THEN
+        DUP R@ _BSF-START? IF
+            DUP R@ _BSF-TAG ?DUP IF R> DROP _BSKYTR-TAG -1 EXIT THEN
+        THEN
+        1+
+    REPEAT
+    R> 2DROP 0 ;
+
+: _BSKYTR-KEY  ( key-a key-u workspace -- status )
+    DUP >R _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+    [CHAR] : R> _BSKYTR-CHAR ;
+
+\ One facet: { "index": { "byteStart", "byteEnd" }, "features": [ feature ] }
+: _BSKYTR-EMIT-FACET  ( start end kind workspace -- status )
+    >R R@ _BSKYTRW.F-KIND ! R@ _BSKYTRW.F-END ! R@ _BSKYTRW.F-START !
+    [CHAR] { R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" index" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    [CHAR] { R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" byteStart" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTRW.F-START @ R@ _BSKYTR-NUMBER ?DUP IF R> DROP EXIT THEN
+    [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" byteEnd" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTRW.F-END @ R@ _BSKYTR-NUMBER ?DUP IF R> DROP EXIT THEN
+    [CHAR] } R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" features" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    [CHAR] [ R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    [CHAR] { R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" $type" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTRW.F-KIND @ _BSKYTR-LINK = IF
+        S" app.bsky.richtext.facet#link" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+        [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+        S" uri" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+        R@ _BSKYTRW.F-START @
+    ELSE
+        S" app.bsky.richtext.facet#tag" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+        [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+        S" tag" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+        R@ _BSKYTRW.F-START @ 1+
+    THEN
+    R@ _BSKYTRW.TEXT-A @ OVER + SWAP R@ _BSKYTRW.F-END @ SWAP -
+    R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+    [CHAR] } R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    [CHAR] ] R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    [CHAR] } R> _BSKYTR-CHAR ;
+
+\ , "facets": [ facet, ... ], when the text has one.
+: _BSKYTR-EMIT-FACETS  ( workspace -- status )
+    >R 0 R@ _BSKYTRW.FROM ! 0 R@ _BSKYTRW.ANY !
+    BEGIN R@ _BSKYTRW.FROM @ R@ _BSKYTR-FACET WHILE
+        OVER R@ _BSKYTRW.FROM !
+        R@ _BSKYTRW.ANY @ IF
+            [CHAR] , R@ _BSKYTR-CHAR ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+        ELSE
+            -1 R@ _BSKYTRW.ANY !
+            [CHAR] , R@ _BSKYTR-CHAR ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+            S" facets" R@ _BSKYTR-KEY ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+            [CHAR] [ R@ _BSKYTR-CHAR ?DUP IF NIP NIP NIP R> DROP EXIT THEN
+        THEN
+        R@ _BSKYTR-EMIT-FACET ?DUP IF R> DROP EXIT THEN
+    REPEAT
+    R@ _BSKYTRW.ANY @ IF [CHAR] ] R> _BSKYTR-CHAR EXIT THEN
+    R> DROP BSKY-TEXT-RECORD-S-OK ;
+
+\ The record: { "$type", "text", "facets"?, "createdAt" }.
+: _BSKYTR-EMIT  ( workspace -- status )
+    >R
+    [CHAR] { R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" $type" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    S" app.bsky.feed.post" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+    [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" text" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTRW.TEXT-A @ R@ _BSKYTRW.TEXT-U @
+    R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTR-EMIT-FACETS ?DUP IF R> DROP EXIT THEN
+    [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
+    S" createdAt" R@ _BSKYTR-KEY ?DUP IF R> DROP EXIT THEN
+    R@ _BSKYTRW.TIMESTAMP DT-RFC3339-UTC-S-LENGTH
+    R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
+    [CHAR] } R> _BSKYTR-CHAR ;
+
+\ The timestamp of the workspace's epoch milliseconds.
+: _BSKYTR-TIMESTAMP!  ( workspace -- status )
+    DUP _BSKYTRW.EPOCH-MS @ 1000 /
+    SWAP _BSKYTRW.TIMESTAMP DT-RFC3339-UTC-S-LENGTH
+    DT-RFC3339-UTC-S
+    IF DROP BSKY-TEXT-RECORD-S-INTERNAL EXIT THEN
+    DT-RFC3339-UTC-S-LENGTH = IF BSKY-TEXT-RECORD-S-OK ELSE BSKY-TEXT-RECORD-S-INTERNAL THEN ;
+
+\ Counts the record of the text the workspace holds, made at its epoch
+\ milliseconds, leaving the workspace's other fields as they are.
+: _BSKYTR-COUNT  ( workspace -- written status )
+    >R
+    -1 R@ _BSKYTRW.COUNTING !  0 R@ _BSKYTRW.COUNT !
+    R@ _BSKYTR-TIMESTAMP! ?DUP IF 0 R@ _BSKYTRW.COUNTING ! R> DROP 0 SWAP EXIT THEN
+    R@ _BSKYTR-EMIT
+    0 R@ _BSKYTRW.COUNTING !
+    ?DUP IF R> DROP 0 SWAP EXIT THEN
+    R> _BSKYTRW.COUNT @ BSKY-TEXT-RECORD-S-OK ;
+
+\ BSKY-TEXT-RECORD-MEASURE ( text-a text-u workspace -- written status )
+\   The exact length of the text's record, counted in WORKSPACE, which it
+\   leaves cleared.
+: BSKY-TEXT-RECORD-MEASURE  ( text-a text-u workspace -- written status )
+    DUP BSKY-TEXT-RECORD-WORKSPACE-SIZE _BSKYTR-FIXED-STATUS
+    ?DUP IF >R 2DROP DROP 0 R> EXIT THEN
+    >R
+    2DUP _BSKYTR-TEXT-STATUS ?DUP IF >R 2DROP R> R> DROP 0 SWAP EXIT THEN
+    2DUP R@ BSKY-TEXT-RECORD-WORKSPACE-SIZE MSPAN-OVERLAP? IF
+        2DROP R> DROP 0 BSKY-TEXT-RECORD-S-ALIAS EXIT
+    THEN
+    R@ _BSKYTR-WIPE
+    R@ _BSKYTRW.TEXT-U ! R@ _BSKYTRW.TEXT-A !
+    R@ _BSKYTR-COUNT
+    R> _BSKYTR-WIPE ;
 
 : _BSKYTR-EPOCH-MS-VALID?  ( epoch-ms -- flag )
     DUP 0< IF DROP 0 EXIT THEN
@@ -141,7 +391,7 @@ _BSKYTRW-STAGING-OFF BSKY-TEXT-RECORD-BODY-MAX + 7 + -8 AND
         _BSKYTR-DROP6 BSKY-TEXT-RECORD-S-RANGE EXIT
     THEN
     OVER 0< IF _BSKYTR-DROP6 BSKY-TEXT-RECORD-S-INVALID EXIT THEN
-    4 PICK 4 PICK BSKY-TEXT-RECORD-MEASURE
+    4 PICK 4 PICK 2 PICK BSKY-TEXT-RECORD-MEASURE
     DUP IF
         >R DROP R> _BSKYTR-RETURN6 EXIT
     THEN
@@ -171,38 +421,6 @@ _BSKYTRW-STAGING-OFF BSKY-TEXT-RECORD-BODY-MAX + 7 + -8 AND
     DUP IF NIP EXIT THEN DROP
     _BSKYTR-WIPE BSKY-TEXT-RECORD-S-OK ;
 
-: _BSKYTR-SUBORDINATE-STATUS  ( writer-status -- status )
-    CBW-S-OK = IF
-        BSKY-TEXT-RECORD-S-OK
-    ELSE
-        BSKY-TEXT-RECORD-S-INTERNAL
-    THEN ;
-
-: _BSKYTR-CHAR  ( character workspace -- status )
-    _BSKYTRW.WRITER CBW-CHAR _BSKYTR-SUBORDINATE-STATUS ;
-
-: _BSKYTR-STRING  ( address length workspace -- status )
-    _BSKYTRW.WRITER JSONW-STRING _BSKYTR-SUBORDINATE-STATUS ;
-
-: _BSKYTR-ENCODE-STAGING  ( workspace -- status )
-    >R
-    [CHAR] { R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    S" $type" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
-    [CHAR] : R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    S" app.bsky.feed.post" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
-    [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    S" text" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
-    [CHAR] : R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    R@ _BSKYTRW.TEXT-A @ R@ _BSKYTRW.TEXT-U @
-    R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
-    [CHAR] , R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    S" createdAt" R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
-    [CHAR] : R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    R@ _BSKYTRW.TIMESTAMP DT-RFC3339-UTC-S-LENGTH
-    R@ _BSKYTR-STRING ?DUP IF R> DROP EXIT THEN
-    [CHAR] } R@ _BSKYTR-CHAR ?DUP IF R> DROP EXIT THEN
-    R> DROP BSKY-TEXT-RECORD-S-OK ;
-
 : _BSKYTR-SAVE  ( epoch-ms text-a text-u destination capacity workspace -- workspace )
     DUP _BSKYTR-WIPE
     DUP >R DROP
@@ -213,43 +431,35 @@ _BSKYTRW-STAGING-OFF BSKY-TEXT-RECORD-BODY-MAX + 7 + -8 AND
     R@ _BSKYTRW.EPOCH-MS !
     R> ;
 
+\ Writes the record into the destination, which holds BODY-U bytes; an
+\ internal failure, which the checks before it rule out, wipes what it
+\ wrote.
 : _BSKYTR-OP  ( workspace -- written status )
     >R
-    R@ _BSKYTRW.EPOCH-MS @ 1000 /
-    R@ _BSKYTRW.TIMESTAMP DT-RFC3339-UTC-S-LENGTH
-    DT-RFC3339-UTC-S
-    DUP IF
-        2DROP R> DROP 0 BSKY-TEXT-RECORD-S-INTERNAL EXIT
-    THEN
-    DROP DT-RFC3339-UTC-S-LENGTH <> IF
-        R> DROP 0 BSKY-TEXT-RECORD-S-INTERNAL EXIT
-    THEN
-
-    R@ _BSKYTRW.STAGING BSKY-TEXT-RECORD-BODY-MAX
+    R@ _BSKYTR-TIMESTAMP! ?DUP IF R> DROP 0 SWAP EXIT THEN
+    R@ _BSKYTRW.DESTINATION @ R@ _BSKYTRW.BODY-U @
     R@ _BSKYTRW.WRITER CBW-INIT CBW-S-OK <> IF
         R> DROP 0 BSKY-TEXT-RECORD-S-INTERNAL EXIT
     THEN
-    R@ _BSKYTR-ENCODE-STAGING ?DUP IF
-        R> DROP 0 SWAP EXIT
+    R@ _BSKYTR-EMIT ?DUP 0= IF
+        R@ _BSKYTRW.WRITER CBW-RESULT CBW-S-OK = IF
+            NIP DUP R@ _BSKYTRW.BODY-U @ = IF
+                R> DROP BSKY-TEXT-RECORD-S-OK EXIT
+            THEN
+        ELSE
+            2DROP 0
+        THEN
+        DROP BSKY-TEXT-RECORD-S-INTERNAL
     THEN
-    R@ _BSKYTRW.WRITER CBW-RESULT
-    DUP CBW-S-OK <> IF
-        DROP 2DROP R> DROP 0 BSKY-TEXT-RECORD-S-INTERNAL EXIT
-    THEN
-    DROP
-    DUP R@ _BSKYTRW.BODY-U @ <> IF
-        2DROP R> DROP 0 BSKY-TEXT-RECORD-S-INTERNAL EXIT
-    THEN
-    OVER R@ _BSKYTRW.DESTINATION @ 2 PICK MOVE
-    NIP R> DROP BSKY-TEXT-RECORD-S-OK ;
+    R@ _BSKYTRW.DESTINATION @ R@ _BSKYTRW.BODY-U @ 0 FILL
+    R> DROP 0 SWAP ;
 
 : BSKY-TEXT-RECORD-ENCODE
   \ ( epoch-ms text-a text-u destination capacity workspace -- written status )
     _BSKYTR-6DUP _BSKYTR-GEOMETRY
     DUP IF >R _BSKYTR-DROP6 0 R> EXIT THEN DROP
     _BSKYTR-SAVE
-    DUP _BSKYTRW.TEXT-A @ OVER _BSKYTRW.TEXT-U @
-    BSKY-TEXT-RECORD-MEASURE
+    DUP _BSKYTR-COUNT
     DUP IF
         >R DROP _BSKYTR-WIPE 0 R> EXIT
     THEN

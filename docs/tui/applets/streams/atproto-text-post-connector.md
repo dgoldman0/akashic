@@ -1,18 +1,34 @@
 # Streams AT Protocol text-post connector
 
 `atproto-text-post-connector.f` is the caller-owned Streams output adapter for
-one authenticated Bluesky text-post path. It copies an exact egress event
-payload, samples a caller-injected trusted Unix-millisecond clock once,
-formats the `app.bsky.feed.post` record, allocates a record-key TID from a
-caller-owned clock, and prepares one already-bound `createRecord` owner.
+one authenticated Bluesky text-post path. Its egress event's payload is a
+post's **envelope**, which the side that admits the post fixes once: when the
+post was made, Unix epoch milliseconds in eight little-endian bytes, then its
+record key, a 13-byte TID, then its text (`AT-TEXT-POST-ENVELOPE!`,
+`AT-TEXT-POST-ENVELOPE-HEADER`, `AT-TEXT-POST-ENVELOPE-MAX`). `START` copies
+the envelope, encodes the `app.bsky.feed.post` record of its text with its
+links and tags as facets and its creation time
+([bluesky-text-record.md](../../../atproto/bluesky-text-record.md)), on the heap
+in exactly the record's length, and prepares one already-bound `createRecord`
+owner under the envelope's record key. createRecord takes its own copy, and
+the record is wiped and given back at once. Every attempt of one post
+therefore writes the same record under the same key: a retry of an attempt
+whose first try may have reached the server cannot make a second post. The
+caller-injected trusted clock is sampled once per start, only for the
+request's proof.
+
+```forth
+AT-TEXT-POST-ENVELOPE!
+  ( created-ms rkey-a text-a text-u destination capacity -- u status )
+```
 
 The connector owns its Streams descriptor, a copied createRecord HTTPS
-target, and all transient text, TID, record, and encoder storage. The caller
-continues to own the TID clock, trusted-clock context, and complete
+target, and all transient envelope, TID, record, and encoder storage. The
+caller continues to own the trusted-clock context and the complete
 authenticated createRecord graph. Consequently there is no module-global
-owner selector, instance pool, slot count, or live-connector limit. The fixed
-3,000-byte text, 13-byte TID, target, and record workspaces are protocol
-geometry rather than product concurrency limits.
+owner selector, instance pool, slot count, or live-connector limit. The
+envelope's 3,000-byte text and 13-byte key are protocol geometry rather than
+product concurrency limits.
 
 ## Construction and inspection
 
@@ -20,8 +36,8 @@ geometry rather than product concurrency limits.
 AT-TEXT-POST-CONNECTOR-SIZE  ( -- bytes )
 
 AT-TEXT-POST-CONNECTOR-INIT
-  ( id endpoint revision clock-context clock-xt tid-clock target
-    create-owner owner -- status )
+  ( id endpoint revision clock-context clock-xt target create-owner
+    owner -- status )
 
 AT-TEXT-POST-CONNECTOR-VALID?          ( owner -- flag )
 AT-TEXT-POST-CONNECTOR-CONNECTOR@      ( owner -- connector status )
@@ -40,7 +56,7 @@ never derives record identity or `createdAt` from `SEVT.RECEIVED-MS`, which is
 only Streams flow time.
 
 Initialization is destination-atomic for rejected geometry. It requires an
-idle, cleanup-clean createRecord owner, a valid monotonic TID clock, the exact
+idle, cleanup-clean createRecord owner, the exact
 `com.atproto.repo.createRecord` target, present connector identities, and a
 complete non-aliasing ownership graph. The target is copied during successful
 initialization; the caller's target argument is not retained.
@@ -50,11 +66,10 @@ initialization; the caller's target argument is not retained.
 The sealed Streams connector uses `XIO-OP-SIZE` operation storage. `START`
 admits the complete event, operation, result, and dependency ownership graph,
 then initializes the supplied operation before connector-local work. It copies
-the event payload, samples time once, encodes the record, allocates the TID,
-calls `AT-CREATE-RECORD-PREPARE`, wipes its transient buffers, and delegates to
-createRecord.
-A successful TID followed by a later prepare failure may leave a monotonic
-TID gap; it never reuses an allocated identifier.
+the envelope, checks its record key, samples time once for the proof, encodes
+the record, calls `AT-CREATE-RECORD-PREPARE`, wipes and gives back its
+transient storage, and delegates to createRecord. An envelope too short for
+its header, or whose record key is no TID, fails before anything is sent.
 
 Only one flow operation may own a connector at a time. A second start reports
 `BUSY` without disturbing the active operation, and cleanup for a mismatched

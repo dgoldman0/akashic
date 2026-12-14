@@ -1,23 +1,44 @@
 # Exact Bluesky text-record encoder
 
 `akashic/atproto/bluesky-text-record.f` is the state-free record adapter for a
-text-only `app.bsky.feed.post`. It emits exactly, without optional whitespace
-or extra members:
+plain-text `app.bsky.feed.post`, with the text's links and tags as rich-text
+facets. It emits exactly, without optional whitespace or extra members:
 
 ```json
-{"$type":"app.bsky.feed.post","text":"...","createdAt":"..."}
+{"$type":"app.bsky.feed.post","text":"...","facets":[...],"createdAt":"..."}
 ```
+
+The `facets` member appears only when the text has a link or a tag. Each
+facet follows `app.bsky.richtext.facet`: an index of UTF-8 byte offsets,
+`byteStart` and `byteEnd`, and one feature.
+
+- A **link** is a run of non-blank bytes (blank: space, tab, line feed,
+  carriage return) that begins `https://` or `http://` at the text's start,
+  after a blank, or after an opening parenthesis, less the punctuation that
+  ends a sentence after it (`.,;:!?"')]}`). Its feature,
+  `app.bsky.richtext.facet#link`, names the run as its `uri`.
+- A **tag** is `#` at the text's start or after a blank, then a run of
+  non-blank bytes less that punctuation, not all digits and at most 64
+  scalars (the lexicon's 64 graphemes, which a scalar count never exceeds).
+  Its feature, `app.bsky.richtext.facet#tag`, names the run without the `#`.
+
+A tag inside a link is part of the link. Mentions are not made here: a
+mention names the DID its handle resolves to, which only a lookup over the
+network gives.
 
 The output is ready to be passed as the record object to the caller-owned
 `create-record-codec.f` / `create-record.f` composition. Record-key generation,
-authenticated XRPC, credentials, transport, persistence, facets, embeds, and
+authenticated XRPC, credentials, transport, persistence, embeds, and
 moderation remain separate owners.
 
 ## API
 
 ```forth
 BSKY-TEXT-RECORD-MEASURE
-  ( text-a text-u -- written status )
+  ( text-a text-u workspace -- written status )
+
+BSKY-TEXT-RECORD-MAX
+  ( text-u -- bytes )
 
 BSKY-TEXT-RECORD-WORKSPACE-CLEAR
   ( workspace -- status )
@@ -40,17 +61,25 @@ distinct even when their callers use the same trusted time sample.
 
 ## Capacity and workspace
 
-`BSKY-TEXT-RECORD-MEASURE` returns the exact encoded body length. The smallest
-body, with empty text, is 75 bytes. A raw C0 byte can expand to six JSON bytes,
-so the protocol's 3,000-byte text ceiling produces a justified worst-case body
-bound of `BSKY-TEXT-RECORD-BODY-MAX` (18,075 bytes).
+`BSKY-TEXT-RECORD-MEASURE` returns the exact encoded body length: it runs the
+encoder over a counter rather than a writer, so the measure and the record are
+one definition. It counts in the caller's workspace and leaves it cleared. The
+smallest body, with empty text, is 75 bytes. `BSKY-TEXT-RECORD-MAX` bounds the
+record of any text of a length, for a caller that sizes storage before it has
+the text: each text byte takes at most six JSON bytes in the text and again in
+a facet's value, the record's own members 87 bytes with the facets' list, and
+a text holds at most (length + 1) / 3 facets, since each covers two bytes and
+starts the text or follows a blank, each at most 99 bytes beside its value and
+its two offsets. For the 3,000-byte ceiling that is 143,087 bytes; a caller that
+has the text measures it instead.
 
-The caller supplies an eight-byte-aligned
-`BSKY-TEXT-RECORD-WORKSPACE-SIZE` (18,176-byte) workspace. It contains only
-operation fields, a checked writer descriptor, a 20-byte timestamp, and the
-worst-case staging body. The staging arena is what makes publication fully
-transactional: the destination is copied only after every subordinate writer
-operation and the exact final length have succeeded.
+The caller supplies an eight-byte-aligned `BSKY-TEXT-RECORD-WORKSPACE-SIZE`
+(160-byte) workspace. It contains only operation fields, the facet search's
+place, a checked writer descriptor, and a 20-byte timestamp. `ENCODE` measures
+the record and checks that the destination holds it before it writes a byte,
+so a refusal leaves the destination as it was; it then writes the record
+directly into the destination. An internal writer failure, which those checks
+rule out, wipes what it wrote.
 
 The complete caller-advertised destination span, text span, and fixed
 workspace span are qualified before use. The three spans must be mutually

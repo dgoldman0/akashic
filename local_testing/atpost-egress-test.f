@@ -380,11 +380,11 @@ VARIABLE _atpet-expected-u
 
 : _atpet-init-connectors  ( -- )
     _atpet-id-a _atpet-endpoint-a 1
-    _atpet-clock-context-a ['] _atpet-clock _atpet-clock-a
+    _atpet-clock-context-a ['] _atpet-clock
     _atpet-target-a _atpet-create-a _atpet-owner-a
     AT-TEXT-POST-CONNECTOR-INIT _atpet-ok
     _atpet-id-b _atpet-endpoint-b 2
-    _atpet-clock-context-b ['] _atpet-clock _atpet-clock-b
+    _atpet-clock-context-b ['] _atpet-clock
     _atpet-target-b _atpet-create-b _atpet-owner-b
     AT-TEXT-POST-CONNECTOR-INIT _atpet-ok
     _atpet-owner-a AT-TEXT-POST-CONNECTOR-VALID? _atpet-assert
@@ -410,20 +410,44 @@ VARIABLE _atpet-expected-u
     _atpet-connector-a SCON.CONTEXT @ _atpet-owner-a = _atpet-assert
     _atpet-connector-b SCON.CONTEXT @ _atpet-owner-b = _atpet-assert ;
 
+\ A post's envelope, the payload its admitting side fixes: TEXT made at
+\ MS, under the next record key of CLOCK, into ENV.
+CREATE _atpet-env-a 64 ALLOT
+CREATE _atpet-env-b 64 ALLOT
+CREATE _atpet-tid 16 ALLOT
+VARIABLE _atpet-env-ms
+VARIABLE _atpet-env-clock
+VARIABLE _atpet-env-dest
+: _atpet-envelope  ( text-a text-u ms clock env -- env-a env-u )
+    _atpet-env-dest ! _atpet-env-clock ! _atpet-env-ms !
+    _atpet-env-ms @ _atpet-tid TID-LENGTH _atpet-env-clock @
+        TID-CLOCK-NEXT-MS TID-S-OK _atpet-status
+    >R >R _atpet-env-ms @ _atpet-tid R> R> _atpet-env-dest @ 64
+        AT-TEXT-POST-ENVELOPE! _atpet-ok
+    _atpet-env-dest @ SWAP ;
+
+VARIABLE _atpet-tag-a
+VARIABLE _atpet-tag-b
+: _atpet-build-events  ( tag-a tag-b -- )
+    _atpet-tag-b ! _atpet-tag-a !
+    S" alpha" 1718465400123 _atpet-clock-a _atpet-env-a _atpet-envelope
+        _atpet-tag-a @ _atpet-connector-a _atpet-event-a
+        _atpet-build-event-with
+    S" beta" 1718465460999 _atpet-clock-b _atpet-env-b _atpet-envelope
+        _atpet-tag-b @ _atpet-connector-b _atpet-event-b
+        _atpet-build-event-with ;
+
 : _ATPET-SETUP  ( -- )
     _atpet-init-identities
     _atpet-init-dependencies
     _atpet-init-connectors
-    S" alpha" 17 _atpet-connector-a _atpet-event-a
-        _atpet-build-event-with
-    S" beta" 29 _atpet-connector-b _atpet-event-b
-        _atpet-build-event-with
+    17 29 _atpet-build-events
     _atpet-stack ;
 
 : _atpet-invalid-clock-preflight  ( -- )
     _atpet-probe AT-TEXT-POST-CONNECTOR-SIZE 0xA5 FILL
     _atpet-id-a _atpet-endpoint-a 1
-    _atpet-clock-context-a 0 _atpet-clock-a
+    _atpet-clock-context-a 0
     _atpet-target-a _atpet-create-a _atpet-probe
     AT-TEXT-POST-CONNECTOR-INIT
         AT-TEXT-POST-CONNECTOR-S-INVALID _atpet-status
@@ -434,7 +458,7 @@ VARIABLE _atpet-expected-u
     _atpet-target-bad HTARGET-SIZE 0 FILL
     _atpet-probe AT-TEXT-POST-CONNECTOR-SIZE 0xA5 FILL
     _atpet-id-a _atpet-endpoint-a 1
-    _atpet-clock-context-a ['] _atpet-clock _atpet-clock-a
+    _atpet-clock-context-a ['] _atpet-clock
     _atpet-target-bad _atpet-create-a _atpet-probe
     AT-TEXT-POST-CONNECTOR-INIT
         AT-TEXT-POST-CONNECTOR-S-TARGET _atpet-status
@@ -447,7 +471,7 @@ VARIABLE _atpet-expected-u
     1 _atpet-target-bad _atpet-alias ATPCS-INIT
         AT-CREATE-RECORD-S-OK _atpet-status
     _atpet-id-a _atpet-endpoint-a 1
-    _atpet-clock-context-a ['] _atpet-clock _atpet-clock-a
+    _atpet-clock-context-a ['] _atpet-clock
     _atpet-target-bad _atpet-alias _atpet-alias
     AT-TEXT-POST-CONNECTOR-INIT
         AT-TEXT-POST-CONNECTOR-S-ALIAS _atpet-status ;
@@ -568,10 +592,7 @@ VARIABLE _atpet-expected-u
 : _atpet-rebuild-events  ( -- )
     _atpet-event-a STREAMS-EVENT-CLOSE DROP
     _atpet-event-b STREAMS-EVENT-CLOSE DROP
-    S" alpha" 117 _atpet-connector-a _atpet-event-a
-        _atpet-build-event-with
-    S" beta" 129 _atpet-connector-b _atpet-event-b
-        _atpet-build-event-with ;
+    117 129 _atpet-build-events ;
 
 : _atpet-test-no-effect  ( -- )
     ATPCS-MODE-NO-EFFECT _atpet-create-a ATPCS-MODE!
