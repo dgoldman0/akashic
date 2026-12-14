@@ -47,6 +47,7 @@ from rich_terminal_applet_journeys import (
     StreamsAloneJourney,
     _overlay,
     _overlay_text,
+    _status_shows,
 )
 from rich_terminal_desktop_acceptance import (
     ORDINARY_MENU_CAPTURES,
@@ -902,7 +903,13 @@ class EverydayJourney(AccountSignInSteps, FrameBoundJourney):
                               drafts.value(mine[0].item_key), self.DRAFT_OPENED,
                               offer, generation, sender)
         if self.stage == self.DRAFT_OPENED:
-            if not _desktop_tile_contains(projection, EVERYDAY_COUNTER, PAD_TILE):
+            # The draft is in Pad's text area, and the counter in its status
+            # bar, which the rich frame carries as a status field's value.
+            if not (
+                _desktop_tile_contains(projection, EVERYDAY_DRAFT_CONTENT, PAD_TILE)
+                and _status_shows(projection, EVERYDAY_COUNTER,
+                                  _desktop_tile_bounds(projection, PAD_TILE))
+            ):
                 return self._wait(f"the draft in Pad with its counter {EVERYDAY_COUNTER!r}")
             return self._focus(PAD_TILE, "pad-draft-opened", self.PAD_POST, offer,
                                generation, sender)
@@ -936,7 +943,8 @@ class EverydayJourney(AccountSignInSteps, FrameBoundJourney):
         if self.stage == self.POSTED:
             if self._post_review(projection) is not None:
                 return self._wait("Desk's review closed")
-            if not _desktop_tile_contains(projection, EVERYDAY_POSTED, PAD_TILE):
+            if not _status_shows(projection, EVERYDAY_POSTED,
+                                 _desktop_tile_bounds(projection, PAD_TILE)):
                 return self._wait(f"Pad's counter saying {EVERYDAY_POSTED!r}")
             return self._focus(STREAMS_TILE, "pad-posted", self.DRAFTS_AGAIN, offer,
                                generation, sender)
