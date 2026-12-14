@@ -31,7 +31,11 @@ changed or dropped, which the build reports.
 
 The guest writes every record, and the build writes none of their bytes.
 With the home on the user volume, the enrollment boot attaches that volume
-where it lies.  With the home on the boot volume, the boot writes the
+where it lies, and unmounts it once it has printed its outcome: the unmount
+writes the volume's journal home, so the volume the build keeps or ships is
+clean, a machine's first boot replays nothing, and tools that read the
+volume from outside find the records.  A boot that cannot unmount the volume
+fails the build.  With the home on the boot volume, the boot writes the
 records onto its own boot volume, and the build carries each file and
 folder that boot added there into the image's boot volume as it is: a
 folder a bound place names, made at enrollment, among them.
@@ -69,6 +73,18 @@ REALIZE_MODULE_NAME = "realize.f"
 # and why (PENROLL-REPORT).
 _OUTCOME = re.compile(r"^PRACTICE (ENROLLED|UPDATED|CURRENT|REFUSED)(?: (.*))?$")
 _SCRIPTS = "scripts: "
+# The line the enrollment boot prints once it has unmounted the user volume.
+_UNMOUNTED = "PRACTICE VOLUME UNMOUNTED"
+# The words that unmount it, run after the outcome line whatever it says, so
+# a refused update leaves a kept volume clean too.
+_UNMOUNT_LINES = (
+    ": _enroll-unmount  ( -- )",
+    "    USERVOL-VFS ?DUP 0= IF EXIT THEN",
+    "    0 SWAP VFS-UNMOUNT ?DUP IF",
+    '        ." PRACTICE VOLUME NOT UNMOUNTED ior=" . CR EXIT',
+    "    THEN",
+    f'    ." {_UNMOUNTED}" CR ;',
+)
 # Seed bytes for the simulator's entropy model.
 _ENTROPY_SEED_BYTES = 32
 
@@ -167,9 +183,10 @@ def enrollment_spec(
         f"REQUIRE {ENROLLMENT_MODULE}",
         *(f"REQUIRE {module}" for module in (*realize, *scripts)),
         _forth_byte_buffer("_enroll-description", description),
+        *(_UNMOUNT_LINES if user_volume else ()),
         ": _enroll  ( -- )",
         f"    _enroll-description _enroll-description-u PLACES-DEFAULT {word}",
-        "    PENROLL-REPORT ;",
+        "    PENROLL-REPORT" + (" _enroll-unmount ;" if user_volume else " ;"),
         "_enroll",
     )) + "\n"
     # The user volume's boot lines read its journal mode from the settings
@@ -286,6 +303,11 @@ def enroll(
         did, rest = _outcome(output)
         if did == "REFUSED":
             raise EnrollmentError(rest or "the guest refused the Practice")
+        if user_volume is not None and _UNMOUNTED not in output.decode("utf-8", "replace"):
+            raise EnrollmentError(
+                "the enrollment boot did not unmount the user volume; it ended with:\n"
+                + output.decode("utf-8", "replace").replace("\r", "")[-600:]
+            )
         files: dict[str, tuple[bytes | None, int, int]] = {}
         if user_volume is None:
             files = _added(MP64FS.load(image), before)

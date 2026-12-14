@@ -678,8 +678,24 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys):
     # to the new one, saying when a script asks for approval again.
     assert "  Practice: enrolled on the user volume; scripts: done new\n" in (
         capsys.readouterr().out)
-    # The volumes' folders, and Daybook's document written from the seed.
+    # The enrollment boot unmounted the user volume, which wrote its journal
+    # home: the volume needs no recovery, checks clean as it is, and holds
+    # the records where a reader from outside finds them.
     user = user_image_path(image)
+    _manifest, environment, tools = build_module._system_volume_toolchain()
+    header = subprocess.run(
+        [str(Path(tools["e2fsck"]["path"]).with_name("dumpe2fs")), "-h", str(user)],
+        env=environment, capture_output=True, text=True, check=True,
+    ).stdout
+    assert "needs_recovery" not in header
+    assert subprocess.run(
+        [tools["e2fsck"]["path"], "-fn", str(user)], env=environment, capture_output=True,
+    ).returncode == 0
+    assert subprocess.run(
+        [tools["debugfs"]["path"], "-R", "cat /records/org.akashic.daybook/daybook.md",
+         str(user)], env=environment, capture_output=True, check=True,
+    ).stdout == DAY
+    # The volumes' folders, and Daybook's document written from the seed.
     assert _ext4_file(user, "/documents/note.txt") == b"a note\n"
     assert _ext4_file(user, "/samples/days/day.md") == DAY
     assert _ext4_file(user, "/records/org.akashic.daybook/daybook.md") == DAY

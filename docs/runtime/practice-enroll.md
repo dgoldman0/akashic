@@ -32,6 +32,11 @@ build reads.
 - With the user volume, the home is the volume's records place. A fresh
   volume is enrolled when the build makes it. A volume the build keeps goes
   through the update form, which brings its Practice to the description.
+  Once the boot has printed its outcome it unmounts the volume, which writes
+  the volume's journal home: the volume the build keeps or ships is clean, so
+  a machine's first boot replays nothing and tools that read the volume from
+  outside find the records. A boot that cannot unmount the volume fails the
+  build.
 - Without it, the home is the boot volume's root, which every build makes
   anew. The enrollment boot writes the records onto a boot volume of its own,
   and the build carries each file and folder that boot added into the
