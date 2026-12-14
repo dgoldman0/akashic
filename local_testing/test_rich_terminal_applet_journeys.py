@@ -3543,7 +3543,10 @@ def test_everydays_journey_runs_only_on_the_configuration_the_command_builds() -
     with pytest.raises(SystemExit, match="fantasy-engine ships"):
         akashic_tui.build_image("desktop-apt1-everyday")
     journey = EverydayJourney(profile.ready_markers)
-    assert journey.final_cell_markers and journey.final_stage == EverydayJourney.LIBRARY
+    # The journey ends on Streams' Drafts once the person posted the
+    # Agent's draft, after Library showed it.
+    assert journey.final_cell_markers and journey.final_stage == EverydayJourney.DRAFTS_EMPTY
+    assert EverydayJourney.LIBRARY < EverydayJourney.SIGN_IN < EverydayJourney.SIGNED_IN
     expected = physical_desktop_acceptance.user_volume_expected(
         physical_desktop_acceptance.command_journey_files("everyday"), akashic_tui)
     folder = akashic_tui.USER_VOLUME_DOCUMENTS[1]

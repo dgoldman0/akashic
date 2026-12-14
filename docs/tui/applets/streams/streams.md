@@ -292,13 +292,18 @@ search reports the scope `retained`.
 ## Posting
 
 Streams posts through one destination, the signed-in Bluesky account
-([post-destination.md](post-destination.md)). Its profile is the post
-lexicon's, plain text of at most 300 characters and 3,000 bytes, and its name,
-`org.akashic.streams/bluesky.post`, is what a Library document records as the
-destination it is written for. Streams opens the destination on its sources'
-store as it opens, with the account service Desk lends it
-(`atproto/account-service.f`); the account lends each post's exchange its
-signed-in session, so Streams holds no credential.
+([post-destination.md](post-destination.md)), and only where its Practice
+binds it: a resource binding that takes the role `destination`, which
+Streams' realize word answers with the destination's identity locator
+([practice-realize.md](../../../runtime/practice-realize.md#streams)).
+Everyday binds it as `bluesky`. The destination's profile is the post
+lexicon's, plain text of at most 300 characters and 3,000 bytes, and its
+name, `org.akashic.streams/bluesky.post`, is what a Library document records
+as the destination it is written for; the destination's identity, profile
+name and label are defined once in `bluesky-destination.f`. Streams opens the
+destination on its sources' store as it opens, with the account service Desk
+lends it (`atproto/account-service.f`); the account lends each post's
+exchange its signed-in session, so Streams holds no credential.
 
 A post's draft is a document of the Practice's drafts collection: the
 resource the Practice binds under the role `drafts`. New post, `N` or
@@ -308,8 +313,9 @@ destination, at the generation Library answered (`library.document.create`).
 Streams then asks for `resource.edit` of the new document with the
 destination's profile: its label, its locator, and the characters and bytes
 it takes, so Pad counts the text against those limits and marks what passes
-them ([pad.md](../pad/pad.md)). A Practice that binds no drafts collection
-gets a toast saying so, and nothing is made.
+them ([pad.md](../pad/pad.md)). A Practice that binds no Bluesky
+destination, or no drafts collection, gets a toast saying which, and nothing
+is made.
 
 The Drafts view, `D`, lists the drafts waiting to be posted. Streams asks
 Library for the collection's state (`library.collection.describe`), then for
@@ -318,8 +324,8 @@ lists each document written for the destination none of whose posts was
 delivered, by its title. A draft whose post may have arrived says so on its
 card: Library recorded the post as uncertain. Enter opens the selected draft
 in Pad with the destination's profile, `N` starts a new post, and `R` reads
-the list again. The view says when the Practice binds no drafts collection
-and when Library did not answer.
+the list again. The view says when the Practice binds no Bluesky destination
+or no drafts collection, and when Library did not answer.
 
 The person sends a draft from Pad. Pad's Post saves the document and asks
 for `resource.send` with the destination's locator, the exact version by its
@@ -329,7 +335,8 @@ action, naming the account it posts as ("Post to Bluesky as @handle"), and
 the exact text. Only when the person sends it does Desk call
 `streams.destination.send`, with the request approved. Streams takes the
 person's own approved request alone (`CBUS-S-DENIED` for any other principal,
-`CBUS-S-NEEDS-APPROVAL` before the review), for its own destination, and the
+`CBUS-S-NEEDS-APPROVAL` before the review), for its own destination where the
+Practice binds it (`CBUS-S-DENIED` otherwise, for the preview too), and the
 destination holds the text to its profile and to the version's digest before
 the outbox admits it. The answer names the post's attempt as an identity
 locator of `org.akashic.streams`; Pad follows it through `delivery.read`,
@@ -479,11 +486,12 @@ source, refreshes it through a binding that answers with a recorded feed,
 switches it off by its check box, and finds the feed's items marked New on the
 Timeline; the `desktop-streams` composition checks the sources' store, a
 source's toggle and removal across a relaunch, and that New post and Drafts
-say a Practice of Streams alone binds no drafts collection.
+say a Practice of Streams alone binds no Bluesky destination.
 `test_streams_posting.py` runs posting natively: the send's principal,
-approval, destination and digest, its preview, a delivery followed, New post
-and the Drafts view over answers that stand in for Library and Pad, and a
-post whose outcome is not known recorded on its document.
+approval, destination, binding and digest, its preview, a delivery followed,
+New post and the Drafts view over answers that stand in for Library and Pad,
+each against Practices that lack a binding, and a post whose outcome is not
+known recorded on its document.
 `test_streams_post_destination.py` and `test_at_bidirectional_vertical.py`
 qualify the destination and the outbox's posts over the authenticated
 transport double. The optional

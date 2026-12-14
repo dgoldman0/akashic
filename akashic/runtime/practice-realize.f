@@ -16,8 +16,9 @@
 \  A realize word takes a request, ( request -- status ): the Practice's
 \  identity; the place set of the component's stores, whose home keeps
 \  the owner's store, as an activation's PACT-STORE-PLACES gives it; the
-\  binding's name, label and owner; and its seed: the place and the path
-\  it imports from, or none, and the URL it names, or none.  The word
+\  binding's name, label and owner, and the roles the Practice gives it;
+\  and its seed: the place and the path it imports from, or none, and the
+\  URL it names, or none.  The word
 \  makes or finds the resource under the owner's own identity rule, adds
 \  what the seed gives when it makes the resource, and fills the
 \  request's locator; or it answers
@@ -33,12 +34,14 @@
 \    PREALIZE-REGISTER  ( component-a component-u xt -- )
 \    PREALIZE-FIND      ( component-a component-u -- xt | 0 )
 \    PRQ-INIT           ( request -- )
+\    PRQ-ROLE?          ( role-a role-u request -- flag )
 \    PRQ.* PRQ-*$ PRQ-WHY!   the request's fields
 \ =====================================================================
 
 PROVIDED akashic-runtime-prealize
 
 REQUIRE identity.f
+REQUIRE practice-binding.f
 REQUIRE ../interop/qualified-locator.f
 REQUIRE ../utils/fs/places.f
 REQUIRE ../utils/record-table.f
@@ -99,13 +102,17 @@ CREATE _PRZ-TABLE RTAB-SIZE ALLOT  _PRZ-TABLE RTAB-SIZE 0 FILL
  72 CONSTANT _PRQ-PATH         \ the path in that place
  88 CONSTANT _PRQ-URL          \ the URL the seed names, or none
 104 CONSTANT _PRQ-WHY          \ what a refusal says, which the owner sets
-120 CONSTANT _PRQ-LOCATOR      \ QLOC-SIZE bytes, which the owner fills
+120 CONSTANT _PRQ-RECORD       \ the binding record enrollment checks, or 0
+128 CONSTANT _PRQ-INDEX        \ the binding's index among its resources
+136 CONSTANT _PRQ-LOCATOR      \ QLOC-SIZE bytes, which the owner fills
 _PRQ-LOCATOR QLOC-SIZE + CONSTANT PRQ-SIZE
 
 : PRQ.ID       ( request -- a ) _PRQ-ID + ;
 : PRQ.STORE    ( request -- a ) _PRQ-STORE + ;
 : PRQ.IMPORT   ( request -- a ) _PRQ-IMPORT + ;
 : PRQ.LOCATOR  ( request -- locator ) _PRQ-LOCATOR + ;
+: PRQ.RECORD   ( request -- a ) _PRQ-RECORD + ;
+: PRQ.INDEX    ( request -- a ) _PRQ-INDEX + ;
 : PRQ-NAME$    ( request -- a u ) _PRQ-NAME + 2@ ;
 : PRQ-LABEL$   ( request -- a u ) _PRQ-LABEL + 2@ ;
 : PRQ-OWNER$   ( request -- a u ) _PRQ-OWNER + 2@ ;
@@ -124,6 +131,24 @@ _PRQ-LOCATOR QLOC-SIZE + CONSTANT PRQ-SIZE
 \   An empty request, its locator empty too.
 : PRQ-INIT  ( request -- )
     DUP PRQ-SIZE 0 FILL PRQ.LOCATOR QLOC-INIT ;
+
+VARIABLE _PRR-REQ
+
+\ PRQ-ROLE? ( role-a role-u request -- flag )
+\   Whether the Practice gives the request's binding the role ROLE: a
+\   role of the binding record that names the binding.  A request with no
+\   record takes no role.
+: PRQ-ROLE?  ( role-a role-u request -- flag )
+    _PRR-REQ !
+    _PRR-REQ @ PRQ.RECORD @ 0= IF 2DROP 0 EXIT THEN
+    0 BEGIN
+        >R 2DUP R> _PRR-REQ @ PRQ.RECORD @ PBND-ROLE-NEXT    ( ra ru table index at' )
+        DUP 0< IF DROP 2DROP 2DROP 0 EXIT THEN
+        >R SWAP PBND-RESOURCES = SWAP _PRR-REQ @ PRQ.INDEX @ = AND IF
+            R> DROP 2DROP -1 EXIT
+        THEN
+        R>
+    AGAIN ;
 
 \ PRQ-HOME ( request -- place | 0 )
 \   The home of the component's stores, where the owner keeps its store.

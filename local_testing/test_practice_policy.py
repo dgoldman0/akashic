@@ -382,9 +382,9 @@ def test_the_development_policy_holds_the_agents_matrix_exactly(forth):
         "T-OPS",
     ])
     assert rows[0] == f"{P_OK} -1"
-    # 26 operations, 4 presets, 60 memberships, 2 lends, 1 publisher, 1
+    # 26 operations, 4 presets, 60 memberships, 3 lends, 1 publisher, 1
     # source and 1 handler; no scope, script or trigger.
-    assert rows[1] == "26 4 60 2 1 1 1 0 0 0"
+    assert rows[1] == "26 4 60 3 1 1 1 0 0 0"
     observe_flags = numbers(forth, ["PPOL-OBSERVE-FLAGS . PPOL-REVIEW-FLAGS . CR"])[0]
     expected = []
     for component, operation, effects, _presets in OPERATIONS:
@@ -436,6 +436,7 @@ def test_the_presets_and_relations(forth):
     assert rows[5:-1] == [
         "org.akashic.agent",
         "org.akashic.runtime.resource-owners org.akashic.library.applet",
+        "org.akashic.runtime.resource-owners org.akashic.pad",
         "org.akashic.atproto.account org.akashic.streams",
         "org.akashic.library org.akashic.library.applet",
         "org.akashic.daybook",

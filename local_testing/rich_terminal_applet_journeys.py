@@ -5319,8 +5319,8 @@ ACCOUNT_STATE_LENGTH = 43
 ACCOUNT_ISSUER = "https%3A%2F%2Fauth.example"
 
 
-class AccountSignInJourney(_AppletJourney):
-    """Desk with Streams signs in to Bluesky over a recorded network.
+class AccountSignInSteps:
+    """The steps that sign Desk's Bluesky account in over a recorded network.
 
     Alt+B opens the account's sheet, which Desk loads the first time; Enter
     on Sign in closes it and Desk's prompt asks for the handle, which is
@@ -5331,45 +5331,18 @@ class AccountSignInJourney(_AppletJourney):
     PDS's and authorization server's metadata.  The machine has no keyring
     yet, so Desk asks for a new passphrase twice, masked, and the sign-in
     goes on once it is set up.  The sheet then shows the browser link; the
-    journey reads it from the sheet's rows, as a copy from the screen takes
-    it, and makes the address a browser ends on after approving: the
+    steps read it from the sheet's rows, as a copy from the screen takes
+    it, and make the address a browser ends on after approving: the
     redirect with the request's state, the issuer and a code.  Paste the
     address is the action selected, Enter asks for the address, it is
     pasted as the viewer pastes the host's clipboard and entered, and the
-    sheet says the account is signed in, with the session's end.  Down
-    selects Sign out and Enter chooses it: the recorded authorization
-    server publishes a revocation endpoint, so the account asks it to end
-    the session, which it accepts, before wiping the session on the machine,
-    and the sheet opens again saying the account is not signed in and that
-    the server accepted the request.  Escape closes it, on Streams'
-    Timeline.
+    sheet then says the account is signed in.  A journey holds the steps as
+    SIGN_IN_STEPS consecutive stages from the one that sends Alt+B; the
+    stage after them is the sheet saying the account is signed in, which
+    the journey reads itself.
     """
 
-    focus_marker = STREAMS_ALONE_FOCUS_MARKER
-    (READY, SHEET, PROMPT, TYPED, KEY_FIRST, KEY_FIRST_TYPED, KEY_AGAIN, KEY_AGAIN_TYPED,
-     LINK, ADDRESS, PASTED, SIGNED_IN, SIGN_OUT, SIGNED_OUT, CLOSED) = range(15)
-
-    @property
-    def final_stage(self) -> int:
-        return self.CLOSED
-
-    @property
-    def final_cell_markers(self) -> tuple[str, ...]:
-        return (self.focus_marker, *self.ready_markers)
-
-    def _desk_prompt_expected(self) -> bool:
-        # A frame drawn before Desk takes an Enter still shows its prompt,
-        # so the stage after each prompt may hold the row too.
-        return self.PROMPT <= self.stage <= self.SIGNED_IN
-
-    def _desk_prompt_held(self, projection) -> bool:
-        # Desk's prompt, or one of Desk's notices on the taskbar row: the
-        # one saying a secret needs a keyring, the derivation's count.
-        if any(self._prompt(projection, label) is not None
-               for label in (ACCOUNT_HANDLE_LABEL, KEYRING_NEW_LABEL,
-                             ACCOUNT_ADDRESS_LABEL)):
-            return True
-        return any(claim.content.notice for claim in projection.semantic_dialog_claims)
+    SIGN_IN_STEPS = 11
 
     @staticmethod
     def _prompt(projection, label: str):
@@ -5383,6 +5356,18 @@ class AccountSignInJourney(_AppletJourney):
                 f"Desk's prompt {label!r} is {'' if prompt.content.masked else 'not '}masked"
             )
         return prompt
+
+    @staticmethod
+    def _signin_prompt_held(projection) -> bool:
+        """Whether Desk's prompt or one of its notices holds the taskbar row:
+        the handle's, a new passphrase's or the address's prompt, the notice
+        saying a secret needs a keyring, or the derivation's count."""
+
+        if any(AccountSignInSteps._prompt(projection, label) is not None
+               for label in (ACCOUNT_HANDLE_LABEL, KEYRING_NEW_LABEL,
+                             ACCOUNT_ADDRESS_LABEL)):
+            return True
+        return any(claim.content.notice for claim in projection.semantic_dialog_claims)
 
     @staticmethod
     def _selected_row(projection, sheet) -> str | None:
@@ -5407,14 +5392,15 @@ class AccountSignInJourney(_AppletJourney):
                 rows.extend(item.fields[0].text for item in view.content.items)
         return rows
 
-    def _address(self, projection) -> str | None:
+    @staticmethod
+    def _address(projection) -> str | None:
         """The address a browser ends on after approving the link the sheet
         shows, or None until the sheet shows it."""
 
         sheet = _overlay(projection, ACCOUNT_TITLE)
         if sheet is None or ACCOUNT_WAITING not in " ".join(sheet.content.lines):
             return None
-        rows = self._rows(projection, sheet)
+        rows = AccountSignInSteps._rows(projection, sheet)
         start = next((index for index, row in enumerate(rows)
                       if row.startswith("https://")), None)
         if start is None:
@@ -5432,70 +5418,70 @@ class AccountSignInJourney(_AppletJourney):
         return (f"http://127.0.0.1/?state={state}&iss={ACCOUNT_ISSUER}"
                 "&code=code-recorded")
 
-    def _passphrase(self, offer, generation, projection, sender, again: bool):
-        """A new passphrase's prompt: empty, then the passphrase masked."""
+    def _sign_in(self, first, offer, generation, projection, sender) -> JourneyProgress:
+        """The step of the sign-in this frame takes, the journey's stage
+        being FIRST, the stage that sends Alt+B, or one of the steps after
+        it."""
 
-        prompt = self._prompt(projection, KEYRING_NEW_LABEL)
-        hint = KEYRING_AGAIN_HINT if again else ""
-        which = "again" if again else "first"
-        if self.stage in (self.KEY_FIRST, self.KEY_AGAIN):
-            if prompt is None or prompt.content.text or prompt.content.placeholder != hint:
-                return self._wait(f"Desk's empty prompt {KEYRING_NEW_LABEL!r} ({which})")
-            return self._step(f"account-keyring-{which}-prompt", "send_text",
-                              ACCOUNT_SIGNIN_PASSPHRASE, self.stage + 1,
-                              offer, generation, sender)
-        if prompt is None or prompt.content.text != "*" * len(ACCOUNT_SIGNIN_PASSPHRASE):
-            return self._wait("the passphrase masked in Desk's prompt")
-        return self._step(f"account-keyring-{which}-typed", "send_key", "enter",
-                          self.stage + 1, offer, generation, sender)
-
-    def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
-        if not self._admit(offer, generation, projection, sender):
-            return JourneyProgress()
         if offer.cell.find(ACCOUNT_SIGNIN_PASSPHRASE):
             raise PhysicalDesktopAcceptanceError("CELL shows the passphrase typed")
-        if self.stage == self.READY:
-            return self._step("account-signin-ready", "send_key", "alt+b", self.SHEET,
+        step = self.stage - first
+        if step == 0:
+            return self._step("account-signin-ready", "send_key", "alt+b", first + 1,
                               offer, generation, sender)
-        if self.stage == self.SHEET:
+        if step == 1:
             sheet = _overlay(projection, ACCOUNT_TITLE)
             text = "" if sheet is None else _overlay_text(projection, sheet)
             if ACCOUNT_SIGNED_OUT not in text or ACCOUNT_SIGN_IN_ROW not in text:
                 return self._wait("the account's sheet, loaded on first use")
-            return self._step("account-signin-sheet", "send_key", "enter", self.PROMPT,
+            return self._step("account-signin-sheet", "send_key", "enter", first + 2,
                               offer, generation, sender)
-        if self.stage == self.PROMPT:
+        if step == 2:
             prompt = self._prompt(projection, ACCOUNT_HANDLE_LABEL)
             if (prompt is None or prompt.content.text
                     or prompt.content.placeholder != ACCOUNT_HANDLE_HINT):
                 return self._wait(f"Desk's empty prompt {ACCOUNT_HANDLE_LABEL!r}")
             return self._step("account-signin-handle-prompt", "send_text",
-                              ACCOUNT_SIGNIN_HANDLE, self.TYPED, offer, generation, sender)
-        if self.stage == self.TYPED:
+                              ACCOUNT_SIGNIN_HANDLE, first + 3, offer, generation, sender)
+        if step == 3:
             prompt = self._prompt(projection, ACCOUNT_HANDLE_LABEL)
             if prompt is None or prompt.content.text != ACCOUNT_SIGNIN_HANDLE:
                 return self._wait("the typed handle")
             return self._step("account-signin-handle-typed", "send_key", "enter",
-                              self.KEY_FIRST, offer, generation, sender)
-        if self.KEY_FIRST <= self.stage <= self.KEY_AGAIN_TYPED:
-            return self._passphrase(offer, generation, projection, sender,
-                                    again=self.stage >= self.KEY_AGAIN)
-        if self.stage == self.LINK:
+                              first + 4, offer, generation, sender)
+        if 4 <= step <= 7:
+            # A new passphrase's prompt, first and again: empty, then the
+            # passphrase masked.
+            again = step >= 6
+            prompt = self._prompt(projection, KEYRING_NEW_LABEL)
+            hint = KEYRING_AGAIN_HINT if again else ""
+            which = "again" if again else "first"
+            if step in (4, 6):
+                if prompt is None or prompt.content.text or prompt.content.placeholder != hint:
+                    return self._wait(f"Desk's empty prompt {KEYRING_NEW_LABEL!r} ({which})")
+                return self._step(f"account-keyring-{which}-prompt", "send_text",
+                                  ACCOUNT_SIGNIN_PASSPHRASE, self.stage + 1,
+                                  offer, generation, sender)
+            if prompt is None or prompt.content.text != "*" * len(ACCOUNT_SIGNIN_PASSPHRASE):
+                return self._wait("the passphrase masked in Desk's prompt")
+            return self._step(f"account-keyring-{which}-typed", "send_key", "enter",
+                              self.stage + 1, offer, generation, sender)
+        if step == 8:
             address = self._address(projection)
             if address is None:
                 return self._wait("the sheet's browser link")
             self.__dict__["_account_address"] = address
-            return self._step("account-signin-link", "send_key", "enter", self.ADDRESS,
+            return self._step("account-signin-link", "send_key", "enter", first + 9,
                               offer, generation, sender)
-        if self.stage == self.ADDRESS:
+        if step == 9:
             prompt = self._prompt(projection, ACCOUNT_ADDRESS_LABEL)
             if (prompt is None or prompt.content.text
                     or prompt.content.placeholder != ACCOUNT_ADDRESS_HINT):
                 return self._wait(f"Desk's empty prompt {ACCOUNT_ADDRESS_LABEL!r}")
             return self._step("account-signin-address-prompt", "paste_text",
-                              self.__dict__["_account_address"], self.PASTED,
+                              self.__dict__["_account_address"], first + 10,
                               offer, generation, sender)
-        if self.stage == self.PASTED:
+        if step == 10:
             address = self.__dict__["_account_address"]
             prompt = self._prompt(projection, ACCOUNT_ADDRESS_LABEL)
             if prompt is None:
@@ -5503,7 +5489,48 @@ class AccountSignInJourney(_AppletJourney):
             if prompt.content.text != address:
                 return self._wait("the pasted address whole")
             return self._step("account-signin-address-pasted", "send_key", "enter",
-                              self.SIGNED_IN, offer, generation, sender)
+                              first + 11, offer, generation, sender)
+        raise PhysicalDesktopAcceptanceError(f"no sign-in step at stage {self.stage}")
+
+
+class AccountSignInJourney(AccountSignInSteps, _AppletJourney):
+    """Desk with Streams signs in to Bluesky over a recorded network
+    (AccountSignInSteps), then signs out.  Once the sheet says the account
+    is signed in, with the session's end, Down selects Sign out and Enter
+    chooses it: the recorded authorization server publishes a revocation
+    endpoint, so the account asks it to end the session, which it accepts,
+    before wiping the session on the machine, and the sheet opens again
+    saying the account is not signed in and that the server accepted the
+    request.  Escape closes it, on Streams' Timeline.
+    """
+
+    focus_marker = STREAMS_ALONE_FOCUS_MARKER
+    (READY, SHEET, PROMPT, TYPED, KEY_FIRST, KEY_FIRST_TYPED, KEY_AGAIN, KEY_AGAIN_TYPED,
+     LINK, ADDRESS, PASTED, SIGNED_IN, SIGN_OUT, SIGNED_OUT, CLOSED) = range(15)
+
+    @property
+    def final_stage(self) -> int:
+        return self.CLOSED
+
+    @property
+    def final_cell_markers(self) -> tuple[str, ...]:
+        return (self.focus_marker, *self.ready_markers)
+
+    def _desk_prompt_expected(self) -> bool:
+        # A frame drawn before Desk takes an Enter still shows its prompt,
+        # so the stage after each prompt may hold the row too.
+        return self.PROMPT <= self.stage <= self.SIGNED_IN
+
+    def _desk_prompt_held(self, projection) -> bool:
+        return self._signin_prompt_held(projection)
+
+    def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
+        if not self._admit(offer, generation, projection, sender):
+            return JourneyProgress()
+        if self.stage < self.SIGNED_IN:
+            return self._sign_in(self.READY, offer, generation, projection, sender)
+        if offer.cell.find(ACCOUNT_SIGNIN_PASSPHRASE):
+            raise PhysicalDesktopAcceptanceError("CELL shows the passphrase typed")
         if self.stage == self.SIGNED_IN:
             sheet = _overlay(projection, ACCOUNT_TITLE)
             text = "" if sheet is None else _overlay_text(projection, sheet)

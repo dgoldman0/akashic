@@ -7,8 +7,11 @@ and Streams' recorded network in place of the real ones, and serves it;
 physical_desktop_acceptance.py --through-command --configuration everyday
 --journey-build drives this journey on the socket the command names.  The
 journey works through what the configuration's Practice binds and grants:
-the documents place, the calendar, the two feeds and the drafts collection,
-and the Agent's scoped operations.
+the documents place, the calendar, the two feeds, the drafts collection and
+the Bluesky destination, and the Agent's scoped operations.  The command
+lends Desk's Bluesky account a recorded network as well
+(local_testing/account-recorded.f), so the post the journey sends reaches
+no server.
 
 Desk opens Everyday's five entry lenses in tiles, as the Desktop's canonical
 layout places them: Pad, File Explorer and Daybook above, Streams and the
@@ -27,6 +30,9 @@ from rich_terminal.semantic_documents import BlockKind
 from rich_terminal.semantic_items import ItemState, ItemViewRole
 
 from rich_terminal_applet_journeys import (
+    ACCOUNT_SIGNED_IN,
+    ACCOUNT_SIGNIN_HANDLE,
+    ACCOUNT_TITLE,
     AGENT_PROMPT_MARKER,
     AGENT_REVIEW_BUTTONS,
     AGENT_REVIEW_TITLE,
@@ -36,8 +42,11 @@ from rich_terminal_applet_journeys import (
     PAD_OPEN_PROMPT_MARKER,
     PAD_SAVED_NOTICE,
     STREAMS_REFRESHED_CARD,
+    AccountSignInSteps,
     AgentAloneJourney,
     StreamsAloneJourney,
+    _overlay,
+    _overlay_text,
 )
 from rich_terminal_desktop_acceptance import (
     ORDINARY_MENU_CAPTURES,
@@ -122,8 +131,12 @@ EVERYDAY_REMINDER_PROMPT = (
     '"create_key":"everyday-journey-reminder"}'
 )
 EVERYDAY_STATUS_PROMPT = "call library.status"
+# The draft the Agent writes is a post for the Bluesky destination the
+# Practice binds: plain text, written for the destination's profile, so
+# Streams lists it among the drafts waiting to be posted.
 EVERYDAY_DRAFT_TITLE = "Notes on the sample PDF"
-EVERYDAY_DRAFT_CONTENT = "# Notes on the sample PDF\\n\\nA sample PDF, read by the Agent."
+EVERYDAY_DRAFT_CONTENT = "Notes on the sample PDF, read by the Agent."
+EVERYDAY_DRAFT_DESTINATION = "org.akashic.streams/bluesky.post"
 
 
 def everyday_draft_prompt(generation: int) -> str:
@@ -136,7 +149,8 @@ def everyday_draft_prompt(generation: int) -> str:
     return (
         'call library.document.create {"expected_logical_generation":'
         f'{generation},"title":"{EVERYDAY_DRAFT_TITLE}",'
-        f'"media_type":"text/markdown","content":"{EVERYDAY_DRAFT_CONTENT}"}}'
+        f'"media_type":"text/plain","content":"{EVERYDAY_DRAFT_CONTENT}",'
+        f'"destination":"{EVERYDAY_DRAFT_DESTINATION}"}}'
         ' then call library.document.query {"after":null,"limit":8}'
     )
 
@@ -173,6 +187,15 @@ EVERYDAY_EVENT_HEAD = "New  " + EVERYDAY_FEED_LABEL
 # Library opens on the drafts collection, filtered by it.
 LIBRARY_FILTERED = "Filtered by selected collection"
 
+# Streams' Drafts view, Pad's counter for the destination, Desk's review of
+# the post, and what Pad and Streams say once it is posted.
+EVERYDAY_DRAFT_WAITING = "not posted"
+EVERYDAY_COUNTER = f"Bluesky {len(EVERYDAY_DRAFT_CONTENT)}/300"
+EVERYDAY_POST_REVIEW_TITLE = "Post to Bluesky"
+EVERYDAY_POST_ACTION = f"Post to Bluesky as @{ACCOUNT_SIGNIN_HANDLE}"
+EVERYDAY_POSTED = f"{EVERYDAY_COUNTER}: posted"
+EVERYDAY_NO_DRAFTS = "No drafts waiting to be posted."
+
 _GENERATION = re.compile(r'"logical_generation"\s*:\s*(\d+)')
 
 
@@ -185,7 +208,7 @@ def _task_labels(projection) -> tuple[str, ...]:
     )
 
 
-class EverydayJourney(FrameBoundJourney):
+class EverydayJourney(AccountSignInSteps, FrameBoundJourney):
     """Everyday's journey: Desk opens the five tiles; Pad opens errands.txt,
     adds a line at its end and saves it; File Explorer previews sample.pdf
     as a document from its first page; Daybook shows the realized calendar
@@ -199,8 +222,16 @@ class EverydayJourney(FrameBoundJourney):
     Agent reads Library's status and writes a draft into Drafts after the
     person's review, then lists Drafts in the same run, its view of the
     collection moved to the state its own create produced, and the listing
-    holds the draft; Library, opened from Desk's launcher, shows the
-    draft in the drafts collection it opens on."""
+    holds the draft, written for the Bluesky destination; Library, opened
+    from Desk's launcher, shows the draft in the drafts collection it opens
+    on.  The person signs in to Bluesky over the recorded network
+    (AccountSignInSteps) and closes the sheet; Streams' Drafts view lists
+    the Agent's draft as not posted, and opening it brings it into Pad with
+    the destination's counter.  Post in Pad opens Desk's review, which
+    names the account and shows the exact text; Send posts it through
+    Streams' outbox, Pad's counter says it is posted, and Streams' Drafts,
+    read again, list no draft waiting, since Library recorded the delivery
+    on the document."""
 
     requires_menu_bar = False
     (
@@ -219,7 +250,16 @@ class EverydayJourney(FrameBoundJourney):
         STATUS_FOCUS, STATUS_PROMPT, STATUS_TYPED, STATUS_READ,
         DRAFT_PROMPT, DRAFT_TYPED, DRAFT_REVIEW, DRAFT_APPROVED,
         LAUNCHER, LIBRARY_SELECTED, LIBRARY,
-    ) = range(52)
+        SIGN_IN,
+    ) = range(53)
+    # The sign-in's steps, from SIGN_IN; then the sheet saying the account
+    # is signed in, and the post.
+    (
+        SIGNED_IN, SHEET_SHUT, DRAFTS, DRAFT_LISTED, DRAFT_SELECTED, DRAFT_OPENED,
+        PAD_POST, POST_REVIEW, POST_SEND, POSTED, DRAFTS_AGAIN, DRAFTS_READ,
+        DRAFTS_EMPTY,
+    ) = range(SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS,
+              SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS + 13)
 
     # The tile each stage acts in, whose lens must have focus.
     _TILE_STAGES = (
@@ -241,11 +281,11 @@ class EverydayJourney(FrameBoundJourney):
 
     @property
     def final_stage(self) -> int:
-        return self.LIBRARY
+        return self.DRAFTS_EMPTY
 
     @property
     def final_cell_markers(self) -> tuple[str, ...]:
-        return (FOCUS[LIBRARY_TILE], EVERYDAY_DRAFT_TITLE)
+        return (FOCUS[STREAMS_TILE], EVERYDAY_NO_DRAFTS)
 
     # Admission -----------------------------------------------------------
 
@@ -411,7 +451,11 @@ class EverydayJourney(FrameBoundJourney):
             return self._streams(offer, generation, projection, sender)
         if self.stage <= self.DRAFT_APPROVED:
             return self._draft(offer, generation, projection, sender)
-        return self._library(offer, generation, projection, sender)
+        if self.stage <= self.LIBRARY:
+            return self._library(offer, generation, projection, sender)
+        if self.stage < self.SIGNED_IN:
+            return self._sign_in(self.SIGN_IN, offer, generation, projection, sender)
+        return self._post(offer, generation, projection, sender)
 
     def _pad(self, offer, generation, projection, sender) -> JourneyProgress:
         bounds = _desktop_tile_bounds(projection, PAD_TILE)
@@ -790,9 +834,122 @@ class EverydayJourney(FrameBoundJourney):
             return self._wait("Library opened on the drafts collection")
         if not _residual_contains(projection, EVERYDAY_DRAFT_TITLE, bounds):
             return self._wait("the Agent's draft in the drafts collection")
+        # Alt+B, the sign-in's first step, opens the account's sheet.
+        return self._step("library-shows-the-draft", "send_key", "alt+b", self.SIGN_IN + 1,
+                          offer, generation, sender)
+
+    # The post ----------------------------------------------------------------
+
+    def _drafts(self, projection):
+        """Streams' Drafts view in its tile: a card list whose cards are the
+        drafts waiting to be posted, each its title and its state."""
+
+        return self._cards(projection, _desktop_tile_bounds(projection, STREAMS_TILE),
+                           checkable=False)
+
+    @staticmethod
+    def _post_review(projection):
+        """Desk's review of the post: the overlay titled with the operation,
+        and the list inside it, whose first card holds the action and the
+        exact text and whose other rows are Refuse and Send; or None."""
+
+        review = _overlay(projection, EVERYDAY_POST_REVIEW_TITLE)
+        if review is None:
+            return None
+        for view in projection.semantic_item_view_claims:
+            if (review.left <= view.left and view.right <= review.right
+                    and review.top <= view.top and view.bottom <= review.bottom):
+                return view
+        return None
+
+    def _post(self, offer, generation, projection, sender) -> JourneyProgress:
+        if self.stage == self.SIGNED_IN:
+            sheet = _overlay(projection, ACCOUNT_TITLE)
+            text = "" if sheet is None else _overlay_text(projection, sheet)
+            if ACCOUNT_SIGNED_IN not in text:
+                return self._wait(f"the sheet saying {ACCOUNT_SIGNED_IN!r}")
+            return self._step("account-signed-in", "send_key", "escape", self.SHEET_SHUT,
+                              offer, generation, sender)
+        if self.stage == self.SHEET_SHUT:
+            if _overlay(projection, ACCOUNT_TITLE) is not None:
+                return self._wait("the account's sheet closed")
+            return self._focus(STREAMS_TILE, "account-sheet-closed", self.DRAFTS, offer,
+                               generation, sender)
+        if self.stage == self.DRAFTS:
+            if not self._focused(projection, STREAMS_TILE):
+                return self._wait(f"{FOCUS[STREAMS_TILE]} focused")
+            return self._step("streams-focused-for-drafts", "send_key", "d",
+                              self.DRAFT_LISTED, offer, generation, sender)
+        if self.stage in (self.DRAFT_LISTED, self.DRAFT_SELECTED):
+            drafts = self._drafts(projection)
+            items = [] if drafts is None else list(drafts.content.items)
+            mine = [item for item in items if item.fields[0].text == EVERYDAY_DRAFT_TITLE]
+            if len(mine) != 1:
+                shown = [tuple(field.text for field in item.fields) for item in items]
+                return self._wait(f"the Agent's draft in Streams' Drafts; they show {shown!r}")
+            fields = tuple(field.text for field in mine[0].fields)
+            self.evidence.setdefault("drafts", {})[self.stage] = fields
+            if fields[1:2] != (EVERYDAY_DRAFT_WAITING,):
+                raise PhysicalDesktopAcceptanceError(f"the draft's card reads {fields!r}")
+            if self.stage == self.DRAFT_LISTED:
+                return self._step("streams-drafts-listed", "item_select",
+                                  drafts.value(mine[0].item_key), self.DRAFT_SELECTED,
+                                  offer, generation, sender)
+            selected = drafts.selected
+            if selected is None or selected.item_key != mine[0].item_key:
+                return self._wait("the Agent's draft selected in Streams' Drafts")
+            return self._step("streams-draft-selected", "item_open",
+                              drafts.value(mine[0].item_key), self.DRAFT_OPENED,
+                              offer, generation, sender)
+        if self.stage == self.DRAFT_OPENED:
+            if not _desktop_tile_contains(projection, EVERYDAY_COUNTER, PAD_TILE):
+                return self._wait(f"the draft in Pad with its counter {EVERYDAY_COUNTER!r}")
+            return self._focus(PAD_TILE, "pad-draft-opened", self.PAD_POST, offer,
+                               generation, sender)
+        if self.stage == self.PAD_POST:
+            if not self._focused(projection, PAD_TILE):
+                return self._wait(f"{FOCUS[PAD_TILE]} focused")
+            return self._step("pad-post", "send_key", "ctrl+shift+p", self.POST_REVIEW,
+                              offer, generation, sender)
+        if self.stage in (self.POST_REVIEW, self.POST_SEND):
+            view = self._post_review(projection)
+            if view is None:
+                return self._wait(f"Desk's review titled {EVERYDAY_POST_REVIEW_TITLE!r}")
+            items = list(view.content.items)
+            rows = [tuple(field.text for field in item.fields) for item in items]
+            self.evidence["post_review"] = rows
+            if len(items) != 3 or rows[1][:1] != ("Refuse",) or rows[2][:1] != ("Send",):
+                raise PhysicalDesktopAcceptanceError(f"Desk's review of the post shows {rows!r}")
+            action, text = rows[0][0], " ".join(rows[0][1:])
+            if action != EVERYDAY_POST_ACTION or EVERYDAY_DRAFT_CONTENT not in text:
+                raise PhysicalDesktopAcceptanceError(
+                    f"Desk's review of the post says {action!r} and {text!r}"
+                )
+            send = items[2]
+            if self.stage == self.POST_REVIEW:
+                return self._step("desk-post-reviewed", "item_select", view.value(send.item_key),
+                                  self.POST_SEND, offer, generation, sender)
+            if view.selected is None or view.selected.item_key != send.item_key:
+                return self._wait("Send selected in Desk's review")
+            return self._step("desk-post-sent", "item_open", view.value(send.item_key),
+                              self.POSTED, offer, generation, sender)
+        if self.stage == self.POSTED:
+            if self._post_review(projection) is not None:
+                return self._wait("Desk's review closed")
+            if not _desktop_tile_contains(projection, EVERYDAY_POSTED, PAD_TILE):
+                return self._wait(f"Pad's counter saying {EVERYDAY_POSTED!r}")
+            return self._focus(STREAMS_TILE, "pad-posted", self.DRAFTS_AGAIN, offer,
+                               generation, sender)
+        if self.stage == self.DRAFTS_AGAIN:
+            if not self._focused(projection, STREAMS_TILE):
+                return self._wait(f"{FOCUS[STREAMS_TILE]} focused")
+            return self._step("streams-focused-again", "send_key", "r", self.DRAFTS_READ,
+                              offer, generation, sender)
+        if not _desktop_tile_contains(projection, EVERYDAY_NO_DRAFTS, STREAMS_TILE):
+            return self._wait(f"Streams' Drafts saying {EVERYDAY_NO_DRAFTS!r}")
         self.stage = self.final_stage
         self.frame_barrier = offer.offer_id
-        return JourneyProgress("library-shows-the-draft", True)
+        return JourneyProgress("streams-no-draft-waiting", True)
 
     @staticmethod
     def _launcher(projection):

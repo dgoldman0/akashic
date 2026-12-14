@@ -4,14 +4,17 @@
 \ configuration built for a journey does (toolchain/image/journey.py).  Each
 \ request the account part makes leases a port that answers it from
 \ recorded documents, so the sign-in's identity, discovery, pushed
-\ authorization request, token request and getSession, and the sign-out's
-\ revocation request, run with no network.
+\ authorization request, token request and getSession, the sign-out's
+\ revocation request, and a post's createRecord on the exchange the
+\ account lends Streams, run with no network.
 \ Every name and token is synthetic: the account did:plc:abcdefghijklmnop
 \ qrstuvwx, alice.example.com, its PDS https://pds.example and its
 \ authorization server https://auth.example.  The pushed request's answer
 \ names the request by the request's own state, so a journey that reads
 \ the link on the screen can make the address the browser would end on.
-\ The network refuses nothing: Desk lends it through DESK-ACCOUNT-NET!.
+\ A post's record is answered as created under the key its request names,
+\ with one fixed CID.  The network refuses nothing: Desk lends it through
+\ DESK-ACCOUNT-NET!.
 
 PROVIDED account-recorded-network
 
@@ -133,6 +136,19 @@ VARIABLE _arn-digits
     S" expires_in" _arn-key S" 900" _arn-b,
     _arn-} ;
 
+\ The request body's record key, "rkey":", and a created record: its URI
+\ under the record key the request names, and its CID.
+CREATE _arn-rkey  34 C, CHAR r C, CHAR k C, CHAR e C, CHAR y C, 34 C, CHAR : C, 34 C,
+: _arn-created  ( -- )
+    _arn-{
+    S" uri" _arn-key 34 _arn-c
+    S" at://" _arn-b, _arn-did$ _arn-b, S" /app.bsky.feed.post/" _arn-b,
+    _arn-rkey 8 _arn-find DUP 0< IF DROP ELSE 8 + _arn-req + 13 _arn-b, THEN
+    34 _arn-c _arn-,
+    S" cid" _arn-key
+        S" bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" _arn-str
+    _arn-} ;
+
 : _arn-session  ( -- )
     _arn-{
     S" handle" _arn-key S" alice.example.com" _arn-str _arn-,
@@ -184,6 +200,9 @@ VARIABLE _arn-digits
     THEN
     S" GET /xrpc/com.atproto.server.getSession " _arn-has? IF
         _arn-session S" pds-nonce-1" _arn-nonce! _arn-json EXIT
+    THEN
+    S" POST /xrpc/com.atproto.repo.createRecord " _arn-has? IF
+        _arn-created S" pds-nonce-1" _arn-nonce! _arn-json EXIT
     THEN
     \ The revocation request: 200 whatever it names, as RFC 7009 answers
     \ a token revoked or already invalid; the body is not read.

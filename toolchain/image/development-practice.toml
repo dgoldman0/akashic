@@ -299,11 +299,16 @@ presets = ["practice-assist"]
 scope = "any"
 
 # Services Desk lends beyond the component they belong to: the resource
-# owner directory to Library, and the Bluesky account's sign-in to
-# Streams.
+# owner directory to Library, and to Pad, which edits documents other
+# owners keep, such as a post's draft; and the Bluesky account's sign-in
+# to Streams.
 [[practice.lend]]
 service = "org.akashic.runtime.resource-owners"
 component = "org.akashic.library.applet"
+
+[[practice.lend]]
+service = "org.akashic.runtime.resource-owners"
+component = "org.akashic.pad"
 
 [[practice.lend]]
 service = "org.akashic.atproto.account"

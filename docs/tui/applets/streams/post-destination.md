@@ -17,7 +17,10 @@ characters and 3,000 bytes (`SPDEST-GRAPHEMES`, `SPDEST-BYTES`, from
 `BSKY-TEXT-RECORD-GRAPHEME-MAX` and `BSKY-TEXT-RECORD-TEXT-MAX` in
 [bluesky-text-record.md](../../../atproto/bluesky-text-record.md)). Its name,
 `org.akashic.streams/bluesky.post` (`SPDEST-PROFILE$`), is what a Library
-draft records as its destination, and its label is `Bluesky`. Characters are
+draft records as its destination, and its label is `Bluesky`. These names
+and the destination's identity (`SPDEST-DESTINATION-ID`, the posting
+connector's id) are defined in `bluesky-destination.f`, which Streams' realize
+word shares to answer a Practice's binding of the destination. Characters are
 counted as text is counted against a limit (`GR-TEXT-COUNT-WITH`,
 [grapheme.md](../../../text/grapheme.md)), the same count Pad shows, and the
 destination holds the text to the profile whatever offered it. The record a

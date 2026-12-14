@@ -1,5 +1,5 @@
 \ =====================================================================
-\  streams/realize.f - Streams realizes a feed source for a Practice
+\  streams/realize.f - Streams realizes what a Practice binds of it
 \ =====================================================================
 \  A Practice may bind a feed it follows: a source of the owner
 \  org.akashic.streams, which the component org.akashic.streams runs.
@@ -15,6 +15,13 @@
 \  identity locator: the owner STREAMS-OWNER$ and the connector id, the
 \  identity of the connector resource Streams' capabilities name.
 \
+\  A Practice may also bind the place its posts go: a binding that takes
+\  the role destination and has no seed is Streams' Bluesky destination,
+\  the signed-in account's posting connector (bluesky-destination.f).
+\  Its records are written once an account posts, so the word writes
+\  nothing and answers the destination's identity locator, the same in
+\  every Practice.
+\
 \  The image tool puts this module into an image's enrollment boot when
 \  the image holds Streams' package; Desk's image itself does not load
 \  it.
@@ -27,6 +34,7 @@ REQUIRE ../../../runtime/resource-ref.f
 REQUIRE ../../../utils/datetime.f
 REQUIRE ../../../utils/fs/place-folder.f
 REQUIRE feed-sources.f
+REQUIRE bluesky-destination.f
 
 \ The component Streams' descriptor names (streams.f), whose realize
 \ word this is, and the owner a qualified locator of a source names.
@@ -94,13 +102,28 @@ CREATE _SRZ-REF-RAW RREF-SIZE 7 + ALLOT
     THEN
     DROP ;
 
+\ The locator of resource RID, of Streams, as the request's answer.
+: _SRZ-ANSWER  ( rid -- status )
+    _SRZ-REF RREF-INIT _SRZ-REF RREF.ID RID-COPY
+    STREAMS-OWNER$ _SRZ-REF _SRZ-REQ @ PRQ.LOCATOR QLOC-IDENTITY!
+    IF S" its locator cannot be made" _SRZ-REFUSE ELSE PREALIZE-S-OK THEN ;
+
+\ The Bluesky destination, which takes no seed.
+: _SRZ-DESTINATION  ( -- status )
+    _SRZ-REQ @ PRQ-PATH$ NIP _SRZ-REQ @ PRQ-URL$ NIP OR IF
+        S" a destination takes no seed" _SRZ-REFUSE EXIT
+    THEN
+    SPDEST-DESTINATION-ID _SRZ-ANSWER ;
+
 \ STREAMS-REALIZE ( request -- status )
-\   Realizes the feed source the request's binding names.
+\   Realizes the feed source or the destination the request's binding
+\   names.
 : STREAMS-REALIZE  ( request -- status )
     _SRZ-REQ !
     _SRZ-REQ @ PRQ-OWNER$ STREAMS-OWNER$ STR-STR= 0= IF
-        S" Streams realizes feed sources, whose owner is org.akashic.streams" _SRZ-REFUSE EXIT
+        S" Streams realizes feed sources and destinations, whose owner is org.akashic.streams" _SRZ-REFUSE EXIT
     THEN
+    SPDEST-ROLE$ _SRZ-REQ @ PRQ-ROLE? IF _SRZ-DESTINATION EXIT THEN
     _SRZ-REQ @ PRQ-PATH$ NIP IF
         S" a feed source's seed is its URL, not a file it imports" _SRZ-REFUSE EXIT
     THEN
@@ -110,9 +133,6 @@ CREATE _SRZ-REF-RAW RREF-SIZE 7 + ALLOT
     _SRZ-REQ @ PRQ-HOME ?DUP 0= IF S" Streams' stores have no home" _SRZ-REFUSE EXIT THEN
     >R _SRZ-REQ @ PRQ.ID @ _SRZ-REQ @ PRQ-NAME$ _SRZ-ID STREAMS-BOUND-SOURCE-ID R>
     _SRZ-SOURCE ?DUP IF EXIT THEN
-    _SRZ-REF RREF-INIT
-    _SRZ-ID _SRZ-REF RREF.ID RID-COPY
-    STREAMS-OWNER$ _SRZ-REF _SRZ-REQ @ PRQ.LOCATOR QLOC-IDENTITY!
-    IF S" its locator cannot be made" _SRZ-REFUSE ELSE PREALIZE-S-OK THEN ;
+    _SRZ-ID _SRZ-ANSWER ;
 
 _SRZ-COMPONENT$ ' STREAMS-REALIZE PREALIZE-REGISTER

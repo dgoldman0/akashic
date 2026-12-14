@@ -17,12 +17,13 @@
 \ network work only when its user asks or set a source to refresh as
 \ Streams opens, and never from an Observe surface.
 \
-\ Posts go out from Pad.  Pad asks for resource.send with the destination,
-\ an exact version of a document and its text; Desk reviews it with the
-\ person; and on Send Streams' Bluesky destination (post-destination.f)
-\ admits it into the outbox of the sources' store and carries it out as
-\ the account Desk lends.  Streams then asks Library to record the
-\ delivery on the document.
+\ Posts go out from Pad, to the Bluesky destination a Practice binds
+\ (bluesky-destination.f).  Pad asks for resource.send with the
+\ destination, an exact version of a document and its text; Desk reviews
+\ it with the person; and on Send Streams' Bluesky destination
+\ (post-destination.f) admits it into the outbox of the sources' store
+\ and carries it out as the account Desk lends.  Streams then asks
+\ Library to record the delivery on the document.
 \ =====================================================================
 
 PROVIDED akashic-tui-streams
@@ -52,6 +53,7 @@ REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../../interop/exact-version.f
 REQUIRE ../../../interop/intent.f
+REQUIRE ../../../runtime/practice-binding.f
 REQUIRE ../../../atproto/handle.f
 REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../interop/schema-common.f
@@ -193,8 +195,10 @@ _STM-CURRENT-STATE CMP-CELL: _STM-ASK-REQ
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-DONE
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-STEP
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-AT
-\ A capability's qualified locator, read or being written.
+\ A capability's qualified locator, read or being written, and a
+\ binding's, read to find the destination the Practice binds.
 _STM-CURRENT-STATE QLOC-SIZE CMP-FIELD: _STM-CAP-LOC
+_STM-CURRENT-STATE QLOC-SIZE CMP-FIELD: _STM-BOUND-LOC
 \ What the person asked that is still to ask, the draft it names, the
 \ generation a new draft is made at; and the drafts list: the
 \ collection's state its pages are read at, the next page's cursor, its
@@ -855,15 +859,16 @@ _STM-BURROW-BUILD? [IF]
 \ ---------------------------------------------------------------------
 \ Streams' Bluesky destination (post-destination.f) takes the posts a
 \ person sends from Pad, after Desk's review, into the outbox of the
-\ sources' store, and carries them out as the account Desk lends.  What
-\ Streams needs of another owner it asks through an intent, one request
-\ at a time, each the person's own act: Library records each delivery on
-\ its document, until Library has it; New post asks Library for its
-\ status and then for a new document in the Practice's drafts
-\ collection, written for the destination, and asks Pad to open it with
-\ the destination's profile; and the drafts view reads the collection's
-\ documents written for the destination a page at a time, lists those
-\ not yet posted, and opens one in Pad the same way.
+\ sources' store, and carries them out as the account Desk lends.  Streams
+\ posts only where its Practice binds the destination, a resource binding
+\ that takes the role destination.  What Streams needs of another owner
+\ it asks through an intent, one request at a time, each the person's own
+\ act: Library records each delivery on its document, until Library has
+\ it; New post asks Library for its status and then for a new document in
+\ the Practice's drafts collection, written for the destination, and asks
+\ Pad to open it with the destination's profile; and the drafts view
+\ reads the collection's documents written for the destination a page at
+\ a time, lists those not yet posted, and opens one in Pad the same way.
 
 : _STM-OWNER$  ( -- a u ) S" org.akashic.streams" ;
 : _STM-DRAFTS-ROLE$  ( -- a u ) S" drafts" ;
@@ -894,13 +899,37 @@ _STM-BURROW-BUILD? [IF]
 2 CONSTANT _STM-DL-READY
 3 CONSTANT _STM-DL-FAILED
 4 CONSTANT _STM-DL-UNBOUND      \ the Practice binds no drafts collection
+5 CONSTANT _STM-DL-NO-DESTINATION   \ nor the Bluesky destination
+
+\ The binding record the Practice lends Streams, or 0.
+: _STM-BINDINGS  ( -- record | 0 )
+    S" org.akashic.practice.bindings" _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    DUP IF PBVIEW-RECORD THEN ;
+
+VARIABLE _SDB-RECORD
+
+\ Whether the Practice binds Streams' Bluesky destination: a resource
+\ binding that takes the role destination and locates it.
+: _STM-DESTINATION-BOUND?  ( -- flag )
+    _STM-BINDINGS ?DUP 0= IF 0 EXIT THEN _SDB-RECORD !
+    0 BEGIN
+        >R SPDEST-ROLE$ R> _SDB-RECORD @ PBND-ROLE-NEXT     ( table index at' )
+        DUP 0< IF DROP 2DROP 0 EXIT THEN
+        ROT PBND-RESOURCES = IF                             ( index at' )
+            SWAP _SDB-RECORD @ _STM-BOUND-LOC PBND-QLOC! QLOC-S-OK = IF
+                _STM-BOUND-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR=
+                _STM-BOUND-LOC QLOC.REF RREF.ID SPDEST-DESTINATION-ID RID= AND
+                IF DROP -1 EXIT THEN
+            THEN
+        ELSE
+            NIP
+        THEN
+    AGAIN ;
 
 \ The Practice's drafts collection, its locator into _STM-CAP-LOC: true
 \ when the Practice binds one.
 : _STM-DRAFTS-LOC  ( -- flag )
-    S" org.akashic.practice.bindings" _STM-CURRENT-INSTANCE @ CINST-SERVICE
-    ?DUP 0= IF 0 EXIT THEN
-    PBVIEW-RECORD ?DUP 0= IF 0 EXIT THEN
+    _STM-BINDINGS ?DUP 0= IF 0 EXIT THEN
     >R _STM-DRAFTS-ROLE$ 0 R@ PBND-ROLE-NEXT DROP
     SWAP PBND-RESOURCES <> OVER 0< OR IF DROP R> DROP 0 EXIT THEN
     R> _STM-CAP-LOC PBND-QLOC! QLOC-S-OK = ;
@@ -1043,6 +1072,10 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
         ASHELL-TOAST-WARNING ;
 
 : _STM-NEW-STATUS  ( -- )
+    _STM-DESTINATION-BOUND? 0= IF
+        S" New post needs a Bluesky destination in this Practice" 2600
+            ASHELL-TOAST-WARNING EXIT
+    THEN
     _STM-DRAFTS-LOC 0= IF
         S" New post needs a drafts collection in this Practice" 2600
             ASHELL-TOAST-WARNING EXIT
@@ -1168,6 +1201,9 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 
 : _STM-DRAFTS-DESCRIBE  ( -- )
     _STM-DRAFTS-CLEAR
+    _STM-DESTINATION-BOUND? 0= IF
+        _STM-DL-NO-DESTINATION _STM-DRAFTS-STATE ! _STM-INVALIDATE EXIT
+    THEN
     _STM-DRAFTS-LOC 0= IF
         _STM-DL-UNBOUND _STM-DRAFTS-STATE ! _STM-INVALIDATE EXIT
     THEN
@@ -1949,6 +1985,10 @@ _STM-BURROW-BUILD? [IF]
         _STM-DL-UNBOUND OF
             244 234 0 DRW-STYLE!
             S" This Practice binds no drafts collection." 4 2 DRW-TEXT
+        ENDOF
+        _STM-DL-NO-DESTINATION OF
+            244 234 0 DRW-STYLE!
+            S" This Practice binds no Bluesky destination." 4 2 DRW-TEXT
         ENDOF
         _STM-DL-FAILED OF
             81 234 CELL-A-BOLD DRW-STYLE!
@@ -4487,6 +4527,7 @@ VARIABLE _STM-ACTION-U
     S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
         CBUS-S-NOT-FOUND EXIT
     THEN
+    _STM-DESTINATION-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
     XVER-RESOURCE$ _STM-CAP-ARGS @ CV-MAP-FIND ?DUP 0= IF
         CBUS-S-INVALID EXIT
     THEN
@@ -4517,6 +4558,7 @@ VARIABLE _STM-ACTION-U
     S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
         CBUS-S-NOT-FOUND EXIT
     THEN
+    _STM-DESTINATION-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
     XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
     _STM-CAP-U ! _STM-CAP-A !
     ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE ?DUP 0= IF

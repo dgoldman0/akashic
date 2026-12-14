@@ -5,19 +5,22 @@ The posting part of tui/applets/streams/streams.f.  A Streams instance runs
 headless as a live instance whose endpoint lends it what Desk's Practice
 lends it: its home, a folder of a RAM volume where its sources' store opens
 and the Bluesky destination posts through the store's outbox; the
-Practice's bindings, whose drafts role names a Library collection; and the
-Bluesky account service, signed in as alice.test but lending no session,
-so no post leaves the machine.  The intents Streams posts are taken as
+Practice's bindings, whose drafts role names a Library collection and whose
+destination role names the Bluesky destination; and the Bluesky account
+service, signed in as alice.test but lending no session, so no post leaves
+the machine.  The intents Streams posts are taken as
 Desk's router would take them, for the suite to answer as Library and Pad
 would.
 
 The suite checks that streams.destination.send takes only the person's own
 approved request for Streams' destination, with the version's text at its
-digest, and answers the post's delivery as an identity locator; that its
+digest, where the Practice binds the destination, and answers the post's
+delivery as an identity locator; that its
 preview names the account and the exact text and sends nothing; that
 delivery.read answers how a post goes; that New post asks Library's status,
 then for a new draft in the drafts collection written for the destination,
-then Pad to edit it with the destination's profile; that the drafts view
+then Pad to edit it with the destination's profile, and says which binding
+a Practice lacks; that the drafts view
 reads the collection a page at a time, lists the drafts written for the
 destination of which no post was delivered, draws them as cards and opens
 one in Pad; and that a post whose outcome is not known goes to Library to
@@ -57,22 +60,40 @@ PLACE-WRITABLE T-HOME
 \ The wall clock posts are stamped with.
 1765700000000 EPOCH!
 
-\ ---- The Practice's bindings: its drafts are a Library collection ----
+\ ---- The Practice's bindings: a Library collection for its drafts, and
+\ ---- the Bluesky destination ----
 CREATE BB-RAW PBB-SIZE 7 + ALLOT  BB-RAW 7 + -8 AND CONSTANT BB
 CREATE COL-REF RREF-SIZE ALLOT  COL-REF RREF-INIT  COL-REF RREF.ID 32 67 FILL
 CREATE COL-LOC QLOC-SIZE ALLOT
 S" org.akashic.library" COL-REF COL-LOC QLOC-IDENTITY! THROW
-CREATE VW-RAW PBVIEW-SIZE 7 + ALLOT  VW-RAW 7 + -8 AND CONSTANT VW
-CREATE VW0-RAW PBVIEW-SIZE 7 + ALLOT  VW0-RAW 7 + -8 AND CONSTANT VW0
-VW PBVIEW-INIT  VW0 PBVIEW-INIT
-: T-BINDINGS  ( -- )
-    BB PBB-INIT
-    S" posts" S" Posts" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
-    S" org.akashic.library" COL-LOC 0 BB PBB-RESOURCE!
-    PBND-RESOURCES 0 S" drafts" BB PBB-ROLE+ THROW
-    BB PBB-BUILD THROW DROP 0 VW PBVIEW-SET  BB PBB-FREE ;
-T-BINDINGS
-\ The bindings Desk lends: VW binds the drafts, VW0 nothing.
+CREATE BSKY-REF RREF-SIZE ALLOT  BSKY-REF RREF-INIT
+SPDEST-DESTINATION-ID BSKY-REF RREF.ID RID-COPY
+CREATE BSKY-LOC QLOC-SIZE ALLOT
+S" org.akashic.streams" BSKY-REF BSKY-LOC QLOC-IDENTITY! THROW
+\ Views of four Practices: VW binds both, VW0 neither, VW-DEST the
+\ destination alone and VW-DRAFTS the drafts alone.
+: T-VIEW-NEW  ( -- view )
+    HERE 7 + -8 AND HERE - ALLOT HERE PBVIEW-SIZE ALLOT DUP PBVIEW-INIT ;
+T-VIEW-NEW CONSTANT VW  T-VIEW-NEW CONSTANT VW0
+T-VIEW-NEW CONSTANT VW-DEST  T-VIEW-NEW CONSTANT VW-DRAFTS
+VARIABLE T-AT
+\ A record of the drafts, when DRAFTS?, and the destination, when DEST?,
+\ which VIEW reads.
+: T-BINDINGS  ( drafts? dest? view -- )
+    >R BB PBB-INIT  0 T-AT !
+    SWAP IF
+        S" drafts" S" Drafts" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
+        S" org.akashic.library" COL-LOC T-AT @ BB PBB-RESOURCE!
+        PBND-RESOURCES T-AT @ S" drafts" BB PBB-ROLE+ THROW  1 T-AT +!
+    THEN
+    IF
+        S" bluesky" S" Bluesky" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
+        S" org.akashic.streams" BSKY-LOC T-AT @ BB PBB-RESOURCE!
+        PBND-RESOURCES T-AT @ S" destination" BB PBB-ROLE+ THROW
+    THEN
+    BB PBB-BUILD THROW DROP 0 R> PBVIEW-SET  BB PBB-FREE ;
+-1 -1 VW T-BINDINGS  0 -1 VW-DEST T-BINDINGS  -1 0 VW-DRAFTS T-BINDINGS
+\ The bindings Desk lends.
 VARIABLE T-VIEW  VW T-VIEW !
 
 \ ---- The account: alice.test, signed in, lending no session ----
@@ -373,6 +394,9 @@ def test_send_takes_the_persons_approved_version_and_answers_its_delivery():
         # Another owner's destination, and text that is not the version's.
         "CBR-F-APPROVED T-FLAGS ! THEIRS POST$ 1 SEND . CBR-FREE",
         "OURS -1 T-BADDIG ! POST$ 1 SEND . CBR-FREE 0 T-BADDIG ! CR",
+        # A Practice that does not bind the destination posts nowhere.
+        "VW-DRAFTS T-VIEW ! POST$ 1 SEND . CBR-FREE",
+        "POST$ 1 SEND-REQ DUP SI _STM-CAP-SEND-PREVIEW . CBR-FREE VW T-VIEW ! CR",
         # The version goes to the outbox: its delivery names the attempt.
         "POST$ 1 SEND . DUP DELIVERY. CBR-FREE",
         "FOLLOW.",
@@ -385,9 +409,10 @@ def test_send_takes_the_persons_approved_version_and_answers_its_delivery():
         "-1",
         f"{CBUS_DENIED} {CBUS_NEEDS_APPROVAL}",
         f"{CBUS_NOT_FOUND} {CBUS_INVALID}",
-        f"{CBUS_OK} org.akashic.streams " + rows[3].split()[2] + " -1",
+        f"{CBUS_DENIED} {CBUS_DENIED}",
+        f"{CBUS_OK} org.akashic.streams " + rows[4].split()[2] + " -1",
         f"{CBUS_OK} queued",
-        f"{CBUS_OK} org.akashic.streams " + rows[5].split()[2] + " -1",
+        f"{CBUS_OK} org.akashic.streams " + rows[6].split()[2] + " -1",
         "0 0",
     ]
 
@@ -445,15 +470,17 @@ def test_new_post_makes_a_draft_in_the_collection_and_opens_it_in_pad():
     ]
 
 
-def test_new_post_needs_the_drafts_collection_and_says_when_library_fails():
+def test_new_post_needs_both_bindings_and_says_when_library_fails():
     rows = run([
         "T-UP VW0 T-VIEW !",
         "_STM-NEW-POST TICK T-ASKED @ . TOAST$ TYPE CR",
+        "VW-DEST T-VIEW ! _STM-NEW-POST TICK T-ASKED @ . TOAST$ TYPE CR",
         "VW T-VIEW ! _STM-NEW-POST TICK ASKED.",
         "CBUS-S-FAILED T-ANSWER TICK TICK T-ASKED @ . TOAST$ TYPE CR",
     ])
     assert rows == [
         "-1",
+        "0 New post needs a Bluesky destination in this Practice",
         "0 New post needs a drafts collection in this Practice",
         "library.status 1",
         "1 A new post could not start; Library did not answer",
@@ -514,17 +541,20 @@ def test_the_drafts_view_says_what_stands_in_its_way():
     rows = run([
         "T-UP VW0 T-VIEW !",
         "_STM-OPEN-DRAFTS TICK _STM-DRAFTS-STATE @ . T-ASKED @ . CR",
+        "DRAW .\" SCREEN-A\" CR SCREEN.",
+        "VW-DEST T-VIEW ! _STM-OPEN-DRAFTS TICK _STM-DRAFTS-STATE @ . T-ASKED @ . CR",
+        "DRAW .\" SCREEN-B\" CR SCREEN.",
         "VW T-VIEW ! _STM-OPEN-DRAFTS TICK ASKED.",
         "CBUS-S-FAILED T-ANSWER TICK _STM-DRAFTS-STATE @ . T-ASKED @ . CR",
-        "DRAW .\" SCREEN\" CR SCREEN.",
+        "DRAW .\" SCREEN-C\" CR SCREEN.",
     ])
-    assert rows[:4] == [
-        "-1",
-        "4 0",
-        "library.collection.describe 1",
-        "3 1",
-    ]
-    assert "Library did not answer. R asks again." in "\n".join(rows[5:])
+    a, b, c = (rows.index(f"SCREEN-{name}") for name in "ABC")
+    assert rows[:2] == ["-1", "5 0"]
+    assert "This Practice binds no Bluesky destination." in "\n".join(rows[a:a + 25])
+    assert rows[b - 1] == "4 0"
+    assert "This Practice binds no drafts collection." in "\n".join(rows[b:b + 25])
+    assert rows[c - 2:c] == ["library.collection.describe 1", "3 1"]
+    assert "Library did not answer. R asks again." in "\n".join(rows[c:c + 25])
 
 
 def test_a_post_whose_outcome_is_not_known_is_recorded_on_its_document():

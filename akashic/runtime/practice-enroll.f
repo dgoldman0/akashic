@@ -2126,6 +2126,8 @@ VARIABLE _PEN-REALIZER  ( holds: xt( request -- status ) )
 : _PEN-REALIZE-ONE  ( -- )
     _PEN-REQUEST PRQ-INIT
     _PEN-ID @ _PEN-REQUEST PRQ.ID !
+    _PEN-TRIAL @ _PEN-REQUEST PRQ.RECORD !
+    _PEN-P-INDEX@ _PEN-REQUEST PRQ.INDEX !
     _PEN-P @ _PEN-P-COMPONENT + 2@ _PEN-SET @ PACT-STORE-SET
     DUP 0= IF DROP S" the home of its owner's stores cannot be made" _PEN-P-REFUSE EXIT THEN
     _PEN-REQUEST PRQ.STORE !

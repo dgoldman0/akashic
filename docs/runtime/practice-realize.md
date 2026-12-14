@@ -47,6 +47,7 @@ bytes:
 | `PRQ.STORE` | the place set of the component's stores, as an activation's `PACT-STORE-PLACES` gives it (`PACT-STORE-SET`); `PRQ-HOME` is its home, where the owner keeps its store |
 | `PRQ-NAME$`, `PRQ-LABEL$` | the binding's name and the label a person reads |
 | `PRQ-OWNER$` | the owner the binding names |
+| `PRQ.RECORD`, `PRQ.INDEX` | the binding record enrollment checks and the binding's index among its resources; `PRQ-ROLE? ( role-a role-u request -- flag )` says whether the Practice gives the binding a role |
 | `PRQ.IMPORT`, `PRQ-PATH$` | the place and the path in it that the binding's seed imports, or 0 and an empty path |
 | `PRQ-URL$` | the URL the binding's seed names, its `url` key, or an empty string |
 | `PRQ.LOCATOR` | `QLOC-SIZE` bytes the owner fills with its answer |
@@ -56,7 +57,9 @@ The strings are enrollment's, lent for the call. The word makes or finds the
 resource under the owner's own identity rule, adds what the seed gives when
 it makes the resource, and fills the locator; or it answers a status. An
 owner refuses a seed it does not take: Daybook's and Library's take a file,
-Streams' a URL.
+Streams' a URL. An owner that realizes more than one kind of resource tells
+them apart by the roles the Practice gives the binding, as Streams tells a
+destination from a feed.
 
 - `PREALIZE-S-OK`, with the locator filled;
 - `PREALIZE-S-REFUSED`, with what it says set through `PRQ-WHY!`;
@@ -103,6 +106,14 @@ stays as it is. The word refuses a binding without a URL, a seed that
 imports a file, and a URL the HTTP resource does not take. The answer is
 the source's identity locator, whose identity is the connector id Streams'
 connector resources name.
+
+A binding that takes the role `destination` and has no seed is Streams'
+Bluesky destination, the signed-in account's posting connector
+([post-destination.md](../tui/applets/streams/post-destination.md)). Its
+records are written once an account posts, so the word writes nothing and
+answers the destination's identity locator, whose identity
+(`SPDEST-DESTINATION-ID`, `akashic/tui/applets/streams/bluesky-destination.f`)
+is the same in every Practice; it refuses a seed for a destination.
 
 ## Library
 

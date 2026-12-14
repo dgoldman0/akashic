@@ -79,9 +79,10 @@ S" site" TV @ VFS-MKDIR DROP
 \ The test owner, org.test.owner, which the component org.test.realizer
 \ runs.  Its realize word names each resource from the Practice's identity
 \ and the binding's name, notes the place and path its seed imports, the
-\ URL its seed names and how often it was asked, and answers by T-RZ-MODE: 0 its locator, 1 a
+\ URL its seed names, whether the binding takes the roles corpus and feed,
+\ and how often it was asked, and answers by T-RZ-MODE: 0 its locator, 1 a
 \ refusal, 2 a locator of another owner.
-VARIABLE T-RZ-CALLS  VARIABLE T-RZ-MODE
+VARIABLE T-RZ-CALLS  VARIABLE T-RZ-MODE  VARIABLE T-RZ-CORPUS  VARIABLE T-RZ-FEED
 CREATE T-RZ-PLACE 64 ALLOT  VARIABLE T-RZ-PLACE-U
 CREATE T-RZ-PATH 64 ALLOT  VARIABLE T-RZ-PATH-U
 CREATE T-RZ-URL 64 ALLOT  VARIABLE T-RZ-URL-U
@@ -102,6 +103,7 @@ CREATE T-LOC2-RAW QLOC-SIZE 7 + ALLOT  T-LOC2-RAW 7 + -8 AND CONSTANT T-LOC2
     DUP PRQ.IMPORT @ ?DUP IF PLACE-NAME ELSE 0 0 THEN DUP T-RZ-PLACE-U ! T-RZ-PLACE SWAP MOVE
     DUP PRQ-PATH$ DUP T-RZ-PATH-U ! T-RZ-PATH SWAP MOVE
     DUP PRQ-URL$ DUP T-RZ-URL-U ! T-RZ-URL SWAP MOVE
+    S" corpus" 2 PICK PRQ-ROLE? T-RZ-CORPUS !  S" feed" 2 PICK PRQ-ROLE? T-RZ-FEED !
     T-RZ-MODE @ 1 = IF T-RZ-WHY$ ROT PRQ-WHY! PREALIZE-S-REFUSED EXIT THEN
     T-RZ-REF RREF-INIT
     DUP PRQ.ID @ OVER PRQ-NAME$ T-RZ-NAME T-RZ-ID T-RZ-REF RREF.ID RID-COPY
@@ -297,7 +299,7 @@ def test_the_development_description_reads_into_its_records(forth):
     # Operations, presets, members, lends, publishers, sources, handlers,
     # scopes, scripts and triggers; then residents and lenses.
     assert rows[0].split() == [
-        "0", "26", "4", "60", "2", "1", "1", "1", "0", "0", "0", "2", "0"]
+        "0", "26", "4", "60", "3", "1", "1", "1", "0", "0", "0", "2", "0"]
     assert rows[1] == "org.akashic.agent"
     assert rows[2] == "Practice read only"
     assert rows[3].split() == ["-1", "15", "-1", "1"]
@@ -832,9 +834,10 @@ def test_a_resource_is_realized_when_the_practice_is_enrolled(forth):
         'S" /src-t" T-RM 0 T-RZ-CALLS ! 0 T-RZ-MODE !',
         "T-CLEAN RZ RZ-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT T-SLOTS",
         # The owner was asked once, with the place its seed imports from and
-        # the path in it; the place's folder was made first.
+        # the path in it; the place's folder was made first.  The binding
+        # takes the role corpus and no other.
         'T-RZ-CALLS @ . T-RZ-PLACE T-RZ-PLACE-U @ TYPE SPACE T-RZ-PATH T-RZ-PATH-U @ TYPE '
-        'SPACE S" /src-t" T-THERE? . CR',
+        'SPACE S" /src-t" T-THERE? . T-RZ-CORPUS @ . T-RZ-FEED @ . CR',
         # The record keeps the locator the owner answered, which the head pins.
         "T-HEAD . T-PINNED",
         "T-HOMESET PLSET-HOME PS PBNDVFS-INIT DROP HD PHEAD.BINDING-ROOT PS PRECVFS-LOAD . "
@@ -844,7 +847,7 @@ def test_a_resource_is_realized_when_the_practice_is_enrolled(forth):
     ])
     assert rows[0] == f"{OK} PRACTICE ENROLLED"
     assert rows[1].split() == ["-1", "-1", "-1", "0", "-1", "0", "-1", "0"]
-    assert rows[2].split() == ["1", "src", "/notes.txt", "-1"]
+    assert rows[2].split() == ["1", "src", "/notes.txt", "-1", "-1", "0"]
     assert rows[3].split() == ["0", "0", "0", "0"]
     assert rows[4].split() == ["0", "1", "0", "1", "1"]
     # The owner's locator: an identity locator of org.test.owner, mode 1,
@@ -868,10 +871,12 @@ def test_a_seeds_url_reaches_the_owner(forth):
     rows = lines_of(forth, [
         *_forth_byte_buffer("RZU", URL_SEED).splitlines(),
         "0 T-RZ-CALLS ! 0 T-RZ-MODE ! T-CLEAN RZU RZU-u T-HOMESET PRACTICE-ENROLL DUP . PENROLL-REPORT",
-        "T-RZ-CALLS @ . T-RZ-URL T-RZ-URL-U @ TYPE SPACE T-RZ-PATH-U @ . T-RZ-PLACE-U @ . CR",
+        "T-RZ-CALLS @ . T-RZ-URL T-RZ-URL-U @ TYPE SPACE T-RZ-PATH-U @ . T-RZ-PLACE-U @ . "
+        "T-RZ-CORPUS @ . CR",
     ])
     assert rows[0] == f"{OK} PRACTICE ENROLLED"
-    assert rows[1].split() == ["1", "https://example.test/news.xml", "0", "0"]
+    # A binding that names no role takes none.
+    assert rows[1].split() == ["1", "https://example.test/news.xml", "0", "0", "0"]
 
 
 def test_a_read_realizes_nothing(forth):

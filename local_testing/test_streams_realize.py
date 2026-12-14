@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Streams realizes a feed source for a Practice that binds it.
+"""Streams realizes the feed sources and the destination a Practice binds.
 
 tui/applets/streams/realize.f runs in the native simulator over a RAM
 volume, tv, whose root is the home of Streams' stores.  The suite checks
@@ -13,7 +13,9 @@ that realizing the binding again finds the same source and leaves it as it
 is, while another binding makes a source of its own; and that it refuses
 another owner's resource, a seed that imports a file, a binding without a
 URL and a URL the HTTP resource does not take, saying why and adding
-nothing.
+nothing.  A binding that takes the role destination is Streams' Bluesky
+destination: the word answers its identity locator, the same in every
+Practice, writes nothing, and refuses a seed for it.
 """
 
 from __future__ import annotations
@@ -66,6 +68,25 @@ CREATE FS-RAW FEEDSRC-SIZE 7 + ALLOT  FS-RAW 7 + -8 AND CONSTANT FS
         FSRC-REFRESH-ON-OPEN? .
     LOOP
     FS FEEDSRC-CLOSE . CR ;
+\ A binding record whose resource 0, bluesky, takes the role destination,
+\ and resource 1, world, the role feed; T-OF makes the request's binding
+\ one of them, as enrollment names the binding it asks about.
+CREATE BB-RAW PBB-SIZE 7 + ALLOT  BB-RAW 7 + -8 AND CONSTANT BB
+CREATE BREF-RAW RREF-SIZE 7 + ALLOT  BREF-RAW 7 + -8 AND CONSTANT BREF
+CREATE BLOC-RAW QLOC-SIZE 7 + ALLOT  BLOC-RAW 7 + -8 AND CONSTANT BLOC
+VARIABLE BREC
+: T-RECORD  ( -- )
+    BB PBB-INIT  BREF RREF-INIT  BREF RREF.ID 32 9 FILL
+    S" org.akashic.streams" BREF BLOC QLOC-IDENTITY! THROW
+    S" bluesky" S" Bluesky" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
+    S" org.akashic.streams" BLOC 0 BB PBB-RESOURCE!
+    S" world" S" World" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
+    S" org.akashic.streams" BLOC 1 BB PBB-RESOURCE!
+    PBND-RESOURCES 0 S" destination" BB PBB-ROLE+ THROW
+    PBND-RESOURCES 1 S" feed" BB PBB-ROLE+ THROW
+    BB PBB-BUILD THROW DROP BREC !  BB PBB-FREE ;
+T-RECORD
+: T-OF  ( index -- ) BREC @ RQ PRQ.RECORD ! RQ PRQ.INDEX ! ;
 """
 
 SUITE = NativeForth(("tui/applets/streams/realize.f",),
@@ -121,7 +142,7 @@ def test_a_feeds_url_becomes_a_source_once(forth):
     ("setup", "said"),
     [
         ('S" ignored" T-REQ S" https://example.test/x.xml" T-URL S" org.akashic.library" RQ PRQ-OWNER!',
-         "Streams realizes feed sources, whose owner is org.akashic.streams"),
+         "Streams realizes feed sources and destinations, whose owner is org.akashic.streams"),
         ('S" ignored" T-REQ S" https://example.test/x.xml" T-URL S" /x.xml" RQ PRQ-PATH! TV-PLACE RQ PRQ.IMPORT !',
          "a feed source's seed is its URL, not a file it imports"),
         ('S" ignored" T-REQ', "a feed source needs its URL, the binding's url key"),
@@ -134,3 +155,24 @@ def test_it_refuses_what_it_cannot_realize(forth, setup, said):
     rows = lines_of(forth, [f"{setup} T-REALIZE T-SOURCES"])
     assert rows[0] == f"{REFUSED} {said}"
     assert rows[1] == before
+
+
+def test_a_destination_binding_is_the_bluesky_destination(forth):
+    rows = lines_of(forth, [
+        "T-SOURCES",
+        'S" bluesky" T-REQ 0 T-OF T-REALIZE T-LOCATOR T-SOURCES',
+        # A destination takes no seed.
+        'S" bluesky" T-REQ 0 T-OF S" https://example.test/x.xml" T-URL T-REALIZE',
+        # A feed's binding, which takes a role of its own, is still a source.
+        'S" world" T-REQ 1 T-OF S" https://example.test/world.xml" T-URL T-REALIZE',
+    ])
+    before = rows[0]
+    assert rows[1] == f"{OK}"
+    validity, owner, mode, *identity = rows[2].split()
+    assert (validity, owner, mode) == ("-1", "org.akashic.streams", "1")
+    assert [int(n) for n in identity] == list(
+        hashlib.sha3_256(b"akashic.streams.bluesky.post").digest())
+    # It writes nothing: the store holds the sources it held.
+    assert rows[3] == before
+    assert rows[4] == f"{REFUSED} a destination takes no seed"
+    assert rows[5] == f"{OK}"
