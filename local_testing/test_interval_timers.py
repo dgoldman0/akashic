@@ -263,6 +263,12 @@ WALL_CLOCK_READS = {
     "akashic/tui/applets/agent/dispatch.f": (
         {"DT-NOW-MS": 1}, "a scheduled run's record says when it ran, read only once set",
     ),
+    "akashic/runtime/scripts/runner.f": (
+        {"DT-NOW-MS": 1},
+        "a script run's record keeps when it was recorded, started and ended, "
+        "calendar instants that outlast a restart, read only once set; a run's "
+        "time budget is its Mandate run's MS@ deadline",
+    ),
     "akashic/tui/applets/desk/schedule-broker.f": (
         {"DT-NOW-MS": 1},
         "the schedule screens stamp the permission an answer grants with a "
