@@ -42,7 +42,8 @@ word (`realize.f`) opens one in a Practice's enrollment boot.
 
 Each call into the store checks the repository's whole structure once, at
 its start, about 1.7 million cycles: every service operation, every
-accessor, an upkeep look and a capability call each run as one call, between
+accessor, an upkeep look, a capability call and the realize word's work over
+the store it opened each run as one call, between
 `LIBRARY-REPOSITORY-CALL-BEGIN` and `LIBRARY-REPOSITORY-CALL-END`, and the
 checks the words within it make answer from that one through a few cells of
 the repository and its work. Calls

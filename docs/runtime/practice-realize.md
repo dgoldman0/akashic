@@ -131,7 +131,12 @@ identity is drawn from the binding and the file's path, so an enrollment
 that stopped part of the way finds the captures it made. A collection
 already there is the person's and stays as it is. The word refuses a URL
 seed. The answer is the collection's identity locator; Library's describe
-word answers the collection's exact state when a scope needs it.
+word answers the collection's exact state when a scope needs it. Once the
+store is open, the word's work over it, the store's close included, is one
+call over Library's repository
+([library.md](../tui/applets/library/library.md#the-store-and-its-owners)):
+the repository's whole structure is checked once for it, and every check
+after that answers from the one.
 
 ## Qualification
 

@@ -23,6 +23,8 @@ as its content's and the PDF's bytes' digest as its origin's.  A PDF that
 cannot be read, or needs a password, is refused, each with why.  Library's
 describe word then answers the collection's exact state: its domain
 revision and its request seal, under Library's collection state contract.
+Once the store is open, the realize word's work over it is one call over
+Library's repository, which checks the repository's whole structure once.
 """
 
 from __future__ import annotations
@@ -68,6 +70,10 @@ CREATE T-SEED-BUF 128 ALLOT
 : T-LOCATOR  ( -- )
     RQ PRQ.LOCATOR DUP QLOC-VALID? . DUP QLOC-OWNER$ TYPE SPACE DUP QLOC.MODE @ .
     QLOC.REF RREF.ID 32 0 DO DUP I + C@ . LOOP DROP CR ;
+\ The whole checks of Library's repository since K-BEGIN.
+VARIABLE K0
+: K-BEGIN  ( -- ) LIBRARY-REPOSITORY-CHECKS @ K0 ! ;
+: K.  ( -- ) LIBRARY-REPOSITORY-CHECKS @ K0 @ - . ;
 \ The store as an owner opens it after the realize word.
 VARIABLE RT
 : T-OPEN  ( -- )
@@ -291,3 +297,23 @@ def test_the_describe_word_answers_a_collections_exact_state(forth):
     rows = lines_of(forth, ['S" corpus" T-REQ S" /seeds" T-SEED T-REALIZE T-DESCRIBE'])
     assert rows[0] == f"{OK}"
     assert rows[1] == "0 0 0 -1 2 1 1 org.akashic.library.collection-seal.v1 -1 -1"
+
+
+def test_its_work_over_the_open_store_is_one_call(forth):
+    """Once the store is open, the realize word's work over it, the store's
+    close included, is one call over Library's repository: the call checks
+    the repository's whole structure once, and every check after that
+    answers from the one.  Realizing a binding whose collection is there
+    makes the whole checks of the store's opening, counted here as an owner
+    opens the store, and one more."""
+
+    rows = lines_of(forth, [
+        'S" checked" T-REQ T-REALIZE',
+        'K-BEGIN T-OPEN K. T-CLOSE CR',
+        'S" checked" T-REQ K-BEGIN T-REALIZE K. CR',
+    ])
+    assert rows[0] == f"{OK}"
+    status, opening = (int(n) for n in rows[1].split())
+    assert status == 0 and opening > 0
+    assert rows[2] == f"{OK}"
+    assert int(rows[3]) == opening + 1

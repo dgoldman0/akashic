@@ -525,6 +525,10 @@ _LBZ-SRC-RAW 7 + -8 AND CONSTANT _LBZ-SRC
     THEN
     _LBZ-REQ @ PRQ-HOME ?DUP 0= IF S" Library's stores have no home" _LBZ-REFUSE EXIT THEN
     _LBZ-STORE ?DUP IF _LBZ-FREE EXIT THEN
+    \ The work over the open store is one call over its repository, which
+    \ checks the repository whole once.  _LBZ-FREE's close zero-fills the
+    \ runtime, the repository's work with it, which ends the call.
+    _LBZ-RT @ LIBRARY-RUNTIME-REPOSITORY-WORK LIBRARY-REPOSITORY-CALL-BEGIN
     _LBZ-COLLECTION! ?DUP IF _LBZ-FREE EXIT THEN
     _LBZ-FREE
     _LBZ-REF RREF-INIT
