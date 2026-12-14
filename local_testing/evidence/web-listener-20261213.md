@@ -124,5 +124,36 @@ of loops that change the stack depth.
 
 ## Closing checks
 
-To come: the shared closing run of P6.6 and P6.8, Everyday through the
-command, and the physical Desktop journey.
+P6.6 and P6.8 share one closing run, through the test selection tool in
+slot 1 with three units at once within 3.5 GiB, the recorded set with the
+four test files the slices add.  It ran on bebe72902, the slices rebased
+onto main b731ac597 with the TCB figure corrected.
+
+| Check | Run | Result |
+|---|---|---|
+| The closing run on bebe72902 | 20261213-232720.546-d623 | 374 units ran, 13,741 s of work in 5,610 s: 372 passed, `test_live_net` skipped all its tests as it does with no network, and `test_desk_service_table_contracts.py` failed, alone as beside others; 692 unchanged units skipped |
+| The same after 66d6d4eb5, which enters the web listener's service only while it listens | 20261214-010710.184-3d1f | 84 units ran, 2,700 s of work in 1,637 s: 83 passed, among them the service table contract, and `test_live_net` skipped all its tests; 982 unchanged units skipped |
+| The dry run after it | (dry run) | would run 42 units, the 41 that always run and `test_live_net` |
+
+The failure was the service table contract's pin of the services Desk
+enters in production, 13, which P6.8's unconditional entry of
+`org.akashic.web.listener` made 14.  The listener is optional, so Desk now
+enters its service only while the listener listens, as residents' exports
+are there only while the residents run; a component that asks finds nothing
+either way when no port is set.
+
+The journeys ran in slot 2 in the shipping form, through the RSS sampler
+beside the journey's own aggregate figure, first on bebe72902 and again on
+66d6d4eb5 after the fix:
+
+| Journey | Commit | Result, wall time, peak aggregate RSS |
+|---|---|---|
+| Everyday through the command (`--through-command`, `--workspace`, `--journey-build`) | bebe72902 | PASS, 168.2 s, 919,031,808 bytes |
+| The physical Desktop journey (`--system-volume --token-modules --user-volume`) | bebe72902 | PASS, 133.1 s, 986,345,472 bytes |
+| Everyday through the command | 66d6d4eb5 | PASS, 163.5 s, 901,529,600 bytes |
+| The physical Desktop journey | 66d6d4eb5 | PASS, 133.1 s, 956,633,088 bytes |
+
+Every journey's user volume passes e2fsck once its journal is replayed.  No
+shipped configuration sets the listener's port, so the journeys show that
+Desk, Streams and Everyday run as before with the listener off; the open
+path waits for P6.9's journey and Part 4's forwarded port, as above.

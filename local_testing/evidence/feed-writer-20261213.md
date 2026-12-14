@@ -92,4 +92,7 @@ moves.
 
 ## Closing checks
 
-The slice shares P6.8's closing run, recorded in that slice's evidence note.
+The slice shares P6.8's closing run, recorded in that slice's evidence
+note, `web-listener-20261213.md`: runs 20261213-232720.546-d623 and
+20261214-010710.184-3d1f, in which `test_syndication_writer.py` passed in
+1.0 s and every reader and markup suite the slice reaches passed.
