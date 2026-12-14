@@ -45,6 +45,17 @@ REQUIRE ../../../utils/memory-span.f
 1  CONSTANT LIB-METADATA-FACT-TAG
 2  CONSTANT LIB-METADATA-FACT-ORIGIN
 3  CONSTANT LIB-METADATA-FACT-LINEAGE
+\ The destination a draft is written for: the name of its destination's
+\ profile, which the destination's owner keeps the rules of.  At most one.
+4  CONSTANT LIB-METADATA-FACT-DESTINATION
+\ A delivery of one exact version of the document to its destination, as
+\ the destination's owner reported it: any number.
+5  CONSTANT LIB-METADATA-FACT-DELIVERY
+
+\ A delivery's outcome: the destination took the version and gave a
+\ receipt, or its owner cannot say whether it did.
+1  CONSTANT LIB-DELIVERY-DELIVERED
+2  CONSTANT LIB-DELIVERY-UNCERTAIN
 
 1 CONSTANT LIB-KIND-MANAGED-DOCUMENT
 2 CONSTANT LIB-KIND-CAPTURE
@@ -229,9 +240,38 @@ REQUIRE ../../../utils/memory-span.f
 : LIBMF.PAYLOAD-U  ( fact -- a ) _LIBMF-PAYLOAD-U + ;
 : LIBMF.PAYLOAD    ( fact -- a ) _LIBMF-PAYLOAD + ;
 
+\ A delivery fact's payload: its header of cells, then the destination's
+\ name, the receipt's URI and its content identifier, each as long as its
+\ length cell says, with no padding.
+  0 CONSTANT _LIBDF-REVISION      \ the domain revision delivered
+  8 CONSTANT _LIBDF-DIGEST        \ that version's content digest
+ 40 CONSTANT _LIBDF-ATTEMPT       \ the destination owner's attempt
+ 72 CONSTANT _LIBDF-OUTCOME
+ 80 CONSTANT _LIBDF-DESTINATION-U
+ 88 CONSTANT _LIBDF-URI-U
+ 96 CONSTANT _LIBDF-CID-U
+104 CONSTANT LIB-DELIVERY-HEADER-SIZE
+
+: LIBDF.REVISION       ( payload -- a ) _LIBDF-REVISION + ;
+: LIBDF.DIGEST         ( payload -- digest ) _LIBDF-DIGEST + ;
+: LIBDF.ATTEMPT        ( payload -- id ) _LIBDF-ATTEMPT + ;
+: LIBDF.OUTCOME        ( payload -- a ) _LIBDF-OUTCOME + ;
+: LIBDF.DESTINATION-U  ( payload -- a ) _LIBDF-DESTINATION-U + ;
+: LIBDF.URI-U          ( payload -- a ) _LIBDF-URI-U + ;
+: LIBDF.CID-U          ( payload -- a ) _LIBDF-CID-U + ;
+: LIBDF-DESTINATION$  ( payload -- a u )
+    DUP LIB-DELIVERY-HEADER-SIZE + SWAP LIBDF.DESTINATION-U @ ;
+: LIBDF-URI$  ( payload -- a u )
+    DUP LIB-DELIVERY-HEADER-SIZE + OVER LIBDF.DESTINATION-U @ +
+    SWAP LIBDF.URI-U @ ;
+: LIBDF-CID$  ( payload -- a u )
+    DUP LIB-DELIVERY-HEADER-SIZE + OVER LIBDF.DESTINATION-U @ +
+    OVER LIBDF.URI-U @ + SWAP LIBDF.CID-U @ ;
+
 \ Transient caller-owned validation summary.  The first 64 bytes are the
 \ compact durable summary.  Remaining fields retain parser state and the
-\ borrowed origin pointer only for immediate receipt agreement checks.
+\ borrowed origin pointer only for immediate receipt agreement checks,
+\ and count the destination facts, of which a stream holds at most one.
  0 CONSTANT _LIBMS-FACTS-U
  8 CONSTANT _LIBMS-TAG-N
 16 CONSTANT _LIBMS-ORIGIN-N
@@ -241,7 +281,8 @@ REQUIRE ../../../utils/memory-span.f
 72 CONSTANT _LIBMS-LAST-A
 80 CONSTANT _LIBMS-LAST-U
 88 CONSTANT _LIBMS-ORIGIN-A
-96 CONSTANT LIB-METADATA-SUMMARY-SIZE
+96 CONSTANT _LIBMS-DESTINATION-N
+104 CONSTANT LIB-METADATA-SUMMARY-SIZE
 
 : LIBMS.FACTS-U    ( summary -- a ) _LIBMS-FACTS-U + ;
 : LIBMS.TAG-N      ( summary -- a ) _LIBMS-TAG-N + ;
@@ -605,6 +646,44 @@ REQUIRE ../../../utils/memory-span.f
     DUP LIBLN.RELATION @ LIB-LINEAGE-RELATION-DERIVED-FROM =
     SWAP LIBLN.LOCATOR _LIBM-SEMANTIC-EXACT? AND ;
 
+\ A run of LENGTH bytes at A that is UTF-8, of at least MINIMUM bytes.
+: _LIBM-UTF8-RUN?  ( a length minimum -- flag )
+    OVER > IF 2DROP 0 EXIT THEN
+    DUP 0= IF 2DROP -1 EXIT THEN
+    2DUP MSPAN-NONWRAPPING? 0= IF 2DROP 0 EXIT THEN
+    UTF8-VALID? ;
+
+\ A delivery fact's payload: a positive revision and a present attempt;
+\ the destination's name, 1 to LIB-TITLE-MAX bytes, then the receipt's
+\ URI and content identifier, all UTF-8 and filling the payload exactly.
+\ A delivery has a receipt URI; an uncertain one has no receipt at all.
+: _LIBM-DELIVERY-PAYLOAD?  ( payload-a payload-u -- flag )
+    DUP LIB-DELIVERY-HEADER-SIZE < IF 2DROP 0 EXIT THEN
+    2DUP MSPAN-NONWRAPPING? 0= IF 2DROP 0 EXIT THEN
+    OVER LIBDF.REVISION @ 0> 0= IF 2DROP 0 EXIT THEN
+    OVER LIBDF.ATTEMPT RID-PRESENT? 0= IF 2DROP 0 EXIT THEN
+    OVER LIBDF.DESTINATION-U @ DUP 1 < SWAP LIB-TITLE-MAX > OR IF
+        2DROP 0 EXIT
+    THEN
+    \ Each length lies within what is left, so their sum cannot wrap.
+    LIB-DELIVERY-HEADER-SIZE - >R
+    DUP LIBDF.DESTINATION-U @ R@ > IF DROP R> DROP 0 EXIT THEN
+    R> OVER LIBDF.DESTINATION-U @ - >R
+    DUP LIBDF.URI-U @ DUP 0< SWAP R@ > OR IF DROP R> DROP 0 EXIT THEN
+    R> OVER LIBDF.URI-U @ - >R
+    DUP LIBDF.CID-U @ R> <> IF DROP 0 EXIT THEN
+    DUP LIBDF.OUTCOME @ CASE
+        LIB-DELIVERY-DELIVERED OF DUP LIBDF.URI-U @ 0> ENDOF
+        LIB-DELIVERY-UNCERTAIN OF
+            DUP LIBDF.URI-U @ 0= OVER LIBDF.CID-U @ 0= AND
+        ENDOF
+        >R 0 R>
+    ENDCASE
+    0= IF DROP 0 EXIT THEN
+    DUP LIBDF-DESTINATION$ 1 _LIBM-UTF8-RUN? 0= IF DROP 0 EXIT THEN
+    DUP LIBDF-URI$ 0 _LIBM-UTF8-RUN? 0= IF DROP 0 EXIT THEN
+    LIBDF-CID$ 0 _LIBM-UTF8-RUN? ;
+
 : _LIBM-FACT-PAYLOAD?  ( payload-a payload-u kind -- flag )
     CASE
         LIB-METADATA-FACT-TAG OF
@@ -615,6 +694,10 @@ REQUIRE ../../../utils/memory-span.f
                 IF UTF8-VALID? ELSE 2DROP 0 THEN
             THEN
         ENDOF
+        LIB-METADATA-FACT-DESTINATION OF
+            DUP LIB-TITLE-MAX > IF 2DROP 0 ELSE 1 _LIBM-UTF8-RUN? THEN
+        ENDOF
+        LIB-METADATA-FACT-DELIVERY OF _LIBM-DELIVERY-PAYLOAD? ENDOF
         LIB-METADATA-FACT-ORIGIN OF
             DUP LIB-ORIGIN-SIZE <> IF
                 2DROP 0
@@ -672,7 +755,15 @@ REQUIRE ../../../utils/memory-span.f
             DUP LIB-METADATA-FACT-LINEAGE = IF
                 R@ LIBMS.LINEAGE-N _LIBM-SUMMARY-COUNT+?
             ELSE
-                0
+                DUP LIB-METADATA-FACT-DESTINATION = IF
+                    R@ _LIBMS-DESTINATION-N + DUP @ 0<> IF
+                        DROP 0
+                    ELSE
+                        _LIBM-SUMMARY-COUNT+?
+                    THEN
+                ELSE
+                    DUP LIB-METADATA-FACT-DELIVERY =
+                THEN
             THEN
         THEN
     THEN
@@ -889,14 +980,12 @@ REQUIRE ../../../utils/memory-span.f
         SWAP 2 PICK LIBE.METADATA-U @
             LIB-METADATA-FACT-HEADER-SIZE / > OR IF DROP 0 EXIT THEN
     DUP LIBE.ORIGIN-N @ DUP 0< SWAP 1 > OR IF DROP 0 EXIT THEN
+    \ The counts cover tags, lineage and origin; a stream may hold a
+    \ destination and deliveries besides, which no count covers.
     DUP LIBE.METADATA-U @ 0= IF
         DUP LIBE.TAG-N @
         OVER LIBE.LINEAGE-N @ OR
         OVER LIBE.ORIGIN-N @ OR IF DROP 0 EXIT THEN
-    ELSE
-        DUP LIBE.TAG-N @
-        OVER LIBE.LINEAGE-N @ OR
-        OVER LIBE.ORIGIN-N @ OR 0= IF DROP 0 EXIT THEN
     THEN
     DUP LIBE.METADATA-DIGEST RID-PRESENT? 0= IF DROP 0 EXIT THEN
     DUP LIBE.RECEIPT LIBR.METHOD @ LIB-IMPORT-CREATED = IF
@@ -1090,6 +1179,9 @@ REQUIRE ../../../utils/memory-span.f
 : LIB-METADATA-SUMMARIZE
   ( facts-a facts-u summary -- status )
     _LIBM-METADATA-SUMMARIZE ;
+\ Whether a delivery fact's payload is well formed (see _LIBDF-).
+: LIB-DELIVERY-PAYLOAD?  ( payload-a payload-u -- flag )
+    _LIBM-DELIVERY-PAYLOAD? ;
 : LIB-METADATA-SUMMARY-APPLY
   ( summary entry -- status )
     _LIBM-METADATA-SUMMARY-APPLY ;

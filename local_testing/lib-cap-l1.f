@@ -1162,7 +1162,7 @@ VARIABLE _LC1-canonical-expected
 \ ---------------------------------------------------------------------
 
 : _LC1-descriptors  ( -- )
-    LIBRARY-APPLET-CAPABILITY-COUNT 6 = _LC1-assert
+    LIBRARY-APPLET-CAPABILITY-COUNT 9 = _LC1-assert
     LIBRARY-CAP-STATUS CAP-DESC-VALID? _LC1-assert
     S" library.status" LIBRARY-CAP-STATUS CAP.ID-A @
         LIBRARY-CAP-STATUS CAP.ID-U @ STR-STR= _LC1-assert
@@ -1183,10 +1183,10 @@ VARIABLE _LC1-canonical-expected
     \ Its lineage names the exact versions its content derives from.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.FLAGS @
         CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-LINEAGE OR = _LC1-assert
-    \ The four operands every create names, then the collection and the
-    \ lineage, which it may leave out.
+    \ The four operands every create names, then the collection, the
+    \ lineage and the destination, which it may leave out.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.IN-SCHEMA @
-        CS.FIELD-N @ 6 = _LC1-assert
+        CS.FIELD-N @ 7 = _LC1-assert
     \ The receipt's five fields, then the collection's revision and
     \ request seal, which a create into a collection gives.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.OUT-SCHEMA @
@@ -1239,7 +1239,27 @@ VARIABLE _LC1-canonical-expected
     S" library.collection.open" LIBRARY-CAP-COLLECTION-OPEN CAP.ID-A @
         LIBRARY-CAP-COLLECTION-OPEN CAP.ID-U @ STR-STR= _LC1-assert
     LIBRARY-CAP-COLLECTION-OPEN CAP.EFFECTS @ CAP-E-NAVIGATE = _LC1-assert
-    LIBRARY-CAP-COLLECTION-OPEN CAP.MAX-RESULT @ 4 = _LC1-assert ;
+    LIBRARY-CAP-COLLECTION-OPEN CAP.MAX-RESULT @ 4 = _LC1-assert
+
+    \ A page of documents with their destinations and deliveries; the
+    \ record of a delivery, a change; a collection's exact state.
+    LIBRARY-CAP-DOCUMENT-FACTS CAP-DESC-VALID? _LC1-assert
+    S" library.document.facts" LIBRARY-CAP-DOCUMENT-FACTS CAP.ID-A @
+        LIBRARY-CAP-DOCUMENT-FACTS CAP.ID-U @ STR-STR= _LC1-assert
+    LIBRARY-CAP-DOCUMENT-FACTS CAP.EFFECTS @ CAP-E-OBSERVE = _LC1-assert
+    LIBRARY-CAP-DOCUMENT-FACTS CAP.MAX-RESULT @ CAP-RESULT-ANY = _LC1-assert
+    LIBRARY-CAP-RECORD-DELIVERY CAP-DESC-VALID? _LC1-assert
+    S" library.document.record-delivery" LIBRARY-CAP-RECORD-DELIVERY CAP.ID-A @
+        LIBRARY-CAP-RECORD-DELIVERY CAP.ID-U @ STR-STR= _LC1-assert
+    LIBRARY-CAP-RECORD-DELIVERY CAP.EFFECTS @
+        CAP-E-MUTATE CAP-E-PERSIST OR = _LC1-assert
+    LIBRARY-CAP-RECORD-DELIVERY CAP.IN-SCHEMA @ CS.FIELD-N @ 8 = _LC1-assert
+    LIBRARY-CAP-RECORD-DELIVERY CAP.MAX-RESULT @ 144 = _LC1-assert
+    LIBRARY-CAP-COLLECTION-DESCRIBE CAP-DESC-VALID? _LC1-assert
+    S" library.collection.describe" LIBRARY-CAP-COLLECTION-DESCRIBE CAP.ID-A @
+        LIBRARY-CAP-COLLECTION-DESCRIBE CAP.ID-U @ STR-STR= _LC1-assert
+    LIBRARY-CAP-COLLECTION-DESCRIBE CAP.EFFECTS @ CAP-E-OBSERVE = _LC1-assert
+    LIBRARY-CAP-COLLECTION-DESCRIBE CAP.MAX-RESULT @ 636 = _LC1-assert ;
 
 ." LIBRARY CAPABILITY L1 DEFINITIONS READY" CR _LC1-flush
 

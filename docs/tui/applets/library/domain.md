@@ -68,8 +68,15 @@ share one collision directory.
 Metadata is a canonical immutable fact stream rather than fixed tag/lineage
 slots. Facts are strictly ordered by kind and payload; duplicate or alternate
 encodings are rejected. It admits any number of distinct tags and derived-from
-lineage facts, at most one origin, and retains a compact count/digest summary
-with the current entry.
+lineage facts, at most one origin, at most one destination, the name of the
+destination profile a draft is written for, and any number of deliveries,
+each one exact version a destination took or may have taken with its
+receipt. The entry keeps a compact count/digest summary: the counts cover
+tags, lineage and origin, and the digest and length cover every fact. A
+delivery's payload is a header of cells, the version's domain revision and
+content digest, the destination owner's attempt, the outcome and three
+lengths, followed by the destination's name, the receipt's URI and its
+content identifier.
 
 Managed history keeps every content revision: a save or restore adds one and
 removes none, so the volume's free space is what limits it. The entry records

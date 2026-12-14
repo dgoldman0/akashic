@@ -97,7 +97,16 @@ _LCAPW-INTO-NODE 8 +   CONSTANT _LCAPW-MEMBERS-A
 _LCAPW-MEMBERS-A 8 +   CONSTANT _LCAPW-MEMBERS-U
 _LCAPW-MEMBERS-U 8 +   CONSTANT _LCAPW-FACTS-A
 _LCAPW-FACTS-A 8 +     CONSTANT _LCAPW-FACTS-U
-_LCAPW-FACTS-U 8 +     CONSTANT _LCAPW-HEX0
+_LCAPW-FACTS-U 8 +     CONSTANT _LCAPW-DEST-A      \ a create's destination name
+_LCAPW-DEST-A 8 +      CONSTANT _LCAPW-DEST-U
+_LCAPW-DEST-U 8 +      CONSTANT _LCAPW-METADATA    \ a delivery's facts replace
+_LCAPW-METADATA LIBRARY-DOCUMENT-METADATA-SIZE +
+    CONSTANT _LCAPW-NEXT-ENTRY
+_LCAPW-NEXT-ENTRY LIB-ENTRY-SIZE + CONSTANT _LCAPW-REPLACE-REQUEST
+_LCAPW-REPLACE-REQUEST LIBRARY-DOCUMENT-REPLACE-REQUEST-SIZE +
+    CONSTANT _LCAPW-FACTS-READ
+_LCAPW-FACTS-READ LIBRARY-FACTS-READ-REQUEST-SIZE +
+    CONSTANT _LCAPW-HEX0
 _LCAPW-HEX0 SHA3-256-HEX-LEN + CONSTANT _LCAPW-HEX1
 _LCAPW-HEX1 SHA3-256-HEX-LEN + CONSTANT _LCAPW-CONTENT
 _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
@@ -157,6 +166,15 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
 \ The lineage facts a created document takes, and their bytes.
 : LCAPW.FACTS          ( work -- facts|0 ) _LCAPW-FACTS-A + @ ;
 : LCAPW.FACTS-U        ( work -- u ) _LCAPW-FACTS-U + @ ;
+\ A created document's destination name, borrowed from its operands.
+: LCAPW.DEST-A         ( work -- a ) _LCAPW-DEST-A + ;
+: LCAPW.DEST-U         ( work -- a ) _LCAPW-DEST-U + ;
+\ A delivery's record: the document's metadata, its next entry, the
+\ replace request, and the read of its facts.
+: LCAPW.METADATA       ( work -- metadata ) _LCAPW-METADATA + ;
+: LCAPW.NEXT-ENTRY     ( work -- entry ) _LCAPW-NEXT-ENTRY + ;
+: LCAPW.REPLACE-REQUEST ( work -- request ) _LCAPW-REPLACE-REQUEST + ;
+: LCAPW.FACTS-READ     ( work -- request ) _LCAPW-FACTS-READ + ;
 : LCAPW.HEX0           ( work -- a ) _LCAPW-HEX0 + ;
 : LCAPW.HEX1           ( work -- a ) _LCAPW-HEX1 + ;
 : LCAPW.CONTENT        ( work -- a ) _LCAPW-CONTENT + ;
@@ -192,6 +210,10 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
     DUP LCAPW.RETAINED-READ-REQUEST LIBRARY-RETAINED-READ-REQUEST-INIT
     DUP LCAPW.COLLECTION-READ-REQUEST LIBRARY-COLLECTION-READ-REQUEST-INIT
     DUP LCAPW.COLLECTION-ADD-REQUEST LIBRARY-COLLECTION-ADD-REQUEST-INIT
+    DUP LCAPW.METADATA LIBRARY-DOCUMENT-METADATA-INIT
+    DUP LCAPW.NEXT-ENTRY LIB-ENTRY-INIT
+    DUP LCAPW.REPLACE-REQUEST LIBRARY-DOCUMENT-REPLACE-REQUEST-INIT
+    DUP LCAPW.FACTS-READ LIBRARY-FACTS-READ-REQUEST-INIT
     DROP ;
 
 \ Wipes and frees the buffer whose address and length lie at CELL.
@@ -209,7 +231,7 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
     DUP 2 PICK 0 FILL
     ROT TUCK ! CELL+ ! -1 ;
 
-\ Room for U bytes of lineage facts, zeroed, in place of any the
+\ Room for U bytes of metadata facts, zeroed, in place of any the
 \ workspace holds; false when memory cannot hold them.
 : LIBRARY-CAPABILITY-WORK-FACTS  ( u work -- flag )
     _LCAPW-FACTS-A + DUP _LCAPW-GIVE
@@ -217,6 +239,13 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
     OVER ALLOCATE IF 2DROP DROP 0 EXIT THEN
     DUP 3 PICK 0 FILL
     OVER ! CELL+ ! -1 ;
+
+\ Adopts the U bytes of facts at A, a heap block, in place of any the
+\ workspace holds, which it wipes and frees; the block is the
+\ workspace's to free from then on.
+: LIBRARY-CAPABILITY-WORK-FACTS-ADOPT  ( a u work -- )
+    _LCAPW-FACTS-A + DUP _LCAPW-GIVE
+    TUCK CELL+ ! ! ;
 
 : LIBRARY-CAPABILITY-WORK-INIT  ( work -- status )
     DUP 0= IF DROP CBUILD-S-INVALID EXIT THEN

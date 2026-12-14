@@ -124,9 +124,11 @@ legacy reader.
 
 ## Public capability surface
 
-The live `org.akashic.library.applet` component owns six typed capabilities:
-status, managed-document create, collection create, exact collection-scoped
-document query, exact collection-scoped document read, and collection open.
+The live `org.akashic.library.applet` component owns nine typed
+capabilities: status, managed-document create, collection create, exact
+collection-scoped document query, exact collection-scoped document read,
+collection open, the collection-scoped page of documents' destinations
+and deliveries, the record of a delivery, and a collection's exact state.
 They execute over the service and repository of whoever holds the store: the
 lens, or Library's resident while the Practice runs it, which answers them
 itself with the lens closed
@@ -158,6 +160,40 @@ request seal, which joining keeps, under `collection_domain_revision` and
 whose own create committed reads the collection next at that state
 ([capability-facet.md](../../../interop/capability-facet.md#a-runs-own-writes)).
 
+A create may also name the destination the document is written for:
+`destination`, the name of a destination's profile, 1 to 128 bytes of
+UTF-8, such as `org.akashic.streams/bluesky.post`.  Library keeps it as the
+document's one destination fact, after its lineage, so an applet that opens
+the document again finds the rules it was written under from the
+destination's owner, which keeps the profile.  Streams' New post creates
+its drafts this way.
+
+`library.document.facts` reads one exact collection-scoped page of
+documents, taking the query's operands, and gives each document's
+resource, domain revision and title, the destination it is written for or
+null, and its deliveries.  A delivery is one exact version of the document
+that a destination took, or may have taken: the version's domain revision
+and content digest, the destination owner's attempt, its outcome,
+`delivered` or `uncertain`, the destination's name, and the receipt's URI
+and content identifier, empty for an uncertain one.
+`library.document.record-delivery` records one: it names the version, the
+attempt, the outcome, the destination and the receipt.  Library checks
+that it holds the version, current or retained, where a version no newer
+than the document whose bytes are the current ones counts as held, since a
+recorded delivery itself moves the domain revision and keeps the content;
+it adds the delivery to the document's facts in their canonical order as
+the document's next domain revision, and the same delivery again changes
+nothing.  A delivered one needs a receipt URI, and an uncertain one has no
+receipt.  `library.collection.describe` answers a collection's domain
+revision, request seal and title, the exact state a collection-scoped
+query takes.
+
+Another applet reaches create, the facts page, the record of a delivery
+and a collection's description through Desk: Library declares each as an
+intent of the operation's own id, by its owner and no kind, so Desk routes
+the request to Library's lens or, with the lens closed, to Library's
+resident, and opens no lens for it.
+
 Collection open is Library's `resource.open`, which declares the owner
 `org.akashic.library` and the kind `collection`, so Desk sends it a
 qualified locator of Library's and nothing else
@@ -184,9 +220,11 @@ are not automatically exposed to an ordinary Agent facet.
 
 Each operation states the largest result it answers, in bytes of compact
 JSON (`CAP.MAX-RESULT`): 56 for status, 490 for a document create's receipt
-with the collection's state, 270 for a collection create's and 4 for
-collection open's `null`, with every locator at its longest; query and read
-state no bound of their own.
+with the collection's state, 270 for a collection create's, 4 for
+collection open's `null`, 144 for a recorded delivery's document and
+revision, and 636 for a collection's state with its title of 64 bytes, each
+escaped as far as JSON escapes a byte, with every locator at its longest;
+query, read and the facts page state no bound of their own.
 
 Capability create accepts managed text of any length the value format and
 the request bus's 65,536-byte canonical arguments carry; a request past that

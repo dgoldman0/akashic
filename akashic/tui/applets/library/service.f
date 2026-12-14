@@ -1603,6 +1603,58 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     LIBRARY-DOCUMENT-READ-REQUEST-SIZE
     ['] _LIBSVC-OWNER-READ-CURRENT _LIBSVC-REQUEST-RUN ;
 
+\ ---------------------------------------------------------------------
+\ A document's current metadata facts
+\ ---------------------------------------------------------------------
+\ The request names the document and lends a destination of CAPACITY
+\ bytes; the read copies the facts the document keeps now, in the order
+\ the store keeps them, and sets RESULT-U to their length.  A destination
+\ too small is CAPACITY, with RESULT-U the bytes the facts take; a
+\ tombstoned document keeps none and is NOT-FOUND.
+
+  0 CONSTANT _LSFR-RID
+ 32 CONSTANT _LSFR-DESTINATION
+ 40 CONSTANT _LSFR-CAPACITY
+ 48 CONSTANT _LSFR-RESULT-U
+ 56 CONSTANT LIBRARY-FACTS-READ-REQUEST-SIZE
+
+: LSFR.RID          ( request -- rid ) _LSFR-RID + ;
+: LSFR.DESTINATION  ( request -- a ) _LSFR-DESTINATION + ;
+: LSFR.CAPACITY     ( request -- a ) _LSFR-CAPACITY + ;
+: LSFR.RESULT-U     ( request -- a ) _LSFR-RESULT-U + ;
+
+: LIBRARY-FACTS-READ-REQUEST-INIT  ( request -- )
+    LIBRARY-FACTS-READ-REQUEST-SIZE 0 FILL ;
+
+: LIBRARY-FACTS-READ-REQUEST-VALID?  ( request -- flag )
+    DUP 0= IF DROP 0 EXIT THEN
+    DUP LIBRARY-FACTS-READ-REQUEST-SIZE MSPAN-NONWRAPPING? 0= IF
+        DROP 0 EXIT
+    THEN
+    DUP LSFR.RID RID-PRESENT? 0= IF DROP 0 EXIT THEN
+    DUP LSFR.CAPACITY @ 0< IF DROP 0 EXIT THEN
+    DUP LSFR.CAPACITY @ 0> OVER LSFR.DESTINATION @ 0= AND IF
+        DROP 0 EXIT
+    THEN
+    DROP -1 ;
+
+: _LIBSVC-OWNER-READ-FACTS
+  ( service-work repository repository-work -- status )
+    _LIBSVC-OWNER-PREPARE >R
+    R@ _LSW.ARG0 @ DUP LSFR.RID
+    OVER LSFR.DESTINATION @ ROT LSFR.CAPACITY @
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-DOCUMENT-METADATA-READ
+    SWAP R@ _LSW.ARG0 @ LSFR.RESULT-U !
+    R> _LIBSVC-OWNER-END ;
+
+: LIBRARY-SERVICE-READ-FACTS
+  ( facts-request service work -- service-status )
+    2 PICK LIBRARY-FACTS-READ-REQUEST-VALID? 0= IF
+        _LIBSVC-DROP3 LIBRARY-SERVICE-S-INVALID EXIT
+    THEN
+    LIBRARY-FACTS-READ-REQUEST-SIZE
+    ['] _LIBSVC-OWNER-READ-FACTS _LIBSVC-REQUEST-RUN ;
+
 : _LIBSVC-OWNER-READ-RETAINED
   ( service-work repository repository-work -- status )
     _LIBSVC-OWNER-PREPARE >R

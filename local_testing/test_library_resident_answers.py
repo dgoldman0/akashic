@@ -257,7 +257,26 @@ def test_library_declares_resource_open_on_its_collections(forth):
         "CINTD.CAP @ LIBRARY-CAP-COLLECTION-OPEN = . CR",
         "LIBRARY-RESIDENT RES-ANSWERS? . CR",
     ])
-    assert rows == ["1 resource.open org.akashic.library collection -1", "-1"]
+    assert rows == ["5 resource.open org.akashic.library collection -1", "-1"]
+
+
+def test_library_declares_the_operations_another_applet_asks_of_it(forth):
+    """Each operation another applet asks of Library through Desk is an
+    intent of its own id, declared by Library's owner and no kind."""
+    rows = lines_of(forth, [
+        ": T-INTENTS  5 1 DO I LIBRARY-APPLET-INTENT "
+        "DUP CINTD.ID-A @ OVER CINTD.ID-U @ TYPE SPACE "
+        "DUP CINTD.OWNER-A @ OVER CINTD.OWNER-U @ TYPE SPACE "
+        "DUP CINTD.KIND-U @ . "
+        "DUP CINTD.ID-A @ OVER CINTD.ID-U @ ROT CINTD.CAP @ DUP CAP.ID-A @ SWAP CAP.ID-U @ STR-STR= . CR LOOP ; "
+        "_LIBRARY-APPLET-COMP-SETUP T-INTENTS",
+    ])
+    assert rows == [
+        "library.document.create org.akashic.library 0 -1",
+        "library.document.facts org.akashic.library 0 -1",
+        "library.document.record-delivery org.akashic.library 0 -1",
+        "library.collection.describe org.akashic.library 0 -1",
+    ]
 
 
 def test_a_capability_call_checks_the_store_once(forth):
