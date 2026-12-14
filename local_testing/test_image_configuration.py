@@ -443,6 +443,12 @@ def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
     assert spec.settings_files == (DESK_SYSTEM_SETTINGS,)
     assert (spec.default_ext_mem_mib, spec.full_cores) == (384, 1)
     assert spec.session_entry == config.DESKTOP_SESSION_ENTRY
+    # Desk's Bluesky account part rides on the system volume, loaded the
+    # first time the account is used, as in the Desktop's own image: the
+    # boot names its module, so without it Alt+B could only say that
+    # sign-in is not part of the system.
+    assert spec.later_roots == ("tui/applets/desk/desk-account.f",)
+    assert "desk-account.f" in spec.autoexec
 
 
 def test_the_agent_offers_its_providers_as_a_choice(tmp_path):

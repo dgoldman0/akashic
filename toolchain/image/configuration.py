@@ -39,6 +39,7 @@ from .desk import (
     ADJACENT_DESK_APPLETS,
     AGENT_PROVIDERS,
     DESK_APPLETS,
+    DESK_LATER_ROOTS,
     DESK_SYSTEM_SETTINGS,
     desktop_autoexec,
     desktop_resources,
@@ -554,8 +555,10 @@ def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageS
     applets its Practice's lenses name, entries first, which the Practice
     then opens in tiles, in order, and offers on the launcher, and the
     modules of the scripts its Practice names, which its boot loads before
-    Desk runs.  For a JOURNEY its Agent runs the scripted provider, and
-    Streams and Desk's Bluesky account reach recorded networks
+    Desk runs.  The system volume carries Desk's Bluesky account part as a
+    later root, which Desk loads the first time the account is used, as the
+    Desktop's own image does.  For a JOURNEY its Agent runs the scripted
+    provider, and Streams and Desk's Bluesky account reach recorded networks
     (journey.py)."""
 
     applets = (
@@ -572,6 +575,7 @@ def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageS
         roots=desktop_roots(applets, rich=True, providers=providers, scripts=scripts),
         resources=desktop_resources(applets),
         autoexec=desktop_autoexec(applets, rich=True, providers=providers, scripts=scripts),
+        later_roots=DESK_LATER_ROOTS,
         initial_files=initial_files,
         linked=True,
         cold_source_codec=COLD_SOURCE_CODEC_STORED,
