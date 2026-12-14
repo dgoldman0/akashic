@@ -104,12 +104,86 @@ this slice changes, run through the harness's smoke loop on the emulator:
 | `agent-control-plane` | PASS, 284,986,226 steps |
 | `agent-persistence` | PASS, 112,305,128 steps |
 
-The other profiles the slice reaches run on the combined tree, beside the
-closing run.
+These five and the six other profiles the slice reaches ran again on the
+combined tree, beside the closing run.
 
 ## Closing checks
 
-The slice's closing run is a combined one over the Practice scripts'
+The slice's closing run was a combined one over the Practice scripts'
 runner (release plan item 5f, slice S4) and this slice, since both reach
-nearly every unit; its figures and the journeys on the combined commits
-follow in this note's next entry.
+nearly every unit. Run 20261214-031741.528-a24d took Akashic 23e86bb1b,
+this slice rebased onto the runner's 211301302, with fantasy-engine
+f7e76ec, MegaPad d3749d0b and LM1 650c2d5. Of its 1,071 units, every unit
+on record and those the patterns of this slice's tests and the runner's
+four name, it ran the 356 that were new, had changed or always run, up to
+three at once within 3.5 GiB, in 86 minutes of wall time for 12,318
+seconds of unit work, and skipped 715 unchanged; the units running
+together held at most 2.2 GiB, and 9 ran alone. 354 passed. MegaPad's
+`test_live_net.py` skipped all its tests, as it does without its TAP
+device. `test_interval_timers.py` failed alone as beside others: its
+ledger of the places that read wall-clock time lacked the runner's read of
+`DT-NOW-MS` in `runtime/scripts/runner.f`, which the runner's test-only
+commit 9859228e3 enters. Desk with Library's Burrow journey suite passed
+in 488.5 s and its capstone, which checks a read field by field with the
+title now among them, in 595.3 s, each alone; the L12 service scale test
+passed alone in 428.8 s.
+
+Beside that run, in slot 2, the harness profiles the slice reaches ran
+again on the combined tree, and all passed:
+
+| Profile | Result |
+|---|---|
+| `agent-access` | PASS, 140,194,819 steps |
+| `interop-construction-contracts` | PASS, 40,798,531 steps |
+| `agent` | PASS, 155,004,971 steps |
+| `agent-control-plane` | PASS, 286,271,622 steps |
+| `agent-persistence` | PASS, 112,692,734 steps |
+| `agent-context` | PASS, 855,934,222 steps |
+| `agent-layout-ui` | PASS, 1,452,902,624 steps |
+| `interop` | PASS, 198,750,544 steps |
+| `library-applet-contracts` | PASS, 392,666,206 steps |
+| `library-applet-functional-contracts` | PASS, 4,958,842,557 steps |
+| `library-projection-owner-contracts` | PASS, 10,913,254,088 steps |
+
+Before the run, the narrow suites the rebase reaches passed under plain
+pytest in slot 2, 224 tests: the refactor inventory, the checker ratchet,
+packaging, the functional ledger, and the citations, delegated call, tool
+scope and facet scope suites.
+
+This slice then moved onto the runner's last two commits, its ledger fix
+and its evidence note, which change no code; its commit is now fe5582f61.
+Run 20261214-045131.459-9373 then ran 44 units in 193 s of wall time:
+`test_interval_timers.py`; `test_daybook_owner_dependency.py`, which reads
+every text file in the repository and so the runner's note; the 41 units
+that always run, since the recorder cannot follow the programs they start;
+and MegaPad's `test_live_net.py`. All passed but `test_live_net.py`, which
+again skipped its tests.
+
+## Journeys
+
+The journeys ran one after another in slot 2 on 23e86bb1b, whose code
+fe5582f61 keeps unchanged, in the form that ships: modules in token form
+on the ext4 system volume, with the user volume. Each time includes the
+image's build; each peak is the journey's aggregate resident memory.
+
+| Journey | Result | Time | Memory peak |
+|---|---|---:|---:|
+| Desk with the Agent | PASS | 75.1 s | 882 MiB |
+| Desk with Library | PASS | 37.7 s | 906 MiB |
+| Everyday's journey through the command | PASS | 163.5 s | 860 MiB |
+| The full physical Desktop | PASS | 127.8 s | 934 MiB |
+
+Everyday's journey saves an Agent draft through `library.document.create`,
+which now carries `CAP-F-LINEAGE`. The draft cites nothing, so the gateway
+adds no lineage, and the review shows the operand as the model wrote it,
+340 canonical bytes, before the person approves it and Library shows the
+draft.
+
+No journey shows a SOURCES card yet. Everyday's Agent reads the sample PDF
+through File Explorer's `fexplorer.file.text`, whose files have no
+revisions, so that read is no source; Desk with the Agent's journey drives
+a chat-only run; and the full Desktop journey does not drive the Agent.
+The card is an ordinary message of the transcript's card list, the one
+list a rich terminal receives as an item view, and the transcript suite
+checks it there; Study's journey (P6.13), the first whose run cites, is to
+show it on the rich terminal.

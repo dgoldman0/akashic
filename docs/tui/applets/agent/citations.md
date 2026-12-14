@@ -13,8 +13,9 @@ gateway (`tool-gateway.f`) apply them.
 ## A run's sources
 
 A source is a read whose result names one exact version of a resource and
-gives that version's text. A capability says its results do with the flag
-`CAP-F-EXACT-READ`, and observes alone; its result is a map in the form
+gives that version's text. A capability makes its reads sources by
+carrying the flag `CAP-F-EXACT-READ` and observing alone, with no other
+effect; its result is a map in the form
 [exact-version.md](../../../interop/exact-version.md) defines: `resource`,
 `domain_revision`, `content_digest`, `content` and, when the version has
 one, `title`. Library's `library.document.read` is such a read, of a
