@@ -153,6 +153,15 @@ def _text_grid_program() -> list[str]:
         "_TG-STEPS @ -1 = _TG-ASSERT",
         "_TG-W @ TGRID-SELECTED@ 11 = _TG-ASSERT",
         "DEPTH _TG-DEPTH @ = _TG-ASSERT",
+        # An arrow with no item that way is not the grid's: it answers so,
+        # selects nothing, and leaves the cell beneath it to its caller.
+        "10 _TG-W @ TGRID-SELECT! _TG-OK",
+        "KEY-LEFT _TG-EVENT 8 + ! 4242 _TG-EVENT _TG-W @ WDG-HANDLE 0= _TG-ASSERT",
+        "4242 = _TG-ASSERT",
+        "KEY-UP _TG-EVENT 8 + ! 4242 _TG-EVENT _TG-W @ WDG-HANDLE 0= _TG-ASSERT",
+        "4242 = _TG-ASSERT",
+        "_TG-W @ TGRID-SELECTED@ 10 = _TG-ASSERT",
+        "DEPTH _TG-DEPTH @ = _TG-ASSERT",
         '_TG-FAILS @ 0= IF ." TEXT GRID PASS " ELSE ." TEXT GRID FAIL " THEN _TG-CHECKS @ . _TG-FAILS @ . CR',
     ]
 

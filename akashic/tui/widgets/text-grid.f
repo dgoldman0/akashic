@@ -590,7 +590,7 @@ VARIABLE _TGRID-NAV-HAVE
         _TGRID-CURSOR @ USCOL-ITEM-NEXT _TGRID-CURSOR !
         1 _TGRID-I +!
     REPEAT
-    _TGRID-NAV-BEST @ ?DUP IF USCOL-ITEM-KEY@ THEN ;
+    _TGRID-NAV-BEST @ DUP IF USCOL-ITEM-KEY@ THEN ;
 
 \ =====================================================================
 \  Pointer selection
