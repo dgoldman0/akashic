@@ -280,9 +280,10 @@ WALL_CLOCK_READS = {
         "instants, read only once the clock is set; its steps time out by MS@",
     ),
     "akashic/tui/applets/streams/streams.f": (
-        {"DT-NOW-MS": 1},
+        {"DT-NOW-MS": 2},
         "a feed source's changes and refreshes are stamped with calendar instants, "
-        "which its cards and events show; fetch deadlines use MS@",
+        "which its cards and events show, and the destination stamps a post's "
+        "record with the instant it was made; fetch deadlines use MS@",
     ),
     "akashic/tui/applets/streams/realize.f": (
         {"DT-NOW-MS": 1},

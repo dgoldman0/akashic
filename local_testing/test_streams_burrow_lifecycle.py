@@ -31,7 +31,9 @@ PASS_MARKER = "STREAMS BURROW LIFECYCLE PASS"
 # callback phase remain under the focused 120M-step ceiling below.
 BOOT_MAX_STEPS = 8_000_000_000
 PHASE_MAX_STEPS = 120_000_000
-TOTAL_SECTORS = 8192
+# The image holds Streams' linked closure: 10,317 sectors once its posting
+# joined, which 8,192 no longer held.
+TOTAL_SECTORS = 12288
 EXT_MEMORY_BYTES = 64 << 20
 NUM_CORES = 1
 LINK_ROOTS = (
@@ -99,7 +101,7 @@ def _assert_static_contracts() -> None:
 
     assert BOOT_MAX_STEPS == 8_000_000_000
     assert PHASE_MAX_STEPS == 120_000_000
-    assert TOTAL_SECTORS == 8192
+    assert TOTAL_SECTORS == 12288
     assert EXT_MEMORY_BYTES == 64 << 20
     assert NUM_CORES == 1
     assert LINK_ROOTS == (
@@ -109,7 +111,7 @@ def _assert_static_contracts() -> None:
     assert "4 CONSTANT STREAMS-BURROW-CAPABILITY-COUNT" in rabbit
     assert "[DEFINED] STREAMS-BURROW-CAPABILITY-COUNT [IF]" in streams
     assert "CONSTANT _STM-BURROW-BUILD?" in streams
-    assert "_STM-BURROW-BUILD? [IF] 23 [ELSE] 19 [THEN]" in streams
+    assert "_STM-BURROW-BUILD? [IF] 20 [ELSE] 16 [THEN]" in streams
     for word in (
         "STREAMS-BURROW-COMPOSITION-STATE!",
         "STREAMS-INIT-CB",
@@ -131,7 +133,7 @@ def _assert_static_contracts() -> None:
         "STREAMS-SHUTDOWN-CB",
         "CINST-FREE",
         "HEAP-FREE-BYTES _SBL-HEAP-BASELINE @ =",
-        "STREAMS-COMP-DESC COMP.CAPS-N @ 23 =",
+        "STREAMS-COMP-DESC COMP.CAPS-N @ 20 =",
     ):
         assert marker in fixture
     for phase, _, _ in CONTRACT_STAGES:
