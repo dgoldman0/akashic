@@ -743,14 +743,14 @@ VARIABLE _sr2p-meta-tag
         2592 = _sr2p-assert
     2592 3 * 7776 = _sr2p-assert
     HROUTER-SIZE HROUTER-ENTRY-SIZE +
-        64 + 208 = _sr2p-assert
+        64 + 216 = _sr2p-assert
     STREAMS-HTTP-ROUTE-CONFIG-SIZE 72 = _sr2p-assert
     STREAMS-CONNECTOR-SIZE 2 * 336 = _sr2p-assert
     \ The pool at its peak: descriptor, a four-entry table, and both cells.
     STREAMS-EXECUTION-POOL-SIZE 4 STREAMS-EXECUTION-ENTRY-SIZE * +
         10952 + 35928 + 47360 = _sr2p-assert
-    7776 208 + 72 + 336 + 47360 +
-        55752 = _sr2p-assert ;
+    7776 216 + 72 + 336 + 47360 +
+        55760 = _sr2p-assert ;
 
 : _sr2p-reset-runtime-counters  ( -- )
     0 _sr2p-now !
@@ -1699,7 +1699,7 @@ VARIABLE _sr2p-io-take
         ." peak " _sr2p-peak-active @ .
         ." pool-bytes " _sr2p-peak-pool-bytes @ .
         ." connection-bytes " 7776 .
-        ." pressure-bytes " 55752 . CR
+        ." pressure-bytes " 55760 . CR
     _sr2p-fails @ 0= IF
         ." STREAMS SR2 HTTP PRESSURE PASS "
         _sr2p-checks @ . CR

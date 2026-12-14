@@ -1,5 +1,5 @@
 \ =====================================================================
-\  http-router-owner.f - caller-owned exact HTTP route configuration
+\  http-router-owner.f - caller-owned HTTP route configuration
 \ =====================================================================
 \  The router descriptor, fixed entry array, and route-string arena belong to
 \  the caller.  Registration copies each validated method and path into that
@@ -12,7 +12,12 @@
 \  Paths are the absolute-path part of an origin-form request target.  They
 \  begin with "/" and exclude both the query delimiter and fragment
 \  delimiter.  A server splits any query from the parsed request target
-\  before exact lookup.
+\  before lookup.  A route is exact (HROUTER-ADD) or a prefix route
+\  (HROUTER-ADD-PREFIX) whose path, ending in "/", begins every request
+\  path it owns; a method of "*" takes any method.  A request reaches an
+\  exact route of its method first, then an exact route of any method,
+\  then the longest prefix route of its method, then the longest prefix
+\  route of any method.
 \
 \  Cooperative handler callback contracts:
 \
@@ -83,7 +88,11 @@ REQUIRE ../utils/memory-span.f
 56 CONSTANT _HROUTE-POLL-XT
 64 CONSTANT _HROUTE-CANCEL-XT
 72 CONSTANT _HROUTE-CLEANUP-XT
-80 CONSTANT HROUTER-ENTRY-SIZE
+80 CONSTANT _HROUTE-FLAGS
+88 CONSTANT HROUTER-ENTRY-SIZE
+
+\ A prefix route owns every request path its path begins (HROUTER-ADD-PREFIX).
+1 CONSTANT HROUTE-F-PREFIX
 
 : HROUTE.METHOD-A          ( entry -- a ) _HROUTE-METHOD-A + ;
 : HROUTE.METHOD-U          ( entry -- a ) _HROUTE-METHOD-U + ;
@@ -95,6 +104,7 @@ REQUIRE ../utils/memory-span.f
 : HROUTE.POLL-XT           ( entry -- a ) _HROUTE-POLL-XT + ;
 : HROUTE.CANCEL-XT         ( entry -- a ) _HROUTE-CANCEL-XT + ;
 : HROUTE.CLEANUP-XT        ( entry -- a ) _HROUTE-CLEANUP-XT + ;
+: HROUTE.FLAGS             ( entry -- a ) _HROUTE-FLAGS + ;
 
 -1 1 RSHIFT HROUTER-ENTRY-SIZE / CONSTANT _HROUTER-CAPACITY-MAX
 
@@ -232,7 +242,21 @@ REQUIRE ../utils/memory-span.f
     REPEAT
     2DROP -1 ;
 
+\ Whether a method and a request path are ones a route may name: a token,
+\ and an absolute path with no query, fragment or backslash, whose
+\ percent-encodings use upper-case hex and stand for no unreserved or
+\ delimiting character.  A connection owner answers 400 for a request
+\ whose path is not one.
+: HROUTER-METHOD?  ( method-a method-u -- flag ) _HROUTER-METHOD? ;
+: HROUTER-PATH?  ( path-a path-u -- flag ) _HROUTER-PATH? ;
+
+\ A prefix route's path ends in "/".
+: _HROUTER-PREFIX-PATH?  ( path-a path-u -- flag )
+    2DUP _HROUTER-PATH? 0= IF 2DROP 0 EXIT THEN
+    + 1- C@ [CHAR] / = ;
+
 : _HROUTE-ENTRY-CALLBACKS?  ( entry -- flag )
+    DUP HROUTE.FLAGS @ HROUTE-F-PREFIX INVERT AND IF DROP 0 EXIT THEN
     DUP HROUTE.OPERATION-SIZE @
         _HROUTER-OPERATION-SIZE? 0= IF DROP 0 EXIT THEN
     DUP HROUTE.START-XT @ 0= IF DROP 0 EXIT THEN
@@ -529,6 +553,21 @@ REQUIRE ../utils/memory-span.f
     1 R@ HROUTER.COUNT +!
     R> DROP HROUTER-S-OK ;
 
+\ A route that owns every request path its PATH begins; PATH ends in "/",
+\ so "/" takes every path.  Arguments as HROUTER-ADD's.  A method of "*"
+\ takes any method, here or in HROUTER-ADD.
+: HROUTER-ADD-PREFIX
+    ( method-a method-u path-a path-u handler-context operation-size )
+    ( start-xt poll-xt cancel-xt cleanup-xt router -- status )
+    8 PICK 8 PICK _HROUTER-PREFIX-PATH? 0= IF
+        _HROUTER-DROP-ADD DROP HROUTER-S-INVALID EXIT
+    THEN
+    DUP >R HROUTER-ADD DUP HROUTER-S-OK = IF
+        R@ HROUTER.COUNT @ 1- R@ _HROUTER-ENTRY HROUTE.FLAGS
+        HROUTE-F-PREFIX SWAP !
+    THEN
+    R> DROP ;
+
 : HROUTER-SEAL  ( router -- status )
     DUP HROUTER-VALID? 0= IF DROP HROUTER-S-INVALID EXIT THEN
     DUP HROUTER.STATE @ HROUTER-STATE-BUILDING <> IF
@@ -703,6 +742,50 @@ REQUIRE ../utils/memory-span.f
     R@ HROUTER-MATCH-SIZE 2SWAP MSPAN-OVERLAP? 0=
     R> DROP ;
 
+\ Whether the request path PATH begins with the route path PREFIX.
+: _HROUTER-STARTS?  ( path-a path-u prefix-a prefix-u -- flag )
+    ROT OVER < IF 2DROP DROP 0 EXIT THEN
+    TUCK _HROUTER-SPAN= ;
+
+: _HROUTE-ANY-METHOD?  ( entry -- flag )
+    DUP HROUTE.METHOD-A @ SWAP HROUTE.METHOD-U @ S" *" _HROUTER-SPAN= ;
+
+\ How ENTRY matches a request: 4 an exact route of its method, 3 an exact
+\ route of any method, 2 a prefix route of its method, 1 a prefix route of
+\ any method, 0 not at all.
+: _HROUTE-RANK  ( method-a method-u path-a path-u entry -- rank )
+    >R
+    R@ HROUTE.PATH-A @ R@ HROUTE.PATH-U @
+    R@ HROUTE.FLAGS @ HROUTE-F-PREFIX AND IF
+        _HROUTER-STARTS? 2
+    ELSE
+        _HROUTER-SPAN= 4
+    THEN
+    SWAP 0= IF DROP 2DROP R> DROP 0 EXIT THEN
+    -ROT R@ HROUTE.METHOD-A @ R@ HROUTE.METHOD-U @ _HROUTER-SPAN= IF
+        R> DROP EXIT
+    THEN
+    R> _HROUTE-ANY-METHOD? IF 1- ELSE DROP 0 THEN ;
+
+\ A rank above the length of the route's path, so the longest of equally
+\ ranked prefixes wins.
+: _HROUTE-SCORE  ( method-a method-u path-a path-u entry -- score )
+    DUP >R _HROUTE-RANK DUP IF 32 LSHIFT R@ HROUTE.PATH-U @ OR THEN
+    R> DROP ;
+
+\ The index of the route that best matches a request, -1 for none.
+: _HROUTER-BEST  ( method-a method-u path-a path-u router -- index|-1 )
+    -1 0
+    2 PICK HROUTER.COUNT @ 0 ?DO
+        6 PICK 6 PICK 6 PICK 6 PICK
+        I 7 PICK _HROUTER-ENTRY _HROUTE-SCORE
+        2DUP < IF NIP NIP I SWAP ELSE DROP THEN
+    LOOP
+    DROP NIP NIP NIP NIP NIP ;
+
+\ The route a request reaches: an exact route of its method, else an exact
+\ route of any method, else the longest prefix route of its method, else
+\ the longest prefix route of any method.
 : HROUTER-MATCH
     ( method-a method-u path-a path-u match router -- status )
     DUP HROUTER-VALID? 0= IF
@@ -728,23 +811,13 @@ REQUIRE ../utils/memory-span.f
         _HROUTER-DROP-MATCH HROUTER-S-INVALID EXIT
     THEN
 
-    DUP HROUTER.COUNT @ 0 ?DO
-        5 PICK 5 PICK
-        I 3 PICK _HROUTER-ENTRY
-        DUP HROUTE.METHOD-A @ SWAP HROUTE.METHOD-U @
-        _HROUTER-SPAN= IF
-            3 PICK 3 PICK
-            I 3 PICK _HROUTER-ENTRY
-            DUP HROUTE.PATH-A @ SWAP HROUTE.PATH-U @
-            _HROUTER-SPAN= IF
-                I OVER _HROUTER-ENTRY I 3 PICK _HRMATCH-FILL
-                _HROUTER-DROP-MATCH
-                HROUTER-S-OK UNLOOP EXIT
-            THEN
-        THEN
-    LOOP
-    HRMATCH-STATE-NOT-FOUND 2 PICK HRMATCH.STATE !
-    _HROUTER-DROP-MATCH HROUTER-S-NOT-FOUND ;
+    5 PICK 5 PICK 5 PICK 5 PICK 4 PICK _HROUTER-BEST
+    DUP 0< IF
+        DROP HRMATCH-STATE-NOT-FOUND 2 PICK HRMATCH.STATE !
+        _HROUTER-DROP-MATCH HROUTER-S-NOT-FOUND EXIT
+    THEN
+    DUP 2 PICK _HROUTER-ENTRY SWAP 3 PICK _HRMATCH-FILL
+    _HROUTER-DROP-MATCH HROUTER-S-OK ;
 
 \ Registration is single-owner construction.  After HROUTER-SEAL, matching
 \ performs no router or entry mutation.  Concurrent/cooperative connections

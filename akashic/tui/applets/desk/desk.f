@@ -90,6 +90,7 @@ REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../../../utils/fs/held-files.f
 REQUIRE ../../../utils/fs/places.f
 REQUIRE schedule-broker.f
+REQUIRE desk-web.f
 REQUIRE ../../../interop/run-authority.f
 REQUIRE ../../../interop/sandbox-capability.f
 REQUIRE ../../../interop/resource-owners.f
@@ -356,6 +357,8 @@ _DESK-CURRENT-STATE CMP-CELL: _DESK-SANDBOX
 \ sandbox runs without installed modules.
 _DESK-CURRENT-STATE CMP-CELL: _DESK-SBOX-MODULES-STATUS
 _DESK-CURRENT-STATE XIO-SERVICE-SIZE CMP-FIELD: _DESK-EXTERNAL-IO
+\ The machine's web listener, open while the system settings name a port.
+_DESK-CURRENT-STATE DWEB-SIZE CMP-FIELD: _DESK-WEB
 \ Scheduled runs: the broker that starts what the Practice's sources of
 \ scheduled work hand over, through the handler the component the
 \ Practice names registers for each action.
@@ -1284,6 +1287,10 @@ VARIABLE _DHR-FIRST
         _DESK-SANDBOX @ SBOX-CAPABILITY-OWNER-DRAIN _DHR-REMEMBER
     THEN
     _DHR-INST @ _DESK-XIO-RELEASE-OWNER _DHR-REMEMBER
+    \ Its routes leave the web listener before its places go, so no
+    \ request starts in a place it no longer holds.
+    _DHR-INST @ CINST.ID @ _DHR-INST @ CINST.GENERATION @
+        _DESK-WEB DWEB-RELEASE-OWNER
     \ The applet has shut down, so its place set goes with what else Desk
     \ lent it.
     _DHR-INST @ _DESK-PRACTICE-ACTIVATION PACT-PLACES-RELEASE
@@ -1814,6 +1821,10 @@ VARIABLE _DLN-RULE
     2DROP
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO ELSE 0 THEN ;
 
+\ The web listener, which only a Practice's lending rows lend.
+: _DESK-SERVICE-WEB@  ( caller context -- listener | 0 )
+    2DROP _DESK-WEB DWEB-LISTENER ;
+
 : _DESK-SERVICE-REGISTRY@  ( caller context -- service | 0 )
     2DROP
     _DESK-REGISTRY @ ;
@@ -1978,8 +1989,8 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 \ The registry at activation.  The shared runtime services stay open to
 \ every caller; narrowing them is the Practice permission work's.
 \ Residents add theirs while they run.  The resource owner directory, the
-\ Bluesky account's sign-in, the broker's client and the authority
-\ service are Desk's own, lent by rule.
+\ Bluesky account's sign-in, the web listener, the broker's client and the
+\ authority service are Desk's own, lent by rule.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
     S" org.akashic.net.external-io" ['] _DESK-SERVICE-XIO@
@@ -2005,6 +2016,8 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
     S" org.akashic.practice.bindings" ['] _DESK-SERVICE-BINDINGS@
         _DESK-SERVICE-SHARED+ ?DUP IF EXIT THEN
+    S" org.akashic.web.listener" _DESK-OWN ['] _DESK-SERVICE-WEB@
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
     S" org.akashic.atproto.account" _DESK-OWN
         ['] _DESK-SERVICE-ACCOUNT@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
@@ -3363,6 +3376,15 @@ VARIABLE _DSS-FIRST
     ABORT" desk: machine TLS trust unavailable"
     _DESK-XIO-INIT XIO-S-OK <>
     ABORT" desk: external I/O service unavailable"
+    \ The machine's web listener, when the system settings name a port; one
+    \ that cannot open leaves Desk running without it, and says so.
+    _DESK-WEB DWEB-INIT
+    DESK-WEB-SETTINGS _DESK-WEB DWEB-OPEN
+    DUP DWEB-S-OK = OVER DWEB-S-OFF = OR IF
+        DROP
+    ELSE
+        DWEB-WARNING _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING
+    THEN
     \ The installed apps' first room is taken here, as Desk's other tables
     \ are, so an install while the room lasts takes no memory.
     _DESK-INSTALLED RTAB-SIZE 0 FILL
@@ -3464,6 +3486,9 @@ VARIABLE _DIFI-XIO-STATUS
     \ while the residents whose handlers run them are still open.
     _DESK-SCHEDULES-FINI
     _DESK-RESIDENTS-CLOSE
+    \ Every applet and resident has let its routes go; the listener ends its
+    \ connections and stops listening.
+    _DESK-WEB DWEB-CLOSE
     _DESK-OWNERS ROWN-FREE
     _DESK-RREG @ ?DUP IF RREG-FREE THEN
     _DESK-BUS @ ?DUP IF CBUS-FREE THEN
@@ -4828,6 +4853,11 @@ VARIABLE _DVN-VOL
     _DESK-HOST AHOST-DISPATCH-KEY ;
 
 \ --- Tick ---
+\ The web listener steps while its connections move, up to eight times a
+\ tick, as the request bus pumps up to eight requests.
+: _DESK-WEB-PUMP  ( -- )
+    8 0 DO _DESK-WEB DWEB-STEP 0= IF LEAVE THEN LOOP ;
+
 : DESK-TICK-CB  ( instance -- )
     _DESK-USE-STATE
     \ Residents tick in the manifest's order, and the broker after them, so
@@ -4837,6 +4867,7 @@ VARIABLE _DVN-VOL
     _DESK-BROKER SBRK-TICK
     _DESK-BUS @ ?DUP IF 8 SWAP CBUS-PUMP DROP THEN
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO XIO-TICK THEN
+    _DESK-WEB-PUMP
     _DESK-SBOX-READY? IF _DESK-SANDBOX @ SBOX-CAPABILITY-TICK DROP THEN
     _DESK-KEYRING-TICK
     _DESK-ACCOUNT-TICK

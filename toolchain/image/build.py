@@ -248,6 +248,7 @@ MEGAPAD_NETWORKING_CONSUMERS = frozenset(
         "net/transports/kdos-tls.f",
         "net/transports/kdos-tls-inbound.f",
         "net/transports/kdos-tls-port.f",
+        "net/transports/kdos-tcp-inbound.f",
         "net/ws.f",
         "tui/applets/desk/desk-account.f",
         "web/response.f",

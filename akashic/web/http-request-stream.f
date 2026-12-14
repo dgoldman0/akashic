@@ -225,7 +225,6 @@ REQUIRE ../utils/memory-span.f
             SWAP [CHAR] % = OR IF
                 DROP 0 UNLOOP EXIT
             THEN
-            DROP
         ELSE
             DROP
         THEN

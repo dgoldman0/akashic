@@ -33,6 +33,23 @@ full-refresh-interval-ms = 5000
 local-access = false
 
 # ---------------------------------------------------------
+#  Web listener
+# ---------------------------------------------------------
+[desk.web]
+# The TCP port the machine's web listener takes, or 0 for
+# no listener.  Desk lends the listener only to the
+# components a Practice's lending rows name, and they serve
+# their routes on it.  On the user-mode network nothing
+# outside the machine reaches the port unless the host
+# forwards it.
+listen-port = 0
+# The host and port a request's Host header must name, as
+# the browser reaches the listener: a request naming any
+# other is refused.  A port with no authority opens no
+# listener.
+authority = ""
+
+# ---------------------------------------------------------
 #  Library
 # ---------------------------------------------------------
 [desk.library]

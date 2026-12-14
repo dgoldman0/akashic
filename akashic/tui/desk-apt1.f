@@ -652,11 +652,13 @@ _A1D-PHASE-COLD _A1D-PHASE !
 \ they let the machine reach this computer and its local network, Desk's
 \ first frame warns so, as it does when their Library pack size is not a
 \ whole number of bytes.  The composition gives the Library that size, and
-\ Desk how long input must be quiet before it settles the volumes.
+\ Desk how long input must be quiet before it settles the volumes and the
+\ port and authority of the machine's web listener.
 : _A1D-RUN-BODY  ( -- )
     DSET-APPLY
     DSET-PACK-SIZE-BYTES @ LIBRARY-PACK-SIZE-SETTING !
     DSET-SETTLE-QUIET-MS @ ?DUP IF DESK-SETTLE-QUIET-MS ! THEN
+    DSET-WEB-PORT @ DSET-WEB-AUTHORITY DESK-WEB-SETTINGS!
     _A1D-SETUP
     DUP SCB-S-OK <> IF _A1D-STATUS-THROW THEN DROP
     DSET-LOCAL-ACCESS @ IF

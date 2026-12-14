@@ -254,6 +254,41 @@ def test_the_settings_set_how_long_desk_waits_to_settle_the_volumes() -> None:
         assert _settle_quiet(runtime) == 0, text
         assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
 
+def _web(runtime: MegaForthRuntime) -> tuple[int, bytes]:
+    port, address, length = _results(runtime, "DSET-APPLY DSET-WEB-PORT @ DSET-WEB-AUTHORITY")
+    return port, runtime.memory.read_bytes(address, length) if length else b""
+
+
+def test_the_settings_name_the_web_listener_s_port_and_authority() -> None:
+    """[desk.web] listen-port and authority are read as Desk starts, and
+    Desk's composition gives them to Desk.  The template sets no port, so
+    no listener runs; a port outside 1 to 65535, or one that is not a whole
+    number, reads 0.  The authority is copied, and the next read replaces
+    the copy, or clears it when the settings hold none."""
+    runtime = _runtime(_settings_image({"system.toml": SYSTEM_TOML.encode()}))
+    assert _web(runtime) == (0, b"")
+    asked = SYSTEM_TOML.replace("listen-port = 0", "listen-port = 8080").replace(
+        'authority = ""', 'authority = "127.0.0.1:41234"'
+    )
+    assert asked.count("8080") == 1 and asked.count("41234") == 1
+    runtime = _runtime(_settings_image({"system.toml": asked.encode()}))
+    assert _web(runtime) == (8080, b"127.0.0.1:41234")
+    assert _web(runtime) == (8080, b"127.0.0.1:41234")
+    assert _safe_mode(runtime) == 0
+    for text in (
+        b"[desk.web]\nlisten-port = 0\n",
+        b"[desk.web]\nlisten-port = 65536\n",
+        b"[desk.web]\nlisten-port = -80\n",
+        b"[desk.web]\nlisten-port = \"80\"\n",
+        b"[desk.web\nlisten-port = 80\n",
+    ):
+        runtime = _runtime(_settings_image({"system.toml": text}))
+        assert _web(runtime)[0] == 0, text
+        assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
+    runtime = _runtime(_settings_image({"system.toml": b"[desk.web]\nlisten-port = 65535\nauthority = 7\n"}))
+    assert _web(runtime) == (65535, b"")
+
+
 def test_without_a_settings_disk_desk_reads_nothing() -> None:
     runtime = _runtime(None)
     assert _results(runtime, "S\" system.toml\" SETDISK-READ NIP NIP")[0] != 0

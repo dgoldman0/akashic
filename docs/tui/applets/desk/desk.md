@@ -606,6 +606,7 @@ endpoint:
 | `org.akashic.fs.held` | The files that keep the documents owners hold ([held files](../../../utils/fs/held-files.md)), filled from each owner's own file, so an applet reaches such a file through its owner |
 | `org.akashic.fs.places` | The asking instance's own place set, made by `PACT-PLACES` from what its descriptor needs and released with the instance ([places](../../../utils/fs/places.md)) |
 | `org.akashic.practice.bindings` | The Practice's bindings view, to every component: the binding record the activation took and each binding's state, which grants nothing (`PACT-VIEW`, [bindings view](../../../runtime/practice-binding.md#the-bindings-view)) |
+| `org.akashic.web.listener` | The machine's web listener, while Desk's system settings name a port, lent to the components a Practice's lending rows name ([web listener](desk-web.md)) |
 
 The endpoint does not expose the owner instance or a pool independently. A
 resource session validates the named offer, copies its RID and pool, retains
@@ -625,6 +626,17 @@ receive its submission callbacks. Before freeing a child, Desk cancels or
 releases only operations whose instance identity and generation match that
 child. Final Desk teardown drains any remaining operation before unbinding the
 machine singleton.
+
+The machine's web listener is the same kind of lifecycle service for
+inbound HTTP ([desk-web.md](desk-web.md)). When Desk's system settings name
+a port under `[desk.web]`, Desk opens it as it starts, after the external-I/O
+service, and a port it cannot open leaves Desk running without a listener
+and saying so. Each tick steps the listener while its connections move, up
+to eight times. A component the Practice lends it adds routes as its
+instance; before Desk frees a child's places it takes back the child's
+routes, so no request starts in a place the child no longer holds, and
+teardown closes the listener once the residents have closed. Desk names no
+route and no applet.
 
 Before creating that service or publishing any interoperability endpoint, Desk
 freezes the machine TLS trust registry. Just before the freeze, when it has an

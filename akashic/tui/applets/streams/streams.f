@@ -51,6 +51,7 @@ REQUIRE public-provider.f
 REQUIRE draft-store.f
 REQUIRE feed-sources.f
 REQUIRE ../../../atproto/account-service.f
+REQUIRE site-route.f
 
 \ The Burrow extension is deliberately preloaded by Rabbit-capable product
 \ profiles.  The canonical Desktop can still compile the ordinary Streams
@@ -184,6 +185,8 @@ _STM-CURRENT-STATE CMP-CELL: _STM-FEEDS-STATUS
 _STM-CURRENT-STATE CMP-CELL: _STM-FEED-BINDING
 _STM-CURRENT-STATE CMP-CELL: _STM-FEED-LEASE
 _STM-CURRENT-STATE CMP-CELL: _STM-FEED-ONLINE
+\ The web listener the site is served on, while it is.
+_STM-CURRENT-STATE CMP-CELL: _STM-SITE-LISTENER
 \ A capability's resource reference, parsed or being written.
 _STM-CURRENT-STATE RREF-SIZE CMP-FIELD: _STM-CAP-RREF
 _STM-CURRENT-STATE CMP-CELL: _STM-SOURCE-SELECTED
@@ -2534,6 +2537,27 @@ VARIABLE _STM-FO-SERVICE
     -1 _STM-FEED-ONLINE !
     _STM-FEEDS FEEDSRC-REFRESH-ON-OPEN DROP _STM-FEED-CARDS-REFRESH ;
 
+\ Serve the place the Practice binds as the site on Desk's web listener,
+\ when Desk lends Streams the listener and Streams' places hold the site.
+: _STM-SITE-OPEN  ( -- )
+    0 _STM-SITE-LISTENER !
+    S" org.akashic.web.listener" _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    ?DUP 0= IF EXIT THEN
+    S" org.akashic.practice.bindings" _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    _STM-CURRENT-INSTANCE @ CINST-PLACES SSITE-PLACE
+    ?DUP 0= IF DROP EXIT THEN                       ( listener place )
+    OVER SWAP
+    _STM-CURRENT-INSTANCE @ CINST.ID @
+    _STM-CURRENT-INSTANCE @ CINST.GENERATION @
+    SSITE-SERVE SSITE-S-OK = IF _STM-SITE-LISTENER ! ELSE DROP THEN ;
+
+\ Withdraw the site as Streams closes.
+: _STM-SITE-CLOSE  ( -- )
+    _STM-SITE-LISTENER @ ?DUP 0= IF EXIT THEN
+    >R _STM-CURRENT-INSTANCE @ CINST.ID @
+    _STM-CURRENT-INSTANCE @ CINST.GENERATION @
+    R> HLSN-RELEASE-OWNER DROP 0 _STM-SITE-LISTENER ! ;
+
 \ Advance the refreshes; a fetch that ended or started changes the views.
 : _STM-FEEDS-TICK  ( -- )
     _STM-FEED-ONLINE @ 0= IF EXIT THEN
@@ -2866,6 +2890,7 @@ VARIABLE _STM-TERMINAL-STATE
     _STM-FEED BFM-FEED-INIT
     _STM-LIVE-INIT
     _STM-FEEDS-ONLINE
+    _STM-SITE-OPEN
     S" streams-body" UTUI-BY-ID _STM-E-BODY !
     S" sbar" UTUI-BY-ID _STM-E-SBAR !
     S" sbar-account" UTUI-BY-ID _STM-E-SBAR-ACCOUNT !
@@ -2953,6 +2978,7 @@ VARIABLE _STM-SHUTDOWN-BURROW-OK
 
 : STREAMS-SHUTDOWN-CB  ( instance -- )
     _STM-ACTIVATE
+    _STM-SITE-CLOSE
     _STM-BURROW-RELEASE _STM-SHUTDOWN-BURROW-OK !
     _STM-SHUTDOWN-BURROW-OK @ 0= IF _STM-E-CLEANUP THROW THEN
     _STM-FEEDS-RELEASE _STM-SHUTDOWN-FEEDS-OK !

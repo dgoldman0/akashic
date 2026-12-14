@@ -9,9 +9,9 @@
 \  of the occasional full refresh (rich-terminal/frame-refresh.f), say
 \  whether the machine may reach this computer and its local network,
 \  which Desk then warns of, and may set the size the Library cuts its
-\  packs at and how long input must be quiet before Desk settles the
-\  volumes, which Desk's composition (desk-apt1.f) gives the Library and
-\  Desk.
+\  packs at, how long input must be quiet before Desk settles the
+\  volumes, and the port and authority of the machine's web listener,
+\  which Desk's composition (desk-apt1.f) gives the Library and Desk.
 \ =====================================================================
 
 PROVIDED akashic-tui-desk-system-settings
@@ -119,21 +119,70 @@ VARIABLE DSET-PACK-SIZE-VALID
 VARIABLE DSET-SETTLE-QUIET-MS
 0 DSET-SETTLE-QUIET-MS !
 
+\ DSET-WEB-PORT ( -- addr )
+\   The TCP port of the machine's web listener as the last DSET-APPLY read
+\   it: [desk.web] listen-port, a whole number from 1 to 65535, or 0 for no
+\   listener, as when the setting is missing or is not such a number.
+VARIABLE DSET-WEB-PORT
+0 DSET-WEB-PORT !
+
+VARIABLE _DSET-WEB-AUTH-A
+VARIABLE _DSET-WEB-AUTH-U
+0 _DSET-WEB-AUTH-A !  0 _DSET-WEB-AUTH-U !
+
+\ DSET-WEB-AUTHORITY ( -- a u )
+\   The authority of the machine's web listener as the last DSET-APPLY
+\   read it: [desk.web] authority, the host and port a request's Host
+\   header must name, held until the next DSET-APPLY; empty when it is
+\   missing or is not a string.
+: DSET-WEB-AUTHORITY  ( -- a u ) _DSET-WEB-AUTH-A @ _DSET-WEB-AUTH-U @ ;
+
+: _DSET-WEB-CLEAR  ( -- )
+    0 DSET-WEB-PORT !
+    _DSET-WEB-AUTH-A @ ?DUP IF FREE THEN
+    0 _DSET-WEB-AUTH-A !  0 _DSET-WEB-AUTH-U ! ;
+
+\ Note the web listener's port and a copy of its authority from the
+\ system settings text at A U.  The TOML layer's error state and abort
+\ switch are left as they were.
+: _DSET-WEB  ( a u -- )
+    2DUP S" desk.web.listen-port" DSET-MS
+        DUP 65535 > IF DROP 0 THEN DSET-WEB-PORT !
+    TOML-ERR @ >R  TOML-ABORT-ON-ERROR @ >R  0 TOML-ABORT-ON-ERROR !
+    S" desk.web.authority" TOML-PATH? IF
+        2DUP TOML-STRING? IF
+            TOML-GET-STRING TOML-OK? 0= IF 2DROP 0 0 THEN
+        ELSE 2DROP 0 0 THEN
+    ELSE 2DROP 0 0 THEN
+    DUP IF
+        DUP ALLOCATE IF
+            DROP 2DROP
+        ELSE
+            DUP _DSET-WEB-AUTH-A ! SWAP DUP _DSET-WEB-AUTH-U ! MOVE
+        THEN
+    ELSE
+        2DROP
+    THEN
+    R> TOML-ABORT-ON-ERROR !  R> TOML-ERR ! ;
+
 \ DSET-APPLY ( -- )
 \   Read the system settings and act on them: set the full refresh's
 \   times, note in DSET-LOCAL-ACCESS whether local access is on, note the
 \   Library's pack size in DSET-PACK-SIZE-BYTES and in DSET-PACK-SIZE-VALID
 \   whether it was well formed, note the settle delay in
-\   DSET-SETTLE-QUIET-MS, and turn safe mode on, with the system settings
-\   as its reason, when they ask for it.  Settings that are
-\   absent or unreadable ask for nothing: they are outside data, not an
-\   anomaly.
+\   DSET-SETTLE-QUIET-MS and the web listener's port and authority in
+\   DSET-WEB-PORT and DSET-WEB-AUTHORITY, and turn safe mode on, with the
+\   system settings as its reason, when they ask for it.  Settings that
+\   are absent or unreadable ask for nothing: they are outside data, not
+\   an anomaly.
 : DSET-APPLY  ( -- )
     0 DSET-LOCAL-ACCESS !  0 DSET-SETTLE-QUIET-MS !
     0 DSET-PACK-SIZE-BYTES !  -1 DSET-PACK-SIZE-VALID !
+    _DSET-WEB-CLEAR
     S" system.toml" SETDISK-READ IF 2DROP EXIT THEN
     OVER >R 2DUP DSET-REFRESH 2DUP DSET-LOCAL-ACCESS? DSET-LOCAL-ACCESS !
     2DUP DSET-PACK-SIZE DSET-PACK-SIZE-VALID ! DSET-PACK-SIZE-BYTES !
     2DUP S" desk.volumes.settle-quiet-ms" DSET-MS DSET-SETTLE-QUIET-MS !
+    2DUP _DSET-WEB
     DSET-SAFE-MODE? R> FREE
     IF CHK-WHY-CONFIG CHK-SAFE-ON THEN ;

@@ -158,7 +158,7 @@ measure the contracts' fixed shapes.
 | Pool at the pressure gate's peak: descriptor, four-entry table, one compact and one standard cell | 47,360 |
 | One connection-private HTTP bundle | 2,592 |
 | Three connection-private bundles in the pressure gate | 7,776 |
-| Pressure composition: pool at its peak, three bundles, shared router/config/connectors | 55,752 |
+| Pressure composition: pool at its peak, three bundles, shared router/config/connectors | 55,760 |
 
 The 1,896-byte flow descriptor contains event and attempt metadata but no
 inline body buffer and no inline connector-operation buffer. Capacity changes

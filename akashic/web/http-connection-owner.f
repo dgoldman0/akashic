@@ -366,6 +366,13 @@ _HCONN-GEOMETRY-O + CONSTANT HTTP-CONNECTION-OWNER-SIZE
     OVER _HCONN.T1 @ 2 PICK _HCONN.T2 @ - 1-
     _HCONN-DIGITS? NIP ;
 
+\ Whether AUTHORITY is one HCONN-INIT takes: a host name or IPv4 address,
+\ or a bracketed IPv6 address, with an optional port.  The check borrows
+\ a scratch record from the heap; 0 when memory refuses it.
+: HCONN-AUTHORITY?  ( authority-a authority-u -- flag )
+    HTTP-CONNECTION-OWNER-SIZE ALLOCATE IF DROP 2DROP 0 EXIT THEN
+    >R R@ _HCONN-AUTHORITY? R> FREE ;
+
 \ ---------------------------------------------------------------------
 \ Contained request-body callback
 \ ---------------------------------------------------------------------
@@ -998,6 +1005,10 @@ _HCONN-GEOMETRY-O + CONSTANT HTTP-CONNECTION-OWNER-SIZE
     >R
     R@ _HCONN-HOST-MATCH? 0= IF
         421 HCONN-S-ROUTE R@ _HCONN-ERROR-RESPONSE
+        R> DROP HCONN-S-ROUTE EXIT
+    THEN
+    R@ _HCONN-REQUEST-PATH HROUTER-PATH? 0= IF
+        400 HCONN-S-ROUTE R@ _HCONN-ERROR-RESPONSE
         R> DROP HCONN-S-ROUTE EXIT
     THEN
     R@ HCONN.REQUEST @ WREQ-METHOD

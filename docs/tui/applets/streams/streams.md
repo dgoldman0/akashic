@@ -406,6 +406,15 @@ a connector id drawn from the Practice's identity and the binding's name,
 and answers the source's locator
 ([practice-realize.md](../../../runtime/practice-realize.md#streams)).
 
+### The site a Practice binds
+
+When a Practice binds a place with the role `site` and grants it to
+Streams, and lends Streams Desk's web listener (`org.akashic.web.listener`),
+Streams serves that place read-only while it runs: `GET` and `HEAD` of its
+files, with a folder's `index.html` for a path ending in `/`
+([site route](site-route.md)). Streams releases the route as it closes.
+Without the binding, the grant or the lending row it serves nothing.
+
 ## Current integration and qualification boundary
 
 Other applets read connector, event, Bluesky item, thread, feed, selection

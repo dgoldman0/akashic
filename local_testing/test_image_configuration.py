@@ -353,6 +353,18 @@ def test_settings_are_rewritten_in_place(tmp_path):
     with pytest.raises(ValueError, match="holds no desk.network.ports"):
         with_settings_values(SYSTEM_TOML, {"desk.network": {"ports": 3}})
 
+    # The web listener's port and authority are set through [desk.web], a
+    # whole number and a string, which the file holds quoted.
+    served = _read(
+        tmp_path,
+        CANONICAL + '\n[desk.web]\nlisten-port = 8080\nauthority = "127.0.0.1:41234"\n',
+    )
+    text = with_settings_values(SYSTEM_TOML, config.settings_values(served)[DESK_SYSTEM_SETTINGS])
+    assert tomllib.loads(text)["desk"]["web"] == {
+        "listen-port": 8080, "authority": "127.0.0.1:41234",
+    }
+    _refused(tmp_path, CANONICAL + '\n[desk.web]\nlisten-port = "8080"\n', "desk.web.listen-port")
+
 
 def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
     """The image holds the applets the lenses name, entries first; its boot

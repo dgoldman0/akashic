@@ -13,10 +13,14 @@ its route configuration and operation state.
 | `http-router-owner.f` | Caller-owned route configuration with copied method and path bytes |
 | `http-response-writer.f` | Bounded response headers, pull-source bodies, and partial sends |
 | `http-connection-owner.f` | One cooperative request/response lifecycle on one already-open port |
+| `http-listener.f` | A pumped listener that accepts ports, runs a connection owner for each, and routes through the routes its owners register |
+| `content-type.f` | The media type a server sends for a file's name |
 
-All mutable state is supplied by the caller. The modules allocate no storage,
-open no listener, persist no descriptor, and contain no process-global current
-request, response, route, or connection.
+In the first four modules all mutable state is supplied by the caller. They
+allocate no storage, open no listener, persist no descriptor, and contain no
+process-global current request, response, route, or connection. The listener
+([http-listener.md](http-listener.md)) composes them and takes its records
+from the heap, still with no module state.
 
 ## Request framing
 
@@ -48,9 +52,15 @@ borrowed slice and must consume it before returning.
 `HROUTER-INIT` binds a route descriptor to a caller-supplied entry array and
 byte arena. `HROUTER-ADD` copies the method and exact path into that arena and
 records the route's operation size plus its `START`, `POLL`, `CANCEL`, and
-`CLEANUP` callbacks. `HROUTER-SEAL` makes the configured table immutable.
+`CLEANUP` callbacks. `HROUTER-ADD-PREFIX` takes the same arguments for a route
+that owns every request path its path begins; that path ends in `/`, so `/`
+takes every path. A method of `*` takes any method. `HROUTER-SEAL` makes the
+configured table immutable. `HROUTER-METHOD?` and `HROUTER-PATH?` say whether
+a method and a path are ones a route may name.
 
-Matching is an exact method/path comparison. Once the router, match storage,
+A request reaches an exact route of its method first, then an exact route of
+any method, then the longest prefix route of its method, then the longest
+prefix route of any method. Once the router, match storage,
 and input-span geometry are safe to access, any failed or invalid match clears
 the caller-owned result, so a prior route cannot survive as stale authority.
 Inputs that alias the match result or cannot name a safe span are rejected
@@ -64,7 +74,9 @@ of the supplied arenas; there is no separate global route ceiling.
 bounded header block. Framing-owned fields cannot be injected through the
 generic header API. `HRESP-BODY-SOURCE` installs an exact-length pull source,
 and `HRESP-SEAL` adds the one authoritative `Content-Length` and
-`Connection: close`.
+`Connection: close`. `HRESP-OMIT-BODY` answers a `HEAD` request: the header
+block states the body's length, and the pump sends the block alone and never
+reads the source (RFC 9110, 9.3.2).
 
 `HRESP-SEND-STEP` makes at most one source or transport call. It preserves
 partial-send offsets and distinguishes failure or cancellation before versus
@@ -96,11 +108,14 @@ handler, response, transport, cancellation, and cleanup results remain
 distinct. The first decisive transport result and first primary connection
 failure remain authoritative when cancellation or close later reports a
 secondary problem. Automatic `400`, `404`, `413`, `421`, `431`, `500`, and
-`503` responses do not overwrite that primary result.
+`503` responses do not overwrite that primary result. A request whose `Host`
+names another authority is answered `421`, and one whose path no route may
+name `400`, before routing.
 
-Listener ownership, accept scheduling, TLS policy, keep-alive, pipelining, and
-Desk service hosting are outside this one-request owner. They can schedule any
-number of descriptors without introducing shared protocol state.
+Accept scheduling belongs to the listener, `http-listener.f`, which runs any
+number of these owners side by side without shared protocol state; Desk hosts
+one for the machine ([desk-web.md](../tui/applets/desk/desk-web.md)). TLS
+policy, keep-alive and pipelining stay outside the one-request owner.
 
 The SR2 pressure gate exercises that scheduling seam with three independent
 descriptors over one sealed router: two requests hold separate Streams leases
@@ -128,10 +143,12 @@ bounds.
 
 ## Prerelease convergence
 
-`web/server.f`, `web/rpc.f`, and their current Node consumers still require
-the earlier process-global web composition. The cooperative owner does not
-wrap or emulate those APIs, and Streams does not depend on them. Those
-consumers should move directly to the caller-owned facilities before the
-first supported release; once the final consumer moves, the displaced global
-modules and their obsolete documentation should be deleted rather than kept
-as a second maintained server surface.
+`web/server.f`, `web/rpc.f`, `web/middleware.f`, and their current Node
+consumers still require the earlier process-global web composition. The
+cooperative owner does not wrap or emulate those APIs, and Streams does not
+depend on them. Those consumers should move directly to the caller-owned
+facilities, with the listener as their server, before the first supported
+release; once the final consumer moves, the displaced global modules and
+their obsolete documentation should be deleted rather than kept as a second
+maintained server surface. `middleware.f`'s static-file extension table then
+goes too, leaving `content-type.f` as the one mapping.

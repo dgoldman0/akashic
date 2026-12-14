@@ -79,7 +79,9 @@ REQUIRE ../utils/memory-span.f
 2 CONSTANT HRESP-F-CONTENT-TYPE
 4 CONSTANT HRESP-F-SOURCE
 8 CONSTANT HRESP-F-CANCEL-REQUESTED
-15 CONSTANT _HRESP-FLAGS-MASK
+\ The header block goes alone, as the answer to a HEAD request.
+16 CONSTANT HRESP-F-OMIT-BODY
+31 CONSTANT _HRESP-FLAGS-MASK
 
 \ ---------------------------------------------------------------------
 \ Caller-owned descriptor
@@ -246,7 +248,12 @@ REQUIRE ../utils/memory-span.f
 : _HRESP-HEADER-DONE?  ( writer -- flag )
     DUP HRESP.HEADER-SENT @ SWAP HRESP.HEADER-U @ = ;
 
+: _HRESP-OMIT?  ( writer -- flag )
+    HRESP.FLAGS @ HRESP-F-OMIT-BODY AND 0<> ;
+
+\ Every body byte is sent, or none when the body is omitted.
 : _HRESP-BODY-DONE?  ( writer -- flag )
+    DUP _HRESP-OMIT? IF HRESP.BODY-SENT @ 0= EXIT THEN
     DUP HRESP.BODY-SENT @ SWAP HRESP.BODY-U @ = ;
 
 : _HRESP-CHUNK-EMPTY?  ( writer -- flag )
@@ -807,6 +814,20 @@ REQUIRE ../utils/memory-span.f
     R@ HRESP.FLAGS DUP @ HRESP-F-SOURCE OR SWAP !
     R> DROP HRESP-S-OK ;
 
+\ HRESP-OMIT-BODY ( writer -- status )
+\   Send the header block alone, as the answer to a HEAD request (RFC 9110
+\   9.3.2): Content-Length still states the length the body source
+\   declares, and the source is never read.
+: HRESP-OMIT-BODY  ( writer -- status )
+    >R
+    R@ HRESP-VALID? 0= IF R> DROP HRESP-S-INVALID EXIT THEN
+    R@ _HRESP-BORROWED? IF R> DROP HRESP-S-STATE EXIT THEN
+    R@ HRESP.STATE @ HRESP-STATE-BUILDING <> IF
+        HRESP-S-STATE R> _HRESP-BUILD-FAIL EXIT
+    THEN
+    R@ HRESP.FLAGS DUP @ HRESP-F-OMIT-BODY OR SWAP !
+    R> DROP HRESP-S-OK ;
+
 : HRESP-SEAL  ( writer -- status )
     DUP HRESP-VALID? 0= IF DROP HRESP-S-INVALID EXIT THEN
     DUP _HRESP-BORROWED? IF DROP HRESP-S-STATE EXIT THEN
@@ -987,7 +1008,7 @@ REQUIRE ../utils/memory-span.f
     DUP 0> IF
         DUP R@ HRESP.HEADER-SENT +!
         R@ HRESP.HEADER-SENT @ R@ HRESP.HEADER-U @ = IF
-            R@ HRESP.BODY-U @ 0= IF
+            R@ HRESP.BODY-U @ 0= R@ _HRESP-OMIT? OR IF
                 DROP R@ _HRESP-PUBLISH-SENT R> DROP EXIT
             THEN
         THEN
@@ -1084,7 +1105,7 @@ REQUIRE ../utils/memory-span.f
     DUP HRESP.HEADER-SENT @ OVER HRESP.HEADER-U @ < IF
         _HRESP-SEND-HEADER EXIT
     THEN
-    DUP HRESP.BODY-SENT @ OVER HRESP.BODY-U @ = IF
+    DUP _HRESP-BODY-DONE? IF
         NIP _HRESP-PUBLISH-SENT EXIT
     THEN
     DUP HRESP.CHUNK-U @ 0= IF

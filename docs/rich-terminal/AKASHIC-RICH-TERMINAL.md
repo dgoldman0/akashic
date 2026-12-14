@@ -1809,6 +1809,13 @@ packs without a word. `settle-quiet-ms` under `[desk.volumes]` is how long
 input must be quiet before Desk settles the volumes, 2,000 ms when absent
 or not a whole number of milliseconds above zero; the composition gives it
 to Desk ([desk.md](../tui/applets/desk/desk.md#settling-the-volumes-when-input-is-quiet)).
+`listen-port` under `[desk.web]` is the TCP port of the machine's web
+listener, a whole number from 1 to 65535, with 0, an absent key or another
+value opening none, and `authority` the host and port a request's `Host`
+header must name; the composition gives both to Desk, which opens the
+listener as it starts and, when a set port has no well-formed authority or
+cannot be listened on, runs without it and says so in a warning notice
+([desk-web.md](../tui/applets/desk/desk-web.md)).
 The baseline Desk reads none of this. The same file holds `safe-mode` under
 `[user-volume]`, which the boot reads itself, through the settings disk's
 `SETDISK-BOOL?`, before it mounts the user volume, since the volume mounts
