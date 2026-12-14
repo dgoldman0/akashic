@@ -35,6 +35,8 @@
 \       d. Paint: UTUI-PAINT + app paint → SCR-FLUSH
 \       e. IDLE-UNTIL the next deadline when the pass did nothing
 \       f. YIELD?
+\       Each pass checks core 0's two stacks at its start and after each
+\       of its phases (§11b).
 \    8. Retained UIDL and bounded descriptor quiesce
 \    9. Synchronized optional-owner close
 \   10. App shutdown, UIDL detach, and terminal release
@@ -71,6 +73,13 @@
 \    ASHELL-TERMINAL-RELEASE ( owner -- status )  Exact idle release
 \    ASHELL-TERMINAL-QUARANTINED? ( -- flag )  Live shell quarantined
 \    ASHELL-PAINT-PENDING? ( -- flag )  A paint is due or still going out
+\    ASHELL-STACK-FAULTS ( -- addr )   How many stack checks have found a
+\                                      difference since boot (§11b)
+\    ASHELL-STACK-PHASE ( -- c-addr u )  The first difference's phase
+\    ASHELL-STACK-DATA ( -- addr )     Its change in data-stack cells
+\    ASHELL-STACK-RETURN ( -- addr )   Its change in return-stack cells
+\    ASHELL-STACK-E-LOST ( -- -3212 )  A run's code when a phase took
+\                                      stack cells the shell owns
 \
 \  Hard-gate failure preserves the whole live shell for an externally proven
 \  attachment hard-reset/drain plus fresh module/image initialization.  No
@@ -1688,6 +1697,201 @@ VARIABLE _ASHELL-TD-IOR
     _ASHELL-TD-IOR @ ;
 
 \ =====================================================================
+\  §11b — Stack Balance
+\ =====================================================================
+\
+\  A pass of the loop must leave core 0's two stacks where it began, and
+\  so must each of its phases: the terminal service, input, the posted
+\  actions, the service, the tick and the paint.  Only the shell knows
+\  that, so the shell checks it.  The loop's first check records the
+\  data-stack pointer (R14) and the return-stack pointer (R15), and each
+\  later check compares them with that record: at the start of every
+\  pass, which covers the loop's work between passes and a close the app
+\  refused, and after each phase.  The checks read the pointers, since
+\  DEPTH counts from core 0's foreground stack base and is wrong in any
+\  other context, and the pass calls every one of them itself, so each
+\  sees the return stack at the same depth.
+\
+\  A difference names its phase and the change in cells.  Cells a phase
+\  left on the data stack are removed: the check puts the pointer back
+\  where the pass began, and the loop goes on.  Cells a phase took from
+\  it belonged to the shell or its callers and are gone.  The return
+\  stack holds the return addresses the pass and its callers go back
+\  through, and no word returns with cells left above its own return
+\  address, so a difference there means a word set the pointer itself or
+\  a THROW unwound to a frame that was gone, and no check can rebuild the
+\  frame it is called from.  A phase that took data-stack cells or moved
+\  the return stack either way therefore closes the shell: the check
+\  throws ASHELL-STACK-E-LOST, which ASHELL-RUN passes on after its
+\  teardown.
+\
+\  The report lasts for the session.  ASHELL-STACK-FAULTS counts every
+\  check that found a difference, and the first difference's phase and
+\  its change on each stack stay as that check found them.  The first
+\  difference a run goes on past is also said in an error notice.  The
+\  checks run in every build and have no switch, unlike the checks
+\  every-frame mode adds (check-mode.f): a balanced check costs 26
+\  simulator steps, and a switch that is off by default would leave runs
+\  unguarded.
+
+\ The phases a check names.  A check at a pass's start names the loop
+\ between passes.
+0 CONSTANT _ASHELL-PH-LOOP
+1 CONSTANT _ASHELL-PH-TERMINAL
+2 CONSTANT _ASHELL-PH-INPUT
+3 CONSTANT _ASHELL-PH-POSTED
+4 CONSTANT _ASHELL-PH-SERVICE
+5 CONSTANT _ASHELL-PH-TICK
+6 CONSTANT _ASHELL-PH-PAINT
+
+\ _ASHELL-PHASE$ ( phase -- c-addr u )
+\   The phase's name, as the report and the notice give it.  The text is
+\   compiled here, so it lasts as long as the shell.
+: _ASHELL-PHASE$  ( phase -- c-addr u )
+    CASE
+        _ASHELL-PH-LOOP     OF S" the loop between passes" ENDOF
+        _ASHELL-PH-TERMINAL OF S" the terminal service" ENDOF
+        _ASHELL-PH-INPUT    OF S" input" ENDOF
+        _ASHELL-PH-POSTED   OF S" the posted actions" ENDOF
+        _ASHELL-PH-SERVICE  OF S" the service" ENDOF
+        _ASHELL-PH-TICK     OF S" the tick" ENDOF
+        _ASHELL-PH-PAINT    OF S" the paint" ENDOF
+        >R S" a phase" R>
+    ENDCASE ;
+
+-3212 CONSTANT ASHELL-STACK-E-LOST
+
+\ The record every check compares with, which the loop's first check
+\ makes: the data-stack and return-stack pointers it saw, 0 until then.
+VARIABLE _ASHELL-SP0
+0 _ASHELL-SP0 !
+VARIABLE _ASHELL-RP0
+0 _ASHELL-RP0 !
+
+\ The report: how many checks have found a difference since boot, and the
+\ first one's phase and its change on each stack in cells, more than zero
+\ when the phase left cells and less when it took them.
+VARIABLE ASHELL-STACK-FAULTS
+0 ASHELL-STACK-FAULTS !
+VARIABLE ASHELL-STACK-PHASE-A
+0 ASHELL-STACK-PHASE-A !
+VARIABLE ASHELL-STACK-PHASE-U
+0 ASHELL-STACK-PHASE-U !
+VARIABLE ASHELL-STACK-DATA
+0 ASHELL-STACK-DATA !
+VARIABLE ASHELL-STACK-RETURN
+0 ASHELL-STACK-RETURN !
+
+\ ASHELL-STACK-PHASE ( -- c-addr u )
+\   The first difference's phase, or 0 0 while no check has found one.
+: ASHELL-STACK-PHASE  ( -- c-addr u )
+    ASHELL-STACK-PHASE-A @ ASHELL-STACK-PHASE-U @ ;
+
+\ The difference the check in hand found, and whether this run has said
+\ one in a notice yet.
+VARIABLE _ASHELL-SF-A
+VARIABLE _ASHELL-SF-U
+VARIABLE _ASHELL-SF-D
+VARIABLE _ASHELL-SF-R
+VARIABLE _ASHELL-SF-SAID
+0 _ASHELL-SF-SAID !
+
+\ The notice that says what a check removed: the phase, and how many
+\ cells it left.  It is written in a heap block as long as its parts,
+\ which a first pass with no block measures.  The shell's notice keeps its
+\ own copy, so the block goes back at once.  Without memory for the block
+\ the notice says the same without the phase and the count.
+VARIABLE _ASHELL-SN-A     \ the block, or 0 while the parts are measured
+VARIABLE _ASHELL-SN-U     \ the bytes written or measured
+0 _ASHELL-SN-A !
+0 _ASHELL-SN-U !
+10000 CONSTANT _ASHELL-SN-MS
+
+: _ASHELL-SN+  ( c-addr u -- )
+    _ASHELL-SN-A @ IF
+        DUP >R _ASHELL-SN-A @ _ASHELL-SN-U @ + SWAP MOVE R>
+    ELSE
+        NIP
+    THEN
+    _ASHELL-SN-U +! ;
+
+: _ASHELL-SN-TEXT  ( -- )
+    S" Stack check: " _ASHELL-SN+
+    _ASHELL-SF-A @ _ASHELL-SF-U @ _ASHELL-SN+
+    S"  left " _ASHELL-SN+
+    _ASHELL-SF-D @ NUM>STR _ASHELL-SN+
+    _ASHELL-SF-D @ 1 = IF
+        S"  cell on the data stack, and the shell removed it."
+    ELSE
+        S"  cells on the data stack, and the shell removed them."
+    THEN _ASHELL-SN+ ;
+
+: _ASHELL-STACK-NOTICE  ( -- )
+    0 _ASHELL-SN-A !  0 _ASHELL-SN-U !  _ASHELL-SN-TEXT
+    _ASHELL-SN-U @ ALLOCATE IF
+        DROP
+        S" Stack check: cells were left on the data stack, and the shell removed them."
+        _ASHELL-SN-MS ASHELL-SEVERITY-ERROR ASHELL-NOTICE EXIT
+    THEN
+    _ASHELL-SN-A !  0 _ASHELL-SN-U !  _ASHELL-SN-TEXT
+    _ASHELL-SN-A @ _ASHELL-SN-U @
+        _ASHELL-SN-MS ASHELL-SEVERITY-ERROR ASHELL-NOTICE
+    _ASHELL-SN-A @ FREE  0 _ASHELL-SN-A ! ;
+
+\ _ASHELL-CELLS ( bytes -- cells )
+\   A stack pointer's change in bytes as the change in its stack's cells,
+\   more than zero when the stack grew.  Both stacks grow down.
+: _ASHELL-CELLS  ( bytes -- cells )  NEGATE 1 CELLS / ;
+
+\ _ASHELL-STACK-REPORT ( phase data-bytes return-bytes -- close? )
+\   Report a difference a check found after PHASE: how far each stack
+\   pointer moved from the record.  True when the shell must close, since
+\   the phase took data-stack cells or moved the return stack.  Otherwise
+\   the shell goes on, and a notice says so the first time in a run.
+: _ASHELL-STACK-REPORT  ( phase data-bytes return-bytes -- close? )
+    _ASHELL-CELLS _ASHELL-SF-R !  _ASHELL-CELLS _ASHELL-SF-D !
+    _ASHELL-PHASE$ _ASHELL-SF-U ! _ASHELL-SF-A !
+    ASHELL-STACK-FAULTS @ 0= IF
+        _ASHELL-SF-A @ ASHELL-STACK-PHASE-A !
+        _ASHELL-SF-U @ ASHELL-STACK-PHASE-U !
+        _ASHELL-SF-D @ ASHELL-STACK-DATA !
+        _ASHELL-SF-R @ ASHELL-STACK-RETURN !
+    THEN
+    1 ASHELL-STACK-FAULTS +!
+    _ASHELL-SF-R @ 0<> _ASHELL-SF-D @ 0< OR IF TRUE EXIT THEN
+    _ASHELL-SF-SAID @ 0= IF
+        TRUE _ASHELL-SF-SAID !  _ASHELL-STACK-NOTICE
+    THEN
+    FALSE ;
+
+\ _ASHELL-STACKS ( phase -- )
+\   The check after PHASE.  The loop's first check records both stack
+\   pointers; each later one compares them with the record.  Cells the
+\   phase left are removed, and the pass goes on; a phase that took cells
+\   or moved the return stack throws ASHELL-STACK-E-LOST.  Every check
+\   reads the pointers with PHASE on the data stack and one call below the
+\   pass, as the record was made, so a balanced pass finds both the same.
+\   That comparison comes first, since it is all a balanced pass runs.
+\   Until the record is made _ASHELL-SP0 holds 0, which no stack pointer
+\   equals, so the loop's first check goes on to make it.
+: _ASHELL-STACKS  ( phase -- )
+    SP@ _ASHELL-SP0 @ XOR  RP@ _ASHELL-RP0 @ XOR  OR 0= IF DROP EXIT THEN
+    _ASHELL-SP0 @ 0= IF
+        SP@ _ASHELL-SP0 !  RP@ _ASHELL-RP0 !  DROP EXIT
+    THEN
+    SP@ _ASHELL-SP0 @ -  RP@ _ASHELL-RP0 @ -
+    \ PHASE and both changes wait on the return stack while the data stack
+    \ goes back to where the pass began, one cell above the record, which
+    \ was the cell PHASE took.
+    >R >R >R  _ASHELL-SP0 @ CELL+ SP!  R> R> R>
+    _ASHELL-STACK-REPORT IF ASHELL-STACK-E-LOST THROW THEN ;
+
+\ _ASHELL-STACKS-ARM ( -- )
+\   The loop starts: its first check records the stacks, and the first
+\   difference the run goes on past will be said in a notice.
+: _ASHELL-STACKS-ARM  ( -- )  0 _ASHELL-SP0 !  FALSE _ASHELL-SF-SAID ! ;
+
+\ =====================================================================
 \  §12 — Event Loop
 \ =====================================================================
 
@@ -1773,27 +1977,42 @@ VARIABLE _ASHELL-TD-IOR
         KEY-T-RESIZE <> IF _ASHELL-EV _ASHELL-DISPATCH-KEY THEN
     THEN ;
 
-\ _ASHELL-PASS ( -- worked? )
-\   One pass of the event loop.  True if it consumed input, ran a posted
-\   action or a tick, or painted.
-: _ASHELL-PASS  ( -- worked? )
+\ Whether the pass consumed input, ran a posted action, a service or a
+\ tick, or had a paint to do.  It is kept here rather than on the data
+\ stack, so at each of the pass's checks the stacks stand where it began.
+VARIABLE _ASHELL-WORKED
+0 _ASHELL-WORKED !
+: _ASHELL-WORKED+  ( flag -- )  IF TRUE _ASHELL-WORKED ! THEN ;
+
+\ _ASHELL-PASS ( -- )
+\   One pass of the event loop.  _ASHELL-WORKED says whether it consumed
+\   input, ran a posted action, a service or a tick, or painted.  The pass
+\   checks core 0's stacks as it starts and after each phase (§11b).
+: _ASHELL-PASS  ( -- )
+    _ASHELL-PH-LOOP _ASHELL-STACKS
+    FALSE _ASHELL-WORKED !
     \ 1. Advance the exclusive owner before any application callback.
     \    A safe remote close may clear ownership and resume KEY-POLL;
     \    an unsafe loss THROWs directly to quiet teardown.
     _ASHELL-TERM-SERVICE
+    _ASHELL-PH-TERMINAL _ASHELL-STACKS
     \ 2. Non-blocking normalized or legacy input poll
-    _ASHELL-POLL-INPUT DUP IF _ASHELL-DISPATCH-EVENT THEN
+    _ASHELL-POLL-INPUT DUP IF _ASHELL-DISPATCH-EVENT THEN _ASHELL-WORKED+
     \ 3. Enhanced resize is authoritative while its owner is live.
     _ASHELL-TERM-OWNS @ 0= IF _ASHELL-CHECK-HW-RESIZE THEN
+    _ASHELL-PH-INPUT _ASHELL-STACKS
     \ 4. Deferred actions
-    _ASHELL-DRAIN-POSTED OR
+    _ASHELL-DRAIN-POSTED _ASHELL-WORKED+
+    _ASHELL-PH-POSTED _ASHELL-STACKS
     \ A deferred action may request close.  Return to the negotiation
     \ boundary before any further app callback, paint, or scheduler hop.
     _ASHELL-RUNNING @ 0= IF EXIT THEN
     \ 5. Work due now that no input announces, then the timer tick
-    _ASHELL-CHECK-SERVICE OR
+    _ASHELL-CHECK-SERVICE _ASHELL-WORKED+
+    _ASHELL-PH-SERVICE _ASHELL-STACKS
     _ASHELL-RUNNING @ 0= IF EXIT THEN
-    _ASHELL-CHECK-TICK OR
+    _ASHELL-CHECK-TICK _ASHELL-WORKED+
+    _ASHELL-PH-TICK _ASHELL-STACKS
     \ A tick may request close.  Treat that as another hard
     \ lifecycle boundary before paint or a scheduler hop.
     _ASHELL-RUNNING @ 0= IF EXIT THEN
@@ -1801,9 +2020,9 @@ VARIABLE _ASHELL-TD-IOR
     \    event, such as a scroll's further detents, the passes that take it
     \    come first, so the paint shows the event whole: a frame of the steps
     \    between would be overtaken before it could be shown.
-    _ASHELL-PAINT-DUE? OR
-    _ASHELL-TERM-HELD? IF EXIT THEN
-    _ASHELL-PAINT ;
+    _ASHELL-PAINT-DUE? _ASHELL-WORKED+
+    _ASHELL-TERM-HELD? 0= IF _ASHELL-PAINT THEN
+    _ASHELL-PH-PAINT _ASHELL-STACKS ;
 
 : _ASHELL-LOOP  ( -- )
     \ _ASHELL-RUNNING and _ASHELL-LAST-TICK already set by _ASHELL-SETUP
@@ -1813,21 +2032,22 @@ VARIABLE _ASHELL-TD-IOR
         _ASHELL-PASS
         _ASHELL-RUNNING @ IF
             \ 7. Sleep through passes that would do nothing.
-            _ASHELL-WORK-PENDING? OR 0= IF
+            _ASHELL-WORKED @ _ASHELL-WORK-PENDING? OR 0= IF
                 _ASHELL-NEXT-DEADLINE IDLE-UNTIL
             THEN
             \ 8. Cooperative yield.
             YIELD?
-        ELSE
-            DROP
         THEN
     REPEAT ;
 
 \ _ASHELL-LOOP-UNTIL-CLOSED ( -- )
 \   A normal ASHELL-QUIT is only a request.  CANCEL and DEFER both keep
 \   the app alive; DEFER remains distinct so an app can report pending
-\   work and issue ASHELL-QUIT again when that work completes.
+\   work and issue ASHELL-QUIT again when that work completes.  The stack
+\   checks keep one record across a close the app refuses, so the first
+\   pass after it covers the close's own callback.
 : _ASHELL-LOOP-UNTIL-CLOSED  ( -- )
+    _ASHELL-STACKS-ARM
     BEGIN
         _ASHELL-LOOP
         APP-CLOSE-R-QUIT ASHELL-REQUEST-CLOSE

@@ -305,3 +305,91 @@ def test_uidl_action_registration():
         '_UAR-D ASHELL-RUN',
         'S" OK" TYPE',
     ], expected='OK')
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  §10 — Stack Balance (app-shell.f section 11b)
+# ═══════════════════════════════════════════════════════════════════
+#
+# Each run here goes through ASHELL-RUN on KDOS, so the loop's passes, its
+# checks, KDOS's CATCH and THROW and the shell's teardown are the real ones.
+# A tick that dirties the screen gives the loop paints of its own after the
+# setup's first one, which no check covers.
+
+REPORT = (
+    ': T-REPORT  ." FAULTS=" ASHELL-STACK-FAULTS @ .'
+    '  ." PHASE=" ASHELL-STACK-PHASE TYPE'
+    '  ."  DATA=" ASHELL-STACK-DATA @ .  ." RETURN=" ASHELL-STACK-RETURN @ . ;'
+)
+
+
+def test_cells_the_paint_leaves_are_removed_and_said_in_a_notice():
+    """The first paint the loop runs leaves four cells.  The check after
+    the paint names it, removes the cells, says so in an error notice, and the
+    run goes on until the app quits; the caller's stack is as it was."""
+    check("stack-paint-leak", [
+        REPORT,
+        'VARIABLE _SL-TICKS  0 _SL-TICKS !  VARIABLE _SL-PAINTS  0 _SL-PAINTS !',
+        'CREATE _SL-SEEN 200 ALLOT  VARIABLE _SL-SEEN-U  0 _SL-SEEN-U !',
+        'VARIABLE _SL-SEVERITY  0 _SL-SEVERITY !',
+        ': _SL-PAINT  ( inst -- )  DROP 1 _SL-PAINTS +!  _SL-PAINTS @ 2 = IF 7 7 7 7 THEN ;',
+        ': _SL-TICK  ( inst -- )  DROP 1 _SL-TICKS +!  ASHELL-DIRTY!',
+        '    _SL-TICKS @ 2 = IF',
+        '        _ASHELL-TOAST-MSG 2@ DUP _SL-SEEN-U ! _SL-SEEN SWAP MOVE',
+        '        _ASHELL-TOAST-SEVERITY @ _SL-SEVERITY !',
+        '    THEN',
+        '    _SL-TICKS @ 3 = IF ASHELL-QUIT THEN ;',
+        'CREATE _SL-D APP-DESC ALLOT  _SL-D T-APP',
+        "' _SL-PAINT _SL-D APP.PAINT-XT !  ' _SL-TICK _SL-D APP.TICK-XT !",
+        '_SL-D ASHELL-RUN',
+        'T-REPORT ." DEPTH=" DEPTH . ." TICKS=" _SL-TICKS @ .',
+        '." SEVERITY=" _SL-SEVERITY @ .  ." NOTICE=" _SL-SEEN _SL-SEEN-U @ TYPE',
+    ], check_fn=lambda out: all(marker in out for marker in (
+        "FAULTS=1 PHASE=the paint DATA=4 RETURN=0 ", "DEPTH=0 ", "TICKS=3 ",
+        "SEVERITY=4 ",
+        "NOTICE=Stack check: the paint left 4 cells on the data stack,"
+        " and the shell removed them.")))
+
+
+def test_a_tick_that_takes_a_cell_closes_the_run_through_its_teardown():
+    """The tick drops a cell below its own input, which belonged to the
+    shell's caller.  The check after the tick reports it and closes the
+    shell: ASHELL-RUN tears it down and throws ASHELL-STACK-E-LOST, and the
+    caller's cells deeper than the one taken are intact."""
+    check("stack-tick-takes", [
+        REPORT,
+        ': _ST-TICK  ( inst -- )  2DROP ;',
+        'CREATE _ST-D APP-DESC ALLOT  _ST-D T-APP',
+        "' _ST-TICK _ST-D APP.TICK-XT !",
+        "11 22 33 _ST-D ' ASHELL-RUN CATCH",
+        '." CODE=" . ." DEPTH=" DEPTH . DROP DROP ." BOTTOM=" . .',
+        '." DESC=" ASHELL-DESC . ." LOST=" ASHELL-STACK-E-LOST . T-REPORT',
+    ], check_fn=lambda out: all(marker in out for marker in (
+        "CODE=-3212 ", "DEPTH=4 ", "BOTTOM=22 11 ", "DESC=0 ", "LOST=-3212 ",
+        "FAULTS=1 PHASE=the tick DATA=-1 RETURN=0")))
+
+
+def test_a_catch_that_unwinds_inside_a_phase_or_out_of_the_run_reports_nothing():
+    """A tick that catches its own THROW, after pushing cells the THROW
+    unwinds, leaves the stacks balanced; a tick whose THROW leaves the run
+    ends it with that code, through ASHELL-RUN's CATCH and teardown, which
+    is no stack fault; and a later balanced run starts its checks afresh."""
+    check("stack-catch", [
+        REPORT,
+        'VARIABLE _SC-TICKS  0 _SC-TICKS !',
+        ': _SC-THROWER  ( -- )  1 2 3 4 5 -77 THROW ;',
+        ': _SC-TICK  ( inst -- )  DROP 1 _SC-TICKS +!  ASHELL-DIRTY!',
+        "    ['] _SC-THROWER CATCH -77 <> IF ASHELL-QUIT THEN",
+        '    _SC-TICKS @ 3 = IF ASHELL-QUIT THEN ;',
+        'CREATE _SC-D APP-DESC ALLOT  _SC-D T-APP',
+        "' _SC-TICK _SC-D APP.TICK-XT !",
+        '_SC-D ASHELL-RUN  ." CAUGHT-TICKS=" _SC-TICKS @ .',
+        ': _SX-TICK  ( inst -- )  DROP 1 2 3 -99 THROW ;',
+        'CREATE _SX-D APP-DESC ALLOT  _SX-D T-APP',
+        "' _SX-TICK _SX-D APP.TICK-XT !",
+        "_SX-D ' ASHELL-RUN CATCH  .\" THROWN=\" . DROP",
+        '0 _SC-TICKS !  _SC-D ASHELL-RUN',
+        'T-REPORT ." DEPTH=" DEPTH . ." TICKS=" _SC-TICKS @ .',
+    ], check_fn=lambda out: all(marker in out for marker in (
+        "CAUGHT-TICKS=3 ", "THROWN=-99 ", "FAULTS=0 PHASE= DATA=0 RETURN=0 ",
+        "DEPTH=0 ", "TICKS=3")))

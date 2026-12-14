@@ -1,7 +1,7 @@
 # akashic/tui/app-shell.f — TUI Application Shell Runtime
 
 **Layer:** 7 (above term-init.f)  
-**Lines:** ~1,380
+**Lines:** ~2,130
 **Prefix:** `ASHELL-` (public), `_ASHELL-` (internal)  
 **Provider:** `akashic-tui-app-shell`  
 **Dependencies:** `app-desc.f`, [`cogs/term-init.f`](cogs/term-init.md), `keys.f`, `screen.f`, `region.f`, `draw.f`,
@@ -149,6 +149,28 @@ limit the supported Desk child UCTX scope above.
 | `APP-DESC` | `( -- 168 )` | Descriptor size constant. |
 | `APP-DESC-INIT` | `( desc -- )` | Zero-fill a descriptor. |
 
+### Stack Balance
+
+| Word | Stack | Description |
+|------|-------|-------------|
+| `ASHELL-STACK-FAULTS` | `( -- addr )` | How many of the loop's stack checks have found a difference since the machine started. |
+| `ASHELL-STACK-PHASE` | `( -- c-addr u )` | The phase the first difference followed, such as `the paint`; empty while there is none. `ASHELL-STACK-PHASE-A` and `ASHELL-STACK-PHASE-U` hold its address and length. |
+| `ASHELL-STACK-DATA` | `( -- addr )` | The first difference's change in data-stack cells: more than zero when the phase left cells, less when it took them. |
+| `ASHELL-STACK-RETURN` | `( -- addr )` | Its change in return-stack cells, counted the same way. |
+| `ASHELL-STACK-E-LOST` | `( -- -3212 )` | The code a run ends with when a phase took data-stack cells or moved the return stack. |
+
+### Codes
+
+The shell throws, or returns as a status, codes of its own range:
+
+| Code | Name | Meaning |
+|------|------|---------|
+| -3200 − *s* | — | A terminal owner's callback answered the screen backend status *s* (`SCB-S-*`), other than OK, during setup, service or close. |
+| -3209 | `ASHELL-CTX-E-AUTHORITY` | `ASHELL-CTX-FORGET`, `ASHELL-CTX-SWITCH` or `ASHELL-CTX-SAVE` met a context whose live ownership does not match the shell's record. |
+| -3210 | `ASHELL-TEARDOWN-E-STATE` | Teardown found no live instance or descriptor where a callback needs one, or found the shell quarantined without a recorded code. |
+| -3211 | `ASHELL-POST-E-NOMEM` | `ASHELL-POST`'s status when memory cannot hold the queue. |
+| -3212 | `ASHELL-STACK-E-LOST` | A stack check found that a phase took data-stack cells or moved the return stack ([Stack Balance](#stack-balance)). |
+
 ## Lifecycle Sequence
 
 ### ASHELL-RUN
@@ -167,6 +189,8 @@ ASHELL-RUN
   │     9. Mark dirty, initial paint + flush
   │
   ├── _ASHELL-LOOP-UNTIL-CLOSED (via CATCH)
+  │     The first check of the run records both stack pointers;
+  │     each pass checks them as it starts and after each phase
   │     BEGIN RUNNING WHILE
   │       1. KEY-POLL → resize / dispatch
   │       2. Hardware resize poll
@@ -504,6 +528,50 @@ or teardown clears the queue.  A quit from the tick callback likewise returns
 to negotiation before paint or `YIELD?`.  These stop checks make a pending
 close a hard callback boundary.
 
+## Stack Balance
+
+A pass of the loop must leave core 0's two stacks where it began, and so
+must each of its phases. Only the shell knows that a pass has this
+contract, so the shell checks it, in every build. The run's first check
+records the data-stack pointer (R14) and the return-stack pointer (R15).
+Each pass then compares both with that record as it starts, which covers
+the loop's own work between passes and a close the app refused, and again
+after each of its phases: the terminal service, input, the posted actions,
+the service, the tick and the paint. The checks read the pointers rather
+than `DEPTH`, which counts from core 0's foreground stack base and is wrong
+in any other context. The pass calls every check itself, so each one sees
+the return stack at the depth the record saw, and it keeps its flag of
+whether it worked in a variable rather than on the data stack, so the data
+stack too stands where the pass began at every check.
+
+A difference names its phase and its change in cells, and what the shell
+does depends on which stack moved and which way:
+
+| Difference | What the shell does |
+|------------|---------------------|
+| Cells left on the data stack | Puts the pointer back where the pass began, which removes them, and goes on. The first such difference in a run is said in an error notice, for example "Stack check: the paint left 411 cells on the data stack, and the shell removed them." |
+| Cells taken from the data stack | They belonged to the shell or its callers and are gone. The check throws `ASHELL-STACK-E-LOST` (-3212), and `ASHELL-RUN` runs its teardown and passes the code on. |
+| The return stack moved, either way | No word returns with cells left above its own return address, so a word set the pointer itself, or a `THROW` unwound to a frame that was gone. A check cannot rebuild the frame it is called from, so it closes the shell the same way. |
+
+A `CATCH` inside a phase restores both pointers before it returns, so a
+phase whose `THROW` it catches itself stays balanced. A `THROW` that leaves
+the pass reaches `ASHELL-RUN`'s own `CATCH`, which restores the stacks and
+tears the shell down; no check runs after it, and the next run records its
+stacks afresh.
+
+The report lasts until the machine restarts. `ASHELL-STACK-FAULTS` counts
+every check that found a difference, and `ASHELL-STACK-PHASE`,
+`ASHELL-STACK-DATA` and `ASHELL-STACK-RETURN` keep the first difference as
+its check found it.
+
+The checks have no switch. That is an exception to the rule that strict and
+diagnostic checks default off, as every-frame mode's do
+([check-mode.f](../../akashic/tui/check-mode.f)): these cost little, and a
+switch that is off by default would leave runs unguarded. A balanced check
+costs 26 simulator steps, and a pass's seven checks, with the flag it keeps
+in a variable, add about 215 steps to it (measured 2026-12-14), where the
+frame of one typed letter costs millions.
+
 ## Concurrency Guards
 
 When `GUARDED` is defined, bounded public operations use `WITH-GUARD`.
@@ -609,6 +677,9 @@ This works because the RUNNING flag is set *before* the init callback.
 | `_ASHELL-LAST-TICK` | 0 | `MS@` of last tick |
 | `_ASHELL-EV` | — | 24-byte key event buffer |
 | `_ASHELL-POST-Q` | — | The deferred action FIFO: 16 slots of the shell's own, or the heap block it grew into |
+| `_ASHELL-WORKED` | 0 | Whether the pass consumed input, ran a posted action, a service or a tick, or had a paint to do |
+| `_ASHELL-SP0` | 0 | The data-stack pointer the run's first check recorded, 0 until it has |
+| `_ASHELL-RP0` | 0 | The return-stack pointer it recorded |
 
 | `_ASHELL-TOAST-MSG` | 0 0 | The notice's owned text, addr + len (2 cells) |
 | `_ASHELL-TOAST-EXPIRY` | 0 | The notice's `MS@` deadline |
