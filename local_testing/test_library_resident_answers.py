@@ -13,11 +13,12 @@ lens open (capabilities.f, resident.f).
 
 The suite checks library.status through the resident; a document created
 into the collection with a lineage citing a capture's exact version: the
-collection holds it at its next revision, library.document.query on the
-collection lists it among the collection's managed documents, and the
-document records one derived-from fact; the
-same invocation again changes nothing; a create naming no collection
-joins none; each refusal changes nothing: a collection Library does not
+collection holds it at its next revision, the receipt gives that revision
+and the collection's request seal under the keys a collection-scoped read
+takes, library.document.query on the collection lists it among the
+collection's managed documents, and the document records one derived-from
+fact; the same invocation again changes nothing; a create naming no
+collection joins none, and its receipt gives no collection state; each refusal changes nothing: a collection Library does not
 hold, a lineage entry whose digest or revision is not a version Library
 holds, a document Library does not hold, and one version named twice;
 library.collection.open, which only a lens can show, is refused by the
@@ -115,6 +116,14 @@ VARIABLE LN  VARIABLE LI  VARIABLE LD
 \ The created document the answer names, as DOC-ID.
 CREATE ENT-REF-RAW RREF-SIZE 7 + ALLOT  ENT-REF-RAW 7 + -8 AND CONSTANT ENT-REF
 : R-DOC  ( -- ) S" resource" R-FIELD ENT-REF IRES-RREF@ DROP ENT-REF RREF.ID DOC-ID RID-COPY ;
+\ The collection state the answer gives: its revision, 0 for none, and
+\ whether its digest is the request seal of the collection in COL.
+: R-COLL.  ( -- )
+    S" collection_domain_revision" R-FIELD ?DUP IF CV-DATA@ ELSE 0 THEN .
+    S" request_digest" R-FIELD ?DUP IF
+        COL LIBPAC.REQUEST-SEAL HEXB SHA3-256->HEX DROP
+        DUP CV-DATA@ SWAP CV-LEN@ HEXB SHA3-256-HEX-LEN STR-STR=
+    ELSE 0 THEN . CR ;
 """
 
 SUITE = NativeForth(("tui/applets/library/realize.f", "tui/applets/library/library.f"),
@@ -163,6 +172,7 @@ def test_a_document_goes_into_the_collection_with_its_lineage(forth):
         ': T-MAKE  S" Kepler summary" S" Orbits are ellipses." 6 A-DOC A-INTO 1 L-BEGIN 0 0 L-ITEM ; '
         f"2 T-INVOKE T-MAKE LIBRARY-CAP-DOCUMENT-CREATE T-CALL {status('OK')} = . CR",
         "T-COLL.",
+        "R-COLL.",
         "R-DOC T-READ . ENT LIBE.LINEAGE-N @ . ENT LIBE.TITLE ENT LIBE.TITLE-U @ TYPE CR",
         "T-COLL DROP A-QUERY LIBRARY-CAP-DOCUMENT-QUERY T-CALL . Q-TITLES.",
         # The same invocation again changes nothing.
@@ -177,12 +187,15 @@ def test_a_document_goes_into_the_collection_with_its_lineage(forth):
     # One more member at the next revision; the create and the addition
     # each advanced the logical generation.
     assert rows[3].split() == ["0", "3", "2", str(generation + 2)]
-    assert rows[4] == "0 1 Kepler summary"
+    # The receipt gives the collection's revision after the addition and
+    # its request seal, the exact state a read of it takes next.
+    assert rows[4] == "2 -1"
+    assert rows[5] == "0 1 Kepler summary"
     # The query lists the collection's managed documents, so the new one
     # and not the captures.
-    assert rows[5] == "0 1 Kepler summary"
-    assert rows[6] == "-1"
-    assert rows[7] == rows[3]
+    assert rows[6] == "0 1 Kepler summary"
+    assert rows[7] == "-1"
+    assert rows[8] == rows[3]
 
 
 def test_a_create_naming_no_collection_joins_none(forth):
@@ -191,10 +204,12 @@ def test_a_create_naming_no_collection_joins_none(forth):
         ': T-LOOSE  S" Loose note" S" Not in a collection." 4 A-DOC ; '
         f"3 T-INVOKE T-LOOSE LIBRARY-CAP-DOCUMENT-CREATE T-CALL {status('OK')} = . CR",
         "T-COLL.",
+        "R-COLL.",
     ])
     members, revision, generation = (int(n) for n in rows[0].split()[1:])
     assert rows[1] == "-1"
     assert rows[2].split() == ["0", str(members), str(revision), str(generation + 1)]
+    assert rows[3] == "0 0"
 
 
 def _capture(path: bytes) -> list[int]:

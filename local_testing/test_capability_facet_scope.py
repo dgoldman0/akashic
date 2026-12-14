@@ -14,7 +14,13 @@ empty list or one element outside); which keys the scope fills; and that
 filling writes the collection, its exact state and the items, so that the
 filled arguments are allowed.  A third facet narrows an operation whose
 input is a map holding a file's locator under resource, as File Explorer's
-fexplorer.file.text takes it, to one place.
+fexplorer.file.text takes it, to one place.  A fourth holds a change whose
+collection term carries no state, beside a list and a peek whose terms carry
+the collection's exact state: once the change commits, the state its result
+gives becomes the view of the resource it named in every term carrying that
+resource's state (CFACET-STATE-ADVANCE), and the list's fill and check follow
+it; a result without each key, a revision below 1, a result that is not a map
+or a change naming a resource bound by identity alone moves nothing.
 """
 
 from __future__ import annotations
@@ -232,3 +238,72 @@ def test_a_place_term_narrows_a_files_locator_in_a_map(forth):
     assert rows[0] == [-1]
     assert rows[1] == [-1, -1, 0, 0]
     assert rows[2] == [0]
+
+
+def test_a_committed_change_moves_the_view_of_the_resource_it_named(forth):
+    rows = numbers(forth, [
+        "CREATE W3-RAW CFSW-SIZE 7 + ALLOT  W3-RAW 7 + -8 AND CONSTANT W3",
+        "VARIABLE AT3  VARIABLE U3  VARIABLE AT4  VARIABLE U4  VARIABLE AT5  VARIABLE U5  VARIABLE G",
+        # The change's collection, C or I1, carries no state; the list's
+        # carries C's, and the peek's that of C and I1.
+        ": T-W3  W3 CFSW-INIT W3 CFSW-SPAN-BEGIN K-COL 0 0 0 0 W3 CFSW-TERM-BEGIN",
+        "    LC S\" Corpus\" W3 CFSW-RESOURCE+ L1 S\" One\" W3 CFSW-RESOURCE+ W3 CFSW-SPAN-END U3 ! AT3 !",
+        "    W3 CFSW-SPAN-BEGIN K-COL K-REV K-DIG W3 CFSW-TERM-BEGIN",
+        "    LC S\" Corpus\" W3 CFSW-RESOURCE+ W3 CFSW-SPAN-END U4 ! AT4 !",
+        "    W3 CFSW-SPAN-BEGIN K-COL K-REV K-DIG W3 CFSW-TERM-BEGIN",
+        "    LC S\" Corpus\" W3 CFSW-RESOURCE+ L1 S\" One\" W3 CFSW-RESOURCE+ W3 CFSW-SPAN-END U5 ! AT5 ! ;",
+        "T-W3",
+        "3 W3 CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW G !",
+        "3 W3 CFSW-BYTES NIP G @ CFACET-SCOPED-INIT",
+        "G @ CFACET.ID 32 6 FILL  G @ CFACET.PRACTICE-ID 32 2 FILL",
+        "1 G @ CFACET.EPOCH !  1 G @ CFACET.CONTEXT-ID !  1 G @ CFACET.CONTEXT-GEN !",
+        "1 G @ CFACET.REVISION !  W3 CFSW-BYTES G @ CFACET-SCOPE SWAP MOVE",
+        ": G-ADD  ( effects id-a id-u at u -- ) 2>R 2>R >R 1 1 R> "
+        "CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR 64 2R> G @ CFACET-ADD THROW",
+        "    2R> G @ CFACET.COUNT @ 1- G @ CFACET-NTH TUCK CFENTRY.SCOPE-U ! CFENTRY.SCOPE-AT ! ;",
+        "CAP-E-MUTATE S\" test.make\" AT3 @ U3 @ G-ADD",
+        "CAP-E-OBSERVE S\" test.list\" AT4 @ U4 @ G-ADD",
+        "CAP-E-OBSERVE S\" test.peek\" AT5 @ U5 @ G-ADD",
+        # The value VI of entry EI's term: its revision and first digest byte.
+        ": G-V  ( ei vi -- value ) >R G @ CFACET-NTH G @ CFENTRY-SCOPE DROP _CFS-T-VALUES "
+        "R> 0 ?DO _CFS-V-NEXT LOOP ;",
+        ": G-V.  ( ei vi -- ) G-V DUP _CFS-V-REVISION@ . _CFS-DIGEST C@ . ;",
+        # The change's arguments name the collection by reference; its
+        # result gives a revision and a digest, or a revision alone.
+        ": G-ARGS  ( byte -- ) A CV-FREE 1 A CV-MAP! THROW K-COL 0 A CV-MAP-SLOT! THROW A-REF ;",
+        "CREATE GR-RAW CV-SIZE 7 + ALLOT  GR-RAW 7 + -8 AND CONSTANT GR  GR CV-INIT",
+        ": G-RESULT  ( rev byte -- ) GR CV-FREE 2 GR CV-MAP! THROW K-DIG 1 GR CV-MAP-SLOT! THROW "
+        "A-HEX K-REV 0 GR CV-MAP-SLOT! THROW CV-INT! ;",
+        ": G-REV-ONLY  ( rev -- ) GR CV-FREE 1 GR CV-MAP! THROW K-REV 0 GR CV-MAP-SLOT! THROW CV-INT! ;",
+        ": G-ADV  ( -- n ) A GR 0 G @ CFACET-NTH G @ CFACET-STATE-ADVANCE ;",
+        ": GL?  ( -- flag ) A S-MAP 1 G @ CFACET-NTH G @ CFENTRY-SCOPE-ALLOWS? ;",
+        "G @ CFACET-VALID? . 1 0 G-V. 2 0 G-V. 2 1 G-V. G @ CFACET.REVISION @ . CR",
+        # The change named C: the list's and the peek's view of it move.
+        "3 G-ARGS 8 172 G-RESULT G-ADV . 1 0 G-V. 2 0 G-V. 2 1 G-V. G @ CFACET.REVISION @ . "
+        "G @ CFACET-VALID? . CR",
+        # The same state again moves nothing.
+        "3 G-ARGS 8 172 G-RESULT G-ADV . G @ CFACET.REVISION @ . CR",
+        # A result without the digest, or with a revision below 1.
+        "3 G-ARGS 9 G-REV-ONLY G-ADV . 1 0 G-V. CR",
+        "3 G-ARGS 0 173 G-RESULT G-ADV . 1 0 G-V. CR",
+        # A result that is not a map.
+        ": G-TEXT  GR CV-FREE GR CV-INIT S\" done\" GR CV-STRING! THROW ; G-TEXT",
+        "3 G-ARGS G-ADV . 1 0 G-V. CR",
+        # A change naming I1, bound by its identity alone.
+        "4 G-ARGS 9 173 G-RESULT G-ADV . 1 0 G-V. 2 1 G-V. CR",
+        # The list's fill and check follow the moved view.
+        "A CV-FREE 0 A CV-MAP! THROW A S-MAP 1 G @ CFACET-NTH G @ CFENTRY-SCOPE-FILL . "
+        "K-REV A CV-MAP-FIND CV-DATA@ . GL? . CR",
+        "3 8 172 4 5 A-READ GL? . 3 7 171 4 5 A-READ GL? . CR",
+    ])
+    assert rows == [
+        [-1, 7, 171, 7, 171, 0, 0, 1],
+        [2, 8, 172, 8, 172, 0, 0, 2, -1],
+        [0, 2],
+        [0, 8, 172],
+        [0, 8, 172],
+        [0, 8, 172],
+        [0, 8, 172, 0, 0],
+        [0, 8, -1],
+        [-1, 0],
+    ]

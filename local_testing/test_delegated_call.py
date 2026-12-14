@@ -18,8 +18,12 @@ its bound is suppressed to null; that a call outside the facet, a call while
 one is in flight and a call without an invocation are refused with the call
 left idle and the budget whole; that an approved change still needs a
 Mandate that may commit; that the facet admits the new flag only on a change
-that commits after review and is neither destructive nor external; and that
-freeing the call gives the run back.  Every fixture is synthetic.
+that commits after review and is neither destructive nor external; that
+freeing the call gives the run back; and, in a second run, that a run's own
+committed change moves its view of the collection it named to the state the
+owner's result gives, so its listing after it is filled with that state,
+while a change by anyone else leaves the view stale and the listing
+refused.  Every fixture is synthetic.
 """
 
 from __future__ import annotations
@@ -36,6 +40,8 @@ PRELUDE = r"""
 \ revision, its digest and a query.
 CREATE S-STR CS-SIZE ALLOT  CREATE S-RES CS-SIZE ALLOT  CREATE S-INT CS-SIZE ALLOT
 CREATE S-MAP CS-SIZE ALLOT  CREATE S-FIELDS 4 CS-FIELD-SIZE * ALLOT
+CREATE S-MAKE CS-SIZE ALLOT  CREATE S-MAKE-FIELDS 2 CS-FIELD-SIZE * ALLOT
+CREATE S-STATE CS-SIZE ALLOT
 : K-COL  ( -- a u ) S" collection" ;
 : K-REV  ( -- a u ) S" revision" ;
 : K-DIG  ( -- a u ) S" digest" ;
@@ -48,7 +54,15 @@ CREATE S-MAP CS-SIZE ALLOT  CREATE S-FIELDS 4 CS-FIELD-SIZE * ALLOT
     S-RES CS-INIT CV-T-RESOURCE S-RES CS-ALLOW! IRES-VFS-URI-MAX S-RES CS-MAX-LEN!
     S-INT CS-INIT CV-T-INT S-INT CS-ALLOW!
     K-COL S-RES 0 F! K-REV S-INT 1 F! K-DIG S-STR 2 F! K-QUERY S-STR 3 F!
-    S-MAP CS-INIT CV-T-MAP S-MAP CS-ALLOW! S-FIELDS S-MAP CS.FIELDS ! 4 S-MAP CS.FIELD-N ! ;
+    S-MAP CS-INIT CV-T-MAP S-MAP CS-ALLOW! S-FIELDS S-MAP CS.FIELDS ! 4 S-MAP CS.FIELD-N !
+    \ A make's input: a collection and a note.
+    S-FIELDS S-MAKE-FIELDS 2 CS-FIELD-SIZE * MOVE
+    S-MAKE-FIELDS CS-FIELD-SIZE + S-FIELDS CS-FIELD-SIZE 3 * + SWAP CS-FIELD-SIZE MOVE
+    S-MAKE CS-INIT CV-T-MAP S-MAKE CS-ALLOW! S-MAKE-FIELDS S-MAKE CS.FIELDS !
+    2 S-MAKE CS.FIELD-N !
+    \ A make's result: the collection's revision and digest.
+    S-STATE CS-INIT CV-T-MAP S-STATE CS-ALLOW! S-FIELDS CS-FIELD-SIZE + S-STATE CS.FIELDS !
+    2 S-STATE CS.FIELD-N ! ;
 SCHEMAS
 \ The owner: what its handler was last given, as JSON, and how often.
 VARIABLE HITS  CREATE SEEN 0 , 0 ,  VARIABLE SEEN-U
@@ -57,12 +71,32 @@ VARIABLE HITS  CREATE SEEN 0 , 0 ,  VARIABLE SEEN-U
     DUP CBR.ARGS SEEN IVJSON-ENCODE-GROWN IF DROP DROP CBUS-S-FAILED EXIT THEN SEEN-U !
     S" done" ROT CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
 : SEEN.  ( -- ) SEEN @ SEEN-U @ TYPE CR ;
-CREATE OC COMP-DESC ALLOT  CREATE OC-CAPS CAP-DESC 6 * ALLOT
+\ The Corpus's revision at its owner, which a make moves on and a list
+\ checks.  A make answers the Corpus's new exact state, under the keys a
+\ list takes, as Library's create into a collection does.
+VARIABLE CORPUS-REV  7 CORPUS-REV !
+VARIABLE MK-REQ
+CREATE MK-DIGEST 32 ALLOT  MK-DIGEST 32 171 FILL
+: MAKE-HANDLER  ( request instance -- status )
+    DROP MK-REQ ! 1 CORPUS-REV +!
+    2 MK-REQ @ CBR.RESULT CV-MAP! IF CBUS-S-FAILED EXIT THEN
+    K-REV 0 MK-REQ @ CBR.RESULT CV-MAP-SLOT! IF DROP CBUS-S-FAILED EXIT THEN
+    CORPUS-REV @ SWAP CV-INT!
+    K-DIG 1 MK-REQ @ CBR.RESULT CV-MAP-SLOT! IF DROP CBUS-S-FAILED EXIT THEN
+    >R MK-DIGEST _CFM-HEX! _CFM-HEX 64 R> CV-STRING! IF CBUS-S-FAILED EXIT THEN
+    CBUS-S-OK ;
+: LIST-HANDLER  ( request instance -- status )
+    DROP MK-REQ !
+    K-REV MK-REQ @ CBR.ARGS CV-MAP-FIND ?DUP 0= IF CBUS-S-INVALID EXIT THEN
+    CV-DATA@ CORPUS-REV @ <> IF CBUS-S-STALE-REVISION EXIT THEN
+    S" listed" MK-REQ @ CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
+CREATE OC COMP-DESC ALLOT  CREATE OC-CAPS CAP-DESC 8 * ALLOT
 VARIABLE REG  VARIABLE INST
 : OCAP  ( i -- cap ) CAP-DESC * OC-CAPS + ;
 : READ-CAP  ( -- cap ) 0 OCAP ;   : SAVE-CAP  ( -- cap ) 1 OCAP ;
 : NOTE-CAP  ( -- cap ) 2 OCAP ;   : FIND-CAP  ( -- cap ) 3 OCAP ;
 : PEEK-CAP  ( -- cap ) 4 OCAP ;   : DROP-CAP  ( -- cap ) 5 OCAP ;
+: MAKE-CAP  ( -- cap ) 6 OCAP ;   : LIST-CAP  ( -- cap ) 7 OCAP ;
 : OCAP!  ( id-a id-u schema effects kind i -- )
     OCAP DUP CAP-DESC-INIT >R R@ CAP.KIND ! R@ CAP.EFFECTS ! R@ CAP.IN-SCHEMA !
     R@ CAP.ID-U ! R@ CAP.ID-A !  S" Test." R@ CAP.DESC-U ! R@ CAP.DESC-A !
@@ -74,9 +108,13 @@ VARIABLE REG  VARIABLE INST
     S" test.owner.find" S-MAP CAP-E-OBSERVE CAP-K-RESOURCE 3 OCAP!
     S" test.owner.peek" S-STR CAP-E-OBSERVE CAP-K-RESOURCE 4 OCAP!
     S" test.owner.drop" S-STR CAP-E-MUTATE CAP-K-COMMAND 5 OCAP!
+    S" test.owner.make" S-MAKE CAP-E-MUTATE CAP-K-COMMAND 6 OCAP!
+    ['] MAKE-HANDLER MAKE-CAP CAP.HANDLER-XT !  S-STATE MAKE-CAP CAP.OUT-SCHEMA !
+    S" test.owner.list" S-MAP CAP-E-OBSERVE CAP-K-RESOURCE 7 OCAP!
+    ['] LIST-HANDLER LIST-CAP CAP.HANDLER-XT !
     OC COMP-DESC-INIT S" org.akashic.test.owner" OC COMP.ID-U ! OC COMP.ID-A !
     S" 1.0.0" OC COMP.VERSION-U ! OC COMP.VERSION-A !
-    0 OCAP OC COMP.CAPS-A ! 6 OC COMP.CAPS-N !
+    0 OCAP OC COMP.CAPS-A ! 8 OC COMP.CAPS-N !
     CREG-NEW THROW REG !  OC REG @ CREG-TYPE+ THROW
     OC CINST-NEW THROW DUP INST ! REG @ CREG-INST+ THROW ;
 OWNER
@@ -161,6 +199,52 @@ CREATE ID 32 ALLOT
 : E-FIND  ( -- entry )
     INST @ CINST.ID @ INST @ CINST.GENERATION @ FIND-CAP RUN @ MRUN.FACET CFACET-CAP-FIND ;
 VARIABLE RS
+\ A second run, whose facet holds a make within an approved permission,
+\ narrowed by its collection to the Corpus with no state keys, and a
+\ list narrowed to the Corpus with the keys of its exact state; with a
+\ call record of its own.
+CREATE W3-RAW CFSW-SIZE 7 + ALLOT  W3-RAW 7 + -8 AND CONSTANT W3
+VARIABLE MAT  VARIABLE MU  VARIABLE LAT  VARIABLE LU  VARIABLE CHILD3
+CREATE MD3-RAW MAND-SIZE 7 + ALLOT  MD3-RAW 7 + -8 AND CONSTANT MD3
+W3 CFSW-INIT
+W3 CFSW-SPAN-BEGIN K-COL 0 0 0 0 W3 CFSW-TERM-BEGIN LC S" Corpus" W3 CFSW-RESOURCE+
+W3 CFSW-SPAN-END MU ! MAT !
+W3 CFSW-SPAN-BEGIN K-COL K-REV K-DIG W3 CFSW-TERM-BEGIN LC S" Corpus" W3 CFSW-RESOURCE+
+W3 CFSW-SPAN-END LU ! LAT !
+: FACET3  ( -- )
+    2 W3 CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW FC !
+    2 W3 CFSW-BYTES NIP FC @ CFACET-SCOPED-INIT
+    W3 CFSW-BYTES FC @ CFACET-SCOPE SWAP MOVE
+    FC @ CFACET.ID 32 23 FILL  HD PHEAD.ID FC @ CFACET.PRACTICE-ID RID-COPY
+    ROOT @ CTX.EPOCH @ FC @ CFACET.EPOCH !  1 FC @ CFACET.REVISION !
+    CHILD3 @ CTX.ID @ FC @ CFACET.CONTEXT-ID !  CHILD3 @ CTX.GENERATION @ FC @ CFACET.CONTEXT-GEN !
+    MAKE-CAP CAP-E-MUTATE FL-APPROVED 1024 ENTRY+
+    MAT @ 0 FC @ CFACET-NTH CFENTRY.SCOPE-AT !  MU @ 0 FC @ CFACET-NTH CFENTRY.SCOPE-U !
+    LIST-CAP CAP-E-OBSERVE FL-OBSERVE 1024 ENTRY+
+    LAT @ 1 FC @ CFACET-NTH CFENTRY.SCOPE-AT !  LU @ 1 FC @ CFACET-NTH CFENTRY.SCOPE-U ! ;
+: RUN3-OF  ( -- run )
+    ROOT @ CTX-CHILD-NEW THROW DUP CHILD3 ! CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
+    FACET3
+    MD3 MAND-INIT MD3 MAND.ID 32 24 FILL  HD PHEAD.ID MD3 MAND.PRACTICE-ID RID-COPY
+    FC @ CFACET.ID MD3 MAND.INPUT-FACET-ID RID-COPY
+    FC @ CFACET.ID MD3 MAND.DISCLOSURE-FACET-ID RID-COPY
+    ROOT @ CTX.EPOCH @ MD3 MAND.ACTIVATION-EPOCH !  CPRINC-AGENT MD3 MAND.PRINCIPAL !
+    CHILD3 @ CTX.ID @ MD3 MAND.CONTEXT-ID !  CHILD3 @ CTX.GENERATION @ MD3 MAND.CONTEXT-GENERATION !
+    CAP-E-OBSERVE CAP-E-MUTATE OR MD3 MAND.EFFECTS !  MAND-D-COMMIT MD3 MAND.DISPOSITION !
+    600000 MD3 MAND.TIME-BUDGET-MS !  16 MD3 MAND.TOOL-BUDGET !  4096 MD3 MAND.DISCLOSURE-BUDGET !
+    HD CHILD3 @ MD3 FC @ MRUN-NEW THROW  FC @ FREE ;
+VARIABLE RUN3  RUN3-OF RUN3 !
+CREATE CALL3-RAW DCALL-SIZE 7 + ALLOT  CALL3-RAW 7 + -8 AND CONSTANT CALL3
+BUS @ 0 CALL3 DCALL-INIT  RUN3 @ CALL3 DCALL-MANDATE! THROW
+: GO3  ( cap run-id byte -- status )
+    ID 32 ROT FILL >R >R INST @ R> A R> ID CALL3 DCALL-CALL ;
+: STATUS3@  ( -- status ) CALL3 DCALL.REQUEST @ CBR.STATUS @ ;
+: CLEAR3.  ( -- ) CALL3 DCALL-CLEAR . ;
+\ The revision of the Corpus in the list's view, and the run's facet revision.
+: LV.  ( -- )
+    INST @ CINST.ID @ INST @ CINST.GENERATION @ LIST-CAP RUN3 @ MRUN.FACET CFACET-CAP-FIND
+    RUN3 @ MRUN.FACET CFENTRY-SCOPE DROP _CFS-T-VALUES _CFS-V-REVISION@ .
+    RUN3 @ MRUN.FACET CFACET.REVISION @ . ;
 """
 
 SUITE = NativeForth(("interop/delegated-call.f",),
@@ -316,3 +400,25 @@ def test_freeing_the_call_gives_the_run_back(forth):
         "CALL DCALL.REQUEST @ . CR",
     ])
     assert rows[0] == [2, 1, 0, 0]
+
+
+def test_a_runs_own_change_moves_its_view_and_another_does_not(forth):
+    rows = numbers(forth, [
+        # The list reads the Corpus at the run's frozen view, revision 7.
+        'S" all" A-QUERY LIST-CAP 20 30 GO3 . PUMP STATUS3@ . LV. CLEAR3. CR',
+        # The run's own make commits, and the state its result gives moves
+        # the run's view of the Corpus.
+        'S" note" A-QUERY MAKE-CAP 21 31 GO3 . PUMP STATUS3@ . CORPUS-REV @ . LV. CLEAR3. CR',
+        # The list after it is filled with the state the make produced.
+        'S" all" A-QUERY LIST-CAP 22 32 GO3 . PUMP STATUS3@ . CLEAR3. CR',
+        # Someone else changes the Corpus: the view stays, and the list is
+        # refused as stale.
+        '1 CORPUS-REV +! S" all" A-QUERY LIST-CAP 23 33 GO3 . PUMP '
+        "STATUS3@ CBUS-S-STALE-REVISION = . LV. CLEAR3. CR",
+    ])
+    assert rows == [
+        [0, 0, 7, 1, 0],
+        [0, 0, 8, 8, 2, 0],
+        [0, 0, 0],
+        [0, -1, 8, 2, 0],
+    ]

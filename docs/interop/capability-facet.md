@@ -142,10 +142,37 @@ operands when the tool is called, before the arguments are sealed for
 review, and the run's grant checks them with `CFENTRY-SCOPE-ALLOWS?`
 ([provider.md](../tui/applets/agent/provider.md)).
 A facet's scope is frozen with it: a binding's resource that changes after
-the run starts is read at the state the run sealed. Desk's broker compiles
-a scheduled run's facet from its permission alone, with entries for its one
-document and no scope, and Streams' Rabbit profiles compile facets of their
-own, also without scopes.
+the run starts is read at the state the run sealed, unless the run's own
+change moved it (below). Desk's broker compiles a scheduled Agent run's
+facet from its permission alone, with entries for its one document and no
+scope, and a script's run and watches through Desk's own compile, with the
+scopes of the rows the script holds; Streams' Rabbit profiles compile
+facets of their own, without scopes.
+
+## A run's own writes
+
+When a change the run itself made commits, the owner's result may give the
+new exact state of the bound resource the change named, under the keys a
+term carrying that resource's state takes: Library's create into a
+collection answers the collection's `collection_domain_revision` and
+`request_digest` once the document has joined it
+([library.md](../tui/applets/library/library.md#public-capability-surface)).
+`CFACET-STATE-ADVANCE ( args result entry facet -- n )` moves the facet's
+view there. For each term of the change's entry whose operand in `args`
+names one bound resource, every term of the facet that carries that
+resource's exact state takes the revision and digest `result` gives under
+its own keys, where the view held an exact state and `result` gives every
+key the term names; a digest is 64 lowercase hexadecimal digits or its 32
+bytes. It answers how many values moved, and the facet's revision counts
+each advance that moved one. A resource bound by its identity alone stays
+so, and a change that names a resource no term carries, or a result that
+is not a map, moves nothing. The shared call path makes the advance once a
+run's change has committed ([delegated-call.md](delegated-call.md#the-call)),
+so the run reads its own writes; a change by anyone else still leaves the
+view stale, and the owner refuses it. The state the change produced holds
+whatever the resource took before it, from the run or from outside: the
+owner applied the change to the resource as it then was, and its result
+names that state exactly.
 
 ## Qualification
 
@@ -155,5 +182,10 @@ lists and exact state, and the fill. `test_run_authority.py` checks the
 sizes, `test_agent_run_grant.py` the grant's check, `test_agent_tool_scope.py`
 the gateway's reduced tools and fill through both remote providers,
 `test_delegated_call.py` the read schema and the fill for a caller of its
-own and the flags that go with `CFENTRY-F-APPROVED`, and
-`test_desk_scoped_authority.py` Desk's compile of a Practice's scopes.
+own, the flags that go with `CFENTRY-F-APPROVED` and a run that reads its
+own writes, and `test_desk_scoped_authority.py` Desk's compile of a
+Practice's scopes. A fourth facet in `test_capability_facet_scope.py` moves
+the view of the resource a committed change named: in every term carrying
+its state, with the list's fill and check following it, and not for a
+result without each key, a revision below 1, a result that is not a map or
+a resource bound by its identity alone.

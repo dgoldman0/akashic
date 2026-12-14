@@ -1186,9 +1186,11 @@ VARIABLE _LC1-canonical-expected
     \ lineage, which it may leave out.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.IN-SCHEMA @
         CS.FIELD-N @ 6 = _LC1-assert
+    \ The receipt's five fields, then the collection's revision and
+    \ request seal, which a create into a collection gives.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.OUT-SCHEMA @
-        CS.FIELD-N @ 5 = _LC1-assert
-    LIBRARY-CAP-DOCUMENT-CREATE CAP.MAX-RESULT @ 357 = _LC1-assert
+        CS.FIELD-N @ 7 = _LC1-assert
+    LIBRARY-CAP-DOCUMENT-CREATE CAP.MAX-RESULT @ 490 = _LC1-assert
 
     LIBRARY-CAP-COLLECTION-CREATE CAP-DESC-VALID? _LC1-assert
     S" library.collection.create" LIBRARY-CAP-COLLECTION-CREATE CAP.ID-A @

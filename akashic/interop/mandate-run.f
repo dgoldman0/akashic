@@ -1,14 +1,16 @@
 \ =====================================================================
 \  mandate-run.f - A delegated run's frozen Mandate, facet and budgets
 \ =====================================================================
-\  A Mandate run (MRUN) owns immutable copies of one Mandate and its
-\  exact input/disclosure facet for a run that makes delegated requests,
-\  such as an Agent run.  It owns the run's budget counters, but no
-\  capability authority: each operation still needs a sealed one-use
-\  grant that the target owner consumes (run-grant.f).  The facet comes
-\  last and the record is allocated for it, so a run takes the room its
-\  own facet needs.  MRUN-FROM-AUTHORITY makes a run from what an
-\  authority service (run-authority.f) compiles.
+\  A Mandate run (MRUN) owns copies of one Mandate and its exact
+\  input/disclosure facet for a run that makes delegated requests, such
+\  as an Agent run.  Neither changes, but for the facet's view of a bound
+\  resource, which moves only to the exact state the run's own committed
+\  change produced (MRUN-STATE-ADVANCE).  It owns the run's budget
+\  counters, but no capability authority: each operation still needs a
+\  sealed one-use grant that the target owner consumes (run-grant.f).
+\  The facet comes last and the record is allocated for it, so a run
+\  takes the room its own facet needs.  MRUN-FROM-AUTHORITY makes a run
+\  from what an authority service (run-authority.f) compiles.
 \
 \  A run owns its child Context and frees it with the record, unless the
 \  Context is lent (MRUN-LENT!): then the record gives it back through
@@ -282,14 +284,29 @@ VARIABLE _MRO-RUN
             0
         THEN ;
 
+\ Moves the run's view of the bound resource its committed change ENTRY,
+\ made with ARGS, named to the state RESULT gives (CFACET-STATE-ADVANCE).
+: _MRUN-STATE-ADVANCE  ( args result entry run -- n )
+    DUP MRUN-ACTIVE? 0= IF 2DROP 2DROP 0 EXIT THEN
+    MRUN.FACET CFACET-STATE-ADVANCE ;
+
 ' MRUN-ACTIVE? CONSTANT _mrun-active-xt
 ' MRUN-OP? CONSTANT _mrun-op-xt
+' _MRUN-STATE-ADVANCE CONSTANT _mrun-state-advance-xt
 
 : MRUN-ACTIVE?  ( run -- flag )
     _mrun-active-xt _mrun-accounting-guard WITH-GUARD ;
 
 : MRUN-OP?  ( target-id target-generation cap required-flags run -- entry | 0 )
     _mrun-op-xt _mrun-accounting-guard WITH-GUARD ;
+
+\ MRUN-STATE-ADVANCE ( args result entry run -- n )
+\   After the run's own change ENTRY, made with ARGS, committed with
+\   RESULT, moves the run's view of the bound resource the change named to
+\   the exact state RESULT gives, under the run's accounting boundary.
+\   How many values of its facet moved.
+: MRUN-STATE-ADVANCE  ( args result entry run -- n )
+    _mrun-state-advance-xt _mrun-accounting-guard WITH-GUARD ;
 
 \ Tool-count and disclosure-count changes share one transaction boundary.
 \ A run may be referenced by more than one call, so per-call locking is not

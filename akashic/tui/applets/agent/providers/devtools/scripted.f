@@ -17,9 +17,11 @@
 \  with the schema the turn shows the tool with, as a real provider reads
 \  a model's input; an input the schema refuses is said so, and a tool the
 \  turn does not offer is asked for with the text as given, which the
-\  gateway refuses.  A prompt that begins "tools" is told the names of
-\  the tools the turn offers.  Otherwise a
-\  prompt naming a "source" or a "task" asks for a tool, one naming an
+\  gateway refuses.  A call followed by " then call NAME INPUT" asks for
+\  that next tool once the first one's result comes back, in the same
+\  run, and so on along the prompt.  A prompt that begins "tools" is told
+\  the names of the tools the turn offers.  Otherwise a prompt naming a
+\  "source" or a "task" asks for a tool, one naming an
 \  "approval" asks for an approval, and one naming "linger" keeps the run
 \  open, saying nothing more, until it is cancelled.  Any other prompt
 \  completes.  An approval asked by a prompt that also names "long" gives
@@ -66,7 +68,10 @@ _SP-LEAD 80 + CONSTANT _SP-GATEWAY
 \ A named call's input, read with the tool's schema.
 _SP-GATEWAY 8 + CONSTANT _SP-ARGS
 _SP-ARGS CV-SIZE + CONSTANT _SP-EVENT
-_SP-EVENT AGENT-EVENT-SIZE + CONSTANT SCRIPTED-PROVIDER-CONTEXT-SIZE
+\ The prompt's text from its next call on, "call NAME INPUT ...", or 0 0.
+_SP-EVENT AGENT-EVENT-SIZE + CONSTANT _SP-NEXT-A
+_SP-NEXT-A 8 + CONSTANT _SP-NEXT-U
+_SP-NEXT-U 8 + CONSTANT SCRIPTED-PROVIDER-CONTEXT-SIZE
 
 : _SPC.STATE      ( context -- a ) _SP-STATE + ;
 : _SPC.STEP       ( context -- a ) _SP-STEP + ;
@@ -77,6 +82,8 @@ _SP-EVENT AGENT-EVENT-SIZE + CONSTANT SCRIPTED-PROVIDER-CONTEXT-SIZE
 : _SPC.PROVIDER   ( context -- a ) _SP-PROVIDER + ;
 : _SPC.TURN-CONTEXT-N ( context -- a ) _SP-TURN-CONTEXT-N + ;
 : _SPC.MODEL      ( context -- a ) _SP-MODEL + ;
+: _SPC.NEXT-A     ( context -- a ) _SP-NEXT-A + ;
+: _SPC.NEXT-U     ( context -- a ) _SP-NEXT-U + ;
 : _SPC.EFFORT     ( context -- a ) _SP-EFFORT + ;
 : _SPC.TIER       ( context -- a ) _SP-TIER + ;
 : _SPC.VERBOSITY  ( context -- a ) _SP-VERBOSITY + ;
@@ -257,6 +264,7 @@ VARIABLE _SPS-C
     _SPS-T @ ATURN.RUN-ID @ _SPS-C @ _SPC.RUN-ID !
     _SPS-T @ ATURN.CONTEXT-N @ _SPS-C @ _SPC.TURN-CONTEXT-N !
     _SPS-T @ ATURN.TOOL-GATEWAY @ _SPS-C @ _SPC.GATEWAY !
+    0 _SPS-C @ _SPC.NEXT-A ! 0 _SPS-C @ _SPC.NEXT-U !
     1 _SPS-C @ _SPC.SEQUENCE !
     0 _SPS-C @ _SPC.STEP !
     _SP-STREAMING _SPS-C @ _SPC.STATE !
@@ -296,9 +304,31 @@ VARIABLE _SPK-G
     LOOP
     2DROP 0 ;
 
+\ Where TEXT holds " then call ", or -1.
+: _SPK-THEN$  ( -- a u ) S"  then call " ;
+: _SPK-THEN?  ( a u -- index | -1 )
+    DUP 0 ?DO
+        OVER I + OVER I - _SPK-THEN$ STR-STARTS? IF 2DROP I UNLOOP EXIT THEN
+    LOOP
+    2DROP -1 ;
+
+\ The call the prompt asks for now: the prompt's first, or the one its
+\ last result let go on to.  A " then call" after it waits for its turn.
 : _SCRIPTED-CALL  ( queue context -- ior )
     _SPP-C ! _SPP-Q !
-    _SPP-C @ _SPC.PROMPT-A @ 5 + _SPP-C @ _SPC.PROMPT-U @ 5 - STR-TRIM
+    _SPP-C @ _SPC.NEXT-U @ IF
+        _SPP-C @ _SPC.NEXT-A @ _SPP-C @ _SPC.NEXT-U @
+    ELSE
+        _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
+    THEN
+    5 /STRING
+    2DUP _SPK-THEN? DUP 0< IF
+        DROP 0 0
+    ELSE
+        >R OVER R@ + 6 + OVER R@ - 6 - ROT DROP R> -ROT
+    THEN
+    _SPP-C @ _SPC.NEXT-U ! _SPP-C @ _SPC.NEXT-A !
+    STR-TRIM
     32 STR-SPLIT IF STR-TRIM ELSE 2DROP S" {}" THEN _SPK-IU ! _SPK-IA !
     _SPK-NU ! _SPK-NA !
     _SP-WAITING _SPP-C @ _SPC.STATE !
@@ -491,6 +521,8 @@ VARIABLE _SPT-IOR
         _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
     THEN
     ?DUP IF EXIT THEN
+    \ A " then call" goes on in the same run.
+    _SPP-C @ _SPC.NEXT-U @ IF _SPP-Q @ _SPP-C @ _SCRIPTED-CALL EXIT THEN
     _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
     _SP-IDLE _SPP-C @ _SPC.STATE ! ;
 

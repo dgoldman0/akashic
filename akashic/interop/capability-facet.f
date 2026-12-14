@@ -18,6 +18,8 @@
 \  operands against an entry's scope, CFENTRY-SCOPE-FILL writes the
 \  operands a scope determines, and CFENTRY-SCOPE-SCHEMA gives the schema
 \  a call's arguments are read with once those are left to the fill.
+\  CFACET-STATE-ADVANCE moves a run's frozen view of a bound resource to
+\  the exact state its own committed change produced.
 \  docs/interop/capability-facet.md is the format.
 \ =====================================================================
 
@@ -952,3 +954,122 @@ CREATE _CFF-TMP-RAW CV-SIZE 7 + ALLOT
         _CFS-T-NEXT
     LOOP
     DROP 0 ;
+
+\ =====================================================================
+\  A run's own writes
+\ =====================================================================
+\  A run's facet freezes the exact state of each resource it binds.  When
+\  a change the run itself made commits, the owner's result may give the
+\  new exact state of the bound resource the change named, under the
+\  revision and digest keys of the facet's terms that carry that
+\  resource's state.  CFACET-STATE-ADVANCE moves those terms' view of
+\  the resource to it, so the run's next call fills the state its own
+\  change produced; a change by anyone else leaves the view as it was,
+\  and the owner refuses it as stale.
+
+VARIABLE _CFW-ARGS
+VARIABLE _CFW-RESULT
+VARIABLE _CFW-FACET
+VARIABLE _CFW-N               \ the values moved
+VARIABLE _CFW-V               \ the value being moved
+VARIABLE _CFW-T               \ and its term
+VARIABLE _CFW-REV
+CREATE _CFW-RID 32 ALLOT      \ the resource the change named
+CREATE _CFW-DIGEST 32 ALLOT
+
+\ The value of a lowercase hexadecimal digit, or -1.
+: _CFW-NIBBLE  ( c -- n | -1 )
+    DUP [CHAR] 0 [CHAR] 9 1+ WITHIN IF [CHAR] 0 - EXIT THEN
+    DUP [CHAR] a [CHAR] f 1+ WITHIN IF [CHAR] a - 10 + EXIT THEN
+    DROP -1 ;
+
+\ Whether VALUE gives a 32-byte digest, as 64 lowercase hexadecimal
+\ digits or as its bytes, into _CFW-DIGEST.
+: _CFW-DIGEST@  ( value -- flag )
+    DUP 0= IF EXIT THEN
+    DUP CV-TYPE@ CV-T-BYTES = IF
+        DUP CV-LEN@ 32 <> IF DROP 0 EXIT THEN
+        CV-DATA@ _CFW-DIGEST 32 MOVE -1 EXIT
+    THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP 0 EXIT THEN
+    DUP CV-LEN@ 64 <> IF DROP 0 EXIT THEN
+    CV-DATA@ 32 0 DO
+        DUP I 2* + C@ _CFW-NIBBLE DUP 0< IF 2DROP 0 UNLOOP EXIT THEN
+        4 LSHIFT
+        OVER I 2* 1+ + C@ _CFW-NIBBLE DUP 0< IF 2DROP DROP 0 UNLOOP EXIT THEN
+        OR _CFW-DIGEST I + C!
+    LOOP
+    DROP -1 ;
+
+\ Moves value VALUE of term TERM, an exact state, to the state _CFW-RESULT
+\ gives under the term's revision and digest keys, when it gives each key
+\ the term names.  A resource bound by its identity alone stays so.
+: _CFW-MOVE  ( value term -- )
+    _CFW-T ! _CFW-V !
+    _CFW-V @ _CFS-V-REVISION@ 1 < IF EXIT THEN
+    _CFW-T @ _CFS-T-REV$ DUP IF
+        _CFW-RESULT @ _CFM-OPERAND
+        DUP 0= IF DROP EXIT THEN
+        DUP CV-TYPE@ CV-T-INT <> IF DROP EXIT THEN
+        CV-DATA@ DUP 1 < IF DROP EXIT THEN
+    ELSE
+        2DROP _CFW-V @ _CFS-V-REVISION@
+    THEN _CFW-REV !
+    _CFW-T @ _CFS-T-DIG$ DUP IF
+        _CFW-RESULT @ _CFM-OPERAND _CFW-DIGEST@ 0= IF EXIT THEN
+    ELSE
+        2DROP _CFW-V @ _CFS-DIGEST _CFW-DIGEST 32 MOVE
+    THEN
+    _CFW-REV @ _CFW-V @ _CFS-V-REVISION@ =
+    _CFW-DIGEST 32 _CFW-V @ _CFS-DIGEST 32 STR-STR= AND IF EXIT THEN
+    _CFW-REV @ _CFW-V @ _CFS-V-REVISION + !
+    _CFW-DIGEST _CFW-V @ _CFS-DIGEST 32 MOVE
+    1 _CFW-N +! ;
+
+\ Moves the value of resource _CFW-RID in each term of FACET that carries
+\ a bound resource's exact state.
+: _CFW-MOVE-ALL  ( facet -- )
+    DUP CFACET.COUNT @ 0 ?DO
+        I OVER CFACET-NTH OVER CFENTRY-SCOPE          ( facet term n )
+        0 ?DO
+            DUP _CFS-T-REV$ NIP OVER _CFS-T-DIG$ NIP OR IF
+                DUP _CFM-TERM ! 0 0 _CFW-RID _CFM-RESOURCE ?DUP IF OVER _CFW-MOVE THEN
+            THEN
+            _CFS-T-NEXT
+        LOOP
+        DROP
+    LOOP
+    DROP ;
+
+\ CFACET-STATE-ADVANCE ( args result entry facet -- n )
+\   After the change ENTRY of FACET, made with ARGS, committed with
+\   RESULT: for each term of ENTRY's scope whose operand in ARGS names one
+\   bound resource, the exact state RESULT gives that resource, under the
+\   revision and digest keys of each term of FACET that carries its state,
+\   becomes that term's view of it, where the view was an exact state and
+\   RESULT gives every key the term names.  How many values moved; the
+\   facet's revision counts each advance that moved one.
+: CFACET-STATE-ADVANCE  ( args result entry facet -- n )
+    _CFW-FACET ! >R _CFW-RESULT ! _CFW-ARGS ! 0 _CFW-N !
+    _CFW-RESULT @ 0= IF R> DROP 0 EXIT THEN
+    _CFW-RESULT @ CV-TYPE@ CV-T-MAP <> IF R> DROP 0 EXIT THEN
+    R> _CFW-FACET @ CFENTRY-SCOPE                      ( term n )
+    0 ?DO
+        DUP _CFM-TERM !
+        DUP _CFS-T-KEY$ _CFW-ARGS @ _CFM-OPERAND ?DUP IF
+            DUP CV-TYPE@ CV-T-LIST <> IF
+                _CFM-MATCH ?DUP IF
+                    DUP _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
+                        _CFS-RID _CFW-RID RID-COPY _CFW-FACET @ _CFW-MOVE-ALL
+                    ELSE
+                        DROP
+                    THEN
+                THEN
+            ELSE
+                DROP
+            THEN
+        THEN
+        _CFS-T-NEXT
+    LOOP
+    DROP
+    _CFW-N @ DUP IF 1 _CFW-FACET @ CFACET.REVISION +! THEN ;

@@ -128,12 +128,16 @@ EVERYDAY_DRAFT_CONTENT = "# Notes on the sample PDF\\n\\nA sample PDF, read by t
 
 def everyday_draft_prompt(generation: int) -> str:
     """The prompt that asks for the draft, at Library's logical
-    GENERATION, which the status read before it answered."""
+    GENERATION, which the status read before it answered, and then, in the
+    same run, for the drafts collection's listing.  The run's view of the
+    collection moves to the state its own create produced, so the listing
+    is filled with that state, not refused as stale, and holds the draft."""
 
     return (
         'call library.document.create {"expected_logical_generation":'
         f'{generation},"title":"{EVERYDAY_DRAFT_TITLE}",'
         f'"media_type":"text/markdown","content":"{EVERYDAY_DRAFT_CONTENT}"}}'
+        ' then call library.document.query {"after":null,"limit":8}'
     )
 
 
@@ -193,7 +197,9 @@ class EverydayJourney(FrameBoundJourney):
     the two bound feeds; a refresh of World news through the recorded
     binding fills it, and its items show on the Timeline marked New.  The
     Agent reads Library's status and writes a draft into Drafts after the
-    person's review, and Library, opened from Desk's launcher, shows the
+    person's review, then lists Drafts in the same run, its view of the
+    collection moved to the state its own create produced, and the listing
+    holds the draft; Library, opened from Desk's launcher, shows the
     draft in the drafts collection it opens on."""
 
     requires_menu_bar = False
@@ -744,6 +750,15 @@ class EverydayJourney(FrameBoundJourney):
             return self._wait("the draft's review closed")
         if self._answered(transcript, '"resource"') is None:
             return self._wait("the draft the Agent wrote")
+        listed = self._answered(transcript, '"documents"')
+        if listed is None:
+            return self._wait("the drafts the same run listed after its create")
+        if EVERYDAY_DRAFT_TITLE not in listed.rsplit('"documents"', 1)[1]:
+            raise PhysicalDesktopAcceptanceError(
+                "the run's listing of the drafts after its create does not hold the draft: "
+                f"{listed[-240:]!r}"
+            )
+        self.evidence["draft_listed_in_its_run"] = True
         return self._step("agent-draft-written", "send_key", "alt+h", self.LAUNCHER,
                           offer, generation, sender)
 

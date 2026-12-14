@@ -10,6 +10,9 @@ input; an empty object when the prompt ends at the name.  An input the
 schema refuses is said so and asks for nothing, and a tool the turn does
 not offer is asked for with the text as given.  A named call's input may
 hold any word, such as a resource, without its asking for another tool.  A
+call followed by " then call NAME INPUT" asks for that next tool once the
+first one's result comes back, in the same run, and the run finishes after
+the last one's result.  A
 prompt that begins "tools" is told the names of the tools the turn offers,
 in the gateway's order, or that it offers none.  The suite runs the
 provider on its own, over an event queue, and reads each event it posts:
@@ -25,7 +28,7 @@ import pytest
 
 from native_forth import NativeForth
 
-RUN_STARTED, TEXT, MESSAGE_DONE, TOOL_CALL, RUN_DONE = "3", "4", "5", "6", "9"
+RUN_STARTED, TEXT, MESSAGE_DONE, TOOL_CALL, TOOL_RESULT, RUN_DONE = "3", "4", "5", "6", "7", "9"
 GREETING = "Connected through Akashic's provider-neutral runtime. "
 LOCATOR = "vfs://documents/sample.pdf"
 
@@ -83,6 +86,12 @@ CAP2 CAP-DESC-INIT N2 CAP2 CAP.ID-U ! CAP2 CAP.ID-A !  S-FT CAP2 CAP.IN-SCHEMA !
 CREATE GW AGENT-TOOL-GATEWAY-SIZE ALLOT  GW AGENT-TOOL-GATEWAY-SIZE 0 FILL
 CREATE CAT 64 ALLOT  CAT 64 0 FILL  CAP1 CAT !  CAP2 CAT 32 + !
 CAT GW ATOOLG.CATALOG !  2 GW ATOOLG.CATALOG-N !
+\ A tool's result TEXT for the tool NAME of the turn's run, then the
+\ provider polled N times.
+CREATE RV-RAW CV-SIZE 7 + ALLOT  RV-RAW 7 + -8 AND CONSTANT RV  RV CV-INIT
+: ANSWER  ( text-a text-u name-a name-u n -- )
+    >R 2>R RV CV-FREE RV CV-INIT RV CV-STRING! THROW
+    TN ATURN.RUN-ID @ 2R> RV CBUS-S-OK Q @ PRV @ APROV-TOOL-RESULT THROW R> POLLS ;
 """
 
 SUITE = NativeForth(("tui/applets/agent/providers/devtools/scripted.f",),
@@ -164,3 +173,22 @@ def test_a_turn_with_no_tools_is_told_it_offers_none(forth):
         (MESSAGE_DONE, "", ""),
         (RUN_DONE, "", ""),
     ]
+
+
+def test_a_then_call_asks_for_the_next_tool_once_the_first_answers(forth):
+    prompt = ("call daybook.agenda.markdown then call fexplorer.file.text "
+              f'{{"resource":"{LOCATOR}"}}')
+    rows = events(forth, [
+        "S\" call daybook.agenda.markdown then call fexplorer.file.text "
+        f"{{'resource':'{LOCATOR}'}}\" P! GW TURN 8 POLLS",
+    ])
+    rest = started(rows, prompt)
+    # Only the first call is asked for until its result comes back.
+    assert rest == [(TOOL_CALL, "daybook.agenda.markdown", "null")]
+    rows = events(forth, ['S" agenda" N1 8 ANSWER'])
+    assert rows == [
+        (TOOL_RESULT, "", '"agenda"'),
+        (TOOL_CALL, "fexplorer.file.text", f"map:8 {LOCATOR}"),
+    ]
+    rows = events(forth, ['S" text" N2 8 ANSWER'])
+    assert rows == [(TOOL_RESULT, "", '"text"'), (MESSAGE_DONE, "", ""), (RUN_DONE, "", "")]

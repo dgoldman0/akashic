@@ -148,7 +148,12 @@ named twice are refused before anything is written; the same invocation
 again adds a document its first call left outside the collection, and
 otherwise changes nothing. A scope on the collection operand narrows an
 Agent's creates to a bound collection, and fills it when the scope binds
-one.
+one. A create into a collection answers, beside the document's receipt, the
+collection's domain revision once the document has joined it and its
+request seal, which joining keeps, under `collection_domain_revision` and
+`request_digest`, the keys a collection-scoped query or read takes; a run
+whose own create committed reads the collection next at that state
+([capability-facet.md](../../../interop/capability-facet.md#a-runs-own-writes)).
 
 Collection open is Library's `resource.open`, which declares the owner
 `org.akashic.library` and the kind `collection`, so Desk sends it a
@@ -167,6 +172,12 @@ current collection revision, existing request seal, and membership inside the
 Library owner before publishing a result. They are suitable for a separately
 attenuated read-only projection; they are not automatically exposed to an
 ordinary Agent facet.
+
+Each operation states the largest result it answers, in bytes of compact
+JSON (`CAP.MAX-RESULT`): 56 for status, 490 for a document create's receipt
+with the collection's state, 270 for a collection create's and 4 for
+collection open's `null`, with every locator at its longest; query and read
+state no bound of their own.
 
 Capability create accepts managed text of any length the value format and
 the request bus's 65,536-byte canonical arguments carry; a request past that

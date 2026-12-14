@@ -214,12 +214,16 @@ of the prompt, a JSON object (an empty one when the prompt ends at the
 name), which it reads with the schema the turn shows the tool with, as a
 real provider reads a model's input; an input the schema refuses is said
 so, and a tool the turn does not offer is asked for with the text as
-given. One that begins `tools` is told the names of the tools the turn
+given. A call followed by ` then call NAME INPUT` asks for that next tool
+once the first one's result comes back, in the same run, and so on along
+the prompt. One that begins `tools` is told the names of the tools the turn
 offers, in the gateway's order. Otherwise a prompt naming a "source"
 or a "task" asks for a tool, one naming an "approval" asks for an
 approval, and one naming "linger" keeps the run open, saying nothing more,
 until it is cancelled. Any other prompt completes. A journey drives the
-Agent's tools through the first two (local_testing/rich_terminal_everyday_journey.py).
+Agent's tools through the first two, and writes a draft into a collection
+and then lists the collection in one run
+(local_testing/rich_terminal_everyday_journey.py).
 
 ## A Choice of Providers
 

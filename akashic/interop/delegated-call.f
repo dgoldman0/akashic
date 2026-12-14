@@ -18,7 +18,9 @@
 \  until DCALL-RESOLVE approves it, under a reviewed-commit grant, or
 \  denies it.  Completion measures the result as compact JSON against
 \  the reservation, suppresses one over its bound to null, and refunds
-\  the rest.  DCALL-CANCEL, DCALL-CLEAR and DCALL-FREE end it.
+\  the rest; once a change of the run's commits, the exact state of a
+\  bound resource its result gives moves the run's view of that resource
+\  (MRUN-STATE-ADVANCE).  DCALL-CANCEL, DCALL-CLEAR and DCALL-FREE end it.
 \
 \  A call record is DCALL-SIZE bytes its holder owns, alone or inside a
 \  record of its own, as the Agent's tool gateway holds one.  Every call
@@ -348,6 +350,18 @@ VARIABLE _DCD-BYTES
     0 _DCD-C @ DCALL.RESULT-RESERVED !
     MRUN-S-OK ;
 
+\ A change the call's run made has committed: the owner's result may give
+\ the new exact state of the bound resource the change named, and the
+\ run's view of it moves there (MRUN-STATE-ADVANCE), so the run's next
+\ call fills the state its own change produced.
+: _DCALL-OWN-WRITES  ( call -- )
+    DUP DCALL.MANDATE-RUN @ ?DUP 0= IF DROP EXIT THEN        ( call run )
+    SWAP DCALL.REQUEST @ >R
+    R@ CBR.TARGET-ID @ R@ CBR.TARGET-GEN @ R@ CBR.CAP @
+        CFENTRY-F-REVIEW-COMMIT 4 PICK MRUN-OP?               ( run entry|0 )
+    ?DUP 0= IF DROP R> DROP EXIT THEN
+    R@ CBR.ARGS R> CBR.RESULT ROT 3 ROLL MRUN-STATE-ADVANCE DROP ;
+
 : _DCALL-COMPLETE-BODY  ( request -- )
     DUP _DCD-REQ ! CBR.COMPLETE-DATA @ DUP _DCD-C ! >R
     _DCD-REQ @ _DCD-C @ _DCALL-DISCLOSURE-GATE ?DUP IF
@@ -361,6 +375,7 @@ VARIABLE _DCD-BYTES
         THEN
         _DCD-REQ @ CBR.STATUS !
     THEN
+    _DCD-REQ @ CBR.STATUS @ CBUS-S-OK = IF R@ _DCALL-OWN-WRITES THEN
     _DCD-REQ @
     CBR.STATUS @ CBUS-S-NEEDS-APPROVAL = IF
         DCALL-S-APPROVAL

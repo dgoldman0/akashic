@@ -23,9 +23,11 @@ holds.
 
 ## The run record
 
-A run record owns immutable copies of one Mandate and its facet
+A run record owns copies of one Mandate and its facet
 ([capability-facet.md](capability-facet.md)); the facet comes last, and the
-record is allocated for it. `MRUN-NEW ( practice-head child-context mandate
+record is allocated for it. Neither changes, but for the facet's view of a
+bound resource, which moves only to the exact state the run's own committed
+change produced (`MRUN-STATE-ADVANCE`, below). `MRUN-NEW ( practice-head child-context mandate
 facet -- run status )` checks that the four belong together: the Context
 belongs to the Practice, the Mandate and the facet name that Practice and
 the Context with its generation and epoch, the facet is the one the
@@ -125,7 +127,15 @@ reservation back; a result over the reservation, or one that cannot be
 encoded, becomes JSON `null` with the request's success kept, since the
 owner may already have committed its effect, and the call's audit flags say
 so (`DCALL-AF-SUPPRESSED`). The measuring buffer grows to the result and is
-erased and freed after each measure. The call is then `DCALL-S-COMPLETE`, and
+erased and freed after each measure. A request that succeeded
+(`CBUS-S-OK`) for an entry the facet holds as a change the run commits
+(`CFENTRY-F-REVIEW-COMMIT`) then moves the run's view of the bound resource
+the change named to the exact state the owner's result gives
+(`MRUN-STATE-ADVANCE ( args result entry run -- n )`, under the run's
+guard, through `CFACET-STATE-ADVANCE`), so the run's next call fills the
+state its own change produced. A change by anyone else leaves the view
+where it was, and the owner refuses the run's next call as stale; a result
+suppressed to null moves nothing. The call is then `DCALL-S-COMPLETE`, and
 `DCALL.REQUEST` holds the status and result until `DCALL-CLEAR` makes the
 call idle again. `DCALL-CANCEL` cancels the request in flight, and
 `DCALL-FREE` frees what the call owns and releases its run; for a call
@@ -145,9 +155,9 @@ refuses a worker core before it reaches an allocator.
 
 `CFENTRY-F-APPROVED` marks a facet entry whose changes commit within a
 permission the person approved, so a call needs no review of its own; the
-bus still sees a reviewed-commit grant, bound to the exact request. The
-broker's compile of a script's run is to set it, for the changes the
-script's approved rows hold. An entry carries it only together with
+bus still sees a reviewed-commit grant, bound to the exact request. Desk's
+compile of a script's run sets it, for the changes the script's approved
+rows hold ([desk.md](../tui/applets/desk/desk.md)). An entry carries it only together with
 `CFENTRY-F-REVIEW-COMMIT`, on effects that navigate, mutate or persist, and
 never on destructive or external ones: `CFACET-ADD` refuses it otherwise.
 The run's Mandate must still commit, so an approved entry under a read-only
@@ -161,7 +171,11 @@ measured; an approved change that commits without review beside a reviewed
 change approved and one denied; the scope's read schema and fill; a result
 suppressed over its bound; refusals that leave the call idle and the budget
 whole; an approved change under a read-only Mandate; the flag's place in the
-facet; and the run given back when the call is freed. `test_agent_run_grant.py`
+facet; the run given back when the call is freed; and, in a second run, an
+approved change whose result moves the run's view of the collection it
+named, so a listing after it is filled with the new state and answered,
+while a change from outside leaves the view where it was and the next
+listing refused as stale. `test_agent_run_grant.py`
 checks the grant, `test_run_authority.py` the run record, and the Agent's
 suites, `test_agent_tool_scope.py` among them, the gateway's calls through
 both remote providers.
