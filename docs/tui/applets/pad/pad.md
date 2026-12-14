@@ -347,7 +347,11 @@ go. The tab keeps the exact version its text was read at: the document's
 domain revision and its content digest. Each later read or save attaches
 that version again and lets it go after, so the tab holds nothing of the
 owner's between calls, and other work on the owner, which moves its
-instance's revision, never leaves the tab behind. A second edit of the same
+instance's revision, never leaves the tab behind. No owner lets an
+attachment go while Desk's request bus dispatches, which is when the bus
+runs Pad's handler for an edit another applet asks for; that release is
+left due, and Pad's next tick makes it, also for a tab closed meanwhile,
+whose block waits for it. A second edit of the same
 document brings its tab forward; a tab whose text changed elsewhere and has
 no unsaved changes is read again. The tab reads as plain text, is named by
 the document's title, and answers `pad.document.active` with the document's

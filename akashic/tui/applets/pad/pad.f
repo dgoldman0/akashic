@@ -179,6 +179,7 @@ QLOC-SIZE        _PDS-FIELD _PDS-DELIVERY  \ the post's delivery, as its owner n
 8 _PDS-FIELD _PDS-NOTE-U
 8 _PDS-FIELD _PDS-KEPT-A     \ a note made of the owner's words, on the heap
 8 _PDS-FIELD _PDS-KEPT-U
+8 _PDS-FIELD _PDS-NEXT       \ the next block whose release is due, its tab closed
 CONSTANT _PDS-SIZE
 
 \ How a post goes: none asked; asked, which Desk reviews with the person
@@ -213,6 +214,7 @@ CONSTANT _PDS-SIZE
 : _PDS.NOTE-U    ( block -- a ) _PDS-NOTE-U + ;
 : _PDS.KEPT-A    ( block -- a ) _PDS-KEPT-A + ;
 : _PDS.KEPT-U    ( block -- a ) _PDS-KEPT-U + ;
+: _PDS.NEXT      ( block -- a ) _PDS-NEXT + ;
 : _PDS-LABEL$  ( block -- a u ) DUP _PDS.LABEL-A @ SWAP _PDS.LABEL-U @ ;
 : _PDS-NOTE$   ( block -- a u ) DUP _PDS.NOTE-A @ SWAP _PDS.NOTE-U @ ;
 \ The note the tab made of the owner's words, wiped and freed.
@@ -1534,10 +1536,31 @@ VARIABLE _PDA-BUS
     DUP RACQ-S-NOT-FOUND = OVER RACQ-S-GONE = OR IF DROP -1 EXIT THEN
     DROP _PAD-E-DOCUMENT-FAILED ;
 
+\ Lets the tab's attachment go.  An owner busy with the document holds
+\ the release back until it is done, as Pad's shared session does.  No
+\ owner lets an attachment go while the request bus dispatches, so a
+\ release that a handler of Pad's makes is left due, and Pad's tick
+\ makes it once the dispatch has ended (_PAD-DOC-RELEASES).
+: _PDS-DETACH  ( block -- )
+    DUP _PDS.ATTACHED @ 0= IF DROP EXIT THEN
+    CBUS-DISPATCHING? IF DROP EXIT THEN
+    >R
+    BEGIN
+        R@ _PDS.BIND R@ _PDS.ACQ RACQ-DETACH
+        DUP RACQ-S-RELEASE-FAILED =
+    WHILE
+        DROP YIELD?
+    REPEAT
+    DROP
+    R@ _PDS.CLIENT RCLI-CLEAR
+    0 R> _PDS.ATTACHED ! ;
+
 \ Attaches the version the tab holds through its owner, with a client
 \ and a request for the owner's calls: 0, or Pad's status.  _PDS-DETACH
 \ lets it go.
 : _PDS-ATTACH  ( block -- ior )
+    DUP _PDS-DETACH
+    DUP _PDS.ATTACHED @ IF DROP _PAD-E-DOCUMENT-FAILED EXIT THEN
     _PDA-B !
     _PAD-OWNERS _PDA-OWNERS !
     S" org.akashic.runtime.context" _PAD-SERVICE _PDA-CONTEXT !
@@ -1557,20 +1580,6 @@ VARIABLE _PDA-BUS
     IF _PAD-E-DOCUMENT-FAILED EXIT THEN
     0 ;
 
-\ Lets the tab's attachment go.  An owner busy with the document holds
-\ the release back until it is done, as Pad's shared session does.
-: _PDS-DETACH  ( block -- )
-    DUP _PDS.ATTACHED @ 0= IF DROP EXIT THEN
-    >R
-    BEGIN
-        R@ _PDS.BIND R@ _PDS.ACQ RACQ-DETACH
-        DUP RACQ-S-RELEASE-FAILED =
-    WHILE
-        DROP YIELD?
-    REPEAT
-    DROP
-    R@ _PDS.CLIENT RCLI-CLEAR
-    0 R> _PDS.ATTACHED ! ;
 
 \ A tab's request is in flight until it completes; the tab's tick reads
 \ it then.  Only that is noted here, for the callback runs within
@@ -1593,15 +1602,39 @@ VARIABLE _PDA-BUS
     THEN
     0 OVER _PDS.SEND-REQ ! 0 SWAP _PDS.DONE ! ;
 
-\ Gives back what the tab holds and frees its block.
-:NONAME  ( block -- )
-    DUP _PDS-REQ-FREE
-    DUP _PDS-DETACH
+\ Frees a block that holds no attachment.
+: _PDS-FREE  ( block -- )
     DUP _PDS.REQ @ ?DUP IF CBR-FREE THEN
     DUP _PDS.LABEL-A OVER _PDS.LABEL-U _PAD-UNKEEP
     DUP _PDS-NOTE-UNKEEP
     FREE ;
+
+\ Blocks whose tab closed while their release was due, which Pad's tick
+\ lets go and frees.
+VARIABLE _PAD-DOC-RETIRING
+
+\ Gives back what the tab holds and frees its block; a block whose
+\ release is due waits for the tick.
+:NONAME  ( block -- )
+    DUP _PDS-REQ-FREE
+    DUP _PDS-DETACH
+    DUP _PDS.ATTACHED @ IF
+        _PAD-DOC-RETIRING @ OVER _PDS.NEXT ! _PAD-DOC-RETIRING ! EXIT
+    THEN
+    _PDS-FREE ;
 IS _PAD-DOC-RELEASE
+
+\ The releases due once a dispatch has ended: those of open tabs, and
+\ those of blocks whose tab has closed, which are then freed.
+: _PAD-DOC-RELEASES  ( -- )
+    CBUS-DISPATCHING? IF EXIT THEN
+    _PAD-MAX-BUFS 0 DO
+        I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF _PDS-DETACH THEN
+    LOOP
+    _PAD-DOC-RETIRING @ 0 _PAD-DOC-RETIRING !
+    BEGIN ?DUP WHILE
+        DUP _PDS.NEXT @ SWAP DUP _PDS-DETACH _PDS-FREE
+    REPEAT ;
 
 \ A new block, cleared: 0 when memory cannot hold one.
 : _PDS-NEW  ( -- block | 0 )
@@ -1978,6 +2011,7 @@ CREATE _PSN-HEX SHA3-256-HEX-LEN ALLOT
 \ Each tab's post moves on: a completed request is read, and a delivery
 \ being followed is asked after when it is time.
 : _PAD-DOC-TICK  ( -- )
+    _PAD-DOC-RELEASES
     _PAD-MAX-BUFS 0 DO
         I _PAD-BUF-ENTRY _PBE-DOC + @ ?DUP IF
             DUP _PDS.SEND-REQ @ IF

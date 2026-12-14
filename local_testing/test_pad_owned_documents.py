@@ -19,7 +19,10 @@ the document's facts moved), and refuses one whose text changed; and
 that Post saves first, then asks for resource.send with the destination,
 the exact version and its text, follows the delivery the owner names
 until it is delivered, and says when the person refused the send.  A tab
-closed with a request in flight leaves it to free itself, cancelled.
+closed with a request in flight leaves it to free itself, cancelled.  The
+owner here lets no attachment go while the request bus dispatches, as
+Desk's resource-owner pool refuses one, so an edit the bus runs leaves
+the document's release to Pad's next tick.
 """
 
 from __future__ import annotations
@@ -58,6 +61,16 @@ DOC-CAPS DOC-CAPS3 CAP-DESC 2 * MOVE
 ' DOC-REPLACE CAP-F-NEEDS-TARGET DOC-CC RCON-CAP-CONFIG-INIT THROW
 DOC-CC DOC-CAPS3 CAP-DESC 2 * + DOC-CW RCON-REPLACE-CAP! THROW
 DOC-CAPS3 DOC-DESC COMP.CAPS-A !  3 DOC-DESC COMP.CAPS-N !
+\ The owner lets no attachment go while the request bus dispatches, as
+\ the resource-owner pool refuses a final release then.
+: POOL-QUIET  ( token root -- status )
+    2DROP CBUS-DISPATCHING? IF RACQ-S-RELEASE-FAILED ELSE RACQ-S-OK THEN ;
+' POOL-QUIET DOC-ROOT RACQ.ROOT-QUIESCENT-XT !
+\ XT run as the request bus runs a handler: its dispatch guard held, one
+\ dispatch deep.
+: AS-DISPATCHED  ( i*x xt -- j*x )
+    1 _CBUS-DISPATCH-DEPTH +!  _CBUS-DISPATCH-GUARD WITH-GUARD
+    -1 _CBUS-DISPATCH-DEPTH +! ;
 
 \ ---- The owner directory, with the owner published in it ----
 CREATE OWN ROWN-SIZE ALLOT  REG OWN ROWN-INIT
@@ -152,6 +165,9 @@ S" org.akashic.test.destinations" DEST-REF DEST-LOC QLOC-IDENTITY! THROW
     2DROP 2DROP ;
 : EDIT  ( gmax bmax -- status )
     EDIT-ARGS! EDIT-REQ PAD-INST _PAD-CAP-EDIT-HANDLER ;
+: EDIT-RUN  ( -- status ) EDIT-REQ PAD-INST _PAD-CAP-EDIT-HANDLER ;
+\ The edit as the request bus dispatches it.
+: EDIT-DISPATCHED  ( gmax bmax -- status ) EDIT-ARGS! ['] EDIT-RUN AS-DISPATCHED ;
 
 \ ---- What a send asked for ----
 : ARG  ( key-a key-u -- value ) T-REQ @ CBR.ARGS CV-MAP-FIND ;
@@ -216,6 +232,28 @@ def test_an_edit_opens_the_current_version_in_a_tab_of_its_own(forth):
         "0 1 0 -1 2 1",
         "0 2 1",
         "0 0 -1",
+    ]
+
+
+def test_an_edit_the_bus_dispatches_leaves_the_release_to_the_tick(forth):
+    """Desk's request bus runs pad.document.edit within a dispatch, during
+    which the owner lets no attachment go.  The tab opens with the text,
+    and the document stays attached until Pad's next tick lets it go; a
+    tab closed within a dispatch keeps its block until then too."""
+    rows = run(forth, [
+        "FRESH HELLO$ 1 DOC! DOC-HELD @ . 300 3000 EDIT-DISPATCHED . "
+        "DOCB _PDS.ATTACHED @ . DOC-HELD @ . TEXT$ TYPE CR",
+        "_PAD-DOC-TICK DOCB _PDS.ATTACHED @ . DOC-HELD @ . CR",
+        "FRESH HELLO$ 2 DOC! 300 3000 EDIT-DISPATCHED . DOC-HELD @ . "
+        "_PAD-ACTIVE @ ' _PAD-BUF-CLOSE AS-DISPATCHED "
+        "DOC-HELD @ . _PAD-DOC-RETIRING @ 0<> . CR",
+        "_PAD-DOC-TICK DOC-HELD @ . _PAD-DOC-RETIRING @ . CR",
+    ])
+    assert rows == [
+        "0 0 -1 1 Hello there",
+        "0 0",
+        "0 1 1 -1",
+        "0 0",
     ]
 
 
