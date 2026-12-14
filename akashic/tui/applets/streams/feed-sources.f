@@ -23,6 +23,11 @@
 \ refreshes nothing new into the store, and every change is refused.  The
 \ audit span the store's cold open needs grows with the store.
 \
+\ The store is Streams' one operational store: the owner lends its open
+\ spool to Streams' other connectors (FEEDSRC-STORE@), such as the
+\ posting destination's outbox, which keep their own records in it and
+\ let go of it before the owner closes.
+\
 \ Memory: the owner's descriptor is the caller's; the store's working
 \ memory, the source table, the events and each source's connector are
 \ taken from the heap as they are needed and given back at CLOSE.  Calls
@@ -210,6 +215,14 @@ _FSR-AFTER RID-SIZE + CONSTANT _FSRC-RUNTIME-SIZE
 : FEEDSRC-STORE-STATUS@  ( owner -- status ) FSO.STORE-STATUS @ ;
 : FEEDSRC-COUNT@  ( owner -- count ) FSO.COUNT @ ;
 : FEEDSRC-ACTIVE@  ( owner -- index|-1 ) FSO.ACTIVE @ ;
+
+\ The open store's spool and its work, and whether its folder is only to
+\ read, for another connector of Streams; STATE while it is not open.
+: FEEDSRC-STORE@  ( owner -- spool work read-only? status )
+    DUP FSO.STATE @ FEEDSRC-STATE-OPEN <> IF
+        DROP 0 0 0 FEEDSRC-S-STATE EXIT
+    THEN
+    DUP _FSO-SPOOL OVER _FSO-WORK ROT FSO.READ-ONLY @ FEEDSRC-S-OK ;
 
 \ Source INDEX, or 0.
 : FEEDSRC-SOURCE  ( index owner -- source|0 )

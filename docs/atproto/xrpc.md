@@ -143,6 +143,9 @@ AT-XRPC-EXCHANGE-WIRE-STATE@
 AT-XRPC-EXCHANGE-DID@
   ( owner -- did-a did-u status )
 
+AT-XRPC-EXCHANGE-RESOURCE@
+  ( owner -- address length status )
+
 AT-XRPC-EXCHANGE-EXTERNAL-SPAN-STATUS
   ( address length owner -- status )
 
@@ -154,7 +157,9 @@ AT-XRPC-EXCHANGE-WIRE-RESPONSE
 The payload span is a stable caller loan, not embedded storage or a fixed-size
 slot. It must remain admitted and byte-stable until `XIO-WIPE` releases it.
 
-`DID@` synchronously borrows the exact DID from the bound OAuth profile.
+`DID@` synchronously borrows the exact DID from the bound OAuth profile, and
+`RESOURCE@` the origin of the account's PDS it names, which the targets of a
+lent exchange's requests address.
 `EXTERNAL-SPAN-STATUS` lets a higher operation owner qualify its mutable
 caller-provided storage without knowing exchange-private offsets. Success
 proves that the complete span is caller-admitted and disjoint from the exchange

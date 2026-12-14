@@ -44,7 +44,11 @@ PROVIDED akashic-bsky-text-rec
 8 CONSTANT BSKY-TEXT-RECORD-S-PLATFORM
 9 CONSTANT BSKY-TEXT-RECORD-S-INTERNAL
 
+\ The lexicon's two bounds on a post's text: its UTF-8 bytes, and its
+\ characters as extended grapheme clusters, which the record does not
+\ count; a caller that offers the text to a person counts them.
 3000 CONSTANT BSKY-TEXT-RECORD-TEXT-MAX
+300 CONSTANT BSKY-TEXT-RECORD-GRAPHEME-MAX
 
 DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _BSKYTR-EPOCH-MS-MAX
 

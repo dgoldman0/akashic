@@ -76,6 +76,19 @@ Each has a `-WITH` form that takes a caller cursor as its last argument.
 The boundary words keep tabs as themselves, as an edited line does.  The
 plain forms share one module cursor and are guarded in `GUARDED` builds.
 
+Text counted against a limit has two words of its own, each taking a caller
+cursor:
+
+| Word | Stack | Meaning |
+|------|-------|---------|
+| `GR-TEXT-LEN` | `( addr u off cursor -- bytes )` | Bytes of the character that begins at byte offset `off`, as `GR-F-TEXT` reads it |
+| `GR-TEXT-COUNT-WITH` | `( addr u cursor -- n )` | Number of characters, as `GR-TEXT-LEN` reads them |
+
+An ASCII byte that an ASCII byte or the end follows is a character of its
+own, but a CR before a LF, so such text needs no segmenting.  Pad counts a
+post's text with them as the person types, and Streams' Bluesky destination
+counts it again before it sends, so both hold the text to one count.
+
 ## Cost
 
 Printable ASCII needs no table lookup: the string words scan the bytes and

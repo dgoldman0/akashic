@@ -1,45 +1,28 @@
-\ Focused authenticated AT Protocol ingress-to-egress SR4 qualification.
+\ Focused authenticated AT Protocol ingress and outbox-egress qualification.
 \
 \ One real author-feed owner fetches a deterministic PDS page through the
-\ authenticated XRPC stack.  Its decoded first item becomes the exact text
-\ payload of a real Streams flow whose output is a production text-post
-\ connector.  A second caller-owned post connector is live at the same time
-\ and is driven by a fixture input so its transport can lose the response
-\ without serializing or selecting the first graph.  The second graph is then
-\ reused for a no-send failure.  All capacities and polling bounds below are
-\ fixture-only caller choices, never production instance limits.
+\ authenticated XRPC stack.  Its decoded first item's text is then posted
+\ as the version of a document through Streams' Bluesky destination
+\ (post-destination.f): the outbox of Streams' operational store, opened
+\ by the feed sources on a RAM volume, admits each post's envelope, and the
+\ destination carries the oldest queued post out over an exchange the
+\ account service lends the authenticated session to.  A second post's
+\ transport loses its response, so whether it arrived is not known; the
+\ same version sent again goes out once more with the same bytes and is
+\ delivered.  A third post's transport refuses before anything is sent.
+\ Sending a delivered version again answers its attempt and sends nothing.
+\ All capacities and polling bounds below are fixture-only caller choices,
+\ never production instance limits.
 
 REQUIRE at-xrpc-auth-read-test.f
 
 PROVIDED at-bidir-vertical
 
-\ The cell shapes this contract binds: compact, one 4 KiB segment each way
-\ and a 256-byte operation workspace; standard, four segments and 512
-\ bytes.  The runtime fixes no shape; a cell's caller chooses its geometry.
-1 CONSTANT _atbv-compact
-2 CONSTANT _atbv-standard
-: _atbv-shape-segments  ( shape -- count )  _atbv-compact = IF 1 ELSE 4 THEN ;
-: _atbv-shape-bytes  ( shape -- bytes )
-    _atbv-shape-segments STREAMS-RUNTIME-SEGMENT-BYTES * ;
-: _atbv-shape-op  ( shape -- bytes )  _atbv-compact = IF 256 ELSE 512 THEN ;
-: _atbv-shape-cell-bytes  ( shape -- bytes )
-    DUP _atbv-shape-bytes 2 *
-    OVER _atbv-shape-segments STREAMS-PAYLOAD-SEGMENT-SIZE * 2 * +
-    SWAP _atbv-shape-op + STREAMS-FLOW-SIZE + STREAMS-PAYLOAD-SIZE 2 * + ;
-
 1024 CONSTANT _ATBV-RESPONSE-RESERVE
 64 CONSTANT _ATBV-POLL-LIMIT
-1 CONSTANT _ATBV-FLOW-REVISION
-0x74657874 CONSTANT _ATBV-MEDIA-TEXT
 1700000200123 CONSTANT _ATBV-EPOCH-A
-1700000200456 CONSTANT _ATBV-EPOCH-B
 
-2048 CONSTANT _ATBV-CREATE-BODY-CAPACITY
-AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
-_ATBV-CREATE-BODY-CAPACITY + CONSTANT _ATBV-XREQUEST-CAPACITY
-1024 CONSTANT _ATBV-XBODY-CAPACITY
-512 CONSTANT _ATBV-RESULT-CAPACITY
-_ATBV-XREQUEST-CAPACITY 2 * CONSTANT _ATBV-CAPTURE-CAPACITY
+AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN 4096 + CONSTANT _ATBV-CAPTURE-CAPACITY
 2048 CONSTANT _ATBV-WIRE-RESPONSE-CAPACITY
 2048 CONSTANT _ATBV-EXPECTED-CAPACITY
 
@@ -101,7 +84,6 @@ VARIABLE _atbv-load-fd
 VARIABLE _atbv-load-depth
 
 VARIABLE _atbv-feed-owner
-\ The page the test asks the connector for.
 8 CONSTANT _ATBV-PAGE-ITEMS
 VARIABLE _atbv-feed-request
 VARIABLE _atbv-feed-body
@@ -109,34 +91,25 @@ VARIABLE _atbv-feed-response
 VARIABLE _atbv-feed-response-cap
 VARIABLE _atbv-feed-capture
 VARIABLE _atbv-feed-expected
+VARIABLE _atbv-feed-expected-u
+VARIABLE _atbv-feed-step
+VARIABLE _atbv-feed-polls
 
-VARIABLE _atbv-exchange-a
-VARIABLE _atbv-exchange-b
-VARIABLE _atbv-xrequest-a
-VARIABLE _atbv-xrequest-b
-VARIABLE _atbv-xbody-a
-VARIABLE _atbv-xbody-b
-VARIABLE _atbv-create-owner-a
-VARIABLE _atbv-create-owner-b
-VARIABLE _atbv-create-body-a
-VARIABLE _atbv-create-body-b
-VARIABLE _atbv-create-work-a
-VARIABLE _atbv-create-work-b
-VARIABLE _atbv-result-a
-VARIABLE _atbv-result-b
-VARIABLE _atbv-result-bytes-a
-VARIABLE _atbv-result-bytes-b
-VARIABLE _atbv-post-owner-a
-VARIABLE _atbv-post-owner-b
+\ Each post's peer: its scripted response, what it captured, and the
+\ request bytes the post is expected to send.
 VARIABLE _atbv-response-a
 VARIABLE _atbv-response-b
+VARIABLE _atbv-response-c
 VARIABLE _atbv-capture-a
 VARIABLE _atbv-capture-b
+VARIABLE _atbv-capture-c
 VARIABLE _atbv-expected-a
 VARIABLE _atbv-expected-b
 VARIABLE _atbv-expected-u-a
 VARIABLE _atbv-expected-u-b
-VARIABLE _atbv-feed-expected-u
+\ The lost post's first request, which its retry repeats.
+VARIABLE _atbv-first-b
+VARIABLE _atbv-first-b-u
 
 VARIABLE _atbv-build-context
 VARIABLE _atbv-build-status-a
@@ -159,69 +132,50 @@ VARIABLE _atbv-check-expected-u
 VARIABLE _atbv-scan-a
 VARIABLE _atbv-scan-u
 
-VARIABLE _atbv-cb-event
-VARIABLE _atbv-cb-carrier
-VARIABLE _atbv-cb-context
-VARIABLE _atbv-cb-result
-VARIABLE _atbv-cb-text-a
-VARIABLE _atbv-cb-text-u
-
-VARIABLE _atbv-feed-step
-VARIABLE _atbv-feed-polls
-VARIABLE _atbv-flow-a-status
-VARIABLE _atbv-flow-b-status
-VARIABLE _atbv-flow-a-now
-VARIABLE _atbv-flow-b-now
-VARIABLE _atbv-generation-a
-VARIABLE _atbv-generation-b
-VARIABLE _atbv-interleave-count
-VARIABLE _atbv-progress-ok
-VARIABLE _atbv-local-sequence
+\ The destination and what it is composed with.
+VARIABLE _atbv-vfs
+VARIABLE _atbv-arena
+VARIABLE _atbv-peer          \ the peer the next lent exchange takes
+VARIABLE _atbv-lends
+VARIABLE _atbv-returns
+VARIABLE _atbv-heard
+VARIABLE _atbv-heard-outcome
+VARIABLE _atbv-heard-revision
+VARIABLE _atbv-heard-uri-u
+VARIABLE _atbv-heard-cid-u
+VARIABLE _atbv-now
+VARIABLE _atbv-ticks
+VARIABLE _atbv-d
+VARIABLE _atbv-env-u
 
 RID-SIZE XBUF _atbv-feed-id
 RID-SIZE XBUF _atbv-feed-endpoint
-RID-SIZE XBUF _atbv-post-id-a
-RID-SIZE XBUF _atbv-post-endpoint-a
-RID-SIZE XBUF _atbv-post-id-b
-RID-SIZE XBUF _atbv-post-endpoint-b
-RID-SIZE XBUF _atbv-local-id
-RID-SIZE XBUF _atbv-local-endpoint
-RID-SIZE XBUF _atbv-flow-id-a
-RID-SIZE XBUF _atbv-flow-id-b
-
-HTARGET-SIZE XBUF _atbv-create-target
-TID-CLOCK-SIZE XBUF _atbv-tid-clock-a
-TID-CLOCK-SIZE XBUF _atbv-tid-clock-b
-\ A post's envelope, as the side that admits a post fixes it.
-AT-TEXT-POST-ENVELOPE-MAX XBUF _atbv-envelope-a
-AT-TEXT-POST-ENVELOPE-MAX XBUF _atbv-envelope-b
-16 XBUF _atbv-envelope-tid
-_ATBVC-SIZE XBUF _atbv-clock-context-a
-_ATBVC-SIZE XBUF _atbv-clock-context-b
+RID-SIZE XBUF _atbv-resource-a
+RID-SIZE XBUF _atbv-resource-b
+RID-SIZE XBUF _atbv-resource-c
+RID-SIZE XBUF _atbv-digest
+RID-SIZE XBUF _atbv-heard-digest
+RID-SIZE XBUF _atbv-attempt-a
+RID-SIZE XBUF _atbv-attempt-b
+RID-SIZE XBUF _atbv-attempt-c
+\ The envelope a post's attempt carries, read back from the outbox.
+AT-TEXT-POST-ENVELOPE-MAX XBUF _atbv-envelope
+16 XBUF _atbv-tid-a
+16 XBUF _atbv-tid-b
+ATURI-LENGTH-MAX XBUF _atbv-heard-uri
+AT-CID-TEXT-LENGTH XBUF _atbv-heard-cid
+_ATBVC-SIZE XBUF _atbv-clock-context
 _ATBVT-SIZE XBUF _atbv-feed-context
 _ATBVT-SIZE XBUF _atbv-context-a
 _ATBVT-SIZE XBUF _atbv-context-b
+_ATBVT-SIZE XBUF _atbv-context-c
 
 XIO-OP-SIZE XBUF _atbv-feed-op
-STREAMS-CONNECTOR-SIZE XBUF _atbv-local-input
-STREAMS-EVENT-SIZE XBUF _atbv-local-event
-
-STREAMS-FLOW-SIZE XBUF _atbv-flow-a
-STREAMS-FLOW-SIZE XBUF _atbv-flow-b
-STREAMS-PAYLOAD-SIZE XBUF _atbv-ingress-a
-STREAMS-PAYLOAD-SIZE XBUF _atbv-egress-a
-STREAMS-PAYLOAD-SIZE XBUF _atbv-ingress-b
-STREAMS-PAYLOAD-SIZE XBUF _atbv-egress-b
-STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _atbv-ingress-segment-a
-STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _atbv-egress-segment-a
-STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _atbv-ingress-segment-b
-STREAMS-PAYLOAD-SEGMENT-SIZE XBUF _atbv-egress-segment-b
-STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-ingress-bytes-a
-STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-egress-bytes-a
-STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-ingress-bytes-b
-STREAMS-RUNTIME-SEGMENT-BYTES XBUF _atbv-egress-bytes-b
-_atbv-compact _atbv-shape-op XBUF _atbv-operation-a
-_atbv-compact _atbv-shape-op XBUF _atbv-operation-b
+VFS-OPS-SIZE XBUF _atbv-ops
+VFS-BINDING-DESC-SIZE XBUF _atbv-binding
+FEEDSRC-SIZE XBUF _atbv-feeds
+ATAS-SIZE XBUF _atbv-account
+SPDEST-SIZE XBUF _atbv-dest
 
 CREATE _atbv-receipt 512 ALLOT
 VARIABLE _atbv-receipt-u
@@ -237,14 +191,10 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
 : _atbv-no-effect-text$  ( -- address length )
     S" This request must not reach the wire." ;
 
-: _atbv-tid-a$  ( -- address length ) S" 3ke6km2rsns2l" ;
-: _atbv-tid-b$  ( -- address length ) S" 3ke6km33xu22x" ;
 : _atbv-time$  ( -- address length ) S" 2023-11-14T22:16:40Z" ;
-: _atbv-cid-a$  ( -- address length )
+: _atbv-cid$  ( -- address length )
     S" bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
-
-: _atbv-uri-a$  ( -- address length )
-    S" at://did:plc:abcdefghijklmnopqrstuvwx/app.bsky.feed.post/3ke6km2rsns2l" ;
+: _atbv-did$  ( -- address length ) S" did:plc:abcdefghijklmnopqrstuvwx" ;
 
 : _ATBV-LOAD  ( -- )
     DEPTH _atbv-load-depth !
@@ -262,20 +212,12 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
         ABORT" AT bidirectional fixture read failed"
     _atbv-load-fd @ FCLOSE
     0 _atbv-load-fd !
-    _atbv-document-u @
-    _atbv-compact
-        _atbv-shape-bytes >
-        ABORT" AT bidirectional fixture exceeds compact carrier"
     DEPTH _atbv-load-depth @ <>
         ABORT" AT bidirectional fixture stack" ;
 
 \ ---------------------------------------------------------------------
-\ Deterministic clocks and owner-routed fake PDS transport
+\ Deterministic clock and owner-routed fake PDS transport
 \ ---------------------------------------------------------------------
-
-: _atbv-clock  ( clock-context -- epoch-ms status )
-    1 OVER ATBVC.CALLS +!
-    ATBVC.EPOCH @ 0 ;
 
 : _atbv-peer-reset  ( mode context -- )
     >R
@@ -369,6 +311,7 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     ['] _atbv-close SWAP NIO.CLOSE-POLL-XT !
     2DROP ;
 
+
 \ ---------------------------------------------------------------------
 \ Bounded response, receipt, and expected-create builders
 \ ---------------------------------------------------------------------
@@ -427,15 +370,18 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     34 _atbv-receipt-c! _atbv-receipt+
     34 _atbv-receipt-c! ;
 
-: _atbv-build-receipt-a  ( -- )
+: _atbv-build-receipt  ( tid -- )
     _atbv-receipt 512 0 FILL
     0 _atbv-receipt-u !
     123 _atbv-receipt-c!
     S" uri" _atbv-receipt-key
-    _atbv-uri-a$ _atbv-receipt-string
+    34 _atbv-receipt-c!
+    S" at://" _atbv-receipt+ _atbv-did$ _atbv-receipt+
+    S" /app.bsky.feed.post/" _atbv-receipt+ TID-LENGTH _atbv-receipt+
+    34 _atbv-receipt-c!
     44 _atbv-receipt-c!
     S" cid" _atbv-receipt-key
-    _atbv-cid-a$ _atbv-receipt-string
+    _atbv-cid$ _atbv-receipt-string
     44 _atbv-receipt-c!
     S" commit" _atbv-receipt-key
     123 _atbv-receipt-c!
@@ -460,11 +406,12 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     S" HTTP/1.1 200 OK" S" pds-nonce-2"
     _atbv-document-a @ _atbv-document-u @ _atbv-append-http ;
 
-: _atbv-build-post-response-a  ( -- )
-    _atbv-context-a _atbv-build-context !
-    _ATBV-PEER-SCRIPTED _atbv-context-a _atbv-peer-reset
-    _atbv-build-receipt-a
-    S" HTTP/1.1 200 OK" S" pds-post-a"
+\ A post's peer answers created, with a receipt naming record key TID.
+: _atbv-build-post-response  ( tid context -- )
+    DUP _atbv-build-context !
+    _ATBV-PEER-SCRIPTED SWAP _atbv-peer-reset
+    _atbv-build-receipt
+    S" HTTP/1.1 200 OK" S" pds-post"
     _atbv-receipt _atbv-receipt-u @ _atbv-append-http ;
 
 : _atbv-expected+  ( address length -- )
@@ -517,23 +464,15 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     125 _atbv-expected-c!
     125 _atbv-expected-c! ;
 
-: _atbv-build-expected-a  ( -- )
-    _atbv-expected-a @ _atbv-expected-target !
+\ The request body a post of TEXT under record key TID sends.
+: _atbv-build-expected  ( text-a text-u tid target -- u )
+    _atbv-expected-target !
     _ATBV-EXPECTED-CAPACITY _atbv-expected-cap !
-    _atbv-text-a$ _atbv-exp-text-u ! _atbv-exp-text-a !
-    _atbv-tid-a$ DROP _atbv-exp-tid-a !
+    _atbv-exp-tid-a !
+    _atbv-exp-text-u ! _atbv-exp-text-a !
     _atbv-time$ DROP _atbv-exp-time-a !
     _atbv-build-expected-body
-    _atbv-expected-u @ _atbv-expected-u-a ! ;
-
-: _atbv-build-expected-b  ( -- )
-    _atbv-expected-b @ _atbv-expected-target !
-    _ATBV-EXPECTED-CAPACITY _atbv-expected-cap !
-    _atbv-text-b$ _atbv-exp-text-u ! _atbv-exp-text-a !
-    _atbv-tid-b$ DROP _atbv-exp-tid-a !
-    _atbv-time$ DROP _atbv-exp-time-a !
-    _atbv-build-expected-body
-    _atbv-expected-u @ _atbv-expected-u-b ! ;
+    _atbv-expected-u @ ;
 
 : _atbv-build-feed-expected  ( -- )
     _atbv-feed-expected @ _atbv-expected-target !
@@ -629,23 +568,11 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-feed-expected @ _atbv-feed-expected-u @
         COMPARE 0= _atxr-assert ;
 
-: _atbv-check-post-wire-a  ( -- )
-    _atbv-context-a ATBVT.CAPTURE-U @ 0> _atxr-assert
-    _atbv-context-a ATBVT.CAPTURE-A @
-    _atbv-context-a ATBVT.CAPTURE-U @
-    _atbv-expected-a @ _atbv-expected-u-a @
-        _atbv-check-create-request ;
-
-: _atbv-check-post-wire-b  ( -- )
-    _atbv-context-b ATBVT.CAPTURE-U @ 0> _atxr-assert
-    _atbv-context-b ATBVT.CAPTURE-A @
-    _atbv-context-b ATBVT.CAPTURE-U @
-    _atbv-expected-b @ _atbv-expected-u-b @
-        _atbv-check-create-request ;
-
-\ ---------------------------------------------------------------------
-\ Production graph allocation and initialization
-\ ---------------------------------------------------------------------
+: _atbv-check-post-wire  ( context expected-a expected-u -- )
+    ROT >R
+    R@ ATBVT.CAPTURE-U @ 0> _atxr-assert
+    R@ ATBVT.CAPTURE-A @ R> ATBVT.CAPTURE-U @
+    2SWAP _atbv-check-create-request ;
 
 : _atbv-bind-exchange  ( exchange -- )
     >R
@@ -679,46 +606,6 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
         _atbv-feed-capture _atxr-allocate
     AT-XRPC-EXCHANGE-REQUEST-CAPACITY-MIN
         _atbv-feed-expected _atxr-allocate ;
-
-: _atbv-allocate-create-graphs  ( -- )
-    AT-XRPC-EXCHANGE-SIZE _atbv-exchange-a _atxr-allocate
-    AT-XRPC-EXCHANGE-SIZE _atbv-exchange-b _atxr-allocate
-    _ATBV-XREQUEST-CAPACITY _atbv-xrequest-a _atxr-allocate
-    _ATBV-XREQUEST-CAPACITY _atbv-xrequest-b _atxr-allocate
-    _ATBV-XBODY-CAPACITY _atbv-xbody-a _atxr-allocate
-    _ATBV-XBODY-CAPACITY _atbv-xbody-b _atxr-allocate
-    AT-CREATE-RECORD-SIZE _atbv-create-owner-a _atxr-allocate
-    AT-CREATE-RECORD-SIZE _atbv-create-owner-b _atxr-allocate
-    _ATBV-CREATE-BODY-CAPACITY _atbv-create-body-a _atxr-allocate
-    _ATBV-CREATE-BODY-CAPACITY _atbv-create-body-b _atxr-allocate
-    AT-CREATE-RECORD-CODEC-WORKSPACE-SIZE
-        _atbv-create-work-a _atxr-allocate
-    AT-CREATE-RECORD-CODEC-WORKSPACE-SIZE
-        _atbv-create-work-b _atxr-allocate
-    AT-CREATE-RECORD-RESULT-SIZE _atbv-result-a _atxr-allocate
-    AT-CREATE-RECORD-RESULT-SIZE _atbv-result-b _atxr-allocate
-    _ATBV-RESULT-CAPACITY _atbv-result-bytes-a _atxr-allocate
-    _ATBV-RESULT-CAPACITY _atbv-result-bytes-b _atxr-allocate
-    AT-TEXT-POST-CONNECTOR-SIZE _atbv-post-owner-a _atxr-allocate
-    AT-TEXT-POST-CONNECTOR-SIZE _atbv-post-owner-b _atxr-allocate
-    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-a _atxr-allocate
-    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-b _atxr-allocate
-    _ATBV-CAPTURE-CAPACITY _atbv-capture-a _atxr-allocate
-    _ATBV-CAPTURE-CAPACITY _atbv-capture-b _atxr-allocate
-    _ATBV-EXPECTED-CAPACITY _atbv-expected-a _atxr-allocate
-    _ATBV-EXPECTED-CAPACITY _atbv-expected-b _atxr-allocate ;
-
-: _atbv-init-ids  ( -- )
-    _atbv-feed-id RID-SIZE 0x61 FILL
-    _atbv-feed-endpoint RID-SIZE 0x62 FILL
-    _atbv-post-id-a RID-SIZE 0x63 FILL
-    _atbv-post-endpoint-a RID-SIZE 0x64 FILL
-    _atbv-post-id-b RID-SIZE 0x65 FILL
-    _atbv-post-endpoint-b RID-SIZE 0x66 FILL
-    _atbv-local-id RID-SIZE 0x67 FILL
-    _atbv-local-endpoint RID-SIZE 0x68 FILL
-    _atbv-flow-id-a RID-SIZE 0x69 FILL
-    _atbv-flow-id-b RID-SIZE 0x6A FILL ;
 
 : _atbv-init-feed-owner  ( -- )
     _atbv-feed-owner @ AT-AUTHOR-FEED-CONNECTOR-SIZE 0 FILL
@@ -762,266 +649,95 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atbv-build-feed-expected
     _atbv-feed-op XIO-OP-INIT ;
 
-: _atbv-init-create-exchanges  ( -- )
-    _atbv-exchange-a @ AT-XRPC-EXCHANGE-SIZE 0 FILL
-    _atbv-exchange-b @ AT-XRPC-EXCHANGE-SIZE 0 FILL
-    _atbv-xrequest-a @ _ATBV-XREQUEST-CAPACITY 0 FILL
-    _atbv-xrequest-b @ _ATBV-XREQUEST-CAPACITY 0 FILL
-    _atbv-xbody-a @ _ATBV-XBODY-CAPACITY 0 FILL
-    _atbv-xbody-b @ _ATBV-XBODY-CAPACITY 0 FILL
-    _atbv-xrequest-a @ _ATBV-XREQUEST-CAPACITY
-    _atbv-xbody-a @ _ATBV-XBODY-CAPACITY
-    _atbv-exchange-a @ AT-XRPC-EXCHANGE-INIT
-    AT-XRPC-EXCHANGE-S-OK _atxr-status
-    _atbv-xrequest-b @ _ATBV-XREQUEST-CAPACITY
-    _atbv-xbody-b @ _ATBV-XBODY-CAPACITY
-    _atbv-exchange-b @ AT-XRPC-EXCHANGE-INIT
-    AT-XRPC-EXCHANGE-S-OK _atxr-status
-    _atbv-exchange-a @ _atbv-bind-exchange
-    _atbv-exchange-b @ _atbv-bind-exchange
 
-    _atbv-exchange-a @
-    _atbv-response-a @ _ATBV-WIRE-RESPONSE-CAPACITY
-    _atbv-capture-a @ _ATBV-CAPTURE-CAPACITY
-    _atbv-context-a _atbv-init-context
-    _atbv-exchange-b @
-    _atbv-response-b @ _ATBV-WIRE-RESPONSE-CAPACITY
-    _atbv-capture-b @ _ATBV-CAPTURE-CAPACITY
-    _atbv-context-b _atbv-init-context ;
-
-: _atbv-init-create-owners  ( -- )
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-SIZE 0 FILL
-    _atbv-result-b @ AT-CREATE-RECORD-RESULT-SIZE 0 FILL
-    _atbv-result-bytes-a @ _ATBV-RESULT-CAPACITY 0 FILL
-    _atbv-result-bytes-b @ _ATBV-RESULT-CAPACITY 0 FILL
-    _atbv-result-bytes-a @ _ATBV-RESULT-CAPACITY
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-INIT
-    AT-CREATE-RECORD-S-OK _atxr-status
-    _atbv-result-bytes-b @ _ATBV-RESULT-CAPACITY
-    _atbv-result-b @ AT-CREATE-RECORD-RESULT-INIT
-    AT-CREATE-RECORD-S-OK _atxr-status
-
-    _atbv-create-body-a @ _ATBV-CREATE-BODY-CAPACITY 0 FILL
-    _atbv-create-body-b @ _ATBV-CREATE-BODY-CAPACITY 0 FILL
-    _atbv-create-work-a @
-        AT-CREATE-RECORD-CODEC-WORKSPACE-SIZE 0 FILL
-    _atbv-create-work-b @
-        AT-CREATE-RECORD-CODEC-WORKSPACE-SIZE 0 FILL
-    _atbv-create-owner-a @ AT-CREATE-RECORD-SIZE 0 FILL
-    _atbv-create-owner-b @ AT-CREATE-RECORD-SIZE 0 FILL
-
-    _atbv-exchange-a @
-    _atbv-create-body-a @ _ATBV-CREATE-BODY-CAPACITY
-    _atbv-create-work-a @ _atbv-result-a @ _atbv-create-owner-a @
-    AT-CREATE-RECORD-INIT AT-CREATE-RECORD-S-OK _atxr-status
-    _atbv-exchange-b @
-    _atbv-create-body-b @ _ATBV-CREATE-BODY-CAPACITY
-    _atbv-create-work-b @ _atbv-result-b @ _atbv-create-owner-b @
-    AT-CREATE-RECORD-INIT AT-CREATE-RECORD-S-OK _atxr-status ;
-
-: _atbv-init-post-connectors  ( -- )
-    _atbv-create-target HTARGET-INIT
-    S" https://pds.example/xrpc/com.atproto.repo.createRecord"
-    _atbv-create-target HTARGET-PARSE HTARGET-S-OK _atxr-status
-    _atbv-create-target AT-CREATE-RECORD-TARGET? _atxr-assert
-    17 _atbv-tid-clock-a TID-CLOCK-INIT TID-S-OK _atxr-status
-    29 _atbv-tid-clock-b TID-CLOCK-INIT TID-S-OK _atxr-status
-    _ATBV-EPOCH-A _atbv-clock-context-a ATBVC.EPOCH !
-    0 _atbv-clock-context-a ATBVC.CALLS !
-    _ATBV-EPOCH-B _atbv-clock-context-b ATBVC.EPOCH !
-    0 _atbv-clock-context-b ATBVC.CALLS !
-
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-SIZE 0 FILL
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-SIZE 0 FILL
-    _atbv-post-id-a _atbv-post-endpoint-a 1
-    _atbv-clock-context-a ['] _atbv-clock
-    _atbv-create-target
-    _atbv-create-owner-a @ _atbv-post-owner-a @
-    AT-TEXT-POST-CONNECTOR-INIT
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _atbv-post-id-b _atbv-post-endpoint-b 1
-    _atbv-clock-context-b ['] _atbv-clock
-    _atbv-create-target
-    _atbv-create-owner-b @ _atbv-post-owner-b @
-    AT-TEXT-POST-CONNECTOR-INIT
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-VALID? _atxr-assert
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-VALID? _atxr-assert
-    _atbv-post-owner-a @ _atbv-post-owner-b @ <> _atxr-assert
-    _atbv-create-owner-a @ _atbv-create-owner-b @ <> _atxr-assert
-    _atbv-tid-clock-a _atbv-tid-clock-b <> _atxr-assert
-
-    _atbv-build-post-response-a
-    _ATBV-PEER-LOSS _atbv-context-b _atbv-peer-reset
-    _atbv-exchange-a @ _atbv-context-a _atbv-install-port
-    _atbv-exchange-b @ _atbv-context-b _atbv-install-port
-    _atbv-build-expected-a
-    _atbv-build-expected-b ;
 
 \ ---------------------------------------------------------------------
-\ Two production Streams flows and their transforms
+\ The destination: Streams' store on a RAM volume, the account service,
+\ the clock and the recorder
 \ ---------------------------------------------------------------------
 
-: _atbv-transform-result!
-  ( completion output-u detail error result -- )
-    >R
-    R@ STRR.ERROR !
-    R@ STRR.DETAIL !
-    R@ STRR.OUTPUT-U !
-    R> STRR.COMPLETION ! ;
+\ The fixture's volume reports more free bytes than any store asks.
+: _atbv-statfs  ( buffer bytes vfs -- ior )
+    2DROP
+    DUP VFS-STATFS-SIZE 0 FILL
+    1 OVER VSF.BSIZE !
+    1 OVER VSF.FRSIZE !
+    1073741824 OVER VSF.BLOCKS !
+    1073741824 OVER VSF.BFREE !
+    1073741824 OVER VSF.BAVAIL !
+    VFS-NAME-MAX SWAP VSF.NAMEMAX !
+    0 ;
 
-\ The envelope of TEXT made at MS, its record key the next of CLOCK's,
-\ into ENV, which holds AT-TEXT-POST-ENVELOPE-MAX bytes.
-: _atbv-envelope  ( text-a text-u ms clock env -- env-a env-u )
-    >R >R >R
-    R@ _atbv-envelope-tid TID-LENGTH R> R> SWAP >R TID-CLOCK-NEXT-MS
-    TID-S-OK _atxr-status
-    R> _atbv-envelope-tid 2SWAP R@ AT-TEXT-POST-ENVELOPE-MAX
-    AT-TEXT-POST-ENVELOPE! AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    R> SWAP ;
+: _atbv-setup-vfs  ( -- )
+    VFS-RAM-OPS _atbv-ops VFS-OPS-SIZE MOVE
+    VFS-RAM-BINDING _atbv-binding VFS-BINDING-DESC-SIZE MOVE
+    _atbv-ops _atbv-binding VB.OPS !
+    ['] _atbv-statfs _atbv-ops VFS-OP-STATFS CELLS + !
+    _atbv-binding VB.CAPS @ VFS-CAP-STATFS OR _atbv-binding VB.CAPS !
+    16777216 A-XMEM ARENA-NEW
+    DUP 0= _atxr-assert DROP _atbv-arena !
+    _atbv-arena @ _atbv-binding 0 VFS-NEW
+    0= _atxr-assert _atbv-vfs !
+    _atbv-vfs @ 0<> _atxr-assert ;
 
-: _atbv-feed-transform  ( ingress-event output-carrier context result -- )
-    _atbv-cb-result !
-    _atbv-cb-context !
-    _atbv-cb-carrier !
-    _atbv-cb-event !
-    _atbv-cb-context @ AT-AUTHOR-FEED-CONNECTOR-FEED@
-    AT-AUTHOR-FEED-CONNECTOR-S-OK _atxr-status
-    0 SWAP BFM.FEED.ITEM
-    DUP 0<> _atxr-assert
-    BFM.ITEM.TEXT
-    _ATBV-EPOCH-A _atbv-tid-clock-a _atbv-envelope-a _atbv-envelope
-    2DUP _atbv-cb-text-u ! _atbv-cb-text-a !
-    _atbv-cb-carrier @ SPAY.GENERATION @
-    _atbv-cb-carrier @ STREAMS-PAYLOAD-APPEND
-    STREAMS-PAYLOAD-S-OK _atxr-status
-    STREAMS-TRANSFORM-COMPLETION-OK
-    _atbv-cb-text-u @ 0 0 _atbv-cb-result @
-    _atbv-transform-result! ;
+\ The account service lends the authenticated session to the exchange a
+\ post's block holds, over the peer the post is scripted for.
+: _atbv-open-sheet  ( context -- ) DROP ;
+: _atbv-lend  ( exchange context -- status )
+    DROP 1 _atbv-lends +!
+    DUP _atbv-bind-exchange
+    _atbv-peer @ _atbv-install-port
+    ATACCT-S-OK ;
+: _atbv-return  ( exchange context -- status )
+    DROP 1 _atbv-returns +!
+    AT-XRPC-EXCHANGE-UNBIND AT-XRPC-EXCHANGE-S-OK _atxr-status
+    ATACCT-S-OK ;
+: _atbv-handle  ( context -- a u ) DROP S" alice.example.com" ;
+: _atbv-did  ( context -- a u )
+    DROP _atopt-profile AT-OAUTH-PROFILE-DID@
+    AT-OAUTH-PROFILE-S-OK _atxr-status ;
 
-: _atbv-identity-transform
-  ( ingress-event output-carrier context result -- )
-    _atbv-cb-result !
+: _atbv-clock  ( clock-context -- epoch-ms status )
+    1 OVER ATBVC.CALLS +!
+    ATBVC.EPOCH @ 0 ;
+
+\ What the recorder heard of the last finished post.
+: _atbv-record  ( owner context -- )
     DROP
-    _atbv-cb-carrier !
-    _atbv-cb-event !
-    _atbv-cb-carrier @ SPAY.GENERATION @
-    _atbv-cb-carrier @ _atbv-cb-event @
-    STREAMS-EVENT-APPEND-TO-CARRIER
-    STREAMS-FLOW-S-OK _atxr-status
-    STREAMS-TRANSFORM-COMPLETION-OK
-    _atbv-cb-carrier @ SPAY.BYTE-U @ 0 0 _atbv-cb-result @
-    _atbv-transform-result! ;
+    1 _atbv-heard +!
+    DUP SPDEST-F-OUTCOME _atbv-heard-outcome !
+    DUP SPDEST-F-REVISION _atbv-heard-revision !
+    DUP SPDEST-F-URI$ DUP _atbv-heard-uri-u !
+        _atbv-heard-uri SWAP MOVE
+    DUP SPDEST-F-CID$ DUP _atbv-heard-cid-u !
+        _atbv-heard-cid SWAP MOVE
+    SPDEST-F-DIGEST _atbv-heard-digest RID-COPY ;
 
-: _atbv-init-local-input  ( -- )
-    _atbv-local-input STREAMS-CONNECTOR-INIT
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-local-id _atbv-local-input SCON.ID RID-COPY
-    _atbv-local-endpoint _atbv-local-input SCON.ENDPOINT-ID RID-COPY
-    1 _atbv-local-input SCON.REVISION !
-    STREAMS-CONNECTOR-DIRECTION-INPUT
-        _atbv-local-input SCON.DIRECTION !
-    STREAMS-PROTOCOL-ATPROTO _atbv-local-input SCON.PROTOCOL !
-    _atbv-local-input STREAMS-CONNECTOR-SEAL
-    STREAMS-FLOW-S-OK _atxr-status ;
+: _atbv-init-context-for  ( response capture context -- )
+    >R >R >R
+    0 R> @ _ATBV-WIRE-RESPONSE-CAPACITY
+    R> @ _ATBV-CAPTURE-CAPACITY R> _atbv-init-context ;
 
-: _atbv-init-payloads  ( -- )
-    _atbv-ingress-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES
-    _atbv-ingress-segment-a STREAMS-PAYLOAD-SEGMENT-INIT
-    STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-egress-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES
-    _atbv-egress-segment-a STREAMS-PAYLOAD-SEGMENT-INIT
-    STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-ingress-bytes-b STREAMS-RUNTIME-SEGMENT-BYTES
-    _atbv-ingress-segment-b STREAMS-PAYLOAD-SEGMENT-INIT
-    STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-egress-bytes-b STREAMS-RUNTIME-SEGMENT-BYTES
-    _atbv-egress-segment-b STREAMS-PAYLOAD-SEGMENT-INIT
-    STREAMS-PAYLOAD-S-OK _atxr-status
+: _atbv-allocate-posts  ( -- )
+    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-a _atxr-allocate
+    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-b _atxr-allocate
+    _ATBV-WIRE-RESPONSE-CAPACITY _atbv-response-c _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-capture-a _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-capture-b _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-capture-c _atxr-allocate
+    _ATBV-EXPECTED-CAPACITY _atbv-expected-a _atxr-allocate
+    _ATBV-EXPECTED-CAPACITY _atbv-expected-b _atxr-allocate
+    _ATBV-CAPTURE-CAPACITY _atbv-first-b _atxr-allocate
+    _atbv-response-a _atbv-capture-a _atbv-context-a _atbv-init-context-for
+    _atbv-response-b _atbv-capture-b _atbv-context-b _atbv-init-context-for
+    _atbv-response-c _atbv-capture-c _atbv-context-c _atbv-init-context-for ;
 
-    _atbv-ingress-segment-a 1 _atbv-compact
-    STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-ingress-a
-    STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-egress-segment-a 1 _atbv-compact
-    STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-egress-a
-    STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-ingress-segment-b 1 _atbv-compact
-    STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-ingress-b
-    STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status
-    _atbv-egress-segment-b 1 _atbv-compact
-    STREAMS-PAYLOAD-F-WIPE 0 0 _atbv-egress-b
-    STREAMS-PAYLOAD-INIT STREAMS-PAYLOAD-S-OK _atxr-status ;
-
-: _atbv-init-flow-a  ( -- )
-    _atbv-flow-a STREAMS-FLOW-INIT STREAMS-FLOW-S-OK _atxr-status
-    _atbv-ingress-a _atbv-egress-a
-    _atbv-operation-a _atbv-compact _atbv-shape-op
-    _atbv-flow-a STREAMS-FLOW-WORKSPACE!
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-id-a _atbv-flow-a SFLOW.ID RID-COPY
-    _ATBV-FLOW-REVISION _atbv-flow-a SFLOW.REVISION !
-    10000 _atbv-flow-a SFLOW.TIMEOUT-MS !
-    _atbv-feed-owner @ AT-AUTHOR-FEED-CONNECTOR-CONNECTOR@
-    AT-AUTHOR-FEED-CONNECTOR-S-OK _atxr-status
-    _atbv-flow-a SFLOW.INPUT-CONNECTOR !
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-CONNECTOR@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _atbv-flow-a SFLOW.OUTPUT-CONNECTOR !
-    ['] _atbv-feed-transform _atbv-flow-a SFLOW.TRANSFORM-XT !
-    _atbv-feed-owner @ _atbv-flow-a SFLOW.TRANSFORM-CONTEXT !
-    _ATBV-MEDIA-TEXT _atbv-flow-a SFLOW.OUTPUT-MEDIA !
-    _atbv-flow-a STREAMS-FLOW-SEAL
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-a STREAMS-FLOW-VALID? _atxr-assert ;
-
-: _atbv-init-flow-b  ( -- )
-    _atbv-flow-b STREAMS-FLOW-INIT STREAMS-FLOW-S-OK _atxr-status
-    _atbv-ingress-b _atbv-egress-b
-    _atbv-operation-b _atbv-compact _atbv-shape-op
-    _atbv-flow-b STREAMS-FLOW-WORKSPACE!
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-id-b _atbv-flow-b SFLOW.ID RID-COPY
-    _ATBV-FLOW-REVISION _atbv-flow-b SFLOW.REVISION !
-    10000 _atbv-flow-b SFLOW.TIMEOUT-MS !
-    _atbv-local-input _atbv-flow-b SFLOW.INPUT-CONNECTOR !
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-CONNECTOR@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _atbv-flow-b SFLOW.OUTPUT-CONNECTOR !
-    ['] _atbv-identity-transform _atbv-flow-b SFLOW.TRANSFORM-XT !
-    0 _atbv-flow-b SFLOW.TRANSFORM-CONTEXT !
-    _ATBV-MEDIA-TEXT _atbv-flow-b SFLOW.OUTPUT-MEDIA !
-    _atbv-flow-b STREAMS-FLOW-SEAL
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-b STREAMS-FLOW-VALID? _atxr-assert ;
-
-VARIABLE _atbv-emit-a
-VARIABLE _atbv-emit-u
-VARIABLE _atbv-emit-now
-
-: _atbv-emit-local  ( text-a text-u now-ms -- status )
-    _atbv-emit-now !
-    _ATBV-EPOCH-B _atbv-tid-clock-b _atbv-envelope-b _atbv-envelope
-    _atbv-emit-u ! _atbv-emit-a !
-    _atbv-local-event STREAMS-EVENT-INIT
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-emit-a @ _atbv-emit-u @
-        _atbv-local-event SEVT.EVENT-ID SHA3-256-HASH
-    _atbv-local-event SEVT.EVENT-ID
-        _atbv-local-event SEVT.CORRELATION-ID RID-COPY
-    _atbv-local-event SEVT.EVENT-ID
-        _atbv-local-event SEVT.IDEMPOTENCY-ID RID-COPY
-    _ATBV-MEDIA-TEXT _atbv-local-event SEVT.MEDIA !
-    1 _atbv-local-sequence +!
-    _atbv-local-sequence @ _atbv-local-event SEVT.SEQUENCE !
-    _atbv-emit-now @ _atbv-local-event SEVT.RECEIVED-MS !
-    _atbv-emit-a @ _atbv-emit-u @
-        _atbv-local-event STREAMS-EVENT-BORROW
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-local-input _atbv-local-event _atbv-flow-b
-        STREAMS-FLOW-SEAL-INGRESS
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-local-event _ATBV-FLOW-REVISION _atbv-emit-now @
-        _atbv-flow-b STREAMS-FLOW-ADMIT ;
+: _atbv-init-ids  ( -- )
+    _atbv-feed-id RID-SIZE 0x61 FILL
+    _atbv-feed-endpoint RID-SIZE 0x62 FILL
+    _atbv-resource-a RID-SIZE 0x71 FILL
+    _atbv-resource-b RID-SIZE 0x72 FILL
+    _atbv-resource-c RID-SIZE 0x73 FILL ;
 
 \ ---------------------------------------------------------------------
 \ Runtime stages
@@ -1029,19 +745,28 @@ VARIABLE _atbv-emit-now
 
 : _ATBV-SETUP  ( -- )
     _atbv-allocate-feed
-    _atbv-allocate-create-graphs
+    _atbv-allocate-posts
     _atbv-init-ids
     _atbv-init-feed-owner
-    _atbv-init-create-exchanges
-    _atbv-init-create-owners
-    _atbv-init-post-connectors
-    _atbv-init-local-input
-    _atbv-init-payloads
-    _atbv-init-flow-a
-    _atbv-init-flow-b
-    0 _atbv-local-sequence !
-    0 _atbv-generation-a !
-    0 _atbv-generation-b !
+    _ATBV-EPOCH-A _atbv-clock-context ATBVC.EPOCH !
+    0 _atbv-clock-context ATBVC.CALLS !
+    0 _atbv-lends ! 0 _atbv-returns ! 0 _atbv-heard !
+    1000 _atbv-now !
+    _atxr-stack ;
+
+\ Streams' store, opened as Streams opens it, and the destination on it.
+: _ATBV-STORE  ( -- )
+    _atbv-setup-vfs
+    _atbv-feeds FEEDSRC-INIT
+    S" /" _atbv-vfs @ 0 _atbv-feeds FEEDSRC-OPEN FEEDSRC-S-OK _atxr-status
+    ['] _atbv-open-sheet 0 _atbv-account ATAS-INIT
+    ['] _atbv-lend ['] _atbv-return ['] _atbv-handle ['] _atbv-did
+        _atbv-account ATAS-LENDER!
+    _atbv-dest SPDEST-INIT
+    _atbv-feeds FEEDSRC-STORE@ FEEDSRC-S-OK _atxr-status
+    _atbv-account ['] _atbv-clock _atbv-clock-context ['] _atbv-record 0
+        _atbv-dest SPDEST-OPEN SPDEST-S-OK _atxr-status
+    _atbv-dest SPDEST-OPEN? _atxr-assert
     _atxr-stack ;
 
 : _atbv-drive-feed  ( -- )
@@ -1071,99 +796,85 @@ VARIABLE _atbv-emit-now
     BFM.ITEM.TEXT _atbv-text-a$ COMPARE 0= _atxr-assert
     _atbv-check-feed-wire ;
 
+
 : _ATBV-INGRESS  ( -- )
     _atbv-drive-feed
     _atbv-check-feed
-    _ATBV-FLOW-REVISION 100 _atbv-flow-a _atbv-feed-owner @
-    AT-AUTHOR-FEED-CONNECTOR-PUBLISH
+    _atxr-stack ;
+
+\ ---------------------------------------------------------------------
+\ Posts through the outbox
+\ ---------------------------------------------------------------------
+
+\ The first item's text, as the feed decoded it.
+: _atbv-item$  ( -- a u )
+    _atbv-feed-owner @ AT-AUTHOR-FEED-CONNECTOR-FEED@
     AT-AUTHOR-FEED-CONNECTOR-S-OK _atxr-status
-    _atbv-flow-a SFLOW.STATE @
-        STREAMS-FLOW-STATE-ACCEPTED = _atxr-assert
-    _atbv-flow-a SFLOW.GENERATION @ DUP 0> _atxr-assert
-    _atbv-generation-a !
-    100 _atbv-flow-a-now !
-    _atxr-stack ;
+    0 SWAP BFM.FEED.ITEM BFM.ITEM.TEXT ;
 
-: _atbv-flow-a-terminal?  ( -- flag )
-    _atbv-flow-a SFLOW.STATE @ STREAMS-FLOW-STATE-TERMINAL = ;
+\ Post TEXT as the version REVISION of RESOURCE; its attempt into ID.
+: _atbv-post  ( text-a text-u resource revision id -- status )
+    >R >R >R
+    2DUP _atbv-digest SHA3-256-HASH
+    R> R> _atbv-digest _atbv-now @ _atbv-dest SPDEST-SEND
+    _atbv-dest SPDEST-ATTEMPT R> RID-COPY ;
 
-: _atbv-flow-b-terminal?  ( -- flag )
-    _atbv-flow-b SFLOW.STATE @ STREAMS-FLOW-STATE-TERMINAL = ;
+: _atbv-delivery  ( id -- d )
+    _atbv-dest SPDEST-DELIVERY@ SPDEST-S-OK _atxr-status ;
 
-: _atbv-step-a  ( -- status )
-    1 _atbv-flow-a-now +!
-    _atbv-flow-a-now @ _atbv-flow-a STREAMS-FLOW-STEP
-    DUP _atbv-flow-a-status ! ;
+: _atbv-env-sink  ( offset payload-a payload-u context -- status )
+    DROP ROT _atbv-envelope + SWAP MOVE PERSIST-S-OK ;
 
-: _atbv-step-b  ( -- status )
-    1 _atbv-flow-b-now +!
-    _atbv-flow-b-now @ _atbv-flow-b STREAMS-FLOW-STEP
-    DUP _atbv-flow-b-status ! ;
+\ The envelope attempt ID carries, from the outbox; its record key into
+\ TID.
+: _atbv-envelope@  ( id tid -- )
+    >R
+    ['] _atbv-env-sink 0 _atbv-feeds FEEDSRC-STORE@
+    FEEDSRC-S-OK _atxr-status DROP STREAMS-SPOOL-PAYLOAD-STREAM
+    STREAMS-SPOOL-S-OK _atxr-status
+    _atbv-envelope AT-TEXT-POST-ENVELOPE-HEADER TID-LENGTH - + R> TID-LENGTH MOVE ;
 
-: _atbv-a-progress?  ( status -- flag )
-    DUP STREAMS-FLOW-S-PENDING =
-    SWAP STREAMS-FLOW-S-DELIVERED = OR ;
+\ One tick starts the oldest queued post.
+: _atbv-start  ( -- )
+    1 _atbv-now +!
+    _atbv-now @ _atbv-dest SPDEST-TICK _atxr-assert
+    _atbv-dest SPDEST-IDLE? 0= _atxr-assert ;
 
-: _atbv-b-uncertain-progress?  ( status -- flag )
-    DUP STREAMS-FLOW-S-PENDING =
-    SWAP STREAMS-FLOW-S-INDETERMINATE = OR ;
+\ Tick the destination until the post under way is terminal.
+: _atbv-drive  ( -- )
+    0 _atbv-ticks !
+    BEGIN
+        1 _atbv-now +!
+        _atbv-now @ _atbv-dest SPDEST-TICK DROP
+        1 _atbv-ticks +!
+        _atbv-dest SPDEST-IDLE?
+        _atbv-ticks @ _ATBV-POLL-LIMIT U< 0= OR
+    UNTIL
+    _atbv-ticks @ _ATBV-POLL-LIMIT U< _atxr-assert ;
 
-: _atbv-b-no-effect-progress?  ( status -- flag )
-    DUP STREAMS-FLOW-S-PENDING =
-    SWAP STREAMS-FLOW-S-FAILED = OR ;
-
-: _atbv-progress-assert  ( flag -- )
-    DUP 0= IF 0 _atbv-progress-ok ! THEN
-    _atxr-assert ;
-
-: _atbv-check-created-a  ( -- )
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-CREATE-OUTCOME@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    AT-CREATE-RECORD-OUTCOME-CREATED = _atxr-assert
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-URI@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _atbv-uri-a$ COMPARE 0= _atxr-assert
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-CID@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _atbv-cid-a$ COMPARE 0= _atxr-assert
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-LAST-EPOCH-MS@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _ATBV-EPOCH-A = _atxr-assert
-    _atbv-post-owner-a @ AT-TEXT-POST-CONNECTOR-CLEANUP-ERROR@
-    0= _atxr-assert ;
-
-: _atbv-check-uncertain-b  ( -- )
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-CREATE-OUTCOME@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    AT-CREATE-RECORD-OUTCOME-UNCERTAIN = _atxr-assert
-    _atbv-result-b @ AT-CREATE-RECORD-RESULT-WIRE@
-    AT-CREATE-RECORD-S-OK _atxr-status
-    AT-XRPC-EXCHANGE-WIRE-UNCERTAIN = _atxr-assert
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-LAST-EPOCH-MS@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    _ATBV-EPOCH-B = _atxr-assert
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-CLEANUP-ERROR@
-    0= _atxr-assert ;
-
-: _ATBV-INTERLEAVE-ADMIT  ( -- )
-    _atbv-text-b$ 200 _atbv-emit-local
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-b SFLOW.GENERATION @ DUP 0> _atxr-assert
-    _atbv-generation-b !
-    200 _atbv-flow-b-now !
-    _atxr-stack ;
-
-: _ATBV-INTERLEAVE-START  ( -- )
-    _atbv-step-a STREAMS-FLOW-S-ACKNOWLEDGED _atxr-status
-    _atbv-step-b STREAMS-FLOW-S-ACKNOWLEDGED _atxr-status
-    _atbv-step-a STREAMS-FLOW-S-PENDING _atxr-status
-    _atbv-step-b STREAMS-FLOW-S-PENDING _atxr-status
-    _atbv-flow-a SFLOW.STATE @
-        STREAMS-FLOW-STATE-DELIVERING = _atxr-assert
-    _atbv-flow-b SFLOW.STATE @
-        STREAMS-FLOW-STATE-DELIVERING = _atxr-assert
-
-    \ The ingress response may disappear while both post graphs are live.
+\ Three versions go into the outbox; nothing is sent yet.
+: _ATBV-POST-ADMIT  ( -- )
+    _atbv-item$ _atbv-text-a$ COMPARE 0= _atxr-assert
+    _atbv-item$ _atbv-resource-a 1 _atbv-attempt-a _atbv-post
+        SPDEST-S-OK _atxr-status
+    _atbv-text-b$ _atbv-resource-b 2 _atbv-attempt-b _atbv-post
+        SPDEST-S-OK _atxr-status
+    _atbv-attempt-a _atbv-delivery SPDEST-D-QUEUED _atxr-status
+    _atbv-attempt-b _atbv-delivery SPDEST-D-QUEUED _atxr-status
+    _atbv-attempt-a _atbv-attempt-b RID= 0= _atxr-assert
+    _atbv-lends @ 0= _atxr-assert
+    \ The record keys each envelope fixed, and the bytes each will send.
+    _atbv-attempt-a _atbv-tid-a _atbv-envelope@
+    _atbv-attempt-b _atbv-tid-b _atbv-envelope@
+    _atbv-tid-a TID-LENGTH TID-VALID? _atxr-assert
+    _atbv-tid-a TID-LENGTH _atbv-tid-b TID-LENGTH COMPARE 0<> _atxr-assert
+    _atbv-text-a$ _atbv-tid-a _atbv-expected-a @ _atbv-build-expected
+        _atbv-expected-u-a !
+    _atbv-text-b$ _atbv-tid-b _atbv-expected-b @ _atbv-build-expected
+        _atbv-expected-u-b !
+    _atbv-tid-a _atbv-context-a _atbv-build-post-response
+    _ATBV-PEER-LOSS _atbv-context-b _atbv-peer-reset
+    \ The ingress response may disappear: the outbox holds its own copy.
     _atbv-feed-op _atbv-feed-owner @
         AT-AUTHOR-FEED-CONNECTOR-XIO-WIPE
     _atbv-feed-body @ _atbv-document-u @ _atxr-zero? _atxr-assert
@@ -1171,132 +882,123 @@ VARIABLE _atbv-emit-now
         _atxr-zero? _atxr-assert
     _atxr-stack ;
 
-: _atbv-interleave-round  ( -- )
-    _atbv-flow-a-terminal? 0= IF
-        _atbv-step-a DUP _atbv-a-progress?
-        _atbv-progress-assert DROP
-    THEN
-    _atbv-flow-b-terminal? 0= IF
-        _atbv-step-b DUP _atbv-b-uncertain-progress?
-        _atbv-progress-assert DROP
-    THEN
-    1 _atbv-interleave-count +! ;
-
-: _ATBV-INTERLEAVE-DRIVE-FIRST  ( -- )
-    0 _atbv-interleave-count !
-    -1 _atbv-progress-ok !
-    _atbv-flow-a-terminal? _atbv-flow-b-terminal? OR 0= _atxr-assert
-    _atbv-interleave-round
+\ The oldest post goes out over the lent session and is delivered; the
+\ outbox keeps its receipt and the recorder hears of it.
+: _ATBV-POST-A-START  ( -- )
+    _atbv-context-a _atbv-peer !
+    _atbv-start
+    _atbv-attempt-a _atbv-delivery SPDEST-D-SENDING _atxr-status
+    _atbv-lends @ 1 = _atxr-assert
     _atxr-stack ;
 
-: _ATBV-INTERLEAVE-DRIVE  ( -- )
-    BEGIN
-        _atbv-flow-a-terminal? _atbv-flow-b-terminal? AND 0=
-        _atbv-progress-ok @ AND
-    WHILE
-        _atbv-interleave-round
-        _atbv-interleave-count @ _ATBV-POLL-LIMIT U< 0= IF
-            0 _atxr-assert EXIT
-        THEN
-    REPEAT
+: _ATBV-POST-A  ( -- )
+    _atbv-drive
+    _atbv-attempt-a _atbv-delivery SPDEST-D-DELIVERED _atxr-status
+    _atbv-attempt-b _atbv-delivery SPDEST-D-QUEUED _atxr-status
+    _atbv-lends @ 1 = _atxr-assert
+    _atbv-returns @ 1 = _atxr-assert
+    _atbv-heard @ 1 = _atxr-assert
+    _atbv-heard-outcome @ SPDEST-D-DELIVERED = _atxr-assert
+    _atbv-heard-revision @ 1 = _atxr-assert
+    _atbv-text-a$ _atbv-digest SHA3-256-HASH
+    _atbv-heard-digest _atbv-digest RID= _atxr-assert
+    _atbv-heard-cid _atbv-heard-cid-u @ _atbv-cid$ COMPARE 0= _atxr-assert
+    _atbv-heard-uri _atbv-heard-uri-u @ _atbv-tid-a TID-LENGTH
+        _atxr-contains? _atxr-assert
+    _atbv-context-a _atbv-expected-a @ _atbv-expected-u-a @
+        _atbv-check-post-wire
     _atxr-stack ;
 
-: _ATBV-INTERLEAVE-CHECK  ( -- )
-    _atbv-flow-a-status @ STREAMS-FLOW-S-DELIVERED _atxr-status
-    _atbv-flow-b-status @ STREAMS-FLOW-S-INDETERMINATE _atxr-status
-    _atbv-flow-a SFLOW.EGRESS-ATTEMPT SATT.STATE @
-        STREAMS-ATTEMPT-STATE-DELIVERED = _atxr-assert
-    _atbv-flow-a SFLOW.EGRESS-ATTEMPT SATT.EFFECT @
-        STREAMS-EFFECT-APPLIED = _atxr-assert
-    _atbv-flow-b SFLOW.EGRESS-ATTEMPT SATT.STATE @
-        STREAMS-ATTEMPT-STATE-INDETERMINATE = _atxr-assert
-    _atbv-flow-b SFLOW.EGRESS-ATTEMPT SATT.EFFECT @
-        STREAMS-EFFECT-UNCERTAIN = _atxr-assert
-    _atbv-clock-context-a ATBVC.CALLS @ 1 = _atxr-assert
-    _atbv-clock-context-b ATBVC.CALLS @ 1 = _atxr-assert
+\ The next post's response is lost: whether it arrived is not known.
+: _ATBV-POST-B-START  ( -- )
+    _atbv-context-b _atbv-peer !
+    _atbv-start
+    _atxr-stack ;
+
+: _ATBV-POST-B-LOST  ( -- )
+    _atbv-drive
+    _atbv-attempt-b _atbv-delivery SPDEST-D-UNCERTAIN _atxr-status
     _atbv-context-b ATBVT.LOSS-RECV-COUNT @ 1 = _atxr-assert
-    _atbv-check-post-wire-a
-    _atbv-check-post-wire-b
-    _atbv-check-created-a
-    _atbv-check-uncertain-b
+    _atbv-heard @ 2 = _atxr-assert
+    _atbv-heard-outcome @ SPDEST-D-UNCERTAIN = _atxr-assert
+    _atbv-heard-revision @ 2 = _atxr-assert
+    _atbv-heard-uri-u @ 0= _atxr-assert
+    _atbv-context-b _atbv-expected-b @ _atbv-expected-u-b @
+        _atbv-check-post-wire
+    \ Keep the request it sent.
+    _atbv-context-b ATBVT.CAPTURE-A @ _atbv-first-b @
+        _atbv-context-b ATBVT.CAPTURE-U @ DUP _atbv-first-b-u ! MOVE
     _atxr-stack ;
 
-: _atbv-drive-b-terminal  ( -- )
-    0 _atbv-interleave-count !
-    BEGIN
-        _atbv-flow-b-terminal? 0= _atbv-progress-ok @ AND
-    WHILE
-        _atbv-step-b DUP _atbv-b-no-effect-progress?
-        _atbv-progress-assert DROP
-        1 _atbv-interleave-count +!
-        _atbv-interleave-count @ _ATBV-POLL-LIMIT U< 0= IF
-            0 _atxr-assert EXIT
-        THEN
-    REPEAT ;
+\ The same version sent again: the same attempt goes out once more, with
+\ the same bytes, and is delivered.
+: _ATBV-POST-B-RETRY  ( -- )
+    _atbv-tid-b _atbv-context-b _atbv-build-post-response
+    _atbv-text-b$ _atbv-resource-b 2 _atbv-envelope _atbv-post
+        SPDEST-S-OK _atxr-status
+    _atbv-envelope _atbv-attempt-b RID= _atxr-assert
+    _atbv-attempt-b _atbv-delivery SPDEST-D-QUEUED _atxr-status
+    _atbv-start
+    _atxr-stack ;
 
+: _ATBV-POST-B-RETRIED  ( -- )
+    _atbv-drive
+    _atbv-attempt-b _atbv-delivery SPDEST-D-DELIVERED _atxr-status
+    _atbv-heard @ 3 = _atxr-assert
+    _atbv-heard-outcome @ SPDEST-D-DELIVERED = _atxr-assert
+    _atbv-context-b ATBVT.CAPTURE-U @ _atbv-first-b-u @ = _atxr-assert
+    _atbv-context-b ATBVT.CAPTURE-A @ _atbv-first-b-u @
+        _atbv-first-b @ _atbv-first-b-u @ COMPARE 0= _atxr-assert
+    _atbv-lends @ 3 = _atxr-assert
+    _atbv-returns @ 3 = _atxr-assert
+    _atxr-stack ;
+
+\ A post whose transport refuses before it sends fails with no effect,
+\ and the recorder hears nothing of it.
 : _ATBV-NO-EFFECT  ( -- )
-    _atbv-generation-b @ _atbv-flow-b STREAMS-FLOW-RETIRE
-    STREAMS-FLOW-S-OK _atxr-status
-    _ATBV-PEER-NO-SEND _atbv-context-b _atbv-peer-reset
-    _atbv-exchange-b @ _atbv-context-b _atbv-install-port
-    10 _atbv-flow-b-now +!
-    _atbv-no-effect-text$ _atbv-flow-b-now @ _atbv-emit-local
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-b SFLOW.GENERATION @ _atbv-generation-b !
-    _atbv-step-b STREAMS-FLOW-S-ACKNOWLEDGED _atxr-status
-    -1 _atbv-progress-ok !
-    _atbv-step-b DUP _atbv-b-no-effect-progress?
-        _atbv-progress-assert DROP
-    _atbv-drive-b-terminal
-    _atbv-flow-b-status @ STREAMS-FLOW-S-FAILED _atxr-status
-    _atbv-flow-b SFLOW.EGRESS-ATTEMPT SATT.STATE @
-        STREAMS-ATTEMPT-STATE-FAILED-BEFORE = _atxr-assert
-    _atbv-flow-b SFLOW.EGRESS-ATTEMPT SATT.EFFECT @
-        STREAMS-EFFECT-NOT-APPLIED = _atxr-assert
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-CREATE-OUTCOME@
-    AT-TEXT-POST-CONNECTOR-S-OK _atxr-status
-    AT-CREATE-RECORD-OUTCOME-NO-EFFECT = _atxr-assert
-    _atbv-result-b @ AT-CREATE-RECORD-RESULT-WIRE@
-    AT-CREATE-RECORD-S-OK _atxr-status
-    AT-XRPC-EXCHANGE-WIRE-NONE = _atxr-assert
-    _atbv-context-b ATBVT.CAPTURE-U @ 0= _atxr-assert
-    _atbv-clock-context-b ATBVC.CALLS @ 2 = _atxr-assert
-    _atbv-post-owner-b @ AT-TEXT-POST-CONNECTOR-CLEANUP-ERROR@
-    0= _atxr-assert
+    _ATBV-PEER-NO-SEND _atbv-context-c _atbv-peer-reset
+    _atbv-context-c _atbv-peer !
+    _atbv-no-effect-text$ _atbv-resource-c 1 _atbv-attempt-c _atbv-post
+        SPDEST-S-OK _atxr-status
+    _atbv-start
     _atxr-stack ;
 
-: _ATBV-RELEASE-FLOWS  ( -- )
-    _atbv-generation-a @ _atbv-flow-a STREAMS-FLOW-RETIRE
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-generation-b @ _atbv-flow-b STREAMS-FLOW-RETIRE
-    STREAMS-FLOW-S-OK _atxr-status
-    _atbv-flow-a SFLOW.STATE @ STREAMS-FLOW-STATE-IDLE = _atxr-assert
-    _atbv-flow-b SFLOW.STATE @ STREAMS-FLOW-STATE-IDLE = _atxr-assert
+: _ATBV-NO-EFFECT-DONE  ( -- )
+    _atbv-drive
+    _atbv-attempt-c _atbv-delivery SPDEST-D-FAILED _atxr-status
+    _atbv-heard @ 3 = _atxr-assert
+    _atbv-context-c ATBVT.CAPTURE-U @ 0= _atxr-assert
+    _atxr-stack ;
+
+\ A delivered version sent again answers its attempt and sends nothing.
+: _ATBV-REPLAY  ( -- )
+    _atbv-lends @
+    _atbv-text-a$ _atbv-resource-a 1 _atbv-envelope _atbv-post
+        SPDEST-S-OK _atxr-status
+    _atbv-envelope _atbv-attempt-a RID= _atxr-assert
+    _atbv-attempt-a _atbv-delivery SPDEST-D-DELIVERED _atxr-status
+    _atbv-now @ _atbv-dest SPDEST-TICK 0= _atxr-assert
+    _atbv-lends @ = _atxr-assert
+    \ The recorder hears of a finished post again on asking.
+    _atbv-attempt-a _atbv-dest SPDEST-RECORD SPDEST-S-OK _atxr-status
+    _atbv-heard @ 4 = _atxr-assert
+    _atbv-heard-outcome @ SPDEST-D-DELIVERED = _atxr-assert
+    \ A text that is not the version's is refused.
+    _atbv-text-a$ _atbv-resource-a 3 _atbv-digest _atbv-now @ _atbv-dest
+        SPDEST-SEND SPDEST-S-OK _atxr-status
+    _atbv-text-b$ _atbv-resource-a 4 _atbv-digest _atbv-now @ _atbv-dest
+        SPDEST-SEND SPDEST-S-VERSION _atxr-status
+    _atxr-stack ;
+
+: _ATBV-RELEASE  ( -- )
+    _atbv-now @ _atbv-dest SPDEST-CLOSE SPDEST-S-OK _atxr-status
+    _atbv-feeds FEEDSRC-CLOSE FEEDSRC-S-OK _atxr-status
+    _atbv-vfs @ VFS-DESTROY
     _atxr-stack ;
 
 \ ---------------------------------------------------------------------
-\ Dependency-ordered teardown and detached receipt check
+\ Teardown
 \ ---------------------------------------------------------------------
-
-: _atbv-zero-flow-storage  ( -- )
-    _atbv-local-event STREAMS-EVENT-SIZE 0 FILL
-    _atbv-local-input STREAMS-CONNECTOR-SIZE 0 FILL
-    _atbv-flow-a STREAMS-FLOW-SIZE 0 FILL
-    _atbv-flow-b STREAMS-FLOW-SIZE 0 FILL
-    _atbv-ingress-a STREAMS-PAYLOAD-SIZE 0 FILL
-    _atbv-egress-a STREAMS-PAYLOAD-SIZE 0 FILL
-    _atbv-ingress-b STREAMS-PAYLOAD-SIZE 0 FILL
-    _atbv-egress-b STREAMS-PAYLOAD-SIZE 0 FILL
-    _atbv-ingress-segment-a STREAMS-PAYLOAD-SEGMENT-SIZE 0 FILL
-    _atbv-egress-segment-a STREAMS-PAYLOAD-SEGMENT-SIZE 0 FILL
-    _atbv-ingress-segment-b STREAMS-PAYLOAD-SEGMENT-SIZE 0 FILL
-    _atbv-egress-segment-b STREAMS-PAYLOAD-SEGMENT-SIZE 0 FILL
-    _atbv-ingress-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
-    _atbv-egress-bytes-a STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
-    _atbv-ingress-bytes-b STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
-    _atbv-egress-bytes-b STREAMS-RUNTIME-SEGMENT-BYTES 0 FILL
-    _atbv-operation-a _atbv-compact _atbv-shape-op 0 FILL
-    _atbv-operation-b _atbv-compact _atbv-shape-op 0 FILL ;
 
 : _atbv-release-feed  ( -- )
     _atbv-feed-owner @ AT-AUTHOR-FEED-CONNECTOR-UNBIND
@@ -1322,122 +1024,43 @@ VARIABLE _atbv-emit-now
     _atbv-feed-request _atxr-free
     _atbv-feed-owner _atxr-free ;
 
-: _atbv-release-post-owners  ( -- )
-    _atbv-post-owner-a @ ?DUP IF
-        AT-TEXT-POST-CONNECTOR-SIZE 0 FILL
-    THEN
-    _atbv-post-owner-b @ ?DUP IF
-        AT-TEXT-POST-CONNECTOR-SIZE 0 FILL
-    THEN
-    _atbv-post-owner-b _atxr-free
-    _atbv-post-owner-a _atxr-free
-    _atbv-create-target HTARGET-SIZE 0 FILL
-    _atbv-tid-clock-a TID-CLOCK-SIZE 0 FILL
-    _atbv-tid-clock-b TID-CLOCK-SIZE 0 FILL
-    _atbv-clock-context-a _ATBVC-SIZE 0 FILL
-    _atbv-clock-context-b _ATBVC-SIZE 0 FILL ;
-
-: _atbv-release-create-graphs  ( -- )
-    _atbv-exchange-a @ AT-XRPC-EXCHANGE-UNBIND
-    AT-XRPC-EXCHANGE-S-OK _atxr-status
-    _atbv-exchange-b @ AT-XRPC-EXCHANGE-UNBIND
-    AT-XRPC-EXCHANGE-S-OK _atxr-status
-    _atbv-create-owner-a @ ?DUP IF AT-CREATE-RECORD-SIZE 0 FILL THEN
-    _atbv-create-owner-b @ ?DUP IF AT-CREATE-RECORD-SIZE 0 FILL THEN
-    _atbv-exchange-a @ ?DUP IF AT-XRPC-EXCHANGE-SIZE 0 FILL THEN
-    _atbv-exchange-b @ ?DUP IF AT-XRPC-EXCHANGE-SIZE 0 FILL THEN
-    _atbv-xrequest-a @ ?DUP IF _ATBV-XREQUEST-CAPACITY 0 FILL THEN
-    _atbv-xrequest-b @ ?DUP IF _ATBV-XREQUEST-CAPACITY 0 FILL THEN
-    _atbv-xbody-a @ ?DUP IF _ATBV-XBODY-CAPACITY 0 FILL THEN
-    _atbv-xbody-b @ ?DUP IF _ATBV-XBODY-CAPACITY 0 FILL THEN
-    _atbv-create-body-a @ ?DUP IF
-        _ATBV-CREATE-BODY-CAPACITY 0 FILL
-    THEN
-    _atbv-create-body-b @ ?DUP IF
-        _ATBV-CREATE-BODY-CAPACITY 0 FILL
-    THEN
-    _atbv-create-work-a @ ?DUP IF
-        AT-CREATE-RECORD-CODEC-WORKSPACE-SIZE 0 FILL
-    THEN
-    _atbv-create-work-b @ ?DUP IF
-        AT-CREATE-RECORD-CODEC-WORKSPACE-SIZE 0 FILL
-    THEN
-    _atbv-result-b @ ?DUP IF AT-CREATE-RECORD-RESULT-SIZE 0 FILL THEN
-    _atbv-result-bytes-b @ ?DUP IF _ATBV-RESULT-CAPACITY 0 FILL THEN
+: _atbv-release-posts  ( -- )
     _atbv-response-a @ ?DUP IF _ATBV-WIRE-RESPONSE-CAPACITY 0 FILL THEN
     _atbv-response-b @ ?DUP IF _ATBV-WIRE-RESPONSE-CAPACITY 0 FILL THEN
+    _atbv-response-c @ ?DUP IF _ATBV-WIRE-RESPONSE-CAPACITY 0 FILL THEN
     _atbv-capture-a @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
     _atbv-capture-b @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
-    _atbv-expected-a @ ?DUP IF _ATBV-EXPECTED-CAPACITY 0 FILL THEN
-    _atbv-expected-b @ ?DUP IF _ATBV-EXPECTED-CAPACITY 0 FILL THEN
-
+    _atbv-capture-c @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
+    _atbv-first-b @ ?DUP IF _ATBV-CAPTURE-CAPACITY 0 FILL THEN
+    _atbv-first-b _atxr-free
     _atbv-expected-b _atxr-free
     _atbv-expected-a _atxr-free
+    _atbv-capture-c _atxr-free
     _atbv-capture-b _atxr-free
     _atbv-capture-a _atxr-free
+    _atbv-response-c _atxr-free
     _atbv-response-b _atxr-free
     _atbv-response-a _atxr-free
-    _atbv-result-bytes-b _atxr-free
-    _atbv-result-b _atxr-free
-    _atbv-create-work-b _atxr-free
-    _atbv-create-work-a _atxr-free
-    _atbv-create-body-b _atxr-free
-    _atbv-create-body-a _atxr-free
-    _atbv-create-owner-b _atxr-free
-    _atbv-create-owner-a _atxr-free
-    _atbv-xbody-b _atxr-free
-    _atbv-xbody-a _atxr-free
-    _atbv-xrequest-b _atxr-free
-    _atbv-xrequest-a _atxr-free
-    _atbv-exchange-b _atxr-free
-    _atbv-exchange-a _atxr-free
     _atbv-feed-context _ATBVT-SIZE 0 FILL
     _atbv-context-a _ATBVT-SIZE 0 FILL
-    _atbv-context-b _ATBVT-SIZE 0 FILL ;
+    _atbv-context-b _ATBVT-SIZE 0 FILL
+    _atbv-context-c _ATBVT-SIZE 0 FILL ;
 
 : _ATBV-RELEASE-GRAPHS  ( -- )
-    \ Flow cleanup releases connector claims before retained dependencies.
-    _atbv-zero-flow-storage
     _atbv-release-feed
-    _atbv-release-post-owners
-    _atbv-release-create-graphs
+    _atbv-release-posts
     _atxr-stack ;
-
-: _atbv-check-detached-result-a  ( -- )
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-VALID? _atxr-assert
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-OUTCOME@
-    AT-CREATE-RECORD-S-OK _atxr-status
-    AT-CREATE-RECORD-OUTCOME-CREATED = _atxr-assert
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-URI@
-    AT-CREATE-RECORD-S-OK _atxr-status
-    _atbv-uri-a$ COMPARE 0= _atxr-assert
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-CID@
-    AT-CREATE-RECORD-S-OK _atxr-status
-    _atbv-cid-a$ COMPARE 0= _atxr-assert ;
 
 : _atbv-clear-static  ( -- )
     _atbv-feed-op XIO-OP-SIZE 0 FILL
     _atbv-feed-id RID-CLEAR
     _atbv-feed-endpoint RID-CLEAR
-    _atbv-post-id-a RID-CLEAR
-    _atbv-post-endpoint-a RID-CLEAR
-    _atbv-post-id-b RID-CLEAR
-    _atbv-post-endpoint-b RID-CLEAR
-    _atbv-local-id RID-CLEAR
-    _atbv-local-endpoint RID-CLEAR
-    _atbv-flow-id-a RID-CLEAR
-    _atbv-flow-id-b RID-CLEAR
+    _atbv-envelope AT-TEXT-POST-ENVELOPE-MAX 0 FILL
     _atbv-receipt 512 0 FILL
     0 _atbv-receipt-u ! ;
 
 : _ATBV-FINISH  ( -- )
     _ATXR-FINISH
-    \ The create receipt remains caller-owned after every dependency ends.
-    _atbv-check-detached-result-a
-    _atbv-result-a @ AT-CREATE-RECORD-RESULT-SIZE 0 FILL
-    _atbv-result-bytes-a @ _ATBV-RESULT-CAPACITY 0 FILL
-    _atbv-result-a _atxr-free
-    _atbv-result-bytes-a _atxr-free
     _atbv-document-a @ ?DUP IF _atbv-document-u @ 0 FILL THEN
     _atbv-document-a _atxr-free
     0 _atbv-document-u !

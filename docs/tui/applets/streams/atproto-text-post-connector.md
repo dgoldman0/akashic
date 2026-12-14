@@ -90,3 +90,9 @@ is separate from delivery truth: it wipes request and connector scratch,
 records a cleanup throw independently, and releases the active operation.
 The createRecord result owns the copied URI/CID receipt, so successful
 inspection remains available after ordinary cleanup.
+
+Streams' Bluesky destination ([post-destination.md](post-destination.md))
+makes one connector for each post it carries out of the outbox, over an
+exchange the account lends its session to, and keeps the URI and CID as the
+attempt's receipt. A retry the person asks for sends the stored envelope
+again, so it writes the same record under the same key.

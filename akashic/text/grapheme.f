@@ -31,6 +31,10 @@
 \    GR-NEXT-BOUNDARY ( addr u off -- off' ) next boundary after off
 \    GR-PREV-BOUNDARY ( addr u off -- off' ) last boundary before off
 \
+\  Text as it is counted against a limit (GR-F-TEXT):
+\    GR-TEXT-LEN     ( addr u off cursor -- bytes ) the character at off
+\    GR-TEXT-COUNT-WITH ( addr u cursor -- n )  number of characters
+\
 \  The ordinary string words use one module cursor and are guarded in
 \  GUARDED builds; *-WITH variants take a caller cursor and are
 \  reentrant.
@@ -397,6 +401,36 @@ _GR-C-DEC UTF8-DECODE-STATE-SIZE + CONSTANT GR-CURSOR-SIZE
         THEN
     REPEAT
     DROP R> DROP ;
+
+\ GR-TEXT-LEN ( addr u off cursor -- bytes )
+\   The bytes of the character of the text A U that begins at byte offset
+\   OFF, before U, as text is counted (GR-F-TEXT): every scalar is itself
+\   and a CR LF is one character.  An ASCII byte that an ASCII byte or
+\   the end follows is a character of its own, but a CR before a LF, so
+\   such text needs no segmenting; anything else is read through CURSOR.
+: GR-TEXT-LEN  ( addr u off cursor -- bytes )
+    >R
+    ROT OVER +                                  ( u off at )
+    DUP C@ 0x80 < IF
+        OVER 1+ 3 PICK = IF DROP 2DROP R> DROP 1 EXIT THEN
+        DUP 1+ C@ DUP 0x80 < IF
+            10 = SWAP C@ 13 = AND IF 2 ELSE 1 THEN
+            NIP NIP R> DROP EXIT
+        THEN
+        DROP
+    THEN
+    -ROT - GR-F-TEXT R@ GR-CURSOR-INIT
+    R@ GR-NEXT DROP R> GR-C-BYTES ;
+
+\ GR-TEXT-COUNT-WITH ( addr u cursor -- n )
+\   The characters of the text A U, as GR-TEXT-LEN reads them.
+: GR-TEXT-COUNT-WITH  ( addr u cursor -- n )
+    >R 0 0                                      ( a u n off )
+    BEGIN DUP 3 PICK < WHILE
+        3 PICK 3 PICK 2 PICK R@ GR-TEXT-LEN +
+        SWAP 1+ SWAP
+    REPEAT
+    DROP NIP NIP R> DROP ;
 
 CREATE _GR-CURSOR GR-CURSOR-SIZE ALLOT
 

@@ -112,7 +112,11 @@ then the SHA3-256 of the URL, so a changed URL is a new revision.
 `STREAMS-SPOOL-CONNECTOR-PUT` writes a description's blob and fills the
 record's description fields before it installs the record;
 `STREAMS-SPOOL-CONNECTOR@` reads a connector's record back,
-`STREAMS-SPOOL-CONNECTOR-NEXT` lists the connectors in identity order, and
+`STREAMS-SPOOL-CONNECTOR-NEXT` lists the connectors in identity order,
+`STREAMS-SPOOL-FLOW@` reads a flow's record back,
+`STREAMS-SPOOL-ADMITTED@` reads the attempt an exact admission made under a
+connector's idempotency key, for a producer whose next request for the same
+work would differ from its first, and
 `STREAMS-SPOOL-BLOB-READ` reads a range of any checked blob the store holds,
 a description's or a checkpoint's. `STREAMS-SPOOL-CONNECTOR-REMOVE` removes
 an ingress connector that no flow names, with its subscription head and its
@@ -424,7 +428,14 @@ receipt inspection, and truthful physical retirement.
 The caller-owned operational dispatcher now snapshots one exact SR2
 output-ready result into durable acceptance, validates durable authority before
 runtime acquisition, dispatches through a fitting active cell, and preserves
-independent runtime-pool and outbox pressure. Terminal retirement selects the
+independent runtime-pool and outbox pressure. A caller whose output connector
+returns a receipt names a receipt hook (`STREAMS-OPDISPATCH-RECEIPT!`), which
+fills a delivered or acknowledged completion's remote receipt from the
+connector's evidence before the terminal truth commits; a hook that cannot
+leaves the attempt without one rather than hold its terminal truth back.
+Streams' Bluesky destination ([post-destination.md](post-destination.md))
+admits posts directly and carries them out through this dispatcher, with the
+record's URI and CID as each delivered attempt's receipt. Terminal retirement selects the
 oldest policy-eligible item, pins cleanup failures and uncertain effects,
 enforces oldest-safe order while room is needed, and removes the
 selected attempt with its terminal, idempotency, and usage rows in one

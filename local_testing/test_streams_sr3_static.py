@@ -474,6 +474,7 @@ def test_streams_sr3_dispatch_lifecycle_surface_is_exact() -> None:
         "STREAMS-OPDISPATCH-POLL",
         "STREAMS-OPDISPATCH-CANCEL",
         "STREAMS-OPDISPATCH-RELEASE",
+        "STREAMS-OPDISPATCH-RECEIPT!",
     }
 
 

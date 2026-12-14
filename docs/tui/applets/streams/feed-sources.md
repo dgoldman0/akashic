@@ -19,6 +19,7 @@ FEEDSRC-SIZE  ( -- bytes )
 FEEDSRC-INIT   ( owner -- )
 FEEDSRC-OPEN   ( folder-a folder-u vfs read-only? owner -- status )
 FEEDSRC-CLOSE  ( owner -- status )
+FEEDSRC-STORE@ ( owner -- spool work read-only? status )
 ```
 
 `FEEDSRC-OPEN` composes the store's four files under FOLDER on VFS
@@ -33,6 +34,13 @@ absent store there stays absent and the owner is blocked. The audit span the
 store's cold open needs grows with the store: when the open refuses for the
 audit's room, the owner asks the store how much it needs, takes that span and
 opens again.
+
+The store is Streams' one operational store. `FEEDSRC-STORE@` lends its
+open spool and work, and whether the folder is only to read, to Streams'
+other connectors, such as the Bluesky destination's outbox
+([post-destination.md](post-destination.md)), which keep their own records
+in it; the listing of sources takes only the syndication connectors. A
+borrower lets go of the store before the owner closes.
 
 `FEEDSRC-CLOSE` gives back everything the owner holds: the store's working
 memory, the source table, the events and each source's connector. A fetch

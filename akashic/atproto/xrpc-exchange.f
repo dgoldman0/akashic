@@ -429,6 +429,21 @@ CONSTANT AT-XRPC-EXCHANGE-SIZE
     THEN
     DROP AT-XRPC-EXCHANGE-S-OK ;
 
+\ The origin of the account's PDS the bound profile names, which a target
+\ of this exchange's requests addresses, for a caller lent the exchange.
+: AT-XRPC-EXCHANGE-RESOURCE@  ( owner -- address length status )
+    DUP AT-XRPC-EXCHANGE-VALID? 0= IF
+        DROP 0 0 AT-XRPC-EXCHANGE-S-INVALID EXIT
+    THEN
+    ATXE.PROFILE @ DUP 0= IF
+        DROP 0 0 AT-XRPC-EXCHANGE-S-CONFIG EXIT
+    THEN
+    AT-OAUTH-PROFILE-RESOURCE@
+    DUP AT-OAUTH-PROFILE-S-OK <> IF
+        DROP 2DROP 0 0 AT-XRPC-EXCHANGE-S-CONFIG EXIT
+    THEN
+    DROP AT-XRPC-EXCHANGE-S-OK ;
+
 \ Lease each request's HTTPS port from the caller, as the HTTP resource
 \ does: BIND-XT ( target context -- port status ) lends a connected port
 \ for the request's target, and RELEASE-XT ( port context -- status )

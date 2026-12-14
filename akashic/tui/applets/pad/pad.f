@@ -1597,20 +1597,9 @@ VARIABLE _PDW-G
 VARIABLE _PDW-B
 CREATE _PDW-CURSOR GR-CURSOR-SIZE ALLOT
 
-\ The length of the character at _PDW-I.  An ASCII byte that an ASCII
-\ byte or the end follows is a character of its own, but for a CR that
-\ a LF follows; anything else is read as UAX #29 segments text.
+\ The length of the character at _PDW-I, as text is counted.
 : _PDW-LEN  ( -- bytes )
-    _PDW-A @ _PDW-I @ +
-    DUP C@ 0x80 < IF
-        _PDW-I @ 1+ _PDW-U @ = IF DROP 1 EXIT THEN
-        DUP 1+ C@ DUP 0x80 < IF
-            10 = SWAP C@ 13 = AND IF 2 ELSE 1 THEN EXIT
-        THEN
-        DROP
-    THEN
-    _PDW-U @ _PDW-I @ - GR-F-TEXT _PDW-CURSOR GR-CURSOR-INIT
-    _PDW-CURSOR GR-NEXT DROP _PDW-CURSOR GR-C-BYTES ;
+    _PDW-A @ _PDW-U @ _PDW-I @ _PDW-CURSOR GR-TEXT-LEN ;
 
 \ _PAD-DOC-WALK ( a u gmax bmax -- count limit-at )
 \   The characters of the text A U, and where the first character lies

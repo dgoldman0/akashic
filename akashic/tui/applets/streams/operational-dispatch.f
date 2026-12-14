@@ -19,6 +19,13 @@
 \ A stored payload goes into a cell within the connector's payload limit
 \ and the flow's output limit, or, where the user set none, within half
 \ the heap's free bytes at that moment (STREAMS-OPCFG-TRANSFER-BOUND).
+\
+\ A caller whose output connector returns a receipt names a receipt hook
+\ (STREAMS-OPDISPATCH-RECEIPT!).  When the terminal truth is DELIVERED or
+\ ACKNOWLEDGED, the hook fills the completion's remote receipt (its two
+\ lengths, source and digest) from the connector's own evidence, and the
+\ outbox keeps it with the attempt; a hook that cannot leaves the attempt
+\ without one rather than hold back its terminal truth.
 \ =====================================================================
 
 PROVIDED akashic-streams-opdispatch
@@ -109,7 +116,9 @@ REQUIRE operational-spool.f
 144 CONSTANT _SOD-PAYLOAD-OFFSET-OFF
 152 CONSTANT _SOD-ARG-A-OFF
 160 CONSTANT _SOD-ARG-U-OFF
-168 CONSTANT _SOD-RESERVED-OFF
+168 CONSTANT _SOD-RECEIPT-XT-OFF  ( holds: xt( completion context -- status ) )
+176 CONSTANT _SOD-RECEIPT-CONTEXT-OFF
+184 CONSTANT _SOD-RESERVED-OFF
 192 CONSTANT _SOD-CONNECTOR-OFF
 _SOD-CONNECTOR-OFF STREAMS-OPCONN-SIZE +
     CONSTANT _SOD-FLOW-CONFIG-OFF
@@ -150,6 +159,8 @@ _SOD-ID-SCRATCH-OFF 128 +
 : _SOD.PAYLOAD-OFFSET ( dispatch -- a ) _SOD-PAYLOAD-OFFSET-OFF + ;
 : _SOD.ARG-A ( dispatch -- a ) _SOD-ARG-A-OFF + ;
 : _SOD.ARG-U ( dispatch -- a ) _SOD-ARG-U-OFF + ;
+: _SOD.RECEIPT-XT ( dispatch -- a ) _SOD-RECEIPT-XT-OFF + ;
+: _SOD.RECEIPT-CONTEXT ( dispatch -- a ) _SOD-RECEIPT-CONTEXT-OFF + ;
 : _SOD.RESERVED ( dispatch -- a ) _SOD-RESERVED-OFF + ;
 : _SOD.CONNECTOR ( dispatch -- connector ) _SOD-CONNECTOR-OFF + ;
 : _SOD.FLOW-CONFIG ( dispatch -- flow ) _SOD-FLOW-CONFIG-OFF + ;
@@ -169,7 +180,7 @@ _SOD-ID-SCRATCH-OFF 128 +
     OVER _SOD.STATE @ _SOD-STATE? AND
     OVER _SOD.BUSY @ DUP 0= SWAP -1 = OR AND
     OVER _SOD.STATUS @ _SOD-STATUS? AND
-    SWAP _SOD.RESERVED 24 _SFLOW-ZERO? AND ;
+    SWAP _SOD.RESERVED 8 _SFLOW-ZERO? AND ;
 
 : _SOD-CONFIG-BINDING?  ( dispatch -- flag )
     >R
@@ -1212,6 +1223,33 @@ _SOD-ID-SCRATCH-OFF 128 +
     THEN
     R> DROP STREAMS-OPDISPATCH-S-OK ;
 
+\ The connector's receipt, from the caller's hook, for a delivered or
+\ acknowledged attempt.  A hook that fails, or fills a receipt the
+\ completion cannot carry, leaves the completion without one.
+: _SOD-RECEIPT-CLEAR  ( completion -- )
+    0 OVER SPOOLCOMP.REMOTE-RECEIPT-U !
+    0 OVER SPOOLCOMP.REMOTE-CORRELATION-U !
+    0 OVER SPOOLCOMP.SOURCE-XT !
+    0 OVER SPOOLCOMP.SOURCE-CONTEXT !
+    SPOOLCOMP.REMOTE-DIGEST SHA3-256-LEN 0 FILL ;
+
+: _SOD-COMPLETION-RECEIPT!  ( dispatch -- )
+    >R
+    R@ _SOD.RECEIPT-XT @ 0= IF R> DROP EXIT THEN
+    R@ _SOD.COMPLETION SPOOLCOMP.STATE @
+        DUP STREAMS-OPATT-STATE-DELIVERED =
+        SWAP STREAMS-OPATT-STATE-ACKNOWLEDGED = OR 0= IF
+        R> DROP EXIT
+    THEN
+    R@ _SOD.COMPLETION R@ _SOD.RECEIPT-CONTEXT @
+    R@ _SOD.RECEIPT-XT @ CATCH IF
+        2DROP R> _SOD.COMPLETION _SOD-RECEIPT-CLEAR EXIT
+    THEN
+    R@ _SOD.COMPLETION STREAMS-SPOOL-COMPLETION-VALID? 0= OR IF
+        R@ _SOD.COMPLETION _SOD-RECEIPT-CLEAR
+    THEN
+    R> DROP ;
+
 : _SOD-BUILD-COMPLETION  ( dispatch -- status )
     >R
     R@ _SOD.FLOW @ SFLOW.STATE @
@@ -1249,6 +1287,7 @@ _SOD-ID-SCRATCH-OFF 128 +
         R@ _SOD.COMPLETION SPOOLCOMP.FINISHED-MS !
     R@ _SOD-COMPLETION-EVIDENCE!
     DUP IF R> DROP EXIT THEN DROP
+    R@ _SOD-COMPLETION-RECEIPT!
     R@ _SOD.COMPLETION STREAMS-SPOOL-COMPLETION-VALID? IF
         STREAMS-OPDISPATCH-S-OK
     ELSE
@@ -1354,6 +1393,18 @@ _SOD-ID-SCRATCH-OFF 128 +
     DROP
     STREAMS-OPDISPATCH-STATE-CLEANUP R@ _SOD.STATE !
     STREAMS-OPDISPATCH-S-CLEANUP R> _SOD-LEAVE ;
+
+\ The receipt hook XT ( completion context -- status ), with its CONTEXT,
+\ or 0 0 for none: set while no attempt is under way.
+: STREAMS-OPDISPATCH-RECEIPT!  ( receipt-xt context dispatch -- status )
+    DUP _SOD-HEADER? 0= IF DROP 2DROP STREAMS-OPDISPATCH-S-INVALID EXIT THEN
+    DUP _SOD.BUSY @ IF DROP 2DROP STREAMS-OPDISPATCH-S-BUSY EXIT THEN
+    DUP _SOD.STATE @ STREAMS-OPDISPATCH-STATE-ACTIVE >= IF
+        DROP 2DROP STREAMS-OPDISPATCH-S-BUSY EXIT
+    THEN
+    TUCK _SOD.RECEIPT-CONTEXT !
+    _SOD.RECEIPT-XT !
+    STREAMS-OPDISPATCH-S-OK ;
 
 \ Geometry guards fail during interpretation.
 STREAMS-OPDISPATCH-SIZE STREAMS-OPCONN-SIZE STREAMS-OPFLOW-SIZE + >

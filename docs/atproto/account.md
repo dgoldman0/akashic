@@ -113,7 +113,9 @@ as its own getSession exchange uses it: the exchange is bound to the
 account's vault, client configuration, profile and session, and leases its
 ports through the account's binding, so the borrower's requests carry the
 session's DPoP-bound token and reach the same network, while the
-credentials stay in the account. A post Streams sends is such a request.
+credentials stay in the account. The borrower addresses the account's PDS
+by the origin the bound exchange names (`AT-XRPC-EXCHANGE-RESOURCE@`). A
+post Streams sends is such a request.
 The account keeps the exchanges it lent, in a table that grows with them,
 until each is given back (`ATACCT-RETURN ( exchange account -- status )`),
 which unbinds it; an exchange the borrower already unbound is forgotten.

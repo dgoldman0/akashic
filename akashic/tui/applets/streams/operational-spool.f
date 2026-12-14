@@ -8128,6 +8128,93 @@ PERSIST-RECORD-HEADER-SIZE +
     R> DROP ;
 
 \ ---------------------------------------------------------------------
+\ Flow reads, and the attempt an idempotency key names
+\ ---------------------------------------------------------------------
+
+: _SSPW-FLOW-READ-RUN  ( work -- status )
+    >R
+    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
+    R@ _SSPW.AUTHORITY-PRESENT @ 0= IF
+        R> DROP STREAMS-SPOOL-S-NOT-FOUND EXIT
+    THEN
+    R@ _SSPW.ATTEMPT-ID R@ _SSPW.KEY
+        STREAMS-OI-FLOW-CONFIG-KEY _SSP-OI>STATUS
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-FLOW-CONFIG-KEY-SIZE
+    STREAMS-OPROOT-TREE-FLOWS R@ _SSPW-GET-CURRENT
+    DUP IF >R 2DROP R> R> DROP EXIT THEN DROP
+    R@ _SSPW-ROW-REF!
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.RECORD-REF R@ _SSPW-READ-REF-CURRENT
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.RESULT @ R@ _SSPW-PAYLOAD>FLOW
+    R> DROP ;
+
+\ FLOW's configuration as the store keeps it, into DESTINATION, or
+\ NOT-FOUND.
+: STREAMS-SPOOL-FLOW@  ( flow destination spool work -- status )
+    2DUP _SSP-BOUND? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    3 PICK RID-PRESENT? 0= IF _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT THEN
+    2 PICK STREAMS-OPFLOW-SIZE 2 PICK _SSPW-SPAN-SAFE? 0= IF
+        _SSP-DROP4 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP4 R> EXIT THEN DROP
+    >R DROP
+    R@ _SSPW.RESULT !
+    R@ _SSPW.ATTEMPT-ID RID-COPY
+    R@ ['] _SSPW-FLOW-READ-RUN _SSPW-WORK-CATCH
+    0 R@ _SSPW.RESULT !
+    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
+    R> DROP ;
+
+\ The idempotency key in the work's connector scratch and attempt id.
+: _SSPW-ADMITTED-RUN  ( work -- status )
+    >R
+    R@ _SSPW-READY? 0= IF R> DROP STREAMS-SPOOL-S-BUSY EXIT THEN
+    R@ _SSPW.AUTHORITY-PRESENT @ 0= IF
+        R> DROP STREAMS-SPOOL-S-NOT-FOUND EXIT
+    THEN
+    R@ _SSPW.CONNECTOR SOPCONN.CONNECTOR-ID R@ _SSPW.ATTEMPT-ID
+    R@ _SSPW.KEY STREAMS-OI-IDEMPOTENCY-KEY _SSP-OI>STATUS
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.KEY STREAMS-OI-IDEMPOTENCY-KEY-SIZE
+    STREAMS-OPROOT-TREE-IDEMPOTENCY R@ _SSPW-GET-CURRENT
+    DUP IF >R 2DROP R> R> DROP EXIT THEN DROP
+    2DUP STREAMS-OI-IDEMPOTENCY-VALUE-VALID? 0= IF
+        2DROP R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
+    THEN
+    STREAMS-OI-IDEMPOTENCY-VALUE-ATTEMPT@ R@ _SSPW.ATTEMPT-ID RID-COPY
+    R@ _SSPW-LOOKUP-ATTEMPT-CURRENT
+    DUP STREAMS-SPOOL-S-NOT-FOUND = IF
+        DROP R> DROP STREAMS-SPOOL-S-CORRUPT EXIT
+    THEN
+    DUP IF R> DROP EXIT THEN DROP
+    R@ _SSPW.RECORD R@ _SSPW.RESULT @ STREAMS-OPATT-SIZE MOVE
+    R> DROP STREAMS-SPOOL-S-OK ;
+
+\ The attempt an exact admission made for CONNECTOR under IDEMPOTENCY,
+\ into DESTINATION, or NOT-FOUND: what a producer whose request would
+\ differ from the first one reads before it admits again.
+: STREAMS-SPOOL-ADMITTED@
+  ( connector idempotency destination spool work -- status )
+    2DUP _SSP-BOUND? 0= IF _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT THEN
+    4 PICK RID-PRESENT? 0= 4 PICK RID-PRESENT? 0= OR IF
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    2 PICK STREAMS-OPATT-SIZE 2 PICK _SSPW-SPAN-SAFE? 0= IF
+        _SSP-DROP5 STREAMS-SPOOL-S-INVALID EXIT
+    THEN
+    2DUP _SSPW-ENTER DUP IF >R _SSP-DROP5 R> EXIT THEN DROP
+    >R DROP
+    R@ _SSPW.RESULT !
+    R@ _SSPW.ATTEMPT-ID RID-COPY
+    R@ _SSPW.CONNECTOR SOPCONN.CONNECTOR-ID RID-COPY
+    R@ ['] _SSPW-ADMITTED-RUN _SSPW-WORK-CATCH
+    0 R@ _SSPW.RESULT !
+    R@ _SSPW.SPOOL @ R@ _SSPW-LEAVE
+    R> DROP ;
+
+\ ---------------------------------------------------------------------
 \ Interpretation-time geometry refusal
 \ ---------------------------------------------------------------------
 

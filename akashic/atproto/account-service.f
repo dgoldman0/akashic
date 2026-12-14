@@ -12,22 +12,25 @@
 \  the account binds to its session for the session's life, and the
 \  borrower gives it back once done (account.f, ATACCT-LEND).  The
 \  credentials never leave the account.  The holder names the signed-in
-\  account's handle, so a borrower can say whose session it uses.
+\  account's handle, so a borrower can say whose session it uses, and
+\  its DID, which stays the account's when the handle changes.
 \
 \  Public API:
 \    ATAS-ID$      ( -- a u )        the service's id at Desk's endpoint
 \    ATAS-SIZE     ( -- u )
 \    ATAS-INIT     ( open-xt context service -- )
-\    ATAS-LENDER!  ( lend-xt return-xt handle-xt service -- )
+\    ATAS-LENDER!  ( lend-xt return-xt handle-xt did-xt service -- )
 \    ATAS-OPEN     ( service -- )    ask the holder to show the sheet
 \    ATAS-LEND     ( exchange service -- status )
 \    ATAS-RETURN   ( exchange service -- status )
 \    ATAS-HANDLE$  ( service -- a u )  the handle, empty when signed out
+\    ATAS-DID$     ( service -- a u )  the DID, empty when signed out
 \
 \  OPEN-XT ( context -- ) only records the request: the holder shows
 \  the sheet from its own loop, once the asking applet's callback has
 \  returned.  LEND-XT and RETURN-XT ( exchange context -- status ) answer
-\  as ATACCT-LEND and ATACCT-RETURN do; HANDLE-XT ( context -- a u ).  A
+\  as ATACCT-LEND and ATACCT-RETURN do; HANDLE-XT and DID-XT ( context --
+\  a u ).  A
 \  holder that names no lender has no session to lend: ATACCT-S-SIGNED-OUT.
 \ =====================================================================
 
@@ -42,14 +45,16 @@ REQUIRE account-vocabulary.f
 16 CONSTANT _ATAS-LEND-XT     ( holds: xt( exchange context -- status ) )
 24 CONSTANT _ATAS-RETURN-XT   ( holds: xt( exchange context -- status ) )
 32 CONSTANT _ATAS-HANDLE-XT   ( holds: xt( context -- a u ) )
-40 CONSTANT ATAS-SIZE
+40 CONSTANT _ATAS-DID-XT      ( holds: xt( context -- a u ) )
+48 CONSTANT ATAS-SIZE
 
 : ATAS-INIT  ( open-xt context service -- )
     DUP ATAS-SIZE 0 FILL
     TUCK _ATAS-CONTEXT + !  _ATAS-OPEN-XT + ! ;
 
-: ATAS-LENDER!  ( lend-xt return-xt handle-xt service -- )
-    TUCK _ATAS-HANDLE-XT + !  TUCK _ATAS-RETURN-XT + !  _ATAS-LEND-XT + ! ;
+: ATAS-LENDER!  ( lend-xt return-xt handle-xt did-xt service -- )
+    TUCK _ATAS-DID-XT + !  TUCK _ATAS-HANDLE-XT + !
+    TUCK _ATAS-RETURN-XT + !  _ATAS-LEND-XT + ! ;
 
 : ATAS-OPEN  ( service -- )
     DUP _ATAS-CONTEXT + @ SWAP _ATAS-OPEN-XT + @ EXECUTE ;
@@ -64,4 +69,8 @@ REQUIRE account-vocabulary.f
 
 : ATAS-HANDLE$  ( service -- a u )
     DUP _ATAS-HANDLE-XT + @ ?DUP 0= IF DROP 0 0 EXIT THEN
+    >R _ATAS-CONTEXT + @ R> EXECUTE ;
+
+: ATAS-DID$  ( service -- a u )
+    DUP _ATAS-DID-XT + @ ?DUP 0= IF DROP 0 0 EXIT THEN
     >R _ATAS-CONTEXT + @ R> EXECUTE ;

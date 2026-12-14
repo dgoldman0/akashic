@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the authenticated AT Protocol ingress-to-egress SR4 slice."""
+"""Qualify authenticated AT Protocol ingress, and posts through the outbox."""
 
 from __future__ import annotations
 
@@ -63,6 +63,8 @@ RAW_MODULES = dependency_order(
         "security/passphrase-keyring.f",
         "tui/applets/streams/atproto-author-feed-connector.f",
         "tui/applets/streams/atproto-text-post-connector.f",
+        "tui/applets/streams/feed-sources.f",
+        "tui/applets/streams/post-destination.f",
         "utils/fs/vfs.f",
     ),
 )
@@ -200,34 +202,19 @@ RUNTIME_STAGES = (
     ("install", "_ATXR-INSTALL", "AT BIDIRECTIONAL SESSION READY"),
     ("owner-restart", "_ATXR-RESTART", "AT BIDIRECTIONAL REOPEN READY"),
     ("graph-setup", "_ATBV-SETUP", "AT BIDIRECTIONAL GRAPHS READY"),
+    ("store-open", "_ATBV-STORE", "AT BIDIRECTIONAL STORE READY"),
     ("authenticated-ingress", "_ATBV-INGRESS", "AT BIDIRECTIONAL INGRESS READY"),
-    (
-        "interleave-admit",
-        "_ATBV-INTERLEAVE-ADMIT",
-        "AT BIDIRECTIONAL EGRESS ADMITTED",
-    ),
-    (
-        "interleave-start",
-        "_ATBV-INTERLEAVE-START",
-        "AT BIDIRECTIONAL EGRESS STARTED",
-    ),
-    (
-        "interleave-drive-first",
-        "_ATBV-INTERLEAVE-DRIVE-FIRST",
-        "AT BIDIRECTIONAL EGRESS POLLED",
-    ),
-    (
-        "interleave-drive",
-        "_ATBV-INTERLEAVE-DRIVE",
-        "AT BIDIRECTIONAL EGRESS TERMINAL",
-    ),
-    (
-        "interleave-check",
-        "_ATBV-INTERLEAVE-CHECK",
-        "AT BIDIRECTIONAL EGRESS VERIFIED",
-    ),
-    ("no-effect", "_ATBV-NO-EFFECT", "AT BIDIRECTIONAL NO EFFECT READY"),
-    ("flow-release", "_ATBV-RELEASE-FLOWS", "AT BIDIRECTIONAL FLOWS RELEASED"),
+    ("post-admit", "_ATBV-POST-ADMIT", "AT BIDIRECTIONAL POSTS QUEUED"),
+    ("post-start", "_ATBV-POST-A-START", "AT BIDIRECTIONAL POST STARTED"),
+    ("post-delivered", "_ATBV-POST-A", "AT BIDIRECTIONAL POST DELIVERED"),
+    ("lost-start", "_ATBV-POST-B-START", "AT BIDIRECTIONAL LOST STARTED"),
+    ("post-lost", "_ATBV-POST-B-LOST", "AT BIDIRECTIONAL POST UNCERTAIN"),
+    ("retry-start", "_ATBV-POST-B-RETRY", "AT BIDIRECTIONAL RETRY STARTED"),
+    ("post-retry", "_ATBV-POST-B-RETRIED", "AT BIDIRECTIONAL RETRY DELIVERED"),
+    ("no-effect-start", "_ATBV-NO-EFFECT", "AT BIDIRECTIONAL REFUSAL STARTED"),
+    ("no-effect", "_ATBV-NO-EFFECT-DONE", "AT BIDIRECTIONAL NO EFFECT READY"),
+    ("replay", "_ATBV-REPLAY", "AT BIDIRECTIONAL REPLAY READY"),
+    ("store-close", "_ATBV-RELEASE", "AT BIDIRECTIONAL STORE CLOSED"),
     ("graph-release", "_ATBV-RELEASE-GRAPHS", "AT BIDIRECTIONAL GRAPHS RELEASED"),
     ("finish", "_ATBV-FINISH", PASS_MARKER),
 )
@@ -264,6 +251,8 @@ def _assert_static() -> None:
 
     assert "tui/applets/streams/atproto-author-feed-connector.f" in RAW_MODULES
     assert "tui/applets/streams/atproto-text-post-connector.f" in RAW_MODULES
+    assert "tui/applets/streams/post-destination.f" in RAW_MODULES
+    assert "tui/applets/streams/operational-dispatch.f" in RAW_MODULES
     assert "atproto/create-record.f" in RAW_MODULES
     assert "atproto/bluesky-text-record.f" in RAW_MODULES
     assert "atproto/tid.f" in RAW_MODULES
@@ -301,27 +290,34 @@ def _assert_static() -> None:
     for marker in (
         "_ATBV-LOAD",
         "_ATBV-SETUP",
+        "_ATBV-STORE",
         "_ATBV-INGRESS",
-        "_ATBV-INTERLEAVE-ADMIT",
-        "_ATBV-INTERLEAVE-START",
-        "_ATBV-INTERLEAVE-DRIVE-FIRST",
-        "_ATBV-INTERLEAVE-DRIVE",
-        "_ATBV-INTERLEAVE-CHECK",
+        "_ATBV-POST-ADMIT",
+        "_ATBV-POST-A-START",
+        "_ATBV-POST-A",
+        "_ATBV-POST-B-START",
+        "_ATBV-POST-B-LOST",
+        "_ATBV-POST-B-RETRY",
+        "_ATBV-POST-B-RETRIED",
         "_ATBV-NO-EFFECT",
-        "_ATBV-RELEASE-FLOWS",
+        "_ATBV-NO-EFFECT-DONE",
+        "_ATBV-REPLAY",
+        "_ATBV-RELEASE",
         "_ATBV-RELEASE-GRAPHS",
         "_ATBV-FINISH",
-        "AT-AUTHOR-FEED-CONNECTOR-PUBLISH",
-        "AT-TEXT-POST-CONNECTOR-INIT",
-        "STREAMS-FLOW-STEP",
-        "STREAMS-FLOW-S-DELIVERED",
-        "STREAMS-FLOW-S-INDETERMINATE",
-        "AT-CREATE-RECORD-OUTCOME-NO-EFFECT",
-        "AT-CREATE-RECORD-OUTCOME-UNCERTAIN",
+        "FEEDSRC-OPEN",
+        "FEEDSRC-STORE@",
+        "ATAS-LENDER!",
+        "SPDEST-OPEN",
+        "SPDEST-SEND",
+        "SPDEST-TICK",
+        "SPDEST-DELIVERY@",
+        "SPDEST-RECORD",
+        "SPDEST-D-UNCERTAIN",
+        "SPDEST-S-VERSION",
+        "STREAMS-SPOOL-PAYLOAD-STREAM",
         "POST /xrpc/com.atproto.repo.createRecord HTTP/1.1",
         "Authorization: DPoP access-vertical",
-        "3ke6km2rsns2l",
-        "3ke6km33xu22x",
         "2023-11-14T22:16:40Z",
         "Injected fixtures make network behavior reviewable.",
         "fixture-only",

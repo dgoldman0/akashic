@@ -980,8 +980,8 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   is open.  The same service carries a borrower's request for the
   signed-in session (`ATAS-LEND`, `ATAS-RETURN`) to the part, which lends it
   to an exchange the borrower owns ([account.md](../../../atproto/account.md#lending-the-session)),
-  and names the handle signed in (`ATAS-HANDLE$`); before the part has
-  loaded there is no session to lend.
+  and names the handle and DID signed in (`ATAS-HANDLE$`, `ATAS-DID$`);
+  before the part has loaded there is no session to lend.
 - **Loading.** The composition names the part's module
   (`DESK-ACCOUNT-MODULE!`), and Desk asks the module source whether it
   holds it, as KDOS's loader asks (MegaPad's module-source contract); a

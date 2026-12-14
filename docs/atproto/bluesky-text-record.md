@@ -50,8 +50,10 @@ BSKY-TEXT-RECORD-ENCODE
 
 The text may be empty. Nonempty text must be valid UTF-8 and at most
 `BSKY-TEXT-RECORD-TEXT-MAX` (3,000) raw bytes. The shared JSON writer performs
-quote, reverse-solidus, named-control, and `\u00XX` escaping. This boundary
-does not duplicate the PDS's separate grapheme policy.
+quote, reverse-solidus, named-control, and `\u00XX` escaping. The lexicon's
+other bound, 300 characters (`BSKY-TEXT-RECORD-GRAPHEME-MAX`), is the caller's
+to count, since a caller that offers the text to a person counts characters
+as it does (`GR-TEXT-COUNT-WITH`); the encoder counts bytes only.
 
 `epoch-ms` is trusted caller-injected Unix wall time. The adapter checks the
 range, divides by 1,000, and emits a canonical whole-second UTC value such as
