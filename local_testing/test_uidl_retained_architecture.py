@@ -378,7 +378,7 @@ def test_uidl_action_registry_owns_and_compares_exact_names() -> None:
     assert "_UTUI-ACTS-SZ CONSTANT _UCTX-ACTS-SZ" in tui
 
     expected = {
-        "akashic/tui/applets/pad/pad.f": (32, 1025),
+        "akashic/tui/applets/pad/pad.f": (33, 1053),
         "akashic/tui/applets/daybook/daybook.f": (26, 912),
     }
     for relative, (count, arena_bytes) in expected.items():
