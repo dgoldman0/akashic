@@ -11,16 +11,14 @@ one.  An applet writes through a place word, a replacement bound with
 PLACE-VREPL!, a copy with PLACE-COPY or PLACE-MOVE, or a file that a
 place word opened, whose grant the open checked.
 
-Streams' and Library's stores keep layouts of several files of their
-own.  Their holder binds its home's folder through the place once when
-it opens (PFOLDER-BIND, utils/fs/place-folder.f), for writing only where
-the place is writable, and hands the store that folder or a path
-composed under it; the store writes by path inside it, as the
-persistence and replacement libraries below it take an instance and a
-path.  Those store modules are named below.  The repositories spell no
-path from the volume's root, and no other applet module opens Streams'
-draft store at its default in the volume's root.  KDOS names ignore
-case, so the checks do too, and they read code, not comments.
+Library's store keeps a layout of several files of its own.  Its
+holder binds its home's folder through the place once when it opens
+(PFOLDER-BIND, utils/fs/place-folder.f), for writing only where the
+place is writable, and hands the store that folder; the store writes by
+path inside it, as the persistence and replacement libraries below it
+take an instance and a path.  That store module is named below, and it
+spells no path from the volume's root.  KDOS names ignore case, so the
+checks do too, and they read code, not comments.
 """
 
 from __future__ import annotations
@@ -45,21 +43,11 @@ PATH_WRITES = re.compile(
 # binds, and write by path inside it.
 LAYOUT_STORES = {
     "library/repository.f",
-    "streams/draft-store.f",
 }
 
 # The repositories, which compose every path of their layout under the
 # folder they are given.
 REPOSITORIES = ("library/repository.f",)
-
-# The draft store's default in the volume's root: the plain INIT and the
-# target it opens.
-ROOT_DEFAULTS = re.compile(
-    r"(?<![A-Za-z0-9_?!@$./-])"
-    r"STREAMS-DRAFT-STORE-(?:INIT|TARGET\$)"
-    r"(?![A-Za-z0-9_?!@$./-])",
-    re.IGNORECASE,
-)
 
 # A string literal that starts at a volume's root.
 ROOT_LITERAL = re.compile(r'(?<![A-Za-z0-9_?!@$./-])S"\s+/')
@@ -110,11 +98,6 @@ def test_the_patterns_read_code_and_whole_names() -> None:
     assert path_writes("_VFS-RM-BODY MY-VFS-CREATE VFS-MKDIR-HELPER") == []
     assert path_writes("REQUIRE ../../../utils/fs/vfs-copy.f") == []
 
-    assert lines_naming(ROOT_DEFAULTS, "vfs s STREAMS-DRAFT-STORE-INIT") != []
-    assert lines_naming(ROOT_DEFAULTS, "streams-draft-store-target$ v s") != []
-    assert lines_naming(ROOT_DEFAULTS, "a u v s STREAMS-DRAFT-STORE-INIT-AT") == []
-    assert lines_naming(ROOT_DEFAULTS, "\\ not STREAMS-DRAFT-STORE-INIT") == []
-
     assert lines_naming(ROOT_LITERAL, ": P  S\" /library/root-0\" ;") != []
     assert lines_naming(ROOT_LITERAL, "S\" library\" S\" root-0\"") == []
     assert lines_naming(ROOT_LITERAL, "\\ S\" /streams\" was the layout") == []
@@ -145,15 +128,5 @@ def test_the_repositories_compose_their_layout_under_their_folder() -> None:
         for number, line in lines_naming(
             ROOT_LITERAL, (APPLETS / name).read_text(encoding="utf-8")
         )
-    ]
-    assert not found, "\n".join(found)
-
-
-def test_applets_open_streams_stores_in_their_home_folder() -> None:
-    found = [
-        f"{name}:{number}: {line}"
-        for name, text in _applet_modules()
-        if name not in LAYOUT_STORES
-        for number, line in lines_naming(ROOT_DEFAULTS, text)
     ]
     assert not found, "\n".join(found)

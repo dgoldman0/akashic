@@ -253,6 +253,10 @@ CREATE _SPD-TRANSFORM-ID RID-SIZE ALLOT
     S" akashic.streams.bluesky.post.envelope" _SPD-TRANSFORM-ID SHA3-256-HASH ;
 _SPD-IDS
 
+\ The destination's resource id: the posting connector's, which the
+\ destination's locator names.
+: SPDEST-DESTINATION-ID  ( -- rid ) _SPD-CONNECTOR-ID ;
+
 : _SPD-ENDPOINT-NAME$  ( -- a u ) S" akashic.streams.bluesky.account:" ;
 
 \ The endpoint an account's DID names, and its seal, the DID's digest,
@@ -1074,6 +1078,16 @@ VARIABLE _SPQ-RT
         R> DROP 0 SPDEST-S-NOT-FOUND EXIT
     THEN
     R> _SPR.ATTEMPT _SPD-STATE>D SPDEST-S-OK ;
+
+\ SPDEST-FINISHED@ ( attempt-id owner -- status )
+\   The finished attempt ATTEMPT-ID, delivered or uncertain, as the
+\   SPDEST-F- words read it; SPDEST-S-STATE for a post not finished so.
+: SPDEST-FINISHED@  ( attempt-id owner -- status )
+    2DUP SPDEST-DELIVERY@ ?DUP IF NIP NIP NIP EXIT THEN
+    DUP SPDEST-D-DELIVERED = SWAP SPDEST-D-UNCERTAIN = OR 0= IF
+        2DROP SPDEST-S-STATE EXIT
+    THEN
+    NIP _SPD-RT _SPD-FINISHED! ;
 
 \ SPDEST-RECORD ( attempt-id owner -- status )
 \   Tell the recorder again of the finished attempt ATTEMPT-ID, delivered

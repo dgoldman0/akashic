@@ -442,7 +442,9 @@ def test_the_create_is_shown_without_its_lineage(forth):
         "LIBRARY-CAP-DOCUMENT-CREATE CAP.IN-SCHEMA @ <> N. CR",
         "LIBRARY-CAP-DOCUMENT-CREATE GW @ ATOOLG-CAP-DESC TYPE CR",
     ])
-    assert rows[0] == "5 -1"
+    # Library's create takes six fields besides its lineage; the tool shows
+    # those six, in a schema of its own.
+    assert rows[0] == "6 -1"
     assert rows[1].endswith(
         "Its lineage is no input: the run fills it with the exact sources the content cites as"
         " [N] or [N, p. LABEL], and a citation of anything this run did not read refuses the"

@@ -1108,8 +1108,6 @@ ext4.
 The Streams qualification path is intentionally split by boundary:
 
 - `streams-contracts` covers the owned feed model and typed capabilities.
-- `streams-draft-contracts` covers the draft record and replacement primitive.
-- `streams-persistence-contracts` covers normal applet load/save/recovery.
 - `streams-source-registry-contracts` covers the pointer-free bounded source
   model, exact revisions, validation, and canonical unused records.
 - `streams-source-store-contracts` covers the versioned source record, CRC,

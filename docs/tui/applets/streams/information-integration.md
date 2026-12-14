@@ -334,6 +334,12 @@ asset, freezes the bytes and digest required for delivery, and hands that
 bounded payload to a Streams attempt. A retry uses those same bytes. It never
 implicitly follows “current.”
 
+Posting to Bluesky is the first such operation. Pad's request carries the
+exact version's text with its domain revision and content digest; Desk's
+review shows the person those bytes; Streams checks the digest and freezes
+the bytes in the outbox; and Library records the delivery on the document,
+checking the version it names ([`streams.md`](streams.md#posting)).
+
 Templates may be packaged resources or exact Library-owned authored content
 under a later contract. Streams may reference and render them through general
 `web/` facilities; it must not build a competing template-document store.
@@ -370,7 +376,6 @@ in [`streams.md`](streams.md):
 
 - the older Bluesky-shaped retained page, thread, feed, search, and public
   refresh surface;
-- the draft file `streams-draft.bin` and five draft capabilities;
 - configured source and manual syndication refresh behavior;
 - the fixed source and observation snapshot stores.
 
@@ -378,12 +383,13 @@ The SR2 `runtime-profile.f`, `payload-carrier.f`, `flow-core.f`, and
 `execution-pool.f` now sit beside those older prototype surfaces. They are the
 qualified replacement runtime. SR3's `operational-dispatch.f` composes that
 runtime with the durable outbox, and `operational-compaction.f` completes
-finite physical retirement over the current shape. These modules are not yet
-required by `streams.f`, exposed as an applet capability, or composed with
-Desk. The standalone `http-route.f` composition qualifies the accepted
-HTTP/web journey without joining it to the durable bridge or making it the
-live applet authority. Deterministic mock output is therefore not a claim of
-production applet output.
+finite physical retirement over the current shape. Streams' Bluesky
+destination (`post-destination.f`) composes them in the applet: the posts a
+person sends through `streams.destination.send` go out through the outbox,
+with Desk hosting Streams. The standalone `http-route.f` composition
+qualifies the accepted HTTP/web journey without joining it to the durable
+bridge or making it the live applet authority, so its deterministic mock
+output is not a claim of production applet output.
 
 Disposition:
 
@@ -391,8 +397,7 @@ Disposition:
   temporarily required to bridge to a qualified replacement;
 - delete displaced prerelease paths when their replacement lands rather than
   accumulating parallel implementations;
-- do not build new product semantics on the private draft or fixed observation
-  checkpoint;
+- do not build new product semantics on the fixed observation checkpoint;
 - recast source configuration as connector configuration;
 - recast useful accepted-before-effect, cancellation, cleanup, stale-result,
   and indeterminate-recovery behavior as general transfer semantics; and

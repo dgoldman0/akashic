@@ -326,7 +326,7 @@ CONSTANT _C4-LIVE-CHANGE-EFFECTS
     -1 ;
 
 : _C4-EXTERNAL-ABSENT?  ( -- flag )
-    S" streams.draft.publish" _C4-FACET-FIND 0=
+    S" streams.destination.send" _C4-FACET-FIND 0=
     S" streams.connector.refresh" _C4-FACET-FIND 0= AND ;
 
 : _C4-MARK-FACET  ( label-a label-u count -- )

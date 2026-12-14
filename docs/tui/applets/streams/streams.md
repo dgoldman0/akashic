@@ -1,9 +1,10 @@
 # Streams
 
 **Status:** feed sources and their events run on the SR3 store and the feed
-connector, hosted by Desk; the Bluesky page and the local draft remain until
-Bluesky authors become sources and posting moves to Pad; live HTTP/TLS
-connectivity and hardware parity remain unearned
+connector, hosted by Desk; posts written in Pad go out through the store's
+outbox as the signed-in Bluesky account, offline over recorded exchanges in
+the tests; the Bluesky page remains until Bluesky authors become sources;
+live HTTP/TLS connectivity and hardware parity remain unearned
 
 **Forward product contract:**
 [`information-integration.md`](information-integration.md)
@@ -35,9 +36,12 @@ Changed against what the source listed before. A source refreshes when the
 user asks, or as Streams opens when the user set it to; refreshes run one at a
 time through Desk's external I/O service, and closing Streams cancels a fetch
 under way. Beside the Timeline, the Bluesky page shows one public author's
-retained posts with their local context and search, and a local draft keeps
-one unpublished post. Those two leave when Bluesky authors become sources and
-posting moves to Pad.
+retained posts with their local context and search; it leaves when Bluesky
+authors become sources. Streams also posts as the signed-in Bluesky account. A
+post's draft is a Library document that Pad edits against the destination's
+limits; Desk shows the person the exact text, and once the person sends it,
+Streams' outbox carries it out and Library records the delivery on the
+document ([Posting](#posting)).
 
 The rest of this document describes what the current applet does. It is not
 the forward product definition. Streams is now defined as bidirectional
@@ -66,10 +70,13 @@ a 4,097-byte body without enlarging the compact cell, refuses a third request
 past the route's in-flight limit of two, and cancels a stalled peer without
 crossing into the successful request; the route gate also carries one 1 MiB
 body into a cell that grows to hold it. The execution pool and the route
-remain standalone from the applet: Streams uses the runtime's connector and
-event records through its feed connector, and Desk hosts no pool. The pool and
-route have no persistence, VFS, durable queue, AT Protocol, Library/Pad, UI,
-listener/TLS, or live-network composition. The precise current boundary and evidence are
+remain separate from the applet's own code: Streams uses the runtime's
+connector and event records through its feed connector, its destination makes
+a pool for its posts, and Desk hosts no pool. The pool and
+route themselves hold no persistence, VFS, durable queue, AT Protocol,
+Library/Pad, UI, listener/TLS, or live-network composition; a caller composes
+them, as Streams' Bluesky destination composes a pool of heap cells with the
+outbox and the AT Protocol ([post-destination.md](post-destination.md)). The precise current boundary and evidence are
 recorded in [`sr2-runtime-shape.md`](sr2-runtime-shape.md).
 
 The current SR3 operational spool implements one bounded durable egress outbox
@@ -113,8 +120,9 @@ boots pass in 786,667,208 guest steps and 42.97 seconds, then 923,140,025
 guest steps and 50.94 seconds. These linked gates ran sequentially with one
 guest core, 128 MiB of external memory, and their checked-in step ceilings.
 Streams' feed sources keep their connectors and subscriptions in this store,
-and Desk hosts their refreshes; live HTTP/TLS connectivity, hardware parity,
-and SR6 production workload/profile qualification remain unearned.
+and Desk hosts their refreshes; Streams' Bluesky destination keeps the posts a
+person sends in its outbox. Live HTTP/TLS connectivity, hardware parity, and
+SR6 production workload/profile qualification remain unearned.
 
 
 ## Feed sources and the Timeline
@@ -192,14 +200,13 @@ structure.
 | `streams.feed.read` | `null` | feed-page map with ordered resource list | Observe |
 | `streams.search.local` | string, at most 96 bytes | query map with ordered resource list | Observe |
 | `streams.feed.refresh` | actor string | `{actor, accepted, request_generation, state}` | External |
-| `streams.draft.create` | `{text}` | draft map | Mutate + Persist |
-| `streams.draft.read` | draft `resource` | draft map | Observe |
-| `streams.draft.replace` | `{resource, expected_revision, text}` | draft map | Mutate + Persist |
-| `streams.draft.validate` | draft `resource` | validation map | Observe |
-| `streams.draft.current` | `null` | `null \| resource` | Observe |
+| `streams.destination.send` | `{destination, resource, domain_revision, content_digest, content}` | `{delivery}`, the post's identity locator | External + Persist |
+| `streams.delivery.read` | a delivery's identity locator | `{state}` | Observe |
 
-A build that composes Rabbit Burrows adds the four `streams.burrow.*`
-capabilities.
+Streams' owner declares two intents: `resource.send`, answered by
+`streams.destination.send`, and `delivery.read`, answered by
+`streams.delivery.read` ([Posting](#posting)). A build that composes Rabbit
+Burrows adds the four `streams.burrow.*` capabilities.
 
 ### Connectors and events
 
@@ -282,60 +289,77 @@ retained author-feed page is not a complete conversation fetch. Feed reads
 also expose the retained cursor and last accepted request generation. Local
 search reports the scope `retained`.
 
-## Current local-draft compatibility
+## Posting
 
-This section is a compatibility record for the frozen legacy owner. The draft
-is not the model for future Streams outputs or retained findings. If actual
-user content is identified, its migration must be non-destructive and
-idempotent, preserve the original record as recovery evidence, and use a
-Streams-owned adapter plus ordinary typed Library operations. The draft
-retires when posting moves to Pad, where drafts are Library documents.
+Streams posts through one destination, the signed-in Bluesky account
+([post-destination.md](post-destination.md)). Its profile is the post
+lexicon's, plain text of at most 300 characters and 3,000 bytes, and its name,
+`org.akashic.streams/bluesky.post`, is what a Library document records as the
+destination it is written for. Streams opens the destination on its sources'
+store as it opens, with the account service Desk lends it
+(`atproto/account-service.f`); the account lends each post's exchange its
+signed-in session, so Streams holds no credential.
 
-The current target-scoped draft has the stable resource
-`streams:draft:local` and the shape `{resource, revision, text}`. Creation is
-rejected with `CBUS-S-BUSY` while that resource already exists. Replacement
-requires the exact current draft revision and returns
-`CBUS-S-STALE-REVISION` before changing state when it does not match. The
-proposed result is fully allocated away from the caller's result, the next
-revision is persisted, and only then are the in-memory draft and result graph
-committed. Allocation or save failure therefore preserves the previous draft,
-caller result, draft revision, and owner revision.
-`streams.draft.current` returns this resource whenever the draft exists,
-including drafts created from the applet UI, and returns null before creation.
-The status-bar editor starts from the current text, commits through the same
-bounded revision-safe mutation used by the capability handlers, accepts an
-explicitly empty local draft, and wipes its input buffer on submit or cancel.
-Cancel leaves the current draft and both revisions unchanged.
+A post's draft is a document of the Practice's drafts collection: the
+resource the Practice binds under the role `drafts`. New post, `N` or
+`Ctrl+N`, asks Library for its status, then for a new empty plain-text
+document in that collection, titled "Bluesky post" and written for the
+destination, at the generation Library answered (`library.document.create`).
+Streams then asks for `resource.edit` of the new document with the
+destination's profile: its label, its locator, and the characters and bytes
+it takes, so Pad counts the text against those limits and marks what passes
+them ([pad.md](../pad/pad.md)). A Practice that binds no drafts collection
+gets a toast saying so, and nothing is made.
 
-Normal app initialization binds the instance's home folder once
-(`PFOLDER-BIND`), opens the singleton `streams-draft.bin` there and
-resolves any interrupted VREPL replacement before accepting edits. In the
-linked build and the test sets the home is the volume's root, so the draft
-and the sources' store keep their paths there. A missing
-record is an ordinary writable empty state. A complete record restores its
-exact UTF-8 bytes and positive revision without advancing the component owner
-revision. Corrupt or future-format records, I/O failure, and uncertain
-recovery leave the reading and navigation surface available but visibly block
-draft overwrites. Once a save fails, the applet likewise blocks later writes
-until a fresh lifecycle can establish a safe store state. A zero-filled
-component instance that has not run `STREAMS-INIT-CB` remains deliberately
-volatile; that mode exists for direct component contracts and controlled
-embedding, not for normal app launches.
+The Drafts view, `D`, lists the drafts waiting to be posted. Streams asks
+Library for the collection's state (`library.collection.describe`), then for
+its documents at that state, 32 to a page (`library.document.facts`), and
+lists each document written for the destination none of whose posts was
+delivered, by its title. A draft whose post may have arrived says so on its
+card: Library recorded the post as uncertain. Enter opens the selected draft
+in Pad with the destination's profile, `N` starts a new post, and `R` reads
+the list again. The view says when the Practice binds no drafts collection
+and when Library did not answer.
 
-Validation is local and non-publishing. Its result reports `local_valid`,
-`byte_count`, `publishability: "unchecked"`, `external_effect: "none"`, and a
-nullable `problem`. This draft revision is part of the Streams resource
-contract; it is separate from the component revision used by Desk's request
-bus for owner-level optimistic concurrency.
+The person sends a draft from Pad. Pad's Post saves the document and asks
+for `resource.send` with the destination's locator, the exact version by its
+resource, domain revision and content digest, and its text. Desk holds the
+request for the person's review and shows what Streams' preview answers: the
+action, naming the account it posts as ("Post to Bluesky as @handle"), and
+the exact text. Only when the person sends it does Desk call
+`streams.destination.send`, with the request approved. Streams takes the
+person's own approved request alone (`CBUS-S-DENIED` for any other principal,
+`CBUS-S-NEEDS-APPROVAL` before the review), for its own destination, and the
+destination holds the text to its profile and to the version's digest before
+the outbox admits it. The answer names the post's attempt as an identity
+locator of `org.akashic.streams`; Pad follows it through `delivery.read`,
+which answers `queued`, `sending`, `delivered`, `uncertain` or `failed`.
+Sending the same version again answers the same attempt, and queues it again,
+with the same bytes, when it failed before any effect or its outcome is not
+known.
+
+A post that was delivered, or whose arrival is not known, is recorded on its
+document. Streams asks Library for `library.document.record-delivery` with
+the version, the attempt, the outcome, the destination, and the record's URI
+and CID when it was delivered; Library keeps the first record of an attempt.
+Streams asks for one record at a time, keeps those still to ask in its
+instance, and asks again after 30 seconds when Library does not answer.
+Following a finished post through `delivery.read` asks for its record again,
+so a delivery whose recording was cut short, by Streams closing, reaches the
+document when the post is next followed. Streams asks for every request as
+the person (`CPRINC-USER`), since each follows the person's own act, and one
+request at a time. While a post is going out, closing Streams is refused with
+a toast; a post that waits for the account to lend a session does not hold
+Streams open.
 
 ## Current applet interaction
 
-Streams has five views: the Timeline, Sources, the Bluesky page, a post's
-Context, and, in a build with Rabbit, Burrows. The Timeline opens first. `R`
-there queues a refresh of every enabled source, `/` searches the events, `S`
-or `Ctrl+S` opens Sources, `B` opens the Bluesky page, and `C` or `Ctrl+N`
-edits the draft. Escape returns to the Timeline from every view but Context,
-which returns to the Bluesky page.
+Streams has six views: the Timeline, Sources, Drafts, the Bluesky page, a
+post's Context, and, in a build with Rabbit, Burrows. The Timeline opens
+first. `R` there queues a refresh of every enabled source, `/` searches the
+events, `S` or `Ctrl+S` opens Sources, `B` opens the Bluesky page, `N` or
+`Ctrl+N` starts a new post, and `D` opens Drafts. Escape returns to the
+Timeline from every view but Context, which returns to the Bluesky page.
 
 In Sources, `F` asks for a feed's HTTPS URL and adds it, labelled with its
 host and enabled; `R` queues a refresh of the selected source, `E` and Enter
@@ -357,8 +381,8 @@ Web links in a post's text and an event's link are marked as links
 (`SYN-SCAN-URLS`), so CELL draws them in the palette's link look and a rich
 terminal receives them as `LINK` style runs. On the Bluesky page, `A` sets the
 public actor, `I` signs in, `R` refreshes the page, `T` or Enter opens the
-selected post's Context, `/` searches the retained posts, and `C` edits the
-draft, which shows below the posts.  Sign in, there or in the Bluesky menu,
+selected post's Context, `/` searches the retained posts, and `N` starts a
+new post. Sign in, there or in the Bluesky menu,
 asks Desk for the Bluesky account's sheet through the account service Desk
 lends Streams (`atproto/account-service.f`); Desk holds the account and its
 sign-in ([desk.md](../desk/desk.md)), and Streams without Desk says that
@@ -378,7 +402,8 @@ of the anchored context; it exits Context rather than displaying an unrelated
 item when no member survives. `streams.thread.read` uses separate capability
 scratch and never changes the open UI root, selection, or viewport.
 
-Search and draft editing use the shared nonblocking prompt widget, so the
+Search and the actor and source prompts use the shared nonblocking prompt
+widget, so the
 applet continues to route paint, resize, and close decisions through its
 ordinary lifecycle. Search trims its query, rejects values above 96 UTF-8
 bytes, selects the first match, and reports empty, unavailable, unmatched,
@@ -392,7 +417,7 @@ remains unchanged, and clipping never truncates an arbitrary byte sequence.
 
 A source's change, a refresh that ends, a successful Bluesky load and an
 explicit refresh state transition advance the component owner revision, as
-do UI draft commits and changes to the selected post. Canceled prompts and
+do changes to the selected post. Canceled prompts and
 clamped or no-op movement do not. Capability handlers that change state do not
 touch the owner themselves, because Desk's request bus commits successful
 mutating calls.
@@ -417,11 +442,13 @@ Without the binding, the grant or the lending row it serves nothing.
 
 ## Current integration and qualification boundary
 
-Other applets read connector, event, Bluesky item, thread, feed, selection
-and draft resources through Desk's ordinary typed capability path. The
-Agent's catalog offers `streams.connector.query` and `streams.connector.read`
-as observations. The draft replacement and the public Bluesky refresh are
-compatibility surfaces, not contracts for new integrations. New
+Other applets read connector, event, Bluesky item, thread, feed and
+selection resources, and a post's delivery, through Desk's ordinary typed
+capability path. The Agent's catalog offers `streams.connector.query` and
+`streams.connector.read` as observations; no Practice grants the Agent a
+post, and `streams.destination.send` refuses any principal but the person.
+The public Bluesky refresh is a compatibility surface, not a contract for new
+integrations. New
 consequential operations must name the exact Streams target and expected
 domain state; the current UI row or selection may be observed but must not
 retarget an Agent-visible or scheduled mutation. Desk owns discovery,
@@ -432,9 +459,9 @@ source's connector revision, the instance and the request generation remain
 the ones it started with.
 
 The external-I/O service is not itself a Streams capability, and Streams does
-not coordinate unrelated applets. Streams accepts and stores no credential;
-authenticated AT Protocol operations and publication are not part of the
-current applet, and the account owner that will bring them is planned work.
+not coordinate unrelated applets. Streams accepts and stores no credential:
+a post goes out over a session the account Desk holds lends to that post's
+exchange alone ([account.md](../../../atproto/account.md)).
 General caller-owned AT Protocol/PDS machinery belongs under `akashic/atproto/`.
 Watching a web page for changes is not part of this release; a later
 connector kind could bring it.
@@ -451,7 +478,15 @@ rich terminal journey, opens the Bluesky page and a context, then adds a
 source, refreshes it through a binding that answers with a recorded feed,
 switches it off by its check box, and finds the feed's items marked New on the
 Timeline; the `desktop-streams` composition checks the sources' store, a
-source's toggle and removal, and the draft across a relaunch. The optional
+source's toggle and removal across a relaunch, and that New post and Drafts
+say a Practice of Streams alone binds no drafts collection.
+`test_streams_posting.py` runs posting natively: the send's principal,
+approval, destination and digest, its preview, a delivery followed, New post
+and the Drafts view over answers that stand in for Library and Pad, and a
+post whose outcome is not known recorded on its document.
+`test_streams_post_destination.py` and `test_at_bidirectional_vertical.py`
+qualify the destination and the outbox's posts over the authenticated
+transport double. The optional
 `streams-live-public` journey qualifies the public Bluesky path, and
 `desktop-streams-vertical` refreshes a reviewed RSS feed over the network
 through a binding that connects only to its host. Neither live run is

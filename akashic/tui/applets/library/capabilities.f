@@ -30,8 +30,9 @@
 \  library.document.record-delivery records that a destination took, or
 \  may have taken, one exact version of a document, with its receipt;
 \  library.collection.describe answers a collection's exact state.
-\  Library declares an intent for each of these and for create, by its
-\  owner, so another applet reaches them through Desk.
+\  Library declares an intent for each of these, for create and for its
+\  status, by its owner, so another applet reaches them through Desk:
+\  a create names the logical generation the status answers.
 \ =====================================================================
 
 PROVIDED akashic-lib-caps
@@ -151,7 +152,7 @@ CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
 \ kind, so the router gives it only a locator of Library's; then the
 \ operations another applet asks of Library through Desk, each under its
 \ own id and declared by Library's owner.
-5 CONSTANT LIBRARY-APPLET-INTENT-COUNT
+6 CONSTANT LIBRARY-APPLET-INTENT-COUNT
 CREATE _LIBRARY-APPLET-INTENTS-RAW
     CINT-DESC-SIZE LIBRARY-APPLET-INTENT-COUNT * 7 + ALLOT
 : LIBRARY-APPLET-INTENTS  ( -- intents ) _LIBRARY-APPLET-INTENTS-RAW 7 + -8 AND ;
@@ -694,7 +695,8 @@ DEFER _LCAP-COLLECTION-DESCRIBE-HANDLER
     LIBRARY-CAP-DOCUMENT-CREATE 1 _LCAP-OPERATION-INTENT!
     LIBRARY-CAP-DOCUMENT-FACTS 2 _LCAP-OPERATION-INTENT!
     LIBRARY-CAP-RECORD-DELIVERY 3 _LCAP-OPERATION-INTENT!
-    LIBRARY-CAP-COLLECTION-DESCRIBE 4 _LCAP-OPERATION-INTENT! ;
+    LIBRARY-CAP-COLLECTION-DESCRIBE 4 _LCAP-OPERATION-INTENT!
+    LIBRARY-CAP-STATUS 5 _LCAP-OPERATION-INTENT! ;
 
 \ =====================================================================
 \ Handler boundary, semantic decoding, and owned result construction
@@ -914,36 +916,11 @@ VARIABLE _LCAP-LENS?          \ whether the lens answers
     2DUP IRES-RREF@ IRES-S-OK <> IF 2DROP 0 EXIT THEN
     NIP RREF.REVISION @ 0= ;
 
-: _LCAP-HEX-NIBBLE  ( c -- nibble flag )
-    DUP [CHAR] 0 >= OVER [CHAR] 9 <= AND IF
-        [CHAR] 0 - -1 EXIT
-    THEN
-    DUP [CHAR] a >= OVER [CHAR] f <= AND IF
-        [CHAR] a - 10 + -1 EXIT
-    THEN
-    DROP 0 0 ;
-
+\ The digest a string value of 64 lowercase hexadecimal digits gives.
 : _LCAP-H64@  ( value digest -- flag )
-    _LCAP-WORK LCAPW.DESTINATION !
-    DUP 0= IF DROP 0 EXIT THEN
-    DUP CV-TYPE@ CV-T-STRING <> IF DROP 0 EXIT THEN
-    DUP CV-LEN@ SHA3-256-HEX-LEN <> IF DROP 0 EXIT THEN
-    CV-DATA@ DUP 0= IF DROP 0 EXIT THEN
-    _LCAP-WORK LCAPW.SOURCE !
-    LIB-DIGEST-SIZE 0 DO
-        _LCAP-WORK LCAPW.SOURCE @ I 2 * + C@
-            _LCAP-HEX-NIBBLE 0= IF
-            DROP 0 UNLOOP EXIT
-        THEN
-        _LCAP-WORK LCAPW.TEMP !
-        _LCAP-WORK LCAPW.SOURCE @ I 2 * 1+ + C@
-            _LCAP-HEX-NIBBLE 0= IF
-            DROP 0 UNLOOP EXIT
-        THEN
-        _LCAP-WORK LCAPW.TEMP @ 4 LSHIFT OR
-        _LCAP-WORK LCAPW.DESTINATION @ I + C!
-    LOOP
-    -1 ;
+    SWAP DUP 0= IF 2DROP 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF 2DROP 0 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ ROT XVER-DIGEST@ ;
 
 : _LCAP-MEDIA@  ( value -- media flag )
     DUP 0= IF DROP 0 0 EXIT THEN
@@ -1137,18 +1114,7 @@ LIB-METADATA-FACT-HEADER-SIZE LIB-LINEAGE-SIZE + CONSTANT _LCAP-FACT-SIZE
 
 \ The 64 lowercase hex digits of VALUE as LIB-DIGEST-SIZE bytes at
 \ DIGEST; false for anything else.  It takes none of the work's cells.
-: _LCAP-HEX@  ( value digest -- flag )
-    SWAP DUP 0= IF 2DROP 0 EXIT THEN
-    DUP CV-TYPE@ CV-T-STRING <> IF 2DROP 0 EXIT THEN
-    DUP CV-LEN@ SHA3-256-HEX-LEN <> IF 2DROP 0 EXIT THEN
-    CV-DATA@ DUP 0= IF 2DROP 0 EXIT THEN SWAP
-    LIB-DIGEST-SIZE 0 DO
-        OVER I 2* + C@ _LCAP-HEX-NIBBLE 0= IF DROP 2DROP 0 UNLOOP EXIT THEN
-        4 LSHIFT
-        2 PICK I 2* 1+ + C@ _LCAP-HEX-NIBBLE 0= IF 2DROP 2DROP 0 UNLOOP EXIT THEN
-        OR OVER I + C!
-    LOOP
-    2DROP -1 ;
+
 
 \ Whether Library holds the version of the document REF0 names at the
 \ domain revision in LCAPW.INDEX with the content digest in HEX1: its
@@ -1206,7 +1172,7 @@ LIB-METADATA-FACT-HEADER-SIZE LIB-LINEAGE-SIZE + CONSTANT _LCAP-FACT-SIZE
         R> 2DROP DROP S" A lineage entry has no domain revision" CBUS-S-INVALID _LCAP-REFUSE EXIT
     THEN
     CV-DATA@ _LCAP-WORK LCAPW.INDEX !
-    S" content_digest" ROT CV-MAP-FIND _LCAP-WORK LCAPW.HEX1 _LCAP-HEX@ 0= IF
+    S" content_digest" ROT CV-MAP-FIND _LCAP-WORK LCAPW.HEX1 _LCAP-H64@ 0= IF
         R> DROP S" A lineage entry's content digest is not 64 hex digits" CBUS-S-INVALID _LCAP-REFUSE EXIT
     THEN
     _LCAP-VERSION-HELD ?DUP IF R> DROP EXIT THEN
@@ -2145,7 +2111,7 @@ VARIABLE _LRD-PU
     THEN
     S" domain_revision" _LCAP-ARG DUP 0= IF DROP _LCAP-INVALID-ARGS EXIT THEN
     CV-DATA@ _LCAP-WORK LCAPW.INDEX !
-    S" content_digest" _LCAP-ARG _LCAP-WORK LCAPW.HEX1 _LCAP-HEX@ 0= IF
+    S" content_digest" _LCAP-ARG _LCAP-WORK LCAPW.HEX1 _LCAP-H64@ 0= IF
         _LCAP-INVALID-ARGS EXIT
     THEN
     S" destination" _LCAP-TEXT-ARG 0= IF 2DROP _LCAP-INVALID-ARGS EXIT THEN NIP
@@ -2157,7 +2123,7 @@ VARIABLE _LRD-PU
     _LRD-PAYLOAD @ >R
     _LCAP-WORK LCAPW.INDEX @ R@ LIBDF.REVISION !
     _LCAP-WORK LCAPW.HEX1 R@ LIBDF.DIGEST LIB-DIGEST-SIZE MOVE
-    S" attempt" _LCAP-ARG R@ LIBDF.ATTEMPT _LCAP-HEX@ 0= IF
+    S" attempt" _LCAP-ARG R@ LIBDF.ATTEMPT _LCAP-H64@ 0= IF
         R> DROP _LCAP-INVALID-ARGS EXIT
     THEN
     S" outcome" _LCAP-TEXT-ARG 0= IF 2DROP R> DROP _LCAP-INVALID-ARGS EXIT THEN

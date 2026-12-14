@@ -639,10 +639,10 @@ build by default, declares the user volume's places.
   repair or compact before it touches its folder, and stays absent where
   it does not exist, which Library shows as read-only. Streams'
   repository offers the same to the code that composes it
-  (`STREAMS-REPOSITORY-READ-ONLY!`); the applet composes its draft,
-  source and observation stores, which mark their replacements from the
-  home's access (`STREAMS-DRAFT-STORE-READ-ONLY!`, `VFSNAP-READ-ONLY!`)
-  and answer a read-only status of their own.
+  (`STREAMS-REPOSITORY-READ-ONLY!`); the applet composes its source and
+  observation stores, which follow the home's access (`VFSNAP-READ-ONLY!`)
+  and answer a read-only status of their own, and its outbox, which takes
+  no post on a home only to read.
 - The boot policy runs as decided: a boot without its origin stops with a
   message, here the system volume's own; a boot without the user volume
   goes on, and Desk, which finds no Practice in the missing home, starts

@@ -2,11 +2,11 @@
 """Streams' capability contracts, as a test.
 
 The ``streams-contracts`` profile in akashic_tui.py boots Streams over a
-recorded timeline and checks, in about 580 assertions, its capabilities
-through the request bus (feed, thread, search, drafts and their schemas),
-two instances whose models, drafts, views and scroll tops stay their own,
-the timeline and thread views' cards and selection, and what Streams frees
-as it closes. Its viewport checks read the lists' scroll figures in screen
+recorded timeline and checks its capabilities through the request bus
+(feed, thread and search with their schemas, and the declarations of
+sending a post and reading its delivery), two instances whose models,
+views and scroll tops stay their own, the timeline and thread views'
+cards and selection, and what Streams frees as it closes. Its viewport checks read the lists' scroll figures in screen
 rows, as LST-SCROLL-INFO gives them. This file runs that profile with the
 limits ``akashic_tui.py smoke --profile streams-contracts`` uses, so the
 test selection tool runs it whenever Streams or a module it loads changes.

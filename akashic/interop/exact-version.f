@@ -10,9 +10,10 @@
 \  operation whose capability carries CAP-F-LINEAGE takes, under lineage,
 \  a list of the exact versions its content derives from.
 \
-\  Library's document read and create speak this form, and the Agent's
-\  citations read it (tui/applets/agent/citations.f), so its keys are
-\  defined here once.
+\  Library's document read and create speak this form, Pad's Post and
+\  Streams' send name the version a person posts by it, and the Agent's
+\  citations read it (tui/applets/agent/citations.f), so its keys and its
+\  digest's reading are defined here once.
 \ =====================================================================
 
 PROVIDED akashic-interop-exact-version
@@ -35,3 +36,20 @@ REQUIRE ../math/sha3.f
         SWAP DUP [CHAR] a >= SWAP [CHAR] f <= AND OR
         0= IF UNLOOP 0 EXIT THEN
     LOOP -1 ;
+
+VARIABLE _XVD-DIGEST
+: _XVER-NIBBLE  ( c -- n )
+    DUP [CHAR] a >= IF [CHAR] a - 10 + ELSE [CHAR] 0 - THEN ;
+
+\ The digest the 64 lowercase hexadecimal digits A U give, into DIGEST,
+\ and true; false, with DIGEST as it was, for anything else.
+: XVER-DIGEST@  ( a u digest -- flag )
+    _XVD-DIGEST !
+    2DUP XVER-DIGEST-HEX? 0= IF 2DROP 0 EXIT THEN
+    DROP
+    SHA3-256-HEX-LEN 2/ 0 DO
+        DUP I 2* + C@ _XVER-NIBBLE 4 LSHIFT
+        OVER I 2* 1+ + C@ _XVER-NIBBLE OR
+        _XVD-DIGEST @ I + C!
+    LOOP
+    DROP -1 ;

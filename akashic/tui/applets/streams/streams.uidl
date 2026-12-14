@@ -30,7 +30,8 @@
 <item text=Stop_or_Retry_Burrow do=burrow-stop/>
 </menu>
 <menu label=Post>
-<item text=Create_Local_Draft do=compose key=Ctrl+N/>
+<item text=New_Post do=new-post key=Ctrl+N/>
+<item text=Drafts do=drafts/>
 </menu>
 <menu label=Help>
 <item text=About_Streams do=about/>
@@ -44,7 +45,7 @@
 <label id=sbar-burrow text=No_Burrows_configured/>
 </status>
 <action do=search key=Ctrl+F/>
-<action do=compose key=Ctrl+N/>
+<action do=new-post key=Ctrl+N/>
 <action do=thread key=Ctrl+T/>
 <action do=timeline key=Ctrl+L/>
 <action do=sources key=Ctrl+S/>

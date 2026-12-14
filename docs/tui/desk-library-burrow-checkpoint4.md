@@ -100,7 +100,7 @@ inspection:
 
 - `library.document.query` and `library.document.read` are absent from every
   ordinary Agent facet;
-- `streams.draft.publish` and `streams.connector.refresh` are absent from this
+- `streams.destination.send` and `streams.connector.refresh` are absent from this
   focused composition;
 - Assist lacks Burrow create, start, and stop;
 - Read lacks both Library creates and all Burrow mutations; and

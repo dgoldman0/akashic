@@ -116,23 +116,23 @@
       "uidl_surface": {
         "path": "akashic/tui/applets/streams/streams.uidl",
         "menus": ["File", "Timeline", "Sources", "Bluesky", "Burrow", "Post", "Help"],
-        "actions": ["about", "actor", "bluesky", "burrow-start", "burrow-stop", "burrows", "compose", "quit", "refresh", "refresh-all", "search", "sign-in", "source-add-feed", "source-on-open", "source-refresh", "source-remove", "source-rename", "source-toggle", "sources", "thread", "timeline"],
-        "shortcuts": {"burrows": "Ctrl+B", "compose": "Ctrl+N", "quit": "Ctrl+Q", "search": "Ctrl+F", "sources": "Ctrl+S", "thread": "Ctrl+T", "timeline": "Ctrl+L"},
+        "actions": ["about", "actor", "bluesky", "burrow-start", "burrow-stop", "burrows", "drafts", "new-post", "quit", "refresh", "refresh-all", "search", "sign-in", "source-add-feed", "source-on-open", "source-refresh", "source-remove", "source-rename", "source-toggle", "sources", "thread", "timeline"],
+        "shortcuts": {"burrows": "Ctrl+B", "new-post": "Ctrl+N", "quit": "Ctrl+Q", "search": "Ctrl+F", "sources": "Ctrl+S", "thread": "Ctrl+T", "timeline": "Ctrl+L"},
         "element_ids": ["mbar", "sbar", "sbar-account", "sbar-burrow", "sbar-state", "sbar-view", "streams-body"]
       },
       "direct_input_contracts": [
         {
           "path": "akashic/tui/applets/streams/streams.f",
           "word": "_STM-PANEL-HANDLE",
-          "sha256": "83763ce4a75c67bc4ed9cb413a88a19e8356f897950a9933896c933f411bf11a",
-          "bindings": ["Up, Down, PageUp, PageDown, Home, End -> the shown cards: items, posts, a context, sources or Burrows", "Space in Sources -> switch the selected source on or off, as its card's check box does", "Pointer and item events over the shown cards -> select, open or check a card", "Enter in Sources -> toggle source", "Enter on the Bluesky page or a context -> open thread", "Escape in a context -> the Bluesky page; elsewhere -> the Timeline", "f/F in Sources -> add a feed", "e/E in Sources -> toggle source", "r/R in Sources -> refresh the selected source", "o/O in Sources -> refresh when Streams opens, or not", "n/N in Sources -> rename the selected source", "d/D in Sources -> remove source", "r/R in the Timeline -> refresh every enabled source", "/ in the Timeline -> search items", "s/S in the Timeline -> source manager", "b/B in the Timeline -> the Bluesky page", "c/C in the Timeline -> create draft", "t/T on the Bluesky page or a context -> open thread", "/ on the Bluesky page or a context -> search posts", "c/C on the Bluesky page or a context -> create draft", "a/A on the Bluesky page or a context -> set public actor", "i/I on the Bluesky page or a context -> ask Desk for the Bluesky account's sheet", "r/R on the Bluesky page or a context -> refresh the public feed", "s/S on the Bluesky page or a context -> source manager"]
+          "sha256": "6009b1d1725c1f34bab4a4ac82293feb76c98d9acb99ae9b7b263b6821d26d66",
+          "bindings": ["Up, Down, PageUp, PageDown, Home, End -> the shown cards: items, posts, a context, sources, drafts or Burrows", "Space in Sources -> switch the selected source on or off, as its card's check box does", "Pointer and item events over the shown cards -> select, open or check a card", "Enter in Sources -> toggle source", "Enter in Drafts -> open the selected draft in Pad", "Enter on the Bluesky page or a context -> open thread", "Escape in a context -> the Bluesky page; elsewhere -> the Timeline", "f/F in Sources -> add a feed", "e/E in Sources -> toggle source", "r/R in Sources -> refresh the selected source", "o/O in Sources -> refresh when Streams opens, or not", "n/N in Sources -> rename the selected source", "d/D in Sources -> remove source", "r/R in the Timeline -> refresh every enabled source", "/ in the Timeline -> search items", "s/S in the Timeline -> source manager", "b/B in the Timeline -> the Bluesky page", "n/N in the Timeline -> new post", "d/D in the Timeline -> the drafts", "n/N in Drafts -> new post", "r/R in Drafts -> read the drafts again", "t/T on the Bluesky page or a context -> open thread", "/ on the Bluesky page or a context -> search posts", "a/A on the Bluesky page or a context -> set public actor", "i/I on the Bluesky page or a context -> ask Desk for the Bluesky account's sheet", "r/R on the Bluesky page or a context -> refresh the public feed", "s/S on the Bluesky page or a context -> source manager", "n/N on the Bluesky page or a context -> new post"]
         }
       ],
-      "capability_surface": {"path": "akashic/tui/applets/streams/streams.f", "literal_prefix": "streams.", "ids": ["streams.connector.configure", "streams.connector.query", "streams.connector.read", "streams.connector.refresh", "streams.connector.set-enabled", "streams.draft.create", "streams.draft.current", "streams.draft.read", "streams.draft.replace", "streams.draft.validate", "streams.event.query", "streams.event.read", "streams.event.search", "streams.feed.read", "streams.feed.refresh", "streams.item.read", "streams.search.local", "streams.selection.current", "streams.thread.read"]},
+      "capability_surface": {"path": "akashic/tui/applets/streams/streams.f", "literal_prefix": "streams.", "ids": ["streams.connector.configure", "streams.connector.query", "streams.connector.read", "streams.connector.refresh", "streams.connector.set-enabled", "streams.delivery.read", "streams.destination.send", "streams.event.query", "streams.event.read", "streams.event.search", "streams.feed.read", "streams.feed.refresh", "streams.item.read", "streams.search.local", "streams.selection.current", "streams.thread.read"]},
       "source_contracts": [
         {
           "path": "akashic/tui/applets/streams/streams.f",
-          "required_literals": ["org.akashic.streams", "STREAMS-ENTRY", "STREAMS-RUN", "streams.selection.current", "streams.item.read", "streams.thread.read", "streams.feed.read", "streams.search.local", "streams.draft.create", "streams.draft.read", "streams.draft.replace", "streams.draft.validate", "streams.draft.current", "streams.feed.refresh", "streams.connector.query", "streams.connector.read", "streams.connector.configure", "streams.connector.set-enabled", "streams.connector.refresh", "streams.event.query", "streams.event.read", "streams.event.search"]
+          "required_literals": ["org.akashic.streams", "STREAMS-ENTRY", "STREAMS-RUN", "streams.selection.current", "streams.item.read", "streams.thread.read", "streams.feed.read", "streams.search.local", "streams.destination.send", "streams.delivery.read", "streams.feed.refresh", "streams.connector.query", "streams.connector.read", "streams.connector.configure", "streams.connector.set-enabled", "streams.connector.refresh", "streams.event.query", "streams.event.read", "streams.event.search"]
         },
         {
           "path": "akashic/tui/applets/streams/streams-online.f",
@@ -145,14 +145,14 @@
           "coverage": "partial",
           "prerequisite_ids": ["streams.prerelease-replacement"],
           "facets": ["actions", "journeys"],
-          "preserve": ["The Timeline of every source's last refresh, newest first, marked New or Changed, with local item search; the Bluesky page's retained search and partial-thread navigation", "Local draft create, read, edit, validate and cancel without implicit publication", "Source manager: add a feed, rename it, enable or disable it, set it to refresh when Streams opens, refresh one or all, and remove it after exact confirmation"],
+          "preserve": ["The Timeline of every source's last refresh, newest first, marked New or Changed, with local item search; the Bluesky page's retained search and partial-thread navigation", "New post: a draft in the Practice's drafts collection, opened in Pad with the Bluesky destination's profile; the drafts view lists the drafts written for Bluesky that no post of was delivered, and opens one in Pad", "Source manager: add a feed, rename it, enable or disable it, set it to refresh when Streams opens, refresh one or all, and remove it after exact confirmation"],
           "evidence": ["profile:streams", "profile:streams-contracts", "profile:desktop-streams", "driver:local_testing/test_streams_applet.py"]
         },
         {
           "id": "streams.capabilities-and-providers",
           "coverage": "covered",
           "facets": ["interfaces", "providers", "failures"],
-          "preserve": ["All nineteen current capability IDs, schemas, effects, target rules and handlers", "Offline entry plus explicit Bluesky and feed-binding compositions", "JSON Feed, RSS and Atom decoding through the feed connector; bounded HTTP resources, conditional requests and redirects; explicit XIO trust boundary"],
+          "preserve": ["All sixteen current capability IDs, schemas, effects, target rules and handlers, and the two intents Streams declares", "Offline entry plus explicit Bluesky and feed-binding compositions", "JSON Feed, RSS and Atom decoding through the feed connector; bounded HTTP resources, conditional requests and redirects; explicit XIO trust boundary"],
           "evidence": ["profile:streams-contracts", "profile:streams-xio-contracts", "profile:syndication-contracts", "profile:media-type-contracts", "profile:readable-text-contracts", "driver:local_testing/test_streams_feed_connector.py", "driver:local_testing/test_streams_applet.py"]
         },
         {
@@ -160,8 +160,8 @@
           "coverage": "partial",
           "prerequisite_ids": ["streams.prerelease-replacement"],
           "facets": ["persistence", "failures"],
-          "preserve": ["Each refresh's subscription checkpoint: the latest items, New, Changed and Seen against them and the departed rows, one atomic publication, and a failure that leaves the checkpoint as it was", "Described connector records: exact revisions, removal with their checkpoints, and descriptions carried through cold audit and compaction", "Draft replacement recovery; corrupt/future/blocked records do not become writable authority"],
-          "evidence": ["profile:streams-draft-contracts", "profile:streams-persistence-contracts", "driver:local_testing/test_streams_sr3_subscription.py", "driver:local_testing/test_streams_feed_sources.py"]
+          "preserve": ["Each refresh's subscription checkpoint: the latest items, New, Changed and Seen against them and the departed rows, one atomic publication, and a failure that leaves the checkpoint as it was", "Described connector records: exact revisions, removal with their checkpoints, and descriptions carried through cold audit and compaction", "A post goes out once for a version and an account, through the outbox: a retry sends the same bytes, an uncertain outcome stays uncertain, and the receipt reaches the document", "Only the person's approved send posts, at the version's own digest, and a delivered or uncertain post is recorded on its document, again when Library did not take it"],
+          "evidence": ["driver:local_testing/test_streams_post_destination.py", "driver:local_testing/test_at_bidirectional_vertical.py", "driver:local_testing/test_streams_posting.py", "driver:local_testing/test_streams_sr3_subscription.py", "driver:local_testing/test_streams_feed_sources.py"]
         },
         {
           "id": "streams.desk-manual-refresh",
@@ -376,9 +376,9 @@
       "uidl_surface": {
         "path": "akashic/tui/applets/pad/pad.uidl",
         "menus": ["File", "Build", "Edit", "Selection", "View", "Go", "Help"],
-        "actions": ["about", "build-install", "close-all", "close-tab", "copy", "cut", "delete-line", "find", "find-next", "find-open", "goto-build-error", "goto-file", "goto-line", "new", "next-tab", "open", "paste", "prev-tab", "quit", "redo", "replace", "save", "save-all", "save-as", "select-all", "select-line", "select-word", "shortcuts", "toggle-hidden", "toggle-output", "toggle-sidebar", "undo"],
-        "shortcuts": {"build-install": "Ctrl+Shift+B", "close-tab": "Ctrl+W", "copy": "Ctrl+C", "cut": "Ctrl+X", "delete-line": "Ctrl+Shift+K", "find": "Ctrl+F", "find-next": "F3", "find-open": "Ctrl+Shift+F", "goto-build-error": "F4", "goto-file": "Ctrl+P", "goto-line": "Ctrl+G", "new": "Ctrl+N", "next-tab": "Ctrl+PageDown", "open": "Ctrl+O", "paste": "Ctrl+V", "prev-tab": "Ctrl+PageUp", "quit": "Ctrl+Q", "redo": "Ctrl+Y", "replace": "Ctrl+H", "save": "Ctrl+S", "save-as": "Ctrl+Shift+S", "select-all": "Ctrl+A", "select-line": "Ctrl+L", "select-word": "Ctrl+D", "toggle-output": "Ctrl+J", "toggle-sidebar": "Ctrl+B", "undo": "Ctrl+Z"},
-        "element_ids": ["editor-area", "editor-tabs", "editor-text", "eo-split", "main-split", "mbar", "output", "output-scroll", "sbar", "sbar-enc", "sbar-file", "sbar-pos", "sbar-tabs", "sidebar", "sidebar-scroll", "view-hidden", "view-output", "view-sidebar"]
+        "actions": ["about", "build-install", "close-all", "close-tab", "copy", "cut", "delete-line", "find", "find-next", "find-open", "goto-build-error", "goto-file", "goto-line", "new", "next-tab", "open", "paste", "post", "prev-tab", "quit", "redo", "replace", "save", "save-all", "save-as", "select-all", "select-line", "select-word", "shortcuts", "toggle-hidden", "toggle-output", "toggle-sidebar", "undo"],
+        "shortcuts": {"build-install": "Ctrl+Shift+B", "close-tab": "Ctrl+W", "copy": "Ctrl+C", "cut": "Ctrl+X", "delete-line": "Ctrl+Shift+K", "find": "Ctrl+F", "find-next": "F3", "find-open": "Ctrl+Shift+F", "goto-build-error": "F4", "goto-file": "Ctrl+P", "goto-line": "Ctrl+G", "new": "Ctrl+N", "next-tab": "Ctrl+PageDown", "open": "Ctrl+O", "paste": "Ctrl+V", "post": "Ctrl+Shift+P", "prev-tab": "Ctrl+PageUp", "quit": "Ctrl+Q", "redo": "Ctrl+Y", "replace": "Ctrl+H", "save": "Ctrl+S", "save-as": "Ctrl+Shift+S", "select-all": "Ctrl+A", "select-line": "Ctrl+L", "select-word": "Ctrl+D", "toggle-output": "Ctrl+J", "toggle-sidebar": "Ctrl+B", "undo": "Ctrl+Z"},
+        "element_ids": ["editor-area", "editor-tabs", "editor-text", "eo-split", "main-split", "mbar", "output", "output-scroll", "sbar", "sbar-count", "sbar-enc", "sbar-file", "sbar-pos", "sbar-tabs", "sidebar", "sidebar-scroll", "view-hidden", "view-output", "view-sidebar"]
       },
       "direct_input_contracts": [
         {
@@ -400,7 +400,7 @@
           "bindings": ["printable input without a selection that leaves the caret on its line -> the text area names its row for a single-row repaint", "Enter at the end of the text with the next row in view -> the text area names its row and the next for a two-row repaint", "all other ordinary editor input -> no rows named, so UIDL repaints the whole text area"]
         }
       ],
-      "capability_surface": {"path": "akashic/tui/applets/pad/pad.f", "literal_prefix": "pad.", "ignored_literals": ["pad.theme"], "ids": ["pad.document.active", "pad.document.create", "pad.document.open", "pad.document.text"]},
+      "capability_surface": {"path": "akashic/tui/applets/pad/pad.f", "literal_prefix": "pad.", "ignored_literals": ["pad.theme"], "ids": ["pad.document.active", "pad.document.create", "pad.document.edit", "pad.document.open", "pad.document.text"]},
       "source_contracts": [
         {"path": "akashic/tui/applets/pad/pad.f", "required_literals": ["org.akashic.pad", "PAD-INIT-CB", "PAD-REQUEST-CLOSE-CB", "PAD-SHUTDOWN-CB", "PAD-ENTRY", "PAD-RUN", "pad.document.open", "pad.document.active", "pad.document.text", "resource.open"]}
       ],

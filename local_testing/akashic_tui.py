@@ -13130,6 +13130,9 @@ _boot-streams-desc ASHELL-RUN
         ready_markers=("STREAMS", "B Bluesky"),
         stable_markers=("STREAMS", "Injected fixtures", "cached restart"),
         linked=True,
+        # Streams posts over the AT protocol's TLS transport, and its
+        # linked closure outgrows the default 4 MiB volume.
+        total_sectors=16384,
         initial_files=(("testing/streams/timeline.json", STREAMS_TIMELINE_FIXTURE),),
     ),
     "soundlab": Profile(
@@ -14229,481 +14232,6 @@ _S3C-RUN
 )
 
 
-PROFILES["streams-draft-contracts"] = Profile(
-    roots=("tui/applets/streams/draft-store.f",),
-    resources=(),
-    autoexec=r"""\ autoexec.f - Streams draft-store persistence contracts
-ENTER-USERLAND
-." [akashic] loading Streams draft-store contracts" CR
-REQUIRE tui/applets/streams/draft-store.f
-
-VARIABLE _sdc-fails
-VARIABLE _sdc-checks
-VARIABLE _sdc-depth
-VARIABLE _sdc-vfs
-VARIABLE _sdc-old-fault-xt
-VARIABLE _sdc-fault-slot
-VARIABLE _sdc-fd
-VARIABLE _sdc-fd-head
-VARIABLE _sdc-fd-next
-VARIABLE _sdc-saved-fdfree
-VARIABLE _sdc-a
-VARIABLE _sdc-u
-VARIABLE _sdc-pa
-VARIABLE _sdc-pu
-VARIABLE _sdc-store
-VARIABLE _sdc-cap
-VARIABLE _sdc-status
-VARIABLE _sdc-revision
-VARIABLE _sdc-length
-VARIABLE _sdc-expected
-VARIABLE _sdc-byte
-VARIABLE _sdc-probe
-VARIABLE _sdc-crc-a
-VARIABLE _sdc-crc-u
-VARIABLE _sdc-crc-whole
-
-CREATE _sdc-store-a STREAMS-DRAFT-STORE-SIZE ALLOT
-CREATE _sdc-store-b STREAMS-DRAFT-STORE-SIZE ALLOT
-CREATE _sdc-store-cold STREAMS-DRAFT-STORE-SIZE ALLOT
-CREATE _sdc-store-default STREAMS-DRAFT-STORE-SIZE ALLOT
-CREATE _sdc-store-invalid STREAMS-DRAFT-STORE-SIZE ALLOT
-CREATE _sdc-destination STREAMS-DRAFT-TEXT-MAX ALLOT
-CREATE _sdc-over STREAMS-DRAFT-TEXT-MAX 1+ ALLOT
-CREATE _sdc-bad 1 ALLOT
-CREATE _sdc-ops VFS-OPS-SIZE ALLOT
-CREATE _sdc-binding VFS-BINDING-DESC-SIZE ALLOT
-CREATE _sdc-crc32-tails
-    0x83DCEFB7 , 0x4F5344CD , 0x884863D2 , 0x9BE3E0A3 ,
-    0xCBF53A1C , 0x0972D361 , 0x5003699F ,
-CREATE _sdc-crc32c-tails
-    0x90F599E3 , 0x7355C460 , 0x107B2FB2 , 0xF63AF4EE ,
-    0x18D12335 , 0x41357186 , 0x124297EA ,
-CREATE _sdc-crc64-tails
-    0x724B8ECDD64D0D5A , 0x0B7729E569E4CED7 ,
-    0xD5F446C587EC3577 , 0xCCCFD4603DC7AA57 ,
-    0x0306C5AF9A3CD606 , 0x3DBD4712E4D9E785 ,
-    0x303CFB9F58338460 ,
-
-: _sdc-assert  ( flag -- )
-    1 _sdc-checks +! 0= IF
-        1 _sdc-fails +! ." SDC ASSERT " _sdc-checks @ . CR
-    THEN ;
-
-: _sdc-stack  ( -- ) DEPTH _sdc-depth @ = _sdc-assert ;
-
-: _sdc-crc-known-and-tails  ( -- )
-    S" 123456789" CRC32 0xCBF43926 = _sdc-assert
-    S" 123456789" CRC32C 0xE3069283 = _sdc-assert
-    S" 123456789" CRC64 0x62EC59E3F1A4F00A = _sdc-assert
-    S" 123456789" DROP 0 CRC32 0= _sdc-assert
-    S" 123456789" DROP 0 CRC32C 0= _sdc-assert
-    S" 123456789" DROP 0 CRC64 0= _sdc-assert
-    7 0 DO
-        S" 1234567" DROP I 1+ CRC32
-            _sdc-crc32-tails I CELLS + @ = _sdc-assert
-        S" 1234567" DROP I 1+ CRC32C
-            _sdc-crc32c-tails I CELLS + @ = _sdc-assert
-        S" 1234567" DROP I 1+ CRC64
-            _sdc-crc64-tails I CELLS + @ = _sdc-assert
-        CRC32-BEGIN S" 1234567" DROP I 1+ CRC32-ADD CRC32-END
-            _sdc-crc32-tails I CELLS + @ = _sdc-assert
-        CRC32C-BEGIN S" 1234567" DROP I 1+ CRC32C-ADD CRC32C-END
-            _sdc-crc32c-tails I CELLS + @ = _sdc-assert
-        CRC64-BEGIN S" 1234567" DROP I 1+ CRC64-ADD CRC64-END
-            _sdc-crc64-tails I CELLS + @ = _sdc-assert
-    LOOP ;
-
-: _sdc-crc32-splits  ( -- )
-    _sdc-crc-a @ _sdc-crc-u @ CRC32 DUP _sdc-crc-whole !
-        0xBE6CBE90 = _sdc-assert
-    _sdc-crc-u @ 1+ 0 DO
-        0 _sdc-crc-a @ I CRC32-UPDATE
-        _sdc-crc-a @ I + _sdc-crc-u @ I - CRC32-UPDATE
-        _sdc-crc-whole @ = _sdc-assert
-    LOOP ;
-
-: _sdc-crc32c-splits  ( -- )
-    _sdc-crc-a @ _sdc-crc-u @ CRC32C DUP _sdc-crc-whole !
-        0xD9E334F9 = _sdc-assert
-    _sdc-crc-u @ 1+ 0 DO
-        0 _sdc-crc-a @ I CRC32C-UPDATE
-        _sdc-crc-a @ I + _sdc-crc-u @ I - CRC32C-UPDATE
-        _sdc-crc-whole @ = _sdc-assert
-    LOOP ;
-
-: _sdc-crc64-splits  ( -- )
-    _sdc-crc-a @ _sdc-crc-u @ CRC64 DUP _sdc-crc-whole !
-        0x2C2BE21491AD9843 = _sdc-assert
-    _sdc-crc-u @ 1+ 0 DO
-        0 _sdc-crc-a @ I CRC64-UPDATE
-        _sdc-crc-a @ I + _sdc-crc-u @ I - CRC64-UPDATE
-        _sdc-crc-whole @ = _sdc-assert
-    LOOP ;
-
-: _sdc-crc-contracts  ( -- )
-    _sdc-crc-known-and-tails
-    S" 0123456789abcdefg" _sdc-crc-u ! _sdc-crc-a !
-    _sdc-crc32-splits _sdc-crc32c-splits _sdc-crc64-splits
-    _sdc-stack ;
-
-: _sdc-filled?  ( a u byte -- flag )
-    _sdc-byte ! 0 ?DO
-        DUP I + C@ _sdc-byte @ <> IF
-            DROP 0 UNLOOP EXIT
-        THEN
-    LOOP DROP -1 ;
-
-: _sdc-record-zero?  ( -- flag )
-    _SDR-RECORD STREAMS-DRAFT-RECORD-MAX 0 _sdc-filled? ;
-
-: _sdc-vrepl-scratch-zero?  ( -- flag )
-    _VREPL-CHECK-BUFFER _VREPL-CHECK-SIZE 0 _sdc-filled? ;
-
-: _sdc-private-scratch-zero?  ( -- flag )
-    _sdc-record-zero? _sdc-vrepl-scratch-zero? AND ;
-
-: _sdc-text$  ( -- a u ) S" exact ☂ café" ;
-: _sdc-other$  ( -- a u ) S" independent draft" ;
-: _sdc-before$  ( -- a u ) S" before crash" ;
-: _sdc-after$  ( -- a u ) S" after crash" ;
-
-: _sdc-put  ( data-a data-u path-a path-u -- )
-    _sdc-pu ! _sdc-pa ! _sdc-u ! _sdc-a !
-    _sdc-pa @ _sdc-pu @ _sdc-vfs @ VFS-RESOLVE IF
-        _sdc-pa @ _sdc-pu @ _sdc-vfs @ VFS-RM 0= _sdc-assert
-    THEN
-    _sdc-pa @ _sdc-pu @ _sdc-vfs @ VFS-CREATE
-    DUP 0<> _sdc-assert DUP 0= IF DROP EXIT THEN DROP
-    _sdc-pa @ _sdc-pu @ _sdc-vfs @ VFS-OPEN DUP _sdc-fd ! 0<> _sdc-assert
-    _sdc-fd @ 0= IF EXIT THEN
-    _sdc-a @ _sdc-u @ _sdc-fd @ VFS-WRITE-EXACT 0= _sdc-assert
-    _sdc-fd @ VFS-CLOSE
-    _sdc-vfs @ VFS-SYNC 0= _sdc-assert ;
-
-: _sdc-put-target  ( data-a data-u store -- )
-    _sdc-store ! _sdc-u ! _sdc-a !
-    _sdc-a @ _sdc-u @ _sdc-store @ STREAMS-DRAFT-STORE-PATH$ _sdc-put ;
-
-: _sdc-artifacts-clean?  ( store -- flag )
-    _sdc-probe !
-    _sdc-probe @ STREAMS-DRAFT-STORE.REPLACE VREPL-STAGE$
-        _sdc-vfs @ VFS-RESOLVE 0=
-    _sdc-probe @ STREAMS-DRAFT-STORE.REPLACE VREPL-BACKUP$
-        _sdc-vfs @ VFS-RESOLVE 0= AND
-    _sdc-probe @ STREAMS-DRAFT-STORE.REPLACE VREPL-MARKER$
-        _sdc-vfs @ VFS-RESOLVE 0= AND ;
-
-: _sdc-zero-write  ( buf len offset inode vfs -- actual ior )
-    2DROP 2DROP DROP 0 0 ;
-
-: _sdc-throw-read  ( buf len offset inode vfs -- actual ior )
-    2DROP 2DROP DROP -990 THROW ;
-
-: _sdc-fault-write-on  ( -- )
-    VFS-OP-WRITE DUP _sdc-fault-slot !
-    CELLS _sdc-ops + DUP @ _sdc-old-fault-xt !
-    ['] _sdc-zero-write SWAP ! ;
-
-: _sdc-fault-read-on  ( -- )
-    VFS-OP-READ DUP _sdc-fault-slot !
-    CELLS _sdc-ops + DUP @ _sdc-old-fault-xt !
-    ['] _sdc-throw-read SWAP ! ;
-
-: _sdc-fault-off  ( -- )
-    _sdc-old-fault-xt @
-        _sdc-ops _sdc-fault-slot @ CELLS + ! ;
-
-: _sdc-fd-snapshot  ( -- )
-    _sdc-vfs @ V.FDFREE @ DUP _sdc-fd-head !
-    ?DUP IF FD.FREE @ ELSE 0 THEN _sdc-fd-next ! ;
-
-: _sdc-fds-stable  ( -- )
-    _sdc-vfs @ V.FDFREE @ DUP _sdc-fd-head @ = _sdc-assert
-    ?DUP IF FD.FREE @ ELSE 0 THEN _sdc-fd-next @ = _sdc-assert ;
-
-: _sdc-load!  ( capacity store -- )
-    _sdc-store ! _sdc-cap !
-    _sdc-destination _sdc-cap @ _sdc-store @ STREAMS-DRAFT-STORE-LOAD
-    _sdc-status ! _sdc-revision ! _sdc-u ! ;
-
-: _sdc-load-failure  ( capacity store expected-status -- )
-    _sdc-expected ! _sdc-store ! _sdc-cap !
-    _sdc-destination STREAMS-DRAFT-TEXT-MAX 90 FILL
-    _sdc-cap @ _sdc-store @ _sdc-load!
-    _sdc-status @ _sdc-expected @ <> IF
-        ." SDC LOAD expected/status/u/revision/first "
-        _sdc-expected @ . _sdc-status @ . _sdc-u @ .
-        _sdc-revision @ . _sdc-destination C@ . CR
-    THEN
-    _sdc-status @ _sdc-expected @ = _sdc-assert
-    _sdc-u @ 0= _sdc-assert
-    _sdc-revision @ 0= _sdc-assert
-    _sdc-destination STREAMS-DRAFT-TEXT-MAX 90 _sdc-filled? _sdc-assert
-    _sdc-private-scratch-zero? _sdc-assert ;
-
-: _sdc-encode-main  ( -- )
-    _sdc-text$ 7 _STREAMS-DRAFT-ENCODE
-    _sdc-status ! _sdc-length !
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert ;
-
-: _sdc-header-crc!  ( -- )
-    _SDR-RECORD _STREAMS-DRAFT-HEADER-CRC
-        _SDR-RECORD _SDR-H-HEADER-CRC + ! ;
-
-: _sdc-restore-main  ( -- )
-    _sdc-text$ 7 _sdc-store-a STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-private-scratch-zero? _sdc-assert
-    _sdc-store-a _sdc-artifacts-clean? _sdc-assert ;
-
-: _sdc-init  ( -- )
-    524288 A-XMEM ARENA-NEW DUP 0= _sdc-assert DROP
-    VFS-RAM-OPS _sdc-ops VFS-OPS-SIZE CMOVE
-    VFS-RAM-BINDING _sdc-binding VFS-BINDING-DESC-SIZE CMOVE
-    _sdc-ops _sdc-binding VB.OPS !
-    _sdc-binding 0 VFS-NEW ?DUP IF THROW THEN _sdc-vfs !
-
-    0 2 _sdc-vfs @ _sdc-store-invalid STREAMS-DRAFT-STORE-INIT-AT
-        SDSTORE-S-INVALID = _sdc-assert
-    S" relative.bin" _sdc-vfs @ _sdc-store-invalid
-        STREAMS-DRAFT-STORE-INIT-AT SDSTORE-S-INVALID = _sdc-assert
-    S" /streams-alpha.bin" _sdc-vfs @ _sdc-store-a
-        STREAMS-DRAFT-STORE-INIT-AT SDSTORE-S-OK = _sdc-assert
-    S" /streams-beta.bin" _sdc-vfs @ _sdc-store-b
-        STREAMS-DRAFT-STORE-INIT-AT SDSTORE-S-OK = _sdc-assert
-    _sdc-vfs @ _sdc-store-default STREAMS-DRAFT-STORE-INIT
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-store-default STREAMS-DRAFT-STORE-PATH$
-        STREAMS-DRAFT-STORE-TARGET$ COMPARE 0= _sdc-assert
-    12345 _SDSTORE-VREPL>STATUS SDSTORE-S-RECOVERY = _sdc-assert ;
-
-: _sdc-test-basic-and-isolation  ( -- )
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-ABSENT
-        _sdc-load-failure
-
-    0 0 1 _sdc-store-a STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-store-a _sdc-artifacts-clean? _sdc-assert
-    _sdc-destination STREAMS-DRAFT-TEXT-MAX 90 FILL
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-u @ 0= _sdc-assert _sdc-revision @ 1 = _sdc-assert
-    _sdc-destination STREAMS-DRAFT-TEXT-MAX 90 _sdc-filled? _sdc-assert
-    _sdc-private-scratch-zero? _sdc-assert
-
-    _sdc-restore-main
-    _sdc-other$ 4 _sdc-store-b STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-store-b _sdc-artifacts-clean? _sdc-assert
-
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 7 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-text$ COMPARE 0= _sdc-assert
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-b _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 4 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-other$ COMPARE 0= _sdc-assert
-
-    _sdc-text$ NIP 1- _sdc-store-a SDSTORE-S-CAPACITY
-        _sdc-load-failure
-    _sdc-over STREAMS-DRAFT-TEXT-MAX 1+ 65 FILL
-    _sdc-over STREAMS-DRAFT-TEXT-MAX 1+ 8 _sdc-store-a
-        STREAMS-DRAFT-STORE-SAVE SDSTORE-S-CAPACITY = _sdc-assert
-    _sdc-private-scratch-zero? _sdc-assert
-    255 _sdc-bad C!
-    _sdc-bad 1 8 _sdc-store-a STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-INVALID = _sdc-assert
-    _sdc-private-scratch-zero? _sdc-assert
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 7 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-text$ COMPARE 0= _sdc-assert
-    _sdc-stack ;
-
-: _sdc-test-wrapper-failures  ( -- )
-    \ A contained staging write failure preserves the last-good target and
-    \ removes every replacement companion before returning.
-    _VREPL-CHECK-BUFFER _VREPL-CHECK-SIZE 91 FILL
-    _sdc-fd-snapshot _sdc-fault-write-on
-    S" rejected candidate" 8 _sdc-store-a STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-IO = _sdc-assert
-    _sdc-fault-off
-    _sdc-private-scratch-zero? _sdc-assert
-    _sdc-store-a STREAMS-DRAFT-STORE.LAST-VREPL @
-        VREPL-S-IO = _sdc-assert
-    _sdc-store-a _sdc-artifacts-clean? _sdc-assert
-    _sdc-fds-stable
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 7 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-text$ COMPARE 0= _sdc-assert
-
-    \ A binding-level read THROW is contained as IO.  The destination,
-    \ descriptor cleanup state, FD free list, and scratch all return exactly
-    \ to their pre-call state.
-    _sdc-fd-snapshot _sdc-fault-read-on
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-IO
-        _sdc-load-failure
-    _SDRR-FD @ 0= _sdc-assert
-    _sdc-fds-stable
-    _sdc-fault-off
-
-    \ VFS-OPEN also returns zero when an existing target cannot acquire an
-    \ FD.  That is IO, never the ABSENT state used for a missing target.
-    _sdc-vfs @ V.FDFREE @ _sdc-saved-fdfree !
-    0 _sdc-vfs @ V.FDFREE !
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-IO
-        _sdc-load-failure
-    _sdc-saved-fdfree @ _sdc-vfs @ V.FDFREE !
-    _SDRR-FD @ 0= _sdc-assert
-
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 7 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-text$ COMPARE 0= _sdc-assert
-    _sdc-stack ;
-
-: _sdc-test-malformed-records  ( -- )
-    \ Payload CRC mismatch.
-    _sdc-encode-main
-    _SDR-RECORD STREAMS-DRAFT-HEADER-SIZE + DUP C@ 1 XOR SWAP C!
-    _SDR-RECORD _sdc-length @ _sdc-store-a _sdc-put-target
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-CORRUPT
-        _sdc-load-failure
-    _sdc-restore-main
-
-    \ Torn/truncated payload.
-    _sdc-encode-main
-    _SDR-RECORD _sdc-length @ 1- _sdc-store-a _sdc-put-target
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-CORRUPT
-        _sdc-load-failure
-    _sdc-restore-main
-
-    \ A valid common envelope with a future format is distinguishable.
-    _sdc-encode-main
-    2 _SDR-RECORD _SDR-H-FORMAT + ! _sdc-header-crc!
-    _SDR-RECORD _sdc-length @ _sdc-store-a _sdc-put-target
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-UNSUPPORTED
-        _sdc-load-failure
-    _sdc-restore-main
-
-    \ Invalid persisted UTF-8 with internally consistent CRCs.
-    S" x" 9 _STREAMS-DRAFT-ENCODE _sdc-status ! _sdc-length !
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    255 _SDR-RECORD STREAMS-DRAFT-HEADER-SIZE + C!
-    _SDR-RECORD STREAMS-DRAFT-HEADER-SIZE + 1 _STREAMS-DRAFT-TEXT-CRC
-        _SDR-RECORD _SDR-H-TEXT-CRC + !
-    _sdc-header-crc!
-    _SDR-RECORD _sdc-length @ _sdc-store-a _sdc-put-target
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-CORRUPT
-        _sdc-load-failure
-    _sdc-restore-main
-
-    \ A checksummed header still cannot declare an over-bound payload.
-    S" x" 9 _STREAMS-DRAFT-ENCODE _sdc-status ! _sdc-length !
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    STREAMS-DRAFT-TEXT-MAX 1+ _SDR-RECORD _SDR-H-TEXT-SIZE + !
-    _sdc-header-crc!
-    _SDR-RECORD STREAMS-DRAFT-HEADER-SIZE _sdc-store-a _sdc-put-target
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-a SDSTORE-S-CORRUPT
-        _sdc-load-failure
-    _sdc-restore-main
-    _sdc-stack ;
-
-: _sdc-arm-cold-rollback  ( -- )
-    _sdc-before$ 11 _sdc-store-a STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-after$ 12 _STREAMS-DRAFT-ENCODE
-        _sdc-status ! _sdc-length !
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-store-a STREAMS-DRAFT-STORE.REPLACE _VRO-R !
-    _SDR-RECORD _sdc-length @
-        _sdc-store-a STREAMS-DRAFT-STORE.REPLACE VREPL-STAGE$
-        _VREPL-CREATE-WRITE VREPL-S-OK = _sdc-assert
-    _SDR-RECORD _VRO-DATA ! _sdc-length @ _VRO-LEN !
-    -1 _VRO-ORIGINAL !
-    _VREPL-WRITE-MARKER VREPL-S-OK = _sdc-assert
-    _sdc-vfs @ VFS-SYNC 0= _sdc-assert
-    _VRO-TARGET>BACKUP 0= _sdc-assert
-    _sdc-vfs @ VFS-SYNC 0= _sdc-assert ;
-
-: _sdc-test-cold-recovery  ( -- )
-    _sdc-arm-cold-rollback
-    _sdc-store-a STREAMS-DRAFT-STORE-PATH$
-        _sdc-vfs @ VFS-RESOLVE 0= _sdc-assert
-    _sdc-store-a STREAMS-DRAFT-STORE.REPLACE VREPL-STAGE$
-        _sdc-vfs @ VFS-RESOLVE 0<> _sdc-assert
-    _sdc-store-a STREAMS-DRAFT-STORE.REPLACE VREPL-BACKUP$
-        _sdc-vfs @ VFS-RESOLVE 0<> _sdc-assert
-    _sdc-store-a STREAMS-DRAFT-STORE.REPLACE VREPL-MARKER$
-        _sdc-vfs @ VFS-RESOLVE 0<> _sdc-assert
-
-    \ Recreate only from the durable stable key: no live descriptor state.
-    S" /streams-alpha.bin" _sdc-vfs @ _sdc-store-cold
-        STREAMS-DRAFT-STORE-INIT-AT SDSTORE-S-OK = _sdc-assert
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-cold _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 11 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-before$ COMPARE 0= _sdc-assert
-    _sdc-store-cold STREAMS-DRAFT-STORE.LAST-VREPL @
-        VREPL-S-ROLLED-BACK = _sdc-assert
-    _sdc-store-cold _sdc-artifacts-clean? _sdc-assert
-
-    \ Recovery and publication under alpha never disturb beta.
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-b _sdc-load!
-    _sdc-status @ SDSTORE-S-OK = _sdc-assert
-    _sdc-revision @ 4 = _sdc-assert
-    _sdc-destination _sdc-u @ _sdc-other$ COMPARE 0= _sdc-assert
-    _sdc-store-b _sdc-artifacts-clean? _sdc-assert
-    _sdc-stack ;
-
-\ A draft store in a read-only place loads what is there and refuses to
-\ save with SDSTORE-S-READ-ONLY, leaving no file behind.
-: _sdc-test-read-only  ( -- )
-    S" /streams-ro.bin" _sdc-vfs @ _sdc-store-cold
-        STREAMS-DRAFT-STORE-INIT-AT SDSTORE-S-OK = _sdc-assert
-    -1 _sdc-store-cold STREAMS-DRAFT-STORE-READ-ONLY!
-        SDSTORE-S-OK = _sdc-assert
-    STREAMS-DRAFT-TEXT-MAX _sdc-store-cold _sdc-load!
-    _sdc-status @ SDSTORE-S-ABSENT = _sdc-assert
-    _sdc-before$ 1 _sdc-store-cold STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-READ-ONLY = _sdc-assert
-    S" /streams-ro.bin" _sdc-vfs @ VFS-RESOLVE 0= _sdc-assert
-    _sdc-store-cold _sdc-artifacts-clean? _sdc-assert
-    0 _sdc-store-cold STREAMS-DRAFT-STORE-READ-ONLY!
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-before$ 1 _sdc-store-cold STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-OK = _sdc-assert
-    _sdc-stack ;
-
-: _sdc-run  ( -- )
-    0 _sdc-fails ! 0 _sdc-checks ! DEPTH _sdc-depth !
-    _sdc-crc-contracts
-    _sdc-init _sdc-stack
-    _sdc-test-basic-and-isolation
-    _sdc-test-wrapper-failures
-    _sdc-test-malformed-records
-    _sdc-test-cold-recovery
-    _sdc-test-read-only
-    _sdc-vfs @ VFS-DESTROY
-    _sdc-stack
-    _sdc-fails @ 0= IF
-        ." STREAMS DRAFT CONTRACTS PASS " _sdc-checks @ .
-    ELSE
-        ." STREAMS DRAFT CONTRACTS FAIL " _sdc-fails @ . ." / "
-            _sdc-checks @ .
-    THEN CR ;
-
-_sdc-run
-""",
-    ready_markers=("STREAMS DRAFT CONTRACTS PASS",),
-    stable_markers=("STREAMS DRAFT CONTRACTS PASS",),
-    failure_markers=("STREAMS DRAFT CONTRACTS FAIL", "SDC ASSERT"),
-    linked=True,
-)
-
 PROFILES["streams-contracts"] = Profile(
     roots=("utils/fs/vfs.f", "tui/applets/streams/streams.f"),
     resources=(),
@@ -14736,13 +14264,10 @@ VARIABLE _stc-item-root-u
 VARIABLE _stc-item-parent-a
 VARIABLE _stc-item-parent-u
 VARIABLE _stc-list
-VARIABLE _stc-replace-a
-VARIABLE _stc-replace-u
-VARIABLE _stc-replace-revision
 VARIABLE _stc-owner-rev
 VARIABLE _stc-inst2-rev
 CREATE _stc-json 32768 ALLOT
-CREATE _stc-big _STM-DRAFT-CAP 1+ ALLOT
+CREATE _stc-big BFM-TEXT-CAP 1+ ALLOT
 CREATE _stc-literal-json 160 ALLOT
 CREATE _stc-lit-arena CARENA-SIZE ALLOT
 VARIABLE _stc-literal-a
@@ -14809,18 +14334,6 @@ CREATE _stc-ev 3 CELLS ALLOT
     ELSE
         DROP 2R> 2DROP 0
     THEN ;
-: _stc-create-args  ( text-a text-u -- )
-    1 _stc-req @ CBR.ARGS CV-MAP! _stc-ok
-    S" text" 0 _stc-req @ CBR.ARGS _stc-slot CV-STRING! _stc-ok ;
-: _stc-replace-args  ( text-a text-u expected-revision -- )
-    _stc-replace-revision ! _stc-replace-u ! _stc-replace-a !
-    3 _stc-req @ CBR.ARGS CV-MAP! _stc-ok
-    S" resource" 0 _stc-req @ CBR.ARGS _stc-slot
-        S" streams:draft:local" ROT CV-RESOURCE! _stc-ok
-    S" expected_revision" 1 _stc-req @ CBR.ARGS _stc-slot
-        _stc-replace-revision @ SWAP CV-INT!
-    S" text" 2 _stc-req @ CBR.ARGS _stc-slot
-        _stc-replace-a @ _stc-replace-u @ ROT CV-STRING! _stc-ok ;
 : _stc-json-begin  ( -- )
     JSON-BUILD-RESET _stc-json 32768 JSON-SET-OUTPUT ;
 : _stc-json-item-with  ( uri-a uri-u text-a text-u -- )
@@ -14946,10 +14459,10 @@ CREATE _stc-ev 3 CELLS ALLOT
     S" wrong authority" _stc-json-item-with
     JSON-] JSON-} JSON-OUTPUT-RESULT ;
 : _stc-json-overlong-text  ( -- addr len )
-    _stc-big _STM-DRAFT-CAP 1+ 65 FILL
+    _stc-big BFM-TEXT-CAP 1+ 65 FILL
     _stc-json-begin JSON-{ S" feed" JSON-KEY: JSON-[
     S" at://did:plc:test/app.bsky.feed.post/3testaaaaaaaa"
-    _stc-big _STM-DRAFT-CAP 1+ _stc-json-item-with
+    _stc-big BFM-TEXT-CAP 1+ _stc-json-item-with
     JSON-] JSON-} JSON-OUTPUT-RESULT ;
 : _stc-json-missing  ( -- addr len )
     _stc-json-begin JSON-{ S" cursor" S" unused" JSON-KV-ESTR JSON-}
@@ -14991,17 +14504,17 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-CAP-COUNT 0 DO
         STREAMS-CAPS I CAP-DESC * + CAP-DESC-VALID? _stc-assert
     LOOP
-    STREAMS-CAP-DRAFT-CREATE CAP.FLAGS @ CAP-F-NEEDS-TARGET AND
+    \ A post leaves the machine only through Desk's review: its operation
+    \ reaches outside, keeps the post, and has a preview; reading how a
+    \ post goes only observes.
+    STREAMS-CAP-DESTINATION-SEND CAP.FLAGS @ CAP-F-NEEDS-TARGET AND
         0<> _stc-assert
-    STREAMS-CAP-DRAFT-REPLACE CAP.FLAGS @ CAP-F-NEEDS-TARGET AND
-        0<> _stc-assert
-    STREAMS-CAP-DRAFT-CREATE CAP.EFFECTS @
-        CAP-E-MUTATE CAP-E-PERSIST OR = _stc-assert
-    STREAMS-CAP-DRAFT-REPLACE CAP.EFFECTS @
-        CAP-E-MUTATE CAP-E-PERSIST OR = _stc-assert
+    STREAMS-CAP-DESTINATION-SEND CAP.EFFECTS @
+        CAP-E-EXTERNAL CAP-E-PERSIST OR = _stc-assert
+    STREAMS-CAP-DESTINATION-SEND CAP.PREVIEW-XT @ 0<> _stc-assert
+    STREAMS-CAP-DELIVERY-READ CAP.EFFECTS @ CAP-E-OBSERVE = _stc-assert
     STREAMS-COMP-DESC CINST-NEW DUP 0= _stc-assert DROP _stc-inst !
     _stc-inst @ _STM-ACTIVATE
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-VOLATILE = _stc-assert
     CBR-NEW DUP 0= _stc-assert DROP _stc-req !
     DEPTH _stc-depth !
     _stc-rev-capture
@@ -15230,17 +14743,6 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-PROMPT @ PRM-GET-TEXT NIP 0= _stc-assert
     _stc-rev-advanced _stc-stack
 
-    ( A compact timeline reserves the draft rows before it lays out cards: )
-    ( its body keeps to the rows left and never paints through the footer. )
-    0 _STM-BLUESKY-LIST @ LST-SCROLL-SET _stc-timeline-top 0= _stc-assert
-    1 _STM-DRAFT-REV ! _STM-CARDS-SYNC
-    _STM-BLUESKY-RGN @ RGN-H 1 = _stc-assert
-    _STM-BLUESKY-LIST @ _stc-shown 1 = _stc-assert
-    _stc-timeline-top 3 = _stc-assert
-    0 _STM-DRAFT-REV ! _STM-CARDS-SYNC
-    _STM-BLUESKY-RGN @ RGN-H 4 = _stc-assert
-    _STM-BLUESKY-LIST @ _stc-shown 4 = _stc-assert
-    _stc-timeline-top 2 = _stc-assert _stc-stack
 
     \ Repeating a search that resolves to the same resource is not an owner
     \ mutation. Empty, overlong, and unmatched searches preserve selection.
@@ -15331,18 +14833,15 @@ CREATE _stc-ev 3 CELLS ALLOT
     KEY-UP _stc-key
     _STM-SELECTED @ 0= _stc-assert _stc-rev-stable
 
-    \ A viewport shorter than a card shows the selected card's first rows,
-    \ and the draft footer is reserved before the scroll top is chosen.
-    \ Neither case damages the independent timeline top.
+    \ A viewport shorter than a card shows the selected card's first rows;
+    \ a taller one shows the context down to its last card.  Neither case
+    \ damages the independent timeline top.
     7 _STM-DH ! 7 _STM-SELECTED ! _STM-CARDS-SYNC
     _STM-THREAD-LIST @ _stc-shown 2 = _stc-assert
     _stc-thread-top 9 = _stc-assert _stc-timeline-top 4 = _stc-assert
-    11 _STM-DH ! 0 _STM-DRAFT-REV ! _STM-CARDS-SYNC
+    11 _STM-DH ! _STM-CARDS-SYNC
     _STM-THREAD-LIST @ _stc-shown 6 = _stc-assert
-    1 _STM-DRAFT-REV ! _STM-CARDS-SYNC
-    _STM-THREAD-LIST @ _stc-shown 3 = _stc-assert
-    _stc-thread-top 9 = _stc-assert _stc-timeline-top 4 = _stc-assert
-    0 _STM-DRAFT-REV !
+    _stc-thread-top 6 = _stc-assert _stc-timeline-top 4 = _stc-assert
 
     \ Reading B's explicit partial context is observational: it uses
     \ capability-local root scratch and cannot re-anchor A's open UI context.
@@ -15402,146 +14901,6 @@ CREATE _stc-ev 3 CELLS ALLOT
     7 _STM-DH ! 0 _STM-SELECTED ! _STM-CARDS-SYNC
     _stc-timeline-top 0= _stc-assert _stc-stack
 
-    \ UI-created drafts are discoverable through the same target-scoped
-    \ resource observer used by agents and other applets.
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-CURRENT-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT CV-TYPE@ CV-T-NULL = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-CURRENT CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    _stc-clear _stc-stack
-    _STM-BEGIN-DRAFT
-    _STM-PROMPT @ PRM-ACTIVE? _stc-assert
-    _STM-PROMPT-MODE @ _STM-PM-DRAFT = _stc-assert
-    _STM-PROMPT @ PRM-GET-TEXT NIP 0= _stc-assert
-    S" Draft:" S" UI-created draft" _STM-PROMPT @ PRM-SHOW
-    _STM-PROMPT @ DUP PRM-HIDE _STM-PROMPT-SUBMIT
-    _STM-DRAFT-REV @ 1 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" UI-created draft" STR-STR=
-        _stc-assert
-    _stc-rev-advanced _stc-stack
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-CURRENT-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT S" streams:draft:local" _stc-resource= _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-CURRENT CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    _stc-clear _stc-stack
-
-    \ Canceling an edit wipes prompt storage without changing the draft.
-    _STM-BEGIN-DRAFT
-    _STM-PROMPT @ PRM-GET-TEXT S" UI-created draft" STR-STR= _stc-assert
-    S" Draft:" S" must not commit" _STM-PROMPT @ PRM-SHOW
-    _STM-PROMPT @ DUP PRM-HIDE _STM-PROMPT-CANCEL
-    _STM-DRAFT-REV @ 1 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" UI-created draft" STR-STR=
-        _stc-assert
-    _STM-PROMPT-MODE @ _STM-PM-NONE = _stc-assert
-    _STM-PROMPT @ PRM-GET-TEXT NIP 0= _stc-assert
-    _stc-rev-stable _stc-stack
-
-    \ Reset only the test-owned state so command capability cases can begin
-    \ from their documented no-draft precondition.
-    0 _STM-DRAFT-U ! 0 _STM-DRAFT-REV !
-    _STM-DRAFT-BUF _STM-DRAFT-CAP 0 FILL
-
-    S" A bounded local draft" _stc-create-args
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-CREATE-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-CREATE CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    S" resource" _stc-result-field S" streams:draft:local"
-        _stc-resource= _stc-assert
-    S" revision" _stc-result-field DUP CV-TYPE@ CV-T-INT = _stc-assert
-        CV-DATA@ 1 = _stc-assert
-    S" text" _stc-result-field S" A bounded local draft"
-        _stc-string= _stc-assert
-    _stc-clear _stc-rev-stable _stc-stack
-
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-CURRENT-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT S" streams:draft:local" _stc-resource= _stc-assert
-    _stc-clear _stc-stack
-
-    S" duplicate draft" _stc-create-args
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-CREATE-H
-        CBUS-S-BUSY = _stc-assert
-    _STM-DRAFT-REV @ 1 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" A bounded local draft" STR-STR=
-        _stc-assert
-    _stc-clear _stc-stack
-
-    S" streams:draft:local" _stc-req @ CBR.ARGS CV-RESOURCE! _stc-ok
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-READ-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-READ CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    S" text" _stc-result-field S" A bounded local draft"
-        _stc-string= _stc-assert
-    _stc-clear _stc-stack
-
-    S" streams:draft:local" _stc-req @ CBR.ARGS CV-RESOURCE! _stc-ok
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-VALIDATE-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-VALIDATE CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    S" local_valid" _stc-result-field DUP CV-TYPE@ CV-T-BOOL = _stc-assert
-        CV-DATA@ _stc-assert
-    S" publishability" _stc-result-field S" unchecked"
-        _stc-string= _stc-assert
-    S" external_effect" _stc-result-field S" none"
-        _stc-string= _stc-assert
-    S" problem" _stc-result-field CV-TYPE@ CV-T-NULL = _stc-assert
-    _stc-clear _stc-stack
-
-    S" stale replacement" 0 _stc-replace-args
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-REPLACE-H
-        CBUS-S-STALE-REVISION = _stc-assert
-    _STM-DRAFT-REV @ 1 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" A bounded local draft" STR-STR=
-        _stc-assert
-    _stc-clear _stc-stack
-
-    S" A replacement draft" 1 _stc-replace-args
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-REPLACE-H CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-REPLACE CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    _STM-DRAFT-REV @ 2 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" A replacement draft" STR-STR=
-        _stc-assert
-    _stc-clear _stc-rev-stable _stc-stack
-
-    \ Bounds and UTF-8 rejection leave the successful revision untouched.
-    _stc-big _STM-DRAFT-CAP 1+ 65 FILL
-    _stc-big _STM-DRAFT-CAP 1+ 2 _stc-replace-args
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-REPLACE-H
-        CBUS-S-INVALID = _stc-assert
-    _stc-clear _stc-stack
-    255 _stc-big C!
-    _stc-big 1 2 _stc-replace-args
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-REPLACE-H
-        CBUS-S-INVALID = _stc-assert
-    _stc-clear _stc-stack
-    _STM-DRAFT-REV @ 2 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" A replacement draft" STR-STR=
-        _stc-assert
-
-    \ The UI editor starts from the current draft, commits through the same
-    \ bounded revision path, and permits an explicit empty local draft.
-    _STM-BEGIN-DRAFT
-    _STM-PROMPT @ PRM-GET-TEXT S" A replacement draft" STR-STR=
-        _stc-assert
-    S" Draft:" S" Edited through prompt" _STM-PROMPT @ PRM-SHOW
-    _STM-PROMPT @ DUP PRM-HIDE _STM-PROMPT-SUBMIT
-    _STM-DRAFT-REV @ 3 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" Edited through prompt" STR-STR=
-        _stc-assert
-    _stc-rev-advanced
-    _STM-BEGIN-DRAFT
-    S" Draft:" 0 0 _STM-PROMPT @ PRM-SHOW
-    _STM-PROMPT @ DUP PRM-HIDE _STM-PROMPT-SUBMIT
-    _STM-DRAFT-REV @ 4 = _stc-assert _STM-DRAFT-U @ 0= _stc-assert
-    _stc-rev-advanced _stc-stack
-
-    S" streams:draft:local" _stc-req @ CBR.ARGS CV-RESOURCE! _stc-ok
-    _stc-req @ _stc-inst @ _STM-CAP-DRAFT-VALIDATE-H CBUS-S-OK = _stc-assert
-    S" local_valid" _stc-result-field DUP CV-TYPE@ CV-T-BOOL = _stc-assert
-        CV-DATA@ 0= _stc-assert
-    S" problem" _stc-result-field S" draft is empty" _stc-string= _stc-assert
-    _stc-clear _stc-stack
 
     \ A live prompt blocks applet closure; canceling it preserves owner state.
     _STM-BEGIN-SEARCH
@@ -15596,34 +14955,9 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-req @ CBR.RESULT CV-TYPE@ CV-T-NULL = _stc-assert
     _stc-clear _stc-rev-stable _stc-stack
 
-    \ A successful bus mutation advances the component revision exactly once
-    \ in addition to the draft's own revision, and reports that owner commit.
-    S" Bus-owned draft" 4 _stc-replace-args
-    _stc-owner-rev @ _stc-req @ CBR.EXPECT-REV !
-    STREAMS-CAP-DRAFT-REPLACE _stc-inst @ _stc-dispatch
-    _stc-req @ CBR.STATUS @ CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-REPLACE CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    _STM-DRAFT-REV @ 5 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" Bus-owned draft" STR-STR=
-        _stc-assert
-    _stc-rev-advanced
-    _stc-req @ CBR.ACTUAL-REV @ _stc-owner-rev @ = _stc-assert
-    _stc-clear _stc-stack
 
-    \ Owner-level optimistic concurrency is checked before the otherwise
-    \ valid draft replacement can reach its handler.
-    S" Must stay stale" 5 _stc-replace-args
-    _stc-owner-rev @ 1- _stc-req @ CBR.EXPECT-REV !
-    STREAMS-CAP-DRAFT-REPLACE _stc-inst @ _stc-dispatch
-    _stc-req @ CBR.STATUS @ CBUS-S-STALE-REVISION = _stc-assert
-    _STM-DRAFT-REV @ 5 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" Bus-owned draft" STR-STR=
-        _stc-assert
-    _stc-clear _stc-rev-stable _stc-stack
-
-    \ A second registered instance owns a disjoint feed, selection, draft,
-    \ and component revision even though both share the static descriptors.
+    \ A second registered instance owns a disjoint feed, selection and
+    \ component revision even though both share the static descriptors.
     STREAMS-COMP-DESC CINST-NEW DUP 0= _stc-assert DROP _stc-inst2 !
     _stc-inst2 @ _stc-reg @ CREG-INST+ 0= _stc-assert
     _stc-inst2 @ CINST.REVISION @ 1 = _stc-assert
@@ -15635,13 +14969,9 @@ CREATE _stc-ev 3 CELLS ALLOT
     _STM-BLUESKY-LIST @ 0<> _stc-assert
     _STM-ITEM-COUNT 1 = _stc-assert
     0 _STM-ITEM BFM.ITEM.HANDLE S" test.invalid" STR-STR= _stc-assert
-    _STM-DRAFT-REV @ 0= _stc-assert
     _stc-inst @ _STM-ACTIVATE
     _STM-ITEM-COUNT 2 = _stc-assert
     0 _STM-ITEM BFM.ITEM.HANDLE S" mira.test" STR-STR= _stc-assert
-    _STM-DRAFT-REV @ 5 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" Bus-owned draft" STR-STR=
-        _stc-assert
     _stc-stack
 
     \ Context anchors and scroll tops are instance state, not shared scratch.
@@ -15673,8 +15003,8 @@ CREATE _stc-ev 3 CELLS ALLOT
     _stc-thread-top 0= _stc-assert
     _stc-inst @ _STM-ACTIVATE 7 _STM-DH ! _stc-stack
 
-    \ Bus target resolution observes the second page, then mutates only its
-    \ draft. The first instance's model and revision remain byte-independent.
+    \ Bus target resolution observes the second page; the first instance's
+    \ model and revision remain byte-independent.
     _stc-inst2 @ CINST.REVISION @ _stc-inst2-rev !
     0 _stc-req @ CBR.EXPECT-REV !
     _stc-req @ CBR.ARGS CV-NULL!
@@ -15684,25 +15014,8 @@ CREATE _stc-ev 3 CELLS ALLOT
         CS-VALIDATE-DEEP _stc-ok
     S" items" _stc-result-field CV-LEN@ 1 = _stc-assert
     _stc-inst2 @ CINST.REVISION @ _stc-inst2-rev @ = _stc-assert
-    _stc-clear _stc-stack
-    S" Second instance draft" _stc-create-args
-    _stc-inst2-rev @ _stc-req @ CBR.EXPECT-REV !
-    STREAMS-CAP-DRAFT-CREATE _stc-inst2 @ _stc-dispatch
-    _stc-req @ CBR.STATUS @ CBUS-S-OK = _stc-assert
-    _stc-req @ CBR.RESULT STREAMS-CAP-DRAFT-CREATE CAP.OUT-SCHEMA @
-        CS-VALIDATE-DEEP _stc-ok
-    _stc-inst2 @ CINST.REVISION @ _stc-inst2-rev @ 1+ = _stc-assert
-    _stc-req @ CBR.ACTUAL-REV @ _stc-inst2 @ CINST.REVISION @ =
-        _stc-assert
-    _stc-inst2 @ _STM-ACTIVATE
-    _STM-DRAFT-REV @ 1 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" Second instance draft" STR-STR=
-        _stc-assert
     _stc-clear
     _stc-inst @ _STM-ACTIVATE
-    _STM-DRAFT-REV @ 5 = _stc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ S" Bus-owned draft" STR-STR=
-        _stc-assert
     _stc-rev-stable _stc-stack
 
     _STM-PROMPT @ DUP PRM-WIPE PRM-FREE
@@ -15738,6 +15051,9 @@ _stc-run
     stable_markers=("STREAMS CONTRACTS PASS",),
     failure_markers=("STREAMS CONTRACTS FAIL",),
     linked=True,
+    # As the standalone profile's: Streams' linked closure, with the AT
+    # protocol's TLS transport it posts over, outgrows 4 MiB.
+    total_sectors=16384,
     initial_files=(("testing/streams/timeline.json", STREAMS_TIMELINE_FIXTURE),),
 )
 
@@ -18051,310 +17367,6 @@ _slp-run
     ),
     linked=True,
     requires_network=True,
-)
-
-PROFILES["streams-persistence-contracts"] = Profile(
-    roots=("utils/fs/vfs.f", "tui/applets/streams/streams.f"),
-    resources=(),
-    autoexec=r"""\ autoexec.f - Streams lifecycle persistence contracts
-ENTER-USERLAND
-." [akashic] loading Streams persistence contracts" CR
-REQUIRE utils/fs/vfs.f
-REQUIRE tui/applets/streams/streams.f
-""" + TEST_ROOT_PLACE + r"""
-VARIABLE _spc-fails
-VARIABLE _spc-checks
-VARIABLE _spc-depth
-VARIABLE _spc-prior-places
-VARIABLE _spc-vfs
-VARIABLE _spc-old-write-xt
-VARIABLE _spc-fd
-VARIABLE _spc-store
-VARIABLE _spc-data-a
-VARIABLE _spc-data-u
-VARIABLE _spc-path-a
-VARIABLE _spc-path-u
-VARIABLE _spc-load-u
-VARIABLE _spc-load-rev
-VARIABLE _spc-load-status
-VARIABLE _spc-record-u
-VARIABLE _spc-record-status
-VARIABLE _spc-owner-rev
-VARIABLE _spc-replace-a
-VARIABLE _spc-replace-u
-VARIABLE _spc-replace-rev
-VARIABLE _spc-req
-VARIABLE _spc-inst1
-VARIABLE _spc-inst2
-VARIABLE _spc-inst3
-VARIABLE _spc-inst4
-VARIABLE _spc-inst5
-VARIABLE _spc-inst6
-VARIABLE _spc-inst7
-
-CREATE _spc-ops VFS-OPS-SIZE ALLOT
-CREATE _spc-binding VFS-BINDING-DESC-SIZE ALLOT
-CREATE _spc-load-buffer STREAMS-DRAFT-TEXT-MAX ALLOT
-
-: _spc-assert  ( flag -- )
-    1 _spc-checks +! 0= IF
-        1 _spc-fails +! ." SPC ASSERT " _spc-checks @ . CR
-    THEN ;
-
-: _spc-stack  ( -- ) DEPTH _spc-depth @ = _spc-assert ;
-: _spc-first$  ( -- a u ) S" persisted ☂ café" ;
-: _spc-second$  ( -- a u ) S" UI saved ☂ exactly" ;
-
-: _spc-ok  ( ior -- ) 0= _spc-assert ;
-: _spc-slot  ( key-a key-u index map -- child )
-    CV-MAP-SLOT! DUP 0= _spc-assert DROP ;
-
-: _spc-clear-request  ( -- )
-    _spc-req @ CBR.ARGS CV-FREE
-    _spc-req @ CBR.RESULT CV-FREE ;
-
-: _spc-create-args  ( text-a text-u -- )
-    1 _spc-req @ CBR.ARGS CV-MAP! _spc-ok
-    S" text" 0 _spc-req @ CBR.ARGS _spc-slot CV-STRING! _spc-ok ;
-
-: _spc-replace-args  ( text-a text-u expected-revision -- )
-    _spc-replace-rev ! _spc-replace-u ! _spc-replace-a !
-    3 _spc-req @ CBR.ARGS CV-MAP! _spc-ok
-    S" resource" 0 _spc-req @ CBR.ARGS _spc-slot
-        S" streams:draft:local" ROT CV-RESOURCE! _spc-ok
-    S" expected_revision" 1 _spc-req @ CBR.ARGS _spc-slot
-        _spc-replace-rev @ SWAP CV-INT!
-    S" text" 2 _spc-req @ CBR.ARGS _spc-slot
-        _spc-replace-a @ _spc-replace-u @ ROT CV-STRING! _spc-ok ;
-
-: _spc-result-sentinel?  ( -- flag )
-    _spc-req @ CBR.RESULT DUP CV-TYPE@ CV-T-STRING <> IF
-        DROP 0 EXIT
-    THEN
-    DUP CV-DATA@ SWAP CV-LEN@ S" result sentinel" STR-STR= ;
-
-: _spc-normal-init  ( instance -- )
-    DUP CINST.REVISION @ _spc-owner-rev !
-    DUP STREAMS-INIT-CB
-    CINST.REVISION @ _spc-owner-rev @ = _spc-assert ;
-
-: _spc-load!  ( store -- )
-    _spc-store !
-    _spc-load-buffer STREAMS-DRAFT-TEXT-MAX _spc-store @
-        STREAMS-DRAFT-STORE-LOAD
-    _spc-load-status ! _spc-load-rev ! _spc-load-u ! ;
-
-: _spc-artifacts-clean?  ( store -- flag )
-    _spc-store !
-    _spc-store @ STREAMS-DRAFT-STORE.REPLACE VREPL-STAGE$
-        _spc-vfs @ VFS-RESOLVE 0=
-    _spc-store @ STREAMS-DRAFT-STORE.REPLACE VREPL-BACKUP$
-        _spc-vfs @ VFS-RESOLVE 0= AND
-    _spc-store @ STREAMS-DRAFT-STORE.REPLACE VREPL-MARKER$
-        _spc-vfs @ VFS-RESOLVE 0= AND ;
-
-: _spc-put  ( data-a data-u path-a path-u -- )
-    _spc-path-u ! _spc-path-a ! _spc-data-u ! _spc-data-a !
-    _spc-path-a @ _spc-path-u @ _spc-vfs @ VFS-RESOLVE IF
-        _spc-path-a @ _spc-path-u @ _spc-vfs @ VFS-RM 0= _spc-assert
-    THEN
-    _spc-path-a @ _spc-path-u @ _spc-vfs @ VFS-CREATE
-    DUP 0<> _spc-assert DUP 0= IF DROP EXIT THEN DROP
-    _spc-path-a @ _spc-path-u @ _spc-vfs @ VFS-OPEN DUP _spc-fd !
-        0<> _spc-assert
-    _spc-fd @ 0= IF EXIT THEN
-    _spc-data-a @ _spc-data-u @ _spc-fd @ VFS-WRITE-EXACT
-        0= _spc-assert
-    _spc-fd @ VFS-CLOSE
-    _spc-vfs @ VFS-SYNC 0= _spc-assert ;
-
-: _spc-zero-write  ( buf len offset inode vfs -- actual ior )
-    2DROP 2DROP DROP 0 0 ;
-
-: _spc-fault-on  ( -- )
-    _spc-ops VFS-OP-WRITE CELLS +
-    DUP @ _spc-old-write-xt !
-    ['] _spc-zero-write SWAP ! ;
-
-: _spc-fault-off  ( -- )
-    _spc-old-write-xt @ _spc-ops VFS-OP-WRITE CELLS + ! ;
-
-: _spc-arm-rollback  ( -- )
-    S" interrupted candidate" 3 _STREAMS-DRAFT-ENCODE
-        _spc-record-status ! _spc-record-u !
-    _spc-record-status @ SDSTORE-S-OK = _spc-assert
-    _STM-DRAFT-STORE STREAMS-DRAFT-STORE.REPLACE _VRO-R !
-    _SDR-RECORD _spc-record-u @
-        _STM-DRAFT-STORE STREAMS-DRAFT-STORE.REPLACE VREPL-STAGE$
-        _VREPL-CREATE-WRITE VREPL-S-OK = _spc-assert
-    _SDR-RECORD _VRO-DATA ! _spc-record-u @ _VRO-LEN !
-    -1 _VRO-ORIGINAL !
-    _VREPL-WRITE-MARKER VREPL-S-OK = _spc-assert
-    _spc-vfs @ VFS-SYNC 0= _spc-assert
-    _VRO-TARGET>BACKUP 0= _spc-assert
-    _spc-vfs @ VFS-SYNC 0= _spc-assert ;
-
-: _spc-install-corrupt  ( -- )
-    _spc-first$ 9 _STREAMS-DRAFT-ENCODE
-        _spc-record-status ! _spc-record-u !
-    _spc-record-status @ SDSTORE-S-OK = _spc-assert
-    _SDR-RECORD DUP C@ 1 XOR SWAP C!
-    _SDR-RECORD _spc-record-u @ _STM-DRAFT-STORE
-        STREAMS-DRAFT-STORE-PATH$ _spc-put ;
-
-: _spc-install-unsupported  ( -- )
-    _spc-first$ 10 _STREAMS-DRAFT-ENCODE
-        _spc-record-status ! _spc-record-u !
-    _spc-record-status @ SDSTORE-S-OK = _spc-assert
-    2 _SDR-RECORD _SDR-H-FORMAT + !
-    _SDR-RECORD _STREAMS-DRAFT-HEADER-CRC
-        _SDR-RECORD _SDR-H-HEADER-CRC + !
-    _SDR-RECORD _spc-record-u @ _STM-DRAFT-STORE
-        STREAMS-DRAFT-STORE-PATH$ _spc-put ;
-
-: _spc-run  ( -- )
-    0 _spc-fails ! 0 _spc-checks ! DEPTH _spc-depth !
-    524288 A-XMEM ARENA-NEW DUP 0= _spc-assert DROP
-    VFS-RAM-OPS _spc-ops VFS-OPS-SIZE CMOVE
-    VFS-RAM-BINDING _spc-binding VFS-BINDING-DESC-SIZE CMOVE
-    _spc-ops _spc-binding VB.OPS !
-    _spc-binding 0 VFS-NEW ?DUP IF THROW THEN _spc-vfs !
-    _spc-vfs @ S" spc" _t-default-home _spc-prior-places !
-    _STREAMS-COMP-SETUP
-    CBR-NEW DUP 0= _spc-assert DROP _spc-req !
-
-    \ A direct instance remains volatile until the normal app lifecycle runs.
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst1 !
-    _spc-inst1 @ _STM-ACTIVATE
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-VOLATILE = _spc-assert
-    _spc-inst1 @ _spc-normal-init
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-READY = _spc-assert
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-ABSENT = _spc-assert
-    _STM-DRAFT-U @ 0= _spc-assert _STM-DRAFT-REV @ 0= _spc-assert
-    _spc-inst1 @ CINST.REVISION @ 1 = _spc-assert
-
-    \ Capability creation writes the durable singleton before memory commit.
-    _spc-first$ _spc-create-args
-    _spc-req @ _spc-inst1 @ _STM-CAP-DRAFT-CREATE-H
-        CBUS-S-OK = _spc-assert
-    _STM-DRAFT-REV @ 1 = _spc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ _spc-first$ STR-STR= _spc-assert
-    _spc-req @ CBR.RESULT _STM-DRAFT-SCHEMA
-        CS-VALIDATE-DEEP 0= _spc-assert
-    _STM-DRAFT-STORE _spc-artifacts-clean? _spc-assert
-    _spc-clear-request _spc-stack
-
-    \ A cold normal init restores exact UTF-8 and revision without touching
-    \ the component owner's optimistic-concurrency revision.
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst2 !
-    _spc-inst2 @ _spc-normal-init
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-READY = _spc-assert
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-OK = _spc-assert
-    _STM-DRAFT-REV @ 1 = _spc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ _spc-first$ STR-STR= _spc-assert
-    _spc-inst2 @ CINST.REVISION @ 1 = _spc-assert
-
-    \ The UI owner path and capability path converge on the same store.
-    _spc-second$ _STM-DRAFT-OWNER! _spc-assert
-    _STM-DRAFT-REV @ 2 = _spc-assert
-    _spc-inst2 @ CINST.REVISION @ 2 = _spc-assert
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst3 !
-    _spc-inst3 @ _spc-normal-init
-    _STM-DRAFT-REV @ 2 = _spc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ _spc-second$ STR-STR= _spc-assert
-    _spc-inst3 @ CINST.REVISION @ 1 = _spc-assert
-
-    \ Activation resolves a replacement interrupted after target backup and
-    \ then restores the previous complete record.
-    _spc-arm-rollback
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst4 !
-    _spc-inst4 @ _spc-normal-init
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-READY = _spc-assert
-    _STM-DRAFT-STORE STREAMS-DRAFT-STORE.LAST-VREPL @
-        VREPL-S-ROLLED-BACK = _spc-assert
-    _STM-DRAFT-REV @ 2 = _spc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ _spc-second$ STR-STR= _spc-assert
-    _STM-DRAFT-STORE _spc-artifacts-clean? _spc-assert
-
-    \ A contained persistence failure preserves the prior draft, caller
-    \ result, and owner revision, then blocks further uncertain overwrites.
-    S" rejected replacement" 2 _spc-replace-args
-    S" result sentinel" _spc-req @ CBR.RESULT CV-STRING! _spc-ok
-    _spc-inst4 @ CINST.REVISION @ _spc-owner-rev !
-    _spc-fault-on
-    _spc-req @ _spc-inst4 @ _STM-CAP-DRAFT-REPLACE-H
-        CBUS-S-FAILED = _spc-assert
-    _spc-fault-off
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = _spc-assert
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-IO = _spc-assert
-    _STM-DRAFT-REV @ 2 = _spc-assert
-    _STM-DRAFT-BUF _STM-DRAFT-U @ _spc-second$ STR-STR= _spc-assert
-    _spc-result-sentinel? _spc-assert
-    _spc-inst4 @ CINST.REVISION @ _spc-owner-rev @ = _spc-assert
-    _STM-DRAFT-RESULT-CANDIDATE CV-TYPE@ CV-T-NULL = _spc-assert
-    _STM-DRAFT-STORE _spc-load!
-    _spc-load-status @ SDSTORE-S-OK = _spc-assert
-    _spc-load-rev @ 2 = _spc-assert
-    _spc-load-buffer _spc-load-u @ _spc-second$ STR-STR= _spc-assert
-    _STM-DRAFT-STORE _spc-artifacts-clean? _spc-assert
-    S" blocked edit" _STM-DRAFT-OWNER! 0= _spc-assert
-    _STM-DRAFT-REV @ 2 = _spc-assert
-    _spc-inst4 @ CINST.REVISION @ _spc-owner-rev @ = _spc-assert
-    _spc-clear-request _spc-stack
-
-    \ Corrupt, future-format, and recovery-uncertain activation states are
-    \ distinguished and refuse mutation rather than replacing evidence.
-    _spc-install-corrupt
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst5 !
-    _spc-inst5 @ _spc-normal-init
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = _spc-assert
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-CORRUPT = _spc-assert
-    _STM-DRAFT-REV @ 0= _spc-assert
-    S" must not overwrite corrupt" _STM-DRAFT-OWNER! 0= _spc-assert
-    _spc-inst5 @ CINST.REVISION @ 1 = _spc-assert
-
-    _spc-install-unsupported
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst6 !
-    _spc-inst6 @ _spc-normal-init
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = _spc-assert
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-UNSUPPORTED = _spc-assert
-    S" must not replace future data" _STM-DRAFT-OWNER! 0= _spc-assert
-    _spc-inst6 @ CINST.REVISION @ 1 = _spc-assert
-
-    _spc-first$ 11 _STM-DRAFT-STORE STREAMS-DRAFT-STORE-SAVE
-        SDSTORE-S-OK = _spc-assert
-    S" bad" _STM-DRAFT-STORE STREAMS-DRAFT-STORE.REPLACE VREPL-MARKER$
-        _spc-put
-    STREAMS-COMP-DESC CINST-NEW DUP 0= _spc-assert DROP _spc-inst7 !
-    _spc-inst7 @ _spc-normal-init
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = _spc-assert
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-RECOVERY = _spc-assert
-    S" must not overwrite uncertain recovery" _STM-DRAFT-OWNER!
-        0= _spc-assert
-    _spc-inst7 @ CINST.REVISION @ 1 = _spc-assert
-    _spc-stack
-
-    _spc-req @ CBR-FREE
-    _spc-inst1 @ CINST-FREE _spc-inst2 @ CINST-FREE
-    _spc-inst3 @ CINST-FREE _spc-inst4 @ CINST-FREE
-    _spc-inst5 @ CINST-FREE _spc-inst6 @ CINST-FREE
-    _spc-inst7 @ CINST-FREE
-    _spc-prior-places @ S" spc" _t-default-restore
-    _spc-vfs @ VFS-DESTROY
-    _spc-stack
-    _spc-fails @ 0= IF
-        ." STREAMS PERSISTENCE CONTRACTS PASS " _spc-checks @ .
-    ELSE
-        ." STREAMS PERSISTENCE CONTRACTS FAIL " _spc-fails @ . ." / "
-            _spc-checks @ .
-    THEN CR ;
-
-_spc-run
-""",
-    ready_markers=("STREAMS PERSISTENCE CONTRACTS PASS",),
-    stable_markers=("STREAMS PERSISTENCE CONTRACTS PASS",),
-    failure_markers=("STREAMS PERSISTENCE CONTRACTS FAIL", "SPC ASSERT"),
-    linked=True,
 )
 
 PROFILES["audio-contracts"] = Profile(
@@ -21778,7 +20790,7 @@ THEN
     # Desk without the Agent shows no status field: the image holds no
     # Agent, so its resident does not run.
     ready_markers=("Streams",),
-    stable_markers=("STREAMS", "Desk ☂ café"),
+    stable_markers=("STREAMS", "This Practice binds no drafts collection."),
     linked=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
@@ -28476,8 +27488,6 @@ def smoke(
             )
 
         def run_streams_persistence_journey() -> None:
-            draft_text = "Desk ☂ café"
-            draft_bytes = draft_text.encode("utf-8")
             source_url = "https://example.test/desk-feed.json"
             source_bytes = source_url.encode("ascii")
             source_label = "example.test"
@@ -28503,9 +27513,9 @@ def smoke(
                     return None
                 return b"".join(parts.values())
 
-            # The production Desk profile has neither an injected timeline nor
-            # a preseeded draft. Streams is discoverable but consumes no
-            # startup slot until the user selects it from the launcher.
+            # The production Desk profile has no injected timeline. Streams
+            # is discoverable but consumes no startup slot until the user
+            # selects it from the launcher.
             initial = session.snapshot().text()
             if ":Streams" in initial or "STREAMS" in initial:
                 journey_errors.append(
@@ -28513,7 +27523,7 @@ def smoke(
                 )
                 return
             live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            for name in ("streams-draft.bin", *store_files):
+            for name in store_files:
                 try:
                     live_fs.read_file(name)
                 except FileNotFoundError:
@@ -28546,20 +27556,9 @@ def smoke(
                 "Desk Streams did not open on an empty Timeline",
             ):
                 return
-            empty_streams = session.snapshot().text()
-            if "Draft r" in empty_streams or "Injected fixtures" in empty_streams:
+            if "Injected fixtures" in session.snapshot().text():
                 journey_errors.append(
-                    "Desk Streams exposed fixture or draft state before user input"
-                )
-                return
-            live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                live_fs.read_file("streams-draft.bin")
-            except FileNotFoundError:
-                pass
-            else:
-                journey_errors.append(
-                    "an absent Streams draft was materialized merely by opening it"
+                    "Desk Streams exposed fixture state before user input"
                 )
                 return
             if store_bytes() is None:
@@ -28626,45 +27625,27 @@ def smoke(
             ):
                 return
 
+            # A post's draft is a document of the Practice's drafts
+            # collection, which this Practice, of Streams alone, does not
+            # bind: New post says so and makes nothing, and the Drafts view
+            # shows why it lists none.
             session.send_key("ctrl+n")
             if not wait_screen(
-                "Draft:", "Desk Streams did not open its draft editor"
+                "New post needs a drafts collection in this Practice",
+                "Desk Streams did not say why New post cannot start",
             ):
                 return
-            session.send_text(draft_text)
-            session.send_key("enter")
+            session.send_key("d")
             if not wait_screen(
-                "Draft saved locally; nothing was published",
-                "Desk Streams did not report the local-only durable save",
-                step_budget=600_000_000,
-                wall_timeout=20.0,
+                "This Practice binds no drafts collection.",
+                "Desk Streams did not open its Drafts view",
             ):
                 return
-            # The draft is a Bluesky post's: its view shows it.
-            session.send_key("b")
+            session.send_key("esc")
             if not wait_screen(
-                draft_text,
-                "Desk Streams did not render the exact Unicode draft",
+                "No items yet",
+                "Desk Streams did not return from Drafts to the Timeline",
             ):
-                return
-
-            live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                saved_record = live_fs.read_file("streams-draft.bin")
-            except FileNotFoundError:
-                journey_errors.append(
-                    "Desk Streams did not create its durable draft record"
-                )
-                return
-            if (
-                len(saved_record) != 64 + len(draft_bytes)
-                or saved_record[:8] != b"AKSDR001"
-                or int.from_bytes(saved_record[24:32], "little") != 1
-                or saved_record[64:] != draft_bytes
-            ):
-                journey_errors.append(
-                    "Desk Streams persisted a noncanonical or inexact draft record"
-                )
                 return
 
             session.send_key("alt+w")
@@ -28700,31 +27681,6 @@ def smoke(
                 wall_timeout=20.0,
             ):
                 return
-            session.send_key("b")
-            if not wait_screen(
-                draft_text,
-                "relaunched Desk Streams did not recover the exact Unicode draft",
-            ):
-                return
-            recovered = session.snapshot().text()
-            if "Draft r1" not in recovered or "No feed is loaded" not in recovered:
-                journey_errors.append(
-                    "relaunched Desk Streams lost its revision or empty-feed state"
-                )
-
-            live_fs = MP64FS(bytearray(session.system.storage._image_data))
-            try:
-                recovered_record = live_fs.read_file("streams-draft.bin")
-            except FileNotFoundError:
-                journey_errors.append(
-                    "relaunch removed the durable Streams draft record"
-                )
-                return
-            if recovered_record != saved_record:
-                journey_errors.append(
-                    "Streams activation rewrote the recovered draft record"
-                )
-
             session.send_key("ctrl+s")
             if not wait_screen(
                 source_url,
@@ -28761,10 +27717,10 @@ def smoke(
                 "Desk Streams did not return to an empty Timeline",
             ):
                 return
-            session.send_key("b")
+            session.send_key("d")
             wait_screen(
-                draft_text,
-                "Desk Streams did not preserve its draft after source removal",
+                "This Practice binds no drafts collection.",
+                "relaunched Desk Streams did not open its Drafts view",
             )
 
         def run_streams_vertical_journey() -> None:

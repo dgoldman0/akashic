@@ -12,10 +12,17 @@
 \ (streams-online.f); the ordinary entry lends none, so its sources show
 \ what they last held and do not refresh.
 \
-\ The public Bluesky author page, its local context and search, and the
-\ local draft keep their own views until Bluesky authors become sources.
-\ Streams starts network work only when its user asks or set a source to
-\ refresh as Streams opens, and never from an Observe surface.
+\ The public Bluesky author page, its local context and search keep
+\ their own views until Bluesky authors become sources.  Streams starts
+\ network work only when its user asks or set a source to refresh as
+\ Streams opens, and never from an Observe surface.
+\
+\ Posts go out from Pad.  Pad asks for resource.send with the destination,
+\ an exact version of a document and its text; Desk reviews it with the
+\ person; and on Send Streams' Bluesky destination (post-destination.f)
+\ admits it into the outbox of the sources' store and carries it out as
+\ the account Desk lends.  Streams then asks Library to record the
+\ delivery on the document.
 \ =====================================================================
 
 PROVIDED akashic-tui-streams
@@ -42,14 +49,19 @@ REQUIRE ../../../interop/endpoint.f
 REQUIRE ../../../interop/place-resource.f
 REQUIRE ../../../utils/fs/place-folder.f
 REQUIRE ../../../interop/resource.f
+REQUIRE ../../../interop/qualified-locator.f
+REQUIRE ../../../interop/exact-version.f
+REQUIRE ../../../interop/intent.f
+REQUIRE ../../../atproto/handle.f
+REQUIRE ../../../utils/record-table.f
 REQUIRE ../../../interop/schema-common.f
 REQUIRE ../../../net/external-io.f
 REQUIRE ../../../math/random.f
 REQUIRE ../../../math/sha3.f
 REQUIRE ../../../utils/datetime.f
 REQUIRE public-provider.f
-REQUIRE draft-store.f
 REQUIRE feed-sources.f
+REQUIRE post-destination.f
 REQUIRE ../../../atproto/account-service.f
 REQUIRE site-route.f
 
@@ -64,7 +76,6 @@ REQUIRE site-route.f
 [THEN]
 CONSTANT _STM-BURROW-BUILD?
 
-BFM-TEXT-CAP CONSTANT _STM-DRAFT-CAP
 BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 96 CONSTANT _STM-QUERY-CAP
 
@@ -92,25 +103,18 @@ BFM-TEXT-CAP CONSTANT _STM-PROMPT-CAP
 
 0 CONSTANT _STM-PM-NONE
 1 CONSTANT _STM-PM-SEARCH
-2 CONSTANT _STM-PM-DRAFT
-3 CONSTANT _STM-PM-ACTOR
-4 CONSTANT _STM-PM-SOURCE-URL
-5 CONSTANT _STM-PM-SOURCE-LABEL
+2 CONSTANT _STM-PM-ACTOR
+3 CONSTANT _STM-PM-SOURCE-URL
+4 CONSTANT _STM-PM-SOURCE-LABEL
 
 \ The views: the Bluesky page and a post's context, the Timeline of the
-\ sources' events, the sources, and the Burrows.
+\ sources' events, the sources, the Burrows, and the drafts not posted.
 0 CONSTANT _STM-V-BLUESKY
 1 CONSTANT _STM-V-THREAD
 2 CONSTANT _STM-V-TIMELINE
 3 CONSTANT _STM-V-SOURCES
 4 CONSTANT _STM-V-BURROW
-
-\ A zero-filled CINST is deliberately volatile for direct component tests and
-\ embedding contexts that have not run the app lifecycle.  Normal app init
-\ moves to READY only after binding and loading the durable store.
-0 CONSTANT _STM-DP-VOLATILE
-1 CONSTANT _STM-DP-READY
-2 CONSTANT _STM-DP-BLOCKED
+5 CONSTANT _STM-V-DRAFTS
 
 0 CONSTANT _STM-LIVE-OFFLINE
 1 CONSTANT _STM-LIVE-NEEDS-ACTOR
@@ -164,19 +168,11 @@ _STM-CURRENT-STATE BFM-URI-CAP CMP-FIELD: _STM-THREAD-ROOT-BUF
 _STM-CURRENT-STATE _STM-QUERY-CAP CMP-FIELD: _STM-SEARCH-BUF
 _STM-CURRENT-STATE CMP-CELL: _STM-SEARCH-U
 _STM-CURRENT-STATE CMP-CELL: _STM-SEARCH-MATCH-N
-\ The home's folder, which holds the draft and the sources' store: its
-\ instance and volume path, bound once as the instance opens, and the
-\ volume path of the draft's file in it, composed as the draft opens.
+\ The home's folder, which holds the sources' store: its instance and
+\ volume path, bound once as the instance opens.
 _STM-CURRENT-STATE CMP-CELL: _STM-FOLDER-VFS
 _STM-CURRENT-STATE CMP-CELL: _STM-FOLDER-U
 _STM-CURRENT-STATE VFS-PATH-MAX CMP-FIELD: _STM-FOLDER
-_STM-CURRENT-STATE VFS-PATH-MAX CMP-FIELD: _STM-STORE-PATH
-_STM-CURRENT-STATE _STM-DRAFT-CAP CMP-FIELD: _STM-DRAFT-BUF
-_STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-U
-_STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-REV
-_STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-PERSIST-MODE
-_STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-STORE-STATUS
-_STM-CURRENT-STATE STREAMS-DRAFT-STORE-SIZE CMP-FIELD: _STM-DRAFT-STORE
 \ The feed sources: their owner, how its store opened, the composition's
 \ binding table and the binding lent to this instance, and whether the
 \ sources can refresh.
@@ -187,6 +183,34 @@ _STM-CURRENT-STATE CMP-CELL: _STM-FEED-LEASE
 _STM-CURRENT-STATE CMP-CELL: _STM-FEED-ONLINE
 \ The web listener the site is served on, while it is.
 _STM-CURRENT-STATE CMP-CELL: _STM-SITE-LISTENER
+\ The Bluesky destination, which posts through the outbox of the sources'
+\ store; the posts whose delivery Library is yet to record; and what
+\ Streams asks of another owner, one request at a time: the request, that
+\ it completed, what it asks, and when to ask again.
+_STM-CURRENT-STATE SPDEST-SIZE CMP-FIELD: _STM-POSTS
+_STM-CURRENT-STATE RTAB-SIZE CMP-FIELD: _STM-POSTED
+_STM-CURRENT-STATE CMP-CELL: _STM-ASK-REQ
+_STM-CURRENT-STATE CMP-CELL: _STM-ASK-DONE
+_STM-CURRENT-STATE CMP-CELL: _STM-ASK-STEP
+_STM-CURRENT-STATE CMP-CELL: _STM-ASK-AT
+\ A capability's qualified locator, read or being written.
+_STM-CURRENT-STATE QLOC-SIZE CMP-FIELD: _STM-CAP-LOC
+\ What the person asked that is still to ask, the draft it names, the
+\ generation a new draft is made at; and the drafts list: the
+\ collection's state its pages are read at, the next page's cursor, its
+\ rows, how it stands, its selection and its cards.
+_STM-CURRENT-STATE CMP-CELL: _STM-WANT
+_STM-CURRENT-STATE RID-SIZE CMP-FIELD: _STM-WANT-RID
+_STM-CURRENT-STATE CMP-CELL: _STM-GENERATION
+_STM-CURRENT-STATE CMP-CELL: _STM-COLLECTION-REV
+_STM-CURRENT-STATE RID-SIZE CMP-FIELD: _STM-COLLECTION-SEAL
+_STM-CURRENT-STATE CMP-CELL: _STM-AFTER
+_STM-CURRENT-STATE RTAB-SIZE CMP-FIELD: _STM-DRAFTS
+_STM-CURRENT-STATE CMP-CELL: _STM-DRAFTS-STATE
+_STM-CURRENT-STATE CMP-CELL: _STM-DRAFT-SELECTED
+_STM-CURRENT-STATE CMP-CELL: _STM-DRAFTS-LIST
+_STM-CURRENT-STATE CMP-CELL: _STM-DRAFTS-RGN
+_STM-CURRENT-STATE LST-COLUMN-SIZE 2 * CMP-FIELD: _STM-DRAFT-COLUMNS
 \ A capability's resource reference, parsed or being written.
 _STM-CURRENT-STATE RREF-SIZE CMP-FIELD: _STM-CAP-RREF
 _STM-CURRENT-STATE CMP-CELL: _STM-SOURCE-SELECTED
@@ -290,23 +314,11 @@ CMP-LAYOUT-SIZE CONSTANT _STM-STATE-SIZE
 : _STM-NONNEG  ( n -- n' )
     DUP 0< IF DROP 0 THEN ;
 
-: _STM-DRAFT-MEMORY-CLEAR  ( -- )
-    0 _STM-DRAFT-U ! 0 _STM-DRAFT-REV !
-    _STM-DRAFT-BUF _STM-DRAFT-CAP 0 FILL ;
-
-: _STM-DRAFT-BLOCK!  ( status -- )
-    _STM-DRAFT-STORE-STATUS !
-    _STM-DP-BLOCKED _STM-DRAFT-PERSIST-MODE ! ;
-
-VARIABLE _STM-DSI-U
-VARIABLE _STM-DSI-REV
-VARIABLE _STM-DSI-STATUS
-
-\ Streams keeps its stores in its home's folder.  The instance binds that
-\ folder once as it opens (utils/fs/place-folder.f), and each store opens
-\ its file by a path composed under it.  A home that is missing or
+\ Streams keeps its store in its home's folder.  The instance binds that
+\ folder once as it opens (utils/fs/place-folder.f), and the store opens
+\ its files by paths composed under it.  A home that is missing or
 \ unavailable, or whose folder does not bind, leaves _STM-FOLDER-VFS 0,
-\ and every store then stays blocked.
+\ and the store then stays closed.
 : _STM-HOME-BIND-BODY  ( -- )
     _STM-CURRENT-INSTANCE @ CINST-HOME DUP 0= IF DROP EXIT THEN
     _STM-FOLDER VFS-PATH-MAX PFOLDER-BIND IF 2DROP EXIT THEN
@@ -318,62 +330,10 @@ VARIABLE _STM-DSI-STATUS
         0 _STM-FOLDER-VFS ! 0 _STM-FOLDER-U !
     THEN ;
 
-\ The volume path of NAME, a store's file, in the home's folder, composed
-\ in _STM-STORE-PATH: 0 0 when the folder is not bound or the path does
-\ not fit.
-: _STM-STORE-PATH$  ( name-a name-u -- path-a path-u )
-    _STM-FOLDER-VFS @ 0= IF 2DROP 0 0 EXIT THEN
-    _STM-FOLDER _STM-FOLDER-U @ _STM-STORE-PATH VFS-PATH-MAX PFOLDER-PATH
-    IF DROP 0 0 EXIT THEN
-    _STM-STORE-PATH SWAP ;
-
-\ Each store follows the home's access: on a read-only home it reads and
+\ The store follows the home's access: on a read-only home it reads and
 \ refuses every change itself.
 : _STM-HOME-READ-ONLY?  ( -- flag )
     _STM-CURRENT-INSTANCE @ CINST-HOME DUP IF PLACE-WRITABLE? 0= THEN ;
-
-: _STM-DRAFT-STORAGE-INIT-BODY  ( -- )
-    STREAMS-DRAFT-STORE-NAME$ _STM-STORE-PATH$ DUP 0= IF
-        2DROP SDSTORE-S-INVALID _STM-DRAFT-BLOCK! EXIT
-    THEN
-    _STM-FOLDER-VFS @ _STM-DRAFT-STORE STREAMS-DRAFT-STORE-INIT-AT
-        _STM-DSI-STATUS !
-    _STM-DSI-STATUS @ IF
-        _STM-DSI-STATUS @ _STM-DRAFT-BLOCK! EXIT
-    THEN
-    _STM-HOME-READ-ONLY? _STM-DRAFT-STORE STREAMS-DRAFT-STORE-READ-ONLY!
-        _STM-DSI-STATUS !
-    _STM-DSI-STATUS @ IF
-        _STM-DSI-STATUS @ _STM-DRAFT-BLOCK! EXIT
-    THEN
-    _STM-DRAFT-BUF _STM-DRAFT-CAP _STM-DRAFT-STORE
-        STREAMS-DRAFT-STORE-LOAD
-    _STM-DSI-STATUS ! _STM-DSI-REV ! _STM-DSI-U !
-    _STM-DSI-STATUS @ SDSTORE-S-OK = IF
-        _STM-DSI-U @ _STM-DRAFT-U !
-        _STM-DSI-REV @ _STM-DRAFT-REV !
-        _STM-DRAFT-BUF _STM-DRAFT-U @ +
-            _STM-DRAFT-CAP _STM-DRAFT-U @ - 0 FILL
-        SDSTORE-S-OK _STM-DRAFT-STORE-STATUS !
-        _STM-DP-READY _STM-DRAFT-PERSIST-MODE ! EXIT
-    THEN
-    _STM-DSI-STATUS @ SDSTORE-S-ABSENT = IF
-        SDSTORE-S-ABSENT _STM-DRAFT-STORE-STATUS !
-        _STM-DP-READY _STM-DRAFT-PERSIST-MODE ! EXIT
-    THEN
-    _STM-DSI-STATUS @ _STM-DRAFT-BLOCK! ;
-
-\ Bind and recover the singleton draft before enabling any mutation.  The
-\ helper is intentionally non-fatal: an uncertain or unreadable store leaves
-\ Streams usable for reading while draft overwrites remain blocked.
-: _STM-DRAFT-STORAGE-INIT  ( -- status )
-    _STM-DRAFT-MEMORY-CLEAR
-    SDSTORE-S-INVALID _STM-DRAFT-BLOCK!
-    ['] _STM-DRAFT-STORAGE-INIT-BODY CATCH ?DUP IF
-        DROP _STM-DRAFT-MEMORY-CLEAR
-        SDSTORE-S-IO _STM-DRAFT-BLOCK!
-    THEN
-    _STM-DRAFT-STORE-STATUS @ ;
 
 \ ---------------------------------------------------------------------
 \ Feed sources
@@ -546,31 +506,13 @@ VARIABLE _STM-BC-PREV-STATE
 [THEN]
 
 \ ---------------------------------------------------------------------
-\ Standalone helpers: a pending removal, the draft, the Bluesky page
+\ Standalone helpers: a pending removal, the Bluesky page
 \ ---------------------------------------------------------------------
 
 : _STM-SOURCE-PENDING-WIPE  ( -- )
     _STM-SOURCE-PENDING-RID RID-SIZE 0 FILL
     0 _STM-SOURCE-PENDING-REVISION !
     0 _STM-SOURCE-PENDING-ARMED ! ;
-
-: _STM-DRAFT-BLOCKED-TEXT  ( -- addr len )
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-READ-ONLY = IF
-        S" Draft storage read-only; editing disabled" EXIT
-    THEN
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-CORRUPT = IF
-        S" Draft storage corrupt; editing disabled" EXIT
-    THEN
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-UNSUPPORTED = IF
-        S" Draft format unsupported; editing disabled" EXIT
-    THEN
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-RECOVERY = IF
-        S" Draft recovery uncertain; editing disabled" EXIT
-    THEN
-    _STM-DRAFT-STORE-STATUS @ SDSTORE-S-BUSY = IF
-        S" Draft storage busy; editing disabled" EXIT
-    THEN
-    S" Draft storage unavailable; editing disabled" ;
 
 \ The UI and capabilities only read the owned Bluesky timeline-page model.
 : _STM-ITEM-COUNT  ( -- n )
@@ -753,6 +695,7 @@ _STM-BURROW-BUILD? [IF]
         _STM-VIEW @ CASE
             _STM-V-BURROW OF S" Burrows" ENDOF
             _STM-V-SOURCES OF S" Sources" ENDOF
+            _STM-V-DRAFTS OF S" Drafts" ENDOF
             _STM-V-THREAD OF S" Context" ENDOF
             _STM-V-BLUESKY OF S" Bluesky" ENDOF
             S" Timeline" ROT
@@ -850,13 +793,9 @@ _STM-BURROW-BUILD? [IF]
             _STM-BURROW-STATUS$
         ELSE _STM-POST-VIEW? 0= IF
             _STM-FEEDS-STATUS$
-        ELSE _STM-LIVE-STATUS @ _STM-LIVE-ACTIVE = IF
-            _STM-LIVE-STATUS$
-        ELSE _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = IF
-            _STM-DRAFT-BLOCKED-TEXT
         ELSE
             _STM-LIVE-STATUS$
-        THEN THEN THEN THEN
+        THEN THEN
         UTUI-SET-ATTR
     THEN ;
 
@@ -910,6 +849,535 @@ _STM-BURROW-BUILD? [IF]
     _STM-V-BURROW _STM-VIEW !
     _STM-BURROW-CLAMP
     _STM-SET-VIEW-LABEL _STM-INVALIDATE ;
+
+\ ---------------------------------------------------------------------
+\ Posting, and drafts
+\ ---------------------------------------------------------------------
+\ Streams' Bluesky destination (post-destination.f) takes the posts a
+\ person sends from Pad, after Desk's review, into the outbox of the
+\ sources' store, and carries them out as the account Desk lends.  What
+\ Streams needs of another owner it asks through an intent, one request
+\ at a time, each the person's own act: Library records each delivery on
+\ its document, until Library has it; New post asks Library for its
+\ status and then for a new document in the Practice's drafts
+\ collection, written for the destination, and asks Pad to open it with
+\ the destination's profile; and the drafts view reads the collection's
+\ documents written for the destination a page at a time, lists those
+\ not yet posted, and opens one in Pad the same way.
+
+: _STM-OWNER$  ( -- a u ) S" org.akashic.streams" ;
+: _STM-DRAFTS-ROLE$  ( -- a u ) S" drafts" ;
+\ How long Streams waits before asking Library again to record a
+\ delivery, after Library did not answer.
+30000 CONSTANT _STM-ASK-RETRY-MS
+
+\ What the request in flight asks.
+0 CONSTANT _STM-ASK-NONE
+1 CONSTANT _STM-ASK-RECORD      \ Library records a delivery
+2 CONSTANT _STM-ASK-STATUS      \ Library's status, for a new post
+3 CONSTANT _STM-ASK-CREATE      \ Library makes the new post's draft
+4 CONSTANT _STM-ASK-EDIT        \ Pad opens a draft for the destination
+5 CONSTANT _STM-ASK-DESCRIBE    \ the drafts collection's state
+6 CONSTANT _STM-ASK-FACTS       \ a page of the drafts collection
+
+\ What the person asked that is still to ask.
+0 CONSTANT _STM-W-NONE
+1 CONSTANT _STM-W-NEW           \ a new post: Library's status first
+2 CONSTANT _STM-W-CREATE        \ its draft, at the generation read
+3 CONSTANT _STM-W-OPEN          \ the draft _STM-WANT-RID names, in Pad
+4 CONSTANT _STM-W-DRAFTS        \ the drafts list, read again
+5 CONSTANT _STM-W-PAGE          \ its next page, after _STM-AFTER
+
+\ How the drafts list stands.
+0 CONSTANT _STM-DL-NONE
+1 CONSTANT _STM-DL-LOADING
+2 CONSTANT _STM-DL-READY
+3 CONSTANT _STM-DL-FAILED
+4 CONSTANT _STM-DL-UNBOUND      \ the Practice binds no drafts collection
+
+\ The Practice's drafts collection, its locator into _STM-CAP-LOC: true
+\ when the Practice binds one.
+: _STM-DRAFTS-LOC  ( -- flag )
+    S" org.akashic.practice.bindings" _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    ?DUP 0= IF 0 EXIT THEN
+    PBVIEW-RECORD ?DUP 0= IF 0 EXIT THEN
+    >R _STM-DRAFTS-ROLE$ 0 R@ PBND-ROLE-NEXT DROP
+    SWAP PBND-RESOURCES <> OVER 0< OR IF DROP R> DROP 0 EXIT THEN
+    R> _STM-CAP-LOC PBND-QLOC! QLOC-S-OK = ;
+
+\ --- One request at a time ---
+
+\ A request's completion: Streams reads it at its next tick.
+: _STM-ASK-COMPLETE  ( request -- )
+    CBR.COMPLETE-DATA @ ?DUP IF -1 SWAP ! THEN ;
+
+\ Posts REQUEST for the intent ID-A ID-U, asking STEP: 0, or the router's
+\ status when it gave the request back.
+: _STM-ASK  ( id-a id-u request step -- status )
+    _STM-ASK-STEP !
+    CPRINC-USER OVER CBR.PRINCIPAL !
+    ['] _STM-ASK-COMPLETE OVER CBR.COMPLETE-XT !
+    _STM-ASK-DONE OVER CBR.COMPLETE-DATA !
+    0 _STM-ASK-DONE !
+    DUP _STM-ASK-REQ !
+    _STM-CURRENT-INSTANCE @ CINST-POST-INTENT
+    DUP IF
+        _STM-ASK-REQ @ CBR-FREE 0 _STM-ASK-REQ !
+        _STM-ASK-NONE _STM-ASK-STEP !
+    THEN ;
+
+\ The request in flight goes back to whoever holds it, and frees itself
+\ when it completes.
+: _STM-ASK-RELEASE  ( -- )
+    _STM-ASK-REQ @ ?DUP IF
+        _STM-ASK-DONE @ IF
+            CBR-FREE
+        ELSE
+            ['] CBR-FREE OVER CBR.COMPLETE-XT !
+            0 OVER CBR.COMPLETE-DATA !
+            CBR-CANCEL
+        THEN
+    THEN
+    0 _STM-ASK-REQ ! 0 _STM-ASK-DONE ! _STM-ASK-NONE _STM-ASK-STEP ! ;
+
+\ Building a request's arguments: the map in _STA-V and its entries.
+VARIABLE _STA-V
+CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
+: _STA-SLOT  ( key-a key-u index -- child | 0 )
+    _STA-V @ CV-MAP-SLOT! IF DROP 0 THEN ;
+\ RID as a resource reference.
+: _STA-RREF!  ( rid value -- ior )
+    >R _STM-CAP-RREF RREF-INIT _STM-CAP-RREF RREF.ID RID-COPY
+    _STM-CAP-RREF R> IRES-RREF! ;
+\ DIGEST as 64 hexadecimal digits.
+: _STA-HEX!  ( digest value -- ior )
+    >R _STM-HEX SHA3-256->HEX DROP _STM-HEX SHA3-256-HEX-LEN R> CV-STRING! ;
+\ An identity locator of OWNER's resource RID.
+: _STA-QLOC!  ( owner-a owner-u rid value -- ior )
+    >R _STM-CAP-RREF RREF-INIT _STM-CAP-RREF RREF.ID RID-COPY
+    _STM-CAP-RREF _STM-CAP-LOC QLOC-IDENTITY! IF R> DROP -1 EXIT THEN
+    _STM-CAP-LOC R> QLOC-VALUE! ;
+
+\ --- Deliveries Library records ---
+
+: _STM-POSTED-N  ( -- n ) _STM-POSTED RTAB-COUNT@ ;
+: _STM-POSTED-NTH  ( index -- rid ) _STM-POSTED RID-SIZE RTAB-NTH ;
+
+\ ATTEMPT is a finished post Library is to record, once.
+: _STM-POSTED-ADD  ( attempt -- )
+    _STM-POSTED-N 0 ?DO
+        DUP I _STM-POSTED-NTH RID= IF DROP UNLOOP EXIT THEN
+    LOOP
+    _STM-POSTED RID-SIZE RTAB-RESERVE IF DROP EXIT THEN
+    _STM-POSTED-N _STM-POSTED RID-SIZE RTAB-INSERT RID-COPY ;
+
+: _STM-POSTED-DROP  ( -- )
+    _STM-POSTED-N IF 0 _STM-POSTED RID-SIZE RTAB-DELETE THEN ;
+
+\ The destination's recorder: a post was delivered, or whether it
+\ arrived is not known.
+: _STM-POST-HEARD  ( owner context -- )
+    DROP SPDEST-F-ATTEMPT _STM-POSTED-ADD ;
+
+\ The wall clock the destination stamps posts with.
+: _STM-WALL-CLOCK  ( context -- epoch-ms status )
+    DROP DT-CLOCK-VALID? IF DT-NOW-MS 0 ELSE 0 -1 THEN ;
+
+\ The arguments that record the finished post the destination read.
+: _STM-RECORD-ARGS!  ( value -- ior )
+    _STA-V !
+    8 _STA-V @ CV-MAP! IF -1 EXIT THEN
+    XVER-RESOURCE$ 0 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-POSTS SPDEST-F-RESOURCE SWAP _STA-RREF! IF -1 EXIT THEN
+    XVER-REVISION$ 1 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-POSTS SPDEST-F-REVISION SWAP CV-INT!
+    XVER-DIGEST$ 2 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-POSTS SPDEST-F-DIGEST SWAP _STA-HEX! IF -1 EXIT THEN
+    S" attempt" 3 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-POSTS SPDEST-F-ATTEMPT SWAP _STA-HEX! IF -1 EXIT THEN
+    S" outcome" 4 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-POSTS SPDEST-F-OUTCOME SPDEST-D-DELIVERED = IF
+            S" delivered"
+        ELSE
+            S" uncertain"
+        THEN R> CV-STRING! IF -1 EXIT THEN
+    S" destination" 5 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R SPDEST-PROFILE$ R> CV-STRING! IF -1 EXIT THEN
+    S" uri" 6 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-POSTS SPDEST-F-URI$ R> CV-STRING! IF -1 EXIT THEN
+    S" cid" 7 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-POSTS SPDEST-F-CID$ R> CV-STRING! IF -1 EXIT THEN
+    0 ;
+
+\ Asks Library to record the first post it is yet to record; a post the
+\ outbox no longer holds as finished has nothing to record.
+: _STM-RECORD-NEXT  ( -- )
+    BEGIN _STM-POSTED-N WHILE
+        0 _STM-POSTED-NTH _STM-POSTS SPDEST-FINISHED@ 0= IF
+            CBR-NEW IF DROP EXIT THEN
+            DUP CBR.ARGS _STM-RECORD-ARGS! IF CBR-FREE EXIT THEN
+            S" library.document.record-delivery" ROT
+                _STM-ASK-RECORD _STM-ASK
+            IF _STM-NOW-MS _STM-ASK-RETRY-MS + _STM-ASK-AT ! THEN
+            EXIT
+        THEN
+        _STM-POSTED-DROP
+    REPEAT ;
+
+\ Library answered: the delivery is recorded, Library will not take it,
+\ or Streams asks again after a while.
+: _STM-RECORDED  ( request -- )
+    CBR.STATUS @ CASE
+        CBUS-S-OK OF _STM-POSTED-DROP ENDOF
+        CBUS-S-NO-EFFECT OF _STM-POSTED-DROP ENDOF
+        CBUS-S-INVALID OF _STM-POSTED-DROP ENDOF
+        CBUS-S-NOT-FOUND OF _STM-POSTED-DROP ENDOF
+        CBUS-S-DENIED OF _STM-POSTED-DROP ENDOF
+        >R _STM-NOW-MS _STM-ASK-RETRY-MS + _STM-ASK-AT ! R>
+    ENDCASE ;
+
+\ --- New post ---
+
+: _STM-NEW-FAILED  ( -- )
+    S" A new post could not start; Library did not answer" 2600
+        ASHELL-TOAST-WARNING ;
+
+: _STM-NEW-STATUS  ( -- )
+    _STM-DRAFTS-LOC 0= IF
+        S" New post needs a drafts collection in this Practice" 2600
+            ASHELL-TOAST-WARNING EXIT
+    THEN
+    CBR-NEW IF DROP _STM-NEW-FAILED EXIT THEN
+    DUP CBR.ARGS CV-NULL!
+    S" library.status" ROT _STM-ASK-STATUS _STM-ASK
+    IF _STM-NEW-FAILED THEN ;
+
+\ Library's status: its generation, at which the draft is made.
+: _STM-NEW-STATUSED  ( request -- )
+    DUP CBR.STATUS @ IF DROP _STM-NEW-FAILED EXIT THEN
+    S" logical_generation" ROT CBR.RESULT CV-MAP-FIND ?DUP 0= IF
+        _STM-NEW-FAILED EXIT
+    THEN
+    CV-DATA@ _STM-GENERATION ! _STM-W-CREATE _STM-WANT ! ;
+
+: _STM-NEW-TITLE$  ( -- a u ) S" Bluesky post" ;
+
+\ The arguments of the draft Library makes: empty plain text in the
+\ drafts collection, written for the destination.
+: _STM-CREATE-ARGS!  ( value -- ior )
+    _STA-V !
+    6 _STA-V @ CV-MAP! IF -1 EXIT THEN
+    S" expected_logical_generation" 0 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-GENERATION @ SWAP CV-INT!
+    S" title" 1 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-NEW-TITLE$ R> CV-STRING! IF -1 EXIT THEN
+    S" media_type" 2 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R S" text/plain" R> CV-STRING! IF -1 EXIT THEN
+    S" content" 3 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-HEX 0 R> CV-STRING! IF -1 EXIT THEN
+    S" collection" 4 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-CAP-LOC QLOC.REF RREF.ID SWAP _STA-RREF! IF -1 EXIT THEN
+    S" destination" 5 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R SPDEST-PROFILE$ R> CV-STRING! IF -1 EXIT THEN
+    0 ;
+
+: _STM-NEW-CREATE  ( -- )
+    _STM-DRAFTS-LOC 0= IF _STM-NEW-FAILED EXIT THEN
+    CBR-NEW IF DROP _STM-NEW-FAILED EXIT THEN
+    DUP CBR.INVOCATION-ID RID-SIZE RNG-BYTES
+    DUP CBR.ARGS _STM-CREATE-ARGS! IF CBR-FREE _STM-NEW-FAILED EXIT THEN
+    S" library.document.create" ROT _STM-ASK-CREATE _STM-ASK
+    IF _STM-NEW-FAILED THEN ;
+
+\ Library made the draft: Pad opens it.
+: _STM-NEW-CREATED  ( request -- )
+    DUP CBR.STATUS @ IF DROP _STM-NEW-FAILED EXIT THEN
+    XVER-RESOURCE$ ROT CBR.RESULT CV-MAP-FIND ?DUP 0= IF
+        _STM-NEW-FAILED EXIT
+    THEN
+    _STM-CAP-RREF IRES-RREF@ IRES-S-OK <> IF _STM-NEW-FAILED EXIT THEN
+    _STM-CAP-RREF RREF.ID _STM-WANT-RID RID-COPY
+    _STM-W-OPEN _STM-WANT ! ;
+
+\ --- A draft opened in Pad, with the destination's profile ---
+
+\ The profile Pad holds the text to: the label, the destination's
+\ locator, and the characters and bytes it takes.
+: _STM-PROFILE!  ( value -- ior )
+    >R 4 R@ CV-MAP! IF R> DROP -1 EXIT THEN
+    S" label" 0 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+        >R SPDEST-LABEL$ R> CV-STRING! IF R> DROP -1 EXIT THEN
+    S" destination" 1 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+        >R _STM-OWNER$ SPDEST-DESTINATION-ID R> _STA-QLOC!
+        IF R> DROP -1 EXIT THEN
+    S" graphemes" 2 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+        SPDEST-GRAPHEMES SWAP CV-INT!
+    S" bytes" 3 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+        SPDEST-BYTES SWAP CV-INT!
+    R> DROP 0 ;
+
+: _STM-OPEN-FAILED  ( -- )
+    S" Pad could not open the draft" 2600 ASHELL-TOAST-WARNING ;
+
+\ Asks Pad to edit the draft _STM-WANT-RID names, Library's document.
+: _STM-EDIT  ( -- )
+    CBR-NEW IF DROP _STM-OPEN-FAILED EXIT THEN
+    >R
+    2 R@ CBR.ARGS CV-MAP! IF R> CBR-FREE _STM-OPEN-FAILED EXIT THEN
+    S" resource" 0 R@ CBR.ARGS CV-MAP-SLOT! IF
+        DROP R> CBR-FREE _STM-OPEN-FAILED EXIT
+    THEN
+    >R S" org.akashic.library" _STM-WANT-RID R> _STA-QLOC! IF
+        R> CBR-FREE _STM-OPEN-FAILED EXIT
+    THEN
+    S" profile" 1 R@ CBR.ARGS CV-MAP-SLOT! IF
+        DROP R> CBR-FREE _STM-OPEN-FAILED EXIT
+    THEN
+    _STM-PROFILE! IF R> CBR-FREE _STM-OPEN-FAILED EXIT THEN
+    S" resource.edit" R> _STM-ASK-EDIT _STM-ASK
+    IF _STM-OPEN-FAILED THEN ;
+
+: _STM-EDITED  ( request -- )
+    CBR.STATUS @ IF _STM-OPEN-FAILED THEN ;
+
+\ --- The drafts list ---
+
+\ A row: the draft's resource id, its title, a copy on the heap, and
+\ whether a post of it may have arrived.
+ 0 CONSTANT _SDR-RID
+32 CONSTANT _SDR-TITLE-A
+40 CONSTANT _SDR-TITLE-U
+48 CONSTANT _SDR-UNCERTAIN
+56 CONSTANT _SDR-SIZE
+
+: _STM-DRAFT-N  ( -- n ) _STM-DRAFTS RTAB-COUNT@ ;
+: _STM-DRAFT-NTH  ( index -- row ) _STM-DRAFTS _SDR-SIZE RTAB-NTH ;
+
+: _STM-DRAFTS-CLEAR  ( -- )
+    _STM-DRAFT-N 0 ?DO
+        I _STM-DRAFT-NTH _SDR-TITLE-A + @ ?DUP IF FREE THEN
+    LOOP
+    _STM-DRAFTS _SDR-SIZE RTAB-FREE
+    _STM-AFTER @ ?DUP IF DUP CV-FREE FREE THEN 0 _STM-AFTER ! ;
+
+: _STM-DRAFT-CLAMP  ( -- )
+    _STM-DRAFT-N DUP 0= IF DROP 0 _STM-DRAFT-SELECTED ! EXIT THEN
+    1- _STM-DRAFT-SELECTED @ 0 MAX MIN _STM-DRAFT-SELECTED ! ;
+
+: _STM-DRAFTS-FAILED  ( -- ) _STM-DL-FAILED _STM-DRAFTS-STATE ! _STM-INVALIDATE ;
+
+: _STM-DRAFTS-DESCRIBE  ( -- )
+    _STM-DRAFTS-CLEAR
+    _STM-DRAFTS-LOC 0= IF
+        _STM-DL-UNBOUND _STM-DRAFTS-STATE ! _STM-INVALIDATE EXIT
+    THEN
+    _STM-DL-LOADING _STM-DRAFTS-STATE !
+    CBR-NEW IF DROP _STM-DRAFTS-FAILED EXIT THEN
+    >R 1 R@ CBR.ARGS CV-MAP! IF R> CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+    S" collection" 0 R@ CBR.ARGS CV-MAP-SLOT! IF
+        DROP R> CBR-FREE _STM-DRAFTS-FAILED EXIT
+    THEN
+    _STM-CAP-LOC QLOC.REF RREF.ID SWAP _STA-RREF! IF
+        R> CBR-FREE _STM-DRAFTS-FAILED EXIT
+    THEN
+    S" library.collection.describe" R> _STM-ASK-DESCRIBE _STM-ASK
+    IF _STM-DRAFTS-FAILED THEN
+    _STM-INVALIDATE ;
+
+\ The collection's state: a page of it at that state.
+: _STM-DRAFTS-DESCRIBED  ( request -- )
+    DUP CBR.STATUS @ IF DROP _STM-DRAFTS-FAILED EXIT THEN
+    CBR.RESULT >R
+    S" collection_domain_revision" R@ CV-MAP-FIND ?DUP 0= IF
+        R> DROP _STM-DRAFTS-FAILED EXIT
+    THEN
+    CV-DATA@ _STM-COLLECTION-REV !
+    S" request_digest" R> CV-MAP-FIND ?DUP 0= IF _STM-DRAFTS-FAILED EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ _STM-COLLECTION-SEAL XVER-DIGEST@ 0= IF
+        _STM-DRAFTS-FAILED EXIT
+    THEN
+    _STM-W-PAGE _STM-WANT ! ;
+
+: _STM-DRAFTS-PAGE  ( -- )
+    _STM-DRAFTS-LOC 0= IF _STM-DRAFTS-FAILED EXIT THEN
+    CBR-NEW IF DROP _STM-DRAFTS-FAILED EXIT THEN
+    DUP CBR.ARGS _STA-V !
+    5 _STA-V @ CV-MAP! IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+    S" collection" 0 _STA-SLOT ?DUP 0= IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+        _STM-CAP-LOC QLOC.REF RREF.ID SWAP _STA-RREF! IF
+        CBR-FREE _STM-DRAFTS-FAILED EXIT
+    THEN
+    S" collection_domain_revision" 1 _STA-SLOT ?DUP 0= IF
+        CBR-FREE _STM-DRAFTS-FAILED EXIT
+    THEN
+        _STM-COLLECTION-REV @ SWAP CV-INT!
+    S" request_digest" 2 _STA-SLOT ?DUP 0= IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+        _STM-COLLECTION-SEAL SWAP _STA-HEX! IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+    S" after" 3 _STA-SLOT ?DUP 0= IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+        _STM-AFTER @ ?DUP IF
+            SWAP CV-COPY IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+        ELSE
+            CV-NULL!
+        THEN
+    \ A page as long as Library's query interface admits, 32 rows.
+    S" limit" 4 _STA-SLOT ?DUP 0= IF CBR-FREE _STM-DRAFTS-FAILED EXIT THEN
+        32 SWAP CV-INT!
+    S" library.document.facts" ROT _STM-ASK-FACTS _STM-ASK
+    IF _STM-DRAFTS-FAILED THEN ;
+
+VARIABLE _SDA-DOC
+VARIABLE _SDA-UNCERTAIN
+
+\ How a draft's posts went: true when one was delivered, and whether one
+\ may have arrived into _SDA-UNCERTAIN.
+: _STM-DRAFT-DELIVERED?  ( -- flag )
+    0 _SDA-UNCERTAIN !
+    S" deliveries" _SDA-DOC @ CV-MAP-FIND ?DUP 0= IF 0 EXIT THEN
+    DUP CV-LEN@ 0 ?DO
+        I OVER CV-LIST-NTH ?DUP IF
+            S" outcome" ROT CV-MAP-FIND ?DUP IF
+                DUP CV-DATA@ SWAP CV-LEN@
+                2DUP S" delivered" STR-STR= IF
+                    2DROP DROP -1 UNLOOP EXIT
+                THEN
+                S" uncertain" STR-STR= IF -1 _SDA-UNCERTAIN ! THEN
+            THEN
+        THEN
+    LOOP
+    DROP 0 ;
+
+\ A document of a facts page joins the list when it is written for the
+\ destination and none of its posts was delivered.
+: _STM-DRAFT-ADD  ( document -- )
+    _SDA-DOC !
+    S" destination" _SDA-DOC @ CV-MAP-FIND ?DUP 0= IF EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ SPDEST-PROFILE$ STR-STR= 0= IF EXIT THEN
+    _STM-DRAFT-DELIVERED? IF EXIT THEN
+    XVER-RESOURCE$ _SDA-DOC @ CV-MAP-FIND ?DUP 0= IF EXIT THEN
+    _STM-CAP-RREF IRES-RREF@ IRES-S-OK <> IF EXIT THEN
+    _STM-DRAFTS _SDR-SIZE RTAB-RESERVE IF EXIT THEN
+    _STM-DRAFT-N _STM-DRAFTS _SDR-SIZE RTAB-INSERT
+    DUP _SDR-SIZE 0 FILL
+    _STM-CAP-RREF RREF.ID OVER _SDR-RID + RID-COPY
+    _SDA-UNCERTAIN @ OVER _SDR-UNCERTAIN + !
+    S" title" _SDA-DOC @ CV-MAP-FIND ?DUP IF
+        DUP CV-DATA@ SWAP CV-LEN@                    ( row a u )
+        DUP ALLOCATE IF DROP 2DROP DROP EXIT THEN    ( row a u copy )
+        >R TUCK R@ SWAP MOVE                          ( row u )
+        OVER _SDR-TITLE-U + ! R> SWAP _SDR-TITLE-A + !
+    ELSE
+        DROP
+    THEN ;
+
+\ A page of the collection: its drafts join the list, and the next page,
+\ when there is one, is asked for.
+: _STM-DRAFTS-PAGED  ( request -- )
+    DUP CBR.STATUS @ IF DROP _STM-DRAFTS-FAILED EXIT THEN
+    CBR.RESULT >R
+    S" documents" R@ CV-MAP-FIND ?DUP IF
+        DUP CV-LEN@ 0 ?DO
+            I OVER CV-LIST-NTH ?DUP IF _STM-DRAFT-ADD THEN
+        LOOP
+        DROP
+    THEN
+    _STM-AFTER @ ?DUP IF DUP CV-FREE FREE THEN 0 _STM-AFTER !
+    S" next" R> CV-MAP-FIND ?DUP IF
+        DUP CV-TYPE@ CV-T-NULL <> IF
+            CV-SIZE ALLOCATE IF 2DROP _STM-DRAFTS-FAILED EXIT THEN
+            DUP CV-INIT
+            TUCK CV-COPY IF DUP CV-FREE FREE _STM-DRAFTS-FAILED EXIT THEN
+            _STM-AFTER ! _STM-W-PAGE _STM-WANT ! EXIT
+        THEN
+        DROP
+    THEN
+    _STM-DRAFT-CLAMP
+    _STM-DL-READY _STM-DRAFTS-STATE ! _STM-INVALIDATE ;
+
+\ --- Driving the requests ---
+
+\ The completed request in flight, read by what it asked.
+: _STM-ASK-READ  ( request -- )
+    _STM-ASK-STEP @ CASE
+        _STM-ASK-RECORD OF _STM-RECORDED ENDOF
+        _STM-ASK-STATUS OF _STM-NEW-STATUSED ENDOF
+        _STM-ASK-CREATE OF _STM-NEW-CREATED ENDOF
+        _STM-ASK-EDIT OF _STM-EDITED ENDOF
+        _STM-ASK-DESCRIBE OF _STM-DRAFTS-DESCRIBED ENDOF
+        _STM-ASK-FACTS OF _STM-DRAFTS-PAGED ENDOF
+        >R DROP R>
+    ENDCASE ;
+
+\ What the person asked, then the deliveries Library is to record.
+: _STM-ASK-NEXT  ( -- )
+    _STM-WANT @ _STM-W-NONE _STM-WANT ! CASE
+        _STM-W-NEW OF _STM-NEW-STATUS ENDOF
+        _STM-W-CREATE OF _STM-NEW-CREATE ENDOF
+        _STM-W-OPEN OF _STM-EDIT ENDOF
+        _STM-W-DRAFTS OF _STM-DRAFTS-DESCRIBE ENDOF
+        _STM-W-PAGE OF _STM-DRAFTS-PAGE ENDOF
+        >R _STM-NOW-MS _STM-ASK-AT @ - 0< 0= IF _STM-RECORD-NEXT THEN R>
+    ENDCASE ;
+
+\ Each tick carries the post under way on and reads a completed request;
+\ with none in flight, Streams asks its next.
+: _STM-POSTS-TICK  ( -- )
+    _STM-POSTS SPDEST-OPEN? IF
+        _STM-NOW-MS _STM-POSTS SPDEST-TICK DROP
+    THEN
+    _STM-ASK-REQ @ ?DUP IF
+        _STM-ASK-DONE @ 0= IF DROP EXIT THEN
+        _STM-ASK-READ
+        _STM-ASK-REQ @ ?DUP IF CBR-FREE THEN
+        0 _STM-ASK-REQ ! 0 _STM-ASK-DONE ! _STM-ASK-NONE _STM-ASK-STEP !
+    THEN
+    _STM-ASK-NEXT ;
+
+\ The destination on the sources' store, as the account Desk lends.
+: _STM-POSTS-OPEN  ( -- )
+    _STM-POSTS SPDEST-INIT
+    _STM-POSTED RTAB-SIZE 0 FILL _STM-DRAFTS RTAB-SIZE 0 FILL
+    0 _STM-ASK-REQ ! 0 _STM-ASK-DONE ! 0 _STM-ASK-AT ! 0 _STM-AFTER !
+    _STM-ASK-NONE _STM-ASK-STEP ! _STM-W-NONE _STM-WANT !
+    _STM-DL-NONE _STM-DRAFTS-STATE ! 0 _STM-DRAFT-SELECTED !
+    _STM-FEEDS-OPEN? 0= IF EXIT THEN
+    _STM-FEEDS FEEDSRC-STORE@ IF DROP 2DROP EXIT THEN
+    ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    ['] _STM-WALL-CLOCK 0 ['] _STM-POST-HEARD 0 _STM-POSTS SPDEST-OPEN DROP ;
+
+\ Closes the destination and gives back what Streams asked and listed;
+\ false while the post it cancelled still cleans up.
+: _STM-POSTS-RELEASE  ( -- detached? )
+    _STM-POSTS SPDEST-OPEN? IF
+        _STM-NOW-MS _STM-POSTS SPDEST-CLOSE IF 0 EXIT THEN
+    THEN
+    _STM-ASK-RELEASE
+    _STM-POSTED RID-SIZE RTAB-FREE
+    _STM-DRAFTS-CLEAR -1 ;
+
+\ Whether no post is going out.
+: _STM-POSTS-QUIESCE?  ( -- flag )
+    _STM-POSTS SPDEST-OPEN? 0= IF -1 EXIT THEN _STM-POSTS SPDEST-IDLE? ;
+
+\ --- The person's actions ---
+
+: _STM-NEW-POST  ( -- )
+    _STM-POSTS SPDEST-OPEN? 0= IF
+        S" Posting needs Streams' store, which is not open" 2600
+            ASHELL-TOAST-WARNING EXIT
+    THEN
+    _STM-W-NEW _STM-WANT ! ;
+
+: _STM-OPEN-DRAFTS  ( -- )
+    _STM-V-DRAFTS _STM-VIEW !
+    _STM-W-DRAFTS _STM-WANT ! _STM-DL-LOADING _STM-DRAFTS-STATE !
+    _STM-DRAFT-CLAMP _STM-SET-VIEW-LABEL _STM-INVALIDATE ;
+
+\ The draft in row INDEX, opened in Pad.
+: _STM-DRAFT-OPEN  ( index -- )
+    DUP _STM-DRAFT-N < 0= IF DROP EXIT THEN
+    _STM-DRAFT-NTH _SDR-RID + _STM-WANT-RID RID-COPY
+    _STM-W-OPEN _STM-WANT ! ;
 
 \ ---------------------------------------------------------------------
 \ Direct TUI
@@ -997,14 +1465,9 @@ VARIABLE _STM-CARD-HEAD-U
     ['] _STM-CARD-OPENED OVER LST-ON-OPEN ;
 
 \ _STM-CARD-ROWS ( first-row -- rows )
-\   The rows from FIRST-ROW down to the panel's last, or, under the posts
-\   of the timeline and a context, to the draft, which keeps its own.
+\   The rows from FIRST-ROW down to the panel's last.
 : _STM-CARD-ROWS  ( first-row -- rows )
-    _STM-DH @ SWAP -
-    _STM-POST-VIEW? IF
-        _STM-DRAFT-REV @ IF 3 - THEN
-    THEN
-    _STM-NONNEG ;
+    _STM-DH @ SWAP - _STM-NONNEG ;
 
 VARIABLE _STM-CP-LIST
 
@@ -1062,6 +1525,7 @@ VARIABLE _STM-CP-LIST
 
 3 CONSTANT _STM-SOURCE-FIRST-ROW
 3 CONSTANT _STM-EVENT-FIRST-ROW
+3 CONSTANT _STM-DRAFT-FIRST-ROW
 
 \ One line of a card, composed for the list to draw or publish at once.
 \ The list clips a line to its width, which no screen makes this long.
@@ -1447,6 +1911,69 @@ _STM-BURROW-BUILD? [IF]
 
 [THEN]
 
+\ --- The drafts' cards ---
+\ The drafts view is a card list of the drafts written for Bluesky that
+\ no post of has been delivered: a card's title, then whether a post of
+\ it may have arrived.  Enter opens the draft in Pad.
+
+: _STM-DRAFT-FIELD  ( row column list -- addr len )
+    LST-CONTEXT@ _STM-ACTIVATE
+    OVER _STM-DRAFT-N < 0= IF 2DROP 0 0 EXIT THEN
+    SWAP _STM-DRAFT-NTH SWAP
+    0= IF DUP _SDR-TITLE-A + @ SWAP _SDR-TITLE-U + @ EXIT THEN
+    _SDR-UNCERTAIN + @ IF
+        S" sent; whether it arrived is not known"
+    ELSE
+        S" not posted"
+    THEN ;
+
+: _STM-DRAFT-PICKED  ( row list -- )
+    LST-CONTEXT@ _STM-ACTIVATE
+    DUP _STM-DRAFT-SELECTED @ = IF DROP EXIT THEN
+    _STM-DRAFT-SELECTED ! _STM-INVALIDATE ;
+
+: _STM-DRAFT-OPENED  ( row list -- )
+    LST-CONTEXT@ _STM-ACTIVATE _STM-DRAFT-OPEN ;
+
+\ _STM-DRAFT-CARDS-NEW ( rgn -- list )   The drafts' cards in RGN.
+: _STM-DRAFT-CARDS-NEW  ( rgn -- list )
+    ['] _STM-CARD-KEY ['] _STM-DRAFT-FIELD LST-NEW
+    _STM-CURRENT-INSTANCE @ OVER LST-CONTEXT!
+    _STM-DRAFT-COLUMNS 2 2 PICK LST-COLUMNS!
+    LST-CARDS LST-UNTRUSTED OR OVER LST-MODE!
+    ['] _STM-DRAFT-PICKED OVER LST-ON-SELECT
+    ['] _STM-DRAFT-OPENED OVER LST-ON-OPEN ;
+
+: _STM-DRAW-DRAFTS  ( -- )
+    _STM-DRAFTS-STATE @ CASE
+        _STM-DL-UNBOUND OF
+            244 234 0 DRW-STYLE!
+            S" This Practice binds no drafts collection." 4 2 DRW-TEXT
+        ENDOF
+        _STM-DL-FAILED OF
+            81 234 CELL-A-BOLD DRW-STYLE!
+            S" Library did not answer. R asks again." 4 2 DRW-TEXT
+        ENDOF
+        _STM-DL-READY OF
+            _STM-DRAFT-N 0= IF
+                244 234 0 DRW-STYLE!
+                S" No drafts waiting to be posted. N starts a new post."
+                    4 2 DRW-TEXT
+            ELSE
+                _STM-DRAFTS-LIST @ _STM-DRAW-CARDS
+            THEN
+        ENDOF
+        >R 244 234 0 DRW-STYLE! S" Reading the drafts..." 4 2 DRW-TEXT R>
+    ENDCASE ;
+
+: _STM-DRAFTS-SYNC  ( -- )
+    _STM-DRAFTS-LIST @ ?DUP 0= IF EXIT THEN
+    _STM-DRAFT-FIRST-ROW OVER _STM-CARDS-PLACE >R
+    _STM-DRAFT-N OVER _STM-CARDS-ROWS R> OR >R
+    _STM-DRAFT-CLAMP
+    _STM-DRAFT-N IF _STM-DRAFT-SELECTED @ ELSE -1 THEN
+    SWAP R> _STM-CARDS-FOLLOW ;
+
 \ _STM-CARDS-SYNC ( -- )
 \   Bring the shown view's list up to the model: its place, its rows, and
 \   the selected post, source or Burrow.  The other lists keep their views.
@@ -1472,6 +1999,7 @@ _STM-BURROW-BUILD? [IF]
         _STM-EVENT-COUNT IF _STM-EVENT-SELECTED @ ELSE -1 THEN
         SWAP R> _STM-CARDS-FOLLOW EXIT
     THEN
+    _STM-VIEW @ _STM-V-DRAFTS = IF _STM-DRAFTS-SYNC EXIT THEN
     _STM-VIEW @ _STM-V-SOURCES = IF
         _STM-SOURCES-LIST @ ?DUP 0= IF EXIT THEN
         _STM-SOURCE-FIRST-ROW OVER _STM-CARDS-PLACE >R
@@ -1489,6 +2017,7 @@ _STM-BURROW-BUILD? [IF]
         _STM-V-THREAD OF _STM-THREAD-LIST @ ENDOF
         _STM-V-TIMELINE OF _STM-EVENTS-LIST @ ENDOF
         _STM-V-SOURCES OF _STM-SOURCES-LIST @ ENDOF
+        _STM-V-DRAFTS OF _STM-DRAFTS-LIST @ ENDOF
         _STM-V-BURROW OF _STM-BURROW-CARDS ENDOF
         >R 0 R>
     ENDCASE
@@ -1509,93 +2038,27 @@ _STM-BURROW-BUILD? [IF]
             S" F feed | R refresh | E toggle | O on open | N name | D remove | Esc timeline"
         ENDOF
         _STM-V-TIMELINE OF
-            S" R refresh | arrows select | / search | S sources | B Bluesky | C draft"
+            S" R refresh | arrows select | / search | S sources | B Bluesky | N new post | D drafts"
+        ENDOF
+        _STM-V-DRAFTS OF
+            S" arrows select | Enter open in Pad | N new post | R read again | Esc timeline"
         ENDOF
         >R _STM-LIVE-AVAILABLE? IF
-            S" A actor | I sign in | R refresh | arrows select | T thread | / search | C draft | Esc timeline"
+            S" A actor | I sign in | R refresh | arrows select | T thread | / search | N new post | Esc timeline"
         ELSE
-            S" offline | I sign in | arrows select | T thread | / search | C draft | Esc timeline"
+            S" offline | I sign in | arrows select | T thread | / search | N new post | Esc timeline"
         THEN R>
     ENDCASE
     _STM-DW @ 4 - _STM-NONNEG MIN 1 2 DRW-TEXT
     _STM-VIEW @ CASE
         _STM-V-BURROW OF _STM-DRAW-BURROWS ENDOF
         _STM-V-SOURCES OF _STM-DRAW-SOURCES ENDOF
+        _STM-V-DRAFTS OF _STM-DRAW-DRAFTS ENDOF
         _STM-V-TIMELINE OF _STM-DRAW-EVENTS ENDOF
         _STM-V-THREAD OF _STM-DRAW-THREAD ENDOF
         _STM-DRAW-BLUESKY
     ENDCASE
-    _STM-POST-VIEW? _STM-DRAFT-REV @ AND IF
-        81 234 CELL-A-BOLD DRW-STYLE!
-        S" Draft r" _STM-DH @ 3 - 2 DRW-TEXT
-        _STM-DRAFT-REV @ NUM>STR _STM-DH @ 3 - 9 DRW-TEXT
-        253 234 0 DRW-STYLE!
-        _STM-DRAFT-U @ IF
-            _STM-DRAFT-BUF _STM-DRAFT-U @
-            _STM-DH @ 2 - 4 DRW-TEXT-UNTRUSTED
-        ELSE
-            S" (empty local draft)" _STM-DH @ 2 - 4 DRW-TEXT
-        THEN
-    THEN
     DRW-STYLE-RESET ;
-
-VARIABLE _STM-DRAFT-SAVE-A
-VARIABLE _STM-DRAFT-SAVE-U
-VARIABLE _STM-DRAFT-SAVE-REV
-VARIABLE _STM-DRAFT-NEXT-A
-VARIABLE _STM-DRAFT-NEXT-U
-VARIABLE _STM-DRAFT-NEXT-REV
-
-: _STM-DRAFT-SAVE-CALL  ( -- )
-    _STM-DRAFT-SAVE-A @ _STM-DRAFT-SAVE-U @
-    _STM-DRAFT-SAVE-REV @ _STM-DRAFT-STORE
-        STREAMS-DRAFT-STORE-SAVE
-    _STM-DRAFT-STORE-STATUS ! ;
-
-: _STM-DRAFT-PERSIST  ( addr len revision -- flag )
-    _STM-DRAFT-SAVE-REV ! _STM-DRAFT-SAVE-U ! _STM-DRAFT-SAVE-A !
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-VOLATILE = IF -1 EXIT THEN
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-READY <> IF
-        _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED <> IF
-            SDSTORE-S-INVALID _STM-DRAFT-BLOCK!
-        THEN
-        0 EXIT
-    THEN
-    SDSTORE-S-IO _STM-DRAFT-STORE-STATUS !
-    ['] _STM-DRAFT-SAVE-CALL CATCH ?DUP IF
-        DROP SDSTORE-S-IO _STM-DRAFT-STORE-STATUS !
-    THEN
-    _STM-DRAFT-STORE-STATUS @ IF
-        _STM-DP-BLOCKED _STM-DRAFT-PERSIST-MODE ! 0 EXIT
-    THEN
-    -1 ;
-
-: _STM-DRAFT!  ( addr len -- flag )
-    _STM-DRAFT-NEXT-U ! _STM-DRAFT-NEXT-A !
-    _STM-DRAFT-NEXT-U @ 0<
-    _STM-DRAFT-NEXT-U @ _STM-DRAFT-CAP > OR
-    _STM-DRAFT-NEXT-U @ 0> _STM-DRAFT-NEXT-A @ 0= AND OR IF
-        0 EXIT
-    THEN
-    _STM-DRAFT-NEXT-U @ IF
-        _STM-DRAFT-NEXT-A @ _STM-DRAFT-NEXT-U @ UTF8-VALID? 0= IF
-            0 EXIT
-        THEN
-    THEN
-    _STM-DRAFT-REV @ CV-CELL-MAX >= IF 0 EXIT THEN
-    _STM-DRAFT-REV @ 1+ _STM-DRAFT-NEXT-REV !
-    _STM-DRAFT-NEXT-A @ _STM-DRAFT-NEXT-U @
-        _STM-DRAFT-NEXT-REV @ _STM-DRAFT-PERSIST 0= IF 0 EXIT THEN
-    _STM-DRAFT-NEXT-U @ IF
-        _STM-DRAFT-NEXT-A @ _STM-DRAFT-BUF _STM-DRAFT-NEXT-U @ CMOVE
-    THEN
-    _STM-DRAFT-NEXT-U @ _STM-DRAFT-U !
-    _STM-DRAFT-BUF _STM-DRAFT-U @ + _STM-DRAFT-CAP _STM-DRAFT-U @ -
-        0 FILL
-    _STM-DRAFT-NEXT-REV @ _STM-DRAFT-REV ! -1 ;
-
-: _STM-DRAFT-OWNER!  ( addr len -- flag )
-    _STM-DRAFT! DUP IF _STM-OWNER-TOUCH THEN ;
 
 VARIABLE _STM-ACTOR-NEXT-A
 VARIABLE _STM-ACTOR-NEXT-U
@@ -2029,13 +2492,6 @@ VARIABLE _STM-ACTOR-SET-STATUS
         _STM-PM-SEARCH OF
             _STM-SUB-A @ _STM-SUB-U @ _STM-APPLY-SEARCH
         ENDOF
-        _STM-PM-DRAFT OF
-            _STM-SUB-A @ _STM-SUB-U @ _STM-DRAFT-OWNER! IF
-                S" Draft saved locally; nothing was published" 2200 ASHELL-TOAST
-            ELSE
-                S" Draft could not be updated locally" 2200 ASHELL-TOAST-ERROR
-            THEN
-        ENDOF
         _STM-PM-ACTOR OF
             _STM-SUB-A @ _STM-SUB-U @ _STM-ACTOR!
             DUP _STM-ACTOR-SET-STATUS ! CBUS-S-OK = IF
@@ -2076,14 +2532,6 @@ VARIABLE _STM-ACTOR-SET-STATUS
         S" Search retained posts:"
     THEN
     _STM-SEARCH-BUF _STM-SEARCH-U @ _STM-SHOW-PROMPT ;
-
-: _STM-BEGIN-DRAFT  ( -- )
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = IF
-        _STM-DRAFT-BLOCKED-TEXT 2600 ASHELL-TOAST-ERROR EXIT
-    THEN
-    _STM-PM-DRAFT S" Draft:"
-    _STM-DRAFT-REV @ IF _STM-DRAFT-BUF _STM-DRAFT-U @ ELSE 0 0 THEN
-    _STM-SHOW-PROMPT ;
 
 \ Sign in asks Desk to show the Bluesky account's sheet, through the
 \ account service Desk lends Streams; Desk holds the account.
@@ -2260,9 +2708,11 @@ VARIABLE _STM-BUI-CHANGED
                         2200 ASHELL-TOAST
                 ELSE _STM-VIEW @ _STM-V-SOURCES = IF
                     _STM-SOURCE-TOGGLE
+                ELSE _STM-VIEW @ _STM-V-DRAFTS = IF
+                    _STM-DRAFT-SELECTED @ _STM-DRAFT-OPEN
                 ELSE _STM-POST-VIEW? IF
                     _STM-OPEN-THREAD
-                THEN THEN THEN
+                THEN THEN THEN THEN
                 -1 EXIT
             ENDOF
             KEY-ESC OF
@@ -2300,6 +2750,13 @@ VARIABLE _STM-BUI-CHANGED
                     [CHAR] d OF _STM-BEGIN-SOURCE-REMOVE -1 EXIT ENDOF
                     [CHAR] D OF _STM-BEGIN-SOURCE-REMOVE -1 EXIT ENDOF
                 ENDCASE
+            ELSE _STM-VIEW @ _STM-V-DRAFTS = IF
+                CASE
+                    [CHAR] n OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] N OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] r OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
+                    [CHAR] R OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
+                ENDCASE
             ELSE _STM-VIEW @ _STM-V-TIMELINE = IF
                 CASE
                     [CHAR] r OF _STM-REFRESH-ALL-ACTION -1 EXIT ENDOF
@@ -2309,16 +2766,16 @@ VARIABLE _STM-BUI-CHANGED
                     [CHAR] S OF _STM-OPEN-SOURCES -1 EXIT ENDOF
                     [CHAR] b OF _STM-OPEN-BLUESKY -1 EXIT ENDOF
                     [CHAR] B OF _STM-OPEN-BLUESKY -1 EXIT ENDOF
-                    [CHAR] c OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
-                    [CHAR] C OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
+                    [CHAR] n OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] N OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] d OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
+                    [CHAR] D OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
                 ENDCASE
             ELSE
                 CASE
                     [CHAR] t OF _STM-OPEN-THREAD -1 EXIT ENDOF
                     [CHAR] T OF _STM-OPEN-THREAD -1 EXIT ENDOF
                     [CHAR] / OF _STM-BEGIN-SEARCH -1 EXIT ENDOF
-                    [CHAR] c OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
-                    [CHAR] C OF _STM-BEGIN-DRAFT -1 EXIT ENDOF
                     [CHAR] a OF _STM-BEGIN-ACTOR -1 EXIT ENDOF
                     [CHAR] A OF _STM-BEGIN-ACTOR -1 EXIT ENDOF
                     [CHAR] i OF _STM-SIGN-IN -1 EXIT ENDOF
@@ -2327,8 +2784,10 @@ VARIABLE _STM-BUI-CHANGED
                     [CHAR] R OF _STM-PUBLIC-REFRESH-ACTION -1 EXIT ENDOF
                     [CHAR] s OF _STM-OPEN-SOURCES -1 EXIT ENDOF
                     [CHAR] S OF _STM-OPEN-SOURCES -1 EXIT ENDOF
+                    [CHAR] n OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] N OF _STM-NEW-POST -1 EXIT ENDOF
                 ENDCASE
-            THEN THEN THEN
+            THEN THEN THEN THEN
             0 EXIT
         THEN
     THEN DROP 0 ;
@@ -2349,6 +2808,9 @@ VARIABLE _STM-BUI-CHANGED
     _STM-SOURCE-COLUMNS _STM-SOURCE-FIELDS _STM-TEXT-COLUMNS
     _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-SOURCES-RGN !
         _STM-SOURCE-CARDS-NEW _STM-SOURCES-LIST !
+    _STM-DRAFT-COLUMNS 2 _STM-TEXT-COLUMNS
+    _STM-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _STM-DRAFTS-RGN !
+        _STM-DRAFT-CARDS-NEW _STM-DRAFTS-LIST !
     _STM-BURROW-CARDS-NEW ;
 
 : _STM-PANEL-FREE  ( -- )
@@ -2360,9 +2822,12 @@ VARIABLE _STM-BUI-CHANGED
     _STM-EVENTS-RGN @ ?DUP IF RGN-FREE THEN
     _STM-SOURCES-LIST @ ?DUP IF LST-FREE THEN
     _STM-SOURCES-RGN @ ?DUP IF RGN-FREE THEN
+    _STM-DRAFTS-LIST @ ?DUP IF LST-FREE THEN
+    _STM-DRAFTS-RGN @ ?DUP IF RGN-FREE THEN
     _STM-BURROW-CARDS-FREE
     _STM-PANEL-RGN @ ?DUP IF RGN-FREE THEN
     0 _STM-SOURCES-LIST ! 0 _STM-SOURCES-RGN !
+    0 _STM-DRAFTS-LIST ! 0 _STM-DRAFTS-RGN !
     0 _STM-EVENTS-LIST ! 0 _STM-EVENTS-RGN !
     0 _STM-BLUESKY-LIST ! 0 _STM-BLUESKY-RGN !
     0 _STM-THREAD-LIST ! 0 _STM-THREAD-RGN ! 0 _STM-PANEL-RGN ! ;
@@ -2385,7 +2850,8 @@ VARIABLE _STM-BUI-CHANGED
 : _STM-DO-SOURCE-REMOVE  ( elem -- ) DROP _STM-BEGIN-SOURCE-REMOVE ;
 : _STM-DO-THREAD  ( elem -- ) DROP _STM-OPEN-THREAD ;
 : _STM-DO-SEARCH  ( elem -- ) DROP _STM-BEGIN-SEARCH ;
-: _STM-DO-COMPOSE  ( elem -- ) DROP _STM-BEGIN-DRAFT ;
+: _STM-DO-NEW-POST  ( elem -- ) DROP _STM-NEW-POST ;
+: _STM-DO-DRAFTS  ( elem -- ) DROP _STM-OPEN-DRAFTS ;
 : _STM-DO-ACTOR  ( elem -- ) DROP _STM-BEGIN-ACTOR ;
 : _STM-DO-REFRESH  ( elem -- ) DROP _STM-PUBLIC-REFRESH-ACTION ;
 : _STM-DO-SIGN-IN  ( elem -- ) DROP _STM-SIGN-IN ;
@@ -2574,6 +3040,7 @@ VARIABLE _STM-FO-SERVICE
 \ Close the sources' store and give the binding back.  False while a
 \ cancelled fetch still cleans up; the caller asks again.
 : _STM-FEEDS-RELEASE  ( -- detached? )
+    _STM-POSTS-RELEASE 0= IF 0 EXIT THEN
     _STM-FEEDS FEEDSRC-VALID? IF
         _STM-FEEDS FEEDSRC-CLOSE FEEDSRC-S-BUSY = IF 0 EXIT THEN
     THEN
@@ -2873,6 +3340,7 @@ VARIABLE _STM-TERMINAL-STATE
     0 _STM-BLUESKY-LIST ! 0 _STM-BLUESKY-RGN !
     0 _STM-THREAD-LIST ! 0 _STM-THREAD-RGN !
     0 _STM-SOURCES-LIST ! 0 _STM-SOURCES-RGN !
+    0 _STM-DRAFTS-LIST ! 0 _STM-DRAFTS-RGN !
     0 _STM-EVENTS-LIST ! 0 _STM-EVENTS-RGN !
     _STM-PM-NONE _STM-PROMPT-MODE !
     _STM-V-TIMELINE _STM-VIEW !
@@ -2882,8 +3350,8 @@ VARIABLE _STM-TERMINAL-STATE
     _STM-SOURCE-PENDING-WIPE
     0 _STM-SEARCH-U ! 0 _STM-SEARCH-MATCH-N !
     _STM-HOME-BIND
-    _STM-DRAFT-STORAGE-INIT DROP
     _STM-FEEDS-OPEN
+    _STM-POSTS-OPEN
     0 _STM-FEED-READY ! BFM-S-MISSING _STM-FEED-STATUS !
     _STM-SOURCE-NONE _STM-FEED-SOURCE !
     _STM-FEED-AUTH-CLEAR
@@ -2925,7 +3393,8 @@ VARIABLE _STM-TERMINAL-STATE
     S" source-remove" ['] _STM-DO-SOURCE-REMOVE UTUI-DO!
     S" thread" ['] _STM-DO-THREAD UTUI-DO!
     S" search" ['] _STM-DO-SEARCH UTUI-DO!
-    S" compose" ['] _STM-DO-COMPOSE UTUI-DO!
+    S" new-post" ['] _STM-DO-NEW-POST UTUI-DO!
+    S" drafts" ['] _STM-DO-DRAFTS UTUI-DO!
     S" actor" ['] _STM-DO-ACTOR UTUI-DO!
     S" sign-in" ['] _STM-DO-SIGN-IN UTUI-DO!
     S" refresh" ['] _STM-DO-REFRESH UTUI-DO!
@@ -2951,7 +3420,7 @@ VARIABLE _STM-TERMINAL-STATE
     _STM-PROMPT @ WDG-DRAW ;
 : STREAMS-TICK-CB  ( instance -- )
     _STM-ACTIVATE
-    _STM-BURROW-TICK _STM-FEEDS-TICK
+    _STM-BURROW-TICK _STM-FEEDS-TICK _STM-POSTS-TICK
     _STM-LIVE-CONSUME-TERMINAL ;
 
 : STREAMS-REQUEST-CLOSE-CB  ( reason instance -- decision )
@@ -2968,6 +3437,10 @@ VARIABLE _STM-TERMINAL-STATE
     THEN
     _STM-FEEDS-QUIESCE? 0= IF
         S" A source's fetch is still cleaning up; close was cancelled"
+        3000 ASHELL-TOAST-WARNING APP-CLOSE-D-CANCEL EXIT
+    THEN
+    _STM-POSTS-QUIESCE? 0= IF
+        S" A post is going out; close Streams once it has"
         3000 ASHELL-TOAST-WARNING APP-CLOSE-D-CANCEL EXIT
     THEN
     APP-CLOSE-D-ALLOW ;
@@ -2988,7 +3461,6 @@ VARIABLE _STM-SHUTDOWN-BURROW-OK
     _STM-PROMPT-RGN @ ?DUP IF RGN-FREE THEN
     _STM-PANEL-FREE
     _STM-FEED BFM-FEED-FREE
-    _STM-DRAFT-STORE STREAMS-DRAFT-STORE.REPLACE VREPL-FINI DROP
     _STM-LOAD-SELECTED-URI BFM-URI-CAP 0 FILL
     0 _STM-LOAD-SELECTED-U ! 0 _STM-LOAD-SELECTED-I !
     _STM-SOURCE-PENDING-WIPE
@@ -3037,14 +3509,16 @@ CREATE _STM-THREAD-SCHEMA CS-SIZE ALLOT
 CREATE _STM-THREAD-FIELDS 5 CS-FIELD-SIZE * ALLOT
 CREATE _STM-SEARCH-SCHEMA CS-SIZE ALLOT
 CREATE _STM-SEARCH-FIELDS 3 CS-FIELD-SIZE * ALLOT
-CREATE _STM-DRAFT-SCHEMA CS-SIZE ALLOT
-CREATE _STM-DRAFT-FIELDS 3 CS-FIELD-SIZE * ALLOT
-CREATE _STM-DRAFT-VALIDATION-SCHEMA CS-SIZE ALLOT
-CREATE _STM-DRAFT-VALIDATION-FIELDS 7 CS-FIELD-SIZE * ALLOT
-CREATE _STM-DRAFT-CREATE-SCHEMA CS-SIZE ALLOT
-CREATE _STM-DRAFT-CREATE-FIELDS CS-FIELD-SIZE ALLOT
-CREATE _STM-DRAFT-REPLACE-SCHEMA CS-SIZE ALLOT
-CREATE _STM-DRAFT-REPLACE-FIELDS 3 CS-FIELD-SIZE * ALLOT
+\ A post a person sends: the destination, the exact version and its text;
+\ the delivery Streams answers; and how a delivery goes.
+CREATE _STM-SEND-SCHEMA CS-SIZE ALLOT
+CREATE _STM-SEND-FIELDS 5 CS-FIELD-SIZE * ALLOT
+CREATE _STM-DIGEST-SCHEMA CS-SIZE ALLOT
+CREATE _STM-POST-TEXT-SCHEMA CS-SIZE ALLOT
+CREATE _STM-SENT-SCHEMA CS-SIZE ALLOT
+CREATE _STM-SENT-FIELDS CS-FIELD-SIZE ALLOT
+CREATE _STM-DELIVERY-SCHEMA CS-SIZE ALLOT
+CREATE _STM-DELIVERY-FIELDS CS-FIELD-SIZE ALLOT
 CREATE _STM-REFRESH-ACK-SCHEMA CS-SIZE ALLOT
 CREATE _STM-REFRESH-ACK-FIELDS 4 CS-FIELD-SIZE * ALLOT
 \ Text whose length the store or the feed sets, and any whole number.
@@ -3069,7 +3543,7 @@ CREATE _STM-NULLABLE-SOURCES-SCHEMA CS-SIZE ALLOT
 CREATE _STM-EVENT-REF-SCHEMA CS-SIZE ALLOT
 CREATE _STM-EVENT-REF-FIELDS 2 CS-FIELD-SIZE * ALLOT
 
-_STM-BURROW-BUILD? [IF] 23 [ELSE] 19 [THEN]
+_STM-BURROW-BUILD? [IF] 20 [ELSE] 16 [THEN]
 CONSTANT _STM-CAP-COUNT
 CREATE STREAMS-CAPS _STM-CAP-COUNT CAP-DESC * ALLOT
 : STREAMS-CAP-SELECTION STREAMS-CAPS ;
@@ -3077,26 +3551,30 @@ CREATE STREAMS-CAPS _STM-CAP-COUNT CAP-DESC * ALLOT
 : STREAMS-CAP-THREAD STREAMS-CAPS CAP-DESC 2 * + ;
 : STREAMS-CAP-FEED STREAMS-CAPS CAP-DESC 3 * + ;
 : STREAMS-CAP-SEARCH STREAMS-CAPS CAP-DESC 4 * + ;
-: STREAMS-CAP-DRAFT-CREATE STREAMS-CAPS CAP-DESC 5 * + ;
-: STREAMS-CAP-DRAFT-READ STREAMS-CAPS CAP-DESC 6 * + ;
-: STREAMS-CAP-DRAFT-REPLACE STREAMS-CAPS CAP-DESC 7 * + ;
-: STREAMS-CAP-DRAFT-VALIDATE STREAMS-CAPS CAP-DESC 8 * + ;
-: STREAMS-CAP-DRAFT-CURRENT STREAMS-CAPS CAP-DESC 9 * + ;
-: STREAMS-CAP-FEED-REFRESH STREAMS-CAPS CAP-DESC 10 * + ;
-: STREAMS-CAP-CONNECTOR-QUERY STREAMS-CAPS CAP-DESC 11 * + ;
-: STREAMS-CAP-CONNECTOR-READ STREAMS-CAPS CAP-DESC 12 * + ;
-: STREAMS-CAP-CONNECTOR-CONFIGURE STREAMS-CAPS CAP-DESC 13 * + ;
-: STREAMS-CAP-CONNECTOR-SET-ENABLED STREAMS-CAPS CAP-DESC 14 * + ;
-: STREAMS-CAP-CONNECTOR-REFRESH STREAMS-CAPS CAP-DESC 15 * + ;
-: STREAMS-CAP-EVENT-QUERY STREAMS-CAPS CAP-DESC 16 * + ;
-: STREAMS-CAP-EVENT-READ STREAMS-CAPS CAP-DESC 17 * + ;
-: STREAMS-CAP-EVENT-SEARCH STREAMS-CAPS CAP-DESC 18 * + ;
+: STREAMS-CAP-DESTINATION-SEND STREAMS-CAPS CAP-DESC 5 * + ;
+: STREAMS-CAP-DELIVERY-READ STREAMS-CAPS CAP-DESC 6 * + ;
+: STREAMS-CAP-FEED-REFRESH STREAMS-CAPS CAP-DESC 7 * + ;
+: STREAMS-CAP-CONNECTOR-QUERY STREAMS-CAPS CAP-DESC 8 * + ;
+: STREAMS-CAP-CONNECTOR-READ STREAMS-CAPS CAP-DESC 9 * + ;
+: STREAMS-CAP-CONNECTOR-CONFIGURE STREAMS-CAPS CAP-DESC 10 * + ;
+: STREAMS-CAP-CONNECTOR-SET-ENABLED STREAMS-CAPS CAP-DESC 11 * + ;
+: STREAMS-CAP-CONNECTOR-REFRESH STREAMS-CAPS CAP-DESC 12 * + ;
+: STREAMS-CAP-EVENT-QUERY STREAMS-CAPS CAP-DESC 13 * + ;
+: STREAMS-CAP-EVENT-READ STREAMS-CAPS CAP-DESC 14 * + ;
+: STREAMS-CAP-EVENT-SEARCH STREAMS-CAPS CAP-DESC 15 * + ;
 _STM-BURROW-BUILD? [IF]
-: STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 19 * + ;
-: STREAMS-CAP-BURROW-STATUS STREAMS-CAPS CAP-DESC 20 * + ;
-: STREAMS-CAP-BURROW-START STREAMS-CAPS CAP-DESC 21 * + ;
-: STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 22 * + ;
+: STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 16 * + ;
+: STREAMS-CAP-BURROW-STATUS STREAMS-CAPS CAP-DESC 17 * + ;
+: STREAMS-CAP-BURROW-START STREAMS-CAPS CAP-DESC 18 * + ;
+: STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 19 * + ;
 [THEN]
+
+\ The intents Streams declares by its owner: a send to its destination,
+\ and a read of how a delivery goes.
+2 CONSTANT STREAMS-INTENT-COUNT
+CREATE _STREAMS-INTENTS-RAW CINT-DESC-SIZE STREAMS-INTENT-COUNT * 7 + ALLOT
+: STREAMS-INTENTS  ( -- intents ) _STREAMS-INTENTS-RAW 7 + -8 AND ;
+: STREAMS-INTENT  ( index -- intent ) CINT-DESC-SIZE * STREAMS-INTENTS + ;
 
 VARIABLE _STM-CAP-REQ
 VARIABLE _STM-CAP-ARGS
@@ -3646,80 +4124,6 @@ VARIABLE _STM-REFRESH-RESULT-DEST
         THEN
     LOOP ;
 
-VARIABLE _STM-CV-DRAFT-A
-VARIABLE _STM-CV-DRAFT-U
-VARIABLE _STM-CV-DRAFT-REV
-
-: _STM-CV-DRAFT-FROM!  ( addr len revision value -- )
-    _STM-CV-DEST ! _STM-CV-DRAFT-REV !
-    _STM-CV-DRAFT-U ! _STM-CV-DRAFT-A !
-    3 _STM-CV-DEST @ _STM-CV-MAP!
-    S" resource" 0 _STM-CV-DEST @ _STM-CV-SLOT
-        S" streams:draft:local" ROT _STM-CV-RESOURCE!
-    S" revision" 1 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-CV-DRAFT-REV @ SWAP _STM-CV-INT!
-    S" text" 2 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CHILD !
-    _STM-CV-DRAFT-A @ _STM-CV-DRAFT-U @
-        _STM-CV-CHILD @ _STM-CV-STRING! ;
-
-: _STM-CV-DRAFT!  ( value -- )
-    _STM-CV-DEST !
-    _STM-DRAFT-BUF _STM-DRAFT-U @ _STM-DRAFT-REV @ _STM-CV-DEST @
-        _STM-CV-DRAFT-FROM! ;
-
-\ Draft command results are constructed away from the caller-owned result.
-\ Once persistence and the in-memory commit both succeed, ownership of the
-\ complete CV graph can be transferred without another allocation or failure.
-CREATE _STM-DRAFT-RESULT-CANDIDATE CV-SIZE ALLOT
-_STM-DRAFT-RESULT-CANDIDATE CV-INIT
-VARIABLE _STM-DRAFT-RESULT-DEST
-
-: _STM-DRAFT-RESULT-DISCARD  ( -- )
-    _STM-DRAFT-RESULT-CANDIDATE CV-FREE ;
-
-: _STM-DRAFT-RESULT-BUILD  ( addr len revision -- status )
-    _STM-DRAFT-RESULT-DISCARD
-    _STM-CV-BEGIN
-    _STM-DRAFT-RESULT-CANDIDATE _STM-CV-DRAFT-FROM!
-    _STM-DRAFT-RESULT-CANDIDATE _STM-CV-FINISH ?DUP IF EXIT THEN
-    _STM-DRAFT-RESULT-CANDIDATE _STM-DRAFT-SCHEMA
-        CS-VALIDATE-DEEP ?DUP IF
-        DROP _STM-DRAFT-RESULT-DISCARD CBUS-S-FAILED EXIT
-    THEN
-    CBUS-S-OK ;
-
-: _STM-DRAFT-RESULT-PUBLISH  ( result -- )
-    _STM-DRAFT-RESULT-DEST !
-    _STM-DRAFT-RESULT-DEST @ CV-FREE
-    _STM-DRAFT-RESULT-CANDIDATE _STM-DRAFT-RESULT-DEST @ CV-SIZE CMOVE
-    _STM-DRAFT-RESULT-CANDIDATE CV-INIT ;
-
-: _STM-CV-DRAFT-VALIDATION!  ( value -- )
-    _STM-CV-DEST ! 7 _STM-CV-DEST @ _STM-CV-MAP!
-    S" resource" 0 _STM-CV-DEST @ _STM-CV-SLOT
-        S" streams:draft:local" ROT _STM-CV-RESOURCE!
-    S" revision" 1 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-DRAFT-REV @ SWAP _STM-CV-INT!
-    S" local_valid" 2 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-DRAFT-U @ 0> SWAP _STM-CV-BOOL!
-    S" byte_count" 3 _STM-CV-DEST @ _STM-CV-SLOT
-        _STM-DRAFT-U @ SWAP _STM-CV-INT!
-    S" publishability" 4 _STM-CV-DEST @ _STM-CV-SLOT
-        S" unchecked" ROT _STM-CV-STRING!
-    S" external_effect" 5 _STM-CV-DEST @ _STM-CV-SLOT
-        S" none" ROT _STM-CV-STRING!
-    S" problem" 6 _STM-CV-DEST @ _STM-CV-SLOT _STM-CV-CHILD !
-    _STM-DRAFT-U @ 0= IF
-        S" draft is empty" _STM-CV-CHILD @ _STM-CV-STRING!
-    ELSE
-        _STM-CV-CHILD @ _STM-CV-NULL!
-    THEN ;
-
-: _STM-DRAFT-RESOURCE?  ( value -- flag )
-    DUP 0= IF DROP 0 EXIT THEN
-    DUP CV-TYPE@ CV-T-RESOURCE <> IF DROP 0 EXIT THEN
-    DUP CV-DATA@ SWAP CV-LEN@
-    S" streams:draft:local" STR-STR= ;
 
 : _STM-CAP-SELECTION-H  ( request instance -- status )
     _STM-ACTIVATE _STM-CAP-REQ ! _STM-CV-BEGIN
@@ -3801,93 +4205,6 @@ VARIABLE _STM-DRAFT-RESULT-DEST
     _STM-CAP-A @ _STM-CAP-U @ _STM-CAP-REQ @ CBR.RESULT
         _STM-CV-SEARCH!
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
-
-: _STM-CAP-DRAFT-CREATE-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = IF
-        CBUS-S-FAILED EXIT
-    THEN
-    _STM-DRAFT-REV @ IF CBUS-S-BUSY EXIT THEN
-    S" text" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID EXIT
-    THEN
-    DUP CV-TYPE@ CV-T-STRING <> IF DROP CBUS-S-INVALID EXIT THEN
-    DUP CV-LEN@ DUP 0< OVER _STM-DRAFT-CAP > OR IF
-        2DROP CBUS-S-INVALID EXIT
-    THEN
-    _STM-CAP-U ! CV-DATA@ _STM-CAP-A !
-    _STM-CAP-A @ _STM-CAP-U @ UTF8-VALID? 0= IF
-        CBUS-S-INVALID EXIT
-    THEN
-    _STM-CAP-A @ _STM-CAP-U @ 1 _STM-DRAFT-RESULT-BUILD
-        ?DUP IF EXIT THEN
-    _STM-CAP-A @ _STM-CAP-U @ _STM-DRAFT! 0= IF
-        _STM-DRAFT-RESULT-DISCARD _STM-INVALIDATE
-        CBUS-S-FAILED EXIT
-    THEN
-    _STM-CAP-REQ @ CBR.RESULT _STM-DRAFT-RESULT-PUBLISH
-    _STM-INVALIDATE CBUS-S-OK ;
-: _STM-CAP-DRAFT-READ-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-DRAFT-RESOURCE?
-    0= IF CBUS-S-NOT-FOUND EXIT THEN
-    _STM-DRAFT-REV @ 0= IF CBUS-S-NOT-FOUND EXIT THEN
-    _STM-CV-BEGIN
-    _STM-CAP-REQ @ CBR.RESULT DUP _STM-CV-DRAFT! _STM-CV-FINISH ;
-: _STM-CAP-DRAFT-REPLACE-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-DRAFT-PERSIST-MODE @ _STM-DP-BLOCKED = IF
-        CBUS-S-FAILED EXIT
-    THEN
-    S" resource" _STM-CAP-ARGS @ CV-MAP-FIND _STM-DRAFT-RESOURCE?
-    0= IF CBUS-S-NOT-FOUND EXIT THEN
-    _STM-DRAFT-REV @ 0= IF CBUS-S-NOT-FOUND EXIT THEN
-    S" expected_revision" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID EXIT
-    THEN
-    DUP CV-TYPE@ CV-T-INT <> IF DROP CBUS-S-INVALID EXIT THEN
-    CV-DATA@ DUP 0< IF DROP CBUS-S-INVALID EXIT THEN _STM-CAP-EXPECTED !
-    _STM-CAP-EXPECTED @ _STM-DRAFT-REV @ <> IF
-        CBUS-S-STALE-REVISION EXIT
-    THEN
-    S" text" _STM-CAP-ARGS @ CV-MAP-FIND DUP 0= IF
-        DROP CBUS-S-INVALID EXIT
-    THEN
-    DUP CV-TYPE@ CV-T-STRING <> IF DROP CBUS-S-INVALID EXIT THEN
-    DUP CV-LEN@ DUP 0< OVER _STM-DRAFT-CAP > OR IF
-        2DROP CBUS-S-INVALID EXIT
-    THEN
-    _STM-CAP-U ! CV-DATA@ _STM-CAP-A !
-    _STM-CAP-A @ _STM-CAP-U @ UTF8-VALID? 0= IF
-        CBUS-S-INVALID EXIT
-    THEN
-    _STM-DRAFT-REV @ CV-CELL-MAX >= IF CBUS-S-FAILED EXIT THEN
-    _STM-CAP-A @ _STM-CAP-U @ _STM-DRAFT-REV @ 1+
-        _STM-DRAFT-RESULT-BUILD ?DUP IF EXIT THEN
-    _STM-CAP-A @ _STM-CAP-U @ _STM-DRAFT! 0= IF
-        _STM-DRAFT-RESULT-DISCARD _STM-INVALIDATE
-        CBUS-S-FAILED EXIT
-    THEN
-    _STM-CAP-REQ @ CBR.RESULT _STM-DRAFT-RESULT-PUBLISH
-    _STM-INVALIDATE CBUS-S-OK ;
-: _STM-CAP-DRAFT-VALIDATE-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-DRAFT-RESOURCE?
-    0= IF CBUS-S-NOT-FOUND EXIT THEN
-    _STM-DRAFT-REV @ 0= IF CBUS-S-NOT-FOUND EXIT THEN
-    _STM-CV-BEGIN
-    _STM-CAP-REQ @ CBR.RESULT DUP
-        _STM-CV-DRAFT-VALIDATION! _STM-CV-FINISH ;
-
-: _STM-CAP-DRAFT-CURRENT-H  ( request instance -- status )
-    _STM-ACTIVATE _STM-CAP-REQ ! _STM-CV-BEGIN
-    _STM-CAP-REQ @ CBR.RESULT DUP
-    _STM-DRAFT-REV @ 0= IF
-        CV-NULL!
-    ELSE
-        S" streams:draft:local" ROT CV-RESOURCE! ?DUP IF
-            _STM-CV-FAIL!
-        THEN
-    THEN
-    _STM-CV-FINISH ;
 
 \ A connector resource argument: the source it names at its revision.
 \ Revision 0 names the current revision, which EXACT? refuses.
@@ -4129,6 +4446,134 @@ CREATE _STM-CC-ID RID-SIZE ALLOT
         _STM-CV-EVENT-SEARCH!
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
 
+\ --- Posting ---
+
+CREATE _STM-CAP-DIGEST RID-SIZE ALLOT
+\ "Post to Bluesky as @" and the longest handle.
+20 AT-HANDLE-LENGTH-MAX + CONSTANT _STM-ACTION-CAP
+CREATE _STM-ACTION-BUF _STM-ACTION-CAP ALLOT
+VARIABLE _STM-ACTION-U
+
+\ Whether VALUE locates Streams' Bluesky destination.
+: _STM-OUR-DESTINATION?  ( value -- flag )
+    DUP 0= IF DROP 0 EXIT THEN
+    _STM-CAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF 0 EXIT THEN
+    _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF 0 EXIT THEN
+    _STM-CAP-LOC QLOC.REF RREF.ID SPDEST-DESTINATION-ID RID= ;
+
+\ What the destination refused, as the request's status.
+: _STM-SEND-REFUSED  ( spdest-status -- bus-status )
+    CASE
+        SPDEST-S-LIMIT OF CBUS-S-INVALID ENDOF
+        SPDEST-S-VERSION OF CBUS-S-INVALID ENDOF
+        SPDEST-S-INVALID OF CBUS-S-INVALID ENDOF
+        SPDEST-S-SIGNED-OUT OF CBUS-S-DENIED ENDOF
+        SPDEST-S-READ-ONLY OF CBUS-S-DENIED ENDOF
+        SPDEST-S-STATE OF CBUS-S-BUSY ENDOF
+        SPDEST-S-NOMEM OF CBUS-S-NOMEM ENDOF
+        >R CBUS-S-FAILED R>
+    ENDCASE ;
+
+\ streams.destination.send: the person's own post of an exact version,
+\ sent from Desk's review.  The destination holds the text to its
+\ profile and to the version's digest, and answers the post's delivery.
+: _STM-CAP-SEND-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-CAP-REQ @ CBR.PRINCIPAL @ CPRINC-USER <> IF CBUS-S-DENIED EXIT THEN
+    _STM-CAP-REQ @ CBR.FLAGS @ CBR-F-APPROVED AND 0= IF
+        CBUS-S-NEEDS-APPROVAL EXIT
+    THEN
+    _STM-POSTS SPDEST-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
+        CBUS-S-NOT-FOUND EXIT
+    THEN
+    XVER-RESOURCE$ _STM-CAP-ARGS @ CV-MAP-FIND ?DUP 0= IF
+        CBUS-S-INVALID EXIT
+    THEN
+    _STM-CAP-RREF IRES-RREF@ IRES-S-OK <> IF CBUS-S-INVALID EXIT THEN
+    XVER-REVISION$ _STM-CAP-ARGS @ CV-MAP-FIND ?DUP 0= IF
+        CBUS-S-INVALID EXIT
+    THEN
+    DUP CV-TYPE@ CV-T-INT <> IF DROP CBUS-S-INVALID EXIT THEN
+    CV-DATA@ _STM-CAP-EXPECTED !
+    XVER-DIGEST$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    _STM-CAP-DIGEST XVER-DIGEST@ 0= IF CBUS-S-INVALID EXIT THEN
+    XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    _STM-CAP-RREF RREF.ID _STM-CAP-EXPECTED @ _STM-CAP-DIGEST _STM-NOW-MS
+        _STM-POSTS SPDEST-SEND
+    ?DUP IF _STM-SEND-REFUSED EXIT THEN
+    _STM-CV-BEGIN
+    1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
+    S" delivery" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+        >R _STM-OWNER$ _STM-POSTS SPDEST-ATTEMPT R> _STA-QLOC!
+        ?DUP IF _STM-CV-FAIL! THEN
+    THEN
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
+\ The preview Desk's review shows: what the send would do, naming the
+\ account it posts as, and the exact text.  It sends nothing.
+: _STM-CAP-SEND-PREVIEW  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
+        CBUS-S-NOT-FOUND EXIT
+    THEN
+    XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    _STM-CAP-U ! _STM-CAP-A !
+    ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE ?DUP 0= IF
+        CBUS-S-DENIED EXIT
+    THEN
+    ATAS-HANDLE$ DUP 0= OVER AT-HANDLE-LENGTH-MAX > OR IF
+        2DROP CBUS-S-DENIED EXIT
+    THEN
+    S" Post to Bluesky as @" _STM-ACTION-BUF SWAP DUP _STM-ACTION-U ! MOVE
+    TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE
+    _STM-ACTION-U +!
+    _STM-CV-BEGIN
+    2 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
+    S" action" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+        >R _STM-ACTION-BUF _STM-ACTION-U @ R> _STM-CV-STRING!
+    THEN
+    S" content" 1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+        >R _STM-CAP-A @ _STM-CAP-U @ R> _STM-CV-STRING!
+    THEN
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
+: _STM-DELIVERY$  ( d -- a u )
+    CASE
+        SPDEST-D-QUEUED OF S" queued" ENDOF
+        SPDEST-D-SENDING OF S" sending" ENDOF
+        SPDEST-D-DELIVERED OF S" delivered" ENDOF
+        SPDEST-D-UNCERTAIN OF S" uncertain" ENDOF
+        >R S" failed" R>
+    ENDCASE ;
+
+\ delivery.read: how a post Streams named in its delivery goes.  A
+\ finished post's delivery goes to Library again, which keeps the first,
+\ so a record cut short reaches the document when the post is followed.
+: _STM-CAP-DELIVERY-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-POSTS SPDEST-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ _STM-CAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF
+        CBUS-S-INVALID EXIT
+    THEN
+    _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF CBUS-S-NOT-FOUND EXIT THEN
+    _STM-CAP-LOC QLOC.REF RREF.ID _STM-CAP-DIGEST RID-COPY
+    _STM-CAP-DIGEST _STM-POSTS SPDEST-DELIVERY@ ?DUP IF
+        NIP SPDEST-S-NOT-FOUND = IF CBUS-S-NOT-FOUND ELSE CBUS-S-FAILED THEN
+        EXIT
+    THEN
+    DUP SPDEST-D-DELIVERED = OVER SPDEST-D-UNCERTAIN = OR IF
+        _STM-CAP-DIGEST _STM-POSTED-ADD
+    THEN
+    _STM-CV-BEGIN
+    1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
+    S" state" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+        >R _STM-DELIVERY$ R> _STM-CV-STRING!
+    ELSE
+        DROP
+    THEN
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
 \ A Streams capability, before its own fields.  Its results are pages,
 \ items, drafts and connectors, with no bound of their own.
 : _STM-CAP-COMMON  ( cap -- )
@@ -4194,7 +4639,7 @@ VARIABLE _STM-SS-S
     BFM-DID-CAP _STM-DID-SCHEMA _STM-STRING-SCHEMA!
     BFM-HANDLE-CAP _STM-HANDLE-SCHEMA _STM-STRING-SCHEMA!
     BFM-DISPLAY-CAP _STM-DISPLAY-SCHEMA _STM-STRING-SCHEMA!
-    _STM-DRAFT-CAP _STM-TEXT-SCHEMA _STM-STRING-SCHEMA!
+    BFM-TEXT-CAP _STM-TEXT-SCHEMA _STM-STRING-SCHEMA!
     _STM-CAP-DATETIME-MAX _STM-DATETIME-SCHEMA _STM-STRING-SCHEMA!
     _STM-QUERY-CAP _STM-QUERY-SCHEMA _STM-STRING-SCHEMA!
     STREAMS-PUBLIC-ACTOR-CAPACITY
@@ -4408,42 +4853,30 @@ VARIABLE _STM-SS-S
         _STM-SEARCH-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
     _STM-SEARCH-FIELDS 3 _STM-SEARCH-SCHEMA _STM-MAP-SCHEMA!
 
-    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-FIELDS _STM-SCHEMA-FIELD!
-    S" revision" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
-    S" text" _STM-TEXT-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
-    _STM-DRAFT-FIELDS 3 _STM-DRAFT-SCHEMA _STM-MAP-SCHEMA!
-
-    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS _STM-SCHEMA-FIELD!
-    S" revision" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
-    S" local_valid" _STM-BOOL-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
-    S" byte_count" _STM-COUNT-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS CS-FIELD-SIZE 3 * + _STM-SCHEMA-FIELD!
-    S" publishability" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS CS-FIELD-SIZE 4 * + _STM-SCHEMA-FIELD!
-    S" external_effect" _STM-META-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS CS-FIELD-SIZE 5 * + _STM-SCHEMA-FIELD!
-    S" problem" _STM-NULLABLE-META-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-VALIDATION-FIELDS CS-FIELD-SIZE 6 * + _STM-SCHEMA-FIELD!
-    _STM-DRAFT-VALIDATION-FIELDS 7 _STM-DRAFT-VALIDATION-SCHEMA
-        _STM-MAP-SCHEMA!
-
-    S" text" _STM-TEXT-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-CREATE-FIELDS _STM-SCHEMA-FIELD!
-    _STM-DRAFT-CREATE-FIELDS 1 _STM-DRAFT-CREATE-SCHEMA _STM-MAP-SCHEMA!
-    S" resource" _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-REPLACE-FIELDS _STM-SCHEMA-FIELD!
-    S" expected_revision" _STM-REVISION-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-REPLACE-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
-    S" text" _STM-TEXT-SCHEMA CSF-F-REQUIRED
-        _STM-DRAFT-REPLACE-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
-    _STM-DRAFT-REPLACE-FIELDS 3 _STM-DRAFT-REPLACE-SCHEMA
-        _STM-MAP-SCHEMA!
+    \ A send: the destination's locator, the version by its resource,
+    \ domain revision and content digest, and the version's text, which
+    \ the destination's profile bounds.
+    _STM-DIGEST-SCHEMA CS-INIT
+    CV-T-STRING CS-TYPE-BIT _STM-DIGEST-SCHEMA CS-ALLOW-MASK!
+    SHA3-256-HEX-LEN _STM-DIGEST-SCHEMA CS-MAX-LEN!
+    SPDEST-BYTES _STM-POST-TEXT-SCHEMA _STM-STRING-SCHEMA!
+    S" destination" QLOC-VALUE-SCHEMA CSF-F-REQUIRED
+        _STM-SEND-FIELDS _STM-SCHEMA-FIELD!
+    XVER-RESOURCE$ _STM-RESOURCE-SCHEMA CSF-F-REQUIRED
+        _STM-SEND-FIELDS CS-FIELD-SIZE + _STM-SCHEMA-FIELD!
+    XVER-REVISION$ _STM-REVISION-SCHEMA CSF-F-REQUIRED
+        _STM-SEND-FIELDS CS-FIELD-SIZE 2 * + _STM-SCHEMA-FIELD!
+    XVER-DIGEST$ _STM-DIGEST-SCHEMA CSF-F-REQUIRED
+        _STM-SEND-FIELDS CS-FIELD-SIZE 3 * + _STM-SCHEMA-FIELD!
+    XVER-CONTENT$ _STM-POST-TEXT-SCHEMA CSF-F-REQUIRED
+        _STM-SEND-FIELDS CS-FIELD-SIZE 4 * + _STM-SCHEMA-FIELD!
+    _STM-SEND-FIELDS 5 _STM-SEND-SCHEMA _STM-MAP-SCHEMA!
+    S" delivery" QLOC-VALUE-SCHEMA CSF-F-REQUIRED
+        _STM-SENT-FIELDS _STM-SCHEMA-FIELD!
+    _STM-SENT-FIELDS 1 _STM-SENT-SCHEMA _STM-MAP-SCHEMA!
+    S" state" _STM-META-SCHEMA CSF-F-REQUIRED
+        _STM-DELIVERY-FIELDS _STM-SCHEMA-FIELD!
+    _STM-DELIVERY-FIELDS 1 _STM-DELIVERY-SCHEMA _STM-MAP-SCHEMA!
 
     S" actor" _STM-ACTOR-SCHEMA CSF-F-REQUIRED
         _STM-REFRESH-ACK-FIELDS _STM-SCHEMA-FIELD!
@@ -4513,47 +4946,30 @@ _STM-BURROW-BUILD? [IF]
     CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR STREAMS-CAP-SEARCH CAP.FLAGS !
     ['] _STM-CAP-SEARCH-H STREAMS-CAP-SEARCH CAP.HANDLER-XT !
 
-    STREAMS-CAP-DRAFT-CREATE CAP-K-COMMAND
-    S" streams.draft.create" S" Create draft" S" Create the target-scoped unpublished draft if absent"
-    _STM-CAP-META _STM-DRAFT-CREATE-SCHEMA STREAMS-CAP-DRAFT-CREATE CAP.IN-SCHEMA !
-    _STM-DRAFT-SCHEMA STREAMS-CAP-DRAFT-CREATE CAP.OUT-SCHEMA !
-    CAP-E-MUTATE CAP-E-PERSIST OR
-        STREAMS-CAP-DRAFT-CREATE CAP.EFFECTS !
-    ['] _STM-CAP-DRAFT-CREATE-H STREAMS-CAP-DRAFT-CREATE CAP.HANDLER-XT !
-
-    STREAMS-CAP-DRAFT-READ CAP-K-RESOURCE
-    S" streams.draft.read" S" Read draft" S" Read the local unpublished draft and revision"
-    _STM-CAP-META _STM-RESOURCE-SCHEMA STREAMS-CAP-DRAFT-READ CAP.IN-SCHEMA !
-    _STM-DRAFT-SCHEMA STREAMS-CAP-DRAFT-READ CAP.OUT-SCHEMA ! CAP-E-OBSERVE STREAMS-CAP-DRAFT-READ CAP.EFFECTS !
-    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR STREAMS-CAP-DRAFT-READ CAP.FLAGS !
-    ['] _STM-CAP-DRAFT-READ-H STREAMS-CAP-DRAFT-READ CAP.HANDLER-XT !
-
-    STREAMS-CAP-DRAFT-REPLACE CAP-K-COMMAND
-    S" streams.draft.replace" S" Replace draft" S" Replace an exact draft revision without publishing"
-    _STM-CAP-META _STM-DRAFT-REPLACE-SCHEMA STREAMS-CAP-DRAFT-REPLACE CAP.IN-SCHEMA !
-    _STM-DRAFT-SCHEMA STREAMS-CAP-DRAFT-REPLACE CAP.OUT-SCHEMA !
-    CAP-E-MUTATE CAP-E-PERSIST OR
-        STREAMS-CAP-DRAFT-REPLACE CAP.EFFECTS !
-    ['] _STM-CAP-DRAFT-REPLACE-H STREAMS-CAP-DRAFT-REPLACE CAP.HANDLER-XT !
-
-    STREAMS-CAP-DRAFT-VALIDATE CAP-K-RESOURCE
-    S" streams.draft.validate" S" Validate draft" S" Validate the draft without publishing or network access"
-    _STM-CAP-META _STM-RESOURCE-SCHEMA STREAMS-CAP-DRAFT-VALIDATE CAP.IN-SCHEMA !
-    _STM-DRAFT-VALIDATION-SCHEMA STREAMS-CAP-DRAFT-VALIDATE CAP.OUT-SCHEMA ! CAP-E-OBSERVE STREAMS-CAP-DRAFT-VALIDATE CAP.EFFECTS !
-    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR STREAMS-CAP-DRAFT-VALIDATE CAP.FLAGS !
-    ['] _STM-CAP-DRAFT-VALIDATE-H STREAMS-CAP-DRAFT-VALIDATE CAP.HANDLER-XT !
-
-    STREAMS-CAP-DRAFT-CURRENT CAP-K-RESOURCE
-    S" streams.draft.current" S" Current draft" S" Read the target-scoped unpublished draft resource if present"
+    STREAMS-CAP-DESTINATION-SEND CAP-K-COMMAND
+    S" streams.destination.send" S" Post to Bluesky"
+        S" Post an exact version of a document, which the person reviewed and sent, as the signed-in Bluesky account"
     _STM-CAP-META
-    _STM-NULL-SCHEMA STREAMS-CAP-DRAFT-CURRENT CAP.IN-SCHEMA !
-    _STM-NULLABLE-RESOURCE-SCHEMA
-        STREAMS-CAP-DRAFT-CURRENT CAP.OUT-SCHEMA !
-    CAP-E-OBSERVE STREAMS-CAP-DRAFT-CURRENT CAP.EFFECTS !
-    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-CONTEXT-DEFAULT OR
-        STREAMS-CAP-DRAFT-CURRENT CAP.FLAGS !
-    ['] _STM-CAP-DRAFT-CURRENT-H
-        STREAMS-CAP-DRAFT-CURRENT CAP.HANDLER-XT !
+    _STM-SEND-SCHEMA STREAMS-CAP-DESTINATION-SEND CAP.IN-SCHEMA !
+    _STM-SENT-SCHEMA STREAMS-CAP-DESTINATION-SEND CAP.OUT-SCHEMA !
+    \ A post leaves the machine, and the outbox keeps it.
+    CAP-E-EXTERNAL CAP-E-PERSIST OR
+        STREAMS-CAP-DESTINATION-SEND CAP.EFFECTS !
+    ['] _STM-CAP-SEND-H STREAMS-CAP-DESTINATION-SEND CAP.HANDLER-XT !
+    ['] _STM-CAP-SEND-PREVIEW STREAMS-CAP-DESTINATION-SEND CAP.PREVIEW-XT !
+
+    STREAMS-CAP-DELIVERY-READ CAP-K-RESOURCE
+    S" streams.delivery.read" S" Read a post's delivery"
+        S" Read how a post Streams took goes: queued, sending, delivered, uncertain or failed"
+    _STM-CAP-META
+    QLOC-VALUE-SCHEMA STREAMS-CAP-DELIVERY-READ CAP.IN-SCHEMA !
+    _STM-DELIVERY-SCHEMA STREAMS-CAP-DELIVERY-READ CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE STREAMS-CAP-DELIVERY-READ CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+        STREAMS-CAP-DELIVERY-READ CAP.FLAGS !
+    \ The longest state, delivered or uncertain, in its map.
+    21 STREAMS-CAP-DELIVERY-READ CAP.MAX-RESULT !
+    ['] _STM-CAP-DELIVERY-H STREAMS-CAP-DELIVERY-READ CAP.HANDLER-XT !
 
     STREAMS-CAP-FEED-REFRESH CAP-K-COMMAND
     S" streams.feed.refresh" S" Refresh public feed"
@@ -4666,10 +5082,17 @@ CREATE _STREAMS-COMP-DESC-RAW COMP-DESC 7 + ALLOT
 
 VARIABLE _STM-COMP-SETUP-DESC
 
+\ Intent INDEX: ID for CAP, declared by Streams' owner.
+: _STM-INTENT!  ( cap id-a id-u index -- )
+    STREAMS-INTENT DUP CINT-DESC-INIT >R
+    R@ CINTD.ID-U ! R@ CINTD.ID-A !
+    _STM-OWNER$ R@ CINTD.OWNER-U ! R@ CINTD.OWNER-A !
+    R> CINTD.CAP ! ;
+
 : STREAMS-COMP-SETUP  ( comp-desc -- )
     _STM-COMP-SETUP-DESC !
     _STM-CAP-SETUP _STM-COMP-SETUP-DESC @ COMP-DESC-INIT
-    \ Streams keeps its draft and its sources' store in its home.
+    \ Streams keeps its sources' store, and its outbox, in its home.
     PLACES-NEED-HOME _STM-COMP-SETUP-DESC @ COMP.PLACE-NEEDS !
     S" org.akashic.streams"
         _STM-COMP-SETUP-DESC @ COMP.ID-U !
@@ -4681,7 +5104,11 @@ VARIABLE _STM-COMP-SETUP-DESC
     ['] _STM-STATE-FINI
         _STM-COMP-SETUP-DESC @ COMP.STATE-FINI-XT !
     STREAMS-CAPS _STM-COMP-SETUP-DESC @ COMP.CAPS-A !
-    _STM-CAP-COUNT _STM-COMP-SETUP-DESC @ COMP.CAPS-N ! ;
+    _STM-CAP-COUNT _STM-COMP-SETUP-DESC @ COMP.CAPS-N !
+    STREAMS-CAP-DESTINATION-SEND S" resource.send" 0 _STM-INTENT!
+    STREAMS-CAP-DELIVERY-READ S" delivery.read" 1 _STM-INTENT!
+    STREAMS-INTENTS _STM-COMP-SETUP-DESC @ COMP.INTENTS-A !
+    STREAMS-INTENT-COUNT _STM-COMP-SETUP-DESC @ COMP.INTENTS-N ! ;
 
 : _STREAMS-COMP-SETUP  ( -- )
     STREAMS-COMP-DESC STREAMS-COMP-SETUP ;

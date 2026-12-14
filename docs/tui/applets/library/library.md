@@ -188,11 +188,12 @@ receipt.  `library.collection.describe` answers a collection's domain
 revision, request seal and title, the exact state a collection-scoped
 query takes.
 
-Another applet reaches create, the facts page, the record of a delivery
-and a collection's description through Desk: Library declares each as an
-intent of the operation's own id, by its owner and no kind, so Desk routes
-the request to Library's lens or, with the lens closed, to Library's
-resident, and opens no lens for it.
+Another applet reaches Library's status, create, the facts page, the
+record of a delivery and a collection's description through Desk: Library
+declares each as an intent of the operation's own id, by its owner and no
+kind, so Desk routes the request to Library's lens or, with the lens closed,
+to Library's resident, and opens no lens for it. Streams' New post reads
+the status for the generation its create names.
 
 Collection open is Library's `resource.open`, which declares the owner
 `org.akashic.library` and the kind `collection`, so Desk sends it a

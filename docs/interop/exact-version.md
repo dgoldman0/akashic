@@ -20,7 +20,11 @@ defined once:
 | `XVER-TITLE$` | `title` |
 | `XVER-LINEAGE$` | `lineage` |
 
-`XVER-DIGEST-HEX? ( a u -- flag )` says whether a text is such a digest.
+`XVER-DIGEST-HEX? ( a u -- flag )` says whether a text is such a digest, and
+`XVER-DIGEST@ ( a u digest -- flag )` reads one into its 32 bytes at DIGEST,
+leaving DIGEST as it was and answering false for any other text. Library
+reads the digests its operations take with it, and Streams the digest of a
+version a person sends ([streams.md](../tui/applets/streams/streams.md#posting)).
 
 Two capability flags ([capability.f](../../akashic/interop/capability.f))
 declare the form. `CAP-F-EXACT-READ` marks an operation whose result names

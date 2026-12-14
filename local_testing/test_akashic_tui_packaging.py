@@ -1707,8 +1707,12 @@ def test_ordinary_streams_excludes_public_network_composition() -> None:
     assert "tui/applets/streams/bluesky-public.f" not in modules
     assert "atproto/public-author-feed.f" not in modules
     assert "net/web-roots.f" not in modules
-    assert "net/transports/kdos-tls.f" not in modules
-    assert not _requires_megapad_networking(closure)
+    # Streams posts through the exchange the signed-in account lends it,
+    # which drives KDOS TLS, so ordinary Streams carries MegaPad's networking
+    # module; it still brings no trust roots of its own.
+    assert "atproto/xrpc-exchange.f" in modules
+    assert "net/transports/kdos-tls.f" in modules
+    assert _requires_megapad_networking(closure)
 
 
 def test_readable_text_and_media_types_stay_reusable_boundaries() -> None:
