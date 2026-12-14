@@ -1059,6 +1059,19 @@ def test_overlay_paint_no_crash():
     ]), "PAINT-OK")
 
 
+def test_overlay_hide_and_show_leave_the_stack_as_they_found_it():
+    """UTUI-HIDE and UTUI-SHOW each take their id and leave nothing, so a
+    caller's stack is as it was: the app shell checks that its passes leave
+    the stack where they began."""
+    check("overlay-hide-show-depth", _xml_lines(_XML_OVERLAY, extra_after=[
+        'DROP',
+        ': T-HIDE-LEFT  ( -- n )  DEPTH >R S" popup" UTUI-HIDE DEPTH R> - ;',
+        ': T-SHOW-LEFT  ( -- n )  DEPTH >R S" popup" UTUI-SHOW DEPTH R> - ;',
+        'T-HIDE-LEFT ." HIDE-LEFT=" . CR',
+        'T-SHOW-LEFT ." SHOW-LEFT=" . CR',
+    ]), check_fn=lambda o: "HIDE-LEFT=0 " in o and "SHOW-LEFT=0 " in o)
+
+
 def test_overlay_dialog_show_hide():
     """UTUI-SHOW-DIALOG / UTUI-HIDE-DIALOG work as legacy wrappers."""
     check("overlay-dialog-legacy", _xml_lines(_XML_OVERLAY_DIALOG, extra_after=[
@@ -1122,6 +1135,35 @@ def test_overlay_skip_children_pass1():
         'UTUI-PAINT',
         '." PASS-OK" CR',
     ]), "PASS-OK")
+
+
+# A menu bar whose File menu holds one item, and a key event to send it.
+_XML_MENU_KEYS = (
+    '<uidl><menubar>'
+    '<menu id=file label=File><item id=open text=Open do=open/></menu>'
+    '</menubar></uidl>'
+)
+_MENU_KEY_LINES = [
+    'DROP',
+    'CREATE _TEV 24 ALLOT',
+    ': T-KEY  ( code mods -- ev )  _TEV 16 + !  _TEV 8 + !  KEY-T-SPECIAL _TEV !  _TEV ;',
+    'S" file" UTUI-BY-ID UTUI-FOCUS!',
+]
+
+
+def test_a_modified_down_on_a_closed_menu_is_not_the_menus():
+    """Unmodified arrows move focus before a menu sees them, so the Down a
+    focused menu title gets carries a modifier.  With no menu open the menu
+    answers that it did not take the key, and the caller's stack keeps its
+    cells; the key opened nothing."""
+    check("menu-down-closed", _xml_lines(_XML_MENU_KEYS, extra_after=_MENU_KEY_LINES + [
+        'VARIABLE _T-HANDLED  VARIABLE _T-LEFT',
+        ': T-DOWN  ( -- )  4242 DEPTH >R',
+        '    KEY-DOWN KEY-MOD-SHIFT T-KEY UTUI-DISPATCH-KEY _T-HANDLED !',
+        '    DEPTH R> - _T-LEFT ! ;',
+        'T-DOWN ." HANDLED=" _T-HANDLED @ . ." LEFT=" _T-LEFT @ .',
+        '." KEPT=" . ." OPEN=" _UTUI-MENU-OPEN @ . CR',
+    ]), check_fn=lambda o: "HANDLED=0 LEFT=0 KEPT=4242 OPEN=0 " in o)
 
 
 def test_menubar_layout():

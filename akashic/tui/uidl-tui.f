@@ -1750,7 +1750,10 @@ VARIABLE _UTUI-MENU-SAVE-Z
         THEN
     REPEAT DROP ;
 
-\ <menu> key handler: Enter/Space/Down opens; Esc closes; arrows navigate
+\ <menu> key handler: Enter/Space opens or closes the menu; Down moves into
+\ the open menu; Esc closes; Left and Right switch menus or move focus.  The
+\ dispatch moves focus on an unmodified arrow first, so a Down this sees
+\ carries a modifier, and with no menu open it is not the menu's.
 : _UTUI-H-MENU  ( elem key-ev -- handled? )
     KEY-CODE@                          ( elem code )
     DUP KEY-ENTER = OVER 32 = OR IF
@@ -1765,7 +1768,7 @@ VARIABLE _UTUI-MENU-SAVE-Z
     THEN
     DUP KEY-DOWN = IF
         2DROP
-        _UTUI-MENU-OPEN @ 0= IF EXIT THEN
+        _UTUI-MENU-OPEN @ 0= IF 0 EXIT THEN
         _UTUI-MENU-FIRST-ITEM ?DUP IF _UTUI-FOCUS!-D THEN
         -1 EXIT
     THEN
@@ -3609,7 +3612,7 @@ VARIABLE _USH-H    VARIABLE _USH-W
     _USH-SC @ _UTUI-SC-H@    _USH-H !
     _USH-SC @ _UTUI-SC-W@    _USH-W !
     \ Clear VIS on entire subtree
-    DUP 0 SWAP _UTUI-VIS-SUBTREE!
+    0 SWAP _UTUI-VIS-SUBTREE!
     \ Dirty underlying elements that overlap
     _USH-ROW @ _USH-COL @ _USH-H @ _USH-W @ _UTUI-DIRTY-RECT
     \ Clear the overlay area
