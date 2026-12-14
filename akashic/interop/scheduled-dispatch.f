@@ -223,6 +223,7 @@ CREATE _SDSP-DIGEST 32 ALLOT
 \    check   ( request context -- standing status )
 \    models  ( buffer capacity context -- bytes status )
 \    describe ( locator facts context -- status )
+\    watch   ( request trigger authority context -- standing status )
 \
 \  The source that takes the client gives it one word back, its label
 \  ( rid label-context -- address length ), which names a schedule for
@@ -241,9 +242,10 @@ CREATE _SDSP-DIGEST 32 ALLOT
  64 CONSTANT _SDSP-C-CHECK
  72 CONSTANT _SDSP-C-MODELS
  80 CONSTANT _SDSP-C-DESCRIBE
- 88 CONSTANT _SDSP-C-LABEL  ( holds: xt( rid context -- a u ) )
- 96 CONSTANT _SDSP-C-LABEL-CONTEXT
-104 CONSTANT SDSP-CLIENT-SIZE
+ 88 CONSTANT _SDSP-C-WATCH
+ 96 CONSTANT _SDSP-C-LABEL  ( holds: xt( rid context -- a u ) )
+104 CONSTANT _SDSP-C-LABEL-CONTEXT
+112 CONSTANT SDSP-CLIENT-SIZE
 
 : SDSP-C.SUBMIT-XT  ( client -- a ) _SDSP-C-SUBMIT + ;
 : SDSP-C.STATUS-XT  ( client -- a ) _SDSP-C-STATUS + ;
@@ -253,6 +255,7 @@ CREATE _SDSP-DIGEST 32 ALLOT
 : SDSP-C.CHECK-XT   ( client -- a ) _SDSP-C-CHECK + ;
 : SDSP-C.MODELS-XT  ( client -- a ) _SDSP-C-MODELS + ;
 : SDSP-C.DESCRIBE-XT  ( client -- a ) _SDSP-C-DESCRIBE + ;
+: SDSP-C.WATCH-XT  ( client -- a ) _SDSP-C-WATCH + ;
 
 \ A client for CONTEXT with no words yet.
 : SDSP-CLIENT-INIT  ( context client -- )
@@ -353,6 +356,22 @@ CREATE _SDSP-DIGEST 32 ALLOT
 : SDSP-DESCRIBE  ( locator facts client -- status )
     _SDSP-C-DESCRIBE _SDSP-WORD ?DUP IF EXECUTE EXIT THEN
     2DROP SDSP-S-UNAVAILABLE ;
+
+\ ---------------------------------------------------------------------
+\  A script's watch
+\ ---------------------------------------------------------------------
+\  WATCH asks for the authority under which the runner of a Practice's
+\  scripts follows the feed of trigger TRIGGER (its index in the policy's
+\  Triggers table) of the script whose run REQUEST asks for, a request
+\  that names no occurrence.  The broker answers with how the request
+\  stands; only when it stands approved does it fill AUTHORITY, an
+\  authority record (below) whose child Context the runner gives back
+\  with the release word once it stops following the feed.  The status
+\  is the client's.
+
+: SDSP-WATCH  ( request trigger authority client -- standing status )
+    _SDSP-C-WATCH _SDSP-WORD ?DUP IF EXECUTE EXIT THEN
+    2DROP DROP SDSP-A-UNAVAILABLE SDSP-S-UNAVAILABLE ;
 
 \ =====================================================================
 \  Model lists
@@ -530,12 +549,15 @@ CREATE _SDSP-DIGEST 32 ALLOT
 \ ---------------------------------------------------------------------
 \  A run's authority
 \ ---------------------------------------------------------------------
-\  The broker fills an authority record for one START: the Practice
-\  head, the child Context, the Mandate and the facet it compiled, and
-\  its release word ( child release-context -- ), which a handler that
-\  started the run calls with the child Context and the release context
-\  once it is done with it.  The record is the broker's scratch: a
-\  handler keeps what it needs of it.
+\  The broker fills an authority record for one START or one watch: the
+\  Practice head, the child Context, the Mandate and the facet it
+\  compiled, its release word ( child release-context -- ), which the
+\  component that took the authority calls with the child Context and
+\  the release context once it is done with it, and the component
+\  instance the requests made under it name as their caller, Desk's own,
+\  or 0 for none.  The record for a START is the broker's scratch, and
+\  so are the Mandate and the facet any record points at, until the
+\  broker is next called: their taker copies what it needs of them.
 
  0 CONSTANT _SDA-HEAD
  8 CONSTANT _SDA-CHILD
@@ -543,7 +565,8 @@ CREATE _SDSP-DIGEST 32 ALLOT
 24 CONSTANT _SDA-FACET
 32 CONSTANT _SDA-RELEASE-XT  ( holds: xt( child release-context -- ) )
 40 CONSTANT _SDA-RELEASE-CX
-48 CONSTANT SDSP-AUTHORITY-SIZE
+48 CONSTANT _SDA-CALLER
+56 CONSTANT SDSP-AUTHORITY-SIZE
 
 : SDSP-AUTH.HEAD        ( authority -- a ) _SDA-HEAD + ;
 : SDSP-AUTH.CHILD       ( authority -- a ) _SDA-CHILD + ;
@@ -551,3 +574,4 @@ CREATE _SDSP-DIGEST 32 ALLOT
 : SDSP-AUTH.FACET       ( authority -- a ) _SDA-FACET + ;
 : SDSP-AUTH.RELEASE-XT  ( authority -- a ) _SDA-RELEASE-XT + ;
 : SDSP-AUTH.RELEASE-CX  ( authority -- a ) _SDA-RELEASE-CX + ;
+: SDSP-AUTH.CALLER      ( authority -- a ) _SDA-CALLER + ;

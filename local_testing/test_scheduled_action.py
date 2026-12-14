@@ -2,13 +2,15 @@
 """interop/scheduled-action.f and scheduled-dispatch.f on the native executor.
 
 The action catalog: classes and names, a Practice script's run among
-them, whose operands no schema takes yet, the canonical bytes of an Agent run's
-operands (checked against a Python encoder), every refusal of malformed
-operands, the operand digest and dispatch key (checked against hashlib),
-and the closed table of outcome and reason pairs.  The dispatch contract:
-requests and every rule they are checked against, responses, the client
-record with missing or unfilled words, and model lists read only inside
-their bytes.
+them, the canonical bytes of an Agent run's operands (checked against a
+Python encoder), a script run's operands (built by a Python encoder) and
+the limits a permission records from them, every refusal of malformed
+operands, the effects each action's runs may have, the operand digest and
+dispatch key (checked against hashlib), the closed table of outcome and
+reason pairs, and the words a run's model, limits, budgets and grant are
+said in.  The dispatch contract: requests and every rule they are checked
+against, responses, the client record with missing or unfilled words, a
+script's watch among them, and model lists read only inside their bytes.
 """
 
 from __future__ import annotations
@@ -43,6 +45,24 @@ def operands(*, time=300_000, disclosure=4096, output=16_384, verbosity=2,
              prompt=PROMPT) -> bytes:
     head = struct.pack("<QQQQQQQ", 1, 0, 0, time, disclosure, output, verbosity)
     return head + field(provider) + field(model) + field(effort) + field(tier) + field(prompt)
+
+
+SCRIPT_NAME = b"announce"
+SCRIPT_CODE = b"org.example.announce"
+ROWS = bytes(range(1, 33))
+OBSERVE, NAVIGATE, MUTATE, PERSIST, DESTRUCTIVE, EXTERNAL = 1, 2, 4, 8, 16, 32
+
+
+def script_operands(*, schema=1, engine=1, version=2, effects=OBSERVE | PERSIST,
+                    steps=4, calls=3, changes=1, time=120_000, disclosure=4096,
+                    backlog=25, rows=ROWS, name=SCRIPT_NAME,
+                    code=SCRIPT_CODE) -> bytes:
+    """A script run's operands: ten cells, the rows digest, the name and the
+    code id."""
+
+    head = struct.pack("<10Q", schema, engine, version, effects, steps, calls,
+                       changes, time, disclosure, backlog)
+    return head + rows + field(name) + field(code)
 
 
 def operand_digest(action: int, schema: int, data: bytes) -> bytes:
@@ -93,6 +113,7 @@ S" org.akashic.library" TLOC-REF 3 TLOC-DIG QLOC-DK-PROJECTION-CONTENT
 : T-DOC  ( -- ) T-DRAFT TLOC TD SACT-D.CONTEXT ! CAP-E-OBSERVE TD SACT-D.EFFECTS ! ;
 : T-ENC  ( -- status ) TD TO 8192 SACT-AGENT-ENCODE SWAP TOU ! ;
 : T-OK  ( -- status ) SACT-AGENT-RUN SACT-SCHEMA TO TOU @ SACT-OPERANDS-OK? ;
+: T-SOK  ( -- status ) SACT-SCRIPT-RUN SACT-SCHEMA TO TOU @ SACT-OPERANDS-OK? ;
 \ The request in TQ for the encoded operands: store bytes 1, schedule
 \ bytes 2, revision 3, Practice bytes 4, occurrence 5 (kind ON-TIME) with
 \ its key, permission bytes 6 revision 1, trigger digest bytes 7.
@@ -124,6 +145,7 @@ VARIABLE T-SAID
 : F-ASKED  ( ask-id response ctx -- status ) . . . CR SDSP-S-ALLOWED ;
 : F-CHECK  ( request ctx -- standing status ) . . CR SDSP-A-APPROVED SDSP-S-OK ;
 : F-MODELS  ( buffer cap ctx -- bytes status ) . . . CR 64 SDSP-S-OK ;
+: F-WATCH  ( request trigger authority ctx -- standing status ) . . . . CR SDSP-A-APPROVED SDSP-S-OK ;
 \ A model list in TL: two models, the first with efforts low and high and
 \ no tiers, the second with no efforts and one tier.
 : T-LIST  ( -- )
@@ -185,16 +207,87 @@ def test_classes_and_names(forth):
     assert lines[5] == [REMINDER, AGENT_RUN, SCRIPT_RUN, 0]
 
 
-def test_a_script_runs_operands_are_not_defined_yet(forth):
-    """The catalog names a Practice script's run, so a Practice names the
-    handler of its scripts' runs; no operands are its schema's until its
-    schema is defined."""
+def load(data: bytes) -> list[str]:
+    """Forth lines that leave DATA in TO, with its length in TOU."""
 
+    return [*emit_bytes(data), "T-STR TO SWAP MOVE T-STR NIP TOU !"]
+
+
+def test_a_script_runs_operands(forth):
+    """The catalog's words read a script run's operands, and a permission
+    records their effects, time and disclosure, and their calls third."""
+
+    data = script_operands()
     lines = run(forth, [
-        "3 1 TO 0 SACT-OPERANDS-OK? . 3 1 TO 8 SACT-OPERANDS-OK? . "
-        "3 2 TO 0 SACT-OPERANDS-OK? . CR",
+        *load(data),
+        "T-SOK . TOU @ . 8 20 SACT-SCRIPT-SIZE . CR",
+        "TO SACT-SCRIPT-NAME$ T-DUMP",
+        "TO SACT-SCRIPT-CODE$ T-DUMP",
+        "TO SACT-SR.ENGINE @ . TO SACT-SR.VERSION @ . TO SACT-SR.EFFECTS @ . "
+        "TO SACT-SR.STEPS @ . TO SACT-SR.CALLS @ . TO SACT-SR.CHANGES @ . "
+        "TO SACT-SR.TIME @ . TO SACT-SR.DISCLOSURE @ . TO SACT-SR.BACKLOG @ . CR",
+        "TO SACT-SR.ROWS 32 T-DUMP",
+        "SACT-SCRIPT-RUN TO SACT-LIMITS . . . . CR",
+        # Another action's schema does not read them, and no other schema.
+        "SACT-AGENT-RUN SACT-SCHEMA TO TOU @ SACT-OPERANDS-OK? 0<> . "
+        "SACT-SCRIPT-RUN 2 TO TOU @ SACT-OPERANDS-OK? . CR",
     ])
-    assert lines == [[S_SCHEMA, S_SCHEMA, S_SCHEMA]]
+    assert lines[0] == [S_OK, len(data), len(data)]
+    assert bytes(lines[1]) == SCRIPT_NAME
+    assert bytes(lines[2]) == SCRIPT_CODE
+    assert lines[3] == [1, 2, OBSERVE | PERSIST, 4, 3, 1, 120_000, 4096, 25]
+    assert bytes(lines[4]) == ROWS
+    assert lines[5] == [3, 4096, 120_000, OBSERVE | PERSIST]
+    assert lines[6] == [-1, S_SCHEMA]
+
+
+@pytest.mark.parametrize("change,status", [
+    (dict(schema=2), S_SCHEMA),
+    (dict(engine=0), S_SHAPE),
+    (dict(version=0), S_SHAPE),
+    (dict(effects=0), S_CONTEXT),
+    (dict(effects=OBSERVE | DESTRUCTIVE), S_CONTEXT),
+    (dict(effects=MUTATE | EXTERNAL), S_CONTEXT),
+    (dict(effects=64), S_CONTEXT),
+    (dict(steps=0), S_BUDGET),
+    (dict(calls=0), S_BUDGET),
+    (dict(changes=0), S_BUDGET),
+    (dict(time=0), S_BUDGET),
+    (dict(disclosure=2**64 - 1), S_BUDGET),
+    (dict(backlog=0), S_BUDGET),
+    (dict(rows=bytes(32)), S_SHAPE),
+    (dict(name=b""), S_SHAPE),
+    (dict(code=b""), S_SHAPE),
+    (dict(name=b"two\nlines"), S_SHAPE),
+    (dict(code=b"org.example\x01"), S_SHAPE),
+])
+def test_malformed_script_operands_are_refused(forth, change, status):
+    assert run(forth, [*load(script_operands(**change)), "T-SOK . CR"]) == [[status]]
+
+
+def test_script_operands_fill_their_bytes_exactly(forth):
+    data = script_operands(name=b"news")
+    padding = bytearray(data)
+    padding[112 + 8 + 4] = 1
+    too_long = bytearray(data)
+    too_long[112:120] = struct.pack("<Q", 10_000)
+    for variant in (data + bytes(8), data[:-8], data[:100], bytes(padding),
+                    bytes(too_long)):
+        assert run(forth, [*load(variant), "T-SOK . CR"]) == [[S_SHAPE]]
+    assert run(forth, [*load(data), "T-SOK . CR"]) == [[S_OK]]
+
+
+def test_the_effects_each_action_may_have(forth):
+    effects = (0, OBSERVE, NAVIGATE, MUTATE, PERSIST, 15, OBSERVE | MUTATE,
+               DESTRUCTIVE, EXTERNAL)
+    lines = run(forth, [
+        " ".join(f"{action} 1 {e} SACT-EFFECTS-OK? ." for e in effects) + " CR"
+        for action in (REMINDER, AGENT_RUN, SCRIPT_RUN)
+    ] + ["3 2 1 SACT-EFFECTS-OK? . 9 1 0 SACT-EFFECTS-OK? . CR"])
+    assert lines[0] == [-1, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert lines[1] == [-1, -1, 0, 0, 0, 0, 0, 0, 0]
+    assert lines[2] == [0, -1, -1, -1, -1, -1, -1, 0, 0]
+    assert lines[3] == [0, 0]
 
 
 def test_an_agent_run_encodes_canonically(forth):
@@ -317,18 +410,22 @@ OUTCOMES = {
     9: {6}, 10: {6}, 11: {6}, 12: {8}, 13: {8}, 14: {3}, 15: {3}, 16: {5},
     17: {5}, 18: {5}, 19: {4}, 20: {4}, 21: {4}, 22: {2}, 23: {2}, 24: {2},
     25: {2}, 26: {7}, 27: {7}, 28: {7}, 29: {7},
+    # A script run's: the runner unavailable, a binding, its step trapped or
+    # invalid, a call refused, and out of steps, calls or changes.
+    30: {6}, 31: {6, 2}, 32: {2}, 33: {2}, 34: {2}, 35: {4}, 36: {4}, 37: {4},
 }
+REASONS = 38
 
 
 def test_only_listed_outcome_and_reason_pairs_are_valid(forth):
     lines = run(forth, [
         f"{outcome} {reason} SACT-OUTCOME-OK? ."
-        for outcome in range(0, 10) for reason in range(-1, 31)
+        for outcome in range(0, 10) for reason in range(-1, REASONS + 1)
     ] + ["CR"])
     flags = lines[0]
     index = 0
     for outcome in range(0, 10):
-        for reason in range(-1, 31):
+        for reason in range(-1, REASONS + 1):
             allowed = outcome in OUTCOMES.get(reason, set())
             assert flags[index] == (-1 if allowed else 0), (outcome, reason)
             index += 1
@@ -337,10 +434,10 @@ def test_only_listed_outcome_and_reason_pairs_are_valid(forth):
 def test_every_outcome_and_reason_has_words(forth):
     lines = run(forth, [
         " ".join(f"{o} SACT-OUTCOME$ NIP 0> ." for o in range(0, 10)) + " CR",
-        " ".join(f"{r} SACT-REASON$ NIP 0> ." for r in range(-1, 31)) + " CR",
+        " ".join(f"{r} SACT-REASON$ NIP 0> ." for r in range(-1, REASONS + 1)) + " CR",
     ])
     assert lines[0] == [0] + [-1] * 8 + [0]
-    assert lines[1] == [0, 0] + [-1] * 29 + [0]
+    assert lines[1] == [0, 0] + [-1] * (REASONS - 1) + [0]
 
 
 def test_the_dispatch_key(forth):
@@ -419,14 +516,14 @@ def test_a_client_without_words_is_unavailable(forth):
     lines = run(forth, [
         "TQ TP 0 SDSP-SUBMIT . TQ TP 0 SDSP-STATUS . TQ 0 SDSP-CANCEL . CR",
         "TQ 0 SDSP-ASK . . 1 TP 0 SDSP-ASKED . TQ 0 SDSP-CHECK . . CR",
-        "TL 64 0 SDSP-MODELS . . CR",
+        "TL 64 0 SDSP-MODELS . . TQ 1 TP 0 SDSP-WATCH . . CR",
         "77 TC SDSP-CLIENT-INIT TC SDSP-CLIENT-VALID? . TQ TP TC SDSP-SUBMIT . CR",
         "TC 8 + 0 SWAP ! TC SDSP-CLIENT-VALID? . TQ TP TC SDSP-SUBMIT . CR",
     ])
     assert lines == [
         [D_UNAVAILABLE] * 3,
         [D_UNAVAILABLE, 0, D_UNAVAILABLE, D_UNAVAILABLE, A_UNAVAILABLE],
-        [D_UNAVAILABLE, 0],
+        [D_UNAVAILABLE, 0, D_UNAVAILABLE, A_UNAVAILABLE],
         [-1, D_UNAVAILABLE],
         [0, D_UNAVAILABLE],
     ]
@@ -438,7 +535,7 @@ def test_a_client_passes_its_context(forth):
         "' F-SUBMIT TC SDSP-C.SUBMIT-XT ! ' F-STATUS TC SDSP-C.STATUS-XT !",
         "' F-CANCEL TC SDSP-C.CANCEL-XT ! ' F-ASK TC SDSP-C.ASK-XT !",
         "' F-ASKED TC SDSP-C.ASKED-XT ! ' F-CHECK TC SDSP-C.CHECK-XT !",
-        "' F-MODELS TC SDSP-C.MODELS-XT !",
+        "' F-MODELS TC SDSP-C.MODELS-XT ! ' F-WATCH TC SDSP-C.WATCH-XT !",
         "11 12 TC SDSP-SUBMIT . CR",
         "21 22 TC SDSP-STATUS . CR",
         "31 TC SDSP-CANCEL . CR",
@@ -446,6 +543,7 @@ def test_a_client_passes_its_context(forth):
         "51 52 TC SDSP-ASKED . CR",
         "61 TC SDSP-CHECK . . CR",
         "71 72 TC SDSP-MODELS . . CR",
+        "81 82 83 TC SDSP-WATCH . . CR",
         # A filled client whose header is damaged calls nothing.
         "TC 8 + 0 SWAP ! 11 12 TC SDSP-SUBMIT . 31 TC SDSP-CANCEL . CR",
         "TC 8 + TC SWAP ! 0 TC ! 11 12 TC SDSP-SUBMIT . CR",
@@ -458,6 +556,7 @@ def test_a_client_passes_its_context(forth):
         [77, 52, 51], [D_ALLOWED],
         [77, 61], [D_OK, 1],
         [77, 72, 71], [D_OK, 64],
+        [77, 83, 82, 81], [D_OK, 1],
         [D_UNAVAILABLE, D_UNAVAILABLE],
         [D_UNAVAILABLE],
     ]
@@ -515,3 +614,19 @@ def test_saying_what_a_run_names(forth):
     assert said(forth, "0 T-SAID ! 300000 4096 16384 ' T-COUNT T-SAID SACT-SAY-LIMITS "
                        "T-SAID @ .") == str(len(
                            "5 min to run, 4096 bytes to disclose, 16384 bytes of reply"))
+
+
+def test_saying_a_script_runs_budgets_and_grant(forth):
+    run(forth, load(script_operands(steps=1, changes=2)))
+    budgets = ("1 step, 3 calls, 2 changes, 2 min to run, 4096 bytes to disclose, "
+               "a backlog of 25")
+    assert said(forth, "TO ' T-SAY 0 SACT-SAY-SCRIPT") == budgets
+    assert said(forth, "0 T-SAID ! TO ' T-COUNT T-SAID SACT-SAY-SCRIPT T-SAID @ .") == (
+        str(len(budgets)))
+    # A permission for a script run grants its calls; another, its reply.
+    assert said(forth, "3 120000 4096 1 ' T-SAY 0 SACT-SAY-GRANT") == (
+        "2 min to run, 4096 bytes to disclose, 1 call")
+    assert said(forth, "3 90000 4096 3 ' T-SAY 0 SACT-SAY-GRANT") == (
+        "90 s to run, 4096 bytes to disclose, 3 calls")
+    assert said(forth, "2 300000 4096 16384 ' T-SAY 0 SACT-SAY-GRANT") == (
+        "5 min to run, 4096 bytes to disclose, 16384 bytes of reply")

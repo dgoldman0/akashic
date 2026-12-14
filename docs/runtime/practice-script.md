@@ -63,6 +63,13 @@ new one. Enrollment refuses a script whose code id no loaded module
 registered, and writes the registered version into the policy's Scripts
 table, so one policy names one exact version of each script's code.
 
+`PSCRIPT-RID ( practice-id name-a name-u dst -- )` gives a script's RID:
+the SHA3-256 digest of the Practice's RID, the tag
+`org.akashic.practice.script` and the script's name. It lasts as long as
+the name. The script's schedule permission names the script by it, as its
+subject's schedule, and the ids of its runs' authority derive from it
+([desk.md](../tui/applets/desk/desk.md#a-practice-scripts-authority)).
+
 `PSCRIPT-RUNNER$ ( -- a u )` is the runner's component id,
 `org.akashic.practice.scripts`. A Practice with scripts names it as a
 resident in its manifest, as a source of scheduled work and as the handler

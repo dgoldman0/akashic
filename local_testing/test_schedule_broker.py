@@ -8,7 +8,13 @@ before a run reaches the handler; the authority a started run gets, and
 its IDs against hashlib; each answer the handler can give; runs that
 wait, start in order once the handler is idle, and are checked again as
 they start; cancelling, revoking and closing; whether a run is in
-flight; and who frees a run's child Context.
+flight, of each action; and who frees a run's child Context.  A
+Practice script's run gets its authority from Desk's compile, here a
+stand-in that records what it is asked: the suite covers the authority a
+script run gets, the refusals of Desk's compile, a script with no handler
+and no compile, the approval's check of a script, the watch authority a
+runner asks for per trigger and its refusals, and what a script holds in
+Desk's words.
 
 The fake handler keeps the child Context of a run it started until the
 test gives it back through the broker's release word, as the Agent's run
@@ -41,6 +47,7 @@ COMPLETED, FAILED, CANCELLED, EXPIRED, STOPPED, O_BLOCKED, INDETERMINATE = range
 (R_NOT_APPROVED, R_REVOKED, R_CHANGED, R_PRACTICE, R_AGENT_UNAVAILABLE,
  R_MODEL_UNAVAILABLE) = range(1, 7)
 R_TOO_LARGE, R_CAPACITY, R_USER, R_SHUTDOWN, R_PROVIDER_START, R_INTERNAL = 7, 8, 14, 15, 23, 25
+R_RUNNER, R_BINDING = 30, 31
 S_NOMEM = 13
 
 PRELUDE = RAM_VFS + rf"""
@@ -242,6 +249,78 @@ VARIABLE ASK-ID
     XMEM-FL @ BEGIN ?DUP WHILE DUP @ ROT + SWAP 8 + @ REPEAT ;
 VARIABLE AV0  VARIABLE AV1
 : B32.  ( a -- ) 32 0 DO DUP I + C@ . LOOP DROP ;
+: T-SAY  ( a u context -- ) DROP TYPE ;
+
+\ A script run's operands in OPS: the native engine, version 2, observing
+\ and persisting, 4 steps, 3 calls, 1 change, two minutes, 4096 bytes
+\ disclosed, a backlog of 25, rows digest bytes 5, script announce and
+\ code org.example.announce.
+: S-OPS  ( -- )
+    OPS 1024 0 FILL
+    SACT-SCHEMA OPS ! 1 OPS SACT-SR.ENGINE ! 2 OPS SACT-SR.VERSION !
+    CAP-E-OBSERVE CAP-E-PERSIST OR OPS SACT-SR.EFFECTS !
+    4 OPS SACT-SR.STEPS ! 3 OPS SACT-SR.CALLS ! 1 OPS SACT-SR.CHANGES !
+    120000 OPS SACT-SR.TIME ! 4096 OPS SACT-SR.DISCLOSURE ! 25 OPS SACT-SR.BACKLOG !
+    OPS SACT-SR.ROWS 32 5 FILL
+    S" announce" OPS SACT-SR.NAME SACT-STR!
+    S" org.example.announce" ROT SACT-STR! DROP
+    8 20 SACT-SCRIPT-SIZE OPS-U ! ;
+\ The approval request in RQ for schedule bytes S as a script's run.
+: S-ASK  ( s -- )
+    R-ASK SACT-SCRIPT-RUN RQ SDSP-R.ACTION !
+    SACT-SCRIPT-RUN SACT-SCHEMA OPS OPS-U @ RQ SDSP-R.OPERANDS-DIGEST SACT-DIGEST ;
+\ Its occurrence ID, in Practice 4, naming PERM.
+: S-OCC  ( s id -- )
+    SWAP S-ASK
+    DUP RQ SDSP-R.OCCURRENCE ! SDSP-K-ON-TIME RQ SDSP-R.KIND !
+    RQ SDSP-R.PRACTICE 32 4 FILL NAMED
+    RQ SDSP-R.STORE RQ SDSP-R.SCHEDULE ROT RQ SDSP-R.KEY SDSP-KEY ;
+\ Asks for approval of script S and allows it.
+: S-APPROVE  ( s -- )
+    S-ASK RQ BC SDSP-ASK DROP DUP ASK-ID !
+    -1 T-NOW B SBRK-ANSWER DROP
+    R0 ASK-ID @ RSP BC SDSP-ASKED DROP
+    RSP SDSP-P.PERMISSION PERM RID-COPY RSP SDSP-P.PERMISSION-REVISION @ PREV ! ;
+
+\ A stand-in for Desk's compile of a script's authority.  It records what
+\ it was asked; it ends as SC-OUTCOME and SC-REASON say, when they say;
+\ with no authority it only checks; otherwise it fills the authority with
+\ an active child of the root Context, a facet of its own with no entries,
+\ caller 99, and a Mandate whose tool budget is the trigger plus 2.
+VARIABLE SC-OUTCOME  VARIABLE SC-REASON  VARIABLE SC-CALLS  VARIABLE SC-TRIGGER
+VARIABLE SC-AUTH  VARIABLE SC-CTX  VARIABLE SC-REQ
+: SC-COMPILE  ( request trigger authority context -- outcome reason )
+    SC-CTX ! SC-AUTH ! SC-TRIGGER ! SC-REQ ! 1 SC-CALLS +!
+    SC-OUTCOME @ IF SC-OUTCOME @ SC-REASON @ EXIT THEN
+    SC-AUTH @ 0= IF 0 0 EXIT THEN
+    ROOT @ CTX-CHILD-NEW THROW SC-AUTH @ SDSP-AUTH.CHILD !
+    1 CFACET-BYTES ALLOCATE THROW 1 OVER CFACET-INIT SC-AUTH @ SDSP-AUTH.FACET !
+    99 SC-AUTH @ SDSP-AUTH.CALLER !
+    SC-TRIGGER @ 2 + SC-AUTH @ SDSP-AUTH.MANDATE @ MAND.TOOL-BUDGET !
+    0 0 ;
+\ A stand-in for Desk's words for what a script holds: a read, then a
+\ change.
+VARIABLE SC-XT  VARIABLE SC-CX
+: SC-SAY  ( request index append context desk-context -- kind )
+    SC-CTX ! SC-CX ! SC-XT ! NIP
+    CASE
+        0 OF S" Reads the news." SC-CX @ SC-XT @ EXECUTE 1 ENDOF
+        1 OF S" Makes a draft." SC-CX @ SC-XT @ EXECUTE 2 ENDOF
+        >R 0 R>
+    ENDCASE ;
+\ Desk's script words, with context 5151.
+: SC-ON  ( -- )
+    0 SC-OUTCOME ! 0 SC-REASON ! 0 SC-CALLS ! -9 SC-TRIGGER ! 0 SC-AUTH ! 0 SC-REQ !
+    ['] SC-COMPILE ['] SC-SAY 5151 B SBRK-SCRIPTS! ;
+\ The fake handler for script runs too.
+: SH-ON  ( -- ) SACT-SCRIPT-RUN FH FH-OWNER B SBRK-HANDLER+ DROP ;
+\ A broker with Desk's script words, the fake handler for both actions,
+\ and a script's operands.
+: SC-FRESH  ( -- ) B-FRESH SC-ON SH-ON S-OPS ;
+\ The authority record a runner holds for a watch, and a watch of
+\ TRIGGER for the request in RQ.
+CREATE WA-RAW SDSP-AUTHORITY-SIZE 7 + ALLOT  WA-RAW 7 + -8 AND CONSTANT WA
+: WATCH  ( trigger -- standing status ) RQ SWAP WA BC SDSP-WATCH ;
 """
 
 SUITE = NativeForth(("tui/applets/desk/schedule-broker.f",),
@@ -799,4 +878,152 @@ def test_the_broker_frees_each_child_context(forth):
         [S_ENDED, -1, 0, 0, 0],
         [S_STARTED, 1, -1, -1, -1, 0, -1],
         [S_STARTED, 0, -1],
+    ]
+
+
+# ---------------------------------------------------------------------
+# A Practice script's runs
+# ---------------------------------------------------------------------
+
+
+def said(forth, line: str) -> str:
+    output = forth.run([line + " CR"], 400_000_000).decode("latin-1")
+    assert "??" not in output, output
+    return output.strip()
+
+
+def test_a_script_run_starts_under_desks_compile(forth):
+    rows = run(forth, [
+        "SC-FRESH 1 S-APPROVE 1 1 S-OCC SUBMIT . FH. KEY? . SC-CALLS @ . "
+        "SC-TRIGGER @ . SC-REQ @ RQ = . SC-CTX @ . CR",
+        # The authority: Desk's head; the compile's child Context, lent;
+        # caller 99; the Mandate in the broker's own record, as the compile
+        # wrote it; the broker's release word; and the facet, which the
+        # broker frees once START has answered.
+        "FH-AUTH @ SDSP-AUTH.HEAD @ HD = . FH-CHILD @ CTX-VALID? . B SBRK-LENT . "
+        "FH-AUTH @ SDSP-AUTH.CALLER @ . FH-MANDATE B _SBRK.MANDATE = . "
+        "FH-MANDATE MAND.TOOL-BUDGET @ . FH-RELEASE-XT @ ' _SBRK-RELEASED = . "
+        "B _SBRK.SFACET @ . CR",
+        "FH-DONE B SBRK-LENT . CR",
+        # One that does not start leaves nothing behind.
+        "SC-FRESH 1 S-APPROVE 1 1 S-OCC SDSP-S-ENDED FH-START-ANS ! "
+        "AVAILABLE AV0 ! SUBMIT . AVAILABLE AV0 @ = . LET-GO. B _SBRK.SFACET @ . RUNS . CR",
+    ])
+    assert rows == [
+        [S_STARTED, 1, 0, 0, -1, 1, -1, -1, 5151],
+        [-1, -1, 1, 99, -1, 1, -1, 0],
+        [0],
+        [S_ENDED, -1, -1, 0, 0],
+    ]
+
+
+def test_a_script_run_refused_before_its_handler(forth):
+    rows = run(forth, [
+        # Desk's compile finds the policy no longer holds the script as it
+        # was approved.
+        "SC-FRESH 1 S-APPROVE 1 1 S-OCC SACT-O-BLOCKED SC-OUTCOME ! "
+        "SACT-R-CHANGED SC-REASON ! AVAILABLE AV0 ! SUBMIT . RSP. FH. RUNS . "
+        "AVAILABLE AV0 @ = . LET-GO. CR",
+        # Without Desk's compile no script runs.
+        "B-FRESH SH-ON S-OPS 1 S-APPROVE 1 1 S-OCC SUBMIT . RSP. FH. RUNS . CR",
+        # Without a handler for script runs, the runner is unavailable.
+        "B-FRESH SC-ON S-OPS 1 S-APPROVE 1 1 S-OCC SUBMIT . RSP. FH. LET-GO. RUNS . CR",
+        # Not approved, it is blocked as an Agent run is.
+        "SC-FRESH PERM 32 0 FILL 0 PREV ! 1 1 S-OCC SUBMIT . RSP SDSP-P.OUTCOME @ . "
+        "RSP SDSP-P.REASON @ . SC-CALLS @ . CR",
+    ])
+    assert rows == [
+        [S_ENDED, O_BLOCKED, R_CHANGED, -1, 1, 4, 0, 0, 0, 0, -1, -1],
+        [S_ENDED, FAILED, R_INTERNAL, -1, 1, 4, 0, 0, 0, 0],
+        [S_ENDED, O_BLOCKED, R_RUNNER, -1, 1, 4, 0, 0, 0, -1, 0],
+        [S_ENDED, O_BLOCKED, R_NOT_APPROVED, 0],
+    ]
+
+
+def test_why_a_script_could_not_run_an_approval(forth):
+    rows = run(forth, [
+        # Desk's compile checks the script first, with no authority; then
+        # the handler says, and a handler with no word to say is the
+        # unavailable runner.
+        "SC-FRESH 1 S-ASK RQ B SBRK-VET . SC-CALLS @ . SC-AUTH @ . SC-TRIGGER @ . CR",
+        "' FH-VET FH SDSP-H.VET-XT ! RQ B SBRK-VET . "
+        "SACT-O-BLOCKED SC-OUTCOME ! SACT-R-CHANGED SC-REASON ! RQ B SBRK-VET . "
+        "0 FH SDSP-H.VET-XT ! CR",
+        # Without Desk's compile; without a broker.
+        "B-FRESH SH-ON S-OPS 1 S-ASK RQ B SBRK-VET . RQ 0 SBRK-VET . CR",
+    ])
+    assert rows == [
+        [R_RUNNER, 1, 0, -1],
+        [R_TOO_LARGE, R_CHANGED],
+        [R_INTERNAL, R_RUNNER],
+    ]
+
+
+def test_a_watch_is_compiled_while_its_script_stands_approved(forth):
+    rows = run(forth, [
+        "SC-FRESH 1 S-APPROVE 1 S-ASK NAMED 2 WATCH . . SC-CALLS @ . SC-TRIGGER @ . "
+        "SC-AUTH @ WA = . SC-REQ @ RQ = . CR",
+        # The runner's record: Desk's head; the compile's child Context, lent
+        # until the runner gives it back; the facet, which stays the
+        # broker's until its next compile; caller 99; the Mandate in the
+        # broker's record; and the release word.
+        "WA SDSP-AUTH.HEAD @ HD = . WA SDSP-AUTH.CHILD @ CTX-VALID? . B SBRK-LENT . "
+        "B _SBRK.CHILD @ . WA SDSP-AUTH.FACET @ B _SBRK.SFACET @ = . "
+        "WA SDSP-AUTH.CALLER @ . WA SDSP-AUTH.MANDATE @ B _SBRK.MANDATE = . "
+        "WA SDSP-AUTH.MANDATE @ MAND.TOOL-BUDGET @ . "
+        "WA SDSP-AUTH.RELEASE-XT @ ' _SBRK-RELEASED = . WA SDSP-AUTH.RELEASE-CX @ B = . CR",
+        # Given back, the broker frees the Context; its next compile frees
+        # the facet.
+        "WA SDSP-AUTH.CHILD @ WA SDSP-AUTH.RELEASE-CX @ WA SDSP-AUTH.RELEASE-XT @ EXECUTE "
+        "B SBRK-LENT . 1 1 S-OCC SUBMIT . B _SBRK.SFACET @ . FH-DONE CR",
+    ])
+    assert rows == [
+        [S_OK, APPROVED, 1, 2, -1, -1],
+        [-1, -1, 1, 0, -1, 99, -1, 4, -1, -1],
+        [0, S_STARTED, 0],
+    ]
+
+
+def test_watch_refusals(forth):
+    rows = run(forth, [
+        # Not approved: no permission named, and Desk's compile is not asked.
+        "SC-FRESH 1 S-ASK 2 WATCH . . SC-CALLS @ . B SBRK-LENT . CR",
+        # An Agent run's request; trigger -1; an occurrence.
+        "A-OPS 1 APPROVE 1 R-ASK NAMED 2 WATCH . . "
+        "S-OPS 1 S-APPROVE 1 S-ASK NAMED -1 WATCH . . "
+        "1 1 S-OCC 2 WATCH . . SC-CALLS @ . CR",
+        # Desk's compile refuses: a binding, then no room.
+        "1 S-ASK NAMED SACT-O-BLOCKED SC-OUTCOME ! SACT-R-BINDING SC-REASON ! 2 WATCH . . "
+        "SACT-R-CAPACITY SC-REASON ! 2 WATCH . . B SBRK-LENT . B _SBRK.CHILD @ . CR",
+        # A closed broker's client answers nothing.
+        "B SBRK-FINI 2 WATCH . . CR",
+    ])
+    assert rows == [
+        [S_OK, NONE, 0, 0],
+        [S_INVALID, UNAVAILABLE, S_INVALID, UNAVAILABLE, S_INVALID, UNAVAILABLE, 0],
+        [S_INVALID, APPROVED, S_NOMEM, APPROVED, 0, 0],
+        [S_UNAVAILABLE, UNAVAILABLE],
+    ]
+
+
+def test_what_a_script_holds_in_desks_words(forth):
+    assert said(forth, "SC-FRESH 1 S-ASK RQ 0 ' T-SAY 0 B SBRK-SAY-HELD . "
+                       "RQ 1 ' T-SAY 0 B SBRK-SAY-HELD . RQ 2 ' T-SAY 0 B SBRK-SAY-HELD . "
+                       "SC-CTX @ .") == "Reads the news.1 Makes a draft.2 0 5151"
+    # Without Desk's words, or a broker, it holds nothing.
+    assert said(forth, "B-FRESH S-OPS 1 S-ASK RQ 0 ' T-SAY 0 B SBRK-SAY-HELD . "
+                       "RQ 0 ' T-SAY 0 0 SBRK-SAY-HELD .") == "0 0"
+
+
+def test_runs_in_flight_by_action(forth):
+    rows = run(forth, [
+        "SC-FRESH 1 S-APPROVE 1 1 S-OCC SUBMIT . SACT-SCRIPT-RUN B SBRK-IN-FLIGHT . "
+        "SACT-AGENT-RUN B SBRK-IN-FLIGHT . 0 B SBRK-IN-FLIGHT . B SBRK-ACTIVE? . "
+        "SACT-SCRIPT-RUN 0 SBRK-IN-FLIGHT . CR",
+        # Revoking the script's permission cancels its run.
+        "PERM B SBRK-REVOKE . FH. FH-REASON @ . FH-DONE CR",
+    ])
+    assert rows == [
+        [S_STARTED, -1, 0, -1, -1, 0],
+        [OK, 1, 3, 1, R_REVOKED],
     ]

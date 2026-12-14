@@ -3,11 +3,14 @@
 \ =====================================================================
 \  A schedule permission lets Desk's broker start scheduled work on its
 \  own: an automatic action from the catalog (interop/scheduled-action.f)
-\  for one schedule of one store, in one Practice.  It binds exactly what
-\  the user approved: the action and schema, the digest of its operands
-\  (the model, limits and prompt), the digest of when it runs, and the
-\  limits themselves.  A request matches it only when all of these are
-\  the same, at the revision the request names.
+\  for one schedule of one store, in one Practice: an Agent run's, or a
+\  Practice script's, whose store is the script runner's and whose
+\  schedule is the script.  It binds exactly what the user approved: the
+\  action and schema, the digest of its operands (an Agent run's model,
+\  limits and prompt; a script's code, rows and budgets), the digest of
+\  when it runs, and the effects and limits themselves.  A request
+\  matches it only when all of these are the same, at the revision the
+\  request names.
 \
 \  The store keeps no content: no title, prompt or model text.  Whoever
 \  shows a permission reads those from the schedule it names, and the
@@ -252,8 +255,8 @@ _SPERM-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT SPERM-SIZE
 
 \ A permission: the RID its serial gives, below the serial counter; a
 \ Practice; a schedule of a store; an automatic action at its schema;
-\ both digests; positive limits; no effects, or observing only, as a run
-\ with a document has; and zero reserved bytes.
+\ both digests; positive limits; effects its action's runs may have
+\ (SACT-EFFECTS-OK?); and zero reserved bytes.
 : _SPERM-PERMISSION-OK?  ( permission store -- flag )
     OVER SPERM-P.SERIAL @ DUP 1 < SWAP
     2 PICK _SPERM.PAYLOAD @ SPERM-H.SERIAL @ < 0= OR IF 2DROP 0 EXIT THEN
@@ -272,7 +275,8 @@ _SPERM-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT SPERM-SIZE
     DUP SPERM-P.ACTION @ OVER SPERM-P.SCHEMA @ SACT-CLASS SACT-AUTOMATIC <> IF
         DROP 0 EXIT
     THEN
-    DUP SPERM-P.EFFECTS @ DUP 0<> SWAP CAP-E-OBSERVE <> AND IF DROP 0 EXIT THEN
+    DUP SPERM-P.ACTION @ OVER SPERM-P.SCHEMA @ 2 PICK SPERM-P.EFFECTS @
+    SACT-EFFECTS-OK? 0= IF DROP 0 EXIT THEN
     DUP SPERM-P.TIME @ 0>
     OVER SPERM-P.DISCLOSURE @ 0> AND
     SWAP SPERM-P.OUTPUT @ 0> AND ;
@@ -574,13 +578,11 @@ _SPERM-WORK CREC-WORK-SIZE + 7 + -8 AND CONSTANT SPERM-SIZE
     1 OVER SPERM-P.REVISION !
     NIP SPERM-S-OK ;
 
-\ The limits in REQUEST's operands, into PERMISSION.
+\ The effects and limits in REQUEST's operands, into PERMISSION.
 : _SPERM-LIMITS!  ( request permission -- )
-    SWAP SDSP-OPERANDS$ DROP                       ( p operands )
-    DUP SACT-O.EFFECTS @ 2 PICK SPERM-P.EFFECTS !
-    DUP SACT-O.TIME @ 2 PICK SPERM-P.TIME !
-    DUP SACT-O.DISCLOSURE @ 2 PICK SPERM-P.DISCLOSURE !
-    SACT-O.OUTPUT @ SWAP SPERM-P.OUTPUT ! ;
+    >R DUP SDSP-R.ACTION @ SWAP SDSP-OPERANDS$ DROP SACT-LIMITS
+    R@ SPERM-P.OUTPUT ! R@ SPERM-P.DISCLOSURE ! R@ SPERM-P.TIME !
+    R> SPERM-P.EFFECTS ! ;
 
 \ Writes the subject and grant REQUEST asks for into PERMISSION, in
 \ PRACTICE, granted at NOW.

@@ -149,17 +149,16 @@ VARIABLE _ATGQ-E
 : _ATGQ-LABEL-BYTES  ( a u -- ) NIP 2 + _ATGQ-DU +! ;
 : _ATGQ-LABEL+  ( a u -- )
     _ATGQ-DU @ _ATGQ-N @ <> IF S" , " _ATGQ-DESC+ THEN _ATGQ-DESC+ ;
-: _ATGQ-WITHIN$  ( -- a u ) S"  Within the Practice's bindings: " ;
 
 \ The description of capability _ATGQ-CAP under entry _ATGQ-ENTRY's
 \ scope, a heap string the caller frees, or 0 0.
 : _ATGQ-DESC-NEW  ( -- a u )
     _ATGQ-CAP @ DUP CAP.DESC-U @ IF DUP CAP.DESC-A @ SWAP CAP.DESC-U @ ELSE
         DUP CAP.TITLE-A @ SWAP CAP.TITLE-U @ THEN      ( a u )
-    DUP _ATGQ-DU ! _ATGQ-WITHIN$ NIP 1+ _ATGQ-DU +!
+    DUP _ATGQ-DU ! CFENTRY-WITHIN$ NIP 1+ _ATGQ-DU +!
     ['] _ATGQ-LABEL-BYTES _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE-LABELS
     _ATGQ-DU @ ALLOCATE IF DROP 2DROP 0 0 EXIT THEN _ATGQ-DA ! 0 _ATGQ-DU !
-    _ATGQ-DESC+ _ATGQ-WITHIN$ _ATGQ-DESC+ _ATGQ-DU @ _ATGQ-N !
+    _ATGQ-DESC+ CFENTRY-WITHIN$ _ATGQ-DESC+ _ATGQ-DU @ _ATGQ-N !
     ['] _ATGQ-LABEL+ _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE-LABELS
     S" ." _ATGQ-DESC+
     _ATGQ-DA @ _ATGQ-DU @ ;

@@ -70,6 +70,7 @@ REQUIRE ../../../utils/toml.f
 REQUIRE ../../../liraq/uidl.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../runtime/practice-activation.f
+REQUIRE ../../../runtime/practice-script.f
 REQUIRE ../../../runtime/vfs-practice-policy.f
 REQUIRE ../../../runtime/vfs-practice-manifest.f
 REQUIRE ../../../runtime/vfs-practice-binding.f
@@ -2356,6 +2357,11 @@ VARIABLE _DMF-TAG-U
 VARIABLE _DMF-DEST
 VARIABLE _DMF-PROFILE
 VARIABLE _DMF-EFFECTS
+VARIABLE _DMF-SCRIPT          \ the script compiled for, or -1 for a preset
+VARIABLE _DMF-TRIGGER         \ the trigger a watch is compiled for, or -1
+VARIABLE _DMF-ALLOWED         \ the effects the authority may hold
+VARIABLE _DMF-ID-A            \ what its ids name: a run id, or a script's
+VARIABLE _DMF-ID-U            \ RID with a dispatch key or a trigger
 
 \ Desk's registry of resources, which it lends every caller: the owners
 \ that applets and residents run publish their resources into it.
@@ -2695,7 +2701,9 @@ VARIABLE _DRO-ROLES
 \  preset's budgets.  The policy alone holds the rules; Desk keeps the
 \  inputs only it knows: the trusted built-in descriptors, the live
 \  instances, the focused slot and the activation's Context.  Without a
-\  policy there is no preset, so nothing compiles.
+\  policy there is no preset, so nothing compiles.  The same compile
+\  makes a Practice script's authority from the rows the script holds,
+\  for the broker (see "A script's authority" below).
 
 VARIABLE _DMA-A
 VARIABLE _DMA-U
@@ -2715,17 +2723,18 @@ VARIABLE _DAC-REACH           \ how many operations the run's facet takes
 \ is a resident that answers its component's operations, which Desk
 \ registers before any lens opens, so the run reaches it whether or not
 \ the lens is open, and closing the lens leaves the run's operations
-\ standing; otherwise the first open lens.  Missing applets are not an
+\ standing; otherwise the first open lens.  A script runs for no one's
+\ focus, so its authority takes the first.  Missing applets are not an
 \ error; they simply do not appear in this run's frozen facet.  No
 \ descriptor enumeration can expand the list.
 : _DESK-MANDATE-CAP+
   ( expected-desc id-a id-u effects facet-flags max-result -- status )
     _DMA-MAX-RESULT ! _DMA-FLAGS ! _DMA-EFFECTS !
     _DMA-U ! _DMA-A ! _DMA-EXPECTED !
-    _DMA-EFFECTS @ _DMF-PROFILE @ AAP.EFFECTS @ AND
+    _DMA-EFFECTS @ _DMF-ALLOWED @ AND
         _DMA-EFFECTS @ <> IF CFACET-S-INVALID EXIT THEN
     0 _DMA-INST !
-    _DESK-FOCUS-SA @ ?DUP IF
+    _DMF-SCRIPT @ 0< IF _DESK-FOCUS-SA @ ELSE 0 THEN ?DUP IF
         _SL-INST @ DUP CINST-DESC _DMA-EXPECTED @ = IF
             _DMA-INST !
         ELSE
@@ -2775,18 +2784,50 @@ VARIABLE _DAC-FIRST           \ the first row of the term being written
 VARIABLE _DAC-STATE?          \ whether that term carries exact state
 VARIABLE _DAC-NA              \ the binding being resolved
 VARIABLE _DAC-NU
-VARIABLE _DAC-SHORT-A         \ the first binding that could not be used
+VARIABLE _DAC-SHORT-A         \ the first binding that left a row out
 VARIABLE _DAC-SHORT-U
 VARIABLE _DAC-SHORT-OP        \ and the row it left out
+VARIABLE _DAC-MISS-A          \ the term's first binding that could not be used
+VARIABLE _DAC-MISS-U
 
 : _DAC-SCOPE@  ( row -- scope ) PPOL-SCOPES _DAC-RECORD @ PPOL-ENTRY ;
 : _DAC-STR  ( field -- a u ) _DAC-RECORD @ PPOL-STR ;
+: _DAC-TRIGGER@  ( -- trigger ) _DMF-TRIGGER @ PPOL-TRIGGERS _DAC-RECORD @ PPOL-ENTRY ;
+
+\ Whether the holder compiled for holds operation INDEX: the run's
+\ preset includes it, its script holds it, or it is the feed of the
+\ trigger a watch is compiled for.
+: _DAC-HELD?  ( index -- flag )
+    _DMF-TRIGGER @ 0< 0= IF _DAC-TRIGGER@ PPOL-TRIGGER.OPERATION @ = EXIT THEN
+    _DMF-SCRIPT @ 0< IF _DMF-PROFILE @ AAP.PRESET @ SWAP _DAC-RECORD @ PPOL-INCLUDES? EXIT THEN
+    _DMF-SCRIPT @ SWAP _DAC-RECORD @ PPOL-HOLDS? ;
+
+\ Whether scope row ROW counts toward the authority compiled: every row,
+\ but for a watch only a row over the binding its trigger follows.
+: _DAC-WATCHED?  ( row -- flag )
+    _DMF-TRIGGER @ 0< IF DROP -1 EXIT THEN
+    _DAC-SCOPE@ PPOL-SCOPE.BINDING _DAC-STR _DAC-TRIGGER@ PPOL-TRIGGER.BINDING _DAC-STR
+    STR-STR= ;
+
+\ The flags operation row FLAGS gives the entry compiled.  A script
+\ run's change commits within the permission its person approved, so
+\ its entry is marked so: this compile alone sets that mark.
+: _DAC-FLAGS  ( flags -- flags' )
+    _DMF-SCRIPT @ 0< _DMF-TRIGGER @ 0< 0= OR IF EXIT THEN
+    DUP CFENTRY-F-REVIEW-COMMIT AND IF CFENTRY-F-APPROVED OR THEN ;
 
 \ Notes the binding being resolved as one that could not be used, when it
-\ is the first.
+\ is the first of the term being written.
 : _DAC-UNUSABLE  ( -- )
-    _DAC-SHORT-U @ IF EXIT THEN
-    _DAC-NA @ _DAC-SHORT-A ! _DAC-NU @ _DAC-SHORT-U ! _DAC-OP @ _DAC-SHORT-OP ! ;
+    _DAC-MISS-U @ IF EXIT THEN
+    _DAC-NA @ _DAC-MISS-A ! _DAC-NU @ _DAC-MISS-U ! ;
+
+\ The term being written has no binding that can be used, so it leaves
+\ its row out: Desk names the term's first binding, when no row was left
+\ out before.  A term that keeps one of its bindings leaves out nothing.
+: _DAC-SHORT!  ( -- )
+    _DAC-SHORT-U @ _DAC-MISS-U @ 0= OR IF EXIT THEN
+    _DAC-MISS-A @ _DAC-SHORT-A ! _DAC-MISS-U @ _DAC-SHORT-U ! _DAC-OP @ _DAC-SHORT-OP ! ;
 
 \ The current exact state of the bound resource at _DAC-LOC, from its
 \ owner's describe word, at _DAC-EXACT: an exact locator of the same
@@ -2836,16 +2877,17 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
 \ the operation's rows of that key name: false, the term dropped, when
 \ none of them can be used.
 : _DAC-TERM  ( first -- ok? )
+    0 _DAC-MISS-U !
     DUP _DAC-FIRST ! _DAC-SCOPE@ >R
     R@ PPOL-SCOPE.REVISION _DAC-STR NIP R@ PPOL-SCOPE.DIGEST _DAC-STR NIP OR 0<>
     _DAC-STATE? !
     R@ PPOL-SCOPE.KEY _DAC-STR R@ PPOL-SCOPE.REVISION _DAC-STR
     R> PPOL-SCOPE.DIGEST _DAC-STR _DAC-WRITER CFSW-TERM-BEGIN
     PPOL-SCOPES _DAC-RECORD @ PPOL-COUNT _DAC-FIRST @ ?DO
-        I _DAC-SAME-KEY? IF I _DAC-ROW ! _DAC-VALUE+ THEN
+        I _DAC-SAME-KEY? I _DAC-WATCHED? AND IF I _DAC-ROW ! _DAC-VALUE+ THEN
     LOOP
     _DAC-WRITER CFSW-TERM-N IF -1 EXIT THEN
-    _DAC-WRITER CFSW-TERM-DROP 0 ;
+    _DAC-SHORT! _DAC-WRITER CFSW-TERM-DROP 0 ;
 
 \ Writes operation _DAC-OP's span, a term for each key its rows name:
 \ false, the span dropped, when a term has no binding that can be used.
@@ -2860,9 +2902,9 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
 
 : _DAC-SPAN@  ( index -- a ) 16 * _DAC-SPANS @ + ;
 
-\ Resolves the scope of every operation the run's preset reaches: each
+\ Resolves the scope of every operation the run's holder holds: each
 \ one's span, 0 0 for one that reaches whatever its owner allows, or -1
-\ for one left out or not reached; how many the facet takes, in
+\ for one left out or not held; how many the facet takes, in
 \ _DAC-REACH.
 : _DAC-SCOPES  ( -- status )
     0 _DAC-SHORT-U ! 0 _DAC-REACH !
@@ -2873,7 +2915,7 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
     0 ?DO
         I _DAC-OP !
         -1 0 I _DAC-SPAN@ 2!
-        _DMF-PROFILE @ AAP.PRESET @ I _DAC-RECORD @ PPOL-INCLUDES? IF
+        I _DAC-HELD? IF
             I PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY PPOL-OP.REACH @
             PPOL-REACH-ANY = IF
                 0 0 I _DAC-SPAN@ 2! 1 _DAC-REACH +!
@@ -2886,37 +2928,45 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
     LOOP
     _DAC-WRITER CFSW-STATUS IF AUTHSVC-S-NOMEM ELSE AUTHSVC-S-OK THEN ;
 
-\ Says the first binding that could not be used, and the operation its
-\ run compiles without, in a warning notice; a fixed one when memory
-\ cannot hold the parts.
+\ Says the first binding that left a row out, and the operation its run
+\ compiles without, in a warning notice: "a run compiles without OP", or
+\ "script LABEL runs without OP"; a fixed one when memory cannot hold the
+\ parts.  A watch says nothing here: the runner names the watch
+\ it could not send.
 : _DAC-SAY-SHORT  ( -- )
-    _DAC-SHORT-U @ 0= IF EXIT THEN
+    _DAC-SHORT-U @ 0= _DMF-TRIGGER @ 0< 0= OR IF EXIT THEN
     _DAC-SHORT-OP @ PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY PPOL-OP.ID _DAC-STR
         _DBN-WU ! _DBN-WA !
-    _DAC-SHORT-U @ _DBN-WU @ + 64 + DUP ALLOCATE IF
+    _DMF-SCRIPT @ 0< IF 0 0 ELSE
+        _DMF-SCRIPT @ PPOL-SCRIPTS _DAC-RECORD @ PPOL-ENTRY PPOL-SCRIPT.LABEL _DAC-STR
+    THEN _DBN-LU ! _DBN-LA !
+    _DAC-SHORT-U @ _DBN-WU @ + _DBN-LU @ + 64 + DUP ALLOCATE IF
         2DROP S" A binding cannot be used, so a run compiles without an operation."
         _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING EXIT
     THEN
     _DBN-A ! DROP 0 _DBN-U !
     S" Binding " _DBN+ _DAC-SHORT-A @ _DAC-SHORT-U @ _DBN+
-    S"  cannot be used, so a run compiles without " _DBN+ _DBN-WA @ _DBN-WU @ _DBN+
-    S" ." _DBN+
+    _DMF-SCRIPT @ 0< IF
+        S"  cannot be used, so a run compiles without " _DBN+
+    ELSE
+        S"  cannot be used, so script " _DBN+ _DBN-LA @ _DBN-LU @ _DBN+
+        S"  runs without " _DBN+
+    THEN
+    _DBN-WA @ _DBN-WU @ _DBN+ S" ." _DBN+
     _DBN-A @ _DBN-U @ _DESK-BINDING-NOTICE-MS ASHELL-TOAST-WARNING
     _DBN-A @ FREE ;
 
-\ Adds the policy's operation INDEX when the run's preset reaches it.
+\ Adds the policy's operation INDEX when the run's holder holds it.
 : _DESK-AUTH-OPERATION+  ( index -- status )
-    _DMF-PROFILE @ AAP.PRESET @ OVER _DAC-RECORD @ PPOL-INCLUDES? 0= IF
-        DROP CFACET-S-OK EXIT
-    THEN
+    DUP _DAC-HELD? 0= IF DROP CFACET-S-OK EXIT THEN
     PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY >R
     R@ PPOL-OP.COMPONENT _DAC-RECORD @ PPOL-STR _DESK-TRUSTED-COMP
     R@ PPOL-OP.ID _DAC-RECORD @ PPOL-STR
-    R@ PPOL-OP.EFFECTS @ R@ PPOL-OP.FLAGS @ R> PPOL-OP.MAX-RESULT @
+    R@ PPOL-OP.EFFECTS @ R@ PPOL-OP.FLAGS @ _DAC-FLAGS R> PPOL-OP.MAX-RESULT @
     _DESK-MANDATE-CAP+ ;
 
 \ Adds operation INDEX with its span, unless it was left out or the run's
-\ preset does not reach it.
+\ holder does not hold it.
 : _DAC-ADD  ( index -- status )
     DUP _DAC-SPAN@ 2@ OVER 0< IF 2DROP DROP CFACET-S-OK EXIT THEN   ( index at u )
     _DAC-FACET @ CFACET.COUNT @ >R
@@ -2931,12 +2981,17 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
     LOOP
     CFACET-S-OK ;
 
+\ The id TAG names in the authority compiled, at DESTINATION: SHA3-256 of
+\ the Practice, the activation's epoch, what the authority is for (the
+\ run id cell of an agent's run, or a script's RID with its run's
+\ dispatch key or its watch's trigger), its child Context's identity,
+\ and the tag.
 : _DESK-MANDATE-ID!  ( tag-a tag-u destination -- )
     _DMF-DEST ! _DMF-TAG-U ! _DMF-TAG-A !
     SHA3-256-BEGIN
     DESK-PRACTICE PHEAD.ID RID-SIZE SHA3-256-ADD
     _DESK-PRACTICE-ACTIVATION PACT.EPOCH 8 SHA3-256-ADD
-    _DMF-RUN-ID 8 SHA3-256-ADD
+    _DMF-ID-A @ _DMF-ID-U @ SHA3-256-ADD
     _DMF-CHILD @ CTX.ID 16 SHA3-256-ADD
     _DMF-TAG-A @ _DMF-TAG-U @ SHA3-256-ADD
     _DMF-DEST @ SHA3-256-END ;
@@ -2964,6 +3019,35 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
     _DMF-CHILD @ ?DUP IF CTX-FREE THEN 0 _DMF-CHILD !
     >R 0 0 0 R> ;
 
+\ Builds the facet of the authority compiled, sized to the operations its
+\ holder holds and their scopes, a row whose scope cannot resolve left
+\ out and named in a notice, with its id under TAG; and its child of the
+\ Practice's root Context: _DAC-FACET and _DMF-CHILD.  An AUTHSVC-
+\ status; on a failure the caller frees what it made (_DESK-AUTH-FAIL).
+: _DAC-BUILD  ( tag-a tag-u -- status )
+    _DAC-WRITER CFSW-INIT 0 _DAC-SPANS !
+    _DAC-SCOPES ?DUP IF NIP NIP EXIT THEN
+    _DAC-REACH @ _DAC-WRITER CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE IF
+        DROP 2DROP AUTHSVC-S-NOMEM EXIT
+    THEN
+    _DAC-FACET !
+    DESK-CONTEXT CTX-CHILD-NEW ?DUP IF
+        NIP NIP NIP CTX-E-NOMEM = IF AUTHSVC-S-NOMEM ELSE AUTHSVC-S-INVALID THEN EXIT
+    THEN
+    DUP _DMF-CHILD !
+    CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
+    _DAC-REACH @ _DAC-WRITER CFSW-BYTES NIP _DAC-FACET @ CFACET-SCOPED-INIT
+    _DAC-WRITER CFSW-BYTES _DAC-FACET @ CFACET-SCOPE SWAP MOVE
+    _DAC-FACET @ CFACET.ID _DESK-MANDATE-ID!
+    DESK-PRACTICE PHEAD.ID _DAC-FACET @ CFACET.PRACTICE-ID RID-COPY
+    DESK-CONTEXT CTX.EPOCH @ _DAC-FACET @ CFACET.EPOCH !
+    _DMF-CHILD @ CTX.ID @ _DAC-FACET @ CFACET.CONTEXT-ID !
+    _DMF-CHILD @ CTX.GENERATION @ _DAC-FACET @ CFACET.CONTEXT-GEN !
+    1 _DAC-FACET @ CFACET.REVISION !
+    0 _DMF-EFFECTS !
+    _DESK-AUTH-COMPILE-ACCESS IF AUTHSVC-S-INVALID EXIT THEN
+    _DAC-SAY-SHORT _DAC-DONE AUTHSVC-S-OK ;
+
 \ Compiles one run's frozen authority under PROFILE: a child of the
 \ Practice's root Context, which the run owns; a facet sized to the
 \ operations the preset reaches and their scopes, a row whose scope
@@ -2973,7 +3057,7 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
 : _DESK-AUTH-COMPILE  ( run-id profile desk-instance -- child mandate facet status )
     _DMF-DESK ! _DMF-PROFILE ! _DMF-RUN-ID !
     _DMF-DESK @ _DESK-USE-STATE
-    0 _DAC-FACET ! 0 _DMF-CHILD !
+    0 _DAC-FACET ! 0 _DMF-CHILD ! -1 _DMF-SCRIPT ! -1 _DMF-TRIGGER !
     DESK-RECOVERY? DESK-PRACTICE 0= OR IF
         AUTHSVC-S-DENIED _DESK-AUTH-FAIL EXIT
     THEN
@@ -2982,31 +3066,11 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
         AUTHSVC-S-DENIED _DESK-AUTH-FAIL EXIT
     THEN
     DESK-PRACTICE-POLICY _DAC-RECORD !
-    _DAC-WRITER CFSW-INIT 0 _DAC-SPANS !
-    _DAC-SCOPES ?DUP IF _DESK-AUTH-FAIL EXIT THEN
-    _DAC-REACH @ _DAC-WRITER CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE IF
-        DROP AUTHSVC-S-NOMEM _DESK-AUTH-FAIL EXIT
-    THEN
-    _DAC-FACET !
+    _DMF-PROFILE @ AAP.EFFECTS @ _DMF-ALLOWED !
+    _DMF-RUN-ID _DMF-ID-A ! 8 _DMF-ID-U !
     \ An empty exact facet is a legitimate chat-only run and never expands
     \ into the gateway's ambient catalog.
-    DESK-CONTEXT CTX-CHILD-NEW ?DUP IF
-        NIP CTX-E-NOMEM = IF AUTHSVC-S-NOMEM ELSE AUTHSVC-S-INVALID THEN
-        _DESK-AUTH-FAIL EXIT
-    THEN
-    DUP _DMF-CHILD !
-    CTX.FLAGS DUP @ CTX-F-ACTIVE OR SWAP !
-    _DAC-REACH @ _DAC-WRITER CFSW-BYTES NIP _DAC-FACET @ CFACET-SCOPED-INIT
-    _DAC-WRITER CFSW-BYTES _DAC-FACET @ CFACET-SCOPE SWAP MOVE
-    S" desk.agent.facet" _DAC-FACET @ CFACET.ID _DESK-MANDATE-ID!
-    DESK-PRACTICE PHEAD.ID _DAC-FACET @ CFACET.PRACTICE-ID RID-COPY
-    DESK-CONTEXT CTX.EPOCH @ _DAC-FACET @ CFACET.EPOCH !
-    _DMF-CHILD @ CTX.ID @ _DAC-FACET @ CFACET.CONTEXT-ID !
-    _DMF-CHILD @ CTX.GENERATION @ _DAC-FACET @ CFACET.CONTEXT-GEN !
-    1 _DAC-FACET @ CFACET.REVISION !
-    0 _DMF-EFFECTS !
-    _DESK-AUTH-COMPILE-ACCESS IF AUTHSVC-S-INVALID _DESK-AUTH-FAIL EXIT THEN
-    _DAC-SAY-SHORT _DAC-DONE
+    S" desk.agent.facet" _DAC-BUILD ?DUP IF _DESK-AUTH-FAIL EXIT THEN
     _DESK-AUTH-MANDATE MAND-INIT
     S" desk.agent.mandate" _DESK-AUTH-MANDATE MAND.ID _DESK-MANDATE-ID!
     DESK-PRACTICE PHEAD.ID
@@ -3042,6 +3106,216 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
         _DESK-AUTH-MANDATE MAND.DISCLOSURE-BUDGET !
     _DMF-CHILD @ _DESK-AUTH-MANDATE _DAC-FACET @ AUTHSVC-S-OK
     0 _DAC-FACET ! 0 _DMF-CHILD ! ;
+
+\ =====================================================================
+\  A script's authority
+\ =====================================================================
+\  Desk compiles a Practice script's authority for its broker
+\  (SBRK-SCRIPTS!) with the compile above, from the rows the script holds
+\  alone: no preset, no focus.  A run's facet takes every operation the
+\  script holds, a scoped row only through its bindings, its changes
+\  marked as committing within the approved permission; its Mandate
+\  takes the script's budgets: its time, a tool budget of its calls, its
+\  disclosure, the effects its rows compiled with, and the commit
+\  disposition when it holds a change.  A watch's facet takes the feed
+\  its trigger follows alone, observe only and narrowed to the binding
+\  the trigger names, under a read-only Mandate that lasts the
+\  activation.  Either compiles only while the policy holds the script
+\  exactly as the request names it, which is what the person approved:
+\  a policy that changed refuses it until the person approves again.
+
+\ A watch's tool and disclosure budgets: it lasts the activation, and
+\ what it observes goes to the runner, never to the script.
+0x7FFFFFFFFFFFFFFF CONSTANT _DESK-UNMETERED
+
+CREATE _DSC-IDB RID-SIZE 2* ALLOT   \ a script's RID, then a key or trigger
+CREATE _DSC-RID RID-SIZE ALLOT
+VARIABLE _DSC-REQUEST
+VARIABLE _DSC-AUTH
+VARIABLE _DSC-WHY             \ why the script does not stand
+VARIABLE _DSC-OPS             \ the operands the policy gives now
+VARIABLE _DSC-OPS-U
+
+: _DSC-NAME$  ( -- a u ) _DSC-REQUEST @ SDSP-OPERANDS$ DROP SACT-SCRIPT-NAME$ ;
+
+\ Whether the operands the policy gives script INDEX now are the
+\ request's, byte for byte; _DSC-WHY says what stopped the check.
+: _DSC-SAME?  ( index -- flag )
+    DUP _DAC-RECORD @ 0 0 PPOL-SCRIPT-OPERANDS DROP          ( index bytes )
+    DUP _DSC-REQUEST @ SDSP-OPERANDS$ NIP <> IF 2DROP 0 EXIT THEN
+    DUP ALLOCATE IF 2DROP DROP SACT-R-CAPACITY _DSC-WHY ! 0 EXIT THEN
+    _DSC-OPS ! _DSC-OPS-U !
+    _DAC-RECORD @ _DSC-OPS @ _DSC-OPS-U @ PPOL-SCRIPT-OPERANDS NIP
+    _DSC-OPS @ _DSC-OPS-U @ _DSC-REQUEST @ SDSP-OPERANDS$ COMPARE OR
+    _DSC-OPS @ FREE 0= ;
+
+\ The index of the script _DSC-REQUEST names, when the policy holds it
+\ exactly as the request names it, or -1 with _DSC-WHY saying why not:
+\ a script the policy no longer holds as it was approved has changed,
+\ and a request whose subject is not that script's RID is invalid.
+: _DSC-SCRIPT  ( -- index | -1 )
+    SACT-R-CHANGED _DSC-WHY !
+    _DAC-RECORD @ 0= IF -1 EXIT THEN
+    _DSC-NAME$ _DAC-RECORD @ PPOL-SCRIPT-FIND DUP 0< IF EXIT THEN
+    DUP _DSC-SAME? 0= IF DROP -1 EXIT THEN
+    DESK-PRACTICE PHEAD.ID _DSC-NAME$ _DSC-RID PSCRIPT-RID
+    _DSC-RID _DSC-REQUEST @ SDSP-R.SCHEDULE RID= 0= IF
+        DROP SACT-R-INVALID _DSC-WHY ! -1
+    THEN ;
+
+\ Whether TRIGGER is -1, for a run, or one of script INDEX's triggers.
+: _DSC-TRIGGER?  ( index trigger -- flag )
+    DUP 0< IF 2DROP -1 EXIT THEN
+    DUP PPOL-TRIGGERS _DAC-RECORD @ PPOL-COUNT < 0= IF 2DROP 0 EXIT THEN
+    PPOL-TRIGGERS _DAC-RECORD @ PPOL-ENTRY PPOL-TRIGGER.SCRIPT @ = ;
+
+\ How an authority that could not be compiled ends, for an AUTHSVC-
+\ STATUS, once what the compile made is freed.
+: _DSC-FAIL  ( status -- outcome reason )
+    _DESK-AUTH-FAIL NIP NIP NIP
+    AUTHSVC-S-NOMEM = IF SACT-O-BLOCKED SACT-R-CAPACITY ELSE SACT-O-FAILED SACT-R-INTERNAL THEN ;
+
+\ The Mandate of the authority compiled, at MANDATE.
+: _DSC-MANDATE!  ( mandate -- )
+    >R R@ MAND-INIT
+    _DMF-TRIGGER @ 0< IF S" desk.script.mandate" ELSE S" desk.watch.mandate" THEN
+        R@ MAND.ID _DESK-MANDATE-ID!
+    DESK-PRACTICE PHEAD.ID R@ MAND.PRACTICE-ID RID-COPY
+    _DAC-FACET @ CFACET.ID R@ MAND.INPUT-FACET-ID RID-COPY
+    _DAC-FACET @ CFACET.ID R@ MAND.DISCLOSURE-FACET-ID RID-COPY
+    DESK-CONTEXT CTX.EPOCH @ R@ MAND.ACTIVATION-EPOCH !
+    CPRINC-AGENT R@ MAND.PRINCIPAL !
+    _DMF-CHILD @ CTX.ID @ R@ MAND.CONTEXT-ID !
+    _DMF-CHILD @ CTX.GENERATION @ R@ MAND.CONTEXT-GENERATION !
+    _DMF-EFFECTS @ R@ MAND.EFFECTS !
+    _DMF-EFFECTS @ PPOL-EFFECTS-CHANGE AND IF MAND-D-COMMIT ELSE MAND-D-READ-ONLY THEN
+        R@ MAND.DISPOSITION !
+    _DMF-TRIGGER @ 0< IF
+        _DSC-REQUEST @ SDSP-OPERANDS$ DROP
+        DUP SACT-SR.TIME @ R@ MAND.TIME-BUDGET-MS !
+        DUP SACT-SR.CALLS @ R@ MAND.TOOL-BUDGET !
+        SACT-SR.DISCLOSURE @ R@ MAND.DISCLOSURE-BUDGET !
+    ELSE
+        _DESK-UNMETERED R@ MAND.TOOL-BUDGET !
+        _DESK-UNMETERED R@ MAND.DISCLOSURE-BUDGET !
+    THEN
+    R> DROP ;
+
+\ Compiles the authority of trigger TRIGGER's watch, or of a run for
+\ TRIGGER -1, of the script REQUEST names, into AUTHORITY: its child
+\ Context, its facet, Desk's instance as its caller, and the Mandate at
+\ AUTHORITY's MANDATE.  With AUTHORITY 0 it only checks that the script
+\ stands as the request names it, and that TRIGGER is one of its own.
+\ How the run or the watch ends when it cannot be compiled, or 0 0; on a
+\ failure it has freed what it made.  A watch whose binding cannot be
+\ used, or whose feed's owner is not running, has nothing to watch.
+: _DESK-SCRIPT-COMPILE  ( request trigger authority desk-instance -- outcome reason )
+    _DMF-DESK ! _DSC-AUTH ! _DMF-TRIGGER ! _DSC-REQUEST !
+    _DMF-DESK @ _DESK-USE-STATE
+    0 _DAC-FACET ! 0 _DMF-CHILD ! 0 _DMF-PROFILE ! -1 _DMF-SCRIPT !
+    DESK-RECOVERY? DESK-PRACTICE 0= OR IF SACT-O-BLOCKED SACT-R-PRACTICE EXIT THEN
+    DESK-PRACTICE-POLICY _DAC-RECORD !
+    _DSC-SCRIPT DUP 0< IF DROP SACT-O-BLOCKED _DSC-WHY @ EXIT THEN
+    DUP _DMF-TRIGGER @ _DSC-TRIGGER? 0= IF DROP SACT-O-BLOCKED SACT-R-INVALID EXIT THEN
+    _DSC-AUTH @ 0= IF DROP 0 0 EXIT THEN
+    _DMF-SCRIPT !
+    \ The ids name the script, and its run's dispatch key or the trigger.
+    _DSC-REQUEST @ SDSP-R.SCHEDULE _DSC-IDB RID-COPY _DSC-IDB _DMF-ID-A !
+    _DMF-TRIGGER @ 0< IF
+        _DSC-REQUEST @ SDSP-R.KEY _DSC-IDB RID-SIZE + RID-COPY
+        RID-SIZE 2* _DMF-ID-U !
+        _DSC-REQUEST @ SDSP-OPERANDS$ DROP SACT-SR.EFFECTS @ _DMF-ALLOWED !
+        S" desk.script.facet"
+    ELSE
+        _DMF-TRIGGER @ _DSC-IDB RID-SIZE + ! RID-SIZE 8 + _DMF-ID-U !
+        CAP-E-OBSERVE _DMF-ALLOWED !
+        S" desk.watch.facet"
+    THEN
+    _DAC-BUILD ?DUP IF _DSC-FAIL EXIT THEN
+    _DMF-TRIGGER @ 0< 0= _DAC-FACET @ CFACET.COUNT @ 0= AND IF
+        AUTHSVC-S-OK _DESK-AUTH-FAIL 2DROP 2DROP SACT-O-BLOCKED SACT-R-BINDING EXIT
+    THEN
+    _DSC-AUTH @ SDSP-AUTH.MANDATE @ _DSC-MANDATE!
+    _DMF-CHILD @ _DSC-AUTH @ SDSP-AUTH.CHILD !
+    _DAC-FACET @ _DSC-AUTH @ SDSP-AUTH.FACET !
+    _DMF-DESK @ _DSC-AUTH @ SDSP-AUTH.CALLER !
+    0 _DAC-FACET ! 0 _DMF-CHILD !
+    0 0 ;
+
+\ What a script holds, in words, for the broker's approval.
+VARIABLE _DSS-XT  ( holds: xt( a u context -- ) )
+VARIABLE _DSS-CX
+VARIABLE _DSS-N
+VARIABLE _DSS-OP
+VARIABLE _DSS-FIRST
+
+: _DSS+  ( a u -- ) _DSS-CX @ _DSS-XT @ EXECUTE ;
+
+\ The label the Practice's bindings give the binding NAME names, or NAME
+\ when they bind nothing of that name.
+: _DSS-LABEL$  ( name-a name-u -- a u )
+    DESK-PRACTICE-BINDINGS ?DUP 0= IF EXIT THEN
+    >R 2DUP R@ PBND-FIND DUP 0< IF 2DROP R> DROP EXIT THEN
+    2SWAP 2DROP SWAP R> PBND-LABEL$ ;
+
+\ Whether scope row ROW names a binding that no earlier row of operation
+\ _DSS-OP names.
+: _DSS-NEW-BINDING?  ( row -- flag )
+    DUP _DAC-SCOPE@ PPOL-SCOPE.BINDING _DAC-STR ROT 0 ?DO          ( a u )
+        I _DAC-SCOPE@ DUP PPOL-SCOPE.OPERATION @ _DSS-OP @ = IF
+            PPOL-SCOPE.BINDING _DAC-STR 2OVER STR-STR= IF 2DROP 0 UNLOOP EXIT THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    2DROP -1 ;
+
+\ Says operation _DSS-OP: its capability's own words, or its id when no
+\ trusted built-in describes it, and for a scoped row the labels of the
+\ bindings it lies within.  Its kind: 1 for an observation, 2 for a
+\ change.
+: _DSS-OP+  ( -- kind )
+    _DSS-OP @ PPOL-OPERATIONS _DAC-RECORD @ PPOL-ENTRY >R
+    R@ PPOL-OP.ID _DAC-STR
+    R@ PPOL-OP.COMPONENT _DAC-STR _DESK-TRUSTED-COMP ?DUP IF
+        >R 2DUP R> COMP-CAP-FIND ?DUP IF
+            NIP NIP DUP CAP.DESC-U @ IF DUP CAP.DESC-A @ SWAP CAP.DESC-U @
+            ELSE DUP CAP.TITLE-A @ SWAP CAP.TITLE-U @ THEN
+        THEN
+    THEN
+    _DSS+
+    R@ PPOL-OP.REACH @ PPOL-REACH-SCOPED = IF
+        CFENTRY-WITHIN$ _DSS+ -1 _DSS-FIRST !
+        PPOL-SCOPES _DAC-RECORD @ PPOL-COUNT 0 ?DO
+            I _DAC-SCOPE@ PPOL-SCOPE.OPERATION @ _DSS-OP @ = IF
+                I _DSS-NEW-BINDING? IF
+                    _DSS-FIRST @ 0= IF S" , " _DSS+ THEN 0 _DSS-FIRST !
+                    I _DAC-SCOPE@ PPOL-SCOPE.BINDING _DAC-STR _DSS-LABEL$ _DSS+
+                THEN
+            THEN
+        LOOP
+        S" ." _DSS+
+    THEN
+    R> PPOL-OP.FLAGS @ CFENTRY-F-REVIEW-COMMIT AND IF 2 ELSE 1 THEN ;
+
+\ Says operation INDEX of those the script REQUEST names holds, in the
+\ policy's order, through APPEND ( a u context -- ), as the Agent's
+\ reduced tools say theirs.  Its kind: 1 for an observation, 2 for a
+\ change, or 0 when the script holds no operation INDEX or the policy
+\ holds no such script.
+: _DESK-SCRIPT-SAY  ( request index append context desk-instance -- kind )
+    _DESK-USE-STATE _DSS-CX ! _DSS-XT ! _DSS-N ! _DSC-REQUEST !
+    DESK-RECOVERY? IF 0 EXIT THEN
+    DESK-PRACTICE-POLICY DUP _DAC-RECORD ! 0= IF 0 EXIT THEN
+    _DSC-NAME$ _DAC-RECORD @ PPOL-SCRIPT-FIND DUP 0< IF DROP 0 EXIT THEN
+    _DMF-SCRIPT ! -1 _DMF-TRIGGER !
+    PPOL-OPERATIONS _DAC-RECORD @ PPOL-COUNT 0 ?DO
+        I _DAC-HELD? IF
+            _DSS-N @ 0= IF I _DSS-OP ! _DSS-OP+ UNLOOP EXIT THEN
+            -1 _DSS-N +!
+        THEN
+    LOOP
+    0 ;
 
 \ Makes the set for the stores that keep the records of the component
 \ with id ID, or 0 when the activation cannot give one.
@@ -3115,8 +3389,10 @@ VARIABLE _DAC-SHORT-OP        \ and the row it left out
     _DESK-KEYRING-INIT
     _DESK-RREG-INIT
     \ In recovery there is no Practice: the broker refuses to open, and
-    \ scheduled runs are unavailable.
+    \ scheduled runs are unavailable.  A script's authority comes from
+    \ Desk's compile.
     _DESK-SCHEDULES-INIT
+    ['] _DESK-SCRIPT-COMPILE ['] _DESK-SCRIPT-SAY _DINI-INST @ _DESK-BROKER SBRK-SCRIPTS!
     _DESK-REGISTRY @ _DESK-OWNERS ROWN-INIT
     ['] _DESK-OWNER-ALLOWED? _DINI-INST @ _DESK-OWNERS ROWN-POLICY!
     ['] _DESK-RESIDENT-HELD? _DINI-INST @ _DESK-OWNERS ROWN-HOLDER!
@@ -4166,7 +4442,7 @@ _DESK-LAUNCHER-DESC-SETUP
     SCHS-SHUTDOWN-DESC _DESK-HOST AHOST-TRY-LAUNCH-OVERLAY IF DROP EXIT THEN
     DUP _DESK-SCREEN-ID !
     _DESK-FIND-ID ?DUP 0= IF EXIT THEN _SL-INST @ >R
-    ['] _DESK-SHUTDOWN-CONFIRMED _DESK-PRINCIPAL-TITLE$
+    ['] _DESK-SHUTDOWN-CONFIRMED _DESK-BROKER _DESK-PRINCIPAL-TITLE$
     ['] _DESK-LAUNCHER-STYLE R> SCHS-SHUTDOWN-BIND
     ASHELL-DIRTY! ;
 

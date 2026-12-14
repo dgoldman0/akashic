@@ -57,6 +57,7 @@ PROVIDED akashic-runtime-ppol
 
 REQUIRE ../interop/access-profile.f
 REQUIRE ../interop/capability-facet.f
+REQUIRE ../interop/scheduled-action.f
 REQUIRE ../utils/record-table.f
 REQUIRE ../utils/memory-span.f
 REQUIRE ../utils/string.f
@@ -84,6 +85,10 @@ REQUIRE ../math/sha3.f
 \ The engine a script's code runs on: a native Forth module that
 \ registers its step word (runtime/practice-script.f).
 1 CONSTANT PPOL-ENGINE-NATIVE
+
+\ The name a person reads for ENGINE.
+: PPOL-ENGINE$  ( engine -- a u )
+    PPOL-ENGINE-NATIVE = IF S" native" ELSE S" an unknown engine" THEN ;
 
 \ A script the person may start by hand.
 1 CONSTANT PPOL-SCRIPT-F-RUN-NOW
@@ -536,6 +541,44 @@ CREATE _PPS-DIGEST-B 32 ALLOT
         _PPS-B @ _PPR-BUDGETS + OVER COMPARE IF 0 EXIT THEN
     _PPS-A @ PPOL-SCRIPT.CODE _PPS-RECORD-A @ PPOL-STR
     _PPS-B @ PPOL-SCRIPT.CODE _PPS-RECORD-B @ PPOL-STR STR-STR= ;
+
+VARIABLE _PPO-SCRIPT
+VARIABLE _PPO-RECORD
+VARIABLE _PPO-DEST
+VARIABLE _PPO-U
+
+\ The effects of the rows script SCRIPT-INDEX of RECORD holds, together.
+: PPOL-SCRIPT-EFFECTS  ( script-index record -- effects )
+    _PPO-RECORD ! _PPO-SCRIPT !
+    0 PPOL-OPERATIONS _PPO-RECORD @ PPOL-COUNT 0 ?DO
+        _PPO-SCRIPT @ I _PPO-RECORD @ PPOL-HOLDS? IF
+            I PPOL-OPERATIONS _PPO-RECORD @ PPOL-ENTRY PPOL-OP.EFFECTS @ OR
+        THEN
+    LOOP ;
+
+\ Writes at DEST, which holds CAP bytes, the operands of a run of script
+\ SCRIPT-INDEX of RECORD, as the catalog lays them out
+\ (interop/scheduled-action.f): its engine, version, effects, budgets and
+\ rows digest, its name and its code id.  Their size and the catalog's
+\ status; a destination too small takes nothing, and the status is
+\ SACT-S-SMALL with the size needed.
+: PPOL-SCRIPT-OPERANDS  ( script-index record dest cap -- bytes status )
+    >R _PPO-DEST ! _PPO-RECORD ! _PPO-SCRIPT !
+    _PPO-SCRIPT @ PPOL-SCRIPTS _PPO-RECORD @ PPOL-ENTRY >R
+    R@ PPOL-SCRIPT.NAME _PPO-RECORD @ PPOL-STR NIP
+    R@ PPOL-SCRIPT.CODE _PPO-RECORD @ PPOL-STR NIP SACT-SCRIPT-SIZE _PPO-U !
+    R> R> _PPO-U @ < IF DROP _PPO-U @ SACT-S-SMALL EXIT THEN   ( entry )
+    _PPO-DEST @ _PPO-U @ 0 FILL
+    SACT-SCHEMA _PPO-DEST @ !
+    DUP PPOL-SCRIPT.ENGINE @ _PPO-DEST @ SACT-SR.ENGINE !
+    DUP PPOL-SCRIPT.VERSION @ _PPO-DEST @ SACT-SR.VERSION !
+    _PPO-SCRIPT @ _PPO-RECORD @ PPOL-SCRIPT-EFFECTS _PPO-DEST @ SACT-SR.EFFECTS !
+    DUP _PPR-BUDGETS + _PPO-DEST @ SACT-SR.STEPS _PPR-BUDGET-COUNT CELLS MOVE
+    _PPO-SCRIPT @ _PPO-RECORD @ _PPO-DEST @ SACT-SR.ROWS PPOL-SCRIPT-ROWS-DIGEST
+    DUP PPOL-SCRIPT.NAME _PPO-RECORD @ PPOL-STR _PPO-DEST @ SACT-SR.NAME SACT-STR!
+    SWAP PPOL-SCRIPT.CODE _PPO-RECORD @ PPOL-STR ROT SACT-STR! DROP
+    SACT-SCRIPT-RUN SACT-SCHEMA _PPO-DEST @ _PPO-U @ SACT-OPERANDS-OK?
+    _PPO-U @ SWAP ;
 
 : PPOL-FREE  ( record -- ) ?DUP IF FREE THEN ;
 

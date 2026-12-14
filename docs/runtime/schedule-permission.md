@@ -3,7 +3,9 @@
 `akashic/runtime/schedule-permission.f` keeps the permissions that let
 Desk's broker start scheduled work on its own. A permission covers one
 automatic action from the [catalog](../interop/scheduled-actions.md), such
-as an Agent run, for one schedule of one store, in one Practice.
+as an Agent run, for one schedule of one store, in one Practice. A
+Practice script's permission has the script runner's store and the
+script's RID (`PSCRIPT-RID`) as its subject.
 
 A user approves a schedule once. After that the broker may start each of
 its runs without asking, as long as the request is exactly what was
@@ -19,9 +21,9 @@ approved.
 | serial | The permission's place in the store's count |
 | store, schedule | The subject: the identity of the schedule's store, and the schedule's RID |
 | action, schema | The automatic action approved |
-| operand digest | `SACT-DIGEST` of the operands: the model, limits and prompt |
+| operand digest | `SACT-DIGEST` of the operands: an Agent run's model, limits and prompt; a script's engine, code, version, budgets and rows digest |
 | trigger digest | The digest of when the schedule runs (Daybook's `DBAO-TRIGGER-DIGEST`) |
-| effects, time, disclosure, output | The limits, from the operands, which the broker compiles a run's authority from |
+| effects, time, disclosure, output | The effects and limits, from the operands (`SACT-LIMITS`), which the broker compiles an Agent run's authority from; for a script, output holds its calls |
 | granted | When it was approved, in wall-clock milliseconds, or 0 when the clock was not set |
 
 The store keeps no content: no title, no prompt, no model text. Whoever
@@ -121,8 +123,9 @@ holds, and each write checks its file the same way first:
 - Each permission names a Practice, a store and a schedule, and has a
   revision.
 - Each has an automatic action at its schema, and both digests.
-- Each has positive limits and no effects; the catalog takes no effects
-  yet.
+- Each has positive limits and effects its action's runs may have
+  (`SACT-EFFECTS-OK?`): none, or observing a document, for an Agent run;
+  some of observing, navigating, mutating and persisting for a script's.
 - Each has a granted time that is not negative, and zero reserved bytes.
 - No two permissions share a Practice, store and schedule.
 
@@ -147,13 +150,16 @@ file survived.
 over a RAM filesystem whose operations the test can replace. It checks:
 - the lifecycle and its refusals;
 - a grant, its replay, and a replaced grant's revision;
+- a Practice script's grant, which records its effects and its calls, and
+  stands for the request it was granted for;
 - a new trigger, another schedule, another store and another Practice;
 - RIDs against hashlib;
 - 8 grant refusals, each made before any edit: with reads failing, the
   store stays ready;
 - 13 requests and the standing each gets;
 - revoking, and the schedule's next grant being a new permission;
-- 22 edits a write must refuse and 5 it must accept;
+- 22 edits a write must refuse and 5 it must accept, and for a script's
+  permission 4 it must refuse and 2 it must accept;
 - 11 kinds of damage on disk, each blocking the store and refused by every
   operation;
 - a sync fault, a fault at the commit point, and a read fault.

@@ -13,16 +13,26 @@
 \
 \  A run is checked when it is handed over and again when it starts: its
 \  request must be well formed and match exactly a permission Desk's
-\  Practice holds.  The broker then compiles the run's authority from that
-\  permission alone, never from a chat preset: a child of the Practice's
-\  root Context, a capability facet with no entries, and a read-only
-\  Mandate with the permission's time and disclosure limits and no tool
-\  budget.  It hands them to the handler's START in an authority record
-\  with its release word (SDSP-AUTH-*).  The broker owns the run's child
-\  Context: it frees it once START answers when the run did not start,
-\  and when the handler gives it back with the release word after a run
-\  that started has ended, so it learns of every run's end (SBRK-LENT
-\  counts the Contexts it waits for).
+\  Practice holds.  The broker then compiles the run's authority.  An
+\  Agent run's comes from that permission alone, never from a chat
+\  preset: a child of the Practice's root Context, a capability facet
+\  with no entries, and a read-only Mandate with the permission's time
+\  and disclosure limits and no tool budget.  A Practice script's run
+\  comes from the script's rows in the Practice's policy, which the
+\  permission's digest binds, through the compile Desk uses for an
+\  agent's preset (SBRK-SCRIPTS!): a policy that has changed since the
+\  approval refuses the run.  The broker hands the authority to the
+\  handler's START in an authority record with its release word
+\  (SDSP-AUTH-*).  The broker owns the run's child Context: it frees it
+\  once START answers when the run did not start, and when the handler
+\  gives it back with the release word after a run that started has
+\  ended, so it learns of every run's end (SBRK-LENT counts the Contexts
+\  it waits for).
+\
+\  The script runner also asks, through the client, for the authority
+\  under which it watches each trigger of an approved script: Desk
+\  compiles it only while the script's permission stands, and lends its
+\  child Context until the runner gives it back.
 \
 \  A run that names a document holds it only while it starts.  The
 \  broker attaches the document through its owner with the root Context,
@@ -45,7 +55,8 @@
 \  started, and each handler is asked in turn about a run the broker no
 \  longer remembers.
 \  Revoking a permission cancels the runs in flight under it, and closing
-\  the broker cancels every run in flight.
+\  the broker cancels every run in flight; Desk's shutdown question names
+\  what is in flight (SBRK-IN-FLIGHT).
 \
 \  Approvals wait for Desk's user in the order they were asked for.  Desk
 \  shows the oldest, with the reason the handler says it could not run
@@ -65,11 +76,14 @@
 \    SBRK-HANDLER+      ( action handler owner broker -- status )
 \    SBRK-HANDLER-      ( action owner broker -- )
 \    SBRK-OWNERS!       ( xt context broker -- )
+\    SBRK-SCRIPTS!      ( compile-xt say-xt context broker -- )
 \    SBRK-TICK          ( broker -- )
 \    SBRK-ASKING        ( broker -- id request | 0 0 )
 \    SBRK-ANSWER        ( id allowed? now broker -- status )
 \    SBRK-VET           ( request broker -- reason|0 )
+\    SBRK-SAY-HELD      ( request index append context broker -- kind )
 \    SBRK-REVOKE        ( rid broker -- status )
+\    SBRK-IN-FLIGHT     ( action broker -- flag )
 \    SBRK-ACTIVE?       ( broker -- flag )
 \    SBRK-LENT          ( broker -- n )
 \    SBRK-LABEL         ( rid broker -- address length )
@@ -131,7 +145,15 @@ _SBRK-STORE SPERM-SIZE + CONSTANT _SBRK-OWNERS-XT
 _SBRK-OWNERS-XT 8 + CONSTANT _SBRK-OWNERS-CX
 _SBRK-OWNERS-CX 8 + CONSTANT _SBRK-RELEASING   \ documents to release again
 _SBRK-RELEASING 8 + CONSTANT _SBRK-DOC         \ the document of the run starting
-_SBRK-DOC 8 + CONSTANT SBRK-SIZE
+\ Desk's compile of a script's authority, its words for what a script
+\ holds, and their context.
+( kind: sbrk-compile xt( request trigger authority context -- outcome reason ) )
+( kind: sbrk-say xt( request index append context desk-context -- held ) )
+_SBRK-DOC 8 + CONSTANT _SBRK-COMPILER-XT  ( holds: sbrk-compile )
+_SBRK-COMPILER-XT 8 + CONSTANT _SBRK-SAYER-XT  ( holds: sbrk-say )
+_SBRK-SAYER-XT 8 + CONSTANT _SBRK-COMPILER-CX
+_SBRK-COMPILER-CX 8 + CONSTANT _SBRK-SFACET    \ the facet it compiled last, or 0
+_SBRK-SFACET 8 + CONSTANT SBRK-SIZE
 
 : _SBRK.MAGIC     ( broker -- a ) _SBRK-MAGIC-OFF + ;
 : _SBRK.SELF      ( broker -- a ) _SBRK-SELF + ;
@@ -155,6 +177,10 @@ _SBRK-DOC 8 + CONSTANT SBRK-SIZE
 : _SBRK.OWNERS-CX ( broker -- a ) _SBRK-OWNERS-CX + ;
 : _SBRK.RELEASING ( broker -- a ) _SBRK-RELEASING + ;
 : _SBRK.DOC       ( broker -- a ) _SBRK-DOC + ;
+: _SBRK.COMPILER-XT ( broker -- a ) _SBRK-COMPILER-XT + ;
+: _SBRK.SAYER-XT  ( broker -- a ) _SBRK-SAYER-XT + ;
+: _SBRK.COMPILER-CX ( broker -- a ) _SBRK-COMPILER-CX + ;
+: _SBRK.SFACET    ( broker -- a ) _SBRK-SFACET + ;
 
 : SBRK-VALID?  ( broker -- flag )
     DUP 0= IF EXIT THEN
@@ -240,6 +266,11 @@ VARIABLE _SBHA-B
 \ Each calls the word of the handler registered for an action, the
 \ request's or the run's, at its slot (SDSP-H-WORD).
 
+\ Why a run of ACTION is blocked when its handler is not there: the
+\ Agent, or the script runner, is unavailable.
+: _SBRK-ABSENT  ( action -- reason )
+    SACT-SCRIPT-RUN = IF SACT-R-RUNNER ELSE SACT-R-AGENT-UNAVAILABLE THEN ;
+
 : _SBRK-H-START  ( request authority source response broker -- status )
     4 PICK SDSP-R.ACTION @ SWAP _SBRK-HANDLER-OF
     SDSP-H-START SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
@@ -260,7 +291,7 @@ VARIABLE _SBHA-B
 : _SBRK-H-VET  ( request broker -- reason|0 )
     OVER SDSP-R.ACTION @ SWAP _SBRK-HANDLER-OF
     SDSP-H-VET SDSP-H-WORD ?DUP IF EXECUTE EXIT THEN
-    DROP SACT-R-AGENT-UNAVAILABLE ;
+    SDSP-R.ACTION @ _SBRK-ABSENT ;
 
 \ The models a schedule may name, which the handler of Agent runs lists:
 \ the one kind of action that names a model.
@@ -434,12 +465,11 @@ VARIABLE _SBHY-ANSWER
 \ carry.  The operand digest binds both, so they differ only when the
 \ permission file was altered past its checks.
 : _SBRK-LIMITS?  ( request permission -- flag )
-    SWAP SDSP-OPERANDS$ DROP                        ( p operands )
-    OVER SPERM-P.EFFECTS @ OVER SACT-O.EFFECTS @ =
-    2 PICK SPERM-P.TIME @ 2 PICK SACT-O.TIME @ = AND
-    2 PICK SPERM-P.DISCLOSURE @ 2 PICK SACT-O.DISCLOSURE @ = AND
-    2 PICK SPERM-P.OUTPUT @ 2 PICK SACT-O.OUTPUT @ = AND
-    NIP NIP ;
+    >R DUP SDSP-R.ACTION @ SWAP SDSP-OPERANDS$ DROP SACT-LIMITS
+    R@ SPERM-P.OUTPUT @ =
+    SWAP R@ SPERM-P.DISCLOSURE @ = AND
+    SWAP R@ SPERM-P.TIME @ = AND
+    SWAP R> SPERM-P.EFFECTS @ = AND ;
 
 \ How REQUEST stands in Desk's Practice: as SPERM-MATCH answers, except
 \ that a permission whose limits are not the request's has changed.
@@ -449,14 +479,15 @@ VARIABLE _SBHY-ANSWER
     DROP OVER SDSP-R.PERMISSION SWAP SBRK-STORE SPERM-FIND
     _SBRK-LIMITS? IF SDSP-A-APPROVED ELSE SDSP-A-CHANGED THEN ;
 
-\ The reason a run is blocked for, by a standing other than approved.
-: _SBRK-REFUSAL  ( standing -- reason )
-    CASE
-        SDSP-A-NONE      OF SACT-R-NOT-APPROVED ENDOF
-        SDSP-A-WITHDRAWN OF SACT-R-REVOKED ENDOF
-        SDSP-A-CHANGED   OF SACT-R-CHANGED ENDOF
-        SDSP-A-PRACTICE  OF SACT-R-PRACTICE ENDOF
-        >R SACT-R-AGENT-UNAVAILABLE R>
+\ The reason a run of ACTION is blocked for, by a standing other than
+\ approved.
+: _SBRK-REFUSAL  ( standing action -- reason )
+    SWAP CASE
+        SDSP-A-NONE      OF DROP SACT-R-NOT-APPROVED ENDOF
+        SDSP-A-WITHDRAWN OF DROP SACT-R-REVOKED ENDOF
+        SDSP-A-CHANGED   OF DROP SACT-R-CHANGED ENDOF
+        SDSP-A-PRACTICE  OF DROP SACT-R-PRACTICE ENDOF
+        >R _SBRK-ABSENT R>
     ENDCASE ;
 
 \ ---------------------------------------------------------------------
@@ -541,6 +572,7 @@ _SBD-CLIENT RCLI-SIZE + CONSTANT _SBD-SIZE
 \ the broker's DOC.  0, or how the run ends when it cannot be attached.
 : _SBRK-ATTACH  ( request broker -- 0 | outcome reason )
     >R 0 R@ _SBRK.DOC !
+    DUP SDSP-R.ACTION @ SACT-AGENT-RUN <> IF DROP R> DROP 0 EXIT THEN
     SDSP-OPERANDS$ DROP SACT-O.CONTEXT ?DUP 0= IF R> DROP 0 EXIT THEN
     R@ _SBRK-ATTACH-DOC ?DUP IF NIP _SBRK-ATTACH-END R> DROP EXIT THEN
     R> _SBRK.DOC ! 0 ;
@@ -613,14 +645,15 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     THEN
     DROP DUP CTX-VALID? IF CTX-FREE ELSE DROP THEN ;
 
-\ Compiles the authority for REQUEST's run from PERMISSION alone into the
-\ broker's authority record: a child of the Practice's root Context, a
-\ facet with no entries but the document the broker attached for it, a
-\ read-only Mandate with the permission's effects, time and disclosure
-\ limits and no tool budget, and the broker's release word.  The broker
-\ holds the child Context.  How the run ends when its authority cannot
-\ be compiled, or 0 0.
-: _SBRK-COMPILE  ( request permission broker -- outcome reason )
+\ Compiles the authority for an Agent run REQUEST asks for from
+\ PERMISSION alone into the broker's authority record: a child of the
+\ Practice's root Context, a facet with no entries but the document the
+\ broker attached for it, a read-only Mandate with the permission's
+\ effects, time and disclosure limits and no tool budget, and the
+\ broker's release word; no caller.  The broker holds the child
+\ Context.  How the run ends when its authority cannot be compiled, or
+\ 0 0.
+: _SBRK-AGENT-COMPILE  ( request permission broker -- outcome reason )
     >R R@ _SBRK.P ! R@ _SBRK.Q !
     R@ _SBRK.HEAD @ PHEAD-VALID? 0= IF
         R> DROP SACT-O-FAILED SACT-R-INTERNAL EXIT
@@ -672,8 +705,90 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     R@ _SBRK.MANDATE OVER SDSP-AUTH.MANDATE !
     R@ _SBRK.FACET OVER SDSP-AUTH.FACET !
     ['] _SBRK-RELEASED OVER SDSP-AUTH.RELEASE-XT !
+    0 OVER SDSP-AUTH.CALLER !
     R> SWAP SDSP-AUTH.RELEASE-CX !
     0 0 ;
+
+\ ---------------------------------------------------------------------
+\  A script's authority
+\ ---------------------------------------------------------------------
+\  Desk compiles a script's authority from the Practice's policy, with
+\  the one compile it uses for an agent's preset, through the word it
+\  sets with SBRK-SCRIPTS!: ( request trigger authority context --
+\  outcome reason ).  It checks first that the policy holds the script
+\  REQUEST names exactly as the request names it, which is what the
+\  person approved; with AUTHORITY 0 it only checks.  For TRIGGER -1 it
+\  then compiles a run of the script, its change rows marked as
+\  committing within the approved permission; for a trigger, that
+\  trigger's watch.  It fills AUTHORITY's child Context, facet and
+\  caller, and the Mandate its MANDATE field points at; the broker owns
+\  the child Context and the facet from then on.  On a failure Desk has
+\  freed what it made and left both fields 0.
+\
+\  Desk's second word, ( request index append context desk-context --
+\  kind ), says one operation the script holds, for the approval to
+\  show (SBRK-SAY-HELD).
+
+\ Sets Desk's compile of a script's authority and its words for what a
+\ script holds, with their context.  A closed broker is left as it is.
+: SBRK-SCRIPTS!  ( compile-xt say-xt context broker -- )
+    DUP SBRK-VALID? 0= IF 2DROP 2DROP EXIT THEN
+    >R R@ _SBRK.COMPILER-CX ! R@ _SBRK.SAYER-XT ! R> _SBRK.COMPILER-XT ! ;
+
+\ Why the script REQUEST names cannot run as the policy holds it now,
+\ or 0, as Desk's compile checks it.  Without Desk's compile no script
+\ runs.
+: _SBRK-SCRIPT-STANDS  ( request broker -- reason|0 )
+    DUP _SBRK.COMPILER-XT @ 0= IF 2DROP SACT-R-INTERNAL EXIT THEN
+    >R -1 0 R@ _SBRK.COMPILER-CX @ R> _SBRK.COMPILER-XT @ EXECUTE NIP ;
+
+\ Says operation INDEX of those the script REQUEST names holds, through
+\ APPEND ( a u context -- ), in Desk's words, for the approval to show:
+\ 1 for an observation, 2 for a change, or 0 when there is none.
+: SBRK-SAY-HELD  ( request index append context broker -- kind )
+    DUP SBRK-VALID? 0= IF 2DROP 2DROP DROP 0 EXIT THEN
+    DUP _SBRK.SAYER-XT @ 0= IF 2DROP 2DROP DROP 0 EXIT THEN
+    DUP _SBRK.COMPILER-CX @ SWAP _SBRK.SAYER-XT @ EXECUTE ;
+
+\ Frees the facet Desk compiled for the last script authority: a run's
+\ once START has answered, a watch's at the broker's next compile, by
+\ when its taker has copied it.
+: _SBRK-FREE-SFACET  ( broker -- )
+    DUP _SBRK.SFACET @ ?DUP IF FREE THEN 0 SWAP _SBRK.SFACET ! ;
+
+VARIABLE _SBSA-A
+
+\ Compiles the authority of trigger TRIGGER's watch, or of a run for
+\ TRIGGER -1, of the script REQUEST names, through Desk's compile, into
+\ AUTHORITY: the head, the child Context, which the broker holds, the
+\ Mandate in the broker's scratch, the facet, the caller and the
+\ broker's release word.  How it ends when it cannot be compiled, or
+\ 0 0.
+: _SBRK-SCRIPT-AUTH  ( request trigger authority broker -- outcome reason )
+    >R _SBSA-A !
+    R@ _SBRK-FREE-SFACET
+    R@ _SBRK.HEAD @ PHEAD-VALID? 0= R@ _SBRK.COMPILER-XT @ 0= OR IF
+        2DROP R> DROP SACT-O-FAILED SACT-R-INTERNAL EXIT
+    THEN
+    _SBSA-A @ SDSP-AUTHORITY-SIZE 0 FILL
+    R@ _SBRK.MANDATE DUP MAND-INIT _SBSA-A @ SDSP-AUTH.MANDATE !
+    _SBSA-A @ R@ _SBRK.COMPILER-CX @ R@ _SBRK.COMPILER-XT @ EXECUTE
+    _SBSA-A @ SDSP-AUTH.FACET @ R@ _SBRK.SFACET !
+    _SBSA-A @ SDSP-AUTH.CHILD @ R@ _SBRK.CHILD !
+    OVER IF R@ _SBRK-FREE-CHILD R> _SBRK-FREE-SFACET EXIT THEN
+    R@ _SBRK.HEAD @ _SBSA-A @ SDSP-AUTH.HEAD !
+    ['] _SBRK-RELEASED _SBSA-A @ SDSP-AUTH.RELEASE-XT !
+    R> _SBSA-A @ SDSP-AUTH.RELEASE-CX ! ;
+
+\ Compiles the authority for the run REQUEST asks for into the broker's
+\ authority record: a script run's through Desk's compile, any other
+\ from PERMISSION alone.  How the run ends when its authority cannot be
+\ compiled, or 0 0.
+: _SBRK-COMPILE  ( request permission broker -- outcome reason )
+    2 PICK SDSP-R.ACTION @ SACT-SCRIPT-RUN = IF
+        NIP >R -1 R@ _SBRK.AUTHORITY R> _SBRK-SCRIPT-AUTH EXIT
+    THEN
+    _SBRK-AGENT-COMPILE ;
 
 \ ---------------------------------------------------------------------
 \  Starting runs
@@ -689,15 +804,16 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
 : _SBRK-TRY  ( request response broker -- status )
     >R
     OVER R@ _SBRK-STANDING DUP SDSP-A-APPROVED <> IF
-        _SBRK-REFUSAL SACT-O-BLOCKED SWAP R> _SBRK-REFUSE EXIT
+        2 PICK SDSP-R.ACTION @ _SBRK-REFUSAL SACT-O-BLOCKED SWAP R> _SBRK-REFUSE EXIT
     THEN
     DROP
     OVER R@ _SBRK-ATTACH ?DUP IF R> _SBRK-REFUSE EXIT THEN
     OVER DUP SDSP-R.PERMISSION R@ SBRK-STORE SPERM-FIND R@ _SBRK-COMPILE
     OVER IF R@ _SBRK-DETACH R> _SBRK-REFUSE EXIT THEN 2DROP   ( request response )
     OVER R@ _SBRK.AUTHORITY R@ _SBRK-SOURCE 3 PICK R@ _SBRK-H-START
-    \ The run read its document while it started, or never will.
-    R@ _SBRK-DETACH
+    \ The run read its document while it started, or never will, and
+    \ its handler has copied a script run's facet.
+    R@ _SBRK-DETACH R@ _SBRK-FREE-SFACET
     DUP SDSP-S-STARTED = IF
         1 R@ _SBRK.LENT +! 0 R@ _SBRK.CHILD !
         NIP NIP R> DROP EXIT
@@ -705,7 +821,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     R@ _SBRK-FREE-CHILD                             ( request response status )
     DUP SDSP-S-WAITING = OVER SDSP-S-RUNNING = OR
     OVER SDSP-S-ENDED = OR OVER SDSP-S-SMALL = OR IF NIP NIP R> DROP EXIT THEN
-    DROP SACT-O-BLOCKED SACT-R-AGENT-UNAVAILABLE R> _SBRK-REFUSE ;
+    DROP SACT-O-BLOCKED 2 PICK SDSP-R.ACTION @ _SBRK-ABSENT R> _SBRK-REFUSE ;
 
 \ Offers RUN, which waits, to its action's handler again.  True when it
 \ must wait on.  A run the handler refused without starting ends at the
@@ -803,6 +919,32 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     OVER 0 SDSP-REQUEST-OK? IF 2DROP SDSP-A-UNAVAILABLE SDSP-S-INVALID EXIT THEN
     _SBRK-STANDING SDSP-S-OK ;
 
+\ The status a watch that could not be compiled answers, for how its
+\ compile ended.
+: _SBRK-WATCH-FAILED  ( outcome reason -- status )
+    NIP SACT-R-CAPACITY = IF SDSP-S-NOMEM ELSE SDSP-S-INVALID THEN ;
+
+\ The watch authority of trigger TRIGGER of the script whose run
+\ REQUEST, which names no occurrence, asks for: compiled into AUTHORITY
+\ only while the request stands approved, and its child Context lent
+\ until the runner gives it back with the release word.  The Mandate
+\ and the facet stay the broker's scratch until its next call, so the
+\ runner copies them.  How the request stands, and the status.
+: _SBRK-WATCH  ( request trigger authority broker -- standing status )
+    >R
+    2 PICK 0 SDSP-REQUEST-OK?
+    3 PICK SDSP-R.ACTION @ SACT-SCRIPT-RUN <> OR 2 PICK 0< OR IF
+        2DROP DROP R> DROP SDSP-A-UNAVAILABLE SDSP-S-INVALID EXIT
+    THEN
+    2 PICK R@ _SBRK-STANDING DUP SDSP-A-APPROVED <> IF
+        >R 2DROP DROP R> R> DROP SDSP-S-OK EXIT
+    THEN DROP
+    R@ _SBRK-SCRIPT-AUTH OVER IF
+        _SBRK-WATCH-FAILED SDSP-A-APPROVED SWAP R> DROP EXIT
+    THEN 2DROP
+    1 R@ _SBRK.LENT +! 0 R> _SBRK.CHILD !
+    SDSP-A-APPROVED SDSP-S-OK ;
+
 \ ---------------------------------------------------------------------
 \  Approvals
 \ ---------------------------------------------------------------------
@@ -887,11 +1029,15 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     REPEAT
     0 ;
 
-\ Why the handler of REQUEST's action could not run REQUEST, an
-\ approval's, or 0 when it could: Desk shows it before its user answers.
-\ Without a handler that can say, the handler is unavailable.
+\ Why REQUEST, an approval's, could not run, or 0 when it could: Desk
+\ shows it before its user answers.  A script must stand in the policy
+\ as the request names it; then the handler of the request's action
+\ says, and without a handler that can say, the handler is unavailable.
 : SBRK-VET  ( request broker -- reason|0 )
-    DUP SBRK-VALID? 0= IF 2DROP SACT-R-AGENT-UNAVAILABLE EXIT THEN
+    DUP SBRK-VALID? 0= IF DROP SDSP-R.ACTION @ _SBRK-ABSENT EXIT THEN
+    OVER SDSP-R.ACTION @ SACT-SCRIPT-RUN = IF
+        2DUP _SBRK-SCRIPT-STANDS ?DUP IF NIP NIP EXIT THEN
+    THEN
     _SBRK-H-VET ;
 
 \ Answers approval ID, which awaits the user.  ALLOWED? grants its
@@ -940,6 +1086,7 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     ['] _SBRK-CHECK R@ SBRK-CLIENT SDSP-C.CHECK-XT !
     ['] _SBRK-H-MODELS R@ SBRK-CLIENT SDSP-C.MODELS-XT !
     ['] _SBRK-DESCRIBE R@ SBRK-CLIENT SDSP-C.DESCRIBE-XT !
+    ['] _SBRK-WATCH R@ SBRK-CLIENT SDSP-C.WATCH-XT !
     R@ DUP _SBRK.SELF ! _SBRK-MAGIC R@ _SBRK.MAGIC !
     R> SBRK-STORE SPERM-OPEN ;
 
@@ -955,23 +1102,29 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     REPEAT
     DROP 2DROP SPERM-S-OK ;
 
-\ Whether a scheduled run is in flight: waiting, or started and not
-\ ended as far as its handler says.  A run it cannot say about counts.
-: SBRK-ACTIVE?  ( broker -- flag )
-    DUP SBRK-VALID? 0= IF DROP 0 EXIT THEN
+\ Whether a run of ACTION, or of any action for 0, is in flight:
+\ waiting, or started and not ended as far as its handler says.  A run
+\ it cannot say about counts.
+: SBRK-IN-FLIGHT  ( action broker -- flag )
+    DUP SBRK-VALID? 0= IF 2DROP 0 EXIT THEN
     DUP _SBRK.RUNS @
-    BEGIN DUP WHILE                                  ( broker run )
-        DUP _SBR.STATE @ _SBRK-QUEUED = IF 2DROP -1 EXIT THEN
-        DUP _SBR.STATE @ _SBRK-STARTED = IF
-            0 2 PICK _SBRK.RESPONSE SDSP-RESPONSE-INIT
-            DUP _SBR.KEY 2 PICK _SBRK.RESPONSE 2 PICK _SBR.ACTION @ 4 PICK
-            _SBRK-H-STATUS-OF
-            DUP SDSP-S-ENDED = OVER SDSP-S-SMALL = OR SWAP SDSP-S-UNKNOWN = OR
-            0= IF 2DROP -1 EXIT THEN
+    BEGIN DUP WHILE                                  ( action broker run )
+        2 PICK 0= OVER _SBR.ACTION @ 4 PICK = OR IF
+            DUP _SBR.STATE @ _SBRK-QUEUED = IF DROP 2DROP -1 EXIT THEN
+            DUP _SBR.STATE @ _SBRK-STARTED = IF
+                0 2 PICK _SBRK.RESPONSE SDSP-RESPONSE-INIT
+                DUP _SBR.KEY 2 PICK _SBRK.RESPONSE 2 PICK _SBR.ACTION @ 4 PICK
+                _SBRK-H-STATUS-OF
+                DUP SDSP-S-ENDED = OVER SDSP-S-SMALL = OR SWAP SDSP-S-UNKNOWN = OR
+                0= IF DROP 2DROP -1 EXIT THEN
+            THEN
         THEN
         @
     REPEAT
-    NIP ;
+    NIP NIP ;
+
+\ Whether a scheduled run of any action is in flight.
+: SBRK-ACTIVE?  ( broker -- flag ) 0 SWAP SBRK-IN-FLIGHT ;
 
 \ How many child Contexts runs that started still hold: the broker frees
 \ each once its handler gives it back.
@@ -999,5 +1152,6 @@ VARIABLE _SBDS-F  VARIABLE _SBDS-Q  VARIABLE _SBDS-DOC  VARIABLE _SBDS-S
     BEGIN DUP _SBRK.RELEASING @ ?DUP WHILE
         DUP @ 2 PICK _SBRK.RELEASING ! DUP _SBD-SIZE 0 FILL FREE
     REPEAT
+    DUP _SBRK-FREE-SFACET
     DUP SBRK-STORE SPERM-FINI DROP
     SBRK-SIZE 0 FILL ;

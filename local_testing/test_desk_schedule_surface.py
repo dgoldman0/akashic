@@ -7,8 +7,11 @@ shows, the approval's rows and the note on top when the Practice's agent
 could not run it, named as Desk binds it, the approval following the
 broker's oldest one and forgetting a withdrawn one, every answer the
 approval gives and the checks before Allow grants, and the permissions'
-rows, their names and revoking.  The overlays' keys, drawing and reading
-to the end run in Desk's smokes.
+rows, their names and revoking.  A Practice script's approval shows its
+own rows, with each operation it holds in Desk's words through the broker
+suite's stand-in for Desk; its permission says its calls; and the
+shutdown question names what is in flight.  The overlays' keys, drawing
+and reading to the end run in Desk's smokes.
 """
 
 from __future__ import annotations
@@ -52,10 +55,10 @@ VARIABLE VET-ANS
     _SCHS-K-APPROVE SS _SCHS.KIND ! AGENT$ NAMED
     B SBRK-ASKING DROP SS _SCHS.ASK-ID ! 0 SS _SCHS.READ !
     SS _SCHS-ASKING? IF SS _SCHS.REQUEST @ B SBRK-VET SS _SCHS.REASON ! THEN
-    SS _SCHS-DESCRIBE SS _SCHS-APPROVE-STATUS ;
+    SS _SCHS-COUNT-HELD SS _SCHS-DESCRIBE SS _SCHS-APPROVE-STATUS ;
 : ASK  ( s -- ) R-ASK RQ BC SDSP-ASK 2DROP ;
 : ROW.  ( index -- )
-    DUP SS _SCHS-APPROVE-ROW _SCHS-HEADER$ TYPE ." |"
+    DUP SS _SCHS-APPROVE-ROW SS _SCHS-HEAD$ TYPE ." |"
     SS _SCHS-APPROVE-ROW SS _SCHS-BODY$ TYPE CR ;
 : ROWS.  ( -- ) SS _SCHS-ROW-N 0 ?DO I ROW. LOOP ;
 : STATUS.  ( -- ) SS _SCHS.STATUS _SCHT$ TYPE ;
@@ -114,10 +117,16 @@ VARIABLE HOG
 \ Desk's word for Shut down, counted.
 VARIABLE CONFIRMS
 : CONFIRMED  ( -- ) 1 CONFIRMS +! ;
-\ The screen as the shutdown question, as Desk binds it.
+\ The screen as the shutdown question, as Desk binds it while an agent's
+\ run is in flight.
 : AS-SHUTDOWN  ( -- )
     _SCHS-K-SHUTDOWN SS _SCHS.KIND ! 0 CONFIRMS ! ['] CONFIRMED SS _SCHS.CONFIRM-XT !
-    AGENT$ NAMED SS _SCHS-SHUTDOWN-SAY ;
+    _SCHS-F-AGENT SS _SCHS.FLIGHT ! AGENT$ NAMED SS _SCHS-SHUTDOWN-SAY ;
+\ The shutdown question while FLIGHT is in flight.
+: SHUTDOWN.  ( flight -- ) SS _SCHS.FLIGHT ! SS _SCHS-SHUTDOWN-SAY STATUS. CR ;
+\ A script's approval asked of the broker, with Desk's script words and
+\ the fake handler for script runs.
+: S-SCRIPT  ( -- ) SC-ON SH-ON S-OPS 1 S-ASK RQ BC SDSP-ASK 2DROP ;
 \ Row INDEX of the shutdown question opened, as Enter opens it.
 : OPEN-ROW  ( index -- ) SS _SCHS.LIST @ _SCHS-SHUTDOWN-OPENED ;
 \ A model with every option.
@@ -437,3 +446,70 @@ def test_an_approval_shows_the_document(forth):
     assert rows[9] == ("Document|Field notes, revision 3, 30 bytes; it has changed "
                        "since, so a run would stop for review")
     assert rows[10] == "Document|A document at revision 3; its owner cannot say more now"
+
+
+def test_a_scripts_approval(forth):
+    rows = run(forth, [
+        "S-FRESH S-SCRIPT AS-APPROVAL SS _SCHS-ROW-N . SS _SCHS-ALLOWABLE? . "
+        "SS _SCHS.HELD @ . STATUS. CR",
+        "ROWS.",
+        "TITLE. -1 SS _SCHS.READ ! SS _SCHS-APPROVE-STATUS STATUS. CR",
+        # Allowed, the script's permission says its calls.
+        "_SCHS-C-ALLOW CHOOSE . BS SPERM-COUNT@ . CR",
+        "S-STATE AS-PERMS 0 PERM.",
+        # The script runner is not running: a note, and Allow stays.
+        "S-FRESH SC-ON S-OPS 1 S-ASK RQ BC SDSP-ASK 2DROP AS-APPROVAL "
+        "SS _SCHS-ROW-N . SS _SCHS-ALLOWABLE? . 0 ROW.",
+        # The policy no longer holds the script as it asks: no Allow.
+        "S-FRESH S-SCRIPT SACT-O-BLOCKED SC-OUTCOME ! SACT-R-CHANGED SC-REASON ! "
+        "AS-APPROVAL SS _SCHS-ALLOWABLE? . STATUS. CR",
+        "0 ROW. 1 ROW.",
+        # It became so while the approval was open: Allow checks again.
+        "S-FRESH S-SCRIPT AS-APPROVAL -1 SS _SCHS.READ ! SACT-O-BLOCKED SC-OUTCOME ! "
+        "SACT-R-INVALID SC-REASON ! _SCHS-C-ALLOW CHOOSE . BS SPERM-COUNT@ . STATUS. CR",
+        "0 ROW.",
+    ])
+    assert rows[0] == "6 -1 2 Read it to the end to allow it"
+    assert rows[1:7] == [
+        "Script|Read the news (announce)",
+        "Code|native org.example.announce, version 2",
+        "When|daily at 09:00",
+        "Reads|Reads the news.",
+        "Changes|Makes a draft.",
+        "Limits|4 steps, 3 calls, 1 change, 2 min to run, 4096 bytes to disclose, "
+        "a backlog of 25",
+    ]
+    assert rows[7:9] == ["Approve a Practice script", "A allows it to run on its triggers"]
+    assert rows[9].split() == ["-1", "1"]
+    assert rows[10] == ("Morning news|Granted 2026-10-10 12:00 UTC; 2 min to run, "
+                        "4096 bytes to disclose, 3 calls")
+    assert rows[11] == ("7 -1 Note|The script runner is not running now. Its runs "
+                        "start once it is.")
+    assert rows[12] == "0 This cannot be allowed"
+    assert rows[13] == ("Note|The Practice no longer holds this script as it asks, so "
+                        "it cannot be allowed.")
+    assert rows[14] == "Script|Read the news (announce)"
+    assert rows[15] == "0 0 This cannot be allowed"
+    assert rows[16] == ("Note|This request does not name the Practice's script, so it "
+                        "cannot be allowed.")
+
+
+def test_the_shutdown_question_names_what_is_in_flight(forth):
+    rows = run(forth, [
+        "S-STATE AS-SHUTDOWN _SCHS-F-SCRIPT SHUTDOWN.",
+        "_SCHS-F-AGENT _SCHS-F-SCRIPT OR SHUTDOWN.",
+        "0 SHUTDOWN.",
+        # The broker says what is in flight: nothing, an agent's run, and
+        # a script's run too.
+        "S-FRESH SS _SCHS-FLIGHT! SS _SCHS.FLIGHT @ . "
+        "1 APPROVE 1 1 R-OCC R0 RQ RSP BC SDSP-SUBMIT . SS _SCHS-FLIGHT! SS _SCHS.FLIGHT @ . "
+        "SC-ON SH-ON S-OPS 2 S-APPROVE 2 1 S-OCC R0 RQ RSP BC SDSP-SUBMIT . "
+        "SS _SCHS-FLIGHT! SS _SCHS.FLIGHT @ . CR",
+    ])
+    assert rows[0] == ("A Practice script's run is in progress or waiting. Shut down "
+                       "anyway? It will be cancelled.")
+    assert rows[1] == ("A scheduled Agent run and a Practice script's run are in "
+                       "progress or waiting. Shut down anyway? They will be cancelled.")
+    assert rows[2] == ("A scheduled run is in progress or waiting. Shut down anyway? "
+                       "It will be cancelled.")
+    assert rows[3].split() == ["0", "3", "1", "3", "3"]

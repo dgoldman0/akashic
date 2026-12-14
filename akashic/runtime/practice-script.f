@@ -28,17 +28,35 @@
 \    PSCRIPT-REGISTER  ( id-a id-u version xt -- )
 \    PSCRIPT-FIND      ( id-a id-u -- version xt )   0 0 for none
 \    PSCRIPT-RUNNER$   ( -- a u )   the script runner's component id
+\    PSCRIPT-RID       ( practice-id name-a name-u dst -- )
 \ =====================================================================
 
 PROVIDED akashic-runtime-pscript
 
 REQUIRE ../utils/record-table.f
 REQUIRE ../utils/string.f
+REQUIRE ../math/sha3.f
+REQUIRE identity.f
 
 \ The component that runs a Practice's scripts: a resident its manifest
 \ names, a source of its scheduled work, and the handler of the
 \ scheduled action practice.script.run (interop/scheduled-action.f).
 : PSCRIPT-RUNNER$  ( -- a u ) S" org.akashic.practice.scripts" ;
+
+: _PSCRIPT-TAG$  ( -- a u ) S" org.akashic.practice.script" ;
+
+\ PSCRIPT-RID ( practice-id name-a name-u dst -- )
+\   The RID of the script NAME names in the Practice whose RID is at
+\   PRACTICE-ID, at DST: the SHA3-256 digest of the Practice's RID, the
+\   tag org.akashic.practice.script and the name.  It lasts as long as
+\   the script's name.  A script's schedule permission names the script
+\   by it, and the ids of its runs' authority derive from it.
+: PSCRIPT-RID  ( practice-id name-a name-u dst -- )
+    >R SHA3-256-BEGIN
+    ROT RID-SIZE SHA3-256-ADD
+    _PSCRIPT-TAG$ SHA3-256-ADD
+    SHA3-256-ADD
+    R> SHA3-256-END ;
 
 \ =====================================================================
 \  The registry

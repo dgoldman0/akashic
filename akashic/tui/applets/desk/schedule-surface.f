@@ -12,11 +12,19 @@
 \                     title, when it runs, the model, provider and
 \                     limits it names, the document it reads, as its
 \                     owner describes it when the approval opens, and
-\                     its prompt in full;
+\                     its prompt in full.  For a Practice script it
+\                     shows why the script cannot run, when it cannot,
+\                     then its label and name, its code by engine, id
+\                     and version, when it runs, each operation it may
+\                     read or change in its capability's own words with
+\                     the Practice's bindings it lies within, as Desk
+\                     words them (SBRK-SAY-HELD), and its budgets;
 \    the permissions  lists the permissions the user granted, each named
 \                     by its schedule's title, and revokes them;
 \    the shutdown     asks whether to shut Desk down while a scheduled
-\                     run is in flight or waiting, which would cancel it.
+\                     run is in flight or waiting, which would cancel it,
+\                     naming what is in flight: an agent's run, a
+\                     script's run, or both.
 \
 \  Each overlay keeps its state in its own instance.  Desk launches it,
 \  binds it to the broker, sends it every key while it is open, and after
@@ -34,8 +42,10 @@
 \  Escape refuses.  Allow is locked until the view has shown the
 \  request's last line, and is not offered when the agent could not run
 \  the schedule on its model: the catalog does not offer the model, or
-\  the prompt is too large for it.  An agent that only is not connected
-\  does not stop it: the run is checked again as it starts.  Allow checks
+\  the prompt is too large for it; nor for a script the Practice's policy
+\  no longer holds as the request names it.  An agent or a script runner
+\  that only is not connected does not stop it: the run is checked again
+\  as it starts.  Allow checks
 \  again before it grants, and a grant the permission store refuses
 \  keeps the approval open and says why.
 \
@@ -52,7 +62,7 @@
 \    SCHS-BOX            ( desc -- row col h w )
 \    SCHS-APPROVE-BIND   ( id broker name-a name-u style-xt instance -- )
 \    SCHS-PERMS-BIND     ( broker label-xt label-context style-xt instance -- )
-\    SCHS-SHUTDOWN-BIND  ( confirm-xt name-a name-u style-xt instance -- )
+\    SCHS-SHUTDOWN-BIND  ( confirm-xt broker name-a name-u style-xt instance -- )
 \    SCHS-SERVICE        ( now instance -- close? )
 \ =====================================================================
 
@@ -65,6 +75,7 @@ REQUIRE ../../keys.f
 REQUIRE ../../widgets/list.f
 REQUIRE ../../../utils/datetime.f
 REQUIRE ../../../utils/string.f
+REQUIRE ../../../runtime/practice-policy.f
 REQUIRE schedule-broker.f
 
 \ =====================================================================
@@ -175,7 +186,10 @@ _SCHT-STAMP DT-RFC3339-UTC-S-LENGTH + 7 + -8 AND CONSTANT _SCHT-SIZE
 168 CONSTANT _SCHS-E-SCREEN
 176 CONSTANT _SCHS-TITLED
 184 CONSTANT _SCHS-RID       \ 32 bytes: a permission's RID, as it is revoked
-216 CONSTANT _SCHS-TEXT      \ a row's text, or the title
+216 CONSTANT _SCHS-HELD      \ how many operations a script approved holds
+224 CONSTANT _SCHS-OP        \ the one a row's text says
+232 CONSTANT _SCHS-FLIGHT    \ what is in flight, for the shutdown question
+240 CONSTANT _SCHS-TEXT      \ a row's text, or the title
 _SCHS-TEXT _SCHT-SIZE + CONSTANT _SCHS-STATUS     \ the status line
 _SCHS-STATUS _SCHT-SIZE + CONSTANT _SCHS-FACTS    \ what the document's owner said
 _SCHS-FACTS SDSP-FACTS-SIZE + CONSTANT _SCHS-DOC  \ and the status it said it with
@@ -217,6 +231,9 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS.E-SCREEN   ( s -- a ) _SCHS-E-SCREEN + ;
 : _SCHS.TITLED     ( s -- a ) _SCHS-TITLED + ;
 : _SCHS.RID        ( s -- rid ) _SCHS-RID + ;
+: _SCHS.HELD       ( s -- a ) _SCHS-HELD + ;
+: _SCHS.OP         ( s -- a ) _SCHS-OP + ;
+: _SCHS.FLIGHT     ( s -- a ) _SCHS-FLIGHT + ;
 : _SCHS.TEXT       ( s -- t ) _SCHS-TEXT + ;
 : _SCHS.STATUS     ( s -- t ) _SCHS-STATUS + ;
 \ What the owner of the document the approval's request names said of
@@ -227,6 +244,10 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 
 : _SCHS-APPROVE?  ( s -- flag ) _SCHS.KIND @ _SCHS-K-APPROVE = ;
 : _SCHS-SHUTDOWN?  ( s -- flag ) _SCHS.KIND @ _SCHS-K-SHUTDOWN = ;
+
+\ Whether the approval shows a Practice script's request.
+: _SCHS-SCRIPT?  ( s -- flag )
+    _SCHS.REQUEST @ DUP IF SDSP-R.ACTION @ SACT-SCRIPT-RUN = THEN ;
 
 \ The name the screens give the Practice's agent: the one Desk bound,
 \ or "agent" when Desk had none.
@@ -262,23 +283,42 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 \  Its rows: a note, when the agent could not run the schedule, then the
 \  schedule's title, when it runs, the model, the provider, the limits,
 \  the document, when it names one, and the prompt.  Their ids are -1
-\  for the note, then 0 to 6.
+\  for the note, then 0 to 6.  A script's rows: the note, when it cannot
+\  run, then the script, its code, when it runs, each operation it holds
+\  and its limits, whose ids are -1, 100 to 102, 1000 and up, and 103.
 
-\ Whether the agent could not run the schedule.
+100 CONSTANT _SCHS-R-SCRIPT
+101 CONSTANT _SCHS-R-CODE
+102 CONSTANT _SCHS-R-WHEN
+103 CONSTANT _SCHS-R-LIMITS
+1000 CONSTANT _SCHS-R-HELD     \ and the operation's index past it
+
+\ Whether the agent, or the script, could not run the schedule.
 : _SCHS-NOTE?  ( s -- flag ) _SCHS.REASON @ 0<> ;
 
-\ Whether Allow is offered: the agent could run the schedule, or only is
-\ not connected now.
+\ Whether Allow is offered: the request could run, or only its agent or
+\ its script runner is not connected now.
 : _SCHS-ALLOWABLE?  ( s -- flag )
-    _SCHS.REASON @ DUP 0= SWAP SACT-R-AGENT-UNAVAILABLE = OR ;
+    _SCHS.REASON @ DUP 0= OVER SACT-R-AGENT-UNAVAILABLE = OR
+    SWAP SACT-R-RUNNER = OR ;
 
-\ The document the request names, or 0.
-: _SCHS-LOCATOR  ( s -- locator|0 ) _SCHS.REQUEST @ SDSP-OPERANDS$ DROP SACT-O.CONTEXT ;
+\ The document an Agent run's request names, or 0.
+: _SCHS-LOCATOR  ( s -- locator|0 )
+    _SCHS.REQUEST @ DUP 0= IF EXIT THEN
+    DUP SDSP-R.ACTION @ SACT-AGENT-RUN <> IF DROP 0 EXIT THEN
+    SDSP-OPERANDS$ DROP SACT-O.CONTEXT ;
 
 \ Row INDEX as the approval's own id: past the note, if any, and with no
-\ document row when the request names none.
+\ document row when the request names none; a script's past its
+\ operations.
 : _SCHS-APPROVE-ROW  ( index s -- row )
     TUCK _SCHS-NOTE? IF 1- THEN
+    OVER _SCHS-SCRIPT? IF
+        DUP 0< IF NIP EXIT THEN
+        DUP 3 < IF NIP _SCHS-R-SCRIPT + EXIT THEN
+        3 - DUP 2 PICK _SCHS.HELD @ < IF NIP _SCHS-R-HELD + EXIT THEN
+        2DROP _SCHS-R-LIMITS EXIT
+    THEN
     DUP 5 < IF NIP EXIT THEN
     SWAP _SCHS-LOCATOR IF EXIT THEN 1+ ;
 
@@ -291,12 +331,53 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
          3 OF S" Provider" ENDOF
          4 OF S" Limits" ENDOF
          5 OF S" Document" ENDOF
+        _SCHS-R-SCRIPT OF S" Script" ENDOF
+        _SCHS-R-CODE OF S" Code" ENDOF
+        _SCHS-R-WHEN OF S" When" ENDOF
+        _SCHS-R-LIMITS OF S" Limits" ENDOF
         >R S" Prompt" R>
     ENDCASE ;
 
+\ Takes no text: a count of a script's operations needs their kinds.
+: _SCHS-NO-TEXT  ( a u context -- ) DROP 2DROP ;
+
+\ The kind of operation INDEX of those the script the approval shows
+\ holds: 1 an observation, 2 a change, 0 none.
+: _SCHS-HELD-KIND  ( index s -- kind )
+    >R R@ _SCHS.REQUEST @ SWAP ['] _SCHS-NO-TEXT 0 R> _SCHS.BROKER @ SBRK-SAY-HELD ;
+
+\ How many operations the script the approval shows holds.
+: _SCHS-COUNT-HELD  ( s -- )
+    0 OVER _SCHS.HELD !
+    DUP _SCHS-SCRIPT? 0= IF DROP EXIT THEN
+    BEGIN DUP _SCHS.HELD @ OVER _SCHS-HELD-KIND WHILE 1 OVER _SCHS.HELD +! REPEAT
+    DROP ;
+
+\ The header of ROW: an operation of a script's reads or changes.
+: _SCHS-HEAD$  ( row s -- address length )
+    OVER _SCHS-R-HELD < IF DROP _SCHS-HEADER$ EXIT THEN
+    SWAP _SCHS-R-HELD - SWAP _SCHS-HELD-KIND 2 = IF S" Changes" ELSE S" Reads" THEN ;
+
+\ Why the script cannot run, as text parts of T.
+: _SCHS-SCRIPT-NOTE+  ( s t -- )
+    >R _SCHS.REASON @ CASE
+        SACT-R-RUNNER OF
+            S" The script runner is not running now. Its runs start once it is."
+        ENDOF
+        SACT-R-CHANGED OF
+            S" The Practice no longer holds this script as it asks, so it cannot be allowed."
+        ENDOF
+        SACT-R-INVALID OF
+            S" This request does not name the Practice's script, so it cannot be allowed."
+        ENDOF
+        >R S" This script cannot run as it asks, so it cannot be allowed." R>
+    ENDCASE
+    R> _SCHT+ ;
+
 \ What the note says, as text parts of T: why the agent could not run
-\ the schedule.
+\ the schedule, or why the script cannot run.
 : _SCHS-NOTE+  ( s t -- )
+    OVER _SCHS-SCRIPT? IF _SCHS-SCRIPT-NOTE+ EXIT THEN
     >R DUP _SCHS.REASON @ SACT-R-TOO-LARGE = IF
         _SCHS-LOCATOR IF
             S" The prompt and its document are too large for this model, so this cannot be allowed."
@@ -356,10 +437,34 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
     THEN
     R> DROP ;
 
+\ The script, by its label and its name.
+: _SCHS-SCRIPT+  ( s t -- )
+    >R _SCHS.REQUEST @ DUP SDSP-TITLE$ R@ _SCHT+
+    S"  (" R@ _SCHT+ SDSP-OPERANDS$ DROP SACT-SCRIPT-NAME$ R@ _SCHT+ S" )" R> _SCHT+ ;
+
+\ Its code, by engine, id and version.
+: _SCHS-CODE+  ( s t -- )
+    >R _SCHS.REQUEST @ SDSP-OPERANDS$ DROP
+    DUP SACT-SR.ENGINE @ PPOL-ENGINE$ R@ _SCHT+ S"  " R@ _SCHT+
+    DUP SACT-SCRIPT-CODE$ R@ _SCHT+ S" , version " R@ _SCHT+
+    SACT-SR.VERSION @ NUM>STR R> _SCHT+ ;
+
+\ Its budgets, in the catalog's words.
+: _SCHS-SCRIPT-LIMITS+  ( request t -- )
+    >R SDSP-OPERANDS$ DROP ['] _SCHT+ R> SACT-SAY-SCRIPT ;
+
+\ Operation _SCHS.OP of those it holds, in Desk's words.
+: _SCHS-HELD+  ( s t -- )
+    >R DUP _SCHS.REQUEST @ OVER _SCHS.OP @ ['] _SCHT+ R> 4 ROLL _SCHS.BROKER @
+    SBRK-SAY-HELD DROP ;
+
 \ The text of the approval's ROW.  A request the approval forgot has no
 \ rows, so no row's text is asked for.
 : _SCHS-BODY$  ( row s -- address length )
     >R
+    DUP _SCHS-R-HELD < 0= IF
+        _SCHS-R-HELD - R@ _SCHS.OP ! R@ ['] _SCHS-HELD+ R> _SCHS.TEXT _SCHT-COMPOSE EXIT
+    THEN
     CASE
         -1 OF R@ ['] _SCHS-NOTE+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
          0 OF R@ _SCHS.REQUEST @ SDSP-TITLE$ ENDOF
@@ -369,6 +474,12 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
          4 OF R@ _SCHS.REQUEST @ ['] _SCHS-LIMITS+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
          5 OF R@ ['] _SCHS-DOCUMENT+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
          6 OF R@ _SCHS.REQUEST @ SDSP-OPERANDS$ DROP SACT-PROMPT$ ENDOF
+        _SCHS-R-SCRIPT OF R@ ['] _SCHS-SCRIPT+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
+        _SCHS-R-CODE OF R@ ['] _SCHS-CODE+ R@ _SCHS.TEXT _SCHT-COMPOSE ENDOF
+        _SCHS-R-WHEN OF R@ _SCHS.REQUEST @ SDSP-TRIGGER$ ENDOF
+        _SCHS-R-LIMITS OF
+            R@ _SCHS.REQUEST @ ['] _SCHS-SCRIPT-LIMITS+ R@ _SCHS.TEXT _SCHT-COMPOSE
+        ENDOF
         >R 0 0 R>
     ENDCASE
     R> DROP ;
@@ -378,7 +489,7 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS-APPROVE-FIELD  ( index column widget -- address length )
     LST-CONTEXT@ >R
     SWAP R@ _SCHS-APPROVE-ROW SWAP
-    IF R> _SCHS-BODY$ ELSE R> DROP _SCHS-HEADER$ THEN ;
+    IF R> _SCHS-BODY$ ELSE R> _SCHS-HEAD$ THEN ;
 
 \ Whether the approval still waits: the broker's oldest approval
 \ awaiting an answer is still the one shown.  Its request, which the
@@ -394,11 +505,15 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS-APPROVE-STATUS  ( s -- )
     DUP _SCHS-ALLOWABLE? 0= IF S" This cannot be allowed" ROT _SCHS-SAY EXIT THEN
     DUP _SCHS.READ @ 0= IF S" Read it to the end to allow it" ROT _SCHS-SAY EXIT THEN
+    DUP _SCHS-SCRIPT? IF S" A allows it to run on its triggers" ROT _SCHS-SAY EXIT THEN
     S" A allows it to run when it is due" ROT _SCHS-SAY ;
 
 \ The approval's rows; none once it no longer waits.
 : _SCHS-APPROVE-N  ( s -- n )
     DUP _SCHS.REQUEST @ 0= IF DROP 0 EXIT THEN
+    DUP _SCHS-SCRIPT? IF
+        4 OVER _SCHS.HELD @ + SWAP _SCHS-NOTE? IF 1+ THEN EXIT
+    THEN
     6 OVER _SCHS-NOTE? IF 1+ THEN SWAP _SCHS-LOCATOR IF 1+ THEN ;
 
 \ Gives the list N rows, its view at the top: a log's rows would show its
@@ -415,7 +530,7 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
         2DROP -1 EXIT
     THEN
     DUP _SCHS.READ @ 0= IF NIP _SCHS-APPROVE-STATUS 0 EXIT THEN
-    \ The agent may have changed since the approval opened.
+    \ The agent, or the script, may have changed since the approval opened.
     DUP _SCHS.REQUEST @ OVER _SCHS.BROKER @ SBRK-VET OVER _SCHS.REASON !
     DUP _SCHS-ALLOWABLE? 0= IF
         DUP _SCHS-APPROVE-N OVER _SCHS-ROWS! 0 OVER _SCHS.READ !
@@ -445,13 +560,13 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
     OVER 0< OVER _SCHS-PERMS-N 3 PICK > 0= OR IF 2DROP 0 EXIT THEN
     _SCHS-STORE SPERM-NTH ;
 
-\ "Granted WHEN; LIMITS".
+\ "Granted WHEN; LIMITS", the limits as its action has them.
 : _SCHS-PERMISSION+  ( permission t -- )
     >R S" Granted " R@ _SCHT+
     DUP SPERM-P.GRANTED @ R@ _SCHT-WHEN+
     S" ; " R@ _SCHT+
-    DUP SPERM-P.TIME @ OVER SPERM-P.DISCLOSURE @ ROT SPERM-P.OUTPUT @
-    R> _SCHT-LIMITS+ ;
+    DUP SPERM-P.ACTION @ OVER SPERM-P.TIME @ 2 PICK SPERM-P.DISCLOSURE @
+    3 PICK SPERM-P.OUTPUT @ ['] _SCHT+ R> SACT-SAY-GRANT DROP ;
 
 \ A permission's schedule's title, as the source that holds the broker's
 \ client names it.
@@ -532,6 +647,7 @@ _SCHS-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT _SCHS-SIZE
 : _SCHS-TITLE+  ( s t -- )
     >R DUP _SCHS-SHUTDOWN? IF DROP S" Shut down Desk?" R> _SCHT+ EXIT THEN
     DUP _SCHS-APPROVE? 0= IF DROP S" Scheduled run permissions" R> _SCHT+ EXIT THEN
+    DUP _SCHS-SCRIPT? IF DROP S" Approve a Practice script" R> _SCHT+ EXIT THEN
     S" Approve a scheduled " R@ _SCHT+ _SCHS-AGENT$ R@ _SCHT+ S"  run" R> _SCHT+ ;
 
 \ Shows the title, once Desk has bound the overlay or whenever the title
@@ -756,6 +872,7 @@ _SCHS-SETUP
     R@ _SCHS-ASKING? IF
         R@ _SCHS.REQUEST @ R@ _SCHS.BROKER @ SBRK-VET R@ _SCHS.REASON !
     THEN
+    R@ _SCHS-COUNT-HELD
     R@ _SCHS-DESCRIBE
     R@ _SCHS-ROW-N R@ _SCHS-ROWS!
     R> _SCHS-APPROVE-STATUS ;
@@ -769,10 +886,35 @@ _SCHS-SETUP
     R@ _SCHS-ROW-N R@ _SCHS-ROWS!
     R> _SCHS-PERMS-STATUS ;
 
-\ The shutdown question, as text parts of T.
+\ What is in flight as the shutdown question opens.
+1 CONSTANT _SCHS-F-AGENT
+2 CONSTANT _SCHS-F-SCRIPT
+
+\ Asks the broker what is in flight: an agent's run, a script's, both.
+: _SCHS-FLIGHT!  ( s -- )
+    >R SACT-AGENT-RUN R@ _SCHS.BROKER @ SBRK-IN-FLIGHT _SCHS-F-AGENT AND
+    SACT-SCRIPT-RUN R@ _SCHS.BROKER @ SBRK-IN-FLIGHT _SCHS-F-SCRIPT AND OR
+    R> _SCHS.FLIGHT ! ;
+
+\ The shutdown question, as text parts of T: it names what is in
+\ flight, an agent's run, a script's run or both.
 : _SCHS-SHUTDOWN-ASK+  ( s t -- )
-    >R S" A scheduled " R@ _SCHT+ _SCHS-AGENT$ R@ _SCHT+
-    S"  run is in progress or waiting. Shut down anyway? It will be cancelled." R> _SCHT+ ;
+    >R DUP _SCHS.FLIGHT @
+    DUP _SCHS-F-AGENT AND IF
+        S" A scheduled " R@ _SCHT+ OVER _SCHS-AGENT$ R@ _SCHT+ S"  run" R@ _SCHT+
+        _SCHS-F-SCRIPT AND IF
+            S"  and a Practice script's run are in progress or waiting. Shut down anyway? They will be cancelled."
+        ELSE
+            S"  is in progress or waiting. Shut down anyway? It will be cancelled."
+        THEN
+        R> _SCHT+ DROP EXIT
+    THEN
+    _SCHS-F-SCRIPT AND IF
+        S" A Practice script's run is in progress or waiting. Shut down anyway? It will be cancelled."
+    ELSE
+        S" A scheduled run is in progress or waiting. Shut down anyway? It will be cancelled."
+    THEN
+    R> _SCHT+ DROP ;
 
 \ Sets the status line to the shutdown question, or leaves it empty when
 \ there is no memory for it.
@@ -783,11 +925,14 @@ _SCHS-SETUP
     0 R> _SCHS.SHOWN ! ;
 
 \ Binds a launched shutdown question.  CONFIRM-XT ( -- ) runs when the
-\ user chooses Shut down.  NAME is what the question calls the
-\ Practice's agent, as for an approval.
-: SCHS-SHUTDOWN-BIND  ( confirm-xt name-a name-u style-xt instance -- )
+\ user chooses Shut down.  The broker says what is in flight, once, as
+\ the question opens.  NAME is what the question calls the Practice's
+\ agent, as for an approval.
+: SCHS-SHUTDOWN-BIND  ( confirm-xt broker name-a name-u style-xt instance -- )
     CINST-STATE >R
-    R@ _SCHS.STYLE ! R@ _SCHS.AGENT-U ! R@ _SCHS.AGENT-A ! R@ _SCHS.CONFIRM-XT !
+    R@ _SCHS.STYLE ! R@ _SCHS.AGENT-U ! R@ _SCHS.AGENT-A ! R@ _SCHS.BROKER !
+    R@ _SCHS.CONFIRM-XT !
+    R@ _SCHS-FLIGHT!
     R@ _SCHS-ROW-N R@ _SCHS-ROWS!
     R> _SCHS-SHUTDOWN-SAY ;
 

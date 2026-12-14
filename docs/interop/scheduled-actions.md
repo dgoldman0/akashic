@@ -24,11 +24,14 @@ the action each handler runs ([practice-enroll.md](../runtime/practice-enroll.md
 Each action has one schema, `SACT-SCHEMA` (1). `SACT-CLASS ( action schema
 -- class|0 )` answers 0 for anything outside the catalog, and
 `SACT-OPERANDS-OK? ( action schema operands u -- status )` checks operands.
-A reminder takes none. A Practice script's run has a name and a class, so a
-Practice names the runner of its scripts as the handler of
-`practice.script.run`, and no schema of operands yet: `SACT-OPERANDS-OK?`
-answers `SACT-S-SCHEMA` for every operand set it is given, so no permission
-or request for it can be made.
+A reminder takes none. `SACT-EFFECTS-OK? ( action schema effects -- flag )`
+says which effects an action's runs may have: none, or observing its
+document, for an Agent run; some of observing, navigating, mutating and
+persisting, and nothing else, for a script run; none for a reminder.
+`SACT-LIMITS ( action operands -- effects time disclosure output )` gives
+the effects and limits a [schedule permission](../runtime/schedule-permission.md)
+records from checked operands: the third is an Agent run's reply bytes and
+a script run's calls.
 
 ### An Agent run's operands
 
@@ -83,6 +86,41 @@ and the bytes. A [schedule permission](../runtime/schedule-permission.md)
 binds this digest, so changing the model, prompt or limits needs approval
 again.
 
+### A script run's operands
+
+A script run's operands name one script as the Practice's policy holds it,
+which is what the person approves
+([practice-script.md](../runtime/practice-script.md)). The policy writes them
+(`PPOL-SCRIPT-OPERANDS`, [practice-policy.md](../runtime/practice-policy.md)),
+and Desk compiles a run only while the policy still gives the same bytes. A
+fixed head of `SACT-SCRIPT-HEAD` (112) bytes comes first, then two strings,
+in the same string form as an Agent run's:
+
+| Field | Rule |
+|---|---|
+| schema | 1 |
+| engine | positive: the policy's engine (`PPOL-ENGINE-NATIVE`, 1) |
+| version | positive: the version the script's module registered |
+| effects | the effects of the rows the policy holds for the script: nonzero, and only observe, navigate, mutate and persist |
+| steps, calls, changes, time ms, disclosure bytes, backlog | the script's budgets, each positive |
+| rows digest | 32 bytes, not all zero: `PPOL-SCRIPT-ROWS-DIGEST`, the script's rows and triggers |
+| name | nonempty text without control characters |
+| code id | the same |
+
+The operands must fill their bytes exactly, with zero padding.
+`SACT-SR.ENGINE` to `SACT-SR.BACKLOG` and `SACT-SR.ROWS` address the head's
+fields, `SACT-SCRIPT-NAME$` and `SACT-SCRIPT-CODE$` read the strings, and
+`SACT-SCRIPT-SIZE ( name-u code-u -- bytes )` gives the size for a name and
+a code id. Since the digest binds them, a changed row, trigger, budget, code
+or version needs the person's approval again.
+
+`SACT-SAY-SCRIPT ( operands append context -- )` says the budgets, such as
+`4 steps, 3 calls, 1 change, 2 min to run, 4096 bytes to disclose, a backlog
+of 25`. `SACT-SAY-GRANT ( action time disclosure output append context -- )`
+says what a permission grants from `SACT-LIMITS`: for a script run its
+time, disclosure and calls, `2 min to run, 4096 bytes to disclose, 3 calls`;
+for another action what `SACT-SAY-LIMITS` says.
+
 ### Outcomes and reasons
 
 Daybook, Desk and the Agent report a run's end with one closed vocabulary.
@@ -91,13 +129,18 @@ Daybook, Desk and the Agent report a run's end with one closed vocabulary.
 | Outcome | Reasons |
 |---|---|
 | completed | none |
-| blocked | not approved, revoked, changed, another Practice, Agent unavailable, model unavailable, too large for the model, out of room, invalid, a run already in progress, document unavailable |
+| blocked | not approved, revoked, changed, another Practice, Agent unavailable, model unavailable, too large for the model, out of room, invalid, a run already in progress, document unavailable, script runner unavailable, a binding or its owner cannot be used |
 | not started | missed, Desk restarted before it ran |
 | cancelled | revoked, by you, Desk shut down |
 | stopped for review | asked to use a tool, asked for approval, the document changed |
-| ran out | time, reply too long, over the disclosure limit |
-| failed | provider error, provider did not start, document unreadable, internal error |
+| ran out | time, reply too long, over the disclosure limit, out of steps, out of calls, out of changes |
+| failed | provider error, provider did not start, document unreadable, internal error, a binding or its owner cannot be used, its step trapped, its step answered an invalid value, a call was refused |
 | indeterminate | interrupted, Agent's record uncertain, Agent has no record, conflicting request |
+
+A script run's own reasons are `SACT-R-RUNNER`, `SACT-R-BINDING`,
+`SACT-R-TRAPPED`, `SACT-R-STEP-INVALID`, `SACT-R-REFUSED`, `SACT-R-STEPS`,
+`SACT-R-CALLS` and `SACT-R-CHANGES`; it shares the others, such as time and
+disclosure, with an Agent run.
 
 `SACT-OUTCOME$` and `SACT-REASON$` give each a short phrase for display.
 `SACT-LINE-OK?` checks single-line display text such as titles and
@@ -188,6 +231,7 @@ permission granted for it. `0 0 client SDSP-LABEL!` withdraws it.
 | `SDSP-CHECK` | `( request client -- standing status )` | standing: approved, none, withdrawn, changed, another Practice, unavailable |
 | `SDSP-MODELS` | `( buffer capacity client -- bytes status )` | a model list, or small |
 | `SDSP-DESCRIBE` | `( locator facts client -- status )` | ok, small, invalid, unavailable |
+| `SDSP-WATCH` | `( request trigger authority client -- standing status )` | standing as `SDSP-CHECK`; ok, invalid, nomem, unavailable |
 
 `SDSP-DESCRIBE` asks the owner of the document a locator names what it is
 now. It fills a facts record (`SDSP-FACTS-SIZE`, set up by
@@ -198,6 +242,18 @@ than the buffer answers small, with its length in `SDSP-F.TITLE-U`; the
 resource contract bounds titles by `RCON-TITLE-MAX`, so a buffer that size
 always holds one. The broker answers it by attaching the document through
 its owner, describing it as Desk itself, and letting it go at once.
+
+`SDSP-WATCH` asks for the authority under which the runner of a Practice's
+scripts follows the feed of trigger `trigger`, its index in the policy's
+Triggers table, of the script whose run `request` asks for, a request that
+names no occurrence. The broker answers how the request stands, and only
+when it stands approved does it fill `authority`, an authority record
+(below): a facet with the trigger's feed alone, observe only, narrowed to
+the binding the trigger follows, and a read-only Mandate that lasts the
+activation. It lends the record's child Context until the runner gives it
+back with the release word. The status is invalid for a request of another
+action, one that names an occurrence or a negative trigger, and for a
+watch Desk cannot compile, nomem when there was no room for it.
 
 ### The handler
 
@@ -218,9 +274,9 @@ slot with its context; a missing, damaged or moved record has no words.
 | idle? | `( context -- flag )` |
 | vet | `( request context -- reason\|0 )` |
 
-Start gets a request, the authority the broker compiled for the run from
-its permission, and `source`: a resource client for the document the run
-names, lent for that start alone, or 0. It answers as status would after
+Start gets a request, the authority the broker compiled for the run, and
+`source`: a resource client for the document the run names, lent for that
+start alone, or 0. It answers as status would after
 the attempt:
 
 | Answer | Meaning |
@@ -238,10 +294,13 @@ handler could not run an approval's request, which names no occurrence,
 as an `SACT-R-` reason, or 0 when it could.
 
 The authority record (`SDSP-AUTHORITY-SIZE`) holds the Practice head, the
-child Context, the Mandate and the facet the broker compiled for one
-start, and the broker's release word with its context (`SDSP-AUTH.`
-fields). It is the broker's scratch: a handler keeps what it needs of it
-and copies the Mandate and the facet.
+child Context, the Mandate and the facet the broker compiled for one start
+or one watch, the broker's release word with its context, and the caller:
+the component instance the requests made under the authority name, Desk's
+own for a script, as Desk's authority service names it for the Agent, or
+0 for none (`SDSP-AUTH.` fields). The record for a start is the broker's
+scratch, and so are the Mandate and the facet any record points at, until
+the broker is next called: their taker copies what it needs of them.
 
 The broker owns the child Context. A handler that does not start the run
 drops every reference it holds to the Context before start answers, and
@@ -268,19 +327,24 @@ leaving its bytes. Desk writes lists with `SDSP-PUT` and `SACT-STR!`.
 
 ## Qualification
 
-`local_testing/test_scheduled_action.py` (54 tests, native executor)
+`local_testing/test_scheduled_action.py` (84 tests, native executor)
 checks:
 - the catalog;
-- the words a run's model and limits are said in, each part reaching the
-  appender with its context;
+- the words a run's model and limits, a script run's budgets and a
+  permission's grant are said in, each part reaching the appender with its
+  context;
 - the canonical bytes against a Python encoder, including a prompt with
   tabs, line feeds and multibyte text;
-- every refusal of malformed operands and drafts;
+- a script run's operands from a Python encoder, read by the catalog's
+  words, and the limits a permission records from them;
+- every refusal of malformed operands and drafts, a script run's among
+  them, and the effects each action's runs may have;
 - the operand digest and dispatch key against `hashlib`;
 - every outcome and reason pair against the table above;
 - requests and each rule they are checked against;
 - responses;
-- clients without words, or with a damaged header;
+- clients without words, or with a damaged header, the watch word among
+  them;
 - model lists, including truncated ones and ones with trailing bytes.
 
 The handler record and the authority record are checked through the

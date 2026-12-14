@@ -49,7 +49,10 @@ the person approved (`CFENTRY-F-APPROVED`), so that a call of it needs no
 review of its own, also commits after review (`CFENTRY-F-REVIEW-COMMIT`),
 and its effects navigate, mutate or persist and are neither destructive nor
 external. The shared call path issues such an entry's reviewed-commit grant
-when the call is made ([delegated-call.md](delegated-call.md)).
+when the call is made ([delegated-call.md](delegated-call.md)). Desk's
+compile of a Practice script's run, under the script's standing
+permission, alone sets it
+([desk.md](../tui/applets/desk/desk.md#a-practice-scripts-authority)).
 
 A span is cells and strings padded to a cell. It holds the count of its
 terms, then each term: its key's, revision key's and digest key's lengths
@@ -65,7 +68,10 @@ interface limit of a key, a name or a label, and nothing after the last
 term. `CFENTRY-SCOPE ( entry facet -- term n )` gives an entry's first term
 and its count, 0 0 for an entry without a scope, and `CFENTRY-SCOPE-LABELS
 ( xt entry facet -- )` gives XT ( a u -- ) the label of each binding the
-scope lies within, once each.
+scope lies within, once each. `CFENTRY-WITHIN$ ( -- a u )` is the words a
+scoped operation's description adds before those labels, "Within the
+Practice's bindings:", which the Agent's reduced tools and Desk's approval
+of a script both say.
 
 ## Writing scopes
 

@@ -2,11 +2,12 @@
 """runtime/schedule-permission.f on a RAM filesystem.
 
 The suite covers the store's lifecycle; grants, their replays and the
-revision a changed grant moves on; the refusals of a request no Practice
-may grant; every standing a request can have; revoking, after which a
-schedule's next grant is a new permission; RIDs against hashlib; every
-rule a file is checked against, by a write and by OPEN; damage on disk;
-and disk faults.
+revision a changed grant moves on; a Practice script's permission, with
+its effects and calls; the refusals of a request no Practice may grant;
+every standing a request can have; revoking, after which a schedule's
+next grant is a new permission; RIDs against hashlib; every rule a file
+is checked against, by a write and by OPEN, a script permission's effects
+among them; damage on disk; and disk faults.
 """
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ OK, INVALID, NOMEM, IO, BLOCKED, STATE, ENTROPY, NOT_FOUND, READ_ONLY = range(9)
 CLOSED, READY, BLOCKED_STATE = range(3)
 R_CORRUPT, R_FUTURE, R_UNCERTAIN, R_IO = 1, 2, 3, 4
 APPROVED, NONE, WITHDRAWN, CHANGED, PRACTICE, UNAVAILABLE = range(1, 7)
-AGENT_RUN = 2
+AGENT_RUN, SCRIPT_RUN = 2, 3
+OBSERVE, PERSIST = 1, 8
 
 PRELUDE = RAM_VFS + rf"""
 {NOW} CONSTANT T-NOW
@@ -91,6 +93,20 @@ VARIABLE OPS-U
     AD OPS 1024 SACT-AGENT-ENCODE DROP OPS-U ! ;
 : A-PROMPT  ( a u -- )
     AD SACT-D.PROMPT SACT-D! AD OPS 1024 SACT-AGENT-ENCODE DROP OPS-U ! ;
+\ A script run's operands in OPS: the native engine, version 2, observing
+\ and persisting, 4 steps, 3 calls, 1 change, two minutes, 4096 bytes
+\ disclosed, a backlog of 25, rows digest bytes 5, script announce and
+\ code org.example.announce.
+: S-OPS  ( -- )
+    OPS 1024 0 FILL
+    SACT-SCHEMA OPS ! 1 OPS SACT-SR.ENGINE ! 2 OPS SACT-SR.VERSION !
+    CAP-E-OBSERVE CAP-E-PERSIST OR OPS SACT-SR.EFFECTS !
+    4 OPS SACT-SR.STEPS ! 3 OPS SACT-SR.CALLS ! 1 OPS SACT-SR.CHANGES !
+    120000 OPS SACT-SR.TIME ! 4096 OPS SACT-SR.DISCLOSURE ! 25 OPS SACT-SR.BACKLOG !
+    OPS SACT-SR.ROWS 32 5 FILL
+    S" announce" OPS SACT-SR.NAME SACT-STR!
+    S" org.example.announce" ROT SACT-STR! DROP
+    8 20 SACT-SCRIPT-SIZE OPS-U ! ;
 
 \ An approval request in RQ from store bytes 3 for schedule bytes S, which
 \ runs at trigger bytes 7 with OPS.
@@ -104,6 +120,10 @@ CREATE RQ-RAW 2063 ALLOT  RQ-RAW 7 + -8 AND CONSTANT RQ
     S" Read the news" RQ SDSP-TAIL+ S" daily at 09:00" RQ SDSP-TAIL+
     OPS OPS-U @ RQ SDSP-TAIL+
     SACT-AGENT-RUN SACT-SCHEMA OPS OPS-U @ RQ SDSP-R.OPERANDS-DIGEST SACT-DIGEST ;
+\ The approval request in RQ for schedule bytes S as a script's run.
+: S-ASK  ( s -- )
+    R-ASK SACT-SCRIPT-RUN RQ SDSP-R.ACTION !
+    SACT-SCRIPT-RUN SACT-SCHEMA OPS OPS-U @ RQ SDSP-R.OPERANDS-DIGEST SACT-DIGEST ;
 \ Grants RQ in PRACTICE at NOW; PP is the permission.
 VARIABLE PP
 : GRANT  ( practice now -- status ) RQ -ROT PS SPERM-GRANT SWAP PP ! ;
@@ -129,6 +149,8 @@ VARIABLE PP
     P-FRESH A-OPS 1 R-ASK PR1 T-NOW GRANT DROP 2 R-ASK PR1 T-NOW GRANT DROP ;
 \ Schedule 1 alone, as generation 1.
 : P-ONE  ( -- ) P-FRESH A-OPS 1 R-ASK PR1 T-NOW GRANT DROP ;
+\ A script's permission alone, as generation 1.
+: S-ONE  ( -- ) P-FRESH S-OPS 1 S-ASK PR1 T-NOW GRANT DROP ;
 \ A file that holds no permission: one granted, then revoked.
 : P-EMPTY  ( -- )
     P-FRESH A-OPS 1 R-ASK PR1 T-NOW GRANT DROP PP @ RID1 RID-COPY
@@ -218,6 +240,23 @@ def test_a_grant_and_its_replays(forth):
         [OK, 3, 4, -1],
         [OK, 0],
         [OK, 2, 4, OK, 1, 5, 5],
+    ]
+
+
+def test_a_script_runs_permission_holds_its_effects_and_calls(forth):
+    """A script's permission records the effects of its rows, its time and
+    disclosure, and its calls where an Agent run's records its reply."""
+
+    rows = run(forth, [
+        f"P-FRESH S-OPS 1 S-ASK PR1 {NOW} GRANT . PP @ PERM. COUNT. CR",
+        "PP @ NAME PR1 MATCH. RQ SDSP-R.ACTION @ . CR",
+        "P-SUM P-SUMV ! P-REOPEN . COUNT. P-SUM P-SUMV @ = . CR",
+    ])
+    assert rows == [
+        [OK, 1, 1, 4, 3, 1, SCRIPT_RUN, 1, 7, OBSERVE | PERSIST, 120_000, 4096, 3,
+         NOW, 0, 1],
+        [APPROVED, SCRIPT_RUN],
+        [OK, 1, -1],
     ]
 
 
@@ -383,6 +422,28 @@ def test_a_write_refuses_what_open_would_refuse(forth):
 def test_a_write_accepts_valid_edits(forth):
     for name, row in _commit_rows(forth, COMMIT_ACCEPTS).items():
         assert row == [OK, READY, 3, 0, 0], name
+
+
+# A script's permission holds effects its runs may have: some of observing,
+# navigating, mutating and persisting, never destructive or external.
+SCRIPT_COMMIT_REFUSALS = {
+    "no effects": "0 P0 SPERM-P.EFFECTS !",
+    "destructive effects": "CAP-E-MUTATE CAP-E-DESTRUCTIVE OR P0 SPERM-P.EFFECTS !",
+    "external effects": "CAP-E-OBSERVE CAP-E-EXTERNAL OR P0 SPERM-P.EFFECTS !",
+    "no calls": "0 P0 SPERM-P.OUTPUT !",
+}
+SCRIPT_COMMIT_ACCEPTS = {
+    "every change it may make":
+        "CAP-E-NAVIGATE CAP-E-MUTATE OR CAP-E-PERSIST OR P0 SPERM-P.EFFECTS !",
+    "observing alone": "CAP-E-OBSERVE P0 SPERM-P.EFFECTS !",
+}
+
+
+def test_a_script_permission_holds_its_own_effects(forth):
+    for name, row in _commit_rows(forth, SCRIPT_COMMIT_REFUSALS, "S-ONE").items():
+        assert row == [INVALID, READY, 1, -1, -1], name
+    for name, row in _commit_rows(forth, SCRIPT_COMMIT_ACCEPTS, "S-ONE").items():
+        assert row == [OK, READY, 2, 0, 0], name
 
 
 # Damage to the file on disk, the base it was made to, and the reason

@@ -8,7 +8,10 @@ the source through the
 [dispatch contract](../../../interop/scheduled-actions.md#the-dispatch-contract).
 A [handler](../../../interop/scheduled-actions.md#the-handler) for each
 kind of action starts that action's runs: the component the Practice's
-policy names for the action registers it through Desk.
+policy names for the action registers it through Desk. An Agent run's
+authority comes from its permission alone; a Practice script's from the
+script's rows in the Practice's policy, through the compile Desk uses for
+an agent's preset (below).
 
 A broker belongs to one Practice: its head, its root Context, and the
 filesystem holding its permissions at `/schedule-perms.bin`. Neither the
@@ -30,11 +33,14 @@ SBRK-CLIENT        ( broker -- client )
 SBRK-HANDLER+      ( action handler owner broker -- status )
 SBRK-HANDLER-      ( action owner broker -- )
 SBRK-OWNERS!       ( xt context broker -- )
+SBRK-SCRIPTS!      ( compile-xt say-xt context broker -- )
 SBRK-TICK          ( broker -- )
 SBRK-ASKING        ( broker -- id request | 0 0 )
 SBRK-ANSWER        ( id allowed? now broker -- status )
 SBRK-VET           ( request broker -- reason|0 )
+SBRK-SAY-HELD      ( request index append context broker -- kind )
 SBRK-REVOKE        ( rid broker -- status )
+SBRK-IN-FLIGHT     ( action broker -- flag )
 SBRK-ACTIVE?       ( broker -- flag )
 SBRK-LENT          ( broker -- n )
 SBRK-LABEL         ( rid broker -- address length )
@@ -129,6 +135,7 @@ the Agent for Agent runs.
 | check | Says how a request that names no occurrence stands. |
 | models | Asks the handler of Agent runs. |
 | describe | Attaches the document a locator names through its owner, describes it as Desk itself, and lets it go at once. Desk's approval and Daybook's new runs show what it says. |
+| watch | Compiles a script trigger's watch authority while the script's request stands approved (below). |
 
 ### How a request stands
 
@@ -150,12 +157,13 @@ Anything else is invalid. The broker then:
    | withdrawn | revoked |
    | changed | changed |
    | another Practice | another Practice |
-   | unavailable | Agent unavailable |
+   | unavailable | Agent unavailable, or script runner unavailable for a script's run |
 
 2. Attaches the document the request names, if any, for the run's start
    (below). One that cannot be attached ends the run.
-3. Compiles the run's authority from that permission alone, never from a
-   chat preset:
+3. Compiles the run's authority. A script's run gets it from Desk's
+   compile (below); an Agent run's comes from its permission alone, never
+   from a chat preset:
    - a new active child of the Practice's root Context, with no
      filesystem, bindings or facets;
    - a capability facet with no entries but, for a run with a document,
@@ -173,11 +181,53 @@ Anything else is invalid. The broker then:
    cannot hold is blocked as out of room.
 4. Offers the run to the handler of its action in an authority record
    (`SDSP-AUTH.`): the head, the child Context, the Mandate, the facet,
-   and the broker's release word with the broker as its context. Then it
-   releases the document.
+   the broker's release word with the broker as its context, and the
+   caller, 0 for an Agent run. Then it releases the document, and frees a
+   script run's facet, which the handler has copied.
 
-An answer other than the five above blocks the run as the Agent being
-unavailable, as does a run whose action has no handler.
+An answer other than the five above blocks the run as its handler being
+unavailable, the Agent or the script runner, as does a run whose action
+has no handler.
+
+### A Practice script's runs
+
+Desk sets its words for scripts with `SBRK-SCRIPTS! ( compile-xt say-xt
+context broker -- )`; a closed broker is left as it is. Desk's compile,
+`( request trigger authority context -- outcome reason )`, checks first
+that the Practice's policy holds the script the request names exactly as
+the request names it: the operands the policy gives the script now are
+the request's byte for byte, and the request's subject is the script's RID
+(`PSCRIPT-RID`). A script the policy no longer holds so has changed, and its
+run is blocked as changed; a subject that is not the script's RID, or a
+trigger that is not one of the script's, is invalid. With `authority` 0 it
+only checks. Otherwise, for `trigger` -1, it compiles a run's authority
+with the compile Desk uses for an agent's preset
+([desk.md](desk.md#a-practice-scripts-authority)), and for a trigger that
+trigger's watch, into `authority`: its child Context, its facet, Desk's
+instance as its caller, and the Mandate at the record's Mandate field, which
+the broker points at its own. On a failure Desk has freed what it made. A
+script run whose authority cannot be compiled ends as Desk says; without
+Desk's compile no script runs, and the run fails as an internal error.
+
+The broker owns what Desk compiled. It holds a run's child Context as it
+holds an Agent run's, and frees the run's facet once start has answered. A
+watch, which the runner asks for through the client's watch word
+(`SDSP-WATCH`), compiles only while the request, which names no
+occurrence, stands approved; any other standing is answered with nothing
+compiled. Its child Context is lent, counted by `SBRK-LENT`, until the
+runner gives it back with the release word, and its Mandate and facet stay
+the broker's until its next compile of a script's authority, or until it
+closes, so the runner copies them. A watch Desk cannot compile answers
+invalid, or nomem for no room.
+
+`SBRK-VET` checks a script's request with Desk's compile before it asks the
+handler, so the approval says when the policy no longer holds the script
+as the request names it. Desk's second word, `( request index append context
+desk-context -- kind )`, says one operation of those the script holds, in
+its capability's own words with the bindings it lies within;
+`SBRK-SAY-HELD ( request index append context broker -- kind )` calls it for
+Desk's approval: 1 for an observation, 2 for a change, or 0 when there is
+no operation `index`, or no such word.
 
 ### A run's child Context
 
@@ -255,9 +305,10 @@ from 1.
 Approvals wait in the order they were asked for. `SBRK-ASKING` gives the
 oldest one awaiting an answer, with its request; the pointer stays valid
 until the broker is next called. Desk shows that request, and
-`SBRK-VET` says why the handler of its action could not run it: a reason,
-or 0. Without a handler, or one with no vet word, the Agent is
-unavailable.
+`SBRK-VET` says why it could not run: a reason, or 0. A script's request
+is checked first against the policy, as above; then the handler of its
+action says. Without a handler, or one with no vet word, the Agent, or the
+script runner, is unavailable.
 
 If the same schedule of the same store is asked about again, the broker
 withdraws the approval still awaiting an answer for it. An approval that
@@ -286,9 +337,12 @@ flight under the permission is cancelled, as revoked:
 - a waiting run ends at the broker, and gives up its place;
 - the handler cancels a run that started.
 
-`SBRK-ACTIVE?` answers whether a run is in flight: waiting, or started and
-not ended as far as its handler says. Ended, too long to tell, or unknown
-all count as over. Any other answer, or no handler, counts as in flight.
+`SBRK-IN-FLIGHT ( action broker -- flag )` answers whether a run of an
+action, or of any action for 0, is in flight: waiting, or started and not
+ended as far as its handler says. Ended, too long to tell, or unknown all
+count as over. Any other answer, or no handler, counts as in flight.
+`SBRK-ACTIVE?` asks it for any action, and Desk's shutdown question names
+what is in flight: an agent's run, a script's run, or both.
 
 `SBRK-FINI` cancels every run in flight, because Desk shut down, in the same
 way revoking does. It then frees what the broker holds, the table of
@@ -319,7 +373,18 @@ run has ended. The suite checks:
 - that the broker frees the child Context of a run that did not start as
   soon as start answers, with nothing it allocated left, and that of a run
   that started only once its handler gives it back, before or after the
-  broker closed.
+  broker closed;
+- with a stand-in for Desk's compile that records what it is asked: the
+  authority a script run gets, its facet freed once start answers and
+  nothing left of a run that did not start; Desk's refusal, no compile and
+  no handler; the approval's check of a script; a watch compiled only
+  while its request stands approved, lent until given back, and each of
+  its refusals; what a script holds in Desk's words; and the runs in
+  flight by action.
+
+`local_testing/test_desk_script_authority.py` compiles a script's
+authority through Desk's own compile and broker, in a linked Desk on the
+emulator.
 
 `local_testing/test_desk_schedule_agent.py` joins the broker to the
 Agent's real dispatcher through `ADISP-HANDLER-INIT`, over a real runtime

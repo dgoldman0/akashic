@@ -175,6 +175,18 @@ RECORD and script J of OTHER ask for the same approval: the same engine,
 code id, version, budgets and rows digest, whatever their names and
 labels.
 
+`PPOL-SCRIPT-EFFECTS ( script-index record -- effects )` gives the effects
+of the rows a script holds, together, and `PPOL-SCRIPT-OPERANDS
+( script-index record dest cap -- bytes status )` writes the operands of a
+run of the script as the catalog lays them out
+([scheduled-actions.md](../interop/scheduled-actions.md#a-script-runs-operands)):
+its engine, version, those effects, its budgets, its rows digest, its name
+and its code id. A destination too small takes nothing, and the status is
+`SACT-S-SMALL` with the size needed. The runner asks for its scripts'
+approvals with them, and Desk compiles a script's run only while the
+policy still gives the request's bytes. `PPOL-ENGINE$ ( engine -- a u )` is
+the name a person reads for an engine, "native".
+
 An agent's runtime takes two words as its access policy, with the record as
 their data. `PPOL-PROFILE! ( selector profile record -- status )` fills an
 access profile with the preset a selector names, borrowing its id and label

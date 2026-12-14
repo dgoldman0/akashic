@@ -43,7 +43,8 @@ REQUIRE ../text/utf8.f
 \ A change that commits within a permission the person approved, so a
 \ call needs no review of its own.  It marks an entry that commits after
 \ review, and its effects change something and are neither destructive
-\ nor external.
+\ nor external.  Desk's compile of a Practice script's run, under the
+\ script's standing permission, alone sets it.
 32 CONSTANT CFENTRY-F-APPROVED
 CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR CFENTRY-F-AUTO-OBSERVE OR
 CFENTRY-F-REVIEW-COMMIT OR CFENTRY-F-DISCLOSE-RESULT OR
@@ -415,6 +416,11 @@ VARIABLE _CFEA-ENTRY
         _CFEA-EFFECTS @ =
     _CFEA-FLAGS @ _CFEA-ENTRY @ CFENTRY.FLAGS @ AND
         _CFEA-FLAGS @ = AND ;
+
+\ The words a scoped operation's description adds before the labels of
+\ the bindings its scope lies within, which a person or a model reads:
+\ "DESCRIPTION Within the Practice's bindings: Drafts, Published."
+: CFENTRY-WITHIN$  ( -- a u ) S"  Within the Practice's bindings: " ;
 
 \ Each distinct label of the bindings ENTRY's scope in FACET lies
 \ within, in order: XT ( label-a label-u -- ) takes each.

@@ -427,8 +427,8 @@ answers it. It writes the resolved terms into the facet's scope area
 facet for exactly the rows it takes and their scopes. A term none of whose
 bindings resolves leaves its row out of the run's facet, never compiled as
 one that reaches what its owner allows, and Desk says the first binding
-that could not be used, and the operation the run compiles without, in a
-warning notice: "Binding away cannot be used, so a run compiles without
+that left a row out, and the operation the run compiles without, in a
+warning notice; a term that keeps one of its bindings leaves nothing out: "Binding away cannot be used, so a run compiles without
 test.scope.away." `local_testing/test_desk_scoped_authority.py` runs
 Journey C of the Desk ecosystem contract headless over a Practice whose
 policy narrows four operations: the scoped compile, a row left out with its
@@ -438,6 +438,53 @@ binding while its resource keeps every byte.
 
 A preset change is rejected while a run or review is active, and the
 runtime freezes the compiled facet for the duration of each accepted run.
+
+### A Practice script's authority
+
+The same compile makes a Practice script's authority
+([practice-script.md](../../../runtime/practice-script.md)) for Desk's
+[broker](schedule-broker.md#a-practice-scripts-runs), which Desk gives its
+compile and its words for what a script holds as it opens
+(`SBRK-SCRIPTS!`). A script holds exactly the operation rows that name it,
+and nothing else of the policy: no preset, no lending, no focus, since it
+runs for no one in front of it. The compile runs only while the policy
+holds the script exactly as the request names it: the operands the policy
+gives it now (`PPOL-SCRIPT-OPERANDS`) are the request's byte for byte, which
+is what the person approved, and the request's subject is the script's RID
+(`PSCRIPT-RID`). A policy that changed blocks the run as changed until the
+person approves again.
+
+- **A run** gets a facet of every row the script holds, a scoped row only
+  through its bindings, as above. Each change row is marked as committing
+  within the approved permission (`CFENTRY-F-APPROVED`, which this compile
+  alone sets), so the shared call path issues its commit grant without a
+  review of its own ([delegated-call.md](../../../interop/delegated-call.md)).
+  Its Mandate, under the agent principal, carries the script's budgets: its
+  time, a tool budget of its calls and its disclosure; the effects its rows
+  compiled with; the commit disposition when it holds a change, else read
+  only; and no memory or token budget. A row left out is named in a notice
+  worded for the script: "Binding away cannot be used, so script Announce
+  runs without test.script.away."
+- **A watch** of one of the script's triggers gets a facet of the feed the
+  trigger follows alone, observe only, narrowed to the one binding the
+  trigger names, under a read-only Mandate with no deadline, which lasts
+  the activation, and tool and disclosure budgets it never reaches: what it
+  observes goes to the runner, never to the script. A watch whose binding
+  cannot be used, or whose feed's owner is not running, has nothing to
+  watch and is blocked as a binding that cannot be used; the runner says
+  so, and Desk gives no notice of its own.
+
+The authority names Desk's own instance as its caller, as the service
+names it for the Agent. Its facet's and Mandate's ids are SHA3-256 of the
+Practice, the activation's epoch, the script's RID with the run's dispatch
+key or the watch's trigger, the child Context's identity, and a tag
+(`desk.script.facet`, `desk.script.mandate`, `desk.watch.facet` or
+`desk.watch.mandate`). Desk's words for what a script holds say each of
+its operations, in the policy's order, as the Agent's reduced tools say
+theirs: the capability's own words and, for a scoped row, "Within the
+Practice's bindings:" with the bindings' labels.
+`local_testing/test_desk_script_authority.py` compiles a script's run and
+watches through Desk's compile, and through its broker, in a linked Desk.
 
 The Agent's Access menu offers the presets the Practice's policy holds and
 no others. Its UIDL authors an item for each of the four selectors; as the
@@ -642,7 +689,8 @@ hotbar shows only the catalog's own pinned rows.
 
 ## Desk's schedule broker
 
-A Daybook schedule may run the Agent. Desk keeps the
+A Daybook schedule may run the Agent, and a Practice script's runs go
+through the same broker. Desk keeps the
 [schedule broker](schedule-broker.md), over the Practice's permissions at
 `/schedule-perms.bin` in Desk's home, in its component state. A resident
 registers its component's handler of an action through its activation
@@ -697,7 +745,7 @@ back as the run ends, after the broker has closed as well as before.
 
 ### Schedule screens
 
-Desk shows two screens for scheduled runs (`schedule-surface.f`), ordinary
+Desk shows three screens for scheduled runs (`schedule-surface.f`), ordinary
 UIDL documents with a canonical list like the sandbox's, in an overlay
 box as tall as the screen allows. Only one Desk screen is open at a time,
 and like the launcher an open screen gets every key, a press outside it
@@ -732,17 +780,32 @@ name in them.
   says why. The screen follows the broker: if Daybook asks again for the
   same schedule, the approval shown is withdrawn, and the screen shows
   nothing of it and closes unanswered.
+- **Approve a Practice script.** The script runner asks for a script's
+  approval the same way, and the screen shows the script's label and
+  name, its code by engine, id and version, when it runs, each operation
+  it may read or change in its capability's own words with the Practice's
+  bindings it lies within, as Desk's words say them (`SBRK-SAY-HELD`), and
+  its budgets. A note says why it cannot run: the script runner is not
+  running now, which still lets it be allowed, or the policy no longer
+  holds the script as it asks, or the request does not name the
+  Practice's script, which do not. Allow checks again before it grants.
+  Where a new trigger starts, from now or from the start, waits for the
+  change feeds it will follow.
 - **Scheduled run permissions.** Alt+P lists the permissions granted,
   each named by its schedule's title, which the source that holds the
   broker's client gives through it (`SBRK-LABEL`), with when it was
-  granted and its limits. R revokes the
+  granted and its limits: a script's time, disclosure and calls
+  (`SACT-SAY-GRANT`). R revokes the
   selected one, which cancels any run in flight under it, and the status
   line says how it went. Esc closes it.
 - **Shut down Desk?** When Desk is asked to close, as Alt+Q asks it,
   while a scheduled run is in flight or waiting (`SBRK-ACTIVE?`), it
   defers the close and asks, in the Desktop's Practice,
   "A scheduled Agent run is in progress or waiting. Shut down anyway? It
-  will be cancelled." in place of any overlay open. Keep running is the
+  will be cancelled." in place of any overlay open. The question names
+  what is in flight (`SBRK-IN-FLIGHT`): "A Practice script's run" for a
+  script's, and "A scheduled Agent run and a Practice script's run are in
+  progress or waiting ... They will be cancelled." for both. Keep running is the
   first row, so Enter alone keeps Desk running, as Esc does. Shut down
   arms the next close, once, and asks to close again; the applets are
   then asked as usual, and Desk's teardown cancels the runs, which the
