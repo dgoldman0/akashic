@@ -307,9 +307,11 @@ def desktop_roots(
     applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS, scripts=()
 ) -> tuple[str, ...]:
     """Desk, APPLETS and, with the Agent among them, each of PROVIDERS'
-    source modules, then the modules of the Practice scripts SCRIPTS names
-    (scripts.py's modules()), each of which registers its step word as it
-    loads."""
+    source modules, then, when the Practice names scripts, the runner of
+    its scripts and the modules of the scripts SCRIPTS names (scripts.py's
+    modules()), each of which registers its step word as it loads."""
+
+    from .scripts import RUNNER_MODULE
 
     desk = "tui/desk-apt1.f" if rich else "tui/applets/desk/desk.f"
     agent = any(applet.name == "agent" for applet in applets)
@@ -317,6 +319,7 @@ def desktop_roots(
         desk,
         *(applet.module for applet in applets),
         *((AGENT_PROVIDERS[name].module for name in providers) if agent else ()),
+        *((RUNNER_MODULE,) if scripts else ()),
         *scripts,
     )
 
@@ -435,11 +438,12 @@ _DESK_BUILTIN_FLAGS = "ACAT-F-ENABLED ACAT-F-BUILTIN OR"
 def desktop_autoexec(
     applets, *, rich: bool = False, providers=DEFAULT_AGENT_PROVIDERS, scripts=()
 ) -> str:
-    """Desk's autoexec: load Desk, APPLETS and the modules of the Practice
-    scripts SCRIPTS names, hand the Agent PROVIDERS, seed the records an
-    applet starts with in its home, install each applet as one of Desk's
-    built-ins, in order, then run Desk, either in the ANSI terminal or as
-    the optional rich terminal's session.  It opens no applet: the
+    """Desk's autoexec: load Desk, APPLETS and, for a Practice that names
+    scripts, their runner and the modules of the scripts SCRIPTS names, hand
+    the Agent PROVIDERS, seed the records an applet starts with in its home,
+    install each applet as one of Desk's built-ins, in order, and the runner
+    as a component with no lens, then run Desk, either in the ANSI terminal
+    or as the optional rich terminal's session.  It opens no applet: the
     Practice's manifest names the lenses Desk opens and offers."""
 
     agent = any(applet.name == "agent" for applet in applets)
@@ -471,6 +475,10 @@ def desktop_autoexec(
             f"{descriptor} {_DESK_BUILTIN_FLAGS} DESK-QUEUE-BUILTIN\n"
         )
     parts.append("\n" + "\n".join(blocks))
+    if scripts:
+        from .scripts import RUNNER_COMPONENT
+
+        parts.append(f"{RUNNER_COMPONENT} DESK-QUEUE-COMPONENT\n")
     if rich:
         parts.append('." [akashic boot] app descriptors ready" CR TX-FLUSH\n')
     parts.append("\n" + _DESK_SANDBOX_POLICY)

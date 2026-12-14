@@ -43,6 +43,13 @@ from .megapad import AKASHIC_ROOT, SOURCE_ROOT
 # and a status.
 STEP_EFFECT = "input -- output status"
 
+# The runner of a Practice's scripts: a component of its own with a resident
+# and no lens (runtime/scripts/resident.f).  An image whose Practice names
+# scripts holds its module and installs its component in Desk with
+# DESK-QUEUE-COMPONENT, so the manifest can run the resident.
+RUNNER_MODULE = "runtime/scripts/resident.f"
+RUNNER_COMPONENT = "PSCRIPTS-COMPONENT"
+
 
 @dataclass(frozen=True)
 class ShippedScript:
@@ -54,9 +61,10 @@ class ShippedScript:
     step: str  # the word its module registers as its step
 
 
-# The scripts an image can hold, by code id.  The development script is
-# done at once, whatever started it, which lets checks of the mechanism run
-# a script without a use of its own.
+# The scripts an image can hold, by code id.  The development scripts let
+# checks of the mechanism run a script without a use of its own: one is done
+# at once, whatever started it; the other asks for the calls the change that
+# started its run lists, in order.
 SHIPPED_SCRIPTS: dict[str, ShippedScript] = {
     script.code: script
     for script in (
@@ -64,6 +72,11 @@ SHIPPED_SCRIPTS: dict[str, ShippedScript] = {
             "org.akashic.script.devtools.done",
             "scripts/devtools/done.f",
             "SCRIPT-DONE-STEP",
+        ),
+        ShippedScript(
+            "org.akashic.script.devtools.scripted",
+            "scripts/devtools/scripted.f",
+            "SCRIPT-SCRIPTED-STEP",
         ),
     )
 }

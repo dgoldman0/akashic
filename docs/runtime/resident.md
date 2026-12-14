@@ -201,3 +201,18 @@ work of its own, and a request that reaches its instance runs Library's
 handler over the resident's runtime and that work
 (`LIBRARY-RESIDENT-CONTEXT`); `library.collection.open`, which shows a
 collection in the lens, it refuses, since it shows nothing.
+
+## The script runner's resident
+
+The script runner's component holds the fourth resident
+([scripts/resident.f](../../akashic/runtime/scripts/resident.f)), and the
+component has no lens: the boot of an image whose Practice names scripts
+installs it with `DESK-QUEUE-COMPONENT`. It needs a Practice and exports
+nothing. Its `OPEN` opens the runner over the activation record: it takes
+the view of the policy's scripts and the broker's client Desk lends it,
+opens the runner's store in the home of its stores, and registers the
+runner as the handler of `practice.script.run` through `RACT.HANDLER-XT`.
+Its `TICK` moves the runner on and answers whether what it shows changed;
+its notices go to the notice role. Its `CLOSE` gives up any call an owner
+still holds, withdraws the handler and the label word and closes the
+store ([script-runner.md](script-runner.md)).

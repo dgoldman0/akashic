@@ -57,8 +57,9 @@ arguments or a broker already open.
 
 `SBRK-STORE` is the permission store, for listing. `SBRK-CLIENT` is the
 client record a source of scheduled work takes. `SBRK-LABEL` names a
-schedule by its RID with the label word that source gave the client
-(`SDSP-LABEL!`), or 0 0, for the screens that list permissions, and
+schedule by its RID with the label words the sources gave the client
+(`SDSP-LABEL!`), the first that names it, or 0 0, for the screens that
+list permissions, and
 `SBRK-NOW` is the wall clock as those screens take it, in milliseconds,
 or -1 while it is not set. The caller owns the `SBRK-SIZE`-byte,
 cell-aligned broker and serializes every call; Desk calls it from its own
@@ -136,6 +137,7 @@ the Agent for Agent runs.
 | models | Asks the handler of Agent runs. |
 | describe | Attaches the document a locator names through its owner, describes it as Desk itself, and lets it go at once. Desk's approval and Daybook's new runs show what it says. |
 | watch | Compiles a script trigger's watch authority while the script's request stands approved (below). |
+| grants | Answers the permission store's generation, which moves on with each grant and revoke, so a source knows when to ask again how its requests stand. |
 
 ### How a request stands
 

@@ -20,7 +20,8 @@
 \  the reservation, suppresses one over its bound to null, and refunds
 \  the rest; once a change of the run's commits, the exact state of a
 \  bound resource its result gives moves the run's view of that resource
-\  (MRUN-STATE-ADVANCE).  DCALL-CANCEL, DCALL-CLEAR and DCALL-FREE end it.
+\  (MRUN-STATE-ADVANCE).  DCALL-CANCEL, DCALL-CLEAR and DCALL-FREE end it,
+\  and DCALL-ABANDON gives up a request still out as its holder closes.
 \
 \  A call record is DCALL-SIZE bytes its holder owns, alone or inside a
 \  record of its own, as the Agent's tool gateway holds one.  Every call
@@ -778,12 +779,36 @@ VARIABLE _DCR-STATUS
     0 OVER DCALL.RUN-ID !
     1 SWAP DCALL.REVISION +! CBUS-S-OK ;
 
+\ The completion word of a request whose caller gave it up: the request
+\ frees itself once its owner has completed it, the last the bus does
+\ with it.
+: _DCALL-ORPHANED  ( request -- ) CBR-FREE ;
+
+\ Gives CALL up as its holder closes.  A request waiting for review
+\ completes as cancelled now; one still queued, or held by its owner,
+\ is cancelled, its grant revoked and what it reserves refunded, and it
+\ no longer names the call: it frees itself once its owner completes it.
+\ Then the call is freed as DCALL-FREE frees it.
+: _DCALL-ABANDON  ( call -- )
+    DUP 0= IF DROP EXIT THEN
+    DUP DCALL.STATE @ DCALL-S-APPROVAL = IF DUP _DCALL-CANCEL DROP THEN
+    DUP DCALL.STATE @ DCALL-S-QUEUED = IF
+        DUP _DCALL-REVOKE
+        DUP _DCALL-REFUND-ALL
+        DUP DCALL.REQUEST @ DUP CBR-CANCEL
+        ['] _DCALL-ORPHANED OVER CBR.COMPLETE-XT ! 0 SWAP CBR.COMPLETE-DATA !
+        0 OVER DCALL.REQUEST !
+        DCALL-S-IDLE OVER DCALL.STATE !
+    THEN
+    _DCALL-FREE ;
+
 \ Lifecycle cleanup owns the same state/refund domain as preparation and
 \ completion.  FREE may release the last retained MRUN, but the guard itself
 \ is module-owned, so WITH-GUARD never dereferences a freed record.
 ' _DCALL-FREE CONSTANT _dcall-free-xt
 ' _DCALL-CANCEL CONSTANT _dcall-cancel-xt
 ' _DCALL-CLEAR CONSTANT _dcall-clear-xt
+' _DCALL-ABANDON CONSTANT _dcall-abandon-xt
 
 \ DCALL-FREE ( call -- )
 \   Frees what CALL owns: its request, its operation's name and its hold on
@@ -804,3 +829,12 @@ VARIABLE _DCR-STATUS
 \   or CBUS-S-BUSY while the request is queued or waits for review.
 : DCALL-CLEAR  ( call -- status )
     _dcall-clear-xt DCALL-GUARD WITH-GUARD ;
+
+\ DCALL-ABANDON ( call -- )
+\   Gives the call up as its holder closes, whatever its state: a request
+\   still queued, held by its owner or waiting for review is cancelled,
+\   its grant revoked and its reservation refunded, and it frees itself
+\   once its owner completes it, so nothing the holder frees stays named
+\   by the bus.  Then the call is freed as DCALL-FREE frees it.
+: DCALL-ABANDON  ( call -- )
+    _dcall-abandon-xt DCALL-GUARD WITH-GUARD ;

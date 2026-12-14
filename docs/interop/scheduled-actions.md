@@ -211,15 +211,30 @@ the caller can ask again with room for it.
 Desk fills a client record (`SDSP-CLIENT-SIZE`) with
 `SDSP-CLIENT-INIT ( context client -- )` and the `SDSP-C.` word fields, and
 lends it to the sources of scheduled work its Practice names; Daybook's
-resident gives it to Daybook's service. Each word answers
+resident gives it to Daybook's service, and the Practice's script runner
+keeps it for its scripts. Each word answers
 `SDSP-S-UNAVAILABLE` when the client is missing, damaged, or lacks that
-word. Desk's [broker](../tui/applets/desk/schedule-broker.md) fills it.
+word. Desk's [broker](../tui/applets/desk/schedule-broker.md) fills it,
+and `SDSP-CLIENT-FINI ( client -- )` frees what it keeps once the broker
+closes.
 
-The source gives the client one word back: `SDSP-LABEL! ( xt context
-client -- )` names its label word `( rid context -- address length )`,
-which `SDSP-LABEL ( rid client -- address length )` calls to name a
-schedule, 0 0 when the source gave none, so that Desk's screens name the
-permission granted for it. `0 0 client SDSP-LABEL!` withdraws it.
+Each source gives the client one word back: `SDSP-LABEL! ( xt context
+client -- status )` names its label word `( rid context -- address length
+)` under its own context, replacing the one that context gave before, and
+an XT of 0 withdraws it. The client keeps a word for each context, in a
+table that grows with them, so it answers `SDSP-S-NOMEM` when the table
+cannot grow. `SDSP-LABEL ( rid client -- address length )` asks the words
+in the order they were given and answers the first name one gives a
+schedule, or 0 0 when none does, so that Desk's screens name each
+permission by its own source's words: a Daybook schedule's title, a
+script's label.
+
+`SDSP-GRANTS ( client -- n )` is a number the broker moves on whenever it
+grants or revokes a permission, the permission store's generation. A
+source that keeps something open while a request stands approved, as the
+script runner keeps a script's watches, compares it with the number it
+saw last and asks again how its requests stand only when it moved; a
+client without that word answers 0.
 
 | Word | Effect | Answers |
 |---|---|---|
@@ -232,6 +247,7 @@ permission granted for it. `0 0 client SDSP-LABEL!` withdraws it.
 | `SDSP-MODELS` | `( buffer capacity client -- bytes status )` | a model list, or small |
 | `SDSP-DESCRIBE` | `( locator facts client -- status )` | ok, small, invalid, unavailable |
 | `SDSP-WATCH` | `( request trigger authority client -- standing status )` | standing as `SDSP-CHECK`; ok, invalid, nomem, unavailable |
+| `SDSP-GRANTS` | `( client -- n )` | the permissions' generation, 0 without the word |
 
 `SDSP-DESCRIBE` asks the owner of the document a locator names what it is
 now. It fills a facts record (`SDSP-FACTS-SIZE`, set up by
@@ -343,8 +359,10 @@ checks:
 - every outcome and reason pair against the table above;
 - requests and each rule they are checked against;
 - responses;
-- clients without words, or with a damaged header, the watch word among
-  them;
+- clients without words, or with a damaged header, the watch and grants
+  words among them;
+- label words from several sources, each replaced or withdrawn by its own
+  context, asked in the order they were given;
 - model lists, including truncated ones and ones with trailing bytes.
 
 The handler record and the authority record are checked through the

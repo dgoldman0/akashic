@@ -43,6 +43,7 @@
 \    DESK-CATALOG      ( -- catalog|0 ) Installed app catalog
 \    DESK-TRY-LAUNCH   ( desc -- id ior ) Transactional sub-app launch
 \    DESK-QUEUE-BUILTIN ( desc flags -- ) Install a built-in before run
+\    DESK-QUEUE-COMPONENT ( comp-desc -- ) Install a component with no lens before run
 \    DESK-HOST-LIFECYCLE! ( init fini context -- ) Set host composition hooks
 \    DESK-PACKAGE-RESOLVER! ( xt context -- ) Set lazy package resolver
 \    DESK-PACKAGE-RELEASER! ( xt context -- ) Set descriptor releaser
@@ -222,6 +223,18 @@ VARIABLE _DESK-PENDING-HOST-LIFECYCLE-CTX
 
 : _DESK-BUILTIN-ENTRY  ( index -- a )
     _DESK-BUILTINS _DESK-BUILTIN-SZ RTAB-NTH ;
+
+\ Components the image holds that open no lens, such as the runner of a
+\ Practice's scripts: their component descriptors, in a table that grows
+\ with them.  Desk trusts each as it trusts a built-in applet's
+\ component, so the Practice's manifest may run its resident and its
+\ policy may lend it services and name it for scheduled work; the
+\ catalog and the launcher list no lens of it.
+CREATE _DESK-COMPONENTS RTAB-SIZE ALLOT
+_DESK-COMPONENTS RTAB-SIZE 0 FILL
+
+: _DESK-COMPONENT-COUNT  ( -- n ) _DESK-COMPONENTS RTAB-COUNT@ ;
+: _DESK-COMPONENT  ( index -- comp-desc ) _DESK-COMPONENTS 8 RTAB-NTH @ ;
 
 VARIABLE _DBQ-DESC
 VARIABLE _DBQ-FLAGS
@@ -1616,11 +1629,20 @@ VARIABLE _DTC-U
 VARIABLE _DTC-FOUND
 VARIABLE _DTC-DESC
 
+\ Takes _DTC-DESC when its id is the one asked for: true when another
+\ descriptor already claimed that id, which then trusts neither.
+: _DESK-TRUSTED-CHECK  ( -- clash? )
+    _DTC-DESC @ DUP COMP.ID-A @ SWAP COMP.ID-U @ _DTC-A @ _DTC-U @ STR-STR= 0= IF
+        0 EXIT
+    THEN
+    _DTC-FOUND @ ?DUP IF _DTC-DESC @ <> EXIT THEN
+    _DTC-DESC @ _DTC-FOUND ! 0 ;
+
 \ Resolve authority only from the exact component descriptor pointer carried
-\ by Desk's trusted built-in constructor list, or Desk's own system
-\ component.  Registry text identity alone
-\ is insufficient because an installed descriptor may impersonate a built-in
-\ component id.
+\ by Desk's trusted built-in constructor lists, of applets and of
+\ components with no lens, or Desk's own system component.  Registry text
+\ identity alone is insufficient because an installed descriptor may
+\ impersonate a built-in component id.
 : _DESK-TRUSTED-COMP  ( id-a id-u -- descriptor | 0 )
     _DTC-U ! _DTC-A ! 0 _DTC-FOUND !
     \ Desk's own shared sandbox capability is trusted like a built-in.
@@ -1630,16 +1652,12 @@ VARIABLE _DTC-DESC
     THEN
     _DESK-BUILTIN-COUNT 0 ?DO
         I _DESK-BUILTIN-ENTRY @ APP.COMP-DESC @ _DTC-DESC !
-        _DTC-DESC @ IF
-            _DTC-DESC @ DUP COMP.ID-A @ SWAP COMP.ID-U @
-                _DTC-A @ _DTC-U @ STR-STR= IF
-                _DTC-FOUND @ ?DUP IF
-                    _DTC-DESC @ <> IF 0 UNLOOP EXIT THEN
-                ELSE
-                    _DTC-DESC @ _DTC-FOUND !
-                THEN
-            THEN
-        THEN
+        _DTC-DESC @ IF _DESK-TRUSTED-CHECK IF 0 UNLOOP EXIT THEN THEN
+    LOOP
+    \ So is a component the image holds that opens no lens.
+    _DESK-COMPONENT-COUNT 0 ?DO
+        I _DESK-COMPONENT _DTC-DESC !
+        _DESK-TRUSTED-CHECK IF 0 UNLOOP EXIT THEN
     LOOP
     _DTC-FOUND @ ;
 
@@ -1885,6 +1903,13 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 : _DESK-SERVICE-BINDINGS@  ( caller context -- view )
     2DROP _DESK-PRACTICE-ACTIVATION PACT-VIEW ;
 
+\ The Practice's script tables, the policy the head pins, which Desk
+\ lends the component a lending row names (PSCRIPT-VIEW$): its scripts,
+\ their triggers and the rows they hold, read in place.  It grants
+\ nothing; 0 without a policy.
+: _DESK-SERVICE-SCRIPTS@  ( caller context -- record | 0 )
+    2DROP DESK-RECOVERY? IF 0 EXIT THEN DESK-PRACTICE-POLICY ;
+
 \ The component the Practice's policy names as the one that runs resource
 \ owner OWNER, the only one that may publish it (PPOL-PUBLISHERS): 0 0 for
 \ an owner the policy names no publisher for, or without a policy.
@@ -1990,8 +2015,9 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
 \ every caller; narrowing them is the Practice permission work's.
 \ Residents add theirs while they run, and Desk enters the web listener
 \ only while it listens.  The resource owner directory, the Bluesky
-\ account's sign-in, the web listener, the broker's client and the
-\ authority service are Desk's own, lent by rule.
+\ account's sign-in, the web listener, the broker's client, the
+\ authority service and the view of the Practice's scripts are Desk's
+\ own, lent by rule.
 : _DESK-SERVICE-TABLE-SETUP  ( -- status )
     _DESK-SERVICE-TABLE-INIT
     S" org.akashic.net.external-io" ['] _DESK-SERVICE-XIO@
@@ -2027,6 +2053,8 @@ CREATE _DESK-HELD HELD-SIZE ALLOT  _DESK-HELD HELD-INIT
     _DESK-SCHEDULE-CLIENT$ _DESK-OWN ['] _DESK-SBRK-CLIENT@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
     _DESK-AUTHORITY$ _DESK-OWN ['] _DESK-SERVICE-AUTH@
+        _DESK-SERVICE+ ?DUP IF EXIT THEN
+    PSCRIPT-VIEW$ _DESK-OWN ['] _DESK-SERVICE-SCRIPTS@
         _DESK-SERVICE+ ?DUP IF EXIT THEN
     _DESK-LENDING-SETUP ;
 
@@ -4445,8 +4473,9 @@ _DESK-LAUNCHER-DESC-SETUP
     SCHS-APPROVE-BIND
     ASHELL-DIRTY! ;
 
-\ Opens the run permissions, each named by its schedule's title as the
-\ source that holds the broker's client gives it (SBRK-LABEL).
+\ Opens the run permissions, each named by its schedule's title or its
+\ script's label, as the source it belongs to gives it through the
+\ broker's client (SBRK-LABEL).
 : _DESK-SHOW-SCHEDULE-PERMISSIONS  ( -- )
     _DESK-BROKER SBRK-VALID? 0= IF
         S" Scheduled runs are unavailable" 1600 ASHELL-TOAST-WARNING EXIT
@@ -5034,6 +5063,20 @@ VARIABLE _DSD-IOR
 \   (ALLOCATE).
 : DESK-QUEUE-BUILTIN  ( desc flags -- )
     _DESK-QUEUE-BUILTIN-RAW ;
+
+\ DESK-QUEUE-COMPONENT ( comp-desc -- )
+\   Installs COMP-DESC, the descriptor of a component the image holds that
+\   opens no lens, such as the runner of a Practice's scripts, before
+\   DESK-RUN.  Desk trusts it as a built-in: the Practice's manifest may
+\   run its resident, and its policy may lend it services and name it for
+\   scheduled work.  A descriptor queued again is kept once; a queue
+\   memory cannot hold throws ANS -59 (ALLOCATE).
+: DESK-QUEUE-COMPONENT  ( comp-desc -- )
+    _DESK-COMPONENT-COUNT 0 ?DO
+        I _DESK-COMPONENT OVER = IF DROP UNLOOP EXIT THEN
+    LOOP
+    _DESK-COMPONENTS 8 RTAB-RESERVE IF -59 THROW THEN
+    _DESK-COMPONENT-COUNT _DESK-COMPONENTS 8 RTAB-INSERT ! ;
 
 \ The caller supplies the whole sandbox policy: a bounded limit record,
 \ the number of runs at once, the length of one run slice, the

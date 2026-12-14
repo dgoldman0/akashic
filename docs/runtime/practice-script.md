@@ -7,10 +7,12 @@ the script itself holds nothing. A script never calls an operation: the
 script runner, a component of its own that Desk hosts as a resident, makes
 every call a script asks for, under the authority the policy grants that
 script, and keeps each script's cursors, waiting changes and run records.
-The Practice holds no run, cursor, queue or result. The runner, Desk's
-approval of a script and the owners' change feeds are later parts of item
-5f: today a Practice declares its scripts, enrollment checks them and
-writes them into the policy, and no script runs.
+The Practice holds no run, cursor, queue or result. A Practice declares
+its scripts, enrollment checks them and writes them into the policy, Desk's
+broker asks the person to approve each and compiles its authority, and the
+runner ([script-runner.md](script-runner.md)) follows its change feeds and
+runs it. No owner publishes a change feed yet: the first, Library's, is a
+later part of item 5f.
 
 `akashic/runtime/practice-script.f` is the registry through which a native
 script's code reaches the machine, and names the runner's component.
@@ -22,7 +24,7 @@ image tool's catalog of the scripts it ships. The policy's tables are in
 ## A script is a step
 
 A script is a function from one value to one value, its step, and the
-runner is to be built to that contract. The runner calls the step with
+runner is built to that contract. The runner calls the step with
 what started the run, the state the script kept from its last step, the
 result of the call it asked for last, and what the run's budgets have
 left. The script answers with the state it keeps, the operation it asks
@@ -30,9 +32,10 @@ for next, by its place among the rows it holds, with its input, or none,
 whether the run is over, and a short note for the run's history. The
 runner reads each call against the operation's schema, fills the operands
 the row's scope determines, seals them, issues the one-use grant and sends
-the request, through the call path it is to share with the Agent
+the request, through the call path it shares with the Agent
 ([delegated-call.md](../interop/delegated-call.md)); the result reaches the
-script at its next step. A step given
+script at its next step, and [script-runner.md](script-runner.md#runs)
+gives each value's keys. A step given
 the same input asks for the same call, so running a change again repeats
 each call's identity, and an owner answers a repeated create as a
 no-effect replay.
@@ -167,13 +170,17 @@ code id, each with its module and step word, as `toolchain/image/desk.py`
 holds the applets. A configuration's reader takes the code id of each
 `[[practice.script]]` row, and nothing else of the table, refuses one the
 catalog lacks, and composes the module of each script the Practice names:
-the image holds it, and its boot loads it before Desk runs. The image's
-enrollment boot loads every script module the image holds, so the guest
-finds each code id registered ([configuration.md](../image/configuration.md)).
+the image holds it, and its boot loads it before Desk runs. A Practice that
+names scripts also brings the runner's module (`RUNNER_MODULE`), and the
+boot installs its component in Desk (`RUNNER_COMPONENT`,
+`DESK-QUEUE-COMPONENT`). The image's enrollment boot loads every script
+module the image holds, so the guest finds each code id registered
+([configuration.md](../image/configuration.md)).
 
 | Code id | Module | What it does |
 |---|---|---|
 | `org.akashic.script.devtools.done` | `scripts/devtools/done.f` | answers at its first step that the run is over, asking for no call: a script for checks of the mechanism |
+| `org.akashic.script.devtools.scripted` | `scripts/devtools/scripted.f` | asks, step by step, for the calls the change that started its run lists under `plan`, each an operation's place among its rows with its input, keeping its place as its state, and is done after the last with the change's note; an entry may make the step trap or answer outside the contract: a script for checks of the runner |
 
 Every script in the catalog passes Uroko's checker
 ([checker.md](../language/checker.md)) under the strict bar of release plan

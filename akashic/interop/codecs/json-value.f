@@ -735,3 +735,109 @@ VARIABLE _IVJG-NEW
 \ bytes merely because their payload text is equal.
 : IVJSON-TYPED-ENCODE  ( value buffer capacity -- length ior )
     ['] _IVJSON-ENCODE-TYPED-IVJSON-GUARDED JSON-WITH-BUILDER ;
+
+\ =====================================================================
+\  Reading the typed form
+\ =====================================================================
+\  IVJSON-TYPED-DECODE reads back what IVJSON-TYPED-ENCODE writes, so a
+\  value kept as its typed form comes back with every node's own type:
+\  a resource stays a resource.  Each node is a pair, [label, payload]:
+\  "null", "bool" and "int" with a payload of that JSON type, "string"
+\  and "resource" with a string, "list" with an array of nodes, and
+\  "map" with an object whose values are nodes.  The document is read
+\  as plain JSON first, under that decoder's bounds, and each pair is
+\  then turned into the node it labels; anything else is IVJSON-E-TYPE.
+\  The typed form spends one level of nesting on each pair, so a typed
+\  value nests at most half as deep as a plain one.
+
+DEFER _IVJT-NODE  ( node destination -- ior )
+
+\ The label and payload of NODE, a pair of a string and a value, or 0 0
+\ when NODE is not one.
+: _IVJT-PAIR  ( node -- label payload | 0 0 )
+    DUP CV-TYPE@ CV-T-LIST <> IF DROP 0 0 EXIT THEN
+    DUP CV-LEN@ 2 <> IF DROP 0 0 EXIT THEN
+    0 OVER CV-LIST-NTH DUP CV-TYPE@ CV-T-STRING <> IF 2DROP 0 0 EXIT THEN
+    SWAP 1 SWAP CV-LIST-NTH ;
+
+\ Whether LABEL, a string value, is the text A U.
+: _IVJT-IS?  ( label a u -- flag )
+    ROT DUP CV-DATA@ SWAP CV-LEN@ STR-STR= ;
+
+\ PAYLOAD, a string, into DESTINATION as a string, or as a resource for
+\ RESOURCE? true.
+: _IVJT-TEXT  ( payload resource? destination -- ior )
+    >R >R
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP R> R> 2DROP IVJSON-E-TYPE EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ R> IF R> CV-RESOURCE! ELSE R> CV-STRING! THEN
+    IF IVJSON-E-NOMEM ELSE 0 THEN ;
+
+\ PAYLOAD, a list of nodes, into DESTINATION, a list of what they label.
+: _IVJT-LIST  ( payload destination -- ior )
+    OVER CV-TYPE@ CV-T-LIST <> IF 2DROP IVJSON-E-TYPE EXIT THEN
+    OVER CV-LEN@ OVER CV-LIST! IF 2DROP IVJSON-E-NOMEM EXIT THEN
+    OVER CV-LEN@ 0 ?DO
+        I 2 PICK CV-LIST-NTH I 2 PICK CV-LIST-NTH _IVJT-NODE
+        ?DUP IF NIP NIP UNLOOP EXIT THEN
+    LOOP
+    2DROP 0 ;
+
+\ PAYLOAD, a map whose values are nodes, into DESTINATION, a map of the
+\ same keys and what their nodes label.
+: _IVJT-MAP  ( payload destination -- ior )
+    OVER CV-TYPE@ CV-T-MAP <> IF 2DROP IVJSON-E-TYPE EXIT THEN
+    OVER CV-LEN@ OVER CV-MAP! IF 2DROP IVJSON-E-NOMEM EXIT THEN
+    OVER CV-LEN@ 0 ?DO
+        I 2 PICK CV-MAP-NTH                         ( payload destination entry )
+        DUP CV-MAP-KEY DUP CV-DATA@ SWAP CV-LEN@ I 4 PICK CV-MAP-SLOT!
+        IF 2DROP 2DROP IVJSON-E-NOMEM UNLOOP EXIT THEN
+        SWAP CV-MAP-VALUE SWAP _IVJT-NODE
+        ?DUP IF NIP NIP UNLOOP EXIT THEN
+    LOOP
+    2DROP 0 ;
+
+\ Whether PAYLOAD is of TYPE.
+: _IVJT-OF?  ( payload type -- flag ) SWAP CV-TYPE@ = ;
+
+\ The node NODE labels, into DESTINATION, a null value.
+: _IVJT-NODE-R  ( node destination -- ior )
+    >R _IVJT-PAIR                                   ( label payload ; R: destination )
+    OVER 0= IF 2DROP R> DROP IVJSON-E-TYPE EXIT THEN
+    OVER S" null" _IVJT-IS? IF
+        NIP CV-T-NULL _IVJT-OF? R> DROP IF 0 ELSE IVJSON-E-TYPE THEN EXIT
+    THEN
+    OVER S" bool" _IVJT-IS? IF
+        NIP DUP CV-T-BOOL _IVJT-OF? 0= IF DROP R> DROP IVJSON-E-TYPE EXIT THEN
+        CV-DATA@ R> CV-BOOL! 0 EXIT
+    THEN
+    OVER S" int" _IVJT-IS? IF
+        NIP DUP CV-T-INT _IVJT-OF? 0= IF DROP R> DROP IVJSON-E-TYPE EXIT THEN
+        CV-DATA@ R> CV-INT! 0 EXIT
+    THEN
+    OVER S" string" _IVJT-IS? IF NIP 0 R> _IVJT-TEXT EXIT THEN
+    OVER S" resource" _IVJT-IS? IF NIP -1 R> _IVJT-TEXT EXIT THEN
+    OVER S" list" _IVJT-IS? IF NIP R> _IVJT-LIST EXIT THEN
+    OVER S" map" _IVJT-IS? IF NIP R> _IVJT-MAP EXIT THEN
+    2DROP R> DROP IVJSON-E-TYPE ;
+
+' _IVJT-NODE-R IS _IVJT-NODE
+
+CREATE _IVJT-PLAIN CV-SIZE ALLOT  _IVJT-PLAIN CV-INIT
+CREATE _IVJT-BUILT CV-SIZE ALLOT  _IVJT-BUILT CV-INIT
+
+: _IVJSON-TYPED-DECODE  ( json-a json-u value -- ior )
+    >R _IVJT-PLAIN CV-FREE _IVJT-BUILT CV-FREE
+    _IVJT-PLAIN IVJSON-DECODE ?DUP IF R> DROP _IVJT-PLAIN CV-FREE EXIT THEN
+    _IVJT-PLAIN _IVJT-BUILT _IVJT-NODE
+    _IVJT-PLAIN CV-FREE
+    ?DUP IF R> DROP _IVJT-BUILT CV-FREE EXIT THEN
+    _IVJT-BUILT R> _IVJSON-REPLACE
+    _IVJT-BUILT CV-INIT 0 ;
+
+\ IVJSON-TYPED-DECODE ( json-a json-u value -- ior )
+\   Reads the typed form at JSON into VALUE, which it replaces only once
+\   the whole document has been read; on a failure VALUE is as it was.
+GUARD _ivjson-typed-guard
+' _IVJSON-TYPED-DECODE CONSTANT _ivjson-typed-decode-xt
+: IVJSON-TYPED-DECODE  ( json-a json-u value -- ior )
+    _ivjson-typed-decode-xt _ivjson-typed-guard WITH-GUARD ;

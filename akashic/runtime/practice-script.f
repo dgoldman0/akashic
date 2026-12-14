@@ -28,6 +28,7 @@
 \    PSCRIPT-REGISTER  ( id-a id-u version xt -- )
 \    PSCRIPT-FIND      ( id-a id-u -- version xt )   0 0 for none
 \    PSCRIPT-RUNNER$   ( -- a u )   the script runner's component id
+\    PSCRIPT-VIEW$     ( -- a u )   the service of the policy's scripts
 \    PSCRIPT-RID       ( practice-id name-a name-u dst -- )
 \ =====================================================================
 
@@ -42,6 +43,12 @@ REQUIRE identity.f
 \ names, a source of its scheduled work, and the handler of the
 \ scheduled action practice.script.run (interop/scheduled-action.f).
 : PSCRIPT-RUNNER$  ( -- a u ) S" org.akashic.practice.scripts" ;
+
+\ The service through which Desk lends the runner the Practice's script
+\ tables, to the component a lending row of the policy names: the
+\ policy record the head pins, which the runner reads in place to know
+\ what to watch and what to show, and which grants nothing.
+: PSCRIPT-VIEW$  ( -- a u ) S" org.akashic.practice.scripts-view" ;
 
 : _PSCRIPT-TAG$  ( -- a u ) S" org.akashic.practice.script" ;
 

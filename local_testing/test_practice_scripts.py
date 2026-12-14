@@ -36,11 +36,35 @@ MEGAPAD = megapad_root(AKASHIC_ROOT)
 RATCHET = Path(__file__).with_name("practice_scripts.json")
 
 SUITE = NativeForth(
-    tuple(script.module for script in scripts.SHIPPED_SCRIPTS.values()),
+    (*(script.module for script in scripts.SHIPPED_SCRIPTS.values()),
+     "interop/codecs/json-value.f"),
     prelude=(
         "CREATE T-IN CV-SIZE ALLOT  T-IN CV-INIT",
         "\\ A script's registration: its version and whether its step word is XT.",
         ": T-REGISTERED  ( id-a id-u xt -- ) >R PSCRIPT-FIND R> = SWAP . . CR ;",
+        "\\ A step's input in T-IN: { trigger: { change: { plan: [N entries],",
+        "\\ note: \"Noted\" } }, state: PLACE, result: { ok: OK? } }.",
+        ": T-MAP  ( n value -- ) CV-MAP! THROW ;",
+        ": T-SLOT  ( key-a key-u i map -- child ) CV-MAP-SLOT! THROW ;",
+        "VARIABLE T-PLAN  VARIABLE T-V",
+        ": T-BEGIN  ( n place ok? -- ) T-IN CV-FREE 3 T-IN T-MAP"
+        " S\" result\" 2 T-IN T-SLOT DUP T-V ! 1 SWAP T-MAP S\" ok\" 0 T-V @ T-SLOT CV-BOOL!"
+        " S\" state\" 1 T-IN T-SLOT CV-INT!"
+        " S\" trigger\" 0 T-IN T-SLOT DUP T-V ! 1 SWAP T-MAP"
+        " S\" change\" 0 T-V @ T-SLOT DUP T-V ! 2 SWAP T-MAP"
+        " S\" note\" 1 T-V @ T-SLOT >R S\" Noted\" R> CV-STRING! THROW"
+        " S\" plan\" 0 T-V @ T-SLOT DUP T-PLAN ! CV-LIST! THROW ;",
+        ": T-ENTRY  ( i -- map ) T-PLAN @ CV-LIST-NTH ;",
+        "\\ Entry I as { KEY: true }.",
+        ": T-FLAG  ( key-a key-u i -- ) T-ENTRY DUP T-V ! 1 SWAP T-MAP 0 T-V @ T-SLOT -1 SWAP CV-BOOL! ;",
+        "\\ Entry I as { operation: OP, input: { text: \"x\" }, stop: STOP? }.",
+        ": T-CALL  ( op stop? i -- ) T-ENTRY DUP T-V ! 3 SWAP T-MAP"
+        " S\" stop\" 2 T-V @ T-SLOT CV-BOOL! S\" operation\" 0 T-V @ T-SLOT CV-INT!"
+        " S\" input\" 1 T-V @ T-SLOT DUP T-V ! 1 SWAP T-MAP"
+        " S\" text\" 0 T-V @ T-SLOT >R S\" x\" R> CV-STRING! THROW ;",
+        "CREATE T-BUF 1024 ALLOT",
+        "\\ A step's answer as its typed form.",
+        ": T-SHOW  ( output -- ) T-BUF 1024 IVJSON-TYPED-ENCODE THROW T-BUF SWAP TYPE CR ;",
     ),
 )
 
@@ -132,6 +156,39 @@ def test_the_development_script_is_done_at_once(forth):
     cv_map, cv_bool = (int(n) for n in rows[2].split())
     assert (status, kind, length, value_kind, value) == (0, cv_map, 1, cv_bool, -1)
     assert rows[1] == "-1"
+
+
+def test_the_scripted_script_asks_for_what_its_change_lists(forth):
+    """The development script that checks of the runner follow: at each
+    step it asks for the call the next entry of its change's plan names,
+    keeping its place as its state; after the last, or with no plan, it is
+    done, with the change's note or "Done" without one; an entry that says
+    trap traps, one that says invalid answers an integer, and a refused
+    call after an entry that says stop ends the run."""
+
+    rows = lines_of(forth, [
+        "2 0 -1 T-BEGIN 1 0 0 T-CALL 2 0 1 T-CALL T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "2 1 -1 T-BEGIN 1 0 0 T-CALL 2 0 1 T-CALL T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "2 2 -1 T-BEGIN 1 0 0 T-CALL 2 0 1 T-CALL T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "1 0 -1 T-BEGIN S\" trap\" 0 T-FLAG T-IN SCRIPT-SCRIPTED-STEP . DROP CR",
+        "1 0 -1 T-BEGIN S\" invalid\" 0 T-FLAG T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "2 1 0 T-BEGIN 1 -1 0 T-CALL 2 0 1 T-CALL T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "2 1 0 T-BEGIN 1 0 0 T-CALL 2 0 1 T-CALL T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "0 0 -1 T-BEGIN T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+        "T-IN CV-FREE 0 T-IN T-MAP T-IN SCRIPT-SCRIPTED-STEP . T-SHOW",
+    ])
+    call = '["map",{{"state":["int",{place}],"call":["map",{{"operation":["int",{op}],' \
+           '"input":["map",{{"text":["string","x"]}}]}}]}}]'
+    done = '["map",{"done":["bool",true],"note":["string","Noted"]}]'
+    assert rows[0] == "0 " + call.format(place=1, op=1)
+    assert rows[1] == "0 " + call.format(place=2, op=2)
+    assert rows[2] == "0 " + done
+    assert rows[3] == "1"
+    assert rows[4] == '0 ["int",7]'
+    assert rows[5] == "0 " + done
+    assert rows[6] == "0 " + call.format(place=2, op=2)
+    assert rows[7] == "0 " + done
+    assert rows[8] == '0 ["map",{"done":["bool",true],"note":["string","Done"]}]'
 
 
 def test_the_tool_reads_code_ids_and_composes_their_modules():

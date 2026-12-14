@@ -23,7 +23,9 @@ freeing the call gives the run back; and, in a second run, that a run's own
 committed change moves its view of the collection it named to the state the
 owner's result gives, so its listing after it is filled with that state,
 while a change by anyone else leaves the view stale and the listing
-refused.  Every fixture is synthetic.
+refused; and that a call given up while its owner holds the request, as a
+change feed holds a wait, is freed at once and leaves the request to free
+itself when its owner completes it.  Every fixture is synthetic.
 """
 
 from __future__ import annotations
@@ -422,3 +424,30 @@ def test_a_runs_own_change_moves_its_view_and_another_does_not(forth):
         [0, 0, 0],
         [0, -1, 8, 2, 0],
     ]
+
+
+def test_a_call_given_up_while_its_owner_holds_it_frees_itself(forth):
+    """A holder that closes while the owner holds its request, as a change
+    feed holds a wait, gives the call up: the request is cancelled and
+    stops naming the call, its reservation is refunded, the call is freed
+    and gives its run back, and the request frees itself once its owner
+    completes it, so the heap comes back whole."""
+
+    rows = numbers(forth, [
+        "VARIABLE HELD  VARIABLE DU",
+        ": HOLD-HANDLER  ( request instance -- status ) DROP HELD ! CBUS-S-ACCEPTED ;",
+        "' HOLD-HANDLER LIST-CAP CAP.HANDLER-XT !  HEAP-FREE-BYTES RS !",
+        "RUN3 @ MRUN.DISCLOSURE-USED @ DU !",
+        'S" all" A-QUERY LIST-CAP 24 34 GO3 . PUMP CALL3 DCALL.STATE @ . HELD @ 0<> . '
+        "CALL3 DCALL.RESULT-RESERVED @ 0> . RUN3 @ MRUN.REFS @ . CR",
+        "CALL3 DCALL-ABANDON CALL3 DCALL.STATE @ . CALL3 DCALL.REQUEST @ . "
+        "CALL3 DCALL.MANDATE-RUN @ . RUN3 @ MRUN.REFS @ . "
+        "RUN3 @ MRUN.DISCLOSURE-USED @ DU @ - . HELD @ CBR-CANCEL-REQUESTED? . CR",
+        "CBUS-S-CANCELLED HELD @ INST @ CBUS-COMPLETE-DEFERRED . A CV-FREE "
+        "HEAP-FREE-BYTES RS @ - . CR",
+        "' LIST-HANDLER LIST-CAP CAP.HANDLER-XT !  RUN3 @ CALL3 DCALL-MANDATE! . CR",
+    ])
+    assert rows[0] == [0, 1, -1, -1, 2]
+    assert rows[1] == [0, 0, 0, 1, 0, -1]
+    assert rows[2] == [0, 0]
+    assert rows[3] == [0]

@@ -271,7 +271,12 @@ component ID matches an installed descriptor.  The companion releaser calls
 teardown; static built-in descriptors are never released.
 
 The boot installs the image's applets with `DESK-QUEUE-BUILTIN` before
-`DESK-RUN` and opens none of them.  Once persisted, a row's flags are
+`DESK-RUN` and opens none of them. A component the image holds that opens
+no lens, such as the [script runner](../../../runtime/script-runner.md),
+is installed with `DESK-QUEUE-COMPONENT`: Desk trusts it as it trusts a
+built-in applet's component, so the Practice's manifest may run its
+resident and its policy may lend it services and name it for scheduled
+work, and the catalog, the launcher and the hotbar never show it.  Once persisted, a row's flags are
 authoritative on later boots.  The built-ins are a table that grows with
 what a boot installs; a table memory cannot hold throws ANS -59 (ALLOCATE),
 which stops a boot that does not catch it, with the table as it was.  The
@@ -601,6 +606,7 @@ endpoint:
 | `org.akashic.interop.scheduled-dispatch` | The schedule broker's client, lent to the components the Practice's policy names as sources of scheduled work |
 | `org.akashic.runtime.resource-owners` | Desk's [resource owner directory](../../../interop/resource-owners.md), lent to the component the Practice's policy names, Library in the development Practice |
 | `org.akashic.atproto.account` | The Bluesky account's sign-in requests, lent to the component the Practice's policy names, Streams in the development Practice |
+| `org.akashic.practice.scripts-view` | The Practice's policy record, from which the script runner reads its scripts, triggers and rows, lent to the component the Practice's policy names, the runner in a Practice with scripts; none in recovery |
 | `org.akashic.interop.run-authority` | Desk's authority service, lent to the Practice's agent principal |
 | `org.akashic.net.external-io` | Machine-owned cooperative external-I/O service |
 | `org.akashic.fs.held` | The files that keep the documents owners hold ([held files](../../../utils/fs/held-files.md)), filled from each owner's own file, so an applet reaches such a file through its owner |
@@ -808,8 +814,9 @@ name in them.
   Where a new trigger starts, from now or from the start, waits for the
   change feeds it will follow.
 - **Scheduled run permissions.** Alt+P lists the permissions granted,
-  each named by its schedule's title, which the source that holds the
-  broker's client gives through it (`SBRK-LABEL`), with when it was
+  each named by its schedule's title or its script's label, which the
+  source the schedule or script belongs to gives through the broker's
+  client (`SBRK-LABEL`), with when it was
   granted and its limits: a script's time, disclosure and calls
   (`SACT-SAY-GRANT`). R revokes the
   selected one, which cancels any run in flight under it, and the status
@@ -1001,7 +1008,9 @@ a rule that names a component with no trusted built-in lends to nobody:
   policy says: each service a lending row names (`PPOL-LENDS`), such as
   `org.akashic.runtime.resource-owners` and `org.akashic.atproto.account`,
   to the component the row names, which is `org.akashic.library.applet`
-  and `org.akashic.streams` in the development Practice; the broker's
+  and `org.akashic.streams` in the development Practice, and
+  `org.akashic.practice.scripts-view` to the script runner in a Practice
+  with scripts; the broker's
   client, `org.akashic.interop.scheduled-dispatch`, to the sources of
   scheduled work (`PPOL-SOURCES`); and the authority service,
   `org.akashic.interop.run-authority`, to the agent principal.
@@ -1098,6 +1107,7 @@ A sample config template is provided in
 | Word | Stack | Description |
 |------|-------|-------------|
 | `DESK-QUEUE-BUILTIN` | `( desc flags -- )` | Install one of the image's built-ins, with the catalog flags of a row new to it.  Call before `DESK-RUN`; the Practice's manifest says whether it opens or is offered. |
+| `DESK-QUEUE-COMPONENT` | `( comp-desc -- )` | Install a component the image holds that opens no lens, trusted as a built-in.  Call before `DESK-RUN`; a descriptor queued again is kept once. |
 | `DESK-HOST-LIFECYCLE!` | `( init-xt fini-xt context -- )` | Before run, set neutral `( host context -- ior )` composition hooks around child hosting; a zero pair selects baseline. |
 | `DESK-PACKAGE-RESOLVER!` | `( xt context -- )` | Replace the lazy package resolver; hook is `( entry context -- desc status )`. |
 | `DESK-PACKAGE-RELEASER!` | `( xt context -- )` | Before run, set the companion descriptor hook `( desc context -- )`. |

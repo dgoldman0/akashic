@@ -159,7 +159,8 @@ each script's code id, refuses one the tool's catalog
 (`toolchain/image/scripts.py`) lacks, and the image holds the module of
 each script the Practice names, which its boot loads before Desk runs and
 its enrollment boot loads as well, so the guest finds each code id
-registered. The reader takes the components of the entries and offers, to
+registered, with the [script runner](../runtime/script-runner.md), whose
+component the boot installs in Desk. The reader takes the components of the entries and offers, to
 choose the applets the image holds, and the scripts' code ids, to choose
 their modules, and hands the `[practice]` tables' text as the file holds
 them to the build's enrollment boot, where the guest reads and checks

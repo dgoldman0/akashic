@@ -146,6 +146,12 @@ VARIABLE T-SAID
 : F-CHECK  ( request ctx -- standing status ) . . CR SDSP-A-APPROVED SDSP-S-OK ;
 : F-MODELS  ( buffer cap ctx -- bytes status ) . . . CR 64 SDSP-S-OK ;
 : F-WATCH  ( request trigger authority ctx -- standing status ) . . . . CR SDSP-A-APPROVED SDSP-S-OK ;
+: F-GRANTS  ( ctx -- n ) . CR 7 ;
+\ Label words of two sources: the first names RID 1 and 3, the second 2
+\ and 3; each prints its context.
+: L-ONE  ( rid ctx -- a u ) . DUP 1 = SWAP 3 = OR IF S" one" ELSE 0 0 THEN ;
+: L-TWO  ( rid ctx -- a u ) . DUP 2 = SWAP 3 = OR IF S" two" ELSE 0 0 THEN ;
+: L-THREE  ( rid ctx -- a u ) . DROP S" three" ;
 \ A model list in TL: two models, the first with efforts low and high and
 \ no tiers, the second with no efforts and one tier.
 : T-LIST  ( -- )
@@ -516,14 +522,14 @@ def test_a_client_without_words_is_unavailable(forth):
     lines = run(forth, [
         "TQ TP 0 SDSP-SUBMIT . TQ TP 0 SDSP-STATUS . TQ 0 SDSP-CANCEL . CR",
         "TQ 0 SDSP-ASK . . 1 TP 0 SDSP-ASKED . TQ 0 SDSP-CHECK . . CR",
-        "TL 64 0 SDSP-MODELS . . TQ 1 TP 0 SDSP-WATCH . . CR",
+        "TL 64 0 SDSP-MODELS . . TQ 1 TP 0 SDSP-WATCH . . 0 SDSP-GRANTS . CR",
         "77 TC SDSP-CLIENT-INIT TC SDSP-CLIENT-VALID? . TQ TP TC SDSP-SUBMIT . CR",
         "TC 8 + 0 SWAP ! TC SDSP-CLIENT-VALID? . TQ TP TC SDSP-SUBMIT . CR",
     ])
     assert lines == [
         [D_UNAVAILABLE] * 3,
         [D_UNAVAILABLE, 0, D_UNAVAILABLE, D_UNAVAILABLE, A_UNAVAILABLE],
-        [D_UNAVAILABLE, 0, D_UNAVAILABLE, A_UNAVAILABLE],
+        [D_UNAVAILABLE, 0, D_UNAVAILABLE, A_UNAVAILABLE, 0],
         [-1, D_UNAVAILABLE],
         [0, D_UNAVAILABLE],
     ]
@@ -536,6 +542,7 @@ def test_a_client_passes_its_context(forth):
         "' F-CANCEL TC SDSP-C.CANCEL-XT ! ' F-ASK TC SDSP-C.ASK-XT !",
         "' F-ASKED TC SDSP-C.ASKED-XT ! ' F-CHECK TC SDSP-C.CHECK-XT !",
         "' F-MODELS TC SDSP-C.MODELS-XT ! ' F-WATCH TC SDSP-C.WATCH-XT !",
+        "' F-GRANTS TC SDSP-C.GRANTS-XT !",
         "11 12 TC SDSP-SUBMIT . CR",
         "21 22 TC SDSP-STATUS . CR",
         "31 TC SDSP-CANCEL . CR",
@@ -544,6 +551,7 @@ def test_a_client_passes_its_context(forth):
         "61 TC SDSP-CHECK . . CR",
         "71 72 TC SDSP-MODELS . . CR",
         "81 82 83 TC SDSP-WATCH . . CR",
+        "TC SDSP-GRANTS . CR",
         # A filled client whose header is damaged calls nothing.
         "TC 8 + 0 SWAP ! 11 12 TC SDSP-SUBMIT . 31 TC SDSP-CANCEL . CR",
         "TC 8 + TC SWAP ! 0 TC ! 11 12 TC SDSP-SUBMIT . CR",
@@ -557,10 +565,40 @@ def test_a_client_passes_its_context(forth):
         [77, 61], [D_OK, 1],
         [77, 72, 71], [D_OK, 64],
         [77, 83, 82, 81], [D_OK, 1],
+        [77], [7],
         [D_UNAVAILABLE, D_UNAVAILABLE],
         [D_UNAVAILABLE],
     ]
 
+
+
+def test_each_source_names_its_own_schedules(forth):
+    """Two sources each give a label word under their own context: a
+    schedule is named by the first word that names it, in the order they
+    were given; a source replaces or withdraws only its own word; and a
+    client that is missing or damaged takes none."""
+    lines = run(forth, [
+        "77 TC SDSP-CLIENT-INIT 1 TC SDSP-LABEL NIP . CR",
+        "' L-ONE 11 TC SDSP-LABEL! . ' L-TWO 22 TC SDSP-LABEL! . CR",
+        "1 TC SDSP-LABEL T-DUMP",
+        "2 TC SDSP-LABEL T-DUMP",
+        "3 TC SDSP-LABEL T-DUMP",
+        "4 TC SDSP-LABEL NIP . CR",
+        # The first source replaces its word; the second's stays.
+        "' L-THREE 11 TC SDSP-LABEL! . 2 TC SDSP-LABEL T-DUMP",
+        # The first withdraws its word, and what it named is unnamed.
+        "0 11 TC SDSP-LABEL! . 0 33 TC SDSP-LABEL! . 1 TC SDSP-LABEL NIP . CR",
+        "' L-ONE 11 0 SDSP-LABEL! . 1 0 SDSP-LABEL NIP . TC SDSP-CLIENT-FINI 2 TC SDSP-LABEL NIP . CR",
+    ])
+    assert lines[0] == [0]
+    assert lines[1] == [D_OK, D_OK]
+    assert lines[2][0] == 11 and bytes(lines[2][1:]) == b"one"
+    assert lines[3][:2] == [11, 22] and bytes(lines[3][2:]) == b"two"
+    assert lines[4][0] == 11 and bytes(lines[4][1:]) == b"one"
+    assert lines[5] == [11, 22, 0]
+    assert lines[6][:2] == [D_OK, 11] and bytes(lines[6][2:]) == b"three"
+    assert lines[7] == [D_OK, D_OK, 22, 0]
+    assert lines[8] == [D_UNAVAILABLE, 0, 0]
 
 def test_a_model_list_is_read_inside_its_bytes(forth):
     lines = run(forth, [

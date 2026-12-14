@@ -24,6 +24,7 @@
 PROVIDED akashic-sched-dispatch
 
 REQUIRE scheduled-action.f
+REQUIRE ../utils/record-table.f
 
 0  CONSTANT SDSP-S-OK
 1  CONSTANT SDSP-S-INVALID
@@ -224,10 +225,14 @@ CREATE _SDSP-DIGEST 32 ALLOT
 \    models  ( buffer capacity context -- bytes status )
 \    describe ( locator facts context -- status )
 \    watch   ( request trigger authority context -- standing status )
+\    grants  ( context -- n )
 \
-\  The source that takes the client gives it one word back, its label
-\  ( rid label-context -- address length ), which names a schedule for
-\  the screens that show the permissions granted for it (SDSP-LABEL!).
+\  Each source that takes the client gives it one word back, its label
+\  ( rid label-context -- address length ), which names a schedule of
+\  that source's for the screens that show the permissions granted for
+\  it (SDSP-LABEL!).  The client keeps one label word for each label
+\  context, in a table that grows with them, and SDSP-CLIENT-FINI frees
+\  it.
 
 0x3154504F43505344 CONSTANT _SDSP-MAGIC   \ "DSPCOPT1"
 
@@ -243,9 +248,10 @@ CREATE _SDSP-DIGEST 32 ALLOT
  72 CONSTANT _SDSP-C-MODELS
  80 CONSTANT _SDSP-C-DESCRIBE
  88 CONSTANT _SDSP-C-WATCH
- 96 CONSTANT _SDSP-C-LABEL  ( holds: xt( rid context -- a u ) )
-104 CONSTANT _SDSP-C-LABEL-CONTEXT
-112 CONSTANT SDSP-CLIENT-SIZE
+ 96 CONSTANT _SDSP-C-GRANTS
+104 CONSTANT _SDSP-C-LABELS     \ RTAB-SIZE bytes: a label word and its context each
+_SDSP-C-LABELS RTAB-SIZE + CONSTANT SDSP-CLIENT-SIZE
+16 CONSTANT _SDSP-LABEL-SIZE
 
 : SDSP-C.SUBMIT-XT  ( client -- a ) _SDSP-C-SUBMIT + ;
 : SDSP-C.STATUS-XT  ( client -- a ) _SDSP-C-STATUS + ;
@@ -256,6 +262,7 @@ CREATE _SDSP-DIGEST 32 ALLOT
 : SDSP-C.MODELS-XT  ( client -- a ) _SDSP-C-MODELS + ;
 : SDSP-C.DESCRIBE-XT  ( client -- a ) _SDSP-C-DESCRIBE + ;
 : SDSP-C.WATCH-XT  ( client -- a ) _SDSP-C-WATCH + ;
+: SDSP-C.GRANTS-XT  ( client -- a ) _SDSP-C-GRANTS + ;
 
 \ A client for CONTEXT with no words yet.
 : SDSP-CLIENT-INIT  ( context client -- )
@@ -304,18 +311,58 @@ CREATE _SDSP-DIGEST 32 ALLOT
     _SDSP-C-MODELS _SDSP-WORD ?DUP IF EXECUTE EXIT THEN
     2DROP 0 SDSP-S-UNAVAILABLE ;
 
-\ The source names its label word ( rid label-context -- address length )
-\ with its context, or 0 0 to withdraw it.
-: SDSP-LABEL!  ( xt label-context client -- )
-    DUP SDSP-CLIENT-VALID? 0= IF DROP 2DROP EXIT THEN
-    TUCK _SDSP-C-LABEL-CONTEXT + ! _SDSP-C-LABEL + ! ;
+\ The label words the sources gave, a row each: the word and its context.
+: _SDSP-LABELS  ( client -- table ) _SDSP-C-LABELS + ;
 
-\ The label the source gives schedule RID, or 0 0 when it gave no label
-\ word or knows no such schedule.
+\ The row of LABEL-CONTEXT's label word, or -1.
+: _SDSP-LABEL-INDEX  ( label-context client -- index|-1 )
+    _SDSP-LABELS DUP RTAB-COUNT@ 0 ?DO
+        I OVER _SDSP-LABEL-SIZE RTAB-NTH 8 + @ 2 PICK = IF 2DROP I UNLOOP EXIT THEN
+    LOOP
+    2DROP -1 ;
+
+\ A source names its label word ( rid label-context -- address length )
+\ with its own context, replacing the one it gave before; an XT of 0
+\ withdraws its word.  OK, NOMEM when the table could not grow, or
+\ UNAVAILABLE for a client that is missing or damaged.
+: SDSP-LABEL!  ( xt label-context client -- status )
+    DUP SDSP-CLIENT-VALID? 0= IF DROP 2DROP SDSP-S-UNAVAILABLE EXIT THEN
+    2DUP _SDSP-LABEL-INDEX                   ( xt cx client index|-1 )
+    3 PICK 0= IF
+        DUP 0< IF DROP 2DROP DROP SDSP-S-OK EXIT THEN
+        SWAP _SDSP-LABELS _SDSP-LABEL-SIZE RTAB-DELETE 2DROP SDSP-S-OK EXIT
+    THEN
+    DUP 0< 0= IF
+        SWAP _SDSP-LABELS _SDSP-LABEL-SIZE RTAB-NTH NIP ! SDSP-S-OK EXIT
+    THEN
+    DROP DUP _SDSP-LABELS _SDSP-LABEL-SIZE RTAB-RESERVE IF
+        DROP 2DROP SDSP-S-NOMEM EXIT
+    THEN
+    _SDSP-LABELS DUP RTAB-COUNT@ SWAP _SDSP-LABEL-SIZE RTAB-INSERT   ( xt cx row )
+    TUCK 8 + ! ! SDSP-S-OK ;
+
+\ The label a source gives schedule RID: the first of the label words, in
+\ the order they were given, that names it, or 0 0 when none does.
 : SDSP-LABEL  ( rid client -- address length )
     DUP SDSP-CLIENT-VALID? 0= IF 2DROP 0 0 EXIT THEN
-    DUP _SDSP-C-LABEL + @ ?DUP 0= IF 2DROP 0 0 EXIT THEN
-    SWAP _SDSP-C-LABEL-CONTEXT + @ SWAP EXECUTE ;
+    _SDSP-LABELS DUP RTAB-COUNT@ 0 ?DO           ( rid table )
+        I OVER _SDSP-LABEL-SIZE RTAB-NTH DUP @ SWAP 8 + @   ( rid table xt cx )
+        3 PICK SWAP ROT EXECUTE                  ( rid table a u )
+        DUP IF 2SWAP 2DROP UNLOOP EXIT THEN 2DROP
+    LOOP
+    2DROP 0 0 ;
+
+\ Frees the client's label words.  The client keeps its other words.
+: SDSP-CLIENT-FINI  ( client -- )
+    DUP SDSP-CLIENT-VALID? 0= IF DROP EXIT THEN
+    _SDSP-LABELS _SDSP-LABEL-SIZE RTAB-FREE ;
+
+\ A number the broker moves on whenever it grants or revokes a
+\ permission, so a source that compares it with the one it saw last
+\ knows when to ask again how its requests stand; 0 from a client
+\ without that word.
+: SDSP-GRANTS  ( client -- n )
+    _SDSP-C-GRANTS _SDSP-WORD ?DUP IF EXECUTE EXIT THEN 0 ;
 
 \ ---------------------------------------------------------------------
 \  What a document's owner says of it

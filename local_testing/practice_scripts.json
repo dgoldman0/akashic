@@ -4,5 +4,11 @@
     "versions": {
       "1": "d192b75232f47b27a77c1e49a1235e609aa57d16c82dac931668029d39d505c6"
     }
+  },
+  "org.akashic.script.devtools.scripted": {
+    "module": "scripts/devtools/scripted.f",
+    "versions": {
+      "1": "c26273720fb7f927201ec15a01ef1332de7ad2f1d63db00aa79af05a04410cd2"
+    }
   }
 }

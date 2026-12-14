@@ -188,7 +188,7 @@ _SBRK-SFACET 8 + CONSTANT SBRK-SIZE
     DUP _SBRK.MAGIC @ _SBRK-MAGIC <> IF DROP 0 EXIT THEN
     DUP _SBRK.SELF @ = ;
 
-\ The name the source that holds the broker's client gives schedule RID,
+\ The name a source that holds the broker's client gives schedule RID,
 \ for the screens that show its permissions, or 0 0 (SDSP-LABEL).
 : SBRK-LABEL  ( rid broker -- address length )
     DUP SBRK-VALID? 0= IF 2DROP 0 0 EXIT THEN
@@ -914,6 +914,10 @@ VARIABLE _SBSA-A
     THEN
     SACT-R-USER SWAP _SBRK-H-CANCEL-ANY ;
 
+\ How many times the permissions changed: the store's generation, which
+\ moves on with each grant and revoke it writes (SDSP-GRANTS).
+: _SBRK-GRANTS  ( broker -- n ) SBRK-STORE SPERM-GENERATION@ ;
+
 \ How REQUEST, which names no occurrence, stands.
 : _SBRK-CHECK  ( request broker -- standing status )
     OVER 0 SDSP-REQUEST-OK? IF 2DROP SDSP-A-UNAVAILABLE SDSP-S-INVALID EXIT THEN
@@ -1087,6 +1091,7 @@ VARIABLE _SBSA-A
     ['] _SBRK-H-MODELS R@ SBRK-CLIENT SDSP-C.MODELS-XT !
     ['] _SBRK-DESCRIBE R@ SBRK-CLIENT SDSP-C.DESCRIBE-XT !
     ['] _SBRK-WATCH R@ SBRK-CLIENT SDSP-C.WATCH-XT !
+    ['] _SBRK-GRANTS R@ SBRK-CLIENT SDSP-C.GRANTS-XT !
     R@ DUP _SBRK.SELF ! _SBRK-MAGIC R@ _SBRK.MAGIC !
     R> SBRK-STORE SPERM-OPEN ;
 
@@ -1153,5 +1158,6 @@ VARIABLE _SBSA-A
         DUP @ 2 PICK _SBRK.RELEASING ! DUP _SBD-SIZE 0 FILL FREE
     REPEAT
     DUP _SBRK-FREE-SFACET
+    DUP SBRK-CLIENT SDSP-CLIENT-FINI
     DUP SBRK-STORE SPERM-FINI DROP
     SBRK-SIZE 0 FILL ;

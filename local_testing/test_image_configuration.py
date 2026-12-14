@@ -27,6 +27,7 @@ from akashic_path import AKASHIC_ROOT  # noqa: E402  (also puts the root on the 
 from toolchain.image import build as build_module  # noqa: E402
 from toolchain.image import configuration as config  # noqa: E402
 from toolchain.image import enroll as enroll_module  # noqa: E402
+from toolchain.image import scripts as script_catalog  # noqa: E402
 from toolchain.image.__main__ import main  # noqa: E402
 from toolchain.image.build import (  # noqa: E402
     MEGAPAD_NETWORKING_LINK_LINE,
@@ -517,21 +518,30 @@ bindings = ["samples"]
 def test_a_practices_scripts_come_from_the_tools_catalog(tmp_path):
     """The reader takes the code id of each script the Practice names, and
     nothing else of its table, refuses one the tool does not ship, and the
-    Desktop it composes loads each script's module before Desk runs."""
+    Desktop it composes loads the script runner and each script's module
+    before Desk runs, and installs the runner's component in Desk; a
+    Practice without scripts holds neither."""
 
     configuration = _read(tmp_path, MINIMAL + SCRIPT_PRACTICE)
     assert configuration.scripts == ("org.akashic.script.devtools.done",)
     assert config.summary(configuration)["scripts"] == ["org.akashic.script.devtools.done"]
     spec = config.image_spec(configuration)
-    assert spec.roots[-1] == "scripts/devtools/done.f"
-    assert "scripts/devtools/done.f" in build_module.dependency_closure(spec.roots)
-    assert (spec.autoexec.index("REQUIRE scripts/devtools/done.f\n")
+    assert spec.roots[-2:] == (script_catalog.RUNNER_MODULE, "scripts/devtools/done.f")
+    closure = build_module.dependency_closure(spec.roots)
+    assert "scripts/devtools/done.f" in closure
+    assert "runtime/scripts/runner.f" in closure
+    assert (spec.autoexec.index("REQUIRE runtime/scripts/resident.f\n")
+            < spec.autoexec.index("REQUIRE scripts/devtools/done.f\n")
+            < spec.autoexec.index(f"{script_catalog.RUNNER_COMPONENT} DESK-QUEUE-COMPONENT\n")
             < spec.autoexec.index("_boot-desktop-session-entry"))
-    assert config.image_spec(_read(tmp_path, MINIMAL)).roots == spec.roots[:-1]
+    plain = config.image_spec(_read(tmp_path, MINIMAL))
+    assert plain.roots == spec.roots[:-2]
+    assert "DESK-QUEUE-COMPONENT" not in plain.autoexec
     _refused(tmp_path, MINIMAL + SCRIPT_PRACTICE.replace(
         "org.akashic.script.devtools.done", "org.example.script"),
         r"practice.script\[0\].code names no script the image tool ships: "
-        r"'org.example.script' \(the scripts are org.akashic.script.devtools.done\)")
+        r"'org.example.script' \(the scripts are org.akashic.script.devtools.done, "
+        r"org.akashic.script.devtools.scripted\)")
 
 
 def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tmp_path):
