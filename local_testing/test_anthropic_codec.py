@@ -288,7 +288,10 @@ def test_request_bytes(forth):
     assert status == 0, output
     system = ("You are the integrated Akashic assistant. Work through the active applet "
               "capabilities, preserve user data, request review before persistent changes, "
-              "and explain results in concise plain language.")
+              "and explain results in concise plain language. A tool result that carries a "
+              "source number is a document you read: where your answer draws on it, cite it "
+              "as [N], or as [N, p. LABEL] for the page its text marks with the line "
+              "[page LABEL].")
     tool_name_prefix = "daybook_task_capture_"
     body = json.loads(text)
     tool_name = body["tools"][0]["name"]

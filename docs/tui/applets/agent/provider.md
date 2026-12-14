@@ -145,6 +145,14 @@ providers with a run's facet of three tools: one narrowed to two places,
 one to a bound resource with the keys of its exact state, and one without a
 scope.
 
+A run cites the exact reads it received ([citations.md](citations.md)).
+The result of a read whose capability carries `CAP-F-EXACT-READ` reaches
+the model as `{"source":N,"result":...}`, numbered in the order the run's
+reads come back, and a reply's citations of those numbers resolve against
+the reads alone, in a SOURCES card after the reply. A tool whose capability
+carries `CAP-F-LINEAGE`, such as Library's create, is shown without its
+lineage, which the gateway fills from the citations its content makes.
+
 ### Input room
 
 `APROV-INPUT ( prompt-a prompt-u reference-a reference-u provider -- used
@@ -216,8 +224,10 @@ real provider reads a model's input; an input the schema refuses is said
 so, and a tool the turn does not offer is asked for with the text as
 given. A call followed by ` then call NAME INPUT` asks for that next tool
 once the first one's result comes back, in the same run, and so on along
-the prompt. One that begins `tools` is told the names of the tools the turn
-offers, in the gateway's order. Otherwise a prompt naming a "source"
+the prompt; a call followed by ` then say TEXT` goes on with TEXT as more
+of the reply once its result comes back, and the run finishes, as a model
+replies after reading. One that begins `tools` is told the names of the
+tools the turn offers, in the gateway's order. Otherwise a prompt naming a "source"
 or a "task" asks for a tool, one naming an "approval" asks for an
 approval, and one naming "linger" keeps the run open, saying nothing more,
 until it is cancelled. Any other prompt completes. A journey drives the
@@ -343,7 +353,9 @@ can run: the facet entry's own bound, or what the run's disclosure budget has
 left (`MRUN-DISCLOSE-LEFT`) when that is less; a run with less left
 than a JSON `null` is refused. Completion measures the exact compact IVJSON
 delivered to provider context, retains that actual charge, and refunds the
-unused reservation; terminal failure and pre-dispatch rollback refund the
+unused reservation; a source's result goes to the model inside the wrapper
+that names its number, and the runtime charges the wrapper's bytes besides
+([citations.md](citations.md)); terminal failure and pre-dispatch rollback refund the
 outstanding reservation. An unencodable or over-limit handler result is
 replaced with bounded JSON `null` after a successful effect rather than
 inviting a duplicate retry. The measurement buffer grows to the result

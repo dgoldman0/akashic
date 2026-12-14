@@ -7,9 +7,10 @@
 \  block's text, with a blank line between two blocks, and for the start
 \  of a page, which a PDF's reader puts before each page's blocks, a line
 \  of its own, "[page LABEL]", holding the label the file gives the page
-\  (pdf/labels.f), such as iv, or its number from 1.  A block's text is
-\  the document's words as the reader gives them, a heading's and a list
-\  item's alike; a block with no text, such as a rule, gives nothing.
+\  (pdf/labels.f), such as iv, or its number from 1; page-line.f defines
+\  the line's form.  A block's text is the document's words as the reader
+\  gives them, a heading's and a list item's alike; a block with no text,
+\  such as a rule, gives nothing.
 \  The caller decides what the text becomes and how much of it to keep,
 \  so File Explorer can hand a PDF's text to the Agent and Library can
 \  import it, with the same page markers, from this one definition.
@@ -35,6 +36,7 @@
 \ =====================================================================
 
 REQUIRE document.f
+REQUIRE page-line.f
 REQUIRE ../utils/memory-source.f
 
 PROVIDED akashic-media-document-text
@@ -51,11 +53,11 @@ CREATE _DTX-BLANK 10 C, 10 C,
 
 : _DTX-GIVE  ( a u -- ior )  _DTX-CTX @ _DTX-XT @ EXECUTE ;
 
-\ The page's start: "[page LABEL]".
+\ The page's start: "[page LABEL]" (page-line.f).
 : _DTX-PAGE  ( label-a label-u -- ior )
-    S" [page " _DTX-GIVE ?DUP IF NIP NIP EXIT THEN
+    PAGE-LINE-OPEN$ _DTX-GIVE ?DUP IF NIP NIP EXIT THEN
     _DTX-GIVE ?DUP IF EXIT THEN
-    S" ]" _DTX-GIVE ;
+    PAGE-LINE-CLOSE$ _DTX-GIVE ;
 
 \ Gives block INDEX's text, after a blank line when a piece came before.
 : _DTX-BLOCK  ( index -- ior )

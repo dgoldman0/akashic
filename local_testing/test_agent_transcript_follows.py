@@ -114,3 +114,23 @@ def test_another_conversation_at_the_same_revision_counts_a_change():
         "_AT-MARK _AT-DRAW _AT-MOVED? _AT-ASSERT _AT-COUNT 2 = _AT-ASSERT",
         "1 _AT-TEXT-U 13 = _AT-ASSERT",
     ]), 7)
+
+
+def test_a_sources_card_is_a_card_of_the_transcript():
+    """The card that says what a reply's citations name (citations.f) is a
+    system message flagged AMSG-F-CITATIONS.  The transcript shows it as a
+    card of its own, headed SOURCES, its lines as its text, through the one
+    list every message goes through, which a rich terminal receives as an
+    item view; without the flag, a system message is headed by its role."""
+
+    line = "[1] moons.md, revision 1: akashic:resource:01"
+    _passed(_run([
+        REQUEST, REPLY[0],
+        f'S" {line}" AROLE-SYSTEM AMSG-S-COMPLETE _AT-SAY',
+        "AMSG-F-CITATIONS _AT-LAST AMSG.FLAGS ! _AT-HANDLED",
+        "_AT-MARK _AT-DRAW _AT-MOVED? _AT-ASSERT _AT-COUNT 3 = _AT-ASSERT",
+        """2 _AT-HEADER S" SOURCES" COMPARE 0= _AT-ASSERT""",
+        f"2 _AT-TEXT-U {len(line)} = _AT-ASSERT",
+        "0 _AT-LAST AMSG.FLAGS ! _AT-HANDLED",
+        """2 _AT-HEADER S" SYSTEM" COMPARE 0= _AT-ASSERT""",
+    ]), 6)

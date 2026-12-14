@@ -19,14 +19,16 @@
 \  turn does not offer is asked for with the text as given, which the
 \  gateway refuses.  A call followed by " then call NAME INPUT" asks for
 \  that next tool once the first one's result comes back, in the same
-\  run, and so on along the prompt.  A prompt that begins "tools" is told
-\  the names of the tools the turn offers.  Otherwise a prompt naming a
-\  "source" or a "task" asks for a tool, one naming an
-\  "approval" asks for an approval, and one naming "linger" keeps the run
-\  open, saying nothing more, until it is cancelled.  Any other prompt
-\  completes.  An approval asked by a prompt that also names "long" gives
-\  its reason a line for each of a hundred simulated changes, so the
-\  review it opens is taller than a screen.
+\  run, and so on along the prompt; one followed by " then say TEXT"
+\  goes on with TEXT as more of the reply once its result comes back,
+\  and the run finishes, as a model replies after reading.  A prompt
+\  that begins "tools" is told the names of the tools the turn offers.
+\  Otherwise a prompt naming a "source" or a "task" asks for a tool, one
+\  naming an "approval" asks for an approval, and one naming "linger"
+\  keeps the run open, saying nothing more, until it is cancelled.  Any
+\  other prompt completes.  An approval asked by a prompt that also names
+\  "long" gives its reason a line for each of a hundred simulated
+\  changes, so the review it opens is taller than a screen.
 \ =====================================================================
 
 PROVIDED akashic-agent-scripted-provider
@@ -304,11 +306,17 @@ VARIABLE _SPK-G
     LOOP
     2DROP 0 ;
 
-\ Where TEXT holds " then call ", or -1.
+\ Where TEXT holds " then call " or " then say ", whichever comes first,
+\ or -1.  Both begin " then ", which the next step's text follows.
 : _SPK-THEN$  ( -- a u ) S"  then call " ;
+: _SPK-THEN-SAY$  ( -- a u ) S"  then say " ;
+: _SPK-SAY$  ( -- a u ) S" say " ;
+VARIABLE _SPK-HIT
 : _SPK-THEN?  ( a u -- index | -1 )
     DUP 0 ?DO
-        OVER I + OVER I - _SPK-THEN$ STR-STARTS? IF 2DROP I UNLOOP EXIT THEN
+        OVER I + OVER I -
+        2DUP _SPK-THEN$ STR-STARTS? _SPK-HIT !
+        _SPK-THEN-SAY$ STR-STARTS? _SPK-HIT @ OR IF 2DROP I UNLOOP EXIT THEN
     LOOP
     2DROP -1 ;
 
@@ -471,6 +479,21 @@ VARIABLE _SPR-RUN
     _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
     _SP-IDLE _SPP-C @ _SPC.STATE ! ;
 
+\ A prompt's " then say TEXT", once the calls before it answered: the
+\ reply goes on with TEXT, and the run finishes.
+VARIABLE _SPY-A
+VARIABLE _SPY-U
+: _SCRIPTED-SAY  ( queue context -- ior )
+    _SPP-C ! _SPP-Q !
+    _SPP-C @ _SPC.NEXT-A @ _SPP-C @ _SPC.NEXT-U @ _SPK-SAY$ NIP /STRING
+    _SPY-U ! _SPY-A !
+    0 _SPP-C @ _SPC.NEXT-A ! 0 _SPP-C @ _SPC.NEXT-U !
+    AEV-TEXT-DELTA 0 0 S"  " _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT ?DUP IF EXIT THEN
+    AEV-TEXT-DELTA 0 0 _SPY-A @ _SPY-U @ _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
+    ?DUP IF EXIT THEN
+    _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
+    _SP-IDLE _SPP-C @ _SPC.STATE ! ;
+
 VARIABLE _SPT-STATUS
 VARIABLE _SPT-V
 CREATE _SPT-BUF 0 , 0 ,
@@ -521,8 +544,13 @@ VARIABLE _SPT-IOR
         _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
     THEN
     ?DUP IF EXIT THEN
-    \ A " then call" goes on in the same run.
-    _SPP-C @ _SPC.NEXT-U @ IF _SPP-Q @ _SPP-C @ _SCRIPTED-CALL EXIT THEN
+    \ A " then call" goes on in the same run, and a " then say" ends it.
+    _SPP-C @ _SPC.NEXT-U @ IF
+        _SPP-C @ _SPC.NEXT-A @ _SPP-C @ _SPC.NEXT-U @ _SPK-SAY$ STR-STARTS? IF
+            _SPP-Q @ _SPP-C @ _SCRIPTED-SAY EXIT
+        THEN
+        _SPP-Q @ _SPP-C @ _SCRIPTED-CALL EXIT
+    THEN
     _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
     _SP-IDLE _SPP-C @ _SPC.STATE ! ;
 

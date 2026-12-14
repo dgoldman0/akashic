@@ -1180,8 +1180,9 @@ VARIABLE _LC1-canonical-expected
     LIBRARY-CAP-DOCUMENT-CREATE CAP.KIND @ CAP-K-COMMAND = _LC1-assert
     LIBRARY-CAP-DOCUMENT-CREATE CAP.EFFECTS @
         CAP-E-MUTATE CAP-E-PERSIST OR = _LC1-assert
+    \ Its lineage names the exact versions its content derives from.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.FLAGS @
-        CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR = _LC1-assert
+        CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-LINEAGE OR = _LC1-assert
     \ The four operands every create names, then the collection and the
     \ lineage, which it may leave out.
     LIBRARY-CAP-DOCUMENT-CREATE CAP.IN-SCHEMA @
@@ -1224,12 +1225,13 @@ VARIABLE _LC1-canonical-expected
         LIBRARY-CAP-DOCUMENT-READ CAP.ID-U @ STR-STR= _LC1-assert
     LIBRARY-CAP-DOCUMENT-READ CAP.KIND @ CAP-K-RESOURCE = _LC1-assert
     LIBRARY-CAP-DOCUMENT-READ CAP.EFFECTS @ CAP-E-OBSERVE = _LC1-assert
+    \ It answers the exact version it read, with its title and text.
     LIBRARY-CAP-DOCUMENT-READ CAP.FLAGS @
-        CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR = _LC1-assert
+        CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-EXACT-READ OR = _LC1-assert
     LIBRARY-CAP-DOCUMENT-READ CAP.IN-SCHEMA @
         CS.FIELD-N @ 5 = _LC1-assert
     LIBRARY-CAP-DOCUMENT-READ CAP.OUT-SCHEMA @
-        CS.FIELD-N @ 9 = _LC1-assert
+        CS.FIELD-N @ 10 = _LC1-assert
     LIBRARY-CAP-DOCUMENT-READ CAP.MAX-RESULT @ CAP-RESULT-ANY = _LC1-assert
 
     \ Library's resource.open on a collection: a navigation of the lens.
@@ -1446,7 +1448,7 @@ _LC1-wb-decoded CV-INIT
         CV-CELL-MAX SWAP CV-INT! ;
 
 : _LC1-wb-build-read-result  ( schema-wide? -- )
-    _LC1-wb-schema-wide ! 9 _LC1-wb-root-map
+    _LC1-wb-schema-wide ! 10 _LC1-wb-root-map
     S" collection" 0 _LC1-wb-root-slot _LC1-wb-resource!
     S" collection_domain_revision" 1 _LC1-wb-root-slot
         CV-CELL-MAX SWAP CV-INT!
@@ -1454,14 +1456,16 @@ _LC1-wb-decoded CV-INIT
     S" resource" 3 _LC1-wb-root-slot _LC1-wb-resource!
     S" domain_revision" 4 _LC1-wb-root-slot
         CV-CELL-MAX SWAP CV-INT!
+    _LC1-wb-control @ LIB-TITLE-MAX LIB-TITLE-MAX
+        S" title" 5 _LC1-wb-root-slot _LC1-wb-text!
     S" text/markdown" 13
-        S" media_type" 5 _LC1-wb-root-slot _LC1-wb-text!
-    S" content_bytes" 6 _LC1-wb-root-slot
+        S" media_type" 6 _LC1-wb-root-slot _LC1-wb-text!
+    S" content_bytes" 7 _LC1-wb-root-slot
     _LC1-wb-schema-wide @ IF CV-CELL-MAX ELSE LIBRARY-CAPABILITY-READ-CONTENT-MAX THEN
         SWAP CV-INT!
-    S" content_digest" 7 _LC1-wb-root-slot _LC1-wb-digest!
+    S" content_digest" 8 _LC1-wb-root-slot _LC1-wb-digest!
     _LC1-wb-control @ LIBRARY-CAPABILITY-READ-CONTENT-MAX
-        S" content" 8 _LC1-wb-root-slot CV-STRING! _LC1-ok ;
+        S" content" 9 _LC1-wb-root-slot CV-STRING! _LC1-ok ;
 
 : _LC1-wb-exact-encode  ( expected encoder-xt -- )
     _LC1-wb-encoder ! _LC1-wb-expected !

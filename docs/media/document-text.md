@@ -9,7 +9,8 @@ reading order, and gives its text to a word of the caller's a piece at a
 time. Each block gives its text, with a blank line between two blocks; the
 start of a page, which a PDF's reader puts before each page's blocks, gives
 a line of its own, `[page LABEL]`, holding the label the file gives the page
-([pdf/labels.f](../pdf/labels.md)), such as `iv`, or its number from 1. A
+([pdf/labels.f](../pdf/labels.md)), such as `iv`, or its number from 1, in
+the form [page-line.md](page-line.md) defines. A
 block's text is the document's words as its reader gives them, a heading's
 and a list item's alike, and a block with no text, such as a rule, gives
 nothing. So a three-page PDF whose second page holds one paragraph reads:

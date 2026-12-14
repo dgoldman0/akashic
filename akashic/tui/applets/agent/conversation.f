@@ -24,6 +24,9 @@ REQUIRE model-context.f
 4  CONSTANT AMSG-F-APPROVED
 8  CONSTANT AMSG-F-DENIED
 16 CONSTANT AMSG-F-RECOVERED
+\ A system message that says what a reply's citations name: the SOURCES
+\ card (citations.f).
+32 CONSTANT AMSG-F-CITATIONS
 
  0 CONSTANT _AM-ROLE
  8 CONSTANT _AM-STATE

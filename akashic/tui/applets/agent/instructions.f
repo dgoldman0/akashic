@@ -2,12 +2,24 @@
 \  instructions.f - The Agent's standing instructions to its model
 \ =====================================================================
 \  A remote provider sends these as its system prompt or instructions,
-\  so the assistant behaves alike whichever provider runs it.  They stay
+\  so the assistant behaves alike whichever provider runs it.  They say
+\  how the model cites the sources a run read (citations.f).  They stay
 \  the same for the whole of a conversation: a provider whose model binds
 \  its reasoning to the conversation's prefix needs them unchanged.
 \ =====================================================================
 
 PROVIDED akashic-agent-instructions
 
-: AGENT-INSTRUCTIONS$  ( -- addr len )
+\ The instructions in two parts, each one line, joined once as the module
+\ loads into a block of their length.
+: _AGI-WORK$  ( -- addr len )
     S" You are the integrated Akashic assistant. Work through the active applet capabilities, preserve user data, request review before persistent changes, and explain results in concise plain language." ;
+: _AGI-CITE$  ( -- addr len )
+    S"  A tool result that carries a source number is a document you read: where your answer draws on it, cite it as [N], or as [N, p. LABEL] for the page its text marks with the line [page LABEL]." ;
+
+CREATE _AGI-TEXT  _AGI-WORK$ NIP _AGI-CITE$ NIP + ALLOT
+_AGI-WORK$ _AGI-TEXT SWAP MOVE
+_AGI-CITE$ _AGI-TEXT _AGI-WORK$ NIP + SWAP MOVE
+
+: AGENT-INSTRUCTIONS$  ( -- addr len )
+    _AGI-TEXT _AGI-WORK$ NIP _AGI-CITE$ NIP + ;

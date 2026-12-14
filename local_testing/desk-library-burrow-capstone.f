@@ -383,12 +383,13 @@ VARIABLE _C5-FIELD-EXPECTED-REF
 
 : _C5-READ-RESULT?  ( value -- flag )
     DUP CV-TYPE@ CV-T-MAP <> IF DROP 0 EXIT THEN
-    DUP CV-LEN@ 9 <> IF DROP 0 EXIT THEN
+    DUP CV-LEN@ 10 <> IF DROP 0 EXIT THEN
     DUP _C5-SCOPE-RESULT? 0= IF DROP 0 EXIT THEN
     _C5-FIELD-MAP !
     _C4-DOCUMENT-REF S" resource" _C5-FIELD-MAP @
         _C5-RESOURCE-FIELD=
     1 S" domain_revision" _C5-FIELD-MAP @ _C5-INT-FIELD= AND
+    S" N" S" title" _C5-FIELD-MAP @ _C5-STRING-FIELD= AND
     S" text/plain" S" media_type" _C5-FIELD-MAP @
         _C5-STRING-FIELD= AND
     2 S" content_bytes" _C5-FIELD-MAP @ _C5-INT-FIELD= AND

@@ -823,8 +823,6 @@ VARIABLE _CFFS-SCHEMA
 VARIABLE _CFQ-SCHEMA
 VARIABLE _CFQ-ENTRY
 VARIABLE _CFQ-FACET
-VARIABLE _CFQ-NEW
-VARIABLE _CFQ-N
 
 \ Whether field FIELD of the input schema is one the entry's scope fills.
 : _CFQ-FILLED?  ( field -- flag )
@@ -845,25 +843,8 @@ VARIABLE _CFQ-N
         CS-SIZE ALLOCATE IF DROP 0 EXIT THEN
         DUP CS-INIT CV-T-NULL OVER CS-ALLOW! EXIT
     THEN
-    0 _CFQ-N !
-    _CFQ-SCHEMA @ CS.FIELD-N @ 0 ?DO
-        _CFQ-SCHEMA @ CS.FIELDS @ I CS-FIELD-SIZE * + _CFQ-FILLED? 0= IF 1 _CFQ-N +! THEN
-    LOOP
-    _CFQ-N @ _CFQ-SCHEMA @ CS.FIELD-N @ = IF 0 EXIT THEN
-    CS-SIZE _CFQ-N @ CS-FIELD-SIZE * + ALLOCATE IF DROP 0 EXIT THEN
-    DUP _CFQ-NEW ! _CFQ-SCHEMA @ SWAP CS-SIZE MOVE
-    _CFQ-NEW @ CS-SIZE + _CFQ-NEW @ CS.FIELDS !
-    _CFQ-N @ _CFQ-NEW @ CS.FIELD-N !
-    0 _CFQ-N !
-    _CFQ-SCHEMA @ CS.FIELD-N @ 0 ?DO
-        _CFQ-SCHEMA @ CS.FIELDS @ I CS-FIELD-SIZE * + DUP _CFQ-FILLED? IF
-            DROP
-        ELSE
-            _CFQ-NEW @ CS.FIELDS @ _CFQ-N @ CS-FIELD-SIZE * + CS-FIELD-SIZE MOVE
-            1 _CFQ-N +!
-        THEN
-    LOOP
-    _CFQ-NEW @ ;
+    \ Its fields less the ones the scope fills (schema.f).
+    _CFQ-SCHEMA @ ['] _CFQ-FILLED? CS-WITHOUT ;
 
 VARIABLE _CFF-ARGS
 VARIABLE _CFF-SCHEMA

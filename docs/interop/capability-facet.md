@@ -130,8 +130,9 @@ arguments, a map; an input that is not a map is one operand, under the key
   refused them, and the caller checks the arguments whole, as it checks any.
 - `CFENTRY-SCOPE-SCHEMA ( schema entry facet -- schema' | 0 )` gives the
   schema a call's arguments are read with once the scope fills those
-  operands: a copy of the input schema without the fields it fills, which
-  the caller frees, a schema that takes no arguments for an input that is
+  operands: a copy of the input schema without the fields it fills
+  (`CS-WITHOUT` in `interop/schema.f`, which the Agent's gateway also uses
+  to show a tool without its lineage), which the caller frees, a schema that takes no arguments for an input that is
   not a map and is filled whole, or 0 for the input schema itself when the
   scope fills none of it or memory refused the copy.
 

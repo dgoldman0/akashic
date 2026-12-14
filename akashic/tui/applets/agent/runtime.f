@@ -9,6 +9,7 @@ REQUIRE provider-choice.f
 REQUIRE conversation.f
 REQUIRE conversation-store.f
 REQUIRE tool-gateway.f
+REQUIRE citations.f
 REQUIRE ../../../interop/access-profile.f
 REQUIRE ../../../utils/fmt.f
 
@@ -75,7 +76,11 @@ _AR-RUN-PRIOR 8 + CONSTANT _AR-STOP-CAUSE
 _AR-STOP-CAUSE 8 + CONSTANT _AR-HOLD
 _AR-HOLD 8 + CONSTANT _AR-RUN-REFERENCE-A
 _AR-RUN-REFERENCE-A 8 + CONSTANT _AR-RUN-REFERENCE-U
-_AR-RUN-REFERENCE-U 8 + CONSTANT AGENT-RUNTIME-SIZE
+\ The run's sources (citations.f), and the value a source's result goes
+\ to the model in while its call completes.
+_AR-RUN-REFERENCE-U 8 + CONSTANT _AR-CITATIONS
+_AR-CITATIONS 8 + CONSTANT _AR-CITE-VALUE
+_AR-CITE-VALUE CV-SIZE + CONSTANT AGENT-RUNTIME-SIZE
 
 : ARUNTIME.PROVIDER       ( runtime -- a ) _AR-PROVIDER + ;
 : ARUNTIME.EVENTS         ( runtime -- a ) _AR-EVENTS + ;
@@ -118,6 +123,11 @@ _AR-RUN-REFERENCE-U 8 + CONSTANT AGENT-RUNTIME-SIZE
 : ARUNTIME.LAST-DISCLOSURE-BYTES ( runtime -- a ) _AR-LAST-DISCLOSURE-BYTES + ;
 : ARUNTIME.LAST-REMOTE-MS ( runtime -- a ) _AR-LAST-REMOTE-MS + ;
 : ARUNTIME.LAST-REMOTE-RUN ( runtime -- a ) _AR-LAST-REMOTE-RUN + ;
+: ARUNTIME.CITATIONS     ( runtime -- a ) _AR-CITATIONS + ;
+: ARUNTIME.CITE-VALUE    ( runtime -- value ) _AR-CITE-VALUE + ;
+
+\ The ledger of the sources the current or last run read (citations.f).
+: ARUNTIME-CITATIONS  ( runtime -- ledger ) ARUNTIME.CITATIONS @ ;
 
 \ The conversation the active run writes into: the run's own when it has
 \ one, otherwise the chat conversation.  Messages, model context, events
@@ -312,6 +322,7 @@ VARIABLE _ARN-PROVIDER
 VARIABLE _ARN-EVENTS
 VARIABLE _ARN-CONV
 VARIABLE _ARN-DISCLOSURE
+VARIABLE _ARN-CITATIONS
 
 VARIABLE _ARPC-R
 VARIABLE _ARPC-SETTINGS
@@ -358,13 +369,15 @@ VARIABLE _ARPC-STATUS
 : _ARUNTIME-NEW-CLEANUP  ( -- )
     _ARN-CONV @ ?DUP IF ACONV-FREE THEN
     _ARN-DISCLOSURE @ ?DUP IF ACTX-FREE THEN
+    _ARN-CITATIONS @ ?DUP IF ACITE-FREE THEN
     _ARN-EVENTS @ ?DUP IF AEQ-FREE THEN
     _ARN-RUNTIME @ ?DUP IF FREE THEN
-    0 _ARN-CONV ! 0 _ARN-DISCLOSURE ! 0 _ARN-EVENTS ! 0 _ARN-RUNTIME ! ;
+    0 _ARN-CONV ! 0 _ARN-DISCLOSURE ! 0 _ARN-CITATIONS !
+    0 _ARN-EVENTS ! 0 _ARN-RUNTIME ! ;
 
 : ARUNTIME-NEW  ( provider -- runtime ior )
     _ARN-PROVIDER ! 0 _ARN-RUNTIME ! 0 _ARN-EVENTS ! 0 _ARN-CONV !
-    0 _ARN-DISCLOSURE !
+    0 _ARN-DISCLOSURE ! 0 _ARN-CITATIONS !
     AGENT-RUNTIME-SIZE ALLOCATE DUP IF SWAP DROP 0 SWAP EXIT THEN
     DROP DUP _ARN-RUNTIME ! AGENT-RUNTIME-SIZE 0 FILL
     AEQ-NEW DUP IF 2DROP _ARUNTIME-NEW-CLEANUP 0 1 EXIT THEN
@@ -373,10 +386,13 @@ VARIABLE _ARPC-STATUS
     DROP _ARN-CONV !
     ACTX-NEW DUP IF 2DROP _ARUNTIME-NEW-CLEANUP 0 1 EXIT THEN
     DROP _ARN-DISCLOSURE !
+    ACITE-NEW DUP IF 2DROP _ARUNTIME-NEW-CLEANUP 0 1 EXIT THEN
+    DROP _ARN-CITATIONS !
     _ARN-PROVIDER @ _ARN-RUNTIME @ ARUNTIME.PROVIDER !
     _ARN-EVENTS @ _ARN-RUNTIME @ ARUNTIME.EVENTS !
     _ARN-CONV @ _ARN-RUNTIME @ ARUNTIME.CONVERSATION !
     _ARN-DISCLOSURE @ _ARN-RUNTIME @ ARUNTIME.DISCLOSURE-CONTEXT !
+    _ARN-CITATIONS @ _ARN-RUNTIME @ ARUNTIME.CITATIONS !
     1 _ARN-RUNTIME @ ARUNTIME.NEXT-RUN !
     1 _ARN-RUNTIME @ ARUNTIME.REVISION !
     ARUN-S-OFFLINE _ARN-RUNTIME @ ARUNTIME.STATUS !
@@ -692,6 +708,8 @@ VARIABLE _ARHB-TABLE
 \ assistant's streaming reply, and the turn the provider starts.  A start
 \ that fails ends the run's authority, and the conversation says so.
 : _ARUNTIME-START-RUN  ( -- ior )
+    \ A run's sources are its own: the last run's go.
+    _ARS-R @ ARUNTIME.CITATIONS @ ACITE-CLEAR
     AROLE-USER AMSG-S-COMPLETE _ARS-RUN @ _ARS-A @ _ARS-U @
     _ARS-R @ ARUNTIME-RUN-CONV ACONV-APPEND
     DUP IF
@@ -965,7 +983,7 @@ VARIABLE _ARTR-CU
     _ARTR-R @ ARUNTIME.EVENTS @ _ARTR-R @ ARUNTIME.PROVIDER @
     APROV-TOOL-RESULT ;
 
-: _AR-START-TOOL  ( event runtime -- status )
+: _AR-CALL-TOOL  ( event runtime -- status )
     _ART-R ! _ART-E !
     _ART-R @ ARUNTIME.TOOL-GATEWAY @ 0= IF
         CBUS-S-NO-HANDLER EXIT
@@ -979,6 +997,75 @@ VARIABLE _ARTR-CU
         2DROP _ART-R @ ARUNTIME.TOOL-GATEWAY @ ATOOLG-CALL EXIT
     THEN
     _ART-R @ ARUNTIME.TOOL-GATEWAY @ ATOOLG-CALL-WITH-ID ;
+
+VARIABLE _ARCF-R
+
+\ Says in the run's transcript why the gateway refused a call for the
+\ run's citations (citations.f), when it did: the content cited
+\ something the run did not read.
+: _AR-CITATION-REFUSAL  ( runtime -- )
+    DUP _ARCF-R ! ARUNTIME.CITATIONS @ ACITE-REFUSAL$ DUP 0= IF 2DROP EXIT THEN
+    >R >R AROLE-SYSTEM AMSG-S-ERROR _ARCF-R @ ARUNTIME.ACTIVE-RUN @ R> R>
+    _ARCF-R @ ARUNTIME-RUN-CONV ACONV-APPEND 2DROP ;
+
+\ Makes the tool call EVENT asks for, through the runtime's gateway, which
+\ the runtime lends its ledger of sources for the call's lineage.
+: _AR-START-TOOL  ( event runtime -- status )
+    DUP ARUNTIME.CITATIONS @ DUP ACITE-REFUSAL-CLEAR
+    OVER ARUNTIME.TOOL-GATEWAY @ ?DUP IF ATOOLG-CITATIONS! ELSE DROP THEN
+    DUP >R _AR-CALL-TOOL
+    DUP IF R@ _AR-CITATION-REFUSAL THEN
+    R> DROP ;
+
+VARIABLE _ARCR-R
+VARIABLE _ARCR-Q          \ the request that completed
+VARIABLE _ARCR-N
+
+\ The value a completed call delivers to the model and the run's context:
+\ its result, or for a source (citations.f) {"source":N,"result":...},
+\ held in ARUNTIME.CITE-VALUE, borrowing the result, until the runtime
+\ frees it once delivered.  The wrapper's bytes count against the run's
+\ disclosure; without room for them, or memory for the source, the result
+\ goes as it is, and is no source.
+: _AR-CITE-RESULT  ( request status runtime -- value )
+    _ARCR-R ! SWAP _ARCR-Q !
+    CBUS-RESULT-BEARING? 0= IF _ARCR-Q @ CBR.RESULT EXIT THEN
+    _ARCR-Q @ CBR.RESULT _ARCR-Q @ CBR.CAP @ ACITE-READ? 0= IF
+        _ARCR-Q @ CBR.RESULT EXIT
+    THEN
+    _ARCR-R @ ARUNTIME.CITATIONS @ ACITE-N 1+ _ARCR-N !
+    _ARCR-N @ _ARCR-Q @ CBR.RESULT _ARCR-R @ ARUNTIME.CITE-VALUE ACITE-WRAP IF
+        _ARCR-Q @ CBR.RESULT EXIT
+    THEN
+    _ARCR-Q @ CBR.RESULT _ARCR-R @ ARUNTIME.CITATIONS @ ACITE-RECORD 0= IF
+        _ARCR-R @ ARUNTIME.CITE-VALUE CV-FREE _ARCR-Q @ CBR.RESULT EXIT
+    THEN
+    _ARCR-R @ ARUNTIME.MANDATE-RUN @ ?DUP IF
+        _ARCR-N @ ACITE-WRAP-BYTES SWAP MRUN-DISCLOSE-BYTES IF
+            _ARCR-R @ ARUNTIME.CITATIONS @ ACITE-DROP-LAST
+            _ARCR-R @ ARUNTIME.CITE-VALUE CV-FREE _ARCR-Q @ CBR.RESULT EXIT
+        THEN
+    THEN
+    _ARCR-R @ ARUNTIME.CITE-VALUE ;
+
+VARIABLE _ARSC-R
+VARIABLE _ARSC-A
+VARIABLE _ARSC-U
+
+\ After a reply, the SOURCES card: what its citations name, from the
+\ run's sources (ACITE-CARD), as a system message flagged
+\ AMSG-F-CITATIONS.  None for a reply that cites nothing.  0, or nonzero
+\ when memory could not hold the card.
+: _AR-SOURCES+  ( runtime -- ior )
+    DUP _ARSC-R ! ARUNTIME.ASSISTANT-MSG @ AMSG-TEXT
+    _ARSC-R @ ARUNTIME.CITATIONS @ ACITE-CARD ?DUP IF NIP NIP EXIT THEN
+    DUP 0= IF 2DROP 0 EXIT THEN
+    _ARSC-U ! _ARSC-A !
+    AROLE-SYSTEM AMSG-S-COMPLETE _ARSC-R @ ARUNTIME.ACTIVE-RUN @
+    _ARSC-A @ _ARSC-U @ _ARSC-R @ ARUNTIME-RUN-CONV ACONV-APPEND
+    _ARSC-A @ FREE
+    ?DUP IF NIP EXIT THEN
+    AMSG-F-CITATIONS SWAP AMSG.FLAGS ! 0 ;
 
 VARIABLE _ARMR-E
 VARIABLE _ARMR-R
@@ -1181,6 +1268,8 @@ VARIABLE _ARFR-RUN
                     AMSG-S-COMPLETE OVER AMSG.STATE !
                     _ARH-R @ _AR-CONTEXT-ASSISTANT IF
                         _ARH-R @ _AR-FAIL-RUN
+                    ELSE
+                        _ARH-R @ _AR-SOURCES+ IF _ARH-R @ _AR-FAIL-RUN THEN
                     THEN
                 THEN
                 DROP
@@ -1444,8 +1533,10 @@ VARIABLE _ARG-STATUS
     THEN
     _ARG-G @ ATOOLG.CALL DCALL.RUN-ID @
     _ARG-G @ ATOOLG.CALL DCALL.NAME DUP CV-DATA@ SWAP CV-LEN@
-    _ARG-REQ @ CBR.RESULT _ARG-STATUS @ _ARG-R @
+    _ARG-REQ @ _ARG-STATUS @ _ARG-R @ _AR-CITE-RESULT _ARG-STATUS @ _ARG-R @
     _AR-PROVIDER-TOOL-RESULT
+    \ A source's wrapper borrowed the result, which the call keeps.
+    _ARG-R @ ARUNTIME.CITE-VALUE CV-FREE
     DUP IF
         _ARG-R @ ARUNTIME.ACTIVE-RUN @
         _ARG-R @ ARUNTIME.EVENTS @ _ARG-R @ ARUNTIME.PROVIDER @
@@ -1696,6 +1787,8 @@ VARIABLE _ARQ-G
     R@ ARUNTIME.EVENTS @ R@ ARUNTIME.PROVIDER @ APROV-DISCONNECT
     R@ ARUNTIME.EVENT-SCRATCH AEV-FREE
     R@ ARUNTIME.DISCLOSURE-CONTEXT @ ?DUP IF ACTX-FREE THEN
+    R@ ARUNTIME.CITE-VALUE CV-FREE
+    R@ ARUNTIME.CITATIONS @ ACITE-FREE
     R@ ARUNTIME.RUN-CONV @ ?DUP IF ACONV-FREE THEN
     R@ ARUNTIME.CONVERSATION @ ACONV-FREE
     R@ ARUNTIME.EVENTS @ AEQ-FREE
@@ -1940,6 +2033,7 @@ VARIABLE _ARR-FORCED-DENY
     DUP ARUNTIME.STATUS @ DUP ARUN-S-RUNNING =
     SWAP ARUN-S-APPROVAL = OR IF DROP 1 EXIT THEN
     DUP ARUNTIME.CONVERSATION @ ACONV-CLEAR
+    DUP ARUNTIME.CITATIONS @ ACITE-CLEAR
     DUP _ARUNTIME-MANDATE-END DROP
     DUP ARUNTIME.TOOL-GATEWAY @ ?DUP IF ATOOLG.CALL DCALL-CLEAR DROP THEN
     DUP ARUNTIME.DISCLOSURE-CONTEXT @ ?DUP IF ACTX-CLEAR THEN

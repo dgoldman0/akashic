@@ -12,7 +12,12 @@
 \  library.document.create may name the collection the document goes
 \  into, which it joins in the same call, and the exact versions of
 \  Library documents it derives from, its lineage, which Library checks
-\  and records as the document's derived-from facts.
+\  and records as the document's derived-from facts; it carries
+\  CAP-F-LINEAGE.  library.document.query and library.document.read see
+\  every active text member of a collection, managed documents and
+\  captures alike, and a read answers the exact version it read, its
+\  title and its text in the form interop/exact-version.f defines; it
+\  carries CAP-F-EXACT-READ, so an Agent's run can cite it.
 \  library.collection.open is Library's resource.open: it declares the
 \  owner org.akashic.library and the kind collection (intent.f), and
 \  shows the collection a qualified locator names in the lens; the
@@ -28,6 +33,7 @@ REQUIRE ../../../interop/intent.f
 REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../../interop/request-bus.f
 REQUIRE ../../../interop/schema-common.f
+REQUIRE ../../../interop/exact-version.f
 REQUIRE ../../../interop/profiles/library-read-v1.f
 
 \ =====================================================================
@@ -35,7 +41,7 @@ REQUIRE ../../../interop/profiles/library-read-v1.f
 \ =====================================================================
 \ These are the complete public capability maps, not the narrower peer-body
 \ projections used by a fixed-scope Rabbit profile.  Semantic maxima use the
-\ handler's canonical R0, lowercase H64, and managed-media invariants;
+\ handler's canonical R0, lowercase H64, and text-media invariants;
 \ schema-wide maxima include the worst JSON escaping admitted by each coarse
 \ text/resource shape.  Rabbit results use the schema-wide plain maxima.
 
@@ -85,7 +91,7 @@ CREATE _LCAP-COLLECTION-CREATE-OUT-FIELDS 4 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-QUERY-IN-FIELDS 5 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-QUERY-OUT-FIELDS 5 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-READ-IN-FIELDS 5 CS-FIELD-SIZE * ALLOT
-CREATE _LCAP-READ-OUT-FIELDS 9 CS-FIELD-SIZE * ALLOT
+CREATE _LCAP-READ-OUT-FIELDS 10 CS-FIELD-SIZE * ALLOT
 
 6 CONSTANT LIBRARY-APPLET-CAPABILITY-COUNT
 CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
@@ -233,15 +239,16 @@ CREATE _LIBRARY-APPLET-INTENTS-RAW CINT-DESC-SIZE 7 + ALLOT
     S" collection" _LCAP-R0-SCHEMA
         _LCAP-DOCUMENT-CREATE-IN-FIELDS CS-FIELD-SIZE 4 * +
         _LCAP-OPTIONAL!
-    S" resource" _LCAP-R0-SCHEMA _LCAP-LINEAGE-FIELDS _LCAP-REQUIRED!
-    S" domain_revision" _LCAP-REVISION-SCHEMA
+    \ The lineage: exact versions, in the form exact-version.f defines.
+    XVER-RESOURCE$ _LCAP-R0-SCHEMA _LCAP-LINEAGE-FIELDS _LCAP-REQUIRED!
+    XVER-REVISION$ _LCAP-REVISION-SCHEMA
         _LCAP-LINEAGE-FIELDS CS-FIELD-SIZE + _LCAP-REQUIRED!
-    S" content_digest" _LCAP-H64-SCHEMA
+    XVER-DIGEST$ _LCAP-H64-SCHEMA
         _LCAP-LINEAGE-FIELDS CS-FIELD-SIZE 2 * + _LCAP-REQUIRED!
     _LCAP-LINEAGE-FIELDS 3 _LCAP-LINEAGE-ITEM-SCHEMA _LCAP-MAP-SCHEMA!
     _LCAP-LINEAGE-ITEM-SCHEMA CV-MAX-CONTAINER-LEN
         _LCAP-LINEAGE-SCHEMA _LCAP-LIST-SCHEMA!
-    S" lineage" _LCAP-LINEAGE-SCHEMA
+    XVER-LINEAGE$ _LCAP-LINEAGE-SCHEMA
         _LCAP-DOCUMENT-CREATE-IN-FIELDS CS-FIELD-SIZE 5 * +
         _LCAP-OPTIONAL!
     _LCAP-DOCUMENT-CREATE-IN-FIELDS 6
@@ -341,19 +348,23 @@ CREATE _LIBRARY-APPLET-INTENTS-RAW CINT-DESC-SIZE 7 + ALLOT
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE + _LCAP-REQUIRED!
     S" request_digest" _LCAP-H64-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 2 * + _LCAP-REQUIRED!
-    S" resource" _LCAP-R0-SCHEMA
+    \ The version read, its title and its text, in the form
+    \ exact-version.f defines.
+    XVER-RESOURCE$ _LCAP-R0-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 3 * + _LCAP-REQUIRED!
-    S" domain_revision" _LCAP-REVISION-SCHEMA
+    XVER-REVISION$ _LCAP-REVISION-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 4 * + _LCAP-REQUIRED!
-    S" media_type" _LCAP-MEDIA-SCHEMA
+    XVER-TITLE$ _LCAP-TITLE128-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 5 * + _LCAP-REQUIRED!
-    S" content_bytes" _LCAP-CONTENT-BYTES-SCHEMA
+    S" media_type" _LCAP-MEDIA-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 6 * + _LCAP-REQUIRED!
-    S" content_digest" _LCAP-H64-SCHEMA
+    S" content_bytes" _LCAP-CONTENT-BYTES-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 7 * + _LCAP-REQUIRED!
-    S" content" _LCAP-READ-CONTENT-SCHEMA
+    XVER-DIGEST$ _LCAP-H64-SCHEMA
         _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 8 * + _LCAP-REQUIRED!
-    _LCAP-READ-OUT-FIELDS 9 _LCAP-READ-OUT-SCHEMA _LCAP-MAP-SCHEMA!
+    XVER-CONTENT$ _LCAP-READ-CONTENT-SCHEMA
+        _LCAP-READ-OUT-FIELDS CS-FIELD-SIZE 9 * + _LCAP-REQUIRED!
+    _LCAP-READ-OUT-FIELDS 10 _LCAP-READ-OUT-SCHEMA _LCAP-MAP-SCHEMA!
 
     _LCAP-STATUS-OUT-SCHEMA _LCAP-SCHEMA-ASSERT
     _LCAP-DOCUMENT-CREATE-IN-SCHEMA _LCAP-SCHEMA-ASSERT
@@ -409,7 +420,8 @@ DEFER _LCAP-COLLECTION-OPEN-HANDLER
         LIBRARY-CAP-DOCUMENT-CREATE CAP.OUT-SCHEMA !
     CAP-E-MUTATE CAP-E-PERSIST OR
         LIBRARY-CAP-DOCUMENT-CREATE CAP.EFFECTS !
-    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+    \ Its lineage names the exact versions its content derives from.
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-LINEAGE OR
         LIBRARY-CAP-DOCUMENT-CREATE CAP.FLAGS !
     \ The receipt of a create into a collection, with the collection's
     \ revision and request seal.
@@ -436,7 +448,7 @@ DEFER _LCAP-COLLECTION-OPEN-HANDLER
 
     LIBRARY-CAP-DOCUMENT-QUERY CAP-DESC-INIT
     S" library.document.query" S" Query collection documents"
-    S" Read one exact collection-scoped managed-document page"
+    S" Read one exact collection-scoped page of the collection's documents and captures"
         LIBRARY-CAP-DOCUMENT-QUERY _LCAP-CAP-TEXT!
     CAP-K-RESOURCE LIBRARY-CAP-DOCUMENT-QUERY CAP.KIND !
     _LCAP-QUERY-IN-SCHEMA LIBRARY-CAP-DOCUMENT-QUERY CAP.IN-SCHEMA !
@@ -451,13 +463,14 @@ DEFER _LCAP-COLLECTION-OPEN-HANDLER
 
     LIBRARY-CAP-DOCUMENT-READ CAP-DESC-INIT
     S" library.document.read" S" Read collection document"
-    S" Read one exact managed-text member and its bounded content"
+    S" Read one exact text member, a document or a capture, with its title and bounded content"
         LIBRARY-CAP-DOCUMENT-READ _LCAP-CAP-TEXT!
     CAP-K-RESOURCE LIBRARY-CAP-DOCUMENT-READ CAP.KIND !
     _LCAP-READ-IN-SCHEMA LIBRARY-CAP-DOCUMENT-READ CAP.IN-SCHEMA !
     _LCAP-READ-OUT-SCHEMA LIBRARY-CAP-DOCUMENT-READ CAP.OUT-SCHEMA !
     CAP-E-OBSERVE LIBRARY-CAP-DOCUMENT-READ CAP.EFFECTS !
-    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+    \ It answers the exact version it read, with that version's text.
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR CAP-F-EXACT-READ OR
         LIBRARY-CAP-DOCUMENT-READ CAP.FLAGS !
     CAP-RESULT-ANY LIBRARY-CAP-DOCUMENT-READ CAP.MAX-RESULT !
     ['] _LCAP-DOCUMENT-READ-HANDLER
@@ -748,10 +761,9 @@ VARIABLE _LCAP-LENS?          \ whether the lens answers
         0 0
     THEN ;
 
-: _LCAP-MANAGED-MEDIA$  ( media -- a u flag )
-    DUP LIB-MEDIA-TEXT-PLAIN =
-    OVER LIB-MEDIA-TEXT-MARKDOWN = OR 0= IF DROP 0 0 0 EXIT THEN
-    LIB-MEDIA$ ;
+\ A member's text media type, as a query row and a read give it: plain
+\ text or Markdown for a managed document, or CSV too for a capture.
+: _LCAP-TEXT-MEDIA$  ( media -- a u flag ) LIB-MEDIA$ ;
 
 : _LCAP-DERIVE-ID  ( domain-a domain-u invocation destination -- )
     >R >R
@@ -1443,7 +1455,7 @@ IS _LCAP-COLLECTION-CREATE-HANDLER
         _LCAP-WORK LCAPW.ARGS @ LIBQS-TITLE$ ROT _LCAP-STRING!
     S" media_type" 3 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
         _LCAP-WORK LCAPW.CHILD !
-    _LCAP-WORK LCAPW.ARGS @ LIBQS.MEDIA @ _LCAP-MANAGED-MEDIA$
+    _LCAP-WORK LCAPW.ARGS @ LIBQS.MEDIA @ _LCAP-TEXT-MEDIA$
     0= IF
         2DROP CBUILD-S-VALUE _LCAP-BUILD-FAIL!
     ELSE
@@ -1475,9 +1487,10 @@ IS _LCAP-COLLECTION-CREATE-HANDLER
         LIBRARY-CORPUS-QUERY-REQUEST-INIT
     LIBRARY-CORPUS-LIFECYCLE-ACTIVE
         _LCAP-WORK LCAPW.CORPUS-QUERY LIBCQR.LIFECYCLE-MASK !
-    LIBRARY-CORPUS-KIND-MANAGED
+    \ Every text member: managed documents and captures, of any text media.
+    LIBRARY-CORPUS-KIND-ALL
         _LCAP-WORK LCAPW.CORPUS-QUERY LIBCQR.KIND-MASK !
-    LIBRARY-CORPUS-MEDIA-PLAIN LIBRARY-CORPUS-MEDIA-MARKDOWN OR
+    LIBRARY-CORPUS-MEDIA-ALL
         _LCAP-WORK LCAPW.CORPUS-QUERY LIBCQR.MEDIA-MASK !
     _LCAP-WORK LCAPW.SCOPED-QUERY LSSQR.SCOPE LSECS.COLLECTION
         _LCAP-WORK LCAPW.CORPUS-QUERY LIBCQR.COLLECTION RID-COPY
@@ -1621,13 +1634,14 @@ IS _LCAP-DOCUMENT-QUERY-HANDLER
     DUP _LCAP-WORK LCAPW.READ-DESCRIPTOR
         LIBPA-CONTENT-SIZE@ <> IF DROP 0 EXIT THEN
     _LCAP-WORK LCAPW.CONTENT SWAP UTF8-VALID? 0= IF 0 EXIT THEN
-    _LCAP-WORK LCAPW.READ-ENTRY LIBE.KIND @
-        LIB-KIND-MANAGED-DOCUMENT <> IF 0 EXIT THEN
+    \ A managed document or a capture, active, of a text media type.
+    _LCAP-WORK LCAPW.READ-ENTRY LIBE.KIND @ DUP
+        LIB-KIND-MANAGED-DOCUMENT =
+    SWAP LIB-KIND-CAPTURE = OR 0= IF 0 EXIT THEN
     _LCAP-WORK LCAPW.READ-ENTRY LIBE.LIFECYCLE @
         LIB-LIFECYCLE-ACTIVE <> IF 0 EXIT THEN
-    _LCAP-WORK LCAPW.READ-ENTRY LIBE.MEDIA @ DUP
-        LIB-MEDIA-TEXT-PLAIN =
-    SWAP LIB-MEDIA-TEXT-MARKDOWN = OR 0= IF 0 EXIT THEN
+    _LCAP-WORK LCAPW.READ-ENTRY LIBE.MEDIA @ _LCAP-TEXT-MEDIA$ NIP NIP
+        0= IF 0 EXIT THEN
     _LCAP-WORK LCAPW.READ-ENTRY LIBE.CONTENT-DIGEST
     _LCAP-WORK LCAPW.READ-DESCRIPTOR LIBPA-CONTENT-DIGEST@
         SHA3-256-COMPARE ;
@@ -1636,7 +1650,7 @@ IS _LCAP-DOCUMENT-QUERY-HANDLER
     _LCAP-READ-OUTPUT-VALID? 0= IF
         CBUILD-S-VALUE _LCAP-CONSTRUCTION-FAIL EXIT
     THEN
-    9 _LCAP-RESULT-BEGIN DUP 0= IF
+    10 _LCAP-RESULT-BEGIN DUP 0= IF
         DROP CBUILD-S-NOMEM _LCAP-CONSTRUCTION-FAIL EXIT
     THEN DROP
     S" collection" 0 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
@@ -1650,27 +1664,30 @@ IS _LCAP-DOCUMENT-QUERY-HANDLER
         _LCAP-WORK LCAPW.SCOPED-READ LSSRR.SCOPE
             LSECS.REQUEST-SEAL
         SWAP _LCAP-WORK LCAPW.HEX0 _LCAP-DIGEST-STRING!
-    S" resource" 3 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+    XVER-RESOURCE$ 3 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
         _LCAP-WORK LCAPW.READ-ENTRY LIBE.ID SWAP
         _LCAP-RID-RESOURCE!
-    S" domain_revision" 4 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+    XVER-REVISION$ 4 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
         _LCAP-WORK LCAPW.READ-ENTRY LIBE.DOMAIN-REVISION @
         SWAP _LCAP-INT!
-    S" media_type" 5 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+    XVER-TITLE$ 5 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.READ-ENTRY LIBE.TITLE
+        _LCAP-WORK LCAPW.READ-ENTRY LIBE.TITLE-U @ ROT _LCAP-STRING!
+    S" media_type" 6 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
         _LCAP-WORK LCAPW.CHILD !
-    _LCAP-WORK LCAPW.READ-ENTRY LIBE.MEDIA @ _LCAP-MANAGED-MEDIA$
+    _LCAP-WORK LCAPW.READ-ENTRY LIBE.MEDIA @ _LCAP-TEXT-MEDIA$
     0= IF
         2DROP CBUILD-S-VALUE _LCAP-BUILD-FAIL!
     ELSE
         _LCAP-WORK LCAPW.CHILD @ _LCAP-STRING!
     THEN
-    S" content_bytes" 6 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+    S" content_bytes" 7 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
         _LCAP-WORK LCAPW.SCOPED-READ LSSRR.CONTENT-U @
         SWAP _LCAP-INT!
-    S" content_digest" 7 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+    XVER-DIGEST$ 8 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
         _LCAP-WORK LCAPW.READ-DESCRIPTOR LIBPA-CONTENT-DIGEST@
         SWAP _LCAP-WORK LCAPW.HEX0 _LCAP-DIGEST-STRING!
-    S" content" 8 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+    XVER-CONTENT$ 9 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
         _LCAP-WORK LCAPW.CONTENT
         _LCAP-WORK LCAPW.SCOPED-READ LSSRR.CONTENT-U @
         ROT _LCAP-STRING!

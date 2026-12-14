@@ -17,6 +17,12 @@
 \  description naming the bindings it lies within (ATOOLG-CAP-SCHEMA,
 \  ATOOLG-CAP-DESC), and a call gets those operands filled before its
 \  arguments are sealed and checked.
+\
+\  A tool whose capability carries CAP-F-LINEAGE is shown without its
+\  lineage, and its description says how the run fills it: from the
+\  citations its content makes of the run's sources (citations.f), the
+\  ledger the runtime lends with ATOOLG-CITATIONS!.  A call whose content
+\  cites anything the run did not read is refused before it is sealed.
 \ =====================================================================
 
 PROVIDED akashic-agent-tool-gateway
@@ -25,7 +31,9 @@ REQUIRE ../../../runtime/registry.f
 REQUIRE ../../../interop/capability.f
 REQUIRE ../../../interop/codecs/json-value.f
 REQUIRE ../../../interop/delegated-call.f
+REQUIRE ../../../interop/exact-version.f
 REQUIRE ../../../concurrency/guard.f
+REQUIRE citations.f
 
 \ The gateway begins with its call, DCALL-SIZE bytes.
   0 CONSTANT _ATG-CALL
@@ -36,7 +44,10 @@ _ATG-CATALOG-N 8 + CONSTANT _ATG-REGISTRY-N
 _ATG-REGISTRY-N 8 + CONSTANT _ATG-CATALOG       \ the catalog's entries, or 0
 _ATG-CATALOG 8 + CONSTANT _ATG-CATALOG-CAP      \ how many the table has room for
 _ATG-CATALOG-CAP 8 + CONSTANT _ATG-INVOCATION   \ the next call's id
-_ATG-INVOCATION RID-SIZE + CONSTANT AGENT-TOOL-GATEWAY-SIZE
+_ATG-INVOCATION RID-SIZE + CONSTANT _ATG-CITATIONS \ the run's sources, lent, or 0
+\ A call's arguments with its lineage filled, while the call is made.
+_ATG-CITATIONS 8 + CONSTANT _ATG-ARGS
+_ATG-ARGS CV-SIZE + CONSTANT AGENT-TOOL-GATEWAY-SIZE
 
 \ The catalog and the module scratch used to change it share the guard of
 \ the gateway's call, DCALL-GUARD, which completion takes from inside the
@@ -48,6 +59,12 @@ _ATG-INVOCATION RID-SIZE + CONSTANT AGENT-TOOL-GATEWAY-SIZE
 : ATOOLG.CATALOG-N ( gateway -- a ) _ATG-CATALOG-N + ;
 : ATOOLG.REGISTRY-N ( gateway -- a ) _ATG-REGISTRY-N + ;
 : ATOOLG.CATALOG   ( gateway -- a ) _ATG-CATALOG + ;
+
+\ Lends the gateway the ledger of the run's sources (citations.f), which
+\ fills a CAP-F-LINEAGE tool's lineage; 0 for none, which leaves any
+\ citation naming nothing read.  The runtime lends its own before each
+\ call it makes.
+: ATOOLG-CITATIONS!  ( ledger gateway -- ) _ATG-CITATIONS + ! ;
 
 \ The run bound to the gateway's call, or 0.
 : _ATOOLG-RUN  ( gateway -- run | 0 ) ATOOLG.CALL DCALL.MANDATE-RUN @ ;
@@ -163,16 +180,66 @@ VARIABLE _ATGQ-E
     S" ." _ATGQ-DESC+
     _ATGQ-DA @ _ATGQ-DU @ ;
 
-\ Fills catalog entry ENTRY for capability CAP, reduced by the scope of
-\ FACET-ENTRY, the gateway run's facet entry for it, or 0 without a run.
-: _ATOOLG-CATALOG-ENTRY!  ( cap facet-entry entry gateway -- )
-    _ATOOLG-RUN _ATGQ-RUN ! _ATGQ-E ! _ATGQ-ENTRY ! _ATGQ-CAP !
-    _ATGQ-E @ _ATGE-SIZE 0 FILL  _ATGQ-CAP @ _ATGQ-E @ _ATGE-CAP + !
+\ Reduces catalog entry _ATGQ-E by the scope of _ATGQ-ENTRY, the gateway
+\ run's facet entry for its capability, when the run scopes it.
+: _ATOOLG-SCOPE-REDUCE  ( -- )
     _ATGQ-RUN @ 0= _ATGQ-ENTRY @ 0= OR IF EXIT THEN
     _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE NIP 0= IF EXIT THEN
     _ATGQ-CAP @ CAP.IN-SCHEMA @ _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET
         CFENTRY-SCOPE-SCHEMA _ATGQ-E @ _ATGE-SCHEMA + !
     _ATGQ-DESC-NEW _ATGQ-E @ _ATGE-DESC-U + ! _ATGQ-E @ _ATGE-DESC-A + ! ;
+
+\ What a CAP-F-LINEAGE tool's description adds: how the run fills its
+\ lineage.
+: ATOOLG-LINEAGE-NOTE$  ( -- a u )
+    S" Its lineage is no input: the run fills it with the exact sources the content cites as [N] or [N, p. LABEL], and a citation of anything this run did not read refuses the call." ;
+
+: _ATGL-LINEAGE?  ( field -- flag )
+    DUP CSF.KEY-A @ SWAP CSF.KEY-U @ XVER-LINEAGE$ STR-STR= ;
+
+VARIABLE _ATGL-A
+VARIABLE _ATGL-U
+VARIABLE _ATGL-NEW
+
+\ Catalog entry _ATGQ-E's description: the one it shows so far, then the
+\ lineage note.
+: _ATOOLG-LINEAGE-DESC  ( -- )
+    _ATGQ-E @ _ATGE-DESC-U + @ IF
+        _ATGQ-E @ _ATGE-DESC-A + @ _ATGQ-E @ _ATGE-DESC-U + @
+    ELSE
+        _ATGQ-CAP @ DUP CAP.DESC-U @ IF DUP CAP.DESC-A @ SWAP CAP.DESC-U @ ELSE
+            DUP CAP.TITLE-A @ SWAP CAP.TITLE-U @ THEN
+    THEN _ATGL-U ! _ATGL-A !
+    _ATGL-U @ 1+ ATOOLG-LINEAGE-NOTE$ NIP + ALLOCATE IF DROP EXIT THEN _ATGL-NEW !
+    _ATGL-A @ _ATGL-NEW @ _ATGL-U @ MOVE
+    BL _ATGL-NEW @ _ATGL-U @ + C!
+    ATOOLG-LINEAGE-NOTE$ _ATGL-NEW @ _ATGL-U @ + 1+ SWAP MOVE
+    _ATGQ-E @ _ATGE-DESC-A + @ ?DUP IF FREE THEN
+    _ATGL-NEW @ _ATGQ-E @ _ATGE-DESC-A + !
+    _ATGL-U @ 1+ ATOOLG-LINEAGE-NOTE$ NIP + _ATGQ-E @ _ATGE-DESC-U + ! ;
+
+\ Shows catalog entry _ATGQ-E's capability, when it carries
+\ CAP-F-LINEAGE, without its lineage operand, and says how the run fills
+\ it.
+: _ATOOLG-LINEAGE-REDUCE  ( -- )
+    _ATGQ-CAP @ CAP.FLAGS @ CAP-F-LINEAGE AND 0= IF EXIT THEN
+    _ATGQ-E @ _ATGE-SCHEMA + @ ?DUP 0= IF _ATGQ-CAP @ CAP.IN-SCHEMA @ THEN
+    DUP 0= IF DROP EXIT THEN
+    DUP CS.TYPE-MASK @ CV-T-MAP CS-TYPE-BIT AND 0= IF DROP EXIT THEN
+    ['] _ATGL-LINEAGE? CS-WITHOUT ?DUP IF
+        _ATGQ-E @ _ATGE-SCHEMA + @ ?DUP IF FREE THEN
+        _ATGQ-E @ _ATGE-SCHEMA + !
+    THEN
+    _ATOOLG-LINEAGE-DESC ;
+
+\ Fills catalog entry ENTRY for capability CAP, reduced by the scope of
+\ FACET-ENTRY, the gateway run's facet entry for it, or 0 without a run,
+\ and for a CAP-F-LINEAGE tool by the lineage the run fills.
+: _ATOOLG-CATALOG-ENTRY!  ( cap facet-entry entry gateway -- )
+    _ATOOLG-RUN _ATGQ-RUN ! _ATGQ-E ! _ATGQ-ENTRY ! _ATGQ-CAP !
+    _ATGQ-E @ _ATGE-SIZE 0 FILL  _ATGQ-CAP @ _ATGQ-E @ _ATGE-CAP + !
+    _ATOOLG-SCOPE-REDUCE
+    _ATOOLG-LINEAGE-REDUCE ;
 
 VARIABLE _ATGA-CAP
 VARIABLE _ATGA-INST
@@ -437,6 +504,69 @@ VARIABLE _ATGT-CAP
 : _ATOOLG-TARGET-ERROR  ( status -- 0 0 0 0 0 0 status )
     >R 0 0 0 0 0 0 R> ;
 
+\ A CAP-F-LINEAGE call's arguments, with its lineage filled
+\ (exact-version.f): the gateway's own copy of them, less any lineage
+\ they carry, plus the exact versions their content cites of the run's
+\ sources, when it cites any.  It is the call's until the call is made,
+\ and goes then.
+VARIABLE _ATGF-SRC        \ the call's arguments
+VARIABLE _ATGF-DST        \ the gateway's copy
+VARIABLE _ATGF-N
+VARIABLE _ATGF-J
+CREATE _ATGF-LIST-RAW CV-SIZE 7 + ALLOT
+: _ATGF-LIST  ( -- value ) _ATGF-LIST-RAW 7 + -8 AND ;
+_ATGF-LIST CV-INIT
+
+\ The text the call's content operand holds, or 0 0.
+: _ATGF-CONTENT  ( -- a u )
+    XVER-CONTENT$ _ATGF-SRC @ CV-MAP-FIND ?DUP 0= IF 0 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP 0 0 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ ;
+
+: _ATGF-KEY$  ( entry -- a u ) CV-MAP-KEY DUP CV-DATA@ SWAP CV-LEN@ ;
+
+: _ATGF-FAIL  ( -- status )
+    _ATGF-DST @ CV-FREE _ATGF-LIST CV-FREE CBUS-S-NOMEM ;
+
+\ Fills the arguments _ATGT-ARGS names, for the call _ATGT-G makes, and
+\ points _ATGT-ARGS at the filled copy: 0, or CBUS-S-INVALID when the
+\ content cites anything the run did not read, which the ledger's
+\ refusal says, or CBUS-S-NOMEM.
+: _ATOOLG-LINEAGE-ARGS  ( -- status )
+    _ATGT-ARGS @ _ATGF-SRC !
+    _ATGT-G @ _ATG-ARGS + DUP _ATGF-DST ! DUP CV-FREE CV-INIT
+    _ATGF-SRC @ 0= IF CBUS-S-INVALID EXIT THEN
+    _ATGF-SRC @ CV-TYPE@ CV-T-MAP <> IF 0 EXIT THEN
+    _ATGF-LIST CV-FREE _ATGF-LIST CV-INIT
+    _ATGF-CONTENT _ATGF-LIST _ATGT-G @ _ATG-CITATIONS + @ ACITE-LINEAGE
+    ?DUP IF ACITE-S-UNREAD = IF CBUS-S-INVALID ELSE CBUS-S-NOMEM THEN EXIT THEN
+    0 _ATGF-N !
+    _ATGF-SRC @ CV-LEN@ 0 ?DO
+        I _ATGF-SRC @ CV-MAP-NTH _ATGF-KEY$ XVER-LINEAGE$ STR-STR= 0= IF
+            1 _ATGF-N +!
+        THEN
+    LOOP
+    _ATGF-LIST CV-LEN@ IF 1 _ATGF-N +! THEN
+    _ATGF-N @ _ATGF-DST @ CV-MAP! IF _ATGF-FAIL EXIT THEN
+    0 _ATGF-J !
+    _ATGF-SRC @ CV-LEN@ 0 ?DO
+        I _ATGF-SRC @ CV-MAP-NTH DUP _ATGF-KEY$
+        2DUP XVER-LINEAGE$ STR-STR= IF
+            2DROP DROP
+        ELSE
+            _ATGF-J @ _ATGF-DST @ CV-MAP-SLOT! IF 2DROP _ATGF-FAIL UNLOOP EXIT THEN
+            SWAP CV-MAP-VALUE SWAP CV-COPY IF _ATGF-FAIL UNLOOP EXIT THEN
+            1 _ATGF-J +!
+        THEN
+    LOOP
+    _ATGF-LIST CV-LEN@ IF
+        XVER-LINEAGE$ _ATGF-J @ _ATGF-DST @ CV-MAP-SLOT! IF DROP _ATGF-FAIL EXIT THEN
+        \ The list moves into its slot whole.
+        _ATGF-LIST SWAP CV-SIZE MOVE _ATGF-LIST CV-INIT
+    THEN
+    _ATGF-LIST CV-FREE
+    _ATGF-DST @ _ATGT-ARGS ! 0 ;
+
 \ The tool a call names and the call's invocation, as DCALL-CALL takes
 \ them, found under the gateway's guard; or a status.
 : _ATOOLG-TARGET
@@ -451,10 +581,17 @@ VARIABLE _ATGT-CAP
         CBUS-S-NO-HANDLER _ATOOLG-TARGET-ERROR EXIT
     THEN
     _ATOOLG-INVOCATION!
+    _ATGT-CAP @ CAP.FLAGS @ CAP-F-LINEAGE AND IF
+        _ATOOLG-LINEAGE-ARGS ?DUP IF _ATOOLG-TARGET-ERROR EXIT THEN
+    THEN
     _ATGT-INST @ _ATGT-CAP @ _ATGT-ARGS @ _ATGT-RUN @
     _ATGT-G @ _ATG-INVOCATION + _ATGT-G @ ATOOLG.CALL CBUS-S-OK ;
 
 ' _ATOOLG-TARGET CONSTANT _atoolg-target-xt
+
+\ Frees the arguments the gateway filled for its last call: the call has
+\ copied them.
+: _ATOOLG-ARGS-FREE  ( gateway -- ) _ATG-ARGS + CV-FREE ;
 
 \ Calls tool ID with ARGS for the runtime's run RUN-ID, naming the call by
 \ the provider's call id CALL when CALL-U is not 0, through the gateway's
@@ -465,10 +602,11 @@ VARIABLE _ATGT-CAP
     \ Request construction owns KDOS heap storage and therefore remains on
     \ the owner core just like ATOOLG-NEW.  Reject before the guarded find.
     COREID IF 2DROP 2DROP 2DROP DROP CBUS-S-INVALID EXIT THEN
+    DUP >R
     _atoolg-target-xt DCALL-GUARD WITH-GUARD ?DUP IF
-        >R 2DROP 2DROP 2DROP R> EXIT
+        >R 2DROP 2DROP 2DROP R> R> _ATOOLG-ARGS-FREE EXIT
     THEN
-    DCALL-CALL ;
+    DCALL-CALL R> _ATOOLG-ARGS-FREE ;
 
 : ATOOLG-CALL  ( id-a id-u args run-id gateway -- status )
     >R 0 0 R> ATOOLG-CALL-WITH-ID ;
@@ -479,6 +617,7 @@ VARIABLE _ATGT-CAP
 : ATOOLG-FREE  ( gateway -- )
     DUP 0= IF DROP EXIT THEN
     DUP ATOOLG.CALL DCALL-FREE
+    DUP _ATOOLG-ARGS-FREE
     DUP _ATOOLG-CATALOG-CLEAR
     DUP ATOOLG.CATALOG @ ?DUP IF FREE THEN
     FREE ;

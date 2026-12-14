@@ -137,7 +137,10 @@ escape, or ambient selected-row authority.
 A create may name the collection the document goes into, and its lineage:
 the exact versions of Library documents it derives from, each as a
 document's resource, domain revision and content digest, the fields
-library.document.read answers. Library checks that it holds each cited
+library.document.read answers, in the form
+[exact-version.md](../../../interop/exact-version.md) defines; its
+capability carries `CAP-F-LINEAGE`, so an Agent's run fills the lineage
+from the reads its content cites ([citations.md](../agent/citations.md)). Library checks that it holds each cited
 version, current or retained, records each as a derived-from fact holding
 the version's exact locator under Library's projection contract, and adds
 the document to the collection after creating it
@@ -169,9 +172,15 @@ and operation identities independently from the invocation, preserve Library's
 logical-generation and domain-revision rules, and distinguish a fresh write
 from exact no-effect replay. Query and read verify the supplied collection RID,
 current collection revision, existing request seal, and membership inside the
-Library owner before publishing a result. They are suitable for a separately
-attenuated read-only projection; they are not automatically exposed to an
-ordinary Agent facet.
+Library owner before publishing a result. They see every active text member
+of the collection, managed documents and captures alike, a PDF's text
+capture included, so a Practice's corpus of captured sources can be read:
+a capture's one content revision reads as a managed document's current
+one. A read answers the version it read with its title, and carries
+`CAP-F-EXACT-READ`: its result names an exact version and gives its text,
+which an Agent's run can cite ([citations.md](../agent/citations.md)).
+They are suitable for a separately attenuated read-only projection; they
+are not automatically exposed to an ordinary Agent facet.
 
 Each operation states the largest result it answers, in bytes of compact
 JSON (`CAP.MAX-RESULT`): 56 for status, 490 for a document create's receipt

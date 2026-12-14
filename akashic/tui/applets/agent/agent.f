@@ -536,10 +536,16 @@ VARIABLE _AGHD-N
     DUP _AGHD-N @ + _AG-HEADER-CAP > IF 2DROP EXIT THEN
     _AG-HEADER-BUF _AGHD-N @ + SWAP DUP _AGHD-N +! MOVE ;
 
+\ What a card's header calls its message: its role, or SOURCES for the
+\ card that says what a reply's citations name (citations.f).
+: _AG-MESSAGE-LABEL  ( message -- addr len )
+    DUP AMSG.FLAGS @ AMSG-F-CITATIONS AND IF DROP S" SOURCES" EXIT THEN
+    AMSG.ROLE @ _AG-ROLE-TEXT ;
+
 \ A card's header: its message's role, and its state when it has one.
 : _AG-HEADER  ( message -- addr len )
     0 _AGHD-N !
-    DUP AMSG.ROLE @ _AG-ROLE-TEXT _AGHD+
+    DUP _AG-MESSAGE-LABEL _AGHD+
     AMSG.STATE @ _AG-STATE-LABEL DUP IF
         2>R S"   " _AGHD+ 2R> _AGHD+
     ELSE
@@ -645,7 +651,7 @@ VARIABLE _AGCS-ROLE-U
     _AG-SHOWN-CONV ACONV-NTH _AGCS-MSG ! _AGCS-MAP ! NIP _AGCS-U !
     _AGCS-MSG @ 0= IF 0 EXIT THEN
     _AGCS-MAP @ _AGCS-U @ 0 FILL
-    _AGCS-MSG @ AMSG.ROLE @ _AG-ROLE-TEXT NIP _AGCS-U @ MIN DUP _AGCS-ROLE-U !
+    _AGCS-MSG @ _AG-MESSAGE-LABEL NIP _AGCS-U @ MIN DUP _AGCS-ROLE-U !
         _AGCS-MAP @ SWAP TSTY-HEADING FILL
     _AGCS-MSG @ AMSG.STATE @ _AG-STATE-LABEL NIP
     _AGCS-U @ _AGCS-ROLE-U @ 2 + - MIN DUP 0> IF

@@ -15,8 +15,8 @@ The suite checks library.status through the resident; a document created
 into the collection with a lineage citing a capture's exact version: the
 collection holds it at its next revision, the receipt gives that revision
 and the collection's request seal under the keys a collection-scoped read
-takes, library.document.query on the collection lists it among the
-collection's managed documents, and the document records one derived-from
+takes, library.document.query on the collection lists it after the
+collection's two captures, and the document records one derived-from
 fact; the same invocation again changes nothing; a create naming no
 collection joins none, and its receipt gives no collection state; each refusal changes nothing: a collection Library does not
 hold, a lineage entry whose digest or revision is not a version Library
@@ -191,9 +191,9 @@ def test_a_document_goes_into_the_collection_with_its_lineage(forth):
     # its request seal, the exact state a read of it takes next.
     assert rows[4] == "2 -1"
     assert rows[5] == "0 1 Kepler summary"
-    # The query lists the collection's managed documents, so the new one
-    # and not the captures.
-    assert rows[6] == "0 1 Kepler summary"
+    # The query lists every text member of the collection, the captures
+    # and then the new document, in the order of their creation.
+    assert rows[6] == "0 3 moons.txt orbits.md Kepler summary"
     assert rows[7] == "-1"
     assert rows[8] == rows[3]
 

@@ -1159,6 +1159,8 @@ def test_library_dependency_chain_and_ui_storage_boundary() -> None:
         "../../../interop/request-bus.f",
         "../../../interop/schema-common.f",
         "../../../interop/profiles/library-read-v1.f",
+        # Its read and create name exact versions in the shared form.
+        "../../../interop/exact-version.f",
         # Its resource.open on a collection, by owner and kind.
         "../../../interop/intent.f",
         "../../../interop/qualified-locator.f",

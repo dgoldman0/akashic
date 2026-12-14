@@ -380,9 +380,11 @@ parallel catalog, or expose raw service pointers.
 
 The scoped query/read service operations atomically verify the collection RID,
 positive domain revision, and existing collection request seal before query or
-membership work. Exact read additionally verifies member identity, requested
-document revision, active managed-text state, descriptor size/digest, and UTF-8
-content before publishing any bytes. Its 65,536-byte materialization window is
+membership work. Both see the collection's active text members, managed
+documents and captures alike. Exact read additionally verifies member
+identity, requested document revision, an active managed document or capture
+of a text media type, descriptor size/digest, and UTF-8 content before
+publishing any bytes. Its 65,536-byte materialization window is
 the existing interaction bound; larger values retain the range/stream service
 path. The capability's create request takes its members in a buffer of the
 request's own length, as many as the value format's lists hold

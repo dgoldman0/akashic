@@ -27,11 +27,20 @@ REQUIRE ../concurrency/guard.f
 2 CONSTANT CAP-F-REVERSIBLE
 4 CONSTANT CAP-F-NEEDS-TARGET
 8 CONSTANT CAP-F-CONTEXT-DEFAULT
+\ Its result names the exact version of a resource it read and gives
+\ that version's text, in the form exact-version.f defines: a read an
+\ Agent's run can cite.
+16 CONSTANT CAP-F-EXACT-READ
+\ Its map input takes, under lineage, the exact versions its content
+\ derives from (exact-version.f): an Agent's run fills them from the
+\ reads its content cites.
+32 CONSTANT CAP-F-LINEAGE
 
 CAP-E-OBSERVE CAP-E-NAVIGATE OR CAP-E-MUTATE OR CAP-E-PERSIST OR
 CAP-E-DESTRUCTIVE OR CAP-E-EXTERNAL OR CONSTANT CAP-EFFECTS-MASK
 CAP-F-IDEMPOTENT CAP-F-REVERSIBLE OR CAP-F-NEEDS-TARGET OR
-CAP-F-CONTEXT-DEFAULT OR CONSTANT CAP-FLAGS-MASK
+CAP-F-CONTEXT-DEFAULT OR CAP-F-EXACT-READ OR CAP-F-LINEAGE OR
+CONSTANT CAP-FLAGS-MASK
 64 CONSTANT CAP-ID-MAX
 \ A result its owner gives no bound of its own, such as a document's text:
 \ the run that calls it bounds it by what it may still disclose.

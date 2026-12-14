@@ -500,6 +500,41 @@ DEFER _CSGO-SCHEMA
   ( address bytes schema -- flag )
     _CS-SCHEMA-GRAPH-SPAN-OVERLAP? ;
 
+\ CS-WITHOUT ( schema xt -- schema' | 0 )
+\   A copy of the map schema SCHEMA without the fields XT picks, XT
+\   ( field -- drop? ) asked of each field in turn: one allocation the
+\   caller frees, its fields inline after it, borrowing their keys and
+\   schemas from SCHEMA.  0 when XT picks no field, or memory refused the
+\   copy, so the caller goes on with SCHEMA itself.  XT answers alike each
+\   time it is asked of a field, and one call runs at a time.
+VARIABLE _CSW-S
+VARIABLE _CSW-XT  ( holds: xt( field -- flag ) )
+VARIABLE _CSW-N
+VARIABLE _CSW-NEW
+
+: _CSW-KEEP?  ( index -- field keep? )
+    CS-FIELD-SIZE * _CSW-S @ CS.FIELDS @ + DUP _CSW-XT @ EXECUTE 0= ;
+
+: CS-WITHOUT  ( schema xt -- schema' | 0 )
+    _CSW-XT ! _CSW-S !
+    0 _CSW-N !
+    _CSW-S @ CS.FIELD-N @ 0 ?DO I _CSW-KEEP? NIP IF 1 _CSW-N +! THEN LOOP
+    _CSW-N @ _CSW-S @ CS.FIELD-N @ = IF 0 EXIT THEN
+    CS-SIZE _CSW-N @ CS-FIELD-SIZE * + ALLOCATE IF DROP 0 EXIT THEN
+    DUP _CSW-NEW ! _CSW-S @ SWAP CS-SIZE MOVE
+    _CSW-NEW @ CS-SIZE + _CSW-NEW @ CS.FIELDS !
+    _CSW-N @ _CSW-NEW @ CS.FIELD-N !
+    0 _CSW-N !
+    _CSW-S @ CS.FIELD-N @ 0 ?DO
+        I _CSW-KEEP? IF
+            _CSW-NEW @ CS.FIELDS @ _CSW-N @ CS-FIELD-SIZE * + CS-FIELD-SIZE MOVE
+            1 _CSW-N +!
+        ELSE
+            DROP
+        THEN
+    LOOP
+    _CSW-NEW @ ;
+
 GUARD _cs-guard
 ' CS-VALIDATE CONSTANT _cs-validate-xt
 ' CS-SCHEMA-VALIDATE CONSTANT _cs-schema-validate-xt
