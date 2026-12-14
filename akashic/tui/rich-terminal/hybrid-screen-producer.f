@@ -4942,10 +4942,10 @@ VARIABLE _RTHP-W-COPY-END
     _RTHP-W-CONTENT-CURSOR @ _RTHP-W-CONTENT-U @ _RTHP-U32+?
         0= IF DROP RTE-S-CAPACITY EXIT THEN
     _RTHP-W-P @ _RTHP.SOURCE-TEXT-U @ U> IF
-        DROP RTE-S-CAPACITY EXIT
+        RTE-S-CAPACITY EXIT
     THEN
     _RTHP-W-P @ _RTHP.SOURCE-TEXT-A @
-        _RTHP-W-CONTENT-CURSOR @ + DUP _RTHP-W-CONTENT-A !
+        _RTHP-W-CONTENT-CURSOR @ + _RTHP-W-CONTENT-A !
     _RTHP-W-P @ _RTHP.SOURCE-TEXT-U @ _RTHP-W-CONTENT-CURSOR @ -
         _RTHP-W-CONTENT-CAP !
     _RTHP-W-ENTRY @ _RTHP-W-ENTRY-U @
@@ -16609,7 +16609,7 @@ VARIABLE _RTHP-C-SH-KEPT
 \ shadow check on, a copy is compared with the full path, which then
 \ decides.
 : _RTHP-STAGE-BANK  ( producer -- scb-status route )
-    DUP _RTHP-C-P !
+    _RTHP-C-P !
     _RTHP-C-FOLLOWS? IF
         FSHD? 0= IF
             _RTHP-C-P @ _RTHP-C-COPY? IF

@@ -2,8 +2,10 @@
 
 Both semantic executors run the real writer, capability predicate, native item
 walker, geometry/entry checks, output reservation and claim construction. Only
-the external content packer is replaced by a bounded observable write. There is
-no Desktop boot, terminal, worker or enlarged execution budget.
+the content step, which calls the external packer, is replaced by a bounded
+observable write; a harness built with real_content=True runs the real content
+step and STX1 packer as well. There is no Desktop boot, terminal, worker or
+enlarged execution budget.
 """
 
 import re
@@ -27,8 +29,12 @@ COUNTERS = {
 
 
 class GridFallbackHarness(GrowthHarness):
-    def __init__(self, backend):
+    def __init__(self, backend, *, real_content=False):
         self.runtime = MegaForthRuntime(execution_backend=backend)
+        if real_content:
+            # The packers run under CATCH, which a bare runtime lacks.
+            from tests.simulator.test_kdos_exceptions import _load_exceptions
+            self.runtime = _load_exceptions(self.runtime)
         sources = [PRODUCER.read_text()]
         for relative in (
             "tui/semantic-collections.f",
@@ -63,7 +69,8 @@ class GridFallbackHarness(GrowthHarness):
             self.definitions[name] = (
                 f": {name} ( -- flag ) {number} _GF-STAGE {original} ;"
             )
-        self.definitions["_RTHP-W-COLLECTION-CONTENT"] = """
+        if not real_content:
+            self.definitions["_RTHP-W-COLLECTION-CONTENT"] = """
 : _RTHP-W-COLLECTION-CONTENT ( -- rte-status )
     5 _GF-STAGE
     _RTHP-W-P @ _RTHP.SOURCE-TEXT-A @ _RTHP-W-CONTENT-CURSOR @ +
@@ -105,7 +112,7 @@ class GridFallbackHarness(GrowthHarness):
         self.guarded_spans.append((allocation, len(data)))
         return allocation + 8
 
-    def setup(self, roles, *, grid_cap=False, family="USCOL-F-TEXT-GRID"):
+    def setup(self, roles, *, grid_cap=False, family="USCOL-F-TEXT-GRID", text_bytes=128):
         self.guarded_spans = []
         family = self.constant(family)
         texts = (b"row", b"123456789", b"", b"tail")
@@ -141,7 +148,8 @@ class GridFallbackHarness(GrowthHarness):
         self.controls = self.guarded(b"C" * self.controls_size)
         self.correlations = self.guarded(b"R" * self.correlations_size)
         self.claims = self.guarded(b"Q" * self.claims_size)
-        self.text = self.guarded(b"T" * 128)
+        self.text_bytes = text_bytes
+        self.text = self.guarded(b"T" * text_bytes)
         for suffix, value in (
             ("OWNER", 1), ("OWNER-GEN", 2), ("REGION", 3),
             ("ROWS", 8), ("COLS", 20), ("SOURCE-GEN", 9),
@@ -151,7 +159,7 @@ class GridFallbackHarness(GrowthHarness):
             ("CONTROLS-A", self.controls), ("CONTROLS-U", self.controls_size),
             ("CORR-A", self.correlations), ("CORR-U", self.correlations_size),
             ("CLAIMS-A", self.claims), ("CLAIMS-U", self.claims_size),
-            ("SOURCE-TEXT-A", self.text), ("SOURCE-TEXT-U", 128),
+            ("SOURCE-TEXT-A", self.text), ("SOURCE-TEXT-U", text_bytes),
         ):
             self.field(self.producer, "_RTHP." + suffix, value)
         features = self.constant("RTE-F-CONTROL-COLLECTIONS")
@@ -177,7 +185,7 @@ class GridFallbackHarness(GrowthHarness):
             "controls": self.runtime.memory.read_bytes(self.controls, self.controls_size),
             "correlations": self.runtime.memory.read_bytes(self.correlations, self.correlations_size),
             "claims": self.runtime.memory.read_bytes(self.claims, self.claims_size),
-            "text": self.runtime.memory.read_bytes(self.text, 128),
+            "text": self.runtime.memory.read_bytes(self.text, self.text_bytes),
             "native": self.runtime.memory.read_bytes(self.native, self.native_size),
             "descriptor": self.runtime.memory.read_bytes(
                 self.descriptor, self.constant("UCSN-DESCRIPTOR-SIZE")),
