@@ -13684,10 +13684,7 @@ PROFILES["desktop-apt1-everyday"] = replace(
 # command with a live forwarded web listener.
 PROFILES["desktop-apt1-publishing"] = replace(
     PROFILES["desktop-apt1"],
-    ready_markers=(
-        "[1:Akashic Pa", "[2:Streams", "[3:File Explo", "[4:Library", "[5:Agent",
-        "Approve a Practice script",
-    ),
+    ready_markers=("Selection", "Untitled", "LIBRARY"),
     stable_markers=("Selection", "UTF-8", "Details", "Tools", "LIBRARY", "Agent"),
 )
 

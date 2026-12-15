@@ -71,9 +71,10 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(5)}
 
+# Ready markers that stay outside Desk's centered script-approval overlay in
+# both CELL fallback and retained projection text.
 PUBLISHING_READY_MARKERS = (
-    *PUBLISHING_TASKS,
-    "Approve a Practice script",
+    "Selection", "Untitled", "LIBRARY",
 )
 PUBLISHING_TILE_MARKERS = (
     "Selection", "Untitled", "Details", "Tools", "LIBRARY", "Agent",
