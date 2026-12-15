@@ -31,9 +31,7 @@ PASS_MARKER = "STREAMS BURROW LIFECYCLE PASS"
 # callback phase remain under the focused 120M-step ceiling below.
 BOOT_MAX_STEPS = 8_000_000_000
 PHASE_MAX_STEPS = 120_000_000
-# The image holds Streams' linked closure: 10,317 sectors once its posting
-# joined, which 8,192 no longer held.
-TOTAL_SECTORS = 12288
+TOTAL_SECTORS = 8192
 EXT_MEMORY_BYTES = 64 << 20
 NUM_CORES = 1
 LINK_ROOTS = (
@@ -101,7 +99,7 @@ def _assert_static_contracts() -> None:
 
     assert BOOT_MAX_STEPS == 8_000_000_000
     assert PHASE_MAX_STEPS == 120_000_000
-    assert TOTAL_SECTORS == 12288
+    assert TOTAL_SECTORS == 8192
     assert EXT_MEMORY_BYTES == 64 << 20
     assert NUM_CORES == 1
     assert LINK_ROOTS == (

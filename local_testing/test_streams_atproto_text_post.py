@@ -68,6 +68,7 @@ EXPECTED_RUNTIME_MODULES = (
     "utils/datetime.f",
     "atproto/handle.f",
     "atproto/did.f",
+    "atproto/bluesky-text-limits.f",
     "atproto/bluesky-text-record.f",
     "atproto/tid.f",
     "net/external-io.f",

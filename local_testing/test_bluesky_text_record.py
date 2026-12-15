@@ -44,6 +44,7 @@ EXPECTED_MODULES = (
     "utils/datetime.f",
     "atproto/handle.f",
     "atproto/did.f",
+    "atproto/bluesky-text-limits.f",
     "atproto/bluesky-text-record.f",
 )
 
@@ -90,6 +91,7 @@ def test_bluesky_text_record_source_contract() -> None:
         "../utils/datetime.f",
         "handle.f",
         "did.f",
+        "bluesky-text-limits.f",
     ]
     assert "PROVIDED akashic-bsky-text-rec" in source
     assert not re.search(
