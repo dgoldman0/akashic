@@ -273,3 +273,18 @@ while its owner holds its call, a feed's answer outside the change-feed
 contract blocking its watch, `[Practice: script]` while the script waits
 for approval, and a teardown that gives back the heap and extended memory
 it found.
+`test_practice_script_journey.py` is the mechanism's own journey over
+Library, in a linked Desk on the emulator run three times in one boot: a
+Practice binds two Library collections, Inbox and Notes, and the
+capture-note script follows Library's change feed over Inbox. It checks
+the approval and its refusal; a capture filed into Inbox leading to one
+note in Notes whose lineage names it; a call into Inbox refused by the
+run's scope; Run again answered as a replay with no effect; a capture
+filed while the script is disabled, run once it is enabled; revoking,
+which stops it until it is approved again; a run Desk stopped before any
+change, offered again and run, and one stopped after its change, left
+indeterminate; and, once the Practice no longer runs Library's resident,
+the watch blocked because Inbox's binding cannot be used, with its
+notice, then sent again and held by Library's lens when the lens opens.
+Each run's teardown gives back the stack, heap and extended memory it
+found.
