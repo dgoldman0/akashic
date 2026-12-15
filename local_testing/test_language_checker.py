@@ -139,6 +139,26 @@ def test_variable_effects_are_recognized():
     assert parse_effect(" n -- n*8 ").effect.variable is False
 
 
+def test_comments_that_count_cells_in_words_are_read_as_counts():
+    def shape(text: str) -> str:
+        return parse_effect(f" {text} ").effect.shape()
+
+    assert shape("eight-values --") == "8 -- 0"
+    assert shape("seven-values -- the-same-seven-values twice") == "7 -- 14"
+    assert shape("four values -- the same four values twice") == "4 -- 8"
+    assert shape("seven-values status -- status") == "8 -- 1"
+    assert shape("fifteen build-loan values status workspace -- callback-result") == "17 -- 1"
+    assert shape("16-config-values store -- status") == "17 -- 1"
+    assert shape("eleven caller inputs -- status") == "11 -- 1"
+    # A group named in words stays one cell, as do a number that counts
+    # nothing and a literal output.
+    assert shape("geometry-fields status -- flag") == "2 -- 1"
+    assert shape("two two -- four") == "2 -- 1"
+    assert shape("-- 0 values") == "0 -- 2"
+    # "the same values twice" names no count, so it is not read as one.
+    assert shape("thirteen values -- the same values twice") == "13 -- 4"
+
+
 # Inference
 
 
@@ -199,6 +219,18 @@ def test_a_constant_count_fixes_a_loop_that_changes_depth(base_checker_state):
     assert record(checker, "DROP3").comparison == "match"
     assert record(checker, "PUSH2").comparison == "match"
     assert record(checker, "UNKNOWN").failure.category == "loop changes the stack depth"
+
+
+def test_a_comment_that_counts_in_words_is_compared_cell_for_cell(base_checker_state):
+    checker = check(base_checker_state, (
+        ": DROP-THREE  ( three-values -- )  DROP DROP DROP ;\n"
+        ": PAIR-TWICE  ( two values -- the same two values twice )  2DUP ;\n"
+        ": SHORT  ( four-values status -- status )  NIP NIP NIP ;\n"
+    ))
+    assert record(checker, "DROP-THREE").comparison == "match"
+    assert record(checker, "PAIR-TWICE").comparison == "match"
+    # The count is read, so a body that drops three of the four still mismatches.
+    assert record(checker, "SHORT").comparison == "mismatch"
 
 
 def test_alternatives_are_routed_by_the_callers_if(base_checker_state):

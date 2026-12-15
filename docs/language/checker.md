@@ -349,12 +349,23 @@ edge as in `0 |xt 1`, separates alternatives; a bar inside a token, as in
 brackets, such as `"name"`, are text the word parses. Names such as `i*x`
 or `...` mark an effect that is not fixed.
 
+A phrase that counts cells in words stands for that many cells. The count
+is a number written as a word up to twenty or in digits, and it is followed
+by at most two words that describe the cells and by a noun that counts
+them, such as values, arguments, inputs, cells, results or fields, in one
+token or several: `eight-values`, `four values`,
+`fifteen build-loan values` and `16-config-values` are 8, 4, 15 and 16
+cells. `the same four values twice`, or `the-same-four-values twice`, is
+twice the count. A name for a group that gives no count, such as
+`geometry-fields` or `same`, stays one cell.
+
 An inferred effect matches when its inputs and its output depths agree with
 the comment's. It matches with pass-through when the comment lists deeper
 cells that the body passes through untouched, as `( a b -- a c )` describes
 a body that only reads `b`. Otherwise it mismatches, and the measurement
-separates comments that count cells in words, such as
-`( eight-values -- )`, from the rest.
+separates comments that name a group of cells in words, such as
+`( geometry-fields status -- flag )`, which cannot match cell for cell,
+from the rest.
 
 ## Kinds
 

@@ -241,6 +241,118 @@ def _is_number_literal(text: str) -> bool:
     return bool(re.fullmatch(r"-?(0x[0-9a-f]+|[0-9]+)", text))
 
 
+# Comments that count their cells in words: "( eight-values -- )",
+# "( four values -- the same four values twice )", "( 16-config-values store
+# -- status )" or "( fifteen build-loan values status -- )".  A count, written
+# as a word or in digits, is followed by at most two words that describe the
+# cells and by a noun that counts them; "the same ... twice" doubles it.
+_COUNT_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+    "nineteen": 19, "twenty": 20,
+}
+_COUNT_NOUNS = frozenset({
+    "value", "values", "argument", "arguments", "arg", "args", "input", "inputs",
+    "cell", "cells", "result", "results", "field", "fields",
+})
+_DESCRIBING_RE = re.compile(r"\A[a-z][a-z0-9-]*\Z")
+
+
+def _count_of(word: str) -> int | None:
+    if re.fullmatch(r"[1-9][0-9]?", word):
+        return int(word)
+    return _COUNT_WORDS.get(word)
+
+
+def _counted_words(words: list[str]) -> tuple[int, str] | None:
+    """The cells that words such as ``eight config values`` count."""
+    if not 2 <= len(words) <= 4 or words[-1] not in _COUNT_NOUNS:
+        return None
+    count = _count_of(words[0])
+    if count is None or not all(_DESCRIBING_RE.match(w) for w in words[1:-1]):
+        return None
+    return count, words[-1]
+
+
+def _counted_phrase(tokens: list[str], start: int) -> tuple[int, str, int] | None:
+    """A phrase at START that counts cells in words: the count, the noun, and
+    how many tokens the phrase takes."""
+    lowered = [token.lower() for token in tokens[start : start + 7]]
+    doubled = False
+    skip = 0
+    if lowered[:2] == ["the", "same"]:
+        doubled, skip = True, 2  # "the same four values twice"
+    elif lowered and lowered[0].startswith("the-same-"):
+        doubled = True  # "the-same-four-values twice"
+        lowered[0] = lowered[0][len("the-same-"):]
+    words = lowered[skip:]
+    found = None
+    if words and "-" in words[0]:
+        counted = _counted_words(words[0].split("-"))
+        if counted is not None:
+            found = (*counted, 1)
+    for size in range(2, 5):
+        if found is not None:
+            break
+        counted = _counted_words(words[:size])
+        if counted is not None:
+            found = (*counted, size)
+    if found is None:
+        return None
+    count, noun, taken = found
+    taken += skip
+    if doubled:
+        if start + taken >= len(tokens) or tokens[start + taken].lower() != "twice":
+            return None
+        return 2 * count, noun, taken + 1
+    return count, noun, taken
+
+
+def uncounted_text(text: str) -> str:
+    """A comment's text without the phrases that count its cells in words,
+    which the checker reads as counts; what remains of words such as
+    "values" or "same" names a group of cells the checker cannot count."""
+    tokens = _tokens(text)
+    out: list[str] = []
+    index = 0
+    while index < len(tokens):
+        phrase = _counted_phrase(tokens, index)
+        if phrase is not None:
+            index += phrase[2]
+            continue
+        out.append(tokens[index])
+        index += 1
+    return " ".join(out)
+
+
+def _expand_counted(tokens: list[str]) -> list[str]:
+    """Each phrase that counts cells in words, written out as that many cells.
+
+    Tokens inside a nested ``xt( ... )``, ``list( ... )`` or ``handle( ... )``
+    are left to the nested effect's own reading.
+    """
+    out: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if _opens(token):
+            depth += 1
+        elif token == ")" and depth:
+            depth -= 1
+        elif depth == 0:
+            phrase = _counted_phrase(tokens, index)
+            if phrase is not None:
+                count, noun, taken = phrase
+                out.extend(f"{noun}-{number}" for number in range(1, count + 1))
+                index += taken
+                continue
+        out.append(token)
+        index += 1
+    return out
+
+
 def name_fact(name: str) -> int | None:
     """Whether an output name states that its cell is zero or nonzero."""
     text = name.lower()
@@ -484,6 +596,7 @@ def _effect_from_tokens(tokens: list[str], resolve: Resolver, problems: list[str
                 returns_r = True
                 del side[index:]
                 break
+    left, right = _expand_counted(left), _expand_counted(right)
     outer = _outer_tokens(left + right)
     if _VARIABLE_RE.search(" ".join(outer)):
         return ParsedComment(Effect((), (), variable=True), "variable", outer)

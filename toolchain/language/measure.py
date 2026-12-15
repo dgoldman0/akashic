@@ -29,13 +29,15 @@ import time
 from pathlib import Path
 
 from .checker import Checker, Record, Word
-from .effects import Effect
+from .effects import Effect, uncounted_text
 from .vocabulary import BASE_MODULES, megapad_root
 
 PROPAGATED = "calls a word whose effect is unknown"
 
-# Comments such as "( eight-values -- )" count cells in words, so they
-# cannot match cell for cell however right they are.
+# The checker reads a comment that counts cells in words, such as
+# "( eight-values -- )", as a count.  One that names a group of cells in
+# words, such as "( geometry-fields status -- flag )" or "( -- same )",
+# cannot match cell for cell however right it is.
 _PROSE_RE = re.compile(
     r"(?<![a-z])(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
     r"thirteen|fourteen|fifteen|sixteen|twenty|values|arguments|args|same|twice|"
@@ -44,9 +46,9 @@ _PROSE_RE = re.compile(
 
 
 def mismatch_kind(record: Record) -> str:
-    text = (record.word.declared_text or "").lower()
+    text = uncounted_text((record.word.declared_text or "").lower())
     if _PROSE_RE.search(text):
-        return "comment counts cells in words"
+        return "comment names cells in words"
     return "other"
 
 
