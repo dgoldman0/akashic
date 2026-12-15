@@ -109,8 +109,8 @@ to fix beside them:
 | _LCAP-DOCUMENT-ARGS | tui/applets/library/capabilities.f | leaves one | a document request with a media type Library does not know | 9849f99ce |
 | LIBPA-COLLECTION-COPY | tui/applets/library/persistence-adapter.f | takes one | nothing calls it yet | 9849f99ce |
 
-Six more are recorded and not fixed, since nothing in the release reaches
-them: ACAT-QUARANTINE (tui/app-catalog.f, leaves one; nothing calls it),
+Eight more words are recorded and not fixed, since nothing in the release
+reaches them: ACAT-QUARANTINE (tui/app-catalog.f, leaves one; nothing calls it),
 ARUNTIME-ACTIVE-FACET (agent/runtime.f, takes one; nothing calls it),
 ATHREAD-DECODE (agent/storage/thread-codec.f, leaves one when memory runs
 out while a saved thread loads), _LAPP-CAPABILITY-WORK
@@ -139,7 +139,7 @@ times a pass, never per glyph or per record.
 In the screen-profiled Desk with Pad journey below, a typed key's window
 took 7.1 to 37.1 million steps for one to three frames, 13.2 million a frame
 on average over 18 frames. The profile charges guest steps to words at host
-boundaries about 65,536 steps apart, and none of the run's 7,798 boundaries
+boundaries about 65,536 steps apart, and none of the run's 7,863 boundaries
 fell in _ASHELL-STACKS. At 219 steps a pass, a typed frame would need about
 600 passes to spend 1% of its steps on the checks.
 
