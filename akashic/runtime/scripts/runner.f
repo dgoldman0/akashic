@@ -609,11 +609,16 @@ VARIABLE _PSMK-I
     REPEAT
     DROP ;
 
+\ Whether run RUN made a change, or sent one whose end it has not
+\ recorded.
+: _PSRN-CHANGED?  ( run -- flag )
+    DUP PSST-R.CHANGES @ 0<> SWAP PSST-R.FLAGS @ PSST-RF-CHANGING AND 0<> OR ;
+
 \ Ends run RUN, an earlier session's, which never recorded its end: one
 \ that made a change, or sent one, is indeterminate; one that made none
 \ was cut off as Desk stopped, and may be run again.
 : _PSRN-UNFINISHED  ( run runner -- )
-    OVER PSST-R.CHANGES @ 2 PICK PSST-R.FLAGS @ PSST-RF-CHANGING AND OR IF
+    OVER _PSRN-CHANGED? IF
         SACT-O-INDETERMINATE SACT-R-INTERRUPTED
     ELSE
         SACT-O-CANCELLED SACT-R-SHUTDOWN
@@ -1510,14 +1515,34 @@ VARIABLE _PSCS-IN
 \ Ends the run as having run out of REASON, a budget.
 : _PSRN-OUT  ( reason runner -- ) SACT-O-EXPIRED -ROT _PSRN-END ;
 
+VARIABLE _PSFL-S
+VARIABLE _PSFL-E
+VARIABLE _PSFL-F
+
+\ The first key of the map INPUT that the scope of facet entry ENTRY in
+\ FACET fills, under SCHEMA, the operation's input schema; 0 0 for none.
+: _PSRN-FILLED  ( input schema entry facet -- key-a key-u | 0 0 )
+    _PSFL-F ! _PSFL-E ! _PSFL-S !
+    DUP CV-TYPE@ CV-T-MAP <> IF DROP 0 0 EXIT THEN
+    DUP CV-LEN@ 0 ?DO
+        I OVER CV-MAP-NTH CV-MAP-KEY DUP CV-DATA@ SWAP CV-LEN@     ( input a u )
+        2DUP _PSFL-S @ _PSFL-E @ _PSFL-F @ CFENTRY-SCOPE-FILLS? IF
+            ROT DROP UNLOOP EXIT
+        THEN
+        2DROP
+    LOOP
+    DROP 0 0 ;
+
 \ Sends the call CALL, a step's answer's, asks for: the operation at its
 \ place among those the script holds, with its input, through the shared
 \ call path under the run's authority.  The run ends when the script
 \ names an operation it does not hold or an input its schema refuses,
 \ and runs out when no step would be left to read the result, or its
 \ calls, changes, time or disclosure are spent.  A row the run's
-\ authority left out, or an owner not running, is refused, and the
-\ script reads that at its next step.
+\ authority left out, an owner not running, or an input that names an
+\ operand the row's scope fills, such as a create naming a collection of
+\ its own choosing, is refused, and the script reads that at its next
+\ step.
 : _PSRN-CALL-START  ( call runner -- )
     _PSCS-R ! _PSCS-C !
     S" operation" _PSCS-C @ CV-MAP-FIND CV-DATA@ DUP _PSCS-R @ _PSRN.R-OP !
@@ -1545,6 +1570,19 @@ VARIABLE _PSCS-IN
     THEN
     _PSCS-CAP ! _PSCS-I !
     S" input" _PSCS-C @ CV-MAP-FIND ?DUP 0= IF _PSRN-EMPTY THEN _PSCS-IN !
+    \ An operand the scope fills is the runner's to name, never the
+    \ script's: a call that names one goes beyond what its scope lets it
+    \ choose, and the scope refuses it.
+    _PSCS-CAP @ CAP.IN-SCHEMA @ ?DUP IF
+        _PSCS-IN @ SWAP _PSCS-E @ _PSCS-R @ _PSRN.R-MRUN @ MRUN.FACET _PSRN-FILLED
+        ?DUP IF
+            _PSCS-R @ _PSRN-TEXT0
+            S" The run's scope fills " _PSCS-R @ _PSRN-TEXT+ _PSCS-R @ _PSRN-TEXT+
+            S" ; a script leaves it out" _PSCS-R @ _PSRN-TEXT+
+            CBUS-S-DENIED _PSCS-R @ _PSRN-TEXT$ _PSCS-R @ _PSRN-REFUSED EXIT
+        THEN
+        DROP
+    THEN
     \ The input is read against the schema the scope leaves to the script.
     _PSCS-CAP @ CAP.IN-SCHEMA @ ?DUP IF
         DUP _PSCS-E @ _PSCS-R @ _PSRN.R-MRUN @ MRUN.FACET CFENTRY-SCOPE-SCHEMA
@@ -1813,9 +1851,10 @@ VARIABLE _PSHS-RUN
 
 \ CANCEL ( key reason runner -- status ): stops the run with dispatch KEY
 \ for REASON.  The run in progress ends cancelled, or indeterminate when
-\ a change it sent is still out; a run that waits ends cancelled before
-\ it starts.  A reason that cannot explain a cancelled run counts as
-\ the person's.
+\ a change it sent is still out, or when Desk's shutdown cuts it off
+\ after it made or sent a change, as a run found unfinished when the
+\ runner opens is; a run that waits ends cancelled before it starts.  A
+\ reason that cannot explain a cancelled run counts as the person's.
 : _PSRN-CANCEL  ( key reason runner -- status )
     >R
     DUP SACT-R-REVOKED = OVER SACT-R-USER = OR OVER SACT-R-SHUTDOWN = OR 0= IF
@@ -1827,8 +1866,9 @@ VARIABLE _PSHS-RUN
         SWAP SACT-O-CANCELLED SWAP R> _PSRN-UNSTARTED DROP SDSP-S-OK EXIT
     THEN
     \ The run in progress.
-    PSST-R.FLAGS @ PSST-RF-CHANGING AND
-    R@ _PSRN.R-CALL DCALL.STATE @ DCALL-S-QUEUED = AND IF
+    DUP PSST-R.FLAGS @ PSST-RF-CHANGING AND
+    R@ _PSRN.R-CALL DCALL.STATE @ DCALL-S-QUEUED = AND
+    SWAP _PSRN-CHANGED? 2 PICK SACT-R-SHUTDOWN = AND OR IF
         DROP SACT-O-INDETERMINATE SACT-R-INTERRUPTED
     ELSE
         SACT-O-CANCELLED SWAP
@@ -2015,7 +2055,8 @@ VARIABLE _PSHS-RUN
     TUCK _PSRN-SBY-RID ?DUP 0= IF DROP 0 0 EXIT THEN
     _PSRS.INDEX @ SWAP _PSRN-LABEL$ ;
 
-\ Closes RUNNER: a run still going ends, cancelled as Desk shuts down;
+\ Closes RUNNER: a run still going ends, cancelled as Desk shuts down,
+\ or indeterminate when it made or sent a change;
 \ each watch lets its request and its run go; the handler and the label
 \ word are withdrawn; and what the runner holds is freed, its store
 \ closed.  A call an owner still holds, as a feed holds a wait, is given
@@ -2024,7 +2065,7 @@ VARIABLE _PSHS-RUN
     DUP PSRN-VALID? 0= IF DROP EXIT THEN
     DUP _PSRN.R-PHASE @ DUP _PSRN-P-STEP = SWAP _PSRN-P-CALL = OR IF
         DUP _PSRN-CURRENT ?DUP IF
-            PSST-R.FLAGS @ PSST-RF-CHANGING AND IF
+            _PSRN-CHANGED? IF
                 SACT-O-INDETERMINATE SACT-R-INTERRUPTED
             ELSE
                 SACT-O-CANCELLED SACT-R-SHUTDOWN

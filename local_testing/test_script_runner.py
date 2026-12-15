@@ -27,10 +27,12 @@ while the script is disabled runs once it is enabled; more changes than
 the backlog hold the trigger until the person skips to now; revoking
 the permission closes the watch, and the scripts screen, opened through
 Desk, asks for the approval again; a run whose call its owner holds
-stops when the person asks; and an answer outside the change-feed
-contract, from an owner that states no answer schema, blocks the watch
-with no run recorded, and the notice says the script stopped following
-the inbox.  The scripts screen's view shows each script,
+stops when the person asks; a call naming an operand its scope fills is
+refused by the scope, and the script, told so, stops; Desk's shutdown
+cutting off a run that made a change leaves it indeterminate; and an
+answer outside the change-feed contract, from an owner that states no
+answer schema, blocks the watch with no run recorded, and the notice says
+the script stopped following the inbox.  The scripts screen's view shows each script,
 trigger and run in its own words with the actions each offers, and opens
 a run to its calls; Desk's status field reads [Practice: script] while the
 script waits for approval.  Desk's teardown returns the stack, heap and
@@ -379,6 +381,15 @@ VARIABLE _tb-ta  VARIABLE _tb-tu  VARIABLE _tb-pa  VARIABLE _tb-pu  VARIABLE _tb
     S" text" 0 3 PICK CV-MAP-SLOT! DROP _tb-ta @ _tb-tu @ ROT CV-STRING! DROP
     S" place" 1 3 ROLL CV-MAP-SLOT! DROP _tb-pa @ _tb-pu @ ROT CV-STRING! DROP
     _tb-stop @ IF S" stop" 2 _tb-e @ CV-MAP-SLOT! DROP -1 SWAP CV-BOOL! THEN ;
+\ A plan entry that asks for the feed, naming the source its scope
+\ fills; the run stops once the call is refused.
+: _tb-source  ( -- )
+    _tb-entry _tb-e !
+    3 _tb-e @ CV-MAP! DROP
+    S" operation" 0 _tb-e @ CV-MAP-SLOT! DROP 0 SWAP CV-INT!
+    S" input" 1 _tb-e @ CV-MAP-SLOT! DROP 1 OVER CV-MAP! DROP
+    S" source" 0 3 ROLL CV-MAP-SLOT! DROP >R S" elsewhere" R> CV-STRING! DROP
+    S" stop" 2 _tb-e @ CV-MAP-SLOT! DROP -1 SWAP CV-BOOL! ;
 \ A plan entry { KEY: true }.
 : _tb-flag  ( key-a key-u -- )
     _tb-entry DUP >R 1 SWAP CV-MAP! DROP 0 R> CV-MAP-SLOT! DROP -1 SWAP CV-BOOL! ;
@@ -647,6 +658,29 @@ VARIABLE _rt-rev
     _rt-runner _PSRN.R-PHASE @ _PSRN-P-IDLE = 138 _rt-check
     _DESK-BROKER SBRK-LENT 1 = 139 _rt-check
     0 _to-hold-count !
+    \ A call that names an operand its scope fills: the scope refuses it
+    \ before it is sent, the log takes the refusal, and the script, told
+    \ so, stops.
+    1 S" Named" _tb-begin _tb-source _tb-end
+    15 _rt-ended 146 _rt-must
+    _rt-last PSST-R.OUTCOME @ SACT-O-COMPLETED = 147 _rt-check
+    _rt-log0 DROP CBUS-S-DENIED = SWAP 0= AND 148 _rt-check
+    _rt-last PSST-R.CALLS @ 1 = _rt-last PSST-R.CHANGES @ 0= AND 149 _rt-check
+    \ Desk's shutdown cuts off a run after it made a change, while its next
+    \ call waits with its owner: the run ends indeterminate, as one found
+    \ unfinished when the runner opens does, and the owner gives the call
+    \ up.
+    -1 _to-hold-count !
+    2 S" Cut" _tb-begin S" e" S" vfs://notes/e" 0 _tb-note 2 _tb-op _tb-end
+    _rt-count-held 150 _rt-must
+    _rt-last PSST-R.CHANGES @ 1 = 151 _rt-check
+    _rt-runner _PSRN.R-KEY SACT-R-SHUTDOWN _rt-runner _PSRN-CANCEL DROP
+    _rt-last PSST-R.OUTCOME @ SACT-O-INDETERMINATE =
+        _rt-last PSST-R.REASON @ SACT-R-INTERRUPTED = AND 152 _rt-check
+    20 _rt-tick
+    _to-count-held @ 0= 153 _rt-check
+    _rt-runner _PSRN.R-PHASE @ _PSRN-P-IDLE = 154 _rt-check
+    0 _to-hold-count !
     \ An answer outside the change-feed contract: an owner that states no
     \ answer schema of its own answers a change naming no resource, and
     \ the runner blocks the watch rather than read it, recording no run.
@@ -654,7 +688,7 @@ VARIABLE _rt-rev
     -1 _to-bad !  0 0 _to-cap CAP.OUT-SCHEMA !
     1 S" Unnamed" _tb-begin _tb-end
     20 _rt-tick
-    _rt-runs 14 = 141 _rt-check
+    _rt-runs 16 = 141 _rt-check
     0 _rt-runner _PSRN-WNTH DUP _PSRW.STATE @ PSRN-W-BLOCKED =
         SWAP _PSRW.WHY @ PSRN-R-FEED = AND 142 _rt-check
     _DESK-BROKER SBRK-LENT 0= 143 _rt-check

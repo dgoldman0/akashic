@@ -10,5 +10,11 @@
     "versions": {
       "1": "c26273720fb7f927201ec15a01ef1332de7ad2f1d63db00aa79af05a04410cd2"
     }
+  },
+  "org.akashic.script.devtools.capture-note": {
+    "module": "scripts/devtools/capture-note.f",
+    "versions": {
+      "1": "71ec1b26e23f127ca72be0bfb3a8e596e82e5c4a1438441539a0f59add0ab626"
+    }
   }
 }

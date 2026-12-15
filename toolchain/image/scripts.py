@@ -63,8 +63,10 @@ class ShippedScript:
 
 # The scripts an image can hold, by code id.  The development scripts let
 # checks of the mechanism run a script without a use of its own: one is done
-# at once, whatever started it; the other asks for the calls the change that
-# started its run lists, in order.
+# at once, whatever started it; one asks for the calls the change that
+# started its run lists, in order; and one notes each capture added to the
+# Library collection it follows in another collection, with lineage naming
+# the exact version it read.
 SHIPPED_SCRIPTS: dict[str, ShippedScript] = {
     script.code: script
     for script in (
@@ -77,6 +79,11 @@ SHIPPED_SCRIPTS: dict[str, ShippedScript] = {
             "org.akashic.script.devtools.scripted",
             "scripts/devtools/scripted.f",
             "SCRIPT-SCRIPTED-STEP",
+        ),
+        ShippedScript(
+            "org.akashic.script.devtools.capture-note",
+            "scripts/devtools/capture-note.f",
+            "SCRIPT-CAPTURE-NOTE-STEP",
         ),
     )
 }

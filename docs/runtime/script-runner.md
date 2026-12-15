@@ -159,17 +159,22 @@ its file keeps it: `{ kind, binding, feed, change }` for a change, or
 disclosure bytes the run has left. The answer is a map of `state`, `call`,
 `done` and `note` and nothing else, at most the script's disclosure budget
 as compact JSON. `call` names an operation by its place among the rows the
-script holds, with its input. The runner reads the input against the
-schema the scope leaves to the script, and makes the call through the
-shared call path (`DCALL-CALL`, [delegated-call.md](../interop/delegated-call.md))
+script holds, with its input. The operands the row's scope fills, such as
+a bound collection with its revision and seal, are the runner's to name:
+an input that names one, as a create naming a collection of its own
+choosing would, is refused as denied by the scope ("The run's scope fills
+collection; a script leaves it out"), and the script reads that at its
+next step. The runner reads the rest of the input against the schema the
+scope leaves to the script, and makes the call through the shared call
+path (`DCALL-CALL`, [delegated-call.md](../interop/delegated-call.md))
 under the run's record, which fills, seals and grants it as an Agent's
 tool call is. A change enters the run's log, marked as sent, before it is
 sent. The invocation id is the SHA3-256 digest of a tag, the script's RID,
 the change's identity and the call's place in the run, so running a change
 again repeats each call's identity.
 The result reaches the next step as `{ ok: true, value }`, or as
-`{ ok: false, status, error }` for a call the grant or the owner refused; a
-no-effect replay reads as ok.
+`{ ok: false, status, error }` for a call the scope, the grant or the owner
+refused; a no-effect replay reads as ok.
 
 A run ends completed when its step says it is done; failed when the step
 traps or answers a value outside the contract, or names an operation the
@@ -179,8 +184,9 @@ is left to read its result; cancelled when the person stops it, its
 permission is revoked or Desk shuts down; and indeterminate when a change
 it sent was cut off. A run that changed something says so with its note
 ("Scripted: Noted a"), and one that did not complete says why ("Scripted
-stopped: ran out: out of changes"). As the runner opens, a run left started
-by an earlier session ends indeterminate when it had made a change or had
+stopped: ran out: out of changes"). A run cut off before its end by Desk
+stopping, whether Desk shuts down or the runner finds it left started
+when it next opens, ends indeterminate when it had made a change or had
 one in flight, and cancelled otherwise; the person may run either again.
 
 ## What the person does
