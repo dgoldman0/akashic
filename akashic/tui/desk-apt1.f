@@ -652,10 +652,11 @@ _A1D-PHASE-COLD _A1D-PHASE !
 \ they open the machine's web listener, which is then reachable from
 \ outside the machine, or let the machine reach this computer and its
 \ local network, Desk's first frame warns so (DSET-START-WARNING), as it
-\ does when their Library pack size is not a whole number of bytes.  The
-\ composition gives the Library that size, and Desk how long input must be
-\ quiet before it settles the volumes and the port and authority of the
-\ machine's web listener.
+\ does when their Library pack size is not a whole number of bytes or
+\ their time zone is not a POSIX TZ string.  The composition gives the
+\ Library that size, and Desk how long input must be quiet before it
+\ settles the volumes and the port and authority of the machine's web
+\ listener.
 : _A1D-RUN-BODY  ( -- )
     DSET-APPLY
     DSET-PACK-SIZE-BYTES @ LIBRARY-PACK-SIZE-SETTING !
@@ -670,6 +671,9 @@ _A1D-PHASE-COLD _A1D-PHASE !
     THEN
     DSET-PACK-SIZE-VALID @ 0= IF
         DSET-PACK-SIZE-WARNING _A1D-WARNING-MS ASHELL-TOAST-WARNING
+    THEN
+    DSET-TIME-ZONE-VALID @ 0= IF
+        DSET-TIME-ZONE-WARNING _A1D-WARNING-MS ASHELL-TOAST-WARNING
     THEN
     ['] _A1D-REFRESH-CHECK 0 RFSH-CHECK!
     DESK-RUN ;

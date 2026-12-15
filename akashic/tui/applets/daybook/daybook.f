@@ -33,6 +33,7 @@ REQUIRE ../../../utils/fs/vfs-replace.f
 REQUIRE ../../../utils/fs/place-replace.f
 REQUIRE ../../../utils/string.f
 REQUIRE ../../../utils/datetime.f
+REQUIRE ../../../utils/system-tz.f
 REQUIRE ../../../text/utf8.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../interop/capability.f
@@ -277,7 +278,8 @@ VARIABLE _DB-SHARED-ADVANCE-XT
     _DB-ENTRY-SZ * _DB-ENTRIES + ;
 
 : _DB-NOW-DAY  ( -- epoch )
-    DT-NOW-S _DB-SECONDS-DAY / _DB-SECONDS-DAY * ;
+    DT-NOW-S DUP SYSTZ-UTC>LOCAL 0= IF NIP ELSE DROP THEN
+    _DB-SECONDS-DAY / _DB-SECONDS-DAY * ;
 
 : _DB-TODAY  ( -- epoch )
     _DB-TODAY-CACHE @ ?DUP IF EXIT THEN _DB-NOW-DAY ;

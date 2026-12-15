@@ -32,7 +32,8 @@ and the length.
 The header holds the store's 32-byte identity, the next schedule serial, the
 next occurrence id, the four counts and the blob's size, how many reviewed
 occurrences each schedule keeps (32 by default), and the default zone for
-new schedules (`UTC0` at first).
+new schedules (seeded from `utils/system-tz.f` when a store is created
+fresh, `UTC0` when none is set).
 
 A schedule holds its RID, revision, serial, state (enabled, paused,
 completed or deleted), whether it is archived, its action from the

@@ -36,6 +36,7 @@
 PROVIDED akashic-daybook-reminder-create
 
 REQUIRE automation-owner.f
+REQUIRE ../../../utils/system-tz.f
 REQUIRE ../../../interop/request-bus.f
 REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/schema-common.f
@@ -134,7 +135,7 @@ CREATE _DBRC-HEX RID-SIZE 2* ALLOT
 
 \ The zone new schedules start in, when the request leaves it empty.
 : _DBRC-DEFAULT-ZONE$  ( -- a u )
-    _DBRC-OWNER @ DBAO-STORE DUP DBAS-STATE@ DBAS-READY <> IF DROP S" UTC0" EXIT THEN
+    _DBRC-OWNER @ DBAO-STORE DUP DBAS-STATE@ DBAS-READY <> IF DROP SYSTZ-TEXT$ EXIT THEN
     DBAS-HEADER DBAS-H.ZONE DBAS-FIELD$ ;
 
 \ The owner's create key: the SHA3-256 of a tag and the caller's key.

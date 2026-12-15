@@ -256,9 +256,14 @@ carries as `system.toml`. Each table and key must be one that Akashic's
 writes the file with these values in place of its own and keeps its comments.
 `[desk.network]` is set through `[network]` alone, and `[desk.web]`, the web
 listener's port and authority, through `[[network.forward]]`.
-`[desk.rich-terminal]` holds safe mode and the full refresh's times, and
+`[desk.rich-terminal]` holds safe mode and the full refresh's times,
 `[desk.library] pack-size-bytes` the size in bytes the Library cuts its packs
-at, 0 for the size the Library picks itself
+at, 0 for the size the Library picks itself, and `[desk.clock] time-zone`
+the machine's local time zone as a POSIX TZ rule string (such as
+`EST5EDT,M3.2.0,M11.1.0` or `UTC0`). Unless a configuration pins
+`[desk.clock] time-zone` to a non-empty string, each run of the
+fantasy-engine command seeds it from the host computer's local time zone
+(`settings --time-zone`)
 ([Desk's system settings](../rich-terminal/AKASHIC-RICH-TERMINAL.md#91-desks-system-settings)).
 
 ## The session manifest

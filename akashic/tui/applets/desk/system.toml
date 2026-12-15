@@ -75,6 +75,17 @@ pack-size-bytes = 0
 settle-quiet-ms = 2000
 
 # ---------------------------------------------------------
+#  Clock
+# ---------------------------------------------------------
+[desk.clock]
+# The machine's local time zone, as a POSIX TZ rule string
+# (for example EST5EDT,M3.2.0,M11.1.0 or <+0530>-5:30).
+# Empty means UTC0.  Unless a configuration pins a zone
+# here, each run of the fantasy-engine command seeds this
+# from the host computer's local time zone.
+time-zone = ""
+
+# ---------------------------------------------------------
 #  User volume
 # ---------------------------------------------------------
 [user-volume]

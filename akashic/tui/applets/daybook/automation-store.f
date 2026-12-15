@@ -75,6 +75,7 @@
 PROVIDED akashic-dbk-auto-store
 
 REQUIRE recurrence.f
+REQUIRE ../../../utils/system-tz.f
 REQUIRE ../../../runtime/identity.f
 REQUIRE ../../../math/entropy.f
 REQUIRE ../../../utils/checked-record.f
@@ -885,14 +886,15 @@ _DBAS-CURSOR BSLOT-CURSOR-SIZE + CONSTANT DBAS-SIZE
 \  Reading the file
 \ =====================================================================
 
-\ An empty store: counters at one, the default retention, and UTC.
+\ An empty store: counters at one, the default retention, and the system
+\ time zone (UTC0 when none is set).
 : _DBAS-FRESH  ( store -- )
     0 OVER _DBAS.GENERATION !
     DBAS-HEADER DUP DBAS-HEADER-SIZE 0 FILL
     1 OVER DBAS-H.SERIAL !
     1 OVER DBAS-H.OCCURRENCE !
     DBAS-DEFAULT-RETAIN OVER DBAS-H.RETAIN !
-    S" UTC0" ROT DBAS-H.ZONE TZ-STRING-MAX DBAS-FIELD! ;
+    SYSTZ-TEXT$ ROT DBAS-H.ZONE TZ-STRING-MAX DBAS-FIELD! ;
 
 \ The file open for reading, or 0 when it does not exist.
 : _DBAS-OPEN-READ  ( store -- fd|0 status )

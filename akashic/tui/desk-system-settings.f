@@ -10,8 +10,9 @@
 \  whether the machine may reach this computer and its local network,
 \  which Desk then warns of, and may set the size the Library cuts its
 \  packs at, how long input must be quiet before Desk settles the
-\  volumes, and the port and authority of the machine's web listener,
-\  which Desk's composition (desk-apt1.f) gives the Library and Desk.
+\  volumes, the machine's local time zone (utils/system-tz.f), and the
+\  port and authority of the machine's web listener, which Desk's
+\  composition (desk-apt1.f) gives the Library and Desk.
 \  While they open the listener, Desk warns at every start that it is
 \  reachable from outside the machine, at the authority they name.
 \ =====================================================================
@@ -20,6 +21,7 @@ PROVIDED akashic-tui-desk-system-settings
 
 REQUIRE platform/settings-disk.f
 REQUIRE ../utils/toml.f
+REQUIRE ../utils/system-tz.f
 REQUIRE check-mode.f
 REQUIRE rich-terminal/frame-refresh.f
 
@@ -120,6 +122,48 @@ VARIABLE DSET-PACK-SIZE-VALID
 \   keeps Desk's own default.
 VARIABLE DSET-SETTLE-QUIET-MS
 0 DSET-SETTLE-QUIET-MS !
+
+\ DSET-TIME-ZONE-VALID ( -- addr )
+\   Whether the last DSET-APPLY found [desk.clock] time-zone absent,
+\   empty, or a valid POSIX TZ string.
+VARIABLE DSET-TIME-ZONE-VALID
+-1 DSET-TIME-ZONE-VALID !
+
+\ DSET-TIME-ZONE ( -- a u )
+\   The machine's local time zone as the last DSET-APPLY set it
+\   (canonical POSIX TZ text, UTC0 by default).
+: DSET-TIME-ZONE  ( -- a u )  SYSTZ-TEXT$ ;
+
+\ DSET-TIME-ZONE-WARNING ( -- a u )
+\   What Desk says at its start when the time zone setting is malformed.
+: DSET-TIME-ZONE-WARNING  ( -- a u )
+    S" The time zone setting is not a POSIX TZ string; Desk uses UTC0." ;
+
+\ Apply [desk.clock] time-zone from the system settings text at A U.
+\ Absent or empty leaves UTC0 and is valid; a valid POSIX TZ string sets
+\ the machine's system time zone; any other value leaves UTC0 and marks
+\ DSET-TIME-ZONE-VALID false.  The TOML layer's error state and abort
+\ switch are left as they were.
+: _DSET-TIME-ZONE  ( a u -- )
+    TOML-ERR @ >R  TOML-ABORT-ON-ERROR @ >R  0 TOML-ABORT-ON-ERROR !
+    S" desk.clock.time-zone" TOML-PATH? IF
+        2DUP TOML-STRING? IF
+            TOML-GET-STRING TOML-OK? IF
+                DUP IF
+                    SYSTZ-SET 0= DSET-TIME-ZONE-VALID !
+                ELSE
+                    2DROP -1 DSET-TIME-ZONE-VALID !
+                THEN
+            ELSE
+                2DROP 0 DSET-TIME-ZONE-VALID !
+            THEN
+        ELSE
+            2DROP 0 DSET-TIME-ZONE-VALID !
+        THEN
+    ELSE
+        2DROP -1 DSET-TIME-ZONE-VALID !
+    THEN
+    R> TOML-ABORT-ON-ERROR !  R> TOML-ERR ! ;
 
 \ DSET-WEB-PORT ( -- addr )
 \   The TCP port of the machine's web listener as the last DSET-APPLY read
@@ -234,20 +278,23 @@ VARIABLE _DSET-WARN-U
 \   times, note in DSET-LOCAL-ACCESS whether local access is on, note the
 \   Library's pack size in DSET-PACK-SIZE-BYTES and in DSET-PACK-SIZE-VALID
 \   whether it was well formed, note the settle delay in
-\   DSET-SETTLE-QUIET-MS and the web listener's port and authority in
-\   DSET-WEB-PORT and DSET-WEB-AUTHORITY, build the warning Desk gives at
-\   its start, DSET-START-WARNING, and turn safe mode on, with the system
-\   settings as its reason, when they ask for it.  Settings that are
-\   absent or unreadable ask for nothing: they are outside data, not an
-\   anomaly.
+\   DSET-SETTLE-QUIET-MS, set the machine's local time zone (noting in
+\   DSET-TIME-ZONE-VALID whether it was well formed), note the web
+\   listener's port and authority in DSET-WEB-PORT and DSET-WEB-AUTHORITY,
+\   build the warning Desk gives at its start, DSET-START-WARNING, and
+\   turn safe mode on, with the system settings as its reason, when they
+\   ask for it.  Settings that are absent or unreadable ask for nothing:
+\   they are outside data, not an anomaly.
 : DSET-APPLY  ( -- )
     0 DSET-LOCAL-ACCESS !  0 DSET-SETTLE-QUIET-MS !
     0 DSET-PACK-SIZE-BYTES !  -1 DSET-PACK-SIZE-VALID !
+    -1 DSET-TIME-ZONE-VALID !  SYSTZ-RESET
     _DSET-WEB-CLEAR  _DSET-WARN-CLEAR
     S" system.toml" SETDISK-READ IF 2DROP EXIT THEN
     OVER >R 2DUP DSET-REFRESH 2DUP DSET-LOCAL-ACCESS? DSET-LOCAL-ACCESS !
     2DUP DSET-PACK-SIZE DSET-PACK-SIZE-VALID ! DSET-PACK-SIZE-BYTES !
     2DUP S" desk.volumes.settle-quiet-ms" DSET-MS DSET-SETTLE-QUIET-MS !
+    2DUP _DSET-TIME-ZONE
     2DUP _DSET-WEB  _DSET-START-WARNING-BUILD
     DSET-SAFE-MODE? R> FREE
     IF CHK-WHY-CONFIG CHK-SAFE-ON THEN ;

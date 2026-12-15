@@ -427,6 +427,60 @@ def test_a_run_writes_the_listener_s_address_into_the_settings_volume(tmp_path, 
     assert "forwards no port" in capsys.readouterr().err
 
 
+def test_settings_seed_host_time_zone_unless_configuration_pins_one(tmp_path, capsys):
+    """[desk.clock] time-zone accepts a POSIX TZ string and refuses any
+    malformed value.  settings --time-zone seeds the host's local zone into
+    system.toml when the configuration does not pin one, and keeps a pinned
+    zone untouched."""
+    from diskutil import MP64FS
+    from test_posix_tz import MALFORMED, SYNTHETIC
+
+    for zone, _canonical in SYNTHETIC:
+        assert config.is_posix_tz(zone), zone
+    for zone in ("UTC0", "EST5EDT,M3.2.0,M11.1.0", "<+0530>-5:30", "<-05>5"):
+        assert config.is_posix_tz(zone), zone
+    for bad in (*MALFORMED, "America/New_York", "UTC", "EST5\u00e9"):
+        assert not config.is_posix_tz(bad), bad
+
+    _refused(tmp_path, MINIMAL + '[desk.clock]\ntime-zone = "America/New_York"\n',
+             "POSIX TZ string")
+    _refused(tmp_path, MINIMAL + '[desk.clock]\ntime-zone = "EST5EDT"\n',
+             "POSIX TZ string")
+    _refused(tmp_path, MINIMAL + "[desk.clock]\ntime-zone = 5\n",
+             "must be a string")
+
+    path = tmp_path / "configuration.toml"
+    image = tmp_path / "machine" / "machine.img"
+    image.parent.mkdir()
+
+    def clock() -> dict:
+        settings = MP64FS(bytearray(settings_image_path(image).read_bytes()))
+        return tomllib.loads(settings.read_file("system.toml").decode())["desk"]["clock"]
+
+    # Unpinned configuration takes --time-zone from the run.
+    path.write_text(MINIMAL, encoding="utf-8")
+    assert main(["settings", str(path), str(image),
+                 "--time-zone", "EST5EDT,M3.2.0,M11.1.0"]) == 0
+    assert clock() == {"time-zone": "EST5EDT,M3.2.0,M11.1.0"}
+    assert main(["settings", str(path), str(image)]) == 0
+    assert clock() == {"time-zone": ""}
+
+    # A malformed --time-zone is refused.
+    assert main(["settings", str(path), str(image), "--time-zone", "America/New_York"]) == 1
+    assert "POSIX TZ string" in capsys.readouterr().err
+
+    # A configuration that pins a zone keeps it even when the host passes another.
+    path.write_text(MINIMAL + '[desk.clock]\ntime-zone = "JST-9"\n', encoding="utf-8")
+    assert main(["settings", str(path), str(image),
+                 "--time-zone", "EST5EDT,M3.2.0,M11.1.0"]) == 0
+    assert clock() == {"time-zone": "JST-9"}
+
+    # Explicit empty time-zone in configuration stays unpinned (takes host seed).
+    path.write_text(MINIMAL + '[desk.clock]\ntime-zone = ""\n', encoding="utf-8")
+    assert main(["settings", str(path), str(image), "--time-zone", "UTC0"]) == 0
+    assert clock() == {"time-zone": "UTC0"}
+
+
 def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
     """The image holds the applets the lenses name, entries first; its boot
     installs them and opens none, since the Practice's manifest says what

@@ -376,3 +376,74 @@ def test_the_boot_disk_s_filesystem_stays_attached() -> None:
     assert _results(runtime, boot_volume) == (boot,)
     # The boot disk's filesystem still works.
     assert _results(runtime, "S\" /\" _MP64VFS-VFS @ VFS-RESOLVE? NIP") == (0,)
+
+
+def _time_zone(runtime: MegaForthRuntime) -> tuple[str, bool]:
+    address, length, valid = _results(
+        runtime, "DSET-APPLY DSET-TIME-ZONE DSET-TIME-ZONE-VALID @")
+    text = runtime.memory.read_bytes(address, length).decode() if length else ""
+    return text, valid != 0
+
+
+def test_the_settings_set_the_machine_s_local_time_zone() -> None:
+    """[desk.clock] time-zone sets utils/system-tz.f as Desk starts.  Empty,
+    absent, or broken TOML leaves UTC0 valid; a valid POSIX TZ string is
+    compiled and stored canonically; a later DSET-APPLY without a zone
+    resets cleanly back to UTC0."""
+    runtime = _runtime(_settings_image({"system.toml": SYSTEM_TOML.encode()}))
+    assert _time_zone(runtime) == ("UTC0", True)
+
+    est = SYSTEM_TOML.replace('time-zone = ""\n', 'time-zone = "EST5EDT,M3.2.0,M11.1.0"\n')
+    assert est != SYSTEM_TOML
+    runtime = _runtime(_settings_image({"system.toml": est.encode()}))
+    assert _time_zone(runtime) == ("EST5EDT,M3.2.0,M11.1.0", True)
+    assert _safe_mode(runtime) == 0
+    # 2026-12-16 02:00:00 UTC (1797386400) is 2026-12-15 21:00:00 EST (1797368400).
+    assert _results(runtime, "1797386400 SYSTZ-UTC>LOCAL") == (1797368400, 0)
+    # SYSTZ-SET is atomic: an invalid string leaves EST5EDT in place.
+    assert _results(runtime, 'S" America/New_York" SYSTZ-SET')[0] != 0
+    addr, length = _results(runtime, "SYSTZ-TEXT$")
+    assert runtime.memory.read_bytes(addr, length).decode() == "EST5EDT,M3.2.0,M11.1.0"
+
+    # Non-canonical offset (DST offset equal to std - 1h) canonicalizes cleanly.
+    noncanon = SYSTEM_TOML.replace('time-zone = ""\n', 'time-zone = "EST5EDT4,0/0,J365/25"\n')
+    runtime = _runtime(_settings_image({"system.toml": noncanon.encode()}))
+    assert _time_zone(runtime) == ("EST5EDT,0/0,J365/25", True)
+
+    # Absent key or broken TOML leaves UTC0 valid and leaves no TOML error.
+    for text in (
+        b"[desk.rich-terminal]\nsafe-mode = false\n",
+        b'[desk.clock\ntime-zone = "EST5"\n',
+    ):
+        runtime = _runtime(_settings_image({"system.toml": text}))
+        assert _time_zone(runtime) == ("UTC0", True)
+        assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
+
+    # Re-applying with no settings disk resets a previously set zone to UTC0.
+    runtime = _runtime(None)
+    assert _results(runtime, 'S" JST-9" SYSTZ-SET') == (0,)
+    assert _time_zone(runtime) == ("UTC0", True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        b'[desk.clock]\ntime-zone = "America/New_York"\n',
+        b'[desk.clock]\ntime-zone = "EST"\n',
+        b'[desk.clock]\ntime-zone = "EST5EDT"\n',
+        b"[desk.clock]\ntime-zone = 5\n",
+        b"[desk.clock]\ntime-zone = true\n",
+    ),
+    ids=("iana-name", "no-offset", "no-dst-rule", "integer", "boolean"),
+)
+def test_a_malformed_time_zone_falls_back_to_utc0_and_warns_at_start(text) -> None:
+    """A [desk.clock] time-zone that is not a POSIX TZ string leaves UTC0
+    active, marks DSET-TIME-ZONE-VALID false, and supplies a start warning."""
+    runtime = _runtime(_settings_image({"system.toml": text}))
+    assert _time_zone(runtime) == ("UTC0", False)
+    address, length = _results(runtime, "DSET-TIME-ZONE-WARNING")
+    warning = runtime.memory.read_bytes(address, length).decode()
+    assert "POSIX TZ" in warning and "UTC0" in warning
+    assert _results(runtime, "CHK-DAMAGE-COUNT @")[0] == 0
+    assert _results(runtime, "TOML-ERR @ TOML-ABORT-ON-ERROR @") == (0, 0)
+

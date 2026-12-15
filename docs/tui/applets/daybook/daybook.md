@@ -144,8 +144,11 @@ Ctrl+N in the automations view makes a new reminder in three prompts:
 
 A wrong answer says why and asks again. Each new reminder draws a fresh
 create key, so a submit that arrives twice still makes one reminder.
-Automations, Default Zone sets the zone new automations start with; it
-starts as `UTC0`.
+Automations, Default Zone sets the zone new automations start with; a fresh
+store starts with Desk's system time zone (`utils/system-tz.f`, seeded from
+`[desk.clock] time-zone` in `system.toml`, or `UTC0` when none is set), and
+Daybook's calendar highlights "today" in that same system time zone while
+keeping any default-automation or per-automation zone override independent.
 
 Ctrl+G, anywhere in Daybook inside Desk, makes a new Agent run. It first
 asks Desk for the models the Agent offers, and says so when there are

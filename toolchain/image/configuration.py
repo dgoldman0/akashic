@@ -55,6 +55,142 @@ from .rich import (
 # The format this reader takes, which every file names.
 FORMAT = 1
 
+# Bounds matching akashic/utils/posix-tz.f (IEEE Std 1003.1 §8.3 + RFC 8536).
+_TZ_STRING_MAX = 128
+_TZ_NAME_MAX = 16
+
+
+def _tz_digits(text: str, pos: int, max_digits: int) -> tuple[int, int, int]:
+    """Read up to MAX_DIGITS ASCII digits at POS: (value, count, next_pos)."""
+
+    value = 0
+    count = 0
+    n = len(text)
+    while pos < n and count < max_digits and "0" <= text[pos] <= "9":
+        value = value * 10 + (ord(text[pos]) - 48)
+        count += 1
+        pos += 1
+    return value, count, pos
+
+
+def _tz_clock(text: str, pos: int, hour_digits: int, max_hour: int) -> int | None:
+    """Parse hh[:mm[:ss]] bounded by MAX_HOUR hours, returning next pos or None."""
+
+    hours, count, pos = _tz_digits(text, pos, hour_digits)
+    if count == 0:
+        return None
+    seconds = hours * 3600
+    if pos < len(text) and text[pos] == ":":
+        minutes, mcount, pos = _tz_digits(text, pos + 1, 2)
+        if mcount != 2 or minutes >= 60:
+            return None
+        seconds += minutes * 60
+        if pos < len(text) and text[pos] == ":":
+            secs, scount, pos = _tz_digits(text, pos + 1, 2)
+            if scount != 2 or secs >= 60:
+                return None
+            seconds += secs
+    if seconds > max_hour * 3600:
+        return None
+    return pos
+
+
+def _tz_signed_clock(text: str, pos: int, hour_digits: int, max_hour: int) -> int | None:
+    if pos < len(text) and text[pos] in "+-":
+        pos += 1
+    return _tz_clock(text, pos, hour_digits, max_hour)
+
+
+def _tz_name(text: str, pos: int) -> int | None:
+    """Parse an unquoted or <...> quoted TZ name (3..16 bytes)."""
+
+    n = len(text)
+    if pos >= n:
+        return None
+    if text[pos] == "<":
+        pos += 1
+        start = pos
+        while pos < n and (
+            ("A" <= text[pos] <= "Z")
+            or ("a" <= text[pos] <= "z")
+            or ("0" <= text[pos] <= "9")
+            or text[pos] in "+-"
+        ):
+            pos += 1
+        length = pos - start
+        if not (3 <= length <= _TZ_NAME_MAX) or pos >= n or text[pos] != ">":
+            return None
+        return pos + 1
+    start = pos
+    while pos < n and (("A" <= text[pos] <= "Z") or ("a" <= text[pos] <= "z")):
+        pos += 1
+    length = pos - start
+    if not (3 <= length <= _TZ_NAME_MAX):
+        return None
+    return pos
+
+
+def _tz_date(text: str, pos: int) -> int | None:
+    """Parse Jn, n, or Mm.w.d with optional /time rule."""
+
+    n = len(text)
+    if pos >= n:
+        return None
+    if text[pos] == "J":
+        day, count, pos = _tz_digits(text, pos + 1, 3)
+        if count == 0 or not (1 <= day <= 365):
+            return None
+    elif text[pos] == "M":
+        month, count, pos = _tz_digits(text, pos + 1, 2)
+        if count == 0 or not (1 <= month <= 12) or pos >= n or text[pos] != ".":
+            return None
+        week, count, pos = _tz_digits(text, pos + 1, 1)
+        if count == 0 or not (1 <= week <= 5) or pos >= n or text[pos] != ".":
+            return None
+        wday, count, pos = _tz_digits(text, pos + 1, 1)
+        if count == 0 or not (0 <= wday <= 6):
+            return None
+    else:
+        day, count, pos = _tz_digits(text, pos, 3)
+        if count == 0 or not (0 <= day <= 365):
+            return None
+    if pos < n and text[pos] == "/":
+        pos = _tz_signed_clock(text, pos + 1, 3, 167)
+        if pos is None:
+            return None
+    return pos
+
+
+def is_posix_tz(text: str) -> bool:
+    """Whether TEXT is a POSIX TZ string accepted by utils/posix-tz.f."""
+
+    if not isinstance(text, str) or not (1 <= len(text) <= _TZ_STRING_MAX):
+        return False
+    if not text.isascii():
+        return False
+    pos = _tz_name(text, 0)
+    if pos is None:
+        return False
+    pos = _tz_signed_clock(text, pos, 2, 24)
+    if pos is None:
+        return False
+    if pos == len(text):
+        return True
+    pos = _tz_name(text, pos)
+    if pos is None:
+        return False
+    if pos < len(text) and text[pos] != ",":
+        pos = _tz_signed_clock(text, pos, 2, 24)
+        if pos is None:
+            return False
+    if pos >= len(text) or text[pos] != ",":
+        return False
+    pos = _tz_date(text, pos + 1)
+    if pos is None or pos >= len(text) or text[pos] != ",":
+        return False
+    pos = _tz_date(text, pos + 1)
+    return pos == len(text)
+
 
 class ConfigurationError(ValueError):
     """A configuration that cannot be built, with what is wrong and where."""
@@ -302,6 +438,13 @@ def _desk(data: object) -> dict[str, dict[str, object]]:
             key: _typed(value, type(shipped[table][key]), f"{where}.{key}")
             for key, value in keys.items()
         }
+        if table == "clock" and values[table].get("time-zone"):
+            zone = values[table]["time-zone"]
+            if not is_posix_tz(zone):
+                raise ConfigurationError(
+                    f"{where}.time-zone must be a POSIX TZ string "
+                    f"(such as EST5EDT,M3.2.0,M11.1.0 or UTC0), not {zone!r}"
+                )
     return values
 
 
@@ -629,7 +772,10 @@ def folder_files(configuration: Configuration, volume: str | None = None) -> dic
 
 
 def settings_values(
-    configuration: Configuration, *, host_port: int | None = None
+    configuration: Configuration,
+    *,
+    host_port: int | None = None,
+    time_zone: str | None = None,
 ) -> dict[str, dict[str, dict[str, object]]]:
     """The values CONFIGURATION gives Desk's system settings, local access
     among them, by settings file and table.  With HOST_PORT, the port of the
@@ -637,7 +783,8 @@ def settings_values(
     they open Desk's web listener on that port, for requests that name the
     address a browser on the host reaches it at; without it, as when the
     volumes are built, no listener opens, since only a run knows the
-    address."""
+    address.  With TIME_ZONE, a POSIX TZ string from the host, they seed
+    [desk.clock] time-zone unless the configuration already pinned one."""
 
     tables = {f"desk.{table}": dict(keys) for table, keys in configuration.desk.items()}
     tables["desk.network"] = {"local-access": configuration.local_access}
@@ -652,20 +799,29 @@ def settings_values(
             "listen-port": configuration.forward_port,
             "authority": f"{FORWARD_HOST}:{host_port}",
         }
+    if time_zone is not None:
+        if not is_posix_tz(time_zone):
+            raise ConfigurationError(
+                f"time zone must be a POSIX TZ string, not {time_zone!r}"
+            )
+        if not tables.get("desk.clock", {}).get("time-zone"):
+            tables.setdefault("desk.clock", {})["time-zone"] = time_zone
     return {DESK_SYSTEM_SETTINGS: tables}
 
 
 def write_settings(configuration: Configuration, target: Path, *,
-                   host_port: int | None = None) -> Path:
+                   host_port: int | None = None,
+                   time_zone: str | None = None) -> Path:
     """Write the settings volume of CONFIGURATION's machine, whose boot
-    image is TARGET, as its build writes it, with HOST_PORT as
-    settings_values takes it: a run that forwards a port writes it before
-    the machine starts, once it has the port.  The volume is the host's to
-    write, since the machine never writes it."""
+    image is TARGET, as its build writes it, with HOST_PORT and TIME_ZONE
+    as settings_values takes them: a run writes it before the machine
+    starts, seeding the host's local time zone unless the configuration
+    pins one and opening the web listener when the run forwards a port.
+    The volume is the host's to write, since the machine never writes it."""
 
     return image_build._build_settings_image(
         image_spec(configuration), Path(target),
-        values=settings_values(configuration, host_port=host_port),
+        values=settings_values(configuration, host_port=host_port, time_zone=time_zone),
     )
 
 

@@ -103,6 +103,7 @@
 PROVIDED akashic-dbk-auto-view
 
 REQUIRE automation-service.f
+REQUIRE ../../../utils/system-tz.f
 REQUIRE ../../../interop/scheduled-dispatch.f
 REQUIRE ../../../interop/resource-contract.f
 REQUIRE ../../../utils/string.f
@@ -967,7 +968,7 @@ _DBAV-DOC-TITLE RCON-TITLE-MAX + 7 + -8 AND CONSTANT DBAV-SIZE
 
 \ The store's default zone.
 : DBAV-DEFAULT-ZONE$  ( view -- address length )
-    DUP _DBAV-STATE DBAS-READY <> IF DROP S" UTC0" EXIT THEN
+    DUP _DBAV-STATE DBAS-READY <> IF DROP SYSTZ-TEXT$ EXIT THEN
     _DBAV-STORE DBAS-HEADER DBAS-H.ZONE DBAS-FIELD$ ;
 
 : DBAV-DEFAULT-ZONE!  ( address length view -- status )

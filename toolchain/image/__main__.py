@@ -3,7 +3,8 @@
     python3 -m toolchain.image check CONFIGURATION
     python3 -m toolchain.image build CONFIGURATION IMAGE
         [--fresh-user-volume] [--built-from FILE] [--journey]
-    python3 -m toolchain.image settings CONFIGURATION IMAGE [--host-port PORT]
+    python3 -m toolchain.image settings CONFIGURATION IMAGE
+        [--host-port PORT] [--time-zone TZ]
     python3 -m toolchain.image host
 
 check reads a configuration and prints what it says as JSON, or says what
@@ -74,6 +75,12 @@ def main(argv: list[str] | None = None) -> int:
         help="the port of this computer's 127.0.0.1 a run forwards to the "
              "configuration's forwarded port",
     )
+    settings.add_argument(
+        "--time-zone",
+        metavar="TZ",
+        help="the host's POSIX TZ rule string, seeded into [desk.clock] "
+             "time-zone unless the configuration pins one",
+    )
     commands.add_parser("host", help="check what a build needs from this computer")
     args = parser.parse_args(argv)
     try:
@@ -85,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(summary(configuration), indent=2, sort_keys=True))
             return 0
         if args.command == "settings":
-            write_settings(configuration, args.image, host_port=args.host_port)
+            write_settings(configuration, args.image, host_port=args.host_port,
+                           time_zone=args.time_zone)
             return 0
         built_from = None
         if args.built_from is not None:
