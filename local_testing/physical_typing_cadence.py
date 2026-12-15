@@ -445,7 +445,7 @@ def worker(args):
                 server.kill()
                 server.wait(timeout=10)
         server_log.close()
-        pygame.quit()
+        journey_api.close_viewer_display(pygame)
         write_json(artifact / "result.json", {"kind": KIND, "outcome": outcome,
                                               "last_status": last_status,
                                               "sent": getattr(journey, "sent", 0),

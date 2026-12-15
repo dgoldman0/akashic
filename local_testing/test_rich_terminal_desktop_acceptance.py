@@ -7,6 +7,8 @@ import json
 import inspect
 import os
 import re
+import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -4614,6 +4616,75 @@ def test_scripted_pointer_input_is_blocked_and_startup_motion_is_cleared() -> No
     assert len(set_modes) == len(isolates) == 2
     assert all(set_mode < isolate for set_mode, isolate in zip(set_modes, isolates))
     assert isolates[0] < scripted_loop < set_modes[1]
+
+
+# Opens the viewer's window under SDL's dummy driver, resizes it three times
+# as the viewer does when the terminal's size changes, and prints each window
+# event's window: its type and whether it is the Window the viewer keeps.
+# Collecting garbage and allocating over it first gives freed memory a new
+# use, as a long run does.
+_VIEWER_WINDOW_CHILD = r"""
+import gc
+import os
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+import akashic_tui  # noqa: F401
+import pygame
+import rich_terminal_desktop_acceptance as runner
+
+pygame.display.init()
+runner.open_viewer_window(pygame, (320, 200), "viewer window check")
+kept = getattr(runner, "_viewer_sdl_window", None)
+gc.collect()
+junk = [bytearray(64) for _ in range(20000)]
+for size in ((400, 300), (500, 320), (360, 240)):
+    pygame.display.set_mode(size)
+    for event in pygame.event.get():
+        if hasattr(event, "window"):
+            print(
+                "event",
+                pygame.event.event_name(event.type),
+                type(event.window).__name__,
+                event.window is kept,
+                flush=True,
+            )
+runner.close_viewer_display(pygame)
+print("closed", flush=True)
+"""
+
+
+def test_the_viewer_keeps_its_pygame_window_while_its_events_name_it(
+    tmp_path,
+) -> None:
+    # pygame records a pointer to the display's Window in the SDL window
+    # without holding a reference, and puts it in every window event it
+    # reads.  The child runs alone, so that a crash fails this test, and
+    # under Python's debug allocator, which marks freed memory, so that a
+    # Window let go too early cannot pass for a live one.
+    script = tmp_path / "viewer_window_child.py"
+    script.write_text(_VIEWER_WINDOW_CHILD)
+    local_testing = str(Path(acceptance_runner.__file__).resolve().parent)
+    env = dict(os.environ, PYTHONMALLOC="debug")
+    env["PYTHONPATH"] = os.pathsep.join(
+        path for path in (local_testing, os.environ.get("PYTHONPATH")) if path
+    )
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    detail = (result.returncode, result.stdout[-3000:], result.stderr[-3000:])
+    assert result.returncode == 0, detail
+    lines = result.stdout.splitlines()
+    events = [line.split() for line in lines if line.startswith("event ")]
+    # Each resize reports at least the window's new size.
+    assert len(events) >= 3, detail
+    assert all(event[2:] == ["Window", "True"] for event in events), detail
+    assert lines[-1] == "closed", detail
 
 
 def test_manual_pointer_trace_records_exact_target_and_backpressure_result(

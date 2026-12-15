@@ -11564,6 +11564,15 @@ def _pointer_event_types(pygame_module) -> tuple[int, ...]:
     )
 
 
+# The pygame Window of the viewer's display, from open_viewer_window until
+# close_viewer_display has closed the display.  pygame records a pointer to
+# it in the SDL window, as the window's "pg_window" data, without holding a
+# reference of its own, and puts that pointer in every window event it reads.
+# Were the Window freed while the SDL window lives, each such event would
+# carry freed memory.
+_viewer_sdl_window = None
+
+
 def open_viewer_window(pygame_module, size: tuple[int, int], caption: str):
     """Open the viewer's window on the real display, out of the way.
 
@@ -11575,21 +11584,30 @@ def open_viewer_window(pygame_module, size: tuple[int, int], caption: str):
     state: it waits in the dock, takes no key typed elsewhere, and comes
     forward like any window when opened.  Frames reach it all the while,
     through the same display path as a window in view.  Any other driver
-    shows the window as SDL does."""
+    shows the window as SDL does.
 
+    The display's pygame Window stays referenced until close_viewer_display
+    has closed the display.  A later set_mode, which resizes the viewer,
+    keeps the same SDL window, and so the same Window, as long as the
+    OpenGL flag stays as it is; the viewer never sets it."""
+
+    global _viewer_sdl_window
     window = pygame_module.display.set_mode(size, pygame_module.HIDDEN)
     pygame_module.display.set_caption(caption)
     from pygame._sdl2.video import Window
 
+    # The new Window takes the SDL window's pointer before the name lets go
+    # of any earlier one.
+    _viewer_sdl_window = Window.from_display_module()
     x11 = None
     if pygame_module.display.get_driver() == "x11":
         x11 = _X11ViewerWindow.open(pygame_module.display.get_wm_info().get("window"))
     if x11 is None:
-        Window.from_display_module().show()
+        _viewer_sdl_window.show()
         return window
     try:
         x11.before_map()
-        Window.from_display_module().show()
+        _viewer_sdl_window.show()
         # GNOME minimizes no window that is out of the task list.
         x11.remove_states("_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_DEMANDS_ATTENTION")
         pygame_module.display.iconify()
@@ -11603,6 +11621,17 @@ def open_viewer_window(pygame_module, size: tuple[int, int], caption: str):
     finally:
         x11.close()
     return window
+
+
+def close_viewer_display(pygame_module) -> None:
+    """Close pygame, and the viewer's display with it, and only then let the
+    display's pygame Window go: until the SDL window is destroyed, every
+    window event pygame reads carries a pointer to that Window.  If closing
+    raises, the Window stays referenced."""
+
+    global _viewer_sdl_window
+    pygame_module.quit()
+    _viewer_sdl_window = None
 
 
 class _X11ViewerWindow:
@@ -13744,7 +13773,7 @@ def run_physical_desktop_acceptance(
             client.close()
         if pygame_initialized:
             try:
-                pygame.quit()
+                close_viewer_display(pygame)
             except Exception:
                 pass
 
