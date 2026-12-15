@@ -38,6 +38,7 @@ from akashic_tui import (
     build_image,
     dependency_closure,
     dependency_order,
+    later_roots,
 )
 from diskutil import FLAG_SYSTEM, FTYPE_FORTH, MP64FS
 from toolchain.image.closure import PROVIDED_RE
@@ -54,9 +55,9 @@ def _later_modules() -> set[str]:
     loads last, so that the system volume holds their token forms too."""
 
     roots = (MP64FS_VFS_PLATFORM_MODULE, *PROFILES[PROFILE].roots)
-    return set(dependency_closure((*roots, *PROFILES[PROFILE].later_roots))) - set(
-        dependency_closure(roots)
-    )
+    later = later_roots(roots)
+    assert later == ("tui/applets/desk/desk-account.f",)
+    return set(dependency_closure((*roots, *later))) - set(dependency_closure(roots))
 
 
 # ---- the builder's own part -------------------------------------------------

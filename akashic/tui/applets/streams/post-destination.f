@@ -63,6 +63,7 @@
 
 PROVIDED akashic-streams-postdest
 
+REQUIRE destination.f
 REQUIRE bluesky-destination.f
 REQUIRE operational-dispatch.f
 REQUIRE heap-cell.f
@@ -76,41 +77,14 @@ REQUIRE ../../../utils/record-table.f
 \ ---------------------------------------------------------------------
 \ Vocabulary
 \ ---------------------------------------------------------------------
-
- 0 CONSTANT SPDEST-S-OK
- 1 CONSTANT SPDEST-S-INVALID
- 2 CONSTANT SPDEST-S-STATE       \ not open, or a post is under way
- 3 CONSTANT SPDEST-S-SIGNED-OUT  \ no account to post as
- 4 CONSTANT SPDEST-S-LIMIT       \ empty, or past the profile
- 5 CONSTANT SPDEST-S-VERSION     \ the text is not the version's
- 6 CONSTANT SPDEST-S-STORE       \ the outbox refused: SPDEST-STORE-STATUS@
- 7 CONSTANT SPDEST-S-NOMEM
- 8 CONSTANT SPDEST-S-READ-ONLY
- 9 CONSTANT SPDEST-S-SPENT       \ the version cannot be sent again
-10 CONSTANT SPDEST-S-NOT-FOUND
-
-\ How a post goes, as its owner tells it.
-0 CONSTANT SPDEST-D-QUEUED
-1 CONSTANT SPDEST-D-SENDING
-2 CONSTANT SPDEST-D-DELIVERED
-3 CONSTANT SPDEST-D-UNCERTAIN
-4 CONSTANT SPDEST-D-FAILED
-5 CONSTANT SPDEST-D-LOOKING    \ its mentions are being looked up
-
-\ Why a post failed before the outbox took it.
-0 CONSTANT SPDEST-WHY-UNKNOWN     \ a handle names no account
-1 CONSTANT SPDEST-WHY-NO-ANSWER   \ a lookup had no answer, or none in time
-2 CONSTANT SPDEST-WHY-STORE       \ no memory for it, or the outbox refused it
+\ The statuses, how a post goes, and why it failed before the outbox are
+\ destination.f's, which every destination answers in.  The profile's
+\ name, label and text are bluesky-destination.f's.
 
 \ What a person sends from documents: the input the posting flow names.
 0x646F6373 CONSTANT STREAMS-PROTOCOL-DOCUMENTS     \ "docs"
 \ The outbox's payload: a post's envelope.
 0x706F7374 CONSTANT STREAMS-MEDIA-BSKY-POST        \ "post"
-
-\ The destination's profile: its name and label (bluesky-destination.f)
-\ and the text it takes.
-BSKY-TEXT-RECORD-GRAPHEME-MAX CONSTANT SPDEST-GRAPHEMES
-BSKY-TEXT-RECORD-TEXT-MAX CONSTANT SPDEST-BYTES
 
 \ The connector's declared behaviour: how long a post may take, and how
 \ often one version may be sent again after it failed or its outcome was
@@ -1556,3 +1530,34 @@ VARIABLE _SPLK-NOW
 : SPDEST-F-CID$      ( owner -- a u )
     _SPD-RT DUP _SPR.RECEIPT OVER _SPR.RECEIPT-U @ +
     SWAP _SPR.CORRELATION-U @ ;
+
+\ ---------------------------------------------------------------------
+\ The record of entries Streams calls
+\ ---------------------------------------------------------------------
+\ Streams loads this module the first time a person sends a post or
+\ reads a delivery, and calls the destination through this record
+\ (destination.f), which it finds as SPDEST-ENTRIES once the load is done.
+
+CREATE _SPD-ENTRIES SPDE-SIZE ALLOT
+SPDEST-SIZE           _SPD-ENTRIES SPDE-OWNER-SIZE + !
+' SPDEST-INIT         _SPD-ENTRIES SPDE-INIT + !
+' SPDEST-OPEN         _SPD-ENTRIES SPDE-OPEN + !
+' SPDEST-OPEN?        _SPD-ENTRIES SPDE-OPEN? + !
+' SPDEST-TICK         _SPD-ENTRIES SPDE-TICK + !
+' SPDEST-IDLE?        _SPD-ENTRIES SPDE-IDLE? + !
+' SPDEST-CLOSE        _SPD-ENTRIES SPDE-CLOSE + !
+' SPDEST-SEND         _SPD-ENTRIES SPDE-SEND + !
+' SPDEST-KEY          _SPD-ENTRIES SPDE-KEY + !
+' SPDEST-POST@        _SPD-ENTRIES SPDE-POST@ + !
+' SPDEST-FOUND        _SPD-ENTRIES SPDE-FOUND + !
+' SPDEST-WHY          _SPD-ENTRIES SPDE-WHY + !
+' SPDEST-UNRESOLVED$  _SPD-ENTRIES SPDE-UNRESOLVED$ + !
+' SPDEST-FINISHED@    _SPD-ENTRIES SPDE-FINISHED@ + !
+' SPDEST-F-ATTEMPT    _SPD-ENTRIES SPDE-F-ATTEMPT + !
+' SPDEST-F-RESOURCE   _SPD-ENTRIES SPDE-F-RESOURCE + !
+' SPDEST-F-REVISION   _SPD-ENTRIES SPDE-F-REVISION + !
+' SPDEST-F-DIGEST     _SPD-ENTRIES SPDE-F-DIGEST + !
+' SPDEST-F-OUTCOME    _SPD-ENTRIES SPDE-F-OUTCOME + !
+' SPDEST-F-URI$       _SPD-ENTRIES SPDE-F-URI$ + !
+' SPDEST-F-CID$       _SPD-ENTRIES SPDE-F-CID$ + !
+_SPD-ENTRIES SPDEST-ENTRIES !

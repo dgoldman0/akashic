@@ -5,6 +5,11 @@ KDOS recognizes line-leading uppercase ``REQUIRE`` and ``PROVIDED`` markers
 separated by ASCII spaces.  Keeping that exact grammar here prevents packaging,
 architecture checks, and direct dependency tests from inventing subtly different
 graphs.
+
+A component declares a module it loads after the boot, the first time it is
+used, with a line-leading ``LATER-ROOT`` (``akashic/utils/later-root.f``), in
+the same grammar: the image tool takes the later roots of a boot from the
+modules the boot loads (:func:`later_roots`).
 """
 
 from __future__ import annotations
@@ -19,6 +24,9 @@ from pathlib import Path
 REQUIRE_RE = re.compile(r"^ *REQUIRE +([^ \r\n]+)", re.MULTILINE)
 PROVIDED_RE = re.compile(r"^ *PROVIDED +([^ \r\n]+)", re.MULTILINE)
 MODULE_KEY_BYTES = 23
+# A later root's declaration: LATER-ROOT, the name it defines, then the
+# module's path from the module source's root, which begins with "/".
+LATER_ROOT_RE = re.compile(r"^ *LATER-ROOT +[^ \r\n]+ +([^ \r\n]+)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -97,6 +105,61 @@ def dependency_closure(
         pending.extend(reversed(dependencies))
 
     return tuple(sorted(seen))
+
+
+def later_root_markers(text: str, declaring: str) -> tuple[str, ...]:
+    """Return the later roots a module's text declares, as module paths.
+
+    A component loads its later root long after any load of its own has
+    ended, from whatever directory the module source then has, so the path
+    is named from the root; one without the leading "/" is refused rather
+    than read from the declaring module's directory."""
+    found = []
+    for match in LATER_ROOT_RE.finditer(text):
+        path = match.group(1)
+        if not path.startswith("/"):
+            raise ValueError(
+                f"{declaring}: a later root is named from the module source's "
+                f"root, with a leading /: {path!r}"
+            )
+        found.append(normalize_module(path))
+    return tuple(found)
+
+
+def later_roots(
+    source_root: Path,
+    roots: tuple[str, ...],
+    *,
+    external_modules: Mapping[str, Path] | None = None,
+) -> tuple[str, ...]:
+    """Return the later roots of a boot that loads *roots*.
+
+    They are the later roots that the modules of the boot's closure declare,
+    and those that a later root's own closure declares, each once, in the
+    order the declaring modules sort, less any module the boot loads."""
+    booted = set(
+        dependency_closure(source_root, roots, external_modules=external_modules)
+    )
+    found: list[str] = []
+    scanned: set[str] = set()
+    pending = sorted(booted)
+    while pending:
+        module = pending.pop(0)
+        if module in scanned:
+            continue
+        scanned.add(module)
+        text = _module_source_path(source_root, module, external_modules).read_text(
+            encoding="utf-8"
+        )
+        for later in later_root_markers(text, module):
+            if later in booted or later in found:
+                continue
+            found.append(later)
+            needs = dependency_closure(
+                source_root, (later,), external_modules=external_modules
+            )
+            pending.extend(sorted(set(needs) - scanned))
+    return tuple(found)
 
 
 def dependency_order(

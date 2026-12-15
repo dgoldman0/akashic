@@ -982,20 +982,22 @@ its P-256 and DPoP code, that a person who never signs in does not need.
   to an exchange the borrower owns ([account.md](../../../atproto/account.md#lending-the-session)),
   and names the handle and DID signed in (`ATAS-HANDLE$`, `ATAS-DID$`);
   before the part has loaded there is no session to lend.
-- **Loading.** The composition names the part's module
-  (`DESK-ACCOUNT-MODULE!`), and Desk asks the module source whether it
-  holds it, as KDOS's loader asks (MegaPad's module-source contract); a
-  system without it says that Bluesky sign-in is not part of it.  The first
-  time, a notice says that sign-in is loading, it is painted, and on the
-  next tick KDOS's module loader compiles the part as a boot's REQUIRE
-  does; a load that fails is rolled back by the loader and a notice says
-  so.  As it loads, the part registers its entries (`DESK-ACCOUNT-PART!`),
-  which Desk calls from its tick, its screen service, its overlay
-  placement and its prompt.  An image carries the part as a later root
-  (`ImageSpec.later_roots`): on the system volume beside the boot's
-  modules, in token form when they are, since the boot that records token
-  forms loads the part last.  A linked image without the system volume
-  does not carry it.
+- **Loading.** The part is Desk's later root, which `desk.f` declares
+  with `LATER-ROOT _DESK-ACCOUNT-ROOT /tui/applets/desk/desk-account.f`
+  ([later-root.md](../../../utils/later-root.md)).  Desk asks the module
+  source whether it holds the part, as KDOS's loader asks (MegaPad's
+  module-source contract); a system without it says that Bluesky sign-in
+  is not part of it.  The first time, a notice says that sign-in is
+  loading, it is painted, and on the next tick KDOS's module loader
+  compiles the part as a boot's REQUIRE does; a load that fails is rolled
+  back by the loader and a notice says so.  As it loads, the part
+  registers its entries (`DESK-ACCOUNT-PART!`), which Desk calls from its
+  tick, its screen service, its overlay placement and its prompt.  The
+  image tool reads the declaration, so every image whose boot loads Desk
+  carries the part on its system volume beside the boot's modules, in
+  token form when they are, since the boot that records token forms loads
+  the part last.  A linked image without the system volume does not carry
+  it.
 - **Sheet.** `account-surface.f` is an overlay dialog titled Bluesky.  It
   says what the account is doing and offers what that allows: Sign in when
   signed out, with the reason the last attempt stopped or, after the

@@ -8,19 +8,26 @@ the feed sources open in Streams' folder and lend to Streams' other
 connectors (`FEEDSRC-STORE@`, [feed-sources.md](feed-sources.md)). A post
 reaches the destination only after the person sends it: Pad asks for
 `resource.send`, Desk reviews the exact text with the person, and Streams
-hands the confirmed version to `SPDEST-SEND`.
+hands the confirmed version to `SPDEST-SEND`. The destination is a later
+root ([later-root.md](../../../utils/later-root.md)), which Streams loads
+the first time a person sends a post or reads a delivery
+([streams.md](streams.md#posting)) and then calls through a record of
+entries the module fills as it loads.
 
 ## The profile
 
 The destination's profile is the post lexicon's: plain text of at most 300
 characters and 3,000 bytes (`SPDEST-GRAPHEMES`, `SPDEST-BYTES`, from
-`BSKY-TEXT-RECORD-GRAPHEME-MAX` and `BSKY-TEXT-RECORD-TEXT-MAX` in
+`BSKY-TEXT-RECORD-GRAPHEME-MAX` and `BSKY-TEXT-RECORD-TEXT-MAX`, which
+`atproto/bluesky-text-limits.f` holds for
 [bluesky-text-record.md](../../../atproto/bluesky-text-record.md)). Its name,
 `org.akashic.streams/bluesky.post` (`SPDEST-PROFILE$`), is what a Library
-draft records as its destination, and its label is `Bluesky`. These names
-and the destination's identity (`SPDEST-DESTINATION-ID`, the posting
-connector's id) are defined in `bluesky-destination.f`, which Streams' realize
-word shares to answer a Practice's binding of the destination. Characters are
+draft records as its destination, and its label is `Bluesky`. These names,
+the profile's limits and the destination's identity
+(`SPDEST-DESTINATION-ID`, the posting connector's id) are defined in
+`bluesky-destination.f`, which the boot loads with Streams and which
+Streams' realize word shares to answer a Practice's binding of the
+destination. Characters are
 counted as text is counted against a limit (`GR-TEXT-COUNT-WITH`,
 [grapheme.md](../../../text/grapheme.md)), the same count Pad shows, and the
 destination holds the text to the profile whatever offered it. The record a
@@ -150,6 +157,26 @@ so a post never leaves as an account it was not sent as. A reopened store's
 records are adopted as they are when they declare what the destination
 does.
 
+## The record of entries Streams calls
+
+Streams' boot holds none of this module, so Streams calls it through a
+record of entries, `SPDE-SIZE` bytes that `streams/destination.f` lays out
+and the module fills as it loads; the module then leaves the record in
+`SPDEST-ENTRIES`, a cell of `bluesky-destination.f`, which holds 0 until
+then. The record's first cell, `SPDE-OWNER-SIZE`, is the size of the
+owner's descriptor, `SPDEST-SIZE`, which Streams takes from the heap for
+each instance; each other cell holds the token of one word of the API
+below, each taking the owner last: `SPDE-INIT`, `-OPEN`, `-OPEN?`, `-TICK`,
+`-IDLE?`, `-CLOSE`, `-SEND`, `-KEY`, `-POST@`, `-FOUND`, `-WHY`,
+`-UNRESOLVED$`, `-FINISHED@` and the finished post's `-F-ATTEMPT`,
+`-F-RESOURCE`, `-F-REVISION`, `-F-DIGEST`, `-F-OUTCOME`, `-F-URI$` and
+`-F-CID$`. Each cell declares the effect of the token it holds, so the
+checker follows every call through it. `destination.f` also holds the
+vocabulary the entries answer in: the statuses (`SPDEST-S-`), how a post
+goes (`SPDEST-D-`) and why it failed before the outbox (`SPDEST-WHY-`). A
+second destination fills a record of its own in the same layout and answers
+in the same vocabulary.
+
 ## API
 
 | Word | Stack | What it does |
@@ -168,6 +195,12 @@ does.
 
 ## Tests and cost
 
+`local_testing/test_streams_posting.py` loads the destination as Streams
+does, from a system volume the image tool writes, the first time a post is
+sent or a delivery read, and checks that a second send loads nothing, that
+the review's preview loads it the tick after its notice is painted, that a
+load that fails refuses the send with a notice and the next send loads it,
+and that a system without the destination shows no review.
 `local_testing/test_streams_post_destination.py` runs the admission rules
 natively over a RAM volume with an account that lends no session, among them
 a post with a mention waiting for its lookups and dropped when the

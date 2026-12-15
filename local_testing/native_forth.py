@@ -9,17 +9,23 @@ modules' own ``REQUIRE`` markers, so a suite names only its roots.
 A suite whose closure takes too long to load for every check can instead
 load one machine with :meth:`NativeForth.shared` and run each check in it.
 Its checks must then reset any state they rely on.
+
+A suite may also carry the later roots its closure declares
+(akashic/utils/later-root.f) on a system volume, as an image's system
+volume carries them, so that a component loads one through KDOS's own
+module loader the first time it is used (:func:`later_volume`).
 """
 
 from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 from akashic_path import AKASHIC_ROOT
-from toolchain.image.closure import dependency_order
+from toolchain.image.closure import dependency_closure, dependency_order, later_roots
 
 
 SOURCE_ROOT = AKASHIC_ROOT / "akashic"
@@ -32,16 +38,51 @@ from simulator.errors import SimulatorError  # noqa: E402
 from simulator.platform import create_address_space  # noqa: E402
 from simulator.runtime import MegaForthRuntime  # noqa: E402
 from simulator.stacks import StackError  # noqa: E402
+from simulator.storage import HostedStorageService  # noqa: E402
 
 
-def module_source(path: Path) -> bytes:
-    """Return a module's text without its REQUIRE and PROVIDED markers."""
+def module_source(path: Path, *, provided: bool = False) -> bytes:
+    """Return a module's text without its REQUIRE markers, and without its
+    PROVIDED marker unless PROVIDED keeps it, so that the boot registers
+    the module's name as a boot's REQUIRE would."""
 
+    markers = ("REQUIRE ",) if provided else ("REQUIRE ", "PROVIDED ")
     kept = [
         line for line in path.read_text(encoding="utf-8").splitlines()
-        if not line.lstrip().startswith(("REQUIRE ", "PROVIDED "))
+        if not line.lstrip().startswith(markers)
     ]
     return ("\n".join(kept) + "\n").encode()
+
+
+# What a machine that carries its later roots loads beside its closure, and
+# how its boot mounts the system volume and loads modules from it, as an
+# image's boot does (toolchain/image/build.py).
+SYSTEM_VOLUME_MODULE = "utils/fs/system-volume.f"
+SYSTEM_VOLUME_BOOT = (
+    "524288 A-XMEM ARENA-NEW THROW SYSVOL-MOUNT THROW\n"
+    "SYSVOL-SOURCE MODULE-SOURCE!\n"
+)
+
+
+def later_volume(roots: tuple[str, ...]) -> bytes:
+    """A system volume for a boot of ROOTS that carries its later roots.
+
+    The image tool writes it as it writes an image's system volume: an ext4
+    volume that holds each module of the boot's closure and of its later
+    roots' closures at its module path, as source.  A boot that registers
+    the names of the modules it loads (module_source's PROVIDED) loads a
+    later root through the volume's module source and finds what the boot
+    loaded already loaded.  It needs the e2fsprogs an image's build does."""
+
+    from toolchain.image import build as image_build
+
+    carried = dependency_closure(SOURCE_ROOT, roots + later_roots(SOURCE_ROOT, roots))
+    with tempfile.TemporaryDirectory(prefix="native-forth-later-") as scratch:
+        target = Path(scratch) / "system.img"
+        image_build._build_system_image(
+            carried, target, image_build._system_volume_toolchain()
+        )
+        return target.read_bytes()
 
 
 def load_sources(
@@ -96,7 +137,11 @@ class NativeForth:
     bounds everything loaded before the program.  With ``live_clock``, MS@
     follows host time, as the emulator's clock followed its cycles;
     otherwise it stays at zero.  ``external_size`` defaults to the canonical
-    128 MiB of XMEM, the Desktop's arrangement.
+    128 MiB of XMEM, the Desktop's arrangement.  With ``carry_later`` the
+    machine's system volume carries the later roots the closure declares
+    (:func:`later_volume`): the boot registers the names of the modules it
+    loads, loads the system volume's driver beside them, mounts the volume
+    and loads modules from it.
     """
 
     def __init__(
@@ -109,6 +154,7 @@ class NativeForth:
         external_size: int = 128 << 20,
         load_steps: int = 800_000_000,
         live_clock: bool = False,
+        carry_later: bool = False,
     ) -> None:
         self.roots = roots
         self.system_modules = system_modules
@@ -117,19 +163,28 @@ class NativeForth:
         self.external_size = external_size
         self.load_steps = load_steps
         self.live_clock = live_clock
+        self.carry_later = carry_later
+        self._later_volume: bytes | None = None
 
     @property
     def modules(self) -> tuple[str, ...]:
-        return dependency_order(SOURCE_ROOT, self.roots)
+        roots = self.roots + ((SYSTEM_VOLUME_MODULE,) if self.carry_later else ())
+        return dependency_order(SOURCE_ROOT, roots)
 
     def machine(self, *, cols: int = 80, rows: int = 24) -> MegaForthRuntime:
         """Return a fresh machine with KDOS, the closure and the prelude."""
 
+        system = None
+        if self.carry_later:
+            if self._later_volume is None:
+                self._later_volume = later_volume(self.roots)
+            system = HostedStorageService(self._later_volume, write_protected=True)
         runtime = MegaForthRuntime(
             memory=create_address_space(
                 external_size=self.external_size, hbw_size=1 << 20,
             ),
             execution_backend="native",
+            system_storage=system,
         )
         if self.live_clock:
             runtime.rtc.bind_monotonic_clock(time.monotonic_ns)
@@ -143,8 +198,10 @@ class NativeForth:
             if module in self.replace:
                 source = ("\n".join(self.replace[module]) + "\n").encode()
             else:
-                source = module_source(SOURCE_ROOT / module)
+                source = module_source(SOURCE_ROOT / module, provided=self.carry_later)
             sources.append((module, source))
+        if self.carry_later:
+            sources.append(("system volume", SYSTEM_VOLUME_BOOT.encode()))
         if self.prelude:
             sources.append(("prelude", ("\n".join(self.prelude) + "\n").encode()))
         load_sources(runtime, sources, self.load_steps)

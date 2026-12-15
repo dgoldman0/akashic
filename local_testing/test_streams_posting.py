@@ -28,13 +28,25 @@ destination of which no post was delivered, draws them as cards and opens
 one in Pad; and that a post whose outcome is not known goes to Library to
 be recorded on its document, again after a while when Library does not
 take it, and again when the post is followed.
+
+The destination is a later root, which Streams loads the first time a
+person sends a post or reads a delivery.  Most checks run on a machine
+whose boot loads it, as a composition that names it does, so Streams finds
+its entries at once.  The checks of the first use run on a machine whose
+system volume carries it as an image's does (native_forth.py's
+carry_later): the first send, or a read before any send, loads it through
+KDOS's module loader and a second send loads nothing; Desk's review asks
+for it, and the tick after its notice is painted loads it; a load that
+fails refuses the send with a notice, and the next send loads it; and a
+system that does not carry it says so and shows no review.
 """
 
 from __future__ import annotations
 
 import hashlib
 
-from native_forth import NativeForth
+from native_forth import SOURCE_ROOT, SYSTEM_VOLUME_MODULE, NativeForth
+from toolchain.image.closure import dependency_closure
 
 
 PRELUDE = r"""
@@ -150,7 +162,7 @@ SEP SI CINST.ENDPOINT !
     SI _STM-ACTIVATE
     0 0 24 80 RGN-NEW _STM-PANEL-INIT
     _STM-HOME-BIND _STM-FEEDS-OPEN _STM-POSTS-OPEN
-    _STM-POSTS SPDEST-OPEN? . CR ;
+    _STM-DEST 0<> . CR ;
 
 \ ---- Reading values ----
 CREATE T-REF RREF-SIZE ALLOT
@@ -224,7 +236,7 @@ VARIABLE SA  VARIABLE SU  VARIABLE SREV  VARIABLE T-BADDIG
 \ whether it names the post's key, which the destination took.
 : DELIVERY.  ( request -- )
     S" delivery" ROT CBR.RESULT L.
-    T-LOC2 QLOC.REF RREF.ID _STM-POSTS SPDEST-KEY RID= . CR ;
+    T-LOC2 QLOC.REF RREF.ID _STM-DEST-KEY RID= . CR ;
 \ How the post T-LOC2 names goes, as delivery.read answers.
 : FOLLOW.  ( -- )
     CBR-NEW THROW >R
@@ -326,13 +338,6 @@ CREATE ROW-REF RREF-SIZE ALLOT
 : DRAW  ( -- ) SI _STM-ACTIVATE _STM-PANEL WDG-DRAW ;
 
 \ ---- A post's lookups failing ----
-\ The waiting post the last send took fails before the outbox, for WHY,
-\ naming "@" and its handle, A U: as a lookup that failed leaves it.
-: T-FAIL  ( a u why -- )
-    _STM-POSTS SPDEST-KEY _STM-POSTS _SPD-RT _SPD-PENDING-FIND >R
-    R@ _SPP-WHY + !
-    DUP R@ _SPP-UNRESOLVED-U + ! R@ _SPP-UNRESOLVED + SWAP MOVE
-    _SPP-FAILED R> _SPP-STATE + ! ;
 \ "@" and the longest handle, 253 bytes in four labels.
 CREATE T-LONG 254 ALLOT
 : T-LONG!  ( -- )
@@ -369,15 +374,78 @@ CREATE T-KEY RID-SIZE ALLOT
     S" uri" ARGS LEN. S" cid" ARGS LEN. CR ;
 """
 
+# The waiting post the last send took fails before the outbox, for WHY,
+# naming "@" and its handle, A U: as a lookup that failed leaves it.  It
+# reads the destination's own state, so it compiles once the destination
+# has loaded.
+PENDING_FAIL = r"""
+: T-FAIL  ( a u why -- )
+    _STM-DEST-KEY _STM-DEST _SPD-RT _SPD-PENDING-FIND >R
+    R@ _SPP-WHY + !
+    DUP R@ _SPP-UNRESOLVED-U + ! R@ _SPP-UNRESOLVED + SWAP MOVE
+    _SPP-FAILED R> _SPP-STATE + ! ;
+"""
+
+# Streams with its destination loaded at boot.
 SUITE = NativeForth(
+    ("tui/applets/streams/streams.f", "tui/applets/streams/post-destination.f"),
+    system_modules=("networking.f",),
+    prelude=tuple((PRELUDE + PENDING_FAIL).strip().splitlines()),
+)
+
+# Module sources of a system whose medium fails, and of one that holds no
+# module.  T-SOURCE serves the system volume's modules, as SYSVOL-SOURCE
+# does, except that while T-BREAK is set it fails to read
+# atproto/resolve-handle.f, which the destination needs, as a medium that
+# fails partway through a load; T-NONE finds nothing.
+FIRST_USE_PRELUDE = r"""
+VARIABLE T-BREAK  0 T-BREAK !
+VARIABLE T-NAMED  0 T-NAMED !
+CREATE T-SOURCE /MODULE-SOURCE ALLOT
+: T-RESOLVE  ( c-addr u file source -- ior )
+    DROP >R
+    2DUP DUP 16 < IF 2DROP 0 ELSE + 16 - 16 S" resolve-handle.f" COMPARE 0= THEN
+    T-NAMED !
+    R> SYSVOL-SOURCE DUP MS.RESOLVE @ EXECUTE ;
+: T-READ  ( addr file source -- ior )
+    DROP T-BREAK @ T-NAMED @ AND IF 2DROP -77 EXIT THEN
+    SYSVOL-SOURCE DUP MS.READ @ EXECUTE ;
+: T-DIR@  ( source -- token ) DROP SYSVOL-SOURCE DUP MS.DIR@ @ EXECUTE ;
+: T-DIR!  ( token source -- ) DROP SYSVOL-SOURCE DUP MS.DIR! @ EXECUTE ;
+' T-RESOLVE T-SOURCE MS.RESOLVE !  ' T-READ T-SOURCE MS.READ !
+' T-DIR@ T-SOURCE MS.DIR@ !  ' T-DIR! T-SOURCE MS.DIR! !
+SYSVOL-SOURCE MS.CONTEXT @ T-SOURCE MS.CONTEXT !
+CREATE T-NONE /MODULE-SOURCE ALLOT
+: T-NONE-RESOLVE  ( c-addr u file source -- ior ) 2DROP 2DROP MS-E-NOT-FOUND ;
+: T-NONE-READ  ( addr file source -- ior ) 2DROP DROP MS-E-NOT-FOUND ;
+: T-NONE-DIR@  ( source -- token ) DROP 0 ;
+: T-NONE-DIR!  ( token source -- ) 2DROP ;
+' T-NONE-RESOLVE T-NONE MS.RESOLVE !  ' T-NONE-READ T-NONE MS.READ !
+' T-NONE-DIR@ T-NONE MS.DIR@ !  ' T-NONE-DIR! T-NONE MS.DIR! !
+\ Whether the destination has loaded and this instance's is open, and the
+\ modules loaded so far.
+: LOADED.  ( -- ) SPDEST-ENTRIES @ 0<> . _STM-DEST 0<> . _MOD-COUNT . CR ;
+"""
+
+# Streams whose system volume carries its destination, as an image's does.
+FIRST_USE = NativeForth(
     ("tui/applets/streams/streams.f",),
     system_modules=("networking.f",),
-    prelude=tuple(PRELUDE.strip().splitlines()),
+    prelude=tuple((PRELUDE + FIRST_USE_PRELUDE).strip().splitlines()),
+    carry_later=True,
+)
+# The modules the first use loads: the destination and what it needs that
+# the boot does not load.
+FIRST_USE_BOOT = ("tui/applets/streams/streams.f", SYSTEM_VOLUME_MODULE)
+FIRST_USE_LOADS = len(
+    set(dependency_closure(
+        SOURCE_ROOT, FIRST_USE_BOOT + ("tui/applets/streams/post-destination.f",)))
+    - set(dependency_closure(SOURCE_ROOT, FIRST_USE_BOOT))
 )
 
 
-def run(lines: list[str]) -> list[str]:
-    output = SUITE.run(lines, 4_000_000_000).decode("latin-1")
+def run(lines: list[str], suite: NativeForth = SUITE) -> list[str]:
+    output = suite.run(lines, 4_000_000_000).decode("latin-1")
     assert "??" not in output, output[-3000:]
     return [line.rstrip() for line in output.replace("\r", "").split("\n")
             if line.strip()]
@@ -462,7 +530,7 @@ def test_the_preview_names_the_account_and_the_exact_text():
         "S\" action\" 2 PICK CBR.RESULT S. CR",
         "S\" content\" 2 PICK CBR.RESULT S. CR CBR-FREE",
         # The preview queued nothing.
-        "T-SPOOL 2DROP _STM-POSTS SPDEST-IDLE? . CR",
+        "T-SPOOL 2DROP _STM-DEST-IDLE? . CR",
         "POST$ 1 SEND . CBR-FREE CR",
         # Signed out, there is no account to post as.
         "0 T-SIGNED ! POST$ 1 SEND-REQ DUP SI _STM-CAP-SEND-PREVIEW . CBR-FREE CR",
@@ -599,12 +667,12 @@ def test_a_post_whose_outcome_is_not_known_is_recorded_on_its_document():
     digest = digest_hex(POST)
     rows = run([
         "T-UP OURS CPRINC-USER T-WHO ! CBR-F-APPROVED T-FLAGS !",
-        "POST$ 4 SEND . CBR-FREE _STM-POSTS SPDEST-ATTEMPT T-AID RID-COPY",
-        "_STM-POSTS SPDEST-KEY T-KEY RID-COPY CR",
+        "POST$ 4 SEND . CBR-FREE _STM-DEST SPDEST-ATTEMPT T-AID RID-COPY",
+        "_STM-DEST-KEY T-KEY RID-COPY CR",
         "T-AID T-HEX SHA3-256->HEX DROP T-HEX 64 TYPE CR",
         "T-UNCERTAIN",
         # The destination tells Streams, which asks Library to record it.
-        "T-AID _STM-POSTS SPDEST-RECORD . CR",
+        "T-AID _STM-DEST SPDEST-RECORD . CR",
         "TICK RECORD.",
         # Library does not take it: Streams asks again after a while.
         "CBUS-S-FAILED T-ANSWER TICK TICK T-ASKED @ . CR",
@@ -656,7 +724,7 @@ def test_delivery_read_says_a_post_waits_for_its_mentions_and_why_it_failed():
         "STREAMS-CAP-DELIVERY-READ CAP.MAX-RESULT @ . CR",
         "POST-M$ 5 SEND . CBR-FREE FOLLOW-ALL.",
         # Nothing reached the outbox, and no session was lent.
-        "T-SPOOL 2DROP _STM-POSTS SPDEST-IDLE? . T-LENDS @ . CR",
+        "T-SPOOL 2DROP _STM-DEST-IDLE? . T-LENDS @ . CR",
     ])
     assert rows == [
         "-1",
@@ -669,4 +737,144 @@ def test_delivery_read_says_a_post_waits_for_its_mentions_and_why_it_failed():
         "571",
         f"{CBUS_OK} {CBUS_OK} looking up mentions - -",
         "-1 0",
+    ]
+
+
+# ---- The destination's first use --------------------------------------------
+
+CBUS_FAILED_TOAST = "Bluesky posting could not be loaded"
+
+
+def _loaded(row: str) -> tuple[int, int, int]:
+    """LOADED.'s row: whether the destination loaded, whether this
+    instance's is open, and the count of modules loaded."""
+    loaded, open_, modules = (int(field) for field in row.split())
+    return loaded, open_, modules
+
+
+def test_the_first_send_loads_the_destination_and_a_second_loads_nothing():
+    rows = run([
+        "T-UP OURS CPRINC-USER T-WHO ! CBR-F-APPROVED T-FLAGS ! LOADED.",
+        "POST$ 1 SEND . DUP DELIVERY. CBR-FREE LOADED.",
+        "FOLLOW.",
+        # The next version is a post of its own, and loads nothing.
+        "POST$ 2 SEND . DUP DELIVERY. CBR-FREE LOADED.",
+    ], FIRST_USE)
+    assert rows[0] == "0"
+    before, first, second = _loaded(rows[1]), _loaded(rows[3]), _loaded(rows[6])
+    assert before[:2] == (0, 0)
+    assert rows[2] == f"{CBUS_OK} org.akashic.streams " + rows[2].split()[2] + " -1"
+    assert first[:2] == (-1, -1)
+    assert first[2] - before[2] == FIRST_USE_LOADS
+    assert rows[4] == f"{CBUS_OK} queued"
+    assert rows[5] == f"{CBUS_OK} org.akashic.streams " + rows[5].split()[2] + " -1"
+    assert second == first
+
+
+def test_a_delivery_read_before_any_send_loads_the_destination():
+    rows = run([
+        "T-UP LOADED.",
+        # A post this Streams never took: the destination answers that it
+        # holds no such post, once it has loaded.
+        "S\" org.akashic.streams\" T-REF RREF-INIT T-REF RREF.ID 32 99 FILL",
+        "T-REF T-LOC2 QLOC-IDENTITY! . FOLLOW. LOADED.",
+    ], FIRST_USE)
+    before, after = _loaded(rows[1]), _loaded(rows[3])
+    assert rows[0] == "0"
+    assert before[:2] == (0, 0)
+    assert rows[2] == f"0 {CBUS_NOT_FOUND} -"
+    assert after[:2] == (-1, -1)
+    assert after[2] - before[2] == FIRST_USE_LOADS
+
+
+def test_the_review_loads_the_destination_once_its_notice_is_painted():
+    """Desk's review asks Streams for its preview before the person can
+    send: the preview says that posting is loading, the next tick leaves
+    the notice to be painted, and the tick after loads the destination, so
+    the send that follows loads nothing."""
+    rows = run([
+        "T-UP OURS CPRINC-USER T-WHO ! 0 T-FLAGS ! LOADED.",
+        "POST$ 1 SEND-REQ DUP SI _STM-CAP-SEND-PREVIEW . CBR-FREE TOAST$ TYPE CR",
+        "_STM-DEST-WANT @ . LOADED.",
+        "TICK _STM-DEST-WANT @ . LOADED.",
+        "TICK _STM-DEST-WANT @ . LOADED.",
+        "CBR-F-APPROVED T-FLAGS ! POST$ 1 SEND . CBR-FREE LOADED.",
+    ], FIRST_USE)
+    assert rows[0] == "0"
+    before = _loaded(rows[1])
+    assert rows[2] == f"{CBUS_OK} Loading Bluesky posting"
+    asked, _, modules = rows[3].partition(" ")
+    assert (asked, _loaded(modules)) == ("1", before)
+    asked, _, modules = rows[4].partition(" ")
+    assert (asked, _loaded(modules)) == ("2", before)
+    asked, _, modules = rows[5].partition(" ")
+    loaded = _loaded(modules)
+    assert asked == "0" and loaded[:2] == (-1, -1)
+    assert loaded[2] - before[2] == FIRST_USE_LOADS
+    sent, _, modules = rows[6].partition(" ")
+    assert (sent, _loaded(modules)) == (f"{CBUS_OK}", loaded)
+
+
+def test_a_load_that_fails_refuses_the_send_and_the_next_send_loads():
+    """The medium fails partway through the destination's load: KDOS's
+    loader rolls the load back, the send is refused with a notice, and
+    nothing of the destination stays; the next send loads it whole."""
+    rows = run([
+        "T-UP OURS CPRINC-USER T-WHO ! CBR-F-APPROVED T-FLAGS ! LOADED.",
+        "T-SOURCE MODULE-SOURCE! -1 T-BREAK !",
+        "POST$ 1 SEND . CBR-FREE TOAST$ TYPE CR LOADED.",
+        "0 T-BREAK !",
+        "POST$ 1 SEND . DUP DELIVERY. CBR-FREE LOADED.",
+        "FOLLOW.",
+    ], FIRST_USE)
+    assert rows[0] == "0"
+    before = _loaded(rows[1])
+    refused = rows[2]
+    assert refused.startswith(f"{CBUS_FAILED} "), rows
+    assert refused.endswith(CBUS_FAILED_TOAST), rows
+    assert _loaded(rows[3]) == before
+    assert rows[4] == f"{CBUS_OK} org.akashic.streams " + rows[4].split()[2] + " -1"
+    after = _loaded(rows[5])
+    assert after[:2] == (-1, -1)
+    assert after[2] - before[2] == FIRST_USE_LOADS
+    assert rows[6] == f"{CBUS_OK} queued"
+
+
+def test_a_system_without_the_destination_shows_no_review_and_refuses_the_send():
+    rows = run([
+        "T-UP OURS CPRINC-USER T-WHO ! 0 T-FLAGS ! T-NONE MODULE-SOURCE!",
+        "POST$ 1 SEND-REQ DUP SI _STM-CAP-SEND-PREVIEW . CBR-FREE TOAST$ TYPE CR",
+        "CBR-F-APPROVED T-FLAGS ! POST$ 1 SEND . CBR-FREE TOAST$ TYPE CR",
+        "_STM-DEST-WANT @ . SPDEST-ENTRIES @ . _STM-DEST . CR",
+    ], FIRST_USE)
+    assert rows == [
+        "0",
+        f"{CBUS_FAILED} Bluesky posting is not part of this system",
+        f"{CBUS_FAILED} Bluesky posting is not part of this system",
+        "0 0 0",
+    ]
+
+
+def test_a_post_left_in_the_outbox_asks_for_the_destination_as_streams_opens():
+    """A post the account could not take yet waits in the outbox.  A run
+    that has not loaded the destination, here Streams opened again with the
+    destination's record of entries set aside as a new run finds it, asks
+    for the load as it opens, with the notice, so the post goes out without
+    waiting for the person's next send."""
+    rows = run([
+        "VARIABLE T-SAVED",
+        "T-UP OURS CPRINC-USER T-WHO ! CBR-F-APPROVED T-FLAGS ! _STM-POST-WAITING? . CR",
+        "POST$ 1 SEND . CBR-FREE _STM-POST-WAITING? . CR",
+        "_STM-POSTS-RELEASE . SPDEST-ENTRIES @ T-SAVED ! 0 SPDEST-ENTRIES !",
+        "_STM-POSTS-OPEN _STM-DEST . _STM-DEST-WANT @ . TOAST$ TYPE CR",
+        "T-SAVED @ SPDEST-ENTRIES ! TICK TICK _STM-DEST 0<> . _STM-DEST-WANT @ . CR",
+        "_STM-DEST-IDLE? . _STM-POST-WAITING? . CR",
+    ], FIRST_USE)
+    assert rows == [
+        "0",
+        "0",
+        f"{CBUS_OK} -1",
+        "-1 0 1 Loading Bluesky posting",
+        "-1 0",
+        "-1 -1",
     ]

@@ -83,7 +83,10 @@ The text may be empty. Nonempty text must be valid UTF-8 and at most
 quote, reverse-solidus, named-control, and `\u00XX` escaping. The lexicon's
 other bound, 300 characters (`BSKY-TEXT-RECORD-GRAPHEME-MAX`), is the caller's
 to count, since a caller that offers the text to a person counts characters
-as it does (`GR-TEXT-COUNT-WITH`); the encoder counts bytes only.
+as it does (`GR-TEXT-COUNT-WITH`); the encoder counts bytes only. Both bounds
+live in `atproto/bluesky-text-limits.f`, which the encoder requires, so code
+that only states them, such as a destination's profile, needs none of the
+encoder's modules.
 
 `epoch-ms` is trusted caller-injected Unix wall time. The adapter checks the
 range, divides by 1,000, and emits a canonical whole-second UTC value such as

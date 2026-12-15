@@ -41,6 +41,7 @@ REQUIRE ../utils/json-writer.f
 REQUIRE ../utils/datetime.f
 REQUIRE handle.f
 REQUIRE did.f
+REQUIRE bluesky-text-limits.f
 
 PROVIDED akashic-bsky-text-rec
 
@@ -56,11 +57,8 @@ PROVIDED akashic-bsky-text-rec
 9 CONSTANT BSKY-TEXT-RECORD-S-INTERNAL
 10 CONSTANT BSKY-TEXT-RECORD-S-MENTION   \ a mention with no DID, or one too many
 
-\ The lexicon's two bounds on a post's text: its UTF-8 bytes, and its
-\ characters as extended grapheme clusters, which the record does not
-\ count; a caller that offers the text to a person counts them.
-3000 CONSTANT BSKY-TEXT-RECORD-TEXT-MAX
-300 CONSTANT BSKY-TEXT-RECORD-GRAPHEME-MAX
+\ The lexicon's two bounds on a post's text, BSKY-TEXT-RECORD-TEXT-MAX
+\ and BSKY-TEXT-RECORD-GRAPHEME-MAX, are bluesky-text-limits.f's.
 
 DT-EPOCH-S-MAX 1000 * 999 + CONSTANT _BSKYTR-EPOCH-MS-MAX
 

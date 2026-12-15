@@ -23,7 +23,9 @@
 \ it with the person; and on Send Streams' Bluesky destination
 \ (post-destination.f) admits it into the outbox of the sources' store
 \ and carries it out as the account Desk lends.  Streams then asks
-\ Library to record the delivery on the document.
+\ Library to record the delivery on the document.  The destination is a
+\ later root: Streams loads it the first time a person sends a post or
+\ reads a delivery, so a system where nobody posts never loads it.
 \ =====================================================================
 
 PROVIDED akashic-tui-streams
@@ -61,9 +63,11 @@ REQUIRE ../../../net/external-io.f
 REQUIRE ../../../math/random.f
 REQUIRE ../../../math/sha3.f
 REQUIRE ../../../utils/datetime.f
+REQUIRE ../../../utils/later-root.f
 REQUIRE public-provider.f
 REQUIRE feed-sources.f
-REQUIRE post-destination.f
+REQUIRE destination.f
+REQUIRE bluesky-destination.f
 REQUIRE ../../../atproto/account-service.f
 REQUIRE site-route.f
 
@@ -186,10 +190,13 @@ _STM-CURRENT-STATE CMP-CELL: _STM-FEED-ONLINE
 \ The web listener the site is served on, while it is.
 _STM-CURRENT-STATE CMP-CELL: _STM-SITE-LISTENER
 \ The Bluesky destination, which posts through the outbox of the sources'
-\ store; the posts whose delivery Library is yet to record; and what
-\ Streams asks of another owner, one request at a time: the request, that
-\ it completed, what it asks, and when to ask again.
-_STM-CURRENT-STATE SPDEST-SIZE CMP-FIELD: _STM-POSTS
+\ store: its owner on the heap while it is open, or 0, and how far a load
+\ of its module that a review asked for has come; the posts whose
+\ delivery Library is yet to record; and what Streams asks of another
+\ owner, one request at a time: the request, that it completed, what it
+\ asks, and when to ask again.
+_STM-CURRENT-STATE CMP-CELL: _STM-DEST-OWNER
+_STM-CURRENT-STATE CMP-CELL: _STM-DEST-WANT
 _STM-CURRENT-STATE RTAB-SIZE CMP-FIELD: _STM-POSTED
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-REQ
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-DONE
@@ -934,6 +941,45 @@ VARIABLE _SDB-RECORD
     SWAP PBND-RESOURCES <> OVER 0< OR IF DROP R> DROP 0 EXIT THEN
     R> _STM-CAP-LOC PBND-QLOC! QLOC-S-OK = ;
 
+\ --- The destination's entries ---
+
+\ The destination's module is a later root, loaded the first time it is
+\ needed (below), and Streams calls it through the record of entries the
+\ module leaves as it loads (destination.f): each word here calls one
+\ entry with the instance's owner, which is open whenever it is there.
+: _STM-DEST  ( -- owner|0 ) _STM-DEST-OWNER @ ;
+: _STM-DEST-INIT  ( owner -- ) SPDEST-ENTRIES @ SPDE-INIT + @ EXECUTE ;
+: _STM-DEST-OPEN  ( spool work ro account clock cc rec rc owner -- status )
+    SPDEST-ENTRIES @ SPDE-OPEN + @ EXECUTE ;
+: _STM-DEST-TICK  ( now-ms -- changed? )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-TICK + @ EXECUTE ;
+: _STM-DEST-IDLE?  ( -- flag ) _STM-DEST SPDEST-ENTRIES @ SPDE-IDLE? + @ EXECUTE ;
+: _STM-DEST-CLOSE  ( now-ms -- status )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-CLOSE + @ EXECUTE ;
+: _STM-DEST-SEND  ( text-a text-u resource revision digest now-ms -- status )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-SEND + @ EXECUTE ;
+: _STM-DEST-KEY  ( -- rid ) _STM-DEST SPDEST-ENTRIES @ SPDE-KEY + @ EXECUTE ;
+: _STM-DEST-POST@  ( key -- d status )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-POST@ + @ EXECUTE ;
+: _STM-DEST-FOUND  ( -- rid ) _STM-DEST SPDEST-ENTRIES @ SPDE-FOUND + @ EXECUTE ;
+: _STM-DEST-WHY  ( -- why ) _STM-DEST SPDEST-ENTRIES @ SPDE-WHY + @ EXECUTE ;
+: _STM-DEST-UNRESOLVED$  ( -- a u )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-UNRESOLVED$ + @ EXECUTE ;
+: _STM-DEST-FINISHED@  ( attempt-id -- status )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-FINISHED@ + @ EXECUTE ;
+\ The finished post the destination read last, or tells its recorder of.
+: _STM-DEST-F-ATTEMPT  ( owner -- rid ) SPDEST-ENTRIES @ SPDE-F-ATTEMPT + @ EXECUTE ;
+: _STM-DEST-F-RESOURCE  ( -- rid )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-F-RESOURCE + @ EXECUTE ;
+: _STM-DEST-F-REVISION  ( -- revision )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-F-REVISION + @ EXECUTE ;
+: _STM-DEST-F-DIGEST  ( -- digest )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-F-DIGEST + @ EXECUTE ;
+: _STM-DEST-F-OUTCOME  ( -- d )
+    _STM-DEST SPDEST-ENTRIES @ SPDE-F-OUTCOME + @ EXECUTE ;
+: _STM-DEST-F-URI$  ( -- a u ) _STM-DEST SPDEST-ENTRIES @ SPDE-F-URI$ + @ EXECUTE ;
+: _STM-DEST-F-CID$  ( -- a u ) _STM-DEST SPDEST-ENTRIES @ SPDE-F-CID$ + @ EXECUTE ;
+
 \ --- One request at a time ---
 
 \ A request's completion: Streams reads it at its next tick.
@@ -1006,7 +1052,7 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 \ The destination's recorder: a post was delivered, or whether it
 \ arrived is not known.
 : _STM-POST-HEARD  ( owner context -- )
-    DROP SPDEST-F-ATTEMPT _STM-POSTED-ADD ;
+    DROP _STM-DEST-F-ATTEMPT _STM-POSTED-ADD ;
 
 \ The wall clock the destination stamps posts with.
 : _STM-WALL-CLOCK  ( context -- epoch-ms status )
@@ -1017,15 +1063,15 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
     _STA-V !
     8 _STA-V @ CV-MAP! IF -1 EXIT THEN
     XVER-RESOURCE$ 0 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        _STM-POSTS SPDEST-F-RESOURCE SWAP _STA-RREF! IF -1 EXIT THEN
+        _STM-DEST-F-RESOURCE SWAP _STA-RREF! IF -1 EXIT THEN
     XVER-REVISION$ 1 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        _STM-POSTS SPDEST-F-REVISION SWAP CV-INT!
+        _STM-DEST-F-REVISION SWAP CV-INT!
     XVER-DIGEST$ 2 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        _STM-POSTS SPDEST-F-DIGEST SWAP _STA-HEX! IF -1 EXIT THEN
+        _STM-DEST-F-DIGEST SWAP _STA-HEX! IF -1 EXIT THEN
     S" attempt" 3 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        _STM-POSTS SPDEST-F-ATTEMPT SWAP _STA-HEX! IF -1 EXIT THEN
+        _STM-DEST _STM-DEST-F-ATTEMPT SWAP _STA-HEX! IF -1 EXIT THEN
     S" outcome" 4 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        >R _STM-POSTS SPDEST-F-OUTCOME SPDEST-D-DELIVERED = IF
+        >R _STM-DEST-F-OUTCOME SPDEST-D-DELIVERED = IF
             S" delivered"
         ELSE
             S" uncertain"
@@ -1033,16 +1079,18 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
     S" destination" 5 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
         >R SPDEST-PROFILE$ R> CV-STRING! IF -1 EXIT THEN
     S" uri" 6 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        >R _STM-POSTS SPDEST-F-URI$ R> CV-STRING! IF -1 EXIT THEN
+        >R _STM-DEST-F-URI$ R> CV-STRING! IF -1 EXIT THEN
     S" cid" 7 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        >R _STM-POSTS SPDEST-F-CID$ R> CV-STRING! IF -1 EXIT THEN
+        >R _STM-DEST-F-CID$ R> CV-STRING! IF -1 EXIT THEN
     0 ;
 
 \ Asks Library to record the first post it is yet to record; a post the
-\ outbox no longer holds as finished has nothing to record.
+\ outbox no longer holds as finished has nothing to record.  Only an open
+\ destination has told Streams of a finished post.
 : _STM-RECORD-NEXT  ( -- )
+    _STM-DEST 0= IF EXIT THEN
     BEGIN _STM-POSTED-N WHILE
-        0 _STM-POSTED-NTH _STM-POSTS SPDEST-FINISHED@ 0= IF
+        0 _STM-POSTED-NTH _STM-DEST-FINISHED@ 0= IF
             CBR-NEW IF DROP EXIT THEN
             DUP CBR.ARGS _STM-RECORD-ARGS! IF CBR-FREE EXIT THEN
             S" library.document.record-delivery" ROT
@@ -1330,6 +1378,99 @@ VARIABLE _SDA-UNCERTAIN
     _STM-DRAFT-CLAMP
     _STM-DL-READY _STM-DRAFTS-STATE ! _STM-INVALIDATE ;
 
+\ --- The destination, loaded the first time it is used ---
+
+\ Streams' Bluesky destination, and what it needs that the boot does not
+\ load, is a later root (utils/later-root.f).  Streams loads it the first
+\ time a person sends a post or reads a delivery, through KDOS's module
+\ loader as a boot's REQUIRE loads, and it stays loaded; each instance
+\ then opens an owner of its own on its sources' store.  Desk's review
+\ of a send asks Streams for its preview before the person can send, so
+\ the preview asks for the load: a notice says that posting is loading,
+\ it is painted, and the next tick loads.  A send or a read that comes
+\ first loads at once.  A system that does not carry the module, or a
+\ load that fails, gives a notice and refuses, and the next use tries
+\ again.  A post an earlier run left waiting in the outbox has Streams
+\ ask for the load as it opens, so that the post goes out without
+\ waiting for the person's next one.
+LATER-ROOT _STM-DESTINATION-ROOT /tui/applets/streams/post-destination.f
+
+: _STM-STORE-OPEN?  ( -- flag )
+    _STM-FEEDS-OPEN? IF _STM-FEEDS FEEDSRC-STORE@ NIP NIP NIP 0= ELSE 0 THEN ;
+
+VARIABLE _STMD-SPOOL
+VARIABLE _STMD-WORK
+VARIABLE _STMD-RO
+
+\ Opens the instance's owner on the sources' store, as the account Desk
+\ lends, once the destination's module has loaded: true when it is open.
+: _STM-DEST-START  ( -- open? )
+    _STM-DEST IF -1 EXIT THEN
+    SPDEST-ENTRIES @ 0= IF 0 EXIT THEN
+    _STM-FEEDS-OPEN? 0= IF 0 EXIT THEN
+    _STM-FEEDS FEEDSRC-STORE@ IF DROP 2DROP 0 EXIT THEN
+    _STMD-RO ! _STMD-WORK ! _STMD-SPOOL !
+    SPDEST-ENTRIES @ SPDE-OWNER-SIZE + @ ALLOCATE IF DROP 0 EXIT THEN
+    DUP _STM-DEST-INIT >R
+    _STMD-SPOOL @ _STMD-WORK @ _STMD-RO @
+    ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE
+    ['] _STM-WALL-CLOCK 0 ['] _STM-POST-HEARD 0 R@ _STM-DEST-OPEN IF
+        R> FREE 0 EXIT
+    THEN
+    R> _STM-DEST-OWNER ! -1 ;
+
+\ Closes the instance's owner and gives it back: false while the post it
+\ cancelled still cleans up, so the caller asks again.
+: _STM-DEST-STOP  ( -- detached? )
+    _STM-DEST 0= IF -1 EXIT THEN
+    _STM-NOW-MS _STM-DEST-CLOSE IF 0 EXIT THEN
+    _STM-DEST FREE 0 _STM-DEST-OWNER ! -1 ;
+
+: _STM-DEST-REFUSED  ( a u -- )  2600 ASHELL-TOAST-WARNING ;
+
+\ The destination open for this instance, loading its module first when
+\ no load has yet: true when it is open.
+: _STM-DEST-READY?  ( -- open? )
+    _STM-DEST IF -1 EXIT THEN
+    SPDEST-ENTRIES @ 0= IF
+        _STM-DESTINATION-ROOT LATER-CARRIED? 0= IF
+            S" Bluesky posting is not part of this system" _STM-DEST-REFUSED 0 EXIT
+        THEN
+        _STM-DESTINATION-ROOT LATER-LOAD DROP
+        SPDEST-ENTRIES @ 0= IF
+            S" Bluesky posting could not be loaded" _STM-DEST-REFUSED 0 EXIT
+        THEN
+    THEN
+    _STM-DEST-START ;
+
+\ A review asks for the destination: until its module has loaded, a
+\ notice says why the next moment pauses, and the tick after it is
+\ painted loads it.  False when this system does not carry it.
+: _STM-DEST-WANTED  ( -- carried? )
+    SPDEST-ENTRIES @ IF -1 EXIT THEN
+    _STM-DESTINATION-ROOT LATER-CARRIED? 0= IF
+        S" Bluesky posting is not part of this system" _STM-DEST-REFUSED 0 EXIT
+    THEN
+    _STM-DEST-WANT @ 0= IF
+        S" Loading Bluesky posting" 1600 ASHELL-TOAST
+        1 _STM-DEST-WANT !
+    THEN
+    -1 ;
+
+\ Whether the outbox holds a post waiting to go out.  Only a destination
+\ queues posts in Streams' store, so a ready attempt is one of its posts.
+CREATE _STM-WAITING STREAMS-OPATT-SIZE ALLOT
+: _STM-POST-WAITING?  ( -- flag )
+    _STM-FEEDS-OPEN? 0= IF 0 EXIT THEN
+    _STM-FEEDS FEEDSRC-STORE@ IF DROP 2DROP 0 EXIT THEN
+    DROP _STM-WAITING -ROT STREAMS-SPOOL-READY@ STREAMS-SPOOL-S-OK = ;
+
+: _STM-DEST-WANT-TICK  ( -- )
+    _STM-DEST-WANT @ 0= IF EXIT THEN
+    _STM-DEST-WANT @ 1 = IF 2 _STM-DEST-WANT ! EXIT THEN
+    0 _STM-DEST-WANT !
+    _STM-DEST-READY? DROP ;
+
 \ --- Driving the requests ---
 
 \ The completed request in flight, read by what it asked.
@@ -1355,12 +1496,12 @@ VARIABLE _SDA-UNCERTAIN
         >R _STM-NOW-MS _STM-ASK-AT @ - 0< 0= IF _STM-RECORD-NEXT THEN R>
     ENDCASE ;
 
-\ Each tick carries the post under way on and reads a completed request;
-\ with none in flight, Streams asks its next.
+\ Each tick loads the destination a review asked for, carries the post
+\ under way on and reads a completed request; with none in flight,
+\ Streams asks its next.
 : _STM-POSTS-TICK  ( -- )
-    _STM-POSTS SPDEST-OPEN? IF
-        _STM-NOW-MS _STM-POSTS SPDEST-TICK DROP
-    THEN
+    _STM-DEST-WANT-TICK
+    _STM-DEST IF _STM-NOW-MS _STM-DEST-TICK DROP THEN
     _STM-ASK-REQ @ ?DUP IF
         _STM-ASK-DONE @ 0= IF DROP EXIT THEN
         _STM-ASK-READ
@@ -1369,36 +1510,36 @@ VARIABLE _SDA-UNCERTAIN
     THEN
     _STM-ASK-NEXT ;
 
-\ The destination on the sources' store, as the account Desk lends.
+\ What Streams asks and lists, from nothing; and the destination on the
+\ sources' store, as the account Desk lends, when its module has loaded
+\ already, so the posts an earlier instance queued go on.  Before its
+\ first load, a post an earlier run left in the outbox asks for it.
 : _STM-POSTS-OPEN  ( -- )
-    _STM-POSTS SPDEST-INIT
+    0 _STM-DEST-OWNER ! 0 _STM-DEST-WANT !
     _STM-POSTED RTAB-SIZE 0 FILL _STM-DRAFTS RTAB-SIZE 0 FILL
     0 _STM-ASK-REQ ! 0 _STM-ASK-DONE ! 0 _STM-ASK-AT ! 0 _STM-AFTER !
     _STM-ASK-NONE _STM-ASK-STEP ! _STM-W-NONE _STM-WANT !
     _STM-DL-NONE _STM-DRAFTS-STATE ! 0 _STM-DRAFT-SELECTED !
-    _STM-FEEDS-OPEN? 0= IF EXIT THEN
-    _STM-FEEDS FEEDSRC-STORE@ IF DROP 2DROP EXIT THEN
-    ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE
-    ['] _STM-WALL-CLOCK 0 ['] _STM-POST-HEARD 0 _STM-POSTS SPDEST-OPEN DROP ;
+    _STM-DEST-START IF EXIT THEN
+    SPDEST-ENTRIES @ IF EXIT THEN
+    _STM-POST-WAITING? IF _STM-DEST-WANTED DROP THEN ;
 
 \ Closes the destination and gives back what Streams asked and listed;
 \ false while the post it cancelled still cleans up.
 : _STM-POSTS-RELEASE  ( -- detached? )
-    _STM-POSTS SPDEST-OPEN? IF
-        _STM-NOW-MS _STM-POSTS SPDEST-CLOSE IF 0 EXIT THEN
-    THEN
+    _STM-DEST-STOP 0= IF 0 EXIT THEN
     _STM-ASK-RELEASE
     _STM-POSTED RID-SIZE RTAB-FREE
     _STM-DRAFTS-CLEAR -1 ;
 
 \ Whether no post is going out.
 : _STM-POSTS-QUIESCE?  ( -- flag )
-    _STM-POSTS SPDEST-OPEN? 0= IF -1 EXIT THEN _STM-POSTS SPDEST-IDLE? ;
+    _STM-DEST 0= IF -1 EXIT THEN _STM-DEST-IDLE? ;
 
 \ --- The person's actions ---
 
 : _STM-NEW-POST  ( -- )
-    _STM-POSTS SPDEST-OPEN? 0= IF
+    _STM-STORE-OPEN? 0= IF
         S" Posting needs Streams' store, which is not open" 2600
             ASHELL-TOAST-WARNING EXIT
     THEN
@@ -4521,13 +4662,15 @@ VARIABLE _STM-ACTION-U
 \ streams.destination.send: the person's own post of an exact version,
 \ sent from Desk's review.  The destination holds the text to its
 \ profile and to the version's digest, and answers the post's delivery.
+\ A send its review has not loaded the destination for loads it first,
+\ and one that cannot load it is refused, with a notice.
 : _STM-CAP-SEND-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     _STM-CAP-REQ @ CBR.PRINCIPAL @ CPRINC-USER <> IF CBUS-S-DENIED EXIT THEN
     _STM-CAP-REQ @ CBR.FLAGS @ CBR-F-APPROVED AND 0= IF
         CBUS-S-NEEDS-APPROVAL EXIT
     THEN
-    _STM-POSTS SPDEST-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-STORE-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
     S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
         CBUS-S-NOT-FOUND EXIT
     THEN
@@ -4544,19 +4687,22 @@ VARIABLE _STM-ACTION-U
     XVER-DIGEST$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
     _STM-CAP-DIGEST XVER-DIGEST@ 0= IF CBUS-S-INVALID EXIT THEN
     XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    _STM-DEST-READY? 0= IF 2DROP CBUS-S-FAILED EXIT THEN
     _STM-CAP-RREF RREF.ID _STM-CAP-EXPECTED @ _STM-CAP-DIGEST _STM-NOW-MS
-        _STM-POSTS SPDEST-SEND
+        _STM-DEST-SEND
     ?DUP IF _STM-SEND-REFUSED EXIT THEN
     _STM-CV-BEGIN
     1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
     S" delivery" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
-        >R _STM-OWNER$ _STM-POSTS SPDEST-KEY R> _STA-QLOC!
+        >R _STM-OWNER$ _STM-DEST-KEY R> _STA-QLOC!
         ?DUP IF _STM-CV-FAIL! THEN
     THEN
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
 
 \ The preview Desk's review shows: what the send would do, naming the
-\ account it posts as, and the exact text.  It sends nothing.
+\ account it posts as, and the exact text.  It sends nothing, and asks
+\ for the destination, so that its first load comes while the person
+\ reads the review; a system that does not carry it shows no review.
 : _STM-CAP-SEND-PREVIEW  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
@@ -4571,6 +4717,7 @@ VARIABLE _STM-ACTION-U
     ATAS-HANDLE$ DUP 0= OVER AT-HANDLE-LENGTH-MAX > OR IF
         2DROP CBUS-S-DENIED EXIT
     THEN
+    _STM-DEST-WANTED 0= IF 2DROP CBUS-S-FAILED EXIT THEN
     S" Post to Bluesky as @" _STM-ACTION-BUF SWAP DUP _STM-ACTION-U ! MOVE
     TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE
     _STM-ACTION-U +!
@@ -4604,14 +4751,14 @@ VARIABLE _STM-ACTION-U
 \ not keep it.
 : _STM-FAILED-REASON$  ( -- a u )
     0 _STM-ACTION-U !
-    _STM-POSTS SPDEST-WHY CASE
+    _STM-DEST-WHY CASE
         SPDEST-WHY-UNKNOWN OF
-            _STM-POSTS SPDEST-UNRESOLVED$ _STM-LINE+
+            _STM-DEST-UNRESOLVED$ _STM-LINE+
             S"  names no account" _STM-LINE+
         ENDOF
         SPDEST-WHY-NO-ANSWER OF
             S" no answer for " _STM-LINE+
-            _STM-POSTS SPDEST-UNRESOLVED$ _STM-LINE+
+            _STM-DEST-UNRESOLVED$ _STM-LINE+
         ENDOF
         >R S" Streams could not keep it" _STM-LINE+ R>
     ENDCASE
@@ -4624,40 +4771,42 @@ VARIABLE _STM-ACTION-U
 \ mentions dropped when Streams closed before its lookups ended, is not
 \ found.  A finished post's delivery goes to Library again, which keeps
 \ the first, so a record cut short reaches the document when the post is
-\ followed.
+\ followed.  A read before any send loads the destination first, and
+\ one that cannot load it fails, with a notice.
 : _STM-CAP-DELIVERY-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-POSTS SPDEST-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-STORE-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
     _STM-CAP-ARGS @ _STM-CAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF
         CBUS-S-INVALID EXIT
     THEN
     _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF CBUS-S-NOT-FOUND EXIT THEN
+    _STM-DEST-READY? 0= IF CBUS-S-FAILED EXIT THEN
     _STM-CAP-LOC QLOC.REF RREF.ID _STM-CAP-DIGEST RID-COPY
-    _STM-CAP-DIGEST _STM-POSTS SPDEST-POST@ ?DUP IF
+    _STM-CAP-DIGEST _STM-DEST-POST@ ?DUP IF
         NIP SPDEST-S-NOT-FOUND = IF CBUS-S-NOT-FOUND ELSE CBUS-S-FAILED THEN
         EXIT
     THEN
     DUP SPDEST-D-DELIVERED = OVER SPDEST-D-UNCERTAIN = OR IF
-        _STM-POSTS SPDEST-FOUND _STM-POSTED-ADD
+        _STM-DEST-FOUND _STM-POSTED-ADD
     THEN
     _STM-CV-BEGIN
-    _STM-POSTS SPDEST-WHY 0< IF
+    _STM-DEST-WHY 0< IF
         1
     ELSE
-        _STM-POSTS SPDEST-UNRESOLVED$ NIP IF 3 ELSE 2 THEN
+        _STM-DEST-UNRESOLVED$ NIP IF 3 ELSE 2 THEN
     THEN _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
     S" state" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
         >R _STM-DELIVERY$ R> _STM-CV-STRING!
     ELSE
         DROP
     THEN
-    _STM-POSTS SPDEST-WHY 0< 0= IF
+    _STM-DEST-WHY 0< 0= IF
         S" reason" 1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
             >R _STM-FAILED-REASON$ R> _STM-CV-STRING!
         THEN
-        _STM-POSTS SPDEST-UNRESOLVED$ NIP IF
+        _STM-DEST-UNRESOLVED$ NIP IF
             S" unresolved" 2 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
-                >R _STM-POSTS SPDEST-UNRESOLVED$ R> _STM-CV-STRING!
+                >R _STM-DEST-UNRESOLVED$ R> _STM-CV-STRING!
             THEN
         THEN
     THEN

@@ -443,12 +443,63 @@ def test_the_desktop_composes_desk_in_the_order_given(tmp_path):
     assert spec.settings_files == (DESK_SYSTEM_SETTINGS,)
     assert (spec.default_ext_mem_mib, spec.full_cores) == (384, 1)
     assert spec.session_entry == config.DESKTOP_SESSION_ENTRY
-    # Desk's Bluesky account part rides on the system volume, loaded the
-    # first time the account is used, as in the Desktop's own image: the
-    # boot names its module, so without it Alt+B could only say that
-    # sign-in is not part of the system.
-    assert spec.later_roots == ("tui/applets/desk/desk-account.f",)
-    assert "desk-account.f" in spec.autoexec
+    # The boot loads none of the later roots, which their components name
+    # for themselves.
+    assert "desk-account.f" not in spec.autoexec
+    assert "post-destination.f" not in spec.autoexec
+
+
+# What only Streams' posting needs of the shipped Desktop's modules: the
+# destination, its dispatcher, the post connector and its record, handle
+# resolution, the XRPC exchange, and the DPoP, JOSE and P-256 modules the
+# exchange signs with.
+POSTING_ONLY = (
+    "tui/applets/streams/post-destination.f",
+    "tui/applets/streams/operational-dispatch.f",
+    "tui/applets/streams/atproto-text-post-connector.f",
+    "atproto/bluesky-text-record.f",
+    "atproto/create-record.f",
+    "atproto/resolve-handle.f",
+    "atproto/xrpc-exchange.f",
+    "security/oauth2/dpop-es256.f",
+    "security/jose/jws-es256.f",
+    "math/p256.f",
+    "net/dns-txt.f",
+)
+
+
+def test_each_component_carries_its_own_later_roots(tmp_path):
+    """A later root is its component's own declaration: Desk declares its
+    Bluesky account part and Streams its Bluesky destination, and an image
+    carries the later roots of what its configuration composes.  The boot
+    of a Desktop with Streams loads Streams' destination names but none of
+    the destination's own modules, which its later root's closure holds;
+    a Desktop without Streams carries Desk's later root alone."""
+
+    spec = config.image_spec(_read(tmp_path, CANONICAL))
+    later = build_module.later_roots(spec.roots)
+    assert later == (
+        "tui/applets/desk/desk-account.f",
+        "tui/applets/streams/post-destination.f",
+    )
+    boot = set(build_module.dependency_closure(spec.roots))
+    carried = set(build_module.dependency_closure(spec.roots + later)) - boot
+    assert "tui/applets/streams/streams.f" in boot
+    assert "tui/applets/streams/bluesky-destination.f" in boot
+    for module in POSTING_ONLY:
+        assert module not in boot, module
+        assert module in carried, module
+    # The journey's image runs the scripted Agent provider, so nothing else
+    # in its boot loads the KDOS TLS transport either.
+    journey = config.image_spec(_read(tmp_path, CANONICAL), journey=True)
+    journey_boot = set(build_module.dependency_closure(journey.roots))
+    assert "net/transports/kdos-tls.f" not in journey_boot
+    assert "tui/applets/streams/post-destination.f" in (
+        set(build_module.dependency_closure(
+            journey.roots + build_module.later_roots(journey.roots))) - journey_boot
+    )
+    pad = config.image_spec(_read(tmp_path, MINIMAL))
+    assert build_module.later_roots(pad.roots) == ("tui/applets/desk/desk-account.f",)
 
 
 def test_the_agent_offers_its_providers_as_a_choice(tmp_path):

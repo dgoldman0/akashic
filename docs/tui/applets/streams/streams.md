@@ -300,10 +300,28 @@ Everyday binds it as `bluesky`. The destination's profile is the post
 lexicon's, plain text of at most 300 characters and 3,000 bytes, and its
 name, `org.akashic.streams/bluesky.post`, is what a Library document records
 as the destination it is written for; the destination's identity, profile
-name and label are defined once in `bluesky-destination.f`. Streams opens the
-destination on its sources' store as it opens, with the account service Desk
-lends it (`atproto/account-service.f`); the account lends each post's
+name, label and limits are defined once in `bluesky-destination.f`. The
+destination opens on Streams' sources' store with the account service Desk
+lends Streams (`atproto/account-service.f`); the account lends each post's
 exchange its signed-in session, so Streams holds no credential.
+
+The destination, with the XRPC exchange, handle resolution and the record
+codecs it needs, is a later root ([later-root.md](../../../utils/later-root.md)):
+`streams.f` declares it, the boot loads none of it, and Streams loads it the
+first time a person sends a post or reads a delivery, through KDOS's module
+loader. It then stays loaded, and each Streams instance opens it on its
+store as the instance opens. Streams calls it through the record of entries
+the destination leaves as it loads
+([post-destination.md](post-destination.md#the-record-of-entries-streams-calls)).
+Desk's review of a send asks Streams for its preview before the person can
+send, so the preview asks for the load: a notice says that Bluesky posting
+is loading, it is painted, and the next tick loads it while the review is
+open. A send or a delivery read that comes first loads it at once. A system
+that does not carry the destination says that Bluesky posting is not part of
+it, and its preview refuses, so Desk shows no review. A load that fails is
+rolled back by the loader; a notice says so, the send is refused
+(`CBUS-S-FAILED`), and the next send tries the load again. New post and the
+Drafts view need only the destination's names and load nothing.
 
 A post's draft is a document of the Practice's drafts collection: the
 resource the Practice binds under the role `drafts`. New post, `N` or

@@ -90,6 +90,7 @@ REQUIRE ../../../net/external-io.f
 REQUIRE ../../../interop/capability-facet.f
 REQUIRE ../../../utils/fs/held-files.f
 REQUIRE ../../../utils/fs/places.f
+REQUIRE ../../../utils/later-root.f
 REQUIRE schedule-broker.f
 REQUIRE desk-web.f
 REQUIRE ../../../interop/run-authority.f
@@ -1090,10 +1091,10 @@ VARIABLE _DLB-H
 \  Desk holds the Bluesky account owner (atproto/account.f) and its sheet
 \  in a part of its own, desk-account.f, which Desk loads the first time
 \  they are used: Alt+B, or a sign-in an applet asks for through the
-\  account service.  The composition names the part's module; KDOS's module
-\  loader loads it as a boot's REQUIRE does, and it stays loaded.  A
-\  system that does not carry the module says so.  Loading registers the
-\  part's entries, which Desk then calls:
+\  account service.  The part is Desk's later root (utils/later-root.f):
+\  KDOS's module loader loads it as a boot's REQUIRE does, and it stays
+\  loaded.  A system that does not carry the module says so.  Loading
+\  registers the part's entries, which Desk then calls:
 \    DACP-OPEN      ( -- )            show the sheet
 \    DACP-TICK      ( -- )            step the owner; follow sheet and prompts
 \    DACP-OVERLAY?  ( desc -- flag )  whether DESC is the sheet's
@@ -1121,14 +1122,11 @@ VARIABLE _DLB-H
 96 CONSTANT DACP-SIZE
 
 VARIABLE _DESK-ACCOUNT-PART      0 _DESK-ACCOUNT-PART !
-VARIABLE _DESK-ACCOUNT-MODULE    0 _DESK-ACCOUNT-MODULE !
+
+LATER-ROOT _DESK-ACCOUNT-ROOT /tui/applets/desk/desk-account.f
 
 \ DESK-ACCOUNT-PART! ( part -- )  The part registers its entries.
 : DESK-ACCOUNT-PART!  ( part -- )  _DESK-ACCOUNT-PART ! ;
-
-\ DESK-ACCOUNT-MODULE! ( xt -- )  XT ( -- a u ) names the part's module
-\ as REQUIRE takes it, from the module source's root; 0 names none.
-: DESK-ACCOUNT-MODULE!  ( xt -- )  _DESK-ACCOUNT-MODULE ! ;
 
 \ DESK-ACCOUNT-NET! ( net -- )  The composition may lend the account a
 \ way to the network of its own, in place of the part's KDOS TLS lease:
@@ -1148,47 +1146,13 @@ VARIABLE _DESK-ACCOUNT-NET       0 _DESK-ACCOUNT-NET !
 : _DESK-ACCOUNT-SHEET?  ( desc -- flag )
     _DESK-ACCOUNT-PART @ IF DACP-OVERLAY? _DESK-ACCOUNT-CALL ELSE DROP 0 THEN ;
 
-\ Whether the module source finds PATH, asked as KDOS's loader asks it
-\ (MegaPad docs/module-source-contract.md): while MODULE-TOKENS is set,
-\ the path's token form first, the path with a t added, then the path
-\ itself; its directory is left as it was.
-CREATE _DESK-MODULE-FILE /MODULE-FILE ALLOT
-CREATE _DESK-MODULE-TPATH 264 ALLOT
-VARIABLE _DMF-SOURCE
-VARIABLE _DMF-DIR
-VARIABLE _DMF-FOUND
-: _DESK-MODULE-RESOLVE?  ( path-a path-u -- flag )
-    _DESK-MODULE-FILE /MODULE-FILE 0 FILL
-    _DESK-MODULE-FILE _DMF-SOURCE @ DUP MS.RESOLVE @ EXECUTE 0= ;
-: _DESK-MODULE-FOUND?  ( path-a path-u -- flag )
-    MODULE-SOURCE @ DUP _DMF-SOURCE !
-    DUP MS.DIR@ @ EXECUTE _DMF-DIR !
-    0 _DMF-FOUND !
-    MODULE-TOKENS @ 0<> OVER 256 < AND IF
-        2DUP _DESK-MODULE-TPATH SWAP MOVE
-        116 _DESK-MODULE-TPATH 2 PICK + C!
-        _DESK-MODULE-TPATH OVER 1+ _DESK-MODULE-RESOLVE? _DMF-FOUND !
-    THEN
-    _DMF-FOUND @ IF 2DROP ELSE _DESK-MODULE-RESOLVE? _DMF-FOUND ! THEN
-    _DMF-DIR @ _DMF-SOURCE @ DUP MS.DIR! @ EXECUTE
-    _DMF-FOUND @ ;
-
-: _DESK-ACCOUNT-CARRIED?  ( -- flag )
-    _DESK-ACCOUNT-MODULE @ ?DUP 0= IF 0 EXIT THEN
-    EXECUTE _DESK-MODULE-FOUND? ;
+\ Whether the module source finds the part.
+: _DESK-ACCOUNT-CARRIED?  ( -- flag )  _DESK-ACCOUNT-ROOT LATER-CARRIED? ;
 
 \ Loads the part through KDOS's module loader, as a boot's REQUIRE does.
 \ A load that fails is rolled back by the loader and leaves Desk without
 \ the part.
-VARIABLE _DAL-BUF
-VARIABLE _DAL-U
-: _DESK-ACCOUNT-LOAD  ( -- )
-    _DESK-ACCOUNT-MODULE @ ?DUP 0= IF EXIT THEN EXECUTE
-    DUP 8 + DUP _DAL-U ! ALLOCATE IF DROP 2DROP EXIT THEN _DAL-BUF !
-    S" REQUIRE " _DAL-BUF @ SWAP MOVE
-    _DAL-BUF @ 8 + SWAP MOVE
-    _DAL-BUF @ _DAL-U @ ['] EVALUATE CATCH IF 2DROP THEN
-    _DAL-BUF @ FREE  0 _DAL-BUF ! ;
+: _DESK-ACCOUNT-LOAD  ( -- )  _DESK-ACCOUNT-ROOT LATER-LOAD DROP ;
 
 \ Asks for the sheet, which Desk's tick opens once no other screen or
 \ prompt is open.  Until the part has loaded, a notice says why the

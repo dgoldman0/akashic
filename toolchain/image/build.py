@@ -47,6 +47,7 @@ from .closure import (
     REQUIRE_RE,
     dependency_closure as _shared_dependency_closure,
     dependency_order as _shared_dependency_order,
+    later_roots as _shared_later_roots,
     module_key,
     normalize_module as _shared_normalize_module,
 )
@@ -116,13 +117,6 @@ class ImageSpec:
     resources: tuple[str, ...]
     autoexec: str
     linked: bool = False
-    # Modules the system loads after its boot, the first time they are
-    # used, such as Desk's Bluesky account part: with the system volume
-    # their closure goes onto it beside the boot's, in token form when the
-    # boot's modules are, and the boot loads none of them.  A boot volume
-    # holds only what its boot loads, so a build without the system volume
-    # does not carry them, and the system says that it has no such part.
-    later_roots: tuple[str, ...] = ()
     # A profile that stages its Akashic modules as initial files, not
     # roots, declares here whether they consume KDOS networking; the image
     # then carries MegaPad's networking.f, required after ENTER-USERLAND.
@@ -479,6 +473,13 @@ def dependency_closure(roots: tuple[str, ...]) -> tuple[str, ...]:
 def dependency_order(roots: tuple[str, ...]) -> tuple[str, ...]:
     """Return dependencies before their requiring modules."""
     return _shared_dependency_order(SOURCE_ROOT, roots)
+
+
+def later_roots(roots: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the later roots that a boot of *roots* declares: the modules
+    a component loads after the boot, the first time it is used (closure.py's
+    later_roots)."""
+    return _shared_later_roots(SOURCE_ROOT, roots)
 
 
 def _requires_megapad_networking(modules: tuple[str, ...]) -> bool:
@@ -2260,9 +2261,17 @@ def build(
     volume, which every build makes anew, by their paths from the volume's
     root without the leading slash.
 
-    LOAD_LATER has the boot script load the modules the system loads after
-    its boot as well, last: the build that records token forms asks for it,
-    so that those modules are recorded too.
+    A component may load part of its code after the boot, the first time
+    it is used, such as Desk's Bluesky account part: a later root, which
+    the component declares in its module (akashic/utils/later-root.f).  The
+    build takes the later roots that the boot's modules declare
+    (:func:`later_roots`).  With the system volume their closure goes onto
+    it beside the boot's modules, in token form when those are, and the
+    boot loads none of it; a boot volume holds only what its boot loads, so
+    a build without the system volume carries none, and the component then
+    says that the part is not in its system.  LOAD_LATER has the boot
+    script load the later roots as well, last: the build that records
+    token forms asks for it, so that those modules are recorded too.
 
     NETWORK says the machine has a network card: a boot that loads
     networking.f then brings the card's link up through DHCP
@@ -2420,13 +2429,15 @@ def build(
         else dependency_closure(composition_roots)
     )
     akashic_modules = modules
-    # What the system loads after its boot, on the system volume only.
+    # What the system loads after its boot, the later roots the boot's
+    # modules declare, on the system volume only.
+    declared_later = later_roots(composition_roots) if system_volume else ()
     later_modules: tuple[str, ...] = ()
-    if system_volume and profile.later_roots:
+    if declared_later:
         booted = set(modules)
         later_modules = tuple(
             module
-            for module in dependency_closure(composition_roots + profile.later_roots)
+            for module in dependency_closure(composition_roots + declared_later)
             if module not in booted
         )
     # What the boot volume deploys: the profile's modules, or what mounts
@@ -2537,8 +2548,11 @@ def build(
         from shared.boot_identity import boot_identity
 
         boot_id = boot_identity(kdos_boot_file)
-    requires_networking = (
-        profile.megapad_networking or _requires_megapad_networking(modules)
+    # A later module loads into the system its boot made: the boot loads
+    # MegaPad's networking for a later module that consumes it, and the
+    # image carries the data files a later module reads.
+    requires_networking = profile.megapad_networking or _requires_megapad_networking(
+        modules + later_modules
     )
     requires_rich_terminal = _requires_megapad_rich_terminal(modules)
     if requires_rich_terminal != (profile.rich_terminal is not None):
@@ -2548,7 +2562,9 @@ def build(
         )
     resources = set(profile.resources)
     resources.update(
-        path for module in modules for path in MODULE_DATA_FILES.get(module, ())
+        path
+        for module in modules + later_modules
+        for path in MODULE_DATA_FILES.get(module, ())
     )
     # With both volumes the origin is the system volume, which then holds
     # the profile's resources and initial files in the boot volume's place.
@@ -2855,7 +2871,7 @@ def build(
 
     if load_later and later_modules:
         autoexec = autoexec.rstrip("\n") + "\n" + "".join(
-            f"REQUIRE {root}\n" for root in profile.later_roots
+            f"REQUIRE {root}\n" for root in declared_later
         )
     fs.inject_file(
         "autoexec.f",

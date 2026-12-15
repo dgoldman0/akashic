@@ -6,8 +6,8 @@ registry's default set makes a place over that folder the home, as the
 shipping form gives each applet a folder of its own under records, and a
 Streams instance with no endpoint takes it.  The applet binds the folder
 once as it opens (utils/fs/place-folder.f) and opens its sources' SR3
-store there, whose outbox its Bluesky destination posts through.
-Nothing lands at the volume's root.
+store there, whose outbox its Bluesky destination posts through once a
+person first sends a post.  Nothing lands at the volume's root.
 
 Every check runs on a fresh native machine (native_forth.py) and prints
 its results after a `RESULT:` marker.
@@ -48,14 +48,16 @@ APPLET = NativeForth(("tui/applets/streams/streams.f",),
     ': T-STATE  ( -- )',
     '    _STM-STATE-SIZE ALLOCATE THROW DUP _STM-STATE-SIZE 0 FILL',
     '    _STM-CURRENT-STATE !  FI _STM-CURRENT-INSTANCE ! ;',
-    # Bind the home and open the sources' store and the destination on it
-    # as the init callback does, and show where the store keeps its files.
+    # Bind the home and open the sources' store as the init callback
+    # does, show where the store keeps its files, whether it is there for
+    # the Bluesky destination, and that the destination, which loads the
+    # first time a person sends a post, is not open yet.
     ': T-OPEN  ( -- )',
     '    _STM-HOME-BIND',
     '    _STM-FOLDER _STM-FOLDER-U @ TYPE SPACE  _STM-FOLDER-VFS @ VA @ = .',
     '    _STM-FEEDS-OPEN  _STM-FEEDS-STATUS @ .',
     '    4 0 DO  I _STM-FEEDS _FSRC-PATH$ TYPE SPACE  LOOP',
-    '    _STM-POSTS-OPEN  _STM-POSTS SPDEST-OPEN? . ;',
+    '    _STM-POSTS-OPEN  _STM-STORE-OPEN? .  _STM-DEST . ;',
 ))
 
 def result(suite, lines, max_steps=4_000_000_000):
@@ -84,7 +86,8 @@ FEED_STORE_PATHS = [
 def test_the_applet_opens_its_store_in_its_home_folder():
     """The sources' store opens on the home's instance at its files in the
     home's folder, made there as Streams first opens, not at the volume's
-    root, and the Bluesky destination opens on it."""
+    root, and is there for the Bluesky destination, which opens on it the
+    first time it is used."""
     expect(APPLET, [
         ': T  PLACE-WRITABLE T-HOME  T-STATE  T-OPEN',
         '     S" /records/own/streams-ops-p" FOUND.',
@@ -93,13 +96,13 @@ def test_the_applet_opens_its_store_in_its_home_folder():
         '     _STM-FEEDS FEEDSRC-CLOSE .',
         '     DEPTH . ;',
         'T',
-    ], ["/records/own", -1, 0, *FEED_STORE_PATHS, -1,
+    ], ["/records/own", -1, 0, *FEED_STORE_PATHS, -1, 0,
         -1, 0, -1, 0, 0])
 
 
 def test_a_read_only_home_opens_the_store_for_reading():
     """Bound for reading, the sources' store, absent and not to be made
-    there, stays blocked, and the destination does not open."""
+    there, stays blocked, and is not there for the destination."""
     expect(APPLET, [
         ': T  PLACE-READ-ONLY T-HOME  T-STATE  T-OPEN',
         '     S" /records/own/streams-ops-p" FOUND.',
@@ -107,7 +110,7 @@ def test_a_read_only_home_opens_the_store_for_reading():
         '     _STM-FEEDS FEEDSRC-CLOSE .',
         '     DEPTH . ;',
         'T',
-    ], ["/records/own", -1, 4, *FEED_STORE_PATHS, 0,
+    ], ["/records/own", -1, 4, *FEED_STORE_PATHS, 0, 0,
         0, -1, 0, 0])
 
 
@@ -117,7 +120,7 @@ def test_without_a_home_the_store_stays_closed():
         '     _STM-HOME-BIND  _STM-FOLDER-VFS @ .  _STM-FOLDER-U @ .',
         '     _STM-FEEDS-OPEN _STM-FEEDS-OPEN? 0= .',
         '     _STM-FEEDS-STATUS @ FEEDSRC-S-STATE = .',
-        '     _STM-POSTS-OPEN _STM-POSTS SPDEST-OPEN? 0= .',
+        '     _STM-POSTS-OPEN _STM-STORE-OPEN? 0= .',
         '     DEPTH . ;',
         'T',
     ], [0, 0, -1, -1, -1, 0])

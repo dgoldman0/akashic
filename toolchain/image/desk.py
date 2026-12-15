@@ -418,18 +418,6 @@ DEVELOPMENT_POLICY_FORTH = (
 _DESK_AGENT_SOURCE_BOOT = agent_source_boot()
 
 
-# Desk's Bluesky account part (akashic/tui/applets/desk/desk-account.f),
-# which Desk loads the first time the account is used.  A Desk image
-# carries it as a later root (ImageSpec.later_roots), and the composition
-# names it for Desk, which asks the module source whether it is there.
-DESK_ACCOUNT_PART = "tui/applets/desk/desk-account.f"
-DESK_LATER_ROOTS = (DESK_ACCOUNT_PART,)
-_DESK_ACCOUNT_MODULE = (
-    f': _boot-account-module  ( -- a u )  S" {DESK_ACCOUNT_PART}" ;\n'
-    "' _boot-account-module DESK-ACCOUNT-MODULE!\n"
-)
-
-
 # The catalog's flags for a built-in new to it: enabled, as an installed
 # applet is.  The Practice's manifest decides whether it opens or is offered.
 _DESK_BUILTIN_FLAGS = "ACAT-F-ENABLED ACAT-F-BUILTIN OR"
@@ -459,7 +447,6 @@ def desktop_autoexec(
         f"REQUIRE {root}\n"
         for root in desktop_roots(applets, rich=rich, providers=providers, scripts=scripts)
     )
-    parts.append(_DESK_ACCOUNT_MODULE)
     if agent:
         parts.append(agent_source_boot(providers) + "\n_boot-agent-source\n")
     if any(applet.seeds for applet in applets):

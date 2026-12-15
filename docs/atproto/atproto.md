@@ -505,7 +505,8 @@ API is preserved in parallel.
 
 | Word | Stack | Purpose |
 |---|---|---|
-| `BSKY-TEXT-RECORD-TEXT-MAX` | `( -- 3000 )` | Protocol raw-text byte ceiling |
+| `BSKY-TEXT-RECORD-TEXT-MAX` | `( -- 3000 )` | Protocol raw-text byte ceiling, from `bluesky-text-limits.f` |
+| `BSKY-TEXT-RECORD-GRAPHEME-MAX` | `( -- 300 )` | Protocol character ceiling, which callers count, from `bluesky-text-limits.f` |
 | `BSKY-TEXT-RECORD-MAX` | `( text-u -- bytes )` | Longest record a text of a length makes |
 | `BSKY-TEXT-RECORD-MENTIONS-MAX` | `( dids-u -- bytes )` | Most a mention list of a length adds |
 | `BSKY-TEXT-RECORD-WORKSPACE-SIZE` | `( -- 184 )` | Aligned caller workspace |

@@ -1711,12 +1711,20 @@ def test_ordinary_streams_excludes_public_network_composition() -> None:
     assert "tui/applets/streams/bluesky-public.f" not in modules
     assert "atproto/public-author-feed.f" not in modules
     assert "net/web-roots.f" not in modules
+    assert "net/transports/kdos-tls.f" not in modules
+    assert not _requires_megapad_networking(closure)
     # Streams posts through the exchange the signed-in account lends it,
-    # which drives KDOS TLS, so ordinary Streams carries MegaPad's networking
-    # module; it still brings no trust roots of its own.
-    assert "atproto/xrpc-exchange.f" in modules
-    assert "net/transports/kdos-tls.f" in modules
-    assert _requires_megapad_networking(closure)
+    # which drives KDOS TLS, from its Bluesky destination: a later root,
+    # which a system with the destination carries beside the boot's modules
+    # and which then needs MegaPad's networking module, with no trust roots
+    # of its own.
+    later = akashic_tui.later_roots(("tui/applets/streams/streams.f",))
+    assert later == ("tui/applets/streams/post-destination.f",)
+    carried = dependency_closure(("tui/applets/streams/streams.f", *later))
+    assert "atproto/xrpc-exchange.f" in carried
+    assert "net/transports/kdos-tls.f" in carried
+    assert "net/web-roots.f" not in carried
+    assert _requires_megapad_networking(carried)
 
 
 def test_readable_text_and_media_types_stay_reusable_boundaries() -> None:
@@ -3160,18 +3168,25 @@ def test_desktop_apt1_system_volume_build_moves_the_modules_to_ext4(
     modules = dependency_order((MP64FS_VFS_PLATFORM_MODULE, *profile.roots))
     boot_modules = dependency_order((akashic_tui.SYSTEM_VOLUME_MODULE,))
     assert len(boot_modules) < 30 < len(modules)
-    # Desk's account part, which Desk loads the first time it is used, and
-    # what it needs beyond the boot's modules.
-    assert profile.later_roots == akashic_tui.DESK_LATER_ROOTS
+    # The later roots the boot's modules declare: Desk's account part and
+    # Streams' Bluesky destination, which load the first time they are
+    # used, and what they need beyond the boot's modules.
+    declared = akashic_tui.later_roots((MP64FS_VFS_PLATFORM_MODULE, *profile.roots))
+    assert declared == (
+        "tui/applets/desk/desk-account.f",
+        "tui/applets/streams/post-destination.f",
+    )
     later = tuple(
         module
         for module in dependency_order(
-            (MP64FS_VFS_PLATFORM_MODULE, *profile.roots, *profile.later_roots)
+            (MP64FS_VFS_PLATFORM_MODULE, *profile.roots, *declared)
         )
         if module not in set(modules)
     )
     assert "tui/applets/desk/desk-account.f" in later
     assert "atproto/account.f" in later
+    assert "tui/applets/streams/post-destination.f" in later
+    assert "atproto/xrpc-exchange.f" in later
 
     target = tmp_path / "akashic-desktop-apt1.img"
     image = build_image("desktop-apt1", target, system_volume=True)
@@ -3229,12 +3244,12 @@ def test_desktop_apt1_system_volume_build_moves_the_modules_to_ext4(
     assert milestones == sorted(milestones)
     assert "[akashic boot] framework source" not in autoexec
     assert autoexec.count("[akashic boot] framework ready") == 1
-    # The boot loads none of the account part, which it names for Desk.
+    # The boot loads none of the later roots' modules, which their
+    # components name for themselves.
     assert all(f"REQUIRE {module}\n" not in autoexec for module in later)
-    assert "' _boot-account-module DESK-ACCOUNT-MODULE!" in autoexec
 
-    # The system volume: every module of the closure and of the account
-    # part, byte for byte, at its module path, and a size that follows
+    # The system volume: every module of the closure and of the later
+    # roots, byte for byte, at its module path, and a size that follows
     # from them.
     held = _system_volume_files(
         system, modules + later, tool_dir, tmp_path / "dump"

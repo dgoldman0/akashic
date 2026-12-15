@@ -234,7 +234,6 @@ from toolchain.image.rich import (  # noqa: E402, F401  (tests read some through
 )
 from toolchain.image.desk import (  # noqa: E402, F401  (tests read some through the harness)
     DESK_APPLETS,
-    DESK_LATER_ROOTS,
     DESK_SYSTEM_SETTINGS,
     DEVELOPMENT_POLICY_FORTH,
     DEVELOPMENT_PRACTICE,
@@ -334,6 +333,7 @@ from toolchain.image.build import (  # noqa: E402, F401  (tests read some throug
     build,
     dependency_closure,
     dependency_order,
+    later_roots,
     settings_image_path,
     system_image_path,
     system_volume_geometry,
@@ -10658,7 +10658,6 @@ _ct-run
         roots=desktop_roots(DESK_APPLETS),
         resources=desktop_resources(DESK_APPLETS),
         autoexec=desktop_autoexec(DESK_APPLETS),
-        later_roots=DESK_LATER_ROOTS,
         ready_markers=desktop_ready_markers(DESK_APPLETS),
         stable_markers=desktop_stable_markers(DESK_APPLETS),
         linked=True,
