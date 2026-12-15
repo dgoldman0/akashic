@@ -311,7 +311,11 @@ state for each alternative. A later IF routes each state to the branch its
 cell selects, so `?DUP IF`, `CATCH ?DUP IF THROW THEN` and a caller's
 `FETCH? IF` all infer. At the end, states of different depths form an
 effect with alternatives when their top cells tell them apart; otherwise
-the result depth varies and the effect is not fixed.
+the result depth varies and the effect is not fixed. When the comment
+declares an effect that is not fixed, as `( n ctx -- a1 .. an )` or
+`( i*x op -- j*x )` does, a depth that varies at the end or around a loop
+is what the comment says, and the checker counts the definition as one
+whose comment declares a variable effect rather than as a defect.
 
 An execution token compiled by `[']`, made by `[:` and `;]`, or held in a
 CONSTANT names its word, so EXECUTE and CATCH take that word's effect. A

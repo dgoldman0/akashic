@@ -454,6 +454,11 @@ VARIABLE _MTRCE-DEPTH
     _MTRCE-CONTRIBUTOR @ _MTC.EMIT-XT @ EXECUTE
     _MTRCE-STATUS ! ;
 
+\ Runs a contributor's emitter under CATCH and repairs the stack after it
+\ by design: cells an emitter leaves are dropped down to the depth measured
+\ before the call, so callers see ( contributor -- status ) while the
+\ body's own depth follows what the emitter left, which no fixed effect
+\ can state.
 : _MTR-CALL-EMITTER  ( contributor -- status )
     _MTRCE-CONTRIBUTOR !
     DEPTH _MTRCE-DEPTH !

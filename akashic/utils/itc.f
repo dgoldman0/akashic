@@ -541,9 +541,12 @@ VARIABLE _ITC-PRE-DISPATCH-XT
     _ITC-IP @ @
     1 CELLS _ITC-IP +! ;
 
-\ _ITC-DO-PSEUDO ( opcode -- )
-\   Handle pseudo-ops 0-7 inline.
-: _ITC-DO-PSEUDO  ( op -- )
+\ _ITC-DO-PSEUDO ( i*x opcode -- j*x )
+\   Handle pseudo-ops 0-7 inline.  The interpreted program's cells share
+\   the data stack, so a pseudo-op takes and leaves the program's cells:
+\   a literal pushes one, and 0BRANCH and DO take theirs.  The effect
+\   varies by design.
+: _ITC-DO-PSEUDO  ( i*x op -- j*x )
     CASE
         ITC-OP-LIT OF
             _ITC-FETCH-ADVANCE          \ push literal

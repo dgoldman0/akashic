@@ -215,10 +215,15 @@ def test_a_constant_count_fixes_a_loop_that_changes_depth(base_checker_state):
         ": DROP3  ( a b c -- )  3 0 DO DROP LOOP ;\n"
         ": PUSH2  ( -- i0 i1 )  2 0 DO I LOOP ;\n"
         ": UNKNOWN  ( ... n -- )  0 DO DROP LOOP ;\n"
+        ": UNCOUNTED  ( a n -- )  0 DO DROP LOOP ;\n"
     ))
     assert record(checker, "DROP3").comparison == "match"
     assert record(checker, "PUSH2").comparison == "match"
-    assert record(checker, "UNKNOWN").failure.category == "loop changes the stack depth"
+    assert record(checker, "UNCOUNTED").failure.category == "loop changes the stack depth"
+    # Its comment says the effect varies, so the loop is what it declares.
+    unknown = record(checker, "UNKNOWN").failure
+    assert unknown.category == "comment declares a variable effect"
+    assert unknown.detail.startswith("loop changes the stack depth")
 
 
 def test_an_exit_inside_a_counted_loop_leaves_from_the_pass_that_reaches_it(base_checker_state):
@@ -229,6 +234,20 @@ def test_an_exit_inside_a_counted_loop_leaves_from_the_pass_that_reaches_it(base
     # the cells the loop has not reached: three depths, not one refusal.
     failure = record(checker, "DROPS-OR-STOPS").failure
     assert (failure.category, failure.detail) == ("result depth varies", "depths -3, -2, -1")
+
+
+def test_a_depth_that_varies_as_the_comment_declares_counts_apart(base_checker_state):
+    checker = check(base_checker_state, (
+        ": POP-N  ( n ctx -- a1 .. an )  DROP 0 ?DO 0 LOOP ;\n"
+        ": PSEUDO  ( i*x op -- j*x )  IF 1 THEN ;\n"
+        ": LOPSIDED  ( a b -- c )  DUP IF + THEN ;\n"
+    ))
+    pop_n = record(checker, "POP-N").failure
+    assert pop_n.category == "comment declares a variable effect"
+    assert pop_n.detail.startswith("loop changes the stack depth")
+    assert record(checker, "PSEUDO").failure.category == "comment declares a variable effect"
+    # A fixed comment keeps a varying depth a defect.
+    assert record(checker, "LOPSIDED").failure.category == "result depth varies"
 
 
 def test_a_comment_that_counts_in_words_is_compared_cell_for_cell(base_checker_state):

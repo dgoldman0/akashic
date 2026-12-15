@@ -258,6 +258,12 @@ class Pending:
 
 KIND_KEY = "KIND "  # dictionary keys of declared kinds; no token holds a space
 
+# The failures of a definition whose depth varies.  When its comment
+# declares a variable effect, as "( n ctx -- a1 .. an )" does, the failure
+# counts as DECLARED_VARIABLE instead.
+DEPTH_FAILURES = ("result depth varies", "loop changes the stack depth")
+DECLARED_VARIABLE = "comment declares a variable effect"
+
 
 class Checker:
     """Loads Forth source and checks each colon definition as it is defined.
@@ -796,6 +802,12 @@ class Checker:
             word.inferred = inferred
             record.status = "inferred"
         except Fail as failure:
+            if (failure.category in DEPTH_FAILURES and word.declared is not None
+                    and word.declared.variable):
+                # The comment says the effect varies, so a depth that varies
+                # is what it declares, not a defect.
+                failure = Fail(DECLARED_VARIABLE, f"{failure.category}: {failure.detail}",
+                               failure.line)
             inferred = None
             word.failure = failure
             record.status = "failed"

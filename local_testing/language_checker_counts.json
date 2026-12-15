@@ -12,15 +12,16 @@
   "not inferred: CATCH of an unknown xt": 18,
   "not inferred: EVALUATE of text": 1,
   "not inferred: EXECUTE of an input xt": 105,
-  "not inferred: EXECUTE of an unknown xt": 550,
+  "not inferred: EXECUTE of an unknown xt": 549,
+  "not inferred: comment declares a variable effect": 5,
   "not inferred: computed PICK or ROLL depth": 3,
   "not inferred: deferred word without a declared effect": 25,
   "not inferred: direct stack-pointer access": 4,
-  "not inferred: loop changes the stack depth": 16,
+  "not inferred: loop changes the stack depth": 12,
   "not inferred: recursion without a declared effect": 1,
-  "not inferred: result depth varies": 91,
+  "not inferred: result depth varies": 90,
   "not inferred: return stack misuse": 1,
-  "not inferred: through a callee that fails": 62,
+  "not inferred: through a callee that fails": 63,
   "not inferred: undefined word": 130
  }
 }
