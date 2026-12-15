@@ -524,22 +524,26 @@ POSTING_ONLY = (
 
 def test_each_component_carries_its_own_later_roots(tmp_path):
     """A later root is its component's own declaration: Desk declares its
-    Bluesky account part and Streams its Bluesky destination, and an image
-    carries the later roots of what its configuration composes.  The boot
-    of a Desktop with Streams loads Streams' destination names but none of
-    the destination's own modules, which its later root's closure holds;
-    a Desktop without Streams carries Desk's later root alone."""
+    Bluesky account part and Streams its Bluesky and Website destinations,
+    and an image carries the later roots of what its configuration composes.
+    The boot of a Desktop with Streams loads Streams' destination names but
+    none of the destinations' own modules, which their later roots' closures
+    hold; a Desktop without Streams carries Desk's later root alone."""
 
     spec = config.image_spec(_read(tmp_path, CANONICAL))
     later = build_module.later_roots(spec.roots)
     assert later == (
         "tui/applets/desk/desk-account.f",
         "tui/applets/streams/post-destination.f",
+        "tui/applets/streams/site-publish.f",
     )
     boot = set(build_module.dependency_closure(spec.roots))
     carried = set(build_module.dependency_closure(spec.roots + later)) - boot
     assert "tui/applets/streams/streams.f" in boot
     assert "tui/applets/streams/bluesky-destination.f" in boot
+    assert "tui/applets/streams/site-destination.f" in boot
+    assert "tui/applets/streams/site-publish.f" not in boot
+    assert "tui/applets/streams/site-publish.f" in carried
     for module in POSTING_ONLY:
         assert module not in boot, module
         assert module in carried, module

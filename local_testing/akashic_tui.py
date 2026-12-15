@@ -13496,7 +13496,7 @@ DESKTOP_APT1_APPLET_PROFILES = tuple(
 # engine command builds and serves the configuration, and accept --attach
 # drives its journey on the socket the command names.  The harness builds
 # none of them, since the configuration's file is fantasy-engine's.
-COMMAND_JOURNEY_PROFILES = ("desktop-apt1-everyday",)
+COMMAND_JOURNEY_PROFILES = ("desktop-apt1-everyday", "desktop-apt1-publishing")
 # The rich Desktop and Desk with one applet, the profiles the physical
 # journeys run, build the shipping form unless --linked asks for the linked
 # one (build_form): their modules as token forms on the system volume, and
@@ -13677,6 +13677,15 @@ PROFILES["desktop-apt1-everyday"] = replace(
     PROFILES["desktop-apt1"],
     ready_markers=("Selection", "Untitled", "Details", "Tools", "Entry", "Agent"),
     stable_markers=("Selection", "UTF-8", "Details", "Tools", "Entry", "Agent"),
+)
+
+# Publishing's journey (rich_terminal_publishing_journey.py) on the Publishing
+# configuration fantasy-engine ships, built for a journey and served by the
+# command with a live forwarded web listener.
+PROFILES["desktop-apt1-publishing"] = replace(
+    PROFILES["desktop-apt1"],
+    ready_markers=("Selection", "Untitled", "Details", "Tools", "LIBRARY", "Agent"),
+    stable_markers=("Selection", "UTF-8", "Details", "Tools", "LIBRARY", "Agent"),
 )
 
 def practice_without_preset(rules: bytes, selector: str) -> bytes:
@@ -30058,6 +30067,7 @@ def accept_physical_desktop(
     safe_mode: str | None = None,
     user_volume: bool = False,
     attach: bool = False,
+    web_url: str | None = None,
 ) -> bool:
     """Run the real viewer-owned Desk/Pad/Daybook acceptance journey, or,
     for Desk with a single applet, that applet's journey.  SCREEN_PROFILE
@@ -30101,6 +30111,10 @@ def accept_physical_desktop(
         from rich_terminal_everyday_journey import EverydayJourney
 
         journey = EverydayJourney(ready_markers)
+    elif profile_name == "desktop-apt1-publishing":
+        from rich_terminal_publishing_journey import PublishingJourney
+
+        journey = PublishingJourney(ready_markers, web_url=web_url)
     elif profile_name != "desktop-apt1":
         from rich_terminal_applet_journeys import applet_journey
 
@@ -31780,6 +31794,14 @@ def _parser() -> argparse.ArgumentParser:
                 "--hold-seconds", type=_nonnegative_seconds, default=10.0
             )
             command.add_argument(
+                "--web-url",
+                default=None,
+                help=(
+                    "forwarded web listener base URL (http://127.0.0.1:PORT/) "
+                    "served by the machine for configurations that forward a port"
+                ),
+            )
+            command.add_argument(
                 "--phase-profile",
                 action="store_true",
                 help=(
@@ -31936,6 +31958,7 @@ def main() -> int:
             ),
             user_volume=user_volume,
             attach=attach,
+            web_url=args.web_url,
         ) else 1
     serve(
         args.profile,

@@ -132,7 +132,11 @@ APPLETS = ("pad", "fexp", "daybook", "streams", "agent", "soundlab", "observator
 # the command, each with the harness profile whose journey it drives.  The
 # journey copies the configuration under a name of its own, the shipped
 # name with "-journey", so that its terminal takes the journey's size.
-COMMAND_JOURNEYS = {"desktop": "desktop-apt1", "everyday": "desktop-apt1-everyday"}
+COMMAND_JOURNEYS = {
+    "desktop": "desktop-apt1",
+    "everyday": "desktop-apt1-everyday",
+    "publishing": "desktop-apt1-publishing",
+}
 COMMAND_SHIPPED = "desktop"
 
 
@@ -143,6 +147,7 @@ def command_configuration(shipped: str) -> str:
 COMPONENTS = ("megapad", "akashic", "lm1")
 # What the command prints once its server answers.
 COMMAND_SERVING = re.compile(r"^Serving (?P<name>\S+) on (?P<socket>.+); Ctrl\+C stops it$")
+COMMAND_WEB_LISTENER = re.compile(r"^(?P<name>\S+)'s web listener is at (?P<url>http://\S+)$")
 # How long the command may take to build the configuration and serve it.
 COMMAND_SERVE_SECONDS = 300
 
@@ -332,10 +337,12 @@ def user_volume_expected(applet: str | None, tui) -> dict[str, bytes | None]:
     from rich_terminal_applet_journeys import USER_VOLUME_FILES
     from rich_terminal_desktop_acceptance import DESKTOP_USER_VOLUME_FILES
     from rich_terminal_everyday_journey import EVERYDAY_USER_VOLUME_FILES
+    from rich_terminal_publishing_journey import PUBLISHING_USER_VOLUME_FILES
 
     files = (
         DESKTOP_USER_VOLUME_FILES if applet is None
         else EVERYDAY_USER_VOLUME_FILES if applet == "everyday"
+        else PUBLISHING_USER_VOLUME_FILES if applet == "publishing"
         else USER_VOLUME_FILES.get(applet, {})
     )
     folder = tui.USER_VOLUME_DOCUMENTS[1]
@@ -553,6 +560,17 @@ def serving_socket(log: Path, process, deadline: float, name: str) -> Path:
         time.sleep(0.25)
 
 
+def serving_web_url(log: Path, name: str) -> str | None:
+    """The forwarded web listener URL the command logged for NAME before
+    serving, or None when the configuration forwards no port."""
+
+    for line in log.read_text(errors="replace").splitlines():
+        match = COMMAND_WEB_LISTENER.match(line)
+        if match and match["name"] == name:
+            return match["url"]
+    return None
+
+
 def stop_command(process) -> None:
     """Stop the command's run as Ctrl+C would; it stops its server."""
 
@@ -600,6 +618,7 @@ def command_child(args, tui) -> int:
             cwd=args.through_command, stdout=stream, stderr=subprocess.STDOUT)
     try:
         socket_path = serving_socket(log, run, time.monotonic() + COMMAND_SERVE_SECONDS, name)
+        web_url = serving_web_url(log, name)
         bindings = command_binding(args, folder)
         if bool(bindings["built_from"].get("journey")) != args.journey_build:
             raise RuntimeError("the command's build does not say it was built "
@@ -620,12 +639,15 @@ def command_child(args, tui) -> int:
             "style_fonts": {name: {"path": str(path), "sha256": sha256(path)}
                             for name, path in discover_style_fonts(args.font).items()},
             "native_extension": str(extension_path), "native_sha256": sha256(extension_path),
-            "socket": str(socket_path), "font_size": 18, "action_delay_seconds": 0.75,
+            "socket": str(socket_path),
+            **({"web_url": web_url} if web_url is not None else {}),
+            "font_size": 18, "action_delay_seconds": 0.75,
             "hold_seconds": 10, "watchdog_seconds": WATCHDOG_SECONDS,
         })
         sys.argv = [str(args.akashic_root / "local_testing/akashic_tui.py"),
                     "accept", "--profile", profile, "--attach",
                     "--backend", "simulator", "--socket", str(socket_path),
+                    *(["--web-url", web_url] if web_url is not None else []),
                     "--artifact-root", str(args.artifact / "evidence"),
                     "--timeout", str(WATCHDOG_SECONDS),
                     "--font", str(args.font), "--font-size", "18", "--action-delay", "0.75",

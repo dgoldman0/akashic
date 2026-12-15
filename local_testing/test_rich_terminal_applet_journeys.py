@@ -3448,7 +3448,10 @@ def test_the_driver_takes_the_configurations_form_through_the_command(tmp_path) 
         with pytest.raises(SystemExit):
             parse(missing)
     assert physical_desktop_acceptance.COMMAND_JOURNEYS == {
-        "desktop": "desktop-apt1", "everyday": "desktop-apt1-everyday"}
+        "desktop": "desktop-apt1",
+        "everyday": "desktop-apt1-everyday",
+        "publishing": "desktop-apt1-publishing",
+    }
     assert physical_desktop_acceptance.command_configuration("desktop") == "desktop-journey"
     everyday = parse([*command, "--configuration", "everyday", "--journey-build"])
     assert (everyday.configuration, everyday.journey_build) == ("everyday", True)
@@ -3553,3 +3556,31 @@ def test_everydays_journey_runs_only_on_the_configuration_the_command_builds() -
     assert expected == {f"{folder}/{EVERYDAY_NOTE}": akashic_tui._desktop_sample(EVERYDAY_NOTE)
                         + (EVERYDAY_NOTE_LINE + "\n").encode()}
     assert physical_desktop_acceptance.command_journey_files("desktop") is None
+
+
+def test_publishings_journey_runs_only_on_the_configuration_the_command_builds(tmp_path) -> None:
+    """Publishing's journey drives the Publishing configuration fantasy-engine
+    ships, which only the command builds, and parses the forwarded web
+    listener URL the command logs before serving."""
+
+    from rich_terminal_publishing_journey import (
+        PUBLISHING_READY_MARKERS, PublishingJourney,
+    )
+
+    profile = akashic_tui.PROFILES["desktop-apt1-publishing"]
+    assert profile.ready_markers == PUBLISHING_READY_MARKERS
+    assert akashic_tui.build_form("desktop-apt1-publishing") == (True, True, True)
+    with pytest.raises(SystemExit, match="fantasy-engine ships"):
+        akashic_tui.build_image("desktop-apt1-publishing")
+    journey = PublishingJourney(profile.ready_markers, web_url="http://127.0.0.1:8080/")
+    assert journey.final_cell_markers and journey.final_stage == PublishingJourney.DRAFTS_EMPTY
+    assert PublishingJourney.SITE_PUBLISHED < PublishingJourney.SIGN_IN < PublishingJourney.SIGNED_IN
+    assert journey._site_action() == "Publish to Website (http://127.0.0.1:8080)"
+    log = tmp_path / "command.log"
+    log.write_text(
+        "publishing-journey's web listener is at http://127.0.0.1:41234/\n"
+        "Serving publishing-journey on /run/user/1000/fe/publishing-journey.sock; Ctrl+C stops it\n"
+    )
+    assert physical_desktop_acceptance.serving_web_url(log, "publishing-journey") == (
+        "http://127.0.0.1:41234/"
+    )
