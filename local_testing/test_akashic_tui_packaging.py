@@ -1164,11 +1164,15 @@ def test_library_dependency_chain_and_ui_storage_boundary() -> None:
         # Its resource.open on a collection, by owner and kind.
         "../../../interop/intent.f",
         "../../../interop/qualified-locator.f",
+        # Its change feed follows the change-feed contract.
+        "../../../interop/change-feed.f",
     }
     assert direct_requires["capability-work.f"] == {
         "service.f",
         "collection-values.f",
         "../../../interop/construction.f",
+        # The requests its change feed holds, in a record table.
+        "../../../utils/record-table.f",
     }
     assert direct_requires["service.f"] == {
         "repository.f",
