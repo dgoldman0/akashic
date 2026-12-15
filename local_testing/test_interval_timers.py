@@ -290,6 +290,11 @@ WALL_CLOCK_READS = {
         "a feed source a Practice's binding makes is stamped with the calendar "
         "instant it was added, as Streams stamps a source the person adds",
     ),
+    "akashic/utils/system-tz.f": (
+        {"DT-NOW-S": 1},
+        "SYSTZ-NOW-LOCAL converts the current calendar instant into the "
+        "machine's local time zone",
+    ),
     "akashic/utils/fs/user-volume.f": (
         {"EPOCH@": 1}, "the ext4 writer's clock stamps inode times, which are calendar instants",
     ),
