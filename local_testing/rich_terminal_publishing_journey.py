@@ -221,7 +221,7 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
     ) = range(SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS,
               SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS + 12)
     final_stage = DRAFTS_EMPTY
-    final_cell_markers = (PUBLISHING_NO_DRAFTS,)
+    final_cell_markers = (FOCUS[STREAMS_TILE], PUBLISHING_NO_DRAFTS)
 
     def __init__(self, ready_markers: tuple[str, ...], *, web_url: str | None = None):
         super().__init__(ready_markers)
@@ -247,24 +247,59 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
             return PAD_TILE
         return None
 
+    def _admit(self, offer, generation, projection, sender) -> bool:
+        """Whether the journey may act on this frame: one newer than its last
+        input's frame, in the session's lineage, once any pointer gesture the
+        guest owes is complete."""
+
+        lineage = self._offer_lineage(offer, generation)
+        if self._lineage is not None and lineage != self._lineage:
+            raise PhysicalDesktopAcceptanceError(
+                "physical acceptance frame left its original session lineage"
+            )
+        if offer.offer_id <= self.frame_barrier:
+            return False
+        self._pending = None
+        if not self._deliver_owed_pointer(offer, generation, sender):
+            self.waiting = "the rest of a pointer gesture"
+            return False
+        if self.stage == self.READY:
+            if not all(marker in projection.text for marker in self.ready_markers):
+                self.waiting = f"the ready markers {self.ready_markers!r}"
+                return False
+            self._lineage = lineage
+        return True
+
     def _focused(self, projection, tile: int) -> bool:
         return _taskbar_has_focus(projection, FOCUS[tile])
+
+    def _step(self, milestone, method, value, target, offer, generation, sender):
+        self._send(method, value, target, offer, generation, sender)
+        return JourneyProgress(milestone)
 
     def _focus(self, tile: int, milestone: str, target: int, offer, generation, sender):
         return self._step(milestone, "send_key", FOCUS_KEY[tile], target, offer,
                           generation, sender)
 
-    def _transcript(self, projection):
-        return AgentAloneJourney._transcript(
-            projection, _desktop_tile_bounds(projection, AGENT_TILE),
-        )
-
-    def _new_cards(self, transcript) -> list[tuple[str, str]]:
-        start = max(0, self._cards_before - transcript.content.window_start)
-        return [
-            (item.fields[0].text, " ".join(field.text for field in item.fields[1:]))
-            for item in transcript.content.items[start:]
+    @staticmethod
+    def _transcript(projection):
+        bounds = _desktop_tile_bounds(projection, AGENT_TILE)
+        left, top, right, bottom = bounds
+        views = [
+            claim
+            for claim in projection.semantic_item_view_claims
+            if left <= claim.left < claim.right <= right
+            and top <= claim.top < claim.bottom <= bottom
+            and claim.content.role is ItemViewRole.CARDS
         ]
+        return views[0] if len(views) == 1 else None
+
+    def _new_cards(self, transcript) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            (item.fields[0].text, " ".join(field.text for field in item.fields[1:]))
+            for item in transcript.content.items
+            if item.ordinal >= self._cards_before
+        )
 
     def _ask(self, prompt_text, milestone, typed_stage, offer, generation, projection,
              sender, prompt):
