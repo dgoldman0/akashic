@@ -59,9 +59,10 @@ VFS_EXT_MEM_SIZE = 64 * (1 << 20)
 VFS_USERLAND_MARKER = "VFS-USERLAND-READY"
 VFS_SOURCE_JIT_OFF_MARKER = "VFS-SOURCE-JIT-OFF"
 VFS_SOURCE_DIAGNOSTICS = (
-    "Stack underflow",
-    "Stack overflow",
-    "Return stack overflow",
+    "*** DATA STACK OVERFLOW",
+    "*** DATA STACK UNDERFLOW",
+    "*** RETURN STACK OVERFLOW",
+    "*** RETURN STACK UNDERFLOW",
     "Branch offset overflow",
     "dictionary full",
     "dictionary overflow",
@@ -438,7 +439,7 @@ def uart_text(buf):
 
 def save_cpu_state(cpu):
     return {k: getattr(cpu, k) for k in
-            ['pc','psel','xsel','spsel','flag_z','flag_c','flag_n','flag_v',
+            ['psel','xsel','spsel','dssel','ds_floor','ds_top','rs_floor','rs_top','stk_status','pc','flag_z','flag_c','flag_n','flag_v',
              'flag_p','flag_g','flag_i','flag_s','d_reg','q_out','t_reg',
              'ivt_base','ivec_id','trap_addr','halted','idle','cycle_count',
              '_ext_modifier']} | {'regs': list(cpu.regs)}

@@ -517,6 +517,8 @@ _GUEST_DIAGNOSTIC_WORDS = (
     "ASHELL-STACK-PHASE-U",
     "ASHELL-STACK-DATA",
     "ASHELL-STACK-RETURN",
+    # The BIOS per-full-core hardware stack-fault record (KDOS constant).
+    "STACK-FAULT-RECORD",
 )
 
 def _QUOTA_FIELDS(prefix: str, first: int) -> dict[str, int]:
@@ -4617,6 +4619,10 @@ def _guest_failure_message(
         diagnostic = f"\ndiagnostic capture failed: {exc}"
     try:
         diagnostic += _shell_stack_note(client)
+    except Exception:  # noqa: BLE001 - the note never masks the failure
+        pass
+    try:
+        diagnostic += _bios_stack_note(client)
     except Exception:  # noqa: BLE001 - the note never masks the failure
         pass
     return (
@@ -12394,6 +12400,129 @@ class _ShellStackWatch:
             )
 
 
+# The BIOS per-full-core hardware stack-fault record table (bios.asm / kdos.f):
+# +0: num_full; +8 + core*32: {count, first_code, first_addr, first_pc}.
+BIOS_STACK_FAULT_RECORD = "STACK-FAULT-RECORD"
+BIOS_STACK_FAULT_MAX_CORES = 64
+_BIOS_STACK_FAULT_CODES = {
+    -3: "data stack overflow (-3)",
+    -4: "data stack underflow (-4)",
+    -5: "return stack overflow (-5)",
+    -6: "return stack underflow (-6)",
+}
+
+
+def bios_stack_fault_record(client) -> dict:
+    """Read the BIOS per-full-core stack-fault record table via STACK-FAULT-RECORD."""
+
+    try:
+        words = client.request("forth", names=[BIOS_STACK_FAULT_RECORD]).get("words", {})
+        word = words.get(BIOS_STACK_FAULT_RECORD)
+        if not isinstance(word, dict) or "data_address" not in word:
+            return {"unavailable": True, "error": f"{BIOS_STACK_FAULT_RECORD} not found"}
+        base = int(word["data_address"])
+        num_full = _read_guest_cells(client, address=base, count=1)[0]
+        if num_full <= 0 or num_full > BIOS_STACK_FAULT_MAX_CORES:
+            return {
+                "unavailable": True,
+                "error": f"{BIOS_STACK_FAULT_RECORD} has invalid core count {num_full}",
+            }
+        cells = _read_guest_cells(client, address=base + 8, count=4 * num_full)
+    except Exception as exc:  # noqa: BLE001 - reported as unavailable, which fails
+        return {"unavailable": True, "error": f"{type(exc).__name__}: {exc}"}
+    cores = []
+    total = 0
+    for core in range(num_full):
+        offset = core * 4
+        count = int(cells[offset])
+        total += count
+        cores.append(
+            {
+                "core": core,
+                "count": count,
+                "first_code": _signed_cell(int(cells[offset + 1])),
+                "first_addr": int(cells[offset + 2]),
+                "first_pc": int(cells[offset + 3]),
+            }
+        )
+    return {
+        "num_full": int(num_full),
+        "total_faults": total,
+        "cores": cores,
+    }
+
+
+def bios_stack_fault_failure(record: dict) -> str | None:
+    """Why a journey fails by the BIOS hardware stack-fault record, or None."""
+
+    if record.get("unavailable"):
+        return (
+            "the BIOS stack-fault record could not be read: "
+            f"{record.get('error', 'unknown error')}"
+        )
+    total = int(record.get("total_faults", 0))
+    if not total:
+        return None
+    details = []
+    for entry in record.get("cores", ()):
+        count = int(entry.get("count", 0))
+        if not count:
+            continue
+        code = int(entry.get("first_code", 0))
+        label = _BIOS_STACK_FAULT_CODES.get(code, f"code {code}")
+        addr = int(entry.get("first_addr", 0))
+        pc = int(entry.get("first_pc", 0))
+        details.append(
+            f"core {entry['core']}: {count} fault{'s' if count != 1 else ''} "
+            f"(first {label} @ 0x{addr:016x} PC=0x{pc:016x})"
+        )
+    return (
+        f"BIOS recorded {total} hardware stack fault{'s' if total != 1 else ''}: "
+        + "; ".join(details)
+    )
+
+
+def _bios_stack_note(client) -> str:
+    failure = bios_stack_fault_failure(bios_stack_fault_record(client))
+    if failure is None or failure.startswith("the BIOS stack-fault record"):
+        return ""
+    return f"\n{failure}"
+
+
+class _BiosStackWatch:
+    """Fails the journey at the first frame after any full core records a
+    hardware stack fault in STACK-FAULT-RECORD (even if caught by CATCH)."""
+
+    def __init__(self) -> None:
+        self._base: int | None = None
+        self._num_full: int = 0
+
+    def check(self, client) -> None:
+        if self._base is None:
+            words = client.request("forth", names=[BIOS_STACK_FAULT_RECORD]).get("words", {})
+            word = words.get(BIOS_STACK_FAULT_RECORD)
+            if not isinstance(word, dict) or "data_address" not in word:
+                raise PhysicalDesktopAcceptanceError(
+                    f"the guest has no {BIOS_STACK_FAULT_RECORD}, the BIOS "
+                    "record of hardware stack faults"
+                )
+            self._base = int(word["data_address"])
+            num_full = _read_guest_cells(client, address=self._base, count=1)[0]
+            if num_full <= 0 or num_full > BIOS_STACK_FAULT_MAX_CORES:
+                raise PhysicalDesktopAcceptanceError(
+                    f"{BIOS_STACK_FAULT_RECORD} has invalid core count {num_full}"
+                )
+            self._num_full = int(num_full)
+        cells = _read_guest_cells(
+            client, address=self._base + 8, count=4 * self._num_full
+        )
+        if any(cells[core * 4] for core in range(self._num_full)):
+            raise PhysicalDesktopAcceptanceError(
+                bios_stack_fault_failure(bios_stack_fault_record(client))
+                or "BIOS recorded a hardware stack fault"
+            )
+
+
 # The occasional full refresh: its times, how many of its checks compared,
 # found a change nothing reported, or could not compare, and the first such
 # change, by family, application and element (tui/rich-terminal/
@@ -12511,6 +12640,8 @@ def _write_final_guest_diagnostics(artifact_root: Path, client) -> dict:
             "shadow_check": shadow_check_record(client),
             "check_mode": check_mode_record(client),
             "shell_stacks": shell_stack_record(client),
+            "bios_stack_faults": bios_stack_fault_record(client),
+            "stack_peaks": (status.get("simulator") or {}).get("stack_peaks"),
             "full_refresh": full_refresh_record(client),
             # Each full core's state, semantic steps and turns, as the
             # server's status reports them: on several cores, the work Desk
@@ -12877,8 +13008,10 @@ def run_physical_desktop_acceptance(
         last_seen_offer_id = 0
         diagnostic_state: AcceptanceDiagnosticState | None = None
         # Every journey on this runner fails at the first frame after one of
-        # the app shell's stack checks found a difference.
+        # the app shell's stack checks found a difference or any full core
+        # recorded a BIOS hardware stack fault.
         stack_watch = _ShellStackWatch()
+        bios_stack_watch = _BiosStackWatch()
         chrome_text = CELL_FALLBACK_MODE
         chrome_background = (96, 28, 28)
         chrome_foreground = (255, 238, 238)
@@ -13111,6 +13244,7 @@ def run_physical_desktop_acceptance(
             if new_offer:
                 assert frame_offer is not None
                 stack_watch.check(client)
+                bios_stack_watch.check(client)
                 offers_seen += 1
                 last_seen_offer_id = frame_offer.offer_id
                 trace.mark(
@@ -13658,6 +13792,13 @@ def run_physical_desktop_acceptance(
                 )
                 if stack_failure is not None:
                     raise PhysicalDesktopAcceptanceError(stack_failure)
+                bios_stack_failure = bios_stack_fault_failure(
+                    diagnostics.get("bios_stack_faults")
+                    or {"unavailable": True,
+                        "error": diagnostics.get("error", "not read")}
+                )
+                if bios_stack_failure is not None:
+                    raise PhysicalDesktopAcceptanceError(bios_stack_failure)
                 # The evidence boundary is complete.  Keep the post-pass window
                 # visible for inspection, but make it view-only so late host
                 # events cannot mutate the guest outside the recorded journey.

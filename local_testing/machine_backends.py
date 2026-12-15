@@ -236,7 +236,13 @@ def _depth_change(line: str) -> int:
     return change
 
 
-def simulator_journey(runtime, lines, max_steps: int) -> tuple[Printed, int]:
+def simulator_journey(
+    runtime,
+    lines,
+    max_steps: int,
+    *,
+    allow_stack_faults: bool = False,
+) -> tuple[Printed, int]:
     """Evaluate LINES on RUNTIME a statement at a time and return what each
     printed with the semantic steps run.
 
@@ -270,6 +276,18 @@ def simulator_journey(runtime, lines, max_steps: int) -> tuple[Printed, int]:
         complete.extend([True] * (len(group) - 1) + [ran])
         if not ran:
             break
+    if not allow_stack_faults and hasattr(runtime, "stack_fault_records"):
+        for record in runtime.stack_fault_records():
+            if record["count"]:
+                code = record["first_code"]
+                if code >= (1 << 63):
+                    code -= 1 << 64
+                raise AssertionError(
+                    f"unexpected BIOS stack fault on core {record['core']}: "
+                    f"count={record['count']}, first_code={code}, "
+                    f"first_addr=0x{record['first_addr']:016x}, "
+                    f"first_pc=0x{record['first_pc']:016x}"
+                )
     return Printed(printed, complete), steps
 
 

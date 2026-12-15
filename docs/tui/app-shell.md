@@ -564,9 +564,20 @@ every check that found a difference, and `ASHELL-STACK-PHASE`,
 `ASHELL-STACK-DATA` and `ASHELL-STACK-RETURN` keep the first difference as
 its check found it. The journey harness reads that record over its
 debugging access at each new frame and before a journey passes, and fails
-the journey on any difference. Every journey that `akashic_tui.py accept`
-drives does so, the Desktop's, Desk's with one applet and the Everyday
-journey, through Fantasy Engine's command as well
+the journey on any difference. Beside it sits step 2's hardware stack bounds:
+each full core checks `R[DSSEL]` against `[DS_FLOOR, DS_TOP]` and `R[SPSEL]`
+against `[RS_FLOOR, RS_TOP]` at every instruction boundary (and the hosted
+simulator enforces the same floors and tops), raising vector 11 (`-3` data
+stack overflow, `-4` data stack underflow, `-5` return stack overflow, `-6`
+return stack underflow) before any push can cross into the Bank-0 heap or
+dictionary. Before invoking `FAULT-XT!`, the BIOS records every stack fault in
+its per-full-core Bank-0 table (`STACK-FAULT-RECORD` in KDOS), so even a
+fault caught and swallowed by an inner `CATCH` remains visible. The journey
+harness reads `STACK-FAULT-RECORD` at every new frame and in its final
+diagnostics alongside `ASHELL-STACK-FAULTS`, and fails on any nonzero count.
+Every journey that `akashic_tui.py accept` drives does so, the Desktop's,
+Desk's with one applet and the Everyday journey, through Fantasy Engine's
+command as well
 ([rich_terminal_desktop_acceptance.py](../../local_testing/rich_terminal_desktop_acceptance.py)).
 
 The checks have no switch. That is an exception to the rule that strict and

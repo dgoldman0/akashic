@@ -10349,3 +10349,82 @@ def test_every_journey_on_the_shared_runner_reads_the_stack_record() -> None:
     assert set(acceptance_runner.SHELL_STACK_VARIABLES) <= set(
         acceptance_runner._GUEST_DIAGNOSTIC_WORDS
     )
+    assert "bios_stack_watch = _BiosStackWatch()" in runner
+    assert "bios_stack_watch.check(client)" in runner
+    assert "bios_stack_fault_failure(" in runner
+    assert 'diagnostics.get("bios_stack_faults")' in runner
+    assert '"bios_stack_faults": bios_stack_fault_record(client)' in final
+    assert acceptance_runner.BIOS_STACK_FAULT_RECORD in (
+        acceptance_runner._GUEST_DIAGNOSTIC_WORDS
+    )
+
+
+class _BiosStackClient:
+    def __init__(self, entries=None, *, missing=False) -> None:
+        self.missing = missing
+        self.base = 0x12000
+        self.entries = entries if entries is not None else [(0, 0, 0, 0)]
+        self.calls: list[str] = []
+
+    def request(self, method: str, **params):
+        self.calls.append(method)
+        if method == "forth":
+            if self.missing:
+                return {"words": {}}
+            return {
+                "words": {
+                    "STACK-FAULT-RECORD": {
+                        "data_address": self.base,
+                        "value": len(self.entries),
+                    }
+                }
+            }
+        assert method == "peek"
+        address = params["address"]
+        count = params["count"]
+        cells = [len(self.entries)]
+        for row in self.entries:
+            cells.extend(value & ((1 << 64) - 1) for value in row)
+        start = (address - self.base) // 8
+        return {"values": cells[start : start + count]}
+
+
+def test_bios_stack_fault_record_and_watch_fail_on_any_core_fault() -> None:
+    clean = _BiosStackClient([(0, 0, 0, 0), (0, 0, 0, 0)])
+    record = acceptance_runner.bios_stack_fault_record(clean)
+    assert record == {
+        "num_full": 2,
+        "total_faults": 0,
+        "cores": [
+            {"core": 0, "count": 0, "first_code": 0, "first_addr": 0, "first_pc": 0},
+            {"core": 1, "count": 0, "first_code": 0, "first_addr": 0, "first_pc": 0},
+        ],
+    }
+    assert acceptance_runner.bios_stack_fault_failure(record) is None
+
+    faulted = _BiosStackClient([(0, 0, 0, 0), (2, -3, 0xEFF78, 0x1234)])
+    bad_record = acceptance_runner.bios_stack_fault_record(faulted)
+    msg = acceptance_runner.bios_stack_fault_failure(bad_record)
+    assert msg is not None
+    assert "core 1: 2 faults" in msg
+    assert "data stack overflow (-3)" in msg
+    assert "0x00000000000eff78" in msg
+    assert "PC=0x0000000000001234" in msg
+
+    watch = acceptance_runner._BiosStackWatch()
+    watch_clean = _BiosStackClient([(0, 0, 0, 0)])
+    watch.check(watch_clean)
+    watch.check(watch_clean)
+    assert watch_clean.calls == ["forth", "peek", "peek", "peek"]
+
+    with pytest.raises(
+        acceptance_runner.PhysicalDesktopAcceptanceError,
+        match="data stack overflow",
+    ):
+        acceptance_runner._BiosStackWatch().check(faulted)
+
+    with pytest.raises(
+        acceptance_runner.PhysicalDesktopAcceptanceError,
+        match="has no STACK-FAULT-RECORD",
+    ):
+        acceptance_runner._BiosStackWatch().check(_BiosStackClient(missing=True))

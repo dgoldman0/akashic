@@ -121,7 +121,7 @@ def uart_text(buf):
 
 def save_cpu_state(cpu):
     return {k: getattr(cpu, k) for k in
-            ['pc', 'psel', 'xsel', 'spsel',
+            ['psel', 'xsel', 'spsel', 'dssel', 'ds_floor', 'ds_top', 'rs_floor', 'rs_top', 'stk_status', 'pc',
              'flag_z', 'flag_c', 'flag_n', 'flag_v',
              'flag_p', 'flag_g', 'flag_i', 'flag_s',
              'd_reg', 'q_out', 't_reg',

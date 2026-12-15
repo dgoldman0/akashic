@@ -251,7 +251,14 @@ def main() -> int:
         print(f"actual:   {actual}")
         print(output[-8000:])
         return 1
-    diagnostics = ("? (not found)", "Stack underflow", "Branch offset overflow")
+    diagnostics = (
+        "? (not found)",
+        "*** DATA STACK OVERFLOW",
+        "*** DATA STACK UNDERFLOW",
+        "*** RETURN STACK OVERFLOW",
+        "*** RETURN STACK UNDERFLOW",
+        "Branch offset overflow",
+    )
     if any(item in output for item in diagnostics):
         print("FAIL: Forth diagnostics present")
         print(output[-8000:])

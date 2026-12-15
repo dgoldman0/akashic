@@ -112,10 +112,16 @@ def _capture_uart(system: MegapadSystem) -> bytearray:
 
 def _cpu_state(cpu: Any) -> dict[str, Any]:
     fields = (
-        "pc",
         "psel",
         "xsel",
         "spsel",
+        "dssel",
+        "ds_floor",
+        "ds_top",
+        "rs_floor",
+        "rs_top",
+        "stk_status",
+        "pc",
         "flag_z",
         "flag_c",
         "flag_n",

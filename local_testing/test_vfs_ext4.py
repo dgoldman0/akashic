@@ -88,7 +88,10 @@ _snapshot = None
 
 FORTH_DIAGNOSTICS = (
     "? (not found)",
-    "Stack underflow",
+    "*** DATA STACK OVERFLOW",
+    "*** DATA STACK UNDERFLOW",
+    "*** RETURN STACK OVERFLOW",
+    "*** RETURN STACK UNDERFLOW",
     "Branch offset overflow",
     "dictionary full",
     "EVALUATE depth limit exceeded",

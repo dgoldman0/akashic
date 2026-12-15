@@ -30,11 +30,39 @@ from system import MegapadSystem  # noqa: E402
 
 
 _CPU_FIELDS = (
-    "pc", "psel", "xsel", "spsel", "flag_z", "flag_c", "flag_n", "flag_v",
+    "psel", "xsel", "spsel", "dssel",
+    "ds_floor", "ds_top", "rs_floor", "rs_top", "stk_status",
+    "pc", "flag_z", "flag_c", "flag_n", "flag_v",
     "flag_p", "flag_g", "flag_i", "flag_s", "d_reg", "q_out", "t_reg",
     "ivt_base", "ivec_id", "trap_addr", "halted", "idle", "cycle_count",
     "_ext_modifier",
 )
+
+
+def _assert_no_bios_stack_faults(system: MegapadSystem, labels: dict[str, int]) -> None:
+    """Fail if any full core recorded a hardware stack fault in the BIOS table."""
+
+    if not labels or "var_stack_fault_base" not in labels:
+        return
+    base = int(system.cpu.mem_read64(labels["var_stack_fault_base"]))
+    if not base or base + 8 > len(system.cpu.mem):
+        return
+    num_full = int(system.cpu.mem_read64(base))
+    for core in range(num_full):
+        entry = base + 8 + core * 32
+        if entry + 32 > len(system.cpu.mem):
+            break
+        count = int(system.cpu.mem_read64(entry))
+        if count != 0:
+            code = int(system.cpu.mem_read64(entry + 8))
+            if code >= (1 << 63):
+                code -= 1 << 64
+            addr = int(system.cpu.mem_read64(entry + 16))
+            pc = int(system.cpu.mem_read64(entry + 24))
+            raise AssertionError(
+                f"unexpected BIOS stack fault on core {core}: count={count}, "
+                f"first_code={code}, first_addr=0x{addr:016x}, first_pc=0x{pc:016x}"
+            )
 
 
 def _source_lines(path: Path) -> list[str]:
@@ -168,7 +196,8 @@ class ForthSnapshot:
 
     def _build(self):
         started = time.perf_counter()
-        bios = assemble((MEGAPAD_ROOT / "bios.asm").read_text())
+        labels: dict[str, int] = {}
+        bios = assemble((MEGAPAD_ROOT / "bios.asm").read_text(), labels_out=labels)
         # Production KDOS compiles autoexec modules with the BIOS JIT on and
         # turns it off afterwards, so modules are compiled the same way here.
         source = _source_lines(MEGAPAD_ROOT / "kdos.f") + ["ENTER-USERLAND"]
@@ -192,12 +221,13 @@ class ForthSnapshot:
             raise AssertionError("Forth compile errors:\n" + "\n".join(errors[-10:]))
         if not (system.cpu.idle and not system.uart.has_rx_data):
             raise AssertionError(f"snapshot build did not quiesce after {steps:,} steps")
+        _assert_no_bios_stack_faults(system, labels)
         states = [
             {name: getattr(cpu, name) for name in _CPU_FIELDS} | {"regs": list(cpu.regs)}
             for cpu in system.cores
         ]
         self._image = (
-            bios, bytes(system.cpu.mem), bytes(system._ext_mem),
+            bios, labels, bytes(system.cpu.mem), bytes(system._ext_mem),
             bytes(system._hbw_mem), states,
         )
         print(
@@ -212,6 +242,7 @@ class ForthSnapshot:
         *,
         setup=None,
         inspect=None,
+        allow_stack_faults: bool = False,
     ) -> str:
         """Run ``lines`` from a fresh copy of the snapshot; return UART text.
 
@@ -225,7 +256,7 @@ class ForthSnapshot:
 
         if self._image is None:
             self._build()
-        bios, memory, ext_memory, hbw_memory, states = self._image
+        bios, labels, memory, ext_memory, hbw_memory, states = self._image
         system, output = self._new_system()
         system.load_binary(0, bios)
         system.boot()
@@ -235,9 +266,8 @@ class ForthSnapshot:
         system._hbw_mem[:len(hbw_memory)] = hbw_memory
         for cpu, state in zip(system.cores, states):
             cpu.regs[:] = state["regs"]
-            for name, value in state.items():
-                if name != "regs":
-                    setattr(cpu, name, value)
+            for name in _CPU_FIELDS:
+                setattr(cpu, name, state[name])
         if setup is not None:
             setup(system)
         output.clear()
@@ -245,6 +275,8 @@ class ForthSnapshot:
         self.last_steps = _run_input(system, payload, max_steps, output)
         if inspect is not None:
             inspect(system)
+        if not allow_stack_faults:
+            _assert_no_bios_stack_faults(system, labels)
         return output.decode("utf-8", errors="replace")
 
 
@@ -281,9 +313,10 @@ KDOS_DIAGNOSTICS = (
     "IMMEDIATE after :NONAME",
     "unmatched ;]",
     "; inside [: ... ;]",
-    "Stack underflow",
-    "Stack overflow",
-    "Return stack overflow",
+    "*** DATA STACK OVERFLOW",
+    "*** DATA STACK UNDERFLOW",
+    "*** RETURN STACK OVERFLOW",
+    "*** RETURN STACK UNDERFLOW",
     "Dictionary full",
     "Userland dictionary full",
     "userland dictionary full",

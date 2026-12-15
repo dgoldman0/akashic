@@ -84,7 +84,9 @@ def save_cpu_state(cpu):
     return {
         'pc': cpu.pc,
         'regs': list(cpu.regs),
-        'psel': cpu.psel, 'xsel': cpu.xsel, 'spsel': cpu.spsel,
+        'psel': cpu.psel, 'xsel': cpu.xsel, 'spsel': cpu.spsel, 'dssel': cpu.dssel,
+        'ds_floor': cpu.ds_floor, 'ds_top': cpu.ds_top,
+        'rs_floor': cpu.rs_floor, 'rs_top': cpu.rs_top, 'stk_status': cpu.stk_status,
         'flag_z': cpu.flag_z, 'flag_c': cpu.flag_c,
         'flag_n': cpu.flag_n, 'flag_v': cpu.flag_v,
         'flag_p': cpu.flag_p, 'flag_g': cpu.flag_g,
@@ -98,9 +100,9 @@ def save_cpu_state(cpu):
     }
 
 def restore_cpu_state(cpu, state):
-    cpu.pc = state['pc']
     cpu.regs[:] = state['regs']
-    for k in ('psel', 'xsel', 'spsel',
+    for k in ('psel', 'xsel', 'spsel', 'dssel',
+              'ds_floor', 'ds_top', 'rs_floor', 'rs_top', 'stk_status',
               'flag_z', 'flag_c', 'flag_n', 'flag_v',
               'flag_p', 'flag_g', 'flag_i', 'flag_s',
               'd_reg', 'q_out', 't_reg',

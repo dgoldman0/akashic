@@ -75,10 +75,16 @@ def _next_line(data: bytes, pos: int) -> bytes:
 
 def _cpu_state(cpu) -> dict:
     fields = (
-        "pc",
         "psel",
         "xsel",
         "spsel",
+        "dssel",
+        "ds_floor",
+        "ds_top",
+        "rs_floor",
+        "rs_top",
+        "stk_status",
+        "pc",
         "flag_z",
         "flag_c",
         "flag_n",
