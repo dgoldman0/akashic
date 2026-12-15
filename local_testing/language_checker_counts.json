@@ -16,9 +16,9 @@
   "not inferred: computed PICK or ROLL depth": 3,
   "not inferred: deferred word without a declared effect": 25,
   "not inferred: direct stack-pointer access": 4,
-  "not inferred: loop changes the stack depth": 17,
+  "not inferred: loop changes the stack depth": 16,
   "not inferred: recursion without a declared effect": 1,
-  "not inferred: result depth varies": 90,
+  "not inferred: result depth varies": 91,
   "not inferred: return stack misuse": 1,
   "not inferred: through a callee that fails": 62,
   "not inferred: undefined word": 130

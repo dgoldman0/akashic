@@ -221,6 +221,16 @@ def test_a_constant_count_fixes_a_loop_that_changes_depth(base_checker_state):
     assert record(checker, "UNKNOWN").failure.category == "loop changes the stack depth"
 
 
+def test_an_exit_inside_a_counted_loop_leaves_from_the_pass_that_reaches_it(base_checker_state):
+    checker = check(base_checker_state, (
+        ": DROPS-OR-STOPS  ( a b c -- )  3 0 DO DUP 0= IF DROP UNLOOP EXIT THEN DROP LOOP ;\n"
+    ))
+    # Each pass drops a cell, and a zero ends the word on its own pass with
+    # the cells the loop has not reached: three depths, not one refusal.
+    failure = record(checker, "DROPS-OR-STOPS").failure
+    assert (failure.category, failure.detail) == ("result depth varies", "depths -3, -2, -1")
+
+
 def test_a_comment_that_counts_in_words_is_compared_cell_for_cell(base_checker_state):
     checker = check(base_checker_state, (
         ": DROP-THREE  ( three-values -- )  DROP DROP DROP ;\n"

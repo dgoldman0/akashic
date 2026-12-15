@@ -297,8 +297,10 @@ index only when that frame is on top, as BIOS's `I` reads a fixed offset,
 and J reads the next index only when the two frames are adjacent; LEAVE,
 UNLOOP and EXIT must find the frames they remove; and a definition must end
 with nothing it parked. A counted loop with constant bounds, such as
-`26 0 DO DROP LOOP`, takes its body's effect that many times. CASE, OF,
-ENDOF and ENDCASE follow BIOS, where ENDCASE drops the selector.
+`26 0 DO DROP LOOP`, takes its body's effect that many times, and an
+`UNLOOP EXIT` inside it leaves the definition from each pass that reaches
+it, with the cells that pass holds. CASE, OF, ENDOF and ENDCASE follow
+BIOS, where ENDCASE drops the selector.
 
 States whose depths differ are kept apart rather than reported at once,
 and so are states told apart by a cell known to be zero or nonzero. `?DUP`

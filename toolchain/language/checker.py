@@ -1107,15 +1107,19 @@ class Analysis:
         exits = self.run(items, [entry])
         return self.summarize(exits)
 
-    def run(self, items: list, entry: list[State], segment: bool = False) -> list[State]:
+    def run(self, items: list, entry: list[State], segment: bool = False,
+            exits: list[State] | None = None) -> list[State]:
         """Run ``items`` from ``entry`` and return the states that leave them.
 
         A segment is a loop body run again for a counted loop; it ends with
         its loop frame still parked, so the end-of-definition checks skip it.
+        An EXIT inside it leaves the definition on that pass, so its states
+        join EXITS, the definition's own.
         """
         current = entry
         control: list = []
-        exits: list[State] = []
+        if exits is None:
+            exits = []
         trace = self.checker.trace if self.parent is None else None
         for index, (op, arg, line) in enumerate(items):
             self.line = line
@@ -1164,8 +1168,6 @@ class Analysis:
         if control:
             raise self.fail("unbalanced control structure", str(control[-1][0]))
         if segment:
-            if exits:
-                raise self.fail("loop changes the stack depth", "EXIT inside a counted loop")
             return current
         for state in current:
             self.check_return_stack(state, "the end of the definition")
@@ -1299,7 +1301,7 @@ class Analysis:
                     raise
                 body = items[body_start:index]
                 for _ in range(trip - 1):
-                    current = self.merge(self.run(body, current, segment=True))
+                    current = self.merge(self.run(body, current, segment=True, exits=exits))
             for state in current:
                 self._unloop(state, word)
             return self.merge(current + leaves + skipped)
