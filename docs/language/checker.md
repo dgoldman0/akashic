@@ -68,13 +68,32 @@ LM1, one per line, and `--no-strict` skips the strict run.
 
 `local_testing/test_language_checker_ratchet.py` is the findings ratchet.
 It runs the checker over the plain library, with `GUARDED` undefined, in
-about 15 seconds, and compares its counts with the baseline in
-`local_testing/language_checker_counts.json`: the findings by type, the
-inferred effects that mismatch their comments, and the definitions not
-inferred, in all and by cause. A count that grows fails the test as a
-regression. A count that falls fails it too, until the baseline records
-the gain, so the baseline changes in the same commit as the change that
-moves it, and this command writes it:
+about 20 seconds, and compares what it finds with the baseline in
+`local_testing/language_checker_counts.json`.
+
+The categories that mean defects are held by name: the inferred effects
+that mismatch their comments, the definitions not inferred because their
+result depth varies, their loop changes the stack depth or they misuse the
+return stack, and each type of finding. The baseline lists every such
+definition by its module and word, as `akashic/net/http.f HTTP-DNS-LOOKUP`,
+and numbers a name that occurs again in its category, as a second finding
+in one word does. A name the checker reports that the list lacks fails the
+test, whether a change made a new defect or renamed a word that holds one,
+and so does a listed name that has left its category, until the baseline
+drops it. A review rejects a commit that adds a name. A name kept on
+purpose carries a one-line reason: a path that ends in THROW of a code the
+checker cannot prove nonzero, alternatives that a status or a sign tells
+apart and the checker cannot route, or an effect that varies by design. A
+real defect carries none, and its name leaves the list when its fix lands.
+Counting alone let a fix and a new defect cancel, and let a rename move a
+finding unseen, which is how three words that crashed Desk stayed in the
+baseline for months.
+
+The other categories, the definitions not inferred for every other cause,
+in all and by cause, are counted. A count that grows fails the test as a
+regression. A count that falls fails it too, until the baseline records the
+gain. The baseline changes in the same commit as the change that moves it,
+and this command writes it, keeping the reasons of the names that stay:
 
 ```
 python3 -m toolchain.language.measure --groups library --no-strict --ratchet local_testing/language_checker_counts.json
@@ -505,6 +524,16 @@ which later changes are measured.
 - Akashic's Forth test drivers. They lean on words their harness profiles
   load without a REQUIRE, so most of their definitions are undefined to the
   checker.
+- Spans named with a slash: `model/u` and `dst/cap` read as one cell each.
+- Facts through `0=` and `0<`: `DUP 0= IF` tells nothing about the tested
+  cell, so a result chosen by zero or by sign, as in `( context xt | 0 )`,
+  cannot be routed.
+- Alternatives told apart by a status: in `( a l v status | status )` only
+  a literal such as `0` carries a fact, so callers cannot route the two.
+- THROW of a code the checker cannot prove nonzero, one read from a
+  variable or made by a word: the path may return, so the depth varies.
+- Inherited findings: a caller of a word whose inferred effect is wrong is
+  reported in its own right, not grouped under that word.
 
 ## What the prototype says about the open questions
 

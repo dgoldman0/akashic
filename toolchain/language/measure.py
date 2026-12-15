@@ -188,6 +188,18 @@ def effect_text(effect: Effect | None) -> str:
     return f"( {ins} -- {alts} )".replace("(  --", "( --").replace("--  )", "-- )")
 
 
+def finding_type(finding) -> str:
+    """The type a finding is counted and listed under."""
+    key = finding.category
+    if finding.category in ("kind", "managed rule", "return stack", "span"):
+        key = f"{finding.category}: {finding.detail.split(':')[0]}"
+        if finding.category == "return stack":
+            key = f"return stack: {finding.detail}"
+    if finding.category == "declaration":
+        key = "declaration: " + re.sub(r"'[^']*'", "'…'", finding.detail.split(": ", 1)[-1])
+    return key
+
+
 def summarize(checker: Checker, group: str, examples: int) -> dict:
     records = [r for r in checker.records if r.group == group]
     total = len(records)
@@ -236,13 +248,7 @@ def summarize(checker: Checker, group: str, examples: int) -> dict:
     for finding in checker.findings:
         if finding.group != group:
             continue
-        key = finding.category
-        if finding.category in ("kind", "managed rule", "return stack", "span"):
-            key = f"{finding.category}: {finding.detail.split(':')[0]}"
-            if finding.category == "return stack":
-                key = f"return stack: {finding.detail}"
-        if finding.category == "declaration":
-            key = "declaration: " + re.sub(r"'[^']*'", "'…'", finding.detail.split(": ", 1)[-1])
+        key = finding_type(finding)
         findings[key] += 1
         if len(finding_examples[key]) < examples:
             finding_examples[key].append({
@@ -293,41 +299,93 @@ def summarize(checker: Checker, group: str, examples: int) -> dict:
     }
 
 
+# The categories whose definitions are defects unless a reason says
+# otherwise: effects that mismatch their comments, definitions whose depth
+# varies at their end or around a loop or that misuse the return stack, and
+# the findings.  The ratchet lists their definitions by name and counts the
+# rest.
+NAMED_FAILURES = ("result depth varies", "loop changes the stack depth", "return stack misuse")
+
+
+def is_named_category(category: str) -> bool:
+    """Whether the ratchet lists a category's definitions by name."""
+    return (category == "mismatch" or category.startswith("finding: ")
+            or category in {f"not inferred: {failure}" for failure in NAMED_FAILURES})
+
+
 def ratchet_counts(checker: Checker, group: str = "library") -> dict[str, int]:
     """The counts the findings ratchet holds for one group.
 
     They are the definitions not inferred, in all and by the category of
     their own failure, with those that fail through a callee counted
-    together; the inferred effects that mismatch their comments; and the
-    findings, by the types the measurement reports.  None of them should
-    grow, and each fall is recorded, so the baseline keeps every gain.
+    together, for the categories the ratchet does not list by name
+    (ratchet_names).  None of them should grow, and each fall is recorded,
+    so the baseline keeps every gain.
     """
     part = summarize(checker, group, 0)
-    counts = {
-        "not inferred": part["failed"],
-        "mismatch": part["comparison of inferred effects"].get("mismatch", 0),
-    }
+    counts = {"not inferred": part["failed"]}
     for category, number in part["failure categories"].items():
         counts[f"not inferred: {category}"] = number
     propagated = sum(part["propagated failures by root cause"].values())
     if propagated:
         counts["not inferred: through a callee that fails"] = propagated
-    for kind, number in part["findings"].items():
-        counts[f"finding: {kind}"] = number
-    return dict(sorted(counts.items()))
+    return dict(sorted((category, number) for category, number in counts.items()
+                       if not is_named_category(category)))
 
 
-def ratchet_baseline(checker: Checker, megapad: Path, group: str = "library") -> dict:
-    """The ratchet's baseline file: the counts, with what they were measured on."""
+def ratchet_names(checker: Checker, group: str = "library") -> dict[str, list[str]]:
+    """The definitions the findings ratchet lists, by category.
+
+    Each is named by its module and word, as "akashic/net/http.f
+    HTTP-DNS-LOOKUP", for the inferred effects that mismatch their
+    comments, the definitions not inferred for a depth that varies or a
+    return stack misused, and each type of finding.  A name that occurs
+    again in its category, as two findings in one word do, is numbered:
+    "... _WV-DRAW-ENVELOPE #2".
+    """
+    found: dict[str, list[str]] = collections.defaultdict(list)
+    for record in checker.records:
+        if record.group != group:
+            continue
+        name = f"{record.word.module} {record.word.name}"
+        if record.status == "inferred" and record.comparison == "mismatch":
+            found["mismatch"].append(name)
+        elif record.status == "failed" and record.failure.category in NAMED_FAILURES:
+            found[f"not inferred: {record.failure.category}"].append(name)
+    for finding in checker.findings:
+        if finding.group == group:
+            found[f"finding: {finding_type(finding)}"].append(
+                f"{finding.module} {finding.word or '(top level)'}")
+    listed = {}
+    for category, names in sorted(found.items()):
+        seen: collections.Counter = collections.Counter()
+        numbered = []
+        for name in sorted(names):
+            seen[name] += 1
+            numbered.append(name if seen[name] == 1 else f"{name} #{seen[name]}")
+        listed[category] = numbered
+    return listed
+
+
+def ratchet_baseline(checker: Checker, megapad: Path, group: str = "library",
+                     previous: dict | None = None) -> dict:
+    """The ratchet's baseline file: the counts and the names, with what
+    they were measured on.  A name keeps the reason PREVIOUS, the baseline
+    before, gives it; a new name has none."""
     part = summarize(checker, group, 0)
     revision = subprocess.run(["git", "-C", str(megapad), "rev-parse", "HEAD"],
                               capture_output=True, text=True).stdout.strip()
+    reasons = {(category, name): reason
+               for category, entries in ((previous or {}).get("names") or {}).items()
+               for name, reason in entries.items()}
     return {
         "measured": f"Akashic's {group} group, with GUARDED undefined, on MegaPad "
                     f"{revision or 'of unknown revision'}",
         "definitions": part["definitions"],
         "inferred": part["inferred"],
         "counts": ratchet_counts(checker, group),
+        "names": {category: {name: reasons.get((category, name), "") for name in names}
+                  for category, names in ratchet_names(checker, group).items()},
     }
 
 
@@ -571,7 +629,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="write the definitions that qualify for LM1, one per line")
     parser.add_argument("--no-strict", action="store_true", help="skip the strict run")
     parser.add_argument("--ratchet", type=Path, metavar="BASELINE",
-                        help="write the findings ratchet's baseline of the plain library's counts")
+                        help="write the findings ratchet's baseline of the plain library's counts and names")
     args = parser.parse_args(argv)
     defines = ["-1 CONSTANT GUARDED"] if args.guarded else []
     started = time.monotonic()
@@ -611,8 +669,11 @@ def main(argv: list[str] | None = None) -> int:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=1, default=str))
     if args.ratchet:
-        args.ratchet.write_text(
-            json.dumps(ratchet_baseline(checker, args.megapad), indent=1) + "\n")
+        previous = (json.loads(args.ratchet.read_text(encoding="utf-8"))
+                    if args.ratchet.is_file() else None)
+        args.ratchet.write_text(json.dumps(
+            ratchet_baseline(checker, args.megapad, previous=previous),
+            indent=1, ensure_ascii=False) + "\n")
     for group in groups:
         part = report[group]
         print(f"{group}: {part['definitions']} definitions, {part['inferred']} inferred "
