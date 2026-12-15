@@ -771,13 +771,24 @@ VARIABLE _PDT-RGN
     0 _PAD-STXT-L !
     _PAD-ACTIVE-DOC ?DUP IF
         DUP _PDS.PROFILE @ IF
-            DUP _PDS-LABEL$ _PAD-STXT+ S"  " _PAD-STXT+
-            DUP _PDS.COUNT @ _PAD-STXT-N+ S" /" _PAD-STXT+
-            DUP _PDS.GMAX @ _PAD-STXT-N+
-            DUP _PDS.BYTES @ OVER _PDS.BMAX @ > IF
-                S" , " _PAD-STXT+ DUP _PDS.BYTES @ _PAD-STXT-N+
-                S" /" _PAD-STXT+ DUP _PDS.BMAX @ _PAD-STXT-N+
-                S"  bytes" _PAD-STXT+
+            DUP _PDS-LABEL$ _PAD-STXT+
+            DUP _PDS.GMAX @ 0> IF
+                S"  " _PAD-STXT+
+                DUP _PDS.COUNT @ _PAD-STXT-N+ S" /" _PAD-STXT+
+                DUP _PDS.GMAX @ _PAD-STXT-N+
+                DUP _PDS.BMAX @ 0> IF
+                    DUP _PDS.BYTES @ OVER _PDS.BMAX @ > IF
+                        S" , " _PAD-STXT+ DUP _PDS.BYTES @ _PAD-STXT-N+
+                        S" /" _PAD-STXT+ DUP _PDS.BMAX @ _PAD-STXT-N+
+                        S"  bytes" _PAD-STXT+
+                    THEN
+                THEN
+            ELSE
+                DUP _PDS.BMAX @ 0> IF
+                    S"  " _PAD-STXT+ DUP _PDS.BYTES @ _PAD-STXT-N+
+                    S" /" _PAD-STXT+ DUP _PDS.BMAX @ _PAD-STXT-N+
+                    S"  bytes" _PAD-STXT+
+                THEN
             THEN
         THEN
         DUP _PDS.NOTE-U @ IF
@@ -1671,15 +1682,17 @@ CREATE _PDW-CURSOR GR-CURSOR-SIZE ALLOT
 
 \ _PAD-DOC-WALK ( a u gmax bmax -- count limit-at )
 \   The characters of the text A U, and where the first character lies
-\   that passes GMAX characters or ends past BMAX bytes, or -1.
+\   that passes GMAX characters (when GMAX > 0) or ends past BMAX bytes
+\   (when BMAX > 0), or -1.
 : _PAD-DOC-WALK  ( a u gmax bmax -- count limit-at )
     _PDW-B ! _PDW-G ! _PDW-U ! _PDW-A !
     0 _PDW-I ! 0 _PDW-N ! -1 _PDW-AT !
     BEGIN _PDW-I @ _PDW-U @ < WHILE
         _PDW-LEN
         _PDW-AT @ 0< IF
-            _PDW-N @ _PDW-G @ < 0=
-            _PDW-I @ 2 PICK + _PDW-B @ > OR IF _PDW-I @ _PDW-AT ! THEN
+            _PDW-G @ 0> IF _PDW-N @ _PDW-G @ < 0= ELSE 0 THEN
+            _PDW-B @ 0> IF _PDW-I @ 2 PICK + _PDW-B @ > ELSE 0 THEN
+            OR IF _PDW-I @ _PDW-AT ! THEN
         THEN
         _PDW-I +! 1 _PDW-N +!
     REPEAT
@@ -3995,7 +4008,7 @@ CREATE _PCC-VPATH VFS-PATH-MAX ALLOT
     \ destination's or null.
     _PAD-NULL-SCHEMA CSC-NULL!
     CV-MAX-STRING-LEN _PAD-LABEL-SCHEMA CSC-UTF8!
-    _PAD-LIMIT-SCHEMA CSC-POSITIVE-REVISION!
+    _PAD-LIMIT-SCHEMA CSC-NONNEG-INT!
     _PAD-PROFILE-FIELDS 4 CS-FIELD-SIZE * 0 FILL
     S" label" _PAD-LABEL-SCHEMA _PAD-PROFILE-FIELDS _PAD-REQUIRED!
     S" destination" QLOC-VALUE-SCHEMA

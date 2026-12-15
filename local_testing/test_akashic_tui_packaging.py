@@ -1719,7 +1719,10 @@ def test_ordinary_streams_excludes_public_network_composition() -> None:
     # and which then needs MegaPad's networking module, with no trust roots
     # of its own.
     later = akashic_tui.later_roots(("tui/applets/streams/streams.f",))
-    assert later == ("tui/applets/streams/post-destination.f",)
+    assert later == (
+        "tui/applets/streams/post-destination.f",
+        "tui/applets/streams/site-publish.f",
+    )
     carried = dependency_closure(("tui/applets/streams/streams.f", *later))
     assert "atproto/xrpc-exchange.f" in carried
     assert "net/transports/kdos-tls.f" in carried
@@ -3175,6 +3178,7 @@ def test_desktop_apt1_system_volume_build_moves_the_modules_to_ext4(
     assert declared == (
         "tui/applets/desk/desk-account.f",
         "tui/applets/streams/post-destination.f",
+        "tui/applets/streams/site-publish.f",
     )
     later = tuple(
         module

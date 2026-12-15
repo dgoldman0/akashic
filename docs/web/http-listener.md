@@ -115,6 +115,8 @@ follows memory: while a record cannot be had the listener accepts nothing,
 counts the refusal (`HLSN-REFUSED@`), and the transport's backlog holds the
 connections waiting. `HLSN-LIVE@`, `HLSN-ACCEPTED@` and `HLSN-ROUTES@` report
 the live connections, the connections accepted and the routes held.
+`HLSN-AUTHORITY$ ( listener -- a u )` returns the listener's copied authority
+while it is open, or `0 0` when closed or `0`.
 
 Every response closes its connection (`Connection: close`), so each request
 takes a connection of its own.

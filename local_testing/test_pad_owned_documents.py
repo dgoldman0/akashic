@@ -419,3 +419,27 @@ def test_post_is_refused_past_a_limit_and_says_when_the_person_refused(forth):
         "0 0 not sent",
         "0 -1 -1 0",
     ]
+
+
+def test_unbounded_destination_profile_takes_zero_limits_and_posts(forth):
+    rows = run(forth, [
+        ": UNBOUNDED-EDIT  ( -- status )",
+        "    EDIT-REQ CBR.ARGS DUP CV-FREE 2 OVER CV-MAP! THROW",
+        '    S" resource" 0 SLOT DOC-LOC SWAP QLOC-VALUE! THROW',
+        '    S" profile" 1 SLOT 4 OVER CV-MAP! THROW',
+        '    S" label" 0 SLOT >R S" Website" R> CV-STRING! THROW',
+        '    S" destination" 1 SLOT DEST-LOC SWAP QLOC-VALUE! THROW',
+        '    S" graphemes" 2 SLOT 0 SWAP CV-INT!',
+        '    S" bytes" 3 SLOT 0 SWAP CV-INT! 2DROP',
+        "    EDIT-REQ PAD-INST _PAD-CAP-EDIT-HANDLER ;",
+        "FRESH HELLO$ 1 DOC! UNBOUNDED-EDIT . DOCB _PDS.COUNT @ . "
+        "DOCB _PDS.LIMIT-AT @ . MARK@ . CR",
+        "0 _PAD-DO-POST T-ID$ TYPE SPACE DOCB _PDS.PHASE @ . CR",
+        "TOOK _PAD-DOC-TICK S\" delivered\" STATE! _PAD-DOC-TICK "
+        "DOCB _PDS.PHASE @ . DOCB _PDS-NOTE$ TYPE CR",
+    ])
+    assert rows == [
+        "0 11 -1 -1",
+        "resource.send 1",
+        "0 posted",
+    ]

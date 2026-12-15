@@ -367,7 +367,7 @@ and nothing is written.
 
 A profile, when the request gives one, names the destination the document is
 written for: its label, its qualified locator, and the characters and bytes
-it takes. Its owner states those figures, and Pad applies them as data. The
+it takes (`0` for either means unbounded, as for website posts). Its owner states those figures, and Pad applies them as data. The
 tab counts the text's characters as UAX #29 segments text (`GR-F-TEXT`, so a
 CR LF is one character) and its bytes, shows the destination's label and the
 count against what it takes in the status row (the bytes too once they pass

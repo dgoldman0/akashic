@@ -82,8 +82,12 @@ VARIABLE BREC
     S" org.akashic.streams" BLOC 0 BB PBB-RESOURCE!
     S" world" S" World" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
     S" org.akashic.streams" BLOC 1 BB PBB-RESOURCE!
+    S" website" S" Website" PBND-RESOURCES BB PBB-BINDING+ THROW DROP
+    S" org.akashic.streams" BLOC 2 BB PBB-RESOURCE!
     PBND-RESOURCES 0 S" destination" BB PBB-ROLE+ THROW
     PBND-RESOURCES 1 S" feed" BB PBB-ROLE+ THROW
+    PBND-RESOURCES 2 S" destination" BB PBB-ROLE+ THROW
+    PBND-RESOURCES 2 S" website" BB PBB-ROLE+ THROW
     BB PBB-BUILD THROW DROP BREC !  BB PBB-FREE ;
 T-RECORD
 : T-OF  ( index -- ) BREC @ RQ PRQ.RECORD ! RQ PRQ.INDEX ! ;
@@ -176,3 +180,19 @@ def test_a_destination_binding_is_the_bluesky_destination(forth):
     assert rows[3] == before
     assert rows[4] == f"{REFUSED} a destination takes no seed"
     assert rows[5] == f"{OK}"
+
+
+def test_a_website_binding_is_the_website_destination(forth):
+    rows = lines_of(forth, [
+        "T-SOURCES",
+        'S" website" T-REQ 2 T-OF T-REALIZE T-LOCATOR T-SOURCES',
+        'S" website" T-REQ 2 T-OF S" https://example.test/x.xml" T-URL T-REALIZE',
+    ])
+    before = rows[0]
+    assert rows[1] == f"{OK}"
+    validity, owner, mode, *identity = rows[2].split()
+    assert (validity, owner, mode) == ("-1", "org.akashic.streams", "1")
+    assert [int(n) for n in identity] == list(
+        hashlib.sha3_256(b"akashic.streams.site.publish").digest())
+    assert rows[3] == before
+    assert rows[4] == f"{REFUSED} a destination takes no seed"

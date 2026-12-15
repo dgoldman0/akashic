@@ -31,6 +31,7 @@
 </menu>
 <menu label=Post>
 <item text=New_Post do=new-post key=Ctrl+N/>
+<item text=New_Website_Post do=new-site-post/>
 <item text=Drafts do=drafts/>
 </menu>
 <menu label=Help>

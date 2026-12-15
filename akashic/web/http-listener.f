@@ -185,6 +185,12 @@ _HLSN-ROUTES 88 + CONSTANT HLSN-SIZE
     0 SWAP HLSN.ROUTES @ BEGIN ?DUP WHILE SWAP 1+ SWAP @ REPEAT ;
 : HLSN-OPEN?  ( listener -- flag ) HLSN.STATE @ HLSN-STATE-OPEN = ;
 
+\ The authority the listener keeps for Host checks while open, or empty.
+: HLSN-AUTHORITY$  ( listener -- a u )
+    DUP 0= IF DROP 0 0 EXIT THEN
+    DUP HLSN-OPEN? 0= IF DROP 0 0 EXIT THEN
+    HLSN.CONFIG DUP HLSNC.AUTHORITY-A @ SWAP HLSNC.AUTHORITY-U @ ;
+
 \ ---------------------------------------------------------------------
 \ A connection record: a link, its port, its size, a mark of progress,
 \ then the connection owner and what it holds.

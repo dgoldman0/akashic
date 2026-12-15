@@ -586,7 +586,7 @@ def test_new_post_needs_both_bindings_and_says_when_library_fails():
     ])
     assert rows == [
         "-1",
-        "0 New post needs a Bluesky destination in this Practice",
+        "0 New post needs a destination in this Practice",
         "0 New post needs a drafts collection in this Practice",
         "library.status 1",
         "1 A new post could not start; Library did not answer",
@@ -656,7 +656,7 @@ def test_the_drafts_view_says_what_stands_in_its_way():
     ])
     a, b, c = (rows.index(f"SCREEN-{name}") for name in "ABC")
     assert rows[:2] == ["-1", "5 0"]
-    assert "This Practice binds no Bluesky destination." in "\n".join(rows[a:a + 25])
+    assert "This Practice binds no destination." in "\n".join(rows[a:a + 25])
     assert rows[b - 1] == "4 0"
     assert "This Practice binds no drafts collection." in "\n".join(rows[b:b + 25])
     assert rows[c - 2:c] == ["library.collection.describe 1", "3 1"]

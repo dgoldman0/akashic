@@ -291,19 +291,26 @@ search reports the scope `retained`.
 
 ## Posting
 
-Streams posts through one destination, the signed-in Bluesky account
-([post-destination.md](post-destination.md)), and only where its Practice
-binds it: a resource binding that takes the role `destination`, which
-Streams' realize word answers with the destination's identity locator
-([practice-realize.md](../../../runtime/practice-realize.md#streams)).
-Everyday binds it as `bluesky`. The destination's profile is the post
-lexicon's, plain text of at most 300 characters and 3,000 bytes, and its
-name, `org.akashic.streams/bluesky.post`, is what a Library document records
-as the destination it is written for; the destination's identity, profile
-name, label and limits are defined once in `bluesky-destination.f`. The
-destination opens on Streams' sources' store with the account service Desk
-lends Streams (`atproto/account-service.f`); the account lends each post's
-exchange its signed-in session, so Streams holds no credential.
+Streams posts through two destinations: the signed-in Bluesky account
+([post-destination.md](post-destination.md)) and the Practice's static website
+([site-publish.md](site-publish.md)), each only where the Practice binds it:
+a resource binding with the role `destination` (and additionally `website` for
+the static site), which Streams' realize word answers with the destination's
+identity locator ([practice-realize.md](../../../runtime/practice-realize.md#streams)).
+Everyday binds Bluesky as `bluesky`; Publishing binds both `website` and
+`bluesky`. Bluesky's profile is the post lexicon's, plain text of at most 300
+characters and 3,000 bytes (`org.akashic.streams/bluesky.post`,
+`bluesky-destination.f`). Website's profile is unbounded Markdown
+(`org.akashic.streams/site.publish`, `site-destination.f`, `0` grapheme and
+byte limits) writing static HTML pages, `/feed.xml` (Atom 1.0), and
+`/feed.json` (JSON Feed 1.1) atomically into the bound `site` place, with
+optional `/post.html` and `/index.html` overrides from a `templates` place.
+Both destinations are later roots (`post-destination.f` and `site-publish.f`)
+loaded independently on first use, so checking or publishing to one never loads
+the other. The Bluesky destination opens on Streams' sources' store with the
+account service Desk lends Streams (`atproto/account-service.f`); the account
+lends each post's exchange its signed-in session, so Streams holds no
+credential.
 
 The destination, with the XRPC exchange, handle resolution and the record
 codecs it needs, is a later root ([later-root.md](../../../utils/later-root.md)):
@@ -324,16 +331,16 @@ rolled back by the loader; a notice says so, the send is refused
 Drafts view need only the destination's names and load nothing.
 
 A post's draft is a document of the Practice's drafts collection: the
-resource the Practice binds under the role `drafts`. New post, `N` or
-`Ctrl+N`, asks Library for its status, then for a new empty plain-text
-document in that collection, titled "Bluesky post" and written for the
-destination, at the generation Library answered (`library.document.create`).
-Streams then asks for `resource.edit` of the new document with the
-destination's profile: its label, its locator, and the characters and bytes
-it takes, so Pad counts the text against those limits and marks what passes
-them ([pad.md](../pad/pad.md)). A Practice that binds no Bluesky
-destination, or no drafts collection, gets a toast saying which, and nothing
-is made.
+resource the Practice binds under the role `drafts`. New post (`N` or
+`Ctrl+N`) starts a Bluesky draft (or a Website draft when only Website is
+bound), and New Website Post (`W` or the `Post` menu) starts a Markdown draft
+(`text/markdown`, titled `"Website post"`, written for
+`org.akashic.streams/site.publish`). Both ask Library for its status, then
+for a new empty document in that collection at the generation Library answered
+(`library.document.create`), and then ask Pad for `resource.edit` with the
+destination's profile (300/3,000 for Bluesky; `0`/`0` unbounded for Website).
+A Practice that binds no matching destination, or no drafts collection, gets a
+toast saying which, and nothing is made.
 
 The Drafts view, `D`, lists the drafts waiting to be posted. Streams asks
 Library for the collection's state (`library.collection.describe`), then for
@@ -519,11 +526,15 @@ switches it off by its check box, and finds the feed's items marked New on the
 Timeline; the `desktop-streams` composition checks the sources' store, a
 source's toggle and removal across a relaunch, and that New post and Drafts
 say a Practice of Streams alone binds no Bluesky destination.
-`test_streams_posting.py` runs posting natively: the send's principal,
+`test_streams_posting.py` runs Bluesky posting natively: the send's principal,
 approval, destination, binding and digest, its preview, a delivery followed,
 New post and the Drafts view over answers that stand in for Library and Pad,
 each against Practices that lack a binding, and a post whose outcome is not
-known recorded on its document.
+known recorded on its document. `test_streams_site_publish.py` qualifies
+website publishing directly and through Streams' `LATER-ROOT` lazy load,
+including Markdown rendering, templates, Atom and JSON Feed decoding,
+origin-independent URNs, `site-route.f` serving, Library delivery recording,
+New Website Post, and Drafts view.
 `test_streams_post_destination.py` and `test_at_bidirectional_vertical.py`
 qualify the destination and the outbox's posts over the authenticated
 transport double. The optional

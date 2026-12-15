@@ -223,3 +223,14 @@ def test_head_omits_the_body_and_keeps_its_length(guest):
     assert reply.endswith("\r\n\r\n"), reply
     assert "Content-Length: 7\r\n" in reply
     assert guest.run(["READS @ . 0 OMIT? ! CR"]).split() == ["0"]
+
+
+def test_authority_reports_the_listeners_copy_while_open(guest):
+    fresh(guest)
+    out = guest.run([
+        "LSN HLSN-AUTHORITY$ TYPE CR",
+        'S" 127.0.0.1:8080" SETUP-FOR LSN HLSN-AUTHORITY$ TYPE CR',
+        "LSN HLSN-FINI LSN HLSN-AUTHORITY$ NIP . 0 HLSN-AUTHORITY$ NIP . CR",
+    ])
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    assert lines == ["site.test", "127.0.0.1:8080", "0 0"]

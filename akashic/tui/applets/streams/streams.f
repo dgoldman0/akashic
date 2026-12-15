@@ -68,6 +68,7 @@ REQUIRE public-provider.f
 REQUIRE feed-sources.f
 REQUIRE destination.f
 REQUIRE bluesky-destination.f
+REQUIRE site-destination.f
 REQUIRE ../../../atproto/account-service.f
 REQUIRE site-route.f
 
@@ -197,6 +198,11 @@ _STM-CURRENT-STATE CMP-CELL: _STM-SITE-LISTENER
 \ asks, and when to ask again.
 _STM-CURRENT-STATE CMP-CELL: _STM-DEST-OWNER
 _STM-CURRENT-STATE CMP-CELL: _STM-DEST-WANT
+_STM-CURRENT-STATE CMP-CELL: _STM-SITE-DEST-OWNER
+_STM-CURRENT-STATE CMP-CELL: _STM-SITE-DEST-WANT
+_STM-CURRENT-STATE SWDC-SIZE CMP-FIELD: _STM-SITE-DEST-CFG
+_STM-CURRENT-STATE CMP-CELL: _STM-NEW-KIND
+_STM-CURRENT-STATE CMP-CELL: _STM-EDIT-KIND
 _STM-CURRENT-STATE RTAB-SIZE CMP-FIELD: _STM-POSTED
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-REQ
 _STM-CURRENT-STATE CMP-CELL: _STM-ASK-DONE
@@ -913,7 +919,22 @@ _STM-BURROW-BUILD? [IF]
     S" org.akashic.practice.bindings" _STM-CURRENT-INSTANCE @ CINST-SERVICE
     DUP IF PBVIEW-RECORD THEN ;
 
+\ Which destination kind a post, draft or send names.
+1 CONSTANT _STM-DEST-BLUESKY
+2 CONSTANT _STM-DEST-SITE
+
 VARIABLE _SDB-RECORD
+VARIABLE _SRP-SET
+VARIABLE _SRP-REC
+
+\ The place of Streams' place set that takes ROLE in the Practice's
+\ bindings, or 0.
+: _STM-ROLE-PLACE  ( role-a role-u -- place | 0 )
+    _STM-CURRENT-INSTANCE @ CINST-PLACES DUP 0= IF DROP 2DROP 0 EXIT THEN _SRP-SET !
+    _STM-BINDINGS DUP 0= IF DROP 2DROP 0 EXIT THEN _SRP-REC !
+    0 _SRP-REC @ PBND-ROLE-NEXT DROP
+    SWAP PBND-PLACES <> OVER 0< OR IF DROP 0 EXIT THEN
+    PBND-PLACES _SRP-REC @ PBND-NAME$ _SRP-SET @ PLSET-FIND ;
 
 \ Whether the Practice binds Streams' Bluesky destination: a resource
 \ binding that takes the role destination and locates it.
@@ -932,6 +953,28 @@ VARIABLE _SDB-RECORD
             NIP
         THEN
     AGAIN ;
+
+\ Whether the Practice binds Streams' website destination and grants
+\ Streams the site place.
+: _STM-SITE-DEST-BOUND?  ( -- flag )
+    SSITE-ROLE$ _STM-ROLE-PLACE 0= IF 0 EXIT THEN
+    _STM-BINDINGS DUP 0= IF EXIT THEN _SDB-RECORD !
+    0 BEGIN
+        >R SWDEST-ROLE$ R> _SDB-RECORD @ PBND-ROLE-NEXT
+        DUP 0< IF DROP 2DROP 0 EXIT THEN
+        ROT PBND-RESOURCES = IF
+            SWAP _SDB-RECORD @ _STM-BOUND-LOC PBND-QLOC! QLOC-S-OK = IF
+                _STM-BOUND-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR=
+                _STM-BOUND-LOC QLOC.REF RREF.ID SWDEST-DESTINATION-ID RID= AND
+                IF DROP -1 EXIT THEN
+            THEN
+        ELSE
+            NIP
+        THEN
+    AGAIN ;
+
+: _STM-ANY-DESTINATION-BOUND?  ( -- flag )
+    _STM-DESTINATION-BOUND? _STM-SITE-DEST-BOUND? OR ;
 
 \ The Practice's drafts collection, its locator into _STM-CAP-LOC: true
 \ when the Practice binds one.
@@ -979,6 +1022,34 @@ VARIABLE _SDB-RECORD
     _STM-DEST SPDEST-ENTRIES @ SPDE-F-OUTCOME + @ EXECUTE ;
 : _STM-DEST-F-URI$  ( -- a u ) _STM-DEST SPDEST-ENTRIES @ SPDE-F-URI$ + @ EXECUTE ;
 : _STM-DEST-F-CID$  ( -- a u ) _STM-DEST SPDEST-ENTRIES @ SPDE-F-CID$ + @ EXECUTE ;
+
+\ The website destination's entries (site-destination.f, site-publish.f).
+: _STM-SITE-DEST  ( -- owner|0 ) _STM-SITE-DEST-OWNER @ ;
+: _STM-SITE-DEST-INIT  ( owner -- ) SWDEST-ENTRIES @ SWDE-INIT + @ EXECUTE ;
+: _STM-SITE-DEST-OPEN  ( cfg owner -- status )
+    SWDEST-ENTRIES @ SWDE-OPEN + @ EXECUTE ;
+: _STM-SITE-DEST-CLOSE  ( owner -- ) SWDEST-ENTRIES @ SWDE-CLOSE + @ EXECUTE ;
+: _STM-SITE-DEST-PUBLISH  ( text-a text-u resource revision digest now-ms -- status )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-PUBLISH + @ EXECUTE ;
+: _STM-SITE-DEST-KEY  ( -- rid ) _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-KEY + @ EXECUTE ;
+: _STM-SITE-DEST-POST@  ( key -- d status )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-POST@ + @ EXECUTE ;
+: _STM-SITE-DEST-FINISHED@  ( key -- status )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-FINISHED@ + @ EXECUTE ;
+: _STM-SITE-DEST-F-ATTEMPT  ( owner -- rid )
+    SWDEST-ENTRIES @ SWDE-F-ATTEMPT + @ EXECUTE ;
+: _STM-SITE-DEST-F-RESOURCE  ( -- rid )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-F-RESOURCE + @ EXECUTE ;
+: _STM-SITE-DEST-F-REVISION  ( -- revision )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-F-REVISION + @ EXECUTE ;
+: _STM-SITE-DEST-F-DIGEST  ( -- digest )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-F-DIGEST + @ EXECUTE ;
+: _STM-SITE-DEST-F-OUTCOME  ( -- d )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-F-OUTCOME + @ EXECUTE ;
+: _STM-SITE-DEST-F-URI$  ( -- a u )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-F-URI$ + @ EXECUTE ;
+: _STM-SITE-DEST-F-CID$  ( -- a u )
+    _STM-SITE-DEST SWDEST-ENTRIES @ SWDE-F-CID$ + @ EXECUTE ;
 
 \ --- One request at a time ---
 
@@ -1035,30 +1106,44 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 
 \ --- Deliveries Library records ---
 
-: _STM-POSTED-N  ( -- n ) _STM-POSTED RTAB-COUNT@ ;
-: _STM-POSTED-NTH  ( index -- rid ) _STM-POSTED RID-SIZE RTAB-NTH ;
+ 0 CONSTANT _STP-RID
+RID-SIZE CONSTANT _STP-KIND
+RID-SIZE 8 + CONSTANT _STP-SIZE
 
-\ ATTEMPT is a finished post Library is to record, once.
-: _STM-POSTED-ADD  ( attempt -- )
+: _STM-POSTED-N  ( -- n ) _STM-POSTED RTAB-COUNT@ ;
+: _STM-POSTED-NTH  ( index -- entry ) _STM-POSTED _STP-SIZE RTAB-NTH ;
+
+\ ATTEMPT of destination KIND is a finished post Library is to record, once.
+VARIABLE _STPA-KIND
+: _STM-POSTED-ADD  ( attempt kind -- )
+    _STPA-KIND !
     _STM-POSTED-N 0 ?DO
-        DUP I _STM-POSTED-NTH RID= IF DROP UNLOOP EXIT THEN
+        DUP I _STM-POSTED-NTH _STP-RID + RID=
+        I _STM-POSTED-NTH _STP-KIND + @ _STPA-KIND @ = AND IF
+            DROP UNLOOP EXIT
+        THEN
     LOOP
-    _STM-POSTED RID-SIZE RTAB-RESERVE IF DROP EXIT THEN
-    _STM-POSTED-N _STM-POSTED RID-SIZE RTAB-INSERT RID-COPY ;
+    _STM-POSTED _STP-SIZE RTAB-RESERVE IF DROP EXIT THEN
+    _STM-POSTED-N _STM-POSTED _STP-SIZE RTAB-INSERT
+    DUP >R _STP-RID + RID-COPY
+    _STPA-KIND @ R> _STP-KIND + ! ;
 
 : _STM-POSTED-DROP  ( -- )
-    _STM-POSTED-N IF 0 _STM-POSTED RID-SIZE RTAB-DELETE THEN ;
+    _STM-POSTED-N IF 0 _STM-POSTED _STP-SIZE RTAB-DELETE THEN ;
 
 \ The destination's recorder: a post was delivered, or whether it
 \ arrived is not known.
 : _STM-POST-HEARD  ( owner context -- )
-    DROP _STM-DEST-F-ATTEMPT _STM-POSTED-ADD ;
+    DROP _STM-DEST-F-ATTEMPT _STM-DEST-BLUESKY _STM-POSTED-ADD ;
+
+: _STM-SITE-POST-HEARD  ( owner context -- )
+    DROP _STM-SITE-DEST-F-ATTEMPT _STM-DEST-SITE _STM-POSTED-ADD ;
 
 \ The wall clock the destination stamps posts with.
 : _STM-WALL-CLOCK  ( context -- epoch-ms status )
     DROP DT-CLOCK-VALID? IF DT-NOW-MS 0 ELSE 0 -1 THEN ;
 
-\ The arguments that record the finished post the destination read.
+\ The arguments that record the finished Bluesky post the destination read.
 : _STM-RECORD-ARGS!  ( value -- ior )
     _STA-V !
     8 _STA-V @ CV-MAP! IF -1 EXIT THEN
@@ -1084,19 +1169,58 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
         >R _STM-DEST-F-CID$ R> CV-STRING! IF -1 EXIT THEN
     0 ;
 
+\ The arguments that record the finished Website publish.
+: _STM-SITE-RECORD-ARGS!  ( value -- ior )
+    _STA-V !
+    8 _STA-V @ CV-MAP! IF -1 EXIT THEN
+    XVER-RESOURCE$ 0 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-SITE-DEST-F-RESOURCE SWAP _STA-RREF! IF -1 EXIT THEN
+    XVER-REVISION$ 1 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-SITE-DEST-F-REVISION SWAP CV-INT!
+    XVER-DIGEST$ 2 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-SITE-DEST-F-DIGEST SWAP _STA-HEX! IF -1 EXIT THEN
+    S" attempt" 3 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        _STM-SITE-DEST _STM-SITE-DEST-F-ATTEMPT SWAP _STA-HEX! IF -1 EXIT THEN
+    S" outcome" 4 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-SITE-DEST-F-OUTCOME SPDEST-D-DELIVERED = IF
+            S" delivered"
+        ELSE
+            S" uncertain"
+        THEN R> CV-STRING! IF -1 EXIT THEN
+    S" destination" 5 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R SWDEST-PROFILE$ R> CV-STRING! IF -1 EXIT THEN
+    S" uri" 6 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-SITE-DEST-F-URI$ R> CV-STRING! IF -1 EXIT THEN
+    S" cid" 7 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
+        >R _STM-SITE-DEST-F-CID$ R> CV-STRING! IF -1 EXIT THEN
+    0 ;
+
 \ Asks Library to record the first post it is yet to record; a post the
-\ outbox no longer holds as finished has nothing to record.  Only an open
-\ destination has told Streams of a finished post.
+\ destination no longer holds as finished has nothing to record.
 : _STM-RECORD-NEXT  ( -- )
-    _STM-DEST 0= IF EXIT THEN
     BEGIN _STM-POSTED-N WHILE
-        0 _STM-POSTED-NTH _STM-DEST-FINISHED@ 0= IF
-            CBR-NEW IF DROP EXIT THEN
-            DUP CBR.ARGS _STM-RECORD-ARGS! IF CBR-FREE EXIT THEN
-            S" library.document.record-delivery" ROT
-                _STM-ASK-RECORD _STM-ASK
-            IF _STM-NOW-MS _STM-ASK-RETRY-MS + _STM-ASK-AT ! THEN
-            EXIT
+        0 _STM-POSTED-NTH _STP-KIND + @ _STM-DEST-SITE = IF
+            _STM-SITE-DEST IF
+                0 _STM-POSTED-NTH _STP-RID + _STM-SITE-DEST-FINISHED@ 0= IF
+                    CBR-NEW IF DROP EXIT THEN
+                    DUP CBR.ARGS _STM-SITE-RECORD-ARGS! IF CBR-FREE EXIT THEN
+                    S" library.document.record-delivery" ROT
+                        _STM-ASK-RECORD _STM-ASK
+                    IF _STM-NOW-MS _STM-ASK-RETRY-MS + _STM-ASK-AT ! THEN
+                    EXIT
+                THEN
+            THEN
+        ELSE
+            _STM-DEST IF
+                0 _STM-POSTED-NTH _STP-RID + _STM-DEST-FINISHED@ 0= IF
+                    CBR-NEW IF DROP EXIT THEN
+                    DUP CBR.ARGS _STM-RECORD-ARGS! IF CBR-FREE EXIT THEN
+                    S" library.document.record-delivery" ROT
+                        _STM-ASK-RECORD _STM-ASK
+                    IF _STM-NOW-MS _STM-ASK-RETRY-MS + _STM-ASK-AT ! THEN
+                    EXIT
+                THEN
+            THEN
         THEN
         _STM-POSTED-DROP
     REPEAT ;
@@ -1120,14 +1244,26 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
         ASHELL-TOAST-WARNING ;
 
 : _STM-NEW-STATUS  ( -- )
-    _STM-DESTINATION-BOUND? 0= IF
-        S" New post needs a Bluesky destination in this Practice" 2600
-            ASHELL-TOAST-WARNING EXIT
+    _STM-NEW-KIND @ _STM-DEST-SITE = IF
+        _STM-SITE-DEST-BOUND? 0= IF
+            S" New website post needs a Website destination in this Practice" 2600
+                ASHELL-TOAST-WARNING EXIT
+        THEN
+    ELSE
+        _STM-DESTINATION-BOUND? IF
+            _STM-DEST-BLUESKY _STM-NEW-KIND !
+        ELSE _STM-SITE-DEST-BOUND? IF
+            _STM-DEST-SITE _STM-NEW-KIND !
+        ELSE
+            S" New post needs a destination in this Practice" 2600
+                ASHELL-TOAST-WARNING EXIT
+        THEN THEN
     THEN
     _STM-DRAFTS-LOC 0= IF
         S" New post needs a drafts collection in this Practice" 2600
             ASHELL-TOAST-WARNING EXIT
     THEN
+    _STM-NEW-KIND @ _STM-EDIT-KIND !
     CBR-NEW IF DROP _STM-NEW-FAILED EXIT THEN
     DUP CBR.ARGS CV-NULL!
     S" library.status" ROT _STM-ASK-STATUS _STM-ASK
@@ -1141,10 +1277,29 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
     THEN
     CV-DATA@ _STM-GENERATION ! _STM-W-CREATE _STM-WANT ! ;
 
-: _STM-NEW-TITLE$  ( -- a u ) S" Bluesky post" ;
+: _STM-NEW-TITLE$  ( -- a u )
+    _STM-NEW-KIND @ _STM-DEST-SITE = IF
+        S" Website post"
+    ELSE
+        S" Bluesky post"
+    THEN ;
 
-\ The arguments of the draft Library makes: empty plain text in the
-\ drafts collection, written for the destination.
+: _STM-NEW-MEDIA$  ( -- a u )
+    _STM-NEW-KIND @ _STM-DEST-SITE = IF
+        S" text/markdown"
+    ELSE
+        S" text/plain"
+    THEN ;
+
+: _STM-NEW-PROFILE$  ( -- a u )
+    _STM-NEW-KIND @ _STM-DEST-SITE = IF
+        SWDEST-PROFILE$
+    ELSE
+        SPDEST-PROFILE$
+    THEN ;
+
+\ The arguments of the draft Library makes: empty text in the drafts
+\ collection, written for the destination.
 : _STM-CREATE-ARGS!  ( value -- ior )
     _STA-V !
     6 _STA-V @ CV-MAP! IF -1 EXIT THEN
@@ -1153,13 +1308,13 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
     S" title" 1 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
         >R _STM-NEW-TITLE$ R> CV-STRING! IF -1 EXIT THEN
     S" media_type" 2 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        >R S" text/plain" R> CV-STRING! IF -1 EXIT THEN
+        >R _STM-NEW-MEDIA$ R> CV-STRING! IF -1 EXIT THEN
     S" content" 3 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
         >R _STM-HEX 0 R> CV-STRING! IF -1 EXIT THEN
     S" collection" 4 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
         _STM-CAP-LOC QLOC.REF RREF.ID SWAP _STA-RREF! IF -1 EXIT THEN
     S" destination" 5 _STA-SLOT ?DUP 0= IF -1 EXIT THEN
-        >R SPDEST-PROFILE$ R> CV-STRING! IF -1 EXIT THEN
+        >R _STM-NEW-PROFILE$ R> CV-STRING! IF -1 EXIT THEN
     0 ;
 
 : _STM-NEW-CREATE  ( -- )
@@ -1183,18 +1338,30 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 \ --- A draft opened in Pad, with the destination's profile ---
 
 \ The profile Pad holds the text to: the label, the destination's
-\ locator, and the characters and bytes it takes.
+\ locator, and the characters and bytes it takes (0 for unbounded).
 : _STM-PROFILE!  ( value -- ior )
     >R 4 R@ CV-MAP! IF R> DROP -1 EXIT THEN
-    S" label" 0 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
-        >R SPDEST-LABEL$ R> CV-STRING! IF R> DROP -1 EXIT THEN
-    S" destination" 1 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
-        >R _STM-OWNER$ SPDEST-DESTINATION-ID R> _STA-QLOC!
-        IF R> DROP -1 EXIT THEN
-    S" graphemes" 2 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
-        SPDEST-GRAPHEMES SWAP CV-INT!
-    S" bytes" 3 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
-        SPDEST-BYTES SWAP CV-INT!
+    _STM-EDIT-KIND @ _STM-DEST-SITE = IF
+        S" label" 0 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            >R SWDEST-LABEL$ R> CV-STRING! IF R> DROP -1 EXIT THEN
+        S" destination" 1 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            >R _STM-OWNER$ SWDEST-DESTINATION-ID R> _STA-QLOC!
+            IF R> DROP -1 EXIT THEN
+        S" graphemes" 2 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            0 SWAP CV-INT!
+        S" bytes" 3 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            0 SWAP CV-INT!
+    ELSE
+        S" label" 0 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            >R SPDEST-LABEL$ R> CV-STRING! IF R> DROP -1 EXIT THEN
+        S" destination" 1 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            >R _STM-OWNER$ SPDEST-DESTINATION-ID R> _STA-QLOC!
+            IF R> DROP -1 EXIT THEN
+        S" graphemes" 2 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            SPDEST-GRAPHEMES SWAP CV-INT!
+        S" bytes" 3 R@ CV-MAP-SLOT! IF DROP R> DROP -1 EXIT THEN
+            SPDEST-BYTES SWAP CV-INT!
+    THEN
     R> DROP 0 ;
 
 : _STM-OPEN-FAILED  ( -- )
@@ -1223,13 +1390,14 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 
 \ --- The drafts list ---
 
-\ A row: the draft's resource id, its title, a copy on the heap, and
-\ whether a post of it may have arrived.
+\ A row: the draft's resource id, its title, a copy on the heap,
+\ whether a post of it may have arrived, and which destination it is for.
  0 CONSTANT _SDR-RID
 32 CONSTANT _SDR-TITLE-A
 40 CONSTANT _SDR-TITLE-U
 48 CONSTANT _SDR-UNCERTAIN
-56 CONSTANT _SDR-SIZE
+56 CONSTANT _SDR-KIND
+64 CONSTANT _SDR-SIZE
 
 : _STM-DRAFT-N  ( -- n ) _STM-DRAFTS RTAB-COUNT@ ;
 : _STM-DRAFT-NTH  ( index -- row ) _STM-DRAFTS _SDR-SIZE RTAB-NTH ;
@@ -1249,7 +1417,7 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 
 : _STM-DRAFTS-DESCRIBE  ( -- )
     _STM-DRAFTS-CLEAR
-    _STM-DESTINATION-BOUND? 0= IF
+    _STM-ANY-DESTINATION-BOUND? 0= IF
         _STM-DL-NO-DESTINATION _STM-DRAFTS-STATE ! _STM-INVALIDATE EXIT
     THEN
     _STM-DRAFTS-LOC 0= IF
@@ -1311,6 +1479,7 @@ CREATE _STM-HEX SHA3-256-HEX-LEN ALLOT
 
 VARIABLE _SDA-DOC
 VARIABLE _SDA-UNCERTAIN
+VARIABLE _SDA-KIND
 
 \ How a draft's posts went: true when one was delivered, and whether one
 \ may have arrived into _SDA-UNCERTAIN.
@@ -1330,13 +1499,21 @@ VARIABLE _SDA-UNCERTAIN
     LOOP
     DROP 0 ;
 
-\ A document of a facts page joins the list when it is written for the
-\ destination and none of its posts was delivered.
+\ A document of a facts page joins the list when it is written for a
+\ destination this Practice binds and none of its posts was delivered.
 : _STM-DRAFT-ADD  ( document -- )
     _SDA-DOC !
     S" destination" _SDA-DOC @ CV-MAP-FIND ?DUP 0= IF EXIT THEN
     DUP CV-TYPE@ CV-T-STRING <> IF DROP EXIT THEN
-    DUP CV-DATA@ SWAP CV-LEN@ SPDEST-PROFILE$ STR-STR= 0= IF EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@
+    0 _SDA-KIND !
+    2DUP SPDEST-PROFILE$ STR-STR= IF
+        _STM-DESTINATION-BOUND? IF _STM-DEST-BLUESKY _SDA-KIND ! THEN
+    ELSE 2DUP SWDEST-PROFILE$ STR-STR= IF
+        _STM-SITE-DEST-BOUND? IF _STM-DEST-SITE _SDA-KIND ! THEN
+    THEN THEN
+    2DROP
+    _SDA-KIND @ 0= IF EXIT THEN
     _STM-DRAFT-DELIVERED? IF EXIT THEN
     XVER-RESOURCE$ _SDA-DOC @ CV-MAP-FIND ?DUP 0= IF EXIT THEN
     _STM-CAP-RREF IRES-RREF@ IRES-S-OK <> IF EXIT THEN
@@ -1345,6 +1522,7 @@ VARIABLE _SDA-UNCERTAIN
     DUP _SDR-SIZE 0 FILL
     _STM-CAP-RREF RREF.ID OVER _SDR-RID + RID-COPY
     _SDA-UNCERTAIN @ OVER _SDR-UNCERTAIN + !
+    _SDA-KIND @ OVER _SDR-KIND + !
     S" title" _SDA-DOC @ CV-MAP-FIND ?DUP IF
         DUP CV-DATA@ SWAP CV-LEN@                    ( row a u )
         DUP ALLOCATE IF DROP 2DROP DROP EXIT THEN    ( row a u copy )
@@ -1394,6 +1572,7 @@ VARIABLE _SDA-UNCERTAIN
 \ ask for the load as it opens, so that the post goes out without
 \ waiting for the person's next one.
 LATER-ROOT _STM-DESTINATION-ROOT /tui/applets/streams/post-destination.f
+LATER-ROOT _STM-SITE-DEST-ROOT /tui/applets/streams/site-publish.f
 
 : _STM-STORE-OPEN?  ( -- flag )
     _STM-FEEDS-OPEN? IF _STM-FEEDS FEEDSRC-STORE@ NIP NIP NIP 0= ELSE 0 THEN ;
@@ -1471,6 +1650,69 @@ CREATE _STM-WAITING STREAMS-OPATT-SIZE ALLOT
     0 _STM-DEST-WANT !
     _STM-DEST-READY? DROP ;
 
+\ --- Website destination, loaded the first time it is used ---
+
+VARIABLE _STMS-SITE
+
+: _STM-SITE-DEST-START  ( -- open? )
+    _STM-SITE-DEST IF -1 EXIT THEN
+    SWDEST-ENTRIES @ 0= IF 0 EXIT THEN
+    SSITE-ROLE$ _STM-ROLE-PLACE DUP 0= IF EXIT THEN _STMS-SITE !
+    SWDEST-ENTRIES @ SWDE-OWNER-SIZE + @ ALLOCATE IF DROP 0 EXIT THEN
+    DUP _STM-SITE-DEST-INIT >R
+    _STM-SITE-DEST-CFG SWDC-INIT
+    _STM-CURRENT-INSTANCE @ CINST-HOME _STM-SITE-DEST-CFG SWDC.HOME !
+    _STMS-SITE @ _STM-SITE-DEST-CFG SWDC.SITE !
+    _STMS-SITE @ PLACE-LABEL
+        _STM-SITE-DEST-CFG SWDC.TITLE-U ! _STM-SITE-DEST-CFG SWDC.TITLE-A !
+    SWDEST-TEMPLATES-ROLE$ _STM-ROLE-PLACE _STM-SITE-DEST-CFG SWDC.TEMPLATES !
+    _STM-SITE-LISTENER @ _STM-SITE-DEST-CFG SWDC.LISTENER !
+    _STM-HOME-READ-ONLY? _STM-SITE-DEST-CFG SWDC.READ-ONLY !
+    ['] _STM-WALL-CLOCK _STM-SITE-DEST-CFG SWDC.CLOCK-XT !
+    0 _STM-SITE-DEST-CFG SWDC.CLOCK-CTX !
+    ['] _STM-SITE-POST-HEARD _STM-SITE-DEST-CFG SWDC.RECORDER-XT !
+    0 _STM-SITE-DEST-CFG SWDC.RECORDER-CTX !
+    0 _STM-SITE-DEST-CFG SWDC.SITE-ID !
+    _STM-SITE-DEST-CFG R@ _STM-SITE-DEST-OPEN IF
+        R> FREE 0 EXIT
+    THEN
+    R> _STM-SITE-DEST-OWNER ! -1 ;
+
+: _STM-SITE-DEST-STOP  ( -- )
+    _STM-SITE-DEST DUP 0= IF DROP EXIT THEN
+    DUP _STM-SITE-DEST-CLOSE FREE
+    0 _STM-SITE-DEST-OWNER ! ;
+
+: _STM-SITE-DEST-READY?  ( -- open? )
+    _STM-SITE-DEST IF -1 EXIT THEN
+    SWDEST-ENTRIES @ 0= IF
+        _STM-SITE-DEST-ROOT LATER-CARRIED? 0= IF
+            S" Website publishing is not part of this system" _STM-DEST-REFUSED 0 EXIT
+        THEN
+        _STM-SITE-DEST-ROOT LATER-LOAD DROP
+        SWDEST-ENTRIES @ 0= IF
+            S" Website publishing could not be loaded" _STM-DEST-REFUSED 0 EXIT
+        THEN
+    THEN
+    _STM-SITE-DEST-START ;
+
+: _STM-SITE-DEST-WANTED  ( -- carried? )
+    SWDEST-ENTRIES @ IF -1 EXIT THEN
+    _STM-SITE-DEST-ROOT LATER-CARRIED? 0= IF
+        S" Website publishing is not part of this system" _STM-DEST-REFUSED 0 EXIT
+    THEN
+    _STM-SITE-DEST-WANT @ 0= IF
+        S" Loading website publishing" 1600 ASHELL-TOAST
+        1 _STM-SITE-DEST-WANT !
+    THEN
+    -1 ;
+
+: _STM-SITE-DEST-WANT-TICK  ( -- )
+    _STM-SITE-DEST-WANT @ 0= IF EXIT THEN
+    _STM-SITE-DEST-WANT @ 1 = IF 2 _STM-SITE-DEST-WANT ! EXIT THEN
+    0 _STM-SITE-DEST-WANT !
+    _STM-SITE-DEST-READY? DROP ;
+
 \ --- Driving the requests ---
 
 \ The completed request in flight, read by what it asked.
@@ -1501,6 +1743,7 @@ CREATE _STM-WAITING STREAMS-OPATT-SIZE ALLOT
 \ Streams asks its next.
 : _STM-POSTS-TICK  ( -- )
     _STM-DEST-WANT-TICK
+    _STM-SITE-DEST-WANT-TICK
     _STM-DEST IF _STM-NOW-MS _STM-DEST-TICK DROP THEN
     _STM-ASK-REQ @ ?DUP IF
         _STM-ASK-DONE @ 0= IF DROP EXIT THEN
@@ -1510,26 +1753,30 @@ CREATE _STM-WAITING STREAMS-OPATT-SIZE ALLOT
     THEN
     _STM-ASK-NEXT ;
 
-\ What Streams asks and lists, from nothing; and the destination on the
-\ sources' store, as the account Desk lends, when its module has loaded
-\ already, so the posts an earlier instance queued go on.  Before its
-\ first load, a post an earlier run left in the outbox asks for it.
+\ What Streams asks and lists, from nothing; and the destinations on the
+\ sources' store when their modules have loaded already, so the posts an
+\ earlier instance queued go on.  Before its first load, a post an earlier
+\ run left in the outbox asks for it.
 : _STM-POSTS-OPEN  ( -- )
     0 _STM-DEST-OWNER ! 0 _STM-DEST-WANT !
+    0 _STM-SITE-DEST-OWNER ! 0 _STM-SITE-DEST-WANT !
+    0 _STM-NEW-KIND ! 0 _STM-EDIT-KIND !
     _STM-POSTED RTAB-SIZE 0 FILL _STM-DRAFTS RTAB-SIZE 0 FILL
     0 _STM-ASK-REQ ! 0 _STM-ASK-DONE ! 0 _STM-ASK-AT ! 0 _STM-AFTER !
     _STM-ASK-NONE _STM-ASK-STEP ! _STM-W-NONE _STM-WANT !
     _STM-DL-NONE _STM-DRAFTS-STATE ! 0 _STM-DRAFT-SELECTED !
+    SWDEST-ENTRIES @ IF _STM-SITE-DEST-BOUND? IF _STM-SITE-DEST-START DROP THEN THEN
     _STM-DEST-START IF EXIT THEN
     SPDEST-ENTRIES @ IF EXIT THEN
     _STM-POST-WAITING? IF _STM-DEST-WANTED DROP THEN ;
 
-\ Closes the destination and gives back what Streams asked and listed;
+\ Closes the destinations and gives back what Streams asked and listed;
 \ false while the post it cancelled still cleans up.
 : _STM-POSTS-RELEASE  ( -- detached? )
     _STM-DEST-STOP 0= IF 0 EXIT THEN
+    _STM-SITE-DEST-STOP
     _STM-ASK-RELEASE
-    _STM-POSTED RID-SIZE RTAB-FREE
+    _STM-POSTED _STP-SIZE RTAB-FREE
     _STM-DRAFTS-CLEAR -1 ;
 
 \ Whether no post is going out.
@@ -1543,6 +1790,15 @@ CREATE _STM-WAITING STREAMS-OPATT-SIZE ALLOT
         S" Posting needs Streams' store, which is not open" 2600
             ASHELL-TOAST-WARNING EXIT
     THEN
+    0 _STM-NEW-KIND !
+    _STM-W-NEW _STM-WANT ! ;
+
+: _STM-NEW-SITE-POST  ( -- )
+    _STM-STORE-OPEN? 0= IF
+        S" Posting needs Streams' store, which is not open" 2600
+            ASHELL-TOAST-WARNING EXIT
+    THEN
+    _STM-DEST-SITE _STM-NEW-KIND !
     _STM-W-NEW _STM-WANT ! ;
 
 : _STM-OPEN-DRAFTS  ( -- )
@@ -1553,7 +1809,9 @@ CREATE _STM-WAITING STREAMS-OPATT-SIZE ALLOT
 \ The draft in row INDEX, opened in Pad.
 : _STM-DRAFT-OPEN  ( index -- )
     DUP _STM-DRAFT-N < 0= IF DROP EXIT THEN
-    _STM-DRAFT-NTH _SDR-RID + _STM-WANT-RID RID-COPY
+    _STM-DRAFT-NTH
+    DUP _SDR-KIND + @ _STM-EDIT-KIND !
+    _SDR-RID + _STM-WANT-RID RID-COPY
     _STM-W-OPEN _STM-WANT ! ;
 
 \ ---------------------------------------------------------------------
@@ -2098,6 +2356,9 @@ _STM-BURROW-BUILD? [IF]
     OVER _STM-DRAFT-N < 0= IF 2DROP 0 0 EXIT THEN
     SWAP _STM-DRAFT-NTH SWAP
     0= IF DUP _SDR-TITLE-A + @ SWAP _SDR-TITLE-U + @ EXIT THEN
+    DUP _SDR-KIND + @ _STM-DEST-SITE = IF
+        DROP S" Website - not published" EXIT
+    THEN
     _SDR-UNCERTAIN + @ IF
         S" sent; whether it arrived is not known"
     ELSE
@@ -2129,7 +2390,7 @@ _STM-BURROW-BUILD? [IF]
         ENDOF
         _STM-DL-NO-DESTINATION OF
             244 234 0 DRW-STYLE!
-            S" This Practice binds no Bluesky destination." 4 2 DRW-TEXT
+            S" This Practice binds no destination." 4 2 DRW-TEXT
         ENDOF
         _STM-DL-FAILED OF
             81 234 CELL-A-BOLD DRW-STYLE!
@@ -2935,6 +3196,8 @@ VARIABLE _STM-BUI-CHANGED
                 CASE
                     [CHAR] n OF _STM-NEW-POST -1 EXIT ENDOF
                     [CHAR] N OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] w OF _STM-NEW-SITE-POST -1 EXIT ENDOF
+                    [CHAR] W OF _STM-NEW-SITE-POST -1 EXIT ENDOF
                     [CHAR] r OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
                     [CHAR] R OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
                 ENDCASE
@@ -2949,6 +3212,8 @@ VARIABLE _STM-BUI-CHANGED
                     [CHAR] B OF _STM-OPEN-BLUESKY -1 EXIT ENDOF
                     [CHAR] n OF _STM-NEW-POST -1 EXIT ENDOF
                     [CHAR] N OF _STM-NEW-POST -1 EXIT ENDOF
+                    [CHAR] w OF _STM-NEW-SITE-POST -1 EXIT ENDOF
+                    [CHAR] W OF _STM-NEW-SITE-POST -1 EXIT ENDOF
                     [CHAR] d OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
                     [CHAR] D OF _STM-OPEN-DRAFTS -1 EXIT ENDOF
                 ENDCASE
@@ -3032,6 +3297,7 @@ VARIABLE _STM-BUI-CHANGED
 : _STM-DO-THREAD  ( elem -- ) DROP _STM-OPEN-THREAD ;
 : _STM-DO-SEARCH  ( elem -- ) DROP _STM-BEGIN-SEARCH ;
 : _STM-DO-NEW-POST  ( elem -- ) DROP _STM-NEW-POST ;
+: _STM-DO-NEW-SITE-POST  ( elem -- ) DROP _STM-NEW-SITE-POST ;
 : _STM-DO-DRAFTS  ( elem -- ) DROP _STM-OPEN-DRAFTS ;
 : _STM-DO-ACTOR  ( elem -- ) DROP _STM-BEGIN-ACTOR ;
 : _STM-DO-REFRESH  ( elem -- ) DROP _STM-PUBLIC-REFRESH-ACTION ;
@@ -3532,6 +3798,7 @@ VARIABLE _STM-TERMINAL-STATE
     0 _STM-SEARCH-U ! 0 _STM-SEARCH-MATCH-N !
     _STM-HOME-BIND
     _STM-FEEDS-OPEN
+    _STM-SITE-OPEN
     _STM-POSTS-OPEN
     0 _STM-FEED-READY ! BFM-S-MISSING _STM-FEED-STATUS !
     _STM-SOURCE-NONE _STM-FEED-SOURCE !
@@ -3539,7 +3806,6 @@ VARIABLE _STM-TERMINAL-STATE
     _STM-FEED BFM-FEED-INIT
     _STM-LIVE-INIT
     _STM-FEEDS-ONLINE
-    _STM-SITE-OPEN
     S" streams-body" UTUI-BY-ID _STM-E-BODY !
     S" sbar" UTUI-BY-ID _STM-E-SBAR !
     S" sbar-account" UTUI-BY-ID _STM-E-SBAR-ACCOUNT !
@@ -3575,6 +3841,7 @@ VARIABLE _STM-TERMINAL-STATE
     S" thread" ['] _STM-DO-THREAD UTUI-DO!
     S" search" ['] _STM-DO-SEARCH UTUI-DO!
     S" new-post" ['] _STM-DO-NEW-POST UTUI-DO!
+    S" new-site-post" ['] _STM-DO-NEW-SITE-POST UTUI-DO!
     S" drafts" ['] _STM-DO-DRAFTS UTUI-DO!
     S" actor" ['] _STM-DO-ACTOR UTUI-DO!
     S" sign-in" ['] _STM-DO-SIGN-IN UTUI-DO!
@@ -4639,12 +4906,19 @@ CREATE _STM-CAP-DIGEST RID-SIZE ALLOT
 CREATE _STM-ACTION-BUF _STM-ACTION-CAP ALLOT
 VARIABLE _STM-ACTION-U
 
-\ Whether VALUE locates Streams' Bluesky destination.
-: _STM-OUR-DESTINATION?  ( value -- flag )
+\ Which of Streams' destinations VALUE locates: _STM-DEST-BLUESKY,
+\ _STM-DEST-SITE, or 0 for none.
+: _STM-OUR-DESTINATION?  ( value -- kind )
     DUP 0= IF DROP 0 EXIT THEN
     _STM-CAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF 0 EXIT THEN
     _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF 0 EXIT THEN
-    _STM-CAP-LOC QLOC.REF RREF.ID SPDEST-DESTINATION-ID RID= ;
+    _STM-CAP-LOC QLOC.REF RREF.ID SPDEST-DESTINATION-ID RID= IF
+        _STM-DEST-BLUESKY EXIT
+    THEN
+    _STM-CAP-LOC QLOC.REF RREF.ID SWDEST-DESTINATION-ID RID= IF
+        _STM-DEST-SITE EXIT
+    THEN
+    0 ;
 
 \ What the destination refused, as the request's status.
 : _STM-SEND-REFUSED  ( spdest-status -- bus-status )
@@ -4659,11 +4933,13 @@ VARIABLE _STM-ACTION-U
         >R CBUS-S-FAILED R>
     ENDCASE ;
 
-\ streams.destination.send: the person's own post of an exact version,
-\ sent from Desk's review.  The destination holds the text to its
-\ profile and to the version's digest, and answers the post's delivery.
-\ A send its review has not loaded the destination for loads it first,
-\ and one that cannot load it is refused, with a notice.
+VARIABLE _STM-SEND-KIND
+
+\ streams.destination.send: the person's own post or publish of an exact
+\ version, sent from Desk's review.  The destination holds the text to
+\ its profile and to the version's digest, and answers its delivery.
+\ A send whose review did not load the destination loads it first, and
+\ one that cannot load it is refused, with a notice.
 : _STM-CAP-SEND-H  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
     _STM-CAP-REQ @ CBR.PRINCIPAL @ CPRINC-USER <> IF CBUS-S-DENIED EXIT THEN
@@ -4671,10 +4947,13 @@ VARIABLE _STM-ACTION-U
         CBUS-S-NEEDS-APPROVAL EXIT
     THEN
     _STM-STORE-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
-    S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
-        CBUS-S-NOT-FOUND EXIT
+    S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION?
+    DUP 0= IF DROP CBUS-S-NOT-FOUND EXIT THEN _STM-SEND-KIND !
+    _STM-SEND-KIND @ _STM-DEST-SITE = IF
+        _STM-SITE-DEST-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
+    ELSE
+        _STM-DESTINATION-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
     THEN
-    _STM-DESTINATION-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
     XVER-RESOURCE$ _STM-CAP-ARGS @ CV-MAP-FIND ?DUP 0= IF
         CBUS-S-INVALID EXIT
     THEN
@@ -4687,6 +4966,19 @@ VARIABLE _STM-ACTION-U
     XVER-DIGEST$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
     _STM-CAP-DIGEST XVER-DIGEST@ 0= IF CBUS-S-INVALID EXIT THEN
     XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+    _STM-SEND-KIND @ _STM-DEST-SITE = IF
+        _STM-SITE-DEST-READY? 0= IF 2DROP CBUS-S-FAILED EXIT THEN
+        _STM-CAP-RREF RREF.ID _STM-CAP-EXPECTED @ _STM-CAP-DIGEST _STM-NOW-MS
+            _STM-SITE-DEST-PUBLISH
+        ?DUP IF _STM-SEND-REFUSED EXIT THEN
+        _STM-CV-BEGIN
+        1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
+        S" delivery" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+            >R _STM-OWNER$ _STM-SITE-DEST-KEY R> _STA-QLOC!
+            ?DUP IF _STM-CV-FAIL! THEN
+        THEN
+        _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH EXIT
+    THEN
     _STM-DEST-READY? 0= IF 2DROP CBUS-S-FAILED EXIT THEN
     _STM-CAP-RREF RREF.ID _STM-CAP-EXPECTED @ _STM-CAP-DIGEST _STM-NOW-MS
         _STM-DEST-SEND
@@ -4699,28 +4991,47 @@ VARIABLE _STM-ACTION-U
     THEN
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
 
+\ A u joins the line being built, within its room.
+: _STM-LINE+  ( a u -- )
+    _STM-ACTION-CAP _STM-ACTION-U @ - MIN 0 MAX
+    TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE _STM-ACTION-U +! ;
+
 \ The preview Desk's review shows: what the send would do, naming the
-\ account it posts as, and the exact text.  It sends nothing, and asks
-\ for the destination, so that its first load comes while the person
-\ reads the review; a system that does not carry it shows no review.
+\ account or website it goes to, and the exact text.  It sends nothing,
+\ and asks for the destination, so that its first load comes while the
+\ person reads the review; a system that does not carry it shows no review.
 : _STM-CAP-SEND-PREVIEW  ( request instance -- status )
     _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION? 0= IF
-        CBUS-S-NOT-FOUND EXIT
+    S" destination" _STM-CAP-ARGS @ CV-MAP-FIND _STM-OUR-DESTINATION?
+    DUP 0= IF DROP CBUS-S-NOT-FOUND EXIT THEN _STM-SEND-KIND !
+    _STM-SEND-KIND @ _STM-DEST-SITE = IF
+        _STM-SITE-DEST-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
+        SSITE-ROLE$ _STM-ROLE-PLACE PLACE-WRITABLE? 0= IF CBUS-S-DENIED EXIT THEN
+        XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+        _STM-CAP-U ! _STM-CAP-A !
+        _STM-SITE-DEST-WANTED 0= IF CBUS-S-FAILED EXIT THEN
+        0 _STM-ACTION-U !
+        S" Publish to Website" _STM-LINE+
+        _STM-SITE-LISTENER @ HLSN-AUTHORITY$ DUP IF
+            S"  (http://" _STM-LINE+ _STM-LINE+ S" )" _STM-LINE+
+        ELSE
+            2DROP
+        THEN
+    ELSE
+        _STM-DESTINATION-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
+        XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
+        _STM-CAP-U ! _STM-CAP-A !
+        ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE ?DUP 0= IF
+            CBUS-S-DENIED EXIT
+        THEN
+        ATAS-HANDLE$ DUP 0= OVER AT-HANDLE-LENGTH-MAX > OR IF
+            2DROP CBUS-S-DENIED EXIT
+        THEN
+        _STM-DEST-WANTED 0= IF 2DROP CBUS-S-FAILED EXIT THEN
+        S" Post to Bluesky as @" _STM-ACTION-BUF SWAP DUP _STM-ACTION-U ! MOVE
+        TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE
+        _STM-ACTION-U +!
     THEN
-    _STM-DESTINATION-BOUND? 0= IF CBUS-S-DENIED EXIT THEN
-    XVER-CONTENT$ _STM-CAP-ARG$ 0= IF 2DROP CBUS-S-INVALID EXIT THEN
-    _STM-CAP-U ! _STM-CAP-A !
-    ATAS-ID$ _STM-CURRENT-INSTANCE @ CINST-SERVICE ?DUP 0= IF
-        CBUS-S-DENIED EXIT
-    THEN
-    ATAS-HANDLE$ DUP 0= OVER AT-HANDLE-LENGTH-MAX > OR IF
-        2DROP CBUS-S-DENIED EXIT
-    THEN
-    _STM-DEST-WANTED 0= IF 2DROP CBUS-S-FAILED EXIT THEN
-    S" Post to Bluesky as @" _STM-ACTION-BUF SWAP DUP _STM-ACTION-U ! MOVE
-    TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE
-    _STM-ACTION-U +!
     _STM-CV-BEGIN
     2 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
     S" action" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
@@ -4741,11 +5052,6 @@ VARIABLE _STM-ACTION-U
         >R S" failed" R>
     ENDCASE ;
 
-\ A u joins the line being built, within its room.
-: _STM-LINE+  ( a u -- )
-    _STM-ACTION-CAP _STM-ACTION-U @ - MIN 0 MAX
-    TUCK _STM-ACTION-BUF _STM-ACTION-U @ + SWAP MOVE _STM-ACTION-U +! ;
-
 \ Why the post the destination read last failed before the outbox: the
 \ handle that names no account, or had no answer, or that Streams could
 \ not keep it.
@@ -4764,30 +5070,9 @@ VARIABLE _STM-ACTION-U
     ENDCASE
     _STM-ACTION-BUF _STM-ACTION-U @ ;
 
-\ delivery.read: how a post goes, by the key its send answered.  One
-\ whose mentions are looked up is "looking up mentions"; one that failed
-\ before the outbox says why (reason) and names the handle that did not
-\ resolve (unresolved); one Streams does not hold, as a post with
-\ mentions dropped when Streams closed before its lookups ended, is not
-\ found.  A finished post's delivery goes to Library again, which keeps
-\ the first, so a record cut short reaches the document when the post is
-\ followed.  A read before any send loads the destination first, and
-\ one that cannot load it fails, with a notice.
-: _STM-CAP-DELIVERY-H  ( request instance -- status )
-    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
-    _STM-STORE-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
-    _STM-CAP-ARGS @ _STM-CAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF
-        CBUS-S-INVALID EXIT
-    THEN
-    _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF CBUS-S-NOT-FOUND EXIT THEN
-    _STM-DEST-READY? 0= IF CBUS-S-FAILED EXIT THEN
-    _STM-CAP-LOC QLOC.REF RREF.ID _STM-CAP-DIGEST RID-COPY
-    _STM-CAP-DIGEST _STM-DEST-POST@ ?DUP IF
-        NIP SPDEST-S-NOT-FOUND = IF CBUS-S-NOT-FOUND ELSE CBUS-S-FAILED THEN
-        EXIT
-    THEN
+: _STM-DELIVERY-BSKY-REPLY  ( d -- status )
     DUP SPDEST-D-DELIVERED = OVER SPDEST-D-UNCERTAIN = OR IF
-        _STM-DEST-FOUND _STM-POSTED-ADD
+        _STM-DEST-FOUND _STM-DEST-BLUESKY _STM-POSTED-ADD
     THEN
     _STM-CV-BEGIN
     _STM-DEST-WHY 0< IF
@@ -4811,6 +5096,68 @@ VARIABLE _STM-ACTION-U
         THEN
     THEN
     _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
+: _STM-DELIVERY-SITE-REPLY  ( d -- status )
+    DUP SPDEST-D-DELIVERED = IF
+        _STM-CAP-DIGEST _STM-DEST-SITE _STM-POSTED-ADD
+    THEN
+    _STM-CV-BEGIN
+    1 _STM-CAP-REQ @ CBR.RESULT _STM-CV-MAP!
+    S" state" 0 _STM-CAP-REQ @ CBR.RESULT _STM-CV-SLOT ?DUP IF
+        >R _STM-DELIVERY$ R> _STM-CV-STRING!
+    ELSE
+        DROP
+    THEN
+    _STM-CAP-REQ @ CBR.RESULT _STM-CV-FINISH ;
+
+\ delivery.read: how a post or website publish goes, by the key its send
+\ answered.  Already-open destinations are queried first so checking a
+\ Bluesky delivery does not load website publishing or vice versa; a
+\ cold read loads only destinations bound by the Practice.
+: _STM-CAP-DELIVERY-H  ( request instance -- status )
+    _STM-ACTIVATE DUP _STM-CAP-REQ ! CBR.ARGS _STM-CAP-ARGS !
+    _STM-STORE-OPEN? 0= IF CBUS-S-FAILED EXIT THEN
+    _STM-CAP-ARGS @ _STM-CAP-LOC QLOC-VALUE@ QLOC-S-OK <> IF
+        CBUS-S-INVALID EXIT
+    THEN
+    _STM-CAP-LOC QLOC-OWNER$ _STM-OWNER$ STR-STR= 0= IF CBUS-S-NOT-FOUND EXIT THEN
+    _STM-CAP-LOC QLOC.REF RREF.ID _STM-CAP-DIGEST RID-COPY
+    \ 1. Check already-open Bluesky destination.
+    _STM-DEST IF
+        _STM-CAP-DIGEST _STM-DEST-POST@
+        DUP SPDEST-S-OK = IF DROP _STM-DELIVERY-BSKY-REPLY EXIT THEN
+        NIP SPDEST-S-NOT-FOUND <> IF CBUS-S-FAILED EXIT THEN
+    THEN
+    \ 2. Check already-open Website destination.
+    _STM-SITE-DEST IF
+        _STM-CAP-DIGEST _STM-SITE-DEST-POST@
+        DUP SPDEST-S-OK = IF DROP _STM-DELIVERY-SITE-REPLY EXIT THEN
+        NIP SPDEST-S-NOT-FOUND <> IF CBUS-S-FAILED EXIT THEN
+    THEN
+    \ 3. Cold lookup: load bound Website destination if not yet open.
+    _STM-SITE-DEST 0= _STM-SITE-DEST-BOUND? AND IF
+        _STM-SITE-DEST-READY? 0= IF CBUS-S-FAILED EXIT THEN
+        _STM-CAP-DIGEST _STM-SITE-DEST-POST@
+        DUP SPDEST-S-OK = IF DROP _STM-DELIVERY-SITE-REPLY EXIT THEN
+        NIP SPDEST-S-NOT-FOUND <> IF CBUS-S-FAILED EXIT THEN
+    THEN
+    \ 4. Cold lookup: load bound Bluesky destination if not yet open.
+    _STM-DEST 0= _STM-DESTINATION-BOUND? SPDEST-ENTRIES @ 0<> OR AND IF
+        _STM-DEST-READY? 0= IF CBUS-S-FAILED EXIT THEN
+        _STM-CAP-DIGEST _STM-DEST-POST@
+        DUP SPDEST-S-OK = IF DROP _STM-DELIVERY-BSKY-REPLY EXIT THEN
+        NIP SPDEST-S-NOT-FOUND <> IF CBUS-S-FAILED EXIT THEN
+    THEN
+    \ 5. Neither bound nor already loaded: try Bluesky for compatibility
+    \    with direct harness tests that bind no Practice.
+    _STM-DEST 0= _STM-SITE-DEST 0= AND IF
+        _STM-DEST-READY? 0= IF CBUS-S-FAILED EXIT THEN
+        _STM-CAP-DIGEST _STM-DEST-POST@
+        DUP SPDEST-S-OK = IF DROP _STM-DELIVERY-BSKY-REPLY EXIT THEN
+        NIP SPDEST-S-NOT-FOUND = IF CBUS-S-NOT-FOUND ELSE CBUS-S-FAILED THEN
+        EXIT
+    THEN
+    CBUS-S-NOT-FOUND ;
 
 \ A Streams capability, before its own fields.  Its results are pages,
 \ items, drafts and connectors, with no bound of their own.
@@ -5191,8 +5538,8 @@ _STM-BURROW-BUILD? [IF]
     ['] _STM-CAP-SEARCH-H STREAMS-CAP-SEARCH CAP.HANDLER-XT !
 
     STREAMS-CAP-DESTINATION-SEND CAP-K-COMMAND
-    S" streams.destination.send" S" Post to Bluesky"
-        S" Post an exact version of a document, which the person reviewed and sent, as the signed-in Bluesky account"
+    S" streams.destination.send" S" Send to destination"
+        S" Send or publish an exact version of a document, which the person reviewed and approved, to a bound Streams destination"
     _STM-CAP-META
     _STM-SEND-SCHEMA STREAMS-CAP-DESTINATION-SEND CAP.IN-SCHEMA !
     _STM-SENT-SCHEMA STREAMS-CAP-DESTINATION-SEND CAP.OUT-SCHEMA !

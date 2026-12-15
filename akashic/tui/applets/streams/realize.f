@@ -35,6 +35,7 @@ REQUIRE ../../../utils/datetime.f
 REQUIRE ../../../utils/fs/place-folder.f
 REQUIRE feed-sources.f
 REQUIRE bluesky-destination.f
+REQUIRE site-destination.f
 
 \ The component Streams' descriptor names (streams.f), whose realize
 \ word this is, and the owner a qualified locator of a source names.
@@ -115,6 +116,13 @@ CREATE _SRZ-REF-RAW RREF-SIZE 7 + ALLOT
     THEN
     SPDEST-DESTINATION-ID _SRZ-ANSWER ;
 
+\ The website publishing destination, which takes no seed.
+: _SRZ-SITE-DESTINATION  ( -- status )
+    _SRZ-REQ @ PRQ-PATH$ NIP _SRZ-REQ @ PRQ-URL$ NIP OR IF
+        S" a destination takes no seed" _SRZ-REFUSE EXIT
+    THEN
+    SWDEST-DESTINATION-ID _SRZ-ANSWER ;
+
 \ STREAMS-REALIZE ( request -- status )
 \   Realizes the feed source or the destination the request's binding
 \   names.
@@ -123,6 +131,7 @@ CREATE _SRZ-REF-RAW RREF-SIZE 7 + ALLOT
     _SRZ-REQ @ PRQ-OWNER$ STREAMS-OWNER$ STR-STR= 0= IF
         S" Streams realizes feed sources and destinations, whose owner is org.akashic.streams" _SRZ-REFUSE EXIT
     THEN
+    SWDEST-ROLE$ _SRZ-REQ @ PRQ-ROLE? IF _SRZ-SITE-DESTINATION EXIT THEN
     SPDEST-ROLE$ _SRZ-REQ @ PRQ-ROLE? IF _SRZ-DESTINATION EXIT THEN
     _SRZ-REQ @ PRQ-PATH$ NIP IF
         S" a feed source's seed is its URL, not a file it imports" _SRZ-REFUSE EXIT

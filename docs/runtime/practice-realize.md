@@ -109,11 +109,18 @@ connector resources name.
 
 A binding that takes the role `destination` and has no seed is Streams'
 Bluesky destination, the signed-in account's posting connector
-([post-destination.md](../tui/applets/streams/post-destination.md)). Its
-records are written once an account posts, so the word writes nothing and
-answers the destination's identity locator, whose identity
-(`SPDEST-DESTINATION-ID`, `akashic/tui/applets/streams/bluesky-destination.f`)
-is the same in every Practice; it refuses a seed for a destination.
+([post-destination.md](../tui/applets/streams/post-destination.md)), unless it
+also takes the role `website`. Its records are written once an account posts,
+so the word writes nothing and answers the destination's identity locator,
+whose identity (`SPDEST-DESTINATION-ID`,
+`akashic/tui/applets/streams/bluesky-destination.f`) is the same in every
+Practice; it refuses a seed for a destination.
+
+A binding that takes the role `website` (typically alongside `destination`) and
+has no seed is Streams' static-site publishing destination
+([site-publish.md](../tui/applets/streams/site-publish.md)). The word writes
+nothing and answers its identity locator (`SWDEST-DESTINATION-ID`,
+`akashic/tui/applets/streams/site-destination.f`), refusing any seed.
 
 ## Library
 

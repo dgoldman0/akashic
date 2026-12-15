@@ -20789,7 +20789,7 @@ THEN
     # Desk without the Agent shows no status field: the image holds no
     # Agent, so its resident does not run.
     ready_markers=("Streams",),
-    stable_markers=("STREAMS", "This Practice binds no Bluesky destination."),
+    stable_markers=("STREAMS", "This Practice binds no destination."),
     linked=True,
     include_large_sample=False,
     total_sectors=PROFILES["desktop"].total_sectors,
@@ -27630,13 +27630,13 @@ def smoke(
             # no drafts.
             session.send_key("ctrl+n")
             if not wait_screen(
-                "New post needs a Bluesky destination in this Practice",
+                "New post needs a destination in this Practice",
                 "Desk Streams did not say why New post cannot start",
             ):
                 return
             session.send_key("d")
             if not wait_screen(
-                "This Practice binds no Bluesky destination.",
+                "This Practice binds no destination.",
                 "Desk Streams did not open its Drafts view",
             ):
                 return
@@ -27718,7 +27718,7 @@ def smoke(
                 return
             session.send_key("d")
             wait_screen(
-                "This Practice binds no Bluesky destination.",
+                "This Practice binds no destination.",
                 "relaunched Desk Streams did not open its Drafts view",
             )
 
