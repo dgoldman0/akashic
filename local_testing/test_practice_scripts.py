@@ -64,9 +64,9 @@ SUITE = NativeForth(
         " S\" stop\" 2 T-V @ T-SLOT CV-BOOL! S\" operation\" 0 T-V @ T-SLOT CV-INT!"
         " S\" input\" 1 T-V @ T-SLOT DUP T-V ! 1 SWAP T-MAP"
         " S\" text\" 0 T-V @ T-SLOT >R S\" x\" R> CV-STRING! THROW ;",
-        "CREATE T-BUF 1024 ALLOT",
+        "CREATE T-BUF 4096 ALLOT",
         "\\ A step's answer as its typed form.",
-        ": T-SHOW  ( output -- ) T-BUF 1024 IVJSON-TYPED-ENCODE THROW T-BUF SWAP TYPE CR ;",
+        ": T-SHOW  ( output -- ) T-BUF 4096 IVJSON-TYPED-ENCODE THROW T-BUF SWAP TYPE CR ;",
         "\\ A step's input read from its typed form, which the host writes at T-JSON.",
         "CREATE T-JSON 4096 ALLOT",
         ": T-READ  ( u -- ) T-IN CV-FREE T-JSON SWAP T-IN IVJSON-TYPED-DECODE THROW ;",
@@ -219,16 +219,23 @@ INBOX = "rref://org.akashic.library/inbox"
 DIGEST = "ab" * 32
 
 
-def _step(forth, step_input) -> tuple[int, object]:
-    """Runs the capture-note script's step on STEP_INPUT, a typed form,
-    and answers its status and its answer's typed form."""
+def _step_word(forth, word: str, step_input) -> tuple[int, object]:
+    """Runs script step WORD on STEP_INPUT, a typed form, and answers its
+    status and its answer's typed form."""
 
     data = json.dumps(step_input).encode()
     address = int(lines_of(forth, ["T-JSON . CR"])[0])
     forth.runtime.memory.write_bytes(address, data)
-    row = lines_of(forth, [f"{len(data)} T-READ T-IN SCRIPT-CAPTURE-NOTE-STEP . T-SHOW"])[0]
+    row = lines_of(forth, [f"{len(data)} T-READ T-IN {word} . T-SHOW"])[0]
     status, answer = row.split(" ", 1)
     return int(status), json.loads(answer)
+
+
+def _step(forth, step_input) -> tuple[int, object]:
+    """Runs the capture-note script's step on STEP_INPUT, a typed form,
+    and answers its status and its answer's typed form."""
+
+    return _step_word(forth, "SCRIPT-CAPTURE-NOTE-STEP", step_input)
 
 
 def _input(state=NULL, result=NULL, kind="added", change=True):
@@ -303,6 +310,85 @@ def test_the_capture_note_script_notes_each_capture_added(forth):
     kept = _m(place=_i(3), title=_s("Saturn"))
     assert _step(forth, _input(state=kept, result=created)) == (0, _done("Noted Saturn"))
     assert _step(forth, _input(state=kept, result=REFUSED)) == (0, _done("Not noted: Saturn"))
+
+
+def test_the_delivery_draft_script_makes_a_bluesky_draft_for_delivered_posts(forth):
+    """For a delivered website post, org.akashic.script.delivery-draft reads
+    the exact published Library revision, asks Library's status, and creates a
+    Bluesky-profile plain-text draft in drafts with the leading Markdown H1
+    stripped, grapheme-clipped to 300 graphemes with '...' when overlong, and
+    carrying lineage back to the published draft revision."""
+
+    def dstep(step_input):
+        return _step_word(forth, "SCRIPT-DELIVERY-DRAFT-STEP", step_input)
+
+    def dinput(state=NULL, result=NULL, kind="delivered", change=True):
+        trigger = {"kind": _s(kind)}
+        if change:
+            trigger["change"] = _m(
+                kind=_s(kind), at=_i(1), resource=_r(CAPTURE),
+                domain_revision=_i(2), content_digest=_s(DIGEST),
+                delivery=_r("rref://org.akashic.streams/deliv1"),
+                uri=_s("http://127.0.0.1:8080/posts/hello.html"),
+            )
+        return _m(trigger=["map", trigger], state=state, result=result, left=_m())
+
+    # Place 0: delivered asks for library.document.read; failed/indeterminate/run-now stop.
+    assert dstep(dinput()) == (0, _m(state=_m(place=_i(1)), call=_m(
+        operation=_i(1), input=_m(resource=_r(CAPTURE), domain_revision=_i(2)))))
+    assert dstep(dinput(kind="failed")) == (0, _done("Nothing to draft"))
+    assert dstep(dinput(kind="indeterminate")) == (0, _done("Nothing to draft"))
+    assert dstep(dinput(kind="run-now", change=False)) == (0, _done("Nothing to draft"))
+
+    # Place 1: read keeps title, content, exact version; asks for library.status.
+    md = "# Hello from Publishing\n\nWritten by the Agent and published from Pad.\n"
+    read_ok = _m(ok=["bool", True], value=_m(
+        collection=_r(INBOX), collection_domain_revision=_i(4), request_digest=_s(DIGEST),
+        resource=_r(CAPTURE), domain_revision=_i(2), title=_s("Hello from Publishing"),
+        media_type=_s("text/markdown"), content_bytes=_i(len(md)),
+        content_digest=_s(DIGEST), content=_s(md)))
+    kept = _m(place=_i(2), title=_s("Hello from Publishing"), content=_s(md),
+              resource=_r(CAPTURE), domain_revision=_i(2), content_digest=_s(DIGEST))
+    assert dstep(dinput(state=_m(place=_i(1)), result=read_ok)) == (
+        0, _m(state=kept, call=_m(operation=_i(2), input=NULL)))
+    assert dstep(dinput(state=_m(place=_i(1)), result=REFUSED)) == (
+        0, _done("Could not read the published draft"))
+
+    # Place 2: status triggers Bluesky create with stripped H1, destination, and lineage.
+    status_ok = _m(ok=["bool", True], value=_m(ready=["bool", True],
+                                               logical_generation=_i(11)))
+    lineage = ["list", [_m(resource=_r(CAPTURE), domain_revision=_i(2),
+                           content_digest=_s(DIGEST))]]
+    status, answer = dstep(dinput(state=kept, result=status_ok))
+    assert (status, answer) == (0, _m(
+        state=_m(place=_i(3), title=_s("Hello from Publishing")),
+        call=_m(operation=_i(3), input=_m(
+            expected_logical_generation=_i(11),
+            title=_s("Bluesky: Hello from Publishing"),
+            media_type=_s("text/plain"),
+            content=_s("Hello from Publishing\n\nWritten by the Agent and published from Pad."),
+            lineage=lineage,
+            destination=_s("org.akashic.streams/bluesky.post"),
+        ))))
+
+    # Overlong post is clipped cleanly to <= 300 graphemes with "..." suffix.
+    long_body = "word " * 80
+    long_kept = _m(place=_i(2), title=_s("Long post"), content=_s("# Long post\n\n" + long_body),
+                   resource=_r(CAPTURE), domain_revision=_i(2), content_digest=_s(DIGEST))
+    status, long_ans = dstep(dinput(state=long_kept, result=status_ok))
+    assert status == 0
+    long_text = long_ans[1]["call"][1]["input"][1]["content"][1]
+    assert long_text.startswith("Long post\n\nword ")
+    assert long_text.endswith("...")
+    assert len(long_text) <= 300
+
+    # Place 3: completion note for ok vs refused.
+    created = _m(ok=["bool", True], value=_m(resource=_r("rref://org.akashic.library/draft")))
+    s3 = _m(place=_i(3), title=_s("Hello from Publishing"))
+    assert dstep(dinput(state=s3, result=created)) == (
+        0, _done("Draft made for Hello from Publishing"))
+    assert dstep(dinput(state=s3, result=REFUSED)) == (
+        0, _done("Could not draft Hello from Publishing"))
 
 
 def test_the_tool_reads_code_ids_and_composes_their_modules():

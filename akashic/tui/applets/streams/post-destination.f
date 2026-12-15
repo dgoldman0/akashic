@@ -781,22 +781,27 @@ VARIABLE _SPF-U
         STREAMS-SPOOL-S-CORRUPT R> _SPD-STORE-FAIL EXIT
     THEN
     R@ _SPD-RECEIPT-READ ?DUP IF R> DROP EXIT THEN
-    \ Delivered with a receipt; else whether it arrived is not known.
-    R@ _SPR.ATTEMPT _SPD-STATE>D SPDEST-D-DELIVERED =
-    R@ _SPR.RECEIPT-U @ 0> AND IF
-        SPDEST-D-DELIVERED
-    ELSE
+    \ Delivered with a receipt, failed, or whether it arrived is not known.
+    R@ _SPR.ATTEMPT _SPD-STATE>D DUP SPDEST-D-FAILED = IF
         0 R@ _SPR.RECEIPT-U ! 0 R@ _SPR.CORRELATION-U !
-        SPDEST-D-UNCERTAIN
+    ELSE
+        SPDEST-D-DELIVERED = R@ _SPR.RECEIPT-U @ 0> AND IF
+            SPDEST-D-DELIVERED
+        ELSE
+            0 R@ _SPR.RECEIPT-U ! 0 R@ _SPR.CORRELATION-U !
+            SPDEST-D-UNCERTAIN
+        THEN
     THEN R@ _SPR.FIN-OUTCOME !
     R> DROP SPDEST-S-OK ;
 
 \ Tell the recorder of the finished attempt in the runtime's scratch,
-\ when it was delivered or whether it arrived is not known.
+\ when it reached a terminal outcome (delivered, uncertain or failed).
 : _SPD-HEARD  ( rt -- status )
     >R
     R@ _SPR.ATTEMPT _SPD-STATE>D
-    DUP SPDEST-D-DELIVERED = SWAP SPDEST-D-UNCERTAIN = OR 0= IF
+    DUP SPDEST-D-DELIVERED =
+    OVER SPDEST-D-UNCERTAIN = OR
+    SWAP SPDEST-D-FAILED = OR 0= IF
         R> DROP SPDEST-S-OK EXIT
     THEN
     R@ _SPD-FINISHED! ?DUP IF R> DROP EXIT THEN

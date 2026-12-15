@@ -85,6 +85,11 @@ SHIPPED_SCRIPTS: dict[str, ShippedScript] = {
             "scripts/devtools/capture-note.f",
             "SCRIPT-CAPTURE-NOTE-STEP",
         ),
+        ShippedScript(
+            "org.akashic.script.delivery-draft",
+            "scripts/delivery-draft.f",
+            "SCRIPT-DELIVERY-DRAFT-STEP",
+        ),
     )
 }
 

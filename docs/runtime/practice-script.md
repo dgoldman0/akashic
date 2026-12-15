@@ -12,8 +12,9 @@ its scripts, enrollment checks them and writes them into the policy, Desk's
 broker asks the person to approve each and compiles its authority, and the
 runner ([script-runner.md](script-runner.md)) follows its change feeds and
 runs it. A change feed is an owner's observation that follows the
-change-feed contract ([change-feed.md](../interop/change-feed.md)); no
-owner publishes one yet: the first, Library's, is a later part of item 5f.
+change-feed contract ([change-feed.md](../interop/change-feed.md)); Library
+publishes `library.collection.changes` and Streams publishes
+`streams.delivery.query`.
 
 `akashic/runtime/practice-script.f` is the registry through which a native
 script's code reaches the machine, and names the runner's component.
@@ -210,6 +211,7 @@ module the image holds, so the guest finds each code id registered
 | `org.akashic.script.devtools.done` | `scripts/devtools/done.f` | answers at its first step that the run is over, asking for no call: a script for checks of the mechanism |
 | `org.akashic.script.devtools.scripted` | `scripts/devtools/scripted.f` | asks, step by step, for the calls the change that started its run lists under `plan`, each an operation's place among its rows with its input, keeping its place as its state, and is done after the last with the change's note; an entry may make the step trap or answer outside the contract: a script for checks of the runner |
 | `org.akashic.script.devtools.capture-note` | `scripts/devtools/capture-note.f` | for a member added to the Library collection its trigger follows, reads it, asks for Library's status and creates a note titled as the member, "A note on" it, whose lineage names the exact version read, in the collection its create row is scoped to; a member titled "Here: ..." asks for its note in its own collection instead. Its rows, in order: the feed, `library.document.read`, `library.status` and `library.document.create`: a script for checks of the mechanism on Library |
+| `org.akashic.script.delivery-draft` | `scripts/delivery-draft.f` | for a finished `delivered` entry on the destination its trigger follows (`streams.delivery.query`), reads that exact published Library document revision, asks Library for its `logical_generation`, strips any leading Markdown `# ` H1, and creates a plain-text Bluesky-sized draft (`<= 300` graphemes, `<= 3000` bytes) in the bound `drafts` collection with destination `org.akashic.streams/bluesky.post` and exact-version lineage. Its rows, in order: `streams.delivery.query`, `library.document.read`, `library.status`, and `library.document.create` |
 
 Every script in the catalog passes Uroko's checker
 ([checker.md](../language/checker.md)) under the strict bar of release plan

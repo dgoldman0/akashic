@@ -72,8 +72,16 @@ FOCUS = {
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(5)}
 
 PUBLISHING_READY_MARKERS = (
+    *PUBLISHING_TASKS,
+    "Approve a Practice script",
+)
+PUBLISHING_TILE_MARKERS = (
     "Selection", "Untitled", "Details", "Tools", "LIBRARY", "Agent",
 )
+PUBLISHING_SCRIPT_APPROVE_TITLE = "Approve a Practice script"
+PUBLISHING_SCRIPT_LABEL = "Bluesky drafts for published posts"
+PUBLISHING_SCRIPT_READ_MORE = "Read it to the end to allow it"
+PUBLISHING_SCRIPT_ALLOW = "A allows it to run on its triggers"
 
 # Library opens on the Drafts collection seeded with the three sample drafts
 # (list rows clip titles to _LAPP-LIST-W - 7 = 21 cells in a 160-col split).
@@ -127,13 +135,17 @@ PUBLISHING_SITE_DESTINATION = "org.akashic.streams/site.publish"
 PUBLISHING_SITE_SLUG = "hello-from-publishing"
 PUBLISHING_TEMPLATE_FOOTER = "Served by Fantasy Engine."
 
-# Bluesky post created through Streams' New post (n) and typed in Pad.
-PUBLISHING_BSKY_TEXT = "Publishing on Fantasy Engine."
+# Bluesky announcement draft created automatically by the announce Practice
+# script (org.akashic.script.delivery-draft) after Website publishes the post:
+# leading Markdown "# " H1 is stripped and title + "\n\n" + body becomes the
+# plain-text Bluesky draft in Drafts.
+PUBLISHING_BSKY_TITLE = f"Bluesky: {PUBLISHING_SITE_TITLE}"
+PUBLISHING_BSKY_TEXT = f"{PUBLISHING_SITE_TITLE}\n\n{PUBLISHING_SITE_BODY}"
 
 PUBLISHING_DRAFT_WAITING = "Website - not published"
+PUBLISHING_BSKY_WAITING = "not posted"
 PUBLISHING_SITE_COUNTER = "Website"
 PUBLISHING_SITE_POSTED = "Website: posted"
-PUBLISHING_BSKY_EMPTY = "Bluesky 0/300"
 PUBLISHING_BSKY_COUNTER = f"Bluesky {len(PUBLISHING_BSKY_TEXT)}/300"
 PUBLISHING_BSKY_POSTED = f"{PUBLISHING_BSKY_COUNTER}: posted"
 PUBLISHING_REVIEW_TITLE = "Send to destination"
@@ -181,25 +193,30 @@ def _http_get(url: str, *, timeout: float = 15.0) -> tuple[int, str, bytes]:
 class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
     """Publishing's journey: Desk opens the five tiles (Pad, Streams,
     File Explorer, Library on Drafts, Agent) with the forwarded web
-    listener serving /site on 127.0.0.1:PORT.  The journey checks that
-    /about.html and /style.css answer over HTTP from the host, and that
-    Library's Drafts tile already holds the three seeded sample drafts.
-    Under Practice assist, the Agent proves it holds no publish/post tool,
-    reads /templates/post.html and /site/about.html, and writes a Markdown
-    website draft into Drafts after the person's review.  Streams' Drafts
-    lists the Website draft and opens it in Pad with the unbounded Website
-    profile; Post opens Desk's review naming the live listener URL, and
-    Send lazy-loads site-publish.f and writes the post page, index, Atom
-    feed and JSON Feed atomically.  The host fetches /, /posts/<slug>.html,
-    /feed.xml, /feed.json (all 200 and valid, carrying the custom template
-    footer and live host port) and confirms /site-posts.json is 404.
-    Finally, the person signs in to Bluesky over the recorded network,
-    starts a new Bluesky post from Streams, writes and sends it through
-    Desk's review, and confirms Streams' Drafts has no drafts waiting."""
+    listener serving /site on 127.0.0.1:PORT and the announce Practice
+    script waiting for approval.  The person reads and approves the script
+    ("Bluesky drafts for published posts"), checks that /about.html and
+    /style.css answer over HTTP from the host, and confirms Library's
+    Drafts tile holds the three seeded sample drafts.  Under Practice
+    assist, the Agent proves it holds no publish/post tool (and no
+    delivery feed), reads /templates/post.html and /site/about.html, and
+    writes a Markdown website draft into Drafts after the person's review.
+    Streams' Drafts lists the Website draft and opens it in Pad with the
+    unbounded Website profile; Post opens Desk's review naming the live
+    listener URL, and Send lazy-loads site-publish.f and writes the post
+    page, index, Atom feed and JSON Feed atomically.  The host fetches /,
+    /posts/<slug>.html, /feed.xml, /feed.json (all 200 and valid, carrying
+    the custom template footer and live host port) and confirms
+    /site-posts.json is 404.  Streams' finished delivery wakes the
+    announce script over streams.delivery.query, which writes a plain-text
+    Bluesky announcement draft into Drafts.  Finally, the person signs in
+    to Bluesky over the recorded network, finds announce's draft in
+    Streams' Drafts, opens it in Pad, sends it through Desk's review, and
+    confirms Streams' Drafts has no drafts waiting."""
 
     requires_menu_bar = False
     (
-        READY,
+        READY, SCRIPT_APPROVE, SCRIPT_APPROVED,
         AGENT, ACCESS_OPEN, ACCESS_SECOND, ACCESS_THIRD, ACCESS_CHOSEN,
         ACCESS_CHECK, ACCESS_CHECKED,
         TOOLS_PROMPT, TOOLS_TYPED, TOOLS_LISTED,
@@ -210,16 +227,17 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
         STREAMS_DRAFTS, DRAFT_LISTED, DRAFT_SELECTED, DRAFT_OPENED,
         PAD_PUBLISH, SITE_REVIEW, SITE_SEND, SITE_PUBLISHED,
         SIGN_IN,
-    ) = range(33)
+    ) = range(35)
     # The sign-in's steps occupy SIGN_IN .. SIGN_IN + SIGN_IN_STEPS - 1;
     # SIGNED_IN starts right after AccountSignInSteps completes.
     (
         SIGNED_IN, SHEET_SHUT,
-        BSKY_NEW_FOCUS, BSKY_NEW_OPENED, BSKY_PAD_FOCUS, BSKY_TYPED,
+        BSKY_DRAFTS_FOCUS, BSKY_DRAFT_LISTED, BSKY_DRAFT_SELECTED,
+        BSKY_DRAFT_OPENED, BSKY_PAD_FOCUS,
         BSKY_REVIEW, BSKY_SEND, BSKY_POSTED,
         DRAFTS_AGAIN, DRAFTS_READ, DRAFTS_EMPTY,
     ) = range(SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS,
-              SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS + 12)
+              SIGN_IN + AccountSignInSteps.SIGN_IN_STEPS + 13)
     final_stage = DRAFTS_EMPTY
     final_cell_markers = (FOCUS[STREAMS_TILE], PUBLISHING_NO_DRAFTS)
 
@@ -231,6 +249,7 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
         self._seen: str | None = None
         self._pre_http_checked = False
         self._post_http_checked = False
+        self._announce_refreshes = 0
         self.evidence = {}
 
     def _site_action(self) -> str:
@@ -241,7 +260,7 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
     def _tile(self) -> int | None:
         if self.stage == self.AGENT:
             return AGENT_TILE
-        if self.stage in (self.STREAMS_DRAFTS, self.BSKY_NEW_FOCUS, self.DRAFTS_AGAIN):
+        if self.stage in (self.STREAMS_DRAFTS, self.BSKY_DRAFTS_FOCUS, self.DRAFTS_AGAIN):
             return STREAMS_TILE
         if self.stage in (self.PAD_PUBLISH, self.BSKY_PAD_FOCUS):
             return PAD_TILE
@@ -524,7 +543,30 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
         tile = self._tile()
         if tile is not None and not self._focused(projection, tile):
             return self._wait(f"{FOCUS[tile]} focused")
-        if self.stage == self.READY:
+        if self.stage in (self.READY, self.SCRIPT_APPROVE):
+            sheet = _overlay(projection, PUBLISHING_SCRIPT_APPROVE_TITLE)
+            if sheet is None:
+                return self._wait(f"Desk's {PUBLISHING_SCRIPT_APPROVE_TITLE!r} screen")
+            text = _overlay_text(projection, sheet)
+            if PUBLISHING_SCRIPT_LABEL not in text:
+                return self._wait(
+                    f"script label {PUBLISHING_SCRIPT_LABEL!r} in approval; sees {text[-160:]!r}"
+                )
+            self.evidence["script_approval"] = text
+            if PUBLISHING_SCRIPT_READ_MORE in text:
+                return self._step("script-approval-paged", "send_key", "pagedown",
+                                  self.SCRIPT_APPROVE, offer, generation, sender)
+            if PUBLISHING_SCRIPT_ALLOW not in text:
+                return self._wait(f"approval ready ({PUBLISHING_SCRIPT_ALLOW!r})")
+            return self._step("script-approved", "send_key", "a",
+                              self.SCRIPT_APPROVED, offer, generation, sender)
+        if self.stage == self.SCRIPT_APPROVED:
+            if _overlay(projection, PUBLISHING_SCRIPT_APPROVE_TITLE) is not None:
+                return self._wait("the script approval overlay closed")
+            missing_markers = [m for m in PUBLISHING_TILE_MARKERS
+                               if m not in projection.text]
+            if missing_markers:
+                return self._wait(f"Publishing's tile markers {missing_markers!r}")
             labels = _task_labels(projection)
             missing = [task for task in PUBLISHING_TASKS
                        if not any(label.startswith(task) for label in labels)]
@@ -768,23 +810,57 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
             if _overlay(projection, ACCOUNT_TITLE) is not None:
                 return self._wait("the account's sheet closed")
             return self._focus(STREAMS_TILE, "account-sheet-closed",
-                               self.BSKY_NEW_FOCUS, offer, generation, sender)
-        if self.stage == self.BSKY_NEW_FOCUS:
-            return self._step("streams-new-bluesky-post", "send_key", "n",
-                              self.BSKY_NEW_OPENED, offer, generation, sender)
-        if self.stage == self.BSKY_NEW_OPENED:
-            if not _status_shows(projection, PUBLISHING_BSKY_EMPTY,
-                                 _desktop_tile_bounds(projection, PAD_TILE)):
-                return self._wait(f"new Bluesky draft in Pad ({PUBLISHING_BSKY_EMPTY!r})")
-            return self._focus(PAD_TILE, "pad-bluesky-draft-opened",
+                               self.BSKY_DRAFTS_FOCUS, offer, generation, sender)
+        if self.stage == self.BSKY_DRAFTS_FOCUS:
+            return self._step("streams-drafts-refresh-for-announce", "send_key", "r",
+                              self.BSKY_DRAFT_LISTED, offer, generation, sender)
+        if self.stage in (self.BSKY_DRAFT_LISTED, self.BSKY_DRAFT_SELECTED):
+            drafts = self._drafts(projection)
+            items = [] if drafts is None else list(drafts.content.items)
+            mine = [item for item in items if item.fields[0].text == PUBLISHING_BSKY_TITLE]
+            if len(mine) != 1:
+                if (
+                    self.stage == self.BSKY_DRAFT_LISTED
+                    and self._announce_refreshes < 10
+                    and _desktop_tile_contains(projection, PUBLISHING_NO_DRAFTS, STREAMS_TILE)
+                ):
+                    self._announce_refreshes += 1
+                    return self._step(
+                        f"streams-drafts-refresh-retry-{self._announce_refreshes}",
+                        "send_key", "r", self.BSKY_DRAFT_LISTED, offer, generation, sender,
+                    )
+                shown = [tuple(field.text for field in item.fields) for item in items]
+                return self._wait(
+                    f"announce's Bluesky draft {PUBLISHING_BSKY_TITLE!r} in Streams' Drafts; "
+                    f"they show {shown!r}"
+                )
+            fields = tuple(field.text for field in mine[0].fields)
+            if fields[1:2] != (PUBLISHING_BSKY_WAITING,):
+                raise PhysicalDesktopAcceptanceError(f"announce draft card reads {fields!r}")
+            self.evidence["announce_draft_card"] = list(fields)
+            if self.stage == self.BSKY_DRAFT_LISTED:
+                return self._step("streams-announce-draft-listed", "item_select",
+                                  drafts.value(mine[0].item_key), self.BSKY_DRAFT_SELECTED,
+                                  offer, generation, sender)
+            selected = drafts.selected
+            if selected is None or selected.item_key != mine[0].item_key:
+                return self._wait("announce's Bluesky draft selected in Streams' Drafts")
+            return self._step("streams-announce-draft-selected", "item_open",
+                              drafts.value(mine[0].item_key), self.BSKY_DRAFT_OPENED,
+                              offer, generation, sender)
+        if self.stage == self.BSKY_DRAFT_OPENED:
+            if not (
+                _desktop_tile_contains(projection, PUBLISHING_SITE_TITLE, PAD_TILE)
+                and _desktop_tile_contains(projection, PUBLISHING_SITE_BODY, PAD_TILE)
+                and _status_shows(projection, PUBLISHING_BSKY_COUNTER,
+                                  _desktop_tile_bounds(projection, PAD_TILE))
+            ):
+                return self._wait(
+                    f"announce's Bluesky draft in Pad with status {PUBLISHING_BSKY_COUNTER!r}"
+                )
+            return self._focus(PAD_TILE, "pad-announce-draft-opened",
                                self.BSKY_PAD_FOCUS, offer, generation, sender)
         if self.stage == self.BSKY_PAD_FOCUS:
-            return self._step("pad-bluesky-typed", "send_text", PUBLISHING_BSKY_TEXT,
-                              self.BSKY_TYPED, offer, generation, sender)
-        if self.stage == self.BSKY_TYPED:
-            if not _status_shows(projection, PUBLISHING_BSKY_COUNTER,
-                                 _desktop_tile_bounds(projection, PAD_TILE)):
-                return self._wait(f"Pad counter saying {PUBLISHING_BSKY_COUNTER!r}")
             return self._step("pad-bluesky-post", "send_key", "ctrl+shift+p",
                               self.BSKY_REVIEW, offer, generation, sender)
         if self.stage in (self.BSKY_REVIEW, self.BSKY_SEND):
@@ -799,7 +875,11 @@ class PublishingJourney(AccountSignInSteps, FrameBoundJourney):
                     f"Desk's review of Bluesky post shows {rows!r}"
                 )
             action, text = rows[0][0], " ".join(rows[0][1:])
-            if action != PUBLISHING_BSKY_ACTION or PUBLISHING_BSKY_TEXT not in text:
+            if (
+                action != PUBLISHING_BSKY_ACTION
+                or PUBLISHING_SITE_TITLE not in text
+                or PUBLISHING_SITE_BODY not in text
+            ):
                 raise PhysicalDesktopAcceptanceError(
                     f"Desk's Bluesky review says {action!r} and {text!r}"
                 )

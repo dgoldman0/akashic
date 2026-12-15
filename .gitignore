@@ -99,6 +99,7 @@ local_testing/*
 !local_testing/test_streams_burrow_manager.py
 !local_testing/test_streams_burrow_caps.py
 !local_testing/test_streams_burrow_lifecycle.py
+!local_testing/test_streams_delivery_query.py
 !local_testing/desk-library-burrow.f
 !local_testing/test_desk_library_burrow.py
 !local_testing/streams-library-rabbit-provider.f

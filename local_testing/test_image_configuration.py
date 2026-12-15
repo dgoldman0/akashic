@@ -719,7 +719,8 @@ def test_a_practices_scripts_come_from_the_tools_catalog(tmp_path):
     _refused(tmp_path, MINIMAL + SCRIPT_PRACTICE.replace(
         "org.akashic.script.devtools.done", "org.example.script"),
         r"practice.script\[0\].code names no script the image tool ships: "
-        r"'org.example.script' \(the scripts are org.akashic.script.devtools.capture-note, "
+        r"'org.example.script' \(the scripts are org.akashic.script.delivery-draft, "
+        r"org.akashic.script.devtools.capture-note, "
         r"org.akashic.script.devtools.done, org.akashic.script.devtools.scripted\)")
 
 

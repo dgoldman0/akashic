@@ -68,6 +68,12 @@ membership: a member added or removed, with the member's exact version and
 the collection's revision with the change, numbered from 1, so its cursor
 is a whole number ([library.md](../tui/applets/library/library.md#public-capability-surface)).
 
+Streams' `streams.delivery.query` follows one bound destination's finished
+deliveries (`delivered`, `failed`, or `indeterminate`), backed by a durable
+per-connector delivery log (`delivery-log.f`) in Streams' home place so
+watching it does not trigger first-use loading of either destination module
+([streams.md](../tui/applets/streams/streams.md#capabilities)).
+
 ## The words
 
 An owner builds its operation's schemas from the contract's fields, so the
@@ -111,3 +117,8 @@ answers a change that names no resource.
 against the contract and its own schema, a page, a probe, the requests it
 refuses, a held request completed by the next change, cancelled by its
 asker and closed with its holder, removals, and its largest result.
+`test_streams_delivery_query.py` checks Streams' delivery log and
+`streams.delivery.query` feed: per-connector sequences, dedup, retention
+eviction and gap signaling, reopen persistence, tamper rejection, lazy-load
+invariance, held waits waking on publish, cancellation, and worst-case
+encoded answer size against `CAP.MAX-RESULT`.

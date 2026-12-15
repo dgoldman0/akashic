@@ -13684,7 +13684,10 @@ PROFILES["desktop-apt1-everyday"] = replace(
 # command with a live forwarded web listener.
 PROFILES["desktop-apt1-publishing"] = replace(
     PROFILES["desktop-apt1"],
-    ready_markers=("Selection", "Untitled", "Details", "Tools", "LIBRARY", "Agent"),
+    ready_markers=(
+        "[1:Akashic Pa", "[2:Streams", "[3:File Explo", "[4:Library", "[5:Agent",
+        "Approve a Practice script",
+    ),
     stable_markers=("Selection", "UTF-8", "Details", "Tools", "LIBRARY", "Agent"),
 )
 
@@ -14521,6 +14524,7 @@ CREATE _stc-ev 3 CELLS ALLOT
         CAP-E-EXTERNAL CAP-E-PERSIST OR = _stc-assert
     STREAMS-CAP-DESTINATION-SEND CAP.PREVIEW-XT @ 0<> _stc-assert
     STREAMS-CAP-DELIVERY-READ CAP.EFFECTS @ CAP-E-OBSERVE = _stc-assert
+    STREAMS-CAP-DELIVERY-QUERY CAP.EFFECTS @ CAP-E-OBSERVE = _stc-assert
     STREAMS-COMP-DESC CINST-NEW DUP 0= _stc-assert DROP _stc-inst !
     _stc-inst @ _STM-ACTIVATE
     CBR-NEW DUP 0= _stc-assert DROP _stc-req !

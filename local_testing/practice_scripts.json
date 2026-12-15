@@ -16,5 +16,11 @@
     "versions": {
       "1": "71ec1b26e23f127ca72be0bfb3a8e596e82e5c4a1438441539a0f59add0ab626"
     }
+  },
+  "org.akashic.script.delivery-draft": {
+    "module": "scripts/delivery-draft.f",
+    "versions": {
+      "1": "a5570aeeab64fb23b9805af0445b718a45185b7e8ecd5602b4d34a130dc2224a"
+    }
   }
 }

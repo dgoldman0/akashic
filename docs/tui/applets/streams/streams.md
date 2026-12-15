@@ -202,11 +202,17 @@ structure.
 | `streams.feed.refresh` | actor string | `{actor, accepted, request_generation, state}` | External |
 | `streams.destination.send` | `{destination, resource, domain_revision, content_digest, content}` | `{delivery}`, the post's identity locator | External + Persist |
 | `streams.delivery.read` | a delivery's identity locator | `{state, reason?, unresolved?}` | Observe |
+| `streams.delivery.query` | `{connector, after, limit, wait}` (`change-feed.v1`) | `{changes, next, end, gap}` (up to 16 finished deliveries: `delivered`, `failed`, or `indeterminate`) | Observe |
 
 Streams' owner declares two intents: `resource.send`, answered by
 `streams.destination.send`, and `delivery.read`, answered by
-`streams.delivery.read` ([Posting](#posting)). A build that composes Rabbit
-Burrows adds the four `streams.burrow.*` capabilities.
+`streams.delivery.read` ([Posting](#posting)). `streams.delivery.query`
+follows the [change-feed contract](../../../interop/change-feed.md) over a
+durable per-connector delivery log (`delivery-log.f`, `/delivery-log.bin` in
+Streams' home place, retaining the latest 32 finished deliveries per
+connector with atomic replacement and CRC32C envelope) and never loads
+`post-destination.f` or `site-publish.f` on watch or poll. A build that
+composes Rabbit Burrows adds the four `streams.burrow.*` capabilities.
 
 ### Connectors and events
 
