@@ -90,6 +90,7 @@ REQUIRE ../../interop/delegated-call.f
 REQUIRE ../../interop/service-endpoint.f
 REQUIRE ../../interop/scheduled-dispatch.f
 REQUIRE ../../interop/capability-facet.f
+REQUIRE ../../interop/change-feed.f
 REQUIRE ../../interop/schema.f
 REQUIRE ../../interop/codecs/json-value.f
 REQUIRE ../../utils/fs/places.f
@@ -855,11 +856,14 @@ VARIABLE _PSRQ-R
 \ =====================================================================
 \  A watch holds one request of its trigger's change feed open, under the
 \  watch authority Desk's broker compiles for that trigger while its
-\  script's permission stands.  The feed takes { after, limit, wait } and
-\  the operands its scope fills; it answers { changes, next, end, gap },
-\  each change a map with its kind and its cursor, at.  A trigger
-\  without its first place asks first where the feed ends (limit 0, no
-\  wait), and starts there: from now.
+\  script's permission stands.  A feed follows the change-feed contract
+\  (interop/change-feed.f): it takes { after, limit, wait } and the
+\  operands its scope fills, and answers { changes, next, end, gap },
+\  each change a map with its kind, its cursor at, the resource it
+\  concerns and that resource's revision.  Every answer is checked
+\  against the contract before the runner reads it.  A trigger without
+\  its first place asks first where the feed ends (limit 0, no wait),
+\  and starts there: from now.
 
 : _PSRN-WSCRIPT  ( w runner -- s ) SWAP _PSRW.SCRIPT @ SWAP _PSRN-SNTH ;
 
@@ -886,18 +890,31 @@ VARIABLE _PSRQ-R
     _PSRN-STORED ?DUP 0= IF 0 EXIT THEN
     PSST-S.FLAGS @ PSST-SF-DISABLED AND 0= ;
 
-\ Says that watch W cannot be sent, once, until it is sent again:
-\ "Binding <label> cannot be used, so script <label> does not run."
+\ Adds to the notice the label of watch W's binding, or of its script.
+: _PSRN-WBINDING+  ( w runner -- )
+    OVER _PSRW.ROW @ OVER _PSRN-PTRIGGER PPOL-TRIGGER.BINDING OVER _PSRN-PSTR
+    2 PICK _PSRN-BINDING$ 2 PICK _PSRN-NOTE+ 2DROP ;
+: _PSRN-WLABEL+  ( w runner -- )
+    2DUP _PSRN-WSCRIPT _PSRS.INDEX @ OVER _PSRN-LABEL$ 2 PICK _PSRN-NOTE+ 2DROP ;
+
+\ Says that watch W cannot be sent, once, until it is sent again.  For a
+\ binding that cannot be used: "Binding <label> cannot be used, so script
+\ <label> does not run."  For any other reason, such as an answer
+\ outside the change-feed contract: "Script <label> stopped following
+\ <label>; see its scripts screen", where its trigger's row says why.
 : _PSRN-BLOCKED-SAY  ( w runner -- )
     OVER _PSRW.FLAGS @ _PSRW-F-NOTICED AND IF 2DROP EXIT THEN
     OVER _PSRW.FLAGS DUP @ _PSRW-F-NOTICED OR SWAP !
     DUP _PSRN-NOTE0
-    S" Binding " 2 PICK _PSRN-NOTE+
-    OVER _PSRW.ROW @ OVER _PSRN-PTRIGGER PPOL-TRIGGER.BINDING OVER _PSRN-PSTR
-        2 PICK _PSRN-BINDING$ 2 PICK _PSRN-NOTE+
-    S"  cannot be used, so script " 2 PICK _PSRN-NOTE+
-    2DUP _PSRN-WSCRIPT _PSRS.INDEX @ OVER _PSRN-LABEL$ 2 PICK _PSRN-NOTE+
-    S"  does not run." 2 PICK _PSRN-NOTE+
+    OVER _PSRW.WHY @ SACT-R-BINDING = IF
+        S" Binding " 2 PICK _PSRN-NOTE+ 2DUP _PSRN-WBINDING+
+        S"  cannot be used, so script " 2 PICK _PSRN-NOTE+ 2DUP _PSRN-WLABEL+
+        S"  does not run." 2 PICK _PSRN-NOTE+
+    ELSE
+        S" Script " 2 PICK _PSRN-NOTE+ 2DUP _PSRN-WLABEL+
+        S"  stopped following " 2 PICK _PSRN-NOTE+ 2DUP _PSRN-WBINDING+
+        S" ; see its scripts screen" 2 PICK _PSRN-NOTE+
+    THEN
     NIP _PSRN-WARNING SWAP _PSRN-SAY ;
 
 \ Frees what watch W holds: its call and its run record, whose child
@@ -934,14 +951,14 @@ VARIABLE _PSWA-P
     _PSWA-R ! _PSWA-W ! _PSWA-P !
     _PSRN-WARGS CV-FREE
     3 _PSRN-WARGS CV-MAP! IF 0 EXIT THEN
-    S" after" 0 _PSRN-WARGS CV-MAP-SLOT! IF DROP 0 EXIT THEN
+    CFEED-AFTER$ 0 _PSRN-WARGS CV-MAP-SLOT! IF DROP 0 EXIT THEN
     _PSWA-P @ IF
         DROP
     ELSE
         _PSWA-W @ _PSWA-R @ _PSRN-WTRIGGER ?DUP 0= IF DROP 0 EXIT THEN
         PSST-T.CURSOR BSLOT$ ROT IVJSON-TYPED-DECODE IF 0 EXIT THEN
     THEN
-    S" limit" 1 _PSRN-WARGS CV-MAP-SLOT! IF DROP 0 EXIT THEN
+    CFEED-LIMIT$ 1 _PSRN-WARGS CV-MAP-SLOT! IF DROP 0 EXIT THEN
     _PSWA-P @ IF
         0
     ELSE
@@ -949,7 +966,7 @@ VARIABLE _PSWA-P
         SWAP _PSWA-R @ _PSRN-WAITING - 1 MAX
     THEN
     SWAP CV-INT!
-    S" wait" 2 _PSRN-WARGS CV-MAP-SLOT! IF DROP 0 EXIT THEN
+    CFEED-WAIT$ 2 _PSRN-WARGS CV-MAP-SLOT! IF DROP 0 EXIT THEN
     _PSWA-P @ 0= SWAP CV-BOOL!
     -1 ;
 
@@ -1072,7 +1089,7 @@ VARIABLE _PSFT-C
 \ tag, the trigger's key and the typed form of the change's cursor.
 \ False when the change has no cursor that can be written.
 : _PSRN-CHANGE-ID  ( c -- ok? )
-    S" at" ROT _PSRN-FIELD ?DUP 0= IF 0 EXIT THEN
+    CFEED-AT$ ROT _PSRN-FIELD ?DUP 0= IF 0 EXIT THEN
     _PSFT-R @ _PSRN.TEXT _PSRN-ENCODE IF 2DROP 0 EXIT THEN
     SHA3-256-BEGIN _PSRN-TAG-CHANGE$ SHA3-256-ADD
     _PSFT-W @ _PSRW.KEY 32 SHA3-256-ADD _PSRN-ADD$
@@ -1085,7 +1102,7 @@ VARIABLE _PSFT-C
     _PSFT-C !
     _PSRN-TRIG CV-FREE 4 _PSRN-TRIG CV-MAP! IF 0 EXIT THEN
     S" kind" 0 _PSRN-TRIG CV-MAP-SLOT! IF DROP 0 EXIT THEN
-    >R S" kind" _PSFT-C @ _PSRN-FIELD _PSRN-TEXT@ R> _PSRN-STRING! 0= IF 0 EXIT THEN
+    >R CFEED-KIND$ _PSFT-C @ _PSRN-FIELD _PSRN-TEXT@ R> _PSRN-STRING! 0= IF 0 EXIT THEN
     S" binding" 1 _PSRN-TRIG CV-MAP-SLOT! IF DROP 0 EXIT THEN
     >R _PSFT-W @ _PSRW.ROW @ _PSFT-R @ _PSRN-PTRIGGER PPOL-TRIGGER.BINDING
         _PSFT-R @ _PSRN-PSTR R> _PSRN-STRING! 0= IF 0 EXIT THEN
@@ -1101,7 +1118,7 @@ VARIABLE _PSFT-C
 \ the trigger names its kind and no run of that change is recorded yet.
 \ False when the store could not record it.
 : _PSRN-OCCURRENCE  ( c -- ok? )
-    DUP S" kind" ROT _PSRN-FIELD _PSRN-TEXT@ DUP 0= IF 2DROP DROP -1 EXIT THEN
+    DUP CFEED-KIND$ ROT _PSRN-FIELD _PSRN-TEXT@ DUP 0= IF 2DROP DROP -1 EXIT THEN
     _PSFT-W @ _PSRW.ROW @ _PSFT-R @ _PSRN-KIND? 0= IF DROP -1 EXIT THEN
     DUP _PSRN-CHANGE-ID 0= IF DROP -1 EXIT THEN
     _PSFT-W @ _PSFT-R @ _PSRN-WSCRIPT _PSRS.RID _PSRN-ID _PSFT-R @ PSRN-STORE
@@ -1131,27 +1148,29 @@ VARIABLE _PSFT-C
     S" : changes were missed; see its scripts screen" 2 PICK _PSRN-NOTE+
     NIP _PSRN-WARNING SWAP _PSRN-SAY ;
 
-\ Takes the answer of watch W's feed: a probe's end becomes the trigger's
-\ first cursor; a wait's changes become waiting runs, in order, and the
-\ cursor moves on once they are recorded.  The watch then waits again,
-\ or, when its script's backlog is full, closes until it has room; when
-\ more changes than the backlog wait, the trigger holds for the person.
+\ Takes the answer of watch W's feed, once it follows the change-feed
+\ contract for the limit its request asked; an answer outside it blocks
+\ the watch.  A probe's end becomes the trigger's first cursor; a wait's
+\ changes become waiting runs, in order, and the cursor moves on once
+\ they are recorded.  The watch then waits again, or, when its script's
+\ backlog is full, closes until it has room; when more changes than the
+\ backlog wait, the trigger holds for the person.
 : _PSRN-FEED-TAKE  ( w runner -- )
     _PSFT-R ! _PSFT-W !
     _PSFT-W @ _PSRW.CALL DCALL.REQUEST @ CBR.RESULT _PSFT-C !
     _PSFT-W @ _PSFT-R @ _PSRN-WTRIGGER ?DUP 0= IF EXIT THEN   ( t )
+    _PSFT-C @ _PSFT-W @ _PSRW.CALL DCALL.REQUEST @ CBR.ARGS CFEED-REQUEST DROP NIP
+    CFEED-CHECK IF
+        DROP PSRN-R-FEED _PSFT-W @ _PSFT-R @ _PSRN-WATCH-BLOCK EXIT
+    THEN
     _PSFT-W @ _PSRW.FLAGS @ _PSRW-F-PROBE AND IF
-        S" end" _PSFT-C @ _PSRN-FIELD OVER PSST-T.CURSOR _PSRN-SLOT!
-        S" end" _PSFT-C @ _PSRN-FIELD 2 PICK PSST-T.END _PSRN-SLOT! AND 0= IF
+        CFEED-END$ _PSFT-C @ _PSRN-FIELD OVER PSST-T.CURSOR _PSRN-SLOT!
+        CFEED-END$ _PSFT-C @ _PSRN-FIELD 2 PICK PSST-T.END _PSRN-SLOT! AND 0= IF
             DROP PSRN-R-FEED _PSFT-W @ _PSFT-R @ _PSRN-WATCH-BLOCK EXIT
         THEN
         DUP PSST-T.FLAGS DUP @ PSST-TF-PLACED OR SWAP !
     ELSE
-        S" changes" _PSFT-C @ _PSRN-FIELD DUP 0= IF DROP 0 ELSE CV-TYPE@ CV-T-LIST = THEN
-        S" next" _PSFT-C @ _PSRN-FIELD 0<> AND S" end" _PSFT-C @ _PSRN-FIELD 0<> AND 0= IF
-            DROP PSRN-R-FEED _PSFT-W @ _PSFT-R @ _PSRN-WATCH-BLOCK EXIT
-        THEN
-        S" changes" _PSFT-C @ _PSRN-FIELD DUP CV-LEN@ 0 ?DO
+        CFEED-CHANGES$ _PSFT-C @ _PSRN-FIELD DUP CV-LEN@ 0 ?DO
             I OVER CV-LIST-NTH _PSRN-OCCURRENCE 0= IF
                 2DROP PSRN-R-STORE _PSFT-W @ _PSFT-R @ _PSRN-WATCH-BLOCK
                 UNLOOP EXIT
@@ -1159,15 +1178,11 @@ VARIABLE _PSFT-C
         LOOP
         DROP
         _PSFT-W @ _PSRW.CALL DCALL.REQUEST @ CBR.RESULT _PSFT-C !
-        S" next" _PSFT-C @ _PSRN-FIELD OVER PSST-T.CURSOR _PSRN-SLOT!
-        S" end" _PSFT-C @ _PSRN-FIELD 2 PICK PSST-T.END _PSRN-SLOT! AND 0= IF
+        CFEED-NEXT$ _PSFT-C @ _PSRN-FIELD OVER PSST-T.CURSOR _PSRN-SLOT!
+        CFEED-END$ _PSFT-C @ _PSRN-FIELD 2 PICK PSST-T.END _PSRN-SLOT! AND 0= IF
             DROP PSRN-R-FEED _PSFT-W @ _PSFT-R @ _PSRN-WATCH-BLOCK EXIT
         THEN
-        S" gap" _PSFT-C @ _PSRN-FIELD ?DUP IF
-            DUP CV-TYPE@ CV-T-BOOL = IF CV-DATA@ ELSE DROP 0 THEN
-        ELSE
-            0
-        THEN
+        CFEED-GAP$ _PSFT-C @ _PSRN-FIELD CV-DATA@
         IF
             DUP PSST-T.FLAGS DUP @ PSST-TF-GAP OR SWAP !
             _PSFT-W @ _PSFT-R @ _PSRN-GAP-SAY

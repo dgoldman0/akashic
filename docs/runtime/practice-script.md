@@ -11,8 +11,9 @@ The Practice holds no run, cursor, queue or result. A Practice declares
 its scripts, enrollment checks them and writes them into the policy, Desk's
 broker asks the person to approve each and compiles its authority, and the
 runner ([script-runner.md](script-runner.md)) follows its change feeds and
-runs it. No owner publishes a change feed yet: the first, Library's, is a
-later part of item 5f.
+runs it. A change feed is an owner's observation that follows the
+change-feed contract ([change-feed.md](../interop/change-feed.md)); no
+owner publishes one yet: the first, Library's, is a later part of item 5f.
 
 `akashic/runtime/practice-script.f` is the registry through which a native
 script's code reaches the machine, and names the runner's component.

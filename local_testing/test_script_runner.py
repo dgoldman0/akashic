@@ -6,11 +6,13 @@ the view of its scripts, binds Daybook's document as inbox (realized at
 enrollment) and the folders notes and away, and declares one script,
 scripted, the development script that asks for the calls the change
 starting its run lists.  A test owner, an entry lens, answers three
-operations: test.feed.changes, a change feed over inbox that holds a
-request open until a change commits; test.feed.note, a change narrowed to
-notes, which counts the notes it makes and answers a repeated invocation
-as a replay with no effect; and test.feed.count, which it holds while
-asked to, as an owner holds an observation it answers later.
+operations: test.feed.changes, a change feed over inbox that follows the
+change-feed contract (interop/change-feed.f), with schemas built from the
+contract's fields, and holds a request open until a change commits;
+test.feed.note, a change narrowed to notes, which counts the notes it
+makes and answers a repeated invocation as a replay with no effect; and
+test.feed.count, which it holds while asked to, as an owner holds an
+observation it answers later.
 
 As Desk runs, the runner asks for the script's approval, which the person
 refuses and then grants when the runner asks again.  Its trigger's watch
@@ -24,8 +26,11 @@ which the owner answers as a replay; Run now runs by hand; a change made
 while the script is disabled runs once it is enabled; more changes than
 the backlog hold the trigger until the person skips to now; revoking
 the permission closes the watch, and the scripts screen, opened through
-Desk, asks for the approval again; and a run whose call its owner holds
-stops when the person asks.  The scripts screen's view shows each script,
+Desk, asks for the approval again; a run whose call its owner holds
+stops when the person asks; and an answer outside the change-feed
+contract, from an owner that states no answer schema, blocks the watch
+with no run recorded, and the notice says the script stopped following
+the inbox.  The scripts screen's view shows each script,
 trigger and run in its own words with the actions each offers, and opens
 a run to its calls; Desk's status field reads [Practice: script] while the
 script waits for approval.  Desk's teardown returns the stack, heap and
@@ -175,8 +180,10 @@ VARIABLE _rt-xwalk
 \  The test owner, test.scripts.owner, an entry lens
 \ ---------------------------------------------------------------------
 
-\ Its changes, a map each: { kind, at, plan, note }; at is the change's
-\ place, from 1.
+\ Its changes, a map each, as the change-feed contract has a change:
+\ { kind, at, resource, domain_revision, plan, note }; at is the change's
+\ place, from 1, which is also the revision of the inbox the change
+\ concerns, and each answer names the inbox its request follows.
 24 CONSTANT _to-max
 CREATE _to-chg _to-max CV-SIZE * ALLOT  _to-chg _to-max CV-SIZE * 0 FILL
 VARIABLE _to-n
@@ -189,38 +196,39 @@ VARIABLE _to-held  VARIABLE _to-held-after  VARIABLE _to-held-limit
 VARIABLE _to-inst
 VARIABLE _to-hold-count  VARIABLE _to-count-held
 
-\ The feed's answer to a request after AFTER for at most LIMIT changes,
-\ into its result: { changes, next, end, gap }.
+\ The feed's answer to request RQ after AFTER for at most LIMIT changes,
+\ into its result: { changes, next, end, gap }, each change naming the
+\ inbox the request follows as the resource it concerns.
+\ With _to-bad set, its changes name no resource, outside the contract.
+VARIABLE _to-rq
+VARIABLE _to-bad
 : _to-answer  ( after limit request -- )
-    >R
+    _to-rq !
     _to-n @ 2 PICK - 0 MAX MIN                       ( after k )
-    R@ CBR.RESULT CV-FREE 4 R@ CBR.RESULT CV-MAP! DROP
-    S" changes" 0 R@ CBR.RESULT CV-MAP-SLOT! DROP    ( after k list )
+    _to-rq @ CBR.RESULT CV-FREE 4 _to-rq @ CBR.RESULT CV-MAP! DROP
+    CFEED-CHANGES$ 0 _to-rq @ CBR.RESULT CV-MAP-SLOT! DROP    ( after k list )
     OVER OVER CV-LIST! DROP
     OVER 0 ?DO
-        2 PICK I + _to-chg@ I 2 PICK CV-LIST-NTH CV-COPY DROP
+        2 PICK I + _to-chg@ I 2 PICK CV-LIST-NTH TUCK CV-COPY DROP   ( after k list c )
+        _to-bad @ IF
+            DROP
+        ELSE
+            S" source" _to-rq @ CBR.ARGS CV-MAP-FIND SWAP
+            XVER-RESOURCE$ ROT CV-MAP-FIND CV-COPY DROP
+        THEN
     LOOP
     DROP                                             ( after k )
-    S" next" 1 R@ CBR.RESULT CV-MAP-SLOT! DROP >R + R> CV-INT!
-    S" end" 2 R@ CBR.RESULT CV-MAP-SLOT! DROP _to-n @ SWAP CV-INT!
-    S" gap" 3 R> CBR.RESULT CV-MAP-SLOT! DROP 0 SWAP CV-BOOL! ;
-
-\ The integer at key A U of ARGS, or N.
-: _to-int  ( a u args n -- i )
-    >R CV-MAP-FIND ?DUP IF
-        DUP CV-TYPE@ CV-T-INT = IF CV-DATA@ R> DROP EXIT THEN DROP
-    THEN
-    R> ;
-: _to-flag  ( a u args -- flag )
-    CV-MAP-FIND ?DUP IF DUP CV-TYPE@ CV-T-BOOL = IF CV-DATA@ 0<> EXIT THEN DROP THEN 0 ;
+    CFEED-NEXT$ 1 _to-rq @ CBR.RESULT CV-MAP-SLOT! DROP >R + R> CV-INT!
+    CFEED-END$ 2 _to-rq @ CBR.RESULT CV-MAP-SLOT! DROP _to-n @ SWAP CV-INT!
+    CFEED-GAP$ 3 _to-rq @ CBR.RESULT CV-MAP-SLOT! DROP 0 SWAP CV-BOOL! ;
 
 \ test.feed.changes: the changes after the request's cursor, as many as
 \ its limit; with none and wait true, the request is held until one comes.
 : _to-changes  ( request instance -- status )
     _to-inst !
-    S" after" 2 PICK CBR.ARGS 0 _to-int
-    S" limit" 3 PICK CBR.ARGS 1 _to-int
-    S" wait" 4 PICK CBR.ARGS _to-flag             ( request after limit wait )
+    DUP CBR.ARGS CFEED-REQUEST >R >R
+    DUP IF DUP CV-TYPE@ CV-T-INT = IF CV-DATA@ ELSE DROP 0 THEN THEN
+    R> R>                                        ( request after limit wait )
     OVER 0= IF DROP ROT _to-answer CBUS-S-OK EXIT THEN
     2 PICK _to-n @ < IF DROP ROT _to-answer CBUS-S-OK EXIT THEN
     IF
@@ -274,12 +282,17 @@ VARIABLE _to-hold-count  VARIABLE _to-count-held
     DROP _to-hold-count @ IF _to-count-held ! CBUS-S-ACCEPTED EXIT THEN
     _to-count! CBUS-S-OK ;
 
-\ The owner's schemas: the feed's input, { source, after, limit, wait },
-\ its source the resource the scope fills; the note's, { text, place }.
+\ The owner's schemas, built as the change-feed contract has an owner
+\ build them: the feed's input, { after, limit, wait, source }, its
+\ source the resource the scope fills; its answer, whose changes carry
+\ the contract's keys and the owner's plan and note; and the note's
+\ input, { text, place }.
 CREATE _ts-res CS-SIZE ALLOT  CREATE _ts-any CS-SIZE ALLOT
-CREATE _ts-int CS-SIZE ALLOT  CREATE _ts-bool CS-SIZE ALLOT
 CREATE _ts-str CS-SIZE ALLOT
 CREATE _ts-feed CS-SIZE ALLOT  CREATE _ts-feed-f CS-FIELD-SIZE 4 * ALLOT
+CREATE _ts-chg CS-SIZE ALLOT  CREATE _ts-chg-f CS-FIELD-SIZE 6 * ALLOT
+CREATE _ts-ans CS-SIZE ALLOT  CREATE _ts-ans-l CS-SIZE ALLOT
+CREATE _ts-ans-f CS-FIELD-SIZE CFEED-ANSWER-N * ALLOT
 CREATE _ts-note CS-SIZE ALLOT  CREATE _ts-note-f CS-FIELD-SIZE 2 * ALLOT
 : _ts-field  ( key-a key-u schema required? field -- )
     >R R@ CS-FIELD-SIZE 0 FILL IF CSF-F-REQUIRED R@ CSF.FLAGS ! THEN
@@ -289,15 +302,16 @@ CREATE _ts-note CS-SIZE ALLOT  CREATE _ts-note-f CS-FIELD-SIZE 2 * ALLOT
     R@ CS.FIELD-N ! R> CS.FIELDS ! ;
 : _ts-schemas  ( -- )
     _ts-res CS-INIT CV-T-RESOURCE _ts-res CS-ALLOW! IRES-VFS-URI-MAX _ts-res CS-MAX-LEN!
-    _ts-any CS-INIT CV-T-NULL CS-TYPE-BIT CV-T-INT CS-TYPE-BIT OR _ts-any CS-ALLOW-MASK!
-    _ts-int CS-INIT CV-T-INT _ts-int CS-ALLOW!
-    _ts-bool CS-INIT CV-T-BOOL _ts-bool CS-ALLOW!
+    _ts-any CS-INIT CS-VALID-TYPE-MASK _ts-any CS-ALLOW-MASK!
     _ts-str CS-INIT CV-T-STRING _ts-str CS-ALLOW! 256 _ts-str CS-MAX-LEN!
-    S" source" _ts-res -1 _ts-feed-f _ts-field
-    S" after" _ts-any 0 _ts-feed-f CS-FIELD-SIZE + _ts-field
-    S" limit" _ts-int 0 _ts-feed-f CS-FIELD-SIZE 2 * + _ts-field
-    S" wait" _ts-bool 0 _ts-feed-f CS-FIELD-SIZE 3 * + _ts-field
+    _ts-feed-f CFEED-INPUT-FIELDS
+    S" source" _ts-res -1 _ts-feed-f CS-FIELD-SIZE 3 * + _ts-field
     _ts-feed-f 4 _ts-feed _ts-map
+    _ts-chg-f CFEED-CHANGE-FIELDS
+    S" plan" _ts-any -1 _ts-chg-f CS-FIELD-SIZE 4 * + _ts-field
+    S" note" _ts-str -1 _ts-chg-f CS-FIELD-SIZE 5 * + _ts-field
+    _ts-chg-f 6 _ts-chg _ts-map
+    _ts-chg CV-MAX-CONTAINER-LEN _ts-ans-f _ts-ans-l _ts-ans CFEED-ANSWER-SCHEMA
     S" text" _ts-str -1 _ts-note-f _ts-field
     S" place" _ts-str -1 _ts-note-f CS-FIELD-SIZE + _ts-field
     _ts-note-f 2 _ts-note _ts-map ;
@@ -314,6 +328,7 @@ CREATE _to-comp COMP-DESC ALLOT  CREATE _to-app APP-DESC ALLOT
 : _to-owner  ( -- )
     S" Follows the inbox." S" test.feed.changes" _ts-feed CAP-E-OBSERVE CAP-RESULT-ANY
         ['] _to-changes 0 _to-cap!
+    _ts-ans 0 _to-cap CAP.OUT-SCHEMA !
     S" Makes a note." S" test.feed.note" _ts-note CAP-E-MUTATE CAP-E-PERSIST OR 64
         ['] _to-note 1 _to-cap!
     S" Counts the notes." S" test.feed.count" 0 CAP-E-OBSERVE 64 ['] _to-count 2 _to-cap!
@@ -340,13 +355,16 @@ VARIABLE _tb-i      \ the plan's next entry
 VARIABLE _tb-e
 VARIABLE _tb-ta  VARIABLE _tb-tu  VARIABLE _tb-pa  VARIABLE _tb-pu  VARIABLE _tb-stop
 
-\ Begins a change of N plan entries with NOTE.
+\ Begins a change of N plan entries with NOTE.  The resource it concerns
+\ is the inbox an answer names.
 : _tb-begin  ( n note-a note-u -- )
-    _to-n @ _to-chg@ DUP _tb-c ! DUP CV-FREE 4 SWAP CV-MAP! DROP
-    S" note" 3 _tb-c @ CV-MAP-SLOT! DROP CV-STRING! DROP
-    S" kind" 0 _tb-c @ CV-MAP-SLOT! DROP >R S" added" R> CV-STRING! DROP
-    S" at" 1 _tb-c @ CV-MAP-SLOT! DROP _to-n @ 1+ SWAP CV-INT!
-    S" plan" 2 _tb-c @ CV-MAP-SLOT! DROP DUP _tb-plan ! CV-LIST! DROP
+    _to-n @ _to-chg@ DUP _tb-c ! DUP CV-FREE 6 SWAP CV-MAP! DROP
+    S" note" 5 _tb-c @ CV-MAP-SLOT! DROP CV-STRING! DROP
+    CFEED-KIND$ 0 _tb-c @ CV-MAP-SLOT! DROP >R S" added" R> CV-STRING! DROP
+    CFEED-AT$ 1 _tb-c @ CV-MAP-SLOT! DROP _to-n @ 1+ SWAP CV-INT!
+    XVER-RESOURCE$ 2 _tb-c @ CV-MAP-SLOT! DROP CV-NULL!
+    XVER-REVISION$ 3 _tb-c @ CV-MAP-SLOT! DROP _to-n @ 1+ SWAP CV-INT!
+    S" plan" 4 _tb-c @ CV-MAP-SLOT! DROP DUP _tb-plan ! CV-LIST! DROP
     0 _tb-i ! ;
 : _tb-entry  ( -- cv ) _tb-i @ _tb-plan @ CV-LIST-NTH 1 _tb-i +! ;
 \ A plan entry that notes TEXT at PLACE; with STOP? true the run stops
@@ -628,7 +646,22 @@ VARIABLE _rt-rev
     _to-count-held @ 0= 137 _rt-check
     _rt-runner _PSRN.R-PHASE @ _PSRN-P-IDLE = 138 _rt-check
     _DESK-BROKER SBRK-LENT 1 = 139 _rt-check
-    0 _to-hold-count ! ;
+    0 _to-hold-count !
+    \ An answer outside the change-feed contract: an owner that states no
+    \ answer schema of its own answers a change naming no resource, and
+    \ the runner blocks the watch rather than read it, recording no run.
+    _rt-held 140 _rt-must
+    -1 _to-bad !  0 0 _to-cap CAP.OUT-SCHEMA !
+    1 S" Unnamed" _tb-begin _tb-end
+    20 _rt-tick
+    _rt-runs 14 = 141 _rt-check
+    0 _rt-runner _PSRN-WNTH DUP _PSRW.STATE @ PSRN-W-BLOCKED =
+        SWAP _PSRW.WHY @ PSRN-R-FEED = AND 142 _rt-check
+    _DESK-BROKER SBRK-LENT 0= 143 _rt-check
+    1 _rt-row$ S"   When Inbox reports added: 0 waiting; blocked: its feed answered what it cannot read"
+        STR-STR= 144 _rt-check
+    _rt-toast$ S" Script Scripted stopped following Inbox; see its scripts screen" STR-STR=
+        145 _rt-check ;
 
 : _rt-cases  ( -- )
     DESK-RECOVERY? 0= 0 _rt-check

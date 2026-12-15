@@ -118,18 +118,28 @@ true; the scope fills the operand naming the bound resource. A trigger with
 no cursor yet first asks with `limit` 0, and the end the owner answers
 becomes its cursor, so a new script starts from now.
 
-The owner answers `changes`, `next`, `end` and `gap`; each change is a map
-with its `kind`, its cursor `at` and the owner's fields. Each change of a
-kind the trigger names becomes a waiting run of its script, in order, and
-the cursor moves to `next` once they are recorded. A change's identity is
-the SHA3-256 digest of a tag, the trigger's key and the typed form of its
+Every feed follows the change-feed contract
+([change-feed.md](../interop/change-feed.md)): the owner answers
+`changes`, `next`, `end` and `gap`, and each change is a map with its
+`kind`, its cursor `at`, the `resource` it concerns with its
+`domain_revision`, and the owner's own fields. The runner checks each
+answer against the contract for the limit its request asked
+(`CFEED-CHECK`) before it reads anything of it. Each change of a kind the
+trigger names becomes a waiting run of its script, in order, and the
+cursor moves to `next` once they are recorded. A change's identity is the
+SHA3-256 digest of a tag, the trigger's key and the typed form of its
 `at`, so a change already recorded is not recorded again. With more
 changes waiting than the backlog, the trigger holds and the runner says so;
 with `gap` true, it marks the trigger and says changes were missed. A watch
-that fails, because a binding cannot be used, the owner is not running or
-the store refused it, is blocked and named in a notice, and is sent again
-when the components running change, never on a timer. An owner completes a
-held request as cancelled when the runner asks, and before it closes.
+that fails, because a binding cannot be used, the owner is not running,
+its answer is outside the contract or the store refused it, is blocked and
+named in a notice, and is sent again when the components running change,
+never on a timer. The notice for a binding that cannot be used names it
+("Binding Inbox cannot be used, so script Scripted does not run."); for any
+other reason it says the script stopped following the binding ("Script
+Scripted stopped following Inbox; see its scripts screen"), and the
+trigger's row on the scripts screen says why. An owner completes a held
+request as cancelled when the runner asks, and before it closes.
 
 ## Runs
 
@@ -242,14 +252,18 @@ label word, frees what it holds and closes its store.
 rules on a RAM volume; `test_ivjson_typed.py` the typed form a run keeps;
 `test_practice_scripts.py` the development scripts, among them `scripted`,
 which asks for the calls its change lists; `test_delegated_call.py` the
-call given up while its owner holds it. `test_script_runner.py` runs the
-runner in a linked Desk on the emulator with a test owner whose feed holds
-a wait until a change commits: approval refused and granted, a change
-leading to a note and its notice, a call outside the script's scope
-refused at the grant, a run out of its changes, a step that traps, one
-that answers outside the contract, an operation the script does not hold,
-Run again answered as a replay, Run now, a script disabled and enabled, a
-backlog held and skipped, a permission revoked and asked for again from
-the scripts screen, the view's rows and actions with a run opened to its
-call, `[Practice: script]` while the script waits for approval, and a
-teardown that gives back the heap and extended memory it found.
+call given up while its owner holds it; `test_change_feed.py` the
+change-feed contract each answer is checked against.
+`test_script_runner.py` runs the runner in a linked Desk on the emulator
+with a test owner whose feed follows the contract and holds a wait until a
+change commits: approval refused and granted, a change leading to a note
+and its notice, a call outside the script's scope refused at the grant, a
+run out of its changes, a step that traps, one that answers outside the
+step contract, an operation the script does not hold, Run again answered
+as a replay, Run now, a script disabled and enabled, a backlog held and
+skipped, a permission revoked and asked for again from the scripts screen,
+the view's rows and actions with a run opened to its call, a run stopped
+while its owner holds its call, a feed's answer outside the change-feed
+contract blocking its watch, `[Practice: script]` while the script waits
+for approval, and a teardown that gives back the heap and extended memory
+it found.
