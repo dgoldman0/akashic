@@ -57,7 +57,8 @@
 \  not an observation its script holds, scoped over the binding it
 \  follows; and it refuses a description with scripts that does not
 \  name the script runner as a resident, a source of scheduled work and
-\  the handler of practice.script.run.  When enrollment or an update
+\  the handler of practice.script.run, or does not lend it the view of
+\  the policy's scripts in a lending row.  When enrollment or an update
 \  writes a policy, the outcome line says which scripts are new, which
 \  ask for the person's approval again and which the description
 \  dropped, comparing the scripts by name with the policy the head
@@ -1849,16 +1850,33 @@ VARIABLE _PEN-G-OP            \ and the operation row of its feed
     LOOP
     0 ;
 
+\ Whether the policy read lends the script runner the view of the
+\ policy's scripts (PSCRIPT-VIEW$), through which it reads them.
+: _PEN-RUNNER-LENT?  ( -- flag )
+    PPOL-LENDS _PEN-POLICY @ PPOL-COUNT 0 ?DO
+        I PPOL-LENDS _PEN-POLICY @ PPOL-ENTRY
+        DUP PPOL-LEND.SERVICE _PEN-POLICY @ PPOL-STR PSCRIPT-VIEW$ STR-STR=
+        SWAP PPOL-LEND.COMPONENT _PEN-POLICY @ PPOL-STR PSCRIPT-RUNNER$ STR-STR= AND IF
+            -1 UNLOOP EXIT
+        THEN
+    LOOP
+    0 ;
+
 \ Refuses the description's first script row, saying what its scripts
-\ need of the runner, named by its component id.
-: _PEN-RUNNER-REFUSE  ( what-a what-u -- )
+\ need and naming VALUE.
+: _PEN-SCRIPTS-REFUSE  ( value-a value-u what-a what-u -- )
     _PEN-T-SCRIPT _PEN-TABLE ! 0 _PEN-INDEX ! 0 _PEN-KEY-U !
-    >R >R PSCRIPT-RUNNER$ R> R> _PEN-REFUSE-NAMED ;
+    _PEN-REFUSE-NAMED ;
+
+\ The same, naming the runner by its component id.
+: _PEN-RUNNER-REFUSE  ( what-a what-u -- )
+    >R >R PSCRIPT-RUNNER$ R> R> _PEN-SCRIPTS-REFUSE ;
 
 \ Whether a description with scripts names the script runner as a
 \ resident, as a source of scheduled work and as the handler of
-\ practice.script.run, which together run its scripts; else the refusal
-\ names the first script's row.
+\ practice.script.run, and lends it the view of the policy's scripts,
+\ which together run its scripts; else the refusal names the first
+\ script's row and what is missing.
 : _PEN-RUNNER?  ( -- ok? )
     PPOL-SCRIPTS _PEN-POLICY @ PPOL-COUNT 0= IF -1 EXIT THEN
     PSCRIPT-RUNNER$ _PEN-MANIFEST @ PMAN-RESIDENT? NIP 0= IF
@@ -1872,6 +1890,11 @@ VARIABLE _PEN-G-OP            \ and the operation row of its feed
     _PEN-RUNNER-HANDLER? 0= IF
         S" scripts need their runner as the handler of practice.script.run"
         _PEN-RUNNER-REFUSE 0 EXIT
+    THEN
+    _PEN-RUNNER-LENT? 0= IF
+        PSCRIPT-VIEW$
+        S" scripts need their runner lent the view of their scripts in [[practice.lend]]"
+        _PEN-SCRIPTS-REFUSE 0 EXIT
     THEN
     -1 ;
 

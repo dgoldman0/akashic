@@ -550,6 +550,10 @@ sources = ["org.akashic.practice.scripts"]
 action = "practice.script.run"
 component = "org.akashic.practice.scripts"
 
+[[practice.lend]]
+service = "org.akashic.practice.scripts-view"
+component = "org.akashic.practice.scripts"
+
 [[practice.script]]
 name = "done"
 label = "Done at once"
@@ -835,7 +839,7 @@ def test_a_configuration_builds_its_volumes_and_manifest(tmp_path, capsys, monke
     # leaves the kept volume as it was.
     path.write_text(path.read_text() + '[[practice.lend]]\nservce = "s"\n')
     assert main(["build", str(path), str(image)]) == 1
-    assert "practice.lend[1].servce: not a key of this table" in capsys.readouterr().err
+    assert "practice.lend[2].servce: not a key of this table" in capsys.readouterr().err
     path.write_text(path.read_text().replace('[[practice.lend]]\nservce = "s"\n', ""))
     assert main(["build", str(path), str(image), "--built-from", str(built_from)]) == 0
     assert "  Practice: current on the user volume" in capsys.readouterr().out

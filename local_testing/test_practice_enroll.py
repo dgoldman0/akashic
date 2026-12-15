@@ -42,7 +42,8 @@ triggers and the operation rows that name them read into the policy, the
 version each code id registered among them, whatever the order of the
 rows; that the reader refuses each key, budget, name, code, trigger and
 holder it does not take, a description with scripts that lacks their
-runner among them, and names it; and that enrollment and the update say
+runner or does not lend it the view of their policy among them, and names
+it; and that enrollment and the update say
 which scripts a write made new, changed or dropped, comparing by name with
 the policy the head pinned, and nothing for a label or an unchanged script.
 """
@@ -1131,7 +1132,8 @@ def test_the_reader_names_the_term_it_refuses(forth, text, said):
 
 
 # The script runner as a resident, a source of scheduled work and the
-# handler of practice.script.run, which a Practice with scripts names.
+# handler of practice.script.run, lent the view of the policy's scripts,
+# which a Practice with scripts names.
 RUNNER = """
 [[practice.resident]]
 component = "org.akashic.practice.scripts"
@@ -1142,6 +1144,10 @@ sources = ["org.akashic.practice.scripts"]
 
 [[practice.dispatch.handler]]
 action = "practice.script.run"
+component = "org.akashic.practice.scripts"
+
+[[practice.lend]]
+service = "org.akashic.practice.scripts-view"
 component = "org.akashic.practice.scripts"
 """
 
@@ -1248,9 +1254,9 @@ def test_scripts_read_into_the_policy(forth):
         "S\" org.akashic.practice.scripts\" RM @ PMAN-RESIDENT? . . CR",
         "PPOL-HOLDER-PRESET . PPOL-HOLDER-SCRIPT . AAP-PRESET-PRACTICE-READ . CR T-FREE",
     ])
-    # 3 operations, 1 preset, 5 members, 1 source, 1 handler, 2 scope rows,
-    # 2 scripts and 2 trigger rows; 1 resident.
-    assert rows[0].split() == ["0", "3", "1", "5", "0", "0", "1", "1", "2", "2", "2", "1", "0"]
+    # 3 operations, 1 preset, 5 members, 1 lend, 1 source, 1 handler, 2
+    # scope rows, 2 scripts and 2 trigger rows; 1 resident.
+    assert rows[0].split() == ["0", "3", "1", "5", "1", "0", "1", "1", "2", "2", "2", "1", "0"]
     assert rows[1].split() == ["file", "1", "0", "tidy", "1", "1"]
     assert rows[2].split() == ["0", "0", "inbox", "added", "0", "0", "inbox", "removed"]
     assert rows[4].split()[0] == "-1"
@@ -1349,6 +1355,16 @@ def test_scripts_read_into_the_policy(forth):
                          'action = "practice.script.run"\ncomponent = "org.test.other"'),
          "practice.script[0]: scripts need their runner as the handler of "
          "practice.script.run 'org.akashic.practice.scripts'"),
+        (SCRIPTS.replace('[[practice.lend]]\nservice = "org.akashic.practice.scripts-view"\n'
+                         'component = "org.akashic.practice.scripts"\n', ""),
+         "practice.script[0]: scripts need their runner lent the view of their scripts in "
+         "[[practice.lend]] 'org.akashic.practice.scripts-view'"),
+        (SCRIPTS.replace('service = "org.akashic.practice.scripts-view"\n'
+                         'component = "org.akashic.practice.scripts"',
+                         'service = "org.akashic.practice.scripts-view"\n'
+                         'component = "org.test.other"'),
+         "practice.script[0]: scripts need their runner lent the view of their scripts in "
+         "[[practice.lend]] 'org.akashic.practice.scripts-view'"),
     ],
 )
 def test_the_reader_names_the_script_it_refuses(forth, text, said):

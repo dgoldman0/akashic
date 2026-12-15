@@ -78,8 +78,10 @@ subject's schedule, and the ids of its runs' authority derive from it
 `org.akashic.practice.scripts`. A Practice with scripts names it as a
 resident in its manifest, as a source of scheduled work and as the handler
 of the scheduled action `practice.script.run`
-([scheduled-actions.md](../interop/scheduled-actions.md)), and enrollment
-refuses a description that names scripts without all three.
+([scheduled-actions.md](../interop/scheduled-actions.md)), and lends it the
+view of the policy's scripts, `PSCRIPT-VIEW$ ( -- a u )`,
+`org.akashic.practice.scripts-view`, in a lending row; enrollment refuses
+a description that names scripts without all four.
 
 ## The scripts screen's view
 
@@ -123,6 +125,10 @@ sources = ["org.akashic.practice.scripts"]
 
 [[practice.dispatch.handler]]
 action = "practice.script.run"
+component = "org.akashic.practice.scripts"
+
+[[practice.lend]]
+service = "org.akashic.practice.scripts-view"
 component = "org.akashic.practice.scripts"
 
 [[practice.script]]

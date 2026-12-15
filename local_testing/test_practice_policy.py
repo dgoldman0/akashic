@@ -101,6 +101,10 @@ sources = ["org.akashic.practice.scripts"]
 [[practice.dispatch.handler]]
 action = "practice.script.run"
 component = "org.akashic.practice.scripts"
+
+[[practice.lend]]
+service = "org.akashic.practice.scripts-view"
+component = "org.akashic.practice.scripts"
 """
 SCRIPTED = """[practice]
 agent = "org.akashic.agent"
@@ -461,9 +465,10 @@ def test_a_policy_holds_its_scripts_their_rows_and_their_triggers(forth):
         "PPOL-HOLDER-PRESET . PPOL-HOLDER-SCRIPT . PPOL-ENGINE-NATIVE . PPOL-SCRIPT-F-RUN-NOW . CR",
     ])
     assert rows[0] == f"{P_OK} -1"
-    # 3 operations, 1 preset, 5 memberships, no lend or publisher, 1 source,
-    # 1 handler, 2 scope rows, 2 scripts and 2 trigger rows.
-    assert rows[1] == "3 1 5 0 0 1 1 2 2 2"
+    # 3 operations, 1 preset, 5 memberships, the runner's lend, no
+    # publisher, 1 source, 1 handler, 2 scope rows, 2 scripts and 2 trigger
+    # rows.
+    assert rows[1] == "3 1 5 1 0 1 1 2 2 2"
     assert rows[2] == "file File new captures org.test.script 1 1 0 4 3 1 60000 65536 16"
     assert rows[3] == "tidy Tidy the notes org.test.script 1 1 1 2 1 1 1000 4096 4"
     preset, script = numbers(forth, ["PPOL-HOLDER-PRESET . PPOL-HOLDER-SCRIPT . CR"])[0]

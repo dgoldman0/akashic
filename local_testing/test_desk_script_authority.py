@@ -82,6 +82,10 @@ sources = ["org.akashic.practice.scripts"]
 action = "practice.script.run"
 component = "org.akashic.practice.scripts"
 
+[[practice.lend]]
+service = "org.akashic.practice.scripts-view"
+component = "org.akashic.practice.scripts"
+
 [[practice.binding]]
 name = "work"
 label = "Work"

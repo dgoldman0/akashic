@@ -264,10 +264,14 @@ feed over one binding in one trigger.
 
 A description with scripts names the script runner,
 `org.akashic.practice.scripts`, as a resident, as a source in
-`[practice.dispatch]` and as the handler of `practice.script.run`, and the
-reader refuses it otherwise, naming the first script's row
-(`practice.script[0]: scripts need their runner as a resident in
-[[practice.resident]] 'org.akashic.practice.scripts'`).
+`[practice.dispatch]` and as the handler of `practice.script.run`, and
+lends it the view of the policy's scripts in a `[[practice.lend]]` row of
+`org.akashic.practice.scripts-view`, through which the runner reads its
+scripts. The reader refuses it otherwise, naming the first script's row
+and what is missing (`practice.script[0]: scripts need their runner as a
+resident in [[practice.resident]] 'org.akashic.practice.scripts'`,
+`practice.script[0]: scripts need their runner lent the view of their
+scripts in [[practice.lend]] 'org.akashic.practice.scripts-view'`).
 
 Each row goes to its builder in the order the text gives it, so the same
 description always makes the same records; the memberships of scripts
