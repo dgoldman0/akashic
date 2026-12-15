@@ -130,7 +130,7 @@ PUBLISHING_TEMPLATE_FOOTER = "Served by Fantasy Engine."
 # Bluesky post created through Streams' New post (n) and typed in Pad.
 PUBLISHING_BSKY_TEXT = "Publishing on Fantasy Engine."
 
-PUBLISHING_DRAFT_WAITING = "not posted"
+PUBLISHING_DRAFT_WAITING = "Website - not published"
 PUBLISHING_SITE_COUNTER = "Website"
 PUBLISHING_SITE_POSTED = "Website: posted"
 PUBLISHING_BSKY_EMPTY = "Bluesky 0/300"
