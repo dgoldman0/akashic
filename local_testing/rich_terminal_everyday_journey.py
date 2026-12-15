@@ -192,7 +192,7 @@ LIBRARY_FILTERED = "Filtered by selected collection"
 # the post, and what Pad and Streams say once it is posted.
 EVERYDAY_DRAFT_WAITING = "not posted"
 EVERYDAY_COUNTER = f"Bluesky {len(EVERYDAY_DRAFT_CONTENT)}/300"
-EVERYDAY_POST_REVIEW_TITLE = "Post to Bluesky"
+EVERYDAY_POST_REVIEW_TITLE = "Send to destination"
 EVERYDAY_POST_ACTION = f"Post to Bluesky as @{ACCOUNT_SIGNIN_HANDLE}"
 EVERYDAY_POSTED = f"{EVERYDAY_COUNTER}: posted"
 EVERYDAY_NO_DRAFTS = "No drafts waiting to be posted."
