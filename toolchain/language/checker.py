@@ -253,6 +253,7 @@ class Pending:
     header_lines: list = field(default_factory=list)
     header_parens: list = field(default_factory=list)
     header_done: bool = False
+    header_line: int = 0  # the line of the last paren group of the header
 
 
 KIND_KEY = "KIND "  # dictionary keys of declared kinds; no token holds a space
@@ -689,10 +690,16 @@ class Checker:
         line = self.line
         if token == "(":
             text = cursor.paren()
-            if pending.header_open and not pending.header_done:
-                # A long effect may run over several paren groups:
-                # "( verb-a verb-u )" then "( xt router -- status )".
+            # A long effect may run over several paren groups, as KDOS's
+            # comments end with their line: the inputs before the group
+            # that holds "--", as in "( verb-a verb-u )" then
+            # "( xt router -- status )", and the outputs in the groups on
+            # the lines after it, before the body begins.
+            continues = (pending.header_open and pending.header_done and pending.header_parens
+                         and line > pending.header_line and "--" not in text.split())
+            if pending.header_open and (not pending.header_done or continues):
                 pending.header_parens.append(text)
+                pending.header_line = line
                 joined = " ".join(pending.header_parens)
                 self._set_declared(pending.word, joined)
                 if "--" in joined.split():

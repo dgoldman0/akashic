@@ -233,6 +233,19 @@ def test_a_comment_that_counts_in_words_is_compared_cell_for_cell(base_checker_s
     assert record(checker, "SHORT").comparison == "mismatch"
 
 
+def test_outputs_continued_on_the_next_lines_belong_to_the_comment(base_checker_state):
+    checker = check(base_checker_state, (
+        ": SPLIT-INPUTS\n  ( a b )\n  ( c -- d )\n    + + ;\n"
+        ": SPLIT-OUTPUTS\n  ( a -- )\n  ( b c )\n  ( d )\n    DUP DUP ;\n"
+        ": NOTE-BESIDE  ( a -- b ) ( the sum )  1+ ;\n"
+    ))
+    assert record(checker, "SPLIT-INPUTS").comparison == "match"
+    assert record(checker, "SPLIT-OUTPUTS").comparison == "match"
+    assert record(checker, "SPLIT-OUTPUTS").word.declared.shape() == "1 -- 3"
+    # A group on the comment's own line is a note, not more outputs.
+    assert record(checker, "NOTE-BESIDE").word.declared.shape() == "1 -- 1"
+
+
 def test_alternatives_are_routed_by_the_callers_if(base_checker_state):
     checker = check(base_checker_state, (
         ": FETCH?  ( key -- addr len true | false )  DUP IF 3 -1 ELSE DROP 0 THEN ;\n"

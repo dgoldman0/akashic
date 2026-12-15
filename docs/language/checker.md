@@ -343,7 +343,10 @@ as `( xt: xt -- )` says nothing of what that token takes.
 The comment is the first parenthesized group after the name, a group split
 over several paren comments until one holds `--`, a comment written in
 backslash lines just after the name, or a `\ NAME ( effect )` line above
-the definition, as KDOS writes them. A bar standing alone, or at a token's
+the definition, as KDOS writes them. Since KDOS's `(` ends with its line,
+outputs too many for one line continue in the paren groups of the lines
+after the one that holds `--`, up to the body's first word, and belong to
+the comment; a second group on the comment's own line is a note. A bar standing alone, or at a token's
 edge as in `0 |xt 1`, separates alternatives; a bar inside a token, as in
 `dentry|0`, names the values one cell may take. Names in quotes or angle
 brackets, such as `"name"`, are text the word parses. Names such as `i*x`
