@@ -97,6 +97,13 @@ CREATE DL-RAW QLOC-SIZE 7 + ALLOT  DL-RAW 7 + -8 AND CONSTANT DLOC
     DESCRIBED QLOC.STATE-DIGEST ENT LIBE.CONTENT-DIGEST RID= .
     DESCRIBED QLOC-PROJECTION$ TYPE
     ROOT @ LPR.WORK LIBRARY-SERVICE-WORK-FINI DROP ROOT @ FREE CR ;
+: A-READ-REV  ( rev -- )
+    >R 5 A-MAP A-INTO
+    S" collection_domain_revision" A-KEY COL LIBPAC.REVISION @ SWAP CV-INT!
+    S" request_digest" A-KEY >R COL LIBPAC.REQUEST-SEAL HEXB SHA3-256->HEX DROP
+        HEXB SHA3-256-HEX-LEN R> CV-STRING! THROW
+    S" resource" A-KEY REF1 RREF-INIT DOC-ID REF1 RREF.ID RID-COPY REF1 SWAP IRES-RREF! THROW
+    S" domain_revision" A-KEY R> SWAP CV-INT! ;
 """
 
 SUITE = NativeForth(("tui/applets/library/realize.f", "tui/applets/library/describe.f",
@@ -173,3 +180,29 @@ def test_the_describe_word_answers_a_documents_current_version(forth):
         "T-DESCRIBE-DOC",
     ])
     assert rows == ["0", "0 -1 -1 -1 org.akashic.library.utf8-content.v1"]
+
+
+def test_a_delivered_revision_stays_readable_and_citable_after_delivery_bumps_metadata(forth):
+    """After library.document.record-delivery moves a document's domain_revision
+    (here 1 -> 3) while keeping its content at content_domain_revision 1,
+    library.document.read for domain_revision 1 still reads that exact version
+    and library.document.create accepts domain_revision 1 in lineage, while a
+    future revision (4) still conflicts."""
+    rows = lines_of(forth, [
+        "POST-ID DOC-ID 32 MOVE T-READ . ENT LIBE.DOMAIN-REVISION @ . CR",
+        # Read domain_revision 1 (the delivered version, now behind metadata bumps).
+        f"T-COLL DROP 1 A-READ-REV 20 T-INVOKE LIBRARY-CAP-DOCUMENT-READ T-CALL {status('OK')} = . "
+        'S" domain_revision" R-FIELD CV-DATA@ . '
+        'S" content" R-FIELD DUP CV-DATA@ SWAP CV-LEN@ TYPE CR',
+        # A future revision (current + 1 = 4) still conflicts.
+        f"T-COLL DROP 4 A-READ-REV 21 T-INVOKE LIBRARY-CAP-DOCUMENT-READ T-CALL {status('FAILED')} = . CR",
+        # A derived document citing revision 1 (delta = -2 from current rev 3) succeeds.
+        '22 T-INVOKE S" Bluesky: Post one" S" Announcement" 6 A-DOC A-INTO '
+        f"1 L-BEGIN 0 -2 L-ITEM LIBRARY-CAP-DOCUMENT-CREATE T-CALL {status('OK')} = . CR",
+    ])
+    assert rows == [
+        "0 3",
+        "-1 1 Hello from MegaPad",
+        "-1",
+        "-1",
+    ], rows

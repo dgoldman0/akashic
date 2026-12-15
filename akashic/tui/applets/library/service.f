@@ -2195,8 +2195,12 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
         R@ _LSW.ARG0 @ _LIBSVC-SCOPED-READ-CLEAN
         R> _LIBSVC-OWNER-END EXIT
     THEN DROP
+    \ A metadata-only update (such as recording a delivery receipt) advances
+    \ LIBE.DOMAIN-REVISION while keeping the current content descriptor at
+    \ LIBPA-CONTENT-DOMAIN-REVISION@; a newer revision conflicts, while an
+    \ older content revision is resolved from retained history below.
     R@ _LSW.ARG0 @ LSSRR.EXPECTED-DOMAIN @
-    R@ _LSW.ENTRY0 LIBE.DOMAIN-REVISION @ <> IF
+    R@ _LSW.ENTRY0 LIBE.DOMAIN-REVISION @ > IF
         LIBRARY-SERVICE-S-CONFLICT R>
             _LIBSVC-SCOPED-READ-DOMAIN-FAIL EXIT
     THEN
@@ -2230,6 +2234,21 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     THEN DROP 0= IF
         LIBRARY-SERVICE-S-NOT-FOUND R>
             _LIBSVC-SCOPED-READ-DOMAIN-FAIL EXIT
+    THEN
+    R@ _LSW.ARG0 @ LSSRR.EXPECTED-DOMAIN @
+    R@ _LSW.DESCRIPTOR0 LIBPA-CONTENT-DOMAIN-REVISION@ < IF
+        R@ _LSW.ARG0 @ LSSRR.RID
+        R@ _LSW.ARG0 @ LSSRR.EXPECTED-DOMAIN @
+        R@ _LSW.DESCRIPTOR0
+        R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-HISTORY-READ
+        DUP LIBPA-S-NOT-FOUND = IF
+            DROP LIBRARY-SERVICE-S-CONFLICT R>
+                _LIBSVC-SCOPED-READ-DOMAIN-FAIL EXIT
+        THEN
+        DUP IF
+            R@ _LSW.ARG0 @ _LIBSVC-SCOPED-READ-CLEAN
+            R> _LIBSVC-OWNER-END EXIT
+        THEN DROP
     THEN
     R@ _LSW.DESCRIPTOR0 LIBPA-CONTENT-SIZE@
     DUP 0< IF
