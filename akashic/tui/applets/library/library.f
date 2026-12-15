@@ -193,9 +193,11 @@ VARIABLE _LSR-REQ
 \ ones, and otherwise a look every few seconds.  A step that fails shows
 \ its status; a Library busy with an operation leaves the step for a
 \ later look.  A store the resident lends takes its upkeep from the
-\ resident's ticks.
+\ resident's ticks.  The change feeds' requests the lens holds are
+\ looked at first (LIBRARY-FEEDS-TICK).
 : LIBRARY-APPLET-TICK-CB  ( instance -- )
     _LAPP-ACTIVATE
+    _LAPP-CAPABILITY-WORK ?DUP IF _LAPP-OWNER@ SWAP LIBRARY-FEEDS-TICK THEN
     _LAPP-READY? 0= IF EXIT THEN
     _LAPP-OWNS-LIVE @ 0= IF EXIT THEN
     _LAPP-OWNER-LENT @ IF EXIT THEN
@@ -239,6 +241,8 @@ VARIABLE _LSR-REQ
 
 : LIBRARY-APPLET-SHUTDOWN-CB  ( instance -- )
     _LAPP-ACTIVATE
+    \ The change feeds' requests the lens holds complete as cancelled.
+    _LAPP-CAPABILITY-WORK ?DUP IF LIBRARY-FEEDS-CLOSE THEN
     _LAPP-E-BODY @ ?DUP IF 0 SWAP UTUI-WIDGET-SET THEN
     _LAPP-PROMPT @ ?DUP IF PRM-FREE THEN
     _LAPP-PROMPT-RGN @ ?DUP IF RGN-FREE THEN

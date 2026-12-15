@@ -43,8 +43,8 @@ BRANCH_CAPACITY = (PAGE_PAYLOAD_BYTES - NODE_HEADER_BYTES) // BRANCH_ENTRY_BYTES
 
 BLOB_CHUNK_BYTES = 32 * 1024
 BLOB_WORKSPACE_BYTES = 46_960
-LIBRARY_INDEX_WORKSPACE_BYTES = 246_256
-LIBRARY_INDEX_TREE_COUNT = 20
+LIBRARY_INDEX_WORKSPACE_BYTES = 246_632
+LIBRARY_INDEX_TREE_COUNT = 21
 MAX_ANALYTIC_SAMPLES = 256
 MAX_RECLAIM_BATCH = 32
 MAX_RETIRED_PAGES_PER_TRANSACTION = 64
@@ -74,6 +74,9 @@ LIBRARY_DOCUMENTS = 1_000_000
 LIBRARY_COLLECTIONS = 100_000
 LIBRARY_REVISIONS = 10_000_000
 LIBRARY_MEMBERSHIPS = 10_000_000
+# Every membership change the collections record: each current
+# membership's addition, and as many removals and additions again.
+LIBRARY_MEMBERSHIP_CHANGES = 2 * LIBRARY_MEMBERSHIPS
 LIBRARY_REPRESENTATIVE_TAGS_PER_DOCUMENT = 16
 LIBRARY_CURRENT_TAG_POSTINGS = (
     LIBRARY_DOCUMENTS * LIBRARY_REPRESENTATIVE_TAGS_PER_DOCUMENT
@@ -408,6 +411,9 @@ REFERENCES_GEOMETRY = BTreeGeometry(key_bytes=72, inline_value_bytes=0)
 AGE_GEOMETRY = BTreeGeometry(key_bytes=48, inline_value_bytes=0)
 PENDING_GEOMETRY = BTreeGeometry(key_bytes=40, inline_value_bytes=32)
 PACKS_GEOMETRY = BTreeGeometry(key_bytes=8, inline_value_bytes=32)
+# A collection's changes: its RID, the change's number and the member's
+# RID; the kind, the member's version and the collection's revision.
+MEMBERSHIP_CHANGES_GEOMETRY = BTreeGeometry(key_bytes=72, inline_value_bytes=56)
 # A pack is cut at the volume's size / 64; the youngest and the spare pack
 # can come beside them.
 LIBRARY_PACKS = 66
@@ -523,6 +529,11 @@ LARGE_LIBRARY_PROFILE = LibraryScaleProfile(
             "packs",
             LIBRARY_PACKS,
             PACKS_GEOMETRY,
+        ),
+        IndexProfile(
+            "membership-changes",
+            LIBRARY_MEMBERSHIP_CHANGES,
+            MEMBERSHIP_CHANGES_GEOMETRY,
         ),
     ),
 )

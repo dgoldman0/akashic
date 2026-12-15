@@ -108,6 +108,12 @@ _LOR-UNDER-WAY 8 + CONSTANT LIBRARY-RUNTIME-SIZE
 : LIBRARY-RUNTIME-OPEN?  ( runtime -- flag ) _LOR-FLAGS + @ _LOR-F-OPEN AND 0<> ;
 : LIBRARY-RUNTIME-READY?  ( runtime -- flag ) _LOR-FLAGS + @ _LOR-F-READY AND 0<> ;
 
+\ The logical generation the runtime's store last published or loaded,
+\ read without a call over the store (LIBRARY-REPOSITORY-GENERATION-SEEN):
+\ a holder of requests learns from it that something committed.
+: LIBRARY-RUNTIME-GENERATION-SEEN  ( runtime -- generation|-1 )
+    LIBRARY-RUNTIME-REPOSITORY-WORK LIBRARY-REPOSITORY-GENERATION-SEEN ;
+
 \ Notes STATUS, and that the store is loaded when it is OK.
 : _LOR-NOTE  ( status runtime -- status )
     2DUP _LOR-STATUS + !

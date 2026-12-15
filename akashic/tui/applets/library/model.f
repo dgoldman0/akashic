@@ -368,6 +368,9 @@ REQUIRE ../../../utils/memory-span.f
 \ Membership is not embedded in this record.  It is an unbounded keyset in
 \ persistence, ordered by member creation sequence and member RID.  MEMBER-N
 \ is the exact aggregate count maintained transactionally with that keyset.
+\ CHANGES counts the membership changes persistence has recorded for the
+\ collection, a member added or removed each, numbered from 1 in the order
+\ they committed: it is the number of the last, and 0 for none.
 \ ---------------------------------------------------------------------
 
    0 CONSTANT _LIBC-ID
@@ -380,7 +383,7 @@ REQUIRE ../../../utils/memory-span.f
  104 CONSTANT _LIBC-FLAGS
  112 CONSTANT _LIBC-TITLE
  176 CONSTANT _LIBC-REQUEST-SEAL
- 208 CONSTANT _LIBC-RESERVED
+ 208 CONSTANT _LIBC-CHANGES
  216 CONSTANT LIB-COLLECTION-SIZE
 
 : LIBC.ID                 ( collection -- id ) _LIBC-ID + ;
@@ -393,7 +396,7 @@ REQUIRE ../../../utils/memory-span.f
 : LIBC.FLAGS              ( collection -- a ) _LIBC-FLAGS + ;
 : LIBC.TITLE              ( collection -- a ) _LIBC-TITLE + ;
 : LIBC.REQUEST-SEAL       ( collection -- digest ) _LIBC-REQUEST-SEAL + ;
-: LIBC.RESERVED           ( collection -- a ) _LIBC-RESERVED + ;
+: LIBC.CHANGES            ( collection -- a ) _LIBC-CHANGES + ;
 : LIBC-TITLE$  ( collection -- a u ) DUP LIBC.TITLE SWAP LIBC.TITLE-U @ ;
 
 : LIB-COLLECTION-INIT  ( collection -- ) LIB-COLLECTION-SIZE 0 FILL ;
@@ -1118,7 +1121,7 @@ REQUIRE ../../../utils/memory-span.f
     DUP LIBC.FLAGS @ 0<> IF DROP 0 EXIT THEN
     DUP LIBC.TITLE LIB-COLLECTION-TITLE-MAX
         2 PICK LIBC.TITLE-U @ 0 _LIBM-TEXT-SLOT? 0= IF DROP 0 EXIT THEN
-    LIBC.RESERVED 8 _LIBM-ZERO? ;
+    LIBC.CHANGES @ 0< 0= ;
 
 : _LIBM-CONTENT-SHAPE?  ( content -- flag )
     DUP 0= IF DROP 0 EXIT THEN

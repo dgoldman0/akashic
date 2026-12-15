@@ -33,6 +33,17 @@
 \  Library declares an intent for each of these, for create and for its
 \  status, by its owner, so another applet reaches them through Desk:
 \  a create names the logical generation the status answers.
+\
+\  library.collection.changes is a collection's change feed, by the
+\  change-feed contract (interop/change-feed.f): each member added to
+\  the collection or removed from it is a change, numbered from 1 in the
+\  order the changes committed, and the number is the change's cursor.
+\  Library keeps every change, so no answer has a gap.  A request that
+\  waits while nothing follows its cursor is held by whoever answered
+\  it, the resident or the lens, which looks at it again only once the
+\  store's logical generation has moved on (LIBRARY-FEEDS-TICK), and
+\  completes it as cancelled when its asker cancels it or as it closes
+\  (LIBRARY-FEEDS-CLOSE).
 \ =====================================================================
 
 PROVIDED akashic-lib-caps
@@ -45,6 +56,7 @@ REQUIRE ../../../interop/qualified-locator.f
 REQUIRE ../../../interop/request-bus.f
 REQUIRE ../../../interop/schema-common.f
 REQUIRE ../../../interop/exact-version.f
+REQUIRE ../../../interop/change-feed.f
 REQUIRE ../../../interop/profiles/library-read-v1.f
 
 \ =====================================================================
@@ -102,6 +114,10 @@ CREATE _LCAP-DELIVERY-IN-SCHEMA   CS-SIZE ALLOT
 CREATE _LCAP-DELIVERY-OUT-SCHEMA  CS-SIZE ALLOT
 CREATE _LCAP-DESCRIBE-IN-SCHEMA   CS-SIZE ALLOT
 CREATE _LCAP-DESCRIBE-OUT-SCHEMA  CS-SIZE ALLOT
+CREATE _LCAP-CHANGES-IN-SCHEMA    CS-SIZE ALLOT
+CREATE _LCAP-CHANGE-SCHEMA        CS-SIZE ALLOT
+CREATE _LCAP-CHANGES-LIST-SCHEMA  CS-SIZE ALLOT
+CREATE _LCAP-CHANGES-OUT-SCHEMA   CS-SIZE ALLOT
 
 CREATE _LCAP-CURSOR-FIELDS 6 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-ROW-FIELDS 6 CS-FIELD-SIZE * ALLOT
@@ -122,8 +138,14 @@ CREATE _LCAP-DELIVERY-IN-FIELDS 8 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-DELIVERY-OUT-FIELDS 2 CS-FIELD-SIZE * ALLOT
 CREATE _LCAP-DESCRIBE-IN-FIELDS CS-FIELD-SIZE ALLOT
 CREATE _LCAP-DESCRIBE-OUT-FIELDS 4 CS-FIELD-SIZE * ALLOT
+\ A change feed's request: the collection, then the contract's three; a
+\ change: the contract's four, then the member's content digest and the
+\ collection's revision with the change; an answer: the contract's four.
+CREATE _LCAP-CHANGES-IN-FIELDS CFEED-INPUT-N 1+ CS-FIELD-SIZE * ALLOT
+CREATE _LCAP-CHANGE-FIELDS CFEED-CHANGE-N 2 + CS-FIELD-SIZE * ALLOT
+CREATE _LCAP-CHANGES-OUT-FIELDS CFEED-ANSWER-N CS-FIELD-SIZE * ALLOT
 
-9 CONSTANT LIBRARY-APPLET-CAPABILITY-COUNT
+10 CONSTANT LIBRARY-APPLET-CAPABILITY-COUNT
 CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
     LIBRARY-APPLET-CAPABILITY-COUNT CAP-DESC * 7 + ALLOT
 
@@ -147,6 +169,8 @@ CREATE _LIBRARY-APPLET-CAPABILITIES-RAW
     LIBRARY-APPLET-CAPABILITIES CAP-DESC 7 * + ;
 : LIBRARY-CAP-COLLECTION-DESCRIBE  ( -- cap )
     LIBRARY-APPLET-CAPABILITIES CAP-DESC 8 * + ;
+: LIBRARY-CAP-COLLECTION-CHANGES  ( -- cap )
+    LIBRARY-APPLET-CAPABILITIES CAP-DESC 9 * + ;
 
 \ Library's intent table: resource.open on a collection, by owner and
 \ kind, so the router gives it only a locator of Library's; then the
@@ -498,6 +522,22 @@ CREATE _LIBRARY-APPLET-INTENTS-RAW
         _LCAP-DESCRIBE-OUT-FIELDS CS-FIELD-SIZE 3 * + _LCAP-REQUIRED!
     _LCAP-DESCRIBE-OUT-FIELDS 4 _LCAP-DESCRIBE-OUT-SCHEMA _LCAP-MAP-SCHEMA!
 
+    \ A collection's change feed, by the change-feed contract.
+    S" collection" _LCAP-R0-SCHEMA _LCAP-CHANGES-IN-FIELDS _LCAP-REQUIRED!
+    _LCAP-CHANGES-IN-FIELDS CS-FIELD-SIZE + CFEED-INPUT-FIELDS
+    _LCAP-CHANGES-IN-FIELDS CFEED-INPUT-N 1+ _LCAP-CHANGES-IN-SCHEMA
+        _LCAP-MAP-SCHEMA!
+    _LCAP-CHANGE-FIELDS CFEED-CHANGE-FIELDS
+    S" content_digest" _LCAP-H64-SCHEMA
+        _LCAP-CHANGE-FIELDS CFEED-CHANGE-N CS-FIELD-SIZE * + _LCAP-REQUIRED!
+    S" collection_domain_revision" _LCAP-REVISION-SCHEMA
+        _LCAP-CHANGE-FIELDS CFEED-CHANGE-N 1+ CS-FIELD-SIZE * + _LCAP-REQUIRED!
+    _LCAP-CHANGE-FIELDS CFEED-CHANGE-N 2 + _LCAP-CHANGE-SCHEMA _LCAP-MAP-SCHEMA!
+    _LCAP-CHANGE-SCHEMA LIBRARY-CAPABILITY-CHANGES-MAX _LCAP-CHANGES-OUT-FIELDS
+        _LCAP-CHANGES-LIST-SCHEMA _LCAP-CHANGES-OUT-SCHEMA CFEED-ANSWER-SCHEMA
+
+    _LCAP-CHANGES-IN-SCHEMA _LCAP-SCHEMA-ASSERT
+    _LCAP-CHANGES-OUT-SCHEMA _LCAP-SCHEMA-ASSERT
     _LCAP-FACTS-OUT-SCHEMA _LCAP-SCHEMA-ASSERT
     _LCAP-DELIVERY-IN-SCHEMA _LCAP-SCHEMA-ASSERT
     _LCAP-DELIVERY-OUT-SCHEMA _LCAP-SCHEMA-ASSERT
@@ -531,6 +571,7 @@ DEFER _LCAP-COLLECTION-OPEN-HANDLER
 DEFER _LCAP-DOCUMENT-FACTS-HANDLER
 DEFER _LCAP-RECORD-DELIVERY-HANDLER
 DEFER _LCAP-COLLECTION-DESCRIBE-HANDLER
+DEFER _LCAP-COLLECTION-CHANGES-HANDLER
 
 : _LCAP-CAP-TEXT!  ( id-a id-u title-a title-u desc-a desc-u cap -- )
     >R
@@ -684,6 +725,22 @@ DEFER _LCAP-COLLECTION-DESCRIBE-HANDLER
     636 LIBRARY-CAP-COLLECTION-DESCRIBE CAP.MAX-RESULT !
     ['] _LCAP-COLLECTION-DESCRIBE-HANDLER
         LIBRARY-CAP-COLLECTION-DESCRIBE CAP.HANDLER-XT !
+
+    LIBRARY-CAP-COLLECTION-CHANGES CAP-DESC-INIT
+    S" library.collection.changes" S" Follow Library collection"
+    S" List the members added to a collection and removed from it after a cursor, and wait for the next"
+        LIBRARY-CAP-COLLECTION-CHANGES _LCAP-CAP-TEXT!
+    CAP-K-RESOURCE LIBRARY-CAP-COLLECTION-CHANGES CAP.KIND !
+    _LCAP-CHANGES-IN-SCHEMA LIBRARY-CAP-COLLECTION-CHANGES CAP.IN-SCHEMA !
+    _LCAP-CHANGES-OUT-SCHEMA LIBRARY-CAP-COLLECTION-CHANGES CAP.OUT-SCHEMA !
+    CAP-E-OBSERVE LIBRARY-CAP-COLLECTION-CHANGES CAP.EFFECTS !
+    CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR
+        LIBRARY-CAP-COLLECTION-CHANGES CAP.FLAGS !
+    \ A page of LIBRARY-CAPABILITY-CHANGES-MAX changes, each 320 bytes at
+    \ most: a removal, its numbers of 19 digits.
+    10350 LIBRARY-CAP-COLLECTION-CHANGES CAP.MAX-RESULT !
+    ['] _LCAP-COLLECTION-CHANGES-HANDLER
+        LIBRARY-CAP-COLLECTION-CHANGES CAP.HANDLER-XT !
 
     0 LIBRARY-APPLET-INTENT CINT-DESC-INIT
     S" resource.open" 0 LIBRARY-APPLET-INTENT DUP >R CINTD.ID-U ! R> CINTD.ID-A !
@@ -2330,11 +2387,209 @@ IS _LCAP-RECORD-DELIVERY-HANDLER
 IS _LCAP-COLLECTION-DESCRIBE-HANDLER
 
 \ =====================================================================
+\ A collection's change feed
+\ =====================================================================
+\ A change is a member added to the collection or removed from it, as
+\ persistence recorded it with the collection's record (LIBPA-CHANGE-*).
+
+\ The instance a request reached, while a request with nothing to answer
+\ may be held; 0 while a held request is answered again.
+VARIABLE _LCAP-HOLD-INSTANCE
+
+: _LCAP-CHR  ( -- request ) _LCAP-WORK LCAPW.CHANGES-READ ;
+: _LCAP-CHANGE-ROW  ( index -- row )
+    LIBPA-CHANGE-ROW-SIZE * _LCAP-CHR LSCHR.ROWS @ + ;
+
+\ The read a request asks for: the collection, the number of the last
+\ change its asker has, from its cursor, null being 0, and at most a page
+\ of changes; whether it waits, into TEMP.  False for an operand that is
+\ not Library's: a collection that is no semantic reference, or a cursor
+\ that is no whole number.
+: _LCAP-CHANGES-PREPARE  ( -- flag )
+    _LCAP-CHR LIBRARY-CHANGES-REQUEST-INIT
+    S" collection" _LCAP-ARG _LCAP-WORK LCAPW.REF1 _LCAP-R0@ 0= IF 0 EXIT THEN
+    _LCAP-WORK LCAPW.REF1 RREF.ID _LCAP-CHR LSCHR.RID RID-COPY
+    _LCAP-ARGS CFEED-REQUEST _LCAP-WORK LCAPW.TEMP !
+    0 MAX LIBRARY-CAPABILITY-CHANGES-MAX MIN _LCAP-CHR LSCHR.CAPACITY !
+    ?DUP IF
+        DUP CV-TYPE@ CV-T-INT <> IF DROP 0 EXIT THEN
+        CV-DATA@ DUP 0< IF DROP 0 EXIT THEN
+    ELSE
+        0
+    THEN
+    _LCAP-CHR LSCHR.AFTER !
+    _LCAP-WORK LCAPW.CHANGE-ROWS _LCAP-CHR LSCHR.ROWS !
+    _LCAP-WORK LCAPW.COLLECTION-RESULT _LCAP-CHR LSCHR.COLLECTION !
+    -1 ;
+
+\ Change ROW into map VALUE: its kind, its number as its cursor, the
+\ member's exact locator and domain revision with the change, its content
+\ digest then, and the collection's domain revision with the change.
+: _LCAP-CHANGE-VALUE!  ( row value -- )
+    _LCAP-WORK LCAPW.INDEX ! _LCAP-WORK LCAPW.ARGS !
+    CFEED-CHANGE-N 2 + _LCAP-WORK LCAPW.INDEX @ _LCAP-MAP-VALUE!
+    CFEED-KIND$ 0 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.ARGS @ LIBPACH.KIND @ LIBPA-CHANGE-ADDED = IF
+            S" added"
+        ELSE
+            S" removed"
+        THEN
+        ROT _LCAP-STRING!
+    CFEED-AT$ 1 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.ARGS @ LIBPACH.NUMBER @ SWAP _LCAP-INT!
+    XVER-RESOURCE$ 2 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.ARGS @ LIBPACH.MEMBER SWAP _LCAP-RID-RESOURCE!
+    XVER-REVISION$ 3 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.ARGS @ LIBPACH.REVISION @ SWAP _LCAP-INT!
+    S" content_digest" 4 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.ARGS @ LIBPACH.DIGEST
+        SWAP _LCAP-WORK LCAPW.HEX0 _LCAP-DIGEST-STRING!
+    S" collection_domain_revision" 5 _LCAP-WORK LCAPW.INDEX @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.ARGS @ LIBPACH.COLLECTION-REVISION @ SWAP _LCAP-INT! ;
+
+\ The answer: the changes read, oldest first; the cursor to follow from,
+\ the last change's number, or the request's own when none was read;
+\ where the collection's changes end; and no gap.
+: _LCAP-CHANGES-RESULT  ( -- status )
+    _LCAP-CHR LSCHR.N @ DUP 0< OVER _LCAP-CHR LSCHR.CAPACITY @ > OR IF
+        DROP CBUILD-S-VALUE _LCAP-CONSTRUCTION-FAIL EXIT
+    THEN
+    _LCAP-WORK LCAPW.COUNT !
+    CFEED-ANSWER-N _LCAP-RESULT-BEGIN 0= IF
+        CBUILD-S-NOMEM _LCAP-CONSTRUCTION-FAIL EXIT
+    THEN
+    CFEED-CHANGES$ 0 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+        DUP _LCAP-WORK LCAPW.NESTED !
+        _LCAP-WORK LCAPW.COUNT @ SWAP _LCAP-LIST-VALUE!
+    _LCAP-WORK LCAPW.COUNT @ 0 ?DO
+        I _LCAP-CHANGE-ROW I _LCAP-WORK LCAPW.NESTED @ CV-LIST-NTH
+            _LCAP-CHANGE-VALUE!
+    LOOP
+    CFEED-NEXT$ 1 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+        _LCAP-WORK LCAPW.COUNT @ ?DUP IF
+            1- _LCAP-CHANGE-ROW LIBPACH.NUMBER @
+        ELSE
+            _LCAP-CHR LSCHR.AFTER @
+        THEN
+        SWAP _LCAP-INT!
+    CFEED-END$ 2 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT
+        _LCAP-CHR LSCHR.COLLECTION @ LIBPAC.CHANGES @ SWAP _LCAP-INT!
+    CFEED-GAP$ 3 _LCAP-WORK LCAPW.ROOT @ _LCAP-SLOT 0 SWAP _LCAP-BOOL!
+    _LCAP-CHANGES-OUT-SCHEMA _LCAP-RESULT-PUBLISH ;
+
+\ Answers the changes after the request's cursor.  With none, a request
+\ that waits, for at least one change, is held: answered
+\ CBUS-S-ACCEPTED and kept with the store's logical generation, when it
+\ has just reached its instance, and left held when it is answered again.
+: _LCAP-COLLECTION-CHANGES-BODY  ( -- status )
+    _LCAP-CHANGES-PREPARE 0= IF _LCAP-INVALID-ARGS EXIT THEN
+    _LCAP-REQUIRE-READY DUP IF
+        _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT
+    THEN DROP
+    _LCAP-CHR _LCAP-SERVICE _LCAP-SERVICE-WORK LIBRARY-SERVICE-READ-CHANGES
+    DUP LIBRARY-SERVICE-S-NOT-FOUND = IF
+        DROP S" The collection is not in this Library" CBUS-S-NOT-FOUND
+        _LCAP-REFUSE EXIT
+    THEN
+    DUP IF _LCAP-REQUEST _LCAP-SERVICE>CBUS EXIT THEN DROP
+    \ A cursor past the collection's last change is none Library gave.
+    _LCAP-CHR LSCHR.AFTER @ _LCAP-CHR LSCHR.COLLECTION @ LIBPAC.CHANGES @ > IF
+        S" The cursor is past the collection's last change" CBUS-S-INVALID
+        _LCAP-REFUSE EXIT
+    THEN
+    _LCAP-CHR LSCHR.N @ 0= _LCAP-WORK LCAPW.TEMP @ AND
+    _LCAP-CHR LSCHR.CAPACITY @ 0> AND IF
+        _LCAP-HOLD-INSTANCE @ ?DUP IF
+            _LCAP-REQUEST SWAP _LCAP-RT @ LIBRARY-RUNTIME-GENERATION-SEEN
+            _LCAP-WORK LIBRARY-CAPABILITY-WORK-HOLD 0= IF _LCAP-NOMEM EXIT THEN
+        THEN
+        CBUS-S-ACCEPTED EXIT
+    THEN
+    _LCAP-CHANGES-RESULT ;
+
+:NONAME  ( request instance -- status )
+    DUP _LCAP-HOLD-INSTANCE !
+    ['] _LCAP-COLLECTION-CHANGES-BODY _LCAP-HANDLER-RUN ;
+IS _LCAP-COLLECTION-CHANGES-HANDLER
+
+\ ---------------------------------------------------------------------
+\ Requests held
+\ ---------------------------------------------------------------------
+
+VARIABLE _LFT-W    \ the work whose held requests are looked at
+VARIABLE _LFT-G    \ the store's logical generation, or -1 unread
+VARIABLE _LFT-I    \ the held request looked at
+
+\ Takes held request _LFT-I from the table and completes it with STATUS;
+\ a status the request bus cannot complete with completes it as failed.
+: _LFT-COMPLETE  ( status -- )
+    DUP CBUS-S-OK < OVER CBUS-S-NO-EFFECT > OR IF DROP CBUS-S-FAILED THEN
+    _LFT-I @ _LFT-W @ LIBRARY-CAPABILITY-WORK-HELD
+    DUP LCAPH.REQUEST @ SWAP LCAPH.INSTANCE @
+    _LFT-I @ _LFT-W @ LIBRARY-CAPABILITY-WORK-UNHOLD
+    CBUS-COMPLETE-DEFERRED DROP ;
+
+\ Answers held request _LFT-I again: it completes once changes follow
+\ its cursor, or its collection or the store refuses it; it stays held,
+\ at the generation now, while nothing follows, and as it was while the
+\ store is busy.
+: _LFT-ANSWER  ( -- )
+    _LFT-I @ _LFT-W @ LIBRARY-CAPABILITY-WORK-HELD
+    DUP LCAPH.REQUEST @ DUP CBR-ERROR-CLEAR SWAP LCAPH.INSTANCE @
+    0 _LCAP-HOLD-INSTANCE !
+    ['] _LCAP-COLLECTION-CHANGES-BODY _LCAP-HANDLER-RUN
+    CASE
+        CBUS-S-ACCEPTED OF
+            _LFT-G @ _LFT-I @ _LFT-W @ LIBRARY-CAPABILITY-WORK-HELD
+                LCAPH.GENERATION !
+        ENDOF
+        CBUS-S-BUSY OF ENDOF
+        DUP _LFT-COMPLETE
+    ENDCASE ;
+
+\ LIBRARY-FEEDS-TICK ( runtime work -- )
+\   Looks at the requests WORK holds for the store RUNTIME holds, newest
+\   first.  One its asker cancelled completes as cancelled.  While the
+\   store's logical generation is the one a request was last looked at
+\   in, nothing it waits for has committed, and it is left; otherwise it
+\   is answered again.
+: LIBRARY-FEEDS-TICK  ( runtime work -- )
+    DUP LIBRARY-CAPABILITY-WORK-VALID? 0= IF 2DROP EXIT THEN
+    DUP LIBRARY-CAPABILITY-WORK-HELD-N 0= IF 2DROP EXIT THEN
+    _LFT-W !
+    ?DUP IF LIBRARY-RUNTIME-GENERATION-SEEN ELSE -1 THEN _LFT-G !
+    _LFT-W @ LIBRARY-CAPABILITY-WORK-HELD-N
+    BEGIN DUP WHILE
+        1- DUP _LFT-I !
+        _LFT-I @ _LFT-W @ LIBRARY-CAPABILITY-WORK-HELD
+        DUP LCAPH.REQUEST @ CBR-CANCEL-REQUESTED? IF
+            DROP CBUS-S-CANCELLED _LFT-COMPLETE
+        ELSE
+            LCAPH.GENERATION @ _LFT-G @ <> _LFT-G @ 0< 0= AND IF
+                _LFT-ANSWER
+            THEN
+        THEN
+    REPEAT
+    DROP ;
+
+\ LIBRARY-FEEDS-CLOSE ( work -- )
+\   Completes every request WORK holds as cancelled, as its holder
+\   closes.
+: LIBRARY-FEEDS-CLOSE  ( work -- )
+    DUP LIBRARY-CAPABILITY-WORK-VALID? 0= IF DROP EXIT THEN
+    _LFT-W !
+    BEGIN _LFT-W @ LIBRARY-CAPABILITY-WORK-HELD-N DUP WHILE
+        1- _LFT-I ! CBUS-S-CANCELLED _LFT-COMPLETE
+    REPEAT
+    DROP ;
+
+\ =====================================================================
 \ Public static setup
 \ =====================================================================
 
 : LIBRARY-APPLET-CAPABILITIES-SETUP  ( -- )
     _LCAP-CAP-SETUP
+    ['] LIBRARY-FEEDS-TICK ['] LIBRARY-FEEDS-CLOSE LIBRARY-RESIDENT-FEEDS!
     LIBRARY-APPLET-CAPABILITY-COUNT 0 ?DO
         I CAP-DESC * LIBRARY-APPLET-CAPABILITIES +
             CAP-DESC-VALID? 0= IF -4902 THROW THEN

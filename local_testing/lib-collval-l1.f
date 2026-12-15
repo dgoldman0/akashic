@@ -88,7 +88,7 @@ CREATE _LCV1-known-seal
     _LCV1-output LIBC.MEMBER-N @ OVER = _LCV1-assert
     _LCV1-output LIBC-TITLE$ S" Alpha" COMPARE 0= _LCV1-assert
     _LCV1-output LIBC.FLAGS @ 0= _LCV1-assert
-    _LCV1-output LIBC.RESERVED 8 _LCV1-zero? _LCV1-assert
+    _LCV1-output LIBC.CHANGES @ 0= _LCV1-assert
     _LCV1-output _LCV1-draft LSCID-MEMBERS
         LIBRARY-COLLECTION-REQUEST-MATCHES? _LCV1-assert
     DROP _LCV1-stack ;

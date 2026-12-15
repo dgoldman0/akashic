@@ -643,6 +643,14 @@ VFS-RECLAIM-HOOK-SIZE CONSTANT LIBRARY-REPOSITORY-RECLAIM-HOOK-SIZE
 : LIBRARY-REPOSITORY-INDEX-WORK@  ( work -- index-work|0 )
     DUP LIBRARY-REPOSITORY-WORK-VALID? IF _LRW.INDEX ELSE DROP 0 THEN ;
 
+\ LIBRARY-REPOSITORY-GENERATION-SEEN ( work -- generation|-1 )
+\   The logical generation WORK's index last published or loaded, read
+\   from its cells without the whole check (LIBPA-INDEX-GENERATION-SEEN),
+\   for a caller that only learns from it that something committed.
+: LIBRARY-REPOSITORY-GENERATION-SEEN  ( work -- generation|-1 )
+    DUP _LIBREPO-WORK-CELLS? 0= IF DROP -1 EXIT THEN
+    _LRW.INDEX LIBPA-INDEX-GENERATION-SEEN ;
+
 : LIBRARY-REPOSITORY-COMPACTION-ADAPTER@  ( repository -- adapter|0 )
     DUP LIBRARY-REPOSITORY-VALID?
     IF _LR.BUILDER-ADAPTER ELSE DROP 0 THEN ;

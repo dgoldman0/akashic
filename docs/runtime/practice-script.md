@@ -111,9 +111,10 @@ registers, its engine and the budgets of one run; each
 follows; and each operation row the script may call names the script in
 its `scripts` list, beside the Agent's presets in `presets`. A Practice
 whose script follows the members added to a bound Library collection
-would declare it so, with the development script's code standing in for a
-script of its own; the change feed it names is the one Library is to
-publish.
+declares it so, with the development script's code standing in for a
+script of its own; the change feed it names is Library's
+`library.collection.changes`, narrowed by its scope to the collection the
+trigger follows.
 
 ```toml
 [[practice.resident]]

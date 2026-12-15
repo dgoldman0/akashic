@@ -99,6 +99,18 @@ keyset. It has no fixed membership bitmap. Removing membership does not delete
 a document; archiving or tombstoning a document does not silently rewrite the
 independent collection.
 
+Each change to a collection's membership is recorded with it, in the same
+mutation: a member added or removed, numbered from 1 in the order the
+changes committed, with the member's exact version then and the collection's
+domain revision with the change. The collection's record counts them
+(`LIBC.CHANGES`, the number of the last), and the adapter numbers each
+mutation's changes after the count the collection had and writes the new
+count into the record it stages. They are rows of their own tree, keyed by
+the collection, the change's number and the member, so a collection's
+changes read in order from any number on (`LIBPA-MEMBERSHIP-CHANGES`), and
+`library.collection.changes` publishes them as a change feed. Every change
+is kept.
+
 ## Scale model
 
 The corpus is not bounded by a compiled document, collection, or relationship
@@ -170,8 +182,9 @@ Library's logical generation, mutation sequence, aggregate counts, bootstrap
 identity, ordered-index roots, reclamation state, the object store's next
 sequence number, youngest pack and spare pack, and the weight of the loose
 texts that wait for a packing run. Documents, collections,
-receipts, membership, history, search postings, and the texts' locations,
-references, ages and pending deletions are index populations; metadata are
+receipts, membership and its changes, history, search postings, and the
+texts' locations, references, ages and pending deletions are index
+populations; metadata are
 immutable blobs. Each revision's text is a file of its own under `objects/`,
 named by its digest, once it is at least the volume's bytes per inode long
 and the volume's names hold 64 bytes; shorter texts, and every text on
@@ -316,7 +329,7 @@ nonempty workspace becomes ready, the adapter uses two caller-owned bytes per
 committed page and fixed caller-owned audit work to prove both valid root-slot
 snapshots: one byte records exact ownership and one independently rejects
 duplicate structural traversal. Clean roots submit the application root,
-reclaim state, and all twenty trees; an intermediate root additionally proves
+reclaim state, and all twenty-one trees; an intermediate root additionally proves
 its retained range and the application page its mutation began from. Only a successful audit of the
 still selected generation authorizes the next transaction. The supplied map
 is an operational memory budget rather than a persisted Library limit; an
@@ -377,10 +390,10 @@ Caller-owned outputs are published only after complete validation, durable
 reconciliation, and cleanup. Service APIs expose no VFS path, tree key, page
 identifier, or storage cursor.
 
-The Desk-hosted applet component also owns a five-operation typed capability
-facade over this service: readiness status, managed-document create,
-collection create, exact collection-scoped document query, and exact
-collection-scoped document read. Capability handlers borrow the one live
+The Desk-hosted applet component also owns a typed capability facade over
+this service, whose ten operations [library.md](library.md#public-capability-surface)
+lists, from readiness status and managed-document create to a collection's
+change feed. Capability handlers borrow the one live
 activation owner and publish only sealed caller-owned value graphs. They do not
 provision during status, discover filesystem paths, copy domain state into a
 parallel catalog, or expose raw service pointers.

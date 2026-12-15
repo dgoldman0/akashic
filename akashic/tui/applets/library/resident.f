@@ -26,7 +26,11 @@
 \  instance, and a request that reaches it runs Library's handler over
 \  the resident's runtime and a capability work of its own, which OPEN
 \  allocates (capabilities.f, LIBRARY-RESIDENT-CONTEXT).  Desk opens at
-\  most one Library resident, the store's one holder.
+\  most one Library resident, the store's one holder.  A change feed's
+\  request it holds waits in that work: TICK looks at those requests
+\  before the store's upkeep, and CLOSE completes them as cancelled
+\  first, through the words capabilities.f, which loads after it, sets
+\  (LIBRARY-RESIDENT-FEEDS!).
 \ =====================================================================
 
 PROVIDED akashic-tui-library-resident
@@ -54,6 +58,16 @@ REQUIRE capability-work.f
 \ The open resident's state, or 0.
 VARIABLE _LBR-LIVE
 0 _LBR-LIVE !
+
+\ What looks at the change feeds' requests the resident holds each tick,
+\ and what completes them as it closes, or 0 until they are set.
+VARIABLE _LBR-FEEDS-TICK-XT   ( holds: xt( runtime work -- ) )
+VARIABLE _LBR-FEEDS-CLOSE-XT  ( holds: xt( work -- ) )
+0 _LBR-FEEDS-TICK-XT !  0 _LBR-FEEDS-CLOSE-XT !
+
+\ LIBRARY-RESIDENT-FEEDS! ( tick-xt close-xt -- )
+: LIBRARY-RESIDENT-FEEDS!  ( tick-xt close-xt -- )
+    _LBR-FEEDS-CLOSE-XT ! _LBR-FEEDS-TICK-XT ! ;
 
 \ The resident's instance, through whose endpoint it looks services up.
 : _LBR-INSTANCE  ( state -- instance ) _LBR.ACTIVATION @ RACT.INSTANCE @ ;
@@ -95,14 +109,23 @@ VARIABLE _LBR-LIVE
     THEN
     _LBR-LIVE ! 0 ;
 
-\ The store's upkeep, while it is loaded.  A step the store refuses
-\ waits for the next look; what refused it shows in the lens's status
-\ once the lens next works through the store.
+\ The change feeds' requests the resident holds, looked at first
+\ (LIBRARY-FEEDS-TICK), then the store's upkeep, while it is loaded.  A
+\ step the store refuses waits for the next look; what refused it shows
+\ in the lens's status once the lens next works through the store.
 : _LBR-TICK  ( state -- changed? )
+    _LBR-FEEDS-TICK-XT @ IF
+        DUP _LBR.WORK @ IF
+            DUP _LBR.RUNTIME @ OVER _LBR.WORK @ _LBR-FEEDS-TICK-XT @ EXECUTE
+        THEN
+    THEN
     _LBR.RUNTIME @ ?DUP IF LIBRARY-RUNTIME-UPKEEP DROP THEN 0 ;
 
 : _LBR-CLOSE  ( state -- )
     DUP _LBR-LIVE @ = IF 0 _LBR-LIVE ! THEN
+    _LBR-FEEDS-CLOSE-XT @ IF
+        DUP _LBR.WORK @ IF DUP _LBR.WORK @ _LBR-FEEDS-CLOSE-XT @ EXECUTE THEN
+    THEN
     DUP _LBR-WORK-GIVE
     >R
     R@ _LBR.ROOT @ R@ _LBR.OWNERS @ R@ _LBR-INSTANCE LIBRARY-OWNER-WITHDRAW

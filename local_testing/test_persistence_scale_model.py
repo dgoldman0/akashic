@@ -60,7 +60,7 @@ def test_analytical_geometry_is_ratcheted_to_production_constants() -> None:
     calculated_blob_work = frontier + 9 * 64 * ref_size + model.BLOB_CHUNK_BYTES
     assert calculated_blob_work == model.BLOB_WORKSPACE_BYTES
     assert model.BLOB_WORKSPACE_BYTES == 46_960
-    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 246_256
+    assert model.LIBRARY_INDEX_WORKSPACE_BYTES == 246_632
     assert (
         _forth_decimal_constant(
             "tui/applets/library/model.f",
@@ -277,7 +277,7 @@ def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
     assert profile.search_rows == 4_599_000_001
     assert profile.materialized_target_items == 0
     assert model.library_large_profile() is profile
-    assert len(profile.indexes) == model.LIBRARY_INDEX_TREE_COUNT == 20
+    assert len(profile.indexes) == model.LIBRARY_INDEX_TREE_COUNT == 21
 
     expected_heights = {
         "shared-directory": 8,
@@ -300,6 +300,7 @@ def test_large_profile_is_scalar_and_all_point_paths_fit_height_limit() -> None:
         "age": 8,
         "pending": 7,
         "packs": 2,
+        "membership-changes": 9,
     }
     assert {index.name: index.height for index in profile.indexes} == expected_heights
 
@@ -342,17 +343,18 @@ def test_large_profile_index_storage_is_an_explicit_scalar_bound() -> None:
         "age": 1_749_996,
         "pending": 194_440,
         "packs": 12,
+        "membership-changes": 3_888_887,
     }
     assert {
         index.name: index.page_count_upper_bound for index in profile.indexes
     } == expected_pages
     assert (
         sum(index.page_count_upper_bound for index in profile.indexes)
-        == 908_949_942
+        == 912_838_829
     )
     assert (
         sum(index.storage_bytes_upper_bound for index in profile.indexes)
-        == 3_723_058_962_432
+        == 3_738_987_843_584
     )
     assert profile.materialized_target_items == 0
 

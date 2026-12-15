@@ -124,11 +124,12 @@ legacy reader.
 
 ## Public capability surface
 
-The live `org.akashic.library.applet` component owns nine typed
+The live `org.akashic.library.applet` component owns ten typed
 capabilities: status, managed-document create, collection create, exact
 collection-scoped document query, exact collection-scoped document read,
 collection open, the collection-scoped page of documents' destinations
-and deliveries, the record of a delivery, and a collection's exact state.
+and deliveries, the record of a delivery, a collection's exact state, and
+a collection's change feed.
 They execute over the service and repository of whoever holds the store: the
 lens, or Library's resident while the Practice runs it, which answers them
 itself with the lens closed
@@ -188,6 +189,31 @@ receipt.  `library.collection.describe` answers a collection's domain
 revision, request seal and title, the exact state a collection-scoped
 query takes.
 
+`library.collection.changes` is a collection's change feed, by the
+change-feed contract ([change-feed.md](../../../interop/change-feed.md)),
+which a Practice's script follows ([script-runner.md](../../../runtime/script-runner.md)).
+Each member added to the collection or removed from it is a change of the
+kind `added` or `removed`, numbered from 1 in the order the changes
+committed, and a change's number is its cursor `at`. Its request names the
+collection under `collection`, which a scope over a bound collection
+fills, and the contract's `after`, `limit` and `wait`; Library reads a
+cursor as a whole number, null as 0, and refuses a string or a number past
+the collection's last change. A change gives the member's exact locator and
+domain revision when it changed under `resource` and `domain_revision`, the
+keys a read takes, its content digest then under `content_digest`, and the
+collection's domain revision with the change under
+`collection_domain_revision`. An answer holds at most 32 changes, the
+query's page, and Library keeps every change, so `gap` is always false. A
+request that waits while nothing follows its cursor is held: Library
+answers it `CBUS-S-ACCEPTED`, and whoever answered it, the resident or the
+lens, keeps it in its capability work and looks at it again only once the
+store's logical generation has moved on, so a held request costs a tick
+one read of a cell while nothing commits (`LIBRARY-FEEDS-TICK`). It
+completes once a change follows its cursor, as cancelled when its asker
+cancels it, which the tick also looks for, and as cancelled when its
+holder closes (`LIBRARY-FEEDS-CLOSE`). Library declares no intent for it:
+a script reaches it under its Practice's rows.
+
 Another applet reaches Library's status, create, the facts page, the
 record of a delivery and a collection's description through Desk: Library
 declares each as an intent of the operation's own id, by its owner and no
@@ -223,9 +249,11 @@ Each operation states the largest result it answers, in bytes of compact
 JSON (`CAP.MAX-RESULT`): 56 for status, 490 for a document create's receipt
 with the collection's state, 270 for a collection create's, 4 for
 collection open's `null`, 144 for a recorded delivery's document and
-revision, and 636 for a collection's state with its title of 64 bytes, each
-escaped as far as JSON escapes a byte, with every locator at its longest;
-query, read and the facts page state no bound of their own.
+revision, 636 for a collection's state with its title of 64 bytes, each
+escaped as far as JSON escapes a byte, and 10,350 for a page of 32
+changes, each at most 320 bytes, a removal whose numbers have 19 digits,
+with every locator at its longest; query, read and the facts page state no
+bound of their own.
 
 Capability create accepts managed text of any length the value format and
 the request bus's 65,536-byte canonical arguments carry; a request past that

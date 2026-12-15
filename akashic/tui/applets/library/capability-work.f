@@ -15,7 +15,13 @@
 \  facts, lie in heap buffers of the request's own length, so the value
 \  format's list bound and the request bus's canonical argument bound are
 \  the only bounds on them; RESET and FINI wipe and free them.  The query page and the read window keep the
-\  library-read-v1 profile's bounds.
+\  library-read-v1 profile's bounds, and a page of a collection's
+\  changes the query page's.
+\
+\  The requests of a change feed that wait for a change stay with the
+\  workspace of whoever holds the store, in a table that grows as it
+\  fills and outlives RESET; its holder completes each before FINI, which
+\  frees the table.
 \ =====================================================================
 
 PROVIDED akashic-lib-cap-work
@@ -23,8 +29,11 @@ PROVIDED akashic-lib-cap-work
 REQUIRE service.f
 REQUIRE collection-values.f
 REQUIRE ../../../interop/construction.f
+REQUIRE ../../../utils/record-table.f
 
 32 CONSTANT LIBRARY-CAPABILITY-QUERY-MAX
+\ The most changes one answer of a collection's change feed holds.
+LIBRARY-CAPABILITY-QUERY-MAX CONSTANT LIBRARY-CAPABILITY-CHANGES-MAX
 LIB-CONTENT-WINDOW-MAX CONSTANT LIBRARY-CAPABILITY-READ-CONTENT-MAX
 
 0x4C49424341505731 CONSTANT _LCAPW-MAGIC-VALUE  \ "LIBCAPW1"
@@ -32,7 +41,9 @@ LIB-CONTENT-WINDOW-MAX CONSTANT LIBRARY-CAPABILITY-READ-CONTENT-MAX
    0 CONSTANT _LCAPW-MAGIC
    8 CONSTANT _LCAPW-SELF
   16 CONSTANT _LCAPW-BUILDER
-_LCAPW-BUILDER CVB-SIZE + CONSTANT _LCAPW-TRANSIENT
+\ The requests held, a record table (utils/record-table.f).
+_LCAPW-BUILDER CVB-SIZE + CONSTANT _LCAPW-HELD
+_LCAPW-HELD RTAB-SIZE +   CONSTANT _LCAPW-TRANSIENT
 
 \ Handler-local cells.  These replace process-global VARIABLE scratch.
 _LCAPW-TRANSIENT       CONSTANT _LCAPW-REQUEST
@@ -110,6 +121,11 @@ _LCAPW-FACTS-READ LIBRARY-FACTS-READ-REQUEST-SIZE +
 _LCAPW-HEX0 SHA3-256-HEX-LEN + CONSTANT _LCAPW-HEX1
 _LCAPW-HEX1 SHA3-256-HEX-LEN + CONSTANT _LCAPW-CONTENT
 _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
+    CONSTANT _LCAPW-CHANGES-READ
+_LCAPW-CHANGES-READ LIBRARY-CHANGES-REQUEST-SIZE +
+    CONSTANT _LCAPW-CHANGE-ROWS
+_LCAPW-CHANGE-ROWS
+    LIBRARY-CAPABILITY-CHANGES-MAX LIBPA-CHANGE-ROW-SIZE * +
     CONSTANT LIBRARY-CAPABILITY-WORK-SIZE
 
 : LCAPW.BUILDER       ( work -- builder ) _LCAPW-BUILDER + ;
@@ -178,6 +194,9 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
 : LCAPW.HEX0           ( work -- a ) _LCAPW-HEX0 + ;
 : LCAPW.HEX1           ( work -- a ) _LCAPW-HEX1 + ;
 : LCAPW.CONTENT        ( work -- a ) _LCAPW-CONTENT + ;
+\ A read of a collection's changes, and the page of them it fills.
+: LCAPW.CHANGES-READ   ( work -- request ) _LCAPW-CHANGES-READ + ;
+: LCAPW.CHANGE-ROWS    ( work -- rows ) _LCAPW-CHANGE-ROWS + ;
 
 : LIBRARY-CAPABILITY-WORK-VALID?  ( work -- flag )
     DUP 0= IF DROP 0 EXIT THEN
@@ -214,6 +233,7 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
     DUP LCAPW.NEXT-ENTRY LIB-ENTRY-INIT
     DUP LCAPW.REPLACE-REQUEST LIBRARY-DOCUMENT-REPLACE-REQUEST-INIT
     DUP LCAPW.FACTS-READ LIBRARY-FACTS-READ-REQUEST-INIT
+    DUP LCAPW.CHANGES-READ LIBRARY-CHANGES-REQUEST-INIT
     DROP ;
 
 \ Wipes and frees the buffer whose address and length lie at CELL.
@@ -246,6 +266,37 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
 : LIBRARY-CAPABILITY-WORK-FACTS-ADOPT  ( a u work -- )
     _LCAPW-FACTS-A + DUP _LCAPW-GIVE
     TUCK CELL+ ! ! ;
+
+\ ---------------------------------------------------------------------
+\ Requests held open
+\ ---------------------------------------------------------------------
+\ Each held request names the request, the instance it reached and the
+\ logical generation its holder last looked at for it.
+
+ 0 CONSTANT _LCAPH-REQUEST
+ 8 CONSTANT _LCAPH-INSTANCE
+16 CONSTANT _LCAPH-GENERATION
+24 CONSTANT LIBRARY-HELD-SIZE
+
+: LCAPH.REQUEST     ( held -- a ) _LCAPH-REQUEST + ;
+: LCAPH.INSTANCE    ( held -- a ) _LCAPH-INSTANCE + ;
+: LCAPH.GENERATION  ( held -- a ) _LCAPH-GENERATION + ;
+
+\ How many requests WORK holds, and held request I.
+: LIBRARY-CAPABILITY-WORK-HELD-N  ( work -- n ) _LCAPW-HELD + RTAB-COUNT@ ;
+: LIBRARY-CAPABILITY-WORK-HELD  ( i work -- held )
+    _LCAPW-HELD + LIBRARY-HELD-SIZE RTAB-NTH ;
+
+\ Holds REQUEST, which reached INSTANCE, looked at in GENERATION, after
+\ those held already; false when memory cannot hold it.
+: LIBRARY-CAPABILITY-WORK-HOLD  ( request instance generation work -- flag )
+    _LCAPW-HELD + DUP LIBRARY-HELD-SIZE RTAB-RESERVE IF 2DROP 2DROP 0 EXIT THEN
+    DUP RTAB-COUNT@ SWAP LIBRARY-HELD-SIZE RTAB-INSERT
+    TUCK LCAPH.GENERATION ! TUCK LCAPH.INSTANCE ! LCAPH.REQUEST ! -1 ;
+
+\ Takes held request I from the table; those after it keep their order.
+: LIBRARY-CAPABILITY-WORK-UNHOLD  ( i work -- )
+    _LCAPW-HELD + LIBRARY-HELD-SIZE RTAB-DELETE ;
 
 : LIBRARY-CAPABILITY-WORK-INIT  ( work -- status )
     DUP 0= IF DROP CBUILD-S-INVALID EXIT THEN
@@ -281,5 +332,6 @@ _LCAPW-CONTENT LIBRARY-CAPABILITY-READ-CONTENT-MAX +
     DUP LCAPW.BUILDER CVB-ABORT DUP IF NIP EXIT THEN DROP
     DUP _LCAPW-MEMBERS-A + _LCAPW-GIVE
     DUP _LCAPW-FACTS-A + _LCAPW-GIVE
+    DUP _LCAPW-HELD + LIBRARY-HELD-SIZE RTAB-FREE
     DUP LIBRARY-CAPABILITY-WORK-SIZE 0 FILL
     DROP CBUILD-S-OK ;

@@ -1162,7 +1162,7 @@ VARIABLE _LC1-canonical-expected
 \ ---------------------------------------------------------------------
 
 : _LC1-descriptors  ( -- )
-    LIBRARY-APPLET-CAPABILITY-COUNT 9 = _LC1-assert
+    LIBRARY-APPLET-CAPABILITY-COUNT 10 = _LC1-assert
     LIBRARY-CAP-STATUS CAP-DESC-VALID? _LC1-assert
     S" library.status" LIBRARY-CAP-STATUS CAP.ID-A @
         LIBRARY-CAP-STATUS CAP.ID-U @ STR-STR= _LC1-assert
@@ -1259,7 +1259,23 @@ VARIABLE _LC1-canonical-expected
     S" library.collection.describe" LIBRARY-CAP-COLLECTION-DESCRIBE CAP.ID-A @
         LIBRARY-CAP-COLLECTION-DESCRIBE CAP.ID-U @ STR-STR= _LC1-assert
     LIBRARY-CAP-COLLECTION-DESCRIBE CAP.EFFECTS @ CAP-E-OBSERVE = _LC1-assert
-    LIBRARY-CAP-COLLECTION-DESCRIBE CAP.MAX-RESULT @ 636 = _LC1-assert ;
+    LIBRARY-CAP-COLLECTION-DESCRIBE CAP.MAX-RESULT @ 636 = _LC1-assert
+
+    \ A collection's change feed: the collection and the contract's
+    \ after, limit and wait; its answer the contract's four keys, at most
+    \ a page of changes.
+    LIBRARY-CAP-COLLECTION-CHANGES CAP-DESC-VALID? _LC1-assert
+    S" library.collection.changes" LIBRARY-CAP-COLLECTION-CHANGES CAP.ID-A @
+        LIBRARY-CAP-COLLECTION-CHANGES CAP.ID-U @ STR-STR= _LC1-assert
+    LIBRARY-CAP-COLLECTION-CHANGES CAP.KIND @ CAP-K-RESOURCE = _LC1-assert
+    LIBRARY-CAP-COLLECTION-CHANGES CAP.EFFECTS @ CAP-E-OBSERVE = _LC1-assert
+    LIBRARY-CAP-COLLECTION-CHANGES CAP.FLAGS @
+        CAP-F-IDEMPOTENT CAP-F-NEEDS-TARGET OR = _LC1-assert
+    LIBRARY-CAP-COLLECTION-CHANGES CAP.IN-SCHEMA @
+        CS.FIELD-N @ 4 = _LC1-assert
+    LIBRARY-CAP-COLLECTION-CHANGES CAP.OUT-SCHEMA @
+        CS.FIELD-N @ CFEED-ANSWER-N = _LC1-assert
+    LIBRARY-CAP-COLLECTION-CHANGES CAP.MAX-RESULT @ 10350 = _LC1-assert ;
 
 ." LIBRARY CAPABILITY L1 DEFINITIONS READY" CR _LC1-flush
 

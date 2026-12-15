@@ -47,6 +47,8 @@ RID-SIZE 8 + RID-SIZE + CONSTANT LIBPI-MEMBERSHIP-KEY-SIZE
 RID-SIZE CONSTANT LIBPI-MEMBERSHIP-PREFIX-SIZE
 RID-SIZE 8 + CONSTANT LIBPI-HISTORY-KEY-SIZE
 LIBPI-HISTORY-KEY-SIZE CONSTANT LIBPI-HISTORY-DOMAIN-KEY-SIZE
+RID-SIZE 8 + RID-SIZE + CONSTANT LIBPI-CHANGE-KEY-SIZE
+RID-SIZE 8 + CONSTANT LIBPI-CHANGE-SEEK-SIZE
 
 1 CONSTANT LIBPI-STATE-LIFECYCLE-PREFIX-SIZE
 2 CONSTANT LIBPI-STATE-KIND-PREFIX-SIZE
@@ -307,6 +309,17 @@ RID-SIZE 1+ CONSTANT LIBPI-DIRECTORY-KEY-SIZE
 \ name.  The bytes remain RID || exact-domain-revision-be64.
 : LIBPI-HISTORY-KEY
     ( document-rid exact-domain-revision destination -- status )
+    LIBPI-HISTORY-DOMAIN-KEY ;
+
+\ A collection's membership change: the collection's RID, the change's
+\ number, from 1, and the member's RID, so a collection's changes sort in
+\ the order they committed.
+: LIBPI-CHANGE-KEY  ( collection-rid number member-rid destination -- status )
+    LIBPI-MEMBERSHIP-KEY ;
+
+\ Where a read of a collection's changes from NUMBER on starts: the
+\ collection's RID and that number.
+: LIBPI-CHANGE-SEEK  ( collection-rid number destination -- status )
     LIBPI-HISTORY-DOMAIN-KEY ;
 
 \ ---------------------------------------------------------------------

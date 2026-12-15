@@ -1043,6 +1043,45 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     ROT LSCRR.RESULT @ LIBPA-COLLECTION-SIZE
         MSPAN-OVERLAP? 0= ;
 
+\ A read of a collection's membership changes: the collection's RID, the
+\ number of the last change the caller has, and room for CAPACITY changes
+\ in ROWS, LIBPA-CHANGE-ROW-SIZE bytes each; the read fills COLLECTION with
+\ the collection's record, whose CHANGES says where its changes end, and N
+\ with how many changes it read.
+ 0 CONSTANT _LSCHR-RID
+32 CONSTANT _LSCHR-AFTER
+40 CONSTANT _LSCHR-ROWS
+48 CONSTANT _LSCHR-CAPACITY
+56 CONSTANT _LSCHR-COLLECTION
+64 CONSTANT _LSCHR-N
+72 CONSTANT LIBRARY-CHANGES-REQUEST-SIZE
+
+: LSCHR.RID         ( request -- rid ) _LSCHR-RID + ;
+: LSCHR.AFTER       ( request -- a ) _LSCHR-AFTER + ;
+: LSCHR.ROWS        ( request -- a ) _LSCHR-ROWS + ;
+: LSCHR.CAPACITY    ( request -- a ) _LSCHR-CAPACITY + ;
+: LSCHR.COLLECTION  ( request -- a ) _LSCHR-COLLECTION + ;
+: LSCHR.N           ( request -- a ) _LSCHR-N + ;
+
+: LIBRARY-CHANGES-REQUEST-INIT  ( request -- )
+    LIBRARY-CHANGES-REQUEST-SIZE 0 FILL ;
+
+: LIBRARY-CHANGES-REQUEST-VALID?  ( request -- flag )
+    DUP 0= IF DROP 0 EXIT THEN
+    DUP LIBRARY-CHANGES-REQUEST-SIZE MSPAN-NONWRAPPING? 0= IF DROP 0 EXIT THEN
+    DUP LSCHR.RID RID-PRESENT? 0= IF DROP 0 EXIT THEN
+    DUP LSCHR.AFTER @ 0< IF DROP 0 EXIT THEN
+    DUP LSCHR.CAPACITY @ 0< IF DROP 0 EXIT THEN
+    DUP LSCHR.COLLECTION @ LIBPA-COLLECTION-SIZE
+        _LIBSVC-SPAN? 0= IF DROP 0 EXIT THEN
+    DUP LSCHR.CAPACITY @ IF
+        DUP LSCHR.ROWS @ OVER LSCHR.CAPACITY @ LIBPA-CHANGE-ROW-SIZE *
+            _LIBSVC-SPAN? 0= IF DROP 0 EXIT THEN
+    THEN
+    DUP LIBRARY-CHANGES-REQUEST-SIZE
+    ROT LSCHR.COLLECTION @ LIBPA-COLLECTION-SIZE
+        MSPAN-OVERLAP? 0= ;
+
 \ ---------------------------------------------------------------------
 \ Exact collection-scoped document query and read
 \ ---------------------------------------------------------------------
@@ -2511,6 +2550,34 @@ LIBPA-CONTENT-DESCRIPTOR-SIZE
     THEN
     LIBRARY-COLLECTION-READ-REQUEST-SIZE
     ['] _LIBSVC-OWNER-READ-COLLECTION _LIBSVC-REQUEST-RUN ;
+
+: _LIBSVC-OWNER-READ-CHANGES
+  ( service-work repository repository-work -- status )
+    _LIBSVC-OWNER-PREPARE >R
+    R@ _LSW.ARG0 @ 0 OVER LSCHR.N !
+    DUP LSCHR.COLLECTION @ LIBPA-COLLECTION-SIZE 0 FILL
+    DUP LSCHR.RID SWAP LSCHR.COLLECTION @
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-COLLECTION-READ
+    DUP IF R> _LIBSVC-OWNER-END EXIT THEN DROP
+    R@ _LSW.ARG0 @ DUP LSCHR.RID OVER LSCHR.AFTER @
+    2 PICK LSCHR.ROWS @ 3 PICK LSCHR.CAPACITY @ 4 ROLL DROP
+    R@ _LSW.ARG6 @ R@ _LSW.ARG7 @ LIBPA-MEMBERSHIP-CHANGES
+    DUP IF NIP R> _LIBSVC-OWNER-END EXIT THEN DROP
+    R@ _LSW.ARG0 @ LSCHR.N !
+    LIBRARY-REPOSITORY-S-OK R> _LIBSVC-OWNER-END ;
+
+\ LIBRARY-SERVICE-READ-CHANGES ( changes-request service work -- status )
+\   Reads the collection the request names and its membership changes
+\   after the request's AFTER, oldest first, as many as its capacity, in
+\   one call over the store: NOT-FOUND for a collection Library does not
+\   hold.
+: LIBRARY-SERVICE-READ-CHANGES
+  ( changes-request service work -- service-status )
+    2 PICK LIBRARY-CHANGES-REQUEST-VALID? 0= IF
+        _LIBSVC-DROP3 LIBRARY-SERVICE-S-INVALID EXIT
+    THEN
+    LIBRARY-CHANGES-REQUEST-SIZE
+    ['] _LIBSVC-OWNER-READ-CHANGES _LIBSVC-REQUEST-RUN ;
 
 \ =====================================================================
 \ Maintenance and bounded evidence

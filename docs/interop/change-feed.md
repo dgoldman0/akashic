@@ -61,6 +61,13 @@ It completes the request with `CBUS-COMPLETE-DEFERRED` once a change
 commits, as cancelled when its asker cancels it, which it learns by
 polling `CBR-CANCEL-REQUESTED?` on its tick, and before it closes.
 
+## The feeds
+
+Library's `library.collection.changes` follows one collection's
+membership: a member added or removed, with the member's exact version and
+the collection's revision with the change, numbered from 1, so its cursor
+is a whole number ([library.md](../tui/applets/library/library.md#public-capability-surface)).
+
 ## The words
 
 An owner builds its operation's schemas from the contract's fields, so the
@@ -100,3 +107,7 @@ from the contract's fields, and a request read back.
 `test_script_runner.py` follows a test owner's feed whose schemas are built
 so, and blocks the watch when an owner that states no answer schema
 answers a change that names no resource.
+`test_library_collection_changes.py` checks Library's feed: its answers
+against the contract and its own schema, a page, a probe, the requests it
+refuses, a held request completed by the next change, cancelled by its
+asker and closed with its holder, removals, and its largest result.
