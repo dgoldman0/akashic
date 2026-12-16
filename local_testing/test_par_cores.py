@@ -26,7 +26,7 @@ MEGAPAD_ROOT = Path(os.environ.get("MEGAPAD_ROOT", AKASHIC_ROOT.parent / "megapa
 sys.path.insert(0, str(MEGAPAD_ROOT))
 
 from asm import assemble  # noqa: E402
-from system import MegapadSystem  # noqa: E402
+from emulator.system import MegapadSystem  # noqa: E402
 
 EVENT_F = AKASHIC_ROOT / "akashic" / "concurrency" / "event.f"
 PAR_F = AKASHIC_ROOT / "akashic" / "concurrency" / "par.f"

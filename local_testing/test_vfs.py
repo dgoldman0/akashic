@@ -34,7 +34,7 @@ if configured_megapad:
 else:
     EMU_DIR = os.path.abspath(os.path.join(ROOT_DIR, "..", "megapad"))
 missing_megapad = [
-    name for name in ("asm.py", "bios.asm", "kdos.f", "system.py")
+    name for name in ("asm.py", "bios.asm", "kdos.f", "emulator/system.py")
     if not os.path.isfile(os.path.join(EMU_DIR, name))
 ]
 if missing_megapad:
@@ -56,7 +56,7 @@ VFS_F      = os.path.join(ROOT_DIR, "akashic", "utils", "fs", "vfs.f")
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 from forth_snapshot import run_file_tests, transcript_checks
 from heap_hog import HEAP_HOG_LINES
 

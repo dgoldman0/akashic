@@ -36,7 +36,7 @@ KDOS_PATH  = os.path.join(EMU_DIR, "kdos.f")
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble                      # noqa: E402
-from system import MegapadSystem              # noqa: E402
+from emulator.system import MegapadSystem              # noqa: E402
 from diskutil import MP64FS, FTYPE_FORTH      # noqa: E402
 
 # ---------------------------------------------------------------------------

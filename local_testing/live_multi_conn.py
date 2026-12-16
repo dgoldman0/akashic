@@ -85,7 +85,7 @@ LIB_FILES = [
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble                             # noqa: E402
-from system import MegapadSystem                     # noqa: E402
+from emulator.system import MegapadSystem                     # noqa: E402
 from nic_backends import TAPBackend, tap_available   # noqa: E402
 
 # ---------------------------------------------------------------------------

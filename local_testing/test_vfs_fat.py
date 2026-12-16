@@ -37,8 +37,8 @@ VFS_FAT_F = os.path.join(ROOT_DIR, "akashic", "utils", "fs", "drivers", "vfs-fat
 
 sys.path.insert(0, MEGAPAD_ROOT)
 from asm import assemble
-from devices import STORAGE_CMD_READ, STORAGE_RESULT_MEDIA_FAILURE
-from system import MegapadSystem
+from emulator.devices import STORAGE_CMD_READ, STORAGE_RESULT_MEDIA_FAILURE
+from emulator.system import MegapadSystem
 from forth_snapshot import (
     failure_message, printed_output, run_file_tests, transcript_checks,
 )

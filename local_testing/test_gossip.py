@@ -30,7 +30,7 @@ EMU_DIR    = os.environ.get(
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 from forth_snapshot import KDOS_DIAGNOSTICS, _run_input, program_output, run_file_tests, transcript_checks, module_source_lines, megapad_module_lines
 
 BIOS_PATH = os.path.join(EMU_DIR, "bios.asm")

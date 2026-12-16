@@ -31,7 +31,7 @@ if not configured_megapad_root:
         "MEGAPAD_ROOT must name the explicitly selected qualified MegaPad worktree"
     )
 MEGAPAD_ROOT = Path(configured_megapad_root).expanduser().resolve()
-for required in ("asm.py", "system.py", "bios.asm", "kdos.f"):
+for required in ("asm.py", "emulator/system.py", "bios.asm", "kdos.f"):
     if not (MEGAPAD_ROOT / required).is_file():
         raise RuntimeError(
             f"MegaPad checkout not found at {MEGAPAD_ROOT}; "
@@ -40,7 +40,7 @@ for required in ("asm.py", "system.py", "bios.asm", "kdos.f"):
 sys.path.insert(0, str(MEGAPAD_ROOT))
 
 from asm import assemble  # noqa: E402
-from system import MegapadSystem  # noqa: E402
+from emulator.system import MegapadSystem  # noqa: E402
 from forth_snapshot import (  # noqa: E402
     failure_message,
     printed_output,

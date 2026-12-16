@@ -25,7 +25,7 @@ MEGAPAD_ROOT = Path(os.environ.get("MEGAPAD_ROOT", PROJECT_ROOT / "megapad"))
 sys.path.insert(0, str(MEGAPAD_ROOT))
 
 from asm import assemble  # noqa: E402
-from system import MegapadSystem  # noqa: E402
+from emulator.system import MegapadSystem  # noqa: E402
 from forth_snapshot import (  # noqa: E402
     failure_message,
     printed_output,

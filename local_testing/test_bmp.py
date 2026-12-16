@@ -18,7 +18,7 @@ AK_DIR     = os.path.join(ROOT_DIR, "akashic")
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 
 BIOS_PATH = os.path.join(EMU_DIR, "bios.asm")
 KDOS_PATH = os.path.join(EMU_DIR, "kdos.f")

@@ -39,7 +39,7 @@ PORTA_F    = os.path.join(AUDIO_DIR, "porta.f")
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 from forth_snapshot import failure_message, printed_output, run_file_tests
 
 BIOS_PATH = os.path.join(EMU_DIR, "bios.asm")

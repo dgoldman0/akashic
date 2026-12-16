@@ -22,7 +22,7 @@ GUARD_F    = os.path.join(ROOT_DIR, "akashic", "concurrency", "guard.f")
 
 sys.path.insert(0, MEGAPAD_DIR)
 from asm import assemble
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 from forth_snapshot import run_file_tests, transcript_checks
 
 BIOS_PATH = os.path.join(MEGAPAD_DIR, "bios.asm")

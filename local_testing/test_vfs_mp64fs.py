@@ -33,7 +33,7 @@ VFS_MP_F  = os.path.join(ROOT_DIR, "akashic", "utils", "fs", "drivers", "vfs-mp6
 
 sys.path.insert(0, MEGAPAD_ROOT)
 from asm import assemble
-from devices import (
+from emulator.devices import (
     STORAGE_CMD_FLUSH,
     STORAGE_CMD_READ,
     STORAGE_CMD_WRITE,
@@ -41,7 +41,7 @@ from devices import (
     STORAGE_RESULT_MEDIA_FAILURE,
     STORAGE_RESULT_OK,
 )
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 from forth_snapshot import (
     failure_message, printed_output, run_file_tests, transcript_checks,
 )

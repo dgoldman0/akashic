@@ -31,7 +31,7 @@ SOURCE_ROOT: Final = ROOT / "akashic"
 sys.path.insert(0, str(LOCAL_TESTING))
 
 import akashic_tui as harness  # noqa: E402
-from devices import STORAGE_CMD_WRITE  # noqa: E402
+from emulator.devices import STORAGE_CMD_WRITE  # noqa: E402
 
 
 PROFILE: Final = "desktop-library-burrow"

@@ -36,7 +36,7 @@ DEPS = [
 
 sys.path.insert(0, EMU_DIR)
 from asm import assemble
-from system import MegapadSystem
+from emulator.system import MegapadSystem
 from forth_snapshot import (
     failure_message, printed_output, run_file_tests, transcript_checks,
 )

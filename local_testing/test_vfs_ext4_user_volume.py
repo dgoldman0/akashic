@@ -21,7 +21,7 @@ import pytest
 
 import test_vfs_ext4 as ext4
 import test_vfs_replace_ext4 as rx
-from devices import STORAGE_CMD_READ
+from emulator.devices import STORAGE_CMD_READ
 from test_vfs_ext4 import (  # noqa: F401  (session fixtures)
     canonical_images,
     jbd2_toolchain,

@@ -29,8 +29,8 @@ import machine_backends  # noqa: E402
 from toolchain.image.closure import dependency_order  # noqa: E402
 from machine_backends import Printed  # noqa: E402
 from native_forth import load_sources, module_source  # noqa: E402
-from system import HBW_SIZE as EMULATOR_HBW_SIZE  # noqa: E402
-from devices import (  # noqa: E402
+from emulator.system import HBW_SIZE as EMULATOR_HBW_SIZE  # noqa: E402
+from emulator.devices import (  # noqa: E402
     STORAGE_CMD_FLUSH,
     STORAGE_CMD_READ,
     STORAGE_CMD_WRITE,
