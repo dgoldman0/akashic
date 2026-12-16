@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import math
 import re
 
 from rich_terminal.retained_scene import ControlKind, ControlState
@@ -58,8 +59,6 @@ from rich_terminal_desktop_acceptance import (
     JourneyProgress,
     PhysicalDesktopAcceptanceError,
     _collection_claims_in,
-    _desktop_tile_bounds,
-    _desktop_tile_contains,
     _notice_claim,
     _ordinary_menu_in_tile,
     _prompt_claim,
@@ -166,6 +165,32 @@ def _task_labels(projection) -> tuple[str, ...]:
     )
 
 
+def _study_tile_bounds(projection, tile: int) -> tuple[int, int, int, int]:
+    """Return TILE's logical half-open bounds under Desk's live _DESK-GRID
+    layout for the current number of visible tasks (3 -> 2x2, 4 -> 2x2,
+    5 -> 3x2)."""
+
+    n = max(1, len(_task_labels(projection)))
+    cols = math.isqrt(n)
+    if cols * cols < n:
+        cols += 1
+    rows = (n + cols - 1) // cols
+    col = tile % cols
+    row = tile // cols
+    w = projection.cols
+    h = max(1, projection.rows - 1)
+    tw = max(0, (w - (cols - 1)) // cols)
+    th = max(0, (h - (rows - 1)) // rows)
+    lw = max(0, (w - (cols - 1)) - tw * (cols - 1))
+    lh = max(0, (h - (rows - 1)) - th * (rows - 1))
+    left = col * (tw + 1)
+    top = row * (th + 1)
+    width = lw if col == cols - 1 else tw
+    height = lh if row == rows - 1 else th
+    return (left, top, min(projection.cols, left + max(1, width)),
+            min(projection.rows, top + max(1, height)))
+
+
 class StudyJourney(FrameBoundJourney):
     """End-to-end physical journey for the shipped Study configuration."""
 
@@ -268,7 +293,7 @@ class StudyJourney(FrameBoundJourney):
 
     @staticmethod
     def _transcript(projection):
-        bounds = _desktop_tile_bounds(projection, AGENT_TILE)
+        bounds = _study_tile_bounds(projection, AGENT_TILE)
         left, top, right, bottom = bounds
         views = [
             claim
@@ -327,7 +352,7 @@ class StudyJourney(FrameBoundJourney):
         return views[0] if len(views) == 1 else None
 
     def _review(self, offer, generation, projection, sender, operation, target, milestone):
-        bounds = _desktop_tile_bounds(projection, AGENT_TILE)
+        bounds = _study_tile_bounds(projection, AGENT_TILE)
         review = AgentAloneJourney._review(projection, bounds)
         if review is None:
             return self._wait(f"the Agent's review of {operation}")
@@ -371,7 +396,7 @@ class StudyJourney(FrameBoundJourney):
             return self._focus(LIBRARY_TILE, "study-tiles-open", self.LIBRARY_CHECK,
                                offer, generation, sender)
         if self.stage == self.LIBRARY_CHECK:
-            bounds = _desktop_tile_bounds(projection, LIBRARY_TILE)
+            bounds = _study_tile_bounds(projection, LIBRARY_TILE)
             if not _residual_contains(projection, LIBRARY_FILTERED, bounds):
                 return self._wait("Library opened filtered on The solar system corpus")
             # Titles clip in Library's list column; verify a real astronomy source.
@@ -392,7 +417,7 @@ class StudyJourney(FrameBoundJourney):
         return self._agent(offer, generation, projection, sender)
 
     def _pad(self, offer, generation, projection, sender) -> JourneyProgress:
-        bounds = _desktop_tile_bounds(projection, PAD_TILE)
+        bounds = _study_tile_bounds(projection, PAD_TILE)
         prompt = _prompt_claim(projection, PAD_OPEN_PROMPT_MARKER, bounds)
         if self.stage == self.PAD:
             return self._step("pad-focused", "send_key", "ctrl+o", self.PAD_PROMPT,
@@ -461,7 +486,7 @@ class StudyJourney(FrameBoundJourney):
                 return self._wait("Desk's launcher closed after opening File Explorer")
             if not self._focused(projection, FEXP_TILE):
                 return self._wait("File Explorer open with focus")
-            bounds = _desktop_tile_bounds(projection, FEXP_TILE)
+            bounds = _study_tile_bounds(projection, FEXP_TILE)
             left, top, right, bottom = bounds
             trees = [
                 claim for claim in projection.semantic_item_view_claims
@@ -476,7 +501,7 @@ class StudyJourney(FrameBoundJourney):
             return self._step("fexp-opened", "item_select", tree.value(src_row.item_key),
                               self.FEXP_SOURCES, offer, generation, sender)
 
-        bounds = _desktop_tile_bounds(projection, FEXP_TILE)
+        bounds = _study_tile_bounds(projection, FEXP_TILE)
         left, top, right, bottom = bounds
         tables = [
             claim for claim in projection.semantic_item_view_claims
@@ -542,7 +567,7 @@ class StudyJourney(FrameBoundJourney):
             return self._step("streams-opened", "send_key", "s", self.STREAMS_SOURCES,
                               offer, generation, sender)
 
-        bounds = _desktop_tile_bounds(projection, STREAMS_TILE)
+        bounds = _study_tile_bounds(projection, STREAMS_TILE)
         if self.stage == self.STREAMS_TIMELINE:
             cards = self._streams_cards(projection, bounds, checkable=False)
             if cards is None:
@@ -585,7 +610,7 @@ class StudyJourney(FrameBoundJourney):
                           self.STREAMS_TIMELINE, offer, generation, sender)
 
     def _agent(self, offer, generation, projection, sender) -> JourneyProgress:
-        bounds = _desktop_tile_bounds(projection, AGENT_TILE)
+        bounds = _study_tile_bounds(projection, AGENT_TILE)
         prompt = _prompt_claim(projection, AGENT_PROMPT_MARKER, bounds)
         transcript = self._transcript(projection)
 
