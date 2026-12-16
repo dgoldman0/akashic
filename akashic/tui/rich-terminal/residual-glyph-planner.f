@@ -705,7 +705,8 @@ VARIABLE _RGRP-CHECK-U
     _RGRP-REGION-Z @ _RGRP-I32? 0= IF 0 EXIT THEN
     _RGRP-OBJECT-Z @ _RGRP-I32? 0= IF 0 EXIT THEN
     _RGRP-REGION-F @
-        RTE-REGION-VISIBLE RTE-REGION-CLIPPED OR INVERT AND IF 0 EXIT THEN
+        RTE-REGION-VISIBLE RTE-REGION-CLIPPED OR RTE-REGION-GROUND OR
+        INVERT AND IF 0 EXIT THEN
     _RGRP-MAX-RUN-U @ _RGRP-U32? 0= IF 0 EXIT THEN
 
     \ A signed i32 origin plus a positive u32 extent is bounded by the native
@@ -1377,7 +1378,10 @@ VARIABLE _RGRP-PLAIN-N      \ the plain cells appended to it so far
 \ CELL's text byte when it is a plain cell of the open run, else -1.
 : _RGRP-PLAIN-BYTE  ( cell -- byte|-1 )
     DUP CELL-STYLE@ _RGRP-PLAIN-STYLE @ <> IF DROP -1 EXIT THEN
-    CELL-CP@ DUP 0= IF DROP 32 EXIT THEN
+    CELL-CP@ DUP 0= IF DROP 32 THEN
+    _RGRP-REGION-F @ RTE-REGION-GROUND AND IF
+        _RGRP-RUN-ATTRS @ 0= OVER 32 = AND IF DROP -1 EXIT THEN
+    THEN
     DUP 0x20 0x7F WITHIN IF EXIT THEN
     DROP -1 ;
 
@@ -1413,8 +1417,20 @@ VARIABLE _RGRP-PLAIN-N      \ the plain cells appended to it so far
     _RGRP-PLAIN-N @ DUP _RGRP-COL +! DUP _RGRP-TEXT-USED +!
     DUP _RGRP-RUN-TEXT-U +! _RGRP-RUN-WIDTH +! ;
 
+\ True when the current cell is a plain blank space in a GROUND region
+\ (painted by the terminal's opaque look surface rather than a GLYPH_RUN).
+: _RGRP-GROUND-BLANK?  ( -- flag )
+    _RGRP-REGION-F @ RTE-REGION-GROUND AND 0= IF 0 EXIT THEN
+    _RGRP-CELL-XN @ 0<> IF 0 EXIT THEN
+    _RGRP-CELL-ATTRS @ 0<> IF 0 EXIT THEN
+    _RGRP-CELL @ CELL-ATTRS@ CELL-A-CONT CELL-A-WIDE OR AND 0<> IF 0 EXIT THEN
+    _RGRP-CELL-CP @ DUP 0= SWAP 32 = OR ;
+
 : _RGRP-RESIDUAL-CELL?  ( -- flag )
     _RGRP-LOAD-CELL? 0= IF 0 EXIT THEN
+    _RGRP-GROUND-BLANK? IF
+        _RGRP-CLOSE-RUN? EXIT
+    THEN
     _RGRP-RUN-OPEN @ IF
         _RGRP-CONTINUES? 0= IF
             _RGRP-STATUS @ RGRP-S-OK <> IF 0 EXIT THEN
@@ -1432,7 +1448,9 @@ VARIABLE _RGRP-PLAIN-N      \ the plain cells appended to it so far
     ELSE
         _RGRP-OPEN-RUN
         _RGRP-APPEND-CELL? 0= IF 0 EXIT THEN
-        _RGRP-RP-COUNT @ IF _RGRP-ADOPT? 0= IF 0 EXIT THEN THEN
+        _RGRP-RP-COUNT @ _RGRP-REGION-F @ RTE-REGION-GROUND AND 0= AND IF
+            _RGRP-ADOPT? 0= IF 0 EXIT THEN
+        THEN
     THEN
     _RGRP-PLAIN-CELLS -1 ;
 

@@ -269,10 +269,16 @@ def test_provider_chrome_start_delta_and_host_projection(backend: str) -> None:
 
         # START define + publish through real PT -> host RetainedScene & RetainedView.
         h.begin("PT-RET-REPLACE-START")
+        # Also exercise RTE-REGION-GROUND (bit 3 = 8) under CHROME.
+        assert h.call(
+            "RTE-REGION-DEFINE",
+            1, 1, 2, 0, 0, 20, 2, 0, 0, 0, 0, -4, 9, h.facade,
+        )[0] == (0,)
         assert h.call("RTE-STATIC-DEFINE", sb, h.facade)[0] == (0,)
         assert h.call("RTE-STATIC-DEFINE", div, h.facade)[0] == (0,)
         h.publish()
         owner = h.installed()
+        assert owner.regions[2].ground is True
         assert isinstance(owner.objects[1].body, ScrollbarBody)
         assert owner.objects[1].body == ScrollbarBody(
             orientation=ChromeOrientation.VERTICAL,
@@ -288,7 +294,9 @@ def test_provider_chrome_start_delta_and_host_projection(backend: str) -> None:
         )
 
         _, plane = project_composite_draw_plane(h.driver.core.output_view)
-        draws = plane.regions[0].draws
+        by_id = {r.region_id: r for r in plane.regions}
+        assert by_id[2].ground is True
+        draws = by_id[1].draws
         assert any(isinstance(d, ScrollbarDraw) and d.offset == 3 for d in draws)
         assert any(
             isinstance(d, DividerDraw)
@@ -339,5 +347,9 @@ def test_provider_chrome_refuses_cleanly_without_chrome_feature(backend: str) ->
         assert h.call("RTE-HYBRID-PREFLIGHT", hybrid, out, h.facade)[0] == (2,)
         h.begin("PT-RET-REPLACE-START")
         assert h.call("RTE-STATIC-DEFINE", sb, h.facade)[0] == (2,)
+        assert h.call(
+            "RTE-REGION-DEFINE",
+            1, 1, 2, 0, 0, 20, 2, 0, 0, 0, 0, -4, 9, h.facade,
+        )[0] == (2,)
     finally:
         h.close()

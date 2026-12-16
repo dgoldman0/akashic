@@ -5191,12 +5191,16 @@ def _shell_scene_geometry(plane, cols: int, rows: int):
             if _rectangle_cells(viewport) & content_cells:
                 raise PhysicalDesktopAcceptanceError("a notice lies over PANE content")
             roles[region.region_id] = "notice"
-        elif region.draws and all(isinstance(draw, GlyphRunDraw) for draw in region.draws):
+        elif (region.ground or region.draws) and all(isinstance(draw, GlyphRunDraw) for draw in region.draws):
             full_surface(region)
             for draw in region.draws:
                 _logical, visible = _visible_draw_rectangle(region, draw, cols, rows)
                 if visible is not None and _rectangle_cells(visible) & (content_cells | shell_cells):
                     raise PhysicalDesktopAcceptanceError("global residual glyphs intrude on PANE or shell claims")
+            if region.ground:
+                for pane in panes:
+                    if indices[region.region_id] >= indices[pane.region_id]:
+                        raise PhysicalDesktopAcceptanceError("ground shell region paints over PANE chrome")
             roles[region.region_id] = "residual"
         else:
             raise PhysicalDesktopAcceptanceError("shell scene has an unrelated or nonmatching region")
@@ -5376,6 +5380,7 @@ def reconstruct_retained_screen(
                     foreground_instrument_cells.update(_rectangle_cells(visible))
     glyphs: list[str | None] = [None] * (cell.cols * cell.rows)
     glyph_cells: set[tuple[int, int]] = set()
+    ground_cells: set[tuple[int, int]] = set()
     glyph_z_orders: dict[tuple[int, int], int] = {}
     semantic_cells: set[tuple[int, int]] = set()
     opaque_semantic_cells: set[tuple[int, int]] = set()
@@ -5415,6 +5420,10 @@ def reconstruct_retained_screen(
         tuple[int, ControlIdentity, int, _LogicalRectangle | None],
     ] = {}
     for region in plane.regions:
+        if region.ground:
+            vp = _region_viewport_rectangle(region, cell.cols, cell.rows)
+            if vp is not None:
+                ground_cells.update(_rectangle_cells(vp))
         for draw in region.draws:
             if not isinstance(draw, DocumentDraw):
                 continue
@@ -5944,7 +5953,7 @@ def reconstruct_retained_screen(
     # Equal-z glyph objects precede semantic roots in RetainedRegionDraw.
     # Open popups are deferred above ordinary draws within their region by
     # the compositor, so their backing has no additional root-z constraint.
-    covered = glyph_cells | opaque_semantic_cells | instrument_cells
+    covered = ground_cells | glyph_cells | opaque_semantic_cells | instrument_cells
     missing_menu_underlay = menu_underlay_cells - covered
     if missing_menu_underlay:
         raise PhysicalDesktopAcceptanceError(

@@ -819,3 +819,15 @@ def test_desks_status_lies_across_the_taskbar_row_past_its_entries():
 def test_desks_status_region_must_be_the_taskbar_row_past_its_entries(changes,message):
     with pytest.raises(ERROR,match=message):
         _project(_status_scene(**changes))
+
+
+def test_ground_shell_base_region_covers_empty_space_and_sorts_before_panes():
+    base = _scene()
+    ground = replace(_region(99, (), z=-4), ground=True)
+    offer = _offer([ground, *base.retained.regions])
+    panes, bars, cells, roles = acceptance._shell_scene_geometry(offer.retained, COLS, ROWS)
+    assert roles[99] == 'residual'
+    assert _project(offer).glyph_cell_count >= 0
+    late_ground = replace(_region(99, (), z=0), ground=True)
+    with pytest.raises(ERROR, match='paints over PANE chrome|blocks an earlier'):
+        acceptance._shell_scene_geometry(_offer([*base.retained.regions, late_ground]).retained, COLS, ROWS)
