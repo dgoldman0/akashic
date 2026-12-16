@@ -144,3 +144,18 @@ def test_button_body_is_exact(dlg):
     for payload in (button()[:-1], button() + b'\0', button(tag=0), button(version=2)):
         assert dlg.button(payload) == (0,)
     assert dlg.call('BTN1-VALIDATE', 0, 8) == (0,)
+
+
+def test_dialog_optional_scroll_and_line_looks_trailers(dlg):
+    scroll = struct.pack('<III', 2, 10, 2)
+    looks = bytes([4, 5])
+    # Scroll alone, looks alone, and both together are accepted and charge only message bytes.
+    assert dlg.check(dialog(flags=2) + scroll, b'Delete') == (len(MESSAGE), MASK)
+    assert dlg.check(dialog(flags=4) + looks, b'Delete') == (len(MESSAGE), MASK)
+    assert dlg.check(dialog(flags=6) + scroll + looks, b'Delete') == (len(MESSAGE), MASK)
+    # Noncanonical flag bit, notice+scroll, out-of-range scroll_top, bad look, and wrong length fail.
+    assert dlg.check(dialog(flags=8), b'Delete') == (0, 0)
+    assert dlg.check(dialog(flags=3) + scroll, b'Delete') == (0, 0)
+    assert dlg.check(dialog(flags=2) + struct.pack('<III', 9, 10, 2), b'Delete') == (0, 0)
+    assert dlg.check(dialog(flags=4) + bytes([4, 6]), b'Delete') == (0, 0)
+    assert dlg.check(dialog(flags=6) + scroll + looks + b'\0', b'Delete') == (0, 0)

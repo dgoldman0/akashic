@@ -20,6 +20,7 @@ REQUIRE ../../../draw.f
 REQUIRE ../../../keys.f
 REQUIRE ../../../region.f
 REQUIRE ../../../widgets/field.f
+REQUIRE ../../../widgets/list.f
 REQUIRE ../runtime.f
 
 40  CONSTANT _ARSP-RUNTIME
@@ -42,7 +43,13 @@ REQUIRE ../runtime.f
 520 CONSTANT _ARSP-FIRST           \ the first row the view shows
 528 CONSTANT _ARSP-LAST            \ the row past the last it shows
 536 CONSTANT _ARSP-CONTENT         \ the revision of what the fields show
-544 CONSTANT AGENT-SETTINGS-PANEL-SIZE
+544 CONSTANT _ARSP-HDR-LIST
+552 CONSTANT _ARSP-HDR-RGN
+560 CONSTANT _ARSP-INFO-LIST
+568 CONSTANT _ARSP-INFO-RGN
+576 CONSTANT _ARSP-FTR-LIST
+584 CONSTANT _ARSP-FTR-RGN
+592 CONSTANT AGENT-SETTINGS-PANEL-SIZE
 
 \ The settings, by row: provider, model, reasoning, speed, verbosity.
 \ The provider row shows only for a choice of providers.
@@ -95,16 +102,6 @@ VARIABLE _ARSP-N
     _ARSP-CHOICE IF 0 ELSE 1 THEN _ARSP-P @ _ARSP.FIRST !
     IF _ARSP-SETTINGS ELSE 1 THEN _ARSP-P @ _ARSP.LAST ! ;
 
-: _ARSP-HEADER  ( -- )
-    15 24 1 DRW-STYLE!
-    32 0 0 1 _ARSP-W @ DRW-FILL-RECT
-    S" Run settings" 0 2 _ARSP-TEXT ;
-
-: _ARSP-FOOTER  ( addr len -- )
-    253 236 0 DRW-STYLE!
-    32 _ARSP-H @ 1- 0 1 _ARSP-W @ DRW-FILL-RECT
-    _ARSP-H @ 1- 2 _ARSP-TEXT ;
-
 : _ARSP-CHOICE-SELECTED  ( model efforts? -- index )
     >R _ARSP-M !
     _ARSP-M @ 0= IF R> DROP -1 EXIT THEN
@@ -123,6 +120,119 @@ VARIABLE _ARSP-N
         1 _ARSP-I +!
     REPEAT
     R> DROP -1 ;
+
+: _ARSP-DESC$  ( -- a u )
+    _ARSP-P @ ARSP.ROW @ 0= IF
+        S" The provider that runs the Agent; each keeps its own key and settings."
+        EXIT
+    THEN
+    _ARSP-M @ 0= IF 0 0 EXIT THEN
+    _ARSP-P @ ARSP.ROW @ CASE
+        1 OF _ARSP-M @ ARMODEL-DESC ENDOF
+        2 OF
+            _ARSP-M @ -1 _ARSP-CHOICE-SELECTED DUP 0< IF
+                DROP 0 0
+            ELSE
+                _ARSP-M @ ARMODEL-EFFORT-NTH ARCH-DESC
+            THEN
+        ENDOF
+        3 OF
+            _ARSP-M @ 0 _ARSP-CHOICE-SELECTED DUP 0< IF
+                DROP S" Standard response speed"
+            ELSE
+                _ARSP-M @ ARMODEL-TIER-NTH ARCH-DESC
+            THEN
+        ENDOF
+        >R 0 0 R>
+    ENDCASE ;
+
+: _ARSP-FOOTER$  ( -- a u )
+    _ARSP-S @ 0= IF S" Close" EXIT THEN
+    _ARSP-S @ ARSET.STATE @ CASE
+        ARSET-STATE-READY   OF S" Refresh catalog   Close" ENDOF
+        ARSET-STATE-EMPTY   OF S" Refresh catalog   Close" ENDOF
+        ARSET-STATE-LOADING OF S" Cancel refresh   Close" ENDOF
+        ARSET-STATE-ERROR   OF S" Retry refresh   Close" ENDOF
+        >R S" Close" R>
+    ENDCASE ;
+
+: _ARSP-LIST-KEY  ( index widget -- key ) DROP 1+ ;
+
+: _ARSP-HDR-FLAGS  ( index widget -- flags ) 2DROP LST-ROW-SECTION ;
+
+: _ARSP-HDR-FIELD  ( index col widget -- a u )
+    2DROP DROP S" Run settings" ;
+
+: _ARSP-FTR-FIELD  ( index col widget -- a u )
+    NIP NIP LST-CONTEXT@ _ARSP-P !
+    _ARSP-P @ ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS _ARSP-S !
+    _ARSP-FOOTER$ ;
+
+: _ARSP-INFO-COUNT  ( -- n )
+    _ARSP-S @ 0= IF _ARSP-CHOICE IF 2 ELSE 1 THEN EXIT THEN
+    _ARSP-S @ ARSET.STATE @ CASE
+        ARSET-STATE-READY   OF 1 ENDOF
+        ARSET-STATE-EMPTY   OF 1 ENDOF
+        ARSET-STATE-LOADING OF 1 ENDOF
+        ARSET-STATE-ERROR   OF 2 ENDOF
+        0 SWAP
+    ENDCASE ;
+
+: _ARSP-INFO-FIELD  ( index col widget -- a u )
+    NIP LST-CONTEXT@ _ARSP-P !
+    _ARSP-P @ ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS _ARSP-S !
+    _ARSP-S @ 0= IF
+        0= IF S" This provider exposes no run settings."
+        ELSE S" The provider that runs the Agent; each keeps its own key and settings."
+        THEN EXIT
+    THEN
+    _ARSP-S @ ARSET.STATE @ CASE
+        ARSET-STATE-READY OF
+            DROP _ARSP-S @ ARSET-SELECTED-MODEL _ARSP-M ! _ARSP-DESC$
+        ENDOF
+        ARSET-STATE-EMPTY OF
+            DROP S" The model catalog has not been loaded."
+        ENDOF
+        ARSET-STATE-LOADING OF
+            DROP S" Loading available models..."
+        ENDOF
+        ARSET-STATE-ERROR OF
+            0= IF S" Model catalog failed" ELSE _ARSP-S @ ARSET-ERROR THEN
+        ENDOF
+        NIP 0 0 ROT
+    ENDCASE ;
+
+: _ARSP-HEADER  ( -- )
+    _ARSP-P @ WDG-REGION DUP RGN-ROW SWAP RGN-COL 1 _ARSP-W @
+        _ARSP-P @ _ARSP-HDR-RGN + @ RGN-BOUNDS!
+    15 24 0 DRW-STYLE! DRW-STYLE-SAVE
+    _ARSP-P @ _ARSP-HDR-LIST + @ _ARSP-P @ WDG-REGION WDG-DRAW-IN ;
+
+: _ARSP-FOOTER  ( -- )
+    _ARSP-H @ 2 < IF EXIT THEN
+    _ARSP-P @ WDG-REGION DUP RGN-ROW _ARSP-H @ 1- + SWAP RGN-COL 1 _ARSP-W @
+        _ARSP-P @ _ARSP-FTR-RGN + @ RGN-BOUNDS!
+    253 236 0 DRW-STYLE! DRW-STYLE-SAVE
+    _ARSP-P @ _ARSP-FTR-LIST + @ _ARSP-P @ WDG-REGION WDG-DRAW-IN ;
+
+: _ARSP-DRAW-INFO  ( top-row -- )
+    _ARSP-H @ 1- OVER - DUP 1 < IF 2DROP EXIT THEN
+    _ARSP-P @ WDG-REGION DUP RGN-ROW 3 PICK + SWAP RGN-COL ROT _ARSP-W @
+        _ARSP-P @ _ARSP-INFO-RGN + @ RGN-BOUNDS!
+    DROP
+    _ARSP-INFO-COUNT _ARSP-P @ _ARSP-INFO-LIST + @
+    2DUP LST-COUNT <> IF LST-ROWS! ELSE 2DROP THEN
+    _ARSP-S @ ?DUP IF ARSET.STATE @ ARSET-STATE-ERROR = ELSE 0 THEN IF
+        203 234 0
+    ELSE
+        244 234 0
+    THEN DRW-STYLE! DRW-STYLE-SAVE
+    _ARSP-P @ _ARSP-INFO-LIST + @ _ARSP-P @ WDG-REGION WDG-DRAW-IN ;
+
+: _ARSP-REFRESH-CHROME  ( panel -- )
+    DUP _ARSP-HDR-LIST + @ ?DUP IF LST-REFRESH THEN
+    DUP _ARSP-INFO-LIST + @ ?DUP IF LST-REFRESH THEN
+    _ARSP-FTR-LIST + @ ?DUP IF LST-REFRESH THEN ;
 
 \ =====================================================================
 \  The settings as choices
@@ -378,43 +488,12 @@ VARIABLE _ARSP-STATUS
 \ The description sits below the fields shown.
 : _ARSP-BELOW  ( -- row ) _ARSP-P @ _ARSP-SPAN - 2 * 4 + ;
 
-: _ARSP-DESCRIPTION  ( -- )
-    244 234 0 DRW-STYLE!
-    _ARSP-P @ ARSP.ROW @ 0= IF
-        S" The provider that runs the Agent; each keeps its own key and settings."
-        _ARSP-BELOW 3 _ARSP-TEXT EXIT
-    THEN
-    _ARSP-M @ 0= IF EXIT THEN
-    _ARSP-P @ ARSP.ROW @ CASE
-        1 OF _ARSP-M @ ARMODEL-DESC ENDOF
-        2 OF
-            _ARSP-M @ -1 _ARSP-CHOICE-SELECTED DUP 0< IF
-                DROP 0 0
-            ELSE
-                _ARSP-M @ ARMODEL-EFFORT-NTH ARCH-DESC
-            THEN
-        ENDOF
-        3 OF
-            _ARSP-M @ 0 _ARSP-CHOICE-SELECTED DUP 0< IF
-                DROP S" Standard response speed"
-            ELSE
-                _ARSP-M @ ARMODEL-TIER-NTH ARCH-DESC
-            THEN
-        ENDOF
-        >R 0 0 R>
-    ENDCASE
-    _ARSP-BELOW 3 _ARSP-TEXT ;
-
 : _ARSP-DRAW-READY  ( -- )
     _ARSP-FIELDS-ENSURE IF _ARSP-DRAW-FIELDS THEN
-    _ARSP-DESCRIPTION
-    S" Refresh catalog   Close" _ARSP-FOOTER ;
+    _ARSP-BELOW _ARSP-DRAW-INFO
+    _ARSP-FOOTER ;
 
 : _ARSP-NOT-READY  ( -- )  0 _ARSP-P @ _ARSP-READY + ! ;
-
-\ Before a provider's catalog is ready, only the provider's own field
-\ shows, for a choice, and the catalog's state below it.
-: _ARSP-STATE-TEXT  ( addr len -- ) _ARSP-BELOW 1- 3 _ARSP-TEXT ;
 
 : _ARSP-DRAW-CHOICE  ( -- )
     _ARSP-CHOICE 0= IF _ARSP-NOT-READY EXIT THEN
@@ -424,39 +503,16 @@ VARIABLE _ARSP-STATUS
     DUP _ARSP-P ! WDG-REGION DUP RGN-W _ARSP-W ! RGN-H _ARSP-H !
     253 234 0 DRW-STYLE!
     32 0 0 _ARSP-H @ _ARSP-W @ DRW-FILL-RECT
-    _ARSP-HEADER
     _ARSP-P @ ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS _ARSP-S !
+    _ARSP-HEADER
     _ARSP-S @ ?DUP IF ARSET.STATE @ ARSET-STATE-READY = ELSE 0 THEN
     DUP _ARSP-ROWS IF
         _ARSP-S @ ARSET-SELECTED-MODEL _ARSP-M !
         _ARSP-DRAW-READY DRW-STYLE-RESET EXIT
     THEN
     0 _ARSP-M ! _ARSP-DRAW-CHOICE
-    _ARSP-S @ 0= IF
-        244 234 0 DRW-STYLE!
-        S" This provider exposes no run settings." _ARSP-STATE-TEXT
-        _ARSP-CHOICE IF _ARSP-DESCRIPTION THEN
-        S" Close" _ARSP-FOOTER DRW-STYLE-RESET EXIT
-    THEN
-    _ARSP-S @ ARSET.STATE @ CASE
-        ARSET-STATE-EMPTY OF
-            244 234 0 DRW-STYLE!
-            S" The model catalog has not been loaded." _ARSP-STATE-TEXT
-            S" Refresh catalog   Close" _ARSP-FOOTER
-        ENDOF
-        ARSET-STATE-LOADING OF
-            244 234 0 DRW-STYLE!
-            S" Loading available models..." _ARSP-STATE-TEXT
-            S" Cancel refresh   Close" _ARSP-FOOTER
-        ENDOF
-        ARSET-STATE-ERROR OF
-            203 234 1 DRW-STYLE!
-            S" Model catalog failed" _ARSP-STATE-TEXT
-            253 234 0 DRW-STYLE!
-            _ARSP-S @ ARSET-ERROR _ARSP-BELOW 1+ 3 _ARSP-TEXT
-            S" Retry refresh   Close" _ARSP-FOOTER
-        ENDOF
-    ENDCASE
+    _ARSP-BELOW 1- _ARSP-DRAW-INFO
+    _ARSP-FOOTER
     DRW-STYLE-RESET ;
 
 \ =====================================================================
@@ -476,7 +532,8 @@ VARIABLE _ARSP-H-EV
         4 OF _ARSP-H-P @ ARSP.RUNTIME @ ARUNTIME-VERBOSITY! ENDOF
         NIP ARSET-S-INVALID SWAP
     ENDCASE
-    _ARSP-H-P @ ARSP.LAST-STATUS ! _ARSP-H-P @ WDG-DIRTY ;
+    _ARSP-H-P @ ARSP.LAST-STATUS !
+    _ARSP-H-P @ DUP _ARSP-REFRESH-CHROME WDG-DIRTY ;
 
 \ An adjustment chooses the setting it was asked of and moves its choice by
 \ COUNT, wrapping; an activation moves it to the next choice.
@@ -491,7 +548,8 @@ VARIABLE _ARSP-H-EV
 
 : _ARSP-REFRESH  ( panel -- )
     DUP _ARSP-P ! ARSP.RUNTIME @ ARUNTIME-RUN-SETTINGS-REFRESH
-    _ARSP-P @ ARSP.LAST-STATUS ! _ARSP-P @ WDG-DIRTY ;
+    _ARSP-P @ ARSP.LAST-STATUS !
+    _ARSP-P @ DUP _ARSP-REFRESH-CHROME WDG-DIRTY ;
 
 : _ARSP-CLOSE  ( panel -- )
     DUP WDG-HIDE
@@ -502,7 +560,8 @@ VARIABLE _ARSP-H-EV
 : _ARSP-MOVE  ( delta -- )
     _ARSP-H-P @ _ARSP-SPAN - DUP 1 < IF 2DROP EXIT THEN >R
     _ARSP-H-P @ ARSP.ROW @ _ARSP-H-P @ _ARSP.FIRST @ - + R@ + R> MOD
-    _ARSP-H-P @ _ARSP.FIRST @ + _ARSP-H-P @ ARSP.ROW ! _ARSP-H-P @ WDG-DIRTY ;
+    _ARSP-H-P @ _ARSP.FIRST @ + _ARSP-H-P @ ARSP.ROW !
+    _ARSP-H-P @ DUP _ARSP-REFRESH-CHROME WDG-DIRTY ;
 
 \ The chosen setting's field takes the event while the fields are shown.
 : _ARSP-CHOSEN-HANDLE  ( -- )
@@ -584,10 +643,25 @@ VARIABLE _ARSP-N-R
         ['] _ARSP-ACTIVATED OVER FLD-ON-ACTIVATE
         ['] _ARSP-ADJUSTED SWAP FLD-ON-ADJUST
     LOOP
+    _ARSP-N-RGN @ 0 0 1 1 RGN-SUB DUP _ARSP-N-P @ _ARSP-HDR-RGN + !
+    ['] _ARSP-LIST-KEY ['] _ARSP-HDR-FIELD LST-NEW DUP _ARSP-N-P @ _ARSP-HDR-LIST + !
+    LST-LOG OVER LST-MODE!
+    ['] _ARSP-HDR-FLAGS OVER LST-ROW-FLAGS!
+    1 SWAP LST-ROWS!
+    _ARSP-N-RGN @ 0 0 1 1 RGN-SUB DUP _ARSP-N-P @ _ARSP-INFO-RGN + !
+    ['] _ARSP-LIST-KEY ['] _ARSP-INFO-FIELD LST-NEW DUP _ARSP-N-P @ _ARSP-INFO-LIST + !
+    LST-LOG LST-UNTRUSTED OR OVER LST-MODE!
+    _ARSP-N-P @ OVER LST-CONTEXT!
+    1 SWAP LST-ROWS!
+    _ARSP-N-RGN @ 0 0 1 1 RGN-SUB DUP _ARSP-N-P @ _ARSP-FTR-RGN + !
+    ['] _ARSP-LIST-KEY ['] _ARSP-FTR-FIELD LST-NEW DUP _ARSP-N-P @ _ARSP-FTR-LIST + !
+    LST-LOG OVER LST-MODE!
+    _ARSP-N-P @ OVER LST-CONTEXT!
+    1 SWAP LST-ROWS!
     DUP WDG-HIDE ;
 
 : ARSP-SHOW  ( panel -- )
-    0 OVER ARSP.LAST-STATUS ! WDG-SHOW ;
+    0 OVER ARSP.LAST-STATUS ! DUP _ARSP-REFRESH-CHROME WDG-SHOW ;
 
 : ARSP-ACTIVE?  ( panel -- flag ) WDG-VISIBLE? ;
 
@@ -601,7 +675,7 @@ VARIABLE _ARSP-N-R
     _ARSP-SETTINGS-REVISION _ARSP-P @ ARSP.REVISION !
     _ARSP-S @ _ARSP-P @ _ARSP-SHOWN + !
     _ARSP-CHOICE-REVISION _ARSP-P @ _ARSP-CHOICE-REV + !
-    _ARSP-P @ WDG-DIRTY -1 ;
+    _ARSP-P @ DUP _ARSP-REFRESH-CHROME WDG-DIRTY -1 ;
 
 : ARSP-ON-CLOSE  ( xt panel -- ) ARSP.CLOSE-XT ! ;
 
@@ -616,4 +690,10 @@ VARIABLE _ARSP-N-R
         DUP 0 SWAP _ARSPF.RAW @ ?DUP IF FREE THEN
         1 SWAP _ARSPF.RAW @ ?DUP IF FREE THEN
     LOOP
+    _ARSP-N-P @ _ARSP-HDR-LIST + @ ?DUP IF LST-FREE THEN
+    _ARSP-N-P @ _ARSP-HDR-RGN + @ ?DUP IF RGN-FREE THEN
+    _ARSP-N-P @ _ARSP-INFO-LIST + @ ?DUP IF LST-FREE THEN
+    _ARSP-N-P @ _ARSP-INFO-RGN + @ ?DUP IF RGN-FREE THEN
+    _ARSP-N-P @ _ARSP-FTR-LIST + @ ?DUP IF LST-FREE THEN
+    _ARSP-N-P @ _ARSP-FTR-RGN + @ ?DUP IF RGN-FREE THEN
     FREE ;

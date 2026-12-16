@@ -877,6 +877,15 @@ VARIABLE _DLG-SZ-W
 : _DLG-C-COUNT-LINE  ( index -- )  DROP _DLG-TLN TLINES-BYTES _DLG-C-COUNT-BYTES ;
 : _DLG-C-WRITE-LINE  ( index -- )
     DROP _DLG-TLN TLINES-BYTES _DLG-C-DST @ UDLG-LINE+ ;
+: _DLG-C-WRITE-LOOK  ( index -- )
+    DROP _DLG-V-LOOK @ UDLG-LOOK+ ;
+: _DLG-C-SCROLL?  ( -- flag )
+    _DLG-C-W @ _DLG-O-ROWS + @ _DLG-C-W @ _DLG-O-VIEW + @ > ;
+: _DLG-C-LOOKS?  ( -- flag )
+    _DLG-C-W @ _DLG-MORE? IF -1 EXIT THEN
+    _DLG-C-W @ _DLG-O-PCNT + @ 0 ?DO
+        _DLG-C-W @ I _DLG-PARA NIP NIP IF -1 UNLOOP EXIT THEN
+    LOOP 0 ;
 
 \ Whether every button lies inside the box and has a clean label.
 : _DLG-C-BUTTONS?  ( -- flag )
@@ -915,7 +924,11 @@ VARIABLE _DLG-SZ-W
     _DLG-C-W @ _DLG-O-BCNT + @ 0 ?DO
         _DLG-C-W @ _DLG-O-BTNS + @ I _DLG-BTN-LABEL NIP
         I _DLG-C-KEY-NAME NIP UDLG-BUTTON-BYTES +
-    LOOP _DLG-C-NEED ! -1 ;
+    LOOP _DLG-C-NEED !
+    _DLG-C-LINES @ IF
+        _DLG-C-SCROLL? IF UDLG-SCROLL-BYTES _DLG-C-NEED +! THEN
+        _DLG-C-LOOKS? IF _DLG-C-LINES @ UDLG-LOOKS-BYTES _DLG-C-NEED +! THEN
+    THEN -1 ;
 
 \ The destination lies apart from the dialog and its region.
 : _DLG-C-APART?  ( -- flag )
@@ -951,7 +964,20 @@ VARIABLE _DLG-SZ-W
         I _DLG-C-STATE
         _DLG-C-W @ _DLG-O-BTNS + @ I _DLG-BTN-LABEL I _DLG-C-KEY-NAME
         _DLG-C-DST @ UDLG-BUTTON+
-    LOOP ;
+    LOOP
+    _DLG-C-LINES @ IF
+        _DLG-C-SCROLL? IF
+            _DLG-C-W @ _DLG-O-TOP + @
+            _DLG-C-W @ _DLG-O-ROWS + @
+            _DLG-C-W @ _DLG-O-VIEW + @
+            _DLG-C-DST @ UDLG-SCROLL!
+        THEN
+        _DLG-C-LOOKS? IF
+            _DLG-C-LINES @ _DLG-C-DST @ UDLG-LOOKS-START
+            _DLG-C-W @ ['] _DLG-C-WRITE-LOOK _DLG-VISIBLE DROP
+            _DLG-C-W @ _DLG-MORE? IF UDLG-LOOK-HINT UDLG-LOOK+ THEN
+        THEN
+    THEN ;
 
 \ DLG-MODEL-CAPTURE ( dst cap widget -- bytes status )
 \   Write the dialog its last paint laid out as a UDLG model at DST, an

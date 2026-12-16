@@ -37,6 +37,9 @@
 <item text="About Library" do=about/>
 </menu>
 </menubar>
+<status id=lib-header style=color:white;background-color:#262626>
+<label id=lib-hdr-hint text="/ search   n new   c collections   h history"/>
+</status>
 <region id=library-body style=color:#eeeeee;background-color:#121212/>
 <status id=sbar style=color:white;background-color:#005f5f>
 <label id=sbar-view text=Active/>

@@ -50,7 +50,7 @@
           "schedule-agent-run": "Ctrl+G",
           "search": "Ctrl+F"
         },
-        "element_ids": ["library-body", "mbar", "sbar", "sbar-page", "sbar-state", "sbar-view"]
+        "element_ids": ["lib-hdr-hint", "lib-header", "library-body", "mbar", "sbar", "sbar-page", "sbar-state", "sbar-view"]
       },
       "direct_input_contracts": [
         {

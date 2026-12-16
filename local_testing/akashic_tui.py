@@ -10814,7 +10814,7 @@ CREATE _aw-prompt-buf 32 ALLOT
     _aw-runtime _aw-region @ AAUTHP-NEW DUP _aw-widget ! AAUTHP-SHOW
     _aw-widget @ AAUTHP-ACTIVE? _aw-assert
     _aw-widget @ WDG-DRAW
-    0 0 20 80 _aw-assert-overlay
+    0 0 20 80 _aw-assert-no-overlay
     SCR-CLEAR
     _aw-event _aw-widget @ WDG-HANDLE _aw-assert
     _aw-widget @ AAUTHP-ACTIVE? 0= _aw-assert

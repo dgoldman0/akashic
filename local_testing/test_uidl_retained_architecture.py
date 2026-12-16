@@ -1672,13 +1672,11 @@ def test_desk_launcher_is_an_overlay_document_painted_last_as_foreground() -> No
 def test_direct_foreground_painters_declare_final_writer_provenance() -> None:
     shell = _text("akashic/tui/app-shell.f")
     prompt = _text("akashic/tui/widgets/prompt.f")
-    auth = _text("akashic/tui/applets/agent/widgets/agent-auth.f")
 
     painters = (
         (shell, "_ASHELL-DRAW-TOAST", "_ASHELL-DRAW-TOAST-BODY"),
         (shell, "_ASHELL-DRAW-CURSOR", "_ASHELL-DRAW-CURSOR-BODY"),
         (prompt, "_PRM-DRAW", "_PRM-DRAW-BODY"),
-        (auth, "_AAUP-DRAW", "_AAUP-DRAW-BODY"),
     )
     for source, wrapper_name, body_name in painters:
         wrapper = _word(source, wrapper_name)
@@ -1689,7 +1687,6 @@ def test_direct_foreground_painters_declare_final_writer_provenance() -> None:
         assert "DRW-OVERLAY" not in _word(source, body_name)
 
     assert "['] _PRM-DRAW ['] _PRM-HANDLE WDG-INIT" in prompt
-    assert "['] _AAUP-DRAW ['] _AAUP-HANDLE WDG-INIT" in auth
 
     paint = _word(shell, "_ASHELL-PAINT-BODY")
     app = paint.index("_ASHELL-DESC @ APP.PAINT-XT")
@@ -1719,9 +1716,18 @@ def test_the_agent_run_settings_are_fields_the_mounted_panel_draws() -> None:
 
     panel = _word(agent, "_AG-PANEL-DRAW")
     assert panel.index("ARSP-ACTIVE?") < panel.index("_AG-USER-OVERLAY?")
+    assert panel.index("AAUTHP-ACTIVE?") < panel.index("_AG-USER-OVERLAY?")
     assert "_AG-PANEL-RGN @ WDG-DRAW-IN" in panel
     assert "_AG-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _AG-SETTINGS-RGN !" in agent
+    assert "_AG-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _AG-AUTH-RGN !" in agent
     assert "ARSP-ACTIVE? IF WDG-DRAW" not in _word(agent, "AGENT-PAINT-CB")
+    assert "AAUTHP-ACTIVE? IF WDG-DRAW" not in _word(agent, "AGENT-PAINT-CB")
+
+    auth = _text("akashic/tui/applets/agent/widgets/agent-auth.f")
+    assert "DRW-OVERLAY" not in auth
+    assert "['] _AAUP-DRAW ['] _AAUP-HANDLE WDG-INIT" in auth
+    assert "RGN-SUB" in _word(auth, "AAUTHP-NEW") and "LST-NEW" in _word(auth, "AAUTHP-NEW")
+    assert "WDG-DRAW-IN" in _word(auth, "_AAUP-DRAW")
 
 
 def test_dialogs_are_hosted_by_their_application_host_and_never_block() -> None:

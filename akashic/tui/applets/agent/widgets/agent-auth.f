@@ -12,13 +12,18 @@ PROVIDED akashic-tui-agent-auth
 REQUIRE ../../../widget.f
 REQUIRE ../../../draw.f
 REQUIRE ../../../keys.f
+REQUIRE ../../../region.f
+REQUIRE ../../../widgets/list.f
 REQUIRE ../runtime.f
 
-40 CONSTANT _AAUP-RUNTIME
-48 CONSTANT _AAUP-AUTH-REVISION
-56 CONSTANT _AAUP-LAST-STATUS
-64 CONSTANT _AAUP-CLOSE-XT
-72 CONSTANT AGENT-AUTH-PANEL-SIZE
+40  CONSTANT _AAUP-RUNTIME
+48  CONSTANT _AAUP-AUTH-REVISION
+56  CONSTANT _AAUP-LAST-STATUS
+64  CONSTANT _AAUP-CLOSE-XT
+72  CONSTANT _AAUP-LIST
+80  CONSTANT _AAUP-LIST-RGN
+88  CONSTANT _AAUP-COLS
+168 CONSTANT AGENT-AUTH-PANEL-SIZE
 
 : AAUTHP.RUNTIME       ( panel -- a ) _AAUP-RUNTIME + ;
 : AAUTHP.AUTH-REVISION ( panel -- a ) _AAUP-AUTH-REVISION + ;
@@ -32,109 +37,168 @@ VARIABLE _AAUP-AUTH
 VARIABLE _AAUP-ROW
 VARIABLE _AAUP-COL
 
-: _AAUP-TEXT  ( addr len row col -- )
-    DRW-TEXT ;
-
-: _AAUP-VALUE-TEXT  ( value row col -- )
-    _AAUP-COL ! _AAUP-ROW !
+: _AAUP-VAL$  ( value -- a u )
     DUP CV-TYPE@ CV-T-STRING = IF
         DUP CV-DATA@ SWAP CV-LEN@
-        _AAUP-ROW @ _AAUP-COL @ _AAUP-TEXT
     ELSE
-        DROP
+        DROP 0 0
     THEN ;
 
-: _AAUP-HEADER  ( title-a title-u -- )
-    15 24 1 DRW-STYLE!
-    32 0 0 1 _AAUP-W @ DRW-FILL-RECT
-    0 2 _AAUP-TEXT ;
+: _AAUP-ROW-COUNT  ( panel -- n )
+    AAUTHP.RUNTIME @ ARUNTIME-AUTH ?DUP 0= IF 2 EXIT THEN
+    AAUTH.STATE @ CASE
+        AAUTH-STATE-SIGNED-OUT OF 3 ENDOF
+        AAUTH-STATE-STARTING   OF 2 ENDOF
+        AAUTH-STATE-PENDING    OF 4 ENDOF
+        AAUTH-STATE-READY      OF 4 ENDOF
+        AAUTH-STATE-REFRESHING OF 2 ENDOF
+        AAUTH-STATE-ERROR      OF 3 ENDOF
+        2 SWAP
+    ENDCASE ;
 
-: _AAUP-FOOTER  ( addr len -- )
-    253 236 0 DRW-STYLE!
-    32 _AAUP-H @ 1- 0 1 _AAUP-W @ DRW-FILL-RECT
-    _AAUP-H @ 1- 2 _AAUP-TEXT ;
+: _AAUP-KEY  ( index widget -- key )
+    DROP 1+ ;
 
-: _AAUP-DRAW-SIGNED-OUT  ( -- )
-    253 234 0 DRW-STYLE!
-    S" No account is connected." 3 3 _AAUP-TEXT
+: _AAUP-FIELD-SIGNED-OUT  ( index col -- a u )
     _AAUP-AUTH @ AAUTH.METHODS @ AAUTH-M-DEVICE AND IF
-        81 234 1 DRW-STYLE!
-        S" Start sign-in" 6 3 _AAUP-TEXT
-        S" Start sign-in   Close" _AAUP-FOOTER
+        IF
+            CASE
+                0 OF S" No account is connected." ENDOF
+                1 OF S" Start sign-in" ENDOF
+                2 OF S" Start sign-in   Close" ENDOF
+                >R 0 0 R>
+            ENDCASE
+        ELSE
+            CASE
+                0 OF S" Status" ENDOF
+                1 OF S" Sign in" ENDOF
+                2 OF S" Actions" ENDOF
+                >R 0 0 R>
+            ENDCASE
+        THEN EXIT
+    THEN
+    IF
+        CASE
+            0 OF S" No account is connected." ENDOF
+            1 OF S" This provider accepts a private credential." ENDOF
+            2 OF S" Close" ENDOF
+            >R 0 0 R>
+        ENDCASE
     ELSE
-        244 234 0 DRW-STYLE!
-        S" This provider accepts a private credential." 5 3 _AAUP-TEXT
-        S" Close" _AAUP-FOOTER
+        CASE
+            0 OF S" Status" ENDOF
+            1 OF S" Note" ENDOF
+            2 OF S" Actions" ENDOF
+            >R 0 0 R>
+        ENDCASE
     THEN ;
 
-: _AAUP-DRAW-PENDING  ( -- )
-    244 234 0 DRW-STYLE!
-    S" Browser authorization is pending." 3 3 _AAUP-TEXT
-    253 234 1 DRW-STYLE!
-    S" Address" 5 3 _AAUP-TEXT
-    81 234 0 DRW-STYLE!
-    _AAUP-AUTH @ AAUTH.VERIFY-URI 6 3 _AAUP-VALUE-TEXT
-    253 234 1 DRW-STYLE!
-    S" Code" 8 3 _AAUP-TEXT
-    15 24 1 DRW-STYLE!
-    32 9 3 1 _AAUP-W @ 6 - 1 MAX DRW-FILL-RECT
-    _AAUP-AUTH @ AAUTH.USER-CODE 9 5 _AAUP-VALUE-TEXT
-    S" Waiting for authorization   Cancel   Close" _AAUP-FOOTER ;
+: _AAUP-FIELD-PENDING  ( index col -- a u )
+    IF
+        CASE
+            0 OF S" Browser authorization is pending." ENDOF
+            1 OF _AAUP-AUTH @ AAUTH.VERIFY-URI _AAUP-VAL$ ENDOF
+            2 OF _AAUP-AUTH @ AAUTH.USER-CODE _AAUP-VAL$ ENDOF
+            3 OF S" Waiting for authorization   Cancel   Close" ENDOF
+            >R 0 0 R>
+        ENDCASE
+    ELSE
+        CASE
+            0 OF S" Status" ENDOF
+            1 OF S" Address" ENDOF
+            2 OF S" Code" ENDOF
+            3 OF S" Actions" ENDOF
+            >R 0 0 R>
+        ENDCASE
+    THEN ;
 
-: _AAUP-DRAW-READY  ( -- )
-    42 234 1 DRW-STYLE!
-    S" Connected" 3 3 _AAUP-TEXT
-    253 234 1 DRW-STYLE!
-    S" Account" 5 3 _AAUP-TEXT
-    253 234 0 DRW-STYLE!
-    _AAUP-AUTH @ AAUTH.ACCOUNT-LABEL 5 15 _AAUP-VALUE-TEXT
-    253 234 1 DRW-STYLE!
-    S" Plan" 7 3 _AAUP-TEXT
-    253 234 0 DRW-STYLE!
-    _AAUP-AUTH @ AAUTH.PLAN 7 15 _AAUP-VALUE-TEXT
-    S" Close   Sign out" _AAUP-FOOTER ;
+: _AAUP-FIELD-READY  ( index col -- a u )
+    IF
+        CASE
+            0 OF S" Connected" ENDOF
+            1 OF _AAUP-AUTH @ AAUTH.ACCOUNT-LABEL _AAUP-VAL$ ENDOF
+            2 OF _AAUP-AUTH @ AAUTH.PLAN _AAUP-VAL$ ENDOF
+            3 OF S" Close   Sign out" ENDOF
+            >R 0 0 R>
+        ENDCASE
+    ELSE
+        CASE
+            0 OF S" Status" ENDOF
+            1 OF S" Account" ENDOF
+            2 OF S" Plan" ENDOF
+            3 OF S" Actions" ENDOF
+            >R 0 0 R>
+        ENDCASE
+    THEN ;
 
-: _AAUP-DRAW-ERROR  ( -- )
-    203 234 1 DRW-STYLE!
-    S" Sign-in failed" 3 3 _AAUP-TEXT
-    253 234 0 DRW-STYLE!
-    _AAUP-AUTH @ AAUTH.ERROR 5 3 _AAUP-VALUE-TEXT
-    S" Retry sign-in   Close" _AAUP-FOOTER ;
+: _AAUP-FIELD-ERROR  ( index col -- a u )
+    IF
+        CASE
+            0 OF S" Sign-in failed" ENDOF
+            1 OF _AAUP-AUTH @ AAUTH.ERROR _AAUP-VAL$ ENDOF
+            2 OF S" Retry sign-in   Close" ENDOF
+            >R 0 0 R>
+        ENDCASE
+    ELSE
+        CASE
+            0 OF S" Status" ENDOF
+            1 OF S" Detail" ENDOF
+            2 OF S" Actions" ENDOF
+            >R 0 0 R>
+        ENDCASE
+    THEN ;
 
-: _AAUP-DRAW-BODY  ( panel -- )
+: _AAUP-FIELD-SIMPLE  ( index col a u footer-a footer-u -- a u )
+    2>R 2>R
+    IF
+        0= IF 2R> 2R> 2DROP ELSE 2R> 2DROP 2R> THEN
+    ELSE
+        2R> 2DROP 2R> 2DROP
+        0= IF S" Status" ELSE S" Actions" THEN
+    THEN ;
+
+: _AAUP-FIELD  ( index col widget -- a u )
+    LST-CONTEXT@ DUP _AAUP-P ! AAUTHP.RUNTIME @ ARUNTIME-AUTH DUP _AAUP-AUTH !
+    0= IF
+        S" This provider has no account interface." S" Close"
+        _AAUP-FIELD-SIMPLE EXIT
+    THEN
+    _AAUP-AUTH @ AAUTH.STATE @ CASE
+        AAUTH-STATE-SIGNED-OUT OF _AAUP-FIELD-SIGNED-OUT ENDOF
+        AAUTH-STATE-STARTING   OF
+            S" Contacting the sign-in service..." S" Cancel   Close"
+            _AAUP-FIELD-SIMPLE
+        ENDOF
+        AAUTH-STATE-PENDING    OF _AAUP-FIELD-PENDING ENDOF
+        AAUTH-STATE-READY      OF _AAUP-FIELD-READY ENDOF
+        AAUTH-STATE-REFRESHING OF
+            S" Refreshing account access..." S" Cancel   Close"
+            _AAUP-FIELD-SIMPLE
+        ENDOF
+        AAUTH-STATE-ERROR      OF _AAUP-FIELD-ERROR ENDOF
+        >R S" Account access is unavailable." S" Close" _AAUP-FIELD-SIMPLE R>
+    ENDCASE ;
+
+: _AAUP-SYNC-LIST  ( panel -- )
+    DUP _AAUP-LIST + @ ?DUP 0= IF DROP EXIT THEN
+    SWAP _AAUP-ROW-COUNT OVER LST-ROWS!
+    LST-REFRESH ;
+
+: _AAUP-DRAW  ( panel -- )
     DUP _AAUP-P ! WDG-REGION DUP RGN-W _AAUP-W ! RGN-H _AAUP-H !
     253 234 0 DRW-STYLE!
     32 0 0 _AAUP-H @ _AAUP-W @ DRW-FILL-RECT
-    S" Agent account" _AAUP-HEADER
-    _AAUP-P @ AAUTHP.RUNTIME @ ARUNTIME-AUTH DUP _AAUP-AUTH !
-    DUP 0= IF
-        DROP 244 234 0 DRW-STYLE!
-        S" This provider has no account interface." 3 3 _AAUP-TEXT
-        S" Close" _AAUP-FOOTER DRW-STYLE-RESET EXIT
+    _AAUP-P @ _AAUP-LIST + @ ?DUP IF
+        _AAUP-P @ _AAUP-ROW-COUNT OVER LST-COUNT <> IF
+            _AAUP-P @ _AAUP-ROW-COUNT OVER LST-ROWS!
+        THEN
+        _AAUP-P @ WDG-REGION DUP RGN-ROW SWAP DUP RGN-COL SWAP
+            DUP RGN-H SWAP RGN-W
+            _AAUP-P @ _AAUP-LIST-RGN + @ RGN-BOUNDS!
+        253 234 0 DRW-STYLE! DRW-STYLE-SAVE
+        _AAUP-P @ WDG-REGION WDG-DRAW-IN
     THEN
-    AAUTH.STATE @ CASE
-        AAUTH-STATE-SIGNED-OUT OF _AAUP-DRAW-SIGNED-OUT ENDOF
-        AAUTH-STATE-STARTING OF
-            244 234 0 DRW-STYLE!
-            S" Contacting the sign-in service..." 3 3 _AAUP-TEXT
-            S" Cancel   Close" _AAUP-FOOTER
-        ENDOF
-        AAUTH-STATE-PENDING OF _AAUP-DRAW-PENDING ENDOF
-        AAUTH-STATE-READY OF _AAUP-DRAW-READY ENDOF
-        AAUTH-STATE-REFRESHING OF
-            244 234 0 DRW-STYLE!
-            S" Refreshing account access..." 3 3 _AAUP-TEXT
-            S" Cancel   Close" _AAUP-FOOTER
-        ENDOF
-        AAUTH-STATE-ERROR OF _AAUP-DRAW-ERROR ENDOF
-        244 234 0 DRW-STYLE!
-        S" Account access is unavailable." 3 3 _AAUP-TEXT
-        S" Close" _AAUP-FOOTER
-    ENDCASE
     DRW-STYLE-RESET ;
-
-: _AAUP-DRAW  ( panel -- )
-    ['] _AAUP-DRAW-BODY DRW-OVERLAY ;
 
 : _AAUP-CLOSE  ( panel -- )
     DUP WDG-HIDE
@@ -146,7 +210,8 @@ VARIABLE _AAUP-H-CODE
 
 : _AAUP-BEGIN  ( panel -- )
     DUP _AAUP-H-P ! AAUTHP.RUNTIME @ ARUNTIME-AUTH-BEGIN
-    _AAUP-H-P @ AAUTHP.LAST-STATUS ! _AAUP-H-P @ WDG-DIRTY ;
+    _AAUP-H-P @ AAUTHP.LAST-STATUS !
+    _AAUP-H-P @ DUP _AAUP-SYNC-LIST WDG-DIRTY ;
 
 : _AAUP-ACTION  ( code panel -- consumed? )
     _AAUP-H-P ! _AAUP-H-CODE !
@@ -160,7 +225,7 @@ VARIABLE _AAUP-H-CODE
         SWAP AAUTH-STATE-REFRESHING = OR IF
             _AAUP-H-P @ AAUTHP.RUNTIME @ ARUNTIME-AUTH-CANCEL
             _AAUP-H-P @ AAUTHP.LAST-STATUS !
-            _AAUP-H-P @ WDG-DIRTY
+            _AAUP-H-P @ DUP _AAUP-SYNC-LIST WDG-DIRTY
         THEN
         -1 EXIT
     THEN
@@ -168,7 +233,7 @@ VARIABLE _AAUP-H-CODE
         _AAUP-H-E @ AAUTH-STATE-READY = IF
             _AAUP-H-P @ AAUTHP.RUNTIME @ ARUNTIME-AUTH-CLEAR
             _AAUP-H-P @ AAUTHP.LAST-STATUS !
-            _AAUP-H-P @ WDG-DIRTY
+            _AAUP-H-P @ DUP _AAUP-SYNC-LIST WDG-DIRTY
         THEN
         -1 EXIT
     THEN
@@ -215,10 +280,23 @@ VARIABLE _AAUP-N-RGN
     DUP AAUTHP.RUNTIME @ ARUNTIME-AUTH ?DUP IF
         AAUTH.REVISION @ OVER AAUTHP.AUTH-REVISION !
     THEN
+    DUP _AAUP-COLS + >R
+    LST-TEXT-COLUMN R@ LST-COLUMN-KIND + !
+    S" Agent account" R@ LST-COLUMN-LABEL-U + ! R@ LST-COLUMN-LABEL-A + !
+    14 R@ LST-COLUMN-WIDTH + !
+    LST-TEXT-COLUMN R@ LST-COLUMN-SIZE + LST-COLUMN-KIND + !
+    0 R> LST-COLUMN-SIZE + LST-COLUMN-WIDTH + !
+    _AAUP-N-RGN @ 0 0 1 1 RGN-SUB DUP 2 PICK _AAUP-LIST-RGN + !
+    ['] _AAUP-KEY ['] _AAUP-FIELD LST-NEW DUP 2 PICK _AAUP-LIST + !
+    LST-LOG LST-UNTRUSTED OR OVER LST-MODE!
+    OVER _AAUP-COLS + 2 2 PICK LST-COLUMNS!
+    OVER OVER LST-CONTEXT!
+    DROP
+    DUP _AAUP-SYNC-LIST
     DUP WDG-HIDE ;
 
 : AAUTHP-SHOW  ( panel -- )
-    0 OVER AAUTHP.LAST-STATUS ! WDG-SHOW ;
+    0 OVER AAUTHP.LAST-STATUS ! DUP _AAUP-SYNC-LIST WDG-SHOW ;
 
 : AAUTHP-ACTIVE?  ( panel -- flag ) WDG-VISIBLE? ;
 
@@ -230,8 +308,11 @@ VARIABLE _AAUP-N-RGN
         DROP 0 EXIT
     THEN
     _AAUP-P @ AAUTHP.AUTH-REVISION !
-    _AAUP-P @ WDG-DIRTY -1 ;
+    _AAUP-P @ DUP _AAUP-SYNC-LIST WDG-DIRTY -1 ;
 
 : AAUTHP-ON-CLOSE  ( xt panel -- ) AAUTHP.CLOSE-XT ! ;
 
-: AAUTHP-FREE  ( panel -- ) FREE ;
+: AAUTHP-FREE  ( panel -- )
+    DUP _AAUP-LIST + @ ?DUP IF LST-FREE THEN
+    DUP _AAUP-LIST-RGN + @ ?DUP IF RGN-FREE THEN
+    FREE ;

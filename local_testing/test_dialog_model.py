@@ -176,3 +176,28 @@ _DM-M UDLG-BUTTON-FIRST _DM-O 100 + 7 UDLGC-BUTTON-PACK UDLGC-S-CAPACITY = _DM-A
     runtime.execute("_DM-O")
     address = runtime.main_context.data.pop()
     assert runtime.memory.read_bytes(address + 100, 8) == struct.pack("<IHH", 0x314E5442, 1, 4)
+
+
+def test_dialog_scroll_and_line_looks_pack_exact_dlg1():
+    runtime = _run(r'''
+_DM-BUILD
+2 10 2 _DM-M UDLG-SCROLL!
+2 _DM-M UDLG-LOOKS-START
+UDLG-LOOK-HEADING UDLG-LOOK+
+UDLG-LOOK-FAULT UDLG-LOOK+
+_DM-M UDLG-BYTES@ _DM-U !
+_DM-M _DM-U @ UDLG-VALIDATE _DM-OK
+_DM-M UDLG-SCROLL@ 2 = _DM-A 10 = _DM-A 2 = _DM-A
+_DM-M UDLG-LOOKS@ 2 = _DM-A DUP C@ 4 = _DM-A 1+ C@ 3 = _DM-A
+_DM-M _DM-U @ UDLGC-DIALOG-BYTES 0= _DM-A 107 = _DM-A
+_DM-M _DM-U @ _DM-O 1024 UDLGC-DIALOG-PACK 0= _DM-A 107 = _DM-A
+_DM-O 107 _DM-M UDLG-TITLE@ 30 8 DLG1-VALIDATE _DM-A 37 = _DM-A
+''', 13)
+    expected = (
+        DLG1.pack(0x31474C44, 1, 6, 7, 3, len(MESSAGE),
+                  2, 0, 6, 1, 2, 2, 26, 2)
+        + MESSAGE
+        + struct.pack("<III", 2, 10, 2)
+        + bytes([4, 3])
+    )
+    assert _bytes(runtime, "_DM-O", 107) == expected
