@@ -31,7 +31,7 @@ import hashlib
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import build as image_build
@@ -694,6 +694,25 @@ def summary(configuration: Configuration) -> dict[str, object]:
     }
 
 
+# Streams' online composition when a networked configuration is built for
+# real use (not a journey): binds KDOS TLS leases for RSS/Atom feeds and the
+# public Bluesky transport, while offline and journey builds keep streams.f.
+STREAMS_ONLINE_MODULE = "tui/applets/streams/streams-online.f"
+STREAMS_ONLINE_ENTRY = "STREAMS-ONLINE-ENTRY"
+
+
+def online_applets(applets: tuple[DeskApplet, ...]) -> tuple[DeskApplet, ...]:
+    """APPLETS for a real networked build: Streams uses its explicit online
+    composition so bound feeds and public reads reach the machine's network."""
+
+    return tuple(
+        replace(applet, module=STREAMS_ONLINE_MODULE, entry=STREAMS_ONLINE_ENTRY)
+        if applet.name == "streams"
+        else applet
+        for applet in applets
+    )
+
+
 def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageSpec:
     """The rich Desktop that CONFIGURATION describes: Desk holding the
     applets its Practice's lenses name, entries first, which the Practice
@@ -716,6 +735,8 @@ def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageS
     if journey:
         applets, initial_files = journey_applets(applets)
         providers = JOURNEY_PROVIDERS if providers else ()
+    elif configuration.network:
+        applets = online_applets(applets)
     return ImageSpec(
         roots=desktop_roots(applets, rich=True, providers=providers, scripts=scripts),
         resources=desktop_resources(applets),

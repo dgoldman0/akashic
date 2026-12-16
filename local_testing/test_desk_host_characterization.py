@@ -390,18 +390,26 @@ VARIABLE _dh-er VARIABLE _dh-ec VARIABLE _dh-eh VARIABLE _dh-ew
     _DESK-FULLFRAME @ -1 = _dh-assert DESK-VCOUNT 2 = _dh-assert
     _dh-as @ 0 0 31 49 _dh-region= _dh-assert
     _dh-bs @ 0 0 31 100 _dh-region= _dh-assert
+    _dh-as @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ 0= _dh-assert _dh-as @ _DESK-CTX-SAVE
+    _dh-bs @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ -1 = _dh-assert _dh-bs @ _DESK-CTX-SAVE
     1 1 _DESK-TILE-AT _dh-bs @ = _dh-assert
     _dh-aid @ DESK-FOCUS-ID
     _dh-as @ 0 0 31 100 _dh-region= _dh-assert
     _dh-bs @ 0 50 31 50 _dh-region= _dh-assert
+    _dh-as @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ -1 = _dh-assert _dh-as @ _DESK-CTX-SAVE
+    _dh-bs @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ 0= _dh-assert _dh-bs @ _DESK-CTX-SAVE
     30 99 _DESK-TILE-AT _dh-as @ = _dh-assert
     _dh-bid @ DESK-FOCUS-ID
     _dh-as @ 0 0 31 49 _dh-region= _dh-assert
     _dh-bs @ 0 0 31 100 _dh-region= _dh-assert
+    _dh-as @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ 0= _dh-assert _dh-as @ _DESK-CTX-SAVE
+    _dh-bs @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ -1 = _dh-assert _dh-bs @ _DESK-CTX-SAVE
     _dh-desk @ DESK-PAINT-CB
     _dh-as @ _SL-DIRTY @ -1 = _dh-assert
     _dh-bs @ _SL-DIRTY @ 0= _dh-assert
     0 DESK-FULLFRAME!
+    _dh-as @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ -1 = _dh-assert _dh-as @ _DESK-CTX-SAVE
+    _dh-bs @ _DESK-CTX-SWITCH _UTUI-VISIBLE @ -1 = _dh-assert _dh-bs @ _DESK-CTX-SAVE
     _dh-desk @ DESK-PAINT-CB
     _DESK-FULLFRAME @ 0= _dh-assert
     _dh-as @ 0 0 31 49 _dh-region= _dh-assert

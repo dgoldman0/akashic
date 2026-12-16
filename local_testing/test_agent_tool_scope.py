@@ -63,11 +63,13 @@ STACKS
 \ The scoped component: one instance with three capabilities.
 CREATE S-RES CS-SIZE ALLOT  CREATE S-INT CS-SIZE ALLOT  CREATE S-STR CS-SIZE ALLOT
 CREATE S-MAP CS-SIZE ALLOT  CREATE S-FIELDS 4 CS-FIELD-SIZE * ALLOT
+CREATE S-SRC-LIST CS-SIZE ALLOT  CREATE S-SRC-MAP CS-SIZE ALLOT  CREATE S-SRC-FIELDS CS-FIELD-SIZE ALLOT
 CREATE S-OUT CS-SIZE ALLOT
 : K-COL  ( -- a u ) S" collection" ;
 : K-REV  ( -- a u ) S" revision" ;
 : K-DIG  ( -- a u ) S" digest" ;
 : K-QUERY  ( -- a u ) S" query" ;
+: K-SOURCES  ( -- a u ) S" sources" ;
 : F!  ( key-a key-u schema index -- )
     CS-FIELD-SIZE * S-FIELDS + >R R@ CSF.SCHEMA ! R@ CSF.KEY-U ! R@ CSF.KEY-A !
     CSF-F-REQUIRED R> CSF.FLAGS ! ;
@@ -77,6 +79,12 @@ CREATE S-OUT CS-SIZE ALLOT
     S-STR CS-INIT CV-T-STRING S-STR CS-ALLOW! 256 S-STR CS-MAX-LEN!
     K-COL S-RES 0 F! K-REV S-INT 1 F! K-DIG S-STR 2 F! K-QUERY S-STR 3 F!
     S-MAP CS-INIT CV-T-MAP S-MAP CS-ALLOW! S-FIELDS S-MAP CS.FIELDS ! 4 S-MAP CS.FIELD-N !
+    S-SRC-LIST CS-INIT CV-T-NULL CS-TYPE-BIT CV-T-LIST CS-TYPE-BIT OR S-SRC-LIST CS-ALLOW-MASK!
+    CV-MAX-CONTAINER-LEN S-SRC-LIST CS-MAX-LEN!  S-RES S-SRC-LIST CS.ITEM !
+    K-SOURCES S-SRC-FIELDS CSF.KEY-U ! S-SRC-FIELDS CSF.KEY-A !
+    S-SRC-LIST S-SRC-FIELDS CSF.SCHEMA !  CSF-F-REQUIRED S-SRC-FIELDS CSF.FLAGS !
+    S-SRC-MAP CS-INIT CV-T-MAP S-SRC-MAP CS-ALLOW! 1 S-SRC-MAP CS-MAX-LEN!
+    S-SRC-FIELDS S-SRC-MAP CS.FIELDS ! 1 S-SRC-MAP CS.FIELD-N !
     S-OUT CS-INIT CV-T-STRING S-OUT CS-ALLOW! ;
 SCHEMAS
 \ What the handler was last given, as JSON.
@@ -86,12 +94,13 @@ CREATE SEEN 0 , 0 ,  VARIABLE SEEN-U
     DUP CBR.ARGS SEEN IVJSON-ENCODE-GROWN IF DROP DROP CBUS-S-FAILED EXIT THEN SEEN-U !
     S" done" ROT CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
 : SEEN.  ( -- ) ." seen " SEEN @ SEEN-U @ TYPE CR ;
-CREATE SC COMP-DESC ALLOT  CREATE SC-CAPS CAP-DESC 4 * ALLOT  VARIABLE SC-INST
+CREATE SC COMP-DESC ALLOT  CREATE SC-CAPS CAP-DESC 5 * ALLOT  VARIABLE SC-INST
 : SC-CAP  ( i -- cap ) CAP-DESC * SC-CAPS + ;
 : FIND$  ( -- a u ) S" test.scope.find" ;
 : READ$  ( -- a u ) S" test.scope.read" ;
 : NOTE$  ( -- a u ) S" test.scope.note" ;
 : PICK$  ( -- a u ) S" test.scope.pick" ;
+: SOURCES$  ( -- a u ) S" test.scope.sources" ;
 : SC-CAP!  ( id-a id-u desc-a desc-u schema i -- )
     SC-CAP DUP CAP-DESC-INIT >R R@ CAP.IN-SCHEMA ! R@ CAP.DESC-U ! R@ CAP.DESC-A !
     R@ CAP.ID-U ! R@ CAP.ID-A ! CAP-K-RESOURCE R@ CAP.KIND ! CAP-E-OBSERVE R@ CAP.EFFECTS !
@@ -101,10 +110,11 @@ CREATE SC COMP-DESC ALLOT  CREATE SC-CAPS CAP-DESC 4 * ALLOT  VARIABLE SC-INST
     READ$ S" Read a collection." S-MAP 1 SC-CAP!
     NOTE$ S" Note a line." S-STR 2 SC-CAP!
     PICK$ S" Pick a collection." S-MAP 3 SC-CAP!
+    SOURCES$ S" List sources." S-SRC-MAP 4 SC-CAP!
     SC COMP-DESC-INIT
     S" org.akashic.test.scope" SC COMP.ID-U ! SC COMP.ID-A !
     S" 1.0.0" SC COMP.VERSION-U ! SC COMP.VERSION-A !
-    0 SC-CAP SC COMP.CAPS-A ! 4 SC COMP.CAPS-N !
+    0 SC-CAP SC COMP.CAPS-A ! 5 SC COMP.CAPS-N !
     SC REGISTRY @ CREG-TYPE+ THROW
     SC CINST-NEW THROW DUP SC-INST ! REGISTRY @ CREG-INST+ THROW ;
 SC-COMPONENT
@@ -134,7 +144,7 @@ CORPUS
 \ work and site; read's collection the Corpus, with its state's keys;
 \ pick's collection within Corpus and Summaries (two choices, unfilled).
 CREATE W-RAW CFSW-SIZE 7 + ALLOT  W-RAW 7 + -8 AND CONSTANT W
-VARIABLE AT0  VARIABLE U0  VARIABLE AT1  VARIABLE U1  VARIABLE AT2  VARIABLE U2  VARIABLE FS
+VARIABLE AT0  VARIABLE U0  VARIABLE AT1  VARIABLE U1  VARIABLE AT2  VARIABLE U2  VARIABLE AT3  VARIABLE U3  VARIABLE FS
 : SPANS  ( -- )
     W CFSW-INIT W CFSW-SPAN-BEGIN
     S" value" 0 0 0 0 W CFSW-TERM-BEGIN
@@ -146,24 +156,29 @@ VARIABLE AT0  VARIABLE U0  VARIABLE AT1  VARIABLE U1  VARIABLE AT2  VARIABLE U2 
     W CFSW-SPAN-BEGIN
     K-COL K-REV K-DIG W CFSW-TERM-BEGIN
     LC S" Corpus" W CFSW-RESOURCE+  LC2 S" Summaries" W CFSW-RESOURCE+
-    W CFSW-SPAN-END U2 ! AT2 ! ;
+    W CFSW-SPAN-END U2 ! AT2 !
+    W CFSW-SPAN-BEGIN
+    K-SOURCES 0 0 0 0 W CFSW-TERM-BEGIN
+    LC S" Corpus" W CFSW-RESOURCE+  LC2 S" Summaries" W CFSW-RESOURCE+
+    W CFSW-SPAN-END U3 ! AT3 ! ;
 SPANS
 : ENTRY+  ( op-a op-u -- )
     >R >R SC-INST @ CINST.ID @ SC-INST @ CINST.GENERATION @ CAP-E-OBSERVE
     CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR CFENTRY-F-AUTO-OBSERVE OR
     CFENTRY-F-DISCLOSE-RESULT OR 65536 R> R> FS @ CFACET-ADD THROW ;
 : SPAN!  ( at u index -- ) FS @ CFACET-NTH TUCK CFENTRY.SCOPE-U ! CFENTRY.SCOPE-AT ! ;
-\ The run's facet: four entries, find's, read's, and pick's with their spans,
-\ and the scope area after them; its Context is each run's own.
+\ The run's facet: five entries, with find, read, pick, and sources carrying
+\ their scope spans; sources is a 1-field map whose only field is filled.
 : FACET  ( -- )
-    4 W CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW FS !
-    4 W CFSW-BYTES NIP FS @ CFACET-SCOPED-INIT
+    5 W CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW FS !
+    5 W CFSW-BYTES NIP FS @ CFACET-SCOPED-INIT
     W CFSW-BYTES FS @ CFACET-SCOPE SWAP MOVE  W CFSW-FREE
     FS @ CFACET.ID 32 21 FILL  HD PHEAD.ID FS @ CFACET.PRACTICE-ID RID-COPY
     ROOT @ CTX.EPOCH @ FS @ CFACET.EPOCH !  1 FS @ CFACET.REVISION !
     1 FS @ CFACET.CONTEXT-ID !  1 FS @ CFACET.CONTEXT-GEN !
     FIND$ ENTRY+ AT0 @ U0 @ 0 SPAN!  READ$ ENTRY+ AT1 @ U1 @ 1 SPAN!
-    NOTE$ ENTRY+  PICK$ ENTRY+ AT2 @ U2 @ 3 SPAN! ;
+    NOTE$ ENTRY+  PICK$ ENTRY+ AT2 @ U2 @ 3 SPAN!
+    SOURCES$ ENTRY+ AT3 @ U3 @ 4 SPAN! ;
 FACET
 \ A read-only Mandate for the Agent that may observe.
 : MANDATE  ( -- )
@@ -268,14 +283,14 @@ def hits(forth) -> int:
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_scoped_tools_are_offered_reduced_and_filled(forth, provider):
     use(forth, provider)
-    find, read, note, pick = (wire(forth, index) for index in range(4))
+    find, read, note, pick, sources = (wire(forth, index) for index in range(5))
     queue(forth, call(provider, read, {"query": "tides"}), reply(provider))
     assert send(forth, "HELLO$") == 0
     assert status(forth) == 0
     first, second = bodies(forth)
     offered = tools(provider, first)
-    # Only the facet's four: the double's own tool is outside the run.
-    assert sorted(offered) == sorted([find, read, note, pick])
+    # Only the facet's five: the double's own tool is outside the run.
+    assert sorted(offered) == sorted([find, read, note, pick, sources])
     description, schema = offered[read]
     assert description == "Read a collection. Within the Practice's bindings: Corpus."
     assert list(schema["properties"]) == ["query"] and schema["required"] == ["query"]
@@ -292,6 +307,16 @@ def test_scoped_tools_are_offered_reduced_and_filled(forth, provider):
         f"Summaries ({SUMMARIES}?revision=0)."
     )
     assert sorted(schema["properties"]) == ["collection", "query"]
+    # A 1-field map whose only field is scope-filled reduces to a closed
+    # no-arguments object schema that both providers accept and fill on call.
+    description, schema = offered[sources]
+    assert description == "List sources. Within the Practice's bindings: Corpus, Summaries."
+    assert schema == {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": False,
+    }
     # The continuation offers the same reduced tools.
     assert tools(provider, second) == offered
     # The handler got the collection, its revision and its digest filled.
@@ -299,6 +324,12 @@ def test_scoped_tools_are_offered_reduced_and_filled(forth, provider):
                            "revision": 7, "digest": DIGEST}
     assert tool_output(provider, second) == '"done"'
     assert hits(forth) == 1
+    # Calling the 0-field reduced map with {} fills its scoped list field.
+    queue(forth, call(provider, sources, {}), reply(provider))
+    assert send(forth, "HELLO$") == 0
+    assert status(forth) == 0
+    assert seen(forth) == {"sources": [CORPUS + "?revision=0", SUMMARIES + "?revision=0"]}
+    assert hits(forth) == 2
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

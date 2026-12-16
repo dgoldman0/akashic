@@ -562,6 +562,28 @@ def test_each_component_carries_its_own_later_roots(tmp_path):
     assert build_module.later_roots(pad.roots) == ("tui/applets/desk/desk-account.f",)
 
 
+def test_networked_build_composes_online_streams_while_journey_stays_offline(tmp_path):
+    """A real networked build composes Streams with streams-online.f so bound
+    feeds reach the machine's network, without pulling posting-only modules
+    into boot; offline and journey builds stay on streams.f."""
+
+    networked = CANONICAL.replace("enabled = false", "enabled = true")
+    live = config.image_spec(_read(tmp_path, networked))
+    assert "tui/applets/streams/streams-online.f" in live.roots
+    assert "_boot-streams-desc STREAMS-ONLINE-ENTRY" in live.autoexec
+    live_boot = set(build_module.dependency_closure(live.roots))
+    for module in POSTING_ONLY:
+        assert module not in live_boot, module
+    # Even with network enabled in the file, a journey build uses offline
+    # Streams with its recorded feed binding and never boots kdos-tls.f.
+    journey = config.image_spec(_read(tmp_path, networked), journey=True)
+    assert "tui/applets/streams/streams-online.f" not in journey.roots
+    assert "_boot-streams-desc STREAMS-ENTRY" in journey.autoexec
+    assert "net/transports/kdos-tls.f" not in set(
+        build_module.dependency_closure(journey.roots)
+    )
+
+
 def test_the_agent_offers_its_providers_as_a_choice(tmp_path):
     """Several providers boot as a choice of their sources, in order, under
     the labels the run settings show; one boots its own source; the

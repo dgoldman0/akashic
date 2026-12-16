@@ -611,14 +611,14 @@ def test_a_start_its_provider_refuses(forth):
         "R0 ADST-R.PHASE @ . AM-LIVE? . HELD? . STATUS@ . RT @ ARUNTIME.RUN-CONV @ . "
         "RT @ ARUNTIME.FLAGS @ . 0 PRV @ APROV.CONTEXT @ _SPC.STATE ! AM-FREE CR",
         "R0 DECODE . DUP ACONV.COUNT @ . 1 OVER ACONV-NTH AMSG.STATE @ AMSG-S-ERROR = . "
-        "ACONV-FREE CR",
+        "1 OVER ACONV-NTH AMSG-TEXT TYPE ACONV-FREE CR",
         "FRESH LINGER$ RT @ ARUNTIME-SEND DROP 3 STEPS 1 1 R-OCC KEEP1 GO . AM-FREE HELD? . "
         "RT @ ARUNTIME-CANCEL DROP 2 STEPS 1 PRV @ APROV.CONTEXT @ _SPC.STATE ! "
         "1 1 R-OCC GO . ANS. AM-FREE 0 PRV @ APROV.CONTEXT @ _SPC.STATE ! "
         "HELD? . DS ADISP-BUSY? . CR",
     ])
     assert ints(rows[0]) == [S_ENDED, FAILED, R_PROVIDER_START, ENDED, -1, 0, IDLE, 0, 0]
-    assert ints(rows[1]) == [0, 2, -1]
+    assert rows[1] == ["0", "2", "-1", "Provider", "could", "not", "start", "the", "request", "(status", "1)."]
     # A run that waited and then could not start leaves the line, and chat
     # goes free.
     assert ints(rows[2]) == [S_WAITING, -1, S_ENDED, FAILED, R_PROVIDER_START, 0, 0]

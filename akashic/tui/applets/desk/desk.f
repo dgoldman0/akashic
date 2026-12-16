@@ -1076,14 +1076,15 @@ VARIABLE _DLB-H
     _SL-RGN @ DUP 0= IF DROP EXIT THEN _DFF-RGN !
     0 0 _DL-H @ _DL-W @ _DFF-RGN @ RGN-BOUNDS! ;
 
-\ Publish a slot's updated region to its visible UIDL.
+\ Publish a slot's updated region to its UIDL, hiding ordinary tiles that
+\ full-frame currently covers so their retained controls stay off screen.
 : _DESK-PUBLISH-REGION  ( sa -- )
     -1 OVER _SL-DIRTY !
     DUP _SL-HAS-UIDL @ IF
         DUP _DESK-CTX-SWITCH
         DUP _SL-RGN @ UTUI-RGN!
         UTUI-RELAYOUT
-        TRUE UTUI-VISIBLE!
+        DUP _DESK-FULLFRAME-ACTIVE? _DESK-HOST AHOST-PRESENTED? UTUI-VISIBLE!
         DUP _DESK-CTX-SAVE
     THEN
     DROP ;

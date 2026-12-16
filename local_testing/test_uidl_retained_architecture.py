@@ -1603,13 +1603,13 @@ def test_desk_quiesce_and_layout_preserve_retiring_slot_authority() -> None:
         "_DESK-CTX-SWITCH",
         "UTUI-RGN!",
         "UTUI-RELAYOUT",
-        "TRUE UTUI-VISIBLE!",
+        "AHOST-PRESENTED? UTUI-VISIBLE!",
         "_DESK-CTX-SAVE",
     )
     assert [publish.index(token) for token in ordered] == sorted(
         publish.index(token) for token in ordered
     )
-    assert "TRUE UTUI-VISIBLE! DROP" not in publish
+    assert "AHOST-PRESENTED? UTUI-VISIBLE! DROP" not in publish
     assert "_DESK-PUBLISH-REGION" in _word(desk, "_DESK-PLACE-OVERLAYS")
 
     effective = _word(desk, "_DESK-FULLFRAME-ACTIVE?")
