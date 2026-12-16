@@ -190,7 +190,7 @@ PAD_OPEN_PROMPT_MARKER = "Open:"
 # name typed into Save As, which puts it in the documents place.
 PAD_SHIPPED = "tui/applets/pad/pad.toml"
 PAD_SHIPPED_LOCATOR = f"vfs://{USER_VOLUME_ORIGIN_NAME}/{PAD_SHIPPED}"
-PAD_SHIPPED_LINE = "[pad.theme]"
+PAD_SHIPPED_LINE = "# SPDX-FileCopyrightText: 2026 Daniel Goldman"
 PAD_READ_ONLY_NOTICE = "This place is read-only"
 PAD_SAVE_AS_PROMPT_MARKER = "Save as:"
 PAD_SAVED_NOTICE = "Saved"

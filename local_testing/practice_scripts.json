@@ -2,25 +2,25 @@
   "org.akashic.script.devtools.done": {
     "module": "scripts/devtools/done.f",
     "versions": {
-      "1": "d192b75232f47b27a77c1e49a1235e609aa57d16c82dac931668029d39d505c6"
+      "1": "fbf2279e2e55a186fb8a882189776728500294f642d431844dfde6c1d07dbb06"
     }
   },
   "org.akashic.script.devtools.scripted": {
     "module": "scripts/devtools/scripted.f",
     "versions": {
-      "1": "c26273720fb7f927201ec15a01ef1332de7ad2f1d63db00aa79af05a04410cd2"
+      "1": "06321d9951fe5b4acf0aa8de604162eb6cdd8000eecf4ca2449e245e431816a3"
     }
   },
   "org.akashic.script.devtools.capture-note": {
     "module": "scripts/devtools/capture-note.f",
     "versions": {
-      "1": "71ec1b26e23f127ca72be0bfb3a8e596e82e5c4a1438441539a0f59add0ab626"
+      "1": "4fb94987b56f69c10b889416a9ac568c7ebf5259ca12ac85fa3d31d8bfb01fc3"
     }
   },
   "org.akashic.script.delivery-draft": {
     "module": "scripts/delivery-draft.f",
     "versions": {
-      "1": "a5570aeeab64fb23b9805af0445b718a45185b7e8ecd5602b4d34a130dc2224a"
+      "1": "c1ce811f103f6a56b276e282e09e5b2cbac88b21b95c4a1252690bed1cc24b05"
     }
   }
 }

@@ -30,7 +30,7 @@ import test_streams_rabbit_burrow as burrow
 
 CORE_FIXTURE = LOCAL_TESTING / "rabbit-core-test.f"
 CORE_SUPPORT_PATH = "local_testing/rres-core.f"
-CORE_SUPPORT_LINES = 284
+CORE_SUPPORT_LINES = 286
 SUPPORT_FIXTURES = (
     LOCAL_TESTING / "rabbit-client-test.f",
     LOCAL_TESTING / "rabbit-client-flow.f",
