@@ -449,8 +449,8 @@ def test_core_type_awareness():
           [': _T PAR-CORES N-FULL = . ; _T'],
           "-1 ")
 
-    check("PAR-USE-ALL sets PAR-CORES to NCORES",
-          [': _T PAR-USE-ALL PAR-CORES NCORES = . PAR-USE-FULL ; _T'],
+    check("PAR-USE-ALL stays within full cores (N-FULL)",
+          [': _T PAR-USE-ALL PAR-CORES N-FULL = . PAR-USE-FULL ; _T'],
           "-1 ")
 
     check("PAR-USE-FULL restores N-FULL",

@@ -53,15 +53,16 @@ Megapad-64 has two core flavors:
 | Property | Full Cores (0..N-FULL−1) | Micro-Cores (N-FULL..NCORES−1) |
 |----------|--------------------------|-------------------------------|
 | Tile engine | Yes | Shared, one per cluster |
-| Stacks | Set up by boot | None set up by boot |
-| Runs today's BIOS Forth | Yes | No |
-| Local memory | Normal RAM | Cluster scratchpad (SPAD) |
+| Stacks | 64 KiB per full core | 4 KiB per micro-core (2 KiB return + 2 KiB spill, `R20..R27` register stack) |
+| Runs ordinary BIOS Forth | Yes | No — runs compiled `KERNEL:` words (`KERNEL-RUN` / `KERNEL-WAIT`) |
+| Local memory | Normal RAM | Cluster scratchpad (`SPAD`, 1 KiB, byte/half/word/dword lanes) |
 | Heap / ALLOT | Yes (core 0 only) | No |
-| Barrier | Software (`BARRIER`) | Hardware (`HW-BARRIER-WAIT`) |
+| Barrier | Software (`BARRIER`) | Hardware (`BARRIER-ARRIVE` / `BARRIER-STATUS` bit 8) |
 
-By default, par.f dispatches work **only to full cores**.  This is
-the safe default — any xt will work, including those that use tile
-engine operations.
+By default, par.f dispatches work **only to full cores**.  Ordinary Forth
+execution tokens (`CORE-RUN`) cannot execute on micro-cores; use MegaPad's
+`KERNEL:` / `;KERNEL` / `KERNEL-RUN` / `KERNEL-WAIT` contract for micro-core
+work ([microcore-kernels.md](microcore-kernels.md)).
 
 ### PAR-USE-FULL
 
@@ -78,16 +79,11 @@ This is the default and is always safe.
 PAR-USE-ALL  ( -- )
 ```
 
-Include micro-cores in parallel dispatch (IDs 0..NCORES−1).
-
-**Known issue (2026-10-27): do not use this option.** Micro-cores
-cannot run code compiled by today's BIOS Forth: by design they trap
-instructions the BIOS uses, the RTL gives them 16 registers where the
-BIOS needs more, and boot sets up no stacks for them.  Dispatching an
-xt to a micro-core would therefore fault on the chip, and `par.f` has
-been tested only on one core.  Micro-core work should use the kernel
-words described in [microcore-kernels.md](microcore-kernels.md) once
-they exist.
+Select all cores eligible for general Forth execution tokens, which caps
+`PAR-CORES` at `N-FULL` so `par.f` never dispatches ordinary Forth XTs to
+micro-cores via `CORE-RUN`.  To run work on micro-cores (`N-FULL .. NCORES-1`),
+define a micro-core kernel with `KERNEL: ... ;KERNEL` and dispatch it with
+`KERNEL-RUN` / `KERNEL-WAIT` ([microcore-kernels.md](microcore-kernels.md)).
 
 ### PAR-CORES
 
@@ -95,8 +91,7 @@ they exist.
 PAR-CORES  ( -- n )
 ```
 
-Query the current core count used for parallel dispatch.
-Returns `N-FULL` after `PAR-USE-FULL`, `NCORES` after `PAR-USE-ALL`.
+Query the current core count used for parallel dispatch (`N-FULL`).
 
 ---
 

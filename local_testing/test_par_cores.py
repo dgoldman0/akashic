@@ -103,9 +103,9 @@ def _printed(output: bytes) -> bytes:
 
 
 class _Emulator:
-    def __init__(self, cores: int) -> None:
+    def __init__(self, cores: int, clusters: int = 0) -> None:
         self.system = MegapadSystem(
-            ram_size=1 << 20, num_cores=cores, num_clusters=0,
+            ram_size=1 << 20, num_cores=cores, num_clusters=clusters,
             ext_mem_size=EXTERNAL_MIB << 20,
         )
         self._sent = bytearray()
@@ -173,3 +173,16 @@ def test_the_combinator_gives_the_sequential_result_on_both_machines(machines, c
     definition, expected = CASES[name]
     assert machines("simulator", cores).run(definition) == expected
     assert machines("emulator", cores).run(definition) == expected
+
+
+def test_par_use_all_never_dispatches_general_forth_to_microcores():
+    """On a machine with microcore clusters (NCORES=8, N-FULL=4), PAR-USE-ALL
+    must keep PAR-CORES capped at N-FULL so ordinary Forth combinators stay on
+    full cores while microcores run compiled KERNEL: words."""
+    emu = _Emulator(cores=4, clusters=1)
+    out = emu.run(
+        ": _T NCORES . N-FULL . PAR-USE-ALL PAR-CORES . "
+        "64 0 DO I 1+ I CELLS _BIG + ! LOOP "
+        "['] _ADD 0 _BIG 64 PAR-REDUCE . ;"
+    )
+    assert out == b"8 4 4 2080 "

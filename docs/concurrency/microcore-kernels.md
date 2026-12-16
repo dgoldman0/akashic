@@ -2,10 +2,12 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Microcore kernels and where cores help Desk
 
-Status: direction accepted on 2026-10-27; nothing is implemented. MegaPad's
-`docs/microcore-kernels-plan.md` covers the hardware, the compiler and kernel
-launch. This note covers where extra cores help Desk and what Akashic would
-run on microcores.
+Status: Implemented on 2026-12-16 (Part 3g & Part 3e). MegaPad's
+`docs/microcore-kernel-contract.md` specifies the kernel vocabulary,
+register-held stack ABI (`R20..R27` + 4 KiB stack zone), `KERNEL:` / `;KERNEL`
+/ `KERNEL?` / `KERNEL-RUN` / `KERNEL-WAIT` / `KERNEL-STATUS` / `KERNEL-RESULT@`,
+fault-to-result-code recovery, and cluster CRC/SHA-256 kernel primitives. This
+note covers where extra cores help Desk and what Akashic runs on microcores.
 
 ## 1. Where cores help Desk
 
@@ -75,9 +77,11 @@ pause flag between blocks, which the owner sets when it starts a frame. This
 is a software rule; MegaPad's main arbiter keeps hard QoS as the hardware
 guard.
 
-## 5. Known issue: `par.f` and microcores
+## 5. Resolved: `par.f` and microcores
 
-`PAR-USE-ALL` in [par.f](par.md) sends ordinary Forth execution tokens to
-microcores. Today's BIOS Forth cannot run on a microcore (MegaPad's plan,
-section 1), so that option would fault on the chip, and `par.f` has been
-tested only on one core. Microcore work should use kernels once they exist.
+`PAR-USE-ALL` in [par.f](par.md) now caps `_PAR-NCORES` at `N-FULL` so
+ordinary Forth combinators (`PAR-DO`, `PAR-MAP`, `PAR-REDUCE`, `PAR-FOR`)
+never dispatch general Forth execution tokens to microcores via `CORE-RUN`
+(verified on 4 full cores + cluster topologies in `test_par_cores.py`).
+Microcore work uses compiled kernels (`KERNEL: ... ;KERNEL` dispatched via
+`KERNEL-RUN` / `KERNEL-WAIT`).

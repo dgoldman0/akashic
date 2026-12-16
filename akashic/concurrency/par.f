@@ -18,9 +18,10 @@
 \
 \   By default, par.f distributes work only to FULL cores (safe).
 \   This is controlled by _PAR-NCORES, which defaults to N-FULL.
-\   Use PAR-USE-ALL to opt in to micro-cores when you know your
-\   xt uses only scalar ops (no tile engine, no heap, no ALLOT).
-\   Use PAR-USE-FULL to restore the safe full-cores-only default.
+\   Micro-cores cannot run general Forth XTs; use MegaPad's
+\   KERNEL: / ;KERNEL / KERNEL-RUN / KERNEL-WAIT contract for
+\   microcore parallelism.  PAR-USE-ALL caps _PAR-NCORES at N-FULL
+\   so general Forth combinators never dispatch to micro-cores.
 \
 \ Core strategy:
 \   _PAR-NCORES @ determines the parallelism.  Work is divided
@@ -60,11 +61,11 @@ N-FULL _PAR-NCORES !               \ safe default: full cores only
 \ PAR-USE-FULL ( -- )  restrict to full cores only (default, safe)
 : PAR-USE-FULL  ( -- )  N-FULL _PAR-NCORES ! ;
 
-\ PAR-USE-ALL ( -- )  include micro-cores in parallel dispatch
-\   Only safe when xt uses scalar ops only — no tile engine, no
-\   heap allocation, no ALLOT.  Micro-cores have limited stacks
-\   and no tile engine.
-: PAR-USE-ALL   ( -- )  NCORES _PAR-NCORES ! ;
+\ PAR-USE-ALL ( -- )  use all full cores eligible for general Forth XTs.
+\   Micro-cores execute only compiled microcore kernels (KERNEL: ...
+\   ;KERNEL via KERNEL-RUN / KERNEL-WAIT), never general Forth XTs via
+\   CORE-RUN, so this word caps _PAR-NCORES at N-FULL.
+: PAR-USE-ALL   ( -- )  N-FULL _PAR-NCORES ! ;
 
 \ PAR-CORES ( -- n )  query current core count used by par
 : PAR-CORES     ( -- n )  _PAR-NCORES @ ;
