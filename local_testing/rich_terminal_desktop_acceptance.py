@@ -2871,14 +2871,14 @@ def _menu_body_status_bounds(
 ) -> tuple[int, int, int, int]:
     """Current ordinary UIDL menu/body/status stack's exact status row.
 
-    _UTUI-LAYOUT-STACK allocates the expandable body after subtracting both
-    leaf rows and the preceding menu's row. The following status therefore
-    sits two rows before the pane's exclusive bottom, leaving the last row
-    unused. Preserve that authored layout; a broad tile's bottom is no proof.
+    _UTUI-LAYOUT-STACK allocates the expandable body from the rows remaining
+    after each placed leaf, so the trailing one-row status sits flush on the
+    pane's final row. Preserve that authored layout; a broad tile's bottom is
+    no proof.
     """
 
     left, _top, right, bottom = bounds
-    return left, bottom - 2, right, bottom - 1
+    return left, bottom - 1, right, bottom
 
 
 def _desk_content_bounds(

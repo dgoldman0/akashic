@@ -1583,7 +1583,7 @@ def _with_tile_prompt(
     identity, which a complete START renumbers."""
 
     left, top, right, bottom = acceptance_runner._desktop_tile_bounds(projection, tile)
-    row = bottom - 2 if row is None else row
+    row = bottom - 1 if row is None else row
     start = len(label) + 2
     caret = len(typed) if caret is None else caret
     content = FieldContent(
@@ -3317,7 +3317,7 @@ def test_foreground_instrument_withholds_the_whole_status_field_claim() -> None:
 
 def test_pad_caret_uses_exact_status_field_state_only_in_the_status_row() -> None:
     claim = acceptance_runner._SemanticStatusFieldClaim(
-        1, 1, 90_000, 0, 2, 20, 3, 0, "", "Ln 8, Col 13",
+        1, 1, 90_000, 0, 3, 20, 4, 0, "", "Ln 8, Col 13",
         StatusSeverity.NEUTRAL, False,
     )
     projection = RichScreenProjection(
@@ -3327,7 +3327,7 @@ def test_pad_caret_uses_exact_status_field_state_only_in_the_status_row() -> Non
     assert acceptance_runner._pad_caret_readout(projection, bounds) == (8, 13)
     assert "Ln 8" not in projection.text
     for decoy in (
-        replace(claim, top=3, bottom=4),
+        replace(claim, top=2, bottom=3),
         replace(claim, value="prefix Ln 8, Col 13"),
         replace(claim, label="Ln", label_cols=2),
     ):
@@ -3354,14 +3354,14 @@ def test_a_tile_prompt_leaves_no_status_field_under_its_row() -> None:
         projection, acceptance_runner.DAYBOOK_DESKTOP_TILE,
     )
     claim = acceptance_runner._SemanticStatusFieldClaim(
-        1, 1, 90_000, left, bottom - 2, right, bottom - 1, 0, "", "Ready",
+        1, 1, 90_000, left, bottom - 1, right, bottom, 0, "", "Ready",
         StatusSeverity.NEUTRAL, False,
     )
     with pytest.raises(PhysicalDesktopAcceptanceError, match="status field remains"):
         require(replace(projection, semantic_status_field_claims=(claim,)))
     # A status field on another row of the tile is not under the prompt.
     require(replace(projection, semantic_status_field_claims=(
-        replace(claim, top=bottom - 1, bottom=bottom),
+        replace(claim, top=bottom - 2, bottom=bottom - 1),
     )))
 
 
@@ -6588,9 +6588,8 @@ def _pointer_frame(
     ``prompt_anchor``; ``question`` opens its delete question there instead.
     File Explorer stays rich and inactive beneath either.  ``notice`` is the
     app shell's neutral notice on the bottom row.  Pad's caret readout uses
-    the ordinary
-    menu/body/status layout's row 39; row 40 is unused content, and row 41
-    is the horizontal Desk divider.
+    the ordinary menu/body/status layout's row 40, flush above row 41's
+    horizontal Desk divider.
     """
 
     projection = _soundlab_desktop_projection(daybook_date=daybook_date)
@@ -6607,11 +6606,11 @@ def _pointer_frame(
     def status_value(col: int, right: int, value: str) -> None:
         if semantic_status:
             status_claims.append(acceptance_runner._SemanticStatusFieldClaim(
-                1, 1, 90_000 + col, col, 39, right, 40, 0, "", value,
+                1, 1, 90_000 + col, col, 40, right, 41, 0, "", value,
                 StatusSeverity.NEUTRAL, False,
             ))
         else:
-            place(39, col, value)
+            place(40, col, value)
 
     if status is not None:
         status_value(100, 180, status)
@@ -7017,8 +7016,8 @@ def test_exact_desk_content_bounds_reserve_dividers_and_assign_remainders() -> N
         (0, 0, 92, 41), (93, 0, 185, 41), (186, 0, 280, 41),
         (0, 42, 92, 83), (93, 42, 185, 83), (186, 42, 280, 83),
     )
-    assert acceptance_runner._menu_body_status_bounds((93, 0, 185, 41)) == (93, 39, 185, 40)
-    assert acceptance_runner._menu_body_status_bounds((0, 0, 280, 83)) == (0, 81, 280, 82)
+    assert acceptance_runner._menu_body_status_bounds((93, 0, 185, 41)) == (93, 40, 185, 41)
+    assert acceptance_runner._menu_body_status_bounds((0, 0, 280, 83)) == (0, 82, 280, 83)
 
 
 
@@ -7040,7 +7039,7 @@ def test_selected_path_uses_exact_typed_status_in_its_authored_row() -> None:
         replace(claim, value="prefix /large.txt"),
         replace(claim, value="/large.txt.bak"),
         replace(claim, label="Path", label_cols=4),
-        replace(claim, top=40, bottom=41),
+        replace(claim, top=39, bottom=40),
         replace(claim, left=0, right=80),
         replace(claim, right=200),
     ):
