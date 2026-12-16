@@ -109,7 +109,7 @@ def _assert_static_contracts() -> None:
     assert "4 CONSTANT STREAMS-BURROW-CAPABILITY-COUNT" in rabbit
     assert "[DEFINED] STREAMS-BURROW-CAPABILITY-COUNT [IF]" in streams
     assert "CONSTANT _STM-BURROW-BUILD?" in streams
-    assert "_STM-BURROW-BUILD? [IF] 20 [ELSE] 16 [THEN]" in streams
+    assert "_STM-BURROW-BUILD? [IF] 21 [ELSE] 17 [THEN]" in streams
     for word in (
         "STREAMS-BURROW-COMPOSITION-STATE!",
         "STREAMS-INIT-CB",
@@ -131,7 +131,7 @@ def _assert_static_contracts() -> None:
         "STREAMS-SHUTDOWN-CB",
         "CINST-FREE",
         "HEAP-FREE-BYTES _SBL-HEAP-BASELINE @ =",
-        "STREAMS-COMP-DESC COMP.CAPS-N @ 20 =",
+        "STREAMS-COMP-DESC COMP.CAPS-N @ 21 =",
     ):
         assert marker in fixture
     for phase, _, _ in CONTRACT_STAGES:

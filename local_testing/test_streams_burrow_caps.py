@@ -168,9 +168,9 @@ def _assert_static_contracts() -> None:
         "STREAMS-BURROW-APPLET-CAPABILITY-COUNT CAP-DESC * MOVE"
         in burrow_cap_setup
     )
-    assert "_STM-BURROW-BUILD? [IF] 20 [ELSE] 16 [THEN]" in streams
-    assert "STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 16 * +" in streams
-    assert "STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 19 * +" in streams
+    assert "_STM-BURROW-BUILD? [IF] 21 [ELSE] 17 [THEN]" in streams
+    assert "STREAMS-CAP-BURROW-CREATE STREAMS-CAPS CAP-DESC 17 * +" in streams
+    assert "STREAMS-CAP-BURROW-STOP STREAMS-CAPS CAP-DESC 20 * +" in streams
 
     init = _word_body(streams, "STREAMS-INIT-CB")
     tick = _word_body(streams, "STREAMS-TICK-CB")

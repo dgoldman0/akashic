@@ -1018,7 +1018,9 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
     _atxr-stack ;
 
 \ A post whose transport refuses before it sends fails with no effect,
-\ and the recorder hears nothing of it.
+\ and the recorder hears of its failed terminal outcome with no receipt
+\ (so Streams' delivery change feed records the failure while Library's
+\ delivery recorder filters for delivered/uncertain).
 : _ATBV-NO-EFFECT  ( -- )
     _ATBV-PEER-NO-SEND _atbv-context-c _atbv-peer-reset
     _atbv-context-c _atbv-peer !
@@ -1030,7 +1032,9 @@ CREATE _atbv-crlfcrlf 13 C, 10 C, 13 C, 10 C,
 : _ATBV-NO-EFFECT-DONE  ( -- )
     _atbv-drive
     _atbv-attempt-c _atbv-delivery SPDEST-D-FAILED _atxr-status
-    _atbv-heard @ 3 = _atxr-assert
+    _atbv-heard @ 4 = _atxr-assert
+    _atbv-heard-outcome @ SPDEST-D-FAILED = _atxr-assert
+    _atbv-heard-uri-u @ 0= _atxr-assert
     _atbv-context-c ATBVT.CAPTURE-U @ 0= _atxr-assert
     _atxr-stack ;
 
@@ -1316,7 +1320,7 @@ VARIABLE _atbv-lends-0
     _atbv-lends @ = _atxr-assert
     \ The recorder hears of a finished post again on asking.
     _atbv-attempt-a _atbv-dest SPDEST-RECORD SPDEST-S-OK _atxr-status
-    _atbv-heard @ 6 = _atxr-assert
+    _atbv-heard @ 7 = _atxr-assert
     _atbv-heard-outcome @ SPDEST-D-DELIVERED = _atxr-assert
     \ A text that is not the version's is refused.
     _atbv-text-a$ _atbv-resource-a 3 _atbv-digest _atbv-now @ _atbv-dest
