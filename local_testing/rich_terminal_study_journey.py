@@ -238,7 +238,7 @@ class StudyJourney(FrameBoundJourney):
 
     @property
     def final_cell_markers(self) -> tuple[str, ...]:
-        return (FOCUS[AGENT_TILE], STUDY_SUMMARY_TITLE)
+        return (FOCUS[AGENT_TILE], STUDY_EVENT_HEAD, LIBRARY_FILTERED)
 
     def _tile(self) -> int | None:
         for first, last, tile in self._TILE_STAGES:
