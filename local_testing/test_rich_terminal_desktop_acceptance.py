@@ -4874,10 +4874,10 @@ def test_manual_pointer_trace_names_offer_supersession_drop_reason(
 def test_an_ordinary_popup_must_check_exactly_its_captures_items() -> None:
     marker = acceptance_runner.FEXPLORER_FOCUS_MARKER
     capture = acceptance_runner.ORDINARY_MENU_CAPTURES["fexplorer-view"]
-    assert capture.checked == frozenset({"Sort:_Name"})
+    assert capture.checked == frozenset({"Sort: Name"})
     opened = _ordinary_menus_offer(61, focus_marker=marker, open_key="fexplorer-view")
     acceptance_runner._require_ordinary_menu_state(opened, capture, True)
-    for checked in (frozenset(), frozenset({"Sort:_Name", "Show_Hidden"})):
+    for checked in (frozenset(), frozenset({"Sort: Name", "Show Hidden"})):
         wrong = _ordinary_menus_offer(
             61, focus_marker=marker, open_key="fexplorer-view", checked=checked,
         )
@@ -4939,12 +4939,12 @@ def test_ordinary_menu_inputs_bind_exact_acknowledged_targets() -> None:
     assert evidence.semantic_target["kind"] == "MENU_POPUP"
     assert [target["label"] for target in evidence.semantic_target["targets"]] == [
         "View",
-        "Show_Hidden",
-        "Sort:_Name",
-        "Sort:_Size",
-        "Sort:_Type",
-        "Expand_All",
-        "Collapse_All",
+        "Show Hidden",
+        "Sort: Name",
+        "Sort: Size",
+        "Sort: Type",
+        "Expand All",
+        "Collapse All",
     ]
 
     sent = len(requests)

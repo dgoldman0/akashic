@@ -6725,17 +6725,17 @@ ORDINARY_MENU_CAPTURES = {
             FEXPLORER_DESKTOP_TILE,
             FEXPLORER_FOCUS_MARKER,
             (
-                ("Show_Hidden", "Ctrl+H"),
+                ("Show Hidden", "Ctrl+H"),
                 None,
-                ("Sort:_Name", ""),
-                ("Sort:_Size", ""),
-                ("Sort:_Type", ""),
+                ("Sort: Name", ""),
+                ("Sort: Size", ""),
+                ("Sort: Type", ""),
                 None,
-                ("Expand_All", ""),
-                ("Collapse_All", ""),
+                ("Expand All", ""),
+                ("Collapse All", ""),
             ),
             # File Explorer starts sorting by name, without hidden files.
-            frozenset({"Sort:_Name"}),
+            frozenset({"Sort: Name"}),
         ),
         _OrdinaryMenuCapture(
             "daybook-go",
@@ -6743,7 +6743,7 @@ ORDINARY_MENU_CAPTURES = {
             "Go",
             DAYBOOK_DESKTOP_TILE,
             DAYBOOK_FOCUS_MARKER,
-            (("Today", "Home"), ("Previous_Day", ""), ("Next_Day", "")),
+            (("Today", "Home"), ("Previous Day", ""), ("Next Day", "")),
         ),
         # Desk with the Agent: its Access menu lists the presets its
         # Practice's policy holds, the sample configurations' three, and
