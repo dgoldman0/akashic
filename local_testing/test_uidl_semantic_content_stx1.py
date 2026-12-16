@@ -121,6 +121,31 @@ EXPECTED_TYPED_GRID_STX1 = b"".join(
     )
 )
 
+EXPECTED_GUTTER_STX1 = b"".join(
+    (
+        MEGAPAD_CONTENT_HEADER.pack(
+            STX1_TAG,
+            STX1_VERSION,
+            4,
+            CONTENT_REVISION,
+            3,
+            8,
+            0,
+            0,
+            3,
+            8,
+            1,
+            8,
+            PRIMARY_KEY,
+            0,
+            1,
+            0,
+        ),
+        MEGAPAD_ITEM_HEADER.pack(PRIMARY_KEY, 0, 0, 1, 8, 1, 0, 3, 0),
+        b"abc",
+    )
+)
+
 
 def _module_body(path: Path) -> str:
     return "\n".join(
@@ -333,10 +358,44 @@ CREATE _uss-wire-storage 263 ALLOT
         0= _uss-assert
     _uss-wire 256 0xA5 _uss-filled? _uss-assert ;
 
+: _uss-gutter-case  ( -- )
+    _uss-native 512 _uss-builder USCOL-BUILDER-INIT _uss-ok
+    USCOL-F-TEXT-AREA 0x{ROOT_KEY:016X} 0 0 3 12
+        USCOL-STATE-VISIBLE USCOL-STATE-ENABLED OR
+        _uss-builder USCOL-TEXT-BEGIN _uss-ok
+    USCOL-CONTENT-LINE-NUMBERS 4 USCOL-TEXT-PACK-GUTTER
+        3 8 0 0 3 8 _uss-builder USCOL-TEXT-SHAPE _uss-ok
+    0x{PRIMARY_KEY:016X} 0 1 0 _uss-builder USCOL-TEXT-POSITIONS _uss-ok
+    0x{PRIMARY_KEY:016X} 0 0 1 8 USCOL-ROLE-CONTENT 0 S" abc"
+        _uss-builder USCOL-TEXT-ITEM _uss-ok
+    _uss-builder USCOL-TEXT-END _uss-ok
+    _uss-builder USCOL-BUILDER-FINISH _uss-ok
+    DUP _uss-native SWAP _uss-work 24 _uss-summary
+        USCOL-ENTRY-VALIDATE _uss-ok
+    _uss-native USCOL-TEXT-GUTTER@ 4 = _uss-assert
+    _uss-wire 256 0xA5 FILL
+    _uss-native SWAP _uss-summary 0x{CONTENT_REVISION:016X} _uss-wire 256
+        USSTX-PACK _uss-ok 111 = _uss-assert
+    _uss-wire _uss-expected-gutter 111 _uss-bytes= _uss-assert
+    _uss-wire 111 + 145 0xA5 _uss-filled? _uss-assert
+    \ TEXT_GRID must reject LINE_NUMBERS / gutter_cols at validation.
+    _uss-native 512 _uss-builder USCOL-BUILDER-INIT _uss-ok
+    USCOL-F-TEXT-GRID 0x{ROOT_KEY:016X} 0 0 1 12
+        USCOL-STATE-VISIBLE USCOL-STATE-ENABLED OR
+        _uss-builder USCOL-TEXT-BEGIN _uss-ok
+    USCOL-CONTENT-LINE-NUMBERS 4 USCOL-TEXT-PACK-GUTTER
+        1 8 0 0 1 8 _uss-builder USCOL-TEXT-SHAPE _uss-ok
+    0 0 0 0 _uss-builder USCOL-TEXT-POSITIONS _uss-ok
+    _uss-builder USCOL-TEXT-END _uss-ok
+    _uss-builder USCOL-BUILDER-FINISH _uss-ok
+    _uss-native SWAP _uss-work 24 _uss-summary
+        USCOL-ENTRY-VALIDATE USCOL-S-INVALID = _uss-assert ;
+
 : _uss-run  ( -- )
     0 _uss-fails ! 0 _uss-checks ! DEPTH _uss-depth !
     _uss-pack-case _uss-stack
     _uss-typed-grid-case _uss-stack
+    _uss-gutter-case _uss-stack
     _uss-unsupported-case _uss-stack
     _uss-fails @ 0= IF
         ." USSTX PASS " _uss-checks @ .
@@ -355,6 +414,7 @@ ORACLE_SOURCE = "\n\n".join(
         PACKER_BODY.strip(),
         _forth_bytes("_uss-expected", EXPECTED_STX1),
         _forth_bytes("_uss-expected-grid", EXPECTED_TYPED_GRID_STX1),
+        _forth_bytes("_uss-expected-gutter", EXPECTED_GUTTER_STX1),
         ORACLE_CASES.strip(),
     )
 ) + "\n"

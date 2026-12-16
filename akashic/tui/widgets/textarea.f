@@ -90,8 +90,9 @@ VARIABLE _TXTA-OWNED-LIMIT
 240 CONSTANT _TXTA-O-REFUSED      \ the last edit was refused for want of memory
 248 CONSTANT _TXTA-O-MARK-FROM    \ the text from this offset on is marked, or -1
 256 CONSTANT _TXTA-O-MARK-MEANING \ the meaning it is marked with
+264 CONSTANT _TXTA-O-LINE-NUMS    \ nonzero when gutter carries 1-based line numbers
 
-264 CONSTANT _TXTA-DESC-SIZE
+272 CONSTANT _TXTA-DESC-SIZE
 
 \ =====================================================================
 \  2. Module variables (KDOS single-threaded pattern)
@@ -1529,6 +1530,7 @@ VARIABLE _TXTA-PT-CODE
     0              OVER _TXTA-O-REFUSED + !
     -1             OVER _TXTA-O-MARK-FROM + !
     0              OVER _TXTA-O-MARK-MEANING + !
+    0              OVER _TXTA-O-LINE-NUMS + !
     0 _TXTA-NEW-INSTANCE ! ;
 
 \ TXTA-SET-TEXT ( text-a text-u widget -- )
@@ -1846,7 +1848,24 @@ VARIABLE _TXTA-PT-CODE
 : TXTA-GUTTER!  ( xt width widget -- )
     >R
     OVER R@ _TXTA-O-GUTTER-XT + @ =
-    OVER R@ _TXTA-O-GUTTER-W + @ = AND IF 2DROP R> DROP EXIT THEN
+    OVER R@ _TXTA-O-GUTTER-W + @ = AND
+    R@ _TXTA-O-LINE-NUMS + @ 0= AND IF 2DROP R> DROP EXIT THEN
+    R@ _TXTA-O-GUTTER-W + !
+    R@ _TXTA-O-GUTTER-XT + !
+    0 R@ _TXTA-O-LINE-NUMS + !
+    R> WDG-DIRTY ;
+
+\ TXTA-LINE-NUMBERS! ( xt width widget -- )
+\   Configure a 1-based line-number gutter of WIDTH cells.  XT draws the
+\   gutter in CELL fallback; rich renderers draw the line numbers natively
+\   from STX1 LINE_NUMBERS and gutter_cols.
+: TXTA-LINE-NUMBERS!  ( xt width widget -- )
+    >R
+    DUP 0>
+    2 PICK R@ _TXTA-O-GUTTER-XT + @ =
+    2 PICK R@ _TXTA-O-GUTTER-W + @ = AND
+    OVER R@ _TXTA-O-LINE-NUMS + @ = AND IF DROP 2DROP R> DROP EXIT THEN
+    R@ _TXTA-O-LINE-NUMS + !
     R@ _TXTA-O-GUTTER-W + !
     R@ _TXTA-O-GUTTER-XT + !
     R> WDG-DIRTY ;
@@ -1955,6 +1974,8 @@ VARIABLE _TXTA-SEM-ANCHOR?
 VARIABLE _TXTA-SEM-RAW-H
 VARIABLE _TXTA-SEM-RAW-W
 VARIABLE _TXTA-SEM-GUTTER
+VARIABLE _TXTA-SEM-TEXT-W
+VARIABLE _TXTA-SEM-FLAGS
 VARIABLE _TXTA-SEM-ROOT-ROW
 VARIABLE _TXTA-SEM-ROOT-COL
 VARIABLE _TXTA-SEM-ROOT-H
@@ -2301,10 +2322,20 @@ VARIABLE _TXTA-SEM-CARRY-LINE
         _TXTA-SEM-RAW-W @ MIN _TXTA-SEM-GUTTER !
     _TXTA-SEM-RAW-W @ _TXTA-SEM-GUTTER @ - 0 MAX
     DUP 0= IF DROP USCOL-S-UNAVAILABLE EXIT THEN
-    _TXTA-SEM-ROOT-W !
+    _TXTA-SEM-TEXT-W !
     _TXTA-SEM-RAW-H @ _TXTA-SEM-ROOT-H !
     0 _TXTA-SEM-ROOT-ROW !
-    _TXTA-SEM-GUTTER @ _TXTA-SEM-ROOT-COL !
+    _TXTA-W @ _TXTA-O-LINE-NUMS + @ 0<> _TXTA-SEM-GUTTER @ 0> AND IF
+        _TXTA-SEM-GUTTER @ 0xFFFF U> IF USCOL-S-INVALID EXIT THEN
+        0 _TXTA-SEM-ROOT-COL !
+        _TXTA-SEM-RAW-W @ _TXTA-SEM-ROOT-W !
+        USCOL-CONTENT-LINE-NUMBERS _TXTA-SEM-GUTTER @ USCOL-TEXT-PACK-GUTTER
+            _TXTA-SEM-FLAGS !
+    ELSE
+        _TXTA-SEM-GUTTER @ _TXTA-SEM-ROOT-COL !
+        _TXTA-SEM-TEXT-W @ _TXTA-SEM-ROOT-W !
+        0 _TXTA-SEM-FLAGS !
+    THEN
     _TXTA-SEM-ROOT-ROW @ _TXTA-SEM-ROOT-H @ _TXTA-SEM-AXIS? 0= IF
         USCOL-S-INVALID EXIT
     THEN
@@ -2323,7 +2354,7 @@ VARIABLE _TXTA-SEM-CARRY-LINE
         _TXTA-SEM-U32+ 0= IF DROP USCOL-S-INVALID EXIT THEN
         DUP _TXTA-SEM-VROW-END !
     _TXTA-SEM-ACTUAL-ROWS @ MAX _TXTA-SEM-ROWS !
-    _TXTA-SEM-VCOL @ _TXTA-SEM-ROOT-W @
+    _TXTA-SEM-VCOL @ _TXTA-SEM-TEXT-W @
         _TXTA-SEM-U32+ 0= IF DROP USCOL-S-INVALID EXIT THEN
         DUP _TXTA-SEM-VCOL-END !
     _TXTA-SEM-MAX-CELLS @ MAX 1 MAX _TXTA-SEM-COLS !
@@ -2457,9 +2488,9 @@ VARIABLE _TXTA-SEM-CARRY-LINE
     _TXTA-SEM-ROOT-H @ _TXTA-SEM-ROOT-W @ _TXTA-SEM-STATE @
     _TXTA-SEM-BUILDER @ USCOL-TEXT-BEGIN
     DUP USCOL-S-OK <> IF 0 SWAP EXIT THEN DROP
-    0 _TXTA-SEM-ROWS @ _TXTA-SEM-COLS @
+    _TXTA-SEM-FLAGS @ _TXTA-SEM-ROWS @ _TXTA-SEM-COLS @
     _TXTA-SEM-VROW @ _TXTA-SEM-VCOL @
-    _TXTA-SEM-ROOT-H @ _TXTA-SEM-ROOT-W @ _TXTA-SEM-BUILDER @
+    _TXTA-SEM-ROOT-H @ _TXTA-SEM-TEXT-W @ _TXTA-SEM-BUILDER @
         USCOL-TEXT-SHAPE
     DUP USCOL-S-OK <> IF 0 SWAP EXIT THEN DROP
     _TXTA-SEM-CURSOR-LINE @ 1+
@@ -2522,6 +2553,7 @@ GUARD _txta-guard
 ' TXTA-ON-CARET!  CONSTANT _txta-oncaret-xt
 ' TXTA-ON-REFUSE  CONSTANT _txta-onrefuse-xt
 ' TXTA-GUTTER!    CONSTANT _txta-gutter-xt
+' TXTA-LINE-NUMBERS! CONSTANT _txta-line-numbers-xt
 ' TXTA-ADJUST-SCROLL CONSTANT _txta-adjustscroll-xt
 ' TXTA-DRAW-ROWS  CONSTANT _txta-drawrows-xt
 ' TXTA-CHANGED-ROWS CONSTANT _txta-changedrows-xt
@@ -2569,6 +2601,7 @@ GUARD _txta-guard
 : TXTA-ON-CARET!  _txta-oncaret-xt  _txta-guard WITH-GUARD ;
 : TXTA-ON-REFUSE  _txta-onrefuse-xt _txta-guard WITH-GUARD ;
 : TXTA-GUTTER!    _txta-gutter-xt  _txta-guard WITH-GUARD ;
+: TXTA-LINE-NUMBERS! _txta-line-numbers-xt _txta-guard WITH-GUARD ;
 : TXTA-ADJUST-SCROLL _txta-adjustscroll-xt _txta-guard WITH-GUARD ;
 : TXTA-DRAW-ROWS  _txta-drawrows-xt _txta-guard WITH-GUARD ;
 : TXTA-CHANGED-ROWS _txta-changedrows-xt _txta-guard WITH-GUARD ;

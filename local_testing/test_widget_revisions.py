@@ -289,6 +289,7 @@ KINDS["text area"] = Kind(
         "TXTA-SET-TEXT", "TXTA-CURSOR!", "TXTA-SCROLL-SET",
         "TXTA-ADJUST-SCROLL", "TXTA-SCROLL-X!", "TXTA-SELECT",
         "TXTA-DEL-SEL", "TXTA-INS-STR", "TXTA-SELECT-ALL", "TXTA-GUTTER!",
+        "TXTA-LINE-NUMBERS!",
         "TXTA-STYLE!", "TXTA-PALETTE!", "TXTA-MARK-FROM!", "TXTA-VIEW!",
         "TXTA-CLEAR",
         "TXTA-BIND-GB", "TXTA-UNDO", "TXTA-REDO", "TXTA-UNBIND-GB",
@@ -306,7 +307,7 @@ KINDS["text area"] = Kind(
         "TXTA-TEXT-AREA-CAPTURE",
     ),
     other=("TXTA-NEW", "TXTA-FREE", "TXTA-STORAGE-DISJOINT?"),
-    minimum=49,
+    minimum=50,
     scenario=_string("_TA-SIX", "one\ntwo\nthree\nfour\nfive\nsix") + r'''
 64 GB-NEW DROP CONSTANT _TA-GB-A  64 GB-NEW DROP CONSTANT _TA-GB-B
 UNDO-NEW DROP CONSTANT _TA-UD-A  UNDO-NEW DROP CONSTANT _TA-UD-B
@@ -332,6 +333,7 @@ CREATE _TA-PAL SPAL-SIZE ALLOT  _TA-PAL SPAL-INIT
 : _TS8  S" new " _WR-W @ TXTA-INS-STR ;         ' _TS8 _WR-STEP
 : _TS9  _WR-W @ TXTA-SELECT-ALL ;               ' _TS9 _WR-STEP
 : _TS10  ['] _TA-GUT 3 _WR-W @ TXTA-GUTTER! ;   ' _TS10 _WR-STEP
+: _TS10L ['] _TA-GUT 4 _WR-W @ TXTA-LINE-NUMBERS! ;  ' _TS10L _WR-STEP
 : _TS11  ['] _TA-STYLE _WR-W @ TXTA-STYLE! ;    ' _TS11 _WR-STEP
 : _TS12  _TA-PAL _WR-W @ TXTA-PALETTE! ;        ' _TS12 _WR-STEP
 : _TS12M  2 TSTY-ERROR _WR-W @ TXTA-MARK-FROM! ;  ' _TS12M _WR-STEP

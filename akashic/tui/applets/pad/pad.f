@@ -3475,7 +3475,7 @@ VARIABLE _PSW-BYTE
         _PAD-DUMMY-BUF _PAD-DUMMY-CAP TXTA-NEW _PAD-TXTA !
 
         \ Line number gutter
-        ['] _PAD-GUTTER-DRAW _PAD-GUTTER-W _PAD-TXTA @ TXTA-GUTTER!
+        ['] _PAD-GUTTER-DRAW _PAD-GUTTER-W _PAD-TXTA @ TXTA-LINE-NUMBERS!
 
         \ Edits and caret moves keep the status bar current
         ['] _PAD-ON-CHANGE _PAD-TXTA @ TXTA-ON-CHANGE

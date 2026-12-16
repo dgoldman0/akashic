@@ -174,7 +174,7 @@ VARIABLE _USSTX-RUN-W         \ where it goes on the wire
     \ Zero is the invalid publication tag until the complete walk succeeds.
     0 _USSTX-DST @ _USSTX-LE32!
     USSTX-VERSION _USSTX-DST @ 4 + _USSTX-LE16!
-    0 _USSTX-DST @ 6 + _USSTX-LE16!
+    _USSTX-ENTRY @ USCOL-TEXT-GUTTER@ _USSTX-DST @ 6 + _USSTX-LE16!
     _USSTX-REVISION @ _USSTX-DST @ 8 + _USSTX-LE64!
     _USSTX-ENTRY @ USCOL-TEXT-ROWS@
         _USSTX-DST @ 16 + _USSTX-LE32!
@@ -189,7 +189,7 @@ VARIABLE _USSTX-RUN-W         \ where it goes on the wire
     _USSTX-ENTRY @ USCOL-TEXT-VIEWPORT-COLUMNS@
         _USSTX-DST @ 36 + _USSTX-LE32!
     _USSTX-ITEM-COUNT @ _USSTX-DST @ 40 + _USSTX-LE32!
-    _USSTX-ENTRY @ USCOL-TEXT-FLAGS@
+    _USSTX-ENTRY @ USCOL-TEXT-FLAGS@ 0xFFFFFFFF AND
         _USSTX-DST @ 44 + _USSTX-LE32!
     _USSTX-ENTRY @ USCOL-TEXT-PRIMARY-KEY@
         _USSTX-DST @ 48 + _USSTX-LE64!
