@@ -384,6 +384,35 @@ _WDG-PARTIALS _WDG-T-LIMIT CELLS 0 FILL
 : WDG-PARTIAL!  ( xt type -- )
     DUP _WDG-T-LIMIT U< IF CELLS _WDG-PARTIALS + ! ELSE 2DROP THEN ;
 
+\ Scrollable widget kinds register info ( widget -- content-h offset visible-h )
+\ and set ( offset widget -- ) hooks here so containers can drive them without
+\ depending on every widget module.
+CREATE _WDG-SCROLL-INFOS  _WDG-T-LIMIT CELLS ALLOT
+_WDG-SCROLL-INFOS _WDG-T-LIMIT CELLS 0 FILL
+CREATE _WDG-SCROLL-SETS   _WDG-T-LIMIT CELLS ALLOT
+_WDG-SCROLL-SETS  _WDG-T-LIMIT CELLS 0 FILL
+
+\ WDG-SCROLL! ( info-xt set-xt type -- )  Register a kind's scroll hooks.
+: WDG-SCROLL!  ( info-xt set-xt type -- )
+    DUP _WDG-T-LIMIT U< IF
+        CELLS DUP >R _WDG-SCROLL-SETS + !
+        R> _WDG-SCROLL-INFOS + !
+    ELSE DROP 2DROP THEN ;
+
+\ WDG-SCROLL-INFO ( widget -- content-h offset visible-h )
+: WDG-SCROLL-INFO  ( widget -- content-h offset visible-h )
+    DUP WDG-TYPE DUP _WDG-T-LIMIT U< IF
+        CELLS _WDG-SCROLL-INFOS + @
+    ELSE DROP 0 THEN
+    ?DUP IF EXECUTE ELSE DROP 0 0 0 THEN ;
+
+\ WDG-SCROLL-SET ( offset widget -- )
+: WDG-SCROLL-SET  ( offset widget -- )
+    DUP WDG-TYPE DUP _WDG-T-LIMIT U< IF
+        CELLS _WDG-SCROLL-SETS + @
+    ELSE DROP 0 THEN
+    ?DUP IF EXECUTE ELSE 2DROP THEN ;
+
 \ WDG-DRAW-CHANGED? ( widget -- drew? )
 \   For an owner whose screen still holds the widget's last draw: draw only
 \   what changed since, through its kind's partial drawer, and return true;
@@ -446,6 +475,9 @@ GUARD _wdg-guard
 ' WDG-DIRTY       CONSTANT _wdg-dirty2-xt
 ' WDG-CLEAN       CONSTANT _wdg-clean-xt
 ' WDG-PARTIAL!    CONSTANT _wdg-partial-store-xt
+' WDG-SCROLL!     CONSTANT _wdg-scroll-store-xt
+' WDG-SCROLL-INFO CONSTANT _wdg-scroll-info-xt
+' WDG-SCROLL-SET  CONSTANT _wdg-scroll-set-xt
 ' WDG-DRAW-CHANGED? CONSTANT _wdg-draw-changed-q-xt
 ' WDG-DRAW-OBSERVE CONSTANT _wdg-draw-observe-xt
 ' WDG-DRAW-PARTIAL-COMPLETE
@@ -487,5 +519,8 @@ GUARD _wdg-guard
 : WDG-HANDLE      _wdg-handle-xt EXECUTE ;
 : WDG-INIT        _wdg-init-xt      _wdg-guard WITH-GUARD ;
 : WDG-PARTIAL!    _wdg-partial-store-xt _wdg-guard WITH-GUARD ;
+: WDG-SCROLL!     _wdg-scroll-store-xt  _wdg-guard WITH-GUARD ;
+: WDG-SCROLL-INFO _wdg-scroll-info-xt EXECUTE ;
+: WDG-SCROLL-SET  _wdg-scroll-set-xt  EXECUTE ;
 : WDG-CHANGE-HOOK! _wdg-change-hook-store-xt _wdg-guard WITH-GUARD ;
 [THEN] [THEN]

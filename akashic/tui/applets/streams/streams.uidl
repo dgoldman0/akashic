@@ -7,45 +7,45 @@
 </menu>
 <menu label=Timeline>
 <item text=Timeline do=timeline/>
-<item text=Refresh_All_Sources do=refresh-all/>
+<item text="Refresh All Sources" do=refresh-all/>
 <item text=Search do=search key=Ctrl+F/>
 </menu>
 <menu label=Sources>
-<item text=Manage_Sources do=sources key=Ctrl+S/>
-<item text=Add_Feed do=source-add-feed/>
-<item text=Refresh_Selected_Source do=source-refresh/>
-<item text=Toggle_Selected_Source do=source-toggle/>
-<item text=Refresh_When_Streams_Opens do=source-on-open/>
-<item text=Rename_Selected_Source do=source-rename/>
-<item text=Remove_Selected_Source do=source-remove/>
+<item text="Manage Sources" do=sources key=Ctrl+S/>
+<item text="Add Feed" do=source-add-feed/>
+<item text="Refresh Selected Source" do=source-refresh/>
+<item text="Toggle Selected Source" do=source-toggle/>
+<item text="Refresh When Streams Opens" do=source-on-open/>
+<item text="Rename Selected Source" do=source-rename/>
+<item text="Remove Selected Source" do=source-remove/>
 </menu>
 <menu label=Bluesky>
-<item text=Bluesky_Page do=bluesky/>
-<item text=Sign_In do=sign-in/>
-<item text=Set_Public_Actor do=actor/>
-<item text=Refresh_Public_Feed do=refresh/>
-<item text=Open_Thread do=thread/>
+<item text="Bluesky Page" do=bluesky/>
+<item text="Sign In" do=sign-in/>
+<item text="Set Public Actor" do=actor/>
+<item text="Refresh Public Feed" do=refresh/>
+<item text="Open Thread" do=thread/>
 </menu>
 <menu label=Burrow>
-<item text=Burrow_Status do=burrows key=Ctrl+B/>
-<item text=Start_Burrow do=burrow-start/>
-<item text=Stop_or_Retry_Burrow do=burrow-stop/>
+<item text="Burrow Status" do=burrows key=Ctrl+B/>
+<item text="Start Burrow" do=burrow-start/>
+<item text="Stop or Retry Burrow" do=burrow-stop/>
 </menu>
 <menu label=Post>
-<item text=New_Post do=new-post key=Ctrl+N/>
-<item text=New_Website_Post do=new-site-post/>
+<item text="New Post" do=new-post key=Ctrl+N/>
+<item text="New Website Post" do=new-site-post/>
 <item text=Drafts do=drafts/>
 </menu>
 <menu label=Help>
-<item text=About_Streams do=about/>
+<item text="About Streams" do=about/>
 </menu>
 </menubar>
 <region id=streams-body style=color:#eeeeee;background-color:#121212/>
 <status id=sbar style=color:white;background-color:#005f5f>
-<label id=sbar-account text=Signed_out/>
+<label id=sbar-account text="Signed out"/>
 <label id=sbar-view text=Timeline/>
-<label id=sbar-state text=No_feed_loaded/>
-<label id=sbar-burrow text=No_Burrows_configured/>
+<label id=sbar-state text="No feed loaded"/>
+<label id=sbar-burrow text="No Burrows configured"/>
 </status>
 <action do=search key=Ctrl+F/>
 <action do=new-post key=Ctrl+N/>

@@ -84,7 +84,9 @@ REQUIRE ../../utils/fs/places.f
 136 CONSTANT _EXPL-O-DEL-PLACE \ the place of the entry a delete asks about
 144 CONSTANT _EXPL-O-FIRST     \ the set's first place when the tree was made
 152 CONSTANT _EXPL-O-SET-REV   \ the set's revision the labels were made at
-160 CONSTANT _EXPL-DESC-SZ
+160 CONSTANT _EXPL-O-TREE-RGN  \ sub-region for embedded tree
+168 CONSTANT _EXPL-O-REN-RGN   \ 1-row sub-region for inline rename input
+176 CONSTANT _EXPL-DESC-SZ
 
 VFS-PATH-MAX CONSTANT _EXPL-PATH-CAP
 
@@ -290,7 +292,7 @@ VARIABLE _EXK-H
 \   A tree over the explorer's places, reporting to the explorer.
 : _EXPL-NEW-TREE  ( explorer -- tree )
     DUP _EXPL-SET PLSET-FIRST OVER _EXPL-O-FIRST + !
-    DUP WDG-REGION
+    DUP _EXPL-O-TREE-RGN + @
     OVER _EXPL-O-FIRST + @
     ['] _EXPL-CHILDREN
     ['] _EXPL-NEXT
@@ -335,6 +337,23 @@ VARIABLE _EXK-H
     DUP _EXPL-NEW-TREE OVER _EXPL-O-TREE + !
     DUP _EXPL-SEEN!  WDG-DIRTY ;
 
+\ Keep child sub-regions aligned with the explorer's region; while inline
+\ rename is active, reserve row 0 for the input field and shift the tree below.
+: _EXPL-SYNC-REGIONS  ( explorer -- )
+    DUP _EXPL-O-FLAGS2 + @ _EXPL-F2-RENAME AND IF
+        DUP WDG-REGION >R
+        R@ RGN-ROW  R@ RGN-COL  1  R@ RGN-W
+        4 PICK _EXPL-O-REN-RGN + @ RGN-BOUNDS!
+        R@ RGN-ROW 1+  R@ RGN-COL  R@ RGN-H 1- 0 MAX  R@ RGN-W
+        4 PICK _EXPL-O-TREE-RGN + @ RGN-BOUNDS!
+        R> DROP DROP
+    ELSE
+        DUP WDG-REGION >R
+        R@ RGN-ROW  R@ RGN-COL  R@ RGN-H  R@ RGN-W
+        4 PICK _EXPL-O-TREE-RGN + @ RGN-BOUNDS!
+        R> DROP DROP
+    THEN ;
+
 \ The embedded tree takes the explorer's focus and enabled state, which
 \ UIDL maintains on the mounted explorer.
 : _EXPL-SYNC-TREE  ( explorer -- )
@@ -350,11 +369,19 @@ VARIABLE _EXK-H
         DUP _EXPL-SET PLSET-REVISION OVER _EXPL-O-SET-REV + !
         DUP _EXPL-PLACES-SYNC
     THEN
+    DUP _EXPL-SYNC-REGIONS
     DUP _EXPL-SYNC-TREE
-    DUP _EXPL-O-TREE + @ WDG-DRAW
-    \ If rename is active, draw the input widget on top
     DUP _EXPL-O-FLAGS2 + @ _EXPL-F2-RENAME AND IF
-        DUP _EXPL-O-REN-INP + @ ?DUP IF WDG-DRAW THEN
+        DUP WDG-REGION RGN-H 1 > IF
+            DUP _EXPL-O-TREE + @ OVER WDG-REGION WDG-DRAW-IN
+        THEN
+        DUP _EXPL-O-REN-INP + @ ?DUP IF
+            OVER WDG-FOCUSED? WDG-F-FOCUSED 2 PICK WDG-FLAG!
+            OVER WDG-DISABLED? WDG-F-DISABLED 2 PICK WDG-FLAG!
+            OVER WDG-REGION WDG-DRAW-IN
+        THEN
+    ELSE
+        DUP _EXPL-O-TREE + @ OVER WDG-REGION WDG-DRAW-IN
     THEN
     _EXPL-FOLLOW ;
 
@@ -393,6 +420,7 @@ VARIABLE _EXRC-NU   \ rename-commit: new name len
     _EXPL-F2-RENAME INVERT AND SWAP !
     DUP _EXPL-O-REN-INP + @ ?DUP IF INP-FREE THEN
     0 OVER _EXPL-O-REN-INP + !
+    DUP _EXPL-SYNC-REGIONS
     DUP _EXPL-O-TREE + @ TREE-REFRESH
     DUP _EXPL-SEEN!  _WDG-CHANGED ;
 
@@ -444,8 +472,8 @@ VARIABLE _EXR-IN
     \ Get current name
     _EXR-IN @ IN.NAME @ _VFS-STR-GET     ( addr len )
 
-    \ Create input widget (reuse explorer region for now)
-    _EXR-W @ WDG-REGION                  ( addr len rgn )
+    \ Create input widget in the 1-row rename sub-region
+    _EXR-W @ _EXPL-O-REN-RGN + @         ( addr len rgn )
     _EXR-W @ _EXPL-O-REN-BUF + @        ( addr len rgn buf )
     _EXPL-REN-CAP INP-NEW               ( addr len inp )
 
@@ -457,6 +485,7 @@ VARIABLE _EXR-IN
     \ Set rename-active flag
     _EXR-W @ _EXPL-O-FLAGS2 + DUP @
     _EXPL-F2-RENAME OR SWAP !
+    _EXR-W @ _EXPL-SYNC-REGIONS
     _EXR-W @ _EXPL-SEEN!
     _EXR-W @ WDG-DIRTY ;
 
@@ -681,6 +710,12 @@ VARIABLE _EXH-EV   \ current event
     0<> ABORT" EXPL-NEW: path buf"
     OVER _EXPL-O-PATH + !
 
+    \ Sub-regions for embedded tree and inline rename input
+    DUP WDG-REGION >R
+    R@ 0 0 R@ RGN-H R@ RGN-W RGN-SUB OVER _EXPL-O-TREE-RGN + !
+    R@ 0 0 1 R@ RGN-W RGN-SUB OVER _EXPL-O-REN-RGN + !
+    R> DROP
+
     \ The place rows' labels, and the embedded tree over the places
     DUP _EXPL-SET PLSET-REVISION OVER _EXPL-O-SET-REV + !
     DUP _EXPL-LABELS!
@@ -739,6 +774,21 @@ VARIABLE _EXH-EV   \ current event
 : EXPL-TREE  ( widget -- tree-widget )
     _EXPL-O-TREE + @ ;
 
+\ EXPL-SCROLL-INFO ( widget -- content-h offset visible-h )
+\   Scroll geometry of the embedded tree.
+: EXPL-SCROLL-INFO  ( widget -- content-h offset visible-h )
+    DUP _WDG-O-DRAW-XT + @ ['] _EXPL-DRAW <> IF DROP 0 0 0 EXIT THEN
+    DUP _EXPL-SYNC-REGIONS
+    _EXPL-O-TREE + @ TREE-SCROLL-INFO ;
+
+\ EXPL-SCROLL-SET ( offset widget -- )
+\   Scroll the embedded tree to OFFSET.
+: EXPL-SCROLL-SET  ( offset widget -- )
+    DUP _WDG-O-DRAW-XT + @ ['] _EXPL-DRAW <> IF 2DROP EXIT THEN
+    DUP _EXPL-SYNC-REGIONS
+    DUP _EXPL-O-TREE + @ >R SWAP R> TREE-SCROLL-SET
+    _EXPL-FOLLOW ;
+
 \ =====================================================================
 \  §11 — Free
 \ =====================================================================
@@ -752,6 +802,8 @@ VARIABLE _EXH-EV   \ current event
     DUP _EXPL-O-PATH + @ FREE
     DUP _EXPL-O-LABELS + @ ?DUP IF FREE THEN
     DUP _EXPL-O-TREE + @ TREE-FREE
+    DUP _EXPL-O-TREE-RGN + @ ?DUP IF RGN-FREE THEN
+    DUP _EXPL-O-REN-RGN + @ ?DUP IF RGN-FREE THEN
     FREE ;
 
 \ =====================================================================
@@ -774,6 +826,8 @@ GUARD _expl-guard
 ' EXPL-NEW-FILE     CONSTANT _expl-newfile-xt
 ' EXPL-NEW-DIR      CONSTANT _expl-newdir-xt
 ' EXPL-REFRESH      CONSTANT _expl-refresh-xt
+' EXPL-SCROLL-INFO  CONSTANT _expl-scroll-info-xt
+' EXPL-SCROLL-SET   CONSTANT _expl-scroll-set-xt
 ' EXPL-FREE         CONSTANT _expl-free-xt
 
 : EXPL-NEW          _expl-new-xt     _expl-guard WITH-GUARD ;
@@ -788,5 +842,9 @@ GUARD _expl-guard
 : EXPL-NEW-FILE     _expl-newfile-xt _expl-guard WITH-GUARD ;
 : EXPL-NEW-DIR      _expl-newdir-xt  _expl-guard WITH-GUARD ;
 : EXPL-REFRESH      _expl-refresh-xt _expl-guard WITH-GUARD ;
+: EXPL-SCROLL-INFO  _expl-scroll-info-xt _expl-guard WITH-GUARD ;
+: EXPL-SCROLL-SET   _expl-scroll-set-xt  _expl-guard WITH-GUARD ;
 : EXPL-FREE         _expl-free-xt    _expl-guard WITH-GUARD ;
 [THEN] [THEN]
+
+' EXPL-SCROLL-INFO ' EXPL-SCROLL-SET WDG-T-EXPLORER WDG-SCROLL!

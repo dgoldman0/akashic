@@ -1179,3 +1179,61 @@ def test_menubar_layout():
         'DUP _UTUI-SIDECAR DUP _UTUI-SC-COL@ . DUP _UTUI-SC-W@ . _UTUI-SC-H@ .',
         'UIDL-NEXT-SIB _UTUI-SIDECAR DUP _UTUI-SC-COL@ . _UTUI-SC-W@ .',
     ]), "1 6 1 7 6")
+
+
+def test_layout_stack_does_not_double_subtract_leading_leaves():
+    """Stack layout gives the container all rows not consumed by trailing leaves."""
+    check("stack-no-bottom-gap", _xml_lines(
+        '<uidl arrange=stack>'
+        '<menubar id=m><menu label=File/></menubar>'
+        '<region id=body/>'
+        '<status id=sbar><label id=a text="Ln 1, Col 1"/><label id=b text=UTF-8/></status>'
+        '</uidl>',
+        extra_after=[
+            'DROP',
+            'S" m" UTUI-BY-ID _UTUI-SIDECAR DUP _UTUI-SC-ROW@ . _UTUI-SC-H@ .',
+            'S" body" UTUI-BY-ID _UTUI-SIDECAR DUP _UTUI-SC-ROW@ . _UTUI-SC-H@ .',
+            'S" sbar" UTUI-BY-ID _UTUI-SIDECAR DUP _UTUI-SC-ROW@ . _UTUI-SC-H@ . CR',
+        ],
+    ), "0 1 1 22 23 1")
+
+
+def test_layout_flex_distributes_remainder_and_status_slot_gutter():
+    """Flex distributes W mod N across children and non-last status slots keep a 1-col gutter."""
+    check("flex-remainder-and-gutter", [
+        '47 10 SCR-NEW DUP SCR-USE SCR-CLEAR',
+        '0 0 10 47 RGN-NEW',
+        'S" <uidl arrange=stack><region id=body/><status id=sbar>'
+        '<label id=c0 text=ABCDEFGHIJKL/><label id=c1 text=12345/>'
+        '<label id=c2 text=x/><label id=c3 text=y/><label id=c4 text=z/>'
+        '</status></uidl>" ROT UTUI-LOAD DROP',
+        'UTUI-PAINT',
+        'S" c0" UTUI-BY-ID _UTUI-SIDECAR _UTUI-SC-W@ .',
+        'S" c1" UTUI-BY-ID _UTUI-SIDECAR _UTUI-SC-W@ .',
+        'S" c2" UTUI-BY-ID _UTUI-SIDECAR _UTUI-SC-W@ .',
+        'S" c3" UTUI-BY-ID _UTUI-SIDECAR _UTUI-SC-W@ .',
+        'S" c4" UTUI-BY-ID _UTUI-SIDECAR DUP _UTUI-SC-COL@ SWAP _UTUI-SC-W@ + .',
+        # c0 spans cols 0..9 (width 10); col 9 stays blank as gutter before c1 at col 10.
+        '9 8 SCR-GET CELL-CP@ . 9 9 SCR-GET CELL-CP@ . 9 10 SCR-GET CELL-CP@ . CR',
+    ], "10 10 9 9 47 73 32 49")
+
+
+def test_applet_uidl_labels_have_no_underscores_and_fexplorer_root_path():
+    """Shipped applet UIDL files quote multi-word labels and parse fexplorer's '/' path."""
+    from pathlib import Path
+    applets = Path(__file__).resolve().parents[1] / "akashic/tui/applets"
+    for uidl_path in sorted(applets.glob("*/*.uidl")):
+        text = uidl_path.read_text(encoding="utf-8")
+        assert "_" not in text, f"underscore found in {uidl_path}"
+    fexp_xml = (applets / "fexplorer/fexplorer.uidl").read_text(encoding="utf-8")
+    fexp_line = " ".join(fexp_xml.splitlines())
+    check("fexplorer-sbar-right-slash", _xml_lines(
+        '<uidl arrange=stack><status id=sbar><label id=sbar-left text="0 items"/>'
+        '<label id=sbar-right text="/"/></status></uidl>',
+        extra_after=[
+            'DROP',
+            'S" sbar-left" UTUI-BY-ID UIDL-TEXT@ TYPE ." |" '
+            'S" sbar-right" UTUI-BY-ID UIDL-TEXT@ TYPE CR',
+        ],
+    ), "0 items|/")
+    assert 'text="/"' in fexp_line

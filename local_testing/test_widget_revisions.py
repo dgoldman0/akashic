@@ -395,9 +395,10 @@ KINDS["input"] = Kind(
         "INP-GET-TEXT", "INP-ON-SUBMIT", "INP-CURSOR-POS", "INP-MASK@",
         "INP-PLACEHOLDER@", "INP-SHOWN-STATE", "INP-BUFFER@",
         "INP-DESCRIPTOR-DISJOINT?", "INP-GROWS!",
+        "INP-GENUINE?", "INP-INSTANCE@", "INP-FIELD-STORAGE-DISJOINT?",
     ),
-    other=("INP-NEW", "INP-FREE"),
-    minimum=14,
+    other=("INP-NEW", "INP-FREE", "INP-STORAGE-DISJOINT?"),
+    minimum=17,
     scenario=r'''
 CREATE _IN-BUF-A 64 ALLOT  CREATE _IN-BUF-B 64 ALLOT
 : _IN1  S" hello" _WR-W @ INP-SET-TEXT ;          ' _IN1 _WR-STEP
@@ -421,6 +422,10 @@ _IN-A _WR-W !  S" shown" _IN-A INP-SET-TEXT  _IN-A WDG-DRAW
 ' _IQ8 _WR-STILL
 \ Growing changes nothing shown until the text needs the room.
 : _IQ9  _WR-W @ INP-GROWS! ;                      ' _IQ9 _WR-STILL
+: _IQ10  _WR-W @ INP-GENUINE? DROP ;              ' _IQ10 _WR-STILL
+: _IQ11  _WR-W @ INP-INSTANCE@ DROP ;             ' _IQ11 _WR-STILL
+: _IQ12  _WR-OUT 4096 _WR-W @ INP-FIELD-STORAGE-DISJOINT? DROP ;
+' _IQ12 _WR-STILL
 ''',
 )
 
@@ -799,17 +804,18 @@ KINDS["explorer"] = Kind(
     change=(
         "EXPL-EXPAND-ALL", "EXPL-COLLAPSE-ALL", "EXPL-SHOW-HIDDEN!",
         "EXPL-REFRESH", "EXPL-NEW-FILE", "EXPL-NEW-DIR",
-        "EXPL-RENAME",
+        "EXPL-RENAME", "EXPL-SCROLL-SET",
     ),
     same=(
         "EXPL-SELECTED", "EXPL-ON-OPEN", "EXPL-ON-SELECT",
         "EXPL-SHOW-HIDDEN?", "EXPL-SET", "EXPL-TREE", "EXPL-DELETE",
+        "EXPL-SCROLL-INFO",
     ),
     other=(
         "EXPL-NEW", "EXPL-FREE", "EXPL-ENTRY-KEY", "EXPL-PLACE-KEY",
         "EXPL-PATH-KEY",
     ),
-    minimum=20,
+    minimum=22,
     scenario=r'''
 \ Keys reach the explorer's tree, and its rename input while it renames,
 \ through the explorer.
@@ -849,6 +855,9 @@ CREATE _EX-NAME 3 ALLOT
 : _ES5  _WR-W @ EXPL-NEW-FILE ;               ' _ES5 _WR-STEP
 : _ES6  _WR-W @ EXPL-NEW-DIR ;                ' _ES6 _WR-STEP
 ' _ES1 _WR-STEP
+: _ES14  0 0 2 30 _WR-W @ WDG-REGION RGN-BOUNDS!
+    1 _WR-W @ EXPL-SCROLL-SET
+    0 0 10 30 _WR-W @ WDG-REGION RGN-BOUNDS! ;  ' _ES14 _WR-STEP
 ' _ES2 _WR-STEP
 : _ES10  KEY-RIGHT _EX-KEY ;                  ' _ES10 _WR-STEP
 : _ES11  KEY-DOWN _EX-KEY ;                   ' _ES11 _WR-STEP
@@ -866,6 +875,7 @@ _EX-A _WR-W !
 : _EQ6  _WR-W @ EXPL-TREE DROP ;              ' _EQ6 _WR-STILL
 \ Deleting asks first, in a dialog of its own; the explorer is as it was.
 : _EQ7  _WR-W @ EXPL-DELETE ;                 ' _EQ7 _WR-STILL
+: _EQ8  _WR-W @ EXPL-SCROLL-INFO 2DROP DROP ; ' _EQ8 _WR-STILL
 ''',
 )
 

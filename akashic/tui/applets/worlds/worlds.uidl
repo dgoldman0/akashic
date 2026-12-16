@@ -4,14 +4,14 @@
 <menubar id=mbar>
 <menu label=Run>
 <item text=Step do=step/>
-<item text=Run_or_Pause do=run/>
-<item text=Set_Next_Valve do=valve/>
+<item text="Run or Pause" do=run/>
+<item text="Set Next Valve" do=valve/>
 <separator/>
 <item text=Checkpoint do=checkpoint/>
 <item text=Branch do=branch/>
-<item text=Verify_Replay do=replay/>
+<item text="Verify Replay" do=replay/>
 <separator/>
-<item text=Analyze_in_Observatory do=analyze/>
+<item text="Analyze in Observatory" do=analyze/>
 </menu>
 <menu label=File>
 <item text=Quit do=quit key=Ctrl+Q/>
@@ -21,7 +21,7 @@
 <status id=sbar style=color:white;background-color:#005f5f>
 <label id=sbar-run text=Paused/>
 <label id=sbar-result text=Ready/>
-<label id=sbar-replay text=Not_replayed/>
+<label id=sbar-replay text="Not replayed"/>
 </status>
 <action do=quit key=Ctrl+Q/>
 </uidl>

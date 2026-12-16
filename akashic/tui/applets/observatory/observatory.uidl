@@ -3,7 +3,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <menubar id=mbar>
 <menu label=Instrument>
-<item text=Rerun_Profile do=rerun/>
+<item text="Rerun Profile" do=rerun/>
 </menu>
 <menu label=File>
 <item text=Quit do=quit key=Ctrl+Q/>
@@ -12,7 +12,7 @@
 <region id=observatory-body style=color:#eeeeee;background-color:#121212/>
 <status id=sbar style=color:white;background-color:#005f5f>
 <label id=sbar-instrument text=series.profile.v1/>
-<label id=sbar-state text=No_profile/>
+<label id=sbar-state text="No profile"/>
 </status>
 <action do=rerun key=F5/>
 <action do=quit key=Ctrl+Q/>

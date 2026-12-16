@@ -10,15 +10,15 @@
 </menu>
 <menu label=Run>
 <item text=Cancel do=cancel key=Escape/>
-<item text=Scheduled_runs do=scheduled key=F5/>
+<item text="Scheduled runs" do=scheduled key=F5/>
 <item text=Settings do=settings key=F8/>
-<item text=Refresh_models do=refresh-models/>
+<item text="Refresh models" do=refresh-models/>
 <item text=Reconnect do=reconnect/>
 </menu>
 <menu label=Connection>
 <item text=Account do=account key=F9/>
-<item text=Set_credential do=credential key=Ctrl+K/>
-<item text=Clear_credential do=clear-credential key=Ctrl+Shift+K/>
+<item text="Set credential" do=credential key=Ctrl+K/>
+<item text="Clear credential" do=clear-credential key=Ctrl+Shift+K/>
 </menu>
 <menu label=Access>
 <item id=access-chat text=Chat do=access-chat/>
@@ -31,7 +31,7 @@
 <item text=Deny do=deny key=F7/>
 </menu>
 <menu label=Help>
-<item text=About_Agent do=about/>
+<item text="About Agent" do=about/>
 </menu>
 </menubar>
 <region id=agent-body style=color:#eeeeee;background-color:#1c1c1c/>

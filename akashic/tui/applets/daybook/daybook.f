@@ -1164,15 +1164,19 @@ CREATE _DB-TIME-BUF 5 ALLOT
     32 0 _DB-AGENDA-COL @ _DB-DH @ _DB-AGENDA-W @ DRW-FILL-RECT
     255 234 1 DRW-STYLE!
     _DB-SELECTED-DATE @ _DB-DATE-BUF 16 DT-DATE-S DROP
+    _DB-AGENDA-W @ 2 - 0 MAX MIN
     _DB-DATE-BUF SWAP 0 _DB-AGENDA-COL @ 2 + DRW-TEXT
     244 234 0 DRW-STYLE!
-    _DB-DAY-COUNT NUM>STR 0
-    _DB-AGENDA-COL @ _DB-AGENDA-W @ + 10 - 0 MAX DRW-TEXT
+    _DB-DAY-COUNT NUM>STR
+    _DB-AGENDA-COL @ _DB-AGENDA-W @ + 2 - OVER -
+    DUP _DB-AGENDA-COL @ 13 + >= IF 0 SWAP DRW-TEXT ELSE DROP 2DROP THEN
     239 234 0 DRW-STYLE!
     9472 1 _DB-AGENDA-COL @ 1+ _DB-AGENDA-W @ 2 - DRW-HLINE
     _DB-DAY-COUNT 0= IF
         244 234 CELL-A-DIM DRW-STYLE!
-        S" No entries for this day" 4 _DB-AGENDA-COL @ 2 + DRW-TEXT
+        S" No entries for this day"
+        _DB-AGENDA-W @ 2 - 0 MAX MIN
+        4 _DB-AGENDA-COL @ 2 + DRW-TEXT
         EXIT
     THEN
     \ The rows sit below the header, in the agenda's columns.

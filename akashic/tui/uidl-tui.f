@@ -1065,6 +1065,14 @@ VARIABLE _URL-A
 VARIABLE _URL-U
 VARIABLE _URL-ALIGN
 VARIABLE _URL-STATUS
+VARIABLE _URL-GUTTER
+
+: _UTUI-STATUS-HAS-NEXT?  ( elem -- flag )
+    UIDL-NEXT-SIB
+    BEGIN DUP WHILE
+        DUP _UTUI-SIDECAR _UTUI-SC-VIS? IF DROP -1 EXIT THEN
+        UIDL-NEXT-SIB
+    REPEAT ;
 
 \ One ordinary status slot is an immediate, left-aligned, one-row label.
 \ This exact shape helper is shared by ordinary paint and native capture;
@@ -1095,7 +1103,9 @@ VARIABLE _URL-STATUS
 : _UTUI-LABEL-TEXT  ( -- )
     _URL-A @ _URL-U @
     _URL-STATUS @ IF
-        _UR-ROW @ _UR-COL @ _UR-W @ _UTUI-STATUS-SLOT EXIT
+        _UR-ROW @ _UR-COL @
+        _UR-W @ _URL-GUTTER @ IF DUP 1 > IF 1- THEN THEN
+        _UTUI-STATUS-SLOT EXIT
     THEN
     _URL-ALIGN @ DUP 1 = IF DROP _UR-ROW @ _UR-COL @ _UR-W @ DRW-TEXT-CENTER EXIT THEN
     DUP 2 = IF DROP _UR-ROW @ _UR-COL @ _UR-W @ DRW-TEXT-RIGHT EXIT THEN
@@ -1106,7 +1116,9 @@ VARIABLE _URL-STATUS
 \ shared text rules say.  Text takes no more cells than bytes, so text no
 \ longer in bytes than the rectangle is wide needs no clip.
 : _UTUI-RENDER-LABEL  ( elem -- )
-    DUP _UTUI-STATUS-LABEL? _URL-STATUS !
+    DUP _UTUI-STATUS-LABEL? DUP _URL-STATUS ! IF
+        DUP _UTUI-STATUS-HAS-NEXT?
+    ELSE 0 THEN _URL-GUTTER !
     _UTUI-STASH-SC 0= IF DROP EXIT THEN
     _UTUI-FILL-BG                              \ fill full rect with bg color
     DUP _UTUI-SIDECAR _UTUI-SC-TALIGN@ _URL-ALIGN !
@@ -1413,8 +1425,10 @@ VARIABLE _UT-TAB-COL
 : _UTUI-RENDER-TREE  ( elem -- )
     _UTUI-STASH-SC 0= IF DROP EXIT THEN
     _UTUI-FILL-BG
-    DUP _UTUI-SIDECAR _UTUI-SC-WPTR@  ( elem wptr )
-    DUP 0= IF 2DROP EXIT THEN
+    DUP _UTUI-SIDECAR                  ( elem sc )
+    DUP _UTUI-SC-WPTR@                 ( elem sc wptr )
+    DUP 0= IF DROP 2DROP EXIT THEN
+    SWAP OVER _UTUI-SYNC-WFOCUS       ( elem wptr )
     NIP                                ( wptr )
     \ Widget proxy regions remain screen-absolute even though direct UIDL
     \ drawing is relative to the document clip.
@@ -1462,21 +1476,21 @@ VARIABLE _UT-TAB-COL
 \ for (content-height, scroll-offset, visible-height) and draws a
 \ proportional thumb on the track.
 
-\ Type-dispatched scroll-info query.  Returns 0 0 0 for unsupported types.
+\ Type-dispatched scroll-info query.  Falls back to registered widget hooks.
 : _USCR-SCROLL-INFO  ( widget -- content-h offset visible-h )
     DUP WDG-TYPE
     DUP WDG-T-LIST = IF DROP LST-SCROLL-INFO EXIT THEN
     DUP WDG-T-TREE = IF DROP TREE-SCROLL-INFO EXIT THEN
     DUP WDG-T-TEXTAREA = IF DROP TXTA-SCROLL-INFO EXIT THEN
-    DROP DROP 0 0 0 ;
+    DROP WDG-SCROLL-INFO ;
 
-\ Type-dispatched scroll-set.  No-op for unsupported types.
+\ Type-dispatched scroll-set.  Falls back to registered widget hooks.
 : _USCR-SCROLL-SET  ( offset widget -- )
     DUP WDG-TYPE
     DUP WDG-T-LIST = IF DROP LST-SCROLL-SET EXIT THEN
     DUP WDG-T-TREE = IF DROP TREE-SCROLL-SET EXIT THEN
     DUP WDG-T-TEXTAREA = IF DROP TXTA-SCROLL-SET EXIT THEN
-    DROP 2DROP ;
+    DROP WDG-SCROLL-SET ;
 
 \ Get the widget pointer from <scroll>'s single child element.
 : _USCR-CHILD-WDG  ( scroll-elem -- widget | 0 )
@@ -2018,8 +2032,9 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
                 _UL-W @ _ULM-L @ - _ULM-R @ -
                 DUP 0< IF DROP 0 THEN
                 OVER _UTUI-SC-W!
-                \ Height: 1 for leaf, remaining (minus leaf rows) for containers
+                \ Height: 1 for leaf, remaining (minus remaining leaf rows) for containers
                 OVER _UL-IS-LEAF? IF
+                    -1 _UL-LEAF-ROWS +!
                     1
                 ELSE
                     _UL-H @ _UL-LEAF-ROWS @ -
@@ -2040,7 +2055,9 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
     DROP ;
 
 \ --- Flex layout (horizontal) ---
-VARIABLE _UL-CW   \ child width for flex
+VARIABLE _UL-CW   \ base child width for flex
+VARIABLE _UL-REM  \ remainder columns distributed 1 each to first children
+VARIABLE _UL-W1   \ current child width
 
 : _UTUI-LAYOUT-FLEX  ( elem -- )
     _UL-ELEM !
@@ -2059,12 +2076,13 @@ VARIABLE _UL-CW   \ child width for flex
         UIDL-NEXT-SIB
     REPEAT DROP                        ( count )
     DUP 0= IF DROP EXIT THEN
-    _UL-W @ SWAP / _UL-CW !           ( )
+    _UL-W @ SWAP /MOD _UL-CW ! _UL-REM ! ( )
 
     _UL-ELEM @ UIDL-FIRST-CHILD
     BEGIN DUP 0<> WHILE
         DUP _UTUI-SIDECAR             ( child csc )
         OVER UIDL-EVAL-WHEN IF
+            _UL-CW @ _UL-REM @ 0> IF 1+ -1 _UL-REM +! THEN _UL-W1 !
             DUP _UL-READ-CHILD-MARGIN
             _ULM-L @ _UL-POS +!       \ advance pos by margin-left
 
@@ -2072,14 +2090,14 @@ VARIABLE _UL-CW   \ child width for flex
                 OVER _UTUI-SC-LAYOUT-FLAGS!
             _UL-ROW @ _ULM-T @ + OVER _UTUI-SC-ROW!
             _UL-POS @ OVER _UTUI-SC-COL!
-            _UL-CW @ _ULM-L @ - _ULM-R @ -
+            _UL-W1 @ _ULM-L @ - _ULM-R @ -
             DUP 0< IF DROP 0 THEN
             OVER _UTUI-SC-W!
             _UL-H @ _ULM-T @ - _ULM-B @ -
             DUP 0< IF DROP 0 THEN
             OVER _UTUI-SC-H!
             DROP                       ( child )
-            _UL-CW @ _ULM-R @ + _UL-POS +!  \ advance by width + margin-right
+            _UL-W1 @ _ULM-R @ + _UL-POS +!  \ advance by width + margin-right
         ELSE
             _UTUI-SCF-HAS OVER _UTUI-SC-LAYOUT-FLAGS!
             DROP                       ( child )
@@ -4410,6 +4428,7 @@ USCOL-F-TABSET    CONSTANT _UTUI-MC-K-TABSET
 5                 CONSTANT _UTUI-MC-K-LIST
 6                 CONSTANT _UTUI-MC-K-TREE
 7                 CONSTANT _UTUI-MC-K-FIELD
+8                 CONSTANT _UTUI-MC-K-INPUT
 
 VARIABLE _UTUI-MC-HEAD
 VARIABLE _UTUI-MC-COUNT
@@ -4492,10 +4511,14 @@ _UTUI-MC-SOURCES _UTUI-MC-SOURCES-SIZE 0 FILL
     OVER _UTUI-MC-K-LIST = OR
     SWAP _UTUI-MC-K-TREE = OR ;
 
+: _UTUI-MC-FIELD-KIND?  ( kind -- flag )
+    DUP _UTUI-MC-K-FIELD =
+    SWAP _UTUI-MC-K-INPUT = OR ;
+
 : _UTUI-MC-KIND?  ( kind -- flag )
     DUP _UTUI-MC-COLLECTION-KIND?
     OVER _UTUI-MC-K-DATA-GRAPHICS = OR
-    SWAP _UTUI-MC-K-FIELD = OR ;
+    SWAP _UTUI-MC-FIELD-KIND? OR ;
 
 : _UTUI-MC-SET-INVALID  ( -- )
     _UTUI-MC-S-INVALID _UTUI-MC-STATUS ! ;
@@ -4687,6 +4710,10 @@ VARIABLE _UTUI-MC-RCS-NEXT
     DUP FLD-GENUINE? 0= IF DROP 0 EXIT THEN
     FLD-INSTANCE@ 0<> ;
 
+: _UTUI-MC-GENUINE-INPUT?  ( widget -- flag )
+    DUP INP-GENUINE? 0= IF DROP 0 EXIT THEN
+    INP-INSTANCE@ 0<> ;
+
 : _UTUI-MC-COLLECTION-FAMILY@  ( widget -- family|0 )
     DUP TXTA-GENUINE? IF
         DROP USCOL-F-TEXT-AREA EXIT
@@ -4737,9 +4764,13 @@ VARIABLE _UTUI-MC-RCS-NEXT
         _UTUI-MC-GENUINE-DATA-GRAPHICS?
         IF _UTUI-MC-K-DATA-GRAPHICS ELSE 0 THEN EXIT
     THEN
-    WDG-T-FIELD = IF
-        _UTUI-MC-GENUINE-FIELD?
+    DUP WDG-T-FIELD = IF
+        DROP _UTUI-MC-GENUINE-FIELD?
         IF _UTUI-MC-K-FIELD ELSE 0 THEN EXIT
+    THEN
+    WDG-T-INPUT = IF
+        _UTUI-MC-GENUINE-INPUT?
+        IF _UTUI-MC-K-INPUT ELSE 0 THEN EXIT
     THEN
     DROP 0 ;
 
@@ -4753,6 +4784,9 @@ VARIABLE _UTUI-MC-RCS-NEXT
     THEN
     DUP _UTUI-MC-K-FIELD = IF
         DROP FLD-INSTANCE@ EXIT
+    THEN
+    DUP _UTUI-MC-K-INPUT = IF
+        DROP INP-INSTANCE@ EXIT
     THEN
     _UTUI-MC-COLLECTION-KIND? IF
         _UTUI-MC-COLLECTION-INSTANCE@
@@ -6810,9 +6844,11 @@ CREATE _UTUI-MI-RESOLVED-MEM UTUI-RESOLVED-SIZE 7 + ALLOT
     _UTUI-MCR-KIND@
     _UTUI-MI-KIND @ DUP 0= IF
         DROP _UTUI-MC-COLLECTION-KIND?
+    ELSE DUP _UTUI-MC-K-FIELD = IF
+        DROP _UTUI-MC-FIELD-KIND?
     ELSE
         =
-    THEN ;
+    THEN THEN ;
 
 \ The relation the pass is at lies in the ledger, which a hold checked whole.
 : _UTUI-MI-CURRENT-VALID?  ( -- flag )
@@ -7035,6 +7071,14 @@ VARIABLE _UTUI-CS-ROOT-W
     WDG-TYPE WDG-T-FIELD = IF
         0 USCOL-S-INVALID EXIT
     THEN
+    _UTUI-CS-W @ DUP _UTUI-MC-GENUINE-INPUT? IF
+        _UTUI-CS-SPAN-A @ _UTUI-CS-SPAN-U @ ROT
+            INP-FIELD-STORAGE-DISJOINT?
+        USCOL-S-OK EXIT
+    THEN
+    WDG-TYPE WDG-T-INPUT = IF
+        0 USCOL-S-INVALID EXIT
+    THEN
     _UTUI-CS-W @ DUP _UTUI-MC-GENUINE-DATA-GRAPHICS? IF
         _UTUI-CS-SPAN-A @ _UTUI-CS-SPAN-U @ ROT
             DGRAPH-DATA-GRAPHICS-STORAGE-DISJOINT?
@@ -7143,6 +7187,15 @@ VARIABLE _UTUI-CS-ROOT-W
 : _UTUI-CS-UIDL-TEXTAREA  ( -- disjoint status )
     _UTUI-CS-SC @ _UTUI-SC-WPTR@ _UTUI-CS-UIDL-TEXTAREA-WIDGET ;
 
+: _UTUI-CS-UIDL-TREE  ( -- disjoint status )
+    _UTUI-CS-SC @ _UTUI-SC-WPTR@ DUP 0= IF
+        DROP -1 USCOL-S-OK EXIT
+    THEN
+    DUP _UTUI-CS-W !
+    DUP TREE-GENUINE? 0= IF DROP 0 USCOL-S-INVALID EXIT THEN
+    WDG-REGION _UTUI-PROXY-RGN <> IF 0 USCOL-S-INVALID EXIT THEN
+    _UTUI-CS-QUERY-WIDGET ;
+
 \ A media element is checked as the view it shows; its text view, its
 \ document view and its contents' tree are collections, read through the
 \ media descriptor.
@@ -7184,6 +7237,9 @@ VARIABLE _UTUI-CS-ROOT-W
         THEN
         DUP UIDL-T-MEDIA = IF
             DROP _UTUI-CS-UIDL-MEDIA EXIT
+        THEN
+        DUP UIDL-T-TREE = IF
+            DROP _UTUI-CS-UIDL-TREE EXIT
         THEN
         UIDL-T-TABS = IF
             _UTUI-CS-UIDL-TABS EXIT
@@ -7235,6 +7291,9 @@ VARIABLE _UTUI-CS-ROOT-W
         2DROP 0 USCOL-S-INVALID EXIT
     THEN
     2DUP FLD-STORAGE-DISJOINT? 0= IF
+        2DROP 0 USCOL-S-INVALID EXIT
+    THEN
+    2DUP INP-STORAGE-DISJOINT? 0= IF
         2DROP 0 USCOL-S-INVALID EXIT
     THEN
     2DUP USF-STORAGE-DISJOINT? 0= IF
@@ -7340,6 +7399,9 @@ VARIABLE _UTUI-VC-T-SHORTCUT-U
     THEN
     DUP UIDL-TYPE UIDL-T-MEDIA = IF
         DROP USCOL-F-TEXT-AREA EXIT
+    THEN
+    DUP UIDL-TYPE UIDL-T-TREE = IF
+        DROP USCOL-F-ITEM-VIEW EXIT
     THEN
     UIDL-TYPE UIDL-T-TABS = IF USCOL-F-TABSET ELSE 0 THEN ;
 
@@ -7608,7 +7670,9 @@ VARIABLE _UTUI-VC-T-SHORTCUT-U
         _UTUI-VC-BUILDER @ _UTUI-VC-W @ DOCV-DOCUMENT-CAPTURE EXIT
     THEN
     _UTUI-VC-FAMILY @ USCOL-F-ITEM-VIEW = IF
-        _UTUI-VC-CONTENTS-CLEAR? 0= IF 0 USCOL-S-INVALID EXIT THEN
+        _UTUI-VC-MEDIA @ IF
+            _UTUI-VC-CONTENTS-CLEAR? 0= IF 0 USCOL-S-INVALID EXIT THEN
+        THEN
         _UTUI-VC-ROOT @ _UTUI-VC-DST @ _UTUI-VC-CAP @
         _UTUI-VC-BUILDER @ _UTUI-VC-W @ TREE-ITEM-VIEW-CAPTURE EXIT
     THEN
@@ -7689,8 +7753,12 @@ VARIABLE _UTUI-VC-T-SHORTCUT-U
         USCOL-S-OK EXIT
     THEN
     _UTUI-VC-FAMILY @ USCOL-F-ITEM-VIEW = IF
-        _UTUI-VC-SPAN-A @ _UTUI-VC-SPAN-U @ _UTUI-VC-MEDIA @
-            MEDIA-CONTENTS-STORAGE-DISJOINT? USCOL-S-OK EXIT
+        _UTUI-VC-MEDIA @ IF
+            _UTUI-VC-SPAN-A @ _UTUI-VC-SPAN-U @ _UTUI-VC-MEDIA @
+                MEDIA-CONTENTS-STORAGE-DISJOINT? USCOL-S-OK EXIT
+        THEN
+        _UTUI-VC-SPAN-A @ _UTUI-VC-SPAN-U @ _UTUI-VC-W @
+            TREE-ITEM-VIEW-STORAGE-DISJOINT? USCOL-S-OK EXIT
     THEN
     0 USCOL-S-INVALID ;
 
@@ -8124,9 +8192,81 @@ VARIABLE _UTUI-PF-REASON
     _UTUI-MI-VISITOR ! _UTUI-MC-K-FIELD _UTUI-MI-KIND !
     ['] _UTUI-MI-CALL UIDL-SEMANTIC-OBSERVE ;
 
+\ Capture a mounted WDG-T-INPUT widget as a UFLD-K-TEXT model (empty label
+\ slot, full 1-row value slot), mirroring PRM-FIELD-CAPTURE.
+VARIABLE _UTUI-IF-W       VARIABLE _UTUI-IF-DST     VARIABLE _UTUI-IF-CAP
+VARIABLE _UTUI-IF-CHARS   VARIABLE _UTUI-IF-CARET   VARIABLE _UTUI-IF-ANCHOR
+VARIABLE _UTUI-IF-SCROLL  VARIABLE _UTUI-IF-MASK    VARIABLE _UTUI-IF-VAL-U
+VARIABLE _UTUI-IF-NEED
+CREATE _UTUI-IF-BUILDER-S UFLD-BUILDER-SIZE 7 + ALLOT
+_UTUI-IF-BUILDER-S 7 + -8 AND CONSTANT _UTUI-IF-BUILDER
+
+: _UTUI-IF-CLEAR  ( -- )
+    0 _UTUI-IF-W ! 0 _UTUI-IF-DST ! 0 _UTUI-IF-CAP ! ;
+
+: _UTUI-IF-STATE  ( widget -- state )
+    DUP WDG-VISIBLE? IF UFLD-STATE-VISIBLE ELSE 0 THEN
+    OVER WDG-DISABLED? 0= IF UFLD-STATE-ENABLED OR THEN
+    SWAP WDG-FOCUSED? IF UFLD-STATE-SELECTED OR THEN
+    DUP 3 AND 3 <> IF UFLD-STATE-SELECTED INVERT AND THEN ;
+
+: _UTUI-IF-BUILD  ( -- bytes status )
+    _UTUI-IF-DST @ _UTUI-IF-CAP @ _UTUI-IF-BUILDER UFLD-BUILDER-INIT
+        ?DUP IF 0 SWAP EXIT THEN
+    _UTUI-IF-W @ INP-INSTANCE@ UFLD-K-TEXT
+    _UTUI-IF-W @ WDG-REVISION
+    _UTUI-IF-W @ WDG-REGION RGN-W 1
+    _UTUI-IF-W @ _UTUI-IF-STATE
+    _UTUI-IF-MASK @ IF UFLD-F-MASKED ELSE 0 THEN
+    _UTUI-IF-BUILDER UFLD-BEGIN ?DUP IF 0 SWAP EXIT THEN
+    0 0 0 0
+    0 0 1 _UTUI-IF-W @ WDG-REGION RGN-W
+    _UTUI-IF-BUILDER UFLD-SLOTS ?DUP IF 0 SWAP EXIT THEN
+    0 0 _UTUI-IF-BUILDER UFLD-LABEL ?DUP IF 0 SWAP EXIT THEN
+    _UTUI-IF-MASK @ IF
+        _UTUI-IF-MASK @ _UTUI-IF-CHARS @ _UTUI-IF-BUILDER UFLD-TEXT-FILL
+    ELSE
+        _UTUI-IF-W @ INP-GET-TEXT _UTUI-IF-BUILDER UFLD-TEXT
+    THEN ?DUP IF 0 SWAP EXIT THEN
+    _UTUI-IF-CARET @ _UTUI-IF-ANCHOR @ _UTUI-IF-SCROLL @
+    _UTUI-IF-W @ INP-PLACEHOLDER@ _UTUI-IF-BUILDER UFLD-TEXT-EDIT
+        ?DUP IF 0 SWAP EXIT THEN
+    _UTUI-IF-BUILDER UFLD-FINISH ;
+
+: _UTUI-INPUT-FIELD-CAPTURE  ( destination capacity widget -- bytes status )
+    DUP INP-GENUINE? 0= IF 2DROP DROP 0 UFLD-S-INVALID EXIT THEN
+    DUP WDG-REGION DUP RGN-H 1 <> SWAP RGN-W 0> 0= OR IF
+        2DROP DROP 0 UFLD-S-UNSUPPORTED EXIT
+    THEN
+    _UTUI-IF-W ! _UTUI-IF-CAP ! _UTUI-IF-DST !
+    _UTUI-IF-W @ INP-SHOWN-STATE
+        _UTUI-IF-SCROLL ! _UTUI-IF-ANCHOR ! _UTUI-IF-CARET ! _UTUI-IF-CHARS !
+    _UTUI-IF-W @ INP-MASK@ _UTUI-IF-MASK !
+    _UTUI-IF-MASK @ IF
+        _UTUI-IF-CHARS @ _UTUI-IF-MASK @ _UFLD-CP-BYTES *
+    ELSE
+        _UTUI-IF-W @ INP-GET-TEXT NIP
+    THEN _UTUI-IF-VAL-U !
+    UFLD-HEADER-SIZE _UTUI-IF-VAL-U @ _UFLD-ALIGN8 +
+    _UTUI-IF-W @ INP-PLACEHOLDER@ NIP _UFLD-ALIGN8 + _UTUI-IF-NEED !
+    _UTUI-IF-DST @ 0= IF
+        _UTUI-IF-CAP @ IF _UTUI-IF-CLEAR 0 UFLD-S-INVALID EXIT THEN
+        _UTUI-IF-NEED @ _UTUI-IF-CLEAR UFLD-S-OK EXIT
+    THEN
+    _UTUI-IF-DST @ 7 AND IF _UTUI-IF-CLEAR 0 UFLD-S-INVALID EXIT THEN
+    _UTUI-IF-DST @ _UTUI-IF-CAP @ MSPAN-NONWRAPPING? 0= IF
+        _UTUI-IF-CLEAR 0 UFLD-S-INVALID EXIT
+    THEN
+    _UTUI-IF-DST @ _UTUI-IF-CAP @ _UTUI-IF-W @ INP-FIELD-STORAGE-DISJOINT? 0= IF
+        _UTUI-IF-CLEAR 0 UFLD-S-INVALID EXIT
+    THEN
+    _UTUI-IF-CAP @ _UTUI-IF-NEED @ U< IF _UTUI-IF-CLEAR 0 UFLD-S-CAPACITY EXIT THEN
+    _UTUI-IF-BUILD _UTUI-IF-CLEAR DUP IF EXIT THEN
+    OVER _UTUI-IF-NEED @ <> IF 2DROP 0 UFLD-S-INVALID EXIT THEN ;
+
 : _UTUI-MI-CURRENT-FIELD?  ( -- flag )
     _UTUI-MI-CURRENT-VALID? 0= IF 0 EXIT THEN
-    _UTUI-MI-CURRENT @ _UTUI-MCR-KIND@ _UTUI-MC-K-FIELD = ;
+    _UTUI-MI-CURRENT @ _UTUI-MCR-KIND@ _UTUI-MC-FIELD-KIND? ;
 
 : _UTUI-FIELD-GEOMETRY
     ( -- origin-row origin-col extent-h extent-w clip-row clip-col clip-h clip-w status )
@@ -8142,6 +8282,10 @@ VARIABLE _UTUI-PF-REASON
     ( destination capacity -- bytes status )
     _UTUI-MI-CAP ! _UTUI-MI-DST !
     _UTUI-MI-CURRENT-FIELD? 0= IF 0 UFLD-S-INVALID EXIT THEN
+    _UTUI-MI-CURRENT @ _UTUI-MCR-KIND@ _UTUI-MC-K-INPUT = IF
+        _UTUI-MI-DST @ _UTUI-MI-CAP @ _UTUI-MI-WIDGET @
+            _UTUI-INPUT-FIELD-CAPTURE EXIT
+    THEN
     _UTUI-MI-DST @ _UTUI-MI-CAP @ _UTUI-MI-WIDGET @
         FLD-FIELD-CAPTURE ;
 
@@ -8149,6 +8293,7 @@ VARIABLE _UTUI-PF-REASON
     ( address bytes -- disjoint status )
     2DUP UFLD-STORAGE-DISJOINT? 0= IF 2DROP 0 UFLD-S-INVALID EXIT THEN
     2DUP FLD-STORAGE-DISJOINT? 0= IF 2DROP 0 UFLD-S-INVALID EXIT THEN
+    2DUP INP-STORAGE-DISJOINT? 0= IF 2DROP 0 UFLD-S-INVALID EXIT THEN
     _UTUI-CS-OBSERVED?
     DUP USCOL-S-OK = IF DROP UFLD-S-OK EXIT THEN
     2DROP 0 UFLD-S-INVALID ;

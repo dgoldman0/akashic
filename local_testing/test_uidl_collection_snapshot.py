@@ -1523,3 +1523,48 @@ def test_ruha_storage_grows_to_what_a_build_needs():
     summary = re.search(r"RUHA GROWTH PASS\s+(\d+)\s+0", output)
     assert summary, output[-10000:]
     assert int(summary.group(1)) >= 25
+
+
+def _direct_tree_program() -> list[str]:
+    source = r'''
+VARIABLE _DT-FAILS VARIABLE _DT-CHECKS VARIABLE _DT-DOC VARIABLE _DT-TREE
+VARIABLE _DT-COUNT VARIABLE _DT-USED VARIABLE _DT-STATUS VARIABLE _DT-ITEM
+CREATE _DT-BS USCOL-BUILDER-SIZE 7 + ALLOT _DT-BS 7 + -8 AND CONSTANT _DT-B
+CREATE _DT-VS 256 7 + ALLOT _DT-VS 7 + -8 AND CONSTANT _DT-VAL
+CREATE _DT-WS 896 7 + ALLOT _DT-WS 7 + -8 AND CONSTANT _DT-WORK
+CREATE _DT-DS 2 UCSN-DESCRIPTOR-BANK-BYTES 7 + ALLOT _DT-DS 7 + -8 AND CONSTANT _DT-D
+CREATE _DT-NS 2048 7 + ALLOT _DT-NS 7 + -8 AND CONSTANT _DT-N
+: _DT-ASSERT 1 _DT-CHECKS +! 0= IF 1 _DT-FAILS +! ." TREE SNAP ASSERT " _DT-CHECKS @ . CR THEN ;
+: _DT-OK 0= _DT-ASSERT ;
+0 _DT-FAILS ! 0 _DT-CHECKS !
+40 12 SCR-NEW SCR-USE 0 0 12 40 RGN-NEW _DT-DOC !
+S" <uidl arrange=stack><tree id=t label=Files><item label=Docs><item label=Notes/></item><item label=Archive/></tree></uidl>" _DT-DOC @ UTUI-LOAD _DT-ASSERT
+S" t" UTUI-BY-ID DUP _DT-TREE ! 0<> _DT-ASSERT
+_DT-TREE @ UTUI-WIDGET@ _DT-TREE @ TREE-EXPAND
+UTUI-PAINT
+_DT-B _DT-VAL 256 _DT-WORK 896 _DT-D 2 UCSN-DESCRIPTOR-BANK-BYTES _DT-N 2048 UCSN-CAPTURE _DT-STATUS ! _DT-USED ! _DT-COUNT !
+_DT-STATUS @ UCSN-S-OK = _DT-ASSERT
+_DT-COUNT @ 1 = _DT-ASSERT
+_DT-D _DT-N UCSN-DESCRIPTOR-NATIVE DROP DUP USCOL-ENTRY-FAMILY@ USCOL-F-ITEM-VIEW = _DT-ASSERT
+DUP USCOL-IV-ROLE@ USCOL-IV-TREE = _DT-ASSERT
+DUP USCOL-IV-ITEM-COUNT@ 3 = _DT-ASSERT
+USCOL-IV-FIRST-ITEM _DT-ITEM !
+_DT-ITEM @ USCOL-VI-FIRST-FIELD USCOL-FIELD-TEXT@ S" Files" STR-STR= _DT-ASSERT
+_DT-ITEM @ USCOL-VI-NEXT DUP _DT-ITEM ! USCOL-VI-FIRST-FIELD USCOL-FIELD-TEXT@ S" Docs" STR-STR= _DT-ASSERT
+_DT-ITEM @ USCOL-VI-NEXT USCOL-VI-FIRST-FIELD USCOL-FIELD-TEXT@ S" Archive" STR-STR= _DT-ASSERT
+_DT-VAL 256 _DT-WORK 256 _DT-D _DT-COUNT @ UCSN-DESCRIPTOR-BANK-BYTES _DT-N _DT-USED @ UCSN-FROZEN-VALIDATE _DT-OK
+\ Aliasing the materialized tree descriptor is refused.
+_DT-B _DT-VAL 256 _DT-WORK 896 _DT-D 2 UCSN-DESCRIPTOR-BANK-BYTES _DT-TREE @ UTUI-WIDGET@ _TREE-DESC-SZ UCSN-CAPTURE
+UCSN-S-INVALID = _DT-ASSERT 0= _DT-ASSERT 0= _DT-ASSERT
+_DT-FAILS @ 0= IF ." DIRECT TREE PASS " ELSE ." DIRECT TREE FAIL " THEN _DT-CHECKS @ . _DT-FAILS @ . CR
+'''
+    return [
+        line for line in source.splitlines() if not line.lstrip().startswith("\\")
+    ]
+
+
+def test_direct_uidl_tree_captures_as_item_view_and_validates():
+    output = _run_forth(_direct_tree_program())
+    summary = re.search(r"DIRECT TREE PASS\s+(\d+)\s+0", output)
+    assert summary, output[-10000:]
+    assert int(summary.group(1)) >= 14

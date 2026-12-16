@@ -329,6 +329,18 @@ REQUIRE ../keys.f
 : SCRL-INDICATORS  ( widget flag -- )
     SWAP _SCRL-O-INDICATORS + !  ;
 
+: SCRL-SCROLL-INFO  ( widget -- content-h offset visible-h )
+    DUP _WDG-O-DRAW-XT + @ ['] _SCRL-DRAW <> IF DROP 0 0 0 EXIT THEN
+    DUP _SCRL-O-CONTENT-H + @
+    OVER _SCRL-O-OFFSET-Y + @
+    ROT WDG-REGION RGN-H ;
+
+: SCRL-SCROLL-SET  ( offset widget -- )
+    DUP _WDG-O-DRAW-XT + @ ['] _SCRL-DRAW <> IF 2DROP EXIT THEN
+    >R R@ SWAP _SCRL-CLAMP-Y
+    R@ _SCRL-O-OFFSET-Y + !
+    R> WDG-DIRTY ;
+
 \ =====================================================================
 \  §7 — Destructor
 \ =====================================================================
@@ -351,6 +363,8 @@ GUARD _scrl-guard
 ' SCRL-ENSURE-VISIBLE   CONSTANT _scrl-ensure-visible-xt
 ' SCRL-OFFSET           CONSTANT _scrl-offset-xt
 ' SCRL-INDICATORS       CONSTANT _scrl-indicators-xt
+' SCRL-SCROLL-INFO      CONSTANT _scrl-scroll-info-xt
+' SCRL-SCROLL-SET       CONSTANT _scrl-scroll-set-xt
 ' SCRL-FREE             CONSTANT _scrl-free-xt
 
 : SCRL-NEW              _scrl-new-xt             _scrl-guard WITH-GUARD ;
@@ -360,5 +374,9 @@ GUARD _scrl-guard
 : SCRL-ENSURE-VISIBLE   _scrl-ensure-visible-xt  _scrl-guard WITH-GUARD ;
 : SCRL-OFFSET           _scrl-offset-xt          _scrl-guard WITH-GUARD ;
 : SCRL-INDICATORS       _scrl-indicators-xt      _scrl-guard WITH-GUARD ;
+: SCRL-SCROLL-INFO      _scrl-scroll-info-xt     _scrl-guard WITH-GUARD ;
+: SCRL-SCROLL-SET       _scrl-scroll-set-xt      _scrl-guard WITH-GUARD ;
 : SCRL-FREE             _scrl-free-xt            _scrl-guard WITH-GUARD ;
 [THEN] [THEN]
+
+' SCRL-SCROLL-INFO ' SCRL-SCROLL-SET WDG-T-SCROLL WDG-SCROLL!

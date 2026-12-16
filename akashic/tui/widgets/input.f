@@ -82,11 +82,18 @@ REQUIRE ../../utils/memory-span.f
 112 CONSTANT _INP-O-ANCHOR       \ selection anchor byte offset (-1 = none)
 120 CONSTANT _INP-O-PRESSED      \ primary press made here is held
 128 CONSTANT _INP-O-GROWS        \ INP-F- flags: the buffer grows, and is its own
+136 CONSTANT _INP-O-INSTANCE     \ nonzero live widget instance token
 
-136 CONSTANT _INP-DESC-SIZE       \ total descriptor size
+144 CONSTANT _INP-DESC-SIZE       \ total descriptor size
 
 1 CONSTANT INP-F-GROWS
 2 CONSTANT INP-F-OWNS
+
+CREATE _INP-OWNED-START
+VARIABLE _INP-OWNED-LIMIT
+0 _INP-OWNED-LIMIT !
+VARIABLE _INP-NEXT-INSTANCE
+0 _INP-NEXT-INSTANCE !
 
 VARIABLE _INP-RM-W
 VARIABLE _INP-RM-NEED
@@ -726,7 +733,9 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
     0              OVER _INP-O-MASK-CP   + !   \ unmasked
     -1             OVER _INP-O-ANCHOR    + !   \ no selection
     0              OVER _INP-O-PRESSED   + !
-    0              OVER _INP-O-GROWS     + ! ;
+    0              OVER _INP-O-GROWS     + !
+    _INP-NEXT-INSTANCE @ DUP -1 = IF DROP 1 ELSE 1+ THEN
+    DUP _INP-NEXT-INSTANCE ! OVER _INP-O-INSTANCE + ! ;
 
 \ =====================================================================
 \ 8. Public API
@@ -841,6 +850,7 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
         DUP _INP-O-BUF-A + @ OVER _INP-O-BUF-CAP + @ 0 FILL
         DUP _INP-O-BUF-A + @ FREE
     THEN
+    0 OVER _INP-O-INSTANCE + !
     FREE ;
 
 \ INP-BUFFER@ ( widget -- buf cap )
@@ -855,6 +865,55 @@ VARIABLE _INP-DRW-EOC    \ the caret shows just past the content
 \   span always does.  Pure and deliberately unguarded.
 : INP-DESCRIPTOR-DISJOINT?  ( address bytes widget -- flag )
     _INP-DESC-SIZE MSPAN-OVERLAP? 0= ;
+
+\ INP-STORAGE-DISJOINT? ( address bytes -- flag )
+\   Whether a span lies clear of this module's static storage.  Pure and
+\   deliberately unguarded.
+: INP-STORAGE-DISJOINT?  ( address bytes -- flag )
+    DUP 0< IF 2DROP 0 EXIT THEN
+    DUP 0= IF 2DROP -1 EXIT THEN
+    OVER 0= IF 2DROP 0 EXIT THEN
+    2DUP MSPAN-NONWRAPPING? 0= IF 2DROP 0 EXIT THEN
+    _INP-OWNED-LIMIT @ DUP _INP-OWNED-START U< IF DROP 2DROP 0 EXIT THEN
+    _INP-OWNED-START - _INP-OWNED-START SWAP MSPAN-OVERLAP? 0= ;
+
+\ INP-GENUINE? ( widget -- flag )
+\   A live input this module made: its type, draw and handle words,
+\   identity and region, all clear of the module's storage.  Pure and
+\   deliberately unguarded, so that UIDL can check a mounted widget before
+\   it reads it.
+: INP-GENUINE?  ( widget -- flag )
+    DUP 0= IF DROP 0 EXIT THEN
+    DUP 7 AND IF DROP 0 EXIT THEN
+    DUP _INP-DESC-SIZE INP-STORAGE-DISJOINT? 0= IF DROP 0 EXIT THEN
+    DUP WDG-TYPE WDG-T-INPUT <> IF DROP 0 EXIT THEN
+    DUP _WDG-O-DRAW-XT + @ ['] _INP-DRAW <> IF DROP 0 EXIT THEN
+    DUP _WDG-O-HANDLE-XT + @ ['] _INP-HANDLE <> IF DROP 0 EXIT THEN
+    DUP _INP-O-INSTANCE + @ 0= IF DROP 0 EXIT THEN
+    WDG-REGION DUP 0= IF DROP 0 EXIT THEN
+    DUP 7 AND IF DROP 0 EXIT THEN
+    RGN-SIZE INP-STORAGE-DISJOINT? ;
+
+: INP-INSTANCE@  ( widget -- token|0 )
+    DUP INP-GENUINE? 0= IF DROP 0 EXIT THEN _INP-O-INSTANCE + @ ;
+
+VARIABLE _INP-SD-A  VARIABLE _INP-SD-U  VARIABLE _INP-SD-W
+: INP-FIELD-STORAGE-DISJOINT?  ( address bytes widget -- flag )
+    >R 2DUP INP-STORAGE-DISJOINT? 0= IF 2DROP R> DROP 0 EXIT THEN
+    R@ INP-GENUINE? 0= IF 2DROP R> DROP 0 EXIT THEN
+    _INP-SD-U ! _INP-SD-A ! R> _INP-SD-W !
+    _INP-SD-A @ _INP-SD-U @ _INP-SD-W @ _INP-DESC-SIZE
+        MSPAN-OVERLAP? IF 0 EXIT THEN
+    _INP-SD-A @ _INP-SD-U @ _INP-SD-W @ WDG-REGION RGN-SIZE
+        MSPAN-OVERLAP? IF 0 EXIT THEN
+    _INP-SD-W @ _INP-O-BUF-A + @ ?DUP IF
+        _INP-SD-A @ _INP-SD-U @ ROT _INP-SD-W @ _INP-O-BUF-CAP + @
+            MSPAN-OVERLAP? IF 0 EXIT THEN
+    THEN
+    _INP-SD-W @ _INP-O-PH-U + @ ?DUP IF
+        _INP-SD-A @ _INP-SD-U @ _INP-SD-W @ _INP-O-PH-A + @ ROT
+            MSPAN-OVERLAP? IF 0 EXIT THEN
+    THEN -1 ;
 
 \ =====================================================================
 \ 9. Guard
@@ -878,6 +937,8 @@ GUARD _inp-guard
 ' INP-MASK@           CONSTANT _inp-mask-at-xt
 ' INP-PLACEHOLDER@    CONSTANT _inp-placeholder-xt
 ' INP-SHOWN-STATE     CONSTANT _inp-shown-xt
+' INP-INSTANCE@       CONSTANT _inp-instance-xt
+' INP-FIELD-STORAGE-DISJOINT? CONSTANT _inp-field-disjoint-xt
 
 : INP-NEW             _inp-new-xt       _inp-guard WITH-GUARD ;
 : INP-SET-TEXT        _inp-settext-xt   _inp-guard WITH-GUARD ;
@@ -893,4 +954,9 @@ GUARD _inp-guard
 : INP-MASK@           _inp-mask-at-xt  _inp-guard WITH-GUARD ;
 : INP-PLACEHOLDER@    _inp-placeholder-xt _inp-guard WITH-GUARD ;
 : INP-SHOWN-STATE     _inp-shown-xt    _inp-guard WITH-GUARD ;
+: INP-INSTANCE@       _inp-instance-xt _inp-guard WITH-GUARD ;
+: INP-FIELD-STORAGE-DISJOINT? _inp-field-disjoint-xt _inp-guard WITH-GUARD ;
 [THEN] [THEN]
+
+CREATE _INP-OWNED-END
+_INP-OWNED-END _INP-OWNED-LIMIT !

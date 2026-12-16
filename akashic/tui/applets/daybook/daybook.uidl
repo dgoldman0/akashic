@@ -6,42 +6,42 @@
 <item text=Save do=save key=Ctrl+S/>
 <item text=Reload do=reload key=Ctrl+R/>
 <separator/>
-<item text=Edit_Source_in_Pad do=edit-source key=Ctrl+O/>
-<item text=Reveal_Source_in_Files do=reveal-source/>
+<item text="Edit Source in Pad" do=edit-source key=Ctrl+O/>
+<item text="Reveal Source in Files" do=reveal-source/>
 <separator/>
 <item text=Quit do=quit key=Ctrl+Q/>
 </menu>
 <menu label=Entry>
-<item text=New_Task do=new-task key=Ctrl+N/>
-<item text=New_Event do=new-event key=Ctrl+E/>
-<item text=New_Note do=new-note key=Ctrl+Shift+N/>
+<item text="New Task" do=new-task key=Ctrl+N/>
+<item text="New Event" do=new-event key=Ctrl+E/>
+<item text="New Note" do=new-note key=Ctrl+Shift+N/>
 <separator/>
-<item text=Toggle_Task do=toggle/>
+<item text="Toggle Task" do=toggle/>
 <item text=Delete do=delete key=Delete/>
 </menu>
 <menu label=Go>
 <item text=Today do=today key=Home/>
-<item text=Previous_Day do=previous-day/>
-<item text=Next_Day do=next-day/>
+<item text="Previous Day" do=previous-day/>
+<item text="Next Day" do=next-day/>
 </menu>
 <menu label=Automations>
-<item text=Show_Automations do=automations key=F4/>
-<item text=New_Reminder do=reminder-new/>
-<item text=New_Agent_Run do=agent-run-new key=Ctrl+G/>
+<item text="Show Automations" do=automations key=F4/>
+<item text="New Reminder" do=reminder-new/>
+<item text="New Agent Run" do=agent-run-new key=Ctrl+G/>
 <separator/>
-<item text=Mark_Reviewed do=automation-review/>
-<item text=Run_Now do=automation-run/>
-<item text=Ask_for_Approval do=automation-ask/>
-<item text=Cancel_Run do=automation-cancel/>
-<item text=Pause_or_Resume do=automation-pause/>
-<item text=Archive_or_Restore do=automation-archive/>
-<item text=Delete_Automation do=automation-delete/>
+<item text="Mark Reviewed" do=automation-review/>
+<item text="Run Now" do=automation-run/>
+<item text="Ask for Approval" do=automation-ask/>
+<item text="Cancel Run" do=automation-cancel/>
+<item text="Pause or Resume" do=automation-pause/>
+<item text="Archive or Restore" do=automation-archive/>
+<item text="Delete Automation" do=automation-delete/>
 <separator/>
-<item text=Show_Archived do=automation-archived/>
-<item text=Default_Zone do=automation-zone/>
+<item text="Show Archived" do=automation-archived/>
+<item text="Default Zone" do=automation-zone/>
 </menu>
 <menu label=Help>
-<item text=About_Daybook do=about/>
+<item text="About Daybook" do=about/>
 </menu>
 </menubar>
 <region id=daybook-body style=color:#eeeeee;background-color:#1c1c1c/>

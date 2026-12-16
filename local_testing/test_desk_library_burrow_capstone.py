@@ -235,8 +235,12 @@ class CapstoneProductJourney(checkpoint4.ProductJourney):
         super().__init__(session, profile, ledger, timeout)
         self.review_approvals = 0
 
-    def approve_once(self, call_number: int) -> None:
-        super().approve_once(call_number)
+    def approve_once(
+        self,
+        call_number: int,
+        operation: str | None = None,
+    ) -> None:
+        super().approve_once(call_number, operation)
         self.review_approvals += 1
 
     def wait_fresh_review(
@@ -306,7 +310,7 @@ class CapstoneProductJourney(checkpoint4.ProductJourney):
         )
 
         self.wait_raw_count(call_marker, 1)
-        self.approve_once(call_number)
+        self.approve_once(call_number, operation)
         replay_revision = self.session.revision
         self.wait_raw(REPLAY_DROP_MARKER)
 
@@ -314,7 +318,7 @@ class CapstoneProductJourney(checkpoint4.ProductJourney):
         # It therefore crosses the normal Agent review path a second time.
         self.wait_raw_count(call_marker, 2)
         self.wait_fresh_review(call_number, replay_revision)
-        self.approve_once(call_number)
+        self.approve_once(call_number, operation)
         self.wait_raw(REPLAY_NO_EFFECT_MARKER)
         self.wait_raw(result_marker)
 

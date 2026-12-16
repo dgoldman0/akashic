@@ -5,42 +5,42 @@
 <menu label=File>
 <item text=Reload do=reload key=Ctrl+R/>
 <separator/>
-<item text=New_Managed_Document do=new-managed key=Ctrl+N/>
-<item text=Retry_Pending_Create do=retry-create key=Ctrl+Shift+R/>
+<item text="New Managed Document" do=new-managed key=Ctrl+N/>
+<item text="Retry Pending Create" do=retry-create key=Ctrl+Shift+R/>
 <separator/>
 <item text=Quit do=quit key=Ctrl+Q/>
 </menu>
 <menu label=Browse>
 <item text=Search do=search key=Ctrl+F/>
-<item text=Clear_Search do=clear-search key=Ctrl+Shift+F/>
+<item text="Clear Search" do=clear-search key=Ctrl+Shift+F/>
 <separator/>
 <item text=Active do=show-active/>
 <item text=Archived do=show-archived/>
 <item text=All do=show-all/>
 <separator/>
 <item text=Collections do=collections/>
-<item text=Retained_History do=history key=Ctrl+H/>
+<item text="Retained History" do=history key=Ctrl+H/>
 <item text=Back do=back key=Backspace/>
 </menu>
 <menu label=Document>
-<item text=Rename_Title do=rename-title key=F2/>
+<item text="Rename Title" do=rename-title key=F2/>
 <item text=Archive do=archive/>
 <item text=Unarchive do=unarchive/>
 <separator/>
-<item text=Schedule_Agent_Run do=schedule-agent-run key=Ctrl+G/>
+<item text="Schedule Agent Run" do=schedule-agent-run key=Ctrl+G/>
 </menu>
 <menu label=Page>
-<item text=Previous_Page do=previous-page key=PageUp/>
-<item text=Next_Page do=next-page key=PageDown/>
+<item text="Previous Page" do=previous-page key=PageUp/>
+<item text="Next Page" do=next-page key=PageDown/>
 </menu>
 <menu label=Help>
-<item text=About_Library do=about/>
+<item text="About Library" do=about/>
 </menu>
 </menubar>
 <region id=library-body style=color:#eeeeee;background-color:#121212/>
 <status id=sbar style=color:white;background-color:#005f5f>
 <label id=sbar-view text=Active/>
-<label id=sbar-page text=Page_1/>
+<label id=sbar-page text="Page 1"/>
 <label id=sbar-state text=Ready/>
 </status>
 <action do=reload key=Ctrl+R/>

@@ -612,8 +612,15 @@ class ProductJourney:
         self.session.send_key("alt+f")
         self.settle_input()
 
-    def approve_once(self, call_number: int) -> None:
-        self.wait_screen("Review required")
+    def approve_once(
+        self,
+        call_number: int,
+        operation: str | None = None,
+    ) -> None:
+        if operation is not None:
+            self.wait_screen("Review required", f"│ {operation}:")
+        else:
+            self.wait_screen("Review required")
         for _ in range(33):
             # The review's dialog has shown its last line once it no longer
             # says more lies below.
@@ -652,7 +659,7 @@ class ProductJourney:
             f"DESK LIBRARY BURROW CALL {call_number} {operation}"
         )
         if call_number in MUTATION_CALLS:
-            self.approve_once(call_number)
+            self.approve_once(call_number, operation)
         self.wait_raw(
             f"DESK LIBRARY BURROW RESULT {call_number} {operation} PASS"
         )

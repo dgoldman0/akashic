@@ -45,18 +45,25 @@ VARIABLE _LAPP-DRAW-MAX
 
 : _LAPP-DRAW-HEADER  ( -- )
     255 24 1 DRW-STYLE!
-    S" LIBRARY" 0 1 DRW-TEXT
+    32 0 0 2 _LAPP-DW @ DRW-FILL-RECT
+    S" LIBRARY" _LAPP-DW @ 1- 0 MAX MIN 0 1 DRW-TEXT
     250 24 0 DRW-STYLE!
-    _LAPP-VIEW$ 0 11 DRW-TEXT
+    _LAPP-DW @ 11 > IF
+        _LAPP-VIEW$ _LAPP-DW @ 11 - _LAPP-UTF8-PREFIX 0 11 DRW-TEXT
+    THEN
     _LAPP-CORPUS-VIEW? _LAPP-TERM-U @ 0<> AND IF
-        S" Search: " 1 1 DRW-TEXT
-        _LAPP-TERM _LAPP-TERM-U @
-            _LAPP-DW @ 10 - 1 MAX _LAPP-UTF8-PREFIX
-            1 9 DRW-TEXT-UNTRUSTED
+        S" Search: " _LAPP-DW @ 1- 0 MAX MIN 1 1 DRW-TEXT
+        _LAPP-DW @ 9 > IF
+            _LAPP-TERM _LAPP-TERM-U @
+                _LAPP-DW @ 10 - 1 MAX _LAPP-UTF8-PREFIX
+                1 9 DRW-TEXT-UNTRUSTED
+        THEN
     ELSE _LAPP-CORPUS-VIEW? _LAPP-FILTER-ACTIVE @ 0<> AND IF
-        S" Filtered by selected collection" 1 1 DRW-TEXT
+        S" Filtered by selected collection"
+            _LAPP-DW @ 2 - 0 MAX _LAPP-UTF8-PREFIX 1 1 DRW-TEXT
     ELSE
-        S" / search   n new   c collections   h history" 1 1 DRW-TEXT
+        S" / search   n new   c collections   h history"
+            _LAPP-DW @ 2 - 0 MAX _LAPP-UTF8-PREFIX 1 1 DRW-TEXT
     THEN THEN
     239 234 0 DRW-STYLE!
     9472 2 0 _LAPP-DW @ DRW-HLINE ;

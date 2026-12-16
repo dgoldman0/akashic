@@ -575,3 +575,26 @@ def test_expl_rename_and_delete_go_through_the_place():
             'S" /hi.f" _TV @ VFS-RESOLVE 0<> .  S" /hello.f" _TV @ VFS-RESOLVE .',
             '_TW @ 88 + @ 2 AND . 8888 .',
             _EXPL_CLEANUP], "-1 0 0 8888")
+
+
+def test_expl_scroll_delegation_and_rename_subregions():
+    """Explorer delegates WDG-SCROLL-INFO/SET to its tree and separates rename/tree sub-regions."""
+    check("scroll hooks and rename sub-regions",
+        _EXPL_SETUP + [
+            '_TW @ EXPL-EXPAND-ALL',
+            # Shrink explorer height to 3 so content-h > visible-h
+            '0 0 3 25 _TW @ WDG-REGION RGN-BOUNDS!',
+            '_TW @ WDG-SCROLL-INFO . . .',
+            '2 _TW @ WDG-SCROLL-SET',
+            '_TW @ WDG-SCROLL-INFO DROP . DROP',
+            # Restore height 10 and enter rename mode: input takes row 0 h=1, tree takes row 1 h=9
+            '0 0 10 25 _TW @ WDG-REGION RGN-BOUNDS!',
+            '0 _TW @ WDG-SCROLL-SET',
+            'KEY-DOWN T-KEY _EV _TW @ WDG-HANDLE DROP',
+            '_TW @ EXPL-RENAME',
+            '_TW @ 80 + @ WDG-REGION DUP RGN-ROW . RGN-H .',
+            '_TW @ EXPL-TREE WDG-REGION DUP RGN-ROW . RGN-H .',
+            'KEY-T-SPECIAL _EV !  KEY-ESC _EV 8 + !  0 _EV 16 + !',
+            '_EV _TW @ WDG-HANDLE DROP',
+            '_TW @ EXPL-TREE WDG-REGION DUP RGN-ROW . RGN-H . 8888 .',
+            _EXPL_CLEANUP], "3 0 6 2 0 1 1 9 0 10 8888")
