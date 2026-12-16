@@ -1101,15 +1101,22 @@ VARIABLE _AGRD-BCOUNT
 \ place, as a reply streaming into its last message or a message's state in
 \ its header does.  Either way the list counts the change, so whatever
 \ reads its revision sees it.
+: _AG-AT-END?  ( -- flag )
+    _AG-LIST @ LST-SCROLL-INFO + <= ;
+
 : _AG-LIST-FOLLOW  ( -- )
     _AG-SHOWN-CONV
     DUP _AG-LIST-CONV @ = OVER ACONV.REVISION @ _AG-LIST-REVISION @ = AND
     IF DROP EXIT THEN
+    _AG-AT-END? >R
     DUP _AG-LIST-CONV ! DUP ACONV.REVISION @ _AG-LIST-REVISION !
     ACONV.COUNT @ DUP _AG-LIST @ LST-COUNT = IF
         DROP _AG-LIST @ LST-REFRESH
     ELSE
         _AG-LIST @ LST-RECOUNT
+    THEN
+    R> _AG-VIEW @ _AG-V-CHAT = AND IF
+        _AG-LIST @ LST-SCROLL-END
     THEN ;
 
 : _AG-VIEW-CHAT  ( -- )

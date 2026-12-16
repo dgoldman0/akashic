@@ -796,8 +796,8 @@ VARIABLE _CFMA-ARGS
     _CFS-T-VALUES _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF _CFF-ONE ELSE _CFF-NONE THEN ;
 
 \ Formats resource VALUE's canonical URI ("akashic:resource:<64-hex>?revision=0")
-\ into _CFU-URI and returns ( a u ).
-CREATE _CFU-URI 96 ALLOT
+\ or place VALUE's VFS URI prefix ("vfs://<name>/") into _CFU-URI and returns ( a u ).
+CREATE _CFU-URI 256 ALLOT
 : _CFU-URI!  ( value -- a u )
     _CFS-RID _CFM-HEX!
     S" akashic:resource:" _CFU-URI SWAP MOVE
@@ -805,11 +805,18 @@ CREATE _CFU-URI 96 ALLOT
     S" ?revision=0" _CFU-URI 81 + SWAP MOVE
     _CFU-URI 92 ;
 
-\ Each distinct bound resource of ENTRY's scope in FACET belonging to a
-\ term whose operand SCHEMA does not let the scope fill (for example a
-\ resource operand with two or more bound choices, which the model must
-\ name): XT ( label-a label-u uri-a uri-u -- ) takes its label and its
-\ canonical resource URI.
+: _CFU-PLACE-URI!  ( value -- a u )
+    _CFS-V-NAME$ 248 MIN >R
+    S" vfs://" _CFU-URI SWAP MOVE
+    _CFU-URI 6 + R@ MOVE
+    [CHAR] / _CFU-URI 6 R@ + + C!
+    _CFU-URI R> 7 + ;
+
+\ Each distinct bound resource or place of ENTRY's scope in FACET belonging to
+\ a term whose operand SCHEMA does not let the scope fill (for example a
+\ resource operand with two or more bound choices, or a place operand whose
+\ files are named under vfs://<place>/): XT ( label-a label-u uri-a uri-u -- )
+\ takes its label and its canonical URI or VFS prefix.
 VARIABLE _CFU-XT  ( holds: xt( label-a label-u uri-a uri-u -- ) )
 VARIABLE _CFU-SCHEMA
 VARIABLE _CFU-FIRST
@@ -821,9 +828,17 @@ VARIABLE _CFU-V
         DUP DUP _CFS-T-KEY$ _CFU-SCHEMA @ _CFM-FIELD _CFF-HOW _CFF-NONE = IF
             DUP _CFS-T-VALUES OVER _CFS-T-N@ 0 ?DO
                 DUP _CFU-V @ = IF 2DROP 0 UNLOOP UNLOOP EXIT THEN
-                DUP _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
-                    DUP _CFS-RID _CFU-V @ _CFS-RID RID= IF
-                        2DROP -1 UNLOOP UNLOOP EXIT
+                DUP _CFS-V-KIND@ _CFU-V @ _CFS-V-KIND@ = IF
+                    DUP _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
+                        DUP _CFS-RID _CFU-V @ _CFS-RID RID= IF
+                            2DROP -1 UNLOOP UNLOOP EXIT
+                        THEN
+                    ELSE
+                        DUP _CFS-V-KIND@ CFSCOPE-K-PLACE = IF
+                            DUP _CFS-V-NAME$ _CFU-V @ _CFS-V-NAME$ STR-STR= IF
+                                2DROP -1 UNLOOP UNLOOP EXIT
+                            THEN
+                        THEN
                     THEN
                 THEN
                 _CFS-V-NEXT
@@ -840,10 +855,14 @@ VARIABLE _CFU-V
     _CFU-N @ 0 ?DO
         DUP DUP _CFS-T-KEY$ _CFU-SCHEMA @ _CFM-FIELD _CFF-HOW _CFF-NONE = IF
             DUP _CFS-T-VALUES OVER _CFS-T-N@ 0 ?DO
-                DUP _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
+                DUP _CFS-V-KIND@ DUP CFSCOPE-K-RESOURCE = SWAP CFSCOPE-K-PLACE = OR IF
                     DUP _CFU-V ! _CFU-SEEN? 0= IF
                         _CFU-V @ _CFS-V-LABEL$
-                        _CFU-V @ _CFU-URI!
+                        _CFU-V @ _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
+                            _CFU-V @ _CFU-URI!
+                        ELSE
+                            _CFU-V @ _CFU-PLACE-URI!
+                        THEN
                         _CFU-XT @ EXECUTE
                     THEN
                 THEN

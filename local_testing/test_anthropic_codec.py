@@ -293,7 +293,9 @@ def test_request_bytes(forth):
               "and explain results in concise plain language. A tool result that carries a "
               "source number is a document you read: where your answer draws on it, cite it "
               "as [N], or as [N, p. LABEL] for the page its text marks with the line "
-              "[page LABEL].")
+              "[page LABEL]. Prior turns' tool calls and results are omitted from chat "
+              "history; only prior user and assistant messages carry forward, so re-read a "
+              "resource when you need its exact contents again.")
     tool_name_prefix = "daybook_task_capture_"
     body = json.loads(text)
     tool_name = body["tools"][0]["name"]

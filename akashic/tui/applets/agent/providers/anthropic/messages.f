@@ -1294,15 +1294,23 @@ VARIABLE _ANTRTR-STATUS
 VARIABLE _ANTRTR-C
 VARIABLE _ANTRTR-S
 
-\ The text of a result that bears none: its status, as JSON.
+\ Optional error reason string carried in _ANTRTR-V when status bears no result.
+: _ANTR-TOOL-ERR$  ( -- a u )
+    _ANTRTR-V @ DUP 0= IF 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP 0 0 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ ;
+
+\ The text of a result that bears none: its status and error reason, as JSON.
 : _ANTR-TOOL-STATUS-JSON  ( status session -- status )
     _ANTRTR-S ! _ANTRTR-STATUS !
-    64 _ANTRTR-S @ _ANTR-TOOL-ROOM ?DUP IF EXIT THEN
+    _ANTR-TOOL-ERR$ DUP IF JSON-ESTR-LEN 80 + ELSE 2DROP 64 THEN
+    DUP _ANTRTR-S @ _ANTR-TOOL-ROOM ?DUP IF NIP EXIT THEN
     JSON-BUILD-RESET
-    _ANTRTR-S @ ANTR-S.TOOL-OUTPUT 64 JSON-SET-OUTPUT
+    _ANTRTR-S @ ANTR-S.TOOL-OUTPUT SWAP JSON-SET-OUTPUT
     JSON-{
     S" ok" 0 JSON-KV-BOOL
     S" status" _ANTRTR-STATUS @ JSON-KV-NUM
+    _ANTR-TOOL-ERR$ DUP IF S" error" 2SWAP JSON-KV-ESTR ELSE 2DROP THEN
     JSON-}
     JSON-OUTPUT-OK? 0= IF ANTR-S-CAPACITY EXIT THEN
     JSON-OUTPUT-RESULT NIP _ANTRTR-S @ ANTR-S.TOOL-OUTPUT-U !

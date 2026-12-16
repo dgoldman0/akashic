@@ -109,7 +109,11 @@ VARIABLE HITS
 CREATE RESULT-TEXT 300 ALLOT
 : HANDLER  ( request instance -- status )
     DROP 1 HITS +!
-    DUP CBR.ARGS DUP CV-DATA@ SWAP CV-LEN@ >R
+    DUP CBR.ARGS DUP CV-DATA@ SWAP CV-LEN@
+    2DUP S" bad" STR-STR= IF
+        2DROP >R S" Zone must be a POSIX TZ string" CBUS-S-INVALID R> CBR-ERROR!
+        CBUS-S-INVALID EXIT
+    THEN >R
     S" captured: " RESULT-TEXT SWAP CMOVE
     RESULT-TEXT 10 + R@ CMOVE
     RESULT-TEXT R> 10 + ROT CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
@@ -407,8 +411,12 @@ def test_a_turn_with_a_tool_call_sends_its_thinking_back(forth):
     assert record["messages"][3] == {"role": "assistant", "content": [
         {"type": "thinking", "thinking": "", "signature": "SIG-TWO-def"},
         {"type": "text", "text": "Captured."}]}
-    shown = [row for row in conversation(forth) if row[0] == 2]
-    assert shown[-1][2] == "Let me capture that.Captured."
+    # Chronological transcript: pre-tool narration stays before its tool cards
+    # and the post-tool reply lands in its own assistant bubble at the end.
+    conv = conversation(forth)
+    shown = [row for row in conv if row[0] == 2]
+    assert [row[2] for row in shown] == ["Let me capture that.", "Captured."]
+    assert conv[-1] == (2, 0, "Captured.")
 
     # The next turn sends the run back exactly, then its own prompt.
     queue(forth, http(message_start() + text(0, "You're welcome.") + stop("end_turn")))
@@ -426,6 +434,32 @@ def test_a_turn_with_a_tool_call_sends_its_thinking_back(forth):
     assert third["messages"][4] == {"role": "user", "content": [
         {"type": "text", "text": "Thanks"}]}
     assert len(third["messages"]) == 5
+
+
+def test_tool_error_reason_and_chronological_placeholder(forth):
+    """A tool handler's CBR-ERROR! message reaches the model in the error JSON,
+    and a turn with no pre-tool text moves its assistant bubble to the end."""
+    name = wire_name(forth)
+    queue(forth,
+          http(message_start()
+               + tool_use(0, "toolu_err", name, '{"value":"bad"}')
+               + stop("tool_use")),
+          http(message_start() + text(0, "Got the error.") + stop("end_turn")))
+    assert send(forth, "CAPTURE$") == 0
+    assert status(forth) == IDLE
+    sent = requests(forth)
+    second = json.loads(sent[1][1].decode())
+    tool_res = second["messages"][2]["content"][0]
+    assert tool_res["is_error"] is True
+    assert json.loads(tool_res["content"]) == {
+        "ok": False,
+        "status": 1,
+        "error": "Zone must be a POSIX TZ string",
+    }
+    conv = conversation(forth)
+    # YOU, TOOL call, TOOL error result, AGENT reply at the very end.
+    assert [row[0] for row in conv] == [1, 3, 3, 2]
+    assert conv[-1] == (2, 0, "Got the error.")
 
 
 def test_the_snapshot_keeps_the_run_byte_for_byte(forth):

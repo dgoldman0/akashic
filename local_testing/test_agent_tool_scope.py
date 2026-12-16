@@ -295,7 +295,10 @@ def test_scoped_tools_are_offered_reduced_and_filled(forth, provider):
     assert description == "Read a collection. Within the Practice's bindings: Corpus."
     assert list(schema["properties"]) == ["query"] and schema["required"] == ["query"]
     description, schema = offered[find]
-    assert description == "Find a file. Within the Practice's bindings: Work, Site."
+    assert description == (
+        "Find a file. Within the Practice's bindings: Work, Site. "
+        "Allowed resources: Work (vfs://work/), Site (vfs://site/)."
+    )
     assert list(schema["properties"]) == ["value"]
     description, schema = offered[note]
     assert description == "Note a line." and list(schema["properties"]) == ["value"]
@@ -341,9 +344,13 @@ def test_an_operand_outside_the_scope_is_refused(forth, provider):
     assert send(forth, "HELLO$") == 0
     assert status(forth) == 0
     # The grant refused the request, so its handler never ran, and the model
-    # read the denied status.
+    # read the denied status and reason.
     assert hits(forth) == before
-    assert json.loads(tool_output(provider, bodies(forth)[-1])) == {"ok": False, "status": 5}
+    assert json.loads(tool_output(provider, bodies(forth)[-1])) == {
+        "ok": False,
+        "status": 5,
+        "error": "Denied by access scope or policy",
+    }
     # A path that climbs out of work is outside too; one inside it runs.
     queue(forth, call(provider, find, {"value": "vfs://work/../a.txt"}), reply(provider))
     assert send(forth, "HELLO$") == 0

@@ -179,6 +179,26 @@ VARIABLE _ACA-M
     -1 OVER ACONV.COUNT +!
     1 SWAP ACONV.REVISION +! ;
 
+\ Moves MESSAGE, already in CONVERSATION, to its end, preserving the
+\ relative order of the messages after it.
+VARIABLE _ACM-M
+VARIABLE _ACM-C
+: ACONV-MOVE-TO-END  ( message conversation -- )
+    _ACM-C ! _ACM-M !
+    _ACM-C @ ACONV.COUNT @ DUP 2 < IF DROP EXIT THEN
+    DUP 1- _ACM-C @ ACONV-NTH _ACM-M @ = IF DROP EXIT THEN
+    0 ?DO
+        I _ACM-C @ ACONV-NTH _ACM-M @ = IF
+            _ACM-C @ _AC-TABLE + @ I 1+ CELLS +
+            _ACM-C @ _AC-TABLE + @ I CELLS +
+            _ACM-C @ ACONV.COUNT @ 1- I - CELLS MOVE
+            _ACM-M @ _ACM-C @ _AC-TABLE + @
+            _ACM-C @ ACONV.COUNT @ 1- CELLS + !
+            1 _ACM-C @ ACONV.REVISION +!
+            UNLOOP EXIT
+        THEN
+    LOOP ;
+
 VARIABLE _AMD-A
 VARIABLE _AMD-U
 VARIABLE _AMD-M

@@ -61,7 +61,9 @@ _DCL-MANDATE-RUN 8 + CONSTANT _DCL-ARGS-LEN
 _DCL-ARGS-LEN 8 + CONSTANT _DCL-ARGS-DIGEST
 _DCL-ARGS-DIGEST SHA3-256-LEN + CONSTANT _DCL-AUDIT-FLAGS
 _DCL-AUDIT-FLAGS 8 + CONSTANT _DCL-RESULT-RESERVED
-_DCL-RESULT-RESERVED 8 + CONSTANT DCALL-SIZE
+_DCL-RESULT-RESERVED 8 + CONSTANT _DCL-ERR-A
+_DCL-ERR-A 8 + CONSTANT _DCL-ERR-U
+_DCL-ERR-U 8 + CONSTANT DCALL-SIZE
 
 1 CONSTANT DCALL-AF-FINGERPRINT
 2 CONSTANT DCALL-AF-SUPPRESSED
@@ -95,6 +97,19 @@ GUARD DCALL-GUARD
 : DCALL.ARGS-DIGEST  ( call -- a ) _DCL-ARGS-DIGEST + ;
 : DCALL.AUDIT-FLAGS  ( call -- a ) _DCL-AUDIT-FLAGS + ;
 : DCALL.RESULT-RESERVED ( call -- a ) _DCL-RESULT-RESERVED + ;
+: DCALL.ERR-A        ( call -- a ) _DCL-ERR-A + ;
+: DCALL.ERR-U        ( call -- a ) _DCL-ERR-U + ;
+
+: DCALL-ERROR$  ( call -- a u )
+    DUP 0= IF 0 EXIT THEN
+    DUP DCALL.ERR-A @ SWAP DCALL.ERR-U @ ;
+
+: DCALL-ERROR-CLEAR  ( call -- )
+    DUP 0= IF DROP EXIT THEN
+    0 OVER DCALL.ERR-A ! 0 SWAP DCALL.ERR-U ! ;
+
+: _DCALL-ERR!  ( a u call -- )
+    TUCK DCALL.ERR-U ! DCALL.ERR-A ! ;
 
 \ DCALL-INIT ( bus caller call -- )
 \   Makes CALL an idle call on BUS whose requests name CALLER, a component
@@ -478,20 +493,25 @@ VARIABLE _DCP-MAX-RESULT
 : _DCALL-PREP
   ( instance cap args run-id invocation call -- call mandate-run request bus status )
     _DCP-C ! _DCP-ID ! _DCP-RUN-ID ! _DCP-ARGS ! _DCP-CAP ! _DCP-INST !
+    _DCP-C @ DCALL-ERROR-CLEAR
     0 _DCP-REQ ! 0 _DCP-MRUN ! 0 _DCP-RESERVED !
     0 _DCP-ENTRY ! 0 _DCP-MAX-RESULT !
     _DCP-ID @ 0= IF
+        S" Invalid tool invocation id" _DCP-C @ _DCALL-ERR!
         CBUS-S-INVALID _DCALL-ERROR EXIT
     THEN
     _DCP-C @ DCALL.STATE @ DCALL-S-IDLE <> IF
+        S" Another tool call is already active" _DCP-C @ _DCALL-ERR!
         CBUS-S-BUSY _DCALL-ERROR EXIT
     THEN
     _DCP-C @ _DCALL-REFUND-ALL
     _DCP-CAP @ 0= _DCP-INST @ 0= OR IF
+        S" Tool capability is not available" _DCP-C @ _DCALL-ERR!
         CBUS-S-NO-HANDLER _DCALL-ERROR EXIT
     THEN
     _DCP-C @ DCALL.MANDATE-RUN @ ?DUP IF
         DUP _DCP-MRUN ! MRUN-TOOL-RESERVE ?DUP IF
+            S" Tool call budget exceeded for this turn" _DCP-C @ _DCALL-ERR!
             _DCALL-ERROR EXIT
         THEN
         -1 _DCP-RESERVED !
@@ -501,11 +521,15 @@ VARIABLE _DCP-MAX-RESULT
         _DCP-INST @ CINST.ID @ _DCP-INST @ CINST.GENERATION @
         _DCP-CAP @ CFENTRY-F-DISCLOSE-RESULT _DCP-MRUN @ MRUN-OP?
         DUP 0= IF
-            DROP CBUS-S-DENIED _DCALL-CLEANUP-ERROR EXIT
+            DROP S" Operation is not allowed by the active access profile"
+                _DCP-C @ _DCALL-ERR!
+            CBUS-S-DENIED _DCALL-CLEANUP-ERROR EXIT
         THEN _DCP-ENTRY !
         _DCP-ENTRY @ CFENTRY.MAX-RESULT @ DUP
         DCALL-FALLBACK-BYTES < IF
             DROP
+            S" Operation result allowance is below the minimum"
+                _DCP-C @ _DCALL-ERR!
             CBUS-S-INVALID _DCALL-CLEANUP-ERROR EXIT
         THEN
         \ The run cannot disclose more than its budget has left.  A broader
@@ -513,35 +537,44 @@ VARIABLE _DCP-MAX-RESULT
         \ larger handler result to null.
         _DCP-MRUN @ MRUN-DISCLOSE-LEFT MIN
         DUP DCALL-FALLBACK-BYTES < IF
-            DROP MRUN-S-BUDGET _DCALL-CLEANUP-ERROR EXIT
+            DROP S" Disclosure budget exceeded for this turn"
+                _DCP-C @ _DCALL-ERR!
+            MRUN-S-BUDGET _DCALL-CLEANUP-ERROR EXIT
         THEN
         _DCP-MAX-RESULT !
         _DCP-MAX-RESULT @ _DCP-ENTRY @ _DCP-MRUN @
             MRUN-DISCLOSE-RESERVE ?DUP IF
+            S" Disclosure budget exceeded for this turn"
+                _DCP-C @ _DCALL-ERR!
             _DCALL-CLEANUP-ERROR EXIT
         THEN
         _DCP-MAX-RESULT @ _DCP-C @ DCALL.RESULT-RESERVED !
     THEN
     CBR-NEW DUP IF
+        S" Out of memory creating tool request" _DCP-C @ _DCALL-ERR!
         NIP _DCALL-CLEANUP-ERROR EXIT
     THEN DROP
     DUP _DCP-REQ ! _DCP-C @ DCALL.REQUEST !
     _DCP-CAP @ CAP-ID _DCP-C @ DCALL.NAME CV-STRING! ?DUP IF
+        S" Out of memory recording tool name" _DCP-C @ _DCALL-ERR!
         _DCALL-CLEANUP-ERROR EXIT
     THEN
     _DCP-ARGS @ _DCP-REQ @ CBR.ARGS CV-COPY ?DUP IF
-        DROP CBUS-S-INVALID _DCALL-CLEANUP-ERROR EXIT
+        DROP S" Invalid tool arguments" _DCP-C @ _DCALL-ERR!
+        CBUS-S-INVALID _DCALL-CLEANUP-ERROR EXIT
     THEN
     \ The operands the run's scope determines, written before the seal so
     \ review shows them and the grant checks them.
     _DCP-ENTRY @ IF
         _DCP-REQ @ CBR.ARGS _DCP-CAP @ CAP.IN-SCHEMA @ _DCP-ENTRY @
         _DCP-MRUN @ MRUN.FACET CFENTRY-SCOPE-FILL IF
+            S" Out of memory filling scoped operands" _DCP-C @ _DCALL-ERR!
             CBUS-S-NOMEM _DCALL-CLEANUP-ERROR EXIT
         THEN
     THEN
     \ Seal the canonical deep copy before the request can enter the bus.
     _DCP-C @ _DCALL-SEAL! ?DUP IF
+        S" Invalid or oversized tool arguments" _DCP-C @ _DCALL-ERR!
         _DCALL-CLEANUP-ERROR EXIT
     THEN
     CPRINC-AGENT _DCP-REQ @ CBR.PRINCIPAL !
@@ -578,6 +611,7 @@ VARIABLE _DCP-MAX-RESULT
     _DCP-RUN-ID @ _DCP-C @ DCALL.RUN-ID !
     _DCP-MRUN @ IF
         _DCALL-GRANT ?DUP IF
+            S" Denied by access scope or policy" _DCP-C @ _DCALL-ERR!
             _DCALL-CLEANUP-ERROR EXIT
         THEN
     THEN
@@ -682,6 +716,7 @@ VARIABLE _DCR-STATUS
                 _DCR-C @ DCALL.BUS @ CBUS-S-OK EXIT
         THEN
     ELSE
+        S" Denied by user review" CBUS-S-DENIED _DCR-C @ DCALL.REQUEST @ CBR-ERROR!
         CBUS-S-DENIED _DCR-C @ DCALL.REQUEST @ CBR.STATUS !
         MS@ _DCR-C @ DCALL.REQUEST @ CBR.END-MS !
         _DCR-C @ _DCALL-REFUND-ALL

@@ -1017,10 +1017,54 @@ VARIABLE _ARCF-R
 \ the runtime lends its ledger of sources for the call's lineage.
 : _AR-START-TOOL  ( event runtime -- status )
     DUP ARUNTIME.CITATIONS @ DUP ACITE-REFUSAL-CLEAR
-    OVER ARUNTIME.TOOL-GATEWAY @ ?DUP IF ATOOLG-CITATIONS! ELSE DROP THEN
+    OVER ARUNTIME.TOOL-GATEWAY @ ?DUP IF
+        DUP ATOOLG.CALL DCALL-ERROR-CLEAR
+        ATOOLG-CITATIONS!
+    ELSE DROP THEN
     DUP >R _AR-CALL-TOOL
     DUP IF R@ _AR-CITATION-REFUSAL THEN
     R> DROP ;
+
+\ Fallback human/model-readable reason for a non-result-bearing tool status
+\ when neither the request nor the delegated call recorded a specific message.
+: _AR-STATUS-REASON$  ( status -- a u )
+    CASE
+        CBUS-S-INVALID OF S" Invalid tool arguments" ENDOF
+        CBUS-S-NOT-FOUND OF S" Target resource or handler was not found" ENDOF
+        CBUS-S-STALE-INSTANCE OF S" Target applet instance changed" ENDOF
+        CBUS-S-STALE-REVISION OF S" Stale revision or budget exceeded" ENDOF
+        CBUS-S-DENIED OF S" Denied by access policy or scope" ENDOF
+        CBUS-S-BUSY OF S" Tool target is busy" ENDOF
+        CBUS-S-TIMEOUT OF S" Tool request timed out" ENDOF
+        CBUS-S-CANCELLED OF S" Tool request was cancelled" ENDOF
+        CBUS-S-FAILED OF S" Tool operation failed" ENDOF
+        CBUS-S-NO-HANDLER OF S" Tool capability is not available" ENDOF
+        CBUS-S-STALE-AUTHORITY OF S" Run authority is stale" ENDOF
+        CBUS-S-EXPIRED-AUTHORITY OF S" Run authority expired" ENDOF
+        CBUS-S-CONSUMED-AUTHORITY OF S" Run authority grant was already consumed" ENDOF
+        CBUS-S-NOMEM OF S" Out of memory" ENDOF
+        >R 0 0 R>
+    ENDCASE ;
+
+\ Copies an error reason into RUNTIME's scratch value (CITE-VALUE) so
+\ model-context and provider tool-result encoders include "error":"...".
+: _AR-ERROR-VALUE  ( a u runtime -- value | 0 )
+    >R DUP 0= IF 2DROP R> DROP 0 EXIT THEN
+    R@ ARUNTIME.CITE-VALUE DUP CV-FREE
+    CV-STRING! IF R> DROP 0 EXIT THEN
+    R> ARUNTIME.CITE-VALUE ;
+
+\ Resolves the best error reason for a synchronously refused tool call.
+: _AR-FAIL-REASON$  ( status runtime -- a u )
+    DUP ARUNTIME.CITATIONS @ ACITE-REFUSAL$ DUP IF
+        2SWAP 2DROP EXIT
+    THEN 2DROP
+    ARUNTIME.TOOL-GATEWAY @ ?DUP IF
+        ATOOLG.CALL DCALL-ERROR$ DUP IF
+            ROT DROP EXIT
+        THEN 2DROP
+    THEN
+    _AR-STATUS-REASON$ ;
 
 VARIABLE _ARCR-R
 VARIABLE _ARCR-Q          \ the request that completed
@@ -1056,14 +1100,57 @@ VARIABLE _ARCR-N
 VARIABLE _ARSC-R
 VARIABLE _ARSC-A
 VARIABLE _ARSC-U
+VARIABLE _ARSC-BUF
+VARIABLE _ARSC-TOT
+VARIABLE _ARSC-N
+
+\ Whether message M is an assistant reply of _ARSC-R's active run.
+: _ARSC-RUN-ASSIST?  ( m -- flag )
+    DUP AMSG.ROLE @ AROLE-ASSISTANT =
+    SWAP AMSG.RUN-ID @ _ARSC-R @ ARUNTIME.ACTIVE-RUN @ = AND ;
+
+\ Joins every assistant bubble of _ARSC-R's active run into a temporary
+\ buffer (or borrows the single bubble directly when there is only one):
+\ returns ( a u owned? ior ).
+: _ARSC-RUN-TEXT  ( -- a u owned? ior )
+    0 _ARSC-N ! 0 _ARSC-TOT !
+    _ARSC-R @ ARUNTIME-RUN-CONV DUP ACONV.COUNT @ 0 ?DO
+        I OVER ACONV-NTH DUP _ARSC-RUN-ASSIST? IF
+            AMSG-TEXT NIP DUP IF
+                _ARSC-N @ IF 1 _ARSC-TOT +! THEN
+                _ARSC-TOT +! 1 _ARSC-N +!
+            ELSE DROP THEN
+        ELSE DROP THEN
+    LOOP DROP
+    _ARSC-N @ 2 < IF
+        _ARSC-R @ ARUNTIME.ASSISTANT-MSG @ AMSG-TEXT 0 0 EXIT
+    THEN
+    _ARSC-TOT @ ALLOCATE IF DROP 0 0 0 1 EXIT THEN
+    _ARSC-BUF ! 0 _ARSC-TOT ! 0 _ARSC-N !
+    _ARSC-R @ ARUNTIME-RUN-CONV DUP ACONV.COUNT @ 0 ?DO
+        I OVER ACONV-NTH DUP _ARSC-RUN-ASSIST? IF
+            AMSG-TEXT DUP IF
+                _ARSC-N @ IF
+                    BL _ARSC-BUF @ _ARSC-TOT @ + C!
+                    1 _ARSC-TOT +!
+                THEN
+                >R _ARSC-BUF @ _ARSC-TOT @ + R@ MOVE
+                R> _ARSC-TOT +! 1 _ARSC-N +!
+            ELSE 2DROP THEN
+        ELSE DROP THEN
+    LOOP DROP
+    _ARSC-BUF @ _ARSC-TOT @ -1 0 ;
 
 \ After a reply, the SOURCES card: what its citations name, from the
 \ run's sources (ACITE-CARD), as a system message flagged
 \ AMSG-F-CITATIONS.  None for a reply that cites nothing.  0, or nonzero
 \ when memory could not hold the card.
 : _AR-SOURCES+  ( runtime -- ior )
-    DUP _ARSC-R ! ARUNTIME.ASSISTANT-MSG @ AMSG-TEXT
-    _ARSC-R @ ARUNTIME.CITATIONS @ ACITE-CARD ?DUP IF NIP NIP EXIT THEN
+    _ARSC-R !
+    _ARSC-RUN-TEXT ?DUP IF >R DROP 2DROP R> EXIT THEN
+    >R _ARSC-R @ ARUNTIME.CITATIONS @ ACITE-CARD
+    R> IF _ARSC-BUF @ FREE THEN
+    ?DUP IF NIP NIP EXIT THEN
     DUP 0= IF 2DROP 0 EXIT THEN
     _ARSC-U ! _ARSC-A !
     AROLE-SYSTEM AMSG-S-COMPLETE _ARSC-R @ ARUNTIME.ACTIVE-RUN @
@@ -1200,8 +1287,11 @@ VARIABLE _ARFR-RUN
     _ART-E @ _AR-EVENT-NAME IF
         _ART-U ! _ART-A !
         _ART-E @ AEV.RUN-ID @ _ART-A @ _ART-U @
-        _ART-E @ AEV.DATA _ART-STATUS @ _ART-R @
-        _AR-PROVIDER-TOOL-RESULT IF _ART-R @ _AR-FAIL-RUN THEN
+        _ART-STATUS @ _ART-R @ _AR-FAIL-REASON$ _ART-R @ _AR-ERROR-VALUE
+        _ART-STATUS @ _ART-R @
+        _AR-PROVIDER-TOOL-RESULT
+        _ART-R @ ARUNTIME.CITE-VALUE CV-FREE
+        IF _ART-R @ _AR-FAIL-RUN THEN
     ELSE
         2DROP _ART-R @ _AR-FAIL-RUN
     THEN ;
@@ -1234,6 +1324,24 @@ VARIABLE _ARFR-RUN
         0= IF 0 EXIT THEN
     -1 ;
 
+\ Ensures text deltas after tool or audit cards land in a chronological
+\ assistant bubble at the end of the conversation: moves an empty placeholder
+\ to the end, or closes a pre-tool narration bubble and opens a fresh one.
+: _AR-TEXT-TARGET  ( msg -- msg' | 0 )
+    DUP _ARH-R @ ARUNTIME-RUN-CONV DUP ACONV.COUNT @ 1- SWAP ACONV-NTH = IF
+        EXIT
+    THEN
+    DUP AMSG.TEXT-U @ 0= IF
+        DUP _ARH-R @ ARUNTIME-RUN-CONV ACONV-MOVE-TO-END EXIT
+    THEN
+    AMSG-S-COMPLETE OVER AMSG.STATE !
+    DROP
+    AROLE-ASSISTANT AMSG-S-STREAMING _ARH-E @ AEV.RUN-ID @ 0 0
+    _ARH-R @ ARUNTIME-RUN-CONV ACONV-APPEND IF
+        DROP 0 EXIT
+    THEN
+    DUP _ARH-R @ ARUNTIME.ASSISTANT-MSG ! ;
+
 : _AR-HANDLE-EVENT  ( event runtime -- )
     _ARH-R ! DUP _ARH-E !
     \ Only connection state and provider-global errors may use run id zero.
@@ -1258,7 +1366,15 @@ VARIABLE _ARFR-RUN
                     DROP _ARH-R @ _AR-FAIL-RUN
                 ELSE
                     _ARH-E @ _AR-EVENT-TEXT IF
-                        ROT AMSG-APPEND IF _ARH-R @ _AR-FAIL-RUN THEN
+                        DUP 0> IF
+                            ROT _AR-TEXT-TARGET DUP 0= IF
+                                DROP 2DROP _ARH-R @ _AR-FAIL-RUN
+                            ELSE
+                                AMSG-APPEND IF _ARH-R @ _AR-FAIL-RUN THEN
+                            THEN
+                        ELSE
+                            ROT AMSG-APPEND IF _ARH-R @ _AR-FAIL-RUN THEN
+                        THEN
                     ELSE
                         2DROP DROP _ARH-R @ _AR-FAIL-RUN
                     THEN
@@ -1538,7 +1654,14 @@ VARIABLE _ARG-STATUS
     THEN
     _ARG-G @ ATOOLG.CALL DCALL.RUN-ID @
     _ARG-G @ ATOOLG.CALL DCALL.NAME DUP CV-DATA@ SWAP CV-LEN@
-    _ARG-REQ @ _ARG-STATUS @ _ARG-R @ _AR-CITE-RESULT _ARG-STATUS @ _ARG-R @
+    _ARG-STATUS @ CBUS-RESULT-BEARING? IF
+        _ARG-REQ @ _ARG-STATUS @ _ARG-R @ _AR-CITE-RESULT
+    ELSE
+        _ARG-REQ @ DUP CBR.ERROR-A @ SWAP CBR.ERROR-U @
+        DUP 0= IF 2DROP _ARG-STATUS @ _AR-STATUS-REASON$ THEN
+        _ARG-R @ _AR-ERROR-VALUE
+    THEN
+    _ARG-STATUS @ _ARG-R @
     _AR-PROVIDER-TOOL-RESULT
     \ A source's wrapper borrowed the result, which the call keeps.
     _ARG-R @ ARUNTIME.CITE-VALUE CV-FREE

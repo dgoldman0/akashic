@@ -2028,10 +2028,28 @@ _SBXR-PRACTICE RID-SIZE + CONSTANT _SBXR-SIZE
     >R R@ CAP.FLAGS ! R@ CAP.EFFECTS ! R@ CAP.HANDLER-XT !
     _SBXC-SCHEMA R@ CAP.OUT-SCHEMA ! _SBXC-SCHEMA R> CAP.IN-SCHEMA ! ;
 
+: _SBXC-TEST-D1$  ( -- a u )
+    S" Compile restricted sandbox source, run one entry on a JSON input, and return its JSON result or error. Syntax (uppercase keywords, lowercase names, \ comments): " ;
+: _SBXC-TEST-D2$  ( -- a u )
+    S" FUNCTION name PARAMS 1 RESULTS 1 LOCALS n ... RETURN END followed by ENTRY SIGNATURE 1 entry fn. Stack: DUP DROP SWAP OVER ROT NIP TUCK 2DUP 2DROP. " ;
+: _SBXC-TEST-D3$  ( -- a u )
+    S" Locals: LOCAL.GET/SET/TEE i. Control: IF [ELSE] THEN, BEGIN ... UNTIL / WHILE ... REPEAT, limit start DO ... LOOP (index R). Int: I64.ADD/SUB/MUL/DIV.S/REM.S/NEG/ABS/INC/DEC/EQ/NE/LT.S/LE.S/GT.S/GE.S/ZERO?/AND/OR/XOR/NOT/SHL/SHR.U. " ;
+: _SBXC-TEST-D4$  ( -- a u )
+    S" Values: V.TYPE V.BOOL.GET V.I64.GET V.LEN V.LIST.GET V.MAP.FIND V.NEW.NULL/BOOL/I64/UTF8/LIST/MAP. Example: FUNCTION main PARAMS 1 RESULTS 1 LOCALS 0 V.I64.GET 1 I64.ADD V.NEW.I64 RETURN END ENTRY SIGNATURE 1 main main" ;
+
+CREATE _SBXC-TEST-DESC
+    _SBXC-TEST-D1$ NIP _SBXC-TEST-D2$ NIP + _SBXC-TEST-D3$ NIP + _SBXC-TEST-D4$ NIP + ALLOT
+_SBXC-TEST-D1$ _SBXC-TEST-DESC SWAP MOVE
+_SBXC-TEST-D2$ _SBXC-TEST-DESC _SBXC-TEST-D1$ NIP + SWAP MOVE
+_SBXC-TEST-D3$ _SBXC-TEST-DESC _SBXC-TEST-D1$ NIP _SBXC-TEST-D2$ NIP + + SWAP MOVE
+_SBXC-TEST-D4$ _SBXC-TEST-DESC _SBXC-TEST-D1$ NIP _SBXC-TEST-D2$ NIP + _SBXC-TEST-D3$ NIP + + SWAP MOVE
+
+: _SBXC-TEST-DESC$  ( -- a u )
+    _SBXC-TEST-DESC _SBXC-TEST-D1$ NIP _SBXC-TEST-D2$ NIP + _SBXC-TEST-D3$ NIP + _SBXC-TEST-D4$ NIP + ;
+
 : _SBXC-CAPABILITIES-INIT  ( -- )
     S" org.akashic.sandbox/test" S" Test sandbox source" _SBXK-TEST _SBXC-CAP!
-    S" Compile restricted sandbox source, run one entry on a JSON input, and return its JSON result or where the module failed."
-        2 PICK _SBXC-CAP-DESC!
+    _SBXC-TEST-DESC$ 2 PICK _SBXC-CAP-DESC!
     >R _SBXS-IN _SBXS-OUT ['] _SBXC-TEST CAP-E-OBSERVE CAP-F-IDEMPOTENT
         R> _SBXC-CAP-RUN!
 

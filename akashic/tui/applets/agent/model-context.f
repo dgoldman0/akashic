@@ -310,9 +310,9 @@ VARIABLE _ACTXV-V
 VARIABLE _ACTXV-STATUS
 VARIABLE _ACTXV-C
 \ The value's JSON is written into a buffer grown to hold it; a result that
-\ bears none is written as its status.
+\ bears none is written as its status and any error reason string carried in
+\ _ACTXV-V.
 CREATE _ACTXV-BUF 0 , 0 ,
-CREATE _ACTXV-STATUS-JSON 64 ALLOT
 VARIABLE _ACTXV-A
 VARIABLE _ACTXV-U
 VARIABLE _ACTXV-ERR
@@ -321,12 +321,27 @@ VARIABLE _ACTXV-ERR
     _ACTXV-BUF @ ?DUP IF DUP _ACTXV-BUF CELL+ @ 0 FILL FREE THEN
     0 _ACTXV-BUF ! 0 _ACTXV-BUF CELL+ ! ;
 
+: _ACTXV-ERR$  ( -- a u )
+    _ACTXV-V @ DUP 0= IF 0 EXIT THEN
+    DUP CV-TYPE@ CV-T-STRING <> IF DROP 0 0 EXIT THEN
+    DUP CV-DATA@ SWAP CV-LEN@ ;
+
 : _ACTX-APPEND-TOOL-VALUE  ( kind role -- item status )
     _ACTXV-ROLE ! _ACTXV-KIND !
     _ACTXV-STATUS @ CBUS-RESULT-BEARING? 0= IF
-        JSON-BUILD-RESET _ACTXV-STATUS-JSON 64 JSON-SET-OUTPUT
+        _ACTXV-ERR$ DUP IF JSON-ESTR-LEN 80 + ELSE 2DROP 64 THEN
+        DUP ALLOCATE IF
+            2DROP 0 ACTX-S-NOMEM EXIT
+        THEN
+        _ACTXV-BUF ! _ACTXV-BUF CELL+ !
+        JSON-BUILD-RESET _ACTXV-BUF @ _ACTXV-BUF CELL+ @ JSON-SET-OUTPUT
         JSON-{ S" ok" 0 JSON-KV-BOOL
-        S" status" _ACTXV-STATUS @ JSON-KV-NUM JSON-}
+        S" status" _ACTXV-STATUS @ JSON-KV-NUM
+        _ACTXV-ERR$ DUP IF S" error" 2SWAP JSON-KV-ESTR ELSE 2DROP THEN
+        JSON-}
+        JSON-OUTPUT-OK? 0= IF
+            _ACTXV-BUFFER-FREE 0 ACTX-S-CODEC EXIT
+        THEN
         JSON-OUTPUT-RESULT _ACTXV-U ! _ACTXV-A ! 0
     ELSE
         _ACTXV-V @ _ACTXV-BUF IVJSON-ENCODE-GROWN

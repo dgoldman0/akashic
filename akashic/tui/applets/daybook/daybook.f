@@ -2532,7 +2532,7 @@ VARIABLE _DBRH-REQ
 
     _DB-CAP-BUILDER CAPB-BEGIN ?DUP IF THROW THEN
     CAP-K-COMMAND S" daybook.reminder.create" S" Create reminder"
-        S" Create a reminder in a calendar's automations from exact operands"
+        S" Create a reminder. when: YYYY-MM-DD HH:MM; zone: POSIX TZ (e.g. UTC0) or empty for default; repeat: once, daily, weekdays, weekly, monthly, or yearly."
         _DB-CAP-BUILDER CAPB-META ?DUP IF THROW THEN
     DBRC-IN-SCHEMA DBRC-OUT-SCHEMA
         CAP-E-MUTATE CAP-E-PERSIST OR CAP-F-NEEDS-TARGET
