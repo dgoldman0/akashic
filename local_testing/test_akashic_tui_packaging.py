@@ -2251,6 +2251,7 @@ def test_desktop_apt1_profile_has_complete_additive_rich_closure() -> None:
         "tui/uidl-status-field-snapshot.f",
         "tui/uidl-menu-snapshot.f",
         "tui/uidl-picture-snapshot.f",
+        "tui/uidl-chrome-snapshot.f",
         "tui/uidl-dialog-snapshot.f",
         "tui/uidl-root-facts.f",
         "tui/desk-system-settings.f",
@@ -3845,6 +3846,7 @@ def test_rich_terminal_launchers_carry_explicit_retained_policy() -> None:
             | RetainedFeature.SERIES
             | RetainedFeature.VECTOR
             | RetainedFeature.RGBA_IMAGE
+            | RetainedFeature.CHROME
         ),
         "max_owner_records": 1,
         "max_live_owners": 1,

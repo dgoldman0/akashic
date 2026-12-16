@@ -62,7 +62,8 @@ class FieldHarness(StatusHarness):
                         "MAX-COLLECTION-DESCRIPTORS": 8, "MAX-COLLECTIONS": 4,
                         "MAX-CONTROLS": 5 + field_native//224, "MAX-DGRAPH-NATIVE": 256,
                         "MAX-DGRAPH-DESCRIPTORS": 1, "MAX-INSTRUMENT-REGIONS": 1,
-                        "MAX-INSTRUMENTS": 2, "MAX-STATUS-NATIVE": 512, "MAX-STATICS": 7,
+                        "MAX-INSTRUMENTS": 2, "MAX-STATUS-NATIVE": 512, "MAX-STATICS": 8,
+                        "MAX-CHROME": 1,
                         "MAX-FIELD-NATIVE": field_native, "MAX-FIELDS": field_native//224,
                         "MAX-COLS": 32, "MAX-ROWS": 8, "COLS": 32, "ROWS": 8,
                         "OWNER": 1, "OWNER-GEN": 2, "REGION": 7, "FIRST-OBJECT": 100,
@@ -575,7 +576,7 @@ def test_full_producer_dependency_closure_compiles_in_native_runtime():
     from test_field_model import field_runtime
     runtime=field_runtime(("tui/rich-terminal/hybrid-screen-producer.f",))
     runtime.evaluate(b"RTHP-SIZE _RTHP-TARGET-BANK-HEADER-SIZE _RTHP-TARGET-ENTRY-SIZE",source_name="field-producer-abi")
-    assert runtime.main_context.data.snapshot()==(5240,456,48)
+    assert runtime.main_context.data.snapshot()==(5288,456,48)
     assert runtime.main_context.returns.snapshot()==()
 
 

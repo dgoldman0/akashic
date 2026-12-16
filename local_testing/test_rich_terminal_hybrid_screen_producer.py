@@ -2733,7 +2733,7 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
     for name, size in records:
         assert _offset(source, name) == expected
         expected += size
-    assert expected == 2432
+    assert expected == 2448
     for name in (
         "_RTHP.TARGET0-A",
         "_RTHP.TARGET1-A",
@@ -2786,7 +2786,7 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
     ):
         assert _offset(source, name) == expected
         expected += 8
-    assert expected == 2784
+    assert expected == 2800
     assert _offset(source, "_RTHP.RUIP-Q") == expected
     expected += 368
     assert _offset(source, "_RTHP.INSTRUMENT-PLAN") == expected
@@ -2822,7 +2822,7 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
     ):
         assert _offset(source, name) == expected
         expected += 8
-    assert expected == 3440
+    assert expected == 3456
     # Kept comparison facts for the active and pending banks.
     for name in ("_RTHP.ACTIVE-FACTS", "_RTHP.PENDING-FACTS"):
         assert _offset(source, name) == expected
@@ -2836,7 +2836,7 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
     ):
         assert _offset(source, name) == expected
         expected += 8
-    assert expected == 3568
+    assert expected == 3584
     for name in (
         "_RTHP.MAX-STATUS-NATIVE",
         "_RTHP.MAX-STATICS",
@@ -2859,7 +2859,7 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
     ):
         assert _offset(source, name) == expected
         expected += 8
-    assert _offset(source, "_RTHP.STATIC-PLAN") == expected == 3712
+    assert _offset(source, "_RTHP.STATIC-PLAN") == expected == 3728
     expected += 144
     for name in (
         "_RTHP.MAX-FIELD-NATIVE", "_RTHP.MAX-FIELDS",
@@ -2883,11 +2883,11 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
     ):
         assert _offset(source, "_RTHP." + name) == expected
         expected += 8
-    assert _offset(source, "_RTHP.SERIES-PLAN") == expected == 4144
+    assert _offset(source, "_RTHP.SERIES-PLAN") == expected == 4160
     expected += 48
-    assert _offset(source, "_RTHP.EXTENSION") == expected == 4192
+    assert _offset(source, "_RTHP.EXTENSION") == expected == 4208
     expected += 8
-    assert _offset(source, "_RTHP.OPEN-QUEUED") == expected == 4200
+    assert _offset(source, "_RTHP.OPEN-QUEUED") == expected == 4216
     expected += 8
     for name in ("RESUME-PHASE", "SPACE-REFUSED-DRAW"):
         assert _offset(source, "_RTHP." + name) == expected
@@ -2928,14 +2928,17 @@ def test_inline_records_are_disjoint_and_exactly_cover_the_producer() -> None:
         assert _offset(source, "_RTHP." + name) == expected
         expected += 8
     # Two root facts blocks of five cells each follow.
-    assert expected == 5152
+    assert expected == 5168
     assert " ".join(_word(source, "_RTHP.ROOT-BLOCK").split()).endswith(
-        "SWAP 1- 40 * + 5152 + ;")
+        "SWAP 1- 40 * + 5168 + ;")
     expected += 2 * 40
-    # The sealed DELTA plan's drops follow them.
+    # The sealed DELTA plan's drops follow them, then the chrome bank fields.
     assert _offset(source, "_RTHP.DELTA-PLAN-DROPS") == expected
     expected += 8
-    assert _constant(source, "RTHP-SIZE") == expected == 5240
+    for name in ("MAX-CHROME", "CHROME-A", "CHROME-U", "CHROME-COUNT"):
+        assert _offset(source, "_RTHP." + name) == expected
+        expected += 8
+    assert _constant(source, "RTHP-SIZE") == expected == 5288
 
 
 def test_full_base_projection_uses_unclipped_visible_region_contract() -> None:

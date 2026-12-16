@@ -1,14 +1,14 @@
 {
  "measured": "Akashic's library group, with GUARDED undefined, on MegaPad b78f00fe3bfd8412242c10900d529203ab891ddf",
- "definitions": 50046,
- "inferred": 48898,
+ "definitions": 50142,
+ "inferred": 48993,
  "counts": {
-  "not inferred": 1148,
+  "not inferred": 1149,
   "not inferred: CATCH of an input xt": 143,
   "not inferred: CATCH of an unknown xt": 18,
   "not inferred: EVALUATE of text": 2,
   "not inferred: EXECUTE of an input xt": 105,
-  "not inferred: EXECUTE of an unknown xt": 547,
+  "not inferred: EXECUTE of an unknown xt": 548,
   "not inferred: comment declares a variable effect": 5,
   "not inferred: computed PICK or ROLL depth": 3,
   "not inferred: deferred word without a declared effect": 25,

@@ -42,6 +42,7 @@ REQUIRE ../check-mode.f
 REQUIRE ../../math/crc.f
 REQUIRE ../screen.f
 REQUIRE ../uidl-picture-snapshot.f
+REQUIRE ../uidl-chrome-snapshot.f
 REQUIRE ../../utils/memory-span.f
 REQUIRE ../../utils/memory-source.f
 
@@ -116,293 +117,293 @@ VARIABLE _RTHP-OWNED-LIMIT
 : _RTHP.GLYPH-PLAN     ( p -- a ) 1464 + ;
 : _RTHP.HYBRID         ( p -- a ) 1608 + ;
 : _RTHP.ADMISSION      ( p -- a ) 1776 + ;
-: _RTHP.RUN            ( p -- a ) 2280 + ;
-: _RTHP.TARGET0-A      ( p -- a ) 2432 + ;
-: _RTHP.TARGET1-A      ( p -- a ) 2440 + ;
-: _RTHP.TARGET-ACTIVE  ( p -- a ) 2448 + ;
-: _RTHP.TARGET-PENDING ( p -- a ) 2456 + ;
-: _RTHP.NEXT-REGION    ( p -- a ) 2464 + ;
-: _RTHP.NEXT-OBJECT    ( p -- a ) 2472 + ;
-: _RTHP.ACTIVE-DRAW    ( p -- a ) 2480 + ;
-: _RTHP.MAX-DOCUMENTS  ( p -- a ) 2488 + ;
-: _RTHP.SOURCE-DIR-A   ( p -- a ) 2496 + ;
-: _RTHP.SOURCE-DIR-U   ( p -- a ) 2504 + ;
-: _RTHP.SOURCE-DIR-USED ( p -- a ) 2512 + ;
-: _RTHP.DOCUMENT-COUNT ( p -- a ) 2520 + ;
+: _RTHP.RUN            ( p -- a ) 2296 + ;
+: _RTHP.TARGET0-A      ( p -- a ) 2448 + ;
+: _RTHP.TARGET1-A      ( p -- a ) 2456 + ;
+: _RTHP.TARGET-ACTIVE  ( p -- a ) 2464 + ;
+: _RTHP.TARGET-PENDING ( p -- a ) 2472 + ;
+: _RTHP.NEXT-REGION    ( p -- a ) 2480 + ;
+: _RTHP.NEXT-OBJECT    ( p -- a ) 2488 + ;
+: _RTHP.ACTIVE-DRAW    ( p -- a ) 2496 + ;
+: _RTHP.MAX-DOCUMENTS  ( p -- a ) 2504 + ;
+: _RTHP.SOURCE-DIR-A   ( p -- a ) 2512 + ;
+: _RTHP.SOURCE-DIR-U   ( p -- a ) 2520 + ;
+: _RTHP.SOURCE-DIR-USED ( p -- a ) 2528 + ;
+: _RTHP.DOCUMENT-COUNT ( p -- a ) 2536 + ;
 \ After a candidate's glyphs are built, ROW-DAMAGE names the rows they
 \ rebuilt; every other row was copied from the acknowledged target.
-: _RTHP.ROW-DAMAGE-A   ( p -- a ) 2528 + ;
-: _RTHP.ROW-DAMAGE-U   ( p -- a ) 2536 + ;
-: _RTHP.GLYPH-ID-MAP-A ( p -- a ) 2544 + ;
-: _RTHP.GLYPH-ID-MAP-U ( p -- a ) 2552 + ;
-: _RTHP.DELTA-PLAN-VALID ( p -- a ) 2560 + ;
-: _RTHP.DELTA-PLAN-ACTIVE ( p -- a ) 2568 + ;
-: _RTHP.DELTA-PLAN-PENDING ( p -- a ) 2576 + ;
-: _RTHP.DELTA-PLAN-ACTIVE-DRAW ( p -- a ) 2584 + ;
-: _RTHP.DELTA-PLAN-PENDING-DRAW ( p -- a ) 2592 + ;
-: _RTHP.DELTA-PLAN-CONTROLS ( p -- a ) 2600 + ;
-: _RTHP.DELTA-PLAN-GLYPHS ( p -- a ) 2608 + ;
-: _RTHP.DELTA-PLAN-ATTEMPT ( p -- a ) 2616 + ;
-: _RTHP.DELTA-PLAN-SOURCE-GEN ( p -- a ) 2624 + ;
-: _RTHP.DELTA-PLAN-PENDING-CONTENT ( p -- a ) 2632 + ;
-: _RTHP.DELTA-PLAN-ACTIVE-CONTENT ( p -- a ) 2640 + ;
-: _RTHP.SOURCE-CONTENT-EPOCH ( p -- a ) 2648 + ;
-: _RTHP.MAX-COLLECTION-NATIVE ( p -- a ) 2656 + ;
-: _RTHP.MAX-COLLECTIONS ( p -- a ) 2664 + ;
-: _RTHP.MAX-CONTROLS   ( p -- a ) 2672 + ;
-: _RTHP.SOURCE-MENU-TEXT-USED ( p -- a ) 2680 + ;
-: _RTHP.COLLECTION-DESCRIPTORS-A ( p -- a ) 2688 + ;
-: _RTHP.COLLECTION-DESCRIPTORS-U ( p -- a ) 2696 + ;
-: _RTHP.COLLECTION-DESCRIPTORS-USED ( p -- a ) 2704 + ;
-: _RTHP.COLLECTION-NATIVE-A ( p -- a ) 2712 + ;
-: _RTHP.COLLECTION-NATIVE-U ( p -- a ) 2720 + ;
-: _RTHP.COLLECTION-NATIVE-USED ( p -- a ) 2728 + ;
-: _RTHP.SOURCE-COLLECTION-COUNT ( p -- a ) 2736 + ;
-: _RTHP.MENU-CONTROL-COUNT ( p -- a ) 2744 + ;
-: _RTHP.COLLECTION-COUNT ( p -- a ) 2752 + ;
-: _RTHP.COLLECTION-ITEMS ( p -- a ) 2760 + ;
-: _RTHP.COLLECTION-UTF8 ( p -- a ) 2768 + ;
-: _RTHP.MAX-COLLECTION-DESCRIPTORS ( p -- a ) 2776 + ;
-: _RTHP.RUIP-Q         ( p -- a ) 2784 + ; \ 368 bytes
-: _RTHP.INSTRUMENT-PLAN ( p -- a ) 3152 + ; \ 72 bytes
-: _RTHP.MAX-DGRAPH-NATIVE ( p -- a ) 3224 + ;
-: _RTHP.MAX-DGRAPH-DESCRIPTORS ( p -- a ) 3232 + ;
-: _RTHP.MAX-INSTRUMENT-REGIONS ( p -- a ) 3240 + ;
-: _RTHP.MAX-INSTRUMENTS ( p -- a ) 3248 + ;
-: _RTHP.DGRAPH-DESCRIPTORS-A ( p -- a ) 3256 + ;
-: _RTHP.DGRAPH-DESCRIPTORS-U ( p -- a ) 3264 + ;
-: _RTHP.DGRAPH-DESCRIPTORS-USED ( p -- a ) 3272 + ;
-: _RTHP.DGRAPH-NATIVE-A ( p -- a ) 3280 + ;
-: _RTHP.DGRAPH-NATIVE-U ( p -- a ) 3288 + ;
-: _RTHP.DGRAPH-NATIVE-USED ( p -- a ) 3296 + ;
-: _RTHP.SOURCE-DGRAPH-COUNT ( p -- a ) 3304 + ;
-: _RTHP.INSTRUMENT-REGIONS-A ( p -- a ) 3312 + ;
-: _RTHP.INSTRUMENT-REGIONS-U ( p -- a ) 3320 + ;
-: _RTHP.INSTRUMENTS-A ( p -- a ) 3328 + ;
-: _RTHP.INSTRUMENTS-U ( p -- a ) 3336 + ;
-: _RTHP.INSTRUMENT-UNITS-A ( p -- a ) 3344 + ;
-: _RTHP.INSTRUMENT-UNITS-U ( p -- a ) 3352 + ;
-: _RTHP.INSTRUMENT-UNITS-USED ( p -- a ) 3360 + ;
-: _RTHP.INSTRUMENT-CORR-A ( p -- a ) 3368 + ;
-: _RTHP.INSTRUMENT-CORR-U ( p -- a ) 3376 + ;
-: _RTHP.INSTRUMENT-REGION-COUNT ( p -- a ) 3384 + ;
-: _RTHP.INSTRUMENT-COUNT ( p -- a ) 3392 + ;
-: _RTHP.INSTRUMENT-LAST-REGION ( p -- a ) 3400 + ;
-: _RTHP.INSTRUMENT-LAST ( p -- a ) 3408 + ;
-: _RTHP.INSTRUMENT-CLAIM-COUNT ( p -- a ) 3416 + ;
-: _RTHP.BASE-CLAIMS-USED ( p -- a ) 3424 + ;
-: _RTHP.MENU-CLAIMS     ( p -- a ) 3432 + ;
-: _RTHP.ACTIVE-FACTS   ( p -- a ) 3440 + ; \ 48 bytes
-: _RTHP.PENDING-FACTS  ( p -- a ) 3488 + ; \ 48 bytes
-: _RTHP.FACTS-INDEX0-A ( p -- a ) 3536 + ;
-: _RTHP.FACTS-INDEX1-A ( p -- a ) 3544 + ;
-: _RTHP.FACTS-INDEX-U  ( p -- a ) 3552 + ;
+: _RTHP.ROW-DAMAGE-A   ( p -- a ) 2544 + ;
+: _RTHP.ROW-DAMAGE-U   ( p -- a ) 2552 + ;
+: _RTHP.GLYPH-ID-MAP-A ( p -- a ) 2560 + ;
+: _RTHP.GLYPH-ID-MAP-U ( p -- a ) 2568 + ;
+: _RTHP.DELTA-PLAN-VALID ( p -- a ) 2576 + ;
+: _RTHP.DELTA-PLAN-ACTIVE ( p -- a ) 2584 + ;
+: _RTHP.DELTA-PLAN-PENDING ( p -- a ) 2592 + ;
+: _RTHP.DELTA-PLAN-ACTIVE-DRAW ( p -- a ) 2600 + ;
+: _RTHP.DELTA-PLAN-PENDING-DRAW ( p -- a ) 2608 + ;
+: _RTHP.DELTA-PLAN-CONTROLS ( p -- a ) 2616 + ;
+: _RTHP.DELTA-PLAN-GLYPHS ( p -- a ) 2624 + ;
+: _RTHP.DELTA-PLAN-ATTEMPT ( p -- a ) 2632 + ;
+: _RTHP.DELTA-PLAN-SOURCE-GEN ( p -- a ) 2640 + ;
+: _RTHP.DELTA-PLAN-PENDING-CONTENT ( p -- a ) 2648 + ;
+: _RTHP.DELTA-PLAN-ACTIVE-CONTENT ( p -- a ) 2656 + ;
+: _RTHP.SOURCE-CONTENT-EPOCH ( p -- a ) 2664 + ;
+: _RTHP.MAX-COLLECTION-NATIVE ( p -- a ) 2672 + ;
+: _RTHP.MAX-COLLECTIONS ( p -- a ) 2680 + ;
+: _RTHP.MAX-CONTROLS   ( p -- a ) 2688 + ;
+: _RTHP.SOURCE-MENU-TEXT-USED ( p -- a ) 2696 + ;
+: _RTHP.COLLECTION-DESCRIPTORS-A ( p -- a ) 2704 + ;
+: _RTHP.COLLECTION-DESCRIPTORS-U ( p -- a ) 2712 + ;
+: _RTHP.COLLECTION-DESCRIPTORS-USED ( p -- a ) 2720 + ;
+: _RTHP.COLLECTION-NATIVE-A ( p -- a ) 2728 + ;
+: _RTHP.COLLECTION-NATIVE-U ( p -- a ) 2736 + ;
+: _RTHP.COLLECTION-NATIVE-USED ( p -- a ) 2744 + ;
+: _RTHP.SOURCE-COLLECTION-COUNT ( p -- a ) 2752 + ;
+: _RTHP.MENU-CONTROL-COUNT ( p -- a ) 2760 + ;
+: _RTHP.COLLECTION-COUNT ( p -- a ) 2768 + ;
+: _RTHP.COLLECTION-ITEMS ( p -- a ) 2776 + ;
+: _RTHP.COLLECTION-UTF8 ( p -- a ) 2784 + ;
+: _RTHP.MAX-COLLECTION-DESCRIPTORS ( p -- a ) 2792 + ;
+: _RTHP.RUIP-Q         ( p -- a ) 2800 + ; \ 368 bytes
+: _RTHP.INSTRUMENT-PLAN ( p -- a ) 3168 + ; \ 72 bytes
+: _RTHP.MAX-DGRAPH-NATIVE ( p -- a ) 3240 + ;
+: _RTHP.MAX-DGRAPH-DESCRIPTORS ( p -- a ) 3248 + ;
+: _RTHP.MAX-INSTRUMENT-REGIONS ( p -- a ) 3256 + ;
+: _RTHP.MAX-INSTRUMENTS ( p -- a ) 3264 + ;
+: _RTHP.DGRAPH-DESCRIPTORS-A ( p -- a ) 3272 + ;
+: _RTHP.DGRAPH-DESCRIPTORS-U ( p -- a ) 3280 + ;
+: _RTHP.DGRAPH-DESCRIPTORS-USED ( p -- a ) 3288 + ;
+: _RTHP.DGRAPH-NATIVE-A ( p -- a ) 3296 + ;
+: _RTHP.DGRAPH-NATIVE-U ( p -- a ) 3304 + ;
+: _RTHP.DGRAPH-NATIVE-USED ( p -- a ) 3312 + ;
+: _RTHP.SOURCE-DGRAPH-COUNT ( p -- a ) 3320 + ;
+: _RTHP.INSTRUMENT-REGIONS-A ( p -- a ) 3328 + ;
+: _RTHP.INSTRUMENT-REGIONS-U ( p -- a ) 3336 + ;
+: _RTHP.INSTRUMENTS-A ( p -- a ) 3344 + ;
+: _RTHP.INSTRUMENTS-U ( p -- a ) 3352 + ;
+: _RTHP.INSTRUMENT-UNITS-A ( p -- a ) 3360 + ;
+: _RTHP.INSTRUMENT-UNITS-U ( p -- a ) 3368 + ;
+: _RTHP.INSTRUMENT-UNITS-USED ( p -- a ) 3376 + ;
+: _RTHP.INSTRUMENT-CORR-A ( p -- a ) 3384 + ;
+: _RTHP.INSTRUMENT-CORR-U ( p -- a ) 3392 + ;
+: _RTHP.INSTRUMENT-REGION-COUNT ( p -- a ) 3400 + ;
+: _RTHP.INSTRUMENT-COUNT ( p -- a ) 3408 + ;
+: _RTHP.INSTRUMENT-LAST-REGION ( p -- a ) 3416 + ;
+: _RTHP.INSTRUMENT-LAST ( p -- a ) 3424 + ;
+: _RTHP.INSTRUMENT-CLAIM-COUNT ( p -- a ) 3432 + ;
+: _RTHP.BASE-CLAIMS-USED ( p -- a ) 3440 + ;
+: _RTHP.MENU-CLAIMS     ( p -- a ) 3448 + ;
+: _RTHP.ACTIVE-FACTS   ( p -- a ) 3456 + ; \ 48 bytes
+: _RTHP.PENDING-FACTS  ( p -- a ) 3504 + ; \ 48 bytes
+: _RTHP.FACTS-INDEX0-A ( p -- a ) 3552 + ;
+: _RTHP.FACTS-INDEX1-A ( p -- a ) 3560 + ;
+: _RTHP.FACTS-INDEX-U  ( p -- a ) 3568 + ;
 \ The completed draw last found unable to be shown rich; it is not built
 \ again, and a newer completed draw is tried.
-: _RTHP.REFUSED-DRAW   ( p -- a ) 3560 + ;
+: _RTHP.REFUSED-DRAW   ( p -- a ) 3576 + ;
 
-: _RTHP.MAX-STATUS-NATIVE        ( p -- a ) 3568 + ;
-: _RTHP.MAX-STATICS              ( p -- a ) 3576 + ;
-: _RTHP.STATUS-DESCRIPTORS-A     ( p -- a ) 3584 + ;
-: _RTHP.STATUS-DESCRIPTORS-U     ( p -- a ) 3592 + ;
-: _RTHP.STATUS-DESCRIPTORS-USED  ( p -- a ) 3600 + ;
-: _RTHP.STATUS-NATIVE-A          ( p -- a ) 3608 + ;
-: _RTHP.STATUS-NATIVE-U          ( p -- a ) 3616 + ;
-: _RTHP.STATUS-NATIVE-USED       ( p -- a ) 3624 + ;
-: _RTHP.STATICS-A                ( p -- a ) 3632 + ;
-: _RTHP.STATICS-U                ( p -- a ) 3640 + ;
-: _RTHP.STATIC-TEXT-A            ( p -- a ) 3648 + ;
-: _RTHP.STATIC-TEXT-U            ( p -- a ) 3656 + ;
-: _RTHP.STATIC-TEXT-USED         ( p -- a ) 3664 + ;
-: _RTHP.STATIC-CORR-A            ( p -- a ) 3672 + ;
-: _RTHP.STATIC-CORR-U            ( p -- a ) 3680 + ;
-: _RTHP.STATIC-COUNT             ( p -- a ) 3688 + ;
-: _RTHP.STATIC-LAST              ( p -- a ) 3696 + ;
-: _RTHP.STATIC-BASE-CLAIMS       ( p -- a ) 3704 + ;
-: _RTHP.STATIC-PLAN ( p -- a ) 3712 + ; \ 144 bytes
+: _RTHP.MAX-STATUS-NATIVE        ( p -- a ) 3584 + ;
+: _RTHP.MAX-STATICS              ( p -- a ) 3592 + ;
+: _RTHP.STATUS-DESCRIPTORS-A     ( p -- a ) 3600 + ;
+: _RTHP.STATUS-DESCRIPTORS-U     ( p -- a ) 3608 + ;
+: _RTHP.STATUS-DESCRIPTORS-USED  ( p -- a ) 3616 + ;
+: _RTHP.STATUS-NATIVE-A          ( p -- a ) 3624 + ;
+: _RTHP.STATUS-NATIVE-U          ( p -- a ) 3632 + ;
+: _RTHP.STATUS-NATIVE-USED       ( p -- a ) 3640 + ;
+: _RTHP.STATICS-A                ( p -- a ) 3648 + ;
+: _RTHP.STATICS-U                ( p -- a ) 3656 + ;
+: _RTHP.STATIC-TEXT-A            ( p -- a ) 3664 + ;
+: _RTHP.STATIC-TEXT-U            ( p -- a ) 3672 + ;
+: _RTHP.STATIC-TEXT-USED         ( p -- a ) 3680 + ;
+: _RTHP.STATIC-CORR-A            ( p -- a ) 3688 + ;
+: _RTHP.STATIC-CORR-U            ( p -- a ) 3696 + ;
+: _RTHP.STATIC-COUNT             ( p -- a ) 3704 + ;
+: _RTHP.STATIC-LAST              ( p -- a ) 3712 + ;
+: _RTHP.STATIC-BASE-CLAIMS       ( p -- a ) 3720 + ;
+: _RTHP.STATIC-PLAN ( p -- a ) 3728 + ; \ 144 bytes
 
-: _RTHP.MAX-FIELD-NATIVE         ( p -- a ) 3856 + ;
-: _RTHP.MAX-FIELDS               ( p -- a ) 3864 + ;
-: _RTHP.FIELD-DESCRIPTORS-A      ( p -- a ) 3872 + ;
-: _RTHP.FIELD-DESCRIPTORS-U      ( p -- a ) 3880 + ;
-: _RTHP.FIELD-DESCRIPTORS-USED   ( p -- a ) 3888 + ;
-: _RTHP.FIELD-NATIVE-A           ( p -- a ) 3896 + ;
-: _RTHP.FIELD-NATIVE-U           ( p -- a ) 3904 + ;
-: _RTHP.FIELD-NATIVE-USED        ( p -- a ) 3912 + ;
-: _RTHP.FIELD-COUNT              ( p -- a ) 3920 + ;
-: _RTHP.FIELD-ITEMS              ( p -- a ) 3928 + ;
-: _RTHP.FIELD-UTF8               ( p -- a ) 3936 + ;
-: _RTHP.FIELD-BASE-CONTROLS      ( p -- a ) 3944 + ;
-: _RTHP.FIELD-BASE-TEXT          ( p -- a ) 3952 + ;
-: _RTHP.FIELD-BASE-CLAIMS        ( p -- a ) 3960 + ;
-: _RTHP.FIELD-REFUSED            ( p -- a ) 3968 + ;
+: _RTHP.MAX-FIELD-NATIVE         ( p -- a ) 3872 + ;
+: _RTHP.MAX-FIELDS               ( p -- a ) 3880 + ;
+: _RTHP.FIELD-DESCRIPTORS-A      ( p -- a ) 3888 + ;
+: _RTHP.FIELD-DESCRIPTORS-U      ( p -- a ) 3896 + ;
+: _RTHP.FIELD-DESCRIPTORS-USED   ( p -- a ) 3904 + ;
+: _RTHP.FIELD-NATIVE-A           ( p -- a ) 3912 + ;
+: _RTHP.FIELD-NATIVE-U           ( p -- a ) 3920 + ;
+: _RTHP.FIELD-NATIVE-USED        ( p -- a ) 3928 + ;
+: _RTHP.FIELD-COUNT              ( p -- a ) 3936 + ;
+: _RTHP.FIELD-ITEMS              ( p -- a ) 3944 + ;
+: _RTHP.FIELD-UTF8               ( p -- a ) 3952 + ;
+: _RTHP.FIELD-BASE-CONTROLS      ( p -- a ) 3960 + ;
+: _RTHP.FIELD-BASE-TEXT          ( p -- a ) 3968 + ;
+: _RTHP.FIELD-BASE-CLAIMS        ( p -- a ) 3976 + ;
+: _RTHP.FIELD-REFUSED            ( p -- a ) 3984 + ;
 
 \ Independent SERIES namespace and immutable sample storage.
-: _RTHP.MAX-SERIES                ( p -- a ) 3976 + ;
-: _RTHP.SERIES-A                  ( p -- a ) 3984 + ;
-: _RTHP.SERIES-U                  ( p -- a ) 3992 + ;
-: _RTHP.SERIES-SAMPLES-A          ( p -- a ) 4000 + ;
-: _RTHP.SERIES-SAMPLES-U          ( p -- a ) 4008 + ;
-: _RTHP.SERIES-SAMPLES-USED       ( p -- a ) 4016 + ;
-: _RTHP.SERIES-CORR-A             ( p -- a ) 4024 + ;
-: _RTHP.SERIES-CORR-U             ( p -- a ) 4032 + ;
-: _RTHP.SERIES-COUNT              ( p -- a ) 4040 + ;
-: _RTHP.SERIES-LAST               ( p -- a ) 4048 + ;
-: _RTHP.SERIES-SLOTS              ( p -- a ) 4056 + ;
-: _RTHP.SERIES-CHUNKS             ( p -- a ) 4064 + ;
-: _RTHP.SERIES-HISTORY-MAX        ( p -- a ) 4072 + ;
-: _RTHP.SERIES-CHUNK-MAX          ( p -- a ) 4080 + ;
-: _RTHP.SERIES-CHUNK-BYTES-MAX    ( p -- a ) 4088 + ;
-: _RTHP.WAVEFORM-COUNT            ( p -- a ) 4096 + ;
-: _RTHP.FIRST-SERIES              ( p -- a ) 4104 + ;
-: _RTHP.NEXT-SERIES               ( p -- a ) 4112 + ;
-: _RTHP.OMITTED-GRAPHS-A          ( p -- a ) 4120 + ;
-: _RTHP.OMITTED-GRAPHS-U          ( p -- a ) 4128 + ;
-: _RTHP.OMITTED-GRAPHS-USED       ( p -- a ) 4136 + ;
-: _RTHP.SERIES-PLAN ( p -- a ) 4144 + ; \ 48 bytes
-: _RTHP.EXTENSION ( p -- a ) 4192 + ; \ optional caller-owned extension64
+: _RTHP.MAX-SERIES                ( p -- a ) 3992 + ;
+: _RTHP.SERIES-A                  ( p -- a ) 4000 + ;
+: _RTHP.SERIES-U                  ( p -- a ) 4008 + ;
+: _RTHP.SERIES-SAMPLES-A          ( p -- a ) 4016 + ;
+: _RTHP.SERIES-SAMPLES-U          ( p -- a ) 4024 + ;
+: _RTHP.SERIES-SAMPLES-USED       ( p -- a ) 4032 + ;
+: _RTHP.SERIES-CORR-A             ( p -- a ) 4040 + ;
+: _RTHP.SERIES-CORR-U             ( p -- a ) 4048 + ;
+: _RTHP.SERIES-COUNT              ( p -- a ) 4056 + ;
+: _RTHP.SERIES-LAST               ( p -- a ) 4064 + ;
+: _RTHP.SERIES-SLOTS              ( p -- a ) 4072 + ;
+: _RTHP.SERIES-CHUNKS             ( p -- a ) 4080 + ;
+: _RTHP.SERIES-HISTORY-MAX        ( p -- a ) 4088 + ;
+: _RTHP.SERIES-CHUNK-MAX          ( p -- a ) 4096 + ;
+: _RTHP.SERIES-CHUNK-BYTES-MAX    ( p -- a ) 4104 + ;
+: _RTHP.WAVEFORM-COUNT            ( p -- a ) 4112 + ;
+: _RTHP.FIRST-SERIES              ( p -- a ) 4120 + ;
+: _RTHP.NEXT-SERIES               ( p -- a ) 4128 + ;
+: _RTHP.OMITTED-GRAPHS-A          ( p -- a ) 4136 + ;
+: _RTHP.OMITTED-GRAPHS-U          ( p -- a ) 4144 + ;
+: _RTHP.OMITTED-GRAPHS-USED       ( p -- a ) 4152 + ;
+: _RTHP.SERIES-PLAN ( p -- a ) 4160 + ; \ 48 bytes
+: _RTHP.EXTENSION ( p -- a ) 4208 + ; \ optional caller-owned extension64
 \ True while an owner open this producer queued awaits the terminal's answer.
-: _RTHP.OPEN-QUEUED ( p -- a ) 4200 + ;
+: _RTHP.OPEN-QUEUED ( p -- a ) 4216 + ;
 \ Terminal space.  NEED is what the latest admitted or refused candidate
 \ needs, HELD what the owner holds, ASK what this producer asks the terminal
 \ for; each is one RTE-QUOTA-SIZE set.  ASK and NEED persist while a request
 \ for more space waits, and RESUME-PHASE is the phase to return to when the
 \ terminal answers.  A draw the terminal refused more space for is never
 \ asked for again.
-: _RTHP.RESUME-PHASE ( p -- a ) 4208 + ;
-: _RTHP.SPACE-REFUSED-DRAW ( p -- a ) 4216 + ;
-: _RTHP.NEED ( p -- a ) 4224 + ;
-: _RTHP.HELD ( p -- a ) 4288 + ;
-: _RTHP.ASK ( p -- a ) 4352 + ;
+: _RTHP.RESUME-PHASE ( p -- a ) 4224 + ;
+: _RTHP.SPACE-REFUSED-DRAW ( p -- a ) 4232 + ;
+: _RTHP.NEED ( p -- a ) 4240 + ;
+: _RTHP.HELD ( p -- a ) 4304 + ;
+: _RTHP.ASK ( p -- a ) 4368 + ;
 \ The fallback record read by RTHP-FALLBACK@: how many draws had a part
 \ stay CELL, the latest such draw, which parts, why, and the quotas it
 \ needed against those held (or bytes, when Desk's own memory refused).
-: _RTHP.FALLBACKS ( p -- a ) 4416 + ;
-: _RTHP.FALLBACK-DRAW ( p -- a ) 4424 + ;
-: _RTHP.FALLBACK-PARTS ( p -- a ) 4432 + ;
-: _RTHP.FALLBACK-REASON ( p -- a ) 4440 + ;
-: _RTHP.FALLBACK-ASKED ( p -- a ) 4448 + ;
-: _RTHP.FALLBACK-HELD ( p -- a ) 4512 + ;
-: _RTHP.FALLBACK-BYTES-ASKED ( p -- a ) 4576 + ;
-: _RTHP.FALLBACK-BYTES-HELD ( p -- a ) 4584 + ;
+: _RTHP.FALLBACKS ( p -- a ) 4432 + ;
+: _RTHP.FALLBACK-DRAW ( p -- a ) 4440 + ;
+: _RTHP.FALLBACK-PARTS ( p -- a ) 4448 + ;
+: _RTHP.FALLBACK-REASON ( p -- a ) 4456 + ;
+: _RTHP.FALLBACK-ASKED ( p -- a ) 4464 + ;
+: _RTHP.FALLBACK-HELD ( p -- a ) 4528 + ;
+: _RTHP.FALLBACK-BYTES-ASKED ( p -- a ) 4592 + ;
+: _RTHP.FALLBACK-BYTES-HELD ( p -- a ) 4600 + ;
 \ The memory source the arena grows into (0: the caller's fixed arena), and
 \ an earlier arena kept only while the frame on screen has its bank there.
-: _RTHP.MEMORY ( p -- a ) 4592 + ;
-: _RTHP.KEPT-ARENA-A ( p -- a ) 4600 + ;
-: _RTHP.KEPT-ARENA-U ( p -- a ) 4608 + ;
-: _RTHP.KEPT-BANK-A ( p -- a ) 4616 + ;
-: _RTHP.KEPT-BANK-U ( p -- a ) 4624 + ;
+: _RTHP.MEMORY ( p -- a ) 4608 + ;
+: _RTHP.KEPT-ARENA-A ( p -- a ) 4616 + ;
+: _RTHP.KEPT-ARENA-U ( p -- a ) 4624 + ;
+: _RTHP.KEPT-BANK-A ( p -- a ) 4632 + ;
+: _RTHP.KEPT-BANK-U ( p -- a ) 4640 + ;
 \ Pictures.  The arena's picture bank holds MAX-PICTURES descriptors, of
 \ which the latest capture described PICTURE-COUNT under PICTURE-ASK: the
 \ surface's pixels and the terminal's limits on one picture.
-: _RTHP.MAX-PICTURES ( p -- a ) 4632 + ;
-: _RTHP.PICTURES-A ( p -- a ) 4640 + ;
-: _RTHP.PICTURES-U ( p -- a ) 4648 + ;
-: _RTHP.PICTURE-COUNT ( p -- a ) 4656 + ;
-: _RTHP.PICTURE-ASK ( p -- a ) 4664 + ; \ UPICSN-ASK-SIZE bytes
+: _RTHP.MAX-PICTURES ( p -- a ) 4648 + ;
+: _RTHP.PICTURES-A ( p -- a ) 4656 + ;
+: _RTHP.PICTURES-U ( p -- a ) 4664 + ;
+: _RTHP.PICTURE-COUNT ( p -- a ) 4672 + ;
+: _RTHP.PICTURE-ASK ( p -- a ) 4680 + ; \ UPICSN-ASK-SIZE bytes
 \ The pictures the terminal holds for the owner: a table from the memory
 \ source with an entry for each resource the owner holds room for, and the
 \ next resource ID, above every one the owner generation has used.
-: _RTHP.RESOURCES-A ( p -- a ) 4736 + ;
-: _RTHP.RESOURCES-U ( p -- a ) 4744 + ;
-: _RTHP.NEXT-RESOURCE ( p -- a ) 4752 + ;
+: _RTHP.RESOURCES-A ( p -- a ) 4752 + ;
+: _RTHP.RESOURCES-U ( p -- a ) 4760 + ;
+: _RTHP.NEXT-RESOURCE ( p -- a ) 4768 + ;
 \ The one job the picture lane runs, as RTE-JOB-, the table entry it
 \ uploads or drops, and the block an upload reads each chunk into: from the
 \ memory source at its first chunk, the size of its largest, until it ends.
-: _RTHP.LANE-JOB ( p -- a ) 4760 + ;
-: _RTHP.LANE-ENTRY ( p -- a ) 4768 + ;
-: _RTHP.CHUNK-A ( p -- a ) 4776 + ;
-: _RTHP.CHUNK-U ( p -- a ) 4784 + ;
+: _RTHP.LANE-JOB ( p -- a ) 4776 + ;
+: _RTHP.LANE-ENTRY ( p -- a ) 4784 + ;
+: _RTHP.CHUNK-A ( p -- a ) 4792 + ;
+: _RTHP.CHUNK-U ( p -- a ) 4800 + ;
 \ Counts every change in what a frame can show of its pictures: a pixel
 \ size answered, or a picture newly held.  A frame built before is stale.
-: _RTHP.PICTURE-EPOCH ( p -- a ) 4792 + ;
+: _RTHP.PICTURE-EPOCH ( p -- a ) 4808 + ;
 \ The draw in which the lane last failed; it starts nothing more in it.
-: _RTHP.LANE-HOLD-DRAW ( p -- a ) 4800 + ;
+: _RTHP.LANE-HOLD-DRAW ( p -- a ) 4816 + ;
 \ Room for pictures.  LANE-REFUSED says why the terminal gave the lane no
 \ more room, as RTHP-WHY-, and is zero until it does.  The lane then asks
 \ for none until a build describes no picture, and each copy keeps within
 \ LANE-BUDGET bytes, the room the owner held and no picture used then;
 \ zero while no budget applies.  A picture that goes sets LANE-SHRINK
 \ until the room it held is given back.
-: _RTHP.LANE-REFUSED ( p -- a ) 4808 + ;
-: _RTHP.LANE-BUDGET ( p -- a ) 4816 + ;
-: _RTHP.LANE-SHRINK ( p -- a ) 4824 + ;
+: _RTHP.LANE-REFUSED ( p -- a ) 4824 + ;
+: _RTHP.LANE-BUDGET ( p -- a ) 4832 + ;
+: _RTHP.LANE-SHRINK ( p -- a ) 4840 + ;
 \ The lane's own request for room while the terminal decides: 1 for more,
 \ 2 to give some back.
-: _RTHP.LANE-RESIZE ( p -- a ) 4832 + ;
+: _RTHP.LANE-RESIZE ( p -- a ) 4848 + ;
 \ Nonzero once the lane failed to send a picture a build wanted, until it
 \ starts sending one or a build describes no picture.  The rich side then
 \ takes no picture, so CELL shows each one.
-: _RTHP.LANE-FAILED ( p -- a ) 4840 + ;
+: _RTHP.LANE-FAILED ( p -- a ) 4856 + ;
 \ The draw whose planes the visible runs of the glyph banks were planned
 \ from, with the candidate's claims; zero while they hold no such plan.
 \ An extension planning the same draw may take runs from them.
-: _RTHP.GLYPH-DRAW ( p -- a ) 4848 + ;
+: _RTHP.GLYPH-DRAW ( p -- a ) 4864 + ;
 \ The rest of what that plan was made from: a copy of the claims, the menu
 \ claims among them, the first object ID, the run text limit and the
 \ surface; and what it holds, its runs and text bytes.  A later build of
 \ the same draw from all of these would write the same runs.
-: _RTHP.GLYPH-CLAIMS-A ( p -- a ) 4856 + ;
-: _RTHP.GLYPH-CLAIMS-U ( p -- a ) 4864 + ;
-: _RTHP.GLYPH-CLAIMS-USED ( p -- a ) 4872 + ;
-: _RTHP.GLYPH-MENUS ( p -- a ) 4880 + ;
-: _RTHP.GLYPH-FIRST ( p -- a ) 4888 + ;
-: _RTHP.GLYPH-LIMIT ( p -- a ) 4896 + ;
-: _RTHP.GLYPH-COLS ( p -- a ) 4904 + ;
-: _RTHP.GLYPH-ROWS ( p -- a ) 4912 + ;
-: _RTHP.GLYPH-RUNS ( p -- a ) 4920 + ;
-: _RTHP.GLYPH-TEXT ( p -- a ) 4928 + ;
+: _RTHP.GLYPH-CLAIMS-A ( p -- a ) 4872 + ;
+: _RTHP.GLYPH-CLAIMS-U ( p -- a ) 4880 + ;
+: _RTHP.GLYPH-CLAIMS-USED ( p -- a ) 4888 + ;
+: _RTHP.GLYPH-MENUS ( p -- a ) 4896 + ;
+: _RTHP.GLYPH-FIRST ( p -- a ) 4904 + ;
+: _RTHP.GLYPH-LIMIT ( p -- a ) 4912 + ;
+: _RTHP.GLYPH-COLS ( p -- a ) 4920 + ;
+: _RTHP.GLYPH-ROWS ( p -- a ) 4928 + ;
+: _RTHP.GLYPH-RUNS ( p -- a ) 4936 + ;
+: _RTHP.GLYPH-TEXT ( p -- a ) 4944 + ;
 \ Dialogs.  A document shows at most one; a dialog lowers to a DIALOG and
 \ a BUTTON for each of its buttons, after the fields.  MAX-DIALOGS bounds
 \ the descriptors and MAX-DIALOG-CONTROLS the controls the native bank can
 \ hold: every dialog model holds its header and each button its record.
-: _RTHP.MAX-DIALOG-NATIVE        ( p -- a ) 4936 + ;
-: _RTHP.MAX-DIALOGS              ( p -- a ) 4944 + ;
-: _RTHP.MAX-DIALOG-CONTROLS      ( p -- a ) 4952 + ;
-: _RTHP.DIALOG-DESCRIPTORS-A     ( p -- a ) 4960 + ;
-: _RTHP.DIALOG-DESCRIPTORS-U     ( p -- a ) 4968 + ;
-: _RTHP.DIALOG-DESCRIPTORS-USED  ( p -- a ) 4976 + ;
-: _RTHP.DIALOG-NATIVE-A          ( p -- a ) 4984 + ;
-: _RTHP.DIALOG-NATIVE-U          ( p -- a ) 4992 + ;
-: _RTHP.DIALOG-NATIVE-USED       ( p -- a ) 5000 + ;
-: _RTHP.DIALOG-COUNT             ( p -- a ) 5008 + ;
-: _RTHP.DIALOG-CONTROLS          ( p -- a ) 5016 + ;
-: _RTHP.DIALOG-BASE-CONTROLS     ( p -- a ) 5024 + ;
-: _RTHP.DIALOG-BASE-TEXT         ( p -- a ) 5032 + ;
-: _RTHP.DIALOG-BASE-CLAIMS       ( p -- a ) 5040 + ;
-: _RTHP.DIALOG-REFUSED           ( p -- a ) 5048 + ;
-: _RTHP.DIALOG-UTF8              ( p -- a ) 5056 + ;
+: _RTHP.MAX-DIALOG-NATIVE        ( p -- a ) 4952 + ;
+: _RTHP.MAX-DIALOGS              ( p -- a ) 4960 + ;
+: _RTHP.MAX-DIALOG-CONTROLS      ( p -- a ) 4968 + ;
+: _RTHP.DIALOG-DESCRIPTORS-A     ( p -- a ) 4976 + ;
+: _RTHP.DIALOG-DESCRIPTORS-U     ( p -- a ) 4984 + ;
+: _RTHP.DIALOG-DESCRIPTORS-USED  ( p -- a ) 4992 + ;
+: _RTHP.DIALOG-NATIVE-A          ( p -- a ) 5000 + ;
+: _RTHP.DIALOG-NATIVE-U          ( p -- a ) 5008 + ;
+: _RTHP.DIALOG-NATIVE-USED       ( p -- a ) 5016 + ;
+: _RTHP.DIALOG-COUNT             ( p -- a ) 5024 + ;
+: _RTHP.DIALOG-CONTROLS          ( p -- a ) 5032 + ;
+: _RTHP.DIALOG-BASE-CONTROLS     ( p -- a ) 5040 + ;
+: _RTHP.DIALOG-BASE-TEXT         ( p -- a ) 5048 + ;
+: _RTHP.DIALOG-BASE-CLAIMS       ( p -- a ) 5056 + ;
+: _RTHP.DIALOG-REFUSED           ( p -- a ) 5064 + ;
+: _RTHP.DIALOG-UTF8              ( p -- a ) 5072 + ;
 \ The seals of the pending and the acknowledged target banks, with every
 \ check on (check-mode.f): 0, or the seal _RTHP-BANK-SEAL took of the bank
 \ when its frame was sent.
-: _RTHP.PENDING-SEAL             ( p -- a ) 5064 + ;
-: _RTHP.ACTIVE-SEAL              ( p -- a ) 5072 + ;
+: _RTHP.PENDING-SEAL             ( p -- a ) 5080 + ;
+: _RTHP.ACTIVE-SEAL              ( p -- a ) 5088 + ;
 \ Whether the candidate was built for Desk's shell, which plans the runs of
 \ its own regions and admits its batch (RTHPX-PREPARE): such a candidate has
 \ no runs or admission of its own.  BASE-Z is the Z of the candidate's one
 \ region, above its instrument regions (_RTHP-BASE-LAYER!).
-: _RTHP.SHELL-BUILT              ( p -- a ) 5080 + ;
-: _RTHP.BASE-Z                   ( p -- a ) 5088 + ;
+: _RTHP.SHELL-BUILT              ( p -- a ) 5096 + ;
+: _RTHP.BASE-Z                   ( p -- a ) 5104 + ;
 \ The two extension blocks, beside the target banks: each 0 0, or a block
 \ and its bytes.  The extension builds its part of a frame in one, and the
 \ frame's bank names it (_RTHP-TB.XBLOCK); the next part goes into the
 \ other.  Each grows from the memory source to what a part needs and half
 \ again.
-: _RTHP.XBLOCK0-A                ( p -- a ) 5096 + ;
-: _RTHP.XBLOCK0-U                ( p -- a ) 5104 + ;
-: _RTHP.XBLOCK1-A                ( p -- a ) 5112 + ;
-: _RTHP.XBLOCK1-U                ( p -- a ) 5120 + ;
+: _RTHP.XBLOCK0-A                ( p -- a ) 5112 + ;
+: _RTHP.XBLOCK0-U                ( p -- a ) 5120 + ;
+: _RTHP.XBLOCK1-A                ( p -- a ) 5128 + ;
+: _RTHP.XBLOCK1-U                ( p -- a ) 5136 + ;
 \ The controls the extension adds after the applications' controls, which
 \ it counts once they are lowered (RTHPX-PLAN): the instruments, statics
 \ and runs are numbered after them, so each carries the identity the
 \ extension's batch sends.  0 without an extension.
-: _RTHP.SHELL-CONTROLS           ( p -- a ) 5128 + ;
+: _RTHP.SHELL-CONTROLS           ( p -- a ) 5144 + ;
 \ The extension's scratch block, beside the extension blocks: 0 0, or a
 \ block and its bytes.  The extension does there the work of building its
 \ part of a frame that the part does not keep; nothing kept lies in it.
 \ It grows from the memory source to what a build needs and half again.
-: _RTHP.XSCRATCH-A               ( p -- a ) 5136 + ;
-: _RTHP.XSCRATCH-U               ( p -- a ) 5144 + ;
+: _RTHP.XSCRATCH-A               ( p -- a ) 5152 + ;
+: _RTHP.XSCRATCH-U               ( p -- a ) 5160 + ;
 \ The root facts (uidl-root-facts.f) of the snapshots two candidates were
 \ built from, so that the bank on screen keeps the facts it was built from
 \ while the next candidate's are recorded in the other.  Blocks 1 and 2
@@ -410,11 +411,15 @@ VARIABLE _RTHP-OWNED-LIMIT
 \ snapshot generation they describe, or 0; and the optional parts the
 \ candidate carried once built (_RTHP-PRESENT-PARTS).  Each grows from the
 \ memory source to what a snapshot needs and half again.
-: _RTHP.ROOT-BLOCK               ( block p -- a ) SWAP 1- 40 * + 5152 + ;
+: _RTHP.ROOT-BLOCK               ( block p -- a ) SWAP 1- 40 * + 5168 + ;
 \ The controls on screen the sealed DELTA plan drops, whose places on
 \ screen follow the comparison's work in ORDER2 (_RTHP-DELTA-PLAN-DROPS@).
-: _RTHP.DELTA-PLAN-DROPS         ( p -- a ) 5232 + ;
-5240 CONSTANT RTHP-SIZE
+: _RTHP.DELTA-PLAN-DROPS         ( p -- a ) 5248 + ;
+: _RTHP.MAX-CHROME               ( p -- a ) 5256 + ;
+: _RTHP.CHROME-A                 ( p -- a ) 5264 + ;
+: _RTHP.CHROME-U                 ( p -- a ) 5272 + ;
+: _RTHP.CHROME-COUNT             ( p -- a ) 5280 + ;
+5288 CONSTANT RTHP-SIZE
 40 CONSTANT _RTHP-STATIC-CORR-SIZE
 80 CONSTANT _RTHP-SERIES-CORR-SIZE
 \ An omitted graph: the cells it paints, row col row1 col1, and the token
@@ -750,6 +755,7 @@ VARIABLE _RTHP-B-DIALOG-CONTROLS
 VARIABLE _RTHP-B-STATUS-NATIVE
 VARIABLE _RTHP-B-STATUS-STATICS
 VARIABLE _RTHP-B-PICTURES
+VARIABLE _RTHP-B-CHROME
 VARIABLE _RTHP-B-STATICS
 VARIABLE _RTHP-B-RECORDS
 VARIABLE _RTHP-B-DOCUMENTS
@@ -905,10 +911,12 @@ VARIABLE _RTHP-TBC-P
         _RTHP-B-INSTRUMENT-REGIONS !
     _RTHP-B-STATUS-NATIVE @ _RTHP-U32? 0= IF 0 EXIT THEN
     _RTHP-B-STATUS-NATIVE @ 7 AND IF 0 EXIT THEN
-    \ A static is a status field or a picture.
+    \ A static is a status field, a picture, or a chrome element.
     _RTHP-B-PICTURES @ _RTHP-U32? 0= IF 0 EXIT THEN
+    _RTHP-B-RECORDS @ _RTHP-B-CHROME !
     _RTHP-B-STATUS-NATIVE @ USF-HEADER-SIZE / DUP _RTHP-B-STATUS-STATICS !
-    _RTHP-B-PICTURES @ _RTHP-U32+? 0= IF DROP 0 EXIT THEN _RTHP-B-STATICS !
+    _RTHP-B-PICTURES @ _RTHP-U32+? 0= IF DROP 0 EXIT THEN
+    _RTHP-B-CHROME @ _RTHP-U32+? 0= IF DROP 0 EXIT THEN _RTHP-B-STATICS !
     _RTHP-B-FIELD-NATIVE @ _RTHP-U32? 0= IF 0 EXIT THEN
     _RTHP-B-FIELD-NATIVE @ 7 AND IF 0 EXIT THEN
     _RTHP-B-FIELD-NATIVE @ UFLD-HEADER-SIZE / DUP _RTHP-B-FIELDS !
@@ -979,6 +987,7 @@ VARIABLE _RTHP-TBC-P
     _RTHP-B-STATUS-STATICS @ USFSN-DESCRIPTOR-SIZE _RTHP-B-MUL-ADD
         0= IF 0 EXIT THEN
     _RTHP-B-PICTURES @ UPICSN-DESCRIPTOR-SIZE _RTHP-B-MUL-ADD 0= IF 0 EXIT THEN
+    _RTHP-B-CHROME @ UCHSN-DESCRIPTOR-SIZE _RTHP-B-MUL-ADD 0= IF 0 EXIT THEN
     _RTHP-B-STATICS @ RTE-STATIC-SIZE _RTHP-STATIC-CORR-SIZE +
         _RTHP-B-MUL-ADD 0= IF 0 EXIT THEN
     _RTHP-B-STATUS-NATIVE @ 2 _RTHP-B-MUL-ADD 0= IF 0 EXIT THEN
@@ -1041,7 +1050,7 @@ VARIABLE _RTHP-TBC-P
     0 _RTHP-B-COLS ! 0 _RTHP-B-ROWS !
     0 _RTHP-B-CELLS ! 0 _RTHP-B-TOTAL ! 0 _RTHP-B-TARGET-BYTES !
     0 _RTHP-B-STATUS-NATIVE ! 0 _RTHP-B-STATICS !
-    0 _RTHP-B-STATUS-STATICS ! 0 _RTHP-B-PICTURES !
+    0 _RTHP-B-STATUS-STATICS ! 0 _RTHP-B-PICTURES ! 0 _RTHP-B-CHROME !
     0 _RTHP-B-FIELD-NATIVE ! 0 _RTHP-B-FIELDS !
     0 _RTHP-B-DIALOG-NATIVE ! 0 _RTHP-B-DIALOGS !
     0 _RTHP-B-DIALOG-CONTROLS ! ;
@@ -1159,12 +1168,16 @@ VARIABLE _RTHP-L-BYTES
     DUP _RTHP.MAX-DGRAPH-DESCRIPTORS @ _RTHP-OMITTED-GRAPH-SIZE *
         DUP 2 PICK _RTHP.OMITTED-GRAPHS-U ! _RTHP-L-TAKE OVER _RTHP.OMITTED-GRAPHS-A !
     DUP _RTHP.MAX-STATICS @ OVER _RTHP.MAX-PICTURES @ -
+        OVER _RTHP.MAX-CHROME @ -
         USFSN-DESCRIPTOR-SIZE *
         DUP 2 PICK _RTHP.STATUS-DESCRIPTORS-U ! _RTHP-L-TAKE
         OVER _RTHP.STATUS-DESCRIPTORS-A !
     DUP _RTHP.MAX-PICTURES @ UPICSN-DESCRIPTOR-SIZE *
         DUP 2 PICK _RTHP.PICTURES-U ! _RTHP-L-TAKE
         OVER _RTHP.PICTURES-A !
+    DUP _RTHP.MAX-CHROME @ UCHSN-DESCRIPTOR-SIZE *
+        DUP 2 PICK _RTHP.CHROME-U ! _RTHP-L-TAKE
+        OVER _RTHP.CHROME-A !
     DUP _RTHP.MAX-STATUS-NATIVE @
         DUP 2 PICK _RTHP.STATUS-NATIVE-U ! _RTHP-L-TAKE
         OVER _RTHP.STATUS-NATIVE-A !
@@ -1347,10 +1360,12 @@ VARIABLE _RTHP-V-P
     DUP _RTHP.MAX-STATUS-NATIVE @ _RTHP-U32? 0= IF DROP 0 EXIT THEN
     DUP _RTHP.MAX-STATUS-NATIVE @ 7 AND IF DROP 0 EXIT THEN
     DUP _RTHP.MAX-PICTURES @ _RTHP-U32? 0= IF DROP 0 EXIT THEN
+    DUP _RTHP.MAX-CHROME @ OVER _RTHP.MAX-RECORDS @ <> IF DROP 0 EXIT THEN
     DUP _RTHP.MAX-STATUS-NATIVE @ USF-HEADER-SIZE /
-        OVER _RTHP.MAX-PICTURES @ +
+        OVER _RTHP.MAX-PICTURES @ + OVER _RTHP.MAX-CHROME @ +
         OVER _RTHP.MAX-STATICS @ <> IF DROP 0 EXIT THEN
     DUP _RTHP.PICTURE-COUNT @ OVER _RTHP.MAX-PICTURES @ U> IF DROP 0 EXIT THEN
+    DUP _RTHP.CHROME-COUNT @ OVER _RTHP.MAX-CHROME @ U> IF DROP 0 EXIT THEN
     \ The picture lane: one job of a known kind, a chunk block only while an
     \ upload runs, and a whole table or none.
     DUP _RTHP.LANE-JOB @ RTE-JOB-PIXELS U> IF DROP 0 EXIT THEN
@@ -3678,8 +3693,10 @@ VARIABLE _RTHP-TL-INTENT
         R@ _RTHP.MAX-DGRAPH-DESCRIPTORS @ _RTHP-UMIN
         R@ _RTHP.MAX-INSTRUMENT-REGIONS !
     _RTHP-I-PICTURES @ R@ _RTHP.MAX-PICTURES !
+    _RTHP-I-RECORDS @ R@ _RTHP.MAX-CHROME !
     _RTHP-I-STATUS-NATIVE @ DUP R@ _RTHP.MAX-STATUS-NATIVE !
-        USF-HEADER-SIZE / _RTHP-I-PICTURES @ + R@ _RTHP.MAX-STATICS !
+        USF-HEADER-SIZE / _RTHP-I-PICTURES @ + _RTHP-I-RECORDS @ +
+        R@ _RTHP.MAX-STATICS !
     _RTHP-I-FIELD-NATIVE @ DUP R@ _RTHP.MAX-FIELD-NATIVE !
         UFLD-HEADER-SIZE / R@ _RTHP.MAX-FIELDS !
     _RTHP-I-DIALOG-NATIVE @ DUP R@ _RTHP.MAX-DIALOG-NATIVE !
@@ -7039,6 +7056,121 @@ VARIABLE _RTHP-SI-COL-END
         THEN
     LOOP RTE-S-OK ;
 
+\ Structural chrome (scrollbars and dividers) follow the pictures as
+\ SCROLLBAR / DIVIDER statics.  Each accepted item owns its exact
+\ unclipped CELL rectangle; an item whose document is absent or whose
+\ rectangle another root claims stays CELL.
+VARIABLE _RTHP-SC-DESC
+VARIABLE _RTHP-SC-ROW
+VARIABLE _RTHP-SC-COL
+VARIABLE _RTHP-SC-H
+VARIABLE _RTHP-SC-W
+VARIABLE _RTHP-SC-ROW-END
+VARIABLE _RTHP-SC-COL-END
+VARIABLE _RTHP-SC-KIND
+
+: _RTHP-SC-DOCUMENT?  ( -- flag )
+    _RTHP-SS-P @ _RTHP.DOCUMENT-COUNT @ 0 ?DO
+        I _RTHP-SS-P @ _RTHP-DOCUMENT-AT RUHA-DOCUMENT-TOKEN@
+        _RTHP-SC-DESC @ UCHSN-DOCUMENT@ = IF -1 UNLOOP EXIT THEN
+    LOOP 0 ;
+
+: _RTHP-SC-KIND?  ( -- flag )
+    _RTHP-SC-DESC @ UCHSN-KIND@
+    DUP UCHSN-K-SCROLLBAR = IF DROP RTE-STATIC-SCROLLBAR _RTHP-SC-KIND ! -1 EXIT THEN
+    UCHSN-K-DIVIDER = IF RTE-STATIC-DIVIDER _RTHP-SC-KIND ! -1 EXIT THEN
+    0 ;
+
+: _RTHP-SC-CLAIM-MEETS?  ( i -- flag )
+    _RTHP-SS-P @ _RTHP.CLAIMS-A @ SWAP RUCL-CLAIM-SIZE * + _RTHP-SS-CLAIM !
+    _RTHP-SC-ROW @ _RTHP-SS-CLAIM @ RUCL-CLAIM-ROW1@ <
+    _RTHP-SC-ROW-END @ _RTHP-SS-CLAIM @ RUCL-CLAIM-ROW0@ > AND
+    _RTHP-SC-COL @ _RTHP-SS-CLAIM @ RUCL-CLAIM-COL1@ < AND
+    _RTHP-SC-COL-END @ _RTHP-SS-CLAIM @ RUCL-CLAIM-COL0@ > AND ;
+
+: _RTHP-SC-GEOMETRY?  ( -- flag )
+    _RTHP-SC-DESC @ UCHSN-HEIGHT@ DUP _RTHP-SC-H ! 0> 0= IF 0 EXIT THEN
+    _RTHP-SC-DESC @ UCHSN-WIDTH@ DUP _RTHP-SC-W ! 0> 0= IF 0 EXIT THEN
+    _RTHP-SC-DESC @ UCHSN-ROW@ DUP _RTHP-SC-ROW ! 0< IF 0 EXIT THEN
+    _RTHP-SC-DESC @ UCHSN-COLUMN@ DUP _RTHP-SC-COL ! 0< IF 0 EXIT THEN
+    _RTHP-SC-ROW @ _RTHP-SC-H @ _RTHP-U32+? 0= IF DROP 0 EXIT THEN
+    DUP _RTHP-SC-ROW-END ! _RTHP-SS-P @ _RTHP.ROWS @ > IF 0 EXIT THEN
+    _RTHP-SC-COL @ _RTHP-SC-W @ _RTHP-U32+? 0= IF DROP 0 EXIT THEN
+    DUP _RTHP-SC-COL-END ! _RTHP-SS-P @ _RTHP.COLS @ > IF 0 EXIT THEN
+    _RTHP-SC-DESC @ UCHSN-Z@ DUP 0< SWAP 255 > OR IF 0 EXIT THEN
+    _RTHP-SS-P @ _RTHP.CLAIMS-USED @ RUCL-CLAIM-SIZE / 0 ?DO
+        I _RTHP-SC-CLAIM-MEETS? IF
+            _RTHP-SS-CLAIM @ _RTHP-SC-DESC @ UCHSN-DOCUMENT@
+                _RTHP-SC-DESC @ UCHSN-Z@ _RTHP-OVERLAY-ABOVE?
+            _RTHP-SS-CLAIM @ _RTHP-SC-DESC @ UCHSN-DOCUMENT@
+                _RTHP-SS-P @ _RTHP-OTHER-LAYER? OR 0=
+                IF 0 UNLOOP EXIT THEN
+        THEN
+    LOOP -1 ;
+
+: _RTHP-SC-WRITE  ( -- rte-status )
+    _RTHP-SS-P @ _RTHP.STATIC-COUNT @ DUP _RTHP-SS-INDEX !
+        _RTHP-SS-P @ _RTHP.MAX-STATICS @ U< 0= IF RTE-S-INVALID EXIT THEN
+    _RTHP-SS-P @ _RTHP.CLAIMS-USED @ RUCL-CLAIM-SIZE _RTHP-U32+?
+        0= IF DROP RTE-S-INVALID EXIT THEN
+    DUP _RTHP-SS-NEXT ! _RTHP-SS-P @ _RTHP.CLAIMS-U @ U> IF
+        RTE-S-INVALID EXIT
+    THEN
+    _RTHP-SS-P @ _RTHP-STATIC-GLYPH-FIRST? 0= IF RTE-S-INVALID EXIT THEN
+    _RTHP-SS-P @ _RTHP.STATICS-A @
+        _RTHP-SS-INDEX @ RTE-STATIC-SIZE * + DUP _RTHP-SS-ITEM !
+        RTE-STATIC-SIZE 0 FILL
+    _RTHP-SS-P @ _RTHP.OWNER @ _RTHP-SS-ITEM @ _RTE-STATIC.OWNER !
+    _RTHP-SS-P @ _RTHP.OWNER-GEN @ _RTHP-SS-ITEM @ _RTE-STATIC.GENERATION !
+    _RTHP-W-GLYPH-FIRST @ DUP _RTHP-SS-P @ _RTHP.STATIC-LAST !
+        _RTHP-SS-ITEM @ _RTE-STATIC.ID !
+    _RTHP-SC-KIND @ _RTHP-SS-ITEM @ _RTE-STATIC.KIND !
+    -1 _RTHP-SS-ITEM @ _RTE-STATIC.VISIBLE !
+    _RTHP-SC-DESC @ UCHSN-Z@ _RTHP-SS-ITEM @ _RTE-STATIC.Z !
+    _RTHP-SS-P @ _RTHP.REGION @ _RTHP-SS-ITEM @ _RTE-STATIC.REGION !
+    _RTHP-SC-ROW @ _RTHP-SS-ITEM @ _RTE-STATIC.ROW !
+    _RTHP-SC-COL @ _RTHP-SS-ITEM @ _RTE-STATIC.COL !
+    _RTHP-SC-H @ _RTHP-SS-ITEM @ _RTE-STATIC.HEIGHT !
+    _RTHP-SC-W @ _RTHP-SS-ITEM @ _RTE-STATIC.WIDTH !
+    _RTHP-SS-P @ _RTHP.ROWS @ _RTHP-SS-ITEM @ _RTE-STATIC.ROOT-HEIGHT !
+    _RTHP-SS-P @ _RTHP.COLS @ _RTHP-SS-ITEM @ _RTE-STATIC.ROOT-WIDTH !
+    _RTHP-SC-DESC @ UCHSN-FLAGS@ _RTHP-SS-ITEM @ _RTE-STATIC.CHROME-FLAGS !
+    _RTHP-SC-DESC @ UCHSN-TOTAL@ _RTHP-SS-ITEM @ _RTE-STATIC.SCROLL-TOTAL !
+    _RTHP-SC-DESC @ UCHSN-OFFSET@ _RTHP-SS-ITEM @ _RTE-STATIC.SCROLL-OFFSET !
+    _RTHP-SC-DESC @ UCHSN-VISIBLE@ _RTHP-SS-ITEM @ _RTE-STATIC.SCROLL-VISIBLE !
+    _RTHP-SS-P @ _RTHP.STATIC-CORR-A @
+        _RTHP-SS-INDEX @ _RTHP-STATIC-CORR-SIZE * + _RTHP-SS-CORR !
+    _RTHP-SC-DESC @ UCHSN-DOCUMENT@ _RTHP-SS-CORR @ !
+    _RTHP-SC-DESC @ UCHSN-SOURCE-INDEX@ _RTHP-SS-CORR @ 8 + !
+    0 _RTHP-SS-CORR @ 16 + !
+    _RTHP-SC-KIND @ _RTHP-SS-CORR @ 24 + !
+    0 _RTHP-SS-CORR @ 32 + !
+    _RTHP-SC-DESC @ UCHSN-DOCUMENT@
+    _RTHP-SS-P @ _RTHP.SOURCE-GEN @
+    UCHSN-SOURCE-UIDL
+    _RTHP-SC-DESC @ UCHSN-SOURCE-INDEX@
+    0
+    _RTHP-SC-DESC @ UCHSN-Z@
+    _RTHP-SC-ROW @ _RTHP-SC-COL @ _RTHP-SC-ROW-END @ _RTHP-SC-COL-END @
+    _RTHP-SS-P @ _RTHP.CLAIMS-A @ _RTHP-SS-P @ _RTHP.CLAIMS-USED @ +
+        RUCL-ADMITTED-RECTANGLE! RUCL-S-OK <> IF RTE-S-INVALID EXIT THEN
+    _RTHP-SS-NEXT @ _RTHP-SS-P @ _RTHP.CLAIMS-USED !
+    1 _RTHP-SS-P @ _RTHP.STATIC-COUNT +! RTE-S-OK ;
+
+: _RTHP-BUILD-CHROME  ( -- rte-status )
+    _RTHP-SS-P @ _RTHP.CHROME-COUNT @ 0 ?DO
+        _RTHP-SS-P @ _RTHP.CHROME-A @ I UCHSN-DESCRIPTOR-SIZE * +
+            _RTHP-SC-DESC !
+        _RTHP-SC-KIND? IF
+            _RTHP-SC-DOCUMENT? IF
+                _RTHP-SC-GEOMETRY? IF
+                    _RTHP-SC-WRITE DUP RTE-S-OK <> IF UNLOOP EXIT THEN
+                    DROP
+                THEN
+            THEN
+        THEN
+    LOOP RTE-S-OK ;
+
 \ The status-field slices of the document _RTHP-SS-DOC lie within the
 \ copied banks: its descriptors from _RTHP-SS-DA, its native entries from
 \ _RTHP-SS-NA.
@@ -7084,6 +7216,7 @@ VARIABLE _RTHP-SI-COL-END
         LOOP
     LOOP
     _RTHP-BUILD-IMAGES DUP RTE-S-OK <> IF EXIT THEN DROP
+    _RTHP-BUILD-CHROME DUP RTE-S-OK <> IF EXIT THEN DROP
     _RTHP-SS-WRAP
     _RTHP-SS-P @ _RTHP-STATIC-GLYPH-FIRST? 0= IF RTE-S-INVALID EXIT THEN
     RTE-S-OK ;
@@ -9006,6 +9139,28 @@ VARIABLE _RTHP-W-PICTURES-ARENA
         RTHP-PART-PICTURES RTHP-WHY-MEMORY _RTHP-W-P @ _RTHP-FALLBACK-NOTE
     THEN ;
 
+VARIABLE _RTHP-W-CHROME-NEED
+VARIABLE _RTHP-W-CHROME-STATUS
+VARIABLE _RTHP-W-CHROME-ARENA
+
+: _RTHP-W-CHROME  ( -- )
+    0 _RTHP-W-CHROME-NEED ! 0 _RTHP-W-P @ _RTHP.CHROME-COUNT !
+    RUHA-S-OK _RTHP-W-CHROME-STATUS !
+    _RTHP-W-P @ _RTHP.LIMITS RTE-LIMITS-FEATURES@ RTE-F-CHROME AND 0= IF EXIT THEN
+    _RTHP-W-P @ _RTHP.CHROME-A @ _RTHP-W-P @ _RTHP.CHROME-U @
+    _RTHP-W-DRAW @ _RTHP-W-P @ _RTHP.ADAPTER @
+        RUHA-CHROME@ DUP _RTHP-W-CHROME-STATUS !
+    DUP RUHA-S-OK = IF
+        DROP DUP _RTHP-W-CHROME-NEED ! _RTHP-W-P @ _RTHP.CHROME-COUNT ! EXIT
+    THEN
+    RUHA-S-CAPACITY = IF _RTHP-W-CHROME-NEED ! EXIT THEN
+    DROP ;
+
+: _RTHP-W-CHROME-AGAIN  ( -- )
+    _RTHP-W-P @ _RTHP.ARENA-A @ _RTHP-W-CHROME-ARENA @ =
+    _RTHP-W-CHROME-STATUS @ RUHA-S-CAPACITY <> AND IF EXIT THEN
+    _RTHP-W-CHROME ;
+
 \ ---------------------------------------------------------------------
 \  An arena that follows the content
 \ ---------------------------------------------------------------------
@@ -9043,6 +9198,7 @@ VARIABLE _RTHP-DIAG-ARENA-KEPT
     R@ _RTHP.MAX-DOCUMENTS @ _RTHP-I-DOCUMENTS !
     _RTHP-W-SNAP @ RUHA-SNAPSHOT-RECORDS@ NIP UMSN-RECORD-SIZE /
         _RTHP-W-SNAP @ RUHA-SNAPSHOT-DATA-GRAPHICS-COUNT@ _RTHP-UMAX
+        _RTHP-W-CHROME-NEED @ _RTHP-UMAX
         R@ _RTHP.MAX-RECORDS @ _RTHP-G-CONTENT _RTHP-I-RECORDS !
     _RTHP-W-SNAP @ RUHA-SNAPSHOT-TEXT@ NIP
         R@ _RTHP.MAX-TEXT @ _RTHP-G-CONTENT _RTHP-I-TEXT !
@@ -9501,7 +9657,9 @@ VARIABLE _RTHP-UB-WHY
     11 _RTHP-UB-WHY !
     _RTHP-UB-A @ _RTHP-TB.STATIC-COUNT @ 0 ?DO
         _RTHP-UB-A @ _RTHP-PACK-STATICS-A I RTE-STATIC-SIZE * +
-            _RTE-STATIC.KIND @ RTE-STATIC-STATUS-FIELD <> IF 0 UNLOOP EXIT THEN
+            _RTE-STATIC.KIND @ DUP RTE-STATIC-STATUS-FIELD <>
+            OVER RTE-STATIC-SCROLLBAR <> AND
+            SWAP RTE-STATIC-DIVIDER <> AND IF 0 UNLOOP EXIT THEN
     LOOP
     12 _RTHP-UB-WHY !
     _RTHP-UB-A @ _RTHP-TB.MENU-TEXT-USED @
@@ -9978,11 +10136,14 @@ VARIABLE _RTHP-UB-CLAIMS-END   \ where the candidate's claims end
 \ The place of the status field whose correlation names ROOT, or -1.
 : _RTHP-UB-ROOT-STATIC  ( root -- index|-1 )
     _RTHP-UB-P @ _RTHP.STATIC-COUNT @ 0 ?DO
-        _RTHP-UB-P @ _RTHP.STATIC-CORR-A @ I _RTHP-STATIC-CORR-SIZE * +
-        DUP @ 2 PICK URF.TOKEN @ =
-        OVER 8 + @ 3 PICK URF.INDEX @ = AND
-        OVER 16 + @ 3 PICK URF.GENERATION @ = AND
-        SWAP 24 + @ 2 PICK URF.KEY @ = AND IF DROP I UNLOOP EXIT THEN
+        _RTHP-UB-P @ _RTHP.STATICS-A @ I RTE-STATIC-SIZE * +
+            _RTE-STATIC.KIND @ RTE-STATIC-STATUS-FIELD = IF
+            _RTHP-UB-P @ _RTHP.STATIC-CORR-A @ I _RTHP-STATIC-CORR-SIZE * +
+            DUP @ 2 PICK URF.TOKEN @ =
+            OVER 8 + @ 3 PICK URF.INDEX @ = AND
+            OVER 16 + @ 3 PICK URF.GENERATION @ = AND
+            SWAP 24 + @ 2 PICK URF.KEY @ = AND IF DROP I UNLOOP EXIT THEN
+        THEN
     LOOP DROP -1 ;
 
 \ The status-field descriptor of _RTHP-SS-DOC that names ROOT, with its
@@ -10266,7 +10427,8 @@ VARIABLE _RTHP-UB-MEET         \ a claim tested against the menus' claims
     _RTHP-UB-P @ _RTHP.DIALOG-COUNT @ 0=
         _RTHP-UB-P @ _RTHP.DIALOG-DESCRIPTORS-USED @ 0<> AND IF 0 EXIT THEN
     _RTHP-UB-P @ _RTHP.STATIC-COUNT @ 0=
-        _RTHP-UB-P @ _RTHP.STATUS-DESCRIPTORS-USED @ 0<> AND IF 0 EXIT THEN
+        _RTHP-UB-P @ _RTHP.STATUS-DESCRIPTORS-USED @
+        _RTHP-UB-P @ _RTHP.CHROME-COUNT @ OR 0<> AND IF 0 EXIT THEN
     _RTHP-UB-P @ _RTHP.CLAIMS-USED @ RUCL-CLAIM-SIZE /
     _RTHP-UB-P @ _RTHP.FIELD-BASE-CLAIMS @ RUCL-CLAIM-SIZE / ?DO
         \ The instruments' claims lie between the dialogs' and the status
@@ -10560,6 +10722,84 @@ VARIABLE _RTHP-UB-DIALOGS-UTF8
         THEN
     LOOP -1 ;
 
+\ Check that the active bank's chrome suffix matches this draw's captured
+\ chrome descriptors in order, identity and geometry, updating each chrome
+\ static's mutable scroll/emphasis fields in place.  Any structural or
+\ occlusion change falls back to full lowering.
+VARIABLE _RTHP-UB-CH-STATUS
+VARIABLE _RTHP-UB-CH-SLOT
+VARIABLE _RTHP-UB-CH-OLD-N
+VARIABLE _RTHP-UB-CH-OLD-C
+
+: _RTHP-UB-CHROME-MATCH?  ( slot -- flag )
+    DUP RTE-STATIC-SIZE * _RTHP-UB-P @ _RTHP.STATICS-A @ + _RTHP-UB-ITEM !
+    _RTHP-STATIC-CORR-SIZE * _RTHP-UB-P @ _RTHP.STATIC-CORR-A @ + _RTHP-SS-CORR !
+    _RTHP-UB-ITEM @ _RTE-STATIC.KIND @ _RTHP-SC-KIND @ <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.VISIBLE @ -1 <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.Z @ _RTHP-SC-DESC @ UCHSN-Z@ <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.ROW @ _RTHP-SC-ROW @ <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.COL @ _RTHP-SC-COL @ <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.HEIGHT @ _RTHP-SC-H @ <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.WIDTH @ _RTHP-SC-W @ <> IF 0 EXIT THEN
+    _RTHP-UB-ITEM @ _RTE-STATIC.CHROME-FLAGS @ RTE-CHROME-HORIZONTAL AND
+        _RTHP-SC-DESC @ UCHSN-FLAGS@ RTE-CHROME-HORIZONTAL AND <> IF 0 EXIT THEN
+    _RTHP-SS-CORR @ @ _RTHP-SC-DESC @ UCHSN-DOCUMENT@ <> IF 0 EXIT THEN
+    _RTHP-SS-CORR @ 8 + @ _RTHP-SC-DESC @ UCHSN-SOURCE-INDEX@ <> IF 0 EXIT THEN
+    _RTHP-SS-CORR @ 16 + @ 0<> IF 0 EXIT THEN
+    _RTHP-SS-CORR @ 24 + @ _RTHP-SC-KIND @ <> IF 0 EXIT THEN
+    _RTHP-SS-CORR @ 32 + @ 0<> IF 0 EXIT THEN
+    _RTHP-SC-DESC @ UCHSN-FLAGS@ _RTHP-UB-ITEM @ _RTE-STATIC.CHROME-FLAGS !
+    _RTHP-SC-DESC @ UCHSN-TOTAL@ _RTHP-UB-ITEM @ _RTE-STATIC.SCROLL-TOTAL !
+    _RTHP-SC-DESC @ UCHSN-OFFSET@ _RTHP-UB-ITEM @ _RTE-STATIC.SCROLL-OFFSET !
+    _RTHP-SC-DESC @ UCHSN-VISIBLE@ _RTHP-UB-ITEM @ _RTE-STATIC.SCROLL-VISIBLE !
+    -1 ;
+
+: _RTHP-UB-CHROME?  ( -- flag )
+    _RTHP-UB-P @ _RTHP-SS-P !
+    _RTHP-UB-P @ _RTHP.STATIC-COUNT @ _RTHP-UB-CH-OLD-N !
+    _RTHP-UB-P @ _RTHP.CLAIMS-USED @ _RTHP-UB-CH-OLD-C !
+    0 _RTHP-UB-CH-STATUS !
+    BEGIN
+        _RTHP-UB-CH-STATUS @ _RTHP-UB-CH-OLD-N @ U< IF
+            _RTHP-UB-P @ _RTHP.STATICS-A @
+            _RTHP-UB-CH-STATUS @ RTE-STATIC-SIZE * +
+            _RTE-STATIC.KIND @ RTE-STATIC-STATUS-FIELD =
+        ELSE 0 THEN
+    WHILE
+        1 _RTHP-UB-CH-STATUS +!
+    REPEAT
+    _RTHP-UB-CH-OLD-N @ _RTHP-UB-CH-STATUS @ ?DO
+        _RTHP-UB-P @ _RTHP.STATICS-A @ I RTE-STATIC-SIZE * + _RTE-STATIC.KIND @
+        DUP RTE-STATIC-SCROLLBAR <> SWAP RTE-STATIC-DIVIDER <> AND IF
+            0 UNLOOP EXIT
+        THEN
+    LOOP
+    _RTHP-UB-P @ _RTHP.STATIC-BASE-CLAIMS @
+    _RTHP-UB-CH-STATUS @ RUCL-CLAIM-SIZE * +
+        DUP _RTHP-UB-CH-OLD-C @ U> IF DROP 0 EXIT THEN
+        _RTHP-UB-P @ _RTHP.CLAIMS-USED !
+    _RTHP-UB-CH-STATUS @ _RTHP-UB-CH-SLOT !
+    _RTHP-UB-P @ _RTHP.CHROME-COUNT @ 0 ?DO
+        _RTHP-UB-P @ _RTHP.CHROME-A @ I UCHSN-DESCRIPTOR-SIZE * +
+            _RTHP-SC-DESC !
+        _RTHP-SC-KIND? IF
+            _RTHP-SC-DOCUMENT? IF
+                _RTHP-SC-GEOMETRY? IF
+                    _RTHP-UB-CH-SLOT @ _RTHP-UB-CH-OLD-N @ U< 0= IF
+                        0 UNLOOP EXIT
+                    THEN
+                    _RTHP-UB-CH-SLOT @ _RTHP-UB-CHROME-MATCH? 0= IF
+                        0 UNLOOP EXIT
+                    THEN
+                    RUCL-CLAIM-SIZE _RTHP-UB-P @ _RTHP.CLAIMS-USED +!
+                    1 _RTHP-UB-CH-SLOT +!
+                THEN
+            THEN
+        THEN
+    LOOP
+    _RTHP-UB-CH-SLOT @ _RTHP-UB-CH-OLD-N @ =
+    _RTHP-UB-P @ _RTHP.CLAIMS-USED @ _RTHP-UB-CH-OLD-C @ = AND ;
+
 \ ( producer -- flag ) Take the candidate from the bank on screen and lower
 \ into it the roots that moved, or leave the frame to the full lowering.
 : _RTHP-UB-CANDIDATE?  ( producer -- flag )
@@ -10577,6 +10817,8 @@ VARIABLE _RTHP-UB-DIALOGS-UTF8
     _RTHP-UB-STATICS? 0= IF 0 EXIT THEN
     20 _RTHP-UB-WHY !
     _RTHP-UB-MOVED? 0= IF 0 EXIT THEN
+    23 _RTHP-UB-WHY !
+    _RTHP-UB-CHROME? 0= IF 0 EXIT THEN
     21 _RTHP-UB-WHY !
     _RTHP-W-WRAP-CONTROL-PLAN? 0= IF 0 EXIT THEN
     _RTHP-UB-P @ _RTHP-SS-P ! _RTHP-SS-WRAP
@@ -10745,8 +10987,11 @@ _RTHP-DIAG-UB-WHY 32 CELLS 0 FILL
     \ it first.
     _RTHP-W-PICTURES
     _RTHP-W-P @ _RTHP.ARENA-A @ _RTHP-W-PICTURES-ARENA !
+    _RTHP-W-CHROME
+    _RTHP-W-P @ _RTHP.ARENA-A @ _RTHP-W-CHROME-ARENA !
     _RTHP-GROW-ARENA DUP RTE-S-OK <> IF 0 EXIT THEN DROP
     _RTHP-W-PICTURES-AGAIN
+    _RTHP-W-CHROME-AGAIN
     _RTPROF-PH-SNAPSHOT-IMPORT _RTPROF-MARK
     _RTHP-W-SNAP @ _RTHP-W-P @ _RTHP-COPY-SNAPSHOT?
     _RTPROF-PH-OTHER _RTPROF-MARK
@@ -12101,6 +12346,8 @@ VARIABLE _RTHP-SX-LAST
 VARIABLE _RTHP-SX-CLAIM
 VARIABLE _RTHP-SX-U
 VARIABLE _RTHP-SX-IMAGES
+VARIABLE _RTHP-SX-SCROLLBARS
+VARIABLE _RTHP-SX-DIVIDERS
 VARIABLE _RTHP-SX-NEXT
 VARIABLE _RTHP-SX-CORR
 VARIABLE _RTHP-SX-ROW
@@ -12179,7 +12426,7 @@ VARIABLE _RTHP-SX-COL-END
     _RTHP-SX-P @ _RTHP.STATIC-TEXT-USED @
     _RTHP-SX-P @ _RTHP-ARENA-SPAN? 0= IF 0 EXIT THEN
     0 _RTHP-SX-TEXT ! 0 _RTHP-SX-ALIGNED ! 0 _RTHP-SX-MAX ! 0 _RTHP-SX-LAST !
-    0 _RTHP-SX-IMAGES !
+    0 _RTHP-SX-IMAGES ! 0 _RTHP-SX-SCROLLBARS ! 0 _RTHP-SX-DIVIDERS !
     _RTHP-SX-P @ _RTHP.STATIC-COUNT @ 0 ?DO
         _RTHP-SX-P @ _RTHP.STATICS-A @ I RTE-STATIC-SIZE * + _RTHP-SX-ITEM !
         _RTHP-SX-ITEM @ _RTE-STATIC.OWNER @ _RTHP-SX-P @ _RTHP.OWNER @ <>
@@ -12203,9 +12450,14 @@ VARIABLE _RTHP-SX-COL-END
             IF 0 UNLOOP EXIT THEN
         _RTHP-SX-ITEM @ RTE-STATIC-VALID? 0= IF 0 UNLOOP EXIT THEN
         _RTHP-SX-ITEM @ _RTE-STATIC.VISIBLE @ -1 <> IF 0 UNLOOP EXIT THEN
-        _RTHP-SX-ITEM @ _RTE-STATIC.KIND @ RTE-STATIC-IMAGE = IF
-            1 _RTHP-SX-IMAGES +!
-        THEN
+        _RTHP-SX-ITEM @ _RTE-STATIC.KIND @
+        DUP RTE-STATIC-IMAGE = IF
+            DROP 1 _RTHP-SX-IMAGES +!
+        ELSE DUP RTE-STATIC-SCROLLBAR = IF
+            DROP 1 _RTHP-SX-SCROLLBARS +!
+        ELSE RTE-STATIC-DIVIDER = IF
+            1 _RTHP-SX-DIVIDERS +!
+        THEN THEN THEN
         \ The part shown lies on the surface; the rest may reach off it.
         _RTHP-SX-SHOWN
         _RTHP-SX-ROW @ 0< _RTHP-SX-COL @ 0< OR IF 0 UNLOOP EXIT THEN
@@ -12234,7 +12486,11 @@ VARIABLE _RTHP-SX-COL-END
         _RTHP-SX-P @ _RTHP.ADMISSION _RTE-HA.STATIC-OPS @
             _RTHP-SX-P @ _RTHP.STATIC-COUNT @ <> OR
         _RTHP-SX-P @ _RTHP.ADMISSION _RTE-HA.STATIC-IMAGES @
-            _RTHP-SX-IMAGES @ <> OR IF 0 EXIT THEN
+            _RTHP-SX-IMAGES @ <> OR
+        _RTHP-SX-P @ _RTHP.ADMISSION _RTE-HA.STATIC-SCROLLBARS @
+            _RTHP-SX-SCROLLBARS @ <> OR
+        _RTHP-SX-P @ _RTHP.ADMISSION _RTE-HA.STATIC-DIVIDERS @
+            _RTHP-SX-DIVIDERS @ <> OR IF 0 EXIT THEN
         \ The neutral copy holds each status field's record and text; the
         \ provider counts what a picture takes.
         _RTHP-SX-P @ _RTHP.STATIC-COUNT @ _RTHP-SX-IMAGES @ - RTE-STATIC-SIZE *
@@ -13208,8 +13464,17 @@ VARIABLE _RTHP-SR-NORMALIZED
         _RTHP-SR-OLD @ _RTHP-SR-NEW @ 16 _RTHP-IR-EQUAL? 0= IF 0 UNLOOP EXIT THEN
         _RTHP-SR-OLD @ 24 + _RTHP-SR-NEW @ 24 + 24 _RTHP-IR-EQUAL? 0=
             IF 0 UNLOOP EXIT THEN
-        _RTHP-SR-OLD @ 56 + _RTHP-SR-NEW @ 56 + 0 _RTE-STATIC.SEVERITY 56 -
-            _RTHP-IR-EQUAL? 0= IF 0 UNLOOP EXIT THEN
+        _RTHP-SR-OLD @ _RTE-STATIC.KIND @
+        DUP RTE-STATIC-SCROLLBAR = SWAP RTE-STATIC-DIVIDER = OR IF
+            _RTHP-SR-OLD @ 56 + _RTHP-SR-NEW @ 56 + 0 _RTE-STATIC.CHROME-FLAGS 56 -
+                _RTHP-IR-EQUAL? 0= IF 0 UNLOOP EXIT THEN
+            _RTHP-SR-OLD @ _RTE-STATIC.CHROME-FLAGS @ RTE-CHROME-HORIZONTAL AND
+            _RTHP-SR-NEW @ _RTE-STATIC.CHROME-FLAGS @ RTE-CHROME-HORIZONTAL AND
+                <> IF 0 UNLOOP EXIT THEN
+        ELSE
+            _RTHP-SR-OLD @ 56 + _RTHP-SR-NEW @ 56 + 0 _RTE-STATIC.SEVERITY 56 -
+                _RTHP-IR-EQUAL? 0= IF 0 UNLOOP EXIT THEN
+        THEN
         \ A picture shown through another clip has moved, as one moved has.
         _RTHP-SR-OLD @ _RTE-STATIC.CLIP-X _RTHP-SR-NEW @ _RTE-STATIC.CLIP-X
             RTE-STATIC-SIZE 0 _RTE-STATIC.CLIP-X - _RTHP-IR-EQUAL? 0= IF
@@ -15437,7 +15702,8 @@ VARIABLE _RTHP-DS-NEW
 : _RTHP-D-STATIC-CHANGED?  ( index -- flag )
     DUP _RTHP-D-ACTIVE @ _RTHP-PACK-STATICS-A SWAP RTE-STATIC-SIZE * + _RTHP-DS-OLD !
     _RTHP-D-PENDING @ _RTHP-PACK-STATICS-A SWAP RTE-STATIC-SIZE * + _RTHP-DS-NEW !
-    _RTHP-DS-OLD @ _RTE-STATIC.SEVERITY @ _RTHP-DS-NEW @ _RTE-STATIC.SEVERITY @ <>
+    _RTHP-DS-OLD @ _RTE-STATIC.CHROME-FLAGS @ _RTHP-DS-NEW @ _RTE-STATIC.CHROME-FLAGS @ <>
+    _RTHP-DS-OLD @ _RTE-STATIC.SEVERITY @ _RTHP-DS-NEW @ _RTE-STATIC.SEVERITY @ <> OR
     _RTHP-DS-OLD @ _RTE-STATIC.EMPHASIZED @ _RTHP-DS-NEW @ _RTE-STATIC.EMPHASIZED @ <>
     OR _RTHP-DS-OLD @ _RTE-STATIC.RESOURCE @ _RTHP-DS-NEW @ _RTE-STATIC.RESOURCE @ <>
     OR IF -1 EXIT THEN
@@ -17120,10 +17386,11 @@ VARIABLE _RTHP-U-SPAN-U
 \ picture changed, takes the full build.
 : _RTHP-U-PICTURES-QUIET?  ( -- flag )
     _RTHP-U-P @ _RTHP.PICTURE-COUNT @ IF 0 EXIT THEN
+    _RTHP-U-P @ _RTHP.CHROME-COUNT @ IF 0 EXIT THEN
     _RTHP-U-P @ _RTHP-PICTURES-CURRENT? 0= IF 0 EXIT THEN
     _RTHP-U-ACTIVE @ _RTHP-TB.STATIC-COUNT @ 0 ?DO
         _RTHP-U-ACTIVE @ _RTHP-PACK-STATICS-A I RTE-STATIC-SIZE * +
-            _RTE-STATIC.KIND @ RTE-STATIC-IMAGE = IF 0 UNLOOP EXIT THEN
+            _RTE-STATIC.KIND @ RTE-STATIC-STATUS-FIELD <> IF 0 UNLOOP EXIT THEN
     LOOP -1 ;
 
 : _RTHP-UNCHANGED-CANDIDATE?  ( producer -- flag )

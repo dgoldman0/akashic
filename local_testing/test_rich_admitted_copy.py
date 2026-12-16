@@ -102,18 +102,18 @@ class Admitted(Families):
 
     def admit(self, batch, out):
         (status,), steps = self.run("RTE-FAMILY-BATCH-PREFLIGHT", batch, out, self.shell)
-        return status, self.read(out, 600), steps
+        return status, self.read(out, 616), steps
 
     def hybrid(self, **kwargs):
         plan, items, refs, text, count, _ = self.runs(**kwargs)
         hybrid = self.allocate(struct.pack("<21Q", 1, 2, 3, 0, plan, refs, 16 * count,
                                            text, self._text_bytes(refs, count),
                                            *([0] * 12)))
-        return hybrid, self.allocate(bytes(504))
+        return hybrid, self.allocate(bytes(520))
 
     def admit_hybrid(self, hybrid, out):
         (status,), steps = self.run("RTE-HYBRID-PREFLIGHT", hybrid, out, self.facade)
-        return status, self.read(out, 504), steps
+        return status, self.read(out, 520), steps
 
 
 @pytest.fixture(params=("python", "native"))

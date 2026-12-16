@@ -9296,7 +9296,7 @@ def test_guest_failure_diagnostics_capture_existing_service_records(
     }
     record_cells = {
         0x2000: list(range(28)),
-        0x3000: list(range(655)),
+        0x3000: list(range(661)),
         0x6000: list(range(62)),
         0x8000: list(range(133)),
     }
@@ -9348,7 +9348,7 @@ def test_guest_failure_diagnostics_capture_existing_service_records(
         (0x2000, 28),
         (0x3000, 256),
         (0x3800, 256),
-        (0x4000, 143),
+        (0x4000, 149),
         (0x6000, 62),
     ]
     assert payload["records"]["publisher"]["fields"] == {
@@ -9380,36 +9380,36 @@ def test_guest_failure_diagnostics_capture_existing_service_records(
     assert producer["glyph_text_bytes"] == 54
     assert producer["control_count"] == 55
     assert producer["glyph_count"] == 56
-    assert producer["target_active_address"] == 306
-    assert producer["target_pending_address"] == 307
-    assert producer["next_region"] == 308
-    assert producer["next_object"] == 309
-    assert producer["active_draw"] == 310
-    assert producer["source_directory_bytes"] == 314
-    assert producer["document_count"] == 315
-    assert producer["row_damage_address"] == 316
-    assert producer["row_damage_bytes"] == 317
-    assert producer["glyph_id_map_address"] == 318
-    assert producer["glyph_id_map_bytes"] == 319
-    assert producer["source_content_epoch"] == 331
-    assert producer["collection_count"] == 344
-    assert producer["collection_items"] == 345
-    assert producer["collection_utf8"] == 346
-    assert producer["instrument_region_count"] == 423
-    assert producer["instrument_count"] == 424
-    assert producer["instrument_claim_count"] == 427
-    assert producer["base_claim_bytes"] == 428
+    assert producer["target_active_address"] == 308
+    assert producer["target_pending_address"] == 309
+    assert producer["next_region"] == 310
+    assert producer["next_object"] == 311
+    assert producer["active_draw"] == 312
+    assert producer["source_directory_bytes"] == 316
+    assert producer["document_count"] == 317
+    assert producer["row_damage_address"] == 318
+    assert producer["row_damage_bytes"] == 319
+    assert producer["glyph_id_map_address"] == 320
+    assert producer["glyph_id_map_bytes"] == 321
+    assert producer["source_content_epoch"] == 333
+    assert producer["collection_count"] == 346
+    assert producer["collection_items"] == 347
+    assert producer["collection_utf8"] == 348
+    assert producer["instrument_region_count"] == 425
+    assert producer["instrument_count"] == 426
+    assert producer["instrument_claim_count"] == 429
+    assert producer["base_claim_bytes"] == 430
     assert payload["records"]["engine"]["fields"]["last_status"] == 28
 
     assert max(count for _address, count in peek_calls) <= 256
-    assert len(payload["records"]["hybrid_producer"]["cells"]) == 655
+    assert len(payload["records"]["hybrid_producer"]["cells"]) == 661
     assert producer["collection_items"] != producer["collection_utf8"]
-    assert producer["field_count"] == 490
-    assert producer["series_count"] == 505
-    assert producer["series_slots"] == 507
-    assert producer["waveform_count"] == 512
-    assert producer["omitted_graphs_used"] == 517
-    assert producer["extension_address"] == 524
+    assert producer["field_count"] == 492
+    assert producer["series_count"] == 507
+    assert producer["series_slots"] == 509
+    assert producer["waveform_count"] == 514
+    assert producer["omitted_graphs_used"] == 519
+    assert producer["extension_address"] == 526
     session = payload["records"]["pt_session"]
     assert len(session["cells"]) * 8 == 1064
     assert session["fields"]["deadline"] == (1 << 63) + 1230
@@ -9509,7 +9509,7 @@ def test_timeout_state_pauses_reads_live_records_and_resumes(
     }
     record_cells = {
         0x2000: list(range(28)),
-        0x3000: list(range(655)),
+        0x3000: list(range(661)),
         0x6000: list(range(62)),
     }
     requested = set()
@@ -9572,7 +9572,7 @@ def test_timeout_state_pauses_reads_live_records_and_resumes(
         (0x2000, 28),
         (0x3000, 256),
         (0x3800, 256),
-        (0x4000, 143),
+        (0x4000, 149),
         (0x6000, 62),
     ]
     assert payload["timeout"] == "stage=0 offers-seen=0"
@@ -9591,28 +9591,28 @@ def test_timeout_state_pauses_reads_live_records_and_resumes(
     assert producer["glyph_text_bytes"] == 54
     assert producer["control_count"] == 55
     assert producer["glyph_count"] == 56
-    assert producer["target_active_address"] == 306
-    assert producer["target_pending_address"] == 307
-    assert producer["source_directory_bytes"] == 314
-    assert producer["active_draw"] == 310
-    assert producer["row_damage_address"] == 316
-    assert producer["row_damage_bytes"] == 317
-    assert producer["glyph_id_map_address"] == 318
-    assert producer["glyph_id_map_bytes"] == 319
-    assert producer["source_content_epoch"] == 331
-    assert producer["collection_count"] == 344
-    assert producer["instrument_region_count"] == 423
-    assert producer["instrument_count"] == 424
-    assert producer["base_claim_bytes"] == 428
+    assert producer["target_active_address"] == 308
+    assert producer["target_pending_address"] == 309
+    assert producer["source_directory_bytes"] == 316
+    assert producer["active_draw"] == 312
+    assert producer["row_damage_address"] == 318
+    assert producer["row_damage_bytes"] == 319
+    assert producer["glyph_id_map_address"] == 320
+    assert producer["glyph_id_map_bytes"] == 321
+    assert producer["source_content_epoch"] == 333
+    assert producer["collection_count"] == 346
+    assert producer["instrument_region_count"] == 425
+    assert producer["instrument_count"] == 426
+    assert producer["base_claim_bytes"] == 430
     assert payload["records"]["engine"]["fields"]["operation_count"] == 24
     assert payload["records"]["engine"]["fields"]["send_index"] == 27
     assert payload["resume_attempted"] is True
     assert "resume_error" not in payload
 
     assert payload["records"]["pt_session"] == {"address": 0, "unavailable": True}
-    assert len(payload["records"]["hybrid_producer"]["cells"]) == 655
-    assert producer["series_samples_used"] == 502
-    assert producer["series_chunks"] == 508
+    assert len(payload["records"]["hybrid_producer"]["cells"]) == 661
+    assert producer["series_samples_used"] == 504
+    assert producer["series_chunks"] == 510
 
 
 def test_timeout_state_message_preserves_timeout_and_resumes_after_failure(

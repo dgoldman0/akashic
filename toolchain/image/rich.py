@@ -471,6 +471,7 @@ DESKTOP_APT1_RICH_TERMINAL_BASE = RichTerminalProfile(
             | RetainedFeature.SERIES
             | RetainedFeature.VECTOR
             | RetainedFeature.RGBA_IMAGE
+            | RetainedFeature.CHROME
         ),
         max_owner_records=1,
         max_live_owners=1,

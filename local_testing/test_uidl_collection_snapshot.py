@@ -1257,6 +1257,7 @@ def _ruha_constructor_program() -> list[str]:
     source += _load_forth_lines(AK / "tui" / "uidl-menu-snapshot.f")
     source += _load_forth_lines(AK / "tui" / "uidl-status-field-snapshot.f")
     source += _load_forth_lines(AK / "tui" / "uidl-picture-snapshot.f")
+    source += _load_forth_lines(AK / "tui" / "uidl-chrome-snapshot.f")
     source += _load_forth_lines(AK / "tui" / "uidl-field-snapshot.f")
     source += _load_forth_lines(AK / "tui" / "uidl-dialog-snapshot.f")
     source += _load_forth_lines(AK / "tui" / "uidl-root-facts.f")

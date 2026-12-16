@@ -41,8 +41,8 @@ def test_hybrid_wrapper_and_checked_summary_have_exact_fixed_layouts() -> None:
     provider = PROVIDER.read_text(encoding="utf-8")
     assert _constant(engine, "RTE-HYBRID-PLAN-SIZE") == 168
     assert _constant(engine, "RTE-HYBRID-TEXT-REF-SIZE") == 16
-    assert _constant(engine, "RTE-HYBRID-ADMISSION-SIZE") == 504
-    assert _constant(provider, "RTAPT-HYBRID-ADMISSION-SIZE") == 504
+    assert _constant(engine, "RTE-HYBRID-ADMISSION-SIZE") == 520
+    assert _constant(provider, "RTAPT-HYBRID-ADMISSION-SIZE") == 520
 
     wrapper = {
         "ATTEMPT": 0,
@@ -94,7 +94,7 @@ def test_hybrid_wrapper_and_checked_summary_have_exact_fixed_layouts() -> None:
         "SERIES-SAMPLE-BYTES", "SERIES-CHUNKS", "SERIES-CHUNK-SAMPLES-MAX",
         "SERIES-CHUNK-BYTES-MAX", "WAVEFORM-COUNT", "STATIC-IMAGES",
         "DOCUMENT-CONTROLS", "PLOT-COUNT", "POLYLINE-COUNT", "PATH-POINTS",
-        "PATH-POINTS-MAX",
+        "PATH-POINTS-MAX", "STATIC-SCROLLBARS", "STATIC-DIVIDERS",
     )
     expected = {field: index * 8 for index, field in enumerate(fields)}
     assert {

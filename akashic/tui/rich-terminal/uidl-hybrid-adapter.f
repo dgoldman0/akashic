@@ -41,6 +41,7 @@ REQUIRE ../uidl-collection-snapshot.f
 REQUIRE ../uidl-data-graphics-snapshot.f
 REQUIRE ../uidl-status-field-snapshot.f
 REQUIRE ../uidl-picture-snapshot.f
+REQUIRE ../uidl-chrome-snapshot.f
 REQUIRE ../uidl-field-snapshot.f
 REQUIRE ../uidl-dialog-snapshot.f
 REQUIRE ../uidl-root-facts.f
@@ -4133,6 +4134,68 @@ VARIABLE _RUHA-P-ORIGINAL
 \   the completed draw.
 : RUHA-PICTURES@
     ['] _RUHA-PICTURES-IN-DRAW _SCR-WITH-DRAW-AUTHORITY ;
+
+\ =====================================================================
+\  Structural chrome (<scroll>, <split>, standalone <separator>)
+\ =====================================================================
+\
+\ Described afresh for each candidate in each visible document's UCTX,
+\ mirroring RUHA-PICTURES@ without altering the snapshot ABI.
+
+: _RUHA-C-RECORD-CHROME  ( record -- )
+    DUP _RUHA-P-RECORD ! _RUHA-P-DOCUMENT-CTX ?DUP 0= IF EXIT THEN
+    DUP ASHELL-CTX-SWITCH ASHELL-ACTIVE-CTX <> IF
+        RUHA-S-INVALID _RUHA-P-STATUS ! EXIT
+    THEN
+    _RUHA-P-STATUS @ RUHA-S-CAPACITY = IF 0 0 ELSE
+        _RUHA-P-A @ _RUHA-P-USED @ + _RUHA-P-U @ _RUHA-P-USED @ -
+    THEN
+    UCHSN-CAPTURE
+    DUP UCHSN-S-UNAVAILABLE = IF 2DROP EXIT THEN
+    DUP UCHSN-S-CAPACITY = IF
+        DROP _RUHA-P-COUNT +! RUHA-S-CAPACITY _RUHA-P-STATUS ! EXIT
+    THEN
+    UCHSN-S-OK <> IF DROP RUHA-S-INVALID _RUHA-P-STATUS ! EXIT THEN
+    DUP 0 ?DO
+        _RUHA-P-RECORD @ _RUHA-R.TOKEN @
+        _RUHA-P-A @ _RUHA-P-USED @ + I UCHSN-DESCRIPTOR-SIZE * +
+            UCHSN-DOCUMENT!
+    LOOP
+    DUP _RUHA-P-COUNT +! UCHSN-DESCRIPTOR-SIZE * _RUHA-P-USED +! ;
+
+: _RUHA-C-BODY  ( -- )
+    _RUHA-P-ADAPTER @ _RUHA-A.CAPACITY @ 0 ?DO
+        I _RUHA-P-ADAPTER @ _RUHA-RECORD-AT _RUHA-C-RECORD-CHROME
+        _RUHA-P-STATUS @ RUHA-S-INVALID = IF LEAVE THEN
+    LOOP ;
+
+: _RUHA-CHROME-IN-DRAW
+  ( a u requested-draw adapter actual-draw -- count status )
+    >R _RUHA-P-ADAPTER !
+    R> <> IF 2DROP 0 RUHA-S-STALE _RUHA-P-CLEAR EXIT THEN
+    _RUHA-P-U ! _RUHA-P-A !
+    _RUHA-P-ADAPTER @ RUHA-VALID? 0= IF 0 RUHA-S-INVALID _RUHA-P-CLEAR EXIT THEN
+    _RUHA-P-U @ IF
+        _RUHA-P-A @ _RUHA-P-U @ _RUHA-P-ADAPTER @ RUHA-SIZE MSPAN-OVERLAP? IF
+            0 RUHA-S-INVALID _RUHA-P-CLEAR EXIT
+        THEN
+    THEN
+    0 _RUHA-P-USED ! 0 _RUHA-P-COUNT ! RUHA-S-OK _RUHA-P-STATUS !
+    ASHELL-ACTIVE-CTX _RUHA-P-ORIGINAL !
+    ['] _RUHA-C-BODY CATCH IF RUHA-S-INVALID _RUHA-P-STATUS ! THEN
+    _RUHA-P-ORIGINAL @ ['] ASHELL-CTX-SWITCH CATCH IF
+        DROP RUHA-S-INVALID _RUHA-P-STATUS !
+    THEN
+    _RUHA-P-STATUS @ RUHA-S-OK <> IF _RUHA-P-A @ _RUHA-P-USED @ 0 FILL THEN
+    _RUHA-P-STATUS @ RUHA-S-INVALID = IF 0 ELSE _RUHA-P-COUNT @ THEN
+    _RUHA-P-STATUS @ _RUHA-P-CLEAR ;
+
+\ RUHA-CHROME@ ( descriptors-a descriptors-u draw-generation adapter -- count status )
+\   Describe every visible, unclipped structural chrome element of the
+\   attached documents for this completed draw into the caller's UCHSN
+\   descriptor bank, each descriptor stamped with its document token.
+: RUHA-CHROME@
+    ['] _RUHA-CHROME-IN-DRAW _SCR-WITH-DRAW-AUTHORITY ;
 
 \ RUHA-PICTURE-PULL ( descriptor offset dest-a dest-u adapter -- status )
 \   Copy DEST-U bytes from OFFSET of a described picture's file or copy
