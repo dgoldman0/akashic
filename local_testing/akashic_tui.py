@@ -13496,7 +13496,9 @@ DESKTOP_APT1_APPLET_PROFILES = tuple(
 # engine command builds and serves the configuration, and accept --attach
 # drives its journey on the socket the command names.  The harness builds
 # none of them, since the configuration's file is fantasy-engine's.
-COMMAND_JOURNEY_PROFILES = ("desktop-apt1-everyday", "desktop-apt1-publishing")
+COMMAND_JOURNEY_PROFILES = (
+    "desktop-apt1-everyday", "desktop-apt1-publishing", "desktop-apt1-study",
+)
 # The rich Desktop and Desk with one applet, the profiles the physical
 # journeys run, build the shipping form unless --linked asks for the linked
 # one (build_form): their modules as token forms on the system volume, and
@@ -13686,6 +13688,14 @@ PROFILES["desktop-apt1-publishing"] = replace(
     PROFILES["desktop-apt1"],
     ready_markers=("Selection", "Untitled", "LIBRARY"),
     stable_markers=("Selection", "UTF-8", "Details", "Tools", "LIBRARY", "Agent"),
+)
+
+# Study's journey (rich_terminal_study_journey.py) on the Study configuration
+# fantasy-engine ships, built for a journey and served by the command.
+PROFILES["desktop-apt1-study"] = replace(
+    PROFILES["desktop-apt1"],
+    ready_markers=("LIBRARY", "Selection", "Untitled", "Agent"),
+    stable_markers=("LIBRARY", "Selection", "UTF-8", "Agent"),
 )
 
 def practice_without_preset(rules: bytes, selector: str) -> bytes:
@@ -30116,6 +30126,10 @@ def accept_physical_desktop(
         from rich_terminal_publishing_journey import PublishingJourney
 
         journey = PublishingJourney(ready_markers, web_url=web_url)
+    elif profile_name == "desktop-apt1-study":
+        from rich_terminal_study_journey import StudyJourney
+
+        journey = StudyJourney(ready_markers)
     elif profile_name != "desktop-apt1":
         from rich_terminal_applet_journeys import applet_journey
 

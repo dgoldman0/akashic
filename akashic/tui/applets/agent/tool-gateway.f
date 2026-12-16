@@ -167,6 +167,22 @@ VARIABLE _ATGQ-E
 : _ATGQ-LABEL+  ( a u -- )
     _ATGQ-DU @ _ATGQ-N @ <> IF S" , " _ATGQ-DESC+ THEN _ATGQ-DESC+ ;
 
+: _ATGQ-RES-LEAD$  ( -- a u ) S"  Allowed resources: " ;
+VARIABLE _ATGQ-RES-N
+: _ATGQ-RES-BYTES  ( la lu ua uu -- )
+    _ATGQ-RES-N @ 0= IF _ATGQ-RES-LEAD$ NIP 1+ _ATGQ-DU +! ELSE 2 _ATGQ-DU +! THEN
+    1 _ATGQ-RES-N +!
+    NIP _ATGQ-DU +!
+    NIP DUP IF 3 + _ATGQ-DU +! ELSE DROP THEN ;
+: _ATGQ-RES+  ( la lu ua uu -- )
+    _ATGQ-RES-N @ 0= IF _ATGQ-RES-LEAD$ _ATGQ-DESC+ ELSE S" , " _ATGQ-DESC+ THEN
+    1 _ATGQ-RES-N +!
+    2SWAP DUP IF
+        _ATGQ-DESC+ S"  (" _ATGQ-DESC+ _ATGQ-DESC+ S" )" _ATGQ-DESC+
+    ELSE
+        2DROP _ATGQ-DESC+
+    THEN ;
+
 \ The description of capability _ATGQ-CAP under entry _ATGQ-ENTRY's
 \ scope, a heap string the caller frees, or 0 0.
 : _ATGQ-DESC-NEW  ( -- a u )
@@ -174,10 +190,17 @@ VARIABLE _ATGQ-E
         DUP CAP.TITLE-A @ SWAP CAP.TITLE-U @ THEN      ( a u )
     DUP _ATGQ-DU ! CFENTRY-WITHIN$ NIP 1+ _ATGQ-DU +!
     ['] _ATGQ-LABEL-BYTES _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE-LABELS
+    0 _ATGQ-RES-N !
+    ['] _ATGQ-RES-BYTES _ATGQ-CAP @ CAP.IN-SCHEMA @
+        _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE-UNFILLED-RESOURCES
     _ATGQ-DU @ ALLOCATE IF DROP 2DROP 0 0 EXIT THEN _ATGQ-DA ! 0 _ATGQ-DU !
     _ATGQ-DESC+ CFENTRY-WITHIN$ _ATGQ-DESC+ _ATGQ-DU @ _ATGQ-N !
     ['] _ATGQ-LABEL+ _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE-LABELS
     S" ." _ATGQ-DESC+
+    0 _ATGQ-RES-N !
+    ['] _ATGQ-RES+ _ATGQ-CAP @ CAP.IN-SCHEMA @
+        _ATGQ-ENTRY @ _ATGQ-RUN @ MRUN.FACET CFENTRY-SCOPE-UNFILLED-RESOURCES
+    _ATGQ-RES-N @ IF S" ." _ATGQ-DESC+ THEN
     _ATGQ-DA @ _ATGQ-DU @ ;
 
 \ Reduces catalog entry _ATGQ-E by the scope of _ATGQ-ENTRY, the gateway

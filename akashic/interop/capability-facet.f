@@ -793,6 +793,66 @@ VARIABLE _CFMA-ARGS
     DUP _CFS-T-N@ 1 <> IF DROP _CFF-NONE EXIT THEN
     _CFS-T-VALUES _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF _CFF-ONE ELSE _CFF-NONE THEN ;
 
+\ Formats resource VALUE's canonical URI ("akashic:resource:<64-hex>?revision=0")
+\ into _CFU-URI and returns ( a u ).
+CREATE _CFU-URI 96 ALLOT
+: _CFU-URI!  ( value -- a u )
+    _CFS-RID _CFM-HEX!
+    S" akashic:resource:" _CFU-URI SWAP MOVE
+    _CFM-HEX _CFU-URI 17 + 64 MOVE
+    S" ?revision=0" _CFU-URI 81 + SWAP MOVE
+    _CFU-URI 92 ;
+
+\ Each distinct bound resource of ENTRY's scope in FACET belonging to a
+\ term whose operand SCHEMA does not let the scope fill (for example a
+\ resource operand with two or more bound choices, which the model must
+\ name): XT ( label-a label-u uri-a uri-u -- ) takes its label and its
+\ canonical resource URI.
+VARIABLE _CFU-XT  ( holds: xt( label-a label-u uri-a uri-u -- ) )
+VARIABLE _CFU-SCHEMA
+VARIABLE _CFU-FIRST
+VARIABLE _CFU-N
+VARIABLE _CFU-V
+
+: _CFU-SEEN?  ( -- flag )
+    _CFU-FIRST @ _CFU-N @ 0 ?DO
+        DUP DUP _CFS-T-KEY$ _CFU-SCHEMA @ _CFM-FIELD _CFF-HOW _CFF-NONE = IF
+            DUP _CFS-T-VALUES OVER _CFS-T-N@ 0 ?DO
+                DUP _CFU-V @ = IF 2DROP 0 UNLOOP UNLOOP EXIT THEN
+                DUP _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
+                    DUP _CFS-RID _CFU-V @ _CFS-RID RID= IF
+                        2DROP -1 UNLOOP UNLOOP EXIT
+                    THEN
+                THEN
+                _CFS-V-NEXT
+            LOOP
+            DROP
+        THEN
+        _CFS-T-NEXT
+    LOOP
+    DROP 0 ;
+
+: CFENTRY-SCOPE-UNFILLED-RESOURCES  ( xt schema entry facet -- )
+    CFENTRY-SCOPE DUP 0= IF 2DROP 2DROP EXIT THEN
+    _CFU-N ! DUP _CFU-FIRST ! -ROT _CFU-SCHEMA ! _CFU-XT !
+    _CFU-N @ 0 ?DO
+        DUP DUP _CFS-T-KEY$ _CFU-SCHEMA @ _CFM-FIELD _CFF-HOW _CFF-NONE = IF
+            DUP _CFS-T-VALUES OVER _CFS-T-N@ 0 ?DO
+                DUP _CFS-V-KIND@ CFSCOPE-K-RESOURCE = IF
+                    DUP _CFU-V ! _CFU-SEEN? 0= IF
+                        _CFU-V @ _CFS-V-LABEL$
+                        _CFU-V @ _CFU-URI!
+                        _CFU-XT @ EXECUTE
+                    THEN
+                THEN
+                _CFS-V-NEXT
+            LOOP
+            DROP
+        THEN
+        _CFS-T-NEXT
+    LOOP
+    DROP ;
+
 VARIABLE _CFFS-A
 VARIABLE _CFFS-U
 VARIABLE _CFFS-SCHEMA

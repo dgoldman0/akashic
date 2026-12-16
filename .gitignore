@@ -65,6 +65,7 @@ local_testing/*
 !local_testing/rich_terminal_applet_journeys.py
 !local_testing/rich_terminal_everyday_journey.py
 !local_testing/rich_terminal_publishing_journey.py
+!local_testing/rich_terminal_study_journey.py
 !local_testing/test_rich_terminal_applet_journeys.py
 !local_testing/test_rich_blank_frame.py
 !local_testing/test_widget_text_widths.py

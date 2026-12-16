@@ -395,6 +395,28 @@ VARIABLE _SPL-U
     _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
     _SP-IDLE _SPP-C @ _SPC.STATE ! ;
 
+\ A prompt that begins "tool NAME": the reply gives the description the
+\ turn's gateway shows for NAME (ATOOLG-CAP-DESC), including any scope
+\ bindings and allowed resource URIs, or says the tool is not offered.
+: _SCRIPTED-TOOL-DESC  ( queue context -- ior )
+    _SPP-C ! _SPP-Q !
+    0 _SPL-A !
+    _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @ 5 /STRING STR-TRIM
+    _SPP-C @ _SCRIPTED-TOOL ?DUP IF
+        _SPP-C @ _SPC.GATEWAY @ ATOOLG-CAP-DESC
+        DUP 20 + ALLOCATE IF DROP 2DROP 1 EXIT THEN
+        _SPL-A ! 0 _SPL-U !
+        S"  Tool description: " _SPL+ _SPL+
+        AEV-TEXT-DELTA 0 0 _SPL-A @ _SPL-U @
+    ELSE
+        AEV-TEXT-DELTA 0 0 S"  Tool not offered."
+    THEN
+    _SPP-Q @ _SPP-C @ _SCRIPTED-EMIT
+    _SPL-A @ ?DUP IF FREE THEN
+    ?DUP IF EXIT THEN
+    _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
+    _SP-IDLE _SPP-C @ _SPC.STATE ! ;
+
 : _SCRIPTED-POLL  ( queue context -- ior )
     _SPP-C ! _SPP-Q !
     _SPP-C @ _SPC.STATE @ _SP-STREAMING <> IF 0 EXIT THEN
@@ -421,6 +443,10 @@ VARIABLE _SPL-U
             _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
             S" tools" STR-STARTSI? IF
                 _SPP-Q @ _SPP-C @ _SCRIPTED-TOOLS
+            ELSE
+            _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
+            S" tool " STR-STARTSI? IF
+                _SPP-Q @ _SPP-C @ _SCRIPTED-TOOL-DESC
             ELSE
             _SPP-C @ _SPC.PROMPT-A @ _SPP-C @ _SPC.PROMPT-U @
             S" linger" STR-STRI-CONTAINS IF
@@ -452,6 +478,7 @@ VARIABLE _SPL-U
             ELSE
                 _SPP-Q @ _SPP-C @ _SCRIPTED-FINISH-MESSAGE
                 _SP-IDLE _SPP-C @ _SPC.STATE !
+            THEN
             THEN
             THEN
             THEN

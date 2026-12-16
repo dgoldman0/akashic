@@ -136,6 +136,7 @@ COMMAND_JOURNEYS = {
     "desktop": "desktop-apt1",
     "everyday": "desktop-apt1-everyday",
     "publishing": "desktop-apt1-publishing",
+    "study": "desktop-apt1-study",
 }
 COMMAND_SHIPPED = "desktop"
 
@@ -338,11 +339,13 @@ def user_volume_expected(applet: str | None, tui) -> dict[str, bytes | None]:
     from rich_terminal_desktop_acceptance import DESKTOP_USER_VOLUME_FILES
     from rich_terminal_everyday_journey import EVERYDAY_USER_VOLUME_FILES
     from rich_terminal_publishing_journey import PUBLISHING_USER_VOLUME_FILES
+    from rich_terminal_study_journey import STUDY_USER_VOLUME_FILES
 
     files = (
         DESKTOP_USER_VOLUME_FILES if applet is None
         else EVERYDAY_USER_VOLUME_FILES if applet == "everyday"
         else PUBLISHING_USER_VOLUME_FILES if applet == "publishing"
+        else STUDY_USER_VOLUME_FILES if applet == "study"
         else USER_VOLUME_FILES.get(applet, {})
     )
     folder = tui.USER_VOLUME_DOCUMENTS[1]

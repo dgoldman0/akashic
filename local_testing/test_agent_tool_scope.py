@@ -84,11 +84,12 @@ CREATE SEEN 0 , 0 ,  VARIABLE SEEN-U
     DUP CBR.ARGS SEEN IVJSON-ENCODE-GROWN IF DROP DROP CBUS-S-FAILED EXIT THEN SEEN-U !
     S" done" ROT CBR.RESULT CV-STRING! IF CBUS-S-FAILED ELSE CBUS-S-OK THEN ;
 : SEEN.  ( -- ) ." seen " SEEN @ SEEN-U @ TYPE CR ;
-CREATE SC COMP-DESC ALLOT  CREATE SC-CAPS CAP-DESC 3 * ALLOT  VARIABLE SC-INST
+CREATE SC COMP-DESC ALLOT  CREATE SC-CAPS CAP-DESC 4 * ALLOT  VARIABLE SC-INST
 : SC-CAP  ( i -- cap ) CAP-DESC * SC-CAPS + ;
 : FIND$  ( -- a u ) S" test.scope.find" ;
 : READ$  ( -- a u ) S" test.scope.read" ;
 : NOTE$  ( -- a u ) S" test.scope.note" ;
+: PICK$  ( -- a u ) S" test.scope.pick" ;
 : SC-CAP!  ( id-a id-u desc-a desc-u schema i -- )
     SC-CAP DUP CAP-DESC-INIT >R R@ CAP.IN-SCHEMA ! R@ CAP.DESC-U ! R@ CAP.DESC-A !
     R@ CAP.ID-U ! R@ CAP.ID-A ! CAP-K-RESOURCE R@ CAP.KIND ! CAP-E-OBSERVE R@ CAP.EFFECTS !
@@ -97,10 +98,11 @@ CREATE SC COMP-DESC ALLOT  CREATE SC-CAPS CAP-DESC 3 * ALLOT  VARIABLE SC-INST
     FIND$ S" Find a file." S-RES 0 SC-CAP!
     READ$ S" Read a collection." S-MAP 1 SC-CAP!
     NOTE$ S" Note a line." S-STR 2 SC-CAP!
+    PICK$ S" Pick a collection." S-MAP 3 SC-CAP!
     SC COMP-DESC-INIT
     S" org.akashic.test.scope" SC COMP.ID-U ! SC COMP.ID-A !
     S" 1.0.0" SC COMP.VERSION-U ! SC COMP.VERSION-A !
-    0 SC-CAP SC COMP.CAPS-A ! 3 SC COMP.CAPS-N !
+    0 SC-CAP SC COMP.CAPS-A ! 4 SC COMP.CAPS-N !
     SC REGISTRY @ CREG-TYPE+ THROW
     SC CINST-NEW THROW DUP SC-INST ! REGISTRY @ CREG-INST+ THROW ;
 SC-COMPONENT
@@ -117,15 +119,20 @@ HD PHEAD-INIT HD PHEAD.ID 32 4 FILL HD PHEAD.CURRENT-ROOT 32 9 FILL
 \ revision 7 with a digest of bytes 171.
 CREATE R-RAW RREF-SIZE 7 + ALLOT  R-RAW 7 + -8 AND CONSTANT R
 CREATE LC-RAW QLOC-SIZE 7 + ALLOT  LC-RAW 7 + -8 AND CONSTANT LC
+CREATE R2-RAW RREF-SIZE 7 + ALLOT  R2-RAW 7 + -8 AND CONSTANT R2
+CREATE LC2-RAW QLOC-SIZE 7 + ALLOT  LC2-RAW 7 + -8 AND CONSTANT LC2
 CREATE DG 32 ALLOT  DG 32 171 FILL
 : CORPUS  ( -- )
     R RREF-INIT R RREF.ID 32 3 FILL
-    S" org.test.owner" R 7 DG QLOC-DK-SEMANTIC-STATE S" p" LC QLOC-EXACT! THROW ;
+    S" org.test.owner" R 7 DG QLOC-DK-SEMANTIC-STATE S" p" LC QLOC-EXACT! THROW
+    R2 RREF-INIT R2 RREF.ID 32 4 FILL
+    S" org.test.owner" R2 2 DG QLOC-DK-SEMANTIC-STATE S" p" LC2 QLOC-EXACT! THROW ;
 CORPUS
 \ The scopes, as the authority service writes them: find's value within
-\ work and site; read's collection the Corpus, with its state's keys.
+\ work and site; read's collection the Corpus, with its state's keys;
+\ pick's collection within Corpus and Summaries (two choices, unfilled).
 CREATE W-RAW CFSW-SIZE 7 + ALLOT  W-RAW 7 + -8 AND CONSTANT W
-VARIABLE AT0  VARIABLE U0  VARIABLE AT1  VARIABLE U1  VARIABLE FS
+VARIABLE AT0  VARIABLE U0  VARIABLE AT1  VARIABLE U1  VARIABLE AT2  VARIABLE U2  VARIABLE FS
 : SPANS  ( -- )
     W CFSW-INIT W CFSW-SPAN-BEGIN
     S" value" 0 0 0 0 W CFSW-TERM-BEGIN
@@ -133,23 +140,28 @@ VARIABLE AT0  VARIABLE U0  VARIABLE AT1  VARIABLE U1  VARIABLE FS
     W CFSW-SPAN-END U0 ! AT0 !
     W CFSW-SPAN-BEGIN
     K-COL K-REV K-DIG W CFSW-TERM-BEGIN  LC S" Corpus" W CFSW-RESOURCE+
-    W CFSW-SPAN-END U1 ! AT1 ! ;
+    W CFSW-SPAN-END U1 ! AT1 !
+    W CFSW-SPAN-BEGIN
+    K-COL K-REV K-DIG W CFSW-TERM-BEGIN
+    LC S" Corpus" W CFSW-RESOURCE+  LC2 S" Summaries" W CFSW-RESOURCE+
+    W CFSW-SPAN-END U2 ! AT2 ! ;
 SPANS
 : ENTRY+  ( op-a op-u -- )
     >R >R SC-INST @ CINST.ID @ SC-INST @ CINST.GENERATION @ CAP-E-OBSERVE
     CFENTRY-F-VISIBLE CFENTRY-F-INVOKE OR CFENTRY-F-AUTO-OBSERVE OR
     CFENTRY-F-DISCLOSE-RESULT OR 65536 R> R> FS @ CFACET-ADD THROW ;
 : SPAN!  ( at u index -- ) FS @ CFACET-NTH TUCK CFENTRY.SCOPE-U ! CFENTRY.SCOPE-AT ! ;
-\ The run's facet: three entries, find's and read's with their spans, and
-\ the scope area after them; its Context is each run's own.
+\ The run's facet: four entries, find's, read's, and pick's with their spans,
+\ and the scope area after them; its Context is each run's own.
 : FACET  ( -- )
-    3 W CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW FS !
-    3 W CFSW-BYTES NIP FS @ CFACET-SCOPED-INIT
+    4 W CFSW-BYTES NIP CFACET-SCOPED-BYTES ALLOCATE THROW FS !
+    4 W CFSW-BYTES NIP FS @ CFACET-SCOPED-INIT
     W CFSW-BYTES FS @ CFACET-SCOPE SWAP MOVE  W CFSW-FREE
     FS @ CFACET.ID 32 21 FILL  HD PHEAD.ID FS @ CFACET.PRACTICE-ID RID-COPY
     ROOT @ CTX.EPOCH @ FS @ CFACET.EPOCH !  1 FS @ CFACET.REVISION !
     1 FS @ CFACET.CONTEXT-ID !  1 FS @ CFACET.CONTEXT-GEN !
-    FIND$ ENTRY+ AT0 @ U0 @ 0 SPAN!  READ$ ENTRY+ AT1 @ U1 @ 1 SPAN!  NOTE$ ENTRY+ ;
+    FIND$ ENTRY+ AT0 @ U0 @ 0 SPAN!  READ$ ENTRY+ AT1 @ U1 @ 1 SPAN!
+    NOTE$ ENTRY+  PICK$ ENTRY+ AT2 @ U2 @ 3 SPAN! ;
 FACET
 \ A read-only Mandate for the Agent that may observe.
 : MANDATE  ( -- )
@@ -190,6 +202,7 @@ SUITE = NativeForth(
 
 PROVIDERS = ("anthropic", "openai")
 CORPUS = "akashic:resource:" + "03" * 32
+SUMMARIES = "akashic:resource:" + "04" * 32
 DIGEST = "ab" * 32
 
 
@@ -253,14 +266,14 @@ def hits(forth) -> int:
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_scoped_tools_are_offered_reduced_and_filled(forth, provider):
     use(forth, provider)
-    find, read, note = (wire(forth, index) for index in range(3))
+    find, read, note, pick = (wire(forth, index) for index in range(4))
     queue(forth, call(provider, read, {"query": "tides"}), reply(provider))
     assert send(forth, "HELLO$") == 0
     assert status(forth) == 0
     first, second = bodies(forth)
     offered = tools(provider, first)
-    # Only the facet's three: the double's own tool is outside the run.
-    assert sorted(offered) == sorted([find, read, note])
+    # Only the facet's four: the double's own tool is outside the run.
+    assert sorted(offered) == sorted([find, read, note, pick])
     description, schema = offered[read]
     assert description == "Read a collection. Within the Practice's bindings: Corpus."
     assert list(schema["properties"]) == ["query"] and schema["required"] == ["query"]
@@ -269,6 +282,14 @@ def test_scoped_tools_are_offered_reduced_and_filled(forth, provider):
     assert list(schema["properties"]) == ["value"]
     description, schema = offered[note]
     assert description == "Note a line." and list(schema["properties"]) == ["value"]
+    # A multi-resource unfilled scope names its allowed canonical resource URIs.
+    description, schema = offered[pick]
+    assert description == (
+        "Pick a collection. Within the Practice's bindings: Corpus, Summaries. "
+        f"Allowed resources: Corpus ({CORPUS}?revision=0), "
+        f"Summaries ({SUMMARIES}?revision=0)."
+    )
+    assert sorted(schema["properties"]) == ["collection", "query"]
     # The continuation offers the same reduced tools.
     assert tools(provider, second) == offered
     # The handler got the collection, its revision and its digest filled.

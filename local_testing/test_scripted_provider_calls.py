@@ -175,6 +175,21 @@ def test_a_turn_with_no_tools_is_told_it_offers_none(forth):
     ]
 
 
+def test_tool_description_reports_offered_and_absent_tools(forth):
+    rows = events(forth, ['S" tool daybook.agenda.markdown" P! GW TURN 8 POLLS'])
+    rest = started(rows, "tool daybook.agenda.markdown")
+    assert len(rest) == 3
+    assert rest[0][0] == TEXT and rest[0][2].startswith(" Tool description: ")
+    assert rest[1:] == [(MESSAGE_DONE, "", ""), (RUN_DONE, "", "")]
+    rows = events(forth, ['S" tool streams.post.send" P! GW TURN 8 POLLS'])
+    rest = started(rows, "tool streams.post.send")
+    assert rest == [
+        (TEXT, "", " Tool not offered."),
+        (MESSAGE_DONE, "", ""),
+        (RUN_DONE, "", ""),
+    ]
+
+
 def test_a_then_call_asks_for_the_next_tool_once_the_first_answers(forth):
     prompt = ("call daybook.agenda.markdown then call fexplorer.file.text "
               f'{{"resource":"{LOCATOR}"}}')

@@ -3451,6 +3451,7 @@ def test_the_driver_takes_the_configurations_form_through_the_command(tmp_path) 
         "desktop": "desktop-apt1",
         "everyday": "desktop-apt1-everyday",
         "publishing": "desktop-apt1-publishing",
+        "study": "desktop-apt1-study",
     }
     assert physical_desktop_acceptance.command_configuration("desktop") == "desktop-journey"
     everyday = parse([*command, "--configuration", "everyday", "--journey-build"])
@@ -3584,3 +3585,23 @@ def test_publishings_journey_runs_only_on_the_configuration_the_command_builds(t
     assert physical_desktop_acceptance.serving_web_url(log, "publishing-journey") == (
         "http://127.0.0.1:41234/"
     )
+
+
+def test_studys_journey_runs_only_on_the_configuration_the_command_builds() -> None:
+    """Study's journey drives the Study configuration fantasy-engine ships,
+    which only the command builds."""
+
+    from rich_terminal_study_journey import (
+        STUDY_READY_MARKERS, STUDY_USER_VOLUME_FILES, StudyJourney,
+    )
+
+    profile = akashic_tui.PROFILES["desktop-apt1-study"]
+    assert profile.ready_markers == STUDY_READY_MARKERS
+    assert akashic_tui.build_form("desktop-apt1-study") == (True, True, True)
+    with pytest.raises(SystemExit, match="fantasy-engine ships"):
+        akashic_tui.build_image("desktop-apt1-study")
+    journey = StudyJourney(profile.ready_markers)
+    assert journey.final_cell_markers and journey.final_stage == StudyJourney.VERIFY_SUMMARIES_DONE
+    assert StudyJourney.FEXP_PREVIEW < StudyJourney.STREAMS_TIMELINE < StudyJourney.SUMMARY_REVIEW
+    assert physical_desktop_acceptance.user_volume_expected(
+        physical_desktop_acceptance.command_journey_files("study"), akashic_tui) == STUDY_USER_VOLUME_FILES
