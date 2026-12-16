@@ -1668,6 +1668,5 @@ my-rgn RGN-FREE
 - [media.md](widgets/media.md) — Media widget (materialized from `<media>`)
 - [picture.md](widgets/picture.md) — Picture widget, the media widget's picture view
 - [tabs.md](widgets/tabs.md) — Tabs widget
-- [split.md](widgets/split.md) — Split pane widget
 - [status.md](widgets/status.md) — Status bar widget
 - [scroll.md](widgets/scroll.md) — Scroll viewport widget

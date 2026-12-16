@@ -1,9 +1,9 @@
 {
- "measured": "Akashic's library group, with GUARDED undefined, on MegaPad 639d5183b93682d48c655cc573b3c1b33fa0f83e",
- "definitions": 49758,
- "inferred": 48611,
+ "measured": "Akashic's library group, with GUARDED undefined, on MegaPad e38cec57ffc1ea0a752e75e110bed3eb7a806129",
+ "definitions": 50003,
+ "inferred": 48857,
  "counts": {
-  "not inferred": 1147,
+  "not inferred": 1146,
   "not inferred: CATCH of an input xt": 143,
   "not inferred: CATCH of an unknown xt": 18,
   "not inferred: EVALUATE of text": 2,
@@ -178,7 +178,6 @@
    "akashic/tui/applets/streams/rabbit-remote.f _SRRES-INIT": "",
    "akashic/tui/desk-apt1.f APT1-DESK-RUN": "ends in THROW: the path whose depth differs throws",
    "akashic/tui/desk-apt1.f _A1D-RUN-BODY": "ends in THROW: the path whose depth differs throws",
-   "akashic/tui/widgets/split.f SPL-RECOMPUTE": "",
    "akashic/utils/binimg.f IMG-PROVIDED": "",
    "akashic/utils/binimg.f _IMV-ENTRY-AT": "",
    "akashic/utils/fs/drivers/ext4/vfs-ext4-admission.f _EXT4-PROBE": "",
