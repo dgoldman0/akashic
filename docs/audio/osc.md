@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-osc — FP16 Oscillators for KDOS / Megapad-64
 
 Five waveform generators: sine, square, saw, triangle, and pulse.  Sine uses

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Shared deterministic support for the generic OAuth 2 HTTP POST owner.
 
 PROVIDED akashic-o2http-common

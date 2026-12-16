@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic sandbox architecture
 
 **Status:** on `main`, Desk hosts the shared sandbox capability, through which

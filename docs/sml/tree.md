@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-sml-tree — SOM Tree for KDOS / Megapad-64
 
 DOM-backed tree plus the Sequential Object Model (SOM) cursor,

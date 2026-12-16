@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic light.f (akashic/store/light.f).
 
 Phase 3b Step 2 — Light Client Protocol (SMT-backed).

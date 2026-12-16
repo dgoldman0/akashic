@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Outbound KDOS TLS Transport
 
 `akashic/net/transports/kdos-tls.f` is the outbound connector for Akashic's

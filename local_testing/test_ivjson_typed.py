@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The JSON value codec reads back the typed form it writes (json-value.f).
 
 IVJSON-TYPED-ENCODE labels every node of a value with its type, so a

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # `akashic-aes` — caller-owned AES in GCM and CBC
 
 `akashic/math/aes.f` is the generic boundary for Megapad's AES engine. It

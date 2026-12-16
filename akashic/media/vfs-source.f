@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  media/vfs-source.f — a media source for one file in a VFS
 \ =====================================================================

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """utils/record-table.f on the native executor.
 
 Reserving room doubles it and keeps the records, and room for several

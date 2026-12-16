@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Checked buffer writer
 
 `akashic/utils/buffer-writer.f` provides caller-owned, allocation-free bounded

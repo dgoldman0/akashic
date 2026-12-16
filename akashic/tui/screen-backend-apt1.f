@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  screen-backend-apt1.f — Optional APT-1 CELL-1 screen adapter
 \ =====================================================================

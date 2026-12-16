@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Generate Akashic's global TLS root set from NSS's certdata.txt.
 
 The input is akashic/net/web-roots/certdata.txt, the file NSS builds its
@@ -197,6 +199,10 @@ def pin_source(bundle: bytes, count: int, left_out: list[str]) -> str:
                                        digest[offset:offset + 8]))
     omitted = "".join(f"\\    {label}\n" for label in left_out)
     return (
+        # REUSE-IgnoreStart
+        "\\ SPDX-FileCopyrightText: 2026 Daniel Goldman\n"
+        "\\ SPDX-License-Identifier: Apache-2.0\n"
+        # REUSE-IgnoreEnd
         "\\ =====================================================================\n"
         "\\  web-roots-pin.f - The pinned global TLS root set\n"
         "\\ =====================================================================\n"

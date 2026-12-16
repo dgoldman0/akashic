@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Daybook's use of Desk's system time zone (utils/system-tz.f).
 
 Verifies on the native simulator:

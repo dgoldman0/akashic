@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/reminder-create.f: daybook.reminder.create's reminder.
 
 The suite drives the operation's create over an automation owner on a RAM

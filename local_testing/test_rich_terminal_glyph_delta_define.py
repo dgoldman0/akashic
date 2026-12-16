@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute production APT glyph definition gates with bounded guest records."""
 
 import re

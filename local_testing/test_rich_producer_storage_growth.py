@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The screen producer's arena grows from its caller's memory as draws need.
 
 The complete producer module and its dependencies run; no terminal or

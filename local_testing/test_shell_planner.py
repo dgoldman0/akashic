@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Native canonical shell planning: exact bands, ownership and atomic bounds."""
 from test_field_model import run_field
 from test_shell_snapshot import PRELUDE

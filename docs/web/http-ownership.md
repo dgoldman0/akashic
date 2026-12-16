@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Cooperative HTTP ownership
 
 The cooperative HTTP path is a caller-owned server substrate for accepted

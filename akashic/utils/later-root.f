@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  later-root.f - Modules a component loads after the boot
 \ =====================================================================

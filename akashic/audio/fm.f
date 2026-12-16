@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fm.f — FM synthesis (2-operator and 4-operator)
 \ Part of Akashic audio library for Megapad-64 / KDOS
 \

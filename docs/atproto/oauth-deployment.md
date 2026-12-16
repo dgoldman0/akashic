@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT OAuth Client Deployment Binding
 
 `akashic/atproto/oauth-deployment.f` binds one caller-supplied OAuth Client ID

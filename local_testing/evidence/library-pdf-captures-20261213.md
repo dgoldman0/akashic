@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A PDF's text in Library (2026-12-13)
 
 Release plan Part 6's slice P6.11 lets Library hold a PDF's text as a

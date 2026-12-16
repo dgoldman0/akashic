@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Reading live PCM
 
 `audio/input.f` publishes complete MegaPad input blocks through Akashic's sample-stream interface. One reader owns a stream record of `SAMPLE-STREAM-SIZE` bytes, a block record of `SAMPLE-BLOCK-SIZE` bytes and a separate PCM window. The records are cell-aligned. Initialize the stream with `AUDIO-IN-INIT ( stream -- ior )` before its first read.

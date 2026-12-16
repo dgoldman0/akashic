@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Streams' delivery change feed (5f S6): delivery-log.f and streams.delivery.query.
 
 Part 1 tests tui/applets/streams/delivery-log.f directly on a RAM VFS:

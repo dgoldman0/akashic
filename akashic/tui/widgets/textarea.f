@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  akashic/tui/widgets/textarea.f — Multi-Line Text Area
 \ =====================================================================

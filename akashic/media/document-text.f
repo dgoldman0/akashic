@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  media/document-text.f — a document's text, a piece at a time
 \ =====================================================================

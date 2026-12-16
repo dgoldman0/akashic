@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # POSIX TZ zones
 
 `akashic/utils/posix-tz.f` turns a POSIX TZ string into a zone the caller

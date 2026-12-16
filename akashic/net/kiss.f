@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ KISS data frames. The caller owns the decoded packet and transport window
 \ separately so multiple frames from one read can be drained without loss.
 REQUIRE frame-buffer.f

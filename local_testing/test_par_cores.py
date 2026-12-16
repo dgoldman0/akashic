@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """par.f's combinators over full cores, on the emulator and the simulator.
 
 PAR-MAP, PAR-REDUCE and PAR-FOR divide their work among the full cores:

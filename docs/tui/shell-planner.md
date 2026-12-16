@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical shell planner
 
 `akashic/tui/rich-terminal/shell-planner.f` converts one frozen canonical

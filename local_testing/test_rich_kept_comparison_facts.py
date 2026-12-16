@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Keep the facts a DELTA comparison proves about the bank it builds.
 
 The production comparison words run on seeded guest banks.  A comparison

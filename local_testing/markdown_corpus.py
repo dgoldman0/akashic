@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Random Markdown documents for comparing the reader with markdown-it-py.
 
 The documents mix every block and inline construct the reader takes, nested

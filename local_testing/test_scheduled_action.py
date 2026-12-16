@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """interop/scheduled-action.f and scheduled-dispatch.f on the native executor.
 
 The action catalog: classes and names, a Practice script's run among

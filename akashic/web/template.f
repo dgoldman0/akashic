@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ template.f — HTML builder DSL / micro-templates for KDOS
 \
 \ Two approaches over html.f:

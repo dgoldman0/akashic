@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-ttf — TrueType Font Parser for KDOS / Megapad-64
 
 Parses raw TrueType (.ttf) font data in memory.  Reads essential

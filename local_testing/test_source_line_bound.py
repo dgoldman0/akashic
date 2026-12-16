@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Every Forth source line fits the loader's EVALUATE buffer.
 
 KDOS loads source a line at a time through EVALUATE, whose input holds at

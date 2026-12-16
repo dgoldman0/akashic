@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for the shared sandbox capability: its descriptors and
 \ schemas, immediate replies for build, input and entry failures, runs
 \ completed from the tick, cancellation, owner drain and unbind; then

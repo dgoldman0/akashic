@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Practice's binding record and its two slots.
 
 runtime/practice-binding.f and runtime/vfs-practice-binding.f run in the

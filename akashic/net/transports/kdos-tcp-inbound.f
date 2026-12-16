@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  kdos-tcp-inbound.f - KDOS TCP listening, and accepted connections as
 \  NIO ports

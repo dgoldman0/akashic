@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused recovery and fault tests for utils/fs/vfs-replace.f.
 
 The tests use the supported sibling MegaPad checkout.  Each case restores a

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Prove a current Library seed and exact replay across two cold processes.
 
 The first guest provisions the current MP64FS-backed repository, creates one

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  dlg1.f -- exact bounded renderer-neutral DIALOG and BUTTON content
 \ =====================================================================

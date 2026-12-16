@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  unicode-props.f — Unicode 15.1.0 text properties of one scalar
 \ =================================================================

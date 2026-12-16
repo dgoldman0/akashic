@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-random — True Random / CSPRNG
 
 Hardware-backed cryptographic random number generator.  Delegates all

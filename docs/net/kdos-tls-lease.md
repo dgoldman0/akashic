@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # KDOS TLS lease
 
 `akashic/net/transports/kdos-tls-lease.f` lends HTTPS ports to the HTTP

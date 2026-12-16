@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-conc-map Forth library (conc-map.f).
 
 Tests: CMAP, CMAP-PUT, CMAP-GET, CMAP-DEL, CMAP-COUNT,

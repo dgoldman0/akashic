@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Tests that judge their libraries — 2026-11-09
 
 The release plan's library inventory (fantasy-engine's `dev/PLAN.md`, Part

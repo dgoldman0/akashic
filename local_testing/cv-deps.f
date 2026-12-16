@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Credential-vault dependency doubles for one bounded composition fixture.
 \
 \ Load this file before the runner-packaged cv-source.f.  That source is the

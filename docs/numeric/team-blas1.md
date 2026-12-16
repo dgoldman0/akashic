@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-team-blas1 — Level-1 kernels on a team
 
 The kernels of `blas1.md`, split across a team of cores (`team.md`). They

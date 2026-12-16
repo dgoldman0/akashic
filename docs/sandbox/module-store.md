@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Sandbox module store
 
 `akashic/runtime/sandbox-module-store.f` keeps the modules a host installs, so

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Ext4 profile-v1 qualification fixtures
 
 This directory ratifies the host-side input contract consumed by the Akashic

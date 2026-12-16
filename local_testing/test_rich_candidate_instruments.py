@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The candidate taken from the bank on screen carries its instruments.
 
 FRAMES-FOLLOW-CHANGE 9c.4.  When no data-graphics root moved, the candidate

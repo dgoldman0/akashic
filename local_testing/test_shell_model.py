@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute ordinary shell model, presentation and identity helpers in both engines."""
 
 import re

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  adler32.f  —  Adler-32 checksum (RFC 1950)
 \ =================================================================

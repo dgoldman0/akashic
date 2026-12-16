@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The occasional full refresh: when its check falls due, and what it finds.
 
 The refresh (tui/rich-terminal/frame-refresh.f) runs a check once input has

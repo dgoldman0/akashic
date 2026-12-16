@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  desk-account.f - Desk's Bluesky account part, loaded on first use
 \ =====================================================================

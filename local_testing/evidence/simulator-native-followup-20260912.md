@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Profile-guided simulator follow-up — September 12, 2026
 
 The final ordinary source-mode physical Desktop acceptance **passes** at

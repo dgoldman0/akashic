@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only layout lock for the neutral/bridge hybrid admission ABI."""
 
 from pathlib import Path

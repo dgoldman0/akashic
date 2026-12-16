@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The component registry's tables grow with what they hold (registry.f).
 
 The registry once held 32 component types and 64 live instances, and a

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/content.f: a page's content read for its runs of text.
 
 Pages written by hand check each part of the interpreter: runs that

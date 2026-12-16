@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich experience plan
 
 Status: agreed plan, 2026-09-26. It sets the order of the next functional

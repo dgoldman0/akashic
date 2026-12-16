@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk's system settings, read from the settings disk.
 
 The settings disk is MegaPad's second storage unit, whose medium is

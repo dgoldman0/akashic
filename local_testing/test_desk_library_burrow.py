@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify the composed Desk -> Agent -> Library -> Burrow product journey.
 
 ``--static-only`` checks the closed product/profile authority contract without

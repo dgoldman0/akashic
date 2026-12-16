@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Shared region catalog and bounded family batches
 
 `tui/rich-terminal/region-catalog.f` is an additive, renderer-neutral ABI1.

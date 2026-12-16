@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  navigate.f  —  a PDF's destinations, links and outline
 \ =================================================================

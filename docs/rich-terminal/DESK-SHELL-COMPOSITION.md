@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk shell composition
 
 `tui/desk-apt1.f` composes the canonical shell snapshot and the shell producer

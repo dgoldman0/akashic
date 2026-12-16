@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pictures in File Explorer through the physical viewer — 2026-10-10
 
 Part 7 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md),

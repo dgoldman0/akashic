@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-decimal — Decimal text for FP32 and FP64
 
 Converts FP32 and FP64 values to decimal text and back, exactly.

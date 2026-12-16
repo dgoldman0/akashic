@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  uidl-claim-ledger.f -- admitted UIDL semantic paint claims
 \ =====================================================================

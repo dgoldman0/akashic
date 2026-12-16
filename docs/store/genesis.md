@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-genesis — Genesis Block Configuration
 
 CBOR-encoded chain configuration stored in block 0's data field.

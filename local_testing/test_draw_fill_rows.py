@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A fill leaves alone the rows that already hold what it writes, exactly.
 
 DRW-FILL-RECT checks each row of its rectangle with block compares and

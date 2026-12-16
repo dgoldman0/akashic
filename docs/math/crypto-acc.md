@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-crypto-acc — Shared EXT.CRYPTO Accumulator Ownership
 
 `crypto-acc.f` is the generic ownership boundary for Megapad-64

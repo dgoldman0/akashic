@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Library projection-owner milestone evidence — 2026-07-20
 
 This is the final-tree evidence for Gate 4 milestone 4 only. It does not claim

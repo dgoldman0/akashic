@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-qoi — QOI Image Codec for KDOS / Megapad-64
 
 Encoder and resumable decoder for the QOI ("Quite OK Image") lossless

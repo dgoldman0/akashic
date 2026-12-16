@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  http-buffered.f - Cooperative bounded HTTP exchange over a native port
 \ =====================================================================

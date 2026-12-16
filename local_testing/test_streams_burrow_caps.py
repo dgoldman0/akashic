@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify the Checkpoint-3 Streams Burrow capability boundary."""
 
 from __future__ import annotations

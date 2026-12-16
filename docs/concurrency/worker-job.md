@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Supervised full-core worker jobs
 
 `worker-job.f` provides a bounded one-shot worker contract. It is not a

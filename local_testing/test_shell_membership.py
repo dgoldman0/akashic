@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Pure frozen shell/RUHA provenance join and content containment."""
 from test_data_graphics_series import run_series
 from test_shell_planner import PLAN

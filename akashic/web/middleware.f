@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ middleware.f — Before/after hooks for KDOS web server
 \
 \ Middleware = a word that wraps the router dispatch.

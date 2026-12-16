@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical DIALOG model
 
 `akashic/tui/dialog-model.f` defines `UDLG`, a caller-owned, pointer-free

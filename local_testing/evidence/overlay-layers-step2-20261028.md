@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Overlay layers, step 2: tiles stay rich beneath Desk's overlay panes — 2026-10-28
 
 Step 2 of [OVERLAY-LAYERS](../../docs/rich-terminal/OVERLAY-LAYERS.md)

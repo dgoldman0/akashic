@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Status fields through the actual RUHA capture and reuse path, in banks of
 their own."""
 

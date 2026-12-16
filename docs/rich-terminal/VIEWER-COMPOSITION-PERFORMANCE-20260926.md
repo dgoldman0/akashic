@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Viewer composition — September 26, 2026
 
 Every physical Desktop frame redrew all 23,520 CELL cells, then painted the

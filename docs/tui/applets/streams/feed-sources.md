@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams feed sources
 
 `feed-sources.f` keeps a user's feed sources in the SR3 store in a folder of

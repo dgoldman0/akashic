@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Deterministic Gate 3A contracts for durable qualified locators.
 
 PROVIDED akashic-gate3a-resource-contracts

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused linked qualification for A/B snapshot and B+tree cold auditing."""
 
 from __future__ import annotations

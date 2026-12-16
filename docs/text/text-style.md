@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-text-style — What the Parts of a Text Mean
 
 A style says what a stretch of text means, never how it looks, so that

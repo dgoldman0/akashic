@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fp32-trig.f — FP32 trigonometric functions
 \
 \ Polynomial approximations optimised for FP32's 23-bit mantissa.

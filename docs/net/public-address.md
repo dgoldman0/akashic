@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Conservative public IPv4 admission
 
 `akashic/net/public-address.f` classifies the four network-order bytes used by

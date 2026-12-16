@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Stage 1 through Akashic's public interfaces on the native MegaPad guest."""
 
 import binascii

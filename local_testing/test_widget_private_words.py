@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only structural lock: a widget's own words stay in its own module.
 
 A canonical widget's fields, by offset, and every other word its module keeps

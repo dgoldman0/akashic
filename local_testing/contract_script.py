@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run a contract script as a pytest test.
 
 Many contract scripts in local_testing (Library's L12 and Streams' L13

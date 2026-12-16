@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for the Streams-owned multi-peer Rabbit Burrow host.
 
 PROVIDED rabbit-burrow-test

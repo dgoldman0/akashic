@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-uri — Generic RFC 3986 URI Parser for KDOS / Megapad-64
 
 Scheme-agnostic URI decomposition and reconstruction.  Works with any

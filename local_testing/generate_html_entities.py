@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Generate Akashic's table of HTML named character references.
 
 The WHATWG HTML standard lists the named character references, such as
@@ -79,6 +81,10 @@ def render() -> str:
     lines.append(line)
 
     out = [
+        # REUSE-IgnoreStart
+        "\\ SPDX-FileCopyrightText: 2026 Daniel Goldman",
+        "\\ SPDX-License-Identifier: Apache-2.0",
+        # REUSE-IgnoreEnd
         "\\ =================================================================",
         "\\  html-entities.f — the HTML named character references",
         "\\ =================================================================",

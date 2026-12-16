@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-ecdsa-p256 — Deterministic Raw ECDSA over P-256
 
 `ecdsa-p256.f` provides the generic ES256 signature primitive below JOSE. It

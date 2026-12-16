@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop full-vertical acceptance — 2026-09-02
 
 Status: successful qualifying evidence for the current rich Desktop vertical

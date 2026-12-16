@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Guest APRS station routing, durable delivery and fault recovery."""
 from radio_station_endpoint import Endpoint, ax25_call, packet
 

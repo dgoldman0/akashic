@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ color.f — Color space conversions & pixel math
 \ Part of Akashic math library for Megapad-64 / KDOS
 \

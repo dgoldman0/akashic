@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Website publishing destination
 
 `akashic/tui/applets/streams/site-publish.f` is Streams' static-site and feed

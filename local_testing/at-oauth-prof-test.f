@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused caller-owned AT Protocol OAuth profile contracts.
 
 PROVIDED at-oauth-prof-test

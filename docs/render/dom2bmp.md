@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-dom2bmp — End-to-End HTML → BMP Renderer
 
 Glues the full Akashic render pipeline into a single call:

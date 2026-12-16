@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/agent/scheduled-runs.f: the Agent's view of its scheduled runs.
 
 The suite reuses the dispatch suite's runtime, provider, run store and

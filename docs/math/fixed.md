@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-fixed — 16.16 Fixed-Point Arithmetic for KDOS / Megapad-64
 
 Deterministic 16.16 signed fixed-point math using the integer ALU.

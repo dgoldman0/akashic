@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  pkce.f - Generic OAuth 2 Proof Key for Code Exchange (S256)
 \ =====================================================================

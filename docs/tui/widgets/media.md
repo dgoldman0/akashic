@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/widgets/media.f — Media Widget
 
 **Prefix:** `MEDIA-` (public), `_MEDIA-` (internal)  

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Memory the burrow journey does not give back: what the 8,448 bytes are
 
 Date: 2026-12-08. Akashic agent-desk at 7743ba567, MegaPad e7c491cc, the

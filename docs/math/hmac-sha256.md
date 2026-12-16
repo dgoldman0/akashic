@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-hmac-sha256 — Transactional HMAC-SHA-256
 
 `hmac-sha256.f` provides a generic RFC 2104 HMAC-SHA-256 primitive. It owns no

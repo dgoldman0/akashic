@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-channel — Go-Style Bounded Channels for KDOS / Megapad-64
 
 CSP-style bounded channels for inter-task communication.  The

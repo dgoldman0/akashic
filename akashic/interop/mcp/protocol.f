@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  protocol.f - Native MCP 2025-11-25 contracts and descriptors
 \ =====================================================================

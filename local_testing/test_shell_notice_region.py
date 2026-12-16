@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The app shell's notice: the shell gives it a region of its own above the
 taskbar, as a DIALOG with the NOTICE flag, and keeps the taskbar it covers."""
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-lel (LIRAQ LEL Expression Language).
 
 Uses the Megapad-64 emulator to boot KDOS, load dependencies, and

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused durable-P256 AT Protocol PAR composition qualification.
 \
 \ The runner loads the exact raw AT PAR closure, exact credential vault,

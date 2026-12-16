@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run Akashic's Forth bidi module against Unicode's conformance files.
 
 APT-1-TEXT.md Section 7.2 requires every case in BidiTest.txt and

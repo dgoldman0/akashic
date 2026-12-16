@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Hybrid UIDL projection candidates
 
 Status: normative implementation contract and historical qualification record.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Math Roadmap — Akashic Libraries for KDOS / Megapad-64
 
 The Megapad-64 is, at heart, a math processing unit.  Four full

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Owner-pumped external I/O
 
 `akashic/net/external-io.f` serializes cooperative external operations on one

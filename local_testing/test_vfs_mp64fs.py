@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for vfs-mp64fs.f — the MP64FS VFS binding.
 
 These tests attach a formatted MP64FS disk image to the emulator,

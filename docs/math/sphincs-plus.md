@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-sphincs-plus — SLH-DSA-SHAKE-128s (FIPS 205)
 
 Post-quantum digital signatures using only hash functions.

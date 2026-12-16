@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contracts for the Library's search index: the candidates of terms of
 every length, the same with the documents' runs waiting and merged, edits
 whose removed pieces take effect at once, pages turned both ways, merges

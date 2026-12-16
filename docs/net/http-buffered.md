@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Buffered cooperative HTTP exchange
 
 `akashic/net/http-buffered.f` combines a caller-owned `HTTP-REQUEST`, `NIO`

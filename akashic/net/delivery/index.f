@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Internal transactional index for one caller-owned delivery service.
 \ One COW tree holds message, correlation, deadline and attempt keys. Each
 \ write transaction hands the pages it leaves unreachable to reclaim.f,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Physical rich-terminal acceptance for the ordinary Akashic Desktop.
 
 This runner is deliberately outside the product renderer and protocol.  It

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ qoi-rows.f — QOI pictures encoded a row at a time
 \
 \ Encodes pixels as a QOI file ("Quite OK Image") as a caller makes them,

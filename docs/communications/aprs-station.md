@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Addressed APRS messaging
 
 A station can queue text while its modem is disconnected. When a frame port becomes available, it sends an AX.25 unnumbered information frame and records each handoff. A numbered APRS acknowledgement from the addressed station completes the exchange. The same station accepts frames from the Bell 202 software modem, a KISS terminal node controller or the packet monitor’s retained observations. A composition explicitly chooses which frames to feed into the station. Opening a recording for inspection has no transmission side effect.

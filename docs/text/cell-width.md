@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-cell-width — Terminal Cell Widths
 
 Widths of scalars and strings on the terminal cell grid, following the

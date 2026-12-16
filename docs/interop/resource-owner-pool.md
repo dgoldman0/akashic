@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Resource-owner pool
 
 `akashic/interop/resource-owner-pool.f` is the policy-neutral lifetime core for

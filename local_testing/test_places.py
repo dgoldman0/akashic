@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Volumes, places and place sets (akashic/utils/fs/places.f).
 
 Two RAM volumes stand for mounted storage.  The first holds a folder the

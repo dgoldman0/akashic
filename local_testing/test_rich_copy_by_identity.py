@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The copy of the bank on screen pairs its controls by identity.
 
 FRAMES-FOLLOW-CHANGE 9c.2c.  The two snapshots' root facts pair their roots

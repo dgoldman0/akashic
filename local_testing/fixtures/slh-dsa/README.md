@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # SLH-DSA known answers
 
 `akashic/math/sphincs-plus.f` implements SLH-DSA-SHAKE-128s (FIPS 205).

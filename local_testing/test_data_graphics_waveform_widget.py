@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """CELL and capture consume the same owned canonical waveform history."""
 
 from test_data_graphics_series import PRELUDE, run_series

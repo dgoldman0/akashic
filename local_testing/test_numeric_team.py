@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Numeric kernels on a team of cores: numeric/team.f, team-blas1.f, and
 team-stencil2d.f, on a four-core machine.
 

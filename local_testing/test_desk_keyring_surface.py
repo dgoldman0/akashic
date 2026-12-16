@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/desk/keyring-surface.f: Desk's screen for the keyring.
 
 The suite drives the screen's state over a real passphrase keyring on a

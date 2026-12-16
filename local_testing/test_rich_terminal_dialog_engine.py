@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Production neutral, provider and wire DIALOG and BUTTON routes on both
 engines (APT-1-RETAINED-1 sections 9.3 and 9.4)."""
 import struct

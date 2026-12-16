@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pointer follow-ups in the physical Desktop journey — 2026-09-26
 
 This run finishes part 1 of the

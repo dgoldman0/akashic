@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk, Library, and Rabbit Burrow checkpoint 0
 
 **Ratified:** 2026-08-09

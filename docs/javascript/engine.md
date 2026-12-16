@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # JavaScript in Akashic
 
 Akashic provides a growing general-purpose ECMAScript engine that a Forth program can embed. Its first client is a headless program. Desk, File Explorer and a future browser can each use the same library. Choosing which application first needs scripting can wait until there is a concrete use for it.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-web-request — HTTP Request Parser for KDOS / Megapad-64
 
 Parses incoming HTTP/1.1 requests from a raw receive buffer into

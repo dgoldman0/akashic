@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Bounded analytical reference model for the live L12 persistence mechanics.
 
 This module deliberately models counts and page geometry, not a synthetic

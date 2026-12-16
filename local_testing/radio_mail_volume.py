@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Mount Akashic's checked store on a guest RAM volume and cold-open its files."""
 from packet_radio_guest import Guest
 

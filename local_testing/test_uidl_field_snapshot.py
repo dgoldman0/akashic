@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Actual canonical mounted FIELD capture and immutable pointer-free validation."""
 
 import re

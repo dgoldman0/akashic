@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ tree.f — SOM Tree: DOM + 1D extensions for KDOS / Megapad-64
 \
 \ Layers the Sequential Object Model on top of the arena-backed DOM.

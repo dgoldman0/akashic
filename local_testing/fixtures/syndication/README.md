@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Syndication codec qualification fixtures
 
 These immutable payloads belong to the reusable `akashic/syndication/`

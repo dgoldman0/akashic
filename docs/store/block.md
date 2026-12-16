@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # block.f — Block Structure & Chain Management
 
 Block-level data structures, serialization, verification, and chain

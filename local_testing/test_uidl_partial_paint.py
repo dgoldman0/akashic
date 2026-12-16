@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A key a widget consumes repaints what the widget changed, and no more.
 
 A key the focused element's widget consumed changed what the widget's

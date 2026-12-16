@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for the Library's texts in the object store: a text two
 \ documents share, texts let go and settled, crash leftovers and the open
 \ sweep, a foreign name, rows that disagree, and a missing text.

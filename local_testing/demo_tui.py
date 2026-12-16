@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Interactive TUI demo — builds a disk image with the full TUI stack,
 boots the emulator from disk, and opens a pygame display window.
 

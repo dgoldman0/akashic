@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Frozen UIDL instrument and series planner
 
 `akashic/tui/rich-terminal/uidl-instrument-planner.f` lowers a dense frozen

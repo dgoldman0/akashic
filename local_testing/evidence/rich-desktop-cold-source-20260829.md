@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop cold-source measurement — 2026-08-29
 
 This ledger preserves the stored-versus-LZSS measurement that accompanied the

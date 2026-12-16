@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Library Gate 4 closure ledger — 2026-07-20
 
 This ledger is the final evidence record for the bounded, headless Library

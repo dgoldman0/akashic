@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Host-only architecture ratchets for the current Streams SR3 outbox shape."""
 
 from __future__ import annotations

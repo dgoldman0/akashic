@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ sealed-rec-pos.f - Successful sealing and opening contracts
 
 PROVIDED sealed-record-pos-test

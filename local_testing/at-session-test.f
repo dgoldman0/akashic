@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused AT grant-to-durable-session continuation.
 \
 \ The token fixture has already built the retry DPoP proof and sealed request.

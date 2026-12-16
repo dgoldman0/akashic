@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L1 functional-preservation baseline
 
 Landing L1 records the current product behavior that the refactor must preserve.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Interoperability paths that left the wrong cells, held to their comments.
 
 The stack-effect checker of toolchain/language found three words here whose

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  vfs-reclaim.f - Freeing space on a full volume for a save that failed
 \ =====================================================================

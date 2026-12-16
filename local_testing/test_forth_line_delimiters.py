@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Every comment and string in an Akashic module closes on its own line.
 
 KDOS evaluates source one line at a time, at the console and in the module

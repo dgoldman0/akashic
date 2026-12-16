@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth P-256 Published-Key Ownership
 
 `akashic/security/oauth2/published-key-p256.f` composes the checked public

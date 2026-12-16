@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 tests on MegaPad's simulator — 2026-11-16
 
 Akashic's ext4 tests ran their journeys only on MegaPad's emulator, which

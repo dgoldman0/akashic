@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-simd — Multi-Mode SIMD Primitives for KDOS / Megapad-64
 
 Full-width SIMD operations via the Megapad-64 tile engine.  The tile

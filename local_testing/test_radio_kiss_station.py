@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Drive the KDOS station through the guest UART and a backpressured byte port."""
 from radio_station_transport import short_port
 from radio_mail_volume import MailVolume

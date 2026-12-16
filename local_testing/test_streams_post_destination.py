@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/streams/post-destination.f: what the destination admits.
 
 The suite opens Streams' store as Streams does, through the feed sources on

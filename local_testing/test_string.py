@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-string Forth library (string.f).
 
 Tests: STR-STR=, STR-STRI=, STR-STARTS?, STR-STARTSI?, STR-ENDS?,

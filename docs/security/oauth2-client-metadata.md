@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth 2 Client ID Metadata Documents
 
 `security/oauth2/client-metadata.f` is a generic, bounded decoder for an OAuth

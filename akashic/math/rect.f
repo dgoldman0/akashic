@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ rect.f — Axis-aligned rectangles (FP16)
 \
 \ Rectangles are stored as 4 consecutive FP16 values in memory:

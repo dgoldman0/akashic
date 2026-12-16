@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify the Bluesky account owner: a localhost OAuth client's sign-in,
 check, renewal and sign-out, its session lent to a borrower's exchange and
 let go before a sign-out wipes it, a saved session opened again across a

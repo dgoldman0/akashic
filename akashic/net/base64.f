@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ base64.f — Base64 encode/decode for KDOS / Megapad-64 (RFC 4648)
 \
 \ Provides standard Base64 and URL-safe Base64 encoding/decoding.

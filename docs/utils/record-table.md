@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-record-table — Growing tables of fixed-size records
 
 `akashic/utils/record-table.f` keeps records of one fixed size in a table

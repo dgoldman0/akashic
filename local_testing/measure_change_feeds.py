@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Measures, in guest steps with call counts, what Library's change feed adds.
 
 Usage: python3 local_testing/measure_change_feeds.py TREE [feeds]

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-coroutine — Structured Wrappers for BIOS Cooperative Multitasking
 
 Structured concurrency wrappers around the Megapad-64 BIOS Phase 8

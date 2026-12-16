@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the producer's glyph-ID publication fence with a scripted provider.
 
 The real sealed-update state machine, target publication, cancellation, and

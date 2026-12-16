@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT OAuth remote published keys over HTTP resources
 
 `akashic/atproto/oauth-remote-hres.f` is the retained-resource boundary for a

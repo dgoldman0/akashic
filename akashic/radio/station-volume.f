@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ The dedicated station volume uses the same checked page file, segment
 \ and publication roots across restarts. The caller lends its mounted
 \ filesystem and spin guard and selects the volume allowance in bytes.

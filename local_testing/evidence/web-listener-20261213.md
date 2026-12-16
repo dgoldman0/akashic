@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The site's web server (2026-12-13)
 
 Release plan Part 6's slice P6.8 gives the machine a web listener that Desk

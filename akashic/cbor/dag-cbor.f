@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ dag-cbor.f — DAG-CBOR for AT Protocol / KDOS / Megapad-64
 \
 \ DAG-CBOR is a restricted CBOR subset used by IPLD and AT Protocol.

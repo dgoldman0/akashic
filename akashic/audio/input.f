@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ input.f — publish a captured interleaved PCM16 block on its device clock.
 REQUIRE ../signal/sample-block.f
 REQUIRE ../concurrency/guard.f

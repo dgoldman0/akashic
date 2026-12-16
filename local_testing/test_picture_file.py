@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """PIC-FILE: which picture a file holds, read from its first bytes.
 
 A rich terminal that decodes QOI, PNG or JPEG files takes a picture as its

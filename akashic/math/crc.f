@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  crc.f  —  CRC-32 / CRC-32C / CRC-64 (hardware-accelerated)
 \ =================================================================

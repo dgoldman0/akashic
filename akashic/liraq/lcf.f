@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ lcf.f — LCF (LIRAQ Communication Format) reader / writer
 \
 \ LCF is a strict subset of TOML 1.0 (spec §2.3):

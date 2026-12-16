@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # FIELD content lowering
 
 `akashic/tui/field-content.f` converts a complete canonical [UFLD

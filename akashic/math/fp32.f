@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fp32.f — IEEE 754 single-precision (binary32) arithmetic
 \
 \ A float is packed in the low 32 bits of a 64-bit Forth cell.  The

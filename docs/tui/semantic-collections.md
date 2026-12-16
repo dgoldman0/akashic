@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Renderer-neutral UIDL semantic collections
 
 `akashic/tui/semantic-collections.f` defines the native family

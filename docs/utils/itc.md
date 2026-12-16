@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-itc — General-Purpose ITC Compiler + Interpreter
 
 Indirect-Threaded Code overlay for Megapad-64. Compiles Forth source

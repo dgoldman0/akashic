@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The cooperative HTTP listener, its prefix routes and HEAD, over memory ports.
 
 web/http-listener.f runs connections over a router built from the routes

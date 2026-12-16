@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """FIELD acceptance uses committed state and real compositor value-slot hits."""
 from dataclasses import replace
 

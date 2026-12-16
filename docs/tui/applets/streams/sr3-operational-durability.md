@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams SR3 operational durability
 
 **Status:** all three landings are implemented and qualified; SR3 is complete

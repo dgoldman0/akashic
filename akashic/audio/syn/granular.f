@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ syn/granular.f — Granular synthesis over a PCM source buffer
 \ Part of Akashic audio library for Megapad-64 / KDOS
 \

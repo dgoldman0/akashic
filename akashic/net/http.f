@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ http.f — HTTP/1.1 client for KDOS / Megapad-64
 \
 \ Stage 7-9 of the net/ library.

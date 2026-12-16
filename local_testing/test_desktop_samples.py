@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Desktop's sample files in assets/samples/desktop are exactly what
 local_testing/generate_desktop_samples.py writes.  Images take their samples
 from that folder, and a configuration names it as its first documents."""

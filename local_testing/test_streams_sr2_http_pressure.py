@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Linked one-core qualification for the Streams SR2 HTTP pressure gate."""
 
 from __future__ import annotations

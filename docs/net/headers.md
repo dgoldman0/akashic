@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-http-headers — HTTP Header Vocabulary for KDOS / Megapad-64
 
 An HTTP header builder and parser for KDOS Forth.

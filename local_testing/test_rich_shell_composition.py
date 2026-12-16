@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The rich Desktop profile is the shell-free base plus the shell.
 
 The profiles and the boot composition live in the image tool

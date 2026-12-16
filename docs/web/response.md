@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-web-response — HTTP Response Builder for KDOS / Megapad-64
 
 Builds HTTP/1.1 responses into staging buffers, then sends via

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  akashic/game/2d/fog.f — Fog of War (pure logic)
 \ =====================================================================

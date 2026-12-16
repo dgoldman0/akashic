@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ A recording owns its packet and row index. An open file lends its audio
 \ through a media source. A synchronous history export borrows the two
 \ physical pieces of a wrapped ring until the file has been published.

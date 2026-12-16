@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Console notation for an AX.25 address and the exact octets of a frame.
 REQUIRE ../net/ax25-ui.f
 PROVIDED akashic-radio-packet-display

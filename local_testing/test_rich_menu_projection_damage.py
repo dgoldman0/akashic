@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute production claim-rectangle capture and ACK-based projection damage words."""
 
 import re

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-md5 — MD5
 
 The MD5 digest of RFC 1321. MD5 is broken for signatures and certificates;

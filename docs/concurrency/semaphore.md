@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-semaphore — Counting Semaphores for KDOS / Megapad-64
 
 Classic counting semaphore built on top of `event.f`.  Use for

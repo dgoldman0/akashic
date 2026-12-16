@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Rational PCM rate conversion with a reusable, immutable polyphase FIR bank.
 \ One converter owns its ring and sample clock. Delivery can stop between
 \ any two outputs, including two outputs derived from the same input.

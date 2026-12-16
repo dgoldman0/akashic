@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Checked LSB0 bitsets
 
 `akashic/utils/bitset.f` provides stateless bitmap operations over a caller-

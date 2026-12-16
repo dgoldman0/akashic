@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/automation-owner.f: schedule operations, firing and Agent runs.
 
 The suite drives the owner over a RAM filesystem with explicit clock

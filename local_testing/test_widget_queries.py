@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Queries and captures of a list or a tree change nothing: not the
 selection, not the scroll, not the revision.  They report what the rows
 allow; the words that change the widget, and its draw, settle it."""

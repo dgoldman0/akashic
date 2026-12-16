@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-dom — Arena-Backed DOM for KDOS / Megapad-64
 
 An in-memory document object model backed by the KDOS arena allocator.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Inbound KDOS TLS transport
 
 `akashic/net/transports/kdos-tls-inbound.f` is the persistent Akashic owner

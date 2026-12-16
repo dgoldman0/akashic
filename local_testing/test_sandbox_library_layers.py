@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The sandbox library layers depend only downward and never on the TUI.
 
 sandbox/ is the neutral runtime and runtime/sandbox-*.f is the general host

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-adler32 — Adler-32
 
 The Adler-32 checksum of RFC 1950, which a zlib stream carries after its

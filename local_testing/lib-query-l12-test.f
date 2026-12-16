@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Caller-owned L12 Library query-domain and keyset-page contracts.
 
 PROVIDED akashic-library-query-l12-contracts

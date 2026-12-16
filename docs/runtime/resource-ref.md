@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Semantic resource references
 
 `akashic/runtime/resource-ref.f` defines the pointer-free `RREF` identity used

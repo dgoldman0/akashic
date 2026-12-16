@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-jose-jwks-p256 — Checked Public P-256 JWK Sets
 
 `jose/jwk-set-p256.f` validates a bounded homogeneous public-P-256 JWK Set

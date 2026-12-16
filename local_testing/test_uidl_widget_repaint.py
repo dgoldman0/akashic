@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A widget UIDL hosts paints again when it changes, wherever it changes.
 
 UIDL keeps, for each element that hosts a widget, the widget's revision as

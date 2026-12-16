@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Sealed maintenance-evidence contracts for the current Library repository.
 
 PROVIDED akashic-library-maintenance-l12-contracts

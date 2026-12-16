@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-meter — Audio Level Meters & Decorators
 
 Renders VU-style audio level meters and energy bar charts onto

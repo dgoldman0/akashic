@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Landing the rich components work: the runs — 2026-10-18
 
 The rich components work (parts 5 and 6 of the rich experience plan and the

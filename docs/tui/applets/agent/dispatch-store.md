@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The Agent's run store
 
 `akashic/tui/applets/agent/storage/dispatch-store.f` (`ADST-`) is the

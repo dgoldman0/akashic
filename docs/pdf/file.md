@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-file — a PDF file's objects
 
 A PDF file opened over a media source, its objects read only when asked

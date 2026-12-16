@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ web-http-primitives.f - focused contracts for HTTP request/router/writer
 \ =====================================================================

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Sound Lab
 
 Sound Lab is a bounded signal laboratory for Desk. It renders an exact mono

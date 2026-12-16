@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Strings: String.prototype's methods and String's own functions.
 PROVIDED akashic-js-strings
 REQUIRE math.f

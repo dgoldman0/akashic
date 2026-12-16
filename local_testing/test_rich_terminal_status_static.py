@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production static STATUS_FIELD lane and immutable neutral graph.
 
 The neutral engine is loaded unchanged; only provider callbacks are bounded

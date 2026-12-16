@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """frame-shadow.f counts each shortcut's comparison and keeps the first difference."""
 
 from test_field_model import PRELUDE, run_field

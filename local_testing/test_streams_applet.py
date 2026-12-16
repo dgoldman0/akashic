@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Linked one-core qualification of the Streams applet over its feed sources."""
 
 from __future__ import annotations

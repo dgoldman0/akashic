@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent asks for a review only once its runtime holds the request.
 
 A tool request that needs review reaches the tool gateway's approval state

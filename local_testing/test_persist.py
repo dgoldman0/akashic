@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic persist.f (akashic/store/persist.f).
 
 Disk-backed persistence tests — creates a temporary MP64FS disk image,

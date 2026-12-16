@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-spectrum — FFT Spectral Display
 
 Renders a frequency-domain spectral plot from a PCM audio buffer.

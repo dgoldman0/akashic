@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-content — a page's content, read for its text
 
 A PDF page's content streams interpreted for the text they show: runs of

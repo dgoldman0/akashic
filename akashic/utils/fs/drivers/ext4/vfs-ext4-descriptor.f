@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4-descriptor.f — authenticated ext4 group descriptors
 \
 \ Internal dependency of the vfs-ext4.f public facade.

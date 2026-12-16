@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent's dispatcher as the handler of Agent runs on Desk's broker.
 
 The suite joins Desk's real broker to the Agent's real dispatcher, as the

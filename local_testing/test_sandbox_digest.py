@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Sandbox digests against Python's SHA3-256.
 
 Each identity domain hashes its ASCII name, one zero byte and the exact

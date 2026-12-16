@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic audio Phase 4 — Synthesis Engines.
 
 Tests: pluck.f (Karplus-Strong), synth.f (subtractive), fm.f (FM synthesis).

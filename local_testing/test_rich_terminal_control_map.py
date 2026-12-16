@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production DELTA control join on bounded, seeded guest banks.
 
 Only the real helper's source dependencies are compiled.  This does not boot

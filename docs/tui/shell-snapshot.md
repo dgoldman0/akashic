@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Completed shell snapshots
 
 `akashic/tui/shell-snapshot.f` copies the ordinary `SHM` used for root shell

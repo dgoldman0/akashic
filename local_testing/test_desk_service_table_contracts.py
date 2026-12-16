@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk's service registry and its lending, as a test.
 
 The ``desk-service-table-contracts`` profile in akashic_tui.py loads Desk and

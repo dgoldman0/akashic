@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The rich terminal's owner says when safe mode is on, and why.
 
 Safe mode (tui/check-mode.f) is a mode of the rich terminal's screen, so the

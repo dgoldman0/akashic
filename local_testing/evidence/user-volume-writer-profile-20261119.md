@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The user volume's writer profile: what a save costs at each size — 2026-11-19
 
 Slice 7 of the places work (`docs/utils/fs/places.md`) sets the user volume

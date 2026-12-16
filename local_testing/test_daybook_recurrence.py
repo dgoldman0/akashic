@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/recurrence.f against dateutil.rrule and zoneinfo.
 
 dateutil generates each rule's local occurrences; RFC 5545 and dateutil

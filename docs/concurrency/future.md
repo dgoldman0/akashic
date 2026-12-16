@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-future — Promises and ASYNC/AWAIT for KDOS / Megapad-64
 
 Futures and promises for asynchronous result passing.  `ASYNC`

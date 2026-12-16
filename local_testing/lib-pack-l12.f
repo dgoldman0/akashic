@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for packing old loose texts as deltas.  Documents with several
 \ revisions on a RAM volume leave their older texts in files of their own;
 \ once those weigh a pack's size, a packing run writes them into a delta

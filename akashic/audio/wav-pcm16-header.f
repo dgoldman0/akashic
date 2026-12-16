@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Build the standard 44-byte RIFF header for an already packed PCM16 stream.
 REQUIRE ../utils/uint-range.f
 PROVIDED akashic-wav-pcm16-header

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic Pad
 
 Akashic Pad is the UIDL-based text editor applet for KDOS and MegaPad-64.

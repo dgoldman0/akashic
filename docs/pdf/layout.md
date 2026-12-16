@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-layout — a page's runs of text as a document's blocks
 
 The runs of text a page's content shows (`pdf/content.f`), laid out as the

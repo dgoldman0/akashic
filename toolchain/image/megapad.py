@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Where Akashic and the MegaPad checkout the image tool builds for sit.
 
 MEGAPAD_ROOT names MegaPad's checkout, and the image tool reads its BIOS,

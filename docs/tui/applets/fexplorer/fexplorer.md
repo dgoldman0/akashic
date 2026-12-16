@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # fexplorer — File Explorer Applet
 
 Full-featured dual-pane file explorer for the Megapad-64 TUI.

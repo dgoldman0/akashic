@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Owned part parsing refuses escaped pointers and corrupt ACK frontiers."""
 from test_field_model import run_field
 from test_rich_region_catalog import PRELUDE as CATALOG

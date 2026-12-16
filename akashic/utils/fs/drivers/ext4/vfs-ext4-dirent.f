@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4-dirent.f — checked linear ext4 directory-entry blocks
 \
 \ Internal dependency of the vfs-ext4.f public facade.

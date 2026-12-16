@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic render/png.f: the resumable PNG decoder.
 
 Files a small encoder here makes, of every colour type and bit depth with

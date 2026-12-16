@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-vfs — validated virtual-filesystem contract
 
 `vfs.f` provides the VFS core for KDOS. It separates namespace entries

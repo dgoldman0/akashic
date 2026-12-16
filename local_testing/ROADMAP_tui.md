@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Terminal UI Library — Roadmap
 
 A modular terminal user-interface toolkit for KDOS / Megapad-64,

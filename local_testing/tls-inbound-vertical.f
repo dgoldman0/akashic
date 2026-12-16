@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ tls-inbound-vertical.f - real inbound TLS -> NIO -> HCONN gate
 \
 \ The host defines _ktiv-chain, _KTIV-CHAIN-U, and the 32-byte

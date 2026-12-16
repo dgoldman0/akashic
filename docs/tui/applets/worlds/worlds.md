@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Worlds
 
 Worlds is a deterministic facility-model vertical slice for Desk. It owns one

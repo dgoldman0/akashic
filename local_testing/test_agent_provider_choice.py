@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A choice of providers, switched from the Agent's run settings.
 
 The Agent's runtime runs one provider port.  A choice (provider-choice.f)

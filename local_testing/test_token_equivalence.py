@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A boot from token forms builds the dictionary its source boot builds.
 
 A module's token form is the record of what the interpreter did with its

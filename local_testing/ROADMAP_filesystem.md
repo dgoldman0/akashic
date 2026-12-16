@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Filesystem Support — Roadmap
 
 > **Historical planning record.**  The phase sketches below preserve the

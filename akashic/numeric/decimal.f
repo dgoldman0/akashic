@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  numeric/decimal.f - Decimal text for FP32 and FP64 values
 \ =====================================================================

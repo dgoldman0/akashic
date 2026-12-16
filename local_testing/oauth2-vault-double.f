@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ oauth2-vault-double.f - a caller-owned, single-RID credential-vault double
 \
 \ OAuth session gates load this file in place of security/credential-vault.f,

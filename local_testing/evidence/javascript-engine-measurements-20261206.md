@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # JavaScript engine measurements, 2026-12-05
 
 Akashic's [engine page](../../docs/javascript/engine.md) describes the engine and how it is checked. These are the guest-step and memory measurements that page carried until 2026-12-06, word for word: the engine before its core (Akashic `7a910967`) against the core (`e9b09d16`), the core with its memory budget (`dc8417cd`) against compile-time name resolution, and the standard library measured the same way.

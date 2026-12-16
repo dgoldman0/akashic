@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol namespaced identifiers
 
 `akashic/atproto/nsid.f` is the stateless exact-NSID syntax boundary used by

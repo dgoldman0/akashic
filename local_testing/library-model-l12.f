@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused fresh-dictionary contracts for the reentrant L12 Library model.
 
 PROVIDED akashic-library-model-l12-contracts

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-color — Color Space Math for KDOS / Megapad-64
 
 Color space conversions, gamma correction, alpha compositing, and

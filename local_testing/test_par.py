@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-par Forth library (par.f).
 
 Tests: PAR-DO, PAR-MAP, PAR-REDUCE, PAR-FOR, PAR-SCATTER,

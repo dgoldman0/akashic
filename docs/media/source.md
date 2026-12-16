@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-media-source — the bytes of one thing
 
 A media source stands for the bytes of a file, a download, or anything else

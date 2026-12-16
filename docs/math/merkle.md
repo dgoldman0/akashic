@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-merkle — Binary Merkle Tree (SHA3-256)
 
 General-purpose binary Merkle tree over 32-byte leaf hashes.

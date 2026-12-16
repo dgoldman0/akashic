@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Exact streaming sample moments. The low limb is unsigned base 2^32;
 \ the signed high limb accommodates every permitted 64-bit sample count.
 REQUIRE pcm16.f

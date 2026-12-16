@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run web/http-listener.f over memory ports, for checks of its routes.
 
 An acceptor hands the listener one server end of a memory pair at a time

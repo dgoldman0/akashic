@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Cold complete Desk source and actual rich setup at the selected memory size."""
 
 import json

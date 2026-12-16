@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vec2.f — 2D vector operations (FP16)
 \
 \ Vectors are two FP16 values on the stack: ( x y ).

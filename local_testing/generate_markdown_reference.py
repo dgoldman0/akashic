@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Record what the CommonMark reference parser makes of a Markdown corpus.
 
 The corpus is ``markdown_corpus.HANDWRITTEN`` and seeded random documents.

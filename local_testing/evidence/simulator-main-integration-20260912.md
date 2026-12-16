@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Simulator integration into paired mains — September 12, 2026
 
 The simulator improvements were fast-forwarded into both local mains without

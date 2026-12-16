@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify the real Streams callbacks against a composed Burrow manager."""
 
 from __future__ import annotations

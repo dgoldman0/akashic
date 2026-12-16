@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused native qualification for caller-owned AES-128/256 in GCM and CBC."""
 
 from __future__ import annotations

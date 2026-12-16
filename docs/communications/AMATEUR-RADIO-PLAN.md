@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic communications and the Amateur Radio Practice
 
 Base plan adopted 2026-12-04. The stage order, library ownership and first

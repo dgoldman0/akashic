@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Agent Provider and Source Contracts
 
 Akashic's Agent applet separates a live provider from the environment that

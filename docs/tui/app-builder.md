@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Trusted-local applet builder
 
 `akashic/tui/app-builder.f` implements the developer-facing Build and Install path from a format-1 project manifest to an immutable MF64 image, an installed manifest, and a durable app-catalog entry.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-png — PNG decoder
 
 A resumable decoder for PNG files. Like the [QOI decoder](qoi.md), it reads

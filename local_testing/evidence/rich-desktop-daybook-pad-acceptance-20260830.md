@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop Daybook-to-Pad acceptance — 2026-08-30
 
 Status: qualifying evidence ledger for the selected local reference-sink

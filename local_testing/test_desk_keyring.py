@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk's keyring: its prompts, its ticks and its notices (desk.f).
 
 The suite loads Desk natively and drives its keyring words over a fresh

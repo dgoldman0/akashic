@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Headless Date objects use the guest wall clock and UTC calendar.
 PROVIDED akashic-js-date
 REQUIRE wrappers.f

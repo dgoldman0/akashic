@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The app shell's notice: its own copy of the text, its meaning, the layout
 a paint decides once, its CELL bar, the UDLG model a renderer takes, and
 the press it takes, run in the native source runtime."""

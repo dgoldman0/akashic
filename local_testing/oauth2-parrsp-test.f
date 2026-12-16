@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused generic OAuth 2.0 PAR success-response callback contracts.
 \ This short guest filename remains within the MP64FS component limit.
 

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syn-membrane — Membrane + Noise Percussive Synthesis for KDOS / Megapad-64
 
 Models a struck membrane as two summed components: a frequency-sweeping

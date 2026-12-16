@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The cold-source loader with token forms in its containers.
 
 A linked chunk of a token build keeps its AKSRC001 container and holds the

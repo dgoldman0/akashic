@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Checked UTC date and time
 
 `akashic/utils/datetime.f` provides state-free Gregorian calendar conversion

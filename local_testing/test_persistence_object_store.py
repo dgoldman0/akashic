@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Linked contracts for the object store: texts named by their digest.
 
 The contracts run on a RAM volume, for files of their own, packs, copies,

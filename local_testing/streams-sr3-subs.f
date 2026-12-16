@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr3-subs.f - SR3 subscription checkpoint contracts
 \
 \ One deterministic one-core fixture qualifies an ingress connector's

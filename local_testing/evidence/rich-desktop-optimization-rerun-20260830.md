@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop optimization rerun evidence — 2026-08-30
 
 Status: non-normative measurement ledger for the local reference-sink rerun.

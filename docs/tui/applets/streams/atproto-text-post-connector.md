@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams AT Protocol text-post connector
 
 `atproto-text-post-connector.f` is the caller-owned Streams output adapter for

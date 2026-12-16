@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Bell 202 packet transmitter. HDLC supplies chronological bits. NRZI
 \ changes frequency on zero and retains both the tone and oscillator phase
 \ for one. The symbol clock uses the exact quotient over successive samples.

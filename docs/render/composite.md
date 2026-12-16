@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-composite — Alpha Compositing & Blend Modes for KDOS / Megapad-64
 
 Integer-only alpha compositing and blend modes operating on packed

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  page-file.f - Checked 4 KiB page records over an explicit VFS
 \ =====================================================================

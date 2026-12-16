@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Simulator improvements — 2026-09-12
 
 This checkpoint was measured in paired `simulator-improvements` worktrees.

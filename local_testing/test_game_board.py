@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A game board as a canonical text grid (akashic/tui/game/board.f).
 
 The checks build boards over small maps on native machines with a token

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for the durable sandbox module store on a RAM filesystem:
 \ installs, repeated operations, revoking, removing, reboots, first-use
 \ verification, and recovery from damaged objects, catalogs and packs.

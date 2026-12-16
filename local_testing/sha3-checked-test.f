@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ sha3-checked-test.f - checked MegaPad SHA3/SHAKE bridge contracts
 
 VARIABLE _s3-fails

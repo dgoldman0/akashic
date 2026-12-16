@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Tokenize the supported ECMAScript source grammar before execution.
 PROVIDED akashic-js-lexer
 REQUIRE bigint.f

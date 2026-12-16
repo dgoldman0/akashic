@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Streams posts a person's exact version, and lists the drafts for Bluesky.
 
 The posting part of tui/applets/streams/streams.f.  A Streams instance runs

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contracts for packing old loose texts as deltas: every version reads
 back the same after a run, faults during a run leave only what the open
 sweep removes, a full volume's reclaim deletes a delta pack whole, a run

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ future.f — Promises and ASYNC/AWAIT for KDOS / Megapad-64
 \
 \ Futures and promises for asynchronous result passing.  ASYNC

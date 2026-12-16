@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-critical — Critical Sections & Preemption Control for KDOS / Megapad-64
 
 Nestable preemption control combined with optional hardware spinlock

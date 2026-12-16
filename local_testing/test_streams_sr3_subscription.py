@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Linked one-core qualification for SR3 subscription checkpoints."""
 
 from __future__ import annotations

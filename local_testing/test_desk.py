@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Desk configuration (desk.f): theme and descriptor.
 
 Desk's closure takes minutes to load natively, so the suite loads one

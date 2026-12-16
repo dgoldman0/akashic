@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Retained resource session
 
 `akashic/interop/resource-session.f` is a caller-owned, activation-local client

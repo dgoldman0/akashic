@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ core.f — SML parser core for KDOS / Megapad-64
 \
 \ Element classification, validation, and attribute extraction

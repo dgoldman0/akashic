@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr3-delivery.f - Focused SR3 Landing 2 delivery evidence
 \
 \ This deterministic one-core fixture qualifies the current prerelease

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for building a sandbox plan from source: the source-sized
 \ artifact, compile and verify failures with their source spans, the
 \ record's states, and that a build returns every byte it allocates.

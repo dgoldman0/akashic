@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  sandbox-host.f - Thin Akashic lifecycle owner for one sandbox run
 \ =====================================================================

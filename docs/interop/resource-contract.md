@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Portable common-resource contracts
 
 `akashic/interop/resource-contract.f` publishes closed, bounded schemas and

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Buffer and sample-clock adapters for the public guest modem interfaces."""
 
 from itertools import cycle

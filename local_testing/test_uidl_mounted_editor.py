@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An editor made of canonical widgets, each mounted on its own region.
 
 Pad's editor is a tab strip over a text area.  Each is mounted on its own

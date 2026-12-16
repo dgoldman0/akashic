@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-feedc.f - Streams feed connector contracts
 \
 \ One deterministic one-core fixture refreshes feeds through the feed

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ uidl.f — LIRAQ UIDL Document Model (Layer 3, Spec §02)
 \
 \ Parses UIDL XML documents into a static-pool semantic element tree.

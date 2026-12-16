@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic audio Phase 4b — Voice Management.
 
 Tests: poly.f (polyphonic voice manager), porta.f (monophonic portamento).

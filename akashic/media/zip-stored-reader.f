@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Read the central directory of a single-disk stored ZIP. Member ranges
 \ borrow the caller's media source. Check the local header and its filename
 \ before exposing any payload. Release the directory with ZIPR-FREE.

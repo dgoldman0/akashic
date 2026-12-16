@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused executable contract for the exact Bluesky text-record encoder.
 
 PROVIDED bluesky-text-record-test

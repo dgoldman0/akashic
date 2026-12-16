@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A guest audio station. Test equipment sees only its audio device ports."""
 from radio_mail_volume import MailVolume
 from radio_station_endpoint import ax25_call

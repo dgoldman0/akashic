@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An observation made in several passes holds the relations it checked.
 
 The rich side captures a document family by family, and each family's

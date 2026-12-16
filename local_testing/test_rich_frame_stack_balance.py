@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A frame's build leaves the data stack as it found it, frame after frame.
 
 Each rich frame built afresh plans every document's menus (RUCP-BUILD),

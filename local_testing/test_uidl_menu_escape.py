@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An open menu closes on Escape before a shortcut takes the key.
 
 An application may bind Escape to a cancel of its own, as File Explorer

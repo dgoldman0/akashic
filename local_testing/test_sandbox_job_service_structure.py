@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Static contracts for the bounded sandbox job service.
 
 The executable gate (sandbox-job-service-gate) runs every job path.

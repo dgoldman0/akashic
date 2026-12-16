@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The memory a build's in-process boots leave behind (2026-12-12)
 
 The single-applet journey Desk with Daybook peaked at 890 MiB of aggregate

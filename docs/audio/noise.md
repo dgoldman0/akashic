@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-noise — Noise Generators for KDOS / Megapad-64
 
 Three noise generator types: white (LFSR), pink (Voss-McCartney),

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-screen — Virtual Screen Buffer
 
 Double-buffered character-cell screen. Widgets write to the back buffer via

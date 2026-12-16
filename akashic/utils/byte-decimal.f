@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Append unsigned decimal digits without changing BASE or borrowing shared
 \ formatting storage. The wide magnitude uses a low 32-bit limb.
 REQUIRE byte-buffer.f

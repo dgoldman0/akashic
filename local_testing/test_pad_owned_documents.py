@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Pad edits a document another component keeps, and posts it (pad.f S11c).
 
 The document's owner is the stand-in of doc_owner_fixture.py, given a

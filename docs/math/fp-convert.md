@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-fp-convert — FP16 ↔ Q16.16 Fixed-Point Conversions
 
 Bridge module connecting IEEE 754 floating-point (`fp32.f`, `fp16-ext.f`)

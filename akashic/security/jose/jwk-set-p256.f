@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  jwk-set-p256.f - Checked homogeneous public P-256 JWK Sets
 \ =====================================================================

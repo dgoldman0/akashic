@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr3-config.f - deterministic SR3 configuration contracts
 
 PROVIDED akashic-streams-sr3-config-record-contracts

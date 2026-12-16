@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4.f — bounded ext4 recovery plus read/staged-write ABI-1 VFS access
 \
 \ This is the current bounded implementation of akashic-ext4-rw-v1.  It owns

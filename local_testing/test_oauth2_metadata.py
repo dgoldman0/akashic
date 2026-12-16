@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused source and linked contracts for strict OAuth 2 metadata parsing."""
 
 from __future__ import annotations

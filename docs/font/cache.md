@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-cache — Glyph Bitmap Cache for KDOS / Megapad-64
 
 Direct-mapped hash cache for rasterized glyph bitmaps.  Avoids

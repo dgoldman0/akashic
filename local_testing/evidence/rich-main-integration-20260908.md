@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich-terminal integration to local mains — 2026-09-08
 
 The user authorized merging the measured rich-terminal and native-simulator

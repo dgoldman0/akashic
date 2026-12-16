@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Live architecture inventory and layering ratchet for the Desk refactor.
 
 The inventory is deliberately host-only and standard-library-only.  It scans

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """What a screen change sent and which guest words its steps ran under.
 
 A physical run with --screen-profile leaves, beside its performance trace,

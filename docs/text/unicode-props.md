@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-unicode-props — Unicode Text Properties
 
 One lookup gives every Unicode property the shared text contract

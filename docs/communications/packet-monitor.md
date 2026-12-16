@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Two-way packet monitor
 
 A station operator can select a sent or received AX.25 packet, inspect the bytes and callsigns, and replay the audio around it. When the receiver loses a packet, the recording also lets the operator select the affected time interval without a decoded frame. The monitor runs headlessly. A guest modem, a recording and a KISS terminal node controller can all contribute observations.

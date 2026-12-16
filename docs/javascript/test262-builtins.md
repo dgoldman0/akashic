@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Test262 built-ins directories in Akashic
 
 This milestone runs the upstream `Object`, `Function`, `Math`, `String`, `Array`, `Error`, `NativeErrors`, `ArrayIteratorPrototype`, `StringIteratorPrototype` and `Iterator/prototype/Symbol.iterator` directories of Test262's built-ins whole, at revision `b0f0d0972a66d8d35665c16edba725889faef15b`, with the harness files they include, `propertyHelper.js` and `nativeErrors.js` among them. The fixtures are the upstream files byte for byte, each checked against its git blob hash when copied. [Case list](test262-builtins.txt) · [Exclusions](test262-exclusions.txt)

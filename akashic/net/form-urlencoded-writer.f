@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  form-urlencoded-writer.f - Caller-owned bounded form body writer
 \ =====================================================================

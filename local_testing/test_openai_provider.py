@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """OpenAI's Responses provider, bounded by memory alone.
 
 The provider's event codec (providers/openai/event-codec.f) checks each

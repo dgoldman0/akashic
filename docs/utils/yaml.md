@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-yaml — YAML 1.2 Reader & Builder for KDOS / Megapad-64
 
 A cursor-based YAML 1.2 library for KDOS Forth.

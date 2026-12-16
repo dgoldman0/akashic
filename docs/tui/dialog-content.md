@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # DIALOG and BUTTON content lowering
 
 `akashic/tui/dialog-content.f` converts a complete canonical [UDLG

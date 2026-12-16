@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for tui/event.f (TUI Event Loop & Dispatch).
 
 Every check runs on a fresh native machine (native_forth.py) with KDOS,

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Paired typing latency investigation — September 16, 2026
 
 Three alternating previous/current pairs do not reproduce a consistent

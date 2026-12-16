@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pictures the terminal decodes — 2026-10-11
 
 Part 9 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md)

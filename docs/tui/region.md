@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-region — Rectangular Clipping Regions
 
 A region is a clipping rectangle within the screen.  Widgets draw

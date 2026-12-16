@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ pbkdf2-sha256-test.f - PBKDF2-HMAC-SHA-256 contracts and cycle counts
 
 PROVIDED akashic-pbkdf2-test

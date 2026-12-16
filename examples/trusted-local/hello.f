@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ hello.f - smallest useful trusted-local Desk applet
 \
 \ This source is deliberately ordinary Forth.  Pad's Build & Install

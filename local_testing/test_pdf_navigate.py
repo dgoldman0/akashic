@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/navigate.f, pdf/tree.f, pdf/textstr.f and PDF-PAGE-INDEX:
 where a PDF's links and outline go.
 

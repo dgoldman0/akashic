@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical restricted sandbox source language
 
 **Status:** Stage 0 language reference, narrowed for active Stage 1

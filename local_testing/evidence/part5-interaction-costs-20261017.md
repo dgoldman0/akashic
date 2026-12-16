@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Prompts, dialogs and notices: what they cost — 2026-10-17
 
 Step 8 of part 5 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md)

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused strict OAuth 2 authorization-server metadata contracts.
 
 PROVIDED akashic-o2md-contracts

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute exact production DLG1 and BTN1 validation on both simulator
 engines (APT-1-RETAINED-1 sections 9.3 and 9.4)."""
 from __future__ import annotations

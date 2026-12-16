@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth 2 HTTP form POST owner
 
 `security/oauth2/http-post.f` owns one bounded OAuth 2

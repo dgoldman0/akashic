@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused gates for retained remote-JWKS AT OAuth composition.
 \
 \ The generic HRES transport, deployment binder, checked selector, and

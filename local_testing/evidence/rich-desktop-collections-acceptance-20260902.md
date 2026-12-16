@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop semantic-collections acceptance — 2026-09-02
 
 Status: historical qualifying evidence ledger for the collection-only local

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Visit all audio and unavailable intervals of an open recording, in order.
 \ The visitor receives (pcm|0 first frames kind clip context -- ior). Only
 \ data rows have a PCM address. It is borrowed until the callback returns.

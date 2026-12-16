@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ A two-way packet monitor. Each instance owns its modem, sample histories
 \ and working storage. A receive block can yield several packet observations.
 \ Consume each observation before the next operation that publishes one.

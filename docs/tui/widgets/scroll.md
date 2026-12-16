@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/widgets/scroll.f — Scrollable Viewport Widget
 
 **Layer:** 7  

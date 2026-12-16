@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for the Library's search index.  The candidates of a term are
 \ the same whether its documents' runs wait or have merged into the
 \ blocks: for a one-byte term, every document holding the byte; for a

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production TUI event loop and its idle decision.
 
 TUI-EVT-LOOP, its pass, posted-action drain, tick and resize checks, and

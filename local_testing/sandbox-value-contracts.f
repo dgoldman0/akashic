@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused deterministic contracts for the neutral canonical sandbox value
 \ codec and invocation-local arenas.  These are intentionally bounded:
 \ they qualify format/UTF-8/map/handle/publication contracts without a

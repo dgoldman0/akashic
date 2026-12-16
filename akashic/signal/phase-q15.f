@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Linear interpolation of the signed Q15 sine at 256 equal phase intervals.
 \ One turn spans 2^32 phase units. Each interval stores the intercept
 \ scaled by 2^24 and the signed change to the next knot.

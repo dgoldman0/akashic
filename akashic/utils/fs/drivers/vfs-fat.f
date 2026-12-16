@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-fat.f — FAT16/FAT32 binding for the VFS layer
 \
 \ Bridges the abstract VFS to FAT16 and FAT32 formatted volumes.  This

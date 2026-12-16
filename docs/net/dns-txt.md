@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # DNS TXT wire utility
 
 `akashic/net/dns-txt.f` is a protocol-neutral, caller-owned DNS wire utility.

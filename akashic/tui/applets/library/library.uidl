@@ -1,4 +1,6 @@
 <uidl arrange=stack>
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <menubar id=mbar>
 <menu label=File>
 <item text=Reload do=reload key=Ctrl+R/>

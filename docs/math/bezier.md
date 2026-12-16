@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-bezier — Bézier Curve Primitives for KDOS / Megapad-64
 
 Quadratic and cubic Bézier evaluation, flatness testing, and adaptive

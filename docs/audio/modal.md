@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syn-modal — Inharmonic Partial (Modal) Synthesis for KDOS / Megapad-64
 
 Generates struck/plucked sounds as a sum of N sinusoidal partials,

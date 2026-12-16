@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """interop/intent-locator.f: the selector a posted intent's locator gives.
 
 The suite registers two resource.open handlers in a router, as Pad's and

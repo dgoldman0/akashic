@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-scale structural and target byte oracles for native-to-STX1."""
 
 from __future__ import annotations

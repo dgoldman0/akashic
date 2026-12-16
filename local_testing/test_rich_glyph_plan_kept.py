@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A glyph plan the producer holds is kept only for exactly its inputs.
 
 The residual planner reads the draw's planes, the claims, how many of them

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for the caller-owned createRecord JSON codec.
 \
 \ The arenas below are fixture vector storage, not production instance

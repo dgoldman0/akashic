@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-ai-fsm — Finite State Machines
 
 A state machine gives an entity a mood: a current state with callbacks

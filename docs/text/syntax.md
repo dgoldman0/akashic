@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syntax — Syntax Highlighting by Meaning
 
 Line-by-line scanners that fill a style map: one meaning per byte of a

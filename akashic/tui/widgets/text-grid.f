@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  text-grid.f -- Canonical renderer-neutral logical text grid widget
 \ =====================================================================

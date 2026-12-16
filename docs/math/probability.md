@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-probability — Probability Distributions & Hypothesis Testing
 
 Probability density/mass functions, cumulative distribution functions,

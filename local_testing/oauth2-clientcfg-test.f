@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for the immutable generic OAuth client configuration.
 
 PROVIDED oauth2-clientcfg-test

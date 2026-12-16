@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT OAuth confidential inline deployment over HTTP resources
 
 `akashic/atproto/oauth-inline-hres.f` is the retained-resource boundary between

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ binimg.f -- relocatable MF64 dictionary images
 \
 \ Version 2 adds named exports and makes the in-memory image the

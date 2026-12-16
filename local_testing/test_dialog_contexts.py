@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Each application's dialog lives in its UIDL context."""
 
 from test_uidl_collection_snapshot import _run_forth

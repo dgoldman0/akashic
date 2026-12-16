@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Checks in a typed letter's frame — 2026-10-25
 
 A thin rich path is under discussion: one that keeps the rich terminal's

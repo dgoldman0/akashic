@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Own one WAV reader and its open file on a mounted volume. Any word
 \ accepting a WAV reader can borrow the result until WAV-VFS-CLOSE.
 REQUIRE wav-source.f

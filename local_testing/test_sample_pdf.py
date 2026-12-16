@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The sample PDFs on the Desktop disk (sample_pdf.py), read by Akashic.
 
 Each copy is the same file every time it is written.  Akashic's PDF reader

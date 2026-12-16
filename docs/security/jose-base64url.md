@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-jose-base64url — Canonical Unpadded Base64url
 
 `jose/base64url.f` is a strict RFC 4648 Base64url codec for JOSE. It is

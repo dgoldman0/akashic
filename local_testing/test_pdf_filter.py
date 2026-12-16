@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/filter.f: a PDF stream's bytes through its filters.
 
 Each filter is checked against Python: Flate against zlib, with the PNG

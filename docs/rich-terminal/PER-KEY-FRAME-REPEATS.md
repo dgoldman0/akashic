@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Per-key frame work: what repeats, and what it takes to stop — design, 2026-09-28
 
 Status:

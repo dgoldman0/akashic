@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Caller-owned assembly space for one incoming frame. A complete frame
 \ remains borrowed by its consumer until FRAME-BUFFER-RESET. Exceeding the
 \ supplied capacity discards the entire candidate until its next boundary;

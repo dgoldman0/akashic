@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Exact FDC1 byte oracles for real native UFLD lowering."""
 from __future__ import annotations
 

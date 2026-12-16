@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Complete SERIES and WAVEFORM admission
 
 The SERIES lane publishes one complete, immutable history in a single

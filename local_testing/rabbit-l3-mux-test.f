@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Pending-first RemoteSub consumption and cumulative EVENT ACK composition.
 
 PROVIDED rabbit-landing3-mux-test

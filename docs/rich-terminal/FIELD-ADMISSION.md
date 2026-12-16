@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Typed FIELD admission
 
 FIELD uses the existing CONTROL lane and its immutable root bounds. It is

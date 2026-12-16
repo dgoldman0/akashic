@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Stateful one-peer contracts for the generic Rabbit server facade.
 
 PROVIDED rabbit-server-test

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Production neutral, provider and wire FIELD routes on both engines."""
 import struct
 import pytest

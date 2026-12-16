@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Daybook realizes its document for a Practice that binds it.
 
 tui/applets/daybook/realize.f runs in the native simulator over a RAM

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused RAM-VFS contracts for the L12 Desk/Library semantic service.
 
 PROVIDED akashic-library-service-l12-contracts

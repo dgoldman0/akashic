@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Production SERIES publisher: complete copied graphs, independent IDs and reuse."""
 from test_data_graphics_series import series_runtime
 import re

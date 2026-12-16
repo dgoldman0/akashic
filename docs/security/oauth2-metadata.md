@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth 2 authorization-server metadata
 
 `security/oauth2/metadata.f` is a strict, bounded parser for the subset of

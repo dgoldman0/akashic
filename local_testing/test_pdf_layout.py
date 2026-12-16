@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/layout.f: a page's runs of text as a document's blocks.
 
 A page written by hand holds one of each thing the layout knows: a large

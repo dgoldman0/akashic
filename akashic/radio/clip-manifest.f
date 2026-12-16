@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Encode the v1 manifest as UTF-8 JSON. Sample moments use both limbs of
 \ the exact meter. File offsets and station clock readings use unsigned cells.
 REQUIRE packet-clip.f

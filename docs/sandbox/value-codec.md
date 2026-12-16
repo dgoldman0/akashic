@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical typed-value codec
 
 **Status:** Stage 0 long-term codec reference; deferred from the Stage 1 gate

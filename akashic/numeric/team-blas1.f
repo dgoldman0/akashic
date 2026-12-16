@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  numeric/team-blas1.f - Level-1 kernels on a team of cores
 \ =====================================================================

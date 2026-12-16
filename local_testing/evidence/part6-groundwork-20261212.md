@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Part 6's groundwork (2026-12-12)
 
 Release plan Part 6's first four slices, P6.1 to P6.4 of the accepted

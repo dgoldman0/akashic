@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  text-tables.f — PDF's simple encodings, glyph names and the
 \  widths of the standard fonts

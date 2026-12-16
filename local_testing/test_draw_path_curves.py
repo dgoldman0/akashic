@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A path's segments start where the last one ended (render/draw.f).
 
 The stack-effect checker of toolchain/language found DRAW-PATH-QUAD

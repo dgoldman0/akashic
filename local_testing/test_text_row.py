@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Row layout on the cell grid: akashic/text/text-row.f.
 
 The client and the terminal each lay out rows under APT-1-TEXT, and they

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the producer's owner open against a terminal that refuses it.
 
 The real first attempt and opening step run on both executors.  The owner

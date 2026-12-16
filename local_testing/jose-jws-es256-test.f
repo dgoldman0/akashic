@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ jose-jws-es256-test.f - Strict generic compact-JWS ES256 contracts
 
 PROVIDED akashic-jjws-contracts

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-draw — Cell-Level Drawing Primitives
 
 Convenience words for common drawing operations on the current

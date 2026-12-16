@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ profile.f — LIRAQ Presentation Profile Parser (Spec §07)
 \
 \ Loads and queries YAML presentation profiles using akashic-yaml.

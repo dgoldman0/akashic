@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Diagnostic: test full TUI demo boot from disk.
 
 Boots the exact same disk image as demo_tui.py, but captures all output

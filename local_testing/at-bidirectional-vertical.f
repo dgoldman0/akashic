@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused authenticated AT Protocol ingress and outbox-egress qualification.
 \
 \ One real author-feed owner fetches a deterministic PDS page through the

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  uidl-semantic-content-stx1.f -- frozen native text to STX1
 \ =====================================================================

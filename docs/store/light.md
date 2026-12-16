@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-light — Light Client Protocol for KDOS / Megapad-64
 
 Inclusion proofs of account state for light clients.  A light client

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ color.f — xterm-256 Palette Color Conversion
 \
 \ Shared TUI color utilities: maps 24-bit RGB to the nearest xterm-256

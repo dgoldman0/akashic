@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-2d-pathfind — Grid-Based A* Pathfinding
 
 A* search and distance fields over a collision map. A search is made once

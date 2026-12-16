@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk Library Burrow Checkpoint 5
 
 **Status:** complete integrated product qualification green

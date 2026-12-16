@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production app-shell loop words and their idle decision.
 
 The loop, pass, posted-action drain, tick check, idle predicates and

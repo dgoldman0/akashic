@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """utils/blob-slot.f on the native executor.
 
 A slot owns a copy of its bytes, and setting it from its own bytes or to

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ generation-pair-contracts.f - policy-neutral generation-pair contracts
 
 \ Module keys are limited to 23 characters.  Keep this key distinct from the

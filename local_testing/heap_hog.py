@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Forth lines that take the whole heap, for tests of what a VFS does when
 its cache cannot have another page.
 

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Frozen golden corpus for the sandbox VM.
 \
 \ Each case builds one module and runs it many ways, folding every

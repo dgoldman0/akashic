@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-toml — TOML v1.0 Reader for KDOS / Megapad-64
 
 A zero-copy, cursor-based TOML 1.0 reader for KDOS Forth.

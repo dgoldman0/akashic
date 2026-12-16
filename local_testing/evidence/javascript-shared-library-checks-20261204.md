@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Shared integer, calendar and UTF-16 checks, 4 December 2026
 
 Akashic `1c2b3a1af79c` contains the integer library shared by JavaScript and floating-point decimal conversion (`f7f7b704`), signed Unix-day conversion (`8eb14dc6`), and UTF-16 pair handling in JavaScript, JSON and PDF (`1c2b3a1a`). The guest ran on MegaPad `95d0c6a32cdf`. The test selector came from fantasy-engine `36780570`, with LM1 at `800cf80c`.

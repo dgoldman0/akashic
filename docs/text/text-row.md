@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-text-row — One Row of Text on the Cell Grid
 
 Lays out one row of UTF-8 text the way the shared text contract

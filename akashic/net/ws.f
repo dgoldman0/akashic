@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ ws.f — WebSocket client for KDOS / Megapad-64 (RFC 6455)
 \
 \ WebSocket protocol for real-time bidirectional communication.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-web-server — HTTP Server Accept Loop for KDOS / Megapad-64
 
 Accept loop, connection handling, and request→dispatch→response

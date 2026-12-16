@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """FIELD has RUHA banks of its own through capture, reuse and fallback."""
 
 import re

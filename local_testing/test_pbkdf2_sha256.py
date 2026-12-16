@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused linked qualification for resumable PBKDF2-HMAC-SHA-256.
 
 The guest derives the RFC 7914 vectors and keys that exercise a hashed long

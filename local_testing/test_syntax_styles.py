@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Syntax highlighting by meaning (text/syntax.f, text/text-style.f).
 
 The scanners fill a style map with one meaning per byte of a line, and

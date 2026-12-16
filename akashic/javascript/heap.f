@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Context-owned JavaScript values, environments and bytecode.
 PROVIDED akashic-js-heap
 REQUIRE ../numeric/decimal.f

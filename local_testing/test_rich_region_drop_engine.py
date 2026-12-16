@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A DELTA defines and drops regions through the APT-1 engine.
 
 FRAMES-FOLLOW-CHANGE 9c.2b.  A DELTA may define a region and the controls

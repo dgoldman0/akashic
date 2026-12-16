@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The global TLS root set: net/web-roots/ and net/web-roots.f.
 
 The bundle is generate_web_roots.py's output from NSS's certdata.txt, so the

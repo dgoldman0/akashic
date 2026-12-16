@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Trusted-local applet manifests
 
 `akashic/tui/app-manifest.f` parses and validates format-1 manifests for locally authored native applets. The manifest is an integrity and ABI contract. It is not a signature, permission model, capability declaration, or sandbox boundary.

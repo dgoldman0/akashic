@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Minimal target byte/validator oracle for neutral semantic collections.
 
 The oracle loads the production lower family module verbatim except for its

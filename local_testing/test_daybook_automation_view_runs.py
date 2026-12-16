@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/automation-view.f: the view's Agent runs.
 
 The view reads the Daybook dispatch suite's service, with its scripted

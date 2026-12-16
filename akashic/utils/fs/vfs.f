@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs.f — Abstract VFS data structure for KDOS Forth
 \
 \ Each VFS instance keeps its fixed records in a KDOS arena of its own:

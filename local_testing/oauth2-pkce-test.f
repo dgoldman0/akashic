@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ oauth2-pkce-test.f - Focused generic RFC 7636 S256 contracts
 
 PROVIDED akashic-opkce-contracts

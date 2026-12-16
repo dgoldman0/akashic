@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The Agent's citations (2026-12-14)
 
 Release plan Part 6's slice P6.10 lets the Agent cite what its tools read

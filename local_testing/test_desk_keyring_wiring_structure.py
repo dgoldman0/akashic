@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Static contracts for how Desk hosts the passphrase keyring.
 
 Desk opens the keyring in its own home once its stores' places exist,

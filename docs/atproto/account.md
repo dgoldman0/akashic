@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Bluesky account owner
 
 `akashic/atproto/account.f` signs one person in to their Bluesky account,

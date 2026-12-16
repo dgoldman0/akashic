@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Qualified resource locators
 
 `akashic/interop/qualified-locator.f` defines the closed, pointer-free QLOC

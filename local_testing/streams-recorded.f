@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-recorded.f - a feed binding that answers with a recorded feed
 \
 \ Desk with Streams alone, and a configuration built for a journey

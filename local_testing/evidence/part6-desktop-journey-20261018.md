@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Part 6 closing runs — 2026-10-18
 
 Part 6 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md),

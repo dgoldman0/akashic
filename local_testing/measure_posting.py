@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """What posting adds, in guest steps, and the outbox's reclaim backlog.
 
 Counts semantic steps on the MegaPad simulator, natively, in the machines

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ trig.f — FP16 trigonometric functions
 \
 \ Polynomial approximations optimised for FP16's 10-bit mantissa.

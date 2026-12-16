@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-binimg Phase 1 (Core Saver), Phase 2 (Core Loader),
 Phase 3 (Imports), and Phase 4 (Module System Integration).
 

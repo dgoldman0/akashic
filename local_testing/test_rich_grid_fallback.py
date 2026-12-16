@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute typed-grid capability fallback in the production collection writer.
 
 Both semantic executors run the real writer, capability predicate, native item

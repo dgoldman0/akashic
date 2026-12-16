@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Typed text that mixes scripts, for the Pad and Daybook journeys.
 
 Each text mixes English, Chinese, an accent built from a combining mark, an

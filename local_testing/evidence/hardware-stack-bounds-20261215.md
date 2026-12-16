@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Evidence: Step 2 Hardware Stack Bounds (2026-12-15)
 
 Implements and verifies **Step 2: Hardware stack bounds that KDOS sets** per `/home/kir/.cache/fantasy-engine/notes/stack-guard-20261214/DESIGN.md` (all 9 choices decided 2026-12-15).

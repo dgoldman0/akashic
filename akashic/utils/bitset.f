@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  bitset.f - Checked caller-bounded LSB0 bitmap algebra
 \ =====================================================================

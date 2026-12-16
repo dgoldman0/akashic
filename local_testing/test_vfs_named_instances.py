@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Every filesystem operation in Akashic names its instance.
 
 KDOS once kept a process-wide current filesystem: VFS-USE selected an

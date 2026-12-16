@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ mat2d.f — 2×3 affine transform matrices (FP16)
 \
 \ A 2×3 matrix stored as 6 consecutive FP16 values in memory,

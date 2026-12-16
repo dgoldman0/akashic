@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for integer SIMD / multi-mode tile engine support (simd.f).
 
 Tests: mode words (U8-MODE, U16-MODE, U32-MODE, etc.),

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/app-shell.f — TUI Application Shell Runtime
 
 **Layer:** 7 (above term-init.f)  

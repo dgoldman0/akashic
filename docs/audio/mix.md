@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-mix — N-Channel Mixer for KDOS / Megapad-64
 
 Mixes up to 16 mono input channels to a stereo master output buffer.

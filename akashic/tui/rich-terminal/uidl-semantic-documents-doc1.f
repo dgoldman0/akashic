@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  uidl-semantic-documents-doc1.f -- frozen native document to DOC1
 \ =====================================================================

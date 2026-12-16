@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Executable gate for the sandbox job service: submission through a taken
 \ result, every job lifecycle path, and cleanup.
 

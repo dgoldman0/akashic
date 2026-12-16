@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Library collection's change feed, library.collection.changes.
 
 Library runs in the native simulator over the RAM volume of the realize

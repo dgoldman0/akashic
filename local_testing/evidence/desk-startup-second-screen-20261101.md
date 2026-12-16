@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk startup's second cell screen — 2026-11-01
 
 [desk-startup-20261030.md](desk-startup-20261030.md) traced the second complete

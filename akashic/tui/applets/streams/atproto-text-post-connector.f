@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  atproto-text-post-connector.f - Authenticated Bluesky text egress
 \ =====================================================================

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # FIELD publication from ordinary widgets
 
 The hybrid producer lowers canonical, mounted `UFLD` models from the immutable

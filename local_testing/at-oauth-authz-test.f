@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused durable public-client continuation from PAR_READY through the
 \ browser authorization URI, strict issuer callback, and grant loan.
 

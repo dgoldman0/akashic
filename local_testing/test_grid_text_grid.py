@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Grid's real model builder: typed display values, geometry, reuse and input."""
 from pathlib import Path
 import re

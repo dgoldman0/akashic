@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Bell 202 receiver efficiency on one MP64 core
 
 The receiver processed a 48-sample block in 97,162 guest cycles using the precomputed oscillator coefficients and the revised sample loop. At 48,000 samples per second on a 100 MHz core, the block has a budget of 100,000 cycles. The measured margin is 2,838 cycles, or 28.38 microseconds. Sustained capture, packet delivery, and the worst block in a stream still need timing on the full station.

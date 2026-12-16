@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Complete SERIES and WAVEFORM publication
 
 The hybrid producer consumes canonical DATA_GRAPHICS snapshots from ordinary

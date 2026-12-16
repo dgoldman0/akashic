@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  desk-apt1.f — Explicit APT-1 composition for the Akashic Desk
 \ =====================================================================

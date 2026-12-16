@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for applet-local canonical Library document values.
 
 PROVIDED akashic-library-document-values-l12-contracts

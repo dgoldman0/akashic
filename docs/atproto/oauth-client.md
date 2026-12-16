@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT OAuth Client Selection Policy
 
 `akashic/atproto/oauth-client.f` qualifies one immutable generic OAuth client

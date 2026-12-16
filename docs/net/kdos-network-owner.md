@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Shared KDOS network owner
 
 `akashic/net/kdos-network-owner.f` is the minimal machine-layer

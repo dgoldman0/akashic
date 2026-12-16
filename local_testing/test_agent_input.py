@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """How much of a provider's input room a prompt and a reference take.
 
 JSON-ESTR-LEN is checked against what JSON-ESTR writes, OAI-TURN-INPUT-U

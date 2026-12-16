@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent's save budget while a run streams.
 
 While a run streams, the runtime saves its conversation again no sooner than

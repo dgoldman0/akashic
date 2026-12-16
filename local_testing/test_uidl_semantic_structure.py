@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only structural locks for renderer-neutral UIDL semantics."""
 
 from __future__ import annotations

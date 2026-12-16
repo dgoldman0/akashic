@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for vfs-fat.f — the FAT16/FAT32 VFS binding.
 
 These tests attach a formatted FAT16 or FAT32 image through the checked

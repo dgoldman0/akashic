@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ A bounded FIFO of whole frames. Each slot holds a descriptor reference.
 \ Successful offer transfers the descriptor and its payload to the port.
 \ Successful receive transfers both to the consumer, including after close.

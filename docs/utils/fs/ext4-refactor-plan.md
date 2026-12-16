@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 recovery refactor plan
 
 This document fixes the refactor sequence that follows the bounded depth-zero

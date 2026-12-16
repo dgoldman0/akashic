@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused A/B root-slot and immutable B+tree snapshot-audit contracts.
 \
 \ This fixture reuses the compact RAM-VFS builders from persist-btree-test.f

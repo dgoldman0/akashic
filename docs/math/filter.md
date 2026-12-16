@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-filter — Digital Filters for KDOS / Megapad-64
 
 FIR, IIR biquad, 1D convolution, moving average, median, and

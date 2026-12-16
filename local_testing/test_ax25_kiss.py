@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Byte vectors, bounded writes and incremental KISS over real NIO ports."""
 
 import pytest

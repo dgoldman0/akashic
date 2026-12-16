@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-array — Formats, arrays, and workspaces
 
 The base of the numeric package: FP32 and FP64 formats, status codes, and

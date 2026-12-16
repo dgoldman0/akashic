@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams' Bluesky destination on first use: checks and costs (2026-12-14)
 
 Streams stage 7 (Akashic 830fb77de) let a person post a Library draft to

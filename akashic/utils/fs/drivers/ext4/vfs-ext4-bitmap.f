@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4-bitmap.f — exact ext4 allocation-bitmap admission
 \
 \ Internal dependency of the vfs-ext4.f public facade.

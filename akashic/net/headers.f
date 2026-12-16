@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ headers.f — HTTP header builder & parser for KDOS / Megapad-64
 \
 \ Stage 5-6 of the net/ library.  Replaces duplicated header code

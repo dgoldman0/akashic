@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Prove the composed SR2/SR3 journey across two isolated cold boots.
 
 The first one-core process creates exact SR2 outputs, admits three durable

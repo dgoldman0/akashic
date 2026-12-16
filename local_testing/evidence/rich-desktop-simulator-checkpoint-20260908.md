@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop simulator checkpoint — 2026-09-08
 
 Status: stopped diagnostic checkpoint, not rich Desktop acceptance. The

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Pictures through the screen producer: IMAGE statics and the lane's jobs.
 
 The real build, audit, comparison and lane words run on both executors.

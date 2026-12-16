@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ rss.f - RSS 2.0 codec and typed model, sized to content
 \
 \ Records, strings and lists live in the decode's arena (model.f): each

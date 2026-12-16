@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """cbor.f on the simulator.
 
 The module loads, its decoder reads back what its encoder writes, and

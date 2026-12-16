@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """What decompression costs the device, in guest steps.
 
 This counts the steps on the MegaPad simulator, natively:

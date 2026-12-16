@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Retain one packet from either side of a station, including its provenance.
 \ The observation starts with a FRAME descriptor; its payload follows inline.
 REQUIRE frame-port.f

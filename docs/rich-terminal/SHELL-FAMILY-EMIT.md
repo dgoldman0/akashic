@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Immutable family emission
 
 `akashic/tui/rich-terminal/shell-family-emit.f` provides

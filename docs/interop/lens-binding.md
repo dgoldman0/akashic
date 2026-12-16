@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Activation-local lens bindings
 
 `akashic/interop/lens-binding.f` binds a semantic RID to one live component

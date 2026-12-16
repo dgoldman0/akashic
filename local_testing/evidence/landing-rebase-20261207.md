@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Commit IDs before and after the landing's rebase — 2026-12-07
 
 On 2026-12-07 the JavaScript engine and the external-memory allocator work

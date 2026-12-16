@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Streams keeps its store in its home's folder.
 
 One RAM volume holds /records/own.  Where a check needs a home, the

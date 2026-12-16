@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The clipboard keeps every copy while memory allows (utils/clipboard.f).
 
 The clipboard once kept the newest 8 copies in a fixed ring.  Here it keeps

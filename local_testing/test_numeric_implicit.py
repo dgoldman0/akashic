@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Conjugate gradient and implicit heat steps: numeric/cg.f and heat2d.f.
 
 Each step is compared bit for bit with numeric_reference.py: the solution,

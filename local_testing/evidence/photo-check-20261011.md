@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A real photograph through the physical viewer — 2026-10-11
 
 The pictures checked until now were the generated 160 by 100 sunset, which

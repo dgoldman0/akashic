@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-box — Box Drawing & Borders
 
 Draw rectangular borders and frames using Unicode box-drawing

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ toml.f — TOML v1.0 reader for KDOS / Megapad-64
 \
 \ Zero-copy cursor-based parser following the same (addr len)

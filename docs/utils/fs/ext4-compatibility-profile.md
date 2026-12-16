@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic ext4 compatibility profile v1
 
 This document ratifies the exact ext4 format that the Akashic ext4 binding

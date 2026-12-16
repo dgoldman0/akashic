@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Killed runs on the user volume: a power cut at each flush.
 
 The writers of the user volume run one operation each on MegaPad's native

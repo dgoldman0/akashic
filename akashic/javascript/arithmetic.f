@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Binary64 and 32-bit integer arithmetic for JavaScript's numeric operators.
 PROVIDED akashic-js-arithmetic
 REQUIRE values.f

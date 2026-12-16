@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Complete family admission and shell capture through the real RTAPT bridge."""
 from dataclasses import replace
 import hashlib

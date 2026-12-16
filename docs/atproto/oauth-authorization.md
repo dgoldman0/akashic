@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol OAuth browser authorization
 
 `akashic/atproto/oauth-authorization.f` is the state-free AT Protocol adapter

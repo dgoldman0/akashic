@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Decompression: the inflater, PNG pictures in CELL, gzip web bodies — 2026-10-12
 
 Part 13 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md),

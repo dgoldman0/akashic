@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Everyday's journey, through the physical viewer.
 
 Everyday is the configuration fantasy-engine ships for daily computing

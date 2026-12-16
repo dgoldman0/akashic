@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The rich terminal's host bounds for an image's session.
 
 RichTerminalProfile holds the bounds an image gives MegaPad's hosted rich

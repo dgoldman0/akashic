@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical typed FIELD model
 
 `akashic/tui/field-model.f` defines `UFLD`, a caller-owned, pointer-free value

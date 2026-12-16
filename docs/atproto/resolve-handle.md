@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Handle lookup on the account's PDS
 
 `akashic/atproto/resolve-handle.f` asks the PDS that one bound, authenticated

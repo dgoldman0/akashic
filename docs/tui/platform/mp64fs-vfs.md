@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/platform/mp64fs-vfs.f — MegaPad-64 VFS composition
 
 **Layer:** TUI platform composition

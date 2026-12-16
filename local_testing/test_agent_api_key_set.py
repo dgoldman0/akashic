@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The API-key adapter reports every credential status (agent/auth/api-key.f).
 
 The stack-effect checker of toolchain/language found _AAK-SET, the

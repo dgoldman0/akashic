@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams SR2 bounded runtime shape
 
 **Status:** complete; runtime shape, cooperative HTTP, and connection

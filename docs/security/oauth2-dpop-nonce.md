@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth DPoP authorization-server nonce ownership
 
 `security/oauth2/dpop-nonce.f` is the provider-neutral owner for the latest

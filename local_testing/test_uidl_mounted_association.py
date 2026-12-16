@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Bounded execution of mounted-source ownership against real UIDL layouts.
 
 The production association and region validators run on both executors. Only

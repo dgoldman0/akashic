@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # First Test262 milestone for Akashic
 
 This milestone covers 11 upstream Test262 files for Akashic's headless JavaScript engine. The first file exercises the lexer's handling of a leading `#!` line in raw mode. The last program uses a loop, a branch, assignment and string conversion together. The paths in the case list are relative to Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. [Case list](test262-starter.txt) · [Upstream test tree](https://github.com/tc39/test262/tree/b0f0d0972a66d8d35665c16edba725889faef15b/test)

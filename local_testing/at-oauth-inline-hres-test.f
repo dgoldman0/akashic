@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused gates for acquired confidential inline AT OAuth deployment.
 \
 \ This fixture is evaluated after hres-contracts.f and the profile,

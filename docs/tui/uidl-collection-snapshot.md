@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical UIDL collection snapshots
 
 `akashic/tui/uidl-collection-snapshot.f` freezes renderer-neutral collection

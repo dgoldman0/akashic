@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Enrollment: a Practice's records written by the guest's own Practice code.
 
 An image whose spec names a Practice (ImageSpec.practice), a description

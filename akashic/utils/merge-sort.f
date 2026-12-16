@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ merge-sort.f - a stable merge sort of cells in an order the caller gives
 \ =====================================================================

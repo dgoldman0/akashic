@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ counting.f — Combinatorics & Frequency
 \ Part of Akashic math library for Megapad-64 / KDOS
 \

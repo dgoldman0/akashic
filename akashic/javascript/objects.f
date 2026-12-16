@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Object and Function built-ins: own keys, descriptors and integrity levels.
 PROVIDED akashic-js-objects
 REQUIRE library.f

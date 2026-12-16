@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical sandbox artifact and verifier contract
 
 **Status:** implemented by `akashic/sandbox/artifact.f`

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-utf8 — UTF-8 Codec
 
 Decode and encode Unicode codepoints in the standard `( addr len )`

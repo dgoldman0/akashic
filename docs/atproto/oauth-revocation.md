@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol token revocation with durable P-256 DPoP
 
 `akashic/atproto/oauth-revocation.f` builds one token revocation request

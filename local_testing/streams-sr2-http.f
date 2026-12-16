@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr2-http.f - first executable SR2 HTTP route gate
 
 PROVIDED akashic-streams-sr2-http-route-contracts

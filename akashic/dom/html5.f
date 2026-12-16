@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ html5.f — HTML5 document model layer
 \
 \ Sits atop dom.f and provides:

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Concurrency Library — Roadmap
 
 A structured concurrency library for KDOS / Megapad-64, layered on top

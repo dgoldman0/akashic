@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Residual rows and storage proofs — September 16, 2026
 
 The subsequent [delta-sort pass](DELTA-SORT-PERFORMANCE-20260916.md) reduces

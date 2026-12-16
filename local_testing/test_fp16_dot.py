@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """FP16-DOT and FP16-DOT32 in akashic/math/fp16.f.
 
 FP16-DOT takes its pairs 32 at a time.  It used to add the chunks' binary32

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/cmap.f: a font's ToUnicode map, or its embedded encoding.
 
 The maps are checked against what they say: the ToUnicode map xelatex

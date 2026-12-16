@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk opens the entry lenses the Practice's manifest names.
 
 A linked Desk starts over a Practice whose description names five lenses,

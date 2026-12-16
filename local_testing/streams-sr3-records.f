@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr3-records.f - deterministic SR3 record and ordered-index contracts
 
 PROVIDED akashic-streams-sr3-record-contracts

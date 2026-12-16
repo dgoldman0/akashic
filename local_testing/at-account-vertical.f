@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ The Bluesky account owner's vertical.
 \
 \ One owner signs in as the localhost OAuth client over a scripted network:

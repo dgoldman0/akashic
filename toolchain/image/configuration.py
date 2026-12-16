@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Configurations: what a machine runs, in one TOML file.
 
 A configuration names the Practice the machine starts with, with the lenses

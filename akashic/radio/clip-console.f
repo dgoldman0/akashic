@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Inspect a verified archive at the KDOS console, or publish any of its
 \ measured spans as a WAV. The clip continues to own the open input file.
 REQUIRE clip-file.f

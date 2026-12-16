@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The folder a store keeps its layout in (akashic/utils/fs/place-folder.f).
 
 One RAM volume holds a records folder.  Places over it, over a folder of

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """OpenAI's Responses provider shows a poll's text deltas as one event.
 
 One read of a reply can hold more small text deltas than the runtime's

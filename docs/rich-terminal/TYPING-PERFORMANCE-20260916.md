@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Typing latency — September 16, 2026
 
 The working target is individual characters at 5–10 characters/second with

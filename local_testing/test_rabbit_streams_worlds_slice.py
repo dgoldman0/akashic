@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify the transport-neutral Rabbit protocol foundation."""
 
 from __future__ import annotations

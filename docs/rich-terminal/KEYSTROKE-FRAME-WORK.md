@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A typed character's frame work — design, 2026-10-14
 
 Status: approved for parts 1 to 4 and 7 on 2026-10-14, and for parts 5 and

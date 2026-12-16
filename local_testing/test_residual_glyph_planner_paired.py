@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production residual planner against bounded paired CELL planes.
 
 The screen borrow is isolated with a deterministic Forth authority fixture.

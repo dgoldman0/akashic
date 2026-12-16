@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  token-response.f - Ephemeral generic OAuth 2 token-response decoding
 \ =====================================================================

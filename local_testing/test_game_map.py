@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Text maps (akashic/game/map.f).
 
 A map is a UTF-8 text file: a header of `key: value` lines holding a

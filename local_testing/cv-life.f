@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Bounded credential-vault composition lifecycle.
 \
 \ Load cv-deps.f, then the runner-packaged production vault body, then this

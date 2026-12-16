@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-image — a PDF's pictures, as files a viewer shows
 
 A picture drawn on a PDF's page is an image XObject (PDF 32000-1, section

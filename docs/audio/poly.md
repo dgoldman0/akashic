@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-poly — Polyphonic Voice Manager for KDOS / Megapad-64
 
 Wraps N identical `synth.f` voices into a polyphonic instrument with

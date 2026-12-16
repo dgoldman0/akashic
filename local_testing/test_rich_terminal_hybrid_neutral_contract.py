@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only structural locks for neutral one-pass hybrid admission."""
 
 from pathlib import Path

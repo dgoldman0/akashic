@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-blob-slot — Bytes of any length held by fixed-size records
 
 `akashic/utils/blob-slot.f` lets records of one fixed size hold bytes of

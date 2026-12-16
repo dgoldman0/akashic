@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ midi.f — MIDI byte protocol (parse and generate)
 \ Part of Akashic audio library for Megapad-64 / KDOS
 \

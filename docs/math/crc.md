@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-crc — CRC-32 / CRC-32C / CRC-64
 
 Hardware-backed, byte-exact CRC computations using MegaPad's CRC ISA engine.

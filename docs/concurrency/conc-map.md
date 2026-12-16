@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-conc-map — Concurrent Hash Map for KDOS / Megapad-64
 
 Thread-safe hash map built on KDOS §19 hash tables and `rwlock.f`.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-team-stencil2d — Grid stencils on a team
 
 `NST-LAPLACE` and `NST-UPDATE` (`stencil2d.md`) split across a team of cores

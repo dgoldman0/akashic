@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ uidl-chrome.f — Chrome Element Registrations (Phase 0)
 \
 \ Registers chrome + must-have + nice-to-have UI elements into the

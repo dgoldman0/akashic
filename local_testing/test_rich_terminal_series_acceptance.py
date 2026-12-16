@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Bounded ordinary-source evidence and acknowledged full-history Desk probes."""
 from dataclasses import replace
 from pathlib import Path

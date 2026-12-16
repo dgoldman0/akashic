@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Sequential single-disk ZIP writer for stored members on a seekable file.
 \ The caller owns the empty descriptor and file. ZIPW-END patches the local
 \ CRC and sizes after the payload, and ZIPW-FINISH writes the directory.

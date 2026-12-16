@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-semaphore Forth library (semaphore.f).
 
 Tests: SEMAPHORE, SEM-COUNT, SEM-WAIT (fast-path), SEM-SIGNAL,

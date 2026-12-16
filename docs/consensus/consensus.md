@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-consensus — Consensus Mechanism
 
 Four leader-election modes (PoW, PoA, PoS, PoSA) with an orthogonal STARK

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Ownership and state-boundary ratchets for neutral persistence."""
 
 from __future__ import annotations

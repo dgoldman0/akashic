@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-filter — a stream's bytes through its filters
 
 A PDF stream's data passes through the filters its dictionary names (PDF

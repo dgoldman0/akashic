@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/widgets/tabs.f — Tabbed Panel Widget
 
 **Layer:** 4B  

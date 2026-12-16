@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  sha512.f - Checked hardware SHA-512 and SHA-384 one-shot operations
 \ =====================================================================

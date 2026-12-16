@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-game-board — A Game Board as a Text Grid
 
 A board shows the part of a game's map that fits its region as one

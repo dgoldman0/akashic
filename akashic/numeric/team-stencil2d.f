@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  numeric/team-stencil2d.f - Grid stencils on a team of cores
 \ =====================================================================

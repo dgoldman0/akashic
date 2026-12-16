@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The app shell's stack-balance check (2026-12-14)
 
 Streams stage 7's Everyday journey stopped with an unknown execution token

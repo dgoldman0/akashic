@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-css — CSS Vocabulary for KDOS / Megapad-64
 
 A complete CSS reader, selector matcher, value parser, and builder

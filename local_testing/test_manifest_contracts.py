@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The applet manifest's checked contracts as a test.
 
 The ``manifest-contracts`` profile in akashic_tui.py boots the manifest

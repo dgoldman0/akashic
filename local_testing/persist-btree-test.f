@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ RAM-VFS contracts for the neutral immutable ordered index.
 
 PROVIDED akashic-persistence-btree-contracts

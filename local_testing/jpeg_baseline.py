@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A baseline JPEG encoder in integer arithmetic, for sample files.
 
 Writes a colour picture as a baseline sequential JPEG (ITU T.81): YCbCr

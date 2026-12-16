@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Two-peer useful-Burrow capstone for generic Rabbit owners.
 
 PROVIDED rabbit-cap-test

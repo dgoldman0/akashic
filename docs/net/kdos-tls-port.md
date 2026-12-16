@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Shared KDOS TLS port
 
 `akashic/net/transports/kdos-tls-port.f` is the canonical Akashic NIO

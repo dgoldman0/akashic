@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ cache.f — Glyph bitmap cache
 \
 \ Caches rasterized glyph bitmaps to avoid re-rasterizing frequently

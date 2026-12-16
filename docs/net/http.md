@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-http — HTTP/1.1 Client for KDOS / Megapad-64
 
 A full HTTP/1.1 client for KDOS Forth.  Abstracts TCP/TLS connections,

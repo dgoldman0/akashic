@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused qualification for retained remote-JWKS AT OAuth metadata."""
 
 from __future__ import annotations

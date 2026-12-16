@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ raster.f — Scanline rasterizer for glyph outlines (Stage C2)
 \
 \ Takes line segments (edges), rasterizes into an anti-aliased

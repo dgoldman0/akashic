@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Each remote provider offers its model exactly the turn's tools.
 
 The runtime puts a turn's tool gateway on the turn (ATURN.TOOL-GATEWAY):

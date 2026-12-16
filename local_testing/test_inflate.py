@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic utils/inflate.f against Python's zlib.
 
 Streams Python's zlib makes, at every level and strategy and in each

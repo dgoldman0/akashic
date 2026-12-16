@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The ext4 writer on volumes as a user volume is built and used.
 
 The fixture images of test_vfs_ext4.py carry a fixed population.  These

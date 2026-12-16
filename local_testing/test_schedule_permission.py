@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """runtime/schedule-permission.f on a RAM filesystem.
 
 The suite covers the store's lifecycle; grants, their replays and the

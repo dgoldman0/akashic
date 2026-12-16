@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  mandate-run.f - A delegated run's frozen Mandate, facet and budgets
 \ =====================================================================

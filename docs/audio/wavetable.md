@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-wavetable — Precomputed Waveform Lookup Tables for KDOS / Megapad-64
 
 Fast oscillator rendering via precomputed 2048-entry wavetables.

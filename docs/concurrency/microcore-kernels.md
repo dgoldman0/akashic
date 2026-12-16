@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Microcore kernels and where cores help Desk
 
 Status: direction accepted on 2026-10-27; nothing is implemented. MegaPad's

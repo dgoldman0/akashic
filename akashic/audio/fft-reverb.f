@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fft-reverb.f — FFT-based partitioned convolution reverb
 \ Part of Akashic audio library for Megapad-64 / KDOS
 \

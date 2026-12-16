@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The APT1 engine keeps one geometry proof per exact input.
 
 Complete, unchanged PT and engine sources run on the simulator, as in the

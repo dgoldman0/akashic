@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused deterministic handler-negotiation contracts.
 
 The router holds as many intents as memory does, and a negotiation keeps

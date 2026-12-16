@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Simulator suspension bookkeeping — September 16, 2026
 
 MegaPad `9b4041f` moves complete suspension snapshots into the native memory

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic — Deep Narrative Report
 
 > Structured notes across 40 source files and 90 doc files.  

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Guest cycles per sandbox VM instruction for a few loop motifs.
 \
 \ Each motif loops far longer than one measured slice, so a slice of

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused current-topology contracts for the L12 Library repository.
 
 PROVIDED akashic-library-rpath-l12-contracts

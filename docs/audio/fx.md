@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-fx — Audio Effects Collection for KDOS / Megapad-64
 
 Audio effects that transform PCM buffers in-place.  Each effect has a

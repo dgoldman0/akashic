@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Native bulk and pointer execution — September 16, 2026
 
 Ordinary string, memory and stack-pointer operations now stay inside the

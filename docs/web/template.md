@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-web-template — HTML Builder DSL / Micro-Templates for KDOS / Megapad-64
 
 Two complementary approaches over `html.f`:

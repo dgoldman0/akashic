@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Immutable OAuth client configuration
 
 `security/oauth2/client-config.f` is the provider-neutral runtime owner for

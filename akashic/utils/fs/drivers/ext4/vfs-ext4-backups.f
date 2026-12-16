@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4-backups.f — ext4 sparse-super and copy authority
 \
 \ Internal dependency of the vfs-ext4.f public facade.

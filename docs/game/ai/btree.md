@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-ai-btree — Behaviour Trees
 
 Behaviour trees order an entity's choices: each node, when run, returns

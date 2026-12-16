@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An overlay pane, such as one of Desk's screens, lies over the pane beneath
 it, and with dialogs its document goes in a modal region over the screen."""
 

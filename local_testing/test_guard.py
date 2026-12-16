@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Single- and multicore tests for akashic-guard (guard.f).
 
 Tests: GUARD, GUARD-BLOCKING, GUARD-ACQUIRE, GUARD-RELEASE,

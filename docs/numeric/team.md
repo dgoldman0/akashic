@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-team — Running numeric work on several cores
 
 A team is the calling core, the owner, plus worker cores 1 up to

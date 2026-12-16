@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Manual live check of the Akashic web framework over TAP networking.
 
 A tool, not a test unit: it needs a TAP device that only a person can

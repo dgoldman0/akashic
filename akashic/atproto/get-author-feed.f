@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  get-author-feed.f - Bounded app.bsky author-feed target builder
 \ =====================================================================

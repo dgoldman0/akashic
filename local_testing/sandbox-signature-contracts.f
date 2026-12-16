@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for sandbox entry signatures and typed-opcode admission.
 \ The pure profile enables only typed entries; scalar entries need the
 \ scalar-qualification profile, at compile and at verify alike.

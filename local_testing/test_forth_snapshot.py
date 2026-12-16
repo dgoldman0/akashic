@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The snapshot harness stops a machine that no longer makes progress.
 
 After an unhandled trap, MegaPad core 0 can park with console input it never

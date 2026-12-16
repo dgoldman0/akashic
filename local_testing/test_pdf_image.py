@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/image.f: a PDF's pictures as files a viewer shows.
 
 Pictures written by hand become QOI files the guest writes, checked pixel

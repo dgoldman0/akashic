@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 # Upstream directories at the pinned revision; each runs whole, apart from
 # the exclusions in test262-exclusions.txt.
 test/language/expressions/modulus/

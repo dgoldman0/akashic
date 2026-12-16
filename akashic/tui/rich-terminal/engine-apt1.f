@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  engine-apt1.f -- RTAPT provider bridge for the neutral RTE facade
 \ =====================================================================

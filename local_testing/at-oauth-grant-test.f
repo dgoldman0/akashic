@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused caller-owned AT Protocol OAuth grant contracts.
 \
 \ The staged runner loads the existing AT OAuth profile fixture first.

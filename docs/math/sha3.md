@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-sha3 — SHA-3 and SHAKE
 
 `akashic-sha3` is the result-only Akashic wrapper around MegaPad/KDOS's

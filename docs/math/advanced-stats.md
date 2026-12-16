@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-advanced-stats — Inferential Extensions & Non-Parametric Tests
 
 Inferential statistics, effect sizes, non-parametric tests, ANOVA,

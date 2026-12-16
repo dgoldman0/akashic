@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Enrollment: a Practice written from its description.
 
 runtime/practice-enroll.f runs in the native simulator over a RAM

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Durable OAuth 2 session ownership
 
 `security/oauth2/session.f` is a generic, provider-neutral owner for one

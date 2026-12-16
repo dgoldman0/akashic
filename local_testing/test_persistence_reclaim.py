@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Linked RAM-VFS qualification for bounded persistent page reclamation."""
 
 from __future__ import annotations

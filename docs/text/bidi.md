@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-bidi — The Unicode Bidirectional Algorithm
 
 Resolves embedding levels for one paragraph and puts a line into visual

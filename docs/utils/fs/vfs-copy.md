@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Copying and moving files and folders
 
 `akashic/utils/fs/vfs-copy.f` copies and moves files and folders, inside one

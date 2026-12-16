@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Frozen shell document membership
 
 `tui/rich-terminal/shell-membership.f` joins a frozen SHM shell model, the

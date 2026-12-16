@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-seq — Step Sequencer for KDOS / Megapad-64
 
 Pattern-based step sequencer that drives any sound source via a

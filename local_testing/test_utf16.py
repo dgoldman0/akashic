@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Compare guest UTF-16 arithmetic with Python's encoding and exercise JSON escapes."""
 
 import struct

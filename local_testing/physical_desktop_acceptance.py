@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run the canonical physical Desktop journey under resource and source guards.
 
 The supervisor starts one fresh process group running

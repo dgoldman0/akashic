@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused linked contracts for the immutable Stage 1 sandbox foundation.
 
 PROVIDED sbox-core-contracts

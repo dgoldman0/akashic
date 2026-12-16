@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/desk/review-surface.f: Desk's review of what leaves.
 
 The suite drives the screen's state without a screen, as Desk binds it:

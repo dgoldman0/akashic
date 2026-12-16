@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # UIDL capacity at production size — design, 2026-10-30
 
 Status: proposed on 2026-10-30. Nothing in it is built. It assumes that

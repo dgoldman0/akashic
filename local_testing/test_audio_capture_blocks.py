@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the capture word through real guest memory and the hosted MMIO table."""
 
 from packet_radio_guest import Guest

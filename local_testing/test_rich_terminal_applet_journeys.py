@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The journeys for Desk with a single applet, over synthetic frames.
 
 Desk with one applet gives it the whole content area above the taskbar and

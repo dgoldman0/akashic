@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-jose-jwk-p256 — Strict Public P-256 JWKs
 
 `jose/jwk-p256.f` converts between uncompressed SEC 1 P-256 public keys and a

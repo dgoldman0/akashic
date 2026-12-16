@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Checked menu items, from UIDL to the retained control state.
 
 A menu item's authored checked=true seeds its state when the document loads,

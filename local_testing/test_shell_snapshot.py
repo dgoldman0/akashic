@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Real native shell snapshot validation, ownership and completed-draw lifecycle."""
 
 import re

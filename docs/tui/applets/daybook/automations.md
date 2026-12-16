@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Daybook automations
 
 Daybook owns the system's schedules. A schedule fires at a time, in a time

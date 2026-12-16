@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused executable composition contract for the Stage 2 sandbox path.
 
 PROVIDED sbox-stage2-vertical

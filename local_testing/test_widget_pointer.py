@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Pointer handling in the canonical widgets and UIDL-TUI's forwarding.
 
 Each widget receives ordinary KEY-T-MOUSE descriptors carrying absolute

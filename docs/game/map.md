@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-map — Text Maps
 
 A map is a UTF-8 text file a person writes and reads in Pad: a header of

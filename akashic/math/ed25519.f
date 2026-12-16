@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  ed25519.f  —  Ed25519 Digital Signatures (RFC 8032)
 \ =================================================================

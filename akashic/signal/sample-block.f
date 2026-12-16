@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Time and representation of complete, interleaved sample frames.
 \ One producer owns a stream. Each published block borrows its sample bytes
 \ and keeps its own copy of the format and any UTC anchor.

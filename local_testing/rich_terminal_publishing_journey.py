@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Publishing's journey, through the physical viewer.
 
 Publishing is the configuration fantasy-engine ships for writing posts,

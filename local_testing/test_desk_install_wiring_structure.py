@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Static contracts for the question before an install.
 
 The applet builder installs only a project the user allowed; Pad asks

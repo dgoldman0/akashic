@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  page.f  —  a PDF's pages: its page tree, what a page inherits, and
 \  a page's content

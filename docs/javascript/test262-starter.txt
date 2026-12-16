@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 test/language/comments/hashbang/not-empty.js
 test/language/statements/const/syntax/block-scope-syntax-const-declarations-without-initialiser.js
 test/language/statements/let/global-use-before-initialization-in-declaration-statement.js

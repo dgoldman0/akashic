@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Where a tab change's guest work goes — 2026-10-11
 
 Opening File Explorer's Preview tab in the photo check, until the photograph

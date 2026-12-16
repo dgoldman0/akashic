@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Cooperative byte-stream port
 
 `akashic/net/io-port.f` is the injected transport boundary used by Akashic HTTP

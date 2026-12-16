@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ dom2bmp.f — End-to-end HTML → BMP renderer
 \
 \ Glues the full Akashic render pipeline:

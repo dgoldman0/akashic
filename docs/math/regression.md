@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-regression — Simple Linear Regression (OLS)
 
 Ordinary least squares linear regression for FP16 data arrays

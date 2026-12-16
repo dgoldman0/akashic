@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A run's authority from a Practice's policy, and facets sized to their rows.
 
 interop/capability-facet.f, interop/run-authority.f, interop/

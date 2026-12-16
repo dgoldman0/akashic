@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ semaphore.f — Counting Semaphores for KDOS / Megapad-64
 \
 \ Classic counting semaphore built on top of event.f.

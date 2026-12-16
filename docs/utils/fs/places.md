@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Places: how Desk and its applets see storage volumes
 
 This is the design of record for places. It states the model, the words,

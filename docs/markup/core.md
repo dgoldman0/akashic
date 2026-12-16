@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-markup-core — Shared Markup Core for KDOS / Megapad-64
 
 Low-level tag scanning, attribute parsing, entity decoding, and

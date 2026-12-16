@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop CELL-feed correction — 2026-09-08
 
 Status: the redundant inner engine-storage check is removed and the focused

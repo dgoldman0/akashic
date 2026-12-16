@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute production structured-status lowering and immutable candidate paths.
 
 The ordinary model, producer and engine validators are the real Forth words.

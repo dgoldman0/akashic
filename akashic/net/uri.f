@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ uri.f — Generic RFC 3986 URI parser for KDOS / Megapad-64
 \
 \ Decomposes any URI into: scheme, authority, userinfo, host, port,

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ sha256-scoped-test.f - Checked hardware SHA-256 contracts
 
 PROVIDED akashic-s256-contract

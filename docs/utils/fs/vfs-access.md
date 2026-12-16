@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Scoped VFS access
 
 `vfs-access.f` provides caller-owned file-descriptor scopes and bounded byte

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused end-to-end contracts for the renderer-free Daybook document owner.
 
 The test registers a private profile with the supported Akashic/MegaPad

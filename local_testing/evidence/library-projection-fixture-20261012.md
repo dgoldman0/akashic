@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Library fixtures: external memory, disk and run time (2026-10-12)
 
 Two Library profiles failed on main. Each needed a larger machine resource,

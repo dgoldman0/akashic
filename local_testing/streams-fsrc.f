@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-fsrc.f - Streams feed sources contracts
 \
 \ The feed sources owner over the feed connector contract's scripted port,

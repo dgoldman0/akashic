@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-vfs-mp64fs — volume-bound MP64FS
 
 This binding connects the VFS to the Megapad-64 native filesystem. It is a

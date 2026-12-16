@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk rich-terminal ecosystem inventory
 
 Status: implementation inventory, 2026-09-02. Since 2026-09-26 the execution

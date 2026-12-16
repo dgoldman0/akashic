@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  sort.f  —  Sorting & rank operations for FP16 arrays in HBW
 \ =================================================================

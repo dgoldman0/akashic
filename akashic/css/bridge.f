@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ bridge.f — HTML↔CSS bridge
 \
 \ Connects akashic-html and akashic-css for element-level

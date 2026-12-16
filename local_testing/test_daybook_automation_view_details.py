@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/automation-view.f: a schedule opened in detail.
 
 Over the dispatch suite's fake broker, as the create suite drives it: an

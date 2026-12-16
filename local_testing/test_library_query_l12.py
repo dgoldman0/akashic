@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Fresh-dictionary structural and execution contracts for L12 queries."""
 
 from __future__ import annotations

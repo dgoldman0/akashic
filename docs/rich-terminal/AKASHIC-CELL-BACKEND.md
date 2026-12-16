@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic transactional cell-backend contract
 
 Status: normative for the APT-1 CELL-1 Akashic implementation.

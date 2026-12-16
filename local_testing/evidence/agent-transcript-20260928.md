@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The Agent transcript as a card log — 2026-09-28
 
 Part 4 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md),

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ROADMAP — TUI App Shell & Runtime
 
 > Akashic has a DOM, CSS engine, layout system, paint cycle, focus chain,

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Grid
 
 Grid is Akashic's small spreadsheet and CSV workspace. It runs standalone with

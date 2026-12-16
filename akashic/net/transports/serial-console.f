@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Exclusive binary use of the guest console serial line. The caller chooses
 \ this port only while the console is dedicated to the attached device.
 REQUIRE ../io-port.f

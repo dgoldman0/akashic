@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The profiles that put the Anthropic provider in front of a person.
 
 agent-providers-ui runs the Agent with a choice of providers, Anthropic

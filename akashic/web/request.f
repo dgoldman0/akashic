@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ request.f — HTTP request parser for KDOS / Megapad-64
 \
 \ Parses incoming HTTP/1.1 requests from a raw receive buffer

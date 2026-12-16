@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AX.25 packet radio
 
 The two modem attachments exchange the same sequence of octets, beginning with the destination address and ending with the information field. The caller owns the records and supplies their storage in bytes. Addresses and decoded payloads are borrowed for the lifetime of the frame.

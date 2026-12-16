@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Landing the Daybook scheduler: the runs — 2026-10-13
 
 The Daybook scheduler lands on main as the second of three landings. Its

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syn-sustained — Perceptual Sustained-Tone Synthesis for KDOS / Megapad-64
 
 Produces continuously sounding pad / drone / organ tones controlled

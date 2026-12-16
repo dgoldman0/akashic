@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-simd-ext — Batch SIMD for N-Element Arrays on KDOS / Megapad-64
 
 Extends `simd.f` to handle FP16 arrays of arbitrary length.

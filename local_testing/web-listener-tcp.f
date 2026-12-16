@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ web-listener-tcp.f - the machine's web listener over KDOS TCP
 \
 \ Opens Desk's web host (tui/applets/desk/desk-web.f) on TCP port 80 for

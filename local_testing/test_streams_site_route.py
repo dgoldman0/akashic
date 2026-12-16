@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Streams' site route, serving a bound place read-only over the listener.
 
 tui/applets/streams/site-route.f answers GET and HEAD with the files of

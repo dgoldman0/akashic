@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ router.f — Path → handler dispatch for KDOS / Megapad-64
 \
 \ Register routes with method + pattern + handler xt.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical 22-stage physical Desktop journey — 2026-09-26
 
 The full Desktop regression journey is now tracked. Its seven menu stages

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical schema bytes
 
 `akashic/interop/codecs/schema-bytes.f` gives every interoperability schema

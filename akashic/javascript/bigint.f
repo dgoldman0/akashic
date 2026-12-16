@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ JavaScript owns each immutable BigInt. Its final header cell and the
 \ following payload hold one signed integer from numeric/bigint.f.
 PROVIDED akashic-js-bigint

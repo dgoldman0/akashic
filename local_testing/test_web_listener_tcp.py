@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The machine's web listener over KDOS TCP, through the emulated NIC.
 
 Desk's web host (tui/applets/desk/desk-web.f) composes the HTTP listener

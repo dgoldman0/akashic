@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for issuer-bound OAuth DPoP nonce ownership.
 
 PROVIDED akashic-o2dn-contracts

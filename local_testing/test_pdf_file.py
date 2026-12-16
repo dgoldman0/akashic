@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/file.f: a PDF file's objects, read as they are asked for.
 
 Files are written here by hand with exact offsets, then rewritten by qpdf

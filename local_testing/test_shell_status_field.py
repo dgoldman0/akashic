@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk's status: the shell gives it a region of its own across the taskbar's
 right end, as a STATUS_FIELD, and keeps it across DELTAs."""
 

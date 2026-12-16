@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """math/fp32.f on MegaPad's scalar FP32 words.
 
 Every word is compared bit for bit with MegaPad's exact IEEE 754 oracle

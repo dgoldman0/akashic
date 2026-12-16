@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Upkeep contracts for the Library service.  Each content replace leaves
 \ the document's record dead in the segment; once the dead bytes reach the
 \ live ones, LIBRARY-SERVICE-MAINTAIN compacts in steps, one call a step,

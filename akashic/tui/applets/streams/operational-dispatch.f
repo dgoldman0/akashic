@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ operational-dispatch.f - SR2 runtime / SR3 durable outbox composition
 \ =====================================================================

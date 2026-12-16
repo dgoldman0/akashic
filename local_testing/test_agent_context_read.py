@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A scheduled run reading its one document (agent/context-read.f).
 
 The document's owner is the stand-in of doc_owner_fixture.py, attached

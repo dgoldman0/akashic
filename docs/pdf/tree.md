@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-tree — PDF number trees and name trees
 
 A number tree (PDF 32000-1, section 7.9.7) maps integers to values, a name

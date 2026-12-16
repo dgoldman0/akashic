@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Which file each hosted document is kept in (akashic/utils/fs/held-files.f).
 
 One RAM volume holds a folder that two place sets are granted, so the

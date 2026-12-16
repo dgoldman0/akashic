@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute a START's and a DELTA's preparation with Desk's shell installed.
 
 With the shell installed, the producer builds its candidate for the shell:

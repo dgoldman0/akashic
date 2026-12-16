@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4-admission.f — ext4 profile and primary-super admission
 \
 \ Internal foundation for vfs-ext4.f. The public entry point remains:

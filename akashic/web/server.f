@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ server.f — HTTP server accept loop for KDOS / Megapad-64
 \
 \ Accept loop, connection handling, request→dispatch→response lifecycle.

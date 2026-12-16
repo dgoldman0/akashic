@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  field.f  —  Field Arithmetic (hardware 512-bit Field ALU)
 \ =================================================================

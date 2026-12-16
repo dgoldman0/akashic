@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  http-request-stream.f - Strict bounded incremental HTTP/1.1 requests
 \ =====================================================================

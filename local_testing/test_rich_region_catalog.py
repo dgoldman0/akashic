@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Executable neutral shared-region geometry, bounded authority and pane proofs."""
 import re
 from pathlib import Path

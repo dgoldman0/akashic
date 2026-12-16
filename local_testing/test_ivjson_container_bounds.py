@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The JSON value codec keeps the value format's own bounds (json-value.f).
 
 A container holds at most CV-MAX-CONTAINER-LEN children (value.f) and a

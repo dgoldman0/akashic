@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Journey C of the Desk ecosystem contract, headless: scope, revoke, removal.
 
 A linked Desk runs three times in one boot over a Practice whose policy

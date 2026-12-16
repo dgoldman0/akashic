@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Error, the six native error constructors and Error.prototype.
 \ See docs/javascript/engine.md.
 PROVIDED akashic-js-errors

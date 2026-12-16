@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Guest values and property lookup. Strings store little-endian UTF-16 code units.
 PROVIDED akashic-js-values
 REQUIRE bigint.f

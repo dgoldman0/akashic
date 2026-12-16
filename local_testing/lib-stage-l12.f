@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for staged mutations that reuse pages.  Repeated edits keep the
 \ page file bounded.  A crash before each publication of a mutation that
 \ spans several leaves a root that the warm reload and a cold open both

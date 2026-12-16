@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Configurations for the image tool (toolchain/image/configuration.py): the
 reader's checks, the [practice] tables it hands to the guest as the file
 holds them, the Desktop it composes, the script modules it composes from

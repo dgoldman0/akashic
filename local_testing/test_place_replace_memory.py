@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A replacement pointed at a place reports memory as memory (place-replace.f).
 
 PLACE-VREPL! once answered VFS-E-INVALID whenever the replacement refused,

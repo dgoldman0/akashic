@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Atom and JSON Feed writers
 
 `syndication/atom-writer.f` and `syndication/json-feed-writer.f` write

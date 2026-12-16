@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Deterministic contracts for policy-neutral span mechanics, caller-owned
 \ bounded span sets and output writers, and scalar/locator initializers.
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Canonical PLOT and POLYLINE records: model proofs and every painted cell.
 
 The model tests build, measure and deeply validate the two records and

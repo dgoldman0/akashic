@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Widgets measure text in cells and never split a character (APT-1-TEXT).
 
 Labels, menu bars, and tab strips place text by its width in cells, and

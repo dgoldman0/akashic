@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ utf8.f — UTF-8 codec for KDOS / Megapad-64
 \
 \ Decode and encode Unicode codepoints in the standard (addr len)

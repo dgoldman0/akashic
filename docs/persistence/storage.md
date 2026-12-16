@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Neutral atomic persistence
 
 The `akashic/persistence/` package provides caller-owned storage mechanics for

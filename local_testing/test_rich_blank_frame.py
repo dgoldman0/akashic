@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the producer's empty-frame fallback with a scripted provider.
 
 A completed draw that cannot be shown rich, once a retained owner is open,

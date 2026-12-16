@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Actual CINST/AHOST/UIDL source provenance and frozen whole-document reuse."""
 
 from test_data_graphics_series import run_series

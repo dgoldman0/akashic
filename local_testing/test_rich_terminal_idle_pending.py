@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the rich-terminal pending chain the app shell consults before idling.
 
 _APTAS-PENDING, APTSCB-PENDING?, _RTAPTSCB-WORK-PENDING? and

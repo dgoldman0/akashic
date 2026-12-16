@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Landing L0 architecture, ownership, capacity, and scale ratchets."""
 
 from __future__ import annotations

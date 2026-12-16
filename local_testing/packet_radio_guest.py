@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Open the hosted guest for a packet-radio qualification."""
 import os
 from pathlib import Path

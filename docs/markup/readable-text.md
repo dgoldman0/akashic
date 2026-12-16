@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Bounded readable-text projection
 
 `akashic/markup/readable-text.f` projects inert UTF-8 plain text or a strict

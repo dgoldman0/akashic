@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr3-admission.f - Focused SR3 Landing 1 admission contracts
 \
 \ This fixture uses a bounded RAM VFS and the public Streams spool surface.

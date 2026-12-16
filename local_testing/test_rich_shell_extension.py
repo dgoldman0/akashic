@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute optional producer lifecycle seams in the real source closure."""
 from test_field_model import run_field, PRELUDE
 

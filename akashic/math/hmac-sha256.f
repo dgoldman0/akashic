@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  hmac-sha256.f - Caller-owned, zeroizing HMAC-SHA-256
 \ =====================================================================

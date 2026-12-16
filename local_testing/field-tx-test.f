@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ field-tx-test.f - Focused always-present field transaction contracts
 
 PROVIDED akashic-field-transaction-test

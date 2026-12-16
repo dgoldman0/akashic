@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Form URL encoding and decoding
 
 `net/form-urlencoded.f` provides stateless component encoding and strict

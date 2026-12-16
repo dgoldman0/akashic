@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused real-Forth source-load check for the neutral retained engine."""
 
 from __future__ import annotations

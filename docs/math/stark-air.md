@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # stark-air.f — STARK AIR Constraint Descriptor
 
 **Module:** `akashic/math/stark-air.f`

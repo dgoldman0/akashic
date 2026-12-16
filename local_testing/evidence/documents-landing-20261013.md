@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Landing pictures, documents and PDFs: the runs — 2026-10-13
 
 Pictures, documents and PDFs land on main as the third of three landings,

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Stateful end-to-end contracts for the generic Rabbit client.
 
 PROVIDED rabbit-client-flow

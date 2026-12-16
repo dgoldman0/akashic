@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ interp.f — Interpolation, easing, and spline functions
 \
 \ Easing curves for CSS transitions / animations,

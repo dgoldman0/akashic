@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Agent Conversation Persistence
 
 Akashic persists the Agent applet's local, provider-neutral transcript through

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Write akashic/pdf/text-tables.f: PDF's simple encodings, glyph names and
 the widths of the standard fonts.
 
@@ -194,6 +196,10 @@ def generate() -> str:
     agl = glyph_list(AGL)
     zapf = glyph_list(ZAPF)
     out = [
+        # REUSE-IgnoreStart
+        "\\ SPDX-FileCopyrightText: 2026 Daniel Goldman",
+        "\\ SPDX-License-Identifier: Apache-2.0",
+        # REUSE-IgnoreEnd
         "\\ =================================================================",
         "\\  text-tables.f — PDF's simple encodings, glyph names and the",
         "\\  widths of the standard fonts",

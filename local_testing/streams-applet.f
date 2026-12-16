@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-applet.f - Streams applet contracts over its feed sources
 \
 \ A Streams instance whose endpoint lends it a home folder on the feed

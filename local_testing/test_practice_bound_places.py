@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The places a Practice binds, taken into its activation.
 
 runtime/practice-activation.f and runtime/practice-binding.f run in the

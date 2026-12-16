@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Disposable public-service scale contracts for L12 collection membership.
 \
 \ The ordinary service and adapter gates create complete documents and prove

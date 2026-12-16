@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-fp16-ext — Extended FP16 Operations for KDOS / Megapad-64
 
 Comparisons, linear interpolation, reciprocal, division, square root,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Forth source text as the image tool reads and rewrites it.
 
 The tokens of a source line, the module loads a line holds, and the

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pictures in the screen producer
 
 `hybrid-screen-producer.f` shows the pictures ordinary `<media>` elements

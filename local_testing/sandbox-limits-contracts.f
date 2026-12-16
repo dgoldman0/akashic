@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for the sandbox limit record: building one source, narrowing
 \ by other sources, and materializing the value limits and activation
 \ limits of one invocation.

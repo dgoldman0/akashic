@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams feed connector
 
 `feed-connector.f` is the Streams input connector for RSS 2.0, Atom 1.0 and

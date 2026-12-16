@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The scripted provider's named tool calls and its list of tools.
 
 The scripted provider (tui/applets/agent/providers/devtools/scripted.f)

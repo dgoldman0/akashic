@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ account-recorded.f - a recorded network for Desk's Bluesky account
 \
 \ Desk with Streams signs in through this network in its journey, as a

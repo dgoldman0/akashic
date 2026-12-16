@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The sandbox compiler names the first error of a source and where it is.
 
 Each case below is a source and the status, diagnostic code, byte offset

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Structured status publication
 
 `hybrid-screen-producer.f` lowers the ordinary `USF` status fields captured by

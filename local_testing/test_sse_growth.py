@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The event-stream parser's line and data buffers grow to what they hold.
 
 A model's signed record of its reasoning arrives as one event far longer

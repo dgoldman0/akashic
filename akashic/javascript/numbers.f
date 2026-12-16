@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Realm-owned numeric intrinsics. A boxed number keeps its primitive in A.
 PROVIDED akashic-js-numbers
 REQUIRE values.f

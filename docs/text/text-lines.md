@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-text-lines — Text Broken into Lines
 
 Breaks text into lines at most a given number of cells wide, by the one

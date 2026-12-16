@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A provider configuration's text is sized to its value (config-text.f).
 
 The Anthropic and OpenAI configurations keep their request path, model and

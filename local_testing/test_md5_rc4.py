@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic math/md5.f and math/rc4.f against Python.
 
 MD5 must agree with hashlib on short, block-edge and long inputs, summed

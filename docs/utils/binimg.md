@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # MF64 relocatable dictionary images
 
 `akashic/utils/binimg.f` builds, verifies, and loads relocatable MF64 Forth dictionary images. Version 2 is the current write format and adds exact named exports. The memory APIs also read legacy version-1 images.

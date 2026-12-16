@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused L12 canonical metadata fact-stream contracts.
 
 PROVIDED akashic-local-testing-lib-metadata-l12

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic
 
 **A standard library for KDOS / [Megapad-64 Forth Machine](https://github.com/dgoldman0/megapad/), written entirely in Forth.**
@@ -512,3 +514,21 @@ The test harness in `local_testing/` and the image tool in `toolchain/` run on
 CPython 3.13. Where the system's Python is older, [uv](https://docs.astral.sh/uv/)
 installs 3.13 without administrator rights (`uv python install 3.13`). The image
 tool builds ext4 volumes with e2fsprogs 1.47.0 or later, and the tests pin 1.47.4.
+
+---
+
+## License
+
+Code, Forth libraries, applets, tests, and tooling are licensed under the
+[Apache License 2.0](LICENSES/Apache-2.0.txt) (`Apache-2.0`).
+Documentation is licensed under
+[Creative Commons Attribution 4.0 International](LICENSES/CC-BY-4.0.txt)
+(`CC-BY-4.0`).
+
+Third-party assets and test data carry their upstream licences in
+[LICENSES/](LICENSES/) and [REUSE.toml](REUSE.toml), including the Unicode
+15.1.0 tables (`Unicode-3.0`), Roboto (`Apache-2.0`) and DejaVu
+(`Bitstream-Vera`) fonts in `assets/fonts/`, Mozilla NSS root certificates
+(`MPL-2.0`) in `akashic/net/web-roots/`, the U.S. FDA public-domain photograph
+in `assets/pictures/`, AT Protocol syntax vectors (`CC0-1.0`), and the Ecma
+International Test262 suite (`BSD-3-Clause`).

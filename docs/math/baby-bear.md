@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-baby-bear — Baby Bear Field Arithmetic + Batch Inversion
 
 Baby Bear prime field ($q = 2013265921 = 15 \times 2^{27} + 1$) with

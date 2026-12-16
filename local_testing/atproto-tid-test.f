@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused executable contract for caller-owned AT Protocol TID clocks.
 
 PROVIDED atproto-tid-test

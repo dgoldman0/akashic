@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Production neutral SERIES snapshots and same-candidate WAVEFORM references."""
 import struct
 

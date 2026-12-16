@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  http-stream.f - Bounded incremental HTTP/1.x response decoder
 \ =====================================================================

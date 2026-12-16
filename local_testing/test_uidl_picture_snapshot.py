@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A <media> element's picture, described for the rich side and pulled.
 
 UIDL-TUI's picture observation and uidl-picture-snapshot.f run natively on a

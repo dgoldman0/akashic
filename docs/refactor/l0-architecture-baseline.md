@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L0 architecture baseline
 
 Landing L0 records the post-Gate-4 ownership, dependency, capacity, mutable-state,

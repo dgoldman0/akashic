@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol record keys
 
 `akashic/atproto/record-key.f` is the stateless syntax boundary for the

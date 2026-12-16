@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ itc.f — General-purpose ITC compiler + interpreter for Megapad-64
 \
 \ Indirect-Threaded Code overlay.  Compiles Forth source text into

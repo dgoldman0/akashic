@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused source contracts for pure canonical Library collection values.
 
 PROVIDED akashic-library-collection-values-l1-contracts

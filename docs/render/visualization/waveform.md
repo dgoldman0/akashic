@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-waveform — PCM Waveform Visualization
 
 Renders PCM audio buffers as time-domain waveform plots onto a

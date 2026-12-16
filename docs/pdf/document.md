@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-document — a PDF read as a document, a page at a time
 
 A reader for the [document model](../media/document.md), so any view that

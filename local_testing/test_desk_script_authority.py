@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Practice script's authority, headless: Desk's compile and broker.
 
 A linked Desk runs once over a Practice with one script, announce, and

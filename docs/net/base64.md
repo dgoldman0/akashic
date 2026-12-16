@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-base64 — Base64 Vocabulary for KDOS / Megapad-64
 
 RFC 4648 Base64 encoding and decoding for KDOS Forth.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """CASE defaults that keep their word's stack effect (math, interop, net, keys, widgets).
 
 BIOS's ENDCASE drops the selector, so a CASE default must leave its

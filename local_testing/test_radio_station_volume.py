@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the station volume, recovery under storage pressure and uncertain sends."""
 import pytest
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Style runs from the text area to STX1 (SEMANTIC-CONTENT-1).
 
 A text area with a style source publishes each carried row's style runs in

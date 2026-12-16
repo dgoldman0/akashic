@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Structural guards for neutral TUI and rich-terminal composition."""
 
 from pathlib import Path

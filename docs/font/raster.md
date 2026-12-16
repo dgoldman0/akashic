@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-raster — Scanline Glyph Rasterizer for KDOS / Megapad-64
 
 Even-odd scanline fill rasterizer for TrueType glyph outlines

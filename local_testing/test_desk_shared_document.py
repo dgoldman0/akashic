@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Supported Desk-boundary contract for the shared Daybook document.
 
 Daybook is a built-in that does not start; its resident, which the

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ html.f — HTML5 reader & builder vocabulary
 \
 \ Builds on akashic-markup-core for HTML5-specific parsing.

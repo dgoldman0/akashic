@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Recorded feeds through the syndication codecs.
 
 syndication-contracts decodes the recordings in fixtures/syndication/ with

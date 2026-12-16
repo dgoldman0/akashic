@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pure-computation sandbox profile and ABI
 
 Status: long-term ABI reference. The scalar pure profile is implemented;

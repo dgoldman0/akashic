@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic Ed25519 (akashic/math/ed25519.f).
 
 Tests key generation, signing, and verification using RFC 8032 test vectors.

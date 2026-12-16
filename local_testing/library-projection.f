@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  Gate 4 milestone 4: bounded Library projection-owner contract fixture
 \ =====================================================================

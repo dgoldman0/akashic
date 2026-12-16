@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ HDLC flags, bit stuffing and the AX.25 X-25 check. One public bit is
 \ one chronological channel bit before NRZI. All mutable state is per link.
 REQUIRE frame-buffer.f

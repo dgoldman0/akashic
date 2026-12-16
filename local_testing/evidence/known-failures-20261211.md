@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The six long-standing failures: which side was wrong
 
 Date: 2026-12-11. Akashic branch known-failures from main ba5d37b6a, MegaPad

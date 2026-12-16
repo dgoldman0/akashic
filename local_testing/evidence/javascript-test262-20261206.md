@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # JavaScript Test262 runs, 2026-12-04 to 2026-12-06
 
 Akashic's JavaScript pages in [docs/javascript](../../docs/javascript/) describe what the engine runs and passes. These are the run records those pages carried until 2026-12-06, word for word, under the date of each run and the page each stood on. The budgets, counts and case lists they give are those of their day; the pages give the current ones.

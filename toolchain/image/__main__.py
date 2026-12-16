@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Build a configuration's volumes.
 
     python3 -m toolchain.image check CONFIGURATION

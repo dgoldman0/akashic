@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-midi — MIDI Byte Protocol for KDOS / Megapad-64
 
 Pure data-format library for MIDI wire protocol messages.  Generates

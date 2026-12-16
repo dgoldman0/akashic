@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused machine contracts for the stateless form component codec.
 
 PROVIDED akashic-fue-contracts

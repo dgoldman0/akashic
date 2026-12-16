@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-wav — WAV/RIFF Encoder & Decoder for KDOS / Megapad-64
 
 Encode normalized floating-point audio, decode integer PCM into an audio buffer,

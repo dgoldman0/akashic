@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Read Forth source the way KDOS reads it.
 
 KDOS evaluates a source file one line at a time, and these rules come from

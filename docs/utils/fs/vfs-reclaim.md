@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Freeing space for a save
 
 `utils/fs/vfs-reclaim.f` lets the owners of a volume's files give space

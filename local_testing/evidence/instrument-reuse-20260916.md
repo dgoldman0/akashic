@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Instrument reuse physical qualification — September 16, 2026
 
 The ordinary native Desktop journey passed with the unchanged-instrument

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run Akashic's ext4 journeys on MegaPad's emulator or on its simulator.
 
 The emulator executes the MP64 instruction set, the BIOS and the storage

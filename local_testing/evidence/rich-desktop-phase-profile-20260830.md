@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop guest-phase profile — 2026-08-30
 
 Status: non-normative performance evidence from the already-qualified local

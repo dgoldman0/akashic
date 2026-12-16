@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for the protected OAuth token-request owner.
 
 PROVIDED akashic-o2tq-contracts

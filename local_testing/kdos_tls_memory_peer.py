@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Independent TLS-over-raw-TCP peer for KDOS integration tests.
 
 The MegaPad NIC test seam transports complete Ethernet frames.  This module

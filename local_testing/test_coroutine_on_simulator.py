@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """coroutine.f's checks on MegaPad's simulator.
 
 test_coroutine.py runs coroutine.f's structured wrappers and the BIOS's

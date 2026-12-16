@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The screen producer's shadow check of its shortcuts. A glyph plan that
 kept a held plan or planned only the damaged rows is compared with the full
 planner's. The shortcut's result is the one that stays."""

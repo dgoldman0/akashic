@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Where the simulator's own time goes for one typed key — 2026-09-29
 
 A typed key on the rich Desk has two kinds of cost. The guest's own work is

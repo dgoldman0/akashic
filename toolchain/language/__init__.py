@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The core of the checker for Uroko (a prototype).
 
 The checker reads Forth source the way KDOS reads it, infers each

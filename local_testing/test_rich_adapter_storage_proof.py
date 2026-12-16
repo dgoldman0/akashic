@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production adapter-span proofs on both guest executors.
 
 The authority and screen proofs share one enclose-then-split prover. Each

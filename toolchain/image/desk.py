@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk's composition: the applets an image holds, the boot script that
 installs them, and the lenses of a development image's Practice.
 

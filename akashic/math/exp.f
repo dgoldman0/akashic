@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ exp.f — FP16 exponentials, logarithms, and activation functions
 \
 \ Polynomial approximations for exp, ln, exp2, log2, pow,

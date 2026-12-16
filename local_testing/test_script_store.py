@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """runtime/scripts/store.f, the script runner's store, on a RAM filesystem.
 
 The suite covers a fresh store; scripts and triggers kept through a save,

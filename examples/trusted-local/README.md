@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Trusted-local Hello applet
 
 This is the acceptance applet for Akashic's first creator loop. Copy

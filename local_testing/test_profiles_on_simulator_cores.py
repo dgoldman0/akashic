@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contract profiles that lend work to other full cores, on the simulator.
 
 Four profiles in akashic_tui.py run their contracts in their boot scripts

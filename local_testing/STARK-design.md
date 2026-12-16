@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # STARK Production Roadmap
 
 Status: **Phase 0 written, untested** — MVP stark.f code exists,

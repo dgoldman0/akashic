@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """What the first use of Streams' Bluesky destination costs, in guest steps.
 
 Streams loads its Bluesky destination, a later root, the first time a

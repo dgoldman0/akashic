@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol OAuth pushed authorization requests
 
 `akashic/atproto/oauth-par.f` is the state-free AT Protocol policy adapter for

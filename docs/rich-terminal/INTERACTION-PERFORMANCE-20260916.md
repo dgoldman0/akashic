@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Interaction performance follow-up — September 16, 2026
 
 The first implementation removes the blanket full-replacement rule whenever

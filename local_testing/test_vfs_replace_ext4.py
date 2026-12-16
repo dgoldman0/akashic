@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Checked replacement on an ext4 volume: publication by one rename.
 
 ext4's staged-write binding declares VFS-CAP-ATOMIC-MUTATIONS, and in safe

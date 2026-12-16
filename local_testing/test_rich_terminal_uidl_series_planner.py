@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Native complete-source SERIES/WAVEFORM planner ownership and omission proofs."""
 from test_data_graphics_series import run_series
 

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ coroutine.f — Structured Wrappers for BIOS Cooperative Multitasking
 \
 \ The BIOS (Phase 8) exposes a 4-task round-robin cooperative scheduler

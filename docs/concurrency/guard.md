@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-guard — Recursive cross-core guards
 
 `guard.f` provides statically declared mutual-exclusion guards for KDOS and

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Immutable chunked blobs
 
 `persistence/blob.f` is a neutral, caller-owned layer over the transactional

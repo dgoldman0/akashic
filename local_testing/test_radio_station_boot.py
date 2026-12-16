@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Cold-load the Akashic radio sources from a standalone KDOS boot disk."""
 import io
 import signal

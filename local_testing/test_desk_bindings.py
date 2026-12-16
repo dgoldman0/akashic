@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk loads the binding record the Practice's head pins and takes its places.
 
 A linked Desk starts over a Practice whose description binds two places and

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run focused Forth programs on the native runtime over KDOS and a closure.
 
 Each run builds a fresh machine: KDOS, the roots' REQUIRE closure in

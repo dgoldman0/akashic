@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The shared prompt publishes itself as one TEXT field while it is shown:
 its label, its input's value (mask characters when it masks), caret,
 selection, scroll and placeholder, in the slots its paint uses."""

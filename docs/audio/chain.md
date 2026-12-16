@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-chain — Effect-Chain Routing for KDOS / Megapad-64
 
 An ordered list of processing slots that run a PCM buffer through a

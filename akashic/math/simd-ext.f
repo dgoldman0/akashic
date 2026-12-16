@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ simd-ext.f — Batch SIMD operations for N-element FP16 arrays
 \
 \ Extends simd.f by handling arrays longer than 32 elements.

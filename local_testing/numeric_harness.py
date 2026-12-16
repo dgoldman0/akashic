@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Shared harness for akashic/numeric tests.
 
 A test places arrays and workspaces in a test arena (HBW or external RAM),

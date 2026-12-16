@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Anthropic provider running whole turns through the Agent's runtime.
 
 A scripted transport double stands in for api.anthropic.com: each request

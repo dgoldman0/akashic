@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ jose-jwk-p256-test.f - Strict P-256 public JWK contracts
 
 PROVIDED akashic-jjwk-contracts

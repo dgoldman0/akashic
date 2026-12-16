@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ contract-vm.f — Blockchain Contract VM for Megapad-64
 \
 \ Consumes akashic/utils/itc.f to execute sandboxed Forth contracts

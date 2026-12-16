@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  tool-wire.f - Provider wire names for the Agent's tool catalog
 \ =====================================================================

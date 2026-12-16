@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ caller-span-test.f - Checked caller-managed span contracts
 
 PROVIDED akashic-caller-span-contract

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Compare chronological guest bits with separate CCITT and stuffing oracles."""
 
 import binascii

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams SR4 — AT Protocol/PDS participation
 
 **Prepared:** 2026-07-29; updated 2026-07-31

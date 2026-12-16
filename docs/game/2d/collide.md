@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-2d-collide — Collision Detection
 
 Tile-based collision maps and geometric primitives (point-in-rect,

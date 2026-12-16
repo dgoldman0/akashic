@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Owned SERIES/WAVEFORM capture through real PT and the real retained host.
 
 The fixture executes complete production neutral/provider/PT sources. Only

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Daybook automation owner
 
 `akashic/tui/applets/daybook/automation-owner.f` gives Daybook's schedules

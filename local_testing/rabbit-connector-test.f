@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused lifecycle contracts for the Streams-owned Rabbit connector.
 
 PROVIDED rabbit-connector-test

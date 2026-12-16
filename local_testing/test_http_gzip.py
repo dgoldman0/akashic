@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic net/http-buffered.f inflating gzip bodies.
 
 A buffered exchange asked for gzip inflates a body whose one

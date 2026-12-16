@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/automation-view.f: the rows Daybook shows for its automations.
 
 A service runs over a RAM filesystem on the simulator's clock, set from the

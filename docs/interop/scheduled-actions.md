@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Scheduled actions and dispatch
 
 Two modules carry scheduled work between Daybook, Desk and the Agent

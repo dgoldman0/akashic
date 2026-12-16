@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent's panel counts a change when an overlay that showed goes.
 
 The Agent draws its account panel over its body from its paint callback,

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-cmap — a font's ToUnicode map, or its encoding
 
 A PDF CMap read from its decoded bytes: the ToUnicode map that says which

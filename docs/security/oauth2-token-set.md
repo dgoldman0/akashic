@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-oauth2-tokens — Opaque OAuth token ownership
 
 `security/oauth2/token-set.f` owns OAuth access, refresh, and optional

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Real family emission preserves catalog identity, owned bytes and failure scope."""
 from unittest.mock import patch
 import pytest

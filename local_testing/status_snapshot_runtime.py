@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Admitted source-runtime execution of the actual UIDL snapshot closure.
 
 The emulator oracle's guest-instruction ceiling slows the timing-correct

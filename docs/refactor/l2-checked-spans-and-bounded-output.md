@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L2 checked spans and bounded output
 
 Landing L2 generalizes two small, repeated mechanisms without changing an

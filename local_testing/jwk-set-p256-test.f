@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for checked homogeneous public P-256 JWK Sets.
 
 PROVIDED jwk-set-p256-test

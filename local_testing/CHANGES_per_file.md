@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Per-File Change List — Phase 6.6 + Audit
 
 **Date:** 2026-03-08

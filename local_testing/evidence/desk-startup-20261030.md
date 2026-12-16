@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk startup: the free-space search and the repeated cell screen — 2026-10-30
 
 This note records two findings about the guest work Desk does between starting

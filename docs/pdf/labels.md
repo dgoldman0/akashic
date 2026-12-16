@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-labels — a PDF's page labels
 
 A document's page labels (PDF 32000-1, section 12.4.2) name its pages as a

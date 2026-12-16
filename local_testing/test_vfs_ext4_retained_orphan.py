@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Writes and syncs on ext4 while a removed file is still open.
 
 A file whose last link goes while a descriptor holds it keeps its record in

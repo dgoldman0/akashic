@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  akashic/tui/widgets/picture.f — a picture, drawn with block characters
 \ =====================================================================

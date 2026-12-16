@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ surface.f — Pixel buffer abstraction for rendering pipeline
 \ Part of Akashic render library for Megapad-64 / KDOS
 \

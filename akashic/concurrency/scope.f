@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ scope.f — Structured Concurrency / Task Groups for KDOS / Megapad-64
 \
 \ Task groups enforce parent-waits-for-children semantics.

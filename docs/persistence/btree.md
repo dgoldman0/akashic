@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Immutable ordered index
 
 `akashic/persistence/btree.f` is a neutral, caller-owned copy-on-write B+tree

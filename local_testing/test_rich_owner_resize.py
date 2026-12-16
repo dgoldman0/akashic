@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An open owner asks the real terminal for more space.
 
 The complete PT module, Akashic engine, neutral facade and its APT-1 bridge

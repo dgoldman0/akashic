@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A packing run on the ext4 user volume.
 
 The image tool's user volume builder makes a fresh 64 MiB ext4 user

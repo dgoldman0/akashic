@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """utils/fs/link-path.f: the path a document's link names.
 
 LPATH-RESOLVE is compared with a model of the rule on random targets and

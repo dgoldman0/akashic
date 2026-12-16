@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/cogs/term-init.f — Shared Terminal Initialisation Primitives
 
 **Layer:** 5 (below app.f and app-shell.f)  

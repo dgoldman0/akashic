@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ yaml.f — YAML 1.2 reader & builder for KDOS / Megapad-64
 \
 \ A cursor-based YAML library supporting block and flow styles.

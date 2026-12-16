@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  sphincs-plus.f  —  SLH-DSA-SHAKE-128s  (FIPS 205)
 \ =================================================================

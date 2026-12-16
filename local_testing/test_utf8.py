@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-utf8: utf8.f — UTF-8 codec.
 
 Tests encode, decode, length counting, validation, and nth-codepoint
@@ -210,8 +212,10 @@ def test_decode_2byte():
         make_buf('_DB', [0xC3, 0xA9]) + ['_DB 2 UTF8-DECODE ROT . SWAP DROP .'],
         "233 0")
 
+    # REUSE-IgnoreStart
     # U+00A9 = © = C2 A9
     check("decode © (U+00A9)",
+    # REUSE-IgnoreEnd
         make_buf('_DB', [0xC2, 0xA9, 0x58]) + ['_DB 3 UTF8-DECODE ROT . SWAP DROP .'],
         "169 1")
 
@@ -290,8 +294,10 @@ def test_encode_2byte():
         ['233 _TBUF UTF8-ENCODE _TBUF - .  _TBUF C@ .  _TBUF 1 + C@ .'],
         "2 195 169")
 
+    # REUSE-IgnoreStart
     # U+00A9 = © → C2 A9
     check("encode © (U+00A9)",
+    # REUSE-IgnoreEnd
         ['169 _TBUF UTF8-ENCODE _TBUF - .  _TBUF C@ .  _TBUF 1 + C@ .'],
         "2 194 169")
 

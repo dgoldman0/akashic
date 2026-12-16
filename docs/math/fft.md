@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-fft — Radix-2 Cooley-Tukey FFT for KDOS / Megapad-64
 
 In-place radix-2 decimation-in-time (DIT) FFT on paired real /

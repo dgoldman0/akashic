@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Signed PCM and normalized binary16 audio
 
 Akashic stores normalized IEEE binary16 samples in 16-bit synthesis buffers. Audio codecs and device drivers share these scalar conversions at their integer PCM boundaries.

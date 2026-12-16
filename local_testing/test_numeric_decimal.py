@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """numeric/decimal.f: decimal text for FP32 and FP64 values.
 
 FP64 results are compared with Python, whose repr, f-strings, and float()

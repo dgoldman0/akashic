@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ focus-2d.f — Spatial (2D) Focus Navigation
 \
 \ Plug-in for focus.f.  Adds directional focus movement by scanning

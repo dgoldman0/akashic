@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ UTF-16 surrogate arithmetic. Callers own storage, byte order and the
 \ handling of isolated code units. The two conversions take valid inputs.
 PROVIDED akashic-utf16

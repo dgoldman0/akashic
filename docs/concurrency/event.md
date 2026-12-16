@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-event — Wait/Notify Events for KDOS / Megapad-64
 
 Foundational synchronization primitive for the Akashic concurrency

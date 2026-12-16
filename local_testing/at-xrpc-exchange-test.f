@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused authenticated XRPC query/procedure exchange qualification.
 \
 \ This extends the durable key/session restart fixture with the production

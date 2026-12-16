@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-analysis-spectral — Spectral Analysis for KDOS / Megapad-64
 
 Frequency-domain analysis of PCM buffers using the existing FFT

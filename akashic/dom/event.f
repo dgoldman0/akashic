@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ event.f — W3C-style DOM Event System for KDOS Forth
 \
 \ Three-phase event dispatch (capture → target → bubble) with

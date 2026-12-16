@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fp16.f — IEEE 754 half-precision math via tile engine
 \
 \ The tile engine on Megapad-64 provides 32-lane FP16 SIMD.

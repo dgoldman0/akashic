@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A DELTA defines the controls that came and drops those that went.
 
 FRAMES-FOLLOW-CHANGE 9c.2a.  When the bank on screen and the pending bank

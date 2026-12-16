@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Comprehensive edge-case and integration tests for the concurrency library.
 
 Covers event.f, semaphore.f, and rwlock.f together — focusing on:

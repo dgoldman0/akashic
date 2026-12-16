@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Input batching experiment — September 17, 2026
 
 **Reverted.** Draining ready keyboard events before painting reduced internal

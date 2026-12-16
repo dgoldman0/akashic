@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Addresses inside an MF64 image move with it when it loads elsewhere.
 
 utils/binimg.f builds an image from the dictionary region compiled after

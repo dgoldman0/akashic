@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute Sound Lab's real parameter model, paint and event closure.
 
 Audio/summary/status notifications are out of this focused closure. The

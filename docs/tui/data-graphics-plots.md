@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical PLOT and POLYLINE
 
 `akashic/tui/data-graphics-model.f` carries two more object records in the

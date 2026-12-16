@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-search — Text Search for Gap Buffer
 
 Byte-pattern matching over gap-buffer logical content.

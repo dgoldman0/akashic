@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  jws-es256.f - Strict caller-owned compact JWS with ES256
 \ =====================================================================

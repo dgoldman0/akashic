@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Desktop's Agent hardening journey, as a test.
 
 The ``desktop-agent-hardening`` profile in akashic_tui.py boots the Desktop

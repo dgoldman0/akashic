@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-rwlock — Reader-Writer Locks for KDOS / Megapad-64
 
 Multiple concurrent readers OR one exclusive writer.  Critical for

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Library checks its store's whole structure once a call.
 
 Library runs in the native simulator over the store and resident of the

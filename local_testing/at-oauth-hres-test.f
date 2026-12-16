@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused deterministic AT OAuth HTTP-resource adapter contracts.
 \
 \ This fixture is evaluated after hres-contracts.f and

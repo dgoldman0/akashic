@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Semantic resource acquisition
 
 `akashic/interop/resource-acquisition.f` is the activation-local retain and

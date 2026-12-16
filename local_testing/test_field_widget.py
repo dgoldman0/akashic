@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Real-source FIELD painting, capture and ordinary intent execution."""
 
 from test_status_field import ROOT, _run

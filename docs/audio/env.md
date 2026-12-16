@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-env — ADSR Envelope Generators for KDOS / Megapad-64
 
 Linear ADSR envelopes that produce a time-varying FP16 gain curve

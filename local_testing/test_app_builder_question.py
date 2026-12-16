@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/app-builder.f: the question before an install.
 
 An applet the builder installs is native code that runs with the machine's

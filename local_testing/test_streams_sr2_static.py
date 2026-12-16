@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Host-only architecture ratchets for the bounded Streams SR2 runtime."""
 
 from __future__ import annotations

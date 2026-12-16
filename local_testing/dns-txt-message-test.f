@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused guest contracts for the caller-owned DNS TXT wire utility.
 PROVIDED akashic-dns-txt-contracts
 

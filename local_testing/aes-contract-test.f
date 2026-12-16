@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ aes-contract-test.f - Native AES-GCM and AES-CBC descriptor contracts,
 \ with NIST CAVP and SP 800-38A vectors
 

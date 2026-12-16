@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syn-additive — Harmonic Additive Synthesis with Spectral Morphing for KDOS / Megapad-64
 
 Models sound as a sum of harmonic partials (integer multiples of a

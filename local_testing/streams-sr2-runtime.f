@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr2-runtime.f - deterministic contracts for the bounded SR2 runtime
 
 PROVIDED akashic-streams-sr2-runtime-contracts

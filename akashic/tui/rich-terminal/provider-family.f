@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ provider-family.f -- explicit catalog/family aggregate APT1 admission
 \ =====================================================================

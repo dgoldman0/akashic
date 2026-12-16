@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # What a Practice's enrollment costs, and what came off it (2026-12-13)
 
 Everyday's enrollment boot took 445,202,954 guest steps on Akashic 1791d1a8e.

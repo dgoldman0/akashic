@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify the generic two-client Rabbit Streams Landing 3 vertical slice."""
 
 from __future__ import annotations

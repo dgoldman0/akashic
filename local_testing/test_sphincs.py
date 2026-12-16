@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for SLH-DSA-SHAKE-128s (akashic/math/sphincs-plus.f).
 
 Tests individual components first (fast), then whole signatures against

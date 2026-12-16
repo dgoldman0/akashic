@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-cg — Conjugate gradient on a team
 
 Solves `A x = b` for a symmetric positive definite operator `A`, on a team of

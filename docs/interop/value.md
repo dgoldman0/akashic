@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Interoperability values
 
 `akashic/interop/value.f` provides owned scalar, list, and map values used at

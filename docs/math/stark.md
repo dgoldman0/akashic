@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # stark.f — STARK Prover / Verifier v2.5
 
 **Module:** `akashic/math/stark.f`

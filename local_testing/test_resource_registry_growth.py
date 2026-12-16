@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The resource registry's entries grow with what it holds (resource-registry.f).
 
 The registry once held 64 publications inline.  Here one registry

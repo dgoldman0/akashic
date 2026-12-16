@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Independent tone, symbol-clock and sample-block checks of the Bell 202 modem."""
 
 import math

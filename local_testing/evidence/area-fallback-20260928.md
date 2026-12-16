@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A refused rich area falls back to CELL — 2026-09-28
 
 Opening a binary file in Pad from File Explorer used to close Desk. Akashic

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ ecdsa-p256-test.f - Focused generic deterministic ECDSA-P256 contracts
 
 PROVIDED akashic-ecdsa-p256-test

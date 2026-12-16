@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The script runner (2026-12-14)
 
 Release plan item 5f, slice S4: the runner of a Practice's scripts

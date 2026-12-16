@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Stage 1 implementation ledger
 
 **Status:** landed on `main`. Later work replaced the candidate with the

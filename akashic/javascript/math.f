@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ The Math object: binary64 kernels behind numeric natives.
 PROVIDED akashic-js-math
 REQUIRE errors.f

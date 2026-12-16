@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ An APRS station attached to a KISS modem through an Akashic byte port.
 \ The caller owns the mailbox and transport. Each instance owns its partial
 \ reads, its pending reply, and one encoded transmission until handoff.

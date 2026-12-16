@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only locks and model oracles for the hybrid screen producer."""
 
 from dataclasses import dataclass, replace

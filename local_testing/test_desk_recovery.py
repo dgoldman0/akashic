@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk composes over read-only places while the Practice is in recovery.
 
 A linked Desk starts on a volume whose home holds no Practice head, so the

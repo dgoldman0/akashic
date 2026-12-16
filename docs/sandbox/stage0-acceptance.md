@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Stage 0 adversarial acceptance contract
 
 **Status:** Stage 0 long-term acceptance reference

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # L8 Library re-homing and decomposition
 
 Landing L8 moves the remaining Library-specific implementation beneath its

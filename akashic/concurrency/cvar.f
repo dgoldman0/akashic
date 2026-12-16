@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ cvar.f — Concurrent Variables for KDOS / Megapad-64
 \
 \ Atomic cells with change notification.  A concurrent variable

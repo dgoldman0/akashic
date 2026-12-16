@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-interp — Interpolation, Easing & Splines
 
 Easing curves for CSS transitions/animations and general-purpose

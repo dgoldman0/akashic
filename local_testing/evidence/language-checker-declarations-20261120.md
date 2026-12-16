@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Uroko's checker with declared kinds and strict placement — 2026-11-20
 
 This note records the second measurement of Uroko's checker, the prototype

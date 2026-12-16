@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Check fixed-point oscillator interpolation at knots and on both sides of zero."""
 
 import math

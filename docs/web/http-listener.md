@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Cooperative HTTP listener
 
 `akashic/web/http-listener.f` is the general HTTP server a host pumps. One

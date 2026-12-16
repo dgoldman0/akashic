@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A modal region reaches the terminal only through a negotiated dialogs
 family (APT-1-RETAINED-1 sections 4 and 8), through production PT."""
 import pytest

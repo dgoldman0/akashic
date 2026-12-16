@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The language checker on all of Akashic's Forth — 2026-11-20
 
 This note records the first measurement of the checker core of Uroko, the

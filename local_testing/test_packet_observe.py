@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A retained frame owns its bytes and the original descriptor's provenance."""
 import pytest
 

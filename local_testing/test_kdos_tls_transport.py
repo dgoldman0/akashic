@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic's KDOS TLS transport against this computer's OpenSSL, over slirp.
 
 Akashic's cooperative transport, net/transports/kdos-tls.f, opens a

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # PLOT and POLYLINE publication
 
 Akashic sends a data-graphics graph's `PLOT` and `POLYLINE` records

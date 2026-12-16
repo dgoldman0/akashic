@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Exact credential-vault and durable OAuth-session composition lifecycle.
 \
 \ Load cv-deps.f, then runner-packaged exact production bodies for

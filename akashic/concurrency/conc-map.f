@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ conc-map.f — Concurrent Hash Map for KDOS / Megapad-64
 \
 \ Thread-safe hash map built on top of KDOS §19 hash tables and

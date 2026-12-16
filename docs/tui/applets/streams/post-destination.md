@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams' Bluesky destination
 
 `akashic/tui/applets/streams/post-destination.f` posts exact versions of

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Typed field widget
 
 `akashic/tui/widgets/field.f` provides `akashic-tui-field` and the ordinary

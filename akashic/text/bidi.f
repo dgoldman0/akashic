@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  bidi.f — the Unicode Bidirectional Algorithm (UAX #9, 15.1.0)
 \ =================================================================

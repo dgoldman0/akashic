@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-heat2d — Time steps for 2-D heat diffusion
 
 Time steps for the heat equation `∂u/∂t = α (∂²u/∂x² + ∂²u/∂y²)` on a grid

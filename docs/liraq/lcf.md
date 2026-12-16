@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-lcf — LCF Reader / Writer for KDOS / Megapad-64
 
 Reader and writer for the LIRAQ Communication Format (LCF), the

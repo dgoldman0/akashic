@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Change feeds and the scripts' journey over Library (2026-12-14)
 
 Release plan item 5f, slice S5: Practice scripts gain their first real

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-bmp — BMP Image Encoder for KDOS / Megapad-64
 
 Encodes a surface (RGBA8888) as a Windows BMP file — 32-bit BGRA,

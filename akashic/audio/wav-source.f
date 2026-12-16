@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Bounded replay of integer PCM WAV and explicitly described raw samples.
 \ The reader borrows a live media source. Its sample stream occupies the
 \ beginning of the record, so callers can inspect the format or attach UTC.

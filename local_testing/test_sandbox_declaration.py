@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Canonical sandbox module declarations.
 
 A Python reference builds declarations (docs/sandbox/declaration-format.md)

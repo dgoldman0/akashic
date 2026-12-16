@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich interaction integration and worktree retirement — September 13, 2026
 
 Both local mains were fast-forwarded to the completed `rich-interaction-fixes`

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Text deltas
 
 `persistence/text-delta.f` rebuilds a target byte string from a base. A

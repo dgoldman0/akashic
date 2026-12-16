@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Index selected fields of an already validated JSON object in one pass.
 \ The caller supplies a (decoded-name n -- index|-1) classifier and room for
 \ COUNT pairs. Results borrow the document. Duplicate selected names fail.

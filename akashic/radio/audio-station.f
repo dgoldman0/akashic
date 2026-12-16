@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Service an APRS station through clocked audio capture and managed playback.
 \ The caller lends one idle, exclusive monitor and an open durable mailbox.
 REQUIRE station-link.f

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-boundary — Boundary conditions for grid stencils
 
 A stencil reads values outside an `nx`-by-`ny` grid: row −1 above it, row

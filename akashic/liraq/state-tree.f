@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ state-tree.f — LIRAQ State Tree (Layer 1)
 \
 \ Arena-backed hierarchical key-value store, path-addressed with

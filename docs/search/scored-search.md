@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Score-guided search
 
 Status: proposed on 2026-11-20; nothing is built. This note designs a

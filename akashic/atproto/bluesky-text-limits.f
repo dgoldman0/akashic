@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  bluesky-text-limits.f - The bounds on a Bluesky post's text
 \ =====================================================================

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the producer asking an open owner's terminal for more space.
 
 The real decision, request and answer handling run on both executors.  The

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L5 interop construction and owner contracts
 
 Landing L5 extracts repeated interoperability construction mechanics and uses

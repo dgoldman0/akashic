@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent's event queue, bounded by memory alone.
 
 A provider posts its events into the queue (agent/event.f) and the runtime

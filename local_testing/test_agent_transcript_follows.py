@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent's transcript counts each change to the conversation it shows.
 
 The transcript is a canonical card list whose callbacks read the

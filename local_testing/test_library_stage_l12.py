@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contracts for staged Library mutations that reuse pages: a page file
 that stays bounded under repeated edits, and a crash before each
 publication of a mutation that spans several, with the cleanup and retry.

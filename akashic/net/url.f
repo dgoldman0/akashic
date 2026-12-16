@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ url.f — URL parsing, encoding, and query strings for KDOS / Megapad-64
 \
 \ Parses URLs into components: scheme, host, port, path, query, fragment.

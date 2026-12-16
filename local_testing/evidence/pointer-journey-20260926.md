@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pointer milestones in the physical Desktop journey — 2026-09-26
 
 Part 1 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md),

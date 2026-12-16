@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Cold-source compile gate for the Checkpoint-5 Rabbit graph provider."""
 
 from __future__ import annotations

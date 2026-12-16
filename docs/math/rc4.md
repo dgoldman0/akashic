@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-rc4 — RC4
 
 The RC4 stream cipher. RC4 is broken as a cipher; it is here because PDF's

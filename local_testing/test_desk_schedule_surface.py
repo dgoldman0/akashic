@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/desk/schedule-surface.f: Desk's screens for scheduled runs.
 
 The suite drives the screens' state over the broker suite's real broker,

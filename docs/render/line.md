@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-line — Line Box Layout for KDOS / Megapad-64
 
 Breaks a linked list of pre-measured inline runs into line boxes that

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Caller-owned JSON string writer
 
 `akashic/utils/json-writer.f` adds one neutral JSON primitive to the

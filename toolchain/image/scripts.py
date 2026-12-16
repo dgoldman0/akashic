@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Practice scripts the image tool ships: its catalog by code id.
 
 A Practice may add scripts that act for its activity (release plan item

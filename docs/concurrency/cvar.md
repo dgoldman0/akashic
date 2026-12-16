@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-cvar — Concurrent Variables for KDOS / Megapad-64
 
 Atomic cells with change notification.  A concurrent variable wraps

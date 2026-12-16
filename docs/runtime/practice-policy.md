@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A Practice's policy
 
 `akashic/runtime/practice-policy.f` defines the record that says what may act

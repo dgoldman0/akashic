@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ End-to-end qualification for the authenticated createRecord owner.
 \
 \ This fixture reuses the durable authenticated-XRPC setup and deterministic

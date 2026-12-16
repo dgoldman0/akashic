@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Deterministic contracts for the neutral sandbox byte/geometry substrate.
 
 PROVIDED sbox-format-contracts

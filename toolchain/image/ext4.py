@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The ext4 profile the image tool builds volumes to, and its checks.
 
 The profile (ext4-profile/manifest.json, with its mke2fs.conf) fixes what

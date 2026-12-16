@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fp-convert.f — Conversions between FP32/FP16 and Q16.16 fixed-point
 \
 \ Bridge module connecting the IEEE 754 floating-point world (fp32.f,

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Overlay layers, step 1: a document stays rich beneath its own overlay — 2026-10-27
 
 Step 1 of [OVERLAY-LAYERS](../../docs/rich-terminal/OVERLAY-LAYERS.md)

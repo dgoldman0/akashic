@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-navigate — a PDF's destinations, links and outline
 
 Where a PDF lets its reader go: the destinations that name a place in the

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """What a typed letter's frame build spends on checks, by what each check is for.
 
 This reads a typing cadence run made with --screen-profile and with every

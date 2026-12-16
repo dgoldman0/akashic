@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Cancellation and conservative send-exposure qualification.
 
 REQUIRE o2-http-post-common.f

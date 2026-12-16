@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-rect — Axis-Aligned Rectangles for KDOS / Megapad-64
 
 Axis-aligned bounding rectangle (AABB) operations using FP16

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-layout — Text Layout Engine for KDOS / Megapad-64
 
 Measures text widths, advances a cursor, and performs simple

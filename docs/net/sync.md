@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-sync — Block Synchronisation for KDOS / Megapad-64
 
 Gap-driven sequential block sync.  Detects when the local chain is

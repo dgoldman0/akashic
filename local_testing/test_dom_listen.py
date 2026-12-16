@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """DOM listeners leave nothing on the stack (dom/event.f).
 
 The stack-effect checker of toolchain/language found _DOME-LISTEN-INNER

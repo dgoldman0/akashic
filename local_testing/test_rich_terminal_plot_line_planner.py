@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """PLOT and POLYLINE lowering in the instrument planner, and whole-graph omission."""
 from test_data_graphics_series import run_series
 

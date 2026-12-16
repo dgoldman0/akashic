@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-rpc — JSON-RPC 2.0 Interface for KDOS / Megapad-64
 
 Single-endpoint JSON-RPC 2.0 server registered at `POST /rpc`.

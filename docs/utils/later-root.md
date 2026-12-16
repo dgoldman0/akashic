@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-later-root — Modules a component loads after the boot
 
 `akashic/utils/later-root.f` lets a component keep part of its code out of

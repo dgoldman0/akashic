@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The canonical profile descriptor loader against the published fixture.
 
 The embedded production descriptor must equal docs/sandbox/fixtures/

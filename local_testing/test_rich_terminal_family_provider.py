@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Explicit catalog aggregate admission stays scalar and mutation-free."""
 import hashlib
 import struct

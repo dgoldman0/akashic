@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Addressed APRS 1.0 messages. Spans in a decoded view borrow the wire bytes.
 REQUIRE ../frame-buffer.f
 PROVIDED akashic-aprs-message

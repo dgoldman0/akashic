@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  oauth-revocation.f - AT OAuth token revocation with durable P-256 DPoP
 \ =====================================================================

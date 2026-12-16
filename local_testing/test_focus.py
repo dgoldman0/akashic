@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for focus.f (Focus Manager) and focus-2d.f (Spatial Navigation).
 
 Uses the Megapad-64 emulator to boot KDOS, load the full TUI dependency

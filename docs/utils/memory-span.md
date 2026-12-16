@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Memory-span predicates
 
 `akashic/utils/memory-span.f` provides allocation-free predicates and an

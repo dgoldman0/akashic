@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Typed grid-cell admission
 
 `RTE-F-GRID-CELLS` and `RTAPT-F-GRID-CELLS` are neutral/provider feature

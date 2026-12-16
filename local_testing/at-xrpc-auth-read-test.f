@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused durable authenticated AT XRPC read qualification.
 \
 \ This fixture uses the exact production RAM VFS, credential vault, P-256

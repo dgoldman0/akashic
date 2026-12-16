@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth 2 PKCE S256
 
 `security/oauth2/pkce.f` is a generic RFC 7636 Proof Key for Code Exchange

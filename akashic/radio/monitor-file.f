@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Replay a recording from the caller's mounted filesystem. File and reader
 \ state belongs to this call. The monitor and consumer belong to the caller.
 REQUIRE packet-monitor.f

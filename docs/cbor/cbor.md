@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-cbor — CBOR Codec for KDOS / Megapad-64
 
 RFC 8949 CBOR (Concise Binary Object Representation) encoding and

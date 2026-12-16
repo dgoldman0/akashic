@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-fp32-trig — FP32 Trigonometric Functions
 
 Polynomial approximations for sine, cosine, tangent, and their

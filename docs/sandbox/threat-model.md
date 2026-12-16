@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Sandbox threat model
 
 **Status:** Stage 0 ratified threat model; Stage 1 implementation is tracked in

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-textstr — PDF text strings and characters, as UTF-8
 
 PDF stores a document's own text, such as an outline item's title or the

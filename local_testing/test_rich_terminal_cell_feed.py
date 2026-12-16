@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Real CELL-feed boundary checks and an optional two-row semantic benchmark.
 
 The executable fixture uses complete, unchanged PT and Akashic engine sources,

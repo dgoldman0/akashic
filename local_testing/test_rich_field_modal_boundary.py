@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """FIELD and SERIES probes retain exact CELL evidence at modal boundaries."""
 from dataclasses import replace
 import hashlib

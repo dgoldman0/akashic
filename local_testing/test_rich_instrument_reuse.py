@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Bounded execution of production instrument snapshot and reuse helpers.
 
 No Desktop boot, display, workers, or enlarged watchdog. Both semantic

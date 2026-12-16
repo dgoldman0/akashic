@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-tui-fexplorer applet (fexplorer.f).
 
 Full-featured file explorer applet tests: compilation, descriptor entry,

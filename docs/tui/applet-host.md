@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Caller-owned applet host
 
 `akashic/tui/applet-host/host.f` contains the reusable mechanics for hosting

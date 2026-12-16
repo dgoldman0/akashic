@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Practice scripts in the policy: format 3 and enrollment (2026-12-13)
 
 Release plan item 5f, slice S1: a Practice's policy declares its scripts,

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-jose-jsonobj — Strict Caller-Owned JSON Mechanics
 
 `jose/json-object.f` supplies strict JSON object and string decoding for JOSE

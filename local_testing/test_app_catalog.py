@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused codec, persistence, upsert, and resolver tests for app-catalog.f.
 
 The catalog holds as many rows as memory does: 40 packages past the old 32

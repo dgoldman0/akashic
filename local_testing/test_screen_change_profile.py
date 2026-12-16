@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """screen_change_profile.py cuts a run's window and charges its steps."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L6 resource-owner pool and retained resource session
 
 Landing L6 extracts the repeated semantic-resource lifetime and client-session

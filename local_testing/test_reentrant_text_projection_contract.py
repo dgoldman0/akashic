@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Lightweight contracts for non-yielding caller-state text helpers."""
 
 from pathlib import Path

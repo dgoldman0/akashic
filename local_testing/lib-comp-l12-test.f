@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused semantic contracts for the L12 Library compaction adapter.
 
 PROVIDED akashic-library-compaction-l12-contracts

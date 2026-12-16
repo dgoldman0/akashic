@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contract for akashic/security/passphrase-keyring.f, which
 \ local_testing/test_passphrase_keyring.py runs: load passphrase-keyring.f
 \ and test-root-place.f first.  The keyring keeps its file on a RAM volume

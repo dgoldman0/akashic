@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Amateur radio records, 4 and 5 December 2026
 
 The amateur radio track's development records. The bench qualification below

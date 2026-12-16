@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """PANE captures real geometry and owned title bytes through production PT."""
 import hashlib
 import struct

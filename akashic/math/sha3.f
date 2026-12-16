@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  sha3.f  —  SHA-3 / SHAKE cryptographic hash (hardware-accelerated)
 \ =================================================================

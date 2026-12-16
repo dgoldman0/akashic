@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-gap-buf — Gap Buffer with Integrated Line Index
 
 Efficient text-editing buffer.  Insert and delete at the cursor are

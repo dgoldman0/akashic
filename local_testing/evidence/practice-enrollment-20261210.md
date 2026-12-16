@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Practice enrollment at build: cost and records (2026-12-10)
 
 Release plan Part 5c moved the writing of a Practice from every image's boot

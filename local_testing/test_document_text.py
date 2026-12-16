@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic media/document-text.f: a document's text, a piece at a time.
 
 DOC-TEXT-EACH reads a document whole and gives its text to a word of the

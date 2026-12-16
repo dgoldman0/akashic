@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent's citations come from the exact reads its run received.
 
 The Agent's runtime runs the scripted provider in the native simulator

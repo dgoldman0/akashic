@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Common caller-owned schemas
 
 `akashic/interop/schema-common.f` contains only small schema initializers. Each

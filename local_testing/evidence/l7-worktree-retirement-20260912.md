@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Historical L7 worktree retirement — September 12, 2026
 
 The two detached L7 worktrees were retired only after the paired simulator

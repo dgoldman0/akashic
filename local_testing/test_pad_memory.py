@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Pad's texts sized to what they hold (pad.f).
 
 Pad's output panel once kept 4,096 bytes and dropped what followed without

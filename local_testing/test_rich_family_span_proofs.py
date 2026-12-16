@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A batch's spans are proved apart from provider storage by enclosure.
 
 Family admission and family emission ask the provider's storage-disjoint

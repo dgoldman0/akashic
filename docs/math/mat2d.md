@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-mat2d — 2×3 Affine Transform Matrices for KDOS / Megapad-64
 
 2×3 affine transformation matrices using FP16 arithmetic via the tile

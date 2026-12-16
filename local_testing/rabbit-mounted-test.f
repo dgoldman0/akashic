@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Two-client Streams composition over one mounted typed Rabbit resource.
 
 PROVIDED rabbit-mounted-test

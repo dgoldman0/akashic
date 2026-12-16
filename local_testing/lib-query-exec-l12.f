@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ L12 Library query execution contract.  Setup and assertions execute while
 \ this file is interpreted so the large public query module and its focused
 \ fixture fit in one runtime dictionary without compiling a second test

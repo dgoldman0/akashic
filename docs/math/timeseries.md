@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-timeseries — Time Series Analysis
 
 Time-ordered data analysis for FP16 arrays in HBW math RAM.

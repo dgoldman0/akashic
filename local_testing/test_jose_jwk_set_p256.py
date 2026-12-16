@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Static and staged qualification for checked public P-256 JWK Sets."""
 
 from __future__ import annotations

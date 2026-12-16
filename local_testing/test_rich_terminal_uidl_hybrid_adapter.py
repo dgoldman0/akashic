@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only structural locks for the draw-keyed UIDL aggregate, and
 one executed seam: the reuse shortcut's fallback to a fresh capture."""
 

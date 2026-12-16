@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Media types for file names
 
 `akashic/web/content-type.f` gives the `Content-Type` a server sends for a

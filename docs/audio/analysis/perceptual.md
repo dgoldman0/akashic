@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-analysis-perceptual — Perceptual Audio Metrics for KDOS / Megapad-64
 
 Human-ear-weighted metrics.  These answer "how does this actually

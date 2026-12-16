@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The Agent's scheduled runs view
 
 F5, or Run > Scheduled runs, shows the scheduled runs the Agent's

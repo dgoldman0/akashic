@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Publish complete AX.25 UI frames to the whole-frame FIFO. A reusable
 \ modem buffer keeps its packet until its caller explicitly releases it.
 REQUIRE ax25-ui.f

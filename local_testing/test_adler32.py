@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic math/adler32.f against Python's zlib.adler32.
 
 The sum of fixed and random data, whole and continued a piece at a time,

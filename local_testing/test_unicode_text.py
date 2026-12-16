@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Unicode tables, grapheme clusters, widths, and UTF-8 decoding in Forth.
 
 These check akashic/text/unicode-props.f, grapheme.f, cell-width.f, and the

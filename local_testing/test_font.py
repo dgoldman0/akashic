@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic font libraries (ttf.f, raster.f).
 
 Tests: Big-endian readers, TTF table parsing, cmap lookup,

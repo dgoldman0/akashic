@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused scalable retained-content restore contracts for the L12 Library owner.
 
 PROVIDED akashic-library-retained-restore-l12-contracts

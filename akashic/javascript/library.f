@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Built-ins written in JavaScript. See docs/javascript/engine.md.
 PROVIDED akashic-js-library
 REQUIRE interpreter.f

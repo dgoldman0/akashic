@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ hmac-sha256-test.f - Focused generic HMAC-SHA-256 contracts
 
 PROVIDED akashic-hmac-sha256-test

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify authenticated AT Protocol ingress, and posts through the outbox."""
 
 from __future__ import annotations

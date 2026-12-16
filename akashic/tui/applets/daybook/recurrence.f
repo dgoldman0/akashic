@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  recurrence.f - Daybook schedule recurrence (an RFC 5545 subset)
 \ =====================================================================

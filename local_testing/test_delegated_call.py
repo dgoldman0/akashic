@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A caller other than the Agent makes delegated calls through the shared path.
 
 interop/delegated-call.f, with the run record (interop/mandate-run.f) and the

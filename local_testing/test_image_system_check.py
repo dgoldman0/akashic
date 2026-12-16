@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Application images on a system whose dictionary holds no machine code.
 
 An MF64 image is the machine code the BIOS compiler emitted

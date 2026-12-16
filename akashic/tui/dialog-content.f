@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ dialog-content.f -- Checked canonical UDLG to DLG1 and BTN1 content
 \ =====================================================================

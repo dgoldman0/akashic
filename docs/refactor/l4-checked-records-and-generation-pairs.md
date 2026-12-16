@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L4 checked records and generation pairs
 
 Landing L4 extracts two repeated persistence mechanisms into independent

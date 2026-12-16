@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Ordinary own property descriptors. While reading a descriptor, DATA records
 \ the six present fields in specification order and their Boolean values
 \ eight bits higher. D, E and F hold value, get and set respectively.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 admission foundation
 
 `akashic/utils/fs/drivers/ext4/vfs-ext4-admission.f` is an internal dependency of

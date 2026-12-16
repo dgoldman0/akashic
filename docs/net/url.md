@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-url — URL Vocabulary for KDOS / Megapad-64
 
 A URL parsing, encoding, and query-string library for KDOS Forth.

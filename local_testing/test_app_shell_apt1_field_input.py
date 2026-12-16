@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute production APTAS control mapping and real PT ADJUST tail readers.
 
 Only the renderer-neutral resolver and screen dimensions are fixture inputs;

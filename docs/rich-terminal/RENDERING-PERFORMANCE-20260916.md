@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Guest planning and physical composition — September 16, 2026
 
 The subsequent [residual and storage pass](RESIDUAL-STORAGE-PERFORMANCE-20260916.md)

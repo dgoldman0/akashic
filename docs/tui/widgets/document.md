@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/widgets/document.f — Document View
 
 **Prefix:** `DOCV-` (public), `_DOCV-` and `_DV-` (internal)  

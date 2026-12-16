@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Seconds-only structural and byte oracle for residual GLYPH_RUN planning."""
 
 from pathlib import Path

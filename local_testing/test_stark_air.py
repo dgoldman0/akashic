@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic STARK AIR constraint descriptor (akashic/math/stark-air.f).
 
 Tests AIR builder (AIR-BEGIN/TRANS/BOUNDARY/END), query words

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  jwk-p256.f - Strict public P-256 JSON Web Keys and thumbprints
 \ =====================================================================

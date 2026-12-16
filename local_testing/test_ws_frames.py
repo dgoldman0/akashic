@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """WebSocket frames on a scripted transport (net/ws.f, RFC 6455).
 
 The suite loads net/ws.f over a stand-in for the HTTP transport: HTTP-SEND

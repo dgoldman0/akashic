@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ streams-burrow-caps.f - Checkpoint-3 capability boundary contracts
 \ =====================================================================

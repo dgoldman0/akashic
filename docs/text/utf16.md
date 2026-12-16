@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # UTF-16 surrogate pairs
 
 A supplementary Unicode scalar from U+10000 through U+10FFFF occupies two UTF-16 code units. The first unit is in the high-surrogate range U+D800 through U+DBFF, and the second in the low-surrogate range U+DC00 through U+DFFF. Load `text/utf16.f` to work with these units as integers.

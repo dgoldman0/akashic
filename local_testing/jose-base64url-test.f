@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ jose-base64url-test.f - Strict caller-owned Base64url contracts
 
 PROVIDED akashic-jbu-contracts

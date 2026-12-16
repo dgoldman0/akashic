@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Build and reuse one KDOS snapshot of an Akashic module closure.
 
 Focused tests load BIOS, KDOS, and a module closure once, keep the resulting

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute real dialog lowering, owned target packing and button input.
 
 A document's frozen UDLG dialog becomes one DIALOG control and a BUTTON for

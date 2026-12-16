@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Load Akashic modules from an MP64FS disk the way KDOS's REQUIRE finds them.
 
 Some suites write the modules they test to an MP64FS disk, boot KDOS from it

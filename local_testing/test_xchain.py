@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic xchain.f (akashic/net/xchain.f).
 
 Phase 7.5 — Cross-Chain Verification.

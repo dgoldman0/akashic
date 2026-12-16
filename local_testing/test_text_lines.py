@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Text broken into lines: akashic/text/text-lines.f and TROW-LINE.
 
 A wrapping card field is broken into lines by the client, for CELL, for

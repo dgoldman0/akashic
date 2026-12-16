@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ AX.25 unnumbered information frames, from destination address through
 \ information. Encoding writes into caller storage. Decoding publishes a
 \ view of immutable input only after all fields validate.

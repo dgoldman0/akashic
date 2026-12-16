@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The app shell hosts only its own application's dialog.
 
 A child context stays current after the child paints or is captured, so a

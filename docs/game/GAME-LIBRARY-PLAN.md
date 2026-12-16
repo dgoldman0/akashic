@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Repairing the game library and building a first game on it — plan, 2026-11-22
 
 Status: Accepted, 2026-11-23; paused after stage 4, 2026-11-24. The game is

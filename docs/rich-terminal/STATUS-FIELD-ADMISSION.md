@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Structured status admission
 
 `STATUS_FIELD` is a static retained object, separate from numeric instruments

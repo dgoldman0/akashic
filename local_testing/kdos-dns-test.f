@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused offline contracts for the caller-owned KDOS DNS exchange adapter.
 PROVIDED akashic-kdos-dns-contracts
 

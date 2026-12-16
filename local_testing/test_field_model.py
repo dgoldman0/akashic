@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the canonical UFLD contract in the actual native source runtime."""
 from __future__ import annotations
 

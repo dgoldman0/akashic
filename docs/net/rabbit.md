@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rabbit transport-neutral foundation
 
 Akashic implements a deliberately strict, provisional `RABBIT/1.0` profile.

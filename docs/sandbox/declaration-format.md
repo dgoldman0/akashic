@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Sandbox module declarations
 
 `akashic/runtime/sandbox-declaration.f` reads and writes module declarations.

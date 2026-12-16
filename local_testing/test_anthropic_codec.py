@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Anthropic provider's request and event codecs, byte for byte.
 
 The request codec (tui/applets/agent/providers/anthropic/request-codec.f)

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Noncoherent Bell 202 receiver. A sliding symbol-length window measures
 \ both quadratures of each tone. Transitions correct a fractional symbol
 \ clock. Only the sign of the decided energy difference reaches NRZI.

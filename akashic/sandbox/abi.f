@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  abi.f - Permanent typed-value ABI metadata over the scalar machine
 \ =====================================================================

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol OAuth discovery profile
 
 `akashic/atproto/oauth-profile.f` is the transport-free trust-chain layer

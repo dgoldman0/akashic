@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-caller-span — Checked Caller-Managed Memory
 
 `akashic/utils/caller-span.f` provides a protocol-neutral boundary for

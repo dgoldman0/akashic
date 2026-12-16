@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The runner of a Practice's scripts in a linked Desk on the emulator.
 
 A Practice names the runner's resident, its place in scheduled work and

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # UIDL hybrid aggregate adapter
 
 `tui/rich-terminal/uidl-hybrid-adapter.f` observes the ordinary completed

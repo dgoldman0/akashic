@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ OAuth-session platform doubles.
 \
 \ Load this file before the real oauth2/token-set.f and the runner-packaged

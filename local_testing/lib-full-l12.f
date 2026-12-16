@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for freeing space on a full volume.  The volume is the RAM
 \ binding held to a quota: a write or truncate that would take its files
 \ past QUOTA bytes answers VFS-E-NOSPC, and unlink, rename over a file and

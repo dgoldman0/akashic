@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Daybook shared document owner
 
 `akashic/tui/applets/daybook/shared-document.f` is the bounded concrete owner for the

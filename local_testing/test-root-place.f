@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ test-root-place.f - a check's own RAM volume as a place
 \
 \ A check that keeps its records on a RAM volume of its own declares that

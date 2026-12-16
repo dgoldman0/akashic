@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Optional shell candidate paired with the aggregate producer's exact ACK bank.
 \ Complete immutable copies only.  Refusal never changes the legacy candidate.
 \ The shell's part of each frame is frozen into one of the screen producer's

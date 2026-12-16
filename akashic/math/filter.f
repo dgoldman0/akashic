@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ filter.f — Digital Filters for FP16 arrays
 \ Part of Akashic math library for Megapad-64 / KDOS
 \

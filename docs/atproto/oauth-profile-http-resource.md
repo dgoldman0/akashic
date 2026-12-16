@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT OAuth discovery over HTTP resources
 
 `atproto/oauth-profile-hres.f` composes the transport-neutral AT OAuth

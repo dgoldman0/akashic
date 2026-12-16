@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The ext4 journal keeps committed transactions until a checkpoint.
 
 Every mutating callback still commits its transaction before it returns.

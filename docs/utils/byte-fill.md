@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Uniform byte spans
 
 `akashic/utils/byte-fill.f` answers whether every byte of a span holds one

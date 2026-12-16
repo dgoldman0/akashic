@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """KDOS modules loaded through the VFS, from an ext4 volume.
 
 KDOS's LOAD and REQUIRE find and read a file through a module source

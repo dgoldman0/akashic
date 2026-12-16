@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Parse the recording manifest. A file range or frame is usable only after
 \ clip-file verifies its ZIP member, PCM digest and measured sample moments.
 REQUIRE clip-manifest.f

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ The iteration protocol: %IteratorPrototype%, the Array and String
 \ iterators, the arguments object's iterator and the run-time side of
 \ for-of. See docs/javascript/engine.md.

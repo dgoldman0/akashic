@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute real FIELD lowering, owned target packing and revision-bound input.
 
 Only the outer producer-validity hook is scripted for point-target tests;

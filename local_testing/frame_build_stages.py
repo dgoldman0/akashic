@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Where a changed frame's guest steps go, stage by stage.
 
 This reads a physical run made with --screen-profile and with every call

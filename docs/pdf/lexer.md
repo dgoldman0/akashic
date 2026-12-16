@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-lexer — PDF tokens and values
 
 The tokens and values of PDF's syntax (PDF 32000-1, section 7.2 and 7.3),

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # HTML named character references
 
 `akashic/markup/html-entities.f` holds the 2,125 named character references

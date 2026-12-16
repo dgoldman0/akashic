@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/lexer.f: PDF tokens and values as spans of bytes.
 
 Tokens and whole values are read from byte strings written into guest

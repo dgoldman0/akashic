@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Request-bus handler outcomes
 
 `akashic/interop/request-bus.f` serializes capability dispatch through the

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Control-index sorting and fragmented storage — September 16, 2026
 
 The subsequent [paired latency investigation](TYPING-LATENCY-COMPARISON-20260916.md)

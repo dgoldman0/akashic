@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 JBD2 recovery revoke index
 
 `akashic/utils/fs/drivers/ext4/vfs-ext4-jbd2-revoke.f` is an internal dependency of

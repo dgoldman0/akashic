@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Wide and multi-scalar characters in the screen, drawing, and flush.
 
 APT-1-TEXT puts one character in one cell, or in a lead and a continuation

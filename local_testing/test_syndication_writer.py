@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Atom and JSON Feed writers, read back by Akashic's readers and by others.
 
 syndication/atom-writer.f and json-feed-writer.f write the models the
@@ -394,7 +396,9 @@ def test_recorded_json_feed_reads_back_exactly(guest, name):
 TRICKY = {
     "title": '  <b>Tom & Jerry</b> "double" \'single\' ]]> end  ',
     "subtitle": "<p>Line one\r\nLine two\ttabbed</p>",
+    # REUSE-IgnoreStart
     "rights": "\t© 2026 Ada\n",
+    # REUSE-IgnoreEnd
     "name": "Zoë \U0001f6f0️ O'Neil",
     "uri": "https://example.test/~zo%C3%AB",
     "link_title": ' A "link"\ttitle\nwith\rbreaks ',

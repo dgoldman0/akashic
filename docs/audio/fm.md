@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-fm — FM Synthesis for KDOS / Megapad-64
 
 Two-operator and four-operator FM (phase modulation) synthesis with

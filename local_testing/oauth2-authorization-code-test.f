@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused generic OAuth authorization-code transaction contracts.
 \ The linked image installs this source under an MP64FS-safe guest name.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Library's refusals and its collection copy keep the caller's stack.
 
 Uroko's checker found five words in Library whose result depth varies,

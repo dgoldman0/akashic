@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The user volume: documents and records on the ext4 volume on USER-UNIT.
 
 utils/fs/user-volume.f mounts the ext4 volume on the machine's fourth

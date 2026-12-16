@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A long stored conversation, for the Agent alone on Desk.
 
 Desk with only the Agent starts from this conversation, saved at boot

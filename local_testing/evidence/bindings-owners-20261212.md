@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Library and Streams as the first owners of bound resources (2026-12-12)
 
 Bindings slice B6 makes Library and Streams owners whose resources a

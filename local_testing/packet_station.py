@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An addressed station built from the shared UI codec, frame FIFO and modem."""
 
 from packet_audio import Modem

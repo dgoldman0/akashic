@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The change-feed contract, org.akashic.interop.change-feed.v1 (change-feed.f).
 
 A change feed is an observation an owner publishes, listing what changed

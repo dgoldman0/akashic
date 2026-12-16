@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 linear directory-entry codec
 
 `akashic/utils/fs/drivers/ext4/vfs-ext4-dirent.f` is an internal dependency of the

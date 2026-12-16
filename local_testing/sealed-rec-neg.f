@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ sealed-rec-neg.f - Authentication and record-shape failures
 
 PROVIDED sealed-record-neg-test

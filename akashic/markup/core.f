@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ core.f — Shared markup-parsing core for XML & HTML5
 \
 \ Low-level tag scanning, attribute parsing, entity decoding,

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-table — Slot-Array / Table Abstraction for KDOS / Megapad-64
 
 Fixed-width slot array with alloc/free/iterate.  Useful for DNS caches,

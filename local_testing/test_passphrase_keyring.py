@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The passphrase keyring, akashic/security/passphrase-keyring.f.
 
 Runs the contract local_testing/keyring-test.f on the native runtime over

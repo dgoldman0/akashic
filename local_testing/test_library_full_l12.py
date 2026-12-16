@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contracts for freeing space on a full volume: texts in files of their
 own, whose oldest revisions go so that saves find room; texts in packs,
 whose oldest pack drains into the spare and goes; and pages upkeep

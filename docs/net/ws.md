@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-websocket — WebSocket Client for KDOS / Megapad-64
 
 A WebSocket client implementing RFC 6455 for real-time bidirectional

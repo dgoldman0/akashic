@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Inspect an APRS mailbox on the operator's text console. All reads use
 \ the published delivery interface. Each detail view owns its decode scratch.
 REQUIRE station-volume.f

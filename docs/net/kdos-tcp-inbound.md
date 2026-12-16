@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Inbound KDOS TCP transport
 
 `akashic/net/transports/kdos-tcp-inbound.f` listens on a KDOS TCP port and

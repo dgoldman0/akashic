@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Upkeep contracts for the Library service: compaction in steps once the
 segment holds as many dead bytes as live ones, and merges of the search
 index's waiting runs that keep the logical generation."""

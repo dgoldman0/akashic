@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Signed arbitrary-precision integers
 
 `REQUIRE numeric/bigint.f` supplies integer arithmetic for Forth callers. The caller owns the operands and the destination. For example, two limbs hold an unsigned 64-bit value. Adding one to its maximum value needs three limbs.

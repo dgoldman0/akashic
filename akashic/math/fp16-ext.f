@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fp16-ext.f — Extended FP16 operations
 \
 \ Built on fp16.f.  Adds comparisons, lerp, reciprocal,

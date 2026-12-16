@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Phase 7: fsm.f + btree.f + fog.f
 
 Runs Forth test code through the Megapad-64 emulator and validates

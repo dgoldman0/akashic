@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Daybook reminders in Desk — 2026-10-10
 
 Daybook now owns the system's first automation: the reminder. A reminder is

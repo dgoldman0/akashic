@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The writable user volume: decisions and what a write costs — 2026-11-15
 
 Part 2 of the release plan (fantasy-engine's `dev/PLAN.md`) gives every

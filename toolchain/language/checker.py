@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Infer stack effects of Forth definitions and follow kinds through them.
 
 The checker loads source the way KDOS does: a word must be defined before it

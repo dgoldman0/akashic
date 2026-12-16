@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/agent/storage/dispatch-store.f on a RAM filesystem.
 
 The store keeps each run in a file of its own and an index in memory.  The

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-css-bridge — HTML↔CSS Bridge for KDOS / Megapad-64
 
 Connects `akashic-html` and `akashic-css` for element-level style

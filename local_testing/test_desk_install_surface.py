@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/desk/install-surface.f: Desk's question before an install.
 
 The suite drives the screen's state over the applet builder's real

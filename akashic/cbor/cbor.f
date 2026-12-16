@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ cbor.f — CBOR Codec for KDOS / Megapad-64
 \
 \ RFC 8949 subset: unsigned/negative integers, byte/text strings,

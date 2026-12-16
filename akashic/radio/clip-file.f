@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Lossless packet recordings on a mounted KDOS volume. Save operations
 \ publish once. Opening verifies every member before returning the handle.
 \ Callbacks borrow observations only until they return.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contract tests for the pinned ext4 compatibility and fixture profile."""
 
 from __future__ import annotations

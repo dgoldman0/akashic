@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A DELTA drops controls through the APT-1 engine.
 
 FRAMES-FOLLOW-CHANGE 9c.2a.  RTAPT-CONTROL-DROP captures, in a DELTA, the

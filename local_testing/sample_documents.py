@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Desktop's sample documents: the notes and lists a person keeps.
 
 generate_desktop_samples.py writes them into assets/samples/desktop beside

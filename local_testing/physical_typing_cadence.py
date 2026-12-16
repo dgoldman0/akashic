@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Measure individual typing through the ordinary Desktop and physical viewer.
 
 The first character is isolated; the rest arrive at five characters/second.

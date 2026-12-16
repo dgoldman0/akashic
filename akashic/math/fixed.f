@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ fixed.f — 16.16 fixed-point arithmetic
 \
 \ Value representation: signed 64-bit cell where the low 16 bits

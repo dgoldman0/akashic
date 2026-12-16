@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Common delivery and reply service for a station attached to a frame sink.
 \ A transport copies each offered frame in START and advances it in WRITE.
 \ A successful WRITE means the sink accepted the whole frame. A failed

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused linked qualification for scoped SHA-256/SHA-512 operations."""
 
 from __future__ import annotations

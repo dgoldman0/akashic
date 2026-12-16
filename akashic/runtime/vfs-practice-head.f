@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  vfs-practice-head.f - Dual-generation VFS Practice-head storage
 \ =====================================================================

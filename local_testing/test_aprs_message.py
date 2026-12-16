@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """APRS 1.0.1 chapter 14 wire vectors and complete-or-unchanged guest calls."""
 import pytest
 

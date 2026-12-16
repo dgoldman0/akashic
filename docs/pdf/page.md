@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-page — a PDF's pages
 
 A PDF's page tree (PDF 32000-1, section 7.7.3): how many pages it holds,

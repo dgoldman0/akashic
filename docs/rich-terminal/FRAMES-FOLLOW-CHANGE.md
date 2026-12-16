@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A frame's work follows what changed — design, 2026-10-19
 
 Status: proposed on 2026-10-19. On 2026-10-25 it was extended with a thin

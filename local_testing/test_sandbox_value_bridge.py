@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The interop/sandbox value bridge against a Python reference of the codec.
 
 The reference below implements docs/sandbox/value-codec.md and reproduces

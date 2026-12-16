@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol public token exchange
 
 `akashic/atproto/oauth-token.f` is the thin AT Protocol policy adapter around

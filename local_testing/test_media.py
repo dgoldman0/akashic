@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic media/: sources, file kinds, and scaled picture copies.
 
 A picture copy is checked against a Python model of the same integer

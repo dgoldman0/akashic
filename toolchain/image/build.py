@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The image tool: a machine's volumes, built from its description.
 
 build() turns an ImageSpec into the volumes a session attaches: the MP64FS

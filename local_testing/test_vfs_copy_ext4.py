@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Copying and moving files to and from an ext4 volume.
 
 VFS-COPY writes a stage in the destination folder, syncs, reads it back

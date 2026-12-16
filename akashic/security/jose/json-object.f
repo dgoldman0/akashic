@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  json-object.f - Strict caller-owned JSON object decoding for JOSE
 \ =====================================================================

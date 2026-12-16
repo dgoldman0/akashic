@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-inflate — DEFLATE, zlib and gzip
 
 A resumable decoder for DEFLATE streams (RFC 1951), bare or in a zlib

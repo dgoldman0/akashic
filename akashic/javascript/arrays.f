@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Arrays: the constructor, Array.prototype and their methods.
 PROVIDED akashic-js-arrays
 REQUIRE iteration.f

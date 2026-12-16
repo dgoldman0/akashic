@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-accum — 48.16 Fixed-Point Accumulators for KDOS / Megapad-64
 
 Extended-precision accumulators for numerically stable summation

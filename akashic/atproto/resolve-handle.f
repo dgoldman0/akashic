@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  resolve-handle.f - The DID a handle names, asked of the account's PDS
 \ =====================================================================

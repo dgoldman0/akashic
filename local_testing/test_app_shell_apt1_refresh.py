@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The rich terminal's owner runs the full refresh's check at quiet moments.
 
 The APT-1 owner of the app shell gives the shell three things for the full

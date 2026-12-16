@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-stats — Descriptive Statistics for FP16 Arrays
 
 Descriptive statistics for FP16 arrays in HBW math RAM, using

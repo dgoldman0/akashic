@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  ecdsa-p256.f - Caller-owned deterministic ECDSA over NIST P-256
 \ =====================================================================

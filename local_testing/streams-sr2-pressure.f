@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr2-pressure.f - mixed-pool HTTP pressure gate for SR2
 
 PROVIDED akashic-streams-sr2-http-pressure-contracts

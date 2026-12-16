@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic render/bmp.f — BMP Image Encoder.
 
 Uses snapshot-based testing: boots BIOS + KDOS, loads surface.f + bmp.f

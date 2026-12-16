@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-undo — Undo / Redo System for Gap Buffer
 
 One history of edit records with coalescing: the steps before its

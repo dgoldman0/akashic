@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # PBKDF2-HMAC-SHA-256
 
 `security/pbkdf2-sha256.f` derives a key from a password and a salt with

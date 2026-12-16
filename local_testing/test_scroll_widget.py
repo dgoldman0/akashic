@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The scroll widget's offsets and keys (tui/widgets/scroll.f).
 
 The stack-effect checker of toolchain/language found the scroll words

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-par — Parallel Combinators for KDOS / Megapad-64
 
 Structured parallel operations over arrays and ranges.

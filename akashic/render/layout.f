@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ layout.f — Block & Inline Flow Layout Engine
 \
 \ Implements CSS 2.1 normal flow: block formatting context and inline

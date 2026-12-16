@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Schedule permissions
 
 `akashic/runtime/schedule-permission.f` keeps the permissions that let

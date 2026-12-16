@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Scheduled Agent runs in Desk — 2026-10-12
 
 A Daybook schedule can now start one bounded Agent run at a chosen time.

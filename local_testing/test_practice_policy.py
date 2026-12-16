@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Practice's policy record, its two slots and the development Practice.
 
 runtime/practice-policy.f and runtime/vfs-practice-policy.f run in the

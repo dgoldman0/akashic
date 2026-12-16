@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/widgets/prompt.f - Non-blocking Command Bar
 
 `prompt.f` provides a reusable one-line command bar for TUI applets. It is

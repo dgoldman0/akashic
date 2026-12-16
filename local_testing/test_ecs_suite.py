@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for the game library's ECS, components and systems
 (game/ecs.f, game/components.f, game/systems.f).
 

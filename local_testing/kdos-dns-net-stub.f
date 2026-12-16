@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Deterministic offline KDOS networking vocabulary for kdos-dns contracts.
 \ These words provide compile-time shape only.  They do not simulate a wire.
 PROVIDED akashic-kdos-dns-net-stub

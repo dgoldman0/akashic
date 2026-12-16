@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute JavaScript source inside a headless Akashic guest."""
 
 from pathlib import Path

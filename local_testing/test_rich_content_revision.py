@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A content control keeps its revision while its body is unchanged.
 
 Every content control is packed with the frame's aggregate epoch as its

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Checked VFS replacement
 
 `vfs-replace.f` provides a bounded, crash-recoverable way to replace an

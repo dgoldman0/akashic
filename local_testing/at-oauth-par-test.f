@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused public-client AT Protocol PAR vertical qualification.
 \ This fixture reuses only the ready-profile/public-config builders and the
 \ deterministic cooperative HTTP port from their established test support.

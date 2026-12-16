@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the bounded GRID_CELLS gate on the production Forth helpers.
 
 The Python and native semantic backends compile unchanged helper closures.

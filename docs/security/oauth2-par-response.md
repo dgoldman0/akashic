@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth 2 PAR success-response callback
 
 `akashic/security/oauth2/par-response.f` is a generic, standalone decoder for

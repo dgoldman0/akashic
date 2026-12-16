@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-atproto — AT Protocol Primitives for KDOS / Megapad-64
 
 AT Protocol identity, record-addressing, authenticated XRPC request

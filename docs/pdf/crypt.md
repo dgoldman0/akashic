@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-crypt — PDF's standard security handler, with the empty password
 
 Many PDFs are encrypted with an empty user password, to carry permissions

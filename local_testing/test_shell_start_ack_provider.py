@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Hidden START ACK consumes shell IDs before a newer ordinary draw recaptures.
 
 The complete ordinary source closure, real PT/RTAPT provider and retained host

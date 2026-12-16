@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The image tool: build a machine's volumes from a description of it.
 
 The modules, in the order they depend on one another:

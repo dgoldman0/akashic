@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-struct — a tagged page's marked content, by its structure
 
 The structure a tagged PDF gives its page (PDF 32000-1, section 14.7): which

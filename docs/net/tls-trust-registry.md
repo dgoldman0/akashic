@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Machine TLS trust registry
 
 `akashic/net/tls-trust-registry.f` composes the TLS anchors the installed

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical execution-profile descriptor
 
 **Status:** implemented by `akashic/sandbox/profile-codec.f`

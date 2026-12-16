@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Shared source-image and emulator helpers for KDOS TLS verticals."""
 
 from __future__ import annotations

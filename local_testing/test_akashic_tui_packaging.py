@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Deployment-linker regressions for bootable Akashic images."""
 
 from __future__ import annotations

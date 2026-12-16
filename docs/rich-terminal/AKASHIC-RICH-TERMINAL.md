@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Akashic rich-terminal engine and UIDL output contract
 
 Status: normative implementation contract and historical qualification record

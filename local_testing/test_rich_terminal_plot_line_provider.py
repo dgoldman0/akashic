@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """PLOT and POLYLINE through the real provider, real PT and the real host scene.
 
 The neutral engine, the APT-1 provider and PT run unchanged; only caller-owned

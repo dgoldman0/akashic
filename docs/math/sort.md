@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-sort — Sorting & Rank Operations for FP16 Arrays
 
 In-place sorting and selection primitives for FP16 arrays stored in

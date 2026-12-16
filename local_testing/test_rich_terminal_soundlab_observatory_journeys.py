@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The journeys for Desk with Sound Lab or Observatory alone, over synthetic frames.
 
 Sound Lab, Observatory and Worlds stay out of the first release (decision 35

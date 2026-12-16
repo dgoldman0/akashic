@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  pbkdf2-sha256.f - Resumable PBKDF2-HMAC-SHA-256 (RFC 8018, 5.2)
 \ =====================================================================

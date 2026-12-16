@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-smt — Sparse Merkle Tree (Compact / Patricia)
 
 General-purpose compact sparse Merkle tree keyed by 32-byte keys

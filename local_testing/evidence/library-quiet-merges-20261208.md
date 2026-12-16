@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Library merge steps that keep the logical generation: page reuse
 
 Date: 2026-12-08. Akashic agent-desk at 525f16b7a, MegaPad e7c491cc, the

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Realm initialization and lookup of JavaScript globals and properties.
 PROVIDED akashic-js-realm
 REQUIRE date.f

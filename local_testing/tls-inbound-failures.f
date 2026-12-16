@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ tls-inbound-failure-vertical.f - inbound TLS failure/recovery capstone
 \
 \ The host defines _ktif-chain, _KTIF-CHAIN-U, and the 32-byte

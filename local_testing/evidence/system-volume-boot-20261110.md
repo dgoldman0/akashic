@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Modules from an ext4 system volume — 2026-11-10
 
 Part 2 step 3 of the release plan (fantasy-engine's `dev/PLAN.md`) teaches

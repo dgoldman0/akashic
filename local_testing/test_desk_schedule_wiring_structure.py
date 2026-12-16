@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Static contracts for how Desk hosts scheduled runs.
 
 Desk opens the schedule broker, lends its client to the sources of

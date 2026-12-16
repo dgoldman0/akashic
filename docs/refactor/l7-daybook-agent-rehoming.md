@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Refactor Landing L7 Agent and Daybook re-homing
 
 Landing L7 fixes product ownership and dependency direction without replacing

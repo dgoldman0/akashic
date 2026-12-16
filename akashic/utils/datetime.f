@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  datetime.f - Checked, state-free UTC calendar and timestamp support
 \ =====================================================================

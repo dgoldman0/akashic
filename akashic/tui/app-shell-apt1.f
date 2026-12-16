@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  app-shell-apt1.f — Optional APT-1 owner for Akashic app-shell
 \ =====================================================================

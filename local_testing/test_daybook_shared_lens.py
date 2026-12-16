@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused contracts for Daybook as a shared-document lens.
 
 The ordinary ``daybook-contracts`` profile remains the standalone VFS/VREPL

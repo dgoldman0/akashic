@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Headless APRS endpoint. The caller serializes service and receive calls
 \ and lends one owned descriptor and buffer for each outbound frame.
 REQUIRE ../net/aprs/message.f

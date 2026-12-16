@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 orphan-file block checksum codec
 
 `akashic/utils/fs/drivers/ext4/vfs-ext4-orphan.f` is an internal dependency of the

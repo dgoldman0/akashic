@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ response.f — HTTP response builder for KDOS / Megapad-64
 \
 \ Builds HTTP/1.1 responses into staging buffers, then sends

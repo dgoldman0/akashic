@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Shared catalog and family admission
 
 `region-catalog.f` and `family-batch.f` add a complete-candidate shell path. The

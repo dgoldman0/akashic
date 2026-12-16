@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # ext4 directory-name hash policy
 
 `akashic/utils/fs/drivers/ext4/vfs-ext4-dirhash.f` is an internal dependency of the

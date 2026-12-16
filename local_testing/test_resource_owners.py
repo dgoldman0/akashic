@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The directory of resource owners (interop/resource-owners.f): who
 publishes which owner id, what attaching a locator through it calls, which
 describe word a publication names and what describing through it calls,

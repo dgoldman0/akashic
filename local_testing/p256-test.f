@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ p256-test.f - Focused generic NIST P-256 point/key contracts
 
 PROVIDED akashic-p256-test

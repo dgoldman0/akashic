@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Widget words that changed what a widget shows without saying so now move
 its revision (WDG-REVISION), and setting what a widget already has moves
 nothing."""

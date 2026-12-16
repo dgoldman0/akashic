@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Simulator call and fetch optimization — September 17, 2026
 
 MegaPad implements three conventional interpreter improvements, preceded by

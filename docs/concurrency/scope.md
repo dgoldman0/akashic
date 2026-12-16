@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-scope — Structured Concurrency / Task Groups for KDOS / Megapad-64
 
 Task groups enforce parent-waits-for-children semantics.

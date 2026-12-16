@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # One-shot audio output
 
 `audio/output.f` is Akashic's generic boundary for the MegaPad-64 one-shot

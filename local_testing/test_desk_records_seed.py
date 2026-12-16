@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Records a Desk check's applet starts with, seeded where Desk keeps them.
 
 A check's boot writes its applet's records before Desk starts

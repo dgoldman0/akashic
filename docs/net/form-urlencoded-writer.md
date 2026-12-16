@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Form URL-encoded body writer
 
 `net/form-urlencoded-writer.f` builds one bounded

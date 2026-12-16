@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The observations Pad and File Explorer give the Agent, as a test.
 
 The ``agent-applet-capabilities`` profile in akashic_tui.py boots Pad and File

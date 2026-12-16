@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-synth — Subtractive Synthesizer for KDOS / Megapad-64
 
 Dual-oscillator subtractive synthesizer with a resonant biquad filter

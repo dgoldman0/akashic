@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The base vocabulary: MegaPad's BIOS words and their documented effects.
 
 The BIOS dictionary itself, every name with its IMMEDIATE flag, is read from

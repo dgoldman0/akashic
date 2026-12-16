@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # UIDL aggregate proof reuse — September 26, 2026
 
 A typed character made the Desktop guest repeat the same storage proofs

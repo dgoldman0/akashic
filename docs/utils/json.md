@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-json — JSON Vocabulary for KDOS / Megapad-64
 
 A complete JSON reader and builder library for KDOS Forth.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Complete neutral family batches: exact identities, quotas, authority, callbacks."""
 import re
 import struct

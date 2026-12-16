@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """DOC1 documents (SEMANTIC-CONTENT-1) in Akashic's rich engines.
 
 The neutral engine admits a DOCUMENT control only when its scalars agree

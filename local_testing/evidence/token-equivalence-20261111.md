@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Modules from token forms: the equivalence run and the journeys — 2026-11-11
 
 A module's token form is a record of what the interpreter did with its

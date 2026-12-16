@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Structured status model
 
 `akashic/tui/status-field-model.f` provides `akashic-tui-status-model`.

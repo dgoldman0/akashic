@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A document's dialog, frozen
 
 `akashic/tui/uidl-dialog-snapshot.f` captures the dialog the current UIDL

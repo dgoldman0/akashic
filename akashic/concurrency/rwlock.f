@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ rwlock.f — Reader-Writer Locks for KDOS / Megapad-64
 \
 \ Multiple concurrent readers OR one exclusive writer.

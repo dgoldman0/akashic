@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Commit IDs before and after the landing's rebase — 2026-12-10
 
 On 2026-12-10 the fifth and sixth limits batches, the ext4 save traffic and

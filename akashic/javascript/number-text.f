@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ ECMAScript StringNumericLiteral conversion on the guest's UTF-16 strings.
 PROVIDED akashic-js-number-text
 REQUIRE heap.f

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-state-tree — Arena-Backed State Tree for KDOS / Megapad-64
 
 Hierarchical key-value store for the LIRAQ state layer.  Each state

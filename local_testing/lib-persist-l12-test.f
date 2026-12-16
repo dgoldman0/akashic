@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Successor contracts for the one-current-layout L12 Library owner adapter.
 
 PROVIDED akashic-library-persistence-l12-contracts

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/widgets/document.f: a document view, row by row and cell by cell.
 
 A block must take exactly the rows SEMANTIC-CONTENT-1 gives it, as MegaPad's

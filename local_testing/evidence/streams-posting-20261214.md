@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams stage 7: posting from Pad, checks and costs (2026-12-14)
 
 Stage 7 of the Streams plan lets a person post an exact version of a Library

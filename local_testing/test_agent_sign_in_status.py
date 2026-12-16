@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Agent runtime's device sign-in words return their status alone.
 
 Uroko's checker found ARUNTIME-AUTH-BEGIN and ARUNTIME-AUTH-CANCEL keeping

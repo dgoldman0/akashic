@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """markup/markdown.f: Markdown read as a document.
 
 Every block's kind, level, blank rows, quotes and list items, and its text,

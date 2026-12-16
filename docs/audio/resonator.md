@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syn-resonator — Resonant Filter Bank Synthesis for KDOS / Megapad-64
 
 Pushes white, pink, or brown noise through a bank of digital bandpass

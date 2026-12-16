@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Diagnostic for Batch A features: PgUp/PgDn, Ctrl+Left/Right, dirty indicator."""
 
 import os, sys

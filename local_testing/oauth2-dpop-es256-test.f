@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ oauth2-dpop-es256-test.f - Focused standalone DPoP proof contracts
 
 PROVIDED akashic-odpop-contracts

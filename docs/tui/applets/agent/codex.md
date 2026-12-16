@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Native Codex Account Provider
 
 Akashic's Codex provider is a native, account-backed provider for MegaPad/KDOS.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Desk's tables and texts sized to what they hold (desk.f, sandbox-surface.f).
 
 Desk once kept 32 built-ins and dropped the rest without a word, tiled at

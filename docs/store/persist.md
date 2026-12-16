@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-persist — Chain Persistence for KDOS / Megapad-64
 
 Disk-backed persistence using KDOS file I/O primitives.  Block log and

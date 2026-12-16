@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Grid stencils and explicit heat steps: numeric/boundary.f, stencil2d.f,
 and heat2d.f.
 

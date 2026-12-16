@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  numeric/array.f - Formats, arrays, and workspaces for numeric kernels
 \ =====================================================================

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An input says what it refuses, and a growing prompt takes long text
 (tui/widgets/input.f, tui/widgets/prompt.f).
 

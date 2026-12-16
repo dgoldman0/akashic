@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Deterministic contracts for RAM-VFS backing capacity and zero tails.
 
 PROVIDED akashic-vfs-ram-capacity-contracts

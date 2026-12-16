@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A sparse instrument region must not block disjoint FIELD value targets."""
 import struct
 

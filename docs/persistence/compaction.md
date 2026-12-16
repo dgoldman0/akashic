@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Neutral two-bank compaction
 
 `akashic/persistence/compaction.f` coordinates a bounded offline rebuild from

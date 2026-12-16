@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-ext4-jbd2-map.f — ext4 JBD2 logical-to-physical map services
 \
 \ Internal dependency of the vfs-ext4.f public facade.

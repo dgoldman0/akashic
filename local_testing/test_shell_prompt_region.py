@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A pane's prompt: the shell keeps the pane and gives the prompt a modal region."""
 
 import pytest

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Measured gain, stopband rejection and rational scheduling for mono PCM."""
 
 import json

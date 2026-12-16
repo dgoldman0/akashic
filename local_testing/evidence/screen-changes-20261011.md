@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Screen changes that cost what they change — 2026-10-11
 
 Part 10 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md)

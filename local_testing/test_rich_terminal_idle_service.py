@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production service gate without a Desktop boot or PT session.
 
 The existing storage, full audit, and PT boundaries are explicit spies. The

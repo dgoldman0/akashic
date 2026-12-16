@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-fmt — Formatting Utilities
 
 Hex printing and formatting primitives for Megapad-64.  Provides a

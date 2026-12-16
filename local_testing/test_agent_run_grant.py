@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """One-use grants for a delegated run's requests (interop/run-grant.f).
 
 A run grants a request its facet allows with the flags asked for, while

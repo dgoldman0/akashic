@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Delegated calls through one shared path (2026-12-13)
 
 Release plan item 5f, slice S2: the path a delegated request takes, from

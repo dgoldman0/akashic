@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-stencil2d — The 5-point Laplacian on 2-D grids
 
 The discrete Laplacian of an `nx`-by-`ny` grid with unit spacing, and the

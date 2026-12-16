@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-paint — CSS Box Tree Painter
 
 Walks a laid-out box tree and paints to a surface following CSS 2.1

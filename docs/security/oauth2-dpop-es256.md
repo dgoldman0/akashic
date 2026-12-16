@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth DPoP ES256 proof construction
 
 `security/oauth2/dpop-es256.f` constructs one RFC 9449 DPoP proof JWT with a

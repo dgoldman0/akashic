@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Shell DELTA: a changed draw with the acknowledged layout republishes only what changed."""
 
 from pathlib import Path

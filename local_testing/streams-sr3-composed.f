@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ streams-sr3-composed.f - canonical composed SR2/SR3 cold gate
 \
 \ This fixture is intentionally split into first-boot and cold-boot entry

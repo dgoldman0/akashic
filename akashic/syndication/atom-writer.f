@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ atom-writer.f - Atom 1.0 documents written from the Atom model
 \ =====================================================================

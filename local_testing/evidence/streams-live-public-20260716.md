@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams live public TAP qualification — 2026-07-16
 
 This file preserves the chronological qualification of the genuine

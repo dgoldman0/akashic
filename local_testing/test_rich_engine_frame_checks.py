@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The calls every frame makes check the engine's state, and walk its ledgers
 only with every-frame checks on (tui/check-mode.f).
 

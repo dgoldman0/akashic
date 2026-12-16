@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ layout.f — Text layout engine for KDOS / Megapad-64
 \
 \ Iterates UTF-8 strings, maps codepoints to glyphs via TTF cmap,

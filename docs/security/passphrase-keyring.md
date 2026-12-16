@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Passphrase keyring
 
 `akashic/security/passphrase-keyring.f` keeps the machine's root key for

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Journey builds: a configuration's image as a journey drives it.
 
 A configuration's journey builds the configuration as a person would,

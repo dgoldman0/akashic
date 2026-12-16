@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Realizing bound resources at enrollment (2026-12-12)
 
 Release plan Part 5b, slice B4: enrollment asks the owner of each resource a

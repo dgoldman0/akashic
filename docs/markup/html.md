@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-html — HTML5 Vocabulary for KDOS / Megapad-64
 
 An HTML5 reader and builder library for KDOS Forth.  Builds on
@@ -189,7 +191,9 @@ additional HTML5 named entities.
 | Entity | Char | Code | | Entity | Char | Code |
 |---|---|---|---|---|---|---|
 | `&nbsp;` | (nb-space) | 160 | | `&bull;` | • | 8226 |
+<!-- REUSE-IgnoreStart -->
 | `&copy;` | © | 169 | | `&hellip;` | … | 8230 |
+<!-- REUSE-IgnoreEnd -->
 | `&reg;` | ® | 174 | | `&euro;` | € | 8364 |
 | `&trade;` | ™ | 8482 | | `&rarr;` | → | 8594 |
 | `&mdash;` | — | 8212 | | `&larr;` | ← | 8592 |

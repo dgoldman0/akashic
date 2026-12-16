@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Numeric arrays and level-1 kernels: akashic/numeric/array.f and blas1.f.
 
 Every kernel result is compared bit for bit with numeric_reference.py,

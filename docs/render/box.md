@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-box — CSS Box Model for KDOS / Megapad-64
 
 Maps DOM elements to CSS box descriptors.  Each element that generates

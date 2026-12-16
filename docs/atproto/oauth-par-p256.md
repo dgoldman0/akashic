@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol public PAR with durable P-256 DPoP
 
 `akashic/atproto/oauth-par-p256.f` is the state-free public-client composition

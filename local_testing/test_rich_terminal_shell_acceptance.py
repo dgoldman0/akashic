@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Real draw-plane acceptance evidence for canonical shell geometry and input.
 
 These fixtures use the paired renderer's validated draw values. Pane titles

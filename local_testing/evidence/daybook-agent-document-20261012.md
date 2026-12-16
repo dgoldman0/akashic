@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Scheduled Agent runs that read a Library document — 2026-10-12
 
 A scheduled Agent run can now read one exact version of a Library document

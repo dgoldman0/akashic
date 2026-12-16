@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Kinds, stack effects, and the declarations that state them.
 
 Uroko writes a kind after an item's name and a colon, inside the ordinary

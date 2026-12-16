@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for tile-accelerated glyph compositing (draw.f tile path).
 
 Verifies that the U16-mode tile blend in DRAW-GLYPH produces correct

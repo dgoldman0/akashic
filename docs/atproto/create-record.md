@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Exact authenticated createRecord operation
 
 `akashic/atproto/create-record-codec.f` and

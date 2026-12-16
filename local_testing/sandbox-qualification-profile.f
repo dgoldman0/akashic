@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Test support: the scalar-qualification profile.  Its descriptor is the
 \ production pure-computation descriptor with its own identifier and the
 \ scalar-qualification semantics (docs/sandbox/profile-format.md), which

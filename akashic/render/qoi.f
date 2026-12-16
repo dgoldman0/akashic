@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ qoi.f — QOI pictures: the header and a resumable decoder
 \
 \ Decodes QOI files ("Quite OK Image") a chunk at a time.  The decoder

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Compare Akashic signed integer operations on the guest with Python integers."""
 
 import operator

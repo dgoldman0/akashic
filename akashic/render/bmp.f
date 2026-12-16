@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ bmp.f — BMP image encoder
 \
 \ Encodes a surface (RGBA8888) as a Windows BMP file (32-bit BGRA,

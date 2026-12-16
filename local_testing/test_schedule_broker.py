@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/desk/schedule-broker.f with a fake handler.
 
 The suite covers the broker's lifecycle; registering and withdrawing a

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contracts of the machine TLS trust registry, net/tls-trust-registry.f.
 
 Each contract registers a profile of its own, builds its image in pytest's

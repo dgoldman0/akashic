@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused generic OAuth Client ID Metadata Document contracts.
 \ This guest filename stays within the MP64FS component limit.
 

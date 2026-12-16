@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Each UIDL element counts the changes to it in its revision.
 
 An element's revision is the stamp of its last change, from one count that

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """An admission keeps what it admitted and checks again only what changed.
 
 The hybrid and family preflights keep a copy of the glyph runs they last

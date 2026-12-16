@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ sealed-rec-base.f - Shared sealed-record contract fixtures
 
 PROVIDED sealed-record-test-base

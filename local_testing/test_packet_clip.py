@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the operator's native recorder on a mounted KDOS volume."""
 import hashlib
 import io

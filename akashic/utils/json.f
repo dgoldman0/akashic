@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ json.f — JSON vocabulary for KDOS / Megapad-64
 \
 \ A complete JSON reader and builder library.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The checker core of Uroko
 
 Status: prototype, 2026-11-21. This note describes host tooling that runs

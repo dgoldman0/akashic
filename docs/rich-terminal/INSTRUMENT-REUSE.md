@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Acknowledged instrument reuse
 
 Instrument snapshots now own the used region descriptors, instrument records,

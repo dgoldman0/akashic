@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for Akashic witness.f (akashic/store/witness.f).
 
 Phase 3b Step 3 — State Transition Witness.

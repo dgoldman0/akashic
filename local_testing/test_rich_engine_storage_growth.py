@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The engine's working banks start small and grow from a memory source.
 
 The complete PT module and Akashic engine run against the real terminal

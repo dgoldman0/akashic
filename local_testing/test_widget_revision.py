@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The widget revision counts changes to what a widget shows, and only them."""
 
 from test_field_model import PRELUDE, run_field

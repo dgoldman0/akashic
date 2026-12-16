@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The picture and media widgets, cell by cell.
 
 A picture's block cells are checked against a Python model: the copy

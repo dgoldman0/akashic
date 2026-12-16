@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Prompt dismissal repaints the ordinary status row it covered, and counts
 no change in it."""
 import pytest

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The forwarded web listener (2026-12-14)
 
 Release plan Part 4's forwarded port, decision D4 of the Part 6 design, lets

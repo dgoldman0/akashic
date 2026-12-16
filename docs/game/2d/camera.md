@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-2d-camera — Camera / Viewport Controller
 
 A 2D camera that tracks a target position within a tile-based

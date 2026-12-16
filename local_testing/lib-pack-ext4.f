@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ A packing run on the ext4 user volume, with the packing contract's
 \ helpers (lib-pack-l12.f) on the volume utils/fs/user-volume.f mounts.
 \ The Library lives at the volume's root and takes its policy from the

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-dom-event — W3C-Style DOM Event System for KDOS / Megapad-64
 
 Three-phase event dispatch (capture → target → bubble) with

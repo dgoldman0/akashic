@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Retain a caller-sized window of mono PCM16 on one source clock.
 \ Samples and a one-bit presence map occupy the same allocation as the header.
 REQUIRE sample-block.f

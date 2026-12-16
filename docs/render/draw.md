@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-draw — 2D Drawing Primitives for KDOS / Megapad-64
 
 Immediate-mode 2D drawing API that writes to a surface.  Provides

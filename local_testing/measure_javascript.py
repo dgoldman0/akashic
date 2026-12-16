@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Count the guest steps Akashic's JavaScript engine takes.
 
 A Test262 execution runs as test_javascript_engine runs it: in a forked

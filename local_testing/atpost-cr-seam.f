@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ atpost-cr-seam.f - narrow createRecord seam for text-post composition
 \
 \ The authenticated createRecord owner has its own full vertical.  This seam

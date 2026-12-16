@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ ed25519-linked-test.f - Linked Ed25519 caller-migration qualification
 
 PROVIDED akashic-ed25519-linked-test

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Canonical SERIES and WAVEFORM
 
 `akashic/tui/data-graphics-model.f` extends the ordinary pointer-free UDG graph

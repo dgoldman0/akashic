@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Test suite for akashic-sml-tree Forth library.
 
 Uses the Megapad-64 emulator to boot KDOS, load all dependencies

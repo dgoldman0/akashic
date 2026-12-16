@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Generic two-client Landing 3 composition for Rabbit-backed Streams owners.
 
 PROVIDED rabbit-landing3-test

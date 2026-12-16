@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Library keeps its repository in its home's folder.
 
 One RAM volume holds /records/own and /records/ro.  The registry's default

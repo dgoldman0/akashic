@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth P-256 Key Ownership
 
 `akashic/security/oauth2/key-p256.f` owns the durable identity boundary for

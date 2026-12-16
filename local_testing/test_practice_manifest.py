@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Practice's manifest, its two slots, and the resident record.
 
 runtime/practice-manifest.f, runtime/vfs-practice-manifest.f and

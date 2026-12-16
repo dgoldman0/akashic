@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Contracts for the Library's texts in the object store: sharing, settling,
 the open sweep, and the agreement of the text rows."""
 

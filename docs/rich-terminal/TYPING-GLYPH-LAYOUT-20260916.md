@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Exact glyph-layout reuse — September 16, 2026
 
 Akashic `389688d` and `d828c29` avoid spatial rematching when a fresh glyph

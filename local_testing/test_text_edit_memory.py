@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Text buffers bounded only by memory (gap-buf.f, undo.f, textarea.f).
 
 A gap buffer once took its room from a caller's arena and aborted when the

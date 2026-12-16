@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ One-peer integration contracts for the generic Rabbit server subscription owner.
 
 PROVIDED rabbit-server-subscription-test

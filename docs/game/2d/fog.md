@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-2d-fog — Fog of War
 
 A per-tile visibility layer. Each tile is unseen, remembered or visible;

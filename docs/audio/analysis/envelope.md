@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-analysis-envelope — Temporal Envelope Analysis for KDOS / Megapad-64
 
 Analyses the loudness shape of a sound over time: how fast it

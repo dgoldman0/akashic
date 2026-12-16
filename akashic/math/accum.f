@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ accum.f — Extended-precision accumulators for tile-engine pipelines
 \
 \ The tile engine produces FP32 results from reductions (TSUM, TSUMSQ,

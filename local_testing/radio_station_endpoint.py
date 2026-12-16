@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Guest station fixture and independent AX.25 wire vectors."""
 from radio_mail_volume import MailVolume
 

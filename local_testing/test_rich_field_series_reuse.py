@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Selection-only FIELD deltas preserve a complete immutable sample history.
 
 All producer sources, packing, matching, delta admission, normalization and

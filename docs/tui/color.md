@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-color — xterm-256 Color Conversion
 
 Shared TUI color utilities: maps 24-bit RGB values to the nearest

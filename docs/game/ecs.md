@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-ecs — Entity-Component Store
 
 Lightweight archetype-free ECS.  Entities are integer IDs (0-based)

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """daybook/automation-service.f: Agent runs handed to Desk's broker.
 
 A scripted fake broker stands behind the dispatch client.  The checks

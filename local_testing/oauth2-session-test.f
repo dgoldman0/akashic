@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Bounded durable OAuth session composition lifecycle.
 \
 \ Load oauth2-session-deps.f, oauth2-vault-double.f, the runner-packaged

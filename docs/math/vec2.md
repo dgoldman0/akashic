@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-vec2 — 2D Vector Math for KDOS / Megapad-64
 
 2D vector operations using FP16 arithmetic via the tile engine.

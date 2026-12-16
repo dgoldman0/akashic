@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """tui/applets/agent/dispatch.f: the Agent's scheduled runs.
 
 The suite runs a real runtime over the device-flow source's scripted

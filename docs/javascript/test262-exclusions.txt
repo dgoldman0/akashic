@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 # Test262 files the engine does not run yet. Each rule names what the files
 # need: a feature tag, flag or include they declare, a path prefix, or one
 # file. The reason after the colon names the missing facility and the stage

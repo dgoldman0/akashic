@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Public author-feed exchange
 
 `akashic/atproto/public-author-feed.f` is a per-instance provider for one

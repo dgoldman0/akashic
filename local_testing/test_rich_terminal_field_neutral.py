@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Full neutral FIELD descriptor and immutable hybrid graph checks."""
 import struct
 import pytest

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Styled text and links in the canonical text area, in CELL.
 
 A text area with a style source draws each meaning in its palette's look:

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop closure — emulator acceptance, 2026-09-08
 
 Status: successful reacceptance of the existing full rich Desktop journey on

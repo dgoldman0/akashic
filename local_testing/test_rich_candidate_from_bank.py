@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The screen producer takes its candidate from the bank on screen.
 
 When only text roots and status fields moved since the bank on screen, the

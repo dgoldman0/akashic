@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # PANE and taskbar provider leaves
 
 The concrete provider in `akashic/tui/rich-terminal/apt1-engine.f` captures

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ oauth2-token-set-test.f - Focused opaque token ownership contracts
 
 PROVIDED akashic-o2tok-contracts

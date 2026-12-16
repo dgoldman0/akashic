@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused end-to-end contracts for the Stage 1 sandbox runtime.  Its scalar
 \ entries run under the scalar-qualification profile.
 

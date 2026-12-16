@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Qualify full DNS-hostname capacity across generic HTTPS and TLS owners."""
 
 from __future__ import annotations

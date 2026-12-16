@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Put the Akashic root on the module path.
 
 The image tool, toolchain/image, sits in the Akashic root.  pytest started

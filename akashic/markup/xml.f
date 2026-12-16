@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ xml.f — XML reader & builder vocabulary
 \
 \ Builds on akashic-markup-core for XML-specific parsing.

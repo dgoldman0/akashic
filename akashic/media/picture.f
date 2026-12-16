@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  media/picture.f — a picture scaled to fit, decoded a step at a time
 \ =====================================================================

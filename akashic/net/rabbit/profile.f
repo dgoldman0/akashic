@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  profile.f - Shared provisional RABBIT/1.0 scalar vocabulary
 \ =====================================================================

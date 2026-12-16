@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """TOML keys of any length (utils/toml.f).
 
 The key extractor once copied every key into a 256-byte buffer without

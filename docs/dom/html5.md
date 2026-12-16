@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-html5 — HTML5 Document Model Layer for KDOS / Megapad-64
 
 Sits atop `dom.f` and provides the standard HTML5 document skeleton

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Blockchain Library — Roadmap
 
 A full-featured, STARK-provable blockchain for KDOS / Megapad-64,

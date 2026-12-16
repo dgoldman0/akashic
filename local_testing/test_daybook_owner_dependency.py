@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Gate 2C dependency and ownership guards for the Daybook document owner."""
 
 from __future__ import annotations

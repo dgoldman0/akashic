@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Streams realizes the feed sources and the destination a Practice binds.
 
 tui/applets/streams/realize.f runs in the native simulator over a RAM

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ http-response-writer.f - caller-owned cooperative HTTP/1.1 responses
 \ =====================================================================

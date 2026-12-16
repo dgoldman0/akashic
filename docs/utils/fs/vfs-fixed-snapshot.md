@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Fixed VFS snapshots
 
 `akashic/utils/fs/vfs-fixed-snapshot.f` provides the mechanical part of a

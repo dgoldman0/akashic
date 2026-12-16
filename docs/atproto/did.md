@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Generic DID identifier syntax
 
 `akashic/atproto/did.f` is the stateless syntax boundary for DID identifiers

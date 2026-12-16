@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-2d-steer — Steering Behaviors
 
 Movement patterns that set an entity's velocity to one step. Each

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A small, independent QOI encoder and decoder.
 
 It follows the reference algorithm of the QOI specification (qoiformat.org),

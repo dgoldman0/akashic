@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-porta — Monophonic Portamento for KDOS / Megapad-64
 
 Wraps a single `synth.f` voice with exponential frequency glide

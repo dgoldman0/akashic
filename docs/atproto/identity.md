@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol identity and PDS discovery
 
 `akashic/atproto/identity.f` is the caller-owned, transport-neutral policy

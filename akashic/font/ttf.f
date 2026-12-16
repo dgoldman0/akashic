@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ ttf.f — TrueType font parser (minimum viable subset)
 \
 \ Parses raw TTF data in memory.  Big-endian aware.

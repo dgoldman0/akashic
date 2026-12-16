@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Ordinary primitive wrappers and their realm-owned prototypes.
 PROVIDED akashic-js-wrappers
 REQUIRE numbers.f

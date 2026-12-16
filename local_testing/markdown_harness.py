@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run markup/markdown.f in the guest and read back the documents it makes.
 
 ``read_documents`` opens Markdown sources as documents in one guest session,

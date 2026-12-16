@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-pcm — PCM Audio Buffer Abstraction for KDOS / Megapad-64
 
 Flat interleaved PCM audio buffer with arbitrary sample rates, bit

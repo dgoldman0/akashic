@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Codex provider source, tui/applets/agent/providers/codex/source.f.
 
 The contract builds the source, its provider and a runtime on the emulator

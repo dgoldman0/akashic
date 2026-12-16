@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-field — Field Arithmetic (Hardware Field ALU)
 
 256-bit modular arithmetic over standard elliptic-curve primes and

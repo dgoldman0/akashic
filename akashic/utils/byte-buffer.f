@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Heap-backed append-only bytes. The caller zero-initializes the descriptor
 \ and releases it with BBUF-FREE. A returned span lasts until the next grow.
 REQUIRE record-table.f

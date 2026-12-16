@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The Agent's scheduled runs
 
 `akashic/tui/applets/agent/dispatch.f` (`ADISP-`) runs the scheduled work

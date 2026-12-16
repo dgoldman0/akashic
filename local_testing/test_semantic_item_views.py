@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Native item views to ITM1 (SEMANTIC-CONTENT-1).
 
 A canonical source builds an item view with the USCOL builder, the one deep

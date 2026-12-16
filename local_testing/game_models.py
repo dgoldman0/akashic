@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Host models of the game library's logic, for its suites to check against.
 
 Each model states what a module must compute, independently of the Forth

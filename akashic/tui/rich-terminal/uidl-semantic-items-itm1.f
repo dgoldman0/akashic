@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  uidl-semantic-items-itm1.f -- frozen native item view to ITM1
 \ =====================================================================

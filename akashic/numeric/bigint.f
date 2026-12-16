@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Signed integers in caller storage. The signed limb count precedes the
 \ magnitude, least significant limb first, with 32 value bits per cell.
 \ A zero count represents zero. See docs/numeric/bigint.md.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """DOCUMENT controls through the neutral facade and the APT-1 engine to the wire.
 
 A DOC1 body with containers and a style run, from MegaPad's own encoder, is

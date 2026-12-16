@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Capture a document's dialog as a frozen UDLG model, natively."""
 
 from __future__ import annotations

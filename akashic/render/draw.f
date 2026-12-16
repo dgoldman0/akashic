@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ draw.f — 2D Drawing Primitives for Akashic render pipeline
 \ Part of Akashic render library for Megapad-64 / KDOS
 \

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Journeys for Desk with a single applet, through the physical viewer.
 
 While an applet's work is under way, Desk runs with just that applet (the

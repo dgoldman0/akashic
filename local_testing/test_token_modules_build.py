@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The image builder's --token-modules: what it writes, and that it loads.
 
 A build with --token-modules boots the image once from source in MegaPad's

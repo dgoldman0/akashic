@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Compile expressions and statements to linked guest bytecode. Parser continuations
 \ live on the context heap, including nested calls, function bodies and blocks.
 PROVIDED akashic-js-compiler

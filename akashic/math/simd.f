@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ simd.f — Multi-mode SIMD primitives via tile engine
 \
 \ The Megapad-64 tile engine is a 512-bit (64-byte) SIMD unit with

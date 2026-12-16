@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-lfo — Low-Frequency Oscillators for KDOS / Megapad-64
 
 Thin wrapper around `osc.f` configured for sub-audio control signals.

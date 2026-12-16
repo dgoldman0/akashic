@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # The machine's web listener
 
 `akashic/tui/applets/desk/desk-web.f` is the web host Desk keeps in its

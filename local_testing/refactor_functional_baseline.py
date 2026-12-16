@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Validate the reviewed L1 functional-preservation ledger.
 
 This is deliberately a host-only ratchet.  It checks that the ledger's current

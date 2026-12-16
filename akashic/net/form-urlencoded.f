@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  form-urlencoded.f - Stateless application/x-www-form-urlencoded
 \ =====================================================================

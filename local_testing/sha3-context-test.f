@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ sha3-context-test.f - Focused caller-owned SHA3-256 contracts
 
 PROVIDED akashic-sha3ctx-test

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Record packet-triggered and explicit sample windows to a mounted volume.
 \ A watch borrows its monitor exclusively. Pending windows own their packet
 \ bytes. An interrupted write can be retried before another block enters history.

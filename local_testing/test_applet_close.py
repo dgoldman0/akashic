@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused production-image regressions for APP-DESC close negotiation.
 
 The shell and Desk contracts are deliberately separate profiles.  This keeps

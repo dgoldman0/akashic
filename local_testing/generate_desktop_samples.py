@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Write the Desktop's sample files into assets/samples/desktop.
 
 The Desktop carries 41 sample files: the text samples every image carries,

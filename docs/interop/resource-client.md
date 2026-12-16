@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Typed common-resource client
 
 `akashic/interop/resource-client.f` is an activation-local client over one

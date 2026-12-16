@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Real provider capture, abort and wire publication for static STATUS_FIELD."""
 from dataclasses import replace
 import struct

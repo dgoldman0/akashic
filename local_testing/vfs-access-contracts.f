@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-access-contracts.f - neutral scoped VFS access contracts
 \
 \ The fixture uses two independent cloned RAM bindings.  It tests byte access

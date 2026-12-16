@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Practice's script over Library, in a linked Desk on the emulator.
 
 The mechanism's own journey (release plan item 5f, design section 11.3).

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-syn-string — Multi-Voice String Synthesis for KDOS / Megapad-64
 
 Multi-voice Karplus-Strong string instrument engine.  Wraps `pluck.f`

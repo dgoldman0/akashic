@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the hybrid admission's counts arithmetic on the production Forth.
 
 _RTAPT-HAF-COUNTS-ARITHMETIC? adds up the operations, objects, text, copy

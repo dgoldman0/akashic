@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Realizing a bound resource
 
 A Practice may bind a resource of an owner: a Library collection, a Streams

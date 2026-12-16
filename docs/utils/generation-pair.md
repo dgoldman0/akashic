@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Generation-pair selection and publication
 
 `akashic/utils/generation-pair.f` provides caller-owned state for selecting

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  aes.f - Caller-owned AES-128/256 in GCM and CBC
 \ =====================================================================

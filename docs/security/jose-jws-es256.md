@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-jose-jws-es256 — Compact JWS with ES256
 
 `jose/jws-es256.f` implements the ordinary three-segment JWS Compact

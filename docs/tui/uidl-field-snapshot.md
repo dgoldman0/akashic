@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # UIDL FIELD snapshot
 
 `akashic-tui-uidl-field-snapshot` freezes genuine mounted `FLD` widgets into

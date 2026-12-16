@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A stand-in owner of one text document, for native tests.
 
 DOC_OWNER is Forth for a native suite's prelude: DOC_PRACTICE, DOC_BUS and

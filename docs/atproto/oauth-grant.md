@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT Protocol OAuth token-grant admission
 
 `akashic/atproto/oauth-grant.f` is the state-free policy boundary between a

@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  stx1-roles.f -- bounded STX1 framing and typed-grid feature discovery
 \ =====================================================================

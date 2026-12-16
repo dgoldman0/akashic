@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The screen producer's comparison follows the root facts.
 
 When the bank on screen kept the facts its own comparison proved, and the

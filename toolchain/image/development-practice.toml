@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 # The Practice development images start with: the rules the Desktop's
 # applets have had, written as a configuration's [practice] tables are.
 # It names no lens: each development composition adds the lenses of its

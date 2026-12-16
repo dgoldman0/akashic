@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Plots and lines: what they cost — 2026-10-18
 
 Step 9 of part 6 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md)

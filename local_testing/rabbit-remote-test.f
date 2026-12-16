@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused typed-cache contracts for the Streams Rabbit remote resource.
 
 PROVIDED rabbit-remote-test

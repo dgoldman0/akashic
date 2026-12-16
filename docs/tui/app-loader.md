@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Trusted-local applet loader
 
 `akashic/tui/app-loader.f` loads an installed trusted-local applet from a validated manifest and a verified MF64 image. It is a synchronous, core-0-only ownership boundary around manifest parsing, VFS reads, image verification and loading, and the applet entry call.

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-node — Node Daemon for KDOS / Megapad-64
 
 Full blockchain node that ties all sub-systems together: gossip,

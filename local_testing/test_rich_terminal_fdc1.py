@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute exact production FDC1 validation on both simulator engines."""
 from __future__ import annotations
 import struct

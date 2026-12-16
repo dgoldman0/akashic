@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ output.f — One-shot signed-PCM output for Megapad-64
 \
 \ This is the Akashic boundary for the board's buffer-oriented audio

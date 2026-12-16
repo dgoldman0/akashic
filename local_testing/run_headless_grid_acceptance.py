@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Headless Desk acceptance through the real unified application entry point.
 
 The only transport substitutions are SessionServer._bind (no Unix listener)

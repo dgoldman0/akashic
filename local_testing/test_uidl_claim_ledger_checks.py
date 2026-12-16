@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The claim ledger's record checks in normal mode and with every-frame checks.
 
 The ledger turns a real menu capture's records into paint claims.  Each

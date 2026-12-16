@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Contracts for the live table of installed sandbox modules: adding built
 \ and declared modules, first-use verification and its three quarantines,
 \ pins, retiring, removing, growth, key order and release.

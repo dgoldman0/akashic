@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Linked characterization of the current Desk launch and layout host.
 
 This is intentionally a test-only contract.  It pins the failure outcomes,

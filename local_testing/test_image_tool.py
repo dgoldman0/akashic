@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The image tool's own behaviours (toolchain/image): files only the user can
 read, a user volume kept across builds, the e2fsprogs check, and the session
 manifest.  The tests import the tool, never the harness."""

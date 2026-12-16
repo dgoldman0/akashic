@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-xml — XML Vocabulary for KDOS / Megapad-64
 
 An XML reader and builder library for KDOS Forth.  Builds on

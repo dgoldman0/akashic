@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for confidential inline AT OAuth key composition.
 \ The exact deployment binder and checked JWK selector are loaded separately;
 \ the local owner/vault seam exercises only their already-qualified public ABI.

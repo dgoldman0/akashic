@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Static contracts for how Desk shows a Practice's scripts.
 
 Desk shows the scripts on Alt+T through the screen of

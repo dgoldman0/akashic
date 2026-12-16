@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Current-topology and nofollow contracts for the L12 Library repository."""
 
 from __future__ import annotations

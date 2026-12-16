@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Run the native station against the public audio registers and guest store."""
 from radio_audio_endpoint import AudioEndpoint, Playback
 

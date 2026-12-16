@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-audio-pcm-simd — SIMD Bulk Operations on PCM Buffers for KDOS / Megapad-64
 
 Thin wrappers around `simd-ext.f` that operate directly on PCM

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic render/qoi.f: the QOI encoder and the resumable decoder.
 
 The decoder is checked pixel for pixel against an independent Python codec

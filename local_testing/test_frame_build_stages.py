@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """frame_build_stages.py charges a run's steps to frame-build stages."""
 
 from __future__ import annotations

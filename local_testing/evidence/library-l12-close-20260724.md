@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Library L12 closure ledger — 2026-07-24
 
 This ledger records the acceptance boundary and current-tree qualification for

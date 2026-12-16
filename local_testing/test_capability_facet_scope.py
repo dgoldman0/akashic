@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A facet entry's scope: the terms that narrow an operation to bindings.
 
 interop/capability-facet.f runs in the native simulator.  The suite writes

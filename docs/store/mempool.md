@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-mempool — Transaction Pool for KDOS / Megapad-64
 
 Bounded priority queue of pending transactions, sorted by sender address

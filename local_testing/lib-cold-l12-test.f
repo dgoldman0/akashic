@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Current-format two-process MP64FS acceptance for the L12 Library owner.
 \
 \ This is deliberately the smallest durable process-isolation gate: one

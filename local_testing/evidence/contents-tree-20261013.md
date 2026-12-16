@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # A document's contents as a tree: the physical runs — 2026-10-13
 
 A document's contents (part 14's outline) now show as the canonical tree

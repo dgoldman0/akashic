@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Bounded HTTPS resource acquisition
 
 `akashic/net/http-resource.f` is the transport-neutral boundary for fetching

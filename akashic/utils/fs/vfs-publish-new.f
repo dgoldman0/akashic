@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Publish a new path after a producer finishes writing a sibling stage.
 \ The callback takes (fd context -- ior). The final rename refuses replacement.
 \ A retry recovers the reserved stage left by an interrupted publication.

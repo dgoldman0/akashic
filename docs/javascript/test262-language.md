@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Test262 language directories in Akashic
 
 This milestone runs 47 whole upstream directories of operator and statement tests at Test262 revision `b0f0d0972a66d8d35665c16edba725889faef15b`. They cover the operators and statements ordinary scripts use: arithmetic remainder and exponentiation, bitwise operators and shifts, prefix and postfix updates, compound and logical assignment, comma, `delete`, `in`, `void`, the conditional operator, optional chaining and nullish coalescing, the `continue`, labelled, `do`-`while`, `for`, `switch` and `try` statements, template literals and tagged templates, function expressions, declarations and arrow functions, object literals with computed property names, the `for`-`of` statement, the `arguments` object, array literals, calls and `new`, rest parameters, assignment, `var`, `let` and `const` declarations, `for`-`in` and destructuring. The case list names the directories, and the fixtures are the upstream files byte for byte. [Case list](test262-language.txt) · [Exclusions](test262-exclusions.txt)

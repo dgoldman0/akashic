@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-tui-ansi — ANSI Terminal Escape Sequence Emitter
 
 Stateless words that emit VT100/ANSI escape sequences to the KDOS

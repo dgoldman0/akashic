@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Operations narrowed to what a Practice binds (2026-12-12)
 
 Release plan Part 5b, slice B5: a Practice's policy states each operation's

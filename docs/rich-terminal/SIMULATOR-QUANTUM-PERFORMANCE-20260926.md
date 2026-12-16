@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Simulator host quantum — September 26, 2026
 
 The hosted simulator stops the guest every few thousand semantic steps to

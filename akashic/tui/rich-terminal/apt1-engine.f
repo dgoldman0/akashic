@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  apt1-engine.f -- neutral Akashic APT-1 rich-terminal engine
 \ =====================================================================

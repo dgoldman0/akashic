@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ vfs-mp64fs.f — MP64FS binding for the VFS layer
 \
 \ Bridges the abstract VFS to the Megapad-64 native filesystem

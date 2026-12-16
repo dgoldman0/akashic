@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Game saves (akashic/game/save.f).
 
 A save is a CBOR map of text keys to integers, text strings and byte

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OAuth authorization-code transaction
 
 `security/oauth2/authorization-code.f` is the generic, caller-owned state

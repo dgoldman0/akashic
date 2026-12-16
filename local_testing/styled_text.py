@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Highlighted files and a Markdown link, for the Pad journeys.
 
 Pad highlights Markdown and Forth by file name.  NOTES_MD is a Markdown

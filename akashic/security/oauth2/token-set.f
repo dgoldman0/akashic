@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  token-set.f - Caller-owned opaque OAuth 2 token ownership
 \ =====================================================================

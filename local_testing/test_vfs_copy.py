@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Copying and moving files (akashic/utils/fs/vfs-copy.f).
 
 Two RAM volumes stand for mounted storage.  Both run on a copy of the RAM

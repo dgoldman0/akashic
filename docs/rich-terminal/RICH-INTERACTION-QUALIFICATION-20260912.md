@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich interaction qualification — 2026-09-12
 
 The current checked-source Desktop journey **passed physical acceptance** on

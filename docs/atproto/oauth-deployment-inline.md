@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AT OAuth Confidential Inline Deployment
 
 `akashic/atproto/oauth-deployment-inline.f` composes the local AT OAuth

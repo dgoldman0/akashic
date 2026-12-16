@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Native simulator Desktop acceptance — 2026-09-08
 
 Status: **stopped after a simulator MMIO error; full acceptance did not pass**.

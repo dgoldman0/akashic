@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
+
+version = 1
+
+[[annotations]]
+path = [".gitignore"]
+SPDX-FileCopyrightText = "2026 Daniel Goldman"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Third-party font assets and their accompanying licence texts.
+[[annotations]]
+path = [
+    "assets/fonts/Roboto-Regular.ttf",
+    "assets/fonts/Roboto-LICENSE.txt",
+]
+SPDX-FileCopyrightText = "2011 Google Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+    "assets/fonts/DejaVuSans.ttf",
+    "assets/fonts/DejaVuSansMono.ttf",
+    "assets/fonts/DejaVu-LICENSE.txt",
+]
+SPDX-FileCopyrightText = "2003 Bitstream, Inc.; 2006 Tavmjong Bah; DejaVu Fonts contributors"
+SPDX-License-Identifier = "Bitstream-Vera"
+
+# Public-domain U.S. FDA photograph (17 U.S.C. 105).
+[[annotations]]
+path = ["assets/pictures/spice-market.qoi"]
+SPDX-FileCopyrightText = "U.S. Food and Drug Administration (Public Domain, 17 U.S.C. 105)"
+SPDX-License-Identifier = "LicenseRef-US-Government-Public-Domain"
+
+# Mozilla NSS root certificate store (NSS_3_134_RTM) and derived MPTA bundle.
+[[annotations]]
+path = [
+    "akashic/net/web-roots/certdata.txt",
+    "akashic/net/web-roots/web-roots.mpta",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Mozilla Contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+# AT Protocol syntax interop vectors (CC0-1.0, bluesky-social/atproto-interop-tests
+# commit 056e5741bb330757205d6b16db5266fffcae937b); git-blob pinned by tests.
+[[annotations]]
+path = [
+    "local_testing/fixtures/atproto/syntax/*.txt",
+    "local_testing/fixtures/atproto/syntax/.gitattributes",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Bluesky Social PBC"
+SPDX-License-Identifier = "CC0-1.0"
+
+# Ecma International Test262 ECMAScript conformance suite (upstream unmodified).
+[[annotations]]
+path = ["local_testing/fixtures/test262/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Ecma International"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# Generated Desktop user-volume sample files (verified byte-for-byte by
+# local_testing/generate_desktop_samples.py --check).
+[[annotations]]
+path = [
+    "assets/samples/desktop/*.md",
+    "assets/samples/desktop/*.txt",
+    "assets/samples/desktop/*.csv",
+    "assets/samples/desktop/*.pdf",
+    "assets/samples/desktop/*.qoi",
+]
+SPDX-FileCopyrightText = "2026 Daniel Goldman"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["assets/samples/desktop/example.f"]
+SPDX-FileCopyrightText = "2026 Daniel Goldman"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Hash-pinned configs, binary fixtures, JSON/XML payloads, and evidence dumps.
+[[annotations]]
+path = [
+    "akashic/tui/applets/folio/reading-room.map",
+    "conformance/**/*.hex",
+    "conformance/**/*.json",
+    "docs/sandbox/fixtures/pure-compute.profile",
+    "local_testing/**/*.json",
+    "local_testing/evidence/**/*.gz",
+    "local_testing/evidence/daybook-prompt-draws-20261204.txt",
+    "local_testing/fixtures/slh-dsa/*.pub",
+    "local_testing/fixtures/slh-dsa/*.sig",
+    "local_testing/fixtures/syndication/*.xml",
+    "toolchain/image/ext4-profile/manifest.json",
+    "toolchain/image/ext4-profile/mke2fs.conf",
+]
+SPDX-FileCopyrightText = "2026 Daniel Goldman"
+SPDX-License-Identifier = "Apache-2.0"

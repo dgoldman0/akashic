@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Streams' website publishing destination (P6.7): static HTML, feeds, templates, and Streams wiring.
 
 Part 1 tests tui/applets/streams/site-publish.f directly on a RAM VFS with

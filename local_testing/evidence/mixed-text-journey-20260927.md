@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Mixed-script text in the physical Desktop journey — 2026-09-27
 
 Part 2 of the [rich experience plan](../../docs/rich-terminal/RICH-EXPERIENCE-PLAN.md),

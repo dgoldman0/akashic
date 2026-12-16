@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A run's scope reduces the tools its model sees, fills them, and is checked.
 
 Each remote provider runs over the scripted transport double of

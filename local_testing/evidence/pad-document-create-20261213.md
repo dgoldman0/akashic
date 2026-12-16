@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Pad's create (2026-12-13)
 
 Release plan Part 6's slice P6.14 adds `pad.document.create`, the reviewed

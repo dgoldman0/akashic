@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-ntt — NTT Polynomial Arithmetic (Hardware NTT Engine)
 
 256-point Number Theoretic Transform over 32-bit prime fields.

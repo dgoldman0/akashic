@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \  oauth-par-p256.f - Durable public-client DPoP for AT OAuth PAR
 \ =====================================================================

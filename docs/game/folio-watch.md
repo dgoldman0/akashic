@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Folio Watch — visual design
 
 Status: Proposed, 2026-11-23, and not accepted. Even in the rich mock-up, the

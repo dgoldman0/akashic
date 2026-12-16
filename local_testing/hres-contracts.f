@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ hres-contracts.f - deterministic HTTP resource profile contracts
 \
 \ This test-only module keeps the large scripted transport fixture outside

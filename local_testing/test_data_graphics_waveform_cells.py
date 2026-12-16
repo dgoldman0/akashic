@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Every screen cell the ordinary waveform painter produces, against an oracle.
 
 The oracle paints one trace glyph for every sample, which is the painter's

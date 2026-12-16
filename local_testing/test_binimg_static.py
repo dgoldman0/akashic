@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Host-only source contracts for relocatable image dictionary transactions."""
 
 from __future__ import annotations

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Model designations (run-settings.f) and the scripted provider.
 
 The suite runs over the device-flow source's catalog: two models, gpt-fast

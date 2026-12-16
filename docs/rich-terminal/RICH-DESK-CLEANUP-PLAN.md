@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desk cleanup plan
 
 Accepted 2026-09-30. Branch `feature/rich-desk-producers`, paired with MegaPad

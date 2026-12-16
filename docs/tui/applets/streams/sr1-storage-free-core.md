@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Streams SR1 storage-free core
 
 **Status:** semantic milestone complete; its unreleased byte layout and

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Focused pure checks for the physical Desktop acceptance runner."""
 
 from __future__ import annotations

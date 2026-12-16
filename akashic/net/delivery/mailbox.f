@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Durable inbox, outbox, due times and attempt receipts. The application
 \ supplies an opaque correlation key and a complete immutable envelope.
 REQUIRE index.f

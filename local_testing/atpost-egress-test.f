@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ atpost-egress-test.f - focused AT text-post Streams composition contracts
 
 PROVIDED akashic-atpost-egress-test

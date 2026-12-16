@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Typed DIALOG and BUTTON admission
 
 DIALOG and BUTTON use the existing CONTROL lane and its immutable root

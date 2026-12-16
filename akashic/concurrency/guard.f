@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ guard.f — Recursive Cross-Core Guards for KDOS / Megapad-64
 \
 \ A guard is a named mutual-exclusion wrapper for shared state.  Guard

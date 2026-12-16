@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Simulator speed decision — 2026-09-08
 
 The current semantic simulator is not a fast Desktop acceptance backend. Keep

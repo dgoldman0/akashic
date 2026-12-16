@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """What each root's capture read, and the judge that holds the facts to it.
 
 RUHA-ROOT-FACTS@ records, for every root the snapshot of a completed draw

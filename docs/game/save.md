@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-game-save — Game Save / Load
 
 Game state as a CBOR map of text keys to integers, text and bytes, kept in

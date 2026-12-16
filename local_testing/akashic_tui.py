@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Build, smoke-test, serve, and physically accept Akashic TUI environments.
 
 This is the supported cross-repository harness.  It imports the sibling

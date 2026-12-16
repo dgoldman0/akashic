@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ CRC-16/X-25 (also called IBM-SDLC), the frame check for AX.25 and PPP.
 \ The updating words take the uncomplemented remainder. No shared state.
 

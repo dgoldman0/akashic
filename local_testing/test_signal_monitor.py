@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Rolling history and native PCM meters through the public guest interfaces."""
 import math
 import struct

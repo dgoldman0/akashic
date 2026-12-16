@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Merge sort
 
 `akashic/utils/merge-sort.f` sorts cells in an order the caller gives, keeping

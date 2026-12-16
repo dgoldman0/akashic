@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ atom.f - Atom 1.0 codec and typed model, sized to content
 \
 \ The complete typed implementation is kept in this top-level syndication

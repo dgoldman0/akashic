@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ critical.f — Critical Sections & Preemption Control for KDOS / Megapad-64
 \
 \ Critical sections combine preemption suppression with optional mutual

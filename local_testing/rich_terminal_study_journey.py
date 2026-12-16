@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Study's journey, through the physical viewer.
 
 Study is the configuration fantasy-engine ships for focused research on one

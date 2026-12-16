@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Execute the production blocking key read over a structured key source.
 
 KEY-READ, KEY-POLL and the key-source lease words are production Forth from

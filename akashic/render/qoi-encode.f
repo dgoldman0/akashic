@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ qoi-encode.f — encode a surface as a QOI picture
 \
 \ Encodes a surface (RGBA8888) as a QOI file ("Quite OK Image") through

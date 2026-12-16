@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-pdf-font — the characters and widths of a PDF font's codes
 
 A PDF font read for text: which characters each code of a shown string

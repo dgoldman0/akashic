@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused authenticated PDS author-feed to Streams qualification.
 \
 \ The boot filesystem fixture is detached before the durable-session

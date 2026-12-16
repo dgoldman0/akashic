@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Canonical schema bytes, the JSON schema reader and sandbox schemas.
 
 A Python reference reads the JSON form into canonical bytes

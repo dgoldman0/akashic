@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-layout — CSS Block & Inline Flow Layout
 
 Implements CSS 2.1 normal flow layout: block formatting context and

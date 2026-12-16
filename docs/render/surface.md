@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-surface — Pixel Buffer Abstraction for KDOS / Megapad-64
 
 Flat RGBA8888 pixel buffer with clipping, blitting, and sub-surface

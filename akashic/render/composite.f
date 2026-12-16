@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ composite.f — Alpha compositing & blend modes for render pipeline
 \ Part of Akashic render library for Megapad-64 / KDOS
 \

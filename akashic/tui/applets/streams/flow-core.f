@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
 \ flow-core.f - bounded storage-free Streams connector/event/flow core
 \ =====================================================================

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """A Practice grants pad.document.create, headless.
 
 pad.document.create is the reviewed Pad operation that writes a new file

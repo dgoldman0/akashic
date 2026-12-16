@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Exact credential-vault and OAuth P-256 key-owner seam.
 \
 \ The runner loads deterministic P-256/JWK doubles, the exact production

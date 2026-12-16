@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic-numeric-blas1 — Element-wise kernels and reductions
 
 Level-1 kernels over numeric arrays (`numeric/array.f`) in FP32 or FP64,

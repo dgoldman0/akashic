@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ taxonomy.f — Hierarchical taxonomy engine for KDOS / Megapad-64
 \
 \ Arena-backed classification system with broader/narrower term

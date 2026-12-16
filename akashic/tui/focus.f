@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ focus.f — Focus Manager
 \
 \ Manages which widget receives keyboard input.  Maintains a

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Ordinary shell model
 
 `shell-model.f` defines the renderer-neutral state used by Desk's ordinary

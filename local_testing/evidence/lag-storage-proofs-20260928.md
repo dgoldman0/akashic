@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Repeated storage proofs and Desk lag — 2026-09-28
 
 Every Desk input took one to two seconds in the canonical journey, whether

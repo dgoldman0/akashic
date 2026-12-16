@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Desk refusals: a screen that cannot be rich shows as CELL — 2026-09-28
 
 Before this work, a completed draw that could not be shown rich could stop

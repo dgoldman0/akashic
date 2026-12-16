@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Durable applet catalog
 
 `akashic/tui/app-catalog.f` owns the installed-applet index at

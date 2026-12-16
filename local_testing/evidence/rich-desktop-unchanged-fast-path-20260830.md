@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Rich Desktop certified-unchanged fast-path rerun — 2026-08-30
 
 Status: successful non-normative performance evidence for the conservative

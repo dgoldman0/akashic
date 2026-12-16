@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # akashic/tui/style-palette.f — How Each Text Meaning Looks in CELL
 
 **Prefix:** `SPAL-`  

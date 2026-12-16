@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Akashic pdf/crypt.f with pdf/file.f: PDF files encrypted by the
 standard security handler, opened with the empty password.
 

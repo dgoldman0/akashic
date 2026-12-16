@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ table.f — Slot-Array / Table Abstraction for KDOS / Megapad-64
 \
 \ Fixed-width slot array with alloc/free/iterate.

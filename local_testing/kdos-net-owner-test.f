@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ Focused contracts for the shared core-0 KDOS network owner.
 PROVIDED akashic-kdos-net-owner-test
 

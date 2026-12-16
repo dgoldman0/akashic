@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Exact bounded TASKBAR slots through real retained CONTROL publication."""
 import pytest
 from dataclasses import replace

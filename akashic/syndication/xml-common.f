@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ xml-common.f - strict XML support for syndication codecs
 \
 \ SX-VALIDATE checks a whole document before a codec reads it.  The

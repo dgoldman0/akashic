@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The Codex model catalog is bounded by memory alone (model-catalog.f).
 
 The catalog once held 16 models, 8 efforts and 4 tiers a model, a slug of

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # AES-encrypted PDFs: the physical regression — 2026-10-12
 
 Part 14's step 8 now opens AES-encrypted PDFs (AESV2, and AESV3 of

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Python reference for the shared text contract, used to check Forth code.
 
 It implements APT-1-TEXT.md Sections 3 to 5 directly from the pinned

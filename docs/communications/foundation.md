@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Timed samples, bytes and packet frames
 
 A recording supplies sample frames. A serial modem supplies bytes. A packet modem can supply a complete packet. A guest program can enter at any of these three interfaces. All three work headlessly. The producer and consumer choose the storage they can afford.

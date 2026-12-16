@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """The system volume: KDOS's modules from the ext4 volume on SYSTEM-UNIT.
 
 utils/fs/system-volume.f mounts the ext4 volume on the machine's system

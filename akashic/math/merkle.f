@@ -1,3 +1,5 @@
+\ SPDX-FileCopyrightText: 2026 Daniel Goldman
+\ SPDX-License-Identifier: Apache-2.0
 \ =================================================================
 \  merkle.f  —  Binary Merkle Tree (SHA3-256)
 \ =================================================================

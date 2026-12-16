@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Interpreter optimization evidence — September 16, 2026
 
 The hosted simulator is a Forth semantic interpreter. Its native backend

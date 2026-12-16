@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Dialog publication from the ordinary dialog widget
 
 The hybrid producer lowers each document's frozen dialog, which

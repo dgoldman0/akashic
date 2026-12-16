@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Daniel Goldman
+# SPDX-License-Identifier: Apache-2.0
 """Device-side APRS operator on a caller-supplied MP64FS image for radio tests."""
 import os
 from pathlib import Path
