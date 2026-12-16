@@ -149,6 +149,7 @@ VARIABLE _STM-CURRENT-INSTANCE
 
 CMP-LAYOUT-BEGIN
 _STM-CURRENT-STATE CMP-CELL: _STM-E-BODY
+_STM-CURRENT-STATE CMP-CELL: _STM-E-HDR-HINT
 _STM-CURRENT-STATE CMP-CELL: _STM-E-SBAR
 _STM-CURRENT-STATE CMP-CELL: _STM-E-SBAR-ACCOUNT
 _STM-CURRENT-STATE CMP-CELL: _STM-E-SBAR-VIEW
@@ -808,8 +809,32 @@ _STM-BURROW-BUILD? [IF]
         S" text" _STM-BURROW-STATUS$ UTUI-SET-ATTR
     THEN ;
 
+: _STM-HINT$  ( -- addr len )
+    _STM-VIEW @ CASE
+        _STM-V-BURROW OF
+            S" arrows select | G start | X stop/retry | Esc timeline"
+        ENDOF
+        _STM-V-SOURCES OF
+            S" F feed | R refresh | E toggle | O on open | N name | D remove | Esc timeline"
+        ENDOF
+        _STM-V-TIMELINE OF
+            S" R refresh | arrows select | / search | S sources | B Bluesky | N new post | D drafts"
+        ENDOF
+        _STM-V-DRAFTS OF
+            S" arrows select | Enter open in Pad | N new post | R read again | Esc timeline"
+        ENDOF
+        >R _STM-LIVE-AVAILABLE? IF
+            S" A actor | I sign in | R refresh | arrows select | T thread | / search | N new post | Esc timeline"
+        ELSE
+            S" offline | I sign in | arrows select | T thread | / search | N new post | Esc timeline"
+        THEN R>
+    ENDCASE ;
+
 : _STM-UPDATE-STATUS  ( -- )
     _STM-SET-VIEW-LABEL _STM-UPDATE-ACCOUNT _STM-UPDATE-BURROW-STATUS
+    _STM-E-HDR-HINT @ ?DUP IF
+        S" text" _STM-HINT$ UTUI-SET-ATTR
+    THEN
     _STM-E-SBAR-STATE @ ?DUP IF
         S" text"
         _STM-VIEW @ _STM-V-BURROW = IF
@@ -1960,6 +1985,7 @@ VARIABLE _STM-CP-LIST
 \   Place a list under its view's heading.
 : _STM-CARDS-PLACE  ( first-row list -- resized? )
     _STM-CP-LIST !
+    _STM-E-HDR-HINT @ IF 3 - _STM-NONNEG THEN
     _STM-PANEL-RGN @ DUP RGN-ROW 2 PICK + SWAP RGN-COL
     ROT _STM-CARD-ROWS _STM-DW @                  ( row col h w )
     OVER _STM-CP-LIST @ WDG-REGION RGN-H <> >R
@@ -1983,29 +2009,31 @@ VARIABLE _STM-CP-LIST
     2DUP LST-SELECTED = R> 0= AND IF 2DROP EXIT THEN
     LST-SELECT ;
 
-\ A list draws in its place, in the panel's colours.
-: _STM-DRAW-CARDS  ( list -- )
+\ A list draws in its place, in the panel's colours, including empty states.
+: _STM-DRAW-LIST  ( list -- )
     ?DUP 0= IF EXIT THEN
-    DUP LST-COUNT 0= IF DROP EXIT THEN
     253 234 0 DRW-STYLE! DRW-STYLE-SAVE
     _STM-PANEL-RGN @ WDG-DRAW-IN ;
 
+: _STM-DRAW-CARDS  ( list -- )
+    ?DUP 0= IF EXIT THEN
+    DUP LST-COUNT 0= IF DROP EXIT THEN
+    _STM-DRAW-LIST ;
+
 : _STM-DRAW-BLUESKY  ( -- )
-    _STM-ITEM-COUNT 0= IF
-        244 234 0 DRW-STYLE!
-        _STM-LIVE-AVAILABLE? IF
-            S" No feed is loaded. Press A to choose a public actor."
-        ELSE
-            S" No feed is loaded. Streams is offline."
-        THEN
-        4 2 DRW-TEXT EXIT
-    THEN
-    _STM-BLUESKY-LIST @ _STM-DRAW-CARDS ;
+    _STM-BLUESKY-LIST @ ?DUP 0= IF EXIT THEN
+    _STM-LIVE-AVAILABLE? IF
+        S" No feed is loaded. Press A to choose a public actor."
+    ELSE
+        S" No feed is loaded. Streams is offline."
+    THEN 2 PICK LST-EMPTY-TEXT!
+    _STM-DRAW-LIST ;
 
 : _STM-DRAW-THREAD  ( -- )
-    244 234 0 DRW-STYLE! S" Retained timeline context (partial)" 3 2 DRW-TEXT
-    S" root " 4 2 DRW-TEXT
-    _STM-THREAD-ROOT$ 4 7 DRW-TEXT-UNTRUSTED
+    _STM-E-HDR-HINT @ IF 0 ELSE 3 THEN >R
+    244 234 0 DRW-STYLE! S" Retained timeline context (partial)" R@ 2 DRW-TEXT
+    S" root " R@ 1+ 2 DRW-TEXT
+    _STM-THREAD-ROOT$ R> 1+ 7 DRW-TEXT-UNTRUSTED
     _STM-THREAD-LIST @ _STM-DRAW-CARDS ;
 
 3 CONSTANT _STM-SOURCE-FIRST-ROW
@@ -2168,17 +2196,14 @@ DEFER _STM-SOURCE-TOGGLE-D  ( -- )
     ['] _STM-SOURCE-ROW-CHECKED OVER LST-ON-CHECK ;
 
 : _STM-DRAW-SOURCES  ( -- )
+    _STM-SOURCES-LIST @ ?DUP 0= IF EXIT THEN
     _STM-FEEDS-OPEN? 0= IF
-        81 234 CELL-A-BOLD DRW-STYLE!
-        S" Sources are unavailable." 3 2 DRW-TEXT
-        244 234 0 DRW-STYLE!
-        _STM-FEEDS-STATUS$ 5 4 DRW-TEXT EXIT
-    THEN
-    _STM-SOURCE-COUNT 0= IF
-        244 234 0 DRW-STYLE!
-        S" No sources configured. F adds a feed." 4 2 DRW-TEXT EXIT
-    THEN
-    _STM-SOURCES-LIST @ _STM-DRAW-CARDS ;
+        DUP LST-COUNT IF 0 OVER LST-ROWS! THEN
+        _STM-FEEDS-STATUS$ DUP 0= IF 2DROP S" Sources are unavailable." THEN
+    ELSE
+        S" No sources configured. F adds a feed."
+    THEN 2 PICK LST-EMPTY-TEXT!
+    _STM-DRAW-LIST ;
 
 \ --- Events' cards ---
 \ The Timeline is a card list of the events, newest first.  An event's
@@ -2226,18 +2251,15 @@ DEFER _STM-SOURCE-TOGGLE-D  ( -- )
     ['] _STM-EVENT-PICKED OVER LST-ON-SELECT ;
 
 : _STM-DRAW-EVENTS  ( -- )
-    _STM-EVENT-COUNT 0= IF
-        244 234 0 DRW-STYLE!
-        _STM-FEEDS-OPEN? 0= IF
-            _STM-FEEDS-STATUS$
-        ELSE _STM-SOURCE-COUNT 0= IF
-            S" No sources yet. Press S, then F to add a feed."
-        ELSE
-            S" No items yet. Press R to refresh your sources."
-        THEN THEN
-        4 2 DRW-TEXT EXIT
-    THEN
-    _STM-EVENTS-LIST @ _STM-DRAW-CARDS ;
+    _STM-EVENTS-LIST @ ?DUP 0= IF EXIT THEN
+    _STM-FEEDS-OPEN? 0= IF
+        _STM-FEEDS-STATUS$
+    ELSE _STM-SOURCE-COUNT 0= IF
+        S" No sources yet. Press S, then F to add a feed."
+    ELSE
+        S" No items yet. Press R to refresh your sources."
+    THEN THEN 2 PICK LST-EMPTY-TEXT!
+    _STM-DRAW-LIST ;
 
 _STM-BURROW-BUILD? [IF]
 
@@ -2371,17 +2393,14 @@ _STM-BURROW-BUILD? [IF]
     SWAP R> _STM-CARDS-FOLLOW ;
 
 : _STM-DRAW-BURROWS  ( -- )
+    _STM-BURROWS-LIST @ ?DUP 0= IF EXIT THEN
     _STM-BURROW-READY? 0= IF
-        81 234 CELL-A-BOLD DRW-STYLE!
+        DUP LST-COUNT IF 0 OVER LST-ROWS! THEN
         S" Burrow lifecycle is unavailable for this activation."
-            3 2 DRW-TEXT EXIT
-    THEN
-    _STM-BURROW-COUNT 0= IF
-        244 234 0 DRW-STYLE!
+    ELSE
         S" No Burrows configured. Reviewed creation is available through Desk."
-            4 2 DRW-TEXT EXIT
-    THEN
-    _STM-BURROWS-LIST @ _STM-DRAW-CARDS ;
+    THEN 2 PICK LST-EMPTY-TEXT!
+    _STM-DRAW-LIST ;
 
 [ELSE]
 
@@ -2433,30 +2452,18 @@ _STM-BURROW-BUILD? [IF]
     ['] _STM-DRAFT-OPENED OVER LST-ON-OPEN ;
 
 : _STM-DRAW-DRAFTS  ( -- )
+    _STM-DRAFTS-LIST @ ?DUP 0= IF EXIT THEN
+    _STM-DRAFTS-STATE @ _STM-DL-READY <> IF
+        DUP LST-COUNT IF 0 OVER LST-ROWS! THEN
+    THEN
     _STM-DRAFTS-STATE @ CASE
-        _STM-DL-UNBOUND OF
-            244 234 0 DRW-STYLE!
-            S" This Practice binds no drafts collection." 4 2 DRW-TEXT
-        ENDOF
-        _STM-DL-NO-DESTINATION OF
-            244 234 0 DRW-STYLE!
-            S" This Practice binds no destination." 4 2 DRW-TEXT
-        ENDOF
-        _STM-DL-FAILED OF
-            81 234 CELL-A-BOLD DRW-STYLE!
-            S" Library did not answer. R asks again." 4 2 DRW-TEXT
-        ENDOF
-        _STM-DL-READY OF
-            _STM-DRAFT-N 0= IF
-                244 234 0 DRW-STYLE!
-                S" No drafts waiting to be posted. N starts a new post."
-                    4 2 DRW-TEXT
-            ELSE
-                _STM-DRAFTS-LIST @ _STM-DRAW-CARDS
-            THEN
-        ENDOF
-        >R 244 234 0 DRW-STYLE! S" Reading the drafts..." 4 2 DRW-TEXT R>
-    ENDCASE ;
+        _STM-DL-UNBOUND OF S" This Practice binds no drafts collection." ENDOF
+        _STM-DL-NO-DESTINATION OF S" This Practice binds no destination." ENDOF
+        _STM-DL-FAILED OF S" Library did not answer. R asks again." ENDOF
+        _STM-DL-READY OF S" No drafts waiting to be posted. N starts a new post." ENDOF
+        >R S" Reading the drafts..." R>
+    ENDCASE 2 PICK LST-EMPTY-TEXT!
+    _STM-DRAW-LIST ;
 
 : _STM-DRAFTS-SYNC  ( -- )
     _STM-DRAFTS-LIST @ ?DUP 0= IF EXIT THEN
@@ -2519,29 +2526,12 @@ _STM-BURROW-BUILD? [IF]
     DUP WDG-REGION RGN-W _STM-DW ! WDG-REGION RGN-H _STM-DH !
     _STM-CARDS-SYNC
     253 234 0 DRW-STYLE! 32 0 0 _STM-DH @ _STM-DW @ DRW-FILL-RECT
-    255 24 CELL-A-BOLD DRW-STYLE! 32 0 0 1 _STM-DW @ DRW-FILL-RECT
-    S" STREAMS" 0 2 DRW-TEXT
-    244 234 0 DRW-STYLE!
-    _STM-VIEW @ CASE
-        _STM-V-BURROW OF
-            S" arrows select | G start | X stop/retry | Esc timeline"
-        ENDOF
-        _STM-V-SOURCES OF
-            S" F feed | R refresh | E toggle | O on open | N name | D remove | Esc timeline"
-        ENDOF
-        _STM-V-TIMELINE OF
-            S" R refresh | arrows select | / search | S sources | B Bluesky | N new post | D drafts"
-        ENDOF
-        _STM-V-DRAFTS OF
-            S" arrows select | Enter open in Pad | N new post | R read again | Esc timeline"
-        ENDOF
-        >R _STM-LIVE-AVAILABLE? IF
-            S" A actor | I sign in | R refresh | arrows select | T thread | / search | N new post | Esc timeline"
-        ELSE
-            S" offline | I sign in | arrows select | T thread | / search | N new post | Esc timeline"
-        THEN R>
-    ENDCASE
-    _STM-DW @ 4 - _STM-NONNEG MIN 1 2 DRW-TEXT
+    _STM-E-HDR-HINT @ 0= IF
+        255 24 CELL-A-BOLD DRW-STYLE! 32 0 0 1 _STM-DW @ DRW-FILL-RECT
+        S" STREAMS" 0 2 DRW-TEXT
+        244 234 0 DRW-STYLE!
+        _STM-HINT$ _STM-DW @ 4 - _STM-NONNEG MIN 1 2 DRW-TEXT
+    THEN
     _STM-VIEW @ CASE
         _STM-V-BURROW OF _STM-DRAW-BURROWS ENDOF
         _STM-V-SOURCES OF _STM-DRAW-SOURCES ENDOF
@@ -3857,6 +3847,7 @@ VARIABLE _STM-TERMINAL-STATE
     _STM-LIVE-INIT
     _STM-FEEDS-ONLINE
     S" streams-body" UTUI-BY-ID _STM-E-BODY !
+    S" stm-hdr-hint" UTUI-BY-ID _STM-E-HDR-HINT !
     S" sbar" UTUI-BY-ID _STM-E-SBAR !
     S" sbar-account" UTUI-BY-ID _STM-E-SBAR-ACCOUNT !
     S" sbar-view" UTUI-BY-ID _STM-E-SBAR-VIEW !

@@ -1180,11 +1180,8 @@ VARIABLE _AGD-H
 
 : _AG-RUNS-DRAW  ( -- )
     _AG-RUNS-SYNC
-    _AG-RUNS ASRV-COUNT@ 0= IF
-        244 234 0 DRW-STYLE!
-        _AG-RUNS ASRV-NOTE 1 2 DRW-TEXT
-        DRW-STYLE-RESET EXIT
-    THEN
+    _AG-RUNS-LIST @ 0= IF DRW-STYLE-RESET EXIT THEN
+    _AG-RUNS ASRV-NOTE _AG-RUNS-LIST @ LST-EMPTY-TEXT!
     _AG-RUNS-RGN @ _AG-OVER-PANEL
     253 234 0 DRW-STYLE! DRW-STYLE-SAVE
     _AG-RUNS-LIST @ _AG-PANEL-RGN @ WDG-DRAW-IN
@@ -1196,8 +1193,16 @@ VARIABLE _AGD-H
     253 234 0 DRW-STYLE!
     32 0 0 _AGD-H @ _AGD-W @ DRW-FILL-RECT
     _AG-RUNTIME @ 0= IF
-        203 234 1 DRW-STYLE!
-        S" Agent runtime unavailable" 1 2 DRW-TEXT
+        _AG-LIST @ ?DUP IF
+            DUP LST-COUNT IF 0 OVER LST-ROWS! THEN
+            S" Agent runtime unavailable" ROT LST-EMPTY-TEXT!
+            _AG-LIST-RGN @ _AG-OVER-PANEL
+            253 234 0 DRW-STYLE! DRW-STYLE-SAVE
+            _AG-LIST @ _AG-PANEL-RGN @ WDG-DRAW-IN
+        ELSE
+            203 234 1 DRW-STYLE!
+            S" Agent runtime unavailable" 1 2 DRW-TEXT
+        THEN
         DRW-STYLE-RESET EXIT
     THEN
     \ The run settings show in the panel's place, their settings as fields.
@@ -1210,12 +1215,8 @@ VARIABLE _AGD-H
     \ The account panel covers the body: the transcript waits beneath it.
     _AG-USER-OVERLAY? IF DRW-STYLE-RESET EXIT THEN
     _AG-VIEW @ _AG-V-RUNS = IF _AG-RUNS-DRAW EXIT THEN
-    _AG-SHOWN-CONV ACONV.COUNT @ 0= IF
-        244 234 0 DRW-STYLE!
-        S" Start a conversation" 1 2 DRW-TEXT
-        DRW-STYLE-RESET EXIT
-    THEN
     _AG-LIST-FOLLOW
+    S" Start a conversation" _AG-LIST @ LST-EMPTY-TEXT!
     _AG-LIST-RGN @ _AG-OVER-PANEL
     253 234 0 DRW-STYLE! DRW-STYLE-SAVE
     _AG-LIST @ _AG-PANEL-RGN @ WDG-DRAW-IN

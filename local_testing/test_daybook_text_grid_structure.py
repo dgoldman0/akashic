@@ -44,8 +44,8 @@ def test_daybook_grid_is_double_banked_and_sized_from_calendar_domain() -> None:
     rebuild = _word(source, "_DB-GRID-REBUILD")
 
     assert "32 USCOL-TEXT-ITEM-BYTES CONSTANT _DB-GRID-TITLE-ITEM-CAP" in source
-    assert "38 _DB-GRID-SHORT-ITEM-CAP * + CONSTANT _DB-GRID-BANK-CAP" in source
-    assert "39 8 * CONSTANT _DB-GRID-WORK-CAP" in source
+    assert "49 _DB-GRID-SHORT-ITEM-CAP * + CONSTANT _DB-GRID-BANK-CAP" in source
+    assert "50 8 * CONSTANT _DB-GRID-WORK-CAP" in source
     assert "CMP-FIELD: _DB-GRID-BANK-A" in source
     assert "CMP-FIELD: _DB-GRID-BANK-B" in source
     assert "_DB-GRID-INACTIVE" in rebuild

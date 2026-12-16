@@ -118,7 +118,7 @@
         "menus": ["File", "Timeline", "Sources", "Bluesky", "Burrow", "Post", "Help"],
         "actions": ["about", "actor", "bluesky", "burrow-start", "burrow-stop", "burrows", "drafts", "new-post", "new-site-post", "quit", "refresh", "refresh-all", "search", "sign-in", "source-add-feed", "source-on-open", "source-refresh", "source-remove", "source-rename", "source-toggle", "sources", "thread", "timeline"],
         "shortcuts": {"burrows": "Ctrl+B", "new-post": "Ctrl+N", "quit": "Ctrl+Q", "search": "Ctrl+F", "sources": "Ctrl+S", "thread": "Ctrl+T", "timeline": "Ctrl+L"},
-        "element_ids": ["mbar", "sbar", "sbar-account", "sbar-burrow", "sbar-state", "sbar-view", "streams-body"]
+        "element_ids": ["mbar", "sbar", "sbar-account", "sbar-burrow", "sbar-state", "sbar-view", "stm-hdr-hint", "stm-header", "streams-body"]
       },
       "direct_input_contracts": [
         {

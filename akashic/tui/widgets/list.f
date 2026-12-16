@@ -141,7 +141,9 @@ VARIABLE _LST-OWNED-LIMIT
 176 CONSTANT _LST-O-RC-A
 184 CONSTANT _LST-O-RC-N
 192 CONSTANT _LST-O-NONE
-200 CONSTANT _LST-DESC-SIZE
+200 CONSTANT _LST-O-EMPTY-A
+208 CONSTANT _LST-O-EMPTY-U
+216 CONSTANT _LST-DESC-SIZE
 
 \ Column record.
  0 CONSTANT LST-COLUMN-KIND
@@ -920,6 +922,19 @@ VARIABLE _LST-SL-FIRST
     _LST-DRW-TOP @ _LST-DRW-N @ + R@ _LST-BODY-H MIN _LST-SL-FIRST @ -
     R> WDG-REGION RGN-W DRW-FILL-RECT ;
 
+: _LST-DRAW-EMPTY  ( widget -- )
+    DUP _LST-O-EMPTY-U + @ DUP 0= IF 2DROP EXIT THEN
+    _LST-CD-FU !
+    DUP _LST-O-EMPTY-A + @ _LST-CD-FA !
+    DUP WDG-REGION RGN-W DUP 4 > IF 2 ELSE 0 THEN DUP _LST-CD-X !
+    2* - 1 MAX _LST-CD-LIMIT !
+    _LST-BODY-H 1 > IF 1 ELSE 0 THEN _LST-CD-LINE !
+    0 _LST-TX-STYLED !
+    CELL-A-DIM DRW-ATTR!
+    _LST-CD-WRAPPED
+    0 _LST-TX-AT !
+    DRW-STYLE-RESTORE ;
+
 : _LST-DRAW  ( widget -- )
     DUP _LST-DRW-W !
     DUP _LST-SETTLE
@@ -933,6 +948,7 @@ VARIABLE _LST-SL-FIRST
         ['] _LST-LABEL-CB _LST-DRAW-COLUMNS
         DRW-STYLE-RESTORE
     THEN
+    DUP _LST-O-COUNT + @ 0= IF _LST-DRAW-EMPTY EXIT THEN
     \ Rows from the view's first place, each on its screen rows, until the
     \ body is full.
     DUP _LST-O-SCROLL + @ _LST-DRW-IDX !
@@ -1167,6 +1183,10 @@ VARIABLE _LST-SD-W
         _LST-SD-A @ _LST-SD-U @ ROT _LST-SD-W @ _LST-O-COLUMNS-A + @ SWAP
             MSPAN-OVERLAP? IF 0 EXIT THEN
     THEN
+    _LST-SD-W @ _LST-O-EMPTY-U + @ ?DUP IF
+        _LST-SD-A @ _LST-SD-U @ ROT _LST-SD-W @ _LST-O-EMPTY-A + @ SWAP
+            MSPAN-OVERLAP? IF 0 EXIT THEN
+    THEN
     -1 ;
 
 \ =====================================================================
@@ -1319,9 +1339,14 @@ VARIABLE _LST-CF-KEEP
     _LST-C-W @ _LST-SCAN-SEL  _LST-S-SEL @ _LST-C-SEL !
     _LST-C-W @ _LST-SCAN-VIEW
     _LST-SV-I @ _LST-C-FIRST !  _LST-SV-R @ _LST-C-ROW0 !
-    _LST-C-FIRST @ _LST-C-ROW0 @ _LST-C-W @ _LST-SHOWN-AT
-    DUP 0= IF DROP 0 USCOL-S-UNAVAILABLE EXIT THEN
-    _LST-C-W @ _LST-O-COUNT + @ _LST-C-FIRST @ - MIN 0 MAX _LST-C-COUNT !
+    _LST-C-W @ _LST-O-COUNT + @ IF
+        _LST-C-FIRST @ _LST-C-ROW0 @ _LST-C-W @ _LST-SHOWN-AT
+        DUP 0= IF DROP 0 USCOL-S-UNAVAILABLE EXIT THEN
+        _LST-C-W @ _LST-O-COUNT + @ _LST-C-FIRST @ - MIN 0 MAX _LST-C-COUNT !
+    ELSE
+        _LST-C-W @ _LST-BODY-H 0> 0= IF 0 USCOL-S-UNAVAILABLE EXIT THEN
+        0 _LST-C-FIRST ! 0 _LST-C-ROW0 ! 0 _LST-C-COUNT !
+    THEN
     _LST-C-W @ _LST-SECTIONED? _LST-C-SECTIONED !
     _LST-C-ROOT @ 0 0 _LST-C-H @ _LST-C-WIDTH @ _LST-C-ROOT-STATE
         _LST-C-BUILDER @ USCOL-ITEMS-BEGIN
@@ -1348,6 +1373,12 @@ VARIABLE _LST-CF-KEEP
     LOOP
     _LST-C-SEL @ _LST-C-FIRST @ _LST-C-COUNT @ + < 0= IF
         _LST-C-SEL @ DUP _LST-C-SECTION-FROM _LST-CAPTURE-ROW
+    THEN
+    _LST-C-W @ _LST-O-COUNT + @ 0= IF
+        _LST-C-W @ _LST-O-EMPTY-U + @ ?DUP IF
+            _LST-C-W @ _LST-O-EMPTY-A + @ SWAP
+            _LST-C-BUILDER @ USCOL-ITEMS-EMPTY DROP
+        THEN
     THEN
     _LST-C-BUILDER @ USCOL-ITEMS-END DROP
     _LST-TLN-FAILED @ IF 0 USCOL-S-UNAVAILABLE EXIT THEN
@@ -1426,6 +1457,18 @@ VARIABLE _LST-CF-KEEP
     DUP 0> IF R@ _LST-O-COLUMNS-N + ! ELSE DROP 0 R@ _LST-O-COLUMNS-N + ! THEN
     R@ _LST-O-COLUMNS-A + !
     R@ _LST-SETTLE
+    R> WDG-DIRTY ;
+
+\ LST-EMPTY-TEXT! ( addr len widget -- )
+\   Set caller-owned placeholder text shown when the list has zero rows;
+\   0 0 clears it.  Unchanged addr/len leaves the widget clean.
+: LST-EMPTY-TEXT!  ( addr len widget -- )
+    >R
+    DUP 0> 0= IF 2DROP 0 0 THEN
+    OVER R@ _LST-O-EMPTY-A + @ =
+    OVER R@ _LST-O-EMPTY-U + @ = AND IF 2DROP R> DROP EXIT THEN
+    R@ _LST-O-EMPTY-U + !
+    R@ _LST-O-EMPTY-A + !
     R> WDG-DIRTY ;
 
 \ LST-SELECT ( index widget -- )
@@ -1540,6 +1583,7 @@ GUARD _lst-guard
 ' LST-REFRESH     CONSTANT _lst-refresh-xt
 ' LST-COUNT       CONSTANT _lst-count-xt
 ' LST-COLUMNS!    CONSTANT _lst-columns-xt
+' LST-EMPTY-TEXT! CONSTANT _lst-empty-text-xt
 ' LST-SELECT      CONSTANT _lst-select-xt
 ' LST-DESELECT    CONSTANT _lst-deselect-xt
 ' LST-SELECTED    CONSTANT _lst-selected-xt
@@ -1565,6 +1609,7 @@ GUARD _lst-guard
 : LST-REFRESH     _lst-refresh-xt   _lst-guard WITH-GUARD ;
 : LST-COUNT       _lst-count-xt     _lst-guard WITH-GUARD ;
 : LST-COLUMNS!    _lst-columns-xt   _lst-guard WITH-GUARD ;
+: LST-EMPTY-TEXT! _lst-empty-text-xt _lst-guard WITH-GUARD ;
 : LST-SELECT      _lst-select-xt    _lst-guard WITH-GUARD ;
 : LST-DESELECT    _lst-deselect-xt  _lst-guard WITH-GUARD ;
 : LST-SELECTED    _lst-selected-xt  _lst-guard WITH-GUARD ;

@@ -109,7 +109,7 @@ KINDS["list"] = Kind(
         "LST-ROWS!", "LST-SELECT", "LST-SCROLL-TO", "LST-SCROLL-END",
         "LST-SCROLL-SET", "LST-CONTEXT!", "LST-ROW-FLAGS!", "LST-COLUMNS!",
         "LST-STYLE!", "LST-RECOUNT", "LST-REFRESH", "LST-MODE!",
-        "LST-DESELECT",
+        "LST-DESELECT", "LST-EMPTY-TEXT!",
     ),
     same=(
         "LST-COUNT", "LST-SELECTED", "LST-CONTEXT@", "LST-SCROLL-INFO",
@@ -118,7 +118,7 @@ KINDS["list"] = Kind(
         "LST-ON-OPEN", "LST-ON-CHECK",
     ),
     other=("LST-NEW", "LST-FREE", "LST-STORAGE-DISJOINT?"),
-    minimum=25,
+    minimum=26,
     scenario=r'''
 \ Row I shows three letters from the I-th, and the second column from the
 \ I+1-th; row 3 becomes a heading.
@@ -146,6 +146,7 @@ LST-NUMBER-COLUMN _LS-COLS LST-COLUMN-SIZE + LST-COLUMN-KIND + !
 : _LS11  _WR-W @ LST-REFRESH ;         ' _LS11 _WR-STEP
 : _LS12  LST-UNTRUSTED _WR-W @ LST-MODE! ;      ' _LS12 _WR-STEP
 : _LS13  _WR-W @ LST-DESELECT ;        ' _LS13 _WR-STEP
+: _LS14  S" Nothing yet" _WR-W @ LST-EMPTY-TEXT! ;  ' _LS14 _WR-STEP
 _LS-MAKE CONSTANT _LS-A  _LS-MAKE CONSTANT _LS-B
 _LS-A _LS-B _WR-RUN
 _LS-A _WR-W !

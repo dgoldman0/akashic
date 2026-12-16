@@ -40,6 +40,9 @@
 <item text="About Streams" do=about/>
 </menu>
 </menubar>
+<status id=stm-header style=color:#d0d8e0;background-color:#1c242c>
+<label id=stm-hdr-hint text="R refresh | arrows select | / search | S sources | B Bluesky | N new post | D drafts"/>
+</status>
 <region id=streams-body style=color:#eeeeee;background-color:#121212/>
 <status id=sbar style=color:white;background-color:#005f5f>
 <label id=sbar-account text="Signed out"/>

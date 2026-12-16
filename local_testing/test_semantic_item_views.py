@@ -1249,3 +1249,44 @@ def test_a_card_log_follows_its_end_and_counts_changed_text_again() -> None:
     # At the top the isolates show as their stand-ins.
     home = decode_item_view_content(payloads[0])
     assert home.items[1].fields[1].text == "᠎abc def᠎ ghi"
+
+
+def test_empty_card_list_captures_and_packs_empty_text() -> None:
+    program = _CAPTURE + [
+        "VARIABLE _LW",
+        ": _EL-KEY ( i w -- k ) DROP 1+ ;",
+        ": _EL-FLD ( i c w -- a u ) 2DROP DROP 0 0 ;",
+        "10 40 SCR-NEW DUP SCR-USE SCR-CLEAR DRW-STYLE-RESET",
+        "0 0 8 30 RGN-NEW ' _EL-KEY ' _EL-FLD LST-NEW _LW !",
+        "LST-CARDS _LW @ LST-MODE!",
+        ': _EL-T1  S" Start a conversation" ;',
+        ': _EL-T2  S" No entries for this day" ;',
+        "_EL-T1 _LW @ LST-EMPTY-TEXT!",
+        "_LW @ WDG-DRAW",
+        "9 _O 4096 _B _LW @ LST-ITEM-VIEW-CAPTURE _N DUP _U ! _N",
+        "_PUBLISH",
+        "_EL-T2 _LW @ LST-EMPTY-TEXT!",
+        "0 _LW @ LST-MODE!",
+        "9 _O 4096 _B _LW @ LST-ITEM-VIEW-CAPTURE _N DUP _U ! _N",
+        "_PUBLISH",
+    ]
+    output = _run_forth(program, roots=CARD_ROOTS).decode("utf-8", errors="replace")
+    for failure in ("not found", "underflow", "XMEM", "ABORT"):
+        assert failure not in output, output[-3000:]
+    numbers = [int(value) for value in re.findall(r"\x02\s*(-?\d+)\s*\x03", output)]
+    payloads = [
+        bytes(int(token) for token in body.split())
+        for body in re.findall("\x12(.*?)\x13", output, re.S)
+    ]
+    assert len(payloads) == 2
+    assert (numbers[0], numbers[2], numbers[3]) == (0, 0, 0)
+    assert (numbers[4], numbers[6], numbers[7]) == (0, 0, 0)
+    cards = decode_item_view_content(payloads[0])
+    assert cards.role is ItemViewRole.CARDS
+    assert cards.flags == ItemViewFlag.HAS_EMPTY_TEXT
+    assert cards.item_total == 0 and cards.items == ()
+    assert cards.empty_text == "Start a conversation"
+    plain = decode_item_view_content(payloads[1])
+    assert plain.role is ItemViewRole.LIST
+    assert plain.flags == ItemViewFlag.HAS_EMPTY_TEXT
+    assert plain.empty_text == "No entries for this day"
