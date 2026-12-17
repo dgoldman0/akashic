@@ -117,7 +117,8 @@ class GridGateHarness:
             chunks.append(declaration)
 
         for name in (
-            "STX1R-ROLES?", "_RTAPT-GRID-CONTENT-STATUS",
+            "STX1R-ROLES?", "_RTAPT-STX1-HEADER?",
+            "_RTAPT-GRID-CONTENT-STATUS",
             "_RTAPT-CONTROL-COPY-GRID-STATUS", "RTE-LIMITS-VALID?",
             "RTAPT-LIMITS-VALID?", "_RTAPT-LIMITS-COPY",
             "_RTAPTE-FEATURES>RTE",
@@ -382,3 +383,26 @@ def test_direct_copied_and_replay_gates_precede_effects():
         code = re.sub(r"\([^)]*\)", "", declaration)
         for forbidden in ("!", "C!", "L!", "W!", "MOVE", "FILL", "ALLOCATE"):
             assert forbidden not in code.split()
+
+
+def test_stx1_line_numbers_bit_eight_and_gutter_cols_validation(gate):
+    base = _stx1([(1, b"hello", 0)])
+    # LINE_NUMBERS is bit 3 (8), not DIRECTION_RTL bit 2 (4).
+    valid = _changed(_changed(base, 6, "<H", 5), 44, "<I", 8)
+    rtl_with_gutter = _changed(_changed(base, 6, "<H", 5), 44, "<I", 4)
+    line_nums_zero_gutter = _changed(base, 44, "<I", 8)
+    line_nums_wide_gutter = _changed(_changed(base, 6, "<H", 17), 44, "<I", 8)
+
+    for payload, ok in (
+        (valid, True),
+        (rtl_with_gutter, False),
+        (line_nums_zero_gutter, False),
+        (line_nums_wide_gutter, False),
+    ):
+        addr = gate.allocate(payload)
+        assert gate.call("STX1R-ROLES?", addr, len(payload)) == (
+            (0, MASK64) if ok else (0, 0)
+        )
+        assert gate.call("_RTAPT-STX1-HEADER?", addr, len(payload), 1) == (
+            (MASK64,) if ok else (0,)
+        )
