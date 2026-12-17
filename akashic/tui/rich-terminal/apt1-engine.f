@@ -1898,10 +1898,13 @@ VARIABLE _RTAPT-IH-SUM
     SWAP IF 2DROP 0 EXIT THEN
     112 + = ;
 
-\ DLG1's framing: the 56-byte header, then the message's UTF-8.  A dialog
-\ carries no items.
+\ DLG1's framing: the 56-byte header, then the message's UTF-8, and
+\ optional scroll / line-look trailers when the message is non-empty
+\ (exact length proved by DLG1-VALIDATE).  A dialog carries no items.
 : _RTAPT-DIALOG-SHAPE?  ( content-u items utf8 -- flag )
-    SWAP IF 2DROP 0 EXIT THEN DLG1-HEADER-SIZE + = ;
+    SWAP IF 2DROP 0 EXIT THEN
+    DUP 0= IF DROP DLG1-HEADER-SIZE = EXIT THEN
+    DLG1-HEADER-SIZE + U< 0= ;
 
 \ BTN1 is exactly eight bytes, with no items or text.
 : _RTAPT-BUTTON-SHAPE?  ( content-u items utf8 -- flag )
@@ -10702,7 +10705,7 @@ VARIABLE _RTAPT-PRR-REGION-ID
     _RTAPT-PF-COPY @ _RTAPT-CD.KIND @ RTAPT-CONTROL-TASKBAR = IF
         _RTAPT-PF-COPY @ _RTAPT-CD.PARENT @ _RTAPT-PF-COPY @ _RTAPT-CD.ORDER @ OR
         _RTAPT-PF-COPY @ _RTAPT-CD.LABEL-U @ OR _RTAPT-PF-COPY @ _RTAPT-CD.SHORTCUT-U @ OR IF 0 EXIT THEN
-        _RTAPT-PF-COPY @ _RTAPT-CD.ROWS @ 1 <> IF 0 EXIT THEN
+        _RTAPT-PF-COPY @ _RTAPT-CD.ROWS @ DUP 1 < SWAP 8 > OR IF 0 EXIT THEN
         _RTAPT-PF-COPY @ _RTAPT-CD.STATE @ 0x03 INVERT AND IF 0 EXIT THEN
         _RTAPT-CONTROL-COPY-ROOT-BOUNDS? EXIT
     THEN
@@ -10710,7 +10713,7 @@ VARIABLE _RTAPT-PRR-REGION-ID
     _RTAPT-PF-COPY @ _RTAPT-CD.KIND @ RTAPT-CONTROL-LAUNCHER = OR IF
         _RTAPT-PF-COPY @ _RTAPT-CD.PARENT @ 0= _RTAPT-PF-COPY @ _RTAPT-CD.Z @ 0<> OR
         _RTAPT-PF-COPY @ _RTAPT-CD.Y @ 0<> OR _RTAPT-PF-COPY @ _RTAPT-CD.X @ 0< OR
-        _RTAPT-PF-COPY @ _RTAPT-CD.ROWS @ 1 <> OR _RTAPT-PF-COPY @ _RTAPT-CD.LABEL-U @ 0= OR IF 0 EXIT THEN
+        _RTAPT-PF-COPY @ _RTAPT-CD.ROWS @ DUP 1 < SWAP 8 > OR OR _RTAPT-PF-COPY @ _RTAPT-CD.LABEL-U @ 0= OR IF 0 EXIT THEN
         _RTAPT-PF-COPY @ _RTAPT-CD.KIND @ RTAPT-CONTROL-TASK = IF
             _RTAPT-PF-COPY @ _RTAPT-CD.STATE @ 0x2B INVERT AND IF 0 EXIT THEN
             _RTAPT-PF-COPY @ _RTAPT-CD.STATE @ RTAPT-CONTROL-F-SELECTED AND

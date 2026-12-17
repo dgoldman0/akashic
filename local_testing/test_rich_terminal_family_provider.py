@@ -160,6 +160,15 @@ def test_family_dialog_controls_need_negotiated_dialogs(backend):
     # A DIVIDER static: no text, its 208-byte record copy, the chrome feature.
     (RetainedFeature.CHROME,
      {320:1,352:2,360:208,368:1,608:1,480:2,536:0x10201},608),
+    # A GROUND region without chrome statics still charges CHROME against regions.
+    (RetainedFeature.CHROME,
+     {536:0x10201},400),
+    # Multi-row STATUS_FIELD charges LAYOUT_METRICS alongside STATUS_FIELDS.
+    (RetainedFeature.STATUS_FIELDS | RetainedFeature.LAYOUT_METRICS,
+     {320:1,328:4,336:8,344:4,352:2,360:216,368:1,480:2,536:0x20601},616),
+    # Multi-row TASKBAR charges LAYOUT_METRICS alongside TASKBARS.
+    (RetainedFeature.CONTROLS | RetainedFeature.TASKBARS | RetainedFeature.LAYOUT_METRICS,
+     {120:1,152:1,480:2,520:2,528:1,536:0x20A41},560),
     (RetainedFeature.INSTRUMENT,
      {224:1,232:1,248:1,304:2,480:2,536:0x209},616),
     (RetainedFeature.CONTROLS | RetainedFeature.TASKBARS,

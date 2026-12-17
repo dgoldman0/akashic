@@ -187,8 +187,11 @@ _RC-VALID
 _RC-FAM 320 + _RC-FAM 64 MOVE 64 _RC-BATCH _RTE-FB.FAMILIES-U !
 192 _RC-CAT _RTE-RC.REGIONS-U ! _RC-VALID
 _RC-REG 96 + _RTE-IR.CLIP-X 32 0 FILL _RC-VALID
-\ An unreferenced third row is an orphan even when its own geometry is valid.
+\ An unreferenced third row is an orphan even when its own geometry is valid,
+\ unless it carries RTE-REGION-GROUND (self-rendering background ground).
 288 _RC-CAT _RTE-RC.REGIONS-U ! _RC-INVALID
+11 _RC-REG 192 + _RTE-IR.FLAGS ! _RC-VALID
+3 _RC-REG 192 + _RTE-IR.FLAGS ! _RC-INVALID
 192 _RC-CAT _RTE-RC.REGIONS-U !
 \ Two pane records cannot name one content region.
 _RC-PI _RC-PI 184 + 184 MOVE

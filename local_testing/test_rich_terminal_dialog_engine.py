@@ -236,3 +236,25 @@ def test_dialog_kinds_map_through_the_bridge_and_to_the_wire(dlg):
     for kind in (DIALOG, BUTTON):
         assert dlg.call('_RTAPTE-CONTROL-KIND>RTAPT', kind)[0] == (kind,)
         assert dlg.call('_RTAPT-CONTROL-KIND>PT', kind)[0] == (kind, MASK)
+
+
+def test_dialog_with_scroll_and_line_looks_trailers_publishes_to_scene(dlg):
+    # DLG1 flags = HAS_SCROLL (2) | HAS_LOOKS (4) = 6; two-line message with
+    # 12-byte scroll trailer and 2-byte per-line look array.
+    msg = b'Heading\nDetails'
+    payload = (
+        dialog(message=msg, flags=6, revision=9, severity=1,
+               tx=0, ty=0, tw=6, th=1, mx=7, my=0, mw=13, mh=2)
+        + struct.pack('<III', 2, 10, 2)
+        + bytes([1, 2])
+    )
+    dlg.begin()
+    record, _ = dlg.control(payload=payload, utf8=len(msg))
+    assert dlg.define(record) == (0,)
+    dlg.publish()
+    owner = dlg.installed()
+    content = owner.controls[1].content
+    assert content.lines == ('Heading', 'Details')
+    assert (content.scroll_top, content.scroll_total, content.scroll_view) == (2, 10, 2)
+    assert tuple(int(look) for look in content.line_looks) == (1, 2)
+    assert owner.usage.utf8_bytes == 6 + len(msg)
