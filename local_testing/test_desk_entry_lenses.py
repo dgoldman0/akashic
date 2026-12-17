@@ -12,8 +12,9 @@ manifest does not name, pinned in the catalog.  The driver checks, once
 Desk has started, that the two installed entry lenses opened, in the
 manifest's order, and nothing else did; that Desk counts the two that did
 not open and its status field reads [Practice: lens]; that the hotbar shows
-the offered lenses the catalog has rows for, entry lenses among them, in
-the manifest's order, and then the catalog's own pinned row; and that
+the non-running offered lenses the catalog has rows for, in the manifest's
+order, and then the catalog's own non-running pinned row (omitting open entry
+lenses until they close, at which point they return in manifest order); and that
 Desk's teardown returns the stack depth, heap and extended memory it found.
 Machine trust is composed first, as a boot composition composes it, since
 KDOS keeps the global root set for the boot.
@@ -132,16 +133,24 @@ VARIABLE _dl-desk
     _DESK-STATUS-VALUE
     _DSF-LA @ _DSF-LU @ S" Practice" STR-STR= 6 _dl-check
     _DSF-VA @ _DSF-VU @ S" lens" STR-STR= 7 _dl-check
-    \ The hotbar: the offered lenses the catalog has rows for, in the
-    \ manifest's order, the entry lenses among them, then the catalog's own
-    \ pinned row.
+    \ The hotbar: the non-running offered lenses the catalog has rows for, in
+    \ the manifest's order, then the catalog's own pinned row; the two open
+    \ entry lenses are omitted while running as tasks.
     _DESK-HOTBAR-COLLECT
-    _DESK-HOTBAR-N @ 5 = DUP 8 _dl-check IF
-        0 _dl-hotbar-id$ S" test.desk.lens.first" STR-STR= 9 _dl-check
-        1 _dl-hotbar-id$ S" test.desk.lens.offered" STR-STR= 10 _dl-check
-        2 _dl-hotbar-id$ S" test.desk.lens.second" STR-STR= 11 _dl-check
-        3 _dl-hotbar-id$ S" test.desk.lens.disabled" STR-STR= 12 _dl-check
-        4 _dl-hotbar-id$ S" test.desk.lens.pinned" STR-STR= 13 _dl-check
+    _DESK-HOTBAR-N @ 3 = DUP 8 _dl-check IF
+        0 _dl-hotbar-id$ S" test.desk.lens.offered" STR-STR= 9 _dl-check
+        1 _dl-hotbar-id$ S" test.desk.lens.disabled" STR-STR= 10 _dl-check
+        2 _dl-hotbar-id$ S" test.desk.lens.pinned" STR-STR= 11 _dl-check
+    THEN
+    \ Closing an open entry lens returns it to the hotbar in manifest order.
+    S" test.desk.lens.first" _DESK-CATALOG @ ACAT-FIND-ID ACE.SLOT @
+        DUP 0<> 12 _dl-check DESK-CLOSE-ID
+    _DESK-HOTBAR-COLLECT
+    _DESK-HOTBAR-N @ 4 = DUP 13 _dl-check IF
+        0 _dl-hotbar-id$ S" test.desk.lens.first" STR-STR= 17 _dl-check
+        1 _dl-hotbar-id$ S" test.desk.lens.offered" STR-STR= 18 _dl-check
+        2 _dl-hotbar-id$ S" test.desk.lens.disabled" STR-STR= 19 _dl-check
+        3 _dl-hotbar-id$ S" test.desk.lens.pinned" STR-STR= 23 _dl-check
     THEN
     S" test.desk.lens.first" _DESK-OFFERED? 14 _dl-check
     S" test.desk.lens.offered" _DESK-OFFERED? 15 _dl-check

@@ -320,9 +320,10 @@ _DESK-CURRENT-STATE CMP-CELL: _DTH-DESK-BG
 \ =====================================================================
 \  §2c — Hotbar
 \ =====================================================================
-\  The hotbar shows the first twelve of the lenses the Practice's
+\  The hotbar shows the first twelve non-running lenses the Practice's
 \  manifest offers, in its order, and then of the app catalog's own
-\  pinned rows.
+\  non-running pinned rows; an app already open as a task on the left
+\  is omitted from the hotbar until it closes.
 
 12 CONSTANT _DESK-HOTBAR-PINS
 
@@ -855,14 +856,16 @@ VARIABLE _DCX-CAT
     PMAN-LENS? IF PMAN-LENS-F-OFFER AND 0<> ELSE DROP 0 THEN ;
 
 \ The hotbar's rows, as catalog indices, while a paint builds it: the
-\ lenses the Practice's manifest offers, in its order, each through its
-\ catalog row, then the catalog's own pinned rows the manifest does not
-\ offer, such as a package a person built and pinned.  A lens the
-\ catalog has no row for has no hotbar entry.
+\ non-running lenses the Practice's manifest offers, in its order, each
+\ through its catalog row, then the catalog's own non-running pinned rows
+\ the manifest does not offer, such as a package a person built and pinned.
+\ A lens that already has an open task on the left, or that the catalog
+\ has no row for, has no hotbar entry.
 CREATE _DESK-HOTBAR-ROWS _DESK-HOTBAR-PINS CELLS ALLOT
 VARIABLE _DESK-HOTBAR-N
 
 : _DESK-HOTBAR+  ( index -- )
+    DUP _DESK-CATALOG @ ACAT-NTH ACE.SLOT @ IF DROP EXIT THEN
     _DESK-HOTBAR-N @ _DESK-HOTBAR-PINS < IF
         _DESK-HOTBAR-N @ CELLS _DESK-HOTBAR-ROWS + !
         1 _DESK-HOTBAR-N +!

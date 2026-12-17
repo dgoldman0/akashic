@@ -15,6 +15,23 @@ VARIABLE _dh-record
 VARIABLE _dh-want-kind
 VARIABLE _dh-want-id
 VARIABLE _dh-seen-shell
+VARIABLE _dh-launchers
+VARIABLE _dh-launched-c
+CREATE _dh-comp-c COMP-DESC ALLOT
+CREATE _dh-app-c APP-DESC ALLOT
+: _dh-fill-c  ( -- )
+    _dh-comp-c COMP-DESC-INIT
+    S" test.desk.host.c" _dh-comp-c COMP.ID-U ! _dh-comp-c COMP.ID-A !
+    _dh-app-c APP-DESC-INIT _dh-comp-c _dh-app-c APP.COMP-DESC !
+    S" <uidl><region><label id=host-marker-c text=C/></region></uidl>"
+        _dh-app-c APP.UIDL-U ! _dh-app-c APP.UIDL-A ! ;
+: _dh-shell-launcher-count  ( -- n )
+    0 _dh-launchers !
+    _dh-model @ SHM.COUNT @ 0 ?DO
+        I _dh-model @ SHM-ENTRY SHME.KIND @ SHM-K-LAUNCHER = IF
+            1 _dh-launchers +!
+        THEN
+    LOOP _dh-launchers @ ;
 CREATE _dh-stale-task SHM-ENTRY-SIZE ALLOT
 CREATE _dh-long-title 50000 ALLOT
 _dh-long-title 50000 65 FILL
@@ -70,20 +87,37 @@ CREATE _dh-press 24 ALLOT
     SHM-K-TASK _dh-aid @ _dh-shell-find DUP SHME.COL @ SWAP SHME.WIDTH @ +
     SCR-H 1- SWAP _dh-model @ SHM-HIT 0= _dh-assert
 
-    \ The ordinary hotbar returns through the catalog resolver even when it
-    \ merely focuses an already running app. No terminal action is involved.
+    \ An already-running pinned app is omitted from the hotbar so it does not
+    \ appear twice on the taskbar; a non-running pinned app appears as a
+    \ launcher, opens through the catalog resolver, leaves the hotbar once
+    \ running, and returns to the hotbar once closed.
     S" test.desk.host.a" _DESK-CATALOG @ ACAT-FIND-ID DUP 0<> _dh-assert
     DUP ACE.FLAGS DUP @ ACAT-F-PINNED OR SWAP ! DROP
     _dh-desk @ DESK-PAINT-CB
+    _dh-shell-launcher-count 1 = _dh-assert
+    0 _dh-launched-c !
     _dh-model @ SHM.COUNT @ 0 ?DO
         I _dh-model @ SHM-ENTRY DUP SHME.KIND @ SHM-K-LAUNCHER = IF
-            DUP _dh-model @ SHME-ACTION$ S" test.desk.host.a" STR-STR= IF
-                _dh-model @ _DESK-SHELL-LAUNCH _dh-assert LEAVE
+            DUP _dh-model @ SHME-ACTION$ S" test.desk.host.a" STR-STR= 0= _dh-assert
+            DUP _dh-model @ SHME-ACTION$ S" test.desk.host.c" STR-STR= IF
+                _dh-model @ _DESK-SHELL-LAUNCH _dh-assert
+                -1 _dh-launched-c ! LEAVE
             THEN
         THEN DROP
     LOOP
-    _DESK-FOCUS-SA @ _dh-as @ = _dh-assert
+    _dh-launched-c @ _dh-assert
+    DESK-SLOT-COUNT 3 = _dh-assert
     _DESK-HOST AHOST-SHELL-MODEL@ 0= _dh-assert
+    _dh-desk @ DESK-PAINT-CB
+    _dh-shell-launcher-count 0= _dh-assert
+    _dh-model @ SHM.DIVIDER-COL @ -1 = _dh-assert
+    S" test.desk.host.c" _DESK-CATALOG @ ACAT-FIND-ID ACE.SLOT @
+        DUP 0<> _dh-assert APP-CLOSE-R-WINDOW DESK-REQUEST-CLOSE-ID
+        APP-CLOSE-D-ALLOW = _dh-assert
+    DESK-SLOT-COUNT 2 = _dh-assert
+    _dh-desk @ DESK-PAINT-CB
+    _dh-shell-launcher-count 1 = _dh-assert
+    _dh-model @ SHM.DIVIDER-COL @ 0>= _dh-assert
     _dh-bid @ DESK-FOCUS-ID
 
     \ Prompt paint owns the taskbar row and removes its hit targets.  The
@@ -195,8 +229,10 @@ def test_linked_desk_shell_model_and_existing_host_lifecycle(tmp_path, monkeypat
                             "    _dh-bs @ _SL-RGN @ 0<> _dh-assert\n"
                             "    _dh-bs @ 0 _DESK-HOST AHOST-PRESENTED? 0= _dh-assert")
     source = source.replace("    _dh-fill-sentinels\n",
-                            "    _dh-fill-sentinels\n"
+                            "    _dh-fill-sentinels _dh-fill-c\n"
                             "    _dh-app-a ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-BUILTIN OR\n"
+                            "        _DESK-CATALOG @ ACAT-BIND-BUILTIN ACAT-S-OK = _dh-assert\n"
+                            "    _dh-app-c ACAT-F-ENABLED ACAT-F-PINNED OR ACAT-F-BUILTIN OR\n"
                             "        _DESK-CATALOG @ ACAT-BIND-BUILTIN ACAT-S-OK = _dh-assert\n")
 
     source = source.replace("    _dh-desk @ DESK-PAINT-CB\n", "    _dh-desk @ DESK-PAINT-CB\n    _dh-shell-after-paint\n", 2)
