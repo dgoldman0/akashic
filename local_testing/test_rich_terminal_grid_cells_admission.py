@@ -335,10 +335,10 @@ def test_grid_gate_does_not_extend_records_or_scan_aggregate_preflight():
     provider = (RICH / "apt1-engine.f").read_text()
     bridge = (RICH / "engine-apt1.f").read_text()
     for source, declarations in (
-        (engine, {"RTE-F-GRID-CELLS": 0x2000, "_RTE-FEATURE-MASK": 0xFFFF,
+        (engine, {"RTE-F-GRID-CELLS": 0x2000, "_RTE-FEATURE-MASK": 0x3FFFF,
                   "RTE-LIMITS-SIZE": 184, "RTE-CONTROL-SIZE": 200,
                   "RTE-CONTROL-PLAN-SIZE": 144}),
-        (provider, {"RTAPT-F-GRID-CELLS": 0x2000, "_RTAPT-FEATURE-MASK": 0xFFFF,
+        (provider, {"RTAPT-F-GRID-CELLS": 0x2000, "_RTAPT-FEATURE-MASK": 0x3FFFF,
                     "_RTAPT-PT-F-GRID-CELLS": 0x8000, "RTAPT-LIMITS-SIZE": 184,
                     "RTAPT-OWNER-SIZE": 712, "RTAPT-ENGINE-SIZE": 728,
                     "RTAPT-CONFIG-SIZE": 80, "RTAPT-OP-SIZE": 40,
