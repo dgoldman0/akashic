@@ -3498,10 +3498,19 @@ def _daybook_dates(projection: RichScreenProjection) -> tuple[str, ...]:
     header_row = top + DAYBOOK_DATE_HEADER_ROW_OFFSET
     if not top <= header_row < bottom:
         return ()
-    # Daybook paints this ordinary agenda header immediately below its menu.
-    # Restricting the evidence to that stable slot prevents ISO-looking task
-    # text elsewhere in the tile from becoming accidental acceptance policy.
-    segment = projection.row_text(header_row, left, right)
+    # Daybook exposes its agenda as a semantic ITEM_VIEW immediately below its
+    # menu whose column header holds the selected ISO date.  Keep the legacy
+    # residual-row fallback for projections that carry no agenda item view.
+    segments = [
+        " ".join(column.label for column in claim.content.columns)
+        for claim in _item_view_claims_in_tile(projection, DAYBOOK_DESKTOP_TILE)
+        if claim.top == header_row
+    ]
+    segment = (
+        " ".join(segments)
+        if segments
+        else projection.row_text(header_row, left, right)
+    )
     candidates = set()
     for match in _ISO_DATE_PATTERN.findall(segment):
         try:

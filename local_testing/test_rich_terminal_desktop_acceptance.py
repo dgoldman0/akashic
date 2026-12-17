@@ -4222,7 +4222,7 @@ def test_daybook_acceptance_dates_are_exact_tile_evidence() -> None:
     assert acceptance_runner._next_iso_date("2028-02-29") == "2028-03-01"
     assert acceptance_runner._next_iso_date("2026-12-31") == "2027-01-01"
 
-    left, top, _, _ = acceptance_runner._desktop_tile_bounds(
+    left, top, right, bottom = acceptance_runner._desktop_tile_bounds(
         initial,
         acceptance_runner.DAYBOOK_DESKTOP_TILE,
     )
@@ -4263,6 +4263,42 @@ def test_daybook_acceptance_dates_are_exact_tile_evidence() -> None:
         match="exactly one valid ISO calendar date",
     ):
         acceptance_runner._require_daybook_date(ambiguous)
+
+    # Semantic agenda ITEM_VIEW column header with zero residual glyphs on the row.
+    blank_lines = list(initial.lines)
+    blank_lines[ambiguous_row] = " " * initial.cols
+    agenda_claim = acceptance_runner._SemanticItemViewClaim(
+        identity=ControlIdentity(1, 1, 900),
+        left=left + 26,
+        top=ambiguous_row,
+        right=right,
+        bottom=bottom - 1,
+        content=ItemViewContent(
+            content_revision=1,
+            role=ItemViewRole.LIST,
+            flags=0,
+            columns=(
+                ItemColumn(ItemColumnKind.TEXT, TEST_DAYBOOK_INITIAL_DATE),
+                ItemColumn(ItemColumnKind.NUMBER, "1"),
+            ),
+            item_total=0,
+            viewport_first=0,
+            viewport_count=0,
+            items=(),
+        ),
+        state=ControlState.VISIBLE | ControlState.ENABLED,
+    )
+    semantic_agenda = replace(
+        initial,
+        lines=tuple(blank_lines),
+        semantic_item_view_claims=initial.semantic_item_view_claims + (agenda_claim,),
+    )
+    assert acceptance_runner._daybook_dates(semantic_agenda) == (
+        TEST_DAYBOOK_INITIAL_DATE,
+    )
+    assert acceptance_runner._require_daybook_date(semantic_agenda) == (
+        TEST_DAYBOOK_INITIAL_DATE
+    )
 
 
 def test_final_cell_markers_require_the_acknowledged_daybook_date() -> None:
