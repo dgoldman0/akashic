@@ -5921,9 +5921,9 @@ def reconstruct_retained_screen(
             f"retained screen contains unsupported draw {type(draw).__name__}"
         )
 
-    if not glyph_cells:
+    if not (glyph_cells or opaque_semantic_cells or instrument_cells):
         raise PhysicalDesktopAcceptanceError(
-            "retained screen contains no substantive glyph cells"
+            "retained screen contains no substantive glyph or semantic cells"
         )
     if require_menu_bar and (menu_bar_count == 0 or not semantic_lines):
         raise PhysicalDesktopAcceptanceError(
