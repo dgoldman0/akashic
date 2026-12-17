@@ -1087,7 +1087,7 @@ VARIABLE _URL-GUTTER
     DUP _UTUI-SC-WOWNER@ _UTUI-WOWNER-UIDL <> IF DROP 0 EXIT THEN
     DUP _UTUI-SC-WPTR@ IF DROP 0 EXIT THEN
     DUP _UTUI-SC-TALIGN@ IF DROP 0 EXIT THEN
-    DUP _UTUI-SC-H@ 1 <> IF DROP 0 EXIT THEN
+    DUP _UTUI-SC-H@ DUP 1 < SWAP 8 > OR IF DROP 0 EXIT THEN
     _UTUI-SC-W@ 0> ;
 
 : _UTUI-STATUS-LABEL?  ( elem -- flag )
@@ -1195,8 +1195,8 @@ VARIABLE _UTUI-MENU-SAVED-FOC  \ focus before menu opened
 
 : _UTUI-RENDER-MBAR  ( elem -- )
     _UTUI-STASH-SC 0= IF DROP EXIT THEN
-    \ Fill bar background (1 row)
-    32 _UR-ROW @ _UR-COL @ 1 _UR-W @ DRW-FILL-RECT
+    \ Fill bar background
+    32 _UR-ROW @ _UR-COL @ _UR-H @ 1 MAX _UR-W @ DRW-FILL-RECT
     \ Draw each menu child's label.
     \ Highlight when the menu (or any item inside it) holds focus.
     _UR-COL @ 1+ _UR-TMP !            \ column cursor
@@ -1325,13 +1325,13 @@ VARIABLE _UST-FIRST
     _UTUI-STASH-SC 0= IF DROP EXIT THEN
     DROP
     \ Just fill the status bar background — child labels render themselves.
-    32 _UR-ROW @ _UR-COL @ 1 _UR-W @ DRW-FILL-RECT ;
+    32 _UR-ROW @ _UR-COL @ _UR-H @ 1 MAX _UR-W @ DRW-FILL-RECT ;
 
 \ --- Toolbar ---
 : _UTUI-RENDER-TOOLBAR  ( elem -- )
     _UTUI-STASH-SC 0= IF DROP EXIT THEN
     DROP
-    32 _UR-ROW @ _UR-COL @ 1 _UR-W @ DRW-FILL-RECT ;
+    32 _UR-ROW @ _UR-COL @ _UR-H @ 1 MAX _UR-W @ DRW-FILL-RECT ;
 
 \ --- Split: draw vertical divider at ratio= position ---
 : _UTUI-RENDER-SPLIT  ( elem -- )
@@ -1385,9 +1385,9 @@ VARIABLE _UT-TAB-COL
         1 _UR-TMP +!
         UIDL-NEXT-SIB
     REPEAT DROP
-    \ Underline on row 1 if h >= 2
-    _UR-H @ 2 >= IF
-        9472 _UR-ROW @ 1+ _UR-COL @ _UR-W @ DRW-HLINE
+    \ Underline below label band if height allows
+    _UR-H @ SCR-MIN-CONTROL-ROWS > IF
+        9472 _UR-ROW @ SCR-MIN-CONTROL-ROWS + _UR-COL @ _UR-W @ DRW-HLINE
     THEN ;
 
 \ --- Progress bar ---
@@ -1984,6 +1984,18 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
         _UTUI-UNPACK-TRBL  _ULM-L !  _ULM-B !  _ULM-R !  _ULM-T !
     THEN ;
 
+: _UL-LEAF-HEIGHT  ( elem -- rows )
+    UIDL-TYPE
+    DUP UIDL-T-MENUBAR =
+    OVER UIDL-T-STATUS = OR
+    OVER UIDL-T-TOOLBAR = OR
+    OVER UIDL-T-INPUT = OR
+    SWAP UIDL-T-TOGGLE = OR IF
+        SCR-MIN-CONTROL-ROWS
+    ELSE
+        1
+    THEN ;
+
 \ --- Stack layout (vertical) ---
 \  Two-pass: first count leaf rows, then give containers the remainder.
 : _UTUI-LAYOUT-STACK  ( elem -- )
@@ -2001,7 +2013,7 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
     BEGIN DUP 0<> WHILE
         DUP UIDL-EVAL-WHEN IF
             DUP _UL-SKIP-LAYOUT? 0= IF
-                DUP _UL-IS-LEAF? IF SWAP 1+ SWAP THEN
+                DUP _UL-IS-LEAF? IF DUP _UL-LEAF-HEIGHT ROT + SWAP THEN
             THEN
         THEN
         UIDL-NEXT-SIB
@@ -2032,10 +2044,10 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
                 _UL-W @ _ULM-L @ - _ULM-R @ -
                 DUP 0< IF DROP 0 THEN
                 OVER _UTUI-SC-W!
-                \ Height: 1 for leaf, remaining (minus remaining leaf rows) for containers
+                \ Height: leaf height (honoring SCR-MIN-CONTROL-ROWS) for leaf,
+                \ remaining (minus remaining leaf rows) for containers
                 OVER _UL-IS-LEAF? IF
-                    -1 _UL-LEAF-ROWS +!
-                    1
+                    OVER _UL-LEAF-HEIGHT DUP NEGATE _UL-LEAF-ROWS +!
                 ELSE
                     _UL-H @ _UL-LEAF-ROWS @ -
                     _UL-POS @ _UL-ROW @ - -
@@ -2114,6 +2126,7 @@ VARIABLE _UL-W1   \ current child width
     _UL-ELEM @ _UTUI-SIDECAR _UL-SC !
     _UL-SC @ _UTUI-SC-ROW@ _UL-ROW !
     _UL-SC @ _UTUI-SC-COL@ _UL-COL !
+    _UL-SC @ _UTUI-SC-H@ 1 MAX _UL-H !
     _UL-COL @ 1+ _UL-POS !            \ column cursor (matches renderer)
     _UL-ELEM @ UIDL-FIRST-CHILD       ( child | 0 )
     BEGIN DUP 0<> WHILE
@@ -2125,7 +2138,7 @@ VARIABLE _UL-W1   \ current child width
             _UL-ROW @ OVER _UTUI-SC-ROW!
             _UL-POS @ OVER _UTUI-SC-COL!
             _UL-CW @ 2 + OVER _UTUI-SC-W!
-            1 OVER _UTUI-SC-H!
+            _UL-H @ OVER _UTUI-SC-H!
             _UL-CW @ 2 + _UL-POS +!
             DROP                       ( child )
         ELSE                           ( child csc 0 0 )
@@ -2152,7 +2165,8 @@ VARIABLE _UL-W1   \ current child width
     DUP _UTUI-SIDECAR _UTUI-SC-W@   _UTUI-MENU-SAVE-W !
     DUP _UTUI-SIDECAR _UTUI-SC-ZIDX@ _UTUI-MENU-SAVE-Z !
     DUP _UTUI-MENU-MEASURE
-    DUP _UTUI-SIDECAR _UTUI-SC-ROW@ 1+ OVER _UTUI-SIDECAR _UTUI-SC-ROW!
+    DUP _UTUI-SIDECAR _UTUI-SC-ROW@ _UTUI-MENU-SAVE-H @ 1 MAX +
+        OVER _UTUI-SIDECAR _UTUI-SC-ROW!
     _UMD-ICNT @ 2 + OVER _UTUI-SIDECAR _UTUI-SC-H!
     _UMD-MAXW @ 4 + OVER _UTUI-SIDECAR _UTUI-SC-W!
     200 OVER _UTUI-SIDECAR TSC-SET-ZIDX!
@@ -2226,11 +2240,11 @@ VARIABLE _UL-W1   \ current child width
             _UTUI-SCF-HAS _UTUI-SCF-VIS OR
                 OVER _UTUI-SC-LAYOUT-FLAGS!
             2 PICK _UL-POS @ = IF
-                \ Active tab: content area below header (row+2, col, w, h-2)
-                _UL-ROW @ 2 + OVER _UTUI-SC-ROW!
-                _UL-COL @     OVER _UTUI-SC-COL!
-                _UL-W @       OVER _UTUI-SC-W!
-                _UL-H @ 2 - DUP 0< IF DROP 0 THEN OVER _UTUI-SC-H!
+                \ Active tab: content area below header (row+m+1, col, w, h-m-1)
+                _UL-ROW @ SCR-MIN-CONTROL-ROWS 1+ + OVER _UTUI-SC-ROW!
+                _UL-COL @                           OVER _UTUI-SC-COL!
+                _UL-W @                             OVER _UTUI-SC-W!
+                _UL-H @ SCR-MIN-CONTROL-ROWS 1+ - DUP 0< IF DROP 0 THEN OVER _UTUI-SC-H!
             ELSE
                 \ Inactive: zero dimensions (effectively hidden)
                 0 OVER _UTUI-SC-ROW!
@@ -7612,7 +7626,7 @@ VARIABLE _UTUI-VC-T-SHORTCUT-U
     DUP USCOL-S-OK <> IF 0 SWAP EXIT THEN DROP
 
     _UTUI-VC-ROOT @ 0 0
-    _UTUI-VC-SC @ _UTUI-SC-H@ 2 MIN
+    _UTUI-VC-SC @ _UTUI-SC-H@ SCR-MIN-CONTROL-ROWS 1+ MIN
     _UTUI-VC-SC @ _UTUI-SC-W@
     USCOL-STATE-VISIBLE USCOL-STATE-ENABLED OR
     _UTUI-VC-BUILDER @ USCOL-TABSET-BEGIN
@@ -8435,12 +8449,12 @@ _UTUI-IF-BUILDER-S 7 + -8 AND CONSTANT _UTUI-IF-BUILDER
         ?DUP IF 0 SWAP EXIT THEN
     _UTUI-IF-W @ INP-INSTANCE@ UFLD-K-TEXT
     _UTUI-IF-W @ WDG-REVISION
-    _UTUI-IF-W @ WDG-REGION RGN-W 1
+    _UTUI-IF-W @ WDG-REGION RGN-W _UTUI-IF-W @ WDG-REGION RGN-H
     _UTUI-IF-W @ _UTUI-IF-STATE
     _UTUI-IF-MASK @ IF UFLD-F-MASKED ELSE 0 THEN
     _UTUI-IF-BUILDER UFLD-BEGIN ?DUP IF 0 SWAP EXIT THEN
     0 0 0 0
-    0 0 1 _UTUI-IF-W @ WDG-REGION RGN-W
+    0 0 _UTUI-IF-W @ WDG-REGION RGN-H _UTUI-IF-W @ WDG-REGION RGN-W
     _UTUI-IF-BUILDER UFLD-SLOTS ?DUP IF 0 SWAP EXIT THEN
     0 0 _UTUI-IF-BUILDER UFLD-LABEL ?DUP IF 0 SWAP EXIT THEN
     _UTUI-IF-MASK @ IF
@@ -8455,7 +8469,7 @@ _UTUI-IF-BUILDER-S 7 + -8 AND CONSTANT _UTUI-IF-BUILDER
 
 : _UTUI-INPUT-FIELD-CAPTURE  ( destination capacity widget -- bytes status )
     DUP INP-GENUINE? 0= IF 2DROP DROP 0 UFLD-S-INVALID EXIT THEN
-    DUP WDG-REGION DUP RGN-H 1 <> SWAP RGN-W 0> 0= OR IF
+    DUP WDG-REGION DUP RGN-H DUP 1 < SWAP 8 > OR SWAP RGN-W 0> 0= OR IF
         2DROP DROP 0 UFLD-S-UNSUPPORTED EXIT
     THEN
     _UTUI-IF-W ! _UTUI-IF-CAP ! _UTUI-IF-DST !

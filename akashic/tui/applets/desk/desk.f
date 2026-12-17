@@ -259,6 +259,7 @@ VARIABLE _DBQ-FLAGS
 _DESK-CURRENT-STATE CMP-CELL: _DESK-BG-DIRTY
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAST-W
 _DESK-CURRENT-STATE CMP-CELL: _DESK-LAST-H
+_DESK-CURRENT-STATE CMP-CELL: _DESK-LAST-LGEN
 
 \ =====================================================================
 \  §2b — Theme
@@ -976,43 +977,61 @@ VARIABLE _DL-LW    VARIABLE _DL-LH
         _DESK-CDIV _DL-COLS !
     THEN ;
 
-\ Compute tile sizes from current grid and screen.  More tiles than the
-\ screen has cells for get no cells, never a negative size.
+\ Taskbar height and top row from negotiated layout metrics.
+: _DESK-TB-H  ( -- h )
+    SCR-MIN-CONTROL-ROWS SCR-H 1- MIN 1 MAX ;
+
+: _DESK-TB-ROW  ( -- row )
+    SCR-H _DESK-TB-H - ;
+
+\ Compute tile sizes from current grid, screen, and negotiated layout metrics.
+\ More tiles than the screen has cells for get no cells, never a negative size.
 : _DESK-TILE-SIZES  ( -- )
     SCR-W _DL-W !
-    SCR-H 1- _DL-H !
-    _DL-W @  _DL-COLS @ 1- -  _DL-COLS @  /  0 MAX _DL-TW !
-    _DL-H @  _DL-ROWS @ 1- -  _DL-ROWS @  /  0 MAX _DL-TH !
-    _DL-W @  _DL-COLS @ 1- -  _DL-TW @ _DL-COLS @ 1- * -  0 MAX _DL-LW !
-    _DL-H @  _DL-ROWS @ 1- -  _DL-TH @ _DL-ROWS @ 1- * -  0 MAX _DL-LH ! ;
+    _DESK-TB-ROW _DL-H !
+    _DL-W @  _DL-COLS @ 1- SCR-PANE-GAP-COLS * -  _DL-COLS @  /  0 MAX _DL-TW !
+    _DL-H @  _DL-ROWS @ 1- SCR-PANE-GAP-ROWS * -  _DL-ROWS @  /  0 MAX _DL-TH !
+    _DL-W @  _DL-COLS @ 1- SCR-PANE-GAP-COLS * -  _DL-TW @ _DL-COLS @ 1- * -  0 MAX _DL-LW !
+    _DL-H @  _DL-ROWS @ 1- SCR-PANE-GAP-ROWS * -  _DL-TH @ _DL-ROWS @ 1- * -  0 MAX _DL-LH ! ;
 
 \ Assign the IDX-th tile's region to visible slot SA.
 VARIABLE _DA-R   VARIABLE _DA-C
 VARIABLE _DA-TW  VARIABLE _DA-TH
 VARIABLE _DA-SA
 
-: _DESK-ASSIGN-TILE  ( sa idx -- )
-    SWAP _DA-SA !
+: _DESK-TILE-RECT  ( idx -- r c h w )
     DUP _DL-COLS @ /                  ( idx grow )
     SWAP _DL-COLS @ MOD               ( grow gcol )
-    \ pixel-col = gcol * (tile-w + 1)
-    DUP _DL-TW @ 1+ * _DA-C !
-    \ width: last col? use last-w, else tile-w
+    DUP _DL-TW @ SCR-PANE-GAP-COLS + * _DA-C !
     DUP _DL-COLS @ 1- = IF
         _DL-LW @
     ELSE
         _DL-TW @
     THEN _DA-TW !
     DROP                              ( grow )
-    \ pixel-row = grow * (tile-h + 1)
-    DUP _DL-TH @ 1+ * _DA-R !
-    \ height: last row? use last-h, else tile-h
+    DUP _DL-TH @ SCR-PANE-GAP-ROWS + * _DA-R !
     _DL-ROWS @ 1- = IF
         _DL-LH @
     ELSE
         _DL-TH @
     THEN _DA-TH !
-    _DA-R @ _DA-C @ _DA-TH @ _DA-TW @
+    _DA-R @ _DA-C @ _DA-TH @ _DA-TW @ ;
+
+: _DESK-INSET-RECT  ( r c h w -- ir ic ih iw )
+    _DA-TW ! _DA-TH ! _DA-C ! _DA-R !
+    _DA-TW @ SCR-PANE-INSET-L SCR-PANE-INSET-R + > IF
+        SCR-PANE-INSET-L _DA-C +!
+        SCR-PANE-INSET-L SCR-PANE-INSET-R + NEGATE _DA-TW +!
+    THEN
+    _DA-TH @ SCR-PANE-INSET-T SCR-PANE-INSET-B + > IF
+        SCR-PANE-INSET-T _DA-R +!
+        SCR-PANE-INSET-T SCR-PANE-INSET-B + NEGATE _DA-TH +!
+    THEN
+    _DA-R @ _DA-C @ _DA-TH @ _DA-TW @ ;
+
+: _DESK-ASSIGN-TILE  ( sa idx -- )
+    SWAP _DA-SA !
+    _DESK-TILE-RECT _DESK-INSET-RECT
     _DA-SA @ _SL-RGN @ ?DUP IF
         RGN-BOUNDS!
     ELSE
@@ -1074,7 +1093,7 @@ VARIABLE _DLB-H
     _DESK-FULLFRAME-ACTIVE? 0= IF EXIT THEN
     _DESK-FOCUS-SA @
     _SL-RGN @ DUP 0= IF DROP EXIT THEN _DFF-RGN !
-    0 0 _DL-H @ _DL-W @ _DFF-RGN @ RGN-BOUNDS! ;
+    0 0 _DL-H @ _DL-W @ _DESK-INSET-RECT _DFF-RGN @ RGN-BOUNDS! ;
 
 \ Publish a slot's updated region to its UIDL, hiding ordinary tiles that
 \ full-frame currently covers so their retained controls stay off screen.
@@ -1262,9 +1281,11 @@ VARIABLE _DRL-INDEX
 
 : _DESK-SYNC-GEOMETRY  ( -- )
     SCR-W _DESK-LAST-W @ <>
-    SCR-H _DESK-LAST-H @ <> OR 0= IF EXIT THEN
+    SCR-H _DESK-LAST-H @ <> OR
+    SCR-LAYOUT-GEN@ _DESK-LAST-LGEN @ <> OR 0= IF EXIT THEN
     SCR-W _DESK-LAST-W !
     SCR-H _DESK-LAST-H !
+    SCR-LAYOUT-GEN@ _DESK-LAST-LGEN !
     DESK-RELAYOUT ;
 
 \ =====================================================================
@@ -3677,7 +3698,7 @@ VARIABLE _DSS-FIRST
         ABORT" desk: sandbox capability initialization failed"
     THEN
 
-    SCR-H 1- 0 1 SCR-W RGN-NEW DUP _DESK-PROMPT-RGN !
+    _DESK-TB-ROW 0 _DESK-TB-H SCR-W RGN-NEW DUP _DESK-PROMPT-RGN !
     \ Its text grows to what is typed or pasted into it.
     0 0 PRM-NEW DUP _DESK-PROMPT ! DUP PRM-GROWS!
     ['] _DESK-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
@@ -3921,6 +3942,17 @@ VARIABLE _DSM-LIMIT
     _DSM-SA @ _SL-STATE @ _ST-MINIMIZED = IF SHM-F-MINIMIZED OR THEN
     _DSM-E @ SHME.FLAGS ! ;
 
+: _DSM-RECT-MATCH?  ( r c h w -- flag )
+    _DSM-E @ SHME.CONTENT-W @ = >R
+    _DSM-E @ SHME.CONTENT-H @ = >R
+    _DSM-E @ SHME.CONTENT-COL @ = >R
+    _DSM-E @ SHME.CONTENT-ROW @ =
+    R> AND R> AND R> AND ;
+
+: _DSM-PANE-OUTER!  ( r c h w -- )
+    _DSM-E @ SHME.WIDTH !  _DSM-E @ SHME.HEIGHT !
+    _DSM-E @ SHME.COL !    _DSM-E @ SHME.ROW ! ;
+
 : _DSM-PANE ( slot -- )
     _DSM-SA ! _DSM-APPEND 0= IF EXIT THEN
     SHM-K-PANE _DSM-E @ SHME.KIND !
@@ -3934,12 +3966,27 @@ VARIABLE _DSM-LIMIT
     DUP RGN-COL DUP _DSM-E @ SHME.COL ! _DSM-E @ SHME.CONTENT-COL !
     DUP RGN-H DUP _DSM-E @ SHME.HEIGHT ! _DSM-E @ SHME.CONTENT-H !
     RGN-W DUP _DSM-E @ SHME.WIDTH ! _DSM-E @ SHME.CONTENT-W !
-    _DSM-SA @ AHS-OVERLAY? 0= _DESK-FULLFRAME-ACTIVE? 0= AND IF
-        _DSM-E @ SHME.COL @ _DSM-E @ SHME.WIDTH @ + SCR-W < IF
-            1 _DSM-E @ SHME.WIDTH +!
-        THEN
-        _DSM-E @ SHME.ROW @ _DSM-E @ SHME.HEIGHT @ + SCR-H 1- < IF
-            1 _DSM-E @ SHME.HEIGHT +!
+    _DSM-SA @ AHS-OVERLAY? 0= IF
+        _DESK-FULLFRAME-ACTIVE? IF
+            0 0 _DL-H @ _DL-W @ _DESK-INSET-RECT _DSM-RECT-MATCH? IF
+                0 0 _DL-H @ _DL-W @ _DSM-PANE-OUTER!
+            THEN
+        ELSE
+            _DSM-ROW @ _DESK-TILE-RECT
+            2OVER 2OVER _DESK-INSET-RECT _DSM-RECT-MATCH? IF
+                _DSM-PANE-OUTER!
+            ELSE
+                2DROP 2DROP
+            THEN
+            1 _DSM-ROW +!
+            SCR-PANE-GAP-COLS 1 =
+            _DSM-E @ SHME.COL @ _DSM-E @ SHME.WIDTH @ + SCR-W < AND IF
+                1 _DSM-E @ SHME.WIDTH +!
+            THEN
+            SCR-PANE-GAP-ROWS 1 =
+            _DSM-E @ SHME.ROW @ _DSM-E @ SHME.HEIGHT @ + _DESK-TB-ROW < AND IF
+                1 _DSM-E @ SHME.HEIGHT +!
+            THEN
         THEN
     THEN
     _DSM-SLOT-TITLE _DSM-TITLE! 0= IF _DSM-CANCEL THEN ;
@@ -3953,9 +4000,9 @@ VARIABLE _DSM-LIMIT
     _DSM-WIDTH @ _DSM-LIMIT @ _DSM-COL @ - > IF _DSM-LIMIT @ _DSM-COL ! EXIT THEN
     _DSM-APPEND 0= IF EXIT THEN
     SHM-K-TASK _DSM-E @ SHME.KIND ! _DSM-SLOT-IDENTITY
-    SCR-H 1- _DSM-E @ SHME.ROW !
+    _DESK-TB-ROW _DSM-E @ SHME.ROW !
     _DSM-COL @ _DSM-E @ SHME.COL !
-    1 _DSM-E @ SHME.HEIGHT ! _DSM-WIDTH @ _DSM-E @ SHME.WIDTH !
+    _DESK-TB-H _DSM-E @ SHME.HEIGHT ! _DSM-WIDTH @ _DSM-E @ SHME.WIDTH !
     _DSM-A @ _DSM-U @ _DSM-LABEL! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-SLOT-TITLE _DSM-TITLE! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-WIDTH @ 1+ _DSM-COL +! ;
@@ -3995,8 +4042,8 @@ VARIABLE _DSM-LIMIT
     _DSM-M @ SHM.OWNER-ID @ _DSM-E @ SHME.OWNER-ID !
     _DSM-M @ SHM.OWNER-GEN @ _DSM-E @ SHME.OWNER-GEN !
     _DESK-CATALOG @ ACAT.GENERATION @ _DSM-E @ SHME.IDENTITY !
-    SCR-H 1- _DSM-E @ SHME.ROW ! _DSM-COL @ _DSM-E @ SHME.COL !
-    1 _DSM-E @ SHME.HEIGHT ! _DSM-WIDTH @ _DSM-E @ SHME.WIDTH !
+    _DESK-TB-ROW _DSM-E @ SHME.ROW ! _DSM-COL @ _DSM-E @ SHME.COL !
+    _DESK-TB-H _DSM-E @ SHME.HEIGHT ! _DSM-WIDTH @ _DSM-E @ SHME.WIDTH !
     _DESK-TB-A @ _DESK-TB-POS @ _DSM-LABEL! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-ENTRY @ ACE-TITLE$ _DSM-TITLE! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-ENTRY @ ACE-ID$ _DSM-ACTION! 0= IF _DSM-CANCEL EXIT THEN
@@ -4012,7 +4059,7 @@ VARIABLE _DSM-LIMIT
 : _DESK-SHELL-PROMPT ( -- )
     _DESK-PROMPT @ ?DUP 0= IF EXIT THEN
     DUP PRM-ACTIVE? 0= IF DROP EXIT THEN
-    SCR-H 1- 0 1 SCR-W 4 PICK PRM-SET-BOUNDS >R
+    _DESK-TB-ROW 0 _DESK-TB-H SCR-W 4 PICK PRM-SET-BOUNDS >R
     _DSM-M @ SHM-PROMPT-ROOM 0= IF 2DROP R> DROP FALSE _DSM-OK ! EXIT THEN
     R> PRM-FIELD-CAPTURE
     DUP UFLD-S-CAPACITY = IF 2DROP FALSE _DSM-OK ! EXIT THEN
@@ -4041,13 +4088,13 @@ VARIABLE _DSM-LIMIT
     _DSF-VISIBLE? 0= IF EXIT THEN
     _DSM-M @ SHM.FLAGS @ SHM-F-TASKBAR-HIDDEN AND IF EXIT THEN
     _DSF-COL @ _DSM-M @ SHM.END-COL @ <= IF EXIT THEN
-    SCR-H 1- _DSF-COL @ 1 _DSF-W @ _DSM-M @ SHM-APART-FROM-PANES? 0= IF EXIT THEN
+    _DESK-TB-ROW _DSF-COL @ _DESK-TB-H _DSF-W @ _DSM-M @ SHM-APART-FROM-PANES? 0= IF EXIT THEN
     _DSM-M @ SHM-STATUS-ROOM 0= IF 2DROP FALSE _DSM-OK ! EXIT THEN
     >R >R 1 _DSF-W @ _DSF-LABEL-W @ _DSF-SEVERITY @ _DSF-FLAGS @
     _DSF-LA @ _DSF-LU @ _DSF-VA @ _DSF-VU @ R> R> USF-INIT
     DUP USF-S-CAPACITY = IF 2DROP FALSE _DSM-OK ! EXIT THEN
     USF-S-OK <> IF DROP EXIT THEN
-    >R SCR-H 1- _DSF-COL @ R> _DSM-M @ SHM-STATUS-TAKE
+    >R _DESK-TB-ROW _DSF-COL @ R> _DSM-M @ SHM-STATUS-TAKE
         0= IF FALSE _DSM-OK ! THEN ;
 
 : _DESK-SHELL-BUILD ( -- )
@@ -4057,6 +4104,7 @@ VARIABLE _DSM-LIMIT
     _DESK-HOST AHOST.CONTEXT @ DUP CINST.ID @ _DSM-M @ SHM.OWNER-ID !
     CINST.GENERATION @ _DSM-M @ SHM.OWNER-GEN !
     1 _DESK-SHELL-EPOCH +! _DESK-SHELL-EPOCH @ _DSM-M @ SHM.EPOCH !
+    0 _DSM-ROW !
     _DESK-HEAD @ BEGIN ?DUP WHILE
         DUP _DESK-FULLFRAME-ACTIVE? _DESK-HOST AHOST-PRESENTED? IF
             DUP _DSM-PANE
@@ -4156,14 +4204,20 @@ VARIABLE _DSG-N
     _DSM-M @ SHM.COUNT @ 0 ?DO
         I _DSM-M @ SHM-ENTRY _DSM-E !
         _DSM-E @ SHME.KIND @ SHM-K-PANE = IF
-            _DSM-E @ SHME.WIDTH @ _DSM-E @ SHME.CONTENT-W @ > IF
-                9474 _DSM-E @ SHME.ROW @
-                _DSM-E @ SHME.COL @ _DSM-E @ SHME.CONTENT-W @ +
-                _DSM-E @ SHME.HEIGHT @ DRW-VLINE
+            SCR-PANE-GAP-COLS 1 = SCR-PANE-INSET-R 0= AND IF
+                _DSM-E @ SHME.COL @ _DSM-E @ SHME.WIDTH @ +
+                _DSM-E @ SHME.CONTENT-COL @ _DSM-E @ SHME.CONTENT-W @ + > IF
+                    9474 _DSM-E @ SHME.ROW @
+                    _DSM-E @ SHME.COL @ _DSM-E @ SHME.WIDTH @ + 1-
+                    _DSM-E @ SHME.HEIGHT @ DRW-VLINE
+                THEN
             THEN
-            _DSM-E @ SHME.HEIGHT @ _DSM-E @ SHME.CONTENT-H @ > IF
-                9472 _DSM-E @ SHME.ROW @ _DSM-E @ SHME.CONTENT-H @ +
-                _DSM-E @ SHME.COL @ _DSM-E @ SHME.WIDTH @ DRW-HLINE
+            SCR-PANE-GAP-ROWS 1 = SCR-PANE-INSET-B 0= AND IF
+                _DSM-E @ SHME.ROW @ _DSM-E @ SHME.HEIGHT @ +
+                _DSM-E @ SHME.CONTENT-ROW @ _DSM-E @ SHME.CONTENT-H @ + > IF
+                    9472 _DSM-E @ SHME.ROW @ _DSM-E @ SHME.HEIGHT @ + 1-
+                    _DSM-E @ SHME.COL @ _DSM-E @ SHME.WIDTH @ DRW-HLINE
+                THEN
             THEN
         THEN
     LOOP DRW-STYLE-RESTORE ;
@@ -4183,8 +4237,8 @@ VARIABLE _DSG-N
 : _DESK-PAINT-TASKBAR ( -- )
     DRW-STYLE-SAVE
     _DTH-TBAR-FG @ _DTH-TBAR-BG @ _DTH-TBAR-ATTR @ DRW-STYLE!
-    SCR-H 1- _DTB-ROW !
-    32 _DTB-ROW @ 0 1 SCR-W DRW-FILL-RECT
+    _DESK-TB-ROW _DTB-ROW !
+    32 _DTB-ROW @ 0 _DESK-TB-H SCR-W DRW-FILL-RECT
     \ With no memory left for the model, the taskbar row stays blank.
     _DSM-OK @ 0= IF DRW-STYLE-RESTORE EXIT THEN
     _DSM-M @ SHM.FLAGS @ SHM-F-TASKBAR-HIDDEN AND 0= IF
@@ -4198,7 +4252,7 @@ VARIABLE _DSG-N
         LOOP
         _DSM-M @ SHM.DIVIDER-COL @ DUP 0>= IF
             _DTH-DIV-FG @ _DTH-DIV-BG @ 0 DRW-STYLE!
-            124 _DTB-ROW @ ROT DRW-CHAR
+            124 _DTB-ROW @ ROT _DESK-TB-H DRW-VLINE
         ELSE DROP THEN
         _DSM-M @ SHM.END-COL @ _DTB-COL ! _DESK-PAINT-STATUS
     THEN DRW-STYLE-RESTORE ;
@@ -4276,6 +4330,7 @@ VARIABLE _DSG-N
     -1 _DESK-BG-DIRTY !
     SCR-W _DESK-LAST-W !
     SCR-H _DESK-LAST-H !
+    SCR-LAYOUT-GEN@ _DESK-LAST-LGEN !
     0 ASHELL-CTX-SWITCH
     _DESK-THEME-DEFAULTS
     \ Load config if a buffer was supplied before DESK-RUN
@@ -5182,7 +5237,7 @@ VARIABLE _DPC-PAINT-ALL
         0 _DESK-BG-DIRTY !
         DRW-STYLE-SAVE
         0 _DTH-DESK-BG @ 0 DRW-STYLE!
-        32 0 0 SCR-H 1- SCR-W DRW-FILL-RECT
+        32 0 0 _DESK-TB-ROW SCR-W DRW-FILL-RECT
         DRW-STYLE-RESTORE
     THEN
     \ Dividers lie between tiles and under the launcher overlay, which the
@@ -5195,7 +5250,7 @@ VARIABLE _DPC-PAINT-ALL
     _DESK-PAINT-TASKBAR
     _DESK-PROMPT @ ?DUP IF
         DUP PRM-ACTIVE? IF
-            SCR-H 1- 0 1 SCR-W 4 PICK PRM-SET-BOUNDS
+            _DESK-TB-ROW 0 _DESK-TB-H SCR-W 4 PICK PRM-SET-BOUNDS
             WDG-DRAW
         ELSE DROP THEN
     THEN

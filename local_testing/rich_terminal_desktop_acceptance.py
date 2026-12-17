@@ -553,7 +553,7 @@ _FALLBACK_FIELDS = {
 _GUEST_FAILURE_RECORDS = {
     "pt_session": (
         "_A1D-FAILURE-SESSION-A",
-        133,
+        139,
         {
             "state": 15,
             "deadline": 16,

@@ -248,6 +248,11 @@ VARIABLE _SCR-OR-WIDTH
 VARIABLE _SCR-OR-ROW-COUNT
 VARIABLE _SCR-OR-COL-COUNT
 
+\ Negotiated renderer-neutral layout metrics (cell units, default compact).
+CREATE _SCR-LAYOUT 64 ALLOT
+VARIABLE _SCR-LAYOUT-GEN
+VARIABLE _SCR-LM-CHG
+
 \ =====================================================================
 \ 4. Internal helpers
 \ =====================================================================
@@ -530,6 +535,47 @@ VARIABLE _SCR-SIZE-H
 
 : SCR-W   ( -- w )    _SCR-CUR @ _SCR-O-W + @ ;
 : SCR-H   ( -- h )    _SCR-CUR @ _SCR-O-H + @ ;
+
+: _SCR-LM-SET  ( val min max offset -- )
+    >R >R MAX R> MIN
+    _SCR-LAYOUT R> +
+    2DUP @ <> IF ! -1 _SCR-LM-CHG ! ELSE 2DROP THEN ;
+
+: SCR-MIN-CONTROL-ROWS ( -- n )   _SCR-LAYOUT @ ;
+: SCR-LIST-ROW-HEIGHT  ( -- n )   _SCR-LAYOUT 8 + @ ;
+: SCR-PANE-INSET-L     ( -- n )   _SCR-LAYOUT 16 + @ ;
+: SCR-PANE-INSET-T     ( -- n )   _SCR-LAYOUT 24 + @ ;
+: SCR-PANE-INSET-R     ( -- n )   _SCR-LAYOUT 32 + @ ;
+: SCR-PANE-INSET-B     ( -- n )   _SCR-LAYOUT 40 + @ ;
+: SCR-PANE-GAP-COLS    ( -- n )   _SCR-LAYOUT 48 + @ ;
+: SCR-PANE-GAP-ROWS    ( -- n )   _SCR-LAYOUT 56 + @ ;
+: SCR-LAYOUT-GEN@      ( -- gen ) _SCR-LAYOUT-GEN @ ;
+
+\ SCR-LAYOUT-METRICS! ( min-ctrl list-row inset-l inset-t inset-r inset-b
+\                       gap-c gap-r -- changed? )
+: SCR-LAYOUT-METRICS!
+    0 _SCR-LM-CHG !
+    0 16 56 _SCR-LM-SET
+    0 16 48 _SCR-LM-SET
+    0 16 40 _SCR-LM-SET
+    0 16 32 _SCR-LM-SET
+    0 16 24 _SCR-LM-SET
+    0 16 16 _SCR-LM-SET
+    1  8  8 _SCR-LM-SET
+    1  8  0 _SCR-LM-SET
+    _SCR-LM-CHG @ IF
+        _SCR-LAYOUT-GEN @ 1+ DUP 0= IF DROP 1 THEN _SCR-LAYOUT-GEN !
+        -1
+    ELSE 0 THEN ;
+
+: SCR-LAYOUT-RESET  ( -- )
+    1 1 0 0 0 0 1 1 SCR-LAYOUT-METRICS! DROP ;
+
+1 _SCR-LAYOUT !        1 _SCR-LAYOUT 8 + !
+0 _SCR-LAYOUT 16 + !   0 _SCR-LAYOUT 24 + !
+0 _SCR-LAYOUT 32 + !   0 _SCR-LAYOUT 40 + !
+1 _SCR-LAYOUT 48 + !   1 _SCR-LAYOUT 56 + !
+0 _SCR-LAYOUT-GEN !
 
 \ SCR-DRAW-COMPLETE ( -- )
 \   Publish one completed ordinary top-level draw.  Retained consumers use
@@ -2242,6 +2288,17 @@ GUARD _scr-guard
 ' SCR-USE             CONSTANT _scr-use-xt
 ' SCR-W               CONSTANT _scr-w-xt
 ' SCR-H               CONSTANT _scr-h-xt
+' SCR-MIN-CONTROL-ROWS CONSTANT _scr-min-control-rows-xt
+' SCR-LIST-ROW-HEIGHT  CONSTANT _scr-list-row-height-xt
+' SCR-PANE-INSET-L     CONSTANT _scr-pane-inset-l-xt
+' SCR-PANE-INSET-T     CONSTANT _scr-pane-inset-t-xt
+' SCR-PANE-INSET-R     CONSTANT _scr-pane-inset-r-xt
+' SCR-PANE-INSET-B     CONSTANT _scr-pane-inset-b-xt
+' SCR-PANE-GAP-COLS    CONSTANT _scr-pane-gap-cols-xt
+' SCR-PANE-GAP-ROWS    CONSTANT _scr-pane-gap-rows-xt
+' SCR-LAYOUT-GEN@      CONSTANT _scr-layout-gen-xt
+' SCR-LAYOUT-METRICS!  CONSTANT _scr-layout-metrics-set-xt
+' SCR-LAYOUT-RESET     CONSTANT _scr-layout-reset-xt
 ' SCR-DRAW-COMPLETE   CONSTANT _scr-draw-complete-xt
 ' SCR-DRAW-GENERATION@ CONSTANT _scr-draw-generation-get-xt
 ' _SCR-WITH-OCCLUSION CONSTANT _scr-with-occlusion-xt
@@ -2280,6 +2337,17 @@ GUARD _scr-guard
 : SCR-USE             _scr-use-xt    _scr-guard WITH-GUARD ;
 : SCR-W               _scr-w-xt      _scr-guard WITH-GUARD ;
 : SCR-H               _scr-h-xt      _scr-guard WITH-GUARD ;
+: SCR-MIN-CONTROL-ROWS _scr-min-control-rows-xt _scr-guard WITH-GUARD ;
+: SCR-LIST-ROW-HEIGHT  _scr-list-row-height-xt  _scr-guard WITH-GUARD ;
+: SCR-PANE-INSET-L     _scr-pane-inset-l-xt     _scr-guard WITH-GUARD ;
+: SCR-PANE-INSET-T     _scr-pane-inset-t-xt     _scr-guard WITH-GUARD ;
+: SCR-PANE-INSET-R     _scr-pane-inset-r-xt     _scr-guard WITH-GUARD ;
+: SCR-PANE-INSET-B     _scr-pane-inset-b-xt     _scr-guard WITH-GUARD ;
+: SCR-PANE-GAP-COLS    _scr-pane-gap-cols-xt    _scr-guard WITH-GUARD ;
+: SCR-PANE-GAP-ROWS    _scr-pane-gap-rows-xt    _scr-guard WITH-GUARD ;
+: SCR-LAYOUT-GEN@      _scr-layout-gen-xt       _scr-guard WITH-GUARD ;
+: SCR-LAYOUT-METRICS!  _scr-layout-metrics-set-xt _scr-guard WITH-GUARD ;
+: SCR-LAYOUT-RESET     _scr-layout-reset-xt     _scr-guard WITH-GUARD ;
 : SCR-DRAW-COMPLETE   _scr-draw-complete-xt _scr-guard WITH-GUARD ;
 : SCR-DRAW-GENERATION@
     _scr-draw-generation-get-xt _scr-guard WITH-GUARD ;

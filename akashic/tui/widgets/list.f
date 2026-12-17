@@ -421,11 +421,18 @@ VARIABLE _LST-FR-E
 VARIABLE _LST-RW-I
 VARIABLE _LST-RW-W
 
+\ _LST-ITEM-ROW-H ( widget -- rows )   Screen rows per non-card item row.
+\   Honors negotiated SCR-LIST-ROW-HEIGHT, clamped to the body height so
+\   1-row utility/chrome lists still show their row cleanly.
+: _LST-ITEM-ROW-H  ( widget -- rows )
+    _LST-BODY-H SCR-LIST-ROW-HEIGHT MIN 1 MAX ;
+
 \ _LST-ROWS ( index widget -- rows )   The screen rows row INDEX takes:
-\   one, and a card one for each field but a wrapping one, which takes one
-\   for each of its lines.
+\   SCR-LIST-ROW-HEIGHT (clamped to body height) for plain/table rows, and a
+\   card one for each field but a wrapping one, which takes one for each of
+\   its lines.
 : _LST-ROWS  ( index widget -- rows )
-    DUP _LST-CARDS? 0= IF 2DROP 1 EXIT THEN
+    DUP _LST-CARDS? 0= IF NIP _LST-ITEM-ROW-H EXIT THEN
     DUP _LST-WRAPS? 0= IF NIP _LST-NCOLS EXIT THEN
     _LST-RW-W ! _LST-RW-I !
     0 _LST-RW-W @ _LST-NCOLS 0 DO
@@ -435,7 +442,7 @@ VARIABLE _LST-RW-W
 \ _LST-UNIFORM ( widget -- rows|0 )   The screen rows every row takes, or 0
 \   when wrapping fields make them differ.
 : _LST-UNIFORM  ( widget -- rows|0 )
-    DUP _LST-CARDS? 0= IF DROP 1 EXIT THEN
+    DUP _LST-CARDS? 0= IF _LST-ITEM-ROW-H EXIT THEN
     DUP _LST-WRAPS? IF DROP 0 EXIT THEN
     _LST-NCOLS ;
 
@@ -564,7 +571,9 @@ VARIABLE _LST-SN-I
 \   screen rows in item mode, and in card mode the cards with a screen row
 \   in the body.
 : _LST-SHOWN-AT  ( index row widget -- n )
-    DUP _LST-CARDS? 0= IF NIP NIP _LST-BODY-H EXIT THEN
+    DUP _LST-CARDS? 0= IF
+        DUP _LST-ITEM-ROW-H 1 = IF NIP NIP _LST-BODY-H EXIT THEN
+    THEN
     DUP _LST-SN-W ! _LST-BODY-H 0> 0= IF 2DROP 0 EXIT THEN
     NEGATE SWAP DUP _LST-SN-I !                       ( used index )
     BEGIN
@@ -961,13 +970,15 @@ VARIABLE _LST-SL-FIRST
         DUP _LST-BODY-TOP _LST-DRW-TOP @ + _LST-DRW-ROW !
         _LST-DRW-IDX @ OVER _LST-FLAGS _LST-DRW-FLAGS !
         _LST-DRW-SECTIONED @ _LST-DRW-FLAGS @ LST-ROW-SECTION AND AND IF
-            _LST-DRAW-HEADING
+            _LST-DRW-TOP @ 0< 0= IF _LST-DRAW-HEADING THEN
         ELSE
             _LST-DRW-IDX @ OVER _LST-O-SEL + @ = IF
                 CELL-A-REVERSE DRW-ATTR!
                 DUP _LST-DRAW-SELECTION
             THEN
-            DUP _LST-CARDS? IF _LST-DRAW-CARD ELSE _LST-DRAW-ITEM THEN
+            DUP _LST-CARDS? IF _LST-DRAW-CARD ELSE
+                _LST-DRW-TOP @ 0< 0= IF _LST-DRAW-ITEM THEN
+            THEN
         THEN
         DRW-STYLE-RESTORE
         _LST-DRW-N @ _LST-DRW-TOP +!  1 _LST-DRW-IDX +!
