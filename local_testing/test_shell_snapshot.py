@@ -528,13 +528,14 @@ DUP UFLD-LABEL@ S" Ask:" STR-STR= _SS-A UFLD-TEXT@ S" hi" STR-STR= _SS-A
 _SS-M SHM-PROMPT-ROOM 0= _SS-A 2DROP
 16 _SS-M SHM-PROMPT-TAKE 0= _SS-A
 \ Only the hidden taskbar row holds it, its padding is zero, it is a TEXT
-\ field one row as wide as the screen, and it ends the model.
+\ field 1..8 rows high as wide as the screen, and it ends the model.
 0 _SS-F SHM.FLAGS _SS-BAD
 1 _SP-OFF @ 1- _SP-BAD-BYTE
 _SP-OFF @ 8 + _SS-F SHM.PROMPT-OFF _SS-BAD
 _SS-F SHM.PROMPT-U @ 8 - _SS-F SHM.PROMPT-U _SS-BAD
 31 _SS-F _SP-OFF @ + UFLD-WIDTH-OFFSET + _SS-BAD
-2 _SS-F _SP-OFF @ + UFLD-HEIGHT-OFFSET + _SS-BAD
+0 _SS-F _SP-OFF @ + UFLD-HEIGHT-OFFSET + _SS-BAD
+9 _SS-F _SP-OFF @ + UFLD-HEIGHT-OFFSET + _SS-BAD
 1 _SS-F _SP-OFF @ + UFLD-KIND-OFFSET + _SS-BAD
 _SS-VALID _SS-OK
 \ A model without a prompt keeps both fields zero.
@@ -643,3 +644,100 @@ _SP-BODY 11 17 _SF-TAKE _SS-M SHM-SEAL _SS-FREEZE _SS-VALID SHSN-S-INVALID = _SS
 _SS-DONE
 """
     _run(program, minimum=24)
+
+
+def test_shell_snapshot_live_capture_accepts_negotiated_pane_insets():
+    """Live SHSN host-observer capture admits ordinary panes whose outer-to-content
+    margins match negotiated SCR-PANE-INSET-* / SCR-PANE-GAP-* metrics, while still
+    refusing margins that exceed them or any non-zero margin on overlay panes."""
+    program = PRELUDE + r'''
+CREATE _SI-AS 4103 ALLOT CREATE _SI-BS 4103 ALLOT CREATE _SI-CS 167 ALLOT
+CREATE _SI-HS AHOST-SIZE 7 + ALLOT CREATE _SI-DS COMP-DESC 7 + ALLOT
+CREATE _SI-SLOT-BUF AHS-SIZE 7 + ALLOT
+: _SI-SLOT _SI-SLOT-BUF 7 + -8 AND ;
+: _SI-A _SI-AS 7 + -8 AND ; : _SI-B _SI-BS 7 + -8 AND ;
+: _SI-C _SI-CS 7 + -8 AND ; : _SI-H _SI-HS 7 + -8 AND ;
+: _SI-D _SI-DS 7 + -8 AND ;
+VARIABLE _SI-I VARIABLE _SI-CHILD VARIABLE _SI-RGN VARIABLE _SI-SCREEN
+: _SI-BEGIN ASHELL-DRAW-BEGIN _ASHELL-DRAW-OBSERVE _SS-OK ;
+: _SI-STAGE _SI-H AHOST-SHELL-DRAW-COMPLETE _SS-OK ;
+: _SI-END SCR-DRAW-COMPLETE ASHELL-DRAW-COMPLETE _ASHELL-DRAW-OBSERVE _SS-OK ;
+: _SI-GET SCR-DRAW-GENERATION@ _SI-C SHSN-SNAPSHOT-FOR@ ;
+: _SI-CAPTURE-OK _SI-BEGIN _SI-STAGE _SI-END _SI-GET _SS-OK 2DROP ;
+: _SI-CAPTURE-FAIL _SI-BEGIN _SI-STAGE _SI-END _SI-GET SHSN-S-UNAVAILABLE = _SS-A 2DROP ;
+: _SI-MODEL ( row col h w crow ccol ch cw overlay? -- )
+    >R >R >R >R >R >R >R >R >R
+    4096 2 _SS-M SHM-INIT _SS-A
+    _SI-I @ CINST.ID @ _SS-M SHM.OWNER-ID !
+    _SI-I @ CINST.GENERATION @ _SS-M SHM.OWNER-GEN !
+    1 _SS-M SHM.EPOCH ! 32 _SS-M SHM.WIDTH ! 12 _SS-M SHM.HEIGHT !
+    _SS-M SHM-APPEND _SS-E !
+    SHM-K-PANE _SS-E @ SHME.KIND !
+    11 _SS-E @ SHME.KEY !
+    _SI-CHILD @ CINST.ID @ _SS-E @ SHME.OWNER-ID !
+    _SI-CHILD @ CINST.GENERATION @ _SS-E @ SHME.OWNER-GEN !
+    R> _SS-E @ SHME.ROW !
+    R> _SS-E @ SHME.COL !
+    R> _SS-E @ SHME.HEIGHT !
+    R> _SS-E @ SHME.WIDTH !
+    R> _SS-E @ SHME.CONTENT-ROW !
+    R> _SS-E @ SHME.CONTENT-COL !
+    R> _SS-E @ SHME.CONTENT-H !
+    R> _SS-E @ SHME.CONTENT-W !
+    R> IF
+        SHM-F-SELECTED SHM-F-OVERLAY OR _SS-E @ SHME.FLAGS !
+        -11 _SS-E @ SHME.IDENTITY ! -11 _SS-E @ SHME.ACTION !
+    ELSE
+        SHM-F-SELECTED _SS-E @ SHME.FLAGS !
+        11 _SS-E @ SHME.IDENTITY ! 11 _SS-E @ SHME.ACTION !
+    THEN
+    S" Pad" _SS-M SHM-COPY$ _SS-A _SS-E @ SHME.TITLE-OFF ! 3 _SS-E @ SHME.TITLE-U !
+    _SS-M SHM-SEAL
+    _SS-M _SI-H AHOST-SHELL-MODEL! ;
+
+32 12 SCR-NEW DUP _SI-SCREEN ! SCR-USE
+_SI-D COMP-DESC-INIT 64 _SI-D COMP.STATE-SIZE !
+_SI-D CINST-NEW _SS-OK DUP _SI-I ! _ASHELL-INST !
+_SI-H AHOST-INIT _SI-I @ _SI-H AHOST-CONTEXT!
+_SI-D CINST-NEW _SS-OK _SI-CHILD !
+1 3 8 17 RGN-NEW _SI-RGN !
+_SI-SLOT AHS-SIZE 0 FILL _SI-CHILD @ _SI-SLOT AHS.INST !
+_SI-RGN @ _SI-SLOT AHS.RGN ! 11 _SI-SLOT AHS.ID !
+AHS-S-FOCUSED _SI-SLOT AHS.STATE ! _SI-SLOT _SI-H AHOST.HEAD !
+_SI-SLOT _SI-H AHOST.FOCUS !
+_SI-A 4096 _SI-B 4096 _SI-C SHSN-INIT _SS-OK
+_SI-C SHSN-INSTALL _SS-OK
+
+\ Console layout metrics: inset=(l=3,t=1,r=0,b=1), gap=(3,2).
+\ Outer=(0,0,10,20), Content=(1,3,8,17): top=1 left=3 bottom=1 right=0 -> accepted.
+2 2 3 1 0 1 3 2 SCR-LAYOUT-METRICS! DROP
+0 0 10 20 1 3 8 17 0 _SI-MODEL _SI-CAPTURE-OK
+
+\ Exceeding negotiated right margin (right=1 when inset_r=0 and gap_cols=3) -> refused.
+0 0 10 21 1 3 8 17 0 _SI-MODEL _SI-CAPTURE-FAIL
+
+\ Exceeding negotiated bottom margin (bottom=2 when inset_b=1 and gap_rows=2) -> refused.
+0 0 11 20 1 3 8 17 0 _SI-MODEL _SI-CAPTURE-FAIL
+
+\ Print layout metrics: inset=(0,1,0,0), gap=(1,1) -> bottom/right allow +1 divider cell.
+2 2 0 1 0 0 1 1 SCR-LAYOUT-METRICS! DROP
+1 _SI-RGN @ _RGN-O-ROW + ! 0 _SI-RGN @ _RGN-O-COL + !
+8 _SI-RGN @ _RGN-O-H + ! 19 _SI-RGN @ _RGN-O-W + !
+0 0 10 20 1 0 8 19 0 _SI-MODEL _SI-CAPTURE-OK
+
+\ Overlay panes never take outer inset margins, even with non-zero layout metrics.
+2 2 3 1 0 1 3 2 SCR-LAYOUT-METRICS! DROP
+1 _SI-RGN @ _RGN-O-ROW + ! 3 _SI-RGN @ _RGN-O-COL + !
+8 _SI-RGN @ _RGN-O-H + ! 17 _SI-RGN @ _RGN-O-W + !
+-11 _SI-SLOT AHS.ID ! -1 _SI-SLOT AHS.OVERLAY !
+0 0 10 20 1 3 8 17 -1 _SI-MODEL _SI-CAPTURE-FAIL
+1 3 8 17 1 3 8 17 -1 _SI-MODEL _SI-CAPTURE-OK
+
+SCR-LAYOUT-RESET
+_SI-C SHSN-UNINSTALL _SS-OK
+0 _ASHELL-INST ! _SI-I @ CINST-FREE _SI-CHILD @ CINST-FREE
+_SI-RGN @ RGN-FREE _SI-SCREEN @ SCR-FREE
+_SS-DONE
+'''
+    _run(program, minimum=18)
+
