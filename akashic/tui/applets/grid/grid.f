@@ -60,13 +60,12 @@ _GRID-EVAL-DEPTH CONSTANT _GRID-PARSE-DEPTH
 24 CONSTANT _GRID-NAME-ROOM
 16 CONSTANT _GRID-HEADER-ROOM
 
-\ The formula bar is one read-only TEXT field across the panel's first
-\ row: the selected cell's name in its label and the cell's source, as a
-\ display shows it, in its value.  A cell's name is its column's letters
-\ and its row's number.  The value starts at column 8, or two columns
-\ after a longer name.
+\ The formula bar is one read-only TEXT field aligned with the worksheet
+\ across the panel's first row: the selected cell's name in its label at
+\ column 1 and the cell's source, as a display shows it, in its value
+\ starting at the first data column (_GRID-HDR-W), or one column after a
+\ longer name, through the right edge of the visible worksheet.
 1 CONSTANT _GRID-FBAR-NAME-COL
-8 CONSTANT _GRID-FBAR-VALUE-COL
 
 \ A cell that holds text is one record of the sheet's table, which keeps
 \ its records in row order, then column order, by their keys.  The text
@@ -895,6 +894,7 @@ _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-DIRTY
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-ACTIVE-A
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-REVISION
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-BOUND-W
+_GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-BOUND-VAL-AT
 _GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-FBAR-BANK-A
 _GRID-CURRENT-STATE 16 CMP-FIELD: _GRID-FBAR-BANK-B
 _GRID-CURRENT-STATE CMP-CELL: _GRID-FBAR-SHORT
@@ -1357,13 +1357,17 @@ VARIABLE _GRID-FB-DEST
         _GRID-FBAR-BANK-A
     THEN ;
 
-\ The source starts at column 8, or two columns after a longer name, and
-\ the row's last cell stays clear.  With no room for one cell of it,
-\ there is no bar.
-: _GRID-FBAR-VALUE-AT  ( -- column )
-    _GRID-FBAR-NAME-COL _GRID-FB-NAME-U @ + 2 + _GRID-FBAR-VALUE-COL MAX ;
+\ The formula bar matches the visible worksheet width (clamped to the
+\ panel).  The source starts at the first data column (_GRID-HDR-W), or
+\ one column after a longer cell name, and extends to the right edge of
+\ the visible worksheet.  With no room for one cell of it, there is no bar.
+: _GRID-FBAR-W  ( -- cells )
+    _GRID-VIS-COLS @ _GRID-CELL-W @ * _GRID-HDR-W @ + _GRID-PW @ MIN ;
 
-: _GRID-FBAR-VALUE-W  ( -- cells ) _GRID-PW @ _GRID-FBAR-VALUE-AT - 1- ;
+: _GRID-FBAR-VALUE-AT  ( -- column )
+    _GRID-FBAR-NAME-COL _GRID-FB-NAME-U @ + 1+ _GRID-HDR-W @ MAX ;
+
+: _GRID-FBAR-VALUE-W  ( -- cells ) _GRID-FBAR-W _GRID-FBAR-VALUE-AT - ;
 
 \ The model's bytes: its header, then the name and the source as a
 \ display shows it, each padded to eight bytes.
@@ -1374,7 +1378,7 @@ VARIABLE _GRID-FB-DEST
 
 : _GRID-FBAR-BUILD  ( destination room -- bytes status )
     _GRID-FBAR-BUILDER UFLD-BUILDER-INIT ?DUP IF 0 SWAP EXIT THEN
-    1 UFLD-K-TEXT _GRID-FBAR-REVISION @ _GRID-PW @ 1
+    1 UFLD-K-TEXT _GRID-FBAR-REVISION @ _GRID-FBAR-W 1
         UFLD-STATE-VISIBLE UFLD-STATE-ENABLED OR UFLD-F-READ-ONLY
         _GRID-FBAR-BUILDER UFLD-BEGIN ?DUP IF 0 SWAP EXIT THEN
     0 _GRID-FBAR-NAME-COL 1 _GRID-FB-NAME-U @
@@ -1388,7 +1392,7 @@ VARIABLE _GRID-FB-DEST
 
 : _GRID-FBAR-UNBIND  ( -- )
     _GRID-FBAR-WIDGET @ ?DUP IF FLD-UNBIND THEN
-    0 _GRID-FBAR-ACTIVE-A ! 0 _GRID-FBAR-BOUND-W ! ;
+    0 _GRID-FBAR-ACTIVE-A ! 0 _GRID-FBAR-BOUND-W ! 0 _GRID-FBAR-BOUND-VAL-AT ! ;
 
 \ Each model is a new revision, built into the bank the widget does not
 \ show, grown first when the model needs more, and bound before it
@@ -1404,19 +1408,22 @@ VARIABLE _GRID-FB-DEST
     _GRID-FB-DEST @ @ SWAP _GRID-FBAR-WIDGET @ FLD-BIND
     IF _GRID-FBAR-UNBIND 0 EXIT THEN
     _GRID-FB-DEST @ @ _GRID-FBAR-ACTIVE-A !
-    _GRID-PW @ _GRID-FBAR-BOUND-W ! 0 _GRID-FBAR-DIRTY !
+    _GRID-FBAR-W _GRID-FBAR-BOUND-W !
+    _GRID-FBAR-VALUE-AT _GRID-FBAR-BOUND-VAL-AT !
+    0 _GRID-FBAR-DIRTY !
     0 _GRID-FBAR-SHORT ! -1 ;
 
-\ Place the bar across the panel's first row, and bind the selected cell
-\ again when the sheet or the panel's width has changed.
+\ Place the bar across the worksheet width on the panel's first row, and
+\ bind the selected cell again when the sheet or geometry has changed.
 : _GRID-FBAR-ENSURE  ( -- ready? )
     _GRID-FBAR-WIDGET @ 0= IF 0 EXIT THEN
     _GRID-SEL-ROW @ _GRID-SEL-COL @ _GRID-CELL-NAME NIP _GRID-FB-NAME-U !
     _GRID-FBAR-VALUE-W 0> 0= IF _GRID-FBAR-UNBIND 0 EXIT THEN
-    _GRID-PANEL-RGN @ DUP RGN-ROW SWAP RGN-COL 1 _GRID-PW @
+    _GRID-PANEL-RGN @ DUP RGN-ROW SWAP RGN-COL 1 _GRID-FBAR-W
         _GRID-FBAR-RGN @ RGN-BOUNDS!
     _GRID-FBAR-ACTIVE-A @ 0<> _GRID-FBAR-DIRTY @ 0= AND
-    _GRID-FBAR-BOUND-W @ _GRID-PW @ = AND IF -1 EXIT THEN
+    _GRID-FBAR-BOUND-W @ _GRID-FBAR-W = AND
+    _GRID-FBAR-BOUND-VAL-AT @ _GRID-FBAR-VALUE-AT = AND IF -1 EXIT THEN
     _GRID-FBAR-REBUILD ;
 
 : _GRID-PANEL-DRAW  ( widget -- )
@@ -1652,6 +1659,7 @@ VARIABLE _GRID-INIT-LOAD-STATUS
     0 _GRID-TGRID-BOUND-CELL-W ! -1 _GRID-TGRID-DIRTY !
     0 _GRID-FBAR-WIDGET ! 0 _GRID-FBAR-RGN ! -1 _GRID-FBAR-DIRTY !
     0 _GRID-FBAR-ACTIVE-A ! 0 _GRID-FBAR-REVISION ! 0 _GRID-FBAR-BOUND-W !
+    0 _GRID-FBAR-BOUND-VAL-AT !
     _GRID-PRM-NONE _GRID-PROMPT-MODE !
     0 _GRID-SEL-ROW ! 0 _GRID-SEL-COL !
     0 _GRID-SCROLL-ROW ! 0 _GRID-SCROLL-COL ! 0 _GRID-DIRTY !
