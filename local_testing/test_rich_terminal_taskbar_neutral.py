@@ -40,9 +40,9 @@ def test_taskbar_leaf_valid_states(neutral,kind,state):
 
 
 @pytest.mark.parametrize('kind,changes', [
-    (10,{'PARENT':2}), (10,{'ORDER':1}), (10,{'HEIGHT':2}), (10,{'STATE':11}),
+    (10,{'PARENT':2}), (10,{'ORDER':1}), (10,{'HEIGHT':9}), (10,{'STATE':11}),
     (10,{'label':b'bar'}), (11,{'PARENT':0}), (11,{'Z':1}), (11,{'ROW':1}),
-    (11,{'HEIGHT':2}), (11,{'WIDTH':0}), (11,{'STATE':43}), (11,{'STATE':4}),
+    (11,{'HEIGHT':9}), (11,{'WIDTH':0}), (11,{'STATE':43}), (11,{'STATE':4}),
     (11,{'STATE':16}), (11,{'label':b''}), (11,{'CONTENT-U':1}),
     (12,{'STATE':11}), (12,{'STATE':35}), (1,{'STATE':32}), (2,{'STATE':35}),
     (11,{'label':b'a\nb'}), (11,{'label':b'a\x7fb'}), (11,{'label':'a\u2028b'.encode()}),

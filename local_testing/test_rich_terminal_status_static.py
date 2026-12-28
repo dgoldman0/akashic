@@ -172,7 +172,7 @@ def test_static_accepts_independent_clean_fields(static, label, value, changes):
 @pytest.mark.parametrize("field,value", [
     ("OWNER", 0), ("GENERATION", 0), ("ID", 0), ("REGION", 0),
     ("KIND", 2), ("PARENT", 1), ("RESERVED", 1),
-    ("HEIGHT", 0), ("HEIGHT", 2), ("WIDTH", 0), ("WIDTH", 1 << 32),
+    ("HEIGHT", 0), ("HEIGHT", 9), ("WIDTH", 0), ("WIDTH", 1 << 32),
     ("ROOT-HEIGHT", 0), ("ROOT-WIDTH", 0), ("SEVERITY", 5), ("SEVERITY", -1),
     ("VISIBLE", 1), ("EMPHASIZED", 1), ("LABEL-COLS", -1),
     ("LABEL-COLS", 0), ("LABEL-COLS", 20), ("LABEL-COLS", 21),

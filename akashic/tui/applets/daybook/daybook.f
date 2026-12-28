@@ -962,9 +962,13 @@ VARIABLE _DB-G-LAYOUT-COLUMN
     LOOP
     DROP 0 ;
 
+\ Adjacent-month dates outside datetime.f's 1970..9999 epoch range (such as
+\ leading cells in January 1970 or trailing cells in December 9999) are
+\ omitted rather than failing the calendar rebuild or colliding with header
+\ item keys.
 : _DB-GRID-EMIT-ADJ  ( epoch row col -- status )
     _DB-G-COLUMN ! _DB-G-ROW ! DUP _DB-G-EPOCH !
-    DT-EPOCH-S>YMD IF 2DROP DROP USCOL-S-INVALID EXIT THEN
+    DT-EPOCH-S>YMD IF 2DROP DROP USCOL-S-OK EXIT THEN
     NIP NIP NUM>STR _DB-G-TEXT-U ! _DB-G-TEXT-A !
     _DB-G-EPOCH @ _DB-GRID-DATE-KEY
         _DB-G-ROW @ _DB-G-COLUMN @ 1 1

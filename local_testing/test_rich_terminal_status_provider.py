@@ -255,7 +255,7 @@ def test_owned_static_copy_rejects_bounded_forgery(provider):
     address = provider.field("_RTAPT-E.COPY-A") + 104
     payload = provider.runtime.memory.read_bytes(address, 224)
     for offset, value in ((136, 1), (152, 1), (144, 1 << 32), (160, MASK),
-                          (112, 0), (80, 2), (120, 5), (168, 1),
+                          (112, 0), (80, 9), (120, 5), (168, 1),
                           # A status field shows all of itself: no clip.
                           (176, 1), (200, 1)):
         provider.runtime.memory.write64(address + offset, value)

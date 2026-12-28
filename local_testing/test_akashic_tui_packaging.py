@@ -3847,6 +3847,7 @@ def test_rich_terminal_launchers_carry_explicit_retained_policy() -> None:
             | RetainedFeature.VECTOR
             | RetainedFeature.RGBA_IMAGE
             | RetainedFeature.CHROME
+            | RetainedFeature.LAYOUT_METRICS
         ),
         "max_owner_records": 1,
         "max_live_owners": 1,

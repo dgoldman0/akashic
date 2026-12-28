@@ -653,7 +653,9 @@ def test_neutral_control_feature_records_and_callbacks_have_exact_layouts() -> N
     assert _constant(source, "RTE-F-TASKBARS") == 0x800
     assert _constant(source, "RTE-F-CONTROL-DOCUMENTS") == 0x4000
     assert _constant(source, "RTE-F-DIALOGS") == 0x8000
-    assert _constant(source, "_RTE-FEATURE-MASK") == 0xFFFF
+    assert _constant(source, "RTE-F-CHROME") == 0x10000
+    assert _constant(source, "RTE-F-LAYOUT-METRICS") == 0x20000
+    assert _constant(source, "_RTE-FEATURE-MASK") == 0x3FFFF
     assert _constant(source, "RTE-LIMITS-SIZE") == 184
     assert _field_offset(source, "_RTE-L.OUTBOUND-PAYLOAD") == 160
 

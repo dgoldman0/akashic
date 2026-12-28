@@ -85,7 +85,7 @@ def _slot(h, identity=2, **kwargs):
 
 @pytest.mark.parametrize("changes", [
     {"parent": 0}, {"parent": 999}, {"parent": 2}, {"region": 2},
-    {"row": 1}, {"col": -1}, {"height": 2}, {"width": 0},
+    {"row": 1}, {"col": -1}, {"height": 9}, {"width": 0},
     {"col": 18, "width": 3}, {"order": 1 << 32}, {"z": 1},
     {"state": 43}, {"state": 9}, {"state": 10}, {"state": 7},
     {"kind": 12, "state": 11}, {"kind": 12, "state": 35},
@@ -106,13 +106,17 @@ def test_taskbar_malformed_slot_is_atomic(taskbar_provider, changes):
 def test_taskbar_root_shape_and_foreign_parent_kind(taskbar_provider):
     h = taskbar_provider
     h.begin()
-    for changes in ({"height": 2}, {"parent": 1}, {"order": 1},
+    for changes in ({"height": 9}, {"parent": 1}, {"order": 1},
                     {"state": 11}, {"state": 35}, {"label": b"Root"},
                     {"shortcut": b"F1"}):
         args, _ = h.control(1, 10, **changes)
         before = capture_snapshot(h)
         assert h.define(args) == (3,), changes
         assert capture_snapshot(h) == before
+    args, _ = h.control(1, 10, height=2)
+    before = capture_snapshot(h)
+    assert h.define(args) == (4,)
+    assert capture_snapshot(h) == before
     args, _ = h.control(1, 1)  # An ordinary menubar is not a TASKBAR parent.
     assert h.define(args) == (0,)
     before = capture_snapshot(h)

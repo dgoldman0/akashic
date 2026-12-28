@@ -41,7 +41,7 @@ class GlyphDefinitionHarness:
         # as combined masks and the signed maximum.  Compile their original
         # expressions, including the provider's two-line declarations.
         for pattern in (r"(?m)^[^\s:\\][^\n;]*[ \t]+CONSTANT[ \t]+(\S+)",
-                        r"(?m)^[^\s:\\][^\n;]*\n[ \t]+CONSTANT[ \t]+(\S+)"):
+                        r"(?m)^[^\s:\\][^\n;]*\n[ \t]+[^\n;]*CONSTANT[ \t]+(\S+)"):
             for match in re.finditer(pattern, source):
                 self.definitions[match[1]] = match[0]
         # The audit's real CATCH uses KDOS's normal context-local handler
