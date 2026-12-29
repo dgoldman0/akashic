@@ -54,6 +54,7 @@ from .closure import (
     normalize_module as _shared_normalize_module,
 )
 from .desk import DESK_SYSTEM_SETTINGS, SETTINGS_DISK_SECTORS
+from .shipped import shipped_library_modules
 from .forth import (
     _coalesce_audited_forth_lines,
     _forth_line_contains_module_load,
@@ -128,6 +129,10 @@ class ImageSpec:
     # Leviathan machines boot all four LM-1 chiplet classes on port 0 while
     # degrading cleanly on single-engine machines without a chiplet.
     megapad_chiplet: bool = False
+    # Opt in to MegaPad's uroko.f system module (for Workshop Console's
+    # interactive Uroko TASK/AWAIT workflow).  Also enabled automatically
+    # when the module closure includes a consumer such as console.f.
+    megapad_uroko: bool = False
     # Files the profile ships for its own code: on the boot volume, or on
     # the system volume when that volume is the origin of a build with the
     # user volume, at their paths.
@@ -301,6 +306,14 @@ MEGAPAD_CHIPLET_CONSUMERS = frozenset(
     {
         "tui/applets/desk/desk.f",
         "tui/desk-apt1.f",
+        "tui/applets/console/console.f",
+    }
+)
+MEGAPAD_UROKO_MODULE = "uroko.f"
+MEGAPAD_UROKO_BOOT_LINE = f"REQUIRE {MEGAPAD_UROKO_MODULE}"
+MEGAPAD_UROKO_CONSUMERS = frozenset(
+    {
+        "tui/applets/console/console.f",
     }
 )
 LEVIATHAN_CHIPLET_BOOT_LINES = (
@@ -551,6 +564,14 @@ def _requires_megapad_chiplet(modules: tuple[str, ...]) -> bool:
     return (
         (MEGAPAD_ROOT / MEGAPAD_CHIPLET_MODULE).is_file()
         and not MEGAPAD_CHIPLET_CONSUMERS.isdisjoint(modules)
+    )
+
+
+def _requires_megapad_uroko(modules: tuple[str, ...]) -> bool:
+    """Return whether an Akashic closure consumes MegaPad's uroko.f."""
+    return (
+        (MEGAPAD_ROOT / MEGAPAD_UROKO_MODULE).is_file()
+        and not MEGAPAD_UROKO_CONSUMERS.isdisjoint(modules)
     )
 
 
@@ -880,6 +901,62 @@ def _with_megapad_chiplet(
     if boot_runtime_image:
         block.extend(LEVIATHAN_CHIPLET_BOOT_LINES)
     lines[insert_index:insert_index] = block
+    suffix = "\n" if autoexec.endswith("\n") else ""
+    return "\n".join(lines) + suffix
+
+
+def _with_megapad_uroko(
+    autoexec: str,
+    *,
+    rich_terminal: RichTerminalProfile | None = None,
+) -> str:
+    """Require MegaPad's uroko.f after chiplet boot (or networking/rich-terminal)."""
+    lines = autoexec.splitlines()
+    token_lines = [_forth_line_tokens(line) for line in lines]
+    if any(
+        _forth_line_contains_module_load(
+            tokens, "FSLOAD", MEGAPAD_UROKO_MODULE
+        )
+        for tokens in token_lines
+    ):
+        raise RuntimeError(
+            "FSLOAD uroko.f is unsafe during KDOS autoboot; "
+            "use the KDOS module loader"
+        )
+    if any(
+        _forth_line_contains_module_load(
+            tokens, "REQUIRE", MEGAPAD_UROKO_MODULE
+        )
+        for tokens in token_lines
+    ):
+        return autoexec
+    userland_lines = [
+        index
+        for index, tokens in enumerate(token_lines)
+        if len(tokens) == 1 and tokens[0].upper() == "ENTER-USERLAND"
+    ]
+    if len(userland_lines) != 1:
+        raise RuntimeError(
+            "Uroko profiles must enter userland exactly once before "
+            "loading uroko.f"
+        )
+    insert_index = _after_networking_load(lines, token_lines, userland_lines[0] + 1)
+    if rich_terminal is not None:
+        rich_last = (
+            "-1 CONSTANT APT1-DESK-SHELL-ENABLED"
+            if rich_terminal.shell
+            else (
+                f"{rich_terminal.guest_field_native_bytes} CONSTANT "
+                "APT1-DESK-FIELDS-NATIVE-CAPACITY"
+            )
+        )
+        if rich_last in lines:
+            insert_index = lines.index(rich_last) + 1
+    if "_boot-leviathan-chiplet" in lines:
+        insert_index = lines.index("_boot-leviathan-chiplet") + 1
+    elif MEGAPAD_CHIPLET_BOOT_LINE in lines:
+        insert_index = lines.index(MEGAPAD_CHIPLET_BOOT_LINE) + 1
+    lines[insert_index:insert_index] = [MEGAPAD_UROKO_BOOT_LINE]
     suffix = "\n" if autoexec.endswith("\n") else ""
     return "\n".join(lines) + suffix
 
@@ -2261,21 +2338,57 @@ def collect_finished_boot() -> None:
     gc.collect()
 
 
-def _record_token_files(image_path: Path, profile: ImageSpec) -> dict[str, bytes]:
+def _record_token_files(
+    image_path: Path,
+    profile: ImageSpec,
+    *,
+    extra_modules: tuple[str, ...] = (),
+) -> dict[str, bytes]:
     """Boot IMAGE_PATH from source in MegaPad's simulator with its token
     recorder attached, and return each loaded source file's token form by
     the SHA-256 of its text.
 
     The record is made by the interpreter that loads the source, so the
     builder keeps no reader of Forth for it.  A file whose load cannot be
-    replayed has no entry and stays source.
+    replayed has no entry and stays source.  EXTRA_MODULES, when given
+    (such as Workshop's full Part 1d shipped library set), are each loaded
+    via checked REQUIRE after the boot finishes so their token forms are
+    recorded too without failing the boot if one standalone module cannot
+    load in the shared dictionary.
     """
 
     from shared.token_form import TokenFormError
     from simulator.token_recorder import TokenRecorder
 
     recorder = TokenRecorder()
-    _boot_in_simulator(image_path, profile, recorder=recorder)
+    runtime = _boot_in_simulator(image_path, profile, recorder=recorder)
+    if extra_modules:
+        seen_digests = {unit.digest for unit in recorder.units if unit.finished}
+        for module in extra_modules:
+            digest = hashlib.sha256(
+                (SOURCE_ROOT / module).read_bytes()
+            ).hexdigest()
+            if digest in seen_digests:
+                continue
+            try:
+                runtime.evaluate(
+                    f'S" REQUIRE {module}" SOURCE-EVALUATE-CHECKED DROP\n'.encode(
+                        "utf-8"
+                    ),
+                    source_name=f"<shipped:{module}>",
+                )
+            except BaseException:
+                # Reset any half-left compile state or stack items and continue.
+                try:
+                    runtime.evaluate(
+                        b"0 STATE ! DEPTH 0 ?DO DROP LOOP\n",
+                        source_name="<shipped:recover>",
+                    )
+                except BaseException:
+                    pass
+            for unit in recorder.units:
+                if unit.finished:
+                    seen_digests.add(unit.digest)
     token_files: dict[str, bytes] = {}
     for unit in recorder.units:
         try:
@@ -2373,6 +2486,7 @@ def build(
     system_volume: bool = False,
     token_modules: bool = False,
     keep_module_source: bool = False,
+    all_shipped_libraries: bool = False,
     user_volume: bool = False,
     user_volume_mib: int = USER_VOLUME_DEFAULT_MIB,
     fresh_user_volume: bool = False,
@@ -2479,6 +2593,10 @@ def build(
             "keeping module source beside token files needs a system volume "
             "of token modules"
         )
+    if all_shipped_libraries and not system_volume:
+        raise ValueError(
+            "shipping all Part 1d libraries requires a system volume"
+        )
     # KDOS as the image holds it.  The BIOS loads it first, so it is part of
     # the identity of the system the image boots, which every token file's
     # header states.
@@ -2572,6 +2690,14 @@ def build(
             for module in dependency_closure(composition_roots + declared_later)
             if module not in booted
         )
+    shipped_extra_modules: tuple[str, ...] = ()
+    if all_shipped_libraries:
+        present = set(modules) | set(later_modules)
+        shipped_extra_modules = tuple(
+            module
+            for module in shipped_library_modules()
+            if module not in present
+        )
     # What the boot volume deploys: the profile's modules, or what mounts
     # the system volume that holds them.
     deployed_modules = akashic_modules
@@ -2664,6 +2790,7 @@ def build(
                     settings_safe_mode=settings_safe_mode,
                     settings_values=settings_values,
                     system_volume=system_volume,
+                    all_shipped_libraries=all_shipped_libraries,
                     user_volume=user_volume,
                     user_volume_mib=user_volume_mib,
                     network=network,
@@ -2672,7 +2799,9 @@ def build(
                     system_folders=system_folders,
                     enrolled=handed,
                 )
-            token_files = _record_token_files(recorded, spec)
+            token_files = _record_token_files(
+                recorded, spec, extra_modules=shipped_extra_modules
+            )
             collect_finished_boot()
         if not token_files:
             raise RuntimeError("The recording boot loaded no source file")
@@ -2690,6 +2819,11 @@ def build(
     requires_chiplet = profile.megapad_chiplet or _requires_megapad_chiplet(
         modules + later_modules
     )
+    requires_uroko = profile.megapad_uroko or _requires_megapad_uroko(
+        modules + later_modules
+    )
+    if requires_uroko and (MEGAPAD_ROOT / MEGAPAD_CHIPLET_MODULE).is_file():
+        requires_chiplet = True
     lm1_runtime_path = _find_lm1_runtime_image() if requires_chiplet else None
     if requires_rich_terminal != (profile.rich_terminal is not None):
         raise RuntimeError(
@@ -2837,6 +2971,11 @@ def build(
             rich_terminal=profile.rich_terminal if requires_rich_terminal else None,
             boot_runtime_image=lm1_runtime_path is not None,
         )
+    if requires_uroko:
+        autoexec = _with_megapad_uroko(
+            autoexec,
+            rich_terminal=profile.rich_terminal if requires_rich_terminal else None,
+        )
     if backend in SEMANTIC_BACKENDS:
         assert profile.session_entry is not None
         autoexec = _simulator_session_autoexec(
@@ -2875,6 +3014,8 @@ def build(
             reserved_root_paths.add(MEGAPAD_CHIPLET_MODULE)
             if lm1_runtime_path is not None:
                 reserved_root_paths.add(LM1_RUNTIME_IMAGE_FILE)
+        if requires_uroko:
+            reserved_root_paths.add(MEGAPAD_UROKO_MODULE)
         root_generated = {
             path
             for path in set(generated_files) | cold_initial_paths
@@ -2889,7 +3030,11 @@ def build(
     image_paths = paths | initial_paths
     directories = _directories(image_paths)
     _validate_module_ids(
-        tuple(dict.fromkeys((*deployed_modules, *modules, *later_modules))),
+        tuple(
+            dict.fromkeys(
+                (*deployed_modules, *modules, *later_modules, *shipped_extra_modules)
+            )
+        ),
         profile.initial_files
         + profile.cold_source_initial_files
         + generated_validation_files,
@@ -2901,6 +3046,8 @@ def build(
         external_system_files.add(MEGAPAD_CHIPLET_MODULE)
         if lm1_runtime_path is not None:
             external_system_files.add(LM1_RUNTIME_IMAGE_FILE)
+    if requires_uroko:
+        external_system_files.add(MEGAPAD_UROKO_MODULE)
     _validate_image_paths(
         image_paths,
         directories,
@@ -2959,6 +3106,17 @@ def build(
                 lm1_runtime_path.read_bytes(),
                 ftype=FTYPE_DATA,
             )
+    if requires_uroko:
+        fs.inject_file(
+            MEGAPAD_UROKO_MODULE,
+            tokens_for(
+                MEGAPAD_UROKO_MODULE,
+                pack_forth_source(
+                    (MEGAPAD_ROOT / MEGAPAD_UROKO_MODULE).read_bytes()
+                ),
+            ),
+            ftype=FTYPE_FORTH,
+        )
 
     for directory in directories:
         fs.mkdir(directory)
@@ -3103,7 +3261,7 @@ def build(
             loaded_before=frozenset(deployed_modules),
             extra_sources=origin_resources,
             extra_files={**origin_files, **(system_folders or {})},
-            later=later_modules,
+            later=(*later_modules, *shipped_extra_modules),
         )
         if system_volume
         else None

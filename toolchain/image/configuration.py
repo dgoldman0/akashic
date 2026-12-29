@@ -228,7 +228,11 @@ _TABLES: dict[str, dict[str, type]] = {
     "machine": {"memory-mib": int, "cores": int},
     "volumes": {"user": dict, "system": dict},
     "volumes.user": {"size-mib": int, "folder": list},
-    "volumes.system": {"keep-source": bool, "folder": list},
+    "volumes.system": {
+        "keep-source": bool,
+        "all-shipped-libraries": bool,
+        "folder": list,
+    },
     "volumes.folder": {"path": str, "from": str},
     "viewer": {"cols": int, "rows": int, "font-size": int},
     "network": {"enabled": bool, "local-access": bool, "forward": list},
@@ -276,6 +280,7 @@ class Configuration:
     user_folders: tuple[Folder, ...]  # copied into a new user volume
     system_folders: tuple[Folder, ...]  # copied onto every build's system volume
     keep_source: bool  # module source beside the token forms
+    all_shipped_libraries: bool  # stage all Part 1d shipped libraries read-only
     viewer: Mapping[str, int]  # cols, rows and font-size
     network: bool
     local_access: bool
@@ -654,6 +659,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         user_folders=user_folders,
         system_folders=system_folders,
         keep_source=system.get("keep-source", False),
+        all_shipped_libraries=system.get("all-shipped-libraries", False),
         viewer=viewer,
         network=enabled,
         local_access=local_access,
@@ -686,6 +692,7 @@ def summary(configuration: Configuration) -> dict[str, object]:
                                   ("system", configuration.system_folders))
         },
         "keep_source": configuration.keep_source,
+        "all_shipped_libraries": configuration.all_shipped_libraries,
         "viewer": dict(configuration.viewer),
         "network": configuration.network,
         "local_access": configuration.local_access,
@@ -911,6 +918,7 @@ def build(
             system_volume=True,
             token_modules=True,
             keep_module_source=configuration.keep_source,
+            all_shipped_libraries=configuration.all_shipped_libraries,
             user_volume=True,
             user_volume_mib=configuration.user_mib,
             fresh_user_volume=fresh_user_volume,

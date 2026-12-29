@@ -173,6 +173,17 @@ ADJACENT_DESK_APPLETS = (
         ready=("Concept Map",),
         stable=("Concept Map",),
     ),
+    # Workshop's Forth/Uroko Console: interactive evaluator, on-machine
+    # MFTOKEN1 token builder, and live LM-1 Uroko task runner (Part 7).
+    DeskApplet(
+        "console",
+        "tui/applets/console/console.f",
+        ("tui/applets/console/console.uidl",),
+        "CONSOLE-ENTRY",
+        component="org.akashic.console",
+        ready=("Console",),
+        stable=("Console",),
+    ),
 )
 
 
