@@ -42,7 +42,7 @@ REQUIRE terminal.f
     THEN ;
 
 : _CON-HELLO  ( -- )
-    S" Explore the system" S" Choose an app to see its operations, or open a place to find a file."
+    S" Getting started" S" Double-click an app to see its operations or a place to find a file. Ctrl+G and Enter work too."
     _CON-GUIDE 0 0 _CON-ADD
     _CON-GUIDE-XT @ ?DUP IF FALSE SWAP EXECUTE THEN ;
 
@@ -83,7 +83,8 @@ REQUIRE terminal.f
     THEN
     _CON-SUBJECT @ _CON-PROMPT-ROW ! ROT _CON-PROMPT-XT !
     _CON-INVALIDATE S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Input >" UTUI-SET-ATTR THEN
-    2DUP _CON-ENTRY-LABEL _CON-ENTRY-W @ INP-SET-PLACEHOLDER
+    _CON-MSG-RST S" [ " _CON-MSG+ 2DUP _CON-MSG+ S"  ]" _CON-MSG+
+    _CON-MSG _CON-ENTRY-LABEL _CON-ENTRY-W @ INP-SET-PLACEHOLDER
     _CON-ENTRY-W @ INP-CLEAR _CON-FOCUS-ENTRY ;
 
 : _CON-INSPECT  ( -- )
@@ -233,7 +234,7 @@ REQUIRE terminal.f
 
 : _CON-BROWSE  ( -- )
     _CON-NAV @ 0= IF EXIT THEN
-    _CON-NAV @ LST-SELECTED >R _CON-LINKS-CLEAR
+    _CON-NAV @ LST-SELECTED _CON-REMEMBER-LINK _CON-LINKS-CLEAR
     S" Start here" _CON-SECTION+
     S" pad.document.active" _CON-OWNER IF
         S" Get file from Pad" ['] _CON-DO-PAD _CON-CHOICE
@@ -242,7 +243,7 @@ REQUIRE terminal.f
     S" List system" ['] _CON-DO-LIST _CON-CHOICE
     _CON-BROWSE-WORK _CON-BROWSE-SYSTEM
     _CON-LINK-COUNT _CON-NAV @ LST-ROWS!
-    R> 0 MAX _CON-NAV @ LST-SELECT ;
+    _CON-RESTORE-LINK ;
 
 : _CON-NAV-OPEN  ( i list -- )
     LST-CONTEXT@ _CON-ACTIVATE _CON-LINK@
@@ -401,8 +402,7 @@ REQUIRE terminal.f
 
 \ Desk opens a Practice's lenses in sequence. The first tick sees all
 \ of them. Preserve any file already supplied by an incoming intent.
-: CONTROL-TICK-CB  ( instance -- )
-    _CON-ACTIVATE
+: _CON-UPDATE-VIEW  ( -- )
     _CON-STARTED @ 0= IF
         TRUE _CON-STARTED ! _CON-COUNT 0= IF _CON-HELLO THEN _CON-SYNC
     THEN
@@ -414,6 +414,17 @@ REQUIRE terminal.f
     UTUI-FOCUS _CON-FOCUS-WDG @ <> _CON-REFRESH @ OR IF
         UTUI-FOCUS _CON-FOCUS-WDG ! _CON-STATUS
     THEN FALSE _CON-REFRESH ! ;
+
+: CONTROL-TICK-CB  ( instance -- )
+    _CON-ACTIVATE
+    _CON-STARTED @ _CON-NAV @ 0<> AND _CON-NOMEM @ 0= AND IF
+        MS@ _CON-NEXT-SCAN @ >= IF
+            MS@ 500 + _CON-NEXT-SCAN !
+            _CON-SYSTEM-CHANGED? IF
+                TRUE _CON-REFRESH ! _CON-CURRENT-INSTANCE @ CINST-TOUCH
+            THEN
+        THEN
+    THEN _CON-UPDATE-VIEW ;
 
 : _CON-ENTRY-KEY  ( code -- consumed? )
     DUP KEY-ESC = IF
@@ -445,7 +456,7 @@ REQUIRE terminal.f
     _CON-REPLIES _CON-POLL OR IF
         DUP 0< IF DROP ELSE _CON-SEL ! THEN _CON-SYNC TRUE
     ELSE DROP FALSE THEN
-    _CON-LIST @ IF _CON-CURRENT-INSTANCE @ CONTROL-TICK-CB THEN
+    _CON-LIST @ IF _CON-UPDATE-VIEW THEN
     _CON-SERVICE! ;
 
 : CONTROL-REQUEST-CLOSE-CB  ( reason instance -- decision ) 2DROP APP-CLOSE-D-ALLOW ;
@@ -481,6 +492,7 @@ CREATE CONTROL-COMP-DESC COMP-DESC ALLOT
     R> OVER APP.INIT-XT !
     ['] CONTROL-EVENT-CB OVER APP.EVENT-XT !
     ['] CONTROL-TICK-CB OVER APP.TICK-XT !
+    APP-F-TICK-WHEN-CLEAN OVER APP.FLAGS !
     ['] CONTROL-SERVICE-CB OVER APP.SERVICE-XT !
     ['] CONTROL-SHUTDOWN-CB OVER APP.SHUTDOWN-XT !
     ['] _CON-ACTIVATE OVER APP.ACTIVATE-XT !

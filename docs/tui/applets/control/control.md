@@ -11,16 +11,17 @@ press Enter. Each result names a running component. Select one and choose
 When a call needs input, the field asks for it. Press Escape to go back
 to the line you were writing.
 
-The **System** pane gives you another way to start. Open an app under
-**Running** to see its operations, or a place under **Places** to check a
-path. When Pad offers its active file, **Get file from Pad** asks for it.
+The **System browser** follows the running apps and the places Control
+can access. Double-click an app under **Running** to see its operations
+or a place under **Places** to check a path. When Pad offers its active
+file, **Get file from Pad** asks for it.
 A saved file gives you **Open** and **Reveal**. Workshop also offers
 **Build** and **Load** when the file and its permissions allow them.
 
 | Focus | Keys |
 | --- | --- |
 | Command line | Up and Down recall typed commands. Down past the newest command restores your draft. Tab completes a command or an operation name after `:call `. |
-| System | Ctrl+G moves here. Use the arrows and Enter to open an item. F5 refreshes the browser. |
+| System browser | Ctrl+G moves here. Use the arrows and Enter to open an item. F5 refreshes the browser. |
 | Terminal results | Escape from the command line or F6 selects results. Use the arrows and Enter to open one. Ctrl+R inspects it. |
 | From either list | Type to start editing or press Ctrl+E to return to the command line. |
 

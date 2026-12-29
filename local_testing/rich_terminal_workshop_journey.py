@@ -11,7 +11,8 @@ both the documents and modules roles) on the user volume.
 
 Desk opens Workshop's four entry lenses in tiles: Pad, Control, File
 Explorer, and the Agent.  The journey:
-1. Checks that all four tiles open cleanly and Control lists their components.
+1. Checks all four tiles, the opening terminal field, Control's own grants
+   and a first calculation with no shortcut to open the input.
 2. Focuses File Explorer and verifies the three bound places (Workspace,
    Libraries, Reference), selects Libraries to confirm shipped libraries
    such as `search` and `cbor` are visible read-only, and selects Reference
@@ -24,7 +25,8 @@ Explorer, and the Agent.  The journey:
    the generated file, the task result, dispatch engine and task details.
 5. Requests Pad's active file from Control, reveals the returned locator
    in File Explorer and requests its text by result number. Checks a
-   starter file through a granted place.
+   starter file through a granted place. Opens Pad in the browser and
+   gets the file again using the shortcut beside the terminal.
 6. Exercises the provider's path lookup as well.
    - Attempts to build a token file for read-only shipped
      `search/sliding-puzzle.f` with `:build` and verifies Control refuses
@@ -155,6 +157,8 @@ class WorkshopJourney(FrameBoundJourney):
         TEXT_OPEN,
         TEXT_TYPED,
         TEXT_RESULT,
+        BROWSE_PAD,
+        PAD_OPERATIONS,
         SERVICES,
         CHECK_OPEN,
         CHECK_TYPED,
@@ -166,7 +170,7 @@ class WorkshopJourney(FrameBoundJourney):
         CON_PZ_LOAD_DONE,
         CON_PZ_EVAL_TYPED,
         CON_PZ_EVAL_DONE,
-    ) = range(43)
+    ) = range(45)
 
     _TILE_STAGES = (
         (TRY_COMMAND, TRY_RESULT, CONTROL_TILE),
@@ -282,8 +286,10 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait(f"Control's running apps and places, saw {sorted(names)}")
             if "Reference" in names:
                 raise PhysicalDesktopAcceptanceError("Control listed the docs binding reserved for Pad and File Explorer")
-            if not self._items(projection, CONTROL_TILE, ItemViewRole.CARDS):
-                return self._wait("Control's introductory cards")
+            cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
+            if (not cards or [i.fields[0].text for i in cards.content.items]
+                    != ["Getting started", "Try a command"]):
+                return self._wait("both complete introductory headings")
             if self._entry(projection, bounds) is None:
                 visible = [(field.left, field.top, field.content.placeholder)
                            for field in projection.semantic_field_claims]
@@ -699,18 +705,29 @@ class WorkshopJourney(FrameBoundJourney):
             self.evidence["read_by_reference"] = self.read_command
             return self._step(
                 "control-received-text", "send_key", "ctrl+g",
-                self.SERVICES, offer, generation, sender,
+                self.BROWSE_PAD, offer, generation, sender,
             )
-        if self.stage == self.SERVICES:
+        if self.stage in (self.BROWSE_PAD, self.PAD_OPERATIONS, self.SERVICES):
             browser = self._items(projection, CONTROL_TILE, ItemViewRole.SECTIONS)
-            places = [
-                row for row in browser.content.items if row.fields[0].text == "Workspace"
-            ] if browser else []
-            if not places:
-                return self._wait("Workspace in the system browser")
+            items = {item.fields[0].text: item.item_key for item in browser.content.items} if browser else {}
+            if self.stage == self.BROWSE_PAD:
+                name, milestone, target = "Pad", "control-browser", self.PAD_OPERATIONS
+            elif self.stage == self.PAD_OPERATIONS:
+                if ("Component org.akashic.pad" not in rows
+                        or not self._action(projection, bounds, "Inspect", "Call")):
+                    return self._wait("Pad's operations and the Inspect and Call buttons")
+                self.last_operation = table.selected.item_key
+                name, milestone, target = "Get file from Pad", "control-pad-operations", self.SERVICES
+            else:
+                if (not fields or fields[1] != PAD_URI or table.selected.item_key <= self.last_operation
+                        or not self._action(projection, bounds, "Build", "Load", "Open", "Reveal")):
+                    return self._wait("the file from the browser shortcut")
+                self.evidence["browser_received_file"] = fields[1]
+                name, milestone, target = "Workspace", "control-services", self.CHECK_OPEN
+            if name not in items:
+                return self._wait(f"{name} in the system browser")
             return self._step(
-                "control-services", "item_open", browser.value(places[0].item_key),
-                self.CHECK_OPEN, offer, generation, sender,
+                milestone, "item_open", browser.value(items[name]), target, offer, generation, sender,
             )
         if self.stage in (self.CHECK_OPEN, self.CHECK_TYPED):
             check = self._entry(projection, bounds, "Check path")

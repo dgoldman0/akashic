@@ -44,20 +44,52 @@ REQUIRE ../../../text/text-style.f
     2DUP S" org.akashic.streams" STR-STR= IF 2DROP S" Streams" EXIT THEN
     2DUP S" org.akashic.library" STR-STR= IF 2DROP S" Library" THEN ;
 
+\ Keep the selection on the same instance or grant when another section
+\ grows. A new row at the old screen position may run a different action.
+: _CON-REMEMBER-LINK  ( i -- kind id gen )
+    DUP _CON-LINK-COUNT U< IF
+        _CON-LINK@ DUP _CON-R-KIND + @ SWAP _CON-ID
+    ELSE DROP 0 0 0 THEN ;
+: _CON-RESTORE-LINK  ( kind id gen -- )
+    _CON-LINK-COUNT 0 ?DO
+        I _CON-LINK@ DUP _CON-R-KIND + @ 4 PICK =
+        OVER _CON-R-ID + @ 4 PICK = AND
+        SWAP _CON-R-GEN + @ 2 PICK = AND IF
+            I _CON-NAV @ LST-SELECT LEAVE
+        THEN
+    LOOP DROP 2DROP ;
+
 : _CON-BROWSE-SYSTEM  ( -- )
+    0 _CON-RUNNING-N !
     _CON-REG ?DUP IF
         S" Running" _CON-SECTION+
+        _CON-LINK-COUNT _CON-RUNNING-START !
+        DUP CREG.INST-N @ _CON-RUNNING-N !
         DUP CREG.INST-N @ 0 ?DO
             I OVER CREG-INST-NTH >R
             R@ _CON-NAME _CON-COMPONENT R@ CINST.ID @ R> CINST.GENERATION @ _CON-LINK
         LOOP DROP
     THEN
-    _CON-PLACES ?DUP IF
+    _CON-PLACES DUP _CON-SHOWN-SET ! ?DUP IF
         S" Places" _CON-SECTION+
-        DUP PLSET-REVISION >R PLSET-FIRST BEGIN DUP WHILE
+        DUP PLSET-REVISION DUP _CON-SHOWN-REV ! >R PLSET-FIRST BEGIN DUP WHILE
             DUP PLACE-LABEL _CON-PLACE 3 PICK R@ _CON-LINK PLACE-NEXT
         REPEAT DROP R> DROP
     THEN ;
+
+\ Membership can change while the terminal is idle. Compare identities
+\ as well as counts, since a close and an open can share one interval.
+: _CON-SYSTEM-CHANGED?  ( -- flag )
+    _CON-PLACES DUP _CON-SHOWN-SET @ <> IF DROP TRUE EXIT THEN
+    ?DUP IF PLSET-REVISION _CON-SHOWN-REV @ <> IF TRUE EXIT THEN THEN
+    _CON-REG ?DUP 0= IF _CON-RUNNING-N @ 0<> EXIT THEN
+    DUP CREG.INST-N @ _CON-RUNNING-N @ <> IF DROP TRUE EXIT THEN
+    _CON-RUNNING-N @ 0 ?DO
+        I OVER CREG-INST-NTH I _CON-RUNNING-START @ + _CON-LINK@ _CON-ID
+        2 PICK CINST.GENERATION @ <> SWAP ROT CINST.ID @ <> OR IF
+            DROP TRUE UNLOOP EXIT
+        THEN
+    LOOP DROP FALSE ;
 
 : _CON-BROWSE-WORK  ( -- )
     _CON-LAST-FILE @ _CON-AT ?DUP IF
@@ -84,7 +116,7 @@ REQUIRE ../../../text/text-style.f
 : _CON-CAPTION  ( row -- a u )
     >R _CON-MSG-RST
     R@ _CON-R-KIND + @ CASE
-        _CON-TYPED OF S" >" _CON-MSG+ ENDOF
+        _CON-TYPED OF S" Command >" _CON-MSG+ ENDOF
         _CON-TASK OF S" Task    " _CON-MSG+ R@ _CON-TAG _CON-MSG+ ENDOF
         _CON-FILE OF
             R@ _CON-TAG _CON-MSG+
