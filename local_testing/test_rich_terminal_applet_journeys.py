@@ -3454,8 +3454,13 @@ def test_the_driver_takes_the_configurations_form_through_the_command(tmp_path) 
         "everyday": "desktop-apt1-everyday",
         "publishing": "desktop-apt1-publishing",
         "study": "desktop-apt1-study",
+        "workshop": "desktop-apt1-workshop",
     }
     assert physical_desktop_acceptance.command_configuration("desktop") == "desktop-journey"
+    workshop = parse([*command, "--configuration", "workshop", "--journey-build"])
+    assert (workshop.configuration, workshop.journey_build) == ("workshop", True)
+    assert physical_desktop_acceptance.command_configuration("workshop") == "workshop-journey"
+    assert physical_desktop_acceptance.command_journey_files("workshop") == "workshop"
     everyday = parse([*command, "--configuration", "everyday", "--journey-build"])
     assert (everyday.configuration, everyday.journey_build) == ("everyday", True)
 
