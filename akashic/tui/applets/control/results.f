@@ -45,7 +45,7 @@ REQUIRE ../../widgets/list.f
 96 CONSTANT _CON-R-TAG       \ applet labels of up to 16 bytes
 112 CONSTANT _CON-R-DETAIL   \ numeric file size or expanded task
 120 CONSTANT _CON-R-TEXT
-112 CV-SIZE + CONSTANT _CON-R-VALUE
+_CON-R-TEXT CV-SIZE + CONSTANT _CON-R-VALUE
 _CON-R-VALUE CV-SIZE + CONSTANT _CON-ITEM-SZ
 
 VARIABLE _CON-CURRENT-STATE
@@ -134,7 +134,6 @@ CMP-LAYOUT-SIZE CONSTANT _CON-STATE-SIZE
     >R 16 MIN DUP R@ _CON-R-TAG-U + ! R> _CON-R-TAG + SWAP MOVE ;
 : _CON-NUMBER!  ( i row -- )
     >R _CON-BASE @ + 1+ NUM>STR
-    [CHAR] * R@ _CON-R-REF + 1+ 2 PICK + C!
     DUP 1+ R@ _CON-R-REF-U + !
     [CHAR] # R@ _CON-R-REF + C!
     R> _CON-R-REF + 1+ SWAP MOVE ;

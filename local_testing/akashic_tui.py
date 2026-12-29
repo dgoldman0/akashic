@@ -13705,12 +13705,12 @@ PROFILES["desktop-apt1-study"] = replace(
 
 # Workshop's journey (rich_terminal_workshop_journey.py) on the Workshop
 # configuration fantasy-engine ships, built for a journey and served by the
-# command with LM-1 attached. Console is the visible menu in both renderers.
+# command with LM-1 attached. Terminal is the visible menu in both renderers.
 # The journey checks the Control task and its status fields separately.
 PROFILES["desktop-apt1-workshop"] = replace(
     PROFILES["desktop-apt1"],
-    ready_markers=("Console", "Selection", "Agent"),
-    stable_markers=("UTF-8", "Console", "Selection", "Agent"),
+    ready_markers=("Terminal", "Selection", "Agent"),
+    stable_markers=("UTF-8", "Terminal", "Selection", "Agent"),
 )
 
 def practice_without_preset(rules: bytes, selector: str) -> bytes:

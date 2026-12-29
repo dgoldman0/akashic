@@ -148,7 +148,7 @@ def test_configuration_parses_all_shipped_libraries_and_control(
 [configuration]
 format = 1
 title = "Workshop Test"
-description = "Test configuration for Workshop Console and shipped libraries."
+description = "Test configuration for Workshop Control and shipped libraries."
 
 [practice]
 agent = "org.akashic.agent"
@@ -253,7 +253,7 @@ enabled = false
 
 
 def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
-    """End-to-end live simulator + LM-1 chiplet test of Workshop Console:
+    """End-to-end live simulator + LM-1 chiplet test of Workshop Control:
     1. Bounded stdout capture via OUT-CAPTURE-START/END with 0 stray UART bytes.
     2. Strict Practice `modules` binding role: ignores `documents` place,
        builds .ft only in writable `modules` place, rejects read-only `modules`
@@ -322,7 +322,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
 
     # Boot LM-1, build RAM volume with distinct /home, /docs (documents role),
     # /workshop (writable modules role), and /ro-mods (read-only modules role),
-    # wire Practice bindings view, and run Console end to end.
+    # wire Practice bindings view, and run Control end to end.
     setup_lines = [
         "2000 CHIP-DEADLINE !",
         f"{img_aligned} {img_len} 0 CHIP-BOOT THROW",
@@ -357,7 +357,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         "    PLACE-WRITABLE D-HOME @ T-SET @ PLSET-GRANT THROW T-SET @ PLSET-HOME!",
         "    PLACE-WRITABLE D-DOCS @ T-SET @ PLSET-GRANT THROW DUP P-DOCS ! T-SET @ PLSET-DOCUMENTS!",
         "    PLACE-WRITABLE D-WORK @ T-SET @ PLSET-GRANT THROW P-WORK !",
-        # Seed /ro-mods/ro-helper.f before granting it read-only in Console's place set
+        # Seed /ro-mods/ro-helper.f before granting it read-only in Control's place set
         "    PLACE-WRITABLE D-RO @ T-SET @ PLSET-GRANT THROW >R",
         '    S" : RO-VAL 42 ;" S" /ro-helper.f" R@ _WRITE-PLACE-FILE',
         "    R> DROP",
@@ -401,7 +401,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         '    S" va" S" /docs" PLACE-WRITABLE 0 0 BB PBB-PLACE!',
         '    PBND-PLACES 0 S" documents" BB PBB-ROLE+ THROW',
         "    BB PBB-BUILD THROW DROP 0 BVW PBVIEW-SET  BB PBB-FREE ;",
-        # Wire Console instance with Desk-like endpoint lending bindings + places
+        # Wire Control instance with Desk-like endpoint lending bindings + places
         "CREATE _CD APP-DESC ALLOT",
         "_CD CONTROL-FORTH-ENTRY",
         "_CD APP.COMP-DESC @ CINST-NEW THROW CONSTANT _CI",
@@ -490,7 +490,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         'S" :load" _CI CONTROL-EVAL-TEXT EVAL-S-TOKENS <> THROW',
         # (c) Load /pad-task.f -> must use token form ([token])
         'S" /pad-task.f" _CI CONTROL-LOAD-FILE REPORT',
-        # (d) Run Uroko TASK on LM-1 via Console evaluation
+        # (d) Run Uroko TASK on LM-1 via Control evaluation
         "S\" 5 W' CUBE TASK AWAIT . .\" _CI CONTROL-EVAL-TEXT REPORT",
         "_CI CONTROL-FORTH-LAST-ENGINE@ REPORT",
         "_CI CONTROL-FORTH-LM1-TASKS@ REPORT",
@@ -604,6 +604,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         # A real growing input, command completion, live operation names,
         # and history navigation which restores the unfinished draft.
         "0 0 1 72 RGN-NEW DUP _CON-ENTRY-RGN ! 0 0 INP-NEW DUP INP-GROWS! _CON-ENTRY-W !",
+        '_CON-R-TEXT CV-SIZE + _CON-R-VALUE > THROW',
         'S" :bui" _CON-SET-TEXT _CON-COMPLETE 0= THROW',
         '_CON-ENTRY-TEXT S" :build" STR-STR= 0= THROW',
         '_CI _CR CREG-INST+ THROW',
@@ -665,7 +666,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         shutdown_ok,
     ) = vals
 
-    # (a) documents place was never read or built by Console
+    # (a) documents place was never read or built by Control
     assert doc_load_st != 0
     assert doc_build_st != 0
     # (b) /pad-task.ft built cleanly in writable `modules` place
