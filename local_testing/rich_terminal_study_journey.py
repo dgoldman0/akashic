@@ -501,7 +501,11 @@ class StudyJourney(FrameBoundJourney):
         if self.stage == self.PAD_ENDED:
             return self._step("pad-line-ended", "send_key", "ctrl+s", self.PAD_SAVED,
                               offer, generation, sender)
-        if _notice_claim(projection, PAD_SAVED_NOTICE) is None:
+        clean_tab = (
+            f"[{STUDY_NOTE}]" in projection.text
+            and f"[{STUDY_NOTE}*]" not in projection.text
+        )
+        if _notice_claim(projection, PAD_SAVED_NOTICE) is None and not clean_tab:
             return self._wait("Pad's notice that it saved welcome.md")
         return self._step("pad-note-saved", "send_key", "alt+h", self.LAUNCHER_FEXP,
                           offer, generation, sender)
