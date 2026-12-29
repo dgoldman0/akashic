@@ -66,16 +66,7 @@ REQUIRE ../../../text/text-style.f
         ELSE 1+ /STRING TRUE THEN WHILE REPEAT
         _CON-LINK-RESULT _CON-LAST-FILE @ _CON-BASE @ _CON-LINK
     THEN
-    _CON-TASKS-XT @ 0= IF EXIT THEN
-    FALSE _CON-COUNT 0 ?DO
-        I _CON-ITEM DUP _CON-R-KIND + @ _CON-TASK = IF
-            DUP _CON-ID _CON-POLL-XT @ EXECUTE DROP
-            S" Replaced" STR-STR= 0= IF
-                SWAP 0= IF S" Tasks" _CON-SECTION+ THEN TRUE SWAP
-                DUP _CON-TEXT _CON-LINK-RESULT I _CON-BASE @ _CON-LINK
-            THEN
-        THEN DROP
-    LOOP DROP ;
+    _CON-BROWSE-TASKS-XT @ ?DUP IF EXECUTE THEN ;
 
 : _CON-NAV-KEY  ( i list -- key )
     LST-CONTEXT@ _CON-ACTIVATE _CON-LINK-BASE @ + 1+ ;

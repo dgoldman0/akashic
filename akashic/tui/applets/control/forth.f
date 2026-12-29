@@ -32,6 +32,7 @@ _CON-CURRENT-STATE CMP-CELL: _CF-BOUND
 _CON-CURRENT-STATE IRES-VFS-PATH-MAX 8 + CMP-FIELD: _CON-FTPATH-BUF
 _CON-CURRENT-STATE CMP-CELL: _CON-FTPATH-U
 _CON-CURRENT-STATE UROKO-TASK-CAPACITY CELLS CMP-FIELD: _CF-ISSUED
+_CON-CURRENT-STATE UROKO-TASK-CAPACITY CELLS CMP-FIELD: _CF-REFS
 _CON-CURRENT-STATE CMP-CELL: _CF-NAME-A
 _CON-CURRENT-STATE CMP-CELL: _CF-NAME-U
 _CON-CURRENT-STATE CMP-CELL: _CF-ENGINE
@@ -43,6 +44,7 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
 \ Desk dispatches the session synchronously. Record the serials issued
 \ during this submission only. A task number alone can name a later task.
 : _CF-ISSUE  ( tid -- a ) 1- CELLS _CF-ISSUED + ;
+: _CF-REF  ( tid -- a ) 1- CELLS _CF-REFS + ;
 : _CF-READ  ( tid -- )
     UROKO-TASK-INFO _CF-SERIAL ! _CF-STATUS-CODE ! _CF-STATE !
     _CF-ENGINE ! _CF-NAME-U ! _CF-NAME-A ! ;
@@ -72,7 +74,8 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
     DUP _CF-ISSUE @ 0= IF DROP EXIT THEN
     DUP _CF-READ
     DUP _CF-ISSUE @ _CF-SERIAL @ <> IF DROP EXIT THEN
-    >R _CF-STATE$ R@ FALSE _CF-TASK-TEXT _CON-TASK R> _CF-SERIAL @ _CON-ADD ;
+    >R _CF-STATE$ R@ FALSE _CF-TASK-TEXT _CON-TASK R@ _CF-SERIAL @ _CON-ADD
+    _CON-SEL @ _CON-BASE @ + 1+ R> _CF-REF ! ;
 
 : _CF-REFRESH  ( row -- )
     >R _CF-STATE$ R@ _CON-TAG!
@@ -91,15 +94,28 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
         THEN
     LOOP DROP ;
 
+\ A clear retires all earlier reference numbers. Check the number and
+\ the issue before touching the row or publishing a link to it.
+: _CF-TASK-INDEX  ( tid -- i|-1 )
+    DUP _CF-REF @ _CON-BASE @ - 1- DUP _CON-AT ?DUP 0= IF 2DROP -1 EXIT THEN
+    >R SWAP DUP _CF-READ _CF-ISSUE @ _CF-SERIAL @ =
+    R@ _CON-R-GEN + @ _CF-SERIAL @ = AND
+    R> _CON-R-KIND + @ _CON-TASK = AND 0= IF DROP -1 THEN ;
+
 : _CF-TASKS  ( -- found? )
-    FALSE _CON-COUNT 0 ?DO
-        I _CON-ITEM DUP _CON-R-KIND + @ _CON-TASK = IF
-            DUP _CON-ID OVER _CF-READ
-            _CF-SERIAL @ = SWAP _CF-ISSUE @ _CF-SERIAL @ = AND IF
-                DUP _CF-REFRESH I _CON-SEL ! NIP TRUE SWAP
-            THEN
-        THEN DROP
-    LOOP ;
+    -1 UROKO-TASK-CAPACITY 0 ?DO
+        I 1+ _CF-TASK-INDEX DUP 0< IF DROP ELSE
+            DUP _CON-ITEM _CF-REFRESH MAX
+        THEN
+    LOOP DUP 0< IF DROP FALSE ELSE _CON-SEL ! TRUE THEN ;
+
+: _CF-BROWSE-TASKS  ( -- )
+    FALSE UROKO-TASK-CAPACITY 0 ?DO
+        I 1+ _CF-TASK-INDEX DUP 0< IF DROP ELSE
+            SWAP 0= IF S" Tasks" _CON-SECTION+ THEN
+            I 1+ FALSE _CF-TASK-TEXT _CON-LINK-RESULT 3 ROLL _CON-BASE @ _CON-LINK TRUE
+        THEN
+    LOOP DROP ;
 
 \ An observation never collects a result. A reused slot ends the watch.
 : _CF-POLL  ( tid serial -- a u live? )
@@ -362,14 +378,12 @@ VARIABLE _CON-BT-RO-HIT
         EVAL-S-TOKENS EXIT
     THEN
     DROP
-    _CON-MSG-RST S" Built " _CON-MSG+
-    _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-MSG+
-    S"  (" _CON-MSG+ _CON-BT-TLEN @ NUM>STR _CON-MSG+
-    S"  bytes)" _CON-MSG+
-    S" Built" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-BT-PL @ _CON-URI IRES-PLACE! 0= IF
-        _CON-URI _CON-STR _CON-RESOURCE DROP _CON-URI CV-FREE
-    THEN 0 ;
+        _CON-URI _CON-STR _CON-RESOURCE _CON-URI CV-FREE 0= IF
+            S" Built" _CON-SEL @ _CON-ITEM _CON-TAG! 0 EXIT
+        THEN
+    THEN
+    S" Built" _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-LINE 0 ;
 
 VARIABLE _CON-LM-PA
 VARIABLE _CON-LM-PU
@@ -417,7 +431,7 @@ VARIABLE _CON-LM-TID
         _CON-FT-CURRENT? IF
             _CON-TOK-BUF @ _CON-LM-TLEN @ _CON-RUN-CAPTURED-TOK
             DUP 0= IF
-                _CON-MSG-RST S" Loaded " _CON-MSG+
+                _CON-MSG-RST
                 _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-MSG+
                 S"  (token form)" _CON-MSG+
                 S" Loaded" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
@@ -436,10 +450,10 @@ VARIABLE _CON-LM-TID
     THEN
     _CON-SRC-BUF @ _CON-LM-SLEN @ _CON-RUN-CAPTURED-SRC
     DUP 0= IF
-        _CON-MSG-RST S" Loaded " _CON-MSG+
+        _CON-MSG-RST
         _CON-PATH-BUF _CON-PATH-U @ _CON-MSG+
         S"  (source)" _CON-MSG+
-        S" Source" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
+        S" Loaded" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     ELSE
         _CON-MSG-RST S" Load failed (status " _CON-MSG+
         DUP NUM>STR _CON-MSG+ S" )" _CON-MSG+
@@ -534,7 +548,7 @@ VARIABLE _CON-LM-ANY
     IF
         S" Modules" S" :build #4   :load #4   :load /hello-uroko.f" _CON-LINE
         S" Evaluate" S" Type a line of code, or use :forth or :uroko." _CON-LINE
-    ELSE S" Try a command" S" Type  2 3 + .  and press Enter. Or send a saved file from Pad with Build > Inspect Saved File." _CON-GUIDE 0 0 _CON-ADD THEN ;
+    ELSE S" Try a command" S" Type  6 7 * .  beside Run and press Enter to get 42. Up recalls the command." _CON-GUIDE 0 0 _CON-ADD THEN ;
 
 : _CF-RUN  ( a u op place|0 -- status )
     _CF-BOUND ! DUP _CON-EVAL = IF DROP _CON-RUN-CAPTURED-SRC EXIT THEN
@@ -575,10 +589,11 @@ VARIABLE _CON-LM-ANY
     0 _CON-CAP-BUF ! 0 _CON-SRC-BUF ! 0 _CON-TOK-BUF !
     -1 _CON-LAST-ENG ! 0 _CON-LM1-COUNT !
     ['] _CF-TASKS _CON-TASKS-XT !
+    ['] _CF-BROWSE-TASKS _CON-BROWSE-TASKS-XT !
     ['] _CF-TASK-DETAIL _CON-TASK-XT !
-    _CON-CAP-SIZE ALLOCATE 0<> ABORT" console: capture alloc" _CON-CAP-BUF !
-    _CON-SRC-SIZE ALLOCATE 0<> ABORT" console: source alloc" _CON-SRC-BUF !
-    _CON-TOK-SIZE ALLOCATE 0<> ABORT" console: token alloc" _CON-TOK-BUF !
+    _CON-CAP-SIZE ALLOCATE 0<> ABORT" Control: capture alloc" _CON-CAP-BUF !
+    _CON-SRC-SIZE ALLOCATE 0<> ABORT" Control: source alloc" _CON-SRC-BUF !
+    _CON-TOK-SIZE ALLOCATE 0<> ABORT" Control: token alloc" _CON-TOK-BUF !
     _CON-CURRENT-INSTANCE @ _CON-INIT ;
 
 CREATE _CF-COMP-DESC COMP-DESC ALLOT

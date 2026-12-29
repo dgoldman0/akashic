@@ -32,14 +32,14 @@
 <split ratio=26>
 <region id=system arrange=stack>
 <status style=color:white;background-color:#303c55>
-<label text="System"/>
+<label text="System browser"/>
 </status>
 <scroll focusable=false>
 <region id=browser style=color:#eeeeee;background-color:#151d28/>
 </scroll>
 <toolbar>
-<action do=browse text="Browse" style=color:white;background-color:#29456c/>
-<action do=refresh text="Refresh" style=color:white;background-color:#34415b/>
+<action do=browse text="[ Browse ]" style=color:white;background-color:#29456c/>
+<action do=refresh text="[ Refresh ]" style=color:white;background-color:#34415b/>
 </toolbar>
 </region>
 <region id=terminal arrange=stack>
@@ -51,17 +51,20 @@
 <region id=control-body style=color:#eeeeee;background-color:#121821/>
 </scroll>
 <toolbar id=context>
-<action id=first do=tool text="Browse" style=color:white;background-color:#00695c/>
-<action id=second do=tool text="Commands" style=color:white;background-color:#34517a/>
+<action id=first do=tool text="Commands" style=color:white;background-color:#00695c/>
+<action id=second do=tool text="List system" style=color:white;background-color:#34517a/>
 <action id=third do=tool text="Load" style=color:white;background-color:#394362/>
 <action id=fourth do=tool text="Reveal" style=color:white;background-color:#354961/>
 </toolbar>
 </region>
 </split>
 <toolbar id=command-line>
-<split ratio=84>
+<split ratio=11>
+<label id=prompt text="Command >" style=color:white;background-color:#00695c;text-align:center/>
+<split ratio=85>
 <region id=entry style=color:white;background-color:#173548/>
-<action id=submit do=submit text="Run" style=color:white;background-color:#00695c/>
+<action id=submit do=submit text="[ Run ]" style=color:white;background-color:#00695c/>
+</split>
 </split>
 </toolbar>
 <status id=sbar style=color:white;background-color:#18283a>

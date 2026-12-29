@@ -91,7 +91,8 @@ _CON-CURRENT-STATE CMP-CELL: _CON-LANGUAGE-XT \ ( verb-a verb-u -- supported? )
 _CON-CURRENT-STATE CMP-CELL: _CON-GUIDE-XT    \ ( help? -- ) provider hints
 _CON-CURRENT-STATE CMP-CELL: _CON-STATUS-XT  \ ( -- ) append provider status
 _CON-CURRENT-STATE CMP-CELL: _CON-CLOSE-XT
-_CON-CURRENT-STATE CMP-CELL: _CON-TASKS-XT   \ ( -- ) append owned tasks
+_CON-CURRENT-STATE CMP-CELL: _CON-TASKS-XT   \ ( -- found? ) refresh tasks
+_CON-CURRENT-STATE CMP-CELL: _CON-BROWSE-TASKS-XT
 _CON-CURRENT-STATE CMP-CELL: _CON-TASK-XT    \ ( id serial cancel? -- )
 _CON-CURRENT-STATE CMP-CELL: _CON-POLL-XT    \ ( id serial -- tag-a tag-u live? )
 _CON-CURRENT-STATE RTAB-SIZE CMP-FIELD: _CON-ITEMS

@@ -500,7 +500,10 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         "_CON-SEL @ _CON-ITEM _CON-R-DETAIL + @ 0= THROW",
         "0 _CON-DO-CANCEL",
         'S" :file vfs://work/pad-task.f" _CI CONTROL-EVAL-TEXT THROW',
+        '_CON-SEL @ CONSTANT _SELECTED-SOURCE',
         'S" :build" _CI CONTROL-EVAL-TEXT THROW',
+        '_CON-SEL @ _SELECTED-SOURCE <> THROW',
+        '_CON-COUNT _SELECTED-SOURCE - 3 <> THROW',
         'S" :load" _CI CONTROL-EVAL-TEXT THROW',
         # (e) Edit /pad-task.f WITHOUT rebuilding .ft -> stale fallback to source
         "0 _SRC1-U !",
@@ -710,12 +713,12 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
 
     # Inspect captured transcript rows
     assert "ROW[Output]=5" in raw_out
-    assert "ROW[Built]=Built /pad-task.ft" in raw_out
-    assert "ROW[Loaded]=Loaded /pad-task.ft (token form)" in raw_out
+    assert "ROW[Built]=vfs://work/pad-task.ft" in raw_out
+    assert "ROW[Loaded]=/pad-task.ft (token form)" in raw_out
     assert raw_out.count("ROW[Complete]=CUBE on LM-1   Task 1 ") == 1
     assert "ROW[Output]=0 125" in raw_out
     assert "ROW[Source]=/pad-task.ft is out of date; loading source" in raw_out
-    assert "ROW[Source]=Loaded /pad-task.f (source)" in raw_out
+    assert "ROW[Loaded]=/pad-task.f (source)" in raw_out
     assert "ROW[Output]=0 35" in raw_out
     assert "ROW[Error]=Workspace is read-only" in raw_out
     assert "ROW[Output]=42" in raw_out

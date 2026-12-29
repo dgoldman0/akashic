@@ -124,6 +124,9 @@ class WorkshopJourney(FrameBoundJourney):
     requires_menu_bar = False
     (
         READY,
+        TRY_COMMAND,
+        TRY_TYPED,
+        TRY_RESULT,
         FEXP_FOCUS,
         FEXP_LIBS_SEL,
         FEXP_DOCS_SEL,
@@ -163,9 +166,10 @@ class WorkshopJourney(FrameBoundJourney):
         CON_PZ_LOAD_DONE,
         CON_PZ_EVAL_TYPED,
         CON_PZ_EVAL_DONE,
-    ) = range(40)
+    ) = range(43)
 
     _TILE_STAGES = (
+        (TRY_COMMAND, TRY_RESULT, CONTROL_TILE),
         (FEXP_FOCUS, FEXP_DOCS_SEL, FEXP_TILE),
         (PAD_FOCUS, PAD_SAVED, PAD_TILE),
         (CON_FOCUS, CALL_RESULT, CONTROL_TILE),
@@ -234,6 +238,16 @@ class WorkshopJourney(FrameBoundJourney):
         ), None)
 
     @staticmethod
+    def _action(projection, bounds, *labels):
+        """Find a visible UIDL toolbar row and point at its first requested action."""
+        left, top, right, bottom = bounds
+        for row in range(bottom - 1, top - 1, -1):
+            line = projection.cell_line(row)[left:right]
+            if all(f"[ {label} ]" in line for label in labels):
+                return f"{left + line.index(labels[0])},{row}"
+        return None
+
+    @staticmethod
     def _completed(cards, operation):
         return any(
             item.fields[0].text.startswith("Request")
@@ -276,7 +290,35 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait(f"a visible command field on first paint, saw {visible}")
             self.evidence["terminal_visible_at_open"] = True
             return self._focus(
-                FEXP_TILE, "workshop-tiles-open", self.FEXP_FOCUS, offer, generation, sender
+                CONTROL_TILE, "workshop-tiles-open", self.TRY_COMMAND, offer, generation, sender
+            )
+
+        if self.stage <= self.TRY_RESULT:
+            bounds = _workshop_tile_bounds(projection, CONTROL_TILE)
+            entry = self._entry(projection, bounds)
+            if entry is None:
+                return self._wait("the command field after focus")
+            if self.stage == self.TRY_COMMAND:
+                return self._step(
+                    "control-first-line", "send_text", "6 7 * .",
+                    self.TRY_TYPED, offer, generation, sender,
+                )
+            if self.stage == self.TRY_TYPED:
+                if entry.content.text != "6 7 * .":
+                    return self._wait(f"the first command without a shortcut, saw {entry.content.text!r}")
+                run = self._action(projection, bounds, "Run")
+                if not run:
+                    return self._wait("the Run action beside the command field")
+                return self._step(
+                    "control-run", "pointer_click", run, self.TRY_RESULT, offer, generation, sender,
+                )
+            cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
+            if (not cards or not cards.selected or entry.content.text
+                    or tuple(f.text.strip() for f in cards.selected.fields) != ("Output", "42")):
+                return self._wait("the answer 42 and an empty command field")
+            self.evidence["first_calculation"] = "42"
+            return self._focus(
+                FEXP_TILE, "control-first-result", self.FEXP_FOCUS, offer, generation, sender
             )
 
         if self.stage <= self.FEXP_DOCS_SEL:
@@ -497,22 +539,21 @@ class WorkshopJourney(FrameBoundJourney):
                     or "57 bytes" not in fields[0] or fields[1] != PAD_URI):
                 return self._wait("the file Pad sent selected in Control")
             self.evidence["received_file"] = fields[-1]
-            left, top, right, bottom = bounds
-            for row in range(bottom - 1, top - 1, -1):
-                line = projection.cell_line(row)[left:right]
-                if all(action in line for action in ("Build", "Load", "Open", "Reveal")):
-                    break
-            else:
+            self.source_key = table.selected.item_key
+            build = self._action(projection, bounds, "Build", "Load", "Open", "Reveal")
+            if not build:
                 return self._wait("the file actions beside the selected source")
             return self._step(
-                "control-received-file", "pointer_click", f"{left + line.index('Build')},{row}",
+                "control-received-file", "pointer_click", build,
                 self.CON_BUILD_DONE, offer, generation, sender,
             )
         if self.stage == self.CON_BUILD_DONE:
-            if (not fields or not fields[0].startswith("Source") or fields[1] != PAD_URI
-                    or not all(text in rows for text in (
-                        "Built /pad-task.ft", "138 bytes", PAD_URI + "t"
-                    ))):
+            if (not fields or table.selected.item_key != self.source_key or fields[1] != PAD_URI
+                    or sum(row.fields[1].text == PAD_URI for row in table.content.items) != 1
+                    or not any(
+                        row.fields[0].text.startswith("Built") and "138 bytes" in row.fields[0].text
+                        and row.fields[1].text == PAD_URI + "t" for row in table.content.items
+                    )):
                 return self._wait("the built token file and its selected source")
             self.evidence["built_token_file"] = "/pad-task.ft"
             return self._step(
@@ -564,6 +605,8 @@ class WorkshopJourney(FrameBoundJourney):
             if (not fields or not fields[0].startswith("Task") or "Complete" not in fields[0]
                     or fields[1] != "CUBE on LM-1"):
                 return self._wait("selected completed CUBE task")
+            if not self._action(projection, bounds, "Inspect task"):
+                return self._wait("the Inspect task action")
             self.task_key = table.selected.item_key
             return self._step(
                 "control-tasks", "send_key", "enter",
@@ -574,6 +617,8 @@ class WorkshopJourney(FrameBoundJourney):
                     or not all(item in fields[1] for item in ("Task 1", "Issue 1", "Status 0"))
                     or "0 125" not in rows):
                 return self._wait("task details beside the earlier result")
+            if not self._action(projection, bounds, "Collapse"):
+                return self._wait("the Collapse action after inspecting a task")
             self.evidence["inspected_task"] = "CUBE on LM-1"
             return self._step(
                 "control-inspected", "send_key", "ctrl+e",
@@ -604,6 +649,8 @@ class WorkshopJourney(FrameBoundJourney):
             if (not fields or not fields[0].startswith("File") or fields[1] != PAD_URI
                     or not self._completed(table, "pad.document.active")):
                 return self._wait("the resource returned by Pad")
+            if not self._action(projection, bounds, "Build", "Load", "Open", "Reveal"):
+                return self._wait("file actions replacing task actions when Pad replies")
             self.evidence["called_pad"] = fields[-1]
             self.read_command = f":call fexplorer.file.text {fields[0].split()[-1]}"
             return self._step(
@@ -670,6 +717,8 @@ class WorkshopJourney(FrameBoundJourney):
             if check is None:
                 return self._wait("Control path prompt")
             if self.stage == self.CHECK_OPEN:
+                if not self._action(projection, bounds, "Cancel input"):
+                    return self._wait("cancel input while checking a path")
                 return self._step(
                     "control-path-prompt", "send_text", "/hello-uroko.f",
                     self.CHECK_TYPED, offer, generation, sender,

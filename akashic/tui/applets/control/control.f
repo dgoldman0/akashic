@@ -29,15 +29,20 @@ REQUIRE terminal.f
         THEN
     THEN ;
 
+\ A key or a reply may reach paint before the next timer tick. Request
+\ service in Control's own document after dispatch and before that paint.
+: _CON-INVALIDATE  ( -- )
+    TRUE _CON-REFRESH ! TRUE _CON-CURRENT-INSTANCE @ CINST-SERVICE! ;
+
 : _CON-SYNC  ( -- )
     _CON-LIST @ ?DUP IF
         _CON-COUNT OVER LST-RECOUNT
         DUP LST-REFRESH _CON-SEL @ SWAP LST-SELECT
-        TRUE _CON-REFRESH !
+        _CON-INVALIDATE
     THEN ;
 
 : _CON-HELLO  ( -- )
-    S" Getting started" S" Open a running app to see what it can do. Open a place to find a file."
+    S" Explore the system" S" Choose an app to see its operations, or open a place to find a file."
     _CON-GUIDE 0 0 _CON-ADD
     _CON-GUIDE-XT @ ?DUP IF FALSE SWAP EXECUTE THEN ;
 
@@ -77,7 +82,8 @@ REQUIRE terminal.f
         _CON-ENTRY-TEXT _CON-SUSPENDED CV-STRING! IF 2DROP DROP _CON-OOM EXIT THEN
     THEN
     _CON-SUBJECT @ _CON-PROMPT-ROW ! ROT _CON-PROMPT-XT !
-    TRUE _CON-REFRESH ! 2DUP _CON-ENTRY-LABEL _CON-ENTRY-W @ INP-SET-PLACEHOLDER
+    _CON-INVALIDATE S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Input >" UTUI-SET-ATTR THEN
+    2DUP _CON-ENTRY-LABEL _CON-ENTRY-W @ INP-SET-PLACEHOLDER
     _CON-ENTRY-W @ INP-CLEAR _CON-FOCUS-ENTRY ;
 
 : _CON-INSPECT  ( -- )
@@ -115,15 +121,10 @@ REQUIRE terminal.f
         R> DROP S" Choose a source file or give a module path" _CON-FAIL EXIT
     THEN
     _CON-TARGET _CON-FILE@ DUP 0= IF DROP 2DROP R> DROP _CON-STALE EXIT THEN
-    R> SWAP _CON-SUBMIT DUP _CON-ERROR ! 0= IF
-        \ Stay on the source after a build so loading it needs no new input.
-        _CON-TARGET _CON-GRANT ?DUP IF
-            >R S" Source" _CON-TARGET _CON-TEXT _CON-FILE R> _CON-PLACE-ADD
-            _CON-NOMEM @ 0= IF
-                _CON-TARGET _CON-R-DETAIL + @ _CON-SEL @ _CON-ITEM _CON-R-DETAIL + !
-                _CON-SEL @ _CON-LAST-FILE !
-            THEN
-        ELSE _CON-STALE THEN
+    R> DUP >R SWAP _CON-SUBMIT DUP _CON-ERROR ! 0= R> _CON-BUILD = AND IF
+        \ The generated token has its own reference. Keep the original
+        \ source selected for Load and for the next interapplet request.
+        _CON-SUBJECT @ DUP _CON-SEL ! _CON-LAST-FILE !
     THEN ;
 : _CON-LOAD-ARG  ( a u -- ) _CON-LOAD _CON-MODULE ;
 : _CON-BUILD-ARG  ( a u -- ) _CON-BUILD _CON-MODULE ;
@@ -210,8 +211,9 @@ REQUIRE terminal.f
 
 : _CON-ENTRY-DONE  ( -- )
     _CON-PROMPT-XT @ IF
-        TRUE _CON-REFRESH ! 0 _CON-PROMPT-XT ! _CON-SUSPENDED _CON-STR _CON-SET-TEXT
-        _CON-SUSPENDED CV-FREE _CON-PLACEHOLDER S" Run" _CON-ENTRY-LABEL
+        _CON-INVALIDATE 0 _CON-PROMPT-XT ! _CON-SUSPENDED _CON-STR _CON-SET-TEXT
+        _CON-SUSPENDED CV-FREE _CON-PLACEHOLDER S" [ Run ]" _CON-ENTRY-LABEL
+        S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Command >" UTUI-SET-ATTR THEN
     ELSE
         _CON-ENTRY-W @ INP-CLEAR _CON-RECALL-RESET
     THEN _CON-FOCUS-ENTRY ;
@@ -224,7 +226,7 @@ REQUIRE terminal.f
     ELSE 2DROP THEN _CON-ENTRY-DONE ;
 
 : _CON-DO-PAD  ( elem -- ) DROP S" :call pad.document.active" _CON-MENU ;
-: _CON-DO-REFRESH  ( elem -- ) DROP TRUE _CON-REFRESH ! ;
+: _CON-DO-REFRESH  ( elem -- ) DROP _CON-INVALIDATE _CON-FOCUS-ENTRY ;
 : _CON-DO-RESULTS  ( elem -- ) DROP _CON-E-BODY @ ?DUP IF UTUI-FOCUS! THEN ;
 : _CON-DO-BROWSE  ( elem -- ) DROP _CON-E-NAV @ ?DUP IF UTUI-FOCUS! THEN ;
 : _CON-DO-BACK  ( elem -- ) DROP _CON-ENTRY-DONE ;
@@ -271,7 +273,8 @@ REQUIRE terminal.f
 : _CON-ACTION  ( i -- a ) CELLS _CON-ACTIONS + ;
 : _CON-BAR-ADD  ( a u xt -- )
     _CON-BAR-COUNT @ DUP >R _CON-ACTION !
-    R> _CON-BUTTON -ROT S" text" 2SWAP UTUI-SET-ATTR 1 _CON-BAR-COUNT +! ;
+    _CON-MSG-RST S" [ " _CON-MSG+ _CON-MSG+ S"  ]" _CON-MSG+
+    R> _CON-BUTTON S" text" _CON-MSG UTUI-SET-ATTR 1 _CON-BAR-COUNT +! ;
 
 : _CON-TOOL  ( elem -- )
     _CON-BAR-COUNT @ 0 ?DO
@@ -319,8 +322,8 @@ REQUIRE terminal.f
             _CON-TYPED OF DROP S" Edit command" ['] _CON-DO-USE _CON-BAR-ADD EXIT ENDOF
         ENDCASE DROP
     THEN
-    S" Browse" ['] _CON-DO-BROWSE _CON-BAR-ADD
     S" Commands" ['] _CON-DO-HELP _CON-BAR-ADD
+    _CON-TASKS-XT @ IF S" List tasks" ['] _CON-DO-TASKS _CON-BAR-ADD THEN
     _CON-SUBMIT-XT @ IF S" Load module" ['] _CON-DO-LOAD _CON-BAR-ADD THEN ;
 
 : _CON-BAR  ( -- )
@@ -426,6 +429,7 @@ REQUIRE terminal.f
 
 : CONTROL-EVENT-CB  ( event instance -- consumed? )
     _CON-ACTIVATE _CON-ENTRY-W @ 0= IF DROP FALSE EXIT THEN
+    TRUE _CON-CURRENT-INSTANCE @ CINST-SERVICE!
     UTUI-FOCUS _CON-E-ENTRY @ = IF
         DUP @ KEY-T-SPECIAL = OVER KEY-MODS@ 0= AND IF KEY-CODE@ _CON-ENTRY-KEY EXIT THEN
     ELSE
@@ -440,7 +444,9 @@ REQUIRE terminal.f
     _CON-SELECTED _CON-COUNT 1- <> IF _CON-SELECTED ELSE -1 THEN
     _CON-REPLIES _CON-POLL OR IF
         DUP 0< IF DROP ELSE _CON-SEL ! THEN _CON-SYNC TRUE
-    ELSE DROP FALSE THEN ;
+    ELSE DROP FALSE THEN
+    _CON-LIST @ IF _CON-CURRENT-INSTANCE @ CONTROL-TICK-CB THEN
+    _CON-SERVICE! ;
 
 : CONTROL-REQUEST-CLOSE-CB  ( reason instance -- decision ) 2DROP APP-CLOSE-D-ALLOW ;
 
