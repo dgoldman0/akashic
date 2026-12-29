@@ -264,12 +264,16 @@ class WorkshopJourney(FrameBoundJourney):
             browser = self._items(projection, CONTROL_TILE, ItemViewRole.SECTIONS)
             names = {item.fields[0].text for item in browser.content.items} if browser else set()
             if not {"Get file from Pad", "Pad", "Control", "File Explorer", "Agent",
-                    "Workspace", "Libraries", "Reference"} <= names:
+                    "Workspace", "Libraries"} <= names:
                 return self._wait(f"Control's running apps and places, saw {sorted(names)}")
+            if "Reference" in names:
+                raise PhysicalDesktopAcceptanceError("Control listed the docs binding reserved for Pad and File Explorer")
             if not self._items(projection, CONTROL_TILE, ItemViewRole.CARDS):
                 return self._wait("Control's introductory cards")
             if self._entry(projection, bounds) is None:
-                return self._wait("a visible command field on first paint")
+                visible = [(field.left, field.top, field.content.placeholder)
+                           for field in projection.semantic_field_claims]
+                return self._wait(f"a visible command field on first paint, saw {visible}")
             self.evidence["terminal_visible_at_open"] = True
             return self._focus(
                 FEXP_TILE, "workshop-tiles-open", self.FEXP_FOCUS, offer, generation, sender
@@ -279,7 +283,19 @@ class WorkshopJourney(FrameBoundJourney):
             return self._fexp(offer, generation, projection, sender)
         if self.stage <= self.PAD_SAVED:
             return self._pad(offer, generation, projection, sender)
-        return self._terminal(offer, generation, projection, sender)
+        progress = self._terminal(offer, generation, projection, sender)
+        if progress.milestone is None and self.waiting:
+            bounds = _workshop_tile_bounds(projection, CONTROL_TILE)
+            left, top, right, bottom = bounds
+            cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
+            recent = [tuple(field.text for field in item.fields)
+                      for item in cards.content.items[-4:]] if cards else []
+            controls = [projection.row_text(row, left, right).strip()
+                        for row in range(max(top, bottom - 5), bottom)]
+            entry = self._entry(projection, bounds)
+            self.waiting += (f" | recent {recent} | controls {controls}"
+                             f" | input {entry.content.text if entry else None!r}")
+        return progress
 
     def _fexp(self, offer, generation, projection, sender) -> JourneyProgress:
         bounds = _workshop_tile_bounds(projection, FEXP_TILE)
