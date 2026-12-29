@@ -183,9 +183,11 @@ which of the Practice's scripts it made new, changed or dropped, as in
 script asks for the person's approval again. The tables must stand on
 their own, each headed `[practice...]` or `[[practice...]]`.
 
-`org.akashic.control` can be an entry or an offer. By default it opens
-Activity and uses the component registry and file places Desk lends the
-instance. To open Control with the Workshop console, add this table.
+`org.akashic.control` can be an entry or an offer. Its [command line
+and interactive results](../tui/applets/control/control.md) work with
+the live registry, Desk's request endpoint and the places lent to the
+instance. Add the following table to enable Workshop's Forth and Uroko
+provider in that session.
 
 ```toml
 [control]

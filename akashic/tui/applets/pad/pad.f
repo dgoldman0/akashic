@@ -2420,6 +2420,33 @@ VARIABLE _PPS-IU
 : _PAD-DO-SAVE-AS  ( elem -- )
     DROP _PAD-SHOW-SAVE-AS ;
 
+\ Hand off a saved file by its place-relative locator. Only the recipient
+\ can resolve that locator in its own grants. Desk chooses the inspector.
+: _PAD-INSPECT-DONE  ( request -- )
+    DUP CBR.STATUS @ CBUS-S-OK <> IF
+        S" The inspector could not read this file" 2400 ASHELL-TOAST-WARNING
+    THEN CBR-FREE ;
+
+: _PAD-DO-INSPECT-FILE  ( elem -- )
+    DROP _PAD-ACTIVE @ 0< IF EXIT THEN
+    _PAD-ACTIVE @ _PAD-BUF-ENTRY
+    DUP _PBE-RESERVED + @ _PAD-ACTIVE-DOC OR IF
+        DROP S" Inspection needs a saved file" 2200 ASHELL-TOAST-WARNING EXIT
+    THEN
+    DUP _PBE-DIRTY + @ OVER _PBE-FNAME-L + @ 0= OR IF
+        DROP S" Save this file before inspecting it" 2200 ASHELL-TOAST-WARNING EXIT
+    THEN
+    CBR-NEW IF 2DROP S" Cannot allocate request" 2200 ASHELL-TOAST-ERROR EXIT THEN
+    >R DUP _PBE-FNAME-A + @ OVER _PBE-FNAME-L + @ ROT _PBE-PLACE + @
+    R@ CBR.ARGS IRES-PLACE! IF
+        R> CBR-FREE S" Cannot share this path" 2200 ASHELL-TOAST-WARNING EXIT
+    THEN
+    CPRINC-COMPONENT R@ CBR.PRINCIPAL !
+    ['] _PAD-INSPECT-DONE R@ CBR.COMPLETE-XT !
+    S" resource.inspect" R@ _PAD-CURRENT-INSTANCE @ CINST-POST-INTENT IF
+        R> CBR-FREE S" No file inspector available" 2200 ASHELL-TOAST-WARNING EXIT
+    THEN R> DROP ;
+
 \ Post: the active tab's text goes to its destination, saved first, once
 \ the person confirms it in Desk's review.
 : _PAD-DO-POST  ( elem -- )
@@ -3498,6 +3525,7 @@ VARIABLE _PSW-BYTE
     S" open"            ['] _PAD-DO-OPEN           UTUI-DO!
     S" save"            ['] _PAD-DO-SAVE           UTUI-DO!
     S" save-as"         ['] _PAD-DO-SAVE-AS        UTUI-DO!
+    S" inspect-file"    ['] _PAD-DO-INSPECT-FILE   UTUI-DO!
     S" save-all"        ['] _PAD-DO-SAVE-ALL       UTUI-DO!
     S" post"            ['] _PAD-DO-POST           UTUI-DO!
     S" build-install"   ['] _PAD-DO-BUILD-INSTALL  UTUI-DO!

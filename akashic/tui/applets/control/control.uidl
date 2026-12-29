@@ -2,25 +2,28 @@
 <!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <menubar id=mbar>
-<menu label=View>
-<item text=Activity do=activity key=Ctrl+Y/>
-<item text=Services do=services key=Ctrl+S/>
-<item id=console-view text=Console do=console key=Ctrl+G/>
+<menu label=Console>
+<item text="Command..." do=command key=Ctrl+E/>
+<item text="List System" do=list key=Ctrl+Y/>
+<item text="List Services" do=services key=Ctrl+S/>
+<item text="List Tasks" do=tasks key=Ctrl+T/>
 <separator/>
-<item text="Open Selection" do=open key=Ctrl+D/>
-<item text=Refresh do=refresh key=Ctrl+R/>
-<item id=task-cancel text="Cancel Inspected Task" do=cancel-task key=Ctrl+K/>
+<item text="Clear History" do=clear key=Ctrl+L/>
 <item text=Quit do=quit key=Ctrl+Q/>
 </menu>
-<menu id=console-menu label=Console>
-<item text="Evaluate Line" do=eval key=Ctrl+E/>
-<item text="Load Module..." do=load-module key=Ctrl+O/>
-<item text="Build Module..." do=build-module key=Ctrl+B/>
+<menu label=Result>
+<item text="Use Result" do=use/>
+<item text="Inspect Again" do=inspect key=Ctrl+R/>
+<item text="Watch or Stop Watching" do=watch key=Ctrl+W/>
+<item text="Cancel Work" do=cancel key=Ctrl+K/>
 <separator/>
-<item text="Clear Transcript" do=clear key=Ctrl+L/>
+<item text="Open File" do=open key=Ctrl+D/>
+<item text="Reveal File" do=reveal key=Ctrl+F/>
+<item id=build text="Build Module" do=build key=Ctrl+B/>
+<item id=load text="Load Module" do=load key=Ctrl+O/>
 </menu>
 <menu label=Help>
-<item text="About Control" do=about/>
+<item text=Commands do=help/>
 </menu>
 </menubar>
 <region id=control-body style=color:#eeeeee;background-color:#1c1c1c/>
@@ -28,15 +31,17 @@
 <label id=sbar-title text=Control/>
 <label id=sbar-state text=Ready/>
 </status>
-<action do=activity key=Ctrl+Y/>
+<action do=command key=Ctrl+E/>
+<action do=list key=Ctrl+Y/>
 <action do=services key=Ctrl+S/>
-<action do=console key=Ctrl+G/>
+<action do=tasks key=Ctrl+T/>
+<action do=inspect key=Ctrl+R/>
+<action do=watch key=Ctrl+W/>
+<action do=cancel key=Ctrl+K/>
 <action do=open key=Ctrl+D/>
-<action do=refresh key=Ctrl+R/>
-<action do=cancel-task key=Ctrl+K/>
-<action do=eval key=Ctrl+E/>
-<action do=load-module key=Ctrl+O/>
-<action do=build-module key=Ctrl+B/>
+<action do=reveal key=Ctrl+F/>
+<action do=build key=Ctrl+B/>
+<action do=load key=Ctrl+O/>
 <action do=clear key=Ctrl+L/>
 <action do=quit key=Ctrl+Q/>
 </uidl>

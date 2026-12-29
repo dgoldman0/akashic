@@ -122,6 +122,7 @@ selection.
 | Ctrl+H | Find and replace |
 | Ctrl+G | Go to line |
 | Ctrl+P | Go to file |
+| Ctrl+E | Ask Desk to inspect the saved file in a compatible applet such as [Control](../control/control.md) |
 | Ctrl+Shift+B | Build and install the active saved project manifest |
 | F4 | Open the source location from the most recent build failure |
 | Ctrl+B | Toggle sidebar |

@@ -19,18 +19,14 @@ Explorer, and the Agent.  The journey:
 3. Focuses Pad (starting on an untitled buffer in Workspace), authors a new
    Uroko module `/pad-task.f` defining `U: CUBE ( n: n -- r: n ) DUP DUP * * ;`,
    and saves it to Workspace via `Ctrl+S` -> `Save as:`.
-4. Focuses Control in its Console view:
-   - Compiles `/pad-task.f` on-machine into `/pad-task.ft` via `Ctrl+B`
-     (`Build .ft for:`) and verifies `Built /pad-task.ft`.
-   - Loads `/pad-task.f` via `Ctrl+O` (`Load module:`) and verifies
-     `Loaded /pad-task.ft (token form)`.
-   - Evaluates `5 W' CUBE TASK AWAIT . .` via `Ctrl+E` (`Forth/Uroko>`) and
-     verifies BOTH `0 125` AND `[Engine: LM-1] Uroko task ran on LM-1 chiplet`
-     (plus `[Engine: LM-1]` in Console's status bar).
-   - Inspects the completed task, checks the token file through the
-     workspace grant and returns to the same transcript.
+4. Sends the saved locator through Desk's resource.inspect intent. Builds
+   and loads the selected module without entering its path again. Checks
+   the generated file, the task result, dispatch engine and task details.
+5. Requests Pad's active file from Control, reveals the returned locator
+   in File Explorer and checks a starter file through a granted place.
+6. Exercises the provider's path lookup as well.
    - Attempts to build a token file for read-only shipped
-     `search/sliding-puzzle.f` via `Ctrl+B` and verifies Console refuses
+     `search/sliding-puzzle.f` with `:build` and verifies Control refuses
      with `Workspace is read-only`.
    - Loads `/sliding-puzzle-demo.f` (which `REQUIRE search/sliding-puzzle.f`
      from the read-only system volume) via `Ctrl+O`, evaluates
@@ -77,9 +73,11 @@ PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
 PAD_TASK_LINE2 = "U: CUBE ( n: n -- r: n ) DUP DUP * * ;"
 
-CON_EVAL_PROMPT = "Forth/Uroko>"
+CON_EVAL_PROMPT = "Control>"
+PAD_ACTIVE = ":call pad.document.active"
+PAD_URI = "vfs://workspace/" + PAD_TASK_FILE
 CON_LOAD_PROMPT = "Load module:"
-CON_BUILD_PROMPT = "Build .ft for:"
+RO_BUILD = ":build search/sliding-puzzle.f"
 
 UROKO_EVAL_CMD = "5 W' CUBE TASK AWAIT . ."
 PUZZLE_EVAL_CMD = "SOLVE-8PUZZLE . ."
@@ -139,22 +137,22 @@ class WorkshopJourney(FrameBoundJourney):
         PAD_SAVE_TYPED,
         PAD_SAVED,
         CON_FOCUS,
-        CON_BUILD_PROMPT_OPEN,
-        CON_BUILD_TYPED,
         CON_BUILD_DONE,
-        CON_LOAD_PROMPT_OPEN,
-        CON_LOAD_TYPED,
         CON_LOAD_DONE,
         CON_EVAL_PROMPT_OPEN,
         CON_EVAL_TYPED,
         CON_EVAL_DONE,
-        ACTIVITY,
+        TASKS,
         INSPECT,
+        CALL_OPEN,
+        CALL_TYPED,
+        CALL_RESULT,
+        REVEALED,
+        CON_RETURN,
         SERVICES,
         CHECK_OPEN,
         CHECK_TYPED,
         CHECK_DONE,
-        CON_RETURN,
         CON_RO_PROMPT_OPEN,
         CON_RO_TYPED,
         CON_RO_DONE,
@@ -169,7 +167,9 @@ class WorkshopJourney(FrameBoundJourney):
     _TILE_STAGES = (
         (FEXP_FOCUS, FEXP_DOCS_SEL, FEXP_TILE),
         (PAD_FOCUS, PAD_SAVED, PAD_TILE),
-        (CON_FOCUS, CON_PZ_EVAL_DONE, CONSOLE_TILE),
+        (CON_FOCUS, CALL_RESULT, CONSOLE_TILE),
+        (REVEALED, REVEALED, FEXP_TILE),
+        (CON_RETURN, CON_PZ_EVAL_DONE, CONSOLE_TILE),
     )
 
     def __init__(self, ready_markers: tuple[str, ...]):
@@ -260,7 +260,7 @@ class WorkshopJourney(FrameBoundJourney):
             bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
             if not _status_shows(projection, "Control", bounds):
                 return self._wait("Control title in its status bar")
-            if not self._console_has(projection, "Console ready"):
+            if not self._console_has(projection, "Forth and Uroko ready"):
                 return self._wait("Workshop Console initial transcript")
             return self._focus(
                 FEXP_TILE, "workshop-tiles-open", self.FEXP_FOCUS, offer, generation, sender
@@ -437,96 +437,50 @@ class WorkshopJourney(FrameBoundJourney):
         if _notice_claim(projection, PAD_SAVED_NOTICE) is None and not saved_tab:
             return self._wait("Pad Saved notice or selected, saved pad-task.f tab")
         self.evidence["pad_authored_module"] = PAD_TASK_FILE
-        return self._focus(
-            CONSOLE_TILE, "pad-task-saved", self.CON_FOCUS, offer, generation, sender
+        return self._step(
+            "pad-send-saved-file", "send_key", "ctrl+e", self.CON_FOCUS,
+            offer, generation, sender,
         )
+
+    @staticmethod
+    def _table(projection, tile):
+        left, top, right, bottom = _workshop_tile_bounds(projection, tile)
+        return next((
+            claim for claim in projection.semantic_item_view_claims
+            if left <= claim.left < claim.right <= right
+            and top <= claim.top < claim.bottom <= bottom
+            and claim.content.role is ItemViewRole.TABLE
+        ), None)
 
     def _console(self, offer, generation, projection, sender) -> JourneyProgress:
         bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
 
+        table = self._table(projection, self._tile())
+        selected = table.selected if table else None
+        fields = tuple(field.text for field in selected.fields) if selected else ()
+        rows = self._console_transcript_text(projection)
+        load_prompt = _prompt_claim(projection, CON_LOAD_PROMPT, bounds)
         if self.stage == self.CON_FOCUS:
             if not _status_shows(projection, "LM-1 ready", bounds):
-                return self._wait("Console status bar showing LM-1 ready")
+                return self._wait("Control status showing LM-1 ready")
+            if fields[1:] != ("File", PAD_URI):
+                return self._wait("the file Pad sent selected in Control")
+            self.evidence["received_file"] = fields[-1]
             return self._step(
-                "console-focused",
-                "send_key",
-                "ctrl+b",
-                self.CON_BUILD_PROMPT_OPEN,
-                offer,
-                generation,
-                sender,
-            )
-
-        # 1. Build /pad-task.ft on-machine
-        build_prompt = _prompt_claim(projection, CON_BUILD_PROMPT, bounds)
-        if self.stage == self.CON_BUILD_PROMPT_OPEN:
-            if build_prompt is None:
-                return self._wait("Console Build .ft prompt")
-            return self._step(
-                "console-build-prompt",
-                "send_text",
-                "/" + PAD_TASK_FILE,
-                self.CON_BUILD_TYPED,
-                offer,
-                generation,
-                sender,
-            )
-        if self.stage == self.CON_BUILD_TYPED:
-            if build_prompt is None:
-                raise PhysicalDesktopAcceptanceError("Console Build prompt closed early")
-            if build_prompt.content.text != "/" + PAD_TASK_FILE:
-                return self._wait("/pad-task.f typed in Build prompt")
-            return self._step(
-                "console-build-submitted",
-                "send_key",
-                "enter",
-                self.CON_BUILD_DONE,
-                offer,
-                generation,
-                sender,
+                "control-received-file", "send_key", "ctrl+b",
+                self.CON_BUILD_DONE, offer, generation, sender,
             )
         if self.stage == self.CON_BUILD_DONE:
-            if not self._console_has(projection, "Built /pad-task.ft"):
-                return self._wait("Console transcript Built /pad-task.ft")
+            if fields[1:] != ("Source", PAD_URI) or not all(text in rows for text in (
+                "Built /pad-task.ft", "File found, 138 bytes", "File " + PAD_URI + "t"
+            )):
+                return self._wait("the built token file and its selected source")
             self.evidence["built_token_file"] = "/pad-task.ft"
             return self._step(
-                "console-token-built",
-                "send_key",
-                "ctrl+o",
-                self.CON_LOAD_PROMPT_OPEN,
-                offer,
-                generation,
-                sender,
+                "control-built-selection", "send_key", "ctrl+o",
+                self.CON_LOAD_DONE, offer, generation, sender,
             )
 
-        # 2. Load /pad-task.f from its compiled .ft token form
-        load_prompt = _prompt_claim(projection, CON_LOAD_PROMPT, bounds)
-        if self.stage == self.CON_LOAD_PROMPT_OPEN:
-            if load_prompt is None:
-                return self._wait("Console Load module prompt")
-            return self._step(
-                "console-load-prompt",
-                "send_text",
-                "/" + PAD_TASK_FILE,
-                self.CON_LOAD_TYPED,
-                offer,
-                generation,
-                sender,
-            )
-        if self.stage == self.CON_LOAD_TYPED:
-            if load_prompt is None:
-                raise PhysicalDesktopAcceptanceError("Console Load prompt closed early")
-            if load_prompt.content.text != "/" + PAD_TASK_FILE:
-                return self._wait("/pad-task.f typed in Load prompt")
-            return self._step(
-                "console-load-submitted",
-                "send_key",
-                "enter",
-                self.CON_LOAD_DONE,
-                offer,
-                generation,
-                sender,
-            )
         if self.stage == self.CON_LOAD_DONE:
             if not self._console_has(projection, "Loaded /pad-task.ft (token form)"):
                 return self._wait("Console transcript Loaded /pad-task.ft (token form)")
@@ -581,30 +535,69 @@ class WorkshopJourney(FrameBoundJourney):
             self.evidence["lm1_uroko_task_result"] = "0 125"
             self.evidence["lm1_uroko_engine"] = "LM-1"
             return self._step(
-                "console-lm1-uroko-task-ran", "send_key", "ctrl+y",
-                self.ACTIVITY, offer, generation, sender,
+                "console-lm1-uroko-task-ran", "send_key", "ctrl+t",
+                self.TASKS, offer, generation, sender,
             )
-        if self.stage == self.ACTIVITY:
-            if "Complete CUBE on LM-1" not in self._console_transcript_text(projection):
-                return self._wait("completed CUBE in Activity")
+        if self.stage == self.TASKS:
+            if "Complete CUBE on LM-1" not in " ".join(fields):
+                return self._wait("selected completed CUBE task")
             return self._step(
-                "control-activity", "send_key", "enter",
+                "control-tasks", "send_key", "enter",
                 self.INSPECT, offer, generation, sender,
             )
         if self.stage == self.INSPECT:
-            rows = self._console_transcript_text(projection)
-            if not all(item in rows for item in ("Word CUBE", "Engine LM-1", "State Complete")):
-                return self._wait("inspected LM-1 task")
+            if not all(item in rows for item in ("Word CUBE", "Engine LM-1", "State Complete", "0 125")):
+                return self._wait("task details beside the earlier result")
             self.evidence["inspected_task"] = "CUBE on LM-1"
             return self._step(
-                "control-inspected", "send_key", "ctrl+s",
+                "control-inspected", "send_key", "ctrl+e",
+                self.CALL_OPEN, offer, generation, sender,
+            )
+        if self.stage == self.CALL_OPEN:
+            if eval_prompt is None:
+                return self._wait("command prompt for the Pad request")
+            return self._step(
+                "control-ask-pad", "send_text", PAD_ACTIVE,
+                self.CALL_TYPED, offer, generation, sender,
+            )
+        if self.stage == self.CALL_TYPED:
+            if eval_prompt is None or eval_prompt.content.text != PAD_ACTIVE:
+                return self._wait("Pad operation in the command prompt")
+            return self._step(
+                "control-post", "send_key", "enter",
+                self.CALL_RESULT, offer, generation, sender,
+            )
+        if self.stage == self.CALL_RESULT:
+            if fields[1:] != ("File", PAD_URI) or "Complete pad.document.active" not in rows:
+                return self._wait("the resource returned by Pad")
+            self.evidence["called_pad"] = fields[-1]
+            return self._step(
+                "control-reveal-result", "send_key", "ctrl+f",
+                self.REVEALED, offer, generation, sender,
+            )
+        if self.stage == self.REVEALED:
+            if not fields or fields[0] != PAD_TASK_FILE:
+                return self._wait("File Explorer showing Pad's file selected")
+            self.evidence["revealed_file"] = fields[0]
+            return self._focus(
+                CONSOLE_TILE, "explorer-revealed", self.CON_RETURN, offer, generation, sender
+            )
+        if self.stage == self.CON_RETURN:
+            if "Complete resource.reveal" not in rows:
+                return self._wait("File Explorer's reply in Control")
+            return self._step(
+                "control-received-reply", "send_key", "ctrl+s",
                 self.SERVICES, offer, generation, sender,
             )
         if self.stage == self.SERVICES:
-            if "workspace - Check path" not in self._console_transcript_text(projection):
+            places = [
+                row for row in table.content.items
+                if row.fields[-1].text.startswith("workspace - Check path")
+            ] if table else []
+            if not places or ":services" not in rows:
                 return self._wait("workspace file service")
             return self._step(
-                "control-services", "send_key", "enter",
+                "control-services", "item_open", table.value(places[-1].item_key),
                 self.CHECK_OPEN, offer, generation, sender,
             )
         if self.stage in (self.CHECK_OPEN, self.CHECK_TYPED):
@@ -613,65 +606,36 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait("Control path prompt")
             if self.stage == self.CHECK_OPEN:
                 return self._step(
-                    "control-path-prompt", "send_text", "/pad-task.ft",
+                    "control-path-prompt", "send_text", "/hello-uroko.f",
                     self.CHECK_TYPED, offer, generation, sender,
                 )
-            if check.content.text != "/pad-task.ft":
-                return self._wait("token path typed")
+            if check.content.text != "/hello-uroko.f":
+                return self._wait("starter file path typed")
             return self._step(
                 "control-path-submitted", "send_key", "enter",
                 self.CHECK_DONE, offer, generation, sender,
             )
         if self.stage == self.CHECK_DONE:
-            rows = self._console_transcript_text(projection)
-            if not all(item in rows for item in ("Place workspace", "Path /pad-task.ft", "File found,")):
+            if fields[1:] != ("File", "vfs://workspace/hello-uroko.f"):
                 return self._wait("workspace lookup result")
-            self.evidence["checked_path"] = "workspace /pad-task.ft"
+            self.evidence["checked_path"] = fields[-1]
             return self._step(
-                "control-path-found", "send_key", "ctrl+g",
-                self.CON_RETURN, offer, generation, sender,
+                "control-path-found", "send_key", "ctrl+e",
+                self.CON_RO_PROMPT_OPEN, offer, generation, sender,
             )
-        if self.stage == self.CON_RETURN:
-            if not self._console_has(projection, "0 125") or not _status_shows(
-                projection, "[Engine: LM-1]", bounds
-            ):
-                return self._wait("restored transcript and LM-1 attribution")
-            return self._step(
-                "control-console-restored",
-                "send_key",
-                "ctrl+b",
-                self.CON_RO_PROMPT_OPEN,
-                offer,
-                generation,
-                sender,
-            )
-
-        # 4. Verify read-only Libraries place refuses writes
         if self.stage == self.CON_RO_PROMPT_OPEN:
-            if build_prompt is None:
-                return self._wait("Console Build prompt for read-only library test")
+            if eval_prompt is None:
+                return self._wait("command prompt for the read-only library test")
             return self._step(
-                "console-ro-build-prompt",
-                "send_text",
-                "search/sliding-puzzle.f",
-                self.CON_RO_TYPED,
-                offer,
-                generation,
-                sender,
+                "console-ro-build-prompt", "send_text", RO_BUILD,
+                self.CON_RO_TYPED, offer, generation, sender,
             )
         if self.stage == self.CON_RO_TYPED:
-            if build_prompt is None:
-                raise PhysicalDesktopAcceptanceError("Console Build prompt closed early")
-            if build_prompt.content.text != "search/sliding-puzzle.f":
-                return self._wait("search/sliding-puzzle.f typed in Build prompt")
+            if eval_prompt is None or eval_prompt.content.text != RO_BUILD:
+                return self._wait("read-only build command")
             return self._step(
-                "console-ro-build-submitted",
-                "send_key",
-                "enter",
-                self.CON_RO_DONE,
-                offer,
-                generation,
-                sender,
+                "console-ro-build-submitted", "send_key", "enter",
+                self.CON_RO_DONE, offer, generation, sender,
             )
         if self.stage == self.CON_RO_DONE:
             if not self._console_has(projection, "Workspace is read-only"):

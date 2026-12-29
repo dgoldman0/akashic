@@ -56,7 +56,10 @@ def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
     applet = desk_applet("control")
     assert applet.component == "org.akashic.control"
     assert applet.entry == "CONTROL-ENTRY"
-    src = (AKASHIC_ROOT / "akashic" / applet.module).read_text(encoding="utf-8")
+    package = (AKASHIC_ROOT / "akashic" / applet.module).parent
+    src = "\n".join((package / name).read_text() for name in (
+        "control.f", "objects.f", "results.f", "requests.f"
+    ))
     for token in ("UROKO", "TOKEN-RECORD-SOURCE", "SOURCE-EVALUATE", "PBND-ROLE-NEXT"):
         assert token not in src
     provider = (AKASHIC_ROOT / "akashic/tui/applets/control/forth.f").read_text()
@@ -78,6 +81,9 @@ def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
     assert "<menubar id=mbar>" in uidl
     assert "<region id=control-body" in uidl
     assert "<status id=sbar" in uidl
+    assert "CINST-POST-INTENT" in src and "CINST-POST " in src
+    assert "CBR-APPROVE" not in src
+    assert "_CON-VIEW" not in src
 
 
 def test_shipped_library_inventory_matches_part1d() -> None:
@@ -94,6 +100,9 @@ def test_shipped_library_inventory_matches_part1d() -> None:
         "search/sliding-puzzle.f",
         "knowledge/concept-map.f",
         "tui/applets/control/control.f",
+        "tui/applets/control/results.f",
+        "tui/applets/control/objects.f",
+        "tui/applets/control/requests.f",
         "tui/applets/control/forth.f",
         "tui/applets/conceptmap/conceptmap.f",
         "tui/applets/daybook/planner.f",
@@ -409,11 +418,38 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         '        ." ROW[" I _CI CONTROL-ROW-TAG@ TYPE ." ]="',
         "        I _CI CONTROL-ROW-TEXT@ TYPE CR",
         "    LOOP ;",
-        ": _DUMP-ITEMS  ( -- )",
-        "    _CON-COUNT 0 ?DO",
-        '        I _CON-ITEM DUP _CON-R-TAG + OVER @ TYPE ." ="',
-        "        DUP _CON-R-TEXT + SWAP _CON-R-TEXT-U + @ TYPE CR",
-        "    LOOP ;",
+        ": _LAST-KIND  ( kind -- index )",
+        "    _CON-COUNT BEGIN DUP WHILE 1- DUP _CON-ITEM _CON-R-KIND + @",
+        "        2 PICK = IF NIP EXIT THEN REPEAT 2DROP -1 THROW ;",
+        ": _SELECT-KIND  ( kind -- ) _LAST-KIND _CON-SEL ! ;",
+        ": _USE-KIND  ( kind -- ) _LAST-KIND _CON-USE ;",
+        ": _HISTORY  ( -- ) _CON-COUNT 0 ?DO I _CON-ITEM DUP _CON-TAG TYPE",
+        '    ." =" _CON-TEXT TYPE CR LOOP ;',
+        "_CR 0 CBUS-NEW THROW CONSTANT _CB",
+        ": _POST  ( request ctx -- status ) DROP _CB CBUS-POST ;",
+        "' _POST _CEP IEND.POST-XT !",
+        "CINT-NEW THROW CONSTANT _ROUTER",
+        "_CI CINST-DESC _ROUTER CINT-REGISTER-COMP THROW",
+        'S" resource.inspect" _ROUTER CINT-RESOLVE 0= THROW',
+        ": _PUMP  ( caller -- ) 8 _CB CBUS-PUMP 1 <> THROW",
+        "    CONTROL-SERVICE-CB 0= THROW ;",
+        # A real deferred owner and a second operation that needs approval.
+        "VARIABLE _HELD 0 _HELD !",
+        ": _HOLD  ( request instance -- status ) DROP _HELD ! CBUS-S-ACCEPTED ;",
+        "CREATE _OWNER COMP-DESC ALLOT CREATE _WAIT CAP-DESC 2 * ALLOT",
+        "_WAIT CAP-DESC + CONSTANT _WRITE",
+        ": _INIT-PEER _OWNER COMP-DESC-INIT",
+        'S" test.owner" _OWNER COMP.ID-U ! _OWNER COMP.ID-A !',
+        'S" 1" _OWNER COMP.VERSION-U ! _OWNER COMP.VERSION-A !',
+        "_WAIT CAP-DESC-INIT",
+        "CAP-K-RESOURCE _WAIT CAP.KIND ! CAP-E-OBSERVE _WAIT CAP.EFFECTS !",
+        'S" test.wait" _WAIT CAP.ID-U ! _WAIT CAP.ID-A !',
+        "['] _HOLD _WAIT CAP.HANDLER-XT !",
+        "_WAIT _WRITE CAP-DESC MOVE",
+        'S" test.write" _WRITE CAP.ID-U ! _WRITE CAP.ID-A !',
+        "CAP-E-PERSIST _WRITE CAP.EFFECTS !",
+        "_WAIT _OWNER COMP.CAPS-A ! 2 _OWNER COMP.CAPS-N ! ; _INIT-PEER",
+        "_OWNER CINST-NEW THROW CONSTANT _PEER",
         "9999 REPORT",
     ]
     setup_out = _evaluate_program(rt, setup_lines, 500_000_000).decode(
@@ -445,6 +481,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         'S" /pad-task.f" _CI CONTROL-BUILD-FILE REPORT',
         # Verify /pad-task.ft exists in P-WORK and begins with MFTOKEN1 magic
         'S" /pad-task.ft" P-WORK @ PLACE-RESOLVE NIP REPORT',
+        'S" :load" _CI CONTROL-EVAL-TEXT EVAL-S-TOKENS <> THROW',
         # (c) Load /pad-task.f -> must use token form ([token])
         'S" /pad-task.f" _CI CONTROL-LOAD-FILE REPORT',
         # (d) Run Uroko TASK on LM-1 via Console evaluation
@@ -453,9 +490,10 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         "_CI CONTROL-FORTH-LM1-TASKS@ REPORT",
         # Inspect the retained issue, then try cancelling a completed task.
         "DEPTH CONSTANT _INITIAL-DEPTH",
-        "_CON-SHOW-ACTIVITY _DUMP-ITEMS 0 _CON-OPEN _DUMP-ITEMS",
-        "0 _CON-DO-CANCEL _DUMP-ITEMS",
-        "_CON-SHOW-CONSOLE",
+        "_CON-TASK _USE-KIND 0 _CON-DO-CANCEL",
+        'S" :file vfs://work/pad-task.f" _CI CONTROL-EVAL-TEXT THROW',
+        'S" :build" _CI CONTROL-EVAL-TEXT THROW',
+        'S" :load" _CI CONTROL-EVAL-TEXT THROW',
         # (e) Edit /pad-task.f WITHOUT rebuilding .ft -> stale fallback to source
         "0 _SRC1-U !",
         'S" U: CUBE ( n: n -- r: n ) DUP * 10 + ;" _S1+ _S1NL',
@@ -468,55 +506,99 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         'S" /ro-helper.ft" P-RO @ PLACE-RESOLVE NIP 0<> REPORT',
         'S" /ro-helper.f" _CI CONTROL-LOAD-FILE REPORT',
         'S" RO-VAL ." _CI CONTROL-EVAL-TEXT REPORT',
+        # A selected library file cannot be redirected to a writable
+        # namesake by the provider's ordinary path search.
+        'S" : RO-VAL 777 ;" S" /ro-helper.f" P-WORK @ _WRITE-PLACE-FILE',
+        'S" :file vfs://romods/ro-helper.f" _CI CONTROL-EVAL-TEXT THROW',
+        'S" :build" _CI CONTROL-EVAL-TEXT EVAL-S-MISMATCH <> THROW',
+        'S" /ro-helper.ft" P-WORK @ PLACE-RESOLVE NIP 0= THROW',
+        '_CON-FILE _SELECT-KIND S" :load" _CI CONTROL-EVAL-TEXT THROW',
+        'S" :forth RO-VAL 42 <> THROW" _CI CONTROL-EVAL-TEXT THROW',
         # (g) Practice with NO `modules` binding at all: build refused cleanly
         "_BUILD-PRACTICE-NO-MODULES",
         'S" /doc-only.f" _CI CONTROL-BUILD-FILE REPORT',
         # Control without the optional session, first with no endpoint.
         "CREATE _BARE-D APP-DESC ALLOT _BARE-D CONTROL-ENTRY",
         "_BARE-D APP.COMP-DESC @ CINST-NEW THROW CONSTANT _BARE",
-        "_BARE _BARE-D APP.INIT-XT @ EXECUTE _DUMP-ITEMS",
-        "_CON-SHOW-SERVICES _DUMP-ITEMS",
+        "_BARE _BARE-D APP.INIT-XT @ EXECUTE",
         'S" 1 2 +" _BARE CONTROL-EVAL-TEXT 0= THROW',
-        # Same registry, no language tasks. A stale instance must not resolve.
         "_CEP _BARE CINST.ENDPOINT !",
-        "TRUE _CI CINST-SERVICE! _CON-SHOW-ACTIVITY _DUMP-ITEMS",
-        "0 _CON-OPEN _DUMP-ITEMS",
-        "_CI _CR CREG-INST- THROW _BARE _CR CREG-INST+ THROW",
-        "0 _CON-DO-REFRESH _DUMP-ITEMS",
-        # A path runs with the selected grant. Test missing and revoked access.
-        "_CON-SHOW-SERVICES _DUMP-ITEMS 1 _CON-OPEN",
-        'S" /pad-task.ft" _CON-PATH-RESULT _DUMP-ITEMS',
-        '_CON-SHOW-SERVICES 1 _CON-OPEN S" /absent" _CON-PATH-RESULT _DUMP-ITEMS',
-        "_CON-SHOW-SERVICES 1 _CON-OPEN 0 _BARE CINST.ENDPOINT !",
-        'S" /pad-task.ft" _CON-PATH-RESULT _DUMP-ITEMS',
+        "TRUE _CI CINST-SERVICE! 0 _CON-DO-LIST",
+        "_CON-COMPONENT _USE-KIND",
+        "_CON-COMPONENT _SELECT-KIND 0 _CON-DO-WATCH",
+        "_CI CINST-TOUCH _BARE CONTROL-SERVICE-CB 0= THROW",
+        # Observe a non-module file, then pass it through the real bus.
+        'S" :file vfs://docs/doc-only.f" _BARE CONTROL-EVAL-TEXT THROW',
+        'S" :call control.resource.inspect" _BARE CONTROL-EVAL-TEXT 0= THROW',
+        "_CON-FILE _LAST-KIND _CON-ITEM _CON-REF _CON-MSG-RST",
+        'S" :call control.resource.inspect " _CON-MSG+ _CON-MSG+',
+        '_CON-MSG _BARE CONTROL-EVAL-TEXT THROW _BARE _PUMP',
+        '_CON-SEL @ _CON-ITEM _CON-R-KIND + @ _CON-FILE <> THROW',
+        'S" :build" _CI CONTROL-EVAL-TEXT 0= THROW',
+        'S" :call control.resource.selected" _BARE CONTROL-EVAL-TEXT THROW',
+        '0 _CON-DO-CANCEL _BARE _PUMP',
+        # The bus must reject a queued operation when its target closes.
+        'S" :call control.resource.selected" _BARE CONTROL-EVAL-TEXT THROW',
+        "_CI _CR CREG-INST- THROW _BARE _CR CREG-INST+ THROW _BARE _PUMP",
+        "0 _CON-NEXT-POLL ! _BARE CONTROL-SERVICE-CB 0= THROW",
+        "_CON-WATCHES @ THROW _CON-COMPONENT _SELECT-KIND 0 _CON-DO-INSPECT",
+        "_CON-OP _SELECT-KIND 0 _CON-DO-USE",
+        'S" :file vfs://work/pad-task.ft" _BARE CONTROL-EVAL-TEXT THROW',
+        'S" :file vfs://work/absent" _BARE CONTROL-EVAL-TEXT 0= THROW',
+        '_CON-FILE _SELECT-KIND 0 _BARE CINST.ENDPOINT !',
+        '0 _CON-DO-INSPECT _HISTORY _CEP _BARE CINST.ENDPOINT !',
+        # Clearing a long history cannot make an old number valid again.
+        '_CON-COUNT 1+ CONSTANT _NEXT-REF',
+        '0 _CON-DO-CLEAR _CON-BASE @ _NEXT-REF <> THROW',
+        'S" :inspect #1" _BARE CONTROL-EVAL-TEXT 0= THROW',
+        '_PEER _CR CREG-INST+ THROW',
+        'S" :call test.write" _BARE CONTROL-EVAL-TEXT THROW _BARE _PUMP',
+        '_HELD @ THROW',
+        'S" :call test.wait" _BARE CONTROL-EVAL-TEXT THROW',
+        '1 _CB CBUS-PUMP 1 <> THROW _HELD @ CBR-DEFERRED? 0= THROW',
+        '0 _CON-DO-CLEAR _CON-PENDING @ 1 <> THROW',
+        '0 _CON-DO-HELP _CON-REQUEST _SELECT-KIND 0 _CON-DO-CANCEL',
+        '_HELD @ CBR-CANCEL-REQUESTED? 0= THROW',
+        'CBUS-S-CANCELLED _HELD @ _PEER CBUS-COMPLETE-DEFERRED THROW',
+        '_BARE CONTROL-SERVICE-CB 0= THROW _BARE CINST-SERVICE? THROW',
+        'S" :call test.wait" _BARE CONTROL-EVAL-TEXT THROW 1 _CB CBUS-PUMP DROP',
+        '1 _HELD @ CBR.RESULT CV-MAP! THROW',
+        'S" file" 0 _HELD @ CBR.RESULT CV-MAP-SLOT! THROW',
+        'S" /pad-task.f" P-WORK @ 3 ROLL IRES-PLACE! THROW',
+        'CBUS-S-OK _HELD @ _PEER CBUS-COMPLETE-DEFERRED THROW',
+        '_BARE CONTROL-SERVICE-CB 0= THROW _CON-VALUES _USE-KIND _HISTORY',
+        # An owner may finish after the asking component shuts down.
+        'S" :call test.wait" _BARE CONTROL-EVAL-TEXT THROW 1 _CB CBUS-PUMP DROP',
         "_BARE _CR CREG-INST- THROW",
         "_BARE CONTROL-SHUTDOWN-CB _BARE CINST-FREE",
+        '_HELD @ CBR-CANCEL-REQUESTED? 0= THROW',
+        'CBUS-S-CANCELLED _HELD @ _PEER CBUS-COMPLETE-DEFERRED THROW',
+        '_PEER _CR CREG-INST- THROW _PEER CINST-FREE',
         # Cancel only a pending issue from this session. After reset a task
         # from elsewhere occupies the same slot. A stale cancel must do nothing.
-        "_CI _CON-ACTIVATE _CON-SHOW-CONSOLE",
+        "_CI _CON-ACTIVATE",
         "0 -1 UROKO-MACHINE!",
         "S\" 3 W' CUBE TASK DROP\" _CI CONTROL-EVAL-TEXT THROW",
-        "_CON-SHOW-ACTIVITY 2 _CON-OPEN _DUMP-ITEMS",
-        "0 _CON-DO-CANCEL _DUMP-ITEMS",
+        "_CON-TASK _USE-KIND 0 _CON-DO-WATCH",
+        "_CON-WATCHES @ 1 <> THROW 0 _CON-DO-CANCEL",
+        "_CI CONTROL-SERVICE-CB 0= THROW _CON-WATCHES @ THROW",
         "UROKO-RESET",
         "0 -1 UROKO-MACHINE!",
         "U: OTHER ( n: n -- n: n ) 1+ ;",
         "W' OTHER CONSTANT _OTH-WORD",
         ": _OTHER  ( -- ) 3 0 DO I _OTH-WORD TASK DROP LOOP ;",
-        "_OTHER 0 _CON-DO-CANCEL _DUMP-ITEMS",
+        "_OTHER 0 _CON-DO-CANCEL",
         '3 TASK-DONE? THROW',
         '3 AWAIT THROW 3 <> THROW',
-        "_CON-SHOW-ACTIVITY _DUMP-ITEMS",
-        '_CON-COUNT 1 <> THROW',
-        "_CON-SHOW-CONSOLE",
+        '_CON-COUNT _CON-TASKS _CON-COUNT 1- <> THROW',
         # A local task error is distinct from both cancellation and success.
         'S" U: FAIL-JOB ( n: n -- n: n ) DROP -77 THROW 0 ;" _CI CONTROL-EVAL-TEXT THROW',
         "S\" 1 W' FAIL-JOB TASK AWAIT 2DROP\" _CI CONTROL-EVAL-TEXT THROW",
-        "_CON-SHOW-ACTIVITY 0 _CON-OPEN _DUMP-ITEMS _CON-SHOW-CONSOLE",
+        "_CON-TASK _USE-KIND _HISTORY",
         'DEPTH _INITIAL-DEPTH <> THROW',
         # Dump full transcript and shut down cleanly
         "_DUMP-ROWS",
-        "_CI CONTROL-SHUTDOWN-CB _CI CINST-FREE _CR CREG-FREE",
+        "_CI CONTROL-SHUTDOWN-CB _CI CINST-FREE _ROUTER CINT-FREE _CB CBUS-FREE _CR CREG-FREE",
         "12345 REPORT",
     ]
     raw_out = _evaluate_program(rt, run_lines, 1_500_000_000).decode(
@@ -572,13 +654,18 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     for detail in (
         "Complete=CUBE on LM-1", "Word=CUBE", "Engine=LM-1", "State=Complete",
         "Refused=Task is no longer pending", "Registry=Component list unavailable",
-        "Services=No services available", "Work due=org.akashic.control",
+        "Services=No services available", "Closed=org.akashic.control instance 1 rev 2",
+        "State size=", "Needs approval=test.write", "Cancelled=test.wait",
+        "Key=file", "File=vfs://work/pad-task.f",
         "Component=org.akashic.control", "State=Work due", "Places=work - Check path",
         "Result=File found,", "Result=Path not found", "State=Pending",
         "State=Cancelled", "Engine=MegaPad", "State=Failed", "Word=FAIL-JOB",
     ):
         assert detail in raw_out, raw_out
-    assert raw_out.count("Changed=Selection unavailable") == 3, raw_out
+    assert raw_out.count("Changed=Selection unavailable") == 5, raw_out
+    assert "Cancelled=control.resource.selected" in raw_out
+    assert "Closed=control.resource.selected" in raw_out
+    assert "Complete=control.resource.inspect" in raw_out
 
     # Inspect captured transcript rows
     assert "ROW[out]=5" in raw_out

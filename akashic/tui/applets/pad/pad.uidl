@@ -19,6 +19,7 @@
 <item text=Quit do=quit key=Ctrl+Q/>
 </menu>
 <menu label=Build>
+<item text="Inspect Saved File" do=inspect-file key=Ctrl+E/>
 <item text="Build and Install" do=build-install key=Ctrl+Shift+B/>
 <item text="Go to Build Error" do=goto-build-error key=F4/>
 </menu>
@@ -101,6 +102,7 @@
 <action do=open key=Ctrl+O/>
 <action do=save key=Ctrl+S/>
 <action do=post key=Ctrl+Shift+P/>
+<action do=inspect-file key=Ctrl+E/>
 <action do=build-install key=Ctrl+Shift+B/>
 <action do=goto-build-error key=F4/>
 <action do=close-tab key=Ctrl+W/>

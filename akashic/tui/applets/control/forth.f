@@ -26,9 +26,10 @@ _CON-CURRENT-STATE CMP-CELL: _CON-TOK-BUF
 _CON-CURRENT-STATE CMP-CELL: _CON-LAST-ENG
 _CON-CURRENT-STATE CMP-CELL: _CON-LM1-COUNT
 _CON-CURRENT-STATE VREPL-SIZE CMP-FIELD: _CON-REPLACE
-_CON-CURRENT-STATE 256 CMP-FIELD: _CON-PATH-BUF
+_CON-CURRENT-STATE IRES-VFS-PATH-MAX CMP-FIELD: _CON-PATH-BUF
 _CON-CURRENT-STATE CMP-CELL: _CON-PATH-U
-_CON-CURRENT-STATE 260 CMP-FIELD: _CON-FTPATH-BUF
+_CON-CURRENT-STATE CMP-CELL: _CF-BOUND
+_CON-CURRENT-STATE IRES-VFS-PATH-MAX 8 + CMP-FIELD: _CON-FTPATH-BUF
 _CON-CURRENT-STATE CMP-CELL: _CON-FTPATH-U
 _CON-CURRENT-STATE UROKO-TASK-CAPACITY CELLS CMP-FIELD: _CF-ISSUED
 _CON-CURRENT-STATE CMP-CELL: _CF-NAME-A
@@ -65,18 +66,7 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
             _CF-STATE @ 3 = IF S" cancelled" ELSE S" failed" THEN
         THEN
     THEN
-    _CON-MSG+ S" [Engine]" _CON-MSG _CON-LOG-ROW ;
-
-: _CF-REMEMBER  ( start -- )
-    UROKO-TASK-STATS DROP NIP _CON-LM1-COUNT !
-    DUP UROKO-TASK-CLOCK = IF DROP EXIT THEN
-    UROKO-TASK-CAPACITY 0 ?DO
-        I 1+ _CF-READ
-        _CF-SERIAL @ OVER U> IF
-            _CF-SERIAL @ I 1+ _CF-ISSUE !
-            _CF-SERIAL @ UROKO-TASK-CLOCK = IF _CF-ENGINE-NOTE THEN
-        THEN
-    LOOP DROP ;
+    _CON-MSG+ S" [Engine]" _CON-MSG _CON-LINE ;
 
 : _CF-TASK-ROW  ( tid -- )
     DUP _CF-ISSUE @ 0= IF DROP EXIT THEN
@@ -87,8 +77,27 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
     S"  #" _CON-MSG+ DUP NUM>STR _CON-MSG+
     >R _CF-STATE$ _CON-MSG _CON-TASK R> _CF-SERIAL @ _CON-ADD ;
 
+: _CF-REMEMBER  ( start -- )
+    UROKO-TASK-STATS DROP NIP _CON-LM1-COUNT !
+    DUP UROKO-TASK-CLOCK = IF DROP EXIT THEN
+    UROKO-TASK-CAPACITY 0 ?DO
+        I 1+ _CF-READ
+        _CF-SERIAL @ OVER U> IF
+            _CF-SERIAL @ I 1+ _CF-ISSUE !
+            _CF-SERIAL @ UROKO-TASK-CLOCK = IF _CF-ENGINE-NOTE THEN
+            I 1+ _CF-TASK-ROW
+        THEN
+    LOOP DROP ;
+
 : _CF-TASKS  ( -- )
     UROKO-TASK-CAPACITY 0 ?DO I 1+ _CF-TASK-ROW LOOP ;
+
+\ An observation never collects a result. A reused slot ends the watch.
+: _CF-POLL  ( tid serial -- a u live? )
+    OVER _CF-READ
+    DUP _CF-SERIAL @ <> -ROT SWAP _CF-ISSUE @ <> OR IF
+        S" Replaced" FALSE EXIT
+    THEN _CF-STATE$ _CF-STATE @ 1 = ;
 
 : _CF-TASK-DETAIL  ( tid serial cancel? -- )
     >R OVER _CF-READ
@@ -98,16 +107,17 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
     THEN DROP
     R> IF
         _CF-STATE @ 1 = IF DUP TASK-CANCEL DUP _CF-READ
-        ELSE S" Refused" S" Task is no longer pending" _CON-LINE THEN
+        ELSE S" Task is no longer pending" _CON-FAIL THEN
     THEN
-    S" Task" ROT _CON-NUM
+    DUP >R S" Task" ROT _CON-NUM
     S" Word" _CF-NAME-A @ _CF-NAME-U @ _CON-LINE
     S" Engine" _CF-ENGINE$ _CON-LINE
     S" State" _CF-STATE$ _CON-LINE
     S" Issue" _CF-SERIAL @ _CON-NUM
     _CF-STATE @ 1 = IF
         S" Action" S" Ctrl+K cancels this task" _CON-LINE
-    ELSE S" Status" _CF-STATUS-CODE @ _CON-NUM THEN ;
+    ELSE S" Status" _CF-STATUS-CODE @ _CON-NUM THEN
+    R> _CF-TASK-ROW ;
 
 VARIABLE _CON-SPL-A
 VARIABLE _CON-SPL-U
@@ -128,7 +138,7 @@ VARIABLE _CON-SPL-L
                 THEN
             THEN
             _CON-SPL-L @ 0> IF
-                S" out" _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ _CON-LOG-ROW
+                S" out" _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ _CON-LINE
             THEN
             _CON-SPL-P @ 1+ _CON-SPL-S !
         THEN
@@ -142,7 +152,7 @@ VARIABLE _CON-SPL-L
             THEN
         THEN
         _CON-SPL-L @ 0> IF
-            S" out" _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ _CON-LOG-ROW
+            S" out" _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ _CON-LINE
         THEN
     THEN ;
 
@@ -152,7 +162,7 @@ VARIABLE _CON-SPL-L
 
 : _CON-MODULES-ROLE$  ( -- a u )  S" modules" ;
 
-\ The binding record the Practice lends Console, or 0 outside a Practice.
+\ The binding record the Practice lends Control, or 0 outside a Practice.
 : _CON-BINDINGS  ( -- record | 0 )
     S" org.akashic.practice.bindings" _CON-CURRENT-INSTANCE @ CINST-SERVICE
     DUP IF PBVIEW-RECORD THEN ;
@@ -188,23 +198,18 @@ VARIABLE _CON-MN-SET
 
 : _CON-NORM-PATH  ( addr len -- )
     0 _CON-PATH-U !
-    BEGIN
-        DUP 0> IF OVER C@ BL <= ELSE FALSE THEN
-    WHILE SWAP 1+ SWAP 1- REPEAT
-    BEGIN
-        DUP 0> IF 2DUP + 1- C@ BL <= ELSE FALSE THEN
-    WHILE 1- REPEAT
+    _CF-BOUND @ 0= IF STR-TRIM THEN
     DUP 0= IF 2DROP EXIT THEN
     OVER C@ [CHAR] / <> IF
         [CHAR] / _CON-PATH-BUF C!
         1 _CON-PATH-U !
     THEN
-    255 _CON-PATH-U @ - MIN 0 MAX
+    DUP _CON-PATH-U @ + IRES-VFS-PATH-MAX > IF 2DROP 0 _CON-PATH-U ! EXIT THEN
     DUP >R _CON-PATH-BUF _CON-PATH-U @ + SWAP MOVE
     R> _CON-PATH-U +! ;
 
 : _CON-MAKE-FTPATH  ( -- )
-    _CON-PATH-U @ 255 MIN DUP _CON-FTPATH-U !
+    _CON-PATH-U @ DUP _CON-FTPATH-U !
     _CON-PATH-BUF _CON-FTPATH-BUF ROT MOVE
     [CHAR] t _CON-FTPATH-BUF _CON-FTPATH-U @ + C!
     1 _CON-FTPATH-U +! ;
@@ -247,7 +252,7 @@ VARIABLE _CON-EV-EXC
     OUT-CAPTURE-END _CON-EV-CAPLEN !
     _CON-CAP-BUF @ _CON-EV-CAPLEN @ _CON-LOG-CAPTURED
     _CON-EV-EXC @ IF
-        S" [err]" S" Exception during evaluation" _CON-LOG-ROW
+        S" [err]" S" Exception during evaluation" _CON-LINE
         EVAL-S-THROW EXIT
     THEN
     _CON-EV-ST @ ;
@@ -260,7 +265,7 @@ VARIABLE _CON-EV-EXC
     OUT-CAPTURE-END _CON-EV-CAPLEN !
     _CON-CAP-BUF @ _CON-EV-CAPLEN @ _CON-LOG-CAPTURED
     _CON-EV-EXC @ IF
-        S" [err]" S" Exception during token replay" _CON-LOG-ROW
+        S" [err]" S" Exception during token replay" _CON-LINE
         EVAL-S-THROW EXIT
     THEN
     _CON-EV-ST @ ;
@@ -291,6 +296,13 @@ VARIABLE _CON-BT-RO-HIT
 \   EVAL-S-TOKENS    no modules place bound (_CON-BT-ANY=0) or unreadable
 : _CON-FIND-BUILD-TARGET  ( -- place slen status )
     0 _CON-BT-ANY ! 0 _CON-BT-RO-HIT !
+    _CF-BOUND @ ?DUP IF
+        -1 _CON-BT-ANY !
+        DUP PLACE-WRITABLE? 0= IF DROP 0 0 EVAL-S-MISMATCH EXIT THEN
+        >R _CON-PATH-BUF _CON-PATH-U @ _CON-SRC-BUF @ _CON-SRC-SIZE R@
+        _CON-READ-PLACE-FILE IF R> SWAP 0 EXIT THEN
+        DROP R> DROP 0 0 EVAL-S-TOKENS EXIT
+    THEN
     _CON-BINDINGS 0= IF
         _CON-CURRENT-INSTANCE @ CINST-HOME
         DUP 0= IF DROP 0 0 EVAL-S-TOKENS EXIT THEN
@@ -334,19 +346,19 @@ VARIABLE _CON-BT-RO-HIT
 : _CON-BUILD-TOKEN-CORE  ( path-a path-u -- status )
     _CON-NORM-PATH
     _CON-PATH-U @ 1 < IF
-        S" [err]" S" Empty path for token build" _CON-LOG-ROW
+        S" [err]" S" Empty or overlong module path" _CON-LINE
         EVAL-S-TOKENS EXIT
     THEN
     _CON-FIND-BUILD-TARGET ?DUP IF
         >R 2DROP R@ EVAL-S-MISMATCH = IF
-            S" [err]" S" Workspace is read-only" _CON-LOG-ROW
+            S" [err]" S" Workspace is read-only" _CON-LINE
         ELSE
             _CON-BT-ANY @ 0= IF
-                S" [err]" S" No modules place bound" _CON-LOG-ROW
+                S" [err]" S" No modules place bound" _CON-LINE
             ELSE
                 _CON-MSG-RST S" Cannot read " _CON-MSG+
                 _CON-PATH-BUF _CON-PATH-U @ _CON-MSG+
-                S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+                S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
             THEN
         THEN
         R> EXIT
@@ -358,26 +370,26 @@ VARIABLE _CON-BT-RO-HIT
     OUT-CAPTURE-END _CON-EV-CAPLEN !
     _CON-CAP-BUF @ _CON-EV-CAPLEN @ _CON-LOG-CAPTURED
     _CON-BT-EXC @ IF
-        S" [err]" S" Exception while building token file" _CON-LOG-ROW
+        S" [err]" S" Exception while building token file" _CON-LINE
         EVAL-S-THROW EXIT
     THEN
     _CON-BT-ST @ IF
         _CON-MSG-RST S" Token build failed (status " _CON-MSG+
         _CON-BT-ST @ NUM>STR _CON-MSG+ S" )" _CON-MSG+
-        S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+        S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
         _CON-BT-ST @ EXIT
     THEN
     _CON-MAKE-FTPATH
     _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-BT-PL @ TRUE _CON-REPLACE PLACE-VREPL!
     IF
-        S" [err]" S" Could not stage token file replacement" _CON-LOG-ROW
+        S" [err]" S" Could not stage token file replacement" _CON-LINE
         EVAL-S-TOKENS EXIT
     THEN
     _CON-TOK-BUF @ _CON-BT-TLEN @ _CON-REPLACE VREPL-REPLACE
     _CON-REPLACE VREPL-FINI DROP
     DUP VREPL-S-OK <> OVER VREPL-S-COMMITTED-CLEANUP <> AND IF
         DROP
-        S" [err]" S" Could not write token file" _CON-LOG-ROW
+        S" [err]" S" Could not write token file" _CON-LINE
         EVAL-S-TOKENS EXIT
     THEN
     DROP
@@ -385,8 +397,10 @@ VARIABLE _CON-BT-RO-HIT
     _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-MSG+
     S"  (" _CON-MSG+ _CON-BT-TLEN @ NUM>STR _CON-MSG+
     S"  bytes, source-beside)" _CON-MSG+
-    S" [build]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
-    0 ;
+    S" [build]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
+    _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-BT-PL @ _CON-URI IRES-PLACE! 0= IF
+        _CON-URI _CON-STR _CON-RESOURCE DROP _CON-URI CV-FREE
+    THEN 0 ;
 
 VARIABLE _CON-LM-PA
 VARIABLE _CON-LM-PU
@@ -408,14 +422,19 @@ VARIABLE _CON-LM-TID
     TKF.TEXT-ID _CON-LM-TID @ = ;
 
 : _CON-REQUIRE-SYSVOL  ( path-a path-u -- status )
+    \ REQUIRE consumes a single word. A locator must never add source
+    \ tokens to its command line.
+    DUP 0 ?DO OVER I + C@ BL <= IF
+        2DROP S" Library path must be one word" _CON-FAIL EVAL-S-TOKENS UNLOOP EXIT
+    THEN LOOP
     _CON-MSG-RST S" REQUIRE " _CON-MSG+ _CON-MSG+
     _CON-MSG-BUF _CON-MSG-U @ _CON-RUN-CAPTURED-SRC
     DUP 0= IF
-        S" [lib]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+        S" [lib]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     ELSE
         _CON-MSG-RST S" REQUIRE failed (status " _CON-MSG+
         DUP NUM>STR _CON-MSG+ S" )" _CON-MSG+
-        S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+        S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     THEN ;
 
 : _CON-LOAD-FROM-PLACE  ( place -- status )
@@ -432,17 +451,17 @@ VARIABLE _CON-LM-TID
                 _CON-MSG-RST S" Loaded " _CON-MSG+
                 _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-MSG+
                 S"  (token form)" _CON-MSG+
-                S" [token]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+                S" [token]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
             ELSE
                 _CON-MSG-RST S" Token load failed (status " _CON-MSG+
                 DUP NUM>STR _CON-MSG+ S" )" _CON-MSG+
-                S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+                S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
             THEN
             EXIT
         THEN
         _CON-MSG-RST _CON-FTPATH-BUF _CON-FTPATH-U @ _CON-MSG+
         S"  is out of date; loading source" _CON-MSG+
-        S" [source]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+        S" [source]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     ELSE
         DROP
     THEN
@@ -451,19 +470,22 @@ VARIABLE _CON-LM-TID
         _CON-MSG-RST S" Loaded " _CON-MSG+
         _CON-PATH-BUF _CON-PATH-U @ _CON-MSG+
         S"  (source)" _CON-MSG+
-        S" [source]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+        S" [source]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     ELSE
         _CON-MSG-RST S" Load failed (status " _CON-MSG+
         DUP NUM>STR _CON-MSG+ S" )" _CON-MSG+
-        S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+        S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     THEN ;
 
 : _CON-TRY-PLACE-LOAD  ( place -- status loaded? )
     DUP _CON-IS-SYSVOL-PLACE? IF
+        DUP >R
         _CON-PATH-BUF _CON-PATH-U @ ROT PLACE-RESOLVE NIP 0= IF
-            _CON-PATH-BUF 1+ _CON-PATH-U @ 1- _CON-REQUIRE-SYSVOL TRUE EXIT
+            _CON-PATH-BUF _CON-PATH-U @ R> _CON-FTPATH-BUF IRES-VFS-PATH-MAX
+            PLACE-BIND IF 2DROP EVAL-S-TOKENS TRUE EXIT THEN
+            NIP 1- _CON-FTPATH-BUF 1+ SWAP _CON-REQUIRE-SYSVOL TRUE EXIT
         THEN
-        0 FALSE EXIT
+        R> DROP 0 FALSE EXIT
     THEN
     >R _CON-PATH-BUF _CON-PATH-U @ _CON-SRC-BUF @ _CON-SRC-SIZE R@
     _CON-READ-PLACE-FILE IF
@@ -477,10 +499,14 @@ VARIABLE _CON-LM-ANY
     _CON-LM-PU ! _CON-LM-PA !
     _CON-LM-PA @ _CON-LM-PU @ _CON-NORM-PATH
     _CON-PATH-U @ 1 < IF
-        S" [err]" S" Empty module path" _CON-LOG-ROW
+        S" [err]" S" Empty or overlong module path" _CON-LINE
         EVAL-S-TOKENS EXIT
     THEN
     0 _CON-LM-ANY !
+    _CF-BOUND @ ?DUP IF
+        _CON-TRY-PLACE-LOAD IF EXIT THEN DROP
+        S" Cannot read selected module" _CON-FAIL EVAL-S-TOKENS EXIT
+    THEN
     _CON-BINDINGS IF
         0 _CON-LM-AT !
         BEGIN
@@ -491,7 +517,7 @@ VARIABLE _CON-LM-ANY
             _CON-TRY-PLACE-LOAD IF EXIT THEN DROP
         REPEAT
         _CON-LM-ANY @ 0= IF
-            S" [err]" S" No modules place bound" _CON-LOG-ROW
+            S" [err]" S" No modules place bound" _CON-LINE
             EVAL-S-TOKENS EXIT
         THEN
     ELSE
@@ -502,7 +528,7 @@ VARIABLE _CON-LM-ANY
     THEN
     _CON-MSG-RST S" Cannot find " _CON-MSG+
     _CON-PATH-BUF _CON-PATH-U @ _CON-MSG+
-    S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LOG-ROW
+    S" [err]" _CON-MSG-BUF _CON-MSG-U @ _CON-LINE
     EVAL-S-TOKENS ;
 
 : _CF-STATUS  ( -- )
@@ -522,16 +548,41 @@ VARIABLE _CON-LM-ANY
 : CONTROL-FORTH-LM1-TASKS@  ( instance -- n )
     _CON-ACTIVATE _CON-LM1-COUNT @ ;
 
-: _CF-LABEL  ( mode -- a u )
-    DUP _CON-PRM-EVAL = IF DROP S" Forth/Uroko>" EXIT THEN
-    _CON-PRM-LOAD = IF S" Load module:" ELSE S" Build .ft for:" THEN ;
+\ A selected resource has exactly one possible source. Repeat the role
+\ lookup at execution and never fall through to a namesake elsewhere.
+: _CF-MODULE?  ( place -- flag )
+    _CON-BINDINGS 0= IF _CON-CURRENT-INSTANCE @ CINST-HOME = EXIT THEN
+    0 BEGIN _CON-MOD-NEXT OVER WHILE
+        SWAP 2 PICK = IF 2DROP TRUE EXIT THEN
+    REPEAT 2DROP DROP FALSE ;
 
-: _CF-RUN  ( a u mode -- status )
-    DUP _CON-PRM-EVAL = IF DROP _CON-RUN-CAPTURED-SRC EXIT THEN
-    _CON-PRM-LOAD = IF _CON-LOAD-MODULE-CORE ELSE _CON-BUILD-TOKEN-CORE THEN ;
+\ Both languages use the live Workshop dictionary. Prefixes are optional
+\ and do not change how the next line is read.
+: _CF-LANGUAGE?  ( a u -- flag )
+    2DUP S" :forth" STR-STR= IF 2DROP TRUE EXIT THEN S" :uroko" STR-STR= ;
 
-: _CF-SUBMIT  ( a u mode -- status )
-    UROKO-TASK-CLOCK >R _CF-RUN R> _CF-REMEMBER ;
+: _CF-GUIDE  ( help? -- )
+    IF
+        S" Modules" S" :build #4   :load #4   :load /hello-uroko.f" _CON-LINE
+        S" Evaluate" S" Type a line of code, or use :forth or :uroko." _CON-LINE
+    ELSE S" Languages" S" Forth and Uroko ready. Build Ctrl+B, load Ctrl+O." _CON-LINE THEN ;
+
+: _CF-RUN  ( a u op place|0 -- status )
+    _CF-BOUND ! DUP _CON-EVAL = IF DROP _CON-RUN-CAPTURED-SRC EXIT THEN
+    _CF-BOUND @ ?DUP IF
+        _CF-MODULE? 0= IF
+            DROP 2DROP S" File has no modules grant" _CON-FAIL EVAL-S-TOKENS EXIT
+        THEN
+    THEN
+    >R _CF-BOUND @ 0= IF STR-TRIM THEN
+    2DUP S" .ft" STR-ENDS? IF
+        2DROP R> DROP S" Select the .f source to check its token file" _CON-FAIL
+        EVAL-S-TOKENS EXIT
+    THEN
+    R> _CON-LOAD = IF _CON-LOAD-MODULE-CORE ELSE _CON-BUILD-TOKEN-CORE THEN ;
+
+: _CF-SUBMIT  ( a u op place|0 -- status )
+    UROKO-TASK-CLOCK >R _CF-RUN R> _CF-REMEMBER 0 _CF-BOUND ! ;
 
 : _CF-CLOSE  ( -- )
     _CON-CAP-BUF  @ ?DUP IF FREE 0 _CON-CAP-BUF  ! THEN
@@ -541,7 +592,9 @@ VARIABLE _CON-LM-ANY
 : _CF-INIT  ( instance -- )
     _CON-ACTIVATE
     ['] _CF-SUBMIT _CON-SUBMIT-XT !
-    ['] _CF-LABEL  _CON-LABEL-XT !
+    ['] _CF-LANGUAGE? _CON-LANGUAGE-XT !
+    ['] _CF-GUIDE _CON-GUIDE-XT !
+    ['] _CF-POLL _CON-POLL-XT !
     ['] _CF-STATUS _CON-STATUS-XT !
     ['] _CF-CLOSE  _CON-CLOSE-XT !
     0 _CON-CAP-BUF ! 0 _CON-SRC-BUF ! 0 _CON-TOK-BUF !
