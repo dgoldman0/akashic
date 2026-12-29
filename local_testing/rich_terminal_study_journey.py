@@ -429,13 +429,25 @@ class StudyJourney(FrameBoundJourney):
                                offer, generation, sender)
         if self.stage == self.LIBRARY_CHECK:
             bounds = _study_tile_bounds(projection, LIBRARY_TILE)
-            if not _residual_contains(projection, LIBRARY_FILTERED, bounds):
+            left, top, right, bottom = bounds
+            if not _status_shows(projection, LIBRARY_FILTERED, bounds):
                 return self._wait("Library opened filtered on The solar system corpus")
-            # Titles clip in Library's list column; verify a real astronomy source.
+            # Library publishes its catalog and preview through canonical
+            # semantic item views (commit 668e21a7e); verify a real astronomy
+            # source appears in Library's retained item views or residual text.
+            lib_items = "\n".join(
+                field.text
+                for claim in projection.semantic_item_view_claims
+                if left <= claim.left < claim.right <= right
+                and top <= claim.top < claim.bottom <= bottom
+                for item in claim.content.items
+                for field in item.fields
+            )
             if not (
-                _residual_contains(projection, "early-mars-climate", bounds)
-                or _residual_contains(projection, "earth-fact-sheet", bounds)
-                or _residual_contains(projection, "LICENSES.md", bounds)
+                any(
+                    name in lib_items or _residual_contains(projection, name, bounds)
+                    for name in ("early-mars-climate", "earth-fact-sheet", "LICENSES.md")
+                )
             ):
                 return self._wait("Study's astronomy captures listed in Library")
             return self._focus(PAD_TILE, "library-corpus-open", self.PAD, offer,
