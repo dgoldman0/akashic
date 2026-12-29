@@ -13699,7 +13699,7 @@ PROFILES["desktop-apt1-publishing"] = replace(
 # concepts script on first boot, so ready_markers stay outside the overlay.
 PROFILES["desktop-apt1-study"] = replace(
     PROFILES["desktop-apt1"],
-    ready_markers=("Selection", "Filtered by selected collection"),
+    ready_markers=("Selection",),
     stable_markers=("LIBRARY", "Selection", "UTF-8", "Agent"),
 )
 

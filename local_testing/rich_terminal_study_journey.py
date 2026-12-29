@@ -90,7 +90,7 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(5)}
 
-STUDY_READY_MARKERS = ("Selection", "Filtered by selected collection")
+STUDY_READY_MARKERS = ("Selection",)
 STUDY_TILE_MARKERS = ("LIBRARY", "Selection", "Untitled", "Agent")
 STUDY_SCRIPT_APPROVE_TITLE = "Approve a Practice script"
 STUDY_SCRIPT_LABEL = "Concept proposals for new corpus captures"
