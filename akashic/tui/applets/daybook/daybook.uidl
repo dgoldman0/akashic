@@ -40,6 +40,14 @@
 <item text="Show Archived" do=automation-archived/>
 <item text="Default Zone" do=automation-zone/>
 </menu>
+<menu label=Plan>
+<item text="Plan Day" do=planner key=F5/>
+<item text="Apply Plan" do=plan-apply/>
+<item text="Alternative Plan" do=plan-alt/>
+<item text="Prefer Current Plan" do=plan-prefer/>
+<separator/>
+<item text="Reset Weights" do=plan-reset-weights/>
+</menu>
 <menu label=Help>
 <item text="About Daybook" do=about/>
 </menu>
@@ -59,5 +67,6 @@
 <action do=today key=Home/>
 <action do=quit key=Ctrl+Q/>
 <action do=automations key=F4/>
+<action do=planner key=F5/>
 <action do=agent-run-new key=Ctrl+G/>
 </uidl>

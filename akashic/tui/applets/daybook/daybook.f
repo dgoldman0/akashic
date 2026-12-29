@@ -47,6 +47,7 @@ REQUIRE ../../../interop/resource.f
 REQUIRE ../../../interop/place-resource.f
 REQUIRE ../../../interop/resource-session.f
 REQUIRE automation-view.f
+REQUIRE planner.f
 REQUIRE reminder-create.f
 REQUIRE resident.f
 REQUIRE ../../../utils/clipboard.f
@@ -223,6 +224,24 @@ _DB-CURRENT-STATE CMP-CELL: _DB-PE-ARMED
 _DB-CURRENT-STATE CMP-CELL: _DB-DT-LIST
 _DB-CURRENT-STATE CMP-CELL: _DB-DT-RGN
 _DB-CURRENT-STATE LST-COLUMN-SIZE 2 * CMP-FIELD: _DB-DT-COLUMNS
+
+\ Score-guided day planner view (F5), lazily backed by planner.f.
+48 CONSTANT _DB-PL-MAX-ROWS
+_DB-CURRENT-STATE CMP-CELL: _DB-PLANNER-SHOWN
+_DB-CURRENT-STATE CMP-CELL: _DB-PLANNER
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-RAW
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-LIST
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-RGN
+_DB-CURRENT-STATE LST-COLUMN-SIZE 2 * CMP-FIELD: _DB-PL-COLUMNS
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-ROW-N
+_DB-CURRENT-STATE _DB-PL-MAX-ROWS CELLS CMP-FIELD: _DB-PL-ROW-KIND
+_DB-CURRENT-STATE _DB-PL-MAX-ROWS CELLS CMP-FIELD: _DB-PL-ROW-DATA
+_DB-CURRENT-STATE 160 CMP-FIELD: _DB-PL-C0-BUF
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-C0-U
+_DB-CURRENT-STATE 64 CMP-FIELD: _DB-PL-C1-BUF
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-C1-U
+_DB-CURRENT-STATE 48 CMP-FIELD: _DB-PL-HDR-R
+_DB-CURRENT-STATE CMP-CELL: _DB-PL-HDR-R-U
 
 CMP-LAYOUT-SIZE CONSTANT _DB-STATE-SIZE
 
@@ -791,8 +810,16 @@ VARIABLE _DB-ST-N
     _DB-E-SBAR-DATE @ ?DUP IF S" text" S" Automations" UTUI-SET-ATTR THEN
     _DB-E-SBAR-STATE @ ?DUP IF S" text" _DB-AV-HINT UTUI-SET-ATTR THEN ;
 
+: _DB-PL-STATUS  ( -- )
+    _DB-E-SBAR-DATE @ ?DUP IF S" text" S" Day Planner" UTUI-SET-ATTR THEN
+    _DB-E-SBAR-STATE @ ?DUP IF
+        S" text" S" A apply  R alt  P prefer  W reset  Esc calendar"
+        UTUI-SET-ATTR
+    THEN ;
+
 : _DB-UPDATE-STATUS  ( -- )
     _DB-AUTOMATIONS-SHOWN @ IF _DB-AV-STATUS EXIT THEN
+    _DB-PLANNER-SHOWN @ IF _DB-PL-STATUS EXIT THEN
     _DB-SELECTED-DATE @ _DB-DATE-BUF 16 DT-DATE-S 2DROP
     _DB-E-SBAR-DATE @ ?DUP IF
         S" text" _DB-DATE-BUF 10 UTUI-SET-ATTR
@@ -1340,11 +1367,317 @@ DEFER _DB-AV-ASK-DELETE-D
 ' NOOP IS _DB-AV-ASK-DELETE-D
 
 : _DB-SHOW-AUTOMATIONS  ( -- )
+    0 _DB-PLANNER-SHOWN !
     -1 _DB-AUTOMATIONS-SHOWN !
     _DB-AV-SYNC _DB-VIEW-CHANGED _DB-UPDATE-STATUS ;
 
 : _DB-SHOW-CALENDAR  ( -- )
     0 _DB-AUTOMATIONS-SHOWN !
+    0 _DB-PLANNER-SHOWN !
+    _DB-VIEW-CHANGED _DB-UPDATE-STATUS ;
+
+\ --- Score-guided Day Planner (F5) ---
+
+1 CONSTANT _DB-PL-RK-SEC
+2 CONSTANT _DB-PL-RK-SLOT
+3 CONSTANT _DB-PL-RK-UNPL
+4 CONSTANT _DB-PL-RK-WEIGHT
+
+: _DB-PL-C0-RST  ( -- )  0 _DB-PL-C0-U ! ;
+: _DB-PL-C0+  ( a u -- )
+    160 _DB-PL-C0-U @ - MIN 0 MAX
+    DUP 0= IF 2DROP EXIT THEN
+    DUP >R _DB-PL-C0-BUF _DB-PL-C0-U @ + SWAP MOVE R> _DB-PL-C0-U +! ;
+
+: _DB-PL-C1-RST  ( -- )  0 _DB-PL-C1-U ! ;
+: _DB-PL-C1+  ( a u -- )
+    64 _DB-PL-C1-U @ - MIN 0 MAX
+    DUP 0= IF 2DROP EXIT THEN
+    DUP >R _DB-PL-C1-BUF _DB-PL-C1-U @ + SWAP MOVE R> _DB-PL-C1-U +! ;
+
+: _DB-PL-HR-RST  ( -- )  0 _DB-PL-HDR-R-U ! ;
+: _DB-PL-HR+  ( a u -- )
+    48 _DB-PL-HDR-R-U @ - MIN 0 MAX
+    DUP 0= IF 2DROP EXIT THEN
+    DUP >R _DB-PL-HDR-R _DB-PL-HDR-R-U @ + SWAP MOVE R> _DB-PL-HDR-R-U +! ;
+
+: _DB-PL-PUSH-ROW  ( kind data -- )
+    _DB-PL-ROW-N @ _DB-PL-MAX-ROWS >= IF 2DROP EXIT THEN
+    _DB-PL-ROW-N @ CELLS >R
+    _DB-PL-ROW-DATA R@ + !
+    _DB-PL-ROW-KIND R> + !
+    1 _DB-PL-ROW-N +! ;
+
+: _DB-PL-ENSURE  ( -- ok? )
+    _DB-PLANNER @ IF -1 EXIT THEN
+    DBP-MEASURE ALLOCATE IF DROP 0 EXIT THEN
+    DUP _DB-PL-RAW !
+    DBP-MEASURE
+    _DB-CURRENT-INSTANCE @ CINST.ID @ DUP 1 < IF DROP 1 THEN
+    _DB-CURRENT-INSTANCE @ CINST.GENERATION @ DUP 1 < IF DROP 1 THEN
+    DBP-INIT DBP-S-OK <> IF
+        DROP
+        _DB-PL-RAW @ ?DUP IF FREE 0 _DB-PL-RAW ! THEN
+        0 EXIT
+    THEN
+    _DB-PLANNER !
+    -1 ;
+
+: _DB-PL-SYNC-ROWS  ( -- )
+    0 _DB-PL-ROW-N !
+    _DB-PLANNER @ 0= IF EXIT THEN
+    _DB-PL-RK-SEC 0 _DB-PL-PUSH-ROW
+    _DB-PLANNER @ DBP-SLOT-COUNT 0 ?DO
+        _DB-PL-RK-SLOT I _DB-PL-PUSH-ROW
+    LOOP
+    _DB-PLANNER @ DBP-UNPLACED-COUNT DUP 0> IF
+        _DB-PL-RK-SEC 1 _DB-PL-PUSH-ROW
+        0 ?DO
+            _DB-PL-RK-UNPL I _DB-PL-PUSH-ROW
+        LOOP
+    ELSE
+        DROP
+    THEN
+    _DB-PL-RK-SEC 2 _DB-PL-PUSH-ROW
+    DBP-NUM-FEATURES 0 ?DO
+        _DB-PL-RK-WEIGHT I _DB-PL-PUSH-ROW
+    LOOP
+    _DB-PL-HR-RST
+    S" Score " _DB-PL-HR+
+    _DB-PLANNER @ DBP-SCORE@ NUM>STR _DB-PL-HR+
+    _DB-PLANNER @ DBP-ALT-AVAILABLE? IF
+        S"  (alt " _DB-PL-HR+
+        _DB-PLANNER @ DBP-ALT-SCORE@ NUM>STR _DB-PL-HR+
+        S" )" _DB-PL-HR+
+    THEN
+    _DB-PL-HDR-R _DB-PL-COLUMNS LST-COLUMN-SIZE + LST-COLUMN-LABEL-A + !
+    _DB-PL-HDR-R-U @ _DB-PL-COLUMNS LST-COLUMN-SIZE + LST-COLUMN-LABEL-U + !
+    _DB-PL-LIST @ ?DUP IF
+        _DB-PL-ROW-N @ SWAP LST-ROWS!
+    THEN ;
+
+VARIABLE _DB-PL-E
+
+: _DB-PL-REBUILD  ( -- ok? )
+    _DB-PL-ENSURE 0= IF 0 EXIT THEN
+    _DB-PLANNER @ DBP-RESET-DAY
+    _DB-COUNT @ 0 ?DO
+        I _DB-ENTRY DUP _DB-PL-E !
+        _DB-E-DATE + @ _DB-SELECTED-DATE @ = IF
+            _DB-PL-E @ _DB-E-KIND + @ _DB-K-EVENT = IF
+                _DB-PL-E @ _DB-E-MINUTE + @
+                _DB-PL-E @ _DB-E-TEXT + _DB-PL-E @ _DB-E-TEXT-U + @
+                DBP-PARSE-TASK-HINTS DROP 2DROP
+                _DB-PLANNER @ DBP-ADD-BUSY DROP
+            THEN
+            _DB-PL-E @ _DB-E-KIND + @ _DB-K-TASK =
+            _DB-PL-E @ _DB-E-DONE + @ 0= AND IF
+                I
+                _DB-PL-E @ _DB-E-TEXT + _DB-PL-E @ _DB-E-TEXT-U + @
+                _DB-PLANNER @ DBP-ADD-TASK DROP
+            THEN
+        THEN
+    LOOP
+    _DB-PLANNER @ DBP-PLAN DBP-S-OK <> IF 0 EXIT THEN
+    _DB-PL-SYNC-ROWS
+    -1 ;
+
+: _DB-PL-KEY  ( index widget -- key )
+    LST-CONTEXT@ _DB-ACTIVATE
+    DUP _DB-PL-ROW-N @ >= IF DROP 1 EXIT THEN
+    CELLS DUP _DB-PL-ROW-KIND + @ 16 LSHIFT
+    SWAP _DB-PL-ROW-DATA + @ OR 1+ ;
+
+: _DB-PL-FLAGS  ( index widget -- flags )
+    LST-CONTEXT@ _DB-ACTIVATE
+    DUP _DB-PL-ROW-N @ >= IF DROP 0 EXIT THEN
+    CELLS _DB-PL-ROW-KIND + @ _DB-PL-RK-SEC = IF LST-ROW-SECTION ELSE 0 THEN ;
+
+VARIABLE _DB-PLF-COL
+VARIABLE _DB-PLF-KIND
+VARIABLE _DB-PLF-DATA
+VARIABLE _DB-PLF-EIDX
+VARIABLE _DB-PLF-START
+VARIABLE _DB-PLF-DUR
+
+: _DB-PL-FIELD  ( index column widget -- addr len )
+    LST-CONTEXT@ _DB-ACTIVATE
+    _DB-PLF-COL !
+    DUP _DB-PL-ROW-N @ >= IF DROP 0 0 EXIT THEN
+    CELLS DUP _DB-PL-ROW-KIND + @ _DB-PLF-KIND !
+    _DB-PL-ROW-DATA + @ _DB-PLF-DATA !
+    _DB-PLF-KIND @ CASE
+        _DB-PL-RK-SEC OF
+            _DB-PLF-COL @ IF 0 0 EXIT THEN
+            _DB-PLF-DATA @ CASE
+                0 OF S" PROPOSED SCHEDULE" ENDOF
+                1 OF S" UNPLACED TASKS" ENDOF
+                >R S" PLANNER WEIGHTS" R>
+            ENDCASE EXIT
+        ENDOF
+        _DB-PL-RK-SLOT OF
+            _DB-PLANNER @ 0= IF 0 0 EXIT THEN
+            _DB-PLF-DATA @ _DB-PLANNER @ DBP-SLOT@ 0= IF
+                DROP 2DROP 0 0 EXIT
+            THEN
+            _DB-PLF-DUR ! _DB-PLF-START ! _DB-PLF-EIDX !
+            _DB-PLF-COL @ IF
+                _DB-PL-C1-RST
+                _DB-PLF-START @ _DB-TIME$ _DB-PL-C1+
+                S" -" _DB-PL-C1+
+                _DB-PLF-START @ _DB-PLF-DUR @ + _DB-TIME$ _DB-PL-C1+
+                S"  (" _DB-PL-C1+
+                _DB-PLF-DUR @ NUM>STR _DB-PL-C1+
+                S" m)" _DB-PL-C1+
+                _DB-PL-C1-BUF _DB-PL-C1-U @ EXIT
+            THEN
+            _DB-PLF-EIDX @ _DB-COUNT @ U< 0= IF 0 0 EXIT THEN
+            _DB-PLF-EIDX @ _DB-ENTRY
+            DUP _DB-E-TEXT + SWAP _DB-E-TEXT-U + @ EXIT
+        ENDOF
+        _DB-PL-RK-UNPL OF
+            _DB-PLANNER @ 0= IF 0 0 EXIT THEN
+            _DB-PLF-DATA @ _DB-PLANNER @ DBP-UNPLACED@ 0= IF
+                2DROP 0 0 EXIT
+            THEN
+            _DB-PLF-DUR ! _DB-PLF-EIDX !
+            _DB-PLF-COL @ IF
+                _DB-PL-C1-RST
+                S" unplaced (" _DB-PL-C1+
+                _DB-PLF-DUR @ NUM>STR _DB-PL-C1+
+                S" m)" _DB-PL-C1+
+                _DB-PL-C1-BUF _DB-PL-C1-U @ EXIT
+            THEN
+            _DB-PLF-EIDX @ _DB-COUNT @ U< 0= IF 0 0 EXIT THEN
+            _DB-PLF-EIDX @ _DB-ENTRY
+            DUP _DB-E-TEXT + SWAP _DB-E-TEXT-U + @ EXIT
+        ENDOF
+        _DB-PL-RK-WEIGHT OF
+            _DB-PLF-COL @ IF
+                _DB-PL-C1-RST
+                S" w=" _DB-PL-C1+
+                _DB-PLANNER @ IF
+                    _DB-PLF-DATA @ _DB-PLANNER @ DBP-WEIGHT@ NUM>STR _DB-PL-C1+
+                THEN
+                _DB-PL-C1-BUF _DB-PL-C1-U @ EXIT
+            THEN
+            _DB-PLF-DATA @ DBP-FEAT-NAME EXIT
+        ENDOF
+    ENDCASE
+    0 0 ;
+
+: _DB-PL-COLUMNS-INIT  ( -- )
+    _DB-PL-COLUMNS LST-COLUMN-SIZE 2 * 0 FILL
+    LST-TEXT-COLUMN _DB-PL-COLUMNS LST-COLUMN-KIND + !
+    S" Day Planner"
+        _DB-PL-COLUMNS LST-COLUMN-LABEL-U + !
+        _DB-PL-COLUMNS LST-COLUMN-LABEL-A + !
+    LST-TEXT-COLUMN _DB-PL-COLUMNS LST-COLUMN-SIZE + LST-COLUMN-KIND + !
+    26 _DB-PL-COLUMNS LST-COLUMN-SIZE + LST-COLUMN-WIDTH + ! ;
+
+VARIABLE _DBP-DU-MIN
+VARIABLE _DBP-DU-A
+VARIABLE _DBP-DU-U
+VARIABLE _DBP-AP-ADDED
+VARIABLE _DBP-AP-EIDX
+VARIABLE _DBP-AP-START
+VARIABLE _DBP-AP-TA
+VARIABLE _DBP-AP-TU
+
+: _DB-PL-DUP-EVENT?  ( minute text-a text-u -- flag )
+    _DBP-DU-U ! _DBP-DU-A ! _DBP-DU-MIN !
+    _DB-COUNT @ 0 ?DO
+        I _DB-ENTRY
+        DUP _DB-E-KIND + @ _DB-K-EVENT =
+        OVER _DB-E-DATE + @ _DB-SELECTED-DATE @ = AND
+        OVER _DB-E-MINUTE + @ _DBP-DU-MIN @ = AND IF
+            DUP _DB-E-TEXT + SWAP _DB-E-TEXT-U + @
+            _DBP-DU-A @ _DBP-DU-U @ STR-STR= IF
+                TRUE UNLOOP EXIT
+            THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    FALSE ;
+
+: _DB-PL-APPLY  ( -- )
+    _DB-PLANNER @ 0= IF
+        S" Open the day planner first (F5)" 2000 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _DB-PLANNER @ DBP-SLOT-COUNT 0= IF
+        S" No planned tasks to apply" 2000 ASHELL-TOAST-WARNING EXIT
+    THEN
+    0 _DBP-AP-ADDED !
+    _DB-PLANNER @ DBP-SLOT-COUNT 0 ?DO
+        I _DB-PLANNER @ DBP-SLOT@ IF
+            DROP _DBP-AP-START ! _DBP-AP-EIDX !
+            _DBP-AP-EIDX @ _DB-COUNT @ U< IF
+                _DBP-AP-EIDX @ _DB-ENTRY
+                DUP _DB-E-TEXT + _DBP-AP-TA !
+                _DB-E-TEXT-U + @ _DBP-AP-TU !
+                _DBP-AP-START @ _DBP-AP-TA @ _DBP-AP-TU @
+                _DB-PL-DUP-EVENT? 0= IF
+                    _DB-K-EVENT 0 _DB-SELECTED-DATE @ _DBP-AP-START @
+                    _DBP-AP-TA @ _DBP-AP-TU @ _DB-ADD
+                    0< 0= IF 1 _DBP-AP-ADDED +! THEN
+                THEN
+            THEN
+        ELSE
+            DROP 2DROP
+        THEN
+    LOOP
+    _DBP-AP-ADDED @ 0> IF
+        _DB-COMMIT
+        _DB-SHOW-CALENDAR
+        S" Planned schedule applied" 1800 ASHELL-TOAST
+    ELSE
+        S" Planned schedule already in agenda" 1800 ASHELL-TOAST
+    THEN ;
+
+: _DB-PL-ALT  ( -- )
+    _DB-PLANNER @ 0= IF
+        S" Open the day planner first (F5)" 2000 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _DB-PLANNER @ DBP-ALT-AVAILABLE? 0= IF
+        S" No alternative schedule available" 2000 ASHELL-TOAST-WARNING EXIT
+    THEN
+    TRUE _DB-PLANNER @ DBP-FEEDBACK DROP
+    _DB-PLANNER @ DBP-SWAP-ALT DROP
+    _DB-PL-SYNC-ROWS _DB-VIEW-CHANGED _DB-UPDATE-STATUS
+    S" Switched to alternative plan; weights updated" 2000 ASHELL-TOAST ;
+
+: _DB-PL-PREFER  ( -- )
+    _DB-PLANNER @ 0= IF
+        S" Open the day planner first (F5)" 2000 ASHELL-TOAST-WARNING EXIT
+    THEN
+    _DB-PLANNER @ DBP-ALT-AVAILABLE? 0= IF
+        S" No alternative schedule to compare against" 2000 ASHELL-TOAST-WARNING EXIT
+    THEN
+    FALSE _DB-PLANNER @ DBP-FEEDBACK IF
+        _DB-PL-SYNC-ROWS _DB-VIEW-CHANGED
+        S" Preference learned; weights updated" 2000 ASHELL-TOAST
+    ELSE
+        S" Weights already favor this schedule" 1800 ASHELL-TOAST
+    THEN ;
+
+: _DB-PL-RESET-WEIGHTS  ( -- )
+    _DB-PL-ENSURE 0= IF
+        S" Day planner unavailable" 2000 ASHELL-TOAST-ERROR EXIT
+    THEN
+    _DB-PLANNER @ DBP-RESET-WEIGHTS
+    _DB-PLANNER-SHOWN @ IF
+        _DB-PL-REBUILD DROP
+        _DB-VIEW-CHANGED _DB-UPDATE-STATUS
+    THEN
+    S" Planner weights reset to defaults" 1800 ASHELL-TOAST ;
+
+: _DB-SHOW-PLANNER  ( -- )
+    _DB-PL-REBUILD 0= IF
+        S" Could not build day plan" 2200 ASHELL-TOAST-ERROR EXIT
+    THEN
+    0 _DB-AUTOMATIONS-SHOWN !
+    -1 _DB-PLANNER-SHOWN !
     _DB-VIEW-CHANGED _DB-UPDATE-STATUS ;
 
 \ Whether a pointer event falls in region RGN.
@@ -1354,6 +1687,39 @@ DEFER _DB-AV-ASK-DELETE-D
     DUP RGN-COL ROT SWAP - OVER RGN-W U< >R
     DUP RGN-ROW ROT SWAP - SWAP RGN-H U<
     R> AND ;
+
+: _DB-DRAW-PLANNER  ( -- )
+    253 234 0 DRW-STYLE!
+    32 0 0 _DB-DH @ _DB-DW @ DRW-FILL-RECT
+    _DB-PL-LIST @ ?DUP IF
+        _DB-PANEL-RGN @ DUP RGN-ROW SWAP RGN-COL
+            _DB-DH @ _DB-DW @ _DB-PL-RGN @ RGN-BOUNDS!
+        253 234 0 DRW-STYLE! DRW-STYLE-SAVE
+        _DB-PANEL-RGN @ WDG-DRAW-IN
+    THEN ;
+
+: _DB-PL-HANDLE  ( event -- consumed? )
+    _DB-PL-LIST @ 0= IF DROP 0 EXIT THEN
+    DUP @ KEY-T-MOUSE = IF
+        DUP _DB-PL-RGN @ _DB-POINTER-IN? 0= IF DROP 0 EXIT THEN
+        _DB-PL-LIST @ WDG-HANDLE EXIT
+    THEN
+    DUP @ KEY-T-SPECIAL = IF
+        DUP 8 + @ KEY-ESC = IF DROP _DB-SHOW-CALENDAR -1 EXIT THEN
+        _DB-PL-LIST @ WDG-HANDLE EXIT
+    THEN
+    DUP @ KEY-T-CHAR = IF
+        DUP 16 + @ 0= IF
+            8 + @ CASE
+                [CHAR] a OF _DB-PL-APPLY -1 EXIT ENDOF
+                [CHAR] r OF _DB-PL-ALT -1 EXIT ENDOF
+                [CHAR] p OF _DB-PL-PREFER -1 EXIT ENDOF
+                [CHAR] w OF _DB-PL-RESET-WEIGHTS -1 EXIT ENDOF
+            ENDCASE
+            0 EXIT
+        THEN
+    THEN
+    DROP 0 ;
 
 : _DB-AV-POINTER?  ( event -- flag ) _DB-AV-RGN @ _DB-POINTER-IN? ;
 
@@ -1414,6 +1780,7 @@ DEFER _DB-PAGE-HANDLE-D  ( event -- consumed? )
     DUP WDG-REGION RGN-W _DB-DW !
     WDG-REGION RGN-H _DB-DH !
     _DB-AUTOMATIONS-SHOWN @ IF _DB-DRAW-AUTOMATIONS DRW-STYLE-RESET EXIT THEN
+    _DB-PLANNER-SHOWN @ IF _DB-DRAW-PLANNER DRW-STYLE-RESET EXIT THEN
     _DB-DW @ _DB-DH @ _DB-WIDE-LAYOUT? IF
         _DB-CALENDAR-WIDTH 1+ _DB-AGENDA-COL !
         _DB-DW @ _DB-AGENDA-COL @ - _DB-AGENDA-W !
@@ -1501,6 +1868,7 @@ VARIABLE _DB-H-WIDGET
 : _DB-PANEL-HANDLE  ( event widget -- consumed? )
     _DB-H-WIDGET !
     _DB-AUTOMATIONS-SHOWN @ IF _DB-AV-HANDLE EXIT THEN
+    _DB-PLANNER-SHOWN @ IF _DB-PL-HANDLE EXIT THEN
     DUP _DB-GRID-HANDLE? IF DROP -1 EXIT THEN
     DUP _DB-AGENDA-HANDLE? IF DROP -1 EXIT THEN
     DUP @ KEY-T-SPECIAL = IF
@@ -2100,6 +2468,12 @@ VARIABLE _DB-SUB-MINUTE
 \ works on the reminders, showing them first.
 : _DB-DO-AUTOMATIONS  ( elem -- )
     DROP _DB-AUTOMATIONS-SHOWN @ IF _DB-SHOW-CALENDAR ELSE _DB-SHOW-AUTOMATIONS THEN ;
+: _DB-DO-PLANNER  ( elem -- )
+    DROP _DB-PLANNER-SHOWN @ IF _DB-SHOW-CALENDAR ELSE _DB-SHOW-PLANNER THEN ;
+: _DB-DO-PLAN-APPLY  ( elem -- ) DROP _DB-PL-APPLY ;
+: _DB-DO-PLAN-ALT  ( elem -- ) DROP _DB-PL-ALT ;
+: _DB-DO-PLAN-PREFER  ( elem -- ) DROP _DB-PL-PREFER ;
+: _DB-DO-PLAN-RESET  ( elem -- ) DROP _DB-PL-RESET-WEIGHTS ;
 \ An automations action from the menu acts on the list's selection,
 \ after closing the details of it, and waits while a new Agent run's page
 \ shows.
@@ -2178,6 +2552,8 @@ VARIABLE _DB-SOURCE-VALUE
     _DB-RESOURCE-SESSION RSES-CLEAR
     0 _DB-AV DBAV-INIT
     0 _DB-AV-LIST ! 0 _DB-AV-RGN ! 0 _DB-AUTOMATIONS-SHOWN ! 0 _DB-AV-KEYSEL !
+    0 _DB-PLANNER-SHOWN ! 0 _DB-PLANNER ! 0 _DB-PL-RAW !
+    0 _DB-PL-LIST ! 0 _DB-PL-RGN ! 0 _DB-PL-ROW-N !
     0 _DB-AV-PAGE ! 0 _DB-CH-LIST ! 0 _DB-CH-RGN ! 0 _DB-PE-ARMED !
     0 _DB-PE-TXTA ! 0 _DB-PE-RGN ! 0 _DB-PE-BUF ! 0 _DB-PE-CAP !
     0 _DB-DT-LIST ! 0 _DB-DT-RGN !
@@ -2251,6 +2627,13 @@ VARIABLE _DB-SOURCE-VALUE
         _DB-CURRENT-INSTANCE @ OVER LST-CONTEXT!
         LST-CARDS LST-LOG OR LST-UNTRUSTED OR OVER LST-MODE!
         _DB-DT-COLUMNS-INIT _DB-DT-COLUMNS 2 ROT LST-COLUMNS!
+        _DB-PANEL-RGN @ 0 0 1 1 RGN-SUB DUP _DB-PL-RGN !
+        ['] _DB-PL-KEY ['] _DB-PL-FIELD LST-NEW DUP _DB-PL-LIST !
+        _DB-CURRENT-INSTANCE @ OVER LST-CONTEXT!
+        _DB-PL-COLUMNS-INIT
+        _DB-PL-COLUMNS 2 2 PICK LST-COLUMNS!
+        ['] _DB-PL-FLAGS OVER LST-ROW-FLAGS!
+        S" No open tasks to plan for this day" ROT LST-EMPTY-TEXT!
         _DB-GRID-LAYOUT
         TGRID-NEW DUP _DB-GRID-WIDGET !
         ['] _DB-GRID-SELECTED OVER TGRID-ON-SELECT
@@ -2274,6 +2657,11 @@ VARIABLE _DB-SOURCE-VALUE
     S" edit-source" ['] _DB-DO-EDIT-SOURCE UTUI-DO!
     S" reveal-source" ['] _DB-DO-REVEAL-SOURCE UTUI-DO!
     S" automations" ['] _DB-DO-AUTOMATIONS UTUI-DO!
+    S" planner" ['] _DB-DO-PLANNER UTUI-DO!
+    S" plan-apply" ['] _DB-DO-PLAN-APPLY UTUI-DO!
+    S" plan-alt" ['] _DB-DO-PLAN-ALT UTUI-DO!
+    S" plan-prefer" ['] _DB-DO-PLAN-PREFER UTUI-DO!
+    S" plan-reset-weights" ['] _DB-DO-PLAN-RESET UTUI-DO!
     S" automation-review" ['] _DB-DO-AV-REVIEW UTUI-DO!
     S" automation-run" ['] _DB-DO-AV-RUN UTUI-DO!
     S" automation-ask" ['] _DB-DO-AV-ASK UTUI-DO!
@@ -2379,8 +2767,14 @@ VARIABLE _DB-SOURCE-VALUE
     _DB-PE-BUF @ ?DUP IF FREE THEN
     _DB-DT-LIST @ ?DUP IF LST-FREE THEN
     _DB-DT-RGN @ ?DUP IF RGN-FREE THEN
+    _DB-PLANNER @ ?DUP IF DBP-CLOSE THEN
+    _DB-PL-RAW @ ?DUP IF FREE THEN
+    _DB-PL-LIST @ ?DUP IF LST-FREE THEN
+    _DB-PL-RGN @ ?DUP IF RGN-FREE THEN
     _DB-AV DBAV-FREE
     0 _DB-AV-LIST ! 0 _DB-AV-RGN ! 0 _DB-AV-PAGE !
+    0 _DB-PLANNER-SHOWN ! 0 _DB-PLANNER ! 0 _DB-PL-RAW !
+    0 _DB-PL-LIST ! 0 _DB-PL-RGN ! 0 _DB-PL-ROW-N !
     0 _DB-CH-LIST ! 0 _DB-CH-RGN ! 0 _DB-PE-TXTA ! 0 _DB-PE-RGN !
     0 _DB-PE-BUF ! 0 _DB-PE-CAP ! 0 _DB-DT-LIST ! 0 _DB-DT-RGN !
     _DB-PANEL-RGN @ ?DUP IF RGN-FREE THEN
