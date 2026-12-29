@@ -81,6 +81,12 @@ VARIABLE _CB-XT-TILE-REG        ( holds: xt( xt: chiplet-scorer-xt param flags -
 VARIABLE _CB-XT-TILE-UNREG      ( holds: xt( kid -- ) )
 VARIABLE _CB-XT-TILE-RUN        ( holds: xt( in-addr count out-addr kid -- images status ) )
 VARIABLE _CB-XT-TILE-READY      ( holds: xt( -- flag ) )
+VARIABLE _CB-XT-LSBOX-READY     ( holds: xt( -- flag ) )
+VARIABLE _CB-XT-LSBOX-SUBMIT    ( holds: xt( req-addr req-len out-cap -- tag ior ) )
+VARIABLE _CB-XT-LSBOX-POLL      ( holds: xt( tag dst-addr dst-cap -- out-len class detail status done? ) )
+VARIABLE _CB-XT-LSBOX-AWAIT     ( holds: xt( tag dst-addr dst-cap -- out-len class detail status ) )
+VARIABLE _CB-XT-LSBOX-CANCEL    ( holds: xt( tag -- ior ) )
+VARIABLE _CB-XT-LSBOX-RUN       ( holds: xt( req-addr req-len dst-addr dst-cap -- out-len class detail ior ) )
 
 \ Counted-string scratch buffer used exclusively by _CB-FIND-XT.
 CREATE _CB-NAMEBUF 64 ALLOT
@@ -118,7 +124,13 @@ CREATE _CB-NAMEBUF 64 ALLOT
     S" TILE-SVC-REGISTER"    _CB-FIND-XT _CB-XT-TILE-REG        !
     S" TILE-SVC-UNREGISTER"  _CB-FIND-XT _CB-XT-TILE-UNREG      !
     S" TILE-SVC-RUN-LOCAL"   _CB-FIND-XT _CB-XT-TILE-RUN        !
-    S" TILE-SVC-READY?"      _CB-FIND-XT _CB-XT-TILE-READY      ! ;
+    S" TILE-SVC-READY?"      _CB-FIND-XT _CB-XT-TILE-READY      !
+    S" LSBOX-READY?"         _CB-FIND-XT _CB-XT-LSBOX-READY     !
+    S" LSBOX-SUBMIT"         _CB-FIND-XT _CB-XT-LSBOX-SUBMIT    !
+    S" LSBOX-POLL"           _CB-FIND-XT _CB-XT-LSBOX-POLL      !
+    S" LSBOX-AWAIT"          _CB-FIND-XT _CB-XT-LSBOX-AWAIT     !
+    S" LSBOX-CANCEL"         _CB-FIND-XT _CB-XT-LSBOX-CANCEL    !
+    S" LSBOX-RUN"            _CB-FIND-XT _CB-XT-LSBOX-RUN       ! ;
 
 \ =====================================================================
 \  Capability & engine discovery
@@ -157,6 +169,10 @@ CREATE _CB-NAMEBUF 64 ALLOT
 
 : CHIPLET-TILES?  ( -- flag )
     _CB-XT-TILE-READY @ DUP 0= IF EXIT THEN
+    EXECUTE 0<> ;
+
+: CHIPLET-SANDBOX?  ( -- flag )
+    _CB-XT-LSBOX-READY @ DUP 0= IF EXIT THEN
     EXECUTE 0<> ;
 
 \ =====================================================================
@@ -474,6 +490,35 @@ VARIABLE _CBRL-IMGS
 : CHIPLET-TASK-CANCEL  ( tag -- ior )
     CHIPLET-TASKS? 0= IF DROP CHIPLET-E-ABSENT EXIT THEN
     _CB-XT-LTASK-CANCEL @ DUP 0= IF DROP DROP CHIPLET-E-ABSENT EXIT THEN
+    EXECUTE ;
+
+\ =====================================================================
+\  Class 2 sandbox offload wrappers (degrade cleanly when unavailable)
+\ =====================================================================
+
+: CHIPLET-SBOX-SUBMIT  ( req-addr req-len out-cap -- tag ior )
+    CHIPLET-SANDBOX? 0= IF 2DROP DROP 0 CHIPLET-E-ABSENT EXIT THEN
+    _CB-XT-LSBOX-SUBMIT @ DUP 0= IF DROP 2DROP DROP 0 CHIPLET-E-ABSENT EXIT THEN
+    EXECUTE ;
+
+: CHIPLET-SBOX-POLL  ( tag dst-addr dst-cap -- out-len class detail status done? )
+    CHIPLET-SANDBOX? 0= IF 2DROP DROP 0 0 0 CHIPLET-E-ABSENT FALSE EXIT THEN
+    _CB-XT-LSBOX-POLL @ DUP 0= IF DROP 2DROP DROP 0 0 0 CHIPLET-E-ABSENT FALSE EXIT THEN
+    EXECUTE ;
+
+: CHIPLET-SBOX-AWAIT  ( tag dst-addr dst-cap -- out-len class detail status )
+    CHIPLET-SANDBOX? 0= IF 2DROP DROP 0 0 0 CHIPLET-E-ABSENT EXIT THEN
+    _CB-XT-LSBOX-AWAIT @ DUP 0= IF DROP 2DROP DROP 0 0 0 CHIPLET-E-ABSENT EXIT THEN
+    EXECUTE ;
+
+: CHIPLET-SBOX-CANCEL  ( tag -- ior )
+    CHIPLET-SANDBOX? 0= IF DROP CHIPLET-E-ABSENT EXIT THEN
+    _CB-XT-LSBOX-CANCEL @ DUP 0= IF DROP DROP CHIPLET-E-ABSENT EXIT THEN
+    EXECUTE ;
+
+: CHIPLET-SBOX-RUN  ( req-addr req-len dst-addr dst-cap -- out-len class detail ior )
+    CHIPLET-SANDBOX? 0= IF 2DROP 2DROP 0 0 0 CHIPLET-E-ABSENT EXIT THEN
+    _CB-XT-LSBOX-RUN @ DUP 0= IF DROP 2DROP 2DROP 0 0 0 CHIPLET-E-ABSENT EXIT THEN
     EXECUTE ;
 
 \ =====================================================================
