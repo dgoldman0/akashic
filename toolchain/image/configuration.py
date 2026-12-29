@@ -225,6 +225,7 @@ DESKTOP_SESSION_ENTRY = "_boot-desktop-session-entry"
 _TABLES: dict[str, dict[str, type]] = {
     "configuration": {"format": int, "title": str, "description": str},
     "agent": {"providers": list},
+    "control": {"session": str},
     "machine": {"memory-mib": int, "cores": int},
     "volumes": {"user": dict, "system": dict},
     "volumes.user": {"size-mib": int, "folder": list},
@@ -239,7 +240,7 @@ _TABLES: dict[str, dict[str, type]] = {
     "network.forward": {"guest-port": int},
 }
 # The tables a file may hold.
-_TOP_TABLES = ("configuration", "practice", "agent", "machine", "volumes",
+_TOP_TABLES = ("configuration", "practice", "agent", "control", "machine", "volumes",
                "viewer", "network", "desk")
 _REQUIRED = {"configuration": ("format", "title"), "volumes.folder": ("path", "from"),
              "network.forward": ("guest-port",)}
@@ -274,6 +275,7 @@ class Configuration:
     scripts: tuple[str, ...]  # the code ids of the Practice's scripts, in order
     practice: bytes  # the [practice] tables' text, as the file holds it
     providers: tuple[str, ...]  # the Agent's, in the order it offers them
+    control_session: str | None
     memory_mib: int  # MegaPad's external memory
     cores: int  # full cores
     user_mib: int
@@ -578,7 +580,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
     unknown = sorted(data.keys() - set(_TOP_TABLES))
     if unknown:
         raise ConfigurationError("unknown table " + ", ".join(unknown))
-    for name in ("configuration", "practice", "agent", "machine", "volumes",
+    for name in ("configuration", "practice", "agent", "control", "machine", "volumes",
                  "viewer", "network"):
         if name in data and not isinstance(data[name], dict):
             raise ConfigurationError(f"{name} must be {_TYPE_NAMES[dict]}")
@@ -599,6 +601,13 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         raise ConfigurationError("practice names twice: " + ", ".join(twice))
     if not entries:
         raise ConfigurationError("practice opens no applet: add a [[practice.entry]]")
+
+    control_session = _table(data.get("control", {}), "control").get("session")
+    if control_session is not None:
+        if control_session != "forth-uroko":
+            raise ConfigurationError("control.session must be forth-uroko")
+        if "org.akashic.control" not in named:
+            raise ConfigurationError("control.session needs a Control entry or offer")
 
     agent = _table(data.get("agent", {}), "agent")
     providers = tuple(agent.get("providers", ()))
@@ -653,6 +662,7 @@ def _check(path: Path, raw: bytes, data: dict[str, object]) -> Configuration:
         scripts=scripts,
         practice=practice.encode("utf-8"),
         providers=providers,
+        control_session=control_session,
         memory_mib=memory_mib,
         cores=cores,
         user_mib=user_mib,
@@ -683,6 +693,7 @@ def summary(configuration: Configuration) -> dict[str, object]:
         "offers": list(configuration.offers),
         "scripts": list(configuration.scripts),
         "providers": list(configuration.providers),
+        "control_session": configuration.control_session,
         "memory_mib": configuration.memory_mib,
         "cores": configuration.cores,
         "user_mib": configuration.user_mib,
@@ -736,6 +747,12 @@ def image_spec(configuration: Configuration, *, journey: bool = False) -> ImageS
         *(APPLETS[component] for component in configuration.entries),
         *(APPLETS[component] for component in configuration.offers),
     )
+    if configuration.control_session == "forth-uroko":
+        applets = tuple(
+            replace(applet, module="tui/applets/control/forth.f", entry="CONTROL-FORTH-ENTRY")
+            if applet.name == "control" else applet
+            for applet in applets
+        )
     providers = configuration.providers
     scripts = script_catalog.modules(configuration.scripts)
     initial_files: tuple[tuple[str, bytes], ...] = ()

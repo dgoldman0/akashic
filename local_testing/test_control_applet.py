@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Daniel Goldman
 # SPDX-License-Identifier: Apache-2.0
-"""Workshop Console Desk applet, Part 1d shipped-library inventory,
+"""Control and its Workshop session, Part 1d shipped-library inventory,
 Practice `modules` binding role, on-machine .ft building, and live LM-1
 Uroko TASK execution tests."""
 
@@ -49,14 +49,17 @@ def _find_lm1() -> Path | None:
     return None
 
 
-def test_console_applet_descriptor_uidl_and_modules_role_clean() -> None:
-    """Console is registered as a Desk applet with ordinary UIDL, zero direct
+def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
+    """Control is registered as a Desk applet with ordinary UIDL, zero direct
     rich-terminal/renderer APIs, and looks up bound places via the Practice
     `modules` role rather than generic `documents`."""
-    applet = desk_applet("console")
-    assert applet.component == "org.akashic.console"
-    assert applet.entry == "CONSOLE-ENTRY"
+    applet = desk_applet("control")
+    assert applet.component == "org.akashic.control"
+    assert applet.entry == "CONTROL-ENTRY"
     src = (AKASHIC_ROOT / "akashic" / applet.module).read_text(encoding="utf-8")
+    for token in ("UROKO", "TOKEN-RECORD-SOURCE", "SOURCE-EVALUATE", "PBND-ROLE-NEXT"):
+        assert token not in src
+    provider = (AKASHIC_ROOT / "akashic/tui/applets/control/forth.f").read_text()
     uidl = (AKASHIC_ROOT / "akashic" / applet.resources[0]).read_text(encoding="utf-8")
     for forbidden in (
         "RTAPT-",
@@ -65,14 +68,15 @@ def test_console_applet_descriptor_uidl_and_modules_role_clean() -> None:
         "rich-terminal.f",
         "PLSET-DOCUMENTS",
     ):
-        assert forbidden not in src, f"forbidden token in console.f: {forbidden}"
-        assert forbidden not in uidl, f"forbidden token in console.uidl: {forbidden}"
-    assert "org.akashic.practice.bindings" in src
-    assert "PBND-ROLE-NEXT" in src
-    assert 'S" modules"' in src
-    assert "PLACE-OPEN" in src
+        assert forbidden not in src, f"forbidden token in control.f: {forbidden}"
+        assert forbidden not in provider
+        assert forbidden not in uidl, f"forbidden token in control.uidl: {forbidden}"
+    assert "org.akashic.practice.bindings" in provider
+    assert "PBND-ROLE-NEXT" in provider
+    assert 'S" modules"' in provider
+    assert "PLACE-OPEN" in provider
     assert "<menubar id=mbar>" in uidl
-    assert "<region id=console-body" in uidl
+    assert "<region id=control-body" in uidl
     assert "<status id=sbar" in uidl
 
 
@@ -89,7 +93,8 @@ def test_shipped_library_inventory_matches_part1d() -> None:
         "search/scored-search.f",
         "search/sliding-puzzle.f",
         "knowledge/concept-map.f",
-        "tui/applets/console/console.f",
+        "tui/applets/control/control.f",
+        "tui/applets/control/forth.f",
         "tui/applets/conceptmap/conceptmap.f",
         "tui/applets/daybook/planner.f",
         "render/png.f",
@@ -118,11 +123,11 @@ def test_shipped_library_inventory_matches_part1d() -> None:
     image_build._validate_module_ids(mods)
 
 
-def test_configuration_parses_all_shipped_libraries_and_console(
+def test_configuration_parses_all_shipped_libraries_and_control(
     tmp_path: Path,
 ) -> None:
     """configuration.read() accepts [volumes.system] all-shipped-libraries and
-    org.akashic.console entry lenses, and rejects non-boolean values."""
+    org.akashic.control entry lenses, and rejects non-boolean values."""
     cfg_path = tmp_path / "configuration.toml"
     cfg_path.write_text(
         """
@@ -138,7 +143,7 @@ agent = "org.akashic.agent"
 component = "org.akashic.pad"
 
 [[practice.entry]]
-component = "org.akashic.console"
+component = "org.akashic.control"
 
 [[practice.entry]]
 component = "org.akashic.agent"
@@ -163,7 +168,7 @@ tools = 0
 disclosure = 24576
 
 [practice.places]
-writers = ["org.akashic.pad", "org.akashic.console"]
+writers = ["org.akashic.pad", "org.akashic.control"]
 
 [[practice.binding]]
 name = "workspace"
@@ -200,12 +205,24 @@ enabled = false
     cfg = configuration.read(cfg_path)
     assert cfg.all_shipped_libraries is True
     assert cfg.keep_source is True
-    assert "org.akashic.console" in cfg.entries
+    assert "org.akashic.control" in cfg.entries
     spec = configuration.image_spec(cfg)
-    assert "tui/applets/console/console.f" in spec.roots
-    assert "tui/applets/console/console.uidl" in spec.resources
-    assert image_build._requires_megapad_uroko(spec.roots)
-    assert image_build._requires_megapad_chiplet(spec.roots)
+    assert "tui/applets/control/control.f" in spec.roots
+    assert "tui/applets/control/control.uidl" in spec.resources
+    assert cfg.control_session is None
+    assert not image_build._requires_megapad_uroko(spec.roots)
+    raw = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(raw + '\n[control]\nsession = "other"\n')
+    with pytest.raises(configuration.ConfigurationError, match="control.session"):
+        configuration.read(cfg_path)
+    cfg_path.write_text(raw + '\n[control]\nsession = "forth-uroko"\n')
+    cfg = configuration.read(cfg_path)
+    spec = configuration.image_spec(cfg)
+    for spec in (spec, configuration.image_spec(cfg, journey=True)):
+        assert "tui/applets/control/forth.f" in spec.roots
+        assert "CONTROL-FORTH-ENTRY" in spec.autoexec
+        assert image_build._requires_megapad_uroko(spec.roots)
+        assert image_build._requires_megapad_chiplet(spec.roots)
     summary = configuration.summary(cfg)
     assert summary["all_shipped_libraries"] is True
 
@@ -221,7 +238,7 @@ enabled = false
         configuration.read(bad_path)
 
 
-def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
+def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     """End-to-end live simulator + LM-1 chiplet test of Workshop Console:
     1. Bounded stdout capture via OUT-CAPTURE-START/END with 0 stray UART bytes.
     2. Strict Practice `modules` binding role: ignores `documents` place,
@@ -230,7 +247,7 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
        no `modules` binding exists.
     3. On-machine MFTOKEN1 .ft compilation of a Uroko module defining U: CUBE,
        loading from .ft ([token]), executing `5 W' CUBE TASK AWAIT` live on
-       LM-1 ([Engine: LM-1], result 0 125, CONSOLE-LAST-ENGINE@ = 1).
+       LM-1 ([Engine: LM-1], result 0 125, CONTROL-FORTH-LAST-ENGINE@ = 1).
     4. Editing source triggers stale .ft detection and source fallback ([source])
        with updated LM-1 result (0 35).
     5. Clean shutdown frees all widgets, regions, and buffers.
@@ -275,7 +292,7 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     for rel in dependency_order(
         source_root,
         (
-            "tui/applets/console/console.f",
+            "tui/applets/control/forth.f",
         ),
     ):
         sources.append((rel, module_source(source_root / rel)))
@@ -331,6 +348,7 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         '    S" : RO-VAL 42 ;" S" /ro-helper.f" R@ _WRITE-PLACE-FILE',
         "    R> DROP",
         # Replace T-SET with a fresh set where romods is strictly READ-ONLY
+        "    T-SET @ PLSET-FREE",
         "    PLSET-NEW THROW T-SET !",
         "    PLACE-WRITABLE D-HOME @ T-SET @ PLSET-GRANT THROW T-SET @ PLSET-HOME!",
         "    PLACE-WRITABLE D-DOCS @ T-SET @ PLSET-GRANT THROW DUP P-DOCS ! T-SET @ PLSET-DOCUMENTS!",
@@ -371,22 +389,30 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         "    BB PBB-BUILD THROW DROP 0 BVW PBVIEW-SET  BB PBB-FREE ;",
         # Wire Console instance with Desk-like endpoint lending bindings + places
         "CREATE _CD APP-DESC ALLOT",
-        "_CD CONSOLE-ENTRY",
+        "_CD CONTROL-FORTH-ENTRY",
         "_CD APP.COMP-DESC @ CINST-NEW THROW CONSTANT _CI",
+        "CREG-NEW THROW CONSTANT _CR",
+        "_CI _CR CREG-INST+ THROW",
         "CREATE _CEP IENDPOINT-SIZE ALLOT  _CEP IENDPOINT-INIT",
         ": _C-SVC  ( id-a id-u caller ctx -- svc|0 )",
         "    2DROP",
+        '    2DUP S" org.akashic.runtime.registry" STR-STR= IF 2DROP _CR EXIT THEN',
         '    2DUP S" org.akashic.practice.bindings" STR-STR= IF 2DROP BVW EXIT THEN',
         '    2DUP S" org.akashic.fs.places" STR-STR= IF 2DROP T-SET @ EXIT THEN',
         "    2DROP 0 ;",
         "' _C-SVC _CEP IEND.SERVICE-XT !",
         "_CEP _CI CINST.ENDPOINT !",
-        "_CI CONSOLE-INIT-CB",
+        "_CI _CD APP.INIT-XT @ EXECUTE",
         # Helper to print all transcript rows
         ": _DUMP-ROWS  ( -- )",
-        "    _CI CONSOLE-ROW-COUNT@ 0 ?DO",
-        '        ." ROW[" I _CI CONSOLE-ROW-TAG@ TYPE ." ]="',
-        "        I _CI CONSOLE-ROW-TEXT@ TYPE CR",
+        "    _CI CONTROL-ROW-COUNT@ 0 ?DO",
+        '        ." ROW[" I _CI CONTROL-ROW-TAG@ TYPE ." ]="',
+        "        I _CI CONTROL-ROW-TEXT@ TYPE CR",
+        "    LOOP ;",
+        ": _DUMP-ITEMS  ( -- )",
+        "    _CON-COUNT 0 ?DO",
+        '        I _CON-ITEM DUP _CON-R-TAG + OVER @ TYPE ." ="',
+        "        DUP _CON-R-TEXT + SWAP _CON-R-TEXT-U + @ TYPE CR",
         "    LOOP ;",
         "9999 REPORT",
     ]
@@ -400,49 +426,97 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     # 1. Verify OUT-CAPTURE intercepts stdout with ZERO stray UART bytes
     uart_before = len(rt.uart_output)
     rt.evaluate(
-        b'S" 2 3 + ." _CI CONSOLE-EVAL-TEXT DROP\n',
+        b'S" 2 3 + ." _CI CONTROL-EVAL-TEXT DROP\n',
         step_budget=50_000_000,
     )
     uart_after = len(rt.uart_output)
     # Note: evaluate_line itself emits nothing unless guest calls EMIT/TYPE;
     # OUT-CAPTURE-START/END must capture `5 ` cleanly with 0 UART leakage!
     leaked = bytes(rt.uart_output[uart_before:uart_after])
-    assert leaked == b"", f"stray UART output during CONSOLE-EVAL-TEXT: {leaked!r}"
+    assert leaked == b"", f"stray UART output during CONTROL-EVAL-TEXT: {leaked!r}"
 
     # 2. Verify strict `modules` binding role + token build + LM-1 Uroko execution
     run_lines = [
         # (a) /doc-only.f lives ONLY in `documents`, NOT in `modules`:
         # both load and build MUST refuse / not read from `documents`.
-        'S" /doc-only.f" _CI CONSOLE-LOAD-FILE REPORT',
-        'S" /doc-only.f" _CI CONSOLE-BUILD-TOKEN REPORT',
+        'S" /doc-only.f" _CI CONTROL-LOAD-FILE REPORT',
+        'S" /doc-only.f" _CI CONTROL-BUILD-FILE REPORT',
         # (b) Build /pad-task.ft on-machine in writable `modules` place `work`
-        'S" /pad-task.f" _CI CONSOLE-BUILD-TOKEN REPORT',
+        'S" /pad-task.f" _CI CONTROL-BUILD-FILE REPORT',
         # Verify /pad-task.ft exists in P-WORK and begins with MFTOKEN1 magic
         'S" /pad-task.ft" P-WORK @ PLACE-RESOLVE NIP REPORT',
         # (c) Load /pad-task.f -> must use token form ([token])
-        'S" /pad-task.f" _CI CONSOLE-LOAD-FILE REPORT',
+        'S" /pad-task.f" _CI CONTROL-LOAD-FILE REPORT',
         # (d) Run Uroko TASK on LM-1 via Console evaluation
-        "S\" 5 W' CUBE TASK AWAIT . .\" _CI CONSOLE-EVAL-TEXT REPORT",
-        "_CI CONSOLE-LAST-ENGINE@ REPORT",
-        "_CI CONSOLE-LM1-TASKS@ REPORT",
+        "S\" 5 W' CUBE TASK AWAIT . .\" _CI CONTROL-EVAL-TEXT REPORT",
+        "_CI CONTROL-FORTH-LAST-ENGINE@ REPORT",
+        "_CI CONTROL-FORTH-LM1-TASKS@ REPORT",
+        # Inspect the retained issue, then try cancelling a completed task.
+        "DEPTH CONSTANT _INITIAL-DEPTH",
+        "_CON-SHOW-ACTIVITY _DUMP-ITEMS 0 _CON-OPEN _DUMP-ITEMS",
+        "0 _CON-DO-CANCEL _DUMP-ITEMS",
+        "_CON-SHOW-CONSOLE",
         # (e) Edit /pad-task.f WITHOUT rebuilding .ft -> stale fallback to source
         "0 _SRC1-U !",
         'S" U: CUBE ( n: n -- r: n ) DUP * 10 + ;" _S1+ _S1NL',
         '_SRC1 _SRC1-U @ S" /pad-task.f" P-WORK @ _WRITE-PLACE-FILE',
-        'S" /pad-task.f" _CI CONSOLE-LOAD-FILE REPORT',
-        "S\" 5 W' CUBE TASK AWAIT . .\" _CI CONSOLE-EVAL-TEXT REPORT",
-        "_CI CONSOLE-LM1-TASKS@ REPORT",
+        'S" /pad-task.f" _CI CONTROL-LOAD-FILE REPORT',
+        "S\" 5 W' CUBE TASK AWAIT . .\" _CI CONTROL-EVAL-TEXT REPORT",
+        "_CI CONTROL-FORTH-LM1-TASKS@ REPORT",
         # (f) Read-only `modules` place `romods`: build refused, load allowed
-        'S" /ro-helper.f" _CI CONSOLE-BUILD-TOKEN REPORT',
+        'S" /ro-helper.f" _CI CONTROL-BUILD-FILE REPORT',
         'S" /ro-helper.ft" P-RO @ PLACE-RESOLVE NIP 0<> REPORT',
-        'S" /ro-helper.f" _CI CONSOLE-LOAD-FILE REPORT',
-        'S" RO-VAL ." _CI CONSOLE-EVAL-TEXT REPORT',
+        'S" /ro-helper.f" _CI CONTROL-LOAD-FILE REPORT',
+        'S" RO-VAL ." _CI CONTROL-EVAL-TEXT REPORT',
         # (g) Practice with NO `modules` binding at all: build refused cleanly
         "_BUILD-PRACTICE-NO-MODULES",
-        'S" /doc-only.f" _CI CONSOLE-BUILD-TOKEN REPORT',
+        'S" /doc-only.f" _CI CONTROL-BUILD-FILE REPORT',
+        # Control without the optional session, first with no endpoint.
+        "CREATE _BARE-D APP-DESC ALLOT _BARE-D CONTROL-ENTRY",
+        "_BARE-D APP.COMP-DESC @ CINST-NEW THROW CONSTANT _BARE",
+        "_BARE _BARE-D APP.INIT-XT @ EXECUTE _DUMP-ITEMS",
+        "_CON-SHOW-SERVICES _DUMP-ITEMS",
+        'S" 1 2 +" _BARE CONTROL-EVAL-TEXT 0= THROW',
+        # Same registry, no language tasks. A stale instance must not resolve.
+        "_CEP _BARE CINST.ENDPOINT !",
+        "TRUE _CI CINST-SERVICE! _CON-SHOW-ACTIVITY _DUMP-ITEMS",
+        "0 _CON-OPEN _DUMP-ITEMS",
+        "_CI _CR CREG-INST- THROW _BARE _CR CREG-INST+ THROW",
+        "0 _CON-DO-REFRESH _DUMP-ITEMS",
+        # A path runs with the selected grant. Test missing and revoked access.
+        "_CON-SHOW-SERVICES _DUMP-ITEMS 1 _CON-OPEN",
+        'S" /pad-task.ft" _CON-PATH-RESULT _DUMP-ITEMS',
+        '_CON-SHOW-SERVICES 1 _CON-OPEN S" /absent" _CON-PATH-RESULT _DUMP-ITEMS',
+        "_CON-SHOW-SERVICES 1 _CON-OPEN 0 _BARE CINST.ENDPOINT !",
+        'S" /pad-task.ft" _CON-PATH-RESULT _DUMP-ITEMS',
+        "_BARE _CR CREG-INST- THROW",
+        "_BARE CONTROL-SHUTDOWN-CB _BARE CINST-FREE",
+        # Cancel only a pending issue from this session. After reset a task
+        # from elsewhere occupies the same slot. A stale cancel must do nothing.
+        "_CI _CON-ACTIVATE _CON-SHOW-CONSOLE",
+        "0 -1 UROKO-MACHINE!",
+        "S\" 3 W' CUBE TASK DROP\" _CI CONTROL-EVAL-TEXT THROW",
+        "_CON-SHOW-ACTIVITY 2 _CON-OPEN _DUMP-ITEMS",
+        "0 _CON-DO-CANCEL _DUMP-ITEMS",
+        "UROKO-RESET",
+        "0 -1 UROKO-MACHINE!",
+        "U: OTHER ( n: n -- n: n ) 1+ ;",
+        "W' OTHER CONSTANT _OTH-WORD",
+        ": _OTHER  ( -- ) 3 0 DO I _OTH-WORD TASK DROP LOOP ;",
+        "_OTHER 0 _CON-DO-CANCEL _DUMP-ITEMS",
+        '3 TASK-DONE? THROW',
+        '3 AWAIT THROW 3 <> THROW',
+        "_CON-SHOW-ACTIVITY _DUMP-ITEMS",
+        '_CON-COUNT 1 <> THROW',
+        "_CON-SHOW-CONSOLE",
+        # A local task error is distinct from both cancellation and success.
+        'S" U: FAIL-JOB ( n: n -- n: n ) DROP -77 THROW 0 ;" _CI CONTROL-EVAL-TEXT THROW',
+        "S\" 1 W' FAIL-JOB TASK AWAIT 2DROP\" _CI CONTROL-EVAL-TEXT THROW",
+        "_CON-SHOW-ACTIVITY 0 _CON-OPEN _DUMP-ITEMS _CON-SHOW-CONSOLE",
+        'DEPTH _INITIAL-DEPTH <> THROW',
         # Dump full transcript and shut down cleanly
         "_DUMP-ROWS",
-        "_CI CONSOLE-SHUTDOWN-CB",
+        "_CI CONTROL-SHUTDOWN-CB _CI CINST-FREE _CR CREG-FREE",
         "12345 REPORT",
     ]
     raw_out = _evaluate_program(rt, run_lines, 1_500_000_000).decode(
@@ -495,6 +569,17 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     assert nomod_build_st != 0
     assert shutdown_ok == 12345
 
+    for detail in (
+        "Complete=CUBE on LM-1", "Word=CUBE", "Engine=LM-1", "State=Complete",
+        "Refused=Task is no longer pending", "Registry=Component list unavailable",
+        "Services=No services available", "Work due=org.akashic.control",
+        "Component=org.akashic.control", "State=Work due", "Places=work - Check path",
+        "Result=File found,", "Result=Path not found", "State=Pending",
+        "State=Cancelled", "Engine=MegaPad", "State=Failed", "Word=FAIL-JOB",
+    ):
+        assert detail in raw_out, raw_out
+    assert raw_out.count("Changed=Selection unavailable") == 3, raw_out
+
     # Inspect captured transcript rows
     assert "ROW[out]=5" in raw_out
     assert "ROW[[build]]=Built /pad-task.ft" in raw_out
@@ -504,6 +589,8 @@ def test_console_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     assert "ROW[[source]]=/pad-task.ft is out of date; loading source" in raw_out
     assert "ROW[[source]]=Loaded /pad-task.f (source)" in raw_out
     assert "ROW[out]=0 35" in raw_out
+    assert "ROW[[Engine]]=[Engine: MegaPad] Uroko task is pending" in raw_out
+    assert "ROW[[Engine]]=[Engine: MegaPad] Uroko task failed" in raw_out
     assert "ROW[[err]]=Workspace is read-only" in raw_out
     assert "ROW[out]=42" in raw_out
     assert "ROW[[err]]=No modules place bound" in raw_out

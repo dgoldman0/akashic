@@ -183,6 +183,21 @@ which of the Practice's scripts it made new, changed or dropped, as in
 script asks for the person's approval again. The tables must stand on
 their own, each headed `[practice...]` or `[[practice...]]`.
 
+`org.akashic.control` can be an entry or an offer. By default it opens
+Activity and uses the component registry and file places Desk lends the
+instance. To open Control with the Workshop console, add this table.
+
+```toml
+[control]
+session = "forth-uroko"
+```
+
+This selects `tui/applets/control/forth.f` and loads MegaPad's `uroko.f`
+at boot. Give Control read access to places with the `modules` role for
+loading code and write access to the workspace for building token files.
+The session uses only those module bindings in a Practice. The image
+reader rejects an unknown session or a session without a Control lens.
+
 `[agent]` lists the Agent's `providers`, which a configuration that opens or
 offers the Agent needs, each named once: `anthropic`, Anthropic's Messages
 API; `openai`, OpenAI's Responses API; and `scripted`, which answers without

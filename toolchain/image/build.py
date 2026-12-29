@@ -131,7 +131,7 @@ class ImageSpec:
     megapad_chiplet: bool = False
     # Opt in to MegaPad's uroko.f system module (for Workshop Console's
     # interactive Uroko TASK/AWAIT workflow).  Also enabled automatically
-    # when the module closure includes a consumer such as console.f.
+    # when the module closure includes a consumer such as Control's forth.f.
     megapad_uroko: bool = False
     # Files the profile ships for its own code: on the boot volume, or on
     # the system volume when that volume is the origin of a build with the
@@ -306,14 +306,14 @@ MEGAPAD_CHIPLET_CONSUMERS = frozenset(
     {
         "tui/applets/desk/desk.f",
         "tui/desk-apt1.f",
-        "tui/applets/console/console.f",
+        "tui/applets/control/forth.f",
     }
 )
 MEGAPAD_UROKO_MODULE = "uroko.f"
 MEGAPAD_UROKO_BOOT_LINE = f"REQUIRE {MEGAPAD_UROKO_MODULE}"
 MEGAPAD_UROKO_CONSUMERS = frozenset(
     {
-        "tui/applets/console/console.f",
+        "tui/applets/control/forth.f",
     }
 )
 LEVIATHAN_CHIPLET_BOOT_LINES = (

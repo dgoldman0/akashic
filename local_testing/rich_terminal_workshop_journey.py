@@ -9,7 +9,7 @@ token form) plus Akashic's reference docs under /docs on the read-only
 system volume, and seeds the learner's writable /workshop folder (bound with
 both the documents and modules roles) on the user volume.
 
-Desk opens Workshop's four entry lenses in tiles: Pad, Console, File
+Desk opens Workshop's four entry lenses in tiles: Pad, Control, File
 Explorer, and the Agent.  The journey:
 1. Checks that all four tiles open cleanly and Console shows `LM-1 ready`.
 2. Focuses File Explorer and verifies the three bound places (Workspace,
@@ -19,7 +19,7 @@ Explorer, and the Agent.  The journey:
 3. Focuses Pad (starting on an untitled buffer in Workspace), authors a new
    Uroko module `/pad-task.f` defining `U: CUBE ( n: n -- r: n ) DUP DUP * * ;`,
    and saves it to Workspace via `Ctrl+S` -> `Save as:`.
-4. Focuses Console:
+4. Focuses Control in its Console view:
    - Compiles `/pad-task.f` on-machine into `/pad-task.ft` via `Ctrl+B`
      (`Build .ft for:`) and verifies `Built /pad-task.ft`.
    - Loads `/pad-task.f` via `Ctrl+O` (`Load module:`) and verifies
@@ -27,6 +27,8 @@ Explorer, and the Agent.  The journey:
    - Evaluates `5 W' CUBE TASK AWAIT . .` via `Ctrl+E` (`Forth/Uroko>`) and
      verifies BOTH `0 125` AND `[Engine: LM-1] Uroko task ran on LM-1 chiplet`
      (plus `[Engine: LM-1]` in Console's status bar).
+   - Inspects the completed task, checks the token file through the
+     workspace grant and returns to the same transcript.
    - Attempts to build a token file for read-only shipped
      `search/sliding-puzzle.f` via `Ctrl+B` and verifies Console refuses
      with `Workspace is read-only`.
@@ -61,17 +63,17 @@ from rich_terminal_desktop_acceptance import (
 
 PAD_TILE, CONSOLE_TILE, FEXP_TILE, AGENT_TILE = range(4)
 WORKSHOP_TASKS = (
-    "[1:Akashic Pa", "[2:Console", "[3:File Explo", "[4:Agent",
+    "[1:Akashic Pa", "[2:Control", "[3:File Explo", "[4:Agent",
 )
 FOCUS = {
     PAD_TILE: "[1:Akashic Pa*]",
-    CONSOLE_TILE: "[2:Console*]",
+    CONSOLE_TILE: "[2:Control*]",
     FEXP_TILE: "[3:File Explo*]",
     AGENT_TILE: "[4:Agent*]",
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
 
-WORKSHOP_READY_MARKERS = ("Console", "Selection", "Agent")
+WORKSHOP_READY_MARKERS = ("Control", "Selection", "Agent")
 
 PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
@@ -148,6 +150,13 @@ class WorkshopJourney(FrameBoundJourney):
         CON_EVAL_PROMPT_OPEN,
         CON_EVAL_TYPED,
         CON_EVAL_DONE,
+        ACTIVITY,
+        INSPECT,
+        SERVICES,
+        CHECK_OPEN,
+        CHECK_TYPED,
+        CHECK_DONE,
+        CON_RETURN,
         CON_RO_PROMPT_OPEN,
         CON_RO_TYPED,
         CON_RO_DONE,
@@ -157,7 +166,7 @@ class WorkshopJourney(FrameBoundJourney):
         CON_PZ_EVAL_OPEN,
         CON_PZ_EVAL_TYPED,
         CON_PZ_EVAL_DONE,
-    ) = range(31)
+    ) = range(38)
 
     _TILE_STAGES = (
         (FEXP_FOCUS, FEXP_DOCS_SEL, FEXP_TILE),
@@ -250,7 +259,7 @@ class WorkshopJourney(FrameBoundJourney):
             ]
             if missing:
                 return self._wait(f"Workshop Desk tasks {missing!r}")
-            if not self._console_has(projection, "Workshop Console ready"):
+            if not self._console_has(projection, "Console ready"):
                 return self._wait("Workshop Console initial transcript")
             return self._focus(
                 FEXP_TILE, "workshop-tiles-open", self.FEXP_FOCUS, offer, generation, sender
@@ -564,7 +573,63 @@ class WorkshopJourney(FrameBoundJourney):
             self.evidence["lm1_uroko_task_result"] = "0 125"
             self.evidence["lm1_uroko_engine"] = "LM-1"
             return self._step(
-                "console-lm1-uroko-task-ran",
+                "console-lm1-uroko-task-ran", "send_key", "ctrl+y",
+                self.ACTIVITY, offer, generation, sender,
+            )
+        if self.stage == self.ACTIVITY:
+            if "Complete CUBE on LM-1" not in self._console_transcript_text(projection):
+                return self._wait("completed CUBE in Activity")
+            return self._step(
+                "control-activity", "send_key", "enter",
+                self.INSPECT, offer, generation, sender,
+            )
+        if self.stage == self.INSPECT:
+            rows = self._console_transcript_text(projection)
+            if not all(item in rows for item in ("Word CUBE", "Engine LM-1", "State Complete")):
+                return self._wait("inspected LM-1 task")
+            self.evidence["inspected_task"] = "CUBE on LM-1"
+            return self._step(
+                "control-inspected", "send_key", "ctrl+s",
+                self.SERVICES, offer, generation, sender,
+            )
+        if self.stage == self.SERVICES:
+            if "workspace - Check path" not in self._console_transcript_text(projection):
+                return self._wait("workspace file service")
+            return self._step(
+                "control-services", "send_key", "enter",
+                self.CHECK_OPEN, offer, generation, sender,
+            )
+        if self.stage in (self.CHECK_OPEN, self.CHECK_TYPED):
+            check = _prompt_claim(projection, "Check path:", bounds)
+            if check is None:
+                return self._wait("Control path prompt")
+            if self.stage == self.CHECK_OPEN:
+                return self._step(
+                    "control-path-prompt", "send_text", "/pad-task.ft",
+                    self.CHECK_TYPED, offer, generation, sender,
+                )
+            if check.content.text != "/pad-task.ft":
+                return self._wait("token path typed")
+            return self._step(
+                "control-path-submitted", "send_key", "enter",
+                self.CHECK_DONE, offer, generation, sender,
+            )
+        if self.stage == self.CHECK_DONE:
+            rows = self._console_transcript_text(projection)
+            if not all(item in rows for item in ("Place workspace", "Path /pad-task.ft", "File found,")):
+                return self._wait("workspace lookup result")
+            self.evidence["checked_path"] = "workspace /pad-task.ft"
+            return self._step(
+                "control-path-found", "send_key", "ctrl+g",
+                self.CON_RETURN, offer, generation, sender,
+            )
+        if self.stage == self.CON_RETURN:
+            if not self._console_has(projection, "0 125") or not _status_shows(
+                projection, "[Engine: LM-1]", bounds
+            ):
+                return self._wait("restored transcript and LM-1 attribution")
+            return self._step(
+                "control-console-restored",
                 "send_key",
                 "ctrl+b",
                 self.CON_RO_PROMPT_OPEN,
