@@ -74,6 +74,7 @@ REQUIRE ../../../liraq/uidl.f
 REQUIRE ../../../runtime/state-layout.f
 REQUIRE ../../../runtime/practice-activation.f
 REQUIRE ../../../runtime/practice-script.f
+REQUIRE ../../../runtime/chiplet-bridge.f
 REQUIRE ../../../runtime/vfs-practice-policy.f
 REQUIRE ../../../runtime/vfs-practice-manifest.f
 REQUIRE ../../../runtime/vfs-practice-binding.f
@@ -5205,6 +5206,8 @@ VARIABLE _DVN-VOL
     _DESK-XIO-READY? IF _DESK-EXTERNAL-IO XIO-TICK THEN
     _DESK-WEB-PUMP
     _DESK-SBOX-READY? IF _DESK-SANDBOX @ SBOX-CAPABILITY-TICK DROP THEN
+    CHIPLET-OBJ-POLL DROP
+    CHIPLET-TILE-POLL
     _DESK-KEYRING-TICK
     _DESK-ACCOUNT-TICK
     _DESK-SCREENS-TICK
@@ -5221,7 +5224,9 @@ VARIABLE _DVN-VOL
     _DESK-USE-STATE
     _DESK-BUS @ ?DUP IF 8 SWAP CBUS-PUMP 0<> ELSE 0 THEN
     _DESK-HOST AHOST-SERVICE OR
-    _DESK-SBOX-READY? IF _DESK-SANDBOX @ SBOX-CAPABILITY-POLL OR THEN ;
+    _DESK-SBOX-READY? IF _DESK-SANDBOX @ SBOX-CAPABILITY-POLL OR THEN
+    CHIPLET-TILE-POLL
+    CHIPLET-OBJ-POLL OR ;
 
 \ --- Paint ---
 \

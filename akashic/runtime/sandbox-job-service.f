@@ -47,6 +47,7 @@ PROVIDED akashic-sbox-job-service
 
 REQUIRE sandbox-host.f
 REQUIRE sandbox-limits.f
+REQUIRE sandbox-chiplet.f
 REQUIRE ../concurrency/worker-job.f
 REQUIRE ../utils/caller-span.f
 REQUIRE ../utils/memory-span.f
@@ -107,7 +108,8 @@ REQUIRE ../utils/memory-span.f
  96 CONSTANT _SBXJ-SLICE-STEPS
 104 CONSTANT _SBXJ-ALLOWANCE-MS
 112 CONSTANT _SBXJ-WORKERS          \ mask of cores that run lent jobs
-120 CONSTANT _SBXJ-POLICY
+120 CONSTANT _SBXJ-CHIP-RUNS        \ jobs offloaded to Class 2 chiplet
+128 CONSTANT _SBXJ-POLICY
 \ SUBMIT's scratch: the effective limits, and the value limits and
 \ activation limits they materialize.  All are zero outside SUBMIT.
 _SBXJ-POLICY SBOX-LIMITS-SIZE + CONSTANT _SBXJ-EFFECTIVE
@@ -127,7 +129,12 @@ SBOX-JOB-SERVICE-HEADER-SIZE _SBXJ-EFFECTIVE - CONSTANT _SBXJ-SCRATCH-SIZE
 56 CONSTANT _SBXJS-WORKER          \ the borrowing core + 1, or 0
 64 CONSTANT _SBXJS-SLICE           \ the borrower's slice length
 72 CONSTANT _SBXJS-WJOB
-_SBXJS-WJOB WJOB-SIZE + CONSTANT _SBXJS-HOST
+_SBXJS-WJOB WJOB-SIZE + CONSTANT _SBXJS-CHIP-TAG
+_SBXJS-CHIP-TAG 8 + CONSTANT _SBXJS-CHIP-CAP
+_SBXJS-CHIP-CAP 8 + CONSTANT _SBXJS-CHIP-RES-RAW
+_SBXJS-CHIP-RES-RAW 8 + CONSTANT _SBXJS-CHIP-RES
+_SBXJS-CHIP-RES 8 + CONSTANT _SBXJS-CHIP-RES-U
+_SBXJS-CHIP-RES-U 8 + CONSTANT _SBXJS-HOST
 _SBXJS-HOST SBOX-HOST-INVOCATION-SIZE + CONSTANT _SBXJS-SIZE
 
 : _SBXJ.MAGIC            ( service -- address ) _SBXJ-MAGIC-OFF + ;
@@ -146,6 +153,7 @@ _SBXJS-HOST SBOX-HOST-INVOCATION-SIZE + CONSTANT _SBXJS-SIZE
 : _SBXJ.SLICE-STEPS      ( service -- address ) _SBXJ-SLICE-STEPS + ;
 : _SBXJ.ALLOWANCE-MS     ( service -- address ) _SBXJ-ALLOWANCE-MS + ;
 : _SBXJ.WORKERS          ( service -- address ) _SBXJ-WORKERS + ;
+: _SBXJ.CHIP-RUNS        ( service -- address ) _SBXJ-CHIP-RUNS + ;
 : _SBXJ.POLICY           ( service -- limits ) _SBXJ-POLICY + ;
 : _SBXJ.EFFECTIVE        ( service -- limits ) _SBXJ-EFFECTIVE + ;
 : _SBXJ.VALUE-LIMITS     ( service -- limits ) _SBXJ-VALUE-LIMITS + ;
@@ -162,6 +170,11 @@ _SBXJS-HOST SBOX-HOST-INVOCATION-SIZE + CONSTANT _SBXJS-SIZE
 : _SBXJS.WORKER            ( job -- address ) _SBXJS-WORKER + ;
 : _SBXJS.SLICE             ( job -- address ) _SBXJS-SLICE + ;
 : _SBXJS.WJOB              ( job -- wjob ) _SBXJS-WJOB + ;
+: _SBXJS.CHIP-TAG          ( job -- address ) _SBXJS-CHIP-TAG + ;
+: _SBXJS.CHIP-CAP          ( job -- address ) _SBXJS-CHIP-CAP + ;
+: _SBXJS.CHIP-RES-RAW      ( job -- address ) _SBXJS-CHIP-RES-RAW + ;
+: _SBXJS.CHIP-RES          ( job -- address ) _SBXJS-CHIP-RES + ;
+: _SBXJS.CHIP-RES-U        ( job -- address ) _SBXJS-CHIP-RES-U + ;
 : _SBXJS.HOST              ( job -- host ) _SBXJS-HOST + ;
 
 : _SBXJ-JOB  ( index service -- job )
@@ -315,8 +328,52 @@ _SBXJS-HOST SBOX-HOST-INVOCATION-SIZE + CONSTANT _SBXJS-SIZE
     SBOX-JOB-STATE-FAILED SWAP _SBXJS.STATE !
     SBOX-JOB-S-HOST ;
 
+\ =====================================================================
+\  Class 2 chiplet offload helpers (LM-1 sandbox via sandbox-chiplet.f)
+\ =====================================================================
+
+: _SBXJ-CHIP-FREE-RES  ( job -- )
+    DUP _SBXJS.CHIP-RES-RAW @ ?DUP IF FREE THEN
+    0 OVER _SBXJS.CHIP-RES-RAW !
+    0 OVER _SBXJS.CHIP-RES !
+    0 SWAP _SBXJS.CHIP-RES-U ! ;
+
+: _SBXJ-CHIP-CLASS>RUN  ( class -- run-state )
+    DUP SBOX-VM-CLASS-OK = IF DROP SBOX-VM-RUN-COMPLETE EXIT THEN
+    DUP SBOX-VM-CLASS-GUEST-TRAP = IF DROP SBOX-VM-RUN-TRAPPED EXIT THEN
+    DUP SBOX-VM-CLASS-RESOURCE-EXHAUSTED = IF
+        DROP SBOX-VM-RUN-EXHAUSTED EXIT
+    THEN
+    SBOX-VM-CLASS-CANCELLED = IF SBOX-VM-RUN-CANCELLED EXIT THEN
+    SBOX-VM-RUN-INVALID ;
+
+: _SBXJ-CHIP-SEAL-CANCEL  ( detail job -- ok? )
+    SBOX-VM-RESULT-HEADER-SIZE 8 + ALLOCATE IF DROP 2DROP 0 EXIT THEN
+    DUP 7 + -8 AND >R
+    R@ SBOX-VM-RESULT-HEADER-SIZE 0 FILL
+    R@ R@ _SVT.SELF !
+    SBOX-VM-RESULT-HEADER-SIZE R@ _SVT.TOTAL !
+    SBOX-VM-CLASS-CANCELLED R@ _SVT.CLASS !
+    ROT R@ _SVT.DETAIL !
+    _SVM-RESULT-MAGIC R@ _SVT.MAGIC !
+    OVER _SBXJS.CHIP-RES-RAW !
+    R> OVER _SBXJS.CHIP-RES !
+    SBOX-VM-RESULT-HEADER-SIZE OVER _SBXJS.CHIP-RES-U !
+    -1 SWAP _SBXJS.CHIP-TAG !
+    -1 ;
+
+: _SBXJ-CHIP-CANCEL-JOB  ( detail job service -- status )
+    >R
+    DUP _SBXJS.CHIP-TAG @ CHIPLET-SBOX-CANCEL DROP
+    0 OVER _SBXJS.CHIP-TAG !
+    TUCK _SBXJ-CHIP-SEAL-CANCEL IF
+        SBOX-VM-RUN-CANCELLED SWAP R> _SBXJ-SETTLE EXIT
+    THEN
+    SBOX-VM-RUN-INVALID SWAP R> _SBXJ-SETTLE ;
+
 \ Cancels a runnable job; it becomes ready with a cancelled result.
 : _SBXJ-CANCEL-JOB  ( detail job service -- status )
+    OVER _SBXJS.CHIP-TAG @ 0> IF _SBXJ-CHIP-CANCEL-JOB EXIT THEN
     >R
     TUCK _SBXJS.HOST SBOX-HOST-CANCEL IF
         SBOX-VM-RUN-INVALID SWAP R> _SBXJ-SETTLE EXIT
@@ -328,13 +385,25 @@ _SBXJS-HOST SBOX-HOST-INVOCATION-SIZE + CONSTANT _SBXJS-SIZE
     SBOX-JOB-S-HOST OVER _SBXJS.STATUS !
     SBOX-JOB-STATE-FAILED SWAP _SBXJS.STATE ! ;
 
-\ Releases a job's host and frees the job.  A host that cannot prove it
-\ owns its graph is an invariant failure, so the job is kept and nothing
-\ it points at is freed.
+\ Releases a job's host (or chiplet resources) and frees the job.  A host
+\ that cannot prove it owns its graph is an invariant failure, so the job
+\ is kept and nothing it points at is freed.
 : _SBXJ-DISCARD  ( job service -- status )
     >R
     DUP _SBXJS.STATE @ SBOX-JOB-STATE-FREE = IF
         DROP R> DROP SBOX-JOB-S-OK EXIT
+    THEN
+    DUP _SBXJS.CHIP-TAG @ 0<> IF
+        DUP _SBXJS.CHIP-TAG @ 0> IF
+            DUP _SBXJS.CHIP-TAG @ CHIPLET-SBOX-CANCEL DROP
+        THEN
+        DUP _SBXJS.STATE @ SBOX-JOB-STATE-RUNNABLE = IF
+            -1 R@ _SBXJ.RUNNABLE-N +!
+        THEN
+        DUP _SBXJ-CHIP-FREE-RES
+        _SBXJS-SIZE 0 FILL
+        -1 R> _SBXJ.LIVE-N +!
+        SBOX-JOB-S-OK EXIT
     THEN
     DUP _SBXJS.STATE @ SBOX-JOB-STATE-RUNNABLE =
     OVER _SBXJS.HOST SBOX-HOST-RELEASE IF
@@ -592,6 +661,47 @@ VARIABLE _SBXJSUB-INDEX
     _SBXJSUB-SERVICE @ _SBXJ.ACTIVATION-ID @
     R> _SBXJS.GENERATION @ ;
 
+VARIABLE _SBXJCS-RLEN
+VARIABLE _SBXJCS-OCAP
+VARIABLE _SBXJCS-RAW
+VARIABLE _SBXJCS-BUF
+
+\ Try offloading the validated submission asynchronously to Class 2 LM-1.
+\ Returns TRUE when accepted on LM-1, FALSE to fall back seamlessly to the
+\ local sandbox host (worker core or local slices).
+: _SBXJSUB-TRY-CHIPLET  ( -- offloaded? )
+    CHIPLET-SANDBOX? 0= IF 0 EXIT THEN
+    _SBXJSUB-PLAN @ SBOX-PLAN-MEMORY-U@ 65536 > IF 0 EXIT THEN
+    _SBXJSUB-PLAN @ _SBXJSUB-INPUT-U @ SBOX-CHIP-MEASURE-REQ
+    IF DROP 0 EXIT THEN
+    DUP _SBXJCS-RLEN !
+    63 + -64 AND DUP 57344 >= IF DROP 0 EXIT THEN
+    65536 SWAP - -64 AND >R
+    SBOX-VALUE-LIMIT-OUTPUT-ARENA-BYTES
+        _SBXJSUB-SERVICE @ _SBXJ.VALUE-LIMITS SBOX-VALUE-LIMIT@ DROP
+    SBOX-VALUE-LIMIT-OUTPUT-RESULT-BYTES
+        _SBXJSUB-SERVICE @ _SBXJ.VALUE-LIMITS SBOX-VALUE-LIMIT@ DROP
+    MIN SBOX-CHIP-RES-HEADER-SIZE +
+    R> MIN SBOX-CHIP-RES-HEADER-SIZE MAX _SBXJCS-OCAP !
+    _SBXJCS-RLEN @ 8 + ALLOCATE IF DROP 0 EXIT THEN
+    DUP _SBXJCS-RAW !
+    7 + -8 AND _SBXJCS-BUF !
+    _SBXJSUB-PLAN @ _SBXJSUB-INDEX @
+    _SBXJSUB-SERVICE @ _SBXJ.VM-LIMITS
+    _SBXJSUB-SERVICE @ _SBXJ.VALUE-LIMITS
+    _SBXJSUB-INPUT @ _SBXJSUB-INPUT-U @
+    _SBXJCS-BUF @ _SBXJCS-RLEN @
+    SBOX-CHIP-PACK-TYPED IF
+        DROP _SBXJCS-RAW @ FREE 0 EXIT
+    THEN
+    _SBXJCS-BUF @ SWAP _SBXJCS-OCAP @ CHIPLET-SBOX-SUBMIT
+    _SBXJCS-RAW @ FREE
+    0<> OVER 0> 0= OR IF DROP 0 EXIT THEN
+    _SBXJSUB-JOB @ _SBXJS.CHIP-TAG !
+    _SBXJCS-OCAP @ _SBXJSUB-JOB @ _SBXJS.CHIP-CAP !
+    1 _SBXJSUB-SERVICE @ _SBXJ.CHIP-RUNS +!
+    -1 ;
+
 : SBOX-JOB-SUBMIT
   ( plan entry entry-u input input-u request|0 owner-id owner-generation service -- activation-id|0 job-generation|0 status )
     _SBXJSUB-SERVICE !
@@ -605,11 +715,13 @@ VARIABLE _SBXJSUB-INDEX
         >R DROP _SBXJSUB-SCRUB 0 0 R> EXIT
     THEN
     _SBXJ-DEADLINE >R
-    _SBXJSUB-HOST ?DUP IF
-        R> DROP
-        _SBXJSUB-JOB @ _SBXJS-SIZE 0 FILL
-        _SBXJSUB-SCRUB
-        _SBXJ-HOST>STATUS 0 0 ROT EXIT
+    _SBXJSUB-TRY-CHIPLET 0= IF
+        _SBXJSUB-HOST ?DUP IF
+            R> DROP
+            _SBXJSUB-JOB @ _SBXJS-SIZE 0 FILL
+            _SBXJSUB-SCRUB
+            _SBXJ-HOST>STATUS 0 0 ROT EXIT
+        THEN
     THEN
     _SBXJSUB-SCRUB
     R> _SBXJSUB-PUBLISH SBOX-JOB-S-OK ;
@@ -694,8 +806,101 @@ VARIABLE _SBXJP-SERVICE
 VARIABLE _SBXJP-FIRST
 VARIABLE _SBXJP-WORKED
 
+VARIABLE _SBXJCP-JOB
+VARIABLE _SBXJCP-SVC
+VARIABLE _SBXJCP-RAW
+VARIABLE _SBXJCP-BUF
+VARIABLE _SBXJCP-OUTL
+VARIABLE _SBXJCP-RRAW
+VARIABLE _SBXJCP-RBUF
+VARIABLE _SBXJCP-RCAP
+
+\ Poll one in-flight Class 2 LM-1 sandbox job.  Returns ( worked? status ).
+: _SBXJ-CHIP-POLL-JOB  ( job service -- worked? status )
+    _SBXJCP-SVC ! _SBXJCP-JOB !
+    _SBXJCP-JOB @ _SBXJS.CHIP-CAP @ DUP SBOX-CHIP-RES-HEADER-SIZE < IF
+        DROP 0 _SBXJCP-JOB @ _SBXJS.CHIP-TAG !
+        -1 SBOX-VM-RUN-INVALID _SBXJCP-JOB @ _SBXJCP-SVC @ _SBXJ-SETTLE EXIT
+    THEN
+    8 + ALLOCATE IF DROP 0 SBOX-JOB-S-OK EXIT THEN
+    DUP _SBXJCP-RAW !
+    7 + -8 AND _SBXJCP-BUF !
+    _SBXJCP-JOB @ _SBXJS.CHIP-TAG @
+    _SBXJCP-BUF @ _SBXJCP-JOB @ _SBXJS.CHIP-CAP @
+    CHIPLET-SBOX-POLL
+    0= IF
+        2DROP 2DROP _SBXJCP-RAW @ FREE
+        MS@ _SBXJCP-JOB @ _SBXJS.DEADLINE @ >= IF
+            -1 SBOX-VM-CANCEL-DEADLINE
+            _SBXJCP-JOB @ _SBXJCP-SVC @ _SBXJ-CHIP-CANCEL-JOB EXIT
+        THEN
+        0 SBOX-JOB-S-OK EXIT
+    THEN
+    \ Stack: ( out-len class detail ior )
+    >R 2DROP R>
+    0<> OVER SBOX-CHIP-RES-HEADER-SIZE < OR IF
+        DROP _SBXJCP-RAW @ FREE
+        0 _SBXJCP-JOB @ _SBXJS.CHIP-TAG !
+        -1 SBOX-VM-RUN-INVALID _SBXJCP-JOB @ _SBXJCP-SVC @ _SBXJ-SETTLE EXIT
+    THEN
+    _SBXJCP-OUTL !
+    _SBXJCP-OUTL @ SBOX-CHIP-RES-HEADER-SIZE -
+    SBOX-VM-RESULT-HEADER-SIZE + _SBXJCP-RCAP !
+    _SBXJCP-RCAP @ 8 + ALLOCATE IF
+        DROP _SBXJCP-RAW @ FREE
+        0 _SBXJCP-JOB @ _SBXJS.CHIP-TAG !
+        -1 SBOX-VM-RUN-INVALID _SBXJCP-JOB @ _SBXJCP-SVC @ _SBXJ-SETTLE EXIT
+    THEN
+    DUP _SBXJCP-RRAW !
+    7 + -8 AND _SBXJCP-RBUF !
+    _SBXJCP-BUF @ _SBXJCP-OUTL @ _SBXJCP-RBUF @ _SBXJCP-RCAP @
+    SBOX-CHIP-UNPACK-RESULT
+    _SBXJCP-RAW @ FREE
+    IF
+        _SBXJCP-RRAW @ FREE
+        0 _SBXJCP-JOB @ _SBXJS.CHIP-TAG !
+        -1 SBOX-VM-RUN-INVALID _SBXJCP-JOB @ _SBXJCP-SVC @ _SBXJ-SETTLE EXIT
+    THEN
+    _SBXJCP-RRAW @ _SBXJCP-JOB @ _SBXJS.CHIP-RES-RAW !
+    _SBXJCP-RBUF @ _SBXJCP-JOB @ _SBXJS.CHIP-RES !
+    _SBXJCP-RCAP @ _SBXJCP-JOB @ _SBXJS.CHIP-RES-U !
+    -1 _SBXJCP-JOB @ _SBXJS.CHIP-TAG !
+    -1
+    _SBXJCP-RBUF @ SBOX-VM-RESULT-CLASS@ _SBXJ-CHIP-CLASS>RUN
+    _SBXJCP-JOB @ _SBXJCP-SVC @ _SBXJ-SETTLE ;
+
+: _SBXJ-HAS-CHIP-RUNNABLE?  ( service -- flag )
+    DUP _SBXJ.CAPACITY @ 0 ?DO
+        I OVER _SBXJ-JOB
+        DUP _SBXJS.STATE @ SBOX-JOB-STATE-RUNNABLE =
+        SWAP _SBXJS.CHIP-TAG @ 0> AND IF DROP -1 UNLOOP EXIT THEN
+    LOOP
+    DROP 0 ;
+
+: _SBXJ-POLL-CHIP-ONLY  ( service -- status )
+    _SBXJP-SERVICE !
+    0 _SBXJP-FIRST ! 0 _SBXJP-WORKED !
+    _SBXJP-SERVICE @ _SBXJ.CAPACITY @ 0 ?DO
+        I _SBXJP-SERVICE @ _SBXJ-JOB
+        DUP _SBXJS.STATE @ SBOX-JOB-STATE-RUNNABLE =
+        OVER _SBXJS.CHIP-TAG @ 0> AND IF
+            _SBXJP-SERVICE @ _SBXJ-CHIP-POLL-JOB
+            _SBXJP-FIRST _SBXJ-FIRST!
+            IF -1 _SBXJP-WORKED ! THEN
+        ELSE
+            DROP
+        THEN
+    LOOP
+    _SBXJP-FIRST @ ;
+
 : _SBXJP-JOB  ( job -- )
     DUP _SBXJS.STATE @ SBOX-JOB-STATE-RUNNABLE <> IF DROP EXIT THEN
+    DUP _SBXJS.CHIP-TAG @ 0> IF
+        _SBXJP-SERVICE @ _SBXJ-CHIP-POLL-JOB
+        _SBXJP-FIRST _SBXJ-FIRST!
+        IF -1 _SBXJP-WORKED ! THEN
+        EXIT
+    THEN
     DUP _SBXJS.WORKER @ IF
         DUP _SBXJS.WJOB WJOB-PHYSICALLY-DONE? 0= IF DROP EXIT THEN
         _SBXJP-SERVICE @ _SBXJ-TAKE-BACK _SBXJP-FIRST _SBXJ-FIRST!
@@ -726,6 +931,7 @@ VARIABLE _SBXJP-WORKED
 VARIABLE _SBXJT-SERVICE
 VARIABLE _SBXJT-START
 VARIABLE _SBXJT-FIRST
+VARIABLE _SBXJT-IDLE
 
 \ The next runnable job from the cursor; the cursor moves past it.
 : _SBXJT-NEXT  ( -- job|0 )
@@ -745,6 +951,12 @@ VARIABLE _SBXJT-FIRST
 \ One slice of a runnable job, or its cancellation once its deadline
 \ has passed.
 : _SBXJT-STEP  ( job -- status )
+    DUP _SBXJS.CHIP-TAG @ 0> IF
+        _SBXJT-SERVICE @ _SBXJ-CHIP-POLL-JOB
+        SWAP IF 0 _SBXJT-IDLE ! ELSE 1 _SBXJT-IDLE +! THEN
+        EXIT
+    THEN
+    0 _SBXJT-IDLE !
     MS@ OVER _SBXJS.DEADLINE @ >= IF
         SBOX-VM-CANCEL-DEADLINE SWAP _SBXJT-SERVICE @ _SBXJ-CANCEL-JOB EXIT
     THEN
@@ -753,6 +965,7 @@ VARIABLE _SBXJT-FIRST
     SWAP _SBXJT-SERVICE @ _SBXJ-SETTLE ;
 
 : _SBXJT-SPENT?  ( -- flag )
+    _SBXJT-IDLE @ 256 >= IF -1 EXIT THEN
     MS@ _SBXJT-START @ -
     _SBXJT-SERVICE @ _SBXJ.ALLOWANCE-MS @ >= ;
 
@@ -765,7 +978,7 @@ VARIABLE _SBXJT-FIRST
     THEN
     DUP _SBXJ.WORKERS @ IF _SBXJ-POLL-ALL EXIT THEN
     _SBXJT-SERVICE !
-    0 _SBXJT-FIRST !
+    0 _SBXJT-FIRST ! 0 _SBXJT-IDLE !
     MS@ _SBXJT-START !
     BEGIN
         _SBXJT-SERVICE @ _SBXJ.RUNNABLE-N @ 0>
@@ -776,13 +989,18 @@ VARIABLE _SBXJT-FIRST
     REPEAT
     _SBXJT-FIRST @ ;
 
-\ Between ticks, takes back what workers finished and lends waiting jobs.
-\ It runs no VM on this core, so a host may call it on every pass of its
-\ loop.  True when it changed a job.
+\ Between ticks, takes back what workers or LM-1 finished and lends
+\ waiting jobs.  It runs no VM on this core, so a host may call it on
+\ every pass of its loop.  True when it changed a job.
 : SBOX-JOB-SERVICE-POLL  ( service -- worked? )
     DUP _SBXJ-ENTER IF DROP 0 EXIT THEN
     DUP _SBXJ.STATE @ SBOX-JOB-SERVICE-STATE-OPEN <> IF DROP 0 EXIT THEN
-    DUP _SBXJ.WORKERS @ 0= IF DROP 0 EXIT THEN
+    DUP _SBXJ.WORKERS @ 0= IF
+        DUP _SBXJ-HAS-CHIP-RUNNABLE? IF
+            _SBXJ-POLL-CHIP-ONLY DROP _SBXJP-WORKED @ EXIT
+        THEN
+        DROP 0 EXIT
+    THEN
     _SBXJ-POLL-ALL DROP _SBXJP-WORKED @ ;
 
 \ =====================================================================
@@ -817,11 +1035,36 @@ VARIABLE _SBXJT-FIRST
     DUP _SBXJS.STATE @
     DUP SBOX-JOB-STATE-RUNNABLE = IF 2DROP 0 SBOX-JOB-S-STATE EXIT THEN
     SBOX-JOB-STATE-FAILED = IF _SBXJS.STATUS @ 0 SWAP EXIT THEN
+    DUP _SBXJS.CHIP-TAG @ -1 = IF
+        DUP _SBXJS.CHIP-RES @ DUP 0= IF
+            DROP _SBXJ-HOST-LOST 0 SBOX-JOB-S-HOST EXIT
+        THEN
+        SBOX-VM-RESULT-TOTAL@ DUP 0= IF
+            DROP _SBXJ-HOST-LOST 0 SBOX-JOB-S-HOST EXIT
+        THEN
+        NIP SBOX-JOB-S-OK EXIT
+    THEN
     DUP _SBXJS.HOST SBOX-HOST-RESULT-MEASURE IF
         DROP _SBXJ-HOST-LOST 0 SBOX-JOB-S-HOST EXIT
     THEN
     SWAP DUP _SBXJS.HOST SBOX-HOST-RUN-STATE@ SWAP _SBXJS.RUN-STATE !
     SBOX-JOB-S-OK ;
+
+\ Copy a settled Class 2 LM-1 result envelope into the caller's aligned
+\ buffer, rebinding its self pointer to the destination address.
+: _SBXJ-CHIP-FINISH  ( result result-capacity job -- status )
+    >R
+    OVER 0= 2 PICK 7 AND 0<> OR IF 2DROP R> DROP SBOX-JOB-S-RESULT EXIT THEN
+    R@ _SBXJS.CHIP-RES @ DUP 0= IF
+        DROP 2DROP R> _SBXJ-HOST-LOST SBOX-JOB-S-HOST EXIT
+    THEN
+    DUP SBOX-VM-RESULT-TOTAL@ DUP 0= IF
+        2DROP 2DROP R> _SBXJ-HOST-LOST SBOX-JOB-S-HOST EXIT
+    THEN
+    DUP 3 PICK U> IF 2DROP 2DROP R> DROP SBOX-JOB-S-RESULT EXIT THEN
+    >R NIP OVER R> MOVE
+    DUP _SVT.SELF !
+    R> DROP SBOX-JOB-S-OK ;
 
 \ Writes the self-contained VM result into the caller's buffer and frees
 \ the job.  A buffer that is too small leaves the job ready.
@@ -836,9 +1079,14 @@ VARIABLE _SBXJT-FIRST
     2 PICK 2 PICK _SBXJ-SPAN? 0= IF DROP 2DROP SBOX-JOB-S-RESULT EXIT THEN
     2 PICK 2 PICK _SBXJL-SERVICE @ DUP _SBXJ.SIZE @
         MSPAN-OVERLAP? IF DROP 2DROP SBOX-JOB-S-ALIAS EXIT THEN
-    >R R@ _SBXJS.HOST SBOX-HOST-FINISH ?DUP IF
-        DUP SBOX-HOST-S-INVALID = IF R@ _SBXJ-HOST-LOST THEN
-        R> DROP _SBXJ-HOST>STATUS EXIT
+    >R
+    R@ _SBXJS.CHIP-TAG @ -1 = IF
+        R@ _SBXJ-CHIP-FINISH ?DUP IF R> DROP EXIT THEN
+    ELSE
+        R@ _SBXJS.HOST SBOX-HOST-FINISH ?DUP IF
+            DUP SBOX-HOST-S-INVALID = IF R@ _SBXJ-HOST-LOST THEN
+            R> DROP _SBXJ-HOST>STATUS EXIT
+        THEN
     THEN
     R> _SBXJL-SERVICE @ _SBXJ-DISCARD ;
 
@@ -988,6 +1236,9 @@ VARIABLE _SBXJR-SERVICE-U
 : SBOX-JOB-SERVICE-CAPACITY@  ( service -- capacity|0 )
     DUP _SBXJ-HEADER? IF _SBXJ.CAPACITY @ ELSE DROP 0 THEN ;
 
+: SBOX-JOB-SERVICE-CHIPLET-RUNS@  ( service -- count )
+    DUP _SBXJ-LIVE? IF _SBXJ.CHIP-RUNS @ ELSE DROP 0 THEN ;
+
 VARIABLE _SBXJA-SERVICE
 VARIABLE _SBXJA-LIVE
 VARIABLE _SBXJA-RUNNABLE
@@ -1011,6 +1262,20 @@ VARIABLE _SBXJA-RUNNABLE
         DUP _SBXJS.STATUS @ 0=
         OVER _SBXJS.RUN-STATE @ SBOX-VM-RUN-RUNNABLE = AND
         SWAP _SBXJS.WJOB WJOB-VALID? AND EXIT
+    THEN
+    DUP _SBXJS.CHIP-TAG @ 0> IF
+        1 _SBXJA-RUNNABLE +!
+        DUP _SBXJS.STATUS @ 0=
+        OVER _SBXJS.STATE @ SBOX-JOB-STATE-RUNNABLE = AND
+        OVER _SBXJS.RUN-STATE @ SBOX-VM-RUN-RUNNABLE = AND
+        SWAP _SBXJS.CHIP-CAP @ SBOX-CHIP-RES-HEADER-SIZE >= AND EXIT
+    THEN
+    DUP _SBXJS.CHIP-TAG @ -1 = IF
+        DUP _SBXJS.STATUS @ 0=
+        OVER _SBXJS.STATE @ SBOX-JOB-STATE-READY = AND
+        OVER _SBXJS.RUN-STATE @ _SBXJ-TERMINAL? AND
+        SWAP _SBXJS.CHIP-RES @ DUP 0<> IF SBOX-VM-RESULT-VALID? THEN
+        AND EXIT
     THEN
     DUP _SBXJS.STATUS @ IF DROP 0 EXIT THEN
     DUP _SBXJS.HOST SBOX-HOST-VALID? 0= IF DROP 0 EXIT THEN

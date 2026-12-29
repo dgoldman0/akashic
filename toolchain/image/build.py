@@ -123,6 +123,11 @@ class ImageSpec:
     # roots, declares here whether they consume KDOS networking; the image
     # then carries MegaPad's networking.f, required after ENTER-USERLAND.
     megapad_networking: bool = False
+    # Opt in to MegaPad's chiplet.f system module (plus lm1-runtime.bin when
+    # built beside LM-1).  Desk compositions enable this automatically so
+    # Leviathan machines boot all four LM-1 chiplet classes on port 0 while
+    # degrading cleanly on single-engine machines without a chiplet.
+    megapad_chiplet: bool = False
     # Files the profile ships for its own code: on the boot volume, or on
     # the system volume when that volume is the origin of a build with the
     # user volume, at their paths.
@@ -288,6 +293,51 @@ MEGAPAD_RICH_TERMINAL_CONSUMERS = frozenset(
         "tui/rich-terminal/screen-adapter-apt1.f",
         "tui/screen-backend-apt1.f",
     }
+)
+MEGAPAD_CHIPLET_MODULE = "chiplet.f"
+MEGAPAD_CHIPLET_BOOT_LINE = f"REQUIRE {MEGAPAD_CHIPLET_MODULE}"
+LM1_RUNTIME_IMAGE_FILE = "lm1-runtime.bin"
+MEGAPAD_CHIPLET_CONSUMERS = frozenset(
+    {
+        "tui/applets/desk/desk.f",
+        "tui/desk-apt1.f",
+    }
+)
+LEVIATHAN_CHIPLET_BOOT_LINES = (
+    "VARIABLE _boot-lm1-fd",
+    "VARIABLE _boot-lm1-raw",
+    "VARIABLE _boot-lm1-len",
+    ": _boot-leviathan-chiplet  ( -- )",
+    "    CHIP-PORTS 0> DUP IF DROP 0 CHIP-PRESENT? THEN 0= IF EXIT THEN",
+    "    FS-ENSURE FS-OK @ 0= IF EXIT THEN",
+    "    CWD @ >R 255 CWD !",
+    '    NAMEBUF 24 0 FILL  S" lm1-runtime.bin" NAMEBUF SWAP MOVE',
+    "    FIND-BY-NAME R> CWD !",
+    "    DUP -1 = IF DROP EXIT THEN",
+    "    OPEN-BY-SLOT DUP 0= IF DROP EXIT THEN _boot-lm1-fd !",
+    "    _boot-lm1-fd @ FSIZE DUP 0> 0= IF",
+    "        DROP _boot-lm1-fd @ (FCLOSE-NOFS) EXIT",
+    "    THEN",
+    "    _boot-lm1-len !",
+    "    _boot-lm1-len @ 64 + ALLOCATE IF",
+    "        DROP _boot-lm1-fd @ (FCLOSE-NOFS) EXIT",
+    "    THEN",
+    "    DUP _boot-lm1-raw !  63 + -64 AND",
+    "    DUP _boot-lm1-len @ _boot-lm1-fd @ FREAD",
+    "    _boot-lm1-fd @ (FCLOSE-NOFS)",
+    "    _boot-lm1-len @ <> IF",
+    "        DROP _boot-lm1-raw @ FREE EXIT",
+    "    THEN",
+    "    2000 CHIP-DEADLINE !",
+    "    _boot-lm1-len @ 0 CHIP-BOOT",
+    "    _boot-lm1-raw @ FREE",
+    "    0= IF",
+    "        0 OBJ-START DROP",
+    "        0 LSBOX-START DROP",
+    "        0 LTASK-START DROP",
+    "        TILE-SVC-POLL TILE-SVC-POLL TILE-SVC-POLL",
+    "    THEN ;",
+    "_boot-leviathan-chiplet",
 )
 APP_SHELL_MODULE = "tui/app-shell.f"
 MP64FS_VFS_PLATFORM_MODULE = "tui/platform/mp64fs-vfs.f"
@@ -494,6 +544,29 @@ def _requires_megapad_rich_terminal(
 ) -> bool:
     """Return whether an Akashic closure consumes the boot-loaded PT ABI."""
     return not MEGAPAD_RICH_TERMINAL_CONSUMERS.isdisjoint(modules)
+
+
+def _requires_megapad_chiplet(modules: tuple[str, ...]) -> bool:
+    """Return whether an Akashic closure composes Leviathan Desk boot."""
+    return (
+        (MEGAPAD_ROOT / MEGAPAD_CHIPLET_MODULE).is_file()
+        and not MEGAPAD_CHIPLET_CONSUMERS.isdisjoint(modules)
+    )
+
+
+def _find_lm1_runtime_image() -> Path | None:
+    """Locate LM-1's built multi-class runtime binary, if present."""
+    candidates: list[Path] = []
+    if os.environ.get("LM1_ROOT"):
+        candidates.append(Path(os.environ["LM1_ROOT"]))
+    if os.environ.get("FE_WORKSPACE"):
+        candidates.append(Path(os.environ["FE_WORKSPACE"]) / "lm1")
+    candidates.extend([AKASHIC_ROOT.parent / "lm1", MEGAPAD_ROOT.parent / "lm1"])
+    for root in candidates:
+        path = root / "chiplet" / "build" / LM1_RUNTIME_IMAGE_FILE
+        if path.is_file():
+            return path
+    return None
 
 
 def _forth_line_contains_networking_load(
@@ -750,6 +823,63 @@ def _with_megapad_rich_terminal(
             )
         return autoexec
     lines[expected_index:expected_index] = canonical_block
+    suffix = "\n" if autoexec.endswith("\n") else ""
+    return "\n".join(lines) + suffix
+
+
+def _with_megapad_chiplet(
+    autoexec: str,
+    *,
+    rich_terminal: RichTerminalProfile | None = None,
+    boot_runtime_image: bool = False,
+) -> str:
+    """Require MegaPad's chiplet.f after networking/rich-terminal and, when
+    lm1-runtime.bin is staged, boot LM-1 on port 0 if a chiplet is present."""
+    lines = autoexec.splitlines()
+    token_lines = [_forth_line_tokens(line) for line in lines]
+    if any(
+        _forth_line_contains_module_load(
+            tokens, "FSLOAD", MEGAPAD_CHIPLET_MODULE
+        )
+        for tokens in token_lines
+    ):
+        raise RuntimeError(
+            "FSLOAD chiplet.f is unsafe during KDOS autoboot; "
+            "use the KDOS module loader"
+        )
+    if any(
+        _forth_line_contains_module_load(
+            tokens, "REQUIRE", MEGAPAD_CHIPLET_MODULE
+        )
+        for tokens in token_lines
+    ):
+        return autoexec
+    userland_lines = [
+        index
+        for index, tokens in enumerate(token_lines)
+        if len(tokens) == 1 and tokens[0].upper() == "ENTER-USERLAND"
+    ]
+    if len(userland_lines) != 1:
+        raise RuntimeError(
+            "Chiplet profiles must enter userland exactly once before "
+            "loading chiplet.f"
+        )
+    insert_index = _after_networking_load(lines, token_lines, userland_lines[0] + 1)
+    if rich_terminal is not None:
+        rich_last = (
+            "-1 CONSTANT APT1-DESK-SHELL-ENABLED"
+            if rich_terminal.shell
+            else (
+                f"{rich_terminal.guest_field_native_bytes} CONSTANT "
+                "APT1-DESK-FIELDS-NATIVE-CAPACITY"
+            )
+        )
+        if rich_last in lines:
+            insert_index = lines.index(rich_last) + 1
+    block = [MEGAPAD_CHIPLET_BOOT_LINE]
+    if boot_runtime_image:
+        block.extend(LEVIATHAN_CHIPLET_BOOT_LINES)
+    lines[insert_index:insert_index] = block
     suffix = "\n" if autoexec.endswith("\n") else ""
     return "\n".join(lines) + suffix
 
@@ -2557,6 +2687,10 @@ def build(
         modules + later_modules
     )
     requires_rich_terminal = _requires_megapad_rich_terminal(modules)
+    requires_chiplet = profile.megapad_chiplet or _requires_megapad_chiplet(
+        modules + later_modules
+    )
+    lm1_runtime_path = _find_lm1_runtime_image() if requires_chiplet else None
     if requires_rich_terminal != (profile.rich_terminal is not None):
         raise RuntimeError(
             "Rich-terminal module closure and profile-owned host bounds must "
@@ -2697,6 +2831,12 @@ def build(
         raise RuntimeError(
             "Rich boot progress requires a rich-terminal profile"
         )
+    if requires_chiplet:
+        autoexec = _with_megapad_chiplet(
+            autoexec,
+            rich_terminal=profile.rich_terminal if requires_rich_terminal else None,
+            boot_runtime_image=lm1_runtime_path is not None,
+        )
     if backend in SEMANTIC_BACKENDS:
         assert profile.session_entry is not None
         autoexec = _simulator_session_autoexec(
@@ -2731,6 +2871,10 @@ def build(
             reserved_root_paths.add("networking.f")
         if requires_rich_terminal:
             reserved_root_paths.add(MEGAPAD_RICH_TERMINAL_MODULE)
+        if requires_chiplet:
+            reserved_root_paths.add(MEGAPAD_CHIPLET_MODULE)
+            if lm1_runtime_path is not None:
+                reserved_root_paths.add(LM1_RUNTIME_IMAGE_FILE)
         root_generated = {
             path
             for path in set(generated_files) | cold_initial_paths
@@ -2750,15 +2894,18 @@ def build(
         + profile.cold_source_initial_files
         + generated_validation_files,
     )
+    external_system_files = set()
+    if requires_rich_terminal:
+        external_system_files.add(MEGAPAD_RICH_TERMINAL_MODULE)
+    if requires_chiplet:
+        external_system_files.add(MEGAPAD_CHIPLET_MODULE)
+        if lm1_runtime_path is not None:
+            external_system_files.add(LM1_RUNTIME_IMAGE_FILE)
     _validate_image_paths(
         image_paths,
         directories,
         include_networking=requires_networking,
-        external_system_files=(
-            frozenset({MEGAPAD_RICH_TERMINAL_MODULE})
-            if requires_rich_terminal
-            else frozenset()
-        ),
+        external_system_files=frozenset(external_system_files),
         sample_names=frozenset(samples),
     )
 
@@ -2795,6 +2942,23 @@ def build(
             ),
             ftype=FTYPE_FORTH,
         )
+    if requires_chiplet:
+        fs.inject_file(
+            MEGAPAD_CHIPLET_MODULE,
+            tokens_for(
+                MEGAPAD_CHIPLET_MODULE,
+                pack_forth_source(
+                    (MEGAPAD_ROOT / MEGAPAD_CHIPLET_MODULE).read_bytes()
+                ),
+            ),
+            ftype=FTYPE_FORTH,
+        )
+        if lm1_runtime_path is not None:
+            fs.inject_file(
+                LM1_RUNTIME_IMAGE_FILE,
+                lm1_runtime_path.read_bytes(),
+                ftype=FTYPE_DATA,
+            )
 
     for directory in directories:
         fs.mkdir(directory)

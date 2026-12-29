@@ -81,6 +81,7 @@ VARIABLE _CB-XT-TILE-REG        ( holds: xt( xt: chiplet-scorer-xt param flags -
 VARIABLE _CB-XT-TILE-UNREG      ( holds: xt( kid -- ) )
 VARIABLE _CB-XT-TILE-RUN        ( holds: xt( in-addr count out-addr kid -- images status ) )
 VARIABLE _CB-XT-TILE-READY      ( holds: xt( -- flag ) )
+VARIABLE _CB-XT-TILE-POLL       ( holds: xt( -- ) )
 VARIABLE _CB-XT-LSBOX-READY     ( holds: xt( -- flag ) )
 VARIABLE _CB-XT-LSBOX-SUBMIT    ( holds: xt( req-addr req-len out-cap -- tag ior ) )
 VARIABLE _CB-XT-LSBOX-POLL      ( holds: xt( tag dst-addr dst-cap -- out-len class detail status done? ) )
@@ -125,6 +126,7 @@ CREATE _CB-NAMEBUF 64 ALLOT
     S" TILE-SVC-UNREGISTER"  _CB-FIND-XT _CB-XT-TILE-UNREG      !
     S" TILE-SVC-RUN-LOCAL"   _CB-FIND-XT _CB-XT-TILE-RUN        !
     S" TILE-SVC-READY?"      _CB-FIND-XT _CB-XT-TILE-READY      !
+    S" TILE-SVC-POLL"        _CB-FIND-XT _CB-XT-TILE-POLL       !
     S" LSBOX-READY?"         _CB-FIND-XT _CB-XT-LSBOX-READY     !
     S" LSBOX-SUBMIT"         _CB-FIND-XT _CB-XT-LSBOX-SUBMIT    !
     S" LSBOX-POLL"           _CB-FIND-XT _CB-XT-LSBOX-POLL      !
@@ -170,6 +172,9 @@ CREATE _CB-NAMEBUF 64 ALLOT
 : CHIPLET-TILES?  ( -- flag )
     _CB-XT-TILE-READY @ DUP 0= IF EXIT THEN
     EXECUTE 0<> ;
+
+: CHIPLET-TILE-POLL  ( -- )
+    _CB-XT-TILE-POLL @ ?DUP IF EXECUTE THEN ;
 
 : CHIPLET-SANDBOX?  ( -- flag )
     _CB-XT-LSBOX-READY @ DUP 0= IF EXIT THEN
