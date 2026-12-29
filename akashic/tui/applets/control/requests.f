@@ -40,7 +40,7 @@ REQUIRE ../../../interop/codecs/json-value.f
 : _CON-VALUE  ( value -- )
     DUP CV-TYPE@ CASE
         CV-T-RESOURCE OF _CON-STR _CON-RESOURCE _CON-ERROR ! ENDOF
-        CV-T-STRING OF _CON-STR S" Text" 2SWAP _CON-LINE ENDOF
+        CV-T-STRING OF _CON-STR S" Text" 2SWAP _CON-LINES ENDOF
         CV-T-BYTES OF CV-LEN@ S" Bytes" ROT _CON-NUM ENDOF
         CV-T-MAP OF _CON-VALUES-ROW ENDOF
         CV-T-LIST OF _CON-VALUES-ROW ENDOF
@@ -89,7 +89,8 @@ REQUIRE ../../../interop/codecs/json-value.f
     THEN S" Request already finished" _CON-FAIL ;
 
 : _CON-REQUEST-DETAIL  ( -- )
-    _CON-TARGET DUP _CON-TAG ROT _CON-TEXT _CON-LINE
+    \ Copy the inline tag before appending can move the row table.
+    _CON-MSG-RST _CON-TARGET DUP _CON-TAG _CON-MSG+ _CON-MSG ROT _CON-TEXT _CON-LINE
     _CON-TARGET _CON-R-REQUEST + @ ?DUP IF
         CBR-DEFERRED? IF S" Owner" S" Accepted for later completion" _CON-LINE THEN
     ELSE S" Bus status" _CON-TARGET _CON-R-ID + @ _CON-NUM THEN
@@ -105,6 +106,7 @@ REQUIRE ../../../interop/codecs/json-value.f
         _CON-SEL @ _CON-ITEM _CON-TEXT ROT _CON-CURRENT-INSTANCE @ CINST-POST-INTENT
     ELSE _CON-CURRENT-INSTANCE @ CINST-POST THEN
     ?DUP IF
+        DUP _CON-SEL @ _CON-ITEM _CON-R-ID + !
         DUP _CON-ERROR ! _CON-BUS-STATUS _CON-SEL @ _CON-ITEM _CON-TAG!
         R> CBR-FREE EXIT
     THEN
@@ -135,6 +137,21 @@ REQUIRE ../../../interop/codecs/json-value.f
         NIP TRUE SWAP
     ENDCASE ;
 
+\ A single resource operand may be positional or named in a map.
+\ Never guess which field to fill if the operation declares several.
+: _CON-FILE-ARG  ( a u value schema -- ior )
+    DUP CS.TYPE-MASK @ CV-T-MAP CS-TYPE-BIT =
+    OVER CS.FIELD-N @ 1 = AND IF
+        CS.FIELDS @ DUP CSF.SCHEMA @ ?DUP IF
+            CS.TYPE-MASK @ CV-T-RESOURCE CS-TYPE-BIT AND IF
+                >R 1 OVER CV-MAP! IF R> DROP DROP 2DROP -1 EXIT THEN
+                R@ CSF.KEY-A @ R> CSF.KEY-U @ 0 3 ROLL CV-MAP-SLOT! IF
+                    DROP 2DROP -1 EXIT
+                THEN CV-RESOURCE! EXIT
+            THEN
+        THEN
+    THEN DROP CV-RESOURCE! ;
+
 : _CON-ARGS  ( a u req -- ok? )
     >R R@ CBR.CAP @ CAP.IN-SCHEMA @ ?DUP 0= IF
         R> DROP NIP 0= EXIT
@@ -145,7 +162,7 @@ REQUIRE ../../../interop/codecs/json-value.f
             DUP _CON-R-KIND + @ _CON-FILE <> OVER _CON-GRANT 0= OR IF
                 DROP 2R> 2DROP FALSE EXIT
             THEN
-            _CON-TEXT R> R@ CBR.ARGS SWAP >R CV-RESOURCE!
+            _CON-TEXT R> R@ CBR.ARGS SWAP DUP >R _CON-FILE-ARG
         ELSE
             R> R@ CBR.ARGS OVER >R IVJSON-DECODE-AS
         THEN

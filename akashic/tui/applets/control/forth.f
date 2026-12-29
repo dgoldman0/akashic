@@ -74,7 +74,7 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
     DUP _CF-ISSUE @ _CF-SERIAL @ <> IF DROP EXIT THEN
     _CON-MSG-RST _CF-NAME-A @ _CF-NAME-U @ _CON-MSG+
     S"  on " _CON-MSG+ _CF-ENGINE$ _CON-MSG+
-    S"  #" _CON-MSG+ DUP NUM>STR _CON-MSG+
+    S"  task " _CON-MSG+ DUP NUM>STR _CON-MSG+
     >R _CF-STATE$ _CON-MSG _CON-TASK R> _CF-SERIAL @ _CON-ADD ;
 
 : _CF-REMEMBER  ( start -- )
@@ -119,42 +119,8 @@ CMP-LAYOUT-SIZE CONSTANT _CF-STATE-SIZE
     ELSE S" Status" _CF-STATUS-CODE @ _CON-NUM THEN
     R> _CF-TASK-ROW ;
 
-VARIABLE _CON-SPL-A
-VARIABLE _CON-SPL-U
-VARIABLE _CON-SPL-P
-VARIABLE _CON-SPL-S
-VARIABLE _CON-SPL-L
-
 : _CON-LOG-CAPTURED  ( addr len -- )
-    _CON-SPL-U ! _CON-SPL-A !
-    _CON-SPL-U @ 1 < IF EXIT THEN
-    0 _CON-SPL-P ! 0 _CON-SPL-S !
-    BEGIN _CON-SPL-P @ _CON-SPL-U @ < WHILE
-        _CON-SPL-A @ _CON-SPL-P @ + C@ 10 = IF
-            _CON-SPL-P @ _CON-SPL-S @ - _CON-SPL-L !
-            _CON-SPL-L @ 0> IF
-                _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ + 1- C@ 13 = IF
-                    -1 _CON-SPL-L +!
-                THEN
-            THEN
-            _CON-SPL-L @ 0> IF
-                S" out" _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ _CON-LINE
-            THEN
-            _CON-SPL-P @ 1+ _CON-SPL-S !
-        THEN
-        1 _CON-SPL-P +!
-    REPEAT
-    _CON-SPL-S @ _CON-SPL-U @ < IF
-        _CON-SPL-U @ _CON-SPL-S @ - _CON-SPL-L !
-        _CON-SPL-L @ 0> IF
-            _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ + 1- C@ 13 = IF
-                -1 _CON-SPL-L +!
-            THEN
-        THEN
-        _CON-SPL-L @ 0> IF
-            S" out" _CON-SPL-A @ _CON-SPL-S @ + _CON-SPL-L @ _CON-LINE
-        THEN
-    THEN ;
+    DUP IF S" out" 2SWAP _CON-LINES ELSE 2DROP THEN ;
 
 \ =====================================================================
 \  Practice `modules` binding resolution & place-scoped file reads

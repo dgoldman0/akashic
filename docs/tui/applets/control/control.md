@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Control
 
 Control keeps the results of system requests and language expressions
@@ -39,9 +41,11 @@ the intended component and call its operation row, for example
 `:call #17`. That row carries the instance ID, generation and operation
 name. A later instance cannot take the call.
 
-For an operation that takes a resource, supply a file result as the
-argument, as in `:call pad.document.open #12`. For other arguments use
-the operation's JSON schema. For example, File Explorer accepts
+Inspect an operation to see its input type and its required and optional
+fields. A file result can supply a resource directly, as in
+`:call pad.document.open #12`, or fill a single resource field, as in
+`:call fexplorer.file.text #12`. Each line of the returned text gets
+its own row. You can also give the arguments in JSON. File Explorer accepts
 `:call fexplorer.file.text {"resource":"vfs://workspace/example.f"}`.
 Control checks file access, then posts the request as a component.
 Desk applies policy. A request needing approval reports that status.

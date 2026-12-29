@@ -66,10 +66,44 @@ REQUIRE ../../../interop/capability.f
         CINST-DESC >R _CON-TARGET _CON-TEXT R> COMP-CAP-FIND
     ELSE 0 THEN ;
 
+: _CON-TYPE$  ( type -- a u )
+    CASE
+        CV-T-NULL OF S" null" ENDOF
+        CV-T-BOOL OF S" boolean" ENDOF
+        CV-T-INT OF S" integer" ENDOF
+        CV-T-F32 OF S" number" ENDOF
+        CV-T-STRING OF S" string" ENDOF
+        CV-T-BYTES OF S" bytes" ENDOF
+        CV-T-LIST OF S" list" ENDOF
+        CV-T-MAP OF S" object" ENDOF
+        CV-T-RESOURCE OF S" resource" ENDOF
+        >R S" value" R>
+    ENDCASE ;
+
+: _CON-TYPES+  ( schema -- )
+    ?DUP 0= IF S" value" _CON-MSG+ EXIT THEN
+    CS.TYPE-MASK @ FALSE CV-T-RESOURCE 1+ 0 DO
+        OVER I CS-TYPE-BIT AND IF
+            IF S"  or " _CON-MSG+ THEN I _CON-TYPE$ _CON-MSG+ TRUE
+        THEN
+    LOOP 2DROP ;
+
+: _CON-INPUT-DETAIL  ( schema|0 -- )
+    ?DUP 0= IF S" Input" S" No argument" _CON-LINE EXIT THEN
+    _CON-MSG-RST DUP _CON-TYPES+ S" Input" _CON-MSG _CON-LINE
+    DUP CS.FIELD-N @ 0 ?DO
+        DUP CS.FIELDS @ I CS-FIELD-SIZE * +
+        _CON-MSG-RST DUP CSF.KEY-A @ OVER CSF.KEY-U @ _CON-MSG+
+        S"  (" _CON-MSG+ DUP CSF.SCHEMA @ _CON-TYPES+ S" )" _CON-MSG+
+        CSF.FLAGS @ CSF-F-REQUIRED AND IF S" Required" ELSE S" Optional" THEN
+        _CON-MSG _CON-LINE
+    LOOP DROP ;
+
 : _CON-OP-DETAIL  ( -- )
     _CON-OP@ ?DUP 0= IF _CON-STALE EXIT THEN
     >R S" Operation" R@ CAP-ID _CON-LINE
     S" Purpose" R@ CAP.DESC-A @ R@ CAP.DESC-U @ _CON-LINE
+    R@ CAP.IN-SCHEMA @ _CON-INPUT-DETAIL
     R@ CAP.EFFECTS @ CAP-E-OBSERVE = IF S" Access" S" Observe" _CON-LINE ELSE
         R@ CAP.EFFECTS @ CAP-E-NAVIGATE = IF S" Access" S" Navigate" _CON-LINE
         ELSE S" Access" S" Subject to Desk approval" _CON-LINE THEN

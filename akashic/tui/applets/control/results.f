@@ -129,6 +129,17 @@ CMP-LAYOUT-SIZE CONSTANT _CON-STATE-SIZE
     R@ _CON-TAG! _CON-SEL @ R> _CON-NUMBER! ;
 
 : _CON-LINE  ( tag-a tag-u a u -- ) 0 0 0 _CON-ADD ;
+
+\ The list paints a single line per row. Preserve interior blank lines
+\ from a document or a program and consume CRLF as one line ending.
+: _CON-LINES  ( tag-a tag-u a u -- )
+    DUP 0= IF _CON-LINE EXIT THEN
+    BEGIN DUP WHILE
+        10 STR-SPLIT DROP 2>R
+        DUP IF 2DUP + 1- C@ 13 = IF 1- THEN THEN
+        2OVER 2SWAP _CON-LINE 2R>
+    REPEAT 2DROP 2DROP ;
+
 : _CON-NUM  ( tag-a tag-u n -- ) NUM>STR _CON-LINE ;
 : _CON-FAIL  ( a u -- ) -1 _CON-ERROR ! S" Refused" 2SWAP _CON-LINE ;
 : _CON-STALE  ( -- )

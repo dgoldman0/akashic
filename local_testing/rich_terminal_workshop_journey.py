@@ -11,7 +11,7 @@ both the documents and modules roles) on the user volume.
 
 Desk opens Workshop's four entry lenses in tiles: Pad, Control, File
 Explorer, and the Agent.  The journey:
-1. Checks that all four tiles open cleanly and Console shows `LM-1 ready`.
+1. Checks that all four tiles open cleanly and Control lists their components.
 2. Focuses File Explorer and verifies the three bound places (Workspace,
    Libraries, Reference), selects Libraries to confirm shipped libraries
    such as `search` and `cbor` are visible read-only, and selects Reference
@@ -23,7 +23,8 @@ Explorer, and the Agent.  The journey:
    and loads the selected module without entering its path again. Checks
    the generated file, the task result, dispatch engine and task details.
 5. Requests Pad's active file from Control, reveals the returned locator
-   in File Explorer and checks a starter file through a granted place.
+   in File Explorer and requests its text by result number. Checks a
+   starter file through a granted place.
 6. Exercises the provider's path lookup as well.
    - Attempts to build a token file for read-only shipped
      `search/sliding-puzzle.f` with `:build` and verifies Control refuses
@@ -149,6 +150,9 @@ class WorkshopJourney(FrameBoundJourney):
         CALL_RESULT,
         REVEALED,
         CON_RETURN,
+        TEXT_OPEN,
+        TEXT_TYPED,
+        TEXT_RESULT,
         SERVICES,
         CHECK_OPEN,
         CHECK_TYPED,
@@ -162,7 +166,7 @@ class WorkshopJourney(FrameBoundJourney):
         CON_PZ_EVAL_OPEN,
         CON_PZ_EVAL_TYPED,
         CON_PZ_EVAL_DONE,
-    ) = range(38)
+    ) = range(41)
 
     _TILE_STAGES = (
         (FEXP_FOCUS, FEXP_DOCS_SEL, FEXP_TILE),
@@ -260,8 +264,12 @@ class WorkshopJourney(FrameBoundJourney):
             bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
             if not _status_shows(projection, "Control", bounds):
                 return self._wait("Control title in its status bar")
-            if not self._console_has(projection, "Forth and Uroko ready"):
-                return self._wait("Workshop Console initial transcript")
+            history = self._console_transcript_text(projection)
+            if not all(name in history for name in (
+                "Forth and Uroko ready", "org.akashic.pad", "org.akashic.control",
+                "org.akashic.fexplorer", "org.akashic.agent",
+            )):
+                return self._wait("Control listing all four Workshop components")
             return self._focus(
                 FEXP_TILE, "workshop-tiles-open", self.FEXP_FOCUS, offer, generation, sender
             )
@@ -571,6 +579,7 @@ class WorkshopJourney(FrameBoundJourney):
             if fields[1:] != ("File", PAD_URI) or "Complete pad.document.active" not in rows:
                 return self._wait("the resource returned by Pad")
             self.evidence["called_pad"] = fields[-1]
+            self.read_command = f":call fexplorer.file.text {fields[0]}"
             return self._step(
                 "control-reveal-result", "send_key", "ctrl+f",
                 self.REVEALED, offer, generation, sender,
@@ -586,7 +595,31 @@ class WorkshopJourney(FrameBoundJourney):
             if "Complete resource.reveal" not in rows:
                 return self._wait("File Explorer's reply in Control")
             return self._step(
-                "control-received-reply", "send_key", "ctrl+s",
+                "control-received-reply", "send_key", "ctrl+e",
+                self.TEXT_OPEN, offer, generation, sender,
+            )
+        if self.stage == self.TEXT_OPEN:
+            if eval_prompt is None:
+                return self._wait("command prompt for the File Explorer request")
+            return self._step(
+                "control-read-file", "send_text", self.read_command,
+                self.TEXT_TYPED, offer, generation, sender,
+            )
+        if self.stage == self.TEXT_TYPED:
+            if eval_prompt is None or eval_prompt.content.text != self.read_command:
+                return self._wait("the file reference in the command prompt")
+            return self._step(
+                "control-request-text", "send_key", "enter",
+                self.TEXT_RESULT, offer, generation, sender,
+            )
+        if self.stage == self.TEXT_RESULT:
+            if not all(item in rows for item in (
+                "Complete fexplorer.file.text", f"Text {PAD_TASK_LINE1}", f"Text {PAD_TASK_LINE2}"
+            )):
+                return self._wait("both lines of the file returned by File Explorer")
+            self.evidence["read_by_reference"] = self.read_command
+            return self._step(
+                "control-received-text", "send_key", "ctrl+s",
                 self.SERVICES, offer, generation, sender,
             )
         if self.stage == self.SERVICES:

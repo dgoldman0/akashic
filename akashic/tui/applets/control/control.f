@@ -250,8 +250,13 @@ REQUIRE requests.f
         S" Ref" 7 0 _CON-COLUMN S" Kind" 14 1 _CON-COLUMN S" Result" 0 2 _CON-COLUMN
         _CON-COLUMNS 3 2 PICK LST-COLUMNS! LST-UNTRUSTED OVER LST-MODE!
         _CON-E-BODY @ UTUI-WIDGET-SET _CON-E-BODY @ UTUI-FOCUS!
-    THEN
-    _CON-LIST-ALL _CON-HELLO _CON-SYNC ;
+    THEN ;
+
+\ Desk opens the Practice's entry lenses in sequence. Its first tick
+\ sees all of them. An intent that opened this lens may already have
+\ supplied the first result and selected it for the caller.
+: CONTROL-TICK-CB  ( instance -- )
+    _CON-ACTIVATE _CON-COUNT 0= IF _CON-LIST-ALL _CON-HELLO _CON-SYNC THEN ;
 
 : CONTROL-EVENT-CB  ( event instance -- consumed? )
     _CON-ACTIVATE
@@ -303,6 +308,7 @@ CREATE CONTROL-COMP-DESC COMP-DESC ALLOT
     OVER APP-DESC-INIT OVER APP.COMP-DESC !
     R> OVER APP.INIT-XT !
     ['] CONTROL-EVENT-CB OVER APP.EVENT-XT !
+    ['] CONTROL-TICK-CB OVER APP.TICK-XT !
     ['] CONTROL-SERVICE-CB OVER APP.SERVICE-XT !
     ['] CONTROL-PAINT-CB OVER APP.PAINT-XT !
     ['] CONTROL-SHUTDOWN-CB OVER APP.SHUTDOWN-XT !
