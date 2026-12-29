@@ -13700,7 +13700,7 @@ PROFILES["desktop-apt1-publishing"] = replace(
 PROFILES["desktop-apt1-study"] = replace(
     PROFILES["desktop-apt1"],
     ready_markers=("Selection",),
-    stable_markers=("LIBRARY", "Selection", "UTF-8", "Agent"),
+    stable_markers=("Browse", "Selection", "UTF-8", "Agent"),
 )
 
 # Workshop's journey (rich_terminal_workshop_journey.py) on the Workshop
