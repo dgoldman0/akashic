@@ -46,6 +46,7 @@ from rich_terminal.semantic_items import ItemViewRole
 from rich_terminal_applet_journeys import (
     PAD_SAVE_AS_PROMPT_MARKER,
     PAD_SAVED_NOTICE,
+    _status_shows,
 )
 from rich_terminal_desktop_acceptance import (
     FrameBoundJourney,
@@ -70,7 +71,7 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
 
-WORKSHOP_READY_MARKERS = ("Untitled", "Console", "Workspace", "Agent")
+WORKSHOP_READY_MARKERS = ("Untitled", "Console", "Selection", "Agent")
 
 PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
@@ -422,7 +423,7 @@ class WorkshopJourney(FrameBoundJourney):
         bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
 
         if self.stage == self.CON_FOCUS:
-            if not _residual_contains(projection, "LM-1 ready", bounds):
+            if not _status_shows(projection, "LM-1 ready", bounds):
                 return self._wait("Console status bar showing LM-1 ready")
             return self._step(
                 "console-focused",
@@ -553,7 +554,7 @@ class WorkshopJourney(FrameBoundJourney):
                 projection, "[Engine: LM-1] Uroko task ran on LM-1 chiplet"
             ):
                 return self._wait("Console LM-1 engine attribution row")
-            if not _residual_contains(projection, "[Engine: LM-1]", bounds):
+            if not _status_shows(projection, "[Engine: LM-1]", bounds):
                 return self._wait("Console status bar [Engine: LM-1]")
             self.evidence["lm1_uroko_task_result"] = "0 125"
             self.evidence["lm1_uroko_engine"] = "LM-1"

@@ -13706,8 +13706,8 @@ PROFILES["desktop-apt1-study"] = replace(
 # command with LM-1 attached.
 PROFILES["desktop-apt1-workshop"] = replace(
     PROFILES["desktop-apt1"],
-    ready_markers=("Untitled", "Console", "Workspace", "Agent"),
-    stable_markers=("UTF-8", "Console", "Workspace", "Agent"),
+    ready_markers=("Untitled", "Console", "Selection", "Agent"),
+    stable_markers=("UTF-8", "Console", "Selection", "Agent"),
 )
 
 def practice_without_preset(rules: bytes, selector: str) -> bytes:
