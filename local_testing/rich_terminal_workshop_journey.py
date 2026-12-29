@@ -424,11 +424,18 @@ class WorkshopJourney(FrameBoundJourney):
             )
         if prompt is not None:
             return self._wait("Pad Save as prompt closed")
-        if (
-            _notice_claim(projection, PAD_SAVED_NOTICE) is None
-            and not _residual_contains(projection, PAD_TASK_FILE, bounds)
-        ):
-            return self._wait("Pad Saved notice or pad-task.f tab title")
+        # A new frame can supersede the save notice before Desk accepts
+        # the focus key. Check the selected, clean Pad tab on that frame.
+        left, top, right, bottom = bounds
+        saved_tab = any(
+            tab.label in (PAD_TASK_FILE, "/" + PAD_TASK_FILE)
+            for tabs in projection.semantic_tabset_claims
+            if left <= tabs.left < tabs.right <= right
+            and top <= tabs.top < tabs.bottom <= bottom
+            for tab in tabs.selected_tabs
+        )
+        if _notice_claim(projection, PAD_SAVED_NOTICE) is None and not saved_tab:
+            return self._wait("Pad Saved notice or selected, saved pad-task.f tab")
         self.evidence["pad_authored_module"] = PAD_TASK_FILE
         return self._focus(
             CONSOLE_TILE, "pad-task-saved", self.CON_FOCUS, offer, generation, sender
