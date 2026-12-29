@@ -71,7 +71,7 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
 
-WORKSHOP_READY_MARKERS = ("UTF-8", "Console", "Selection", "Agent")
+WORKSHOP_READY_MARKERS = ("Console", "Selection", "Agent")
 
 PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
