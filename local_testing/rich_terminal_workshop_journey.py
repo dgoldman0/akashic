@@ -412,8 +412,13 @@ class WorkshopJourney(FrameBoundJourney):
                 generation,
                 sender,
             )
-        if _notice_claim(projection, PAD_SAVED_NOTICE) is None:
-            return self._wait("Pad Saved notice for pad-task.f")
+        if prompt is not None:
+            return self._wait("Pad Save as prompt closed")
+        if (
+            _notice_claim(projection, PAD_SAVED_NOTICE) is None
+            and not _residual_contains(projection, PAD_TASK_FILE, bounds)
+        ):
+            return self._wait("Pad Saved notice or pad-task.f tab title")
         self.evidence["pad_authored_module"] = PAD_TASK_FILE
         return self._focus(
             CONSOLE_TILE, "pad-task-saved", self.CON_FOCUS, offer, generation, sender
