@@ -36,26 +36,27 @@ REQUIRE ../../../interop/capability.f
     DUP CREG.INST-N @ 0 ?DO I OVER CREG-INST-NTH ?DUP IF _CON-COMP-ROW THEN LOOP DROP ;
 
 : _CON-TASKS  ( -- )
-    _CON-COUNT _CON-TASKS-XT @ ?DUP IF EXECUTE THEN
-    _CON-COUNT = IF S" Tasks" S" No tasks held for this session" _CON-LINE THEN ;
+    _CON-TASKS-XT @ DUP IF EXECUTE THEN
+    0= IF S" Tasks" S" No tasks held for this session" _CON-LINE THEN ;
 
 : _CON-OP-ROW  ( cap inst -- )
-    >R DUP CAP.IN-SCHEMA @ IF S" Arguments" ELSE S" Call" THEN ROT CAP-ID
-    _CON-OP R@ CINST.ID @ R> CINST.GENERATION @ _CON-ADD ;
+    OVER >R >R DUP CAP.IN-SCHEMA @ IF S" Arguments" ELSE S" Call" THEN ROT CAP-ID
+    _CON-OP R@ CINST.ID @ R> CINST.GENERATION @ _CON-ADD
+    R> _CON-NOMEM @ IF DROP EXIT THEN
+    DUP CAP.TITLE-A @ SWAP CAP.TITLE-U @ DUP IF
+        _CON-SEL @ _CON-ITEM _CON-R-VALUE + CV-STRING! IF _CON-OOM THEN
+    ELSE 2DROP THEN ;
 
 : _CON-COMP-DETAIL  ( -- )
     _CON-TARGET _CON-INSTANCE ?DUP 0= IF _CON-STALE EXIT THEN
-    >R S" Component" R@ _CON-COMP-ID _CON-LINE
-    S" Instance" R@ CINST.ID @ _CON-NUM
-    S" Generation" R@ CINST.GENERATION @ _CON-NUM
-    S" State" R@ _CON-COMP-STATE _CON-LINE
-    S" Revision" R@ CINST.REVISION @ _CON-NUM
-    S" Last error" R@ CINST.LAST-ERROR @ _CON-NUM
-    R@ CINST-DESC DUP COMP.VERSION-A @ OVER COMP.VERSION-U @
-    S" Version" 2SWAP _CON-LINE
-    _CON-MSG-RST COMP.STATE-SIZE @ NUM>STR _CON-MSG+ S" State size"
-    S"  bytes" _CON-MSG+ _CON-MSG _CON-LINE
-    S" Operations" R@ CINST-DESC COMP.CAPS-N @ _CON-NUM
+    >R _CON-MSG-RST R@ _CON-COMP-TEXT 2DROP
+    S"   " _CON-MSG+ R@ _CON-COMP-STATE _CON-MSG+
+    S"   Version " _CON-MSG+ R@ CINST-DESC DUP COMP.VERSION-A @ SWAP COMP.VERSION-U @ _CON-MSG+
+    S"   Generation " _CON-MSG+ R@ CINST.GENERATION @ NUM>STR _CON-MSG+
+    S"   State size " _CON-MSG+ R@ CINST-DESC COMP.STATE-SIZE @ NUM>STR _CON-MSG+
+    S"  bytes" _CON-MSG+
+    R@ CINST.LAST-ERROR @ ?DUP IF S"   Error " _CON-MSG+ NUM>STR _CON-MSG+ THEN
+    S" Component" _CON-MSG _CON-LINE
     R> DUP CINST-DESC COMP.CAPS-N @ 0 ?DO
         I OVER CINST-DESC COMP-CAP-NTH OVER _CON-OP-ROW
     LOOP DROP ;
@@ -145,27 +146,27 @@ REQUIRE ../../../interop/capability.f
     >R _CON-TEXT _CON-PLACES IRES-PLACE-PARSE
     SWAP DUP R> <> ROT OR IF DROP 2DROP 0 0 0 THEN ;
 
-: _CON-STAT  ( path-a path-u place -- status )
+: _CON-STAT  ( path-a path-u place -- size|-1 status )
     PLACE-RESOLVE ?DUP IF
         NIP DUP VFS-E-NOENT = IF DROP S" Result" S" Path not found" _CON-LINE
-        ELSE S" Error" ROT _CON-NUM THEN CBUS-S-NOT-FOUND EXIT
+        ELSE S" Error" ROT _CON-NUM THEN 0 CBUS-S-NOT-FOUND EXIT
     THEN
-    DUP IN.TYPE @ VFS-T-DIR = IF DROP S" Result" S" Folder found" _CON-LINE 0 EXIT THEN
-    IN.SIZE-LO @ _CON-MSG-RST S" File found, " _CON-MSG+
-    NUM>STR _CON-MSG+ S"  bytes" _CON-MSG+
-    S" Result" _CON-MSG _CON-LINE 0 ;
+    DUP IN.TYPE @ VFS-T-DIR = IF DROP -1 ELSE IN.SIZE-LO @ THEN 0 ;
 
-\ Only successful lookups yield an actionable resource. The URI is
-\ copied in full, separate from every human-readable description.
+\ The locator stays intact for interoperation. Size and identity belong
+\ to the same result so inspecting the file leaves a single selection.
 : _CON-RESOURCE  ( uri-a uri-u -- status )
     2DUP _CON-PLACES IRES-PLACE-PARSE ?DUP IF
         >R DROP 2DROP 2DROP
         R> IRES-S-NO-PLACE = IF S" File outside the granted places" _CON-FAIL CBUS-S-DENIED
         ELSE S" Expected a vfs://place/path resource" _CON-FAIL CBUS-S-INVALID THEN EXIT
     THEN
-    DUP >R _CON-STAT ?DUP IF R> DROP NIP NIP EXIT THEN
-    S" File" 2SWAP _CON-FILE R> _CON-PLACE-ADD
-    _CON-NOMEM @ IF CBUS-S-NOMEM ELSE CBUS-S-OK THEN ;
+    DUP >R _CON-STAT ?DUP IF R> DROP >R DROP 2DROP R> EXIT THEN
+    R> SWAP >R R@ 0< IF S" Folder" ELSE S" File" THEN
+    ROT >R 2SWAP _CON-FILE R> _CON-PLACE-ADD
+    _CON-NOMEM @ IF R> DROP CBUS-S-NOMEM EXIT THEN
+    _CON-SEL @ DUP _CON-LAST-FILE ! _CON-ITEM _CON-R-DETAIL + R> SWAP !
+    CBUS-S-OK ;
 
 : _CON-PATH  ( a u -- )
     _CON-TARGET _CON-GRANT ?DUP 0= IF 2DROP _CON-STALE EXIT THEN

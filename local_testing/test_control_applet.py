@@ -58,7 +58,7 @@ def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
     assert applet.entry == "CONTROL-ENTRY"
     package = (AKASHIC_ROOT / "akashic" / applet.module).parent
     src = "\n".join((package / name).read_text() for name in (
-        "control.f", "objects.f", "results.f", "requests.f"
+        "control.f", "terminal.f", "objects.f", "results.f", "requests.f"
     ))
     for token in ("UROKO", "TOKEN-RECORD-SOURCE", "SOURCE-EVALUATE", "PBND-ROLE-NEXT"):
         assert token not in src
@@ -81,6 +81,11 @@ def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
     assert "<menubar id=mbar>" in uidl
     assert "<region id=control-body" in uidl
     assert "<status id=sbar" in uidl
+    assert "<menu label=Terminal>" in uidl and "<menu label=Console>" not in uidl
+    assert "<region id=entry " in uidl and "INP-GROWS!" in src
+    assert "<region id=browser " in uidl and "LST-ROW-SECTION" in src
+    assert "LST-CARDS" in src and "LST-COLUMN-WRAP" in src and "LST-STYLE!" in src
+    assert "PRM-SHOW" not in src and "APP.PAINT-XT" not in src
     assert "CINST-POST-INTENT" in src and "CINST-POST " in src
     assert "CBR-APPROVE" not in src
     assert "_CON-VIEW" not in src
@@ -491,7 +496,9 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         "_CI CONTROL-FORTH-LM1-TASKS@ REPORT",
         # Inspect the retained issue, then try cancelling a completed task.
         "DEPTH CONSTANT _INITIAL-DEPTH",
-        "_CON-TASK _USE-KIND 0 _CON-DO-CANCEL",
+        "_CON-COUNT 0 _CON-DO-TASKS _CON-TASK _USE-KIND _CON-COUNT <> THROW",
+        "_CON-SEL @ _CON-ITEM _CON-R-DETAIL + @ 0= THROW",
+        "0 _CON-DO-CANCEL",
         'S" :file vfs://work/pad-task.f" _CI CONTROL-EVAL-TEXT THROW',
         'S" :build" _CI CONTROL-EVAL-TEXT THROW',
         'S" :load" _CI CONTROL-EVAL-TEXT THROW',
@@ -523,6 +530,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         "_BARE-D APP.COMP-DESC @ CINST-NEW THROW CONSTANT _BARE",
         "_BARE _BARE-D APP.INIT-XT @ EXECUTE",
         "_BARE _BARE-D APP.TICK-XT @ EXECUTE",
+        "0 _CON-DO-LIST",
         'S" 1 2 +" _BARE CONTROL-EVAL-TEXT 0= THROW',
         "_CEP _BARE CINST.ENDPOINT !",
         "TRUE _CI CINST-SERVICE! 0 _CON-DO-LIST",
@@ -561,7 +569,7 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         '_CON-FILE _SELECT-KIND 0 _BARE CINST.ENDPOINT !',
         '0 _CON-DO-INSPECT _HISTORY _CEP _BARE CINST.ENDPOINT !',
         # Clearing a long history cannot make an old number valid again.
-        '_CON-COUNT 1+ CONSTANT _NEXT-REF',
+        '_CON-COUNT CONSTANT _NEXT-REF',
         '0 _CON-DO-CLEAR _CON-BASE @ _NEXT-REF <> THROW',
         'S" :inspect #1" _BARE CONTROL-EVAL-TEXT 0= THROW',
         '_PEER _CR CREG-INST+ THROW',
@@ -593,9 +601,24 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         # Cancel only a pending issue from this session. After reset a task
         # from elsewhere occupies the same slot. A stale cancel must do nothing.
         "_CI _CON-ACTIVATE",
+        # A real growing input, command completion, live operation names,
+        # and history navigation which restores the unfinished draft.
+        "0 0 1 72 RGN-NEW DUP _CON-ENTRY-RGN ! 0 0 INP-NEW DUP INP-GROWS! _CON-ENTRY-W !",
+        'S" :bui" _CON-SET-TEXT _CON-COMPLETE 0= THROW',
+        '_CON-ENTRY-TEXT S" :build" STR-STR= 0= THROW',
+        '_CI _CR CREG-INST+ THROW',
+        'S" :call control.resource.sel" _CON-SET-TEXT _CON-COMPLETE 0= THROW',
+        '_CON-ENTRY-TEXT S" :call control.resource.selected" STR-STR= 0= THROW',
+        '_CON-BROWSE-SYSTEM _CON-BROWSE-WORK _CON-LINK-COUNT 0= THROW',
+        '_CI _CR CREG-INST- THROW',
+        'S" :help" _CON-SET-TEXT 0 _CON-SEND',
+        'S" half a line" _CON-SET-TEXT -1 _CON-RECALL-STEP',
+        '_CON-ENTRY-TEXT S" :help" STR-STR= 0= THROW',
+        '1 _CON-RECALL-STEP _CON-ENTRY-TEXT S" half a line" STR-STR= 0= THROW',
         "0 -1 UROKO-MACHINE!",
         "S\" 3 W' CUBE TASK DROP\" _CI CONTROL-EVAL-TEXT THROW",
         "_CON-TASK _USE-KIND 0 _CON-DO-WATCH",
+        '_CON-SEL @ _CON-ITEM _CON-TAG S" Pending" STR-STR= 0= THROW',
         "_CON-WATCHES @ 1 <> THROW 0 _CON-DO-CANCEL",
         "_CI CONTROL-SERVICE-CB 0= THROW _CON-WATCHES @ THROW",
         "UROKO-RESET",
@@ -668,15 +691,15 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     assert shutdown_ok == 12345
 
     for detail in (
-        "Complete=CUBE on LM-1", "Word=CUBE", "Engine=LM-1", "State=Complete",
+        "Complete=CUBE on LM-1   Task 1   Issue 1   Status 0",
         "Refused=Task is no longer pending", "Registry=Component list unavailable",
         "Services=No services available", "Closed=org.akashic.control instance 1 rev 2",
-        "State size=", "Needs approval=test.write", "Cancelled=test.wait",
+        "State size ", "Needs approval=test.write", "Cancelled=test.wait",
         "Key=file", "File=vfs://work/pad-task.f",
         "Input=resource", "Key=text\r\nText=A\r\nText=\r\nText=B",
-        "Component=org.akashic.control", "State=Work due", "Places=work - Check path",
-        "Result=File found,", "Result=Path not found", "State=Pending",
-        "State=Cancelled", "Engine=MegaPad", "State=Failed", "Word=FAIL-JOB",
+        "Component=org.akashic.control", "Work due  Version", "Places=work - Check path",
+        "File=vfs://docs/doc-only.f", "Result=Path not found",
+        "Cancelled=CUBE on MegaPad", "Failed=FAIL-JOB on MegaPad",
     ):
         assert detail in raw_out, raw_out
     assert raw_out.count("Changed=Selection unavailable") == 5, raw_out
@@ -685,16 +708,14 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
     assert "Complete=control.resource.inspect" in raw_out
 
     # Inspect captured transcript rows
-    assert "ROW[out]=5" in raw_out
-    assert "ROW[[build]]=Built /pad-task.ft" in raw_out
-    assert "ROW[[token]]=Loaded /pad-task.ft (token form)" in raw_out
-    assert "ROW[out]=0 125" in raw_out
-    assert "ROW[[Engine]]=[Engine: LM-1] Uroko task ran on LM-1 chiplet" in raw_out
-    assert "ROW[[source]]=/pad-task.ft is out of date; loading source" in raw_out
-    assert "ROW[[source]]=Loaded /pad-task.f (source)" in raw_out
-    assert "ROW[out]=0 35" in raw_out
-    assert "ROW[[Engine]]=[Engine: MegaPad] Uroko task is pending" in raw_out
-    assert "ROW[[Engine]]=[Engine: MegaPad] Uroko task failed" in raw_out
-    assert "ROW[[err]]=Workspace is read-only" in raw_out
-    assert "ROW[out]=42" in raw_out
-    assert "ROW[[err]]=No modules place bound" in raw_out
+    assert "ROW[Output]=5" in raw_out
+    assert "ROW[Built]=Built /pad-task.ft" in raw_out
+    assert "ROW[Loaded]=Loaded /pad-task.ft (token form)" in raw_out
+    assert raw_out.count("ROW[Complete]=CUBE on LM-1   Task 1 ") == 1
+    assert "ROW[Output]=0 125" in raw_out
+    assert "ROW[Source]=/pad-task.ft is out of date; loading source" in raw_out
+    assert "ROW[Source]=Loaded /pad-task.f (source)" in raw_out
+    assert "ROW[Output]=0 35" in raw_out
+    assert "ROW[Error]=Workspace is read-only" in raw_out
+    assert "ROW[Output]=42" in raw_out
+    assert "ROW[Error]=No modules place bound" in raw_out

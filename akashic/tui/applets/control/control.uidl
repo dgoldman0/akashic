@@ -2,8 +2,11 @@
 <!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <menubar id=mbar>
-<menu label=Console>
-<item text="Command..." do=command key=Ctrl+E/>
+<menu label=Terminal>
+<item text="Command Line" do=command key=Ctrl+E/>
+<item text="Browse System" do=browse key=Ctrl+G/>
+<item text="Select Result" do=results key=F6/>
+<item text="Refresh Browser" do=refresh key=F5/>
 <item text="List System" do=list key=Ctrl+Y/>
 <item text="List Services" do=services key=Ctrl+S/>
 <item text="List Tasks" do=tasks key=Ctrl+T/>
@@ -12,8 +15,8 @@
 <item text=Quit do=quit key=Ctrl+Q/>
 </menu>
 <menu label=Result>
-<item text="Use Result" do=use/>
-<item text="Inspect Again" do=inspect key=Ctrl+R/>
+<item text="Use Selection" do=use/>
+<item text="Inspect" do=inspect key=Ctrl+R/>
 <item text="Watch or Stop Watching" do=watch key=Ctrl+W/>
 <item text="Cancel Work" do=cancel key=Ctrl+K/>
 <separator/>
@@ -26,11 +29,48 @@
 <item text=Commands do=help/>
 </menu>
 </menubar>
-<region id=control-body style=color:#eeeeee;background-color:#1c1c1c/>
-<status id=sbar style=color:white;background-color:#005f5f>
-<label id=sbar-title text=Control/>
-<label id=sbar-state text=Ready/>
+<split ratio=26>
+<region id=system arrange=stack>
+<status style=color:white;background-color:#303c55>
+<label text="System"/>
 </status>
+<scroll focusable=false>
+<region id=browser style=color:#eeeeee;background-color:#151d28/>
+</scroll>
+<toolbar>
+<action do=browse text="Browse" style=color:white;background-color:#29456c/>
+<action do=refresh text="Refresh" style=color:white;background-color:#34415b/>
+</toolbar>
+</region>
+<region id=terminal arrange=stack>
+<status style=color:white;background-color:#143e44>
+<label text="Terminal"/>
+<label id=engines text="System commands"/>
+</status>
+<scroll focusable=false>
+<region id=control-body style=color:#eeeeee;background-color:#121821/>
+</scroll>
+<toolbar id=context>
+<action id=first do=tool text="Browse" style=color:white;background-color:#00695c/>
+<action id=second do=tool text="Commands" style=color:white;background-color:#34517a/>
+<action id=third do=tool text="Load" style=color:white;background-color:#394362/>
+<action id=fourth do=tool text="Reveal" style=color:white;background-color:#354961/>
+</toolbar>
+</region>
+</split>
+<toolbar id=command-line>
+<split ratio=84>
+<region id=entry style=color:white;background-color:#173548/>
+<action id=submit do=submit text="Run" style=color:white;background-color:#00695c/>
+</split>
+</toolbar>
+<status id=sbar style=color:white;background-color:#18283a>
+<label id=sbar-title text="Control"/>
+<label id=sbar-state text="Ready"/>
+</status>
+<action do=browse key=Ctrl+G/>
+<action do=results key=F6/>
+<action do=refresh key=F5/>
 <action do=command key=Ctrl+E/>
 <action do=list key=Ctrl+Y/>
 <action do=services key=Ctrl+S/>

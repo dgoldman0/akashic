@@ -61,8 +61,7 @@ REQUIRE ../../../interop/codecs/json-value.f
     -1 _CON-PENDING +!
     R@ CBR.STATUS @ OVER _CON-R-ID + !
     R@ CBR.STATUS @ _CON-BUS-STATUS 2 PICK _CON-TAG!
-    _CON-MSG-RST DUP _CON-REF _CON-MSG+ S"  " _CON-MSG+ _CON-TEXT _CON-MSG+
-    R@ CBR.STATUS @ _CON-BUS-STATUS _CON-MSG _CON-LINE
+    DROP
     R@ CBR.STATUS @ CBUS-RESULT-BEARING? IF
         R@ CBR.RESULT _CON-VALUE
     ELSE
@@ -73,12 +72,12 @@ REQUIRE ../../../interop/codecs/json-value.f
 
 : _CON-REPLIES  ( -- changed? )
     _CON-PENDING @ 0= IF FALSE EXIT THEN
-    _CON-COUNT DUP 0 ?DO
+    _CON-PENDING @ _CON-COUNT 0 ?DO
         I _CON-ITEM _CON-R-REQUEST + @ ?DUP IF
             CBR.FLAGS @ CBR-F-COMPLETE AND IF I _CON-ITEM _CON-FINISH THEN
         THEN
     LOOP
-    _CON-SERVICE! _CON-COUNT <> ;
+    _CON-SERVICE! _CON-PENDING @ <> ;
 
 : _CON-CANCEL-REQUEST  ( -- )
     _CON-TARGET _CON-R-REQUEST + @ ?DUP IF

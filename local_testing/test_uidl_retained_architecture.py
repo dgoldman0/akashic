@@ -382,7 +382,7 @@ def test_uidl_action_registry_owns_and_compares_exact_names() -> None:
     expected = {
         "akashic/tui/applets/pad/pad.f": (34, 1089),
         "akashic/tui/applets/daybook/daybook.f": (31, 1086),
-        "akashic/tui/applets/control/control.f": (15, 437),
+        "akashic/tui/applets/control/control.f": (20, 587),
     }
     for relative, (count, arena_bytes) in expected.items():
         names = _registered_action_names(relative)

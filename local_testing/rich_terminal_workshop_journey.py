@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import math
 
+from rich_terminal.semantic_fields import FieldKind
 from rich_terminal.retained_scene import ControlKind
 from rich_terminal.semantic_items import ItemViewRole
 
@@ -54,17 +55,16 @@ from rich_terminal_desktop_acceptance import (
     _collection_claims_in,
     _notice_claim,
     _prompt_claim,
-    _residual_contains,
     _taskbar_has_focus,
 )
 
-PAD_TILE, CONSOLE_TILE, FEXP_TILE, AGENT_TILE = range(4)
+PAD_TILE, CONTROL_TILE, FEXP_TILE, AGENT_TILE = range(4)
 WORKSHOP_TASKS = (
     "[1:Akashic Pa", "[2:Control", "[3:File Explo", "[4:Agent",
 )
 FOCUS = {
     PAD_TILE: "[1:Akashic Pa*]",
-    CONSOLE_TILE: "[2:Control*]",
+    CONTROL_TILE: "[2:Control*]",
     FEXP_TILE: "[3:File Explo*]",
     AGENT_TILE: "[4:Agent*]",
 }
@@ -74,10 +74,8 @@ PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
 PAD_TASK_LINE2 = "U: CUBE ( n: n -- r: n ) DUP DUP * * ;"
 
-CON_EVAL_PROMPT = "Control>"
 PAD_ACTIVE = ":call pad.document.active"
 PAD_URI = "vfs://workspace/" + PAD_TASK_FILE
-CON_LOAD_PROMPT = "Load module:"
 RO_BUILD = ":build search/sliding-puzzle.f"
 
 UROKO_EVAL_CMD = "5 W' CUBE TASK AWAIT . ."
@@ -140,16 +138,17 @@ class WorkshopJourney(FrameBoundJourney):
         CON_FOCUS,
         CON_BUILD_DONE,
         CON_LOAD_DONE,
-        CON_EVAL_PROMPT_OPEN,
         CON_EVAL_TYPED,
         CON_EVAL_DONE,
         TASKS,
         INSPECT,
         CALL_OPEN,
+        CALL_PARTIAL,
         CALL_TYPED,
         CALL_RESULT,
         REVEALED,
         CON_RETURN,
+        RECALL,
         TEXT_OPEN,
         TEXT_TYPED,
         TEXT_RESULT,
@@ -157,23 +156,21 @@ class WorkshopJourney(FrameBoundJourney):
         CHECK_OPEN,
         CHECK_TYPED,
         CHECK_DONE,
-        CON_RO_PROMPT_OPEN,
         CON_RO_TYPED,
         CON_RO_DONE,
         CON_PZ_LOAD_OPEN,
         CON_PZ_LOAD_TYPED,
         CON_PZ_LOAD_DONE,
-        CON_PZ_EVAL_OPEN,
         CON_PZ_EVAL_TYPED,
         CON_PZ_EVAL_DONE,
-    ) = range(41)
+    ) = range(40)
 
     _TILE_STAGES = (
         (FEXP_FOCUS, FEXP_DOCS_SEL, FEXP_TILE),
         (PAD_FOCUS, PAD_SAVED, PAD_TILE),
-        (CON_FOCUS, CALL_RESULT, CONSOLE_TILE),
+        (CON_FOCUS, CALL_RESULT, CONTROL_TILE),
         (REVEALED, REVEALED, FEXP_TILE),
-        (CON_RETURN, CON_PZ_EVAL_DONE, CONSOLE_TILE),
+        (CON_RETURN, CON_PZ_EVAL_DONE, CONTROL_TILE),
     )
 
     def __init__(self, ready_markers: tuple[str, ...]):
@@ -186,7 +183,7 @@ class WorkshopJourney(FrameBoundJourney):
 
     @property
     def final_cell_markers(self) -> tuple[str, ...]:
-        return (FOCUS[CONSOLE_TILE], "[Engine: LM-1]", PAD_TASK_FILE)
+        return (FOCUS[CONTROL_TILE], "Last task on LM-1", PAD_TASK_FILE)
 
     def _tile(self) -> int | None:
         for first, last, tile in self._TILE_STAGES:
@@ -226,24 +223,24 @@ class WorkshopJourney(FrameBoundJourney):
         )
 
     @staticmethod
-    def _console_transcript_text(projection) -> str:
-        bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
+    def _entry(projection, bounds, prompt="Type a command"):
         left, top, right, bottom = bounds
-        lines: list[str] = []
-        for claim in projection.semantic_item_view_claims:
-            if (
-                left <= claim.left < claim.right <= right
-                and top <= claim.top < claim.bottom <= bottom
-            ):
-                for item in claim.content.items:
-                    lines.append(" ".join(field.text for field in item.fields))
-        return "\n".join(lines)
+        return next((
+            claim for claim in projection.semantic_field_claims
+            if left <= claim.left < claim.right <= right
+            and top <= claim.top < claim.bottom <= bottom
+            and claim.content.kind is FieldKind.TEXT and not claim.modal
+            and claim.content.placeholder.startswith(prompt)
+        ), None)
 
-    def _console_has(self, projection, needle: str) -> bool:
-        bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
-        if needle in self._console_transcript_text(projection):
-            return True
-        return _residual_contains(projection, needle, bounds)
+    @staticmethod
+    def _completed(cards, operation):
+        return any(
+            item.fields[0].text.startswith("Request")
+            and "Complete" in item.fields[0].text
+            and item.fields[1].text == operation
+            for item in cards.content.items
+        )
 
     def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
         if not self._admit(offer, generation, projection, sender):
@@ -261,15 +258,19 @@ class WorkshopJourney(FrameBoundJourney):
             ]
             if missing:
                 return self._wait(f"Workshop Desk tasks {missing!r}")
-            bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
+            bounds = _workshop_tile_bounds(projection, CONTROL_TILE)
             if not _status_shows(projection, "Control", bounds):
                 return self._wait("Control title in its status bar")
-            history = self._console_transcript_text(projection)
-            if not all(name in history for name in (
-                "Forth and Uroko ready", "org.akashic.pad", "org.akashic.control",
-                "org.akashic.fexplorer", "org.akashic.agent",
-            )):
-                return self._wait("Control listing all four Workshop components")
+            browser = self._items(projection, CONTROL_TILE, ItemViewRole.SECTIONS)
+            names = {item.fields[0].text for item in browser.content.items} if browser else set()
+            if not {"Get file from Pad", "Pad", "Control", "File Explorer", "Agent",
+                    "Workspace", "Libraries", "Reference"} <= names:
+                return self._wait(f"Control's running apps and places, saw {sorted(names)}")
+            if not self._items(projection, CONTROL_TILE, ItemViewRole.CARDS):
+                return self._wait("Control's introductory cards")
+            if self._entry(projection, bounds) is None:
+                return self._wait("a visible command field on first paint")
+            self.evidence["terminal_visible_at_open"] = True
             return self._focus(
                 FEXP_TILE, "workshop-tiles-open", self.FEXP_FOCUS, offer, generation, sender
             )
@@ -278,7 +279,7 @@ class WorkshopJourney(FrameBoundJourney):
             return self._fexp(offer, generation, projection, sender)
         if self.stage <= self.PAD_SAVED:
             return self._pad(offer, generation, projection, sender)
-        return self._console(offer, generation, projection, sender)
+        return self._terminal(offer, generation, projection, sender)
 
     def _fexp(self, offer, generation, projection, sender) -> JourneyProgress:
         bounds = _workshop_tile_bounds(projection, FEXP_TILE)
@@ -451,37 +452,51 @@ class WorkshopJourney(FrameBoundJourney):
         )
 
     @staticmethod
-    def _table(projection, tile):
+    def _items(projection, tile, role):
         left, top, right, bottom = _workshop_tile_bounds(projection, tile)
         return next((
             claim for claim in projection.semantic_item_view_claims
             if left <= claim.left < claim.right <= right
             and top <= claim.top < claim.bottom <= bottom
-            and claim.content.role is ItemViewRole.TABLE
+            and claim.content.role is role
         ), None)
 
-    def _console(self, offer, generation, projection, sender) -> JourneyProgress:
-        bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
+    def _terminal(self, offer, generation, projection, sender) -> JourneyProgress:
+        bounds = _workshop_tile_bounds(projection, CONTROL_TILE)
 
-        table = self._table(projection, self._tile())
-        selected = table.selected if table else None
-        fields = tuple(field.text for field in selected.fields) if selected else ()
-        rows = self._console_transcript_text(projection)
-        load_prompt = _prompt_claim(projection, CON_LOAD_PROMPT, bounds)
+        role = ItemViewRole.TABLE if self.stage == self.REVEALED else ItemViewRole.CARDS
+        table = self._items(projection, self._tile(), role)
+        if not table:
+            return self._wait(f"the {role.name} view")
+        fields = tuple(field.text for field in table.selected.fields) if table.selected else ()
+        rows = "\n".join(
+            " ".join(field.text for field in item.fields) for item in table.content.items
+        )
+        eval_prompt = self._entry(projection, bounds)
+        load_prompt = self._entry(projection, bounds, "Load module")
         if self.stage == self.CON_FOCUS:
             if not _status_shows(projection, "LM-1 ready", bounds):
                 return self._wait("Control status showing LM-1 ready")
-            if fields[1:] != ("File", PAD_URI):
+            if (len(fields) != 2 or not fields[0].startswith("File")
+                    or "57 bytes" not in fields[0] or fields[1] != PAD_URI):
                 return self._wait("the file Pad sent selected in Control")
             self.evidence["received_file"] = fields[-1]
+            left, top, right, bottom = bounds
+            for row in range(bottom - 1, top - 1, -1):
+                line = projection.cell_line(row)[left:right]
+                if all(action in line for action in ("Build", "Load", "Open", "Reveal")):
+                    break
+            else:
+                return self._wait("the file actions beside the selected source")
             return self._step(
-                "control-received-file", "send_key", "ctrl+b",
+                "control-received-file", "pointer_click", f"{left + line.index('Build')},{row}",
                 self.CON_BUILD_DONE, offer, generation, sender,
             )
         if self.stage == self.CON_BUILD_DONE:
-            if fields[1:] != ("Source", PAD_URI) or not all(text in rows for text in (
-                "Built /pad-task.ft", "File found, 138 bytes", "File " + PAD_URI + "t"
-            )):
+            if (not fields or not fields[0].startswith("Source") or fields[1] != PAD_URI
+                    or not all(text in rows for text in (
+                        "Built /pad-task.ft", "138 bytes", PAD_URI + "t"
+                    ))):
                 return self._wait("the built token file and its selected source")
             self.evidence["built_token_file"] = "/pad-task.ft"
             return self._step(
@@ -490,26 +505,13 @@ class WorkshopJourney(FrameBoundJourney):
             )
 
         if self.stage == self.CON_LOAD_DONE:
-            if not self._console_has(projection, "Loaded /pad-task.ft (token form)"):
-                return self._wait("Console transcript Loaded /pad-task.ft (token form)")
+            if "Loaded /pad-task.ft (token form)" not in rows:
+                return self._wait("Terminal transcript Loaded /pad-task.ft (token form)")
             self.evidence["loaded_from_token_form"] = True
-            return self._step(
-                "console-token-loaded",
-                "send_key",
-                "ctrl+e",
-                self.CON_EVAL_PROMPT_OPEN,
-                offer,
-                generation,
-                sender,
-            )
-
-        # 3. Evaluate Uroko TASK live on LM-1
-        eval_prompt = _prompt_claim(projection, CON_EVAL_PROMPT, bounds)
-        if self.stage == self.CON_EVAL_PROMPT_OPEN:
             if eval_prompt is None:
-                return self._wait("Console Forth/Uroko eval prompt")
+                return self._wait("the visible terminal after loading the module")
             return self._step(
-                "console-eval-prompt",
+                "terminal-token-loaded",
                 "send_text",
                 UROKO_EVAL_CMD,
                 self.CON_EVAL_TYPED,
@@ -519,11 +521,11 @@ class WorkshopJourney(FrameBoundJourney):
             )
         if self.stage == self.CON_EVAL_TYPED:
             if eval_prompt is None:
-                raise PhysicalDesktopAcceptanceError("Console Eval prompt closed early")
+                raise PhysicalDesktopAcceptanceError("Terminal Eval prompt closed early")
             if eval_prompt.content.text != UROKO_EVAL_CMD:
                 return self._wait("Uroko TASK command typed in Eval prompt")
             return self._step(
-                "console-eval-submitted",
+                "terminal-eval-submitted",
                 "send_key",
                 "enter",
                 self.CON_EVAL_DONE,
@@ -532,29 +534,29 @@ class WorkshopJourney(FrameBoundJourney):
                 sender,
             )
         if self.stage == self.CON_EVAL_DONE:
-            if not self._console_has(projection, "0 125"):
-                return self._wait("Console Uroko TASK result 0 125")
-            if not self._console_has(
-                projection, "[Engine: LM-1] Uroko task ran on LM-1 chiplet"
-            ):
-                return self._wait("Console LM-1 engine attribution row")
-            if not _status_shows(projection, "[Engine: LM-1]", bounds):
-                return self._wait("Console status bar [Engine: LM-1]")
+            if "0 125" not in rows:
+                return self._wait("Terminal Uroko TASK result 0 125")
+            if "CUBE on LM-1" not in rows or not _status_shows(projection, "Last task on LM-1", bounds):
+                return self._wait("Uroko task and engine attribution")
             self.evidence["lm1_uroko_task_result"] = "0 125"
             self.evidence["lm1_uroko_engine"] = "LM-1"
             return self._step(
-                "console-lm1-uroko-task-ran", "send_key", "ctrl+t",
+                "terminal-lm1-uroko-task-ran", "send_key", "ctrl+t",
                 self.TASKS, offer, generation, sender,
             )
         if self.stage == self.TASKS:
-            if "Complete CUBE on LM-1" not in " ".join(fields):
+            if (not fields or not fields[0].startswith("Task") or "Complete" not in fields[0]
+                    or fields[1] != "CUBE on LM-1"):
                 return self._wait("selected completed CUBE task")
+            self.task_key = table.selected.item_key
             return self._step(
                 "control-tasks", "send_key", "enter",
                 self.INSPECT, offer, generation, sender,
             )
         if self.stage == self.INSPECT:
-            if not all(item in rows for item in ("Word CUBE", "Engine LM-1", "State Complete", "0 125")):
+            if (not fields or table.selected.item_key != self.task_key or rows.count("CUBE on LM-1") != 1
+                    or not all(item in fields[1] for item in ("Task 1", "Issue 1", "Status 0"))
+                    or "0 125" not in rows):
                 return self._wait("task details beside the earlier result")
             self.evidence["inspected_task"] = "CUBE on LM-1"
             return self._step(
@@ -565,7 +567,14 @@ class WorkshopJourney(FrameBoundJourney):
             if eval_prompt is None:
                 return self._wait("command prompt for the Pad request")
             return self._step(
-                "control-ask-pad", "send_text", PAD_ACTIVE,
+                "control-ask-pad", "send_text", PAD_ACTIVE[:-3],
+                self.CALL_PARTIAL, offer, generation, sender,
+            )
+        if self.stage == self.CALL_PARTIAL:
+            if eval_prompt is None or eval_prompt.content.text != PAD_ACTIVE[:-3]:
+                return self._wait("a partial operation name")
+            return self._step(
+                "control-complete-operation", "send_key", "tab",
                 self.CALL_TYPED, offer, generation, sender,
             )
         if self.stage == self.CALL_TYPED:
@@ -576,10 +585,11 @@ class WorkshopJourney(FrameBoundJourney):
                 self.CALL_RESULT, offer, generation, sender,
             )
         if self.stage == self.CALL_RESULT:
-            if fields[1:] != ("File", PAD_URI) or "Complete pad.document.active" not in rows:
+            if (not fields or not fields[0].startswith("File") or fields[1] != PAD_URI
+                    or not self._completed(table, "pad.document.active")):
                 return self._wait("the resource returned by Pad")
             self.evidence["called_pad"] = fields[-1]
-            self.read_command = f":call fexplorer.file.text {fields[0]}"
+            self.read_command = f":call fexplorer.file.text {fields[0].split()[-1]}"
             return self._step(
                 "control-reveal-result", "send_key", "ctrl+f",
                 self.REVEALED, offer, generation, sender,
@@ -589,18 +599,25 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait("File Explorer showing Pad's file selected")
             self.evidence["revealed_file"] = fields[0]
             return self._focus(
-                CONSOLE_TILE, "explorer-revealed", self.CON_RETURN, offer, generation, sender
+                CONTROL_TILE, "explorer-revealed", self.CON_RETURN, offer, generation, sender
             )
         if self.stage == self.CON_RETURN:
-            if "Complete resource.reveal" not in rows:
+            if not self._completed(table, "resource.reveal"):
                 return self._wait("File Explorer's reply in Control")
             return self._step(
-                "control-received-reply", "send_key", "ctrl+e",
+                "control-received-reply", "send_key", "up",
+                self.RECALL, offer, generation, sender,
+            )
+        if self.stage == self.RECALL:
+            if eval_prompt is None or eval_prompt.content.text != PAD_ACTIVE:
+                return self._wait("the last typed command recalled with Up")
+            return self._step(
+                "control-recalled", "send_key", "down",
                 self.TEXT_OPEN, offer, generation, sender,
             )
         if self.stage == self.TEXT_OPEN:
-            if eval_prompt is None:
-                return self._wait("command prompt for the File Explorer request")
+            if eval_prompt is None or eval_prompt.content.text:
+                return self._wait("the empty input restored with Down")
             return self._step(
                 "control-read-file", "send_text", self.read_command,
                 self.TEXT_TYPED, offer, generation, sender,
@@ -613,28 +630,27 @@ class WorkshopJourney(FrameBoundJourney):
                 self.TEXT_RESULT, offer, generation, sender,
             )
         if self.stage == self.TEXT_RESULT:
-            if not all(item in rows for item in (
-                "Complete fexplorer.file.text", f"Text {PAD_TASK_LINE1}", f"Text {PAD_TASK_LINE2}"
-            )):
+            if (not self._completed(table, "fexplorer.file.text")
+                    or not all(f"Text {line}" in rows for line in (PAD_TASK_LINE1, PAD_TASK_LINE2))):
                 return self._wait("both lines of the file returned by File Explorer")
             self.evidence["read_by_reference"] = self.read_command
             return self._step(
-                "control-received-text", "send_key", "ctrl+s",
+                "control-received-text", "send_key", "ctrl+g",
                 self.SERVICES, offer, generation, sender,
             )
         if self.stage == self.SERVICES:
+            browser = self._items(projection, CONTROL_TILE, ItemViewRole.SECTIONS)
             places = [
-                row for row in table.content.items
-                if row.fields[-1].text.startswith("workspace - Check path")
-            ] if table else []
-            if not places or ":services" not in rows:
-                return self._wait("workspace file service")
+                row for row in browser.content.items if row.fields[0].text == "Workspace"
+            ] if browser else []
+            if not places:
+                return self._wait("Workspace in the system browser")
             return self._step(
-                "control-services", "item_open", table.value(places[-1].item_key),
+                "control-services", "item_open", browser.value(places[0].item_key),
                 self.CHECK_OPEN, offer, generation, sender,
             )
         if self.stage in (self.CHECK_OPEN, self.CHECK_TYPED):
-            check = _prompt_claim(projection, "Check path:", bounds)
+            check = self._entry(projection, bounds, "Check path")
             if check is None:
                 return self._wait("Control path prompt")
             if self.stage == self.CHECK_OPEN:
@@ -649,33 +665,29 @@ class WorkshopJourney(FrameBoundJourney):
                 self.CHECK_DONE, offer, generation, sender,
             )
         if self.stage == self.CHECK_DONE:
-            if fields[1:] != ("File", "vfs://workspace/hello-uroko.f"):
+            if (not fields or not fields[0].startswith("File")
+                    or fields[1] != "vfs://workspace/hello-uroko.f"):
                 return self._wait("workspace lookup result")
             self.evidence["checked_path"] = fields[-1]
-            return self._step(
-                "control-path-found", "send_key", "ctrl+e",
-                self.CON_RO_PROMPT_OPEN, offer, generation, sender,
-            )
-        if self.stage == self.CON_RO_PROMPT_OPEN:
             if eval_prompt is None:
                 return self._wait("command prompt for the read-only library test")
             return self._step(
-                "console-ro-build-prompt", "send_text", RO_BUILD,
+                "terminal-ro-build-prompt", "send_text", RO_BUILD,
                 self.CON_RO_TYPED, offer, generation, sender,
             )
         if self.stage == self.CON_RO_TYPED:
             if eval_prompt is None or eval_prompt.content.text != RO_BUILD:
                 return self._wait("read-only build command")
             return self._step(
-                "console-ro-build-submitted", "send_key", "enter",
+                "terminal-ro-build-submitted", "send_key", "enter",
                 self.CON_RO_DONE, offer, generation, sender,
             )
         if self.stage == self.CON_RO_DONE:
-            if not self._console_has(projection, "Workspace is read-only"):
-                return self._wait("Console refusal Workspace is read-only")
+            if "Workspace is read-only" not in rows:
+                return self._wait("Terminal refusal Workspace is read-only")
             self.evidence["readonly_libraries_protected"] = True
             return self._step(
-                "console-readonly-verified",
+                "terminal-readonly-verified",
                 "send_key",
                 "ctrl+o",
                 self.CON_PZ_LOAD_OPEN,
@@ -687,9 +699,9 @@ class WorkshopJourney(FrameBoundJourney):
         # 5. Load /sliding-puzzle-demo.f (requiring shipped search/sliding-puzzle.f)
         if self.stage == self.CON_PZ_LOAD_OPEN:
             if load_prompt is None:
-                return self._wait("Console Load prompt for sliding-puzzle-demo.f")
+                return self._wait("Terminal Load prompt for sliding-puzzle-demo.f")
             return self._step(
-                "console-puzzle-load-prompt",
+                "terminal-puzzle-load-prompt",
                 "send_text",
                 "/sliding-puzzle-demo.f",
                 self.CON_PZ_LOAD_TYPED,
@@ -699,11 +711,11 @@ class WorkshopJourney(FrameBoundJourney):
             )
         if self.stage == self.CON_PZ_LOAD_TYPED:
             if load_prompt is None:
-                raise PhysicalDesktopAcceptanceError("Console Load prompt closed early")
+                raise PhysicalDesktopAcceptanceError("Terminal Load prompt closed early")
             if load_prompt.content.text != "/sliding-puzzle-demo.f":
                 return self._wait("/sliding-puzzle-demo.f typed in Load prompt")
             return self._step(
-                "console-puzzle-load-submitted",
+                "terminal-puzzle-load-submitted",
                 "send_key",
                 "enter",
                 self.CON_PZ_LOAD_DONE,
@@ -712,24 +724,12 @@ class WorkshopJourney(FrameBoundJourney):
                 sender,
             )
         if self.stage == self.CON_PZ_LOAD_DONE:
-            if not self._console_has(projection, "Loaded /sliding-puzzle-demo.f"):
-                return self._wait("Console Loaded /sliding-puzzle-demo.f")
-            return self._step(
-                "console-puzzle-loaded",
-                "send_key",
-                "ctrl+e",
-                self.CON_PZ_EVAL_OPEN,
-                offer,
-                generation,
-                sender,
-            )
-
-        # 6. Run SOLVE-8PUZZLE on MegaPad's tile-engine linear scorer
-        if self.stage == self.CON_PZ_EVAL_OPEN:
+            if "Loaded /sliding-puzzle-demo.f" not in rows:
+                return self._wait("Terminal Loaded /sliding-puzzle-demo.f")
             if eval_prompt is None:
-                return self._wait("Console Eval prompt for SOLVE-8PUZZLE")
+                return self._wait("Terminal Eval prompt for SOLVE-8PUZZLE")
             return self._step(
-                "console-puzzle-eval-prompt",
+                "terminal-puzzle-eval-prompt",
                 "send_text",
                 PUZZLE_EVAL_CMD,
                 self.CON_PZ_EVAL_TYPED,
@@ -739,11 +739,11 @@ class WorkshopJourney(FrameBoundJourney):
             )
         if self.stage == self.CON_PZ_EVAL_TYPED:
             if eval_prompt is None:
-                raise PhysicalDesktopAcceptanceError("Console Eval prompt closed early")
+                raise PhysicalDesktopAcceptanceError("Terminal Eval prompt closed early")
             if eval_prompt.content.text != PUZZLE_EVAL_CMD:
                 return self._wait("SOLVE-8PUZZLE typed in Eval prompt")
             return self._step(
-                "console-puzzle-eval-submitted",
+                "terminal-puzzle-eval-submitted",
                 "send_key",
                 "enter",
                 self.CON_PZ_EVAL_DONE,
@@ -751,8 +751,8 @@ class WorkshopJourney(FrameBoundJourney):
                 generation,
                 sender,
             )
-        if not self._console_has(projection, "-1 4"):
-            return self._wait("Console SOLVE-8PUZZLE output -1 4")
+        if "-1 4" not in rows:
+            return self._wait("Terminal SOLVE-8PUZZLE output -1 4")
         self.evidence["sliding_puzzle_result"] = "-1 4"
         self.stage = self.final_stage
         self.frame_barrier = offer.offer_id

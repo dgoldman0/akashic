@@ -12,26 +12,33 @@ REQUIRE ../../keys.f
 REQUIRE ../../region.f
 REQUIRE ../../widget.f
 REQUIRE ../../widgets/list.f
-REQUIRE ../../widgets/prompt.f
-REQUIRE requests.f
+REQUIRE terminal.f
 
 : _CON-STATUS  ( -- )
     _CON-ST-RST
-    S" Enter use | Ctrl+E command" _CON-ST+
-    _CON-WATCHES @ IF S"  | Watching " _CON-ST+ _CON-WATCHES @ NUM>STR _CON-ST+ THEN
-    _CON-STATUS-XT @ ?DUP IF S"  | " _CON-ST+ EXECUTE THEN
+    _CON-PROMPT-XT @ IF S" Enter submit   Esc back" ELSE
+        UTUI-FOCUS _CON-E-ENTRY @ = IF S" Up/Down history   Tab complete   Esc results"
+        ELSE S" Enter open   Ctrl+E type   F5 refresh" THEN
+    THEN _CON-ST+
+    _CON-WATCHES @ IF S"    Watching " _CON-ST+ _CON-WATCHES @ NUM>STR _CON-ST+ THEN
     _CON-NOMEM @ IF _CON-ST-RST S" History incomplete. Out of memory." _CON-ST+ THEN
-    _CON-E-STATE @ ?DUP IF S" text" _CON-ST-BUF _CON-ST-U @ UTUI-SET-ATTR THEN ;
+    _CON-E-STATE @ ?DUP IF S" text" _CON-ST-BUF _CON-ST-U @ UTUI-SET-ATTR THEN
+    _CON-STATUS-XT @ ?DUP IF
+        _CON-ST-RST EXECUTE S" engines" UTUI-BY-ID ?DUP IF
+            S" text" _CON-ST-BUF _CON-ST-U @ UTUI-SET-ATTR
+        THEN
+    THEN ;
 
 : _CON-SYNC  ( -- )
     _CON-LIST @ ?DUP IF
         _CON-COUNT OVER LST-RECOUNT
         DUP LST-REFRESH _CON-SEL @ SWAP LST-SELECT
-    THEN _CON-STATUS ;
+        TRUE _CON-REFRESH !
+    THEN ;
 
 : _CON-HELLO  ( -- )
-    S" Control" S" Type a command or select a result and press Enter." _CON-LINE
-    S" Commands" S" :list   :tasks   :services   :help" _CON-LINE
+    S" Getting started" S" Open a running app to see what it can do. Open a place to find a file."
+    _CON-GUIDE 0 0 _CON-ADD
     _CON-GUIDE-XT @ ?DUP IF FALSE SWAP EXECUTE THEN ;
 
 : _CON-HELP  ( -- )
@@ -44,9 +51,10 @@ REQUIRE requests.f
     _CON-GUIDE-XT @ ?DUP IF TRUE SWAP EXECUTE THEN ;
 
 : _CON-LIST-ALL  ( -- )
-    _CON-COMPONENTS _CON-TASKS-XT @ ?DUP IF EXECUTE THEN _CON-SERVICES ;
+    _CON-COMPONENTS _CON-TASKS-XT @ ?DUP IF EXECUTE DROP THEN _CON-SERVICES ;
 
 : _CON-CLEAR  ( -- )
+    _CON-PROMPT-XT @ IF _CON-FOCUS-ENTRY EXIT THEN
     _CON-PENDING @ IF S" Wait for pending requests or cancel them first" _CON-FAIL EXIT THEN
     _CON-EMPTY _CON-HELLO ;
 
@@ -60,17 +68,24 @@ REQUIRE requests.f
         S" Select a pending task or request" _CON-FAIL
     ENDCASE ;
 
+: _CON-ENTRY-LABEL  ( a u -- )
+    S" submit" UTUI-BY-ID ?DUP IF -ROT S" text" 2SWAP UTUI-SET-ATTR ELSE 2DROP THEN ;
+
 : _CON-PROMPT-FOR  ( xt label-a label-u -- )
-    _CON-PROMPT @ 0= IF 2DROP DROP S" Supply an argument in a command" _CON-FAIL EXIT THEN
+    _CON-ENTRY-W @ 0= IF 2DROP DROP S" Supply an argument in a command" _CON-FAIL EXIT THEN
+    _CON-PROMPT-XT @ 0= IF
+        _CON-ENTRY-TEXT _CON-SUSPENDED CV-STRING! IF 2DROP DROP _CON-OOM EXIT THEN
+    THEN
     _CON-SUBJECT @ _CON-PROMPT-ROW ! ROT _CON-PROMPT-XT !
-    0 0 _CON-PROMPT @ PRM-SHOW ;
+    TRUE _CON-REFRESH ! 2DUP _CON-ENTRY-LABEL _CON-ENTRY-W @ INP-SET-PLACEHOLDER
+    _CON-ENTRY-W @ INP-CLEAR _CON-FOCUS-ENTRY ;
 
 : _CON-INSPECT  ( -- )
     _CON-KIND CASE
         _CON-COMPONENT OF _CON-COMP-DETAIL ENDOF
         _CON-REGISTRY OF _CON-COMPONENTS ENDOF
         _CON-PLACE OF
-            _CON-TARGET _CON-GRANT IF ['] _CON-PATH S" Check path:" _CON-PROMPT-FOR
+            _CON-TARGET _CON-GRANT IF ['] _CON-PATH S" Check path" _CON-PROMPT-FOR
             ELSE _CON-STALE THEN
         ENDOF
         _CON-FILE OF _CON-INSPECT-FILE ENDOF
@@ -88,7 +103,9 @@ REQUIRE requests.f
 : _CON-EVALUATE  ( a u -- )
     _CON-EVAL 0 _CON-SUBMIT DUP _CON-ERROR ! ?DUP IF
         S" Error status" ROT _CON-NUM
-    ELSE S" ok" S" ok" _CON-LINE THEN ;
+    ELSE _CON-SEL @ _CON-AT ?DUP IF _CON-R-KIND + @ _CON-TYPED = IF
+        S" Done" S" Line accepted" _CON-LINE
+    THEN THEN THEN ;
 
 : _CON-MODULE  ( a u op -- )
     >R DUP IF 2DUP _CON-HASH? 0= IF
@@ -102,6 +119,10 @@ REQUIRE requests.f
         \ Stay on the source after a build so loading it needs no new input.
         _CON-TARGET _CON-GRANT ?DUP IF
             >R S" Source" _CON-TARGET _CON-TEXT _CON-FILE R> _CON-PLACE-ADD
+            _CON-NOMEM @ 0= IF
+                _CON-TARGET _CON-R-DETAIL + @ _CON-SEL @ _CON-ITEM _CON-R-DETAIL + !
+                _CON-SEL @ _CON-LAST-FILE !
+            THEN
         ELSE _CON-STALE THEN
     THEN ;
 : _CON-LOAD-ARG  ( a u -- ) _CON-LOAD _CON-MODULE ;
@@ -137,7 +158,7 @@ REQUIRE requests.f
 \ Preserve a Forth definition beginning with ': ' and unprefixed code.
 : _CON-INPUT  ( a u -- )
     STR-TRIM DUP 0= IF 2DROP EXIT THEN
-    S" >" 2OVER _CON-LINE
+    S" Command" 2OVER _CON-TYPED 0 0 _CON-ADD
     DUP 1 > IF OVER C@ [CHAR] : = 2 PICK 1+ C@ BL > AND IF
         _CON-COMMAND EXIT
     THEN THEN _CON-EVALUATE ;
@@ -152,21 +173,23 @@ REQUIRE requests.f
 : CONTROL-BUILD-FILE  ( path-a path-u instance -- status )
     _CON-ACTIVATE ['] _CON-BUILD-ARG _CON-RUN ;
 
-: _CON-COMMAND-PROMPT  ( -- ) ['] _CON-INPUT S" Control>" _CON-PROMPT-FOR ;
+: _CON-COMMAND-PROMPT  ( -- ) _CON-FOCUS-ENTRY ;
 : _CON-USE  ( i -- )
     _CON-BEGIN _CON-KIND 0= IF _CON-COMMAND-PROMPT EXIT THEN
+    _CON-KIND _CON-GUIDE = IF _CON-HELP _CON-SYNC EXIT THEN
+    _CON-KIND _CON-TYPED = IF _CON-ENTRY-W @ IF _CON-TARGET _CON-TEXT _CON-SET-TEXT _CON-FOCUS-ENTRY THEN EXIT THEN
     _CON-KIND _CON-OP = IF
         _CON-OP@ ?DUP 0= IF _CON-STALE ELSE
             CAP.IN-SCHEMA @ DUP IF CS.TYPE-MASK @ CV-T-NULL CS-TYPE-BIT AND 0= THEN
-            IF ['] _CON-CALL S" JSON or #file:" _CON-PROMPT-FOR ELSE 0 0 _CON-CALL THEN
+            IF ['] _CON-CALL S" JSON or #file" _CON-PROMPT-FOR ELSE 0 0 _CON-CALL THEN
         THEN
     ELSE _CON-INSPECT THEN _CON-SYNC ;
 
-: _CON-MENU  ( a u -- ) ['] _CON-INPUT _CON-RUN DROP ;
+: _CON-MENU  ( a u -- ) ['] _CON-COMMAND _CON-RUN DROP ;
 : _CON-DO-COMMAND  ( elem -- ) DROP _CON-SELECTED _CON-BEGIN _CON-COMMAND-PROMPT ;
 : _CON-DO-LIST  ( elem -- ) DROP S" :list" _CON-MENU ;
 : _CON-DO-SERVICES  ( elem -- ) DROP S" :services" _CON-MENU ;
-: _CON-DO-TASKS  ( elem -- ) DROP S" :tasks" _CON-MENU ;
+: _CON-DO-TASKS  ( elem -- ) DROP S" :tasks" _CON-MENU _CON-E-BODY @ ?DUP IF UTUI-FOCUS! THEN ;
 : _CON-DO-USE  ( elem -- ) DROP _CON-SELECTED _CON-USE ;
 : _CON-DO-INSPECT  ( elem -- ) DROP S" :inspect" _CON-MENU ;
 : _CON-DO-CANCEL  ( elem -- ) DROP S" :cancel" _CON-MENU ;
@@ -180,42 +203,174 @@ REQUIRE requests.f
     IF S" :unwatch" ELSE S" :watch" THEN _CON-MENU ;
 : _CON-DO-LOAD  ( elem -- )
     DROP _CON-SELECTED _CON-BEGIN _CON-KIND _CON-FILE = IF S" :load" _CON-MENU
-    ELSE ['] _CON-LOAD-ARG S" Load module:" _CON-PROMPT-FOR THEN ;
+    ELSE ['] _CON-LOAD-ARG S" Load module" _CON-PROMPT-FOR THEN ;
 : _CON-DO-BUILD  ( elem -- )
     DROP _CON-SELECTED _CON-BEGIN _CON-KIND _CON-FILE = IF S" :build" _CON-MENU
-    ELSE ['] _CON-BUILD-ARG S" Build .ft for:" _CON-PROMPT-FOR THEN ;
+    ELSE ['] _CON-BUILD-ARG S" Build module" _CON-PROMPT-FOR THEN ;
 
-: _CON-PROMPT-DONE  ( -- )
-    0 _CON-PROMPT-XT ! _CON-E-SBAR @ ?DUP IF UIDL-MARK! THEN
-    _CON-E-BODY @ ?DUP IF UTUI-FOCUS! THEN ;
-: _CON-PROMPT-SUBMIT  ( prompt -- )
-    PRM-GET-TEXT DUP IF
-        _CON-PROMPT-ROW @ _CON-BEGIN _CON-PROMPT-XT @ EXECUTE _CON-SYNC
-    ELSE 2DROP THEN _CON-PROMPT-DONE ;
-: _CON-PROMPT-CANCEL  ( prompt -- ) DROP _CON-PROMPT-DONE ;
+: _CON-ENTRY-DONE  ( -- )
+    _CON-PROMPT-XT @ IF
+        TRUE _CON-REFRESH ! 0 _CON-PROMPT-XT ! _CON-SUSPENDED _CON-STR _CON-SET-TEXT
+        _CON-SUSPENDED CV-FREE _CON-PLACEHOLDER S" Run" _CON-ENTRY-LABEL
+    ELSE
+        _CON-ENTRY-W @ INP-CLEAR _CON-RECALL-RESET
+    THEN _CON-FOCUS-ENTRY ;
 
-: _CON-LST-KEY  ( i widget -- key )
-    LST-CONTEXT@ _CON-ACTIVATE _CON-BASE @ + 1+ ;
+: _CON-SEND  ( widget -- )
+    DROP _CON-ENTRY-TEXT DUP IF
+        _CON-PROMPT-XT @ ?DUP IF
+            _CON-PROMPT-ROW @ _CON-BEGIN EXECUTE _CON-SYNC
+        ELSE ['] _CON-INPUT _CON-RUN DROP THEN
+    ELSE 2DROP THEN _CON-ENTRY-DONE ;
+
+: _CON-DO-PAD  ( elem -- ) DROP S" :call pad.document.active" _CON-MENU ;
+: _CON-DO-REFRESH  ( elem -- ) DROP TRUE _CON-REFRESH ! ;
+: _CON-DO-RESULTS  ( elem -- ) DROP _CON-E-BODY @ ?DUP IF UTUI-FOCUS! THEN ;
+: _CON-DO-BROWSE  ( elem -- ) DROP _CON-E-NAV @ ?DUP IF UTUI-FOCUS! THEN ;
+: _CON-DO-BACK  ( elem -- ) DROP _CON-ENTRY-DONE ;
+
+: _CON-BROWSE  ( -- )
+    _CON-NAV @ 0= IF EXIT THEN
+    _CON-NAV @ LST-SELECTED >R _CON-LINKS-CLEAR
+    S" Start here" _CON-SECTION+
+    S" pad.document.active" _CON-OWNER IF
+        S" Get file from Pad" ['] _CON-DO-PAD _CON-CHOICE
+    THEN
+    S" Command guide" ['] _CON-DO-HELP _CON-CHOICE
+    S" List system" ['] _CON-DO-LIST _CON-CHOICE
+    _CON-BROWSE-WORK _CON-BROWSE-SYSTEM
+    _CON-LINK-COUNT _CON-NAV @ LST-ROWS!
+    R> 0 MAX _CON-NAV @ LST-SELECT ;
+
+: _CON-NAV-OPEN  ( i list -- )
+    LST-CONTEXT@ _CON-ACTIVATE _CON-LINK@
+    DUP _CON-R-KIND + @ CASE
+        _CON-SHORTCUT OF _CON-R-ID + @ 0 SWAP EXECUTE _CON-FOCUS-ENTRY ENDOF
+        _CON-COMPONENT OF
+            _CON-INSTANCE ?DUP IF
+                _CON-COMP-ROW _CON-SEL @ _CON-BEGIN _CON-COMP-DETAIL
+                0 _CON-DO-RESULTS
+            ELSE _CON-STALE THEN
+        ENDOF
+        _CON-PLACE OF
+            _CON-GRANT ?DUP IF
+                _CON-PLACE-ROW _CON-SEL @ _CON-USE
+            ELSE _CON-STALE THEN
+        ENDOF
+        _CON-LINK-RESULT OF
+            _CON-ID _CON-BASE @ = OVER _CON-AT 0<> AND IF
+                _CON-SEL ! 0 _CON-DO-RESULTS
+            ELSE DROP _CON-STALE THEN
+        ENDOF
+        NIP
+    ENDCASE _CON-SYNC ;
+
+\ The four slots in the UIDL toolbar expose the actions of the selected
+\ result. The menu, the toolbar and the keyboard call the same words.
+: _CON-BUTTON  ( i -- elem ) CELLS _CON-BUTTONS + @ ;
+: _CON-ACTION  ( i -- a ) CELLS _CON-ACTIONS + ;
+: _CON-BAR-ADD  ( a u xt -- )
+    _CON-BAR-COUNT @ DUP >R _CON-ACTION !
+    R> _CON-BUTTON -ROT S" text" 2SWAP UTUI-SET-ATTR 1 _CON-BAR-COUNT +! ;
+
+: _CON-TOOL  ( elem -- )
+    _CON-BAR-COUNT @ 0 ?DO
+        DUP I _CON-BUTTON = IF I _CON-ACTION @ UNLOOP _CON-FOCUS-ENTRY EXECUTE EXIT THEN
+    LOOP DROP ;
+
+: _CON-FILE-BAR  ( row -- )
+    _CON-FILE-OPS-XT @ ?DUP IF EXECUTE ELSE DROP FALSE FALSE THEN
+    SWAP IF S" Build" ['] _CON-DO-BUILD _CON-BAR-ADD THEN
+    IF S" Load" ['] _CON-DO-LOAD _CON-BAR-ADD THEN
+    S" Open" ['] _CON-DO-OPEN _CON-BAR-ADD
+    S" Reveal" ['] _CON-DO-REVEAL _CON-BAR-ADD ;
+
+: _CON-WATCH-BUTTON  ( row -- )
+    _CON-R-WATCH + @ IF S" Stop watching" ELSE S" Watch" THEN
+    ['] _CON-DO-WATCH _CON-BAR-ADD ;
+: _CON-CANCEL-BUTTON  ( -- ) S" Cancel work" ['] _CON-DO-CANCEL _CON-BAR-ADD ;
+
+: _CON-MAKE-BAR  ( -- )
+    _CON-PROMPT-XT @ IF S" Cancel input" ['] _CON-DO-BACK _CON-BAR-ADD EXIT THEN
+    _CON-SELECTED _CON-AT ?DUP IF
+        DUP _CON-R-KIND + @ CASE
+            _CON-FILE OF _CON-FILE-BAR EXIT ENDOF
+            _CON-COMPONENT OF
+                S" Operations" ['] _CON-DO-USE _CON-BAR-ADD _CON-WATCH-BUTTON EXIT
+            ENDOF
+            _CON-OP OF DROP
+                S" Inspect" ['] _CON-DO-INSPECT _CON-BAR-ADD
+                S" Call" ['] _CON-DO-USE _CON-BAR-ADD EXIT
+            ENDOF
+            _CON-REQUEST OF
+                S" Details" ['] _CON-DO-INSPECT _CON-BAR-ADD
+                _CON-R-REQUEST + @ IF _CON-CANCEL-BUTTON THEN EXIT
+            ENDOF
+            _CON-TASK OF
+                DUP _CON-R-DETAIL + @ IF S" Collapse" ELSE S" Inspect task" THEN
+                ['] _CON-DO-USE _CON-BAR-ADD
+                DUP _CON-ID _CON-POLL-XT @ EXECUTE >R 2DROP R> IF
+                    _CON-WATCH-BUTTON _CON-CANCEL-BUTTON
+                ELSE DROP THEN EXIT
+            ENDOF
+            _CON-VALUES OF DROP S" Expand" ['] _CON-DO-USE _CON-BAR-ADD EXIT ENDOF
+            _CON-PLACE OF DROP S" Check path" ['] _CON-DO-USE _CON-BAR-ADD EXIT ENDOF
+            _CON-REGISTRY OF DROP S" List components" ['] _CON-DO-USE _CON-BAR-ADD EXIT ENDOF
+            _CON-TYPED OF DROP S" Edit command" ['] _CON-DO-USE _CON-BAR-ADD EXIT ENDOF
+        ENDCASE DROP
+    THEN
+    S" Browse" ['] _CON-DO-BROWSE _CON-BAR-ADD
+    S" Commands" ['] _CON-DO-HELP _CON-BAR-ADD
+    _CON-SUBMIT-XT @ IF S" Load module" ['] _CON-DO-LOAD _CON-BAR-ADD THEN ;
+
+: _CON-BAR  ( -- )
+    _CON-BAR-COUNT @ >R 0 _CON-BAR-COUNT ! _CON-MAKE-BAR
+    R> _CON-BAR-COUNT @ <> IF
+        4 0 DO
+            I _CON-BUTTON S" when" I _CON-BAR-COUNT @ < IF S" =true" ELSE S" =false" THEN
+            UTUI-SET-ATTR
+        LOOP UTUI-RELAYOUT
+    THEN ;
+
 : _CON-LST-OPEN  ( i widget -- ) LST-CONTEXT@ _CON-ACTIVATE _CON-USE ;
-: _CON-LST-FIELD  ( i column widget -- a u )
-    LST-CONTEXT@ _CON-ACTIVATE
-    SWAP _CON-AT ?DUP 0= IF DROP 0 0 EXIT THEN SWAP CASE
-        0 OF DUP _CON-R-WATCH + @ IF _CON-REF 1+ ELSE _CON-REF THEN ENDOF
-        1 OF _CON-TAG ENDOF
-        2 OF _CON-TEXT ENDOF
-        NIP 0 0 ROT
-    ENDCASE ;
 
-: _CON-COLUMN  ( label-a label-u width index -- )
-    LST-COLUMN-SIZE * _CON-COLUMNS + >R
-    LST-TEXT-COLUMN R@ LST-COLUMN-KIND + !
-    R@ LST-COLUMN-WIDTH + ! R@ LST-COLUMN-LABEL-U + ! R> LST-COLUMN-LABEL-A + ! ;
+: _CON-NEW-LIST  ( elem rgn-var key-xt field-xt -- list )
+    2>R >R UTUI-ELEM-RGN RGN-NEW DUP R> ! 2R> LST-NEW
+    _CON-CURRENT-INSTANCE @ OVER LST-CONTEXT! ;
+
+: _CON-MOUNT  ( -- )
+    S" browser" UTUI-BY-ID DUP _CON-E-NAV !
+    _CON-NAV-RGN ['] _CON-NAV-KEY ['] _CON-NAV-FIELD _CON-NEW-LIST
+    DUP _CON-NAV ! ['] _CON-NAV-OPEN OVER LST-ON-OPEN
+    ['] _CON-NAV-FLAGS OVER LST-ROW-FLAGS! LST-UNTRUSTED OVER LST-MODE!
+    _CON-E-NAV @ UTUI-WIDGET-SET
+
+    _CON-E-BODY @ _CON-LIST-RGN ['] _CON-CARD-KEY ['] _CON-CARD-FIELD _CON-NEW-LIST
+    DUP _CON-LIST ! ['] _CON-LST-OPEN OVER LST-ON-OPEN
+    LST-TEXT-COLUMN _CON-COLUMNS LST-COLUMN-KIND + !
+    LST-TEXT-COLUMN _CON-COLUMNS LST-COLUMN-SIZE + LST-COLUMN-KIND + !
+    LST-COLUMN-WRAP _CON-COLUMNS LST-COLUMN-SIZE + LST-COLUMN-FLAGS + !
+    _CON-COLUMNS 2 2 PICK LST-COLUMNS!
+    LST-CARDS LST-UNTRUSTED OR OVER LST-MODE!
+    ['] _CON-CARD-STYLE OVER LST-STYLE!
+    _CON-E-BODY @ UTUI-WIDGET-SET
+
+    S" entry" UTUI-BY-ID DUP _CON-E-ENTRY !
+    UTUI-ELEM-RGN RGN-NEW DUP _CON-ENTRY-RGN !
+    0 0 INP-NEW DUP _CON-ENTRY-W ! DUP INP-GROWS!
+    ['] _CON-SEND OVER INP-ON-SUBMIT _CON-E-ENTRY @ UTUI-WIDGET-SET
+    _CON-PLACEHOLDER _CON-FOCUS-ENTRY
+
+    S" first" UTUI-BY-ID _CON-BUTTONS !
+    S" second" UTUI-BY-ID _CON-BUTTONS CELL+ !
+    S" third" UTUI-BY-ID _CON-BUTTONS 2 CELLS + !
+    S" fourth" UTUI-BY-ID _CON-BUTTONS 3 CELLS + ! ;
 
 : _CON-HIDE  ( a u -- )
     UTUI-BY-ID ?DUP IF S" when" S" =false" UTUI-SET-ATTR THEN ;
 
 : _CON-INIT  ( instance -- )
-    _CON-ACTIVATE -1 _CON-SEL ! -1 _CON-SUBJECT !
+    _CON-ACTIVATE -1 _CON-SEL ! -1 _CON-SUBJECT ! -1 _CON-RECALL ! -1 _CON-LAST-FILE !
     _CON-SUBMIT-XT @ 0= IF S" build" _CON-HIDE S" load" _CON-HIDE THEN
     S" command" ['] _CON-DO-COMMAND UTUI-DO!
     S" list" ['] _CON-DO-LIST UTUI-DO!
@@ -232,39 +387,51 @@ REQUIRE requests.f
     S" clear" ['] _CON-DO-CLEAR UTUI-DO!
     S" quit" ['] _CON-DO-QUIT UTUI-DO!
     S" help" ['] _CON-DO-HELP UTUI-DO!
+    S" submit" ['] _CON-SEND UTUI-DO!
+    S" tool" ['] _CON-TOOL UTUI-DO!
+    S" refresh" ['] _CON-DO-REFRESH UTUI-DO!
+    S" results" ['] _CON-DO-RESULTS UTUI-DO!
+    S" browse" ['] _CON-DO-BROWSE UTUI-DO!
     S" control-body" UTUI-BY-ID _CON-E-BODY !
-    S" sbar" UTUI-BY-ID _CON-E-SBAR !
     S" sbar-state" UTUI-BY-ID _CON-E-STATE !
-    _CON-E-SBAR @ ?DUP IF
-        UTUI-ELEM-RGN RGN-NEW DUP _CON-PROMPT-RGN !
-        0 0 PRM-NEW DUP _CON-PROMPT ! DUP PRM-GROWS!
-        ['] _CON-PROMPT-SUBMIT OVER PRM-ON-SUBMIT
-        ['] _CON-PROMPT-CANCEL OVER PRM-ON-CANCEL
-        15 23 ROT PRM-COLORS!
-    THEN
-    _CON-E-BODY @ ?DUP IF
-        UTUI-ELEM-RGN RGN-NEW DUP _CON-LIST-RGN !
-        ['] _CON-LST-KEY ['] _CON-LST-FIELD LST-NEW DUP _CON-LIST !
-        _CON-CURRENT-INSTANCE @ OVER LST-CONTEXT!
-        ['] _CON-LST-OPEN OVER LST-ON-OPEN
-        S" Ref" 7 0 _CON-COLUMN S" Kind" 14 1 _CON-COLUMN S" Result" 0 2 _CON-COLUMN
-        _CON-COLUMNS 3 2 PICK LST-COLUMNS! LST-UNTRUSTED OVER LST-MODE!
-        _CON-E-BODY @ UTUI-WIDGET-SET _CON-E-BODY @ UTUI-FOCUS!
-    THEN ;
+    _CON-E-BODY @ IF _CON-MOUNT THEN ;
 
-\ Desk opens the Practice's entry lenses in sequence. Its first tick
-\ sees all of them. An intent that opened this lens may already have
-\ supplied the first result and selected it for the caller.
+\ Desk opens a Practice's lenses in sequence. The first tick sees all
+\ of them. Preserve any file already supplied by an incoming intent.
 : CONTROL-TICK-CB  ( instance -- )
-    _CON-ACTIVATE _CON-COUNT 0= IF _CON-LIST-ALL _CON-HELLO _CON-SYNC THEN ;
+    _CON-ACTIVATE
+    _CON-STARTED @ 0= IF
+        TRUE _CON-STARTED ! _CON-COUNT 0= IF _CON-HELLO THEN _CON-SYNC
+    THEN
+    _CON-LIST @ 0= IF EXIT THEN
+    _CON-REFRESH @ IF _CON-BROWSE THEN
+    _CON-SELECTED _CON-FOCUS-ROW @ <> _CON-REFRESH @ OR IF
+        _CON-SELECTED _CON-FOCUS-ROW ! _CON-BAR
+    THEN
+    UTUI-FOCUS _CON-FOCUS-WDG @ <> _CON-REFRESH @ OR IF
+        UTUI-FOCUS _CON-FOCUS-WDG ! _CON-STATUS
+    THEN FALSE _CON-REFRESH ! ;
+
+: _CON-ENTRY-KEY  ( code -- consumed? )
+    DUP KEY-ESC = IF
+        DROP _CON-PROMPT-XT @ IF _CON-ENTRY-DONE ELSE 0 _CON-DO-RESULTS THEN TRUE EXIT
+    THEN
+    _CON-PROMPT-XT @ IF DROP FALSE EXIT THEN
+    CASE
+        KEY-UP OF -1 _CON-RECALL-STEP TRUE ENDOF
+        KEY-DOWN OF 1 _CON-RECALL-STEP TRUE ENDOF
+        KEY-TAB OF _CON-COMPLETE ENDOF
+        FALSE SWAP
+    ENDCASE ;
 
 : CONTROL-EVENT-CB  ( event instance -- consumed? )
-    _CON-ACTIVATE
-    _CON-PROMPT @ ?DUP IF
-        DUP PRM-ACTIVE? IF WDG-HANDLE EXIT THEN DROP
-        DUP @ KEY-T-CHAR = OVER KEY-MODS@ KEY-MOD-CTRL KEY-MOD-ALT OR AND 0= AND
-        OVER KEY-CODE@ BL >= AND IF
-            0 _CON-DO-COMMAND _CON-PROMPT @ WDG-HANDLE EXIT
+    _CON-ACTIVATE _CON-ENTRY-W @ 0= IF DROP FALSE EXIT THEN
+    UTUI-FOCUS _CON-E-ENTRY @ = IF
+        DUP @ KEY-T-SPECIAL = OVER KEY-MODS@ 0= AND IF KEY-CODE@ _CON-ENTRY-KEY EXIT THEN
+    ELSE
+        UTUI-FOCUS _CON-E-BODY @ = UTUI-FOCUS _CON-E-NAV @ = OR IF
+            DUP @ KEY-T-CHAR = OVER KEY-MODS@ KEY-MOD-CTRL KEY-MOD-ALT OR AND 0= AND
+            OVER KEY-CODE@ BL >= AND IF _CON-FOCUS-ENTRY THEN
         THEN
     THEN DROP FALSE ;
 
@@ -275,12 +442,6 @@ REQUIRE requests.f
         DUP 0< IF DROP ELSE _CON-SEL ! THEN _CON-SYNC TRUE
     ELSE DROP FALSE THEN ;
 
-: CONTROL-PAINT-CB  ( instance -- )
-    _CON-ACTIVATE _CON-PROMPT @ ?DUP 0= IF EXIT THEN
-    PRM-ACTIVE? 0= IF EXIT THEN
-    _CON-E-SBAR @ ?DUP IF UTUI-ELEM-RGN _CON-PROMPT @ PRM-SET-BOUNDS THEN
-    _CON-PROMPT @ WDG-DRAW ;
-
 : CONTROL-REQUEST-CLOSE-CB  ( reason instance -- decision ) 2DROP APP-CLOSE-D-ALLOW ;
 
 : CONTROL-SHUTDOWN-CB  ( instance -- )
@@ -288,8 +449,13 @@ REQUIRE requests.f
     _CON-E-BODY @ ?DUP IF 0 SWAP UTUI-WIDGET-SET THEN
     _CON-LIST @ ?DUP IF LST-FREE 0 _CON-LIST ! THEN
     _CON-LIST-RGN @ ?DUP IF RGN-FREE 0 _CON-LIST-RGN ! THEN
-    _CON-PROMPT @ ?DUP IF PRM-FREE 0 _CON-PROMPT ! THEN
-    _CON-PROMPT-RGN @ ?DUP IF RGN-FREE 0 _CON-PROMPT-RGN ! THEN
+    _CON-E-NAV @ ?DUP IF 0 SWAP UTUI-WIDGET-SET THEN
+    _CON-NAV @ ?DUP IF LST-FREE 0 _CON-NAV ! THEN
+    _CON-NAV-RGN @ ?DUP IF RGN-FREE 0 _CON-NAV-RGN ! THEN
+    _CON-E-ENTRY @ ?DUP IF 0 SWAP UTUI-WIDGET-SET THEN
+    _CON-ENTRY-W @ ?DUP IF INP-FREE 0 _CON-ENTRY-W ! THEN
+    _CON-ENTRY-RGN @ ?DUP IF RGN-FREE 0 _CON-ENTRY-RGN ! THEN
+    _CON-SUSPENDED CV-FREE _CON-LINKS-CLEAR _CON-LINKS _CON-ITEM-SZ RTAB-FREE
     _CON-EMPTY _CON-URI CV-FREE
     _CON-JSON @ ?DUP IF DUP _CON-JSON CELL+ @ 0 FILL FREE 0 _CON-JSON ! THEN
     _CON-CLOSE-XT @ ?DUP IF EXECUTE 0 _CON-CLOSE-XT ! THEN ;
@@ -310,7 +476,6 @@ CREATE CONTROL-COMP-DESC COMP-DESC ALLOT
     ['] CONTROL-EVENT-CB OVER APP.EVENT-XT !
     ['] CONTROL-TICK-CB OVER APP.TICK-XT !
     ['] CONTROL-SERVICE-CB OVER APP.SERVICE-XT !
-    ['] CONTROL-PAINT-CB OVER APP.PAINT-XT !
     ['] CONTROL-SHUTDOWN-CB OVER APP.SHUTDOWN-XT !
     ['] _CON-ACTIVATE OVER APP.ACTIVATE-XT !
     ['] CONTROL-REQUEST-CLOSE-CB OVER APP.REQUEST-CLOSE-XT !
