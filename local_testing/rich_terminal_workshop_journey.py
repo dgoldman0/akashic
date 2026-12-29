@@ -73,8 +73,6 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
 
-WORKSHOP_READY_MARKERS = ("Control", "Selection", "Agent")
-
 PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
 PAD_TASK_LINE2 = "U: CUBE ( n: n -- r: n ) DUP DUP * * ;"
@@ -259,6 +257,9 @@ class WorkshopJourney(FrameBoundJourney):
             ]
             if missing:
                 return self._wait(f"Workshop Desk tasks {missing!r}")
+            bounds = _workshop_tile_bounds(projection, CONSOLE_TILE)
+            if not _status_shows(projection, "Control", bounds):
+                return self._wait("Control title in its status bar")
             if not self._console_has(projection, "Console ready"):
                 return self._wait("Workshop Console initial transcript")
             return self._focus(
