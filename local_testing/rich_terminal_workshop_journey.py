@@ -71,7 +71,7 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
 
-WORKSHOP_READY_MARKERS = ("Untitled", "Console", "Selection", "Agent")
+WORKSHOP_READY_MARKERS = ("UTF-8", "Console", "Selection", "Agent")
 
 PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
@@ -175,7 +175,7 @@ class WorkshopJourney(FrameBoundJourney):
 
     @property
     def final_cell_markers(self) -> tuple[str, ...]:
-        return (FOCUS[CONSOLE_TILE], "[Engine: LM-1]")
+        return (FOCUS[CONSOLE_TILE], "[Engine: LM-1]", PAD_TASK_FILE)
 
     def _tile(self) -> int | None:
         for first, last, tile in self._TILE_STAGES:
