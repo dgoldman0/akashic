@@ -13695,9 +13695,11 @@ PROFILES["desktop-apt1-publishing"] = replace(
 
 # Study's journey (rich_terminal_study_journey.py) on the Study configuration
 # fantasy-engine ships, built for a journey and served by the command.
+# Desk opens its centered Practice script approval overlay for the enrolled
+# concepts script on first boot, so ready_markers stay outside the overlay.
 PROFILES["desktop-apt1-study"] = replace(
     PROFILES["desktop-apt1"],
-    ready_markers=("LIBRARY", "Selection", "Untitled", "Agent"),
+    ready_markers=("Selection", "Filtered by selected collection"),
     stable_markers=("LIBRARY", "Selection", "UTF-8", "Agent"),
 )
 

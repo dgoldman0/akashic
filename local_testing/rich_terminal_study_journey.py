@@ -53,6 +53,8 @@ from rich_terminal_applet_journeys import (
     PAD_SAVED_NOTICE,
     STREAMS_REFRESHED_CARD,
     AgentAloneJourney,
+    _overlay,
+    _overlay_text,
     _status_shows,
 )
 from rich_terminal_desktop_acceptance import (
@@ -88,7 +90,12 @@ FOCUS = {
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(5)}
 
-STUDY_READY_MARKERS = ("LIBRARY", "Selection", "Untitled", "Agent")
+STUDY_READY_MARKERS = ("Selection", "Filtered by selected collection")
+STUDY_TILE_MARKERS = ("LIBRARY", "Selection", "Untitled", "Agent")
+STUDY_SCRIPT_APPROVE_TITLE = "Approve a Practice script"
+STUDY_SCRIPT_LABEL = "Concept proposals for new corpus captures"
+STUDY_SCRIPT_READ_MORE = "Read it to the end to allow it"
+STUDY_SCRIPT_ALLOW = "A allows it to run on its triggers"
 LIBRARY_FILTERED = "Filtered by selected collection"
 STUDY_CORPUS_LABEL = "The solar system"
 STUDY_SUMMARIES_LABEL = "Summaries"
@@ -198,7 +205,7 @@ class StudyJourney(FrameBoundJourney):
 
     requires_menu_bar = False
     (
-        READY, LIBRARY_CHECK,
+        READY, SCRIPT_APPROVE, SCRIPT_APPROVED, LIBRARY_CHECK,
         PAD, PAD_PROMPT, PAD_TYPED, PAD_OPENED, PAD_AT_END, PAD_LINE, PAD_ENDED, PAD_SAVED,
         LAUNCHER_FEXP, FEXP_LAUNCH_SEL, FEXP_OPENED, FEXP_SOURCES, FEXP_PDF_SEL, FEXP_PREVIEW,
         LAUNCHER_STREAMS, STREAMS_LAUNCH_SEL, STREAMS_OPENED, STREAMS_SOURCES,
@@ -213,7 +220,7 @@ class StudyJourney(FrameBoundJourney):
         REFUSE_PROMPT, REFUSE_TYPED, REFUSE_DONE,
         SUMMARY_PROMPT, SUMMARY_TYPED, SUMMARY_REVIEW, SUMMARY_APPROVED,
         VERIFY_SUMMARIES_PROMPT, VERIFY_SUMMARIES_TYPED, VERIFY_SUMMARIES_DONE,
-    ) = range(55)
+    ) = range(57)
 
     _TILE_STAGES = (
         (LIBRARY_CHECK, LIBRARY_CHECK, LIBRARY_TILE),
@@ -389,7 +396,30 @@ class StudyJourney(FrameBoundJourney):
         tile = self._tile()
         if tile is not None and not self._focused(projection, tile):
             return self._wait(f"{FOCUS[tile]} focused")
-        if self.stage == self.READY:
+        if self.stage in (self.READY, self.SCRIPT_APPROVE):
+            sheet = _overlay(projection, STUDY_SCRIPT_APPROVE_TITLE)
+            if sheet is None:
+                return self._wait(f"Desk's {STUDY_SCRIPT_APPROVE_TITLE!r} screen")
+            text = _overlay_text(projection, sheet)
+            if STUDY_SCRIPT_LABEL not in text:
+                return self._wait(
+                    f"script label {STUDY_SCRIPT_LABEL!r} in approval; sees {text[-160:]!r}"
+                )
+            self.evidence["script_approval"] = text
+            if STUDY_SCRIPT_READ_MORE in text:
+                return self._step("script-approval-paged", "send_key", "pagedown",
+                                  self.SCRIPT_APPROVE, offer, generation, sender)
+            if STUDY_SCRIPT_ALLOW not in text:
+                return self._wait(f"approval ready ({STUDY_SCRIPT_ALLOW!r})")
+            return self._step("script-approved", "send_key", "a",
+                              self.SCRIPT_APPROVED, offer, generation, sender)
+        if self.stage == self.SCRIPT_APPROVED:
+            if _overlay(projection, STUDY_SCRIPT_APPROVE_TITLE) is not None:
+                return self._wait("the script approval overlay closed")
+            missing_markers = [m for m in STUDY_TILE_MARKERS
+                               if m not in projection.text]
+            if missing_markers:
+                return self._wait(f"Study's tile markers {missing_markers!r}")
             labels = _task_labels(projection)
             missing = [task for task in STUDY_TASKS
                        if not any(label.startswith(task) for label in labels)]
