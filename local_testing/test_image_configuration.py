@@ -745,7 +745,8 @@ def test_a_practices_scripts_come_from_the_tools_catalog(tmp_path):
         r"practice.script\[0\].code names no script the image tool ships: "
         r"'org.example.script' \(the scripts are org.akashic.script.delivery-draft, "
         r"org.akashic.script.devtools.capture-note, "
-        r"org.akashic.script.devtools.done, org.akashic.script.devtools.scripted\)")
+        r"org.akashic.script.devtools.done, org.akashic.script.devtools.scripted, "
+        r"org.akashic.script.study-concepts\)")
 
 
 def test_the_enrollment_boot_loads_the_realize_modules_of_the_images_packages(tmp_path):

@@ -162,6 +162,17 @@ ADJACENT_DESK_APPLETS = (
         ready=("Browse",),
         stable=("Browse",),
     ),
+    # Study's Concept Map: managed-data knowledge graph with score-guided link
+    # suggestions over LM-1 (Parts 9d & 9f).
+    DeskApplet(
+        "conceptmap",
+        "tui/applets/conceptmap/conceptmap.f",
+        ("tui/applets/conceptmap/conceptmap.uidl",),
+        "CONCEPTMAP-ENTRY",
+        component="org.akashic.conceptmap",
+        ready=("Concept Map",),
+        stable=("Concept Map",),
+    ),
 )
 
 

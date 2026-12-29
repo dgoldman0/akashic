@@ -253,6 +253,26 @@ VARIABLE _CMV-WLEN
     _CM-HDR-WEIGHTS + + C@
     0xFF AND DUP 0x80 AND IF 0xFF INVERT OR THEN ;
 
+: CMAP-WEIGHT!  ( val idx map -- status )
+    DUP CMAP-VALID? 0= IF DROP 2DROP CMAP-S-INVALID EXIT THEN
+    OVER DUP 0< SWAP 63 > OR IF DROP 2DROP CMAP-S-INVALID EXIT THEN
+    _CM-HDR-WEIGHTS + +
+    SWAP -127 MAX 127 MIN 0xFF AND SWAP C!
+    CMAP-S-OK ;
+
+: CMAP-LINK@  ( idx map -- src dst rel weight accepted? ok? )
+    DUP CMAP-VALID? 0= IF 2DROP 0 0 0 0 0 0 EXIT THEN
+    OVER DUP 0< SWAP 2 PICK _CM-HDR-COUNT-L + @ >= OR IF
+        2DROP 0 0 0 0 0 0 EXIT
+    THEN
+    _CM-LINK
+    DUP _CML-SRC + @
+    OVER _CML-DST + @
+    2 PICK _CML-REL + @
+    3 PICK _CML-WEIGHT + @
+    4 ROLL _CML-ACCEPTED + @
+    TRUE ;
+
 \ =====================================================================
 \  Link-suggestion feature callback (invoked by SSEARCH-RANK)
 \ =====================================================================

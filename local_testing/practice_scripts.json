@@ -22,5 +22,11 @@
     "versions": {
       "1": "c1ce811f103f6a56b276e282e09e5b2cbac88b21b95c4a1252690bed1cc24b05"
     }
+  },
+  "org.akashic.script.study-concepts": {
+    "module": "scripts/study-concepts.f",
+    "versions": {
+      "1": "5f504150913687ac843a0ea314de835ae4add97e16169e75354a9750d0c1b49d"
+    }
   }
 }

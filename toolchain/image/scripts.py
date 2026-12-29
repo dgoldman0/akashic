@@ -92,6 +92,11 @@ SHIPPED_SCRIPTS: dict[str, ShippedScript] = {
             "scripts/delivery-draft.f",
             "SCRIPT-DELIVERY-DRAFT-STEP",
         ),
+        ShippedScript(
+            "org.akashic.script.study-concepts",
+            "scripts/study-concepts.f",
+            "SCRIPT-STUDY-CONCEPTS-STEP",
+        ),
     )
 }
 
