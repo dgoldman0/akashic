@@ -215,7 +215,7 @@ PAD_MENU_SIGNATURE = (
     "Help",
 )
 FEXPLORER_MENU_SIGNATURE = ("File", "Edit", "View", "Tools")
-DAYBOOK_MENU_SIGNATURE = ("File", "Entry", "Go", "Automations", "Help")
+DAYBOOK_MENU_SIGNATURE = ("File", "Entry", "Go", "Automations", "Plan", "Help")
 AGENT_MENU_SIGNATURE = ("Agent", "Run", "Connection", "Access", "Review", "Help")
 PAD_FILE_ENTRY_SIGNATURE = (
     ("ITEM", "New File", "Ctrl+N"),

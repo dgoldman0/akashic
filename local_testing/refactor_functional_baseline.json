@@ -297,7 +297,7 @@
       "active_landings": ["L2", "L3", "L5", "L6", "L7", "L9", "L14"],
       "uidl_surface": {
         "path": "akashic/tui/applets/daybook/daybook.uidl",
-        "menus": ["File", "Entry", "Go", "Automations", "Help"],
+        "menus": ["File", "Entry", "Go", "Automations", "Plan", "Help"],
         "actions": ["about", "agent-run-new", "automation-archive", "automation-archived", "automation-ask", "automation-cancel", "automation-delete", "automation-pause", "automation-review", "automation-run", "automation-zone", "automations", "delete", "edit-source", "new-event", "new-note", "new-task", "next-day", "previous-day", "quit", "reload", "reminder-new", "reveal-source", "save", "today", "toggle"],
         "shortcuts": {"agent-run-new": "Ctrl+G", "automations": "F4", "delete": "Delete", "edit-source": "Ctrl+O", "new-event": "Ctrl+E", "new-note": "Ctrl+Shift+N", "new-task": "Ctrl+N", "quit": "Ctrl+Q", "reload": "Ctrl+R", "save": "Ctrl+S", "today": "Home"},
         "element_ids": ["daybook-body", "mbar", "sbar", "sbar-date", "sbar-state"]
