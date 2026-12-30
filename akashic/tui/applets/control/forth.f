@@ -515,15 +515,9 @@ VARIABLE _CON-LM-ANY
     EVAL-S-TOKENS ;
 
 : _CF-STATUS  ( -- )
-    CHIPLET-TASKS? IF S" LM-1 ready" ELSE S" MegaPad" THEN _CON-ST+
-    S"  | Forth + Uroko" _CON-ST+
-    _CON-LAST-ENG @ UENG-LM1 = IF
-        S"  | Last task on LM-1" _CON-ST+
-    ELSE
-        _CON-LAST-ENG @ UENG-MEGAPAD = IF
-            S"  | Last task on MegaPad" _CON-ST+
-        THEN
-    THEN ;
+    _CON-LAST-ENG @ UENG-LM1 = IF S" Last task on LM-1" _CON-ST+ EXIT THEN
+    _CON-LAST-ENG @ UENG-MEGAPAD = IF S" Last task on MegaPad" _CON-ST+ EXIT THEN
+    CHIPLET-TASKS? IF S" LM-1 ready" ELSE S" MegaPad" THEN _CON-ST+ ;
 
 : CONTROL-FORTH-LAST-ENGINE@  ( instance -- engine )
     _CON-ACTIVATE _CON-LAST-ENG @ ;
@@ -594,7 +588,10 @@ VARIABLE _CON-LM-ANY
     _CON-CAP-SIZE ALLOCATE 0<> ABORT" Control: capture alloc" _CON-CAP-BUF !
     _CON-SRC-SIZE ALLOCATE 0<> ABORT" Control: source alloc" _CON-SRC-BUF !
     _CON-TOK-SIZE ALLOCATE 0<> ABORT" Control: token alloc" _CON-TOK-BUF !
-    _CON-CURRENT-INSTANCE @ _CON-INIT ;
+    _CON-CURRENT-INSTANCE @ _CON-INIT
+    S" terminal-title" UTUI-BY-ID ?DUP IF
+        S" text" S" Terminal    Forth + Uroko" UTUI-SET-ATTR
+    THEN ;
 
 CREATE _CF-COMP-DESC COMP-DESC ALLOT
 

@@ -4,17 +4,26 @@
 
 ## Try Control
 
-With Control focused, type `:components` in the field beside **Run** and
-press Enter. Each result names a running component. Select one and choose
-**Operations** to see what it offers. Select an operation and choose
-**Inspect** to read its purpose and arguments. **Call** sends the request.
-When a call needs input, the field asks for it. Press Escape to go back
-to the line you were writing.
+Click an app under **Running** in the **System browser**. The row above
+the command line shows the app's name and how many operations it offers.
+Choose **Show operations** or press Enter to list them in the terminal.
+For an app with no operations, choose **Show details**.
 
-The **System browser** follows the running apps and the places Control
-can access. Double-click an app under **Running** to see its operations
-or a place under **Places** to check a path. When Pad offers its active
-file, **Get file from Pad** asks for it.
+Select an operation in the terminal. The buttons now apply to that
+result. **Inspect** shows its purpose and arguments. **Call** sends the
+request. When a call needs input, press Escape to return to the line
+you were writing.
+
+Click a place to see whether you can write to it. Choose **Check path**
+to look up a file there. You can also double-click a browser item to
+open it directly. Browsing preserves your draft and the selected
+terminal result. Press Ctrl+E to resume typing or F6 to work with
+the result again.
+
+To start with a command, type `:components` beside **Run** and press
+Enter. Select a running component and choose **Operations**. When Pad
+offers its active file, **Get file from Pad** in the browser lets you
+request it.
 A saved file gives you **Open** and **Reveal**. Workshop also offers
 **Build** and **Load** when the file and its permissions allow them.
 

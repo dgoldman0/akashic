@@ -81,6 +81,9 @@ def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
     assert "<menubar id=mbar>" in uidl
     assert "<region id=control-body" in uidl
     assert "<status id=sbar" in uidl
+    assert "<status" not in uidl.split("<status id=sbar")[0]
+    assert '<label text="System browser"' in uidl
+    assert '<label id=terminal-title text="Terminal"' in uidl
     assert "<menu label=Terminal>" in uidl and "<menu label=Console>" not in uidl
     assert "<region id=entry " in uidl and "INP-GROWS!" in src
     assert "<region id=browser " in uidl and "LST-ROW-SECTION" in src
@@ -620,7 +623,23 @@ def test_control_live_modules_binding_token_build_and_lm1_uroko_task() -> None:
         '_CI OVER LST-CONTEXT! _CON-LINK-COUNT SWAP LST-ROWS!',
         '_CON-RUNNING-START @ _CON-REMEMBER-LINK _CON-RESTORE-LINK',
         '_CON-NAV @ LST-SELECTED _CON-RUNNING-START @ <> THROW',
+        # Preview the real component and both kinds of grant. Neither
+        # reading the summary nor a stale link may disturb the terminal.
+        ': _PLACE-PREVIEW  ( place -- )',
+        '    _CON-LINK-COUNT 0 ?DO I _CON-LINK@ DUP _CON-R-ID + @ 2 PICK = IF',
+        '        NIP _CON-PREVIEW S" Check path" STR-STR= 0= THROW UNLOOP EXIT',
+        '    THEN DROP LOOP DROP -1 THROW ;',
+        'DEPTH CONSTANT _BEFORE-PREVIEW',
+        '_CON-COUNT CONSTANT _ROWS-BEFORE  _CON-SEL @ CONSTANT _SEL-BEFORE',
+        '_CON-NAV @ LST-SELECTED _CON-LINK@ _CON-PREVIEW S" Show operations" STR-STR= 0= THROW',
+        '_CON-MSG S" Control   2 operations" STR-STR= 0= THROW',
+        'P-WORK @ _PLACE-PREVIEW _CON-MSG S" Writable" STR-ENDS? 0= THROW',
+        'P-RO @ _PLACE-PREVIEW _CON-MSG S" Read-only" STR-ENDS? 0= THROW',
         '_CI _CR CREG-INST- THROW _CON-SYSTEM-CHANGED? 0= THROW',
+        '_CON-NAV @ LST-SELECTED _CON-LINK@ _CON-PREVIEW OR THROW',
+        '_CON-COUNT _ROWS-BEFORE <> THROW _CON-SEL @ _SEL-BEFORE <> THROW',
+        '_CON-ENTRY-TEXT S" :call control.resource.selected" STR-STR= 0= THROW',
+        'DEPTH _BEFORE-PREVIEW <> THROW',
         'S" :help" _CON-SET-TEXT 0 _CON-SEND',
         'S" half a line" _CON-SET-TEXT -1 _CON-RECALL-STEP',
         '_CON-ENTRY-TEXT S" :help" STR-STR= 0= THROW',

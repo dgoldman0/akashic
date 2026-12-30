@@ -17,16 +17,16 @@ REQUIRE terminal.f
 : _CON-STATUS  ( -- )
     _CON-ST-RST
     _CON-PROMPT-XT @ IF S" Enter submit   Esc back" ELSE
-        UTUI-FOCUS _CON-E-ENTRY @ = IF S" Up/Down history   Tab complete   Esc results"
+        UTUI-FOCUS _CON-E-ENTRY @ = IF S" Up/Down history   Tab complete"
         ELSE S" Enter open   Ctrl+E type   F5 refresh" THEN
     THEN _CON-ST+
-    _CON-WATCHES @ IF S"    Watching " _CON-ST+ _CON-WATCHES @ NUM>STR _CON-ST+ THEN
     _CON-NOMEM @ IF _CON-ST-RST S" History incomplete. Out of memory." _CON-ST+ THEN
     _CON-E-STATE @ ?DUP IF S" text" _CON-ST-BUF _CON-ST-U @ UTUI-SET-ATTR THEN
-    _CON-STATUS-XT @ ?DUP IF
-        _CON-ST-RST EXECUTE S" engines" UTUI-BY-ID ?DUP IF
-            S" text" _CON-ST-BUF _CON-ST-U @ UTUI-SET-ATTR
-        THEN
+    _CON-ST-RST S" Control" _CON-ST+
+    _CON-STATUS-XT @ ?DUP IF S"   " _CON-ST+ EXECUTE THEN
+    _CON-WATCHES @ IF S"   Watching " _CON-ST+ _CON-WATCHES @ NUM>STR _CON-ST+ THEN
+    S" sbar-title" UTUI-BY-ID ?DUP IF
+        S" text" _CON-ST-BUF _CON-ST-U @ UTUI-SET-ATTR
     THEN ;
 
 \ A key or a reply may reach paint before the next timer tick. Request
@@ -42,7 +42,7 @@ REQUIRE terminal.f
     THEN ;
 
 : _CON-HELLO  ( -- )
-    S" Getting started" S" Double-click an app to see its operations or a place to find a file. Ctrl+G and Enter work too."
+    S" Getting started" S" Select an app or place to see what you can do. Click the button below or press Enter to open it."
     _CON-GUIDE 0 0 _CON-ADD
     _CON-GUIDE-XT @ ?DUP IF FALSE SWAP EXECUTE THEN ;
 
@@ -227,7 +227,7 @@ REQUIRE terminal.f
     ELSE 2DROP THEN _CON-ENTRY-DONE ;
 
 : _CON-DO-PAD  ( elem -- ) DROP S" :call pad.document.active" _CON-MENU ;
-: _CON-DO-REFRESH  ( elem -- ) DROP _CON-INVALIDATE _CON-FOCUS-ENTRY ;
+: _CON-DO-REFRESH  ( elem -- ) DROP _CON-INVALIDATE ;
 : _CON-DO-RESULTS  ( elem -- ) DROP _CON-E-BODY @ ?DUP IF UTUI-FOCUS! THEN ;
 : _CON-DO-BROWSE  ( elem -- ) DROP _CON-E-NAV @ ?DUP IF UTUI-FOCUS! THEN ;
 : _CON-DO-BACK  ( elem -- ) DROP _CON-ENTRY-DONE ;
@@ -257,19 +257,20 @@ REQUIRE terminal.f
         ENDOF
         _CON-PLACE OF
             _CON-GRANT ?DUP IF
-                _CON-PLACE-ROW _CON-SEL @ _CON-USE
+                DUP PLACE-STATUS SWAP _CON-PLACE-ROW
+                IF 0 _CON-DO-RESULTS ELSE _CON-SEL @ _CON-USE THEN
             ELSE _CON-STALE THEN
         ENDOF
         _CON-LINK-RESULT OF
-            _CON-ID _CON-BASE @ = OVER _CON-AT 0<> AND IF
+            _CON-LINK-INDEX DUP 0< IF DROP _CON-STALE ELSE
                 _CON-SEL ! 0 _CON-DO-RESULTS
-            ELSE DROP _CON-STALE THEN
+            THEN
         ENDOF
         NIP
     ENDCASE _CON-SYNC ;
 
-\ The four slots in the UIDL toolbar expose the actions of the selected
-\ result. The menu, the toolbar and the keyboard call the same words.
+\ The toolbar follows the focused list. A browser action uses the same
+\ selection and open callback as Enter and a double-click.
 : _CON-BUTTON  ( i -- elem ) CELLS _CON-BUTTONS + @ ;
 : _CON-ACTION  ( i -- a ) CELLS _CON-ACTIONS + ;
 : _CON-BAR-ADD  ( a u xt -- )
@@ -281,6 +282,31 @@ REQUIRE terminal.f
     _CON-BAR-COUNT @ 0 ?DO
         DUP I _CON-BUTTON = IF I _CON-ACTION @ UNLOOP _CON-FOCUS-ENTRY EXECUTE EXIT THEN
     LOOP DROP ;
+
+: _CON-DO-LINK  ( elem -- )
+    DROP _CON-NAV @ LST-SELECTED DUP _CON-LINK-COUNT U< IF
+        _CON-NAV @ _CON-NAV-OPEN
+    ELSE DROP THEN ;
+
+: _CON-PREVIEW  ( link -- action-a action-u )
+    _CON-MSG-RST DUP _CON-TEXT _CON-MSG+
+    DUP _CON-R-KIND + @ _CON-SHORTCUT = IF
+        _CON-R-ID + @
+        DUP ['] _CON-DO-PAD = IF DROP S" Request file" EXIT THEN
+        ['] _CON-DO-HELP = IF S" Show commands" ELSE S" List all" THEN EXIT
+    THEN
+    S"    " _CON-MSG+
+    DUP _CON-R-KIND + @ CASE
+        _CON-COMPONENT OF _CON-APP-PREVIEW EXIT ENDOF
+        _CON-PLACE OF _CON-PLACE-PREVIEW EXIT ENDOF
+        _CON-LINK-RESULT OF _CON-RESULT-PREVIEW EXIT ENDOF
+    ENDCASE DROP 0 0 ;
+
+: _CON-BROWSER-BAR  ( i -- )
+    _CON-LINK@ _CON-PREVIEW
+    S" selection" UTUI-BY-ID S" text" _CON-MSG UTUI-SET-ATTR
+    DUP IF ['] _CON-DO-LINK ELSE 2DROP S" Refresh" ['] _CON-DO-REFRESH THEN
+    _CON-BAR-ADD ;
 
 : _CON-FILE-BAR  ( row -- )
     _CON-FILE-OPS-XT @ ?DUP IF EXECUTE ELSE DROP FALSE FALSE THEN
@@ -296,6 +322,7 @@ REQUIRE terminal.f
 
 : _CON-MAKE-BAR  ( -- )
     _CON-PROMPT-XT @ IF S" Cancel input" ['] _CON-DO-BACK _CON-BAR-ADD EXIT THEN
+    _CON-FOCUS-LINK @ DUP 0< IF DROP ELSE _CON-BROWSER-BAR EXIT THEN
     _CON-SELECTED _CON-AT ?DUP IF
         DUP _CON-R-KIND + @ CASE
             _CON-FILE OF _CON-FILE-BAR EXIT ENDOF
@@ -327,14 +354,22 @@ REQUIRE terminal.f
     _CON-TASKS-XT @ IF S" List tasks" ['] _CON-DO-TASKS _CON-BAR-ADD THEN
     _CON-SUBMIT-XT @ IF S" Load module" ['] _CON-DO-LOAD _CON-BAR-ADD THEN ;
 
-: _CON-BAR  ( -- )
+: _CON-BAR  ( link-index|-1 -- )
+    DUP 0< _CON-FOCUS-LINK @ 0< <> SWAP _CON-FOCUS-LINK !
     _CON-BAR-COUNT @ >R 0 _CON-BAR-COUNT ! _CON-MAKE-BAR
-    R> _CON-BAR-COUNT @ <> IF
+    R> _CON-BAR-COUNT @ <> OR IF
+        S" selection" UTUI-BY-ID S" when"
+        _CON-FOCUS-LINK @ 0< IF S" =false" ELSE S" =true" THEN UTUI-SET-ATTR
         4 0 DO
             I _CON-BUTTON S" when" I _CON-BAR-COUNT @ < IF S" =true" ELSE S" =false" THEN
             UTUI-SET-ATTR
         LOOP UTUI-RELAYOUT
     THEN ;
+
+: _CON-ACTIVE-LINK  ( -- i|-1 )
+    UTUI-FOCUS _CON-E-NAV @ = _CON-PROMPT-XT @ 0= AND IF
+        _CON-NAV @ LST-SELECTED DUP _CON-LINK-COUNT U< IF EXIT THEN DROP
+    THEN -1 ;
 
 : _CON-LST-OPEN  ( i widget -- ) LST-CONTEXT@ _CON-ACTIVATE _CON-USE ;
 
@@ -408,9 +443,10 @@ REQUIRE terminal.f
     THEN
     _CON-LIST @ 0= IF EXIT THEN
     _CON-REFRESH @ IF _CON-BROWSE THEN
-    _CON-SELECTED _CON-FOCUS-ROW @ <> _CON-REFRESH @ OR IF
+    _CON-ACTIVE-LINK DUP _CON-FOCUS-LINK @ <>
+    _CON-SELECTED _CON-FOCUS-ROW @ <> OR _CON-REFRESH @ OR IF
         _CON-SELECTED _CON-FOCUS-ROW ! _CON-BAR
-    THEN
+    ELSE DROP THEN
     UTUI-FOCUS _CON-FOCUS-WDG @ <> _CON-REFRESH @ OR IF
         UTUI-FOCUS _CON-FOCUS-WDG ! _CON-STATUS
     THEN FALSE _CON-REFRESH ! ;

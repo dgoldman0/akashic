@@ -108,6 +108,28 @@ REQUIRE ../../../text/text-style.f
     LST-CONTEXT@ _CON-ACTIVATE _CON-LINK@ _CON-R-KIND + @
     _CON-SECTION = IF LST-ROW-SECTION ELSE 0 THEN ;
 
+: _CON-LINK-INDEX  ( link -- i|-1 )
+    _CON-ID _CON-BASE @ = OVER _CON-AT 0<> AND IF EXIT THEN DROP -1 ;
+
+\ Describe the browser item without allocating a result, changing the
+\ terminal selection, or sending a request. Opening resolves it again.
+: _CON-APP-PREVIEW  ( link -- action-a action-u )
+    _CON-INSTANCE ?DUP 0= IF S" Unavailable" _CON-MSG+ 0 0 EXIT THEN
+    CINST-DESC COMP.CAPS-N @ DUP NUM>STR _CON-MSG+
+    DUP 1 = IF S"  operation" ELSE S"  operations" THEN _CON-MSG+
+    IF S" Show operations" ELSE S" Show details" THEN ;
+
+: _CON-PLACE-PREVIEW  ( link -- action-a action-u )
+    _CON-GRANT ?DUP 0= IF S" Unavailable" _CON-MSG+ 0 0 EXIT THEN
+    DUP PLACE-STATUS IF PLACE-WHY _CON-MSG+ S" Show details" EXIT THEN
+    PLACE-WRITABLE? IF S" Writable" ELSE S" Read-only" THEN _CON-MSG+
+    S" Check path" ;
+
+: _CON-RESULT-PREVIEW  ( link -- action-a action-u )
+    _CON-LINK-INDEX _CON-AT ?DUP 0= IF S" Unavailable" _CON-MSG+ 0 0 EXIT THEN
+    DUP _CON-TAG _CON-MSG+ S"  " _CON-MSG+ DUP _CON-REF _CON-MSG+
+    _CON-R-KIND + @ _CON-TASK = IF S" Show task" ELSE S" Show file" THEN ;
+
 \ Text is read afresh for the selected file or live request. Raw command
 \ output is never interpreted as a status or a task result.
 : _CON-CARD-KEY  ( i list -- key )
