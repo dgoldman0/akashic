@@ -63,6 +63,7 @@ from rich_terminal_desktop_acceptance import (
     _ordinary_menu_in_tile,
     _prompt_claim,
     _require_ordinary_menu_state,
+    _status_field_claims_in,
     _taskbar_has_focus,
 )
 
@@ -325,8 +326,12 @@ class WorkshopJourney(FrameBoundJourney):
             if not (button.label == action and left < button.left < button.right <= right
                     and top <= button.top < button.bottom <= bottom):
                 continue
-            line = projection.cell_line(button.top)[left:button.left]
-            if name in line and detail in line:
+            band = (left, button.top, button.left, button.bottom)
+            if any(
+                field.right == button.left and field.top == button.top
+                and name in field.value and detail in field.value
+                for field in _status_field_claims_in(projection, band)
+            ):
                 return WorkshopJourney._action(projection, (left, button.top, right, button.bottom), action)
         return None
 

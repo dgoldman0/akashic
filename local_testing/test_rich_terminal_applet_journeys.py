@@ -3503,6 +3503,27 @@ def test_workshop_requires_live_toolbar_buttons_in_the_right_tile() -> None:
         replace(frame, inactive_controls=frozenset({run.identity})), bounds, "Run") is None
 
 
+def test_workshop_preview_requires_the_status_field_next_to_its_button() -> None:
+    from rich_terminal_workshop_journey import WorkshopJourney
+
+    button = acceptance_runner._SemanticButtonClaim(
+        ControlIdentity(1, 1, 8), 131, 1, 160, 2, "Show operations",
+        ControlState.VISIBLE | ControlState.ENABLED, ButtonContent(ButtonFlag(0)),
+    )
+    field = acceptance_runner._SemanticStatusFieldClaim(
+        1, 1, 9, 103, 1, 131, 2, 0, "", "Pad   5 operations", StatusSeverity.NEUTRAL, True,
+    )
+    frame = acceptance_runner.RichScreenProjection(
+        160, 48, ("", " " * 103 + field.value), 1, semantic_button_claims=(button,),
+    )
+    args = ((80, 0, 160, 23), "Pad", "5 operations", "Show operations")
+    assert WorkshopJourney._preview(frame, *args) is None
+    for wrong in (replace(field, value="Pad"), replace(field, top=2, bottom=3),
+                  replace(field, right=115)):
+        assert WorkshopJourney._preview(replace(frame, semantic_status_field_claims=(wrong,)), *args) is None
+    assert WorkshopJourney._preview(replace(frame, semantic_status_field_claims=(field,)), *args) == "1,1,8"
+
+
 def test_workshop_checks_its_own_window_and_menu_tile() -> None:
     import rich_terminal_workshop_journey as workshop
 
