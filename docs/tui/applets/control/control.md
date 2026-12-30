@@ -11,8 +11,8 @@ For an app with no operations, choose **Show details**.
 
 Select an operation in the terminal. The buttons now apply to that
 result. **Inspect** shows its purpose and arguments. **Call** sends the
-request. When a call needs input, press Escape to return to the line
-you were writing.
+request. If Control asks for an argument, type it and press Enter.
+Press Escape to cancel the prompt and restore your draft.
 
 Click a place to see whether you can write to it. Choose **Check path**
 to look up a file there. You can also double-click a browser item to
@@ -23,9 +23,9 @@ the result again.
 To start with a command, type `:components` beside **Run** and press
 Enter. Select a running component and choose **Operations**. When Pad
 offers its active file, **Get file from Pad** in the browser lets you
-request it.
-A saved file gives you **Open** and **Reveal**. Workshop also offers
-**Build** and **Load** when the file and its permissions allow them.
+request it. A saved file gives you **Open** and **Reveal**. Workshop
+also offers **Build** and **Load** when the file and its permissions
+allow them.
 
 | Focus | Keys |
 | --- | --- |
