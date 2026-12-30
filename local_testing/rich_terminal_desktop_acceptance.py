@@ -2230,7 +2230,7 @@ class _SemanticFieldClaim:
 
 @dataclass(frozen=True)
 class _SemanticButtonClaim:
-    """A committed BUTTON inside its dialog."""
+    """A committed BUTTON in a pane or inside its dialog."""
 
     identity: ControlIdentity
     left: int
@@ -2334,6 +2334,7 @@ class RichScreenProjection:
     semantic_image_claims: tuple[_SemanticImageClaim, ...] = ()
     semantic_document_claims: tuple[_SemanticDocumentClaim, ...] = ()
     semantic_dialog_claims: tuple[_SemanticDialogClaim, ...] = ()
+    semantic_button_claims: tuple[_SemanticButtonClaim, ...] = ()
     # Every control a visible MODAL region above it makes inactive: it takes
     # no input while the prompt or dialog is open, and may show dimmed.
     inactive_controls: frozenset[ControlIdentity] = frozenset()
@@ -2343,7 +2344,7 @@ class RichScreenProjection:
     # source strings is evidence of what shows.
     covered_root_claims: tuple[
         _SemanticCollectionClaim | _SemanticItemViewClaim | _SemanticDocumentClaim
-        | _SemanticTabSetClaim | _SemanticFieldClaim, ...
+        | _SemanticTabSetClaim | _SemanticFieldClaim | _SemanticButtonClaim, ...
     ] = ()
     # The root identity of each menu bar in menu_signatures, in its order.
     menu_bar_identities: tuple[ControlIdentity, ...] = ()
@@ -3220,6 +3221,7 @@ def _control_root_claims(projection: RichScreenProjection):
         projection.semantic_document_claims,
         projection.semantic_tabset_claims,
         projection.semantic_field_claims,
+        projection.semantic_button_claims,
         projection.covered_root_claims,
     ):
         yield from claims
@@ -5412,6 +5414,7 @@ def reconstruct_retained_screen(
     instrument_claims: list[_InstrumentClaim] = []
     semantic_status_field_claims: list[_SemanticStatusFieldClaim] = []
     semantic_field_claims: list[_SemanticFieldClaim] = []
+    semantic_button_claims: list[_SemanticButtonClaim] = []
     semantic_image_claims: list[_SemanticImageClaim] = []
     covered_root_claims: list = []
     # Each dialog's claim and its buttons, by region, as the draws give them:
@@ -5668,21 +5671,29 @@ def reconstruct_retained_screen(
 
         if isinstance(draw, ButtonDraw):
             held = dialogs.get(region.region_id)
-            if (not held or visible != logical
-                    or _rectangle_cells(visible)
-                    - _rectangle_cells(_LogicalRectangle(
-                        held[-1][0].left, held[-1][0].top,
-                        held[-1][0].right, held[-1][0].bottom))):
+            if visible != logical:
                 raise PhysicalDesktopAcceptanceError(
-                    f"retained button {draw.control_id} lies in no dialog before it"
+                    f"retained button {draw.control_id} is clipped"
                 )
-            held[-1][1].append(_SemanticButtonClaim(
+            button = _SemanticButtonClaim(
                 identity=ControlIdentity(region.owner_id, region.owner_generation,
                                          draw.control_id),
                 left=left, top=top, right=right, bottom=bottom,
                 label=draw.label, state=draw.state, content=draw.content,
                 shortcut=draw.shortcut,
-            ))
+            )
+            if held:
+                if _rectangle_cells(visible) - dialog_extents[region.region_id]:
+                    raise PhysicalDesktopAcceptanceError(
+                        f"retained button {draw.control_id} lies outside its dialog"
+                    )
+                held[-1][1].append(button)
+            else:
+                # A standalone button owns its rectangle, including the
+                # space around the label. It requires no backing glyphs.
+                claim_semantic_rectangle(left, top, right, bottom)
+                opaque_semantic_cells.update(_rectangle_cells(visible))
+                record_root(semantic_button_claims, visible, button)
             continue
 
         if isinstance(draw, ImageDraw):
@@ -6005,6 +6016,7 @@ def reconstruct_retained_screen(
         semantic_tabset_claims=tuple(semantic_tabset_claims),
         semantic_item_view_claims=tuple(semantic_item_view_claims),
         semantic_document_claims=tuple(semantic_document_claims),
+        semantic_button_claims=tuple(semantic_button_claims),
         semantic_dialog_claims=tuple(
             replace(claim, buttons=tuple(buttons))
             for held in dialogs.values() for claim, buttons in held

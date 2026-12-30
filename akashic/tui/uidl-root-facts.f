@@ -344,7 +344,8 @@ VARIABLE _URF-S-BARS
 \   A dialog widget reads the widget the document shows, which the
 \   record's key names by instance, and the screen.  A dialog element
 \   reads itself, its contents and ancestors, the count of dialog-element
-\   changes, which every document shares, and the screen.
+\   changes, which every document shares, and the screen. A standalone
+\   action depends on its own attributes, its ancestors and keyboard focus.
 : URF-DIALOG  ( descriptor record -- )
     URF-F-DIALOG SWAP _URF-BEGIN >R
     R@ UDLSN-DESCRIPTOR-SOURCE@ 0 0 R@ UDLSN-DESCRIPTOR-KEY@ _URF-IDENTITY!
@@ -360,6 +361,10 @@ VARIABLE _URF-S-BARS
         WDG-REVISION _URF-R @ URF.WIDGET-REV ! EXIT
     THEN
     _URF-R @ URF.KEY @ 1- _URF-ELEM ?DUP 0= IF _URF-UNKNOWN EXIT THEN
+    _URF-R @ URF.SOURCE @ UDLSN-SOURCE-ACTION = IF
+        DUP UTUI-FOCUS = IF 1 _URF-R @ URF.MODEL-REV ! THEN
+        0 SWAP _URF-UP _URF-R @ URF.STAMP ! EXIT
+    THEN
     0 OVER _URF-UP SWAP _URF-DOWN _URF-R @ URF.STAMP !
     UTUI-DIALOG-REVISION _URF-R @ URF.MODEL-REV ! ;
 

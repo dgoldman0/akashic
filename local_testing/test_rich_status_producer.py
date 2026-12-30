@@ -104,18 +104,18 @@ class StatusHarness(GrowthHarness):
 
     def setup(self, *, label=b"Mode", value=b"Ready", width=20, label_cols=6,
               row=3, col=2, clip=None, flags=3, status_native=512, pictures=0,
-              documents=1):
+              documents=1, menu_records=1):
         self.producer = self.allocate(bytes(self.constant("RTHP-SIZE")))
-        caps = (documents, 1, 64, 256, 256, status_native, 0, 0, pictures, 32, 8)
+        caps = (documents, menu_records, 64, 256, 256, status_native, 0, 0, pictures, 32, 8)
         size, = self.results("RTHP-STORAGE-BYTES", *caps)
         assert size > 0
         self.arena_size = size
         self.arena = self.allocate(b"LEFTGUAR" + bytes(size) + b"RIGHTGUA") + 8
         for name, value_ in (("ARENA-A", self.arena), ("ARENA-U", size),
-                             ("MAX-DOCUMENTS", documents), ("MAX-RECORDS", 1),
+                             ("MAX-DOCUMENTS", documents), ("MAX-RECORDS", menu_records),
                              ("MAX-TEXT", 64), ("MAX-COLLECTION-NATIVE", 256),
                              ("MAX-COLLECTION-DESCRIPTORS", 8), ("MAX-COLLECTIONS", 4),
-                             ("MAX-CONTROLS", 5), ("MAX-DGRAPH-NATIVE", 256),
+                             ("MAX-CONTROLS", menu_records + 4), ("MAX-DGRAPH-NATIVE", 256),
                              ("MAX-DGRAPH-DESCRIPTORS", 1), ("MAX-INSTRUMENT-REGIONS", 1),
                              ("MAX-INSTRUMENTS", 2), ("MAX-STATUS-NATIVE", status_native),
                              ("MAX-STATICS", status_native // 72 + pictures + 1),
@@ -382,6 +382,32 @@ def test_status_overlapping_an_existing_claim_refuses_rich_and_preserves_prefix(
     assert h.get("STATIC-COUNT") == 0
     assert h.get("CLAIMS-USED") == len(prefix)
     assert h.runtime.memory.read_bytes(h.get("CLAIMS-A"), len(prefix)) == prefix
+    h.guards()
+
+
+@pytest.mark.parametrize("kind,opened,token,allowed", [
+    (2, True, 11, True), (3, True, 11, True), (4, True, 11, True),
+    (1, False, 11, False), (2, False, 11, False), (3, False, 11, False),
+    (3, True, 12, False),
+])
+def test_only_a_popup_in_the_same_document_can_cover_status(h, kind, opened, token, allowed):
+    h.setup(menu_records=3)
+    record = h.constant("UMSN-RECORD-SIZE")
+    h.field(h.dir, "_RUHA-D.RECORD-U", 3 * record)
+    # Bar 3, title 6 and a menu row 10. Parent references are one-based.
+    for i, (key, parent, role, state) in enumerate((
+            (3, 0, 1, 35), (6, 4, 2, 43 if opened else 35), (10, 7, max(kind, 3), 35))):
+        data = struct.pack("<5Q", key, 0, parent, role, state)
+        h.runtime.memory.write_bytes(h.get("SOURCE-RECS-A") + i * record + 40, data)
+    key = {1: 3, 2: 6}.get(kind, 10)
+    prefix = struct.pack("<10Q", token, 9, 1, key, 0, 200, 3, 2, 4, 22)
+    h.runtime.memory.write_bytes(h.get("CLAIMS-A"), prefix)
+    h.field(h.producer, "_RTHP.CLAIMS-USED", len(prefix))
+    h.field(h.producer, "_RTHP.MENU-CLAIMS", 1)
+    assert h.results("_RTHP-W-BUILD-OPTIONAL-STATICS") == (
+        0 if allowed else h.constant("RTE-S-UNAVAILABLE"),)
+    assert h.get("STATIC-COUNT") == int(allowed)
+    assert h.get("CLAIMS-USED") == len(prefix) * (1 + allowed)
     h.guards()
 
 

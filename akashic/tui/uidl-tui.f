@@ -884,7 +884,19 @@ VARIABLE _UTUI-ACT-QU
     _UTUI-ACT-FIND-BODY
     _UTUI-ACT-QUERY-CLEAR ;
 
+: _UTUI-TRUE-ATTR?  ( elem name-a name-u -- flag )
+    UIDL-ATTR IF S" true" STR-STR= ELSE 2DROP 0 THEN ;
+
+: UTUI-ACTION-ENABLED?  ( elem -- flag )
+    S" disabled" _UTUI-TRUE-ATTR? 0= ;
+
+: UTUI-ACTION-DEFAULT?  ( elem -- flag )
+    S" default" _UTUI-TRUE-ATTR? ;
+
 : _UTUI-FIRE-DO  ( elem -- )
+    DUP UIDL-TYPE UIDL-T-ACTION = IF
+        DUP UTUI-ACTION-ENABLED? 0= IF DROP EXIT THEN
+    THEN
     DUP S" do" UIDL-ATTR IF           ( elem da dl )
         _UTUI-ACT-FIND                 ( elem xt|0 )
         ?DUP IF EXECUTE EXIT THEN
@@ -1129,12 +1141,26 @@ VARIABLE _URL-GUTTER
         _UTUI-LABEL-TEXT
     THEN ;
 
-\ --- Action button ---
+\ The cell renderer supplies the button edges. Preserve the label first
+\ when the slot is tight, and clip a long label to its own button.
+: _UTUI-ACTION-TEXT  ( a u -- )
+    2DUP CW-SWIDTH _UR-W @ SWAP -
+    DUP 2 < IF
+        DROP _UR-ROW @ _UR-COL @ _UR-W @ DRW-TEXT-CENTER EXIT
+    THEN
+    DUP 1 AND >R 2 / 2 - 0 MAX >R
+    _UR-ROW @ _UR-COL @ _UR-W @ DRW-TEXT-CENTER
+    [CHAR] [ _UR-ROW @ _UR-COL @ R@ + DRW-CHAR
+    [CHAR] ] _UR-ROW @ _UR-COL @ _UR-W @ + 1- R> - R> - DRW-CHAR ;
+
 : _UTUI-RENDER-ACTION  ( elem -- )
     _UTUI-STASH-SC 0= IF DROP EXIT THEN
+    DUP UTUI-ACTION-ENABLED? IF
+        DUP _UTUI-FOCUS-P @ = IF _DRW-ATTRS @ CELL-A-REVERSE OR DRW-ATTR! THEN
+    ELSE _DRW-ATTRS @ CELL-A-DIM OR DRW-ATTR! THEN
     _UTUI-FILL-BG
-    _UTUI-DISPLAY-TEXT                 ( a l )
-    _UR-ROW @ _UR-COL @ _UR-W @ DRW-TEXT-CENTER ;
+    _UTUI-DISPLAY-TEXT
+    ['] _UTUI-ACTION-TEXT _UR-ROW @ _UR-COL @ 1 _UR-W @ DRW-WITH-CLIP ;
 
 \ --- Input: delegate to materialized INP widget ---
 : _UTUI-RENDER-INPUT  ( elem -- )
@@ -1934,7 +1960,7 @@ VARIABLE _UL-LEAF-ROWS   \ pre-counted leaf row total
 \ Fixed-height (leaf) → -1;  expandable → 0.
 \ status/toolbar:  always 1-row (leaf-like).
 \ textarea/canvas: always expandable (need vertical space).
-\ action:          invisible → treated as leaf (1-row).
+\ action:          one row for a button, none for a shortcut alone.
 \ Everything else: containers expand, leaves get 1 row.
 : _UL-IS-LEAF?  ( elem -- flag )
     DUP UIDL-TYPE DUP UIDL-T-STATUS = SWAP UIDL-T-TOOLBAR = OR
@@ -1949,11 +1975,13 @@ VARIABLE _UL-LEAF-ROWS   \ pre-counted leaf row total
         OVER EL-COLLECTION = OR IF DROP 0 ELSE DROP -1 THEN
     ELSE -1 THEN ;
 
-\ Helper: action elements are invisible layout-wise (key bindings).
+\ An action with no label binds a key without taking a slot.
 \   Also skips positioned elements (absolute/fixed) pulled out of flow
 \   and display:none elements (HIDE flag set by pre-layout style pass).
 : _UL-SKIP-LAYOUT?  ( elem -- flag )
-    DUP UIDL-TYPE UIDL-T-ACTION = IF DROP -1 EXIT THEN
+    DUP UIDL-TYPE UIDL-T-ACTION = IF
+        DUP UIDL-TEXT@ NIP 0= IF DROP -1 EXIT THEN
+    THEN
     DUP _UTUI-SIDECAR _UTUI-SC-FLAGS@ _UTUI-SCF-HIDE AND IF DROP -1 EXIT THEN
     _UTUI-SIDECAR _UTUI-SC-POS@ 0<> ;
 
@@ -2008,7 +2036,7 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
     _UL-APPLY-PAD                      \ adjust content area for padding
     _UL-ROW @ _UL-POS !
 
-    \ Pass 1: count rows consumed by leaf children (skip actions)
+    \ Pass 1: count rows consumed by leaf children.
     0 _UL-ELEM @ UIDL-FIRST-CHILD
     BEGIN DUP 0<> WHILE
         DUP UIDL-EVAL-WHEN IF
@@ -2020,13 +2048,13 @@ VARIABLE _ULM-T  VARIABLE _ULM-R  VARIABLE _ULM-B  VARIABLE _ULM-L
     REPEAT DROP
     _UL-LEAF-ROWS !
 
-    \ Pass 2: assign positions (actions get 0-height)
+    \ Pass 2: assign positions.
     _UL-ELEM @ UIDL-FIRST-CHILD
     BEGIN DUP 0<> WHILE
         DUP _UTUI-SIDECAR             ( child csc )
         OVER UIDL-EVAL-WHEN IF
             OVER _UL-SKIP-LAYOUT? IF
-                \ Action/positioned: give it sidecar flags but 0 height
+                \ A shortcut or positioned child takes no height here.
                 _UTUI-SCF-HAS OVER _UTUI-SC-LAYOUT-FLAGS!
                 _UL-POS @ OVER _UTUI-SC-ROW!
                 _UL-COL @ OVER _UTUI-SC-COL!
@@ -2647,6 +2675,9 @@ UTUI-INSTALL-XTS
 \ tab strip, which switches what the editor beside it shows and leaves the
 \ keys with the editor.
 : _UTUI-FOCUSABLE?  ( elem -- flag )
+    DUP UIDL-TYPE UIDL-T-ACTION = IF
+        DUP UTUI-ACTION-ENABLED? 0= IF DROP 0 EXIT THEN
+    THEN
     DUP S" focusable" UIDL-ATTR IF
         S" false" STR-STR= IF DROP 0 EXIT THEN
     ELSE 2DROP THEN

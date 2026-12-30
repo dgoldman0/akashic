@@ -36,8 +36,8 @@
 <region id=browser style=color:#eeeeee;background-color:#151d28/>
 </scroll>
 <toolbar>
-<action do=browse text="[ Browse ]" style=color:white;background-color:#29456c/>
-<action do=refresh text="[ Refresh ]" style=color:white;background-color:#34415b/>
+<action do=browse text="Browse" style=color:white;background-color:#29456c/>
+<action do=refresh text="Refresh" style=color:white;background-color:#34415b/>
 </toolbar>
 </region>
 <region id=terminal arrange=stack>
@@ -59,7 +59,7 @@
 <label id=prompt text="Command >" style=color:white;background-color:#00695c;text-align:center/>
 <split ratio=75>
 <region id=entry style=color:white;background-color:#173548/>
-<action id=submit do=submit text="[ Run ]" style=color:white;background-color:#00695c/>
+<action id=submit do=submit text="Run" default=true style=color:white;background-color:#00695c/>
 </split>
 </split>
 </toolbar>

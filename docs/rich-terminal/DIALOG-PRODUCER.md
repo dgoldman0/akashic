@@ -1,6 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 Daniel Goldman -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Dialog publication from the ordinary dialog widget
+# Buttons and dialogs in the rich terminal
+
+An ordinary labeled `<action>` becomes an independent `RTE-CONTROL-BUTTON`.
+Its rectangle, label and state come from the same document as the cell
+paint. The viewer supplies the button surface, focus ring and pointer
+feedback. The cell renderer supplies its own brackets.
 
 The hybrid producer lowers each document's frozen dialog, which
 [UDLSN](../tui/uidl-dialog-snapshot.md) captures from the ordinary
@@ -19,18 +24,19 @@ after `max-field-native` and before `max-pictures`; `RTHP-FIRST-CAPACITIES`
 starts it at zero. The bound is zero or an aligned unsigned 32-bit byte
 count, and zero selects no dialog bank.
 
-For dialog native capacity `N`, the arena holds `floor(N / 160)` 80-byte
-UDLSN descriptors, since every model has its 160-byte header, and an `N`-byte
-native bank. A dialog's controls are its DIALOG and its buttons, and every
-button takes a 64-byte record, so the lane holds at most `floor(N / 64)`
-controls; they join the control, correlation, target and projection
-workspaces as fields do. The shared control text bank grows by `N`, which
+For native capacity `N`, the arena holds `floor(N / 80)` descriptors of
+80 bytes each and an `N`-byte native bank. An independent button needs
+a 72-byte header and at least eight bytes for its padded label. Each
+dialog has a 160-byte header. The control, correlation, target and
+projection workspaces reserve `floor(N / 72)` control slots.
+The shared control text bank grows by `N`, which
 covers a title and DLG1, whose 56-byte header is smaller than the model's,
 and each label with its 8-byte BTN1. With a memory source the arena grows to
 the dialogs a draw shows, half again, as other content does.
 
-The producer record is 5032 bytes. The packed target header is 368 bytes;
-the dialog lane's controls, dialogs and UTF8 bytes sit at 344, 352 and 360.
+The producer record is 5288 bytes. The 456-byte packed target header
+records the counts of controls, roots and UTF-8 bytes at offsets 344,
+352 and 360. A standalone button counts as one root and one control.
 
 ## Lowering
 
@@ -39,10 +45,15 @@ Without the negotiated `DIALOGS` feature, or without room, the copy leaves the
 lane empty and the directory names no dialog, so every dialog stays CELL.
 Extents that do not fit their banks are invalid even without the feature.
 
-The dialog controls follow the fields: menus, collections, fields, then each
-document's DIALOG and its buttons in directory order. A document's slice must
-be exactly one frozen dialog: one descriptor naming one valid model of the
-descriptor's key and size, or it is invalid. The DIALOG lies where the
+The producer visits documents in directory order after the fields.
+Each slice contains the standalone buttons in element order followed by
+at most one dialog. A standalone button claims its own rectangle at its
+resolved depth, including depth zero. Its correlation uses the document
+token, `UDLSN-SOURCE-ACTION`, index zero and the element index plus one
+as both SUBKEY and SCOPE. A dialog choice has a positive index, so
+updating one root leaves the next root independent.
+
+The DIALOG lies where the
 dialog does, its title the label (none when the dialog has no title), its
 content DLG1 and its UTF8 the message. Each shown button follows at the
 dialog's origin plus its slot, its label the label and BTN1 the content, its
@@ -54,7 +65,7 @@ dialog at 254; a dialog element's contents lie at their resolved paint
 depth, 255 unless its style says otherwise, with the DIALOG one below and
 its buttons, if any, at the contents' depth.
 
-Each correlation names the dialog: the document's token, the descriptor's
+Each dialog correlation names the document's token, the descriptor's
 source, `UDLSN-SOURCE-OVERLAY` for a dialog widget and
 `UDLSN-SOURCE-ELEMENT` for a dialog element, which no field source shares,
 the dialog's key in SUBKEY and SCOPE, and index 0 for the DIALOG and
@@ -89,8 +100,9 @@ goes out as CELL (OVERLAY-LAYERS.md).
 
 ## Input, packing and DELTA
 
-A shown, enabled BUTTON is a press target at its first cell, which the
-dialog's own button covers, so ACTIVATE becomes an ordinary click there. A
+A visible, enabled BUTTON receives ACTIVATE through its first cell. The
+ordinary pointer handler dispatches the action or the dialog choice.
+A disabled button has no activation target. A
 shown DIALOG that is not a notice takes only the wheel: its SCROLL becomes an
 ordinary wheel step at the dialog's first cell, which the dialog takes as it
 takes every pointer event of its application, and scrolls its message, as

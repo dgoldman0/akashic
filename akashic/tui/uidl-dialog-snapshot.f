@@ -1,14 +1,14 @@
 \ SPDX-FileCopyrightText: 2026 Daniel Goldman
 \ SPDX-License-Identifier: Apache-2.0
 \ =====================================================================
-\  uidl-dialog-snapshot.f -- a document's dialog, frozen
+\  uidl-dialog-snapshot.f -- a document's buttons and dialog, frozen
 \ =====================================================================
 \
-\  One coherent UIDL-TUI observation captures the dialog the current
-\  document shows, as its last paint laid it out, into a caller-owned
-\  native bank as one UDLG model, with a pointer-free descriptor: the
-\  dialog widget it shows, or else the one dialog element its resolved
-\  tree shows.  A capture has no record or one.  A dialog not yet painted,
+\  A coherent observation captures visible actions in element order as
+\  standalone button records, then the document's optional dialog widget
+\  or dialog element as a UDLG model. Each has a pointer-free descriptor
+\  and occupies a contiguous part of the caller's native bank.
+\  A dialog not yet painted,
 \  not wholly on the screen, or one that cannot be described stays painted
 \  text: the capture records nothing for it.  A dialog element is described
 \  when its leading labels are its message and each of its later children
@@ -48,6 +48,11 @@ REQUIRE ../utils/memory-span.f
 \ A dialog element of the document's own UIDL.  Its contents are other
 \ roots of the document inside it, which paint above it.
 4 CONSTANT UDLSN-SOURCE-ELEMENT
+
+\ An ordinary action owns just its button. Its key is the element index
+\ plus one. The shortest record has one padded, nonempty label.
+5 CONSTANT UDLSN-SOURCE-ACTION
+UDLG-BUTTON-HEADER-SIZE 8 + CONSTANT UDLSN-MIN-ENTRY
 
 \ A dialog widget paints after everything its document paints: its buttons
 \ at this depth, and the dialog just below them.
@@ -109,6 +114,9 @@ VARIABLE _UDLSN-COLUMN
 VARIABLE _UDLSN-HEIGHT
 VARIABLE _UDLSN-WIDTH
 VARIABLE _UDLSN-NEED
+VARIABLE _UDLSN-USED
+VARIABLE _UDLSN-N
+VARIABLE _UDLSN-STATUS
 VARIABLE _UDLSN-SOURCE
 VARIABLE _UDLSN-Z
 VARIABLE _UDLSN-CONTENTS
@@ -196,6 +204,7 @@ VARIABLE _UDLSN-OWNED-LIMIT
     _UDLSN-Z @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.Z !
     _UDLSN-CONTENTS @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.CONTENTS !
     _UDLSN-KEY @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.KEY !
+    _UDLSN-USED @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.NATIVE-O !
     _UDLSN-ROW @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.ROW !
     _UDLSN-COLUMN @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.COLUMN !
     _UDLSN-HEIGHT @ _UDLSN-DESCRIPTORS-A @ _UDLSN-D.HEIGHT !
@@ -324,17 +333,62 @@ VARIABLE _UDLSN-OWNED-LIMIT
     _UDLSN-DESCRIBE
     1 _UDLSN-NEED @ UDLSN-S-OK ;
 
+: _UDLSN-ADVANCE  ( bytes -- )
+    DUP _UDLSN-USED +! DUP _UDLSN-NATIVE-A +! NEGATE _UDLSN-NATIVE-U +!
+    UDLSN-DESCRIPTOR-SIZE _UDLSN-DESCRIPTORS-A +!
+    UDLSN-DESCRIPTOR-SIZE NEGATE _UDLSN-DESCRIPTORS-U +!
+    1 _UDLSN-N +! ;
+
+: _UDLSN-ACTION-STATE  ( -- state )
+    UDLG-STATE-VISIBLE
+    _UDLSN-E @ UTUI-ACTION-ENABLED? IF
+        UDLG-STATE-ENABLED OR
+        _UDLSN-E @ UTUI-FOCUS = IF UDLG-STATE-SELECTED OR THEN
+    THEN ;
+
+\ Key bindings have no rectangle or label. Read the label from the same
+\ observation as paint, and never read button decoration back from cells.
+: _UDLSN-ACTION  ( elem index effective resolved available -- )
+    _UDLSN-V-AV ! _UDLSN-V-RES ! _UDLSN-V-EFF ! _UDLSN-V-IX ! _UDLSN-E !
+    _UDLSN-STATUS @ _UDLSN-V-EFF @ 0= OR IF EXIT THEN
+    _UDLSN-V-AV @ UTUI-RESOLVED-BYTES <> IF EXIT THEN
+    _UDLSN-V-RES @ DUP @ _UDLSN-ROW ! DUP 8 + @ _UDLSN-COLUMN !
+    DUP 16 + @ _UDLSN-HEIGHT ! DUP 24 + @ _UDLSN-WIDTH ! 64 + @ _UDLSN-Z !
+    _UDLSN-ON-SCREEN? 0= IF EXIT THEN
+    _UDLSN-E @ UIDL-TEXT@ DUP 0= IF 2DROP EXIT THEN
+    2DUP USF-TEXT? 0= IF 2DROP EXIT THEN
+    NIP 0 UDLG-BUTTON-BYTES _UDLSN-NEED !
+    _UDLSN-DESCRIPTORS-U @ UDLSN-DESCRIPTOR-SIZE U<
+    _UDLSN-NATIVE-U @ _UDLSN-NEED @ U< OR IF
+        UDLSN-S-CAPACITY _UDLSN-STATUS ! EXIT
+    THEN
+    0 0 _UDLSN-HEIGHT @ _UDLSN-WIDTH @
+    _UDLSN-E @ UTUI-ACTION-DEFAULT? IF UDLG-B-DEFAULT ELSE 0 THEN
+    _UDLSN-ACTION-STATE _UDLSN-E @ UIDL-TEXT@ 0 0 _UDLSN-NATIVE-A @ UDLG-BUTTON!
+    _UDLSN-V-IX @ 1+ _UDLSN-KEY ! UDLSN-SOURCE-ACTION _UDLSN-SOURCE !
+    0 _UDLSN-CONTENTS ! _UDLSN-DESCRIBE
+    _UDLSN-NEED @ _UDLSN-ADVANCE ;
+
+: _UDLSN-OBSERVE  ( -- descriptor-count native-used status )
+    UIDL-T-ACTION ['] _UDLSN-ACTION UTUI-RESOLVED-TYPE-EACH
+    UTUI-RESOLVED-S-INVALID = IF 0 0 UDLSN-S-INVALID EXIT THEN
+    _UDLSN-STATUS @ IF 0 0 _UDLSN-STATUS @ EXIT THEN
+    _UDLSN-SHOWN? IF _UDLSN-WIDGET-BODY ELSE _UDLSN-ELEMENT-BODY THEN
+    ?DUP IF >R 2DROP 0 0 R> EXIT THEN
+    _UDLSN-USED @ + SWAP _UDLSN-N @ + SWAP UDLSN-S-OK ;
+
 : _UDLSN-CAPTURE-BODY  ( -- descriptor-count native-used status )
     _UDLSN-SHAPES? 0= IF 0 0 UDLSN-S-INVALID EXIT THEN
     _UDLSN-AUTHORITY? 0= IF 0 0 UDLSN-S-INVALID EXIT THEN
-    _UDLSN-SHOWN? IF _UDLSN-WIDGET-BODY EXIT THEN
-    ['] _UDLSN-ELEMENT-BODY UTUI-RESOLVED-OBSERVE ;
+    0 _UDLSN-N ! 0 _UDLSN-USED ! 0 _UDLSN-STATUS !
+    ['] _UDLSN-OBSERVE UTUI-RESOLVED-OBSERVE ;
 
 : _UDLSN-SCRUB  ( -- )
     0 _UDLSN-DESCRIPTORS-A ! 0 _UDLSN-DESCRIPTORS-U !
     0 _UDLSN-NATIVE-A ! 0 _UDLSN-NATIVE-U ! 0 _UDLSN-W !
     0 _UDLSN-KEY ! 0 _UDLSN-ROW ! 0 _UDLSN-COLUMN !
     0 _UDLSN-HEIGHT ! 0 _UDLSN-WIDTH ! 0 _UDLSN-NEED !
+    0 _UDLSN-N ! 0 _UDLSN-USED ! 0 _UDLSN-STATUS !
     0 _UDLSN-SOURCE ! 0 _UDLSN-Z ! 0 _UDLSN-CONTENTS !
     0 _UDLSN-E ! 0 _UDLSN-E-N ! 0 _UDLSN-C ! 0 _UDLSN-LINES !
     0 _UDLSN-MU ! 0 _UDLSN-TU ! 0 _UDLSN-TW ! 0 _UDLSN-V-IX !
@@ -342,8 +396,7 @@ VARIABLE _UDLSN-OWNED-LIMIT
 
 \ UDLSN-CAPTURE ( descriptors-a descriptors-u native-a native-u
 \                 -- descriptor-count native-used status )
-\   Capture the current document's dialog.  Nothing is written for a
-\   document that shows none, or one left to CELL.
+\   On any refusal the caller discards both banks' tentative bytes.
 : UDLSN-CAPTURE  ( descriptors-a descriptors-u native-a native-u -- n used status )
     _UDLSN-NATIVE-U ! _UDLSN-NATIVE-A !
     _UDLSN-DESCRIPTORS-U ! _UDLSN-DESCRIPTORS-A !
@@ -360,7 +413,8 @@ VARIABLE _UDLSN-F-M
 : _UDLSN-F-COORD?  ( n -- flag )  0x80000000 U< ;
 : _UDLSN-F-POS?  ( n -- flag )  DUP 0<> SWAP 0x100000000 U< AND ;
 
-: _UDLSN-F-ONE?  ( -- flag )
+: _UDLSN-F-DIALOG?  ( -- flag )
+    _UDLSN-DESCRIPTORS-U @ UDLSN-DESCRIPTOR-SIZE <> IF 0 EXIT THEN
     _UDLSN-F-D @ UDLSN-DESCRIPTOR-SOURCE@ UDLSN-SOURCE-OVERLAY = IF
         _UDLSN-F-D @ UDLSN-DESCRIPTOR-Z@ _UDLSN-WIDGET-Z <>
         _UDLSN-F-D @ UDLSN-DESCRIPTOR-CONTENTS@ 0<> OR IF 0 EXIT THEN
@@ -369,15 +423,6 @@ VARIABLE _UDLSN-F-M
         _UDLSN-F-D @ UDLSN-DESCRIPTOR-Z@ 1 256 WITHIN 0= IF 0 EXIT THEN
         _UDLSN-F-D @ UDLSN-DESCRIPTOR-CONTENTS@ 0x100000000 U< 0= IF 0 EXIT THEN
     THEN
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-KEY@ 0= IF 0 EXIT THEN
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-NATIVE-OFFSET@ IF 0 EXIT THEN
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-ENTRY-BYTES@ _UDLSN-NATIVE-U @ <> IF
-        0 EXIT
-    THEN
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-ROW@ _UDLSN-F-COORD? 0=
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-COLUMN@ _UDLSN-F-COORD? 0= OR
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-HEIGHT@ _UDLSN-F-POS? 0= OR
-    _UDLSN-F-D @ UDLSN-DESCRIPTOR-WIDTH@ _UDLSN-F-POS? 0= OR IF 0 EXIT THEN
     _UDLSN-NATIVE-A @ _UDLSN-NATIVE-U @ UDLG-VALIDATE UDLG-S-OK <> IF
         0 EXIT
     THEN
@@ -386,23 +431,49 @@ VARIABLE _UDLSN-F-M
     _UDLSN-F-M @ UDLG-HEIGHT@ _UDLSN-F-D @ UDLSN-DESCRIPTOR-HEIGHT@ = AND
     _UDLSN-F-M @ UDLG-WIDTH@ _UDLSN-F-D @ UDLSN-DESCRIPTOR-WIDTH@ = AND ;
 
+: _UDLSN-F-ACTION?  ( -- flag )
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-Z@ 256 U< 0= IF 0 EXIT THEN
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-CONTENTS@ IF 0 EXIT THEN
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-KEY@ DUP _UDLSN-KEY @ U> 0= IF DROP 0 EXIT THEN
+    _UDLSN-KEY !
+    _UDLSN-NATIVE-A @ _UDLSN-NEED @ UDLG-BUTTON-VALID? 0= IF 0 EXIT THEN
+    _UDLSN-NATIVE-A @ UDLG-BUTTON-STATE@ UDLG-STATE-VISIBLE AND 0= IF 0 EXIT THEN
+    _UDLSN-NATIVE-A @ UDLG-BUTTON-SLOT@
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-WIDTH@ = SWAP
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-HEIGHT@ = AND >R 2DROP R> ;
+
+: _UDLSN-F-ONE?  ( -- flag )
+    _UDLSN-DESCRIPTORS-A @ _UDLSN-F-D !
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-KEY@ 0= IF 0 EXIT THEN
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-NATIVE-OFFSET@ _UDLSN-USED @ <> IF 0 EXIT THEN
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-ENTRY-BYTES@ DUP _UDLSN-NEED !
+    _UDLSN-NATIVE-U @ U> IF 0 EXIT THEN
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-ROW@ _UDLSN-F-COORD? 0=
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-COLUMN@ _UDLSN-F-COORD? 0= OR
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-HEIGHT@ _UDLSN-F-POS? 0= OR
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-WIDTH@ _UDLSN-F-POS? 0= OR IF 0 EXIT THEN
+    _UDLSN-F-D @ UDLSN-DESCRIPTOR-SOURCE@ UDLSN-SOURCE-ACTION = IF
+        _UDLSN-F-ACTION? EXIT
+    THEN
+    _UDLSN-NEED @ _UDLSN-NATIVE-U @ <> IF 0 EXIT THEN
+    _UDLSN-F-DIALOG? ;
+
 : _UDLSN-FROZEN-BODY  ( -- status )
     _UDLSN-SHAPES? 0= IF UDLSN-S-INVALID EXIT THEN
     _UDLSN-DESCRIPTORS-A @ _UDLSN-DESCRIPTORS-U @
         _UDLSN-OWNED-DISJOINT? 0= IF UDLSN-S-INVALID EXIT THEN
     _UDLSN-NATIVE-A @ _UDLSN-NATIVE-U @
         _UDLSN-OWNED-DISJOINT? 0= IF UDLSN-S-INVALID EXIT THEN
-    _UDLSN-DESCRIPTORS-U @ 0= IF
-        _UDLSN-NATIVE-U @ IF UDLSN-S-INVALID ELSE UDLSN-S-OK THEN EXIT
-    THEN
-    _UDLSN-DESCRIPTORS-U @ UDLSN-DESCRIPTOR-SIZE <> IF UDLSN-S-INVALID EXIT THEN
-    _UDLSN-DESCRIPTORS-A @ _UDLSN-F-D !
-    _UDLSN-F-ONE? IF UDLSN-S-OK ELSE UDLSN-S-INVALID THEN ;
+    0 _UDLSN-USED ! 0 _UDLSN-KEY !
+    BEGIN _UDLSN-DESCRIPTORS-U @ WHILE
+        _UDLSN-F-ONE? 0= IF UDLSN-S-INVALID EXIT THEN
+        _UDLSN-NEED @ _UDLSN-ADVANCE
+    REPEAT
+    _UDLSN-NATIVE-U @ IF UDLSN-S-INVALID ELSE UDLSN-S-OK THEN ;
 
 \ UDLSN-FROZEN-VALIDATE ( descriptors-a descriptors-u native-a native-u
 \                         -- status )
-\   One document's frozen slice: no descriptor and no native bytes, or one
-\   descriptor naming the one valid model that fills the native bank.
+\   Each descriptor consumes the next record. A dialog can only be last.
 : UDLSN-FROZEN-VALIDATE  ( descriptors-a descriptors-u native-a native-u -- status )
     _UDLSN-NATIVE-U ! _UDLSN-NATIVE-A !
     _UDLSN-DESCRIPTORS-U ! _UDLSN-DESCRIPTORS-A !

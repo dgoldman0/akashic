@@ -36,7 +36,7 @@ PRELUDE = [
     "_DS-OK _DS-BT 8 + ! _DS-BT ! DLG-B-DEFAULT _DS-BT 16 + !",
     "_DS-CANCEL _DS-BT 40 + ! _DS-BT 32 + ! DLG-B-CANCEL _DS-BT 48 + !",
     ": _DS-ASK S\" Title\" S\" Hello world\" _DS-BT 2 0 0 DLG-ASK ;",
-    "CREATE _DS-DM 175 ALLOT : _DS-D _DS-DM 7 + -8 AND ;",
+    "CREATE _DS-DM 247 ALLOT : _DS-D _DS-DM 7 + -8 AND ;",
     "CREATE _DS-NM 1031 ALLOT : _DS-N _DS-NM 7 + -8 AND ;",
     ": _DS-CAPTURE ( native-u -- count used status ) _DS-D 80 ROT _DS-N SWAP UDLSN-CAPTURE ;",
     "VARIABLE _DS-C",
@@ -149,6 +149,42 @@ ELEMENT = [
 
 def _load(document: str) -> list[str]:
     return [f'S" {document}" _DS-RGN @ UTUI-LOAD _DS-A']
+
+
+def test_ordinary_actions_keep_cell_edges_out_of_the_button_label():
+    _run(ELEMENT + _load(
+        "<uidl arrange=stack><toolbar><action id=a do=go text=Run default=true/>"
+        "<action id=b do=go text=Build disabled=true/></toolbar>"
+        "<action do=go key=Ctrl+R/></uidl>"
+    ) + [
+        'VARIABLE _DS-TAPS : _DS-GO DROP 1 _DS-TAPS +! ;',
+        'S" go" \' _DS-GO UTUI-DO! S" a" UTUI-BY-ID UTUI-FOCUS! UTUI-PAINT',
+        "5 16 SCR-GET CELL-CP@ 91 = _DS-A 5 22 SCR-GET CELL-CP@ 93 = _DS-A",
+        "5 18 SCR-GET CELL-CP@ 82 = _DS-A",
+        "1024 _DS-CAPTURE UDLSN-S-CAPACITY = _DS-A 0= _DS-A 0= _DS-A",
+        ": _DS-BOTH _DS-D 160 _DS-N 1024 UDLSN-CAPTURE ;",
+        "_DS-BOTH 0= _DS-A 160 = _DS-A 2 = _DS-A",
+        "_DS-D UDLSN-DESCRIPTOR-SOURCE@ UDLSN-SOURCE-ACTION = _DS-A",
+        "_DS-D UDLSN-DESCRIPTOR-COLUMN@ 10 = _DS-A",
+        "_DS-D 80 + UDLSN-DESCRIPTOR-COLUMN@ 30 = _DS-A",
+        "_DS-N UDLG-BUTTON-STATE@ 7 = _DS-A _DS-N UDLG-BUTTON-ROLES@ 1 = _DS-A",
+        '_DS-N UDLG-BUTTON-LABEL@ S" Run" COMPARE 0= _DS-A',
+        "_DS-N 80 + UDLG-BUTTON-STATE@ 1 = _DS-A",
+        ": _DS-VALID _DS-D 160 _DS-N 160 UDLSN-FROZEN-VALIDATE ;",
+        "_DS-VALID 0= _DS-A",
+        "0 _DS-D 96 + ! _DS-VALID UDLSN-S-INVALID = _DS-A 80 _DS-D 96 + !",
+        "0 _DS-N 56 + ! _DS-VALID UDLSN-S-INVALID = _DS-A",
+        "5 30 _UTUI-POINTER-PRESS _DS-A _DS-TAPS @ 0= _DS-A",
+        "5 10 _UTUI-POINTER-PRESS _DS-A _DS-TAPS @ 1 = _DS-A",
+        ': _DS-CHANGE S" b" UTUI-BY-ID S" when" S" =false" UTUI-SET-ATTR',
+        '    S" a" UTUI-BY-ID S" text" S" Check path" UTUI-SET-ATTR UTUI-RELAYOUT ;',
+        '_DS-CHANGE UTUI-PAINT',
+        "_DS-BOTH 0= _DS-A 88 = _DS-A 1 = _DS-A",
+        '_DS-N UDLG-BUTTON-LABEL@ S" Check path" COMPARE 0= _DS-A',
+        "_DS-D UDLSN-DESCRIPTOR-WIDTH@ 40 = _DS-A",
+        "_DS-ASK _DS-A DLG-HOST-PAINT _DS-BOTH 0= _DS-A 432 = _DS-A 2 = _DS-A",
+        "_DS-D 160 _DS-N 432 UDLSN-FROZEN-VALIDATE 0= _DS-A DLG-DISCARD",
+    ], 31)
 
 
 DIALOG = ("<uidl arrange=stack><dialog id=d title=Applets><label id=s text=Ready/>"

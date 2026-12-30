@@ -888,8 +888,10 @@ CREATE _RUHA-G-OLD _RUHA-G-SPANS CELLS ALLOT
 
 \ The capacities that follow from the growable ones and from COUNT records.
 : _RUHA-G-DERIVE  ( count -- flag )
-    DUP RUHA-DOCUMENT-SIZE _RUHA-UMUL? 0= IF 2DROP 0 EXIT THEN
+    RUHA-DOCUMENT-SIZE _RUHA-UMUL? 0= IF DROP 0 EXIT THEN
         0 _RUHA-G-CAP!
+    \ Every visible action or dialog has its own descriptor.
+    12 _RUHA-G-CAP@ UDLSN-MIN-ENTRY /
     UDLSN-DESCRIPTOR-SIZE _RUHA-UMUL? 0= IF DROP 0 EXIT THEN 11 _RUHA-G-CAP!
     _UTUI-MAX-ELEMS UMSN-WORK-ENTRY-SIZE * 13 _RUHA-G-CAP!
     _UCTX-STRS-SZ 14 _RUHA-G-CAP!

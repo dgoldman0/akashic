@@ -237,7 +237,7 @@ def test_native_banks_cover_a_header_for_each_descriptor(harness):
     assert collection == (6 * header * 3 // 2 + 7) & -8
     assert status == (2 * harness.constant("USF-HEADER-SIZE") * 3 // 2 + 7) & -8
     assert field == (harness.constant("UFLD-HEADER-SIZE") * 3 // 2 + 7) & -8
-    assert dialog == (harness.constant("UDLG-HEADER-SIZE") * 3 // 2 + 7) & -8
+    assert dialog == (harness.constant("UDLSN-MIN-ENTRY") * 3 // 2 + 7) & -8
     harness.laid_out()
 
 

@@ -4,6 +4,11 @@
 
 ## Try Control
 
+In Workshop, press Alt+2 to focus Control. Type `6 7 * .` in the field
+beside **Run** and press Enter or click **Run**. The terminal keeps
+the command and its answer, `42`, in separate cards. Press Up to recall
+the command. Ctrl+E always returns to the command line.
+
 Click an app under **Running** in the **System browser**. The row above
 the command line shows the app's name and how many operations it offers.
 Choose **Show operations** or press Enter to list them in the terminal.

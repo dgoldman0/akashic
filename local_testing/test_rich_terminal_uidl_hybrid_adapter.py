@@ -359,14 +359,15 @@ def test_the_block_holds_two_banks_of_each_bank_span_and_one_of_each_work_span()
                 "COLLECTION-NATIVE"] + banked[5:]
     assert _table(source, "_RUHA-G-SNAP-FIELDS") == [
         f"0 _RUHA-S.{span}-A" for span in snapshot]
-    # Every bank span but the directory and the dialog descriptors grows;
-    # those two hold one entry for each document record.
+    # The directory follows the document count. Each standalone button or
+    # dialog takes a descriptor and at least one minimum native record.
     assert _table(source, "_RUHA-G-GROWABLE") == [
         str(span) for span in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)]
     assert len(_table(source, "RUHA-FIRST-CAPACITIES")) == 11
     assert len(_table(source, "_RUHA-G-UNITS")) == 22
     derive = _word(source, "_RUHA-G-DERIVE")
     for derived in ("RUHA-DOCUMENT-SIZE _RUHA-UMUL?",
+                    "12 _RUHA-G-CAP@ UDLSN-MIN-ENTRY /",
                     "UDLSN-DESCRIPTOR-SIZE _RUHA-UMUL?",
                     "_UTUI-MAX-ELEMS UMSN-WORK-ENTRY-SIZE * 13 _RUHA-G-CAP!",
                     "_UCTX-STRS-SZ 14 _RUHA-G-CAP!",
@@ -1701,8 +1702,7 @@ def test_dialog_family_survives_every_snapshot_and_storage_boundary():
         assert "DIALOG" in _word(source, word), word
     for table in ("_RUHA-G-FIELDS", "_RUHA-G-SNAP-FIELDS"):
         assert sum("DIALOG" in entry for entry in _table(source, table)) == 2, table
-    # The dialog descriptors hold one for each document record, so only the
-    # native span grows.
+    # The dialog descriptor bank grows with its native span.
     assert "RUHA-F-DIALOGS AND IF 12 _RUHA-G-DOUBLE? EXIT THEN" in _word(
         source, "_RUHA-G-WIDEN?")
     prior = _word(source, "_RUHA-B-PRIOR-ENTRY?")

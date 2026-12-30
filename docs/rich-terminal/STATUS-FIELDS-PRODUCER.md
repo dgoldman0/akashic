@@ -61,12 +61,18 @@ invalid rather than being recategorized as an unsupported optional feature.
 
 Frozen identity order does not establish the final painter of overlapping
 semantic roots. Two overlapping status fields therefore fall back together.
-An overlap with an already claimed menu, collection or instrument rectangle
-refuses that rich candidate entirely: retaining the older claim could hide the
+The viewer paints each region's popups last and checks their hits first.
+The producer can therefore keep fields, buttons, status fields, dividers
+and scrollbars beneath a popup from their own document. It checks the
+menu claim against the frozen open menu and its children. The bar,
+closed titles and other documents in the same layer receive no such
+exception.
+
+An unresolved overlap with a menu, collection or instrument rectangle
+refuses the candidate. Retaining the older claim could hide the
 ordinary status pixels. For an active rich owner, the existing empty hidden
 START and reveal acknowledgement retire the old rich plane before the complete
-CELL frame becomes authoritative. A future shared relative paint ordinal can
-support narrower overlap handling; this implementation does not infer it.
+CELL frame becomes authoritative.
 
 ## Lifetime and reuse
 

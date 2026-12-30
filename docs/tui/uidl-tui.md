@@ -243,6 +243,17 @@ their `WDG-REGION` (+8).
 
 ---
 
+## Action buttons
+
+Give an action a label and a command, for example
+`<action text="Run" do="submit" default="true"/>`. The toolbar supplies
+the rectangle. The cell renderer adds brackets when they fit. The rich
+renderer receives the label and button state through the ordinary
+[snapshot](uidl-dialog-snapshot.md). Both routes dispatch the same
+command. `disabled="true"` keeps the button visible and prevents
+activation. `default="true"` identifies the primary action. An action
+with just a command and key binding stays out of the layout.
+
 ## Widget Materialization
 
 Five types of UIDL elements need heap-allocated state beyond the

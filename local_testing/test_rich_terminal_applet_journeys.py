@@ -3481,6 +3481,28 @@ def test_the_journey_gives_its_configuration_the_journeys_terminal() -> None:
         geometry(bare + '[viewer]\ncols = "wide"\n', 280, 84)
 
 
+def test_workshop_requires_live_toolbar_buttons_in_the_right_tile() -> None:
+    from rich_terminal_workshop_journey import WorkshopJourney
+
+    bounds = (80, 0, 160, 23)
+    frame = acceptance_runner.RichScreenProjection(160, 48, (" " * 120 + "[ Run ]",), 1)
+    assert WorkshopJourney._action(frame, bounds, "Run") is None
+    run = acceptance_runner._SemanticButtonClaim(
+        ControlIdentity(1, 1, 7), 120, 21, 130, 22, "Run",
+        ControlState.VISIBLE | ControlState.ENABLED, ButtonContent(ButtonFlag.DEFAULT),
+    )
+    frame = replace(frame, semantic_button_claims=(run,))
+    assert WorkshopJourney._action(frame, bounds, "Run") == "1,1,7"
+    for wrong in (
+        replace(run, state=ControlState.VISIBLE), replace(run, left=12, right=22),
+        replace(run, right=122), replace(run, content=ButtonContent(ButtonFlag(0))),
+    ):
+        assert WorkshopJourney._action(
+            replace(frame, semantic_button_claims=(wrong,)), bounds, "Run") is None
+    assert WorkshopJourney._action(
+        replace(frame, inactive_controls=frozenset({run.identity})), bounds, "Run") is None
+
+
 def test_workshop_checks_its_own_window_and_menu_tile() -> None:
     import rich_terminal_workshop_journey as workshop
 

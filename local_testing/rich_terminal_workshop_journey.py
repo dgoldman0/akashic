@@ -43,6 +43,7 @@ import math
 
 from rich_terminal.semantic_fields import FieldKind
 from rich_terminal.retained_scene import ControlKind, ControlState
+from rich_terminal.retained_view import DividerDraw, ScrollbarDraw
 from rich_terminal.semantic_items import ItemViewRole
 
 from rich_terminal_applet_journeys import (
@@ -225,6 +226,7 @@ class WorkshopJourney(FrameBoundJourney):
     def __init__(self, ready_markers: tuple[str, ...]):
         super().__init__(ready_markers)
         self.evidence: dict = {}
+        self._menu_chrome = None
         self.libraries_seen: set[str] = set()
 
     @property
@@ -285,13 +287,26 @@ class WorkshopJourney(FrameBoundJourney):
 
     @staticmethod
     def _action(projection, bounds, *labels):
-        """Find a visible UIDL toolbar row and point at its first requested action."""
+        """Require an exposed row of enabled buttons and return its first identity."""
         left, top, right, bottom = bounds
-        for row in range(bottom - 1, top - 1, -1):
-            line = projection.cell_line(row)[left:right]
-            if all(f"[ {label} ]" in line for label in labels):
-                return f"{left + line.index(labels[0])},{row}"
-        return None
+        required = ControlState.VISIBLE | ControlState.ENABLED
+        found = sorted((
+            button for button in projection.semantic_button_claims
+            if left <= button.left < button.right <= right
+            and top <= button.top < button.bottom <= bottom
+            and button.label in labels and button.state & required == required
+            and button.identity not in projection.inactive_controls
+        ), key=lambda button: button.left)
+        if tuple(button.label for button in found) != labels:
+            return None
+        first = found[0]
+        if any((button.top, button.bottom) != (first.top, first.bottom)
+               or button.right - button.left < len(button.label) for button in found):
+            return None
+        if first.label == "Run" and not first.content.default:
+            return None
+        identity = first.identity
+        return f"{identity.owner_id},{identity.owner_generation},{identity.control_id}"
 
     @staticmethod
     def _completed(cards, operation):
@@ -308,9 +323,8 @@ class WorkshopJourney(FrameBoundJourney):
         left, _, right, bottom = bounds
         row = bottom - 3
         line = projection.cell_line(row)[left:right]
-        button = f"[ {action} ]"
-        if name in line and detail in line and button in line:
-            return f"{left + line.index(button) + 2},{row}"
+        if name in line and detail in line:
+            return WorkshopJourney._action(projection, (left, row, right, row + 1), action)
         return None
 
     def _menus(self, offer, generation, projection, sender):
@@ -324,10 +338,26 @@ class WorkshopJourney(FrameBoundJourney):
                 "Control menu lost a Desk tile, menu bar, Pad editor or File Explorer table"
             )
         phase = self.stage - self.TRY_RESULT
+        capture = CONTROL_CAPTURES[max(0, phase - 1) // 2]
+        region, _, menu = _ordinary_menu_in_tile(offer, capture)
+        chrome = frozenset(
+            (type(draw), draw.bounds) for draw in region.draws
+            if isinstance(draw, (ScrollbarDraw, DividerDraw))
+        )
+        if not phase:
+            if sum(kind is ScrollbarDraw for kind, _ in chrome) != 2 or not any(
+                    kind is DividerDraw for kind, _ in chrome):
+                raise PhysicalDesktopAcceptanceError("Control requires both tracks and its divider")
+            self._menu_chrome = chrome
+        if chrome != self._menu_chrome:
+            raise PhysicalDesktopAcceptanceError(f"{capture.label} changed Control's tracks or dividers")
+        bounds = _workshop_tile_bounds(projection, CONTROL_TILE)
+        if (not self._action(projection, bounds, "Browse", "Refresh")
+                or not self._action(projection, bounds, "Commands", "List tasks", "Load module")
+                or not self._action(projection, bounds, "Run")):
+            raise PhysicalDesktopAcceptanceError("Control lost a toolbar while checking the menus")
         if phase:
-            capture = CONTROL_CAPTURES[(phase - 1) // 2]
             opened = bool(phase % 2)
-            _, _, menu = _ordinary_menu_in_tile(offer, capture)
             if bool(menu.state & ControlState.OPEN) != opened:
                 return self._wait(f"{capture.label} menu {'open' if opened else 'closed'}")
             _require_ordinary_menu_state(offer, capture, opened)
@@ -337,7 +367,7 @@ class WorkshopJourney(FrameBoundJourney):
                     self.stage + 1, offer, generation, sender,
                 )
         cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
-        entry = self._entry(projection, _workshop_tile_bounds(projection, CONTROL_TILE))
+        entry = self._entry(projection, bounds)
         if (not cards or not cards.selected or not entry or entry.content.text
                 or tuple(f.text.strip() for f in cards.selected.fields) != ("Output", "42")):
             return self._wait("the answer 42 and an empty command field with the menus closed")
@@ -379,9 +409,9 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait(f"Control's running apps and places, saw {sorted(names)}")
             if "Reference" in names:
                 raise PhysicalDesktopAcceptanceError("Control listed the docs binding reserved for Pad and File Explorer")
-            toolbar = projection.cell_line(browser.bottom)[browser.left:browser.right + 1]
-            if "[ Browse ]" not in toolbar or "[ Refresh ]" not in toolbar:
-                raise PhysicalDesktopAcceptanceError(f"browser actions do not fit: {toolbar!r}")
+            toolbar = (browser.left, browser.bottom, browser.right + 1, browser.bottom + 1)
+            if not self._action(projection, toolbar, "Browse", "Refresh"):
+                raise PhysicalDesktopAcceptanceError("missing or clipped rich browser buttons")
             cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
             if (not cards or [i.fields[0].text for i in cards.content.items]
                     != ["Getting started", "Try a command"]):
@@ -444,7 +474,7 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait("the Run action beside the command field")
             self.evidence["draft_preserved"] = entry.content.text
             return self._step(
-                "control-run", "pointer_click", run, self.TRY_RESULT, offer, generation, sender,
+                "control-run", "activate_button", run, self.TRY_RESULT, offer, generation, sender,
             )
 
         if self.stage <= self.HELP_CLOSED:
@@ -686,7 +716,7 @@ class WorkshopJourney(FrameBoundJourney):
             if not build:
                 return self._wait("the file actions beside the selected source")
             return self._step(
-                "control-received-file", "pointer_click", build,
+                "control-received-file", "activate_button", build,
                 self.CON_BUILD_DONE, offer, generation, sender,
             )
         if self.stage == self.CON_BUILD_DONE:
@@ -848,7 +878,7 @@ class WorkshopJourney(FrameBoundJourney):
             if not show:
                 return self._wait("Show operations for Pad")
             return self._step(
-                "control-show-operations", "pointer_click", show,
+                "control-show-operations", "activate_button", show,
                 self.PAD_OPERATIONS, offer, generation, sender,
             )
         if self.stage in (self.BROWSE_PAD, self.PAD_OPERATIONS, self.SERVICES):
@@ -887,8 +917,9 @@ class WorkshopJourney(FrameBoundJourney):
             if check is None:
                 return self._wait("Control path prompt")
             if self.stage == self.CHECK_OPEN:
-                if not self._action(projection, bounds, "Cancel input"):
-                    return self._wait("cancel input while checking a path")
+                if (not self._action(projection, bounds, "Cancel input")
+                        or not self._action(projection, bounds, "Check path")):
+                    return self._wait("Check path and Cancel input buttons")
                 return self._step(
                     "control-path-prompt", "send_text", "/hello-uroko.f",
                     self.CHECK_TYPED, offer, generation, sender,

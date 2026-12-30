@@ -60,11 +60,19 @@ and shortcut.
 
 ## Words
 
+`UDLG-BUTTON!` writes the same record used by dialog choices for a
+standalone action. Reserve `UDLG-BUTTON-BYTES` bytes first. The smallest
+record occupies 80 bytes including its padded label. The validator checks
+one complete record within the supplied byte count. The surrounding
+dialog or action descriptor supplies the containing rectangle.
+
 ```forth
 UDLG-VALIDATE           ( model bytes -- status )
 UDLG-STORAGE-DISJOINT?  ( address bytes -- flag )
 UDLG-TEXT-BYTES         ( title-u message-u -- bytes )
 UDLG-BUTTON-BYTES       ( label-u shortcut-u -- bytes )
+UDLG-BUTTON! ( row col height width roles state a u shortcut-a shortcut-u button -- )
+UDLG-BUTTON-VALID?      ( button bytes -- flag )
 UDLG-START   ( key revision width height flags severity model -- )
 UDLG-TITLE!  ( row col height width a u model -- )
 UDLG-MESSAGE-SLOT! ( row col height width model -- )

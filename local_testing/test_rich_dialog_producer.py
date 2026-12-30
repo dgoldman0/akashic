@@ -72,7 +72,7 @@ class DialogHarness(StatusHarness):
                         "MAX-DGRAPH-DESCRIPTORS": 1, "MAX-INSTRUMENT-REGIONS": 1,
                         "MAX-INSTRUMENTS": 2, "MAX-STATUS-NATIVE": 512, "MAX-STATICS": 8,
                         "MAX-CHROME": 1,
-                        "MAX-DIALOG-NATIVE": dialog_native, "MAX-DIALOGS": dialog_native // 160,
+                        "MAX-DIALOG-NATIVE": dialog_native, "MAX-DIALOGS": dialog_native // 80,
                         "MAX-DIALOG-CONTROLS": dialog_native // 72,
                         "MAX-COLS": 32, "MAX-ROWS": 8, "COLS": 32, "ROWS": 8,
                         "OWNER": 1, "OWNER-GEN": 2, "REGION": 7, "FIRST-OBJECT": 100,
@@ -156,6 +156,52 @@ class DialogHarness(StatusHarness):
 @pytest.fixture(params=("python", "native"))
 def h(request):
     return DialogHarness(request.param)
+
+
+def _toolbar(h, *, overlay=False):
+    h.setup()
+    source = h.constant("UDLSN-SOURCE-ACTION")
+    native = button(b"Run", (0, 0, 1, 9), 1, 7) + button(b"Refresh", (0, 0, 1, 11), 0, 1)
+    descriptors = (struct.pack("<10Q", source, 4, 0, 3, 2, 1, 9, 80, 0, 0)
+                   + struct.pack("<10Q", source, 8, 80, 3, 11, 1, 11, 80, 0, 0))
+    if overlay:
+        descriptors += h.descriptor[:16] + struct.pack("<Q", len(native)) + h.descriptor[24:]
+        native += h.model
+    for data, name in ((native, "NATIVE"), (descriptors, "DESCRIPTORS")):
+        h.runtime.memory.write_bytes(h.get(f"DIALOG-{name}-A"), data)
+        h.field(h.producer, f"_RTHP.DIALOG-{name}-USED", len(data))
+        h.field(h.dir, f"_RUHA-D.DIALOG-{name.rstrip('S')}-U", len(data))
+    return source
+
+
+def test_ordinary_buttons_claim_their_slots_and_accept_only_live_enabled_presses(h):
+    source = _toolbar(h)
+    assert h.build() == (0,) and h.fixed()
+    assert h.get("CONTROL-COUNT") == 2
+    assert h.get("CLAIMS-USED") == 2 * h.constant("RUCL-CLAIM-SIZE")
+    for i, key in enumerate((4, 8)):
+        assert h.correlation(i) == (11, source, 0, key, 100 + i, 1, key)
+        assert h.read(h.control(i), "_RTE-CONTROL.KIND") == h.constant("RTE-CONTROL-BUTTON")
+        assert h.read(h.control(i), "_RTE-CONTROL.Z") == 0
+    assert h.span(h.control(0), "LABEL") == b"Run"
+    assert h.span(h.control(0), "CONTENT") == struct.pack("<IHH", 0x314E5442, 1, 1)
+    assert h.read(h.control(0), "_RTE-CONTROL.STATE") == 11
+    assert h.span(h.control(1), "LABEL") == b"Refresh"
+    h.activate(h.pack())
+    activate = h.constant("RTE-INTENT-ACTIVATE")
+    assert h.results("RTHP-CONTROL-TARGET@", 1, 2, 100, activate, h.producer) == (3, 2, 29, MASK64)
+    assert h.results("RTHP-CONTROL-TARGET@", 1, 3, 100, activate, h.producer) == (0, 0, 0, 0)
+    assert h.results("RTHP-CONTROL-TARGET@", 1, 2, 101, activate, h.producer) == (0, 0, 0, 0)
+
+
+def test_standalone_buttons_and_an_overlay_keep_distinct_claims(h):
+    _toolbar(h, overlay=True)
+    assert h.build() == (0,) and h.fixed()
+    assert h.get("CONTROL-COUNT") == 5
+    assert h.get("CLAIMS-USED") == 3 * h.constant("RUCL-CLAIM-SIZE")
+    assert [h.span(h.control(i), "LABEL") for i in range(5)] == [
+        b"Run", b"Refresh", TITLE, b"Delete", b"Cancel"]
+    h.pack()
 
 
 def test_a_dialog_lowers_to_one_dialog_and_its_buttons(h):
