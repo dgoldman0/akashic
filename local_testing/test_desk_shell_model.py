@@ -245,8 +245,47 @@ def test_linked_desk_shell_model_and_existing_host_lifecycle(tmp_path, monkeypat
     # Input's shared Unicode row cache belongs to the module, not to a prompt
     # instance. Warm it before lifecycle accounting so first prompt paint is
     # not mistaken for leaked per-Desk storage.
-    source = source.replace("HEAP-FREE-BYTES _dh-shell-heap !",
-                            'S" warm" 0 BIDI-AUTO _INP-ROW TROW-LAYOUT DROP\nHEAP-FREE-BYTES _dh-shell-heap !')
+    #
+    # ACAT-BIND-BUILTIN also creates /app-catalog.bin on the already-mounted
+    # boot VFS, which stays mounted after Desk shuts down and retains any new
+    # 4 KiB VFS cache slab pages (_VFS-PAGE = 4096 bytes -> 4112 XMEM bytes
+    # after KDOS's 8-byte ALLOCATE header rounded to 16 bytes).  Account for
+    # bounded mounted-VFS cache page growth explicitly while keeping the
+    # byte-exact zero-leak check on Desk itself.
+    source = source.replace(
+        "VARIABLE _dh-shell-xmem",
+        "VARIABLE _dh-shell-xmem\n"
+        "VARIABLE _dh-vfs-cache\n"
+        "VARIABLE _dh-vfs-delta\n"
+        ": _dh-vfs-cache-bytes  ( -- u )\n"
+        "    PLACES-DEFAULT PLSET-HOME PLACE-VFS VFS-CACHE-BYTES ;",
+    )
+    source = source.replace(
+        "HEAP-FREE-BYTES _dh-shell-heap !",
+        'S" warm" 0 BIDI-AUTO _INP-ROW TROW-LAYOUT DROP\n'
+        "_dh-vfs-cache-bytes _dh-vfs-cache !\n"
+        "HEAP-FREE-BYTES _dh-shell-heap !",
+    )
+    xmem_check = (
+        "_dh-xmem-available DUP _dh-shell-xmem @ <> IF\n"
+        '    ." DESK HOST SHELL XMEM " DUP . ." expected " _dh-shell-xmem @ . CR\n'
+        "THEN\n"
+        "_dh-shell-xmem @ = _dh-assert"
+    )
+    assert xmem_check in source
+    source = source.replace(
+        xmem_check,
+        "_dh-vfs-cache-bytes _dh-vfs-cache @ - DUP _dh-vfs-delta !\n"
+        "DUP 0>= _dh-assert\n"
+        "DUP _VFS-PAGE MOD 0= _dh-assert\n"
+        "DUP _VFS-PAGE 2 * <= _dh-assert\n"
+        "_VFS-PAGE / _VFS-PAGE 8 + 15 + -16 AND *\n"
+        "_dh-xmem-available + DUP _dh-shell-xmem @ <> IF\n"
+        '    ." DESK HOST SHELL XMEM " DUP . ." expected " _dh-shell-xmem @ .\n'
+        '    ." (vfs +" _dh-vfs-delta @ . ." )" CR\n'
+        "THEN\n"
+        "_dh-shell-xmem @ = _dh-assert",
+    )
     monkeypatch.setattr(characterization, "AUTOEXEC", source)
     monkeypatch.setattr(characterization, "IMAGE", tmp_path / "desk-shell-model.img")
     monkeypatch.setattr(sys, "argv", ["test_desk_shell_model", "--timeout", "90"])
