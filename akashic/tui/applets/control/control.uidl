@@ -29,9 +29,9 @@
 <item text=Commands do=help/>
 </menu>
 </menubar>
-<split ratio=26>
+<split ratio=28>
 <region id=system arrange=stack>
-<label text="System browser" style=color:white;background-color:#303c55/>
+<label text="System browser" style=color:white;font-weight:bold;background-color:#151d28/>
 <scroll focusable=false>
 <region id=browser style=color:#eeeeee;background-color:#151d28/>
 </scroll>
@@ -41,12 +41,12 @@
 </toolbar>
 </region>
 <region id=terminal arrange=stack>
-<label id=terminal-title text="Terminal" style=color:white;background-color:#143e44/>
+<label id=terminal-title text="Terminal" style=color:white;font-weight:bold;background-color:#121821/>
 <scroll focusable=false>
 <region id=control-body style=color:#eeeeee;background-color:#121821/>
 </scroll>
 <toolbar id=context>
-<label id=selection when="=false" style=color:white;background-color:#29456c;text-align:center/>
+<label id=selection when="=false" style=color:white;font-weight:bold;background-color:#151d28;text-align:center/>
 <action id=first do=tool text="Commands" style=color:white;background-color:#00695c/>
 <action id=second do=tool text="List system" style=color:white;background-color:#34517a/>
 <action id=third do=tool text="Load" style=color:white;background-color:#394362/>

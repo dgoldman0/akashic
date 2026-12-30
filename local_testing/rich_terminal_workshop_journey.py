@@ -379,6 +379,9 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait(f"Control's running apps and places, saw {sorted(names)}")
             if "Reference" in names:
                 raise PhysicalDesktopAcceptanceError("Control listed the docs binding reserved for Pad and File Explorer")
+            toolbar = projection.cell_line(browser.bottom)[browser.left:browser.right + 1]
+            if "[ Browse ]" not in toolbar or "[ Refresh ]" not in toolbar:
+                raise PhysicalDesktopAcceptanceError(f"browser actions do not fit: {toolbar!r}")
             cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
             if (not cards or [i.fields[0].text for i in cards.content.items]
                     != ["Getting started", "Try a command"]):
