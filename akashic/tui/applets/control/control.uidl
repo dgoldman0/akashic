@@ -56,7 +56,7 @@
 </split>
 <toolbar id=command-line>
 <split ratio=13>
-<label id=prompt text="Command >" style=color:white;background-color:#00695c;text-align:center/>
+<label id=prompt text="Command >" style=color:#84f6da;font-weight:bold;background-color:#121821;text-align:center/>
 <split ratio=75>
 <region id=entry style=color:white;background-color:#173548/>
 <action id=submit do=submit text="Run" default=true style=color:white;background-color:#00695c/>

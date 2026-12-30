@@ -42,7 +42,7 @@ REQUIRE terminal.f
     THEN ;
 
 : _CON-HELLO  ( -- )
-    S" Getting started" S" Select an app or place to see what you can do. Click the button below or press Enter to open it."
+    S" Getting started" S" Click an app or place on the left. Its actions appear above the command line. Ctrl+E resumes typing."
     _CON-GUIDE 0 0 _CON-ADD
     _CON-GUIDE-XT @ ?DUP IF FALSE SWAP EXECUTE THEN ;
 
