@@ -11,8 +11,8 @@ both the documents and modules roles) on the user volume.
 
 Desk opens Workshop's four entry lenses in tiles: Pad, Control, File
 Explorer, and the Agent.  The journey:
-1. Checks all four tiles, the opening terminal field, Control's own grants
-   and a first calculation with no shortcut to open the input.
+1. Checks all four tiles, the opening terminal field, Control's own grants,
+   browser previews with a draft, a first calculation and all three menus.
 2. Focuses File Explorer and verifies the three bound places (Workspace,
    Libraries, Reference), selects Libraries to confirm shipped libraries
    such as `search` and `cbor` are visible read-only, and selects Reference
@@ -42,7 +42,7 @@ from __future__ import annotations
 import math
 
 from rich_terminal.semantic_fields import FieldKind
-from rich_terminal.retained_scene import ControlKind
+from rich_terminal.retained_scene import ControlKind, ControlState
 from rich_terminal.semantic_items import ItemViewRole
 
 from rich_terminal_applet_journeys import (
@@ -53,10 +53,15 @@ from rich_terminal_applet_journeys import (
 from rich_terminal_desktop_acceptance import (
     FrameBoundJourney,
     JourneyProgress,
+    ORDINARY_MENU_CAPTURES,
     PhysicalDesktopAcceptanceError,
+    _OrdinaryMenuCapture,
     _collection_claims_in,
+    _item_shown,
     _notice_claim,
+    _ordinary_menu_in_tile,
     _prompt_claim,
+    _require_ordinary_menu_state,
     _taskbar_has_focus,
 )
 
@@ -71,6 +76,31 @@ FOCUS = {
     AGENT_TILE: "[4:Agent*]",
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
+
+CONTROL_MENUS = {
+    "Terminal": (
+        ("Command Line", "Ctrl+E"), ("Browse System", "Ctrl+G"),
+        ("Select Result", "F6"), ("Refresh Browser", "F5"),
+        ("List System", "Ctrl+Y"), ("List Services", "Ctrl+S"),
+        ("List Tasks", "Ctrl+T"), None, ("Clear History", "Ctrl+L"), ("Quit", "Ctrl+Q"),
+    ),
+    "Result": (
+        ("Use Selection", ""), ("Inspect", "Ctrl+R"), ("Watch or Stop Watching", "Ctrl+W"),
+        ("Cancel Work", "Ctrl+K"), None, ("Open File", "Ctrl+D"), ("Reveal File", "Ctrl+F"),
+        ("Build Module", "Ctrl+B"), ("Load Module", "Ctrl+O"),
+    ),
+    "Help": (("Commands", ""),),
+}
+CONTROL_CAPTURES = tuple(
+    _OrdinaryMenuCapture(
+        f"control-{name.lower()}", tuple(CONTROL_MENUS), name, CONTROL_TILE,
+        FOCUS[CONTROL_TILE], entries, grid=(2, 2),
+    )
+    for name, entries in CONTROL_MENUS.items()
+)
+for _capture in CONTROL_CAPTURES:
+    ORDINARY_MENU_CAPTURES.setdefault(_capture.key, _capture)
+del _capture
 
 PAD_TASK_FILE = "pad-task.f"
 PAD_TASK_LINE1 = "PROVIDED pad-task"
@@ -123,12 +153,22 @@ def _workshop_tile_bounds(projection, tile: int) -> tuple[int, int, int, int]:
 class WorkshopJourney(FrameBoundJourney):
     """End-to-end physical journey for the shipped Workshop configuration."""
 
-    requires_menu_bar = False
+    # The shipped Workshop viewer fits four tiles at this size.
+    expected_geometry = (160, 48)
     (
         READY,
         TRY_COMMAND,
         TRY_TYPED,
+        PREVIEW_PAD,
+        PREVIEW_WORKSPACE,
+        RESUME_COMMAND,
         TRY_RESULT,
+        TERMINAL_OPEN,
+        TERMINAL_CLOSED,
+        RESULT_OPEN,
+        RESULT_CLOSED,
+        HELP_OPEN,
+        HELP_CLOSED,
         FEXP_FOCUS,
         FEXP_LIBS_SEL,
         FEXP_DOCS_SEL,
@@ -158,6 +198,7 @@ class WorkshopJourney(FrameBoundJourney):
         TEXT_TYPED,
         TEXT_RESULT,
         BROWSE_PAD,
+        SHOW_OPERATIONS,
         PAD_OPERATIONS,
         SERVICES,
         CHECK_OPEN,
@@ -170,10 +211,10 @@ class WorkshopJourney(FrameBoundJourney):
         CON_PZ_LOAD_DONE,
         CON_PZ_EVAL_TYPED,
         CON_PZ_EVAL_DONE,
-    ) = range(45)
+    ) = range(55)
 
     _TILE_STAGES = (
-        (TRY_COMMAND, TRY_RESULT, CONTROL_TILE),
+        (TRY_COMMAND, HELP_CLOSED, CONTROL_TILE),
         (FEXP_FOCUS, FEXP_DOCS_SEL, FEXP_TILE),
         (PAD_FOCUS, PAD_SAVED, PAD_TILE),
         (CON_FOCUS, CALL_RESULT, CONTROL_TILE),
@@ -184,6 +225,7 @@ class WorkshopJourney(FrameBoundJourney):
     def __init__(self, ready_markers: tuple[str, ...]):
         super().__init__(ready_markers)
         self.evidence: dict = {}
+        self.libraries_seen: set[str] = set()
 
     @property
     def final_stage(self) -> int:
@@ -260,6 +302,57 @@ class WorkshopJourney(FrameBoundJourney):
             for item in cards.content.items
         )
 
+    @staticmethod
+    def _preview(projection, bounds, name, detail, action):
+        """Require a summary and its actual button together above the prompt."""
+        left, _, right, bottom = bounds
+        row = bottom - 3
+        line = projection.cell_line(row)[left:right]
+        button = f"[ {action} ]"
+        if name in line and detail in line and button in line:
+            return f"{left + line.index(button) + 2},{row}"
+        return None
+
+    def _menus(self, offer, generation, projection, sender):
+        """Exercise the acknowledged title and all popup hits over the answer."""
+        if (len(_task_labels(projection)) != len(WORKSHOP_TASKS)
+                or not _collection_claims_in(projection, ControlKind.TEXT_AREA,
+                                             _workshop_tile_bounds(projection, PAD_TILE))
+                or not self._items(projection, FEXP_TILE, ItemViewRole.TABLE)
+                or len(projection.menu_signatures) != len(WORKSHOP_TASKS)):
+            raise PhysicalDesktopAcceptanceError(
+                "Control menu lost a Desk tile, menu bar, Pad editor or File Explorer table"
+            )
+        phase = self.stage - self.TRY_RESULT
+        if phase:
+            capture = CONTROL_CAPTURES[(phase - 1) // 2]
+            opened = bool(phase % 2)
+            _, _, menu = _ordinary_menu_in_tile(offer, capture)
+            if bool(menu.state & ControlState.OPEN) != opened:
+                return self._wait(f"{capture.label} menu {'open' if opened else 'closed'}")
+            _require_ordinary_menu_state(offer, capture, opened)
+            if opened:
+                return self._step(
+                    f"{capture.key}-open", "close_ordinary_menu", capture.key,
+                    self.stage + 1, offer, generation, sender,
+                )
+        cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
+        entry = self._entry(projection, _workshop_tile_bounds(projection, CONTROL_TILE))
+        if (not cards or not cards.selected or not entry or entry.content.text
+                or tuple(f.text.strip() for f in cards.selected.fields) != ("Output", "42")):
+            return self._wait("the answer 42 and an empty command field with the menus closed")
+        self.evidence["first_calculation"] = "42"
+        if self.stage == self.HELP_CLOSED:
+            self.evidence["menus_opened_and_closed"] = list(CONTROL_MENUS)
+            return self._focus(
+                FEXP_TILE, "control-help-closed", self.FEXP_FOCUS, offer, generation, sender,
+            )
+        next_menu = CONTROL_CAPTURES[phase // 2]
+        return self._step(
+            "control-first-result" if not phase else f"{capture.key}-closed",
+            "activate_ordinary_menu", next_menu.key, self.stage + 1, offer, generation, sender,
+        )
+
     def after_present(self, offer, generation, projection, sender) -> JourneyProgress:
         if not self._admit(offer, generation, projection, sender):
             return JourneyProgress()
@@ -299,7 +392,7 @@ class WorkshopJourney(FrameBoundJourney):
                 CONTROL_TILE, "workshop-tiles-open", self.TRY_COMMAND, offer, generation, sender
             )
 
-        if self.stage <= self.TRY_RESULT:
+        if self.stage <= self.RESUME_COMMAND:
             bounds = _workshop_tile_bounds(projection, CONTROL_TILE)
             entry = self._entry(projection, bounds)
             if entry is None:
@@ -309,24 +402,50 @@ class WorkshopJourney(FrameBoundJourney):
                     "control-first-line", "send_text", "6 7 * .",
                     self.TRY_TYPED, offer, generation, sender,
                 )
-            if self.stage == self.TRY_TYPED:
-                if entry.content.text != "6 7 * .":
-                    return self._wait(f"the first command without a shortcut, saw {entry.content.text!r}")
-                run = self._action(projection, bounds, "Run")
-                if not run:
-                    return self._wait("the Run action beside the command field")
-                return self._step(
-                    "control-run", "pointer_click", run, self.TRY_RESULT, offer, generation, sender,
-                )
+            if entry.content.text != "6 7 * .":
+                return self._wait(f"the original command draft, saw {entry.content.text!r}")
+            browser = self._items(projection, CONTROL_TILE, ItemViewRole.SECTIONS)
             cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)
-            if (not cards or not cards.selected or entry.content.text
-                    or tuple(f.text.strip() for f in cards.selected.fields) != ("Output", "42")):
-                return self._wait("the answer 42 and an empty command field")
-            self.evidence["first_calculation"] = "42"
-            return self._focus(
-                FEXP_TILE, "control-first-result", self.FEXP_FOCUS, offer, generation, sender
+            if not browser or not cards or not cards.selected:
+                return self._wait("the two lists and the selected terminal result")
+            history = (cards.content.item_total, cards.selected.item_key)
+            if self.stage == self.TRY_TYPED:
+                self.initial_history = history
+            if history != self.initial_history:
+                raise PhysicalDesktopAcceptanceError("preview changed the history or result selection")
+            if self.stage in (self.TRY_TYPED, self.PREVIEW_PAD):
+                if self.stage == self.PREVIEW_PAD:
+                    if (browser.selected != browser.named("Pad")
+                            or not self._preview(projection, bounds, "Pad", "5 operations", "Show operations")):
+                        return self._wait("Pad operation count and Show operations on a single click")
+                name = "Pad" if self.stage == self.TRY_TYPED else "Workspace"
+                item = browser.named(name)
+                if item is None or not _item_shown(browser, item):
+                    return self._wait(f"{name} visible in the browser")
+                return self._step(
+                    f"control-select-{name.lower()}", "item_select", browser.value(item.item_key),
+                    self.stage + 1, offer, generation, sender,
+                )
+            if self.stage == self.PREVIEW_WORKSPACE:
+                if (browser.selected != browser.named("Workspace")
+                        or not self._preview(projection, bounds, "Workspace", "Writable", "Check path")):
+                    return self._wait("Workspace access and Check path on a single click")
+                return self._step(
+                    "control-restore-draft", "send_key", "ctrl+e",
+                    self.RESUME_COMMAND, offer, generation, sender,
+                )
+            if not self._action(projection, bounds, "Commands", "List tasks", "Load module"):
+                return self._wait("the terminal toolbar after returning to the command")
+            run = self._action(projection, bounds, "Run")
+            if not run:
+                return self._wait("the Run action beside the command field")
+            self.evidence["draft_preserved"] = entry.content.text
+            return self._step(
+                "control-run", "pointer_click", run, self.TRY_RESULT, offer, generation, sender,
             )
 
+        if self.stage <= self.HELP_CLOSED:
+            return self._menus(offer, generation, projection, sender)
         if self.stage <= self.FEXP_DOCS_SEL:
             return self._fexp(offer, generation, projection, sender)
         if self.stage <= self.PAD_SAVED:
@@ -384,8 +503,22 @@ class WorkshopJourney(FrameBoundJourney):
             )
 
         if self.stage == self.FEXP_LIBS_SEL:
-            if table is None or table.named("search") is None or table.named("cbor") is None:
-                return self._wait("shipped Libraries directories (search, cbor) listed")
+            if table is None:
+                return self._wait("the list of shipped libraries")
+            # At the shipped window size the two directories can be on
+            # different pages. Require a visible row for each.
+            for name in ("cbor", "search"):
+                item = table.named(name)
+                if item and _item_shown(table, item):
+                    self.libraries_seen.add(name)
+            if len(self.libraries_seen) < 2:
+                content = table.content
+                if self.libraries_seen and content.viewport_first + content.viewport_count < content.item_total:
+                    return self._step(
+                        f"fexp-libraries-scroll-{content.viewport_first}", "item_scroll",
+                        table.value(1), self.stage, offer, generation, sender,
+                    )
+                return self._wait(f"shipped Libraries directories, saw {self.libraries_seen}")
             self.evidence["shipped_libraries_visible"] = True
             docs_row = tree.named("Reference") if tree is not None else None
             if docs_row is None:
@@ -707,11 +840,19 @@ class WorkshopJourney(FrameBoundJourney):
                 "control-received-text", "send_key", "ctrl+g",
                 self.BROWSE_PAD, offer, generation, sender,
             )
+        if self.stage == self.SHOW_OPERATIONS:
+            show = self._preview(projection, bounds, "Pad", "5 operations", "Show operations")
+            if not show:
+                return self._wait("Show operations for Pad")
+            return self._step(
+                "control-show-operations", "pointer_click", show,
+                self.PAD_OPERATIONS, offer, generation, sender,
+            )
         if self.stage in (self.BROWSE_PAD, self.PAD_OPERATIONS, self.SERVICES):
             browser = self._items(projection, CONTROL_TILE, ItemViewRole.SECTIONS)
             items = {item.fields[0].text: item.item_key for item in browser.content.items} if browser else {}
             if self.stage == self.BROWSE_PAD:
-                name, milestone, target = "Pad", "control-browser", self.PAD_OPERATIONS
+                name, milestone, target = "Pad", "control-browser", self.SHOW_OPERATIONS
             elif self.stage == self.PAD_OPERATIONS:
                 if ("Component org.akashic.pad" not in rows
                         or not self._action(projection, bounds, "Inspect", "Call")):
@@ -719,15 +860,24 @@ class WorkshopJourney(FrameBoundJourney):
                 self.last_operation = table.selected.item_key
                 name, milestone, target = "Get file from Pad", "control-pad-operations", self.SERVICES
             else:
-                if (not fields or fields[1] != PAD_URI or table.selected.item_key <= self.last_operation
-                        or not self._action(projection, bounds, "Build", "Load", "Open", "Reveal")):
-                    return self._wait("the file from the browser shortcut")
-                self.evidence["browser_received_file"] = fields[1]
+                if "browser_received_file" not in self.evidence:
+                    if (not fields or fields[1] != PAD_URI or table.selected.item_key <= self.last_operation
+                            or not self._action(projection, bounds, "Build", "Load", "Open", "Reveal")):
+                        return self._wait("the file from the browser shortcut")
+                    self.evidence["browser_received_file"] = fields[1]
                 name, milestone, target = "Workspace", "control-services", self.CHECK_OPEN
+            if browser and name == "Workspace" and name not in items:
+                content = browser.content
+                if content.viewport_first + content.viewport_count < content.item_total:
+                    return self._step(
+                        "control-scroll-to-places", "item_scroll", browser.value(1),
+                        self.SERVICES, offer, generation, sender,
+                    )
             if name not in items:
                 return self._wait(f"{name} in the system browser")
             return self._step(
-                milestone, "item_open", browser.value(items[name]), target, offer, generation, sender,
+                milestone, "item_select" if self.stage == self.BROWSE_PAD else "item_open",
+                browser.value(items[name]), target, offer, generation, sender,
             )
         if self.stage in (self.CHECK_OPEN, self.CHECK_TYPED):
             check = self._entry(projection, bounds, "Check path")

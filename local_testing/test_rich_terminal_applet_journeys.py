@@ -3481,6 +3481,22 @@ def test_the_journey_gives_its_configuration_the_journeys_terminal() -> None:
         geometry(bare + '[viewer]\ncols = "wide"\n', 280, 84)
 
 
+def test_workshop_checks_its_own_window_and_menu_tile() -> None:
+    import rich_terminal_workshop_journey as workshop
+
+    size = akashic_tui.acceptance_geometry("desktop-apt1-workshop")
+    assert size == workshop.WorkshopJourney.expected_geometry == (160, 48)
+    assert akashic_tui.acceptance_geometry("desktop-apt1") == (280, 84)
+    frame = acceptance_runner.RichScreenProjection(*size, (), 0)
+    acceptance_runner._require_canonical_desktop_geometry(frame, size)
+    with pytest.raises(acceptance_runner.PhysicalDesktopAcceptanceError, match="160x48"):
+        acceptance_runner._require_canonical_desktop_geometry(replace(frame, rows=47), size)
+    assert tuple(item.label for item in workshop.CONTROL_CAPTURES) == ("Terminal", "Result", "Help")
+    for item in workshop.CONTROL_CAPTURES:
+        assert acceptance_runner.ORDINARY_MENU_CAPTURES[item.key] == item
+        assert acceptance_runner._desktop_tile_bounds(frame, item.tile, item.grid) == (80, 0, 160, 23)
+
+
 def test_the_command_says_where_it_serves(tmp_path) -> None:
     serving = physical_desktop_acceptance.serving_socket
     log = tmp_path / "command.log"

@@ -2819,25 +2819,27 @@ def _require_cell_fallback_evidence(
 def _desktop_tile_bounds(
     projection: RichScreenProjection,
     tile: int,
+    grid: tuple[int, int] = (DESKTOP_TILE_COLUMNS, DESKTOP_TILE_ROWS),
 ) -> tuple[int, int, int, int]:
-    """Return one canonical Desk tile's logical half-open bounds."""
+    """Return one Desk tile's logical half-open bounds in its journey's grid."""
 
     if not isinstance(projection, RichScreenProjection):
         raise TypeError("projection must be RichScreenProjection")
-    tile_count = DESKTOP_TILE_COLUMNS * DESKTOP_TILE_ROWS
+    columns, rows = grid
+    tile_count = columns * rows
     if (
         not isinstance(tile, int)
         or isinstance(tile, bool)
         or not 0 <= tile < tile_count
     ):
         raise ValueError("tile must select one canonical Desk tile")
-    tile_col = tile % DESKTOP_TILE_COLUMNS
-    tile_row = tile // DESKTOP_TILE_COLUMNS
+    tile_col = tile % columns
+    tile_row = tile // columns
     content_rows = max(1, projection.rows - 1)
-    left = tile_col * projection.cols // DESKTOP_TILE_COLUMNS
-    right = (tile_col + 1) * projection.cols // DESKTOP_TILE_COLUMNS
-    top = tile_row * content_rows // DESKTOP_TILE_ROWS
-    bottom = (tile_row + 1) * content_rows // DESKTOP_TILE_ROWS
+    left = tile_col * projection.cols // columns
+    right = (tile_col + 1) * projection.cols // columns
+    top = tile_row * content_rows // rows
+    bottom = (tile_row + 1) * content_rows // rows
     if right <= left:
         right = min(projection.cols, left + 1)
     if bottom <= top:
@@ -6314,11 +6316,11 @@ def _require_soundlab_desktop_semantics(
 
 def _require_canonical_desktop_geometry(
     projection: RichScreenProjection,
+    expected: tuple[int, int] = (CANONICAL_DESKTOP_COLS, CANONICAL_DESKTOP_ROWS),
 ) -> None:
     """Reject negotiated or delivered geometry drift in canonical acceptance."""
 
     actual = (projection.cols, projection.rows)
-    expected = (CANONICAL_DESKTOP_COLS, CANONICAL_DESKTOP_ROWS)
     if actual != expected:
         raise PhysicalDesktopAcceptanceError(
             f"observed retained frame geometry {actual[0]}x{actual[1]} is not "
@@ -6759,6 +6761,7 @@ class _OrdinaryMenuCapture:
     focus_marker: str
     entries: tuple[tuple[str, str] | None, ...]
     checked: frozenset[str] = frozenset()
+    grid: tuple[int, int] = (DESKTOP_TILE_COLUMNS, DESKTOP_TILE_ROWS)
 
 
 ORDINARY_MENU_CAPTURES = {
@@ -6822,7 +6825,7 @@ def _ordinary_menu_in_tile(
     geometry = RichScreenProjection(offer.cell.cols, offer.cell.rows, (), 0)
     left, top, right, bottom = (
         _desk_content_bounds(geometry) if capture.tile is None
-        else _desktop_tile_bounds(geometry, capture.tile)
+        else _desktop_tile_bounds(geometry, capture.tile, capture.grid)
     )
     matches: list[tuple[RetainedRegionDraw, MenuBarDraw, MenuDraw]] = []
     for region in plane.regions:
@@ -8883,6 +8886,8 @@ class FrameBoundJourney:
         # What a journey that says so is waiting for, for timeout diagnostics.
         self.waiting: str | None = None
 
+    # Check the configured size at launch and again on each actual frame.
+    expected_geometry = (CANONICAL_DESKTOP_COLS, CANONICAL_DESKTOP_ROWS)
     # Whether every presented frame must show a semantic menu bar.
     requires_menu_bar = True
     # A journey that expects a draw shown as CELL, with an empty retained
@@ -12889,10 +12894,11 @@ def run_physical_desktop_acceptance(
 
     if timeout <= 0:
         raise ValueError("timeout must be positive")
-    if (cols, rows) != (CANONICAL_DESKTOP_COLS, CANONICAL_DESKTOP_ROWS):
+    expected_geometry = (FrameBoundJourney if journey is None else journey).expected_geometry
+    if (cols, rows) != expected_geometry:
         raise ValueError(
             "physical Desktop acceptance requires the canonical "
-            f"{CANONICAL_DESKTOP_COLS}x{CANONICAL_DESKTOP_ROWS} geometry"
+            f"{expected_geometry[0]}x{expected_geometry[1]} geometry"
         )
     if font_size <= 0:
         raise ValueError("font_size must be positive")
@@ -13321,7 +13327,7 @@ def run_physical_desktop_acceptance(
                 )
             )
             if frame_projection is not None:
-                _require_canonical_desktop_geometry(frame_projection)
+                _require_canonical_desktop_geometry(frame_projection, expected_geometry)
                 trace.mark(
                     "projection_complete",
                     started_ns=projection_started_ns,

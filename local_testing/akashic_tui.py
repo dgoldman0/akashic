@@ -30069,6 +30069,15 @@ def serve(
     os.execv(sys.executable, command)
 
 
+def acceptance_geometry(profile_name: str) -> tuple[int, int]:
+    """Use the same fixed size for the guest configuration and its viewer."""
+    if profile_name == "desktop-apt1-workshop":
+        from rich_terminal_workshop_journey import WorkshopJourney
+
+        return WorkshopJourney.expected_geometry
+    return DESKTOP_ACCEPTANCE_COLS, DESKTOP_ACCEPTANCE_ROWS
+
+
 def accept_physical_desktop(
     image_path: Path | None,
     *,
@@ -30109,10 +30118,11 @@ def accept_physical_desktop(
     --debug-access under this account; IMAGE_PATH is then None, and the
     server's options are that program's."""
 
-    if (cols, rows) != (DESKTOP_ACCEPTANCE_COLS, DESKTOP_ACCEPTANCE_ROWS):
+    expected = acceptance_geometry(profile_name)
+    if (cols, rows) != expected:
         raise ValueError(
             "physical Desktop acceptance requires the canonical "
-            f"{DESKTOP_ACCEPTANCE_COLS}x{DESKTOP_ACCEPTANCE_ROWS} geometry"
+            f"{expected[0]}x{expected[1]} geometry"
         )
     if (
         isinstance(phase_profile_max_events, bool)
@@ -31963,12 +31973,13 @@ def main() -> int:
             clusters=args.clusters,
         ) else 1
     if args.command == "accept":
+        cols, rows = acceptance_geometry(args.profile)
         return 0 if accept_physical_desktop(
             image_path,
             profile_name=args.profile,
             socket_path=args.socket,
-            cols=DESKTOP_ACCEPTANCE_COLS,
-            rows=DESKTOP_ACCEPTANCE_ROWS,
+            cols=cols,
+            rows=rows,
             ext_mem_mib=ext_mem_mib,
             artifact_root=args.artifact_root,
             timeout=args.timeout,

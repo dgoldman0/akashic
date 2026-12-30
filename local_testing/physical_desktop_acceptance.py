@@ -614,9 +614,11 @@ def command_child(args, tui) -> int:
     if made.returncode != 0:
         raise RuntimeError("fantasy-engine new failed:\n" + (made.stdout + made.stderr).strip())
     configuration = Path(made.stdout.strip().splitlines()[-1].split(": ", 1)[1])
-    configuration.write_text(with_journey_geometry(
-        configuration.read_text(encoding="utf-8"),
-        tui.DESKTOP_ACCEPTANCE_COLS, tui.DESKTOP_ACCEPTANCE_ROWS), encoding="utf-8")
+    configured = with_journey_geometry(
+        configuration.read_text(encoding="utf-8"), *tui.acceptance_geometry(profile))
+    configuration.write_text(configured, encoding="utf-8")
+    font_size = (tomllib.loads(configured)["viewer"]["font-size"]
+                 if args.configuration == "workshop" else 18)
     folder = configuration.parent
     log = args.artifact / "command.log"
     with log.open("w") as stream:
@@ -649,7 +651,7 @@ def command_child(args, tui) -> int:
             "native_extension": str(extension_path), "native_sha256": sha256(extension_path),
             "socket": str(socket_path),
             **({"web_url": web_url} if web_url is not None else {}),
-            "font_size": 18, "action_delay_seconds": 0.75,
+            "font_size": font_size, "action_delay_seconds": 0.75,
             "hold_seconds": 10, "watchdog_seconds": WATCHDOG_SECONDS,
         })
         sys.argv = [str(args.akashic_root / "local_testing/akashic_tui.py"),
@@ -658,7 +660,7 @@ def command_child(args, tui) -> int:
                     *(["--web-url", web_url] if web_url is not None else []),
                     "--artifact-root", str(args.artifact / "evidence"),
                     "--timeout", str(WATCHDOG_SECONDS),
-                    "--font", str(args.font), "--font-size", "18", "--action-delay", "0.75",
+                    "--font", str(args.font), "--font-size", str(font_size), "--action-delay", "0.75",
                     "--hold-seconds", "10"]
         result = tui.main()
     finally:
