@@ -64,15 +64,15 @@
 </menubar>
 
 <!-- ===== Main Layout: sidebar | editor+output ===== -->
-<split id=main-split ratio=20>
+<split id=main-split ratio=25>
 
 <!-- Left: file explorer sidebar -->
 <scroll id=sidebar-scroll>
 <region id=sidebar/>
 </scroll>
 
-<!-- Right: editor tabs (top) + output panel (bottom) -->
-<split id=eo-split ratio=80>
+<!-- The editor takes the available width until a command produces output. -->
+<split id=eo-split ratio=100>
 
 <!-- Top: the editor's tab strip over its text; the strip takes no focus -->
 <region id=editor-area>

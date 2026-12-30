@@ -44,7 +44,10 @@ falls back to the first row.
 
 ### Drawing
 
-Each shown node takes one row.  A branch's mark (▶ collapsed, ▼
+Each node takes the negotiated number of screen rows per list item,
+one by default. A node appears as soon as its first row fits. Scroll
+offsets and the visible count are in nodes. A press anywhere in the
+node's rows addresses that node. A branch's mark (▶ collapsed, ▼
 expanded) is drawn at column depth × 2 of the tree's region, and the
 label two cells to its right.  The selected row is highlighted.
 
@@ -60,7 +63,7 @@ character shows and is published as U+FFFD.
 | Input | Action |
 |-------|--------|
 | Up / Down | Move the selection one row |
-| Page Up / Page Down | Move the selection by the region height |
+| Page Up / Page Down | Move the selection by the number of nodes that fit in the region |
 | Home / End | Select the first / last row |
 | Right | Expand the selected branch |
 | Left | Collapse the selected branch, or select its parent |

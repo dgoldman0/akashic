@@ -117,7 +117,7 @@ from rich_terminal_desktop_acceptance import (
 
 
 UINT64_MAX = 0xFFFFFFFFFFFFFFFF
-TEST_TASKBAR = "[1:Akashic Pa] [2:File Explo] [3:Daybook] [6:Sound Lab]"
+TEST_TASKBAR = "[1:Akashic Pad] [2:File Explorer] [3:Daybook] [6:Sound Lab]"
 TEST_DAYBOOK_INITIAL_DATE = "2026-09-02"
 TEST_DAYBOOK_NEXT_DATE = "2026-09-03"
 
@@ -6478,8 +6478,8 @@ POINTER_FIXTURE_LINES = tuple(
     for line in range(1, 49)
 )
 POINTER_VIEW_ROWS = 36
-FEXPLORER_BUTTON = "[2:File Explo]"
-PAD_BUTTON = "[1:Akashic Pa]"
+FEXPLORER_BUTTON = "[2:File Explorer]"
+PAD_BUTTON = "[1:Akashic Pad]"
 
 
 def _pointer_fixture_state(
@@ -6733,7 +6733,7 @@ def test_journey_without_soundlab_goes_from_pad_to_the_menus_and_the_pointer() -
     assert actions[-1] == ("send_key", "alt+2", 18, 9)
 
     def focused(marker: str) -> RichScreenProjection:
-        tasks = ("[1:Akashic Pa]", "[2:File Explo]", "[3:Daybook]")
+        tasks = ("[1:Akashic Pad]", "[2:File Explorer]", "[3:Daybook]")
         row = " ".join(task[:-1] + "*]" if task[:-1] + "*]" == marker else task
                        for task in tasks)
         assert marker in row

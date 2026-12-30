@@ -212,11 +212,12 @@ fast relaunch during the same Desk session.
 
 The running-slot labels at the left edge of the taskbar are also live pointer
 targets.  Painting and hit-testing use the same exact label builder, including
-the focused `*` and minimized `~` suffixes.  A label shows its title's first
-ten cells, whatever bytes they take: it is built in a block that grows to
-fit, and a label memory cannot hold leaves the shell model unbuilt, as a bank
-memory cannot hold does. Desk's start gives the block a first room and its
-shutdown gives it back.
+the focused `*` and minimized `~` suffixes. Desk measures the running and
+pinned names after allowing for the status, numbers, marks and gaps. If
+the full names do not fit, Desk divides the remaining cells equally and
+shortens each name at a grapheme boundary. The full title stays in the
+shell model. The label buffer grows as needed. Desk leaves the model
+unbuilt if allocation fails and frees the buffer at shutdown.
 
 While Desk runs, an input anywhere on it that refuses text says why in a
 notice (`INP-REFUSE-XT`): "This field is full" when its fixed buffer is full,

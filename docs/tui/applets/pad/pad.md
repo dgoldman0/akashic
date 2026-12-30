@@ -70,8 +70,9 @@ it, see [`local_testing/README.md`](../../../../local_testing/README.md).
   replace, stale-write refusal, and ordinary-file export.
 - Crash-recoverable staged replacement with exact readback, including files
   that shrink and files that grow into fragmented MP64FS extents.
-- Sidebar file explorer and a search/build output pane that holds as much
-  as memory allows.
+- The sidebar opens on the configured documents place, which is Workspace
+  in Workshop. The editor uses the rest of the width until a command shows
+  output or you press Ctrl+J. The output pane holds as much as memory allows.
 - Clipboard copy, cut, and paste.
 - Current-buffer find with wraparound, Find in Open Buffers with dirty and
   untitled-buffer coverage, F3 result navigation, single replacement, go to

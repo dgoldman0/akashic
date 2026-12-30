@@ -81,9 +81,10 @@ def test_control_applet_descriptor_uidl_and_modules_role_clean() -> None:
     assert "<menubar id=mbar>" in uidl
     assert "<region id=control-body" in uidl
     assert "<status id=sbar" in uidl
-    assert "<status" not in uidl.split("<status id=sbar")[0]
-    assert '<label text="System browser"' in uidl
-    assert '<label id=terminal-title text="Terminal"' in uidl
+    assert '<status id=preview when="=false">' in uidl
+    assert 'S" System browser" _CON-SECTION+' in src
+    assert '<action id=prompt do=command text="Command"' in uidl
+    assert uidl.index("<toolbar id=context>") < uidl.index("<region id=control-body")
     assert "<menu label=Terminal>" in uidl and "<menu label=Console>" not in uidl
     assert "<region id=entry " in uidl and "INP-GROWS!" in src
     assert "<region id=browser " in uidl and "LST-ROW-SECTION" in src

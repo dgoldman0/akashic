@@ -68,12 +68,12 @@ from rich_terminal_desktop_acceptance import (
 
 PAD_TILE, CONTROL_TILE, FEXP_TILE, AGENT_TILE = range(4)
 WORKSHOP_TASKS = (
-    "[1:Akashic Pa", "[2:Control", "[3:File Explo", "[4:Agent",
+    "[1:Akashic Pad", "[2:Control", "[3:File Explorer", "[4:Agent",
 )
 FOCUS = {
-    PAD_TILE: "[1:Akashic Pa*]",
+    PAD_TILE: "[1:Akashic Pad*]",
     CONTROL_TILE: "[2:Control*]",
-    FEXP_TILE: "[3:File Explo*]",
+    FEXP_TILE: "[3:File Explorer*]",
     AGENT_TILE: "[4:Agent*]",
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(4)}
@@ -319,12 +319,15 @@ class WorkshopJourney(FrameBoundJourney):
 
     @staticmethod
     def _preview(projection, bounds, name, detail, action):
-        """Require a summary and its actual button together above the prompt."""
-        left, _, right, bottom = bounds
-        row = bottom - 3
-        line = projection.cell_line(row)[left:right]
-        if name in line and detail in line:
-            return WorkshopJourney._action(projection, (left, row, right, row + 1), action)
+        """Require the preview beside the action, directly above the transcript."""
+        left, top, right, bottom = bounds
+        for button in projection.semantic_button_claims:
+            if not (button.label == action and left < button.left < button.right <= right
+                    and top <= button.top < button.bottom <= bottom):
+                continue
+            line = projection.cell_line(button.top)[left:button.left]
+            if name in line and detail in line:
+                return WorkshopJourney._action(projection, (left, button.top, right, button.bottom), action)
         return None
 
     def _menus(self, offer, generation, projection, sender):
@@ -409,7 +412,7 @@ class WorkshopJourney(FrameBoundJourney):
                 return self._wait(f"Control's running apps and places, saw {sorted(names)}")
             if "Reference" in names:
                 raise PhysicalDesktopAcceptanceError("Control listed the docs binding reserved for Pad and File Explorer")
-            toolbar = (browser.left, browser.bottom, browser.right + 1, browser.bottom + 1)
+            toolbar = (browser.left, bounds[1], browser.right + 1, browser.top)
             if not self._action(projection, toolbar, "Browse", "Refresh"):
                 raise PhysicalDesktopAcceptanceError("missing or clipped rich browser buttons")
             cards = self._items(projection, CONTROL_TILE, ItemViewRole.CARDS)

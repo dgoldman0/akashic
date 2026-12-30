@@ -8,7 +8,7 @@ most 64 visible slots, cut a taskbar title at 128 bytes, and its sandbox
 screens cut the question at 192 bytes and every other line at 160.  Here
 the built-ins table grows with what a boot installs, and a table memory
 cannot hold throws ANS -59, which Desk words as memory; a taskbar label
-holds its title's first ten cells whatever their bytes; a screen's line
+holds its share of the title whatever the byte count. A screen's line
 holds all it says, or says that memory ran short; and an input that
 refuses text, anywhere on the Desk, says why.
 """
@@ -129,14 +129,15 @@ def test_a_table_memory_cannot_hold_throws(forth):
     ])
 
 
-def test_a_taskbar_label_holds_ten_cells_whatever_their_bytes(forth):
+def test_taskbar_title_uses_available_cells_and_keeps_graphemes_whole(forth):
     # Ten cells of 41 bytes each, 410 bytes, where the old buffer kept 128.
     out = values(run(forth, [
-        "SLOT-NEW T-SLOT @ _DESK-TASKBAR-LABEL",
+        "SLOT-NEW T-SLOT @ 10 _DESK-TASKBAR-LABEL",
         '2DUP ." bytes=" NIP N. ." cells=" GR-SWIDTH N.',
-        'T-SLOT @ _DESK-TASKBAR-LABEL DROP 3 ." head=" TYPE',
+        'T-SLOT @ 10 _DESK-TASKBAR-LABEL DROP 3 ." head=" TYPE SPACE',
+        'T-SLOT @ 20 _DESK-TASKBAR-LABEL GR-SWIDTH ." full=" N.',
     ]))
-    assert out == {"bytes": "415", "cells": "15", "head": "[7:"}
+    assert out == {"bytes": "415", "cells": "15", "head": "[7:", "full": "17"}
 
 
 def test_a_screen_line_holds_all_it_says_or_says_memory_ran_short(forth):

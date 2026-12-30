@@ -257,9 +257,9 @@ DEFER _PAD-DOC-RECOUNT  ( -- )
 \  Layout (see pad.uidl):
 \    uidl (stack)
 \      menubar#mbar
-\      split#main-split (ratio=20)
+\      split#main-split (ratio=25)
 \        scroll#sidebar-scroll > region#sidebar       (EXPL widget)
-\        split#eo-split (ratio=80)
+\        split#eo-split (ratio=100 until there is output)
 \          region#editor-area                          (panel widget)
 \          scroll#output-scroll > textarea#output
 \      status#sbar > label * 4
@@ -839,8 +839,9 @@ VARIABLE _PDT-RGN
     \ ---- sbar-tabs: N tabs ----
     _PAD-BUF-CNT @ NUM>STR                  ( addr len )
     _PAD-STXT SWAP DUP >R CMOVE
-    S"  tabs" _PAD-STXT R@ + SWAP CMOVE
-    R> 5 +                                   ( total-len )
+    _PAD-BUF-CNT @ 1 = IF S"  tab" ELSE S"  tabs" THEN
+    TUCK _PAD-STXT R@ + SWAP CMOVE
+    R> +                                     ( total-len )
     _PAD-E-SBAR-TABS @ ?DUP IF
         S" text" _PAD-STXT 4 PICK UTUI-SET-ATTR
     THEN
@@ -3270,7 +3271,7 @@ VARIABLE _PPSUB-MODE
         _PAD-E-MAIN-SPLIT @ S" ratio" S" 0" UTUI-SET-ATTR
     ELSE
         -1 _PAD-SIDEBAR-VIS !
-        _PAD-E-MAIN-SPLIT @ S" ratio" S" 20" UTUI-SET-ATTR
+        _PAD-E-MAIN-SPLIT @ S" ratio" S" 25" UTUI-SET-ATTR
     THEN
     _PAD-VIEW-CHECKS ;
 
@@ -3418,7 +3419,7 @@ VARIABLE _PSW-BYTE
     \ ---- Initialize state ----
     _PAD-INIT-BUF-TABLE
     -1 _PAD-SIDEBAR-VIS !
-    -1 _PAD-OUTPUT-VIS !
+    0 _PAD-OUTPUT-VIS !
     0 _PAD-SHOW-HIDDEN !
     0 _PAD-EXPL !
     0 _PAD-TABS !
@@ -3484,6 +3485,9 @@ VARIABLE _PSW-BYTE
         UTUI-ELEM-RGN RGN-NEW
         _PAD-SET @
         EXPL-NEW _PAD-EXPL !
+        _PAD-SET @ PLSET-DOCUMENTS ?DUP IF
+            _PAD-EXPL @ EXPL-TREE SWAP TREE-SELECT
+        THEN
         ['] _PAD-ON-EXPL-OPEN _PAD-EXPL @ EXPL-ON-OPEN
         _PAD-EXPL @ _PAD-E-SIDEBAR @ UTUI-WIDGET-SET
     THEN

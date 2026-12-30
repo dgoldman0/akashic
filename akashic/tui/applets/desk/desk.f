@@ -3817,12 +3817,12 @@ VARIABLE _DESK-TB-POS
     SWAP APP.TITLE-U @ ;
 
 \ Build the exact live-slot label used by both painting and pointer
-\ hit-testing: "[", the slot's id, ":", the title's first ten cells, "*"
+\ hit-testing: "[", the slot's id, ":", the title within its share, "*"
 \ when it has focus or "~" when minimized, and "]".  The separator cell
 \ is deliberately not part of the label.  0 0 when memory cannot hold it.
-: _DESK-TASKBAR-LABEL  ( slot -- addr len | 0 0 )
+: _DESK-TASKBAR-LABEL  ( slot title-cells -- addr len | 0 0 )
     0 _DESK-TB-POS !
-    DUP _DTB-TITLE$ 2DUP DUP 10 SHM-TEXT-PREFIX DROP NIP
+    >R DUP _DTB-TITLE$ 2DUP DUP R> SHM-TEXT-PREFIX DROP NIP
     DUP 32 + _DTB-FIT 0= IF 2DROP DROP 0 0 EXIT THEN
     91 _DTB-CH
     2 PICK _SL-ID @ _DTB-DIGIT
@@ -3995,9 +3995,40 @@ VARIABLE _DSM-LIMIT
     THEN
     _DSM-SLOT-TITLE _DSM-TITLE! 0= IF _DSM-CANCEL THEN ;
 
+\ Give the names the space left after the status, separators, task
+\ numbers and state marks. Use full names whenever the whole row fits.
+\ On smaller screens divide the remaining space among the entries.
+VARIABLE _DTB-NAMES
+VARIABLE _DTB-CELLS
+VARIABLE _DTB-ROOM
+: _DTB-PIN-TITLE ( entry -- a u )
+    DUP ACE-TITLE$ DUP IF ROT DROP ELSE 2DROP ACE-ID$ THEN ;
+: _DTB-COUNT-NAME ( a u -- )
+    GR-SWIDTH _DTB-CELLS +! 1 _DTB-NAMES +! ;
+: _DTB-MEASURE ( available -- )
+    _DTB-ROOM ! 0 _DTB-CELLS ! 0 _DTB-NAMES !
+    _DESK-HEAD @ BEGIN ?DUP WHILE
+        DUP AHS-OVERLAY? 0= OVER AHS-CALLABLE? AND IF
+            DUP _DTB-TITLE$ _DTB-COUNT-NAME
+            DUP _SL-ID @ NUM>STR NIP 4 +    \ brackets, colon, gap
+            OVER _SL-STATE @ DUP _ST-FOCUSED = SWAP _ST-MINIMIZED = OR IF 1+ THEN
+            NEGATE _DTB-ROOM +!
+        THEN _SL-NEXT @
+    REPEAT
+    _DESK-HOTBAR-N @ IF
+        -2 _DTB-ROOM +!                    \ divider and gap
+        _DESK-HOTBAR-N @ 0 ?DO
+            I CELLS _DESK-HOTBAR-ROWS + @ _DESK-CATALOG @ ACAT-NTH
+            _DTB-PIN-TITLE _DTB-COUNT-NAME -3 _DTB-ROOM +!
+        LOOP
+    THEN
+    _DTB-ROOM @ 1+ 0 MAX DUP _DTB-CELLS @ < IF
+        _DTB-NAMES @ 1 MAX /
+    THEN 1 MAX _DTB-CELLS ! ;
+
 : _DSM-TASK ( slot -- )
     _DSM-SA !
-    _DSM-SA @ _DESK-TASKBAR-LABEL
+    _DSM-SA @ _DTB-CELLS @ _DESK-TASKBAR-LABEL
     DUP 0= IF 2DROP FALSE _DSM-OK ! EXIT THEN
     2DUP GR-SWIDTH _DSM-WIDTH !
     _DSM-U ! _DSM-A !
@@ -4011,12 +4042,12 @@ VARIABLE _DSM-LIMIT
     _DSM-SLOT-TITLE _DSM-TITLE! 0= IF _DSM-CANCEL EXIT THEN
     _DSM-WIDTH @ 1+ _DSM-COL +! ;
 
-\ A pinned entry's label: its title's first ten cells, or its id's, between
+\ A pinned entry's label: its share of its title or id, between
 \ marks that say how it stands.  False when memory cannot hold it.
 : _DSM-PIN-LABEL ( -- ok? )
     0 _DESK-TB-POS !
-    _DSM-ENTRY @ ACE-TITLE$ DUP 0= IF 2DROP _DSM-ENTRY @ ACE-ID$ THEN
-    2DUP DUP 10 SHM-TEXT-PREFIX DROP NIP
+    _DSM-ENTRY @ _DTB-PIN-TITLE
+    2DUP DUP _DTB-CELLS @ SHM-TEXT-PREFIX DROP NIP
     DUP 2 + _DTB-FIT 0= IF 2DROP FALSE EXIT THEN
     _DSM-ENTRY @ ACE-QUARANTINED?
     _DSM-ENTRY @ ACE.STATE @ ACAT-R-FAILED = OR IF
@@ -4125,11 +4156,12 @@ VARIABLE _DSM-LIMIT
     _DESK-STATUS-FIELD
     _DSF-VISIBLE? IF _DSF-COL @ 1- ELSE SCR-W THEN 0 MAX _DSM-LIMIT !
     _DSM-M @ SHM.FLAGS @ SHM-F-TASKBAR-HIDDEN AND 0= IF
+        _DESK-HOTBAR-COLLECT
+        _DSM-LIMIT @ _DTB-MEASURE
         _DESK-HEAD @ BEGIN ?DUP WHILE
             DUP AHS-OVERLAY? 0= OVER AHS-CALLABLE? AND IF DUP _DSM-TASK THEN
             _SL-NEXT @
         REPEAT
-        _DESK-HOTBAR-COLLECT
         _DESK-HOTBAR-N @ IF
             _DSM-COL @ 4 + _DSM-LIMIT @ <= IF
                 _DSM-COL @ _DSM-M @ SHM.DIVIDER-COL ! 2 _DSM-COL +!

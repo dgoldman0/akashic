@@ -31,33 +31,33 @@
 </menubar>
 <split ratio=28>
 <region id=system arrange=stack>
-<label text="System browser" style=color:white;font-weight:bold;background-color:#151d28/>
-<scroll focusable=false>
-<region id=browser style=color:#eeeeee;background-color:#151d28/>
-</scroll>
 <toolbar>
 <action do=browse text="Browse" style=color:white;background-color:#29456c/>
 <action do=refresh text="Refresh" style=color:white;background-color:#34415b/>
 </toolbar>
+<scroll focusable=false>
+<region id=browser style=color:#eeeeee;background-color:#151d28/>
+</scroll>
 </region>
 <region id=terminal arrange=stack>
-<label id=terminal-title text="Terminal" style=color:white;font-weight:bold;background-color:#121821/>
-<scroll focusable=false>
-<region id=control-body style=color:#eeeeee;background-color:#121821/>
-</scroll>
 <toolbar id=context>
-<label id=selection when="=false" style=color:white;font-weight:bold;background-color:#151d28;text-align:center/>
+<status id=preview when="=false">
+<label id=selection style=color:white;font-weight:bold;background-color:#151d28/>
+</status>
 <action id=first do=tool text="Commands" style=color:white;background-color:#00695c/>
 <action id=second do=tool text="List system" style=color:white;background-color:#34517a/>
 <action id=third do=tool text="Load" style=color:white;background-color:#394362/>
 <action id=fourth do=tool text="Reveal" style=color:white;background-color:#354961/>
 </toolbar>
+<scroll focusable=false>
+<region id=control-body style=color:#eeeeee;background-color:#121821/>
+</scroll>
 </region>
 </split>
 <toolbar id=command-line>
-<split ratio=13>
-<label id=prompt text="Command >" style=color:#84f6da;font-weight:bold;background-color:#121821;text-align:center/>
-<split ratio=75>
+<split ratio=14>
+<action id=prompt do=command text="Command" style=color:#84f6da;background-color:#121821/>
+<split ratio=79>
 <region id=entry style=color:white;background-color:#173548/>
 <action id=submit do=submit text="Run" default=true style=color:white;background-color:#00695c/>
 </split>

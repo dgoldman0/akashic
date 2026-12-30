@@ -1495,6 +1495,9 @@ VARIABLE _FPR-LEN
     _FEXP-SET @
     EXPL-NEW
     _FEXP-EXPL !
+    \ Workshop's documents role points at Workspace. Highlight the
+    \ same place the listing and path show, before installing callbacks.
+    _FEXP-EXPL @ EXPL-TREE _FEXP-DIR-PLACE @ TREE-SELECT
     ['] _FEXP-ON-SELECT _FEXP-EXPL @ EXPL-ON-SELECT
     ['] _FEXP-ON-OPEN   _FEXP-EXPL @ EXPL-ON-OPEN
     _FEXP-EXPL @ _FEXP-E-SIDEBAR @ UTUI-WIDGET-SET

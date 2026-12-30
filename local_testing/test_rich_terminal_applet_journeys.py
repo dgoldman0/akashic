@@ -320,7 +320,7 @@ def _pad_frame(
             0: " File  Build  Edit  Selection  View  Go  Help",
             2: " Untitled",
             81: f" {status}  Ln {primary[0]}, Col {before + 1}",
-            ROWS - 1: "[1:Akashic Pa*]" if focused else "[1:Akashic Pa]",
+            ROWS - 1: "[1:Akashic Pad*]" if focused else "[1:Akashic Pad]",
         },
         (acceptance_runner.PAD_MENU_SIGNATURE,),
     )
@@ -556,7 +556,7 @@ def test_pad_alone_types_mixed_text_and_moves_by_whole_characters() -> None:
     ]
     assert results[-1][0].complete
     assert journey.stage == journey.final_stage
-    assert journey.final_cell_markers == ("[1:Akashic Pa*]", styled_text.EXAMPLE_LINE)
+    assert journey.final_cell_markers == ("[1:Akashic Pad*]", styled_text.EXAMPLE_LINE)
 
 
 def test_pad_alone_sends_again_a_key_held_back_until_a_newer_frame() -> None:
@@ -2166,7 +2166,7 @@ def _empty_frame(*placements):
     """A frame whose retained scene is empty, so the viewer shows CELL, with
     Pad focused in the taskbar and PLACEMENTS in CELL."""
 
-    offer = _cell_offer(1, (*placements, (ROWS - 1, 0, "[1:Akashic Pa*]")))
+    offer = _cell_offer(1, (*placements, (ROWS - 1, 0, "[1:Akashic Pad*]")))
     offer = replace(offer, retained=replace(offer.retained, regions=()))
     projection = acceptance_runner.reconstruct_retained_screen(
         offer, require_menu_bar=False, allow_empty=True
@@ -2223,7 +2223,7 @@ def test_small_terminal_shows_unfitting_screens_as_cell_and_returns_to_rich() ->
         ("small-terminal-rich-again", []),
     ]
     assert results[-1][0].complete
-    assert journey.final_cell_markers == ("[1:Akashic Pa*]", styled_text.EXAMPLE_LINE)
+    assert journey.final_cell_markers == ("[1:Akashic Pad*]", styled_text.EXAMPLE_LINE)
 
 
 def test_small_terminal_refuses_a_screen_that_fit_or_a_plain_start() -> None:
@@ -2556,7 +2556,7 @@ def _fexp_frame(selected: str = "large.txt", *, status: bool = True, rename: str
     was not found, and with RENAMED, its notice that the file was
     renamed."""
 
-    rows = {0: " File  Edit  View  Tools", ROWS - 1: "[1:File Explo*]"}
+    rows = {0: " File  Edit  View  Tools", ROWS - 1: "[1:File Explorer*]"}
     if status:
         rows[81] = f" /{selected}"
     frame = _screen(rows, (acceptance_runner.FEXPLORER_MENU_SIGNATURE,))
@@ -2749,7 +2749,7 @@ def _launcher(*, modal=True, lines=None, inactive=False, beneath=True, shell=Tru
     bar = acceptance_runner._SemanticTaskBarClaim(
         ControlIdentity(1, 1, 30_200), ControlState.VISIBLE,
         acceptance_runner._LogicalRectangle(0, ROWS - 1, 10, ROWS), ())
-    projection = _screen({ROWS - 1: "[1:File Explo*]"},
+    projection = _screen({ROWS - 1: "[1:File Explorer*]"},
                          (acceptance_runner.FEXPLORER_MENU_SIGNATURE,))
     held = {bar.identity} | ({projection.menu_bar_identities[0]} if beneath else set())
     projection = replace(
@@ -2872,7 +2872,7 @@ def test_only_file_explorer_and_pad_follow_the_user_volume() -> None:
     # in Documents.
     pad = applet_journey("pad", PAD_READY, user_volume=True)
     assert pad.final_stage == PadAloneJourney.SIDEBAR_EXPANDED
-    assert pad.final_cell_markers == ("[1:Akashic Pa*]", PAD_SAVED_AS)
+    assert pad.final_cell_markers == ("[1:Akashic Pad*]", PAD_SAVED_AS)
     assert applet_journey("pad", PAD_READY).final_stage == PadAloneJourney.LINK_FOLLOWED
     assert isinstance(applet_journey("daybook", DAYBOOK_READY, user_volume=True),
                       DaybookAloneJourney)
@@ -2900,7 +2900,7 @@ def _listing(rows, *, status: str, selected: str | None = None, place: str = "Do
     it; and NOTICE, its notice."""
 
     frame = _screen({0: " File  Edit  View  Tools", 81: f" {status}",
-                     ROWS - 1: "[1:File Explo*]"},
+                     ROWS - 1: "[1:File Explorer*]"},
                     (acceptance_runner.FEXPLORER_MENU_SIGNATURE,))
     items = tuple(
         ViewItem(ordinal + 1, 0, ordinal, 0,

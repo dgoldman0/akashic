@@ -298,6 +298,11 @@ VARIABLE _TREE-ROW0-KEY
 VARIABLE _TREE-S-CURSOR
 VARIABLE _TREE-S-SCROLL
 
+\ Offsets and page moves count nodes.  The last node fits as soon as
+\ its first screen row does, just as in a list with uniform row height.
+: _TREE-PAGE  ( w -- nodes )
+    WDG-REGION RGN-H SCR-LIST-ROW-HEIGHT TUCK 1- + SWAP / ;
+
 \ _TREE-SCAN ( w -- )
 \   Scan the rows, and work out the selection and the scroll they leave,
 \   as _TREE-S-CURSOR and _TREE-S-SCROLL: the selection on a shown row (the
@@ -312,7 +317,7 @@ VARIABLE _TREE-S-SCROLL
         _TREE-ROW0-KEY @ _TREE-S-CURSOR !
         0 _TREE-CUR-ROW !
     THEN
-    _TREE-TOTAL @ OVER WDG-REGION RGN-H - 0 MAX
+    _TREE-TOTAL @ OVER _TREE-PAGE - 0 MAX
     SWAP _TREE-O-SCROLL + @ MIN 0 MAX _TREE-S-SCROLL ! ;
 
 \ _TREE-SETTLE ( w -- )
@@ -331,9 +336,10 @@ VARIABLE _TREE-S-SCROLL
 
 VARIABLE _TREE-SCRL
 VARIABLE _TREE-VH
+VARIABLE _TREE-STRIDE
 
 : _TREE-DRAW-LINE  ( node depth key parent-key row -- )
-    DUP _TREE-SCRL @ - DUP _TREE-VH @ < 0= IF
+    DUP _TREE-SCRL @ - _TREE-STRIDE @ * DUP _TREE-VH @ < 0= IF
         DROP _TREE-SKIP -1 _TREE-FOUND ! EXIT
     THEN
     DUP 0< IF DROP _TREE-SKIP EXIT THEN          ( n d k p row srow )
@@ -359,6 +365,7 @@ VARIABLE _TREE-VH
     DUP _TREE-SETTLE
     DUP _TREE-O-SCROLL + @ _TREE-SCRL !
     DUP WDG-REGION RGN-H _TREE-VH !
+    SCR-LIST-ROW-HEIGHT _TREE-STRIDE !
     DRW-STYLE-RESTORE
     32 0 0 _TREE-VH @ 4 PICK WDG-REGION RGN-W DRW-FILL-RECT
     ['] _TREE-DRAW-LINE _TREE-WALK
@@ -372,7 +379,7 @@ VARIABLE _TREE-VH
 : _TREE-SHOW-ROW  ( row w -- )
     >R
     DUP R@ _TREE-O-SCROLL + @ < IF R> _TREE-O-SCROLL + ! EXIT THEN
-    R@ WDG-REGION RGN-H
+    R@ _TREE-PAGE
     2DUP R@ _TREE-O-SCROLL + @ + < IF 2DROP R> DROP EXIT THEN
     - 1+ 0 MAX R> _TREE-O-SCROLL + ! ;
 
@@ -434,7 +441,7 @@ VARIABLE _TREE-VH
 : _TREE-WHEEL  ( rows widget -- )
     >R R@ _TREE-O-SCROLL + @ +
     DUP 0< IF DROP 0 THEN
-    R@ _TREE-VIS-COUNT R@ WDG-REGION RGN-H -
+    R@ _TREE-VIS-COUNT R@ _TREE-PAGE -
     DUP 0< IF DROP 0 THEN
     2DUP > IF NIP ELSE DROP THEN
     R@ _TREE-O-SCROLL + ! R> WDG-DIRTY ;
@@ -475,7 +482,7 @@ VARIABLE _TPT-COL
             0xFFFF AND _TPT-W @ WDG-REGION RGN-COL - _TPT-COL !
             _TPT-ROW @ 0< IF 0 EXIT THEN
             _TPT-W @ _TREE-SETTLE
-            _TPT-ROW @ _TPT-W @ _TREE-O-SCROLL + @ +
+            _TPT-ROW @ SCR-LIST-ROW-HEIGHT / _TPT-W @ _TREE-O-SCROLL + @ +
             DUP _TREE-TOTAL @ < 0= IF DROP -1 EXIT THEN
             _TPT-W @ SWAP _TREE-AT-ROW 0= IF -1 EXIT THEN
             _TREE-F-DEPTH @ _TREE-INDENT * _TPT-COL @ = >R
@@ -505,11 +512,11 @@ VARIABLE _TPT-COL
         KEY-HOME OF 0 SWAP _TREE-SELECT-ROW -1 ENDOF
         KEY-END OF _TREE-TOTAL @ 1- SWAP _TREE-SELECT-ROW -1 ENDOF
         KEY-PGUP OF
-            _TREE-CUR-ROW @ OVER WDG-REGION RGN-H - 0 MAX
+            _TREE-CUR-ROW @ OVER _TREE-PAGE - 0 MAX
             SWAP _TREE-SELECT-ROW -1
         ENDOF
         KEY-PGDN OF
-            _TREE-CUR-ROW @ OVER WDG-REGION RGN-H + _TREE-TOTAL @ 1- MIN
+            _TREE-CUR-ROW @ OVER _TREE-PAGE + _TREE-TOTAL @ 1- MIN
             SWAP _TREE-SELECT-ROW -1
         ENDOF
         KEY-RIGHT OF
@@ -703,7 +710,7 @@ VARIABLE _TREE-CF-N
     THEN _TREE-C-WIDTH !
     _TREE-C-W @ _TREE-SCAN
     _TREE-S-SCROLL @ _TREE-C-FIRST !
-    _TREE-TOTAL @ _TREE-C-FIRST @ - _TREE-C-H @ MIN 0 MAX _TREE-C-COUNT !
+    _TREE-TOTAL @ _TREE-C-FIRST @ - _TREE-C-W @ _TREE-PAGE MIN 0 MAX _TREE-C-COUNT !
     _TREE-C-FIRST @ _TREE-C-COUNT @ + _TREE-CUR-ROW @ 1+ MAX _TREE-C-END !
     _TREE-C-ROOT-STATE _TREE-C-STATE !
     _TREE-C-ROOT @ 0 0 _TREE-C-H @ _TREE-C-WIDTH @ _TREE-C-STATE @
@@ -838,13 +845,13 @@ VARIABLE _TREE-CF-N
 : TREE-SCROLL-INFO  ( widget -- content-h offset visible-h )
     DUP _TREE-SCAN
     _TREE-TOTAL @ _TREE-S-SCROLL @
-    ROT WDG-REGION RGN-H ;
+    ROT _TREE-PAGE ;
 
 \ TREE-SCROLL-SET ( offset widget -- )
 \   Set scroll-top directly (clamped).  Does NOT change the selection.
 : TREE-SCROLL-SET  ( offset widget -- )
     >R
-    R@ _TREE-VIS-COUNT R@ WDG-REGION RGN-H -
+    R@ _TREE-VIS-COUNT R@ _TREE-PAGE -
     DUP 0< IF DROP 0 THEN              \ max scroll
     MIN  0 MAX                          \ clamp 0..max
     R@ _TREE-O-SCROLL + !

@@ -24681,7 +24681,7 @@ def smoke(
             # the original pointer event into the child.
             session.send_key("alt+2")
             if not wait_screen(
-                "[2:File Explo*]",
+                "[2:File Explorer*]",
                 "Desk did not focus File Explorer for pointer setup",
             ):
                 return
@@ -24701,23 +24701,23 @@ def smoke(
 
             session.send_key("alt+1")
             if not wait_screen(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Desk did not focus Pad for pointer contracts",
             ):
                 return
             session.send_key("alt+m")
             if not wait_screen(
-                "[1:Akashic Pa~]",
+                "[1:Akashic Pad~]",
                 "Desk did not minimize Pad for taskbar pointer contracts",
             ) or not wait_screen(
-                "[2:File Explo*]",
+                "[2:File Explorer*]",
                 "Desk did not focus File Explorer after minimizing Pad",
             ):
                 return
 
             screen = session.snapshot()
             taskbar_row = screen.rows - 1
-            minimized_label = "[1:Akashic Pa~]"
+            minimized_label = "[1:Akashic Pad~]"
             pad_hits = [
                 (row, col)
                 for row, col in screen.find(minimized_label)
@@ -24736,21 +24736,21 @@ def smoke(
             separator_text = screen.text()
             if (
                 minimized_label not in separator_text
-                or "[2:File Explo*]" not in separator_text
+                or "[2:File Explorer*]" not in separator_text
             ):
                 journey_errors.append("Desk's taskbar separator changed focus")
                 return
 
             send_sgr_mouse(label_row, label_col + 1)
             if not wait_screen(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Pad's live taskbar label did not restore and focus it",
             ):
                 return
 
             screen = session.snapshot()
             taskbar_row = screen.rows - 1
-            explorer_label = "[2:File Explo]"
+            explorer_label = "[2:File Explorer]"
             explorer_hits = [
                 (row, col)
                 for row, col in screen.find(explorer_label)
@@ -24765,8 +24765,8 @@ def smoke(
                 return
             release_text = screen.text()
             if (
-                "[1:Akashic Pa*]" not in release_text
-                or "[2:File Explo*]" in release_text
+                "[1:Akashic Pad*]" not in release_text
+                or "[2:File Explorer*]" in release_text
             ):
                 journey_errors.append("A taskbar button release changed Desk focus")
                 return
@@ -24780,7 +24780,7 @@ def smoke(
                 return
             send_sgr_mouse(*details_hits[0])
             if wait_screen(
-                "[2:File Explo*]",
+                "[2:File Explorer*]",
                 "Clicking File Explorer did not focus slot 2",
             ) and preview_observable:
                 wait_desktop_tile(
@@ -25556,7 +25556,7 @@ def smoke(
         def run_local_applet_journey() -> None:
             session.send_key("alt+1")
             if not wait_screen(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Desk did not focus Pad for the local applet journey",
             ):
                 return
@@ -25638,13 +25638,13 @@ def smoke(
             # teardown boundary after several context switches and relayouts.
             session.send_key("alt+1")
             if not wait_screen(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Desk did not refocus Pad before its close regression",
             ):
                 return
             session.send_key("alt+w")
             if not wait_screen_gone(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Desk did not close Pad after the local applet journey",
             ):
                 return
@@ -27323,7 +27323,7 @@ def smoke(
                 return
             session.send_key("ctrl+o")
             if not wait_screen(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Daybook Ctrl+O did not route its semantic source to Pad",
                 step_budget=800_000_000,
                 wall_timeout=20.0,
@@ -27416,7 +27416,7 @@ def smoke(
 
             session.send_key("alt+1")
             if not wait_screen(
-                "[1:Akashic Pa*]",
+                "[1:Akashic Pad*]",
                 "Desk did not refocus Pad for the stale save",
             ):
                 return
@@ -28459,7 +28459,7 @@ def smoke(
             if profile_name == "desktop":
                 session.send_key("alt+1")
                 wait_screen(
-                    "[1:Akashic Pa*]",
+                    "[1:Akashic Pad*]",
                     "Desk did not focus Pad before its edit journey",
                 )
             session.send_text("smoke")
@@ -29307,7 +29307,7 @@ def smoke(
                 )
             if (
                 profile_name == "desktop"
-                and resized_text.count("[1:Akashic Pa") != 1
+                and resized_text.count("[1:Akashic Pad") != 1
             ):
                 journey_errors.append("Desk left a stale taskbar after resize")
 
@@ -29549,7 +29549,7 @@ def smoke(
             ):
                 session.send_key("ctrl+o")
                 if wait_screen(
-                    "[1:Akashic Pa*]",
+                    "[1:Akashic Pad*]",
                     "resource.open did not route File Explorer's selection to Pad",
                 ):
                     wait_desktop_tile(
@@ -29559,7 +29559,7 @@ def smoke(
                     )
                 session.send_key("alt+2")
                 wait_screen(
-                    "[2:File Explo*]",
+                    "[2:File Explorer*]",
                     "Desk did not return to File Explorer after resource.open",
                 )
 
@@ -29721,7 +29721,7 @@ def smoke(
                     journey_errors.append(
                         "Desk global app shortcuts leaked digits into Pad"
                     )
-                if "[2:File Explo*]" not in final_text:
+                if "[2:File Explorer*]" not in final_text:
                     journey_errors.append(
                         "Desk did not leave File Explorer focused after Alt+2"
                     )

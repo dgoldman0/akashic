@@ -42,7 +42,7 @@ REQUIRE terminal.f
     THEN ;
 
 : _CON-HELLO  ( -- )
-    S" Getting started" S" Click an app or place on the left. Its actions appear above the command line. Ctrl+E resumes typing."
+    S" Getting started" S" Select an app or place to see its actions above."
     _CON-GUIDE 0 0 _CON-ADD
     _CON-GUIDE-XT @ ?DUP IF FALSE SWAP EXECUTE THEN ;
 
@@ -82,7 +82,7 @@ REQUIRE terminal.f
         _CON-ENTRY-TEXT _CON-SUSPENDED CV-STRING! IF 2DROP DROP _CON-OOM EXIT THEN
     THEN
     _CON-SUBJECT @ _CON-PROMPT-ROW ! ROT _CON-PROMPT-XT !
-    _CON-INVALIDATE S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Input >" UTUI-SET-ATTR THEN
+    _CON-INVALIDATE S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Input" UTUI-SET-ATTR THEN
     2DUP _CON-ENTRY-LABEL _CON-ENTRY-W @ INP-SET-PLACEHOLDER
     _CON-ENTRY-W @ INP-CLEAR _CON-FOCUS-ENTRY ;
 
@@ -213,7 +213,7 @@ REQUIRE terminal.f
     _CON-PROMPT-XT @ IF
         _CON-INVALIDATE 0 _CON-PROMPT-XT ! _CON-SUSPENDED _CON-STR _CON-SET-TEXT
         _CON-SUSPENDED CV-FREE _CON-PLACEHOLDER S" Run" _CON-ENTRY-LABEL
-        S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Command >" UTUI-SET-ATTR THEN
+        S" prompt" UTUI-BY-ID ?DUP IF S" text" S" Command" UTUI-SET-ATTR THEN
     ELSE
         _CON-ENTRY-W @ INP-CLEAR _CON-RECALL-RESET
     THEN _CON-FOCUS-ENTRY ;
@@ -234,7 +234,7 @@ REQUIRE terminal.f
 : _CON-BROWSE  ( -- )
     _CON-NAV @ 0= IF EXIT THEN
     _CON-NAV @ LST-SELECTED _CON-REMEMBER-LINK _CON-LINKS-CLEAR
-    S" Start here" _CON-SECTION+
+    S" System browser" _CON-SECTION+
     S" pad.document.active" _CON-OWNER IF
         S" Get file from Pad" ['] _CON-DO-PAD _CON-CHOICE
     THEN
@@ -356,7 +356,7 @@ REQUIRE terminal.f
     DUP 0< _CON-FOCUS-LINK @ 0< <> SWAP _CON-FOCUS-LINK !
     _CON-BAR-COUNT @ >R 0 _CON-BAR-COUNT ! _CON-MAKE-BAR
     R> _CON-BAR-COUNT @ <> OR IF
-        S" selection" UTUI-BY-ID S" when"
+        S" preview" UTUI-BY-ID S" when"
         _CON-FOCUS-LINK @ 0< IF S" =false" ELSE S" =true" THEN UTUI-SET-ATTR
         4 0 DO
             I _CON-BUTTON S" when" I _CON-BAR-COUNT @ < IF S" =true" ELSE S" =false" THEN

@@ -115,15 +115,15 @@ import styled_text
 # without turning vertical acceptance into a full-frame cadence stress test.
 PAD_ACCEPTANCE_TEXT = "~"
 DAYBOOK_ACCEPTANCE_TASK = "^"
-PAD_FOCUS_MARKER = "[1:Akashic Pa*]"
-FEXPLORER_FOCUS_MARKER = "[2:File Explo*]"
+PAD_FOCUS_MARKER = "[1:Akashic Pad*]"
+FEXPLORER_FOCUS_MARKER = "[2:File Explorer*]"
 DAYBOOK_FOCUS_MARKER = "[3:Daybook*]"
 # The Agent's slot when Desk holds it alone.
 AGENT_ALONE_FOCUS_MARKER = "[1:Agent*]"
 SOUNDLAB_FOCUS_MARKER = "[6:Sound Lab*]"
 DAYBOOK_PROMPT_MARKER = "New task:"
 DAYBOOK_SHARED_SOURCE_MARKER = "# Daybook"
-FEXPLORER_TASKBAR_BUTTON = "[2:File Explo"
+FEXPLORER_TASKBAR_BUTTON = "[2:File Explorer"
 # The pointer journey scrolls File Explorer's detail table, selects this
 # file's row, and opens it in Pad through item events, and then scrolls,
 # places the caret, and selects in Pad with the mouse alone.  The canonical

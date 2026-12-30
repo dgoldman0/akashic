@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from test_widget_pointer import _POINTER, _SHOW, _run_forth, _screen_rows  # also puts MegaPad on the path
 
 from rich_terminal.semantic_content import StyleRun, TextStyle
@@ -527,8 +529,10 @@ _TREE = [
 ]
 
 
-def test_a_tree_publishes_its_rows_and_carries_a_selection_out_of_view() -> None:
+@pytest.mark.parametrize("height, shown", [(1, 3), (2, 2)])
+def test_a_tree_publishes_its_rows_and_carries_a_selection_out_of_view(height, shown) -> None:
     program = _CAPTURE + _TREE + [
+        f"2 {height} 0 0 0 0 1 1 SCR-LAYOUT-METRICS! DROP",
         "_TW @ _TN 64 + TREE-EXPAND",
         "_TW @ _TN 96 + TREE-SELECT",
         # Scroll back to the top: the selected Grandchild is below the view.
@@ -548,15 +552,15 @@ def test_a_tree_publishes_its_rows_and_carries_a_selection_out_of_view() -> None
         for body in re.findall("\x12(.*?)\x13", output, re.S)
     ]
     branch = S.EXPANDABLE | S.EXPANDED
+    rows = (
+        _item(1, 0, "Root", state=branch),
+        _item(2, 1, "ChildA", parent=1, depth=1),
+        _item(3, 2, "ChildB", parent=1, depth=1, state=branch),
+    )
     assert decode_item_view_content(payload) == ItemViewContent(
         9, ItemViewRole.TREE, ItemViewFlag(0), (ItemColumn(ItemColumnKind.TEXT, ""),),
-        4, 0, 3,
-        (
-            _item(1, 0, "Root", state=branch),
-            _item(2, 1, "ChildA", parent=1, depth=1),
-            _item(3, 2, "ChildB", parent=1, depth=1, state=branch),
-            _item(4, 3, "Grandchild", parent=3, depth=2, state=S.SELECTED),
-        ),
+        4, 0, shown,
+        (*rows[:shown], _item(4, 3, "Grandchild", parent=3, depth=2, state=S.SELECTED)),
     )
 
 

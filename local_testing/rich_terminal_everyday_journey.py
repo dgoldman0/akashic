@@ -78,11 +78,11 @@ _WHERE = "the Everyday configuration's Desk"
 # cut to ten characters, while it has focus.
 PAD_TILE, FEXP_TILE, DAYBOOK_TILE, STREAMS_TILE, AGENT_TILE, LIBRARY_TILE = range(6)
 EVERYDAY_TASKS = (
-    "[1:Akashic Pa", "[2:File Explo", "[3:Daybook", "[4:Streams", "[5:Agent",
+    "[1:Akashic Pad", "[2:File Explorer", "[3:Daybook", "[4:Streams", "[5:Agent",
 )
 FOCUS = {
-    PAD_TILE: "[1:Akashic Pa*]",
-    FEXP_TILE: "[2:File Explo*]",
+    PAD_TILE: "[1:Akashic Pad*]",
+    FEXP_TILE: "[2:File Explorer*]",
     DAYBOOK_TILE: "[3:Daybook*]",
     STREAMS_TILE: "[4:Streams*]",
     AGENT_TILE: "[5:Agent*]",

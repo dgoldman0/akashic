@@ -542,7 +542,7 @@ VARIABLE _CON-LM-ANY
     IF
         S" Modules" S" :build #4   :load #4   :load /hello-uroko.f" _CON-LINE
         S" Evaluate" S" Type a line of code, or use :forth or :uroko." _CON-LINE
-    ELSE S" Try a command" S" Type 6 7 * . in the command field. Click Run or press Enter to see 42. Up recalls your command." _CON-GUIDE 0 0 _CON-ADD THEN ;
+    ELSE S" Try a command" S" Type 6 7 * . and press Enter to see 42." _CON-GUIDE 0 0 _CON-ADD THEN ;
 
 : _CF-RUN  ( a u op place|0 -- status )
     _CF-BOUND ! DUP _CON-EVAL = IF DROP _CON-RUN-CAPTURED-SRC EXIT THEN
@@ -588,10 +588,7 @@ VARIABLE _CON-LM-ANY
     _CON-CAP-SIZE ALLOCATE 0<> ABORT" Control: capture alloc" _CON-CAP-BUF !
     _CON-SRC-SIZE ALLOCATE 0<> ABORT" Control: source alloc" _CON-SRC-BUF !
     _CON-TOK-SIZE ALLOCATE 0<> ABORT" Control: token alloc" _CON-TOK-BUF !
-    _CON-CURRENT-INSTANCE @ _CON-INIT
-    S" terminal-title" UTUI-BY-ID ?DUP IF
-        S" text" S" Terminal    Forth + Uroko" UTUI-SET-ATTR
-    THEN ;
+    _CON-CURRENT-INSTANCE @ _CON-INIT ;
 
 CREATE _CF-COMP-DESC COMP-DESC ALLOT
 

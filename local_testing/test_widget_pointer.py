@@ -717,6 +717,24 @@ def test_tree_press_moves_the_cursor_and_toggles_on_an_arrow() -> None:
     assert values == [1, -1, 3, -1, 4, 2, -1, 1, -1]
 
 
+def test_tree_uses_the_same_tall_rows_for_clicks_and_scrolling() -> None:
+    values = _numbers(
+        _tree(3)
+        + [
+            "2 2 0 0 0 0 1 1 SCR-LAYOUT-METRICS! DROP",
+            "KEY-MOUSE-LEFT 1 10 _TW @ _PT _TCUR",
+            "KEY-MOUSE-LEFT 2 10 _TW @ _PT _TCUR",
+            "KEY-MOUSE-SCROLL-DN 0 0 _TW @ _PT",
+            "_TW @ TREE-SCROLL-INFO",
+            "KEY-MOUSE-LEFT 2 10 _TW @ _PT _TCUR",
+        ]
+        + _report(10)
+    )
+    # The third screen row admits one more node. At the end of the tree
+    # it holds ChildB, and both rows above it belong to ChildA.
+    assert values == [2, -1, 2, 1, 3, -1, 1, -1, 0, -1]
+
+
 def test_tree_press_below_its_rows_and_other_buttons_keep_the_cursor() -> None:
     values = _numbers(
         _tree(10)

@@ -79,13 +79,13 @@ _WHERE = "the Study configuration's Desk"
 # and Streams opened from Desk's launcher.
 LIBRARY_TILE, PAD_TILE, AGENT_TILE, FEXP_TILE, STREAMS_TILE = range(5)
 STUDY_TASKS = (
-    "[1:Library", "[2:Akashic Pa", "[3:Agent",
+    "[1:Library", "[2:Akashic Pad", "[3:Agent",
 )
 FOCUS = {
     LIBRARY_TILE: "[1:Library*]",
-    PAD_TILE: "[2:Akashic Pa*]",
+    PAD_TILE: "[2:Akashic Pad*]",
     AGENT_TILE: "[3:Agent*]",
-    FEXP_TILE: "[4:File Explo*]",
+    FEXP_TILE: "[4:File Explorer*]",
     STREAMS_TILE: "[5:Streams*]",
 }
 FOCUS_KEY = {tile: f"alt+{tile + 1}" for tile in range(5)}

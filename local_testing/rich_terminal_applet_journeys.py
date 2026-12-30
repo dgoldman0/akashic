@@ -86,7 +86,7 @@ from rich_terminal_desktop_acceptance import (
 )
 from rich_terminal.retained_view import PlotDraw, PolylineDraw, TextGridDraw
 
-PAD_ALONE_FOCUS_MARKER = "[1:Akashic Pa*]"
+PAD_ALONE_FOCUS_MARKER = "[1:Akashic Pad*]"
 # A confirm question offers its verb, destructive, beside Cancel, the
 # default; the journeys answer Cancel.  Ctrl+W on Pad's edited buffer asks
 # before discarding it, and Delete in File Explorer before deleting the
@@ -95,7 +95,7 @@ PAD_CLOSE_QUESTION = "Discard unsaved changes?"
 PAD_CLOSE_DISCARD = "Discard"
 DAYBOOK_DELETE_QUESTION = "Delete the selected automation?"
 DAYBOOK_DELETE = "Delete"
-FEXP_ALONE_FOCUS_MARKER = "[1:File Explo*]"
+FEXP_ALONE_FOCUS_MARKER = "[1:File Explorer*]"
 # The canonical Desktop image's large sample sits in the root directory,
 # beside its sample picture.
 FEXP_FILE = "large.txt"

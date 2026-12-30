@@ -62,12 +62,12 @@ _WHERE = "the Publishing configuration's Desk"
 # and the Agent below.
 PAD_TILE, STREAMS_TILE, FEXP_TILE, LIBRARY_TILE, AGENT_TILE = range(5)
 PUBLISHING_TASKS = (
-    "[1:Akashic Pa", "[2:Streams", "[3:File Explo", "[4:Library", "[5:Agent",
+    "[1:Akashic Pad", "[2:Streams", "[3:File Explorer", "[4:Library", "[5:Agent",
 )
 FOCUS = {
-    PAD_TILE: "[1:Akashic Pa*]",
+    PAD_TILE: "[1:Akashic Pad*]",
     STREAMS_TILE: "[2:Streams*]",
-    FEXP_TILE: "[3:File Explo*]",
+    FEXP_TILE: "[3:File Explorer*]",
     LIBRARY_TILE: "[4:Library*]",
     AGENT_TILE: "[5:Agent*]",
 }
